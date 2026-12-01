@@ -105,6 +105,20 @@ static func _build() -> void:
 				if st != null:
 					_bank[name] = st
 					_genned[name] = st
+	_build_fj()
+
+
+## 2026-12-01 法诀斗法的音效（程序合成：_tasks/fajue/audio/make_sfx.py → assets/audio/sfx/fajue/*.wav）。
+## 文件缺了就指到相近的老音上。名字 → 缺文件时用哪个老音
+const FJ_SFX := {"fj_clash": "clash", "fj_clash_big": "clash", "fj_ice_clash": "ice_shatter", "fj_parry": "perfect",
+		"fj_block": "block", "fj_cut": "blade_cut", "fj_warn": "portal"}
+
+
+static func _build_fj() -> void:
+	for name: String in FJ_SFX.keys():
+		var path := GEN_DIR + "fajue/" + name + ".wav"
+		var st: AudioStream = load(path) if ResourceLoader.exists(path) else null
+		_bank[name] = st if st != null else _bank.get(str(FJ_SFX[name]))
 
 
 ## 先把音效库建好（开机 / 自检调；不调也行，第一次 play 时会建）

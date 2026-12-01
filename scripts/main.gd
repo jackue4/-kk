@@ -324,7 +324,8 @@ func _ready() -> void:
 	# 走新两关跑修仙玩法的自检 xiu_map_selftest.gd；搜打撤那几个（ex_selftest / ex_lobby_selftest / ex_boss_selftest）留在 extraction-pvp 分支
 	for probe: Array in [["--level-test", "res://scripts/xiu_map_selftest.gd"], ["--level-shot", "res://scripts/ex/ex_level_shot.gd"],
 			["--loot-test", "res://scripts/loot_fx_selftest.gd"],      # 2026-11-30 开箱爆出 / 拾取光圈 / 顶部获得提示
-			["--hero-test", "res://scripts/hero_selftest.gd"], ["--tsb-show", "res://scripts/tsb_show.gd"]]:
+			["--hero-test", "res://scripts/hero_selftest.gd"], ["--tsb-show", "res://scripts/tsb_show.gd"],
+			["--fj-show", "res://scripts/fajue/fj_show.gd"]]:      # 2026-12-01 法诀走查（试剑台里把各条修饰挨个放一遍、连拍）
 		var key: String = probe[0]
 		var hit := ""
 		for ai in args.size():
@@ -661,6 +662,10 @@ func _setup_input() -> void:
 	_key("gather", KEY_V)
 	_key("fruit", KEY_X)   # 2026-11-26 化龙果实（英雄档；F 是飞，X 紧挨 Z）。`--no-fruit` 关掉（fruit_layer.gd 自己读）
 	_key("bag", KEY_B)   # 搜打撤：背包
+	# 2026-12-01 法诀（法术 build，scripts/fajue/）：点一下放诀链里的下一道。键盘 L（挨着 J 攻 / K 御）；鼠标党用中键
+	_key("fajue", KEY_L)
+	if not _touch:
+		_mouse("fajue", MOUSE_BUTTON_MIDDLE)
 
 
 func _mouse(action: String, button: MouseButton) -> void:

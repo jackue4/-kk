@@ -110,6 +110,12 @@ static func run(hub, role: String) -> void:
 		await _gulp(hub, role, pup)      # 2026-11-30 化龙三期 §五（工作者 G）：驭龙神龙降世叼住真人 → 砸地；超时 / 掉线放开
 	elif scen == "clash":
 		await _clash(hub, role, pup)
+	elif scen == "fajue":
+		await _fajue(hub, role, pup)      # 2026-12-01 法诀斗法：法诀打真人 / 读诀 / 挡 / 对撞 / 弹反
+	elif scen == "fajue2":
+		await _fajue2(hub, role, pup)     # 2026-12-01 法诀斗法二期：闪身甩掉追魂、看红圈躲天降
+	elif scen == "fajue_mx":
+		await _fajue_mx(hub, role, pup)   # 2026-12-01 法诀斗法三期：两个真人拿不同的诀链 / 心法对轰，量每一组的数
 	elif scen == "clash2":
 		await _clash2(hub, role, pup)
 	else:
@@ -971,3 +977,433 @@ static func _gulp_b(hub, p: Player, duel, pup: Node3D) -> void:
 			and (str(events[5]) == "放开:gone" or str(events[5]) == "放开:not_dragon" or str(events[5]) == "放开:off") and slam_lost > 0.0 and max_gap < 3.0
 	print("[pvp] b RESULT 被叼 %s：经过 %s · 叼着 %d 帧、离对面龙嘴最远 %.2f 米 · 砸地掉血 %.1f（总共 %.1f）· 拒绝 %d · 网络 %s" % ["PASS" if ok else "FAIL", seq, held_frames,
 			max_gap, slam_lost, lost, int(p.air.dragon_stat["refused"]), str((pup.get("net") as Node).get("dhold_stat")) if is_instance_valid(pup) else "（木偶已没）"])
+
+
+# ---------- 2026-12-01 法诀斗法（scripts/fajue/）：两个真人互丢法诀 ----------
+## 时间线（两边都从开打算起，各自按自己的时钟走）：
+##   0 ~ 6 秒   a 朝 b 一直放飞剑，b 不动 → b 掉血；b 身上看得到 a 的诀盘（读诀）
+##   6 ~ 12 秒  a 接着放，b 按住「御」→ b 挡下、不掉血、扣灵力
+##   12 ~ 18 秒 两边对着放 → 半路对撞
+##   18 ~ 26 秒 a 放，b 在剑到身前时按「御」→ 弹反，a 挨自己的剑
+static func _fajue(hub, role: String, pup: Node3D) -> void:
+	var p: Player = hub.player
+	var duel = hub.duel
+	var is_a := role == "a"
+	await _until(hub, func() -> bool: return duel.phase == duel.Ph.FIGHT, 40.0)
+	p.enter_air_combat()
+	await _wait(hub, 1.0)
+	var fj: Node = p.get("fajue")
+	if fj == null:
+		print("[pvp] %s RESULT 法诀 FAIL：主角身上没有法诀节点" % role)
+		return
+	var Store: GDScript = load("res://scripts/fajue/fj_store.gd")
+	Store.call("force", ["sword", "sword", "sword"], 3)
+	Store.call("force_xinfa", [])
+	fj.call("reload")
+	var guard: Node = fj.get("guard")
+	var clash: Node = (load("res://scripts/fajue/fj_clash.gd") as GDScript).call("inst")
+	var Peers: GDScript = load("res://scripts/fajue/fj_peers.gd")
+	var lost := [0.0, 0.0, 0.0, 0.0]
+	var casts := [0, 0, 0, 0]
+	var clash0 := int(clash.get("clashes"))
+	var clash_c := 0
+	var saw_wheel := false
+	var blocked0 := int(guard.get("blocked"))
+	var parried0 := int(guard.get("parried"))
+	var absorbed0 := int(guard.get("absorbed"))
+	var mp_b := 0.0
+	var hp_prev: float = p.melee.hp
+	var holding := false
+	var pressed_at := -10.0
+	var t0 := _now()
+	var ph := 0
+	while _now() - t0 < 26.0 and duel.phase == duel.Ph.FIGHT and is_instance_valid(pup):
+		await hub.get_tree().process_frame
+		duel.set("_t", 0.0)
+		var t := _now() - t0
+		ph = 0 if t < 6.0 else (1 if t < 12.0 else (2 if t < 18.0 else 3))
+		if p.melee.hp < hp_prev:
+			lost[ph] += hp_prev - p.melee.hp
+		if p.melee.hp < 60.0:
+			p.melee.hp = 100.0
+		hp_prev = p.melee.hp
+		if p.st != Player.St.AIR and not p.dead:
+			p.enter_air_combat()
+		# 一直对着对手（挡要正面）
+		var to: Vector3 = pup.call("center") - p.center()
+		p.air.set("face_yaw", atan2(-to.x, -to.z))
+		p.air.target = pup
+		var shoot := is_a or ph == 2
+		# 弹反那一段 a 隔 1.6 秒才放一发（不然它自己接连放出去的剑会在半路把弹回来的那柄撞掉）
+		if is_a and ph == 3 and _now() - pressed_at < 1.6:
+			shoot = false
+		if shoot:
+			p.mp = maxf(p.mp, p.mp_max() * 0.8)
+			if float(fj.get("cd")) <= 0.0:
+				if is_a and ph == 3:
+					pressed_at = _now()
+				var c0 := int(fj.get("casts"))
+				fj.call("press")
+				casts[ph] += int(fj.get("casts")) - c0
+		if not is_a:
+			if ph == 0 and not saw_wheel:
+				var w: Variant = Peers.call("wheel_of", pup)
+				saw_wheel = w != null and is_instance_valid(w)
+			var want_hold := ph == 1
+			if want_hold != holding:
+				holding = want_hold
+				if holding:
+					mp_b = p.mp
+					Input.action_press("guard")
+				else:
+					Input.action_release("guard")
+			if ph == 1:
+				p.mp = maxf(p.mp, 60.0)
+			if ph == 3 and _now() - pressed_at > 0.5:
+				for v: Variant in (load("res://scripts/fajue/fj_clash.gd") as GDScript).call("live"):
+					if is_instance_valid(v) and int((v as Node).call("team")) == 1 and (v as Node3D).global_position.distance_to(p.center()) < 4.2:
+						guard.call("press")
+						pressed_at = _now()
+						break
+		if ph == 2:
+			clash_c = int(clash.get("clashes")) - clash0
+	Input.action_release("guard")
+	var blocked := int(guard.get("blocked")) - blocked0
+	var parried := int(guard.get("parried")) - parried0
+	var absorbed := int(guard.get("absorbed")) - absorbed0
+	print("[pvp] %s 法诀：放 %s 掉血 %s；对撞 %d 回；挡 %d 弹 %d 抵消 %d；看到对面的诀盘=%s" % [role, str(casts),
+			str(lost.map(func(x: float) -> String: return "%.1f" % x)), clash_c, blocked, parried, absorbed, str(saw_wheel)])
+	var ok := true
+	var why: Array = []
+	if is_a:
+		if int(casts[0]) < 3:
+			ok = false
+			why.append("前 6 秒没放出几发")
+		if float(lost[3]) <= 0.0:
+			ok = false
+			why.append("对面弹反了我却没挨到")
+	else:
+		if float(lost[0]) <= 0.0:
+			ok = false
+			why.append("法诀打真人不掉血")
+		if not saw_wheel:
+			ok = false
+			why.append("看不到对面的诀盘")
+		if blocked < 1 or float(lost[1]) > 3.0:
+			ok = false
+			why.append("按住御没挡住（挡 %d，掉 %.1f）" % [blocked, float(lost[1])])
+		if parried < 1:
+			ok = false
+			why.append("弹反没弹到")
+	if clash_c < 1:
+		ok = false
+		why.append("对放没撞上")
+	print("[pvp] %s RESULT 法诀 %s %s" % [role, "PASS" if ok else "FAIL", "；".join(why)])
+
+
+
+## 二期：躲得掉。a 一直放，b 按时间段 躲 / 不躲（不躲的那段证明这一招本来打得中）：
+##   0 ~ 9 秒  追魂飞剑，b 在剑到身前 7 米时侧闪 7 米 → 不掉血
+##   9 ~ 13 秒 追魂飞剑，b 不躲 → 掉血
+##   13 ~ 22 秒 天降飞剑，b 看见红圈 0.35 秒后闪 6 米 → 不掉血
+##   22 ~ 27 秒 天降飞剑，b 不躲 → 掉血
+static func _fajue2(hub, role: String, pup: Node3D) -> void:
+	var p: Player = hub.player
+	var duel = hub.duel
+	var is_a := role == "a"
+	await _until(hub, func() -> bool: return duel.phase == duel.Ph.FIGHT, 40.0)
+	p.enter_air_combat()
+	await _wait(hub, 1.0)
+	var fj: Node = p.get("fajue")
+	var Store: GDScript = load("res://scripts/fajue/fj_store.gd")
+	var Clash: GDScript = load("res://scripts/fajue/fj_clash.gd")
+	Store.call("force_xinfa", [])
+	Store.call("force", ["seek", "sword", "seek", "sword", "seek", "sword"], 6)
+	fj.call("reload")
+	var lost := [0.0, 0.0, 0.0, 0.0]
+	var dodges := [0, 0, 0, 0]
+	var warns := 0
+	var hp_prev: float = p.melee.hp
+	var t0 := _now()
+	var ph := 0
+	var last_shot := -10.0
+	var warn_at := -1.0
+	var stepped := -10.0
+	var dir_sign := 1.0
+	var home := p.global_position
+	while _now() - t0 < 27.0 and duel.phase == duel.Ph.FIGHT and is_instance_valid(pup):
+		await hub.get_tree().process_frame
+		duel.set("_t", 0.0)
+		var t := _now() - t0
+		var nph := 0 if t < 9.0 else (1 if t < 13.0 else (2 if t < 22.0 else 3))
+		if nph != ph and nph == 2 and is_a:
+			Store.call("force", ["sky", "sword", "sky", "sword", "sky", "sword"], 6)
+			fj.call("reload")
+		ph = nph
+		if p.melee.hp < hp_prev:
+			lost[ph] += hp_prev - p.melee.hp
+		if p.melee.hp < 60.0:
+			p.melee.hp = 100.0
+		hp_prev = p.melee.hp
+		if p.st != Player.St.AIR and not p.dead:
+			p.enter_air_combat()
+		var to: Vector3 = pup.call("center") - p.center()
+		p.air.set("face_yaw", atan2(-to.x, -to.z))
+		p.air.target = pup
+		if is_a:
+			p.mp = maxf(p.mp, p.mp_max() * 0.8)
+			if _now() - last_shot > 1.8 and float(fj.get("cd")) <= 0.0:
+				fj.call("press")
+				last_shot = _now()
+			continue
+		# b
+		var flat := Vector3(to.x, 0.0, to.z).normalized()
+		var side := flat.cross(Vector3.UP).normalized()
+		if ph == 0:
+			for v: Variant in Clash.call("live"):
+				if is_instance_valid(v) and int((v as Node).call("team")) == 1 and (v as Node3D).global_position.distance_to(p.center()) < 7.0 						and _now() - stepped > 0.6:
+					p.global_position += side * 7.0 * dir_sign
+					dir_sign = -dir_sign
+					stepped = _now()
+					dodges[0] += 1
+					break
+		elif ph == 2:
+			var red := false
+			for n: Node in Vfx.root.get_children():
+				if n.has_meta("fj_warn") and bool(n.get_meta("fj_warn")):
+					red = true
+			if red and warn_at < 0.0:
+				warn_at = _now()
+				warns += 1
+			if not red:
+				warn_at = -1.0
+			if warn_at > 0.0 and _now() - warn_at > 0.35 and _now() - stepped > 0.9:
+				p.global_position += side * 6.0 * dir_sign
+				dir_sign = -dir_sign
+				stepped = _now()
+				dodges[2] += 1
+		elif ph == 3:
+			var red3 := false
+			for n: Node in Vfx.root.get_children():
+				if n.has_meta("fj_warn") and bool(n.get_meta("fj_warn")):
+					red3 = true
+			if red3 and warn_at < 0.0:
+				warn_at = _now()
+				warns += 1
+			if not red3:
+				warn_at = -1.0
+	print("[pvp] %s 法诀二期：掉血 %s；闪 %s；看到红圈 %d 次" % [role, str(lost.map(func(x: float) -> String: return "%.1f" % x)), str(dodges), warns])
+	if is_a:
+		print("[pvp] a RESULT 法诀二期 PASS（a 只管放）")
+		return
+	var ok := true
+	var why: Array = []
+	if int(dodges[0]) < 2 or float(lost[0]) > 2.5:
+		ok = false
+		why.append("闪身没甩掉追魂（闪 %d，掉 %.1f）" % [int(dodges[0]), float(lost[0])])
+	if float(lost[1]) <= 0.0:
+		ok = false
+		why.append("不躲时追魂没打中")
+	if warns < 2:
+		ok = false
+		why.append("没看到天降的红圈")
+	if int(dodges[2]) < 2 or float(lost[2]) > 2.5:
+		ok = false
+		why.append("看圈躲天降没躲掉（闪 %d，掉 %.1f）" % [int(dodges[2]), float(lost[2])])
+	if float(lost[3]) <= 0.0:
+		ok = false
+		why.append("不躲时天降没打中")
+	print("[pvp] b RESULT 法诀二期 %s %s" % ["PASS" if ok else "FAIL", "；".join(why)])
+
+
+
+# ---------- 2026-12-01 法诀斗法三期：组合矩阵 ----------
+## 每一轮两边各拿一条诀链（+ 心法），开打 FJ_MX_FIGHT 秒：都是能放就放（灵力不补 —— 贪的诀链会哑火），d = 守方的防守脚本
+##   （"" 不防；"bot" = 剑到身前 3.4 米按四成概率弹反，身前 10 米内同时有三道以上就按住御半秒）。
+## 两边按「开打后过了多久」对齐轮次（各自的时钟，差不了几帧）。每轮每边打一行 [mx] JSON：掉血、出手 / 哑火、对撞、阵拦、挡 / 弹 / 抵、
+## 最大一下、最长连续受制、帧耗时、诀链里认出来的神通；b 每轮在第 2.5 / 5.5 / 8.5 / 11.5 秒各拍一张（_shots/preview/mx_rNN_k.jpg）。
+## 汇总：python -I _tasks/fajue/mx_report.py <标签>
+const FJ_MX_FIGHT := 12.0
+const FJ_MX_PREP := 1.2
+const FJ_MX := [
+	{"n": "三才对三才", "a": ["tri", "sword", "ice"], "b": ["tri", "sword", "ice"]},
+	{"n": "万剑归宗 vs 周天剑阵", "a": ["tri", "tri", "seek", "sword", "ice", "ice"], "b": ["orbit", "tri", "sword", "sword"]},
+	{"n": "天剑 vs 冰魄神针", "a": ["sky", "giant", "sword", "ice"], "b": ["tri", "swift", "ice", "sword"]},
+	{"n": "回风剑轮 vs 剑冢驻阵", "a": ["boomer", "giant", "sword"], "b": ["linger", "sword", "tri", "sword"]},
+	{"n": "玄冰狱 vs 剑冰合璧", "a": ["sky", "linger", "ice"], "b": ["twin", "sword", "ice"]},
+	{"n": "九霄冰陨 vs 回风穿云", "a": ["sky", "tri", "tri", "ice"], "b": ["pierce", "boomer", "sword"]},
+	{"n": "化巨连砸 vs 冰锥连发", "a": ["giant", "sword", "giant", "ice"], "b": ["ice", "ice", "ice", "focus", "ice"]},
+	{"n": "追魂 vs 环身", "a": ["seek", "sword", "seek", "ice"], "b": ["orbit", "sword", "orbit", "ice"]},
+	{"n": "迸裂 vs 双发天降", "a": ["burst", "ice", "tri", "sword"], "b": ["twin", "sword", "ice", "sky", "sword"]},
+	{"n": "剑系心法 vs 冰系心法", "a": ["tri", "sword", "ice", "sword"], "ax": ["chain", "third", "surge"],
+		"b": ["ice", "ice", "sword", "ice"], "bx": ["cold", "frost", "heart"]},
+	{"n": "淬锋凝芒 vs 折光凝霜", "a": ["temper", "sword", "dense", "ice"], "b": ["bounce", "sword", "rime", "ice"]},
+	{"n": "引雷一化三 vs 移形绵延驻阵", "a": ["thunder", "tri", "sword"], "b": ["blink", "sword", "extend", "linger", "ice"]},
+	{"n": "三才对三才 · b 会防", "a": ["tri", "sword", "ice"], "b": ["tri", "sword", "ice"], "d": "bot"},
+	{"n": "万剑归宗 vs 会防的", "a": ["tri", "tri", "seek", "sword", "ice", "ice"], "b": ["sword", "ice"], "d": "bot"},
+	# 元素（父会话加的毒 / 灼；斗法里对真人走 chip：只扣血不打断）
+	{"n": "蚀毒 vs 灼火", "a": ["venom", "tri", "sword", "venom", "ice"], "b": ["flame", "sword", "flame", "ice"]},
+	{"n": "蚀毒 vs 三才", "a": ["venom", "tri", "sword", "venom", "ice"], "b": ["tri", "sword", "ice"]},
+	{"n": "灼火 vs 三才", "a": ["flame", "sword", "flame", "ice"], "b": ["tri", "sword", "ice"]},
+]
+
+
+static func _fajue_mx(hub, role: String, pup: Node3D) -> void:
+	var p: Player = hub.player
+	var duel = hub.duel
+	var is_a := role == "a"
+	await _until(hub, func() -> bool: return duel.phase == duel.Ph.FIGHT, 40.0)
+	p.enter_air_combat()
+	await _wait(hub, 1.0)
+	var fj: Node = p.get("fajue")
+	var Store: GDScript = load("res://scripts/fajue/fj_store.gd")
+	var Clash: GDScript = load("res://scripts/fajue/fj_clash.gd")
+	var clash: Node = Clash.call("inst")
+	var guard: Node = fj.get("guard")
+	var only := _arg("--fj-mx=", "")
+	var rounds: Array = []
+	for i in FJ_MX.size():
+		if only == "" or (only.split(",") as Array).has(str(i)):
+			rounds.append(i)
+	var ev := {"frozen": 0}
+	p.melee.combat_event.connect(func(k: String, _i: Dictionary) -> void:
+		if k == "air_frozen":
+			ev["frozen"] = int(ev["frozen"]) + 1)
+	var slot := FJ_MX_FIGHT + FJ_MX_PREP
+	var t0 := _now()
+	var shots := not (DisplayServer.get_name() == "headless") and not is_a
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
+	for ri in rounds.size():
+		var r: Dictionary = FJ_MX[rounds[ri]]
+		var rs := t0 + slot * float(ri)
+		# ---- 准备：回位、满血满灵力、换诀链
+		while _now() < rs:
+			await hub.get_tree().process_frame
+		if duel.phase != duel.Ph.FIGHT or not is_instance_valid(pup):
+			break
+		duel.set("_t", 0.0)
+		var mine: Array = r["a"] if is_a else r["b"]
+		var mx: Array = r.get("ax" if is_a else "bx", [])
+		Store.call("force", mine, maxi(mine.size(), 3))
+		Store.call("force_xinfa", mx)
+		fj.call("reload")
+		var c := Arena.center(0)
+		p.global_position = c + Vector3(-12.0 if is_a else 12.0, 5.0, 0.0)
+		p.velocity = Vector3.ZERO
+		p.melee.hp = 100.0
+		p.mp = p.mp_max()
+		fj.set("cd", 0.0)
+		for v: Variant in Clash.call("live"):
+			if is_instance_valid(v):
+				(v as Node).queue_free()
+		for f: Variant in (clash.get("_fields") as Array).duplicate():
+			if is_instance_valid(f):
+				(f as Node).queue_free()      # 上一轮插下的阵别留到这一轮
+		while _now() < rs + FJ_MX_PREP:
+			await hub.get_tree().process_frame
+			p.global_position = c + Vector3(-12.0 if is_a else 12.0, 5.0, 0.0)
+			p.velocity = Vector3.ZERO
+			p.melee.hp = 100.0
+			p.mp = p.mp_max()
+		# ---- 开打
+		var comp: Dictionary = fj.get("comp")
+		var arts: Array = comp.get("arts", [])
+		var defend := str(r.get("d", "")) == "bot" and not is_a
+		var taken := 0.0
+		var max_hit := 0.0
+		var hp_prev: float = p.melee.hp
+		var casts0 := int(fj.get("casts"))
+		var fz0 := int(fj.get("fizzles"))
+		var cl0 := int(clash.get("clashes"))
+		var ic0 := int(clash.get("intercepts"))
+		var bl0 := int(guard.get("blocked"))
+		var pa0 := int(guard.get("parried"))
+		var ab0 := int(guard.get("absorbed"))
+		var frz0 := int(ev["frozen"])
+		var ctrl := 0.0
+		var ctrl_max := 0.0
+		var refills := 0
+		var ft: Array = []
+		var last_us := Time.get_ticks_usec()
+		var seen := {}
+		var hold_until := 0.0
+		var shot_k := 0
+		var fs := rs + FJ_MX_PREP
+		while _now() - fs < FJ_MX_FIGHT and duel.phase == duel.Ph.FIGHT and is_instance_valid(pup):
+			await hub.get_tree().process_frame
+			duel.set("_t", 0.0)
+			var us := Time.get_ticks_usec()
+			ft.append(float(us - last_us) * 0.001)
+			last_us = us
+			var hp: float = p.melee.hp
+			if hp < hp_prev:
+				taken += hp_prev - hp
+				max_hit = maxf(max_hit, hp_prev - hp)
+			if hp < 30.0:
+				p.melee.hp = 100.0
+				refills += 1
+			hp_prev = p.melee.hp
+			if p.st != Player.St.AIR and not p.dead:
+				p.enter_air_combat()
+			# 两边都在左右游走（正弦，振幅 6 米、4 秒一个来回，两边错开四分之一周期）：站桩对放每一道都撞在一起，不像真人
+			if not bool(r.get("still", false)):
+				var ph := (_now() - fs) * TAU / 4.0 + (0.0 if is_a else PI * 0.5)
+				p.global_position.z += cos(ph) * 6.0 * TAU / 4.0 * float(ft[ft.size() - 1]) * 0.001
+			# 别飘出擂台
+			if p.global_position.distance_to(c) > 34.0:
+				p.global_position = c + Vector3(-12.0 if is_a else 12.0, 5.0, 0.0)
+				p.velocity = Vector3.ZERO
+			var to: Vector3 = pup.call("center") - p.center()
+			p.air.set("face_yaw", atan2(-to.x, -to.z))
+			p.air.target = pup
+			var dt_ctrl: float = ft[ft.size() - 1] * 0.001
+			if p.air.state == p.air.A.HURT:
+				ctrl += dt_ctrl
+				ctrl_max = maxf(ctrl_max, ctrl)
+			else:
+				ctrl = 0.0
+			if float(fj.get("cd")) <= 0.0:
+				fj.call("press")
+			if defend:
+				var near_n := 0
+				for v: Variant in Clash.call("live"):
+					if not is_instance_valid(v) or int((v as Node).call("team")) != 1:
+						continue
+					var d := (v as Node3D).global_position.distance_to(p.center())
+					if d < 10.0:
+						near_n += 1
+					var id := (v as Node).get_instance_id()
+					if d < 3.4 and not seen.has(id):
+						seen[id] = true
+						if randf() < 0.4:
+							guard.call("press")
+				var want := near_n >= 3 and p.mp > p.mp_max() * 0.3
+				if want and _now() > hold_until:
+					hold_until = _now() + 0.5
+					Input.action_press("guard")
+				elif _now() > hold_until:
+					Input.action_release("guard")
+			if shots and shot_k < 4 and _now() - fs > 2.5 + 3.0 * float(shot_k):
+				await RenderingServer.frame_post_draw
+				var img: Image = hub.get_viewport().get_texture().get_image()
+				if img != null:
+					img.resize(960, int(960.0 * float(img.get_height()) / float(img.get_width())), Image.INTERPOLATE_BILINEAR)
+					img.save_jpg(ProjectSettings.globalize_path("res://_shots/preview/mx_r%02d_%d.jpg" % [int(rounds[ri]), shot_k]), 0.85)
+				shot_k += 1
+		Input.action_release("guard")
+		ft.sort()
+		var n := ft.size()
+		var avg := 0.0
+		for x: float in ft:
+			avg += x
+		avg /= maxf(float(n), 1.0)
+		var line := {"role": role, "r": int(rounds[ri]), "name": str(r["n"]), "chain": mine, "xinfa": mx, "arts": arts,
+				"taken": snappedf(taken, 0.1), "max_hit": snappedf(max_hit, 0.1), "refills": refills,
+				"casts": int(fj.get("casts")) - casts0, "fizzles": int(fj.get("fizzles")) - fz0,
+				"clashes": int(clash.get("clashes")) - cl0, "intercepts": int(clash.get("intercepts")) - ic0,
+				"blocked": int(guard.get("blocked")) - bl0, "parried": int(guard.get("parried")) - pa0, "absorbed": int(guard.get("absorbed")) - ab0,
+				"frozen": int(ev["frozen"]) - frz0, "ctrl_max": snappedf(ctrl_max, 0.01),
+				"ft_avg": snappedf(avg, 0.1), "ft_p95": snappedf(float(ft[int(float(n) * 0.95)]) if n > 0 else 0.0, 0.1),
+				"ft_max": snappedf(float(ft[n - 1]) if n > 0 else 0.0, 0.1), "mp_end": snappedf(p.mp, 0.1), "def": defend}
+		print("[mx] " + JSON.stringify(line))
+	print("[pvp] %s RESULT 法诀矩阵 PASS（%d 轮跑完；判断看 mx_report）" % [role, rounds.size()])

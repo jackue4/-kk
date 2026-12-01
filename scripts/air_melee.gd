@@ -4245,6 +4245,15 @@ func _hurt(_src: Node3D, info: Dictionary, dir: Vector3, heavy: bool) -> void:
 	var m := player.melee
 	m.hp = maxf(m.hp - float(info.get("dmg", 8.0)), 0.0)
 	_since_hurt = 0.0
+	if bool(info.get("chip", false)):
+		# 2026-12-01 法诀斗法：阵里的持续伤害（剑冢 / 冰刺阵每半秒一跳）只扣血、闪一下，不打断手上的事
+		_flash = 1.0
+		_flash_on = true
+		if m.hp <= 0.0:
+			_die(info.get("contact", player.center()), dir)
+			return
+		player.melee.combat_event.emit("air_hurt", {"heavy": false, "dead": false, "chip": true})
+		return
 	if awake_t <= 0.0:
 		awaken = minf(awaken + 8.0, 100.0)
 	if state == A.CHARGE:

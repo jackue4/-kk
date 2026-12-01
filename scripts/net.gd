@@ -1047,6 +1047,10 @@ func send_hit(to_id: int, info: Dictionary) -> void:
 	var sup := sup_out(info)
 	if sup > 0.0:
 		ext["sup"] = sup                   # 2026-12-01 神识压制（佛掌 R）：秒数；这一下可以没有伤害（dmg 0 = 只压制）
+	if bool(info.get("fj", false)):
+		ext["fj"] = true
+	if bool(info.get("chip", false)):
+		ext["chip"] = true    # 2026-12-01 法诀斗法：阵里的持续伤害只扣血不打断（老包不认，照常硬直）      # 2026-12-01 法诀斗法：这一下是法诀打的（受击方的破法要认它；老包不认这个键，不影响）
 	_hit.rpc_id(to_id, float(info.get("dmg", 0.0)), info.get("dir", Vector3.FORWARD) as Vector3, float(info.get("kb", 3.0)),
 			bool(info.get("heavy", false)), str(info.get("launch", "")), bool(info.get("ranged", false)), ext)
 
@@ -1069,8 +1073,16 @@ func _hit(dmg: float, dir: Vector3, kb: float, heavy: bool, launch: String, rang
 		player.air.suppress(sup)
 		if dmg <= 0.0:
 			return
+	if bool(ext.get("chip", false)):
+		clean["chip"] = true
 	Combat.net_ext = clean
 	var src := _remote(from)
+	# 2026-12-01 法诀斗法：本机刚把这道法术的画面挡下 / 弹回了（或这一刻正按着「御」）→ 这一下伤害抵掉（scripts/fajue/fj_guard.gd）
+	if bool(ext.get("fj", false)) and player != null and player.get("fajue") != null:
+		var fg: Variant = (player.get("fajue") as Node).get("guard")
+		if fg != null and is_instance_valid(fg) and bool((fg as Node).call("absorb_net", {"dir": dir})):
+			Combat.net_ext = {}
+			return
 	if player != null and player.air != null and player.air.has_method("dragon_held") and bool(player.air.call("dragon_held")):
 		player.air.call("dragon_release", src, "hit")      # 三期 §五：叼着我的那条龙砸下来了（op 2 先到；这里兜底，别让被擒状态把这一下挡掉）
 	raid.net_take_hit(_sum_src(src, from, ext), from, dmg, dir, kb, heavy, launch, ranged)      # 三期 §四：飞龙打的 → 来源 = 龙的木偶

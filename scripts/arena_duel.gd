@@ -353,6 +353,9 @@ func _begin_ai() -> void:
 	foe.died.connect(_on_foe_died)
 	add_child(foe)
 	foe.home = fm
+	# 2026-12-01 法诀斗法：陪练也会放法诀（诀盘、对射、弹反、读诀躲大招；scripts/fajue/fj_ai.gd）
+	if ResourceLoader.exists("res://scripts/fajue/fj_ai.gd") and not OS.get_cmdline_user_args().has("--no-fajue"):
+		(load("res://scripts/fajue/fj_ai.gd") as GDScript).call("attach", foe)
 	_warm_fx(fm)
 	foe.set("_iframe", READY_T + 0.1)      # 倒数这段时间打不动它
 	foe.set("_facing", atan2(fm.x - _mark(west).x, fm.z - _mark(west).z))

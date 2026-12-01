@@ -43,6 +43,8 @@ const BUTTONS := [
 	{"id": "awk", "text": "觉", "action": "gather", "off": Vector2(-560, -290), "r": 50.0, "mode": "awk", "anchor": "br"},
 	# 2026-11-26 化龙果实（英雄档，键盘 X）：化龙中画龙色底 + 外圈剩余时间、字写剩几秒；冷却中扫圈
 	{"id": "fruit", "text": "果", "action": "fruit", "off": Vector2(-655, -215), "r": 50.0, "mode": "fruit", "anchor": "br"},
+	# 2026-12-01 法诀（键盘 L）：点一下放诀链里的下一道。字 = 下一道法术（剑 / 冰），转圈 = 出手间隔 / 回气；排好了诀链才露
+	{"id": "fajue", "text": "诀", "action": "fajue", "off": Vector2(-95, -465), "r": 54.0, "mode": "fajue", "anchor": "br"},
 	{"id": "move", "text": "飞", "action": "fly", "off": Vector2(-80, 262), "r": 46.0, "mode": "all", "anchor": "tr"},
 	{"id": "summon", "text": "阵", "action": "summon", "off": Vector2(-190, 262), "r": 40.0, "mode": "all", "anchor": "tr"},
 	{"id": "rp", "text": "境-", "action": "realm_prev", "off": Vector2(-262, 58), "r": 36.0, "mode": "all", "anchor": "tr"},
@@ -68,7 +70,7 @@ var blocked := false    # 背包等面板打开时：不接管触摸（让面板
 var attack_text := ""
 ## 农场这类不打架的地方：打架用的按钮（御 / 剑 / 诀 / 罡 / 阵）收起来
 var peace := false
-const PEACE_HIDE := ["guard", "shot", "art", "ult", "summon", "fruit"]
+const PEACE_HIDE := ["guard", "shot", "art", "ult", "summon", "fruit", "fajue"]
 var _pad: Control
 var _stick_on := false   # 有手指在摇杆上（序号可能是任意整数，网页版在苹果手机上还会是负的，所以不拿序号 < 0 当「没有」）
 var _stick_idx := 0
@@ -177,6 +179,8 @@ func _btn_on(b: Dictionary) -> bool:
 			return (air or (_ex_ground() and not player.is_downed())) and bool(player.kit.call("btn_visible", int(HERO_SLOT[bid])))
 		if bid == "rp" or bid == "rn":
 			return false
+	if str(b["mode"]) == "fajue":
+		return player != null and player.fajue != null and bool(player.fajue.call("has_units")) and not player.is_downed() and not player.dead
 	if str(b["mode"]) == "awk":
 		return _hero() and air and player.air.awaken >= 100.0 and player.air.awake_t <= 0.0
 	if str(b["mode"]) == "fruit":
@@ -503,6 +507,8 @@ func _process(dt: float) -> void:
 func _btn_state(id: String) -> Vector2:
 	if player == null:
 		return Vector2(0.0, 1.0)
+	if id == "fajue" and player.fajue != null:
+		return Vector2(float(player.fajue.call("cd_ratio")), 1.0 if bool(player.fajue.call("usable")) else 0.0)
 	if id == "fruit" and _hero() and player.fruit != null:
 		var fr: Node = player.fruit
 		if bool(fr.get("active")):
@@ -726,6 +732,8 @@ func _draw_pad() -> void:
 				txt = "收"      # 飞剑阵开着：再点一下收起
 			if _hero() and HERO_SLOT.has(str(b["id"])) and hint == "" and not accept:
 				txt = str(player.kit.call("touch_text", int(HERO_SLOT[str(b["id"])])))
+			if str(b["id"]) == "fajue" and player != null and player.fajue != null:
+				txt = str(player.fajue.call("next_glyph"))      # 2026-12-01 法诀：下一道是什么（剑 / 冰）
 			if str(b["id"]) == "fruit" and player != null and player.fruit != null:
 				txt = str(player.fruit.call("glyph"))      # 2026-11-26 晚 上古传承：本命那枚的字（化龙 =「龙」）
 			if str(b["id"]) == "fruit" and player != null and player.fruit != null and bool(player.fruit.get("active")):

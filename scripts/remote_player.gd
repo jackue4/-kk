@@ -79,6 +79,7 @@ static var _lk_node: Node3D = null
 
 
 func _ready() -> void:
+	add_to_group("remote_players")      # 2026-12-01 法诀斗法：飞来的法术画面按最近的木偶分敌友（fj_cast.ghost_team）
 	visual = Node3D.new()
 	add_child(visual)
 	# 2026-11-24：按对方的英雄建模型（握手时报过，net.players[对方]["hero"]）；没报的（老包 / 英雄系统关着）还是主角默认那个

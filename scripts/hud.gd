@@ -930,6 +930,9 @@ var _draw_news := false
 ## 2026-11-30 图鉴也单独一颗，排在最左边（用户：「图鉴也作为一个独立的入口，未来会在这里新增其它类型的图鉴」）：开 inherit_ui 的 open_codex。
 ## 「有新得未看」的红点跟着图鉴走（传承那颗只剩 养成 / 炼化，不亮红点）
 var _codex_btn: Button
+## 2026-12-01 法诀（法术 build）单独一颗，排在最左边：开 scripts/fajue/fj_page.gd（星空试诀台 + 诀链）
+const FJ_PAGE := "res://scripts/fajue/fj_page.gd"
+var _fj_btn: Button
 
 
 ## 一颗入口圆片。新样式库不在（老分支）时退回原来的纸片圆按钮
@@ -972,6 +975,12 @@ func _build_dock() -> void:
 		_codex_btn.add_to_group("touch_ui")
 		add_child(_codex_btn)
 		_inh_prime()
+	if ResourceLoader.exists(FJ_PAGE):
+		_fj_btn = _dock_button("meta_icon_fajue", "法诀", "pouch")
+		_fj_btn.visible = false
+		_fj_btn.pressed.connect(_open_fajue)
+		_fj_btn.add_to_group("touch_ui")
+		add_child(_fj_btn)
 
 
 ## 七颗排在右上角：图鉴 启灵 传承 英雄 备战 坊市 境界（靠右对齐；后六颗的位置和加图鉴之前一样）
@@ -987,6 +996,8 @@ func _layout_dock() -> void:
 		_draw_btn.visible = on
 	if _codex_btn != null:
 		_codex_btn.visible = on
+	if _fj_btn != null:
+		_fj_btn.visible = on
 	if not on:
 		return
 	var vs := get_viewport().get_visible_rect().size
@@ -996,6 +1007,8 @@ func _layout_dock() -> void:
 	for i in order.size():
 		if order[i] != null:
 			order[i].position = Vector2(x0 + step * float(i), 10.0)
+	if _fj_btn != null:
+		_fj_btn.position = Vector2(x0 - step, 10.0)      # 法诀：再往左一颗（后七颗的位置不动）
 	# 传承的小红点：隔一会儿问一次存档；亮着时每帧重画（红点会跳）
 	if _inh_btn != null:
 		var now := Time.get_ticks_msec()
@@ -1049,6 +1062,19 @@ func _open_inherit(draw_only := false, codex_only := false) -> void:
 	var page: Control = (load(INHERIT_UI) as GDScript).call("open_draw" if draw_only else ("open_codex" if codex_only else "open"), ui, true)
 	if page != null:
 		page.connect("closed", func() -> void: _inh_poll = 0)
+
+
+## 点「法诀」：开法诀页（它自己暂停树、藏界面、搭试诀台，关掉时还原）。能不能开的条件同传承
+func _open_fajue() -> void:
+	if _cine_busy():
+		return
+	var m := get_parent()
+	var ui: Variant = m.get("level_ui") if m != null else null
+	if not is_instance_valid(ui) or get_tree().paused or bool(ui.is_open()):
+		return
+	if bool(m.get("_switching")) or m.get("level") != null or not ResourceLoader.exists(FJ_PAGE):
+		return
+	(load(FJ_PAGE) as GDScript).call("open", ui)
 
 
 ## 传承卡的着色器先画一下（网页兼容渲染器第一次画到才现编，免得第一次开传承页卡一下）：
