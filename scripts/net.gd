@@ -1018,6 +1018,18 @@ func _sum_src(src: Node3D, from: int, ext: Dictionary) -> Node3D:
 
 # ---------- 命中 ----------
 
+const SUP_MAX := 6.0      # 神识压制一次最多几秒（对面发来的数封顶）
+
+
+## 神识压制的秒数：发的时候从命中参数里取（没有 = 0）/ 收的时候从附加表里取并封顶。拆出来给走查直接验（fz_walk 的 fz_r）
+static func sup_out(info: Dictionary) -> float:
+	return maxf(float(info.get("sup", 0.0)), 0.0)
+
+
+static func sup_in(ext: Dictionary) -> float:
+	return clampf(float(ext.get("sup", 0.0)), 0.0, SUP_MAX) if ext.has("sup") else 0.0
+
+
 ## 我打中了别的玩家（打在他的木偶上）：把这一下发给他，由他那边结算
 func send_hit(to_id: int, info: Dictionary) -> void:
 	if not active or _peer == null or not players.has(to_id):     # 2026-11-21 QA BUG-06：对方已离开就不发
@@ -1032,6 +1044,9 @@ func send_hit(to_id: int, info: Dictionary) -> void:
 		ext["freeze"] = float(info["freeze"])
 	if int(info.get("sum", 0)) != 0:
 		ext["sum"] = int(info["sum"])      # 三期 §四：召出的飞龙打的（受击方把来源认成龙的木偶）
+	var sup := sup_out(info)
+	if sup > 0.0:
+		ext["sup"] = sup                   # 2026-12-01 神识压制（佛掌 R）：秒数；这一下可以没有伤害（dmg 0 = 只压制）
 	_hit.rpc_id(to_id, float(info.get("dmg", 0.0)), info.get("dir", Vector3.FORWARD) as Vector3, float(info.get("kb", 3.0)),
 			bool(info.get("heavy", false)), str(info.get("launch", "")), bool(info.get("ranged", false)), ext)
 
@@ -1048,6 +1063,12 @@ func _hit(dmg: float, dir: Vector3, kb: float, heavy: bool, launch: String, rang
 		clean["pstun"] = clampf(float(ext["pstun"]), 0.0, 1.4)
 	if ext.has("freeze"):
 		clean["freeze"] = clampf(float(ext["freeze"]), 0.0, 2.5)
+	var sup := sup_in(ext)
+	if sup > 0.0 and player != null and player.air != null and not player.dead:
+		# 2026-12-01 神识压制（佛掌 R）：不走受击结算（没有伤害、不硬直），直接记在自己的 air_melee 上；只压制的包到这里就完
+		player.air.suppress(sup)
+		if dmg <= 0.0:
+			return
 	Combat.net_ext = clean
 	var src := _remote(from)
 	if player != null and player.air != null and player.air.has_method("dragon_held") and bool(player.air.call("dragon_held")):

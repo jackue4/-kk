@@ -9,6 +9,9 @@ extends Node3D
 ##   · 步步生莲：走 / 跑时每一步脚下开一朵小莲花（MultiMesh 一次画完，最多 10 朵，1.1 秒淡掉）；站定时脚下一圈若隐若现的莲台光
 ##   · 额间一枚朱砂卍；身上一圈淡青铜描边（VoxelHero.set_outline，觉醒描边在的时候让给它）
 ## 觉醒：set_aw(true) → 臂铠赤金、念珠火色、莲花赤金。
+## 2026-12-01 第三版复审（用户：「不要实体建模，实体模型都太丑了，包括玩家使用传承时候手部的装饰都要改」）：
+##   方块臂铠 / 拳套不再挂；用户又补一句「手部我不要手掌，可以是几个光环即可，不要这么复杂」→ 每条前臂套两圈发光的细环（腕上一圈、小臂一圈，
+##   慢慢转、呼吸，出掌 / 反震时鼓亮变大），拳上火光也不画了。
 ## 只管画；释放时自己把描边还回去。故意不写 class_name：用 preload 引用。
 
 const FzFx := preload("res://scripts/inherit/fozhang/fz_fx.gd")
@@ -46,6 +49,10 @@ var _pad_mat: ShaderMaterial = null
 var _pad_k := 0.0
 var _fists: Array = []                 # 两只拳头上的火光
 var _fist_mat: ShaderMaterial = null
+var _sigils: Array = []                # 第三版复审：前臂上的光环（4 圈）
+var _ring_mat: StandardMaterial3D = null
+var _sig_flare := 0.0
+var _sig_fade := 1.0
 var _t := 0.0
 var _step_t := 0.0
 var _side := 1.0
@@ -97,7 +104,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_set_line(0.0)
-	for n: Variant in [_beads, _lotus, _pad] + _fists:
+	for n: Variant in [_beads, _lotus, _pad] + _fists + _sigils:
 		if is_instance_valid(n):
 			(n as Node).queue_free()
 
@@ -106,7 +113,7 @@ func _exit_tree() -> void:
 
 func _build_parts() -> void:
 	var meshes := _meshes()
-	var slots := [["fore_r", "fore_r", _mat], ["fore_l", "fore_l", _mat], ["hand_r", "hand_r", _mat], ["hand_l", "hand_l", _mat], ["head", "mark", _mat_mark]]
+	var slots := [["head", "mark", _mat_mark]]      # 第三版复审：臂铠 / 拳套（方块件）不挂了，手上换成虚化掌印（_build_fists）
 	var i := 0
 	for sl: Array in slots:
 		var joint := hero.get(str(sl[0])) as Node3D
@@ -387,6 +394,27 @@ func _build_fists() -> void:
 		add_child(q)
 		q.top_level = true
 		_fists.append(q)
+	_ring_mat = StandardMaterial3D.new()
+	_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_ring_mat.disable_fog = true
+	_ring_mat.albedo_color = _ring_col()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.86
+	tm.outer_radius = 1.0
+	tm.rings = 24
+	tm.ring_segments = 6
+	for i in 4:      # 右腕 / 右小臂 / 左腕 / 左小臂
+		var r := MeshInstance3D.new()
+		r.name = "FzRing%d" % i
+		r.mesh = tm
+		r.material_override = _ring_mat
+		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(r)
+		r.top_level = true
+		_sigils.append(r)
 
 
 ## 拳头在哪（right = 右手）：拳套的中心
@@ -406,12 +434,43 @@ func _tick_fists() -> void:
 		q.visible = not _dying and _mode != "to"
 		q.global_transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.56 * hy), hand_pos(i == 0))
 	_fist_mat.set_shader_parameter("flare", maxf(0.0, float(_fist_mat.get_shader_parameter("flare")) - 0.05))
+	# 光环：套在前臂上（腕一圈、小臂一圈），绕着前臂慢慢转、呼吸；出掌 / 反震时鼓亮变大。拳上火光不画了（用户：不要这么复杂）
+	for q: Variant in _fists:
+		(q as Node3D).visible = false
+	_sig_flare = maxf(_sig_flare - 0.04, 0.0)
+	var breathe := 0.5 + 0.5 * sin(_t * 3.0)
+	var vis := not _dying and _mode != "to" and hero.is_visible_in_tree()
+	for i in _sigils.size():
+		var r: MeshInstance3D = _sigils[i]
+		if not is_instance_valid(r):
+			continue
+		r.visible = vis
+		var right := i < 2
+		var hp := hand_pos(right)
+		var fj := hero.get("fore_r" if right else "fore_l") as Node3D
+		var ep := fj.global_position if fj != null else hp + Vector3.UP * 0.3 * hy
+		var ax := hp - ep
+		ax = ax.normalized() if ax.length_squared() > 1e-5 else Vector3.UP
+		var at := hp.lerp(ep, 0.12 if i % 2 == 0 else 0.6)
+		var rad := (0.17 if i % 2 == 0 else 0.15) * hy * (1.0 + 0.45 * _sig_flare) * minf(_born * 1.6, 1.0)
+		var ref := Vector3.FORWARD if absf(ax.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+		var x := ref.cross(ax).normalized()
+		var bs := Basis(x, ax, x.cross(ax)).rotated(ax, _t * (2.2 if i % 2 == 0 else -1.6))
+		bs = bs.rotated(x, 0.25)      # 稍微斜一点，转起来看得出是环
+		r.global_transform = Transform3D(bs.scaled(Vector3(rad, rad * 1.6, rad)), at)
+	var c := _ring_col()
+	_ring_mat.albedo_color = Color(c.r, c.g, c.b, (0.55 + 0.3 * breathe + 0.3 * _sig_flare) * _sig_fade)
+
+
+func _ring_col() -> Color:
+	return Color(1.0, 0.55, 0.18) if aw else Color(1.0, 0.78, 0.4)
 
 
 ## 拳头上的火光鼓一下（出掌 / 反震）
 func fist_flare(v := 1.0) -> void:
 	if _fist_mat != null:
 		_fist_mat.set_shader_parameter("flare", v)
+	_sig_flare = maxf(_sig_flare, v)
 
 
 # ---------- 描边（和觉醒描边共用那一遍，觉醒在的时候让给它）----------
@@ -501,6 +560,7 @@ func set_aw(on: bool) -> void:
 	_line_set = -1.0
 	if was != on:
 		_pulse(1.6, 0.7)
+		_sig_flare = 1.0
 		beads_mode("burst")
 
 
@@ -538,6 +598,7 @@ func detach(fade := 0.3) -> void:
 
 
 func _set_fade_all(x: float) -> void:
+	_sig_fade = x
 	FzFx.set_fade(_mat, x)
 	FzFx.set_fade(_mat_mark, x)
 	FzFx.set_fade(_mat_bead, x)

@@ -926,6 +926,8 @@ func toggle_flight() -> void:
 		return      # 2026-11-27 觉醒驭龙：人化成了龙，不转光遁（触屏右上角那颗这时是「升」）
 	if st == St.AIR and air.dragon_held():
 		return      # 2026-11-30 化龙三期 §五：被别人的神龙叼在嘴里，走不了
+	if air.sup_t > 0.0:
+		return      # 2026-12-01 神识压制（佛掌 R）：转不了光遁、起不了飞
 	_dash_left = 0.0
 	if st == St.AIR:
 		_air_to_fly()
@@ -1040,6 +1042,8 @@ func is_air_combat() -> bool:
 func take_air() -> bool:
 	if st != St.GROUND or not is_light_mode() or _dash_left > 0.0 or dead or _downed:
 		return false
+	if air.sup_t > 0.0:
+		return false      # 2026-12-01 神识压制（佛掌 R）：起不了飞
 	if not melee.can_jump():
 		return false
 	melee.on_jump()
@@ -1138,6 +1142,8 @@ func blink() -> bool:
 	var ground := st == St.GROUND
 	if ground and not melee.can_dodge():
 		return false
+	if air.sup_t > 0.0:
+		return false      # 12-01 神识压制：地上 / 空中都闪不了
 	if st == St.AIR and not air.can_blink():
 		return false
 	if hero_id != "" and st == St.AIR and air.state != air.A.BLOWN:
@@ -1433,7 +1439,7 @@ func _ground(dt: float) -> void:
 		mdt = Combat.cdt(dt)
 		if sprinting() and not melee.busy():
 			want = dir * (spd * 0.8)
-		want *= melee.move_mul()
+		want *= melee.move_mul() * (0.55 if air.sup_t > 0.0 else 1.0)      # 12-01 神识压制：地上也走得慢
 		if melee.drives_motion():
 			want = melee.drive_vel
 			acc = 160.0

@@ -408,8 +408,28 @@ func drives() -> bool:
 	return _drives
 
 
+## 2026-12-01 神识压制（金刚佛掌 R，第三版）：还剩几秒。对面的命中包 ext.sup 带来（net.gd 的 _hit）/ 本机自检直接调 suppress。
+## 压制中：移动 ×Combat.SUP_MOVE、不能闪现 / 起飞、出招前摇 ×Combat.SUP_WIND（攻击判定前的时间走慢）；画面在 fz_sup.gd
+var sup_t := 0.0
+
+
+func suppress(sec: float) -> void:
+	if sec <= 0.0 or player.dead:
+		return
+	sup_t = maxf(sup_t, sec)
+	var fs: GDScript = load("res://scripts/inherit/fozhang/fz_sup.gd")      # 用时才载（别让空战底层 preload 佛掌的画面件）
+	if fs != null:
+		fs.call("on_self", player, sup_t)
+
+
+func suppressed() -> bool:
+	return sup_t > 0.0
+
+
 func move_mul() -> float:
 	var k := 0.35 if state == A.GUARD else 1.0
+	if sup_t > 0.0:
+		k *= Combat.SUP_MOVE
 	# 2026-11-30 金刚佛掌：传承 kit 的移动倍率（不动明王架势中 0、法相中 0.75）
 	var kt: Node = player.kit
 	if kt != null and is_instance_valid(kt) and kt.has_method("move_k"):
@@ -440,6 +460,8 @@ func can_blink() -> bool:
 		return false      # 2026-11-26 化龙结束后的虚弱：闪不了（闪现缓冲、触屏「闪」都走这里）
 	if _fruit_lock():
 		return false
+	if sup_t > 0.0:
+		return false      # 2026-12-01 神识压制：闪不了
 	var kt: Node = player.kit
 	if kt != null and is_instance_valid(kt) and kt.has_method("blink_locked") and bool(kt.call("blink_locked")):
 		return false      # 2026-11-30 金刚佛掌：法相中不能闪现
@@ -2934,6 +2956,8 @@ func tick(dt: float) -> void:
 	_aura_want = false
 	_shot_cd -= dt
 	_iframe -= dt
+	if sup_t > 0.0:
+		sup_t = maxf(sup_t - dt, 0.0) if not player.dead else 0.0
 	_tick_pvp(dt)
 	if parry_t > 0.0:
 		parry_t -= dt
@@ -3026,7 +3050,7 @@ func tick(dt: float) -> void:
 		_pend_far = false
 		rider.call("tick", dt)
 		return
-	_t += cdt
+	_t += cdt / (Combat.SUP_WIND if sup_t > 0.0 and state == A.ATTACK and not _hit_done else 1.0)      # 神识压制：判定前的前摇走慢
 	var holding :=Input.is_action_pressed("attack") and not player.is_dashing() and not player.caster.demo_hold_attack
 	_held = _held + dt if holding else 0.0
 	if _held <= 0.0:

@@ -7,6 +7,8 @@ extends Node3D
 ##   出掌（strike）：抡臂往下拍（130040 那段动画压缩到 0.35 秒）；画面上的掌由 kit 放（sky_palm / m1_palm，从法相的手拍到目标）
 ##   收（dismiss）：镇地那一掌之后（或时间到）从脚往头烧成金光往上散
 ## 本机（kit_fozhang）和联机木偶（fozhang_look.set_form）共用：src = 跟着谁（主角 / 对面木偶的 VoxelHero）。只画、不判伤害。
+## 第三版（2026-12-01）：R 改成「金刚法相 · 神识压制」—— 同一尊模型放大到 16 米、立在人身后偏左、半透一点（读得出是虚影），
+## 跟着人走、压制结束化成金光散掉（phantom = true；make 的第四个参数）。出掌那套（strike / sky_palm / m1_palm）不再有人调，留着备用。
 ## 故意不写 class_name：用 preload 引用。
 
 const FzFx := preload("res://scripts/inherit/fozhang/fz_fx.gd")
@@ -25,6 +27,12 @@ const AHEAD := 2.0              # 站在人前面多远（人在画面中间偏�
 const SIDE := 6.2               # 往人左边挪多少（模型很宽：5 倍放大后肩宽六米，挪少了会压到人和目标）
 const RISE_T := 0.9
 const MANDALA_R := 15.0         # 曼荼罗半径（30 米范围）
+# 第三版虚影（神识压制）：16 米、人身后偏左（跟随镜头在人身后五六米：正后方放不下，往左挪出镜头）、最实 0.72
+const PH_HEIGHT := 16.0
+const PH_AHEAD := -1.0
+const PH_SIDE := 13.0
+const PH_A := 0.6
+const PH_MANDALA := 14.0        # = 压制半径
 const IDLE := "100100"
 const STRIKE := "130040"
 const HAND_BONE := "Bone002"
@@ -33,6 +41,12 @@ const NECK_N := 12
 var src: Node3D = null
 var aw := false
 var local := true
+var phantom := false
+var height := HEIGHT
+var ahead := AHEAD
+var side := SIDE
+var max_a := 0.93
+var mandala_r := MANDALA_R
 
 var _body: Node3D = null
 var _ap: AnimationPlayer = null
@@ -59,7 +73,7 @@ var _g0 := Vector3.ZERO
 var _flash := 0.0
 
 
-static func make(hero: Node3D, aw_on: bool, is_local := true) -> Node3D:
+static func make(hero: Node3D, aw_on: bool, is_local := true, as_phantom := false) -> Node3D:
 	if hero == null or not is_instance_valid(hero) or not HeroFx.ok():
 		return null
 	var me: Node3D = (load("res://scripts/inherit/fozhang/fz_faxiang.gd") as GDScript).new()
@@ -67,6 +81,13 @@ static func make(hero: Node3D, aw_on: bool, is_local := true) -> Node3D:
 	me.set("src", hero)
 	me.set("aw", aw_on)
 	me.set("local", is_local)
+	if as_phantom:
+		me.set("phantom", true)
+		me.set("height", PH_HEIGHT)
+		me.set("ahead", PH_AHEAD)
+		me.set("side", PH_SIDE)
+		me.set("max_a", PH_A)
+		me.set("mandala_r", PH_MANDALA)
 	Vfx.root.add_child(me)
 	return me
 
@@ -153,7 +174,7 @@ func _build_mandala() -> void:
 	_mmat.set_shader_parameter("reveal", 0.0)
 	_mmat.set_shader_parameter("fill", 0.1)
 	_mmat.render_priority = -3
-	_mandala = FzFx.ground_decal(_g0, MANDALA_R, _mmat, 0.07)
+	_mandala = FzFx.ground_decal(_g0, mandala_r, _mmat, 0.07)
 
 
 func _build_necklace() -> void:
@@ -178,7 +199,7 @@ func _rise_fx() -> void:
 		return
 	var p := FzFx.pal(aw)
 	var g := _g0
-	QiFx.wave(g + Vector3.UP * 0.2, MANDALA_R, p["fx"], 1.0, false, 0.07)
+	QiFx.wave(g + Vector3.UP * 0.2, mandala_r, p["fx"], 1.0, false, 0.07)
 	CgFx.ring_warp(g + Vector3.UP * 0.6, Vector3.UP, 9.0, p["fx"], 0.6, 0.06)
 	FzFx.later(0.25, CgFx.ring_warp.bind(g + Vector3.UP * 3.0, Vector3.UP, 6.0, p["fx"], 0.5, 0.05))
 	if not Vfx.quake(g, 4.0):
@@ -205,7 +226,7 @@ func _want_pos() -> Vector3:
 		return _pos
 	var f := _f
 	var left := Vector3.UP.cross(f).normalized()
-	return src.global_position + f * AHEAD + left * SIDE
+	return src.global_position + f * ahead + left * side
 
 
 func _place(dt: float) -> void:
@@ -214,9 +235,9 @@ func _place(dt: float) -> void:
 	_pos = _pos.lerp(want, k)
 	var gy := FzFx.floor_at(_pos)
 	var e := 1.0 - (1.0 - _rise) * (1.0 - _rise)
-	var root := Vector3(_pos.x, gy - HEIGHT * 0.9 * (1.0 - e), _pos.z)
+	var root := Vector3(_pos.x, gy - height * 0.9 * (1.0 - e), _pos.z)
 	global_position = root
-	var s := HEIGHT / MODEL_H
+	var s := height / MODEL_H
 	_body.transform = Transform3D(Basis.looking_at(_f, Vector3.UP).scaled(Vector3.ONE * s), Vector3.ZERO)
 
 
@@ -227,7 +248,7 @@ func _process(dt: float) -> void:
 	_rise = minf(_rise + dt / RISE_T, 1.0)
 	if _dying:
 		_die_t += dt
-	var want_a := 0.0 if (src == null or not is_instance_valid(src)) else 0.93
+	var want_a := 0.0 if (src == null or not is_instance_valid(src)) else max_a
 	_a = move_toward(_a, want_a, dt / 0.4)
 	_flash = maxf(_flash - dt * 2.5, 0.0)
 	_place(dt)
@@ -238,7 +259,7 @@ func _process(dt: float) -> void:
 		m.set_shader_parameter("alpha", _a)
 		m.set_shader_parameter("dissolve", dis)
 		m.set_shader_parameter("y0", y0)
-		m.set_shader_parameter("y1", y0 + HEIGHT + 1.0)
+		m.set_shader_parameter("y1", y0 + height + 1.0)
 		m.set_shader_parameter("flash", _flash)
 	# 曼荼罗：1.2 秒从阵心铺开，之后慢慢转、淡到一层底
 	if _mmat != null:
@@ -296,14 +317,14 @@ func _tick_necklace(dis: float) -> void:
 func neck_pos() -> Vector3:
 	if _sk != null and _neck >= 0:
 		return (_sk.global_transform * _sk.get_bone_global_pose(_neck)).origin
-	return global_position + Vector3.UP * HEIGHT * 0.72
+	return global_position + Vector3.UP * height * 0.72
 
 
 ## 出掌的那只手在哪（拍下来的巨掌从这儿起）
 func hand_pos() -> Vector3:
 	if _sk != null and _hand >= 0:
 		return (_sk.global_transform * _sk.get_bone_global_pose(_hand)).origin
-	return global_position + Vector3.UP * HEIGHT * 0.8 + _f * 2.0
+	return global_position + Vector3.UP * height * 0.8 + _f * 2.0
 
 
 ## 抡臂往下拍：dur 秒一整下（抬手 30% → 拍下 15% → 收）。返回几秒后拍到底
@@ -330,12 +351,12 @@ func dismiss(fade := 0.8) -> void:
 	if not FzFx.ok():
 		return
 	var p := FzFx.pal(aw)
-	var c := global_position + Vector3.UP * HEIGHT * 0.5
-	CgFx.needles(c, Vector3.UP, 1, p["fx"], aw, HEIGHT * 0.5, 0.7, 0.12, 30)
+	var c := global_position + Vector3.UP * height * 0.5
+	CgFx.needles(c, Vector3.UP, 1, p["fx"], aw, height * 0.5, 0.7, 0.12, 30)
 	for i in (5 if Vfx.lite else 10):
-		var o := Vector3(randf_range(-2.5, 2.5), randf_range(-HEIGHT * 0.4, HEIGHT * 0.45), randf_range(-2.5, 2.5))
+		var o := Vector3(randf_range(-2.5, 2.5), randf_range(-height * 0.4, height * 0.45), randf_range(-2.5, 2.5))
 		FzFx.later(0.06 * float(i), Vfx.glint.bind(c + o, p["hot"] if i % 2 == 0 else p["fx"], 2.2))
-	CgFx.ring_warp(c, _f, HEIGHT * 0.45, p["fx"], 0.6, 0.05)
+	CgFx.ring_warp(c, _f, height * 0.45, p["fx"], 0.6, 0.05)
 
 
 func alive() -> bool:

@@ -689,6 +689,10 @@ func _refresh_hero_skills(p: Player, kit: Node, x0: float, y0: float, lc: Color)
 		var locked := bool(info.get("locked", false))
 		if locked:
 			sub = "Lv%d 解锁" % int(info.get("unlock_lv", 1))      # 2026-11-26 上古传承：熟练没到的技能
+		if kit.has_method("skill_charges") and not locked:
+			var chg: Vector2i = kit.call("skill_charges", i)      # 2026-12-01 佛掌第三版：段数制的技能（佛光掌三段）写「剩几 / 共几」
+			if chg.y > 1:
+				sub = "%d/%d" % [chg.x, chg.y]
 		var fuel := float(info.get("fuel", -1.0))      # 2026-11-27 化龙二期：按住喷火中，这一格写剩余火量（秒）、底下一条火量
 		if fuel >= 0.0:
 			sub = "火 %.1fs" % maxf(float(info.get("fuel_s", 0.0)), 0.0)

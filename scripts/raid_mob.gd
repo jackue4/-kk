@@ -1106,7 +1106,7 @@ func _process(dt: float) -> void:
 					Vfx.cast_charge(_slam_pos + Vector3.UP * 0.2, Color(1.0, 0.3, 0.2), 1.0)
 					Sfx.play("swing_heavy", -6.0, 0.6)
 				elif _cd <= 0.0 and ((_ranged and dist < 26.0) or dist < 2.6 * _size + 0.8 or in_front):
-					_enter(S.WIND, 0.55 if not boss else 0.7)
+					_enter(S.WIND, (0.55 if not boss else 0.7) * (Combat.SUP_WIND if Combat.sup_left(self) > 0.0 else 1.0))      # 神识压制：前摇变长
 					Vfx.glint(center() + fdir * 0.6 * _size, Color(1.0, 0.9, 0.8), 0.9 * _size)
 		S.WIND:
 			_vel = _vel.move_toward(-fdir * 1.5, 30.0 * cdt)
@@ -1176,6 +1176,8 @@ func _process(dt: float) -> void:
 
 	if not Combat.frozen():
 		var mv := _vel * cdt
+		if Combat.sup_left(self) > 0.0:
+			mv *= Combat.SUP_MOVE      # 2026-12-01 神识压制（佛掌 R）：走得慢
 		if block_fn.is_valid():
 			mv = _unblocked(mv)
 		global_position += mv

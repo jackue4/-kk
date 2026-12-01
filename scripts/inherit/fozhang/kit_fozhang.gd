@@ -26,6 +26,17 @@ extends "res://scripts/inherit/kit_inherit.gd"
 ## 设计 DESIGN.md「第二版」，手法照 _tasks/vfx/传承特效手册.md）。机制、数值、PvP 规则不变，只换画面：
 ##   常驻外形 fz_body.gd（金刚臂铠 / 绕身念珠 / 步步生莲 / 朱砂卍 / 青铜描边）· E 大手印 fz_palm.gd · Z 金刚臂 fz_arm.gd ·
 ##   Q 明王火光 fz_mandorla.gd · R 金刚法相 fz_faxiang.gd（红火金刚模型）· 公共画面 fz_fx.gd · 如来神掌的落掌前压迫在 rulai_palm.gd。
+##
+## 第三版（2026-12-01，改机制；设计 DESIGN.md「第三版」，用户原话在那里）。画面件照用，四处机制换掉（上面第一版的说明里 E / Z / R / 千手那几行作废）：
+##   E 佛光掌 三段（觉醒五段）：第一掌出手开一个连段窗口（6 / 8 秒），窗口里随时放下一掌（两掌之间最短 0.35 / 0.45 秒），段数用完或窗口到点才进冷却
+##     （_commit 管；界面读 skill_charges）。单掌 点按 0.55 / 蓄满 0.85（破防），最后一段才推飞、前面的只硬直
+##   觉醒 E 伏魔印（替换千手）：目标头顶凭空一只巨掌，地上掌影预警 0.3 秒 → 拍下（3.5 米圈 0.3、定住）→ 原地快速连拍三下（每下 0.1、圈 3 米，最后一下拍倒 + 掌形坑）；
+##     落点第一掌落下时就定了、不追人
+##   Z 金刚伏魔 裂缝飞掌：20 米内最近的敌人（有佛印的优先、26 米）身侧撕开空间裂缝，0.35 秒后裂缝里飞出巨掌把人拍到地上（1.2，佛印 +0.3）。
+##     人原地出手、霸体；没目标不出招；预警期离开裂缝 Z_LEAVE 米或闪现 = 拍空；按普通重击走护体
+##   R 金刚法相 · 神识压制：身后升起 16 米的法相虚影，14 米内的敌人中「神识压制」n = 2.0 + 0.1 ×（熟练 Lv − 10）秒
+##     （移动 ×0.55、不能闪现 / 起飞、前摇 ×1.25、挂佛印；首领减半）。真人走命中包 ext.sup（net.gd），野怪 / 木桩记 Combat.sup_set；画面 fz_sup.gd。
+##     法相期间的 M1 法相掌 / 天降掌 / 镇地 / 减伤 / 不能闪现全部去掉；状态位 FORM_BIT 改成「法相虚影在场」
 ## 故意不写 class_name。
 
 const FzDef := preload("res://scripts/inherit/fozhang/def_fozhang.gd")
@@ -48,6 +59,8 @@ const FzPalm := preload("res://scripts/inherit/fozhang/fz_palm.gd")
 const FzArm := preload("res://scripts/inherit/fozhang/fz_arm.gd")
 const FzMandorla := preload("res://scripts/inherit/fozhang/fz_mandorla.gd")
 const FzFaxiang := preload("res://scripts/inherit/fozhang/fz_faxiang.gd")
+const FzSup := preload("res://scripts/inherit/fozhang/fz_sup.gd")
+const FzField := preload("res://scripts/inherit/fozhang/fz_field.gd")
 
 const BRONZE: Color = FzDef.BRONZE
 const CHIJIN: Color = FzDef.CHIJIN
@@ -61,22 +74,44 @@ const PALM_RANGE := 22.0
 const PALM_W := 1.5           # 判定半宽（宽约 3 米）
 const PALM_W_FULL := 2.25     # 蓄满（宽 4.5 米）
 const PALM_SPD := 46.0        # 掌印飞多快（22 米约 0.48 秒：看得见、侧移躲得开）
-const PALM_DMG := 0.8
-const PALM_DMG_FULL := 1.2
+const PALM_DMG := 0.55        # 第三版：三段，单掌下调（原 0.8 / 1.2）
+const PALM_DMG_FULL := 0.85
 const E_MIN := 0.14           # 点按也要先收掌这么久
 const E_FULL := 0.8           # 按满这么久 = 蓄满（= 招式表 fz_e 的 hit）
-# ---- Z 金刚伏魔 ----
-const Z_R := 10.0
-const Z_R_MARK := 16.0
-const Z_FX_BONUS := 4.0
-const Z_MAX := 18.0           # 法相中有佛印也最多 18 米（不是 16 + 4）
+# ---- E 段数（第三版）----
+const E_N := 3
+const E_WIN := 6.0            # 第一掌出手后的连段窗口
+const E_GAP := 0.35           # 两掌之间最短
+const AE_N := 5               # 觉醒 伏魔印
+const AE_WIN := 8.0
+const AE_GAP := 0.45
+# ---- 觉醒 E 伏魔印（第三版）----
+const FM_SEEK := 26.0         # 锁定前方这么远内最近的敌人
+const FM_FWD := 14.0          # 没目标：落在正前方这么远
+const FM_WARN := 0.3          # 地上掌影预警
+const FM_R := 3.5
+const FM_DMG := 0.3
+const FM_TAP_N := 3
+const FM_TAP_R := 3.0
+const FM_TAP_DMG := 0.1
+const FM_TAP_GAP := 0.12
+const FM_H := 5.0             # 巨掌多长（米）
+# ---- Z 金刚伏魔 · 裂缝飞掌（第三版）----
+const Z_R := 20.0
+const Z_R_MARK := 26.0
+const Z_SIDE := 2.5           # 裂缝开在目标身侧多远
+const Z_WARN := 0.35          # 裂缝预警（= 招式 fz_z 的 hit）
+const Z_FLY := 0.1            # 巨掌从裂缝飞出到拍落
+const Z_LEAVE := 4.5          # 拍落那一刻离裂缝超过这么远（加体型）= 拍空
+const Z_SLAP := 1.2
+# ---- 觉醒 Z 伏魔金刚（不变：瞬身抓 + 三连摔）----
+const AZ_R := 10.0
+const AZ_R_MARK := 16.0
 const Z_KEEP := 4.5           # 抓住以后到砸下去之间人离开这么远（闪走了 / 被别的打飞）= 没抓牢，不砸
 ## 投技的记号：联机的命中包只带 dmg / dir / kb / heavy / launch / ranged + brk / pstun / freeze，带不过 grab ——
 ## 抓取和摔的每一下 pstun 的第三位小数是 7（x.xx7），受击方（hurt_hook）认它 = 投技：金刚身不减它的击退、不动明王照样被破架
 const GRAB_TAG := 0.007
 const Z_REACH := 2.2          # 判定那一刻离目标表面多近算抓住
-const Z_CATCH := 0.2          # 抓住那一下（0.2）+ 砸地（1.2）= 1.4
-const Z_SLAM := 1.2
 const Z_MARK_BONUS := 0.3
 const Z_WHIFF := 0.4          # 抓空：收招加这么多（招式 end 0.5 × 0.8 + 0.4 ≈ 判定后 0.6 秒），期间不能闪现取消
 # ---- Q 不动明王 ----
@@ -89,28 +124,17 @@ const Q_CTR_MAX := 2
 const Q_LOCK := 0.5           # 起架这么久之内按攻击 / 技能不取消架势（按键进缓冲），不让它当白给的反手
 const Q_END_R := 5.0
 const Q_END_DMG := 0.4
-const Q_FX_R := 5.0           # 法相中反震成圈的半径
-# ---- R 法天象地 ----
-const FX_T := 10.0
-const FX_TAKE := 0.8
-const FX_MOVE := 0.75
-const FX_MIN_T := 0.6         # 升起这么久以后才能再按 R 收
-const FX_END_R := 6.0
-const FX_END_DMG := 0.9
-const FX_M1_DMG := 0.15
-const FX_M1_REACH := 1.2      # 拳脚判定多够这么远（默认够得着约 1.7 米 + 体型：+1.2 ≈ +60%）
-const FX_BURST := 0.4
-const FX_BURST_STUN := 0.4
-const FX_SKY_R := 4.0
-const FX_SKY_DMG := 0.9
-const R_CD := 16.0
+# ---- R 金刚法相 · 神识压制（第三版）----
+const SUP_R := 14.0
+const SUP_BASE := 2.0         # n = SUP_BASE + SUP_PER_LV × (熟练 Lv − SUP_LV0)
+const SUP_PER_LV := 0.1
+const SUP_LV0 := 10
+const SUP_WAVE := 0.3         # 法相升起后过这么久威压推出去（双目一亮）
+const SUP_BOSS := 0.5         # 首领只吃一半
+const FX_CAM_K := 0.92        # 12-01 用户：「神识压制的时候，镜头一定要拉远，要比化龙的镜头再远一点，能看清场景全貌，还有法相真身」—— 整个压制期间拉成远景
 # ---- 被动 金刚身 ----
 const KB_TAKE := 0.7
 # ---- 觉醒 ----
-const AE_N := 6
-const AE_DMG := 0.35
-const AE_ANG := [-0.5, 0.5, -0.27, 0.27, -0.09, 0.0]      # 六掌的方向（弧度，左右交替往里收，最后一掌正前方推飞）
-const AE_GAP := 0.11
 const AZ_CATCH := 0.3
 const AZ_SLAM := [0.6, 0.6, 0.9]     # 合计 0.3 + 2.1 = 2.4
 const BELL_R := 5.0
@@ -125,7 +149,7 @@ const RULAI_DMG := 3.0
 const RULAI_SEEK := 40.0
 const RULAI_WARN := 1.0
 
-## 联机状态位：法相中（fruit_layer.net_bits 拼进 pvp_flags；remote_player 认：挂法相、受击框放大）
+## 联机状态位：法相虚影在场（fruit_layer.net_bits 拼进 pvp_flags；remote_player 认：在他身后立起虚影。第三版起不再放大受击框）
 const FORM_BIT := 1 << 17
 
 ## 联机画面号（130 ~ 159）
@@ -146,9 +170,29 @@ const FX_RULAI := 143         # 如来神掌落掌（简易版画面）：pos �
 const FX_STANCE_END := 144    # 架势收：pos 人，roll 0 不动明王震波 / 1 钟鸣
 const FX_PALM_HIT := 145      # 掌印打中：pos 接触点，dir 方向，roll = 半宽 + 1000 × 觉醒
 const FX_ARM := 146           # 第二版：金刚臂从裂口伸出去：pos 裂口，dir 伸向，roll = 伸多远 + 1000 × 觉醒
+# 第三版：139 / 138 / 140 / 141（天降掌 / 镇地 / 法相掌 / 千手）不再发，号码空着
+const FX_ZCRACK := 147        # Z 裂缝开：pos 裂缝，dir 朝目标，roll 1000 = 觉醒配色
+const FX_ZSLAP := 148         # Z 裂缝里飞出巨掌拍落：pos 落点，dir 裂缝 → 落点，roll = 裂缝到落点的距离
+const FX_FUMO := 149          # 伏魔印：pos 落点（地面），dir 指尖朝向
+const FX_SUP := 150           # 神识压制推出去：pos 人，roll = 半径
 
 # hero_kit / _fin_pending / _gen 在 kit_inherit.gd
 var _clock := 0.0
+# ---- E 段数（第三版）----
+var _ech_left := 0            # 这个窗口还剩几段（0 = 没开窗口）
+var _ech_win := 0.0           # 窗口还剩几秒
+var _ech_aw := false          # 窗口是哪一版开的（觉醒 / 平时各记各的冷却）
+var _e_last := false          # 正在放的这一掌是不是最后一段（推飞）
+var _e_idx := 0               # 第几段（1 起）
+# ---- Z 裂缝（第三版）----
+var _zc := {}                 # {wr, crack, lock, gen}
+var _crack_n: Node3D = null
+# ---- R 压制（第三版）----
+var _sup_n := 0.0             # 这次压制几秒
+var _sup_live := false        # 威压场开着（推出去以后到压制结束）：后进圈的也压
+var _sup_ids := {}            # 这一场已经压过的（实例 id）
+var _sup_scan := 0.0
+var _field: Node3D = null
 var _marks := {}              # 实例 id → {"wr": WeakRef, "t": 剩余秒, "node": 头顶的卍}
 var _palms: Array = []        # 飞着的掌印：{o, d, len, w, dist, info, hit, gen, aw}
 var _e_on := false            # E 正在收掌蓄力（还没推出去）
@@ -169,8 +213,8 @@ var stat_cam := {"max_k": 0.0}
 var _bell: Node3D = null
 var _bell_hp := 0.0
 var _bell_c := Vector3.ZERO
-var _fx: Node3D = null        # 法相（faxiang.gd；方块人没有模型 = null，玩法照旧）
-var _fx_on := false
+var _fx: Node3D = null        # 第三版：神识压制的法相虚影（fz_faxiang.gd phantom）
+var _fx_on := false           # 虚影在场（压制那几秒；联机状态位）
 var _fx_t := 0.0
 var _fx_age := 0.0
 var _rulai: Node = null
@@ -189,8 +233,12 @@ var _beads_t := 0.0           # 念珠回到绕圈的倒计时（> 0 在数）
 func _init() -> void:
 	stat = {"eat": 0, "palm": 0, "palm_hits": 0, "palm_k": 0.0, "mark": 0, "mark_used": 0, "grab": 0, "grab_ok": 0, "grab_whiff": 0, "grab_far": 0.0,
 		"slam": 0, "slam_hits": 0, "q": 0, "q_take": 0.0, "q_hits": 0, "q_ctr": 0, "q_break": 0, "q_end": 0, "q_end_hits": 0,
-		"fx": 0, "fx_end": 0, "fx_slam_hits": 0, "fx_m1": 0, "burst": 0, "sky": 0, "sky_hits": 0, "ae": 0, "ae_hits": 0,
-		"bell": 0, "bell_reflect": 0, "bell_break": 0, "rulai": 0, "rulai_hits": 0, "rulai_path": "", "blast": 0, "kb_cut": 0, "fx_take": 0}
+		"fx": 0, "fx_end": 0, "ae": 0, "ae_hits": 0,
+		"bell": 0, "bell_reflect": 0, "bell_break": 0, "rulai": 0, "rulai_hits": 0, "rulai_path": "", "blast": 0, "kb_cut": 0,
+		"palm_last": false, "palm_idx": 0, "ech_open": 0, "ech_spent": 0, "ech_expire": 0,
+		"fm": 0, "fm_hits": 0, "fm_taps": 0, "fm_tap_hits": 0, "fm_pos": Vector3.ZERO,
+		"zc": 0, "zc_hits": 0, "zc_whiff": 0, "zc_none": 0, "zc_target": "", "zc_dist": 0.0,
+		"sup": 0, "sup_hits": 0, "sup_n": 0.0, "sup_net": 0}
 
 
 # ---------- 小工具 ----------
@@ -267,41 +315,76 @@ static func _valid(n: Variant) -> bool:
 
 # ---------- 给框架 / 界面 ----------
 
-func skill_name(i: int) -> String:
-	if _fx_on and not _aw(i):
-		if i == 0:
-			return "天降掌"
-		if i == 3:
-			return "收法相"
-	return super.skill_name(i)
-
-
-func touch_text(i: int) -> String:
-	if _fx_on and not _aw(i):
-		if i == 0:
-			return "降"
-		if i == 3:
-			return "收"
-	return super.touch_text(i)
-
-
-## 联机状态位（fruit_layer.net_bits 拼进去）：法相中
+## 联机状态位（fruit_layer.net_bits 拼进去）：法相虚影在场
 func net_bits() -> int:
 	return FORM_BIT if _fx_on else 0
 
 
-## air_melee.can_blink 问：法相中不能闪现
-func blink_locked() -> bool:
-	return _fruit_on() and _fx_on
-
-
-## air_melee.move_mul 乘：架势中不能动，法相中慢 25%
+## air_melee.move_mul 乘：架势中不能动（第三版：法相不再减速）
 func move_k() -> float:
 	if not _fruit_on():
 		return 1.0
-	if _stance != "":
-		return 0.0
-	return FX_MOVE if _fx_on else 1.0
+	return 0.0 if _stance != "" else 1.0
+
+
+## 第三版 E 段数（界面：触屏键外一圈小点 / 桌面格子里「2/3」）：Vector2i(剩几段, 一共几段)；不是段数制的技能 = (-1, -1)
+func skill_charges(i: int) -> Vector2i:
+	if i != 0 or slot_locked(0):
+		return Vector2i(-1, -1)
+	var aw := _aw(0)
+	var n := AE_N if aw else E_N
+	if _ech_left > 0 and _ech_aw == aw:
+		return Vector2i(_ech_left, n)
+	return Vector2i(n if _cd_left(0, aw) <= 0.0 else 0, n)
+
+
+## 连段窗口还剩几秒（0 = 没开）
+func charge_window() -> float:
+	return _ech_win if _ech_left > 0 else 0.0
+
+
+## 下一掌是第几段、是不是最后一段（_cast 里、出手之前算）
+func _ech_peek(aw: bool) -> Array:
+	var n := AE_N if aw else E_N
+	var left := _ech_left if _ech_left > 0 and _ech_aw == aw else n
+	return [n - left + 1, left <= 1]
+
+
+## 段数：出手记账（kit_inherit.press 在 _cast 成功后调）。第一掌开窗口；还有段数 = 冷却只记两掌之间的最短间隔；用完 = 整段冷却
+func _commit(i: int, aw: bool) -> void:
+	super._commit(i, aw)
+	if i != 0:
+		return
+	var n := AE_N if aw else E_N
+	if _ech_left > 0 and _ech_aw != aw:
+		_ech_close()      # 窗口开着时觉醒开 / 收了：那一版的段数作废、进冷却
+	if _ech_left <= 0:
+		_ech_left = n
+		_ech_win = AE_WIN if aw else E_WIN
+		_ech_aw = aw
+		stat["ech_open"] = int(stat["ech_open"]) + 1
+	_ech_left -= 1
+	if _ech_left > 0:
+		if aw:
+			cds_aw[0] = AE_GAP
+		else:
+			cds[0] = E_GAP
+	else:
+		_ech_win = 0.0
+		stat["ech_spent"] = int(stat["ech_spent"]) + 1
+
+
+## 窗口到点 / 作废：剩下的段数不要了，整段冷却
+func _ech_close() -> void:
+	if _ech_left <= 0:
+		return
+	if _ech_aw:
+		cds_aw[0] = _cd_full(0, true)
+	else:
+		cds[0] = _cd_full(0, false)
+	_ech_left = 0
+	_ech_win = 0.0
+	stat["ech_expire"] = int(stat["ech_expire"]) + 1
 
 
 ## air_melee._consume 问：架势刚起的 Q_LOCK 秒内攻击键不取消它（按键留在缓冲里）
@@ -412,23 +495,27 @@ func _cast(i: int, aw: bool) -> bool:
 	var air := player.air
 	match i:
 		0:
+			var pk := _ech_peek(aw)
 			if aw:
-				return air.kit_move("fz_ae", air.pick_target(), false, true)
-			if _fx_on:
-				return air.kit_move("fz_e_sky", air.pick_target(), false, true)
+				var ok_a := air.kit_move("fz_ae", air.pick_target(), false, true)
+				if ok_a:
+					_e_idx = int(pk[0])
+				return ok_a
 			var ok := air.kit_move("fz_e", air.pick_target(), false, true)
 			if ok:
+				_e_idx = int(pk[0])
+				_e_last = bool(pk[1])
 				_e_begin()
 			return ok
 		1:
-			return air.kit_move("fz_az" if aw else "fz_z", _z_target(), true, false)
+			if aw:
+				return air.kit_move("fz_az", _az_target(), true, false)
+			return _zc_cast()
 		2:
 			return _stance_begin("bell" if aw else "q")
 		3:
 			if aw:
 				return air.kit_move("fz_ar", air.pick_target(), false, true)
-			if _fx_on:
-				return air.kit_move("fz_r_end", null, false, true)
 			return air.kit_move("fz_r", null, false, true)
 	return false
 
@@ -456,6 +543,9 @@ func on_fruit_begin() -> void:
 func _reset_state() -> void:
 	_e_on = false
 	_e_rel = -1.0
+	_ech_left = 0
+	_ech_win = 0.0
+	_zc = {}
 	_grab = {}
 	_palms.clear()
 	_marks_clear()
@@ -469,6 +559,8 @@ func on_fruit_end() -> void:
 	var look_aw := _aw_look or _look_aw()
 	if _stance != "":
 		_stance_end(false, "end")
+	_ech_close()      # 段数窗口开着就散了：整段冷却（下回吃不白捡）
+	_crack_close()
 	_fx_end_now(0.4)
 	_glyph_drop()
 	_fcam_release()
@@ -571,6 +663,10 @@ func _tick(dt: float) -> void:
 		_beads_t -= dt
 		if _beads_t <= 0.0 and not _fx_on and _stance == "":
 			_beads("orbit")
+	if _ech_left > 0:
+		_ech_win -= dt
+		if _ech_win <= 0.0:
+			_ech_close()
 	if _e_on:
 		if air.state != air.A.ATTACK or str(air.move_id) != "fz_e" or bool(air._hit_done):
 			_e_on = false
@@ -595,20 +691,13 @@ func _tick(dt: float) -> void:
 			_stance_end(false, "cut")      # 被抓 / 闪现 / 出手：架势散了
 		elif _st_t >= _st_dur:
 			_stance_end(true, "time")
-	# 法相
+	# 法相虚影（神识压制那几秒）：到点化成金光散掉
 	if _fx_on:
 		_fx_age += dt
 		_fx_t -= dt
-		if _fx_age >= FX_MIN_T:
-			cds[3] = 0.0      # 法相中：R = 收法相，随时能按
-		else:
-			cds[3] = maxf(cds[3], FX_MIN_T - _fx_age)
-		if _fx_t <= 0.0 and not (air.state == air.A.ATTACK and str(air.move_id) == "fz_r_end"):
-			_fx_end_now(0.5)
-		_wave_t -= dt
-		if _wave_t <= 0.0 and player.st == Player.St.AIR:
-			_wave_t = 2.2
-			QiFx.wave(player.center() - Vector3.UP * 0.7, 3.2, _col(), 1.1, false, 0.02)
+		_sup_zone(dt)
+		if _fx_t <= 0.0:
+			_fx_end_now(0.8)
 
 
 # ---------- 法相中的镜头 ----------
@@ -629,8 +718,8 @@ func _fcam_tick(dt: float) -> void:
 			_fcam_release()
 		_fcam_k = 0.0
 		return
-	var want := 1.0 if _fx_on and _fx != null and is_instance_valid(_fx) else 0.0
-	_fcam_k = move_toward(_fcam_k, want, dt / (0.5 if want > 0.0 else 0.6))
+	var want := 1.0 if _fx_on else 0.0      # 第三版复审：整个压制期间都是远景
+	_fcam_k = move_toward(_fcam_k, want, dt / (0.45 if want > 0.0 else 0.6))
 	if _fcam_k <= 0.0:
 		_fcam_release()
 		return
@@ -640,9 +729,10 @@ func _fcam_tick(dt: float) -> void:
 	var fw := -b.z
 	fw.y = 0.0
 	fw = fw.normalized() if fw.length_squared() > 1e-4 else _flat(player.air._fwd())
-	# 第二版：法相是 10.5 米的红火金刚、站在人左前方 —— 机位往后上拉一点、视线往左偏，整尊连头带项链进画；拉的路上有墙就停在墙前
-	var e2 := eye - fw * 3.2 + Vector3.UP * 2.0 + b.x * 0.8
-	var look := c + Vector3.UP * 3.8 + fw * 4.0 - b.x * 2.6
+	# 第三版：16 米的虚影站在人身后偏左 —— 机位往后上拉、视线往左上偏，人在画面右下、虚影整尊（连头）在左边；拉的路上有墙就停在墙前
+	# 远景：人身后 24 米、高 13 米（化龙驭龙的跟拍约 18 米），往前下看 —— 人、14 米的威压圈、左边整尊法相都在画里
+	var e2 := c - fw * 24.0 + Vector3.UP * 13.0 + b.x * 1.5
+	var look := c + Vector3.UP * 3.0 + fw * 3.0 - b.x * 4.0
 	var w3 := player.get_world_3d()
 	if w3 != null:
 		var q := PhysicsRayQueryParameters3D.create(c + Vector3.UP * 1.2, e2)
@@ -654,11 +744,11 @@ func _fcam_tick(dt: float) -> void:
 	if f.length_squared() < 1.0:
 		return
 	cam.set("cine_xf", Transform3D(Basis.looking_at(f.normalized(), Vector3.UP), e2))
-	cam.set("cine_fov", float(cam.get("_fov")) + 6.0)
+	cam.set("cine_fov", float(cam.get("_fov")) + 4.0)
 	var e := _fcam_k * _fcam_k * (3.0 - 2.0 * _fcam_k)
-	cam.set("cine_k", e * 0.6)
+	cam.set("cine_k", e * FX_CAM_K)
 	_fcam_own = true
-	stat_cam["max_k"] = maxf(float(stat_cam["max_k"]), e * 0.6)
+	stat_cam["max_k"] = maxf(float(stat_cam["max_k"]), e * FX_CAM_K)
 
 
 func _fcam_release() -> void:
@@ -695,17 +785,10 @@ func _layer_fx(tag: String, phase: String, id: String, data: Dictionary) -> void
 				Vfx.cast_charge(c + Vector3.UP * 0.6, Color.WHITE.lerp(col, 0.4), 0.35)
 				QiFx.wave(c - Vector3.UP * 0.8, 6.0, col, 0.35, true, 0.04)
 				Sfx.play("fist_charge", -4.0, 0.8)
-			"fx_end", "sky":
-				if _fx != null and is_instance_valid(_fx):
-					_fx.call("strike", 0.55)
-				Sfx.play("swing_heavy", -4.0, 0.7)
-			"fz_m1":
-				if _fx != null and is_instance_valid(_fx):
-					_fx.call("strike", 0.34)
-			"qianshou":
-				_hands_fx(c, fwd, col)
-				HeroFx.send(player, FX_HANDS, c, fwd, 1000.0 if aw else 0.0)
-				Sfx.play("fist_charge", -4.0, 1.2)
+			"zcrack":
+				Sfx.play("swing_heavy", -6.0, 0.7)      # 第三版：抬手一按（裂缝已经在 _zc_cast 撕开了）
+			"fumo":
+				Vfx.cast_charge(air.rig.hand_pos(), Color.WHITE.lerp(col, 0.4), 0.25)
 			"rulai":
 				Vfx.cast_charge(air.rig.hand_pos(), Color.WHITE.lerp(CHIJIN, 0.4), 0.4)
 				QiFx.wave(c - Vector3.UP * 0.8, 9.0, CHIJIN, 0.4, true, 0.05)
@@ -730,11 +813,9 @@ func _layer_fx(tag: String, phase: String, id: String, data: Dictionary) -> void
 		"slam", "aslam", "aslam_big":
 			_grab_slam(tag, id)
 		"faxiang":
-			_fx_begin()
-		"fx_end":
-			_fx_slam()
-		"fz_m1":
-			_m1_hit(id, data)
+			_sup_begin()
+		"zcrack":
+			_zc_slap()
 
 
 ## 吃下去 / 觉醒开场：合十推开的那一下
@@ -808,10 +889,8 @@ func _layer_proj(kind: String, _move_id: String, t: Node3D) -> void:
 			if _e_rel >= 0.0:
 				player.air.rig.play("fz_e_push")
 			_fire_palm(t, k)
-		"sky":
-			_sky_palm(t)
-		"qianshou":
-			_qianshou(t)
+		"fumo":
+			_fumo(t)
 		"rulai":
 			_rulai_begin(t)
 		_:
@@ -827,8 +906,13 @@ func _fire_palm(t: Node3D, k: float) -> void:
 	var o := player.center() + _flat(d) * 0.9
 	stat["palm"] = int(stat["palm"]) + 1
 	stat["palm_k"] = k
-	var info := {"dmg": units(dmg), "kb": 18.0 if full else 9.0, "stun": 0.6 if full else 0.5, "pstun": 0.5, "heavy": full, "brk": full,
-		"ranged": true, "launch": "fwd" if full else "", "dir": d}
+	# 第三版：最后一段才推飞（前面的只硬直，好接下一掌 / 接 Z）；蓄满 = 破防
+	var last := _e_last
+	stat["palm_last"] = last
+	stat["palm_idx"] = _e_idx
+	var info := {"dmg": units(dmg), "kb": 18.0 if last else 2.5, "stun": 0.6 if last else 0.55, "pstun": 0.5, "heavy": last, "brk": full,
+		"ranged": true, "launch": "fwd" if last else "", "dir": d}
+	stat["palm_launch"] = str(info["launch"])
 	# 第二版：蓄力时撑在身后的那只巨掌推出去（没有就当场撑一只）
 	var n := _palm_n if _valid(_palm_n) else null
 	_palm_n = null
@@ -1126,14 +1210,13 @@ static func _ground_print(g: Vector3, f: Vector3, width: float, col: Color, hold
 
 # ---------- Z 金刚伏魔 ----------
 
-## 抓谁：锁着的那个够得着（有佛印的远一些）就抓它；否则最近的有佛印的；再否则 10 米内的。都没有 = 朝前扑空（被惩罚）
-func _z_target() -> Node3D:
-	var bonus := Z_FX_BONUS if _fx_on else 0.0
+## 觉醒 Z 伏魔金刚抓谁：锁着的那个够得着（有佛印的远一些）就抓它；否则最近的有佛印的；再否则 10 米内的。都没有 = 朝前扑空（被惩罚）
+func _az_target() -> Node3D:
 	var c := player.center()
 	var t: Node3D = player.air.pick_target()
 	if t != null and Proj.alive(t):
 		var d := Proj.aim_of(t).distance_to(c) - Proj.body_r(t)
-		if d <= minf(Z_R + bonus, Z_MAX) + 1.5 or (_marked(t) and d <= minf(Z_R_MARK + bonus, Z_MAX) + 1.5):
+		if d <= AZ_R + 1.5 or (_marked(t) and d <= AZ_R_MARK + 1.5):
 			return t
 	var best: Node3D = null
 	var bd := INF
@@ -1142,12 +1225,165 @@ func _z_target() -> Node3D:
 		if e == null or not is_instance_valid(e) or not Proj.alive(e as Node3D):
 			continue
 		var de := Proj.aim_of(e as Node3D).distance_to(c) - Proj.body_r(e as Node3D)
-		if de <= minf(Z_R_MARK + bonus, Z_MAX) + 1.5 and de < bd:
+		if de <= AZ_R_MARK + 1.5 and de < bd:
 			bd = de
 			best = e as Node3D
 	if best != null:
 		return best
-	return near_target(minf(Z_R + bonus, Z_MAX))
+	return near_target(AZ_R)
+
+
+# ---------- Z 金刚伏魔 · 裂缝飞掌（第三版）----------
+
+## 拍谁：有佛印的（26 米内）最近的优先；没有就 20 米内最近的；都没有 = null（不出招、不进冷却）
+func _zc_target() -> Node3D:
+	var c := player.center()
+	var best: Node3D = null
+	var bd := INF
+	for id: Variant in _marks.keys():
+		var e: Variant = ((_marks[id] as Dictionary)["wr"] as WeakRef).get_ref()
+		if e == null or not is_instance_valid(e) or not Proj.alive(e as Node3D):
+			continue
+		var de := Proj.aim_of(e as Node3D).distance_to(c) - Proj.body_r(e as Node3D)
+		if de <= Z_R_MARK and de < bd:
+			bd = de
+			best = e as Node3D
+	if best != null:
+		return best
+	for e in Proj.targets(player.get_tree()):
+		if not Proj.alive(e):
+			continue
+		var d := Proj.aim_of(e).distance_to(c) - Proj.body_r(e)
+		if d <= Z_R and d < bd:
+			bd = d
+			best = e
+	return best
+
+
+## 按下 Z：有目标才出（原地、霸体，抬手一按）；目标身侧撕开裂缝 —— 0.35 秒预警
+func _zc_cast() -> bool:
+	var t := _zc_target()
+	if t == null:
+		stat["zc_none"] = int(stat["zc_none"]) + 1
+		return false      # kit_inherit.press 记缓冲；缓冲过期灰闪一下，不进冷却
+	if not player.air.kit_move("fz_z", t, false, false):
+		return false
+	stat["zc"] = int(stat["zc"]) + 1
+	var c := player.center()
+	var tp := Proj.aim_of(t)
+	var to := _flat(tp - c, player.air._fwd())
+	var side := to.cross(Vector3.UP).normalized()      # 目标的右手边（从人这边的镜头看在目标右侧，不挡人和目标之间）
+	var crack := tp + side * (Z_SIDE + minf(Proj.body_r(t), 2.0)) + Vector3.UP * 1.6
+	var gy := floor_y(crack)
+	if crack.y - gy < 1.2:
+		crack.y = gy + 1.2
+	_zc = {"wr": weakref(t), "crack": crack, "lock": tp, "gen": _gen}
+	stat["zc_target"] = str(t.name)
+	stat["zc_dist"] = tp.distance_to(c)
+	_crack_close()
+	_crack_n = _crack_fx(crack, tp, false, Z_WARN + Z_FLY)
+	HeroFx.send(player, FX_ZCRACK, crack, (tp - crack).normalized(), 0.0)
+	_beads("hide", 1.0)
+	Sfx.play("ice_shatter", -6.0, 0.55)
+	return true
+
+
+## 裂缝飞掌的掌宽（米）：按镜头距离放大，夹在 4 ~ 7 米
+static func _zc_palm_w(at: Vector3) -> float:
+	return clampf(FzFx.cam_d(at) * 0.22, 4.0, 7.0)
+
+
+func _crack_close() -> void:
+	if _valid(_crack_n):
+		_crack_n.queue_free()
+	_crack_n = null
+
+
+## 招式 fz_z 的判定点（预警到头）：裂缝里飞出巨掌，Z_FLY 秒后拍到人身上 / 落点
+func _zc_slap() -> void:
+	if _zc.is_empty() or int(_zc["gen"]) != _gen:
+		return
+	var z := _zc
+	_zc = {}
+	var crack: Vector3 = z["crack"]
+	var t: Variant = (z["wr"] as WeakRef).get_ref()
+	var alive := t != null and is_instance_valid(t) and Proj.alive(t as Node3D)
+	var at: Vector3 = Proj.aim_of(t as Node3D) if alive else z["lock"]
+	# 拍的是此刻人在的地方（还在够得着的圈里就追过去拍）；离开了就拍在原来那个点上 = 拍空
+	var reach := alive and Proj.aim_of(t as Node3D).distance_to(crack) - Proj.body_r(t as Node3D) <= Z_LEAVE
+	if not reach:
+		at = z["lock"]
+	var gy := floor_y(at)
+	var g := Vector3(at.x, gy, at.z) if at.y - gy < 8.0 else at - Vector3.UP * 1.0
+	var land := g if at.y - gy < 8.0 else at
+	FzFx.slam_palm(land, crack, _zc_palm_w(land), false, Z_FLY, true, _flat(land - crack))      # 第三版复审：虚化巨掌，不用方块掌
+	HeroFx.send(player, FX_ZSLAP, land, (land - crack).normalized(), crack.distance_to(land))
+	var gen := _gen
+	var wr: WeakRef = z["wr"]
+	FzFx.later(Z_FLY, func() -> void:
+		if gen != _gen or not _fruit_on():
+			return
+		_crack_close()
+		var tt: Variant = wr.get_ref()
+		var ok := tt != null and is_instance_valid(tt) and Proj.alive(tt as Node3D) and reach and not _dodging(tt as Node3D) \
+				and Proj.aim_of(tt as Node3D).distance_to(crack) - Proj.body_r(tt as Node3D) <= Z_LEAVE + 0.8
+		if ok:
+			var tn := tt as Node3D
+			var marked := _consume_mark(tn)
+			var dir := (_flat(Proj.aim_of(tn) - crack) * 0.35 + Vector3.DOWN).normalized()
+			var info := {"dmg": units(Z_SLAP + (Z_MARK_BONUS if marked else 0.0)), "dir": dir, "kb": 24.0, "stun": 1.0, "pstun": 0.9,
+				"heavy": true, "launch": "down"}
+			info["contact"] = Proj.aim_of(tn) + Vector3.UP * minf(Proj.body_r(tn), 0.6)
+			if _hit_one(tn, info) >= 0:
+				stat["zc_hits"] = int(stat["zc_hits"]) + 1
+				Combat.hitstop(0.07)
+				_cam().add_trauma(0.3)
+				Sfx.play("punch_heavy", 0.0, 0.65)
+			else:
+				stat["zc_whiff"] = int(stat["zc_whiff"]) + 1      # 护体挡下 / 打不进来
+		else:
+			stat["zc_whiff"] = int(stat["zc_whiff"]) + 1
+			Vfx.glint(land + Vector3.UP * 0.8, Color(0.7, 0.7, 0.72), 0.8)
+		if land.y - floor_y(land) < 1.0:
+			_wreck(land + Vector3.UP * 0.2, 2.2, 0.9, Vector3.DOWN)
+		_cam().add_trauma(0.15)
+		Sfx.play("quake", -6.0, 1.1))
+
+
+## 一道空间裂缝（本机 / 联机共用）：竖着、正对镜头（从哪看都是一道张开的缝），open 秒里慢慢撕开、边上一圈圈空间波动，
+## 到点巨掌飞出去（这边只管缝），再过 0.35 秒合上。返回节点（本机提前收用）
+static func _crack_fx(pos: Vector3, toward: Vector3, aw: bool, open: float) -> Node3D:
+	if not FzFx.ok():
+		return null
+	var p := FzFx.pal(aw)
+	var m := FzFx.fx_mat(4, aw, 1.0)
+	m.set_shader_parameter("aspect", 0.42)
+	m.set_shader_parameter("reveal", 0.02)
+	var mi := MeshInstance3D.new()
+	mi.mesh = FzFx.quad()
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Vfx.root.add_child(mi)
+	var cam := Vfx.root.get_viewport().get_camera_3d()
+	var z := (cam.global_position - pos) if cam != null else (pos - toward)
+	z.y = 0.0
+	z = z.normalized() if z.length_squared() > 1e-4 else Vector3.BACK
+	var x := Vector3.UP.cross(z).normalized()
+	var sk := clampf(FzFx.cam_d(pos) / 12.0, 1.0, 2.4)      # 二十米外的裂缝放大（不然手机上只剩一道金线）
+	var bs := Basis(x * 2.6 * sk, Vector3.UP * 4.2 * sk, z)
+	mi.global_transform = Transform3D(bs.rotated(z, 0.18), pos)
+	var tw := mi.create_tween()
+	tw.tween_method(func(v: float) -> void: m.set_shader_parameter("reveal", v), 0.02, 0.55, open * 0.7).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float) -> void: m.set_shader_parameter("reveal", v), 0.55, 1.0, open * 0.3).set_ease(Tween.EASE_IN)
+	tw.tween_interval(0.35)
+	tw.tween_method(func(v: float) -> void: m.set_shader_parameter("reveal", v), 1.0, 0.0, 0.2)
+	tw.tween_callback(mi.queue_free)
+	if not Vfx.lite:
+		Vfx.space_crack(pos, p["fx"], 1.8, 3, 0.45, 0.3)
+	CgFx.ring_warp(pos, z, 2.4, p["fx"], 0.4, 0.07)
+	FzFx.later(open * 0.5, CgFx.ring_warp.bind(pos, z, 3.0, p["fx"], 0.35, 0.05))
+	CgFx.needles(pos, (toward - pos).normalized() if (toward - pos).length_squared() > 0.01 else Vector3.UP, 1, p["fx"], aw, 2.0, 0.35, 0.08, 12)
+	return mi
 
 
 ## 金刚臂的裂口在哪：人右上方三米开外（从身后的镜头看在画面右上，胳膊斜着横穿画面伸向目标）；法相中从法相的手伸出来。
@@ -1158,8 +1394,6 @@ func _tear_pos() -> Vector3:
 	var c := player.center()
 	var f := _flat(player.air._fwd())
 	var right := f.cross(Vector3.UP).normalized()
-	if _fx_on and _valid(_fx):
-		return _fx.call("hand_pos")
 	return c - f * 0.4 + Vector3.UP * 2.8 + right * 3.4
 
 
@@ -1231,7 +1465,7 @@ func _grab_catch(aw: bool) -> void:
 		if d <= Z_REACH and not _dodging(tn):
 			var marked := _consume_mark(tn)
 			var dir := _flat(Proj.aim_of(tn) - c, air._fwd())
-			var info := {"dmg": units(AZ_CATCH if aw else Z_CATCH), "dir": dir, "kb": 0.5, "stun": 1.1, "pstun": grab_pstun(1.1), "heavy": false,
+			var info := {"dmg": units(AZ_CATCH), "dir": dir, "kb": 0.5, "stun": 1.1, "pstun": grab_pstun(1.1), "heavy": false,
 				"brk": true, "grab": true}
 			info["contact"] = Proj.aim_of(tn) - dir * minf(Proj.body_r(tn), 0.6)
 			var res := _hit_one(tn, info)
@@ -1309,7 +1543,7 @@ func _grab_slam(tag: String, _id: String) -> void:
 	var fwd: Vector3 = player.air._fwd()
 	var right := fwd.cross(Vector3.UP).normalized()
 	var bonus := Z_MARK_BONUS if bool(_grab["marked"]) and n == 0 else 0.0
-	var dmg := Z_SLAM + bonus
+	var dmg := float(AZ_SLAM[2]) + bonus      # 第三版：只剩觉醒版走这里（aslam / aslam_big 下面各自定）
 	var info := {"heavy": true, "brk": true, "grab": true, "launch": "down", "kb": 30.0, "stun": 1.0, "pstun": grab_pstun(1.0)}
 	var big := true
 	match tag:
@@ -1513,8 +1747,6 @@ func hurt_hook(src: Node3D, info: Dictionary) -> Dictionary:
 			last_hurt = {"kind": "reflect", "take": 0.0}
 			return {"res": 1}
 		var k := BELL_TAKE if _stance == "bell" else Q_TAKE
-		if _fx_on:
-			k *= FX_TAKE
 		var take := dmg * k
 		if _stance == "bell":
 			_bell_hp -= dmg
@@ -1542,13 +1774,9 @@ func hurt_hook(src: Node3D, info: Dictionary) -> Dictionary:
 			ctr = _q_counter(src)
 		last_hurt = {"kind": _stance if _stance != "" else "stance_gone", "take": take, "ctr": ctr}
 		return {"res": 0}
-	# 平时：法相减伤 + 金刚身（击退 / 击飞 ×0.7，投技不减）
+	# 平时：金刚身（击退 / 击飞 ×0.7，投技不减）。第三版：法相不再减伤
 	var one := info.duplicate()
 	var changed := false
-	if _fx_on:
-		one["dmg"] = dmg * FX_TAKE
-		stat["fx_take"] = int(stat["fx_take"]) + 1
-		changed = true
 	if not grab:
 		one["kb"] = float(info.get("kb", 22.0 if heavy else 6.0)) * KB_TAKE
 		stat["kb_cut"] = int(stat["kb_cut"]) + 1
@@ -1564,9 +1792,7 @@ func _q_counter(src: Node3D) -> bool:
 	var c := player.center()
 	var info := {"dmg": units(Q_CTR), "kb": 16.0, "stun": Q_CTR_STUN, "pstun": Q_CTR_STUN, "heavy": false}
 	var n := 0
-	if _fx_on:
-		n = _area(c, Q_FX_R, info).size()
-	elif is_instance_valid(src) and src != player and Proj.alive(src):
+	if is_instance_valid(src) and src != player and Proj.alive(src):
 		var d := _flat(Proj.aim_of(src) - c, player.air._fwd())
 		info["dir"] = d
 		info["contact"] = Proj.aim_of(src) - d * minf(Proj.body_r(src), 0.6)
@@ -1577,8 +1803,6 @@ func _q_counter(src: Node3D) -> bool:
 	stat["q_ctr"] = int(stat["q_ctr"]) + 1
 	var col := _col()
 	var dir := _flat(Proj.aim_of(src) - c, player.air._fwd()) if is_instance_valid(src) else player.air._fwd()
-	if _fx_on:
-		_counter_fx(c, dir, col, Q_FX_R)
 	if _valid(_mand):
 		_mand.call("flare", dir)      # 第二版：火光背一涨 + 往来犯者推一记短掌 + 立着的空间波动
 	else:
@@ -1586,7 +1810,7 @@ func _q_counter(src: Node3D) -> bool:
 	var b := _fzb()
 	if b != null:
 		b.call("fist_flare", 1.0)
-	HeroFx.send(player, FX_COUNTER, c, dir, Q_FX_R if _fx_on else 0.0)
+	HeroFx.send(player, FX_COUNTER, c, dir, 0.0)
 	Combat.hitstop(0.07)
 	_cam().add_trauma(0.3)
 	Sfx.play("clash", -2.0, 0.7)
@@ -1625,7 +1849,7 @@ static func _bell_node(c: Vector3, r: float, dur: float) -> Node3D:
 	mb.render_priority = 1
 	mb.set_shader_parameter("bronze", CHIJIN)
 	mb.set_shader_parameter("inner", Color(0.55, 0.28, 0.14))
-	mb.set_shader_parameter("body_a", 0.12)
+	mb.set_shader_parameter("body_a", 0.06)      # 12-01「幽灵」化：钟身更淡，轮廓靠下面三道光环
 	mb.set_shader_parameter("near_fade", Vector2(1.0, 2.5))
 	md.set_shader_parameter("near_fade", Vector2(1.0, 2.5))
 	md.next_pass = mb
@@ -1635,6 +1859,28 @@ static func _bell_node(c: Vector3, r: float, dur: float) -> Node3D:
 	var g := Vector3(c.x, c.y - 1.0, c.z)
 	root.global_position = g + Vector3.UP * (r * 0.65 + 6.0)
 	root.set_meta("mats", [md, mb])
+	# 幽灵金钟：钟口 / 钟腰 / 钟顶三道发光的细环（加色），钟身只剩一层淡影
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	rm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rm.disable_fog = true
+	rm.albedo_color = Color(1.0, 0.7, 0.3, 0.9)
+	for k in 3:
+		var rr: float = [r, r * 0.78, r * 0.56][k]
+		var tm := TorusMesh.new()
+		tm.inner_radius = rr - 0.05 * r
+		tm.outer_radius = rr + 0.05 * r
+		tm.rings = 48
+		tm.ring_segments = 6
+		var ri := MeshInstance3D.new()
+		ri.mesh = tm
+		ri.material_override = rm
+		ri.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(ri)
+		ri.position = Vector3.UP * (r * 1.3 * ([-0.5, 0.0, 0.48][k]))
+	root.set_meta("rmat", rm)
 	var tw := root.create_tween()
 	tw.tween_property(root, "global_position", g + Vector3.UP * r * 0.65, 0.16).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func() -> void:
@@ -1649,6 +1895,8 @@ static func _bell_node(c: Vector3, r: float, dur: float) -> Node3D:
 
 
 static func _bell_alpha(b: Node3D, v: float, fl := 0.0) -> void:
+	if b.has_meta("rmat"):
+		(b.get_meta("rmat") as StandardMaterial3D).albedo_color = Color(1.0, 0.7 + 0.25 * fl, 0.3 + 0.5 * fl, 0.9 * v)
 	var ms: Variant = b.get_meta("mats", [])
 	if ms is Array and (ms as Array).size() == 2:
 		((ms as Array)[0] as ShaderMaterial).set_shader_parameter("alpha", v)
@@ -1662,20 +1910,25 @@ static func _bell_break_fx(c: Vector3) -> void:
 	Sfx.play("ice_shatter", -2.0, 0.6)
 
 
-# ---------- R 法天象地 ----------
+# ---------- R 金刚法相 · 神识压制（第三版）----------
 
-func _fx_begin() -> void:
-	if _fx_on:
-		return
+## 这次压几秒：n = 2.0 + 0.1 ×（熟练 Lv − 10），最少 2 秒
+func sup_secs() -> float:
+	var lv := int(player.fruit.get("lv")) if player.fruit != null else SUP_LV0
+	return maxf(SUP_BASE + SUP_PER_LV * float(lv - SUP_LV0), SUP_BASE)
+
+
+## fz_r 的判定点：身后升起 16 米的法相虚影（曼荼罗铺开 + 空间波动），SUP_WAVE 秒后双目一亮、威压以人为心推出去
+func _sup_begin() -> void:
+	_fx_end_now(0.3)
+	var n := sup_secs()
+	_sup_n = n
 	_fx_on = true
-	_fx_t = FX_T
+	_fx_t = n + SUP_WAVE
 	_fx_age = 0.0
-	_wave_t = 0.4
 	stat["fx"] = int(stat["fx"]) + 1
-	if _fx != null and is_instance_valid(_fx):
-		_fx.queue_free()
-	_fx = FzFaxiang.make(player.hero, _look_aw(), true)      # 第二版：红火金刚模型的金刚法相（10.5 米，从身后的曼荼罗里升起）
-	player.air._layer_moves = _fx_moves()
+	stat["sup_n"] = n
+	_fx = FzFaxiang.make(player.hero, _look_aw(), true, true)
 	_beads("hide")      # 念珠飞上去、化作法相脖子上的项链
 	var c := player.center()
 	_fx_on_fx(c, _col())
@@ -1685,6 +1938,100 @@ func _fx_begin() -> void:
 	cam.add_trauma(0.3)
 	Sfx.play("awaken", -4.0, 0.7)
 	Sfx.play("quake", -8.0, 0.8)
+	var gen := _gen
+	FzFx.later(SUP_WAVE, func() -> void:
+		if gen == _gen and _fruit_on():
+			_sup_wave(n))
+
+
+## 威压推出去：14 米内的敌人中神识压制（首领一半），挂佛印
+func _sup_wave(n: float) -> void:
+	var c := player.center()
+	stat["sup"] = int(stat["sup"]) + 1
+	_sup_ids.clear()
+	_sup_live = true
+	_sup_scan = 0.25
+	if _valid(_field):
+		_field.queue_free()
+	_field = FzField.make(player, SUP_R, n, _look_aw())
+	var hits := 0
+	for e in Proj.targets(player.get_tree()):
+		if not Proj.alive(e):
+			continue
+		if Proj.aim_of(e).distance_to(c) - Proj.body_r(e) > SUP_R:
+			continue
+		var bv: Variant = e.get("boss")
+		var boss := (bv is bool and bool(bv)) or bool(e.get_meta("boss", false))      # meta：走查拿木桩当首领
+		var t := n * (SUP_BOSS if boss else 1.0)
+		if _suppress(e, t):
+			hits += 1
+			_sup_ids[e.get_instance_id()] = true
+	stat["sup_hits"] = int(stat["sup_hits"]) + hits
+	if _valid(_fx):
+		_fx.call("flash", 1.0)      # 双目一亮
+	_sup_wave_fx(c, SUP_R, _look_aw())
+	HeroFx.send(player, FX_SUP, c, Vector3.UP, n + (1000.0 if _look_aw() else 0.0))
+	var cam := _cam()
+	cam.add_trauma(0.25)
+	cam.fov_punch(4.0)
+	Sfx.play("slam", -3.0, 0.5)
+
+
+## 威压场开着：每 0.25 秒看一圈，后走进来的（这一场还没压过）压剩下的时间
+func _sup_zone(dt: float) -> void:
+	if not _sup_live:
+		return
+	if not _fx_on:
+		_sup_live = false
+		return
+	_sup_scan -= dt
+	if _sup_scan > 0.0:
+		return
+	_sup_scan = 0.25
+	var left := _fx_t
+	if left < 0.3:
+		return
+	var c := player.center()
+	for e in Proj.targets(player.get_tree()):
+		if not Proj.alive(e) or _sup_ids.has(e.get_instance_id()):
+			continue
+		if Proj.aim_of(e).distance_to(c) - Proj.body_r(e) > SUP_R:
+			continue
+		var bv: Variant = e.get("boss")
+		var boss := (bv is bool and bool(bv)) or bool(e.get_meta("boss", false))
+		if _suppress(e, left * (SUP_BOSS if boss else 1.0)):
+			_sup_ids[e.get_instance_id()] = true
+			stat["sup_late"] = int(stat.get("sup_late", 0)) + 1
+
+
+## 压一个：真人走命中包（dmg 0 + sup 秒数，对面 net.gd 记到他自己身上），别的记 Combat.sup_set；都挂佛印、画上压制的样子
+func _suppress(e: Node3D, t: float) -> bool:
+	if e.has_method("pvp_peer"):
+		if _hit_one(e, {"dmg": 0.0, "sup": t, "dir": _flat(Proj.aim_of(e) - player.center()), "kb": 0.0, "stun": 0.0, "heavy": false, "ranged": true}) < 0:
+			return false      # 他在起身保护里：打不进去
+		stat["sup_net"] = int(stat["sup_net"]) + 1
+	else:
+		Combat.sup_set(e, t)
+	_mark(e)
+	FzSup.attach(e, t, _look_aw())
+	return true
+
+
+## 威压的画面（本机 / 联机共用）：贴地一圈大波动推到 r + 立着的空间波动 + 一圈碎石 + 往外推的尘浪
+static func _sup_wave_fx(c: Vector3, r: float, aw: bool) -> void:
+	if not FzFx.ok():
+		return
+	var p := FzFx.pal(aw)
+	var gy := FzFx.floor_at(c)
+	var g := Vector3(c.x, gy, c.z) if c.y - gy < 6.0 else c - Vector3.UP * 1.0
+	QiFx.wave(g + Vector3.UP * 0.25, r, p["fx"], 0.55, false, 0.07)
+	FzFx.later(0.12, QiFx.wave.bind(g + Vector3.UP * 0.25, r * 0.7, p["fx"], 0.45, false, 0.05))
+	CgFx.ring_warp(g + Vector3.UP * 1.2, Vector3.UP, r * 0.8, p["fx"], 0.5, 0.06)
+	HeroFx.block_ring(g, r * 0.55, FzFx.ROCK, 8 if Vfx.lite else 14, 0.6, 1.2, 0.35)
+	for i in (6 if Vfx.lite else 10):
+		var a := TAU * float(i) / (6.0 if Vfx.lite else 10.0)
+		var o := Vector3(cos(a), 0.0, sin(a))
+		FzFx.later(0.04 * float(i % 3), FzFx.dust_wave.bind(g + o * 4.0, o, 4, 10.0, 1.3))
 
 
 static func _fx_on_fx(c: Vector3, col: Color) -> void:
@@ -1693,177 +2040,22 @@ static func _fx_on_fx(c: Vector3, col: Color) -> void:
 	Vfx.line_sparks(c - Vector3.UP * 0.5, Vector3.UP, Color.WHITE.lerp(col, 0.5), 10 if Vfx.lite else 20, 18.0, 30.0, 0.6)
 
 
-## 法相收掉（不判伤害）：M1 还回英雄的、冷却从这会儿起算
+## 虚影散掉（压制到点 / 传承结束）。冷却从放出算（_commit 记过），这里不动冷却
 func _fx_end_now(fade: float) -> void:
 	if not _fx_on and _fx == null:
 		return
 	var was := _fx_on
 	_fx_on = false
+	_sup_live = false
+	if _valid(_field):
+		_field.queue_free()
+	_field = null
 	if _fx != null and is_instance_valid(_fx):
 		_fx.call("dismiss", maxf(fade, 0.7))
 	_fx = null
 	_beads_t = 0.4
 	if was:
 		stat["fx_end"] = int(stat["fx_end"]) + 1
-		if _fruit_on():
-			player.air._layer_moves = def.get("moves", {})
-			cds[3] = _cd_full(3, false)
-
-
-## 再按 R：法相一掌镇地（身前 6 米圈）再收
-func _fx_slam() -> void:
-	var c := player.center()
-	var fwd: Vector3 = player.air._fwd()
-	var at := c + _flat(fwd) * 3.5
-	var hits := _area(at, FX_END_R, {"dmg": units(FX_END_DMG), "kb": 20.0, "stun": 0.9, "heavy": true, "launch": "down"})
-	stat["fx_slam_hits"] = int(stat["fx_slam_hits"]) + hits.size()
-	var f := _flat(fwd)
-	var from := at + Vector3.UP * 12.0 - f * 4.0
-	if _valid(_fx):
-		from = _fx.call("hand_pos")
-	FzFaxiang.sky_palm(at, from, FX_END_R, _look_aw(), 0.18, true)      # 第二版：法相一掌镇地（大掌 + 大坑 + 空间裂缝）
-	HeroFx.send(player, FX_FX_END, at, f, FX_END_R + (1000.0 if _look_aw() else 0.0))
-	var gy := floor_y(at)
-	if at.y - gy < 7.0:
-		var g := Vector3(at.x, gy + 0.3, at.z)
-		_wreck(g, 3.4, 1.2, Vector3.DOWN)
-		_finger_trench(g, f, FX_END_R * 1.7, 0.9)
-	var cam := _cam()
-	cam.slam(0.55)
-	cam.fov_punch(5.0)
-	cam.impact(0.25)
-	Sfx.play("quake", -2.0, 0.8)
-	Sfx.play("fist_boom", -2.0, 0.55)
-	# 机制照旧当场收（M1 还回、冷却起算）；画面上法相等这一掌落地（0.18 秒）再碎成金光
-	var fxn := _fx
-	_fx = null
-	_fx_end_now(0.45)
-	if _valid(fxn):
-		FzFx.later(0.24, func() -> void:
-			if is_instance_valid(fxn):
-				fxn.call("dismiss", 0.8))
-
-
-## 法相中的 M1：英雄五段原样（姿势 / 节奏 / 连段派生都不变）、判定 +1.2 米、每下 +0.15、画面换成法相掌击；第四掌挂佛印
-func _fx_moves() -> Dictionary:
-	var air := player.air
-	var out: Dictionary = (def.get("moves", {}) as Dictionary).duplicate()
-	for arr: Variant in [air.get("_chain_base"), air.get("_chain_awake")]:
-		if not (arr is Array):
-			continue
-		var a := arr as Array
-		for j in a.size():
-			var id := str(a[j])
-			if out.has(id):
-				continue
-			var m: Dictionary = (air._mv(id) as Dictionary).duplicate()
-			m["dmg"] = float(m.get("dmg", 0.0)) + FX_M1_DMG
-			m["reach"] = float(m.get("reach", 0.0)) + FX_M1_REACH
-			if m.has("aoe"):
-				m["aoe"] = float(m["aoe"]) * 1.6
-			m.erase("proj")
-			m.erase("qi")
-			m["fx"] = "fz_m1"
-			m["fz_n"] = j
-			out[id] = m
-	return out
-
-
-func _m1_hit(id: String, data: Dictionary) -> void:
-	stat["fx_m1"] = int(stat["fx_m1"]) + 1
-	var air := player.air
-	var hit := bool(data.get("hit", false))
-	var pos: Vector3 = data.get("pos", player.center() + air._fwd() * 1.6)
-	var aw := _look_aw()
-	var col := _col()
-	var dir := _flat(pos - player.center(), air._fwd())
-	var from := pos - dir * 4.0 + Vector3.UP * 8.0
-	if _fx != null and is_instance_valid(_fx):
-		from = _fx.call("hand_pos")
-	FzFaxiang.m1_palm(pos, from, aw, hit and int(air._mv(id).get("fz_n", 0)) >= 3)      # 第二版：法相的巨掌从天上拍下来
-	if hit:
-		_cam().add_trauma(0.1)
-		var gy := floor_y(pos)
-		if pos.y - gy < 4.0 and int(air._mv(id).get("fz_n", 0)) >= 3:
-			_wreck(Vector3(pos.x, gy + 0.3, pos.z), 1.8, 0.6, Vector3.DOWN)      # 第四掌往下按：地上一个小坑
-	if not hit:
-		return
-	HeroFx.send(player, FX_M1, pos, dir, 1000.0 if aw else 0.0)
-	var t: Variant = data.get("target", null)
-	if not is_instance_valid(t) or not Proj.alive(t as Node3D):
-		return
-	var j := int(air._mv(id).get("fz_n", 0))
-	if j == 3:
-		_mark(t)
-	elif _consume_mark(t):
-		# 印爆：+0.4、短硬直
-		stat["burst"] = int(stat["burst"]) + 1
-		_hit_one(t as Node3D, {"dmg": units(FX_BURST), "dir": dir, "kb": 4.0, "stun": FX_BURST_STUN, "pstun": FX_BURST_STUN, "heavy": false})
-		Vfx.shockwave(pos, Vector3.UP, Color.WHITE.lerp(col, 0.3), 1.5)
-		Vfx.space_ring(pos, 2.0, col, 0.35, 0.05)
-		Sfx.play("punch_heavy", 0.0, 0.6)
-		_cam().impact(0.2)
-
-
-## 法相掌击的画面：一只半透的方块巨掌从法相的手（from；联机没有就从接触点后上方）飞到接触点，按下去一枚掌印 + 冲击 + 碎屑；
-## 离地近就在地上荡一圈涟漪、崩几块碎石
-static func _m1_fx(pos: Vector3, dir: Vector3, col: Color, hit: bool, from := Vector3.INF) -> void:
-	if not HeroFx.ok():
-		return
-	var dd := _flat(dir)
-	var st := from if from != Vector3.INF else pos - dd * 4.0 + Vector3.UP * 3.0
-	var fly := (pos - st)
-	var fd := fly.normalized() if fly.length_squared() > 0.01 else dd
-	var blk := _rp_node(2.2, col, _rp_push_basis(fd), st, 0.5)
-	var tw := blk.create_tween()
-	tw.tween_property(blk, "global_position", pos - fd * 0.6, 0.07).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func() -> void:
-		if is_instance_valid(blk):
-			blk.queue_free())
-	var t2 := Vfx.root.create_tween()
-	t2.tween_interval(0.07)
-	t2.tween_callback(func() -> void:
-		if not HeroFx.ok():
-			return
-		_palm_splash(pos, fd, 1.6 if hit else 1.1, col, hit)
-		if hit:
-			var gy := _floor_at(pos)
-			if gy > -1e8 and pos.y - gy < 6.0:
-				var g := Vector3(pos.x, gy, pos.z)
-				QiFx.wave(g + Vector3.UP * 0.2, 3.5, col, 0.35, false, 0.03)
-				Vfx.debris(g + Vector3.UP * 0.2, Vector3.UP, ROCK, 5 if Vfx.lite else 8, 5.0, 0.9))
-
-
-## 天降掌（法相中的 E）：掌印从目标头顶十几米拍下来（4 米圈）；打中的挂佛印
-func _sky_palm(t: Node3D) -> void:
-	stat["sky"] = int(stat["sky"]) + 1
-	var c := player.center()
-	var at := c + _flat(player.air._fwd()) * 12.0
-	if t != null and Proj.alive(t) and Proj.aim_of(t).distance_to(c) < 36.0:
-		at = Proj.aim_of(t)
-	var f := _flat(at - c, player.air._fwd())
-	var from := at + Vector3.UP * 12.0 - f * 4.0
-	if _valid(_fx):
-		from = _fx.call("hand_pos")
-	FzFaxiang.sky_palm(at, from, FX_SKY_R, _look_aw(), 0.26)      # 第二版：法相抡臂，一只 7 米的巨掌从它手上斜着拍到目标
-	HeroFx.send(player, FX_SKY, at, f, FX_SKY_R + (1000.0 if _look_aw() else 0.0))
-	var gen := _gen
-	var tw := player.create_tween()
-	tw.tween_interval(0.26)
-	tw.tween_callback(func() -> void:
-		if gen != _gen:
-			return
-		var hits := _area(at, FX_SKY_R, {"dmg": units(FX_SKY_DMG), "kb": 18.0, "stun": 0.9, "heavy": true, "launch": "down", "dir": Vector3.DOWN})
-		stat["sky_hits"] = int(stat["sky_hits"]) + hits.size()
-		for e: Variant in hits:
-			_mark(e)
-		var gy := floor_y(at)
-		if at.y - gy < 6.0:
-			var g := Vector3(at.x, gy + 0.3, at.z)
-			_wreck(g, 2.6, 1.0, Vector3.DOWN)
-			_finger_trench(g, f, FX_SKY_R * 1.7, 0.7)
-		_cam().add_trauma(0.2)
-		Sfx.play("slam", -2.0, 0.7))
 
 
 ## 地上按出五道指沟（kit.trench，同化龙摆尾犁沟的做法）：掌心在 g、指尖朝 f、掌宽 width（和 _rp_down_basis 的方块巨掌对齐）
@@ -1880,112 +2072,109 @@ func _finger_trench(g: Vector3, f: Vector3, width: float, power: float) -> void:
 	stat["trench"] = int(stat.get("trench", 0)) + 5
 
 
-## 一只大掌从 pos 头顶落下（fall 秒），按下去一圈波
+## 一只大掌从 pos 头顶落下（fall 秒），按下去一圈波（如来神掌简易版 / 联机兜底）。12-01：幽灵佛掌（FzFx.slam_palm），不画方块掌
 static func _sky_fx(pos: Vector3, r: float, col: Color, fall: float, f := Vector3.FORWARD) -> void:
 	if not HeroFx.ok():
 		return
-	var top := pos + Vector3.UP * 13.0
-	var width := minf(r * 1.7, 7.0)      # 镇地的 6 米圈画 7 米宽的掌就够了（再大镜头就埋在掌底下）
-	# 掌心朝下的方块巨掌 + 掌底一枚掌印（从侧面看是巨掌，从上往下看是掌印）
-	var root := Node3D.new()
-	Vfx.root.add_child(root)
-	root.global_position = top
-	var blk := _rp_node(width, col, _rp_down_basis(f), top, 0.45)
-	blk.reparent(root)
-	var pr := _print_node(width * 1.05, col, _ground_basis(f), top - Vector3.UP * 0.1, 0.8)
-	pr.reparent(root)
-	var tw := root.create_tween()
-	tw.tween_property(root, "global_position", pos + Vector3.UP * 0.5, fall).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.tween_method(func(v: float) -> void:
-		if is_instance_valid(pr):
-			(pr.material_override as ShaderMaterial).set_shader_parameter("alpha", v * 0.8)
-		if is_instance_valid(blk):
-			(blk.material_override as StandardMaterial3D).albedo_color.a = v * 0.45
-			((blk.material_override as StandardMaterial3D).next_pass as StandardMaterial3D).albedo_color.a = v * 0.65, 1.0, 0.0, 0.14)
-	tw.tween_callback(root.queue_free)
-	var t2 := Vfx.root.create_tween()
-	t2.tween_interval(fall)
-	t2.tween_callback(func() -> void:
-		if not HeroFx.ok():
-			return
-		_ring_fx(pos, r, col, true)
-		Vfx.line_sparks(pos, Vector3.UP, Color(1.0, 0.9, 0.62).lerp(col, 0.4), 8 if Vfx.lite else 14, 12.0, 70.0, 0.4)
-		var gy := _floor_at(pos)
-		if gy > -1e8 and pos.y - gy < 6.0:
-			var g := Vector3(pos.x, gy, pos.z)
-			_ground_print(g, f, width, col, 1.1)
-			Vfx.debris(g + Vector3.UP * 0.3, Vector3.UP, ROCK, 8 if Vfx.lite else 14, 8.0, 1.2)
-			HeroFx.block_ring(g, r * 0.8, ROCK, 6 if Vfx.lite else 10, 0.55, 1.1, 0.3)
-		else:
-			_palm_splash(pos, Vector3.DOWN, width * 0.6, col, true))
+	var aw := col.g < 0.6
+	FzFx.slam_palm(pos, pos + Vector3.UP * 13.0 - _flat(f) * 2.0, minf(r * 1.5, 9.0), aw, fall, true, _flat(f))
+	FzFx.later(fall, func() -> void: _ring_fx(pos, r, col, true))
 
 
-# ---------- 觉醒 E 千手佛光 ----------
+# ---------- 觉醒 E 伏魔印（第三版，替换千手佛光）----------
 
-func _qianshou(t: Node3D) -> void:
+## 一次伏魔印：锁定前方 26 米内最近的敌人（没有就正前方 14 米），落点这一刻定住（不追人）：
+## 地上掌影预警 FM_WARN 秒 → 头顶巨掌拍下（3.5 米圈 0.3，定在原地）→ 原地快速连拍三下（每下 0.1、圈 3 米，最后一下拍倒 + 掌形坑）
+func _fumo(t: Node3D) -> void:
+	stat["fm"] = int(stat["fm"]) + 1
 	stat["ae"] = int(stat["ae"]) + 1
-	var d0 := aim_dir(t)
+	var c := player.center()
+	var fwd := _flat(player.air._fwd())
+	var best: Node3D = t if t != null and Proj.alive(t) and Proj.aim_of(t).distance_to(c) <= FM_SEEK else null
+	if best == null:
+		var bd := INF
+		for e in Proj.targets(player.get_tree()):
+			if not Proj.alive(e):
+				continue
+			var d := Proj.aim_of(e) - c
+			if d.length() > FM_SEEK or _flat(d).dot(fwd) < -0.2:
+				continue
+			if d.length() < bd:
+				bd = d.length()
+				best = e
+	var at := Proj.aim_of(best) if best != null else c + fwd * FM_FWD
+	var gy := floor_y(at)
+	var ground := at.y - gy < 6.0
+	var pos := Vector3(at.x, gy, at.z) if ground else at - Vector3.UP * 0.9
+	var f := _flat(pos - c, fwd)
+	stat["fm_pos"] = pos
+	_fumo_fx(pos, f, true, ground)
+	HeroFx.send(player, FX_FUMO, pos, f, 1000.0 + (0.0 if ground else 1.0))
 	var gen := _gen
-	for i in AE_N:
-		var last := i == AE_N - 1
-		var ang := float(AE_ANG[i])
-		var tw := player.create_tween()
-		tw.tween_interval(AE_GAP * float(i))
-		tw.tween_callback(func() -> void:
+	var hc := pos + Vector3.UP * 0.9
+	# 第一掌：拍下、定住（freeze 让真人定在掌底；野怪靠硬直）
+	FzFx.later(FM_WARN, func() -> void:
+		if gen != _gen or not _fruit_on():
+			return
+		var hits := _area(hc, FM_R, {"dmg": units(FM_DMG), "dir": Vector3.DOWN, "kb": 0.0, "stun": 0.8, "pstun": 0.7, "freeze": 0.55, "heavy": false})
+		stat["fm_hits"] = int(stat["fm_hits"]) + hits.size()
+		stat["ae_hits"] = int(stat["ae_hits"]) + hits.size()
+		for e: Variant in hits:
+			_mark(e)
+		if ground:
+			_wreck(pos + Vector3.UP * 0.2, 2.0, 0.8, Vector3.DOWN)
+		_cam().add_trauma(0.22)
+		Combat.hitstop(0.05)
+		Sfx.play("slam", -2.0, 0.75))
+	# 原地连拍三下
+	for k in FM_TAP_N:
+		var last := k == FM_TAP_N - 1
+		FzFx.later(FM_WARN + FM_TAP_GAP * float(k + 1), func() -> void:
 			if gen != _gen or not _fruit_on():
 				return
-			var d := d0.rotated(Vector3.UP, ang)
-			var o := player.center() + _flat(d) * 0.9 + Vector3.UP * (0.4 if i % 2 == 0 else -0.2)
-			var info := {"dmg": units(AE_DMG), "kb": 26.0 if last else 4.0, "stun": 0.9 if last else 0.45, "pstun": 0.45, "heavy": last,
-				"ranged": true, "launch": "fwd" if last else "", "dir": d}
-			# 第二版：每一掌从身后千手的扇面上那一只手推出去（赤金小巨掌，最后一掌大一号）
-			var f0 := _flat(d0)
-			var rt := f0.cross(Vector3.UP).normalized()
-			var fa := lerpf(-1.2, 1.2, float(i) / float(AE_N - 1)) * (1.0 if i % 2 == 0 else -1.0)
-			var from := player.center() - f0 * 0.6 + (Vector3.UP * cos(fa) + rt * sin(fa)) * 2.2 + Vector3.UP * 0.6
-			_palm_launch(o, d, 1.3 if not last else 1.8, PALM_RANGE, info, true, null, true, from)
-			_cam().add_trauma(0.12)
-			Sfx.play("punch_heavy", -5.0, 1.0 + 0.05 * float(i)))
+			stat["fm_taps"] = int(stat["fm_taps"]) + 1
+			var info := {"dmg": units(FM_TAP_DMG), "dir": Vector3.DOWN, "kb": 0.0, "stun": 0.5, "pstun": 0.4, "heavy": false}
+			if last:
+				info = {"dmg": units(FM_TAP_DMG), "dir": (f * 0.2 + Vector3.DOWN).normalized(), "kb": 16.0, "stun": 0.9, "pstun": 0.8, "heavy": true, "launch": "down"}
+			var hs := _area(hc, FM_TAP_R, info)
+			stat["fm_tap_hits"] = int(stat["fm_tap_hits"]) + hs.size()
+			if last and ground:
+				_wreck(pos + Vector3.UP * 0.2, 2.6, 1.1, Vector3.DOWN)
+				_finger_trench(pos + Vector3.UP * 0.2, f, FM_H * 0.72, 0.6)
+			_cam().add_trauma(0.12 if not last else 0.3)
+			Sfx.play("punch_heavy", -3.0 if not last else 0.0, 0.9 - 0.08 * float(k)))
 
 
-## 身后千手（第二版）：一面赤金的火光背 + 一圈扇形张开的金刚手（方块件，掌心朝前），一只只弹出来、1.1 秒后淡掉
-static func _hands_fx(c: Vector3, fwd: Vector3, _col_unused: Color) -> void:
-	if not HeroFx.ok():
+## 伏魔印的画面（本机 / 联机共用；12-01 用户：「拍下去的时候怎么还一弹一弹的……要虚化的手掌，不要实体建模」）：
+## 地上一枚掌影越来越实（预警）→ 最后一截一只发光的虚化巨掌从头顶十来米加速砸下（拍到底 = FM_WARN）→ 紧接着三只小一号的虚掌
+## 一只接一只从上方砸在同一处（各自转一点角度、不抬不弹），最后一下最重（坑 + 空间裂纹）。每一下落地都有空间波动 + 屏幕扭曲
+static func _fumo_fx(pos: Vector3, f: Vector3, aw: bool, ground := true) -> void:
+	if not FzFx.ok():
 		return
-	var f := _flat(fwd)
-	var right := f.cross(Vector3.UP).normalized()
-	var n := 8 if Vfx.lite else 12
-	var hub := c - f * 0.6 + Vector3.UP * 0.6      # 身后肩头那一圈：别贴到镜头上
-	var fm := FzFx.fx_mat(2, true, 0.0)
-	fm.set_shader_parameter("ring_r", 0.7)
-	fm.render_priority = 1
-	var fl := MeshInstance3D.new()
-	fl.mesh = FzFx.quad()
-	fl.material_override = fm
-	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	Vfx.root.add_child(fl)
-	fl.global_transform = Transform3D(Basis(Vector3.UP.cross(f).normalized() * 5.2, Vector3.UP * 5.2, f), hub - f * 0.3)
-	var tf := fl.create_tween()
-	tf.tween_method(func(v: float) -> void: fm.set_shader_parameter("alpha", v), 0.0, 0.9, 0.15)
-	tf.tween_interval(0.85)
-	tf.tween_method(func(v: float) -> void: fm.set_shader_parameter("alpha", v), 0.9, 0.0, 0.3)
-	tf.tween_callback(fl.queue_free)
-	for i in n:
-		var a := lerpf(-1.35, 1.35, float(i) / float(n - 1))
-		var out := (Vector3.UP * cos(a) + right * sin(a)).normalized()
-		var o := hub + out * 2.3
-		var hn := FzFx.palm_node(1.3, true)
-		var bs := Basis((-f).cross(out).normalized(), -f, out)      # 掌心朝前（本地 -Y → 前）、指尖朝外
-		FzFx.palm_place(hn, o, bs, 0.2)
-		FzFx.palm_fade(hn, 1.0, 0.4)
-		var tw := hn.create_tween()
-		tw.tween_interval(0.025 * float(i))
-		tw.tween_method(func(v: float) -> void:
-			if is_instance_valid(hn):
-				FzFx.palm_place(hn, o, bs, lerpf(0.2, 1.3, v)), 0.0, 1.0, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_interval(0.85)
-		tw.tween_method(func(v: float) -> void: FzFx.palm_fade(hn, v), 1.0, 0.0, 0.25)
-		tw.tween_callback(hn.queue_free)
+	var p := FzFx.pal(aw)
+	# 按镜头距离定大小（手册：往远处的东西要按镜头算尺寸）
+	var w := clampf(FzFx.cam_d(pos) * 0.24, 4.6, 7.5)
+	var ff := _flat(f)
+	if ground:
+		var sh := FzFx.ghost_palm(w, aw, 0.0)
+		var sm := sh.get_meta("mat") as ShaderMaterial
+		sm.set_shader_parameter("glow", 0.0)
+		FzFx._ghost_set(sh, FzFx.ghost_basis(Vector3.UP, ff), pos + Vector3.UP * 0.09)
+		var ts := sh.create_tween()
+		ts.tween_method(func(v: float) -> void: sm.set_shader_parameter("alpha", v), 0.12, 0.7, FM_WARN)
+		ts.tween_method(func(v: float) -> void: sm.set_shader_parameter("alpha", v), 0.7, 0.0, 0.15)
+		ts.tween_callback(sh.queue_free)
+		QiFx.wave(pos + Vector3.UP * 0.2, FM_R, p["fx"], FM_WARN + 0.1, true, 0.03)
+	var fall := 0.11
+	FzFx.later(FM_WARN - fall, FzFx.slam_palm.bind(pos, pos + Vector3.UP * 11.0 - ff * 2.0, w, aw, fall, true, ff))
+	for k in FM_TAP_N:
+		var last := k == FM_TAP_N - 1
+		var yaw := (0.22 if k % 2 == 0 else -0.22) * (1.0 if not last else 0.0)
+		var fk := ff.rotated(Vector3.UP, yaw)
+		var land_t := FM_WARN + FM_TAP_GAP * float(k + 1)
+		var tf := 0.07
+		var wk := w * (0.8 if not last else 1.05)
+		FzFx.later(land_t - tf, FzFx.slam_palm.bind(pos, pos + Vector3.UP * 6.0 - fk * 1.0, wk, aw, tf, last, fk))
 
 
 # ---------- 觉醒 R 如来神掌（终结）----------
@@ -2186,32 +2375,25 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, _col_u
 				FzMandorla.counter_fx(pos, dir, false)
 		FX_FX_ON:
 			_fx_on_fx(pos, col)
-		FX_FX_END:
-			var fe: Node3D = FzFaxiang.near_of(tree, pos) if tree != null else null
-			var fr := pos + Vector3.UP * 12.0 - _flat(dir) * 4.0
-			if fe != null:
-				fr = fe.call("hand_pos")
-				fe.call("strike", 0.4)
-			FzFaxiang.sky_palm(pos, fr, clampf(v, 1.0, 12.0), aw, 0.18, true)
-		FX_SKY:
-			var fs: Node3D = FzFaxiang.near_of(tree, pos) if tree != null else null
-			var fr2 := pos + Vector3.UP * 12.0 - _flat(dir) * 4.0
-			if fs != null:
-				fr2 = fs.call("hand_pos")
-				fs.call("strike", 0.5)
-			FzFaxiang.sky_palm(pos, fr2, clampf(v, 1.0, 12.0), aw, 0.26)
-		FX_M1:
-			var fm: Node3D = FzFaxiang.near_of(tree, pos) if tree != null else null
-			var fr3 := pos - _flat(dir) * 4.0 + Vector3.UP * 8.0
-			if fm != null:
-				fr3 = fm.call("hand_pos")
-				fm.call("strike", 0.34)
-			FzFaxiang.m1_palm(pos, fr3, aw)
 		FX_PALM_HIT:
 			if tree == null or not FzPalm.remote_pin(tree, pos, dir):
 				FzPalm.burst_fx(pos, dir, 3.0, aw, v > 2.0)
-		FX_HANDS:
-			_hands_fx(pos, dir, col)
+		FX_ZCRACK:
+			_crack_fx(pos, pos + dir * Z_SIDE, aw, Z_WARN + Z_FLY)
+		FX_ZSLAP:
+			var from := pos - dir.normalized() * clampf(v, 0.5, 12.0)
+			FzFx.slam_palm(pos, from, _zc_palm_w(pos), aw, Z_FLY, true, _flat(pos - from))
+		FX_FUMO:
+			_fumo_fx(pos, dir, true, v < 0.5)
+		FX_SUP:
+			_sup_wave_fx(pos, SUP_R, aw)
+			var fs: Node3D = FzFaxiang.near_of(tree, pos, 20.0) if tree != null else null
+			var who: Node3D = null
+			if fs != null:
+				fs.call("flash", 1.0)
+				var sv: Variant = fs.get("src")
+				who = sv as Node3D if sv is Node3D and is_instance_valid(sv) else null
+			FzField.make(who, SUP_R, clampf(v, 0.5, 6.0), aw, pos)
 		FX_BELL_BREAK:
 			_bell_break_fx(pos)
 		FX_RULAI:
@@ -2235,11 +2417,9 @@ static func warm(holder: Node3D, at: Vector3, right: Vector3) -> void:
 	var fwd := up.cross(right).normalized()
 	var p := at + up * 0.3
 	InheritCine.warm(holder, [str(FzDef.DEF.get("name", "金刚佛掌"))])
-	_palm_fly(p - right, fwd, 1.0, 1.0, BRONZE)
 	_palm_splash(p + up, fwd, 1.0, CHIJIN, true)
 	_ground_print(p - up, fwd, 1.0, BRONZE, 0.3)
-	_m1_fx(p + right, fwd, CHIJIN, true)
-	_sky_fx(p + fwd * 2.0, 1.0, BRONZE, 0.1)
+	FzFx.slam_palm(p + fwd * 2.0, p + fwd * 2.0 + up * 3.0, 1.0, false, 0.05)
 	var mk := _mark_node(BRONZE)
 	if mk != null:
 		mk.global_position = p + up * 0.8

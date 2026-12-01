@@ -684,6 +684,19 @@ func _draw_pad() -> void:
 				_pad.draw_arc(c, r + 9.0, 0.0, TAU, 40, Color(ecol.darkened(0.55), 0.5), 7.0, true)
 				if en > 0.0:
 					_pad.draw_arc(c, r + 9.0, -PI * 0.5, -PI * 0.5 + TAU * en, 40, Color(ecol.lightened(0.2), 0.98), 7.0, true)
+		if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("skill_charges"):
+			# 2026-12-01 佛掌第三版：段数制的技能（佛光掌三段 / 伏魔印五段）—— 键的上沿一排小圆点，亮的是还能放几段
+			var chg: Vector2i = player.kit.call("skill_charges", int(HERO_SLOT[bid]))
+			if chg.y > 1:
+				var ccol := Color(1.0, 0.8, 0.45)
+				if player.fruit != null and player.fruit.has_method("pal"):
+					ccol = player.fruit.call("pal", "btn_aw" if bool(player.kit.call("_aw", int(HERO_SLOT[bid]))) else "btn", ccol)
+				for k in chg.y:
+					var ang := -PI * 0.5 + (float(k) - float(chg.y - 1) * 0.5) * 0.2
+					var dp := c + Vector2(cos(ang), sin(ang)) * (r + 10.0)
+					_pad.draw_circle(dp, 5.0, Color(0.08, 0.06, 0.04, 0.7), true, -1.0, true)
+					if k < chg.x:
+						_pad.draw_circle(dp, 3.6, Color(ccol.lightened(0.35), 0.98), true, -1.0, true)
 		if font != null:
 			var txt: String = "连点" if clash else ("对波" if accept else str(b["text"]))
 			if hint != "":

@@ -872,6 +872,8 @@ func _burst_escape() -> void:
 func _try_vanish(big: bool) -> bool:
 	if not ai_enabled or no_react or player == null or _vanish_cd > 0.0 or mp < VANISH_MP:
 		return false
+	if Combat.sup_left(self) > 0.0:
+		return false      # 2026-12-01 神识压制：瞬身不了
 	if state != S.IDLE and state != S.CHASE and state != S.GUARD and state != S.RECOVER:
 		return false
 	var p := skill * (0.55 if big else 0.32) * pow(0.5, float(_vanish_war))
@@ -1570,7 +1572,7 @@ func _process(dt: float) -> void:
 				_cd = 0.8
 
 	if not Combat.frozen():
-		global_position += _vel * cdt
+		global_position += _vel * cdt * (Combat.SUP_MOVE if Combat.sup_left(self) > 0.0 else 1.0)      # 2026-12-01 神识压制（佛掌 R）：走得慢
 	var fy := float(floor_fn.call(global_position.x, global_position.z)) if floor_fn.is_valid() else 0.0
 	if global_position.y < fy and state != S.BLOWN:
 		global_position.y = fy
@@ -1851,6 +1853,8 @@ func _begin_windup(dur: float, heavy: bool, charged := true) -> void:
 	_charged = heavy and charged
 	_cue = false
 	_dashing = false
+	if Combat.sup_left(self) > 0.0:
+		dur *= Combat.SUP_WIND      # 2026-12-01 神识压制：出手前摇变长
 	_enter(S.WINDUP, dur + (0.3 if _charged else 0.0))
 	var w := "f_chg" if heavy else ("f2_w" if _alt else "f1_w")
 	rig.play_keys([[minf(dur, 0.16), Poses.get_pose(w), 2]])

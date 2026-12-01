@@ -112,6 +112,9 @@ func _ready() -> void:
 	_fist = FzFx.palm_node(hand_h * 0.95, aw, true)
 	_fist.reparent(self)
 	_fist.visible = false
+	# 2026-12-01「都改成幽灵佛掌」：臂铠一节节 / 念珠关节（实体件）不画，裂口里伸出去的只有一只幽灵巨掌，身后一路留掌影
+	_segs.visible = false
+	_beads.visible = false
 	Sfx.play("whoosh_fist", -3.0, 0.6)
 
 
@@ -185,6 +188,22 @@ func state() -> int:
 	return _state
 
 
+var _ghost_at := Vector3.INF
+
+
+## 伸出去的一路留一枚掌影（0.18 秒淡掉）：从裂口到手连成一条「掌影隧道」，读得出伸了多远
+func _ghost() -> void:
+	if not FzFx.ok() or (Vfx.lite and randf() < 0.4):
+		return
+	var hh := hand_h * _hk
+	var g := FzFx.ghost_palm(hh * 0.72, aw, 0.55)
+	FzFx._ghost_set(g, FzFx.ghost_basis(-_hd, Vector3.UP), _hand)
+	var m := g.get_meta("mat") as ShaderMaterial
+	var tw := g.create_tween()
+	tw.tween_method(func(a: float) -> void: m.set_shader_parameter("alpha", a), 0.55, 0.0, 0.18)
+	tw.tween_callback(g.queue_free)
+
+
 func _process(dt: float) -> void:
 	_t += dt
 	if root_fn.is_valid():
@@ -202,6 +221,9 @@ func _process(dt: float) -> void:
 			var dd := tgt - _hand
 			if dd.length_squared() > 0.05:
 				_hd = dd.normalized()
+			if _hand.distance_to(_ghost_at) > hand_h * 0.45:
+				_ghost_at = _hand
+				_ghost()
 			if not local and _t > reach_t + 0.3:
 				whiff()      # 联机：过时没等到「抓住」= 抓空
 		1:

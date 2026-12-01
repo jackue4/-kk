@@ -264,23 +264,20 @@ static func arm_seg_mesh() -> ArrayMesh:
 
 ## 一只金刚巨掌（height = 腕底到指尖多长，米）：方块件 + 掌心一枚掌印（卍 / 经文 / 亮掌缘 + 外圈暗晕）。
 ## 节点本地系就是网格的系（掌心 -Y、指尖 +Z）；调用方摆 basis（push_basis / down_basis）× 缩放。meta：mat / print
+## 2026-12-01 第三版复审（用户：「都改成幽灵佛掌」「实体模型都太丑了」）：不再画方块掌 / 拳，只剩那枚发光的掌印方片（同 E 掌影、slam_palm 一套）——
+## E 推出去的掌、觉醒 Z 的金刚手、Q 反震那一掌、法相的掌都走这里，一处改全变。拳（fist）也画成掌印。"mat" 还留一份不挂网格的材质（老调用方 set_fade / pulse 不报错）
 static func palm_node(height: float, aw: bool, fist := false) -> Node3D:
 	var root := Node3D.new()
 	Vfx.root.add_child(root)
-	var mi := MeshInstance3D.new()
-	mi.mesh = fist_mesh() if fist else palm_mesh()
 	var m := half_mat(aw, "armor", 0.03)
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mi)
 	root.set_meta("mat", m)
-	root.set_meta("mesh", mi)
-	if not fist:
+	if true:
 		var pr := MeshInstance3D.new()
 		pr.mesh = quad()
 		var pm := print_mat(aw, 1.0)
-		pm.set_shader_parameter("fill", 0.28)
-		pm.set_shader_parameter("halo", 0.0)
+		pm.set_shader_parameter("glow", 0.5)
+		pm.set_shader_parameter("fill", 0.88 if not fist else 0.95)
+		pm.set_shader_parameter("halo", 0.65)
 		pr.material_override = pm
 		pr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(pr)
@@ -313,9 +310,16 @@ static func palm_pulse(n: Node3D, v: float, dur := 0.25) -> void:
 		return
 	var m := n.get_meta("mat") as ShaderMaterial
 	m.set_shader_parameter("pulse", v)
+	var pm: ShaderMaterial = n.get_meta("print") if n.has_meta("print") else null      # 幽灵佛掌：鼓亮的是掌印
+	var g0 := 0.5
+	if pm != null:
+		pm.set_shader_parameter("glow", g0 + v * 0.9)
 	if dur > 0.0:
 		var tw := n.create_tween()
-		tw.tween_method(func(x: float) -> void: m.set_shader_parameter("pulse", x), v, 0.0, dur)
+		tw.tween_method(func(x: float) -> void:
+			m.set_shader_parameter("pulse", x)
+			if pm != null:
+				pm.set_shader_parameter("glow", g0 + x * 0.9), v, 0.0, dur)
 
 
 ## 一个人朝哪（水平）：往上找带 visual 的那一层（本机 Player / 联机 remote_player 的 visual 只管偏航），没有就用自己的 -Z
@@ -535,6 +539,18 @@ static func warm_nodes() -> Array:
 	var out: Array = []
 	if Vfx.root == null or not is_instance_valid(Vfx.root):
 		return out
+	# 12-01：手上的光环 / 威压场边界 / 幽灵金钟的环 —— 加色、不剔背面的无光照材质 + 圆环网格
+	var ringm := StandardMaterial3D.new()
+	ringm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ringm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ringm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	ringm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ringm.disable_fog = true
+	ringm.albedo_color = Color(1.0, 0.7, 0.3, 0.5)
+	var rt := MeshInstance3D.new()
+	rt.mesh = TorusMesh.new()
+	rt.material_override = ringm
+	out.append(rt)
 	var pm := MeshInstance3D.new()
 	pm.mesh = palm_mesh()
 	pm.material_override = half_mat(false, "armor", 0.03)
@@ -603,3 +619,130 @@ static func warm_nodes() -> Array:
 	cq.material_override = cmat
 	out.append(cq)
 	return out
+
+
+# ---------- 第三版：虚化的巨掌（2026-12-01 用户：「这种虚化的手掌，不要实体建模，实体模型都太丑了……拍下去的一瞬间有空间波动」）----------
+
+## 一张掌印方片（掌形遮罩 + 经文 + 卍，发光、半透）：本地 x = 掌宽方向、y = 指尖、z = 方片法线。width = 掌宽（米）。挂 Vfx.root，meta "mat"
+static func ghost_palm(width: float, aw: bool, a := 0.95) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = quad()
+	var m := print_mat(aw, a)
+	m.set_shader_parameter("glow", 0.45)      # 白地上要读得出：亮度压一点、填色和墨边加重
+	m.set_shader_parameter("fill", 0.88)
+	m.set_shader_parameter("halo", 0.7)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("mat", m)
+	mi.set_meta("k", width / PALM_WID * MASK_EXT * 2.0)
+	Vfx.root.add_child(mi)
+	return mi
+
+
+## 方片的朝向：法线 n、指尖朝 f（f 会被压到垂直于 n）
+static func ghost_basis(n: Vector3, f: Vector3) -> Basis:
+	var z := n.normalized() if n.length_squared() > 1e-6 else Vector3.UP
+	var y := f - z * f.dot(z)
+	if y.length_squared() < 1e-5:
+		y = Vector3.FORWARD - z * Vector3.FORWARD.dot(z)
+		if y.length_squared() < 1e-5:
+			y = Vector3.RIGHT
+	y = y.normalized()
+	return Basis(z.cross(y).normalized(), y, z)
+
+
+static func _ghost_set(g: MeshInstance3D, bs: Basis, pos: Vector3, s := 1.0) -> void:
+	g.global_transform = Transform3D(bs.scaled(Vector3.ONE * float(g.get_meta("k")) * s), pos)
+
+
+## 虚化巨掌拍下：一枚发光的掌印从 from 加速砸到 at（fall 秒，越落越快），一路留残影；落地那一下：
+## 掌印往外一摊（不回弹）、立着 + 平躺两圈空间波动、屏幕空间扭曲一下、冲击环、地上留一枚发光掌印；big = 再加坑 / 石环 / 空间裂纹。
+## f = 指尖朝向（水平）。只画，不判伤害
+static func slam_palm(at: Vector3, from: Vector3, width: float, aw: bool, fall: float, big := false, f := Vector3.ZERO) -> void:
+	if not ok():
+		return
+	var p := pal(aw)
+	var travel := at - from
+	var td := travel.normalized() if travel.length_squared() > 0.01 else Vector3.DOWN
+	var ff := f if f.length_squared() > 1e-4 else Vector3(td.x, 0.0, td.z)
+	if ff.length_squared() < 1e-4:
+		ff = Vector3.FORWARD
+	ff = Vector3(ff.x, 0.0, ff.z).normalized()
+	var land := at + Vector3.UP * 0.12
+	var b1 := ghost_basis(Vector3.UP, ff)
+	# 落的一路掌面斜着朝镜头（平躺着落下来，从人身后的低机位看只是一条线），砸到底那一下才拍平 = 「拍」的动作
+	var cam := Vfx.root.get_viewport().get_camera_3d()
+	var to_cam := (cam.global_position - at) if cam != null else -ff
+	to_cam.y = 0.0
+	to_cam = to_cam.normalized() if to_cam.length_squared() > 1e-4 else -ff
+	var n0 := (-td * 0.5 + Vector3.UP * 0.5 + to_cam * 1.1).normalized()
+	var b0 := ghost_basis(n0, Vector3.UP if absf(n0.y) < 0.8 else ff)
+	var q0 := b0.get_rotation_quaternion()
+	var q1 := b1.get_rotation_quaternion()
+	var g := ghost_palm(width, aw)
+	var m := g.get_meta("mat") as ShaderMaterial
+	_ghost_set(g, b0, from, 0.55)
+	var state := {"last": from, "acc": 0.0}
+	var gap := width * (0.55 if not Vfx.lite else 0.85)
+	var tw := g.create_tween()
+	tw.tween_method(func(v: float) -> void:
+		if not is_instance_valid(g):
+			return
+		var u := v * v * v      # 越落越快：最后一截一下子砸下去
+		var pos := from.lerp(land, u)
+		var bs := Basis(q0.slerp(q1, clampf((v - 0.55) / 0.45, 0.0, 1.0)))      # 前半程立着朝镜头，后半程一下拍平
+		_ghost_set(g, bs, pos, lerpf(0.55, 1.0, minf(v * 2.5, 1.0)))
+		# 残影：每走 gap 米留一枚，0.14 秒淡掉
+		var lp: Vector3 = state["last"]
+		if pos.distance_to(lp) >= gap:
+			state["last"] = pos
+			var gh := ghost_palm(width, aw, 0.55)
+			(gh.get_meta("mat") as ShaderMaterial).set_shader_parameter("glow", 0.5)
+			_ghost_set(gh, bs, lp.lerp(pos, 0.5), 1.0)
+			var tg := gh.create_tween()
+			tg.tween_method(func(a: float) -> void:
+				if is_instance_valid(gh):
+					(gh.get_meta("mat") as ShaderMaterial).set_shader_parameter("alpha", a)
+					_ghost_set(gh, bs, gh.global_position, 1.0 + (0.55 - a) * 0.4), 0.55, 0.0, 0.14)
+			tg.tween_callback(gh.queue_free), 0.0, 1.0, maxf(fall, 0.04))
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(g):
+			m.set_shader_parameter("glow", 1.6)
+		slam_land(at, ff, width, aw, big))
+	# 砸实了：往外一摊、亮一下、淡掉（不回弹）
+	tw.tween_method(func(v: float) -> void:
+		if is_instance_valid(g):
+			_ghost_set(g, b1, land, 1.0 + 0.22 * v)
+			m.set_shader_parameter("alpha", 0.95 * (1.0 - v))
+			m.set_shader_parameter("glow", 1.6 * (1.0 - v)), 0.0, 1.0, 0.2).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(g.queue_free)
+	if not Vfx.lite:
+		later(0.0, CgFx.ring_warp.bind(from, td, width * 0.45, p["fx"], 0.25, 0.05))      # 出手那一下：掌离手处破空
+
+
+## 落地（本机 / 联机共用）：空间波动（立着 + 平躺）+ 屏幕扭曲 + 冲击 + 地上掌印 + 针 + 灯；big 加坑 / 石环 / 空间裂纹
+static func slam_land(at: Vector3, f: Vector3, width: float, aw: bool, big := false) -> void:
+	if not ok():
+		return
+	var p := pal(aw)
+	var gy := floor_at(at)
+	var ground := at.y - gy < 3.0
+	var g := Vector3(at.x, gy, at.z) if ground else at
+	CgFx.ring_warp(g + Vector3.UP * 0.9, Vector3.UP, width * (1.1 if big else 0.8), p["fx"], 0.35, 0.1 if big else 0.07)
+	Vfx.space_ring(g + Vector3.UP * 0.8, width * 0.7, p["fx"], 0.3, 0.06 if big else 0.045)
+	Vfx.shockwave(g + Vector3.UP * 0.4, Vector3.UP, p["hot"], 1.4 + width * 0.18)
+	CgFx.needles(g + Vector3.UP * 0.3, Vector3.UP, 0, p["fx"], aw, width * 0.7, 0.28, 0.08, 16 if big else 10)
+	if Vfx.lights:
+		Vfx.flash_light(g + Vector3.UP * 1.5, p["fx"], 2.2, width * 2.0, 0.2)
+	# 屏幕扭曲一下（Vfx.warp_k 要每帧写：0.2 秒里从 0.07 退到 0）
+	if Vfx.root != null and is_instance_valid(Vfx.root):
+		var tw := Vfx.root.create_tween()
+		tw.tween_method(func(v: float) -> void: warp(g + Vector3.UP * 0.8, v), 0.07 if big else 0.05, 0.0, 0.2)
+	if ground:
+		ground_print(g, f, width * 0.95, aw, 1.0 if big else 0.6)
+		QiFx.wave(g + Vector3.UP * 0.25, width * (1.6 if big else 1.1), p["fx"], 0.4, false, 0.07 if big else 0.05)
+		dust_wave(g, Vector3.UP, 10 if big else 6, 6.0 + width * 0.5, 1.0 + width * 0.1)
+		if big:
+			crater_fx(g, width * 0.42, aw, true)
+	if big and not Vfx.lite:
+		Vfx.space_crack(g + Vector3.UP * 1.2, p["fx"], width * 0.45, 4, 0.45, 0.3)

@@ -562,7 +562,7 @@ func _hurt_secs(limit: float) -> float:
 
 const FRUIT_TAGS := ["fruit", "fintro", "fbr", "fe", "fz", "fq", "fr", "fawk", "fae", "faz", "faq", "far", "fend", "flock", "faw2", "faw0", "fdmg", "fraid", "fcnt", "fdrop", "frider",
 		"fawake2", "fgulp", "fsum", "fcine", "fen",
-		"fz_e", "fz_z", "fz_q", "fz_r", "fz_combo", "fz_aw", "fz_net", "fz_efly"]      # 2026-11-30 上古传承「金刚佛掌」（scripts/inherit/fozhang/fz_walk.gd；fz_net = 第二版的联机画面）
+		"fz_e", "fz_z", "fz_q", "fz_r", "fz_combo", "fz_aw", "fz_net", "fz_efly", "fz_look"]      # 2026-11-30 上古传承「金刚佛掌」（scripts/inherit/fozhang/fz_walk.gd；fz_net = 第二版的联机画面）
 
 
 ## 上古传承：把测试存档里化龙那一条直接摆成 Lv lv_to、觉醒 aw_to（grant 只往上抬，这里要能往下改），装配上；Fruit 下一次吃时读。

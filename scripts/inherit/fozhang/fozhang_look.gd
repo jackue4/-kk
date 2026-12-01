@@ -4,7 +4,7 @@ extends RefCounted
 ##   attach_half(hero, aw)   传承中（位 64）：第二版（11-30 晚）起挂常驻外形 fz_body.gd（金刚臂铠 / 绕身念珠 / 步步生莲 / 朱砂卍 / 青铜描边）
 ##   set_half_aw(hero, aw)   外形转觉醒配色（第 14 位）：臂铠赤金、念珠火色；法相在场一起换
 ##   detach_half(hero, fade) 传承结束：外形淡掉、法相还在就散掉
-##   set_form(hero, on, aw)  法相（kit_fozhang.FORM_BIT = 第 17 位）：起 = 在他身后升起金刚法相（fz_faxiang.gd，红火金刚模型），落 = 散去
+##   set_form(hero, on, aw)  法相（kit_fozhang.FORM_BIT = 第 17 位）：起 = 在他身后升起金刚法相（fz_faxiang.gd，红火金刚模型；12-01 第三版 = 神识压制的 16 米虚影），落 = 散去
 ## 本机自己的外形 / 法相由 kit_fozhang 直接建，不经过这里。故意不写 class_name。
 
 const FzBody := preload("res://scripts/inherit/fozhang/fz_body.gd")
@@ -60,7 +60,7 @@ static func set_form(hero: Node3D, on: bool, aw: bool) -> void:
 	var b := FzBody.of(hero)
 	if on:
 		if f == null:
-			f = FzFaxiang.make(hero, aw, false)
+			f = FzFaxiang.make(hero, aw, false, true)      # 第三版：神识压制的 16 米虚影
 			if f != null:
 				hero.set_meta(META, weakref(f))
 		elif bool(f.get("aw")) != aw:

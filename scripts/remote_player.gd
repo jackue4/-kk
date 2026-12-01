@@ -42,7 +42,7 @@ const INH_AW := 1 << 14
 ## 2026-11-27 化龙二期 C 觉醒驭龙（dragon_rider.gd 的 net_bits）：128 + 第 15 位 = 驭龙中（22 米神龙），128 + 第 16 位 = 缩回人形中；只有 128 = 神龙降世
 const RIDE_BIT := 1 << 15
 const SHRINK_BIT := 1 << 16
-## 2026-11-30 金刚佛掌：第 17 位 = 法相中（kit_fozhang.FORM_BIT）：def.look 的 set_form 在他身后立起法相；受击框放大（hit_radius）
+## 2026-11-30 金刚佛掌：第 17 位（kit_fozhang.FORM_BIT）：def.look 的 set_form 在他身后立起法相。12-01 第三版起 = 神识压制的法相虚影在场（只画，不再放大受击框）
 const FORM_BIT := 1 << 17
 const RIDE_LEN := 22.0
 const FIN_LEN := 16.0         # = kit_dragon.SL_LEN
@@ -607,7 +607,7 @@ func aim_point() -> Vector3:
 
 
 func hit_radius() -> float:
-	return 0.5 if (flags & FORM_BIT) != 0 and (flags & 64) != 0 else 0.0      # 2026-11-30 金刚佛掌：法相中目标变大（约 +30%）
+	return 0.0      # 2026-12-01 佛掌第三版：第 17 位改成「法相虚影在场」（只是画面），不再放大受击框
 
 
 func blade_hand() -> Vector3:
@@ -647,6 +647,11 @@ func _send(info: Dictionary) -> int:
 		return -1
 	if protected():
 		return -1       # 真人对打：他在起身 / 受身 / 脱身后的保护里，打不到（air_melee.gd 那边算打空）
+	if float(info.get("sup", 0.0)) > 0.0 and float(info.get("dmg", 0.0)) <= 0.0:
+		# 2026-12-01 神识压制（佛掌 R）：只压制、没有伤害 —— 不过关卡的伤害换算 / 封顶 / 跳字，直接发给他（命中包的附加表带秒数）
+		if net.has_method("send_hit"):
+			net.send_hit(peer_id, info)
+		return 0
 	# 2026-11-23 修：飞剑 / 法术的命中包里 launch 是个数（spell_projectile.gd 的 hurt 填的 0.0），原样发过去会被当成「击飞」——
 	# 对面每挨一柄飞剑都被打飞 0.75 秒（护体也按重击算、单手拨不开），连发一轮人就一直在翻滚，对波的预警一过就再也接不了波。
 	# 只有拳脚的 fwd / up / down 才是击飞

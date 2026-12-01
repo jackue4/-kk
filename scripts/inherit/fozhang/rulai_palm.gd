@@ -452,7 +452,19 @@ static func palm_mesh() -> ArrayMesh:
 
 func _palm_spawn() -> void:
 	_palm = MeshInstance3D.new()
-	_palm.mesh = palm_mesh()
+	_palm.mesh = null      # 2026-12-01「都改成幽灵佛掌」：方块巨掌不画了，只留下面那枚发光的掌印（同一套掌形，按方块掌的位置 / 朝向摆）
+	var FzFxS: GDScript = load("res://scripts/inherit/fozhang/fz_fx.gd")
+	var pr := MeshInstance3D.new()
+	pr.mesh = FzFxS.call("quad")
+	var pm: ShaderMaterial = FzFxS.call("print_mat", col.g < 0.6, 0.0)
+	pm.set_shader_parameter("glow", 0.6)
+	pm.set_shader_parameter("fill", 0.9)
+	pm.set_shader_parameter("halo", 0.7)
+	pr.material_override = pm
+	pr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pr.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)).scaled(Vector3.ONE * 19.2), Vector3(0, -0.06, 0))
+	_palm.add_child(pr)
+	_palm.set_meta("print", pm)
 	var bm := HeroFx.block_mat(Color.WHITE.lerp(col, 0.75), 0.0)
 	bm.next_pass = HeroFx.outline_mat(Color(SHADE.r, SHADE.g, SHADE.b), 0.0, 0.12)
 	_palm.material_override = bm
@@ -605,6 +617,8 @@ func _tick_palm() -> void:
 			_palm = null
 			return
 	bm.albedo_color.a = a
+	if _palm.has_meta("print"):
+		(_palm.get_meta("print") as ShaderMaterial).set_shader_parameter("alpha", clampf(a * 1.75, 0.0, 1.0))
 	if bm.next_pass is StandardMaterial3D:
 		(bm.next_pass as StandardMaterial3D).albedo_color.a = a * 0.9
 

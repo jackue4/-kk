@@ -105,3 +105,25 @@ static func frozen() -> bool:
 ## 战斗对象本帧应推进的时间
 static func cdt(dt: float) -> float:
 	return minf(dt, MAX_DT) * time_scale()
+
+
+# ---------- 2026-12-01 神识压制（金刚佛掌 R，第三版）----------
+## 被压制的东西（野怪 / 擂台 AI / 木桩）身上记一个到期时刻（meta "sup_until"，真实时钟秒）：
+## 移动 ×SUP_MOVE、不能闪现 / 瞬身 / 起飞、出招前摇 ×SUP_WIND。真人玩家记在自己的 air_melee.sup_t（对面的命中包 ext.sup 带来）
+const SUP_MOVE := 0.55
+const SUP_WIND := 1.25
+
+
+static func sup_set(n: Object, sec: float) -> void:
+	if n == null or not is_instance_valid(n) or sec <= 0.0:
+		return
+	var until := Time.get_ticks_msec() * 0.001 + sec
+	if n.has_meta("sup_until"):
+		until = maxf(until, float(n.get_meta("sup_until")))
+	n.set_meta("sup_until", until)
+
+
+static func sup_left(n: Object) -> float:
+	if n == null or not is_instance_valid(n) or not n.has_meta("sup_until"):
+		return 0.0
+	return maxf(float(n.get_meta("sup_until")) - Time.get_ticks_msec() * 0.001, 0.0)

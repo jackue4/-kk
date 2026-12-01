@@ -3,15 +3,19 @@ extends RefCounted
 ## 试剑台、面前三个木桩（tsb_show 摆的）。每条打一行 PASS / FAIL + 量到的数；连拍存 _shots/preview/tsb_<英雄>_<条>_<n>.jpg。
 ## 伤害按「单位」量：木桩掉的血 ÷ 英雄基数（同 tsb_show._dealt）；期望值 = 招式单位 × 熟练倍率 dk（走查摆的是满级满觉醒）。
 ## 2026-11-30 晚第二版：法相换成红火金刚模型，fz_r 的「姿势差」改量脖子离地 / 离人多远（见 _r）；其余断言不变。
+## 2026-12-01 第三版（改机制）：fz_e 三段 / fz_z 裂缝飞掌 / fz_r 神识压制 / fz_aw 的 E 伏魔印五段 / fz_combo R → Z → E 全部重写，法相形态那些断言删掉。
 ## 故意不写 class_name。
 
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 const InhStore := preload("res://scripts/inherit/inherit_store.gd")
 const InhCine := preload("res://scripts/inherit/inherit_cine.gd")
+const Proj := preload("res://scripts/spell_projectile.gd")
+const CombatS := preload("res://scripts/combat.gd")
+const NetS := preload("res://scripts/net.gd")
 const ID := "jingang_fozhang"
 const ST_ATTACK := 2        # air_melee.A.ATTACK（枚举顺序：IDLE RUSH ATTACK CHARGE SMASH GUARD …）
 const ST_GUARD := 5
-const TAGS := ["fz_e", "fz_z", "fz_q", "fz_r", "fz_combo", "fz_aw", "fz_net", "fz_efly"]
+const TAGS := ["fz_e", "fz_z", "fz_q", "fz_r", "fz_combo", "fz_aw", "fz_net", "fz_efly", "fz_look"]
 
 var s: Node          # tsb_show
 var player: Node
@@ -74,6 +78,8 @@ func run(show: Node) -> void:
 		await _net()
 	if only.has("fz_efly"):
 		await _efly()
+	if only.has("fz_look"):
+		await _look()
 	_say("fz 总 %s" % ("PASS" if all_ok else "FAIL"))
 
 
@@ -106,8 +112,10 @@ func _keep() -> void:
 func _prep(dist: float) -> void:
 	await _keep()
 	s.call("_reset")
+	s.call("_keep_fruit_t")
 	if kit != null:
 		kit.call("_marks_clear")
+		_charges_reset()
 	s.call("_park", dist)
 	await s.call("wait", 0.4)
 
@@ -137,6 +145,35 @@ func _wait_hittable(air: Node, limit: float) -> void:
 		await s.get_tree().process_frame
 
 
+## 段数窗口 / 觉醒冷却清掉（tsb_show._reset 只清 cds）；木桩的压制 / 首领记号 / 挪开的偏移一起清
+func _charges_reset() -> void:
+	kit.set("_ech_left", 0)
+	kit.set("_ech_win", 0.0)
+	for i in 4:
+		(kit.get("cds") as Array)[i] = 0.0
+		(kit.get("cds_aw") as Array)[i] = 0.0
+	for i in 3:
+		var d := _d(i)
+		for m: String in ["sup_until", "boss", "fz_dodge"]:
+			if d.has_meta(m):
+				d.remove_meta(m)
+		d.set("_koff", Vector3.ZERO)
+		d.set("_kv", Vector3.ZERO)
+
+
+## 离主角最近的木桩（Z 不带佛印时挑它）
+func _nearest_dummy() -> int:
+	var c: Vector3 = player.call("center")
+	var bi := 0
+	var bd := INF
+	for i in 3:
+		var dd := Proj.aim_of(_d(i)).distance_to(c) - Proj.body_r(_d(i))
+		if dd < bd:
+			bd = dd
+			bi = i
+	return bi
+
+
 func _snaps(tag: String, n: int, gap: float) -> void:
 	for k in n:
 		await s.call("snap", "%s_%d" % [tag, k])
@@ -147,47 +184,93 @@ func _st(k: String) -> Variant:
 	return (kit.get("stat") as Dictionary).get(k)
 
 
-# ---------- fz_e：点按 / 蓄满两掌，伤害、蓄力档、佛印 ----------
+# ---------- fz_e（第三版）：三段 —— 窗口、最短间隔、段数用完才冷却、第三掌推飞、伤害 0.55 / 0.85 ----------
 
 func _e() -> void:
 	await _prep(8.0)
 	var dk := _dk()
+	var air: Node = player.get("air")
+	var cds: Array = kit.get("cds")
+	var ch0: Vector2i = kit.call("skill_charges", 0)
+	# 第一掌：点按。同一帧再按一下：两掌之间最短 0.35 秒（记在冷却上），按不出来、段数不少
 	kit.call("press", 0)
+	var cd_gap := float(cds[0])
+	kit.call("press", 0)
+	var gap_block: bool = (kit.call("skill_charges", 0) as Vector2i) == Vector2i(2, 3)
 	await s.get_tree().process_frame
 	kit.call("release", 0)
 	await _wait_hit()
 	var k_tap := float(_st("palm_k"))
-	await _snaps("fz_e_tap", 4, 0.08)
-	await s.call("wait", 0.6)
-	var u_tap := _u(1)
-	var mk_tap := bool(kit.call("marked", _d(1)))
+	var i1 := int(_st("palm_idx"))
+	var last1 := bool(_st("palm_last"))
+	var l1 := str(_st("palm_launch"))
+	await _snaps("fz_e_tap", 3, 0.08)
+	await s.call("wait", 0.5)
+	var u1 := _u(1)
+	var koff1 := (_d(1).get("_koff") as Vector3).length()
+	var mk1 := bool(kit.call("marked", _d(1)))
+	var ch1: Vector2i = kit.call("skill_charges", 0)
 	await _wait_move_done()
-	s.call("flush")
-	# 蓄满（不松手，按满 0.8 秒自己推）
-	s.call("_reset")
-	kit.call("_marks_clear")
-	s.call("_park", 8.0)
-	await s.call("wait", 0.4)
+	# 第二掌：点按（只硬直）
+	kit.call("press", 0)
+	await s.get_tree().process_frame
+	kit.call("release", 0)
+	await _wait_hit()
+	var i2 := int(_st("palm_idx"))
+	var last2 := bool(_st("palm_last"))
+	var l2 := str(_st("palm_launch"))
+	await s.call("wait", 0.5)
+	var u2 := _u(1) - u1
+	var koff2 := (_d(1).get("_koff") as Vector3).length()
+	await _wait_move_done()
+	# 第三掌：蓄满（不松手，0.8 秒自己推）→ 推飞 + 破防；段数用完进整段冷却
 	var hp0 := float(player.get("melee").get("hp"))
 	kit.call("press", 0)
 	await s.call("wait", 0.4)
 	await s.call("snap", "fz_e_chg")
-	# 蓄力中霸体：挨一下不硬直
-	var air: Node = player.get("air")
 	air.call("receive_attack", _d(0), {"dmg": 10.0, "dir": Vector3.BACK, "heavy": false, "kb": 6.0})
 	var armor_ok := int(air.get("state")) == ST_ATTACK and str(air.get("move_id")) == "fz_e"
 	await _wait_hit()
+	var cd_full := float(cds[0])
 	var k_full := float(_st("palm_k"))
+	var i3 := int(_st("palm_idx"))
+	var last3 := bool(_st("palm_last"))
 	await _snaps("fz_e_full", 5, 0.07)
-	await s.call("wait", 0.6)
-	var u_full := _u(1)
-	var mk_full := bool(kit.call("marked", _d(1)))
+	await s.call("wait", 0.3)
+	var u3 := _u(1) - u1 - u2
+	var flew := str(_st("palm_launch")) == "fwd" and l1 == "" and l2 == ""      # 地面木桩挨打不动：看招式参数（前两掌不带击飞、第三掌 fwd）
+	var ch3: Vector2i = kit.call("skill_charges", 0)
 	await _wait_move_done()
 	s.call("flush")
-	var ok := k_tap < 0.05 and k_full > 0.95 and _near(u_tap, 0.8 * dk) and _near(u_full, 1.2 * dk) and mk_tap and mk_full and armor_ok
-	_say("fz_e %s：点按 档 %.2f 打掉 %.2f（应 %.2f）佛印 %s · 蓄满 档 %.2f 打掉 %.2f（应 %.2f）佛印 %s · 蓄力中霸体 %s（hp %.0f→%.0f）· dk %.2f · 统计 %s" % [
-			_pf(ok), k_tap, u_tap, 0.8 * dk, str(mk_tap), k_full, u_full, 1.2 * dk, str(mk_full), str(armor_ok), hp0, float(player.get("melee").get("hp")), dk,
-			str({"palm": _st("palm"), "palm_hits": _st("palm_hits"), "mark": _st("mark")})])
+	var ok1 := ch0 == Vector2i(3, 3) and k_tap < 0.05 and i1 == 1 and not last1 and gap_block and cd_gap > 0.3 and cd_gap <= 0.36 and ch1 == Vector2i(2, 3) \
+			and _near(u1, 0.55 * dk) and mk1 and koff1 < 1.5 and i2 == 2 and not last2 and _near(u2, 0.55 * dk) and koff2 < 2.5 \
+			and i3 == 3 and last3 and k_full > 0.95 and _near(u3, 0.85 * dk) and flew and cd_full > 9.0 and ch3 == Vector2i(0, 3) and armor_ok
+	_say("fz_e ① 三段 %s：段数 %s → %s → %s · 第 %d 掌 档 %.2f 打掉 %.2f（应 %.2f）推开 %.1f 米 佛印 %s · 马上再按被挡 %s（间隔冷却 %.2f）· 第 %d 掌 %.2f（应 %.2f）推开 %.1f · 第 %d 掌 蓄满 档 %.2f 打掉 %.2f（应 %.2f）推飞 %s · 最后一段 %s/%s/%s · 用完冷却 %.1f（应 10）· 蓄力霸体 %s（hp %.0f→%.0f）· dk %.2f" % [
+			_pf(ok1), str(ch0), str(ch1), str(ch3), i1, k_tap, u1, 0.55 * dk, koff1, str(mk1), str(gap_block), cd_gap, i2, u2, 0.55 * dk, koff2,
+			i3, k_full, u3, 0.85 * dk, str(flew), str(last1), str(last2), str(last3), cd_full, str(armor_ok), hp0, float(player.get("melee").get("hp")), dk])
+	# ② 窗口到点：推一掌后不再按，6 秒后剩下的两段作废、整段冷却
+	await _prep(8.0)
+	var ex0 := int(_st("ech_expire"))
+	kit.call("press", 0)
+	await s.get_tree().process_frame
+	kit.call("release", 0)
+	await _wait_hit()
+	await _wait_move_done()
+	var win0 := float(kit.call("charge_window"))
+	await s.call("wait", 3.0)
+	s.call("_keep_fruit_t")
+	var mid_ch: Vector2i = kit.call("skill_charges", 0)
+	var win_mid := float(kit.call("charge_window"))
+	var cd_mid := float(cds[0])
+	await s.call("wait", 3.0)
+	s.call("_keep_fruit_t")
+	await s.call("wait", 0.3)
+	var expired := int(_st("ech_expire")) > ex0
+	var cd_exp := float(cds[0])
+	var end_ch: Vector2i = kit.call("skill_charges", 0)
+	var ok2 := win0 > 4.5 and win0 <= 6.0 and mid_ch == Vector2i(2, 3) and win_mid > 0.0 and cd_mid <= 0.0 and expired and cd_exp > 9.0 and end_ch == Vector2i(0, 3)
+	_say("fz_e ② 窗口到点 %s：推完一掌窗口剩 %.1f 秒 · 3 秒后段数 %s 窗口剩 %.1f 冷却 %.2f · 6 秒到 作废 %s 冷却 %.1f（应 ~9.7）段数 %s" % [_pf(ok2),
+			win0, str(mid_ch), win_mid, cd_mid, str(expired), cd_exp, str(end_ch)])
 
 
 # ---------- fz_efly：只拍画面 —— 木桩摆在 30 米外（够不着），看掌飞在空地上的样子（用户嫌「飞出去一点压迫都没」） ----------
@@ -238,6 +321,39 @@ func _efly() -> void:
 	_say("fz_efly 拍完（只看图）")
 
 
+## fz_look（第三版复审，只拍图）：主角往旁边挪 5 米斜着看木桩（走查默认木桩正好被人挡住），连拍 Z 裂缝飞掌 / 觉醒 E 伏魔印落下那几帧 + 手上的虚化掌印
+func _look() -> void:
+	await _prep(11.0)
+	var f: Vector3 = player.get("cam").call("flat_forward")
+	var side := f.cross(Vector3.UP).normalized()
+	for i in 3:
+		_d(i).position = _d(i).home + side * 7.0      # 木桩挪到右前方（锁定镜头会把正前方的木桩挡在人身后）
+	(player.get("air") as Node).set("target", null)
+	await s.call("wait", 0.4)
+	await s.call("snap", "fz_look_idle")
+	kit.call("press", 1)
+	await s.call("wait", 0.2)
+	await _snaps("fz_look_z", 8, 0.03)
+	await _wait_move_done()
+	await s.call("wait", 0.6)
+	await s.call("_keep_fruit_awake")
+	kit = player.get("kit")
+	s.call("_reset")
+	_charges_reset()
+	s.call("_park", 11.0)
+	for i in 3:
+		_d(i).position = _d(i).home + side * 7.0
+	(player.get("air") as Node).set("target", null)
+	s.call("_keep_awake")
+	await s.call("wait", 0.4)
+	kit.call("press", 0)
+	await s.call("wait", 0.2)
+	await _snaps("fz_look_ae", 12, 0.035)
+	await _wait_move_done()
+	s.call("flush")
+	_say("fz_look 拍完（只看图）")
+
+
 ## sec 秒里每帧的真实耗时：[平均毫秒, 最慢毫秒, 帧数, 超过 50 毫秒的帧数]
 func _frame_stats(sec: float) -> Array:
 	var t0 := Time.get_ticks_usec()
@@ -257,107 +373,116 @@ func _frame_stats(sec: float) -> Array:
 	return [float(Time.get_ticks_usec() - t0) / 1000.0 / maxf(float(n), 1.0), worst, n, slow]
 
 
-# ---------- fz_z：佛印加距离 / 打空收招 / 无视护体 ----------
+# ---------- fz_z（第三版）：裂缝飞掌 —— 选最近 / 佛印优先、预警期离开或闪现就空、护体挡、没目标不进冷却 ----------
+
+## 按 Z、等到巨掌拍落（招式判定 + 飞出 0.1 秒）再多等 wait
+func _z_go(wait := 0.5) -> void:
+	kit.call("press", 1)
+	await _wait_hit()
+	await s.call("wait", 0.1 + wait)
+
 
 func _z() -> void:
 	var air: Node = player.get("air")
 	var dk := _dk()
-	# ① 14 米、有佛印：瞬身抓到、砸地（0.2 + 1.2 + 0.3）
-	await _prep(14.0)
+	# ① 有佛印、22 米（超过平时的 20 米，佛印 26 米内够得着）：裂缝开在它身边、拍倒、用掉佛印、主角原地不动
+	await _prep(22.0)
+	var cds: Array = kit.get("cds")
 	kit.call("_mark", _d(1))
 	var p0: Vector3 = player.get("global_position")
-	var ok0 := int(_st("grab_ok"))
+	var h0 := int(_st("zc_hits"))
 	kit.call("press", 1)
-	await s.call("wait", 0.07)
-	await s.call("snap", "fz_z_reach")      # 第二版：金刚臂伸出去的那一下（手比人先到）
+	var mv_id := str(air.get("move_id"))
+	var cd1 := float(cds[1])
+	await s.call("wait", 0.15)
+	await s.call("snap", "fz_z_crack")
 	await _wait_hit()
-	await s.call("snap", "fz_z_catch")
+	await s.call("wait", 0.06)
+	await s.call("snap", "fz_z_fly")
+	await s.call("wait", 0.08)
+	await _snaps("fz_z_slap", 4, 0.08)
+	await s.call("wait", 0.4)
 	var moved := (player.get("global_position") as Vector3).distance_to(p0)
-	await _snaps("fz_z_slam", 6, 0.08)
-	await _wait_move_done()
-	await s.call("wait", 0.5)
 	var u_mark := _u(1)
-	var caught := int(_st("grab_ok")) > ok0
 	var used := not bool(kit.call("marked", _d(1)))
+	var tgt1 := str(_st("zc_target"))
+	var hit1 := int(_st("zc_hits")) > h0
+	var down1 := bool(_d(1).call("is_launched")) or (_d(1).get("_koff") as Vector3).length() > 1.0
 	s.call("flush")
-	var ok1 := caught and used and _near(u_mark, 1.7 * dk) and moved > 9.0
-	_say("fz_z ① 有佛印 14 米 %s：抓住 %s 瞬身 %.1f 米 · 打掉 %.2f（应 %.2f = 0.2+1.2+0.3）· 佛印用掉 %s · 砸 %s 次中 %s" % [_pf(ok1), str(caught), moved,
-			u_mark, 1.7 * dk, str(used), str(_st("slam")), str(_st("slam_hits"))])
-	# ② 14 米、没佛印：抓不到 → 朝前扑空，收招变长、不能闪现取消
+	var ok1 := mv_id == "fz_z" and hit1 and tgt1 == str(_d(1).name) and used and _near(u_mark, 1.5 * dk) and moved < 0.6 and cd1 > 8.0
+	_say("fz_z ① 有佛印 22 米 %s：招 %s · 拍的 %s（应 %s）中 %s 拍下去 %s · 打掉 %.2f（应 %.2f = 1.2+0.3）· 佛印用掉 %s · 主角挪了 %.2f 米 · 冷却 %.1f" % [_pf(ok1),
+			mv_id, tgt1, str(_d(1).name), str(hit1), str(down1), u_mark, 1.5 * dk, str(used), moved, cd1])
+	# ② 没佛印、14 米：挑最近的那个（不一定是正前方的）
 	await _prep(14.0)
-	var w0 := int(_st("grab_whiff"))
-	var t0 := Time.get_ticks_msec()
+	var ni := _nearest_dummy()
+	var un0 := _u(ni)
+	await _z_go()
+	var tgt2 := str(_st("zc_target"))
+	var u_near := _u(ni) - un0
+	var ok2 := tgt2 == str(_d(ni).name) and _near(u_near, 1.2 * dk)
+	_say("fz_z ② 没佛印 14 米挑最近 %s：拍的 %s（最近的是 %s）打掉 %.2f（应 %.2f）" % [_pf(ok2), tgt2, str(_d(ni).name), u_near, 1.2 * dk])
+	# ③ 没目标（都在 20 米外、没佛印）：不出招、不进冷却
+	await _prep(32.0)
+	var none0 := int(_st("zc_none"))
+	var zc0 := int(_st("zc"))
 	kit.call("press", 1)
-	await _wait_hit()
-	var th := Time.get_ticks_msec()
-	await s.get_tree().process_frame
-	var no_blink := not bool(air.call("can_blink"))
-	var pen := float(air.get("_whiff_pen"))
-	await _wait_move_done()
-	var rec := (Time.get_ticks_msec() - th) * 0.001
-	var whiffed := int(_st("grab_whiff")) > w0
-	var ok2 := whiffed and no_blink and rec >= 0.5 and _u(1) < 0.01
-	_say("fz_z ② 没佛印 14 米 %s：扑空 %s · 判定后收招 %.2f 秒（应 ≥ 0.6 上下）· 罚时 %.2f · 收招中闪现被锁 %s · 木桩 %.2f · 起手到判定 %.2f 秒" % [_pf(ok2), str(whiffed),
-			rec, pen, str(no_blink), _u(1), (th - t0) * 0.001])
-	# ③ 无视护体：自己举着护体挨一下投技（grab + brk）→ 护体被破（CRUSH），不是挡下
+	await s.call("wait", 0.5)
+	var ok3 := int(_st("zc_none")) > none0 and int(_st("zc")) == zc0 and float(cds[1]) <= 0.0 and int(air.get("state")) != ST_ATTACK
+	_say("fz_z ③ 没目标 %s：没出招 %s · 冷却 %.2f（应 0）· 出招中 %s" % [_pf(ok3), str(int(_st("zc")) == zc0), float(cds[1]), str(int(air.get("state")) == ST_ATTACK)])
+	# ④ 预警期闪现（木桩挂 fz_dodge）→ 拍空；⑤ 预警期挪开 6 米 → 拍空
+	var res4: Array = []
+	for j in 2:
+		await _prep(10.0)
+		var ti := _nearest_dummy()
+		var w0 := int(_st("zc_whiff"))
+		var u0 := _u(ti)
+		kit.call("press", 1)
+		await s.call("wait", 0.12)
+		var zc_t := str(_st("zc_target"))
+		var td := _d(ti)
+		for i in 3:
+			if str(_d(i).name) == zc_t:
+				td = _d(i)
+				ti = i
+		if j == 0:
+			td.set_meta("fz_dodge", true)
+		else:
+			var away := ((td.global_position - (player.call("center") as Vector3)) * Vector3(1, 0, 1)).normalized()
+			td.position += away * 6.5      # 地面木桩（kind 0）不吃 _koff：直接挪
+		await _wait_hit()
+		await s.call("wait", 0.35)
+		if j == 1:
+			await s.call("snap", "fz_z_miss")
+		td.remove_meta("fz_dodge")
+		res4.append([int(_st("zc_whiff")) > w0, _u(ti) - u0])
+	s.call("flush")
+	_say("fz_z ④ 预警期闪现 %s：拍空 %s 木桩 %.2f · ⑤ 预警期挪开 6.5 米 %s：拍空 %s 木桩 %.2f" % [_pf(bool(res4[0][0]) and float(res4[0][1]) < 0.01),
+			str(res4[0][0]), float(res4[0][1]), _pf(bool(res4[1][0]) and float(res4[1][1]) < 0.01), str(res4[1][0]), float(res4[1][1])])
+	# ⑥ 护体挡得住：这招不再是投技（没有 grab / brk），举着护体挨同样参数的一下 = 挡下（结果 1）
 	s.call("_reset")
 	await s.call("wait", 0.2)
+	await _wait_hittable(air, 5.0)
 	air.call("press_guard")
 	await s.call("wait", 0.6)
-	var g_state := str(air.call("state_name"))
-	var res := int(air.call("receive_attack", _d(1), {"dmg": 6.0, "dir": Vector3.BACK, "kb": 0.5, "stun": 1.1, "pstun": 1.1, "heavy": false, "brk": true, "grab": true}))
-	var after := str(air.call("state_name"))
+	var res6 := int(air.call("receive_attack", _d(1), {"dmg": 6.0, "dir": Vector3.BACK, "kb": 24.0, "stun": 1.0, "pstun": 0.9, "heavy": true, "launch": "down"}))
 	air.call("release_guard")
-	var ok3 := res == 0 and int(air.get("state")) != ST_GUARD
-	_say("fz_z ③ 投技无视护体 %s：护体中（%s）挨一下抓 → 结果 %d（1 = 挡下）状态 %s · 受击钩子 %s" % [_pf(ok3), g_state, res, after, str(kit.get("last_hurt"))])
+	_say("fz_z ⑥ 护体挡得住 %s：举护体挨一下裂缝掌 → 结果 %d（1 = 挡下）" % [_pf(res6 == 1), res6])
 	await s.call("wait", 1.2)
-	# ④ 判定那一刻目标闪开（木桩挂 fz_dodge = 正在闪现）→ 抓空
-	await _prep(6.0)
-	var w4 := int(_st("grab_whiff"))
-	kit.call("press", 1)
-	var hit_t := float((air.get("_atk") as Dictionary).get("hit", 0.22))
-	while float(air.get("_t")) < hit_t - 0.05 and int(air.get("state")) == ST_ATTACK:
-		await s.get_tree().process_frame
-	_d(1).set_meta("fz_dodge", true)
-	await _wait_hit()
-	await s.get_tree().process_frame
-	_d(1).remove_meta("fz_dodge")
-	var dodged := int(_st("grab_whiff")) > w4
-	await _wait_move_done()
-	await s.call("wait", 0.3)
-	_say("fz_z ④ 判定时闪开 %s：抓空 %s · 木桩 %.2f" % [_pf(dodged and _u(1) < 0.01), str(dodged), _u(1)])
-	# ⑤ 联机来的投技（包里没有 grab，只有 pstun 的记号 x.xx7）：金刚身不减击退；普通重手照减
+	# ⑦ 联机来的投技（觉醒 Z 伏魔金刚还在用：包里没有 grab，只有 pstun 的记号 x.xx7）：金刚身不减击退；普通重手照减
+	await _wait_hittable(air, 5.0)
 	var tag_ps := float(kit.call("grab_pstun", 1.0))
 	air.call("receive_attack", _d(1), {"dmg": 2.0, "dir": Vector3.DOWN, "heavy": true, "kb": 30.0, "launch": "down", "brk": true, "pstun": tag_ps})
 	var kb_g := float((kit.get("last_hurt") as Dictionary).get("kb", -1.0))
 	await s.call("wait", 1.5)
 	s.call("_reset")
 	await s.call("wait", 0.3)
-	# 2026-11-30 复审：网页版（无界面 Edge）帧慢、按真实时间等的 1.8 秒不够人起身 —— 第二下被起身保护挡掉（-1），last_hurt 还是第一下的 30。
-	# 等到真打得进来（没有起身保护 / 闪避无敌、没趴着）再打；last_hurt 先清空，挡掉了读出来是 -1，不是上一下的数
 	await _wait_hittable(air, 5.0)
 	kit.set("last_hurt", {})
 	air.call("receive_attack", _d(1), {"dmg": 2.0, "dir": Vector3.FORWARD, "heavy": true, "kb": 30.0, "launch": "fwd", "brk": true, "pstun": 1.0})
 	var kb_n := float((kit.get("last_hurt") as Dictionary).get("kb", -1.0))
-	_say("fz_z ⑤ 联机投技记号 %s：pstun %.3f → 击退 %.1f（应 30，不减）· 普通重手 → %.1f（应 21）" % [_pf(_near(kb_g, 30.0, 0.01) and _near(kb_n, 21.0, 0.01)),
+	_say("fz_z ⑦ 联机投技记号 %s：pstun %.3f → 击退 %.1f（应 30，不减）· 普通重手 → %.1f（应 21）" % [_pf(_near(kb_g, 30.0, 0.01) and _near(kb_n, 21.0, 0.01)),
 			tag_ps, kb_g, kb_n])
 	await s.call("wait", 1.5)
-	# ⑥ 法相中有佛印：17 米抓得到，19 米不行（上限 18）
-	var reach := [false, false]
-	for j in 2:
-		await _prep(17.0 if j == 0 else 19.5)
-		kit.set("_fx_on", true)      # 只开法相的状态（不建法相、不换 M1）：看抓取距离
-		kit.set("_fx_t", 5.0)
-		kit.set("_fx_age", 1.0)
-		kit.call("_mark", _d(1))
-		var ok_n := int(_st("grab_ok"))
-		kit.call("press", 1)
-		await _wait_move_done()
-		reach[j] = int(_st("grab_ok")) > ok_n
-		kit.set("_fx_on", false)
-		(kit.get("cds") as Array)[3] = 0.0
-		await s.call("wait", 0.4)
-	_say("fz_z ⑥ 法相中佛印距离上限 %s：17 米抓到 %s · 19.5 米抓到 %s（应 false）" % [_pf(reach[0] and not reach[1]), str(reach[0]), str(reach[1])])
 
 
 # ---------- fz_q：减伤 / 反震 / 飞来的不反 / 结束震波 / 被抓破架 / 不能动 ----------
@@ -437,142 +562,169 @@ func _q() -> void:
 	await s.call("wait", 1.2)
 
 
-# ---------- fz_r：法相（同步姿势 / M1 换 / 不能闪现 / 减伤 / 印爆 / 天降掌 / 提前收）----------
+# ---------- fz_r（第三版）：神识压制 —— 半径 14、时长按 Lv、减速 / 禁闪 / 前摇变慢 / 挂佛印、首领减半、远端玩家也中 ----------
 
 func _r() -> void:
 	var air: Node = player.get("air")
-	var dk := _dk()
-	await _prep(3.0)
+	var fr: Node = player.get("fruit")
+	var lv := int(fr.get("lv"))
+	var want_n := maxf(2.0 + 0.1 * float(lv - 10), 2.0)
+	# ① 8 米：木桩都在圈里（d1 当首领）
+	await _prep(8.0)
+	var cds: Array = kit.get("cds")
+	_d(1).set_meta("boss", true)
+	var h0 := int(_st("sup_hits"))
+	var atk: Array = air.get("ATK")
 	kit.call("press", 3)
-	await s.call("wait", 0.2)
+	await s.call("wait", 0.25)
 	await s.call("snap", "fz_r_0")
-	await s.call("wait", 0.6)
+	await s.call("wait", 0.35)
 	await s.call("snap", "fz_r_1")
-	var on := bool(kit.call("faxiang_on"))
+	await s.call("wait", 0.2)
+	var n := float(_st("sup_n"))
+	var hits := int(_st("sup_hits")) - h0
+	var left0 := CombatS.sup_left(_d(0))
+	var left1 := CombatS.sup_left(_d(1))
+	var mk0 := bool(kit.call("marked", _d(0)))
 	var fx: Variant = kit.get("_fx")
 	var has_fx := fx is Node3D and is_instance_valid(fx)
-	var blink := bool(air.call("can_blink"))
-	var mv := float(air.call("move_mul"))
+	var fx_h := float((fx as Node).get("height")) if has_fx else 0.0
+	var behind := false
+	if has_fx:
+		var rel := (fx as Node3D).global_position - (player.get("global_position") as Vector3)
+		behind = rel.dot(player.get("cam").call("flat_forward") as Vector3) < 0.0
 	var bits := int(air.call("pvp_flags"))
 	var form := (bits & int(kit.get("FORM_BIT"))) != 0
+	var blink := bool(air.call("can_blink"))
 	var lm: Dictionary = air.get("_layer_moves")
-	var atk: Array = air.get("ATK")
-	var m1_swapped := lm.has(str(atk[0])) and str((lm[str(atk[0])] as Dictionary).get("fx", "")) == "fz_m1"
-	# 第二版（11-30 晚）：法相换成红火金刚模型（fz_faxiang.gd），不再抄主角的骨骼 —— 原来的「姿势差」改量：升起完以后脖子离地多高、离人多远
-	await s.call("wait", 0.5)
+	var m1_same := not lm.has(str(atk[0]))
+	var cd := float(cds[3])
+	await s.call("wait", 0.4)
 	await s.call("snap", "fz_r_2")
-	var neck_h := -1.0
-	var fx_dist := -1.0
-	if has_fx:
-		var np: Vector3 = (fx as Node).call("neck_pos")
-		var pc: Vector3 = player.call("center")
-		neck_h = np.y - float(kit.call("floor_y", np))
-		fx_dist = Vector2(np.x - pc.x, np.z - pc.z).length()
-	_say("fz_r 镜头拉远 %s：cine_k 最大 %.2f（≤ 0.6）" % [_pf(float((kit.get("stat_cam") as Dictionary)["max_k"]) > 0.3 and float((kit.get("stat_cam") as Dictionary)["max_k"]) <= 0.61),
-			float((kit.get("stat_cam") as Dictionary)["max_k"])])
-	_say("fz_r 法相起 %s：法相中 %s 节点 %s 脖子离地 %.1f 米（应 5~9）离人 %.1f 米 · 闪现 %s · 移动倍率 %.2f · 状态位 %s · M1 换成法相掌 %s" % [_pf(on and has_fx and neck_h > 5.0 and neck_h < 9.0
-			and fx_dist < 7.5 and not blink and absf(mv - 0.75) < 0.01 and form and m1_swapped), str(on), str(has_fx), neck_h, fx_dist, str(blink), mv, str(form), str(m1_swapped)])
-	# M1 四下：第四掌挂佛印；再打一下印爆
-	var u0 := _u(1)
-	var b0 := int(_st("burst"))
-	for k in 4:
-		air.call("press_attack")
-		var mvd: Dictionary = air.call("_mv", str(atk[k]))
-		await s.call("wait", float(mvd["hit"]) + 0.03)
-		await s.call("snap", "fz_r_m1_%d" % k)
-		await s.call("wait", maxf(float(mvd["chain"]) if float(mvd["chain"]) < 5.0 else 0.25, 0.12) - float(mvd["hit"]) + 0.02)
-	await _wait_move_done()
-	var mk := bool(kit.call("marked", _d(1)))
-	var u4 := _u(1) - u0
-	await s.call("wait", 0.3)
-	air.call("press_attack")
-	await _wait_hit()
-	await s.call("wait", 0.1)
-	await _wait_move_done()
-	var burst := int(_st("burst")) > b0
-	s.call("flush")
-	_say("fz_r M1 %s：四掌打掉 %.2f · 第四掌后佛印 %s · 再一掌印爆 %s · 法相掌统计 %s" % [_pf(mk and burst and u4 > 0.5), u4, str(mk), str(burst), str(_st("fx_m1"))])
-	# 减伤 −20%（金刚身击退 ×0.7）
-	var m: Node = player.get("melee")
-	m.set("hp", 200.0)
-	air.call("receive_attack", _d(0), {"dmg": 20.0, "dir": Vector3.FORWARD, "heavy": false, "kb": 10.0})
-	var lost := 200.0 - float(m.get("hp"))
-	var lh: Dictionary = kit.get("last_hurt")
-	_say("fz_r 减伤 %s：挨 20 掉 %.1f（应 16）· 击退 %.1f（应 7）" % [_pf(_near(lost, 16.0, 0.05) and _near(float(lh.get("kb", 0.0)), 7.0, 0.05)), lost, float(lh.get("kb", 0.0))])
 	await s.call("wait", 0.6)
-	# 天降掌
-	s.call("_reset")
-	s.call("_park", 6.0)
+	await s.call("snap", "fz_r_sup")
+	await s.call("wait", 0.6)
+	await s.call("snap", "fz_r_sup2")
+	var ok1 := _near(n, want_n, 0.02) and hits == 3 and _near(left0, n, 0.12) and _near(left1, n * 0.5, 0.2) and mk0 and has_fx and fx_h > 15.0 and behind \
+			and form and blink and m1_same and cd > 17.0
+	_say("fz_r ① 压制 %s：熟练 Lv%d → %.1f 秒（应 %.1f）· 压中 %d 个（应 3）· 木桩剩 %.1f / 首领 %.1f（应一半）· 佛印 %s · 虚影 %s 高 %.0f 米 在身后 %s · 状态位 %s · 自己能闪 %s · M1 不换 %s · R 冷却 %.1f（应 ~18）" % [
+			_pf(ok1), lv, n, want_n, hits, left0, left1, str(mk0), str(has_fx), fx_h, str(behind), str(form), str(blink), str(m1_same), cd])
+	_say("fz_r 镜头拉远 %s：cine_k 最大 %.2f（应 ~0.92，远景）" % [_pf(float((kit.get("stat_cam") as Dictionary)["max_k"]) > 0.85 and float((kit.get("stat_cam") as Dictionary)["max_k"]) <= 0.93),
+			float((kit.get("stat_cam") as Dictionary)["max_k"])])
+	# 压制到点：虚影散、状态位落
+	var g := 0
+	while bool(kit.call("faxiang_on")) and g < 600:
+		g += 1
+		s.call("_keep_fruit_t")
+		await s.get_tree().process_frame
+	await s.call("wait", 0.2)
+	var off := not bool(kit.call("faxiang_on")) and (int(air.call("pvp_flags")) & int(kit.get("FORM_BIT"))) == 0
+	var left_end := CombatS.sup_left(_d(0))
+	s.call("flush")
+	_say("fz_r ② 到点收 %s：虚影散 %s · 木桩压制剩 %.2f（应 0）" % [_pf(off and left_end <= 0.05), str(off), left_end])
+	# ③ 半径：20 米外的不中
+	await _prep(20.0)
+	kit.call("press", 3)
+	await s.call("wait", 0.9)
+	var far := CombatS.sup_left(_d(1))
+	_say("fz_r ③ 半径 14 %s：20 米外的木桩压制 %.2f（应 0）" % [_pf(far <= 0.0), far])
+	# ③b 威压场开着时走进圈的也压（剩下的时间）
+	var pc: Vector3 = player.call("center")
+	_d(1).position = Vector3(pc.x, _d(1).position.y, pc.z) + (player.get("cam").call("flat_forward") as Vector3) * 8.0
+	await s.call("wait", 0.5)
+	var late := CombatS.sup_left(_d(1))
+	await s.call("snap", "fz_r_late")
+	_say("fz_r ③b 后进圈 %s：走进来 0.5 秒后压制剩 %.2f（应 > 0）" % [_pf(late > 0.5), late])
+	await s.call("wait", 0.5)
+	# ④ 远端玩家：命中包附加表带秒数（net.gd 的 sup_out / sup_in，封顶 6 秒），收到的这边记在自己身上 —— 减速 / 禁闪 / 起不了飞 / 前摇变慢 / 画面
+	var so := float(NetS.sup_out({"dmg": 0.0, "sup": 3.0}))
+	var si := float(NetS.sup_in({"sup": 9.0}))
+	var s0 := float(NetS.sup_in({}))
+	await _prep(6.0)
+	s.call("_park", 2.2)
 	await s.call("wait", 0.3)
-	var su0 := _u(1)
-	kit.call("press", 0)
-	var sky_id := str(air.get("move_id"))
-	await _wait_hit()
-	await _snaps("fz_r_sky", 4, 0.07)
+	await _wait_hittable(air, 5.0)
+	var mv0 := float(air.call("move_mul"))
+	var t_norm := await _e_windup()
 	await _wait_move_done()
 	await s.call("wait", 0.4)
-	var su := _u(1) - su0
-	_say("fz_r 天降掌 %s：招 %s · 打掉 %.2f（应 %.2f）· 中 %s" % [_pf(sky_id == "fz_e_sky" and _near(su, 0.9 * dk, 0.2)), sky_id, su, 0.9 * dk, str(_st("sky_hits"))])
-	# 再按 R：镇地收法相
-	var cd0 := 0.0
-	(kit.get("cds") as Array)[3] = 0.0
-	kit.call("press", 3)
-	var end_id := str(air.get("move_id"))
-	await _wait_hit()
-	await _snaps("fz_r_end", 5, 0.07)
+	air.call("suppress", 2.5)
+	await s.call("wait", 0.25)
+	await s.call("snap", "fz_r_self")
+	var mv1 := float(air.call("move_mul"))
+	var blink1 := bool(air.call("can_blink"))
+	player.call("toggle_flight")
+	var st_air := bool(player.call("is_air_combat"))
+	var t_sup := await _e_windup()
 	await _wait_move_done()
-	await s.call("wait", 0.3)
-	cd0 = float((kit.get("cds") as Array)[3])
-	var off := not bool(kit.call("faxiang_on"))
-	var lm2: Dictionary = air.get("_layer_moves")
-	var back := not lm2.has(str(atk[0]))
-	var blink2 := bool(air.call("can_blink"))
+	var ui_ok := false
+	if player.has_meta("fz_sup_node"):
+		var sn: Variant = (player.get_meta("fz_sup_node") as WeakRef).get_ref()
+		ui_ok = sn != null and is_instance_valid(sn) and (sn as Node).get("_lbl") != null and str(((sn as Node).get("_lbl") as Label).text).begins_with("神识压制")
 	s.call("flush")
-	_say("fz_r 收法相 %s：招 %s · 法相收 %s · M1 还回 %s · 能闪现 %s · R 冷却 %.1f（应 ~16）· 镇地中 %s" % [_pf(end_id == "fz_r_end" and off and back and blink2 and cd0 > 14.5),
-			end_id, str(off), str(back), str(blink2), cd0, str(_st("fx_slam_hits"))])
+	var ok4 := _near(so, 3.0, 0.01) and _near(si, 6.0, 0.01) and s0 == 0.0 and _near(mv1 / maxf(mv0, 0.01), 0.55, 0.03) and not blink1 and st_air \
+			and t_sup > t_norm * 1.15 and ui_ok
+	_say("fz_r ④ 远端玩家（收包这边）%s：包里秒数 发 %.1f / 收 9 → %.1f（封顶）/ 没有 → %.1f · 移动倍率 %.2f → %.2f · 能闪 %s · 按 F 还在空战 %s · E 蓄满前摇 %.3f → %.3f 秒（应 ×1.25） · 左上提示 %s" % [
+			_pf(ok4), so, si, s0, mv0, mv1, str(blink1), str(st_air), t_norm, t_sup, str(ui_ok)])
+	var g2 := 0
+	while float(air.get("sup_t")) > 0.0 and g2 < 400:
+		g2 += 1
+		await s.get_tree().process_frame
+	await s.call("wait", 0.5)
 
 
-# ---------- fz_combo：E → Z（佛印拉远）→ M1 ----------
+## 按住 E 不放（蓄满 0.8 秒自己推），量到推出去的真实秒数（前摇长，帧数误差小）
+func _e_windup() -> float:
+	var air: Node = player.get("air")
+	_charges_reset()
+	var t0 := Time.get_ticks_usec()
+	kit.call("press", 0)
+	await s.get_tree().process_frame
+	var g := 0
+	while not bool(air.get("_hit_done")) and g < 240:
+		g += 1
+		await s.get_tree().process_frame
+	return float(Time.get_ticks_usec() - t0) / 1e6
+
+
+# ---------- fz_combo（第三版）：R 压住（挂佛印）→ Z 从裂缝把有佛印的拍倒 → E 补掌 ----------
 
 func _combo() -> void:
-	var air: Node = player.get("air")
 	var dk := _dk()
-	await _prep(9.0)
+	await _prep(12.0)
 	var used0 := int(_st("mark_used"))
-	var ok0 := int(_st("grab_ok"))
-	var u_seq: Array = []
+	var u_all := [_u(0), _u(1), _u(2)]
+	kit.call("press", 3)
+	await s.call("wait", 0.8)
+	var sup := CombatS.sup_left(_d(1)) > 0.0
+	var mk := bool(kit.call("marked", _d(1)))
+	await s.call("snap", "fz_combo_r")
+	await _wait_move_done()
+	kit.call("press", 1)
+	await _wait_hit()
+	var z_t := str(_st("zc_target"))
+	var zi := 1
+	for i in 3:
+		if str(_d(i).name) == z_t:
+			zi = i      # 三个木桩都挂了佛印：Z 拍离得最近的那个（谁都行），后面按它量
+	await s.call("wait", 0.2)
+	await s.call("snap", "fz_combo_z")
+	await _wait_move_done()
+	await s.call("wait", 0.2)
+	var u1 := _u(zi) - float(u_all[zi])
+	var used := int(_st("mark_used")) > used0
 	kit.call("press", 0)
 	await s.get_tree().process_frame
 	kit.call("release", 0)
 	await _wait_hit()
-	await s.call("wait", 0.55)
-	u_seq.append(_u(1))
-	var mk := bool(kit.call("marked", _d(1)))
-	var dist := Proj_dist()
-	await _wait_move_done()
+	await s.call("wait", 0.5)
 	await s.call("snap", "fz_combo_e")
-	kit.call("press", 1)
-	await _wait_hit()
-	await s.call("snap", "fz_combo_z")
+	var u2 := _u(zi) - float(u_all[zi]) - u1
 	await _wait_move_done()
-	await s.call("wait", 0.15)
-	u_seq.append(_u(1))
-	var grabbed := int(_st("grab_ok")) > ok0
-	var used := int(_st("mark_used")) > used0
-	var c0 := int(air.get("combo"))
-	for k in 3:
-		air.call("press_attack")
-		await s.call("wait", 0.2)
-		await s.call("snap", "fz_combo_m1_%d" % k)
-		await s.call("wait", 0.12)
-	await _wait_move_done()
-	await s.call("wait", 0.3)
-	u_seq.append(_u(1))
 	s.call("flush")
-	var m1_u := float(u_seq[2]) - float(u_seq[1])
-	var ok := mk and grabbed and used and float(u_seq[0]) > 0.5 * dk and float(u_seq[1]) - float(u_seq[0]) > 1.3 * dk and m1_u > 0.2
-	_say("fz_combo %s：E 打掉 %.2f 挂印 %s（木桩被推到 %.1f 米外）→ Z 抓 %s 用印 %s 累计 %.2f → M1 三下 +%.2f（连击 %d → %d）" % [_pf(ok), float(u_seq[0]), str(mk), dist,
-			str(grabbed), str(used), float(u_seq[1]), m1_u, c0, int(air.get("combo"))])
+	var ok := sup and mk and used and _near(u1, 1.5 * dk) and _near(u2, 0.55 * dk)
+	_say("fz_combo %s：R 压住 %s 挂印 %s → Z 拍的 %s（第 %d 个）用印 %s 打掉 %.2f（应 %.2f）→ E 补 %.2f（应 %.2f）" % [_pf(ok), str(sup), str(mk), z_t, zi, str(used),
+			u1, 1.5 * dk, u2, 0.55 * dk])
 
 
 func Proj_dist() -> float:
@@ -591,24 +743,51 @@ func _aw() -> void:
 	var names: Array = []
 	for i in 4:
 		names.append(str(kit.call("skill_name", i)))
-	# E 千手佛光
+	# E 伏魔印（第三版）：每次 = 头顶一掌（0.3、定住）+ 原地连拍三下（每下 0.1）；落点不追人；一次冷却五次
 	s.call("_reset")
 	kit.call("_marks_clear")
-	s.call("_park", 8.0)
+	_charges_reset()
+	s.call("_park", 9.0)
 	s.call("_keep_awake")
 	await s.call("wait", 0.3)
-	var ae0 := int(_st("ae_hits"))
+	var fm0 := int(_st("fm_hits"))
+	var ft0 := int(_st("fm_tap_hits"))
+	var u_e0 := _u(1)
 	kit.call("press", 0)
 	var e_id := str(air.get("move_id"))
-	await _wait_hit()
-	await _snaps("fz_aw_e", 6, 0.1)
+	await s.call("wait", 0.12)
+	await s.call("snap", "fz_aw_e_warn")
+	await s.call("wait", 0.2)
+	await _snaps("fz_aw_e", 5, 0.07)
+	await s.call("wait", 0.4)
+	var fm_hits := int(_st("fm_hits")) - fm0
+	var tap_hits := int(_st("fm_tap_hits")) - ft0
+	var ue := _u(1) - u_e0
+	var mk_e := bool(kit.call("marked", _d(1)))
+	var ch1: Vector2i = kit.call("skill_charges", 0)
 	await _wait_move_done()
+	# 第二次：第一掌一落就把木桩挪开 6 米 —— 后面三下拍空（落点不追人）
+	_d(1).position = _d(1).home
+	s.call("_keep_awake")
+	await s.call("wait", 0.4)
+	var ft1 := int(_st("fm_tap_hits"))
+	kit.call("press", 0)
+	await s.get_tree().process_frame
+	var gap_cd := float((kit.get("cds_aw") as Array)[0])
+	kit.call("press", 0)      # 马上再按：两次之间最短 0.45 秒，这一下不该出（段数不该少）
+	await s.call("wait", 0.05 + 0.3 + 0.03 - 0.02)
+	var away := ((_d(1).global_position - (player.call("center") as Vector3)) * Vector3(1, 0, 1)).normalized()
+	_d(1).position += away * 6.0
 	await s.call("wait", 0.6)
-	var ae_hits := int(_st("ae_hits")) - ae0
-	var ue := [_u(0), _u(1), _u(2)]
+	var tap_miss := int(_st("fm_tap_hits")) - ft1
+	var ch2: Vector2i = kit.call("skill_charges", 0)
+	var gap_ok := gap_cd > 0.3 and gap_cd <= 0.46 and ch2 == Vector2i(3, 5)
+	await _wait_move_done()
 	s.call("flush")
-	_say("fz_aw E「%s」%s：招 %s · 掌印中 %d 下 · 木桩 %.2f / %.2f / %.2f（每掌 %.2f）· 佛印 %d 个" % [names[0], _pf(e_id == "fz_ae" and ae_hits >= 4), e_id, ae_hits,
-			ue[0], ue[1], ue[2], 0.35 * dk * awk, int(kit.call("marks_n"))])
+	var ok_e := e_id == "fz_ae" and fm_hits >= 1 and tap_hits >= 3 and _near(ue, (0.3 + 0.3) * dk * awk, 0.2) and mk_e and ch1 == Vector2i(4, 5) 			and tap_miss == 0 and gap_ok
+	_say("fz_aw E「%s」%s：招 %s · 第一掌中 %d 连拍中 %d（应 3）· 木桩 %.2f（应 %.2f = (0.3+0.3) × 熟练 × 觉醒）· 佛印 %s · 段数 %s → %s · 挪开后连拍中 %d（应 0，不追人）· 间隔 %s" % [
+			names[0], _pf(ok_e), e_id, fm_hits, tap_hits, ue, 0.6 * dk * awk, str(mk_e), str(ch1), str(ch2), tap_miss, "%s（%.2f 秒）" % [str(gap_ok), gap_cd]])
+	await s.call("wait", 0.8)
 	# Z 伏魔金刚
 	s.call("_reset")
 	kit.call("_marks_clear")
@@ -718,10 +897,10 @@ func _net() -> void:
 		[0.3, "FX_STANCE", c - side * 3.0, f, 1.0],
 		[0.6, "FX_STANCE_END", c - side * 3.0, Vector3.UP, 1.0],
 		[0.3, "FX_FX_ON", vh.global_position + Vector3.UP, Vector3.UP, 0.0],
-		[0.3, "FX_M1", c, f, 0.0],
-		[0.4, "FX_SKY", c, f, 4.0],
-		[0.5, "FX_FX_END", c, f, 6.0],
-		[0.4, "FX_HANDS", c - f * 2.0, f, 1000.0],
+		[0.4, "FX_SUP", vh.global_position + Vector3.UP, Vector3.UP, 14.0],
+		[0.4, "FX_ZCRACK", c + side * 2.5 + Vector3.UP * 1.6, -side, 0.0],
+		[0.45, "FX_ZSLAP", Vector3(c.x, gy, c.z), (Vector3(c.x, gy, c.z) - (c + side * 2.5 + Vector3.UP * 1.6)).normalized(), 3.2],
+		[0.5, "FX_FUMO", Vector3(c.x, gy, c.z) - side * 4.0, f, 1000.0],
 		[0.3, "FX_BELL_BREAK", c - side * 3.0, Vector3.UP, 0.0],
 		[0.3, "FX_RULAI", Vector3(c.x, gy, c.z) + f * 4.0, f, 0.0],
 		[0.4, "FX_END", c - side * 3.5 - f * 2.0, Vector3.UP, 0.0],
@@ -730,7 +909,7 @@ func _net() -> void:
 	for e: Array in seq:
 		await s.call("wait", float(e[0]))
 		ks.call("remote_fx", int(cm[str(e[1])]), e[2], e[3], float(e[4]), Color.WHITE)
-		if str(e[1]) in ["FX_PALM_HIT", "FX_CATCH", "FX_SLAM", "FX_COUNTER", "FX_SKY", "FX_FX_END", "FX_HANDS"]:
+		if str(e[1]) in ["FX_PALM_HIT", "FX_CATCH", "FX_SLAM", "FX_COUNTER", "FX_SUP", "FX_ZCRACK", "FX_ZSLAP", "FX_FUMO"]:
 			await s.call("wait", 0.06)
 			await s.call("snap", "fz_net_%d" % shot)
 			shot += 1
