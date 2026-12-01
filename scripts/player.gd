@@ -113,6 +113,8 @@ var hero_def: Dictionary = {}
 var kit: Node = null           # 这位英雄的技能脚本（kit_yujian.gd / kit_canghong.gd），E / Z / Q / R 交给它
 ## 2026-11-26 化龙果实（scripts/fruit_layer.gd，_ready 里建、名 "Fruit"）：英雄档按「果」/ X 化龙 15 秒，期间 kit 指到龙的技能脚本
 var fruit: Node = null
+## 2026-12-01 法诀（法术 build，scripts/fajue/fj_caster.gd，_ready 里建、名 "Fajue"）：按「诀」/ L 放诀链里的下一道
+var fajue: Node = null
 var sword_mgr: Node = null     # 飞剑阵（sword_manager.gd 自己挂上来；御剑的 Q 用）
 ## 自然回血倍率（空战脱战 6 秒后每秒回 6 × 它）：新图里关卡设 0 —— 那边只有法宝 / 药能回血
 var regen_k := 1.0
@@ -222,6 +224,10 @@ func _ready() -> void:
 	fruit = (load("res://scripts/fruit_layer.gd") as GDScript).new()
 	fruit.set("player", self)
 	add_child(fruit)
+	if ResourceLoader.exists("res://scripts/fajue/fj_caster.gd"):
+		fajue = (load("res://scripts/fajue/fj_caster.gd") as GDScript).new()
+		fajue.set("player", self)
+		add_child(fajue)
 
 
 func center() -> Vector3:
@@ -864,6 +870,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.is_action_released("sprint"):
 			_shift_t = -1.0
 		return      # 陨落了 / 重伤倒地：什么都按不出来
+	if e.is_action_pressed("fajue"):
+		# 2026-12-01 法诀：点一下放一道（地上 / 空中都行，不进招式状态机）
+		if fajue != null:
+			fajue.call("press")
+		return
 	if hero_id != "" and kit != null:
 		if e.is_action_pressed("fruit"):
 			# 2026-11-26 化龙果实（X / 触屏「果」）：能吃就吃（fruit_layer.can_eat）

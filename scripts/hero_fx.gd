@@ -14,6 +14,7 @@ const KITS := [
 	[70, 99, "res://scripts/heroes/kit_shuanghua.gd"],
 	[100, 129, "res://scripts/heroes/kit_dragon.gd"],      # 2026-11-26 化龙果实
 	[130, 159, "res://scripts/inherit/fozhang/kit_fozhang.gd"],      # 2026-11-30 上古传承「金刚佛掌」
+	[160, 189, "res://scripts/fajue/fj_cast.gd"],      # 2026-12-01 法诀（法术 build）
 ]
 
 ## 网格缓存放在 Vfx.root 的 meta 上，不用 static var：这类 load() / preload 进来的脚本里静态变量攥着网格 / 材质，

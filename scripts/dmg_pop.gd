@@ -42,6 +42,25 @@ static var _frame_k := 0
 static var _last_ult := -9.0
 static var n_spawned := 0        # 自检用
 static var tier_count := [0, 0, 0, 0, 0]   # 自检用：-1..3 各出过几个（下标 +1）
+## 2026-12-01 法诀元素：挨打的字按目标身上的状态上色（毒绿 / 灼赤 / 感电紫 / 寒冰蓝），持续伤害自己跳的字压到最小一档。
+## push_tint / pop_tint：接下来这一下（同步打出来的字）用这个颜色；tint_at：按字飘在哪找那个人身上的状态（fj_elem.gd 填）
+static var tint_fill := Color(0, 0, 0, 0)
+static var tint_ol := Color(0, 0, 0, 0)
+static var tier_force := -9
+static var tint_at := Callable()
+static var tinted_n := 0         # 自检用：上过色的字一共几个
+
+
+static func push_tint(fill: Color, ol: Color, tier := -9) -> void:
+	tint_fill = fill
+	tint_ol = ol
+	tier_force = tier
+
+
+static func pop_tint() -> void:
+	tint_fill = Color(0, 0, 0, 0)
+	tint_ol = Color(0, 0, 0, 0)
+	tier_force = -9
 
 var _live: Array = []
 var _pool: Array = []
@@ -72,6 +91,8 @@ static func font() -> Font:
 
 ## 定档。o：heavy / src（"me" 主角 / "ally" 道友或别人）/ kill / frac（这一下占目标血量的比例）/ ult / tier（直接指定）
 static func tier_for(value: float, o: Dictionary) -> int:
+	if tier_force > -9:
+		return tier_force
 	if o.has("tier"):
 		return clampi(int(o["tier"]), -1, 3)
 	if str(o.get("src", "")) == "ally":
@@ -320,6 +341,20 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 	fx.ca = Color(1.0, 0.80, 0.36) if tier == 2 else Color(1.0, 0.97, 0.66)
 	fx.cb = Color(1.0, 0.36, 0.16) if tier == 2 else Color(1.0, 0.50, 0.18)
 	fx.shine = tier == 3
+	# 元素上色（别人打的灰字不上）
+	var tf := tint_fill
+	var tol := tint_ol
+	if tf.a <= 0.0 and tint_at.is_valid() and tier >= 0:
+		var res: Variant = tint_at.call(pos)
+		if res is Array and (res as Array).size() == 2:
+			tf = (res as Array)[0]
+			tol = (res as Array)[1]
+	if tf.a > 0.0 and tier >= 0:
+		tinted_n += 1
+		r.add_theme_color_override("default_color", tf)
+		r.add_theme_color_override("font_outline_color", tol)
+		fx.ca = tf.lightened(0.4)
+		fx.cb = tf.darkened(0.12)
 	var bb := "[center][pop]" + main
 	if unit != "":
 		bb += "[font_size=%d]%s[/font_size]" % [us, unit]
