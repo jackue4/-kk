@@ -1,0 +1,10 @@
+[["sleep", 5], ["shot", "01_hub"],
+ ["vclick", 460, 52, "R"], ["sleep", 4], ["shot", "02_opening"], ["sleep", 9], ["shot", "03_book"],
+ ["vclick", -517, 196, "C"], ["sleep", 0.4], ["shot", "04_riffle"], ["sleep", 3], ["shot", "05_fan"],
+ ["fdrag", 0.7, 0.5, 0.45, 0.5], ["sleep", 2], ["shot", "06_fan2"],
+ ["vclick", -613, 649, "C"], ["sleep", 3.5], ["shot", "07_shen"],
+ ["vclick", -347, 387, "C"], ["sleep", 2.2], ["shot", "08_inspect"],
+ ["fdrag", 0.378, 0.5, 0.47, 0.53], ["sleep", 0.2], ["shot", "09_rot"], ["sleep", 2],
+ ["vclick", 262, 365, "R"], ["sleep", 0.8], ["shot", "10_skill"],
+ ["vclick", 40, 104, "R"], ["sleep", 1.6], ["shot", "11_back"],
+ ["vclick", 62, 48, "L"], ["sleep", 3], ["shot", "12_hub"], ["sleep", 1]]

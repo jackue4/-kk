@@ -1,0 +1,30 @@
+gh-pages 25cb64d（底 7cf09eb），推送时间 2026-11-30 17:25。源码没提交。
+
+内容：启灵 3D 第二、三轮（用户 11-30 三轮原话见 _tasks/inherit/DESIGN.md 第十九节）：
+  主城右上单独一颗「启灵」入口 / 国风按钮（fest_kit）/ 新卡背 / 吊胃口（miss · flip · miss_flip）/ 神品不碎屏 /
+  神品「一笔描金」+ 鎏金霞光卡面 / 单抽卡居中、文字排右边 / 卡出天门的跟拍长镜头。
+这一版是「启灵抽卡UI」会话做完、叠好、两种尺寸网页走查跑完以后停下的（用户喊了暂停），由「抽卡-图鉴」接手会话核对走查结果后推的：包和推送脚本原样用它留下的。
+
+叠包：以线上 7cf09eb（图鉴古卷那一版）index.pck 为底（_tasks/realm_halo/pck_overlay_del.py，规则 = 启灵会话草稿目录的 rules.txt），和线上只差 14 项——
+  替换 12 项：scripts/hud.gdc、scripts/inherit/draw_stage.gdc、inherit_ui.gdc、jackpot_fx.gdc、page_draw3d.gdc、reveal_fx.gdc、
+             shaders/draw_card3d.gdshader、draw_present.gdshader、inherit_card.gdshader、
+             .godot/imported/card_back.png-….ctex、card_back_mono.png-….ctex、.godot/uid_cache.bin（追加 1 项）
+  新增 2 项：assets/ui/meta_icon_draw.png.import + .godot/imported/meta_icon_draw.png-….ctex
+  （fest_kit、fest_* 贴图、back_art / back_mask 图鉴那一版已经带上线了，这次编出来逐字节相同，不算差异）
+改前核对：要替换的那 9 项脚本 / 着色器在线上都和启灵会话动手前的版本逐字节一致（build_pkg_out.txt）。
+注意：线上的壳 inherit_ui 是启灵会话小工程里的那一份——PAGES["codex"] 仍指 page_codex.gd（线上那个名字底下是 3D 古卷）；
+  工作区的壳指的是 page_codex3d.gd。所以图鉴再叠包时还得顶着 page_codex.gdc 的名字（下一版 codexfx 就是这么做的），整包导出时两边才对上。
+
+包：index.pck 44,787,068 → 44,549,816 字节，md5 aed6ab6c79869e7400cd19ddb1b687c1；index.html 只改 fileSizes（md5 0a7e38566b2b0b2d7a979cb5205aee92）；js / wasm / worklet 没动。
+目录 C:/Users/chenyahan/xian_web_draw3d_r3（发布的那一套）。
+
+验证：
+- 桌面 / 手机两档 fix2_run.sh 启灵全套自检（启灵会话跑的，第三轮运镜做完后又重跑一遍）全过。
+- 叠好的包在无界面 Edge 里按 844×390 触屏和 1280×720 各真点一遍（_tasks/draw3d/steps_draw_r3.json，探针页参数 --touch --inherit-mats=99999）：
+  主城 → 传承（3D 古卷照常）→ 回主城 → 启灵（单独入口）→ 概率公示 → 启灵一次（天门 / 跟拍 / 吊胃口 / 结果卡居中）→ 点卡 → 启灵十次（卡墙 / 神品降世 / 结果）→ 点卡看说明 → 返回 → 主城；
+  两种尺寸各 42 张截图、0 SCRIPT ERROR / 0 异常 / 0 ERROR。接手会话把六张拼图逐张看过，截图时序和日志对得上。
+- 推送后线上 index.pck 的 content-length = 44549816（last-modified 17:26）。
+没验：真机；手机上的实际帧率；新卡背 / 鎏金卡面 / 运镜用户都还没表态。
+插曲：第一次推（16:25 左右，Git Bash 后台）卡在 git hash-object 上、会话又被重启打断，线上没动；17:25 改用 PowerShell 重推成功。Git Bash 这台机器上当天反复起不来（add_item … errno 1），后面都走 PowerShell。
+
+之后：17:31「PvE 掉落」会话以 25cb64d 为底只换 3 项推了 a528841。下一次叠包以它（或更新的线上）为底。联机协议没动。

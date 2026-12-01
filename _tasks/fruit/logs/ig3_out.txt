@@ -1,0 +1,28 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[tsb] 英雄 yujian（镇岳），基数 8
+[tsb] 化龙果实走查：英雄技能 崩山 / 连环 / 靠山 / 震岳；化龙=false 剩 0.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=HeroKit · 觉醒剩 0.0
+[tsb] fe「龙息」起手：招 dr_e，判定 0.25 秒，状态 龙息
+[tsb] fe「龙息」：打掉 0.00 / 1.50 / 0.00 单位（中 / 左右），用时 1.55 秒，冷却 5.4，霸体扛 0 下
+[shot] tsb_yujian_fe_0
+[shot] tsb_yujian_fe_1
+[shot] tsb_yujian_fe_2
+[shot] tsb_yujian_fe_3
+[shot] tsb_yujian_fe_4
+[shot] tsb_yujian_fe_5
+[shot] tsb_yujian_fe_6
+[shot] tsb_yujian_fe_7
+[tsb] fe 之后：化龙=true 剩 11.36 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0 }
+[tsb] fae「焚天」起手：招 dr_ae，判定 0.30 秒，状态 焚天
+[tsb] fae「焚天」：打掉 0.00 / 3.12 / 0.00 单位（中 / 左右），用时 2.13 秒，冷却 3.9，霸体扛 0 下
+[shot] tsb_yujian_fae_0
+[shot] tsb_yujian_fae_1
+[shot] tsb_yujian_fae_2
+[shot] tsb_yujian_fae_3
+[shot] tsb_yujian_fae_4
+[shot] tsb_yujian_fae_5
+[shot] tsb_yujian_fae_6
+[shot] tsb_yujian_fae_7
+[tsb] fae 之后：化龙=true 剩 11.70 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 11.9；龙 kit 统计 { "eat": 1, "breath": 2, "breath_hits": 13, "claw": 0, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0 }
+[tsb] 结束

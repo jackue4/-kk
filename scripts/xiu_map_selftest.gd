@@ -573,22 +573,29 @@ func step_search() -> void:
 		await wait(0.2)
 		tw += 0.2
 		player.global_position = Vector3(sp.x + 0.8, float(level.call("floor_at", sp.x + 0.8, sp.z, sp.y + 1.0)) + 0.05, sp.z)
-	var chest: Node3D = null
+	# 2026-11-30 搜完不再丢储物袋：东西一件件炸出来散在搜点周围（raid_manager.spill），等落地再一件件拾
+	await wait(1.8)
+	var spilled: Array = []
 	for pk: Variant in mgr.get("_pickups"):
-		if is_instance_valid(pk) and bool(pk.is_chest()) and str(pk.get("title")).ends_with("搜得") and (pk as Node3D).global_position.distance_to(sp) < 4.0:
-			chest = pk
-	var items: Array = chest.get("items").duplicate() if chest != null else []
+		if is_instance_valid(pk) and not bool(pk.is_chest()) and (pk as Node3D).global_position.distance_to(sp) < 9.0:
+			spilled.append(pk)
+	var items: Array = []
+	for pk2: Variant in spilled:
+		items.append(pk2.get("item"))
 	var old_ok := not items.is_empty()
 	var names: Array = []
 	for it: Dictionary in items:
 		names.append("%s(%s)" % [str(it.get("name", "?")), str(it.get("kind", "?"))])
+		if str(it.get("kind", "")).begins_with("inh_"):
+			continue      # 上古传承的材料 / 碎片（搜点另掷的），不算老物品
 		if not it.has("tier") or not it.has("value") or not (str(it.get("kind", "")) in ["gear", "pill", "key", "herb", "mat", "tool", "frag"]):
 			old_ok = false
 	var dy := absf(sp.y - float(level.call("floor_at", sp.x, sp.z, sp.y + 0.5)))
 	check("搜点出老物品", bool(best["done"]) and old_ok and dy < 0.6, "%s 深度 %.2f y %.1f 用时 %.1f 秒：%s" % [str(best["kind"]), float(best["depth"]), sp.y, tw, "、".join(names)])
-	if chest != null:
-		mgr.call("pick_up", chest, -1)
-		await frames(2)
+	for pk3: Variant in spilled:
+		if is_instance_valid(pk3) and not str((pk3.get("item") as Dictionary).get("kind", "")).begins_with("inh_"):
+			mgr.call("pick_up", pk3, -1)
+	await frames(2)
 	check("搜得的东西拾进背包", (mgr.get("bag") as Array).size() > bag0, "背包 %d → %d 件" % [bag0, (mgr.get("bag") as Array).size()])
 	keep = false
 
@@ -627,15 +634,18 @@ func step_boss() -> void:
 	var lid := int(b["lid"])
 	var killed := await _kill(bm, 10.0)
 	await wait(0.6)
-	var chest: Node3D = null
-	for pk: Variant in mgr.get("_pickups"):
-		if is_instance_valid(pk) and bool(pk.is_chest()) and str(pk.get("title")).ends_with("的遗藏"):
-			chest = pk
+	# 2026-11-30 本机的遗藏不再摆箱子：当场炸开散在首领倒下处周围（raid_manager._drop_chest → spill），这里找散落的件
+	var bpos: Vector3 = (bm as Node3D).global_position if is_instance_valid(bm) else bp
+	var chest: Variant = null
 	var frag := false
 	var n_items := 0
-	if chest != null:
-		n_items = (chest.get("items") as Array).size()
-		for it: Dictionary in chest.get("items"):
+	for pk: Variant in mgr.get("_pickups"):
+		if not is_instance_valid(pk) or (pk as Node3D).global_position.distance_to(bpos) > 40.0:
+			continue
+		var list: Array = pk.get("items") if bool(pk.is_chest()) else [pk.get("item")]
+		for it: Dictionary in list:
+			n_items += 1
+			chest = pk
 			if str(it.get("kind", "")) == "frag":
 				frag = true
 	var gate_lit := false

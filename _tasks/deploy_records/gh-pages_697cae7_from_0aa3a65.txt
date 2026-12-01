@@ -1,0 +1,1 @@
+2026-11-27 新图点小地图 = 神识（原来开大地图），大地图改按住 / M。gh-pages 0aa3a65 → 697cae7，叠包只换 scripts/minimap.gdc（旧源码小工程编出的 .gdc 和线上 md5 一致才叠），pck 41,759,088 → 41,772,544；无界面 Edge --level-test desert 20/21（唯一失败是别的会话把沙海古墟改成结丹可进后境界守卫用例过时），0 SCRIPT ERROR。

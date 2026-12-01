@@ -1,0 +1,184 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[   0% ] [90m[1mfirst_scan_filesystem[22m | Started 项目初始化 (5 steps)[39m[0m
+[   0% ] [90m[1mfirst_scan_filesystem[22m | 正在扫描文件结构……[39m[0m
+[  16% ] [90m[1mfirst_scan_filesystem[22m | 正在加载全局类名……[39m[0m
+[  33% ] [90m[1mfirst_scan_filesystem[22m | 正在校验 GDExtension……[39m[0m
+[  50% ] [90m[1mfirst_scan_filesystem[22m | 正在创建自动加载脚本……[39m[0m
+[  66% ] [90m[1mfirst_scan_filesystem[22m | 正在初始化插件……[39m[0m
+[  83% ] [90m[1mfirst_scan_filesystem[22m | 正在启动文件扫描……[39m[0m
+[92m[ DONE ][39m [1mfirst_scan_filesystem[22m
+[0m
+[   0% ] [90m[1mupdate_scripts_classes[22m | Started 正在注册全局类…… (5 steps)[39m[0m
+[   0% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[  16% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[  33% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[  50% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[  66% ] [90m[1mupdate_scripts_classes[22m | [39m[0m
+[92m[ DONE ][39m [1mupdate_scripts_classes[22m
+[0m
+[   0% ] [90m[1m_update_scan_actions[22m | Started 正在扫描动作…… (50 steps)[39m[0m
+[   0% ] [90m[1m_update_scan_actions[22m | lingering_rings.png[39m[0m
+[   1% ] [90m[1m_update_scan_actions[22m | 01-01_天羽剑诀.png[39m[0m
+[   3% ] [90m[1m_update_scan_actions[22m | 01-02_朱面降魔.png[39m[0m
+[   5% ] [90m[1m_update_scan_actions[22m | 02-01_白枭驭风.png[39m[0m
+[   7% ] [90m[1m_update_scan_actions[22m | 02-02_玄铁奔雷拳.png[39m[0m
+[   9% ] [90m[1m_update_scan_actions[22m | 02-03_沧海明珠.png[39m[0m
+[  11% ] [90m[1m_update_scan_actions[22m | 03-01_引魂铃.png[39m[0m
+[  13% ] [90m[1m_update_scan_actions[22m | 03-02_金刚佛掌.png[39m[0m
+[  15% ] [90m[1m_update_scan_actions[22m | 03-03_流霞缚仙绫.png[39m[0m
+[  17% ] [90m[1m_update_scan_actions[22m | 03-04_幽瘴噬魂.png[39m[0m
+[  19% ] [90m[1m_update_scan_actions[22m | 04-01_青龙游身.png[39m[0m
+[  21% ] [90m[1m_update_scan_actions[22m | 04-02_落英回风.png[39m[0m
+[  23% ] [90m[1m_update_scan_actions[22m | 04-03_白骨裂空爪.png[39m[0m
+[  25% ] [90m[1m_update_scan_actions[22m | 04-04_玄冰破阵枪.png[39m[0m
+[  27% ] [90m[1m_update_scan_actions[22m | 04-05_离火葫芦.png[39m[0m
+[  29% ] [90m[1m_update_scan_actions[22m | 05-01_夜叉镇煞印.png[39m[0m
+[  31% ] [90m[1m_update_scan_actions[22m | 05-02_金虎裂山爪.png[39m[0m
+[  33% ] [90m[1m_update_scan_actions[22m | 05-03_白幽遁形.png[39m[0m
+[  35% ] [90m[1m_update_scan_actions[22m | 05-04_琉璃护体.png[39m[0m
+[  37% ] [90m[1m_update_scan_actions[22m | 05-05_大日焚心.png[39m[0m
+[  39% ] [90m[1m_update_scan_actions[22m | 05-06_周天星盘.png[39m[0m
+[  41% ] [90m[1m_update_scan_actions[22m | 05-07_赤牙龙噬.png[39m[0m
+[  43% ] [90m[1m_update_scan_actions[22m | 05-08_虚空摄石.png[39m[0m
+[  45% ] [90m[1m_update_scan_actions[22m | 05-09_紫电双斩.png[39m[0m
+[  47% ] [90m[1m_update_scan_actions[22m | 06-01_阴阳游鱼.png[39m[0m
+[  49% ] [90m[1m_update_scan_actions[22m | 06-02_七曜剑阵.png[39m[0m
+[  50% ] [90m[1m_update_scan_actions[22m | 06-03_霜牙兽啸.png[39m[0m
+[  52% ] [90m[1m_update_scan_actions[22m | 06-04_金芒破邪.png[39m[0m
+[  54% ] [90m[1m_update_scan_actions[22m | 06-05_冥灯引渡.png[39m[0m
+[  56% ] [90m[1m_update_scan_actions[22m | 06-06_青焰莲华.png[39m[0m
+[  58% ] [90m[1m_update_scan_actions[22m | 06-07_飞瀑凝霜.png[39m[0m
+[  60% ] [90m[1m_update_scan_actions[22m | 06-08_枯木回春印.png[39m[0m
+[  62% ] [90m[1m_update_scan_actions[22m | 06-09_红线同心.png[39m[0m
+[  64% ] [90m[1m_update_scan_actions[22m | 06-10_九霄引雷.png[39m[0m
+[  66% ] [90m[1m_update_scan_actions[22m | 06-11_天罗银丝.png[39m[0m
+[  68% ] [90m[1m_update_scan_actions[22m | 07-01_荆冠锁魂.png[39m[0m
+[  70% ] [90m[1m_update_scan_actions[22m | 07-02_神象撼岳.png[39m[0m
+[  72% ] [90m[1m_update_scan_actions[22m | 07-03_朱砂霹雳弹.png[39m[0m
+[  74% ] [90m[1m_update_scan_actions[22m | 07-04_飞花遁影.png[39m[0m
+[  76% ] [90m[1m_update_scan_actions[22m | 07-05_熔岩崩拳.png[39m[0m
+[  78% ] [90m[1m_update_scan_actions[22m | 08-01_月蝠潜影.png[39m[0m
+[  80% ] [90m[1m_update_scan_actions[22m | 08-02_丹凤还阳.png[39m[0m
+[  82% ] [90m[1m_update_scan_actions[22m | 09-01_镇岳山印.png[39m[0m
+[  84% ] [90m[1m_update_scan_actions[22m | 09-02_旋风破罡.png[39m[0m
+[  86% ] [90m[1m_update_scan_actions[22m | 09-03_赤棘血池.png[39m[0m
+[  88% ] [90m[1m_update_scan_actions[22m | 09-04_踏云步.png[39m[0m
+[  90% ] [90m[1m_update_scan_actions[22m | 09-05_灵鹿咒.png[39m[0m
+[  92% ] [90m[1m_update_scan_actions[22m | 09-06_潮皇分海.png[39m[0m
+[  94% ] [90m[1m_update_scan_actions[22m | 09-07_逐影飞星.png[39m[0m
+[  96% ] [90m[1m_update_scan_actions[22m | 立体灵丹总览.png[39m[0m
+[92m[ DONE ][39m [1m_update_scan_actions[22m
+[0m
+[   0% ] [90m[1mreimport[22m | Started 正在导入或重新导入资产 (49 steps)[39m[0m
+[   0% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[   2% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[   4% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[   6% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[   8% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  10% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  12% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  14% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  16% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  18% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  20% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  22% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  24% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  26% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  28% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  30% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  32% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  34% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  36% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  38% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  40% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  42% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  44% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  46% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  48% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  50% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  52% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  54% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  56% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  58% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  60% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  62% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  64% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  66% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  68% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  70% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  72% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  74% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  76% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  78% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  80% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  82% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  84% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  86% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  88% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  90% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  92% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  94% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[  96% ] [90m[1mreimport[22m | 正在准备重新导入文件……[39m[0m
+[   0% ] [90m[1mreimport[22m | 正在执行重新导入的前置操作……[39m[0m
+[   0% ] [90m[1mreimport[22m | 06-03_霜牙兽啸.png[39m[0m
+[   2% ] [90m[1mreimport[22m | 06-04_金芒破邪.png[39m[0m
+[   4% ] [90m[1mreimport[22m | 06-05_冥灯引渡.png[39m[0m
+[   6% ] [90m[1mreimport[22m | 06-06_青焰莲华.png[39m[0m
+[   8% ] [90m[1mreimport[22m | 06-07_飞瀑凝霜.png[39m[0m
+[  10% ] [90m[1mreimport[22m | 06-08_枯木回春印.png[39m[0m
+[  12% ] [90m[1mreimport[22m | 06-09_红线同心.png[39m[0m
+[  14% ] [90m[1mreimport[22m | 06-10_九霄引雷.png[39m[0m
+[  16% ] [90m[1mreimport[22m | 06-11_天罗银丝.png[39m[0m
+[  18% ] [90m[1mreimport[22m | 07-01_荆冠锁魂.png[39m[0m
+[  20% ] [90m[1mreimport[22m | 07-02_神象撼岳.png[39m[0m
+[  22% ] [90m[1mreimport[22m | 07-03_朱砂霹雳弹.png[39m[0m
+[  24% ] [90m[1mreimport[22m | 07-04_飞花遁影.png[39m[0m
+[  26% ] [90m[1mreimport[22m | 07-05_熔岩崩拳.png[39m[0m
+[  28% ] [90m[1mreimport[22m | 08-01_月蝠潜影.png[39m[0m
+[  30% ] [90m[1mreimport[22m | 08-02_丹凤还阳.png[39m[0m
+[  32% ] [90m[1mreimport[22m | 09-01_镇岳山印.png[39m[0m
+[  34% ] [90m[1mreimport[22m | 09-02_旋风破罡.png[39m[0m
+[  36% ] [90m[1mreimport[22m | 09-03_赤棘血池.png[39m[0m
+[  38% ] [90m[1mreimport[22m | 09-04_踏云步.png[39m[0m
+[  40% ] [90m[1mreimport[22m | 09-05_灵鹿咒.png[39m[0m
+[  42% ] [90m[1mreimport[22m | 09-06_潮皇分海.png[39m[0m
+[  44% ] [90m[1mreimport[22m | 09-07_逐影飞星.png[39m[0m
+[  46% ] [90m[1mreimport[22m | 立体灵丹总览.png[39m[0m
+[  48% ] [90m[1mreimport[22m | 01-01_天羽剑诀.png[39m[0m
+[  50% ] [90m[1mreimport[22m | 01-02_朱面降魔.png[39m[0m
+[  52% ] [90m[1mreimport[22m | 02-01_白枭驭风.png[39m[0m
+[  54% ] [90m[1mreimport[22m | 02-02_玄铁奔雷拳.png[39m[0m
+[  56% ] [90m[1mreimport[22m | 02-03_沧海明珠.png[39m[0m
+[  58% ] [90m[1mreimport[22m | 03-01_引魂铃.png[39m[0m
+[  60% ] [90m[1mreimport[22m | 03-02_金刚佛掌.png[39m[0m
+[  62% ] [90m[1mreimport[22m | 03-03_流霞缚仙绫.png[39m[0m
+[  64% ] [90m[1mreimport[22m | 03-04_幽瘴噬魂.png[39m[0m
+[  66% ] [90m[1mreimport[22m | 04-01_青龙游身.png[39m[0m
+[  68% ] [90m[1mreimport[22m | 04-02_落英回风.png[39m[0m
+[  70% ] [90m[1mreimport[22m | 04-03_白骨裂空爪.png[39m[0m
+[  72% ] [90m[1mreimport[22m | 04-04_玄冰破阵枪.png[39m[0m
+[  74% ] [90m[1mreimport[22m | 04-05_离火葫芦.png[39m[0m
+[  76% ] [90m[1mreimport[22m | 05-01_夜叉镇煞印.png[39m[0m
+[  78% ] [90m[1mreimport[22m | 05-02_金虎裂山爪.png[39m[0m
+[  80% ] [90m[1mreimport[22m | 05-03_白幽遁形.png[39m[0m
+[  82% ] [90m[1mreimport[22m | 05-04_琉璃护体.png[39m[0m
+[  84% ] [90m[1mreimport[22m | 05-05_大日焚心.png[39m[0m
+[  86% ] [90m[1mreimport[22m | 05-06_周天星盘.png[39m[0m
+[  88% ] [90m[1mreimport[22m | 05-07_赤牙龙噬.png[39m[0m
+[  90% ] [90m[1mreimport[22m | 05-08_虚空摄石.png[39m[0m
+[  92% ] [90m[1mreimport[22m | 05-09_紫电双斩.png[39m[0m
+[  94% ] [90m[1mreimport[22m | 06-01_阴阳游鱼.png[39m[0m
+[  96% ] [90m[1mreimport[22m | 06-02_七曜剑阵.png[39m[0m
+[  98% ] [90m[1mreimport[22m | 正在结束资产导入……[39m[0m
+[92m[ DONE ][39m [1mreimport[22m
+[0m
+[   0% ] [90m[1mreimport[22m | Started 正在导入或重新导入资产 (49 steps)[39m[0m
+[   0% ] [90m[1mreimport[22m | 正在执行重新导入的后置操作……[39m[0m
+[92m[ DONE ][39m [1mreimport[22m
+[0m
+[   0% ] [90m[1mloading_editor_layout[22m | Started 正在加载编辑器 (5 steps)[39m[0m
+[   0% ] [90m[1mloading_editor_layout[22m | 正在加载编辑器布局……[39m[0m
+[  16% ] [90m[1mloading_editor_layout[22m | 正在加载停靠面板……[39m[0m
+[92m[ DONE ][39m [1mloading_editor_layout[22m
+[0m

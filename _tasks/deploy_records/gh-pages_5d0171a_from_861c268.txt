@@ -1,0 +1,32 @@
+gh-pages 5d0171a（底 861c268），推送时间 2026-11-30 约 11:02（部署子代理，应「传承碎片五品阶」任务；「水果技能专项」会话同意以 861c268 为底）。源码没提交。
+
+内容：上古传承碎片恢复五个品阶（DESIGN §十八；存档 v4 迁移；顶栏五个碎片数；搜打撤局内按阶掉落）+ 另一会话在 inherit_store.gd 加的 --inherit-draws 测试开关（保留）。
+
+**没按整包上线，改成叠包**：工作区整包导出（C:/Users/chenyahan/xian_web_inherit4/full/，pck 44,904,088）对线上 pck_diff 多出一批「启灵 3D 第二轮」正在改、没验证的东西——
+  scripts/inherit/draw_stage.gd（导出那一刻 10:27 还在被改）、shaders/draw_card3d / draw_present.gdshader、assets/inherit/card_back*.png 重做、
+  新贴图 assets/inherit/draw3d/back_art|back_mask.png、assets/ui/fest_btn_* / fest_round_*.png（备份在 _tasks/backup_20261130_draw3d/*.r1.bak / *.r2pre.bak，10:18 起）。
+  这些没带上线。叠包 = 线上 861c268 的 index.pck 为底（_tasks/realm_halo/pck_overlay_del.py），只换 12 项、其余全是线上原字节：
+    scripts/inherit/inherit_defs|inherit_store|inherit_ui|page_codex|page_forge|page_grow.gdc、scripts/raid_hud|raid_manager|tsb_show.gdc、
+    三个补字字体的 fontdata（MaShanZheng 子集 / SourceHanSansCN patch / SourceHanSerifSC-Heavy patch）。
+  uid_cache / 全局类表没动（这 12 项都不是新文件）；新增 0 项、删 0 项。
+  兼容核对：inherit_ui.gd 工作区版 = 启灵 3D 会话的 r2pre 备份（没被第二轮动过）；线上的 draw_stage（r1）用到的 Defs.entry / ids_by_tier / mat_tex / playable / tier_col 和 InheritStore.draw 在新 defs / store 里都在；
+  r1 draw_stage 字符串里的字新毛笔子集都有。
+  **下一次整包导出会把启灵 3D 第二轮一起带上**——等那个会话验证完再整包，或者继续叠包。
+
+导出前：font_title_patch.py --patch（题字补 71 字，同上一版）、font_check.py --patch（正文只缺自检用的 ✗）、font_brush_subset.py --write（1329 字；箓、〇 落到后备字体），--import 正常；
+  scripts/inherit/*.gd 字符串里的非 ASCII 字在五个随包字体的并集里全有；字形表 glyph_table.gd 没重生成（上一版记录的流程里没有这步）。
+  check_load（含 scripts/inherit/ 全部 20 个脚本）bad=0；-s res://_tasks/inherit/sim.gd 224 PASS / bad=0；_tasks 下没有带 class_name 的 .gd。
+
+包：index.pck 43,938,244 → 43,955,220 字节（+16,976），md5 f1fc2e17bd14172c4ec11ef71906deb9；index.html 只改 fileSizes 里的 pck 大小（线上原字节 + 一处替换），md5 c0168d4c322b0114730f005440708a2c；
+  index.js（打过 patch_index_js）/ wasm / worklet / 图标 和线上逐字节相同，提交里只有 index.html + index.pck（core.autocrlf=false add）。
+  推送第一次 HTTP 408（上传慢），加 -c http.version=HTTP/1.1 -c http.postBuffer=524288000 -c http.lowSpeedLimit=0 重推成功（2 分 23 秒）。推完约 30 秒线上 content-length = 43955220，线上 index.html md5 一致。
+
+验证（无界面 Edge、叠好的正式包，自己的调试口 9471 / 9473、静态服务 python http.server 8905，用完已停；用户当时开着原生游戏窗口，没碰）：
+- 传承点击探针（_tasks/draw3d/web_click_probe.py 副本，844×390 触屏，参数 -- --touch --inherit-mats=500 --inherit-max --inherit-grant=liuxia_fuxianling:1:0:5）：
+  主城 → 传承 → 炼化：顶栏五个碎片数（凡 / 灵 / 玄 / 天 / 神）都在；分解 ×1 流霞缚仙绫（×5 → ×4，凡阶碎片 500 → 502）；
+  碎片合成流霞缚仙绫（凡 502 → 482、×4 → ×5、觉醒 0 → 1）；启灵 → 单抽（夜叉镇煞印，天阶保底）→ 返回 → 回主城。0 SCRIPT ERROR / 0 异常。
+- 正常开机到主城（index.html，844×390）：0 SCRIPT ERROR。
+- 化龙果实走查（fruit … fgulp 23 档，一遍）：478 行 PASS / 0 FAIL / 0 SCRIPT ERROR，这次没有计时类 FAIL、没有显卡重置。
+日志 / 截图：C:/Users/CHENYA~1/AppData/Local/Temp/claude/31cb5b99151d1ce0/5b4590f7-4d73-4db4-8f8a-977c8d7f6abf/scratchpad/p2（传承）、p3（开机）、p4（果实）。
+
+下一次叠包 / 整包以 5d0171a 为底。联机协议没动。

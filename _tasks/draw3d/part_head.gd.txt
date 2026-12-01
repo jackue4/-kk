@@ -1,0 +1,398 @@
+extends Control
+## 上古传承 · 启灵页（3D 星界版，2026-11-30；壳 = inherit_ui.gd，3D 舞台 = draw_stage.gd）。
+## 用户：「看一下现在的启灵抽卡，我需要你重构整个交互，将抽卡做成3D场景，参考图一，简约繁星加一点银河，地面是一片平静的水面，有一点折射的质感，
+## 然后从天上掉下卡片，卡片以3d形式呈现在玩家周围，参考图二，有一种异宝降世的感觉，根据可能出现的卡片，天空有对应的异象表现，然后卡片自旋转，
+## 随机变化形态，直到最后确定结果，10连抽就是掉落10张卡片，随机变化形态，之前2d抽卡界面的特效，抽到神卡的表现形式，你要保留，做成3d的话，
+## 可以利用空间波动等效果显示，整个视觉效果一定要帅，让玩家觉得抽卡很上头，注意整体艺术表现手法」。
+## 老的 2D 版（启灵阁立绘 + CS:GO 卷轴 / 老虎机）= page_draw.gd，命令行带 --draw2d 还能开出来对照。
+##
+## 版式（待机）：整页是一片星界——繁星、一道银河、地平线的雾，脚下一片平静的水面映着天；主角站在阵盘正中、背对镜头。
+##   左：三个材料槽 +「一键放入」；右：「启灵 ×N」+ 天灵加持 +「概率公示」（和 2D 版一样，逻辑没动）。
+##   放进去的材料 = 一颗颗从天上落下来、绕着主角转的三圈光团。
+## 演出（结果在动画之前就由 InheritStore.draw 定好，动画只负责演）：
+##   祭献（charge）：两栏退场、镜头压低仰头看天；供品越转越快、卷进主角脚下冲天的光柱，主角浮起来，水纹乱
+##   异象（omen）：天穹上一个涡旋把星卷着转——从低阶的颜色一阶阶升上去（升阶 = 涡旋猛转 + 一圈空间波动 + 天色一变）：
+##       凡 银白涡旋 / 灵 青色极光 / 玄 蓝色极光 / 天 紫色雷云 + 打雷 / 神 金色雷云里裂开一道天门。
+##       天、神有一半的时候先只亮到低一阶，等那张卡的卡背亮出真颜色时天才跟着变（再打一道雷）。
+##   降世（reel）：卡一颗颗流星似的从涡旋里砸下来，落在主角前方的弧上（十连 = 十颗、两排），每一颗落定水面一圈涟漪 + 水花；
+##       悬在水面上自转、每转一圈换一次形态（随机的传承）：卡背先透出下一个形态的品阶色，再转半圈正面才露出来；闪过天 / 神时天上的极光跟着闪那一阶的颜色。
+##   定（flip）：低阶的一张接一张停——卡背朝人（真品阶的颜色）→ 翻到正面 → 按品阶爆光（原来 2D 的冲击波圈 / 火星 / 放射光叠在 3D 上面）+ 水面涟漪 + 冲天光柱；
+##       天阶：停住后憋一下（抖、光往里吸）→ 天上一道雷劈到卡上 → 翻。
+##       神阶（放到最后）：别的都压暗、镜头推到它面前；一下下越来越快的心跳（每跳一圈空间波动）、天门越裂越大、水面被照成金的 → 定格 →
+##           翻开那一下：空间碎裂 + 两圈大的空间波动 + 色散 + 慢动作，原来的「中大奖」照旧（「神品降世」砸下来 + 一笔浓墨 + 小牌、卡框火星、流光、压扁乱晃）→ 镜头拉回去。
+##   结果：单抽 = 越过主角的肩看那张卡，底下大名字 + 印章（新得 / 觉醒 n/4 / +1 份）+ 觉醒珠；多抽 = 卡排成一道弧围着主角，每张底下一枚印章，点卡 = 转一圈 + 一行说明。
+##       右上角一个返回钮（Esc / 返回键同样回待机）。
+##   跳过：演出里点一下 = 快进这一段，同一段再点一下 = 直接看结果；Esc / 返回键在演出里也当「直接看结果」。
+## 页约定：var shell / var arg / layout(us) / enter() / refresh() / goto(id)。自检开关见 _tasks/inherit/ui_test.gd（--inherit-ui-test=draw1 / draw10 …）。
+## 故意不写 class_name。
+
+const Defs := preload("res://scripts/inherit/inherit_defs.gd")
+const Store := preload("res://scripts/inherit/inherit_store.gd")
+const Card := preload("res://scripts/inherit/inherit_card.gd")
+const UI := preload("res://scripts/inherit/inherit_ui.gd")
+const MetaKit := preload("res://scripts/ex/meta_kit.gd")
+const UiStyle := preload("res://scripts/ui_style.gd")
+const Profile := preload("res://scripts/raid_profile.gd")
+const Fx := preload("res://scripts/inherit/reveal_fx.gd")
+const Jackpot := preload("res://scripts/inherit/jackpot_fx.gd")
+const Stage := preload("res://scripts/inherit/draw_stage.gd")
+
+const SLOT := Vector2(320, 116)
+const KEYS := ["shougu", "lingjing", "guhun"]
+const MAT_COL := {"shougu": Color(1.0, 0.86, 0.6), "lingjing": Color(0.42, 0.95, 1.0), "guhun": Color(0.8, 0.52, 1.0)}
+const GLOW_PATH := "res://assets/inherit/glow.png"
+const GOLD := Color(1.0, 0.8, 0.38)
+const GOD := Color(1.0, 0.8, 0.32)
+const FLIP := [0.3, 0.32, 0.36, 0.45, 0.62]       # 各品阶翻面多久
+const HOLD := [0.04, 0.05, 0.1, 0.0, 0.0]         # 低阶卡背朝人停多久再翻（天 / 神另有憋劲）
+
+
+## 3D 卡在页上的替身（一块看不见的控件，跟着卡在画面上的框走）：原来给 2D 卡用的「中大奖」（卡框火星 / 流光 / 压扁乱晃）照旧认它，
+## 它被压扁 / 晃了多少再传回 3D 卡
+class Proxy extends Control:
+	var _zoom := Vector2.ONE
+	var _zv := Vector2.ZERO
+	var ext_tilt := Vector2.ZERO
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(dt: float) -> void:
+		dt = minf(dt, 0.05)
+		_zv += ((Vector2.ONE - _zoom) * 260.0 - _zv * 16.0) * dt
+		_zoom += _zv * dt
+
+
+var shell
+var arg := ""
+
+var _us := Vector2(1600, 900)
+var _cr := Rect2(0, 96, 1600, 700)
+var _gs := 1.0
+var _t := 0.0
+var _n := 0                        # 放了几抽
+var _boost := 0                    # 放了几个古魂
+var _need_d := {"shougu": 0.0, "lingjing": 0.0, "guhun": 0.0}   # 槽里显示的「要的」（滚动）
+var _kick := {"shougu": 0.0, "lingjing": 0.0, "guhun": 0.0}
+var _state := "idle"               # idle / busy / result
+var _charge := 0.0
+var _ready_k := 0.0
+var _lite := false
+var _last := [1, 0]                # 上一次的 [抽数, 古魂]（再来一次）
+var _results: Array = []
+var _cards: Array = []             # 这一次的卡是第几张（0..n−1；自检数张数用）
+var _flipping := false
+var _pre := 0.0                    # 没放材料直接点启灵：先等自动放的那一抽落下来
+var _rng := RandomNumberGenerator.new()
+var _phase := ""                   # 演出里的哪一段：charge / omen / reel（降世 + 变形态）/ flip（定）
+var _phase_taps := 0               # 这一段点了几下（一下 = 快进这一段，两下 = 直接看结果）
+var _busy_t := 0.0
+var _charge_cut := false
+var _hint: Label                   # 「点击跳过」/「点卡查看」
+var _snap := {}                    # 启灵前那一刻的材料数（蓄力时槽里照它显示）
+var _manual := {}                  # 这张的「停 → 翻」由协程管（天 / 神），不走信号里的自动翻
+var _done := {}                    # 这张翻完了
+var _proxies := {}                 # 第几张 → Proxy（神阶）
+var _slow := 1.0                   # 舞台的慢动作倍率
+var _omen_shown := 0               # 天上现在亮到哪一阶
+var _tick_at := 0
+var _press_at := Vector2.ZERO
+var _max_reels := 0
+
+var _root: Control
+var _left: Control
+var _slots := {}
+var _btn_fill: Button
+var _right: Control
+var _btn_go: Button
+var _go_glow: Control
+var _boost_lab: Label
+var _scene: Stage                  # 3D 星界
+var _btn_odds: Button
+var _rv: Fx
+var _tags: Array = []              # 多抽：每张卡底下的印章（每帧跟着卡走）
+var _picked: Array = []            # 这一次挑出来憋劲的卡（品阶；自检查「只有神阶」）
+var _jp: Jackpot                   # 神阶「中大奖」
+var _jp_n := 0
+var _res: Control
+var _tap: Control                  # 结果页：点卡
+var _catch: Control
+var _pop: Control
+var _glow_tex: Texture2D
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rng.randomize()
+	_glow_tex = load(GLOW_PATH) as Texture2D if ResourceLoader.exists(GLOW_PATH) else null
+	_lite = (shell != null and (bool(shell.lite) or bool(shell.touch))) or RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	_build()
+	# 放射光的着色器先画一下（网页上第一次用到才现编，别卡在揭晓那一下）
+	_rv.rays(Vector2(8, 8), 0, 0.01, 0.1, 0.05)
+	get_tree().create_timer(0.6, true, false, true).timeout.connect(func() -> void:
+		if is_instance_valid(_rv) and _state == "idle":
+			_rv.rays(Vector2(8, 8), 0, 0.0, 0.0, 0.1))
+
+
+func _build() -> void:
+	_root = Control.new()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
+	_scene = Stage.new()
+	_scene.shell = shell
+	_scene.lite = _lite
+	_root.add_child(_scene)
+	_scene.landed.connect(_on_landed)
+	_scene.ticked.connect(_on_tick)
+	_scene.held.connect(_on_held)
+	_scene.flip_mid.connect(_on_flip_mid)
+	_scene.flipped.connect(_on_flipped)
+	# ---- 左：材料槽 + 一键放入 ----
+	_left = Control.new()
+	_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_left)
+	for k: String in KEYS:
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.size = SLOT
+		b.custom_minimum_size = SLOT
+		for sk: String in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
+			b.add_theme_stylebox_override(sk, StyleBoxEmpty.new())
+		b.draw.connect(_draw_slot.bind(b, k))
+		b.pressed.connect(_tap_slot.bind(k))
+		MetaKit.press_fx(b)
+		_left.add_child(b)
+		_slots[k] = b
+	_btn_fill = UI.btn("一键放入", SLOT.x, _th(74.0), "gold", 32)
+	_btn_fill.pressed.connect(fill)
+	_left.add_child(_btn_fill)
+	# ---- 右：启灵 ×N + 加持 + 概率 ----
+	_right = Control.new()
+	_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_right)
+	_go_glow = Control.new()
+	_go_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_go_glow.draw.connect(_draw_go_glow)
+	_right.add_child(_go_glow)
+	_btn_go = UI.btn("启灵", 340.0, 108.0, "red", 40)
+	_btn_go.pressed.connect(func() -> void: go())
+	_right.add_child(_btn_go)
+	_boost_lab = UI.outlined(UI.label("", 24, MAT_COL["guhun"]), 5)
+	_boost_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_right.add_child(_boost_lab)
+	_btn_odds = UI.btn("概率公示", 200.0, _th(62.0), "slate", 26)
+	_btn_odds.pressed.connect(func() -> void:
+		_click()
+		_open_odds())
+	_right.add_child(_btn_odds)
+	# ---- 演出层（2D 的冲击波圈 / 火星 / 印章 / 名字，叠在 3D 上面）/ 中大奖 / 点卡 / 结果层 / 挡点击 ----
+	_rv = Fx.new()
+	_rv.shell = shell
+	_rv.shake_root = _root
+	_rv.lite = _lite
+	_root.add_child(_rv)
+	_jp = Jackpot.new()
+	_jp.shell = shell
+	_jp.lite = _lite
+	_jp.fx_src = _rv
+	_jp.on_shake = func(a: float) -> void: _rv.shake(a)
+	_root.add_child(_jp)
+	_tap = Control.new()
+	_tap.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tap.visible = false
+	_tap.gui_input.connect(_tap_input)
+	_root.add_child(_tap)
+	_res = Control.new()
+	_res.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_res)
+	_hint = UI.outlined(UI.label("点击跳过", 24, Color(1, 0.96, 0.88)), 5)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.modulate.a = 0.0
+	add_child(_hint)
+	_catch = Control.new()
+	_catch.mouse_filter = Control.MOUSE_FILTER_STOP
+	_catch.visible = false
+	_catch.gui_input.connect(_catch_input)
+	add_child(_catch)
+
+
+func layout(us: Vector2) -> void:
+	_us = us
+	_cr = shell.content_rect() if shell != null else Rect2(0, 96, us.x, us.y - 200)
+	_root.size = us
+	_rv.size = us
+	_jp.size = us
+	_res.size = us
+	_tap.size = us
+	_catch.size = us
+	_scene.layout_stage(us, _cr)
+	_gs = clampf(_cr.size.y / 720.0, 0.78, 1.1)
+	# 左栏 / 右栏贴着画面两边（中间让给星界里的主角和卡）
+	var lx := UI.MARGIN + 12.0
+	var fh := _btn_fill.size.y
+	var lh := SLOT.y * 3.0 + 16.0 * 2.0 + 24.0 + fh
+	var ly := _cr.position.y + (_cr.size.y - lh) * 0.5
+	_left.position = Vector2(lx, ly)
+	_left.size = Vector2(SLOT.x, lh)
+	for i in KEYS.size():
+		(_slots[KEYS[i]] as Button).position = Vector2(0, float(i) * (SLOT.y + 16.0))
+	_btn_fill.position = Vector2(0, lh - fh)
+	var rw := 340.0
+	var rx := us.x - UI.MARGIN - 12.0 - rw
+	var oh := _btn_odds.size.y
+	var rh := 108.0 + 12.0 + 34.0 + 18.0 + oh
+	var ry := _cr.position.y + (_cr.size.y - rh) * 0.5
+	_right.position = Vector2(rx, ry)
+	_right.size = Vector2(rw, rh)
+	_btn_go.position = Vector2(0, 0)
+	_go_glow.position = Vector2(-60, -60)
+	_go_glow.size = _btn_go.size + Vector2(120, 120)
+	_boost_lab.position = Vector2(0, 108.0 + 12.0)
+	_boost_lab.size = Vector2(rw, 34)
+	_btn_odds.position = Vector2((rw - _btn_odds.size.x) * 0.5, rh - oh)
+	_hint.size = Vector2(us.x, 34)
+	_hint.position = Vector2(0, us.y - 64.0)
+	_update()
+	_relayout_show()
+
+
+func enter() -> void:
+	_state = "idle"
+	Store.mark_seen()          # 看过启灵页了：红点等下次又攒了材料再亮
+	MetaKit.slide_in(_left, Vector2(-110, 0), 0.04, 0.4)
+	MetaKit.slide_in(_right, Vector2(110, 0), 0.08, 0.4)
+	_scene.modulate.a = 0.0
+	MetaKit.tween(_scene).tween_property(_scene, "modulate:a", 1.0, 0.35)
+
+
+## 自检：现在场上有几张卡还在落 / 在变形态（十连 = 10、单抽 = 1；原来数的是卷轴）
+func reel_count() -> int:
+	return _max_reels
+
+
+## 自检：十连右边那一栏（早就不要了，一直没有）
+func panel_shown() -> bool:
+	return false
+
+
+## 自检：这次挑出来憋劲的是哪几阶
+func picked() -> Array:
+	return _picked.duplicate()
+
+
+## 自检：绕着主角转的供品现在有几团（key 空 = 全部）/ 还在往下落的几团
+func desk_items(key := "") -> int:
+	return _scene.count_items(key)
+
+
+func desk_falling() -> int:
+	return _scene.falling()
+
+
+## 自检：翻开之前有没有露出是哪枚传承——3D 版里真身是在卡背朝人的那一刻才换上去的，翻面之前正面朝外的只有随机的形态
+func identity_leak() -> String:
+	return ""
+
+
+## 自检：第 j 张卡在结果画面里的 [中心, 缩放]（缩放 = 卡宽 ÷ 300）
+func card_pose(j: int) -> Array:
+	var rc: Rect2 = _scene.card_rect_final(j)
+	return [rc.get_center(), rc.size.x / Card.W0]
+
+
+func _one_pose() -> Array:
+	return card_pose(0)
+
+
+func _grid(n: int, _bottom := -1.0, _centred := false) -> Array:
+	var out: Array = []
+	for j in n:
+		out.append(card_pose(j))
+	return out
+
+
+## 改放的数：槽里的数字滚过去；animate = 新放进去的材料一颗颗从天上落下来、绕着主角转
+func _set_placed(n: int, b: int, animate: bool) -> void:
+	var dn := n - _n
+	var db := b - _boost
+	_n = n
+	_boost = b
+	var want := {"shougu": float(int(Defs.DRAW_COST["shougu"]) * n), "lingjing": float(int(Defs.DRAW_COST["lingjing"]) * n), "guhun": float(b)}
+	var delays := {"shougu": 0.0, "lingjing": 0.12, "guhun": 0.24}
+	for k: String in KEYS:
+		var more := (dn if k != Defs.BOOST_MAT else db)
+		if animate and more > 0:
+			var b2: Button = _slots[k]
+			var key := k
+			get_tree().create_timer(float(delays[k]) + 0.25, true, false, true).timeout.connect(func() -> void:
+				if not is_instance_valid(b2):
+					return
+				_kick[key] = 1.0
+				_roll_need(key, float(want[key]))
+				MetaKit.pop(b2, 1.06))
+		else:
+			_roll_need(k, float(want[k]))
+	_scene.set_counts({"shougu": n, "lingjing": n, "guhun": b}, animate)
+	_scene.placed_n = n
+	if dn < 0 or db < 0:
+		_sfx("card_flip", -8.0, 0.8)
+	_update()
+	if n > 0 and dn > 0 and animate:
+		var tw := MetaKit.tween(self)
+		tw.tween_interval(0.7)
+		tw.tween_callback(func() -> void:
+			MetaKit.pop(_btn_go, 1.1)
+			_sfx("awaken", -16.0, 1.4))
+
+
+func _process(dt: float) -> void:
+	dt = minf(dt, 0.05)
+	_t += dt
+	var rk := 1.0 if (_n > 0 and _state == "idle") else 0.0
+	_ready_k = lerpf(_ready_k, rk, 1.0 - exp(-3.0 * dt))
+	# 「点击跳过」：演出过了一秒才出、淡淡地一闪一闪；结果页上换成「点卡查看」（多抽）
+	var ha := 0.0
+	if _state == "busy":
+		_busy_t += dt
+		if _busy_t > 1.0:
+			ha = 0.42 + 0.18 * sin(_t * 3.0)
+	elif _state == "result" and _hint.text != "点击跳过":
+		ha = 0.55 + 0.15 * sin(_t * 2.4)
+	_hint.modulate.a = lerpf(_hint.modulate.a, ha, 1.0 - exp(-6.0 * dt))
+	for k: String in KEYS:
+		if float(_kick[k]) > 0.0:
+			_kick[k] = maxf(float(_kick[k]) - dt * 2.5, 0.0)
+		(_slots[k] as Button).queue_redraw()
+	_go_glow.queue_redraw()
+	# 启灵按钮：放了材料就一下下地呼吸
+	if _state == "idle" and _n > 0 and not _btn_go.is_pressed():
+		_btn_go.pivot_offset = _btn_go.size * 0.5
+		var s := 1.0 + 0.035 * maxf(sin(_t * 4.2), 0.0)
+		_btn_go.scale = Vector2(s, s)
+	# 舞台：快进 = 三倍速；阵盘跟着放了多少亮起来
+	_scene.speed = _slow * (3.0 if (_state == "busy" and (_rv.hurry or _rv.ff)) else 1.0)
+	if _state == "idle":
+		_scene.set_sky("ring_k", 0.4 + 0.05 * float(_n))
+	if _state == "busy":
+		var live := 0
+		for j in _scene.card_count():
+			var md: String = _scene.card_mode(j)
+			if md == "fall" or md == "morph":
+				live += 1
+		_max_reels = maxi(_max_reels, live)
+	# 印章跟着卡走；神阶的替身跟着卡的框走，压扁 / 乱晃传回 3D 卡
+	for j in _tags.size():
+		var tg: Variant = _tags[j]
+		if is_instance_valid(tg) and _results.size() > 1 and j < _scene.card_count():
+			var st := tg as Control
+			st.position = _tag_pos(j) - st.size * 0.5
+	for j: int in _proxies.keys():
+		var px: Variant = _proxies[j]
+		if not is_instance_valid(px):
+			continue
+		var p := px as Proxy
+		var rc: Rect2 = _scene.card_rect(j)
+		p.size = rc.size
+		p.pivot_offset = rc.size * 0.5
+		p.position = rc.position
+		_scene.set_squash(j, p._zoom, p.ext_tilt, -p.rotation)

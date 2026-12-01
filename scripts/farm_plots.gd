@@ -37,7 +37,7 @@ const NEAR := 0.8               # 站在地框外这么远以内也算在这块�
 const GLOW_FLOOR := 0.2         # 模型自带的一点底光（和 creature_model.gd 一样）
 const HOLD_FIRST := 0.32        # 按住「播种」：第一格种下以后隔这么久开始连种
 const HOLD_EVERY := 0.13        # 连种时一格隔多久
-const QUIET_ACTIONS := ["guard", "summon", "ult", "air_shot", "skill_next"]   # 农场里不出招
+const QUIET_ACTIONS := ["guard", "summon", "ult", "air_shot", "skill_next", "fruit"]   # 农场里不出招
 const BAG_W := 770.0
 const DET_W := 380.0
 

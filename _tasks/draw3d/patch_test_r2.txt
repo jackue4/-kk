@@ -1,0 +1,432 @@
+#@@ func _draw_case
+## 启灵页（3D 星界，第二轮：只有单抽 / 十连两颗按钮、单独的入口、收速时吊胃口、不碎屏）。档：
+##   drawidle  待机界面只有那几样、概率公示、材料不够时十连发灰     drawlock  历练中不能启灵
+##   drawsolo  单开（主城「启灵」入口）：点关闭 = 整个界面关掉        drawfrom  从图鉴里进：没有顶栏 / 页签，关掉回图鉴
+##   draw1（神阶保底）/ draw1t0..3 / draw1aw / draw1sp / draw1b（古魂自动用上）/ draw1g / draw1ff / drawesc
+##   draw1miss（玄阶 + 差点出金）/ draw1flip（神阶，先装没出）/ draw1mf（神阶，金露一截又转回去、最后还是翻过去）
+##   draw10 / draw10s / draw10ff / draw10t / draw10g / draw10miss（十连没神阶，最好的那张差点出金）
+##   drawagain 结果页上真点「启灵一次」= 直接再来
+func _draw_case(p: String) -> void:
+	if p == "drawsolo":
+		if is_instance_valid(ui):
+			ui.queue_free()
+			await process_frame
+		ui = (load(UI) as GDScript).call("open_draw", layer, true)
+		for _i in 80:
+			if bool(ui.get("_bg_ready")):
+				break
+			await wait(0.1)
+	elif p == "drawfrom":
+		await open_ui("codex", "hualong")
+		await wait(0.8)
+		ui.call("open_page", "draw")
+	else:
+		await open_ui("draw", "hualong")
+	await wait(1.4)
+	var pg: Control = ui.get("page")
+	var stg: Object = pg.get("_scene")
+	check("启灵页开出来（%s）：3D 星界" % p, str(ui.call("tab_key")) == "draw" and str(pg.call("state")) == "idle" and stg != null and stg.has_method("cam_shot"))
+	var bar: Control = ui.get("_bar")
+	var tabs: Control = ui.get("_tabbar")
+	check("%s：启灵页没有顶栏 / 页签（自己管整屏），页签里也没有「启灵」了" % p, not bar.visible and not tabs.visible and (ui.get("_tabs") as Array).size() == 3)
+	check("%s：远处那根通天光柱拿掉了、碎屏也没有了" % p, stg.get("_far_mat") == null and not stg.has_method("shatter_at"))
+	await shot(p)
+	var b1: Button = pg.call("btn", 1)
+	var b10: Button = pg.call("btn", 10)
+	var bclose: Button = pg.get("_btn_close")
+	var us0: Vector2 = pg.get("_us")
+	if p == "drawidle":
+		var btns: Array = (pg.get("_ui") as Control).find_children("*", "Button", true, false)
+		check("待机界面只有四颗按钮：启灵一次 / 启灵十次 / 概率 / 关闭", btns.size() == 4 and b1.is_visible_in_tree() and b10.is_visible_in_tree(), "%d 颗" % btns.size())
+		check("没有材料槽 / 一键放入了", pg.get("_slots") == null and not pg.has_method("fill"))
+		check("两颗启灵按钮在画面底下、分在正中两边", b1.position.x + b1.size.x < us0.x * 0.5 and b10.position.x > us0.x * 0.5 and b1.position.y > us0.y * 0.7
+				and b10.position.y + b10.size.y < us0.y, "一次 %s 十次 %s 画面 %s" % [str(b1.position), str(b10.position), str(us0)])
+		if bool(ui.get("touch")):
+			check("手机上按钮 ≥ 88 高", b1.size.y >= 88.0 and b10.size.y >= 88.0 and bclose.size.y >= 88.0, "%s %s" % [str(b1.size), str(bclose.size)])
+		check("材料够十连：两颗都亮着", not bool(b1.get_meta("off", false)) and not bool(b10.get_meta("off", false)))
+		pg.call("_open_odds")
+		await wait(0.5)
+		await shot(p)
+		check("概率公示弹出来", is_instance_valid(pg.get("_pop")))
+		(pg.get("_pop") as Control).queue_free()
+		await wait(0.2)
+		(Store.data()["mats"] as Dictionary)["lingjing"] = int(Defs.DRAW_COST["lingjing"]) * 3
+		pg.call("refresh")
+		await wait(0.3)
+		check("材料只够三次：十连那颗发灰、单抽还亮", bool(b10.get_meta("off", false)) and not bool(b1.get_meta("off", false)))
+		var lj := Store.mat("lingjing")
+		pg.call("go", 10)
+		await wait(0.6)
+		check("材料不够点十连：不扣材料、还在待机", Store.mat("lingjing") == lj and str(pg.call("state")) == "idle")
+		await shot(p)
+		return
+	if p == "drawlock":
+		Profile.data()["live"] = {}
+		pg.call("refresh")
+		await wait(0.3)
+		var lj2 := Store.mat("lingjing")
+		pg.call("go", 1)
+		await wait(0.6)
+		await shot(p)
+		check("历练中不能启灵（材料没动、还在待机）、按钮发灰", Store.mat("lingjing") == lj2 and str(pg.call("state")) == "idle" and bool(b1.get_meta("off", false)))
+		Profile.data().erase("live")
+		pg.call("refresh")
+		return
+	if p == "drawsolo" or p == "drawfrom":
+		# 真点右上角那颗关闭
+		var cp: Vector2 = bclose.get_global_transform_with_canvas() * (bclose.size * 0.5)
+		for down: bool in [true, false]:
+			var mb0 := InputEventMouseButton.new()
+			mb0.button_index = MOUSE_BUTTON_LEFT
+			mb0.pressed = down
+			mb0.position = cp
+			mb0.global_position = cp
+			bclose.get_viewport().push_input(mb0, true)
+			await process_frame
+		await wait(0.9)
+		if p == "drawsolo":
+			check("单开的启灵页点关闭 = 整个界面关掉、暂停解除", (not is_instance_valid(ui) or ui.is_queued_for_deletion()) and not paused)
+			ui = null
+		else:
+			check("从图鉴进的启灵页点关闭 = 回图鉴，顶栏 / 页签回来了", is_instance_valid(ui) and str(ui.call("tab_key")) == "codex" and bar.visible and tabs.visible, str(ui.call("tab_key")))
+			await shot(p)
+		return
+	var ten := p.begins_with("draw10")
+	var n := 10 if ten else 1
+	var mats: Dictionary = Store.data()["mats"]
+	var force := ""
+	var sd := 3
+	if not ten and p != "draw1b":
+		mats["guhun"] = 0          # 古魂会自动用上（那一抽不出凡阶，按品阶找的种子就不准了）
+	if p == "draw1":
+		Store.data()["draws"] = 9
+		(Store.data()["pity"] as Dictionary)["since_top"] = Defs.PITY_TOP - 1
+	elif p.begins_with("draw1t"):
+		sd = _seed_for_tier(int(p.substr(6)))
+	elif p == "draw1aw":
+		sd = _seed_for_tier(4, "hualong")       # 已有化龙 → 觉醒下一个
+	elif p == "draw1sp":
+		sd = _seed_for_tier(1, "lihuo_hulu")    # 离火葫芦已觉醒 4/4 → +1 份
+	elif p == "draw1g":
+		sd = _seed_for_tier(4)
+	elif p == "draw1miss":
+		sd = _seed_for_tier(2)
+		force = "miss"
+	elif p == "draw1flip":
+		sd = _seed_for_tier(4)
+		force = "flip"
+	elif p == "draw1mf":
+		sd = _seed_for_tier(4)
+		force = "miss_flip"
+	elif p == "draw1b":
+		mats["guhun"] = 1
+		pg.call("refresh")
+	if ten:
+		sd = _seed_ten(mini(Store.mat("guhun"), 10), "t" if (p == "draw10t" or p == "draw10miss") else ("gg" if p == "draw10g" else ""))
+		if p == "draw10miss":
+			force = "miss"
+	if p in ["draw1t0", "draw1t1", "draw1t2", "draw1t3", "draw1sp", "draw1aw", "draw1g", "draw10t"]:
+		force = "none"             # 这几档只看老老实实停的（加戏的另有档；别的档随它抽）
+	pg.set("force_tease", force)
+	say("%s 种子 %d，加戏 %s" % [p, sd, force if force != "" else "随机"])
+	var lj0 := Store.mat("lingjing")
+	Store.seed_rng(sd)
+	pg.call("go", n)
+	var skipped := [false]
+	var t_go := Time.get_ticks_msec()
+	var t_res := [0]
+	var mon := {"ui": 0.0, "n": 0, "ft_max": 0.0, "ft_sum": 0.0, "dc_max": 0, "phases": {}, "omen": 0.0, "god_cam": false, "lean": false, "bulge": 0.0, "waves": 0, "dts": [], "wind": 0, "bq2": false, "juice": 0.0}
+	var last_us := [Time.get_ticks_usec()]
+	var probe := func() -> void:
+		var now_us := Time.get_ticks_usec()
+		var dt_ms := float(now_us - last_us[0]) * 0.001
+		last_us[0] = now_us
+		if str(pg.call("state")) != "busy":
+			return
+		(mon["dts"] as Array).append(dt_ms)
+		var ph := str(pg.get("_phase"))
+		(mon["phases"] as Dictionary)[ph] = true
+		var ft := float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0
+		mon["n"] = int(mon["n"]) + 1
+		mon["ft_max"] = maxf(float(mon["ft_max"]), ft)
+		mon["ft_sum"] = float(mon["ft_sum"]) + ft
+		mon["dc_max"] = maxi(int(mon["dc_max"]), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+		mon["omen"] = maxf(float(mon["omen"]), float((stg.get("_sk") as Dictionary)["omen_k"]))
+		mon["bulge"] = maxf(float(mon["bulge"]), float(stg.get("_bulge")))
+		mon["waves"] = maxi(int(mon["waves"]), (stg.get("_waves") as Array).size())
+		if ph == "reel" or ph == "flip":
+			mon["ui"] = maxf(float(mon["ui"]), float(pg.call("ui_alpha")))
+		if str(stg.get("_shot")) == "god":
+			mon["god_cam"] = true
+		if str(stg.get("_shot")) == "lean":
+			mon["lean"] = true
+		var wn := 0
+		for sl: Object in (stg.get("_slots") as Array):
+			if str(sl.get("mode")) == "wind":
+				wn += 1
+				if (sl.get("bq2") as Node3D).visible and not (sl.get("fq") as Node3D).visible:
+					mon["bq2"] = true
+			mon["juice"] = maxf(float(mon["juice"]), absf(float(sl.get("js"))))
+		mon["wind"] = maxi(int(mon["wind"]), wn)
+	process_frame.connect(probe)
+	await film(p, 90.0, func() -> bool:
+		if p == "draw10s" and not skipped[0] and bool(pg.get("_flipping")) and (pg.get("_done") as Dictionary).size() >= 2:
+			skipped[0] = true
+			pg.call("tap_skip")
+		# 点两下 = 直接看结果（卡落下来以后点）；drawesc = 卡还在变形态时按 Esc（应当直接看结果、页不关）
+		if (p == "draw1ff" or p == "draw10ff") and not skipped[0] and str(pg.get("_phase")) == "reel":
+			skipped[0] = true
+			pg.call("tap_skip")
+			pg.call("tap_skip")
+		if p == "drawesc" and not skipped[0] and str(pg.get("_phase")) == "reel":
+			skipped[0] = true
+			var ev := InputEventAction.new()
+			ev.action = "ui_cancel"
+			ev.pressed = true
+			Input.parse_input_event(ev)
+		if t_res[0] == 0 and str(pg.call("state")) == "result":
+			t_res[0] = Time.get_ticks_msec()
+		return str(pg.call("state")) == "result", 0.06, 2.4)
+	process_frame.disconnect(probe)
+	var nfr := maxi(int(mon["n"]), 1)
+	var dts: Array = mon["dts"]
+	dts.sort()
+	if dts.size() > 10:
+		say("%s 帧间隔：中位 %.1f / 95%% %.1f / 最长 %.1f 毫秒（%d 帧；带 --noshot 才准）" % [p, float(dts[dts.size() / 2]), float(dts[int(dts.size() * 0.95)]), float(dts[dts.size() - 1]), dts.size()])
+	say("%s 整段演出 %.1f 秒（截图拖慢）：%d 帧，处理时间 平均 %.2f / 最大 %.2f 毫秒，一帧最多画 %d 次（中大奖 %d 次，各段 %s）" % [p, float(t_res[0] - t_go) * 0.001, int(mon["n"]),
+			float(mon["ft_sum"]) / float(nfr), float(mon["ft_max"]), int(mon["dc_max"]), int(pg.call("jackpots")), str((mon["phases"] as Dictionary).keys())])
+	check("%s：演出时界面（按钮 / 材料数）整个收起来" % p, float(mon["ui"]) <= 0.05 and int(mon["n"]) > 0, "最亮 %.2f（%d 帧）" % [float(mon["ui"]), int(mon["n"])])
+	var jp: Object = pg.get("_jp")
+	check("%s：中大奖里没有跑马灯 / 金钱雨（用户否了）" % p, jp != null and not jp.has_method("marquee") and not jp.has_method("coins") and jp.get("_coins") == null)
+	var quick := p == "draw1ff" or p == "draw10ff" or p == "drawesc"
+	var tz: Array = pg.call("teases")
+	var tlog: Array = pg.call("tease_log")
+	say("%s 加的戏 %s，走过 %s" % [p, str(tz), str(tlog)])
+	if not quick:
+		var phs: Dictionary = mon["phases"]
+		check("%s：祭献 → 异象 → 降世 → 定 四段都演了，天上起过异象" % p, phs.has("charge") and phs.has("omen") and phs.has("reel") and phs.has("flip") and float(mon["omen"]) > 0.5,
+				"%s，异象最大 %.2f" % [str(phs.keys()), float(mon["omen"])])
+		check("%s：%d 张卡都从天上落下来、悬着变过形态" % [p, n], int(pg.call("reel_count")) == n, "同时最多 %d 张" % int(pg.call("reel_count")))
+		if p != "draw10s":
+			check("%s：收速时两面都是卡背（正面的卡面藏着）、停稳 / 揭晓时卡弹过" % p, bool(mon["bq2"]) and int(mon["wind"]) >= 1 and float(mon["juice"]) > 0.03,
+					"同时收速最多 %d 张，弹 %.3f" % [int(mon["wind"]), float(mon["juice"])])
+	if p == "drawesc":
+		check("演出里按 Esc：页没关、直接到结果", is_instance_valid(ui) and not ui.is_queued_for_deletion() and str(pg.call("state")) == "result")
+	if quick:
+		say("%s：从启灵到结果 %.1f 秒（截图拖慢）" % [p, float(t_res[0] - t_go) * 0.001])
+	var res: Array = pg.get("_results")
+	check("%s 演完到结果" % p, str(pg.call("state")) == "result" and res.size() == n, "state %s，%d 张" % [pg.call("state"), res.size()])
+	check("%s 材料扣了" % p, Store.mat("lingjing") == lj0 - int(Defs.DRAW_COST["lingjing"]) * n, "灵晶 %d → %d" % [lj0, Store.mat("lingjing")])
+	var desc: Array = []
+	for r: Dictionary in res:
+		desc.append("%s(%s,%s)" % [Defs.name_of(str(r["id"])), Defs.tier_name(int(r["tier"])), str(r["outcome"])])
+	say("%s 结果：%s" % [p, " ".join(desc)])
+	# 加的戏：指定了哪种就得演哪种、每一步都走到
+	var want_log := {"draw1miss": ["peek", "peak", "back"], "draw10miss": ["peek", "peak", "back"], "draw1flip": ["rest", "creep", "edge", "tip", "land"],
+			"draw1mf": ["peek", "peak", "back", "rest", "creep", "edge", "tip", "land"]}
+	if want_log.has(p):
+		var at := 0
+		for st0: String in tlog:
+			if at < (want_log[p] as Array).size() and st0 == str((want_log[p] as Array)[at]):
+				at += 1
+		check("%s：加的戏每一步都按顺序走到（%s）" % [p, "→".join(want_log[p])], at == (want_log[p] as Array).size() and tz.size() == 1, "走过 %s，加戏 %s" % [str(tlog), str(tz)])
+		check("%s：有戏的那张镜头凑过去看了" % p, bool(mon["lean"]))
+		if p == "draw1miss":
+			check("draw1miss：差点出金，结果还是玄阶（演法不改结果）", int(res[0]["tier"]) == 2 and int(pg.call("jackpots")) == 0)
+		elif p == "draw10miss":
+			var tj := int((tz[0] as Array)[0])
+			check("draw10miss：加戏的是这次最好的那张（没出神阶）", int(res[tj]["tier"]) < 4 and int(res[tj]["tier"]) == int(res[int(pg.call("_best", res))]["tier"]))
+		else:
+			check("%s：先装没出，结果是神阶" % p, int(res[0]["tier"]) == 4 and int(pg.call("jackpots")) == 1)
+	elif str(pg.get("force_tease")) == "none" and not quick:
+		check("%s：不加戏的档没加戏" % p, tz.is_empty() and tlog.is_empty(), str(tlog))
+	await wait(1.2)
+	# 3D 卡：张数对、都静置、正面就是结果那一枚；都在画面里、互相不压
+	var slots3: Array = stg.get("_slots")
+	var bad_card: Array = []
+	var rects: Array = []
+	for j in res.size():
+		if j >= slots3.size():
+			bad_card.append("第 %d 张没有" % j)
+			continue
+		var face: Control = (slots3[j] as Object).get("face")
+		if str(stg.call("card_mode", j)) != "rest":
+			bad_card.append("第 %d 张还在 %s" % [j, str(stg.call("card_mode", j))])
+		if str(face.get("id")) != str(res[j]["id"]) or bool(face.call("is_back")):
+			bad_card.append("第 %d 张卡面是 %s（该是 %s）" % [j, str(face.get("id")), str(res[j]["id"])])
+		if not ((slots3[j] as Object).get("fq") as Node3D).visible or ((slots3[j] as Object).get("bq2") as Node3D).visible:
+			bad_card.append("第 %d 张正面没换回卡面" % j)
+		if int(((slots3[j] as Object).get("side") as Array)[0]) != int(res[j]["tier"]):
+			bad_card.append("第 %d 张卡背的颜色不是它的品阶" % j)
+		var rc: Rect2 = stg.call("card_rect", j)
+		rects.append(rc)
+		if not Rect2(Vector2.ZERO, us0).encloses(rc):
+			bad_card.append("第 %d 张出画了 %s" % [j, str(rc)])
+	for a in rects.size():
+		for b in range(a + 1, rects.size()):
+			if (rects[a] as Rect2).grow(-3.0).intersects((rects[b] as Rect2).grow(-3.0)):
+				bad_card.append("第 %d、%d 张压在一起" % [a, b])
+	check("%s：%d 张 3D 卡都翻开静置、卡面是结果那一枚、都在画面里互不遮挡" % [p, res.size()], bad_card.is_empty() and slots3.size() == res.size(), str(bad_card))
+	if not rects.is_empty():
+		say("%s：结果画面里一张卡 %.0f × %.0f 像素（界面坐标），画面 %s" % [p, (rects[0] as Rect2).size.x, (rects[0] as Rect2).size.y, str(us0)])
+	var n_god := 0
+	var n_hi := 0
+	for r: Dictionary in res:
+		n_god += 1 if int(r["tier"]) >= 4 else 0
+		n_hi += 1 if int(r["tier"]) == 3 else 0
+	if p in ["draw1", "draw1g", "draw1aw", "draw10", "draw10g", "draw1flip", "draw1mf"]:
+		check("%s：每张神阶都演了「中大奖」（神阶 %d 张）" % [p, n_god], n_god > 0 and int(pg.call("jackpots")) == n_god, "演了 %d 次" % int(pg.call("jackpots")))
+		check("%s：神阶揭晓有镜头特写 + 画面鼓一下 + 空间波动（不碎屏）" % p, bool(mon["god_cam"]) and float(mon["bulge"]) > 0.03 and int(mon["waves"]) >= 2,
+				"特写 %s 鼓 %.2f 波 %d" % [str(mon["god_cam"]), float(mon["bulge"]), int(mon["waves"])])
+	elif p in ["draw10t", "draw1t3", "draw1t2", "draw1b", "draw1miss", "draw10miss"]:
+		check("%s：没有神阶就不演中大奖" % p, int(pg.call("jackpots")) == 0, "演了 %d 次" % int(pg.call("jackpots")))
+	if p == "draw1g":
+		check("draw1g：按种子出的是神阶", n_god == 1)
+	if p == "draw1":
+		check("神阶保底 → 神阶", int(res[0]["tier"]) == 4)
+	elif p.begins_with("draw1t"):
+		check("指定品阶", int(res[0]["tier"]) == int(p.substr(6)))
+	elif p == "draw1aw":
+		check("重复的化龙 → 觉醒", str(res[0]["outcome"]) == "awaken" and str(res[0]["id"]) == "hualong")
+	elif p == "draw1sp":
+		check("觉醒满了 → +1 份（outcome copy）", str(res[0]["outcome"]) == "copy" and int(res[0].get("cnt", 0)) >= 2, "%s ×%d" % [str(res[0]["outcome"]), int(res[0].get("cnt", 0))])
+	elif p == "draw1b":
+		var cd0: Control = (slots3[0] as Object).get("face")
+		check("手里有古魂 → 自动用上（天灵加持）：结果标了 boosted、不出凡阶、卡上有紫火章、古魂扣了", bool(res[0]["boosted"]) and int(res[0]["tier"]) >= 1 and bool(cd0.get("boosted")) and Store.mat("guhun") == 0,
+				"boosted %s，%s，卡 %s，古魂剩 %d" % [res[0]["boosted"], Defs.tier_name(int(res[0]["tier"])), cd0.get("boosted"), Store.mat("guhun")])
+	# 印章只许 新得 / 觉醒 n/4 / +1 份 / 保底
+	var stamp_re := RegEx.create_from_string("^(新得( ×\\d+)?|觉醒 \\d/4|觉醒 ×\\d+|\\+\\d+ 份|保底)$")
+	var bad_st: Array = []
+	var st_all: Array = []
+	for c in (pg.get("_rv") as Control).get_children():
+		if c is Control and (c as Control).has_meta("vis_w") and not c.is_queued_for_deletion():
+			var tx := str((c as Control).get_meta("txt", ""))
+			st_all.append(tx)
+			if stamp_re.search(tx) == null:
+				bad_st.append(tx)
+	check("结果印章只有 新得 / 觉醒 n/4 / +1 份 / 保底", bad_st.is_empty() and st_all.size() >= res.size(), "印章 %s，不对的 %s" % [str(st_all), str(bad_st)])
+	if p == "draw1sp":
+		var got_line := false
+		for lab in (pg.get("_rv") as Control).find_children("*", "Label", true, false):
+			if str((lab as Label).text) == "灵丹 共 %d 份" % int(res[0].get("cnt", 0)):
+				got_line = true
+		check("+1 份：印章「+1 份」、名字底下「灵丹 共 N 份」", st_all.has("+1 份") and got_line, str(st_all))
+	if ten:
+		# 多抽点一张卡：转一圈 + 提示里写 新得 / 觉醒 n/4 / +1 份 + 共几份
+		pg.call("tap_card", 0)
+		await wait(0.3)
+		var tt := str((ui.get("_toast_lab") as Label).text)
+		var r0: Dictionary = res[0]
+		var want := "新得" if str(r0["outcome"]) == "new" else ("觉醒 %d/4" % int(r0["aw"]) if str(r0["outcome"]) == "awaken" else "+1 份")
+		check("十连点卡：卡转一圈、提示 %s · 共 N 份" % want, tt.contains(want) and tt.contains("共 %d 份" % int(r0.get("cnt", 0))) and str(stg.call("card_mode", 0)) == "spin1", "%s｜%s" % [tt, str(stg.call("card_mode", 0))])
+		await shot(p)
+		await wait(1.0)
+		var sx2 := 0.0
+		for rc2: Rect2 in rects:
+			sx2 += rc2.get_center().x
+		var mx2 := sx2 / float(maxi(rects.size(), 1))
+		check("%s：结果画面里卡排成的弧左右居中" % p, absf(mx2 - us0.x * 0.5) <= 30.0, "中心 x %.0f（画面 %.0f）" % [mx2, us0.x])
+		check("%s：结果页上没有「神品降世」大字" % p, jp == null or not bool(jp.call("title_shown")) or bool(jp.call("fading")))
+		var pk: Array = pg.call("picked")
+		if not quick and p != "draw10s":
+			check("%s：只有神阶单独憋劲、推镜头（神 %d 张、天 %d 张 → %s）" % [p, n_god, n_hi, str(pk)], pk.size() == n_god)
+		if p == "draw10t":
+			check("draw10t：种子确实有天阶、没神阶", n_hi > 0 and n_god == 0, "天 %d 神 %d" % [n_hi, n_god])
+		if p == "draw10g":
+			check("draw10g：种子确实有两张以上神阶", n_god >= 2, "神 %d" % n_god)
+		var bad_tag := 0
+		var tg: Array = pg.get("_tags")
+		for j in res.size():
+			var st: Variant = tg[j] if j < tg.size() else null
+			if not is_instance_valid(st):
+				bad_tag += 1
+				continue
+			var want_c: Vector2 = pg.call("_tag_pos", j)
+			if ((st as Control).position + (st as Control).size * 0.5).distance_to(want_c) > 8.0:
+				bad_tag += 1
+		check("%s：每张卡底下都有印章、跟着卡走" % p, bad_tag == 0, "不对的 %d 枚" % bad_tag)
+		# 卡 / 印章别压到底下那两颗按钮
+		var hit_btn: Array = []
+		for j in rects.size():
+			var rr: Rect2 = (rects[j] as Rect2).grow_individual(0.0, 0.0, 0.0, 40.0)
+			for bb: Button in [b1, b10]:
+				if rr.intersects(Rect2(bb.position, bb.size)):
+					hit_btn.append(j)
+		check("%s：卡和印章没压到底下的启灵按钮" % p, hit_btn.is_empty(), "压到的 %s" % str(hit_btn))
+	else:
+		# 按着卡拖：卡跟着歪，松手弹回去
+		var rc0: Rect2 = stg.call("card_rect", 0)
+		var c0 := rc0.get_center()
+		var tap: Control = pg.get("_tap")
+		for step in 3:
+			var ev3: InputEvent
+			if step == 0:
+				var mbd := InputEventMouseButton.new()
+				mbd.button_index = MOUSE_BUTTON_LEFT
+				mbd.pressed = true
+				mbd.position = c0
+				ev3 = mbd
+			else:
+				var mm := InputEventMouseMotion.new()
+				mm.position = c0 + Vector2(rc0.size.x * 0.4, -rc0.size.y * 0.3)
+				mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+				ev3 = mm
+			pg.call("_tap_input", ev3)
+			await wait(0.12)
+		var tl: Vector2 = (slots3[0] as Object).get("tilt2")
+		await shot(p)
+		var mbu := InputEventMouseButton.new()
+		mbu.button_index = MOUSE_BUTTON_LEFT
+		mbu.pressed = false
+		mbu.position = c0 + Vector2(rc0.size.x * 0.4, -rc0.size.y * 0.3)
+		pg.call("_tap_input", mbu)
+		await wait(0.7)
+		var tl2: Vector2 = (slots3[0] as Object).get("tilt2")
+		check("%s：按着卡拖 = 卡跟着歪（右上角往里），松手弹回去" % p, tl.x > 0.08 and tl.y < -0.04 and tl2.length() < 0.03 and tap.visible, "拖着 %s 松手后 %s" % [str(tl), str(tl2)])
+	await wait(0.6)
+	await shot(p)
+	# 结果页：界面放回来了——右上角那颗变成「返回」，底下两颗启灵按钮还在（直接再来）；没有别的按钮
+	var extra: Array = (pg.get("_res") as Control).find_children("*", "Button", true, false)
+	check("%s：结果页界面回来了（右上角 = 返回、两颗启灵按钮在）、没多出别的按钮" % p, float(pg.call("ui_alpha")) >= 0.95 and str(bclose.get_meta("glyph", "")) == "back" and b1.is_visible_in_tree()
+			and b10.is_visible_in_tree() and extra.is_empty() and bclose.position.x >= us0.x * 0.75 and bclose.position.y <= 30.0,
+			"界面 %.2f 圆钮 %s 多出 %d 颗" % [float(pg.call("ui_alpha")), str(bclose.get_meta("glyph", "")), extra.size()])
+	check("%s：结果页顶栏 / 页签仍然没有" % p, not bar.visible and not tabs.visible)
+	if p == "drawagain":
+		# 结果页上真点「启灵一次」= 直接再来
+		var lj1 := Store.mat("lingjing")
+		pg.set("force_tease", "none")
+		var bp: Vector2 = b1.get_global_transform_with_canvas() * (b1.size * 0.5)
+		for down2: bool in [true, false]:
+			var mb2 := InputEventMouseButton.new()
+			mb2.button_index = MOUSE_BUTTON_LEFT
+			mb2.pressed = down2
+			mb2.position = bp
+			mb2.global_position = bp
+			b1.get_viewport().push_input(mb2, true)
+			await process_frame
+		await wait(0.4)
+		check("drawagain：结果页上点「启灵一次」= 直接再来（又扣了一次、在演了、界面收起来）", str(pg.call("state")) == "busy" and Store.mat("lingjing") == lj1 - int(Defs.DRAW_COST["lingjing"]), str(pg.call("state")))
+		await film(p, 60.0, func() -> bool: return str(pg.call("state")) == "result", 0.1, 1.5)
+		check("drawagain：第二次也演到结果、场上只有这一张", str(pg.call("state")) == "result" and int(stg.call("card_count")) == 1 and (pg.get("_results") as Array).size() == 1)
+	if p == "drawesc":
+		# Esc 在结果页 = 回待机（页不关）
+		var ev2 := InputEventAction.new()
+		ev2.action = "ui_cancel"
+		ev2.pressed = true
+		Input.parse_input_event(ev2)
+	else:
+		# 真点圆心（只调 pressed 测不出被别的东西挡住点击）
+		var vp := bclose.get_viewport()
+		var cpos_vp: Vector2 = bclose.get_global_transform_with_canvas() * (bclose.size * 0.5)
+		for down: bool in [true, false]:
+			var mb := InputEventMouseButton.new()
+			mb.button_index = MOUSE_BUTTON_LEFT
+			mb.pressed = down
+			mb.position = cpos_vp
+			mb.global_position = cpos_vp
+			vp.push_input(mb, true)      # 视口本地坐标：手机档窗口和设计尺寸不一样大，按屏幕坐标会点偏
+			await process_frame
+	await wait(1.4)
+	check("返回待机（%s）：卡收了、页没关、右上角变回关闭" % ("Esc" if p == "drawesc" else "右上角返回钮"), is_instance_valid(ui) and not ui.is_queued_for_deletion() and str(pg.call("state")) == "idle"
+			and int(stg.call("card_count")) == 0 and str(bclose.get_meta("glyph", "")) == "close" and float(pg.call("ui_alpha")) >= 0.95)
+	await shot(p)

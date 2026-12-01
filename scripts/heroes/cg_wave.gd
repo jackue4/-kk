@@ -306,7 +306,16 @@ func _blast(pos: Vector3, r: float, power: float) -> void:
 		return
 	var ds: GDScript = load("res://scripts/destruct.gd")
 	if ds != null and ds.has_method("blast"):
+		# 2026-11-26 刀光是在空中飞的：爆点照刀光的位置给的话，木兰草原（老大世界）会判「离地太高够不着」、一个坑都炸不出来
+		# （用户：「刀光地形破坏，在图一没有生效」）。刀光离地不超过它够得着的高度时，再在它正下方的地面上炸一个（新图里空中的方块仍按原位置炸）
 		ds.call("blast", pos, r, power, dir, {"depth_k": 0.3} if wreck_shallow else {})
+		if skip != null:
+			var cam: Variant = skip.get("cam")
+			if cam != null and is_instance_valid(cam) and (cam.floor_fn as Callable).is_valid():
+				var gy := float((cam.floor_fn as Callable).call(pos.x, pos.z))
+				var h := pos.y - gy
+				if h > r * 0.6 and h <= maxf(radius * _far() * 1.3, 4.0) + 3.0:
+					ds.call("blast", Vector3(pos.x, gy + 0.3, pos.z), r, power, dir, {"depth_k": 0.3} if wreck_shallow else {})
 
 
 func _end(struck: bool) -> void:

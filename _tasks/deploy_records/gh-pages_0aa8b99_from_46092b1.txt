@@ -1,0 +1,20 @@
+gh-pages 0aa8b99（底 46092b1），推送时间 2026-11-30 18:56。源码没提交。
+
+内容：图鉴古卷第三轮（用户 11-30 傍晚：「图鉴也作为一个独立的入口，未来会在这里新增其它类型的图鉴；翻到目录的时候，左侧的页签有穿帮；书现在会晃动，我不需要给书加这种效果；
+  优化一下图鉴的背景，不需要书桌背景，参考抽卡页面，在一个类似宇宙空间的地方即可；第一次进入图鉴的时候，需要有个loading页面，现在没有loading页面，会卡一帧很丑的画面」
+  + 中途补充：「预览卡片的时候，那种3D视差的感觉怎么没了，优化一下」）。设计见 _tasks/inherit/DESIGN.md 第二十二节。
+叠包：以线上 46092b1（= 我上一版，C:/Users/chenyahan/xian_web_codexfx/out，按 git blob 哈希核对）为底——
+  替换 8 项：scripts/hud.gdc（右上多一颗「图鉴」）、scripts/inherit/inherit_ui.gdc（open_codex、页签只剩 养成 / 炼化、返回一层回一层）、page_codex.gdc（← page_codex3d.gd）、
+            codex_book.gdc、codex_page_art.gdc、shaders/codex_bend.gdshaderinc、codex_present.gdshader、.godot/uid_cache.bin（追加 1 项）
+  新增 2 项：assets/ui/meta_icon_codex.png.import + .godot/imported/meta_icon_codex.png-ca388b3e….ctex（「图鉴」入口的图标，代码画的：_tasks/codex3d/make_icon.py）
+  改前核对：7 项脚本 / 着色器用改前的备份（_tasks/backup_20261130_codex_r3；壳用线上那份的源码 = 启灵第二轮小工程里的 inherit_ui.gd）编出来和线上逐项 md5 一致。
+  网页包里的壳：工作区的 inherit_ui.gd 把 PAGES["codex"] 那一行换回 page_codex.gd 再编（线上的 3D 古卷一直顶着老页的名字）。整包导出时两边才对上。
+包：index.pck 44,560,696 → 44,570,296 字节，md5 4405b40c13e43568b4692d32478466b3；index.html 只改 fileSizes。目录 C:/Users/chenyahan/xian_web_codex_r3（build_out.txt、rules.txt、out）。
+
+验证：
+- 原生：book_test.gd --codex-test=all（新增 solo 一档：载入页、没有页签 / 材料牌、书签不高过纸面、镜头不动、把玩时有视差、去养成再返回回到书、返回 = 关）桌面档 + 手机档全过，0 SCRIPT ERROR。
+  老的 ui_test.gd：hub（改成新入口：传承 = 养成页两个页签、点「图鉴」开出单开的书、返回回主城）/ grow / forge / drawsolo / drawfrom / drawesc 六档全过（三条按旧布局写的断言改了）。
+- 网页（无界面 Edge，844×390 触摸，steps_codex_solo.json）：主城（七颗入口）→ 点「图鉴」→ 载入页 → 神卷（化龙入册）→ 天阶书签 → 神阶书签 → 点卡把玩 → 点「养成」（养成页、两个页签）
+  → 返回（回到书）→ 返回（主城）→ 再点「图鉴」（没有新卡：停在扉页目录，书签没有穿帮）→ 返回 → 点「传承」（养成页）→ 返回。在最终的包上跑的，12 张截图、0 SCRIPT ERROR / 0 异常。
+没验：真机；网页桌面尺寸没单独再跑（和手机用同一套代码，只是排版不同）；把玩视差在网页上没专门截图对比（原生截过两头）。
+之后：19:12「主城星球」会话以 0aa8b99 为底只换 hub_planets.gdc 和两个自检脚本推了 8b91640。下一次叠包以它（或更新的线上）为底。联机协议没动。

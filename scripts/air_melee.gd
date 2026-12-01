@@ -41,6 +41,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Poses := preload("res://scripts/combat_poses.gd")
 const Proj := preload("res://scripts/spell_projectile.gd")
+# 2026-11-26 晚 上古传承框架：传承中觉醒的开场招 / 状态位 / 熟练伤害倍率都问 player.fruit（fruit_layer.gd），这里不再 preload 化龙的表
 const Moves := preload("res://scripts/air_moves.gd")
 const ClashFx := preload("res://scripts/clash_fx.gd")
 const AwakenFx := preload("res://scripts/awaken_fx.gd")
@@ -104,6 +105,8 @@ var ATK: Array = Moves.CHAIN
 var SMASH: Dictionary = Moves.SMASH
 var JUG: Array = Moves.JUGGLE
 var _hero_moves: Dictionary = {}
+## 2026-11-26 化龙果实（fruit_layer.gd 设 / 清）：叠在英雄招式表上面的一层（龙招 dr_*），_mv 先查它
+var _layer_moves: Dictionary = {}
 var _derive := {"up": "d_up", "down": "d_dn", "side": "d_fl"}
 var _ctr_id := "ctr"
 var _dash_id := "dash"
@@ -150,6 +153,7 @@ var _clock := 0.0
 var _drives := false
 var _atk: Dictionary = Moves.MOVES["l1"]
 var stat_hits: Array = []      # 自检用（hero_selftest.gd）：最近打出去的 [招式名, 原始伤害, 结果]
+var stat_cleave := 0          # 2026-11-30 横扫到的额外目标数（自检用）
 var _hit_done := false
 var _queued := false
 var _whiff := false
@@ -373,6 +377,8 @@ func apply_hero(d: Dictionary) -> void:
 
 ## 招式数据：英雄表里的优先（新增的招式、或者覆盖了老招式数值的），没有就是 air_moves.gd 的
 func _mv(id: String) -> Dictionary:
+	if _layer_moves.has(id):
+		return _layer_moves[id]
 	if _hero_moves.has(id):
 		return _hero_moves[id]
 	return Moves.MOVES.get(id, Moves.MOVES["l1"])
@@ -403,7 +409,12 @@ func drives() -> bool:
 
 
 func move_mul() -> float:
-	return 0.35 if state == A.GUARD else 1.0
+	var k := 0.35 if state == A.GUARD else 1.0
+	# 2026-11-30 金刚佛掌：传承 kit 的移动倍率（不动明王架势中 0、法相中 0.75）
+	var kt: Node = player.kit
+	if kt != null and is_instance_valid(kt) and kt.has_method("move_k"):
+		k *= float(kt.call("move_k"))
+	return k
 
 
 func guarding() -> bool:
@@ -425,6 +436,13 @@ func rushing_at(e: Node3D) -> bool:
 
 
 func can_blink() -> bool:
+	if player.fruit != null and float(player.fruit.get("weak_t")) > 0.0:
+		return false      # 2026-11-26 化龙结束后的虚弱：闪不了（闪现缓冲、触屏「闪」都走这里）
+	if _fruit_lock():
+		return false
+	var kt: Node = player.kit
+	if kt != null and is_instance_valid(kt) and kt.has_method("blink_locked") and bool(kt.call("blink_locked")):
+		return false      # 2026-11-30 金刚佛掌：法相中不能闪现
 	if state == A.GRABBED or state == A.BRAWL or (state == A.THROW and _throw_ph == 1) or (state == A.STOMP and _stomp_ph == 0):
 		return false
 	if _whiff_pen > 0.0 and (state == A.ATTACK or state == A.SMASH) and _whiff:
@@ -434,7 +452,7 @@ func can_blink() -> bool:
 
 ## 正在连点「攻击」较劲（对波 / 拳劲对拼 / 被擒住挣脱）：触屏的「攻」按钮据此换成「连点」
 func mash_prompt() -> bool:
-	return state == A.CLASH or state == A.BRAWL or state == A.GRABBED
+	return state == A.CLASH or state == A.BRAWL or (state == A.GRABBED and not _dheld)
 
 
 func in_brawl() -> bool:
@@ -615,6 +633,13 @@ func _base() -> float:
 	return float(player.realm["dmg"]) * (AWAKE_DMG if awake_t > 0.0 else 1.0)
 
 
+## 2026-11-26 上古传承：招式表里传承的招（_layer_moves）打中 t 时的熟练伤害倍率（fruit.dmg_k：1 + 0.02 × (Lv − 1)，真人对打封顶 +30%）；别的招 = 1
+func _layer_dk(t: Variant) -> float:
+	if _layer_moves.is_empty() or not _layer_moves.has(move_id) or player.fruit == null or not player.fruit.has_method("dmg_k"):
+		return 1.0
+	return float(player.fruit.call("dmg_k", _pvp(t) or (is_instance_valid(t) and (t as Object).has_meta("inh_pvp_cap"))))      # 擂台 AI 陪练也按斗法封顶
+
+
 static func _now() -> float:
 	return Combat.now()
 
@@ -669,6 +694,13 @@ func pvp_flags() -> int:
 		f |= 16
 	if awake_t > 0.0:
 		f |= 32
+	# 2026-11-26 化龙果实：位 6 = 化龙中（半龙外形），位 7 = 神龙终结技（整条神龙）。化龙中觉醒 = 64 和 32 都在
+	# 2026-11-26 晚 上古传承：第 8 位（256）起 6 位 = 名录下标（哪一枚传承，远端按它挂外形；老版本只发 64 → 远端当化龙）
+	if player.fruit != null and player.fruit.has_method("net_bits"):
+		f |= int(player.fruit.call("net_bits"))
+	# 2026-11-27 觉醒驭龙：变身 / 驭龙中 128 | 第 15 位，缩回人形中 128 | 第 16 位（remote_player 画 22 米神龙、缩回）
+	if rider != null and is_instance_valid(rider):
+		f |= int(rider.call("net_bits"))
 	return f
 
 
@@ -885,8 +917,25 @@ func _unhandled_input(e: InputEvent) -> void:
 		press_art()
 
 
+## 2026-11-26 化龙果实：神龙降世进行中（整个人化成神龙、人身藏起来贴在龙头上）—— 不接任何出招 / 闪现 / 护体
+## 2026-11-27 化龙二期 C：觉醒驭龙中（riding）同样锁住 —— 攻 / 技能由驭龙控制器（scripts/heroes/dragon_rider.gd）接，擒拿 / 对拳 / 闪现都不接
+func _fruit_lock() -> bool:
+	return (player.fruit != null and bool(player.fruit.get("full_dragon"))) or riding()
+
+
+## 驭龙控制器（dragon_rider.gd）：驭龙期间它挂在这里（自己设 / 清），招式状态机整个让给它
+var rider: Node = null
+
+
+func riding() -> bool:
+	return rider != null and is_instance_valid(rider) and bool(rider.get("active"))
+
+
 func press_attack() -> void:
-	if player.st != Player.St.AIR or player.ult.active or player.dead:
+	if riding():
+		rider.call("press_attack")      # 驭龙：龙的三段（扑咬 → 甩尾 → 火球）
+		return
+	if player.st != Player.St.AIR or player.ult.active or player.dead or _fruit_lock():
 		return
 	if state == A.CLASH:
 		_clash_tap()
@@ -895,7 +944,8 @@ func press_attack() -> void:
 		_brawl_tap()
 		return
 	if state == A.GRABBED:
-		_grab_tap()
+		if not _dheld:
+			_grab_tap()      # 被龙叼住（三期 §五）挣不开
 		return
 	if warn_k() > 0.0 and _accept_clash():
 		return
@@ -910,6 +960,9 @@ func press_attack() -> void:
 func _consume() -> bool:
 	if player.caster.channeling or player.is_dashing():
 		return false
+	var kl: Node = player.kit
+	if kl != null and is_instance_valid(kl) and kl.has_method("attack_locked") and bool(kl.call("attack_locked")):
+		return false      # 2026-11-30 金刚佛掌：不动明王 / 金钟罩起架 0.5 秒内攻击不取消架势（按键留在缓冲里）
 	match state:
 		A.IDLE, A.GUARD:
 			if counter_ready():
@@ -1005,15 +1058,15 @@ func _near_floor(t: Node3D) -> bool:
 
 func press_guard() -> void:
 	guard_held = true
-	if player.st != Player.St.AIR or player.is_dashing() or player.dead:
+	if player.st != Player.St.AIR or player.is_dashing() or player.dead or _fruit_lock():
 		return
 	if state == A.HURT:
 		if burst >= 1.0 and not player.ult.active:
 			_burst()                      # 挨打硬直中：挣脱
 		return
 	if state == A.GRABBED:
-		if burst >= 1.0:
-			_grab_break(true)             # 被擒住：耗一格罡气直接震开
+		if burst >= 1.0 and not _dheld:
+			_grab_break(true)             # 被擒住：耗一格罡气直接震开（被龙叼住不行）
 		return
 	if state == A.BRAWL or state == A.THROW:
 		return
@@ -1666,7 +1719,7 @@ func _start_chase() -> void:
 
 ## 追身：被打飞的对手还在飞，按「闪」高速飞过去（比瞬身追击省一半灵力，同样计次）。Player.blink 调，追上了返回 true
 func try_homing() -> bool:
-	if player.st != Player.St.AIR or player.ult.active or player.caster.busy():
+	if player.st != Player.St.AIR or player.ult.active or player.caster.busy() or _fruit_lock():
 		return false
 	if state != A.IDLE and state != A.GUARD and not ((state == A.ATTACK or state == A.SMASH) and _hit_done) and not _threw():
 		return false
@@ -1904,6 +1957,8 @@ func _throw_abort() -> void:
 
 ## 对手的擒拿抓到了自己（air_foe.gd 调）：护体挡不住；自己正在出手 / 冲刺 / 无敌 / 被打飞时抓不住。抓住了返回 true
 func grabbed_by(src: Node3D) -> bool:
+	if _fruit_lock():
+		return false      # 神龙终结技 / 驭龙：人身藏着，抓不到
 	if player.st != Player.St.AIR or player.is_dashing() or _iframe > 0.0 or player.ult.active or player.dun_active or player.dead:
 		return false
 	if state == A.ATTACK or state == A.SMASH or state == A.RUSH or state == A.DASH or state == A.THROW or state == A.BRAWL \
@@ -1929,6 +1984,110 @@ func grabbed_by(src: Node3D) -> bool:
 	player.cam.add_trauma(0.3)
 	player.melee.combat_event.emit("air_grabbed", {})
 	return true
+
+
+# ---------- 2026-11-30 化龙三期 §五（工作者 G）：被别人的驭龙神龙降世叼在嘴里（联机：net.gd 的 _dhold 转来）----------
+## 叼住期间 = GRABBED（别的攻击打不进来；闪 / 御 / 瞬身 / 技能 / 光遁都用不了，连点 / 罡气也挣不开），位置每帧贴到他木偶的龙嘴上
+## （remote_player.dragon_mouth）。放开：他砸地（op 2，后面那一下 _hit 照常结算；_hit 自己也会先放开）/ 被打断（op 0）/
+## 超时 / 他掉线（木偶没了）/ 他已经不是神龙了（状态位 128 掉了 0.45 秒）
+var _dheld := false
+var _dragon_by: Variant = null
+var _dragon_max := 0.0
+var _dragon_gone := 0.0
+var dragon_stat := {"held": 0, "refused": 0, "released": "", "held_t": 0.0, "frames": 0}
+
+
+func dragon_held() -> bool:
+	return _dheld and state == A.GRABBED
+
+
+func dragon_held_by(src: Variant) -> bool:
+	return _dheld and state == A.GRABBED and is_instance_valid(src) and is_instance_valid(_dragon_by) and src == _dragon_by
+
+
+## 叼住（src = 攻方在我这边的木偶，dur = 最长多久）。闪现 / 瞬身的无敌里、对波 / 对拼 / 正抡着人、自己也是神龙、陨落了 → 叼不住（false）
+func dragon_hold(src: Node3D, dur: float) -> bool:
+	if src == null or not is_instance_valid(src) or player.dead or player.ult.active or player.dun_active or _fruit_lock():
+		dragon_stat["refused"] = int(dragon_stat["refused"]) + 1
+		return false
+	if player.st != Player.St.AIR and not player.enter_air_combat():
+		dragon_stat["refused"] = int(dragon_stat["refused"]) + 1
+		return false
+	if player.is_dashing() or _iframe > 0.0 or state == A.DEAD or state == A.CLASH or state == A.BRAWL or state == A.THROW:
+		dragon_stat["refused"] = int(dragon_stat["refused"]) + 1
+		return false
+	if _clash_live:
+		_clash_abort()
+	_end_blade()
+	player.hero.set_glow(0.0, _col())
+	player.caster.cancel()
+	player.note_attacker(src)
+	state = A.GRABBED
+	_t = 0.0
+	_grab_by = src
+	_grab_taps = 0
+	_queued = false
+	_buf_at = -10.0
+	combo = 0
+	combo_dmg = 0.0
+	_string_n = 0
+	_engage = ENGAGE_KEEP
+	_dheld = true
+	_dragon_by = src
+	_dragon_max = dur
+	_dragon_gone = 0.0
+	dragon_stat["held"] = int(dragon_stat["held"]) + 1
+	dragon_stat["frames"] = 0
+	rig.play("f_hurt")
+	Combat.hitstop(0.08)
+	Sfx.play("punch_heavy", -2.0, 0.7)
+	player.cam.add_trauma(0.45)
+	player.cam.fov_punch(8.0)
+	grab_hold(src.call("dragon_mouth") if src.has_method("dragon_mouth") else Proj.aim_of(src))
+	player.melee.combat_event.emit("air_dragon_held", {"pos": player.center()})
+	return true
+
+
+## 放开（src 给了就只放「叼着我的那个人」；他的木偶已经没了照样放）
+func dragon_release(src: Variant = null, why := "") -> void:
+	if not _dheld:
+		return
+	if src != null and is_instance_valid(src) and is_instance_valid(_dragon_by) and src != _dragon_by:
+		return
+	var was := state == A.GRABBED
+	_dheld = false
+	_dragon_by = null
+	dragon_stat["released"] = why
+	dragon_stat["held_t"] = _t if was else 0.0
+	if was:
+		_grab_by = null
+		_to_idle()
+	player.velocity = Vector3.ZERO
+	player.melee.combat_event.emit("air_dragon_free", {"why": why, "pos": player.center()})
+
+
+func _tick_dragon_held(dt: float) -> void:
+	if not is_instance_valid(_dragon_by):
+		dragon_release(null, "gone")      # 他掉线了（木偶被收掉）
+		return
+	if _t > _dragon_max:
+		dragon_release(null, "timeout")
+		return
+	var src := _dragon_by as Node3D
+	var f: Variant = src.get("flags")
+	if f != null and (int(f) & 128) == 0:
+		_dragon_gone += dt
+		if _dragon_gone > 0.45:
+			dragon_release(null, "not_dragon")      # 他已经不是神龙了（被打断 / 收掉了）
+			return
+	else:
+		_dragon_gone = 0.0
+	dragon_stat["frames"] = int(dragon_stat["frames"]) + 1
+	grab_hold(src.call("dragon_mouth") if src.has_method("dragon_mouth") else Proj.aim_of(src))
+	var to := src.global_position - player.global_position
+	if Vector2(to.x, to.z).length_squared() > 0.01:
+		face_yaw = atan2(-to.x, -to.z)      # 脸朝着叼住我的那条龙
+		has_face = true
 
 
 ## 被擒住时由对手每帧摆位置
@@ -1978,6 +2137,8 @@ func _grab_break(by_burst: bool) -> void:
 # ---------- 拳劲对拼（高速互殴）----------
 
 func can_brawl() -> bool:
+	if _fruit_lock():
+		return false      # 神龙终结技 / 驭龙：不对拳
 	return _brawl_cd <= 0.0 and state == A.ATTACK and player.st == Player.St.AIR
 
 
@@ -2635,7 +2796,7 @@ func _counter_blast() -> bool:
 ## 按下「御」或「闪」的那一刻：有对手的攻击马上要打到自己（离判定不到瞬身窗口）→ 直接瞬身到它背后。
 ## 挨打硬直、被破防、倒地、对波中不行；被打飞的途中可以（反制对手的追击）。瞬身了返回 true
 func try_vanish_press() -> bool:
-	if player.st != Player.St.AIR or player.ult.active or player.mp < Moves.VANISH_MP or player.dead:
+	if player.st != Player.St.AIR or player.ult.active or player.mp < Moves.VANISH_MP or player.dead or _fruit_lock():
 		return false
 	if state == A.GRABBED or state == A.BRAWL or state == A.THROW:
 		return false
@@ -2815,7 +2976,7 @@ func tick(dt: float) -> void:
 	if awake_t > 0.0:
 		awake_t -= dt
 		_aura_t -= dt
-		if state != A.CHARGE and state != A.GATHER and player.st == Player.St.AIR and not player.dun_active and not AwakenFx.debug_no_ribbon 				and _aura_rise(0.16, 9.0):
+		if not riding() and state != A.CHARGE and state != A.GATHER and player.st == Player.St.AIR and not player.dun_active and not AwakenFx.debug_no_ribbon 				and _aura_rise(0.16, 9.0):
 			Vfx.ribbon_burst(player.global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, _col(), 4, 9.0, 30.0, 0.35, Vector3.ZERO)
 		if awake_t <= 0.0:
 			player.hero.set_glow(0.0, _col())
@@ -2847,6 +3008,8 @@ func tick(dt: float) -> void:
 			_upkeep_lock()
 			return
 		revive()
+	if _dheld and state != A.GRABBED:
+		dragon_release(null, "state")      # 三期 §五：被龙叼着时被别的事（离开空战 / 复位 / 陨落）改了状态：叼着的标记一起清掉
 	if player.st != Player.St.AIR:
 		if state != A.IDLE or _engage > 0.0:
 			_leave()
@@ -2856,8 +3019,15 @@ func tick(dt: float) -> void:
 	_since_hurt += dt
 	if _since_hurt > REGEN_WAIT and state != A.BLOWN:
 		player.melee.hp = minf(player.melee.hp + REGEN * player.regen_k * dt, player.melee.HP_MAX)      # regen_k：新图里关卡设 0（只有法宝 / 药能回血）
+	if riding():
+		# 2026-11-27 觉醒驭龙：招式状态机整个让开，飞行 / 龙的攻击 / 技能都归驭龙控制器（它设 _drives / drive_vel，Player._air 照用）
+		state = A.IDLE
+		_held = 0.0
+		_pend_far = false
+		rider.call("tick", dt)
+		return
 	_t += cdt
-	var holding := Input.is_action_pressed("attack") and not player.is_dashing() and not player.caster.demo_hold_attack
+	var holding :=Input.is_action_pressed("attack") and not player.is_dashing() and not player.caster.demo_hold_attack
 	_held = _held + dt if holding else 0.0
 	if _held <= 0.0:
 		_hold_used = false
@@ -2954,7 +3124,9 @@ func tick(dt: float) -> void:
 		A.GRABBED:
 			# 被擒住：位置由对手摆（grab_hold），连点「攻」挣开；对手没了 / 太久没下文就自己松开
 			_drives = true
-			if not _alive(_grab_by) or _t > 2.0:
+			if _dheld:
+				_tick_dragon_held(dt)      # 三期 §五：被别人的神龙叼在嘴里
+			elif not _alive(_grab_by) or _t > 2.0:
 				_grab_by = null
 				_to_idle()
 		A.DASH:
@@ -3450,7 +3622,7 @@ func _resolve(a: Dictionary, kd: Vector3, mul: float) -> void:
 			var heavy: bool = a.get("heavy", int(a["tier"]) >= 1)
 			var launch: String = a.get("launch", "")
 			# 连段越长伤害越低（只数拳脚命中的下数）
-			var dmg := _base() * float(a["dmg"]) * mul * Moves.dmg_scale(_string_n)
+			var dmg := _base() * float(a["dmg"]) * mul * Moves.dmg_scale(_string_n) * _layer_dk(t)
 			var info := {"dmg": dmg, "dir": kd, "kb": float(a["kb"]) * _kbm(heavy or launch != ""), "stun": a["stun"], "launch": launch, "heavy": heavy,
 					"contact": contact, "stop": a["stop"], "pst": dmg * 0.6, "step": step, "air": true, "swing": kd,
 					"gd": a.get("gd", 1.0), "brk": a.get("brk", false), "pstun": a.get("pstun", 0.0), "freeze": a.get("freeze", 0.0)}
@@ -3469,6 +3641,8 @@ func _resolve(a: Dictionary, kd: Vector3, mul: float) -> void:
 				_string_n += 1
 				_fx_hit(t, a, contact, kd, dmg, res == 2)
 				hit = true
+				if t.has_method("body_reach") and not _pvp(t):
+					_cleave(t, a, info, contact, from, kd)      # 2026-11-30 打野怪：挤在旁边的一起挨
 				if launch != "" and _is_launched(t):
 					_on_launch(t, launch, contact, kd, float(a.get("stop", 0.1)))
 				var n: int = a.get("swords", 0)
@@ -3483,6 +3657,62 @@ func _resolve(a: Dictionary, kd: Vector3, mul: float) -> void:
 		_whiff_lock = _alive(t)
 		player.melee.combat_event.emit("air_whiff", {})
 	_kit_fx("hit", {"hit": hit, "target": t if hit else null, "dir": kd, "pos": _last_contact if hit else player.center() + _fwd() * 1.6})
+
+
+## 2026-11-30 PvE 横扫（用户：「怪物要一起的时候，玩家攻击要有 aoe 的效果，而不是一个一个受击」）：
+## 拳脚打中一只野怪（有 body_reach 的，大世界 / 新图的怪）时，接触点 CLEAVE_R 米内、人前方的别的野怪一起挨这一下——
+## 伤害打折（CLEAVE_K，重击 CLEAVE_K_HEAVY）、不打飞只击退（被打飞的只有锁着的那只），同一帧一起闪红、一起冒字；
+## 画面上多一圈贴着接触点的横向冲击环 + 一道横扫弧光，看得出「一下扫了一片」。真人 / 空战对手 / 木人桩不受影响（没有 body_reach）。
+const CLEAVE_R := 2.8
+const CLEAVE_K := 0.7
+const CLEAVE_K_HEAVY := 0.85
+const CLEAVE_MAX := 6
+func _cleave(t: Node3D, a: Dictionary, info: Dictionary, contact: Vector3, from: Vector3, kd: Vector3) -> void:
+	var heavy: bool = info["heavy"]
+	var r := CLEAVE_R * (1.35 if heavy else 1.0) + float(a.get("reach", 0.0)) * 0.5
+	var fwd := Vector3(contact.x - from.x, 0.0, contact.z - from.z)
+	fwd = fwd.normalized() if fwd.length_squared() > 1e-4 else _fwd()
+	var col := _col()
+	var n := 0
+	for e in Proj.targets(player.get_tree()):
+		if e == t or not _alive(e) or not e.has_method("body_reach"):
+			continue
+		var ec := Proj.aim_of(e)
+		if (ec - contact).length() > r + Proj.body_r(e):
+			continue
+		var dp := Vector3(ec.x - from.x, 0.0, ec.z - from.z)
+		if dp.length_squared() > 1e-4 and fwd.dot(dp.normalized()) < -0.2:
+			continue      # 人身后的不算：扫的是前面一片
+		if not _seen(from, ec):
+			continue
+		var dir := (dp.normalized() if dp.length_squared() > 1e-4 else kd)
+		dir = (dir + kd * 0.5).normalized()
+		var one: Dictionary = info.duplicate()
+		one["dmg"] = float(info["dmg"]) * (CLEAVE_K_HEAVY if heavy else CLEAVE_K)
+		one["pst"] = float(one["dmg"]) * 0.6
+		one["dir"] = dir
+		one["launch"] = ""
+		one["kb"] = minf(float(info["kb"]), 10.0) * 0.8
+		one["stop"] = 0.0
+		one["contact"] = ec - dir * minf(Proj.body_r(e), 0.8)
+		var res := _hit_target(e, one)
+		if res < 0:
+			continue
+		n += 1
+		_add_combo(float(one["dmg"]))
+		if not (Vfx.lite and n > 2):
+			Vfx.impact(one["contact"] as Vector3, dir.cross(Vector3.UP), col, 1 if heavy else 0, 0.8)
+		if n >= CLEAVE_MAX:
+			break
+	if n == 0:
+		return
+	stat_cleave += n
+	# 横扫：贴着接触点一圈横向冲击环（范围感）+ 一道弧光
+	Vfx.shockwave(contact, Vector3.UP, col, (1.0 if heavy else 0.75) + 0.12 * float(mini(n, 4)))
+	if not Vfx.lite or heavy:
+		Vfx.crescent(contact - fwd * 0.6, fwd, Color.WHITE.lerp(col, 0.5), r * 0.75)
+	player.cam.add_trauma(0.05 + 0.02 * float(mini(n, 4)))
+	Sfx.play("hit_heavy", -8.0, 1.15)
 
 
 ## 2026-11-25 这一招的画面交给技能脚本（英雄表里招式的 fx 标签）：phase = start 起手 / hit 判定那一刻（data.hit 打没打中、pos 接触点、dir 击退方向）
@@ -3538,7 +3768,7 @@ func _resolve_area(a: Dictionary, kd: Vector3, mul: float) -> bool:
 		if not _seen(from, ec):
 			continue
 		var contact := ec - dir * minf(br, 0.8)
-		var info := {"dmg": dmg, "dir": dir, "kb": float(a["kb"]) * _kbm(heavy or launch != ""), "stun": a["stun"], "launch": launch, "heavy": heavy,
+		var info := {"dmg": dmg * _layer_dk(e), "dir": dir, "kb": float(a["kb"]) * _kbm(heavy or launch != ""), "stun": a["stun"], "launch": launch, "heavy": heavy,
 				"contact": contact, "stop": a["stop"], "pst": dmg * 0.6, "step": step, "air": true, "swing": dir,
 				"gd": a.get("gd", 1.0), "brk": a.get("brk", false), "pstun": a.get("pstun", 0.0), "freeze": a.get("freeze", 0.0)}
 		var res := _hit_target(e, info)
@@ -3629,7 +3859,7 @@ func _fx_hit(t: Node3D, a: Dictionary, c: Vector3, kd: Vector3, dmg: float, brok
 	player.mp = minf(player.mp + HIT_MP * (2.0 if heavy else 1.0), player.mp_max())
 	if broke:
 		player.melee.combat_event.emit("air_break", {"pos": c})
-	player.melee.combat_event.emit("air_hit", {"step": step, "heavy": heavy, "pos": c})
+	player.melee.combat_event.emit("air_hit", {"step": step, "heavy": heavy, "pos": c, "dragon": _layer_moves.has(move_id), "layer": _layer_moves.has(move_id)})      # dragon / layer：传承的招打中的（苍鸿不给它记剑痕）
 
 
 ## 分身协击：n 道分身出现在对手四周，错开一点时间各补一击
@@ -3782,6 +4012,18 @@ func receive_attack(src: Node3D, info: Dictionary) -> int:
 		info = info.duplicate()
 		info.merge(Combat.net_ext, true)
 	player.note_attacker(src)
+	if riding():
+		return int(rider.call("take_hit", src, info))      # 2026-11-27 驭龙：受击点 = 龙头，伤害减半、不硬直不击飞
+	# 2026-11-30 金刚佛掌（上古传承）：传承 kit 的受击钩子 —— 不动明王 / 金钟罩的减伤反震、法相减伤、金刚身（击退 ×0.7）。
+	# 返回 {} 照常；{"res": n} = kit 已经结算完（n 同本函数返回值）；{"info": {...}} = 换掉这一下的参数再照常走
+	var hk_kit: Node = player.kit
+	if hk_kit != null and is_instance_valid(hk_kit) and hk_kit.has_method("hurt_hook"):
+		var hk: Variant = hk_kit.call("hurt_hook", src, info)
+		if hk is Dictionary and not (hk as Dictionary).is_empty():
+			if (hk as Dictionary).has("res"):
+				return int((hk as Dictionary)["res"])
+			if (hk as Dictionary).get("info") is Dictionary:
+				info = (hk as Dictionary)["info"]
 	if parry_t > 0.0 and (state == A.GUARD or (_parry_dom and state == A.ATTACK and move_id == _parry_pid() and not bool(info.get("ranged", false)))):
 		# 2026-11-24 苍鸿「回风」/ 觉醒「剑域」：架势中被近身打中 → 闪到对方身后反斩（飞来的剑气在剑域里拨开）。
 		# 剑域里正反斩着别人的这一下又有人近身来犯：照样接（复核 combat-7）
@@ -4710,7 +4952,10 @@ func _awaken() -> void:
 	# 2026-11-25 英雄的觉醒演出（scripts/awaken_cine.gd：蓄势特写 → 黑白漫画冲击帧 → 放开）：只有本机主角、英雄表里有起手招（awake_move）时才演。
 	# 演出期间无敌，气浪 / 震开挪到「放开」那一拍（_awaken_burst）；演出那一秒多不算在觉醒时长里
 	var am := str(player.hero_def.get("awake_move", ""))
-	var has_move := am != "" and _hero_moves.has(am) and state == A.IDLE
+	if player.fruit != null and bool(player.fruit.get("active")):
+		# 2026-11-26 化龙中觉醒：开场换成龙吟（dr_awk，题字「龙魂」）。晚上起按槽觉醒：传承有技能觉醒了才换（fruit.awake_move），一个都没觉醒照旧英雄自己的
+		am = str(player.fruit.call("awake_move", am))
+	var has_move := am != "" and (_hero_moves.has(am) or _layer_moves.has(am)) and state == A.IDLE
 	var cine := has_move and AwakenCine.enabled and DisplayServer.get_name() != "headless"
 	player.melee.combat_event.emit("air_awaken", {"cine": cine})
 	if player.kit != null and player.kit.has_method("on_awaken"):
@@ -4727,7 +4972,7 @@ func _awaken() -> void:
 	var ac: Node = AwakenCine.new()
 	ac.set("player", player)
 	ac.set("air", self)
-	ac.set("title", str(_hero_moves[am].get("name", "觉醒")))
+	ac.set("title", str(_mv(am).get("name", "觉醒")))
 	ac.set("col", _col())
 	ac.set("on_burst", Callable(self, "_awaken_burst").bind(true))
 	player.add_child(ac)
@@ -4735,6 +4980,7 @@ func _awaken() -> void:
 
 ## 觉醒的那一下气浪：震开身边的对手 + 镜头 / 特效 / 声音。没有演出时觉醒当场放；有演出时由演出在「放开」那一拍调（from_cine）
 func _awaken_burst(from_cine := false) -> void:
+	(load("res://scripts/dmg_pop.gd") as GDScript).call("mark_ult", 1.8)      # 2026-11-30 觉醒爆发震到的怪：大招档飘字
 	var c := player.center()
 	var col := _col()
 	if not from_cine:
@@ -4793,7 +5039,7 @@ func pick_target() -> Node3D:
 
 ## 技能脚本出一招（hero_defs.gd 里的招式名）。t = 目标（null = 自己找）；opener = 远处突进的这一下在真人对打里算「起手」（补前摇）
 func kit_move(id: String, t: Node3D = null, opener := false, pick := true) -> bool:
-	if player.st != Player.St.AIR or player.dead or player.ult.active:
+	if player.st != Player.St.AIR or player.dead or player.ult.active or _fruit_lock():
 		return false
 	if state == A.HURT or state == A.BLOWN or state == A.CRUSH or state == A.DOWN or state == A.CLASH or state == A.BRAWL \
 			or state == A.GRABBED or state == A.THROW or state == A.DEAD or state == A.STOMP or state == A.CHARGE or state == A.SMASH:

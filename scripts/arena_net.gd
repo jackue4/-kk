@@ -9,7 +9,8 @@ extends "res://scripts/net.gd"
 ## 网页版没有 UDP / ENet：arena_duel.gd 在网页上根本不建这个节点（十秒后直接来 AI 陪练）。
 ## 故意不写 class_name：用 preload 引用。
 
-const A_TAG := "XXARENA"
+## 2026-11-30 继承的 net.gd 多了 _dhold / _sum_state / _sum_hit 三个 @rpc（化龙三期），RPC 编号变了 → 2，新旧包互相看不见擂台房。
+const A_TAG := "XXARENA2"
 const A_DISC: Array[int] = [24691, 24692, 24693]     # 发现端口：同一台机器上第二个窗口绑下一个
 const A_PORTS: Array[int] = [24695, 24696, 24697]    # 对决房间的端口
 const A_CAST := 0.35          # 开着房间等人时多久广播一次

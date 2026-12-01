@@ -1,0 +1,46 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[check] combat_poses ok
+[check] hero_defs ok
+[check] hero_fx ok
+[check] kit_base ok
+[check] air_moves ok
+[check] air_melee ok
+[check] player ok
+[check] remote_player ok
+[check] ally_puppet ok
+[check] net ok
+[check] touch_controls ok
+[check] hud ok
+[check] heroes/poses_zhenyue ok
+[check] heroes/poses_canghong ok
+[check] heroes/poses_shuanghua ok
+[check] heroes/def_zhenyue ok
+[check] heroes/def_canghong ok
+[check] heroes/def_shuanghua ok
+[check] heroes/kit_zhenyue ok
+[check] heroes/kit_canghong2 ok
+[check] heroes/cg_mark_view ok
+[check] heroes/kit_shuanghua ok
+[check] kit_canghong ok
+[check] ex/hero_doll ok
+[check] ex/hero_select_ui ok
+[check] 没有 res://scripts/ex/ex_hud.gd
+[check] main ok
+[check] air_foe ok
+[check] destruct ok
+[check] destruct_fx ok
+[check] fruit_layer ok
+[check] heroes/def_dragon ok
+[check] heroes/kit_dragon ok
+[check] heroes/poses_dragon ok
+[check] heroes/dragon_body ok
+[check] heroes/dragon_serpent ok
+[check] heroes/dragon_fx ok
+[check] heroes/dragon_breath ok
+[check] heroes/dragon_cine ok
+[check] 英雄 yujian 镇岳：招式 35 个，M1 3.0 单位
+[check] 英雄 canghong 苍鸿：招式 44 个，M1 2.0 单位
+[check] 英雄 shuanghua 霜华：招式 23 个，M1 3.0 单位
+[check] 化龙：招式 14 个，技能 4 个
+[check] bad=0

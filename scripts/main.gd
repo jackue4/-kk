@@ -76,10 +76,12 @@ var hub: Node3D           # 主城大厅（hub_hall.gd）：正常游玩开机�
 ## 2026-11-25 主干解耦起里面跑的是大世界那套 raid_manager（元婴以上可入）。
 ## 不标类型：两种关卡的成员不一样，一律鸭子类型调用
 var level = null
-var _gate_from := 0            # 从主城哪道门进的关卡（回来落在那道门前）
+var _gate_from := 0            # 从主城哪道门进的关卡（回来落在那道门前）；-1 = 从天上的星球进的（回来落在主城南口）
+var _sky_entry := false        # 2026-11-26 星球飞行：这次是从主城上空跳跃进的图——不走黑场；主角进了空间隧道（space_jump）才换图，到了以后闪白出现在出生点上空
 var _level_id := ""            # 当前（或正在进入的）关卡 id：mulan / meadow / desert / lab
 const EX_LEVEL_IDS := ["desert", "lab"]      # 新两关（建 ex_level 的那几张图）
-const HARD_MIN_REALM := 3                    # 新两关的境界门槛：元婴（Realm.LIST[3]）
+const HARD_MIN_REALM := 3                    # 新两关的境界门槛：元婴（Realm.LIST[3]）——2026-11-26 起按图分：见 LEVEL_MIN_REALM
+const LEVEL_MIN_REALM := {"desert": 2, "lab": 3}   # 2026-11-26 星球飞行：沙海古墟结丹、天工秘所元婴（和 hub_planets.gd 的 PLANETS 一致）
 const LEVEL_TITLES := {"mulan": "木兰草原", "meadow": "木兰草原", "desert": "沙海古墟", "lab": "天工秘所"}
 var level_ui: LevelSelect
 var font: Font
@@ -125,6 +127,10 @@ func _ready() -> void:
 	_warm = args.has("--warm") or ((_touch or OS.has_feature("web")) and not (_raid_demo or _duel_demo or _autotest or _combat_demo or _fx_demo
 			or _hitfx_demo or _air_demo or _realm_demo or _trailer or _boss_test or _meadow_demo or _net_role() != ""))
 	_setup_input()
+	# 2026-11-26 上古传承的自检开关：--inherit-max（化龙满级满觉醒并装配）/ --inherit-grant=<id>[:lv[:aw]] / --inherit-mats=<n>（scripts/inherit/inherit_store.gd）
+	var inh_cmd := str(preload("res://scripts/inherit/inherit_store.gd").apply_cmdline(args))
+	if inh_cmd != "":
+		print("[inherit] 自检开关：", inh_cmd)
 	Sfx.root = self
 	# 背景音乐 + 升级 / 技能 / 拾取这类事件音效的调度（2026-11-20，audio_director.gd；音频是生成服务出的，见 _tasks/audio_gen/prompts.md）
 	var audio: Node = (load("res://scripts/audio_director.gd") as GDScript).new()
@@ -317,6 +323,7 @@ func _ready() -> void:
 	# 自检探针（正常开机流程 + 主城，探针自己进图）。2026-11-25 主干解耦：`--level-test desert|lab`（或 =desert）
 	# 走新两关跑修仙玩法的自检 xiu_map_selftest.gd；搜打撤那几个（ex_selftest / ex_lobby_selftest / ex_boss_selftest）留在 extraction-pvp 分支
 	for probe: Array in [["--level-test", "res://scripts/xiu_map_selftest.gd"], ["--level-shot", "res://scripts/ex/ex_level_shot.gd"],
+			["--loot-test", "res://scripts/loot_fx_selftest.gd"],      # 2026-11-30 开箱爆出 / 拾取光圈 / 顶部获得提示
 			["--hero-test", "res://scripts/hero_selftest.gd"], ["--tsb-show", "res://scripts/tsb_show.gd"]]:
 		var key: String = probe[0]
 		var hit := ""
@@ -546,7 +553,14 @@ func _on_combat_event(kind: String, info: Dictionary) -> void:
 		"air_kill":
 			CombatWord.pop("斩", (info.get("pos", head) as Vector3) + Vector3.UP * 1.3, Color(1.0, 0.18, 0.14), 1.6)
 		"air_skill":
-			if player.hero_id != "":
+			if player.fruit != null and bool(player.fruit.get("active")):
+				# 2026-11-26 化龙果实：龙招的招名平时苍青、觉醒金赤（同龙焰配色），再抬高一截、往镜头右侧让开（别正好盖在锁定的目标上）
+				# 2026-11-26 晚 上古传承：按这一招是不是觉醒版（按槽觉醒，info.aw）挑传承的配色（def.palette）
+				var dcol: Color = player.fruit.call("pal_col", bool(info.get("aw", player.air.awake_t > 0.0)))
+				var rgt: Vector3 = cam.global_basis.x if cam != null else Vector3.RIGHT
+				rgt = Vector3(rgt.x, 0.0, rgt.z).normalized() if Vector3(rgt.x, 0.0, rgt.z).length_squared() > 1e-4 else Vector3.RIGHT
+				CombatWord.pop(str(info.get("name", "")), head + Vector3.UP * 2.0 + rgt * 1.3, dcol.lerp(Color.WHITE, 0.2), 0.42)
+			elif player.hero_id != "":
 				# 2026-11-25 英雄档：招名小一号、抬到头顶上方（原来那么大一个字正好盖在出招的人身上，拳脚和特效都被挡住）
 				CombatWord.pop(str(info.get("name", "")), head + Vector3.UP * 1.1, Realm.line_color(player.realm).lerp(Color.WHITE, 0.3), 0.42)
 			else:
@@ -645,6 +659,7 @@ func _setup_input() -> void:
 	_key("skill_next", KEY_Z)   # 「诀」：三式剑诀按顺序轮放
 	# 对波光柱 T；聚气（按住回灵力、攒觉醒槽，满了继续按 = 觉醒）V
 	_key("gather", KEY_V)
+	_key("fruit", KEY_X)   # 2026-11-26 化龙果实（英雄档；F 是飞，X 紧挨 Z）。`--no-fruit` 关掉（fruit_layer.gd 自己读）
 	_key("bag", KEY_B)   # 搜打撤：背包
 
 
@@ -675,7 +690,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		if gm:
 			_gm_breakthrough(player.realm_idx + 1)
 	elif e.is_action_pressed("reset"):
-		player.force_ground()
+		# 2026-11-26 化龙果实：回出生点不算关卡复位 —— 化龙照常结束（留虚弱 + 冷却），已经在转的冷却也不清
+		if player.fruit != null:
+			player.fruit.call("end", "respawn")
+		player.force_ground(true)
 		player.global_position = level.spawn_point() if level != null else (hub.call("spawn_point") if _in_hub() else Vector3(0, 0.1, 0))
 	elif gm and e is InputEventKey and e.pressed and not e.echo:
 		var k := (e as InputEventKey).physical_keycode
@@ -890,14 +908,16 @@ func _enter_level(_id: String) -> void:
 			net.leave()
 	net.set("map_id", _id)
 	var t0 := Time.get_ticks_msec()
-	await level_ui.fade(1.0, 0.45)
+	if not _sky_entry:
+		await level_ui.fade(1.0, 0.45)
 	level_ui.set_loading(title + " · 载入中")
 	# 2026-11-24 F_ui（combat-4）：战斗档（英雄 / 旧版拳脚）要在建房 / 入房之前切好 —— net.host / net.join 当场把 _my_hero()（player.hero_id）
 	# 和境界写进房间名单发给别人；以前切在后面，门 0 木兰草原的房间里别人看见的还是主城里选的英雄（苍鸿的皮肤 + 手里的剑）。
 	# 黑场已经盖上了，这时候换不会被看见；入房失败退回主城时再切回主城档（见下面 join 失败那一支）
 	var combat_set := hub != null or is_ex
 	if combat_set:
-		player.force_ground()
+		if not _sky_entry:
+			player.force_ground()      # 飞进星球云层的：人还在云里飞着等匹配，别把他摔下去
 		_apply_combat_mode()
 	# 联机：先把房间建好 / 连上（要拿到房主给的种子才能建关卡）
 	# 2026-11-20 七点之二：自己开的房间还开着（上一局撤出来时别人还在里面）——选匹配 / 建房就回到这间房；选单人才关掉它
@@ -929,11 +949,17 @@ func _enter_level(_id: String) -> void:
 				_apply_combat_mode()      # 没进成：回主城（和进图同一条路，境界 + 英雄）
 			if cam.capture_mouse:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			await level_ui.fade(0.0, 0.4)
+			if _sky_entry:
+				_sky_entry = false
+				await _sky_abort()
+			else:
+				await level_ui.fade(0.0, 0.4)
 			_switching = false
 			return
 		level_ui.set_loading(title + " · 载入中")
 	level_ui.mode = "solo"
+	if _sky_entry:
+		await _sky_cover()       # 云层：等云最浓（场景里什么都看不见）再换图
 	player.force_ground()
 	swords.dismiss_all()
 	player.process_mode = Node.PROCESS_MODE_DISABLED
@@ -959,6 +985,9 @@ func _enter_level(_id: String) -> void:
 	level.exit_requested.connect(_return_to_hall)
 	add_child(level)
 	player.global_position = level.spawn_point()
+	if _sky_entry:
+		# 载入期间就待在高空：身边没有地面 / 房子，满雾里只剩自己（到了以后雾散开，从高处看见地貌）
+		player.global_position += Vector3(0.0, SKY_ARRIVE_H, 0.0)
 	player.velocity = Vector3.ZERO
 	player.face_now(level.spawn_yaw())
 	cam.snap(level.spawn_yaw(), CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
@@ -976,8 +1005,65 @@ func _enter_level(_id: String) -> void:
 	level_ui.set_loading("")
 	if cam.capture_mouse:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	await level_ui.fade(0.0, 0.7)
+	if _sky_entry:
+		_sky_entry = false
+		await _sky_arrive()
+	else:
+		await level_ui.fade(0.0, 0.7)
 	_switching = false
+
+
+## 2026-11-26 星球飞行：主城上空飞进某颗星球的大气层（hub_planets.gd 云盖满时调）。返回 false = 这会儿进不去（正在切换 / 境界不够），
+## 星球那边会把云撤掉、把人推出去。木兰草原 / 沙海 / 天工走 _enter_level（一键匹配，人数沿用入境页上次选的）；试剑台是老大厅
+func enter_from_sky(lid: String) -> bool:
+	if _switching or level != null or level_ui.is_open():
+		return false
+	if hard_level_lock(lid) != "":
+		if hub != null:
+			hub.call("say", hard_level_lock(lid), 2.6)
+		return false
+	_sky_entry = true
+	_gate_from = -1
+	if lid == "test":
+		_goto_test_hall()
+		return true
+	level_ui.mode = "match"
+	_enter_level(lid)
+	return true
+
+
+const SKY_ARRIVE_H := 170.0    # 到了：放在出生点上空这么高（闪白后从高处看见地貌）
+
+func _space_jump() -> Node:
+	return get_node_or_null("SpaceJump")
+
+
+## 等主角进了空间隧道（隧道把外面全挡住，这时才换图）；没有跳跃节点就当好了
+func _sky_cover() -> void:
+	var j := _space_jump()
+	var t := 0.0
+	while j != null and not bool(j.call("covered")) and t < 6.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+
+
+## 没进成（加入房间失败退回主城）：收掉黑洞 / 隧道、主角交还玩家，星球和名字重新显示
+func _sky_abort() -> void:
+	var j := _space_jump()
+	if j != null:
+		j.call("abort")
+	if hub != null and hub.get("planets") != null:
+		(hub.get("planets") as Node).call("on_hub_active", true)
+
+
+## 到了（关卡 / 试剑台已经载好、主角已经在出生点上空——试剑台在这里才抬）：隧道里转镜头加速、闪白、空间波动急停
+func _sky_arrive(lift := false) -> void:
+	player.process_mode = Node.PROCESS_MODE_INHERIT
+	if lift:
+		player.global_position += Vector3(0.0, SKY_ARRIVE_H, 0.0)
+	var j := _space_jump()
+	if j != null:
+		await j.call("arrive")
 
 
 ## 一键匹配：先听一两秒局域网里有没有房间——有就进人最多的那间（房主按组队人数把人拼进没满的队）；
@@ -1069,7 +1155,7 @@ func _return_to_hall() -> void:
 	_level_id = ""
 	if hub != null:
 		_apply_combat_mode("hub")
-		_place_in_hub(hub.call("return_point", _gate_from), PI)
+		_place_in_hub(hub.call("return_point", _gate_from), 0.0 if _gate_from < 0 else PI)
 	else:
 		_set_hall_active(true)
 		var out := hall_portal.front(8.0) if hall_portal != null else Vector3.ZERO
@@ -1136,10 +1222,11 @@ func hard_level_lock(lid: String) -> String:
 	if not EX_LEVEL_IDS.has(lid):
 		return ""
 	var r := int(preload("res://scripts/raid_profile.gd").realm())
-	if r >= HARD_MIN_REALM:
+	var need := int(LEVEL_MIN_REALM.get(lid, HARD_MIN_REALM))
+	if r >= need:
 		return ""
 	return "%s凶险 · %s期方可入内（你现在是%s期）" % [String(LEVEL_TITLES.get(lid, "禁地")),
-			String(Realm.LIST[HARD_MIN_REALM]["name"]), String(Realm.LIST[clampi(r, 0, Realm.LIST.size() - 1)]["name"])]
+			String(Realm.LIST[need]["name"]), String(Realm.LIST[clampi(r, 0, Realm.LIST.size() - 1)]["name"])]
 
 
 ## 老大厅里那扇宇宙之门：有主城时是「回主城」，没有（自检 / 演示）还是开选关界面
@@ -1154,7 +1241,10 @@ func _goto_test_hall() -> void:
 	if _switching or level != null:
 		return
 	_switching = true
-	await level_ui.fade(1.0, 0.35)
+	if _sky_entry:
+		await _sky_cover()
+	else:
+		await level_ui.fade(1.0, 0.35)
 	swords.dismiss_all()
 	hub.call("set_active", false)
 	player.force_ground()
@@ -1169,7 +1259,11 @@ func _goto_test_hall() -> void:
 	cam.snap(-PI * 0.5, CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
 	if hall_portal != null:
 		hall_portal.rearm()
-	await level_ui.fade(0.0, 0.45)
+	if _sky_entry:
+		_sky_entry = false
+		await _sky_arrive(true)
+	else:
+		await level_ui.fade(0.0, 0.45)
 	_switching = false
 
 
@@ -1179,7 +1273,7 @@ func _goto_hub() -> void:
 	_switching = true
 	await level_ui.fade(1.0, 0.35)
 	swords.dismiss_all()
-	_place_in_hub(hub.call("return_point", 1), PI)
+	_place_in_hub(hub.call("return_point", -1), 0.0)      # 2026-11-26：试剑台挂在天上了，回来落在主城南口
 	await level_ui.fade(0.0, 0.45)
 	_switching = false
 
@@ -2739,6 +2833,11 @@ func _run_spark_demo() -> void:
 	if OS.get_cmdline_user_args().has("--spark-cam"):
 		# 打斗镜头 / 护体受击的新旧对照（换位按住、平稳回正、护体滑退），流程和指标在 fight_cam_selftest.gd
 		await (load("res://scripts/fight_cam_selftest.gd") as GDScript).call("run", self)
+		get_tree().quit()
+		return
+	if OS.get_cmdline_user_args().has("--pve-hit"):
+		# 2026-11-30 打野怪的受击反馈 / 伤害飘字分档 / 死亡收尾，流程和指标在 pve_hit_selftest.gd
+		await (load("res://scripts/pve_hit_selftest.gd") as GDScript).call("run", self)
 		get_tree().quit()
 		return
 	if OS.get_cmdline_user_args().has("--spark-clip"):

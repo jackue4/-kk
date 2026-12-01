@@ -1,0 +1,469 @@
+extends CanvasLayer
+## 伤害飘字（2026-11-30 重做，用户：「优化攻击时的数字表现，可以用富文本，攻击数字加入一些动效，打出高伤害时用大一点的字号，
+## 用大招的时候字号跟动效再浮夸一点……数值消失的时候做一个向上漂浮的动画，注意艺术表现形式」）。
+##
+## 以前是 Label3D（世界里的字，一种字号、一个放大动画）；现在画在屏幕层（CanvasLayer）上，每个数字一个 RichTextLabel：
+##   · 富文本：数字和单位（万 / 亿）分两种字号，逐字的入场动效（RichTextEffect「pop」：一个个字往下砸、带一下白闪），
+##     高伤 / 大招的数字逐字渐变色，大招再加一道扫过去的高光。
+##   · 分四档（tier）：0 普通（小、纸白）/ 1 重击（金，砸下来）/ 2 高伤（朱橙，更大、震一下）/ 3 大招（最大、金→朱渐变、
+##     底下刷一笔朱砂、震得更狠、停得更久）；AI 道友 / 别人打的伤害是 -1（小、灰蓝、淡）。
+##   · 收尾：先停一拍，再加速往上飘、缩一点、淡出（「数值消失的时候向上漂浮」）。
+##   · 击杀那一下：数字右边盖一枚朱砂「斩」印。
+## 档位怎么定（tier_for）：重击 / 技能出手后的一小段时间里至少 1 档；比最近的平均伤害高出一截（或一下打掉目标两成五以上血）→ 2 档；
+##   觉醒招 / 大罡剑阵 / 觉醒爆发后的一小段时间 → 3 档。调用方也可以直接给 tier。
+## 字体用随包的粗宋（思源宋体 Heavy，桌面 / 网页一样），字号只有固定几档（换字号会现画字形），动画全靠缩放。
+## 故意不写 class_name：用 preload 引用（Vfx.damage_number 转到这里）。
+
+const UiStyle := preload("res://scripts/ui_style.gd")
+const NumFmt := preload("res://scripts/num_fmt.gd")
+
+## [字号, 单位字号比例, 存活秒, 入场起始缩放, 入场秒, 收尾上飘像素, 震动像素, 震动秒, 倾斜度数, 描边]
+const TIERS := [
+	[42, 0.66, 0.82, 0.45, 0.10, 62.0, 0.0, 0.0, 0.0, 10],
+	[54, 0.64, 0.98, 1.75, 0.12, 72.0, 3.0, 0.10, 5.0, 12],
+	[72, 0.62, 1.18, 2.5, 0.13, 86.0, 8.0, 0.18, 7.0, 14],
+	[98, 0.60, 1.60, 3.3, 0.16, 104.0, 14.0, 0.26, 9.0, 16],
+]
+const ALLY := [32, 0.7, 0.70, 0.6, 0.08, 46.0, 0.0, 0.0, 0.0, 8]
+const INK := Color(0.10, 0.06, 0.05)                 # 墨色描边
+const PAPER := Color(1.0, 0.97, 0.90)                # 纸白
+const GOLD := Color(1.0, 0.84, 0.38)
+const CINNABAR := Color(0.80, 0.12, 0.08)            # 朱砂
+const MAX_LIVE := 36
+const MAX_LIVE_LITE := 24
+
+static var inst: CanvasLayer
+static var ult_until := 0.0      # 真实时间（秒）：在这之前打出的伤害算大招
+static var skill_until := 0.0    # 真实时间（秒）：在这之前打出的伤害算技能（至少重击档）
+static var _avg := 0.0           # 主角最近打出的伤害（滑动平均，定「高伤」用）
+static var _font: Font
+static var _frame := -1
+static var _frame_k := 0
+static var _last_ult := -9.0
+static var n_spawned := 0        # 自检用
+static var tier_count := [0, 0, 0, 0, 0]   # 自检用：-1..3 各出过几个（下标 +1）
+
+var _live: Array = []
+var _pool: Array = []
+var _last_us := 0
+
+
+static func now() -> float:
+	return float(Time.get_ticks_msec()) * 0.001
+
+
+## 技能出手：hold 秒内的伤害至少按重击档
+static func mark_skill(hold := 1.4) -> void:
+	skill_until = maxf(skill_until, now() + hold)
+
+
+## 大招出手（觉醒招 / 觉醒爆发 / 大罡剑阵）：hold 秒内的伤害按大招档
+static func mark_ult(hold := 2.4) -> void:
+	ult_until = maxf(ult_until, now() + hold)
+
+
+static func font() -> Font:
+	if _font == null:
+		_font = UiStyle.bundled(UiStyle.TITLE_FILE)
+		if _font == null:
+			_font = Vfx.font
+	return _font
+
+
+## 定档。o：heavy / src（"me" 主角 / "ally" 道友或别人）/ kill / frac（这一下占目标血量的比例）/ ult / tier（直接指定）
+static func tier_for(value: float, o: Dictionary) -> int:
+	if o.has("tier"):
+		return clampi(int(o["tier"]), -1, 3)
+	if str(o.get("src", "")) == "ally":
+		return -1
+	var t := 1 if bool(o.get("heavy", false)) else 0
+	var tn := now()
+	if tn < skill_until:
+		t = maxi(t, 1)
+	if _avg > 0.0 and value >= _avg * 2.3:
+		t = maxi(t, 2)
+	if float(o.get("frac", 0.0)) >= 0.25:
+		t = maxi(t, 2)
+	if bool(o.get("ult", false)) or tn < ult_until:
+		t = 3
+	# 平均只记普通档 / 重击档（大招一下几十倍，算进去以后普通的高伤就再也出不来了）
+	if t <= 1 and value > 0.0:
+		_avg = value if _avg <= 0.0 else lerpf(_avg, value, 0.12)
+	return t
+
+
+static func spawn(pos: Vector3, value: float, o := {}) -> void:
+	var t := tier_for(value, o)
+	# 一招打中一群：同一帧里第一个照原档，第二个起大招降成高伤（朱砂笔触只留一笔），第四个起最多重击档——
+	# 不然八只怪同时挨大招，满屏都是红笔触，反而看不出哪下狠
+	var f := Engine.get_process_frames()
+	if f != _frame:
+		_frame = f
+		_frame_k = 0
+	else:
+		_frame_k += 1
+	if _frame_k >= 1 and t == 3:
+		t = 2
+	if _frame_k >= 3 and t >= 2:
+		t = 1
+	if _frame_k >= 2 and bool(o.get("kill", false)):
+		o["kill"] = false      # 一下打死一群：只前两只盖「斩」印
+	if t == 3:
+		if now() - _last_ult < 0.15:
+			t = 2
+		else:
+			_last_ult = now()
+	_spawn(pos, NumFmt.fmt(maxf(value, 1.0)), t, o)
+
+
+## 直接飘一串字（预热用：把会用到的字形在各档字号下都画一遍）
+static func spawn_text(pos: Vector3, text: String, tier: int, o := {}) -> void:
+	_spawn(pos, text, tier, o)
+
+
+static func _spawn(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
+	if Vfx.mute >= 2 or Vfx.root == null or not is_instance_valid(Vfx.root) or not Vfx.root.is_inside_tree():
+		return
+	if inst == null or not is_instance_valid(inst):
+		inst = (load("res://scripts/dmg_pop.gd") as GDScript).new()
+		inst.name = "DmgPop"
+		inst.layer = 3
+		Vfx.root.get_tree().root.add_child.call_deferred(inst)
+	inst.call("_add", pos, text, tier, o)
+	n_spawned += 1
+	tier_count[clampi(tier + 1, 0, 4)] += 1
+
+
+# ---------- 单个飘字 ----------
+
+## 逐字入场：每个字晚 delay 秒、从上面 drop 像素砸下来、刚到时带一下白；grad 渐变色（ca → cb）；shine 一道扫过的高光
+class PopFx extends RichTextEffect:
+	var bbcode := "pop"
+	var delay := 0.0
+	var drop := 0.0
+	var dur := 0.12
+	var grad := false
+	var ca := Color.WHITE
+	var cb := Color.WHITE
+	var n := 1
+	var shine := false
+
+	func _process_custom_fx(fx: CharFXTransform) -> bool:
+		var i := float(fx.relative_index)
+		var lt := fx.elapsed_time - i * delay
+		if lt < 0.0:
+			fx.visible = false
+			return true
+		var e := clampf(lt / dur, 0.0, 1.0)
+		var k := 1.0 - pow(1.0 - e, 3.0)
+		# 砸到位后往下压一点再弹回（3 个像素级别的小回弹，一个个字像盖章）
+		var settle := sin(clampf((lt - dur) / 0.1, 0.0, 1.0) * PI) * drop * 0.08
+		fx.offset = Vector2(0.0, -drop * (1.0 - k) + settle)
+		var base := fx.color
+		if grad:
+			base = ca.lerp(cb, clampf(i / maxf(float(n - 1), 1.0), 0.0, 1.0))
+		if shine:
+			var s := fx.elapsed_time * 10.0 - i - 3.0
+			base = base.lerp(Color.WHITE, exp(-s * s * 0.5) * 0.75)
+		var a := fx.color.a
+		fx.color = Color(base.lerp(Color.WHITE, (1.0 - k) * 0.85), a)
+		return true
+
+
+## 大招数字底下的一笔朱砂：起笔重、收笔细，尾巴带几丝飞白；reveal 0 → 1 是一笔刷过去
+class Swash extends Node2D:
+	var w := 200.0
+	var h := 60.0
+	var reveal := 0.0
+	var col := Color(0.80, 0.12, 0.08, 0.92)
+	var _top := PackedFloat32Array()
+	var _bot := PackedFloat32Array()
+	var _dots: Array = []
+
+	func setup(width: float, height: float) -> void:
+		w = width
+		h = height
+		reveal = 0.0
+		_top.resize(25)
+		_bot.resize(25)
+		for j in 25:
+			_top[j] = randf_range(-0.09, 0.09)
+			_bot[j] = randf_range(-0.09, 0.09)
+		_dots.clear()
+		for j in 4:
+			_dots.append([Vector2(randf_range(-0.5, 0.55) * w, (randf() * 2.0 - 1.0) * h * 0.8), randf_range(0.03, 0.08) * h])
+		queue_redraw()
+
+	func _thick(u: float) -> float:
+		# 起笔圆钝一顿，往后渐细
+		return h * 0.5 * (0.55 + 0.45 * sin(PI * pow(u, 0.6))) * pow(1.0 - u * 0.85, 0.7) * clampf(u * 8.0 + 0.35, 0.0, 1.0)
+
+	func _draw() -> void:
+		if reveal <= 0.0:
+			return
+		var m := maxi(2, int(ceil(24.0 * reveal)) + 1)
+		var pts := PackedVector2Array()
+		for j in m:
+			var u := minf(float(j) / 24.0, reveal)
+			var x := -w * 0.5 + w * u
+			var y := sin(u * 2.4) * h * 0.08
+			pts.append(Vector2(x, y - _thick(u) * (1.0 + _top[j])))
+		for j in range(m - 1, -1, -1):
+			var u := minf(float(j) / 24.0, reveal)
+			var x := -w * 0.5 + w * u
+			var y := sin(u * 2.4) * h * 0.08
+			pts.append(Vector2(x, y + _thick(u) * (1.0 + _bot[j])))
+		draw_colored_polygon(pts, col)
+		# 飞白：尾端几道细丝
+		if reveal > 0.7:
+			var c2 := Color(col.r, col.g, col.b, col.a * 0.7)
+			for s in 3:
+				var yy := (float(s) - 1.0) * h * 0.16
+				draw_line(Vector2(w * 0.25, yy), Vector2(w * (0.25 + 0.3 * (reveal - 0.7) / 0.3) + float(s) * 6.0, yy + h * 0.05), c2, maxf(h * 0.05, 1.5))
+		for d: Array in _dots:
+			if (d[0] as Vector2).x < -w * 0.5 + w * reveal:
+				draw_circle(d[0] as Vector2, float(d[1]), col)
+
+
+## 击杀印：朱砂方印里一个白「斩」
+class Seal extends Node2D:
+	var sz := 30.0
+	var f: Font
+
+	func _draw() -> void:
+		var r := Rect2(Vector2(-sz, -sz) * 0.5, Vector2(sz, sz))
+		draw_rect(r, Color(0.80, 0.12, 0.08, 0.95))
+		draw_rect(r.grow(-sz * 0.07), Color(1.0, 0.94, 0.86, 0.9), false, maxf(sz * 0.05, 1.0))
+		if f != null:
+			var fs := int(sz * 0.72)
+			var ss := f.get_string_size("斩", HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+			draw_string(f, Vector2(-ss.x * 0.5, fs * 0.36), "斩", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.96, 0.9))
+
+
+func _new_node() -> Dictionary:
+	var holder := Node2D.new()
+	var sw := Swash.new()
+	holder.add_child(sw)
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_OFF
+	r.clip_contents = false
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_theme_font_override("normal_font", font())
+	var fx := PopFx.new()
+	r.install_effect(fx)
+	holder.add_child(r)
+	var seal := Seal.new()
+	seal.f = font()
+	holder.add_child(seal)
+	add_child(holder)
+	return {"holder": holder, "rtl": r, "fx": fx, "swash": sw, "seal": seal}
+
+
+func _hex(c: Color) -> String:
+	return "#" + c.to_html(false)
+
+
+func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
+	var cap := MAX_LIVE_LITE if Vfx.lite else MAX_LIVE
+	while _live.size() >= cap:
+		_recycle(0)
+	var n: Dictionary = _pool.pop_back() if not _pool.is_empty() else _new_node()
+	var P: Array = ALLY if tier < 0 else TIERS[tier]
+	var fs: int = P[0]
+	var us := int(round(float(fs) * float(P[1])))
+	var r: RichTextLabel = n["rtl"]
+	var fx: PopFx = n["fx"]
+	# 颜色
+	var fill := PAPER
+	var ol := INK
+	var custom: Color = o.get("color", Color.WHITE)
+	match tier:
+		-1:
+			fill = Color(0.80, 0.86, 0.93)
+			ol = Color(0.10, 0.12, 0.16)
+		0:
+			if not custom.is_equal_approx(Color.WHITE) and not custom.is_equal_approx(Color(1.0, 0.85, 0.5)):
+				fill = Color.WHITE.lerp(custom, 0.6)
+		1:
+			fill = GOLD
+			ol = Color(0.22, 0.10, 0.02)
+		2:
+			fill = Color(1.0, 0.52, 0.22)
+			ol = Color(0.26, 0.04, 0.02)
+		3:
+			fill = Color(1.0, 0.86, 0.42)
+			ol = Color(0.30, 0.02, 0.02)
+	r.add_theme_font_size_override("normal_font_size", fs)
+	r.add_theme_constant_override("outline_size", int(P[9]))
+	r.add_theme_color_override("font_outline_color", ol)
+	r.add_theme_color_override("default_color", fill)
+	var shadow := tier >= 1
+	r.add_theme_color_override("font_shadow_color", Color(0.05, 0.02, 0.02, 0.55) if shadow else Color(0, 0, 0, 0))
+	r.add_theme_constant_override("shadow_offset_x", 3 if shadow else 0)
+	r.add_theme_constant_override("shadow_offset_y", 4 if shadow else 0)
+	r.add_theme_constant_override("shadow_outline_size", int(P[9]) if shadow else 0)
+	# 拆成数字和单位（1.234万 → 「1.234」大字 +「万」小字）
+	var main := text
+	var unit := ""
+	while main.length() > 1 and "万亿".contains(main.right(1)):
+		unit = main.right(1) + unit
+		main = main.left(main.length() - 1)
+	var f := font()
+	var tw := f.get_string_size(main, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (f.get_string_size(unit, HORIZONTAL_ALIGNMENT_LEFT, -1, us).x if unit != "" else 0.0)
+	fx.delay = 0.0 if tier <= 0 else (0.022 if tier == 1 else (0.03 if tier == 2 else 0.04))
+	fx.drop = 0.0 if tier <= 0 else float(fs) * (0.35 if tier == 1 else 0.5)
+	fx.dur = 0.1 if tier <= 1 else 0.13
+	fx.grad = tier >= 2
+	fx.n = main.length() + unit.length()
+	fx.ca = Color(1.0, 0.80, 0.36) if tier == 2 else Color(1.0, 0.97, 0.66)
+	fx.cb = Color(1.0, 0.36, 0.16) if tier == 2 else Color(1.0, 0.50, 0.18)
+	fx.shine = tier == 3
+	var bb := "[center][pop]" + main
+	if unit != "":
+		bb += "[font_size=%d]%s[/font_size]" % [us, unit]
+	bb += "[/pop][/center]"
+	r.text = bb
+	var bw := tw + float(P[9]) * 2.0 + 40.0
+	var bh := float(fs) * 1.6
+	r.size = Vector2(bw, bh)
+	r.position = Vector2(-bw * 0.5, -bh * 0.5)
+	# 朱砂笔触（只有大招档）
+	var sw: Swash = n["swash"]
+	sw.visible = tier == 3
+	if tier == 3:
+		sw.setup(tw * 1.25 + float(fs) * 0.6, float(fs) * 0.95)
+		sw.position = Vector2(-float(fs) * 0.08, float(fs) * 0.08)
+		sw.rotation = deg_to_rad(-6.0)
+	# 击杀印
+	var seal: Seal = n["seal"]
+	var kill := bool(o.get("kill", false)) and tier >= 0
+	seal.visible = false
+	if kill:
+		seal.sz = maxf(float(fs) * 0.62, 24.0)
+		seal.position = Vector2(tw * 0.5 + seal.sz * 0.72, -float(fs) * 0.12)
+		seal.queue_redraw()
+	# 同一个目标连着出的字：新的出在原位，把还没飘走的老字往上顶一格（像一摞往上长），不叠成一坨
+	var key: int = int(o.get("key", 0))
+	var stack := 0
+	if key != 0:
+		for e: Dictionary in _live:
+			if int(e["key"]) == key and float(e["t"]) < float((e["P"] as Array)[2]) * 0.58:
+				var eo: Vector2 = e["off_t"]
+				e["off_t"] = Vector2(eo.x, eo.y - float(fs) * 0.78)
+				stack += 1
+	var jx := randf_range(-0.3, 0.3) * float(fs) + (float(stack % 2) * 2.0 - 1.0) * float(fs) * 0.25 * float(mini(stack, 1))
+	var jy := 0.0
+	var rot := deg_to_rad(float(P[8])) * (1.0 if randf() < 0.5 else -1.0)
+	if tier == 3:
+		rot = deg_to_rad(-float(P[8]))
+	var holder: Node2D = n["holder"]
+	holder.visible = false
+	holder.modulate = Color.WHITE
+	n["pos"] = pos
+	n["t"] = 0.0
+	n["tier"] = tier
+	n["P"] = P
+	n["key"] = key
+	n["off"] = Vector2(jx, jy)
+	n["off_t"] = Vector2(jx, jy)      # 被后来的字顶上去时，off 往这里滑（不跳）
+	n["rot"] = rot
+	n["kill"] = kill
+	n["shk"] = Vector2.ZERO
+	_live.append(n)
+
+
+func _recycle(i: int) -> void:
+	var n: Dictionary = _live[i]
+	_live.remove_at(i)
+	(n["holder"] as Node2D).visible = false
+	(n["rtl"] as RichTextLabel).text = ""
+	_pool.append(n)
+
+
+static func _ease_in(x: float) -> float:
+	return x * x
+
+
+func _process(_dt: float) -> void:
+	var us := Time.get_ticks_usec()
+	var dt := clampf(float(us - _last_us) * 1e-6, 0.0, 0.1) if _last_us > 0 else 0.0
+	_last_us = us
+	var cam := get_viewport().get_camera_3d()
+	var i := _live.size() - 1
+	while i >= 0:
+		var n: Dictionary = _live[i]
+		var t: float = float(n["t"]) + dt
+		n["t"] = t
+		var P: Array = n["P"]
+		var life: float = P[2]
+		if t >= life or cam == null:
+			_recycle(i)
+			i -= 1
+			continue
+		var holder: Node2D = n["holder"]
+		var pos: Vector3 = n["pos"]
+		if cam.is_position_behind(pos):
+			holder.visible = false
+			i -= 1
+			continue
+		var tier: int = n["tier"]
+		var sp := cam.unproject_position(pos)
+		var dist := cam.global_position.distance_to(pos)
+		var dk := clampf(pow(11.0 / maxf(dist, 0.1), 0.55), 0.85 if tier == 3 else 0.6, 1.0)
+		# 入场：大于 1 的从大往下砸（砸过头一点再回到 1），小于 1 的从小弹出来
+		var from: float = P[3]
+		var pt: float = P[4]
+		var s := 1.0
+		if t < pt:
+			var e := t / pt
+			if from > 1.0:
+				s = lerpf(from, 0.9, 1.0 - pow(1.0 - e, 3.0))
+			else:
+				var c1 := 1.70158
+				var x := e - 1.0
+				s = lerpf(from, 1.0, 1.0 + (c1 + 1.0) * x * x * x + c1 * x * x)
+		elif from > 1.0 and t < pt + 0.09:
+			s = lerpf(0.9, 1.0, sin((t - pt) / 0.09 * PI * 0.5))
+		# 收尾：后四成时间加速往上飘、缩一点、淡出；前面只是慢慢往上挪一点
+		var ex0 := life * 0.58
+		var et := clampf((t - ex0) / (life - ex0), 0.0, 1.0)
+		var rise: float = P[5]
+		var y := -18.0 * minf(t / ex0, 1.0) - rise * _ease_in(et)
+		var a := clampf(t / 0.03, 0.0, 1.0) * (1.0 - _ease_in(et))
+		s *= 1.0 - 0.2 * et
+		if tier == 3:
+			# 大招：飘走时字往上拉长一点（像被一股气托走）
+			holder.scale = Vector2(s * (1.0 - 0.1 * et), s * (1.0 + 0.25 * et)) * dk
+		else:
+			holder.scale = Vector2.ONE * s * dk
+		# 震动（高伤 / 大招刚砸下来那一下）
+		var shake := Vector2.ZERO
+		var sk: float = P[6]
+		var st: float = P[7]
+		if sk > 0.0 and t < st:
+			var amp := sk * (1.0 - t / st)
+			shake = Vector2(randf_range(-amp, amp), randf_range(-amp, amp))
+		n["off"] = (n["off"] as Vector2).lerp(n["off_t"] as Vector2, 1.0 - exp(-24.0 * dt))
+		var rot: float = n["rot"]
+		holder.rotation = lerpf(rot, rot * 0.35, clampf(t / maxf(pt * 2.0, 0.01), 0.0, 1.0))
+		holder.position = sp + (n["off"] as Vector2) * dk + Vector2(0.0, y * dk) + shake
+		holder.modulate.a = a
+		holder.visible = true
+		if tier == 3:
+			var sw: Swash = n["swash"]
+			var rv := clampf((t - 0.02) / 0.13, 0.0, 1.0)
+			if rv != sw.reveal:
+				sw.reveal = rv
+				sw.queue_redraw()
+			sw.modulate.a = 1.0 - clampf(et * 1.6, 0.0, 1.0)
+		if n["kill"]:
+			var seal: Seal = n["seal"]
+			var kt := t - 0.12
+			seal.visible = kt > 0.0
+			if kt > 0.0:
+				var ke := clampf(kt / 0.1, 0.0, 1.0)
+				seal.scale = Vector2.ONE * lerpf(1.9, 1.0, 1.0 - pow(1.0 - ke, 3.0))
+				seal.rotation = deg_to_rad(lerpf(-24.0, -8.0, ke))
+		i -= 1

@@ -1,0 +1,27 @@
+WARNING: The Compatibility renderer does not support particle trails.
+   at: particles_set_trails (drivers/gles3/storage/particles_storage.cpp:303)
+   GDScript backtrace (most recent call first):
+       [0] _ribbon_particles (res://scripts/vfx.gd:257)
+       [1] ribbon_burst (res://scripts/vfx.gd:276)
+       [2] dun_slam (res://scripts/vfx.gd:733)
+       [3] dive_impact (res://scripts/heroes/dragon_fx.gd:652)
+       [4] <anonymous lambda> (res://_tasks/fruit/fx_gallery.gd:276)
+       [5] _one (res://_tasks/fruit/fx_gallery.gd:283)
+WARNING: Particle trails are only available when using the Forward+ or Mobile renderer.
+   at: set_code (drivers/gles3/storage/material_storage.cpp:3163)
+   GDScript backtrace (most recent call first):
+       [0] _ribbon_particles (res://scripts/vfx.gd:260)
+       [1] ribbon_burst (res://scripts/vfx.gd:276)
+       [2] dun_slam (res://scripts/vfx.gd:733)
+       [3] dive_impact (res://scripts/heroes/dragon_fx.gd:652)
+       [4] <anonymous lambda> (res://_tasks/fruit/fx_gallery.gd:276)
+       [5] _one (res://_tasks/fruit/fx_gallery.gd:283)
+WARNING: The Compatibility renderer does not support particle trails.
+   at: particles_set_trail_bind_poses (drivers/gles3/storage/particles_storage.cpp:309)
+   GDScript backtrace (most recent call first):
+       [0] _ribbon_particles (res://scripts/vfx.gd:260)
+       [1] ribbon_burst (res://scripts/vfx.gd:276)
+       [2] dun_slam (res://scripts/vfx.gd:733)
+       [3] dive_impact (res://scripts/heroes/dragon_fx.gd:652)
+       [4] <anonymous lambda> (res://_tasks/fruit/fx_gallery.gd:276)
+       [5] _one (res://_tasks/fruit/fx_gallery.gd:283)

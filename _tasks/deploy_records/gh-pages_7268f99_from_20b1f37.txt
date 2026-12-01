@@ -1,0 +1,7 @@
+gh-pages 7268f99（底 20b1f37 = 星球会话的空间跳跃修复，它在我的 ad8d7ac 上），2026-11-30 约 20:05，「水果技能专项」会话推。
+
+内容：备战页的「传承」槽 + 传承背包（scripts/ex/meta_prep.gd；用户原话「玩家获取的传承，应该在背包内可见，有个槽位方便玩家装卸」，规则照 §十四 本命：吃下花一份、永久获得、换新的替换旧的，没有「卸下」）。
+叠包（pck_overlay_del.py）只换 scripts/ex/meta_prep.gdc + 三个补字字体 fontdata；工作区整包导出在 C:/Users/chenyahan/xian_web_prep。
+工作区里别的会话没上线的（page_codex3d / inherit_ui / page_codex / main / xiu_map_selftest / loot / pve 自检、global_script_class_cache）没带。
+pck 45,200,928 字节，md5 8383766e4ed93569d72c4d6500e4873b（C:/Users/chenyahan/xian_web_prep_ovl）；index.html 只改 fileSizes。
+验证：原生 _tasks/prep_inherit/prep_inherit_test.gd 23 项（桌面 / 手机 / 网页字体）+ meta_ui_test 全过；无界面 Edge 正式包手机横屏（launch.json xian-web-prep 8905，点击探针调试口 9463）开机到主城 → 点备战 → 传承筛选 → 本命槽，0 SCRIPT ERROR。

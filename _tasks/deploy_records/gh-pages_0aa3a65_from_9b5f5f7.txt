@@ -1,0 +1,21 @@
+gh-pages 0aa3a65（底 9b5f5f7），2026-11-27 约 00:50。工作区整包导出（C:/Users/chenyahan/xian_web_inherit），pck 41,759,088 字节（线上 33,604,064，+8,155,024）。
+内容：上古传承系统（图鉴 / 养成 / 启灵 / 炼化 + 化龙接入熟练与按技能觉醒）。新增 scripts/inherit/ 十三个脚本（inherit_ui / inherit_defs / inherit_store / inherit_card / kit_inherit / page_codex / page_grow / page_draw / page_forge / reveal_fx / draw_reel / glyph_prime / glyph_table），
+shaders/inherit_{card,rays,reel}.gdshader，assets/inherit/（icons 46 张 + icons_hd 12 张 + mats 9 张 + card_back(_mono) / glow / rays / sparkle / reel_icons），assets/ui/meta_icon_inherit.png，assets/audio/inherit/ 12 条音效；
+改了 air_melee / arena_duel / ex/ex_level / fruit_layer / heroes/def_dragon / heroes/kit_dragon / hud / lab/mijing_level / main / raid_hud / raid_items / raid_manager / raid_profile / remote_player / touch_controls / tsb_show 十六个 .gdc（arena_duel / ex_level / mijing_level 是别的会话的未提交改动，照带），三款字体，uid_cache。
+新增 205 项里 ctex 7.48 MB（card_back 0.83 MB、icons_hd 每张约 0.2 MB 最大头）、音效 0.23 MB、脚本 0.29 MB；全部是传承相关，每张图都有脚本引用。
+导出前：font_title_patch.py 的 FILES 补了 scripts/inherit/ 七个（inherit_ui / inherit_defs / page_draw / page_forge / page_codex / page_grow / reveal_fx），--patch 后题字补字 68 字（思源宋体里没有的只是全角标点）；
+font_check --patch（✗ 一个没补上，只在 shenshi_selftest 里，同上次）；font_brush_subset --write（Ma Shan Zheng 没有「箓」「〇」，落到 Noto / 补字）；--import 0 错。
+另核对 scripts/inherit/*.gd 字符串里 377 个非 ASCII 字符：网页链（毛笔 → Noto → 补字）和题字链都全覆盖，只有 ·×—→− 五个符号不在毛笔字体里、落到正文字体上。
+_tasks/ 下没有 class_name 的 .gd；check_load（加上 inherit 全部脚本）bad=0；_tasks/inherit/sim.gd：[inh-sim] 147 PASS，bad=0。
+export_presets 已排除 修仙秘技图标/* / reports/* / research_notes/*：包里没有这三处（也没有 _tasks / _shots）的项，这次不用删。
+index.js 打 patch_index_js 补丁后和线上逐字节相同（线上 9b5f5f7 已带补丁），wasm / 两个 worklet / 图标都相同；提交里只有 index.html（fileSizes）+ index.pck。
+包内全局类表和线上类集合相同（11 个类），只是 CameraRig / EnemyDummy / FlyingSword 三条排序变了（内容 md5 因此不同，无影响）。
+验证（无界面 Edge，调试端口 9443 / 9444、静态服务 8893，用完已停）：
+- probe_hub.html（--hub-shot --touch）：255 秒走到「[hub] 走进「木兰草原」的门」，0 SCRIPT ERROR / 0 异常（只有网页写不了 _shots/*.png 的 ERROR 和兼容渲染器粒子警告）。
+- probe_inh.html（--touch --inherit-mats=60 --inh-prime-log，web_click_probe 的 844×390 手机横屏触摸模式）：两遍。等到「[warm] hall」后点右上「传承」，图鉴 / 养成 / 启灵 / 炼化四页都打开、截图字都正常（没有方块）；
+  第二遍点「启灵 ×1」：转轮 → 揭卡「九霄引雷」（天阶、新得、保底）→ 点两下 → 养成页 → 返回主城，0 SCRIPT ERROR / 0 异常；点启灵之后没有新编着色器程序（预热有效）。[inh-prime] 排完 36 组 / 100 段 3.7~4.5 秒。
+  ui_test.gd 是 -s 脚本、不进包，网页上没有 --inherit-ui-test，所以用点击探针走真实入口。截图在会话草稿 inh/shots1、shots2。
+- probe_fruit.html（--tsb-show=yujian --tsb-only=fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far,fend,flock --touch）：151 秒到「[tsb] 结束」，0 SCRIPT ERROR / 0 FAIL；吃果实 / fawk / far（神龙降世，结束原因 finisher）/ fend / flock / flock 没装配 都 PASS。
+  fe「龙息」又打掉 0（按下时主城预热刚收尾，同上次，是探针不等预热的时序）。
+- 正常开机 index.html：95 秒到「[warm] hall」（预热 54.2 秒），0 SCRIPT ERROR；一条 WrongDocumentError（无界面浏览器不给 pointer lock，同上次）。
+推完约 45 秒线上 pck content-length 41,759,088、html 里 fileSizes 是新的。源码没提交。

@@ -1,0 +1,5969 @@
+{
+  "nodes": [
+    {
+      "id": "a001:1",
+      "type": "text_shape",
+      "x": 24,
+      "y": -6.236997842788696,
+      "width": 532,
+      "height": 83.9839973449707,
+      "text": {
+        "text": "修仙 · 玩法全景",
+        "font_weight": "bold",
+        "font_size": 58,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:2",
+      "type": "text_shape",
+      "x": 24,
+      "y": 76.70500111579895,
+      "width": 856,
+      "height": 43.439998626708984,
+      "text": {
+        "text": "沿原脑图补全：飞行探索 → 战斗搜集 → 风险撤离 → 永久成长",
+        "font_weight": "regular",
+        "font_size": 30,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:1",
+      "type": "composite_shape",
+      "x": 2305,
+      "y": 20,
+      "width": 200,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#e5f3ef",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:3",
+      "type": "text_shape",
+      "x": 2357,
+      "y": 24.764000117778778,
+      "width": 96,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "当前实现",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:2",
+      "type": "composite_shape",
+      "x": 2525,
+      "y": 20,
+      "width": 200,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#fbf0db",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:4",
+      "type": "text_shape",
+      "x": 2577,
+      "y": 24.764000117778778,
+      "width": 96,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "原图规划",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:5",
+      "type": "text_shape",
+      "x": 2305,
+      "y": 77.58750015497208,
+      "width": 352,
+      "height": 36.19999980926514,
+      "text": {
+        "text": "2026.11.27 · 以当前源码核对",
+        "font_weight": "regular",
+        "font_size": 25,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:3",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 151,
+      "width": 44,
+      "height": 44,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#137d79",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:6",
+      "type": "text_shape",
+      "x": 34,
+      "y": 154.76400011777878,
+      "width": 24,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "◎",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:7",
+      "type": "text_shape",
+      "x": 84,
+      "y": 142.64600133895874,
+      "width": 751,
+      "height": 52.12799835205078,
+      "text": {
+        "text": "核心循环：把一趟历练变成下一次突破",
+        "font_weight": "bold",
+        "font_size": 36,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:1",
+      "type": "connector",
+      "x": 24,
+      "y": 209,
+      "width": 2800,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 24,
+            "y": 209
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 2824,
+            "y": 209
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "o001:4",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 245,
+      "width": 390,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#edf6f3",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:8",
+      "type": "text_shape",
+      "x": 157,
+      "y": 250.52850115299225,
+      "width": 124,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "主城整备",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:9",
+      "type": "text_shape",
+      "x": 54,
+      "y": 297.94050163030624,
+      "width": 330,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "选英雄 · 法宝 · 丹符 · 储物戒",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:5",
+      "type": "composite_shape",
+      "x": 484,
+      "y": 245,
+      "width": 390,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#edf6f3",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:10",
+      "type": "text_shape",
+      "x": 617,
+      "y": 250.52850115299225,
+      "width": 124,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "选择星球",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:11",
+      "type": "text_shape",
+      "x": 570,
+      "y": 297.94050163030624,
+      "width": 218,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "升空飞行 → 空间跳跃",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:6",
+      "type": "composite_shape",
+      "x": 944,
+      "y": 245,
+      "width": 390,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#edf6f3",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:12",
+      "type": "text_shape",
+      "x": 1077,
+      "y": 250.52850115299225,
+      "width": 124,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "历练探索",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:13",
+      "type": "text_shape",
+      "x": 979,
+      "y": 297.94050163030624,
+      "width": 320,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "神识探查 · 搜点 · 怪物与首领",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:7",
+      "type": "composite_shape",
+      "x": 1404,
+      "y": 245,
+      "width": 390,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#edf6f3",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:14",
+      "type": "text_shape",
+      "x": 1521.5,
+      "y": 250.52850115299225,
+      "width": 155,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "搜集战利品",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:15",
+      "type": "text_shape",
+      "x": 1434,
+      "y": 297.94050163030624,
+      "width": 330,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "心得 · 丹药 · 法宝 · 传承材料",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:2",
+      "type": "connector",
+      "x": 414,
+      "y": 297,
+      "width": 60,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 414,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 474,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:1",
+      "type": "svg",
+      "x": 459.5,
+      "y": 287.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"459.5 287.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"474,297 462,290 462,304\" fill=\"#137D79\" /></svg>"
+      }
+    },
+    {
+      "id": "c001:3",
+      "type": "connector",
+      "x": 874,
+      "y": 297,
+      "width": 60,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 874,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 934,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:2",
+      "type": "svg",
+      "x": 919.5,
+      "y": 287.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"919.5 287.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"934,297 922,290 922,304\" fill=\"#137D79\" /></svg>"
+      }
+    },
+    {
+      "id": "c001:4",
+      "type": "connector",
+      "x": 1334,
+      "y": 297,
+      "width": 60,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1334,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1394,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:3",
+      "type": "svg",
+      "x": 1379.5,
+      "y": 287.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"1379.5 287.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"1394,297 1382,290 1382,304\" fill=\"#137D79\" /></svg>"
+      }
+    },
+    {
+      "id": "c001:5",
+      "type": "connector",
+      "x": 1794,
+      "y": 297,
+      "width": 66,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1794,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1860,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:4",
+      "type": "svg",
+      "x": 1845.5,
+      "y": 287.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"1845.5 287.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"1860,297 1848,290 1848,304\" fill=\"#137D79\" /></svg>"
+      }
+    },
+    {
+      "id": "d001:5",
+      "type": "svg",
+      "x": 1852.5,
+      "y": 220.5,
+      "width": 285,
+      "height": 153,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"1852.5 220.5 285 153\" width=\"285\" height=\"153\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"1995,228 2130,297 1995,366 1860,297\" fill=\"#E4F0ED\" stroke=\"#137D79\" stroke-width=\"3\" /></svg>"
+      }
+    },
+    {
+      "id": "a001:16",
+      "type": "text_shape",
+      "x": 1922.5,
+      "y": 256.88150107860565,
+      "width": 145,
+      "height": 41.99199867248535,
+      "text": {
+        "text": "继续深入？",
+        "font_weight": "bold",
+        "font_size": 29,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:17",
+      "type": "text_shape",
+      "x": 1932,
+      "y": 299.94050163030624,
+      "width": 126,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "收益 × 风险",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:6",
+      "type": "connector",
+      "x": 1139,
+      "y": 205,
+      "width": 856,
+      "height": 40,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1995,
+            "y": 228
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1139,
+            "y": 245
+          },
+          "arrow_style": "none"
+        },
+        "shape": "right_angled_polyline",
+        "turning_points": [
+          {
+            "x": 856,
+            "y": 0
+          },
+          {
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:6",
+      "type": "svg",
+      "x": 1129.5,
+      "y": 230.5,
+      "width": 19,
+      "height": 17,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"1129.5 230.5 19 17\" width=\"19\" height=\"17\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"1139,245 1132,233 1146,233\" fill=\"#137D79\" /></svg>"
+      }
+    },
+    {
+      "id": "a001:18",
+      "type": "text_shape",
+      "x": 1705,
+      "y": 166.94050163030624,
+      "width": 98,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "继续冒险",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:7",
+      "type": "connector",
+      "x": 2130,
+      "y": 297,
+      "width": 70,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 2130,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 2200,
+            "y": 297
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:7",
+      "type": "svg",
+      "x": 2185.5,
+      "y": 287.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"2185.5 287.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"2200,297 2188,290 2188,304\" fill=\"#137D79\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:8",
+      "type": "composite_shape",
+      "x": 2200,
+      "y": 245,
+      "width": 590,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#edf6f3",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:19",
+      "type": "text_shape",
+      "x": 2386.5,
+      "y": 250.52850115299225,
+      "width": 217,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "寻找可用撤离点",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:20",
+      "type": "text_shape",
+      "x": 2322,
+      "y": 297.94050163030624,
+      "width": 346,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "完成读条 · 每人历练限时 20 分钟",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:9",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 425,
+      "width": 590,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:21",
+      "type": "text_shape",
+      "x": 210.5,
+      "y": 430.52850115299225,
+      "width": 217,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "主城养成与突破",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:22",
+      "type": "text_shape",
+      "x": 113,
+      "y": 477.94050163030624,
+      "width": 412,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "服丹／打坐 · 炼丹／坊市 · 传承／灵田",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:10",
+      "type": "composite_shape",
+      "x": 684,
+      "y": 425,
+      "width": 800,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#edf6f3",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:23",
+      "type": "text_shape",
+      "x": 1022,
+      "y": 430.52850115299225,
+      "width": 124,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "成功结算",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:24",
+      "type": "text_shape",
+      "x": 843.5,
+      "y": 477.94050163030624,
+      "width": 481,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "背包入仓 · 心得转修为 · 法宝与传承收益带回",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:11",
+      "type": "composite_shape",
+      "x": 1584,
+      "y": 425,
+      "width": 1206,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#b75a50",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#fcf0ec",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:25",
+      "type": "text_shape",
+      "x": 2125,
+      "y": 430.52850115299225,
+      "width": 124,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "失败结算",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#b75a50",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:26",
+      "type": "text_shape",
+      "x": 1876.5,
+      "y": 477.94050163030624,
+      "width": 621,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "丢失普通背包、佩戴法宝、本局心得；储物戒和已存修为保留",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:8",
+      "type": "connector",
+      "x": 1084,
+      "y": 350,
+      "width": 1411,
+      "height": 75,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 2495,
+            "y": 350
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1084,
+            "y": 425
+          },
+          "arrow_style": "none"
+        },
+        "shape": "right_angled_polyline",
+        "turning_points": [
+          {
+            "x": 1411,
+            "y": 39
+          },
+          {
+            "x": 0,
+            "y": 39
+          }
+        ],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:8",
+      "type": "svg",
+      "x": 1074.5,
+      "y": 410.5,
+      "width": 19,
+      "height": 17,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"1074.5 410.5 19 17\" width=\"19\" height=\"17\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"1084,425 1077,413 1091,413\" fill=\"#137D79\" /></svg>"
+      }
+    },
+    {
+      "id": "a001:27",
+      "type": "text_shape",
+      "x": 2080,
+      "y": 347.94050163030624,
+      "width": 98,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "准备撤离",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:28",
+      "type": "text_shape",
+      "x": 2420,
+      "y": 353.94050163030624,
+      "width": 98,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "撤离成功",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:9",
+      "type": "connector",
+      "x": 1599,
+      "y": 350,
+      "width": 588,
+      "height": 75,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#b75a50",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1599,
+            "y": 350
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 2187,
+            "y": 425
+          },
+          "arrow_style": "none"
+        },
+        "shape": "right_angled_polyline",
+        "turning_points": [
+          {
+            "x": 0,
+            "y": 49
+          },
+          {
+            "x": 588,
+            "y": 49
+          }
+        ],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:9",
+      "type": "svg",
+      "x": 2177.5,
+      "y": 410.5,
+      "width": 19,
+      "height": 17,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"2177.5 410.5 19 17\" width=\"19\" height=\"17\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"2187,425 2180,413 2194,413\" fill=\"#B75A50\" /></svg>"
+      }
+    },
+    {
+      "id": "a001:29",
+      "type": "text_shape",
+      "x": 1618,
+      "y": 363.94050163030624,
+      "width": 122,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "陨落／困死",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#b75a50",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:10",
+      "type": "connector",
+      "x": 614,
+      "y": 477,
+      "width": 70,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 684,
+            "y": 477
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 614,
+            "y": 477
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:10",
+      "type": "svg",
+      "x": 611.5,
+      "y": 467.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"611.5 467.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"614,477 626,470 626,484\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "c001:11",
+      "type": "connector",
+      "x": 219,
+      "y": 350,
+      "width": 100,
+      "height": 75,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 319,
+            "y": 425
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 219,
+            "y": 350
+          },
+          "arrow_style": "none"
+        },
+        "shape": "right_angled_polyline",
+        "turning_points": [
+          {
+            "x": 100,
+            "y": 38
+          },
+          {
+            "x": 0,
+            "y": 38
+          }
+        ],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:11",
+      "type": "svg",
+      "x": 209.5,
+      "y": 347.5,
+      "width": 19,
+      "height": 17,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"209.5 347.5 19 17\" width=\"19\" height=\"17\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"219,350 212,362 226,362\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "c001:12",
+      "type": "connector",
+      "x": 319,
+      "y": 530,
+      "width": 1868,
+      "height": 45,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 2187,
+            "y": 530
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 319,
+            "y": 530
+          },
+          "arrow_style": "none"
+        },
+        "shape": "right_angled_polyline",
+        "turning_points": [
+          {
+            "x": 1868,
+            "y": 45
+          },
+          {
+            "x": 0,
+            "y": 45
+          }
+        ],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:12",
+      "type": "svg",
+      "x": 309.5,
+      "y": 527.5,
+      "width": 19,
+      "height": 17,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"309.5 527.5 19 17\" width=\"19\" height=\"17\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"319,530 312,542 326,542\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "a001:30",
+      "type": "text_shape",
+      "x": 874,
+      "y": 536.5875001549721,
+      "width": 626,
+      "height": 36.19999980926514,
+      "text": {
+        "text": "失败仍保留传承熟练；传承材料／碎片按规则保留部分",
+        "font_weight": "regular",
+        "font_size": 25,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:12",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 631,
+      "width": 44,
+      "height": 44,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#3266af",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:31",
+      "type": "text_shape",
+      "x": 38.5,
+      "y": 634.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "1",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:32",
+      "type": "text_shape",
+      "x": 84,
+      "y": 622.6460013389587,
+      "width": 312,
+      "height": 52.12799835205078,
+      "text": {
+        "text": "境界修炼与突破",
+        "font_weight": "bold",
+        "font_size": 36,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:13",
+      "type": "connector",
+      "x": 24,
+      "y": 689,
+      "width": 880,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 24,
+            "y": 689
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 904,
+            "y": 689
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "o001:13",
+      "type": "composite_shape",
+      "x": 984,
+      "y": 631,
+      "width": 44,
+      "height": 44,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#137d79",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:33",
+      "type": "text_shape",
+      "x": 998.5,
+      "y": 634.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "2",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:34",
+      "type": "text_shape",
+      "x": 1044,
+      "y": 622.6460013389587,
+      "width": 356,
+      "height": 52.12799835205078,
+      "text": {
+        "text": "星球、探索与战斗",
+        "font_weight": "bold",
+        "font_size": 36,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:14",
+      "type": "connector",
+      "x": 984,
+      "y": 689,
+      "width": 880,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 984,
+            "y": 689
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1864,
+            "y": 689
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "o001:14",
+      "type": "composite_shape",
+      "x": 1944,
+      "y": 631,
+      "width": 44,
+      "height": 44,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#7551aa",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:35",
+      "type": "text_shape",
+      "x": 1958.5,
+      "y": 634.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "3",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:36",
+      "type": "text_shape",
+      "x": 2004,
+      "y": 622.6460013389587,
+      "width": 488,
+      "height": 52.12799835205078,
+      "text": {
+        "text": "上古传承：第二条成长线",
+        "font_weight": "bold",
+        "font_size": 36,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:15",
+      "type": "connector",
+      "x": 1944,
+      "y": 689,
+      "width": 880,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#7551aa",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1944,
+            "y": 689
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 2824,
+            "y": 689
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "o001:15",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 710,
+      "width": 185,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:37",
+      "type": "text_shape",
+      "x": 92.5,
+      "y": 714.7640001177788,
+      "width": 48,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "炼气",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:16",
+      "type": "connector",
+      "x": 209,
+      "y": 734,
+      "width": 30,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 209,
+            "y": 734
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 239,
+            "y": 734
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:13",
+      "type": "svg",
+      "x": 224.5,
+      "y": 724.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"224.5 724.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"239,734 227,727 227,741\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:16",
+      "type": "composite_shape",
+      "x": 244,
+      "y": 710,
+      "width": 185,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:38",
+      "type": "text_shape",
+      "x": 312.5,
+      "y": 714.7640001177788,
+      "width": 48,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "筑基",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:17",
+      "type": "connector",
+      "x": 429,
+      "y": 734,
+      "width": 30,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 429,
+            "y": 734
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 459,
+            "y": 734
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:14",
+      "type": "svg",
+      "x": 444.5,
+      "y": 724.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"444.5 724.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"459,734 447,727 447,741\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:17",
+      "type": "composite_shape",
+      "x": 464,
+      "y": 710,
+      "width": 185,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:39",
+      "type": "text_shape",
+      "x": 532.5,
+      "y": 714.7640001177788,
+      "width": 48,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "结丹",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:18",
+      "type": "connector",
+      "x": 649,
+      "y": 734,
+      "width": 30,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 649,
+            "y": 734
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 679,
+            "y": 734
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:15",
+      "type": "svg",
+      "x": 664.5,
+      "y": 724.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"664.5 724.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"679,734 667,727 667,741\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:18",
+      "type": "composite_shape",
+      "x": 684,
+      "y": 710,
+      "width": 185,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:40",
+      "type": "text_shape",
+      "x": 752.5,
+      "y": 714.7640001177788,
+      "width": 48,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "元婴",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:19",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 798,
+      "width": 185,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:41",
+      "type": "text_shape",
+      "x": 92.5,
+      "y": 802.7640001177788,
+      "width": 48,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "化神",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:19",
+      "type": "connector",
+      "x": 209,
+      "y": 822,
+      "width": 30,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 209,
+            "y": 822
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 239,
+            "y": 822
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:16",
+      "type": "svg",
+      "x": 224.5,
+      "y": 812.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"224.5 812.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"239,822 227,815 227,829\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:20",
+      "type": "composite_shape",
+      "x": 244,
+      "y": 798,
+      "width": 185,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:42",
+      "type": "text_shape",
+      "x": 312.5,
+      "y": 802.7640001177788,
+      "width": 48,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "炼虚",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:20",
+      "type": "connector",
+      "x": 429,
+      "y": 822,
+      "width": 30,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 429,
+            "y": 822
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 459,
+            "y": 822
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:17",
+      "type": "svg",
+      "x": 444.5,
+      "y": 812.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"444.5 812.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"459,822 447,815 447,829\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:21",
+      "type": "composite_shape",
+      "x": 464,
+      "y": 798,
+      "width": 185,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:43",
+      "type": "text_shape",
+      "x": 532.5,
+      "y": 802.7640001177788,
+      "width": 48,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "合体",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:21",
+      "type": "connector",
+      "x": 649,
+      "y": 822,
+      "width": 30,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 649,
+            "y": 822
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 679,
+            "y": 822
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:18",
+      "type": "svg",
+      "x": 664.5,
+      "y": 812.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"664.5 812.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"679,822 667,815 667,829\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:22",
+      "type": "composite_shape",
+      "x": 684,
+      "y": 798,
+      "width": 185,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:44",
+      "type": "text_shape",
+      "x": 752.5,
+      "y": 802.7640001177788,
+      "width": 48,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "大乘",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:22",
+      "type": "connector",
+      "x": 116,
+      "y": 758,
+      "width": 660,
+      "height": 40,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 776,
+            "y": 758
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 116,
+            "y": 798
+          },
+          "arrow_style": "none"
+        },
+        "shape": "right_angled_polyline",
+        "turning_points": [
+          {
+            "x": 660,
+            "y": 28
+          },
+          {
+            "x": 0,
+            "y": 28
+          }
+        ],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:19",
+      "type": "svg",
+      "x": 106.5,
+      "y": 783.5,
+      "width": 19,
+      "height": 17,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"106.5 783.5 19 17\" width=\"19\" height=\"17\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"116,798 109,786 123,786\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "a001:45",
+      "type": "text_shape",
+      "x": 24,
+      "y": 894.705001115799,
+      "width": 151,
+      "height": 43.439998626708984,
+      "text": {
+        "text": "修为来源",
+        "font_weight": "bold",
+        "font_size": 30,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:46",
+      "type": "text_shape",
+      "x": 24,
+      "y": 945.2345006167889,
+      "width": 436,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "服用本境修为丹 → 直接增长并保存",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:47",
+      "type": "text_shape",
+      "x": 24,
+      "y": 987.2345006167889,
+      "width": 408,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "主城打坐／离线闭关 → 积累修为",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:48",
+      "type": "text_shape",
+      "x": 24,
+      "y": 1029.2345006167889,
+      "width": 505,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "历练杀怪 → 攒心得 → 成功撤离才转修为",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:23",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 1100,
+      "width": 880,
+      "height": 184,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#edf2fb",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:49",
+      "type": "text_shape",
+      "x": 48,
+      "y": 1106.8815010786057,
+      "width": 503,
+      "height": 41.99199867248535,
+      "text": {
+        "text": "到瓶颈 + 对应破境丹 + 布阵灵石",
+        "font_weight": "bold",
+        "font_size": 29,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:23",
+      "type": "connector",
+      "x": 460,
+      "y": 1162,
+      "width": 0,
+      "height": 36,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 460,
+            "y": 1162
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 460,
+            "y": 1198
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:20",
+      "type": "svg",
+      "x": 450.5,
+      "y": 1183.5,
+      "width": 19,
+      "height": 17,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"450.5 1183.5 19 17\" width=\"19\" height=\"17\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"460,1198 453,1186 467,1186\" fill=\"#3266AF\" /></svg>"
+      }
+    },
+    {
+      "id": "a001:50",
+      "type": "text_shape",
+      "x": 313,
+      "y": 1197.5285011529922,
+      "width": 294,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "抵挡雷劫 → 成功突破",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:51",
+      "type": "text_shape",
+      "x": 48,
+      "y": 1238.587500154972,
+      "width": 496,
+      "height": 36.19999980926514,
+      "text": {
+        "text": "主城或历练中可渡劫；完美抵挡有修为奖励",
+        "font_weight": "regular",
+        "font_size": 25,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:52",
+      "type": "text_shape",
+      "x": 24,
+      "y": 1303.2345006167889,
+      "width": 536,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "成功：消耗破境丹、升境界、结转溢出修为",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:53",
+      "type": "text_shape",
+      "x": 24,
+      "y": 1347.2345006167889,
+      "width": 536,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "失败：扣部分修为，丹保留，布阵灵石不退",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:54",
+      "type": "text_shape",
+      "x": 24,
+      "y": 1391.2345006167889,
+      "width": 536,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "成长反馈：战力、遁速、神识、星球和灵田",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:55",
+      "type": "text_shape",
+      "x": 24,
+      "y": 1435.2345006167889,
+      "width": 592,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "大乘后继续成长；闭关不自动突破，溢出修为有限结转",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:24",
+      "type": "composite_shape",
+      "x": 994,
+      "y": 724,
+      "width": 52,
+      "height": 52,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#137d79",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "o001:25",
+      "type": "composite_shape",
+      "x": 978,
+      "y": 739,
+      "width": 84,
+      "height": 22,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color_type": 0,
+        "theme_fill_color_code": 0
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:56",
+      "type": "text_shape",
+      "x": 1085,
+      "y": 706.705001115799,
+      "width": 151,
+      "height": 43.439998626708984,
+      "text": {
+        "text": "木兰草原",
+        "font_weight": "bold",
+        "font_size": 30,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:57",
+      "type": "text_shape",
+      "x": 1085,
+      "y": 751.4110001921654,
+      "width": 339,
+      "height": 37.64799976348877,
+      "text": {
+        "text": "炼气可达 · 五区域开放世界",
+        "font_weight": "regular",
+        "font_size": 26,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:26",
+      "type": "composite_shape",
+      "x": 994,
+      "y": 824,
+      "width": 52,
+      "height": 52,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#ad7523",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "o001:27",
+      "type": "composite_shape",
+      "x": 978,
+      "y": 839,
+      "width": 84,
+      "height": 22,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#ad7523",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color_type": 0,
+        "theme_fill_color_code": 0
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:58",
+      "type": "text_shape",
+      "x": 1085,
+      "y": 806.705001115799,
+      "width": 151,
+      "height": 43.439998626708984,
+      "text": {
+        "text": "沙海古墟",
+        "font_weight": "bold",
+        "font_size": 30,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:59",
+      "type": "text_shape",
+      "x": 1085,
+      "y": 851.4110001921654,
+      "width": 312,
+      "height": 37.64799976348877,
+      "text": {
+        "text": "结丹可达 · 同套修仙历练",
+        "font_weight": "regular",
+        "font_size": 26,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:28",
+      "type": "composite_shape",
+      "x": 994,
+      "y": 924,
+      "width": 52,
+      "height": 52,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#7551aa",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "o001:29",
+      "type": "composite_shape",
+      "x": 978,
+      "y": 939,
+      "width": 84,
+      "height": 22,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#7551aa",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color_type": 0,
+        "theme_fill_color_code": 0
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:60",
+      "type": "text_shape",
+      "x": 1085,
+      "y": 906.705001115799,
+      "width": 151,
+      "height": 43.439998626708984,
+      "text": {
+        "text": "天工秘所",
+        "font_weight": "bold",
+        "font_size": 30,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:61",
+      "type": "text_shape",
+      "x": 1085,
+      "y": 951.4110001921654,
+      "width": 312,
+      "height": 37.64799976348877,
+      "text": {
+        "text": "元婴可达 · 同套修仙历练",
+        "font_weight": "regular",
+        "font_size": 26,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:30",
+      "type": "composite_shape",
+      "x": 994,
+      "y": 1024,
+      "width": 52,
+      "height": 52,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#3266af",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "o001:31",
+      "type": "composite_shape",
+      "x": 978,
+      "y": 1039,
+      "width": 84,
+      "height": 22,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color_type": 0,
+        "theme_fill_color_code": 0
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:62",
+      "type": "text_shape",
+      "x": 1085,
+      "y": 1006.705001115799,
+      "width": 114,
+      "height": 43.439998626708984,
+      "text": {
+        "text": "试剑台",
+        "font_weight": "bold",
+        "font_size": 30,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:63",
+      "type": "text_shape",
+      "x": 1085,
+      "y": 1051.4110001921654,
+      "width": 339,
+      "height": 37.64799976348877,
+      "text": {
+        "text": "化神可达 · 原大厅战斗演练",
+        "font_weight": "regular",
+        "font_size": 26,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:24",
+      "type": "connector",
+      "x": 1020,
+      "y": 1080,
+      "width": 0,
+      "height": 18,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#137d79",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1020,
+            "y": 1080
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1020,
+            "y": 1098
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "a001:64",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1115.8815010786057,
+      "width": 657,
+      "height": 41.99199867248535,
+      "text": {
+        "text": "木兰大世界 · 随区域深入提高风险与收益",
+        "font_weight": "bold",
+        "font_size": 29,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:65",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1166.4110001921654,
+      "width": 565,
+      "height": 37.64799976348877,
+      "text": {
+        "text": "草原 → 黄枫谷 → 血色禁地 → 云梦山 → 坠魔谷",
+        "font_weight": "regular",
+        "font_size": 26,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:66",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1209.4110001921654,
+      "width": 565,
+      "height": 37.64799976348877,
+      "text": {
+        "text": "炼气／筑基 → 结丹 → 元婴 → 化神 → 炼虚以上",
+        "font_weight": "regular",
+        "font_size": 26,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:67",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1252.4110001921654,
+      "width": 570,
+      "height": 37.64799976348877,
+      "text": {
+        "text": "神识：被动探明 + 主动扫描搜点、敌人与撤离点",
+        "font_weight": "regular",
+        "font_size": 26,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:68",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1314.705001115799,
+      "width": 151,
+      "height": 43.439998626708984,
+      "text": {
+        "text": "撤离选择",
+        "font_weight": "bold",
+        "font_size": 30,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#137d79",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:69",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1365.2345006167889,
+      "width": 536,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "古传送阵／灵石阵／镇守阵／裂隙／破界符",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:70",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1409.2345006167889,
+      "width": 480,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "传送阵按房间时间轮换；裂隙周期开放",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:71",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1453.2345006167889,
+      "width": 536,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "三位主修：镇岳体修／苍鸿剑修／霜华冰修",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:72",
+      "type": "text_shape",
+      "x": 984,
+      "y": 1497.2345006167889,
+      "width": 564,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "主修自带四技能，觉醒看觉醒槽；数值随境界",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:32",
+      "type": "composite_shape",
+      "x": 1944,
+      "y": 714,
+      "width": 240,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#f0eaf8",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:73",
+      "type": "text_shape",
+      "x": 2011,
+      "y": 718.7640001177788,
+      "width": 106,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "48 枚图鉴",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:33",
+      "type": "composite_shape",
+      "x": 2204,
+      "y": 714,
+      "width": 560,
+      "height": 48,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#f0eaf8",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect2"
+      }
+    },
+    {
+      "id": "a001:74",
+      "type": "text_shape",
+      "x": 2388,
+      "y": 718.7640001177788,
+      "width": 192,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "当前仅化龙可战斗",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:34",
+      "type": "composite_shape",
+      "x": 1946,
+      "y": 782,
+      "width": 46,
+      "height": 46,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#7551aa",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:75",
+      "type": "text_shape",
+      "x": 1961.5,
+      "y": 786.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "1",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:25",
+      "type": "connector",
+      "x": 1969,
+      "y": 832,
+      "width": 0,
+      "height": 83,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#c7b2dd",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1969,
+            "y": 832
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1969,
+            "y": 915
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "a001:76",
+      "type": "text_shape",
+      "x": 2019,
+      "y": 778.5285011529922,
+      "width": 80,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "获取",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:77",
+      "type": "text_shape",
+      "x": 2019,
+      "y": 830.5875001549721,
+      "width": 418,
+      "height": 36.19999980926514,
+      "text": {
+        "text": "历练得兽骨、灵晶、古魂与同阶碎片",
+        "font_weight": "regular",
+        "font_size": 25,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:35",
+      "type": "composite_shape",
+      "x": 1946,
+      "y": 917,
+      "width": 46,
+      "height": 46,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#7551aa",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:78",
+      "type": "text_shape",
+      "x": 1961.5,
+      "y": 921.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "2",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:26",
+      "type": "connector",
+      "x": 1969,
+      "y": 967,
+      "width": 0,
+      "height": 83,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#c7b2dd",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1969,
+            "y": 967
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1969,
+            "y": 1050
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "a001:79",
+      "type": "text_shape",
+      "x": 2019,
+      "y": 913.5285011529922,
+      "width": 194,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "启灵／炼化",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:80",
+      "type": "text_shape",
+      "x": 2019,
+      "y": 965.5875001549721,
+      "width": 496,
+      "height": 36.19999980926514,
+      "text": {
+        "text": "抽取或碎片定向合成；同阶五份融合高一阶",
+        "font_weight": "regular",
+        "font_size": 25,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:36",
+      "type": "composite_shape",
+      "x": 1946,
+      "y": 1052,
+      "width": 46,
+      "height": 46,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#7551aa",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:81",
+      "type": "text_shape",
+      "x": 1961.5,
+      "y": 1056.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "3",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:27",
+      "type": "connector",
+      "x": 1969,
+      "y": 1102,
+      "width": 0,
+      "height": 83,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#c7b2dd",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1969,
+            "y": 1102
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1969,
+            "y": 1185
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "a001:82",
+      "type": "text_shape",
+      "x": 2019,
+      "y": 1048.5285011529922,
+      "width": 194,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "装配与使用",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:83",
+      "type": "text_shape",
+      "x": 2019,
+      "y": 1100.587500154972,
+      "width": 444,
+      "height": 36.19999980926514,
+      "text": {
+        "text": "成功激活消耗一份，临时替换四个技能",
+        "font_weight": "regular",
+        "font_size": 25,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:37",
+      "type": "composite_shape",
+      "x": 1946,
+      "y": 1187,
+      "width": 46,
+      "height": 46,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#7551aa",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:84",
+      "type": "text_shape",
+      "x": 1961.5,
+      "y": 1191.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "4",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:85",
+      "type": "text_shape",
+      "x": 2019,
+      "y": 1183.5285011529922,
+      "width": 194,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "熟练与觉醒",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:86",
+      "type": "text_shape",
+      "x": 2019,
+      "y": 1235.587500154972,
+      "width": 470,
+      "height": 36.19999980926514,
+      "text": {
+        "text": "使用中杀怪得熟练；重复获取觉醒技能槽",
+        "font_weight": "regular",
+        "font_size": 25,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:87",
+      "type": "text_shape",
+      "x": 1944,
+      "y": 1355.8815010786057,
+      "width": 696,
+      "height": 41.99199867248535,
+      "text": {
+        "text": "化龙：基础 15 秒 → 结束后虚弱 → 冷却恢复",
+        "font_weight": "bold",
+        "font_size": 29,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#7551aa",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:88",
+      "type": "text_shape",
+      "x": 1944,
+      "y": 1408.2345006167889,
+      "width": 527,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "熟练 Lv1／3／6／10 解锁四招，最高 Lv30",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:89",
+      "type": "text_shape",
+      "x": 1944,
+      "y": 1452.2345006167889,
+      "width": 564,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "重复获取：增加份数，并依序觉醒一个技能槽",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:90",
+      "type": "text_shape",
+      "x": 1944,
+      "y": 1496.2345006167889,
+      "width": 536,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "经验全保留；失败时材料／碎片保留约一半",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:38",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 1611,
+      "width": 44,
+      "height": 44,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#ad7523",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:91",
+      "type": "text_shape",
+      "x": 38.5,
+      "y": 1614.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "4",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:92",
+      "type": "text_shape",
+      "x": 84,
+      "y": 1602.6460013389587,
+      "width": 444,
+      "height": 52.12799835205078,
+      "text": {
+        "text": "资源、法宝与灵田闭环",
+        "font_weight": "bold",
+        "font_size": 36,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:28",
+      "type": "connector",
+      "x": 24,
+      "y": 1669,
+      "width": 1370,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#ad7523",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 24,
+            "y": 1669
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 1394,
+            "y": 1669
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "o001:39",
+      "type": "composite_shape",
+      "x": 1484,
+      "y": 1611,
+      "width": 44,
+      "height": 44,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#3266af",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:93",
+      "type": "text_shape",
+      "x": 1498.5,
+      "y": 1614.7640001177788,
+      "width": 15,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "5",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:94",
+      "type": "text_shape",
+      "x": 1544,
+      "y": 1602.6460013389587,
+      "width": 444,
+      "height": 52.12799835205078,
+      "text": {
+        "text": "切磋、联机与战斗体验",
+        "font_weight": "bold",
+        "font_size": 36,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:29",
+      "type": "connector",
+      "x": 1484,
+      "y": 1669,
+      "width": 1340,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#3266af",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 1484,
+            "y": 1669
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 2824,
+            "y": 1669
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "o001:40",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 1705,
+      "width": 390,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#ad7523",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#fbf4e7",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:95",
+      "type": "text_shape",
+      "x": 79.5,
+      "y": 1710.5285011529922,
+      "width": 279,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "历练搜集／灵田收获",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:96",
+      "type": "text_shape",
+      "x": 54,
+      "y": 1757.9405016303062,
+      "width": 330,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "丹药 · 法宝 · 灵草灵果 · 灵材",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:30",
+      "type": "connector",
+      "x": 414,
+      "y": 1757,
+      "width": 60,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#ad7523",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 414,
+            "y": 1757
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 474,
+            "y": 1757
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:21",
+      "type": "svg",
+      "x": 459.5,
+      "y": 1747.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"459.5 1747.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"474,1757 462,1750 462,1764\" fill=\"#AD7523\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:41",
+      "type": "composite_shape",
+      "x": 474,
+      "y": 1705,
+      "width": 390,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#ad7523",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#fbf4e7",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:97",
+      "type": "text_shape",
+      "x": 591.5,
+      "y": 1710.5285011529922,
+      "width": 155,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "储物与选择",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:98",
+      "type": "text_shape",
+      "x": 527,
+      "y": 1757.9405016303062,
+      "width": 284,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "服用 · 佩戴 · 炼丹 · 出售",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:31",
+      "type": "connector",
+      "x": 864,
+      "y": 1757,
+      "width": 60,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "medium",
+        "border_color": "#ad7523",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 864,
+            "y": 1757
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 924,
+            "y": 1757
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "d001:22",
+      "type": "svg",
+      "x": 909.5,
+      "y": 1747.5,
+      "width": 17,
+      "height": 19,
+      "style": {
+        "border_style": "none"
+      },
+      "svg": {
+        "svg_code": "<svg viewBox=\"909.5 1747.5 17 19\" width=\"17\" height=\"19\" xmlns=\"http://www.w3.org/2000/svg\"><polygon points=\"924,1757 912,1750 912,1764\" fill=\"#AD7523\" /></svg>"
+      }
+    },
+    {
+      "id": "o001:42",
+      "type": "composite_shape",
+      "x": 924,
+      "y": 1705,
+      "width": 470,
+      "height": 105,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#ad7523",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#fbf4e7",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:99",
+      "type": "text_shape",
+      "x": 1050.5,
+      "y": 1710.5285011529922,
+      "width": 217,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "投入下一次成长",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:100",
+      "type": "text_shape",
+      "x": 994,
+      "y": 1757.9405016303062,
+      "width": 330,
+      "height": 33.30399799346924,
+      "text": {
+        "text": "修为 · 法宝被动 · 补给 · 渡劫",
+        "font_weight": "regular",
+        "font_size": 23,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:101",
+      "type": "text_shape",
+      "x": 24,
+      "y": 1838.2345006167889,
+      "width": 789,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "法宝最多三件：攻／守／识／养被动；储物戒用于保住珍贵物品",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:102",
+      "type": "text_shape",
+      "x": 24,
+      "y": 1882.2345006167889,
+      "width": 761,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "坊市买补给、卖资源、扩储物戒；灵草灵果 + 灵石可炼修为丹",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:103",
+      "type": "text_shape",
+      "x": 24,
+      "y": 1926.2345006167889,
+      "width": 704,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "破境碎片合破境丹；低阶丹可买，高阶资源靠历练与合成",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:104",
+      "type": "text_shape",
+      "x": 24,
+      "y": 2004.705001115799,
+      "width": 786,
+      "height": 43.439998626708984,
+      "text": {
+        "text": "灵田：选种 → 播种 → 真实时间生长 → 收获入仓",
+        "font_weight": "bold",
+        "font_size": 30,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:105",
+      "type": "text_shape",
+      "x": 24,
+      "y": 2057.234500616789,
+      "width": 636,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "六块田，每块 4×4 格；随境界解锁，下线继续生长",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:106",
+      "type": "text_shape",
+      "x": 1484,
+      "y": 1711.5285011529922,
+      "width": 668,
+      "height": 44.88799858093262,
+      "text": {
+        "text": "上擂台 → 最多等真人 10 秒 → 开始切磋",
+        "font_weight": "bold",
+        "font_size": 31,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#3266af",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:107",
+      "type": "text_shape",
+      "x": 1484,
+      "y": 1762.0580010414124,
+      "width": 521,
+      "height": 40.54399871826172,
+      "text": {
+        "text": "未匹配到真人 → 同境界、同等级 AI 陪练",
+        "font_weight": "regular",
+        "font_size": 28,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:108",
+      "type": "text_shape",
+      "x": 1484,
+      "y": 1833.2345006167889,
+      "width": 552,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "对决最长 90 秒，按气血／超时／出界判胜负",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:109",
+      "type": "text_shape",
+      "x": 1484,
+      "y": 1877.2345006167889,
+      "width": 592,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "气血点数与伤害封顶，控制修为差距带来的碾压",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:110",
+      "type": "text_shape",
+      "x": 1484,
+      "y": 1921.2345006167889,
+      "width": 540,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "真人联机为局域网能力；网页版擂台使用 AI",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:111",
+      "type": "text_shape",
+      "x": 1484,
+      "y": 1965.2345006167889,
+      "width": 564,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "连段／派生／闪避／护体／追击／技能／觉醒",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:112",
+      "type": "text_shape",
+      "x": 1484,
+      "y": 2009.2345006167889,
+      "width": 620,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "神识、御空与境界表现，让探索与战斗随成长变化",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "o001:43",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 2186,
+      "width": 44,
+      "height": 44,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_style": "none",
+        "fill_opacity": 100,
+        "fill_color": "#ad7523",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "ellipse"
+      }
+    },
+    {
+      "id": "a001:113",
+      "type": "text_shape",
+      "x": 34,
+      "y": 2189.764000117779,
+      "width": 24,
+      "height": 34.751999855041504,
+      "text": {
+        "text": "◇",
+        "font_weight": "bold",
+        "font_size": 24,
+        "horizontal_align": "center",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ffffff",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:114",
+      "type": "text_shape",
+      "x": 84,
+      "y": 2177.6460013389587,
+      "width": 1059,
+      "height": 52.12799835205078,
+      "text": {
+        "text": "规划保留：沿用原图方向，以下尚未接入当前完整流程",
+        "font_weight": "bold",
+        "font_size": 36,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "c001:32",
+      "type": "connector",
+      "x": 24,
+      "y": 2244,
+      "width": 2800,
+      "height": 0,
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#ad7523",
+        "border_color_type": 1,
+        "border_style": "solid"
+      },
+      "connector": {
+        "start": {
+          "position": {
+            "x": 24,
+            "y": 2244
+          },
+          "arrow_style": "none"
+        },
+        "end": {
+          "position": {
+            "x": 2824,
+            "y": 2244
+          },
+          "arrow_style": "none"
+        },
+        "shape": "straight",
+        "turning_points": [],
+        "caption_auto_direction": false,
+        "specified_coordinate": true
+      }
+    },
+    {
+      "id": "o001:44",
+      "type": "composite_shape",
+      "x": 24,
+      "y": 2270,
+      "width": 2800,
+      "height": 225,
+      "text": {
+        "text": "",
+        "font_weight": "regular",
+        "font_size": 14,
+        "horizontal_align": "center",
+        "vertical_align": "mid",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#1f2329",
+        "text_color_type": 0,
+        "text_background_color_type": 0,
+        "theme_text_color_code": -1,
+        "theme_text_background_color_code": -1
+      },
+      "style": {
+        "border_opacity": 100,
+        "border_width": "narrow",
+        "border_color": "#dcc18e",
+        "border_color_type": 1,
+        "border_style": "solid",
+        "fill_opacity": 100,
+        "fill_color": "#fbf3e4",
+        "fill_color_type": 1
+      },
+      "composite_shape": {
+        "type": "round_rect"
+      }
+    },
+    {
+      "id": "a001:115",
+      "type": "text_shape",
+      "x": 54,
+      "y": 2281.8815010786057,
+      "width": 181,
+      "height": 41.99199867248535,
+      "text": {
+        "text": "角色与能力",
+        "font_weight": "bold",
+        "font_size": 29,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:116",
+      "type": "text_shape",
+      "x": 970,
+      "y": 2281.8815010786057,
+      "width": 181,
+      "height": 41.99199867248535,
+      "text": {
+        "text": "资源与社交",
+        "font_weight": "bold",
+        "font_size": 29,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:117",
+      "type": "text_shape",
+      "x": 1900,
+      "y": 2281.8815010786057,
+      "width": 181,
+      "height": 41.99199867248535,
+      "text": {
+        "text": "解锁与扩展",
+        "font_weight": "bold",
+        "font_size": 29,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:118",
+      "type": "text_shape",
+      "x": 54,
+      "y": 2331.234500616789,
+      "width": 339,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "属性丹／灵宠、坐骑与增益",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:119",
+      "type": "text_shape",
+      "x": 54,
+      "y": 2374.234500616789,
+      "width": 339,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "传承换槽后继承原属性",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:120",
+      "type": "text_shape",
+      "x": 54,
+      "y": 2417.234500616789,
+      "width": 299,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "其余 47 枚传承战斗技能",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:121",
+      "type": "text_shape",
+      "x": 970,
+      "y": 2331.234500616789,
+      "width": 480,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "付费或货币解锁角色（当前免费切换）",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:122",
+      "type": "text_shape",
+      "x": 970,
+      "y": 2374.234500616789,
+      "width": 508,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "任务货币抽果／活动碎片觉醒／玩家交易",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:123",
+      "type": "text_shape",
+      "x": 970,
+      "y": 2417.234500616789,
+      "width": 227,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "传承专属觉醒副本",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:124",
+      "type": "text_shape",
+      "x": 1900,
+      "y": 2331.234500616789,
+      "width": 396,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "境界绑定传承阶位／元婴两条命",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:125",
+      "type": "text_shape",
+      "x": 1900,
+      "y": 2374.234500616789,
+      "width": 536,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "炼气一技→筑基二技→结丹四技的阶段门槛",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:126",
+      "type": "text_shape",
+      "x": 1900,
+      "y": 2417.234500616789,
+      "width": 368,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "实验秘境尚未接入默认主流程",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#203746",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:127",
+      "type": "text_shape",
+      "x": 24,
+      "y": 2528.587500154972,
+      "width": 912,
+      "height": 36.19999980926514,
+      "text": {
+        "text": "状态说明：当前实现依据本地源码核对；未在本次进行运行、真机或联机验收。",
+        "font_weight": "regular",
+        "font_size": 25,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:128",
+      "type": "text_shape",
+      "x": 24,
+      "y": 2588.116502225399,
+      "width": 491,
+      "height": 56.47199726104736,
+      "text": {
+        "text": "↓ 原始设计与后续规划",
+        "font_weight": "bold",
+        "font_size": 39,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#ad7523",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    },
+    {
+      "id": "a001:129",
+      "type": "text_shape",
+      "x": 24,
+      "y": 2648.234500616789,
+      "width": 1041,
+      "height": 39.095999240875244,
+      "text": {
+        "text": "保留原生节点与原图素材；含已落地内容，具体规则以本页上方「当前实现」为准。",
+        "font_weight": "regular",
+        "font_size": 27,
+        "horizontal_align": "left",
+        "vertical_align": "top",
+        "line_through": false,
+        "underline": false,
+        "italic": false,
+        "angle": 0,
+        "text_color": "#59707c",
+        "text_color_type": 1,
+        "text_background_color_type": 0,
+        "theme_text_background_color_code": -1
+      }
+    }
+  ]
+}

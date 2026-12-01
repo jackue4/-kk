@@ -1,0 +1,6 @@
+gh-pages 87f9ed1（底 ce2672d），2026-11-26。工作区整包导出（ce2672d 之后工作区只多了这次的改动），pck 32,821,948 字节。
+内容：星球飞行——主城浮在宇宙里（assets/sky/space_pano.jpg），四张图挂在主城上空做成星球（scripts/hub_planets.gd、shaders/planet*.gdshader）：
+木兰草原 炼气 / 沙海古墟 结丹 / 天工秘所 元婴 / 试剑台 化神，高度依次递增；遁程 = 高度上限卡在最近一颗去不了的星下面 60 米；
+飞近星球起云（scripts/sky_veil.gd + shaders/sky_veil.gdshader），云盖满 main.enter_from_sky 换图（一键匹配），落地云散；拱门不再进关只提示。
+沙海古墟门槛元婴 → 结丹（main.LEVEL_MIN_REALM、level_select、map_def._xiu 的 min_realm = 地面档）。入境载入字加描边。
+验证：check_all 168 个脚本 0 个载不进；--hub-shot --planet-test 桌面 / 兼容渲染器 / 无界面 Edge 网页版都是 16/16、0 SCRIPT ERROR。

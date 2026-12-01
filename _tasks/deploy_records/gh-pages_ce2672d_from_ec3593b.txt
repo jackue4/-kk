@@ -1,0 +1,4 @@
+gh-pages ce2672d（底 ec3593b），2026-11-26。工作区整包导出，提交里 index.html + index.pck（31,374,208 字节）；index.js 和线上逐字节相同。
+内容：刀光 / 对冲的地形破坏在木兰草原（老大世界）不生效的修复：cg_wave._blast、cg_clash._wreck 在刀光离地不太高时再炸正下方的地面；
+meadow_level.terrain_blast 对英雄不再要求结丹。另带 tsb_show 的 --tsb-realm。
+验证：check_load bad=0；开机 / 空战招式 / 擂台 0 报错；木兰草原、沙海古墟里走查蓄力刀光 0 报错并看了截图；无界面 Edge 木兰草原刀光 + 开机探针 0 SCRIPT ERROR。

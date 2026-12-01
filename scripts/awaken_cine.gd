@@ -57,6 +57,7 @@ var _sv: SubViewport
 var _scam: Camera3D
 var _marked: Array = []
 var _dbg_key := -1
+var _ui_hidden: Array = []    # 演出期间藏起来的界面：[节点, 原来 visible]（ui_hide / ui_restore）
 
 
 func _ready() -> void:
@@ -82,17 +83,86 @@ func _ready() -> void:
 	played += 1
 	dbg.clear()
 	_sil_setup()
+	_ui_hidden = ui_hide(get_tree())
 	Combat.slowmo(BUILD_SLOW, 0.55, 0.1)
 	_apply(0.0)
 
 
 func _exit_tree() -> void:
+	ui_restore(_ui_hidden)
 	if is_instance_valid(player) and player.cam != null:
 		player.cam.cine_k = 0.0
 	for vi: Variant in _marked:
 		if is_instance_valid(vi):
 			(vi as VisualInstance3D).layers &= ~SIL_BIT
 	_marked.clear()
+
+
+## 演出期间把界面藏掉（2026-11-26 化龙果实审查：近景和漫画冲击帧里技能栏 / 头像牌 / 准星 / 右上入口（hud）、触屏摇杆和按钮（touch）
+## 盖在人脸上，冲击帧还把它们描成一个个黑白圆圈）：hud、touch、level_ui、大厅底部的「一键服丹」（HallPills）。
+## 返回 [节点, 原来 visible] 的表，演完 ui_restore 还回去。神龙降世的镜头（dragon_cine.gd）也用这一套。
+## 两段演出叠着的时候（觉醒演出还在放开、神龙降世就开始了）按计数：最后一个放手的才把界面还回去（计数挂节点 meta）
+static func ui_hide(tree: SceneTree) -> Array:
+	var out: Array = []
+	var scene: Node = tree.current_scene if tree != null else null
+	if scene == null:
+		return out
+	var nodes: Array = []
+	for k: String in ["hud", "touch", "level_ui"]:
+		nodes.append(scene.get(k))
+	nodes.append(scene.get_node_or_null("HallPills"))
+	# 新图（木兰草原 / 沙海……ex_level.gd）自己的界面层（左上的统计字、右上的小地图，layer 4）
+	var pl: Variant = scene.get("player")
+	if pl is Node and is_instance_valid(pl) and (pl as Node).has_method("ex_level"):
+		var lv: Variant = (pl as Node).call("ex_level")
+		if lv is Node and is_instance_valid(lv):
+			for c: Node in (lv as Node).get_children():
+				if c is CanvasLayer and (c as CanvasLayer).layer == 4:
+					nodes.append(c)
+	# 关卡里的局内界面（raid_hud：右上的信息牌 / 小地图 / 背包按钮）
+	var lvl: Variant = scene.get("level")
+	if lvl is Node and is_instance_valid(lvl):
+		var rd: Variant = (lvl as Node).get("raid")
+		if rd is Node and is_instance_valid(rd):
+			nodes.append((rd as Node).get("hud"))
+	for n: Variant in nodes:
+		if n is Node and is_instance_valid(n) and hide_node(n as Node):
+			out.append([n, true])
+	return out
+
+
+static func ui_restore(hidden: Array) -> void:
+	for e: Array in hidden:
+		if is_instance_valid(e[0]):
+			show_node(e[0] as Node)
+	hidden.clear()
+
+
+## 按计数藏 / 还一个节点（有 visible 的：CanvasLayer / Control / Node3D）：第一个藏的记下原来的 visible，最后一个还的才还回去。
+## 返回 false = 这个节点没有 visible
+static func hide_node(nd: Node) -> bool:
+	if nd == null or nd.get("visible") == null:
+		return false
+	if nd.has_meta("cine_hide_n"):
+		nd.set_meta("cine_hide_n", int(nd.get_meta("cine_hide_n")) + 1)
+	else:
+		nd.set_meta("cine_hide_n", 1)
+		nd.set_meta("cine_hide_vis", bool(nd.get("visible")))
+		nd.set("visible", false)
+	return true
+
+
+static func show_node(nd: Node) -> void:
+	if nd == null or not nd.has_meta("cine_hide_n"):
+		return
+	var c := int(nd.get_meta("cine_hide_n")) - 1
+	if c > 0:
+		nd.set_meta("cine_hide_n", c)
+		return
+	var vis := bool(nd.get_meta("cine_hide_vis")) if nd.has_meta("cine_hide_vis") else true
+	nd.remove_meta("cine_hide_n")
+	nd.remove_meta("cine_hide_vis")
+	nd.set("visible", vis)
 
 
 ## 小视口用的环境：照搬场景现在的环境，只把背景换成透明的纯色（天空照旧拿来当环境光 / 反射）——
@@ -209,6 +279,8 @@ func _process(dt: float) -> void:
 				_sub = s
 				_frame_sfx(s)
 		2:
+			if _pt >= 0.42 and not _ui_hidden.is_empty():
+				ui_restore(_ui_hidden)      # 题字淡完、镜头往回混的时候界面回来
 			if _pt >= RELEASE:
 				_finish()
 				return
@@ -384,7 +456,7 @@ func _title_show(on: bool, vs: Vector2, inverted: bool, k: float) -> void:
 		_lab.visible = true
 	# 桌面写在右侧；触屏右下是一簇按键（进了漫画帧是一片黑圆），题字挪到左侧
 	var scene := get_tree().current_scene
-	var touch_on := scene != null and scene.get("touch") != null
+	var touch_on := scene != null and scene.get("touch") != null and _ui_hidden.is_empty()      # 触屏键演出期间藏了（ui_hide）：照样写在右侧
 	_lab.position = Vector2(vs.x * (0.21 if touch_on else 0.76) - float(fs) * 0.8, 0.0)
 	var ink := Color(0.04, 0.04, 0.05)
 	var paper := Color(1.0, 1.0, 1.0)

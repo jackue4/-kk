@@ -1158,7 +1158,9 @@ func _rules(dt: float) -> void:
 			player.global_position = _safe
 			player.velocity = Vector3.ZERO
 			if player.st != Player.St.GROUND:
-				player.force_ground()
+				if player.fruit != null:
+					player.fruit.call("end", "respawn")      # 2026-11-26 上古传承：掉进云渊送回崖边 = 结束传承但留冷却 / 虚弱（同主城掉出岛外）
+				player.force_ground(true)
 			_last = _safe
 			_last_phys = Vector2(_safe.x, _safe.z)
 			say("云渊之下是虚空 · 已送回崖边")

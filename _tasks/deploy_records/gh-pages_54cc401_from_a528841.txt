@@ -1,0 +1,10 @@
+gh-pages 54cc401（底 a528841），2026-11-30 晚，「水果技能专项」会话推（应「传承技-化龙专项」通知）。
+
+内容：驭龙镜头再拉远（dragon_rider.gd CAM_D 26→34、CAM_SIDE 4.8→6、CAM_FOV 54→58，加机位统计；tsb_show.gd frider 多一行「镜头」）。
+叠包：小工程（C:/Users/chenyahan/xian_mini_cam，只放这两个脚本）--export-pack 出 .gdc，`_tasks/web_mem/pck_patch.py` 以线上 a528841 的 pck 为底只换
+scripts/heroes/dragon_rider.gdc、scripts/tsb_show.gdc。换之前核对：线上这两项 md5 = 12ab791 那次上的版本（52efbfa2… / a0aec59a…），没顶掉别人的改动。
+index.html 只改 fileSizes 的 pck 大小。
+
+包：index.pck 44,551,896 字节，md5 9ddad75d0fc20b6e3791955ad04675bc（目录 C:/Users/chenyahan/xian_web_curl_ovl）。协议没变。
+验证：无界面 Edge 正式包 --touch，fruit,fawk,far,fcine,fawake2,fgulp,frider：25 PASS / 0 FAIL / 0 SCRIPT ERROR / 0 异常；
+frider 镜头 平均 31.2 米（想要 34.5，被拉近 175/537 帧，遮挡 143 / 道具 32）。

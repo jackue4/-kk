@@ -71,7 +71,7 @@ static func run(hub, role: String) -> void:
 	if legacy:
 		AirMelee.pvp_legacy = true
 		Remote.pvp_rules = false
-	if scen == "hero":
+	if scen == "hero" or scen == "ride" or scen == "fsum" or scen == "gulp":
 		# 2026-11-25 英雄技能对真人：先换英雄再配对（握手里带的是这时的英雄）
 		p.set_hero(_arg("--pvp-hero-%s=" % role, "yujian"))
 	# 2026-11-25 主干解耦：英雄档下 set_realm 也生效了（以前被吞掉、两边实际都是结丹）。两个窗口要给同一个 --pvp-realm，
@@ -102,6 +102,12 @@ static func run(hub, role: String) -> void:
 			p.mp_max(), p.st == Player.St.AIR, pup.global_position.distance_to(p.global_position)])
 	if scen == "hero":
 		await _hero(hub, role, pup)
+	elif scen == "ride":
+		await _ride(hub, role, pup)
+	elif scen == "fsum":
+		await _fsum(hub, role, pup)      # 2026-11-30 化龙三期 §四（工作者 S）：召出的飞龙打真人 / 被真人打
+	elif scen == "gulp":
+		await _gulp(hub, role, pup)      # 2026-11-30 化龙三期 §五（工作者 G）：驭龙神龙降世叼住真人 → 砸地；超时 / 掉线放开
 	elif scen == "clash":
 		await _clash(hub, role, pup)
 	elif scen == "clash2":
@@ -409,7 +415,6 @@ static func _hero(hub, role: String, pup: Node3D) -> void:
 				lost += hp_prev - p.melee.hp
 			if p.melee.hp < 60.0:
 				p.melee.hp = 100.0
-			hp_prev = p.melee.hp
 			if p.st != Player.St.AIR and not p.dead:
 				p.enter_air_combat()
 			p.mp = maxf(p.mp, 80.0)
@@ -500,3 +505,469 @@ static func _hero(hub, role: String, pup: Node3D) -> void:
 				await _shot(hub, "hero_%s_%d_%d" % [role, round_i, step])
 			mark = hits.size()
 	print("[pvp] a 结果：事件 %s；技能记录 %d 条" % [str(ev), (p.kit.get("log_lines") as Array).size()])
+
+
+## 2026-11-27 化龙二期 C 觉醒驭龙（--pvp-rules=ride）：a 吃化龙（满级满觉醒）→ 觉醒 → 变成神龙绕着飞、三段攻击 + 摆尾打 b → 觉醒收掉缩回人形；
+## b 不动，每 0.5 秒记一次 a 的木偶身上的神龙（有没有、多长、人身藏没藏、在不在缩）并拍图（_shots/preview/pvp_ride_b_*.jpg）
+static func _ride(hub, role: String, pup: Node3D) -> void:
+	var p: Player = hub.player
+	var duel = hub.duel
+	var is_a := role == "a"
+	await _until(hub, func() -> bool: return duel.phase == duel.Ph.FIGHT, 40.0)
+	p.enter_air_combat()
+	await _wait(hub, 1.0)
+	var t0 := _now()
+	if not is_a:
+		var seen := {"serp": 0, "len": 0.0, "hidden": 0, "n": 0, "shrink": 0}
+		var k := 0
+		var next := 0.0
+		var hp_prev: float = p.melee.hp
+		var lost := 0.0
+		while _now() - t0 < 24.0 and duel.phase == duel.Ph.FIGHT and is_instance_valid(pup):
+			await hub.get_tree().process_frame
+			duel.set("_t", 0.0)
+			if p.melee.hp < hp_prev:
+				lost += hp_prev - p.melee.hp
+			if p.melee.hp < 60.0:
+				p.melee.hp = 100.0
+			hp_prev = p.melee.hp
+			if p.st != Player.St.AIR and not p.dead:
+				p.enter_air_combat()
+			if _now() - t0 < next:
+				continue
+			next += 0.5
+			var sp: Variant = pup.get("_dr_serp")
+			var has := sp is Node3D and is_instance_valid(sp)
+			var ln := float((sp as Node3D).get("length_m")) if has else 0.0
+			var hid := not bool((pup.get("hero") as Node3D).visible)
+			seen["n"] = int(seen["n"]) + 1
+			if has:
+				seen["serp"] = int(seen["serp"]) + 1
+				seen["len"] = maxf(float(seen["len"]), ln)
+			if hid:
+				seen["hidden"] = int(seen["hidden"]) + 1
+			if bool(pup.get("_dr_shrink")):
+				seen["shrink"] = int(seen["shrink"]) + 1
+			print("[pvp] b %.1f 秒：对面的神龙 %s 长 %.1f 人身藏 %s 缩 %s 状态位 %d" % [_now() - t0, str(has), ln, str(hid), str(pup.get("_dr_shrink")), int(pup.get("flags"))])
+			if has and k < 24:
+				# 镜头转向对面那条龙（拍得到）
+				var hc: Vector3 = (sp as Node3D).call("body_point", 0.3)
+				var d := hc - p.center()
+				hub.cam.yaw = atan2(-d.x, -d.z)
+				hub.cam.pitch = clampf(atan2(d.y, maxf(Vector2(d.x, d.z).length(), 1.0)) - 0.15, -1.2, 0.9)
+				if DisplayServer.get_name() != "headless":
+					await RenderingServer.frame_post_draw
+					var img: Image = hub.get_viewport().get_texture().get_image()
+					if img != null:
+						img.save_jpg(ProjectSettings.globalize_path("res://_shots/preview/pvp_ride_b_%02d.jpg" % k), 0.86)
+				k += 1
+		var ok := int(seen["serp"]) >= 6 and float(seen["len"]) > 20.0 and int(seen["hidden"]) >= 6 and int(seen["shrink"]) >= 1
+		print("[pvp] b RESULT 驭龙远端 %s：看到神龙 %d / %d 次 最长 %.1f 米 人身藏 %d 次 缩回 %d 次 · 挨了 %.0f 血" % ["PASS" if ok else "FAIL", int(seen["serp"]), int(seen["n"]),
+				float(seen["len"]), int(seen["hidden"]), int(seen["shrink"]), lost])
+		return
+	# a：吃化龙 → 觉醒驭龙
+	var store: GDScript = load("res://scripts/inherit/inherit_store.gd")
+	store.call("grant", "hualong", 1, 0, true)
+	var e: Dictionary = ((store.call("data") as Dictionary)["owned"] as Dictionary)["hualong"]
+	e["lv"] = 30
+	e["aw"] = 4
+	(store.call("data") as Dictionary)["bound"] = "hualong"
+	(store.call("data") as Dictionary)["eq"] = "hualong"
+	var fr: Node = p.fruit
+	fr.call("equipped_id", true)
+	fr.call("refresh", "hualong")
+	fr.set("cd_t", 0.0)
+	var ate := bool(fr.call("eat"))
+	await _wait(hub, 1.6)
+	duel.set("_t", 0.0)
+	p.air.awaken = 100.0
+	var aw := bool(p.air.press_awaken())
+	var rode := await _until(hub, func() -> bool: return p.air.riding(), 6.0)
+	print("[pvp] a：吃化龙 %s 觉醒 %s %.1f 秒后驭龙 %s" % [str(ate), str(aw), rode, str(p.air.riding())])
+	p.air.awake_t = maxf(p.air.awake_t, 30.0)
+	var c: Vector3 = Arena.center(0)
+	# 绕着台子飞两圈（前 + 右），中间升一下
+	Input.action_press("move_forward")
+	Input.action_press("move_right")
+	var t1 := _now()
+	while _now() - t1 < 5.0:
+		await hub.get_tree().process_frame
+		duel.set("_t", 0.0)
+		if Vector2(p.global_position.x - c.x, p.global_position.z - c.z).length() > 40.0:
+			p.global_position = c + Vector3(0.0, 8.0, 12.0)
+		if _now() - t1 > 2.0 and _now() - t1 < 2.8:
+			Input.action_press("jump")
+		else:
+			Input.action_release("jump")
+	Input.action_release("move_forward")
+	Input.action_release("move_right")
+	Input.action_release("jump")
+	# 回到 b 跟前：三段 + 摆尾
+	var pc: Vector3 = pup.global_position
+	p.global_position = pc + Vector3(0.0, 3.0, 16.0)
+	p.air.target = pup
+	await _wait(hub, 0.6)
+	for i in 3:
+		duel.set("_t", 0.0)
+		p.air.press_attack()
+		await _wait(hub, 0.55)
+	await _wait(hub, 1.0)
+	(p.kit.get("cds_aw") as Array)[2] = 0.0
+	p.kit.call("press", 2)
+	await _wait(hub, 2.0)
+	var r: Node = p.get_node_or_null("DragonRider")
+	var st: Variant = r.get("stat") if r != null else {}
+	# 收：觉醒结束，龙缩回人形
+	p.air.awake_t = 0.5
+	await _wait(hub, 2.5)
+	print("[pvp] a RESULT 驭龙：%s 驭龙统计 %s 收回后人身 %s 化龙 %s" % ["PASS" if ate and aw and rode >= 0.0 else "FAIL", str(st), str(p.visual.visible), str(fr.get("active"))])
+
+
+
+## fsum（2026-11-30 化龙三期 §四，工作者 S）：a 吃化龙（Lv30）、在 b 跟前放 R 召出飞龙 → 飞龙自己去打 b；b 先站着挨 4 秒，再连按「攻」打飞龙（的木偶）直到打散。
+## 两边各打一行 RESULT：a = 飞龙打中 b 几下、被别人打掉多少、怎么收的；b = 看到木偶没有、挨了几下（来源认没认成龙的木偶）、几秒打散、木偶动得顺不顺
+static func _fsum_puppet(hub, peer: int) -> Node3D:
+	for n: Node in hub.get_tree().get_nodes_in_group("combatants"):
+		if is_instance_valid(n) and bool(n.get("puppet")) and int(n.get("owner_peer")) == peer and bool(n.call("is_alive")):
+			return n as Node3D
+	return null
+
+
+static func _fsum(hub, role: String, pup: Node3D) -> void:
+	var p: Player = hub.player
+	var duel = hub.duel
+	var is_a := role == "a"
+	await _until(hub, func() -> bool: return duel.phase == duel.Ph.FIGHT, 40.0)
+	p.enter_air_combat()
+	await _wait(hub, 1.0)
+	if is_a:
+		var store: GDScript = load("res://scripts/inherit/inherit_store.gd")
+		store.call("grant", "hualong", 1, 0, true)
+		var e: Dictionary = ((store.call("data") as Dictionary)["owned"] as Dictionary)["hualong"]
+		e["lv"] = 30
+		e["aw"] = 0
+		(store.call("data") as Dictionary)["bound"] = "hualong"
+		(store.call("data") as Dictionary)["eq"] = "hualong"
+		var fr: Node = p.fruit
+		fr.call("equipped_id", true)
+		fr.call("refresh", "hualong")
+		fr.set("cd_t", 0.0)
+		var ate := bool(fr.call("eat"))
+		await _wait(hub, 1.8)
+		duel.set("_t", 0.0)
+		p.global_position = pup.global_position + Vector3(0.0, 0.6, 10.0)
+		p.velocity = Vector3.ZERO
+		p.air.target = pup
+		await _wait(hub, 0.4)
+		(p.kit.get("cds") as Array)[3] = 0.0
+		p.kit.call("press", 3)
+		await _wait(hub, 0.8)
+		var s: Node3D = p.kit.call("summon_node")
+		var t1 := _now()
+		while _now() - t1 < 24.0 and is_instance_valid(s) and bool(s.call("alive_or_coming")) and duel.phase == duel.Ph.FIGHT:
+			await hub.get_tree().process_frame
+			duel.set("_t", 0.0)
+			fr.set("fruit_t", maxf(float(fr.get("fruit_t")), 5.0))
+			if p.melee.hp < 60.0:
+				p.melee.hp = 100.0
+			if p.st != Player.St.AIR and not p.dead:
+				p.enter_air_combat()
+		var st: Dictionary = s.get("stat") if is_instance_valid(s) else {}
+		var ok: bool = ate and is_instance_valid(s) and int(st.get("hits", 0)) >= 2 and str(st.get("targets", [])).contains("player:") \
+				and str(st.get("end", "")) == "killed" and int(st.get("hit_by", 0)) >= 2
+		print("[pvp] a RESULT 飞龙 %s：吃化龙 %s · 目标 %s · 出手 %s 命中 %d 下（%.2f 单位）· 被打 %d 下掉 %.2f / %.2f 单位 · 打了 %.1f 秒 收尾 %s" % [
+				"PASS" if ok else "FAIL", str(ate), str(st.get("targets", [])), str(st.get("attacks", {})), int(st.get("hits", 0)), float(st.get("dealt_u", 0.0)),
+				int(st.get("hit_by", 0)), float(st.get("taken_u", 0.0)), float(s.get("max_hp")) if is_instance_valid(s) else -1.0, float(st.get("hunt", 0.0)), str(st.get("end", ""))])
+		await _wait(hub, 2.0)
+		return
+	# b：等对面的飞龙木偶出来
+	var a_peer := int(pup.call("pvp_peer"))
+	var t0 := _now()
+	var sp: Node3D = null
+	while _now() - t0 < 14.0 and sp == null:
+		await hub.get_tree().process_frame
+		duel.set("_t", 0.0)
+		sp = _fsum_puppet(hub, a_peer)
+	if sp == null:
+		print("[pvp] b RESULT 飞龙远端 FAIL：等了 %.1f 秒没看到飞龙木偶" % (_now() - t0))
+		return
+	var foe := bool(sp.call("is_foe"))
+	var in_t := ((load("res://scripts/spell_projectile.gd") as GDScript).call("targets", hub.get_tree()) as Array).has(sp)
+	var lost := 0.0
+	var hurt_n := 0
+	var threat_sum := false
+	var hp_prev2: float = p.melee.hp
+	var last := sp.global_position
+	var steps: Array = []
+	var jdbg := 0
+	var last_st := {}
+	var k := 0
+	var next_shot := 0.0
+	var t_seen := _now()
+	var t_hit0 := -1.0
+	var killed_t := -1.0
+	var pressed := 0
+	var press_next := 0.0
+	var hp_k0 := float(sp.call("hp_ratio"))
+	var hp_k_min := hp_k0
+	while _now() - t_seen < 20.0 and duel.phase == duel.Ph.FIGHT:
+		await hub.get_tree().process_frame
+		duel.set("_t", 0.0)
+		if p.melee.hp < hp_prev2 - 0.01:
+			lost += hp_prev2 - p.melee.hp
+			hurt_n += 1
+		if p.melee.hp < 60.0:
+			p.melee.hp = 100.0
+		hp_prev2 = p.melee.hp
+		if p.st != Player.St.AIR and not p.dead:
+			p.enter_air_combat()
+		if is_instance_valid(sp):
+			last_st = (sp.get("stat") as Dictionary).duplicate()
+		if not is_instance_valid(sp) or not bool(sp.call("is_alive")):
+			if killed_t < 0.0:
+				killed_t = _now() - t_hit0 if t_hit0 > 0.0 else -1.0
+			break
+		if p.threat.has(sp):
+			threat_sum = true
+		var now := _now()
+		var pos := sp.global_position
+		# 帧间隔用引擎这一帧的 delta（木偶自己就按它走）；自检循环里截图会让两次取样之间的真实时间忽长忽短，按墙上时钟除会冒出假的「跳变」
+		var fdt: float = hub.get_process_delta_time()
+		if fdt > 1e-5:
+			steps.append([fdt, pos.distance_to(last)])
+			var vj := pos.distance_to(last) / maxf(fdt, 0.008)
+			if vj > 70.0 and jdbg < 6:
+				jdbg += 1
+				var sn: Array = sp.get("_snaps")
+				print("[pvp] b 跳变 帧 %.3f 秒 位移 %.2f 米 · 快照 %d 个 · 动作 %d" % [fdt, pos.distance_to(last), sn.size(), int(sp.get("act"))])
+		last = pos
+		hp_k_min = minf(hp_k_min, float(sp.call("hp_ratio")))
+		var el := now - t_seen
+		if el > 4.0:
+			# 开打：锁住飞龙、连按「攻」
+			if t_hit0 < 0.0:
+				t_hit0 = now
+			p.air.target = sp
+			if now >= press_next:
+				press_next = now + 0.11
+				p.air.press_attack()
+				pressed += 1
+		if el >= next_shot and k < 16 and DisplayServer.get_name() != "headless":
+			next_shot = el + 0.7
+			var hc: Vector3 = sp.call("center")
+			var d := hc - p.center()
+			hub.cam.yaw = atan2(-d.x, -d.z)
+			hub.cam.pitch = clampf(atan2(d.y, maxf(Vector2(d.x, d.z).length(), 1.0)) - 0.15, -1.2, 0.9)
+			await RenderingServer.frame_post_draw
+			var img: Image = hub.get_viewport().get_texture().get_image()
+			if img != null:
+				img.save_jpg(ProjectSettings.globalize_path("res://_shots/preview/pvp_fsum_b_%02d.jpg" % k), 0.86)
+			k += 1
+	# 顺不顺：每帧位移 ÷ 这一帧的 delta（至少按 8 毫秒算），快过 70 米 / 秒（龙最快冲 44）= 跳了一下
+	var jumps := 0
+	var vmax := 0.0
+	for stp: Array in steps:
+		var v := float(stp[1]) / maxf(float(stp[0]), 0.008)
+		vmax = maxf(vmax, v)
+		if v > 70.0:
+			jumps += 1
+	# 木偶自己记的（按它每帧真正用的 dt）：上面那份是自检循环两次取样之间的，截图会让取样跨帧，只当参考
+	var pst: Dictionary = sp.get("stat") if is_instance_valid(sp) else last_st
+	var pj := int(pst.get("jumps", 0))
+	var ok: bool = foe and in_t and hurt_n >= 2 and threat_sum and killed_t > 0.0 and pj <= 2
+	print("[pvp] b RESULT 飞龙远端 %s：木偶敌对 %s 在索敌里 %s · 挨龙打 %d 次 共 %.0f 血（来源认成龙 %s）· 打它 %d 下 %.1f 秒打散（血 %.2f → %.2f）· 动得顺：木偶 %d 帧里跳 %d 帧、最快 %.0f 米 / 秒、外推 %d 帧、延后 %.2f 秒（取样口径 %d / %d、%.0f）" % [
+			"PASS" if ok else "FAIL", str(foe), str(in_t), hurt_n, lost, str(threat_sum), pressed, killed_t, hp_k0, hp_k_min, int(pst.get("frames", 0)), pj,
+			float(pst.get("vmax", 0.0)), int(pst.get("extrap", 0)), float(sp.get("_lag")) if is_instance_valid(sp) else -1.0, jumps, steps.size(), vmax])
+	await _wait(hub, 1.5)
+
+
+
+# ---------- 2026-11-30 化龙三期 §五（工作者 G）：--pvp-rules=gulp ----------
+## a：吃化龙（满级满觉醒）→ 觉醒驭龙 →
+##   第 1 回：先在驭龙中直接叫 b 叼住 1 秒、之后不管（b 那边到点自己放开 = 超时）；再把龙头摆到 b 跟前 14 米按 R：索敌 → 冲过去 → 叼住 → 拔高 → 咬着砸地
+##   第 2 回：再吃再觉醒再按 R，叼住拔高的那一下直接退出（掉线：b 那边木偶没了要立刻放开）
+## b：不动；逐帧看自己是不是被叼着（air_melee.dragon_held）、离 a 木偶的龙嘴多远、每次放开的原因、砸地那一下掉了多少血，拍图 _shots/preview/pvp_gulp_b_*.jpg
+static func _gulp(hub, role: String, pup: Node3D) -> void:
+	var p: Player = hub.player
+	var duel = hub.duel
+	await _until(hub, func() -> bool: return duel.phase == duel.Ph.FIGHT, 40.0)
+	p.enter_air_combat()
+	await _wait(hub, 1.0)
+	if role != "a":
+		await _gulp_b(hub, p, duel, pup)
+		return
+	var store: GDScript = load("res://scripts/inherit/inherit_store.gd")
+	store.call("grant", "hualong", 1, 0, true)
+	var e: Dictionary = ((store.call("data") as Dictionary)["owned"] as Dictionary)["hualong"]
+	e["lv"] = 30
+	e["aw"] = 4
+	(store.call("data") as Dictionary)["bound"] = "hualong"
+	(store.call("data") as Dictionary)["eq"] = "hualong"
+	var fr: Node = p.fruit
+	var nt: Node = pup.get("net")
+	var peer := int(pup.call("pvp_peer"))
+	for round_i in 2:
+		fr.call("equipped_id", true)
+		fr.call("refresh", "hualong")
+		fr.set("cd_t", 0.0)
+		fr.set("weak_t", 0.0)
+		if p.st != Player.St.AIR:
+			p.enter_air_combat()
+		if p.air.state == p.air.A.ATTACK:
+			p.air._to_idle()
+		var ate := bool(fr.call("eat"))
+		await _gulp_keep(hub, duel, 1.8)
+		var aw := false
+		var why0 := ""
+		for k in 40:      # 上一回砸完人落在坑边（可能还在地上 / 收招里）：进空战、收招，再觉醒
+			if p.st != Player.St.AIR:
+				p.enter_air_combat()
+			if p.air.state == p.air.A.ATTACK:
+				p.air._to_idle()
+			p.air.awaken = 100.0
+			aw = bool(p.air.press_awaken())
+			if aw:
+				break
+			why0 = "st=%d air=%s awake_t=%.2f dash=%s" % [p.st, p.air.state_name(), p.air.awake_t, str(p.is_dashing())]
+			await _gulp_keep(hub, duel, 0.1)
+		if not aw:
+			print("[pvp] a：觉醒不了（%s）" % why0)
+		var rode := await _until(hub, func() -> bool:
+			duel.set("_t", 0.0)
+			return p.air.riding() and p.get_node_or_null("DragonRider") != null and int(p.get_node("DragonRider").get("ph")) == 2, 8.0)
+		p.air.awake_t = maxf(p.air.awake_t, 30.0)
+		print("[pvp] a 第 %d 回：吃化龙 %s 觉醒 %s %.1f 秒后驭龙 %s" % [round_i + 1, str(ate), str(aw), rode, str(p.air.riding())])
+		if round_i == 0:
+			_gulp_place(hub, p, pup, 9.0)
+			await _gulp_keep(hub, duel, 0.4)
+			nt.call("send_dragon_hold", peer, 1, 1.0)      # 只叼不放：b 那边 1 秒后自己放开（超时）
+			print("[pvp] a：发了只叼不放（1 秒）")
+			await _gulp_keep(hub, duel, 2.4)
+		_gulp_place(hub, p, pup, 14.0)
+		await _gulp_keep(hub, duel, 0.25)
+		_gulp_place(hub, p, pup, 14.0)
+		(p.kit.get("cds_aw") as Array)[3] = 0.0
+		var dk: Node = p.kit
+		p.kit.call("press", 3)
+		var gs: Dictionary = {}
+		var t0 := _now()
+		var chomp_at := -1.0
+		while _now() - t0 < 7.0:
+			await hub.get_tree().process_frame
+			duel.set("_t", 0.0)
+			var r: Node = p.get_node_or_null("DragonRider")
+			if r != null and is_instance_valid(r):
+				gs = (r.get("gulp_stat") as Dictionary).duplicate()
+				if str(r.get("_act")) == "chomp" and chomp_at < 0.0:
+					chomp_at = _now() - t0
+			if round_i == 1 and chomp_at >= 0.0 and _now() - t0 > chomp_at + 0.3:
+				break
+			if round_i == 0 and not bool(fr.get("active")) and p.air.awake_t <= 0.0 and _now() - t0 > 1.0:
+				break
+		var ks: Dictionary = dk.get("stat")
+		var ds: Dictionary = nt.get("dhold_stat")
+		if round_i == 0:
+			var ok0 := int(gs.get("hit", 0)) >= 1 and str(ks.get("gulp_release")) == "slam" and int(ks.get("gulp_slam", 0)) >= 1 and str(fr.get("last_end")) == "finisher"
+			print("[pvp] a RESULT 吞咬砸地 %s：%.2f 秒咬中 · 吞咬 %s · 放开 %s 砸中 %s 被拒 %s · 网络 %s · 结束 %s" % ["PASS" if ok0 else "FAIL", chomp_at, str(gs),
+					str(ks.get("gulp_release")), str(ks.get("gulp_slam", 0)), str(ks.get("gulp_refused", 0)), str(ds), str(fr.get("last_end"))])
+			await _gulp_keep(hub, duel, 2.5)
+		else:
+			var holding := dk.call("gulp_holding") != null
+			nt.call("leave")      # 掉线：直接断开这间房（b 那边对面的木偶被收掉 → 放开）
+			var t2 := _now()
+			while _now() - t2 < 2.5:
+				await hub.get_tree().process_frame
+			var ks2: Dictionary = dk.get("stat")
+			var ok1 := chomp_at >= 0.0 and holding and dk.call("gulp_holding") == null and not bool(fr.get("active"))
+			print("[pvp] a RESULT 叼住时掉线 %s：%.2f 秒咬中、叼着 %s · 断开后 2.5 秒：还叼着 %s 化龙 %s 结束 %s 放开原因 %s" % ["PASS" if ok1 else "FAIL", chomp_at,
+					str(holding), str(dk.call("gulp_holding") != null), str(fr.get("active")), str(fr.get("last_end")), str(ks2.get("gulp_release"))])
+			return
+
+
+## 驭龙中把龙头摆到 b（木偶）跟前 dist 米、高 4 米、朝他
+static func _gulp_place(hub, p: Player, pup: Node3D, dist: float) -> void:
+	var to: Vector3 = pup.global_position - p.global_position
+	var f := Vector3(to.x, 0.0, to.z).normalized() if Vector2(to.x, to.z).length() > 0.5 else Vector3.FORWARD
+	var head: Vector3 = pup.call("center") - f * dist + Vector3.UP * 4.0
+	p.global_position = head - Vector3.UP * 0.95
+	p.velocity = Vector3.ZERO
+	var r: Node = p.get_node_or_null("DragonRider")
+	if r != null:
+		r.set("h_yaw", atan2(-f.x, -f.z))
+		r.set("h_pitch", 0.0)
+		r.set("spd", 0.0)
+		r.call("warp_reset")
+	hub.cam.snap(atan2(-f.x, -f.z), -0.3, 9.0)
+
+
+static func _gulp_keep(hub, duel, sec: float) -> void:
+	var t1 := _now() + sec
+	while _now() < t1:
+		duel.set("_t", 0.0)
+		await hub.get_tree().process_frame
+
+
+static func _gulp_b(hub, p: Player, duel, pup: Node3D) -> void:
+	var t0 := _now()
+	var held_prev := false
+	var events: Array = []
+	var max_gap := 0.0
+	var held_frames := 0
+	var hp_prev: float = p.melee.hp
+	var lost := 0.0
+	var slam_at := -1.0
+	var slam_lost := 0.0
+	var gone_at := -1.0
+	var shots := 0
+	var next_shot := 0.0
+	while _now() - t0 < 80.0:
+		await hub.get_tree().process_frame
+		if duel.phase == duel.Ph.FIGHT:
+			duel.set("_t", 0.0)
+		var hp: float = p.melee.hp
+		var drop := maxf(hp_prev - hp, 0.0)
+		lost += drop
+		if slam_at >= 0.0 and _now() - slam_at < 1.2:
+			slam_lost += drop
+		if p.st != Player.St.AIR and not p.dead:
+			p.enter_air_combat()
+		var held := bool(p.air.dragon_held())
+		if held:
+			held_frames += 1
+			if is_instance_valid(pup) and int(p.air.dragon_stat["frames"]) > 3:
+				max_gap = maxf(max_gap, p.center().distance_to(pup.call("dragon_mouth")))
+			if DisplayServer.get_name() != "headless" and shots < 24 and _now() - t0 >= next_shot and is_instance_valid(pup):
+				next_shot = _now() - t0 + 0.12
+				await RenderingServer.frame_post_draw
+				var img: Image = hub.get_viewport().get_texture().get_image()
+				if img != null:
+					img.save_jpg(ProjectSettings.globalize_path("res://_shots/preview/pvp_gulp_b_%02d.jpg" % shots), 0.86)
+				shots += 1
+		if held != held_prev:
+			var drop2 := 0.0
+			if not held:
+				await hub.get_tree().process_frame      # 放开的原因：状态被别的事改掉时 air_melee 下一帧才记
+				await hub.get_tree().process_frame
+				drop2 = maxf(hp - p.melee.hp, 0.0)      # 砸地那一下 _hit 和「放开」同一包到：这两帧里掉的也算
+				lost += drop2
+			var why := "" if held else str(p.air.dragon_stat["released"])
+			events.append("叼住" if held else "放开:" + why)
+			print("[pvp] b %.1f 秒：%s（叼了 %.2f 秒、贴龙嘴 %d 帧）· 血 %.0f" % [_now() - t0, "被叼住" if held else "放开（%s）" % why,
+					float(p.air.dragon_stat["held_t"]), int(p.air.dragon_stat["frames"]), p.melee.hp])
+			if not held and (why == "slam" or why == "hit"):
+				slam_at = _now()
+				slam_lost += drop + drop2
+			held_prev = held
+		if p.melee.hp < 60.0:
+			p.melee.hp = 100.0
+		hp_prev = p.melee.hp
+		if not is_instance_valid(pup) or duel.phase != duel.Ph.FIGHT:
+			if gone_at < 0.0:
+				gone_at = _now()
+			if _now() - gone_at > 1.5 and not held:
+				break
+	var seq := ",".join(events)
+	var ok := events.size() >= 6 and str(events[1]) == "放开:timeout" and (str(events[3]) == "放开:slam" or str(events[3]) == "放开:hit") \
+			and (str(events[5]) == "放开:gone" or str(events[5]) == "放开:not_dragon" or str(events[5]) == "放开:off") and slam_lost > 0.0 and max_gap < 3.0
+	print("[pvp] b RESULT 被叼 %s：经过 %s · 叼着 %d 帧、离对面龙嘴最远 %.2f 米 · 砸地掉血 %.1f（总共 %.1f）· 拒绝 %d · 网络 %s" % ["PASS" if ok else "FAIL", seq, held_frames,
+			max_gap, slam_lost, lost, int(p.air.dragon_stat["refused"]), str((pup.get("net") as Node).get("dhold_stat")) if is_instance_valid(pup) else "（木偶已没）"])

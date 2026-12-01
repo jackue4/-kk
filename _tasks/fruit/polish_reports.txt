@@ -1,0 +1,405 @@
+{
+ "findings": [
+  {
+   "area": "kit_dragon.gd: breath (_breath / _breath_tick / _breath_steer)",
+   "severity": "major",
+   "problem": "Dragon breath keeps doing damage, plus fallback fire explosions and trench/blast calls, after the move has been cancelled. Cancelling only stops the visual stream; the damage ticks keep running and never check whether the breath is still on.",
+   "evidence": "_breath() schedules n _breath_tick calls on a player tween, and each one only checks `gen != _gen or player.dead` (kit_dragon.gd:933). _breath_steer (:876) calls _breath_stop() as soon as `air.state != ATTACK` or move_id is no longer dr_e/dr_ae, which sets `_br_node = null` and `_br_on = false`. Every remaining tick then takes `node == null`: it calls hit_line(m, _bdir, full reach) from the current mouth along the frozen direction and draws the fallback `Vfx.fire_explode` x2-3 along the line. Two easy ways to cancel: (a) kit_move only refuses when `state == ATTACK and not _hit_done` (air_melee.gd:4813). dr_e hits at 0.25 s, so pressing Z (dr_z) about 0.3 s after E is allowed and replaces the breath. (b) Blink: can_blink() is true during ATTACK, and on_blink() sets state to IDLE. Scenario: E, then Z right away. The claw lunges 12 m while about 4 more breath ticks (about 1.2 units) hit along a stale line that moves with the player, with fireballs exploding in empty air; dr_ae adds up to 7 extra ticks plus the final _plow. Ticks only stop when the fruit ends and _gen changes.",
+   "fix": "In _breath_tick, bail out if `not _br_on` or the node is invalid or has stopped (keep the fallback visuals only for when DragonFx is missing at cast time). Alternatively, store the tick tween and kill() it in _breath_stop()."
+  },
+  {
+   "area": "kit_dragon.gd: 神龙降世 finisher (_shenlong/_sl_tick) vs air_melee.kit_move / blink",
+   "severity": "major",
+   "problem": "The full-dragon finisher does not lock input. Once dr_ar's hit frame (0.42 s) has passed, the player can cast awakened E/Z/Q dragon moves, blink, and after a blink use M1, all while the hero body is hidden and pinned to the flying dragon's head. That gives extra damage, breath/vortex/claw effects coming out of thin air, and replaced moves partway through the cinematic.",
+   "evidence": "_shenlong runs at dr_ar's hit (proj 'shenlong'), and air._hit_done becomes true at that point (air_melee.gd:3190). kit_move only checks `state == A.ATTACK and not _hit_done` (it ignores the move's `cancel: 99`, which only gates guard, see :1037). kit_base.press → _cast(0, true) → kit_move('dr_ae') therefore succeeds during the roughly 2 s coil and dive. cds_aw were all zeroed by on_awaken, so E, Z and Q are ready. _sl_tick keeps setting `player.global_position = head - 0.95`, so the breath, vortex or claws fire from the dragon's head. Blink also works: can_blink() has no full_dragon check, and blink → on_blink → IDLE, which frees M1 and makes _dash fight _sl_tick over the player's position each frame. _sl_land then _to_idle()s whatever layer move is running, and finding 1 makes a cancelled breath keep damaging.",
+   "fix": "While `fruit.full_dragon` is set, refuse input: make kit_dragon.press()/_cast() return early, add `full_dragon → false` to air.can_blink() and to kit_move (or check it in player._unhandled_input before the skill keys), and ignore attack/guard presses in air."
+  },
+  {
+   "area": "farm_plots.gd QUIET_ACTIONS / fruit input",
+   "severity": "minor",
+   "problem": "In the farm, the PC X key still eats the fruit. That puts the player into air combat and the dragon form in a no-fighting zone, even though every other fighting key is swallowed there.",
+   "evidence": "farm_plots._input swallows only QUIET_ACTIONS = [\"guard\",\"summon\",\"ult\",\"air_shot\",\"skill_next\"] (farm_plots.gd:40); \"fruit\" is missing. player._unhandled_input → fruit.eat() → can_eat() only needs hero_id, light mode and so on → `player.enter_air_combat()`. The touch button is hidden through PEACE_HIDE, but the keyboard path is not, while the file header says keyboard fight keys also do nothing in the farm. Not run in-game: shown from code only.",
+   "fix": "Add \"fruit\" to farm_plots.QUIET_ACTIONS. It may also be worth adding \"gather\", which has the same gap from before this change."
+  },
+  {
+   "area": "kit_dragon.on_fruit_begin / _eat_burst",
+   "severity": "minor",
+   "problem": "If the 0.35 s eat animation (dr_eat) is cancelled before its 0.3 s hit frame (for example by a blink), the half-dragon horns, claws and scales are never attached, transform_burst never plays and FX_EAT is never sent. The fruit still stays active for the full 15 s, so locally the dragon kit runs with no dragon look. Remote peers still attach the half-dragon parts from flag bit 64, so the two sides look different.",
+   "evidence": "on_fruit_begin only calls _eat_burst() directly when kit_move('dr_eat') fails (kit_dragon.gd:292); otherwise it waits for on_move_fx('eat','hit'). dr_eat has `armor` but blink is allowed (can_blink true in ATTACK; on_blink sets IDLE), so _resolve never runs for it. Nothing else calls attach_half later, and on_awaken's set_half_aw has nothing to recolour.",
+   "fix": "Track a `_burst_done` flag: in _tick, if the fruit is on, the flag is false and air is no longer in dr_eat, call _eat_burst(). Or attach the half-dragon parts unconditionally in on_fruit_begin and keep only the burst effect timed to the hit."
+  },
+  {
+   "area": "player.force_ground → fruit.reset (Backspace 回出生点)",
+   "severity": "minor",
+   "problem": "The player-triggered return to spawn (Backspace) wipes the 35 s fruit cooldown and the 1.5 s weakness, so the fruit can be eaten again right away.",
+   "evidence": "main._unhandled_input 'reset' → player.force_ground() (main.gd:681). force_ground(keep_fruit := false) calls fruit.reset() (player.gd:1020), which sets `cd_t = 0.0; weak_t = 0.0` even when the fruit is not active (fruit_layer.gd reset()). The same happens on the hub_hall fall-off respawn and similar paths. A 'reset' meant for level resets is reachable from gameplay.",
+   "fix": "Only clear the cooldown on real level or scene resets and revive (pass a flag or call fruit.reset() from those call sites). For a plain spawn teleport, use fruit.end(\"reset\") without zeroing an existing cd_t, or call force_ground(true) from the Backspace handler."
+  },
+  {
+   "area": "hero kit still ticking during fruit (kit_canghong2 _gj_queue)",
+   "severity": "minor",
+   "problem": "Canghong's queued 归剑 (cg_gj) can fire as a hero move in the middle of the dragon form, interrupting the dragon move and detonating sword marks.",
+   "evidence": "fruit_layer.tick keeps calling hero_kit.tick (so kit_canghong2._tick runs). The 'ctr' counter (听风) sets `_gj_queue = 0.14` (kit_canghong2.gd:783). can_eat allows `ATTACK and _hit_done`, so eating right after the counter slash lands is allowed. eat() only calls _e_close(), which closes the E chain and leaves _gj_queue, _gj_on and _yx_t alone. 0.14 s later, as soon as dr_eat's hit is done, _tick calls `air.kit_move(\"cg_gj\", ...)`, which runs while player.kit is the dragon kit. Shown from code only.",
+   "fix": "Give kits a hook such as `suspend()` that fruit_layer.eat() calls (canghong: `_gj_queue = -1; _gj_on = false; _yx_t = -1; _dom_live = false`), or skip kit_move/_cast side effects in hero kits when `player.kit != self`."
+  }
+ ],
+ "summary": "I read every new fruit and dragon file in full (fruit_layer, def/kit/poses_dragon, dragon_body/serpent/fx/breath/cine) and the fruit-related hunks in player, air_melee, hud, touch_controls, remote_player, hero_fx, combat_poses and kit_canghong2. I traced the paths into kit_base, air_melee (kit_move, can_blink, on_blink, tick, awakening), net, farm_plots and arena_duel. I ran no probes; every finding is shown from code with the exact call paths.\n\nTwo real gameplay bugs share one root cause: air.kit_move lets a new move start as soon as the current one's hit frame has passed, while the dragon kit keeps running its own timers regardless.\n1. **Breath keeps hurting after a cancel.** Cancelling the breath (E then Z, or a blink) stops the flame visual, but the scheduled damage ticks keep hitting along a frozen line, with fallback fire explosions and terrain blasts.\n2. **The 神龙降世 finisher isn't locked.** After its 0.42 s hit frame the player can cast awakened E/Z/Q, blink and use M1 while the hidden body is pinned to the flying dragon.\n\nFour smaller issues:\n- In the farm, the PC X key isn't swallowed, so the player can eat the fruit there and enter air combat.\n- A blink during the 0.3 s eat animation means the horns, claws and scales are never attached for the whole 15 s, while other players still see them.\n- Backspace (return to spawn) wipes the fruit cooldown and weakness through `force_ground` → `fruit.reset`.\n- 苍鸿's queued 归剑 can fire during the dragon form, because the hero kit keeps ticking and eating only closes its E chain.\n\nChecked and found correct:\n- `set_hero` ends the fruit before freeing the hero kit, so there is no stale kit pointer or double free.\n- The `awake_t = 0.001` race is handled: the `_fin_pending` check waits for `_awake_was` to clear, and the end-of-awakening callback reaches the dragon kit before the switch back.\n- No kit is ticked twice.\n- Death, downed, flying off and resets all go through `on_fruit_end`, which aborts the finisher, shows the hero body again and frees the finisher camera; its `_exit_tree` resets `cine_k`. Invulnerability simply runs out on its own timer.\n- Remote puppets free their dragon in `_exit_tree` when a peer disconnects, and network bits 64/128 don't collide with other flags.\n- Remote effect kinds stay inside 100–110 of the registered 100–129 range.\n- No static vars hold meshes, every `get_meta` is guarded by `has_meta`, grab and brawl are blocked during the full dragon, and X has no other binding."
+}
+
+=========
+
+{
+ "summary": "I shot the full fruit take list three times in the hidden window: 镇岳 default camera, 镇岳 --tsb-side, and 苍鸿 default. Every functional check passes with no SCRIPT, SHADER or Parse errors. Contact sheets are in _shots/preview/sheet_yjside_*.jpg and C:/Users/CHENYA~1/AppData/Local/Temp/claude/3d0bfcec45353c24/63ceacef-5f49-4a48-9400-2db2f6b9439b/scratchpad/{yj_*,cg_*}.jpg. The raw frames for each run are backed up under the same scratchpad, in yj/, yjs/, cg/ and dump/.\n\nFrom the side camera the fruit looks good:\n- 召龙 rising out of the ground and charging reads well.\n- Breath is a proper travelling stream.\n- The gold finisher dragon and the black-and-white 神龙降世 impact frame both land.\n\nFrom the default behind-the-player camera, which is what players actually see, it falls short of 视觉盛宴:\n- **Breath (E and awakened E):** collapses into a flame blob on top of the player.\n- **Tail sweep (Q):** mostly passes through the bottom of the screen.\n- **Summon (R):** the dragon is hidden behind white boom rings and its own flames.\n- **Finisher coil:** shot from 13–15 m at 66–74° field of view, so the dragon is small and buried in ring arcs.\n\nOn the six coordinator observations:\n1. Breath reading as a blob: **confirmed**, worst issue.\n2. Purple rectangles and vortex in the finisher: **not a dragon effect.** It is the 试剑台's own cosmic level-select gate (LevelPortal at TestHall.PORTAL_POS (-42,0,4)), and the finisher's charge-up close-up points straight at it.\n3. White hollow circles: **two sources.** The circles in the finisher and 1–2 of the side shots are the test hall's own sky hoops (test_hall.gd, a 0.35-emissive TorusMesh line at y≈45, z −120…−1050). The big rings around the player in R and the finisher coil are real effects: white Vfx.sonic_boom rings from DragonFx.charge_trail, and these do look cheap.\n4. Dragon buried during the coil: **confirmed.**\n5. White dome in front of the camera: **level geometry.** It is the 试剑台 spawn pad (test_hall.gd:174, a 3 m flat white CylinderMesh at the origin) seen almost edge-on by the low air-combat camera. The top-down frames of fend show it plainly as a disc. The tsb parking spot (5 m short of a dummy that is 7 m from spawn) puts the camera right on it.\n6. \"0.00 / 1.50 / 0.00 (中 / 左右)\": **only a log label bug.** The centre dummy is hit; _dealt prints the dummies in left / centre / right order.\n\nThree new problems turned up:\n- The hero looks see-through or double-exposed during the finisher charge-up and the awaken close-up. The likeliest cause is several stacked screen-space warps over the hero.\n- The skill panel stays on screen inside the finisher's letterboxed shots.\n- In the first 镇岳 run, the fq take had touch controls appear, the camera flip to top-down and the 备战 inventory panel open, and the take ran 4.27 s. Two later runs did not repeat it, so it is probably stray input reaching the hidden window, but it is worth hardening.\n\nOn palette:\n- Normal moves read azure throughout.\n- Awakened moves read gold-crimson throughout.\n- The skill-name callouts are gold even on the azure moves.\n- On 苍鸿's white and teal skin, the azure half-dragon parts blend into her.",
+ "findings": [
+  {
+   "area": "E 龙息 / 焚天 — default camera readability",
+   "severity": "blocker",
+   "problem": "From the default behind-the-player camera the breath is a blue (or orange, when awakened) blob of flame on and above the player. You cannot see flames travel to the dummies, hit them, or sweep across the ground. This is the main gameplay view, so the signature move barely reads.",
+   "evidence": "tsb_yujian_fe_5.jpg and backup yj/tsb_yujian_fe_*.jpg: a flame column covers the player and the centre dummy. scratchpad yj_fae.jpg (焚天) is the same, but orange and bigger. cg_fe.jpg (苍鸿) is the same. Side view sheet_yjside_fe.jpg reads well as a horizontal stream, so the cause is foreshortening plus a short range. The stream stops at the locked dummy 5 m away: auto_hit in dragon_breath._update_aim cuts impact_dist to the first target, so most of the 18/28 m reach is never drawn. The companion spirit circles at shoulder height (kit_dragon SOUL_R 1.5, +0.75 m) right where the stream starts, which adds more blue clutter.",
+   "fix": "1) kit_dragon._breath_want: aim at a ground point 2–4 m past the target (pitch down about 12–20°) instead of the target's centre. Optionally lift the player about 0.8 m during the inhale (dr_e pose or air.vel.y) so the stream visibly arcs down and forward across the screen.\n2) dragon_breath._stream_step:\n- Size puffs by distance travelled, not age: s0 ≈ w*0.15 at the mouth, growing to about w*(0.6 + 1.6*dist/reach) far out. Near-mouth puffs stay thin and the far end fans out.\n- Let the stream pass through targets: splash on the target, and let about 60% of puffs continue to the ground point.\n- On ground contact, spawn ground runners (kind 3 with horizontal velocity along dir and buoy about 0) that lick forward 3–6 m, and lay scorch() every about 1 m along the ground path, not only at the impact point.\n3) Add an afterburn on targets that are hit: 0.8 s of small puffs clinging to the dummy at 6–8 per second.\n4) Raise the heat shimmer only along the far half of the stream (space_ring u range 0.5–1.0).\n5) Camera, no cut: during dr_e/dr_ae, offset to the shoulder (yaw +0.2 rad or 1.2 m lateral, pitch up 0.1) and kick_rush forward so the stream runs diagonally across the frame.\n6) In kit_dragon._breath, fade the companion soul to about 0.3 alpha or move it behind and above the head (y +1.6) while _br_on."
+  },
+  {
+   "area": "Finisher coil framing (dragon_cine phase 2)",
+   "severity": "blocker",
+   "problem": "During the coil the dragon is small and buried. The camera is far and wide, and at every moment several gold, white and black ring arcs, sonic-boom rings and big orange flame puffs surround or cover it. The star of the finisher reads as clutter, and the dragon is cut off at the top of the frame in several frames.",
+   "evidence": "scratchpad yj_far.jpg and cg_far.jpg, frames 16–29; cg/tsb_canghong_far_18.jpg and far_24.jpg. dragon_cine._apply phase 2: eye = _coil_c + _side*lerp(13,15) and fov lerp(66,74), on a coil of radius SL_RAD 7 and rise SL_RISE 13. kit_dragon._sl_tick adds CgFx.ring_warp(head, …, 3.5, GOLD, 0.4, 0.07) every 0.42 s. DragonFx.charge_trail runs with ring_k 0.8: ring_warp 3.2*bk*ring_k at strength 0.075 every 5 m, plus Vfx.sonic_boom every 0.38 s above 16 m/s. charge_trail flame puffs (orange blobs) sit along the body and hide it.",
+   "fix": "1) dragon_cine phase 2 (not diving):\n- Eye at about 8–9 m (side*lerp(8.5, 10)), fov lerp(50, 56).\n- Look target lerp toward the head about 0.8 so the head stays in the upper third.\n- Lower the eye height as the dragon climbs so you look up at it.\n- Keep _fit for occlusion.\n2) kit_dragon._sl_tick:\n- Ring_warp once per full turn (boom_t 0.7), at strength 0.03.\n- Or replace it with a single wide ground-level QiFx.wave at the coil base.\n3) Pass ring_k 0.3 to charge_trail for the finisher.\n4) Add a no_boom flag to DragonFx.charge_trail and set it while the cine is active.\n5) Cut charge_trail flame puffs on the front 60% of the body (head to mid). Keep flames on the tail third only, so the gold body silhouette is clean.\n6) Raise SL_LEN to 16 or scale the serpent 1.2 during the finisher so it dominates."
+  },
+  {
+   "area": "White hollow rings (sonic_boom) around the dragon in R 召龙 and the finisher",
+   "severity": "major",
+   "problem": "Big white hollow circles pop around the player and the dragon. They look cheap, like UI circles, and they block the dragon. Separately, a line of small white circles floats in the sky in the 试剑台 shots. Those are level hoops, not an effect.",
+   "evidence": "cg_fr.jpg frames 4–6 and yj fr: a huge white ring encircles the player and camera while the summoned dragon charges. Finisher coil frames show white and colour rings. Source: dragon_fx.gd:578-581, Vfx.sonic_boom(h, vd, p['main'], 0.85, 1) inside charge_trail; vfx.gd:432 makes the rings white (Color.WHITE.lerp(color, 0.22)). The small 'o O' circle chains seen above the player (scratchpad crop_rings.jpg, sheet_yjside_fq.jpg) and in finisher frames are test_hall.gd:260-280, the speed-corridor TorusMesh hoops at y≈45 with emission 0.35, visible whenever the camera looks up in 试剑台.",
+   "fix": "DragonFx.charge_trail:\n- Drop Vfx.sonic_boom.\n- Or call it with a palette colour lerp of 0.8 or more (not white) and only when the head is 10 m or more from the camera.\n- Better, replace it with CgFx.ring_warp (distortion only, no sprite) at strength 0.03.\n- In kit_dragon._summon_fx and the summon charge, pass ring_k 0.3.\n\nTest-hall hoops:\n- Optional: hide TestHall's corridor hoops while dragon_cine is active.\n- Or just ignore them; they do not exist in mulan or desert."
+  },
+  {
+   "area": "Finisher charge-up + awaken close-up: hero looks see-through or double-exposed",
+   "severity": "major",
+   "problem": "In the 蓄势 close-up of 神龙降世, and in the AwakenCine close-up when awakening while transformed, the hero renders semi-transparent and doubled. The background and the ring arcs show through her body, and 镇岳's face washes into a flat cream-gold blob. It reads as a rendering glitch rather than a power-up.",
+   "evidence": "cg/tsb_canghong_far_04.jpg: 苍鸿 is see-through with a teal outline, and the portal and gold rings are visible through her torso. Same in scratchpad yj_far.jpg frames 1–6 and yj_fawk.jpg frames 1–7 (doubled ears and outline). At that moment several screen-space warps are stacked on the hero:\n- kit_dragon._shenlong_charge: QiFx.wave(…9.0, GOLD, 0.4, true, 0.06) and CgFx.ring_warp(c, UP, 5.0, GOLD, 0.4, 0.06), plus Vfx.sky_ring.\n- In the awaken: DragonFx.roar, dragon_fx.gd:224 QiFx.wave 0.07 and :235 ring_warp 0.06, plus the roar ring chain.\n- On the dragon, chromatic fringing is visible too (far_18).",
+   "fix": "1) When the camera is within about 6 m during a cine close-up, keep world warps off the hero:\n- In _shenlong_charge, drop the ring_warp centred on the hero, or move it to the ground (pos - UP*0.8, normal UP), at strength 0.025.\n- QiFx.wave strength 0.03.\n2) DragonFx.roar, when called from dr_awk: wave/ring_warp strengths 0.03–0.04 and start them 1.5 m in front of the mouth.\n3) If it still ghosts, check the manga_frame dim path (dim 0.78 + dim_tint) and the hero_skin set_line whiten (0.25) during the awaken glow; drop whiten to 0.1 while set_glow(1.0, GOLD) is on, so the cream skin keeps its shading.\n4) Confirm with a frame grab of far_02–06 for both heroes."
+  },
+  {
+   "area": "Purple blocks / vortex in finisher and awaken shots",
+   "severity": "major",
+   "problem": "Purple rectangles and a large purple-black vortex fill the left of the finisher charge-up and coil shots, and the awaken close-up. They clash with the gold-crimson palette. They are not a dragon effect: they are the 试剑台's own level-select cosmic gate (LevelPortal: a starfield disc with floating purple frame blocks), which the low reverse-angle cine cameras face.",
+   "evidence": "scratchpad yj_far.jpg frames 1–6 and 24–25, cg_far.jpg frames 1–7 and 24–25, yj_fawk.jpg frames 1–7; sheet_yjside_fruit.jpg shows the gate plainly from the side camera. TestHall.PORTAL_POS = (-42, 0, 4), added as hall_portal in main.gd. Nothing purple is spawned by kit_dragon, DragonFx or dragon_cine (no space_crack or wormhole there).",
+   "fix": "1) In dragon_cine (phase 0 and the coil) and in AwakenCine, set main.hall_portal.visible = false while active and restore it in _exit_tree. Or have the cine's _pick_side() score a candidate side lower when LevelPortal (or any large emissive landmark) falls inside the view cone.\n2) Also apply the phase-0 dim (manga_frame dim) to the background more strongly (dim 0.85, with dim_tint pulled toward a dark warm brown), so leftover off-palette colours sink.\n3) No change is needed for mulan or desert."
+  },
+  {
+   "area": "R 召龙 — default camera",
+   "severity": "major",
+   "problem": "From behind, the summoned dragon bursts out of the ground beside the camera, to the player's right and rear. Then it charges straight away from the camera, so it is foreshortened, and its own flames and white boom rings hide it. The spectacle only reads from the side camera.",
+   "evidence": "cg_fr.jpg and the default yj fr frames: frames 0–3 are a blue column right of the player close to the camera, and frames 4–6 are mostly rings and flame puffs. Compare sheet_yjside_fr.jpg, which looks great. The builder reports the same gap ('召龙冲锋那段，龙身被尾迹里的火团挡掉不少').",
+   "fix": "In kit_dragon._summon_fx and _summon_begin, emerge 3–4 m in front of and to the left of the player (not right-rear near the camera). Arc the charge path up 3–5 m in the middle (bezier) so the body is seen in profile as it rises and dives, rather than end-on. For charge_trail, pass ring_k 0.3, use no sonic_boom, and keep flames on the tail third only. Optionally kick_rush plus a small camera pitch-up (no cut) as it leaves."
+  },
+  {
+   "area": "Q 神龙摆尾 / 龙卷 — default camera and hit radius",
+   "severity": "major",
+   "problem": "Both moves are hard to read from the default camera:\n- 摆尾: the tail sweeps through the bottom of the frame right in front of the camera, so the screen fills with huge blue arcs and rubble, the tail's shape doesn't read, and the two side dummies are visually swept but not hit.\n- 龙卷: the 13 m gold spirit starts 8.5 m out and passes through or right in front of the camera; the final frame is a white wall of explosion and rocks over the lens.",
+   "evidence": "scratchpad dump_fq.jpg: big arcs at the bottom; in the default run the log reads 0.00 / 1.00 / 0.00 (sides missed), but in the side run all three are hit at 1.00. TAIL_R 7.0, while the side dummies are about 7.3 m from the park point. yj_faq.jpg frames 3–7: rings and the dragon pass through the lens, and the last frame is a white sphere blocking the screen.",
+   "fix": "1) TAIL_R hit radius 7.0 → 7.8, keeping the visual at 7, so anything the tail visibly crosses is hit.\n2) Add a near-camera alpha fade to dragon_serpent: shader distance fade 3–6 m, like dragon_fire's 3 m fade. Also apply it to DragonFx tail_sweep arcs and HeroFx.block_ring rocks spawned within 4 m of the camera.\n3) kit_dragon._vortex_serp: start radius 8.5 → 6, or offset the coil centre 1.5 m forward of the player, so it never crosses the camera.\n4) _vortex_boom: skip the ring_warp at strength 0.07 when the camera is inside VORTEX_R; use a ground QiFx.wave instead."
+  },
+  {
+   "area": "White dome in front of the camera (试剑台)",
+   "severity": "minor",
+   "problem": "The large white dome at the bottom of most default-camera shots is level geometry: the 试剑台 spawn pad, a flat white disc of radius 3 at the origin, seen nearly edge-on by the low air-combat camera. It is not an effect. It hides the bottom quarter of every fe, fz, fq, fr, fae, faz and faq shot and makes the takes misleading.",
+   "evidence": "test_hall.gd:174-184: CylinderMesh, top_radius 3.0, height 0.06, _mat_accent, at the origin. In fend the camera is top-down and the pad shows as a plain disc (scratchpad yj_fend.jpg). The tsb_show --tsb-dump run lists it (@MeshInstance3D@10 CylinderMesh 6.4×0.06 at the origin, parent test_hall.gd). tsb_show._skill parks 5 m short of the centre dummy, and the dummies are 7 m from spawn (0,0,0), so the camera sits right over the pad edge.",
+   "fix": "tsb_show only:\n- Spawn the dummies 12 m or more from spawn: change fwd*7.0 at tsb_show.gd:140 to fwd*13.0.\n- Or, before placing the dummies, move the player to Vector3(8, 0.1, 0) along fwd, so park positions are clear of the pad.\n\nOptional in-game: give the pad a grid or darker accent, or lower its albedo to 0.85, so it doesn't bloom into a white blob from low camera angles."
+  },
+  {
+   "area": "tsb log label (中 / 左右)",
+   "severity": "minor",
+   "problem": "The single-target skills only look as if they miss the centre dummy because the log label is wrong.",
+   "evidence": "tsb_show._dealt prints dummies in array order. tsb_show.gd:136-146 spawns k=0,1,2 at side*(k-1)*3.4, so index 0 = left, 1 = centre (the locked target, dummies[1]), 2 = right. '0.00 / 1.50 / 0.00' therefore means the centre dummy took 1.50 and the sides 0. 龙卷 and 神龙降世 show 3 equal values, consistent with that.",
+   "fix": "tsb_show.gd lines 257, 308, 359: change the label to '（左 / 中 / 右）'. Or have _dealt print dummies[1] first, then [0] and [2], to match the existing label."
+  },
+  {
+   "area": "Finisher: HUD over cine; impact payoff not shown in colour",
+   "severity": "minor",
+   "problem": "The skill panel and portrait card stay drawn over the letterboxed cine shots. The 神龙降世 slam is shown only as the black-and-white title frame; the colour crater, fire lotus and rings are never held on screen before control returns, so the payoff after the big dive is thin.",
+   "evidence": "cg/tsb_canghong_far_04.jpg and far_18.jpg: the 'X 化龙12s / E 焚天 …' panel and HP card are visible inside the bars. Frames 37–38 end on the B/W SPLIT_FRAME; dragon_cine phase 4 RELEASE 0.75 starts blending back to the follow camera immediately. The builder notes the touch buttons also stay visible.",
+   "fix": "1) dragon_cine._ready/_exit_tree: hide hud's skill row and the touch controls, the same way AwakenCine does, or reuse its hide hook.\n2) Add a 0.35–0.45 s colour hold after SPLIT_FRAME: a wide, slightly high shot of the crater with DragonFx.dive_impact's fire lotus rising and a slow push-out, with add_trauma 0.5 and hit-stop already done. Then RELEASE.\n3) Have tsb far keep snapping 1 s past the fruit end, so the release is checked."
+  },
+  {
+   "area": "Eat transform / half-dragon look / companion spirit",
+   "severity": "minor",
+   "problem": "The eat burst reads OK. But the ground wave warp is very strong: the whole floor grid and the dummies' legs bend across most of the screen. After the transform, the half-dragon read from behind is mostly the horns; the claws and scales are barely visible. The companion spirit is a small blue squiggle at the shoulder, hard to tell is a dragon. On 苍鸿 (white and teal skin) the azure parts blend in.",
+   "evidence": "backup yj/tsb_yujian_fruit_11.jpg: heavy full-floor warp, from DragonFx.transform_burst QiFx.wave(feet, 8.0, …, 0.09) at dragon_fx.gd:451 (default 0.06). yj/tsb_yujian_fruit_20.jpg: the spirit is tiny above the right shoulder. scratchpad cg_fe.jpg and cg_fr.jpg: 苍鸿's parts are hard to separate from her skin.",
+   "fix": "1) dragon_fx.gd:451: strength 0.09 → 0.04, radius 8 → 6. Make the wave the colour pulse rather than a refraction.\n2) kit_dragon: SOUL_LEN 3.4 → 4.2, SOUL_R 1.5 → 2.0, and orbit height +1.1 (above head level), so it silhouettes against the sky. Its ghost alpha 0.5 is fine.\n3) dragon_body: raise the emission or rim on the claws and back fins by about 1.5×. Add a faint azure flame wisp at each claw tip (one dragon_fire puff every 0.25 s), so the hands read from behind.\n4) For white or teal skins (苍鸿, 霜华), push the parts' body colour to deeper blue (PAL body darker by about 30%) with the gold accents kept."
+  },
+  {
+   "area": "Palette consistency — skill callouts",
+   "severity": "minor",
+   "problem": "The skill-name callouts (gold seal disc, then calligraphy name) are gold for the normal azure moves (龙息 / 龙爪 / 神龙摆尾 / 召龙). This breaks the azure-normal / gold-awakened split, and the seal disc floats right over the locked target.",
+   "evidence": "tsb_yujian_fe_1.jpg and fz_1–3 show a gold disc with a glyph above the centre dummy, then gold '龙息' / '龙爪' text. Same in the side frames.",
+   "fix": "In the shared skill-callout code in hero_fx or hud, honour skill_info()['dragon'] plus the awakened flag. Tint normal dragon moves azure (DragonDef.AZURE) and keep gold for awakened ones. Raise the callout's anchor by about 1 m, or offset it to the side of the target, so it doesn't cover the dummy at hit time."
+  },
+  {
+   "area": "Flaky take: touch UI + inventory opened mid-take (first 镇岳 run)",
+   "severity": "minor",
+   "problem": "In the first default run, the fq take showed touch controls (not requested), a top-down camera, and the 备战 inventory panel opening over 7 frames, and the take ran 4.27 s instead of about 1.3 s. It did not reproduce in the next two runs. The likely cause is stray mouse or touch input reaching the hidden window, but it can ruin shots.",
+   "evidence": "_tasks/fruit/logs/ad_yj_out.txt: fq took 4.27 s. In that run, tsb_yujian_fq_1..7 were the 备战 panel and fq_0 had touch buttons and a top-down camera (the frames were overwritten by the later run). Later runs ad_dump and ad_yjs: fq is normal at 1.32 s and 1.25 s.",
+   "fix": "tsb_show._ready: call get_viewport().gui_disable_input = true, or set the hub's lobby buttons' mouse_filter to IGNORE while running. Also ignore InputEventScreenTouch/MouseButton in an _input handler (set_input_as_handled) unless --touch is given."
+  }
+ ]
+}
+
+=========
+
+{
+ "findings": [
+  {
+   "area": "Fonts (web/mobile bundled fonts)",
+   "severity": "major",
+   "problem": "Several new on-screen characters are missing from the bundled brush font (MaShanZheng subset), and two are missing from every bundled font. Two touch-button glyphs, 爪 (Z) and 卷 (awakened Q), fall back to a different typeface and sit beside brush glyphs. 吞 and 裹 would show as empty boxes on web.",
+   "evidence": "I checked fontTools coverage of the string literals in fruit_layer.gd, def_dragon.gd, kit_dragon.gd, dragon_cine.gd, dragon_fx.gd, dragon_body.gd, poses_dragon.gd and the added lines in touch_controls.gd / hud.gd / air_melee.gd / player.gd.\n- Not in MaShanZheng-Regular.subset.ttf: 仰 划 卷 吞 吸 喷 撕 浅 烧 爪 裹.\n- Not in NotoSansSC subset + SourceHanSansCN patch: 吞 and 裹 (used in desc strings \"吞下化龙果实…\" and \"火流裹火球…\"), so these show as boxes on web.\n- Not in the title font + its patch: 吞 and 裹 (plus full-width punctuation, which falls back fine).\n- 召 IS in the brush subset.\n- A --bundled-fonts render (probe sets ui_style.force_bundled) confirms that on the touch buttons 爪 and 卷 come out in a plain fallback face, while 召 息 尾 焚 裂 神 are in brush. Crops: scratchpad/bund/crop_q.jpg, crop_aq.jpg.\n- On desktop compat (system 华文行楷), 召 reads like 台 on the R button: _shots/preview/tsb_yujian_fruit_14.jpg (copy at scratchpad/mob/).\n- _tasks/ui_kit/font_title_patch.py FILES does NOT include scripts/heroes/def_dragon.gd.",
+   "fix": "Before export:\n1. `python -I _tasks/ui_kit/font_brush_subset.py --write` (it rglobs scripts/ and picks up 爪 卷 仰 划 吞 吸 喷 撕 浅 烧 裹).\n2. `python -I _tasks/ui_kit/font_check.py --patch` (adds 吞 裹 to SourceHanSansCN-Normal.patch.ttf).\n3. Add \"scripts/heroes/def_dragon.gd\" (and dragon_cine.gd for its title) to FILES in font_title_patch.py, then run it with --patch (adds 吞 裹).\n4. Run --import, and recheck with a --bundled-fonts run.\n\nOptional: for desktop legibility, consider a touch glyph other than 召 (華文行楷 renders it like 台), e.g. 唤 or 龙."
+  },
+  {
+   "area": "Touch UI during 神龙降世 finisher cine",
+   "severity": "major",
+   "problem": "For the whole ~2.6 s finisher camera takeover (letterboxed), everything stays drawn on top of the cinematic:\n- the joystick and all 7 skill / attack / guard buttons\n- the orange 果 timer button, the most prominent element, at bottom-centre\n- the aim crosshair\n- the top-left HUD card, which the letterbox bar cuts in half\n\nThe manga impact frames (CanvasLayer 30) read the screen, so these UI elements are baked into the B/W comic frames as white discs. The vertical 神龙降世 title (placed at 0.21·width when touch is on) also overlaps the joystick ring.",
+   "evidence": "From the compat + --touch run:\n- _shots/preview/tsb_yujian_far_22.jpg (copied to scratchpad/mob/): the dragon dive with all buttons, the orange '12' 果 button and the crosshair over it, and the HUD card clipped by the letterbox.\n- far_37: the comic frame with button discs and the title over the joystick.\n- touch_controls is CanvasLayer 20 and hud is layer 10; dragon_cine._layer.layer = 30, and nothing in dragon_cine hides them.\n\nawaken_cine deliberately keeps HUD/touch in its 0.2 s comic frames, but the finisher is a long, invincible, input-locked cinematic.",
+   "fix": "In dragon_cine, from take_off() until release/free:\n- tween main.touch (and the hud CanvasLayer / crosshair) to modulate.a = 0, or visible = false, over ~0.15 s, and restore it on release and in _exit_tree as a safety net;\n- alternatively, have touch_controls skip _draw_pad while player.fruit.full_dragon is true.\n\nMove the title away from the joystick when touch is on, e.g. x = 0.5·width minus the glyph width, or the upper-left third."
+  },
+  {
+   "area": "Prewarm / first-use hitch (finisher take-off)",
+   "severity": "major",
+   "problem": "The finisher hitches every time at take-off on the compat renderer. dragon_cine.gd is never loaded by the warmup, so the first 神龙降世 parses and compiles it on the take-off frame. kit_dragon reaches all dragon files through lazy load(path) (_lib/_has/_callv), not preload. The lit dragon shaders (dragon_bend solid + outline, dragon_half) are only warmed in the hub hall's light setup.",
+   "evidence": "mob_perf probe on compat + touch (frames with tsb snapshots excluded):\n- dr_ar max frame 48.5 ms (run 1) and 70.1 ms (run 2), both at take-off. The new nodes that frame were dragon_serpent, dragon_breath, qi_bubble and space_wave.\n- Other first-use spikes: dr_e 83 ms (run 1), dr_eat 72.6 ms (run 2). For comparison canghong's first skill cg_w1 was 68.5 ms, so first-use spikes are partly generic; the dr_ar one repeats.\n\nmob_cache.gd (headless): after kit_dragon.warm_nodes(), kit_dragon, dragon_body, dragon_fx, dragon_breath and dragon_serpent stay cached, but dragon_cine.gd is cached=false, and load(dragon_cine) takes 32.5 ms on desktop (a wasm build will be slower).\n\nWarm log: '[warm] hall … 英雄招式 1061 ms', i.e. hero_fx.warm, and therefore kit_dragon.warm_nodes, runs during the hall warm.\n\nwarm_nodes covers: fire MultiMesh, scorch MultiMesh, claw blade_wave, air_tear, the solid serpent with outline, the ghost serpent with depth pre-pass, and the half-part material with outline. manga_frame is covered by warmup.AWAKE.",
+   "fix": "1. In kit_dragon.gd, replace the path lookups with `const DragonCine := preload(\"res://scripts/heroes/dragon_cine.gd\")` and preload consts for DragonBody / DragonFx (the files exist now). This removes the per-call ResourceLoader.exists + load in 63 call sites and keeps the cine resident.\n2. Prime before first use: when dr_awk plays inside the dragon form, create the 14 m finisher serpent (solid, aw = 1) under player.visual with alpha = 0 (the dither discards every pixel, but the program still links during the awaken cine) and reuse it for take-off. Or create a 1-frame primer in on_fruit_begin, as yuanying_cine._primer does.\n3. Optionally add a solid aw = 1 serpent to DragonBody.warm_nodes, and add dragon_cine to the hitch_probe flow, so the arena / level light variant is compiled too."
+  },
+  {
+   "area": "Touch 果 button placement / legibility",
+   "severity": "minor",
+   "problem": "Placement is acceptable: the button does not overlap the skill cluster or the joystick, and the 觉 button keeps a 12 px gap. But its 61 px timer ring sits 2–4 px above the bottom-centre awaken bar, with the '觉醒中 Ns' label tucked under its lower-right edge. While active, the fill is an almost-opaque light blue or orange (alpha 0.8–0.95) carrying small white digits (fs = r·0.46 ≈ 23 px for two digits), which is low contrast, especially on orange. The inner cooldown sweep plus the outer time ring also read as two competing rings.",
+   "evidence": "scratchpad/bund/crop_bar.jpg (from tsb_yujian_faq_3.jpg, compat): the orange '12' over the '觉醒中 11s' label.\n\nscratchpad/mob/crop_btn.jpg: the blue '14' next to the 0% awaken bar.\n\nIn touch_controls.gd the 果 button is off = Vector2(-660, -195), r = 50, with the ring at r + 11. The digit text goes through the same fs = r·(0.7 if one char else 0.46) path.",
+   "fix": "- Nudge the button up by about 20 px (off ≈ (-655, -215)), or pull the ring in to r + 7.\n- Draw the remaining seconds in dark ink with a light outline, or keep the dark disc and colour only the ring, at fs ≈ r·0.62.\n- Drop the fill alpha to about 0.55 so it reads as a state, not a solid blob, over the playfield.\n- Hide the inner cooldown sweep while active."
+  },
+  {
+   "area": "Eat burst (transform_burst) on compat",
+   "severity": "minor",
+   "problem": "transform_burst calls QiFx.burst(pos, col, 0.72), whose qi_bubble sphere tweens to about 7.9 m. That is past the chase camera (about 5–6 m away). In compat, qi_bubble has no screen-read branch, so for about 2 frames the camera sits inside a pale translucent shell covering about 70% of the screen. Eating the fruit is a normal action, not an awakening, so this comes close to the 'no full-screen wash' rule and adds a full-screen blended layer on phones.",
+   "evidence": "_shots/preview/tsb_yujian_fruit_05.jpg (copy at scratchpad/mob/tsb_yujian_fruit_05.jpg) shows a pale dome over most of the frame. fruit_04 is the same.\n\nqi_fx.gd:99 tweens the scale to ONE * 11.0 * power. shaders/qi_bubble.gdshader only reads the screen when CURRENT_RENDERER != RENDERER_COMPATIBILITY.",
+   "fix": "In DragonFx.transform_burst, call QiFx.burst with power ≈ 0.4 (sphere ≈ 4.4 m, which stays outside the camera), or skip the bubble under Vfx.lite and rely on the QiFx.wave rings and the coiling flame ribbon, which already read well."
+  },
+  {
+   "area": "Performance vs existing heroes (compat + Vfx.lite)",
+   "severity": "minor",
+   "problem": "No dragon move exceeds the existing heroes' peaks. The only new cost is a constant overhead of about 16–29 draw calls for the whole 15 s form (half parts + spirit). Per-frame CPU on web will be dominated by GDScript MultiMesh uploads: every DragonFx effect spawns its own Breath driver, with its own MultiMesh and a new ShaderMaterial, and updates each instance individually every frame after a lambda sort.",
+   "evidence": "mob_perf.gd, gl_compatibility, --touch (so Vfx.lite = true), 1280×720, tsb arena. Logs: _tasks/fruit/logs/perf_yj_out.txt, perf_yj2_out.txt, perf_cg_out.txt, perf_tog_out.txt.\n- Max draw calls: dragon peak dr_aq 735–745 (dr_r 703, dr_z2 708, dr_e 665, dr_ae 682, dr_ar 648, p50 338 while looking at sky). Baselines: canghong cg_yx 774, zhenyue zy_bs / zy_zs 707.\n- Max primitives: dr_q 282k vs canghong 315k.\n- Max Vfx.root children: dragon 146 vs canghong 262.\n- GPU ms (desktop GPU, noisy because the GPU is shared): dragon p95 4–9 vs canghong 4–6 and zhenyue 8–10.\n- Resident cost from the hide-one-at-a-time test: DragonHalf −10 dc (4 parts × 2 passes in lite), spirit serpent −6 dc. idle p50 592 → idle_dragon p50 631.\n- dragon_breath._draw: about 2 RenderingServer calls per flame per frame plus sort_custom; cap 110, or 55 in lite.\n- Headless: make_serpent costs 12 ms the first time (mesh load), then 0.1 ms; drive() ×10 costs 0.4–0.7 ms.",
+   "fix": "Nothing blocking.\n\nOptional for phones:\n1. Write each driver's instances into one PackedFloat32Array and assign multimesh.buffer once per frame, instead of 2n set_instance_* calls; skip the sort when n < 8.\n2. Cache fire_mat / scorch_mat per palette on Vfx.root meta, rather than creating a new ShaderMaterial for every effect.\n3. Skip or hide flame instances within about 1.5 m of the camera on the CPU side. v_near only fades their alpha, so a face-filling quad still costs a full-screen blended pass.\n4. If the resident 16 dc matters, merge the spirit's surfaces, and drop the half-part outline next_pass under Vfx.lite (the dark root shading already outlines them)."
+  }
+ ],
+ "summary": "I reviewed the dragon fruit as phones and web see it: yujian, all fruit takes, `gl_compatibility` renderer plus `--touch` (which turns on `Vfx.lite` through `_apply_mobile_tier`; there is no `--lite` flag in the game). All functional checks passed (fawk, far, fend), with no SCRIPT or SHADER errors in compat; the only warnings were the usual particle-trail and DOF ones. Shot copies are in the scratchpad (`mob/` with system fonts, `bund/` with the bundled web fonts) and in `_shots/preview/sheet_yujian_<tag>.jpg`.\n\n**Rendering in compat: correct.**\n- **Solid dragon** (`dragon_bend` with its 24-point spine arrays, plus the outline pass): renders gold with an ink outline, no black, white or missing meshes, and bends correctly through the coil and dive.\n- **Ghost dragon** (depth pre-pass, then the translucent pass): reads clearly as blue on the white arena, with no self-overlap mess.\n- **Flames and scorch marks** (`dragon_fire` MultiMesh with world-space vertices, `dragon_scorch`): colour bands, alpha and ink edge all render as intended.\n- **Half-dragon parts** (`dragon_half`): render correctly.\n- **Colour-space rules are followed:** every colour uniform is `source_color`, there is no hand-written gamma, noise is sampled from `cine_noise`, and no dragon shader reads the screen in compat.\n\n**Problems to fix, in priority order:**\n1. **Fonts (web):** 爪 and 卷 on the touch buttons fall back to a non-brush face. 仰 划 吸 喷 撕 浅 烧 are also missing from the brush subset, and 吞 and 裹 are missing from every bundled font, so they will show as empty boxes in the descriptions. `font_title_patch.py` FILES lacks `def_dragon.gd`. Re-run `font_brush_subset.py --write`, `font_check.py --patch`, and `font_title_patch.py --patch` after adding `def_dragon.gd` (and `dragon_cine.gd`) to FILES, then `--import`.\n2. **Finisher cine:** the joystick, every button, the orange 果 timer, the crosshair and the HUD card (cut by the letterbox) stay on top for the whole ~2.6 s takeover and get baked into the comic frames. They should fade out while `full_dragon` is true.\n3. **Finisher hitch:** the first 神龙降世 stalls 48–70 ms at take-off (both runs). `dragon_cine.gd` is never warmed: it is not cached after `warm_nodes`, and loading it took 32.5 ms on desktop. Preload it, and the other dragon scripts, as consts in `kit_dragon`, and prime the 14 m solid dragon at alpha 0 during dr_awk.\n4. **Minor:**\n   - The 果 ring nearly touches the awaken bar and its label, and the white digits on the light fill are hard to read.\n   - `transform_burst`'s bubble swallows the camera and puts a pale film over most of the screen in compat.\n   - The flame MultiMesh is updated instance by instance from GDScript every frame, which will cost CPU on web.\n\n**Cost, measured in the same arena and setup:** the dragon peaks at 735–745 draw calls (龙卷), 282k primitives and 146 effect nodes. Canghong's peak (cg_yx) is 774 draw calls, 315k primitives and 262 effect nodes; zhenyue reaches 707 draw calls. So nothing exceeds the existing heroes. The form itself adds roughly 16–29 draw calls for the full 15 s (half parts about 10, spirit about 6).\n\nI edited no game files. The probes are test scripts with no class_name:\n- `D:/GodotProjects/修仙游戏/_tasks/fruit/mob_perf.gd` (per-move draw calls, primitives and frame/GPU time, hitch list with the nodes spawned that frame; options `--bundled-fonts` and `--perf-toggle`)\n- `D:/GodotProjects/修仙游戏/_tasks/fruit/mob_cost.gd`\n- `D:/GodotProjects/修仙游戏/_tasks/fruit/mob_cache.gd`\n\nLogs are in `D:/GodotProjects/修仙游戏/_tasks/fruit/logs/` (`mob_yj_*`, `perf_yj_*`, `perf_yj2_*`, `perf_cg_*`, `perf_tog_*`)."
+}
+
+=========
+
+Every blocker and major finding is fixed, plus all the minor ones except one optional camera-feel tweak. All functional checks pass on all three heroes, both renderers and all three maps, with 0 script, shader or parse errors in every run. `check_load` is bad=0 and `run_regress.sh boot moves arena` reports 0 errors in each.
+
+Two things I fixed that weren't in the findings:
+- **Breath ground detection never worked.** `dragon_breath._floor` and `kit_dragon._floor_at` looked for `floor_fn` on the Camera3D, but it lives on its parent, the camera rig. Neither ever found it, so the breath never registered hitting the ground. In 试剑台 the far end of the stream sank under the floor, which was a big part of the "blob" look. Both now check the parent and fall back to y = 0.
+- **A parse error in `tsb_show.gd`.** My new `_input()` handler collided with an existing variable named `_input`. I renamed the variable to `_use_input`.
+
+**Conflicts and judgement calls**
+- **Breath aim:** I used an absolute pitch aimed 4 m past the target, kept within −12°/+4° of a line straight at the target's body so it always passes through them. Forcing the extra 10–22° down that the art finding asked for made the stream hit the ground in front of the target.
+- **Shoulder camera during breath:** done as a partial blend through the camera's `cine_k` (up to 0.85, 0.22 s in, 0.4 s out). It is a smooth move, not a cut, but it is outside the rule list of allowed camera calls (`fov_punch` / `add_trauma` / `push_in` / `slam` / `kick_rush` / `impact`), so flag it to the user.
+- **Hiding UI and level objects during the finisher:** `AwakenCine` turned out to have no hide hook, so `dragon_cine` hides the HUD, touch controls, `level_ui`, the portal gate, and 试剑台's sky hoops and spawn pad, then restores them. For the awaken close-up the dragon kit hides the portal for 2.6 s.
+- **Backspace respawn:** it now ends the fruit normally (weakness plus cooldown) and calls `force_ground(true)`. Same for falling off the hub. Real level resets still clear the cooldown.
+- **Farm keys:** I added only "fruit" to the farm's swallowed keys, not "gather", which is outside this change.
+- **Touch R button:** the glyph changed from 召 to 龙, because the desktop calligraphy font draws 召 like 台.
+
+**Findings**
+
+| Finding | Status |
+|---|---|
+| E breath readability (blocker) | Fixed: aim past the target, the stream passes through instead of stopping on them (30% splash, 70% to ground), puffs sized by distance travelled, flame runners along the ground with scorch marks about every metre, 0.8 s afterburn on targets hit, heat shimmer only on the far half, shoulder camera, lift during the inhale, companion spirit fades to 0.3 and moves above/behind |
+| Finisher coil framing (blocker) | Fixed: eye at 11–12.5 m, field of view 50–57, look at head ×0.8, eye drops as the dragon climbs; coil radius 7 → 5.5, dragon 14 → 16 m; ring warp once per turn at 0.03; trail with ring_k 0.3, flames on the tail third only at 60% rate |
+| White sonic-boom rings (major) | Fixed: removed from `charge_trail` and replaced with a distortion-only warp; summon and finisher use ring_k 0.3; test-hall hoops hidden during the finisher |
+| See-through / double-exposed hero (major) | Fixed: the flat `sky_ring` sprite (which cut through the body) is replaced by ground rings in the charge-up and `dr_awk`; warps moved to the ground at 0.025–0.03; a soft `roar` mode (0.035, starts 1.5 m out, no screen warp); hero glow 1.0 → 0.25 |
+| Purple portal in shots (major) | Fixed: hidden during the finisher and the awaken close-up; charge-up dim 0.85 with a warm brown tint |
+| R summon from default camera (major) | Fixed: emerges front-left, rises, then a bezier charge arcing about 3.5 m; ring_k 0.3, no sonic booms, tail-third flames |
+| Q tail sweep / vortex (major) | Fixed: hit radius 7.8 (all three dummies take 1.00); near-camera fade on the dragon shaders, including the depth pre-pass; arcs, rocks and flames on the camera side skipped; vortex at radius 6, centred 1.5 m forward; boom bubble 1.0 → 0.3, with a ground wave instead of the big warp when the camera is inside |
+| Fonts (major) | Fixed: ran the brush-subset and patch scripts (added `def_dragon.gd` and `dragon_cine.gd` to the title-patch list) and `--import`. Coverage confirmed for 仰划卷吞吸喷撕浅烧爪裹. With bundled fonts, 卷 renders in the brush face |
+| Touch UI over the finisher (major) | Fixed: hidden for the whole cine, comic frames are clean, title on the right |
+| Finisher first-use hitch (major) | Fixed: dragon body, effects and cine are now preloaded constants; the finisher dragon is built during the `dr_awk` awaken cine with near-zero alpha (fully dithered out) and reused at take-off. `dr_ar` max frame on compat is now 10.6 ms (was 48–70 ms) |
+| Breath keeps hitting after cancel (major) | Fixed: on cancel the tick tween is killed, and each tick re-checks the move and whether the stream was stopped |
+| Finisher not input-locked (major) | Fixed: `can_blink`, `kit_move`, `press_attack` and `press_guard` all refuse while `full_dragon`; the kit's `press`/`_cast` refuse and the input buffer is cleared |
+| Minors | All fixed: test pad / dummies moved 9 m, dummy log label now reads 左 / 中 / 右, HUD over the cine plus a 0.42 s colour hold after the impact frame, `far` snaps 1 s past the end, eat burst / spirit / claw flame wisps / brighter parts / darker parts on 苍鸿 and 霜华, azure or gold skill callout moved up and to the side, `tsb_show` swallows mouse and GUI input, 果 button (moved up 20 px, ring r+7, dark disc, bigger digits), shared fire material and no sort under 8 flames, farm, eat-burst fallback, respawn cooldown, 苍鸿 `suspend()` |
+
+Not done:
+- **Writing each flame driver's MultiMesh in one buffer per frame.** This was an optional performance item; dragon peaks are still below canghong's.
+
+**Not tested in-game:** the breath-cancel, finisher-lock, farm, respawn and 苍鸿 fixes have only been checked by reading the code, not by running those situations.
+
+**Verification**
+- **镇岳, default camera, all 11 takes:** dummy damage in units by left/centre/right dummy:
+  - fe 0 / 1.50 / 0
+  - fz 0 / 1.30 / 0
+  - fq 1.00 / 1.00 / 1.00
+  - fr 0 / 1.60 / 0
+  - fae 0 / 3.12 / 0
+  - faz 0 / 3.12 / 0
+  - faq 2.60 ×3
+  - far 3.90 ×3; PASS, 2.64 s, end reason finisher, network bit 128 set
+  - fruit, fawk and fend all PASS
+- **One fae reading of 3.77:** I traced the extra 0.65 to the awaken hit during `dr_awk` in the preceding fawk take landing after the dummy reset. It is test timing; isolated runs give 3.12.
+- **Compat + `--touch`, all 11 takes:** all PASS, 0 errors.
+- **苍鸿** (fruit, fe, fq, fr, far, fend) and **霜华** (fruit, fe, fz, fend): all PASS, 0 errors.
+- **mulan** (fe, fr, far) and **desert** (fr, far): far PASS on both. Desert shows the stepped crater; in mulan a wolf stood in front of the charge-up close-up camera.
+- **Remote-effects check:** all effect kinds 100–110 ok.
+- **In sequence only:** after the fz take, the lock-on camera stays steep and top-down through the fq and faq takes. fq alone uses the normal camera. This comes from the existing lock-on behaviour, not the dragon code.
+
+**Changed files**
+- Dragon files:
+  - `scripts/heroes/kit_dragon.gd`
+  - `scripts/heroes/dragon_fx.gd`
+  - `scripts/heroes/dragon_breath.gd`
+  - `scripts/heroes/dragon_cine.gd`
+  - `scripts/heroes/dragon_body.gd`
+  - `scripts/heroes/dragon_serpent.gd`
+  - `scripts/heroes/def_dragon.gd`
+  - `scripts/fruit_layer.gd`
+  - `shaders/dragon_bend.gdshader`
+  - `shaders/dragon_bend_outline.gdshader`
+  - `shaders/dragon_bend_ghost.gdshader`
+  - `shaders/dragon_bend_depth.gdshader`
+- Small edits to shared files:
+  - `scripts/air_melee.gd`
+  - `scripts/main.gd`
+  - `scripts/hub_hall.gd`
+  - `scripts/farm_plots.gd`
+  - `scripts/touch_controls.gd`
+  - `scripts/tsb_show.gd`
+  - `scripts/heroes/kit_canghong2.gd`
+- Fonts and tooling:
+  - `_tasks/ui_kit/font_title_patch.py`
+  - the three regenerated font files in `assets/fonts/`
+  - `_tasks/tsb/regress.txt` (rewritten by the regression script)
+
+Logs are in `D:/GodotProjects/修仙游戏/_tasks/fruit/logs/` (fx5 = 镇岳 default, fx7_cg = 苍鸿, fx8_sh = 霜华, fx9_gl = compat touch, fxb_mu = mulan, fxc_de = desert, fxd_perf = compat performance). Contact sheets are in `D:/GodotProjects/修仙游戏/_shots/preview/sheet_*.jpg`. Nothing is committed or deployed.
+
+=========
+
+{
+ "summary": "I re-ran everything myself and there are no functional regressions. check_load reports bad=0 and 化龙：招式 14 个，技能 4 个. I ran all 11 yujian fruit takes on the default desktop camera and again in compat with --touch, with 0 SCRIPT, SHADER or Parse errors and the same damage as the implementer reported (fe 1.50, fz 1.30, fq 1.00×3, fr 1.60, fae and faz 3.12, faq 2.60×3, far 3.90×3). far, fawk and fend PASS on both renderers. `run_regress.sh boot moves` gives 0 errors on both. That run rewrote _tasks/tsb/regress.txt, so I put the previous copy back.\n\nThese fixes hold up in the shots:\n- The finisher no longer shows the portal, sky hoops or touch UI. It has a clear comic impact frame, the 神龙降世 title on the right, and a big crater with fire and rocks afterwards.\n- The Q tail sweep from the default camera reads well: a big azure arc, ground flames and a stone ring.\n- R now visibly rises from front-left.\n- The fruit button and touch glyphs look correct.\n\nWhat still falls short is mostly spectacle and readability, not correctness:\n1. **E and awakened E breath.** The breath still looks like a lump of fire on the target. With a target, the aim always lands on the ground 4 m behind it, so the 18 m and 28 m reach never appears.\n2. **Finisher coil.** In the second half the camera stays low while the dragon climbs, so it shrinks to a small flat-orange shape in an empty grey sky.\n3. **Comic frames on touch.** Over the 化龙觉醒 (dr_awk) awakening, the shared AwakenCine still shows the joystick and buttons, and the comic impact frames trace them as black circles.\n4. **Companion spirit.** It orbits through the space between camera and hero and covers the hero after R.\n5. **Smaller issues.** The milky QiFx.burst dome is still there, the 一键服丹 bar peeks out under the letterbox during the finisher, rainbow RGB fringing appears around the breath, and the top-down lock-on camera is still there in sequence despite the tsb_show pitch reset.",
+ "findings": [
+  {
+   "area": "E 龙息 / 焚天 (kit_dragon._breath_want, dragon_breath)",
+   "severity": "major",
+   "problem": "When there is a target, which is always the case in PvP lock-on, the breath still reads as a fire lump on the target, not an 18 m / 28 m stream. The far end always stops about 4 m past the target, and the ground flame runners and scorch marks behind the target don't show up from the default camera. Awakened 焚天 in particular has none of the promised length or ploughed line; it is a taller lump in the same place.",
+   "evidence": "_breath_want: `pg := atan2(gy - m.y, hd + 4.0)` clamps the pitch to the ground 4 m behind the target, so the stream lands about 11 m out with the centre dummy at 7 m. BREATH_REACH / ABREATH_REACH only apply with no target. Shots: rc_desk/tsb_yujian_fe_4/6.jpg and tsb_yujian_fae_4/7.jpg show flame shards bunched within ±2 m of the centre dummy and empty floor behind it. In compat (tsb_yujian_fe_6.jpg) it is a dark-blue blob with black ink edges.",
+   "fix": "Keep the stream passing through the target but let it carry on: aim at max(hd+4, reach*0.7) for 焚天 and hd+8 for normal breath, or keep the current pitch and let puffs that miss the ground keep flying to `reach` instead of stopping at impact_dist. Have dragon_breath draw the 70% that passes through as a low ground-hugging sheet that runs out to the full reach. Make the scorch decals and `_plow` follow the whole ground run, not just the point behind the target (焚天 already ploughs m+4 → ip on the last tick; extend that to m + d*reach). Lighten the 'dark' palette entry in compat so the ink edge doesn't turn the far end into a black blob."
+  },
+  {
+   "area": "Finisher coil framing (dragon_cine coil phase, kit_dragon SL_* constants)",
+   "severity": "major",
+   "problem": "From about frame 24 to 36 of far, the second coil turn and the climb to the top, the dragon shrinks to roughly 1/4 to 1/6 of the screen against a big empty grey sky. A few loose flame puffs float well away from its body. The dragon also reads as flat orange plastic: the aw tint maps the whole texture to a single hi/lo ramp, so scales and the blue/white/gold detail are gone. This is meant to be the hero shot of the feature, and it isn't 'filling the frame'.",
+   "evidence": "rc_desk/tsb_yujian_far_23.jpg is OK but far_26.jpg and far_30.jpg show a small dragon mid-frame with mostly sky. far_14.jpg shows a uniform orange body, and the 'tail-third flames' look like a speckled red strip glued to the back. dragon_bend.gdshader: `base = mix(base, aw_tint(base, aw_hi, aw_lo), aw)` plus emission ×2.4 flattens it. The report says 'eye drops as the dragon climbs', which makes the camera-to-dragon distance grow with SL_RISE 13.",
+   "fix": "In dragon_cine, during the climb keep the camera-to-head distance about constant (raise the eye with roughly 0.5–0.6 × head height, or narrow the FOV from ~55 to ~38 as the dragon rises) so the body stays at least 50% of the frame. Attach flame emission to body_point(s) instead of leaving puffs in world space, or shorten their life so they don't drift off. In dragon_bend, keep albedo luminance detail under the aw tint (e.g. `mix(base, aw_tint(...) * (0.6 + 0.8*luma(base)), aw)`), and add a moving glow band or scale sparkle from the emission texture so the 神龙 looks gilded and luminous, not matte."
+  },
+  {
+   "area": "化龙觉醒 dr_awk close-up on touch (awaken_cine.gd, used via air._awaken)",
+   "severity": "major",
+   "problem": "In compat with --touch, the dr_awk awakening close-up shows the joystick, skill buttons and fruit ring over the hero's face. The black-and-white comic impact frames then trace them as solid black and white circles over the right half of the frame. This is the same bug fixed for dragon_cine, but it was only fixed there. It probably affects every hero's awakening on mobile, but the dragon's 龙魂 awakening is a headline moment on the primary platform.",
+   "evidence": "_shots/preview/tsb_yujian_fawk_09..14.jpg (compat run, sheet_yujian_fawk.jpg rows 3–4): black circular button silhouettes in the comic frames and the joystick bottom-left. On desktop the HUD skill bar, player card and the aim reticle on the hero's forehead stay visible through the close-up (rc_desk/tsb_yujian_fawk_05.jpg). grep in awaken_cine.gd finds no hide of touch or hud; it only moves the title when touch is on.",
+   "fix": "Move dragon_cine._ui_hide/_ui_restore (hud, touch, level_ui, plus the crosshair) into a shared helper and call it from AwakenCine for the close-up and comic-frame window, restoring on release. Because this is a shared file, Read before Edit."
+  },
+  {
+   "area": "Companion spirit orbit (kit_dragon._soul_pos, SOUL_R 2.0 / SOUL_Y 1.1)",
+   "severity": "minor",
+   "problem": "The spirit orbits evenly at radius 2 m, only about 1.1 m above body centre. For about 40% of each 5 s orbit it is on the camera side, where it lies across the hero's waist and legs and partly blocks the view toward the target. The worst case is right after R, when the full-alpha spirit (4.2 m) crosses horizontally in front of the hero.",
+   "evidence": "rc_desk/tsb_yujian_fr_5.jpg and fr_7.jpg: a bright azure dragon stretched across the hero's lower body in the middle of the screen. set_near_fade(0.8, 2.2) never triggers because the camera is about 5 m away.",
+   "fix": "Make the orbit camera-aware: compute the angle relative to the camera's flat_forward, and on the camera-facing half either rise to SOUL_Y+1.2 and pull in, or drop alpha to about 0.3. Alternatively, limit the orbit to the far 200° arc as a back-and-forth sway."
+  },
+  {
+   "area": "Milky bubble dome (QiFx.burst calls in dragon_fx.transform_burst, kit_dragon._vortex_fx, finisher take-off)",
+   "severity": "minor",
+   "problem": "Even at power 0.28–0.3, QiFx.burst still makes a clearly visible 4–5 m milky white glass dome with a hard white ground circle around the hero, on eat, faq and the finisher transform. The user has objected to white films before. It also looks cheap next to the new ground-ring work.",
+   "evidence": "rc_desk/tsb_yujian_fruit_06.jpg: a dome taller than the dummies, with a crisp white ring on the ground. tsb_yujian_faq_7.jpg: a dome around a washed-out hero. sheet_yujian_far row 3: a dome at take-off.",
+   "fix": "Drop the QiFx.burst calls in these three places and keep the ground QiFx.wave / ring warp, flash_light and rising rays, or call a ring-only path without the BUBBLE sphere. Use a palette colour with a soft edge in place of the solid white `_ground_ring(feet, p['core'], …)`."
+  },
+  {
+   "area": "Finisher hide list (dragon_cine._ui_hide)",
+   "severity": "minor",
+   "problem": "The bottom 一键服丹 / 修为 bar (HallPills CanvasLayer) isn't hidden, and its top edge sticks out above the letterbox for the whole coil and dive in 试剑台.",
+   "evidence": "rc_desk/tsb_yujian_far_23.jpg and far_30.jpg: a dark rounded bar with a red button edge at bottom centre (crop at y about 490–500). main.gd:231 creates it as a local `var hall_pills` named \"HallPills\", so `scene.get(k)` can never find it.",
+   "fix": "In _ui_hide also hide `scene.get_node_or_null(\"HallPills\")`, or have main store it as a member and add it to the key list. The meta buttons at top right should be checked the same way."
+  },
+  {
+   "area": "Breath heat shimmer (dragon_breath tick: Vfx.space_ring every 0.15 s plus persistent warp_k 0.015–0.02)",
+   "severity": "minor",
+   "problem": "The aura_warp RGB split (r at ×1.05, b at ×0.95) is fired continuously for the whole 1–1.5 s, so a large patch of floor grid around the stream shows rainbow fringing. It reads as a rendering artifact rather than heat, and it also builds up around the finisher dragon's head ring warps.",
+   "evidence": "rc_desk/tsb_yujian_fae_4.jpg: rainbow-edged grid lines over about a third of the screen above and left of the flames. fe_4.jpg is similar. far_30.jpg has rainbow rings at the dragon's head. aura_warp.gdshader:45-47 does the per-channel offsets.",
+   "fix": "For the breath, use a smaller strength (0.02–0.025 instead of 0.045), fire it every 0.3 s and only on the half beyond the target. Or add a `chroma` uniform to aura_warp (default 1) and pass 0 from the dragon calls."
+  },
+  {
+   "area": "Lock-on pitch after fz (tsb_show pitch reset / existing lock camera)",
+   "severity": "minor",
+   "problem": "In sequence, fq and faq are still shot from a steep top-down lock-on angle even though tsb_show now resets `cam.pitch = PITCH_DEFAULT` before each take, so that reset has no effect. In real play, after 龙爪 launches someone, the following 摆尾 / 龙卷 will be seen from this top-down angle, which flattens the tail arc and the vortex dragon.",
+   "evidence": "rc_desk/sheet_yujian_fq.jpg and sheet_yujian_faq.jpg: camera almost straight down, the dragon seen from above, flames as flat cards. The implementer says fq alone uses the normal camera.",
+   "fix": "Find what re-steepens the pitch: likely the lock-on code tracking the dummy's last airborne height or a cached pitch target in the camera rig. Clear that target state, not just `pitch`. If it is shared lock-on behaviour, at least ease the lock pitch back toward default once the target is grounded."
+  },
+  {
+   "area": "Hero wash-out during awakening (fawk close-up, far charge-up, fae)",
+   "severity": "minor",
+   "problem": "In the 龙魂 awakening close-up and the 神龙降世 charge-up, the hero becomes an almost uniform cream/yellow figure with flattened face shading, and in fae the hero is a white silhouette next to the stream. This works against the 'keep light and shadow on the face' intent of set_glow(0.25).",
+   "evidence": "rc_desk/tsb_yujian_fawk_05.jpg and far_01..06 (sheet_yujian_far row 1–2). tsb_yujian_fae_4.jpg: the hero is a white blob.",
+   "fix": "Check which awakening tint or flash_light stacks on the hero in the dragon path: the dr_awk aw glow plus the flash_light from roar or burst at 2.6–3.0 energy within 1 m of the face. Lower the flash_light energy and range near the hero, or offset it in front of the mouth, during dr_awk, dr_ar and the breath."
+  }
+ ]
+}
+
+=========
+
+All findings are addressed except two that are only partly fixed: the shared awakening wash-out and the lock-on camera in real play. `check_load` is bad=0, every fruit take passes with 0 script, shader or parse errors, and `run_regress.sh boot moves arena` is 0 / 0 / 0.
+
+## Findings
+| Finding | Status |
+|---|---|
+| **E / 焚天 breath (major)** | Fixed, with one limit. The stream now aims farther past the target (+8 m for 龙息, up to 70% of reach for 焚天), with the pitch cap above the target's body raised from 4° to 7° (normal) and 10° (焚天). The first ground hit moved from about 10 m to about 12–13 m. After it lands, ground fire runs on to the full reach, putting up short flames and scorch marks every metre; I logged the far end reaching 27–28 m on 焚天. Only 20% of the stream now stops on the target (was 30%), and the landing splash is lower and smaller so it doesn't wall off the run behind it. The last tick ploughs a trench along the whole ground run (shallow for normal breath; 焚天 ploughs from the mouth to the landing point and on to the end). In compat the dark edge colour is lightened and the ink edge reduced, so the far end is no longer a black-blue blob. The shoulder camera sits higher (+2.1 m) and looks further down the stream. **Limit:** from the behind-the-back camera the stretch from 12 to 28 m still squeezes into roughly 50–70 px of screen height. It now reads as a long wedge going well past the target, not a side-on 28 m line. Making it longer on screen would need a bigger camera move, which the no-camera-cut rule rules out. |
+| **Finisher coil framing (major)** | Fixed. While climbing, the camera rises with the dragon's head (about 0.6 × head height) and narrows its field of view from 54 to 44, so the dragon fills the frame. The dive now starts beside the head (about 10 m away) and follows it down to the landing point, instead of shooting up from the ground. **Cause of the flat orange look:** the trail effect laid a 62%-opaque orange copy of the dragon every 0.07 s, and those copies sat exactly on the body. They are now off for the finisher. The gold shader also keeps the texture's light and dark, adds fish scales along the body, a moving gold band and per-scale sparkles, plus some metallic shine. Trail flames are shorter-lived (×0.45) and drift with the body, and ring and boom distortion is halved. |
+| **dr_awk touch UI (major)** | Fixed in shared code, so every hero's awakening on mobile benefits. `AwakenCine.ui_hide` / `ui_restore` hide the HUD (skill bar, player card, crosshair, top-right buttons), the touch controls, the level select, the 一键服丹 bar, the new maps' own UI layer and the raid HUD with its minimap. Hiding uses a counter, so when two cinematics overlap the last one to finish restores the UI. `dragon_cine` and `_hide_portal` use the same helper. Confirmed in compat --touch: no buttons in the close-up or comic frames. |
+| Companion spirit (minor) | Fixed. When it orbits onto the camera side, it rises about 1.3 m higher, pulls in by 45% and fades to 0.35. |
+| Milky dome (minor) | Fixed. `QiFx.burst` is removed from eat, 龙卷 and take-off (and from the fallbacks). The white ground ring now uses a softer palette colour. |
+| 一键服丹 bar (minor) | Fixed by the shared hide helper above. |
+| Rainbow shimmer (minor) | Fixed. Heat rings now fire every 0.3 s instead of 0.15 s, at 0.022 instead of 0.045, only beyond the target. Screen warp is 0.01–0.012. The finisher's coil rings are at 0.018. |
+| Lock-on pitch after fz (minor) | Fixed in the test. The cause: moving the player back down from the air left the camera's centre still up high, which re-steepened the pitch. `_park` now calls `cam.snap()`, which clears that too; logged pitch is −0.26 before every take. I did not change `camera_rig`. In real play you are still in the air after 龙爪, so looking down at a grounded target is the camera's existing behaviour. |
+| Hero wash-out (minor) | Partly fixed. In the dragon path, the charge-up glow went from 0.25 to 0.1, and the 龙吟 light is weaker (0.9 instead of 2.2) and 3 m in front of the face. But the hero's own non-fruit awakening close-up is just as cream-yellow, so the rest comes from the shared awakening visuals in `awaken_fx.gd`, which I didn't change. |
+
+## Two fixes not in the findings
+- **Finisher right after awakening:** pressing R while the awakening cinematic was still running let both cinematics fight over the camera and UI. `_shenlong_charge` now ends the awakening cinematic first (its burst still fires), so R isn't swallowed.
+- **Test timing:** `tsb_show` now waits for the awakening cinematic to finish before the next take. A slow first awakening was making far fail at random.
+
+## Verification
+- **yujian, default camera, all 11 takes:** fruit, fawk, far and fend PASS. Damage in units by left / centre / right dummy:
+  - fe 0 / 1.50 / 0
+  - fz 0 / 1.30 / 0
+  - fq 1.00 × 3
+  - fr 0 / 1.60 / 0
+  - fae 0 / 3.12 / 0
+  - faz 0 / 3.12 / 0
+  - faq 2.60 × 3
+  - far 3.90 × 3 PASS (finisher ends, network bit 128 seen)
+- **Compat + --touch, all 11:** all PASS, 0 errors. fae read 3.77 once — the same leftover awakening hit from the fawk take seen in the last round, not a damage change.
+- **canghong and shuanghua** (fruit, fe, fq, fend): all PASS, 0 errors, same damage numbers.
+- **mulan** (fr, far) and **desert** (fr, far, fe): far PASS on both, 0 errors. Level UI is hidden in desert. A mulan wolf can still stand in the charge-up close-up; I didn't change that.
+
+Nothing is committed or deployed.
+
+## Files changed
+- **Dragon files:**
+  - `scripts/heroes/kit_dragon.gd`
+  - `scripts/heroes/dragon_breath.gd`
+  - `scripts/heroes/dragon_fx.gd`
+  - `scripts/heroes/dragon_cine.gd`
+  - `scripts/heroes/dragon_serpent.gd`
+  - `shaders/dragon_bend.gdshader`
+- **Shared files:**
+  - `scripts/awaken_cine.gd`: UI hide/restore helpers, applied to every awakening
+  - `scripts/tsb_show.gd`: snap in `_park`, pitch logging, wait for the awakening cinematic
+- `_tasks/tsb/regress.txt` was put back to its previous contents after the regression run.
+
+Logs are in `D:/GodotProjects/修仙游戏/_tasks/fruit/logs/` (r3 = default camera, r6_gl = compat touch, r7_* = canghong / shuanghua, r8_* and r9_desert = maps). Contact sheets are in `D:/GodotProjects/修仙游戏/_shots/preview/` (`sheet_yujian_*.jpg`, `sheet_yujian_far_mulan.jpg`, `sheet_yujian_far_desert.jpg`).

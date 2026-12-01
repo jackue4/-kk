@@ -145,6 +145,35 @@ static func _run_solo(hub) -> void:
 	# 倒数时打不动它
 	var r0: int = foe.receive_hit(p, {"dmg": 50.0, "dir": Vector3.RIGHT, "kb": 2.0})
 	var hp_ready: float = foe.hp
+	# §十四（本命传承）：倒数时按果键不花份数；被按回原地（fruit.reset）以后冷却清零、不留在化龙里
+	var fr: Node = p.fruit
+	if fr != null and bool(fr.call("has_equip")):
+		var InhStore: GDScript = load("res://scripts/inherit/inherit_store.gd")
+		var fid := str(fr.call("equipped_id", true))
+		var c_a := int(InhStore.call("cnt", fid))
+		var r_keep := int(p.realm_idx)
+		var r_h := r_keep
+		while not p.is_light_mode() and r_h < 8:
+			r_h += 1
+			p.set_realm(r_h, false)
+		var presses := 0
+		var ate := 0
+		for k in 3:
+			if duel.phase != duel.Ph.READY:
+				break
+			presses += 1
+			if bool(fr.call("eat")):
+				ate += 1
+			await _wait(hub, 0.2)
+		var c_b := int(InhStore.call("cnt", fid))
+		var still := bool(fr.get("active"))
+		var cd := float(fr.get("cd_t"))
+		if r_h != r_keep:
+			p.set_realm(r_keep, false)
+		print("[arena] 倒数时按果键 %d 次（境界 %d）：吃成 %d 次，「%s」份数 %d → %d（应不变）化龙中=%s 冷却 %.1f %s" % [presses, r_h, ate, fid, c_a, c_b,
+				str(still), cd, "PASS" if c_a == c_b and presses > 0 and not still and cd <= 0.0 else "FAIL"])
+	else:
+		print("[arena] 倒数时按果键：没装配传承 / 不是英雄档，跳过")
 	await _until(hub, func() -> bool: return duel.phase == duel.Ph.FIGHT, 5.0)
 	print("[arena] 倒数时打它一下返回 %d（-1 = 打不动）气血 %.0f / %.0f；倒数完开打：陪练会动=%s" % [r0, hp_ready, float(foe.hp_max), foe.ai_enabled])
 	# 4) 站着不动挨 6 秒：AI 会打地面上的人

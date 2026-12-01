@@ -1,0 +1,14 @@
+gh-pages ad8d7ac（底 8b91640），2026-11-30 约 19:25，「水果技能专项」会话（原 63ceacef，现 4e2f6c8b 续）推。
+
+内容：新传承「金刚佛掌」（设计 _tasks/inherit/fozhang/DESIGN.md，工作者日志 worker_a.md / worker_b.md）。
+叠包（_tasks/realm_halo/pck_overlay_del.py，规则 = 下面这些前缀 + uid_cache 合并），工作区整包导出在 C:/Users/chenyahan/xian_web_fz：
+- 新增：scripts/inherit/fozhang/*（def / kit / poses / faxiang / fozhang_look / fz_walk / rulai_palm，.gdc + .remap）、
+  shaders/fozhang_faxiang|fozhang_faxiang_depth|fozhang_palm|rulai_cloud|rulai_faxiang|rulai_mark.gdshader、
+  assets/inherit/fozhang/（rulai.glb 1.39 MB = miniw 红火金刚精简、palm_mask.png、两张贴图）及其 .godot/imported 项。
+- 换：scripts/air_melee / combat_poses / fruit_layer / hero_fx / remote_player / tsb_show、scripts/inherit/inherit_defs 七个 .gdc；三个补字字体 fontdata；uid_cache 合并。
+- 没带：工作区里别的会话没上线的（page_codex3d / inherit_ui / page_codex / main / hub_planets / 若干自检、global_script_class_cache）。
+做的过程中线上从 0aa8b99 变成 8b91640（星球位置，只改 hub_planets / 两个自检），和我的项无交集，按新底重叠。
+index.html 只改 fileSizes 的 pck 大小；js / wasm 与线上相同。pck 45,175,808 字节，md5 fcbc6d93fa7b9ccc2ef559a8187bbbd9（C:/Users/chenyahan/xian_web_fz_ovl）。
+没加 @rpc，协议标签不变；法相状态用 pvp_flags 第 17 位（老包看不到法相，不影响连房）。
+验证（无界面 Edge 正式包 --touch，调试口 9461，launch.json xian-web-fz 8903）：fz_e / fz_z ①–⑥ / fz_q ①–③ / fz_r ×6 / fz_combo / fz_aw ×4 全 PASS，化龙 fruit/fawk/fend PASS，0 SCRIPT ERROR / 0 异常；正常开机到主城 0 报错。
+（验证用的包底是 0aa8b99；换底后只多了 8b91640 的三项，没重跑探针。）

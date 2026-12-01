@@ -1,0 +1,31 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[ex] 载入 0.55s（黑场起 1707ms），沙海古墟：地面 地块 11（细 9）色块 17 累计生成 11 · 静态实心盒子 514 · 烘表 365 ms · 最长帧 133.3 ms
+[rulai] 落点 (-165.5, 24.0, -105.4)，木桩离落点 0 / 6 / 12 米
+[rulai] PASS play() 返回节点
+[rulai] 本机：用时 2.79 秒，掉血 [78.0, 78.0, 0.0]，last={ "hits": 2, "impact_t": 1.00519133333333, "finished": true, "remote": false, "frames": 7 }，单位基数 26.0
+[rulai] 场景破坏统计 { "blasts": 2, "trenches": 5, "crashes": 0, "pierced": 0, "merged": 0, "remote": 0, "cells": 50, "boxes": 0, "last_ms": 0.241, "max_ms": 0.497 }
+[rulai] PASS finished 发了
+[rulai] PASS 落点上的木桩掉血（0 米）
+[rulai] PASS 圈内的木桩掉血（6 米）
+[rulai] PASS 圈外的木桩不掉血（12 米）
+[rulai] PASS hit_area 打中 2 个
+[rulai] PASS 整段 2.6 秒上下（2.79）
+[rulai] PASS 放招的人看到了漫画冲击帧（7 帧）
+[rulai] PASS 镜头还回去了（cine_k=0.00）
+[rulai] shot rulai_desert_00_t0.30
+[rulai] shot rulai_desert_01_t0.65
+[rulai] shot rulai_desert_02_t0.90
+[rulai] shot rulai_desert_03_t0.98
+[rulai] shot rulai_desert_impact
+[rulai] shot rulai_desert_04_t1.30
+[rulai] shot rulai_desert_05_t1.75
+[rulai] shot rulai_desert_06_t2.20
+[rulai] shot rulai_desert_crater_top
+[rulai] PASS remote_play() 返回节点
+[rulai] PASS 远端 finished 发了
+[rulai] PASS 远端不判伤害
+[rulai] shot rulai_desert_remote_t0.90
+[rulai] PASS warm_nodes 交出 5 个节点
+[rulai] RESULT PASS（失败 0 项）

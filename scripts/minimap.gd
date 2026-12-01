@@ -15,7 +15,7 @@ extends Control
 ##   · 传送阵：青色双圈（探明可用）/ 灰蓝问号圈（未探明），始终贴边指方向；最近的一座在地图下面写距离
 ##   · 「北」字标在圆环上
 ## 2026-11-24 搜打撤 PvP 新图（scripts/ex/ex_level.gd）：固定底图模式——关卡有 map_tex(p) 就用它载入时烘好的整图（按主角在哪一层换图），
-##   不再围着主角现算；撤离点从关卡的点表画（mgr 没有 _extracts 也行）；点一下打开全屏大地图（关卡的 open_big_map，画法见下面的 BigMap）。
+##   不再围着主角现算；撤离点从关卡的点表画（mgr 没有 _extracts 也行）；点一下 = 神识一扫，按住约半秒打开全屏大地图（关卡的 open_big_map，画法见下面的 BigMap；2026-11-27 改）。
 ##   mgr 上的字段（_pickups / _mobs / _puppets / _bosses / _rivals / _allies / pings / _extracts / net_on / ex_col）没有就跳过，老大世界照旧。
 ## 故意不写 class_name：用 preload 引用。
 
@@ -126,9 +126,7 @@ func _release(src: int) -> void:
 	_down = false
 	if not _long_done:
 		taps += 1
-		if _fixed and mgr != null and mgr.get("level") != null and (mgr.level as Object).has_method("open_big_map"):
-			mgr.level.call("open_big_map")
-			return
+		# 2026-11-27：新图（固定底图）点一下也是神识一扫（原来在这里开大地图，神识就点不出来了）；大地图改成长按 / M 键
 		var ss: Variant = mgr.get("shenshi") if mgr != null else null
 		if ss != null and is_instance_valid(ss):
 			ss.scan()
@@ -154,6 +152,10 @@ func _process(dt: float) -> void:
 	# 长按：切近景 / 远景（按住时就切，手指还没抬也看得到变化）
 	if _down and not _long_done and _now() - _down_t >= LONG_PRESS:
 		_long_done = true
+		if _fixed and mgr.level.has_method("open_big_map"):
+			_down = false      # 大地图盖住小地图，松手事件到不了这里：直接收掉这次按下
+			mgr.level.call("open_big_map")
+			return
 		_range_i = (_range_i + 1) % RANGES.size()
 		_auto_t = 0.0
 	# 神识刚扫了一下（点小地图或键盘 C）：半径比当前范围大就自动拉到远景，标记留多久就拉多久

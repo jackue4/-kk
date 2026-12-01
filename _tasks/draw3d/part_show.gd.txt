@@ -1,0 +1,791 @@
+
+
+# ====================================================================
+# 演出
+# ====================================================================
+
+func _run(res: Array, fast := false) -> void:
+	if _pre > 0.0:
+		_catch.visible = true
+		await _rv.wait(_pre)
+		_pre = 0.0
+	_catch.visible = true
+	_manual.clear()
+	_done.clear()
+	_picked.clear()
+	_cards.clear()
+	for j in res.size():
+		_cards.append(j)
+	_max_reels = 0
+	_jp_n = 0
+	_slow = 1.0
+	_set_phase("charge")
+	await _charge_up(fast)
+	_set_phase("omen")
+	await _omen(res, fast)
+	_set_phase("reel")
+	await _drop(res)
+	_set_phase("flip")
+	await _lock_all(res)
+	if not _rv.ff:
+		await _rv.wait(0.3)
+	_show_result(res)
+
+
+## 祭献：两栏退场、镜头压低仰头看天；供品越转越快、卷进主角脚下冲天的光柱（古魂加持 = 光柱带紫），主角浮起来。
+## fast（再来一次）= 很快；点一下 = 马上收
+func _charge_up(fast := false) -> void:
+	_flipping = false
+	_charge_cut = false
+	if shell != null:
+		shell.refresh_top(true)
+	var dur := 0.5 if fast else 1.25
+	_bars(false)
+	var out := MetaKit.tween(self)
+	out.set_parallel(true)
+	out.tween_property(_left, "modulate:a", 0.0, 0.25)
+	out.tween_property(_left, "position:x", _left.position.x - 160.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	out.tween_property(_right, "modulate:a", 0.0, 0.25)
+	out.tween_property(_right, "position:x", _right.position.x + 160.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	for k: String in KEYS:
+		_roll_need(k, 0.0)
+	_scene.busy = true
+	_scene.boost = 1.0 if _boost > 0 else 0.0
+	_scene.set_counts({"shougu": _n, "lingjing": _n, "guhun": _boost}, false)
+	_scene.cam_shot("sky", dur + 0.55)
+	_scene.set_sky("ring_k", 0.9)
+	_sfx("dissolve_ignite", -4.0, 0.85)
+	if not fast:
+		_sfx("fist_charge", -8.0, 0.8)
+	var tw := MetaKit.tween(self)
+	tw.set_parallel(true)
+	tw.tween_method(func(v: float) -> void: _charge = v, 0.0, 1.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(_scene, "charge_k", 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(_scene, "beam_k", 1.0, dur * 0.8)
+	var e := 0.0
+	var burned := false
+	while e < dur and not _charge_cut and not _rv.ff:
+		var d: float = await _rv.frame
+		e += d
+		if not burned and e > dur * 0.35:
+			burned = true
+			_sfx("dissolve_burn", -6.0, 0.9)
+		_rv.shake(0.14 * _charge)
+	if tw.is_valid():
+		tw.kill()
+	_scene.charge_k = 1.0
+	_scene.beam_k = 1.0
+	_charge = 0.0
+	# 供品化成一道光冲上天：一圈涟漪 + 一圈空间波动
+	var bc := Color(0.85, 0.9, 1.0).lerp(MAT_COL["guhun"], _scene.boost * 0.6)
+	_sfx("fuse", -3.0, 1.1)
+	_sfx("warp", -5.0, 1.1)
+	_scene.consume()
+	if not _rv.ff:
+		_scene.ripple(Vector2.ZERO, 1.6)
+		_scene.burst3d(Vector3(0.0, 1.4, 0.0), bc, int(30 * _rv.cap()), 6.0, 0.2, 1, 0.5, Vector3(0.0, 12.0, 0.0))
+		_scene.shock_at(Vector3(0.0, 1.2, 0.0), 0.018, 0.8, 0.9)
+		_rv.shake(0.45)
+	MetaKit.tween(_scene).tween_property(_scene, "charge_k", 0.0, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	var bar: Control = shell.get("_bar") if shell != null else null
+	if bar != null:
+		bar.modulate.a = 0.0
+	_n = 0
+	_boost = 0
+	for k: String in KEYS:
+		_need_d[k] = 0.0
+
+
+## 异象：天穹上的涡旋从低阶的颜色一阶阶升上去，最高升到这次最好的那一阶（天 / 神有一半的时候先留一阶，等卡背亮出真颜色再升）
+func _omen(res: Array, fast := false) -> void:
+	var best := int(res[_best(res)]["tier"])
+	var top := best
+	if best >= 3 and _rng.randf() < 0.5:
+		top = best - 1
+	var start := top if fast else maxi(top - 2, 0)
+	_omen_shown = start
+	_scene.set_omen(start, 0.72)
+	_scene.omen_kick(0.8)
+	_sfx("reel_slow", -8.0, 0.7)
+	await _rv.wait(0.3 if fast else 0.75)
+	for t in range(start + 1, top + 1):
+		if _rv.ff:
+			break
+		_omen_step(t)
+		await _rv.wait(0.55)
+	if not _rv.ff:
+		_scene.set_omen(top, 1.0)
+		await _rv.wait(0.15 if fast else 0.3)
+
+
+## 异象升一阶：涡旋猛转、天色一变、从涡旋那儿推开一圈空间波动；天阶起打雷，神阶天门裂开一道缝
+func _omen_step(t: int) -> void:
+	_omen_shown = maxi(_omen_shown, t)
+	_scene.set_omen(t, 0.82 + 0.05 * float(t))
+	_scene.omen_kick(1.0 + 0.2 * float(t))
+	_scene.ripple(Vector2.ZERO, 1.0)
+	_scene.shock_at(_scene.omen_world(), 0.01 + 0.004 * float(t), 0.8, 0.9)
+	_sfx("reveal_%d" % mini(t, 4), -9.0, 0.8)
+	_sfx("quake", -16.0 + 2.5 * float(t), 0.9)
+	_rv.shake(0.1 + 0.08 * float(t))
+	if t >= 3:
+		_scene.thunder(true)
+	if t >= 4:
+		_scene.set_rift(0.38)
+		_scene.wash(GOD, 0.1)
+
+
+## 某张卡的卡背亮出了真品阶，比天上现在亮着的还高：天跟着变（打一道雷）
+func _sky_upgrade(t: int) -> void:
+	if t <= _omen_shown or t < 3:
+		return
+	_omen_step(t)
+	_scene.set_omen(t, 1.0)
+
+
+## 降世：卡一颗颗从涡旋里砸下来，落到主角前方的弧上，悬着自转、变形态
+func _drop(res: Array) -> void:
+	var n := res.size()
+	_scene.begin(res)
+	_scene.drift = 0.0 if n == 1 else 0.5
+	_scene.cam_shot("result", 1.5 if n == 1 else 1.8)
+	_scene.beam_k = 0.3
+	_sfx("warp", -6.0, 0.8)
+	for j in n:
+		_scene.drop(j, 0.25 + 0.11 * float(j), 0.95)
+	while not _scene.all_landed():
+		if _rv.ff:
+			return
+		await _rv.frame
+	_scene.beam_k = 0.0
+	# 都落定了：再转一会儿（单抽多转一下，慢慢慢下来）
+	if n == 1:
+		var tw := MetaKit.tween(self)
+		tw.tween_method(func(w: float) -> void: _scene.set_spin(0, w), 15.0, 9.0, 1.3)
+		await _rv.wait(1.25)
+	else:
+		await _rv.wait(0.7)
+
+
+func _on_landed(j: int) -> void:
+	if _rv.ff or _state != "busy":
+		return
+	_sfx("slam", -13.0, 1.25 + 0.05 * float(j % 5))
+	_rv.ring(_scene.card_center(j), Color(0.85, 0.9, 1.0, 0.7), 20.0, 170.0, 0.4, 6.0)
+	_rv.shake(0.1)
+	_scene.omen_kick(0.25)
+
+
+## 换了一次形态：咔哒一声（闪过天 / 神时迸一点火星）
+func _on_tick(j: int, tier: int) -> void:
+	if _rv.ff or _state != "busy":
+		return
+	var now := Time.get_ticks_msec()
+	if now - _tick_at >= 70:
+		_tick_at = now
+		_sfx("reel_tick", -15.0 + 1.5 * float(tier), 0.9 + 0.12 * float(tier))
+	if tier >= 3:
+		_rv.sparks(_scene.card_center(j), Defs.tier_col(tier), 4, 220.0, 11.0)
+
+
+## 定：低阶的一张接一张停、翻；天阶憋一下、挨一道雷再翻；神阶放到最后，单独一整套
+func _lock_all(res: Array) -> void:
+	_flipping = true
+	var n := res.size()
+	var best := _best(res)
+	var seq: Array = []
+	for lo in [[0, 2], [3, 3], [4, 4]]:
+		for j in n:
+			var tj := int(res[j]["tier"])
+			if tj >= int(lo[0]) and tj <= int(lo[1]):
+				seq.append(j)
+	for j: int in seq:
+		if bool(_rv.skip) or _rv.ff:
+			break
+		var t := int(res[j]["tier"])
+		_rv.no_flash = j != best
+		# 「差一点」：停之前的最后一个形态故意闪一张别的品阶（低阶的闪天 / 神，高阶的闪凡）
+		var tease := 0.3 if n == 1 else 0.12
+		if _rng.randf() < tease:
+			_scene.force_next(j, (3 + int(_rng.randf() < 0.35)) if t < 3 else 0)
+			await _rv.wait(0.5, true)
+			if bool(_rv.skip) or _rv.ff:
+				break
+		if t >= 4:
+			await _god(j, res[j])
+		elif t == 3:
+			await _lock_hi(j, res[j])
+		else:
+			_scene.request_lock(j)
+			await _rv.wait(0.3 if n == 1 else 0.17, true)
+	# 等还在翻的翻完
+	var guard := 0.0
+	while not (bool(_rv.skip) or _rv.ff) and guard < 6.0:
+		var all := true
+		for j in n:
+			if not bool(_done.get(j, false)):
+				all = false
+		if all:
+			break
+		guard += await _rv.frame
+	_rv.no_flash = false
+	# 点了跳过：剩下的一起定（只爆一声最高阶的）
+	if (bool(_rv.skip) or guard >= 6.0) and not _rv.ff:
+		var top := -1
+		for j in n:
+			if not bool(_done.get(j, false)):
+				top = maxi(top, int(res[j]["tier"]))
+		_settle(res)
+		if top >= 0:
+			_rv.tier_burst(Vector2(_us.x * 0.5, _us.y * 0.45), top, 0.5)
+			_fade_fx_later(0.6, top)
+		await _rv.wait(0.5)
+	_flipping = false
+
+
+func _wait_mode(j: int, mode: String) -> void:
+	var guard := 0.0
+	while _scene.card_mode(j) != mode and guard < 5.0:
+		if _rv.ff:
+			return
+		guard += await _rv.frame
+
+
+## 卡背朝人停住了（真品阶的颜色亮出来）：低阶的停一下自己翻；天 / 神交给各自的协程
+func _on_held(j: int) -> void:
+	if _state != "busy" or _rv.ff or j >= _results.size():
+		return
+	var t := int(_results[j]["tier"])
+	_sky_upgrade(t)
+	_scene.kick(j, 0.8 + 0.25 * float(t), 0.5 + 0.3 * float(t), 0.0)
+	if bool(_manual.get(j, false)):
+		return
+	var n := _results.size()
+	var tw := MetaKit.tween(self)
+	tw.tween_interval(float(HOLD[t]) * (2.4 if n == 1 else 1.0) * (0.3 if _rv.hurry else 1.0))
+	tw.tween_callback(func() -> void:
+		if _state == "busy" and not _rv.ff and _scene.card_mode(j) == "hold":
+			_sfx("card_flip", -6.0 if n == 1 else -10.0, randf_range(0.95, 1.08))
+			_scene.flip(j, float(FLIP[t])))
+
+
+func _on_flip_mid(j: int) -> void:
+	if _state != "busy" or _rv.ff or j >= _results.size():
+		return
+	_reveal_fx(j)
+
+
+func _on_flipped(j: int) -> void:
+	if _state != "busy" or _rv.ff or j >= _results.size():
+		return
+	_done[j] = true
+	_scene.light_pip(j)
+	if _results.size() > 1 and int(_results[j]["tier"]) < 4:
+		_tag(j, true)
+
+
+## 翻到正面那一下：原来 2D 的按品阶爆光（冲击波圈 / 火星 / 放射光 / 光柱 / 金粉）叠在 3D 上，3D 里卡闪白、光晕和冲天光柱猛亮、水面一圈涟漪、
+## 一把光点；玄阶起从卡那儿推开一圈空间波动，天阶带一点色散
+func _reveal_fx(j: int) -> void:
+	var r: Dictionary = _results[j]
+	var t := int(r["tier"])
+	var n := _results.size()
+	var c: Vector2 = _scene.card_center(j)
+	var w: Vector3 = _scene.card_world(j)
+	var k := 1.0 if (n == 1 or t >= 4) else 0.5
+	var tc := Defs.tier_col(t) if t < 4 else GOD
+	_rv.tier_burst(c, t, k)
+	_scene.kick(j, 1.5 + 0.35 * float(t), 0.9 + 0.5 * float(t), 1.0)
+	_scene.ripple(Vector2(w.x, w.z), 0.5 + 0.3 * float(t))
+	_scene.burst3d(w, tc, int(float(6 + 6 * t) * _rv.cap()) + 2, 3.5 + float(t), 0.17, 1, 2.0)
+	if t >= 2:
+		_scene.shock_at(w, 0.006 + 0.004 * float(t), 0.6, 0.4 + 0.12 * float(t))
+	if t == 3:
+		_scene.chroma(0.01)
+	if t >= 4:
+		_god_burst(j, r)
+	# 2D 的放射光 / 光柱是叠在 3D 卡上面的：闪一下就退（常亮的光留给 3D 里的光晕和光柱）
+	_fade_fx_later(0.45 if t < 4 else 1.1, t)
+
+
+func _fade_fx_later(delay: float, tier: int) -> void:
+	var tw := MetaKit.tween(self)
+	tw.tween_interval(delay)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(_rv):
+			_rv.rays(_rv.get("_rays_pos"), tier, 0.0, 0.0, 0.5)
+			_rv.pillar(Vector2.ZERO, Color.WHITE, 0.0, 0.5))
+
+
+## 天阶：停住（紫的卡背）→ 憋一下：抖、光往里吸 → 天上一道雷劈到卡上 → 翻
+func _lock_hi(j: int, _r: Dictionary) -> void:
+	_manual[j] = true
+	_scene.request_lock(j)
+	await _wait_mode(j, "hold")
+	if _rv.ff:
+		return
+	var n := _results.size()
+	var w: Vector3 = _scene.card_world(j)
+	var tc := Defs.tier_col(3)
+	_sfx("reveal_build", -4.0, 1.4)
+	var dur := 0.9 if n == 1 else 0.65
+	var e := 0.0
+	var acc := 0.0
+	while e < dur and not (_rv.hurry or _rv.ff or bool(_rv.skip)):
+		var d: float = await _rv.frame
+		e += d
+		_scene.set_shake(j, e / dur)
+		acc += d
+		if acc > 0.07:
+			acc = 0.0
+			_scene.converge3d(w, tc, 2, 4.0)
+	if _rv.ff or bool(_rv.skip):
+		return
+	_scene.set_shake(j, 0.0)
+	_scene.bolt_to(j, tc.lerp(Color.WHITE, 0.3))
+	_scene.thunder(false)
+	_sfx("quake", -8.0, 1.2)
+	_sfx("card_flip", -6.0, 0.9)
+	_rv.shake(0.35)
+	_scene.flip(j, float(FLIP[3]))
+	await _wait_mode(j, "rest")
+	await _rv.wait(0.2, true)
+
+
+## 神阶（一张一整套）：别的都压暗、镜头推到它面前 → 一下下越来越快的心跳（每跳一圈空间波动、金光往里吸、天门越裂越大、水面被照成金的）
+## → 定格 → 翻开：空间碎裂 + 大的空间波动 + 慢动作 + 「中大奖」→ 镜头拉回去
+func _god(j: int, r: Dictionary) -> void:
+	_manual[j] = true
+	_picked.append(4)
+	_scene.request_lock(j)
+	await _wait_mode(j, "hold")
+	if _rv.ff:
+		return
+	var w: Vector3 = _scene.card_world(j)
+	_scene.focus_on(j, 1.0)
+	_scene.cam_shot("god", 1.1, j)
+	_tags_alpha(0.12)
+	_sfx("reveal_build", -2.0, 1.0)
+	var dur := 1.6
+	var e := 0.0
+	var beat := 0.0
+	var acc := 0.0
+	while e < dur and not (_rv.hurry or _rv.ff):
+		var d: float = await _rv.frame
+		e += d
+		var u := clampf(e / dur, 0.0, 1.0)
+		_scene.set_shake(j, u)
+		_scene.set_rift(lerpf(0.4, 1.0, u))
+		beat -= d
+		if beat <= 0.0:
+			beat = lerpf(0.5, 0.2, u)
+			_scene.shock_at(w, 0.006 + 0.012 * u, 0.5, 0.32 + 0.3 * u)
+			_scene.kick(j, 1.0 + 0.9 * u, 0.7 + 1.2 * u, 0.0)
+			_scene.ripple(Vector2(w.x, w.z), 0.5 + 0.6 * u)
+			_sfx("reveal_build", -11.0 + 5.0 * u, 0.55 + 0.3 * u)
+			_rv.shake(0.1 + 0.2 * u)
+		acc += d
+		if acc > 0.05:
+			acc = 0.0
+			_scene.converge3d(w, GOD, 2, 5.0)
+	if _rv.ff:
+		return
+	# 定格：一切屏住
+	_scene.set_shake(j, 0.0)
+	_slow = 0.12
+	_sfx("reveal_build", -6.0, 0.55)
+	await _rv.wait(0.32)
+	_slow = 1.0
+	_sfx("card_flip", -4.0, 0.8)
+	_scene.flip(j, float(FLIP[4]))
+	await _wait_mode(j, "rest")
+	if _rv.ff:
+		return
+	await _rv.wait(1.5)
+	_jp.fade_out(0.3)
+	_scene.focus_on(-1, 0.0)
+	_scene.cam_shot("result", 0.9)
+	_scene.set_rift(0.45)
+	_scene.wash(GOD, 0.0)
+	_tags_alpha(1.0)
+	if _results.size() > 1:
+		_tag(j, true)
+	if not _rv.ff:
+		await _rv.wait(0.6)
+
+
+## 神阶翻到正面那一下的 3D 部分：空间碎裂 + 两圈大的空间波动 + 色散 + 天门大开 + 一大把金光 + 慢动作，再接原来的「中大奖」
+func _god_burst(j: int, r: Dictionary) -> void:
+	var w: Vector3 = _scene.card_world(j)
+	_scene.shatter_at(w, Color(1.0, 0.9, 0.6))
+	_scene.shock_at(w, 0.05, 1.0, 1.3)
+	_scene.shock_at(w, 0.028, 0.7, 0.8)
+	_scene.chroma(0.02)
+	_scene.thunder(false)
+	_scene.set_rift(1.0)
+	_scene.wash(GOD, 0.14)
+	_scene.burst3d(w, GOD, int(44 * _rv.cap()), 9.0, 0.24, 1, 1.2)
+	_scene.kick(j, 2.6, 3.0, 1.0)
+	_scene.ripple(Vector2(w.x, w.z), 2.2)
+	if not _rv.hurry:
+		_slow = 0.3
+		MetaKit.tween(self).tween_property(self, "_slow", 1.0, 0.9).set_delay(0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_jackpot(j, r)
+
+
+## 神阶「中大奖」（原来 2D 的那一套，照旧）：「神品降世」砸下来 + 一笔浓墨 + 一串小牌、卡压扁拉长乱晃、卡框上火星绕着跑、两道彩虹金流光扫过、
+## 背后一圈圈金光往外推。新得 / 化龙 / 定向的那枚再加码。卡是 3D 的：这些认的是它在页上的替身
+func _jackpot(j: int, r: Dictionary) -> void:
+	if _rv.ff:
+		return
+	_jp_n += 1
+	var id := str(r["id"])
+	var k := 1.0
+	if str(r["outcome"]) == "new":
+		k += 0.25
+	if id == Defs.STARTER_ID or id == Store.rate_up_id() or id == Store.equipped():
+		k += 0.3
+	var px := _proxy(j)
+	var rc: Rect2 = _scene.card_rect(j)
+	var pos := rc.get_center()
+	_jp.jiggle(px, minf(k, 1.4))
+	_jp.run_edge(px, 2.6, 1.0 + 0.2 * (k - 1.0))
+	_jp.sweep(px, 0.6, 0.18)
+	_jp.sweep(px, 0.7, 1.1)
+	var chips: Array = [["神阶", Color(0.86, 0.6, 0.12)]]
+	match str(r["outcome"]):
+		"new":
+			chips.append(["新得", Color(0.78, 0.2, 0.14)])
+		"awaken":
+			chips.append(["觉醒 %d/4" % int(r["aw"]), Color(0.86, 0.6, 0.12)])
+		_:
+			chips.append(["+1 份", Color(0.3, 0.33, 0.4)])
+	if id == Store.rate_up_id() and id != "":
+		chips.append(["定向", Color(0.55, 0.25, 0.8)])
+	_jp.slam(Vector2(pos.x, maxf(pos.y - rc.size.y * 0.5 + 24.0, 120.0)), "神品降世", chips, k)
+	for i in 3:
+		_rv.bloom(pos, Color(1.0, 0.72, 0.3), 120.0, 760.0 + 120.0 * float(i), 0.7, 0.42 * float(i))
+	_rv.ring(pos, Color(1.0, 0.9, 0.6), 60.0, 1200.0, 0.8, 16.0, 0.05)
+	var tw := MetaKit.tween(self)
+	tw.tween_interval(0.1)
+	tw.tween_callback(func() -> void: _sfx("awaken", -2.0, 0.9))
+	tw.tween_interval(0.3)
+	tw.tween_callback(func() -> void: _sfx("fuse", -6.0, 1.2))
+	if k > 1.2:
+		tw.tween_interval(0.25)
+		tw.tween_callback(func() -> void:
+			if is_instance_valid(px) and not _rv.ff:
+				_jp.jiggle(px, 0.7)
+				_jp.run_edge(px, 1.6, 1.3)
+				_rv.ring(_scene.card_center(j), Color(1.0, 0.85, 0.5), 60.0, 700.0, 0.6, 12.0)
+				_sfx("reveal_4", -8.0, 1.25))
+
+
+func _proxy(j: int) -> Proxy:
+	var old: Variant = _proxies.get(j)
+	if is_instance_valid(old):
+		return old as Proxy
+	var p := Proxy.new()
+	var rc: Rect2 = _scene.card_rect(j)
+	p.size = rc.size
+	p.pivot_offset = rc.size * 0.5
+	p.position = rc.position
+	(_rv.stage).add_child(p)
+	_proxies[j] = p
+	return p
+
+
+## 第 j 张卡底下的印章该在哪（页坐标）
+func _tag_pos(j: int) -> Vector2:
+	var rc: Rect2 = _scene.card_rect(j)
+	return Vector2(rc.get_center().x, rc.end.y + 34.0 * clampf(rc.size.x / 180.0, 0.6, 1.3))
+
+
+func _tag(j: int, sound: bool) -> void:
+	var rc: Rect2 = _scene.card_rect(j)
+	_tag_small(_tag_pos(j), _results[j], rc.size.x / Card.W0, sound, j)
+
+
+## 演出层上挂着的印章 / 名字一起淡出淡入
+func _tags_alpha(a: float) -> void:
+	for c in _rv.get_children():
+		if c != _rv.dim and c != _rv.back and c != _rv.stage and c != _rv.front:
+			MetaKit.tween(c as Control).tween_property(c as Control, "modulate:a", a, 0.2)
+
+
+## 直接摆成最后的样子（点了跳过 / 直接看结果 / 画面大小变了）：卡都翻好、镜头到结果画面、天象定在这次最好的那一阶
+func _settle(res: Array) -> void:
+	var best := int(res[_best(res)]["tier"])
+	if _scene.card_count() != res.size():
+		_scene.begin(res)
+	_scene.finish()
+	_scene.drift = 0.0 if res.size() == 1 else 0.5
+	_scene.cam_shot("result", 0.35)
+	_scene.set_omen(best, 0.75)
+	_scene.set_rift(0.45 if best >= 4 else 0.0)
+	_scene.wash(GOD, 0.0)
+	_omen_shown = best
+	_slow = 1.0
+	for j in res.size():
+		_done[j] = true
+	for px: Variant in _proxies.values():
+		if is_instance_valid(px):
+			(px as Node).queue_free()
+	_proxies.clear()
+	for j in res.size():
+		_scene.set_squash(j, Vector2.ONE, Vector2.ZERO, 0.0)
+
+
+## 结果：单抽 = 大名字 + 印章 + 小字 + 觉醒珠；多抽 = 每张底下一枚印章、点卡看说明。右上角一个返回钮。quiet = 画面大小变了、重摆一遍（不出声）
+func _show_result(res: Array, quiet := false) -> void:
+	var was_ff := _rv.ff
+	_state = "result"
+	_phase = ""
+	_catch.visible = false
+	_tap.visible = true
+	_rv.ff = false
+	_rv.skip = false
+	_rv.hurry = false
+	_rv.no_flash = false
+	_slow = 1.0
+	if was_ff:
+		_rv.time_k = 1.0
+	if was_ff or quiet:
+		_settle(res)
+	else:
+		_scene.set_omen(int(res[_best(res)]["tier"]), 0.75)
+	_scene.beam_k = 0.0
+	_hint.text = "点卡查看" if res.size() > 1 else ""
+	Store.mark_seen()
+	for c in _res.get_children():
+		c.queue_free()
+	_jp.fade_out(0.35)
+	var n := res.size()
+	if n == 1:
+		var r: Dictionary = res[0]
+		var t := int(r["tier"])
+		var rc: Rect2 = _scene.card_rect_final(0)
+		var cc := rc.get_center()
+		var card_h := rc.size.y
+		var tc := Defs.tier_col(t)
+		_rv.title(cc + Vector2(0, card_h * 0.5 + 50.0), Defs.name_of(str(r["id"])), tc.lerp(Color.WHITE, 0.45), 58)
+		var outcome := str(r["outcome"])
+		var cnt := int(r["aw"]) if outcome == "awaken" else int(r.get("cnt", r.get("spare", 0)))
+		var sp := cc + Vector2(rc.size.x * 0.5 + 10.0, -card_h * 0.5 + 70.0)
+		var sealed := not Defs.playable(str(r["id"]))
+		var tw := MetaKit.tween(self)
+		tw.tween_interval(0.05 if quiet else 0.35)
+		tw.tween_callback(func() -> void:
+			_rv.stamp(sp, outcome, cnt, t, 1.0, not quiet)
+			var why := str(r.get("pity", ""))
+			if why in ["hi", "top", "first", "ten"]:
+				_rv.stamp(sp + Vector2(-8.0, 76.0), "pity", 0, t, 0.62, false))
+		# 名字底下的小字：觉醒了哪一招（金）/ 天灵加持（紫）/ 传承未启（淡）
+		var ly := cc.y + card_h * 0.5 + (152.0 if outcome == "awaken" else 106.0)
+		ly = minf(ly, _us.y - 44.0)
+		var lines: Array = []
+		var awl := _aw_line(r)
+		var boost_seg := ["天灵加持", (MAT_COL["guhun"] as Color).lerp(Color.WHITE, 0.25)]
+		if awl != "":
+			var a_segs: Array = [["觉醒", GOLD], [awl, GOLD.lerp(Color.WHITE, 0.3)]]
+			if bool(r.get("boosted", false)):
+				a_segs.append(boost_seg)
+			a_segs.append(["+1 份", Color(0.98, 0.9, 0.72)])
+			lines.append([a_segs, 32, true])
+		else:
+			var sub: Array = []
+			if outcome == "copy" or outcome == "spare":
+				sub.append(["灵丹 共 %d 份" % int(r.get("cnt", r.get("spare", 0))), GOLD.lerp(Color.WHITE, 0.25)])
+			if bool(r.get("boosted", false)):
+				sub.append(boost_seg)
+			if sealed:
+				sub.append(["传承未启 · 技能参悟中", Color(UI.TEXT_DIM, 0.95)])
+			if not sub.is_empty():
+				lines.append([sub, 26, false])
+		for li in lines.size():
+			var ln: Array = lines[li]
+			_info_line(Vector2(cc.x, ly + float(li) * 42.0), ln[0], int(ln[1]), (0.1 if quiet else 1.0) + 0.15 * float(li), bool(ln[2]) and not quiet)
+		if outcome == "awaken":
+			_rv.pips(cc + Vector2(0, card_h * 0.5 + 106.0), int(r["aw"]) - 1, int(r["aw"]), t, 1.0, 0.1 if quiet else 0.75)
+	else:
+		# 没盖上印章的补上（跳过 / 重摆）；最好的那张亮一下
+		while _tags.size() < n:
+			_tags.append(null)
+		for j in n:
+			var tg: Variant = _tags[j]
+			if not is_instance_valid(tg) or (tg as Node).is_queued_for_deletion():
+				_tag(j, false)
+		_tags_alpha(1.0)
+		if not quiet:
+			_scene.kick(_best(res), 1.6, 1.4, 0.0)
+		# 「点卡查看」放到顶上正中（底下一排卡的印章贴着画面下半，别压着）
+		_hint.size = Vector2(_us.x, 34)
+		_hint.position = Vector2(0, 24.0)
+	# 只留右上角一个返回钮（和壳左上角的返回钮同一种圆钮；手机上 88 高）；Esc / 返回键也一样（on_back）
+	var bs := _th(76.0)
+	var back := MetaKit.round_button("meta_icon_back", bs, "返回")
+	back.name = "ResultBack"
+	back.tooltip_text = "返回"
+	back.pressed.connect(func() -> void:
+		_click()
+		back_to_altar())
+	_res.add_child(back)
+	back.position = Vector2(_us.x - UI.MARGIN - back.size.x, 6.0 if bs >= 88.0 else 14.0)
+	if not quiet:
+		back.modulate.a = 0.0
+		MetaKit.tween(back).tween_property(back, "modulate:a", 1.0, 0.35).set_delay(0.45)
+	if shell != null:
+		shell.refresh_top(false)
+
+
+## 结果页点卡：转一圈 + 顶上一行说明（多抽）
+func _tap_input(e: InputEvent) -> void:
+	if not (e is InputEventMouseButton) or (e as InputEventMouseButton).button_index != MOUSE_BUTTON_LEFT:
+		return
+	var mb := e as InputEventMouseButton
+	if mb.pressed:
+		_press_at = mb.position
+		return
+	if _state != "result" or mb.position.distance_to(_press_at) > 14.0:
+		return
+	tap_card(_scene.pick_card(mb.position))
+
+
+## 点第 j 张卡（自检也调）
+func tap_card(j: int) -> void:
+	if _state != "result" or j < 0 or j >= _results.size():
+		return
+	_scene.spin_card(j)
+	_sfx("card_flip", -6.0)
+	if shell == null or _results.size() <= 1:
+		return
+	var r: Dictionary = _results[j]
+	var id := str(r["id"])
+	var t := int(r["tier"])
+	var bits: Array = [Defs.name_of(id), Defs.tier_name(t)]
+	var oc := str(r["outcome"])
+	var awl := _aw_line(r)
+	if oc == "new":
+		bits.append("新得")
+	elif oc == "awaken":
+		bits.append(("觉醒 %d/4 " % int(r["aw"])) + awl if awl != "" else "觉醒 %d/4" % int(r["aw"]))
+	else:
+		bits.append("+1 份")
+	if bool(r.get("boosted", false)):
+		bits.append("天灵加持")
+	if not Defs.playable(id):
+		bits.append("传承未启")
+	var n_have := int(r.get("cnt", r.get("spare", 0)))
+	if n_have > 0:
+		bits.append("共 %d 份" % n_have)
+	shell.toast(" · ".join(bits), Defs.tier_col(t).lerp(Color.WHITE, 0.45))
+
+
+## 画面大小变了（手机浏览器的地址栏收起 / 展开）：结果页整页重摆一遍（演出中的卡 / 镜头舞台自己会跟）
+func _relayout_show() -> void:
+	if _state != "result" or _results.is_empty():
+		return
+	_drop_labels()
+	_show_result(_results, true)
+
+
+## 演出层上的印章 / 名字 / 觉醒珠都收掉
+func _drop_labels() -> void:
+	for c in _rv.get_children():
+		if c != _rv.dim and c != _rv.back and c != _rv.stage and c != _rv.front:
+			c.queue_free()
+	_tags.clear()
+
+
+func _clear_show() -> void:
+	for c in _res.get_children():
+		c.queue_free()
+	_drop_labels()
+	for px: Variant in _proxies.values():
+		if is_instance_valid(px):
+			(px as Node).queue_free()
+	_proxies.clear()
+	_cards.clear()
+	_picked.clear()
+	_manual.clear()
+	_done.clear()
+	_jp.clear()
+	_jp_n = 0
+	_tap.visible = false
+	_scene.clear_cards()
+	_scene.reset()
+	_scene.set_omen(0, 0.0)
+	_scene.wash(GOD, 0.0)
+	_scene.set_sky("ring_k", 0.4)
+	_rv.rays(Vector2.ZERO, 0, 0.0, 0.0, 0.25)
+	_rv.pillar(Vector2.ZERO, Color.WHITE, 0.0, 0.25)
+	_rv.set_dim(0.0, 0.25)
+	_rv.time_k = 1.0
+	_slow = 1.0
+	_hint.text = "点击跳过"
+	_hint.modulate.a = 0.0
+
+
+## 回到待机
+func back_to_altar() -> void:
+	if _state != "result":
+		return
+	_clear_show()
+	_scene.cam_shot("idle", 1.0)
+	_state = "idle"
+	_n = 0
+	_boost = 0
+	_left.modulate.a = 1.0
+	_right.modulate.a = 1.0
+	layout(_us)
+	enter()
+	_scene.modulate.a = 1.0
+	_bars(true)
+	_update()
+
+
+## 再来一次：同样的抽数（材料不够就按能凑的），供品直接摆好、马上启灵（祭献很快）
+func again_draw() -> void:
+	if _state != "result":
+		return
+	var mx := Store.draw_max()
+	var n := mini(int(_last[0]), mx)
+	if n <= 0:
+		_warn_short()
+		return
+	var b := mini(int(_last[1]), mini(Store.mat(Defs.BOOST_MAT), n))
+	_clear_show()
+	_state = "idle"
+	_left.modulate.a = 1.0
+	_right.modulate.a = 1.0
+	layout(_us)
+	_n = 0
+	_boost = 0
+	_set_placed(n, b, false)
+	go(-1, -1, true)
+
+
+## 演出里点一下 = 快进这一段（祭献马上收 / 异象、降世三倍速 / 剩下的卡一起定）；同一段里再点一下 = 直接看结果（自检也调它）
+func tap_skip() -> void:
+	if _state != "busy":
+		return
+	_phase_taps += 1
+	if _phase_taps >= 2:
+		_ff_all()
+		return
+	match _phase:
+		"charge":
+			_charge_cut = true
+		"flip":
+			_rv.skip = true
+			_rv.hurry = true
+		_:
+			_rv.hurry = true
+
+
+func _ff_all() -> void:
+	_rv.ff = true
+	_rv.skip = true
+	_rv.hurry = true
+	_charge_cut = true
+	_jp.clear()

@@ -1,0 +1,22 @@
+gh-pages 75f16a2（底 9ce7421），推送时间 2026-11-30 07:05。源码没提交。
+
+内容：启灵抽卡重做成 3D 星界（用户 11-30：「将抽卡做成3D场景……完成后部署到现有网页」）。
+叠包：以推送前一刻的线上 9ce7421 index.pck 为底（_tasks/realm_halo/pck_overlay_del.py），只动我的 14 项，其余每一项都是线上原字节——
+  新增 12 项：scripts/inherit/draw_stage.gdc + .gd.remap、scripts/inherit/page_draw3d.gdc + .gd.remap、
+             shaders/draw_sky / draw_water / draw_card3d / draw_fx3d / draw_part3d / draw_present.gdshader、
+             assets/inherit/draw3d/stars.png.import + .godot/imported/stars.png-309b5625….ctex
+  替换 2 项：scripts/inherit/inherit_ui.gdc（PAGES["draw"] 指到 page_draw3d，--draw2d 开老页）、.godot/uid_cache.bin（追加 9 项）
+没有整包导出：工作区里另一个会话（化龙相关：player / net / kit_dragon / hud / air_melee 等十几个脚本 + inherit_cine）正在改、还没上线，这次没带。
+脚本是小工程 --export-pack 出的（改前的 inherit_ui.gd 这样编出来和线上 md5 一致，确认线上就是我的起点）。新文字「引星入界」随包字体里都有，没动字体。
+
+包：index.pck 43,617,460 → 43,761,504 字节，md5 6649cbd4c1c6186b029e916eb53670cd；index.html 只改了 fileSizes 里的 pck 大小；index.js / wasm 没动。
+
+验证：
+- 桌面 run_hidden：bash _tasks/inherit/fix2_run.sh desk（24 档：drawidle drawfuse drawlock draw1 draw1b draw1t0..3 draw1aw draw1sp draw1ff draw1g drawesc draw10 draw10s draw10ff draw10t draw10g draw codex grow forge hub）全过；
+  mob（gl_compatibility + --touch --web-fonts，20 档）全过（draw10t 第一遍「点返回钮」偶发没点着，重跑通过）。
+- 叠好的包在无界面 Edge 里真点一遍（_tasks/draw3d/web_click_probe.py + steps_draw.json，探针页参数 --touch --inherit-mats=99999）：
+  主城 → 传承 → 启灵 → 一键放入 → 启灵 ×10 → 结果 → 点卡 → 返回 → 单抽 → 回主城；1256×628 和 844×390 触屏模拟各一遍，0 SCRIPT ERROR / 0 异常。
+- 推送后约 40 秒线上 index.pck 的 content-length = 43761504；远端分支里的 index.pck / index.html 和本地测过的逐字节一致（md5），线上 index.html 下载回来也一致。
+  线上整包没下回来逐字节比（这台机器当时下载只有几 KB/s，十几分钟才 4 MB，中止了）。
+
+下一次叠包 / 整包以 75f16a2 为底。联机协议没动。

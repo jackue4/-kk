@@ -1,0 +1,1 @@
+gh-pages（底 8a31a8e），2026-11-26：删除老过渡——scripts/sky_haze.gd、shaders/cloud_puff.gdshader、main 的 _jump_lab / _sky_hold / 雾分支、hub_planets 的雾逻辑（HAZE_* / _set_haze / _enter_i）、planet.gdshader 的 haze 参数、PLAY_ARGS 里的 --jump-lab / --fog-entry；planet_selftest 精简成天空 / 遁程 / 境界锁（9 项），进星球由 jump_selftest 测（9 项）。验证：check_all 169/0，桌面 / 兼容 / 网页 jump 9/9，planet 9/9。

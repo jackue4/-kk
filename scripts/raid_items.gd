@@ -17,7 +17,12 @@ const Data := preload("res://scripts/raid_data.gd")
 ## 2026-11-20 数值框架：丹药药力 / 品质、破境丹概率、坊市、丹方的数都从这里取（progression.gd 只 preload raid_data.gd，不会成环）
 const Prog := preload("res://scripts/progression.gd")
 
-const KIND_NAMES := {"gear": "法宝", "pill": "丹药", "key": "破境丹", "frag": "破境残片", "herb": "灵草", "mat": "灵材", "tool": "符箓"}
+const KIND_NAMES := {"gear": "法宝", "pill": "丹药", "key": "破境丹", "frag": "破境残片", "herb": "灵草", "mat": "灵材", "tool": "符箓",
+		"inh_mat": "传承材料", "inh_shard": "传承碎片"}
+## 2026-11-26 上古传承：局内掉的启灵材料（兽骨 / 灵晶 / 古魂，kind inh_mat）和传承碎片（kind inh_shard，按品阶）——
+## 不占背包格（raid_manager._take 提前分支直接记账，结算时 InheritStore.settle），图标在 assets/inherit/mats/（不在 assets/ui/，见 icon_name）
+const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
+const UiStyle := preload("res://scripts/ui_style.gd")      # 只用它的图缓存（inh_icon）；ui_style 只 preload ui_paper_box，不成环
 
 # ---------- 法宝 ----------
 const FX_NAMES := {"atk": "攻", "guard": "守", "seek": "识", "vital": "养"}
@@ -155,6 +160,8 @@ static func lock_text(it: Dictionary) -> String:
 static func tier_word(it: Dictionary) -> String:
 	if is_xp_pill(it) and it.has("grade"):
 		return ""
+	if str(it.get("kind", "")).begins_with("inh_"):
+		return ""      # 传承材料没有品阶；碎片的名字里已经带了「凡阶」…
 	return str(Data.TIER_NAMES[clampi(int(it.get("tier", 0)), 0, Data.TIER_NAMES.size() - 1)])
 
 
@@ -289,6 +296,10 @@ static func desc(it: Dictionary) -> String:
 			if str(it.get("use", "")) == "rune":
 				return "使用：原地起阵撤离（读条 14 秒，会暴露位置）"
 			return "使用：小地图标出方圆 400 米的搜点"
+		"inh_mat":
+			return "上古传承的启灵材料，不占背包格；回主城「传承」放入启灵"
+		"inh_shard":
+			return "传承碎片，不占背包格；回主城「传承 · 炼化」合成同阶的传承"
 	return ""
 
 
@@ -307,6 +318,8 @@ static func badge(it: Dictionary) -> String:
 			return "修为 +%s" % Prog.short_num(pill_exp_now(it))
 		"key", "frag":
 			return "%s用" % Realm.LIST[clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)]["name"]
+		"inh_mat", "inh_shard":
+			return "×%d" % maxi(int(it.get("n", 1)), 1)
 	return "%d 灵石" % int(it.get("value", 0))
 
 
@@ -324,7 +337,31 @@ static func icon_name(it: Dictionary) -> String:
 	# 破境丹残片沿用对应破境丹的图（2026-11-20 数值框架）
 	if k == "key" or k == "frag":
 		return "key_%d" % clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)
+	if k == "inh_mat" or k == "inh_shard":
+		return inh_icon(it)
 	return k
+
+
+## 2026-11-26 上古传承：材料 / 碎片的图标名。图在 assets/inherit/mats/（素材那边做的），UiStyle.tex 只认 assets/ui/ ——
+## 第一次用到时把那张图塞进 UiStyle 的图缓存（键 icon_inh_*），拾取卡片 / 背包 / 结算界面照常 UiStyle.icon(icon_name) 就拿得到。没有图就退回储物袋
+static func inh_icon(it: Dictionary) -> String:
+	var k := str(it.get("kind", ""))
+	var nm := ""
+	var path := ""
+	if k == "inh_mat":
+		var mid := str(it.get("id", ""))
+		nm = "inh_" + mid
+		path = str(InhDefs.MAT_ICON.get(mid, ""))
+	else:
+		var t := clampi(int(it.get("tier", 0)), 0, 4)
+		nm = "inh_shard_%d" % t
+		path = "res://assets/inherit/mats/shard_%d.png" % t
+		if not ResourceLoader.exists(path):
+			path = InhDefs.SHARD_ICON
+	var key := "icon_" + nm
+	if not UiStyle._tex.has(key):
+		UiStyle._tex[key] = load(path) as Texture2D if path != "" and ResourceLoader.exists(path) else UiStyle.tex("icon_pouch")
+	return nm
 
 
 # ---------- 局外：坊市 / 丹房 ----------

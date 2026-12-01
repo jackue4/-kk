@@ -335,6 +335,7 @@ func _begin_ai() -> void:
 	foe = AirFoe.new()
 	foe.player = player
 	foe.display_name = _rival_name
+	foe.set_meta("inh_pvp_cap", true)      # 2026-11-26 上古传承：陪练顶替真人对手，传承熟练加成按斗法封顶（+30%）
 	foe.raid = true              # 主角在地面也照打（炼气 / 筑基没有空战）；倒下不重新凝聚
 	foe.pro = true
 	foe.hostile = true
@@ -405,6 +406,7 @@ func _begin_pvp() -> void:
 func _tick_ready(dt: float) -> void:
 	_t += dt
 	_refresh_rival()
+	# （§十三 的「倒数时不许吃、免得白扣一份」挡板 §十四 拿掉了：本命传承化龙不花东西，倒数里吃了被下面按回原地 = fruit.reset，冷却也清零）
 	# 倒数时人定在自己的位置上：这时按了「攻」（结丹起会腾空朝对手冲过去）/ 推了摇杆，都按回原地
 	if player.st != Player.St.GROUND:
 		_log("入场倒数时主角离了地（状态 %d，位置 %s）：按回原位" % [int(player.st), str(player.global_position.snapped(Vector3.ONE * 0.1))])

@@ -18,7 +18,8 @@ const RaidData := preload("res://scripts/raid_data.gd")
 
 ## 单独点名要先编译的着色器文件。别把 shaders/ 整个扫一遍：网页版里每个着色器现编要一秒上下（实测 28 个花了 41 秒），
 ## 只列「打起来一定会用到、而下面几轮又画不到」的。
-const SWEEP: Array = ["res://shaders/voxel_dissolve.gdshader", "res://shaders/brush_reveal.gdshader"]
+const SWEEP: Array = ["res://shaders/voxel_dissolve.gdshader", "res://shaders/brush_reveal.gdshader",
+		"res://shaders/creature_dead.gdshader"]      # 2026-11-30 怪的尸身压暗（raid_mob._leave_corpse）
 ## 结婴演出（yuanying_cine.gd）的五个着色器。只在大世界、而且主角还没到元婴（这一局还可能结婴）时才编：
 ## 不然它们要等到剑气拔起、元婴现形的那一帧才现编，演出正好在最要紧的地方各卡一拍。
 const CINE: Array = ["res://shaders/cine_sky.gdshader", "res://shaders/sword_qi.gdshader", "res://shaders/space_ripple.gdshader",
@@ -561,8 +562,10 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 	var calls: Array = [
 		func() -> void:
 			Vfx.hit(at, d, col)
-			Vfx.damage_text(at, "0123456789.万亿+-", col)      # 2026-11-23：伤害飘字改短写（1.234万 / 5.6亿），把会用到的字形都画一遍
-			Vfx.damage_number(at + up, 88.0, Color(1.0, 0.3, 0.25))
+			# 2026-11-23：伤害飘字改短写（1.234万 / 5.6亿），把会用到的字形都画一遍；2026-11-30 起每档字号不同（dmg_pop.gd），各档都画
+			for tr in range(-1, 4):
+				Vfx.damage_text(at + up * 0.3 * float(tr), "0123456789.万亿", col, tr)
+			Vfx.damage_number(at + up, 88.0, Color(1.0, 0.3, 0.25), {"tier": 3, "kill": true})
 			Vfx.takeoff_burst(at, col, 1.0)
 			Vfx.launch_ring(at, d, col, 1.0)
 			Vfx.sword_form(at, col)
@@ -692,8 +695,12 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 			for t in 5:
 				var q := at + right * (float(t) - 2.0) * 1.2 - up * 1.5 + fwd * 12.0
 				raid._drop_item(q, RaidData.make_gear(t, rng) if t % 3 == 0 else (RaidData.make_pill(t) if t % 3 == 1 else RaidData.make_mat(t)), 999.0)
-			raid._drop_chest(at + right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_pill(1)], "精英的遗物")
-			raid._drop_chest(at - right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_pill(1)], "预热 的储物袋")
+			# 2026-11-27 上古传承：地上的传承材料 / 碎片是图标公告板 + 光晕（两个新着色器，raid_pickup._build_inh）
+			var inh_d: GDScript = load("res://scripts/inherit/inherit_defs.gd")
+			raid._drop_item(at + right * 3.0 - up * 1.5 + fwd * 10.0, inh_d.call("mat_item", "lingjing", 1), 999.0)
+			raid._drop_item(at - right * 3.0 - up * 1.5 + fwd * 10.0, inh_d.call("shard_item", 3, 1), 999.0)
+			raid._drop_chest(at + right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_pill(1)], "精英的遗物", "", false)      # 只摆箱子（2026-11-30 起本机箱子默认当场炸开）
+			raid._drop_chest(at - right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_pill(1)], "预热 的储物袋", "", false)
 			# 摆出来只为画一遍：定住、不让捡
 			for j in range(n_pick, raid._pickups.size()):
 				raid._pickups[j].grace = 999.0
@@ -744,6 +751,16 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 
 	holder.queue_free()
 	await _frames(tree, 2)
+	# 2026-11-30（星球飞行会话）：有些特效的碎块 / 地面环 / 粒子是晚几帧才冒出来的，躲过了上面 _batch 的清理，
+	# 伤害飘字（dmg_pop.gd，挂在根节点下的屏幕层）也不在 roots 里——载入黑幕 / 跳跃隧道一撤，它们会在主城 / 关卡里露出来。
+	# 多等一会儿让它们自己播完，伤害飘字直接收掉（按真实时间等：网页上一帧可能很久）
+	var t_settle := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t_settle < 1400:
+		await _frames(tree, 1)
+	var dp: Node = tree.root.get_node_or_null("DmgPop")
+	if dp != null and dp.has_method("_recycle") and dp.get("_live") is Array:
+		for i in range((dp.get("_live") as Array).size() - 1, -1, -1):
+			dp.call("_recycle", i)
 	AudioServer.set_bus_mute(0, was_mute)
 	done = true
 	last_ms = Time.get_ticks_msec() - t0

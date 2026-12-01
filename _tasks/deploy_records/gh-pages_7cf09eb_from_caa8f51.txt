@@ -1,0 +1,28 @@
+gh-pages 7cf09eb（底 caa8f51），推送时间 2026-11-30 约 13:50。源码没提交。
+
+内容：图鉴重做成一本 3D 古卷（用户 11-30：「所有的卡片式以3D场景的形式，放在一本书里面……左侧的书签去快速定位……快速翻书的效果……点击后可以详细的把玩卡片」）。
+叠包：以推送前一刻的线上 caa8f51 index.pck 为底（_tasks/realm_halo/pck_overlay_del.py，规则 C:/Users/chenyahan/xian_web_codex/rules.txt），其余每一项都是线上原字节——
+  替换 1 项：scripts/inherit/page_codex.gdc ← 工作区 scripts/inherit/page_codex3d.gd 编的（线上的壳 inherit_ui 还是启灵第一轮那版，PAGES["codex"] 指的是 page_codex.gd，
+            所以新页顶着老页的名字上线，线上的壳一个字节没动；工作区里壳已经改成指 page_codex3d.gd，下次整包导出两边就对上了）
+  新增 33 项：scripts/inherit/codex_book、codex_page_art（.gdc + .gd.remap）；scripts/fest_kit（.gdc + .gd.remap）；
+            shaders/codex_bend.gdshaderinc + codex_leaf / card / back / solid / tab / dust / present / paper.gdshader；
+            assets/audio/inherit/page_flip.mp3、page_riffle.mp3（.import + .mp3str，生成服务出的翻页声）；
+            assets/ui/fest_btn_red / cream / grey、fest_round_red / cream（.import + .ctex）；assets/inherit/draw3d/back_art、back_mask（.import + .ctex）
+  合并：.godot/uid_cache.bin
+注意：fest_kit 和那七张贴图是「启灵 3D 第二轮」的东西（那一轮线上还没有），这次只是作为纯新增项带上去给图鉴的批注笺 / 卡背用，启灵页线上仍是第一轮。
+  第二轮上线时这些项会被它自己的版本替换（同名同内容或更新），不冲突。图鉴为此自带了一份卡背着色器（codex_back）和品阶配色表，不 preload draw_stage。
+改前核对：inherit_card / inherit_defs / inherit_store / meta_kit / sfx / ui_style 工作区版小工程编出来和线上 md5 一致（我依赖的接口线上就是这版）；
+  inherit_ui 线上 ≠ 工作区（工作区多了启灵第二轮的 solo / open_draw 等）→ 没换它。新写的字用线上包里的字体查过，没有缺字（_tasks/codex3d/font_probe.gd；为此题记换了几个字）。
+
+包：index.pck 43,998,564 → 44,787,068 字节，md5 cb0f6f65d8ac05dd496ae4da1d086ce8；index.html 只改 fileSizes 的 pck 大小（md5 b01fd997dcf6ba7a0a7109dba91ce91f）；js / wasm / worklet 没动。
+目录 C:/Users/chenyahan/xian_web_codex（live = 线上原包、mini_before / mini_after = 小工程、out = 发布的、shots_m = 走查截图）；launch.json 的 xian-web-codex（8923，用完已停）。
+
+验证：
+- 桌面 run_hidden：_tasks/codex3d/book_test.gd --codex-test=all（定妆 14 帧 + 流程 26 项）全过；手机档（gl_compatibility + --touch --web-fonts --lite，1600x720）全过，0 SCRIPT ERROR。
+- 叠好的包在无界面 Edge 里按 844×390 触屏真点一遍（_tasks/codex3d/web_click_probe.py + steps_codex.json，探针页参数 --touch --inherit-max --inherit-grant=…）：
+  主城 → 传承（开页连翻到化龙那页）→ 点书签「凡」连翻 → 拖着翻一页 → 点书签「神」→ 点化龙拿到眼前 → 拖着转 → 点一招看说明 → 关 → 回主城；0 SCRIPT ERROR / 0 异常。
+- 推送后约 45 秒线上 index.pck 的 content-length = 44787068，线上 index.html 下载回来 md5 一致。
+没验：真机；翻页声没人听过；网页里的帧耗时没量（原生手机档连翻中位 16.7 ms / 最长 38 ms，是 60 帧封顶下的数）。
+事故：第一次跑探针时调试端口 9481 上已经有别的会话的无界面浏览器（它的页带 --inherit-mats=99999），我的探针连上去把它那个标签页导到了我的探针页——那个会话当时的网页走查可能被打断了，需要重跑。之后改用 9533（先确认端口没人用再起）。
+
+下一次叠包 / 整包以 7cf09eb 为底。联机协议没动。

@@ -1,0 +1,64 @@
+shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_never, fog_disabled, shadows_disabled;
+// 启灵 · 星界里的 3D 卡（2026-11-30，scripts/inherit/draw_stage.gd）：一张面片，正面 / 卡背各一份材质（背面那张面片转了 180°）。
+// 正面的图 = 一只小离屏视口里画的真卡（inherit_card.gd，一张图集、每张卡一格 cell；预乘透明）；卡背 = card_back_mono.png × 品阶色。
+// 另加：变形态时的错位 + 色散（glitch）、锁定那一下闪白（flash）、随朝向扫过的一道箔光（sheen）、神阶憋劲时整面化成金光（seal）、压暗（dim）。
+// 颜色按屏幕色写，出口处桌面渲染器再转线性（见 draw_sky.gdshader）。
+
+uniform sampler2D tex : filter_linear, repeat_disable;
+uniform vec4 cell = vec4(0.0, 0.0, 1.0, 1.0);
+uniform float premult = 1.0;
+uniform vec3 tint = vec3(1.0);
+uniform float tint_k = 0.0;
+uniform float glitch = 0.0;
+uniform float seed = 0.0;
+uniform float flash = 0.0;
+uniform vec3 flash_col = vec3(1.0);
+uniform float dim = 0.0;
+uniform float alpha = 1.0;
+uniform float sheen_k = 0.5;
+uniform float seal = 0.0;
+uniform float t = 0.0;
+
+vec3 to_out(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return c;
+#else
+	return pow(max(c, vec3(0.0)), vec3(2.2));
+#endif
+}
+
+void fragment() {
+	vec2 uv = UV;
+	float gl = clamp(glitch, 0.0, 1.0);
+	if (gl > 0.003) {
+		float row = floor(uv.y * 9.0 + seed * 7.0);
+		float h1 = fract(sin(row * 12.9898 + seed * 78.233) * 43758.5453);
+		uv.x += (h1 - 0.5) * gl * 0.14 * step(0.45, fract(h1 * 7.31));
+	}
+	vec2 cuv = cell.xy + clamp(uv, vec2(0.003), vec2(0.997)) * cell.zw;
+	vec4 c = texture(tex, cuv);
+	if (gl > 0.003) {
+		float off = gl * 0.02 * cell.z * premult;
+		c.r = texture(tex, cuv + vec2(off, 0.0)).r;
+		c.b = texture(tex, cuv - vec2(off, 0.0)).b;
+	}
+	vec3 rgb = c.rgb;
+	if (premult > 0.5) {
+		rgb /= max(c.a, 0.004);
+	}
+	rgb = mix(rgb, rgb * tint * 1.3, tint_k);
+	// 随朝向扫过的一道箔光（卡转起来时一道亮带从卡面上走过去）
+	vec3 nv = normalize(NORMAL);
+	float bx = (uv.x - 0.5) * 0.9 + (uv.y - 0.5) * 0.42 - nv.x * 1.7;
+	float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
+	rgb += vec3(1.0, 0.97, 0.9) * exp(-bx * bx * 26.0) * sheen_k * (0.25 + 0.75 * lum) * smoothstep(0.5, 0.95, c.a);
+	if (seal > 0.003) {
+		float pulse = 0.82 + 0.18 * sin(t * 17.0 + uv.y * 9.0);
+		rgb = mix(rgb, vec3(1.0, 0.88, 0.56) * pulse + lum * 0.25, clamp(seal, 0.0, 1.0) * 0.94);
+	}
+	rgb = mix(rgb, flash_col, clamp(flash, 0.0, 1.0));
+	rgb = mix(rgb, rgb * 0.3 + vec3(lum) * 0.07, clamp(dim, 0.0, 1.0));
+	ALBEDO = to_out(rgb);
+	ALPHA = c.a * alpha;
+}

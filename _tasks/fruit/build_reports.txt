@@ -1,0 +1,314 @@
+I built the ShenLong dragon model and the half-dragon parts to the DragonBody / dragon_serpent contract. I checked them in screenshots from both renderers. Every self-test run ended with no SCRIPT, SHADER or Parse errors, and `check_load` passes for both scripts. None of this is wired into the game yet (that is the framework's job), so I haven't seen it in a real level.
+
+**What it does**
+- **Bending:** a one-off tool converts the mesh so a shader bends it along a 24-point spine. Sharp corners are smoothed, and on tight bends the inner side and the far-out ribbons pull in so the body doesn't fold through itself.
+- **Following:** the body follows the head's trail by distance, with a gentle swim wave that is stronger when idle. It banks only on sideways turns. Over a hump or in a vertical dive the body keeps last frame's up direction, so the neck doesn't twist.
+- **Saddle:** the gold saddle, its frame and the two side buckles are removed by default. The ribbons stay and flutter. `set_saddle(true)` adds them back as one extra mesh.
+- **Solid look:** opaque, so there are no sorting problems. It keeps the base and glow textures (glow ×2), has a dark ink outline (ribbons excluded) and casts a shadow. Fading uses a dither pattern.
+- **Awakened palette:** the body turns gold and the blue parts (crest, fins, tail flame) turn crimson.
+- **Ghost look:** a depth-only pass pushed back 3 cm, then a translucent colour pass, so the body never overlaps itself. It has a saturated blue body (gold when awakened), a bright inner edge and a dark outer edge so it stays readable on white ground.
+- **Afterimage:** `Vfx.body_ghost` would draw the dragon as a blob, so the dragon mesh is tagged for `Vfx.body_ghost` and the 神识 outline to skip. Use the dragon's own `afterimage()` instead.
+- **Half-dragon parts:** antler horns, three-talon claws on both hands, layered shoulder scales, a row of back fins and forearm scales. They are block-style with a dark root fading to a glowing tip, plus gold accents and an ink outline. They scale to the hero's skin (or the block hero's mesh) and hang on the VoxelHero joints, so they sit under `player.visual`. The same call works for the local player and remote puppets. Attaching pops them out one by one; detaching swells them while they fade.
+
+**Public API (`scripts/heroes/dragon_body.gd`, static, no class_name)**
+```
+static func make_serpent(length_m := 10.0) -> Node3D
+static func coil_point(center: Vector3, radius: float, rise: float, turns: float, u: float) -> Vector3
+static func attach_half(hero: Node3D, aw: bool) -> Node3D      # returns "DragonHalf"; if already attached, only changes colours
+static func set_half_aw(hero: Node3D, aw: bool) -> void
+static func detach_half(hero: Node3D, fade := 0.25) -> void
+static func has_half(hero: Node3D) -> bool                     # extra
+static func part_node(hero: Node3D, which: String) -> Node3D    # extra: "claw_r" / "claw_l" / "horn", for effect anchors
+static func warm_nodes() -> Array                               # solid dragon, ghost dragon, one half-part set
+const PAL / PAL_AW
+```
+
+**Public API (`scripts/heroes/dragon_serpent.gd`, extends Node3D, all world coordinates)**
+```
+var length_m := 10.0;  var swim := 1.0;  var bank := 1.0
+func reset(head_pos: Vector3, fwd: Vector3) -> void
+func drive(head_pos: Vector3, up := Vector3.UP) -> void
+func head_xf() -> Transform3D      # origin = mouth, -basis.z = facing, basis.y = top of head
+func head_dir() -> Vector3;  func head_top() -> Vector3
+func body_point(s: float) -> Vector3
+func set_look(aw: bool, ghost := 0.0) -> void
+func set_saddle(on: bool) -> void
+func fade(to: float, dur: float, free_at_zero := true) -> void
+func set_alpha(a: float) -> void;  func alpha() -> float;  func flash(v := 1.0, dur := 0.18) -> void
+func afterimage(col := Color(0,0,0,0), alpha_k := 0.55, dur := 0.32) -> Node3D
+func is_ghost() -> bool;  func mesh_node() -> MeshInstance3D
+```
+- The dragon can hang under `Vfx.root` or `player.visual`; it converts the spine into its own local space before sending it to the shader.
+- For the finisher, put it under `player.visual` before the awakening cutscene starts, because the silhouette mask only picks up meshes that exist when the cutscene begins.
+
+**Cost and recommended lengths**
+- **Solid dragon:** 2 draw calls (body and outline) plus shadow passes, which measured 4 more in Forward+. Shadows are off on the mobile tier (`Vfx.lite`).
+- **Ghost dragon:** 2 draw calls. Each afterimage is 1.
+- **Mesh:** 2,861 vertices.
+- **CPU:** `drive()` takes about 96 µs per call and pushing the spine to the shader about 10 µs (desktop).
+- **Half-dragon set:** 12 draw calls per hero; 8 on the mobile tier, which drops the forearm scales.
+- **Finisher dragon:** 12 m recommended (10–14 works). The body is about 1.3 m thick and the ribbons spread about ±2.5 m. With a 2.2 m coil radius the body wraps about one full turn.
+- **Companion spirit:** 3.5 m (3–4) at ghost 0.35.
+
+**Files**
+- **New scripts:** `scripts/heroes/dragon_body.gd`, `scripts/heroes/dragon_serpent.gd`
+- **New shaders:** `shaders/dragon_bend.gdshaderinc` (shared), `dragon_bend.gdshader`, `dragon_bend_outline.gdshader`, `dragon_bend_ghost.gdshader`, `dragon_bend_depth.gdshader`, `dragon_half.gdshader`, `dragon_half_outline.gdshader`
+- **Generated meshes:** `assets/fruit/shenlong_bend.res`, `assets/fruit/shenlong_bend_saddle.res`
+- **Test and tool scripts:** `_tasks/fruit/bake_dragon.gd` (regenerates the meshes), `dragon_gallery.gd`, `dragon_spine_dump.gd`, `dragon_probe2.gd`, `dragon_rawview.gd`
+- I edited no shared files.
+
+**How to run the self-check**
+- Gallery, both renderers:
+  - `python -I _tasks/trailer/run_hidden.py . _tasks/fruit/gal --resolution 1280x720 -s res://_tasks/fruit/dragon_gallery.gd [-- --only=straight,scurve,coil,dive,ghost,aw,half --dark]`
+  - Add `--rendering-method gl_compatibility` for the web/mobile path; those shots get a `_gl` suffix.
+- Spine and cost check, no window: `Godot --headless --path . -s res://_tasks/fruit/dragon_spine_dump.gd`
+- Screenshots go to `_shots/preview/dragon_*.jpg`.
+
+**What I checked visually (both renderers)**
+- **Body shapes:** straight, S-curve, wide and tight helix, and the dive, including mid-turn and at the ground. An up-vector flip twisted the neck and stretched the ribbons into rectangles; both are fixed.
+- **Ghost:** on white and on dark ground. The first version was washed out on white; the current one reads.
+- **Palettes:** normal versus awakened, which reads as gold and crimson.
+- **Mouth marker and afterimage trail:** both look right.
+- **Half-dragon parts:** on the real player skin (阿拉灯) and on the block hero, front, side and from the gameplay camera, in normal, fist-pose and awakened states, plus the detach fade. The parts read from 6 m behind: horns stand above the hair and claws glow.
+- **Web/mobile path:** the spine arrays and all shaders work there.
+
+**Known gaps**
+- The 霜华 (evelyn), 苍鸿 and moyan skins weren't screenshotted. The parts size themselves from each skin's measurements, so they should fit but are unchecked.
+- I only tested claws in the standing and air_idle poses.
+- At ghost 1.0 the dragon is nearly invisible on 试剑台's white ground; 0.35 is fine.
+- The normal azure palette on the half-dragon parts sits close to an ice look; the gold accents are what set it apart.
+- `head_xf()`'s mouth sits slightly inside the snout, which is fine for spawning breath.
+
+=========
+
+The dragon effects library is done. All nine contract functions exist with the exact names and signatures in DESIGN.md, plus `inhale`, `shed`, `ghost` and `blade3`. It parse-checks clean (`check_load` bad=0) and runs in both renderers with no script or shader errors. I tuned it from my own screenshots: a stand-alone test gallery (bright stone floor and dark-sky versions, desktop, compatibility renderer and the `--lite` phone tier), plus in-game passes in the 试剑台 (`--tsb-show=yujian --tsb-only=fruit,fe,fz,fq,fr,fae,faz,faq`). The kit is already calling these through `has_method`.
+
+**Files I created** (no shared files touched, nothing committed or deployed)
+- `D:/GodotProjects/修仙游戏/scripts/heroes/dragon_fx.gd` (static, no class_name)
+- `D:/GodotProjects/修仙游戏/scripts/heroes/dragon_breath.gd` (Node3D: the breath stream, also used as the driver node for one-off flame bursts)
+- `D:/GodotProjects/修仙游戏/shaders/dragon_fire.gdshader` (flame puffs)
+- `D:/GodotProjects/修仙游戏/shaders/dragon_scorch.gdshader` (ground scorch marks)
+- `D:/GodotProjects/修仙游戏/_tasks/fruit/fx_gallery.gd` (test gallery)
+- `D:/GodotProjects/修仙游戏/_tasks/fruit/dfx_sheet.py` (stitches a contact sheet)
+
+**How the effects are built**
+- **Flames:** every flame is a camera-facing quad in a MultiMesh: one draw call for all flames, one for all scorch marks. They are depth-sorted on the CPU each frame. The shader samples `cine_noise.png`, reads no screen, uses `source_color`, and fades flames within about 3 m of the camera. Each flame has a teardrop shape, colour bands from ink edge through flame body and flame colour to white core, and a dark outline so it reads on bright ground.
+- **Phone tier:** `Vfx.lite` halves the flame count and makes each flame 25% bigger so the stream doesn't break up.
+- **Palettes** (`pal(aw)` returns `{core, edge, body, dark}` plus extra keys `main` and `gold`):
+  - Normal: white core, cyan, deep blue, navy ink edge.
+  - Awakened: white core, gold, crimson, dark red ink edge.
+- **Rules followed:** no camera calls, no blast/trench, no full-screen flash, `warp_k` kept at 0.015–0.03, no `static var`. Caches live on `Vfx.root` meta, and every shader parameter is set before it is tweened.
+- **Crater:** I wrote my own crater look instead of using `Vfx.crater`, because that one calls `quake()`, which would destroy terrain.
+
+**Public API and suggested parameters**
+- **`breath(mouth_fn: Callable, dir_fn: Callable, aw: bool, dur: float, reach: float, width: float) -> Node3D`**
+  - Suggested: normal 1.0 s / 18 m / 1.6–2.0 m wide; awakened 1.5 s / 28 m / 2.2 m.
+  - The returned node exposes `impact_pos`, `impact_ground`, `impact_target`, `impact_dist`, `active`, plus `stop()` and the signals `orb_burst(pos)` and `finished`.
+  - Optional settings on the node: `hit_fn(from, to) -> Vector3 or null`, `floor_fn(x, z)` (defaults to the camera's), and `auto_hit` (on by default).
+  - With `auto_hit`, the stream wraps around the first monster, dummy or player in its path instead of piling up in front of them. If it hits nothing it curls up and fades in the air.
+  - Awakened breath carries fireballs that burst on impact and emit `orb_burst`; the kit can blast there.
+  - The node frees itself once the scorch marks fade, about 1.3 s after it stops.
+- **`inhale(mouth, fwd, aw)`:** the 0.25 s wind-up. Streaks and flame wisps converge on the mouth.
+- **`claw(pos, fwd, swing, aw, scale := 1.0)`:** three parallel claw marks with forward tearing streaks, sparks and flames on the claws. `pos` is about chest height, 1 m in front; `swing` is a diagonal like `(right - up*0.7)`. Scale 1.0 normal, 1.2–1.4 for the large awakened marks. Awakened marks also fly forward about 6.5 × scale.
+- **`claw_hit(pos, dir, aw, heavy := false)`:** three diagonal cuts, sparks, a flame burst and a small space warp. `heavy` adds a cross cut, shockwave, tear arcs and (desktop only) a space crack. Use it for the last hit or the downward slam.
+- **`tail_sweep(center, fwd, radius, aw, span_deg := 360.0)`:** **`center` must be a ground point.** Suggested radius 7 normal, 10 awakened. It sweeps a flat crescent with ground-hugging flame over about 0.32 s, then adds a ground space wave, rising rock rings (two rings when radius ≥ 8), scorch marks and a flat ring of sparks.
+- **`roar(mouth, fwd, aw, power := 1.0)`:** about 12 m × power of upright warp rings and gold/white tear arcs, a shockwave, sound-ray sparks and a short fan of flame. Suggested power 1.0 for `dr_awk`, 1.3 when awakened.
+- **`transform_burst(pos, aw)`:** `pos` is chest height. A qi burst in dragon colours, a ground wave, short rising streaks, scale-like sparkles, and a 0.5 s flame ribbon that coils 1.5 turns up the body.
+- **`shed(pos, aw)`:** for when the transformation ends. Flame flakes peel off, sparkles scatter and a small wave pulls inward.
+- **`charge_trail(serpent: Node3D, aw) -> Node`:**
+  - Uses `head_xf()` and `body_point()` when the serpent has them, otherwise its position. Its size scales with `length_m`.
+  - Leaves bend-shader afterimages (via `ghost()`), flames along the body, and tear arcs plus an upright warp every 5 m. Sonic booms fire when it moves faster than 16 m/s.
+  - Rings and booms are skipped when the head is within about 5 m of the camera.
+  - Stops on its own when the serpent is freed or hidden, or on `stop()`.
+  - Tested with the real `dragon_serpent`.
+- **`ghost(src, color, alpha := 0.42, dur := 0.3)`:** for the serpent it copies the current spine pose into the ghost shader; anything else goes through `Vfx.body_ghost`.
+- **`dive_impact(ground, aw, power := 1.0)`:** power 1.0–1.5. Slam, rock debris, two QiFx waves (16 m and 11 m), a flat 12 m warp ring, tear rings, a space crack (desktop only), fire lotus (awakened only), an outward flame ring, a central cluster of tall flame tongues, a ring of 12 tongues, two rock rings and scorch marks.
+- **`warm_nodes() -> Array`:** four nodes (flame MultiMesh, scorch MultiMesh, claw mesh with the blade shader, recoloured tear arc).
+
+**Self-check**
+```
+python -I _tasks/trailer/run_hidden.py . <log> --resolution 1280x720 [--rendering-method gl_compatibility] -s res://_tasks/fruit/fx_gallery.gd -- --dfx=all [--lite] [--dark]
+python -I _tasks/fruit/dfx_sheet.py <name> [_gl|_lite|_dark]
+```
+Shots land in `_shots/preview/dfx_<name>_<n>[_gl][_lite][_dark].jpg`. Names: breath, abreath, breath_side, breath_sky, claw, aclaw, tail, atail, roar, aroar, transform, atransform, charge, acharge, dive, adive, inhale, shed, warm. Contact sheets go to `_shots/preview/dfxsheet_*.jpg`.
+
+**Known gaps**
+- Seen from directly behind, the breath foreshortens into a column of flame. It reads well from the side; that's inherent to a straight-ahead stream.
+- When a target is close to the camera (around 4 m), the awakened breath still covers a good part of it. I already shrank and thinned the hit splash.
+- I only looked at the 试剑台 and my test floor, not mulan or desert, and not on a real phone.
+- `ghost()` works out uniform names from the serpent's shaders at runtime, so it depends on the model worker keeping `mesh_node()` and the `dragon_bend_ghost` uniforms.
+- I didn't watch the full `far` finisher run; it uses `dive_impact` but depends on the skills worker's cine.
+
+=========
+
+化龙果实的框架和所有接线都做完了，三位英雄都能完整跑通：吃果实、四招换龙招、化龙中觉醒、神龙降世、15 秒到点结束、虚弱和冷却。四招的画面目前是我写的临时版，等技能工作者来打磨；dragon_cine.gd 现在还没有，所以神龙降世不接管镜头。
+
+## 验证结果
+- **check_load**：bad=0（新脚本都加进了列表，另外核对了 14 个龙招的 seq / next / awake_move）。
+- **镇岳** `--tsb-only=fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far,fend`：全部 PASS，SCRIPT / SHADER / Parse 报错 0 行。对木桩打掉的单位数如下：
+
+| 招式 | 设计值 | 实测 |
+|---|---|---|
+| 龙息 | 1.5 | 1.50 |
+| 龙爪 | 1.3 | 1.30 |
+| 神龙摆尾 | 1.0 | 1.00 |
+| 召龙 | 1.6 | 1.60，三个木桩都贯穿 |
+| 焚天 / 裂空爪 / 龙卷 | 2.4 / 2.4 / 2.0 | 各 ×1.3 觉醒加成后 3.12 / 3.12 / 2.60 |
+| 神龙降世 | 3.0 | 3.90 |
+
+- **断言**（都通过）：
+  - 化龙中觉醒的开场招是 dr_awk，化龙计时在觉醒期间不走（14.45 → 14.45）。
+  - 神龙降世放完 2.3 秒后，觉醒和化龙一起结束（原因 finisher）；期间网络位 128 打上了，冷却 34.4，换回了英雄 kit。
+  - 15 秒持续时间正确；时间到后换回英雄技能，虚弱期间闪现失败、之后成功，冷却 35。
+  - 英雄觉醒中吃不了果实，觉醒结束后可以吃。
+- **苍鸿、霜华** `fruit,fe,fz,fend`：全部 PASS，0 报错，英雄技能切走再切回都正常。
+- **回归** `run_regress.sh boot moves`：boot 0 行、moves 0 行报错。这一步覆盖写了 git 跟踪的 `_tasks/tsb/regress.txt`。
+
+## 截图看到的
+- 吃果实的那一下：龙色波动、龙角、身边的龙魂都正常。
+- 桌面 HUD 多了第 5 格「X 化龙 14s」，龙招四格的键字是龙色。
+- 触屏「果」键化龙中是龙色底，外圈画剩余时间，字写剩余秒数；冷却中显示「果」和扫圈；位置不压别的按钮。
+- 神龙降世：金色整条神龙盘旋后俯冲砸地，效果不错。
+- 龙魂原先拖在人身后挡镜头（龙身沿着头走过的路径排开，小幅晃动时会竖成一根柱子），我改成齐肩高度绕人盘旋。
+- 试剑台里镜头前的白色鼓包是场地原来就有的东西，只放英雄自己的 E 也看得到，跟这次改动无关。
+
+## 对外接口（名字照 DESIGN.md）
+- **fruit_layer.gd**（player 下的 "Fruit"）
+  - 字段：`player, hero_kit, dragon_kit, active, fruit_t, cd_t, weak_t, full_dragon, enabled, eat_n, last_end`
+  - 方法：`can_eat() -> bool`、`eat() -> bool`、`end(reason := "") -> void`、`reset() -> void`、`tick(dt) -> void`、`ratio() -> float`、`cd_ratio() -> float`、`is_weak() -> bool`
+  - 常量：`DragonDef`
+  - 原因 `reset` 不留虚弱和冷却；`--no-fruit` 由这个文件自己读，不在 main.gd 里。
+- **kit_dragon.gd**（继承 kit_base）
+  - 字段：`hero_kit`、`_fin_pending`
+  - 覆盖：`_def / touch_text / skill_info`（带 `"dragon": true`）
+  - 钩子：`on_fruit_begin / on_fruit_end / _cast / on_proj / on_move_fx / _tick`
+  - 转发给英雄 kit：`on_awaken / on_awake_end / on_charge_release / on_parried`
+  - 静态：`remote_fx(kind, pos, dir, roll, col)`（`FX_BASE = 100`，100–108 已用）、`warm_nodes() -> Array`（汇总 DragonBody 和 DragonFx 的预热节点）
+  - DragonBody / DragonFx / dragon_cine 都按路径现查（`_has` / `_callv`），文件不在就用简易画面兜底。
+  - 神龙降世给 dragon_cine 设 `player`、`kit`、`target_pos` 三个属性，再挂到 kit 下。
+- **def_dragon.gd**
+  - `DEF.skills`（4 条，带 awake_name / awake_cd / finisher）、`touch`、`touch_awake`、`awake_move "dr_awk"`、`moves`（14 条）
+  - 常量：`DUR 15 / CD 35 / WEAK 1.5`、`AZURE`、`GOLD`
+- **air_melee.gd**
+  - 新增 `_layer_moves`，`_mv` 先查它。
+  - 新增 `const DragonDef`；化龙中觉醒的开场招和题字都从这里取。
+  - `pvp_flags`：化龙 |64，神龙 |128。
+  - 新增 `can_blink` 的虚弱判断，`can_brawl` / `grabbed_by` 遇到 full_dragon 时直接拒绝。
+  - `air_hit` 事件带 `"dragon"`，苍鸿据此不给龙招记剑痕。
+- **player.gd**
+  - 新增 `var fruit`；`force_ground(keep_fruit := false)`，参数可省，原调用不受影响。
+
+## 改动的文件
+- **新建**（都在 `scripts/`）：
+  - `fruit_layer.gd`
+  - `heroes/def_dragon.gd`
+  - `heroes/kit_dragon.gd`
+  - `heroes/poses_dragon.gd`（7 套姿势；龙卷的整身转圈用连续增大的 by 值，保证不会倒着转回去）
+- **改的共享文件**：
+  - `scripts/player.gd`、`scripts/air_melee.gd`
+  - `scripts/main.gd`：只加了 `_key("fruit", KEY_X)` 一行
+  - `scripts/touch_controls.gd`、`scripts/hud.gd`、`scripts/hero_fx.gd`、`scripts/combat_poses.gd`、`scripts/remote_player.gd`
+  - `scripts/heroes/kit_canghong2.gd`：一行，过滤龙招命中
+  - `scripts/tsb_show.gd`：新增 11 条走查，都要 `--tsb-only` 点名才跑；`_reset` 在化龙中会保持化龙；另有 `--tsb-dump` 调试开关
+  - `_tasks/tsb/check_load.gd`
+- **没改**：`warmup.gd`。龙的预热靠登记进 `HeroFx.KITS`，由 `hero_fx.warm` 自动调用。
+
+## 自检怎么跑
+- `Godot_console --headless --path . -s res://_tasks/tsb/check_load.gd`
+- `python -I _tasks/trailer/run_hidden.py . _shots/frw_yj --resolution 1280x720 -- --tsb-show=yujian --tsb-only=fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far,fend`，看日志里的 PASS / FAIL 行；加 `--touch` 看触屏按钮。
+
+## 已知的缺口
+1. 落地（空战里碰到地面）不结束化龙，只有转光遁或俯冲才算离开空战。否则木兰草原这类有地面的图上，一落地就丢了化龙。
+2. 陨落走的是 `force_ground` 里的 reset，所以死了不留冷却；倒地会按正常流程留虚弱和冷却。
+3. fend 走查为了省时间，把剩余时间快进到 1 秒；15 秒的初值和计时在走都单独验过。
+4. 新出现的汉字（爪、召等）在毛笔字体子集里没有，触屏上「召」显示成了别的字。发布前要统一补字，并把 def_dragon.gd 加进 `font_title_patch` 的文件列表。
+5. 远端看到的 128 位神龙只跟着他的位置飞，没有朝向和俯仰；远端也没有镜头表现。
+6. 神龙降世在木兰草原和沙海两张图上还没验场景破坏。
+
+=========
+
+化龙果实的八招、吃果实变身、化龙中觉醒开场和「神龙降世」终结技都做完了。三位英雄的走查全部 PASS，没有脚本 / 着色器报错；`check_load` bad=0，`run_regress.sh boot moves` 报错 0 行。没有提交，没有部署。
+
+## 做了什么
+- **吃果实**：龙魂从脚下绕身一圈盘上来，到握拳挺胸那一下（dr_eat 判定点）才炸开、长出龙角龙爪，配小顿帧、视野外推、局部空间破碎。之后龙魂 3.4 米、半透明，在齐肩高度绕人游。觉醒时龙魂变成 4.4 米、金赤、更亮；结束时鳞片碎散、龙魂淡出。
+- **E 龙息 / 焚天**：吸气那段霸体。火流每秒最多转约 60°（觉醒约 49°），优先朝锁定目标、否则朝镜头方向，人跟着转。每 0.2 秒沿当前火流判一次。落点前后两口连成浅沟，挪得不远就烧个小坑。焚天的火球落点连环炸，只炸场景、不加伤害；最后一跳沿火流犁一道沟。
+- **Z 龙爪 / 裂空爪**：突进时留残影和冲刺线，上撩那下打出局部空间破碎、地面碎石。裂空爪最后一爪下劈，按目标离地高度延迟一点，在他砸到地上时炸坑、拱石环。
+- **Q 摆尾**：一条 7 米半透明龙尾从身后地里钻出，绕身贴地扫一整圈，和特效那边的扫地动画同步；地上的一圈沟跟着扫的方向一段段犁。
+- **Q 龙卷**：13 米金色龙魂从 8.5 米外绕身盘两圈、越收越紧，期间吸两下，然后一甩冲天炸开。炸点配一圈 10 米扫地、中心炸坑和一圈沟。
+- **R 召龙**：10 米龙魂从人右后方的地里钻出（钻出处有波动和碎石），窜到右肩上方再扎过身侧，往前冲 40 米。龙头冲到哪判到哪（贯穿，每人一下），离地不高的那段每 6 米犁一段沟。
+- **R 神龙降世**：整个人藏起来，换成 14 米实体金龙，全程无敌，人的位置一直贴在龙头上。依次是：腾空炸地 → 盘两圈升 13 米 → 到顶朝落点一声龙吟 → 回头俯冲砸地。
+  - 砸地：9 米、3.0 单位、破防；中心大坑，外圈 6 个错开冒的炸点，再加 6 条放射沟。
+  - 收尾：人身出现在坑边面朝坑，然后觉醒和化龙一起结束。
+- **终结技镜头**（新文件 `dragon_cine.gd`）：
+  - 蓄势：低机位近景，压暗只留金色，上下黑边。
+  - 腾空：一张黑白冲击帧，集中线对准龙头。
+  - 盘旋：圈外低处往上仰拍；会自己挑最空的一侧放机位，挡着就往里收。
+  - 俯冲：镜头放在落点侧面。
+  - 砸地：一张反白冲击帧，加竖排题字「神龙降世」，然后混回跟随镜头。
+- **联机**：每个一次性画面都会发给别人，号段 100 到 110。别人那边会重画龙魂冲锋、摆尾龙尾、龙卷龙魂和定向的龙息。
+
+## 对外接口
+```
+# kit_dragon.gd（框架给的接口名都没改）
+const FX_TAKEOFF := 109   # 新：神龙降世腾空
+const FX_INHALE := 110    # 新：龙息吸气
+static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, _col_unused: Color) -> void
+static func warm_nodes() -> Array
+
+# dragon_cine.gd（extends Node）
+var player: Player; var kit: Node; var target_pos: Vector3; var title := "神龙降世"; var col: Color
+func take_off(serp: Node3D, coil_c: Vector3, top: Vector3) -> void
+func dive(ground: Vector3) -> void
+func split() -> void
+static var played: int; static var frames: int; static var dbg: Array
+```
+
+## 改动的文件
+- `scripts/heroes/kit_dragon.gd`：招式部分重写，框架的转发和接口保留。
+- `scripts/heroes/dragon_cine.gd`：新建。
+- `scripts/heroes/def_dragon.gd`：dr_ar 出手点 0.3 → 0.42，end 2.9 → 3.4。其他数值没动。
+- `scripts/heroes/poses_dragon.gd`：只改了 dr_ar 的时间轴，其余姿势是框架原样。
+- `scripts/heroes/dragon_fx.gd`（特效工作者的文件，两处小修）：
+  1. `charge_trail` 原来在龙被释放后还会被调用，报 "Lambda capture was freed"。改成只拿弱引用。
+  2. 新增可选参数 `charge_trail(serpent, aw, ring_k := 1.0)`，用来调小破空圈：召龙用 0.6，神龙降世用 0.8。
+- `_tasks/fruit/remote_check.gd`：新的联机画面自检。日志在 `_tasks/fruit/logs/`。
+- `_tasks/tsb/regress.txt`：被回归脚本覆盖写了（git 跟踪的文件）。
+
+## 实测（对木桩打掉的单位，觉醒招含 ×1.3）
+| 招式 | 实测 | 冷却 |
+|---|---|---|
+| 龙息 | 1.50 | 8 |
+| 龙爪 | 1.30 | 7 |
+| 神龙摆尾 | 1.00 | 9 |
+| 召龙 | 1.60（贯穿） | 14 |
+| 焚天 | 3.12 | 7 |
+| 裂空爪 | 3.12 | 6 |
+| 龙卷 | 2.60（三个木桩都中） | 8 |
+| 神龙降世 | 3.90（三个都中） | 3 |
+
+神龙降世从出手到觉醒和化龙都结束约 2.7 秒，结束原因是 finisher，网络位 128 置上了，结束后冷却 34.4。
+
+## 自检怎么跑
+- `python -I _tasks/trailer/run_hidden.py . <log> --resolution 1280x720 -- --tsb-show=yujian --tsb-only=fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far,fend`
+  - 可加 `--tsb-side`（侧面机位）、`--tsb-level=mulan|desert`，或在 `--` 前加 `--rendering-method gl_compatibility`，`--` 后加 `--touch`。
+- `python -I _tasks/trailer/run_hidden.py . <log> --resolution 1280x720 -s res://_tasks/fruit/remote_check.gd`
+
+## 截图确认过的
+- 镇岳、苍鸿、霜华三位桌面版都跑了；兼容渲染器加 `--touch` 跑了一轮镇岳。
+- 场景破坏三种图都确认有：
+  - 试剑台：石环、地砖坑。
+  - 木兰草原（fe / fr / far）：召龙的沟清楚可见。
+  - 沙海（fq / fr / far / fend）：神龙降世砸出了一个大的阶梯状坑。
+- 远端画面 100 到 110 全部跑过，没有报错。
+- 侧面机位下龙息是一条横向火流，召龙的龙从地里钻出来很有气势。
+
+## 已知缺口
+1. 镜头在正后方时，龙息仍然缩成一柱（透视原因）；从侧面看很好。
+2. 召龙冲锋那段，龙身被尾迹里的火团挡掉不少。
+3. 召龙判定宽约 5 米，所以 tsb 两侧的木桩通常打不到。
+4. 摆尾的龙尾从镜头附近绕过，在正后方视角里不太显眼。
+5. 神龙降世砸地后的放开段 tsb 拍不到（化龙一结束连拍就停了），坑是在 fend 的截图里确认的。
+6. 终结技镜头期间触屏按钮仍然显示。
+7. 龙卷没在木兰草原 / 沙海单独跑过，也没在真机上试过。
+8. 姿势只调了 dr_ar 的时间点，其余沿用框架做的版本（侧面看轮廓过得去）。
+9. 新出现的汉字（召、爪等）发布前还要统一补字体。

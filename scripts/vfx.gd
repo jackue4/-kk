@@ -12,6 +12,7 @@ const AURA_WARP := preload("res://shaders/aura_warp.gdshader")
 const PIXEL := preload("res://scripts/pixel_sheet.gd")
 const SHATTER := preload("res://scripts/voxel_shatter.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")    # 2026-11-23 伤害飘字上了万 / 亿：统一短写
+const DMG_POP := preload("res://scripts/dmg_pop.gd")    # 2026-11-30 伤害飘字改屏幕层富文本
 ## 细丝粒子用 GPUParticles3D 的 Trails + RibbonTrailMesh；改成 false 则退回 CPU 针形粒子
 const USE_GPU_TRAILS := true
 
@@ -360,36 +361,20 @@ static func hit(pos: Vector3, dir: Vector3, color: Color, power := 1.0) -> void:
 	flash_light(pos, color, 0.8, 4.0, 0.12)
 
 
-static func damage_number(pos: Vector3, value: float, color: Color) -> void:
+static func damage_number(pos: Vector3, value: float, color: Color, opts := {}) -> void:
 	# 2026-11-23：大数短写（1.234万 / 5.6亿）；最少写 1（低境界进高区打怪每下不到 1，别满屏写 0）
-	damage_text(pos, NumFmt.fmt(maxf(value, 1.0)), color)
+	# 2026-11-30：改成屏幕层的富文本飘字（scripts/dmg_pop.gd：分档字号 / 逐字入场 / 大招朱砂笔触 / 收尾上飘）。
+	# 老调用方只传颜色：金色（1, 0.85, 0.5）= 重击；opts 见 DmgPop.tier_for（heavy / src / kill / frac / ult / tier / key）
+	var o: Dictionary = opts.duplicate()
+	if not o.has("heavy"):
+		o["heavy"] = color.is_equal_approx(Color(1.0, 0.85, 0.5))
+	o["color"] = color
+	DMG_POP.spawn(pos, value, o)
 
 
-## 飘一串字（和伤害数字同一种字号 / 描边；warmup.gd 拿它预热「0123456789.万亿+-」这些字形）
-static func damage_text(pos: Vector3, text: String, color: Color) -> void:
-	if mute >= 2:
-		return
-	var l := Label3D.new()
-	l.text = text
-	l.font = font
-	l.font_size = 56
-	l.pixel_size = 0.008
-	l.outline_size = 14
-	l.modulate = Color.WHITE.lerp(color, 0.5)
-	l.outline_modulate = Color(0.08, 0.08, 0.1, 0.9)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	l.fixed_size = false
-	root.add_child(l)
-	l.global_position = pos + Vector3(randf_range(-0.4, 0.4), 0.6, randf_range(-0.4, 0.4))
-	l.scale = Vector3.ONE * 0.4
-	var tw := l.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(l, "scale", Vector3.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(l, "position:y", l.position.y + 1.4, 0.7).set_ease(Tween.EASE_OUT)
-	tw.tween_property(l, "modulate:a", 0.0, 0.3).set_delay(0.4)
-	tw.tween_property(l, "outline_modulate:a", 0.0, 0.3).set_delay(0.4)
-	tw.chain().tween_callback(l.queue_free)
+## 飘一串字（和伤害数字同一套；warmup.gd 拿它预热「0123456789.万亿+-」这些字形，tier = 用哪一档的字号）
+static func damage_text(pos: Vector3, text: String, color: Color, tier := 0) -> void:
+	DMG_POP.spawn_text(pos, text, tier, {"color": color})
 
 
 ## 起飞：贴地一圈细线环 + 几缕向上的细丝（不再有光柱）

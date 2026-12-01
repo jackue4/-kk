@@ -1,0 +1,8 @@
+[["sleep", 5], ["shot", "01_hub"],
+ ["vclick", 460, 52, "R"], ["sleep", 2.5], ["shot", "02_open"], ["sleep", 0.2], ["shot", "03_a"], ["sleep", 0.2], ["shot", "04_b"], ["sleep", 0.2], ["shot", "05_c"], ["sleep", 0.2], ["shot", "06_d"], ["sleep", 3], ["shot", "07_shen_done"],
+ ["vclick", -589, 536, "C"], ["sleep", 1.2], ["shot", "08_tian_a"], ["sleep", 0.1], ["shot", "09_tian_b"], ["sleep", 0.1], ["shot", "10_tian_c"], ["sleep", 0.1], ["shot", "11_tian_d"], ["sleep", 3], ["shot", "12_tian_done"],
+ ["vclick", -517, 196, "C"], ["sleep", 1.0], ["shot", "13_fan_a"], ["sleep", 0.3], ["shot", "14_fan_b"], ["sleep", 3], ["shot", "15_fan_done"],
+ ["vclick", -613, 649, "C"], ["sleep", 3.5], ["shot", "16_shen_again"],
+ ["vclick", -347, 387, "C"], ["sleep", 2.2], ["shot", "17_inspect"],
+ ["vclick", 40, 104, "R"], ["sleep", 1.6], ["shot", "18_back"],
+ ["vclick", 62, 48, "L"], ["sleep", 3], ["shot", "19_hub"], ["sleep", 1]]

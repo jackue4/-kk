@@ -1,0 +1,18 @@
+gh-pages 46092b1（底 54cc401），推送时间 2026-11-30 约 18:30（上传 44 兆花了二十分钟，网络慢）。源码没提交。
+
+内容：图鉴古卷第二轮（用户 11-30：「图鉴交互重构，优化场景光照，纸上左上角光照的效果过爆了，然后补充新卡加入的动画。完成后部署到现有网页」）：
+  压住纸面左上角过曝的灯光；新卡入册动画（凝 / 落 / 印 + 宣纸墨晕，落位记档）。设计见 _tasks/inherit/DESIGN.md 第二十一节。
+叠包：以线上 54cc401 index.pck 为底（本机 C:/Users/chenyahan/xian_web_curl_ovl 里那份，按 git blob 哈希核对过）只换 6 项——
+  scripts/inherit/page_codex.gdc（← 工作区 page_codex3d.gd，线上的壳指的是这个名字）、codex_book.gdc、inherit_store.gdc、
+  shaders/codex_card.gdshader、codex_bend.gdshaderinc、codex_present.gdshader。
+  改前核对：这 6 项用改前的备份（_tasks/backup_20261130_codexfx）编出来和线上逐项 md5 一致。
+包：index.pck 44,551,896 → 44,560,696 字节；index.html 只改 fileSizes。目录 C:/Users/chenyahan/xian_web_codexfx（build_out.txt、rules.txt、out = 发布的）。
+  中途线上被别的会话推了两次（a528841 掉落表现、54cc401 驭龙镜头）：第一次叠的是 a528841 为底，推送脚本发现线上变了自己拦住，换底重叠后再推。
+
+验证：
+- 原生：book_test.gd --codex-test=all 桌面档 + 手机档（gl_compatibility + --touch --web-fonts --lite）全过，入册专项 18 项，0 SCRIPT ERROR；入册时帧耗时中位 16.7 ms。
+- 网页（无界面 Edge）：桌面尺寸鼠标走长步骤（steps_codex_entry.json）全程正常；手机 844×390 触摸走短步骤（开书 → 化龙入册 → 点天阶书签 → 两张接着入册 → 凡 / 神书签 → 点卡把玩），
+  在最终的包上又跑了一遍，0 SCRIPT ERROR / 0 异常。
+- 探针的坑：手机（触摸）模式下连着拍五六张截图以后，后面的触摸点击全部失灵——在线上旧包上一模一样复现，不是游戏的问题。触摸走查用短步骤、截图隔开。
+没验：真机；动画节奏只看过逐帧截图。
+已知疏漏（下一版 0aa8b99 修了）：壳总把「当前那枚」当参数传给图鉴，所以「没点名时开书先翻到新卡那页」这一版只在新卡恰好是本命时才生效，其余情况开到本命那页（新卡等翻到才演）。

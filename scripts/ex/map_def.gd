@@ -217,9 +217,9 @@ static func _desert() -> Dictionary:
 ## 2026-11-25 主干解耦（W2a，_tasks/decouple/CONTRACT.md 第 3 节）：主干上新两关跑修仙那套（raid_manager），这里给分档数据（搜打撤分支不读）。
 ##   zone[层] = {ri 借用的老区域档 0..4（Prog / CS 的表一律不改）, hp / atk 难度倍率, bonus 掉落加成, xp 心得倍率}——倍率只按（图, 层）定，联机两边一样
 ##   xiu = {depth_r 深度的参考半径（离最近出生点多远算 1）, gates_free 每轮亮几座免费古传送阵（另加一座灵石阵）, sites 野外箱子抽成老搜点的个数}
-##   min_realm = 3（元婴，realm.gd）才能进
+##   min_realm = 地面那一档（2026-11-26 星球飞行：沙海古墟结丹 2、天工秘所元婴 3，realm.gd）才能进
 static func _xiu(m: Dictionary, ri_surface: int, ri_cavern: int, k: float, bonus: float, depth_r: float, gates_free: int, sites: Dictionary) -> void:
-	m["min_realm"] = 3
+	m["min_realm"] = ri_surface
 	m["zone"] = {
 		"surface": {"ri": ri_surface, "hp": k, "atk": k, "bonus": bonus, "xp": k},
 		"cavern": {"ri": ri_cavern, "hp": k, "atk": k, "bonus": bonus, "xp": k},

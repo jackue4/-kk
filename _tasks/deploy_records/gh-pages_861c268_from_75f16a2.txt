@@ -1,0 +1,24 @@
+gh-pages 861c268（底 75f16a2），推送时间 2026-11-30 约 07:55（「水果技能专项」会话，应「传承技-化龙专项」会话的化龙三期可上线通知）。
+
+内容：工作区整包导出（未提交源码）= 化龙三期 + 线上已有的启灵 3D 星界（75f16a2，启灵 3D 会话核对过工作区版与线上逐字节相同）。
+化龙三期新增：scripts/inherit/inherit_cine.gd、shaders/inherit_cine_swash|write.gdshader（kit_dragon.warm 里预编）、
+scripts/combat/combatant.gd + combat_registry.gd、scripts/heroes/dragon_summon.gd；改 fruit_layer / kit_inherit / kit_dragon / dragon_rider / def_dragon / poses_dragon /
+air_melee / air_foe / player / remote_player / net / arena_net / spell_projectile / hud / touch_controls / tsb_show / pvp_rules_selftest。
+
+**联机协议升级**：net.gd DISC_TAG XIUXIAN_T2 → XIUXIAN_T3，arena_net.gd A_TAG XXARENA → XXARENA2（新 @rpc _dhold / _sum_state / _sum_hit）。
+旧包和新包互相看不到房间 —— 局域网 PC 试玩包（lan-playtest-package）要换成新 pck。
+
+包：index.pck 43,938,244 字节（底 43,761,504），md5 f7dc2f7d295c9f30d95017507af20def，导出目录 C:/Users/chenyahan/xian_web_p3。
+pck_diff 对线上：新增 10 项（上面 4 个脚本的 .gdc/.remap + 2 个着色器），改 21 项（上面的脚本 + 三个补字字体 fontdata + uid_cache）。全局类表没变。
+提交里只有 index.html + index.pck；index.js 打 patch_index_js 补丁后、wasm / worklet / 图标都和线上逐字节相同。线上 pck 约 1 分钟后换过来（content-length 43938244）。
+
+导出前：font_title_patch.py FILES 加了 inherit_cine.gd、draw_stage.gd；三步补字（题字补 71 字；正文只缺自检用的 ✗）；--import（第一次退出时段错误，重跑正常）；check_load bad=0。
+
+验证（无界面 Edge、正式包、--touch，调试口 9461 / 9463，静态服务 launch.json 的 xian-web-p3 8897）：
+- fruit 走查 fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far,fend,flock,fcnt,faw2,faw0,fintro,fbr,frider,fcine,fen,fsum,fawake2,fgulp 三遍：
+  1 遍 45 PASS / 3 FAIL（fbr 1 秒火量 0.83 > 0.8、fen 第二口能量 0.55 > 0.5 —— 浏览器慢时的墙钟计时容差，化龙会话确认能量算式正确）；
+  2 遍在 frider 收回处显卡被重置（ANGLE 0x887A0006 DEVICE_HUNG → context lost → 超时；系统日志 07:22:58–07:24:42 一串 Display 4101/4109 + nvlddmkm 153，
+  同时化龙会话开着三个原生游戏窗口，这一周里唯一一次重置，按环境问题处理）；
+  3 遍 48 PASS / 0 FAIL。三遍都是 0 SCRIPT ERROR / 0 异常。
+- 启灵 3D 点击探针（_tasks/draw3d/web_click_probe.py + steps_draw.json，mobile 844×390）：0 SCRIPT ERROR / 0 异常，04 星空水面、21 十连两排、28 单抽、29 回主城截图正常。
+日志 / 截图：C:/Users/CHENYA~1/AppData/Local/Temp/claude/31cb5b99151d1ce0/63ceacef-5f49-4a48-9400-2db2f6b9439b/scratchpad/p3/。

@@ -294,6 +294,108 @@
         "C:/Users/chenyahan/xian_web_tsb"
       ],
       "port": 8881
+    },
+    {
+      "name": "xian-web-draw3d",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8893",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_draw3d"
+      ],
+      "port": 8893
+    },
+    {
+      "name": "xian-web-p3",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8897",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_p3"
+      ],
+      "port": 8897
+    },
+    {
+      "name": "xian-web-curl",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8899",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_curl_ovl"
+      ],
+      "port": 8899
+    },
+    {
+      "name": "xian-web-pvehit",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8907",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_pvehit"
+      ],
+      "port": 8907
+    },
+    {
+      "name": "xian-web-loot",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8909",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_loot"
+      ],
+      "port": 8909
+    },
+    {
+      "name": "xian-web-codex",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8923",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_codex/out"
+      ],
+      "port": 8923
+    },
+    {
+      "name": "xian-web-fz",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m","http.server","8903","--bind","127.0.0.1","--directory","C:/Users/chenyahan/xian_web_fz_ovl"],
+      "port": 8903
+    },
+    {
+      "name": "xian-web-prep",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m","http.server","8905","--bind","127.0.0.1","--directory","C:/Users/chenyahan/xian_web_prep_ovl"],
+      "port": 8905
+    },
+    {
+      "name": "xian-web-fz3",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m","http.server","8931","--bind","127.0.0.1","--directory","C:/Users/chenyahan/xian_web_fz3_ovl"],
+      "port": 8931
     }
   ]
 }

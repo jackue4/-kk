@@ -1,0 +1,11 @@
+gh-pages 22f52c8（底 12ab791），2026-11-30 约 12:20，「PvE 战斗表现」会话推。
+
+内容：打野怪受击反馈（叠加层先白后红 + 身子一扁一晃 + 碎块）、伤害飘字改屏幕层富文本（scripts/dmg_pop.gd：四档字号 / 逐字入场 / 大招朱砂笔触 / 击杀「斩」印 / 收尾上飘）、
+死亡收尾缩短（死亡动画 1.8 倍速、尸身压暗成墨灰 creature_dead.gdshader、约 0.7 秒塌掉散去）、空战拳脚打野怪时 PvE 横扫（air_melee._cleave）。
+叠包：以线上 12ab791 的 pck 为底，`_tasks/realm_halo/pck_overlay_del.py` 只换 / 加 10 项：
+  替换 scripts/{raid_mob,vfx,kit_base,air_melee,raid_manager,warmup}.gdc、shaders/creature_overlay.gdshader；
+  新增 scripts/dmg_pop.gdc、scripts/dmg_pop.gd.remap、shaders/creature_dead.gdshader。
+改前核对：这 7 项改前的源码用小工程 --export-pack 编出来和线上 md5 逐项一致（vfx / 叠加着色器的改前版本取 106897b——9a94d43 那次整体入库把我改到一半的文件也带进去了）。
+没整包导出：工作区里有启灵抽卡 3D 第二轮等别的会话没验的改动。main.gd 的 --pve-hit 钩子和 scripts/pve_hit_selftest.gd 没上线（只在探针包里）。
+包：index.pck 43,980,376 字节；index.html 只改 fileSizes。目录 C:/Users/chenyahan/xian_web_pvehit（probe/ 是探针页，launch.json xian-web-pvehit 8907）。
+验证：无界面 Edge（调试口 9473）探针 --duel-shot --spark --pve-hit --touch：PASS、0 SCRIPT ERROR；正式包正常开机到主城 0 错误。

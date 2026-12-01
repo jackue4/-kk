@@ -1,0 +1,388 @@
+[
+ {
+  "file": "01-01_天羽剑诀.png",
+  "id": "tianyu_jianjue",
+  "name": "天羽剑诀",
+  "tier": 1,
+  "type": "arms",
+  "icon": "res://assets/inherit/icons/tianyu_jianjue.png"
+ },
+ {
+  "file": "01-02_朱面降魔.png",
+  "id": "zhumian_xiangmo",
+  "name": "朱面降魔",
+  "tier": 3,
+  "type": "soul",
+  "icon": "res://assets/inherit/icons/zhumian_xiangmo.png"
+ },
+ {
+  "file": "02-01_白枭驭风.png",
+  "id": "baixiao_yufeng",
+  "name": "白枭驭风",
+  "tier": 1,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/baixiao_yufeng.png"
+ },
+ {
+  "file": "02-02_玄铁奔雷拳.png",
+  "id": "xuantie_benleiquan",
+  "name": "玄铁奔雷拳",
+  "tier": 1,
+  "type": "arms",
+  "icon": "res://assets/inherit/icons/xuantie_benleiquan.png"
+ },
+ {
+  "file": "02-03_沧海明珠.png",
+  "id": "canghai_mingzhu",
+  "name": "沧海明珠",
+  "tier": 1,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/canghai_mingzhu.png"
+ },
+ {
+  "file": "03-01_引魂铃.png",
+  "id": "yinhun_ling",
+  "name": "引魂铃",
+  "tier": 1,
+  "type": "soul",
+  "icon": "res://assets/inherit/icons/yinhun_ling.png"
+ },
+ {
+  "file": "03-02_金刚佛掌.png",
+  "id": "jingang_fozhang",
+  "name": "金刚佛掌",
+  "tier": 3,
+  "type": "arms",
+  "icon": "res://assets/inherit/icons/jingang_fozhang.png"
+ },
+ {
+  "file": "03-03_流霞缚仙绫.png",
+  "id": "liuxia_fuxianling",
+  "name": "流霞缚仙绫",
+  "tier": 0,
+  "type": "relic",
+  "icon": "res://assets/inherit/icons/liuxia_fuxianling.png"
+ },
+ {
+  "file": "03-04_幽瘴噬魂.png",
+  "id": "youzhang_shihun",
+  "name": "幽瘴噬魂",
+  "tier": 1,
+  "type": "soul",
+  "icon": "res://assets/inherit/icons/youzhang_shihun.png"
+ },
+ {
+  "file": "04-01_青龙游身.png",
+  "id": "hualong",
+  "name": "化龙",
+  "tier": 4,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/hualong.png",
+  "sub": "青龙游身",
+  "def": "res://scripts/heroes/def_dragon.gd"
+ },
+ {
+  "file": "04-02_落英回风.png",
+  "id": "luoying_huifeng",
+  "name": "落英回风",
+  "tier": 0,
+  "type": "guard",
+  "icon": "res://assets/inherit/icons/luoying_huifeng.png"
+ },
+ {
+  "file": "04-03_白骨裂空爪.png",
+  "id": "baigu_liekongzhao",
+  "name": "白骨裂空爪",
+  "tier": 2,
+  "type": "arms",
+  "icon": "res://assets/inherit/icons/baigu_liekongzhao.png"
+ },
+ {
+  "file": "04-04_玄冰破阵枪.png",
+  "id": "xuanbing_pozhenqiang",
+  "name": "玄冰破阵枪",
+  "tier": 2,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/xuanbing_pozhenqiang.png"
+ },
+ {
+  "file": "04-05_离火葫芦.png",
+  "id": "lihuo_hulu",
+  "name": "离火葫芦",
+  "tier": 1,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/lihuo_hulu.png"
+ },
+ {
+  "file": "05-01_夜叉镇煞印.png",
+  "id": "yecha_zhenshayin",
+  "name": "夜叉镇煞印",
+  "tier": 3,
+  "type": "soul",
+  "icon": "res://assets/inherit/icons/yecha_zhenshayin.png"
+ },
+ {
+  "file": "05-02_金虎裂山爪.png",
+  "id": "jinhu_lieshanzhao",
+  "name": "金虎裂山爪",
+  "tier": 3,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/jinhu_lieshanzhao.png"
+ },
+ {
+  "file": "05-03_白幽遁形.png",
+  "id": "baiyou_dunxing",
+  "name": "白幽遁形",
+  "tier": 0,
+  "type": "guard",
+  "icon": "res://assets/inherit/icons/baiyou_dunxing.png"
+ },
+ {
+  "file": "05-04_琉璃护体.png",
+  "id": "liuli_huti",
+  "name": "琉璃护体",
+  "tier": 1,
+  "type": "guard",
+  "icon": "res://assets/inherit/icons/liuli_huti.png"
+ },
+ {
+  "file": "05-05_大日焚心.png",
+  "id": "dari_fenxin",
+  "name": "大日焚心",
+  "tier": 2,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/dari_fenxin.png"
+ },
+ {
+  "file": "05-06_周天星盘.png",
+  "id": "zhoutian_xingpan",
+  "name": "周天星盘",
+  "tier": 3,
+  "type": "relic",
+  "icon": "res://assets/inherit/icons/zhoutian_xingpan.png"
+ },
+ {
+  "file": "05-07_赤牙龙噬.png",
+  "id": "chiya_longshi",
+  "name": "赤牙龙噬",
+  "tier": 4,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/chiya_longshi.png"
+ },
+ {
+  "file": "05-08_虚空摄石.png",
+  "id": "xukong_sheshi",
+  "name": "虚空摄石",
+  "tier": 1,
+  "type": "relic",
+  "icon": "res://assets/inherit/icons/xukong_sheshi.png"
+ },
+ {
+  "file": "05-09_紫电双斩.png",
+  "id": "zidian_shuangzhan",
+  "name": "紫电双斩",
+  "tier": 1,
+  "type": "arms",
+  "icon": "res://assets/inherit/icons/zidian_shuangzhan.png"
+ },
+ {
+  "file": "06-01_阴阳游鱼.png",
+  "id": "yinyang_youyu",
+  "name": "阴阳游鱼",
+  "tier": 3,
+  "type": "relic",
+  "icon": "res://assets/inherit/icons/yinyang_youyu.png"
+ },
+ {
+  "file": "06-02_七曜剑阵.png",
+  "id": "qiyao_jianzhen",
+  "name": "七曜剑阵",
+  "tier": 2,
+  "type": "arms",
+  "icon": "res://assets/inherit/icons/qiyao_jianzhen.png"
+ },
+ {
+  "file": "06-03_霜牙兽啸.png",
+  "id": "shuangya_shouxiao",
+  "name": "霜牙兽啸",
+  "tier": 2,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/shuangya_shouxiao.png"
+ },
+ {
+  "file": "06-04_金芒破邪.png",
+  "id": "jinmang_poxie",
+  "name": "金芒破邪",
+  "tier": 1,
+  "type": "relic",
+  "icon": "res://assets/inherit/icons/jinmang_poxie.png"
+ },
+ {
+  "file": "06-05_冥灯引渡.png",
+  "id": "mingdeng_yindu",
+  "name": "冥灯引渡",
+  "tier": 2,
+  "type": "soul",
+  "icon": "res://assets/inherit/icons/mingdeng_yindu.png"
+ },
+ {
+  "file": "06-06_青焰莲华.png",
+  "id": "qingyan_lianhua",
+  "name": "青焰莲华",
+  "tier": 2,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/qingyan_lianhua.png"
+ },
+ {
+  "file": "06-07_飞瀑凝霜.png",
+  "id": "feipu_ningshuang",
+  "name": "飞瀑凝霜",
+  "tier": 0,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/feipu_ningshuang.png"
+ },
+ {
+  "file": "06-08_枯木回春印.png",
+  "id": "kumu_huichunyin",
+  "name": "枯木回春印",
+  "tier": 0,
+  "type": "guard",
+  "icon": "res://assets/inherit/icons/kumu_huichunyin.png"
+ },
+ {
+  "file": "06-09_红线同心.png",
+  "id": "hongxian_tongxin",
+  "name": "红线同心",
+  "tier": 0,
+  "type": "guard",
+  "icon": "res://assets/inherit/icons/hongxian_tongxin.png"
+ },
+ {
+  "file": "06-10_九霄引雷.png",
+  "id": "jiuxiao_yinlei",
+  "name": "九霄引雷",
+  "tier": 3,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/jiuxiao_yinlei.png"
+ },
+ {
+  "file": "06-11_天罗银丝.png",
+  "id": "tianluo_yinsi",
+  "name": "天罗银丝",
+  "tier": 0,
+  "type": "relic",
+  "icon": "res://assets/inherit/icons/tianluo_yinsi.png"
+ },
+ {
+  "file": "07-01_荆冠锁魂.png",
+  "id": "jingguan_suohun",
+  "name": "荆冠锁魂",
+  "tier": 2,
+  "type": "soul",
+  "icon": "res://assets/inherit/icons/jingguan_suohun.png"
+ },
+ {
+  "file": "07-02_神象撼岳.png",
+  "id": "shenxiang_hanyue",
+  "name": "神象撼岳",
+  "tier": 3,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/shenxiang_hanyue.png"
+ },
+ {
+  "file": "07-03_朱砂霹雳弹.png",
+  "id": "zhusha_pilidan",
+  "name": "朱砂霹雳弹",
+  "tier": 0,
+  "type": "relic",
+  "icon": "res://assets/inherit/icons/zhusha_pilidan.png"
+ },
+ {
+  "file": "07-04_飞花遁影.png",
+  "id": "feihua_dunying",
+  "name": "飞花遁影",
+  "tier": 0,
+  "type": "guard",
+  "icon": "res://assets/inherit/icons/feihua_dunying.png"
+ },
+ {
+  "file": "07-05_熔岩崩拳.png",
+  "id": "rongyan_bengquan",
+  "name": "熔岩崩拳",
+  "tier": 2,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/rongyan_bengquan.png"
+ },
+ {
+  "file": "08-01_月蝠潜影.png",
+  "id": "yuefu_qianying",
+  "name": "月蝠潜影",
+  "tier": 2,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/yuefu_qianying.png"
+ },
+ {
+  "file": "08-02_丹凤还阳.png",
+  "id": "danfeng_huanyang",
+  "name": "丹凤还阳",
+  "tier": 4,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/danfeng_huanyang.png"
+ },
+ {
+  "file": "09-01_镇岳山印.png",
+  "id": "zhenyue_shanyin",
+  "name": "镇岳山印",
+  "tier": 1,
+  "type": "relic",
+  "icon": "res://assets/inherit/icons/zhenyue_shanyin.png"
+ },
+ {
+  "file": "09-02_旋风破罡.png",
+  "id": "xuanfeng_pogang",
+  "name": "旋风破罡",
+  "tier": 0,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/xuanfeng_pogang.png"
+ },
+ {
+  "file": "09-03_赤棘血池.png",
+  "id": "chiji_xuechi",
+  "name": "赤棘血池",
+  "tier": 1,
+  "type": "soul",
+  "icon": "res://assets/inherit/icons/chiji_xuechi.png"
+ },
+ {
+  "file": "09-04_踏云步.png",
+  "id": "tayun_bu",
+  "name": "踏云步",
+  "tier": 0,
+  "type": "guard",
+  "icon": "res://assets/inherit/icons/tayun_bu.png"
+ },
+ {
+  "file": "09-05_灵鹿咒.png",
+  "id": "linglu_zhou",
+  "name": "灵鹿咒",
+  "tier": 2,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/linglu_zhou.png"
+ },
+ {
+  "file": "09-06_潮皇分海.png",
+  "id": "chaohuang_fenhai",
+  "name": "潮皇分海",
+  "tier": 4,
+  "type": "beast",
+  "icon": "res://assets/inherit/icons/chaohuang_fenhai.png"
+ },
+ {
+  "file": "09-07_逐影飞星.png",
+  "id": "zhuying_feixing",
+  "name": "逐影飞星",
+  "tier": 0,
+  "type": "arms",
+  "icon": "res://assets/inherit/icons/zhuying_feixing.png"
+ }
+]

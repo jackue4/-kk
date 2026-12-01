@@ -144,7 +144,8 @@ func stop_discovery() -> void:
 
 ## 2026-11-25 主干解耦：搜打撤分支（extraction-pvp）的 RPC 表和主干不一样（主干删了 12 条 _ex_*，Godot 按方法名排序编号，混房会错位），
 ## 所以房间广播的标记换成主干自己的，两边的包互相看不见房间。以后再删 / 加 @rpc 方法时把后面的数字加一。
-const DISC_TAG := "XIUXIAN_T2"
+## 2026-11-30 化龙三期加了 _dhold（驭龙吞咬叼人）/ _sum_state / _sum_hit（召龙飞龙同步与受击）→ T3。
+const DISC_TAG := "XIUXIAN_T3"
 
 func _tick_discovery(dt: float) -> void:
 	if is_host and active:
@@ -963,6 +964,58 @@ func _hero_fx(kind: int, pos: Vector3, dir: Vector3, roll: float) -> void:
 			hf.call("remote", kind, pos, dir, roll, col)
 
 
+# ---------- 2026-11-30 化龙三期 §四（工作者 S）：召出的飞龙（scripts/heroes/dragon_summon.gd）----------
+## 召唤者本机模拟（权威），每 0.1 秒 _sum_state 一包（st = [编号, 龙头, 速度, 阶段 | 配色 | 血条 | 动作, 血量比例, 最近 3 个事件, 熟练, 境界, 血量上限]），
+## 别人那边按包建木偶、延后插值（dragon_summon.net_state）；别人打到木偶 → _sum_hit 发给召唤者扣血（u = 招式单位，已按境界差折好）；
+## 飞龙打人照常走 _hit（附加表多一个 sum = 编号：受击方把来源认成那条龙的木偶）。擂台（arena_net 继承这里）一样用。协议多了两个 RPC
+const SUM_PATH := "res://scripts/heroes/dragon_summon.gd"
+
+
+func send_sum_state(st: Array) -> void:
+	if not active or _peer == null or raid == null or players.size() < 2:
+		return
+	_sum_state.rpc(st)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _sum_state(st: Array) -> void:
+	var from := multiplayer.get_remote_sender_id()
+	if raid == null or player == null or st.size() < 8 or not (st[1] is Vector3):
+		return
+	var h: Vector3 = st[1]
+	var nh := LoopData.near(h, player.global_position)
+	if nh.distance_to(player.global_position) > 260.0:
+		return
+	var lib: GDScript = load(SUM_PATH)
+	if lib != null:
+		lib.call("net_state", self, from, st, nh - h)
+
+
+func send_sum_hit(to_id: int, sum_id: int, u: float, dir: Vector3, heavy: bool) -> void:
+	if not active or _peer == null or not players.has(to_id):
+		return
+	_sum_hit.rpc_id(to_id, sum_id, u, dir, heavy)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _sum_hit(sum_id: int, u: float, dir: Vector3, heavy: bool) -> void:
+	var from := multiplayer.get_remote_sender_id()
+	if raid == null or is_mate(from):
+		return
+	var lib: GDScript = load(SUM_PATH)
+	if lib != null:
+		lib.call("net_hit", self, from, sum_id, u, dir, heavy)
+
+
+## 飞龙打过来的一下（_hit 的附加表带 sum）：来源认成那条龙的木偶（护体朝它、瞬身绕到它身后、索敌优先它）；找不到就照旧是召唤者
+func _sum_src(src: Node3D, from: int, ext: Dictionary) -> Node3D:
+	if not ext.has("sum"):
+		return src
+	var lib: GDScript = load(SUM_PATH)
+	var sp: Variant = lib.call("puppet_of", get_tree(), from, int(ext["sum"])) if lib != null else null
+	return sp as Node3D if is_instance_valid(sp) and sp is Node3D else src
+
+
 # ---------- 命中 ----------
 
 ## 我打中了别的玩家（打在他的木偶上）：把这一下发给他，由他那边结算
@@ -977,6 +1030,8 @@ func send_hit(to_id: int, info: Dictionary) -> void:
 		ext["pstun"] = float(info["pstun"])
 	if float(info.get("freeze", 0.0)) > 0.0:
 		ext["freeze"] = float(info["freeze"])
+	if int(info.get("sum", 0)) != 0:
+		ext["sum"] = int(info["sum"])      # 三期 §四：召出的飞龙打的（受击方把来源认成龙的木偶）
 	_hit.rpc_id(to_id, float(info.get("dmg", 0.0)), info.get("dir", Vector3.FORWARD) as Vector3, float(info.get("kb", 3.0)),
 			bool(info.get("heavy", false)), str(info.get("launch", "")), bool(info.get("ranged", false)), ext)
 
@@ -994,8 +1049,52 @@ func _hit(dmg: float, dir: Vector3, kb: float, heavy: bool, launch: String, rang
 	if ext.has("freeze"):
 		clean["freeze"] = clampf(float(ext["freeze"]), 0.0, 2.5)
 	Combat.net_ext = clean
-	raid.net_take_hit(_remote(from), from, dmg, dir, kb, heavy, launch, ranged)
+	var src := _remote(from)
+	if player != null and player.air != null and player.air.has_method("dragon_held") and bool(player.air.call("dragon_held")):
+		player.air.call("dragon_release", src, "hit")      # 三期 §五：叼着我的那条龙砸下来了（op 2 先到；这里兜底，别让被擒状态把这一下挡掉）
+	raid.net_take_hit(_sum_src(src, from, ext), from, dmg, dir, kb, heavy, launch, ranged)      # 三期 §四：飞龙打的 → 来源 = 龙的木偶
 	Combat.net_ext = {}
+
+
+# ---------- 2026-11-30 化龙三期 §五（工作者 G）：驭龙的神龙降世叼住别的玩家 ----------
+## 攻方（kit_dragon.gulp_hold / gulp_release）→ 被叼的那个人：op 1 叼住（t = 最长多久，超时他自己放开）/ 0 放开（被打断）/
+## 2 放开、紧接着砸地（后面跟一个 _hit，照常结算）；他那边叼不住（正闪现 / 无敌 / 也是神龙…）回 op 3 给攻方（kit.net_gulp_refused）。
+## 被叼的那边：air_melee.dragon_hold(他的木偶, t) —— 被擒、免控、贴在他木偶（remote_player.dragon_mouth）的龙嘴上；
+## 他掉线（木偶没了）/ 他不是神龙了 / 超时 都自己放开。擂台（arena_net 继承这里）一样用。协议多了一个 RPC：新旧版本不能混着连
+const DHOLD_OFF := 0
+const DHOLD_ON := 1
+const DHOLD_SLAM := 2
+const DHOLD_REFUSE := 3
+var dhold_stat := {"on": 0, "off": 0, "slam": 0, "refuse_sent": 0, "refuse_got": 0}
+
+
+func send_dragon_hold(to_id: int, op: int, t := 0.0) -> void:
+	if not active or _peer == null or not players.has(to_id) or not is_inside_tree():
+		return
+	_dhold.rpc_id(to_id, op, t)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _dhold(op: int, t: float) -> void:
+	var from := multiplayer.get_remote_sender_id()
+	if raid == null or player == null or is_mate(from):
+		return
+	match op:
+		DHOLD_ON:
+			dhold_stat["on"] = int(dhold_stat["on"]) + 1
+			var r := _remote(from)
+			var ok: bool = r != null and player.air != null and player.air.has_method("dragon_hold") 					and bool(player.air.call("dragon_hold", r, clampf(t, 0.5, 6.0)))
+			if not ok:
+				dhold_stat["refuse_sent"] = int(dhold_stat["refuse_sent"]) + 1
+				_dhold.rpc_id(from, DHOLD_REFUSE, 0.0)
+		DHOLD_OFF, DHOLD_SLAM:
+			dhold_stat["slam" if op == DHOLD_SLAM else "off"] = int(dhold_stat["slam" if op == DHOLD_SLAM else "off"]) + 1
+			if player.air != null and player.air.has_method("dragon_release"):
+				player.air.call("dragon_release", remotes.get(from), "slam" if op == DHOLD_SLAM else "off")
+		DHOLD_REFUSE:
+			dhold_stat["refuse_got"] = int(dhold_stat["refuse_got"]) + 1
+			if player.kit != null and player.kit.has_method("net_gulp_refused"):
+				player.kit.call("net_gulp_refused", from)
 
 
 ## 我打中了别人名下的怪：发给怪的主人结算

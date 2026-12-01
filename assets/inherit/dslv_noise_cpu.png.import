@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://bm83bpw3g14o4"
+path="res://.godot/imported/dslv_noise_cpu.png-2e4b98d7785e3ede8980bdcaa53824aa.image"
+
+[deps]
+
+source_file="res://assets/inherit/dslv_noise_cpu.png"
+dest_files=["res://.godot/imported/dslv_noise_cpu.png-2e4b98d7785e3ede8980bdcaa53824aa.image"]
+
+[params]
+

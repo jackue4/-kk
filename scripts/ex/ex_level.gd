@@ -1042,7 +1042,7 @@ func _teleport(lk: Dictionary, down: bool) -> void:
 	var yaw: float = lk["b_yaw"] if down else lk["a_yaw"]
 	to.y = floor_at(to.x, to.z, to.y + 1.0) + 0.05
 	var nl := layer_of(to)
-	player.force_ground()
+	player.force_ground(true)      # 2026-11-26 上古传承：过洞口 / 光井只是换个地方，传承照常（不清冷却 / 虚弱 / 熟练归属）
 	player.global_position = to
 	player.velocity = Vector3.ZERO
 	player.face_now(yaw)

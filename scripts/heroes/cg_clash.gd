@@ -190,6 +190,12 @@ func _wreck(pos: Vector3, r: float, power: float) -> void:
 	var ds: GDScript = load("res://scripts/destruct.gd")
 	if ds != null and ds.has_method("blast"):
 		ds.call("blast", pos, r, power, Vector3.ZERO, {} if aw else {"depth_k": 0.3})
+		# 对冲点在半空：正下方的地面也炸（同 cg_wave._blast 的说明）
+		if _player != null and _player.cam != null and _player.cam.floor_fn.is_valid():
+			var gy := float(_player.cam.floor_fn.call(pos.x, pos.z))
+			var h := pos.y - gy
+			if h > r * 0.6 and h <= size * 2.0 + 6.0:
+				ds.call("blast", Vector3(pos.x, gy + 0.3, pos.z), r, power, Vector3.ZERO, {} if aw else {"depth_k": 0.3})
 
 
 ## 黑白那一帧：先把交叉的两道大斩线和一片裂缝画出来（它们会印在黑白画面上），战斗时钟停住

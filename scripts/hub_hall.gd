@@ -47,6 +47,8 @@ const Farm := preload("res://scripts/hub_farm.gd")
 const Portal := preload("res://scripts/hub_portal.gd")
 const PANO_SHADER := preload("res://shaders/pano_sky.gdshader")
 const PANO_PATH := "res://assets/sky/hub_pano.jpg"
+const SPACE_PATH := "res://assets/sky/space_pano.jpg"   # 2026-11-26 星球飞行：飞到高处换成宇宙星空（hub_planets.gd 按高度混）
+const Planets := preload("res://scripts/hub_planets.gd")  # 2026-11-26 头顶的四颗星球（四张图的入口）
 const Arena := preload("res://scripts/hub_arena.gd")      # 2026-11-23 两侧的擂台
 const Look := preload("res://scripts/look.gd")            # 2026-11-23 画面专项：调色表 / 花瓣
 const ArenaDuel := preload("res://scripts/arena_duel.gd")   # 2026-11-23 擂台对决：站上擂台匹配 1v1（真人 / AI 陪练）
@@ -69,10 +71,10 @@ const T_BED := 6               # 花圃的土
 ## 四道拱门（x 是门心的位置，都在北面石墙上）。open = false 的是还没开的关卡；min_realm = 境界门槛（不到时门心变灰、走进去只提示）
 const GATES := [
 	{"x": -25.5, "name": "木兰草原", "sub": "主线大世界", "a": Color(0.30, 0.85, 0.45), "b": Color(0.90, 1.0, 0.75), "frame": Color(0.32, 0.55, 0.26), "open": true, "level": "mulan"},
-	{"x": -8.5, "name": "试剑台", "sub": "测试关", "a": Color(0.35, 0.70, 1.0), "b": Color(0.88, 0.97, 1.0), "frame": Color(0.62, 0.82, 0.96), "open": true, "level": ""},
+	{"x": -8.5, "name": "试剑台", "sub": "化神可往", "a": Color(0.35, 0.70, 1.0), "b": Color(0.88, 0.97, 1.0), "frame": Color(0.62, 0.82, 0.96), "open": true, "level": "", "min_realm": 4},
 	# 门 2 / 3：两张新图（scripts/ex/ 的地图几何）。2026-11-25 主干解耦：里面跑大世界那套修仙玩法，元婴以上才能进的高危禁地
-	{"x": 8.5, "name": "沙海古墟", "sub": "元婴可入", "a": Color(1.0, 0.45, 0.18), "b": Color(1.0, 0.9, 0.6), "frame": Color(0.36, 0.22, 0.2), "open": true, "level": "desert", "min_realm": 3},
-	{"x": 25.5, "name": "天工秘所", "sub": "元婴可入", "a": Color(0.68, 0.45, 1.0), "b": Color(0.95, 0.88, 1.0), "frame": Color(0.5, 0.4, 0.66), "open": true, "level": "lab", "min_realm": 3},
+	{"x": 8.5, "name": "沙海古墟", "sub": "结丹可往", "a": Color(1.0, 0.45, 0.18), "b": Color(1.0, 0.9, 0.6), "frame": Color(0.36, 0.22, 0.2), "open": true, "level": "desert", "min_realm": 2},
+	{"x": 25.5, "name": "天工秘所", "sub": "元婴可往", "a": Color(0.68, 0.45, 1.0), "b": Color(0.95, 0.88, 1.0), "frame": Color(0.5, 0.4, 0.66), "open": true, "level": "lab", "min_realm": 3},
 ]
 const TERRACE_H := 3.0
 const WALL_Z := -58.0          # 石墙中线
@@ -148,6 +150,8 @@ var _veil: ColorRect
 var _primed := false
 var duel: ArenaDuel                      # 擂台对决（arena_duel.gd）
 var presence: LanPresence               # 局域网在场（lan_presence.gd）
+var planets: Node3D                     # 2026-11-26 头顶的四颗星球（hub_planets.gd）
+var sky_mat: ShaderMaterial = null      # 全景天空的材质（hub_planets 按高度推 mix_b）
 
 
 func _ready() -> void:
@@ -169,6 +173,14 @@ func _ready() -> void:
 	_commit(_a, true)
 	_build_landmark()
 	_build_gates()
+	planets = Planets.new()
+	planets.name = "Planets"
+	planets.set("hub", self)
+	planets.set("main", main)
+	planets.set("player", player)
+	planets.set("font", font)
+	planets.set("mobile", mobile)
+	_root.add_child(planets)
 	_build_people()
 	_build_env()
 	_build_ui()
@@ -225,6 +237,8 @@ func set_active(on: bool) -> void:
 	if not on and duel != null:
 		duel.abort()          # 离开主城：排着的队 / 打着的对决立刻收掉
 	active = on
+	if planets != null:
+		planets.call("on_hub_active", on)
 	area = "town"                 # 开 / 关主城都回到主城这边（进关卡、从关卡回来都是在主城）
 	_root.visible = on
 	_apply_area()
@@ -281,6 +295,8 @@ func gate_level(i: int) -> String:
 
 ## 从第 i 道门里出来（关卡撤离 / 从试剑台回来）站哪：那道门前的石台上，背对着门
 func return_point(i: int) -> Vector3:
+	if i < 0:
+		return SPAWN + Vector3(0.0, 0.1, -6.0)      # 2026-11-26 从星球回来：落在南口（门已经不进关了）
 	return Vector3(float(GATES[clampi(i, 0, GATES.size() - 1)]["x"]), TERRACE_H + 0.1, WALL_Z + 10.0)
 
 
@@ -1245,6 +1261,10 @@ func _build_env() -> void:
 		pm.set_shader_parameter("pano", pano)
 		pm.set_shader_parameter("yaw", SKY_YAW)
 		env.sky.sky_material = pm
+		var space := _load_pano(SPACE_PATH)
+		if space != null:
+			pm.set_shader_parameter("pano_b", space)
+		sky_mat = pm
 	env.fog_light_color = Color(0.98, 0.84, 0.90)
 	env.fog_density = 0.00055
 	env.fog_aerial_perspective = 0.6
@@ -1270,12 +1290,12 @@ func _build_env() -> void:
 
 
 ## 全景天空盒的贴图：导入过的走 load；刚拷进来还没导入（命令行跑、没开过编辑器）就直接读图片文件
-static func _load_pano() -> Texture2D:
-	if ResourceLoader.exists(PANO_PATH):
-		var t := load(PANO_PATH) as Texture2D
+static func _load_pano(path := PANO_PATH) -> Texture2D:
+	if ResourceLoader.exists(path):
+		var t := load(path) as Texture2D
 		if t != null:
 			return t
-	var img := Image.load_from_file(ProjectSettings.globalize_path(PANO_PATH))
+	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 	return ImageTexture.create_from_image(img) if img != null and not img.is_empty() else null
 
 
@@ -1404,7 +1424,9 @@ func _physics_process(_dt: float) -> void:
 			player.velocity.y = 0.0
 	# 掉出岛外：送回入口
 	if p.y < -26.0:
-		player.force_ground()
+		if player.fruit != null:
+			player.fruit.call("end", "respawn")      # 化龙果实：掉下去送回入口不清冷却
+		player.force_ground(true)
 		player.global_position = spawn_point()
 		player.velocity = Vector3.ZERO
 		_last_xz = Vector2(player.global_position.x, player.global_position.z)
@@ -1986,8 +2008,9 @@ func _process(dt: float) -> void:
 				_toast_cd = 2.5
 				say(gate_lock_text(at), 2.4)
 		elif _gate_armed:
+			# 2026-11-26 星球飞行：拱门不再进关——四张图挂在主城上空，御遁光往上飞过去（hub_planets.gd）
 			_gate_armed = false
-			gate_entered.emit(at)
+			say("%s已化作天上的星辰 · 御遁光直上九天，对准它飞过去" % str(GATES[at]["name"]), 2.8)
 
 
 # ---------- 灵田农场（2026-11-21 场景美术专项） ----------
@@ -2108,6 +2131,14 @@ func selftest() -> void:
 			# 局域网在场的双开自检（lan_selftest.gd）
 			await (load("res://scripts/lan_selftest.gd") as GDScript).call("run", self, la.get_slice("=", 1))
 			return
+	if OS.get_cmdline_user_args().has("--jump-test"):
+		# 2026-11-26 空间跳跃的自检（jump_selftest.gd）
+		await (load("res://scripts/jump_selftest.gd") as GDScript).call("run", self)
+		return
+	if OS.get_cmdline_user_args().has("--planet-test"):
+		# 2026-11-26 星球飞行的自检（planet_selftest.gd；用 load：写坏了不连累主城）
+		await (load("res://scripts/planet_selftest.gd") as GDScript).call("run", self)
+		return
 	if OS.get_cmdline_user_args().has("--arena-duel"):
 		# 擂台对决的自检（arena_selftest.gd；用 load：写坏了不连累主城）
 		await (load("res://scripts/arena_selftest.gd") as GDScript).call("run", self)
@@ -2171,9 +2202,9 @@ func selftest() -> void:
 	gate_entered.disconnect(on_gate)
 	for c: Dictionary in held:
 		gate_entered.connect(c["callable"])
-	print("[hub] 四道门挨个走到门洞前（炼气）：触发了 %s（应为 [0, 1]：门 2 / 3 元婴可入）；提示「%s」；门 2 / 门 0 透明度 %.2f / %.2f（应为 0.45 / 0）" % [
+	print("[hub] 四道门挨个走到门洞前（炼气）：触发了 %s（2026-11-26 起应为 []：门不进关了，四张图在天上，见 --planet-test）；提示「%s」；门 2 / 门 0 透明度 %.2f / %.2f（应为 0.45 / 0）" % [
 			str(fired_low), lock_txt, float(tr0[0]), float(tr0[1])])
-	print("[hub] 存档境界设到元婴再走门 2 / 3：触发了 %s（应为 [2, 3]），门 2 透明度 %.2f（应为 0）；main 兜底拦截「%s」（炼气时应有字）" % [
+	print("[hub] 存档境界设到元婴再走门 2 / 3：触发了 %s（应为 []），门 2 透明度 %.2f（应为 0）；main 兜底拦截「%s」（炼气时应有字）" % [
 			str(fired), tr3, String(main.call("hard_level_lock", "desert")) if main != null and main.has_method("hard_level_lock") else "?"])
 	# 仓库 / 坊市
 	var res: Array = []

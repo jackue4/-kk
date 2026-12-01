@@ -1,0 +1,28 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[shot] res://_shots/preview/dragon_empty_gl.jpg  draw_calls=5 objects=5
+[shot] res://_shots/preview/dragon_straight_gl.jpg  draw_calls=11 objects=11
+[dragon] head_xf origin=(4.856, 2.96, 0.0) fwd=(1.0, 0.0, 0.0) up=(0.0, 1.0, 0.0)
+[shot] res://_shots/preview/dragon_head_gl.jpg  draw_calls=13 objects=13
+[shot] res://_shots/preview/dragon_saddle_gl.jpg  draw_calls=19 objects=19
+[shot] res://_shots/preview/dragon_scurve_gl.jpg  draw_calls=13 objects=13
+[shot] res://_shots/preview/dragon_scurve_low_gl.jpg  draw_calls=13 objects=13
+[shot] res://_shots/preview/dragon_coil_gl.jpg  draw_calls=11 objects=11
+[shot] res://_shots/preview/dragon_coil_top_gl.jpg  draw_calls=13 objects=13
+[shot] res://_shots/preview/dragon_coil_tight_gl.jpg  draw_calls=11 objects=11
+[shot] res://_shots/preview/dragon_dive_mid_gl.jpg  draw_calls=15 objects=15
+[shot] res://_shots/preview/dragon_dive_gl.jpg  draw_calls=16 objects=16
+[dragon] dive head_xf origin=(0.001502, 1.467223, 5.477137) fwd=(-0.009663, -0.960378, 0.278532)
+[shot] res://_shots/preview/dragon_ghost_gl.jpg  draw_calls=15 objects=15
+[shot] res://_shots/preview/dragon_ghost_close_gl.jpg  draw_calls=15 objects=15
+[shot] res://_shots/preview/dragon_ghost_fade_gl.jpg  draw_calls=15 objects=15
+[shot] res://_shots/preview/dragon_aw_gl.jpg  draw_calls=19 objects=19
+[shot] res://_shots/preview/dragon_aw_close_gl.jpg  draw_calls=21 objects=21
+[shot] res://_shots/preview/dragon_half_front_gl.jpg  draw_calls=114 objects=114
+[shot] res://_shots/preview/dragon_half_close_gl.jpg  draw_calls=50 objects=50
+[shot] res://_shots/preview/dragon_half_game_gl.jpg  draw_calls=111 objects=111
+[shot] res://_shots/preview/dragon_half_side_gl.jpg  draw_calls=111 objects=111
+[shot] res://_shots/preview/dragon_half_detach_gl.jpg  draw_calls=114 objects=114
+[dragon] detached: false
+[dragon] warm_nodes=3

@@ -1,0 +1,94 @@
+shader_type canvas_item;
+// 启灵 · 星界的成片（2026-11-30，scripts/inherit/draw_stage.gd）：把 3D 小视口拍的图贴到页上，顺手做「空间波动」——
+// 这一层只是多取一次自己那张图（不读屏幕），手机档也用得起：
+//   wave0..3  一圈圈推开的折射波（xy = 圆心 UV、z = 半径、w = 强度）：卡落水、锁定、神阶憋劲的心跳
+//   shatter   空间碎裂：圆心四周的画面裂成一片片、各自错开一点，裂缝发光（神阶揭晓那一下，半秒就收）
+//   chroma    色散（神阶 / 天阶揭晓时一闪）   focus  除了某一处，四周压暗（神阶定格）   vig 暗角   wash 一层淡淡的品阶色
+// 不闪全屏黑白（记忆：平时的反馈用局部的空间破碎 + 扭曲）。
+
+uniform sampler2D scene_tex : filter_linear, repeat_disable;
+uniform vec4 wave0 = vec4(0.0);
+uniform vec4 wave1 = vec4(0.0);
+uniform vec4 wave2 = vec4(0.0);
+uniform vec4 wave3 = vec4(0.0);
+uniform float wave_w = 0.05;
+uniform float aspect = 1.78;
+uniform float chroma = 0.0;
+uniform float vig = 0.3;
+uniform float shatter_k = 0.0;
+uniform vec2 shatter_c = vec2(0.5);
+uniform float shatter_seed = 0.0;
+uniform vec3 shatter_col : source_color = vec3(1.0, 0.9, 0.6);
+uniform float focus_k = 0.0;
+uniform vec2 focus_c = vec2(0.5);
+uniform vec3 wash : source_color = vec3(1.0);
+uniform float wash_k = 0.0;
+
+vec2 hash2(vec2 p) {
+	uvec2 q = uvec2(ivec2(p + 4096.0));
+	q = q * uvec2(1597334673u, 3812015801u);
+	uint n = (q.x ^ q.y) * 1597334673u;
+	return vec2(float(n & 0xffffu), float((n >> 16u) & 0xffffu)) / 65535.0;
+}
+
+// 一圈折射波：返回 xy = 挪多少（UV），z = 波峰上的亮
+vec3 wave_at(vec2 uv, vec4 w, vec2 asp) {
+	if (abs(w.w) < 0.0002) {
+		return vec3(0.0);
+	}
+	vec2 dv = (uv - w.xy) * asp;
+	float d = length(dv) + 0.0001;
+	float x = (d - w.z) / wave_w;
+	float e = exp(-x * x);
+	return vec3(-dv / d / asp * w.w * x * e * 1.7, e * abs(w.w));
+}
+
+void fragment() {
+	vec2 uv = UV;
+	vec2 asp = vec2(aspect, 1.0);
+	vec3 wv = wave_at(UV, wave0, asp) + wave_at(UV, wave1, asp) + wave_at(UV, wave2, asp) + wave_at(UV, wave3, asp);
+	uv += wv.xy;
+	float crack = 0.0;
+	if (shatter_k > 0.002) {
+		vec2 sp = (UV - shatter_c) * asp * 6.5;
+		vec2 ip = floor(sp);
+		vec2 fp = fract(sp);
+		float md = 8.0;
+		float md2 = 8.0;
+		vec2 mid = vec2(0.0);
+		for (int j = -1; j <= 1; j++) {
+			for (int i = -1; i <= 1; i++) {
+				vec2 g = vec2(float(i), float(j));
+				vec2 r = g + hash2(ip + g + shatter_seed * 17.0) - fp;
+				float d2 = dot(r, r);
+				if (d2 < md) {
+					md2 = md;
+					md = d2;
+					mid = ip + g;
+				} else if (d2 < md2) {
+					md2 = d2;
+				}
+			}
+		}
+		float edge = sqrt(md2) - sqrt(md);
+		float fall = exp(-length((UV - shatter_c) * asp) * 1.9);
+		vec2 h = hash2(mid * 1.7 + 31.0 + shatter_seed * 5.0) - 0.5;
+		uv += h * 0.07 * shatter_k * fall / asp;
+		crack = (1.0 - smoothstep(0.0, 0.06, edge)) * shatter_k * fall;
+	}
+	uv = clamp(uv, vec2(0.001), vec2(0.999));
+	vec3 c;
+	if (chroma > 0.0005) {
+		vec2 dc = (uv - 0.5) * chroma;
+		c = vec3(texture(scene_tex, uv + dc).r, texture(scene_tex, uv).g, texture(scene_tex, uv - dc).b);
+	} else {
+		c = texture(scene_tex, uv).rgb;
+	}
+	c += vec3(0.85, 0.9, 1.0) * wv.z * 3.0;
+	c += shatter_col * crack * 1.6;
+	c = mix(c, c * wash * 1.2, wash_k);
+	c *= 1.0 - focus_k * smoothstep(0.1, 0.62, length((UV - focus_c) * asp));
+	float vd = length((UV - 0.5) * vec2(1.0, 0.86)) * 1.5;
+	c *= 1.0 - vig * smoothstep(0.5, 1.15, vd);
+	COLOR = vec4(c, 1.0);
+}

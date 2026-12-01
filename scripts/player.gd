@@ -111,6 +111,8 @@ var ground_ref := 0.0    # 境界飞行高度上限（ceiling）的起算高度�
 var hero_id := ""
 var hero_def: Dictionary = {}
 var kit: Node = null           # 这位英雄的技能脚本（kit_yujian.gd / kit_canghong.gd），E / Z / Q / R 交给它
+## 2026-11-26 化龙果实（scripts/fruit_layer.gd，_ready 里建、名 "Fruit"）：英雄档按「果」/ X 化龙 15 秒，期间 kit 指到龙的技能脚本
+var fruit: Node = null
 var sword_mgr: Node = null     # 飞剑阵（sword_manager.gd 自己挂上来；御剑的 Q 用）
 ## 自然回血倍率（空战脱战 6 秒后每秒回 6 × 它）：新图里关卡设 0 —— 那边只有法宝 / 药能回血
 var regen_k := 1.0
@@ -217,6 +219,9 @@ func _ready() -> void:
 	ult = GateArray.new()
 	ult.player = self
 	add_child(ult)
+	fruit = (load("res://scripts/fruit_layer.gd") as GDScript).new()
+	fruit.set("player", self)
+	add_child(fruit)
 
 
 func center() -> Vector3:
@@ -250,6 +255,8 @@ func is_alive() -> bool:
 
 ## 陨落之后复活：气血 / 灵力回满，近战和空战的状态复位，身形重新现出来
 func revive() -> void:
+	if fruit != null:
+		fruit.call("reset")
 	dead = false
 	if _downed:
 		set_downed(false)
@@ -440,6 +447,8 @@ func _realm_fx() -> void:
 ## "yujian" / "canghong" / "shuanghua"：数值跟当前境界（realm_idx 不动，见 _hero_realm），
 ## 招式档 / 花样 / M1 表 / 技能 / 觉醒形态 / 模型 / 兵器 / 外观配色由英雄表给（hero_defs.gd）。调用顺序：先 set_realm(存档境界)，再 set_hero
 func set_hero(id: String) -> void:
+	if fruit != null:
+		fruit.call("end", "hero")      # 化龙中换英雄：先收掉（kit 换回英雄的那个，下面才好释放）
 	if id != "" and not HeroDefs.has(id):
 		id = HeroDefs.DEFAULT
 	# 关卡给的几样每次换场都先复位（新图在关卡 _ready 里再设：main.gd 是先 set_hero 再建关卡）
@@ -623,6 +632,8 @@ func set_downed(on: bool) -> void:
 		return
 	_downed = on
 	if on:
+		if fruit != null:
+			fruit.call("end", "downed")      # 按「倒地」收（有虚弱 / 冷却；下面的 force_ground 不再清冷却）
 		_dash_left = 0.0
 		_shift_t = -1.0
 		if ult.active:
@@ -631,7 +642,7 @@ func set_downed(on: bool) -> void:
 		if sword_mgr != null and is_instance_valid(sword_mgr) and bool(sword_mgr.get("active")):
 			sword_mgr.call("dismiss_all")
 		if st != St.GROUND:
-			force_ground()
+			force_ground(true)
 		melee.process_mode = Node.PROCESS_MODE_DISABLED      # 地面那套按键（攻 / 御）也收掉
 		melee.rig.play("hd_down")
 		melee.combat_event.emit("player_downed", {"pos": center()})
@@ -854,6 +865,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			_shift_t = -1.0
 		return      # 陨落了 / 重伤倒地：什么都按不出来
 	if hero_id != "" and kit != null:
+		if e.is_action_pressed("fruit"):
+			# 2026-11-26 化龙果实（X / 触屏「果」）：能吃就吃（fruit_layer.can_eat）
+			if fruit != null and not ult.active:
+				fruit.call("eat")
+			return
 		# 2026-11-24 英雄档：E / Z / Q / R 四个技能键都交给这位英雄的技能脚本（地面上按也行，脚本自己腾空）
 		for i in SKILL_ACTIONS.size():
 			if e.is_action_pressed(SKILL_ACTIONS[i]):
@@ -906,6 +922,10 @@ func request_blink() -> void:
 func toggle_flight() -> void:
 	if st == St.DIVE or dead or _downed:
 		return
+	if st == St.AIR and air.riding():
+		return      # 2026-11-27 觉醒驭龙：人化成了龙，不转光遁（触屏右上角那颗这时是「升」）
+	if st == St.AIR and air.dragon_held():
+		return      # 2026-11-30 化龙三期 §五：被别人的神龙叼在嘴里，走不了
 	_dash_left = 0.0
 	if st == St.AIR:
 		_air_to_fly()
@@ -999,7 +1019,9 @@ func _slam() -> void:
 
 
 ## 立刻回到地面状态（回出生点等）
-func force_ground() -> void:
+func force_ground(keep_fruit := false) -> void:
+	if fruit != null and not keep_fruit:
+		fruit.call("reset")      # 回出生点 / 换场 / 擂台开局：化龙收掉，冷却虚弱清零
 	_dash_left = 0.0
 	_slam_t = -1.0
 	ult.abort()
@@ -1299,6 +1321,8 @@ func _process(dt: float) -> void:
 	ult.tick(dt)
 	if kit != null:
 		kit.call("tick", dt)
+	if fruit != null:
+		fruit.call("tick", dt)      # 化龙计时 / 虚弱 / 冷却；化龙中也替英雄 kit tick
 	if _downed:
 		melee.rig.w_up_target = 1.0      # 趴着：上身、腿都交给倒地姿势（player_melee 的 tick 按它自己的状态写过一遍）
 		melee.rig.w_leg_target = 1.0
@@ -1347,7 +1371,7 @@ func _process(dt: float) -> void:
 func _air_boost_tick(dt: float) -> void:
 	var want := Vector2.ZERO
 	var iv := Vector2.ZERO
-	if st == St.AIR and sprinting() and not ult.active and _dash_left <= 0.0 and not air.busy():
+	if st == St.AIR and sprinting() and not ult.active and _dash_left <= 0.0 and not air.busy() and not air.riding():      # 驭龙：疾游的镜头 / 尾迹归驭龙控制器
 		iv = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 		want = Vector2(iv.x, maxf(-iv.y, 0.0)).limit_length(1.0)
 	cam.air_boost = want

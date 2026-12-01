@@ -44,8 +44,13 @@ const ShenShi := preload("res://scripts/shen_shi.gd")      # 神识：被动探�
 const Camps := preload("res://scripts/raid_camps.gd")      # 2026-11-21 固定刷怪点（世界的一部分，不再围着人刷）
 const Prog := preload("res://scripts/progression.gd")
 const InsightFx := preload("res://scripts/insight_fx.gd")
+const LootOrb := preload("res://scripts/loot_orb.gd")      # 2026-11-30 拾取光圈（让开一步再飞进身体）
 const CS := preload("res://scripts/combat_stats.gd")      # 战斗数值中枢（2026-11-20 夜）
 const NumFmt := preload("res://scripts/num_fmt.gd")       # 2026-11-23 大数短写（万 / 亿 / 万亿）
+## 2026-11-26 上古传承（_tasks/inherit/DESIGN.md §二 / 三 / 四）：传承中杀怪给熟练经验（player.fruit.gain_exp）、怪 / 修士 / 搜点掉启灵材料和传承碎片
+## （kind inh_mat / inh_shard，_take 提前分支直接记账、不占格），结算时 InheritStore.settle：经验全收、材料 / 碎片撤离全收身死留一半
+const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
+const InhStore := preload("res://scripts/inherit/inherit_store.gd")
 ## 2026-11-25 主干解耦（W2a，_tasks/decouple/CONTRACT.md 第 4 节）：同一个管理器也挂在新两关（ex_level.gd：沙海古墟 / 天工秘所）上跑修仙玩法。
 ##   世界几何的差别收进 geo：大世界 = raid_geo.gd（原样转调 Data / Prog），新图 = ex/ex_geo.gd（点表、分档、深度）。
 ##   凡是 `if geo.fixed:` 的分支都是新图专用；大世界走原来的代码（逐字不变）。新图的巢穴首领挂 ExBoss 技能大脑、归属走房主仲裁（net.ex_boss_*），见「新图首领」一节
@@ -131,6 +136,9 @@ var _float_n := 0               # 飘字错开用的序号
 const EAT_GAP := 0.3
 ## 掉落物不再自动拾取（2026-11-20）：走到 PICK_R 米内，屏幕右侧一件一张小卡片（图标 + 名字，raid_hud.gd），点卡片拾取
 const PICK_R := 3.6
+const INH_MAGNET_R := 4.2       # 2026-11-27 上古传承：地上的传承材料 / 碎片（图标掉落）走到这么近就自己飞过来记账（不占格、不用点拾取）
+const INH_MAGNET_UP := 10.0     # ……水平距离算；人（身体中心）比掉落物高不超过这么多也吸（空战悬空 / 化龙飞着打）
+const INH_MAGNET_DOWN := 3.0    # ……人比掉落物低不超过这么多（站在台阶下面）
 var near_loot: Array = []       # 离得够近的掉落物（近的在前，最多 3 个）
 var lv := 1                   # 局内等级（2026-11-20 起 = 存档里的修为等级，_sync_cult 从 Profile 抄过来）
 var xp := 0.0                 # 当前等级已攒的经验（同上）
@@ -195,6 +203,14 @@ var _credits := 140.0
 ## 心得光点（insight_fx.gd）：杀怪那一刻 insight 就记上了（结算只认它）；信息牌显示的是 insight_shown——光点飞到身上才加，跟着一颗颗往上跳
 var insight_shown := 0.0
 var _ins_fx: Node = null
+var _orb_fx: Node = null        # 2026-11-30 拾取光圈（loot_orb.gd）：飞到了才在顶部弹「获得」
+var n_spilled := 0              # 自检用：开箱爆出来过几件
+## 2026-11-26 上古传承：本局拿到的启灵材料 {shougu / lingjing / guhun: n} 和各阶碎片（不占背包格，结算时按成败入账）
+var inh_mats := {}
+var inh_shards: Array = [0, 0, 0, 0, 0]      # §十八：局里捡的五阶碎片 [凡, 灵, 玄, 天, 神]
+var inh_exp_total := 0          # 本局记上的熟练经验（显示 / 自检；账在 player.fruit.run_exp，结算时取走）
+var _inh_fl: Array = []         # 头顶「传承熟练 +N」飘字 [{label, t, v}]
+var _inh_warm := 3              # 头几帧把飘字要用的字排一遍
 var _wave_t := 2.5
 var _elite_t := 25.0             # 离下一只精英还有几秒（spawn_wave）
 var _event_t := 120.0
@@ -253,6 +269,13 @@ func _ready() -> void:
 	_ins_fx.mgr = self
 	_ins_fx.player = player
 	add_child(_ins_fx)
+	_orb_fx = LootOrb.new()
+	_orb_fx.name = "LootOrb"
+	_orb_fx.player = player
+	_orb_fx.on_arrive = _on_orb
+	add_child(_orb_fx)
+	if player.fruit != null and player.fruit.has_method("take_exp"):
+		player.fruit.call("take_exp")      # 2026-11-26 上古传承：上一局没走到结算（中途关掉 / 断线）攒下的熟练经验不带进这一局
 	_event_t = _rng.randf_range(110.0, 150.0)
 	_solo_seed = _rng.randi() & 0x7fffffff
 	_setup_pois()
@@ -538,9 +561,13 @@ func insight_cap() -> float:
 ## 2026-11-20 数值框架：杀了一只 mob_lv 级、经验系数 k 的怪（AI 修士 k = 5）：攒心得（天道压制时打折，到本局上限为止）。返回实际攒上的。
 ## from = 怪倒下的地方（Vector3.INF = 不放光点、直接记到显示的数上；给了就从那里飞心得光点，见 insight_fx.gd）；kind：0 普通 / 1 精英 / 2 首领、修士
 ## 2026-11-23：ri = 怪所在的区域（必填：同一个等级在不同区域可能是不同的境界档，心得的修为单位跟着档走）
-func add_insight(mob_lv: int, k: float, from: Vector3, kind: int, ri: int) -> float:
+## 2026-11-26 上古传承：rival = AI 修士（kind 2 但不是首领）；传承中（或虚弱期内）杀的另给传承熟练经验（不受心得上限，见 _inh_gain）。
+## inh_k = 怪自己的经验系数（不乘新图心得倍率、不乘带人闸，熟练照 DESIGN §四 round(xp_k × 10)）；< 0 = 跟 k 一样。
+## 联机里分到的（net_mob_died：我补过刀 / 队友名下的怪）也算——刷怪点的怪由离得近的人建，主人常常不是打死它的人
+func add_insight(mob_lv: int, k: float, from: Vector3, kind: int, ri: int, rival := false, inh_k := -1.0) -> float:
 	if not running:
 		return 0.0      # 已经结算 / 断线了：这一局的心得不再记，也不放光点
+	_inh_gain(inh_k if inh_k >= 0.0 else k, kind == 2 and not rival, ri)
 	var cap := insight_cap()
 	var got := minf(kill_exp(mob_lv, k, ri), maxf(cap - insight, 0.0))
 	insight += got
@@ -790,7 +817,10 @@ func net_mob_apply(owner_id: int, batch: Array) -> void:
 func _on_puppet_hit(m: Node3D, info: Dictionary) -> void:
 	var d := float(info.get("dmg", 10.0)) if bool(info.get("raw", false)) else player_dmg_vs(float(info.get("dmg", 10.0)), m)
 	var heavy: bool = info.get("heavy", false)
-	Vfx.damage_number(m.center() + Vector3(0.0, 0.6, 0.0), d, Color(1.0, 0.85, 0.5) if heavy else Color.WHITE)
+	var raw := bool(info.get("raw", false))      # AI 队友替我打的
+	Vfx.damage_number(m.center() + Vector3(0.0, 0.6, 0.0), d, Color(1.0, 0.85, 0.5) if heavy else Color.WHITE,
+			{"src": "ally" if raw else "me", "key": m.get_instance_id(), "kill": not raw and float(m.hp) - d <= 0.0,
+			"frac": 0.0 if bool(m.boss) else d / maxf(float(m.hp_max), 1e-3)})
 	net.send_mob_hit(m.net_owner, m.net_id, d, info.get("dir", Vector3.FORWARD) as Vector3, heavy, str(info.get("launch", "")), float(info.get("kb", 3.0)))
 
 
@@ -900,8 +930,18 @@ func net_granted(nid: String, mine: bool) -> void:
 		var pos: Vector3 = pk.global_position
 		var list: Array = pk.items if pk.is_chest() else [pk.item]
 		var spilled := false
+		var k := 0
 		for it: Dictionary in list:
-			if not _take(it):
+			# 2026-11-30：房主批下来的也和本机拾取一样，化成光圈飞进身体、到了才弹顶部提示
+			if _take(it, true):
+				var t := clampi(int(it.get("tier", 0)), 0, 4)
+				var at := pos + Vector3(_rng.randf_range(-0.4, 0.4), 0.6 + 0.15 * float(k), _rng.randf_range(-0.4, 0.4))
+				if _orb_fx != null and is_instance_valid(_orb_fx):
+					_orb_fx.launch(at, _orb_col(it), it, t)
+				else:
+					_on_orb(it)
+				k += 1
+			else:
 				spilled = true
 				_drop_item(pos + Vector3(_rng.randf_range(-1.5, 1.5), 0.0, _rng.randf_range(-1.5, 1.5)), it, 4.0)
 		if spilled:
@@ -979,7 +1019,7 @@ func net_mob_died(owner_id: int, nid: int, pos: Vector3, mob_lv: int, xp_k: floa
 		var k := xp_k * (_carry_k(int(owner.get("realm_idx")), ri) if owner != null else 1.0)
 		if geo.fixed:
 			k *= float(geo.zone_k(pos)["xp"])      # 新图：心得倍率按（图, 层）（第 3 节）
-		add_insight(mob_lv, k, pos + Vector3(0.0, 1.0, 0.0), kind, ri)
+		add_insight(mob_lv, k, pos + Vector3(0.0, 1.0, 0.0), kind, ri, false, xp_k)      # 传承熟练按怪本身的 xp_k
 		kills += 1
 
 
@@ -1152,7 +1192,9 @@ func _try_start_trib() -> void:
 	if hud.bag_open():
 		hud.toggle_bag()
 	if player.st != Player.St.GROUND:
-		player.force_ground()
+		if player.fruit != null:
+			player.fruit.call("end", "respawn")      # 2026-11-26 上古传承：起劫照常结束传承（留冷却 / 虚弱），别当关卡复位清零
+		player.force_ground(true)
 		player.global_position.y = _floor(player.global_position.x, player.global_position.z, player.global_position.y + 0.5) + 0.05
 	_mob_root.process_mode = Node.PROCESS_MODE_DISABLED
 	_trib = Tribulation.new()
@@ -2131,6 +2173,7 @@ func _xb_died(m: Node3D, pos: Vector3, dep: float, tag: int, zb: float) -> void:
 	var duo := str(b["key2"]) != ""
 	var loot := _loot(ri, 6 if duo else 5, (1.4 if duo else 1.3) + zb, dep, tag)
 	loot.append(Items.frag(Prog.frag_to(ri)))      # 巢穴首领的遗藏里另有一片本档的破境丹残片
+	loot.append_array(_inh_roll("boss_lair", ri, (1.4 if duo else 1.3) + zb + dep))      # 2026-11-26 上古传承：古魂 ×1 + 碎片 ×2
 	var lt := Prog.lair_tag(ri)
 	if _rng.randf() < Prog.OVERLORD_P[clampi(lt, 0, Prog.OVERLORD_P.size() - 1)]:
 		loot.append(Items.overlord(lt))
@@ -2366,14 +2409,15 @@ func _on_mob_died(m: Node3D) -> void:
 	var zk: Dictionary = geo.zone_k(pos)
 	var zb := float(zk["bonus"]) if geo.fixed else 0.0      # 新图的掉落加成（第 3 节）
 	# 联机：刷怪点的怪由离得近的人建，主人不一定在打它——离我 100 米外死的不算我的（打它的人照常按 share 分）
-	if not by_rival and (cd < 0 or not net_on() or geo.near(pos, player.global_position).distance_to(player.global_position) < 100.0):
+	var mine: bool = not by_rival and (cd < 0 or not net_on() or geo.near(pos, player.global_position).distance_to(player.global_position) < 100.0)
+	if mine:
 		kills += 1
 		# 2026-11-20 数值框架：攒心得，撤离成功才化为修为；光点从怪身上飞过来。
 		# 2026-11-23：心得按怪的区域档；带人闸——打过它的别人里境界最高的高出此地、也高出我，心得打折（net_mob_take 记的 hi_realm）
 		var ck := _carry_k(int(m.get_meta("hi_realm", -1)), ri)
 		if geo.fixed:
 			ck *= float(zk["xp"])      # 新图的心得倍率
-		add_insight(m.lv, m.xp_k * ck, m.center(), 2 if m.boss else (1 if m.elite else 0), ri)
+		add_insight(m.lv, m.xp_k * ck, m.center(), 2 if m.boss else (1 if m.elite else 0), ri, false, m.xp_k)      # 传承熟练按怪本身的 xp_k
 	if geo.fixed and bool(m.get_meta("summoned", false)):
 		return      # 首领召唤的小怪：不掉东西
 	var dep := depth_of(ri, pos)       # 掉落按怪倒下的地方的深度
@@ -2397,13 +2441,215 @@ func _on_mob_died(m: Node3D) -> void:
 			var lt := Prog.lair_tag(lair_ri)
 			if _rng.randf() < Prog.OVERLORD_P[clampi(lt, 0, Prog.OVERLORD_P.size() - 1)]:
 				loot.append(Items.overlord(lt))
+		# 2026-11-26 上古传承：巢穴首领 古魂 ×1 + 碎片 ×2；游荡首领 古魂 50% + 碎片 50%（另有兽骨 / 灵晶）
+		loot.append_array(_inh_roll("boss_lair" if lair_ri >= 0 else "boss_wander", ri, (1.3 if lair_ri >= 0 else 0.8) + zb + dep))
 		_drop_chest(pos, loot, "%s 的遗藏" % m.display_name)
 		hud.banner("击败 %s" % m.display_name, "遗藏已现，速取" + ("　巢穴已空，约十分钟后会有新的镇守" if lair_ri >= 0 else ""), Color(1.0, 0.85, 0.4))
 	elif m.elite:
-		_drop_chest(pos, _loot(ri, 2, 0.5 + zb, dep, tag), "精英的遗物")
+		var el := _loot(ri, 2, 0.5 + zb, dep, tag)
+		el.append_array(_inh_roll("elite", ri, 0.5 + zb + dep))      # 2026-11-26 上古传承：兽骨 ×3、灵晶 60%、碎片 15%
+		_drop_chest(pos, el, "精英的遗物")
 	elif _rng.randf() < (0.2 if by_rival else KILL_DROP):
 		for it: Dictionary in _loot(ri, 1, 0.0 + zb, dep, tag):
 			_drop_item(pos + Vector3(_rng.randf_range(-0.8, 0.8), 0.0, _rng.randf_range(-0.8, 0.8)), it, 0.5)
+	if mine and not m.boss and not m.elite:
+		# 2026-11-26 上古传承：普通怪的兽骨 / 灵晶 / 碎片。2026-11-27（DESIGN §十三）改成掉在地上、用界面图标做公告板（raid_pickup._build_inh），
+		# 走近了自己吸过来记账（_update_pickups 的 INH_MAGNET_R；不用点拾取，打完一片照样不用满地捡）
+		for it2: Dictionary in _inh_roll("mob", ri, zb + dep):
+			_drop_item(pos + Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)), it2, 0.45)
+
+
+# ---------- 2026-11-26 上古传承：熟练经验 / 材料 / 碎片 ----------
+
+## 按来源（inherit_defs.DROPS：mob / elite / boss_wander / boss_lair / rival / site / chest）掷一次，返回局内物品。
+## §十八：碎片分五阶，每个碎片按地区的传承自己的表（InhDefs.SHARD_TIER；不借法宝的 Data.roll_tier）各掷一次品阶，同阶的合成一堆；luck 不再用（参数留着）
+func _inh_roll(src: String, ri: int, _luck: float) -> Array:
+	var out: Array = []
+	var d := InhDefs.roll_drop(src, _rng, clampi(ri, 0, 4))
+	for mk: Array in InhDefs.MATS:
+		var n := int(d.get(mk[0], 0))
+		if n > 0:
+			out.append(InhDefs.mat_item(str(mk[0]), n))
+	var sa: Array = d.get("shards", [])
+	for t in sa.size():
+		if int(sa[t]) > 0:
+			out.append(InhDefs.shard_item(t, int(sa[t])))
+	return out
+
+
+const INH_MAT_COL := {"shougu": Color(0.96, 0.88, 0.7), "lingjing": Color(0.55, 0.9, 1.0), "guhun": Color(0.86, 0.62, 1.0)}
+
+
+## 记账（_take 的提前分支）：不占背包格；quiet = 不单独冒提示
+func _inh_book(it: Dictionary, quiet := false) -> void:
+	var n := maxi(int(it.get("n", 1)), 1)
+	var shard := str(it.get("kind", "")) == InhDefs.KIND_SHARD
+	var col := Color(0.95, 0.85, 0.6)
+	if shard:
+		var t := clampi(int(it.get("tier", 0)), 0, 4)
+		if inh_shards.size() < 5:
+			inh_shards = [0, 0, 0, 0, 0]
+		inh_shards[t] = int(inh_shards[t]) + n
+		col = InhDefs.shard_col(t)
+	else:
+		var k := str(it.get("id", ""))
+		if InhDefs.mat_name(k) == "":
+			return
+		inh_mats[k] = int(inh_mats.get(k, 0)) + n
+		col = INH_MAT_COL.get(k, col)
+	if quiet or hud == null:
+		return
+	hud.feed(it, n)      # 2026-11-30 顶部「获得」提示
+	Sfx.play("perfect", -14.0, 1.45 + (0.1 * float(int(it.get("tier", 0))) if shard else 0.0))
+
+
+## 传承中（或虚弱期内）杀了一只：给传承熟练经验（player.fruit 记在 run_exp），头顶冒「传承熟练 +N」
+func _inh_gain(k: float, boss: bool, ri: int) -> void:
+	var fr: Node = player.fruit if player != null else null
+	if fr == null or not fr.has_method("gain_exp"):
+		return
+	var v := int(fr.call("gain_exp", k, boss, Prog.suppress_gap(player.realm_idx, ri) > 0))
+	if v <= 0:
+		return
+	inh_exp_total += v
+	_inh_float(v, fr)
+	_inh_lv_watch(fr)
+
+
+## 本局攒的熟练够升级了：提示一下（熟练撤离 / 身死都全收，等于已经到手；局里的技能解锁、伤害按开局时的等级，结算后生效）
+var _inh_proj := {}      # id → 已经提示到的等级
+func _inh_lv_watch(fr: Node) -> void:
+	var id := str(fr.get("cur_id"))
+	if id == "" or hud == null:
+		return
+	var l0 := InhStore.lv(id)
+	if l0 <= 0:
+		return
+	var l := l0
+	var x := InhStore.xp(id) + float((fr.get("run_exp") as Dictionary).get(id, 0.0))
+	while l < InhDefs.MAX_LV and x >= float(InhDefs.xp_need(l)):
+		x -= float(InhDefs.xp_need(l))
+		l += 1
+	var told := int(_inh_proj.get(id, l0))
+	if l <= told:
+		return
+	_inh_proj[id] = l
+	var unl: Array = []
+	for i in 4:
+		var u := InhDefs.unlock_of(id, i)
+		if u > told and u <= l:
+			unl.append(str(InhDefs.skill_row(id, i).get("name", "")))
+	var col: Color = fr.call("pal", "base", Color(0.45, 0.82, 1.0)) if fr.has_method("pal") else Color(0.45, 0.82, 1.0)
+	var nm := InhDefs.name_of(id)
+	if not unl.is_empty():
+		hud.banner("%s 熟练 Lv%d" % [nm, l], "领悟「%s」· 结算后可用" % "」「".join(unl), col.lerp(Color.WHITE, 0.3))
+		Sfx.play("ascend", -6.0, 1.25)
+	else:
+		hud.toast_icon("%s 熟练 Lv%d（结算后生效）" % [nm, l], col.lerp(Color.WHITE, 0.25), InhDefs.tex(id))
+		Sfx.play("perfect", -8.0, 1.6)
+
+
+## 「传承熟练 +N」：0.3 秒内的合成一行；人头顶偏左一点（正上方是「心得 +N」），往上飘 1.1 秒
+func _inh_float(v: int, fr: Node) -> void:
+	if not _inh_fl.is_empty():
+		var last: Dictionary = _inh_fl[_inh_fl.size() - 1]
+		if float(last["t"]) < 0.3:
+			last["v"] = int(last["v"]) + v
+			(last["label"] as Label3D).text = "传承熟练 +%d" % int(last["v"])
+			last["t"] = minf(float(last["t"]), 0.12)
+			return
+	var l := _inh_label()
+	l.text = "传承熟练 +%d" % v
+	var c: Color = fr.call("pal", "base", Color(0.45, 0.82, 1.0)) if fr.has_method("pal") else Color(0.45, 0.82, 1.0)
+	l.modulate = c.lerp(Color.WHITE, 0.35)
+	for g: Dictionary in _inh_fl:
+		g["up"] = minf(float(g["up"]) + 0.5, 1.0)
+	var nf := {"label": l, "t": 0.0, "v": v, "up": 0.0}
+	_inh_fl.append(nf)
+	_inh_place(nf)
+	l.visible = true
+	if _inh_fl.size() > 4:
+		var old: Dictionary = _inh_fl.pop_front()
+		(old["label"] as Label3D).queue_free()
+
+
+func _inh_label() -> Label3D:
+	var l := Label3D.new()
+	l.font = Vfx.font
+	l.font_size = 46
+	l.pixel_size = 0.0075
+	l.outline_size = 12
+	l.outline_modulate = Color(0.04, 0.06, 0.1, 0.92)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.render_priority = 2
+	l.visible = false
+	add_child(l)
+	return l
+
+
+func _inh_place(f: Dictionary) -> void:
+	var l: Label3D = f["label"]
+	var t := float(f["t"])
+	var k := clampf(t / 1.1, 0.0, 1.0)
+	var side := cam.cam.global_basis.x if cam != null and cam.cam != null else Vector3.RIGHT
+	l.scale = Vector3.ONE * 1.15 * (0.55 + 0.45 * clampf(t / 0.12, 0.0, 1.0))
+	l.global_position = player.center() + Vector3.UP * (1.55 + float(f["up"]) + 1.1 * (1.0 - pow(1.0 - k, 2.0))) - side * 1.1
+	var a := 1.0 - clampf((k - 0.6) / 0.4, 0.0, 1.0)
+	l.modulate.a = a
+	l.outline_modulate.a = 0.92 * a
+
+
+func _tick_inh_fl(dt: float) -> void:
+	if _inh_warm > 0 and player != null and Vfx.font != null:
+		# 头几帧几乎透明地把要用的字排一遍（字形第一次用要现画，别留到第一只怪倒下那一帧）
+		_inh_warm -= 1
+		if _inh_warm == 2:
+			var w := _inh_label()
+			w.text = "传承熟练 +0123456789"
+			w.modulate = Color(1, 1, 1, 0.02)
+			w.outline_modulate.a = 0.02
+			w.global_position = player.center() + Vector3.UP * 1.6
+			w.visible = true
+			w.set_meta("warm", true)
+			_inh_fl.append({"label": w, "t": 1.0, "v": 0, "up": 0.0, "warm": true})
+	var i := _inh_fl.size() - 1
+	while i >= 0:
+		var f: Dictionary = _inh_fl[i]
+		f["t"] = float(f["t"]) + dt
+		if bool(f.get("warm", false)):
+			if float(f["t"]) > 1.05:
+				(f["label"] as Label3D).queue_free()
+				_inh_fl.remove_at(i)
+		elif float(f["t"]) >= 1.1:
+			(f["label"] as Label3D).queue_free()
+			_inh_fl.remove_at(i)
+		else:
+			_inh_place(f)
+		i -= 1
+
+
+## 结算：熟练经验全收（撤离 / 身死都算）；材料 / 碎片撤离全收、身死留一半（InheritStore.settle，只存一次盘）。返回给结算界面
+func _inh_settle(ok: bool) -> Dictionary:
+	var ex: Dictionary = {}
+	if player != null and player.fruit != null and player.fruit.has_method("take_exp"):
+		ex = player.fruit.call("take_exp")
+	var main_id := ""
+	var main_v := 0.0
+	for id: Variant in ex.keys():
+		if float(ex[id]) > main_v:
+			main_v = float(ex[id])
+			main_id = str(id)
+	for id: Variant in ex.keys():
+		if str(id) != main_id:
+			InhStore.add_exp(str(id), float(ex[id]), false)      # 正常一局只有一枚（历练中不能换装配）；万一有别的也记上
+	var res: Dictionary = InhStore.settle(ok, main_id, main_v, inh_mats.duplicate(), inh_shards.duplicate())
+	res["exp_id"] = main_id
+	res["exp_v"] = main_v
+	res["ok"] = ok
+	inh_mats = {}
+	inh_shards = [0, 0, 0, 0, 0]
+	return res
 
 
 ## 掉落：2026-11-20 数值框架——品阶运气、修为丹品质按出产处的深度（交给 Data.roll_loot），价值 × Prog.value_mult(深度)（不再随局内时间涨）
@@ -2424,11 +2670,16 @@ func site_loot(items: Array, pos: Vector3, from: String) -> void:
 	for it: Dictionary in items:
 		it["value"] = int(roundf(float(it["value"]) * k))
 		best = maxi(best, int(it["tier"]))
-	var to_p := Vector3(player.global_position.x - pos.x, 0.0, player.global_position.z - pos.z)
-	var at := pos + (to_p.normalized() * minf(1.8, to_p.length() * 0.6) if to_p.length() > 0.3 else Vector3(1.4, 0.0, 0.0))
-	at.y = _floor(at.x, at.z, pos.y + 0.5)
-	_drop_chest(at, items, "%s · 搜得" % from)
-	hud.toast("%s：搜出 %d 件，点「拾取」收进背包" % [from, items.size()], Data.TIER_COLORS[best])
+	# 2026-11-26 上古传承：搜点 兽骨 20% ×2、灵晶 30%；禁制宝库 / 宗门宝罐另掷一次宝箱（灵晶 30%）
+	var sri: int = geo.region_of(pos) if geo.fixed else Data.region_at(pos.x, pos.z)
+	var sdep := depth_of(sri, pos)
+	items.append_array(_inh_roll("site", sri, sdep))
+	if from.contains("宝"):
+		items.append_array(_inh_roll("chest", sri, sdep))
+	# 2026-11-30 用户：「开完箱子后，不要自动拾取，所有掉落物从箱子中掉出来，要有爆开，物理掉落到地面上的表现」——
+	# 不再丢一个装着全部东西的储物袋，而是一件件从搜点上方炸出来、抛物线落地弹两下，散在周围自己去捡
+	spill(pos + Vector3.UP * 0.9, items, pos)
+	hud.toast("%s：散落 %d 件" % [from, items.size()], Data.TIER_COLORS[best])
 	Sfx.play("perfect", -10.0, 1.2 + 0.1 * float(best))
 
 
@@ -2702,11 +2953,13 @@ func net_ally_apply(owner_id: int, batch: Array) -> void:
 func _on_rival_died(f: Node3D) -> void:
 	var ri: int = f.get_meta("region")
 	kills += 1
-	add_insight(f.lv, 5.0, f.center(), 2, ri)      # 2026-11-20 数值框架：AI 修士也是攒心得（2026-11-23：按它所在区域的档）
+	add_insight(f.lv, 5.0, f.center(), 2, ri, true)      # 2026-11-20 数值框架：AI 修士也是攒心得（2026-11-23：按它所在区域的档）
 	var pos := f.global_position
 	pos.y = _floor(pos.x, pos.z, pos.y + 0.5)
 	var zb := float(geo.zone_k(pos)["bonus"]) if geo.fixed else 0.0
-	_drop_chest(pos, _loot(ri, _rng.randi_range(3, 4), 0.9 + zb, depth_of(ri, pos), Prog.mob_tag(ri, f.lv)), "%s 的储物袋" % f.display_name)
+	var bag_l := _loot(ri, _rng.randi_range(3, 4), 0.9 + zb, depth_of(ri, pos), Prog.mob_tag(ri, f.lv))
+	bag_l.append_array(_inh_roll("rival", ri, 0.9 + zb + depth_of(ri, pos)))      # 2026-11-26 上古传承：灵晶 ×1、古魂 10%、碎片 30%
+	_drop_chest(pos, bag_l, "%s 的储物袋" % f.display_name)
 	hud.toast("击败 %s，掉落储物袋" % f.display_name, Color(1.0, 0.85, 0.4))
 
 
@@ -2736,6 +2989,46 @@ func _claim(pk: Node3D) -> void:
 		net.send_claim(str(pk.get_meta("nid")))
 
 
+## 2026-11-30 开箱爆出：items 一件件从 from 炸出来（往四周均匀撒开、偏向主角这边一点），抛物线落地弹两下（raid_pickup.launch）。
+## center = 箱子 / 搜点的脚底（落点离它至少 1.6 米，别掉回模型肚子里）。本机的掉落，不进联机共享表
+func spill(from: Vector3, items: Array, center := Vector3.INF) -> void:
+	if items.is_empty():
+		return
+	var c0 := center if center.is_finite() else from
+	var to_p := Vector3(player.global_position.x - c0.x, 0.0, player.global_position.z - c0.z)
+	var a0 := atan2(to_p.x, to_p.z) if to_p.length_squared() > 0.01 else _rng.randf() * TAU
+	var n := items.size()
+	var best := 0
+	var hint := from.y
+	for i in n:
+		var it: Dictionary = items[i]
+		best = maxi(best, int(it.get("tier", 0)))
+		# 一半朝主角那侧的半圈、一半撒满一圈：东西不至于全掉到箱子背后
+		var a := a0 + (float(i) / float(n) - 0.5) * (PI * 1.3 if n <= 4 else TAU) + _rng.randf_range(-0.25, 0.25)
+		var dist := _rng.randf_range(2.0, 3.6) + 0.15 * float(mini(n, 8))
+		var to := c0 + Vector3(sin(a), 0.0, cos(a)) * dist
+		to.y = _floor(to.x, to.z, hint + 0.5)      # 落点出手时就贴好地（不在落地那一刻再挪）
+		var pk := Pickup.new()
+		pk.item = it
+		pk.grace = 999.0
+		add_child(pk)
+		_pickups.append(pk)
+		pk.launch_to(from + Vector3(sin(a), 0.0, cos(a)) * 0.3, to, _rng.randf_range(0.95, 1.15), _rng.randf_range(2.4, 3.4))
+	n_spilled += n
+	# 炸开那一下：一圈细环 + 向上的细丝 + 一把碎块 + 一闪
+	var col: Color = Data.TIER_COLORS[best]
+	Vfx.takeoff_burst(c0, col, 1.0)
+	Vfx.shockwave(from, Vector3.UP, col, 0.9)
+	Vfx.debris(from, Vector3.UP, [Color(0.62, 0.46, 0.3), Color(0.85, 0.7, 0.4), col], 10, 6.0, 1.0)
+	Vfx.glint(from, col, 1.2)
+	Sfx.play("hit_heavy", -8.0, 1.25)
+	if cam != null:
+		cam.add_trauma(0.12)
+
+
+## 掉一件在地上。2026-11-30（用户：「场景中所有的掉落物，都改成一样的拾取，掉落方式」）：
+## 不再凭空出现在原地，而是和开箱一样从 pos 上方一米弹出来，走一小段弧线落到旁边（联机共享的落在房主给的位置上），落地小跳两下停稳。
+## grace ≥ 100 是预热 / 自检摆的，原地不动
 func _drop_item(pos: Vector3, it: Dictionary, grace: float, nid := "") -> void:
 	var pk := Pickup.new()
 	pk.item = it
@@ -2744,9 +3037,25 @@ func _drop_item(pos: Vector3, it: Dictionary, grace: float, nid := "") -> void:
 	pk.global_position = pos
 	_pickups.append(pk)
 	_reg_drop(pk, nid)
+	if grace >= 100.0:
+		return
+	var land := pos
+	if nid == "":
+		var a := _rng.randf() * TAU
+		land = pos + Vector3(cos(a), 0.0, sin(a)) * _rng.randf_range(0.7, 1.7)
+	land.y = _floor(land.x, land.z, pos.y + 1.0)
+	pk.land_grace = grace
+	pk.launch_to(pos + Vector3.UP * 1.0, land, _rng.randf_range(0.7, 0.85), _rng.randf_range(1.4, 2.2))
+	n_spilled += 1
 
 
-func _drop_chest(pos: Vector3, items: Array, title: String, nid := "") -> void:
+## 箱子（精英遗物 / 首领遗藏 / 修士和玩家的储物袋）。2026-11-30：本机的箱子不再在地上摆一个、等人点开——掉出来那一刻就炸开，
+## 东西一件件散在周围（同 spill，和开搜点一样）。联机共享的（nid 非空）照旧是一个箱子（房主按整箱判归属）。
+## burst = false：只摆箱子（预热要画箱子模型）
+func _drop_chest(pos: Vector3, items: Array, title: String, nid := "", burst := true) -> void:
+	if burst and nid == "" and not items.is_empty():
+		spill(pos + Vector3.UP * 0.9, items, pos)
+		return
 	var pk := Pickup.new()
 	pk.items = items
 	pk.title = title
@@ -2804,7 +3113,12 @@ func _swap_out(it: Dictionary) -> int:
 
 
 ## 进背包。quiet = 不单独冒拾取提示（搜点搜出来的那一串由搜点统一报）。满了且有更不值钱的就自动换掉（换下的丢在脚边）
+## 2026-11-26 上古传承：材料 / 碎片（inh_mat / inh_shard）不进背包、直接记账（箱子、拾取卡片、联机房主批下来的都走这里）
 func _take(it: Dictionary, quiet := false) -> bool:
+	var ik := str(it.get("kind", ""))
+	if ik == InhDefs.KIND_MAT or ik == InhDefs.KIND_SHARD:
+		_inh_book(it, quiet)
+		return true
 	if not _fits(it):
 		var j := _swap_out(it)
 		if j < 0:
@@ -2815,9 +3129,7 @@ func _take(it: Dictionary, quiet := false) -> bool:
 		hud.toast("背包满了：丢下 %s（%d），换 %s（%d）" % [old["name"], int(old["value"]), it["name"], int(it["value"])], Color(0.95, 0.8, 0.5))
 	bag.append(it)
 	if not quiet:
-		var col: Color = Data.TIER_COLORS[int(it["tier"])]
-		var tw := Items.tier_word(it)      # 修为丹名字里带了品质，不再跟一个「凡品」
-		hud.toast(("拾取 %s · %s（%s）" % [it["name"], tw, Items.badge(it)]) if tw != "" else ("拾取 %s（%s）" % [it["name"], Items.badge(it)]), col)
+		hud.feed(it, 1)      # 2026-11-30 顶部「获得」提示（原来是右边一行「拾取 X」）
 		Sfx.play("perfect", -12.0, 1.3 + 0.1 * float(it["tier"]))
 	if _need_key >= 0 and str(it["kind"]) == "key" and _trib_to < 0 and not _in_trib:
 		_bottleneck(_need_key)
@@ -2828,6 +3140,7 @@ func _take(it: Dictionary, quiet := false) -> bool:
 ## 界面上列出来（名字、品阶、箱子里有什么）+「拾取」按钮，玩家自己点（键盘 T 拾取最近的一件）。
 func _update_pickups(_dt: float) -> void:
 	var p := player.global_position
+	var pc: Vector3 = player.center()
 	var near: Array = []
 	var i := _pickups.size() - 1
 	while i >= 0:
@@ -2837,7 +3150,29 @@ func _update_pickups(_dt: float) -> void:
 			i -= 1
 			continue
 		var d := pk.global_position.distance_to(p)
-		if pk.grace <= 0.0 and d < PICK_R + (0.6 if pk.is_chest() else 0.0) and not bool(pk.get_meta("claiming", false)):
+		if pk.has_method("is_inh") and bool(pk.call("is_inh")):
+			# 2026-11-27 上古传承：图标掉落不列拾取卡片，走近了吸过来（raid_pickup._inh_tick 飞到身上再调 pick_up）
+			# 按水平距离 + 一大段高度带算（空战悬在离地 ~3.7 米、化龙飞得更高：按三维距离从脚底量，头顶上的掉落就吸不到）
+			var ip := pk.global_position
+			var dh := Vector2(ip.x - pc.x, ip.z - pc.z).length()
+			var dy := pc.y - ip.y
+			if pk.grace <= 0.0 and dh < INH_MAGNET_R and dy > -INH_MAGNET_DOWN and dy < INH_MAGNET_UP \
+					and pk.get("fly_to") == null and running and not player.dead:
+				# 2026-11-30：和别的拾取一样化成光圈飞进身体（pick_up → loot_orb），不再整张图标滑过来
+				pick_up(pk, -1)
+				i -= 1
+				continue
+		elif pk.grace <= 0.0 and pk.is_chest() and not _shared(pk) and d < PICK_R + 0.6 and running and not player.dead:
+			# 2026-11-30 本机的箱子（精英遗物 / 首领遗藏 / 修士储物袋）：走到跟前就「开」——东西全炸出来散在地上，箱子收掉
+			var cpos := pk.global_position
+			var its: Array = pk.items.duplicate()
+			_pickups.remove_at(i)
+			near_loot.erase(pk)
+			pk.queue_free()
+			spill(cpos + Vector3.UP * 0.7, its, cpos)
+			i -= 1
+			continue
+		elif pk.grace <= 0.0 and d < PICK_R + (0.6 if pk.is_chest() else 0.0) and not bool(pk.get_meta("claiming", false)):
 			near.append([d, pk])
 		if d > 600.0 and not _shared(pk):
 			pk.queue_free()
@@ -2873,13 +3208,23 @@ func pick_up(pk: Node3D, idx := -1) -> void:
 		_claim(pk)
 		return
 	if not pk.is_chest():
-		if _take(pk.item):
-			_remove_pickup(pk)
+		if _take(pk.item, true):
+			_orb_out(pk)
 		else:
 			hud.toast("背包已满（打开背包丢弃、服用，或放进储物戒）", Color(1.0, 0.5, 0.4))
 		return
 	var items: Array = pk.items
 	var order: Array = [idx] if idx >= 0 else range(items.size())
+	if idx < 0:
+		# 2026-11-26 上古传承：传承材料 / 碎片不占格，先拿（背包满了停在第一件放不下的物品上时，它们也不会留在箱子里）
+		var inh_first: Array = []
+		var rest: Array = []
+		for j: int in order:
+			if str((items[j] as Dictionary).get("kind", "")).begins_with("inh_"):
+				inh_first.append(j)
+			else:
+				rest.append(j)
+		order = inh_first + rest
 	var taken: Array = []
 	for j: int in order:
 		if j >= items.size():
@@ -2896,6 +3241,38 @@ func pick_up(pk: Node3D, idx := -1) -> void:
 		items.remove_at(j)
 	if items.is_empty():
 		_remove_pickup(pk)
+
+
+## 2026-11-30 拾到了：地上的模型 0.1 秒缩没，原地化成一个品阶色的小光圈飞进身体（loot_orb.gd），飞到了顶部才弹「获得 X」（_on_orb）
+func _orb_out(pk: Node3D) -> void:
+	_pickups.erase(pk)
+	near_loot.erase(pk)
+	var it: Dictionary = pk.item
+	var t := clampi(int(it.get("tier", 0)), 0, 4)
+	var at := pk.global_position + Vector3.UP * 0.6
+	if _orb_fx != null and is_instance_valid(_orb_fx):
+		_orb_fx.launch(at, _orb_col(it), it, t)
+	else:
+		_on_orb(it)
+	pk.set_process(false)
+	var tw := pk.create_tween()
+	tw.tween_property(pk, "scale", Vector3.ONE * 0.05, 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+	tw.tween_callback(pk.queue_free)
+
+
+func _orb_col(it: Dictionary) -> Color:
+	var t := clampi(int(it.get("tier", 0)), 0, 4)
+	var ik := str(it.get("kind", ""))
+	if ik == InhDefs.KIND_SHARD:
+		return InhDefs.shard_col(t)
+	if ik == InhDefs.KIND_MAT:
+		return InhDefs.mat_col(str(it.get("id", "")))
+	return Data.TIER_COLORS[t]
+
+
+func _on_orb(it: Dictionary) -> void:
+	if hud != null:
+		hud.feed(it, 1)
 
 
 func _remove_pickup(pk: Node3D) -> void:
@@ -3377,6 +3754,7 @@ func room_lost() -> void:
 	insight = 0.0
 	insight_shown = 0.0
 	_sync_cult()
+	_inh_settle(false)      # 2026-11-26 上古传承：断线按身死算（熟练全收，材料 / 碎片留一半）
 	Profile._recover_live()
 	stash_total = Profile.lingshi()
 	if hud != null:
@@ -3436,6 +3814,7 @@ func _finish(success: bool) -> void:
 	insight = 0.0
 	insight_shown = 0.0
 	_sync_cult()
+	var inh := _inh_settle(success)      # 2026-11-26 上古传承：熟练经验全收；材料 / 碎片撤离全收、身死留一半（先存一次盘，end_raid 再存）
 	var res := Profile.end_raid(success, items, ring, gear, player.realm_idx, -1, 0.0)
 	stash_total = Profile.lingshi()
 	if success:
@@ -3447,7 +3826,10 @@ func _finish(success: bool) -> void:
 		Combat.slowmo(0.15, 0.6, 0.8)
 		Vfx.death_burst(player.center(), Color(1.0, 0.3, 0.25))
 	hud.show_result(success, items, value, kills, stash_total, {"res": res, "lost_gear": lost_gear, "ring": ring.duplicate(),
-			"ins": ins, "ins_gain": ins_gain, "ins_ups": ins_ups, "ins_lost": ins - ins_gain, "lv": lv})
+			"ins": ins, "ins_gain": ins_gain, "ins_ups": ins_ups, "ins_lost": ins - ins_gain, "lv": lv, "inh": inh})
+	print("[raid] 传承结算：%s 熟练 +%.0f（%s Lv%d → Lv%d）材料 %s 碎片 %s 丢失材料 %s 碎片 %s" % ["撤离" if success else "陨落", float(inh.get("exp_v", 0.0)),
+			str(inh.get("exp_id", "")), int((inh.get("exp", {}) as Dictionary).get("lv0", 0)), int((inh.get("exp", {}) as Dictionary).get("lv1", 0)),
+			str(inh.get("mats", {})), str(inh.get("shards", [])), str(inh.get("lost_mats", {})), str(inh.get("lost_shards", []))])
 	print("[raid] 结算：%s 带出 %d 件 价值 %d 击杀 %d 洞府灵石 %d 丢失法宝 %d 储物戒 %d 件 心得 %.0f → 修为 +%.0f（升 %d 级，散去 %.0f）Lv.%d" % [
 			"撤离成功" if success else "陨落", items.size() if success else 0,
 			value if success else 0, kills, stash_total, 0 if success else lost_gear.size(), ring.size(), ins, ins_gain, ins_ups, ins - ins_gain, lv])
@@ -3457,6 +3839,7 @@ func _finish(success: bool) -> void:
 
 
 func _process(dt: float) -> void:
+	_tick_inh_fl(dt)
 	if not running:
 		return
 	_sync_shown()

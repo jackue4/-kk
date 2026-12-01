@@ -32,6 +32,25 @@ var _push_t := 0.0
 var hero_id := ""             # 对方的英雄（握手时报的，net.players[id]["hero"]；空 = 老规矩 / 御剑）
 var _sword: Node3D = null     # 持剑的英雄（苍鸿）手里那把剑
 var _down_k := 0.0            # 重伤倒地：趴下的程度（状态包位 4）
+## 2026-11-26 化龙果实（状态包位 6 = 化龙中、位 7 = 神龙终结技）：半龙外形挂在 hero 上、整条神龙跟着木偶飞
+const DRAGON_BODY := "res://scripts/heroes/dragon_body.gd"
+## 2026-11-26 晚 上古传承（scripts/fruit_layer.gd 的 net_bits）：第 8 位（256）起 6 位 = 名录下标（哪一枚，外形脚本按它 def 的 look 找），
+## 第 14 位 = 外形转觉醒配色（按槽觉醒：有技能觉醒了才转；新版本才发）。老版本只发 64 / 128 / 32 → 下标 0 → 当化龙、配色看 32
+const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
+const INH_IDX := 63 << 8
+const INH_AW := 1 << 14
+## 2026-11-27 化龙二期 C 觉醒驭龙（dragon_rider.gd 的 net_bits）：128 + 第 15 位 = 驭龙中（22 米神龙），128 + 第 16 位 = 缩回人形中；只有 128 = 神龙降世
+const RIDE_BIT := 1 << 15
+const SHRINK_BIT := 1 << 16
+## 2026-11-30 金刚佛掌：第 17 位 = 法相中（kit_fozhang.FORM_BIT）：def.look 的 set_form 在他身后立起法相；受击框放大（hit_radius）
+const FORM_BIT := 1 << 17
+const RIDE_LEN := 22.0
+const FIN_LEN := 16.0         # = kit_dragon.SL_LEN
+var _dr_bits := 0             # 上一包的 64 / 128 / 32 / 下标 / 觉醒配色 / 驭龙那几位（边沿检测）
+var _dr_serp: Node3D = null
+var _dr_shrink := false       # 神龙正在缩回人形（缩完再放出人身）
+var _dr_yaw := 99.0           # 神龙：上一帧速度的偏航（99 = 没在动）
+var _dr_yr := 0.0             # 　　　偏航速度（转弯侧倾用）
 
 var visual: Node3D
 var hero: VoxelHero
@@ -148,6 +167,7 @@ func _apply_hero(id: String) -> void:
 	var key := HeroSkin.hero_key(str(d.get("skin", ""))) if not d.is_empty() else HeroSkin.player_key()
 	if hero.set_skin(key):
 		rig.refit()
+		_dr_bits = 0      # 换了皮：半龙外形下一包重新挂
 	if bool(d.get("blade_always", false)):
 		if _sword == null:
 			_sword = MeshLib.make_sword(d.get("sword_glow", Color(0.45, 0.85, 1.0)) as Color)
@@ -161,6 +181,144 @@ func _apply_hero(id: String) -> void:
 
 
 ## 他现在是不是重伤倒地（英雄档的重伤，状态包位 4）——不是空战里被砸进地里那种（那个是 is_downed，坠地追击用）
+## 状态包里那 6 位 code = 名录下标 + 1（fruit_layer.net_bits）那枚传承的外形脚本（def 的 look；不认识 / 未开放 / 老版本没发的 0 → 化龙的 dragon_body.gd）
+static func _dbody(code := 0) -> GDScript:
+	var path := DRAGON_BODY
+	var idx := code - 1
+	if idx >= 0 and idx < InhDefs.ROSTER.size():
+		var lk := str(InhDefs.get_def(str(InhDefs.ROSTER[idx]["id"])).get("look", ""))
+		if lk != "":
+			path = lk
+	if ResourceLoader.exists(path):
+		var s: Variant = load(path)
+		if s is GDScript:
+			return s as GDScript
+	return null
+
+
+## 外形转不转觉醒配色：新版本（下标位非 0）看第 14 位，老版本看觉醒位 32
+static func _look_aw(b: int) -> bool:
+	return (b & INH_AW) != 0 if (b & INH_IDX) != 0 else (b & 32) != 0
+
+
+## 状态包里传承那几位的边沿：位 6 起 = 挂外形（化龙 = 半龙），落 = 摘；觉醒配色跟着换；位 7 起 = 人身藏起来换终结形态（整条神龙），落 = 还原；
+## 下标变了（换了一枚传承，正常不会在传承中发生）= 摘掉旧的、挂上新的
+func _dragon_sync() -> void:
+	if hero == null:
+		return
+	var b := flags & (32 | 64 | 128 | INH_IDX | INH_AW | RIDE_BIT | SHRINK_BIT | FORM_BIT)
+	if b == _dr_bits:
+		return
+	var was := _dr_bits
+	_dr_bits = b
+	var db := _dbody((b & INH_IDX) >> 8)
+	var aw := _look_aw(b)
+	var half := (b & 64) != 0
+	var swap := half and (was & 64) != 0 and (b & INH_IDX) != (was & INH_IDX)
+	if swap:
+		var db0 := _dbody((was & INH_IDX) >> 8)
+		if db0 != null and db0.has_method("detach_half"):
+			db0.call("detach_half", hero, 0.0)
+	if half and ((was & 64) == 0 or swap):
+		if db != null and db.has_method("attach_half"):
+			db.call("attach_half", hero, aw)
+	elif not half and (was & 64) != 0:
+		var db1 := _dbody((was & INH_IDX) >> 8)
+		if db1 != null and db1.has_method("detach_half"):
+			db1.call("detach_half", hero, 0.25)
+	elif half and aw != _look_aw(was):
+		if db != null and db.has_method("set_half_aw"):
+			db.call("set_half_aw", hero, aw)
+	# 金刚佛掌的法相（传承中才认；传承收了 detach_half 会把法相一起散掉）
+	var form := half and (b & FORM_BIT) != 0
+	if form != (((was & 64) != 0) and (was & FORM_BIT) != 0) or (form and aw != _look_aw(was)):
+		if db != null and db.has_method("set_form"):
+			db.call("set_form", hero, form, aw)
+	var full := (b & 128) != 0
+	var ride := (b & (RIDE_BIT | SHRINK_BIT)) != 0
+	if full and (was & 128) == 0:
+		hero.visible = false
+		_dr_shrink = false
+		if db != null and db.has_method("make_serpent") and Vfx.root != null and is_instance_valid(Vfx.root):
+			# 2026-11-27：驭龙 22 米 / 神龙降世 16 米（原来一律 10 米）；身子沿速度方向（带俯仰）排开，没在动就按朝向
+			var s: Variant = db.call("make_serpent", RIDE_LEN * 0.2 if ride else FIN_LEN)
+			if s is Node3D:
+				_dr_serp = s as Node3D
+				Vfx.root.add_child(_dr_serp)
+				if _dr_serp.has_method("set_saddle"):
+					_dr_serp.call("set_saddle", false)
+				if _dr_serp.has_method("set_look"):
+					_dr_serp.call("set_look", true, 0.0)
+				if _dr_serp.has_method("reset"):
+					var f := _vel.normalized() if _vel.length() > 3.0 else Basis(Vector3.UP, visual.rotation.y) * Vector3.FORWARD
+					_dr_serp.call("reset", center(), f)
+				if ride:
+					_dr_serp.create_tween().tween_property(_dr_serp, "length_m", RIDE_LEN, 0.8).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)      # 从人身上长出来
+	elif full and _dr_serp != null and is_instance_valid(_dr_serp):
+		if (b & SHRINK_BIT) != 0 and (was & SHRINK_BIT) == 0:
+			# 驭龙结束：盘着缩回人形（0.8 秒；本机那边缩完才清 128）
+			_dr_shrink = true
+			var sn := _dr_serp
+			var tw := sn.create_tween()
+			tw.tween_property(sn, "length_m", 1.0, 0.75).set_ease(Tween.EASE_IN)
+			if sn.has_method("fade"):
+				var t2 := sn.create_tween()
+				t2.tween_interval(0.5)
+				t2.tween_callback(func() -> void:
+					if is_instance_valid(sn):
+						sn.call("fade", 0.05, 0.25, false))
+		elif (b & RIDE_BIT) != 0 and (was & (RIDE_BIT | 128)) == 128:
+			_dr_serp.set("length_m", RIDE_LEN)      # 神龙形态里转成驭龙（少见）：换成驭龙的长度
+	elif not full and (was & 128) != 0:
+		hero.visible = true
+		if _dr_serp != null and is_instance_valid(_dr_serp):
+			if _dr_shrink:
+				_dr_serp.queue_free()      # 已经缩成一点了
+			elif _dr_serp.has_method("fade"):
+				_dr_serp.call("fade", 0.0, 0.3)
+			else:
+				_dr_serp.queue_free()
+		_dr_serp = null
+		_dr_shrink = false
+
+
+func _exit_tree() -> void:
+	if _dr_serp != null and is_instance_valid(_dr_serp):
+		_dr_serp.queue_free()
+	_dr_serp = null
+
+
+# ---------- 2026-11-30 化龙三期 §五（工作者 G）：神龙降世的索敌吞咬 ----------
+## 本机的驭龙把他叼在嘴里（kit_dragon.gulp_hold_tick 每帧给龙嘴的位置）：画面上贴在龙嘴上，放开后照常追他那边发来的位置
+var _pin_on := false
+var _pin := Vector3.ZERO
+
+
+func dragon_pin(center_pos: Vector3) -> void:
+	_pin_on = true
+	_pin = center_pos
+	global_position = center_pos - Vector3(0.0, BODY_Y, 0.0)
+
+
+func dragon_unpin() -> void:
+	_pin_on = false
+	_to = global_position
+	_vel = Vector3.ZERO
+
+
+func dragon_pinned() -> bool:
+	return _pin_on
+
+
+## 他（化成神龙的那个人）的龙嘴在哪：我被他叼住时（air_melee.dragon_hold）每帧把自己贴到这里。和 dragon_rider.hold_pos 同一个式子；
+## 他这边没有神龙（状态包里 128 掉了 / 还没建出来）就退回他身前
+func dragon_mouth() -> Vector3:
+	if _dr_serp != null and is_instance_valid(_dr_serp) and _dr_serp.has_method("head_xf"):
+		var xf := _dr_serp.call("head_xf") as Transform3D
+		return xf.origin - xf.basis.z * 0.5 - xf.basis.y * 0.35
+	return center() + Basis(Vector3.UP, visual.rotation.y) * Vector3(0.0, 0.0, -2.0)
+
+
 func hero_downed() -> bool:
 	return (flags & 16) != 0
 
@@ -193,6 +351,7 @@ func _refresh() -> void:
 func push_state(pos: Vector3, yaw: float, state: int, realm: int, hp_v: float, pose: String, pose_n: int, level: int, vel: Vector3,
 		flag_bits: int) -> void:
 	flags = flag_bits
+	_dragon_sync()
 	_to = pos
 	_yaw = yaw
 	_vel = vel
@@ -226,7 +385,12 @@ func _process(dt: float) -> void:
 	visible = _stale < 3.0   # 三秒没消息（掉线前的空档）：先藏起来
 	# 朝同步来的位置追，带一点速度外推，动作不发涩
 	var want := _to + _vel * minf(_stale, 0.15)
-	global_position = global_position.lerp(want, 1.0 - exp(-14.0 * dt)) if global_position.distance_to(want) < 30.0 else want
+	if _pin_on:
+		want = _pin - Vector3(0.0, BODY_Y, 0.0)      # 三期 §五：被本机的驭龙叼在嘴里（他那边发来的位置先不理）
+		global_position = want
+		_stale = minf(_stale, 1.0)
+	else:
+		global_position = global_position.lerp(want, 1.0 - exp(-14.0 * dt)) if global_position.distance_to(want) < 30.0 else want
 	visual.rotation.y = lerp_angle(visual.rotation.y, _yaw, 1.0 - exp(-12.0 * dt))
 	var flat := Vector2(_vel.x, _vel.z).length()
 	var grounded := st == 0
@@ -261,6 +425,25 @@ func _process(dt: float) -> void:
 		if not mate and _open_hit - _clk() > -0.1:
 			Vfx.glint(center() + Basis(Vector3.UP, visual.rotation.y) * Vector3(0.25, 0.25, -0.7), Color.WHITE.lerp(qi, 0.4), 1.1)
 	_bar.scale.x = maxf(hp / 100.0, 0.001)
+	if _dr_serp != null and is_instance_valid(_dr_serp) and _dr_serp.has_method("drive"):
+		# 神龙（终结技 / 驭龙）：龙头跟着他飞，身子沿走过的轨迹（朝向 / 俯仰自然跟速度走）；
+		# 2026-11-27：龙头往速度方向领先一点（网络包之间插值时头不发涩），转弯时按偏航速度往弯里侧倾（同本机的驭龙）
+		var hv := Vector3(_vel.x, 0.0, _vel.z)
+		var bank := 0.0
+		if hv.length() > 2.0:
+			var yaw := atan2(-hv.x, -hv.z)
+			if _dr_yaw < 90.0:
+				_dr_yr = lerpf(_dr_yr, wrapf(yaw - _dr_yaw, -PI, PI) / maxf(dt, 1e-3), 1.0 - exp(-6.0 * dt))
+			_dr_yaw = yaw
+			bank = clampf(-_dr_yr * 0.28, -0.55, 0.55)
+		else:
+			_dr_yaw = 99.0
+			_dr_yr = 0.0
+		var up := Vector3.UP.rotated(hv.normalized(), bank) if hv.length() > 2.0 else Vector3.UP
+		_dr_serp.call("drive", center() + _vel.limit_length(60.0) * 0.05, up)
+		# 三期 §五：我（本机主角）正被他叼着 —— 他的龙这一帧刚摆好，同一帧把我贴到龙嘴上（不然俯冲那段快，差一帧就是好几米）
+		if player != null and is_instance_valid(player) and player.air != null and player.air.has_method("dragon_held_by") 				and bool(player.air.call("dragon_held_by", self)):
+			player.air.call("grab_hold", dragon_mouth())
 	_tick_lock(dt)
 
 
@@ -424,7 +607,7 @@ func aim_point() -> Vector3:
 
 
 func hit_radius() -> float:
-	return 0.0
+	return 0.5 if (flags & FORM_BIT) != 0 and (flags & 64) != 0 else 0.0      # 2026-11-30 金刚佛掌：法相中目标变大（约 +30%）
 
 
 func blade_hand() -> Vector3:

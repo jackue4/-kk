@@ -1203,6 +1203,31 @@ func grab_by(_p: Node3D) -> bool:
 	return true
 
 
+## 2026-11-30 化龙三期 §五（工作者 G）：被主角驭龙的神龙降世叼在嘴里（擂台陪练顶替真人：kit_dragon 当它是「敌方玩家」）——
+## 进 GRABBED（别的攻击打不进来、不动），位置每帧由 kit_dragon 用 grab_hold 摆；on = false 放开（砸地前 / 被打断）→ 一小段硬直
+var _dragon_held := false
+
+
+func dragon_hold(on: bool) -> bool:
+	if on:
+		if ally or state == S.DEAD:
+			return false
+		_dragon_held = true
+		_dashing = false
+		_string = 0
+		_chase_at = -1.0
+		_enter(S.GRABBED, 9.0)
+		_vel = Vector3.ZERO
+		_flash = 0.6
+		rig.play("f_hurt")
+		return true
+	if _dragon_held:
+		_dragon_held = false
+		if state == S.GRABBED:
+			_enter(S.STUN, 0.3)
+	return true
+
+
 ## 被擒住时由主角每帧摆位置
 func grab_hold(pos: Vector3) -> void:
 	if state == S.GRABBED:
@@ -1475,11 +1500,13 @@ func _process(dt: float) -> void:
 				rig.play("f_idle")
 				_cd = maxf(_cd, 0.5)
 		S.GRABBED:
-			# 被主角擒住：位置由他摆（grab_hold）；他那边没在抡了（被打断）就落回硬直
+			# 被主角擒住：位置由他摆（grab_hold）；他那边没在抡了（被打断）就落回硬直。被神龙叼着（三期 §五）由 kit_dragon 放
 			_vel = Vector3.ZERO
 			want_pitch = -0.8
-			if player == null or player.air.state != player.air.A.THROW:
+			if not _dragon_held and (player == null or player.air.state != player.air.A.THROW):
 				_enter(S.STUN, 0.3)
+			elif _dragon_held and _t > 6.0:
+				dragon_hold(false)      # 保险：叼太久没下文就自己松开
 		S.GRAB:
 			# 擒住了主角：抡一圈半甩出去；这段时间主角连点「攻」能挣开
 			_vel = Vector3.ZERO

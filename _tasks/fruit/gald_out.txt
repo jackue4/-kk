@@ -1,0 +1,15 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[shot] res://_shots/preview/dragon_ghost_dark.jpg  draw_calls=15 objects=15
+[shot] res://_shots/preview/dragon_ghost_close_dark.jpg  draw_calls=15 objects=15
+[shot] res://_shots/preview/dragon_ghost_fade_dark.jpg  draw_calls=15 objects=15
+[shot] res://_shots/preview/dragon_aw_dark.jpg  draw_calls=19 objects=19
+[shot] res://_shots/preview/dragon_aw_close_dark.jpg  draw_calls=21 objects=21
+[shot] res://_shots/preview/dragon_half_front_dark.jpg  draw_calls=114 objects=114
+[shot] res://_shots/preview/dragon_half_close_dark.jpg  draw_calls=50 objects=50
+[shot] res://_shots/preview/dragon_half_game_dark.jpg  draw_calls=111 objects=111
+[shot] res://_shots/preview/dragon_half_side_dark.jpg  draw_calls=111 objects=111
+[shot] res://_shots/preview/dragon_half_detach_dark.jpg  draw_calls=114 objects=114
+[dragon] detached: false
+[dragon] warm_nodes=3

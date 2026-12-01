@@ -1,0 +1,4 @@
+gh-pages fe40863（底 216d466）与其后一版（底 fe40863），2026-11-26，都只改 space_jump.gd / jump_wormhole.gdshader / hub_planets.gd：
+fe40863 遁光化剑时隧道里看不到角色 → 进洞时 _show_body()（_set_dun(false)、_update_morph 推到底、body_root.scale 还原）。
+后一版：吞画面时洞口整片不透明（solid）+ 藏星球（hub_planets.on_hub_active 再显示）；黑洞 / 隧道 / 尾迹开机时放进镜头前 40 米缩成一个点画 4 帧预热。
+验证：jump-test 桌面 10/10、无界面 Edge 网页 10/10，0 SCRIPT ERROR。

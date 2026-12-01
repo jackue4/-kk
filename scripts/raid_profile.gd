@@ -41,6 +41,8 @@ const PLAY_ARGS := ["--touch", "--warm", "--sliced", "--keep-profile"]
 static var _d: Dictionary = {}
 static var notice := ""          # 读档时要告诉玩家的话（洞府界面顶上显示一次）
 static var _boot_seen := -1.0    # 2026-11-20 数值框架：读档那一刻文件里记的「最后在线」时间（hub_hall.gd 开机结算离线闭关时取走一次）
+## 2026-11-26 上古传承：无界面自检脚本（-s 跑的 SceneTree 脚本没有用户参数，test_mode() 是 false）把存读档改到这个文件，免得碰玩家的档
+static var path_override := ""
 
 
 static func test_mode() -> bool:
@@ -51,6 +53,8 @@ static func test_mode() -> bool:
 
 
 static func _path() -> String:
+	if path_override != "":
+		return path_override
 	return TEST_PATH if test_mode() else PATH
 
 
@@ -59,6 +63,9 @@ static func _fresh() -> Dictionary:
 			"ring_cap": RING_START, "live": null, "stats": _fresh_stats(),
 			"tox": 0.0, "tox_t": 0.0, "seen": 0.0,      # 2026-11-20 数值框架：丹毒、丹毒记下的时间、最后在线（unix 秒）
 			"farm": {},      # 2026-11-23 灵田：{"plots": [{"id": 灵植, "t0": 种下的 unix 秒} / {} …]}（farm_plots.gd 读写）
+			# 2026-11-26 上古传承（scripts/inherit/inherit_store.gd 读写、就地核对类型）。空的 = 还没发见面礼：
+			#   store.data() 第一次读到时发一次（化龙 Lv1 已装配 + 仙缘材料，记 granted）；老存档没有这个键 → 这里的 {} 留着 → 同样补发一次
+			"inherit": {},
 			"hero": HeroDefs.DEFAULT}      # 2026-11-25 主干解耦：选的英雄（hero_defs.gd 的 id）
 
 
@@ -109,6 +116,11 @@ static func _load() -> void:
 				for k: String in _d.keys():
 					if src.has(k):
 						_d[k] = src[k]
+				# 2026-11-26：这一版不认识的顶层键原样留着、下次存盘照写回去（别的版本 / 分支加的字段，例如老包读新档时的
+				# inherit / 农场数据）——不然老包存一次就把它们丢了，回到新版本时上古传承收藏清空、见面礼重发
+				for k: Variant in src.keys():
+					if k is String and not _d.has(k):
+						_d[k] = src[k]
 				if not src.has("hero"):
 					_d["hero"] = _ex_hero()      # 2026-11-25 主干解耦：搜打撤那几天英雄存在另一个存档里，读一次带过来
 				# 2026-11-20 数值框架：文件里的「最后在线」先记下（下面任何一次 save 都会把它改成现在）
@@ -155,6 +167,8 @@ static func _fix_types() -> void:
 	_d["seen"] = _num(_d.get("seen", 0.0))
 	if not (_d.get("farm") is Dictionary):      # 2026-11-23 灵田（farm_plots.gd 自己再逐块核对）
 		_d["farm"] = {}
+	if not (_d.get("inherit") is Dictionary):   # 2026-11-26 上古传承（inherit_store.gd 的 data() 再逐项核对、转 int、补发见面礼）
+		_d["inherit"] = {}
 
 
 ## 数字字段的兜底读法：不是数（null、字符串）就当 0

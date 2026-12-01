@@ -191,7 +191,9 @@ static func body_r(n: Node3D) -> float:
 
 static func targets(tree: SceneTree) -> Array[Node3D]:
 	var out: Array[Node3D] = []
-	for g in ["enemies", "swordsmen", "air_foes"]:
+	# 2026-11-30 化龙三期：combat_foes = 和本机主角敌对的通用战斗体（别人召的飞龙、以后的灵宠；scripts/combat/combatant.gd）——
+	# 进了这里，空战拳脚 / 技能 hit_area / hit_line / 飞剑 / 法术 / 刀光……所有按 targets 找人的攻击都打得到它
+	for g in ["enemies", "swordsmen", "air_foes", "combat_foes"]:
 		for n in tree.get_nodes_in_group(g):
 			var e := n as Node3D
 			if e != null and alive(e) and not out.has(e):   # 搜打撤的怪同时在两个组里：别算两次

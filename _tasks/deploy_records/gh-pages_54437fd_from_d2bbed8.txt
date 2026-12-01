@@ -1,0 +1,15 @@
+gh-pages 54437fd（底 d2bbed8），2026-11-30 约 22:15，「水果技能专项」分出来的会话（e471c359）推。
+
+内容：金刚佛掌第二版画面（用户打回第一版：「普通状态下都看不出来用了传承…特效也看不清…大招飞掌…飞出去的时候一点压迫都没」）。
+机制 / 数值 / PvP 规则不变。工作者 v2 日志 _tasks/inherit/fozhang/worker_v2.md，手法沉淀 _tasks/vfx/传承特效手册.md。
+复审加的：E 飞行段掌影隧道 + 掌底两道 GroundScar 地痕 + 越推越大 1.25、路上朝镜头的 space_ring 换贴地震波；
+如来神掌的法相实心化（ink / shade_k / alpha 0.94）；Z 金刚臂去掉每节护鳍、加粗少节、手 4.0 / 4.6 米且从裂口里由小长大。
+叠包（_tasks/realm_halo/pck_overlay_del.py，规则：scripts/inherit/fozhang/ · shaders/fozhang_fx.gdshader · shaders/rulai_faxiang.gdshader · uid_cache），
+工作区整包导出在 C:/Users/chenyahan/xian_web_fz3，叠好的在 C:/Users/chenyahan/xian_web_fz3_ovl。和线上比 13 项新增 + 6 项替换，全是佛掌的。
+没带：字体（新补的只多毛笔字体 4 个别处的字，跟这次无关）、tsb_show（走查标签 fz_net / fz_efly 只在本地）、page_codex3d / inherit_ui / page_codex / main / 若干自检、global_script_class_cache。
+pck 45,308,156 字节，md5 ec1b0a6a30b0605798063340d8ce7957；index.html 只改 fileSizes；js / wasm 与线上相同。没加 @rpc。
+验证：
+- 原生手机档（844×390 兼容渲染器）fz_e/z/q/r/combo/aw/net 全 PASS；桌面档 fz_e/z/aw 全 PASS；0 SCRIPT ERROR。
+- 网页（无界面 Edge 正式包 --touch，调试口 9461，launch.json xian-web-fz3 8931）：化龙 fruit/fawk/fend + fz 全套 PASS（fz_z ⑤ 头两次 FAIL 是走查按真实时间等、网页帧慢人还没起身，
+  改成等打得进来再打后 PASS）；正常开机到主城 0 SCRIPT ERROR。
+- 网页帧耗时（手机档 true）：站着 28.0 毫秒 · 蓄满推掌 33.7（最慢 39.5，没有 >50 的帧）· 关掉掌影地痕 33.9 → 复审加的这两样量不出代价。

@@ -13,7 +13,7 @@ const LEVELS := [
 		"desc": "暮色草海，四方是黄枫谷、血色禁地、云梦山、坠魔谷。\n采灵药、破禁制、杀怪夺宝，20 分钟内找到亮着的阵撤离，东西才归洞府。\n可单人进入，也可局域网组队。",
 		"art": "level_mulan", "sky": Color(0.96, 0.52, 0.24), "land": Color(0.12, 0.36, 0.32)},
 	# 两张新图（主城门 2 / 3 直接进入境页，不在门 0 的选关里出现）。2026-11-25 主干解耦：hard = 元婴以上的高危禁地，规矩和木兰草原一样
-	{"id": "desert", "title": "沙海古墟", "tag": "元婴及以上 · 高危禁地 · 地面 + 地下", "hard": true, "min_realm": 3,
+	{"id": "desert", "title": "沙海古墟", "tag": "结丹及以上 · 高危禁地 · 地面 + 地下", "hard": true, "min_realm": 2,
 		"desc": "黄沙埋着上古神塔，地底还有暗窟与首领巢穴。\n妖兽比大世界更凶，灵药、法宝、破境丹也更多；找到亮着的传送阵撤出，东西才归洞府。\n可单人进入，也可局域网组队。",
 		"art": "", "sky": Color(0.98, 0.72, 0.38), "land": Color(0.62, 0.42, 0.22)},
 	{"id": "lab", "title": "天工秘所", "tag": "元婴及以上 · 高危禁地 · 楼宇 + 密窟", "hard": true, "min_realm": 3,
@@ -57,6 +57,9 @@ func _ready() -> void:
 	_loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loading.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_loading.grow_vertical = Control.GROW_DIRECTION_BOTH
+	# 2026-11-26 星球飞行：载入字会写在空间隧道的亮色流光上，加一圈深色描边
+	_loading.add_theme_constant_override("outline_size", 10)
+	_loading.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.1, 0.85))
 	add_child(_loading)
 
 

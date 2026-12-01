@@ -1,0 +1,1942 @@
+extends Control
+## 启灵 · 星界（2026-11-30，替换启灵阁立绘 draw_scene.gd；页 = page_draw3d.gd）。
+## 用户：「将抽卡做成3D场景，参考图一，简约繁星加一点银河，地面是一片平静的水面，有一点折射的质感，然后从天上掉下卡片，
+## 卡片以3d形式呈现在玩家周围，参考图二，有一种异宝降世的感觉，根据可能出现的卡片，天空有对应的异象表现，然后卡片自旋转，
+## 随机变化形态，直到最后确定结果，10连抽就是掉落10张卡片……做成3d的话，可以利用空间波动等效果显示」。
+##
+## 这是 3D 舞台本身（一只自带世界的小视口，画到页上）；什么时候演什么由页定，这里只管「怎么演」：
+##   天穹（shaders/draw_sky）：星 + 银河 + 地平线的雾；异象 = 涡旋 / 极光 / 雷云 / 天门，set_omen(品阶, 开多少)
+##   水面（shaders/draw_water）：镜像相机拍的倒影按水纹晃 + 经纬格 + 主角脚下的阵盘 + 涟漪 ripple()
+##   主角：站在阵盘正中、背对镜头看着卡（模型 / 兵器照 hero_doll.gd 的搭法）
+##   供品：一键放入的材料 = 绕着主角转的三圈光团（set_counts；启灵时卷进光柱升天）
+##   卡（Slot）：从天上的异象里一颗颗流星似的砸下来（drop）→ 悬在水面上自转、每转一圈换一次形态（卡背先透出下一个形态的品阶色）
+##     → request_lock：停在卡背朝人（真品阶的颜色，held）→ flip：翻到正面（flip_mid 那一下由页爆光）→ 静置（轻轻晃、高阶的一直有光柱）
+##     卡面 = 真的 2D 卡（inherit_card.gd）画在一张图集小视口里，贴到 3D 面片上：卡面的品阶效果 / 字 / 觉醒珠原样保留
+##   光：卡背后的晕、冲天光柱、流星尾、天光、雷（shaders/draw_fx3d）+ 一个 MultiMesh 粒子池（shaders/draw_part3d）
+##   成片（shaders/draw_present）：贴到页上时做空间波动（折射波 shock_at / 空间碎裂 shatter_at / 色散 / 聚焦压暗）
+##   镜头：cam_shot("idle" / "sky" / "result" / "god")，各段之间缓动；结果画面按卡的多少和画面比例自己找距离
+## 坐标：水面 y = 0，主角在原点，镜头在 +z 一侧看向 −z；卡排在主角前方的一道弧上、面朝镜头。to_page() 把世界坐标换成页坐标（页上的印章 / 名字跟着卡）。
+## 故意不写 class_name。
+
+signal landed(j: int)
+signal ticked(j: int, tier: int)          # 换了一次形态
+signal held(j: int)                       # 卡背朝人停住了（真品阶的颜色亮出来）
+signal flip_mid(j: int)                   # 翻到一半（正面刚露出来）
+signal flipped(j: int)
+signal built_done                         # 搭完了（分步搭的，见 _build_rest）
+
+const Defs := preload("res://scripts/inherit/inherit_defs.gd")
+const Card := preload("res://scripts/inherit/inherit_card.gd")
+const HeroDefs := preload("res://scripts/hero_defs.gd")
+const Profile := preload("res://scripts/raid_profile.gd")
+const HeroSkin := preload("res://scripts/hero_skin.gd")
+const VoxelHero := preload("res://scripts/voxel_hero.gd")
+const Rig := preload("res://scripts/fighter_rig.gd")
+const Poses := preload("res://scripts/combat_poses.gd")
+const UiStyle := preload("res://scripts/ui_style.gd")
+
+const SH_SKY := "res://shaders/draw_sky.gdshader"
+const SH_WATER := "res://shaders/draw_water.gdshader"
+const SH_CARD := "res://shaders/draw_card3d.gdshader"
+const SH_FX := "res://shaders/draw_fx3d.gdshader"
+const SH_PART := "res://shaders/draw_part3d.gdshader"
+const SH_PRESENT := "res://shaders/draw_present.gdshader"
+const NOISE_PATH := "res://fx/cine/cine_noise.png"
+const STAR_PATH := "res://assets/inherit/draw3d/stars.png"
+const BACK_PATH := "res://assets/inherit/card_back_mono.png"
+const SPARK_PATH := "res://assets/inherit/sparkle.png"
+
+const CARD_W := 1.2
+const CARD_H := 1.8
+const CELL := Vector2(450.0, 600.0)                 # 图集里一格（卡 300 × 450 + 四周 75 的光晕）
+const ONE_CAM := Vector3(3.7, 2.6, 4.0)             # 单抽的结果镜头：越过主角的右肩看卡（主角在左下、卡在正中）
+const ARC_R := 4.2                                  # 多抽：卡排在离主角多远的弧上
+const OMEN_DIR := Vector3(0.0, 0.45, -0.893)        # 异象在天上哪个方向
+const KEYS := ["shougu", "lingjing", "guhun"]
+const KEY_COL := {"shougu": Color(1.0, 0.86, 0.6), "lingjing": Color(0.42, 0.95, 1.0), "guhun": Color(0.8, 0.52, 1.0)}
+const ORB_R := {"shougu": 1.95, "lingjing": 2.5, "guhun": 1.4}
+const ORB_Y := {"shougu": 0.8, "lingjing": 1.25, "guhun": 1.75}
+const ORB_W := {"shougu": 0.34, "lingjing": -0.26, "guhun": 0.52}
+const VIS_ODDS := [40.0, 28.0, 18.0, 10.0, 4.0]     # 变形态时各品阶露脸的机会（比真概率多一点高阶；结果不受它影响）
+const HALO_REST := [0.0, 0.14, 0.24, 0.46, 0.75]
+const PILLAR_REST := [0.0, 0.0, 0.14, 0.34, 0.6]
+const BUILD_STEPS := 6
+const HOR := Color(0.72, 0.73, 0.9)
+const HOR_NIGHT := Color(0.13, 0.14, 0.3)          # 演出时天色暗下来：地平线的雾也收成一线暗蓝
+const NIGHT_IDLE := 0.18
+## 各品阶的天象：涡旋 / 极光的颜色、极光多浓、雷云多厚、整片天染多少
+const SKY := [
+	{"col": Color(0.82, 0.88, 1.0), "aur": 0.0, "a": Color(0.6, 0.7, 1.0), "b": Color(0.7, 0.8, 1.0), "storm": 0.0, "tint": 0.0},
+	{"col": Color(0.35, 1.0, 0.7), "aur": 0.85, "a": Color(0.2, 1.0, 0.6), "b": Color(0.15, 0.75, 0.9), "storm": 0.0, "tint": 0.16},
+	{"col": Color(0.4, 0.68, 1.0), "aur": 1.0, "a": Color(0.25, 0.6, 1.0), "b": Color(0.6, 0.88, 1.0), "storm": 0.0, "tint": 0.2},
+	{"col": Color(0.8, 0.45, 1.0), "aur": 0.42, "a": Color(0.7, 0.35, 1.0), "b": Color(1.0, 0.45, 0.85), "storm": 1.0, "tint": 0.28},
+	{"col": Color(1.0, 0.78, 0.3), "aur": 0.55, "a": Color(1.0, 0.8, 0.3), "b": Color(1.0, 0.5, 0.2), "storm": 0.75, "tint": 0.36},
+]
+
+
+## 一张 3D 卡连同它的光（数据 + 节点；怎么动在外面 _tick_slot）
+class Slot extends Node3D:
+	var j := 0
+	var face: Control
+	var spinner: Node3D
+	var mf: ShaderMaterial
+	var mb: ShaderMaterial
+	var me: StandardMaterial3D
+	var halo: MeshInstance3D
+	var mh: ShaderMaterial
+	var pillar: MeshInstance3D
+	var mp: ShaderMaterial
+	var streak: MeshInstance3D
+	var ms: ShaderMaterial
+	var rays: MeshInstance3D
+	var mr: ShaderMaterial
+	var rays_k := 0.0
+	var trail: Array = []         # 落下来这一路走过的点（流星尾：一条跟着弧线弯的带子）
+	var trail_k := 0.0
+	var res := {}
+	var tier := 0
+	var mode := "wait"            # wait / fall / morph / brake / hold / flip / rest / spin1
+	var t := 0.0
+	var dur := 1.0
+	var yaw := 0.0
+	var y0 := 0.0
+	var y1 := 0.0
+	var spin := 15.0
+	var rest := Vector3.ZERO
+	var rest_yaw := 0.0
+	var b0 := Vector3.ZERO
+	var b1 := Vector3.ZERO
+	var form_tier := 0
+	var lock_req := false
+	var force_tier := -1
+	var forms := 0
+	var mid_done := false
+	var drop := 0.0
+	var drop_v := 0.0
+	var glitch := 0.0
+	var flash := 0.0
+	var halo_k := 0.0
+	var halo_to := 0.0
+	var pillar_k := 0.0
+	var pillar_to := 0.0
+	var dim := 0.0
+	var dim_to := 0.0
+	var seal := 0.0
+	var shake := 0.0
+	var zoom := Vector2.ONE
+	var tilt := Vector2.ZERO
+	var roll := 0.0
+	var ph := 0.0
+	var col := Color.WHITE
+	var last_pos := Vector3.ZERO
+	var mote_t := 0.0
+
+
+var shell
+var lite := false
+var speed := 1.0                  # 演出的时间倍率（点一下快进 = 3）
+var placed_n := 0
+var charge_k := 0.0               # 启灵蓄力 0..1：供品卷进光柱、主角浮起来、水纹乱
+var beam_k := 0.0                 # 主角脚下冲天的光柱
+var boost := 0.0                  # 古魂加持：光柱带紫
+var busy := false                 # 演出中（镜头不跟指针飘）
+var built := false                # 搭完了没有
+var build_step := 0               # 搭到第几步（一共 BUILD_STEPS 步）
+var drift := 0.5                  # 结果画面里镜头轻轻飘多少（单抽 = 0：底下的名字 / 印章是钉在页上的）
+
+var _T := 0.0
+var _frame := 0
+var _rng := RandomNumberGenerator.new()
+var _vp: SubViewport
+var _refl: SubViewport
+var _atlas: SubViewport
+var _view: ColorRect
+var _pm: ShaderMaterial
+var _world: Node3D
+var _cam: Camera3D
+var _rcam: Camera3D
+var _sky: MeshInstance3D
+var _sky_mat: ShaderMaterial
+var _water_mat: ShaderMaterial
+var _key_light: DirectionalLight3D
+var _noise: Texture2D
+var _quad: QuadMesh
+var _beam: MeshInstance3D
+var _beam_mat: ShaderMaterial
+var _beam_d := 0.0
+var _far_mat: ShaderMaterial
+var _rays: Array = []             # 天光（神阶）：[面片, 材质, 落点]
+var _bolts: Array = []            # 雷：{mi, mat, age, life}
+var _slots: Array = []            # Slot
+var _faces_n := 0
+var _atlas_hot := 0.0
+var _orbs: Array = []
+var _orb_mats := {}
+var _snd_last := -100000
+var _hero_root: Node3D
+var _hero: VoxelHero
+var _rig: Rig
+var _blade := false
+var _rest_q := Quaternion.IDENTITY
+var _levit := 0.0
+# 镜头
+var _shot := "idle"
+var _c0 := [Vector3(0.0, 2.2, 10.5), Vector3(0.0, 3.0, 0.0), 50.0]
+var _c1 := [Vector3(0.0, 2.2, 10.5), Vector3(0.0, 3.0, 0.0), 50.0]
+var _cu := 1.0
+var _cdur := 1.0
+var _cam_shake := 0.0
+var _par := Vector2.ZERO
+var _orbit := 0.0                 # 神阶特写时绕着卡慢慢转一点
+# 天象（现在的值 / 要去的值）
+var _sk := {"omen_k": 0.0, "storm_k": 0.0, "rift_k": 0.0, "aurora_k": 0.0, "tint_k": 0.0, "dim_k": 0.0, "ring_k": 0.3, "glow_k": 0.0, "calm": 1.0, "night": 0.18}
+var _sk_to := {"omen_k": 0.0, "storm_k": 0.0, "rift_k": 0.0, "aurora_k": 0.0, "tint_k": 0.0, "dim_k": 0.0, "ring_k": 0.3, "glow_k": 0.0, "calm": 1.0, "night": 0.18}
+var _col := {"omen": Color(0.82, 0.88, 1.0), "aur_a": Color(0.6, 0.7, 1.0), "aur_b": Color(0.7, 0.8, 1.0), "tint": Color(1, 1, 1), "ring": Color(0.55, 0.66, 1.0)}
+var _col_to := {"omen": Color(0.82, 0.88, 1.0), "aur_a": Color(0.6, 0.7, 1.0), "aur_b": Color(0.7, 0.8, 1.0), "tint": Color(1, 1, 1), "ring": Color(0.55, 0.66, 1.0)}
+var _bolt_k := 0.0
+var _hint_k := 0.0
+var _hint_tier := 0
+var _spin_acc := 0.0
+var _ring_rot := 0.0
+var _glow_at := Vector2.ZERO
+var _rips: Array = []             # 涟漪 [x, z, t0, amp]（最多 8 个，循环用）
+var _rip_i := 0
+# 成片的空间波动
+var _waves: Array = []            # [uv, age, life, strength, max_r]
+var _shatter := 0.0
+var _chroma := 0.0
+var _focus := 0.0
+var _focus_to := 0.0
+var _focus_j := -1
+var _wash := Color(1, 1, 1)
+var _wash_k := 0.0
+var _wash_to := 0.0
+# 粒子
+var _pmax := 420
+var _pn := 0
+var _pp := PackedVector3Array()
+var _pv := PackedVector3Array()
+var _pl := PackedFloat32Array()
+var _pml := PackedFloat32Array()
+var _pc := PackedColorArray()
+var _ps := PackedFloat32Array()
+var _pk := PackedFloat32Array()
+var _pg := PackedFloat32Array()
+var _pd := PackedFloat32Array()
+var _pt := PackedVector3Array()       # 往哪儿吸（_pf = 1 时）
+var _pf := PackedFloat32Array()
+var _pbuf := PackedFloat32Array()
+var _mm: MultiMesh
+var _mote_acc := 0.0
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	process_priority = -10            # 比页先走：页拿到的卡的屏幕位置就是这一帧的
+	_rng.randomize()
+
+
+func _ready() -> void:
+	if lite:
+		_pmax = 220
+	_noise = load(NOISE_PATH) as Texture2D
+	_quad = QuadMesh.new()
+	_quad.size = Vector2(1.0, 1.0)
+	_rest_q = Poses.blade_quat(Vector3(0.3, -0.9, -0.32).normalized(), Vector3(0.1, -1.0, 0.0).normalized())
+	_build_world()
+	_build_view()
+	_build_rest()
+
+
+## 剩下的一步步搭（每步之间出一帧）：网页 / 手机上每个着色器第一次画到都要现编一秒上下，一口气搭完整页会卡死好几秒；
+## 分开搭，页上能显示「引星入界」的进度（桌面上六帧就过去了）
+func _build_rest() -> void:
+	var steps: Array = [_build_sky, _build_water, _build_fx, _build_parts, _build_hero, _prime]
+	for i in steps.size():
+		(steps[i] as Callable).call()
+		build_step = i + 1
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	_apply_cam(0.0)
+	built = true
+	built_done.emit()
+
+
+# ====================================================================
+# 搭
+# ====================================================================
+
+static func _v3(c: Color) -> Vector3:
+	return Vector3(c.r, c.g, c.b)
+
+
+func _fx_mat(mode: int, prio := -2) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(SH_FX) as Shader
+	m.set_shader_parameter("noise_tex", _noise)
+	m.set_shader_parameter("mode", mode)
+	m.set_shader_parameter("k", 0.0)
+	m.set_shader_parameter("seed", _rng.randf())
+	m.render_priority = prio
+	return m
+
+
+func _fx_quad(mat: Material, parent: Node) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _quad
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.extra_cull_margin = 400.0
+	parent.add_child(mi)
+	return mi
+
+
+func _build_world() -> void:
+	_vp = SubViewport.new()
+	_vp.own_world_3d = true
+	_vp.transparent_bg = false
+	_vp.msaa_3d = Viewport.MSAA_DISABLED if lite else Viewport.MSAA_2X
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp.gui_disable_input = true
+	_vp.size = Vector2i(320, 180)
+	add_child(_vp)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.02, 0.02, 0.05)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.6, 0.66, 0.95)
+	env.ambient_light_energy = 0.55
+	var we := WorldEnvironment.new()
+	we.environment = env
+	_vp.add_child(we)
+	_world = Node3D.new()
+	_vp.add_child(_world)
+	# 灯：只照主角（别的都是不受光的）。主光从卡那边打过来（镜头里主角是逆光的剪影 + 一圈亮边），镜头这边一点补光
+	_key_light = DirectionalLight3D.new()
+	_key_light.basis = Basis.looking_at(Vector3(0.25, -0.5, 1.0).normalized(), Vector3.UP)
+	_key_light.light_energy = 1.25
+	_key_light.light_color = Color(0.8, 0.86, 1.0)
+	_world.add_child(_key_light)
+	var fill := DirectionalLight3D.new()
+	fill.basis = Basis.looking_at(Vector3(-0.3, -0.35, -1.0).normalized(), Vector3.UP)
+	fill.light_energy = 0.38
+	fill.light_color = Color(0.62, 0.68, 1.0)
+	_world.add_child(fill)
+	_cam = Camera3D.new()
+	_cam.near = 0.15
+	_cam.far = 1600.0
+	_cam.fov = 42.0
+	_cam.cull_mask = 3
+	_world.add_child(_cam)
+	_cam.current = true
+	# 镜像相机拍倒影（共用这个世界；不拍水面自己——水面在第 2 层）
+	_refl = SubViewport.new()
+	_refl.own_world_3d = false
+	_refl.transparent_bg = false
+	_refl.msaa_3d = Viewport.MSAA_DISABLED
+	_refl.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_refl.gui_disable_input = true
+	_refl.size = Vector2i(160, 90)
+	_vp.add_child(_refl)
+	_rcam = Camera3D.new()
+	_rcam.near = 0.15
+	_rcam.far = 1600.0
+	_rcam.cull_mask = 1
+	_refl.add_child(_rcam)
+	_rcam.current = true
+	for i in 8:
+		_rips.append(Vector4(0.0, 0.0, -100.0, 0.0))
+	# 卡面图集
+	_atlas = SubViewport.new()
+	_atlas.disable_3d = true
+	_atlas.transparent_bg = true
+	_atlas.gui_disable_input = true
+	_atlas.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_atlas.size = Vector2i(450, 600)
+	add_child(_atlas)
+
+
+func _build_sky() -> void:
+	# 天穹
+	var sm := SphereMesh.new()
+	sm.radius = 900.0
+	sm.height = 1800.0
+	sm.radial_segments = 32
+	sm.rings = 16
+	_sky = MeshInstance3D.new()
+	_sky.mesh = sm
+	_sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_sky.extra_cull_margin = 4000.0
+	_sky_mat = ShaderMaterial.new()
+	_sky_mat.shader = load(SH_SKY) as Shader
+	_sky_mat.set_shader_parameter("star_tex", load(STAR_PATH))
+	_sky_mat.set_shader_parameter("noise_tex", _noise)
+	# 银河：从左下（方位 −50°、仰角 6°）斜着升到右上（方位 +35°、仰角 38°），待机镜头里正好横过半边天，异象就开在它上面
+	var ma := Vector3(-0.762, 0.105, -0.639).normalized()
+	var mn := ma.cross(Vector3(0.452, 0.616, -0.645).normalized()).normalized()
+	_sky_mat.set_shader_parameter("mw_n", mn)
+	_sky_mat.set_shader_parameter("mw_a", ma)
+	_sky_mat.set_shader_parameter("mw_b", mn.cross(ma).normalized())
+	_sky_mat.set_shader_parameter("neb_dir", Vector3(0.72, 0.42, -0.55).normalized())
+	var ox := Vector3.UP.cross(OMEN_DIR).normalized()
+	_sky_mat.set_shader_parameter("omen_dir", OMEN_DIR.normalized())
+	_sky_mat.set_shader_parameter("omen_x", ox)
+	_sky_mat.set_shader_parameter("omen_y", OMEN_DIR.normalized().cross(ox).normalized())
+	_sky_mat.set_shader_parameter("hor_col", _v3(HOR))
+	_sky.material_override = _sky_mat
+	_world.add_child(_sky)
+
+
+func _build_water() -> void:
+	# 水面
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(2600.0, 2600.0)
+	var water := MeshInstance3D.new()
+	water.mesh = pm
+	water.layers = 2
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_water_mat = ShaderMaterial.new()
+	_water_mat.shader = load(SH_WATER) as Shader
+	_water_mat.set_shader_parameter("refl_tex", _refl.get_texture())
+	_water_mat.set_shader_parameter("noise_tex", _noise)
+	_water_mat.set_shader_parameter("ring_tex", UiStyle.tex("meta_ring"))
+	_water_mat.set_shader_parameter("hor_col", _v3(HOR))
+	_water_mat.set_shader_parameter("rip_n", 4 if lite else 8)
+	water.material_override = _water_mat
+	_world.add_child(water)
+
+
+func _build_fx() -> void:
+	# 远处地平线上一根通天的光柱（参考图一）
+	_far_mat = _fx_mat(1, -4)
+	_far_mat.set_shader_parameter("col", Vector3(0.78, 0.84, 1.0))
+	_far_mat.set_shader_parameter("k", 0.55)
+	_far_mat.set_shader_parameter("p0", 0.5)
+	_far_mat.set_shader_parameter("p1", 6.0)
+	_far_mat.set_shader_parameter("soft", 1.0)
+	var far_q := _fx_quad(_far_mat, _world)
+	far_q.transform = Transform3D(Basis.from_scale(Vector3(30.0, 520.0, 1.0)), Vector3(150.0, 260.0, -430.0))
+	# 主角脚下冲天的光柱（蓄力 / 异象）
+	_beam_mat = _fx_mat(1, -3)
+	_beam_mat.set_shader_parameter("p0", 0.35)
+	_beam_mat.set_shader_parameter("p1", 9.0)
+	_beam = _fx_quad(_beam_mat, _world)
+	_beam.transform = Transform3D(Basis.from_scale(Vector3(3.0, 160.0, 1.0)), Vector3(0.0, 80.0, 0.0))
+	_beam.visible = false
+	# 天光（神阶：从天门垂下来的四扇）
+	var top := OMEN_DIR.normalized() * 230.0
+	for i in 4:
+		var m := _fx_mat(4, -4)
+		m.set_shader_parameter("col", Vector3(1.0, 0.8, 0.42))
+		var q := _fx_quad(m, _world)
+		q.visible = false
+		_rays.append([q, m, Vector3(lerpf(-16.0, 16.0, float(i) / 3.0), 0.0, -5.0 + 3.0 * float(i % 2)), top])
+	# 雷（四条轮着用）
+	for i in 4:
+		var bm := _fx_mat(5, 1)
+		var bi := MeshInstance3D.new()
+		bi.mesh = ImmediateMesh.new()
+		bi.material_override = bm
+		bi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bi.extra_cull_margin = 400.0
+		bi.visible = false
+		_world.add_child(bi)
+		_bolts.append({"mi": bi, "mat": bm, "age": 1.0, "life": 0.0, "col": Color.WHITE})
+
+
+func _build_hero() -> void:
+	var def := HeroDefs.def_of(Profile.hero())
+	if def.is_empty():
+		def = HeroDefs.def_of(HeroDefs.DEFAULT)
+	_hero_root = Node3D.new()
+	_world.add_child(_hero_root)
+	_hero = VoxelHero.new({}, true, false, Profile.realm(), HeroSkin.hero_key(str(def.get("skin", ""))))
+	_hero_root.add_child(_hero)
+	_blade = bool(def.get("blade_always", false))
+	var weapon: Node3D
+	if _blade:
+		var gc: Color = def.get("sword_glow", Color(0.6, 0.8, 1.0))
+		weapon = MeshLib.make_sword(gc)
+		var bmat := weapon.get_meta("blade_mat") as StandardMaterial3D
+		if bmat != null:
+			bmat.albedo_color = def.get("sword_col", Color(0.86, 0.9, 0.95)) as Color
+			bmat.emission_energy_multiplier = 0.9
+	else:
+		weapon = Node3D.new()
+	_rig = Rig.new(_hero, weapon, 1.0, -0.375, 0.72)
+	var pmap: Variant = def.get("pose_map", {})
+	if pmap is Dictionary:
+		_rig.remap = pmap
+	var idle := str(_rig.remap.get("f_idle", "f_idle"))
+	if Poses.has_def(idle):
+		_rig.snap(Poses.get_pose(idle))
+	_tick_hero(0.0)
+
+
+func _build_parts() -> void:
+	_mm = MultiMesh.new()
+	_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_mm.use_colors = true
+	_mm.use_custom_data = true
+	_mm.mesh = _quad
+	_mm.instance_count = _pmax
+	_mm.visible_instance_count = 0
+	_mm.custom_aabb = AABB(Vector3(-600, -50, -600), Vector3(1200, 600, 1200))
+	var mat := ShaderMaterial.new()
+	mat.shader = load(SH_PART) as Shader
+	mat.set_shader_parameter("spark_tex", load(SPARK_PATH))
+	mat.render_priority = 2
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = _mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world.add_child(mi)
+	_pp.resize(_pmax)
+	_pv.resize(_pmax)
+	_pl.resize(_pmax)
+	_pml.resize(_pmax)
+	_pc.resize(_pmax)
+	_ps.resize(_pmax)
+	_pk.resize(_pmax)
+	_pg.resize(_pmax)
+	_pd.resize(_pmax)
+	_pt.resize(_pmax)
+	_pf.resize(_pmax)
+	_pbuf.resize(_pmax * 20)
+	# 一开场水面上就飘着些光点
+	for i in (16 if lite else 30):
+		_spawn_mote(_rng.randf())
+
+
+func _build_view() -> void:
+	_view = ColorRect.new()
+	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pm = ShaderMaterial.new()
+	_pm.shader = load(SH_PRESENT) as Shader
+	_pm.set_shader_parameter("scene_tex", _vp.get_texture())
+	_view.material = _pm
+	add_child(_view)
+
+
+## 着色器 / 材质先在镜头里画一小块（手机网页上第一次用到才现编，别卡在卡落下来那一下）：卡的着色器、供品的贴图片
+func _prime() -> void:
+	var box := Node3D.new()
+	_world.add_child(box)
+	var m := ShaderMaterial.new()
+	m.shader = load(SH_CARD) as Shader
+	m.set_shader_parameter("tex", load(BACK_PATH))
+	m.set_shader_parameter("premult", 0.0)
+	m.set_shader_parameter("alpha", 0.02)
+	var q := _fx_quad(m, box)
+	q.transform = Transform3D(Basis.from_scale(Vector3(0.05, 0.05, 0.05)), Vector3(0.0, 2.2, 2.0))
+	for k: String in KEYS:
+		var oq := _fx_quad(_orb_mat(k), box)
+		oq.transform = Transform3D(Basis.from_scale(Vector3(0.03, 0.03, 0.03)), Vector3(0.3, 2.2, 2.0))
+	var em := StandardMaterial3D.new()
+	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var eq := _fx_quad(em, box)
+	eq.transform = Transform3D(Basis.from_scale(Vector3(0.02, 0.02, 0.02)), Vector3(-0.3, 2.2, 2.0))
+	var pf: Control = Card.new()
+	pf.size = Vector2(Card.W0, Card.H0)
+	pf.set("hover_tilt", false)
+	pf.set("idle", false)
+	pf.set("shadow", 0.0)
+	_atlas.add_child(pf)
+	pf.position = (CELL - pf.size) * 0.5
+	pf.call("set_card", _rand_id(4), false)
+	_atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
+	# （直接连到它们自己的 queue_free：页先关掉时这两样已经没了，连接跟着没，不会报「闭包抓着的东西已释放」）
+	var tm := get_tree().create_timer(1.5, true, false, true)
+	tm.timeout.connect(box.queue_free)
+	tm.timeout.connect(pf.queue_free)
+
+
+## 画面大小变了：3D 小视口按实际像素开（手机档最多 720 线），倒影小一半
+func layout_stage(us: Vector2, _content: Rect2) -> void:
+	size = us
+	_view.size = us
+	var px := us * get_global_transform_with_canvas().get_scale()
+	var vp0 := get_viewport()
+	if vp0 != null:
+		px *= vp0.get_final_transform().get_scale()
+	var cap := 720.0 if lite else 1440.0
+	if px.y > cap:
+		px *= cap / px.y
+	var want := Vector2i(maxi(int(roundf(px.x)), 64), maxi(int(roundf(px.y)), 36))
+	if _vp.size != want:
+		_vp.size = want
+		var rk := 0.42 if lite else 0.5
+		_refl.size = Vector2i(maxi(int(roundf(px.x * rk)), 32), maxi(int(roundf(px.y * rk)), 18))
+	_pm.set_shader_parameter("aspect", us.x / maxf(us.y, 1.0))
+	if not _slots.is_empty():
+		_c1 = _shot_of(_shot)
+		_cu = 1.0
+		_fit_atlas()
+
+
+# ====================================================================
+# 每帧
+# ====================================================================
+
+func _process(dt: float) -> void:
+	if not built:
+		return
+	dt = minf(dt, 0.05)
+	_T += dt
+	_frame += 1
+	var sdt := dt * speed
+	_apply_cam(sdt)
+	_tick_sky(sdt)
+	_tick_hero(dt)
+	_tick_orbs(dt)
+	for s: Slot in _slots:
+		_tick_slot(s, sdt)
+	_tick_bolts(sdt)
+	_tick_motes(dt)
+	_tick_parts(sdt)
+	_tick_present(sdt)
+	_tick_atlas(dt)
+
+
+func _ease(u: float) -> float:
+	u = clampf(u, 0.0, 1.0)
+	return u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+
+
+func _apply_cam(dt: float) -> void:
+	_cu = minf(_cu + dt / maxf(_cdur, 0.001), 1.0)
+	var e := _ease(_cu)
+	var pos: Vector3 = (_c0[0] as Vector3).lerp(_c1[0], e)
+	var look: Vector3 = (_c0[1] as Vector3).lerp(_c1[1], e)
+	var fov := lerpf(float(_c0[2]), float(_c1[2]), e)
+	# 轻轻飘（待机 / 结果）+ 跟一点指针（待机）
+	var dk := 1.0 if _shot == "idle" else (drift if _shot == "result" else 0.25)
+	pos += Vector3(sin(_T * 0.23) * 0.22, sin(_T * 0.17 + 1.0) * 0.07, 0.0) * dk
+	var want := Vector2.ZERO
+	if not busy and _shot == "idle" and size.x > 1.0:
+		var mp := get_local_mouse_position() / size - Vector2(0.5, 0.5)
+		want = mp.clamp(Vector2(-0.5, -0.5), Vector2(0.5, 0.5))
+	_par = _par.lerp(want, 1.0 - exp(-2.5 * dt))
+	pos += Vector3(_par.x * 0.7, -_par.y * 0.3, 0.0)
+	if _shot == "god" and _focus_j >= 0 and _focus_j < _slots.size():
+		_orbit += dt * 0.11
+		var c: Vector3 = (_slots[_focus_j] as Slot).rest
+		var rel := pos - c
+		pos = c + rel.rotated(Vector3.UP, sin(_orbit) * 0.2)
+	if _cam_shake > 0.0:
+		_cam_shake = maxf(_cam_shake - dt * 2.6, 0.0)
+		var a := _cam_shake * _cam_shake * 0.16
+		pos += Vector3(_rng.randf_range(-a, a), _rng.randf_range(-a, a), 0.0)
+		look += Vector3(_rng.randf_range(-a, a), _rng.randf_range(-a, a), 0.0) * 1.6
+	_cam.fov = fov
+	_cam.global_transform = Transform3D(Basis.looking_at(look - pos, Vector3.UP), pos)
+	if _sky == null:
+		return
+	# 镜像相机：位置、三根轴都对水面（y = 0）镜像，再把上方向反过来（保持右手系；图是上下颠倒的，水面着色器里翻回来）
+	var xf := _cam.global_transform
+	var bx := xf.basis.x
+	var by := xf.basis.y
+	var bz := xf.basis.z
+	_rcam.fov = fov
+	_rcam.global_transform = Transform3D(Basis(Vector3(bx.x, -bx.y, bx.z), -Vector3(by.x, -by.y, by.z), Vector3(bz.x, -bz.y, bz.z)), Vector3(pos.x, -pos.y, pos.z))
+	_sky.global_position = pos
+
+
+## 现在镜头在哪（换镜头从这儿接着走）
+func _cam_now() -> Array:
+	var e := _ease(_cu)
+	return [(_c0[0] as Vector3).lerp(_c1[0], e), (_c0[1] as Vector3).lerp(_c1[1], e), lerpf(float(_c0[2]), float(_c1[2]), e)]
+
+
+## 换镜头：idle 待机 / sky 仰头看天 / result 看卡 / god 第 j 张的特写。dur 秒缓过去
+func cam_shot(shot: String, dur := 1.0, j := -1) -> void:
+	_c0 = _cam_now()
+	_shot = shot
+	if shot == "god":
+		_focus_j = j
+		_orbit = 0.0
+	_c1 = _shot_of(shot)
+	_cu = 0.0 if dur > 0.01 else 1.0
+	_cdur = maxf(dur, 0.01)
+
+
+func _shot_of(shot: String) -> Array:
+	match shot:
+		"sky":
+			return [Vector3(0.0, 1.25, 6.8), Vector3(0.0, 9.6, -14.0), 56.0]
+		"result":
+			return _shot_result()
+		"god":
+			if _focus_j >= 0 and _focus_j < _slots.size():
+				var s: Slot = _slots[_focus_j]
+				var nrm := Vector3(sin(s.rest_yaw), 0.0, cos(s.rest_yaw))
+				return [s.rest + nrm * 4.3 + Vector3(0.0, -0.3, 0.0), s.rest + Vector3(0.0, 0.1, 0.0), 38.0]
+	return [Vector3(0.0, 2.2, 10.5), Vector3(0.0, 3.0, 0.0), 50.0]
+
+
+func _asp() -> float:
+	return float(_vp.size.x) / maxf(float(_vp.size.y), 1.0)
+
+
+## 假想镜头在 pos 看 look 时，世界里一点落在画面哪（x / y = −1..1，z = 多远）
+func _proj(pos: Vector3, look: Vector3, fov: float, w: Vector3) -> Vector3:
+	var l := Basis.looking_at(look - pos, Vector3.UP).inverse() * (w - pos)
+	var d := maxf(-l.z, 0.01)
+	var th := tan(deg_to_rad(fov) * 0.5)
+	return Vector3(l.x / (d * th * _asp()), l.y / (d * th), d)
+
+
+## 结果画面：单抽 = 越过主角的肩看那张卡（主角在左下，卡在正中偏上，底下留给名字）；
+## 多抽 = 正对着那道弧，往后退到所有卡（连同底下的印章）都进画面为止
+func _shot_result() -> Array:
+	var n := _slots.size()
+	if n <= 1:
+		return [ONE_CAM, Vector3(0.6, 3.0, -2.2), 36.0]
+	var rows := 1 if n <= 5 else 2
+	var h := 2.75 if rows == 1 else 3.0
+	var look := Vector3(0.0, 2.6 if rows == 1 else 3.3, -ARC_R)
+	var z := 4.8
+	for _i in 40:
+		var ok := true
+		for s: Slot in _slots:
+			for q: Vector3 in [Vector3(-0.7, 0.98, 0.0), Vector3(0.7, 0.98, 0.0), Vector3(-0.7, -1.4, 0.0), Vector3(0.7, -1.4, 0.0)]:
+				var p := _proj(Vector3(0.0, h, z), look, 42.0, s.rest + Basis(Vector3.UP, s.rest_yaw) * q)
+				if absf(p.x) > 0.9 or p.y > 0.8 or p.y < -0.66:
+					ok = false
+		if ok:
+			break
+		z += 0.3
+	return [Vector3(0.0, h, z), look, 42.0]
+
+
+## 世界坐标 → 页坐标
+func to_page(w: Vector3) -> Vector2:
+	var p := _cam.unproject_position(w)
+	return p / Vector2(_vp.size) * size
+
+
+func _uv_of(w: Vector3) -> Vector2:
+	return _cam.unproject_position(w) / Vector2(_vp.size)
+
+
+## 第 j 张卡在页上的四个角（左上、右上、右下、左下；只算卡本身，不算光晕）
+func card_quad(j: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if j < 0 or j >= _slots.size():
+		return out
+	var s: Slot = _slots[j]
+	var xf := s.spinner.global_transform
+	for q: Vector2 in [Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		out.append(to_page(xf * Vector3(q.x * CARD_W * 0.5, q.y * CARD_H * 0.5, 0.0)))
+	return out
+
+
+## 第 j 张卡静置时在页上的框（中心和大小按静置位置算，不跟着弹 / 晃）
+func card_rect(j: int) -> Rect2:
+	if j < 0 or j >= _slots.size():
+		return Rect2()
+	var s: Slot = _slots[j]
+	var b := Basis(Vector3.UP, s.rest_yaw)
+	var a := to_page(s.rest + b * Vector3(-CARD_W * 0.5, CARD_H * 0.5, 0.0))
+	var c := to_page(s.rest + b * Vector3(CARD_W * 0.5, -CARD_H * 0.5, 0.0))
+	return Rect2(a, c - a).abs()
+
+
+## 第 j 张卡在结果画面（镜头走到位以后）里的框——镜头还在路上时也能先知道名字 / 印章该摆哪
+func card_rect_final(j: int) -> Rect2:
+	if j < 0 or j >= _slots.size():
+		return Rect2()
+	var s: Slot = _slots[j]
+	var sh := _shot_result()
+	var b := Basis(Vector3.UP, s.rest_yaw)
+	var a := _proj(sh[0], sh[1], float(sh[2]), s.rest + b * Vector3(-CARD_W * 0.5, CARD_H * 0.5, 0.0))
+	var c := _proj(sh[0], sh[1], float(sh[2]), s.rest + b * Vector3(CARD_W * 0.5, -CARD_H * 0.5, 0.0))
+	var pa := Vector2(a.x * 0.5 + 0.5, 0.5 - a.y * 0.5) * size
+	var pc := Vector2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5) * size
+	return Rect2(pa, pc - pa).abs()
+
+
+## 天上异象的正中（世界坐标；空间波动从这儿推开）
+func omen_world() -> Vector3:
+	return OMEN_DIR.normalized() * 150.0
+
+
+func card_center(j: int) -> Vector2:
+	if j < 0 or j >= _slots.size():
+		return size * 0.5
+	return to_page((_slots[j] as Slot).global_position)
+
+
+func card_world(j: int) -> Vector3:
+	if j < 0 or j >= _slots.size():
+		return Vector3.ZERO
+	return (_slots[j] as Slot).rest
+
+
+func card_mode(j: int) -> String:
+	if j < 0 or j >= _slots.size():
+		return ""
+	return (_slots[j] as Slot).mode
+
+
+func card_count() -> int:
+	return _slots.size()
+
+
+## 页上一点点在哪张卡上（结果页点卡）：−1 = 没点着
+func pick_card(p: Vector2) -> int:
+	for j in _slots.size():
+		if (_slots[j] as Slot).mode == "rest" and card_rect(j).grow(4.0).has_point(p):
+			return j
+	return -1
+
+
+# ====================================================================
+# 天象
+# ====================================================================
+
+## 天上的异象换成哪一阶的（k = 涡旋开多少，0 = 收掉）
+func set_omen(tier: int, k: float) -> void:
+	tier = clampi(tier, 0, 4)
+	var d: Dictionary = SKY[tier]
+	_sk_to["omen_k"] = k
+	_sk_to["storm_k"] = float(d["storm"]) * minf(k * 1.2, 1.0)
+	_sk_to["aurora_k"] = float(d["aur"]) * minf(k * 1.2, 1.0)
+	_sk_to["tint_k"] = float(d["tint"]) * minf(k, 1.0)
+	if k > 0.0:
+		_col_to["omen"] = d["col"]
+		_col_to["aur_a"] = d["a"]
+		_col_to["aur_b"] = d["b"]
+		_col_to["tint"] = (d["col"] as Color).lerp(Color.WHITE, 0.35)
+		_col_to["ring"] = (d["col"] as Color).lerp(Color(0.55, 0.66, 1.0), 0.25)
+	else:
+		_col_to["ring"] = Color(0.55, 0.66, 1.0)
+		_sk_to["rift_k"] = 0.0
+		_sk_to["glow_k"] = 0.0
+
+
+## 天门（神阶）开多少；水面跟着被照成金的
+func set_rift(k: float) -> void:
+	_sk_to["rift_k"] = k
+	_sk_to["glow_k"] = k * 0.9
+
+
+func set_sky(key: String, v: float) -> void:
+	if _sk_to.has(key):
+		_sk_to[key] = v
+
+
+## 涡旋猛转一下 + 亮一下（异象升阶 / 卡出来的那一下）
+func omen_kick(k := 1.0) -> void:
+	_spin_acc += 2.6 * k
+	_sk["omen_k"] = minf(float(_sk["omen_k"]) + 0.35 * k, 1.5)
+
+
+## 打一下雷：云被照亮（要有雷云才看得出）；with_bolt = 天上再劈一道到远处水面
+func thunder(with_bolt := true) -> void:
+	_bolt_k = 1.0
+	if with_bolt:
+		var a := OMEN_DIR.normalized() * 150.0 + Vector3(_rng.randf_range(-30.0, 30.0), _rng.randf_range(-6.0, 10.0), 0.0)
+		var b := Vector3(_rng.randf_range(-60.0, 60.0), 0.0, _rng.randf_range(-150.0, -60.0))
+		bolt(a, b, _col["omen"], 0.26, 0.9)
+
+
+## 卡变形态时闪过高阶：天上的极光跟着闪一下那一阶的颜色（「可能出现的卡」）
+func sky_hint(tier: int) -> void:
+	if tier >= _hint_tier or _hint_k < 0.2:
+		_hint_tier = tier
+		_hint_k = 1.0
+
+
+func _tick_sky(dt: float) -> void:
+	for k: String in _sk.keys():
+		var rate := 2.4
+		if k == "night":
+			rate = 1.3
+		elif k == "dim_k" or k == "ring_k":
+			rate = 4.0
+		elif k == "rift_k":
+			rate = 2.0
+		_sk[k] = lerpf(float(_sk[k]), float(_sk_to[k]), 1.0 - exp(-rate * dt))
+	for k: String in _col.keys():
+		_col[k] = (_col[k] as Color).lerp(_col_to[k], 1.0 - exp(-3.0 * dt))
+	_bolt_k = maxf(_bolt_k - dt * 3.4, 0.0)
+	_hint_k = maxf(_hint_k - dt * 2.2, 0.0)
+	_spin_acc = lerpf(_spin_acc, 0.0, 1.0 - exp(-1.6 * dt))
+	var ok := float(_sk["omen_k"])
+	_sk_spin += dt * (0.45 + 1.5 * ok + _spin_acc + 3.5 * charge_k * charge_k)
+	_ring_rot += dt * (0.1 + 0.9 * charge_k + 0.25 * ok)
+	var m := _sky_mat
+	m.set_shader_parameter("t", _T)
+	m.set_shader_parameter("omen_k", ok)
+	m.set_shader_parameter("omen_spin", _sk_spin)
+	m.set_shader_parameter("omen_col", _v3(_col["omen"]))
+	m.set_shader_parameter("storm_k", float(_sk["storm_k"]))
+	m.set_shader_parameter("bolt_k", _bolt_k * (0.65 + 0.35 * sin(_T * 61.0)))
+	m.set_shader_parameter("rift_k", float(_sk["rift_k"]))
+	# 极光：异象本来的 + 卡变形态闪过的那一阶
+	var hint_c: Color = (SKY[_hint_tier] as Dictionary)["col"]
+	var hk := _hint_k * (0.35 + 0.18 * float(_hint_tier))
+	var ak := maxf(float(_sk["aurora_k"]), hk)
+	var mixk := clampf(hk / maxf(ak, 0.001), 0.0, 1.0) * (1.0 if hk > float(_sk["aurora_k"]) else 0.5)
+	m.set_shader_parameter("aurora_k", ak)
+	m.set_shader_parameter("aurora_a", _v3((_col["aur_a"] as Color).lerp(hint_c, mixk)))
+	m.set_shader_parameter("aurora_b", _v3((_col["aur_b"] as Color).lerp(hint_c.lerp(Color.WHITE, 0.3), mixk)))
+	m.set_shader_parameter("tint", _v3(_col["tint"]))
+	m.set_shader_parameter("tint_k", float(_sk["tint_k"]))
+	m.set_shader_parameter("dim_k", float(_sk["dim_k"]))
+	var night := float(_sk["night"])
+	var hor := _v3(HOR.lerp(HOR_NIGHT, night))
+	m.set_shader_parameter("night", night)
+	m.set_shader_parameter("hor_col", hor)
+	var w := _water_mat
+	w.set_shader_parameter("hor_col", hor)
+	w.set_shader_parameter("t", _T)
+	w.set_shader_parameter("tint", _v3(_col["tint"]))
+	w.set_shader_parameter("tint_k", float(_sk["tint_k"]))
+	w.set_shader_parameter("dim_k", float(_sk["dim_k"]))
+	w.set_shader_parameter("ring_col", _v3((_col["ring"] as Color).lerp(KEY_COL["guhun"], boost * 0.5 * charge_k)))
+	w.set_shader_parameter("ring_k", float(_sk["ring_k"]) * (1.0 + 0.12 * sin(_T * 1.7)) + 0.9 * charge_k)
+	w.set_shader_parameter("ring_rot", _ring_rot)
+	w.set_shader_parameter("glow_k", float(_sk["glow_k"]))
+	w.set_shader_parameter("glow_at", _glow_at)
+	w.set_shader_parameter("calm", float(_sk["calm"]) + 1.3 * charge_k)
+	_far_mat.set_shader_parameter("k", 0.55 * clampf(1.0 - (night - NIGHT_IDLE) * 1.6, 0.0, 1.0))      # 远处那根通天光柱：演出时天暗下来它也隐去
+	_far_mat.set_shader_parameter("t", _T)
+	# 主角脚下的光柱
+	_beam_d = lerpf(_beam_d, beam_k, 1.0 - exp(-5.0 * dt))
+	_beam.visible = _beam_d > 0.004
+	if _beam.visible:
+		var bc := Color(0.8, 0.88, 1.0).lerp(_col["omen"], clampf(ok, 0.0, 1.0) * 0.8).lerp(KEY_COL["guhun"], boost * 0.45)
+		_beam_mat.set_shader_parameter("col", _v3(bc))
+		_beam_mat.set_shader_parameter("k", _beam_d * (0.9 + 0.1 * sin(_T * 9.0)))
+		_beam_mat.set_shader_parameter("t", _T)
+		var cp := _cam.global_position
+		_beam.global_transform = Transform3D(Basis(Vector3.UP, atan2(cp.x, cp.z)) * Basis.from_scale(Vector3(1.3 + 1.5 * _beam_d, 160.0, 1.0)), Vector3(0.0, 80.0, 0.0))
+	# 天光
+	var rk := float(_sk["rift_k"])
+	for r: Array in _rays:
+		var q: MeshInstance3D = r[0]
+		q.visible = rk > 0.02
+		if q.visible:
+			var top: Vector3 = r[3]
+			var bot: Vector3 = (r[2] as Vector3) + Vector3(_glow_at.x * 0.4, 0.0, 0.0)
+			var up := (top - bot).normalized()
+			var mid := (top + bot) * 0.5
+			var side := up.cross(_cam.global_position - mid).normalized()
+			q.global_transform = Transform3D(Basis(side * 34.0, up * top.distance_to(bot), side.cross(up)), mid)
+			(r[1] as ShaderMaterial).set_shader_parameter("k", rk * 0.5)
+			(r[1] as ShaderMaterial).set_shader_parameter("t", _T)
+	_key_light.light_color = Color(0.8, 0.86, 1.0).lerp(_col["omen"], clampf(ok, 0.0, 1.0) * 0.6)
+	_key_light.light_energy = 1.25 + 0.9 * _bolt_k + 0.5 * rk
+
+
+var _sk_spin := 0.0
+
+
+## 水面上一圈涟漪（xz 世界坐标）
+func ripple(at: Vector2, amp := 1.0) -> void:
+	if _water_mat == null:
+		return
+	_rips[_rip_i] = Vector4(at.x, at.y, _T, amp)
+	_rip_i = (_rip_i + 1) % (4 if lite else 8)
+	var arr := PackedVector4Array()
+	for v: Vector4 in _rips:
+		arr.append(v)
+	_water_mat.set_shader_parameter("rip", arr)
+
+
+# ====================================================================
+# 主角
+# ====================================================================
+
+func _tick_hero(dt: float) -> void:
+	if _hero == null:
+		return
+	_levit = lerpf(_levit, charge_k, 1.0 - exp(-4.0 * dt))
+	_hero_root.position.y = 0.42 * _levit + sin(_T * 2.1) * 0.03 * _levit
+	_hero_root.rotation.y = sin(_T * 0.5) * 0.04
+	_hero.animate(dt, 0.0, 0.0, false, _levit > 0.2)
+	_rig.w_up_target = 0.0
+	_rig.w_leg_target = 0.0
+	_rig.update(dt)
+	_rig.apply(dt)
+	if _blade:
+		var want := (_hero.global_basis.orthonormalized() * Basis(_rest_q)).get_rotation_quaternion()
+		var now := _rig.holder.global_basis.orthonormalized().get_rotation_quaternion()
+		_rig.holder.global_basis = Basis(now.slerp(want, clampf(1.0 - _rig.w_up * 1.5, 0.0, 1.0)))
+
+
+# ====================================================================
+# 供品：绕着主角转的材料光团
+# ====================================================================
+
+func _orb_mat(key: String) -> StandardMaterial3D:
+	if _orb_mats.has(key):
+		return _orb_mats[key]
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.albedo_texture = Defs.mat_tex(key)
+	m.disable_receive_shadows = true
+	m.render_priority = 1
+	_orb_mats[key] = m
+	return m
+
+
+func count_items(key := "") -> int:
+	var n := 0
+	for o: Dictionary in _orbs:
+		if str(o["st"]) != "out" and (key == "" or str(o["key"]) == key):
+			n += 1
+	return n
+
+
+func falling() -> int:
+	var n := 0
+	for o: Dictionary in _orbs:
+		if str(o["st"]) == "fall" or str(o["st"]) == "wait":
+			n += 1
+	return n
+
+
+## 该有几团：多了的一颗颗从天上落下来（animate），少了的升上去散掉
+func set_counts(want: Dictionary, animate := true) -> void:
+	if not built:
+		return
+	var cap := 9 if lite else 12
+	var delay := 0.0
+	for key: String in KEYS:
+		var w := mini(int(want.get(key, 0)), cap if key != "guhun" else 6)
+		var have := count_items(key)
+		if w < have:
+			var drop := have - w
+			for i in range(_orbs.size() - 1, -1, -1):
+				if drop <= 0:
+					break
+				var o: Dictionary = _orbs[i]
+				if str(o["key"]) == key and str(o["st"]) != "out":
+					o["st"] = "out"
+					o["t"] = 0.0
+					drop -= 1
+		elif w > have:
+			for i in w - have:
+				_add_orb(key, delay if animate else 0.0, animate)
+				if animate:
+					delay += 0.07
+	_respace()
+
+
+func _add_orb(key: String, delay: float, animate: bool) -> void:
+	var mi := _fx_quad(_orb_mat(key), _world)
+	mi.scale = Vector3(0.52, 0.52, 0.52)
+	mi.visible = not animate
+	var o := {"key": key, "mi": mi, "st": "wait" if animate else "orbit", "t": -delay, "ang": _rng.randf() * TAU, "want": 0.0,
+			"y": float(ORB_Y[key]) + (9.0 + _rng.randf_range(0.0, 3.0) if animate else 0.0), "vy": 0.0, "a": 1.0, "ph": _rng.randf() * TAU}
+	_orbs.append(o)
+
+
+## 同一圈的几团均匀排开
+func _respace() -> void:
+	for key: String in KEYS:
+		var ring: Array = []
+		for o: Dictionary in _orbs:
+			if str(o["key"]) == key and str(o["st"]) != "out":
+				ring.append(o)
+		for i in ring.size():
+			(ring[i] as Dictionary)["want"] = TAU * float(i) / float(maxi(ring.size(), 1))
+
+
+func reset() -> void:
+	consume()
+	charge_k = 0.0
+	beam_k = 0.0
+	boost = 0.0
+	busy = false
+	placed_n = 0
+
+
+## 供品化光了：全收掉
+func consume() -> void:
+	for o: Dictionary in _orbs:
+		(o["mi"] as Node).queue_free()
+	_orbs.clear()
+
+
+func set_badges(_vals: Dictionary) -> void:
+	pass
+
+
+## 材料不够 / 历练中：镜头晃一下
+func shake(amp := 0.5) -> void:
+	_cam_shake = maxf(_cam_shake, amp)
+
+
+func _tick_orbs(dt: float) -> void:
+	for i in range(_orbs.size() - 1, -1, -1):
+		var o: Dictionary = _orbs[i]
+		var key := str(o["key"])
+		var mi: MeshInstance3D = o["mi"]
+		o["t"] = float(o["t"]) + dt
+		var r := float(ORB_R[key])
+		var base_y := float(ORB_Y[key])
+		var ck := charge_k
+		# 一圈一起转；每团慢慢挪到自己那一格
+		var lead := _T * float(ORB_W[key]) * (1.0 + 7.0 * ck * ck)
+		o["ang"] = lerp_angle(float(o["ang"]), float(o["want"]), 1.0 - exp(-3.0 * dt))
+		var ang := float(o["ang"]) + lead
+		var sc := 0.52
+		match str(o["st"]):
+			"wait":
+				if float(o["t"]) >= 0.0:
+					o["st"] = "fall"
+					mi.visible = true
+			"fall":
+				o["vy"] = float(o["vy"]) - 26.0 * dt
+				o["y"] = float(o["y"]) + float(o["vy"]) * dt
+				if float(o["y"]) <= base_y:
+					o["y"] = base_y
+					o["st"] = "orbit"
+					o["t"] = 0.0
+					var at := Vector3(cos(ang) * r, 0.0, sin(ang) * r)
+					ripple(Vector2(at.x, at.z), 0.3)
+					burst3d(at + Vector3(0.0, base_y, 0.0), KEY_COL[key], 4, 1.6, 0.1, 1, 1.5)
+					var now := Time.get_ticks_msec()
+					if now - _snd_last >= 45 and shell != null:
+						_snd_last = now
+						var pitch: float = {"shougu": 0.78, "lingjing": 1.3, "guhun": 1.02}[key]
+						shell.sfx("pickup", -12.0, pitch * _rng.randf_range(0.95, 1.07))
+			"orbit":
+				var settle := exp(-float(o["t"]) * 5.0)
+				o["y"] = base_y + sin(_T * 1.6 + float(o["ph"])) * 0.09 - sin(float(o["t"]) * 16.0) * 0.25 * settle
+			"out":
+				o["y"] = float(o["y"]) + 9.0 * dt
+				o["a"] = maxf(1.0 - float(o["t"]) / 0.4, 0.0)
+				if float(o["t"]) >= 0.4:
+					mi.queue_free()
+					_orbs.remove_at(i)
+					continue
+		var y := float(o["y"])
+		if ck > 0.0 and str(o["st"]) == "orbit":
+			# 蓄力：越转越快、卷向正中、顺着光柱升上去、越来越小越亮
+			r *= 1.0 - pow(ck, 1.3) * 0.9
+			y += ck * ck * 15.0
+			sc *= 1.0 - 0.6 * ck * ck
+			if _rng.randf() < 0.35:
+				emit(Vector3(cos(ang) * r, y, sin(ang) * r), Vector3(0.0, 1.5, 0.0), 0.5, Color(KEY_COL[key] as Color, 0.7), 0.12, 0)
+		mi.position = Vector3(cos(ang) * r, y, sin(ang) * r)
+		mi.scale = Vector3(sc, sc, sc)
+		mi.transparency = 1.0 - float(o["a"])
+
+
+# ====================================================================
+# 卡
+# ====================================================================
+
+## 摆好这一次的卡（先都藏着，等 drop）：res = InheritStore.draw 的结果
+func begin(res: Array) -> void:
+	clear_cards()
+	var n := res.size()
+	var cols := mini(n, 5)
+	var rows := int(ceil(float(n) / 5.0))
+	_faces_n = n
+	_atlas.size_2d_override = Vector2i(int(CELL.x) * cols, int(CELL.y) * rows)
+	_atlas.size_2d_override_stretch = true
+	var spots := _layout(n)
+	var back_tex := load(BACK_PATH) as Texture2D
+	for j in n:
+		var s := Slot.new()
+		s.j = j
+		s.res = res[j]
+		s.tier = int((res[j] as Dictionary)["tier"])
+		s.rest = spots[j][0]
+		s.rest_yaw = float(spots[j][1])
+		s.ph = _rng.randf() * TAU
+		_world.add_child(s)
+		s.position = s.rest
+		s.rotation.y = s.rest_yaw
+		s.visible = false
+		# 卡面（2D 的真卡，画在图集的一格里）
+		var face: Control = Card.new()
+		face.size = Vector2(Card.W0, Card.H0)
+		face.set("hover_tilt", false)
+		face.set("idle", false)
+		face.set("show_badges", false)
+		face.set("shadow", 0.0)
+		face.set("hd", n == 1)
+		_atlas.add_child(face)
+		face.position = Vector2(float(j % 5) * CELL.x, float(j / 5) * CELL.y) + (CELL - face.size) * 0.5
+		s.face = face
+		s.spinner = Node3D.new()
+		s.add_child(s.spinner)
+		s.mf = ShaderMaterial.new()
+		s.mf.shader = load(SH_CARD) as Shader
+		s.mf.set_shader_parameter("tex", _atlas.get_texture())
+		s.mf.set_shader_parameter("cell", Vector4(float(j % 5) / float(cols), float(j / 5) / float(rows), 1.0 / float(cols), 1.0 / float(rows)))
+		s.mf.set_shader_parameter("premult", 1.0)
+		s.mf.set_shader_parameter("seed", _rng.randf())
+		var fq := _fx_quad(s.mf, s.spinner)
+		fq.transform = Transform3D(Basis.from_scale(Vector3(CARD_W * 1.5, CARD_H * 4.0 / 3.0, 1.0)), Vector3(0.0, 0.0, 0.022))
+		s.mb = ShaderMaterial.new()
+		s.mb.shader = load(SH_CARD) as Shader
+		s.mb.set_shader_parameter("tex", back_tex)
+		s.mb.set_shader_parameter("premult", 0.0)
+		s.mb.set_shader_parameter("tint_k", 1.0)
+		s.mb.set_shader_parameter("seed", _rng.randf())
+		var bq := _fx_quad(s.mb, s.spinner)
+		bq.transform = Transform3D(Basis(Vector3.UP, PI) * Basis.from_scale(Vector3(CARD_W, CARD_H, 1.0)), Vector3(0.0, 0.0, -0.022))
+		var edge := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(CARD_W - 0.07, CARD_H - 0.07, 0.04)
+		edge.mesh = bm
+		s.me = StandardMaterial3D.new()
+		s.me.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		edge.material_override = s.me
+		edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		s.spinner.add_child(edge)
+		s.mh = _fx_mat(0, -2)
+		s.halo = _fx_quad(s.mh, s)
+		s.mp = _fx_mat(1, -3)
+		s.mp.set_shader_parameter("p0", 0.45)
+		s.mp.set_shader_parameter("p1", 5.0)
+		s.pillar = _fx_quad(s.mp, s)
+		s.pillar.visible = false
+		s.ms = _fx_mat(2, -1)
+		s.streak = MeshInstance3D.new()
+		s.streak.mesh = ImmediateMesh.new()
+		s.streak.material_override = s.ms
+		s.streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		s.streak.extra_cull_margin = 400.0
+		s.streak.visible = false
+		_world.add_child(s.streak)      # 带子的顶点直接是世界坐标，不跟着卡转
+		s.mr = _fx_mat(6, -2)
+		s.mr.set_shader_parameter("p0", 0.12)
+		s.rays = _fx_quad(s.mr, s)
+		s.rays.visible = false
+		_slots.append(s)
+		_set_form(s, _rand_id(_vis_tier()), false)
+	_fit_atlas()
+	_atlas_hot = 1.0
+
+
+## n 张卡各在哪、朝哪：[[位置, 朝向角] …]。单抽一张在主角正前方；多抽排在弧上（≤ 5 张一排，多了两排、上排多一张），都面朝结果镜头
+func _layout(n: int) -> Array:
+	var out: Array = []
+	if n <= 1:
+		var p := Vector3(0.0, 3.2, -2.2)
+		out.append([p, atan2(ONE_CAM.x - p.x, ONE_CAM.z - p.z)])
+		return out
+	var rows := 1 if n <= 5 else 2
+	var top_n := n if rows == 1 else int(ceil(float(n) / 2.0))
+	var step := 1.62 / ARC_R
+	for i in n:
+		var row := 0 if i < top_n else 1
+		var cnt := top_n if row == 0 else n - top_n
+		var col := i if row == 0 else i - top_n
+		var th := (float(col) - float(cnt - 1) * 0.5) * step
+		var y := 2.9
+		if rows == 2:
+			y = 4.97 if row == 0 else 2.75
+		var p := Vector3(sin(th) * ARC_R, y, -cos(th) * ARC_R)
+		out.append([p, atan2(-p.x, 4.8 - p.z)])
+	return out
+
+
+## 图集开多大：一格的像素高 ≈ 卡在结果画面里的像素高（略多一点，卡晃的时候不糊）
+func _fit_atlas() -> void:
+	if _slots.is_empty():
+		return
+	var sh := _shot_result()
+	var s0: Slot = _slots[0]
+	var d := _proj(sh[0], sh[1], float(sh[2]), s0.rest).z
+	var px_h := CARD_H / (2.0 * d * tan(deg_to_rad(float(sh[2])) * 0.5)) * float(_vp.size.y)
+	var k := clampf(px_h * (4.0 / 3.0) / CELL.y * (1.1 if lite else 1.3), 0.34, 1.7)
+	var lg := Vector2(_atlas.size_2d_override)
+	_atlas.size = Vector2i(maxi(int(roundf(lg.x * k)), 16), maxi(int(roundf(lg.y * k)), 16))
+	_atlas_hot = 0.6
+
+
+func clear_cards() -> void:
+	for s: Slot in _slots:
+		if is_instance_valid(s.face):
+			s.face.queue_free()
+		if is_instance_valid(s.streak):
+			s.streak.queue_free()
+		s.queue_free()
+	_slots.clear()
+	_faces_n = 0
+	_focus_j = -1
+	_focus_to = 0.0
+	_wash_to = 0.0
+
+
+func _vis_tier() -> int:
+	var x := _rng.randf() * 100.0
+	var acc := 0.0
+	for t in VIS_ODDS.size():
+		acc += float(VIS_ODDS[t])
+		if x < acc:
+			return t
+	return 0
+
+
+func _rand_id(tier: int) -> String:
+	var ids: Array = Defs.ids_by_tier(tier)
+	if ids.is_empty():
+		return ""
+	return str(ids[_rng.randi() % ids.size()])
+
+
+## 换成某个形态（final = 定下来的真身：按结果摆觉醒珠 / 加持章 / 未启的小锁）
+func _set_form(s: Slot, id: String, final: bool) -> void:
+	var face := s.face
+	if final:
+		var r := s.res
+		id = str(r["id"])
+		face.set("boosted", bool(r.get("boosted", false)))
+		face.set("sealed", not Defs.playable(id))
+		face.call("set_card", id, false)
+		var outcome := str(r["outcome"])
+		var aw0 := 0
+		if outcome == "awaken":
+			aw0 = int(r["aw"]) - 1
+		elif outcome == "copy" or outcome == "spare":
+			aw0 = 4
+		face.call("set_state", false, aw0, false, false, false)
+		s.form_tier = s.tier
+	else:
+		face.set("boosted", false)
+		face.set("sealed", false)
+		face.call("set_card", id, false)
+		face.call("set_state", false, 0, false, false, false)
+		s.form_tier = int(Defs.entry(id).get("tier", 0))
+	s.col = Defs.tier_col(s.form_tier)
+	if s.form_tier >= 4:
+		s.col = Color(1.0, 0.8, 0.32)
+	s.mb.set_shader_parameter("tint", _v3(s.col if s.form_tier > 0 else Color(0.78, 0.8, 0.86)))
+	s.me.albedo_color = s.col.darkened(0.45)
+	_atlas_hot = maxf(_atlas_hot, 0.5)
+
+
+## 觉醒的那颗珠点亮（揭晓之后）
+func light_pip(j: int) -> void:
+	if j < 0 or j >= _slots.size():
+		return
+	var s: Slot = _slots[j]
+	if str(s.res.get("outcome", "")) == "awaken":
+		s.face.call("set_state", false, int(s.res["aw"]), false, false, false)
+		_atlas_hot = maxf(_atlas_hot, 0.5)
+
+
+## 第 j 张从天上砸下来（delay 秒后出发，dur 秒落到自己的位置）
+func drop(j: int, delay := 0.0, dur := 0.95) -> void:
+	if j < 0 or j >= _slots.size():
+		return
+	var s: Slot = _slots[j]
+	s.mode = "wait"
+	s.t = -delay
+	s.dur = dur
+	s.b0 = OMEN_DIR.normalized() * 165.0 + Vector3(_rng.randf_range(-7.0, 7.0), _rng.randf_range(-4.0, 4.0), 0.0)
+	var side := signf(s.rest.x) if absf(s.rest.x) > 0.3 else (1.0 if _rng.randf() < 0.5 else -1.0)
+	s.b1 = s.rest + Vector3(side * _rng.randf_range(26.0, 50.0), _rng.randf_range(30.0, 50.0), -_rng.randf_range(26.0, 44.0))
+	s.trail.clear()
+	s.trail_k = 0.0
+	s.yaw = _rng.randf() * TAU
+	s.spin = 15.0
+
+
+func all_landed() -> bool:
+	for s: Slot in _slots:
+		if s.mode == "wait" or s.mode == "fall":
+			return false
+	return true
+
+
+## 这张转完这一圈就停：卡背朝人（真品阶的颜色），停稳了发 held
+func request_lock(j: int) -> void:
+	if j >= 0 and j < _slots.size():
+		(_slots[j] as Slot).lock_req = true
+
+
+## 下一次变形态指定变成哪一阶（「差一点」）
+func force_next(j: int, tier: int) -> void:
+	if j >= 0 and j < _slots.size():
+		(_slots[j] as Slot).force_tier = tier
+
+
+func set_spin(j: int, w: float) -> void:
+	if j >= 0 and j < _slots.size():
+		(_slots[j] as Slot).spin = w
+
+
+## 翻到正面（要先 held）
+func flip(j: int, dur := 0.5) -> void:
+	if j < 0 or j >= _slots.size():
+		return
+	var s: Slot = _slots[j]
+	s.mode = "flip"
+	s.t = 0.0
+	s.dur = dur
+	s.mid_done = false
+	s.shake = 0.0
+
+
+## 结果页点卡：转一圈
+func spin_card(j: int) -> void:
+	if j < 0 or j >= _slots.size():
+		return
+	var s: Slot = _slots[j]
+	if s.mode != "rest":
+		return
+	s.mode = "spin1"
+	s.t = 0.0
+	s.dur = 0.8
+	s.halo_k += 0.5
+
+
+## 憋劲时抖（0..1）
+func set_shake(j: int, v: float) -> void:
+	if j >= 0 and j < _slots.size():
+		(_slots[j] as Slot).shake = v
+
+
+## 整面化成金光（神阶憋劲：真身先不让看）
+func set_seal(j: int, v: float) -> void:
+	if j >= 0 and j < _slots.size():
+		(_slots[j] as Slot).seal = v
+
+
+## 页上的替身给的压扁 / 拉长 / 歪（小丑牌式的乱晃）
+func set_squash(j: int, zoom: Vector2, tilt: Vector2, roll: float) -> void:
+	if j >= 0 and j < _slots.size():
+		var s: Slot = _slots[j]
+		s.zoom = zoom
+		s.tilt = tilt
+		s.roll = roll
+
+
+func kick(j: int, halo := 1.0, pillar := 1.0, flash := 0.0, rays := 0.0) -> void:
+	if j < 0 or j >= _slots.size():
+		return
+	var s: Slot = _slots[j]
+	s.rays_k = maxf(s.rays_k, rays)
+	s.halo_k = maxf(s.halo_k, halo)
+	s.pillar_k = maxf(s.pillar_k, pillar)
+	s.flash = maxf(s.flash, flash)
+	if flash > 0.5 and is_instance_valid(s.face):
+		s.face.call("kick_glow", 1.2 + 0.3 * float(s.tier))      # 卡面自己的辉光也猛亮一下（2D 卡原来翻出来那一下）
+		_atlas_hot = maxf(_atlas_hot, 0.8)
+
+
+## 除了第 j 张，别的都压暗（j = −1：都亮回来）；成片上也把四周压一压
+func focus_on(j: int, k := 1.0) -> void:
+	_focus_j = j if j >= 0 else _focus_j
+	for s: Slot in _slots:
+		s.dim_to = k * 0.75 if (j >= 0 and s.j != j) else 0.0
+	_focus_to = k * 0.55 if j >= 0 else 0.0
+	_sk_to["dim_k"] = k * 0.55 if j >= 0 else 0.0
+	if j >= 0 and j < _slots.size():
+		_glow_at = Vector2((_slots[j] as Slot).rest.x, (_slots[j] as Slot).rest.z)
+
+
+## 直接摆成最后的样子（点了两下「直接看结果」）
+func finish() -> void:
+	for s: Slot in _slots:
+		s.visible = true
+		s.mode = "rest"
+		s.yaw = 0.0
+		s.drop = 0.0
+		s.drop_v = 0.0
+		s.position = s.rest
+		_set_form(s, "", true)
+		light_pip(s.j)
+		s.face.set("idle", true)
+		s.glitch = 0.0
+		s.flash = 0.0
+		s.seal = 0.0
+		s.shake = 0.0
+		s.dim = 0.0
+		s.dim_to = 0.0
+		s.zoom = Vector2.ONE
+		s.tilt = Vector2.ZERO
+		s.roll = 0.0
+		s.halo_to = float(HALO_REST[s.tier])
+		s.pillar_to = float(PILLAR_REST[s.tier])
+		s.streak.visible = false
+		s.trail_k = 0.0
+		s.rays_k = 0.0
+	_waves.clear()
+	_shatter = 0.0
+	_chroma = 0.0
+	_focus_to = 0.0
+	_focus = 0.0
+	_sk_to["dim_k"] = 0.0
+	charge_k = 0.0
+	beam_k = 0.0
+	for b: Dictionary in _bolts:
+		b["age"] = 9.0
+
+
+func _tick_slot(s: Slot, dt: float) -> void:
+	s.t += dt
+	var cam_p := _cam.global_position
+	match s.mode:
+		"wait":
+			if s.t >= 0.0:
+				s.mode = "fall"
+				s.t = 0.0
+				s.visible = true
+				s.last_pos = s.b0
+				s.trail.clear()
+				s.trail_k = 1.0
+				s.halo_k = 1.4
+			else:
+				return
+		"fall":
+			var u := clampf(s.t / s.dur, 0.0, 1.0)
+			var e := pow(u, 2.3)
+			var p := s.b0.lerp(s.b1, e).lerp(s.b1.lerp(s.rest, e), e)
+			var vel := (p - s.last_pos) / maxf(dt, 0.001)
+			s.last_pos = p
+			s.global_position = p
+			s.yaw += 24.0 * dt
+			var sp := vel.length()
+			s.trail.append(p)
+			if s.trail.size() > (12 if lite else 18):
+				s.trail.pop_front()
+			if sp > 0.5:
+				var back := -vel / sp
+				for i in (1 if lite else 2):
+					emit(p + back * _rng.randf_range(0.0, minf(sp * 0.03, 8.0)), Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)) * 1.5,
+							_rng.randf_range(0.4, 0.9), Color(s.col.lerp(Color.WHITE, 0.4), 0.9), _rng.randf_range(0.14, 0.34) * (0.5 + 1.5 * (1.0 - u)), i % 2)
+			if u >= 1.0:
+				s.mode = "morph"
+				s.t = 0.0
+				s.position = s.rest
+				s.drop = -0.2
+				s.drop_v = -9.0
+				s.flash = 0.7
+				s.halo_k = 1.6
+				s.pillar_k = 1.2
+				s.halo_to = 0.34
+				s.pillar_to = 0.16
+				ripple(Vector2(s.rest.x, s.rest.z), 1.0)
+				burst3d(Vector3(s.rest.x, 0.1, s.rest.z), Color(0.8, 0.88, 1.0), 10 if lite else 18, 5.0, 0.16, 0, 9.0, Vector3(0.0, 4.5, 0.0))
+				burst3d(s.rest, s.col.lerp(Color.WHITE, 0.4), 6 if lite else 12, 4.0, 0.2, 1, 2.0)
+				_cam_shake = maxf(_cam_shake, 0.3)
+				landed.emit(s.j)
+		"morph":
+			var y_old := s.yaw
+			s.yaw += s.spin * dt
+			if floorf((s.yaw - PI * 0.5) / TAU) != floorf((y_old - PI * 0.5) / TAU):
+				# 正面刚转过去（卡背朝人了）：换形态——卡背先透出它的品阶色，再转半圈正面才露出来
+				if s.lock_req:
+					_set_form(s, "", true)
+					s.mode = "brake"
+					s.t = 0.0
+					s.y0 = s.yaw
+					s.y1 = floorf((s.yaw - PI * 0.5) / TAU) * TAU + PI
+					if s.y1 < s.yaw:
+						s.y1 = s.yaw
+					s.dur = clampf(3.0 * (s.y1 - s.y0) / maxf(s.spin, 1.0), 0.16, 0.5)
+					s.halo_to = 0.5 + 0.2 * float(s.tier)
+				else:
+					var ft := s.force_tier if s.force_tier >= 0 else _vis_tier()
+					s.force_tier = -1
+					_set_form(s, _rand_id(ft), false)
+					s.forms += 1
+					s.glitch = 0.7
+					s.halo_k = maxf(s.halo_k, 0.5 + 0.22 * float(ft))
+					if ft >= 3:
+						sky_hint(ft)
+						burst3d(s.rest, s.col.lerp(Color.WHITE, 0.3), 4, 3.0, 0.14, 1, 1.0)
+					ticked.emit(s.j, ft)
+		"brake":
+			var u2 := clampf(s.t / s.dur, 0.0, 1.0)
+			s.yaw = lerpf(s.y0, s.y1, 1.0 - pow(1.0 - u2, 3.0))
+			if u2 >= 1.0:
+				s.yaw = PI
+				s.mode = "hold"
+				s.t = 0.0
+				held.emit(s.j)
+		"hold":
+			s.yaw = PI + sin(s.t * 33.0) * 0.07 * s.shake
+			s.roll = sin(s.t * 41.0 + 1.0) * 0.05 * s.shake
+		"flip":
+			var u3 := clampf(s.t / s.dur, 0.0, 1.0)
+			var e3 := 0.5 - 0.5 * cos(u3 * PI)
+			s.yaw = PI + PI * e3
+			s.roll = 0.0
+			if not s.mid_done and e3 >= 0.5:
+				s.mid_done = true
+				flip_mid.emit(s.j)
+			if u3 >= 1.0:
+				s.yaw = 0.0
+				s.mode = "rest"
+				s.t = 0.0
+				s.face.set("idle", true)
+				s.halo_to = float(HALO_REST[s.tier])
+				s.pillar_to = float(PILLAR_REST[s.tier])
+				flipped.emit(s.j)
+		"spin1":
+			var u4 := clampf(s.t / s.dur, 0.0, 1.0)
+			s.yaw = TAU * _ease(u4)
+			if u4 >= 1.0:
+				s.yaw = 0.0
+				s.mode = "rest"
+				s.t = 0.0
+		"rest":
+			s.yaw = sin(_T * 0.7 + s.ph) * 0.07
+			# 高阶的卡周围一直往上飘光点
+			if s.tier >= 3:
+				s.mote_t -= dt
+				if s.mote_t <= 0.0:
+					s.mote_t = (0.3 if s.tier >= 4 else 0.5) * (1.8 if lite else 1.0)
+					emit(s.rest + Vector3(_rng.randf_range(-0.8, 0.8), _rng.randf_range(-1.0, 0.6), _rng.randf_range(-0.2, 0.2)), Vector3(0.0, _rng.randf_range(0.4, 0.9), 0.0),
+							_rng.randf_range(1.2, 2.2), Color(s.col.lerp(Color.WHITE, 0.4), 0.8), _rng.randf_range(0.08, 0.16), 1)
+	# 流星尾：落着的时候跟着走，落定后很快淡掉
+	if s.trail_k > 0.0:
+		if s.mode != "fall":
+			s.trail_k = maxf(s.trail_k - dt * 3.5, 0.0)
+		_build_trail(s, cam_p)
+	if s.mode != "fall":
+		# 落下来那一下往水面一沉再弹回来；平时轻轻浮
+		s.drop_v += (-s.drop * 120.0 - s.drop_v * 11.0) * dt
+		s.drop += s.drop_v * dt
+		var bob := sin(_T * 1.3 + s.ph) * 0.06
+		var jit := Vector3.ZERO
+		if s.shake > 0.0 and s.mode == "hold":
+			var a := s.shake * s.shake * 0.05
+			jit = Vector3(_rng.randf_range(-a, a), _rng.randf_range(-a, a), 0.0)
+		s.position = s.rest + Vector3(0.0, s.drop + bob, 0.0) + jit
+	s.spinner.rotation = Vector3(s.tilt.y, s.yaw + s.tilt.x, s.roll)
+	var fs := 1.0 if s.mode != "fall" else lerpf(0.4, 1.0, clampf(s.t / s.dur, 0.0, 1.0))
+	s.spinner.scale = Vector3(s.zoom.x * fs, s.zoom.y * fs, fs)
+	s.glitch = maxf(s.glitch - dt * 7.0, 0.0)
+	s.flash = maxf(s.flash - dt * 2.8, 0.0)
+	s.dim = lerpf(s.dim, s.dim_to, 1.0 - exp(-6.0 * dt))
+	s.halo_k = lerpf(s.halo_k, s.halo_to, 1.0 - exp(-3.2 * dt))
+	s.pillar_k = lerpf(s.pillar_k, s.pillar_to, 1.0 - exp(-2.4 * dt))
+	for m: ShaderMaterial in [s.mf, s.mb]:
+		m.set_shader_parameter("glitch", s.glitch)
+		m.set_shader_parameter("flash", s.flash)
+		m.set_shader_parameter("flash_col", _v3(s.col.lerp(Color.WHITE, 0.7)))
+		m.set_shader_parameter("dim", s.dim)
+		m.set_shader_parameter("t", _T)
+	s.mf.set_shader_parameter("seal", s.seal)
+	s.mf.set_shader_parameter("seed", floorf(_T * 24.0) * 0.137 + float(s.j))
+	# 晕（跟着镜头摆正、垫在卡后面一点）和冲天的光柱（绕竖轴朝着镜头）
+	var gp := s.global_position
+	var away := (gp - cam_p).normalized()
+	var hk := s.halo_k * (1.0 - s.dim * 0.8)
+	s.halo.visible = hk > 0.01
+	if s.halo.visible:
+		var hs := 3.4 * (0.85 + 0.25 * minf(hk, 1.6))
+		s.halo.global_transform = Transform3D(_cam.global_basis.orthonormalized() * Basis.from_scale(Vector3(hs, hs * 1.25, 1.0)), gp + away * 0.3)
+		s.mh.set_shader_parameter("col", _v3(s.col.lerp(Color.WHITE, 0.2)))
+		s.mh.set_shader_parameter("k", hk * 0.85)
+	# 揭晓那一下卡背后的一圈放射光（很快退）
+	s.rays_k = maxf(s.rays_k - dt * (0.9 + s.rays_k * 0.9), 0.0)
+	s.rays.visible = s.rays_k > 0.01
+	if s.rays.visible:
+		var rs := 6.0 + 2.2 * float(s.tier)
+		s.rays.global_transform = Transform3D(_cam.global_basis.orthonormalized() * Basis.from_scale(Vector3(rs, rs, 1.0)), gp + away * 0.4)
+		s.mr.set_shader_parameter("col", _v3(s.col.lerp(Color.WHITE, 0.25)))
+		s.mr.set_shader_parameter("k", minf(s.rays_k, 1.6) * 0.9)
+		s.mr.set_shader_parameter("t", _T)
+	var pk := s.pillar_k * (1.0 - s.dim * 0.8)
+	s.pillar.visible = pk > 0.01 and s.mode != "fall"
+	if s.pillar.visible:
+		s.pillar.global_transform = Transform3D(Basis(Vector3.UP, atan2(cam_p.x - gp.x, cam_p.z - gp.z)) * Basis.from_scale(Vector3(1.5 + 0.5 * minf(pk, 2.0), 90.0, 1.0)),
+				Vector3(s.rest.x, 45.0, s.rest.z) + away * 0.5)
+		s.mp.set_shader_parameter("col", _v3(s.col.lerp(Color.WHITE, 0.25)))
+		s.mp.set_shader_parameter("k", pk)
+		s.mp.set_shader_parameter("t", _T)
+
+
+## 流星尾：沿着这一路走过的点拉一条带子（宽的那头在卡上、越往后越细越淡），每帧朝着镜头重搭
+func _build_trail(s: Slot, cam_p: Vector3) -> void:
+	var im: ImmediateMesh = s.streak.mesh
+	im.clear_surfaces()
+	var n := s.trail.size()
+	s.streak.visible = n >= 2 and s.trail_k > 0.01
+	if not s.streak.visible:
+		return
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in n:
+		var p: Vector3 = s.trail[i]
+		var dir: Vector3 = ((s.trail[mini(i + 1, n - 1)] as Vector3) - (s.trail[maxi(i - 1, 0)] as Vector3)).normalized()
+		var v := float(i) / float(n - 1)
+		var d := maxf(p.distance_to(cam_p), 1.0)
+		var side := dir.cross(cam_p - p).normalized() * (0.2 + 0.006 * d) * (0.25 + 0.75 * v)      # 远处也看得见：宽度跟着距离放一点
+		im.surface_set_uv(Vector2(0.0, v))
+		im.surface_add_vertex(p - side)
+		im.surface_set_uv(Vector2(1.0, v))
+		im.surface_add_vertex(p + side)
+	im.surface_end()
+	s.ms.set_shader_parameter("k", 1.4 * s.trail_k)
+	s.ms.set_shader_parameter("col", _v3(s.col.lerp(Color.WHITE, 0.45)))
+
+
+func _tick_atlas(dt: float) -> void:
+	_atlas_hot = maxf(_atlas_hot - dt, 0.0)
+	if _slots.is_empty():
+		_atlas.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	if not lite:
+		_atlas.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		return
+	# 手机档：卡面的小视口隔帧画（正在变形态时两帧一次，静下来三帧一次）
+	if _frame % (2 if _atlas_hot > 0.0 else 3) == 0:
+		_atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+# ====================================================================
+# 光：雷 / 粒子 / 空间波动
+# ====================================================================
+
+## 一道雷，从 a 劈到 b（折线带子，朝着这一刻的镜头）
+func bolt(a: Vector3, b: Vector3, col: Color, life := 0.28, w := 0.4) -> void:
+	var slot: Dictionary = _bolts[0]
+	for bd: Dictionary in _bolts:
+		if float(bd["age"]) >= float(bd["life"]):
+			slot = bd
+			break
+		if float(bd["age"]) > float(slot["age"]):
+			slot = bd
+	var pts: Array = [a, b]
+	var amp := a.distance_to(b) * 0.13
+	for _lv in (4 if lite else 5):
+		var nx: Array = []
+		for i in pts.size() - 1:
+			var p: Vector3 = pts[i]
+			var q: Vector3 = pts[i + 1]
+			nx.append(p)
+			nx.append((p + q) * 0.5 + Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-0.6, 0.6), _rng.randf_range(-1.0, 1.0)) * amp)
+		nx.append(pts[pts.size() - 1])
+		pts = nx
+		amp *= 0.52
+	var im: ImmediateMesh = (slot["mi"] as MeshInstance3D).mesh
+	im.clear_surfaces()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var cp := _cam.global_position
+	for i in pts.size():
+		var p: Vector3 = pts[i]
+		var dir: Vector3 = ((pts[mini(i + 1, pts.size() - 1)] as Vector3) - (pts[maxi(i - 1, 0)] as Vector3)).normalized()
+		var side := dir.cross(cp - p).normalized() * w * (0.5 + 0.5 * (1.0 - float(i) / float(pts.size())))
+		im.surface_set_uv(Vector2(0.0, float(i) / float(pts.size())))
+		im.surface_add_vertex(p - side)
+		im.surface_set_uv(Vector2(1.0, float(i) / float(pts.size())))
+		im.surface_add_vertex(p + side)
+	im.surface_end()
+	slot["age"] = 0.0
+	slot["life"] = life
+	slot["col"] = col
+	(slot["mi"] as MeshInstance3D).visible = true
+
+
+## 天上劈一道雷到第 j 张卡上
+func bolt_to(j: int, col: Color) -> void:
+	if j < 0 or j >= _slots.size():
+		return
+	var s: Slot = _slots[j]
+	bolt(OMEN_DIR.normalized() * 150.0 + Vector3(_rng.randf_range(-12.0, 12.0), 0.0, 0.0), s.rest + Vector3(0.0, CARD_H * 0.5, 0.0), col, 0.3, 0.42)
+	_bolt_k = 1.0
+
+
+func _tick_bolts(dt: float) -> void:
+	for bd: Dictionary in _bolts:
+		var mi: MeshInstance3D = bd["mi"]
+		if not mi.visible:
+			continue
+		bd["age"] = float(bd["age"]) + dt
+		var u := float(bd["age"]) / maxf(float(bd["life"]), 0.001)
+		if u >= 1.0:
+			mi.visible = false
+			continue
+		var mat: ShaderMaterial = bd["mat"]
+		mat.set_shader_parameter("col", _v3(bd["col"]))
+		mat.set_shader_parameter("k", (1.0 - u * u) * (0.55 + 0.45 * _rng.randf()) * 1.6)
+
+
+## 放一颗粒子。kind 0 柔光点 / 1 四角星；grav 往下拽多少；drag 每秒减速多少
+func emit(pos: Vector3, vel: Vector3, life: float, col: Color, sz: float, kind := 0, grav := 0.0, drag := 1.2) -> int:
+	var i := _pn
+	if i >= _pmax:
+		i = _rng.randi() % _pmax
+	else:
+		_pn += 1
+	_pp[i] = pos
+	_pv[i] = vel
+	_pl[i] = life
+	_pml[i] = life
+	_pc[i] = col
+	_ps[i] = sz
+	_pk[i] = float(kind)
+	_pg[i] = grav
+	_pd[i] = drag
+	_pf[i] = 0.0
+	return i
+
+
+## 一把往外迸的光点（up = 另加的初速，水花用）
+func burst3d(pos: Vector3, col: Color, n := 16, sp := 4.0, sz := 0.16, kind := 0, grav := 3.0, up := Vector3.ZERO) -> void:
+	for i in n:
+		var d := Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)).normalized()
+		emit(pos + d * 0.1, d * sp * _rng.randf_range(0.3, 1.0) + up * _rng.randf_range(0.5, 1.0), _rng.randf_range(0.5, 1.1), Color(col.lerp(Color.WHITE, _rng.randf() * 0.4), 1.0),
+				sz * _rng.randf_range(0.6, 1.4), kind, grav)
+
+
+## 一把光点从四周往 pos 汇聚（憋劲）
+func converge3d(pos: Vector3, col: Color, n := 6, radius := 5.0) -> void:
+	for i in n:
+		var d := Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-0.6, 1.0), _rng.randf_range(-1.0, 1.0)).normalized()
+		var k := emit(pos + d * radius * _rng.randf_range(0.6, 1.1), d.cross(Vector3.UP) * 2.0, 0.9, Color(col.lerp(Color.WHITE, _rng.randf() * 0.4), 1.0), _rng.randf_range(0.1, 0.2), i % 2, 0.0, 0.0)
+		_pt[k] = pos
+		_pf[k] = 1.0
+
+
+func _spawn_mote(age_frac := 0.0) -> void:
+	var life := _rng.randf_range(5.0, 9.0)
+	var k := emit(Vector3(_rng.randf_range(-11.0, 11.0), _rng.randf_range(0.1, 5.5), _rng.randf_range(-13.0, 5.0)), Vector3(_rng.randf_range(-0.08, 0.08), _rng.randf_range(0.08, 0.3), 0.0),
+			life, Color(0.72, 0.8, 1.0, 0.55), _rng.randf_range(0.05, 0.11), 1 if _rng.randf() < 0.4 else 0, 0.0, 0.0)
+	_pl[k] = life * (1.0 - age_frac)
+
+
+func _tick_motes(dt: float) -> void:
+	_mote_acc += dt * (3.0 if lite else 5.5) * (1.0 + 2.5 * charge_k + float(placed_n) * 0.08)
+	while _mote_acc >= 1.0:
+		_mote_acc -= 1.0
+		if _pn < _pmax - 60:
+			_spawn_mote()
+	# 蓄力：光点顺着光柱往上卷
+	if charge_k > 0.05 and _rng.randf() < 0.6:
+		var a := _rng.randf() * TAU
+		var r := _rng.randf_range(0.4, 2.6) * (1.0 - 0.5 * charge_k)
+		emit(Vector3(cos(a) * r, _rng.randf_range(0.0, 1.0), sin(a) * r), Vector3(-sin(a) * 2.0, 6.0 + 10.0 * charge_k, cos(a) * 2.0), 0.9,
+				Color(Color(0.8, 0.88, 1.0).lerp(KEY_COL["guhun"], boost * 0.6), 0.9), _rng.randf_range(0.08, 0.18), 1, -2.0, 0.2)
+
+
+func _tick_parts(dt: float) -> void:
+	var i := _pn - 1
+	while i >= 0:
+		var life := _pl[i] - dt
+		if life <= 0.0:
+			_pn -= 1
+			if i != _pn:
+				_pp[i] = _pp[_pn]
+				_pv[i] = _pv[_pn]
+				_pl[i] = _pl[_pn]
+				_pml[i] = _pml[_pn]
+				_pc[i] = _pc[_pn]
+				_ps[i] = _ps[_pn]
+				_pk[i] = _pk[_pn]
+				_pg[i] = _pg[_pn]
+				_pd[i] = _pd[_pn]
+				_pt[i] = _pt[_pn]
+				_pf[i] = _pf[_pn]
+			i -= 1
+			continue
+		_pl[i] = life
+		var v := _pv[i]
+		if _pf[i] > 0.5:
+			var to := _pt[i] - _pp[i]
+			var d := to.length()
+			if d < 0.25:
+				_pl[i] = 0.0
+			else:
+				v = v.lerp(to / d * (4.0 + 14.0 / maxf(d, 0.5)), 1.0 - exp(-5.0 * dt))
+		else:
+			v *= exp(-_pd[i] * dt)
+			v.y -= _pg[i] * dt
+		_pv[i] = v
+		_pp[i] += v * dt
+		i -= 1
+	var buf := _pbuf
+	for k in _pn:
+		var o := k * 20
+		var p := _pp[k]
+		var u := _pl[k] / maxf(_pml[k], 0.001)
+		var c := _pc[k]
+		var fade := minf((1.0 - u) * 8.0, 1.0) * minf(u * 2.5, 1.0)
+		if _pk[k] > 0.5:
+			fade *= 0.6 + 0.4 * sin(_T * 9.0 + float(k) * 1.7)
+		buf[o] = 1.0
+		buf[o + 1] = 0.0
+		buf[o + 2] = 0.0
+		buf[o + 3] = p.x
+		buf[o + 4] = 0.0
+		buf[o + 5] = 1.0
+		buf[o + 6] = 0.0
+		buf[o + 7] = p.y
+		buf[o + 8] = 0.0
+		buf[o + 9] = 0.0
+		buf[o + 10] = 1.0
+		buf[o + 11] = p.z
+		buf[o + 12] = c.r
+		buf[o + 13] = c.g
+		buf[o + 14] = c.b
+		buf[o + 15] = c.a * fade
+		buf[o + 16] = _ps[k] * (0.6 + 0.4 * u)
+		buf[o + 17] = float(k) * 0.7
+		buf[o + 18] = _pk[k]
+		buf[o + 19] = 0.0
+	_mm.buffer = buf
+	_mm.visible_instance_count = _pn
+
+
+## 空间波动：从世界里一点（在画面上的位置）推开一圈折射波。strength = 挪多少（画面高的比例），max_r = 推到多大
+func shock_at(w: Vector3, strength := 0.02, life := 0.7, max_r := 0.75) -> void:
+	var wv := [_uv_of(w), 0.0, life, strength, max_r]
+	if _waves.size() >= 4:
+		_waves.pop_front()
+	_waves.append(wv)
+
+
+## 空间碎裂：那一点四周的画面裂成一片片（半秒收）
+func shatter_at(w: Vector3, col := Color(1.0, 0.9, 0.6)) -> void:
+	_shatter = 1.0
+	_pm.set_shader_parameter("shatter_c", _uv_of(w))
+	_pm.set_shader_parameter("shatter_seed", _rng.randf())
+	_pm.set_shader_parameter("shatter_col", col)
+
+
+func chroma(v: float) -> void:
+	_chroma = maxf(_chroma, v)
+
+
+## 整个画面染一点品阶色（k = 0 收掉）
+func wash(col: Color, k: float) -> void:
+	if k > 0.0:
+		_wash = col
+	_wash_to = k
+
+
+func _tick_present(dt: float) -> void:
+	for i in range(_waves.size() - 1, -1, -1):
+		var wv: Array = _waves[i]
+		wv[1] = float(wv[1]) + dt
+		if float(wv[1]) >= float(wv[2]):
+			_waves.remove_at(i)
+	for i in 4:
+		var v := Vector4.ZERO
+		if i < _waves.size():
+			var wv: Array = _waves[i]
+			var u := float(wv[1]) / float(wv[2])
+			var c: Vector2 = wv[0]
+			v = Vector4(c.x, c.y, float(wv[4]) * (1.0 - pow(1.0 - u, 2.2)), float(wv[3]) * pow(1.0 - u, 1.4))
+		_pm.set_shader_parameter("wave%d" % i, v)
+	_shatter = maxf(_shatter - dt * 1.9, 0.0)
+	_chroma = maxf(_chroma - dt * 0.05, 0.0)
+	_focus = lerpf(_focus, _focus_to, 1.0 - exp(-5.0 * dt))
+	_wash_k = lerpf(_wash_k, _wash_to, 1.0 - exp(-3.0 * dt))
+	_pm.set_shader_parameter("shatter_k", _shatter * _shatter)
+	_pm.set_shader_parameter("chroma", _chroma)
+	_pm.set_shader_parameter("focus_k", _focus)
+	if _focus_j >= 0 and _focus_j < _slots.size():
+		_pm.set_shader_parameter("focus_c", _uv_of((_slots[_focus_j] as Slot).rest))
+	_pm.set_shader_parameter("wash", _wash)
+	_pm.set_shader_parameter("wash_k", _wash_k)

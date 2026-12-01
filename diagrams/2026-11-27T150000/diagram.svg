@@ -1,0 +1,229 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2860" height="2710" viewBox="0 0 2860 2710">
+<text x="24" y="62" font-family="Noto Sans SC" font-size="58" font-weight="bold" fill="#203746" text-anchor="start">修仙 · 玩法全景</text>
+<text x="24" y="112" font-family="Noto Sans SC" font-size="30" font-weight="normal" fill="#59707c" text-anchor="start">沿原脑图补全：飞行探索 → 战斗搜集 → 风险撤离 → 永久成长</text>
+<rect x="2305" y="20" width="200" height="48" rx="24" fill="#e5f3ef" stroke="none" stroke-width="2"/>
+<text x="2405.0" y="53" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#137d79" text-anchor="middle">当前实现</text>
+<rect x="2525" y="20" width="200" height="48" rx="24" fill="#fbf0db" stroke="none" stroke-width="2"/>
+<text x="2625.0" y="53" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#ad7523" text-anchor="middle">原图规划</text>
+<text x="2305" y="107" font-family="Noto Sans SC" font-size="25" font-weight="normal" fill="#59707c" text-anchor="start">2026.11.27 · 以当前源码核对</text>
+<circle cx="46" cy="173" r="22" fill="#137d79"/>
+<text x="46" y="183" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">◎</text>
+<text x="84" y="185" font-family="Noto Sans SC" font-size="36" font-weight="bold" fill="#137d79" text-anchor="start">核心循环：把一趟历练变成下一次突破</text>
+<line x1="24" y1="209" x2="2824" y2="209" stroke="#137d79" stroke-width="2"/>
+<rect x="24" y="245" width="390" height="105" rx="22" fill="#edf6f3" stroke="#137d79" stroke-width="2"/>
+<text x="219.0" y="287" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#137d79" text-anchor="middle">主城整备</text>
+<text x="219.0" y="325" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">选英雄 · 法宝 · 丹符 · 储物戒</text>
+<rect x="484" y="245" width="390" height="105" rx="22" fill="#edf6f3" stroke="#137d79" stroke-width="2"/>
+<text x="679.0" y="287" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#137d79" text-anchor="middle">选择星球</text>
+<text x="679.0" y="325" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">升空飞行 → 空间跳跃</text>
+<rect x="944" y="245" width="390" height="105" rx="22" fill="#edf6f3" stroke="#137d79" stroke-width="2"/>
+<text x="1139.0" y="287" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#137d79" text-anchor="middle">历练探索</text>
+<text x="1139.0" y="325" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">神识探查 · 搜点 · 怪物与首领</text>
+<rect x="1404" y="245" width="390" height="105" rx="22" fill="#edf6f3" stroke="#137d79" stroke-width="2"/>
+<text x="1599.0" y="287" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#137d79" text-anchor="middle">搜集战利品</text>
+<text x="1599.0" y="325" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">心得 · 丹药 · 法宝 · 传承材料</text>
+<polyline points="414,297 474,297" fill="none" stroke="#137d79" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="474,297 462,290 462,304" fill="#137d79"/>
+<polyline points="874,297 934,297" fill="none" stroke="#137d79" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="934,297 922,290 922,304" fill="#137d79"/>
+<polyline points="1334,297 1394,297" fill="none" stroke="#137d79" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="1394,297 1382,290 1382,304" fill="#137d79"/>
+<polyline points="1794,297 1860,297" fill="none" stroke="#137d79" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="1860,297 1848,290 1848,304" fill="#137d79"/>
+<polygon points="1995,228 2130,297 1995,366 1860,297" fill="#e4f0ed" stroke="#137d79" stroke-width="3"/>
+<text x="1995" y="291" font-family="Noto Sans SC" font-size="29" font-weight="bold" fill="#137d79" text-anchor="middle">继续深入？</text>
+<text x="1995" y="327" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">收益 × 风险</text>
+<polyline points="1995,228 1995,205 1139,205 1139,245" fill="none" stroke="#137d79" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="1139,245 1132,233 1146,233" fill="#137d79"/>
+<text x="1705" y="194" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#137d79" text-anchor="start">继续冒险</text>
+<polyline points="2130,297 2200,297" fill="none" stroke="#137d79" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="2200,297 2188,290 2188,304" fill="#137d79"/>
+<rect x="2200" y="245" width="590" height="105" rx="22" fill="#edf6f3" stroke="#137d79" stroke-width="2"/>
+<text x="2495.0" y="287" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#137d79" text-anchor="middle">寻找可用撤离点</text>
+<text x="2495.0" y="325" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">完成读条 · 每人历练限时 20 分钟</text>
+<rect x="24" y="425" width="590" height="105" rx="22" fill="#edf2fb" stroke="#3266af" stroke-width="2"/>
+<text x="319.0" y="467" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#3266af" text-anchor="middle">主城养成与突破</text>
+<text x="319.0" y="505" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">服丹／打坐 · 炼丹／坊市 · 传承／灵田</text>
+<rect x="684" y="425" width="800" height="105" rx="22" fill="#edf6f3" stroke="#137d79" stroke-width="2"/>
+<text x="1084.0" y="467" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#137d79" text-anchor="middle">成功结算</text>
+<text x="1084.0" y="505" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">背包入仓 · 心得转修为 · 法宝与传承收益带回</text>
+<rect x="1584" y="425" width="1206" height="105" rx="22" fill="#fcf0ec" stroke="#b75a50" stroke-width="2"/>
+<text x="2187.0" y="467" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#b75a50" text-anchor="middle">失败结算</text>
+<text x="2187.0" y="505" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">丢失普通背包、佩戴法宝、本局心得；储物戒和已存修为保留</text>
+<polyline points="2495,350 2495,389 1084,389 1084,425" fill="none" stroke="#137d79" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="1084,425 1077,413 1091,413" fill="#137d79"/>
+<text x="2080" y="375" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#137d79" text-anchor="start">准备撤离</text>
+<text x="2420" y="381" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#137d79" text-anchor="start">撤离成功</text>
+<polyline points="1599,350 1599,399 2187,399 2187,425" fill="none" stroke="#b75a50" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="2187,425 2180,413 2194,413" fill="#b75a50"/>
+<text x="1618" y="391" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#b75a50" text-anchor="start">陨落／困死</text>
+<polyline points="684,477 614,477" fill="none" stroke="#3266af" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="614,477 626,470 626,484" fill="#3266af"/>
+<polyline points="319,425 319,388 219,388 219,350" fill="none" stroke="#3266af" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="219,350 212,362 226,362" fill="#3266af"/>
+<polyline points="2187,530 2187,575 319,575 319,530" fill="none" stroke="#3266af" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="319,530 312,542 326,542" fill="#3266af"/>
+<text x="874" y="566" font-family="Noto Sans SC" font-size="25" font-weight="normal" fill="#59707c" text-anchor="start">失败仍保留传承熟练；传承材料／碎片按规则保留部分</text>
+<circle cx="46" cy="653" r="22" fill="#3266af"/>
+<text x="46" y="663" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">1</text>
+<text x="84" y="665" font-family="Noto Sans SC" font-size="36" font-weight="bold" fill="#3266af" text-anchor="start">境界修炼与突破</text>
+<line x1="24" y1="689" x2="904" y2="689" stroke="#3266af" stroke-width="2"/>
+<circle cx="1006" cy="653" r="22" fill="#137d79"/>
+<text x="1006" y="663" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">2</text>
+<text x="1044" y="665" font-family="Noto Sans SC" font-size="36" font-weight="bold" fill="#137d79" text-anchor="start">星球、探索与战斗</text>
+<line x1="984" y1="689" x2="1864" y2="689" stroke="#137d79" stroke-width="2"/>
+<circle cx="1966" cy="653" r="22" fill="#7551aa"/>
+<text x="1966" y="663" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">3</text>
+<text x="2004" y="665" font-family="Noto Sans SC" font-size="36" font-weight="bold" fill="#7551aa" text-anchor="start">上古传承：第二条成长线</text>
+<line x1="1944" y1="689" x2="2824" y2="689" stroke="#7551aa" stroke-width="2"/>
+<rect x="24" y="710" width="185" height="48" rx="24" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="116.5" y="743" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#3266af" text-anchor="middle">炼气</text>
+<polyline points="209,734 239,734" fill="none" stroke="#3266af" stroke-width="2" stroke-linejoin="round"/>
+<polygon points="239,734 227,727 227,741" fill="#3266af"/>
+<rect x="244" y="710" width="185" height="48" rx="24" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="336.5" y="743" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#3266af" text-anchor="middle">筑基</text>
+<polyline points="429,734 459,734" fill="none" stroke="#3266af" stroke-width="2" stroke-linejoin="round"/>
+<polygon points="459,734 447,727 447,741" fill="#3266af"/>
+<rect x="464" y="710" width="185" height="48" rx="24" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="556.5" y="743" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#3266af" text-anchor="middle">结丹</text>
+<polyline points="649,734 679,734" fill="none" stroke="#3266af" stroke-width="2" stroke-linejoin="round"/>
+<polygon points="679,734 667,727 667,741" fill="#3266af"/>
+<rect x="684" y="710" width="185" height="48" rx="24" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="776.5" y="743" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#3266af" text-anchor="middle">元婴</text>
+<rect x="24" y="798" width="185" height="48" rx="24" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="116.5" y="831" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#3266af" text-anchor="middle">化神</text>
+<polyline points="209,822 239,822" fill="none" stroke="#3266af" stroke-width="2" stroke-linejoin="round"/>
+<polygon points="239,822 227,815 227,829" fill="#3266af"/>
+<rect x="244" y="798" width="185" height="48" rx="24" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="336.5" y="831" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#3266af" text-anchor="middle">炼虚</text>
+<polyline points="429,822 459,822" fill="none" stroke="#3266af" stroke-width="2" stroke-linejoin="round"/>
+<polygon points="459,822 447,815 447,829" fill="#3266af"/>
+<rect x="464" y="798" width="185" height="48" rx="24" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="556.5" y="831" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#3266af" text-anchor="middle">合体</text>
+<polyline points="649,822 679,822" fill="none" stroke="#3266af" stroke-width="2" stroke-linejoin="round"/>
+<polygon points="679,822 667,815 667,829" fill="#3266af"/>
+<rect x="684" y="798" width="185" height="48" rx="24" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="776.5" y="831" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#3266af" text-anchor="middle">大乘</text>
+<polyline points="776,758 776,786 116,786 116,798" fill="none" stroke="#3266af" stroke-width="2" stroke-linejoin="round"/>
+<polygon points="116,798 109,786 123,786" fill="#3266af"/>
+<text x="24" y="930" font-family="Noto Sans SC" font-size="30" font-weight="bold" fill="#3266af" text-anchor="start">修为来源</text>
+<text x="24" y="977" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">服用本境修为丹 → 直接增长并保存</text>
+<text x="24" y="1019" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">主城打坐／离线闭关 → 积累修为</text>
+<text x="24" y="1061" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">历练杀怪 → 攒心得 → 成功撤离才转修为</text>
+<rect x="24" y="1100" width="880" height="184" rx="18" fill="#edf2fb" stroke="none" stroke-width="2"/>
+<text x="48" y="1141" font-family="Noto Sans SC" font-size="29" font-weight="bold" fill="#3266af" text-anchor="start">到瓶颈 + 对应破境丹 + 布阵灵石</text>
+<polyline points="460,1162 460,1198" fill="none" stroke="#3266af" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="460,1198 453,1186 467,1186" fill="#3266af"/>
+<text x="460" y="1234" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#3266af" text-anchor="middle">抵挡雷劫 → 成功突破</text>
+<text x="48" y="1268" font-family="Noto Sans SC" font-size="25" font-weight="normal" fill="#59707c" text-anchor="start">主城或历练中可渡劫；完美抵挡有修为奖励</text>
+<text x="24" y="1335" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">成功：消耗破境丹、升境界、结转溢出修为</text>
+<text x="24" y="1379" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">失败：扣部分修为，丹保留，布阵灵石不退</text>
+<text x="24" y="1423" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">成长反馈：战力、遁速、神识、星球和灵田</text>
+<text x="24" y="1467" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">大乘后继续成长；闭关不自动突破，溢出修为有限结转</text>
+<circle cx="1020" cy="750" r="26" fill="#137d79"/>
+<ellipse cx="1020" cy="750" rx="42" ry="11" fill="none" stroke="#137d79" stroke-width="2"/>
+<text x="1085" y="742" font-family="Noto Sans SC" font-size="30" font-weight="bold" fill="#137d79" text-anchor="start">木兰草原</text>
+<text x="1085" y="782" font-family="Noto Sans SC" font-size="26" font-weight="normal" fill="#59707c" text-anchor="start">炼气可达 · 五区域开放世界</text>
+<circle cx="1020" cy="850" r="26" fill="#ad7523"/>
+<ellipse cx="1020" cy="850" rx="42" ry="11" fill="none" stroke="#ad7523" stroke-width="2"/>
+<text x="1085" y="842" font-family="Noto Sans SC" font-size="30" font-weight="bold" fill="#ad7523" text-anchor="start">沙海古墟</text>
+<text x="1085" y="882" font-family="Noto Sans SC" font-size="26" font-weight="normal" fill="#59707c" text-anchor="start">结丹可达 · 同套修仙历练</text>
+<circle cx="1020" cy="950" r="26" fill="#7551aa"/>
+<ellipse cx="1020" cy="950" rx="42" ry="11" fill="none" stroke="#7551aa" stroke-width="2"/>
+<text x="1085" y="942" font-family="Noto Sans SC" font-size="30" font-weight="bold" fill="#7551aa" text-anchor="start">天工秘所</text>
+<text x="1085" y="982" font-family="Noto Sans SC" font-size="26" font-weight="normal" fill="#59707c" text-anchor="start">元婴可达 · 同套修仙历练</text>
+<circle cx="1020" cy="1050" r="26" fill="#3266af"/>
+<ellipse cx="1020" cy="1050" rx="42" ry="11" fill="none" stroke="#3266af" stroke-width="2"/>
+<text x="1085" y="1042" font-family="Noto Sans SC" font-size="30" font-weight="bold" fill="#3266af" text-anchor="start">试剑台</text>
+<text x="1085" y="1082" font-family="Noto Sans SC" font-size="26" font-weight="normal" fill="#59707c" text-anchor="start">化神可达 · 原大厅战斗演练</text>
+<line x1="1020" y1="1080" x2="1020" y2="1098" stroke="#137d79" stroke-width="2"/>
+<text x="984" y="1150" font-family="Noto Sans SC" font-size="29" font-weight="bold" fill="#137d79" text-anchor="start">木兰大世界 · 随区域深入提高风险与收益</text>
+<text x="984" y="1197" font-family="Noto Sans SC" font-size="26" font-weight="normal" fill="#203746" text-anchor="start">草原 → 黄枫谷 → 血色禁地 → 云梦山 → 坠魔谷</text>
+<text x="984" y="1240" font-family="Noto Sans SC" font-size="26" font-weight="normal" fill="#203746" text-anchor="start">炼气／筑基 → 结丹 → 元婴 → 化神 → 炼虚以上</text>
+<text x="984" y="1283" font-family="Noto Sans SC" font-size="26" font-weight="normal" fill="#203746" text-anchor="start">神识：被动探明 + 主动扫描搜点、敌人与撤离点</text>
+<text x="984" y="1350" font-family="Noto Sans SC" font-size="30" font-weight="bold" fill="#137d79" text-anchor="start">撤离选择</text>
+<text x="984" y="1397" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">古传送阵／灵石阵／镇守阵／裂隙／破界符</text>
+<text x="984" y="1441" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">传送阵按房间时间轮换；裂隙周期开放</text>
+<text x="984" y="1485" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">三位主修：镇岳体修／苍鸿剑修／霜华冰修</text>
+<text x="984" y="1529" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">主修自带四技能，觉醒看觉醒槽；数值随境界</text>
+<rect x="1944" y="714" width="240" height="48" rx="24" fill="#f0eaf8" stroke="none" stroke-width="2"/>
+<text x="2064.0" y="747" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#7551aa" text-anchor="middle">48 枚图鉴</text>
+<rect x="2204" y="714" width="560" height="48" rx="24" fill="#f0eaf8" stroke="none" stroke-width="2"/>
+<text x="2484.0" y="747" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="#7551aa" text-anchor="middle">当前仅化龙可战斗</text>
+<circle cx="1969" cy="805" r="23" fill="#7551aa"/>
+<text x="1969" y="815" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">1</text>
+<line x1="1969" y1="832" x2="1969" y2="915" stroke="#c7b2dd" stroke-width="3"/>
+<text x="2019" y="815" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#7551aa" text-anchor="start">获取</text>
+<text x="2019" y="860" font-family="Noto Sans SC" font-size="25" font-weight="normal" fill="#203746" text-anchor="start">历练得兽骨、灵晶、古魂与同阶碎片</text>
+<circle cx="1969" cy="940" r="23" fill="#7551aa"/>
+<text x="1969" y="950" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">2</text>
+<line x1="1969" y1="967" x2="1969" y2="1050" stroke="#c7b2dd" stroke-width="3"/>
+<text x="2019" y="950" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#7551aa" text-anchor="start">启灵／炼化</text>
+<text x="2019" y="995" font-family="Noto Sans SC" font-size="25" font-weight="normal" fill="#203746" text-anchor="start">抽取或碎片定向合成；同阶五份融合高一阶</text>
+<circle cx="1969" cy="1075" r="23" fill="#7551aa"/>
+<text x="1969" y="1085" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">3</text>
+<line x1="1969" y1="1102" x2="1969" y2="1185" stroke="#c7b2dd" stroke-width="3"/>
+<text x="2019" y="1085" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#7551aa" text-anchor="start">装配与使用</text>
+<text x="2019" y="1130" font-family="Noto Sans SC" font-size="25" font-weight="normal" fill="#203746" text-anchor="start">成功激活消耗一份，临时替换四个技能</text>
+<circle cx="1969" cy="1210" r="23" fill="#7551aa"/>
+<text x="1969" y="1220" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">4</text>
+<text x="2019" y="1220" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#7551aa" text-anchor="start">熟练与觉醒</text>
+<text x="2019" y="1265" font-family="Noto Sans SC" font-size="25" font-weight="normal" fill="#203746" text-anchor="start">使用中杀怪得熟练；重复获取觉醒技能槽</text>
+<text x="1944" y="1390" font-family="Noto Sans SC" font-size="29" font-weight="bold" fill="#7551aa" text-anchor="start">化龙：基础 15 秒 → 结束后虚弱 → 冷却恢复</text>
+<text x="1944" y="1440" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">熟练 Lv1／3／6／10 解锁四招，最高 Lv30</text>
+<text x="1944" y="1484" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">重复获取：增加份数，并依序觉醒一个技能槽</text>
+<text x="1944" y="1528" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">经验全保留；失败时材料／碎片保留约一半</text>
+<circle cx="46" cy="1633" r="22" fill="#ad7523"/>
+<text x="46" y="1643" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">4</text>
+<text x="84" y="1645" font-family="Noto Sans SC" font-size="36" font-weight="bold" fill="#ad7523" text-anchor="start">资源、法宝与灵田闭环</text>
+<line x1="24" y1="1669" x2="1394" y2="1669" stroke="#ad7523" stroke-width="2"/>
+<circle cx="1506" cy="1633" r="22" fill="#3266af"/>
+<text x="1506" y="1643" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">5</text>
+<text x="1544" y="1645" font-family="Noto Sans SC" font-size="36" font-weight="bold" fill="#3266af" text-anchor="start">切磋、联机与战斗体验</text>
+<line x1="1484" y1="1669" x2="2824" y2="1669" stroke="#3266af" stroke-width="2"/>
+<rect x="24" y="1705" width="390" height="105" rx="22" fill="#fbf4e7" stroke="#ad7523" stroke-width="2"/>
+<text x="219.0" y="1747" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#ad7523" text-anchor="middle">历练搜集／灵田收获</text>
+<text x="219.0" y="1785" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">丹药 · 法宝 · 灵草灵果 · 灵材</text>
+<polyline points="414,1757 474,1757" fill="none" stroke="#ad7523" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="474,1757 462,1750 462,1764" fill="#ad7523"/>
+<rect x="474" y="1705" width="390" height="105" rx="22" fill="#fbf4e7" stroke="#ad7523" stroke-width="2"/>
+<text x="669.0" y="1747" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#ad7523" text-anchor="middle">储物与选择</text>
+<text x="669.0" y="1785" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">服用 · 佩戴 · 炼丹 · 出售</text>
+<polyline points="864,1757 924,1757" fill="none" stroke="#ad7523" stroke-width="3" stroke-linejoin="round"/>
+<polygon points="924,1757 912,1750 912,1764" fill="#ad7523"/>
+<rect x="924" y="1705" width="470" height="105" rx="22" fill="#fbf4e7" stroke="#ad7523" stroke-width="2"/>
+<text x="1159.0" y="1747" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#ad7523" text-anchor="middle">投入下一次成长</text>
+<text x="1159.0" y="1785" font-family="Noto Sans SC" font-size="23" font-weight="normal" fill="#59707c" text-anchor="middle">修为 · 法宝被动 · 补给 · 渡劫</text>
+<text x="24" y="1870" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">法宝最多三件：攻／守／识／养被动；储物戒用于保住珍贵物品</text>
+<text x="24" y="1914" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">坊市买补给、卖资源、扩储物戒；灵草灵果 + 灵石可炼修为丹</text>
+<text x="24" y="1958" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">破境碎片合破境丹；低阶丹可买，高阶资源靠历练与合成</text>
+<text x="24" y="2040" font-family="Noto Sans SC" font-size="30" font-weight="bold" fill="#ad7523" text-anchor="start">灵田：选种 → 播种 → 真实时间生长 → 收获入仓</text>
+<text x="24" y="2089" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#59707c" text-anchor="start">六块田，每块 4×4 格；随境界解锁，下线继续生长</text>
+<text x="1484" y="1748" font-family="Noto Sans SC" font-size="31" font-weight="bold" fill="#3266af" text-anchor="start">上擂台 → 最多等真人 10 秒 → 开始切磋</text>
+<text x="1484" y="1795" font-family="Noto Sans SC" font-size="28" font-weight="normal" fill="#203746" text-anchor="start">未匹配到真人 → 同境界、同等级 AI 陪练</text>
+<text x="1484" y="1865" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">对决最长 90 秒，按气血／超时／出界判胜负</text>
+<text x="1484" y="1909" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">气血点数与伤害封顶，控制修为差距带来的碾压</text>
+<text x="1484" y="1953" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">真人联机为局域网能力；网页版擂台使用 AI</text>
+<text x="1484" y="1997" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">连段／派生／闪避／护体／追击／技能／觉醒</text>
+<text x="1484" y="2041" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">神识、御空与境界表现，让探索与战斗随成长变化</text>
+<circle cx="46" cy="2208" r="22" fill="#ad7523"/>
+<text x="46" y="2218" font-family="Noto Sans SC" font-size="24" font-weight="bold" fill="white" text-anchor="middle">◇</text>
+<text x="84" y="2220" font-family="Noto Sans SC" font-size="36" font-weight="bold" fill="#ad7523" text-anchor="start">规划保留：沿用原图方向，以下尚未接入当前完整流程</text>
+<line x1="24" y1="2244" x2="2824" y2="2244" stroke="#ad7523" stroke-width="2"/>
+<rect x="24" y="2270" width="2800" height="225" rx="20" fill="#fbf3e4" stroke="#dcc18e" stroke-width="2"/>
+<text x="54" y="2316" font-family="Noto Sans SC" font-size="29" font-weight="bold" fill="#ad7523" text-anchor="start">角色与能力</text>
+<text x="970" y="2316" font-family="Noto Sans SC" font-size="29" font-weight="bold" fill="#ad7523" text-anchor="start">资源与社交</text>
+<text x="1900" y="2316" font-family="Noto Sans SC" font-size="29" font-weight="bold" fill="#ad7523" text-anchor="start">解锁与扩展</text>
+<text x="54" y="2363" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">属性丹／灵宠、坐骑与增益</text>
+<text x="54" y="2406" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">传承换槽后继承原属性</text>
+<text x="54" y="2449" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">其余 47 枚传承战斗技能</text>
+<text x="970" y="2363" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">付费或货币解锁角色（当前免费切换）</text>
+<text x="970" y="2406" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">任务货币抽果／活动碎片觉醒／玩家交易</text>
+<text x="970" y="2449" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">传承专属觉醒副本</text>
+<text x="1900" y="2363" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">境界绑定传承阶位／元婴两条命</text>
+<text x="1900" y="2406" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">炼气一技→筑基二技→结丹四技的阶段门槛</text>
+<text x="1900" y="2449" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#203746" text-anchor="start">实验秘境尚未接入默认主流程</text>
+<text x="24" y="2558" font-family="Noto Sans SC" font-size="25" font-weight="normal" fill="#59707c" text-anchor="start">状态说明：当前实现依据本地源码核对；未在本次进行运行、真机或联机验收。</text>
+<text x="24" y="2634" font-family="Noto Sans SC" font-size="39" font-weight="bold" fill="#ad7523" text-anchor="start">↓ 原始设计与后续规划</text>
+<text x="24" y="2680" font-family="Noto Sans SC" font-size="27" font-weight="normal" fill="#59707c" text-anchor="start">保留原生节点与原图素材；含已落地内容，具体规则以本页上方「当前实现」为准。</text>
+</svg>

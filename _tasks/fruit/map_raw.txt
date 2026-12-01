@@ -1,0 +1,895 @@
+# VFX, destruction and camera toolbox for the 化龙果实 transformation (read-only, no files edited)
+
+Note on concurrent writers: `D:/GodotProjects/修仙游戏/assets/fruit/` already holds `shenlong.glb`, `shenlong_male2.png` and `shenlong_male2_L.png`, with `.import` files, timestamped 11-26 14:41. They were not in the session-start git status, so another agent has already unpacked the model. Check before creating or overwriting files there.
+
+## 0. Rules from the memory notes
+
+1. **No fullscreen flash on normal hits** (`no-flashing-screen-filters.md`). Black-and-white comic frames are allowed only at cutscene-level moments. Approved cases so far:
+   - the awakening cine (0.31s, two light/dark flips);
+   - 一线天;
+   - the cg_clash explosion (0.16s).
+   
+   Normal hits use a local space shatter (`cam.impact(v)`, `SHATTER_R=0.4` inside `speed_blur`/`impact_warp`). For the dragon, **only the awakened-R full-dragon finisher qualifies for manga frames.** The 4 fruit skills and the 4 awakened dragon skills E/Z/Q get none.
+2. **No camera cuts or slow-mo on normal skills** (`no-skill-camera-cuts.md`). Allowed: `cam.fov_punch`, `add_trauma`, `push_in`, `slam`, `kick_rush`, `impact`. Cine takeover (`cine_k`) only for the finisher. The fruit-eat transform could arguably be cutscene-level, but the user has not asked for it, so keep it light (no takeover) or ask.
+3. **No thick beams** (`clash-swords-not-beams.md`). Dragon breath should be a dense stream of discrete fire bodies or crescents with only a thin core, not a fat cylinder. My inference is that the same dislike applies.
+4. **Web colour space** (`web-renderer-color-space.md`):
+   - Compat treats ALBEDO/EMISSION as sRGB.
+   - Use `source_color` on colour uniforms. Never `pow(…,2.2)` by hand; if needed, branch with `#if CURRENT_RENDERER == RENDERER_COMPATIBILITY`.
+   - Vertex or instance colours go through `MeshLib.vcol(col)`.
+   - Screenshot both the desktop path and the `--rendering-method gl_compatibility --touch` path.
+5. **Mobile fullscreen cost** (`mobile-fullscreen-shader-cost.md`):
+   - No per-pixel fractal noise. Sample `res://fx/cine/cine_noise.png`: R/B = 4-octave fbm with period 8 units; G = single value noise with period 64 cells, so multiply UV by 1/64.
+   - Screen-reading shaders (`hint_screen_texture`) only for fractions of a second on mobile. Anything lasting longer than about 1s needs a compat branch that does not read the screen (`aura_warp`, `space_wave` and `qi_bubble` already have one; each contains `RENDERER_COMPATIBILITY` twice).
+   - Big quads should be benchmarked against the sky shader's 0.30ms.
+6. **Prewarm** (`mobile-fullscreen-shader-cost.md`, `tsb-pvp-rework.md`):
+   - New shaders must be compiled at load. Easiest hook: give the new kit `static func warm(holder, at, right)` or `static func warm_nodes() -> Array`. `HeroFx.warm` (`D:/GodotProjects/修仙游戏/scripts/hero_fx.gd:261`) calls both automatically for every entry in `HeroFx.KITS`.
+   - Fullscreen canvas shaders go in `warmup.gd` `AWAKE` (line 29); `manga_frame` is already in it.
+   - The hub and 试剑台 have a known cold-compile hitch (no warm round there).
+   - The dragon GLB's materials and outline (`hero_skin_outline`) also need a warm instance.
+7. **`Vfx.warp_k` scale is about 0.01.** `air_melee` has `WARP_BASE 0.008` and `WARP_STEP 0.004` per realm (`air_melee.gd:86`). Writing 0.35 smears the whole screen. Use `air._warp(pos, k)` (`air_melee.gd:1343`, `v = (WARP_BASE + WARP_STEP*realm)*k`) or write 0.013–0.02 directly, as `cg_wave` does. Only the max writer wins each frame, and `main.gd:1326` decays it at 0.25/s.
+8. **Null tween params.** Any shader param you tween must be `set_shader_parameter` once first; `qi_fx.wave` sets `front_k` for this reason. `get_meta(key, null)` is not a safe default, so check `has_meta` first.
+9. **No `static var` holding meshes or materials in load()/preload'ed kit scripts** (leaks at exit). Cache on `Vfx.root` meta, as `hero_fx._cached`/`_keep` and `cg_fx.crescent` do.
+10. **Debris rest time** is now `destruct_fx.REST = 1.3s` (1.1 on mobile). The user wanted fragments gone in about a second.
+11. **Destruction from airborne things:**
+    - Must be verified on mulan, desert and 试剑台 (`--tsb-level=mulan`).
+    - On mulan, `terrain_blast` rejects blasts higher than 0.7r above ground.
+    - `cg_wave._blast` (`cg_wave.gd:304`) shows the fix: also blast at `(x, ground+0.3, z)` when altitude is at most `radius*1.3+3`.
+12. **Hit stop and comic frames slow only the combat clock** (`Combat.cdt`). Effects and the camera keep running.
+
+## 1. Combat time (`D:/GodotProjects/修仙游戏/scripts/combat.gd`, preload, no class_name)
+
+- **`static func hitstop(sec: float, scale := 0.03)`** (line 32):
+  - Real-time seconds. Only replaces the current stop if `sec >= _stop`.
+  - `scale` is the combat time rate during the stop; 0.0 is a full freeze.
+  - Typical values:
+    - brawl freeze `hitstop(0.3, 0)`;
+    - 一线天 cut `hitstop(0.1, 0)`;
+    - split `hitstop(0.13, 0)`;
+    - comic frames freeze the combat clock.
+  - `clear_hitstop()` is at line 39.
+- **`slowmo(low=0.15, hold=0.4, ramp=0.45)`** (line 44): sets `Engine.time_scale` and slows everything. The awakening burst uses `slowmo(0.2, 0.3, 0.45)` (`air_melee.gd`, `_awaken_burst`). Forbidden for normal skills.
+- **`cdt(dt)`** (line 106): what kits and `air_melee` advance with. `frozen()` and `time_scale()` are also available.
+
+## 2. Camera (`D:/GodotProjects/修仙游戏/scripts/camera_rig.gd`, class_name CameraRig)
+
+**Cine takeover fields** (lines 58–60):
+- `cine_k` (0..1, smoothstepped);
+- `cine_xf: Transform3D`;
+- `cine_fov` (`BASE_FOV` 62).
+
+The blend runs at the end of `_process` (lines 537–541): `global_transform.interpolate_with(cine_xf, e)`, fov `lerp(cam.fov, cine_fov+_punch, e)` clamped to 30..122. Trauma still applies on top. The rig processes first, so a written cine transform takes effect the next frame. Occlusion is skipped when `cine_k >= 0.999` (line 551). Always set `cam.cine_k = 0` in `_exit_tree`, as both cines do.
+
+**One-shot feel calls**, all safe for normal skills:
+
+| Call | Line | What it does |
+|---|---|---|
+| `add_trauma(v)` | 321 | Shake, capped at 1 |
+| `fov_punch(deg)` | 326 | + widens, − narrows; largest abs value wins |
+| `warp_follow(offset)` | 332 | Teleport smoothing |
+| `duel_hold(sec)` | 339 | Hold the auto-turn |
+| `vertigo_pulse(v)` | 345 | |
+| `impact(v)` | 350 | Local space-shatter postprocess (`impact_k`; `impact_r` 0.95 means local; ≥1.1 is fullscreen) |
+| `kick_rush(v)` | 355 | Speed lines; damped by `DUEL_RUSH 0.5` in duels |
+| `push_in(v)` | 360 | |
+| `slam(power)` | 365 | push 0.3p, punch −8p, trauma 0.45p, thump |
+
+`floor_fn: Callable(x, z) -> y` (line 159) is how every effect finds the ground (`HeroFx.floor_y(player, p)`).
+
+**Cine templates to copy for the full-dragon finisher:**
+
+`D:/GodotProjects/修仙游戏/scripts/heroes/cg_ult_cine.gd` (263 lines, extends Node, `process_priority 20`):
+- Fields: `player`, `air`, `title`, `col`.
+- Phases: 0 charge (dim 0.75, letterbox `BAR 0.085`) → `cut()` (line 72: phase 1 comic frame, `CUT_FRAME 0.1`, `hitstop(0.1, 0)`) → 2 high wide shot following the projectile (`HOLD_MAX 2.2`) → `split()` (line 82: inverted frame, `SPLIT_FRAME 0.13`, `hitstop(0.13, 0)`, title) → 4 release (`RELEASE 0.55`, blends back to `BASE_FOV`).
+- Helpers: `_xf(eye, look, roll)` (line 134) and `_fit(c, eye)` (line 143). `_fit` uses floor plus `player.solid_hit` at scales 1, 0.7, 0.45; it returns `INF` when there is no clear spot, and the cine then leaves `cine_k = 0` for that beat.
+- It builds a `CanvasLayer` at layer 30 with a fullscreen `ColorRect` carrying `manga_frame`, plus a vertical brush-font `Label` (`_title_show`; moves to the left on touch).
+- Abort check `_alive()` (line 91): `player.st == Player.St.AIR and not player.ult.active`. **The full-dragon state must not trip this**, so either keep `St.AIR` or override it.
+- Spawned by `kit_canghong2._ult_cine()` (`kit_canghong2.gd:1019`): `UltCine.new()`, set `player`/`air`/`col`, then `add_child`, guarded by `AwakenCine.enabled and DisplayServer.get_name() != "headless"`.
+
+`D:/GodotProjects/修仙游戏/scripts/awaken_cine.gd` (400 lines):
+- `TOTAL 1.55`, `FRAMES [0.11, 0.07, 0.13]`, `BUILD_SLOW 0.5`.
+- Silhouette mask: a half-resolution SubViewport that renders only the player, using layer bit `SIL_BIT = 1<<11`; meshes are tagged temporarily. `static warm(player, holder)` is at line 114.
+- **If the hero turns into the ShenLong mesh, the silhouette mask must tag the dragon meshes**: `_sil_setup` walks `player.visual`, so the dragon should sit under `player.visual` or the mask comes out empty.
+- Created in `air_melee._awaken()` (`air_melee.gd:4705`–4733): `awake_t += AwakenCine.TOTAL`, `_iframe`, `_start_move(awake_move)`, `on_burst = _awaken_burst.bind(true)`.
+
+**`manga_frame.gdshader` uniforms:** `k`, `invert`, `center`, `lines`, `tone`, `seed`, `aspect`, `bars`, `hole`, `sil`, `mask_tex`, `dim`, `dim_tint` (`source_color`). It is canvas_item, reads the screen and has no compat branch (acceptable at 0.1–0.3s). `dim` with a red `dim_tint` gives the darkened "only red survives" charge look.
+
+## 3. `D:/GodotProjects/miniw_dummy` is not relevant; generic Vfx lives in `D:/GodotProjects/修仙游戏/scripts/vfx.gd`
+
+`class_name Vfx`, all static. `Vfx.root` (Node3D) is the parent for every effect. `Vfx.lite` is the mobile tier. `Vfx.lights = false` on mobile disables `flash_light`. `Vfx.mute` exists for debugging.
+
+**Sprite primitives** (`vfx_sprite.gdshader` modes: 0 cross-star, 1 thin ring, 2 needle streak, 3 tiny sword):
+- `_sprite(pos, color, mode, size, billboard := true) -> MeshInstance3D` (line 129)
+- `_fade(mi, to_scale, dur, delay := 0.0)` (line 154): tweens scale and alpha, then frees
+- `persistent_sprite(color, mode)` (line 149), placed every frame with `place_streak(mi, pos, dir, length, width)` (line 163); camera-facing strip with +X = dir. This is how `cg_wave` draws its trailing glow.
+- `_stroke(a, b, color, width, hold, fade, flicker := false)` (line 1083): a needle line from a to b. It is the building block for cuts, cracks and lightning.
+- `_ray` (line 612) and `_burst_lines(pos, n, color, length, width, travel, dur)` (line 624)
+
+**Particles:**
+- `line_sparks(pos, dir, color, amount, speed, spread := 40, life := 0.35)` (line 197): cheap CPU sparks.
+- `ribbon_burst(pos, dir, color, amount, speed, spread := 30, life := 0.45, gravity := (0, -6, 0))` (line 271): GPU trail ribbons.
+- `ribbon_stream(color, amount) -> GPUParticles3D` (line 294): continuous, emits along local +Z, `emitting = false` by default, may return null. **Good base for a dragon-body qi trail or breath sparks.**
+- `wind_stream(color)` (line 312).
+- `flash_light(pos, color, energy, range, dur)` (line 333).
+- `pixel(id, pos, opts)` (line 349): pixel sheets `hit_spark`, `crit_hit`, `parry`, `implosion`, `fireball`, `fire_burst`, `plasma`. opts: `px`, `tint`, `recolor`, `dir`, `from`, `to`, `delay`, `lum_cut`.
+
+**Composites:**
+- `shockwave(pos, dir, color, power := 1)` (line 1409): 2–3 rings perpendicular to dir plus burst lines plus light. Used for fist and roar fronts.
+- `sonic_boom(pos, dir, color, fx 0..1, stage 0..2, follow := null)` (line 422): cone of vapour rings plus rays. **Ideal for the full dragon's dive and coil bursts; `follow` attaches it to the moving body.**
+- `launch_ring(pos, dir, color, power)` (line 405), `takeoff_burst(pos, color, power)` (line 396).
+- `slam_impact(pos, color, power)` (line 697), `dun_slam(pos, color, power)` (line 719): vertical spike, 3 ground rings, 12 radial rays, ribbons, dust.
+- `crater(pos, power)` (line 1481): rock debris plus ring plus sparks. It calls `quake()` (`terrain_hook`, which `Destruct` hooks on new maps), and falls back to `ground_break` when no real crater was made.
+- `crater_hit(pos, power)` (line 1500): re-hit an existing crater cheaply.
+- `wall_crash(pos, normal, power)` (line 1514).
+- `ground_break(pos, power, hold := 7.0)` (line 1528): fake radial crack mesh plus half-buried boxes. Its `hold` is long; pass about 1.3 to match the user's "don't linger" request.
+- `space_crack(pos, color, size m, branches, dur := 0.45, fork := 0)` (line 1169): camera-plane void cracks. Node count is branches×3×2, so cut it on mobile.
+- `rift(pos, facing, color, size, dur)` (line 1147), `rift_collapse(pos, color, radius)` (line 1206).
+- `space_ring(pos, radius, color, dur := 0.5, strength := 0.05)` (line 1436): **camera-facing** `aura_warp` quad, `render_priority -90`, `gap 0`, `calm 0.3`; tweens `pulse` 0→1 and `power` →0. It refracts on desktop and draws a light/dark ripple on mobile. Typical: r 1.6–6, strength 0.05–0.08.
+- `fire_explode(pos, dir, big := false)` (line 1067, `FIRE_K 0.74` scale cap: the user found fire too big and covering the characters). `fire_lotus(pos, power)` (line 1241).
+- `lightning(from, to, color, width, dur, segs)` (line 1102), `thunder` (line 1131).
+- `impact(pos, swing_dir, color, tier 0..4, scale)` (line 644), `blade_hit` (line 538), `hit` (line 354).
+- `debris(pos, dir, colors, amount, speed, size)` (line 670), `dust(pos, amount, speed, size)` (line 679).
+- `body_ghost(src, color, alpha := 0.5, dur := 0.28)` (line 810): an afterimage of the whole node. **Use it for full-dragon afterimages during the dive.**
+- `crescent(pos, dir, color, radius := 4)` (line 1327): old crescent. `halo` (line 1322), `sky_ring` (line 1312).
+
+**Screen warp:** `Vfx.warp_pos` / `Vfx.warp_k` (static, line 21/24). Write them every frame while needed; see rule 7 for the scale. `main.gd:1325`–1339 projects them into the postprocess (`warp_r = clamp(7/dist, 0.1, 0.5)`).
+
+## 4. Hero block effects (`D:/GodotProjects/修仙游戏/scripts/hero_fx.gd`, preload)
+
+**Networking:**
+- `send(player, kind, pos, dir, roll := 0.0)` (line 49) calls `net.send_hero_fx`, an unreliable RPC with an int kind (`net.gd:939`/946; drops if more than 200m away).
+- `remote(kind, pos, dir, roll, col)` (line 36) routes by `KITS` ranges (line 11): 10–39 zhenyue, 40–69 canghong2, 70–99 shuanghua.
+- **Integration point:** add `[100, 129, "res://scripts/heroes/kit_dragon.gd"]` (or a fruit-layer script) to `KITS` and implement `static func remote_fx(kind, pos, dir, roll, col)` there. `warm`/`warm_nodes` on that script are then picked up automatically by `HeroFx.warm` (lines 289–301).
+
+**Blocks:**
+- `block_mat(color, alpha := 0.8, add := false)` (line 58): unshaded StandardMaterial3D. `outline_mat(color, alpha, grow := 0.045)` (line 73).
+- `add_box(st, center, size, basis, tint)` (line 87), `cube_mesh()` (line 117), `fist_mesh()` (line 128).
+- `block(mesh, pos, dir, color, size, alpha, add, line)` (line 150), `fade_out(mi, dur, delay)` (line 166).
+- `fist(pos, dir, color, size, travel, dur, alpha := 0.8)` (line 177): a flying block fist. Above 1.6m it auto-moves forward and becomes more transparent. **Template for a block-style dragon claw.**
+- `block_ring(pos, r, colors, n, size := 0.7, rise := 1.2, hold := 0.5)` (line 200): rocks rising from the ground in a ring. **Good for the tail-sweep and roar ground ring.**
+- `shock_line(from, dir, length, color, power, gap := 3.2)` (line 223): chained shockwaves along a line plus sparks. **Good for the tail-sweep front or claw-slash travel.**
+- `floor_y(player, p)` (line 240).
+
+## 5. Blade and space kit (`D:/GodotProjects/修仙游戏/scripts/heroes/cg_fx.gd`, preload, no class_name)
+
+**Palette:**
+- `pal(col, aw) -> [edge, body, dark]` (line 23); awakened = `CRIMSON (1, 0.13, 0.1)` with `VOID`.
+- `main_col(col, aw)` (line 31).
+
+**Crescents:**
+- `crescent(span_deg, kind 0 swing | 1 flying) -> ArrayMesh` (line 41): flat crescent plus an upright light curtain along the outer edge. Remember why the curtain exists: a flat arc seen from behind the camera reads as a thin line.
+- `wave_mat(p, ink := 0.6, flow := 3.0)` (line 78): `blade_wave` uniforms `col_edge/body/dark` (`source_color` vec4), `alpha`, `age`, `flow`, `seed`, `ink`.
+- `arc_basis(fwd, swing)` (line 93).
+- `slash(center, fwd, swing, radius, span, col, aw, dur := 0.26)` (line 105): one swing crescent that rotates and grows.
+- `fly_arc(center, fwd, swing, radius, span, col, aw, dist, dur := 0.22)` (line 125).
+- **Dragon claw = 3 parallel `slash` calls** with offset centres along the swing normal (three claw marks), with a fire/gold palette passed as a custom `[edge, body, dark]` array straight into `wave_mat`; `pal()` itself is cyan/crimson only.
+
+**Needles:**
+- `needle_mesh(kind 0 cone60 | 1 sphere | 2 flat ring | 3 narrow cone22, n)` (line 147).
+- `needles(pos, axis, kind, col, aw, reach := 3, dur := 0.34, width := 0.07, n := 0)` (line 181): one draw call. n defaults to 24 awakened / 16 normal, ×2/3 on mobile. Uniforms `col_hot/body/dark`, `reach`, `width`, `age`, `alpha`. **Good as ember or spark sprays for breath impacts and roar rays.**
+
+**Cuts and hits:**
+- `cut(pos, dir, length, col, aw, hold := 0.05, k := 1)` (line 216): three `_stroke` layers (dark, body, white).
+- `hit_fx(pos, swing, fwd, col, aw, heavy)` (line 230), `wave_hit(pos, dir, swing, col, aw, big)` (line 247), `scar(from, to, col, aw)` (line 270).
+
+**World-space warp:**
+- `ring_warp(pos, normal, radius, col, dur := 0.45, strength := 0.07)` (line 315): **an upright or oriented `space_wave` disc in world space** (quad scaled by `radius*2`, `render_priority -90`). It sets `power`, `strength`, `calm`, `flow_dir`, `pulse`, `front_k`, `hole` before tweening. **The main tool for the roar shockwave** (normal = facing direction, a vertical disc radiating forward) and for the dive impact (normal = UP).
+- `tear(pos, dir, r0, r1, dur)` (line 354): `air_tear` black/dark-red broken arcs (uniforms `col_a`, `col_b` as `source_color` vec3, `age`, `seed`, `alpha`; recolourable). Re-tinted gold or black, it works as "air torn by the dragon's passage" for the coil and dive.
+- `air_split(pos, dir, radius, col, aw, rich)` (line 380): `ring_warp`, plus 2 `tear` and `needles` when `rich`.
+- `warm_nodes()` (line 284).
+
+## 6. Flying projectile (`D:/GodotProjects/修仙游戏/scripts/heroes/cg_wave.gd`, extends Node3D)
+
+Configure with `set()` before `add_child` to `Vfx.root`; the template is `kit_canghong2.cs_wave` (`kit_canghong2.gd:413`).
+
+**Fields:**
+- Motion: `dir`, `swing`, `radius` (2.2), `col`, `aw`, `speed` (48), `reach` (44), `grow_far`.
+- Behaviour: `big`, `pierce`, `quiet`, `skim`.
+- Hit: `hit_r`, `on_hit: Callable(target, contact)`, `skip` (the caster; null on remote machines), `floor_fn: Callable(pos) -> y`.
+- Path effects: `ring_gap` (4.5, doubled on mobile), `ring_r`, `ring_k` (0.06), `spray`, `split` (0/1/2), `smoke`.
+- Clash: `clash_k` and `on_clash` (only cs waves).
+- Destruction: `wreck`, `wreck_rk`, `wreck_shallow`, `wreck_path`.
+
+**Behaviour:**
+- Every `ring_gap` metres: `space_ring` or `air_split`.
+- Writes `Vfx.warp_k` 0.013 normal / 0.02 awakened (around line 199).
+- A path blast every 6m when `wreck_path`.
+- `_end` → `wave_hit` + `scar` + final blast.
+- `_blast(pos, r, power)` (line 304) includes the mulan ground fallback.
+
+It is crescent-only, but its flight, hit, ring and wreck loop is the pattern a `dragon_breath` or `fire_orb` node should clone; do not subclass it, because the crescent mesh is hardcoded in `_ready`.
+
+## 7. Clash (`D:/GodotProjects/修仙游戏/scripts/heroes/cg_clash.gd`)
+
+- Timing: `LOCK 1.3`, `SLAM 0.26`, `BW 0.16`, `AFTER 0.6`.
+- `_slam(u)` (line 157) adds sparks, cracks, warp, shake and hitstop.
+- `_wreck(pos, r, power)` (line 187) does the ground-fallback blast.
+- `_bw_start()` (line 202) runs the 0.16s black-and-white frame.
+- `_explode()` (line 219).
+- Camera: `_clear` (line 268), `_fit` (line 285) and `_cam` (line 298) do a raycast clear-side pick. **Reusable as a camera-placement helper** for the finisher.
+- Not directly needed for the dragon unless you want breath-vs-breath clashes; probably skip.
+
+## 8. Qi waves (`D:/GodotProjects/修仙游戏/scripts/qi_fx.gd`, preload)
+
+- **`wave(pos, radius, col, dur, inward: bool, strength := 0.06, delay := 0.0, calm := 0.55)`** (line 40): a **flat, horizontal `space_wave` disc in the world**, randomly rotated. Inward = gather, outward = burst.
+- `gather_pulse(pos, col, radius := 7, dur := 0.7)` (line 72): two layers at feet −0.85 and waist +0.35 (the waist layer is desktop only).
+- **`burst(pos, col, power := 1)`** (line 81): a `qi_bubble` sphere grows to 11·power m in 0.32s (`age` → 1 in 0.36s), plus white star, light 3p, and two outward waves of 13p and 9p m. **Ready-made for the fruit-eat transformation pop and for the roar.**
+- `warm_nodes()` (line 110).
+- User rule from `tsb-pvp-rework.md` round 4: auras are world-space waves centred on the player, with **no particle swirl and nothing that looks pasted on the screen**. The user explicitly rejected particle threads and the camera-facing `aura_warp` aura. So the transformation aura and charge should use `QiFx.wave` and `ring_warp`, not particles.
+
+## 9. Destruction (`D:/GodotProjects/修仙游戏/scripts/destruct.gd`, all static, preload)
+
+- **`blast(pos, radius, power := 1, dir := ZERO, opts := {}) -> bool`** (line 205):
+  - Radius clamped to 1..`R_MAX 8`, power clamped to 0.3..2.5.
+  - opts: `remote`, `quiet`, `depth_k` (<0.99 means `SHALLOW 0.3`), `hook`, `colors`.
+  - Same-spot blasts within `MERGE_T 0.2s` are merged.
+  - Modes: 1 = grid real destruction (desert, lab); 2 = mulan `terrain_blast`; 3 = arena tiles or rim-only visuals.
+  - Broadcasts itself.
+- **`trench(from, to, width, power := 1, opts := {})`** (line 319): split across frames, capped at `TRENCH_MAX 64`. **Use it for the tail-sweep groove and the breath sweep.**
+- **`body_crash(pos, vel, body_r := 0.6) -> bool`** (line 424): needs at least `CRASH_MIN 10` m/s; pierces at `PIERCE_SPD 20`.
+- Kit wrappers: `kit_base.blast(pos, r, power, dir)` (line 229) and `kit_base.trench(from, to, width, power)` (line 238); both fall back to `Vfx.quake`.
+
+**Dive-bomb crater recipe:** `blast(ground, 7–8, 2.0–2.5)`, then 3–4 staggered `blast` calls in a ring at r 5 with power 1.5, then `trench` spokes. Alternatively a ring of `blast`. Add `Vfx.crater` / `Vfx.dun_slam` for the look; note that `crater` calls `quake` too, which gets merged.
+
+**`D:/GodotProjects/修仙游戏/scripts/destruct_fx.gd`** (MultiMesh pool):
+- `CAP 240` / `CAP_LITE 96`; `REST 1.3`; no fragments beyond `FAR 140`.
+- `burst(pos, dir, cols, n, speed, size, spread := 1)` (line 167), `rim(pos, radius, cols, power)` (line 212), `chunk(...)` (line 147), `pieces(...)` (line 182).
+- Access through `Destruct.fx()`.
+
+## 10. Jump shaders (`D:/GodotProjects/修仙游戏/scripts/space_jump.gd`), all with no screen read
+
+- **`jump_ripple`**: camera-facing additive ring, `age`, `tint`. Cheap on mobile. Usable as roar or dive ripples on top of `ring_warp`.
+- **`jump_wormhole`**: `open`, `solid`, `col_a`, `col_core`, `noise_tex` (cine_noise). A rotating cloud vortex. **Could be retinted gold as a summoning vortex the full dragon emerges from.**
+- **`jump_tunnel`**: inside of a cylinder, `cull_front`, opaque. Not suitable.
+- Prewarm in that file goes through `_prime_draw` (space_jump.gd lines 122–130).
+
+## 11. Per-effect recommendations
+
+| Dragon effect | Reuse | New piece |
+|---|---|---|
+| **Fruit-eat transform** (pop into half-dragon) | `QiFx.burst(c, gold, 1.0)`, `cam.fov_punch(+6)`, `cam.add_trauma(0.3)`, small `hitstop(0.08, 0)`, `Vfx.ribbon_burst` up; no cine, no manga (rules 1–2) | Optional dragon-scale outline via `awaken_fx` `set_outline` |
+| **Breath fire stream** (held, about 1–2s) | Spine = a node like `cg_wave` that every 0.05s spawns short-lived camera-facing **fire puff quads** moving along the aim; `Vfx.space_ring` every 4–6m along the stream (`ring_k` about 0.05); `CgFx.needles` (kind 3, fire palette) at the head; `Vfx.fire_explode` / `pixel("fire_burst")` at impact (mind `FIRE_K`); `Destruct.blast` at the impact point every 0.25s at low power, or `trench` along the swept ground; `warp_k` about 0.015 at the mouth | **New `dragon_fire.gdshader`** (spatial, unshaded, blend_mix, alpha from `cine_noise` R channel, 3-step colour ramp white-core/orange/dark-red with an ink edge like `blade_wave` so it reads on bright ground, `age`-driven dissolve; no screen read; `source_color` uniforms). The core must stay thin; this is a stream of puffs, not a beam (rule 3). Optional MultiMesh pooling for puffs on mobile |
+| **Claw slashes** (3 marks) | `CgFx.slash` ×3 with a custom gold/fire `[edge, body, dark]`, offset along the swing normal by 0.5–0.7m; `CgFx.cut` ×3 at the hit; `CgFx.needles` kind 0; `Vfx.space_ring` r 1.6 on heavy; `cam.impact(0.4)`; awakened = bigger plus `fly_arc` forward | None; `blade_wave` takes any palette |
+| **Tail sweep shockwave** (360° or 180° ground) | `HeroFx.block_ring(pos, r, rock_cols, n)` expanding in 2–3 staggered rings; `QiFx.wave(pos, 10, col, 0.5, false, 0.08)` (flat world disc); `Vfx.slam_impact`; `Destruct.trench` along the arc, or several `blast(r 3, power 1)` around the arc; one sweep crescent: `CgFx.slash(span 300, radius 6)` lying flat | Optional: reuse `crescent(330)` as a flat ground sweep |
+| **Roar shockwave** (cone forward) | `CgFx.ring_warp(mouth, fwd, 4→9, col, 0.5, 0.08)` ×3 staggered at 0.08s, moving forward (upright world discs); `Vfx.shockwave(mouth, fwd, col, 1.6)`; `QiFx.burst` (small, power 0.6); `cam.add_trauma(0.45)`; `kick_rush(0.6)`; `jump_ripple` additive; `Vfx.space_crack` at the mouth (desktop only); `Destruct.blast` along the cone at power 1.2 | Optional **`roar_cone.gdshader`**: a vertical cone of concentric sound arcs (a reskinned `air_tear` would do: retint `col_a`/`col_b` to gold/white). Not needed if `tear()` is recoloured, but `tear` hardcodes no colours, so add `col_a`/`col_b` args |
+| **Full dragon flying coil** (finisher start) | ShenLong.glb mesh under `player.visual`, path along a spiral; `Vfx.body_ghost(dragon, col, 0.4, 0.25)` every 0.06s; `Vfx.ribbon_stream` attached to the head and tail; `Vfx.sonic_boom(pos, dir, col, 1.0, 2, follow = dragon)` at each loop; `CgFx.tear` along the path; `Vfx.space_ring` every 6m; cine copied from `cg_ult_cine` (charge dim with gold `dim_tint` → manga frame at take-off → high wide shot following the coil → inverted frame plus title at impact → release) | **New `dragon_cine.gd`** cloned from `cg_ult_cine.gd`; `_alive()` must accept the dragon state. Optional cloud trail or `jump_wormhole` retinted as a sky vortex |
+| **Dive-bomb crater** (finisher end) | `Combat.hitstop(0.13, 0)` + manga inverted frame; `cam.slam(1.3)`; `Vfx.dun_slam(g, col, 2)` + `Vfx.crater(g, 2)`; `QiFx.burst(g, col, 1.6)` + `QiFx.wave` ×2 (r 16 / 11); `CgFx.ring_warp(g, UP, 12)`; `Vfx.space_crack(size 3, branches 6)`; `Destruct.blast(g, 8, 2.5)` + ring of `blast(r 5, power 1.6)` at radius 6 + 4–6 `trench` spokes of 12m; `Vfx.fire_lotus(g, 1.5)`; `warp_k` about 0.03 for 0.3s; mulan ground fallback | None strictly. Possibly a ground scorch decal shader (cheap, no screen read) if lingering char is wanted, but keep the linger at about 1.3s |
+
+## 12. Hooks and constraints for the fruit layer
+
+- **Network effects:** new kind range in `HeroFx.KITS` plus `remote_fx`. Non-local players see only what `remote_fx` draws, so cine and manga stay local-only, as they do now.
+- **Prewarm:** new kit `static warm_nodes()` returns one instance per new shader (`dragon_fire`, any recoloured tear) and one ShenLong instance, so the GLB's materials and skin outline compile. If the finisher uses `manga_frame`, it is already in `warmup.AWAKE`, but that list only compiles at realm ≥2 (`AwakenFx.primed`). The fruit's minimum realm is 元婴 per the memory index, so this is fine.
+- **Mobile:** gate extra layers with `Vfx.lite` (halve counts, skip `space_crack` / second `tear`, double ring gaps); `Vfx.lights` is off on mobile. Long-running breath must not read the screen on compat: `space_ring` and `ring_warp` are fine because they have compat branches, but a new fire shader should not use `hint_screen_texture`.
+- **Self-test pattern:** `--tsb-show=<id> --tsb-only=...` (`D:/GodotProjects/修仙游戏/scripts/tsb_show.gd`) captures shots by real time after the active frame. Add fruit tags and check both renderers plus `--tsb-level=mulan|desert`.
+
+=========
+
+Nothing in the project was edited. The only file I wrote is a preview image in the scratchpad.
+
+## 0. Things that affect the fruit design right away
+- **F is already taken.** `main.gd:627 _key("fly", KEY_F)` and `player.gd:875 elif e.is_action_pressed("fly"): toggle_flight()`. Touch also has a "飞" button bound to `fly` (`touch_controls.gd:44`, fired at 410-411). A fruit action needs a new `_key("fruit", KEY_F)`, and the binding plus the `toggle_flight` branch have to be moved or gated (for example, F means fruit only when `hero_id != ""` and the player is in air combat).
+- **Where skill keys are dispatched:** `player.gd:856-865`:
+  ```
+  if hero_id != "" and kit != null:
+      for i in SKILL_ACTIONS.size():   # const SKILL_ACTIONS := ["air_shot","skill_next","summon","ult"]  (player.gd:39)
+          if e.is_action_pressed(SKILL_ACTIONS[i]): if not ult.active: kit.call("press", i) ...
+          elif e.is_action_released(...): kit.call("release", i)
+  ```
+  This is the natural place for the fruit layer. Either route `press`/`release` to the fruit kit while the fruit is active, or have `kit_base.press` delegate.
+- **ShenLong.glb is a static mesh with no skeleton.** Path: `H:/Hammer/UgcUploadAssets/_TexturedGLB/models/ShenLong.glb` (already extracted next to the zip, 404,892 bytes).
+  - Nodes: `root` → `saddle04` (mesh 0). 0 skins, 0 animations, 3132 vertices, one primitive (POSITION/NORMAL/TEXCOORD_0). No node scale.
+  - Bounds in raw units: x −593.7..269.5, y ±177, z −232..16.5. About 863 units long, so it needs roughly 0.01 scale for an ~8.6 m dragon.
+  - Material `Material#11`: doubleSided, alphaMode **BLEND**, base `male2` 256×512, emissive `male2_L` 256×512 at emissiveStrength 2.0, roughness 0.44. The source also had a `_RippleTex` slot that did not carry over to the GLB.
+  - The README says the export dropped bone animation, particles and engine shaders.
+  - It is a pale blue-white mount dragon with a gold saddle and ribbons ("saddle04"). Judging from the screenshot the head is at the −X end.
+  - Consequences: `strip_glb.py`, `--anims` and the hero_skin bone driving don't apply. Flying or serpentine motion has to be a vertex-shader wave along the length axis, or the mesh split into segments. BLEND alpha should probably be overridden to opaque or alpha-scissor (sorting, and the web cost).
+  - Use `python -I _tasks/hero_skin/glb_info.py <glb>` to inspect it (prints GBK-garbled in Git Bash; set `PYTHONIOENCODING=utf-8`). Preview I made: `C:/Users/CHENYA~1/AppData/Local/Temp/claude/3d0bfcec45353c24/63ceacef-5f49-4a48-9400-2db2f6b9439b/scratchpad/shenlong.jpg`.
+- **Getting the model into the game:**
+  - Copy it to `assets/...`. The export preset `export_presets.cfg:11` excludes `_tasks/*`, `_shots/*`, `*.md`, `*.bak*`, `addons/*`, so anything left in `_tasks` won't ship.
+  - Existing creature GLBs live in `assets/creatures/<name>.glb` and load through `scripts/creature_model.gd` (`DIR := "res://assets/creatures/"`). The import defaults to use are in `assets/creatures/black_dragon.glb.import` (scene importer, `meshes/generate_lods=true`, `create_shadow_meshes=true`).
+  - Run `--headless --import` after copying.
+
+## 1. tsb_show.gd (`scripts/tsb_show.gd`, 501 lines)
+- **How it's attached:** `main.gd:321-341` probe loop `[["--level-test",…],["--level-shot",…],["--hero-test",…],["--tsb-show","res://scripts/tsb_show.gd"]]`. It sets `pn.m = main` and `pn.arg = <value after = or the next non-`--` arg>`.
+  - Hero id: `hid := "yujian"` (line 16), overridden by `arg`.
+- **Flags parsed in `_run()` (lines 87-99):**
+  - `--tsb-only=a,b,…` → `_only`
+  - `--tsb-air` (floating dummies, kind 1)
+  - `--tsb-side` (side camera, held every frame in `_on_frame`)
+  - `--tsb-input` (fires real InputEventActions via `_fire()`)
+  - `--tsb-level=mulan|desert|lab` (sets `set_realm(3)`, calls `_enter_level`, walks `_walk` m)
+  - `--tsb-walk=N`
+  - `--tsb-realm=N` (lines 129-132)
+- **Setup:** default location is the 试剑台, reached via `m._goto_test_hall()`. Then `player.set_hero(hid)`. Three `EnemyDummy` at 7 m forward, ±3.4 m sideways, hp 1e6.
+- **`_on_frame` (32-40)** keeps `player.melee.hp >= 60` and the mouse visible.
+- **Take order in `_run()` (149-178):**
+  - Opt-in only, via `_only.has()`: `gather`, `cs`/`csu`/`csd`, `clash`, `clashw`.
+  - `_want()` takes (all run when `_only` is empty): `m1`, then `e`/`z`/`q`/`r` → `_skill(i, keys[i], false)` with `keys := ["e","z","q","r"]` hard-coded at line 160.
+  - Awakening block: runs if any of `awk`/`ae`/`az`/`aq`/`ar`/`am1` is wanted or `acs`/`aclash` is listed. It calls `_awaken()`, then `am1`, `acs`, `aclash`, then `"a"+keys[i]` with `_keep_awake()` before each.
+  - `net` → `_net_ext_check()`.
+  - Then prints `say("结束")` → **`[tsb] 结束`** (the end marker for web_probe) and `get_tree().quit()`.
+- **Timing and screenshots:**
+  - `snap(tag)` (60-64) waits for `RenderingServer.frame_post_draw` and keeps the Image in memory. It is skipped when headless.
+  - `flush()` (67-73) resizes to 960 wide and saves `res://_shots/preview/tsb_<hid>_<tag>.jpg` at quality 0.86, printing `[shot] tsb_<hid>_<tag>`. Saving happens only after a take finishes, so tweens aren't skipped.
+  - `_skill(i, tag, aw)` (247-296):
+    - `_reset()`, then `_park(11 if chain else 5; 3 for Z)`.
+    - Fire via `kit.press(i)`, or the real action when `--tsb-input`.
+    - Reads `player.air._atk["hit"]`, snaps `<tag>_0` at hit×0.5.
+    - Polls until `air._hit_done` or the state leaves ATTACK (≤240 frames).
+    - Snaps at real-time `marks` after the hit: default `[0.02,0.07,0.14,0.24,0.38,0.58,0.9]`. There are special lists for canghong's E chain (when `kit._e_k != null`) and for awakened R + `_e_k` (一线天, up to 1.7 s).
+    - Waits out ATTACK, then prints `skill_name`, `_dealt()` (units per dummy = (max−hp)/`hero_base()`), `cd_ratio(i)*_cd_full(i,aw)` and `air.stat_armor`.
+  - `_awaken()` (410-438): sets `air.awaken=100`, then `press_awaken()` (or fires `gather` when `--tsb-input`). Snaps `awk_NN` every 70 ms for 2.1 s (max 30). Prints `AwakenCine.played/last_frames/dbg`, `cam.cine_k`, `air._iframe`, `awake_t`.
+  - `_charge` and `_clash` use mark lists in the same way. `_gather` snaps every 100 ms.
+- **Kit and air_melee APIs tsb_show depends on:**
+  - `kit_base.gd`: `cds`/`cds_aw` (`Array[float]`, lines 19-20), `press(i)` (91), `release(_i)` (106), `_cd_full(i, aw)` (61), `skill_name(i)` (264), `cd_ratio(i)` (272), `aim_dir` (156). Canghong also has `_e_k`, `cs_swing` and `cs_wave`.
+  - `air_melee.gd`: `ATK` (103), `stat_armor` (116), `_hit_done` (153), `awaken`/`awake_t`/`demo_gather` (223-227), `state_name()` (543), `demo_heavy(kind, hold)` (1160), `press_awaken()` (4767), plus `_atk`, `move_id`, `state`, `A.ATTACK`, `A.CHARGE` and `_mv(id)`.
+- **Problems a fruit layer will cause in tsb_show:**
+  - `_reset()` (183-193) only zeroes `kit.cds`/`cds_aw`. Fruit cooldowns and the fruit's own 35 s cooldown need resetting too.
+  - `_skill` reads `player.kit.call("skill_name"/"cd_ratio"/"_cd_full")` and `player.kit.get("_e_k")`. With canghong under the fruit, `_e_k != null` would wrongly pick the chain park distance and mark lists. If the fruit is a separate object, these calls report hero skills, not dragon skills.
+  - `_keep_awake()` (219-224) forces `awake_t >= 8`. It would also need to keep the fruit timer alive, and it must not be called before the finisher take, because the finisher ends both awakening and fruit.
+- **Suggested fruit takes.** Make them opt-in with `_only.has()`, like gather/cs/clash, so default runs don't change:
+  - `--tsb-only=fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far,fend`
+  - `fruit`: eat, snap every 70 ms for about 1.5 s, like `_awaken`.
+  - `fe..fr`: `_skill` with the fruit kit.
+  - `fawk`: awaken while in fruit, checking the timer pause.
+  - `fae..far`: `far` is the ShenLong finisher. Use `_awaken`-style fixed-interval capture over the whole cine and assert that both awakening and fruit have ended.
+  - `fend`: let the 15 s run out and check the 1.5 s weakness with no blink. Also add a "can't eat during hero awakening" check.
+  - Insert them in `_run()` after the awakening block (around line 176), before `net`.
+- **Other hard-coded hero lists:**
+  - `hero_defs.gd:44-58`: `HEROES` dict, plus `ids()` returning `["yujian","canghong"]` with shuanghua added only if `DefShuanghua.DEF.enabled`.
+  - `combat_poses.gd:517-520`: `PACKS` preloads the three `poses_*` files. A fruit pose pack must be added here, or check_load won't see its SEQ entries.
+  - `hero_fx.gd:5-14` `KITS`: remote-FX kind ranges `[10,39 kit_zhenyue] [40,69 kit_canghong2] [70,99 kit_shuanghua]`. A fruit needs a new range (≥100) and a `static remote_fx`. `hero_fx.warm` (261+) loops over `KITS`.
+  - `hero_select_ui.gd:67-71` (tags per hero), `meta_prep.gd:39` `WEAR_POSE`, `hud.gd:643` (`hero_id == "yujian"` special case), `hero_selftest.gd:115` / `785` (old suite), `_tasks/decouple/w5/hero_mob_probe.gd:76`.
+  - `pvp_rules_selftest.gd:76` reads `--pvp-hero-a=` / `--pvp-hero-b=` (default `"yujian"`).
+  - Touch: `touch_controls.gd:36-53`. Skill slots are `HERO_SLOT := {"shot":0,"art":1,"summon":2,"ult":3}`, `HERO_POS`, and the 觉 button `{"id":"awk","action":"gather",…}` at line 43. A 果 button goes here.
+- **Warmup:** new shaders and the dragon mesh need entries in `scripts/warmup.gd`. The `AWAKE` const list is at lines 28-32, and the hero FX batch at 709-716 calls `hero_fx.warm` and `awaken_cine.warm`. Otherwise the first use on web compiles shaders on the spot (about 1 s each).
+
+## 2. Commands
+The Godot executable is `D:\ugc-ai\tools\godot\Godot_v4.7.2-stable_win64_console.exe` (hard-coded in `run_hidden.py:9`; in Git Bash it is `/d/ugc-ai/tools/godot/Godot_v4.7.2-stable_win64_console.exe`). Run from `D:/GodotProjects/修仙游戏`.
+
+- **check_load** (`_tasks/tsb/check_load.gd`):
+  ```
+  Godot_console --headless --path . -s res://_tasks/tsb/check_load.gd [-- heroes/<new_fruit_script> ...]
+  ```
+  - Extra args are paths relative to `scripts/` without `.gd`. The built-in list (lines 6-9) has no fruit script, so pass it or add it.
+  - It also checks every PACKS SEQ pose and every hero's moves seq/next/chain/chain_awake. It prints `[check] bad=N` and exits 1 on failure.
+  - Whole-tree check: `Godot_console --headless --path . -s res://_tasks/decouple/w4/check_all.gd`. Last recorded result: 169 scripts, 0 failed.
+- **Showcase screenshots:**
+  ```
+  python -I _tasks/trailer/run_hidden.py . _shots/tsb_fruit_yj --resolution 1280x720 -- --tsb-show=yujian --tsb-only=fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far
+  ```
+  - Godot flags go before `--` and game flags after. Logs land in `_shots/tsb_fruit_yj_out.txt` / `_err.txt`. Images are `_shots/preview/tsb_<hid>_<tag>_<n>.jpg`. Don't read the `_shots` PNGs.
+  - Mobile/web renderer: add `--rendering-method gl_compatibility` before `--` and `--touch` after.
+  - Optional: `--tsb-side`, `--tsb-air`, `--tsb-level=mulan|desert` (scene destruction must be checked on all three: mulan, desert and the 试剑台), `--tsb-input`.
+  - Run one at a time: parallel hidden windows slow the combat clock and make shots fire early. The user's real keypresses can leak into hidden windows.
+  - Contact sheet: `python -I _tasks/tsb/awk_sheet.py <id> [start end width]`. It globs `tsb_<id>_awk_NN.jpg`, so a fruit tag needs a copy or a glob change.
+- **Regression:** `bash _tasks/tsb/run_regress.sh boot moves arena`
+  - Available tags: `feat`, `feat_gl`, `moves`, `otg`, `arena`, `arena_gl` (both with `--no-lan`), `hero` (now only prints a redirect), `desert`, `lab`, `lobby`, `boot`.
+  - Each tag runs `run_hidden.py . _shots/tsbrg_<tag> --resolution 1280x720 --audio-driver Dummy …` and counts `SCRIPT ERROR|SHADER ERROR|Parse Error`.
+  - Results overwrite `_tasks/tsb/regress.txt`, which is git-tracked and currently modified. Its current content: boot 0, moves 0, arena 0.
+- **Two-player PvP:**
+  ```
+  python -I _tasks/pvp_rules/run_pair.py <tag> --pvp-rules=hero --pvp-hero-a=yujian --pvp-hero-b=canghong [--gl]
+  ```
+  - Each side runs `--hub-shot --arena-duel --arena-net=a|b` at 640×360. Logs are `_shots/pvp_<tag>_{a,b}_out.txt`. It prints the `[pvp]` lines and error counts.
+- **Web export and deploy** (from memory web-mobile-deploy and the deploy_records):
+  1. Fonts, for any new on-screen text such as 果 or dragon skill names: `python -I _tasks/ui_kit/font_title_patch.py --patch`, then `python -I _tasks/ui_kit/font_check.py --patch`, then `python -I _tasks/ui_kit/font_brush_subset.py --write`.
+  2. `Godot_console --headless --path . --import`
+  3. `Godot_console --headless --path . --export-release "Web" C:/Users/chenyahan/xian_web_<mine>/index.html`. Use your own directory and don't overwrite the shared `xian_web_export`. The latest full exports are `C:/Users/chenyahan/xian_web_planets` (pck 32,843,960) and `xian_web_tsb`.
+  4. `python -I _tasks/web_mem/patch_index_js.py <dir>/index.js` (the patch is lost on every full export).
+  5. Verify the pack: `python -I _tasks/touch_cam/pck_diff.py <live.pck> <new.pck>`. Extract `.godot/global_script_class_cache.cfg` and confirm no class is missing; `.gd` backups with `class_name` in `_tasks` break this.
+  6. Probe: copy `index.html` to `probe_fruit.html` with `"args":["--","--tsb-show=yujian","--tsb-only=fruit,…","--touch"]` (pattern: `xian_web_tsb/probe_cs.html`). Serve it with launch.json `xian-web-tsb` (port 8881, directory `C:/Users/chenyahan/xian_web_tsb`) or your own port. Then run `python _tasks/web_probe/web_probe.py http://127.0.0.1:8881/probe_fruit.html <log> "[tsb] 结束" 600` and grep for `SCRIPT ERROR`. Its debug port is fixed at 9377, so it collides with other sessions; use a copy on another port.
+  7. Deploy:
+     - `git fetch origin gh-pages`, then `git ls-remote origin gh-pages`. The live head is currently `c7018e8` and other sessions push often, so re-check right before pushing.
+     - `git worktree add --detach <scratch>/ghp origin/gh-pages`, then copy `index.html` and `index.pck` (and `index.js`/`wasm`/worklets only if they differ).
+     - `git -C <ghp> -c core.autocrlf=false add …`, commit, `git -C <ghp> push origin HEAD:gh-pages`.
+     - `curl -sI https://jackue4.github.io/-kk/index.pck`: content-length should match within about 30-60 s.
+     - `git worktree remove`, and write `_tasks/deploy_records/gh-pages_<new>_from_<base>.txt`.
+  - Deploying after every task is standing policy. Source commits only when the user asks.
+  - The working tree has uncommitted planet-flight changes from another session (already live in `c7018e8`), so a full export from the working tree carries them. That is fine.
+
+=========
+
+Multiplayer sync for heroes, ahead of the 化龙果实 (dragon fruit) layer. Read-only investigation; no files edited. All paths are under `D:/GodotProjects/修仙游戏/scripts/`.
+
+## 1. How the wire works today
+
+### State packet (15 Hz, `unreliable_ordered`)
+- **Sender:** `net.gd:553-575` `_process`. Around line 566 it builds:
+  `flags := (1 if caster.channeling) | (2 if air.in_clash()) | (4 if raid._in_trib) | player.air.pvp_flags()`
+  It then calls `_state.rpc(pos, yaw, st, realm, hp, rig.last_name, rig.play_n, lv, vel, flags)`.
+- **`air_melee.gd:665-672` `pvp_flags()`** sets three bits:
+  - 8 = blown by a launch hit
+  - 16 = `player.is_downed()`
+  - 32 = `awake_t > 0.0`
+- **Free bits:** nothing in the repo tests 64 or higher (grep of `flags &` finds only 1, 8, 16, 32 in `remote_player.gd` and 32 in `net.gd`). `flags` is a Variant int, so bits 64, 128 and up are free and need no RPC signature change.
+- **Receiver:** `net.gd:586-599` `_state(...)` calls `r.push_state(...)`. It also edge-detects bit 32 per sender in `_awake_bits` (`net.gd:71`): on the falling edge it calls `r.awaken_stop()`.
+- **`remote_player.gd:193-219` `push_state`** stores `flags = flag_bits` and calls `hero.set_look(realm)` when the realm changes.
+  - Pose replication: when `pose_n` changes and `Poses.has_seq(pose)` is true, it calls `rig.play(pose)`.
+  - The pose name sent is the already-remapped one. `fighter_rig.gd:85-89` `play()` applies `remap` and then sets `last_name`, so the puppet needs no `pose_map`.
+
+### How awakening reaches remote puppets (three paths)
+1. **Event.** `air_melee._awaken()` (`air_melee.gd:4705-4731`) emits `combat_event "air_awaken"`. This goes through `net._on_combat_event` (`net.gd:661-668`), which looks up `FX_KINDS` (`net.gd:657-658`, append-only, the index goes over the wire). On the receiver, `_fx` (`net.gd:705-708`) calls `Vfx.breakthrough(...)` and `r.awaken_fx(14.0)`. The 14 s is hard-coded; the real end comes from path 3.
+2. **Persistent look.**
+   - `remote_player.gd:107-126` `awaken_fx(secs)` creates an `AwakenFx` (outline plus space warp) and `awaken_stop()` sets `_awake_fx.left = 0`.
+   - `remote_player.gd:254-256` makes the sword glow at `4.0 if (flags & 32)`.
+   - That is the whole awakened look on remote puppets. Kit-specific looks, such as 苍鸿's red 赤霄 palette, are not replicated.
+3. **End.** The bit-32 falling edge in `net._state`, described above, ends it. `end_awaken()` (`air_melee.gd:4776`) sets `awake_t = 0.001`, so the bit drops on the next packet.
+
+### Hero identity
+- `player.set_hero(id)` (`player.gd:442-489`) rebuilds the kit, calls `detach()`, resets invulnerability and lethal, and emits `hero_changed`.
+- `net._on_hero_changed` (`net.gd:354-374`) responds with the reliable `_hero_set` RPC, and the puppet rebuilds its skin via `set_info` → `_apply_hero` (`remote_player.gd:129-161`).
+- The puppet model is built in `remote_player.gd:62-101`: `VoxelHero.new(..., HeroSkin.hero_key(def.skin))` under `visual`, with `rig = Rig.new(hero, ...)`.
+
+### Kit remote_fx dispatch
+- **Local sender:** `HeroFx.send(player, kind, pos, dir, roll)` (`hero_fx.gd:49-52`) reads `player.get_meta("net")` and calls `net.send_hero_fx` (`net.gd:939-942`). That is the `_hero_fx.rpc`, which is **unreliable** and has no budget limit.
+- **Receiver:** `net._hero_fx` (`net.gd:945-966`):
+  - kinds 1 and 2 go to the old `kit_canghong.gd`.
+  - `elif kind >= 10:` calls `load("res://scripts/hero_fx.gd").call("remote", kind, pos, dir, roll, col)`. `col` is the puppet's `qi`.
+- **Routing table:** `hero_fx.gd:11-15`
+  ```
+  const KITS := [[10,39,".../kit_zhenyue.gd"],[40,69,".../kit_canghong2.gd"],[70,99,".../kit_shuanghua.gd"]]
+  ```
+- **`hero_fx.gd:36-46` `remote()`** matches the range and calls the kit script's `static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, col: Color)`. Examples: `kit_zhenyue.gd:336`, `kit_canghong2.gd:1202`.
+  - The sender, i.e. the puppet node, is **not** passed in.
+  - Kinds that match no range are silently ignored.
+- **Prewarm:** `hero_fx.gd:261-301` `warm()` loops over `KITS` and calls each script's static `warm(holder, at, right)` and/or `warm_nodes()`.
+
+### _hit ext table
+- **Sender:** `net.gd:969-981` `send_hit` copies only `brk`, `pstun` and `freeze` into `ext`.
+- **Receiver:** `net.gd:984-998` `_hit(dmg, dir, kb, heavy, launch, ranged, ext := {})` whitelists and clamps them: `brk`; `pstun` clamped 0 to 1.4; `freeze` clamped 0 to 2.5.
+  - It then sets `Combat.net_ext = clean` (`combat.gd:14`, `static var net_ext: Dictionary`), calls `raid.net_take_hit(...)`, and resets `net_ext` to `{}`.
+- **Consumer:** `air_melee.gd:3780-3783`, inside the receive-attack path: `info.merge(Combat.net_ext, true)`. This runs after the invulnerability check, so an invulnerable dragon finisher simply drops incoming hits on the owner's side.
+
+### Scene destruction over the network
+- `destruct.gd:459` calls `net.dx_send(kind, a, b, r, power)` (`net.gd:1199`), which fires the reliable `_dx`.
+- The receiver clamps: **`r` from 0.5 to 16, `power` from 0.2 to 3.0** (`net.gd:1209-1210`). Any dragon blast larger than that is clamped on remote machines.
+
+## 2. Answers
+
+### (a) Replicating fruit, dragon-awakened and full-dragon state
+
+Use the state flags. No new RPC is needed.
+
+- **Bit allocation** (extend `air_melee.gd:665-672` `pvp_flags()`, or OR it in at `net.gd:566`):
+  - `64` = fruit active (half dragon)
+  - `128` = full dragon form (the awakened-R finisher)
+  - dragon awakened = `(flags & 64) and (flags & 32)`, no extra bit
+  - Example: `if fruit.active: f |= 64; if fruit.full_dragon: f |= 128`.
+- **Remote side**, in `remote_player.gd`:
+  - Edge-detect in `push_state` (it already stores `flags`), or in `_process` next to the sword-glow line 254-256.
+  - Bit 64 rising: attach the half-dragon parts to `hero` (`VoxelHero`; the `head`, `arm_l` and `arm_r` vars are at `voxel_hero.gd:117-119`, `skin` at 155). Use one shared static helper so the local player and the puppet look the same.
+  - Bit 64 falling: remove the parts.
+  - `(64 && 32)`: the dragon-awakened variant.
+  - Bit 128 rising: hide `hero`, or its parent `visual`'s `hero`, and show a ShenLong.glb node under `visual`. Bit 128 falling: restore.
+  - Only yaw is sent, as `visual.rotation.y`, but `_vel` is also sent, so take the dragon's pitch and bank from `_vel` on the remote.
+  - Position smoothing is `lerp(1 - exp(-14 dt))` with a **snap when more than 30 m behind** (`remote_player.gd:229`). Dragon flight under about 400 m/s stays within that.
+- **Do not call `player.set_hero()` or emit `hero_changed` for the fruit.** Doing so would fire the `_hero_set` RPC, rebuild the puppet skin, `detach()` the kit and reset invulnerability. Swap `player.kit` with a separate layer instead.
+  - The HUD and touch buttons read `p.kit` live (`hud.gd:670-685`: `skill_info`, `btn_visible`, `touch_text`).
+  - Input goes through `player.gd:856-865` (`kit.call("press"/"release", i)`) and `player.gd:1300` (`kit.call("tick", dt)`).
+  - Hooking the fruit at those three points gives the HUD and network the swap for free.
+- **Awakening end:** a finisher that ends both awakening and the fruit drops bits 32, 64 and 128 together. The existing bit-32 falling edge already calls `awaken_stop()`, and the new edges should clean up the dragon visuals. Pausing the fruit timer during awakening needs nothing on the wire.
+- **Burst moments** (fruit eaten, transform, finisher hit): send them as one-shot `_hero_fx` kinds in 100~129. They are unreliable, so the persistent look must depend only on the flags. Do not add entries to `FX_KINDS`: old clients clamp unknown indices to the last entry, `"air_parry"`, and draw parry sparks.
+- **Remote poses:** the dragon skills' poses must be in an **explicitly listed** pose pack. Add `preload("res://scripts/heroes/poses_dragon.gd")` to `combat_poses.gd:517-521` `PACKS`. Otherwise the puppet's `Poses.has_seq` returns false and the pose is skipped, and the local player hits `push_error`.
+
+### (b) Fx id range 100~129 for the fruit kit
+1. Add `[100, 129, "res://scripts/heroes/kit_dragon.gd"]` to `hero_fx.gd:11-15` `KITS`. `net._hero_fx`'s `kind >= 10` branch already routes there, and nothing else references `KITS`.
+2. In `kit_dragon.gd`: `const FX_* := 100..129`. Write `static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, col: Color)`. Pack parameters into `roll` the way the existing kits do (for example `kit_canghong2.gd:381`: value + 100 × variant + 1000 × awakened).
+3. Prewarm for free: add `static func warm(...)` or `warm_nodes()` to the kit, and `hero_fx.warm` picks it up. This is where the ShenLong materials should be prewarmed.
+4. Puppet-anchored effects (dragon coils around the remote body and so on) need the sender, which `remote()` does not get today. Two options:
+   - Have `net._hero_fx` set a static such as `HeroFx.remote_who = r` around the call, like the `Combat.net_ext` pattern.
+   - Look up the nearest Remote by position, like `kit_canghong2.gd:1182` `_node_near(pos, r)`.
+
+   Do not add a sixth parameter to `remote()`: the other three kits' `remote_fx` take exactly five, and `call()` with six would error.
+5. Keep the memory note's rule: no `static var` holding meshes or materials in `load()`ed kit scripts. Cache them on `Vfx.root` meta (`hero_fx.gd:19-29`).
+6. New hit side effects (burn, extra stun) must be added to **both** whitelists, `net.gd:972-979` and `990-995`. Unknown keys are dropped silently.
+
+### (c) Protocol version constants
+- **`net.gd:147` `const DISC_TAG := "XIUXIAN_T2"`.** The comment at 145-146 says to bump the number whenever an `@rpc` method is added or removed, because Godot numbers RPCs by sorted method name.
+- **`arena_net.gd:12` `const A_TAG := "XXARENA"`** has no version. `arena_net` extends `net.gd` and inherits its RPC table, so if any `@rpc` is added, bump it too (for example `"XXARENA2"`); otherwise mixed arena peers would mis-route RPCs.
+- **`lan_presence.gd:23` `TAG := "XXPRES1"`** is presence only and unaffected.
+- **With the plan above** (flag bits, kinds 100~129, no new RPC, no `FX_KINDS` change), the RPC table is unchanged and **no tag bump is required**. Old clients ignore bits 64/128 and kinds ≥ 100; they just don't see the dragon.
+- **The LAN PC package (version 6)** still needs the new pck for everyone to see the dragon. Per the memory note, swap it on all machines.
+
+## 3. AI opponents
+
+Swapping skills is safe for the AI.
+
+- **Arena sparring:** `arena_duel.gd:323-360` `_begin_ai()` builds an `AirFoe` (`air_foe.gd`) with `_rival_hero = ""`. AirFoe has its own fixed moveset (volley, brawl, grab, vanish) and never reads `player.kit`, skill slots or cooldowns.
+- **Ally AI:** `ally_brain.gd` has its own `_skill_cd` (lines 72, 153, 402-442) and does not touch the player's kit.
+- **What AirFoe reads from the player:**
+  - `air_foe.gd:1745` `player.hero_def.get("volley", true)`. If the fruit swaps `hero_def`, keep that key, or better, don't swap `hero_def` at all.
+  - It acts on `player.air` directly:
+    - brawl: `can_brawl()` / `start_brawl` (690-691)
+    - `receive_parry` (769)
+    - `receive_burst` (865)
+    - grab and throw: `grabbed_by`, `grab_hold`, `thrown`, and checks on `air.state` THROW/GRABBED (1249, 1481-1496)
+    - volley clash: `clash_warn`, `foe_volley_started` (971, 1057-1059)
+  - During the full-dragon finisher, `can_brawl()` must return false and the player must be in a non-grabbable `air.state`. Otherwise the foe can start a brawl or grab and pose the hidden hero body.
+  - `_iframe` and `player.is_invuln()` already drop hits (`air_melee.gd:3778`).
+- **Remote hitbox:** `remote_player.gd:426` `hit_radius()` returns 0 and `center()` is `pos + 0.95 up`. A remote full dragon stays a point target, which is acceptable if the finisher is invulnerable on the owner's side.
+
+=========
+
+**化龙果实：输入 / HUD / 触屏 / 英雄选择 接入点调研（只读，未改任何文件）**
+
+## 1. 触屏按钮层：`scripts/touch_controls.gd`
+
+**按钮表 `BUTTONS`（:35-48）。** 每个按钮是 `{id, text, action, off, r, mode, anchor}`。按钮被按下时，`_fire(action, pressed)`（:199）向 `Input.parse_input_event` 送一个 `InputEventAction`，所以对应的动作必须已在 InputMap 里登记。
+- 觉醒键在 :43，原文：
+  `{"id": "awk", "text": "觉", "action": "gather", "off": Vector2(-560, -290), "r": 50.0, "mode": "awk", "anchor": "br"}`
+- 其余英雄档按钮的位置：
+  - 攻 (-165,-165) r86
+  - 御 (-335,-105) r58
+  - 闪 (-100,-335) r54
+  - E「shot」(-250,-330) r56
+  - Z「art」(-390,-255) r56
+  - Q、R 的位置被 `HERO_POS`（:53）覆盖：summon(Q) (-480,-130) r52，ult(R) (-395,-410) r52
+- 技能键映射 `HERO_SLOT`（:52）= `{"shot":0,"art":1,"summon":2,"ult":3}`。
+- 农场里收起的按钮在 `PEACE_HIDE`（:69），新按钮 `"fruit"` 要加进去。
+
+**显示条件 `_btn_on(b)`（:162-197）。**
+- 英雄档的技能键（:168-171）：`(air or (_ex_ground() and not player.is_downed())) and kit.btn_visible(slot)`。
+- 觉醒键（:174-175）：`_hero() and air and player.air.awaken >= 100.0 and player.air.awake_t <= 0.0`。
+- **坑：** 函数末尾的 `match`（:191）遇到不认识的 mode 会落到 `return true`。新 mode `"fruit"` 必须在 :174 附近显式处理，并且非英雄档返回 false，否则所有人都会看到这颗键。
+
+**位置 / 半径。** `_btn_pos`（:135）和 `_btn_r`（:156），按 br / tr 锚点从屏幕角算偏移。
+
+**冷却扫圈。**
+- `_btn_state(id)`（:426）返回 `Vector2(冷却比例, 可用?1:0)`；英雄档的技能键读 `kit.cd_ratio(si)` 和 `kit.skill_ready(si)`（:429-431）。
+- 果实键在这里加一个分支，返回 `(果实冷却比例, 能吃?)` 即可。
+- `_draw_pad` 里统一画扫圈（:569-570）：`if st.x > 0.0: draw_arc(c, r-9, -PI/2, -PI/2 + TAU*st.x, …, lc.darkened(0.25), 6.0)`。冷却扫圈不用另写。
+
+**特殊外观。** 觉醒键在 :561-566 被画成金底，外加一圈呼吸光（`fill`、`dark=false`、`draw_arc(r+11+4*ap)`）。果实键激活时的样子（龙色底，外圈画剩余时间）照这一段写。
+
+**按钮上的字（:571-596）。**
+- 英雄技能键的字在 :589-590 改写：`txt = player.kit.touch_text(HERO_SLOT[id])`。
+- 字号在 :591：`int(r * (0.7 if txt.length() <= 1 else 0.46))`。所以激活时倒数「12」会自动用小号字，冷却时写「果」。
+- 倒数可以在 :589 之后加一行 `if bid == "fruit": txt = …`。
+- 字体是 `UiStyle.brush()`。网页的毛笔字子集故意不带数字和字母，数字会落到 Noto 黑体，照样清楚。
+
+**命中判定。** `_touch_down`（:257）遍历 `BUTTONS`，命中半径 `r*1.15`，走 `_btn_on`。新按钮不用另写触摸逻辑。
+
+**建议位置。** `{"id":"fruit","text":"果","action":"fruit","off":Vector2(-660,-195),"r":50.0,"mode":"fruit","anchor":"br"}`。按 1701×900 / 1600×900 算过：
+- 离觉醒键圆心约 138，离 Q (-480,-130) 约 180，不会重叠。
+- 摇杆区是 x < 0.42·vs.x，这颗在它右边。
+- `(-560,-430)` 不行：它压在旧大世界 `raid_hud.gd` 的拾取卡片那一列上。那一列右缘在 `vs.x-470`（`LOOT_RIGHT_TOUCH` :27），宽 196，从 y=270（`LOOT_TOP_TOUCH`）往下，约到 y≈575。`raid_manager` 在主干上仍在用（`meadow_level.gd:25`）。
+- 要注意 `hud._awk_update` 底部那行觉醒字：在 y≈vs.y-122、x 从 vs.x*0.5+132 开始。按钮下缘加墨圈约到 y≈760，和那行字只差约 10 像素，要截图看一眼。
+
+## 2. PC 按键：F 已被占用
+
+- 绑定全在 `main.gd:_setup_input`（:619-650），用 `_key(action, KEY_x)`（:661，physical_keycode）和 `_mouse`（:653）。
+- **`fly` = KEY_F（main.gd:627）**，由 `player.gd:875` 的 `elif e.is_action_pressed("fly"): toggle_flight()` 处理。界面上也写着 F：
+  - `hud.gd:291` F1 说明「F 起飞 / 降落」
+  - `meadow_level.gd:788` 提示「按 F…御剑飞过去」
+  - `fight_feat_selftest.gd:329` 测「对波中按 F 转光遁」
+- F1 / F3 / F6 是功能键，和 F 无关：`hud.gd:37`、`meadow_level.gd:433`、`ex_level.gd:1171`、`mijing_level.gd:1459`。
+
+已占用的键：
+
+| 键 | 用途 | 位置 |
+|---|---|---|
+| W A S D | 移动 | main.gd |
+| 空格 | jump | main.gd |
+| Shift | sprint | main.gd |
+| F | fly | main.gd:627 |
+| G | toggle_auto | sword_manager.gd:395，任何档位都会切换 |
+| Q / R / E / Z | 技能 | main.gd |
+| E | 同时也是 burst | main.gd |
+| Backspace | reset | main.gd |
+| [ ] | 测试档改境界 | main.gd |
+| J / K | 攻 / 御 | main.gd |
+| V | gather | main.gd |
+| B | bag | main.gd |
+| H | eat_all | hall_pills.gd:92 |
+| T | hub_use / pickup | hub_hall.gd:197、raid_hud.gd:158 |
+| C | 神识一扫 | shen_shi.gd:164，直接比 physical_keycode |
+| M | 地图 | ex_level.gd:1173、mijing_level.gd:1457 |
+| 1-8 | 测试档跳境界 | main.gd:684 |
+| 鼠标左 / 右键 | burst+attack / guard | main.gd:642-644 |
+
+- **X 完全空闲**：全项目没有 `KEY_X`。`hud.gd` 的 `LEGACY_KEYS ["E","Z","X","C"]` 只是老模式标签上的字。
+- 另外空闲的有 Y U I O P L N、Tab、Ctrl、Alt、9 / 0。
+- **建议用 X，紧挨 Z。** 如果一定要 F，就得把 `fly` 挪走，并改上面三处界面文字和测试。
+- 接法：
+  - `main._setup_input` 里加 `_key("fruit", KEY_X)`。
+  - 按键处理参照 `air_melee.gd:880` 的写法（`elif e.is_action_pressed("gather") and player.hero_id != "" and press_awaken()`）。但 `air_melee._unhandled_input` 在 :866 遇到不在空战就直接 return。
+  - 如果要求地上也能吃，就放在 `player._unhandled_input`（:851）的英雄档那一段（:856-866，`SKILL_ACTIONS` 分发旁边）。
+  - 一个参考点：`kit_base._air()` 会自己调 `enter_air_combat()` 腾空。
+- `tsb_show.gd:43` 的 `_fire()` 可以拿来测真实按键（`--tsb-input`）。
+
+## 3. 换字 / 冷却：全部走技能脚本接口（`scripts/kit_base.gd`）
+
+界面层只读下面这些函数，果实层在 kit_base 里拦一道，HUD 和触屏层都不用改：
+- `skill_name(i)`（:262）：觉醒且有 `awake_name` 时用觉醒名。
+- `cd_ratio(i)`（:272）= `_cd_left(i,aw) / _cd_full(i,aw)`。`_cd_full`（:60）读 `awake_cd` 或 `cd`；`_cd_left`（:65）读 `cds_aw[i]` 或 `cds[i]`。
+- `skill_ready(i)`（:277）、`btn_visible(_i)`（:281，返回 true）。
+- `touch_text(i)`（:285-288）：
+  ```gdscript
+  var key := "touch_awake" if _awake() and player.hero_def.has("touch_awake") else "touch"
+  ```
+- `skill_info(i)`（:291）：`_def(i)` 复制一份，再填 `name / cd_ratio / ready`。
+- 内部链路：
+  - `press(i)`（:88）走 `_pay → _air → _cast(i, aw) → _commit(i, aw)`。
+  - `tick(dt)`（:108）给 `cds` / `cds_aw` 计时，并处理输入缓冲。
+  - `on_awaken()`（:126）把 `cds_aw` 清零。
+  - `_awake()`（:31）= `player.air.awake_t > 0.0`。
+- 果实层的接法：
+  - 加一个状态 `fruit_t`。
+  - 再加两组冷却 `cds_dr[4]` / `cds_dra[4]`。
+  - 在 `_def / _cd_full / _cd_left / touch_text / skill_name / press` 里按 (果实, 觉醒) 两个开关选表。
+  - 龙的技能表可以单独放一个 def 文件（如 `scripts/heroes/def_dragon.gd`），字段沿用 `{key,name,desc,cd,awake_name,awake,awake_cd,finisher}`，再加 `touch` 和 `touch_awake`。
+- 子类覆盖：只有 `kit_canghong2.gd` 覆盖了 `press`（:492）和 `touch_text`（:539，飞光连按时显示剩几下，最后 `super`）。它需要在果实激活时直接走 base 或龙表。三位英雄的 `on_awaken` / `on_awake_end` 都有覆盖：zhenyue :62/66、canghong2 :686/693、shuanghua :201/206。
+- 老脚本 `scripts/kit_yujian.gd`、`scripts/kit_canghong.gd` 也有这套接口，但现在的 def 表不再指向它们：`"kit"` 分别是 `heroes/kit_zhenyue.gd`、`kit_canghong2.gd`、`kit_shuanghua.gd`。
+- 结束提前收尾：`air_melee.end_awaken()`（:4783）会把 `awake_t` 设为 0.001。
+- 觉醒入口：
+  - `can_awaken()`（:4759）要求在空战、`awaken >= 100`、不在闪现、状态是 IDLE / GUARD / GATHER / RUSH / DASH 或「这一拳已打出」。
+  - `press_awaken()`（:4767）。
+
+## 4. PC 桌面 HUD：`scripts/hud.gd`
+
+**技能框。**
+- `_build_air()`（:526）建 4 个框：118×46 的 `ColorRect`、自上而下盖的冷却层 `_sk_cd`、键字 `_sk_key`（墨字 20 号）、名字 `_sk_name`（14 号）。触屏时全部隐藏（:582-584）。
+- `_refresh_hero_skills(p, kit, x0, y0, lc)`（:630-656）：
+  - 每格位置 `x0 + 124*i`。
+  - 名字来自 `skill_info["name"]`。
+  - 键字来自 `HERO_KEYS ["E","Z","Q","R"]`（:605）。
+  - `changed := aw and (info.has("awake_name") or awake_only)` 时键字转朱砂色。龙技能可以在 `skill_info` 里塞一个标记，再在这里加一种龙色。
+  - 冷却层高度 `46*cd_ratio`。
+- 第 5 格「X 果」：
+  - 数组目前写死 4 格（`for i in 4`）。
+  - 排法：`_refresh_air`（:668）里英雄档算 `x0 = vs.x - 4*124 - 18`、`y0 = vs.y - 250`。可以放 `x0 - 124`，或改成 5 格、`x0 = vs.x - 5*124 - 18`。
+  - 内容：激活时写「化龙 Ns」，冷却时盖冷却层。
+- 显示条件：`on := (air or (hero_ui and _ground_skills())) and not trailer`（:674）。`_ground_skills()`（:659）在关卡里为真，主城看 `GROUND_SKILLS_IN_HUB`。
+
+**觉醒条。**
+- `_awk_update(vs, a, lc, air)`（:853-881）：底部居中一根 240 宽的条，y = vs.y-122，字在条右边。
+  - 觉醒中写「觉醒中 %ds」，条按 `awake_t / _awake_dur` 缩短。
+  - 满了写「按 V 觉醒 / 点『觉』觉醒」（:875）。
+- 果实倒数可以并在这里画一根龙色条（暂停时停走）。
+
+**F1 说明。** 英雄档文案在 `_build_help`（:280），:291-293 的硬编码字符串里加「X 化龙果实」。
+
+## 5. 英雄选择 / 备战
+
+**英雄选择：`scripts/ex/hero_select_ui.gd`（1257 行）。**
+- 底部一排 6 颗圆片：`_build_ui` 里 `for i in 6`（:685）建 `Button`，用 `_draw_chip(b, i)`（:798）画，点击接 `_pick_skill(i, true)`（:914）。
+- 圆片内容 `_chip_info(i)`（:787）：0 =「攻 / 连段」，1-4 读 def 的 `touch` 和 `skills`，5 =「觉 / 觉醒」（:791-792）。
+- 说明 `_pick_skill`：0 连段、5 觉醒、其余技能；`_skill = clampi(i, 0, 5)`（:915）。
+- 排版 `_layout()`（:970）：`chips_w = CHIP.x*6`（CHIP 100×124，:56），说明宽度 `desc_w = row_w - chips_w - PICK.x(230) - 36`。
+- 加第 7 颗「果」要改 4 处：`for i in 6`、`clampi` 的上限、`_chip_info` / `_pick_skill` 加分支、`chips_w`。1500 宽时说明栏从 578 缩到 478。
+- 出战：`pick()`（:1131）调 `Profile.set_hero(id)`，再调 `apply_to_player`（:1152）。存档只有 `"hero"` 一项（`raid_profile.gd:62`，读取 `hero()` 在 :346），要存「带不带果实」得自己加字段。
+
+**备战页：`scripts/ex/meta_prep.gd`。**
+- 左边 3D 小像（`hero_doll`）+ 3 格法宝 + 4 格随身丹符，下面是战力；中间仓库格子；右边说明（`_build_left` :93 / `_build_mid` :137 / `_build_detail` :168 / `layout` :194）。
+- 用户明确说过「备战的界面我不希望能跳到换角色的入口」，而且要「少写字」（见 meta-ui-overhaul.md）。所以开关放英雄选择界面的圆片更合适，备战页不建议加。
+
+## 6. 字体
+
+- 毛笔字子集 `assets/fonts/MaShanZheng-Regular.subset.ttf`：**果 / 龙 / 化 / 啸 / 焰 / 雷 / 神** 都有，**吞 / 爪 / 鳞 / 霆** 没有。
+- 补字：`python -I _tasks/ui_kit/font_brush_subset.py --write`（它会扫全部 `scripts/**/*.gd`），然后 `--import`。
+- 题字补字 `_tasks/ui_kit/font_title_patch.py --patch` 只查 `FILES` 列表（:22）里的文件，新建的龙技能 def 文件要手动加进去。
+
+## 7. 自检
+
+- **`_tasks/ui_kit/raid_hud_test.gd`**：
+  - 跑法：`python _tasks/trailer/run_hidden.py . _shots/rhud --resolution 1701x900 -s res://_tasks/ui_kit/raid_hud_test.gd -- <dir> [前缀] [--desktop] [--web-fonts]`。
+  - 不起主场景，用假数据建出真 `raid_hud`。
+  - `_draw_pad`（:105）直接遍历 `TC.BUTTONS`，按原始 `off` 画圈（跳过 rp / rn）。它不认 `HERO_POS`，所以 Q / R 画在老位置。新加的 fruit 键会自动画出来，能直接查和拾取卡片是否重叠。
+  - 出三张图：拾取卡片 + Boss 血条、背包打开、选中一件。
+- **`scripts/hero_selftest.gd`**：断言 `touch_text(0..3) == def["touch"]`（:144-147），觉醒后把四个字打出来（:165）。果实状态不能残留到这一步。
+- **`scripts/tsb_show.gd`**：`--tsb-show=<id> [--tsb-only=…] [--touch] [--tsb-input]`，截图在 `_shots/preview/tsb_*`。`--tsb-input` 时用 `_fire("gather")` 走真实觉醒键（:417-420），果实键可以同样写一个 `_fire("fruit")`。
+- **其余**：`main._run_touch_test()`（main.gd:4969，`--duel-shot --touch-test`）模拟摇杆和镜头触点；英雄选择小样 `_tasks/ui_kit/hero_select_test.gd`（必须带 `--hero-ui-test`，可加 `--touch --lite --web-fonts`）。
+
+=========
+
+# Fruit-layer integration report: hero combat state machine and skill dispatch (read-only, no files edited)
+
+## 1. Skill key flow, from input to move table
+
+- **Key binding.** `main.gd:619-647` `_setup_input()`:
+  - E = `air_shot`, Z = `skill_next`, Q = `summon`, R = `ult`, V = `gather` (awaken).
+  - **F is already `fly`** (`main.gd:626`). `player.gd:875-876` sends it to `toggle_flight()` (`player.gd:906`). In AIR that calls `_air_to_fly()`, which leaves air combat. A fruit key on F has to be consumed before that branch, or use a different key.
+- **Routing.** `player.gd:850-866` `_unhandled_input`. If `hero_id != "" and kit != null`, it loops `SKILL_ACTIONS = ["air_shot","skill_next","summon","ult"]` (`player.gd:39`):
+  - press → `kit.call("press", i)` (skipped while `ult.active`)
+  - release → `kit.call("release", i)`
+  - `i == 3` returns early.
+  - `air_melee._unhandled_input` (`:861-885`) skips E/Z when `hero_id != ""`. V goes to `press_awaken()` at `:880`.
+- **Tick.** `player.gd:1283-1301` `_process` runs `melee.tick`, `caster.tick`, `air.tick(dt)`, `ult.tick`, then `kit.call("tick", dt)`. Kit ticks use real `dt`.
+- **`kit_base.press(i)`** (`kit_base.gd:91-103`):
+  - Returns if dead, downed or `ult.active`.
+  - `_pay(i)` checks `_cd_left(i,_awake())` and `player.mp >= _def(i).mp`; on failure it calls `_deny()`.
+  - `_air()` returns true if already AIR, else `player.enter_air_combat()`.
+  - `aw = _awake()`, which is `player.air.awake_t > 0` (`:32`).
+  - If `_cast(i, aw)` succeeds: `_commit(i, aw)` and clear the buffer. Otherwise it buffers: `_buf_i = i`, `_buf_t = 0.3`.
+- **`_commit`** (`:78-88`) pays mp, sets `cds_aw[i]` or `cds[i] = _cd_full(i, aw)`, writes the log, and emits `combat_event("air_skill", {idx, name, pos})`.
+- **`tick(dt)`** (`:115-128`) decrements both `cds` and `cds_aw` every frame, retries the buffered key while `st == AIR`, then calls `_tick(dt)`.
+- **`_def(i)`** (`:42`) is `HeroDefs.skill(player.hero_id, i)`. It is an instance method, so a fruit kit can override it to return its own table.
+- **`_cast`** in a hero kit calls `air.kit_move(id, target, opener, pick)`. Example: `kit_zhenyue.gd:34-53`.
+- **`air_melee.kit_move`** (`:4795-4818`):
+  - Rejects when not AIR, dead, `ult.active`, in states HURT/BLOWN/CRUSH/DOWN/CLASH/BRAWL/GRABBED/THROW/DEAD/STOMP/CHARGE/SMASH, or in ATTACK before `_hit_done`.
+  - Clears parry, picks the target (`face_yaw = cam.yaw` if there is none), sets `_engage`, calls `_open_begin()` for a PvP opener, then `_start_move(id)`.
+- **`_start_move`** (`:1440-1508`):
+  - Sets `state = A.ATTACK`, `move_id`, `_atk = _mv(id)`.
+  - `_rooted = _atk.has("proj") or root`.
+  - Pays the move's `mp`, calls `rig.play(_atk.seq)`, then `_kit_fx("start", {})`.
+- **`_mv(id)`** (`:375-378`) returns `_hero_moves[id]` if present, else `Moves.MOVES.get(id, MOVES["l1"])`. **An unknown id silently becomes `l1`.**
+- **`_tick_attack`** (around `:3120-3195`):
+  - Opener hold, then flurry.
+  - Lunge with `lunge_v`, `dash_at` hold (`drive_vel = 0` while `_t < dash_at`), and the stick/intercept drive.
+  - At `_t >= hit` it calls `_resolve`.
+  - `auto` chains to `next` by itself. `_queued` chains at `chain`. `end` (×0.8 on a whiff, plus `_whiff_pen`) leads to `_to_idle`.
+  - Guard cancel is allowed after `cancel` (`:1025`).
+- **`_resolve`** (`:3412-3485`):
+  - `proj` → `player.kit.on_proj(kind, move_id, t|null)`, then `_kit_fx("hit", {hit:false, dir})`.
+  - `show` → fx only.
+  - `aoe` → `_resolve_area` (`:3507`).
+  - Otherwise single-target melee, plus `qi` crescent and `pass` (flash to behind).
+- **`_kit_fx`** (`:3489-3495`) calls `player.kit.on_move_fx(_atk.fx, phase, move_id, data)`. The data keys are:
+  - `start` → `{}`
+  - `hit` → `{hit, target?, dir, pos}`
+
+## 2. Move fields
+
+Every field `air_melee` reads from a move: `name, seq, hit, chain, cancel, end, next, dmg, kb, stun, gd, stop, limb (lh/rh/rf/lf/sw), tier, trauma, push, swords, heavy, launch (fwd/up/down), reach, lunge, lunge_v, dash_at, pass, auto, proj, qi, rear, mp, aoe, aoe_fwd, radial, line, root, armor, show, fx, pstun, freeze, brk`.
+
+Full example (`def_zhenyue.gd:57-59`):
+```
+"zy_bs": {"name":"崩山","seq":"zy_bs","hit":0.26,"chain":99.0,"cancel":0.46,"end":0.66,"next":"",
+ "dmg":1.3,"kb":40.0,"stun":1.0,"gd":3.0,"stop":0.15,"limb":"rh","tier":1,"trauma":0.55,"push":0.11,"swords":0,
+ "launch":"fwd","lunge":true,"lunge_v":46.0,"reach":0.7,"armor":true,"dash_at":0.19,"fx":"bs"}
+```
+
+Other examples:
+- Finisher: `zy_zs` is `proj:"zhenshi"` with `armor` (`:139-141`).
+- Awaken opening move: `zy_awk` is `show + root + armor`, `fx:"awk"` (`:53-55`).
+
+Damage maths:
+- Melee: `_base() * dmg * mul * Moves.dmg_scale(_string_n)`.
+- `_base()` (`:614`) is `realm.dmg * (1.3 if awake_t > 0)`. This is the place for a dragon damage multiplier.
+
+Info dict built by `_resolve` and `_resolve_area` (`:3454-3456`, `:3541-3543`):
+`{dmg, dir, kb*_kbm(), stun, launch, heavy, contact, stop, pst, step, air:true, swing, gd, brk, pstun, freeze}`.
+
+Skill entry fields (`def_zhenyue.gd:145-154`): `{key, name, desc, cd, mp, awake_name, awake, awake_cd, finisher}`. **`finisher` is informational only.** No code reads it. Each kit ends awakening itself with `player.air.end_awaken()`:
+- `kit_zhenyue.gd:279` (inside `on_proj("zhenshi")`)
+- `kit_canghong2.gd:1015`
+- `kit_shuanghua.gd:739`
+
+Hero def keys that matter here: `chain`, `chain_awake`, `awake_dur`, `awake_move`, `touch[4]`, `touch_awake[4]`, `pose_map`, `moves`, `kit`, `rush_r`, `no_swords`.
+
+## 3. Awakening end to end
+
+- **Gauge.** `air.awaken` runs 0-100:
+  - `_tick_gather` adds 7/s (`:4689`).
+  - `_armor_hit` adds 5 (`:3844`).
+  - Hits and hurts add more (`:3693`, `:3982`).
+  - A ready chime plays at `:2786-2790`.
+  - Touch "觉" is shown when `awaken >= 100 and awake_t <= 0` (`touch_controls.gd:175`).
+- **`can_awaken()`** (`:4761`) needs a full gauge, `awake_t <= 0`, AIR, alive, no `ult.active`, `not player.is_dashing()`, and state IDLE/GUARD/GATHER/RUSH/DASH or ATTACK after `_hit_done`.
+- **`press_awaken()`** (`:4767`) does `parry_t = 0` then `_awaken()`.
+- **`_awaken()`** (`:4705-4734`):
+  1. Sets `awaken = 0`, `awake_t = _awake_dur`, calls `_awake_fx_start()` and `_to_idle()`.
+  2. `am = hero_def.awake_move`. `has_move = am != "" and _hero_moves.has(am)`. `cine = has_move and AwakenCine.enabled and not headless`.
+  3. Emits `air_awaken`, then calls `player.kit.on_awaken()`.
+  4. If `has_move`: `_iframe = max(_iframe, AwakenCine.TOTAL + 0.15 or 0.7)`, `_start_move(am)`, `_rooted = true`.
+  5. Without a cine it calls `_awaken_burst()`. With one it does `awake_t += AwakenCine.TOTAL` (1.55), creates `AwakenCine.new()` with `{player, air, title = moves[am].name, col, on_burst = _awaken_burst.bind(true)}`, and adds it as a child of the player.
+- **`_awaken_burst`** (`:4737`) fires `QiFx.burst`, camera effects, and knocks back everyone within 7 m (`dmg = _base() * 0.5`, `kb 18`).
+- **Kit hooks.**
+  - `kit_base.on_awaken()` (`:136`) zeroes `cds_aw`.
+  - `on_awake_end()` is a no-op in the base. Hero kits override both (for example the 苍鸿 blade tint at `kit_canghong2.gd:686-697`).
+- **Per-frame countdown** (`:2791-2797`, `:2815-2821`). The ATK chain swap and `on_awake_end` fire on the *transition* of `aw = awake_t > 0`, which is detected at the top of `tick`. Then `awake_t -= dt` (real dt). At `<= 0` it clears the glow.
+- **`end_awaken()`** (`:4776`) sets `awake_t = 0.001`. Timing: awake_t becomes ≤ 0 on the next tick, and `on_awake_end` fires on the tick after that, routed to whatever `player.kit` is at that moment.
+- **Cine** (`awaken_cine.gd`). It stops by itself (`_alive()` at `:177`) if the player is dead, not AIR, or `ult.active`. It uses `Combat.slowmo(0.5)` and a hitstop during the frames (`:85`, `:194-195`). `TOTAL = 1.55`. Invulnerability comes only from `air._iframe` set in `_awaken`.
+- **Finisher camera example:** `kit_canghong2._ult_cine()` (`:1019`) creates `cg_ult_cine.gd` as a child of the kit, guarded by `AwakenCine.enabled` and not headless.
+
+## 4. Attaching and swapping hero def and kit
+
+`player.set_hero(id)` (`player.gd:442-491`):
+1. Returns early if `id == hero_id and kit != null`.
+2. Otherwise `kit.detach()`, `remove_child`, `queue_free`.
+3. Sets `hero_def = HeroDefs.def_of(id)`.
+4. Sets `melee.rig.remap = hero_def.pose_map` and calls `air.apply_hero(hero_def)`.
+5. Builds the kit from `load(hero_def.kit).new()`, names it "HeroKit", sets `player`, and adds it as a child.
+
+`air.apply_hero(d)` (`:349-372`) sets `_hero_moves`, `_chain_base`/`_chain_awake`/ATK, JUG, SMASH, `_derive`, `_ctr_id`, `_dash_id`, `_follow_k`, `_no_swords`, `_rush_r`, `_awake_dur`, `_hero_flair` and `skill_cd`. It also clears parry and **forces `_to_idle()` mid-move**, so it is not suitable for a temporary swap.
+
+**`_hero_moves` is the `const DEF.moves` dictionary**, which is read-only in Godot 4. Fruit moves cannot be inserted into it.
+
+## 5. Pose packs
+
+`combat_poses.gd:517-521` `const PACKS = [poses_zhenyue, poses_canghong, poses_shuanghua]`. `_def_of`, `_seq_of`, `has_def` and `has_seq` (`:524-566`) look in the base `DEF`/`SEQ` first, then each pack in order. A missing name calls `push_error` and falls back to `f_idle`.
+
+Pack format (`poses_zhenyue.gd`):
+- `const DEF` maps a name to `{ar, bl, er, al, alt, el, tw, ln, tl, ll, lr, lz, hop, hd, kl, kr, ak, ft, bp, by, br}`.
+- `const SEQ` maps a name to `[[t, pose, ease], ...]`, for example `"zy1": [[0.04,"zy1_w",2],[0.085,"zy1_m",3]]`.
+- Results are cached in `_poses`/`_seqs` by name, so names must be globally unique.
+
+A dragon pack needs one line added to PACKS. Generic poses are remapped through `rig.remap` (`fighter_rig.gd:34`, `:86`; set from `hero_def.pose_map`, e.g. `{"f_idle":"cg_idle", ...}`). The dragon idle/guard can swap `rig.remap` temporarily.
+
+## 6. Kit helpers (`kit_base.gd`)
+
+- **Projectiles.** `on_proj(kind, move_id, t)` is called at hit time for moves with `proj`. The kit spawns its own visuals and tweens and deals damage via `hit_area` / `hit_line` / `Proj.hurt`. Example: `kit_zhenyue.on_proj` (`:264-280`) tweens a falling fist, then `_zs_land` calls `hit_area(land, ZS_R, {"dmg":units(2.4),"kb":34,"stun":1.1,"launch":"down","heavy":true,"brk":true,"ranged":true,"dir":DOWN})`, followed by `blast()` and `end_awaken()`.
+- **`hit_area(center, radius, info, skip=[])`** (`:166`) and **`hit_line(from, dir, length, width, info, skip=[])`** (`:185`). Both fill `dir` (outward, or the line direction) and `contact`, then call `_hit_one`.
+- **`_hit_one(e, info)`** (`:207`):
+  - Defaults: `stun 0.6`, `kb 6`, `heavy false`, `launch ""`.
+  - Calls `e.air_hit(player, info)`, otherwise `Proj.hurt`.
+  - Info keys used across kits: `dmg, kb, stun, launch, heavy, brk, gd, ranged, dir, contact, pstun, freeze`.
+- **Other helpers:** `units(u) = air._base() * u` (`:258`), `near_target(r)`, `aim_dir(t)`, `blast(pos, r, power, dir)` / `trench(...)` through `destruct.gd`, `floor_y`, `alt()`.
+- **Remote fx:** `HeroFx.send(player, kind, pos, dir, roll)`. `hero_fx.gd:11-15` routes `KITS` ranges 10-39, 40-69 and 70-99 to each kit's `static remote_fx`. A dragon kit needs a new range, e.g. 100-129.
+- **Armor** (霸体, `air_melee.gd:3830-3834`): applies when `state == ATTACK and _atk.armor and (not _hit_done or _atk.auto)` and the hit would not kill. `_armor_hit` (`:3839`) halves the damage with no stun. Armor also blocks starting a brawl (`:3797`).
+- **Root / dash_at:** see section 1 (`:1457`, `:3152-3163`).
+
+## 7. Cooldowns and what the UI reads
+
+- `kit_base.cds[4]` and `cds_aw[4]` hold seconds left. `_cd_full(i, aw)` uses `awake_cd` or `cd`.
+- `cd_ratio(i)` (`:272`), `skill_ready(i)` (`:277`), `skill_name(i)` (awake → `awake_name`, `:264`), `btn_visible(i)` (true), `touch_text(i)` (reads `player.hero_def.touch` or `touch_awake`, `:285`), `skill_info(i)` (def duplicate plus name, cd_ratio, ready, `:291`), `z_slot(field)` (`:300`).
+- Consumers, all of which read `player.kit`:
+  - `hud.gd:630-685` `_refresh_hero_skills` (uses `skill_info` and `btn_visible`; awake colour from `a.awake_t`).
+  - `touch_controls.gd:153`, `:171`, `:431` and `:590` (`btn_visible`, `cd_ratio`, `skill_ready`, `touch_text`).
+  - `air_melee._kit_z()` (`:387`), i.e. `z_slot`.
+  - Self-tests: `tsb_show.gd:191`, `pvp_rules_selftest.gd:458` (read `cds`/`cds_aw` directly).
+- **The fruit kit must override `touch_text`**, because the base reads `player.hero_def`. HUD awaken bar: `hud.gd:855-870` (uses `_awake_dur`). A fruit timer bar has no UI yet.
+- Overrides to keep in mind: 苍鸿 overrides `press` (the E chain `_e_k` bypasses `super`), `_commit` and `touch_text` (`kit_canghong2.gd:492-544`).
+
+## 8. Every callback air_melee and others make into `player.kit`
+
+| Caller | Call |
+|---|---|
+| `air_melee.gd:1548-1551` | `on_charge_release(k, kind)` (苍鸿 replaces the smash) |
+| `:2796` | `on_awake_end` |
+| `:3418` | `on_proj` |
+| `:3492` | `on_move_fx` |
+| `:4716` | `on_awaken` |
+| `:4910` | `on_parried` |
+| `gate_array.gd:102` | `ult_ok` |
+
+Hero kits also listen to `player.melee.combat_event`. For example 苍鸿 `_on_event("air_hit")` adds sword marks on **any** hit (`kit_canghong2.gd:131`, `:203`), so dragon hits would add marks unless filtered.
+
+## 9. Recommended layering: swap the `player.kit` pointer and keep the hero kit alive
+
+1. **New files:**
+   - `scripts/heroes/def_dragon.gd`: `DEF = {skills[4] with name/awake_name/cd/awake_cd/finisher, touch, touch_awake, moves {dr_*}, dur 15, cd 35, weak 1.5}`.
+   - `kit_dragon.gd` extending `kit_base`, overriding `_def(i)` to return the dragon skill table and `touch_text(i)` to use the dragon `touch` / `touch_awake`.
+   - `poses_dragon.gd`, added to PACKS.
+2. **air_melee move layer.** Add `var _layer_moves := {}` and check it first in `_mv` (`:375`). Do **not** call `apply_hero` and do not write into the const `_hero_moves`. Hero M1, `chain_awake`, derive, counter and smash stay as they are. Awakening during the fruit still uses the hero `awake_move` (`_hero_moves.has(am)` at `:4714`). For a dragon-specific awaken move, add an override string next to that check.
+3. **`fruit_begin()`** (fruit state lives on player or a small node):
+   - Guard: hero mode, AIR, alive, not downed, `air.awake_t <= 0` (no eating during hero awakening), `fruit_cd <= 0`, `!ult.active`, and an actionable state.
+   - Save `hero_kit = player.kit`.
+   - Clean the hero kit: `hero_kit._buf_i = -1`, and `hero_kit._e_close()` if it has that method (苍鸿 chain).
+   - Save `rig.remap`.
+   - Set `player.kit = dragon_kit` (create once as a child; set `player`, `hero_kit`). Reset the dragon `cds`/`cds_aw`. Set `air._layer_moves = DragonDef.moves`.
+   - Optionally play an eat move via `kit_move("dr_eat")` (`show + root + armor`).
+4. **Keep ticking the hero kit.** In `player._process` (`:1300`), also call `hero_kit.tick(dt)` when it differs from `kit`. Its `_tick` runs world bookkeeping: 霜华 chill/freeze decay (`kit_shuanghua.gd:157+`), 苍鸿 marks and timers. Its `cds` keep cooling. Its buffer was cleared in step 3.
+5. **Forward from the dragon kit.**
+   - `on_move_fx`, `on_proj`, `on_charge_release`, `on_parried`: if `move_id` is not in `_layer_moves`, forward to `hero_kit`. This covers hero M1 fx tags such as 镇岳 `am`/`m4`, moves still in flight at swap time, and 苍鸿's charge blade.
+   - `on_awaken`: run `super` (zero `cds_aw`) and forward to the hero kit. `on_awake_end`: forward to the hero kit as well.
+   - Reason: the transition at `:2791` routes to whichever kit is current, and the hero kit's tint and glow must still be cleaned up.
+6. **Timer.** In dragon `_tick`: `if not _awake(): fruit_t -= dt`, which pauses it during awakening. The awaken cine adds 1.55 s to `awake_t` only, so the fruit does not lose that time either. End the fruit when `fruit_t <= 0`.
+7. **Awakened R finisher.** At the end of the full-dragon sequence call `air.end_awaken()` and set `_fin_pending`. End the fruit when `_fin_pending and not _awake()`, which avoids the two-frame `awake_t = 0.001` race described in section 3. For invulnerability during the dragon form, see section 10.
+8. **`fruit_end()`:**
+   - If `air.state == ATTACK and _layer_moves.has(air.move_id)`, call `air._to_idle()`.
+   - Clear `_layer_moves`. Restore `rig.remap` and the glow.
+   - Set `player.kit = hero_kit`, `weak_t = 1.5`, and `fruit_cd = 35` (whether the cooldown starts at eat or at end is still a design choice).
+9. **Forced ends, all of which must run before the kit is freed or the state changes:**
+   - Top of `player.set_hero()` (`:451-458` frees `kit`; while the fruit is active that would free the dragon kit and leak the hero kit).
+   - `air._die` (`:4044`) and the downed branch.
+   - Leaving AIR (`air.tick` `:2852` path / `toggle_flight`).
+   - Level resets in `main.gd` that set `air.awake_t = 0`.
+10. **Networking.** `pvp_flags()` (`:665-673`) already uses bits 8, 16 and 32. Add 64 = fruit and 128 = full dragon. These are packed at `net.gd:568-570` and read in `remote_player.gd:235/256`. Add a dragon range to `HeroFx.KITS`.
+
+## 10. Weakness (no blink) and invulnerability
+
+**No blink:**
+- `player.blink()` (`player.gd:1112-1146`) already rejects on `!air.can_blink()` and uses `dash_n` (2 charges, `DASH_MAX`/`DASH_REGEN` at `:46-47`, regen at `:1285`). The cleanest gate is to add `weak_t > 0 → false` in `air.can_blink()` (`air_melee.gd:427`). That also covers the blink buffer (`:899`, `:1292`) and the touch "闪" button.
+- Sprint-press vanish/homing is a separate path: `player.gd:882-883` → `air.try_vanish_press()` (`:2637`) / `try_homing()` (`:1668`), plus guard-window vanish in `receive_attack` (`:3803`). Gate these too if "no blink" also means no vanish.
+- `dash_n` pips are drawn at `touch_controls.gd:553-560`. Dim them during weakness.
+
+**Invulnerability:**
+- `air._iframe` is decremented by real dt (`:2775`) and checked in `receive_attack` (`:3766`) and `grabbed_by` (`:1907`). Awaken sets it with `_iframe = maxf(_iframe, TOTAL + 0.15)` (`:4719`).
+- `player.set_invuln(t)` / `is_invuln()` (`player.gd:607-612`, real time) is checked at `:3778` and in ground `dodge_iframes`.
+- Use `player.set_invuln(dur)` for the full-dragon finisher. It covers both air and ground and is independent of the combat clock.
+
+## 11. Other things to watch
+
+- Hero kits' `_tick` also calls `hero.set_glow` while awake (`kit_zhenyue.gd:56-59`, shuanghua `:144-146`), and `air_melee` sets glow at `:3019` and `:2821`. Dragon glow will fight with these.
+- The touch button font is subset to the characters in use, so "果" may need adding to the font subset. Add the new button entry in `touch_controls.gd` BTNS (`:36-47`) with a visibility rule like the one at `:166-175`.

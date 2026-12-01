@@ -1,0 +1,154 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[warm] hall：预热 2612 ms（着色器文件 2 个）｜音效 358 · 着色器 241 · 藏着的部件 149 · 特效 162 · 文字 338 · 怪和掉落 0 · 英雄招式 1153 · 环视 194
+[tsb] 英雄 canghong（苍鸿），基数 8
+[tsb] e「飞光」起手：招 cg_w1，判定 0.10 秒，状态 飞光·横
+[tsb] e「飞光」：打掉 0.00 / 1.70 / 0.00 单位（中 / 左右），用时 1.33 秒，冷却 6.4，霸体扛 0 下
+[shot] tsb_canghong_e_0
+[shot] tsb_canghong_e_1
+[shot] tsb_canghong_e_2
+[shot] tsb_canghong_e_3
+[shot] tsb_canghong_e_4
+[shot] tsb_canghong_e_5
+[shot] tsb_canghong_e_6
+[shot] tsb_canghong_e_7
+[shot] tsb_canghong_e_8
+[shot] tsb_canghong_e_9
+[shot] tsb_canghong_e_10
+[shot] tsb_canghong_e_11
+[shot] tsb_canghong_e_12
+[tsb] q「裂空」起手：招 cg_lk，判定 0.16 秒，状态 裂空
+[tsb] q「裂空」：打掉 0.00 / 0.90 / 0.00 单位（中 / 左右），用时 1.07 秒，冷却 6.9，霸体扛 0 下
+[shot] tsb_canghong_q_0
+[shot] tsb_canghong_q_1
+[shot] tsb_canghong_q_2
+[shot] tsb_canghong_q_3
+[shot] tsb_canghong_q_4
+[shot] tsb_canghong_q_5
+[shot] tsb_canghong_q_6
+[shot] tsb_canghong_q_7
+[tsb] r「落英」起手：招 cg_ly1，判定 0.06 秒，状态 落英
+[tsb] r「落英」：打掉 0.00 / 2.00 / 0.00 单位（中 / 左右），用时 1.68 秒，冷却 11.3，霸体扛 0 下
+[shot] tsb_canghong_r_0
+[shot] tsb_canghong_r_1
+[shot] tsb_canghong_r_2
+[shot] tsb_canghong_r_3
+[shot] tsb_canghong_r_4
+[shot] tsb_canghong_r_5
+[shot] tsb_canghong_r_6
+[shot] tsb_canghong_r_7
+[tsb] 觉醒：true，时长 17.6 秒，M1 表 ["cg1", "cg2", "cg3", "cg4"]
+[tsb] 觉醒演出：演了 1 回，最近一回漫画帧画了 28 帧，演完镜头接管 0.00，无敌剩 -0.04 秒，觉醒剩 15.8 秒；机位 [[0, -1, 1.0, 7.1], [1, 0, 1.0, 2.7], [1, 1, 1.0, 4.6], [1, 2, 1.0, 2.7], [2, 2, 1.0, 2.9]]
+[shot] tsb_canghong_awk_00
+[shot] tsb_canghong_awk_01
+[shot] tsb_canghong_awk_02
+[shot] tsb_canghong_awk_03
+[shot] tsb_canghong_awk_04
+[shot] tsb_canghong_awk_05
+[shot] tsb_canghong_awk_06
+[shot] tsb_canghong_awk_07
+[shot] tsb_canghong_awk_08
+[shot] tsb_canghong_awk_09
+[shot] tsb_canghong_awk_10
+[shot] tsb_canghong_awk_11
+[shot] tsb_canghong_awk_12
+[shot] tsb_canghong_awk_13
+[shot] tsb_canghong_awk_14
+[shot] tsb_canghong_awk_15
+[shot] tsb_canghong_awk_16
+[shot] tsb_canghong_awk_17
+[shot] tsb_canghong_awk_18
+[shot] tsb_canghong_awk_19
+[shot] tsb_canghong_awk_20
+[shot] tsb_canghong_awk_21
+[shot] tsb_canghong_awk_22
+[shot] tsb_canghong_awk_23
+[shot] tsb_canghong_awk_24
+[shot] tsb_canghong_awk_25
+[shot] tsb_canghong_awk_26
+[shot] tsb_canghong_awk_27
+[shot] tsb_canghong_awk_28
+[shot] tsb_canghong_awk_29
+[tsb] ae「赤霄」起手：招 cg_x1，判定 0.11 秒，状态 赤霄·旋
+[tsb] ae「赤霄」：打掉 2.60 / 3.77 / 0.00 单位（中 / 左右），用时 2.38 秒，冷却 7.2，霸体扛 0 下
+[shot] tsb_canghong_ae_0
+[shot] tsb_canghong_ae_1
+[shot] tsb_canghong_ae_2
+[shot] tsb_canghong_ae_3
+[shot] tsb_canghong_ae_4
+[shot] tsb_canghong_ae_5
+[shot] tsb_canghong_ae_6
+[shot] tsb_canghong_ae_7
+[shot] tsb_canghong_ae_8
+[shot] tsb_canghong_ae_9
+[shot] tsb_canghong_ae_10
+[shot] tsb_canghong_ae_11
+[shot] tsb_canghong_ae_12
+[shot] tsb_canghong_ae_13
+[shot] tsb_canghong_ae_14
+[shot] tsb_canghong_ae_15
+[shot] tsb_canghong_ae_16
+[shot] tsb_canghong_ae_17
+[shot] tsb_canghong_ae_18
+[tsb] aq「天裂」起手：招 cg_tl，判定 0.16 秒，状态 天裂
+[tsb] aq「天裂」：打掉 2.34 / 2.34 / 2.34 单位（中 / 左右），用时 1.10 秒，冷却 6.9，霸体扛 0 下
+[shot] tsb_canghong_aq_0
+[shot] tsb_canghong_aq_1
+[shot] tsb_canghong_aq_2
+[shot] tsb_canghong_aq_3
+[shot] tsb_canghong_aq_4
+[shot] tsb_canghong_aq_5
+[shot] tsb_canghong_aq_6
+[shot] tsb_canghong_aq_7
+[tsb] ar「一线天」起手：招 cg_yx，判定 0.56 秒，状态 一线天
+[tsb] ar「一线天」：打掉 5.37 / 5.37 / 4.62 单位（中 / 左右），用时 2.84 秒，冷却 0.0，霸体扛 0 下
+[shot] tsb_canghong_ar_0
+[shot] tsb_canghong_ar_1
+[shot] tsb_canghong_ar_2
+[shot] tsb_canghong_ar_3
+[shot] tsb_canghong_ar_4
+[shot] tsb_canghong_ar_5
+[shot] tsb_canghong_ar_6
+[shot] tsb_canghong_ar_7
+[shot] tsb_canghong_ar_8
+[shot] tsb_canghong_ar_9
+[shot] tsb_canghong_ar_10
+[shot] tsb_canghong_ar_11
+[shot] tsb_canghong_ar_12
+[shot] tsb_canghong_ar_13
+[shot] tsb_canghong_ar_14
+[tsb] 结束
+[perf] renderer=gl_compatibility lite=true
+[perf] tag | frames | dc_max dc_p50 | prim_max | obj_max | vfx_nodes_max | frame_ms p50 p95 max | gpu_ms p50 p95 max | cpu_ms p95
+[perf] - | 1 | 0@0.0s 0 | 0 | 0 | 0 | 874.5 874.5 874.5 | 0.00 0.00 0.00 | 0.00
+[perf] cg_awk | 114 | 650@18.3s 263 | 315194 | 882 | 58 | 10.8 13.5 24.5 | 2.99 4.44 8.20 | 4.84
+[perf] cg_lk | 39 | 667@10.8s 631 | 297440 | 895 | 77 | 11.5 13.8 33.1 | 2.64 3.74 4.04 | 5.37
+[perf] cg_ly1 | 7 | 661@13.8s 651 | 233572 | 891 | 92 | 11.7 23.9 43.0 | 2.55 2.65 3.19 | 5.12
+[perf] cg_ly2 | 10 | 691@13.9s 685 | 262694 | 933 | 108 | 14.6 15.0 15.1 | 2.73 4.68 4.94 | 6.32
+[perf] cg_ly3 | 10 | 696@14.0s 674 | 263010 | 938 | 110 | 14.0 16.2 26.7 | 2.77 4.20 4.92 | 5.96
+[perf] cg_ly4 | 10 | 680@14.3s 674 | 255991 | 922 | 105 | 12.8 15.1 27.5 | 2.97 3.72 3.89 | 6.26
+[perf] cg_ly5 | 11 | 682@14.3s 670 | 248947 | 924 | 108 | 12.8 15.2 27.3 | 2.76 2.91 3.70 | 5.70
+[perf] cg_ly6 | 78 | 677@14.5s 620 | 245831 | 920 | 108 | 11.3 15.1 22.5 | 2.66 3.98 6.22 | 5.93
+[perf] cg_tl | 50 | 590@25.2s 574 | 269862 | 822 | 87 | 9.1 13.1 23.8 | 3.49 5.01 5.16 | 4.04
+[perf] cg_w1 | 30 | 647@7.6s 637 | 252704 | 875 | 83 | 9.2 21.4 68.5 | 2.70 3.56 3.81 | 12.51
+[perf] cg_w2 | 28 | 657@7.8s 642 | 249126 | 885 | 75 | 9.3 10.7 16.4 | 2.66 3.50 3.71 | 4.73
+[perf] cg_w3 | 56 | 677@8.3s 660 | 251335 | 919 | 90 | 10.2 14.2 19.6 | 2.61 3.70 3.76 | 5.08
+[perf] cg_x1 | 33 | 483@20.7s 426 | 286043 | 715 | 84 | 10.6 12.9 29.3 | 2.95 4.03 5.03 | 4.37
+[perf] cg_x2 | 25 | 564@21.2s 558 | 274778 | 809 | 80 | 10.6 13.8 14.6 | 2.79 3.83 3.89 | 4.92
+[perf] cg_x3 | 23 | 602@21.5s 592 | 287576 | 848 | 100 | 10.5 16.9 17.6 | 2.77 3.57 3.94 | 4.97
+[perf] cg_x4 | 22 | 637@21.7s 614 | 298186 | 883 | 102 | 13.7 15.9 17.4 | 2.83 3.90 4.40 | 5.33
+[perf] cg_x5 | 20 | 650@22.1s 630 | 288304 | 896 | 110 | 13.1 15.8 18.3 | 2.81 3.92 4.00 | 5.74
+[perf] cg_x6 | 69 | 672@22.5s 638 | 298290 | 920 | 128 | 11.6 15.3 22.0 | 2.79 3.73 4.40 | 5.59
+[perf] cg_yx | 259 | 774@30.3s 549 | 301276 | 1020 | 262 | 10.1 13.0 35.7 | 4.08 5.89 8.39 | 4.99
+[perf] idle | 1418 | 982@6.2s 590 | 568686 | 1198 | 316 | 9.5 13.2 2672.6 | 2.85 4.36 9.23 | 5.24
+[perf-hitch] 3.5s idle 2672.6ms dc=105 gpu=0.00
+[perf-hitch] 3.7s idle 117.6ms dc=207 gpu=0.00
+[perf-hitch] 4.0s idle 354.2ms dc=204 gpu=0.00
+[perf-hitch] 4.2s idle 173.0ms dc=438 gpu=0.00
+[perf-hitch] 4.3s idle 62.4ms dc=486 gpu=5.21
+[perf-hitch] 4.3s idle 72.2ms dc=488 gpu=5.56
+[perf-hitch] 4.9s idle 317.7ms dc=675 gpu=2.24
+[perf-hitch] 6.0s idle 1129.3ms dc=500 gpu=2.96
+[perf-hitch] 6.8s idle 51.8ms dc=641 gpu=3.23
+[perf-hitch] 7.3s cg_w1 68.5ms dc=602 gpu=2.69

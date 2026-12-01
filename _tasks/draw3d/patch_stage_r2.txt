@@ -1,0 +1,698 @@
+#@@ remove: shatter_at
+#@@ func _build_fx
+func _build_fx() -> void:
+	# （第一轮在远处地平线上立过一根通天的光柱；用户：「场景远处有一道光柱，我不需要不好看」——拿掉了）
+	# 主角脚下往上涌的一团光（蓄力）：又宽又柔、往上很快淡没，不是细细的一道
+	_beam_mat = _fx_mat(1, -3)
+	_beam_mat.set_shader_parameter("p0", 0.92)
+	_beam_mat.set_shader_parameter("p1", 3.0)
+	_beam_mat.set_shader_parameter("soft", 1.0)
+	_beam = _fx_quad(_beam_mat, _world)
+	_beam.transform = Transform3D(Basis.from_scale(Vector3(3.4, 46.0, 1.0)), Vector3(0.0, 23.0, 0.0))
+	_beam.visible = false
+	# 天光（神阶：从天门垂下来的四扇）
+	var top := OMEN_DIR.normalized() * 230.0
+	for i in 4:
+		var m := _fx_mat(4, -4)
+		m.set_shader_parameter("col", Vector3(1.0, 0.8, 0.42))
+		var q := _fx_quad(m, _world)
+		q.visible = false
+		_rays.append([q, m, Vector3(lerpf(-16.0, 16.0, float(i) / 3.0), 0.0, -5.0 + 3.0 * float(i % 2)), top])
+	# 雷（四条轮着用）
+	for i in 4:
+		var bm := _fx_mat(5, 1)
+		var bi := MeshInstance3D.new()
+		bi.mesh = ImmediateMesh.new()
+		bi.material_override = bm
+		bi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bi.extra_cull_margin = 400.0
+		bi.visible = false
+		_world.add_child(bi)
+		_bolts.append({"mi": bi, "mat": bm, "age": 1.0, "life": 0.0, "col": Color.WHITE})
+#@@ func _prime
+## 着色器 / 材质先在镜头里画一小块（手机网页上第一次用到才现编，别卡在卡落下来那一下）：卡的着色器、供品的贴图片
+func _prime() -> void:
+	var box := Node3D.new()
+	_world.add_child(box)
+	var m := _back_mat()
+	m.set_shader_parameter("alpha", 0.02)
+	_set_back(m, 4)
+	var q := _fx_quad(m, box)
+	q.transform = Transform3D(Basis.from_scale(Vector3(0.05, 0.05, 0.05)), Vector3(0.0, 2.2, 2.0))
+	for k: String in KEYS:
+		var oq := _fx_quad(_orb_mat(k), box)
+		oq.transform = Transform3D(Basis.from_scale(Vector3(0.03, 0.03, 0.03)), Vector3(0.3, 2.2, 2.0))
+	var em := StandardMaterial3D.new()
+	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var eq := _fx_quad(em, box)
+	eq.transform = Transform3D(Basis.from_scale(Vector3(0.02, 0.02, 0.02)), Vector3(-0.3, 2.2, 2.0))
+	var pf: Control = Card.new()
+	pf.size = Vector2(Card.W0, Card.H0)
+	pf.set("hover_tilt", false)
+	pf.set("idle", false)
+	pf.set("shadow", 0.0)
+	_atlas.add_child(pf)
+	pf.position = (CELL - pf.size) * 0.5
+	pf.call("set_card", _rand_id(4), false)
+	_atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
+	# （直接连到它们自己的 queue_free：页先关掉时这两样已经没了，连接跟着没，不会报「闭包抓着的东西已释放」）
+	var tm := get_tree().create_timer(1.5, true, false, true)
+	tm.timeout.connect(box.queue_free)
+	tm.timeout.connect(pf.queue_free)
+#@@ func _shot_of
+func _shot_of(shot: String) -> Array:
+	match shot:
+		"sky":
+			return [Vector3(0.0, 1.25, 6.8), Vector3(0.0, 9.6, -14.0), 56.0]
+		"result":
+			return _shot_result()
+		"god":
+			if _focus_j >= 0 and _focus_j < _slots.size():
+				var s: Slot = _slots[_focus_j]
+				var nrm := Vector3(sin(s.rest_yaw), 0.0, cos(s.rest_yaw))
+				return [s.rest + nrm * 4.3 + Vector3(0.0, -0.3, 0.0), s.rest + Vector3(0.0, 0.1, 0.0), 38.0]
+		"lean":
+			# 凑近一点看第 j 张（它在收速 / 吊胃口）：从结果镜头往它那边探过去一截
+			if _focus_j >= 0 and _focus_j < _slots.size():
+				var s2: Slot = _slots[_focus_j]
+				var r := _shot_result()
+				if _slots.size() <= 1:
+					return [(r[0] as Vector3).lerp(s2.rest, 0.16), (r[1] as Vector3).lerp(s2.rest, 0.55), float(r[2]) - 3.0]
+				var n2 := Vector3(sin(s2.rest_yaw), 0.0, cos(s2.rest_yaw))
+				var gp := s2.rest + n2 * 5.4 + Vector3(0.0, -0.1, 0.0)
+				return [(r[0] as Vector3).lerp(gp, 0.5), (r[1] as Vector3).lerp(s2.rest, 0.7), lerpf(float(r[2]), 38.0, 0.5)]
+	return [Vector3(0.0, 2.2, 10.5), Vector3(0.0, 3.0, 0.0), 50.0]
+#@@ func begin
+## 摆好这一次的卡（先都藏着，等 drop）：res = InheritStore.draw 的结果
+func begin(res: Array) -> void:
+	clear_cards()
+	var n := res.size()
+	var cols := mini(n, 5)
+	var rows := int(ceil(float(n) / 5.0))
+	_faces_n = n
+	_atlas.size_2d_override = Vector2i(int(CELL.x) * cols, int(CELL.y) * rows)
+	_atlas.size_2d_override_stretch = true
+	var spots := _layout(n)
+	for j in n:
+		var s := Slot.new()
+		s.j = j
+		s.res = res[j]
+		s.tier = int((res[j] as Dictionary)["tier"])
+		s.rest = spots[j][0]
+		s.rest_yaw = float(spots[j][1])
+		s.ph = _rng.randf() * TAU
+		_world.add_child(s)
+		s.position = s.rest
+		s.rotation.y = s.rest_yaw
+		s.visible = false
+		# 卡面（2D 的真卡，画在图集的一格里）
+		var face: Control = Card.new()
+		face.size = Vector2(Card.W0, Card.H0)
+		face.set("hover_tilt", false)
+		face.set("idle", false)
+		face.set("show_badges", false)
+		face.set("shadow", 0.0)
+		face.set("hd", n == 1)
+		_atlas.add_child(face)
+		face.position = Vector2(float(j % 5) * CELL.x, float(j / 5) * CELL.y) + (CELL - face.size) * 0.5
+		s.face = face
+		s.spinner = Node3D.new()
+		s.add_child(s.spinner)
+		s.mf = ShaderMaterial.new()
+		s.mf.shader = load(SH_CARD) as Shader
+		s.mf.set_shader_parameter("tex", _atlas.get_texture())
+		s.mf.set_shader_parameter("cell", Vector4(float(j % 5) / float(cols), float(j / 5) / float(rows), 1.0 / float(cols), 1.0 / float(rows)))
+		s.mf.set_shader_parameter("premult", 1.0)
+		s.mf.set_shader_parameter("seed", _rng.randf())
+		s.fq = _fx_quad(s.mf, s.spinner)
+		s.fq.transform = Transform3D(Basis.from_scale(Vector3(CARD_W * 1.5, CARD_H * 4.0 / 3.0, 1.0)), Vector3(0.0, 0.0, 0.022))
+		# 卡背（背面一张；正面那一侧还有一张，收速时才露）
+		s.mb = _back_mat()
+		s.bq = _fx_quad(s.mb, s.spinner)
+		s.bq.transform = Transform3D(Basis(Vector3.UP, PI) * Basis.from_scale(Vector3(CARD_W, CARD_H, 1.0)), Vector3(0.0, 0.0, -0.022))
+		s.mb2 = _back_mat()
+		s.bq2 = _fx_quad(s.mb2, s.spinner)
+		s.bq2.transform = Transform3D(Basis.from_scale(Vector3(CARD_W, CARD_H, 1.0)), Vector3(0.0, 0.0, 0.022))
+		s.bq2.visible = false
+		var edge := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(CARD_W - 0.07, CARD_H - 0.07, 0.04)
+		edge.mesh = bm
+		s.me = StandardMaterial3D.new()
+		s.me.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		edge.material_override = s.me
+		edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		s.spinner.add_child(edge)
+		s.mh = _fx_mat(0, -2)
+		s.halo = _fx_quad(s.mh, s)
+		s.mp = _fx_mat(1, -3)
+		s.mp.set_shader_parameter("p0", 0.9)
+		s.mp.set_shader_parameter("p1", 2.5)
+		s.mp.set_shader_parameter("soft", 1.0)
+		s.pillar = _fx_quad(s.mp, s)
+		s.pillar.visible = false
+		s.ms = _fx_mat(2, -1)
+		s.streak = MeshInstance3D.new()
+		s.streak.mesh = ImmediateMesh.new()
+		s.streak.material_override = s.ms
+		s.streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		s.streak.extra_cull_margin = 400.0
+		s.streak.visible = false
+		_world.add_child(s.streak)      # 带子的顶点直接是世界坐标，不跟着卡转
+		s.mr = _fx_mat(6, -2)
+		s.mr.set_shader_parameter("p0", 0.12)
+		s.rays = _fx_quad(s.mr, s)
+		s.rays.visible = false
+		_slots.append(s)
+		_set_form(s, _rand_id(_vis_tier()), false)
+		_set_side(s, 0, s.form_tier)
+		_set_side(s, 1, s.form_tier)
+		s.col = _tier_col(s.form_tier)
+	_fit_atlas()
+	_atlas_hot = 1.0
+
+
+## 一份卡背材质（国风卡背 + 分色图；颜色由 _set_back 按品阶给）
+func _back_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(SH_CARD) as Shader
+	m.set_shader_parameter("tex", _back_tex)
+	m.set_shader_parameter("mask_tex", _back_mask)
+	m.set_shader_parameter("premult", 0.0)
+	m.set_shader_parameter("back_k", 1.0)
+	m.set_shader_parameter("seed", _rng.randf())
+	return m
+
+
+static func _v3d(a: Color, b: Color) -> Vector3:
+	return Vector3(a.r - b.r, a.g - b.g, a.b - b.b)
+
+
+func _set_back(m: ShaderMaterial, tier: int) -> void:
+	var pal: Array = BACK_PAL[clampi(tier, 0, 4)]
+	m.set_shader_parameter("field_d", _v3d(pal[0], BACK_SRC[0]))
+	m.set_shader_parameter("dark_d", _v3d(pal[1], BACK_SRC[1]))
+	m.set_shader_parameter("line_d", _v3d(pal[2], BACK_SRC[2]))
+	m.set_shader_parameter("cream_d", _v3d(pal[3], BACK_SRC[3]))
+	m.set_shader_parameter("foil", float(BACK_FOIL[clampi(tier, 0, 4)]))
+
+
+## 某一面卡背换成哪一阶的颜色（side 0 = 背面那张、1 = 正面那一侧的那张）
+func _set_side(s: Slot, side: int, tier: int) -> void:
+	tier = clampi(tier, 0, 4)
+	s.side[side] = tier
+	_set_back(s.mb if side == 0 else s.mb2, tier)
+
+
+static func _tier_col(t: int) -> Color:
+	return Color(1.0, 0.8, 0.32) if t >= 4 else Defs.tier_col(t)
+#@@ func _set_form
+## 卡面换成某个形态（final = 定下来的真身：按结果摆觉醒珠 / 加持章 / 未启的小锁）。只管卡面，卡背的颜色另由 _set_side 管
+func _set_form(s: Slot, id: String, final: bool) -> void:
+	var face := s.face
+	if final:
+		var r := s.res
+		id = str(r["id"])
+		face.set("boosted", bool(r.get("boosted", false)))
+		face.set("sealed", not Defs.playable(id))
+		face.call("set_card", id, false)
+		var outcome := str(r["outcome"])
+		var aw0 := 0
+		if outcome == "awaken":
+			aw0 = int(r["aw"]) - 1
+		elif outcome == "copy" or outcome == "spare":
+			aw0 = 4
+		face.call("set_state", false, aw0, false, false, false)
+		s.form_tier = s.tier
+	else:
+		face.set("boosted", false)
+		face.set("sealed", false)
+		face.call("set_card", id, false)
+		face.call("set_state", false, 0, false, false, false)
+		s.form_tier = int(Defs.entry(id).get("tier", 0))
+	s.mf.set_shader_parameter("holo", float(FACE_HOLO[clampi(s.form_tier, 0, 4)]))
+	_atlas_hot = maxf(_atlas_hot, 0.5)
+#@@ func request_lock
+## 这张开始收速（转完这半圈、卡背刚转到侧面那一刻起）。plan = 怎么收：
+##   faces  停稳之前依次露出来的每一面是哪一阶（最后一个 = 停稳时朝人的那一面）
+##   tease  "" 老老实实停在真品阶上 / "miss" 停过了头、另一面（bait 那一阶，多半是金）露出来一截，悬一下又慢慢转回去 /
+##          "flip" 先停在一面低阶的上（看着像停稳了），歇一会儿又一点点蹭起来、蹭过侧面、翻到真品阶 /
+##          "miss_flip" 真品阶先露一截又转回去，歇一会儿到底还是翻过去了
+##   bait（miss：露出来的是哪一阶）、peak（露多少，弧度）、rest（flip：歇多久）
+## 停稳（卡背朝人、真品阶的颜色）时发 held；中间每露一面发 ticked，加的戏走到哪一步发 teased
+func request_lock(j: int, plan := {}) -> void:
+	if j >= 0 and j < _slots.size():
+		var s: Slot = _slots[j]
+		s.plan = plan
+		s.lock_req = true
+#@@ func flip
+## 翻到正面（要先 held）。翻之前把正面那一侧换回卡面（这时它背对着镜头，看不见）
+func flip(j: int, dur := 0.5) -> void:
+	if j < 0 or j >= _slots.size():
+		return
+	var s: Slot = _slots[j]
+	s.fq.visible = true
+	s.bq2.visible = false
+	s.mode = "flip"
+	s.t = 0.0
+	s.dur = dur
+	s.mid_done = false
+	s.shake = 0.0
+#@@ func finish
+## 直接摆成最后的样子（点了两下「直接看结果」）
+func finish() -> void:
+	for s: Slot in _slots:
+		s.visible = true
+		s.mode = "rest"
+		s.yaw = 0.0
+		s.drop = 0.0
+		s.drop_v = 0.0
+		s.position = s.rest
+		_set_form(s, "", true)
+		_set_side(s, 0, s.tier)
+		s.col = _tier_col(s.tier)
+		s.fq.visible = true
+		s.bq2.visible = false
+		s.segs.clear()
+		s.lock_req = false
+		light_pip(s.j)
+		s.face.set("idle", true)
+		s.glitch = 0.0
+		s.flash = 0.0
+		s.seal = 0.0
+		s.shake = 0.0
+		s.dim = 0.0
+		s.dim_to = 0.0
+		s.zoom = Vector2.ONE
+		s.tilt = Vector2.ZERO
+		s.roll = 0.0
+		s.js = 0.0
+		s.jsv = 0.0
+		s.jr = 0.0
+		s.jrv = 0.0
+		s.halo_to = float(HALO_REST[s.tier])
+		s.pillar_to = float(PILLAR_REST[s.tier])
+		s.streak.visible = false
+		s.trail_k = 0.0
+		s.rays_k = 0.0
+	_waves.clear()
+	_bulge = 0.0
+	_chroma = 0.0
+	_focus_to = 0.0
+	_focus = 0.0
+	_fov_kick = 0.0
+	_sk_to["dim_k"] = 0.0
+	charge_k = 0.0
+	beam_k = 0.0
+	for b: Dictionary in _bolts:
+		b["age"] = 9.0
+
+
+## 小丑牌式的「弹一下」：amp = 猛地放大多少（0.12 = 一成多，带回弹），rot = 顺带歪多少弧度
+func juice(j: int, amp := 0.12, rot := 0.0) -> void:
+	if j < 0 or j >= _slots.size():
+		return
+	var s: Slot = _slots[j]
+	s.jsv += amp * 21.0
+	s.jrv += rot * 20.0
+
+
+## 结果页：手指按着第 j 张拖 = 卡跟着歪（v = 指针离卡心多远，−1..1），j = −1 / 松手 = 都弹回去
+func tilt_card(j: int, v := Vector2.ZERO) -> void:
+	for s: Slot in _slots:
+		s.tilt2_to = Vector2.ZERO
+	if j >= 0 and j < _slots.size():
+		(_slots[j] as Slot).tilt2_to = Vector2(clampf(v.x, -1.0, 1.0) * 0.55, clampf(v.y, -1.0, 1.0) * 0.4)
+
+
+## 镜头猛推一下（视角缩 k 度再松回来）
+func cam_punch(k := 4.0) -> void:
+	_fov_kick = maxf(_fov_kick, k)
+
+
+## 画面以世界里一点为心鼓一下再弹回去（k = 多少，正 = 往里吸）
+func bulge_at(w: Vector3, k := 0.12) -> void:
+	_bulge = k
+	_bulge_c = _uv_of(w)
+
+
+# ---- 收速 + 吊胃口 ----
+
+## 卡背刚转到侧面的那一刻：真身换上去（正面那张面片从现在起藏着，等翻面时再露，图集有时间把它画好），
+## 正面那一侧换成第二张卡背——从这儿起两面都是卡背，每转过半圈露出来的那一面是表里的下一阶
+func _begin_wind(s: Slot) -> void:
+	_set_form(s, "", true)
+	s.fq.visible = false
+	s.bq2.visible = true
+	_set_side(s, 1, int(s.side[0]))
+	s.mode = "wind"
+	s.t = 0.0
+	s.lock_req = false
+	s.yaw = floorf((s.yaw - PI * 0.5) / TAU) * TAU + PI * 0.5 + 0.0002
+	s.segs = _plan_segs(s)
+	s.seg_i = -1
+	s.seq_i = 0
+	_show_next_side(s)
+	_next_seg(s)
+
+
+## 动作表。每段 {k: 哪种, …}：decel 匀减速转过 ang（v0 → v1）/ wob 带着余速晃两下停住（a = 幅度）/ hang 悬着抖 /
+## swing 慢慢转 ang（可负 = 转回去）/ wait 停着 / creep 一点点蹭 / lin 匀速蹭过侧面 / tip 越来越快地翻过去；sig = 这一段开始时发的 teased
+func _plan_segs(s: Slot) -> Array:
+	var p := s.plan
+	var faces: Array = (p.get("faces", []) as Array).duplicate()
+	var tease := str(p.get("tease", ""))
+	var want_back := tease == "" or tease == "miss"       # 先停下来的那一面是不是背面那张（真品阶最后要落在它上）
+	if faces.is_empty():
+		faces = [s.tier if want_back else maxi(s.tier - 1, 0)]
+	if (faces.size() % 2 == 1) != want_back:
+		faces.push_front(_vis_tier())
+	if want_back:
+		faces[faces.size() - 1] = s.tier
+	s.n_faces = faces.size()
+	s.seq = faces.duplicate()
+	var ang0 := PI * 0.5 + PI * float(faces.size() - 1)
+	var v0 := maxf(s.spin, 5.0)
+	var peak := float(p.get("peak", 2.1))
+	var rest_t := float(p.get("rest", 0.55))
+	var segs: Array = []
+	match tease:
+		"miss":
+			s.seq.append(int(p.get("bait", 4)))
+			segs.append({"k": "decel", "ang": ang0 + peak, "v0": v0, "v1": 0.07})
+			segs.append({"k": "hang", "dur": float(p.get("hang", 0.26)), "sig": "peak"})
+			segs.append({"k": "swing", "ang": -peak, "dur": float(p.get("back", 1.05)), "sig": "back"})
+			segs.append({"k": "wob", "a": -0.07, "dur": 0.34})
+		"flip":
+			s.seq.append(s.tier)
+			segs.append({"k": "decel", "ang": ang0, "v0": v0, "v1": 1.4})
+			segs.append({"k": "wob", "a": 0.14, "dur": 0.42, "sig": "rest"})
+			segs.append({"k": "wait", "dur": rest_t})
+			segs.append_array(_creep_segs(p))
+		"miss_flip":
+			s.seq.append(s.tier)
+			segs.append({"k": "decel", "ang": ang0 + peak, "v0": v0, "v1": 0.07})
+			segs.append({"k": "hang", "dur": 0.24, "sig": "peak"})
+			segs.append({"k": "swing", "ang": -peak, "dur": 0.95, "sig": "back"})
+			segs.append({"k": "wob", "a": -0.07, "dur": 0.36, "sig": "rest"})
+			segs.append({"k": "wait", "dur": rest_t})
+			segs.append_array(_creep_segs(p))
+		_:
+			segs.append({"k": "decel", "ang": ang0, "v0": v0, "v1": 1.5})
+			segs.append({"k": "wob", "a": 0.15, "dur": 0.36})
+	return segs
+
+
+## 「看着像停稳了」之后：一点点蹭起来 → 很慢地蹭过侧面（真颜色从缝里透出来）→ 越来越快地翻过去 → 落定时大大地晃两下
+func _creep_segs(p: Dictionary) -> Array:
+	var c1 := float(p.get("creep", 1.05))
+	return [{"k": "creep", "ang": 1.3, "dur": c1, "sig": "creep"}, {"k": "lin", "ang": 0.42, "dur": c1 * 0.52},
+			{"k": "tip", "ang": PI - 1.72, "dur": 0.27, "sig": "tip"}, {"k": "wob", "a": 0.3, "w": 15.0, "lam": 7.0, "dur": 0.46, "sig": "land"}]
+
+
+func _next_seg(s: Slot) -> void:
+	var y := s.yaw
+	if s.seg_i >= 0 and s.seg_i < s.segs.size():
+		y = float((s.segs[s.seg_i] as Dictionary)["y1"])      # 上一段名义上的终点（不带抖）
+	s.seg_i += 1
+	s.seg_t = 0.0
+	if s.seg_i >= s.segs.size():
+		s.yaw = PI
+		s.mode = "hold"
+		s.t = 0.0
+		s.segs.clear()
+		s.col = _tier_col(int(s.side[0]))
+		held.emit(s.j)
+		return
+	var sg: Dictionary = s.segs[s.seg_i]
+	sg["y0"] = y
+	sg["y1"] = y
+	match str(sg["k"]):
+		"decel":
+			var v0 := float(sg["v0"])
+			var v1 := float(sg["v1"])
+			var ang := float(sg["ang"])
+			var acc := maxf((v0 * v0 - v1 * v1) / (2.0 * ang), 0.001)
+			sg["acc"] = acc
+			sg["dur"] = (v0 - v1) / acc
+			sg["y1"] = y + ang
+		"swing", "creep", "lin", "tip":
+			sg["y1"] = y + float(sg["ang"])
+	if sg.has("sig"):
+		teased.emit(s.j, str(sg["sig"]), int(s.side[0 if cos(y) < 0.0 else 1]))
+
+
+func _seg_yaw(sg: Dictionary, tt: float) -> float:
+	var y0 := float(sg["y0"])
+	var dur := maxf(float(sg["dur"]), 0.0001)
+	var u := clampf(tt / dur, 0.0, 1.0)
+	match str(sg["k"]):
+		"decel":
+			return y0 + float(sg["v0"]) * tt - 0.5 * float(sg["acc"]) * tt * tt
+		"wob":
+			return y0 + float(sg["a"]) * exp(-float(sg.get("lam", 5.5)) * tt) * sin(float(sg.get("w", 10.0)) * tt)
+		"hang":
+			return y0 + sin(tt * 43.0) * 0.012 + sin(tt * 29.0) * 0.009
+		"swing":
+			return y0 + float(sg["ang"]) * (0.5 - 0.5 * cos(PI * u))
+		"creep":
+			return y0 + float(sg["ang"]) * u * u * (3.0 - 2.0 * u) + sin(tt * 37.0) * 0.007 * u
+		"lin":
+			return y0 + float(sg["ang"]) * u + sin(tt * 41.0) * 0.012
+		"tip":
+			return y0 + float(sg["ang"]) * u * u
+	return y0
+
+
+func _tick_wind(s: Slot, dt: float) -> void:
+	var y_old := s.yaw
+	var left := dt
+	var guard := 0
+	while left > 0.0 and s.mode == "wind" and guard < 8:
+		guard += 1
+		var sg: Dictionary = s.segs[s.seg_i]
+		var dur := float(sg["dur"])
+		var tt := minf(s.seg_t + left, dur)
+		left -= tt - s.seg_t
+		s.seg_t = tt
+		s.yaw = _seg_yaw(sg, tt)
+		if tt >= dur - 0.00001:
+			_next_seg(s)
+		else:
+			break
+	if s.mode != "wind":
+		return
+	# 转过侧面：新露出来的那一面换成下一阶
+	if floorf((s.yaw - PI * 0.5) / PI) > floorf((y_old - PI * 0.5) / PI):
+		_show_next_side(s)
+	# 光跟着朝人的那一面走：颜色、亮度按两面各露多少混
+	var wv := smoothstep(-0.22, 0.22, cos(s.yaw))       # 0 = 背面那张朝人、1 = 另一面朝人
+	var ta := int(s.side[0])
+	var tb := int(s.side[1])
+	s.col = _tier_col(ta).lerp(_tier_col(tb), wv)
+	s.halo_to = 0.3 + 0.17 * lerpf(float(ta), float(tb), wv)
+	var vis := tb if wv > 0.5 else ta
+	if vis >= 3:
+		s.spark_t -= dt
+		if s.spark_t <= 0.0:
+			s.spark_t = (0.08 if vis >= 4 else 0.15) * (1.8 if lite else 1.0)
+			emit(s.rest + Vector3(_rng.randf_range(-0.7, 0.7), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-0.2, 0.2)),
+					Vector3(_rng.randf_range(-0.4, 0.4), _rng.randf_range(0.5, 1.4), 0.0), _rng.randf_range(0.6, 1.2),
+					Color(s.col.lerp(Color.WHITE, 0.4), 0.9), _rng.randf_range(0.07, 0.15), 1)
+
+
+## 转过侧面了：新露出来的那一面换成表里的下一阶（表用完了就不换——加戏时转回来 / 再翻过去的还是原来那两面）
+func _show_next_side(s: Slot) -> void:
+	var side := 0 if cos(s.yaw + 0.02) < 0.0 else 1
+	var kind := ""
+	if s.seg_i >= 0 and s.seg_i < s.segs.size():
+		kind = str((s.segs[s.seg_i] as Dictionary)["k"])
+	if s.seq_i < s.seq.size():
+		var tier := int(s.seq[s.seq_i])
+		var idx := s.seq_i
+		s.seq_i += 1
+		_set_side(s, side, tier)
+		s.forms += 1
+		s.halo_k = maxf(s.halo_k, 0.45 + 0.2 * float(tier))
+		if tier >= 3:
+			sky_hint(tier)
+		ticked.emit(s.j, tier)
+		if idx >= s.n_faces:
+			teased.emit(s.j, "peek" if kind == "decel" else "edge", tier)
+	elif kind == "creep" or kind == "lin" or kind == "tip":
+		teased.emit(s.j, "edge", int(s.side[side]))
+#@@ func _tick_slot
+func _tick_slot(s: Slot, dt: float) -> void:
+	s.t += dt
+	var cam_p := _cam.global_position
+	match s.mode:
+		"wait":
+			if s.t >= 0.0:
+				s.mode = "fall"
+				s.t = 0.0
+				s.visible = true
+				s.last_pos = s.b0
+				s.trail.clear()
+				s.trail_k = 1.0
+				s.halo_k = 1.4
+			else:
+				return
+		"fall":
+			var u := clampf(s.t / s.dur, 0.0, 1.0)
+			var e := pow(u, 2.3)
+			var p := s.b0.lerp(s.b1, e).lerp(s.b1.lerp(s.rest, e), e)
+			var vel := (p - s.last_pos) / maxf(dt, 0.001)
+			s.last_pos = p
+			s.global_position = p
+			s.yaw += 24.0 * dt
+			var sp := vel.length()
+			s.trail.append(p)
+			if s.trail.size() > (12 if lite else 18):
+				s.trail.pop_front()
+			if sp > 0.5:
+				var back := -vel / sp
+				for i in (1 if lite else 2):
+					emit(p + back * _rng.randf_range(0.0, minf(sp * 0.03, 8.0)), Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)) * 1.5,
+							_rng.randf_range(0.4, 0.9), Color(s.col.lerp(Color.WHITE, 0.4), 0.9), _rng.randf_range(0.14, 0.34) * (0.5 + 1.5 * (1.0 - u)), i % 2)
+			if u >= 1.0:
+				s.mode = "morph"
+				s.t = 0.0
+				s.position = s.rest
+				s.drop = -0.2
+				s.drop_v = -9.0
+				s.flash = 0.7
+				s.halo_k = 1.6
+				s.pillar_k = 1.0
+				s.halo_to = 0.34
+				s.pillar_to = 0.0
+				ripple(Vector2(s.rest.x, s.rest.z), 1.0)
+				burst3d(Vector3(s.rest.x, 0.1, s.rest.z), Color(0.8, 0.88, 1.0), 10 if lite else 18, 5.0, 0.16, 0, 9.0, Vector3(0.0, 4.5, 0.0))
+				burst3d(s.rest, s.col.lerp(Color.WHITE, 0.4), 6 if lite else 12, 4.0, 0.2, 1, 2.0)
+				_cam_shake = maxf(_cam_shake, 0.3)
+				landed.emit(s.j)
+		"morph":
+			var y_old := s.yaw
+			s.yaw += s.spin * dt
+			if floorf((s.yaw - PI * 0.5) / TAU) != floorf((y_old - PI * 0.5) / TAU):
+				# 正面刚转过去（卡背朝人了）：该收速了就从这儿收；不然换形态——卡背先透出它的品阶色，再转半圈正面才露出来
+				if s.lock_req:
+					_begin_wind(s)
+				else:
+					var ft := s.force_tier if s.force_tier >= 0 else _vis_tier()
+					s.force_tier = -1
+					_set_form(s, _rand_id(ft), false)
+					_set_side(s, 0, s.form_tier)
+					s.col = _tier_col(s.form_tier)
+					s.forms += 1
+					s.glitch = 0.7
+					s.halo_k = maxf(s.halo_k, 0.5 + 0.22 * float(ft))
+					if ft >= 3:
+						sky_hint(ft)
+						burst3d(s.rest, s.col.lerp(Color.WHITE, 0.3), 4, 3.0, 0.14, 1, 1.0)
+					ticked.emit(s.j, ft)
+		"wind":
+			_tick_wind(s, dt)
+		"hold":
+			s.yaw = PI + sin(s.t * 33.0) * 0.07 * s.shake
+			s.roll = sin(s.t * 41.0 + 1.0) * 0.05 * s.shake
+		"flip":
+			var u3 := clampf(s.t / s.dur, 0.0, 1.0)
+			var e3 := 0.5 - 0.5 * cos(u3 * PI)
+			s.yaw = PI + PI * e3
+			s.roll = 0.0
+			if not s.mid_done and e3 >= 0.5:
+				s.mid_done = true
+				flip_mid.emit(s.j)
+			if u3 >= 1.0:
+				s.yaw = 0.0
+				s.mode = "rest"
+				s.t = 0.0
+				s.face.set("idle", true)
+				s.halo_to = float(HALO_REST[s.tier])
+				s.pillar_to = float(PILLAR_REST[s.tier])
+				flipped.emit(s.j)
+		"spin1":
+			var u4 := clampf(s.t / s.dur, 0.0, 1.0)
+			s.yaw = TAU * _ease(u4)
+			if u4 >= 1.0:
+				s.yaw = 0.0
+				s.mode = "rest"
+				s.t = 0.0
+		"rest":
+			s.yaw = sin(_T * 0.7 + s.ph) * 0.07
+			# 高阶的卡周围一直往上飘光点
+			if s.tier >= 3:
+				s.mote_t -= dt
+				if s.mote_t <= 0.0:
+					s.mote_t = (0.3 if s.tier >= 4 else 0.5) * (1.8 if lite else 1.0)
+					emit(s.rest + Vector3(_rng.randf_range(-0.8, 0.8), _rng.randf_range(-1.0, 0.6), _rng.randf_range(-0.2, 0.2)), Vector3(0.0, _rng.randf_range(0.4, 0.9), 0.0),
+							_rng.randf_range(1.2, 2.2), Color(s.col.lerp(Color.WHITE, 0.4), 0.8), _rng.randf_range(0.08, 0.16), 1)
+	# 流星尾：落着的时候跟着走，落定后很快淡掉
+	if s.trail_k > 0.0:
+		if s.mode != "fall":
+			s.trail_k = maxf(s.trail_k - dt * 3.5, 0.0)
+		_build_trail(s, cam_p)
+	if s.mode != "fall":
+		# 落下来那一下往水面一沉再弹回来；平时轻轻浮
+		s.drop_v += (-s.drop * 120.0 - s.drop_v * 11.0) * dt
+		s.drop += s.drop_v * dt
+		var bob := sin(_T * 1.3 + s.ph) * 0.06
+		var jit := Vector3.ZERO
+		if s.shake > 0.0 and s.mode == "hold":
+			var a := s.shake * s.shake * 0.05
+			jit = Vector3(_rng.randf_range(-a, a), _rng.randf_range(-a, a), 0.0)
+		s.position = s.rest + Vector3(0.0, s.drop + bob, 0.0) + jit
+	# 弹一下 / 手指拖着歪：三根弹簧（步子切小一点：快进三倍速时一帧的步长大，硬弹簧会炸）
+	var steps := clampi(int(ceil(dt / 0.012)), 1, 8)
+	var h := dt / float(steps)
+	for _i in steps:
+		s.jsv += (-s.js * 330.0 - s.jsv * 13.0) * h
+		s.js += s.jsv * h
+		s.jrv += (-s.jr * 300.0 - s.jrv * 11.0) * h
+		s.jr += s.jrv * h
+		s.tilt2_v += ((s.tilt2_to - s.tilt2) * 190.0 - s.tilt2_v * 14.0) * h
+		s.tilt2 += s.tilt2_v * h
+	s.spinner.rotation = Vector3(s.tilt.y + s.tilt2.y, s.yaw + s.tilt.x + s.tilt2.x, s.roll + s.jr)
+	var fs := 1.0 if s.mode != "fall" else lerpf(0.4, 1.0, clampf(s.t / s.dur, 0.0, 1.0))
+	s.spinner.scale = Vector3(s.zoom.x * fs * (1.0 + s.js), s.zoom.y * fs * (1.0 + s.js * 0.85), fs)
+	s.me.albedo_color = s.col.darkened(0.45)
+	s.glitch = maxf(s.glitch - dt * 7.0, 0.0)
+	s.flash = maxf(s.flash - dt * 2.8, 0.0)
+	s.dim = lerpf(s.dim, s.dim_to, 1.0 - exp(-6.0 * dt))
+	s.halo_k = lerpf(s.halo_k, s.halo_to, 1.0 - exp(-3.2 * dt))
+	s.pillar_k = lerpf(s.pillar_k, s.pillar_to, 1.0 - exp(-2.4 * dt))
+	for m: ShaderMaterial in [s.mf, s.mb, s.mb2]:
+		m.set_shader_parameter("flash", s.flash)
+		m.set_shader_parameter("flash_col", _v3(s.col.lerp(Color.WHITE, 0.7)))
+		m.set_shader_parameter("dim", s.dim)
+		m.set_shader_parameter("t", _T)
+	s.mf.set_shader_parameter("glitch", s.glitch)
+	s.mf.set_shader_parameter("seal", s.seal)
+	s.mf.set_shader_parameter("seed", floorf(_T * 24.0) * 0.137 + float(s.j))
+	# 晕（跟着镜头摆正、垫在卡后面一点）和卡背后往上涌的一团光（绕竖轴朝着镜头）
+	var gp := s.global_position
+	var away := (gp - cam_p).normalized()
+	var hk := s.halo_k * (1.0 - s.dim * 0.8)
+	s.halo.visible = hk > 0.01
+	if s.halo.visible:
+		var hs := 3.4 * (0.85 + 0.25 * minf(hk, 1.6))
+		s.halo.global_transform = Transform3D(_cam.global_basis.orthonormalized() * Basis.from_scale(Vector3(hs, hs * 1.25, 1.0)), gp + away * 0.3)
+		s.mh.set_shader_parameter("col", _v3(s.col.lerp(Color.WHITE, 0.2)))
+		s.mh.set_shader_parameter("k", hk * 0.85)
+	# 揭晓那一下卡背后的一圈放射光（很快退）
+	s.rays_k = maxf(s.rays_k - dt * (0.9 + s.rays_k * 0.9), 0.0)
+	s.rays.visible = s.rays_k > 0.01
+	if s.rays.visible:
+		var rs := 6.0 + 2.2 * float(s.tier)
+		s.rays.global_transform = Transform3D(_cam.global_basis.orthonormalized() * Basis.from_scale(Vector3(rs, rs, 1.0)), gp + away * 0.4)
+		s.mr.set_shader_parameter("col", _v3(s.col.lerp(Color.WHITE, 0.25)))
+		s.mr.set_shader_parameter("k", minf(s.rays_k, 1.6) * 0.9)
+		s.mr.set_shader_parameter("t", _T)
+	var pk := s.pillar_k * (1.0 - s.dim * 0.8)
+	s.pillar.visible = pk > 0.01 and s.mode != "fall"
+	if s.pillar.visible:
+		s.pillar.global_transform = Transform3D(Basis(Vector3.UP, atan2(cam_p.x - gp.x, cam_p.z - gp.z)) * Basis.from_scale(Vector3(2.6 + 0.9 * minf(pk, 2.0), 24.0, 1.0)),
+				Vector3(s.rest.x, 12.0, s.rest.z) + away * 0.5)
+		s.mp.set_shader_parameter("col", _v3(s.col.lerp(Color.WHITE, 0.25)))
+		s.mp.set_shader_parameter("k", pk * 0.8)
+		s.mp.set_shader_parameter("t", _T)

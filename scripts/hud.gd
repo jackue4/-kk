@@ -69,6 +69,14 @@ var _sk_cd: Array[ColorRect] = []
 var _sk_name: Array[Label] = []
 var _sk_box: Array[ColorRect] = []
 var _sk_key: Array[Label] = []      # 2026-11-24 英雄档：四格的键字 E Z Q R（老模式 E Z X C，只露前两格）
+var _sk_en: Array[ColorRect] = []   # 2026-11-30 化龙三期：能量制技能（龙息）格子底下的一条能量（skill_info 的 energy，-1 = 不画）
+## 2026-11-26 化龙果实：技能框左边第 5 格「X 化龙」（化龙中写「化龙 Ns」+ 龙色底，冷却中盖冷却层）
+var _fr_box: ColorRect
+var _fr_cd: ColorRect
+var _fr_key: Label
+var _fr_name: Label
+const DRAGON_COL := Color(0.16, 0.5, 0.78)       # 龙招的键字色（苍青）
+const DRAGON_AW_COL := Color(0.86, 0.42, 0.08)   # 化龙中觉醒（金赤）
 var _combo_lab: Label
 var _combo_sub: Label
 var _combo_n := 0
@@ -289,7 +297,7 @@ func _build_help(p: Player) -> void:
 		return
 	var d: Dictionary = p.hero_def
 	_help_lab.text = ("WASD 移动　鼠标 视角　滚轮 镜头距离　空格 跳跃 / 腾空　F 起飞 / 降落　Shift 短按闪现（两次，自己回）· 长按朝目标突进　Esc 释放鼠标\n"
-			+ "J / 左键 攻（四段连打，第二段起带方向 = 上挑 / 下砸 / 绕身，长按蓄力）　K / 右键 护体；对手出手前一瞬按 K 或 Shift = 瞬身反打　E Z Q R 四个技能　V 觉醒（槽满时）\n"
+			+ "J / 左键 攻（四段连打，第二段起带方向 = 上挑 / 下砸 / 绕身，长按蓄力）　K / 右键 护体；对手出手前一瞬按 K 或 Shift = 瞬身反打　E Z Q R 四个技能　V 觉醒（槽满时）　X 上古传承（装配的那枚，化龙 15 秒四招换龙招）\n"
 			+ "大世界 / 禁地里：T 拾取最近的　B 背包（服丹、用符都在里面点）　站在搜点旁自动读条　点小地图 = 神识一扫　走进亮着的传送阵撤离")
 	var rows: Array = ["%s · %s" % [str(d.get("name", p.hero_id)), str(d.get("title", ""))]]
 	var sk: Variant = d.get("skills", [])
@@ -544,6 +552,13 @@ func _build_air() -> void:
 		cd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(cd)
 		_sk_cd.append(cd)
+		var en := ColorRect.new()
+		en.position = Vector2(2, 41)
+		en.size = Vector2(114, 3)
+		en.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		en.visible = false
+		box.add_child(en)
+		_sk_en.append(en)
 		var rim := Panel.new()
 		rim.add_theme_stylebox_override("panel", UiStyle.outline(Color(UiStyle.LINE, 0.8)))
 		rim.size = Vector2(118, 46)
@@ -559,6 +574,30 @@ func _build_air() -> void:
 		nm.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 		box.add_child(nm)
 		_sk_name.append(nm)
+	_fr_box = ColorRect.new()
+	_fr_box.color = Color(UiStyle.SURF, 0.86)
+	_fr_box.size = Vector2(118, 46)
+	_fr_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fr_box.visible = false
+	_sk_root.add_child(_fr_box)
+	_fr_cd = ColorRect.new()
+	_fr_cd.color = Color(0.3, 0.6, 0.9, 0.42)
+	_fr_cd.size = Vector2(118, 46)
+	_fr_cd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fr_box.add_child(_fr_cd)
+	var frim := Panel.new()
+	frim.add_theme_stylebox_override("panel", UiStyle.outline(Color(UiStyle.LINE, 0.8)))
+	frim.size = Vector2(118, 46)
+	frim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fr_box.add_child(frim)
+	_fr_key = _mk_ink("X", 20, DRAGON_COL)
+	_fr_key.position = Vector2(8, 9)
+	_fr_box.add_child(_fr_key)
+	_fr_name = _mk_ink("化龙", 14)
+	_fr_name.position = Vector2(28, 4)
+	_fr_name.size = Vector2(88, 40)
+	_fr_name.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_fr_box.add_child(_fr_name)
 	_combo_lab = _mk("", 54)
 	_combo_lab.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
 	_combo_lab.add_theme_constant_override("outline_size", 8)
@@ -647,12 +686,86 @@ func _refresh_hero_skills(p: Player, kit: Node, x0: float, y0: float, lc: Color)
 		var sub := "灵力 %d" % int(roundf(CS.mp_shown(p.realm_idx, mp))) if mp > 0.0 else ""
 		if kit.has_method("touch_text") and str(kit.call("touch_text", i)) == "收":
 			sub = "再按收起"      # 御剑飞剑阵开着
+		var locked := bool(info.get("locked", false))
+		if locked:
+			sub = "Lv%d 解锁" % int(info.get("unlock_lv", 1))      # 2026-11-26 上古传承：熟练没到的技能
+		var fuel := float(info.get("fuel", -1.0))      # 2026-11-27 化龙二期：按住喷火中，这一格写剩余火量（秒）、底下一条火量
+		if fuel >= 0.0:
+			sub = "火 %.1fs" % maxf(float(info.get("fuel_s", 0.0)), 0.0)
 		_sk_name[i].text = nm + ("\n" + sub if sub != "" else "")
-		var changed := aw and (info.has("awake_name") or bool(info.get("awake_only", false)))
+		var changed := bool(info.get("aw", aw and (info.has("awake_name") or bool(info.get("awake_only", false)))))
+		var kc := UiStyle.CINNABAR
+		if bool(info.get("dragon", false)):
+			# 2026-11-26 化龙中：四格键字换龙色；晚上起按槽觉醒（这一格用的是觉醒版才转金赤），颜色读传承的 def.palette
+			kc = _layer_ui_col(p, changed)
+		if _sk_key[i].get_theme_color("font_color") != kc:
+			_sk_key[i].add_theme_color_override("font_color", kc)
 		_ink_key(i, HERO_KEYS[i], UiStyle.CINNABAR if changed else UiStyle.TEXT_INK)
 		_sk_cd[i].size.y = 46.0 * clampf(float(info.get("cd_ratio", 0.0)), 0.0, 1.0)
 		_sk_cd[i].color = Color(lc.r, lc.g, lc.b, 0.45)
-		box.modulate = Color(1, 1, 1, 1.0) if bool(info.get("ready", true)) else Color(0.82, 0.82, 0.84, 0.7)
+		if fuel >= 0.0:
+			# 用掉的火量从上往下盖一层传承色（剩得越少盖得越多；停火后才换回冷却）
+			_sk_cd[i].size.y = 46.0 * clampf(1.0 - fuel, 0.0, 1.0)
+			var fc := _layer_ui_col(p, changed)
+			_sk_cd[i].color = Color(fc.r, fc.g, fc.b, 0.5)
+		# 2026-11-30 化龙三期：能量制的技能（龙息：松手不进冷却、喷光才进）格子底下一条能量，冷却中是空的、转完回满
+		var en := float(info.get("energy", -1.0))
+		_sk_en[i].visible = en >= 0.0 and not locked
+		if en >= 0.0:
+			_sk_en[i].size.x = 114.0 * clampf(en, 0.0, 1.0)
+			var ec := _layer_ui_col(p, changed).lightened(0.3)
+			_sk_en[i].color = Color(ec.r, ec.g, ec.b, 0.95)
+		if locked:
+			_sk_cd[i].size.y = 46.0
+			_sk_cd[i].color = Color(0.1, 0.1, 0.12, 0.38)      # 锁着：整格压一层暗
+			box.modulate = Color(0.8, 0.8, 0.84, 0.82)
+		else:
+			box.modulate = Color(1, 1, 1, 1.0) if bool(info.get("ready", true)) else Color(0.82, 0.82, 0.84, 0.7)
+	_refresh_fruit(p, x0 - 124.0, y0)
+
+
+## 传承的键字色（def.palette 的 ui / ui_aw；没有就退回老的龙色）
+func _layer_ui_col(p: Player, aw: bool) -> Color:
+	var fr: Node = p.fruit
+	if fr != null and fr.has_method("pal"):
+		return fr.call("pal", "ui_aw" if aw else "ui", DRAGON_AW_COL if aw else DRAGON_COL)
+	return DRAGON_AW_COL if aw else DRAGON_COL
+
+
+## 第 5 格「X 化龙」（2026-11-26 晚 上古传承：写本命那枚的名字；没有本命不显示。§十四：不写份数，冷却中写剩几秒）
+func _refresh_fruit(p: Player, x: float, y: float) -> void:
+	if _fr_box == null:
+		return
+	var fr: Node = p.fruit
+	_fr_box.visible = not touch and fr != null and bool(fr.call("has_equip"))
+	if not _fr_box.visible:
+		return
+	_fr_box.position = Vector2(x, y)
+	var aw := p.air.awake_t > 0.0
+	var nm := str(fr.call("display_name"))
+	var kcol := _layer_ui_col(p, false).lightened(0.62 if bool(fr.get("active")) else 0.0)      # 传承中底色是深的传承色：键字提亮
+	if _fr_key.get_theme_color("font_color") != kcol:
+		_fr_key.add_theme_color_override("font_color", kcol)
+	if bool(fr.get("active")):
+		var t := int(ceilf(float(fr.get("fruit_t"))))
+		var aw_look := aw and bool(fr.call("any_awakened"))
+		var txt := "%s %ds" % [nm, t] + ("\n觉醒中" if aw else "")
+		if _fr_name.text != txt:
+			_fr_name.text = txt
+		_fr_box.color = Color(_layer_ui_col(p, aw_look).darkened(0.38), 0.94)      # 深色底（界面是墨玉调，浅底上白字看不清）
+		_fr_cd.size.y = 46.0 * (1.0 - float(fr.call("ratio")))
+		_fr_cd.color = Color(0.05, 0.08, 0.12, 0.18)
+		_fr_box.modulate = Color.WHITE
+	else:
+		var weak := float(fr.get("weak_t")) > 0.0
+		var cd := float(fr.get("cd_t"))
+		var txt2 := "虚弱" if weak else (("%s %ds" % [nm, int(ceilf(cd))]) if cd > 0.0 else nm)
+		if _fr_name.text != txt2:
+			_fr_name.text = txt2
+		_fr_box.color = Color(UiStyle.SURF, 0.86)
+		_fr_cd.size.y = 46.0 * float(fr.call("cd_ratio"))
+		_fr_cd.color = Color(0.3, 0.6, 0.9, 0.42)
+		_fr_box.modulate = Color.WHITE if bool(fr.call("can_eat")) else Color(0.82, 0.82, 0.84, 0.7)
 
 
 ## 英雄档的技能框 / 觉醒槽落地也留着的场合：任何关卡里（2026-11-25 主干解耦：英雄到处都用，原来只在新图）；主城看 GROUND_SKILLS_IN_HUB
@@ -683,6 +796,8 @@ func _refresh_air(p: Player) -> void:
 	var lc := Realm.line_color(p.realm)
 	if hero_ui:
 		_refresh_hero_skills(p, kit, x0, y0, lc)      # 2026-11-24 英雄档：E Z Q R 四格，读技能脚本
+	elif _fr_box != null:
+		_fr_box.visible = false
 	if not air:
 		_combo_n = 0
 		_combo_lab.visible = false
@@ -698,6 +813,7 @@ func _refresh_air(p: Player) -> void:
 		if i >= 2:
 			continue
 		_ink_key(i, LEGACY_KEYS[i], UiStyle.TEXT_INK)      # 从英雄档切回老模式（门 0）时把键字 / 字色换回来；老模式本来就是这个样子
+		_sk_en[i].visible = false
 		box.position = Vector2(x0 + 124.0 * float(i), y0)
 		var ready := true
 		var frac := 0.0
@@ -792,10 +908,24 @@ func _open_heroes() -> void:
 ## 从左到右 英雄 / 备战 / 坊市 / 段位：深色圆片 + 金线图标 + 底下一行小字（scripts/ex/meta_kit.gd 的 round_button）。
 ## 备战那一颗就是 _bag_btn（在 _ready 里建）；另外三颗在 _dock 里。显隐跟 _bag_btn 走（只在主城）
 
+## 2026-11-26 上古传承：最左边加第 5 颗「传承」（_inh_btn，不进 _dock：_dock 的下标 / 个数别的自检在用），开 scripts/inherit/inherit_ui.gd；
+## 有新得的传承、或材料够启灵时圆钮右上角一个小红点（InheritStore.has_news()，约每 0.6 秒查一次）
 const META_KIT := "res://scripts/ex/meta_kit.gd"
+const INHERIT_UI := "res://scripts/inherit/inherit_ui.gd"
+const INHERIT_STORE := "res://scripts/inherit/inherit_store.gd"
 const DOCK_D := 84.0
 const DOCK_GAP := 16.0
 var _dock: Array[Button] = []       # [英雄, 坊市, 境界]
+var _inh_btn: Button                # 传承
+var _inh_news := false
+var _inh_poll := 0
+## 2026-11-30 启灵（抽卡）单独一颗，排在传承左边（用户：「启灵作为一个单独的抽卡页进去，独立开」）：开 inherit_ui 的 open_draw。
+## 红点分开：传承 = 有新得未看的，启灵 = 又攒够了材料
+var _draw_btn: Button
+var _draw_news := false
+## 2026-11-30 图鉴也单独一颗，排在最左边（用户：「图鉴也作为一个独立的入口，未来会在这里新增其它类型的图鉴」）：开 inherit_ui 的 open_codex。
+## 「有新得未看」的红点跟着图鉴走（传承那颗只剩 养成 / 炼化，不亮红点）
+var _codex_btn: Button
 
 
 ## 一颗入口圆片。新样式库不在（老分支）时退回原来的纸片圆按钮
@@ -819,23 +949,123 @@ func _build_dock() -> void:
 		b.add_to_group("touch_ui")
 		add_child(b)
 		_dock.append(b)
+	if ResourceLoader.exists(INHERIT_UI):
+		_inh_btn = _dock_button("meta_icon_inherit", "传承", "pouch")
+		_inh_btn.visible = false
+		_inh_btn.pressed.connect(_open_inherit)
+		_inh_btn.add_to_group("touch_ui")
+		add_child(_inh_btn)
+		_draw_btn = _dock_button("meta_icon_draw", "启灵", "pouch")
+		_draw_btn.visible = false
+		_draw_btn.pressed.connect(_open_inherit.bind(true))
+		_draw_btn.draw.connect(_draw_draw_dot)
+		_draw_btn.add_to_group("touch_ui")
+		add_child(_draw_btn)
+		_codex_btn = _dock_button("meta_icon_codex", "图鉴", "pouch")
+		_codex_btn.visible = false
+		_codex_btn.pressed.connect(_open_inherit.bind(false, true))
+		_codex_btn.draw.connect(_draw_inh_dot)
+		_codex_btn.add_to_group("touch_ui")
+		add_child(_codex_btn)
+		_inh_prime()
 
 
-## 四颗排在右上角：英雄 备战 坊市 境界（靠右对齐）
+## 七颗排在右上角：图鉴 启灵 传承 英雄 备战 坊市 境界（靠右对齐；后六颗的位置和加图鉴之前一样）
 func _layout_dock() -> void:
 	if _dock.is_empty():
 		return
 	var on := _bag_btn.visible
 	for b in _dock:
 		b.visible = on
+	if _inh_btn != null:
+		_inh_btn.visible = on
+	if _draw_btn != null:
+		_draw_btn.visible = on
+	if _codex_btn != null:
+		_codex_btn.visible = on
 	if not on:
 		return
 	var vs := get_viewport().get_visible_rect().size
 	var step := DOCK_D + DOCK_GAP
-	var x0 := vs.x - 18.0 - DOCK_D - step * 3.0
-	var order: Array[Button] = [_dock[0], _bag_btn, _dock[1], _dock[2]]
+	var x0 := vs.x - 18.0 - DOCK_D - step * 6.0
+	var order: Array[Button] = [_codex_btn, _draw_btn, _inh_btn, _dock[0], _bag_btn, _dock[1], _dock[2]]
 	for i in order.size():
-		order[i].position = Vector2(x0 + step * float(i), 10.0)
+		if order[i] != null:
+			order[i].position = Vector2(x0 + step * float(i), 10.0)
+	# 传承的小红点：隔一会儿问一次存档；亮着时每帧重画（红点会跳）
+	if _inh_btn != null:
+		var now := Time.get_ticks_msec()
+		if now >= _inh_poll:
+			_inh_poll = now + 600
+			var st := load(INHERIT_STORE) as GDScript
+			var n := bool(st.call("any_new"))
+			if n != _inh_news:
+				_inh_news = n
+				if _codex_btn != null:
+					_codex_btn.queue_redraw()
+			var dn := bool(st.call("draw_news"))
+			if dn != _draw_news and _draw_btn != null:
+				_draw_news = dn
+				_draw_btn.queue_redraw()
+		if _inh_news and _codex_btn != null:
+			_codex_btn.queue_redraw()
+		if _draw_news and _draw_btn != null:
+			_draw_btn.queue_redraw()
+
+
+func _draw_inh_dot() -> void:
+	if _inh_news and _codex_btn != null:
+		_dock_dot(_codex_btn)
+
+
+func _draw_draw_dot() -> void:
+	if _draw_news:
+		_dock_dot(_draw_btn)
+
+
+func _dock_dot(b: Button) -> void:
+	var c := Vector2(DOCK_D - 12.0, 12.0)
+	var r := 9.0 + 1.5 * sin(Time.get_ticks_msec() * 0.006)
+	b.draw_circle(c, r + 2.5, Color(0.06, 0.02, 0.02, 0.9), true, -1.0, true)
+	b.draw_circle(c, r, Color(1.0, 0.24, 0.18), true, -1.0, true)
+	b.draw_circle(c - Vector2(2.5, 2.5), r * 0.35, Color(1, 1, 1, 0.55), true, -1.0, true)
+
+
+## 点「传承」：开上古传承的全屏页（它自己暂停树、放鼠标，关掉时恢复）。能不能开的条件同 _open_heroes。
+## draw_only = 点的是「启灵」：只开启灵那一页（没有顶栏 / 页签）
+func _open_inherit(draw_only := false, codex_only := false) -> void:
+	if _cine_busy():
+		return
+	var m := get_parent()
+	var ui: Variant = m.get("level_ui") if m != null else null
+	if not is_instance_valid(ui) or get_tree().paused or bool(ui.is_open()):
+		return
+	if bool(m.get("_switching")) or m.get("level") != null or not ResourceLoader.exists(INHERIT_UI):
+		return
+	var page: Control = (load(INHERIT_UI) as GDScript).call("open_draw" if draw_only else ("open_codex" if codex_only else "open"), ui, true)
+	if page != null:
+		page.connect("closed", func() -> void: _inh_poll = 0)
+
+
+## 传承卡的着色器先画一下（网页兼容渲染器第一次画到才现编，免得第一次开传承页卡一下）：
+## 一张 8 像素的卡在左下角画三秒（几乎透明），网格 / 字两种画法都走到，然后删掉
+func _inh_prime() -> void:
+	var card_path := "res://scripts/inherit/inherit_card.gd"
+	if not ResourceLoader.exists(card_path):
+		return
+	var c: Control = (load(card_path) as GDScript).new()
+	# 2026-11-26 fix 轮：照真卡的大小（300 × 450）画、大半在屏幕外——8 像素的小卡会把名字 / 品阶字排成 1 号字，白开几页字库贴图
+	c.size = Vector2(300.0, 450.0)
+	c.position = Vector2(-260.0, get_viewport().get_visible_rect().size.y - 60.0)
+	c.modulate = Color(1, 1, 1, 0.02)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(c)
+	c.call("set_card", "hualong", false)
+	get_tree().create_timer(3.0, true, false, true).timeout.connect(c.queue_free)
+	# 传承页要用的字（字号 × 描边）开机后慢慢先排一遍（scripts/inherit/glyph_prime.gd；只在随包字体时排）
+	var gp := "res://scripts/inherit/glyph_prime.gd"
+	if ResourceLoader.exists(gp):
+		add_child((load(gp) as GDScript).new())
 
 
 ## 开元界面的某一页（shop 坊市 / rank 境界 / prep 备战）：走洞府按钮的同一条路（暂停、放鼠标都在 _open_abode 里），再翻到那一页

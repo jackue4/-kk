@@ -1,0 +1,15 @@
+gh-pages 9ce7421（底 f054ec0），推送时间 2026-11-28 08:40（提交作者 JacknightGame）。
+补记于 2026-11-30（「水果技能专项」会话请求；当时没有留部署记录）。
+
+内容：工作区整包导出（未提交源码）——化龙二期（变身开场巨龙 → 龙魂、可操控龙息、觉醒驭龙 dragon_rider.gd）
++ 启灵页重做（另一个会话）+ 本命传承（另一个会话）+ 修 frider 网页正式包 null function 崩溃 + 化龙着色器挪到加载阶段预编译（kit_dragon.warm，27 → 66 个）。
+另含之前未单独上线的「炼化页点品阶片后卡片停在背面」修复（inherit_card.flip_to）。
+
+包：index.pck 43,617,460 字节（底 f054ec0 为 42,040,580），md5 82a6b598041aeaf0de0384eb79cdbc27，
+与 C:/Users/chenyahan/xian_web_ride/index.pck 逐字节相同（该导出在无界面 Edge 里跑过 3 次正式包 fruit 走查全过：
+fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far,fend,flock,fcnt,faw2,faw0,fintro,fbr,frider --touch，0 FAIL / 0 SCRIPT ERROR / 0 异常；
+日志 C:/Users/CHENYA~1/AppData/Local/Temp/claude/31cb5b99151d1ce0/ac6a8d49-cc2e-46a1-ac92-71a45fc805bd/scratchpad/web_rel1-3.txt）。
+提交里只有 index.html + index.pck；index.js 打过 patch_index_js 补丁后与线上相同。
+
+注意：是谁执行的推送没有留下记录（推送时我这边的工作者都被告知不推送）；内容已核对为上面那份验证过的导出。
+下一次叠包 / 整包以 9ce7421 为底；联机协议此版未变（DISC_TAG 仍是旧值）。化龙三期会新增 @rpc，到时要升 DISC_TAG / A_TAG 并换局域网 PC 包。

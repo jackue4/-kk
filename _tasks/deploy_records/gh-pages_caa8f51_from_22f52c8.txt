@@ -1,0 +1,9 @@
+gh-pages caa8f51（底 22f52c8），2026-11-30 下午，「PvE 战斗表现」会话第二轮。
+
+内容：开箱 / 搜点不再给储物袋：东西一件件从箱子上方炸出来，沿预先算好的抛物线落到贴好地的落点、小跳两下停稳（不做真物理，落地不再瞬移）；
+本机的储物袋（精英遗物 / 首领遗藏 / 修士储物袋）走到跟前自己炸开；拾取时物品化成光圈（灵气青 / 品阶色），近的先让开一步再飞进身体；
+顶部「获得」提示改成国风绶带（朱橙绶带 + 米白圆章 + 细金线，loot_feed_row.gd 画），同名 1.6 秒内合并 ×N。
+叠包：以 22f52c8 的 pck 为底，换 scripts/{raid_pickup,raid_hud,raid_manager}.gdc，加 scripts/loot_orb.gd(c/remap)、scripts/loot_feed_row.gd(c/remap)。
+改前核对：三项改前源码（_tasks/backup_20261130_loot/*.bak）编出来和线上 md5 一致。
+包：index.pck 43,998,564 字节；index.html 只改 fileSizes。目录 C:/Users/chenyahan/xian_web_loot（probe/ 探针页 --loot-test --touch，launch.json xian-web-loot 8909）。
+验证：无界面 Edge 探针 5/5 PASS、0 SCRIPT ERROR；正式包开机到主城 0 错误。自检脚本（loot_fx_selftest.gd、main.gd 钩子、xiu_map_selftest.gd 的搜点步骤改动）没上线。

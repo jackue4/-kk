@@ -1,0 +1,7 @@
+gh-pages ae23c07（底 87f9ed1），2026-11-26。工作区整包导出（87f9ed1 之后工作区只多了这次的改动），pck 32,831,868 字节。
+内容：星球飞行第二版。主城低处用回 hub_pano（粉紫云海），镜头 150 → 320 米淡成 space_pano（pano_sky.gdshader 的 pano_b / mix_b，hub_planets._sky_by_height，
+雾色 / 环境光一起混，远裁面高处 9000）；星球半径约 ×2、位置拉远（木兰 700 / 沙海 1500 / 天工 2450 / 试剑台 3500 米），宇宙里遁速 ×(1+1.6k)。
+进星球：去掉全屏界面（第一版的云遮罩 sky_veil、中途试过的七彩速度线 warp_fx 都删了），改成场景里的云：scripts/sky_haze.gd + shaders/cloud_puff.gdshader
+（MultiMesh 云团铺在星球表面外 40~170 米的切面上 + 环境雾按 k^2.6 变浓），离表面 420 → 70 米 k 0 → 1，k = 1 时 main.enter_from_sky，玩家照常操作、在云里等匹配；
+载好后主角放在出生点上空 110 米空中，sky_haze.arrive(关卡环境) 让云团和雾 4.5 秒散开。星球本体 / 辉光跟着淡进雾色。planet.gdshader 兼容渲染器下光照改在线性空间算。
+验证：check_all 168 / 0；--hub-shot --planet-test 桌面 21/21、兼容渲染器 21/21、无界面 Edge 网页版 21/21，0 SCRIPT ERROR。网页冷缓存在云里载入木兰草原约 100 秒（画面多数时间是卡住的云）。

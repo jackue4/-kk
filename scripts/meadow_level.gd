@@ -495,7 +495,8 @@ func _follow_ground() -> void:
 
 ## 这里炸了一下（Vfx.quake 进来的）：结丹以上才破坏地形。返回记没记下（记下了，调用方就不再贴假的地裂）
 func terrain_blast(pos: Vector3, radius: float) -> bool:
-	if world == null or player.realm_idx < 2:
+	# 结丹以下炸不出坑（老规矩）；英雄的技能不受这条限（2026-11-26：英雄跟真实境界走以后，炼气 / 筑基的剑修放刀光也该破坏地形）
+	if world == null or (player.realm_idx < 2 and player.hero_id == ""):
 		return false
 	if pos.distance_squared_to(player.global_position) > BLAST_FAR * BLAST_FAR:
 		return false

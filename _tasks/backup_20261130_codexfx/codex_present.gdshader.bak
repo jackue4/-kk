@@ -1,0 +1,41 @@
+shader_type canvas_item;
+// 图鉴古卷 · 成片（2026-11-30，scripts/inherit/codex_book.gd）：把 3D 小视口拍的书案贴到页上。
+//   lamp  左上角一团灯的暖晕（屏幕上叠一层，像镜头里进了灯光）     vig  暗角
+//   focus 把玩一张卡时：书案压暗、虚开（blur > 0 才多取几次；手机档只压暗）
+// 不闪屏、不做全屏滤镜。
+
+uniform sampler2D scene_tex : filter_linear, repeat_disable;
+uniform float aspect = 1.78;
+uniform float vig = 0.42;
+uniform float lamp = 0.5;
+uniform float focus = 0.0;
+uniform float blur = 0.0;
+uniform vec2 px = vec2(0.001, 0.001);
+
+void fragment() {
+	vec3 c;
+	if (blur > 0.01) {
+		vec2 r = px * blur;
+		c = texture(scene_tex, UV).rgb * 0.2;
+		c += texture(scene_tex, UV + r * vec2(1.0, 0.25)).rgb * 0.1;
+		c += texture(scene_tex, UV + r * vec2(-1.0, -0.25)).rgb * 0.1;
+		c += texture(scene_tex, UV + r * vec2(0.25, -1.0)).rgb * 0.1;
+		c += texture(scene_tex, UV + r * vec2(-0.25, 1.0)).rgb * 0.1;
+		c += texture(scene_tex, UV + r * vec2(0.72, 0.72)).rgb * 0.1;
+		c += texture(scene_tex, UV + r * vec2(-0.72, -0.72)).rgb * 0.1;
+		c += texture(scene_tex, UV + r * vec2(0.72, -0.72)).rgb * 0.1;
+		c += texture(scene_tex, UV + r * vec2(-0.72, 0.72)).rgb * 0.1;
+	} else {
+		c = texture(scene_tex, UV).rgb;
+	}
+	// 灯晕：从左上角漫进来的一片暖色
+	vec2 lv = (UV - vec2(-0.06, -0.14)) * vec2(aspect, 1.0);
+	float lg = exp(-dot(lv, lv) * 1.5);
+	c += vec3(1.0, 0.7, 0.4) * lg * lamp * (0.26 + 0.74 * dot(c, vec3(0.33)));
+	// 把玩时：书案压暗、偏冷一点
+	float lum = dot(c, vec3(0.299, 0.587, 0.114));
+	c = mix(c, mix(vec3(lum), c, 0.7) * vec3(0.3, 0.3, 0.36), focus);
+	float vd = length((UV - 0.5) * vec2(1.0, 0.9)) * 1.5;
+	c *= 1.0 - vig * smoothstep(0.42, 1.18, vd);
+	COLOR = vec4(c, 1.0);
+}

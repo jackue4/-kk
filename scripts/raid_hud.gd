@@ -15,6 +15,7 @@ const Data := preload("res://scripts/raid_data.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
+const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")      # 2026-11-26 上古传承：材料名 / 碎片名 / 传承名
 const ItemView := preload("res://scripts/item_view.gd")
 const RealmBanner := preload("res://scripts/realm_banner.gd")
 const Minimap := preload("res://scripts/minimap.gd")
@@ -523,6 +524,181 @@ func toast(text: String, col: Color) -> void:
 	tw.tween_callback(l.queue_free)
 
 
+## 2026-11-26 上古传承：带图标的一行提示（拾到启灵材料 / 传承碎片：raid_manager._inh_book）。图标照拾取卡片那样取（Items.icon_name → UiStyle.icon）
+## icon = 图（Texture2D）或物品（Dictionary：照拾取卡片取图）
+func toast_icon(text: String, col: Color, icon: Variant) -> void:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN if touch else BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 6)
+	var tex: Texture2D = icon as Texture2D if icon is Texture2D else (UiStyle.icon(Items.icon_name(icon)) if icon is Dictionary else null)
+	if tex != null:
+		var ic := TextureRect.new()
+		ic.texture = tex
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.custom_minimum_size = Vector2(34, 34)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(ic)
+	var l := _mk(text, 19, col)
+	l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if touch else Control.SIZE_SHRINK_END
+	row.add_child(l)
+	if not touch and tex != null:
+		row.move_child(row.get_child(0), 1)      # 桌面：字靠右，图标在字后面（贴着屏幕右边）
+	_toasts.add_child(row)
+	if _toasts.get_child_count() > 5:
+		_toasts.get_child(0).queue_free()
+	row.pivot_offset = Vector2(0, 17)
+	row.modulate.a = 0.0
+	var tw := row.create_tween()
+	tw.tween_property(row, "modulate:a", 1.0, 0.12)
+	tw.tween_interval(2.8)
+	tw.tween_property(row, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(row.queue_free)
+
+
+# ---------- 2026-11-30 顶部「获得」提示 ----------
+## 用户：「提示词在玩家屏幕顶部一直弹获取的资源，而不是从右侧一次显示拾取了哪些」。
+## 每拿到一件（拾取光圈飞进身体那一刻，raid_manager._on_orb）在屏幕顶部正中弹一条：品阶色的小竖签 + 图标 + 名字（品阶色）+「×N」（金），
+## 墨色半透明底、上下各一道细金线（和局内墨玉那套界面同一个调子）。新的从上面砸进来、把旧的往下推；同一种东西 1.6 秒内再拿到不另起一条，
+## 数字跳一下（×2、×3…）。每条 FEED_LIFE 秒后往上一飘淡掉。最多 FEED_MAX 条。头顶有首领血条时排在血条下面。
+const FEED_LIFE := 2.8
+const FEED_MAX := 5
+const FEED_MAX_TOUCH := 4
+const FEED_H := 58.0
+var _feed: Array = []          # 新的在前：{row, key, n, t, y, cnt, bump}
+const FeedRow := preload("res://scripts/loot_feed_row.gd")
+var n_feed := 0                # 自检用：一共弹过几条（合并的不算）
+
+
+func feed(it: Dictionary, n := 1) -> void:
+	if _root == null:
+		return
+	var nm := str(it.get("name", ""))
+	var tier := clampi(int(it.get("tier", 0)), 0, 4)
+	var key := "%s|%d" % [nm, tier]
+	n = maxi(n, maxi(int(it.get("n", 1)), 1) if str(it.get("kind", "")).begins_with("inh_") else n)
+	for e: Dictionary in _feed:
+		if str(e["key"]) == key and float(e["t"]) < 1.6:
+			e["n"] = int(e["n"]) + n
+			(e["cnt"] as Label).text = "×%d" % int(e["n"])
+			(e["row"] as Control).call("relayout")
+			e["t"] = minf(float(e["t"]), 0.2)
+			e["bump"] = 1.0
+			return
+	var col: Color = Data.TIER_COLORS[tier]
+	if str(it.get("kind", "")) == InhDefs.KIND_SHARD:
+		col = InhDefs.shard_col(tier)
+	elif str(it.get("kind", "")) == InhDefs.KIND_MAT:
+		col = InhDefs.mat_col(str(it.get("id", "")))
+	# 2026-11-30 第二版（用户参考图：国风节庆界面）：朱橙绶带 + 米白圆章 + 细金线（loot_feed_row.gd 画）
+	var get_l := _mk("获得", 18, Color(1.0, 0.88, 0.66))
+	var name_l := _mk(nm, 26, Color(1.0, 0.97, 0.9) if tier < 2 else Color(1.0, 0.97, 0.9).lerp(col, 0.25))
+	var cnt := _mk("×%d" % n, 26, Color(1.0, 0.86, 0.42))
+	var row: Control = FeedRow.new()
+	row.modulate.a = 0.0
+	_root.add_child(row)      # 先进树再排版：字体是从 _root 的主题拿的（网页 / 手机是随包字体，量字宽要在树里量）
+	row.call("setup", UiStyle.icon(Items.icon_name(it)), [get_l, name_l, cnt], col)
+	var e := {"row": row, "key": key, "n": n, "t": 0.0, "y": -1.0, "cnt": cnt, "bump": 0.0}
+	_feed.push_front(e)
+	n_feed += 1
+	var cap := FEED_MAX_TOUCH if touch else FEED_MAX
+	while _feed.size() > cap:
+		var old: Dictionary = _feed.pop_back()
+		(old["row"] as Node).queue_free()
+
+
+func _tick_feed(dt: float, vs: Vector2) -> void:
+	if _feed.is_empty():
+		return
+	var top := 14.0
+	if _boss_bg != null and _boss_bg.visible:
+		top = _boss_bg.position.y + _boss_bg.size.y + 10.0
+	var i := 0
+	while i < _feed.size():
+		var e: Dictionary = _feed[i]
+		var t: float = float(e["t"]) + dt
+		e["t"] = t
+		var row: Control = e["row"]
+		if t >= FEED_LIFE:
+			row.queue_free()
+			_feed.remove_at(i)
+			continue
+		var sz := row.custom_minimum_size
+		row.size = sz
+		row.pivot_offset = sz * 0.5
+		var ty := top + float(i) * (FEED_H + 2.0)
+		var y: float = float(e["y"])
+		if y < 0.0:
+			y = ty - 26.0      # 新的一条从上面砸进来
+		y = lerpf(y, ty, 1.0 - exp(-18.0 * dt))
+		e["y"] = y
+		var a := clampf(t / 0.12, 0.0, 1.0)
+		var s := 1.0
+		if t < 0.18:
+			s = lerpf(1.3, 1.0, 1.0 - pow(1.0 - t / 0.18, 3.0))
+		var bump: float = float(e["bump"])
+		if bump > 0.0:
+			s *= 1.0 + 0.16 * bump
+			e["bump"] = maxf(bump - dt * 6.0, 0.0)
+			(e["cnt"] as Label).add_theme_color_override("font_color", Color(1.0, 0.86, 0.45).lerp(Color.WHITE, bump))
+		var out := clampf((t - (FEED_LIFE - 0.45)) / 0.45, 0.0, 1.0)
+		a *= 1.0 - out
+		row.modulate.a = a
+		row.scale = Vector2.ONE * s
+		# 正中；右边别压到右上角的纸条
+		var x := vs.x * 0.5 - sz.x * 0.5
+		if _info_bg != null:
+			x = minf(x, _info_bg.position.x - 14.0 - sz.x)
+		row.position = Vector2(roundf(maxf(x, 8.0)), y - out * 22.0)
+		i += 1
+
+
+## 2026-11-26 上古传承：结算页的一两行（熟练经验 + 材料 / 碎片；身死写保住了多少、失落多少）。inh = raid_manager._inh_settle 的返回
+func _inh_lines(v: VBoxContainer, inh: Dictionary, success: bool) -> void:
+	if inh.is_empty():
+		return
+	var ex: Dictionary = inh.get("exp", {})
+	var ev := float(inh.get("exp_v", 0.0))
+	var eid := str(inh.get("exp_id", ""))
+	if ev > 0.5 and eid != "":
+		var lv0 := int(ex.get("lv0", 0))
+		var lv1 := int(ex.get("lv1", 0))
+		var t := "传承「%s」熟练 +%d" % [InhDefs.name_of(eid), roundi(ev)]
+		if lv1 > lv0:
+			t += "，Lv%d → Lv%d" % [lv0, lv1]
+			var un: Array = []
+			for i: Variant in ex.get("unlocked", []):
+				un.append(str(InhDefs.skill_row(eid, int(i)).get("name", "")))
+			if not un.is_empty():
+				t += "，解锁 %s" % "、".join(un)
+		v.add_child(_mk_ink(t, 20, Color(0.18, 0.46, 0.72)))
+	var got: Array = _inh_parts(inh.get("mats", {}), inh.get("shards", []))
+	var lost: Array = _inh_parts(inh.get("lost_mats", {}), inh.get("lost_shards", []))
+	if not got.is_empty():
+		v.add_child(_mk_ink(("传承材料 " if success else "传承材料保住一半 ") + "　".join(got), 19, UiStyle.TEXT_INK if success else UiStyle.QING))
+	if not lost.is_empty():
+		v.add_child(_mk_ink("失落 " + "　".join(lost), 18, UiStyle.CINNABAR))
+
+
+static func _inh_parts(mats: Variant, shards: Variant) -> Array:
+	var out: Array = []
+	if mats is Dictionary:
+		for mk: Array in InhDefs.MATS:
+			var n := int((mats as Dictionary).get(mk[0], 0))
+			if n > 0:
+				out.append("%s ×%d" % [mk[1], n])
+	# §十八：碎片分五阶 [凡, 灵, 玄, 天, 神]，各写一项「玄阶碎片 ×2」；int（老格式）写成总称
+	if shards is Array:
+		for t in mini((shards as Array).size(), InhDefs.TIERS.size()):
+			var n3 := int((shards as Array)[t])
+			if n3 > 0:
+				out.append("%s ×%d" % [InhDefs.shard_name(t), n3])
+	elif (shards is int or shards is float) and int(shards) > 0:
+		out.append("%s ×%d" % [InhDefs.shard_name(), int(shards)])
+	return out
+
+
 ## 结算。extra：{res: Profile.end_raid 的返回, lost_gear: 带进去的法宝, ring: 储物戒}
 func show_result(success: bool, items: Array, value: int, kills: int, stash: int, extra := {}) -> void:
 	_panel.visible = false
@@ -575,6 +751,7 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 			v.add_child(_mk_ink("仓库满了：%d 件折成 %s 灵石" % [int(res["sold"]), Prog.short_num(float(res["sold_value"]))], 19, UiStyle.CINNABAR))
 		if not lost.is_empty():
 			v.add_child(_mk_ink("随身法宝 %d 件安然带回" % lost.size(), 19, UiStyle.TEXT_SOFT))
+		_inh_lines(v, extra.get("inh", {}), true)
 	else:
 		v.add_child(_mk_ink("背包里的 %d 件（%s 灵石）尽数遗失　击杀 %d" % [items.size(), Prog.short_num(value), kills], 22))
 		if ins > 0.5:
@@ -592,6 +769,7 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 			for it: Dictionary in ring:
 				rn.append(str(it["name"]))
 			v.add_child(_mk_ink("储物戒保住了：%s" % "、".join(rn), 20, UiStyle.QING))
+		_inh_lines(v, extra.get("inh", {}), false)
 		v.add_child(_mk_ink("境界、修为不跌；回洞府重整行囊再来", 18, UiStyle.TEXT_SOFT))
 	v.add_child(_mk_ink("洞府灵石 %s　· 即将返回试剑大厅…" % Prog.short_num(stash), 18, UiStyle.TEXT_SOFT))
 	await get_tree().process_frame
@@ -711,6 +889,7 @@ func _process(dt: float) -> void:
 	_info_bg.position = Vector2(minimap.position.x - 14.0 - _info_bg.size.x, 12.0)
 	_info.position = _info_bg.position + Vector2(14.0, 8.0)
 	_tick_ins_chip(dt)
+	_tick_feed(dt, vs)
 	# 横幅
 	_banner_t -= dt
 	var ba := clampf(_banner_t / 0.6, 0.0, 1.0) * clampf((3.2 - _banner_t) / 0.3, 0.0, 1.0)

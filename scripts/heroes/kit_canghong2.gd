@@ -201,8 +201,8 @@ func add_mark(t: Node3D, n := 1) -> void:
 
 
 func _on_event(kind: String, _info: Dictionary) -> void:
-	if kind != "air_hit":
-		return
+	if kind != "air_hit" or bool(_info.get("dragon", false)):
+		return      # 2026-11-26 化龙果实的龙招打中的：不记剑痕
 	var air := player.air
 	var t: Node3D = air.target
 	if t != null and Proj.alive(t):
@@ -521,6 +521,15 @@ func _e_fire() -> bool:
 	if _e_k >= mv.size():
 		_e_close()
 	return true
+
+
+## 2026-11-26 化龙果实：吃果实那一下（fruit_layer.eat）收掉还排着的自动招 —— 化龙期间英雄 kit 照样 tick，
+## 不收的话听风反斩后排着的归剑会在龙招中途以英雄招放出来
+func suspend() -> void:
+	_gj_queue = -1.0
+	_gj_on = false
+	_yx_t = -1.0
+	_dom_live = false
 
 
 ## 这一串到此为止：冷却开始转

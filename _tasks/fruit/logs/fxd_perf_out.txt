@@ -1,0 +1,182 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[warm] hall：预热 2298 ms（着色器文件 2 个）｜音效 320 · 着色器 207 · 藏着的部件 130 · 特效 152 · 文字 285 · 怪和掉落 0 · 英雄招式 963 · 环视 215
+[tsb] 英雄 yujian（镇岳），基数 8
+[tsb] 化龙果实走查：英雄技能 崩山 / 连环 / 靠山 / 震岳；化龙=false 剩 0.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=HeroKit · 觉醒剩 0.0
+[tsb] 吃果实：true，招 dr_eat（化龙），化龙=true 剩 15.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；技能 崩山 / 连环 / 靠山 / 震岳 → 龙息 / 龙爪 / 神龙摆尾 / 召龙；触屏字 ["息", "爪", "尾", "龙"]
+[tsb] 吃果实 PASS：化龙=true 剩 13.52 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0
+[shot] tsb_yujian_fruit_00
+[shot] tsb_yujian_fruit_01
+[shot] tsb_yujian_fruit_02
+[shot] tsb_yujian_fruit_03
+[shot] tsb_yujian_fruit_04
+[shot] tsb_yujian_fruit_05
+[shot] tsb_yujian_fruit_06
+[shot] tsb_yujian_fruit_07
+[shot] tsb_yujian_fruit_08
+[shot] tsb_yujian_fruit_09
+[shot] tsb_yujian_fruit_10
+[shot] tsb_yujian_fruit_11
+[shot] tsb_yujian_fruit_12
+[shot] tsb_yujian_fruit_13
+[shot] tsb_yujian_fruit_14
+[shot] tsb_yujian_fruit_15
+[shot] tsb_yujian_fruit_16
+[shot] tsb_yujian_fruit_17
+[shot] tsb_yujian_fruit_18
+[shot] tsb_yujian_fruit_19
+[shot] tsb_yujian_fruit_20
+[shot] tsb_yujian_fruit_21
+[tsb] fe「龙息」起手：招 dr_e，判定 0.25 秒，状态 龙息
+[tsb] fe「龙息」：打掉 0.00 / 1.50 / 0.00 单位（左 / 中 / 右），用时 1.45 秒，冷却 5.5，霸体扛 0 下
+[shot] tsb_yujian_fe_0
+[shot] tsb_yujian_fe_1
+[shot] tsb_yujian_fe_2
+[shot] tsb_yujian_fe_3
+[shot] tsb_yujian_fe_4
+[shot] tsb_yujian_fe_5
+[shot] tsb_yujian_fe_6
+[shot] tsb_yujian_fe_7
+[tsb] fe 之后：化龙=true 剩 9.99 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 0 }
+[tsb] fq「神龙摆尾」起手：招 dr_q，判定 0.30 秒，状态 神龙摆尾
+[tsb] fq「神龙摆尾」：打掉 1.00 / 1.00 / 1.00 单位（左 / 中 / 右），用时 1.27 秒，冷却 6.7，霸体扛 0 下
+[shot] tsb_yujian_fq_0
+[shot] tsb_yujian_fq_1
+[shot] tsb_yujian_fq_2
+[shot] tsb_yujian_fq_3
+[shot] tsb_yujian_fq_4
+[shot] tsb_yujian_fq_5
+[shot] tsb_yujian_fq_6
+[shot] tsb_yujian_fq_7
+[tsb] fq 之后：化龙=true 剩 8.79 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 1, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 6 }
+[tsb] fr「召龙」起手：招 dr_r，判定 0.34 秒，状态 召龙
+[tsb] fr「召龙」：打掉 0.00 / 1.60 / 0.00 单位（左 / 中 / 右），用时 1.27 秒，冷却 11.7，霸体扛 0 下
+[shot] tsb_yujian_fr_0
+[shot] tsb_yujian_fr_1
+[shot] tsb_yujian_fr_2
+[shot] tsb_yujian_fr_3
+[shot] tsb_yujian_fr_4
+[shot] tsb_yujian_fr_5
+[shot] tsb_yujian_fr_6
+[shot] tsb_yujian_fr_7
+[tsb] fr 之后：化龙=true 剩 8.81 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 13 }
+[tsb] 化龙中觉醒：true，开场招 dr_awk，觉醒 17.6 秒；技能 焚天 / 裂空爪 / 龙卷 / 神龙降世
+[tsb] fawk PASS：开场招 dr_awk（应为 dr_awk）· 化龙剩 11.59 → 11.59（2.1 秒后，暂停=true）· 觉醒技能 焚天 / 裂空爪 / 龙卷 / 神龙降世 · 化龙=true 剩 11.59 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 15.8
+[shot] tsb_yujian_fawk_00
+[shot] tsb_yujian_fawk_01
+[shot] tsb_yujian_fawk_02
+[shot] tsb_yujian_fawk_03
+[shot] tsb_yujian_fawk_04
+[shot] tsb_yujian_fawk_05
+[shot] tsb_yujian_fawk_06
+[shot] tsb_yujian_fawk_07
+[shot] tsb_yujian_fawk_08
+[shot] tsb_yujian_fawk_09
+[shot] tsb_yujian_fawk_10
+[shot] tsb_yujian_fawk_11
+[shot] tsb_yujian_fawk_12
+[shot] tsb_yujian_fawk_13
+[shot] tsb_yujian_fawk_14
+[shot] tsb_yujian_fawk_15
+[shot] tsb_yujian_fawk_16
+[shot] tsb_yujian_fawk_17
+[shot] tsb_yujian_fawk_18
+[shot] tsb_yujian_fawk_19
+[shot] tsb_yujian_fawk_20
+[shot] tsb_yujian_fawk_21
+[shot] tsb_yujian_fawk_22
+[shot] tsb_yujian_fawk_23
+[shot] tsb_yujian_fawk_24
+[shot] tsb_yujian_fawk_25
+[shot] tsb_yujian_fawk_26
+[shot] tsb_yujian_fawk_27
+[shot] tsb_yujian_fawk_28
+[shot] tsb_yujian_fawk_29
+[tsb] faq「龙卷」起手：招 dr_aq，判定 0.26 秒，状态 龙卷
+[tsb] faq「龙卷」：打掉 2.60 / 2.60 / 2.60 单位（左 / 中 / 右），用时 1.58 秒，冷却 5.4，霸体扛 0 下
+[shot] tsb_yujian_faq_0
+[shot] tsb_yujian_faq_1
+[shot] tsb_yujian_faq_2
+[shot] tsb_yujian_faq_3
+[shot] tsb_yujian_faq_4
+[shot] tsb_yujian_faq_5
+[shot] tsb_yujian_faq_6
+[shot] tsb_yujian_faq_7
+[tsb] faq 之后：化龙=true 剩 12.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 12.2；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 1, "vortex_hits": 9, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 5, "trench": 19 }
+[tsb] far「神龙降世」起手：招 dr_ar，状态 神龙降世
+[tsb] far PASS「神龙降世」：打掉 3.90 / 3.90 / 3.90 单位，2.60 秒后觉醒和化龙都收（结束原因 finisher），神龙形态 true（网络位 128 true），换回英雄技能 崩山 / 连环 / 靠山 / 震岳；化龙=false 剩 0.00 秒 · 冷却 33.4 · 虚弱 0.00 · 神龙=false · kit=HeroKit · 觉醒剩 -0.0
+[shot] tsb_yujian_far_00
+[shot] tsb_yujian_far_01
+[shot] tsb_yujian_far_02
+[shot] tsb_yujian_far_03
+[shot] tsb_yujian_far_04
+[shot] tsb_yujian_far_05
+[shot] tsb_yujian_far_06
+[shot] tsb_yujian_far_07
+[shot] tsb_yujian_far_08
+[shot] tsb_yujian_far_09
+[shot] tsb_yujian_far_10
+[shot] tsb_yujian_far_11
+[shot] tsb_yujian_far_12
+[shot] tsb_yujian_far_13
+[shot] tsb_yujian_far_14
+[shot] tsb_yujian_far_15
+[shot] tsb_yujian_far_16
+[shot] tsb_yujian_far_17
+[shot] tsb_yujian_far_18
+[shot] tsb_yujian_far_19
+[shot] tsb_yujian_far_20
+[shot] tsb_yujian_far_21
+[shot] tsb_yujian_far_22
+[shot] tsb_yujian_far_23
+[shot] tsb_yujian_far_24
+[shot] tsb_yujian_far_25
+[shot] tsb_yujian_far_26
+[shot] tsb_yujian_far_27
+[shot] tsb_yujian_far_28
+[shot] tsb_yujian_far_29
+[shot] tsb_yujian_far_30
+[shot] tsb_yujian_far_31
+[shot] tsb_yujian_far_32
+[shot] tsb_yujian_far_33
+[shot] tsb_yujian_far_34
+[shot] tsb_yujian_far_35
+[shot] tsb_yujian_far_36
+[shot] tsb_yujian_far_37
+[shot] tsb_yujian_far_38
+[shot] tsb_yujian_far_39
+[shot] tsb_yujian_far_40
+[shot] tsb_yujian_far_41
+[shot] tsb_yujian_far_42
+[shot] tsb_yujian_far_43
+[shot] tsb_yujian_far_44
+[shot] tsb_yujian_far_45
+[shot] tsb_yujian_far_46
+[shot] tsb_yujian_far_47
+[shot] tsb_yujian_far_48
+[shot] tsb_yujian_far_49
+[shot] tsb_yujian_far_50
+[shot] tsb_yujian_far_51
+[tsb] 结束
+[perf] renderer=gl_compatibility lite=true
+[perf] tag | frames | dc_max dc_p50 | prim_max | obj_max | vfx_nodes_max | frame_ms p50 p95 max | gpu_ms p50 p95 max | cpu_ms p95
+[perf] - | 1 | 0@0.0s 0 | 0 | 0 | 0 | 626.9 626.9 626.9 | 0.00 0.00 0.00 | 0.00
+[perf] dr_aq | 133 | 685@23.7s 658 | 228202 | 917 | 110 | 11.4 14.4 22.4 | 2.40 3.16 3.61 | 6.05
+[perf] dr_ar | 337 | 487@26.0s 148 | 198506 | 502 | 92 | 6.8 8.8 10.6 | 2.02 2.55 3.04 | 3.22
+[perf] dr_awk | 113 | 675@20.0s 260 | 231340 | 902 | 77 | 10.7 14.4 21.9 | 2.46 3.28 4.62 | 5.44
+[perf] dr_e | 128 | 732@9.4s 696 | 283570 | 950 | 76 | 10.4 12.9 68.1 | 2.67 3.24 3.52 | 5.96
+[perf] dr_eat | 48 | 626@6.9s 614 | 204262 | 846 | 70 | 10.6 15.1 43.8 | 2.60 3.32 4.32 | 7.64
+[perf] dr_q | 51 | 688@13.0s 670 | 218330 | 907 | 106 | 14.1 25.0 33.4 | 3.03 3.89 4.03 | 12.62
+[perf] dr_r | 92 | 673@16.2s 638 | 216473 | 895 | 92 | 9.8 12.7 22.0 | 2.52 3.17 3.68 | 5.45
+[perf] idle | 360 | 1000@5.5s 573 | 568686 | 1205 | 316 | 8.9 21.6 2535.1 | 2.51 3.22 9.63 | 6.12
+[perf] idle_dragon | 1013 | 698@10.7s 616 | 275519 | 916 | 144 | 10.0 13.6 31.4 | 2.30 3.08 4.78 | 6.01
+[perf-hitch] 3.2s idle 2535.1ms dc=105 gpu=0.00 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(slash_arc.gd)[blade_trail_tex.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MultiMeshInstance3D(destruct_fx.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]"]]
+[perf-hitch] 3.3s idle 122.0ms dc=212 gpu=0.00 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(slash_arc.gd)[blade_trail_tex.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MultiMeshInstance3D(destruct_fx.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]"]]
+[perf-hitch] 3.6s idle 314.2ms dc=215 gpu=0.00 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(slash_arc.gd)[blade_trail_tex.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MultiMeshInstance3D(destruct_fx.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]"]]
+[perf-hitch] 3.8s idle 147.7ms dc=455 gpu=0.00 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(slash_arc.gd)[blade_trail_tex.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MultiMeshInstance3D(destruct_fx.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]"]]
+[perf-hitch] 3.8s idle 53.3ms dc=501 gpu=7.61 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(slash_arc.gd)[blade_trail_tex.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MultiMeshInstance3D(destruct_fx.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]"]]
+[perf-hitch] 3.9s idle 56.6ms dc=503 gpu=8.16 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(slash_arc.gd)[blade_trail_tex.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MultiMeshInstance3D(destruct_fx.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]"]]
+[perf-hitch] 4.4s idle 270.2ms dc=690 gpu=2.21 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "CPUParticles3D", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[halo.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[halo.gdshader]", "MeshInstance3D[halo.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "GPUParticles3D", "MultiMeshInstance3D(voxel_debris.gd)", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "CPUParticles3D", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "CPUParticles3D", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "CPUParticles3D", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D(pixel_sheet.gd)[pixel_sheet.gdshader]", "CPUParticles3D", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "GPUParticles3D", "MultiMeshInstance3D(voxel_debris.gd)", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MultiMeshInstance3D(voxel_debris.gd)", "CPUParticles3D", "Node3D", "MultiMeshInstance3D(voxel_debris.gd)"], ["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]"], ["SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "Node3D(combat_word.gd)", "Node3D(combat_word.gd)", "Node3D(skill_calligraphy.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "Node3D(skill_calligraphy.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "GPUParticles3D", "GPUParticles3D", "GPUParticles3D", "GPUParticles3D"]]
+[perf-hitch] 5.3s idle 952.6ms dc=515 gpu=2.23 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]"], ["SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "SubViewport", "Node3D(combat_word.gd)", "Node3D(combat_word.gd)", "Node3D(skill_calligraphy.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "Node3D(skill_calligraphy.gd)", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "MeshInstance3D(trail_3d.gd)[trail.gdshader]", "GPUParticles3D", "GPUParticles3D", "GPUParticles3D", "GPUParticles3D"], ["Node3D()", "Node3D()", "SubViewport"]]
+[perf-hitch] 9.2s dr_e 68.1ms dc=630 gpu=2.46 new=[["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]"], ["MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]"], ["Node3D", "MeshInstance3D[space_wave.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[space_wave.gdshader]", "Node3D(dragon_breath.gd)", "MeshInstance3D[vfx_sprite.gdshader]", "MeshInstance3D[space_wave.gdshader]", "Node3D(combat_word.gd)", "SubViewport"]]

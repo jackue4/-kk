@@ -1,0 +1,58 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[tsb] 英雄 canghong（苍鸿），基数 8
+[tsb] 化龙果实走查：英雄技能 飞光 / 听风 / 裂空 / 落英；化龙=false 剩 0.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=HeroKit · 觉醒剩 0.0
+[tsb] 吃果实：true，招 dr_eat（化龙），化龙=true 剩 15.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；技能 飞光 / 听风 / 裂空 / 落英 → 龙息 / 龙爪 / 神龙摆尾 / 召龙；触屏字 ["息", "爪", "尾", "龙"]
+[tsb] 吃果实 PASS：化龙=true 剩 13.41 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0
+[shot] tsb_canghong_fruit_00
+[shot] tsb_canghong_fruit_01
+[shot] tsb_canghong_fruit_02
+[shot] tsb_canghong_fruit_03
+[shot] tsb_canghong_fruit_04
+[shot] tsb_canghong_fruit_05
+[shot] tsb_canghong_fruit_06
+[shot] tsb_canghong_fruit_07
+[shot] tsb_canghong_fruit_08
+[shot] tsb_canghong_fruit_09
+[shot] tsb_canghong_fruit_10
+[shot] tsb_canghong_fruit_11
+[shot] tsb_canghong_fruit_12
+[shot] tsb_canghong_fruit_13
+[shot] tsb_canghong_fruit_14
+[shot] tsb_canghong_fruit_15
+[shot] tsb_canghong_fruit_16
+[shot] tsb_canghong_fruit_17
+[shot] tsb_canghong_fruit_18
+[shot] tsb_canghong_fruit_19
+[shot] tsb_canghong_fruit_20
+[shot] tsb_canghong_fruit_21
+[tsb] fe「龙息」起手：招 dr_e，判定 0.25 秒，状态 龙息
+[tsb] fe 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] fe「龙息」：打掉 0.00 / 1.50 / 0.00 单位（左 / 中 / 右），用时 1.53 秒，冷却 5.5，霸体扛 0 下
+[shot] tsb_canghong_fe_0
+[shot] tsb_canghong_fe_1
+[shot] tsb_canghong_fe_2
+[shot] tsb_canghong_fe_3
+[shot] tsb_canghong_fe_4
+[shot] tsb_canghong_fe_5
+[shot] tsb_canghong_fe_6
+[shot] tsb_canghong_fe_7
+[tsb] fe 之后：化龙=true 剩 9.72 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 1 }
+[tsb] fq「神龙摆尾」起手：招 dr_q，判定 0.30 秒，状态 神龙摆尾
+[tsb] fq 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] fq「神龙摆尾」：打掉 1.00 / 1.00 / 1.00 单位（左 / 中 / 右），用时 1.32 秒，冷却 6.7，霸体扛 0 下
+[shot] tsb_canghong_fq_0
+[shot] tsb_canghong_fq_1
+[shot] tsb_canghong_fq_2
+[shot] tsb_canghong_fq_3
+[shot] tsb_canghong_fq_4
+[shot] tsb_canghong_fq_5
+[shot] tsb_canghong_fq_6
+[shot] tsb_canghong_fq_7
+[tsb] fq 之后：化龙=true 剩 8.70 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 1, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 9 }
+[tsb] fend PASS：吃 true（DUR 15.00，1 秒后 13.99）· 技能 飞光 / 听风 / 裂空 / 落英 → 龙息 / 龙爪 / 神龙摆尾 / 召龙 → 飞光 / 听风 / 裂空 / 落英 · 结束原因 time，换回英雄 kit true · 虚弱 1.48 秒：闪现 false（应失败），之后 true（应成功）· 冷却 35.0（能吃=false）· 英雄觉醒中（true）能吃=false 吃了=false · 觉醒完能吃=true
+[shot] tsb_canghong_fend_0
+[shot] tsb_canghong_fend_1
+[shot] tsb_canghong_fend_2
+[tsb] 结束

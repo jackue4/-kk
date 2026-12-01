@@ -1,0 +1,12 @@
+[["sleep", 5], ["shot", "01_hub"],
+ ["vclick", 660, 52, "R"], ["sleep", 0.5], ["shot", "02_loading"], ["sleep", 13], ["shot", "03_shen"],
+ ["vclick", -680, 590, "C"], ["sleep", 6], ["shot", "04_tian"],
+ ["vclick", -740, 736, "C"], ["sleep", 4.5], ["shot", "05_shen"],
+ ["vclick", -420, 380, "C"], ["sleep", 2.8], ["shot", "06_inspect"],
+ ["vclick", 384, 830, "R"], ["sleep", 3], ["shot", "07_grow"],
+ ["vclick", 62, 48, "L"], ["sleep", 6], ["shot", "08_back_book"],
+ ["vclick", 62, 48, "L"], ["sleep", 3], ["shot", "09_hub"],
+ ["vclick", 660, 52, "R"], ["sleep", 7], ["shot", "10_toc"],
+ ["vclick", 62, 48, "L"], ["sleep", 3],
+ ["vclick", 460, 52, "R"], ["sleep", 4], ["shot", "11_inherit"],
+ ["vclick", 62, 48, "L"], ["sleep", 2.5], ["shot", "12_hub"], ["sleep", 0.5]]

@@ -13,7 +13,16 @@ extends Control
 ##       佩戴 / 随身带上 / 服下（和主城底部一键服丹同一份逻辑：hall_pills.gd 的 eat_stack）/ 收进储物戒 / 卖出 / 取下 / 放回仓库 / 取回仓库
 ## 一进来 / 换一边 / 做完一件事都自动选中一件（右边不会空着）；一件都没有时右边那块收起来。
 ## 点空的法宝格 = 筛出法宝、点空的随身格 = 筛出丹药。穿戴 / 挪动时图标飞过去、人亮个相。
-## 自检用的接口：goto / set_filter / select / press_action / action_texts / detail_name / power_shown / list_key / foot_text / press_foot。故意不写 class_name。
+## 2026-11-30 上古传承（用户：「玩家获取的传承，应该在背包内可见，有个槽位方便玩家装卸」「传承是消耗的，用了一次后，会永久获得传承的能力，
+## 用了新的传承后，会替代之前的传承技能，养成新的传承」）：
+##   左：法宝列下面一枚圆形「本命」印槽（金边按品阶染色）= 现在的本命传承（图标 + Lv）；空着写淡淡的「传承」，点了筛出传承。
+##   中：筛选多一个「传承」（只在仓库；储物戒里没有传承，那颗按钮灰着）：手里有灵丹的（cnt > 0）每枚一格（×N），本命那枚哪怕 0 份也在（标「本命」）；
+##       「全部」里也列，排在普通物品后面（不占仓库格）。
+##   右：传承的品阶 / 类型 / 灵丹份数、熟练 Lv + 进度条、E Z Q R 四招（没解锁的灰着写「Lv N」，觉醒的标「觉」）；
+##       不是本命 →「吃下」（InheritStore.bind：花一份、替换旧本命前先确认，文案同图鉴）；是本命 →「养成」（开传承界面的养成页）。
+##       没有「卸下」：吃下去就是永久的能力，槽位只会被新吃的那枚替换。历练中整排灰掉（LOCK_EQUIP）。
+## 自检用的接口：goto / set_filter / select / select_inh / press_action / action_texts / detail_name / power_shown / list_key / foot_text / press_foot /
+## inh_slot_id / inh_grid_ids。故意不写 class_name。
 
 const MetaKit := preload("res://scripts/ex/meta_kit.gd")
 const HeroDoll := preload("res://scripts/ex/hero_doll.gd")
@@ -24,6 +33,9 @@ const HallPills := preload("res://scripts/hall_pills.gd")
 const Abode := preload("res://scripts/abode_ui.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")
+const Store := preload("res://scripts/inherit/inherit_store.gd")
+const Defs := preload("res://scripts/inherit/inherit_defs.gd")
+const INHERIT_UI := "res://scripts/inherit/inherit_ui.gd"
 
 const BAR_H := 96.0
 const MARGIN := 28.0
@@ -34,7 +46,9 @@ const COLS := 5
 const DETAIL_W := 352.0
 const CORNER := 54.0
 const POWER_H := 150.0
-const FILTERS := [["all", "全部"], ["gear", "法宝"], ["pill", "丹药"], ["break", "破境"], ["herb", "灵草"], ["mat", "灵材"], ["tool", "符箓"]]
+const FILTERS := [["all", "全部"], ["gear", "法宝"], ["pill", "丹药"], ["break", "破境"], ["herb", "灵草"], ["mat", "灵材"], ["tool", "符箓"], ["inh", "传承"]]
+const FILTER_SEP := 7.0
+const SEAL := 98.0               # 本命传承印槽的直径（和法宝格一样宽，摆在法宝列下面）
 ## 穿戴时人摆的姿势（combat_poses.gd 的 SEQ；没有的英雄只亮石台）
 const WEAR_POSE := {"canghong": ["ck_iai"], "yujian": ["f_point"]}
 
@@ -52,6 +66,9 @@ var _ring: TextureRect
 var _doll: HeroDoll
 var _slots := {}                 # "gear:0" / "carry:2" → Tile
 var _slot_box: Control
+var _seal: InhSeal               # 本命传承印槽
+var _inh_tiles := {}             # 格子里的传承：id → InhTile
+var _inh_ui: Control             # 从「养成」开出来的传承界面（盖在壳上面）
 var _pw_box: Control
 var _pw_cap: Label
 var _pw_num: Label
@@ -99,6 +116,11 @@ func _build_left() -> void:
 	_slot_box = Control.new()
 	_slot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_slot_box)
+	_seal = InhSeal.new()
+	_seal.size = Vector2(SEAL, SEAL)
+	_seal.custom_minimum_size = Vector2(SEAL, SEAL)
+	_seal.pressed.connect(_on_seal)
+	_slot_box.add_child(_seal)
 	# 境界 + 修为条 + 战力：一行字、一道细条、一行小字 + 一个大数，两边各一朵祥云
 	_pw_box = Control.new()
 	_pw_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -145,10 +167,12 @@ func _build_mid() -> void:
 	_tab_stash.pressed.connect(goto.bind("ring"))
 	_mid.add_child(_tab_stash)
 	_filter_row = HBoxContainer.new()
-	_filter_row.add_theme_constant_override("separation", 7)
+	_filter_row.add_theme_constant_override("separation", int(FILTER_SEP))
 	_mid.add_child(_filter_row)
+	var gw := float(COLS) * TILE.x + float(COLS - 1) * GAP
+	var fw := floorf((gw - FILTER_SEP * float(FILTERS.size() - 1)) / float(FILTERS.size()))      # 八颗正好排满格子那么宽
 	for f: Array in FILTERS:
-		var b := MetaKit.tab(str(f[1]), 78.0, 46.0, 21)
+		var b := MetaKit.tab(str(f[1]), fw, 46.0, 21)
 		b.pressed.connect(set_filter.bind(str(f[0])))
 		_filter_row.add_child(b)
 		_filter_btns[str(f[0])] = b
@@ -232,6 +256,8 @@ func layout(us: Vector2) -> void:
 			t.position = Vector2(0.0, 18.0 + float(idx) * (SLOT.y + 16.0))
 		else:
 			t.position = Vector2(col_r, float(idx) * (SLOT.y + 12.0))
+	# 本命传承印槽：法宝列下面（圆的，和方格子一眼分得开）
+	_seal.position = Vector2(0.0, 18.0 + float(Profile.GEAR_SLOTS) * (SLOT.y + 16.0) + 14.0)
 	var dl := SLOT.x - 16.0
 	var dw := lw - dl * 2.0
 	_doll.position = Vector2(lx + dl, BAR_H - 6.0)
@@ -393,6 +419,9 @@ func _rebuild_slots() -> void:
 		t.pressed.connect(_on_slot.bind(slot, idx))
 		_slot_box.add_child(t)
 		_slots["%s:%d" % [slot, idx]] = t
+	var bid := Store.bound_id_raw()
+	_seal.set_id(bid if Store.is_owned(bid) else "")
+	_seal.set_selected(str(_sel.get("src", "")) == "inh" and str(_sel.get("id", "")) == _seal.id and _seal.id != "")
 
 
 ## 境界 / 修为条、战力（变了就滚过去、冒出差值）和左上角那行字（局内锁着 / 修为到了瓶颈才写）
@@ -454,10 +483,14 @@ func _rebuild_grid(animate: bool) -> void:
 	_tab_stash.button_pressed = _list == "ring"
 	for k: String in _filter_btns:
 		(_filter_btns[k] as Button).button_pressed = k == _filter
+	# 储物戒里不放传承：那颗筛选灰着
+	(_filter_btns["inh"] as Button).disabled = _list != "stash"
+	(_filter_btns["inh"] as Button).modulate.a = 1.0 if _list == "stash" else 0.4
 	for c in _grid.get_children():
 		(c as CanvasItem).visible = false
 		c.queue_free()
 	_tiles.clear()
+	_inh_tiles.clear()
 	var items := _items()
 	var sel_src := str(_sel.get("src", ""))
 	# 仓库：一样的东西叠成一格（abode_ui._stacks，和老洞府一致）；储物戒一件一格
@@ -481,6 +514,16 @@ func _rebuild_grid(animate: bool) -> void:
 		t.pressed.connect(select.bind(_list, i))
 		_grid.add_child(t)
 		_tiles.append([i, t])
+	# 传承：仓库的「全部」/「传承」里列出来，排在普通物品后面（不占仓库格）
+	if _list == "stash" and (_filter == "all" or _filter == "inh"):
+		for id: String in inh_grid_ids():
+			var it2 := InhTile.new()
+			it2.setup(id, sel_src == "inh" and str(_sel.get("id", "")) == id)
+			it2.custom_minimum_size = TILE
+			it2.size = TILE
+			it2.pressed.connect(select_inh.bind(id))
+			_grid.add_child(it2)
+			_inh_tiles[id] = it2
 	# 空格子补到上限（看得出还有多少地方）；筛选时不补
 	if _filter == "all":
 		var left := (Profile.STASH_CAP - Profile.stash_slots()) if _list == "stash" else (Profile.ring_cap() - Items.slots_used(Profile.ring()))
@@ -504,6 +547,11 @@ func _rebuild_grid(animate: bool) -> void:
 		var i0 := int((_tiles[0] as Array)[0])
 		_sel = {"src": _list, "i": i0, "key": Abode._stack_key(items[i0]) if _list == "stash" else ""}
 		((_tiles[0] as Array)[1] as MetaKit.Tile).set_selected(true)
+	elif _sel.is_empty() and not _inh_tiles.is_empty():
+		var id0 := str(_inh_tiles.keys()[0])
+		_sel = {"src": "inh", "id": id0}
+		(_inh_tiles[id0] as InhTile).set_selected(true)
+		_seal.set_selected(_seal.id == id0)
 	if animate:
 		_cascade(0.0)
 
@@ -525,6 +573,9 @@ func _clear(box: Node) -> void:
 func _rebuild_detail() -> void:
 	_clear(_d_box)
 	_clear(_acts)
+	if str(_sel.get("src", "")) == "inh":
+		_inh_detail()
+		return
 	var it := _sel_item()
 	var w := DETAIL_W - 40.0
 	var has := not it.is_empty()
@@ -630,10 +681,262 @@ func _rebuild_detail() -> void:
 			_act("卖出这一摞　%s" % NumFmt.fmt(float(val * n)), "ghost", _do_sell.bind(i, -1))
 
 
-func _act(text: String, kind: String, fn: Callable) -> void:
+func _act(text: String, kind: String, fn: Callable) -> Button:
 	var b := MetaKit.button(text, DETAIL_W - 40.0, 58.0, kind, 24)
 	b.pressed.connect(fn)
 	_acts.add_child(b)
+	return b
+
+
+func _act_off(text: String) -> void:
+	var b := _act(text, "ghost", func() -> void: pass)
+	b.disabled = true
+	b.modulate.a = 0.55
+
+
+# ====================================================================
+# 上古传承
+# ====================================================================
+
+## 格子里列哪几枚：手里有灵丹的（cnt > 0）+ 本命那枚（0 份也列）。本命排第一，其余品阶高的在前、同阶按名录顺序
+func inh_grid_ids() -> Array:
+	var bid := Store.bound_id_raw()
+	var out: Array = []
+	for id: String in Store.owned_ids():
+		if Store.cnt(id) > 0 or id == bid:
+			out.append(id)
+	out.sort_custom(func(a: String, b: String) -> bool:
+		if (a == bid) != (b == bid):
+			return a == bid
+		if Defs.tier_of(a) != Defs.tier_of(b):
+			return Defs.tier_of(a) > Defs.tier_of(b)
+		return Defs.index_of(a) < Defs.index_of(b))
+	return out
+
+
+## 右边：一枚传承的说明 + 吃下 / 养成
+func _inh_detail() -> void:
+	var id := str(_sel.get("id", ""))
+	var has := Defs.has(id) and Store.is_owned(id)
+	_detail.visible = has
+	for i in 4:
+		(get_node("Corner%d" % i) as CanvasItem).visible = has
+	if not has:
+		_sel = {}
+		return
+	var w := DETAIL_W - 40.0
+	var t := Defs.tier_of(id)
+	var tc := Defs.tier_col(t)
+	var bound := Store.is_bound(id)
+	var playable := Defs.playable(id)
+	# 大图标：一团品阶色的光 + 图标；本命的右上角一枚朱砂小印
+	var top := Control.new()
+	top.custom_minimum_size = Vector2(w, 116.0)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_d_box.add_child(top)
+	var glow := TextureRect.new()
+	glow.texture = MetaKit.grad_glow()
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.size = Vector2(200, 200)
+	glow.position = Vector2((w - 200.0) * 0.5, -42.0)
+	glow.modulate = Color(tc, 0.5)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(glow)
+	var ic := TextureRect.new()
+	ic.texture = Defs.tex(id)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.size = Vector2(112, 112)
+	ic.position = Vector2((w - 112.0) * 0.5, 2.0)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(ic)
+	MetaKit.pop(ic, 1.25)
+	if bound:
+		var tg := MetaKit.tag("本命", MetaKit.CINNABAR.lightened(0.15), 19)
+		tg.position = Vector2(w * 0.5 + 44.0, 4.0)
+		top.add_child(tg)
+	var nm := MetaKit.label(Defs.name_of(id), 34, tc.lerp(Color.WHITE, 0.25), true)
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.clip_text = true
+	nm.custom_minimum_size = Vector2(w, 0)
+	_d_box.add_child(nm)
+	var tags := HBoxContainer.new()
+	tags.alignment = BoxContainer.ALIGNMENT_CENTER
+	tags.add_theme_constant_override("separation", 8)
+	tags.add_child(MetaKit.tag(Defs.tier_name(t), tc))
+	tags.add_child(MetaKit.tag(Defs.type_name(Defs.type_of(id)), MetaKit.TEXT_DIM))
+	var n := Store.cnt(id)
+	tags.add_child(MetaKit.tag("永久" if Store.perm(id) else "灵丹 ×%d" % n, MetaKit.GOLD if n > 0 or Store.perm(id) else MetaKit.TEXT_FAINT))
+	_d_box.add_child(tags)
+	_d_box.add_child(MetaKit.divider(w))
+	# 熟练：Lv + 一道进度条
+	var lv := Store.lv(id)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ll := MetaKit.label("Lv %d" % lv, 24, MetaKit.GOLD.lightened(0.2))
+	ll.custom_minimum_size = Vector2(66, 0)
+	row.add_child(ll)
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(0, 30)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var k := Store.lv_frac(id)
+	bar.draw.connect(func() -> void:
+		var r := Rect2(Vector2(0.0, bar.size.y * 0.5 - 5.0), Vector2(bar.size.x, 10.0))
+		bar.draw_style_box(MetaKit.box(Color(0.07, 0.065, 0.08, 0.85), Color(MetaKit.GOLD, 0.45), 1.0, 5.0), r)
+		var bw := (r.size.x - 4.0) * k
+		if bw > 2.0:
+			bar.draw_style_box(MetaKit.box(tc.lerp(MetaKit.JADE, 0.35), Color(0, 0, 0, 0), 0.0, 3.0), Rect2(r.position + Vector2(2.0, 2.0), Vector2(bw, r.size.y - 4.0))))
+	row.add_child(bar)
+	_d_box.add_child(row)
+	# 四招：E Z Q R（未开放的传承不列，下面按钮写「传承未启」）
+	if playable:
+		for i in 4:
+			_d_box.add_child(_skill_row(id, i, w))
+	MetaKit.fade_in(_d_box, 0.0, 0.16)
+	# 能做的事
+	if Profile.in_raid():
+		_d_box.add_child(MetaKit.para(Store.LOCK_EQUIP, 20, w, MetaKit.BAD))
+		_act_off("养成" if bound else "吃下")
+		return
+	if bound:
+		_act("养成", "primary", _open_grow.bind(id))
+		return
+	if not playable:
+		_act_off("传承未启")
+		return
+	if not Store.can_use(id):
+		_d_box.add_child(MetaKit.para(Defs.NO_COPY_HINT, 20, w, MetaKit.BAD))
+		_act_off("吃下")
+		return
+	_act("吃下", "primary", _do_bind.bind(id))
+
+
+## 一招一行：键字小方块 + 招名（觉醒了用觉醒名）+ 右边「觉」或「Lv N」（没解锁的整行灰着）
+func _skill_row(id: String, i: int, w: float) -> Control:
+	var sr: Dictionary = Defs.skill_row(id, i)
+	var open := Store.skill_unlocked(id, i)
+	var awake := Store.skill_awakened(id, i)
+	var tc := Defs.tier_col(Defs.tier_of(id))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.custom_minimum_size = Vector2(w, 34)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var key := PanelContainer.new()
+	var ks := MetaKit.box(Color(tc, 0.16) if open else Color(0.1, 0.095, 0.11, 0.6), Color(tc, 0.75) if open else Color(MetaKit.TEXT, 0.15), 1.5, 6.0).duplicate() as StyleBoxFlat
+	ks.content_margin_left = 0.0
+	ks.content_margin_right = 0.0
+	key.add_theme_stylebox_override("panel", ks)
+	key.custom_minimum_size = Vector2(32, 32)
+	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var kl := MetaKit.label(str(sr["key"]), 20, tc.lerp(Color.WHITE, 0.35) if open else MetaKit.TEXT_FAINT)
+	kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	key.add_child(kl)
+	row.add_child(key)
+	var nm := str(sr["awake_name"]) if awake and str(sr["awake_name"]) != "" else str(sr["name"])
+	var nl := MetaKit.label(nm, 22, (MetaKit.GOLD.lightened(0.25) if awake else MetaKit.TEXT) if open else MetaKit.TEXT_FAINT)
+	nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nl.clip_text = true
+	nl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(nl)
+	if not open:
+		var ul := MetaKit.label("Lv %d" % int(sr["unlock"]), 19, MetaKit.TEXT_FAINT)
+		ul.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(ul)
+	elif awake:
+		row.add_child(MetaKit.tag("觉", MetaKit.GOLD, 17))
+	return row
+
+
+## 选中一枚传承（格子 / 印槽点的都走这里）
+func select_inh(id: String) -> void:
+	_sel = {"src": "inh", "id": id}
+	shell.call("click")
+	_sync_selected()
+	_rebuild_detail()
+
+
+## 点本命印槽：有本命 = 选中它；空的 = 仓库里筛出传承（一枚灵丹都没有就提示一句）
+func _on_seal() -> void:
+	if _seal.id != "":
+		if _list != "stash" or not _inh_tiles.has(_seal.id):
+			_list = "stash"
+			_filter = "inh"
+			_sel = {"src": "inh", "id": _seal.id}
+			_rebuild_grid(true)
+			if _us.x > 0.0:
+				layout(_us)
+		select_inh(_seal.id)
+		MetaKit.pop(_seal, 1.1)
+		return
+	if inh_grid_ids().is_empty():
+		shell.call("toast", "还没有传承灵丹")
+		return
+	_list = "stash"
+	_sel = {}
+	_filter = "inh"
+	shell.call("click", 1.2)
+	_rebuild_grid(true)
+	_rebuild_detail()
+	if _us.x > 0.0:
+		layout(_us)
+	MetaKit.pop(_seal, 1.15)
+
+
+## 吃下：花一份灵丹绑成本命（InheritStore.bind）；要替换别的本命时先问（文案同图鉴）
+func _do_bind(id: String, force := false) -> void:
+	var from: Control = _inh_tiles.get(id)
+	var p0 := _center(from) if from != null else _center(_detail)
+	var err := Store.bind(id, force)
+	if err != "":
+		if Store.last_replace and not force:
+			var old := Store.bound_id_raw()
+			var cost := Store.bind_cost(id)
+			shell.call("confirm", "%s「%s」\n吃下「%s」%s\n要换回「%s」得再花它一份灵丹" % [Defs.BIND_HINT, Defs.name_of(old), Defs.name_of(id),
+					("（永久传承，不花灵丹）" if cost == 0 else "花一份灵丹（剩 ×%d）" % (Store.cnt(id) - cost)), Defs.name_of(old)], "吃下替换",
+					_do_bind.bind(id, true))
+			return
+		_fail(err)
+		return
+	_sel = {"src": "inh", "id": id}
+	refresh()
+	_doll.flourish(WEAR_POSE.get(Profile.hero(), []))
+	shell.call("sfx", "awaken", -8.0, 1.15)
+	var to := _seal
+	shell.call("fly", Defs.tex(id), p0, _center(to), func() -> void:
+		if is_instance_valid(to):
+			MetaKit.pop(to, 1.2)
+			to.flash())
+	shell.call("ok", "本命传承：%s" % Defs.name_of(id))
+
+
+## 养成：开传承界面的养成页（盖在壳上面，壳先藏起来；关掉回来刷新——熟练 / 觉醒可能变了）
+func _open_grow(id: String) -> void:
+	if is_instance_valid(_inh_ui) or not ResourceLoader.exists(INHERIT_UI):
+		return
+	var host := shell.get_parent()
+	if host == null:
+		return
+	shell.call("click", 1.1)
+	var ui: Control = (load(INHERIT_UI) as GDScript).call("open", host, false, "grow", id)
+	if ui == null:
+		return
+	_inh_ui = ui
+	shell.visible = false
+	shell.set_process_unhandled_input(false)
+	shell.tree_exiting.connect(ui.queue_free)
+	ui.connect("closed", func() -> void:
+		if not is_instance_valid(shell):
+			return
+		_inh_ui = null
+		shell.visible = true
+		shell.set_process_unhandled_input(true)
+		shell.modulate.a = 0.0
+		MetaKit.tween(shell).tween_property(shell, "modulate:a", 1.0, 0.18)
+		if is_inside_tree():
+			refresh())
 
 
 # ====================================================================
@@ -649,6 +952,8 @@ func goto(which: String) -> void:
 		return
 	_list = which
 	_sel = {}
+	if _list == "ring" and _filter == "inh":      # 储物戒里没有传承
+		_filter = "all"
 	_sync_selected()
 	shell.call("click", 1.1)
 	_rebuild_grid(true)
@@ -660,12 +965,16 @@ func goto(which: String) -> void:
 
 func set_filter(f: String) -> void:
 	_filter = f
+	if f == "inh":
+		_list = "stash"
 	_sel = {}
 	_sync_selected()
 	shell.call("click", 1.2)
 	_rebuild_grid(true)
 	_rebuild_detail()
 	_scroll.scroll_vertical = 0
+	if _us.x > 0.0:
+		layout(_us)
 
 
 ## 选中一件。src：stash / ring / gear / carry（第三个参数留着兼容老调用，不用）
@@ -688,6 +997,10 @@ func _sync_selected() -> void:
 	for k: String in _slots:
 		var parts := k.split(":")
 		(_slots[k] as MetaKit.Tile).set_selected(src == parts[0] and int(_sel.get("i", -1)) == int(parts[1]))
+	var sid := str(_sel.get("id", "")) if src == "inh" else ""
+	for id: String in _inh_tiles:
+		(_inh_tiles[id] as InhTile).set_selected(id == sid)
+	_seal.set_selected(sid != "" and sid == _seal.id)
 
 
 ## 点左右两列：有东西 = 选中它；空的 = 仓库里筛出能放进这一格的（法宝 / 丹药）
@@ -874,7 +1187,14 @@ func action_texts() -> Array:
 
 
 func detail_name() -> String:
+	if str(_sel.get("src", "")) == "inh":
+		return Defs.name_of(str(_sel.get("id", ""))) if _detail.visible else ""
 	return str(_sel_item().get("name", ""))
+
+
+## 本命印槽里现在是哪一枚（"" = 空）
+func inh_slot_id() -> String:
+	return _seal.id
 
 
 func list_key() -> String:
@@ -896,3 +1216,179 @@ func press_foot() -> bool:
 		return false
 	_grow.pressed.emit()
 	return true
+
+
+# ====================================================================
+# 传承的格子 / 本命印槽（自己画）
+# ====================================================================
+
+## 两种传承按钮共用：去掉默认底框、按下缩一点（照 MetaKit.Tile）
+class InhBtn:
+	extends Button
+
+	func _init() -> void:
+		focus_mode = Control.FOCUS_NONE
+		for k: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+			add_theme_stylebox_override(k, StyleBoxEmpty.new())
+
+	func _ready() -> void:
+		button_down.connect(func() -> void:
+			pivot_offset = size * 0.5
+			create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).tween_property(self, "scale", Vector2(0.93, 0.93), 0.05))
+		button_up.connect(func() -> void:
+			pivot_offset = size * 0.5
+			create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).tween_property(self, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
+
+
+## 仓库格子里的一枚传承：样子照物品格（深色石片 + 品阶色），右上「×N」，本命的左上一枚朱砂「本命」
+class InhTile:
+	extends InhBtn
+	var id := ""
+	var selected := false
+	var bound := false
+	var n := 0
+	var tex: Texture2D           # 自己拿着（_draw 里现 load 的图画完就被放掉，画出来是白块）
+
+	func setup(the_id: String, sel: bool) -> void:
+		id = the_id
+		selected = sel
+		bound = Store.is_bound(id)
+		n = Store.cnt(id)
+		tex = Defs.tex(id)
+
+	func set_selected(v: bool) -> void:
+		if v != selected:
+			selected = v
+			queue_redraw()
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		var mode := get_draw_mode()
+		var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
+		var t := Defs.tier_of(id)
+		var tc := Defs.tier_col(t)
+		var f := MetaKit.font()
+		draw_style_box(MetaKit.box(Color(0.14, 0.135, 0.15, 0.95), Color(0, 0, 0, 0), 0.0, 12.0), r)
+		draw_texture_rect(MetaKit.grad_up(), r.grow(-2.0), false, Color(tc, 0.26 + 0.06 * float(t)))
+		var name_h := 30.0
+		var room := size.y - name_h - 14.0
+		var ic_s := clampf(minf(size.x - 26.0, room), 24.0, 112.0)
+		if tex != null:
+			draw_texture_rect(tex, Rect2((size.x - ic_s) * 0.5, 8.0 + (room - ic_s) * 0.5, ic_s, ic_s), false)
+		var fs := 21
+		var nm := Defs.name_of(id)
+		var ts := f.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		while ts.x > size.x - 10.0 and nm.length() > 2:
+			nm = nm.left(nm.length() - 1)
+			ts = f.get_string_size(nm + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		if nm != Defs.name_of(id):
+			nm += "…"
+		var ny := size.y - name_h - 3.0
+		draw_string(f, Vector2((size.x - ts.x) * 0.5, ny + name_h * 0.5 + f.get_ascent(fs) - f.get_height(fs) * 0.5), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
+				tc.lerp(Color.WHITE, 0.25))
+		# 右上：份数（本命 0 份时不写）
+		if n > 0:
+			var cn := "×%d" % n
+			var cts := f.get_string_size(cn, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
+			var cp := Vector2(size.x - cts.x - 8.0, 6.0 + f.get_ascent(18))
+			draw_string_outline(f, cp, cn, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, Color(0.05, 0.045, 0.05, 0.85))
+			draw_string(f, cp, cn, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, MetaKit.TEXT)
+		# 左上：本命小印
+		if bound:
+			var bt := "本命"
+			var bs := f.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
+			var br := Rect2(5.0, 5.0, bs.x + 10.0, 22.0)
+			draw_style_box(MetaKit.box(Color(MetaKit.CINNABAR, 0.92), Color(0, 0, 0, 0), 0.0, 4.0), br)
+			draw_string(f, Vector2(br.position.x + 5.0, br.position.y + br.size.y * 0.5 + f.get_ascent(16) - f.get_height(16) * 0.5), bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16,
+					Color(1.0, 0.96, 0.9))
+		if selected:
+			draw_style_box(MetaKit.box(Color(0, 0, 0, 0), Color(1.0, 0.9, 0.62), 3.0, 12.0), r)
+			draw_style_box(MetaKit.box(Color(0, 0, 0, 0), Color(1.0, 0.9, 0.62, 0.28), 2.0, 15.0), r.grow(4.0))
+		else:
+			draw_style_box(MetaKit.box(Color(0, 0, 0, 0), Color(tc, 1.0 if hot else 0.55 + 0.08 * float(t)), 2.0 if t >= 3 else 1.5, 12.0), r)
+
+
+## 本命传承印槽：圆的，金边按品阶染色，正中图标，底下一枚「Lv N」小牌，右上「本命」；空着 = 淡淡的「传承」
+class InhSeal:
+	extends InhBtn
+	var id := ""
+	var selected := false
+	var _t := 0.0
+	var _fl := 0.0               # 刚吃下：一圈光往外散
+	var tex: Texture2D           # 自己拿着（同 InhTile）
+
+	func set_id(v: String) -> void:
+		id = v
+		tex = Defs.tex(id) if id != "" else null
+		queue_redraw()
+
+	func set_selected(v: bool) -> void:
+		if v != selected:
+			selected = v
+			queue_redraw()
+
+	func flash() -> void:
+		_fl = 1.0
+
+	func _process(dt: float) -> void:
+		_t += dt
+		_fl = maxf(_fl - dt * 1.6, 0.0)
+		if id != "" or _fl > 0.0:
+			queue_redraw()
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var rr := minf(size.x, size.y) * 0.5 - 3.0
+		var mode := get_draw_mode()
+		var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
+		var f := MetaKit.font()
+		if id == "":
+			draw_circle(c, rr, Color(0.1, 0.095, 0.11, 0.42), true, -1.0, true)
+			# 虚线圈
+			var seg := 24
+			for i in seg:
+				if i % 2 == 0:
+					var a0 := TAU * float(i) / float(seg)
+					draw_arc(c, rr, a0, a0 + TAU / float(seg), 4, Color(MetaKit.GOLD, 0.45 if hot or selected else 0.28), 1.5, true)
+			var bf := MetaKit.brush()
+			var es := "传承"
+			var fs0 := 24
+			var ts0 := bf.get_string_size(es, HORIZONTAL_ALIGNMENT_LEFT, -1, fs0)
+			draw_string(bf, Vector2(c.x - ts0.x * 0.5, c.y + bf.get_ascent(fs0) - bf.get_height(fs0) * 0.5), es, HORIZONTAL_ALIGNMENT_LEFT, -1, fs0,
+					Color(0.95, 0.92, 0.85, 0.34 if hot else 0.22))
+			return
+		var tc := Defs.tier_col(Defs.tier_of(id))
+		var rim := MetaKit.GOLD.lerp(tc, 0.45)
+		# 底：一圈品阶色的晕 + 深色圆盘 + 品阶色淡淡一层
+		draw_circle(c, rr + 6.0, Color(tc, 0.1 + (0.08 if hot else 0.0)), true, -1.0, true)
+		draw_circle(c, rr, Color(0.07, 0.065, 0.08, 0.92), true, -1.0, true)
+		draw_circle(c, rr - 3.0, Color(tc, 0.16), true, -1.0, true)
+		if tex != null:
+			var s := rr * 1.42
+			draw_texture_rect(tex, Rect2(c - Vector2(s, s) * 0.5 - Vector2(0.0, 3.0), Vector2(s, s)), false)
+		# 金边（双线）+ 四颗慢慢转的小菱
+		draw_arc(c, rr, 0.0, TAU, 64, rim, 3.0, true)
+		draw_arc(c, rr - 6.0, 0.0, TAU, 64, Color(rim, 0.35), 1.0, true)
+		for i in 4:
+			var a := _t * 0.35 + TAU * float(i) / 4.0
+			var p := c + Vector2(cos(a), sin(a)) * rr
+			var d := 4.5
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), rim.lightened(0.3))
+		if selected:
+			draw_arc(c, rr + 5.0, 0.0, TAU, 64, Color(1.0, 0.9, 0.62), 2.5, true)
+		if _fl > 0.0:
+			draw_arc(c, rr + 4.0 + (1.0 - _fl) * 26.0, 0.0, TAU, 64, Color(tc.lerp(Color.WHITE, 0.4), _fl), 3.0 * _fl + 1.0, true)
+		# 底下：Lv N
+		var lt := "Lv %d" % Store.lv(id)
+		var ls := f.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
+		var lr := Rect2(c.x - ls.x * 0.5 - 8.0, size.y - 16.0, ls.x + 16.0, 22.0)
+		draw_style_box(MetaKit.box(Color(0.06, 0.055, 0.065, 0.95), Color(rim, 0.9), 1.5, 11.0), lr)
+		draw_string(f, Vector2(lr.position.x + 8.0, lr.position.y + lr.size.y * 0.5 + f.get_ascent(17) - f.get_height(17) * 0.5), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17,
+				MetaKit.GOLD.lightened(0.3))
+		# 右上：本命
+		var bt := "本命"
+		var bs := f.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
+		var br := Rect2(size.x - bs.x - 4.0, -6.0, bs.x + 10.0, 22.0)
+		draw_style_box(MetaKit.box(Color(MetaKit.CINNABAR, 0.95), Color(0, 0, 0, 0), 0.0, 4.0), br)
+		draw_string(f, Vector2(br.position.x + 5.0, br.position.y + br.size.y * 0.5 + f.get_ascent(16) - f.get_height(16) * 0.5), bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16,
+				Color(1.0, 0.96, 0.9))

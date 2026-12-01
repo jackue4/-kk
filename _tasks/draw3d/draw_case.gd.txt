@@ -1,0 +1,315 @@
+func _draw_case(p: String) -> void:
+	await open_ui("draw", "hualong")
+	await wait(1.4)
+	var pg: Control = ui.get("page")
+	var stg: Object = pg.get("_scene")
+	check("启灵页开出来（%s）：3D 星界" % p, str(ui.call("tab_key")) == "draw" and str(pg.call("state")) == "idle" and stg != null and stg.has_method("cam_shot"))
+	await shot(p)
+	if p == "drawidle":
+		pg.call("_tap_slot", "shougu")
+		await wait(1.4)
+		check("点兽骨槽 = 放一抽", (pg.call("placed") as Array)[0] == 1)
+		check("放一抽 = 天上落下一团兽骨 + 一团灵晶，绕着主角转", int(pg.call("desk_items", "shougu")) == 1 and int(pg.call("desk_items", "lingjing")) == 1,
+				"兽骨 %d 灵晶 %d" % [int(pg.call("desk_items", "shougu")), int(pg.call("desk_items", "lingjing"))])
+		await shot(p)
+		pg.call("_tap_slot", "guhun")
+		await wait(1.4)
+		check("点古魂槽 = 加持一个", (pg.call("placed") as Array)[1] == 1)
+		check("古魂也落下来了", int(pg.call("desk_items", "guhun")) == 1)
+		await shot(p)
+		pg.call("fill")
+		await film(p, 8.0, func() -> bool: return int(pg.call("desk_falling")) == 0 and int(pg.call("desk_items")) > 0, 0.15, 0.6)
+		var mx := Store.draw_max()
+		check("一键放入 = 放满能凑的抽数 + 古魂", (pg.call("placed") as Array)[0] == mx and (pg.call("placed") as Array)[1] == mini(Store.mat("guhun"), mx), str(pg.call("placed")))
+		var cap := 9 if bool(pg.get("_lite")) else 12
+		check("一键放入：供品都落定、绕着主角转", int(pg.call("desk_items", "shougu")) == mini(mx, cap) and int(pg.call("desk_falling")) == 0,
+				"兽骨 %d（要 %d）还在落 %d" % [int(pg.call("desk_items", "shougu")), mini(mx, cap), int(pg.call("desk_falling"))])
+		pg.call("_open_odds")
+		await wait(0.5)
+		await shot(p)
+		check("概率公示弹出来", is_instance_valid(pg.get("_pop")))
+		(pg.get("_pop") as Control).queue_free()
+		await wait(0.2)
+		pg.call("fill")
+		await wait(0.9)
+		check("再点一键放入 = 清空", (pg.call("placed") as Array)[0] == 0)
+		check("清空 = 供品都散了", int(pg.call("desk_items")) == 0, "还剩 %d" % int(pg.call("desk_items")))
+		await shot(p)
+		return
+	if p == "drawfuse":
+		pg.call("fill")
+		await film(p, 9.0, func() -> bool: return int(pg.call("desk_falling")) == 0 and int(pg.call("desk_items")) > 0, 0.1, 0.4)
+		var vi := int(pg.call("desk_items"))
+		check("drawfuse：供品都落定了", vi > 0 and int(pg.call("desk_falling")) == 0, "%d 团" % vi)
+		var seen := {"charge": 0.0, "beam": 0.0, "omen": 0.0}
+		pg.call("go")
+		await film(p, 14.0, func() -> bool:
+			seen["charge"] = maxf(float(seen["charge"]), float(stg.get("charge_k")))
+			seen["beam"] = maxf(float(seen["beam"]), float(stg.get("beam_k")))
+			seen["omen"] = maxf(float(seen["omen"]), float((stg.get("_sk") as Dictionary)["omen_k"]))
+			return str(pg.get("_phase")) == "reel", 0.08, 0.6)
+		check("drawfuse：祭献演完（供品卷进光柱、光柱冲天）、天上起了异象才降世", float(seen["charge"]) >= 0.99 and float(seen["beam"]) >= 0.99 and float(seen["omen"]) > 0.3, str(seen))
+		check("drawfuse：演出时顶栏已藏起来", float(pg.call("bar_alpha")) <= 0.05, "%.2f" % float(pg.call("bar_alpha")))
+		pg.call("skip_all")
+		await film(p, 20.0, func() -> bool: return str(pg.call("state")) == "result", 0.2, 1.0)
+		check("drawfuse：直接看结果", str(pg.call("state")) == "result")
+		pg.call("back_to_altar")
+		await wait(1.4)
+		check("drawfuse：回到待机，供品、卡都收了，星界还在", int(pg.call("desk_items")) == 0 and int(stg.call("card_count")) == 0 and (stg as Control).modulate.a > 0.9)
+		await shot(p)
+		return
+	if p == "drawlock":
+		Profile.data()["live"] = {}
+		pg.call("refresh")
+		await wait(0.3)
+		var lj := Store.mat("lingjing")
+		pg.call("go")
+		await wait(0.6)
+		await shot(p)
+		check("历练中不能启灵（材料没动、还在待机）", Store.mat("lingjing") == lj and str(pg.call("state")) == "idle")
+		Profile.data().erase("live")
+		pg.call("refresh")
+		return
+	var single := p == "draw1" or p.begins_with("draw1t") or p == "draw1aw" or p == "draw1sp" or p == "draw1ff" or p == "drawesc" or p == "draw1b" or p == "draw1g"
+	var sd := 3
+	if p == "draw1":
+		Store.data()["draws"] = 9
+		(Store.data()["pity"] as Dictionary)["since_top"] = Defs.PITY_TOP - 1
+	elif p.begins_with("draw1t"):
+		sd = _seed_for_tier(int(p.substr(6)))
+	elif p == "draw1aw":
+		sd = _seed_for_tier(4, "hualong")       # 已有化龙 → 觉醒下一个
+	elif p == "draw1sp":
+		sd = _seed_for_tier(1, "lihuo_hulu")    # 离火葫芦已觉醒 4/4 → +1 份
+	elif p == "draw1b":
+		sd = _seed_for_tier(2)
+	elif p == "draw1g":
+		sd = _seed_for_tier(4)
+	if single:
+		pg.call("_tap_slot", "shougu")
+		if p == "draw1b":
+			await wait(0.5)
+			pg.call("_tap_slot", "guhun")
+	else:
+		pg.call("fill")
+	await wait(1.6)
+	if not single:
+		sd = _seed_ten(int((pg.call("placed") as Array)[1]), "t" if p == "draw10t" else ("gg" if p == "draw10g" else ""))
+	say("%s 种子 %d" % [p, sd])
+	await shot(p)
+	var lj0 := Store.mat("lingjing")
+	var n := int((pg.call("placed") as Array)[0])
+	Store.seed_rng(sd)
+	pg.call("go")
+	var skipped := [false]
+	var t_go := Time.get_ticks_msec()
+	var t_res := [0]
+	var ten := p.begins_with("draw10")
+	var us0: Vector2 = pg.get("_us")
+	var mon := {"bar": 0.0, "n": 0, "ft_max": 0.0, "ft_sum": 0.0, "dc_max": 0, "phases": {}, "omen": 0.0, "linger": 0, "god_cam": false, "shatter": 0.0, "waves": 0}
+	var probe := func() -> void:
+		if str(pg.call("state")) != "busy":
+			return
+		var ph := str(pg.get("_phase"))
+		(mon["phases"] as Dictionary)[ph] = true
+		var ft := float(Performance.get_monitor(Performance.TIME_PROCESS)) * 1000.0
+		mon["n"] = int(mon["n"]) + 1
+		mon["ft_max"] = maxf(float(mon["ft_max"]), ft)
+		mon["ft_sum"] = float(mon["ft_sum"]) + ft
+		mon["dc_max"] = maxi(int(mon["dc_max"]), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+		mon["omen"] = maxf(float(mon["omen"]), float((stg.get("_sk") as Dictionary)["omen_k"]))
+		mon["shatter"] = maxf(float(mon["shatter"]), float(stg.get("_shatter")))
+		mon["waves"] = maxi(int(mon["waves"]), (stg.get("_waves") as Array).size())
+		if ph == "reel" or ph == "flip":
+			mon["bar"] = maxf(float(mon["bar"]), float(pg.call("bar_alpha")))
+		if str(stg.get("_shot")) == "god":
+			mon["god_cam"] = true
+	process_frame.connect(probe)
+	await film(p, 70.0, func() -> bool:
+		if p == "draw10s" and not skipped[0] and bool(pg.get("_flipping")) and (pg.get("_done") as Dictionary).size() >= 2:
+			skipped[0] = true
+			pg.call("tap_skip")
+		# 点两下 = 直接看结果（卡落下来以后点）；drawesc = 卡还在变形态时按 Esc（应当直接看结果、页不关）
+		if (p == "draw1ff" or p == "draw10ff") and not skipped[0] and str(pg.get("_phase")) == "reel":
+			skipped[0] = true
+			pg.call("tap_skip")
+			pg.call("tap_skip")
+		if p == "drawesc" and not skipped[0] and str(pg.get("_phase")) == "reel":
+			skipped[0] = true
+			var ev := InputEventAction.new()
+			ev.action = "ui_cancel"
+			ev.pressed = true
+			Input.parse_input_event(ev)
+		if t_res[0] == 0 and str(pg.call("state")) == "result":
+			t_res[0] = Time.get_ticks_msec()
+		return str(pg.call("state")) == "result", 0.12, 2.4)
+	process_frame.disconnect(probe)
+	var nfr := maxi(int(mon["n"]), 1)
+	say("%s 整段演出 %.1f 秒（截图拖慢）：%d 帧，处理时间 平均 %.2f / 最大 %.2f 毫秒，一帧最多画 %d 次（中大奖 %d 次，各段 %s）" % [p, float(t_res[0] - t_go) * 0.001, int(mon["n"]),
+			float(mon["ft_sum"]) / float(nfr), float(mon["ft_max"]), int(mon["dc_max"]), int(pg.call("jackpots")), str((mon["phases"] as Dictionary).keys())])
+	check("%s：演出时顶栏（返回 + 材料 / 碎片数）整条藏起来" % p, float(mon["bar"]) <= 0.05 and int(mon["n"]) > 0, "顶栏最亮 %.2f（%d 帧）" % [float(mon["bar"]), int(mon["n"])])
+	var jp: Object = pg.get("_jp")
+	check("%s：中大奖里没有跑马灯 / 金钱雨（用户否了）" % p, jp != null and not jp.has_method("marquee") and not jp.has_method("coins") and jp.get("_coins") == null)
+	var quick := p == "draw1ff" or p == "draw10ff" or p == "drawesc"
+	if not quick:
+		var phs: Dictionary = mon["phases"]
+		check("%s：祭献 → 异象 → 降世 → 定 四段都演了，天上起过异象" % p, phs.has("charge") and phs.has("omen") and phs.has("reel") and phs.has("flip") and float(mon["omen"]) > 0.5,
+				"%s，异象最大 %.2f" % [str(phs.keys()), float(mon["omen"])])
+		check("%s：%d 张卡都从天上落下来、悬着变过形态" % [p, n], int(pg.call("reel_count")) == n, "同时最多 %d 张" % int(pg.call("reel_count")))
+	if p == "drawesc":
+		check("演出里按 Esc：页没关、直接到结果", is_instance_valid(ui) and not ui.is_queued_for_deletion() and str(pg.call("state")) == "result")
+	if quick:
+		say("%s：从启灵到结果 %.1f 秒（截图拖慢）" % [p, float(t_res[0] - t_go) * 0.001])
+	var res: Array = pg.get("_results")
+	check("%s 演完到结果" % p, str(pg.call("state")) == "result" and res.size() == n, "state %s，%d 张" % [pg.call("state"), res.size()])
+	check("%s 材料扣了" % p, Store.mat("lingjing") == lj0 - int(Defs.DRAW_COST["lingjing"]) * n, "灵晶 %d → %d" % [lj0, Store.mat("lingjing")])
+	var desc: Array = []
+	for r: Dictionary in res:
+		desc.append("%s(%s,%s)" % [Defs.name_of(str(r["id"])), Defs.tier_name(int(r["tier"])), str(r["outcome"])])
+	say("%s 结果：%s" % [p, " ".join(desc)])
+	await wait(1.2)
+	# 3D 卡：张数对、都静置、正面就是结果那一枚；都在画面里、互相不压
+	var slots3: Array = stg.get("_slots")
+	var bad_card: Array = []
+	var rects: Array = []
+	for j in res.size():
+		if j >= slots3.size():
+			bad_card.append("第 %d 张没有" % j)
+			continue
+		var face: Control = (slots3[j] as Object).get("face")
+		if str(stg.call("card_mode", j)) != "rest":
+			bad_card.append("第 %d 张还在 %s" % [j, str(stg.call("card_mode", j))])
+		if str(face.get("id")) != str(res[j]["id"]) or bool(face.call("is_back")):
+			bad_card.append("第 %d 张卡面是 %s（该是 %s）" % [j, str(face.get("id")), str(res[j]["id"])])
+		var rc: Rect2 = stg.call("card_rect", j)
+		rects.append(rc)
+		if not Rect2(Vector2.ZERO, us0).encloses(rc):
+			bad_card.append("第 %d 张出画了 %s" % [j, str(rc)])
+	for a in rects.size():
+		for b in range(a + 1, rects.size()):
+			if (rects[a] as Rect2).grow(-3.0).intersects((rects[b] as Rect2).grow(-3.0)):
+				bad_card.append("第 %d、%d 张压在一起" % [a, b])
+	check("%s：%d 张 3D 卡都翻开静置、卡面是结果那一枚、都在画面里互不遮挡" % [p, res.size()], bad_card.is_empty() and slots3.size() == res.size(), str(bad_card))
+	if not rects.is_empty():
+		say("%s：结果画面里一张卡 %.0f × %.0f 像素（界面坐标），画面 %s" % [p, (rects[0] as Rect2).size.x, (rects[0] as Rect2).size.y, str(us0)])
+	var n_god := 0
+	var n_hi := 0
+	for r: Dictionary in res:
+		n_god += 1 if int(r["tier"]) >= 4 else 0
+		n_hi += 1 if int(r["tier"]) == 3 else 0
+	if p in ["draw1", "draw1g", "draw1aw", "draw10", "draw10g"]:
+		check("%s：每张神阶都演了「中大奖」（神阶 %d 张）" % [p, n_god], n_god > 0 and int(pg.call("jackpots")) == n_god, "演了 %d 次" % int(pg.call("jackpots")))
+		check("%s：神阶揭晓有镜头特写 + 空间碎裂 + 空间波动" % p, bool(mon["god_cam"]) and float(mon["shatter"]) > 0.5 and int(mon["waves"]) >= 2,
+				"特写 %s 碎裂 %.2f 波 %d" % [str(mon["god_cam"]), float(mon["shatter"]), int(mon["waves"])])
+	elif p in ["draw10t", "draw1t3", "draw1t2", "draw1b"]:
+		check("%s：没有神阶就不演中大奖、不碎裂" % p, int(pg.call("jackpots")) == 0 and float(mon["shatter"]) <= 0.01, "演了 %d 次" % int(pg.call("jackpots")))
+	if p == "draw1g":
+		check("draw1g：按种子出的是神阶", n_god == 1)
+	if p == "draw1":
+		check("神阶保底 → 神阶", int(res[0]["tier"]) == 4)
+	elif p.begins_with("draw1t"):
+		check("指定品阶", int(res[0]["tier"]) == int(p.substr(6)))
+	elif p == "draw1aw":
+		check("重复的化龙 → 觉醒", str(res[0]["outcome"]) == "awaken" and str(res[0]["id"]) == "hualong")
+	elif p == "draw1sp":
+		check("觉醒满了 → +1 份（outcome copy）", str(res[0]["outcome"]) == "copy" and int(res[0].get("cnt", 0)) >= 2, "%s ×%d" % [str(res[0]["outcome"]), int(res[0].get("cnt", 0))])
+	elif p == "draw1b":
+		var cd0: Control = (slots3[0] as Object).get("face")
+		check("天灵加持：结果标了 boosted、不出凡阶、卡上有紫火章", bool(res[0]["boosted"]) and int(res[0]["tier"]) >= 1 and bool(cd0.get("boosted")),
+				"boosted %s，%s，卡 %s" % [res[0]["boosted"], Defs.tier_name(int(res[0]["tier"])), cd0.get("boosted")])
+	# 印章只许 新得 / 觉醒 n/4 / +1 份 / 保底
+	var stamp_re := RegEx.create_from_string("^(新得( ×\\d+)?|觉醒 \\d/4|觉醒 ×\\d+|\\+\\d+ 份|保底)$")
+	var bad_st: Array = []
+	var st_all: Array = []
+	for c in (pg.get("_rv") as Control).get_children():
+		if c is Control and (c as Control).has_meta("vis_w") and not c.is_queued_for_deletion():
+			var tx := str((c as Control).get_meta("txt", ""))
+			st_all.append(tx)
+			if stamp_re.search(tx) == null:
+				bad_st.append(tx)
+	check("结果印章只有 新得 / 觉醒 n/4 / +1 份 / 保底", bad_st.is_empty() and st_all.size() >= res.size(), "印章 %s，不对的 %s" % [str(st_all), str(bad_st)])
+	if p == "draw1sp":
+		var got_line := false
+		for lab in (pg.get("_rv") as Control).find_children("*", "Label", true, false):
+			if str((lab as Label).text) == "灵丹 共 %d 份" % int(res[0].get("cnt", 0)):
+				got_line = true
+		check("+1 份：印章「+1 份」、名字底下「灵丹 共 N 份」", st_all.has("+1 份") and got_line, str(st_all))
+	if ten:
+		# 多抽点一张卡：转一圈 + 提示里写 新得 / 觉醒 n/4 / +1 份 + 共几份
+		pg.call("tap_card", 0)
+		await wait(0.3)
+		var tt := str((ui.get("_toast_lab") as Label).text)
+		var r0: Dictionary = res[0]
+		var want := "新得" if str(r0["outcome"]) == "new" else ("觉醒 %d/4" % int(r0["aw"]) if str(r0["outcome"]) == "awaken" else "+1 份")
+		check("十连点卡：卡转一圈、提示 %s · 共 N 份" % want, tt.contains(want) and tt.contains("共 %d 份" % int(r0.get("cnt", 0))) and str(stg.call("card_mode", 0)) == "spin1", "%s｜%s" % [tt, str(stg.call("card_mode", 0))])
+		await shot(p)
+		await wait(1.0)
+		var sx2 := 0.0
+		for rc2: Rect2 in rects:
+			sx2 += rc2.get_center().x
+		var mx2 := sx2 / float(maxi(rects.size(), 1))
+		check("%s：结果画面里卡排成的弧左右居中" % p, absf(mx2 - us0.x * 0.5) <= 30.0, "中心 x %.0f（画面 %.0f）" % [mx2, us0.x])
+		check("%s：结果页上没有「神品降世」大字" % p, jp == null or not bool(jp.call("title_shown")) or bool(jp.call("fading")))
+		var pk: Array = pg.call("picked")
+		if not quick and p != "draw10s":
+			check("%s：只有神阶单独憋劲、推镜头（神 %d 张、天 %d 张 → %s）" % [p, n_god, n_hi, str(pk)], pk.size() == n_god)
+		if p == "draw10t":
+			check("draw10t：种子确实有天阶、没神阶", n_hi > 0 and n_god == 0, "天 %d 神 %d" % [n_hi, n_god])
+		if p == "draw10g":
+			check("draw10g：种子确实有两张以上神阶", n_god >= 2, "神 %d" % n_god)
+		var bad_tag := 0
+		var tg: Array = pg.get("_tags")
+		for j in res.size():
+			var st: Variant = tg[j] if j < tg.size() else null
+			if not is_instance_valid(st):
+				bad_tag += 1
+				continue
+			var want_c: Vector2 = pg.call("_tag_pos", j)
+			if ((st as Control).position + (st as Control).size * 0.5).distance_to(want_c) > 8.0:
+				bad_tag += 1
+		check("%s：每张卡底下都有印章、跟着卡走" % p, bad_tag == 0, "不对的 %d 枚" % bad_tag)
+	await wait(0.6)
+	await shot(p)
+	# 结果页：只有右上角一个返回钮（手机 ≥ 88）、淡进来了；顶栏（左上返回 + 材料数）、页签还藏着
+	var rbtns: Array = []
+	var extra: Array = []
+	for b in (pg.get("_res") as Control).find_children("*", "Button", true, false):
+		if (b as Button).is_queued_for_deletion():
+			continue
+		rbtns.append(b)
+		if str((b as Button).text) != "":
+			extra.append(str((b as Button).text))
+	var rb: Button = rbtns[0] if rbtns.size() == 1 else null
+	var us1: Vector2 = pg.get("_us")
+	var rb_ok := rb != null and rb.position.x + rb.size.x >= us1.x - 60.0 and rb.position.x >= us1.x * 0.75 and rb.position.y <= 30.0 and rb.modulate.a >= 0.95
+	check("%s：结果页只有右上角一个返回钮（淡进来了）" % p, rb_ok and extra.is_empty(), "按钮 %d 个 %s，位置 %s 大小 %s 透明 %.2f" % [rbtns.size(), str(extra),
+			str(rb.position) if rb != null else "-", str(rb.size) if rb != null else "-", rb.modulate.a if rb != null else 0.0])
+	if bool(ui.get("touch")):
+		check("%s：手机上返回钮 ≥ 88" % p, rb != null and rb.size.x >= 88.0 and rb.size.y >= 88.0, str(rb.size) if rb != null else "无")
+	check("%s：结果页顶栏仍藏着（只留右上角返回）" % p, float(pg.call("bar_alpha")) <= 0.05, "顶栏 %.2f" % float(pg.call("bar_alpha")))
+	var tabs: Control = ui.get("_tabbar")
+	check("%s：结果页页签藏着" % p, tabs == null or not tabs.visible or tabs.modulate.a <= 0.05)
+	if p == "drawesc":
+		# Esc 在结果页 = 回待机（页不关）
+		var ev2 := InputEventAction.new()
+		ev2.action = "ui_cancel"
+		ev2.pressed = true
+		Input.parse_input_event(ev2)
+	elif rb != null:
+		# 真点圆心（只调 pressed 测不出被别的东西挡住点击）
+		var vp := rb.get_viewport()
+		var cpos_vp: Vector2 = rb.get_global_transform_with_canvas() * (rb.size * 0.5)
+		for down: bool in [true, false]:
+			var mb := InputEventMouseButton.new()
+			mb.button_index = MOUSE_BUTTON_LEFT
+			mb.pressed = down
+			mb.position = cpos_vp
+			mb.global_position = cpos_vp
+			vp.push_input(mb, true)      # 视口本地坐标：手机档窗口和设计尺寸不一样大，按屏幕坐标会点偏
+			await process_frame
+	else:
+		pg.call("back_to_altar")
+	await wait(1.4)
+	check("返回待机（%s）：卡收了" % ("Esc" if p == "drawesc" else "右上角返回钮"), is_instance_valid(ui) and not ui.is_queued_for_deletion() and str(pg.call("state")) == "idle" and int(stg.call("card_count")) == 0)
+	check("回到待机：顶栏 / 页签收回来了", float(pg.call("bar_alpha")) >= 0.95 and (tabs == null or (tabs.visible and tabs.modulate.a >= 0.95)), "顶栏 %.2f" % float(pg.call("bar_alpha")))
+	await shot(p)

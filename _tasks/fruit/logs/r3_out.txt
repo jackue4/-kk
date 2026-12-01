@@ -1,0 +1,205 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[tsb] 英雄 yujian（镇岳），基数 8
+[tsb] 化龙果实走查：英雄技能 崩山 / 连环 / 靠山 / 震岳；化龙=false 剩 0.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=HeroKit · 觉醒剩 0.0
+[tsb] 吃果实：true，招 dr_eat（化龙），化龙=true 剩 15.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；技能 崩山 / 连环 / 靠山 / 震岳 → 龙息 / 龙爪 / 神龙摆尾 / 召龙；触屏字 ["息", "爪", "尾", "龙"]
+[tsb] 吃果实 PASS：化龙=true 剩 13.40 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0
+[shot] tsb_yujian_fruit_00
+[shot] tsb_yujian_fruit_01
+[shot] tsb_yujian_fruit_02
+[shot] tsb_yujian_fruit_03
+[shot] tsb_yujian_fruit_04
+[shot] tsb_yujian_fruit_05
+[shot] tsb_yujian_fruit_06
+[shot] tsb_yujian_fruit_07
+[shot] tsb_yujian_fruit_08
+[shot] tsb_yujian_fruit_09
+[shot] tsb_yujian_fruit_10
+[shot] tsb_yujian_fruit_11
+[shot] tsb_yujian_fruit_12
+[shot] tsb_yujian_fruit_13
+[shot] tsb_yujian_fruit_14
+[shot] tsb_yujian_fruit_15
+[shot] tsb_yujian_fruit_16
+[shot] tsb_yujian_fruit_17
+[shot] tsb_yujian_fruit_18
+[shot] tsb_yujian_fruit_19
+[shot] tsb_yujian_fruit_20
+[shot] tsb_yujian_fruit_21
+[tsb] fe「龙息」起手：招 dr_e，判定 0.25 秒，状态 龙息
+[tsb] fe 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] fe「龙息」：打掉 0.00 / 1.50 / 0.00 单位（左 / 中 / 右），用时 1.56 秒，冷却 5.4，霸体扛 0 下
+[shot] tsb_yujian_fe_0
+[shot] tsb_yujian_fe_1
+[shot] tsb_yujian_fe_2
+[shot] tsb_yujian_fe_3
+[shot] tsb_yujian_fe_4
+[shot] tsb_yujian_fe_5
+[shot] tsb_yujian_fe_6
+[shot] tsb_yujian_fe_7
+[tsb] fe 之后：化龙=true 剩 9.78 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 1 }
+[tsb] fz「龙爪」起手：招 dr_z，判定 0.16 秒，状态 龙爪
+[tsb] fz 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] fz「龙爪」：打掉 0.00 / 1.30 / 0.00 单位（左 / 中 / 右），用时 1.18 秒，冷却 4.8，霸体扛 0 下
+[shot] tsb_yujian_fz_0
+[shot] tsb_yujian_fz_1
+[shot] tsb_yujian_fz_2
+[shot] tsb_yujian_fz_3
+[shot] tsb_yujian_fz_4
+[shot] tsb_yujian_fz_5
+[shot] tsb_yujian_fz_6
+[shot] tsb_yujian_fz_7
+[tsb] fz 之后：化龙=true 剩 8.84 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 2, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 4, "trench": 1 }
+[tsb] fq「神龙摆尾」起手：招 dr_q，判定 0.30 秒，状态 神龙摆尾
+[tsb] fq 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] fq「神龙摆尾」：打掉 1.00 / 1.00 / 1.00 单位（左 / 中 / 右），用时 1.23 秒，冷却 6.8，霸体扛 0 下
+[shot] tsb_yujian_fq_0
+[shot] tsb_yujian_fq_1
+[shot] tsb_yujian_fq_2
+[shot] tsb_yujian_fq_3
+[shot] tsb_yujian_fq_4
+[shot] tsb_yujian_fq_5
+[shot] tsb_yujian_fq_6
+[shot] tsb_yujian_fq_7
+[tsb] fq 之后：化龙=true 剩 8.79 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 2, "tail": 1, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 4, "trench": 9 }
+[tsb] fr「召龙」起手：招 dr_r，判定 0.34 秒，状态 召龙
+[tsb] fr 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] fr「召龙」：打掉 0.00 / 1.60 / 0.00 单位（左 / 中 / 右），用时 1.27 秒，冷却 11.7，霸体扛 0 下
+[shot] tsb_yujian_fr_0
+[shot] tsb_yujian_fr_1
+[shot] tsb_yujian_fr_2
+[shot] tsb_yujian_fr_3
+[shot] tsb_yujian_fr_4
+[shot] tsb_yujian_fr_5
+[shot] tsb_yujian_fr_6
+[shot] tsb_yujian_fr_7
+[tsb] fr 之后：化龙=true 剩 8.74 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 2, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 4, "trench": 15 }
+[tsb] 化龙中觉醒：true，开场招 dr_awk，觉醒 17.6 秒；技能 焚天 / 裂空爪 / 龙卷 / 神龙降世
+[tsb] fawk PASS：开场招 dr_awk（应为 dr_awk）· 化龙剩 11.58 → 11.58（2.1 秒后，暂停=true）· 觉醒技能 焚天 / 裂空爪 / 龙卷 / 神龙降世 · 化龙=true 剩 11.58 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 15.8
+[shot] tsb_yujian_fawk_00
+[shot] tsb_yujian_fawk_01
+[shot] tsb_yujian_fawk_02
+[shot] tsb_yujian_fawk_03
+[shot] tsb_yujian_fawk_04
+[shot] tsb_yujian_fawk_05
+[shot] tsb_yujian_fawk_06
+[shot] tsb_yujian_fawk_07
+[shot] tsb_yujian_fawk_08
+[shot] tsb_yujian_fawk_09
+[shot] tsb_yujian_fawk_10
+[shot] tsb_yujian_fawk_11
+[shot] tsb_yujian_fawk_12
+[shot] tsb_yujian_fawk_13
+[shot] tsb_yujian_fawk_14
+[shot] tsb_yujian_fawk_15
+[shot] tsb_yujian_fawk_16
+[shot] tsb_yujian_fawk_17
+[shot] tsb_yujian_fawk_18
+[shot] tsb_yujian_fawk_19
+[shot] tsb_yujian_fawk_20
+[shot] tsb_yujian_fawk_21
+[shot] tsb_yujian_fawk_22
+[shot] tsb_yujian_fawk_23
+[shot] tsb_yujian_fawk_24
+[shot] tsb_yujian_fawk_25
+[shot] tsb_yujian_fawk_26
+[shot] tsb_yujian_fawk_27
+[shot] tsb_yujian_fawk_28
+[shot] tsb_yujian_fawk_29
+[tsb] fae「焚天」起手：招 dr_ae，判定 0.30 秒，状态 焚天
+[tsb] fae 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] fae「焚天」：打掉 0.00 / 3.12 / 0.00 单位（左 / 中 / 右），用时 2.00 秒，冷却 4.0，霸体扛 0 下
+[shot] tsb_yujian_fae_0
+[shot] tsb_yujian_fae_1
+[shot] tsb_yujian_fae_2
+[shot] tsb_yujian_fae_3
+[shot] tsb_yujian_fae_4
+[shot] tsb_yujian_fae_5
+[shot] tsb_yujian_fae_6
+[shot] tsb_yujian_fae_7
+[tsb] fae 之后：化龙=true 剩 12.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 11.7；龙 kit 统计 { "eat": 1, "breath": 2, "breath_hits": 13, "claw": 2, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 15, "trench": 17 }
+[tsb] faz「裂空爪」起手：招 dr_az，判定 0.14 秒，状态 裂空爪
+[tsb] faz 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] faz「裂空爪」：打掉 0.00 / 3.12 / 0.00 单位（左 / 中 / 右），用时 1.62 秒，冷却 3.4，霸体扛 0 下
+[shot] tsb_yujian_faz_0
+[shot] tsb_yujian_faz_1
+[shot] tsb_yujian_faz_2
+[shot] tsb_yujian_faz_3
+[shot] tsb_yujian_faz_4
+[shot] tsb_yujian_faz_5
+[shot] tsb_yujian_faz_6
+[shot] tsb_yujian_faz_7
+[tsb] faz 之后：化龙=true 剩 12.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 8.0；龙 kit 统计 { "eat": 1, "breath": 2, "breath_hits": 13, "claw": 6, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 16, "trench": 17 }
+[tsb] faq「龙卷」起手：招 dr_aq，判定 0.26 秒，状态 龙卷
+[tsb] faq 镜头俯仰 -0.26（默认 -0.26）、人离地 -1.0 米
+[tsb] faq「龙卷」：打掉 2.60 / 2.60 / 2.60 单位（左 / 中 / 右），用时 1.58 秒，冷却 5.4，霸体扛 0 下
+[shot] tsb_yujian_faq_0
+[shot] tsb_yujian_faq_1
+[shot] tsb_yujian_faq_2
+[shot] tsb_yujian_faq_3
+[shot] tsb_yujian_faq_4
+[shot] tsb_yujian_faq_5
+[shot] tsb_yujian_faq_6
+[shot] tsb_yujian_faq_7
+[tsb] faq 之后：化龙=true 剩 12.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 4.9；龙 kit 统计 { "eat": 1, "breath": 2, "breath_hits": 13, "claw": 6, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 1, "vortex_hits": 9, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 17, "trench": 27 }
+[tsb] far「神龙降世」起手：招 dr_ar，状态 神龙降世
+[tsb] far PASS「神龙降世」：打掉 3.90 / 3.90 / 3.90 单位，2.69 秒后觉醒和化龙都收（结束原因 finisher），神龙形态 true（网络位 128 true），换回英雄技能 崩山 / 连环 / 靠山 / 震岳；化龙=false 剩 0.00 秒 · 冷却 33.4 · 虚弱 0.00 · 神龙=false · kit=HeroKit · 觉醒剩 -0.0
+[shot] tsb_yujian_far_00
+[shot] tsb_yujian_far_01
+[shot] tsb_yujian_far_02
+[shot] tsb_yujian_far_03
+[shot] tsb_yujian_far_04
+[shot] tsb_yujian_far_05
+[shot] tsb_yujian_far_06
+[shot] tsb_yujian_far_07
+[shot] tsb_yujian_far_08
+[shot] tsb_yujian_far_09
+[shot] tsb_yujian_far_10
+[shot] tsb_yujian_far_11
+[shot] tsb_yujian_far_12
+[shot] tsb_yujian_far_13
+[shot] tsb_yujian_far_14
+[shot] tsb_yujian_far_15
+[shot] tsb_yujian_far_16
+[shot] tsb_yujian_far_17
+[shot] tsb_yujian_far_18
+[shot] tsb_yujian_far_19
+[shot] tsb_yujian_far_20
+[shot] tsb_yujian_far_21
+[shot] tsb_yujian_far_22
+[shot] tsb_yujian_far_23
+[shot] tsb_yujian_far_24
+[shot] tsb_yujian_far_25
+[shot] tsb_yujian_far_26
+[shot] tsb_yujian_far_27
+[shot] tsb_yujian_far_28
+[shot] tsb_yujian_far_29
+[shot] tsb_yujian_far_30
+[shot] tsb_yujian_far_31
+[shot] tsb_yujian_far_32
+[shot] tsb_yujian_far_33
+[shot] tsb_yujian_far_34
+[shot] tsb_yujian_far_35
+[shot] tsb_yujian_far_36
+[shot] tsb_yujian_far_37
+[shot] tsb_yujian_far_38
+[shot] tsb_yujian_far_39
+[shot] tsb_yujian_far_40
+[shot] tsb_yujian_far_41
+[shot] tsb_yujian_far_42
+[shot] tsb_yujian_far_43
+[shot] tsb_yujian_far_44
+[shot] tsb_yujian_far_45
+[shot] tsb_yujian_far_46
+[shot] tsb_yujian_far_47
+[shot] tsb_yujian_far_48
+[shot] tsb_yujian_far_49
+[shot] tsb_yujian_far_50
+[shot] tsb_yujian_far_51
+[shot] tsb_yujian_far_52
+[tsb] fend PASS：吃 true（DUR 15.00，1 秒后 13.99）· 技能 崩山 / 连环 / 靠山 / 震岳 → 龙息 / 龙爪 / 神龙摆尾 / 召龙 → 崩山 / 连环 / 靠山 / 震岳 · 结束原因 time，换回英雄 kit true · 虚弱 1.48 秒：闪现 false（应失败），之后 true（应成功）· 冷却 35.0（能吃=false）· 英雄觉醒中（true）能吃=false 吃了=false · 觉醒完能吃=true
+[shot] tsb_yujian_fend_0
+[shot] tsb_yujian_fend_1
+[shot] tsb_yujian_fend_2
+[tsb] 结束

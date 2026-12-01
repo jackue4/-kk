@@ -1,0 +1,12 @@
+gh-pages 12ab791（底 5d0171a），2026-11-30 约 11:45，「水果技能专项」会话推（应「传承技-化龙专项」的通知）。
+
+内容：化龙「飞龙缩成一团卡住」修复 + 驭龙镜头拉远（CAM_D 17→26、CAM_SIDE 3.6→4.8）。
+叠包：以线上 5d0171a 的 pck 为底，`_tasks/web_mem/pck_patch.py --from <工作区整包导出 C:/Users/chenyahan/xian_web_curl/index.pck>` 只换
+scripts/heroes/dragon_rider.gdc、dragon_serpent.gdc、dragon_summon.gdc、kit_dragon.gdc、scripts/tsb_show.gdc 五项。
+没整包上线的原因：工作区里有「启灵抽卡3D专项」第二轮（国风按钮 fest_kit.gd / fest_*.png、卡背 back_art/back_mask、draw_stage / page_draw3d / inherit_ui / hud、draw_card3d / draw_present 着色器）正在做，没验没让上。
+index.html 只改 fileSizes 的 pck 大小；js / wasm / worklet 与线上相同。
+
+包：index.pck 43,958,644 字节，md5 f9365d1ad550b212dc152683b9a073a9（目录 C:/Users/chenyahan/xian_web_curl_ovl）。
+没加 @rpc，协议标签不变（XIUXIAN_T3 / XXARENA2），局域网 PC 包不受影响。
+验证：无界面 Edge 正式包 --touch，fruit 全套 + fcurl（调试口 9461、launch.json xian-web-curl 8899）：49 PASS / 0 FAIL / 0 SCRIPT ERROR / 0 异常，fcurl 最小摊开度 0.22（修之前 0.06）。
+下一次部署以 12ab791 为底；整包导出时 3D 第二轮会一起进包，要先等它做完。

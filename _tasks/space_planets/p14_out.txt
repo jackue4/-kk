@@ -1,0 +1,18 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[planet] OK  星球节点 
+[planet] OK  跳跃节点挂在 main 下 
+[planet] 0_low_sky 宇宙程度 0.00
+[planet] 1_mid_sky 宇宙程度 1.00
+[planet] 2_space 宇宙程度 1.00
+[planet] 3_mulan_near 宇宙程度 0.13
+[planet] OK  主城低处是原来的天空 0.00
+[planet] 主城高度上限 1200；屏障半径 [240.0, 270.0, 290.0, 250.0]
+[planet] OK  高度上限够飞进宇宙 
+[planet] OK  出生点飞到各星的跃迁圈都在 1000 米内 
+[planet] OK  站在主城岛上碰不到跃迁圈 
+[planet] OK  炼气被沙海的屏障挡回去 离球心 270 / 屏障 270
+[planet] OK  元婴不被沙海挡 离球心 230
+[planet] OK  炼气进不了沙海古墟 
+[planet] 结果 9 项通过，0 项不过 []

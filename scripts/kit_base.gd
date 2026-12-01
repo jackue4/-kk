@@ -14,6 +14,7 @@ const Proj := preload("res://scripts/spell_projectile.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Combat := preload("res://scripts/combat.gd")
 const HeroFx := preload("res://scripts/hero_fx.gd")
+const DmgPop := preload("res://scripts/dmg_pop.gd")
 
 var player: Player
 var cds: Array[float] = [0.0, 0.0, 0.0, 0.0]        # 平时四招的冷却
@@ -85,6 +86,11 @@ func _commit(i: int, aw: bool) -> void:
 	else:
 		cds[i] = _cd_full(i, false)
 	_log(i)
+	# 2026-11-30 伤害飘字：技能打出去的这一段至少按重击档，觉醒招按大招档（字更大、动效更浮夸，见 dmg_pop.gd）
+	if aw:
+		DmgPop.mark_ult(2.4)
+	else:
+		DmgPop.mark_skill(1.4)
 	player.melee.combat_event.emit("air_skill", {"idx": i, "name": skill_name(i), "pos": player.center()})
 
 

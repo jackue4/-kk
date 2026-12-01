@@ -1,0 +1,210 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[warm] hall：预热 2650 ms（着色器文件 2 个）｜音效 369 · 着色器 247 · 藏着的部件 159 · 特效 174 · 文字 397 · 怪和掉落 0 · 英雄招式 1061 · 环视 224
+[tsb] 英雄 yujian（镇岳），基数 8
+[tsb] 化龙果实走查：英雄技能 崩山 / 连环 / 靠山 / 震岳；化龙=false 剩 0.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=HeroKit · 觉醒剩 0.0
+[tsb] 吃果实：true，招 dr_eat（化龙），化龙=true 剩 15.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；技能 崩山 / 连环 / 靠山 / 震岳 → 龙息 / 龙爪 / 神龙摆尾 / 召龙；触屏字 ["息", "爪", "尾", "召"]
+[tsb] 吃果实 PASS：化龙=true 剩 13.51 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0
+[shot] tsb_yujian_fruit_00
+[shot] tsb_yujian_fruit_01
+[shot] tsb_yujian_fruit_02
+[shot] tsb_yujian_fruit_03
+[shot] tsb_yujian_fruit_04
+[shot] tsb_yujian_fruit_05
+[shot] tsb_yujian_fruit_06
+[shot] tsb_yujian_fruit_07
+[shot] tsb_yujian_fruit_08
+[shot] tsb_yujian_fruit_09
+[shot] tsb_yujian_fruit_10
+[shot] tsb_yujian_fruit_11
+[shot] tsb_yujian_fruit_12
+[shot] tsb_yujian_fruit_13
+[shot] tsb_yujian_fruit_14
+[shot] tsb_yujian_fruit_15
+[shot] tsb_yujian_fruit_16
+[shot] tsb_yujian_fruit_17
+[shot] tsb_yujian_fruit_18
+[shot] tsb_yujian_fruit_19
+[shot] tsb_yujian_fruit_20
+[shot] tsb_yujian_fruit_21
+[tsb] fe「龙息」起手：招 dr_e，判定 0.25 秒，状态 龙息
+[tsb] fe「龙息」：打掉 0.00 / 1.50 / 0.00 单位（中 / 左右），用时 1.45 秒，冷却 5.5，霸体扛 0 下
+[shot] tsb_yujian_fe_0
+[shot] tsb_yujian_fe_1
+[shot] tsb_yujian_fe_2
+[shot] tsb_yujian_fe_3
+[shot] tsb_yujian_fe_4
+[shot] tsb_yujian_fe_5
+[shot] tsb_yujian_fe_6
+[shot] tsb_yujian_fe_7
+[tsb] fe 之后：化龙=true 剩 10.01 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 0 }
+[tsb] fz「龙爪」起手：招 dr_z，判定 0.16 秒，状态 龙爪
+[tsb] fz「龙爪」：打掉 0.00 / 1.30 / 0.00 单位（中 / 左右），用时 1.11 秒，冷却 4.9，霸体扛 0 下
+[shot] tsb_yujian_fz_0
+[shot] tsb_yujian_fz_1
+[shot] tsb_yujian_fz_2
+[shot] tsb_yujian_fz_3
+[shot] tsb_yujian_fz_4
+[shot] tsb_yujian_fz_5
+[shot] tsb_yujian_fz_6
+[shot] tsb_yujian_fz_7
+[tsb] fz 之后：化龙=true 剩 9.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 2, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 4, "trench": 0 }
+[tsb] fq「神龙摆尾」起手：招 dr_q，判定 0.30 秒，状态 神龙摆尾
+[tsb] fq「神龙摆尾」：打掉 0.00 / 1.00 / 0.00 单位（中 / 左右），用时 1.23 秒，冷却 6.8，霸体扛 0 下
+[shot] tsb_yujian_fq_0
+[shot] tsb_yujian_fq_1
+[shot] tsb_yujian_fq_2
+[shot] tsb_yujian_fq_3
+[shot] tsb_yujian_fq_4
+[shot] tsb_yujian_fq_5
+[shot] tsb_yujian_fq_6
+[shot] tsb_yujian_fq_7
+[tsb] fq 之后：化龙=true 剩 8.85 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 2, "tail": 1, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 4, "trench": 6 }
+[tsb] fr「召龙」起手：招 dr_r，判定 0.34 秒，状态 召龙
+[tsb] fr「召龙」：打掉 0.00 / 1.60 / 0.00 单位（中 / 左右），用时 1.26 秒，冷却 11.7，霸体扛 0 下
+[shot] tsb_yujian_fr_0
+[shot] tsb_yujian_fr_1
+[shot] tsb_yujian_fr_2
+[shot] tsb_yujian_fr_3
+[shot] tsb_yujian_fr_4
+[shot] tsb_yujian_fr_5
+[shot] tsb_yujian_fr_6
+[shot] tsb_yujian_fr_7
+[tsb] fr 之后：化龙=true 剩 8.78 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 2, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 4, "trench": 15 }
+[tsb] 化龙中觉醒：true，开场招 dr_awk，觉醒 17.6 秒；技能 焚天 / 裂空爪 / 龙卷 / 神龙降世
+[tsb] fawk PASS：开场招 dr_awk（应为 dr_awk）· 化龙剩 11.59 → 11.59（2.1 秒后，暂停=true）· 觉醒技能 焚天 / 裂空爪 / 龙卷 / 神龙降世 · 化龙=true 剩 11.59 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 15.8
+[shot] tsb_yujian_fawk_00
+[shot] tsb_yujian_fawk_01
+[shot] tsb_yujian_fawk_02
+[shot] tsb_yujian_fawk_03
+[shot] tsb_yujian_fawk_04
+[shot] tsb_yujian_fawk_05
+[shot] tsb_yujian_fawk_06
+[shot] tsb_yujian_fawk_07
+[shot] tsb_yujian_fawk_08
+[shot] tsb_yujian_fawk_09
+[shot] tsb_yujian_fawk_10
+[shot] tsb_yujian_fawk_11
+[shot] tsb_yujian_fawk_12
+[shot] tsb_yujian_fawk_13
+[shot] tsb_yujian_fawk_14
+[shot] tsb_yujian_fawk_15
+[shot] tsb_yujian_fawk_16
+[shot] tsb_yujian_fawk_17
+[shot] tsb_yujian_fawk_18
+[shot] tsb_yujian_fawk_19
+[shot] tsb_yujian_fawk_20
+[shot] tsb_yujian_fawk_21
+[shot] tsb_yujian_fawk_22
+[shot] tsb_yujian_fawk_23
+[shot] tsb_yujian_fawk_24
+[shot] tsb_yujian_fawk_25
+[shot] tsb_yujian_fawk_26
+[shot] tsb_yujian_fawk_27
+[shot] tsb_yujian_fawk_28
+[shot] tsb_yujian_fawk_29
+[tsb] fae「焚天」起手：招 dr_ae，判定 0.30 秒，状态 焚天
+[tsb] fae「焚天」：打掉 0.00 / 3.12 / 0.00 单位（中 / 左右），用时 1.99 秒，冷却 4.0，霸体扛 0 下
+[shot] tsb_yujian_fae_0
+[shot] tsb_yujian_fae_1
+[shot] tsb_yujian_fae_2
+[shot] tsb_yujian_fae_3
+[shot] tsb_yujian_fae_4
+[shot] tsb_yujian_fae_5
+[shot] tsb_yujian_fae_6
+[shot] tsb_yujian_fae_7
+[tsb] fae 之后：化龙=true 剩 12.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 12.2；龙 kit 统计 { "eat": 1, "breath": 2, "breath_hits": 13, "claw": 2, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 13, "trench": 16 }
+[tsb] faz「裂空爪」起手：招 dr_az，判定 0.14 秒，状态 裂空爪
+[tsb] faz「裂空爪」：打掉 0.00 / 0.00 / 0.00 单位（中 / 左右），用时 4.73 秒，冷却 6.0，霸体扛 0 下
+[shot] tsb_yujian_faz_0
+[shot] tsb_yujian_faz_1
+[shot] tsb_yujian_faz_2
+[shot] tsb_yujian_faz_3
+[shot] tsb_yujian_faz_4
+[shot] tsb_yujian_faz_5
+[shot] tsb_yujian_faz_6
+[shot] tsb_yujian_faz_7
+[tsb] faz 之后：化龙=true 剩 12.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 11.9；龙 kit 统计 { "eat": 1, "breath": 2, "breath_hits": 13, "claw": 3, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 13, "trench": 16 }
+[tsb] faq「龙卷」起手：招 dr_az4，判定 0.18 秒，状态 裂空爪·坠
+[tsb] faq「龙卷」：打掉 2.60 / 5.07 / 2.60 单位（中 / 左右），用时 1.86 秒，冷却 5.3，霸体扛 0 下
+[shot] tsb_yujian_faq_0
+[shot] tsb_yujian_faq_1
+[shot] tsb_yujian_faq_2
+[shot] tsb_yujian_faq_3
+[shot] tsb_yujian_faq_4
+[shot] tsb_yujian_faq_5
+[shot] tsb_yujian_faq_6
+[shot] tsb_yujian_faq_7
+[tsb] faq 之后：化龙=true 剩 12.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 8.1；龙 kit 统计 { "eat": 1, "breath": 2, "breath_hits": 13, "claw": 6, "tail": 1, "summon": 1, "summon_hits": 1, "vortex": 1, "vortex_hits": 9, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 15, "trench": 22 }
+[tsb] far「神龙降世」起手：招 dr_ar，状态 神龙降世
+[tsb] far PASS「神龙降世」：打掉 3.90 / 3.90 / 3.90 单位，2.67 秒后觉醒和化龙都收（结束原因 finisher），神龙形态 true（网络位 128 true），换回英雄技能 崩山 / 连环 / 靠山 / 震岳；化龙=false 剩 0.00 秒 · 冷却 34.4 · 虚弱 0.89 · 神龙=false · kit=HeroKit · 觉醒剩 -0.1
+[shot] tsb_yujian_far_00
+[shot] tsb_yujian_far_01
+[shot] tsb_yujian_far_02
+[shot] tsb_yujian_far_03
+[shot] tsb_yujian_far_04
+[shot] tsb_yujian_far_05
+[shot] tsb_yujian_far_06
+[shot] tsb_yujian_far_07
+[shot] tsb_yujian_far_08
+[shot] tsb_yujian_far_09
+[shot] tsb_yujian_far_10
+[shot] tsb_yujian_far_11
+[shot] tsb_yujian_far_12
+[shot] tsb_yujian_far_13
+[shot] tsb_yujian_far_14
+[shot] tsb_yujian_far_15
+[shot] tsb_yujian_far_16
+[shot] tsb_yujian_far_17
+[shot] tsb_yujian_far_18
+[shot] tsb_yujian_far_19
+[shot] tsb_yujian_far_20
+[shot] tsb_yujian_far_21
+[shot] tsb_yujian_far_22
+[shot] tsb_yujian_far_23
+[shot] tsb_yujian_far_24
+[shot] tsb_yujian_far_25
+[shot] tsb_yujian_far_26
+[shot] tsb_yujian_far_27
+[shot] tsb_yujian_far_28
+[shot] tsb_yujian_far_29
+[shot] tsb_yujian_far_30
+[shot] tsb_yujian_far_31
+[shot] tsb_yujian_far_32
+[shot] tsb_yujian_far_33
+[shot] tsb_yujian_far_34
+[shot] tsb_yujian_far_35
+[shot] tsb_yujian_far_36
+[shot] tsb_yujian_far_37
+[tsb] 结束
+[perf] renderer=forward_plus lite=true
+[perf] tag | frames | dc_max dc_p50 | prim_max | obj_max | vfx_nodes_max | frame_ms p50 p95 max | gpu_ms p50 p95 max | cpu_ms p95
+[perf] - | 1 | 0 0 | 0 | 0 | 0 | 732.3 732.3 732.3 | 0.00 0.00 0.00 | 0.00
+[perf] dr_ae | 142 | 682 664 | 220068 | 904 | 77 | 13.5 16.8 30.2 | 3.37 4.66 5.82 | 6.61
+[perf] dr_aq | 107 | 745 682 | 207882 | 979 | 144 | 14.8 20.1 31.8 | 3.93 5.17 6.47 | 7.66
+[perf] dr_ar | 203 | 644 338 | 199814 | 864 | 99 | 10.8 15.2 48.5 | 2.93 4.19 5.95 | 5.27
+[perf] dr_awk | 128 | 685 261 | 221648 | 912 | 76 | 9.6 12.3 18.4 | 3.98 5.86 6.51 | 4.74
+[perf] dr_az | 837 | 717 386 | 213686 | 939 | 110 | 7.0 10.1 23.3 | 3.54 4.85 9.83 | 4.32
+[perf] dr_az2 | 25 | 734 706 | 214432 | 966 | 123 | 10.5 13.3 15.0 | 2.92 3.65 3.76 | 5.15
+[perf] dr_az3 | 24 | 729 700 | 213064 | 961 | 120 | 10.9 13.1 16.5 | 2.86 3.62 4.36 | 5.22
+[perf] dr_az4 | 14 | 707 690 | 204020 | 939 | 109 | 12.1 19.4 22.8 | 2.78 3.33 3.55 | 5.89
+[perf] dr_e | 108 | 659 649 | 194321 | 877 | 75 | 11.7 15.9 83.0 | 3.29 4.50 5.70 | 6.74
+[perf] dr_eat | 40 | 634 618 | 203150 | 852 | 73 | 11.4 13.8 17.9 | 3.28 4.99 6.88 | 17.30
+[perf] dr_q | 55 | 690 653 | 282164 | 910 | 100 | 12.7 16.6 32.2 | 3.55 5.56 12.54 | 6.96
+[perf] dr_r | 71 | 701 667 | 240873 | 923 | 85 | 12.5 14.8 25.8 | 3.49 5.05 6.75 | 6.13
+[perf] dr_z | 18 | 688 652 | 196389 | 908 | 106 | 13.8 37.1 42.2 | 3.16 4.40 4.85 | 7.99
+[perf] dr_z2 | 38 | 704 653 | 190542 | 930 | 118 | 15.4 22.2 31.1 | 3.13 5.03 6.97 | 9.05
+[perf] idle | 226 | 1000 650 | 568686 | 1205 | 316 | 10.3 30.7 2685.0 | 3.84 8.07 15.91 | 6.87
+[perf] idle_dragon | 1260 | 1084 628 | 336961 | 1324 | 156 | 10.6 14.5 20.8 | 3.00 4.52 9.29 | 6.14
+[perf-hitch] 3.4s idle 2685.0ms dc=105 gpu=0.00
+[perf-hitch] 3.5s idle 130.2ms dc=212 gpu=0.00
+[perf-hitch] 3.9s idle 362.4ms dc=215 gpu=0.00
+[perf-hitch] 4.1s idle 173.3ms dc=455 gpu=0.00
+[perf-hitch] 4.2s idle 66.2ms dc=501 gpu=8.04
+[perf-hitch] 4.2s idle 73.9ms dc=503 gpu=13.23
+[perf-hitch] 4.9s idle 380.1ms dc=690 gpu=6.24
+[perf-hitch] 5.9s idle 1052.9ms dc=515 gpu=6.04
+[perf-hitch] 6.7s idle 46.1ms dc=638 gpu=3.82
+[perf-hitch] 10.0s dr_e 83.0ms dc=649 gpu=2.77
+[perf-hitch] 41.4s dr_ar 48.5ms dc=260 gpu=2.96

@@ -1,0 +1,97 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+// 图鉴古卷 · 卡（2026-11-30，scripts/inherit/codex_book.gd）。三种用法（mode）：
+//   0 = 嵌在书页上的卡：一块单位面片按 slot 摆到纸面坐标里（face = -1 是纸背面那一页），跟着纸一起弯（codex_bend），受案头的灯；
+//       卡面是亮面：灯在上面有一点高光，天 / 神阶另有一层随视角走色的箔光（holo），hot = 指着 / 刚放回去时亮一下。
+//   1 = 卡底下落在纸上的影（圆角、软边；卡抬起来时影子散开变淡）。
+//   2 = 拿到眼前把玩的那张：不弯、不受案头的灯，朝向一变箔光 / 彩箔就走（小丑牌那种）；背面不画（另有一张卡背面片）。
+//   3 = 把玩那张卡的侧边（几层叠起来当厚度）：只取卡形，填纸芯色。
+// 卡面的图 = 小离屏视口里画的真卡（inherit_card.gd；预乘透明），cell = 图集里哪一格。
+
+#include "res://shaders/codex_bend.gdshaderinc"
+
+uniform sampler2D tex : filter_linear, repeat_disable;
+uniform vec4 cell = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec4 slot = vec4(1.5, 0.0, 0.9, 1.35);     // xy = 中心（离书脊多远、沿书脊），zw = 宽高
+uniform float face = 1.0;
+uniform float lift = 0.012;
+uniform int mode = 0;
+uniform float holo = 0.0;
+uniform float hot = 0.0;
+uniform float dim = 0.0;
+uniform float alpha = 1.0;
+uniform float soft = 0.2;                          // 影子的软边（占面片的比例）
+uniform float t = 0.0;
+
+varying vec3 v_wp;
+varying vec3 v_wn;
+
+void vertex() {
+	vec3 p = vec3(slot.x + VERTEX.x * slot.z * face, lift * face, slot.y + VERTEX.z * slot.w);
+	vec3 n = vec3(0.0, 1.0, 0.0);
+	vec3 q = p;
+	if (mode < 2) {
+		q = codex_bend(p, n);      // 拿在眼前的那张（2 / 3）不在书上，不弯
+	}
+	VERTEX = q;
+	v_wp = (MODEL_MATRIX * vec4(q, 1.0)).xyz;
+	v_wn = (MODEL_MATRIX * vec4(n * face, 0.0)).xyz;
+}
+
+void fragment() {
+	if (mode == 1) {
+		// 影：圆角方块的软边
+		vec2 d = abs(UV - 0.5) * 2.0;
+		vec2 e = max(d - vec2(1.0 - soft * 2.0), vec2(0.0)) / (soft * 2.0);
+		float a = 1.0 - smoothstep(0.0, 1.0, length(e));
+		ALBEDO = to_out(vec3(0.1, 0.055, 0.03));
+		ALPHA = a * a * alpha;
+	} else {
+		vec2 cuv = cell.xy + clamp(UV, vec2(0.002), vec2(0.998)) * cell.zw;
+		vec4 c = texture(tex, cuv);
+		vec3 rgb = c.rgb / max(c.a, 0.004);
+		float body = smoothstep(0.5, 0.95, c.a);
+		vec3 n = normalize(v_wn);
+		float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
+		if (mode == 3) {
+			rgb = vec3(0.5, 0.36, 0.2) * (0.75 + 0.4 * lum);
+			ALBEDO = to_out(rgb * (1.0 - dim));
+			ALPHA = step(0.6, c.a) * alpha;
+		} else if (mode == 2) {
+			if (!FRONT_FACING) {
+				discard;
+			}
+			vec3 nv = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+			// 一道随朝向扫过去的箔光
+			float bx = (UV.x - 0.5) * 0.9 + (UV.y - 0.5) * 0.42 - nv.x * 1.9 + nv.y * 0.6;
+			rgb += vec3(1.0, 0.96, 0.88) * exp(-bx * bx * 22.0) * (0.1 + 0.42 * lum) * body;
+			if (holo > 0.003) {
+				float band = (UV.x * 0.9 + UV.y * 0.6) * 1.6 - nv.x * 2.8 + nv.y * 1.6 + t * 0.05;
+				vec3 ir = 0.5 + 0.5 * cos(6.2831853 * (band + vec3(0.0, 0.33, 0.67)));
+				rgb = mix(rgb, rgb * (0.66 + 0.74 * ir), holo * 0.34 * body);
+				rgb += ir * holo * 0.09 * smoothstep(0.3, 0.9, lum) * body;
+			}
+			// 侧过去的时候略暗（像真的一张硬卡）
+			rgb *= 0.74 + 0.26 * smoothstep(0.0, 0.85, nv.z);
+			rgb += vec3(1.0, 0.92, 0.75) * hot * 0.3 * body;
+			ALBEDO = to_out(rgb * (1.0 - dim));
+			ALPHA = c.a * alpha;
+		} else {
+			vec3 lit = codex_lit(v_wp, n, TIME);
+			// 暗处别把卡压得太死（卡面自己有点「釉」）
+			rgb *= min(lit, vec3(1.25)) * 0.88 + 0.1;
+			float sp = codex_spec(v_wp, n, CAMERA_POSITION_WORLD, 46.0);
+			rgb += vec3(1.0, 0.9, 0.7) * sp * 0.34 * body;
+			if (holo > 0.003) {
+				vec3 v = normalize(CAMERA_POSITION_WORLD - v_wp);
+				float band = dot(v_wp.xz, vec2(0.42, 0.26)) + dot(n, v) * 2.4 + v.x * 1.8 + t * 0.04;
+				vec3 ir = 0.5 + 0.5 * cos(6.2831853 * (band + vec3(0.0, 0.33, 0.67)));
+				rgb = mix(rgb, rgb * (0.7 + 0.66 * ir), holo * 0.3 * body);
+				rgb += ir * holo * 0.07 * smoothstep(0.3, 0.9, lum) * body;
+			}
+			rgb += vec3(1.0, 0.9, 0.7) * hot * 0.22 * body;
+			ALBEDO = to_out(rgb * (1.0 - dim));
+			ALPHA = c.a * alpha;
+		}
+	}
+}

@@ -1,0 +1,34 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[shot] res://_shots/preview/dfx_breath_0_gl_lite.jpg t=0.18
+[shot] res://_shots/preview/dfx_breath_1_gl_lite.jpg t=0.25
+[shot] res://_shots/preview/dfx_breath_2_gl_lite.jpg t=0.45
+[shot] res://_shots/preview/dfx_breath_3_gl_lite.jpg t=0.65
+[shot] res://_shots/preview/dfx_breath_4_gl_lite.jpg t=0.89
+[shot] res://_shots/preview/dfx_breath_5_gl_lite.jpg t=1.14
+[shot] res://_shots/preview/dfx_breath_6_gl_lite.jpg t=1.49
+[shot] res://_shots/preview/dfx_breath_7_gl_lite.jpg t=1.84
+[shot] res://_shots/preview/dfx_breath_8_gl_lite.jpg t=2.35
+[shot] res://_shots/preview/dfx_atail_0_gl_lite.jpg t=0.14
+[shot] res://_shots/preview/dfx_atail_1_gl_lite.jpg t=0.18
+[shot] res://_shots/preview/dfx_atail_2_gl_lite.jpg t=0.24
+[shot] res://_shots/preview/dfx_atail_3_gl_lite.jpg t=0.39
+[shot] res://_shots/preview/dfx_atail_4_gl_lite.jpg t=0.48
+[shot] res://_shots/preview/dfx_atail_5_gl_lite.jpg t=0.65
+[shot] res://_shots/preview/dfx_atail_6_gl_lite.jpg t=0.94
+[shot] res://_shots/preview/dfx_atransform_0_gl_lite.jpg t=0.08
+[shot] res://_shots/preview/dfx_atransform_1_gl_lite.jpg t=0.14
+[shot] res://_shots/preview/dfx_atransform_2_gl_lite.jpg t=0.23
+[shot] res://_shots/preview/dfx_atransform_3_gl_lite.jpg t=0.33
+[shot] res://_shots/preview/dfx_atransform_4_gl_lite.jpg t=0.44
+[shot] res://_shots/preview/dfx_atransform_5_gl_lite.jpg t=0.64
+[shot] res://_shots/preview/dfx_adive_0_gl_lite.jpg t=0.14
+[shot] res://_shots/preview/dfx_adive_1_gl_lite.jpg t=0.17
+[shot] res://_shots/preview/dfx_adive_2_gl_lite.jpg t=0.24
+[shot] res://_shots/preview/dfx_adive_3_gl_lite.jpg t=0.38
+[shot] res://_shots/preview/dfx_adive_4_gl_lite.jpg t=0.56
+[shot] res://_shots/preview/dfx_adive_5_gl_lite.jpg t=0.85
+[shot] res://_shots/preview/dfx_adive_6_gl_lite.jpg t=1.26
+[shot] res://_shots/preview/dfx_adive_7_gl_lite.jpg t=1.75
+[dfx] done

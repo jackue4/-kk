@@ -1,0 +1,126 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[tsb] 英雄 yujian（镇岳），基数 8
+[tsb] 化龙果实走查：英雄技能 崩山 / 连环 / 靠山 / 震岳；化龙=false 剩 0.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=HeroKit · 觉醒剩 0.0
+[tsb] 吃果实：true，招 dr_eat（化龙），化龙=true 剩 15.00 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；技能 崩山 / 连环 / 靠山 / 震岳 → 龙息 / 龙爪 / 神龙摆尾 / 召龙；触屏字 ["息", "爪", "尾", "召"]
+[tsb] dump fruit：@MeshInstance3D@1193 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump fruit：@MeshInstance3D@1192 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump fruit：@MeshInstance3D@1191 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump fruit：@MeshInstance3D@1190 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump fruit：body1 MeshInstance3D 包围盒 [P: (-0.530204, -0.094517, 0.590535), S: (1.060407, 0.417113, 0.444077)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_lkhuo 材质 
+[tsb] dump fruit：body2 MeshInstance3D 包围盒 [P: (-0.754248, -0.517828, 0.001528), S: (1.508485, 1.280287, 2.138212)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_g1can 材质 
+[tsb] dump fruit：@MeshInstance3D@459 MeshInstance3D 包围盒 [P: (-0.14, 1.455792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump fruit：@MeshInstance3D@458 MeshInstance3D 包围盒 [P: (0.0, 1.405792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump fruit：@MeshInstance3D@456 MeshInstance3D 包围盒 [P: (0.0, 1.075644, 0.131333), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@449(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump fruit：@MeshInstance3D@448 MeshInstance3D 包围盒 [P: (0.0, 0.554834, 0.12184), S: (0.0, 0.0, 0.0)] 父 @Node3D@446(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump fruit：DragonMesh MeshInstance3D 包围盒 [P: (0.0, -0.204886, -0.095238), S: (1.0, 0.40958, 0.288368)] 父 ShenLong(res://scripts/heroes/dragon_serpent.gd) 祖 Vfx 脚本 - 网格 ArrayMesh res://assets/fruit/shenlong_bend.res 材质 ShaderMaterial res://shaders/dragon_bend_depth.gdshader
+[tsb] dump fruit：@MeshInstance3D@10 MeshInstance3D 包围盒 [P: (-3.2, 0.0, -3.2), S: (6.4, 0.06, 6.4)] 父 @Node3D@4(res://scripts/test_hall.gd) 祖 HallRoot 脚本 - 网格 CylinderMesh  材质 StandardMaterial3D
+[tsb] 吃果实 PASS：化龙=true 剩 13.57 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0
+[shot] tsb_yujian_fruit_00
+[shot] tsb_yujian_fruit_01
+[shot] tsb_yujian_fruit_02
+[shot] tsb_yujian_fruit_03
+[shot] tsb_yujian_fruit_04
+[shot] tsb_yujian_fruit_05
+[shot] tsb_yujian_fruit_06
+[shot] tsb_yujian_fruit_07
+[shot] tsb_yujian_fruit_08
+[shot] tsb_yujian_fruit_09
+[shot] tsb_yujian_fruit_10
+[shot] tsb_yujian_fruit_11
+[shot] tsb_yujian_fruit_12
+[shot] tsb_yujian_fruit_13
+[shot] tsb_yujian_fruit_14
+[shot] tsb_yujian_fruit_15
+[shot] tsb_yujian_fruit_16
+[shot] tsb_yujian_fruit_17
+[shot] tsb_yujian_fruit_18
+[shot] tsb_yujian_fruit_19
+[shot] tsb_yujian_fruit_20
+[shot] tsb_yujian_fruit_21
+[tsb] dump pre_fe：@MeshInstance3D@1193 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump pre_fe：@MeshInstance3D@1192 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump pre_fe：@MeshInstance3D@1191 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump pre_fe：@MeshInstance3D@1190 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump pre_fe：body1 MeshInstance3D 包围盒 [P: (-0.530204, -0.094517, 0.590535), S: (1.060407, 0.417113, 0.444077)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_lkhuo 材质 
+[tsb] dump pre_fe：body2 MeshInstance3D 包围盒 [P: (-0.754248, -0.517828, 0.001528), S: (1.508485, 1.280287, 2.138212)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_g1can 材质 
+[tsb] dump pre_fe：@MeshInstance3D@459 MeshInstance3D 包围盒 [P: (-0.14, 1.455792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump pre_fe：@MeshInstance3D@458 MeshInstance3D 包围盒 [P: (0.0, 1.405792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump pre_fe：@MeshInstance3D@456 MeshInstance3D 包围盒 [P: (0.0, 1.075644, 0.131333), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@449(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump pre_fe：@MeshInstance3D@448 MeshInstance3D 包围盒 [P: (0.0, 0.554834, 0.12184), S: (0.0, 0.0, 0.0)] 父 @Node3D@446(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump pre_fe：DragonMesh MeshInstance3D 包围盒 [P: (0.0, -0.204886, -0.095238), S: (1.0, 0.40958, 0.288368)] 父 ShenLong(res://scripts/heroes/dragon_serpent.gd) 祖 Vfx 脚本 - 网格 ArrayMesh res://assets/fruit/shenlong_bend.res 材质 ShaderMaterial res://shaders/dragon_bend_depth.gdshader
+[tsb] dump pre_fe：@MeshInstance3D@10 MeshInstance3D 包围盒 [P: (-3.2, 0.0, -3.2), S: (6.4, 0.06, 6.4)] 父 @Node3D@4(res://scripts/test_hall.gd) 祖 HallRoot 脚本 - 网格 CylinderMesh  材质 StandardMaterial3D
+[tsb] fe「龙息」起手：招 dr_e，判定 0.25 秒，状态 龙息
+[tsb] fe「龙息」：打掉 0.00 / 1.50 / 0.00 单位（中 / 左右），用时 1.53 秒，冷却 5.5，霸体扛 0 下
+[shot] tsb_yujian_fe_0
+[shot] tsb_yujian_fe_1
+[shot] tsb_yujian_fe_2
+[shot] tsb_yujian_fe_3
+[shot] tsb_yujian_fe_4
+[shot] tsb_yujian_fe_5
+[shot] tsb_yujian_fe_6
+[shot] tsb_yujian_fe_7
+[tsb] dump post_fe：@MeshInstance3D@1193 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump post_fe：@MeshInstance3D@1192 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump post_fe：@MeshInstance3D@1191 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump post_fe：@MeshInstance3D@1190 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump post_fe：body1 MeshInstance3D 包围盒 [P: (-0.530204, -0.094517, 0.590535), S: (1.060407, 0.417113, 0.444077)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_lkhuo 材质 
+[tsb] dump post_fe：body2 MeshInstance3D 包围盒 [P: (-0.754248, -0.517828, 0.001528), S: (1.508485, 1.280287, 2.138212)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_g1can 材质 
+[tsb] dump post_fe：@MeshInstance3D@460 MeshInstance3D 包围盒 [P: (0.14, 1.455792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump post_fe：@MeshInstance3D@458 MeshInstance3D 包围盒 [P: (0.0, 1.405792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump post_fe：@MeshInstance3D@456 MeshInstance3D 包围盒 [P: (0.0, 1.075644, 0.131333), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@449(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump post_fe：@MeshInstance3D@448 MeshInstance3D 包围盒 [P: (0.0, 0.554834, 0.12184), S: (0.0, 0.0, 0.0)] 父 @Node3D@446(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump post_fe：body1 MeshInstance3D 包围盒 [P: (0.965389, 0.633478, -0.530204), S: (0.444077, 0.417113, 1.060407)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_lkhuo 材质 
+[tsb] dump post_fe：body2 MeshInstance3D 包围盒 [P: (-0.13974, 0.210167, -0.754248), S: (2.138212, 1.280287, 1.508485)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_g1can 材质 
+[tsb] dump post_fe：face MeshInstance3D 包围盒 [P: (0.378634, 0.319389, -0.309835), S: (0.633049, 0.156379, 0.641647)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_jnc5v 材质 
+[tsb] dump post_fe：DragonHalf_torso MeshInstance3D 包围盒 [P: (1.332793, 1.210466, -0.670481), S: (1.044754, 0.761855, 1.2216)] 父 @MeshInstance3D@283(-) 祖 @MeshInstance3D@273 脚本 - 网格 ArrayMesh  材质 ShaderMaterial res://shaders/dragon_half.gdshader
+[tsb] dump post_fe：@MeshInstance3D@1455 MeshInstance3D 包围盒 [P: (-1.947859, 0.850391, -3.947859), S: (7.895718, 0.0, 7.895719)] 父 Vfx(-) 祖 Main 脚本 - 网格 QuadMesh  材质 ShaderMaterial res://shaders/space_wave.gdshader
+[tsb] dump post_fe：DragonMesh MeshInstance3D 包围盒 [P: (0.0, -0.204886, -0.095238), S: (1.0, 0.40958, 0.288368)] 父 ShenLong(res://scripts/heroes/dragon_serpent.gd) 祖 Vfx 脚本 - 网格 ArrayMesh res://assets/fruit/shenlong_bend.res 材质 ShaderMaterial res://shaders/dragon_bend_depth.gdshader
+[tsb] dump post_fe：@MeshInstance3D@10 MeshInstance3D 包围盒 [P: (-3.2, 0.0, -3.2), S: (6.4, 0.06, 6.4)] 父 @Node3D@4(res://scripts/test_hall.gd) 祖 HallRoot 脚本 - 网格 CylinderMesh  材质 StandardMaterial3D
+[tsb] fe 之后：化龙=true 剩 9.92 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 0, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 0 }
+[tsb] dump pre_fq：@MeshInstance3D@1193 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump pre_fq：@MeshInstance3D@1192 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump pre_fq：@MeshInstance3D@1191 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump pre_fq：@MeshInstance3D@1190 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump pre_fq：body1 MeshInstance3D 包围盒 [P: (-0.530204, -0.094517, 0.590535), S: (1.060407, 0.417113, 0.444077)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_lkhuo 材质 
+[tsb] dump pre_fq：body2 MeshInstance3D 包围盒 [P: (-0.754248, -0.517828, 0.001528), S: (1.508485, 1.280287, 2.138212)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_g1can 材质 
+[tsb] dump pre_fq：@MeshInstance3D@460 MeshInstance3D 包围盒 [P: (0.14, 1.455792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump pre_fq：@MeshInstance3D@458 MeshInstance3D 包围盒 [P: (0.0, 1.405792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump pre_fq：@MeshInstance3D@456 MeshInstance3D 包围盒 [P: (0.0, 1.075644, 0.131333), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@449(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump pre_fq：@MeshInstance3D@448 MeshInstance3D 包围盒 [P: (0.0, 0.554834, 0.12184), S: (0.0, 0.0, 0.0)] 父 @Node3D@446(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump pre_fq：body1 MeshInstance3D 包围盒 [P: (0.965389, 0.633478, -0.530204), S: (0.444077, 0.417113, 1.060407)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_lkhuo 材质 
+[tsb] dump pre_fq：body2 MeshInstance3D 包围盒 [P: (-0.13974, 0.210167, -0.754248), S: (2.138212, 1.280287, 1.508485)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_g1can 材质 
+[tsb] dump pre_fq：face MeshInstance3D 包围盒 [P: (0.378634, 0.319389, -0.309835), S: (0.633049, 0.156379, 0.641647)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_jnc5v 材质 
+[tsb] dump pre_fq：DragonHalf_torso MeshInstance3D 包围盒 [P: (1.332793, 1.210466, -0.670481), S: (1.044754, 0.761855, 1.2216)] 父 @MeshInstance3D@283(-) 祖 @MeshInstance3D@273 脚本 - 网格 ArrayMesh  材质 ShaderMaterial res://shaders/dragon_half.gdshader
+[tsb] dump pre_fq：@MeshInstance3D@1455 MeshInstance3D 包围盒 [P: (-1.947859, 0.850391, -3.947859), S: (7.895718, 0.0, 7.895719)] 父 Vfx(-) 祖 Main 脚本 - 网格 QuadMesh  材质 ShaderMaterial res://shaders/space_wave.gdshader
+[tsb] dump pre_fq：DragonMesh MeshInstance3D 包围盒 [P: (0.0, -0.204886, -0.095238), S: (1.0, 0.40958, 0.288368)] 父 ShenLong(res://scripts/heroes/dragon_serpent.gd) 祖 Vfx 脚本 - 网格 ArrayMesh res://assets/fruit/shenlong_bend.res 材质 ShaderMaterial res://shaders/dragon_bend_depth.gdshader
+[tsb] dump pre_fq：@MeshInstance3D@10 MeshInstance3D 包围盒 [P: (-3.2, 0.0, -3.2), S: (6.4, 0.06, 6.4)] 父 @Node3D@4(res://scripts/test_hall.gd) 祖 HallRoot 脚本 - 网格 CylinderMesh  材质 StandardMaterial3D
+[tsb] fq「神龙摆尾」起手：招 dr_q，判定 0.30 秒，状态 神龙摆尾
+[tsb] fq「神龙摆尾」：打掉 0.00 / 1.00 / 0.00 单位（中 / 左右），用时 1.32 秒，冷却 6.7，霸体扛 0 下
+[shot] tsb_yujian_fq_0
+[shot] tsb_yujian_fq_1
+[shot] tsb_yujian_fq_2
+[shot] tsb_yujian_fq_3
+[shot] tsb_yujian_fq_4
+[shot] tsb_yujian_fq_5
+[shot] tsb_yujian_fq_6
+[shot] tsb_yujian_fq_7
+[tsb] dump post_fq：@MeshInstance3D@1193 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump post_fq：@MeshInstance3D@1192 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump post_fq：@MeshInstance3D@1191 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump post_fq：@MeshInstance3D@1190 MeshInstance3D 包围盒 [P: (-0.95, -1.5, -0.95), S: (1.9, 3.9, 1.9)] 父 @Node3D@1186(-) 祖 PortalView 脚本 - 网格 ArrayMesh  材质 ShaderMaterial 
+[tsb] dump post_fq：body1 MeshInstance3D 包围盒 [P: (-0.530204, -0.094517, 0.590535), S: (1.060407, 0.417113, 0.444077)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_lkhuo 材质 
+[tsb] dump post_fq：body2 MeshInstance3D 包围盒 [P: (-0.754248, -0.517828, 0.001528), S: (1.508485, 1.280287, 2.138212)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_g1can 材质 
+[tsb] dump post_fq：@MeshInstance3D@459 MeshInstance3D 包围盒 [P: (-0.14, 1.455792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump post_fq：@MeshInstance3D@458 MeshInstance3D 包围盒 [P: (0.0, 1.405792, 0.255092), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@457(-) 祖 @MeshInstance3D@449 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump post_fq：@MeshInstance3D@456 MeshInstance3D 包围盒 [P: (0.0, 1.075644, 0.131333), S: (0.0, 0.0, 0.0)] 父 @MeshInstance3D@449(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump post_fq：@MeshInstance3D@448 MeshInstance3D 包围盒 [P: (0.0, 0.554834, 0.12184), S: (0.0, 0.0, 0.0)] 父 @Node3D@446(-) 祖 @MeshInstance3D@439 脚本 - 网格  材质 ShaderMaterial res://shaders/block.gdshader
+[tsb] dump post_fq：body1 MeshInstance3D 包围盒 [P: (0.965389, 0.644521, -0.530204), S: (0.444077, 0.417113, 1.060407)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_lkhuo 材质 
+[tsb] dump post_fq：body2 MeshInstance3D 包围盒 [P: (-0.13974, 0.22121, -0.754248), S: (2.138212, 1.280287, 1.508485)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_g1can 材质 
+[tsb] dump post_fq：face MeshInstance3D 包围盒 [P: (0.378634, 0.330432, -0.309835), S: (0.633049, 0.156379, 0.641647)] 父 Skeleton3D(-) 祖 body 脚本 - 网格 ArrayMesh res://assets/hero/aladeng.glb::ArrayMesh_jnc5v 材质 
+[tsb] dump post_fq：@MeshInstance3D@1630 MeshInstance3D 包围盒 [P: (-1.565203, 0.850391, -3.565203), S: (7.130405, 0.0, 7.130405)] 父 Vfx(-) 祖 Main 脚本 - 网格 QuadMesh  材质 ShaderMaterial res://shaders/space_wave.gdshader
+[tsb] dump post_fq：DragonMesh MeshInstance3D 包围盒 [P: (0.0, -0.204886, -0.095238), S: (1.0, 0.40958, 0.288368)] 父 ShenLong(res://scripts/heroes/dragon_serpent.gd) 祖 Vfx 脚本 - 网格 ArrayMesh res://assets/fruit/shenlong_bend.res 材质 ShaderMaterial res://shaders/dragon_bend_depth.gdshader
+[tsb] dump post_fq：@MeshInstance3D@10 MeshInstance3D 包围盒 [P: (-3.2, 0.0, -3.2), S: (6.4, 0.06, 6.4)] 父 @Node3D@4(res://scripts/test_hall.gd) 祖 HallRoot 脚本 - 网格 CylinderMesh  材质 StandardMaterial3D
+[tsb] fq 之后：化龙=true 剩 8.65 秒 · 冷却 0.0 · 虚弱 0.00 · 神龙=false · kit=DragonKit · 觉醒剩 0.0；龙 kit 统计 { "eat": 1, "breath": 1, "breath_hits": 5, "claw": 0, "tail": 1, "summon": 0, "summon_hits": 0, "vortex": 0, "vortex_hits": 0, "shenlong": 0, "shenlong_hits": 0, "fwd": 0, "blast": 3, "trench": 8 }
+[tsb] 结束

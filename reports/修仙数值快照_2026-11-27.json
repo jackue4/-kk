@@ -1,0 +1,532 @@
+{
+	"basis": "current worktree pure functions; no save access or gameplay run",
+	"combat_breakthrough_step": 2.748,
+	"combat_growth_per_realm": 5.187883248,
+	"date": "2026-11-27",
+	"dragon_skills": [
+		{
+			"awake": "焚天：喷 1.5 秒、28 米，火流裹火球，落点连环炸（合计约 2.4），一路犁沟",
+			"awake_cd": 7.0,
+			"awake_name": "焚天",
+			"cd": 8.0,
+			"desc": "仰头一吸，往前喷一道 18 米的龙焰火流 1 秒（合计约 1.5），可跟着镜头慢慢转，落点烧出浅沟。起手霸体",
+			"key": "E",
+			"mp": 0.0,
+			"name": "龙息"
+		},
+		{
+			"awake": "裂空爪：连撕三次、每次再突进一截，最后一爪下劈砸地（合计约 2.4），霸体",
+			"awake_cd": 6.0,
+			"awake_name": "裂空爪",
+			"cd": 7.0,
+			"desc": "瞬身突进 12 米，三道爪痕斜撕（0.6），接上撩把人掀上天（0.7）",
+			"key": "Z",
+			"mp": 0.0,
+			"name": "龙爪"
+		},
+		{
+			"awake": "龙卷：神龙虚影绕身盘两圈（10 米），先吸进来再一甩炸开（合计约 2.0），石环拔地",
+			"awake_cd": 8.0,
+			"awake_name": "龙卷",
+			"cd": 9.0,
+			"desc": "原地一转，龙尾虚影贴地横扫一圈（7 米，1.0），把人扫开，地上划一圈沟。霸体",
+			"key": "Q",
+			"mp": 0.0,
+			"name": "神龙摆尾"
+		},
+		{
+			"awake": "终结「神龙降世」：化作神龙腾空盘旋，俯冲砸地（9 米，3.0，破防），砸出大坑。放完觉醒和化龙一起结束",
+			"awake_cd": 3.0,
+			"awake_name": "神龙降世",
+			"cd": 14.0,
+			"desc": "推掌召出一条神龙魂，往前冲 40 米（宽 4 米，1.6，贯穿），一路犁地",
+			"finisher": true,
+			"key": "R",
+			"mp": 0.0,
+			"name": "召龙"
+		}
+	],
+	"inherit_levels": [
+		{
+			"dmg_mult": 1.0,
+			"lv": 1,
+			"next_xp": 300,
+			"pvp_mult": 1.0,
+			"total_xp": 0
+		},
+		{
+			"dmg_mult": 1.04,
+			"lv": 3,
+			"next_xp": 376,
+			"pvp_mult": 1.04,
+			"total_xp": 636
+		},
+		{
+			"dmg_mult": 1.1,
+			"lv": 6,
+			"next_xp": 529,
+			"pvp_mult": 1.1,
+			"total_xp": 1905
+		},
+		{
+			"dmg_mult": 1.18,
+			"lv": 10,
+			"next_xp": 832,
+			"pvp_mult": 1.18,
+			"total_xp": 4432
+		},
+		{
+			"dmg_mult": 1.3,
+			"lv": 16,
+			"next_xp": 1642,
+			"pvp_mult": 1.3,
+			"total_xp": 11184
+		},
+		{
+			"dmg_mult": 1.38,
+			"lv": 20,
+			"next_xp": 2584,
+			"pvp_mult": 1.3,
+			"total_xp": 19032
+		},
+		{
+			"dmg_mult": 1.48,
+			"lv": 25,
+			"next_xp": 4554,
+			"pvp_mult": 1.3,
+			"total_xp": 35447
+		},
+		{
+			"dmg_mult": 1.58,
+			"lv": 30,
+			"next_xp": 8025,
+			"pvp_mult": 1.3,
+			"total_xp": 64375
+		}
+	],
+	"plants": [
+		{
+			"grow_s": 360.0,
+			"name": "百年灵参",
+			"output": "百年灵参",
+			"realm": 0,
+			"sale": 10,
+			"seed_cost": 4,
+			"tier": 0,
+			"yield": [
+				1,
+				2
+			]
+		},
+		{
+			"grow_s": 720.0,
+			"name": "七彩灵莓",
+			"output": "七彩灵莓",
+			"realm": 0,
+			"sale": 12,
+			"seed_cost": 6,
+			"tier": 0,
+			"yield": [
+				1,
+				2
+			]
+		},
+		{
+			"grow_s": 1200.0,
+			"name": "赤阳芝",
+			"output": "赤阳芝",
+			"realm": 1,
+			"sale": 42,
+			"seed_cost": 16,
+			"tier": 1,
+			"yield": [
+				1,
+				2
+			]
+		},
+		{
+			"grow_s": 3600.0,
+			"name": "血灵花",
+			"output": "血灵花",
+			"realm": 2,
+			"sale": 168,
+			"seed_cost": 64,
+			"tier": 2,
+			"yield": [
+				1,
+				2
+			]
+		},
+		{
+			"grow_s": 5400.0,
+			"name": "玉髓灵藕",
+			"output": "玉髓灵藕",
+			"realm": 2,
+			"sale": 192,
+			"seed_cost": 80,
+			"tier": 2,
+			"yield": [
+				1,
+				2
+			]
+		},
+		{
+			"grow_s": 10800.0,
+			"name": "天山雪莲",
+			"output": "天山雪莲",
+			"realm": 3,
+			"sale": 630,
+			"seed_cost": 240,
+			"tier": 3,
+			"yield": [
+				1,
+				2
+			]
+		},
+		{
+			"grow_s": 14400.0,
+			"name": "炎阳灵瓜",
+			"output": "炎阳灵瓜",
+			"realm": 3,
+			"sale": 720,
+			"seed_cost": 300,
+			"tier": 3,
+			"yield": [
+				1,
+				1
+			]
+		},
+		{
+			"grow_s": 21600.0,
+			"name": "幽冥彼岸花",
+			"output": "幽冥彼岸花",
+			"realm": 4,
+			"sale": 2625,
+			"seed_cost": 1000,
+			"tier": 4,
+			"yield": [
+				1,
+				2
+			]
+		},
+		{
+			"grow_s": 28800.0,
+			"name": "冰魄灵果",
+			"output": "冰魄灵果",
+			"realm": 4,
+			"sale": 3000,
+			"seed_cost": 1200,
+			"tier": 4,
+			"yield": [
+				1,
+				1
+			]
+		}
+	],
+	"realms": [
+		{
+			"atk_first": 1000.0,
+			"atk_last": 1887.876,
+			"boost": 1.3,
+			"break_cost_to": 0,
+			"ceiling": 25.0,
+			"def_first": 500.0,
+			"first_lv": 1,
+			"hero_speed": 28.0,
+			"hp_first": 2500.0,
+			"hp_last": 4719.69,
+			"insight_cap": 10596.430208,
+			"key_craft": 0,
+			"last_lv": 3,
+			"med_per_sec": 0.527696,
+			"mp_display": 60.0,
+			"mp_units": 90.0,
+			"offline_8h_theoretical": 7598.8224,
+			"overlord_xp": 2123.54688,
+			"pill_craft": 20,
+			"pill_heal": 25,
+			"pill_name": "黄龙丹",
+			"pills": [
+				252.8032,
+				505.6064,
+				1011.2128,
+				2022.4256
+			],
+			"power_first": 37500.0,
+			"power_last": 70796.0,
+			"realm": "炼气",
+			"realm_total": 3208.0,
+			"xp_needs": [
+				735.0,
+				1031.0,
+				1442.0
+			]
+		},
+		{
+			"atk_first": 5187.883248,
+			"atk_last": 9794.08027470125,
+			"boost": 1.35,
+			"break_cost_to": 500,
+			"ceiling": 80.0,
+			"def_first": 2593.941624,
+			"first_lv": 4,
+			"hero_speed": 28.0,
+			"hp_first": 12969.70812,
+			"hp_last": 24485.2006867531,
+			"insight_cap": 34905.8833708088,
+			"key_craft": 100,
+			"last_lv": 6,
+			"med_per_sec": 2.026837,
+			"mp_display": 80.0,
+			"mp_units": 95.0,
+			"offline_8h_theoretical": 29186.4528,
+			"overlord_xp": 7217.82348,
+			"pill_craft": 40,
+			"pill_heal": 25,
+			"pill_name": "聚灵丹",
+			"pills": [
+				859.2647,
+				1718.5294,
+				3437.0588,
+				6874.1176
+			],
+			"power_first": 194546.0,
+			"power_last": 367279.0,
+			"realm": "筑基",
+			"realm_total": 51228.0,
+			"xp_needs": [
+				11749.0,
+				16451.0,
+				23028.0
+			]
+		},
+		{
+			"atk_first": 26914.132594879,
+			"atk_last": 50810.5449866899,
+			"boost": 1.5,
+			"break_cost_to": 2500,
+			"ceiling": 0.0,
+			"def_first": 13457.0662974395,
+			"first_lv": 7,
+			"hero_speed": 45.0,
+			"hp_first": 67285.3314871976,
+			"hp_last": 127026.362466725,
+			"insight_cap": 297823.717707353,
+			"key_craft": 400,
+			"last_lv": 9,
+			"med_per_sec": 13.84644,
+			"mp_display": 100.0,
+			"mp_units": 100.0,
+			"offline_8h_theoretical": 199388.736,
+			"overlord_xp": 47051.379,
+			"pill_craft": 60,
+			"pill_heal": 30,
+			"pill_name": "养元丹",
+			"pills": [
+				4153.932,
+				8307.864,
+				16615.728,
+				33231.456
+			],
+			"power_first": 1009280.0,
+			"power_last": 1905396.0,
+			"realm": "结丹",
+			"realm_total": 797481.0,
+			"xp_needs": [
+				182906.0,
+				256074.0,
+				358501.0
+			]
+		},
+		{
+			"atk_first": 139627.377623424,
+			"atk_last": 263599.175158199,
+			"boost": 1.5,
+			"break_cost_to": 12000,
+			"ceiling": 0.0,
+			"def_first": 69813.6888117119,
+			"first_lv": 10,
+			"hero_speed": 65.0,
+			"hp_first": 349068.444058559,
+			"hp_last": 658997.937895497,
+			"insight_cap": 2858023.70956774,
+			"key_craft": 1500,
+			"last_lv": 12,
+			"med_per_sec": 127.26728,
+			"mp_display": 130.0,
+			"mp_units": 106.0,
+			"offline_8h_theoretical": 1832648.832,
+			"overlord_xp": 809991.13,
+			"pill_craft": 160,
+			"pill_heal": 30,
+			"pill_name": "凝魂丹",
+			"pills": [
+				47310.228,
+				94620.456,
+				189240.912,
+				378481.824
+			],
+			"power_first": 5236027.0,
+			"power_last": 9884970.0,
+			"realm": "元婴",
+			"realm_total": 12461402.0,
+			"xp_needs": [
+				2858118.0,
+				4001380.0,
+				5601904.0
+			]
+		},
+		{
+			"atk_first": 724370.53333473,
+			"atk_last": 1367521.74498984,
+			"boost": 1.5,
+			"break_cost_to": 50000,
+			"ceiling": 0.0,
+			"def_first": 362185.266667365,
+			"first_lv": 13,
+			"hero_speed": 90.0,
+			"hp_first": 1810926.33333683,
+			"hp_last": 3418804.36247459,
+			"insight_cap": 27345113.6358768,
+			"key_craft": 5000,
+			"last_lv": 15,
+			"med_per_sec": 1170.2758,
+			"mp_display": 160.0,
+			"mp_units": 112.0,
+			"offline_8h_theoretical": 16851971.52,
+			"overlord_xp": 13590110.38,
+			"pill_craft": 400,
+			"pill_heal": 35,
+			"pill_name": "培婴丹",
+			"pills": [
+				578069.12,
+				1156138.24,
+				2312276.48,
+				4624552.96
+			],
+			"power_first": 27163896.0,
+			"power_last": 51282066.0,
+			"realm": "化神",
+			"realm_total": 194144434.0,
+			"xp_needs": [
+				44528601.0,
+				62339963.0,
+				87275870.0
+			]
+		},
+		{
+			"atk_first": 3757949.75523207,
+			"atk_last": 7094543.15210851,
+			"boost": 1.5,
+			"break_cost_to": 160000,
+			"ceiling": 0.0,
+			"def_first": 1878974.87761604,
+			"first_lv": 16,
+			"hero_speed": 120.0,
+			"hp_first": 9394874.38808019,
+			"hp_last": 17736357.8802713,
+			"insight_cap": 392575029.32891,
+			"key_craft": 14000,
+			"last_lv": 18,
+			"med_per_sec": 16058.88,
+			"mp_display": 200.0,
+			"mp_units": 118.0,
+			"offline_8h_theoretical": 231247872.0,
+			"overlord_xp": 344925016.636,
+			"pill_craft": 900,
+			"pill_heal": 35,
+			"pill_name": "玄元丹",
+			"pills": [
+				7905652.8,
+				15811305.6,
+				31622611.2,
+				63245222.4
+			],
+			"power_first": 140923116.0,
+			"power_last": 266045369.0,
+			"realm": "炼虚",
+			"realm_total": 4538487061.0,
+			"xp_needs": [
+				1040936601.0,
+				1457313249.0,
+				2040237211.0
+			]
+		},
+		{
+			"atk_first": 19495804.5819942,
+			"atk_last": 36805661.5710369,
+			"boost": 1.5,
+			"break_cost_to": 330000,
+			"ceiling": 0.0,
+			"def_first": 9747902.29099709,
+			"first_lv": 19,
+			"hero_speed": 160.0,
+			"hp_first": 48739511.4549855,
+			"hp_last": 92014153.9275921,
+			"insight_cap": 7533372425.77885,
+			"key_craft": 36000,
+			"last_lv": 21,
+			"med_per_sec": 295257.95,
+			"mp_display": 240.0,
+			"mp_units": 124.0,
+			"offline_8h_theoretical": 4251714480.0,
+			"overlord_xp": 11061539038.368,
+			"pill_craft": 1600,
+			"pill_heal": 35,
+			"pill_name": "合道丹",
+			"pills": [
+				152353102.2,
+				304706204.4,
+				609412408.8,
+				1218824817.6
+			],
+			"power_first": 731092672.0,
+			"power_last": 1380212309.0,
+			"realm": "合体",
+			"realm_total": 141814603056.0,
+			"xp_needs": [
+				32526263434.0,
+				45536814525.0,
+				63751525097.0
+			]
+		},
+		{
+			"atk_first": 101141957.997209,
+			"atk_last": 190943475.09594,
+			"boost": 1.5,
+			"break_cost_to": 720000,
+			"ceiling": 0.0,
+			"def_first": 50570978.9986046,
+			"first_lv": 22,
+			"hero_speed": 210.0,
+			"hp_first": 252854894.993023,
+			"hp_last": 477358687.739849,
+			"insight_cap": 216380555588.977,
+			"key_craft": 90000,
+			"last_lv": 24,
+			"med_per_sec": 8130029.768,
+			"mp_display": 300.0,
+			"mp_units": 130.0,
+			"offline_8h_theoretical": 117072428659.2,
+			"overlord_xp": 537252043429.71,
+			"pill_craft": 2800,
+			"pill_heal": 35,
+			"pill_name": "太清丹",
+			"pills": [
+				3243570183.0,
+				6487140366.0,
+				12974280732.0,
+				25948561464.0
+			],
+			"power_first": 3792823425.0,
+			"power_last": 7160380317.0,
+			"realm": "大乘",
+			"realm_total": 6632741276910.0,
+			"xp_needs": [
+				1521271429540.0,
+				2129778832503.0,
+				2981691014867.0
+			]
+		}
+	]
+}
