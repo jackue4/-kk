@@ -1,0 +1,8 @@
+[["sleep", 5], ["shot", "01_hub"],
+ ["vclick", 560, 52, "R"], ["sleep", 16], ["shot", "02_draw_idle"],
+ ["vclick", -335, 796, "C"], ["sleep", 0.5], ["shot", "03_wide"], ["sleep", 0.4], ["shot", "04_sky"], ["sleep", 0.4], ["shot", "05_gate"],
+ ["sleep", 0.3], ["shot", "06_tele"], ["sleep", 0.2], ["shot", "07_launch"], ["sleep", 0.2], ["shot", "08_fly"], ["sleep", 0.2], ["shot", "09_near"],
+ ["sleep", 9], ["shot", "10_one_result"],
+ ["vclick", 335, 796, "C"], ["sleep", 4.6], ["shot", "11_ten_tele"], ["sleep", 0.4], ["shot", "12_ten_fly"], ["sleep", 16], ["shot", "13_ten_result"],
+ ["vclick", 68, 52, "R"], ["sleep", 3], ["shot", "14_back"],
+ ["vclick", 68, 52, "R"], ["sleep", 3], ["shot", "15_hub"], ["sleep", 0.5]]

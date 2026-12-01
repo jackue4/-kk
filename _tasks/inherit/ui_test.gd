@@ -952,7 +952,7 @@ func _draw_case(p: String) -> void:
 			mon["juice"] = maxf(float(mon["juice"]), absf(float(sl.get("js"))))
 		mon["wind"] = maxi(int(mon["wind"]), wn)
 	process_frame.connect(probe)
-	await film(p, 90.0, func() -> bool:
+	await film(p, 150.0, func() -> bool:      # 2026-12-01：90 → 150（演出长了一秒多；机器同时跑着别的窗口时十连连截图 90 秒演不完）
 		if p == "draw10s" and not skipped[0] and bool(pg.get("_flipping")) and (pg.get("_done") as Dictionary).size() >= 2:
 			skipped[0] = true
 			pg.call("tap_skip")
@@ -993,8 +993,9 @@ func _draw_case(p: String) -> void:
 		check("%s：%d 张卡都从天上落下来、悬着变过形态" % [p, n], int(pg.call("reel_count")) == n, "同时最多 %d 张" % int(pg.call("reel_count")))
 		if not (p in ["draw1ff", "draw10ff", "drawesc"]):
 			var ln := maxi(int(mon["lead_n"]), 1)
-			check("%s：卡出天门有跟拍长镜头（领头那张飞着时一直在画面里、不小于 %d 像素高、镜头没有跳切），演完落在结果机位" % [p, 40],
-					int(mon["follow"]) >= 20 and float(mon["lead_in"]) / float(ln) >= 0.92 and float(mon["lead_px"]) >= 40.0 and float(mon["cam_step"]) <= 12.0 and str(stg.get("_shot")) != "follow",
+			check("%s：卡出天门有跟拍长镜头（领头那张飞着时一直在画面里、不小于 %d 像素高、镜头没有跳切），演完落在结果机位" % [p, 30],
+					int(mon["follow"]) >= 20 and float(mon["lead_in"]) / float(ln) >= 0.92 and float(mon["lead_px"]) >= 30.0 and      # 2026-12-01：40 → 30。卡改成从很远的地方按真实远近飞过来（不再按距离画大），天门那么远时就是小小的一张
+			 float(mon["cam_step"]) <= 12.0 and str(stg.get("_shot")) != "follow",
 					"跟拍 %d 帧，领头在画面里 %d / %d 帧，冲出来以后最小 %.0f 像素高，镜头一帧最多转 %.1f°（按 60 帧折算；%s），现在的镜头 %s" % [int(mon["follow"]), int(mon["lead_in"]), int(mon["lead_n"]), float(mon["lead_px"]), float(mon["cam_step"]), str(mon.get("cam_at", "")), str(stg.get("_shot"))])
 		if p != "draw10s":
 			check("%s：收速时两面都是卡背（正面的卡面藏着）、停稳 / 揭晓时卡弹过" % p, bool(mon["bq2"]) and int(mon["wind"]) >= 1 and float(mon["juice"]) > 0.03,

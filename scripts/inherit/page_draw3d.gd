@@ -922,6 +922,8 @@ func _charge_up(fast := false) -> void:
 	_scene.set_counts({"shougu": _n, "lingjing": _n, "guhun": _boost}, false)
 	_scene.placed_n = _n
 	_scene.cam_shot("sky", dur + 0.55)
+	# 第四轮（用户：「首先镜头fov迅速拉大，镜头左右晃动，模拟那种拍美剧直播的镜头拍摄手法」）：一按下去视角猛地拉开、机位手持着晃
+	_scene.live_open(40.0, 1.0)       # 三改：24 → 40（视角到 96 度上下，机位同时后退四米多）
 	_scene.set_sky("ring_k", 0.7)
 	_scene.set_sky("night", 1.0)          # 天色暗下来
 	_sfx("dissolve_ignite", -4.0, 0.85)
@@ -970,6 +972,9 @@ func _omen(res: Array, fast := false) -> void:
 		top = best - 1
 	var start := top if fast else maxi(top - 2, 0)
 	_omen_shown = start
+	# 第四轮：天门开了——镜头甩过去对正它，视角先收回一半（还在找），手上晃得小一点
+	_scene.cam_shot("gate", 0.6)
+	_scene.live_zoom(22.0, 0.8)
 	_scene.set_omen(start, 0.72)
 	_scene.omen_kick(0.8)
 	_sfx("reel_slow", -8.0, 0.7)
@@ -1016,12 +1021,15 @@ func _drop(res: Array, fast := false) -> void:
 	_scene.beam_k = 0.3
 	_sfx("fist_charge", -11.0, 1.15)
 	# 第三轮：跟拍长镜头（draw_stage.cam_follow）。卡先在天门里现身、冲出来、越飞越慢落到位；镜头从仰头看天一路咬着领头那张走到结果机位
-	var d0 := 0.32 if fast else 0.5
+	# 第四轮（用户：「聚焦黑洞中飞出来的卡片，卡片可以稍等1秒后飞出，镜头跟随卡片飞出来的轨迹慢慢恢复……卡片可以稍微飞一点距离」）：
+	# 卡先在天门里亮一秒（镜头猛推过去对焦），再冲出来走一条更长的 S 形路线；连着再来（fast）时等半秒
+	var d0 := 0.1 if fast else 0.15
+	var hold := 0.5 if fast else 1.0
 	var gap := 0.13
-	var fall := (1.8 if fast else 2.3) if n == 1 else (1.6 if fast else 1.9)
+	var fly := (2.5 if fast else 3.5) if n == 1 else (2.1 if fast else 2.8)      # 三改：路又远了大半，再多飞一会儿
 	for j in n:
-		_scene.drop(j, d0 + gap * float(j), fall)
-	_scene.cam_follow(d0 + fall + gap * float(n - 1) * 0.5 + 0.12, 0)
+		_scene.drop(j, d0 + gap * float(j), hold + fly, hold)
+	_scene.cam_follow(d0 + hold + fly + gap * float(n - 1) * 0.5 + 0.12, 0, d0 + hold)
 	while not _scene.all_landed():
 		if _rv.ff:
 			return

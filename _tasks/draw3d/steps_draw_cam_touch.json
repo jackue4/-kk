@@ -1,0 +1,6 @@
+[["sleep", 5],
+ ["vclick", 560, 52, "R"], ["sleep", 16], ["shot", "01_draw_idle"],
+ ["vclick", -335, 796, "C"], ["sleep", 3.6], ["shot", "02_tele_hold"], ["sleep", 9], ["shot", "03_one_result"],
+ ["vclick", 335, 796, "C"], ["sleep", 6.0], ["shot", "04_ten_fly"], ["sleep", 16], ["shot", "05_ten_result"],
+ ["vclick", 68, 52, "R"], ["sleep", 3],
+ ["vclick", 68, 52, "R"], ["sleep", 3], ["shot", "06_hub"], ["sleep", 0.5]]

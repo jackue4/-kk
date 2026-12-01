@@ -58,9 +58,11 @@ const CELL := Vector2(450.0, 600.0)                 # 图集里一格（卡 300 
 const ONE_CAM := Vector3(0.0, 3.1, 6.8)             # 单抽的结果镜头（第三轮，用户：「单抽卡片的时候，卡片要居中，描述文本可以放在侧面」）：正对着卡，卡在画面正中，主角的头顶在正下方两颗按钮之间
 const ONE_LOOK := Vector3(0.0, 2.93, -2.2)
 const ONE_FOV := 24.0
-const EMERGE_D := 72.0                             # 卡在天门里现身的地方离镜头多远（天门画在天穹上、没有远近；卡得有：太远了镜头推上去也只是一个点）
+const EMERGE_D := 260.0                            # 卡在天门里现身的地方离镜头多远（天门画在天穹上、没有远近；卡得有：太远了镜头推上去也只是一个点）
 const FALL_HOLD := 0.16                             # 降世头一小段：在天门里现身（原地涨大、越来越亮），然后才冲出来
-const FAR_K := 6.5                                  # 远处的卡最多画大几倍
+const FAR_K := 3.0                                  # 远处的卡最多画大几倍（第四轮二改：6.5 → 1.8。用户：「要有空间感，看到卡片从很远的距离飞过来」——
+                                                    # 原来按距离画大，一路上看着一样大，没有远近；现在只在天门那么远时略放大一点保证看得见，飞近的过程是真实的近大远小）
+const FAR_NEAR := 40.0                              # 飞到离镜头这么近就是真大小了
 const FAR_D := 9.5                                  # 离镜头比这远的卡按距离画大（看上去一直是「这么远的一张卡」那么大），飞到这以内才是真大小
 const ARC_R := 4.2                                  # 多抽：卡排在离主角多远的弧上
 const OMEN_DIR := Vector3(0.0, 0.45, -0.893)        # 异象在天上哪个方向
@@ -149,6 +151,8 @@ class Slot extends Node3D:
 	var rest_yaw := 0.0
 	var b0 := Vector3.ZERO
 	var b1 := Vector3.ZERO
+	var b2 := Vector3.ZERO        # 第四轮：路线多一个拐点（从另一侧、靠近镜头的地方兜回来），飞得远一点、看得见这一路
+	var hold := 0.16              # 这一趟头上有多大一段是在天门里等着（占 dur 的几成）
 	var form_tier := 0
 	var lock_req := false
 	var force_tier := -1
@@ -235,6 +239,11 @@ var _cam_shake := 0.0
 var _par := Vector2.ZERO
 var _orbit := 0.0                 # 神阶特写时绕着卡慢慢转一点
 var _fov_kick := 0.0              # 镜头猛推一下（视角一缩再松回来）
+var _zoom := 0.0                  # 直播 / 纪实片式的变焦：视角额外加减多少度（一根带过冲的弹簧：猛拉一下、收住）
+var _zoom_to := 0.0
+var _zoom_v := 0.0
+var _hand := 0.0                  # 手持晃动有多大（0 = 架在脚架上）
+var _hand_to := 0.0
 var _fl := {}                     # 跟拍（cam_follow）：{t, dur, k0, k2, j, look, side}
 var _cur: Array = [Vector3(0.0, 2.2, 10.5), Vector3(0.0, 3.0, 0.0), 50.0]      # 这一帧镜头实际在哪（不算飘 / 抖）
 # 天象（现在的值 / 要去的值）
@@ -665,6 +674,16 @@ func _apply_cam(dt: float) -> void:
 	_cur = [pos, look, fov]
 	_fov_kick = lerpf(_fov_kick, 0.0, 1.0 - exp(-5.0 * dt))
 	fov -= _fov_kick
+	# 第四轮（用户：「镜头fov迅速拉大，镜头左右晃动，模拟那种拍美剧直播的镜头拍摄手法」）：变焦走弹簧（约 0.2 秒到位、过冲一成再收住）
+	_zoom_v += ((_zoom_to - _zoom) * 150.0 - _zoom_v * 15.0) * dt
+	_zoom += _zoom_v * dt
+	fov = clampf(fov + _zoom, 12.0, 112.0)
+	# 三改（用户：「fov拉的还是不够远，再拉远一点」）：视角拉开的同时机位顺着视线往后退一截——光放大视角只是画面被撑开，退一步才有「拉远」的感觉
+	# （只在水平方向退、再抬高一点：镜头是仰着的，顺着视线退会钻到水面底下）
+	if _zoom > 0.0:
+		var bk := Vector3(look.x - pos.x, 0.0, look.z - pos.z).normalized()
+		pos += -bk * _zoom * 0.11 + Vector3(0.0, _zoom * 0.02, 0.0)
+	_hand = lerpf(_hand, _hand_to, 1.0 - exp(-3.5 * dt))
 	# 轻轻飘（待机 / 结果）+ 跟一点指针（待机）
 	var dk := 1.0 if _shot == "idle" else (drift if _shot == "result" else 0.25)
 	pos += Vector3(sin(_T * 0.23) * 0.22, sin(_T * 0.17 + 1.0) * 0.07, 0.0) * dk
@@ -684,6 +703,17 @@ func _apply_cam(dt: float) -> void:
 		var a := _cam_shake * _cam_shake * 0.16
 		pos += Vector3(_rng.randf_range(-a, a), _rng.randf_range(-a, a), 0.0)
 		look += Vector3(_rng.randf_range(-a, a), _rng.randf_range(-a, a), 0.0) * 1.6
+	if _hand > 0.002:
+		# 手持：主要是左右晃（几个不成倍数的慢波叠起来，不是随机抖），带一点点上下和侧倾；长焦时角度收小（不然画面甩得太厉害）
+		var ht := _T
+		var hk := _hand * clampf(fov / 56.0, 0.4, 1.4)
+		var hy := (sin(ht * 2.1) * 0.55 + sin(ht * 4.3 + 1.3) * 0.3 + sin(ht * 8.7 + 0.5) * 0.15) * 0.085 * hk
+		var hp := (sin(ht * 2.6 + 0.7) * 0.55 + sin(ht * 5.1) * 0.3 + sin(ht * 9.6 + 2.0) * 0.15) * 0.03 * hk
+		var hd := look - pos
+		var hr := hd.cross(Vector3.UP).normalized()
+		look = pos + hd.rotated(Vector3.UP, hy).rotated(hr, hp)
+		pos += hr * sin(ht * 1.7 + 0.9) * 0.16 * _hand
+		roll += sin(ht * 1.5 + 0.4) * 0.02 * _hand
 	_cam.fov = fov
 	var cb := Basis.looking_at(look - pos, Vector3.UP)
 	if roll != 0.0:
@@ -716,14 +746,24 @@ func _cam_now() -> Array:
 ##   ③ 摇臂：机位升起来、往卡来的反方向荡出去一截再荡回来（背景——天 / 地平线 / 水面 / 主角——从卡后面横着扫过去，卡始终在画面里），带一点侧倾
 ##   ④ 收：卡越飞越慢，视角再收回长焦、机位落到结果机位上，侧倾回正
 ## dur = 整段多长（从调用起算，含卡出发前那一小段）。演完自己变回 result 镜头
-func cam_follow(dur: float, j := 0) -> void:
+func cam_follow(dur: float, j := 0, launch_t := -1.0) -> void:
 	var k0 := _cam_now()
 	var k2 := _shot_result()
 	var side := 1.0
 	if j >= 0 and j < _slots.size():
 		var s: Slot = _slots[j]
 		side = -signf(s.b1.x - s.rest.x) if absf(s.b1.x - s.rest.x) > 0.01 else 1.0
-	_fl = {"t": 0.0, "dur": maxf(dur, 0.2), "k0": k0, "k2": k2, "j": j, "look": k0[1], "side": side}
+	# 直播式变焦这会儿加在视角上的那一截并进起点里（之后的视角全由跟拍自己走）
+	k0[2] = clampf(float(k0[2]) + _zoom, 12.0, 112.0)
+	if _zoom > 0.0:
+		# 退出去的那一截也并进起点（不然找焦那一下机位会跳）
+		var kb := Vector3((k0[1] as Vector3).x - (k0[0] as Vector3).x, 0.0, (k0[1] as Vector3).z - (k0[0] as Vector3).z).normalized()
+		k0[0] = (k0[0] as Vector3) - kb * _zoom * 0.11 + Vector3(0.0, _zoom * 0.02, 0.0)
+	_zoom = 0.0
+	_zoom_to = 0.0
+	_zoom_v = 0.0
+	_fl = {"t": 0.0, "dur": maxf(dur, 0.2), "k0": k0, "k2": k2, "j": j, "look": k0[1], "side": side,
+			"ul": (launch_t / maxf(dur, 0.2)) if launch_t > 0.0 else 0.17}
 	_shot = "follow"
 	_focus_j = -1
 	_c0 = k2
@@ -733,22 +773,45 @@ func cam_follow(dur: float, j := 0) -> void:
 	_cur = k0.duplicate()
 
 
+## 直播式的开场（第四轮）：视角猛地拉大 wide 度、机位开始左右晃（hand = 晃多大）
+func live_open(wide := 20.0, hand := 1.0) -> void:
+	_zoom_to = wide
+	_hand_to = hand
+	_hand = maxf(_hand, hand * 0.5)
+
+
+## 变焦到（相对当前镜头的视角）加减 z 度；hand >= 0 时顺便改手持晃动的大小
+func live_zoom(z: float, hand := -1.0) -> void:
+	_zoom_to = z
+	if hand >= 0.0:
+		_hand_to = hand
+
+
 ## 跟拍这一帧的机位：[位置, 看哪, 视角, 侧倾]
+## 第四轮（用户：「聚焦黑洞中飞出来的卡片，卡片可以稍等1秒后飞出，镜头跟随卡片飞出来的轨迹慢慢恢复，需要看到卡片飞行的轨迹和运动路线」）：
+##   ① 找焦：视角从广角猛推成长焦（过头一点再收住，像摄影师在找焦），天门连同里面那张卡顶到画面正中；手上还在微微晃
+##   ② 等：卡在天门里越来越亮，镜头架着不动（长焦上轻轻呼吸）
+##   ③ 追：卡冲出来的那一下比镜头快——先甩出画面中心，镜头滞后着追；视角同时慢慢放开，卡走的这一路（拖尾）都在画面里
+##   ④ 收：机位沿一条弧摇到结果机位，视角收回结果画面，手稳下来
 func _follow_pose(dt: float) -> Array:
 	_fl["t"] = float(_fl["t"]) + dt
-	var u := clampf(float(_fl["t"]) / float(_fl["dur"]), 0.0, 1.0)
+	var tt := float(_fl["t"])
+	var u := clampf(tt / float(_fl["dur"]), 0.0, 1.0)
+	var ul := clampf(float(_fl.get("ul", 0.17)), 0.02, 0.8)
+	var v := clampf((u - ul) / (1.0 - ul), 0.0, 1.0)          # 卡冲出来以后这一段走了多少
 	var k0: Array = _fl["k0"]
 	var k2: Array = _fl["k2"]
 	var side := float(_fl["side"])
 	var single := _slots.size() <= 1
 	var p0: Vector3 = k0[0]
 	var p2: Vector3 = k2[0]
-	# 机位：一条弧（起点 → 升高 + 往侧面荡出去 → 结果机位）
-	var ctrl := (p0 + p2) * 0.5 + Vector3(side * (5.6 if single else 6.4), 6.4 if single else 6.8, 1.2)
-	var ep := _ease(u)
+	# 机位：卡出来之前架在原地；出来以后沿一条弧（升高 + 往侧面荡出去）摇到结果机位
+	var ctrl := (p0 + p2) * 0.5 + Vector3(side * (4.8 if single else 5.8), 5.4 if single else 6.2, 1.1)
+	var ep := _ease(v)
 	var pos := p0.lerp(ctrl, ep).lerp(ctrl.lerp(p2, ep), ep)
-	# 看哪：咬着卡走（带一点滞后），后半程让到结果画面的构图上
+	# 看哪：咬着卡走；后半程让到结果画面的构图上
 	var tgt: Vector3 = k2[1]
+	var card_d := 12.0            # 卡离镜头多远（视角跟着它放开）
 	var j := int(_fl["j"])
 	if j >= 0 and j < _slots.size():
 		var s: Slot = _slots[j]
@@ -757,30 +820,37 @@ func _follow_pose(dt: float) -> Array:
 			cp = s.b0
 		elif s.mode == "fall":
 			cp = s.global_position
+		card_d = cp.distance_to(pos)
 		if single:
-			tgt = cp + ((k2[1] as Vector3) - s.rest) * smoothstep(0.35, 1.0, u)
+			tgt = cp + ((k2[1] as Vector3) - s.rest) * smoothstep(0.45, 1.0, v)
 		else:
-			tgt = cp.lerp(k2[1], smoothstep(0.4, 0.86, u))
-	var rate := lerpf(4.6, 12.0, smoothstep(0.1, 0.7, u))
+			tgt = cp.lerp(k2[1], smoothstep(0.45, 0.9, v))
+	# 找焦那一下甩得快；卡刚冲出来时故意慢半拍（它先跑出画面中心，轨迹才看得出来），之后越咬越紧
+	var rate := 14.0 if v <= 0.0 else lerpf(3.6, 11.5, smoothstep(0.0, 0.55, v))
 	var lk: Vector3 = (_fl["look"] as Vector3).lerp(tgt, 1.0 - exp(-rate * dt))
 	_fl["look"] = lk
-	var look := lk.lerp(k2[1], smoothstep(0.88, 1.0, u))
-	# 视角：推（长焦）→ 放开 → 收
+	var look := lk.lerp(k2[1], smoothstep(0.9, 1.0, v))
+	# 视角
 	var f0 := float(k0[2])
 	var f2 := float(k2[2])
-	var f_in := 23.0 if single else 28.0
-	var f_mid := 38.0 if single else 50.0
+	var f_in := 24.0 if single else 30.0
+	var f_mid := 56.0 if single else 62.0          # 三改：卡飞到跟前时视角放得更开（掠过镜头那一下背景被撑开）
 	var fov := f2
-	if u < 0.17:
-		fov = lerpf(f0, f_in, _ease(u / 0.17))
-	elif u < 0.5:
-		fov = lerpf(f_in, f_mid, _ease((u - 0.17) / 0.33))
+	if v <= 0.0:
+		var x := clampf(tt / 0.34, 0.0, 1.0)
+		var back := 1.0 + 2.2 * pow(x - 1.0, 3.0) + 1.2 * pow(x - 1.0, 2.0)          # 过头一点再回来
+		fov = lerpf(f0, f_in, back) + sin(tt * 5.2) * 0.45 * smoothstep(0.34, 0.7, tt)
 	else:
-		fov = lerpf(f_mid, f2, _ease((u - 0.5) / 0.5))
-	var roll := side * 0.085 * sin(PI * clampf(u * 1.2, 0.0, 1.0)) * (1.0 - u) * 2.0
+		# 二改：卡还远的时候一直用长焦咬着它（看得见它从天门那么远的地方过来、越来越大），飞近了视角才跟着放开（背景一下子铺开：纵深和速度都在这儿），落位前收到结果画面
+		var near := 1.0 - smoothstep(12.0, 80.0, card_d)
+		fov = lerpf(lerpf(f_in, f_mid, near), f2, _ease(clampf((v - 0.62) / 0.38, 0.0, 1.0)))
+	# 手持：等卡时晃得小，卡出来那一下大一点，之后一路收，落位时稳住
+	_hand_to = 0.5 if v <= 0.0 else lerpf(0.9, 0.0, smoothstep(0.05, 0.85, v))
+	var roll := side * 0.07 * sin(PI * clampf(v * 1.2, 0.0, 1.0)) * (1.0 - v) * 2.0
 	if u >= 1.0:
 		_shot = "result"
 		_fl = {}
+		_hand_to = 0.0
 		return [p2, k2[1], f2, 0.0]
 	return [pos, look, fov, roll]
 
@@ -795,12 +865,19 @@ func cam_shot(shot: String, dur := 1.0, j := -1) -> void:
 	_c1 = _shot_of(shot)
 	_cu = 0.0 if dur > 0.01 else 1.0
 	_cdur = maxf(dur, 0.01)
+	if shot != "sky" and shot != "gate":
+		# 直播式的变焦 / 手持只属于仰头看天那一段：换到别的镜头就收掉
+		_zoom_to = 0.0
+		_hand_to = 0.0
 
 
 func _shot_of(shot: String) -> Array:
 	match shot:
 		"sky":
 			return [Vector3(0.0, 1.25, 6.8), Vector3(0.0, 9.6, -14.0), 56.0]
+		"gate":
+			# 第四轮：和 sky 同一个机位，镜头对正天门（异象的正中）
+			return [Vector3(0.0, 1.25, 6.8), Vector3(0.0, 1.25, 6.8) + OMEN_DIR.normalized() * 30.0, 56.0]
 		"result":
 			return _shot_result()
 		"god":
@@ -1516,15 +1593,16 @@ func light_pip(j: int) -> void:
 
 ## 第 j 张从天上砸下来（delay 秒后出发，dur 秒落到自己的位置）
 ## 降世这一路走到哪了（0..1）：头一小段在天门里几乎不动（现身），冲出来的那一下最快，之后越飞越慢、缓缓到位
-func _fall_e(u: float) -> float:
-	if u < FALL_HOLD:
-		var a := u / FALL_HOLD
+func _fall_e(u: float, h := FALL_HOLD) -> float:
+	if u < h:
+		var a := u / h
 		return 0.025 * a * a
-	var v := (u - FALL_HOLD) / (1.0 - FALL_HOLD)
-	return 0.025 + 0.975 * (1.0 - pow(1.0 - v, 3.3))
+	var v := (u - h) / (1.0 - h)
+	return 0.025 + 0.975 * (1.0 - pow(1.0 - v, 2.2))      # 第四轮：3.3 → 2.2，前半程别冲得那么急（远远飞过来的那一段要看得清）
 
 
-func drop(j: int, delay := 0.0, dur := 0.95) -> void:
+## hold_s = 这一趟头上在天门里等多久（秒；第四轮：等一秒再冲出来。不给 = 老的比例 FALL_HOLD）
+func drop(j: int, delay := 0.0, dur := 0.95, hold_s := -1.0) -> void:
 	if j < 0 or j >= _slots.size():
 		return
 	var s: Slot = _slots[j]
@@ -1537,7 +1615,12 @@ func drop(j: int, delay := 0.0, dur := 0.95) -> void:
 	var fan := 0.0 if _slots.size() <= 1 else 1.0
 	s.b0 = c0 + OMEN_DIR.normalized() * EMERGE_D + Vector3(_rng.randf_range(-3.0, 3.0), _rng.randf_range(-2.0, 2.0), 0.0) * fan
 	var side := signf(s.rest.x) if absf(s.rest.x) > 0.3 else (1.0 if _rng.randf() < 0.5 else -1.0)
-	s.b1 = s.rest + Vector3(side * _rng.randf_range(9.0, 14.0), _rng.randf_range(12.0, 16.0), -_rng.randf_range(8.0, 13.0))
+	s.b1 = s.rest + Vector3(side * _rng.randf_range(24.0, 34.0), _rng.randf_range(18.0, 26.0), -_rng.randf_range(34.0, 52.0))      # 三改：拐点再放远一倍，弧更长更开
+	# 第四轮（用户：「需要看到卡片飞行的轨迹和运动路线，卡片可以稍微飞一点距离」）：从侧上方兜下来以后不直接落位，
+	# 先掠到另一侧、靠近镜头的地方再拐回来（一条 S 形的路）。多抽的拐得小（十张都往镜头前掠会糊成一团）
+	var hook := 1.0 if _slots.size() <= 1 else 0.4
+	s.b2 = s.rest + Vector3(-side * _rng.randf_range(6.0, 8.0), _rng.randf_range(2.0, 3.2), _rng.randf_range(4.0, 5.2)) * hook
+	s.hold = clampf(hold_s / maxf(dur, 0.05), 0.02, 0.8) if hold_s > 0.0 else FALL_HOLD
 	s.launched = false
 	s.far = FAR_K
 	s.trail.clear()
@@ -1692,6 +1775,11 @@ func finish() -> void:
 	_focus_to = 0.0
 	_focus = 0.0
 	_fov_kick = 0.0
+	_zoom = 0.0
+	_zoom_to = 0.0
+	_zoom_v = 0.0
+	_hand = 0.0
+	_hand_to = 0.0
 	_sk_to["dim_k"] = 0.0
 	charge_k = 0.0
 	beam_k = 0.0
@@ -1937,15 +2025,15 @@ func _tick_slot(s: Slot, dt: float) -> void:
 				return
 		"fall":
 			var u := clampf(s.t / s.dur, 0.0, 1.0)
-			var e := _fall_e(u)
-			if not s.launched and u >= FALL_HOLD:
+			var e := _fall_e(u, s.hold)
+			if not s.launched and u >= s.hold:
 				# 冲出天门：一圈空间波动从天门推开、天门猛转一下；领头的那张镜头一缩 + 色散
 				s.launched = true
 				s.flash = 0.55
 				s.halo_k = 2.6
 				s.halo_to = 1.1
 				shock_at(s.b0, 0.026 if s.j == 0 else 0.01, 0.9, 0.9)
-				burst3d(s.b0, s.col.lerp(Color.WHITE, 0.5), (10 if lite else 22) if s.j == 0 else 5, 15.0, 1.3, 1, 3.0)      # 一把星屑跟着喷出天门（远，画大）
+				burst3d(s.b0, s.col.lerp(Color.WHITE, 0.5), (10 if lite else 22) if s.j == 0 else 5, 30.0, 2.6, 1, 3.0)      # 一把星屑跟着喷出天门（远，画大）
 				if s.j == 0:
 					omen_kick(1.3)
 					cam_punch(5.0)
@@ -1953,17 +2041,20 @@ func _tick_slot(s: Slot, dt: float) -> void:
 					_cam_shake = maxf(_cam_shake, 0.45)
 				launched.emit(s.j)
 			# 现身时从一个点涨开（带一点回弹）；远处画大一点、飞近了收回原大
-			var pop := clampf(u / (FALL_HOLD * 0.9), 0.0, 1.0)
+			var pop := clampf(s.t / minf(0.34, s.hold * s.dur * 0.9), 0.0, 1.0)      # 现身只用三分之一秒（等的那一秒里它已经在那儿亮着了）
 			pop = 1.0 + 2.2 * pow(pop - 1.0, 3.0) + 1.2 * pow(pop - 1.0, 2.0)
-			var p := s.b0.lerp(s.b1, e).lerp(s.b1.lerp(s.rest, e), e)
-			s.far = lerpf(clampf(p.distance_to(cam_p) / FAR_D, 1.0, FAR_K if _slots.size() <= 1 else FAR_K * 0.7), 1.0, smoothstep(0.86, 1.0, e)) * maxf(pop, 0.0)      # 多抽的在天门口挤在一起，别画那么大
+			var q0 := s.b0.lerp(s.b1, e)
+			var q1 := s.b1.lerp(s.b2, e)
+			var q2 := s.b2.lerp(s.rest, e)
+			var p := q0.lerp(q1, e).lerp(q1.lerp(q2, e), e)
+			s.far = (1.0 + (FAR_K - 1.0) * smoothstep(FAR_NEAR, EMERGE_D, p.distance_to(cam_p))) * maxf(pop, 0.0)      # 多抽的在天门口挤在一起，别画那么大
 			var vel := (p - s.last_pos) / maxf(dt, 0.001)
 			s.last_pos = p
 			s.global_position = p
 			s.yaw += 14.0 * dt      # 落的时候转慢一点：远远的一个小点转得飞快，看着是在闪
 			var sp := vel.length()
 			s.trail.append(p)
-			if s.trail.size() > (18 if lite else 30):
+			if s.trail.size() > (64 if lite else 140):      # 第四轮：尾巴拉长一倍多（一秒多走过的路都留在画面里）
 				s.trail.pop_front()
 			if sp > 0.5:
 				var back := -vel / sp

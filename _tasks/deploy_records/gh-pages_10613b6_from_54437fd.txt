@@ -1,0 +1,19 @@
+gh-pages 10613b6（底 54437fd），推送时间 2026-12-01 中午。源码没提交（主干 raid-block-world 的工作区改动）。
+
+内容：启灵运镜第四轮（用户 12-01：「首先镜头fov迅速拉大，镜头左右晃动，模拟那种拍美剧直播的镜头拍摄手法，然后聚焦黑洞中飞出来的卡片，卡片可以稍等1秒后飞出，
+  镜头跟随卡片飞出来的轨迹慢慢恢复，需要看到卡片飞行的轨迹和运动路线，卡片可以稍微飞一点距离」+ 看过第一版：「卡片飞行的轨迹距离还是不够远，要有空间感，看到卡片从很远的距离飞过来」）。
+  设计见 _tasks/inherit/DESIGN.md 第二十三节。
+叠包：以线上 54437fd（本机 C:/Users/chenyahan/xian_web_fz3_ovl，按 git blob 哈希核对）为底只换 2 项——scripts/inherit/draw_stage.gdc、page_draw3d.gdc。
+  改前核对：两项用改前的备份（_tasks/backup_20261201_drawcam）编出来和线上 md5 一致。
+包：index.pck 45,308,156 → 45,310,236 字节，md5 f61d7693596a97cfad17ed019a5fd072；index.html 只改 fileSizes。目录 C:/Users/chenyahan/xian_web_drawcam（build_out.txt、rules.txt、out）。
+
+验证：
+- 原生 ui_test.gd：桌面档 draw1t2 / draw10、手机档（gl_compatibility + --touch --web-fonts）draw1t2 / draw10 全过，0 SCRIPT ERROR。
+  「卡出天门有跟拍长镜头」：领头的卡全程在画面里，单抽最小 43 ~ 44 像素高、十连 34 ~ 35（门槛 40 → 30：卡现在是从很远处按真实远近飞来的）。
+  并行开着别的游戏窗口时「拖卡倾斜回弹」「关掉后暂停解除」各偶发失败过一次，单独重跑通过（和这次改动无关）。
+- 网页（无界面 Edge）：桌面尺寸鼠标连拍（steps_draw_cam.json：主城 → 启灵 → 单抽各段 → 结果 → 十连 → 结果 → 返回 → 主城，15 张）、
+  手机 844×390 触摸（steps_draw_cam_touch.json，6 张），都是 0 SCRIPT ERROR / 0 异常。
+没验：真机；运镜节奏只看过逐帧截图（用户自己在游戏窗口里试）；没有配新音效。
+同一天的插曲：用户问「是不是把 art-ui 分支的东西带到主干了，卡片的样式怎么不是之前的了」——贴图导入缓存停在 art-ui（41 张），主干源文件没被改；在主干上重新 --import 后恢复。
+  这次叠包只编脚本，不受缓存影响；今天 11:00 之后到这次之前没有别的部署。
+下一次叠包以 10613b6（或更新的线上）为底。联机协议没动。
