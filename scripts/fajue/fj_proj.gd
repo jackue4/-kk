@@ -22,6 +22,14 @@ const ORBIT_TURNS := 1.6        # 每秒绕几圈
 const ORBIT_DMG := 0.5
 const SKY_H := 6.5
 const SPLASH_DMG := 0.5
+## 2026-12-02 用户：「冰锥……没有打到人，丢到场景地形，也可以破坏场景方块，但是力度不用太大」——
+## 玄冰锥（不带化巨；化巨照原来的大坑）撞地 / 撞墙 / 天降落地：凿一个小浅坑（Destruct.blast 最小那一档，fj_ctx.blast 已经是浅坑），
+## 同一时间连着落的只凿一次（一化三、九霄冰陨一把落好几根，别凿成一个大窟窿）
+const ICE_CHIP_R := 1.1
+const ICE_CHIP_POW := 0.35
+const ICE_CHIP_GAP := 0.15        # 秒：这么短的时间里再落的，离上一个坑 2.5 米内就不再凿
+static var _chip_t := -1.0
+static var _chip_at := Vector3.INF
 const BURST_MAX := 3
 const LIFE_MAX := 9.0
 ## 斗法（打真人 / AI 修士）：心法倍率最多 ×1.5、神通伤害七折、碎冰 ×1.5（平时 ×2）
@@ -597,6 +605,8 @@ func _land(at: Vector3) -> void:
 	if int(spec["giant"]) > 0:
 		FjFx.heavy_impact(at, Vector3.DOWN, _spell, sqrt(_scale), true)
 		ctx.call("blast", at, 1.6 * sqrt(_scale), 0.6)
+	else:
+		_ice_chip(at)
 	if bool(spec.get("quake", false)):
 		# 天剑：落地这一下是整套里最重的
 		FjFx.quake_fx(at, r * 1.5, _spell)
@@ -821,6 +831,20 @@ func _ground_hit(at: Vector3) -> void:
 		ctx.call("blast", at, 1.6 * sqrt(_scale), 0.6)
 		ctx.call("trauma", 0.3)
 		ctx.call("sfx", "slam", -5.0, 1.0)
+	else:
+		_ice_chip(at)
+
+
+## 玄冰锥没打到人、扎进地形：凿一个小浅坑（见 ICE_CHIP_R）
+func _ice_chip(at: Vector3) -> void:
+	if _spell != "ice":
+		return
+	var now := float(Time.get_ticks_msec()) * 0.001
+	if now - _chip_t < ICE_CHIP_GAP and _chip_at.is_finite() and _chip_at.distance_to(at) < 2.5:
+		return
+	_chip_t = now
+	_chip_at = at
+	ctx.call("blast", at, ICE_CHIP_R * sqrt(_scale), ICE_CHIP_POW)
 
 
 ## 沿路的东西：疾光拖残影、化巨 / 穿云 / 疾光每隔几米劈开一圈空气
