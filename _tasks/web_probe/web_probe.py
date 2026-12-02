@@ -105,7 +105,10 @@ async def main() -> None:
                     e = msg["params"]["entry"]
                     text = f"<log:{e.get('level')}> {e.get('text')}"
                 elif m == "Runtime.exceptionThrown":
-                    text = "<exception> " + json.dumps(msg["params"].get("exceptionDetails", {}), ensure_ascii=False)[:600]
+                    ed = msg["params"].get("exceptionDetails", {})
+                    # 2026-12-01：先写异常本身的说明（RuntimeError / Aborted(OOM) 之类），原来只截前 600 字常常截不到
+                    desc = str((ed.get("exception") or {}).get("description", ""))[:1500]
+                    text = "<exception> " + (desc + " | " if desc else "") + json.dumps(ed, ensure_ascii=False)[:600]
                 if text is None:
                     continue
                 lines.append("%7.1fs %s" % (time.time() - t0, text))

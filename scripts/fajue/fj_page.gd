@@ -99,6 +99,8 @@ var _owned: Array = []
 var tab := 0                        # 托盘：0 法诀 / 1 心法
 var sel_art := ""                   # 左边点中的那道神通
 var _reveal := {}                   # 悟得神通的题字演出：{id, t}
+var _note := ""                     # 底栏说明行上临时冒的一句（缺哪几枚 / 只有几枚），_note_t 秒后消失
+var _note_t := 0.0
 var _xpop := {}
 var _hidden: Array = []
 var _was_paused := false
@@ -293,7 +295,25 @@ func _first_empty() -> int:
 	return -1
 
 
+## 这一种手里还剩几枚能往诀链上放（入了库的 − 诀链上已经排着的）
+func _avail(id: String) -> int:
+	return FjStore.own_count(id) - FjStore.used_in(chain.slice(0, n_slots), id)
+
+
+func _say(msg: String) -> void:
+	_note = msg
+	_note_t = 2.6
+
+
 func _put(slot: int, id: String) -> void:
+	if str(chain[slot]) != id and _avail(id) <= 0:
+		_shake = 1.0
+		sel = id
+		var own := FjStore.own_count(id)
+		_say("还没寻到「%s」：去大世界里打怪、摸机缘" % str(FjDefs.info(id).get("name", id)) if own <= 0
+				else "「%s」只有 %d 枚，都排上了" % [str(FjDefs.info(id).get("name", id)), own])
+		Sfx.play("block", -12.0, 0.9)
+		return
 	chain[slot] = id
 	_pop[slot] = 1.0
 	sel = id
@@ -317,6 +337,7 @@ func _apply_preset(p: Array) -> void:
 	for i in n_slots:
 		chain[i] = str(src[i]) if i < src.size() else ""
 		_pop[i] = 1.0 - 0.08 * float(i)
+	_fit_say()
 	sel = ""
 	_recompile()
 	Sfx.play("pickup", -7.0, 0.85)
@@ -490,11 +511,29 @@ func _press(p: Vector2) -> void:
 		_tray_pop[j] = 1.0
 
 
+## 一键排上的诀谱 / 神通配方里，手里没有（或枚数不够）的那几枚空出来，说一声缺哪些
+func _fit_say() -> void:
+	var want := chain.duplicate()
+	chain = FjStore.fit(chain)
+	var miss := {}
+	for i in want.size():
+		if str(want[i]) != "" and str(chain[i]) == "":
+			miss[str(want[i])] = int(miss.get(str(want[i]), 0)) + 1
+	if miss.is_empty():
+		return
+	var parts: Array = []
+	for id: String in miss:
+		var nm := str(FjDefs.info(id).get("name", id))
+		parts.append(nm if int(miss[id]) == 1 else "%s ×%d" % [nm, int(miss[id])])
+	_say("还缺 " + "、".join(parts) + "（空着的诀位）")
+
+
 ## 点托盘里的一条心法：装上（已经装着 = 卸下）；心法位满了抖一下
 func _tap_xinfa(id: String, j: int) -> void:
 	sel = "x:" + id
 	_tray_pop[j] = 1.0
 	if not _owned.has(id):
+		_say("心法「%s」还没寻到：大世界里的精英、首领、机缘点会掉" % str(FjRules.XINFA[id]["name"]))
 		Sfx.play("block", -12.0, 0.9)
 		return
 	if xinfa.has(id):
@@ -522,6 +561,7 @@ func _tap_art(id: String) -> void:
 	for i in n_slots:
 		chain[i] = str(src[i]) if i < src.size() else ""
 		_pop[i] = 1.0 - 0.08 * float(i)
+	_fit_say()
 	_recompile()
 	Sfx.play("pickup", -7.0, 0.85)
 
@@ -586,6 +626,10 @@ func _process(dt: float) -> void:
 		if float(_reveal["t"]) > 3.2:
 			_reveal = {}
 	_shake = maxf(_shake - dt * 3.5, 0.0)
+	if _note_t > 0.0:
+		_note_t -= dt
+		if _note_t <= 0.0:
+			_note = ""
 	_power = lerpf(_power, float(comp.get("power", 0.0)), 1.0 - exp(-10.0 * dt))
 	if _real >= 0.0:
 		_real_show = lerpf(_real_show, _real, 1.0 - exp(-8.0 * dt))
@@ -943,6 +987,10 @@ func _info_layout() -> Dictionary:
 	var nm_col := GOLD
 	var tip := ""
 	var cost := ""
+	if _note != "":
+		var na := clampf(_note_t / 0.4, 0.0, 1.0)
+		runs.append(_run(_fk, _note, 24, Color(1.0, 0.7, 0.55, na), x0, y))
+		return {"runs": runs, "tokens": tokens}
 	if sel_art != "":
 		if FjStore.knows(sel_art):
 			nm = FjArts.name_of(sel_art)
@@ -976,6 +1024,11 @@ func _info_layout() -> Dictionary:
 		nm_col = ((inf["col"] as Color) if FjDefs.is_spell(sel) else (CAT.get(sel, GOLD) as Color)).lightened(0.25)
 		tip = str(inf.get("tip", ""))
 		cost = _cost_text(sel)
+		var own := FjStore.own_count(sel)
+		if own <= 0:
+			tip = "还没寻到 —— " + tip
+		elif not FjStore.own_all():
+			cost = "有 %d 枚 · " % own + cost
 	var r_nm := _run(_fb, nm, 36, nm_col, x0, y + 2.0)
 	runs.append(r_nm)
 	var tx := x0 + float(r_nm["w"]) + 18.0
@@ -1237,9 +1290,19 @@ func _draw_tray() -> void:
 		var id := str(_tray_ids[j])
 		var pop := float(_tray_pop.get(j, 0.0))
 		var c := _tray_c(j) + Vector2(0.0, (1.0 - u) * 50.0 - 6.0 * pop)
-		_token(c, TRAY * 0.44 * (1.0 + 0.1 * pop), id, u, false, 0.5 if sel == id else 0.0)
-		var nm := str(FjDefs.info(id).get("name", ""))
-		_str(_fk, c + Vector2(0.0, TRAY * 0.5 + 24.0), nm, 21, Color(TEXT if sel == id else DIM, u), 1)
+		var own := FjStore.own_count(id)
+		var left := _avail(id)
+		# 没有的：暗成一枚影子；有但都排上了：半暗
+		var ua := u * (0.28 if own <= 0 else (0.55 if left <= 0 else 1.0))
+		_token(c, TRAY * 0.44 * (1.0 + 0.1 * pop), id, ua, false, 0.5 if sel == id else 0.0)
+		var nm := str(FjDefs.info(id).get("name", "")) if own > 0 else "未得"
+		_str(_fk, c + Vector2(0.0, TRAY * 0.5 + 24.0), nm, 21, Color(TEXT if sel == id else DIM, u * (0.6 if own <= 0 else 1.0)), 1)
+		if own > 0 and not FjStore.own_all():
+			# 右上角一个小数：还能放几枚
+			var bc := c + Vector2(TRAY * 0.34, -TRAY * 0.36)
+			draw_circle(bc, 12.0, Color(0.06, 0.05, 0.05, 0.92 * u), true, -1.0, true)
+			draw_arc(bc, 11.5, 0.0, TAU, 24, Color(GOLD, (0.7 if left > 0 else 0.3) * u), 1.5, true)
+			_str(_fk, bc + Vector2(0.0, 7.0), str(maxi(left, 0)), 18, Color(TEXT if left > 0 else DIM, u), 1)
 	if tab != 0:
 		return
 	# 法术和修饰之间一道小竖线

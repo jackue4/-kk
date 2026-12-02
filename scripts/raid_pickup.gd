@@ -9,6 +9,7 @@ extends Node3D
 ## 2026-11-27 上古传承（DESIGN §十三）：单件的传承材料 / 碎片（kind inh_mat / inh_shard）不用模型，用界面图标做朝向镜头的公告板
 ##   （_build_inh：图标 + 浅色描边 + 扫光、背后慢转的光晕、脚下一圈材料色 / 品阶色的法阵光；落地弹一下、悬浮上下浮），
 ##   走近了被吸过去（raid_manager._update_pickups 设 fly_to → 飞到身上调 pick_up，不进背包、直接记账）。宝箱照旧是宝箱。
+## 2026-12-01 法诀的功法（kind fj_item / fj_xinfa / fj_hint，scripts/fajue/fj_world.gd）也走这一路：图标（先是占位图）+ 下面一行名字。
 ## 故意不写 class_name：用 preload 引用。
 
 const Data := preload("res://scripts/raid_data.gd")
@@ -17,6 +18,7 @@ const Models := preload("res://scripts/creature_model.gd")
 const OVERLAY := preload("res://shaders/creature_overlay.gdshader")
 const RING := preload("res://shaders/mob_ring.gdshader")
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
+const FjWorld := preload("res://scripts/fajue/fj_world.gd")
 const INH_ICON := preload("res://shaders/inherit_drop_icon.gdshader")
 const INH_HALO := preload("res://shaders/inherit_drop_halo.gdshader")
 const INH_RING := preload("res://shaders/inherit_drop_ring.gdshader")      # = mob_ring + fog_disabled（兼容渲染器里不出方片）
@@ -60,7 +62,12 @@ static var _inh_mats := {}    # "mat:<k>" / "shard:<t>" → [图标材质, 光�
 
 ## 单件的传承材料 / 碎片（图标掉落，走近了吸过去）
 func is_inh() -> bool:
-	return _inh != "" or (not is_chest() and str(item.get("kind", "")).begins_with("inh_"))
+	return _inh != "" or (not is_chest() and _icon_kind(str(item.get("kind", ""))))
+
+
+## 用图标公告板、走近了吸过来的那几类：上古传承的材料 / 碎片、法诀的功法
+static func _icon_kind(k: String) -> bool:
+	return k.begins_with("inh_") or k.begins_with(FjWorld.PREFIX)
 
 
 func is_chest() -> bool:
@@ -99,7 +106,7 @@ func _look() -> Array:
 
 func _ready() -> void:
 	_t = randf() * 6.0
-	_inh = str(item.get("kind", "")) if not is_chest() and str(item.get("kind", "")).begins_with("inh_") else ""
+	_inh = str(item.get("kind", "")) if not is_chest() and _icon_kind(str(item.get("kind", ""))) else ""
 	var col: Color = Data.TIER_COLORS[tier()] if _inh == "" else _inh_col()
 	var chest := is_chest()
 	_box = Node3D.new()
@@ -351,6 +358,8 @@ static var _inh_halo_quad: QuadMesh
 
 ## 材料色（兽骨骨白 / 灵晶冰蓝 / 古魂幽紫）；碎片 = 品阶色
 func _inh_col() -> Color:
+	if _inh.begins_with(FjWorld.PREFIX):
+		return Data.TIER_COLORS[clampi(int(item.get("tier", 0)), 0, 4)]
 	if _inh == InhDefs.KIND_SHARD:
 		return InhDefs.tier_col(clampi(int(item.get("tier", 0)), 0, InhDefs.TIERS.size() - 1))
 	return InhDefs.mat_col(str(item.get("id", "")))
@@ -359,8 +368,31 @@ func _inh_col() -> Color:
 ## 图标公告板 + 背后的光晕（材质按材料 / 碎片品阶共用；脚下法阵光、法宝阶以上的光柱照 _ready 后面那段画）
 func _build_inh(col: Color) -> void:
 	var shard := _inh == InhDefs.KIND_SHARD
+	var fj := _inh.begins_with(FjWorld.PREFIX)
 	var t := clampi(int(item.get("tier", 0)), 0, InhDefs.TIERS.size() - 1)
 	var key := ("shard:%d" % t) if shard else ("mat:" + str(item.get("id", "")))
+	if fj:
+		key = "fj:%s:%s" % [_inh, str(item.get("id", ""))]
+	if fj and not _inh_mats.has(key):
+		# 功法：图标原色（占位图是一张卷轴）、描边和光晕按品阶；心法 / 残谱的光芒多一些
+		var im2 := ShaderMaterial.new()
+		im2.shader = INH_ICON
+		im2.set_shader_parameter("icon", FjWorld.tex(item))
+		im2.set_shader_parameter("tint", Color.WHITE)
+		im2.set_shader_parameter("rim_col", Color(Color(1.0, 0.97, 0.9).lerp(col, 0.5), 0.95))
+		im2.set_shader_parameter("shine", 0.8 + 0.1 * float(t))
+		im2.set_shader_parameter("lift", INH_ICON_M * 0.5)
+		im2.render_priority = 1
+		var rare := _inh != FjWorld.PREFIX + "item"
+		var hm2 := ShaderMaterial.new()
+		hm2.shader = INH_HALO
+		hm2.set_shader_parameter("tint", col)
+		hm2.set_shader_parameter("power", 0.62 + 0.12 * float(t) + (0.12 if rare else 0.0))
+		hm2.set_shader_parameter("rays", 6.0 if rare else 4.0)
+		hm2.set_shader_parameter("ray_amt", 0.2 + 0.25 * float(t) + (0.3 if rare else 0.0))
+		hm2.set_shader_parameter("lift", INH_ICON_M * 0.5)
+		hm2.set_shader_parameter("ground_off", 0.5 + INH_Y)
+		_inh_mats[key] = [im2, hm2]
 	if not _inh_mats.has(key):
 		var tx: Texture2D = null
 		var tinted := true
@@ -409,6 +441,21 @@ func _build_inh(col: Color) -> void:
 		# 神识（shen_shi._sources）别给这两片描透视影子 / 描边：它的影子网格不朝向镜头，扫一下就是一块斜着的大方片
 		mi.set_meta("shenshi_ghost", true)
 		_box.add_child(mi)
+	if fj and Vfx.font != null:
+		# 功法：图标下面一行名字（占位图都是同一张卷轴，远远地靠名字认；以后换成一条一张的卡面也留着）
+		var nl := Label3D.new()
+		nl.text = str(item.get("name", ""))
+		nl.font = Vfx.font
+		nl.font_size = 56
+		nl.pixel_size = 0.0105
+		nl.outline_size = 14
+		nl.outline_modulate = Color(0.04, 0.03, 0.03, 0.9)
+		nl.modulate = Color(1.0, 0.97, 0.9).lerp(col, 0.45)
+		nl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		nl.fixed_size = false
+		nl.position.y = INH_Y - INH_ICON_M * 0.5 - 0.2
+		nl.set_meta("shenshi_ghost", true)
+		_box.add_child(nl)
 	# 落地弹出从很小长起；预热 / 自检摆的（grace 999）直接是原大，不弹
 	_pop_t = 1.0 if grace > 100.0 else 0.0
 	_box.scale = Vector3.ONE * (1.0 if grace > 100.0 else 0.05)

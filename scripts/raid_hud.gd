@@ -20,6 +20,8 @@ const ItemView := preload("res://scripts/item_view.gd")
 const RealmBanner := preload("res://scripts/realm_banner.gd")
 const Minimap := preload("res://scripts/minimap.gd")
 const Prog := preload("res://scripts/progression.gd")
+const FjWorld := preload("res://scripts/fajue/fj_world.gd")      # 2026-12-01 法诀的功法：结算页的一两行
+const FjStore := preload("res://scripts/fajue/fj_store.gd")
 
 const LOOT_SHOW := 4           # 拾取卡片的滚动容器最多露出几张，多的上下滑动看
 const LOOT_SHOW_TOUCH := 3     # 触屏：三张（再多就伸到下面的按钮那儿去了）
@@ -752,6 +754,7 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 		if not lost.is_empty():
 			v.add_child(_mk_ink("随身法宝 %d 件安然带回" % lost.size(), 19, UiStyle.TEXT_SOFT))
 		_inh_lines(v, extra.get("inh", {}), true)
+		FjWorld.result_lines(self, v, extra.get("fj", {}), true)
 	else:
 		v.add_child(_mk_ink("背包里的 %d 件（%s 灵石）尽数遗失　击杀 %d" % [items.size(), Prog.short_num(value), kills], 22))
 		if ins > 0.5:
@@ -770,6 +773,7 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 				rn.append(str(it["name"]))
 			v.add_child(_mk_ink("储物戒保住了：%s" % "、".join(rn), 20, UiStyle.QING))
 		_inh_lines(v, extra.get("inh", {}), false)
+		FjWorld.result_lines(self, v, extra.get("fj", {}), false)
 		v.add_child(_mk_ink("境界、修为不跌；回洞府重整行囊再来", 18, UiStyle.TEXT_SOFT))
 	v.add_child(_mk_ink("洞府灵石 %s　· 即将返回试剑大厅…" % Prog.short_num(stash), 18, UiStyle.TEXT_SOFT))
 	await get_tree().process_frame
@@ -879,7 +883,10 @@ func _process(dt: float) -> void:
 	# 2026-11-20 七点之三：传送阵按房间时间轮换，写一下离下次轮换还有多久
 	var rot := int(ceilf(float(mgr.rotation_left())))
 	# 三行，每行都不长（一长纸条就顶到中上方的 Boss 血条和左边的玩家牌）：在哪 / 心得 + 禁地倒计时 / 阵轮转 + 天道压制
-	_info.text = "%s\n%s · 禁地 %02d:%02d\n阵轮转 %d:%02d%s%s" % [where, ins_txt, left / 60, left % 60, rot / 60, rot % 60, sup_txt, net_txt]
+	# 2026-12-01 法诀：身上背着的功法（没入库，死了就掉）跟在第三行后面
+	var fj_n := FjStore.bag_size()
+	var fj_txt := ("　功法 %d" % fj_n) if fj_n > 0 else ""
+	_info.text = "%s\n%s · 禁地 %02d:%02d\n阵轮转 %d:%02d%s%s%s" % [where, ins_txt, left / 60, left % 60, rot / 60, rot % 60, fj_txt, sup_txt, net_txt]
 	_info.add_theme_color_override("font_color", UiStyle.CINNABAR if (danger and not mgr.at_sea) or left < 180 else UiStyle.TEXT_INK)
 	# 右上角三件从右往左排：背包按钮贴角、小地图、纸条（大小跟着文字走：网页 / 手机上的字体行高和桌面的楷体不一样）
 	_bag_btn.position = UiStyle.corner_pos(vs)

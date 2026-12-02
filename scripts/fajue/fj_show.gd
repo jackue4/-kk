@@ -165,6 +165,7 @@ func flush() -> void:
 
 
 func _run() -> void:
+	FjStore.set_own_all(true)      # 2026-12-01 功法改成要在大世界捡之后：走查里各条修饰都要能排（不写存档）
 	player = m.get("player")
 	var cam: Node = m.get("cam")
 	if cam != null:

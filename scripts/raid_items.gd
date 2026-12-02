@@ -339,6 +339,10 @@ static func icon_name(it: Dictionary) -> String:
 		return "key_%d" % clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)
 	if k == "inh_mat" or k == "inh_shard":
 		return inh_icon(it)
+	if k.begins_with("fj_"):
+		# 2026-12-01 法诀的功法：图在 assets/fajue/drops/（没有就是占位卷轴），fj_world 塞进 UiStyle 的图缓存。
+		# 运行时 load（fj_world → fj_store → raid_profile → 本文件，preload 会成环）
+		return str((load("res://scripts/fajue/fj_world.gd") as GDScript).call("icon_name", it))
 	return k
 
 

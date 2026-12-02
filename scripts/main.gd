@@ -325,7 +325,8 @@ func _ready() -> void:
 	for probe: Array in [["--level-test", "res://scripts/xiu_map_selftest.gd"], ["--level-shot", "res://scripts/ex/ex_level_shot.gd"],
 			["--loot-test", "res://scripts/loot_fx_selftest.gd"],      # 2026-11-30 开箱爆出 / 拾取光圈 / 顶部获得提示
 			["--hero-test", "res://scripts/hero_selftest.gd"], ["--tsb-show", "res://scripts/tsb_show.gd"],
-			["--fj-show", "res://scripts/fajue/fj_show.gd"]]:      # 2026-12-01 法诀走查（试剑台里把各条修饰挨个放一遍、连拍）
+			["--fj-show", "res://scripts/fajue/fj_show.gd"],      # 2026-12-01 法诀走查（试剑台里把各条修饰挨个放一遍、连拍）
+			["--fj-loot", "res://scripts/fajue/fj_loot_test.gd"]]:      # 2026-12-01 法诀的功法作为大世界掉落（掉 / 捡 / 身死 / 撤离 / 法诀页）
 		var key: String = probe[0]
 		var hit := ""
 		for ai in args.size():

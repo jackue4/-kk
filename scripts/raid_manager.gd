@@ -51,6 +51,8 @@ const NumFmt := preload("res://scripts/num_fmt.gd")       # 2026-11-23 大数短
 ## （kind inh_mat / inh_shard，_take 提前分支直接记账、不占格），结算时 InheritStore.settle：经验全收、材料 / 碎片撤离全收身死留一半
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 const InhStore := preload("res://scripts/inherit/inherit_store.gd")
+const FjWorld := preload("res://scripts/fajue/fj_world.gd")      # 2026-12-01 法诀的功法作为大世界掉落（掷 / 拾 / 结算都在那边）
+const FjStore := preload("res://scripts/fajue/fj_store.gd")
 ## 2026-11-25 主干解耦（W2a，_tasks/decouple/CONTRACT.md 第 4 节）：同一个管理器也挂在新两关（ex_level.gd：沙海古墟 / 天工秘所）上跑修仙玩法。
 ##   世界几何的差别收进 geo：大世界 = raid_geo.gd（原样转调 Data / Prog），新图 = ex/ex_geo.gd（点表、分档、深度）。
 ##   凡是 `if geo.fixed:` 的分支都是新图专用；大世界走原来的代码（逐字不变）。新图的巢穴首领挂 ExBoss 技能大脑、归属走房主仲裁（net.ex_boss_*），见「新图首领」一节
@@ -249,6 +251,7 @@ var _sun_k := -1.0
 
 func _ready() -> void:
 	_rng.randomize()
+	FjStore.bag_reset()      # 2026-12-01 法诀：这一趟的功法背包从空开始
 	if geo == null:
 		geo = ExGeo.new(level, map_id if map_id != "" else str(level.get("map_id"))) if (level as Object).has_method("points") else RaidGeo.new()
 	if geo.fixed:
@@ -2174,6 +2177,7 @@ func _xb_died(m: Node3D, pos: Vector3, dep: float, tag: int, zb: float) -> void:
 	var loot := _loot(ri, 6 if duo else 5, (1.4 if duo else 1.3) + zb, dep, tag)
 	loot.append(Items.frag(Prog.frag_to(ri)))      # 巢穴首领的遗藏里另有一片本档的破境丹残片
 	loot.append_array(_inh_roll("boss_lair", ri, (1.4 if duo else 1.3) + zb + dep))      # 2026-11-26 上古传承：古魂 ×1 + 碎片 ×2
+	loot.append_array(FjWorld.roll(self, "boss", ri, dep, tag))      # 2026-12-01 法诀：首领必掉功法
 	var lt := Prog.lair_tag(ri)
 	if _rng.randf() < Prog.OVERLORD_P[clampi(lt, 0, Prog.OVERLORD_P.size() - 1)]:
 		loot.append(Items.overlord(lt))
@@ -2443,11 +2447,13 @@ func _on_mob_died(m: Node3D) -> void:
 				loot.append(Items.overlord(lt))
 		# 2026-11-26 上古传承：巢穴首领 古魂 ×1 + 碎片 ×2；游荡首领 古魂 50% + 碎片 50%（另有兽骨 / 灵晶）
 		loot.append_array(_inh_roll("boss_lair" if lair_ri >= 0 else "boss_wander", ri, (1.3 if lair_ri >= 0 else 0.8) + zb + dep))
+		loot.append_array(FjWorld.roll(self, "boss", ri, dep, tag))      # 2026-12-01 法诀：首领必掉功法（一件，五成再一件，灵阶起）
 		_drop_chest(pos, loot, "%s 的遗藏" % m.display_name)
 		hud.banner("击败 %s" % m.display_name, "遗藏已现，速取" + ("　巢穴已空，约十分钟后会有新的镇守" if lair_ri >= 0 else ""), Color(1.0, 0.85, 0.4))
 	elif m.elite:
 		var el := _loot(ri, 2, 0.5 + zb, dep, tag)
 		el.append_array(_inh_roll("elite", ri, 0.5 + zb + dep))      # 2026-11-26 上古传承：兽骨 ×3、灵晶 60%、碎片 15%
+		el.append_array(FjWorld.roll(self, "elite", ri, dep, tag))      # 2026-12-01 法诀：精英三四成掉功法（心法 / 残谱从这里起才有）
 		_drop_chest(pos, el, "精英的遗物")
 	elif _rng.randf() < (0.2 if by_rival else KILL_DROP):
 		for it: Dictionary in _loot(ri, 1, 0.0 + zb, dep, tag):
@@ -2457,6 +2463,9 @@ func _on_mob_died(m: Node3D) -> void:
 		# 走近了自己吸过来记账（_update_pickups 的 INH_MAGNET_R；不用点拾取，打完一片照样不用满地捡）
 		for it2: Dictionary in _inh_roll("mob", ri, zb + dep):
 			_drop_item(pos + Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)), it2, 0.45)
+		# 2026-12-01 法诀：普通怪 3%~4.5% 掉一件法术 / 修饰（图标公告板，走近了吸过来）
+		for it3: Dictionary in FjWorld.roll(self, "mob", ri, dep, tag):
+			_drop_item(pos + Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)), it3, 0.45)
 
 
 # ---------- 2026-11-26 上古传承：熟练经验 / 材料 / 碎片 ----------
@@ -2676,6 +2685,8 @@ func site_loot(items: Array, pos: Vector3, from: String) -> void:
 	items.append_array(_inh_roll("site", sri, sdep))
 	if from.contains("宝"):
 		items.append_array(_inh_roll("chest", sri, sdep))
+	# 2026-12-01 法诀：普通搜点两成多出一件功法；禁制宝库 / 宗门宝罐 = 机缘，必出（灵阶起，心法 / 残谱机会最高）
+	items.append_array(FjWorld.roll(self, "cache" if from.contains("宝") else "site", sri, sdep, Prog.mob_tag(sri, Prog.mob_level(sri, sdep))))
 	# 2026-11-30 用户：「开完箱子后，不要自动拾取，所有掉落物从箱子中掉出来，要有爆开，物理掉落到地面上的表现」——
 	# 不再丢一个装着全部东西的储物袋，而是一件件从搜点上方炸出来、抛物线落地弹两下，散在周围自己去捡
 	spill(pos + Vector3.UP * 0.9, items, pos)
@@ -2959,6 +2970,7 @@ func _on_rival_died(f: Node3D) -> void:
 	var zb := float(geo.zone_k(pos)["bonus"]) if geo.fixed else 0.0
 	var bag_l := _loot(ri, _rng.randi_range(3, 4), 0.9 + zb, depth_of(ri, pos), Prog.mob_tag(ri, f.lv))
 	bag_l.append_array(_inh_roll("rival", ri, 0.9 + zb + depth_of(ri, pos)))      # 2026-11-26 上古传承：灵晶 ×1、古魂 10%、碎片 30%
+	bag_l.append_array(FjWorld.roll(self, "chest", ri, depth_of(ri, pos), Prog.mob_tag(ri, f.lv)))      # 2026-12-01 法诀：修士的储物袋里过半有功法
 	_drop_chest(pos, bag_l, "%s 的储物袋" % f.display_name)
 	hud.toast("击败 %s，掉落储物袋" % f.display_name, Color(1.0, 0.85, 0.4))
 
@@ -3119,6 +3131,9 @@ func _take(it: Dictionary, quiet := false) -> bool:
 	if ik == InhDefs.KIND_MAT or ik == InhDefs.KIND_SHARD:
 		_inh_book(it, quiet)
 		return true
+	if ik.begins_with(FjWorld.PREFIX):
+		FjWorld.take(self, it, quiet)      # 2026-12-01 法诀的功法：进这一趟的功法背包（不占格；撤离入库、身死掉原地）
+		return true
 	if not _fits(it):
 		var j := _swap_out(it)
 		if j < 0:
@@ -3220,7 +3235,8 @@ func pick_up(pk: Node3D, idx := -1) -> void:
 		var inh_first: Array = []
 		var rest: Array = []
 		for j: int in order:
-			if str((items[j] as Dictionary).get("kind", "")).begins_with("inh_"):
+			var jk := str((items[j] as Dictionary).get("kind", ""))
+			if jk.begins_with("inh_") or jk.begins_with(FjWorld.PREFIX):
 				inh_first.append(j)
 			else:
 				rest.append(j)
@@ -3271,6 +3287,9 @@ func _orb_col(it: Dictionary) -> Color:
 
 
 func _on_orb(it: Dictionary) -> void:
+	if FjWorld.is_fj(it):
+		FjWorld.arrive(self, it)      # 2026-12-01 法诀：顶部「获得」+ 左边一张功法卡
+		return
 	if hud != null:
 		hud.feed(it, 1)
 
@@ -3755,6 +3774,7 @@ func room_lost() -> void:
 	insight_shown = 0.0
 	_sync_cult()
 	_inh_settle(false)      # 2026-11-26 上古传承：断线按身死算（熟练全收，材料 / 碎片留一半）
+	FjWorld.lose()      # 2026-12-01 法诀：这一趟捡的功法留不住（同背包）
 	Profile._recover_live()
 	stash_total = Profile.lingshi()
 	if hud != null:
@@ -3815,6 +3835,7 @@ func _finish(success: bool) -> void:
 	insight_shown = 0.0
 	_sync_cult()
 	var inh := _inh_settle(success)      # 2026-11-26 上古传承：熟练经验全收；材料 / 碎片撤离全收、身死留一半（先存一次盘，end_raid 再存）
+	var fjr := FjWorld.settle(self, success)      # 2026-12-01 法诀：功法撤离全部入库；身死全部从身上掉在原地（联机里别人捡得到）
 	var res := Profile.end_raid(success, items, ring, gear, player.realm_idx, -1, 0.0)
 	stash_total = Profile.lingshi()
 	if success:
@@ -3826,7 +3847,8 @@ func _finish(success: bool) -> void:
 		Combat.slowmo(0.15, 0.6, 0.8)
 		Vfx.death_burst(player.center(), Color(1.0, 0.3, 0.25))
 	hud.show_result(success, items, value, kills, stash_total, {"res": res, "lost_gear": lost_gear, "ring": ring.duplicate(),
-			"ins": ins, "ins_gain": ins_gain, "ins_ups": ins_ups, "ins_lost": ins - ins_gain, "lv": lv, "inh": inh})
+			"ins": ins, "ins_gain": ins_gain, "ins_ups": ins_ups, "ins_lost": ins - ins_gain, "lv": lv, "inh": inh, "fj": fjr})
+	print("[raid] 法诀结算：%s 入库 %d 件 掉落 %d 件" % ["撤离" if success else "陨落", (fjr["got"] as Array).size(), (fjr["lost"] as Array).size()])
 	print("[raid] 传承结算：%s 熟练 +%.0f（%s Lv%d → Lv%d）材料 %s 碎片 %s 丢失材料 %s 碎片 %s" % ["撤离" if success else "陨落", float(inh.get("exp_v", 0.0)),
 			str(inh.get("exp_id", "")), int((inh.get("exp", {}) as Dictionary).get("lv0", 0)), int((inh.get("exp", {}) as Dictionary).get("lv1", 0)),
 			str(inh.get("mats", {})), str(inh.get("shards", [])), str(inh.get("lost_mats", {})), str(inh.get("lost_shards", []))])
