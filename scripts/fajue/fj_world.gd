@@ -6,7 +6,7 @@ extends RefCounted
 ##   结算（_finish）→ settle()：撤离成功全部入库；身死全部从身上炸出来掉在原地（联机里别人捡得到）、自己的就没了；
 ##   断线（room_lost）→ lose()。
 ## 地上的样子：raid_pickup.gd 认 "fj_" 开头的 kind，走图标公告板那一路（同上古传承的材料：走近 4.2 米自己吸过来），图标下面多一行名字。
-## 图标：assets/fajue/drops/<id>.png（一条一张）→ assets/fajue/drops/kind_<item|xinfa|hint>.png（一类一张）→ 占位的卷轴图。
+## 图标：assets/fajue/drops/<id>.png（一条一张；2026-12-02 起是 _tasks/fajue/icons/bake_icons.gd 代码画的：法术方玉牌 / 修饰圆钱 / 心法六角印 / 残谱古卷）→ assets/fajue/drops/kind_<item|xinfa|hint>.png（一类一张）→ 占位的卷轴图。
 ## 掉落表在 fj_loot.gd，设计见 _tasks/fajue/DESIGN.md 第十三节。故意不写 class_name：const FjWorld := preload("res://scripts/fajue/fj_world.gd")。
 
 const FjLoot := preload("res://scripts/fajue/fj_loot.gd")

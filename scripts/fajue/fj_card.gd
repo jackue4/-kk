@@ -58,8 +58,10 @@ func push(it: Dictionary, tex: Texture2D, left: int) -> void:
 	ic.position = Vector2(18.0, 16.0)
 	ic.size = Vector2(80.0, 80.0)
 	card.add_child(ic)
-	# 图标上压一个本条的字（占位图都是同一张卷轴，靠这个字认）
+	# 还是占位卷轴图（这一条没有自己的图）时：图标上压一个本条的字，靠这个字认；有自己的图（图里已经有字）就不压
+	var placeholder := tex == null or tex.resource_path.ends_with("icon_ex_scroll.png")
 	var gl := _lbl(FjLoot.glyph_of(fj), 30, Color(1.0, 0.97, 0.9))
+	gl.visible = placeholder
 	gl.add_theme_color_override("font_outline_color", Color(col.darkened(0.55), 1.0))
 	gl.add_theme_constant_override("outline_size", 8)
 	gl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
