@@ -327,7 +327,8 @@ func _ready() -> void:
 			["--hero-test", "res://scripts/hero_selftest.gd"], ["--tsb-show", "res://scripts/tsb_show.gd"],
 			["--fj-show", "res://scripts/fajue/fj_show.gd"],      # 2026-12-01 法诀走查（试剑台里把各条修饰挨个放一遍、连拍）
 			["--fj-loot", "res://scripts/fajue/fj_loot_test.gd"],      # 2026-12-01 法诀的功法作为大世界掉落（掉 / 捡 / 身死 / 撤离 / 法诀页）
-			["--fj-chip", "res://scripts/fajue/fj_chip_test.gd"]]:      # 2026-12-02 玄冰锥砸地凿小坑
+			["--fj-chip", "res://scripts/fajue/fj_chip_test.gd"],      # 2026-12-02 玄冰锥砸地凿小坑
+			["--fj-wpage", "res://scripts/fajue/fj_world_page_test.gd"]]:      # 2026-12-02 大世界里开法诀页
 		var key: String = probe[0]
 		var hit := ""
 		for ai in args.size():

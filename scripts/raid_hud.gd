@@ -158,7 +158,15 @@ func _ready() -> void:
 	_loot_hint = _mk("", 15, UiStyle.TEXT)
 	_loot_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loot_wrap.add_child(_loot_hint)
-	for a: Array in [["pickup", KEY_T]]:
+	# 2026-12-02 法诀在大世界里也能开（用户：「法诀的入口，在大世界内也需要打开，让玩家动态的配置技能以应对不同的战斗方式」）：
+	# 背包下面一颗小一号的圆钮 + 键盘 U；按等级开放（Unl「fajue」）没开放就不露
+	if ResourceLoader.exists(META_KIT) and ResourceLoader.exists(FJ_PAGE):
+		_fj_btn = (load(META_KIT) as GDScript).call("round_button", "meta_icon_fajue", FJ_BTN_D, "") as Button
+		_fj_btn.pressed.connect(open_fajue)
+		_fj_btn.add_to_group("touch_ui")
+		_fj_btn.visible = false
+		_root.add_child(_fj_btn)
+	for a: Array in [["pickup", KEY_T], ["fajue_page", KEY_U]]:
 		if not InputMap.has_action(str(a[0])):
 			InputMap.add_action(str(a[0]))
 			var ev := InputEventKey.new()
@@ -351,6 +359,48 @@ func _unhandled_input(e: InputEvent) -> void:
 		toggle_bag()
 	elif e.is_action_pressed("pickup"):
 		mgr.pick_nearest()
+	elif e.is_action_pressed("fajue_page"):
+		open_fajue()
+
+
+# ---------- 2026-12-02 局内开法诀页 ----------
+const META_KIT := "res://scripts/ex/meta_kit.gd"
+const FJ_PAGE := "res://scripts/fajue/fj_page.gd"
+const FJ_BTN_D := 72.0
+var _fj_btn: Button = null
+var _fj_open: Control = null
+
+
+func _fj_ok() -> bool:
+	var Unl: GDScript = load("res://scripts/unlocks.gd") as GDScript if ResourceLoader.exists("res://scripts/unlocks.gd") else null
+	if Unl != null and not bool(Unl.call("has", "fajue")):
+		return false
+	var pl: Variant = mgr.get("player")
+	return bool(mgr.get("running")) and pl != null and is_instance_valid(pl) and not bool((pl as Node).get("dead")) and (pl as Node).get("fajue") != null
+
+
+## 开法诀页：单人局暂停（同主城）；联机时世界照走，不暂停（顶上说一声）。页挂在一层单独的界面层上，关了就删
+func open_fajue() -> void:
+	if _fj_open != null and is_instance_valid(_fj_open):
+		return
+	if not _fj_ok() or get_tree().paused or not ResourceLoader.exists(FJ_PAGE):
+		return
+	if _panel.visible:
+		toggle_bag()
+	var net := bool(mgr.call("net_on")) if mgr.has_method("net_on") else false
+	var host := CanvasLayer.new()
+	host.layer = 60
+	host.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().current_scene.add_child(host)
+	_fj_open = (load(FJ_PAGE) as GDScript).call("open", host, {"no_pause": net, "hide": [self]}) as Control
+	if _fj_open == null:
+		host.queue_free()
+		return
+	_fj_open.connect("closed", func() -> void:
+		host.queue_free()
+		_fj_open = null)
+	if net:
+		_fj_open.call("_say", "联机中：世界不会暂停，小心身边")
 
 
 ## 附近的掉落物 → 屏幕右侧（离右边缘留出两百来像素）一列窄卡片（图标 + 名字，名字长了折行），一件一张，点一下就拾取。
@@ -890,6 +940,9 @@ func _process(dt: float) -> void:
 	_info.add_theme_color_override("font_color", UiStyle.CINNABAR if (danger and not mgr.at_sea) or left < 180 else UiStyle.TEXT_INK)
 	# 右上角三件从右往左排：背包按钮贴角、小地图、纸条（大小跟着文字走：网页 / 手机上的字体行高和桌面的楷体不一样）
 	_bag_btn.position = UiStyle.corner_pos(vs)
+	if _fj_btn != null:
+		_fj_btn.visible = _fj_ok()
+		_fj_btn.position = _bag_btn.position + Vector2((UiStyle.CORNER_BTN - FJ_BTN_D) * 0.5, UiStyle.CORNER_BTN + 6.0)
 	minimap.position = Vector2(_bag_btn.position.x - 12.0 - Minimap.SIZE, 12.0)
 	var ts := _info.get_minimum_size()
 	_info_bg.size = Vector2(ts.x + 28.0, ts.y + 16.0)

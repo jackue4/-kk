@@ -99,6 +99,9 @@ var _owned: Array = []
 var tab := 0                        # 托盘：0 法诀 / 1 心法
 var sel_art := ""                   # 左边点中的那道神通
 var _reveal := {}                   # 悟得神通的题字演出：{id, t}
+## 2026-12-02 大世界里也能开（raid_hud 右上角背包下面那颗「法诀」/ 键盘 U）：联机时不暂停（no_pause），另外要藏的界面（extra_hide：局内那层 HUD）
+var no_pause := false
+var extra_hide: Array = []
 var _note := ""                     # 底栏说明行上临时冒的一句（缺哪几枚 / 只有几枚），_note_t 秒后消失
 var _note_t := 0.0
 var _xpop := {}
@@ -114,8 +117,10 @@ var _sb_slot: StyleBoxFlat
 var _sb_tok: StyleBoxFlat
 
 
-static func open(host: Node) -> Control:
+static func open(host: Node, opts := {}) -> Control:
 	var ui: Control = (load(SELF_PATH) as GDScript).new()
+	ui.set("no_pause", bool(opts.get("no_pause", false)))
+	ui.set("extra_hide", (opts.get("hide", []) as Array).duplicate())
 	host.add_child(ui)
 	return ui
 
@@ -156,7 +161,8 @@ func _ready() -> void:
 	_was_paused = get_tree().paused
 	_was_mouse = Input.mouse_mode
 	_was_ts = Engine.time_scale
-	get_tree().paused = true
+	if not no_pause:
+		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Engine.time_scale = 1.0
 	var scene := get_tree().current_scene
@@ -168,6 +174,9 @@ func _ready() -> void:
 		var pills := scene.get_node_or_null("HallPills")
 		if pills != null and AwakenCine.hide_node(pills):
 			_hidden.append(pills)
+	for n2: Variant in extra_hide:
+		if n2 is Node and is_instance_valid(n2) and AwakenCine.hide_node(n2 as Node):
+			_hidden.append(n2)
 	# 试诀台
 	stage = FjStage.new()
 	stage.set("player", player)
