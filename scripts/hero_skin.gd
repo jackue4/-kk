@@ -703,7 +703,20 @@ func _bind(b: int, node: Node3D, parent_i: int, xf: Transform3D, rest_dir: Vecto
 	return _mb.size() - 1
 
 
+## 2026-12-03 万仙斗法场：true = 不自己每帧摆骨骼，由外面（brawl_fighter）在它重摆关节的那几帧调 tick()。
+## 场上 36 个皮肤模型各自每帧走一遍整副骨骼要 ~20 ms（GDScript 逐骨算），而远处的关节本来就隔几帧才动一次
+var manual := false
+
+
+## manual 时由外面调：攒下的时间一起推（不再看镜头远近，远近分档由调用方定）
+func tick(dt: float) -> void:
+	_lod_dt = 0.0
+	_body_tick(dt)
+
+
 func _process(dt: float) -> void:
+	if manual:
+		return
 	# 离镜头远的（大世界里的其他修士、别人的 AI 道友）隔几帧才摆一次骨骼：45 米外隔一帧、100 米外每四帧一次。主角自己总在镜头跟前，不受影响
 	_lod_dt += dt
 	var cam3 := get_viewport().get_camera_3d()
@@ -713,6 +726,10 @@ func _process(dt: float) -> void:
 			return
 	dt = _lod_dt
 	_lod_dt = 0.0
+	_body_tick(dt)
+
+
+func _body_tick(dt: float) -> void:
 	_t += dt
 	if _blink_tex != null:
 		_blink -= dt

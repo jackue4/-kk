@@ -28,6 +28,11 @@ var _wave: Node3D = null
 var _wave_m: ShaderMaterial = null
 var _wave_t := 0.0
 var _wave_h := 2.0
+## 浪头 / 冲浪板现在长到多大（0 → 1）。2026-12-03 修：原来每帧从节点变换里读回 scale.x 当「现在多大」，
+## 可浪头写进去的是 (cur × 1.35, …) —— 读回来就是 cur × 1.35，每帧放大 17%（收的时候也放大 24%），
+## 几秒长到 10^18 米糊满屏、永远不消失（万仙斗法场 / 空中冲浪撞到；NaN 警告也是它溢出来的）。大小只记在这里，不从变换里读
+var _wave_k := 0.0
+var _board_k := 0.0
 var _wake := 0.0
 var _crest := 0.0
 var _t := 0.0
@@ -154,6 +159,8 @@ func _process(dt: float) -> void:
 	var gp := hero.global_position
 	if _last != Vector3.INF and dt > 0.0:
 		_vel = _vel.lerp((gp - _last) / dt, minf(1.0, dt * 10.0))
+		if not _vel.is_finite():
+			_vel = Vector3.ZERO      # 2026-12-03 兜底：位置瞬移（复活 / 传送）+ 极小 dt 时别让速度变成非有限数
 	_last = gp
 	_tick_surf(dt, vis)
 	_tick_line()
@@ -176,6 +183,7 @@ func set_surf(on: bool) -> void:
 		crest.position = Vector3(0.0, -0.1, 0.9)      # 身后卷起的浪（往前卷：人骑在浪前面）
 		_board.add_child(crest)
 		_board.scale = Vector3.ONE * 0.1
+		_board_k = 0.1
 
 
 func surfing() -> bool:
@@ -198,6 +206,7 @@ func show_wave(secs: float, h: float, on: bool) -> void:
 		cu.name = "Curl"
 		_wave.add_child(cu)
 		_wave.scale = Vector3.ONE * 0.1
+		_wave_k = 0.1
 	FnFx.apply_water(_wave_m, on)
 
 
@@ -210,11 +219,19 @@ func _tick_wave(dt: float, vis: bool, f: Vector3, x: Vector3) -> void:
 		return
 	_wave_t = maxf(_wave_t - dt, 0.0)
 	var k := 1.0 if _wave_t > 0.0 and vis else 0.0
-	var cur := _wave.scale.x
-	cur = lerpf(cur, maxf(k, 0.001), minf(1.0, dt * (8.0 if k > 0.0 else 5.0)))
+	# （12-03 兜底：万仙斗法场撞到过浪头变换成了非有限数 —— 根子是下面原来从变换读回大小的放大回路，已改成 _wave_k；兜底留着）
+	if not (_wave.transform.origin.is_finite() and _wave.transform.basis.x.is_finite() and _wave.transform.basis.y.is_finite() and _wave.transform.basis.z.is_finite()):
+		_wave.transform = Transform3D(Basis.from_scale(Vector3.ONE * 0.001), Vector3.ZERO)
+		_wave_k = 0.001
+	if not is_finite(_wave_k):
+		_wave_k = 0.001
+	_wave_k = clampf(lerpf(_wave_k, maxf(k, 0.001), minf(1.0, dt * (8.0 if k > 0.0 else 5.0))), 0.001, 1.0)
+	var cur := _wave_k
 	_wave.visible = cur > 0.02
 	# 浪头在人前下方（人骑在浪背上）：放在身后会挡在镜头和人之间（手册：身后的大件糊屏 / 挡人）
 	var feet := hero.global_position - Vector3.UP * 0.35
+	if not feet.is_finite() or not is_finite(_wave_h):
+		return
 	# 低低的一道浪涌（踏浪 0.9 米 / 怒涛 1.6 米高、4 米宽）：冲浪镜头压得低，高浪头会把前面全挡住
 	var sc := Vector3(cur * 1.35, cur * _wave_h * 0.45, cur * _wave_h * 0.5)
 	_wave.global_transform = Transform3D(Basis(x, Vector3.UP, -f) * Basis.from_scale(sc), feet + f * 1.3)
@@ -237,8 +254,10 @@ func _tick_surf(dt: float, vis: bool) -> void:
 	if _board == null:
 		return
 	var k := 1.0 if surf and vis else 0.0
-	_board.scale = _board.scale.lerp(Vector3.ONE * maxf(k, 0.001), minf(1.0, dt * 10.0))
-	_board.visible = _board.scale.x > 0.02
+	if not is_finite(_board_k):
+		_board_k = 0.001
+	_board_k = clampf(lerpf(_board_k, maxf(k, 0.001), minf(1.0, dt * 10.0)), 0.001, 1.0)      # 同 _wave_k：不从变换读回
+	_board.visible = _board_k > 0.02
 	if not _board.visible:
 		return
 	var hv := Vector3(_vel.x, 0.0, _vel.z)
@@ -247,7 +266,9 @@ func _tick_surf(dt: float, vis: bool) -> void:
 	f = f.normalized() if f.length_squared() > 1e-4 else Vector3.FORWARD
 	var x := Vector3.UP.cross(-f).normalized()
 	var feet := hero.global_position + Vector3.UP * 0.05
-	_board.global_transform = Transform3D(Basis(x, Vector3.UP, -f).scaled(_board.scale), feet)
+	if not feet.is_finite():
+		return
+	_board.global_transform = Transform3D(Basis(x, Vector3.UP, -f).scaled(Vector3.ONE * _board_k), feet)
 	if not surf:
 		return
 	# 船尾那种 V 字白浪：两条泡沫带子往后斜着拖

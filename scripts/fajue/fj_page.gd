@@ -130,6 +130,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_ALL
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS      # 修饰的彩色图标 256 缩到几十像素：走多级渐远才不碎
 	_fb = UiStyle.brush()
 	_fk = UiStyle.kai()
 	player = get_tree().get_first_node_in_group("player") as Player
@@ -1327,6 +1328,17 @@ func _draw_drag() -> void:
 	_token(p, SLOT * 0.46, str(_drag["id"]), 1.0, false, 0.6)
 
 
+static var _mod_texs := {}
+
+
+## 修饰的图标（没有图的退回老的圆钱 + 字）
+static func _mod_tex(id: String) -> Texture2D:
+	if not _mod_texs.has(id):
+		var p := "res://assets/fajue/drops/%s.png" % id
+		_mod_texs[id] = (load(p) as Texture2D) if (FjDefs.is_mod(id) and ResourceLoader.exists(p)) else null
+	return _mod_texs[id]
+
+
 ## 一枚：法术 = 一块方玉牌（本色镶边、大字），修饰 = 一枚圆钱（按类别镶色边、金字）
 func _token(c: Vector2, r: float, id: String, a: float, dead: bool, glow: float) -> void:
 	var inf := FjDefs.info(id)
@@ -1359,6 +1371,14 @@ func _token(c: Vector2, r: float, id: String, a: float, dead: bool, glow: float)
 		var q := c + Vector2(-ts.x * 0.5, fs * 0.36)
 		draw_string_outline(_fb, q, glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(dark.darkened(0.3), al))
 		draw_string(_fb, q, glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(hi, al))
+	elif _mod_tex(id) != null:
+		# 2026-12-03 修饰有自己的彩色图标（assets/fajue/drops/<id>.png，用户做的 celestial 那套）：原色画，比老圆钱略大一圈；选中 / 点亮时背后一团类别色的光
+		var col: Color = CAT.get(id, GOLD)
+		if glow > 0.01:
+			draw_circle(c, r * 1.25, Color(col, 0.2 * glow * al), true, -1.0, true)
+			draw_circle(c, r * 0.95, Color(col, 0.14 * glow * al), true, -1.0, true)
+		var hs := r * 1.2
+		draw_texture_rect(_mod_tex(id), Rect2(c - Vector2(hs, hs), Vector2(hs, hs) * 2.0), false, Color(1.0, 1.0, 1.0, al))
 	else:
 		var col: Color = CAT.get(id, GOLD)
 		if glow > 0.01:

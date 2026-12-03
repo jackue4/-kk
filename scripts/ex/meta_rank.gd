@@ -143,7 +143,7 @@ func _bottleneck_text() -> String:
 	var key := str(Items.KEYS[to])
 	var have := Profile.count(key)
 	var cost := Prog.break_cost(to)
-	return "修为已至瓶颈 · 需%s ×1（有 %d）+ 灵石 %s，到修炼场渡劫" % [key, have, NumFmt.fmt(float(cost))]
+	return "修为已至瓶颈 · 需%s ×1（有 %d）+ 灵石 %s，主城底部点「渡劫突破」" % [key, have, NumFmt.fmt(float(cost))]
 
 
 func _card(title: String, value: String, col: Color) -> PanelContainer:

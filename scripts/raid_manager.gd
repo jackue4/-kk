@@ -640,10 +640,13 @@ func _cult_changed(lv0: int) -> void:
 ## 不够就卡着、等捡到再说（灵石局内涨不了，不够就只能回洞府修炼场突破）。丹在渡劫成功时才服下（失败不浪费）。
 func _bottleneck(to: int) -> void:
 	var cost := Prog.break_cost(to)
+	## 2026-12-03 第一次到瓶颈送一颗筑基丹（放洞府仓库；筑基丹在仓库里也算数，见 _find_key）
+	if to == 1 and Prog.gift_first_key():
+		hud.toast("初至瓶颈 · 天道降下【筑基丹】一颗（在洞府仓库）", Color(1.0, 0.86, 0.45))
 	if _find_key(to).is_empty():
 		if _need_key != to:
 			_need_key = to
-			var where := "坊市、丹房、禁地里都有" if Prog.SHOP_KEY.has(to) else "禁地里找，或回丹房用残片合"
+			var where := "禁地里搜得到，坊市也有卖" if Prog.SHOP_KEY.has(to) else "禁地里找，或回丹房用残片合"
 			hud.toast("修为已至瓶颈：缺【%s】才能渡劫（%s）" % [Items.KEYS[clampi(to, 1, 7)], where], Color(1.0, 0.6, 0.4))
 		return
 	_need_key = -1
@@ -651,7 +654,7 @@ func _bottleneck(to: int) -> void:
 		if _need_ls != to:
 			_need_ls = to
 			# 2026-11-20 修：大数用短写、句子收短（提示栏一行 620 像素，不折行）
-			hud.toast("修为已至瓶颈：布阵要 %s 灵石（洞府 %s），回洞府再突破" % [Prog.short_num(float(cost)), Prog.short_num(float(Profile.lingshi()))], Color(1.0, 0.6, 0.4))
+			hud.toast("修为已至瓶颈：渡劫要 %s 灵石（现有 %s），攒够了回主城点「渡劫突破」" % [Prog.short_num(float(cost)), Prog.short_num(float(Profile.lingshi()))], Color(1.0, 0.6, 0.4))
 		return
 	_need_ls = -1
 	_trib_to = to
@@ -678,8 +681,12 @@ func _realm_pills_left() -> int:
 
 
 ## 背包 / 储物戒里通往 to 的破境丹：{list: 在哪个数组里, i: 下标}；没有为空
+## 2026-12-03：筑基丹（to = 1）放在洞府仓库里也算——新人第一道瓶颈，送的那颗就在仓库里，不用回去拿、当场就能渡劫
 func _find_key(to: int) -> Dictionary:
-	for list: Array in [bag, ring]:
+	var lists: Array = [bag, ring]
+	if to == 1:
+		lists.append(Profile.stash())
+	for list: Array in lists:
 		for i in list.size():
 			var it: Dictionary = list[i]
 			if str(it.get("kind", "")) == "key" and int(it.get("to", 0)) == to:
@@ -1204,6 +1211,7 @@ func _try_start_trib() -> void:
 	_trib.player = player
 	_trib.cam = cam
 	_trib.realm_to = _trib_to
+	_trib.dim_k = 0.3      # 大世界的天色自己会压暗（storm），雷劫那层只再添一点
 	if net_on():
 		_trib.net_cb = net.send_trib      # 把劫云 / 每道雷转发给旁观的人
 	_trib.finished.connect(_on_trib_done)
@@ -1222,7 +1230,9 @@ func _on_trib_done(ok: bool, perfect: int, total: int) -> void:
 		## 2026-11-23 照 Hammer 结转：瓶颈那一级之外多攒的修为按 carry_k 换成新境界的单位带过去（GM 直接渡劫、没到瓶颈的是 0）
 		var carry := Prog.carry_over(lv, xp, r0)
 		xp = 0.0
-		lv = maxi(lv + 1, to * Data.LV_PER_REALM + 1)   # GM 直接渡劫时等级跟到新境界的起点
+		## 2026-12-03 越级突破（tribulation.gd 按 LEAP_P 掷的）：多升一层
+		var leap := is_instance_valid(_trib) and bool(_trib.leap)
+		lv = maxi(lv + 1, to * Data.LV_PER_REALM + 1) + (1 if leap else 0)   # GM 直接渡劫时等级跟到新境界的起点
 		player.set_realm(to)     # 自带升阶特效和右侧的毛笔题字
 		player.melee.hp = player.melee.HP_MAX
 		# 完美挡下的越多，额外的修为越多（加上结转的，可能直接连升几级；新境界也灌满了就在雷劫收场后接着走瓶颈）
@@ -1231,7 +1241,8 @@ func _on_trib_done(ok: bool, perfect: int, total: int) -> void:
 		var res := Prog.add_xp(lv, 0.0, player.realm_idx, carry + bonus)
 		lv = int(res[0])
 		xp = float(res[1])
-		hud.toast("渡劫成功 · %s期　完美 %d / %d" % [player.realm["name"], perfect, total], Realm.line_color(player.realm))
+		hud.toast(("越级突破 · 直入%s二层　完美 %d / %d" if leap else "渡劫成功 · %s期　完美 %d / %d") % [player.realm["name"], perfect, total],
+				Realm.line_color(player.realm))
 		_power_toast(pw0, CS.power(player.realm_idx, lv, fx), "境界突破　")
 		_eat_key(to)
 		_trim_saved_keys(to)

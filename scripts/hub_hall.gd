@@ -182,6 +182,7 @@ func _ready() -> void:
 	planets.set("font", font)
 	planets.set("mobile", mobile)
 	_root.add_child(planets)
+	(load("res://scripts/brawl/brawl_gate.gd") as GDScript).call("hub_gate", self)      # 2026-12-03 万仙斗法场的入口：青龙擂外悬着的黑洞
 	_build_people()
 	_build_env()
 	_build_ui()
@@ -296,6 +297,8 @@ func gate_level(i: int) -> String:
 
 ## 从第 i 道门里出来（关卡撤离 / 从试剑台回来）站哪：那道门前的石台上，背对着门
 func return_point(i: int) -> Vector3:
+	if i == -2:
+		return (load("res://scripts/brawl/brawl_gate.gd") as GDScript).call("hub_return", self)      # 2026-12-03 从万仙斗法场回来：黑洞前
 	if i < 0:
 		return SPAWN + Vector3(0.0, 0.1, -6.0)      # 2026-11-26 从星球回来：落在南口（门已经不进关了）
 	return Vector3(float(GATES[clampi(i, 0, GATES.size() - 1)]["x"]), TERRACE_H + 0.1, WALL_Z + 10.0)
@@ -1832,8 +1835,25 @@ func _break_pill_warn() -> String:
 	return "还有 %d 颗%s期丹，突破后不能再服" % [n, Realm.LIST[r]["name"]]
 
 
-## 起劫（和 main.gd 的 _gm_breakthrough 大厅那支一样起 tribulation.gd）：先出关、站到阵台正中，扣灵石（失败不退）
-func _start_break() -> void:
+## 2026-12-03 用户：「渡劫呢，不需要去修仙阵，任何地方都可以突破」——底部的「渡劫突破」按钮（hall_pills.gd）调这里：人在哪就在哪起劫。
+## 返回 "" = 起劫了；否则是起不了的原因（缺什么 / 脚下没有地面），由按钮那边飘字
+func start_break_here() -> String:
+	var to := _break_to()
+	if to < 0 or _busy() or player == null or duel_busy():
+		return "现在还不能渡劫"
+	var miss := _break_missing(to)
+	if miss != "":
+		return miss
+	var p := player.global_position
+	if maxf(ground(p.x, p.z), _solid_at(p.x, p.z)) < -20.0:
+		return "脚下是云海 · 回到岛上再渡劫"
+	_start_break(true)
+	return ""
+
+
+## 起劫（和 main.gd 的 _gm_breakthrough 大厅那支一样起 tribulation.gd）：先出关，扣灵石（失败不退）。
+## here = 就地起劫（底部按钮；人在半空就先落到脚下的地面 / 屋顶上）；否则是修炼场阵台上的按钮，站到阵台正中
+func _start_break(here := false) -> void:
 	var to := _break_to()
 	if to < 0 or _busy() or player == null:
 		return
@@ -1845,16 +1865,22 @@ func _start_break() -> void:
 		stop_meditate()
 	if not Profile.spend(Prog.break_cost(to)):
 		return
+	var flying := player.st != Player.St.GROUND
 	player.force_ground()
 	player.velocity = Vector3.ZERO
-	player.global_position = Vector3(MED_POS.x, ground(MED_POS.x, MED_POS.z) + 0.05, MED_POS.z)
-	_last_xz = Vector2(MED_POS.x, MED_POS.z)
+	if here:
+		var p := player.global_position
+		if flying:
+			player.global_position.y = maxf(ground(p.x, p.z), _solid_at(p.x, p.z)) + 0.05
+	else:
+		player.global_position = Vector3(MED_POS.x, ground(MED_POS.x, MED_POS.z) + 0.05, MED_POS.z)
+	_last_xz = Vector2(player.global_position.x, player.global_position.z)
 	_use_btn.visible = false
 	var tb := Tribulation.new()
 	tb.player = player
 	tb.cam = cam
 	tb.realm_to = to
-	tb.finished.connect(func(ok: bool, perfect: int, total: int) -> void: _on_break_done(ok, perfect, total, to))
+	tb.finished.connect(func(ok: bool, perfect: int, total: int) -> void: _on_break_done(ok, perfect, total, to, is_instance_valid(tb) and bool(tb.leap)))
 	if main != null:
 		main.add_child(tb)
 	else:
@@ -1865,7 +1891,8 @@ func _start_break() -> void:
 ## 换境界、气血回满、存档；失败 → 修为扣掉瓶颈那一级的一半（不低于 0），破境丹留着（灵石起劫时已扣，不退）
 ## 2026-11-23 照 Hammer：成功时瓶颈那一级之外结转的修为按 Prog.carry_over 换成新境界的单位带过去（和完美奖励一起 add_xp，
 ## 结转多的可能直接把新境界也灌满 → 提示可以接着渡劫）；失败不再把修为直接改成一半（结转的那部分不白丢）；成功后飘「战力 A → B」
-func _on_break_done(ok: bool, perfect: int, total: int, to: int) -> void:
+## 2026-12-03 越级突破（leap，tribulation.gd 按 LEAP_P 掷的）：多升一层，从新境界的二层起步
+func _on_break_done(ok: bool, perfect: int, total: int, to: int, leap := false) -> void:
 	var r0 := Profile.realm()
 	var cu0 := Profile.cult(r0)
 	var lv := int(cu0[0])
@@ -1881,7 +1908,7 @@ func _on_break_done(ok: bool, perfect: int, total: int, to: int) -> void:
 		var pw0 := _power_now()
 		var carry := Prog.carry_over(lv, xp0, r0)      # 按旧境界算、换成新境界的单位
 		(Profile.data()[str(f["key"])] as Array).remove_at(int(f["i"]))
-		lv = maxi(lv + 1, to * Prog.LV_PER_REALM + 1)
+		lv = maxi(lv + 1, to * Prog.LV_PER_REALM + 1) + (1 if leap else 0)
 		Profile.data()["realm"] = maxi(r0, to)
 		Profile.set_cult(lv, 0.0)
 		var bonus := Prog.xp_need(lv) * 0.3 * float(perfect) / maxf(float(total), 1.0)
@@ -1891,6 +1918,8 @@ func _on_break_done(ok: bool, perfect: int, total: int, to: int) -> void:
 		player.melee.hp = player.melee.HP_MAX
 		_refresh_gate_locks()      # 到了元婴：门 2 / 3 亮起来
 		var txt := "渡劫成功 · %s期　完美 %d / %d" % [Realm.LIST[to]["name"], perfect, total]
+		if leap:
+			txt = "越级突破 · 直入%s二层　完美 %d / %d" % [Realm.LIST[to]["name"], perfect, total]
 		if carry >= 0.5:
 			txt += "　结转修为 +%s" % Prog.short_num(carry)
 		var pw1 := _power_now()
@@ -2135,6 +2164,10 @@ func selftest() -> void:
 			# 局域网在场的双开自检（lan_selftest.gd）
 			await (load("res://scripts/lan_selftest.gd") as GDScript).call("run", self, la.get_slice("=", 1))
 			return
+	if OS.get_cmdline_user_args().has("--break-test"):
+		# 2026-12-03 渡劫突破（底部按钮 / 就地起劫 / 演出 / 定阶转轮 / 越级）的自检（break_selftest.gd；用 load：写坏了不连累主城）
+		await (load("res://scripts/break_selftest.gd") as GDScript).call("run", self)
+		return
 	if OS.get_cmdline_user_args().has("--jump-test"):
 		# 2026-11-26 空间跳跃的自检（jump_selftest.gd）
 		await (load("res://scripts/jump_selftest.gd") as GDScript).call("run", self)

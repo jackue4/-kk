@@ -82,7 +82,7 @@ var _level_id := ""            # 当前（或正在进入的）关卡 id：mulan
 const EX_LEVEL_IDS := ["desert", "lab"]      # 新两关（建 ex_level 的那几张图）
 const HARD_MIN_REALM := 3                    # 新两关的境界门槛：元婴（Realm.LIST[3]）——2026-11-26 起按图分：见 LEVEL_MIN_REALM
 const LEVEL_MIN_REALM := {"desert": 2, "lab": 3}   # 2026-11-26 星球飞行：沙海古墟结丹、天工秘所元婴（和 hub_planets.gd 的 PLANETS 一致）
-const LEVEL_TITLES := {"mulan": "木兰草原", "meadow": "木兰草原", "desert": "沙海古墟", "lab": "天工秘所"}
+const LEVEL_TITLES := {"mulan": "木兰草原", "meadow": "木兰草原", "desert": "沙海古墟", "lab": "天工秘所", "brawl": "万仙斗法场"}
 var level_ui: LevelSelect
 var font: Font
 var _hall_root: Node3D
@@ -330,7 +330,9 @@ func _ready() -> void:
 			["--fj-chip", "res://scripts/fajue/fj_chip_test.gd"],      # 2026-12-02 玄冰锥砸地凿小坑
 			["--fj-wpage", "res://scripts/fajue/fj_world_page_test.gd"],      # 2026-12-02 大世界里开法诀页
 			["--fan3c-test", "res://_tasks/inherit/batch_fan/fan3c_selftest.gd"],      # 2026-12-02 凡阶传承的通用 3C 接口（framework.md 第十一节）
-			["--m1-test", "res://_tasks/inherit/batch_ling/m1_selftest.gd"]]:      # 2026-12-02 灵阶传承的换 M1 接口（framework.md 第十二节）
+			["--m1-test", "res://_tasks/inherit/batch_ling/m1_selftest.gd"],      # 2026-12-02 灵阶传承的换 M1 接口（framework.md 第十二节）
+			["--brawl-rec", "res://_tasks/brawl/brawl_rec.gd"],      # 2026-12-03 万仙乱斗：把各枚传承的真实出招录成联机画面片段（AI 回放）
+			["--brawl-test", "res://scripts/brawl/brawl_test.gd"]]:      # 2026-12-03 万仙乱斗：进场、量帧时、截图
 		var key: String = probe[0]
 		var hit := ""
 		for ai in args.size():
@@ -606,6 +608,9 @@ func _on_player_dead() -> void:
 	if _in_hub() and bool(hub.call("duel_busy")):
 		return      # 2026-11-23 主城擂台对决里倒下：结算、复活、站位都归 arena_duel.gd
 	if level != null and level.raid != null and level.raid.running:
+		return
+	if level != null and level.has_method("player_died"):
+		level.call("player_died")      # 2026-12-03 万仙斗法场：倒下由关卡自己处理（原地再起，乱斗不停）
 		return
 	_dying = true
 	await get_tree().create_timer(1.3, true, false, true).timeout
@@ -910,6 +915,7 @@ func _enter_level(_id: String) -> void:
 		_id = "mulan"
 	_level_id = _id
 	var is_ex: bool = EX_LEVEL_IDS.has(_id)
+	var is_brawl := _id == "brawl"       # 2026-12-03 万仙斗法场（scripts/brawl/）：单人、不匹配、不建搜打撤管理器
 	var title: String = String(LEVEL_TITLES.get(_id, "禁地"))
 	# 联机按地图分房（发现包 / 握手带地图 id，net.gd）：还连着别的图的房间就先走（自己是房主就先通知房里的人）
 	if net.active and String(net.get("map_id")) != _id:
@@ -925,7 +931,7 @@ func _enter_level(_id: String) -> void:
 	# 2026-11-24 F_ui（combat-4）：战斗档（英雄 / 旧版拳脚）要在建房 / 入房之前切好 —— net.host / net.join 当场把 _my_hero()（player.hero_id）
 	# 和境界写进房间名单发给别人；以前切在后面，门 0 木兰草原的房间里别人看见的还是主城里选的英雄（苍鸿的皮肤 + 手里的剑）。
 	# 黑场已经盖上了，这时候换不会被看见；入房失败退回主城时再切回主城档（见下面 join 失败那一支）
-	var combat_set := hub != null or is_ex
+	var combat_set := hub != null or is_ex or is_brawl
 	if combat_set:
 		if not _sky_entry:
 			player.force_ground()      # 飞进星球云层的：人还在云里飞着等匹配，别把他摔下去
@@ -979,7 +985,10 @@ func _enter_level(_id: String) -> void:
 		hub.call("set_active", false)
 		hud.lobby = false
 	# 战斗档（存档境界 + 英雄）要赶在关卡 _ready（raid_manager 读境界）之前（2026-11-24 F_ui：挪到建房之前了，见上）
-	if is_ex:
+	if is_brawl:
+		level = (load("res://scripts/brawl/brawl_level.gd") as GDScript).new()
+		level.name = "Brawl"
+	elif is_ex:
 		var ex_scr: GDScript = load("res://scripts/ex/ex_level.gd")
 		level = ex_scr.new()
 		level.name = "ExLevel_" + _id
@@ -998,20 +1007,21 @@ func _enter_level(_id: String) -> void:
 	player.global_position = level.spawn_point()
 	if _sky_entry:
 		# 载入期间就待在高空：身边没有地面 / 房子，满雾里只剩自己（到了以后雾散开，从高处看见地貌）
-		player.global_position += Vector3(0.0, SKY_ARRIVE_H, 0.0)
+		# 关卡可以自己定这个高度（万仙斗法场：一睁眼就在乱战的高度上）
+		player.global_position += Vector3(0.0, float(level.call("sky_arrive_h")) if level.has_method("sky_arrive_h") else SKY_ARRIVE_H, 0.0)
 	player.velocity = Vector3.ZERO
 	player.face_now(level.spawn_yaw())
 	cam.snap(level.spawn_yaw(), CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
 	var waited: float = await level.prewarm()
 	var rd: Variant = level.get("raid")
 	if _warm:
-		await Warm.run(self, player, cam, ("ex" if is_ex else ("raid" if rd != null else "meadow")),
+		await Warm.run(self, player, cam, ("ex" if is_ex or is_brawl else ("raid" if rd != null else "meadow")),
 				func(t: String) -> void: level_ui.set_loading(title + " · " + t), rd, [swords])
 	# 正式关卡：收起键位说明和调试按钮
-	hud.set_compact(rd != null)
+	hud.set_compact(rd != null or is_brawl)
 	if touch != null:
-		touch.compact = rd != null
-	print("[%s] 载入 %.2fs（黑场起 %dms），%s" % ["ex" if is_ex else "meadow", waited, Time.get_ticks_msec() - t0, String(level.stats_text()).replace("\n", " | ")])
+		touch.compact = rd != null or is_brawl
+	print("[%s] 载入 %.2fs（黑场起 %dms），%s" % [_id if is_brawl else ("ex" if is_ex else "meadow"), waited, Time.get_ticks_msec() - t0, String(level.stats_text()).replace("\n", " | ")])
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	level_ui.set_loading("")
 	if cam.capture_mouse:
@@ -1040,6 +1050,18 @@ func enter_from_sky(lid: String) -> bool:
 		return true
 	level_ui.mode = "match"
 	_enter_level(lid)
+	return true
+
+
+## 2026-12-03 万仙斗法场：主城青龙擂外的黑洞（scripts/brawl/brawl_gate.gd）里钻进去时调；空间跳跃已经接着那个黑洞开了。
+## 返回 false = 这会儿进不去（黑洞那边把跳跃撤掉）。单人进（不匹配），回来落在黑洞前（hub.return_point(-2)）
+func enter_brawl() -> bool:
+	if _switching or level != null or level_ui.is_open():
+		return false
+	_sky_entry = true
+	_gate_from = -2
+	level_ui.mode = "solo"
+	_enter_level("brawl")
 	return true
 
 
@@ -1166,7 +1188,8 @@ func _return_to_hall() -> void:
 	_level_id = ""
 	if hub != null:
 		_apply_combat_mode("hub")
-		_place_in_hub(hub.call("return_point", _gate_from), 0.0 if _gate_from < 0 else PI)
+		# -2 = 从万仙斗法场回来：落在青龙擂外的黑洞前、面朝擂台（西）
+		_place_in_hub(hub.call("return_point", _gate_from), PI * 0.5 if _gate_from == -2 else (0.0 if _gate_from < 0 else PI))
 	else:
 		_set_hall_active(true)
 		var out := hall_portal.front(8.0) if hall_portal != null else Vector3.ZERO

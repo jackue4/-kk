@@ -102,6 +102,7 @@ const S_G := 22.0
 const S_GRACE := 0.3
 const S_NEAR := 1.5
 const S_ALT := 1.5
+const S_AIR := 2.5            # 12-03 空中冲浪：放踏浪时离地超过这么高 = 就在这个高度冲（不往地上拽）；升 / 降键能调高度
 
 ## 给走查 / 界面读的（每招 [平时, 觉醒] 的单体伤害单位上限）
 const U := [[E_U, AE_CAP], [Z_U + FRZ_U, AZ_U + FRZ_U], [Q_U + Q_LEAP_U, AQ_TU * float(AQ_MAX) + AQ_CRASH_U], [R_U + FRZ_U, AR_U]]
@@ -128,6 +129,7 @@ var _sair := false            # 浪尖腾跃中
 var _svy := 0.0
 var _sgrace := 0.0
 var _skind := -1              # 0 水道 · 1 冰道 · 2 踏浪
+var _s_air_y := -INF          # 空中冲浪的高度（世界 y；-INF = 贴地冲浪）
 var _pose_t := 0.0
 
 
@@ -609,6 +611,9 @@ func _surf_begin(aw: bool) -> void:
 			"carry": {}, "tick": 0.5, "leap": false, "gen": _gen}
 	_sv = maxf(_flat(player.velocity).length(), 8.0)
 	_sh = player.air.face_yaw if player.air.has_face else player.cam.yaw
+	# 空中冲浪（12-03 用户：「如果玩家在空中，也要支持空中冲浪」）：离地够高就在当前高度冲，不往地上拽
+	var gy := floor_y(player.global_position)
+	_s_air_y = player.global_position.y if player.global_position.y - gy > S_AIR else -INF
 	var b := FnBody.of(player.hero)
 	if b != null:
 		b.call("show_wave", (AQ_DUR if aw else Q_DUR), 3.5 if aw else 2.0, aw)
@@ -631,8 +636,9 @@ func _surf_end() -> void:
 				continue
 			if _strike(e, AQ_CRASH_U, {"kb": 10.0, "stun": 0.5, "pstun": 0.35, "heavy": true, "ranged": true}, str(_surf["key"]) + "c", AQ_CRASH_U) >= 0:
 				_set_wet(e, true)
-		FnFx.splash(_gpos(c), AQ_CRASH_R, true, 1.3)
-		HeroFx.send(player, FX_SPLASH, _gpos(c), Vector3.UP, AQ_CRASH_R + 1000.0)
+		var cg := _surf_ground(c)
+		FnFx.splash(cg, AQ_CRASH_R, true, 1.3)
+		HeroFx.send(player, FX_SPLASH, cg, Vector3.UP, AQ_CRASH_R + 1000.0)
 		player.cam.add_trauma(0.3)
 		Sfx.play("fist_boom", -6.0, 1.2)
 		_st("aq_crash")
@@ -640,7 +646,20 @@ func _surf_end() -> void:
 	if b != null:
 		b.call("show_wave", 0.0, 0.0, aw)
 	_surf = {}
+	_s_air_y = -INF
 	_st("q_end")
+
+
+## 浪拍下 / 落浪的那个「地面」：贴地冲浪 = 脚下的地；空中冲浪 = 人脚下这一片浪（就在人的高度）
+func _surf_ground(c: Vector3) -> Vector3:
+	if _s_air_y > -INF:
+		return Vector3(c.x, minf(c.y, player.global_position.y), c.z)
+	return _gpos(c)
+
+
+## 冲浪贴着的那一层：贴地 = 地面 + S_H；空中冲浪 = 记下的高度（不低于贴地那一层）
+func _surf_base(fy: float) -> float:
+	return maxf(_s_air_y, fy + S_H) if _s_air_y > -INF else fy + S_H
 
 
 ## 跃下浪头 / 浪尖腾跃
@@ -660,9 +679,10 @@ func _leap_land() -> void:
 	_st("land")
 	if not _surf.is_empty() and bool(_surf["leap"]):
 		var aw := bool(_surf["aw"])
-		var g := _gpos(player.global_position)
+		var g := _surf_ground(player.global_position)
 		for e in Proj.targets(player.get_tree()):
-			if not Proj.alive(e) or _flat(Proj.aim_of(e) - g).length() > Q_LEAP_R + Proj.body_r(e) or Proj.aim_of(e).y - g.y > 4.0:
+			var ey := Proj.aim_of(e).y - g.y
+			if not Proj.alive(e) or _flat(Proj.aim_of(e) - g).length() > Q_LEAP_R + Proj.body_r(e) or ey > 4.0 or (_s_air_y > -INF and ey < -3.0):
 				continue
 			if _strike(e, Q_LEAP_U, {"kb": 6.0, "stun": 0.4, "pstun": 0.3, "ranged": true}, str(_surf["key"]) + "l", Q_LEAP_U) >= 0:
 				_set_wet(e, aw)
@@ -758,7 +778,7 @@ func _surf_src(dt: float) -> int:
 	if k >= 0 and (moving or _son):
 		_sgrace = S_GRACE
 		return k
-	if _son and _sgrace > 0.0:
+	if _son and _sgrace > 0.0 and player.global_position.y - floor_y(player.global_position) < S_AIR:      # 下了水道的那点余量只在贴地时给（空中冲浪收了就放手，别往地上拽）
 		_sgrace -= dt
 		return _skind
 	return -1
@@ -794,15 +814,19 @@ func drive_move(dt: float, _want: Vector3) -> Variant:
 	_sv = minf(_sv, cap)
 	_sturn = wrapf(_sh - h0, -PI, PI) / maxf(dt, 1e-4)
 	var fy := floor_y(player.global_position)
+	if _s_air_y > -INF and not _sair:
+		# 空中冲浪：升 / 降（空战里的上下键）慢慢调高度；不低于贴地那一层
+		_s_air_y = maxf(_s_air_y + clampf(_want.y / maxf(Player.AIR_SPEED, 1.0), -1.0, 1.0) * 6.0 * dt, fy + S_H)
+	var base := _surf_base(fy)
 	var vy: float
 	if _sair:
 		_svy -= S_G * dt
 		vy = _svy
-		if player.global_position.y + vy * dt <= fy + S_H and _svy < 0.0:
+		if player.global_position.y + vy * dt <= base and _svy < 0.0:
 			_leap_land()
-			vy = (fy + S_H - player.global_position.y) / maxf(dt, 1e-3)
+			vy = (base - player.global_position.y) / maxf(dt, 1e-3)
 	else:
-		vy = clampf((fy + S_H - player.global_position.y) * 10.0, -14.0, 14.0)
+		vy = clampf((base - player.global_position.y) * 10.0, -14.0, 14.0)
 	player.air.face_yaw = _sh
 	player.air.has_face = true
 	_pose_t -= dt
@@ -1060,6 +1084,7 @@ func _reset_state() -> void:
 	_caps.clear()
 	_sair = false
 	_sv = 0.0
+	_s_air_y = -INF
 
 
 func _layer_awaken() -> void:

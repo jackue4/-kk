@@ -64,6 +64,8 @@ var _trail_mat: ShaderMaterial
 var _vis_rot := Vector3.ZERO   # 主角模型原来的旋转（隧道里前倾成飞行姿势，到了还原）
 var _leaning := false
 var _engulf := 0.0             # 洞口迎面胀大的程度（0..1）
+var _hole_r := HOLE_R          # 这次的黑洞半径（open_at 给的；open 用 HOLE_R）
+var _eng_d := 40.0             # 离洞口多远起开始胀大吞画面（open_at：人本来就离得近，从人所在的地方起算）
 var _throat: MeshInstance3D    # 黑洞后面往里收的一节管子（内壁是隧道流光）
 var _sub: SubViewport          # 隧道画面（只拍 TUN_BIT 层）
 var _scam: Camera3D
@@ -210,6 +212,8 @@ func busy() -> bool:
 func open(dir: Vector3, atm: Color) -> void:
 	phase = "open"
 	_engulf = 0.0
+	_hole_r = HOLE_R
+	_eng_d = 40.0
 	_t = 0.0
 	_fwd = dir.normalized()
 	_hole_pos = player.global_position + _fwd * HOLE_D
@@ -239,6 +243,23 @@ func open(dir: Vector3, atm: Color) -> void:
 	cam.cine_fov = 70.0
 	cam.cine_xf = _open_cam_xf()
 	cam.cine_k = 1.0
+
+
+## 2026-12-03 万仙乱斗（scripts/brawl/brawl_gate.gd）：黑洞已经摆在场景里（主城青龙擂外那一个）——不在前方新开，
+## 直接拿它的位置 / 半径接着走「冲进去 → 隧道」这一段（洞口一开始就是张开的，主角马上起飞）
+func open_at(pos: Vector3, r: float, atm: Color) -> void:
+	var d := pos - player.global_position
+	open(d if d.length() > 0.5 else -player.global_basis.z, atm)
+	_hole_pos = pos
+	_hole.global_position = pos
+	_hole.scale = Vector3.ONE * r
+	_hole_r = r
+	_eng_d = clampf(d.length(), 6.0, 40.0)
+	var tx := _fwd.cross(Vector3.UP)
+	tx = tx.normalized() if tx.length() > 0.1 else Vector3.RIGHT
+	_throat.global_transform = Transform3D(Basis(tx, _fwd, tx.cross(_fwd).normalized()), _hole_pos + _fwd * (THROAT_LEN * 0.5 + 2.0))
+	_throat.scale = Vector3.ONE * 0.01
+	_t = OPEN_T * 0.7      # 洞早就开着：跳过张开那一段，直接冲
 
 
 ## 开黑洞时的镜头：贴在主角肩后（角色在画面下方占得够大），看向黑洞
@@ -548,9 +569,9 @@ func _process(dt: float) -> void:
 				player.velocity = _fwd * _fly
 				var along := (player.global_position - _hole_pos).dot(_fwd)     # 主角过了洞口多少（负 = 还没到）
 				# 离洞口 40 米起洞口迎面胀大，吞掉画面
-				_engulf = clampf((along + 40.0) / 40.0, 0.0, 1.0)
+				_engulf = clampf((along + _eng_d) / _eng_d, 0.0, 1.0)
 				var gk := lerpf(1.0, 2.8, _engulf * _engulf)
-				_hole.scale = Vector3.ONE * HOLE_R * gk
+				_hole.scale = Vector3.ONE * _hole_r * gk
 				_throat.scale = Vector3(oe * gk, 1.0, oe * gk)       # 喉管口跟着洞口一起胀
 				_hole_mat.set_shader_parameter("solid", _engulf)
 				if _engulf > 0.25:

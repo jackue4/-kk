@@ -10,7 +10,7 @@ const InhStore := preload("res://scripts/inherit/inherit_store.gd")
 const Kit := preload("res://scripts/inherit/feipu_ningshuang/kit_feipu_ningshuang.gd")
 const Look := preload("res://scripts/inherit/feipu_ningshuang/look_feipu_ningshuang.gd")
 const ID := "feipu_ningshuang"
-const TAGS := ["fn29_look", "fn29_fall", "fn29_e", "fn29_z", "fn29_q", "fn29_r", "fn29_3c", "fn29_chain", "fn29_aw", "fn29_end", "fn29_net"]
+const TAGS := ["fn29_look", "fn29_fall", "fn29_e", "fn29_z", "fn29_q", "fn29_r", "fn29_3c", "fn29_chain", "fn29_aw", "fn29_end", "fn29_net", "fn29_airsurf"]
 const AWK := 1.3
 const FOLDER := "feipu_ningshuang"
 
@@ -94,6 +94,9 @@ func run(show: Node) -> void:
 		await _finisher()
 	if only.has("fn29_net"):
 		await _net()
+	if only.has("fn29_airsurf"):
+		await _airsurf(false)
+		await _airsurf(true)
 	s.call("flush")
 	_say("fn29 总 %s（PASS %d · FAIL %d）" % ["PASS" if all_ok else "FAIL", _pass, _fail])
 
@@ -174,6 +177,83 @@ func _lane_len() -> float:
 		var b: Vector3 = n.get("b")
 		t += _flat_d(a, b)
 	return t
+
+
+# ---------- 空中冲浪（12-03 用户：飞天的时候放踏浪 = 特效巨大糊满屏；人在空中也要能冲浪）----------
+
+## 飞瀑的着色器（水 / 冰 / 水珠）挂着的网格里最大的一个（世界包围盒最长边，米）；变换不是有限数记 999
+func _fn_max(n: Node) -> float:
+	var best := 0.0
+	for ch in n.get_children():
+		if ch is MeshInstance3D and (ch as MeshInstance3D).is_visible_in_tree():
+			var mi := ch as MeshInstance3D
+			var m: Variant = mi.material_override
+			if m is ShaderMaterial and (m as ShaderMaterial).shader != null and (m as ShaderMaterial).shader.resource_path.contains("feipu_ningshuang"):
+				var gt := mi.global_transform
+				if not (gt.origin.is_finite() and gt.basis.x.is_finite() and gt.basis.y.is_finite() and gt.basis.z.is_finite()):
+					best = 999.0
+				else:
+					var ab := gt * mi.get_aabb()
+					best = maxf(best, maxf(ab.size.x, maxf(ab.size.y, ab.size.z)))
+		best = maxf(best, _fn_max(ch))
+	return best
+
+
+func _airsurf(aw: bool) -> void:
+	if not await _begin(aw, 14.0):
+		return
+	var p := player as Node3D
+	var tag := "fn29_airsurf%s" % ("_aw" if aw else "")
+	p.global_position += Vector3.UP * 18.0
+	p.set("velocity", Vector3.ZERO)
+	await s.call("wait", 0.35)
+	var fy := _fy(p.global_position)
+	var alt0 := p.global_position.y - fy
+	player.get("air").set("target", null)
+	await _press(2)
+	Input.action_press("move_forward")
+	var cam: Node3D = (player.get("cam") as Node).get("cam")
+	var t := 0.0
+	var alt_min := 999.0
+	var alt_leap_top := 0.0
+	var alt_after := 999.0
+	var leaped := false
+	var fn_big := 0.0
+	var cam_low := 999.0
+	var cam_near := 999.0
+	var shots := {0.3: "0", 0.9: "1", 1.4: "leap", 2.2: "2", 3.0: "3"}
+	var dur := 4.8 if aw else 2.9
+	while t < dur:
+		await s.call("wait", 0.05)
+		t += 0.05
+		var alt := p.global_position.y - _fy(p.global_position)
+		if t > 0.3:
+			alt_min = minf(alt_min, alt)
+		if leaped:
+			alt_leap_top = maxf(alt_leap_top, alt)
+			if t > 2.2:
+				alt_after = minf(alt_after, alt)
+		if not leaped and t >= 1.2:
+			leaped = bool(kit.call("jump_press"))
+		if t >= 0.5 and Input.is_action_pressed("move_forward"):
+			# 往一边打方向兜圈（怒涛 22 米/秒冲 5 秒会冲出试剑台、被放回地上）
+			Input.action_release("move_forward")
+			Input.action_press("move_left")
+		fn_big = maxf(fn_big, maxf(_fn_max(Vfx.root), _fn_max(player.get("hero") as Node)))
+		if cam != null:
+			cam_low = minf(cam_low, cam.global_position.y - _fy(cam.global_position))
+			cam_near = minf(cam_near, cam.global_position.distance_to(p.global_position + Vector3.UP * 0.9))
+		for k: float in shots.keys():
+			if absf(t - k) < 0.026:
+				await _snap("%s_%s" % [tag, str(shots[k])])
+	Input.action_release("move_forward")
+	Input.action_release("move_left")
+	var still := bool(kit.call("surf_q"))
+	await s.call("wait", 0.6)
+	var ok := alt_min >= alt0 - 2.0 and leaped and alt_leap_top >= alt_min + 1.0 and alt_after >= alt0 - 2.0 and fn_big < 25.0 and cam_low > 0.5
+	_say("fn29 空中冲浪%s %s：起点离地 %.1f 米 · 冲浪中最低 %.1f（应 ≥ %.1f）· 跃起 %s 最高 %.1f（应比冲浪那层高 1 米以上）、落回后最低 %.1f · 最大的飞瀑网格 %.1f 米（应 < 25）· 镜头最低离地 %.1f、离人最近 %.1f · 结束时还在冲浪 %s" % [
+			"（觉醒怒涛）" if aw else "", _pf(ok), alt0, alt_min, alt0 - 2.0, str(leaped), alt_leap_top, alt_after, fn_big, cam_low, cam_near, str(still)])
+	s.call("flush")
 
 
 # ---------- 平时外形 ----------

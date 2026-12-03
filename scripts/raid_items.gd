@@ -283,7 +283,7 @@ static func desc(it: Dictionary) -> String:
 		"key":
 			# 2026-11-20 数值框架：突破 = 修为到瓶颈 + 这颗丹 + 灵石；洞府修炼场或禁地里都能渡劫，成功才服下
 			var to := clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)
-			return "冲击%s期必备：修为到瓶颈后再备 %s 灵石，在洞府修炼场（或禁地里）渡劫，成功才服下" % [Realm.LIST[to]["name"],
+			return "冲击%s期必备：修为到瓶颈后再备 %s 灵石，主城底部点「渡劫突破」（禁地里带在身上也行），成功才服下" % [Realm.LIST[to]["name"],
 					Prog.short_num(float(Prog.break_cost(to)))]
 		"frag":
 			var fto := clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)

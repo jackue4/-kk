@@ -15,6 +15,13 @@ extends CanvasLayer
 ##   · 从大到小一摞一摞地吃（同名同境同品质的一次吃完，每摞一个飘字），比以前一颗颗快得多；
 ##   · 瓶颈时照样能吃（修为照收、突破时结转），存到结转上限（add_xp 用掉 0）就停、那颗不扣，提示「修为已满，先去渡劫」；
 ##   · 没有丹毒 / 药效了；升了级在头上飘一行「战力 A → B」（0.6 秒内的合成一次）。
+## 2026-12-03 渡劫突破挪到这颗按钮上（用户在手机上修为满了不知道怎么突破：原来要自己走到修炼场阵台上才有按钮）：
+##   「不需要去修仙阵，任何地方都可以突破，当可以突破的时候，底部的一键吃丹，改为渡劫突破，上面显示需要的材料，材料如果都足够，点击后进入突破渡劫流程」
+##   · 修为到了大境界的瓶颈（主城里）：主按钮变成「渡劫突破」，条的上面多一行「渡劫所需」—— 破境丹 有 / 要、灵石 有 / 要，够的青、缺的朱砂；
+##     都够 → 点了就地起劫（hub_hall.gd 的 start_break_here）；不够 → 点了飘一行缺什么、去哪弄。
+##   · 瓶颈时仓库里还有能服的丹（修为结转还没存满）：主按钮左边留一颗小的「服丹 ×N」，本境丹突破后就服不了了，先吃完再渡。
+##   · 第一次到瓶颈（炼气修为满）送一颗筑基丹（Prog.gift_first_key，每个存档一次）。
+##   · 老大厅（试剑台，没有主城那套渡劫结算）不变，还是一键服丹。
 ## 故意不写 class_name：用 preload 引用。
 
 const Data := preload("res://scripts/raid_data.gd")
@@ -26,6 +33,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const Tribulation := preload("res://scripts/tribulation.gd")
 const YuanCine := preload("res://scripts/yuanying_cine.gd")
 const CS := preload("res://scripts/combat_stats.gd")      # 战力（升级后飘「战力 A → B」）
+const Unl := preload("res://scripts/unlocks.gd")          # 坊市开没开（缺破境丹时提示去哪弄）
 
 const EAT_GAP := 0.16           # 2026-11-23：每次吃一摞，间隔也缩短（原来一颗 0.3 秒）
 const PW_MERGE := 0.6           # 这么久之内的战力变化合成一行
@@ -40,6 +48,14 @@ var _lab: Label
 var _exp_bg: Panel
 var _exp: ColorRect
 var _btn: Button
+var _eat_btn: Button            # 瓶颈时主按钮让给「渡劫突破」，服丹挪到这颗小的上
+var _mats: HBoxContainer        # 条上面那一行「渡劫所需」
+var _mat_key: Label
+var _mat_key_icon: TextureRect
+var _mat_ls: Label
+var _mat_to := -1               # 这一行现在写的是通往哪个境界的（换了才重排图标）
+var _break_mode := false        # 主按钮现在是「渡劫突破」
+var _pulse := 0.0
 var _eating := false            # 一键服丹进行中（丹还在仓库里，服一颗拿一颗）
 var _t := 0.0
 var _float_n := 0
@@ -56,9 +72,13 @@ func _ready() -> void:
 	th.default_font_size = 18
 	_bar.theme = th
 	add_child(_bar)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	_bar.add_child(col)
+	_build_mats(col)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
-	_bar.add_child(row)
+	col.add_child(row)
 	var info := VBoxContainer.new()
 	info.add_theme_constant_override("separation", 4)
 	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -76,6 +96,17 @@ func _ready() -> void:
 	_exp.size = Vector2(0, 7)
 	_exp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_exp_bg.add_child(_exp)
+	_eat_btn = Button.new()
+	_eat_btn.icon = UiStyle.icon("pill")
+	_eat_btn.expand_icon = true
+	_eat_btn.add_theme_constant_override("icon_max_width", 28)
+	_eat_btn.custom_minimum_size = Vector2(128, 56)
+	_eat_btn.focus_mode = Control.FOCUS_NONE
+	_eat_btn.add_theme_font_size_override("font_size", 20)
+	UiStyle.style_button(_eat_btn)
+	_eat_btn.pressed.connect(eat_all)
+	_eat_btn.visible = false
+	row.add_child(_eat_btn)
 	_btn = Button.new()
 	_btn.icon = UiStyle.icon("pill")
 	_btn.expand_icon = true
@@ -84,13 +115,56 @@ func _ready() -> void:
 	_btn.focus_mode = Control.FOCUS_NONE
 	_btn.add_theme_font_size_override("font_size", 22)
 	UiStyle.style_primary(_btn)
-	_btn.pressed.connect(eat_all)
+	_btn.pressed.connect(_on_main)
 	row.add_child(_btn)
 	if not InputMap.has_action("eat_all"):
 		InputMap.add_action("eat_all")
 		var ev := InputEventKey.new()
 		ev.physical_keycode = KEY_H
 		InputMap.action_add_event("eat_all", ev)
+
+
+## 条上面那一行「渡劫所需」：小题 + 破境丹（图标 + 名字 + 有 / 要）+ 灵石（图标 + 有 / 要）。只在主按钮是「渡劫突破」时显示
+func _build_mats(host: VBoxContainer) -> void:
+	_mats = HBoxContainer.new()
+	_mats.add_theme_constant_override("separation", 10)
+	_mats.alignment = BoxContainer.ALIGNMENT_CENTER
+	_mats.visible = false
+	host.add_child(_mats)
+	var head := Label.new()
+	head.text = "渡劫所需"
+	head.add_theme_font_size_override("font_size", 18)
+	head.add_theme_color_override("font_color", UiStyle.GOLD)
+	_mats.add_child(head)
+	_mat_key_icon = _mat_icon(null)
+	_mat_key = _mat_chip(_mat_key_icon)
+	_mat_ls = _mat_chip(_mat_icon(UiStyle.icon("lingshi")))
+
+
+func _mat_icon(tex: Texture2D) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = tex
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(30, 30)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+## 一枚材料小签：深色圆角片里 图标 + 一行字。返回那行字的 Label
+func _mat_chip(icon: TextureRect) -> Label:
+	var chip := PanelContainer.new()
+	chip.add_theme_stylebox_override("panel", UiStyle.slot())
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	chip.add_child(h)
+	h.add_child(icon)
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", 20)
+	h.add_child(l)
+	_mats.add_child(chip)
+	return l
 
 
 func in_hall() -> bool:
@@ -178,6 +252,71 @@ func _pick() -> int:
 func _pw_now() -> float:
 	var r := _realm()
 	return CS.power(r, int(Profile.cult(r)[0]), Items.fx_total(Profile.gear()))
+
+
+## 主城（hub_hall.gd）开着：渡劫结算在它那边，底部按钮才能变成「渡劫突破」
+func _hub() -> Node:
+	var hub: Variant = main.get("hub") if main != null else null
+	if is_instance_valid(hub) and bool(hub.get("active")) and hub.has_method("start_break_here"):
+		return hub
+	return null
+
+
+## 修为到了瓶颈时要去的境界；不在瓶颈 / 已是大乘 / 不在主城返回 -1
+func break_to() -> int:
+	var r := _realm()
+	if r >= Prog.REALMS - 1 or not Prog.profile_at_cap() or _hub() == null:
+		return -1
+	return r + 1
+
+
+## 仓库 / 随身 / 储物戒里有几颗通往 to 的破境丹
+func key_count(to: int) -> int:
+	var n := 0
+	for k: String in ["stash", "carry", "ring"]:
+		for it: Variant in (Profile.data().get(k, []) as Array):
+			if it is Dictionary and str((it as Dictionary).get("kind", "")) == "key" and int((it as Dictionary).get("to", 0)) == to:
+				n += 1
+	return n
+
+
+## 渡劫的材料齐了没有
+func break_ready(to: int) -> bool:
+	return to >= 0 and key_count(to) > 0 and Profile.lingshi() >= Prog.break_cost(to)
+
+
+## 主按钮：瓶颈时是「渡劫突破」，平时是一键服丹
+func _on_main() -> void:
+	if break_to() >= 0:
+		start_break()
+	else:
+		eat_all()
+
+
+## 点了「渡劫突破」：材料够就地起劫；不够飘一行缺什么、去哪弄
+func start_break() -> void:
+	var to := break_to()
+	var hub := _hub()
+	if to < 0 or hub == null or not in_hall() or _busy():
+		return
+	_eating = false
+	if key_count(to) <= 0:
+		var key_name := str(Items.KEYS[clampi(to, 0, Items.KEYS.size() - 1)])
+		var where := "禁地里搜得到，首领掉的残片也能回丹房合"
+		if Prog.SHOP_KEY.has(to) and Unl.has("shop"):
+			where = "坊市有卖，禁地里也搜得到"
+		_float("缺【%s】· %s" % [key_name, where], Color(1.0, 0.7, 0.45))
+		Sfx.play("chip", -8.0, 0.7)
+		return
+	var cost := Prog.break_cost(to)
+	if Profile.lingshi() < cost:
+		_float("灵石不足 · 渡劫要 %s（现有 %s），去禁地带些东西回来卖" % [Prog.short_num(float(cost)), Prog.short_num(float(Profile.lingshi()))],
+				Color(1.0, 0.7, 0.45))
+		Sfx.play("chip", -8.0, 0.7)
+		return
+	var err := str(hub.call("start_break_here"))
+	if err != "":
+		_float(err, Color(1.0, 0.7, 0.45))
 
 
 func eat_all() -> void:
@@ -308,7 +447,7 @@ func _float(text: String, col: Color, up := 0.0) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("eat_all") and _bar.visible:
-		eat_all()
+		_on_main()
 
 
 func _process(dt: float) -> void:
@@ -324,7 +463,7 @@ func _process(dt: float) -> void:
 				if i < 0:
 					_eating = false
 					if Prog.profile_at_cap():
-						_float("修为已至瓶颈 · 去修炼场渡劫，多出的修为突破后结转", Color(1.0, 0.7, 0.45))
+						_float("修为已至瓶颈 · 点「渡劫突破」，多出的修为突破后结转", Color(1.0, 0.7, 0.45))
 				elif not _eat_stack(i):
 					_eating = false
 					_float("修为已满，先去渡劫", Color(1.0, 0.7, 0.45))
@@ -343,16 +482,58 @@ func _process(dt: float) -> void:
 	if cap:
 		var ov := Prog.carry_over(lv, float(cu2[1]), _realm())      # 突破后带进下一境界的量（下一境界的单位，和渡劫成功的提示一致）
 		_lab.text += ("　已满 · 结转 +%s" % Prog.short_num(ov)) if ov >= 0.5 else "　已满"
-	_exp.size.x = 180.0 * clampf(float(cu2[1]) / maxf(Prog.xp_need(lv), 1.0), 0.0, 1.0)
+	_exp.size.x = maxf(_exp_bg.size.x, 180.0) * clampf(float(cu2[1]) / maxf(Prog.xp_need(lv), 1.0), 0.0, 1.0)
 	_exp.color = UiStyle.CINNABAR if cap else UiStyle.QING
-	if _eating:
-		_btn.text = "服丹中… 余 %d" % n
-	elif n == 0:
-		_btn.text = "一键服丹 · 暂无可服的丹" if count_locked() > 0 else "一键服丹 · 暂无丹药"
+	# 2026-12-03：瓶颈时（主城里）主按钮是「渡劫突破」，上面一行写要什么、有多少
+	var to := break_to() if cap else -1
+	if to == 1 and Prog.gift_first_key():
+		# 第一次到瓶颈：送一颗筑基丹（每个存档一次）
+		_float("初至瓶颈 · 天道降下【筑基丹】一颗", Color(1.0, 0.86, 0.45), 0.5)
+		Vfx.breakthrough(player.global_position, Data.TIER_COLORS[0], 0.4)
+		Sfx.play("perfect", -8.0, 1.1)
+	_break_mode = to >= 0
+	_mats.visible = _break_mode
+	_eat_btn.visible = _break_mode and (n > 0 or _eating) and not _full()
+	if _break_mode:
+		_tick_break(to, n, dt)
 	else:
-		_btn.text = ("一键服丹 ×%d" % n) + ("" if touch else "　H")
-	_btn.modulate.a = 0.7 if n == 0 and not _eating else 1.0
-	_btn.disabled = _eating
+		_btn.self_modulate = Color.WHITE
+		if _mat_to != -1:
+			_mat_to = -1
+			_btn.icon = UiStyle.icon("pill")
+		if _eating:
+			_btn.text = "服丹中… 余 %d" % n
+		elif n == 0:
+			_btn.text = "一键服丹 · 暂无可服的丹" if count_locked() > 0 else "一键服丹 · 暂无丹药"
+		else:
+			_btn.text = ("一键服丹 ×%d" % n) + ("" if touch else "　H")
+		_btn.modulate.a = 0.7 if n == 0 and not _eating else 1.0
+		_btn.disabled = _eating
 	var vs := get_viewport().get_visible_rect().size
 	_bar.reset_size()
 	_bar.position = Vector2(roundf((vs.x - _bar.size.x) * 0.5), roundf(vs.y - 14.0 - _bar.size.y))
+
+
+## 瓶颈时的那一套：材料行（破境丹 有 / 要、灵石 有 / 要，够的青、缺的朱砂）+ 主按钮「渡劫突破」（材料齐了一呼一吸地亮）+ 小的服丹按钮
+func _tick_break(to: int, pills: int, dt: float) -> void:
+	if _mat_to != to:
+		_mat_to = to
+		var kt := UiStyle.icon("key_%d" % clampi(to, 1, 7))
+		_mat_key_icon.texture = kt if kt != null else UiStyle.icon("key")
+		_btn.icon = _mat_key_icon.texture
+	var have := key_count(to)
+	var cost := Prog.break_cost(to)
+	var ls := Profile.lingshi()
+	_mat_key.text = "%s  %d / 1" % [str(Items.KEYS[clampi(to, 0, Items.KEYS.size() - 1)]), have]
+	_mat_key.add_theme_color_override("font_color", UiStyle.JADE if have > 0 else UiStyle.CINNABAR.lightened(0.25))
+	_mat_ls.text = "灵石  %s / %s" % [Prog.short_num(float(ls)), Prog.short_num(float(cost))]
+	_mat_ls.add_theme_color_override("font_color", UiStyle.JADE if ls >= cost else UiStyle.CINNABAR.lightened(0.25))
+	var ready := have > 0 and ls >= cost
+	_btn.text = "渡劫突破" if ready else "渡劫突破 · 材料不足"
+	_btn.disabled = false
+	_btn.modulate.a = 1.0 if ready else 0.72
+	_pulse += dt
+	var glow := (0.5 + 0.5 * sin(_pulse * 4.2)) if ready else 0.0
+	_btn.self_modulate = Color(1.0 + 0.28 * glow, 1.0 + 0.2 * glow, 1.0 + 0.05 * glow)
+	_eat_btn.text = "服丹中…" if _eating else "服丹 ×%d" % pills
+	_eat_btn.disabled = _eating

@@ -32,6 +32,10 @@ const BAD := Color(1.0, 0.52, 0.42)
 ## 徽记图样的颜色（老的段位档：未入流 / 炼气 / 筑基 / 结丹 / 元婴 / 化神）；境界徽记另按 Realm.LIST 的境界色（realm_col）
 const TIER_COL := [Color(0.6, 0.58, 0.54), Color(0.86, 0.6, 0.38), Color(0.66, 0.8, 0.94), Color(0.97, 0.82, 0.42), Color(0.78, 0.6, 1.0), Color(1.0, 0.95, 0.82)]
 
+## 2026-12-03 彩色图标（用户做的 celestial 那套：金 + 奶白 + 青玉的立体图标，_tasks/ui_style_sample/celestial）：原色画、不染金、不垫墨玉圆片；
+## 没列在这里的（法诀 / 返回）还是白线稿染金那一路。
+const COLOR_ICONS := ["meta_icon_hero", "meta_icon_prep", "meta_icon_shop", "meta_icon_rank", "meta_icon_inherit", "meta_icon_codex", "meta_icon_draw"]
+
 static var _sb := {}
 static var _grad_up: GradientTexture2D
 static var _grad_glow: GradientTexture2D
@@ -346,20 +350,24 @@ static func round_button(icon_name: String, d := 84.0, text := "") -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	for k: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		b.add_theme_stylebox_override(k, StyleBoxEmpty.new())
+	var colored := COLOR_ICONS.has(icon_name) and tex(icon_name) != null
+	if colored:
+		b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS      # 256 的图缩到八九十像素：走多级渐远才不碎
 	b.draw.connect(func() -> void:
 		var mode := b.get_draw_mode()
 		var down := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
 		var hot := mode == BaseButton.DRAW_HOVER
 		var c := Vector2(d * 0.5, d * 0.5)
 		var r := d * 0.5 - 3.0
-		b.draw_circle(c + Vector2(0, 3), r + 1.0, Color(0, 0, 0, 0.3), true, -1.0, true)
-		b.draw_circle(c, r, Color(0.3, 0.2, 0.14, 0.95) if down else Color(0.09, 0.085, 0.1, 0.9 if hot else 0.8), true, -1.0, true)
-		b.draw_arc(c, r, 0.0, TAU, 56, Color(GOLD, 1.0 if hot or down else 0.75), 2.0, true)
-		b.draw_arc(c, r - 5.0, 0.0, TAU, 56, Color(GOLD, 0.22), 1.0, true)
-		var ic := tex(icon_name)
-		if ic != null:
-			var s := d * 0.66
-			b.draw_texture_rect(ic, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), false, GOLD.lightened(0.35 if hot or down else 0.12))
+		if colored:
+			# 彩色图标：悬停时背后一团暖光，图标原色铺满整颗钮（2026-12-03 用户：脚下不要那团影子，「好丑」）
+			if hot or down:
+				b.draw_circle(c, d * 0.52, Color(1.0, 0.88, 0.55, 0.16), true, -1.0, true)
+				b.draw_circle(c, d * 0.4, Color(1.0, 0.88, 0.55, 0.14), true, -1.0, true)
+			var s2 := d * 1.08
+			b.draw_texture_rect(tex(icon_name), Rect2(c - Vector2(s2, s2) * 0.5, Vector2(s2, s2)), false, Color(0.8, 0.78, 0.76) if down else Color.WHITE)
+		else:
+			_round_plate(b, icon_name, c, r, d, hot, down)
 		if text != "":
 			var f := font()
 			var fs := 20
@@ -369,6 +377,18 @@ static func round_button(icon_name: String, d := 84.0, text := "") -> Button:
 			b.draw_string(f, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TEXT if not hot else GOLD.lightened(0.3)))
 	press_fx(b)
 	return b
+
+
+## 老的一路：墨玉圆片 + 金线圈 + 白线稿染金
+static func _round_plate(b: Button, icon_name: String, c: Vector2, r: float, d: float, hot: bool, down: bool) -> void:
+	b.draw_circle(c + Vector2(0, 3), r + 1.0, Color(0, 0, 0, 0.3), true, -1.0, true)
+	b.draw_circle(c, r, Color(0.3, 0.2, 0.14, 0.95) if down else Color(0.09, 0.085, 0.1, 0.9 if hot else 0.8), true, -1.0, true)
+	b.draw_arc(c, r, 0.0, TAU, 56, Color(GOLD, 1.0 if hot or down else 0.75), 2.0, true)
+	b.draw_arc(c, r - 5.0, 0.0, TAU, 56, Color(GOLD, 0.22), 1.0, true)
+	var ic := tex(icon_name)
+	if ic != null:
+		var s := d * 0.66
+		b.draw_texture_rect(ic, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), false, GOLD.lightened(0.35 if hot or down else 0.12))
 
 
 # ====================================================================

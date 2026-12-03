@@ -402,6 +402,27 @@ static func profile_at_cap() -> bool:
 	return at_cap(int(cu[0]), float(cu[1]), realm)
 
 
+## 2026-12-03 第一次到瓶颈（炼气三层修为满）送一颗筑基丹：坊市要筑基二层才开，新人的第一道瓶颈手上没丹、也没处买，
+## 不知道怎么突破（用户：「第一次直接送」）。每个存档只送一次（存档里记 gift_key1）；仓库 / 随身 / 储物戒里已经有筑基丹的只记一笔、不再送。
+## 丹放进洞府仓库并存档（局内调也放仓库：背包里的东西身死会掉）。返回 true = 这次真的送了一颗
+static func gift_first_key() -> bool:
+	var pf := _prof()
+	var d: Dictionary = pf.data()
+	if bool(d.get("gift_key1", false)) or int(pf.realm()) != 0 or not profile_at_cap():
+		return false
+	d["gift_key1"] = true
+	var has := false
+	for k: String in ["stash", "carry", "ring"]:
+		for it: Variant in (d.get(k, []) as Array):
+			if it is Dictionary and str((it as Dictionary).get("kind", "")) == "key" and int((it as Dictionary).get("to", 0)) == 1:
+				has = true
+	if not has:
+		var items: GDScript = load("res://scripts/raid_items.gd")
+		(d["stash"] as Array).append(items.key(1))
+	pf.save()
+	return not has
+
+
 ## 存档还能再收多少修为（2026-11-23，见 room_left）：<= 0 = 瓶颈结转也存满了，服丹 / 打坐都白费
 static func profile_room() -> float:
 	var realm: int = _prof().realm()

@@ -476,6 +476,62 @@
         "C:/Users/chenyahan/xian_web_unlock"
       ],
       "port": 8971
+    },
+    {
+      "name": "xian-web-celestial",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8981",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_celestial"
+      ],
+      "port": 8981
+    },
+    {
+      "name": "xian-web-brawl",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8991",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_brawl"
+      ],
+      "port": 8991
+    },
+    {
+      "name": "xian-web-brawl2",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8992",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_brawl2"
+      ],
+      "port": 8992
+    },
+    {
+      "name": "xian-web-break",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8993",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_break/site"
+      ],
+      "port": 8993
     }
   ]
 }

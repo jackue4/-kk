@@ -1,11 +1,18 @@
 extends CanvasLayer
 ## 雷劫：大境界突破前要渡的一关（raid_manager.gd 在经验攒满、要跨大境界时调起）。
+## 2026-12-03 演出重做（用户给了一段参考视频：打坐的人身周一股股青白的灵气盘成旋涡、一拍拍往里收，收尾飞出「突破成功」四个金字）：
+##   「玩家飞到半空中打坐，镜头正对着突破的玩家，周围有灵气波动，随着突破等级越高，这个特效越强，然后天劫落下……走正常的玩法流程，
+##    突破成功后，游戏场景虚化，屏幕出现一个抽奖动画……停留在玩家突破的新等级……有非常小的概率越级突破1级」
 ## 流程：
-##   1. 开场运镜（约 2.4 秒）：主角被托到半空，天色压暗、劫云在头顶盘成一个旋涡，镜头从脚下低机位绕着升上去
+##   1. 开场（INTRO 秒）：主角升到半空、盘腿打坐，镜头从身后绕到正面对着他；身周灵气旋涡转起来（qi_vortex.gd，档位 = realm_to，越高越强），
+##      三拍空间波动从外面收到身上（BEATS）；聚完气（GATHER）天色才压暗、劫云在头顶盘成旋涡，镜头绕到身后低机位仰拍
 ##   2. 渡劫：一道道天雷劈下来。每道雷来之前屏幕上亮出一个「挡」字圆钮，外圈一道红环往里收，
 ##      收到底之前点它（触屏点圆钮 / 鼠标点 / 键盘按攻击键）就挡下这道雷；收到最后四成才点 = 完美。
 ##      连着挡算连击；没点到，雷就劈在身上（掉气血、断连击）。失误超过「劫数」就渡劫失败。
-##   3. 收尾：成功 —— 劫云散开、镜头推近，交回去由调用方真正突破；失败 —— 被最后一道雷劈落。
+##   3. 收尾：失败 —— 被最后一道雷劈落。成功 —— 劫云散开、灵气往外一荡、镜头绕回正面，「渡劫成功」四个金字从身上飞出来；
+##      REEL_AT 秒后场景虚化、转「破境定阶」转轮（break_reel.gd）：所有等级飞快地转、越来越慢、朝「越级」那格蹭过去又滑回来，停在新等级上。
+##      LEAP_P 的概率真的越级（多升一层，leap = true，调用方在 finished 里读）。转轮收场、场景淡回来的那一刻才发 finished（调用方这时真正突破，
+##      升阶特效正好在画面回来时放），人落回地面。
 ## 段位越高越难、越花（realm_to = 要突破到的境界下标 1~7）：
 ##   · 雷的道数 = 2 + 段位（3~9 道），红环收得更快、间隔更短；化神起会两道一起来；炼虚起最后一道是要连点三下的巨雷
 ##   · 雷色：筑基 青白 / 结丹 金 / 元婴 紫 / 化神 赤 / 炼虚 五行轮换 / 合体 幽紫 / 大乘 紫金
@@ -19,8 +26,21 @@ signal finished(success: bool, perfect: int, total: int)
 const UiStyle := preload("res://scripts/ui_style.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 
-const INTRO := 2.4
-const OUTRO := 2.4
+const QiVortex := preload("res://scripts/qi_vortex.gd")
+const BreakReel := preload("res://scripts/break_reel.gd")
+
+const INTRO := 4.4
+const GATHER := 3.1       # 开场的前这么多秒是「升空打坐 + 聚气」，之后劫云才压上来
+const BEATS: Array[float] = [1.3, 1.95, 2.6]      # 聚气的三拍（一拍比一拍重）
+const OUTRO := 2.4        # 失败 / 旁观的收尾
+const REEL_AT := 1.25     # 渡劫成功后这么久，定阶转轮出场
+const EXIT := 0.95        # 转轮收场后人落回地面、镜头绕回身后交还
+const LEAP_P := 0.03      # 越级突破（多升一层）的概率
+const PLAY_A := 0.325     # 渡劫机位：在身后偏右这么多弧度
+const PLAY_R := 10.02
+## 盘腿打坐的关节转角（和 hub_hall.gd 的 _sit 一样）
+const SIT := {"leg_l": Vector3(1.45, 0.0, -0.62), "shin_l": Vector3(-2.25, 0.0, 0.0), "leg_r": Vector3(1.45, 0.0, 0.62), "shin_r": Vector3(-2.25, 0.0, 0.0),
+		"arm_l": Vector3(0.55, 0.0, -0.22), "fore_l": Vector3(0.75, 0.0, 0.0), "arm_r": Vector3(0.55, 0.0, 0.22), "fore_r": Vector3(0.75, 0.0, 0.0)}
 const BTN_R := 62.0
 const NAMES := ["", "三九雷劫", "金丹雷劫", "紫霄雷劫", "焚天火劫", "五行雷劫", "裂空雷劫", "九天紫金雷劫"]
 const COLS: Array[Color] = [Color.WHITE, Color(0.72, 0.9, 1.0), Color(1.0, 0.84, 0.4), Color(0.72, 0.45, 1.0),
@@ -39,11 +59,28 @@ var net_cb := Callable()
 var spectate := false
 var subject: Node3D = null
 var demo_auto := -1.0     # >= 0：自检用，自动点，每道雷有这么大的概率点中
+var demo_leap := -1       # 自检用：0 = 一定不越级，1 = 一定越级；-1 = 按 LEAP_P 掷（命令行 --force-leap 也是一定越级）
+var leap := false         # 这次越级了（多升一层）：成功时在 finished 发出之前定好，调用方在回调里读
 var storm := 0.0          # 0~1：天色该压多暗（raid_manager.gd 读）
 
 var _t := 0.0
-var _phase := 0           # 0 开场 1 渡劫 2 收尾
+var _phase := 0           # 0 开场 1 渡劫 2 收尾 3 定阶转轮 4 转轮收场后落地
 var _t2 := 0.0
+var _t3 := 0.0
+var _qi: Node3D           # 灵气旋涡（qi_vortex.gd）
+var _qi_p := 0.0
+var _flare := 0.0         # 挡下一道雷：旋涡鼓一下
+var _line := 0.3          # 身上的描边要多亮
+var _line_k := 0.0
+var _line_set := 0.0
+var dim_k := 1.0          # 雷劫自己把画面上半压暗多少（主城的天不会变色）；大世界那边天色自己会压，raid_manager 调小
+var _beat := 0
+var _storm_on := false
+var _reel: CanvasLayer    # 定阶转轮（break_reel.gd）
+var _sit_k := 0.0
+var _pose0 := {}          # 打坐前各关节的转角
+var _hero_y := 0.0
+var _cloth_on := true
 var _sched: Array = []    # {at, win, taps, pos}
 var _next := 0
 var _live: Array = []     # {pos, t, win, left, taps, idx}
@@ -102,8 +139,9 @@ func _ready() -> void:
 		_ring = Vfx.halo_disc(Color.WHITE.lerp(col, 0.5), 1.0, 1.0 if realm_to >= 5 else 0.0)
 	Vfx.takeoff_burst(_base, col, 0.8 + 0.2 * float(realm_to))
 	Sfx.play("ascend", -3.0, 0.5)
-	Sfx.play("slam", -6.0, 0.6)
-	player.hero.set_glow(0.2, col)
+	player.face_now(_yaw0)      # 背对原来的跟随镜头：开场镜头绕到正面，渡劫时回到身后
+	_pose_init()
+	_spawn_qi()
 	if net_cb.is_valid():
 		net_cb.call(0, realm_to, 0)
 
@@ -117,7 +155,7 @@ func _ready_spectate() -> void:
 	if realm_to >= 3:
 		_ring = Vfx.halo_disc(Color.WHITE.lerp(col, 0.5), 1.0, 1.0 if realm_to >= 5 else 0.0)
 	Vfx.takeoff_burst(_base, col, 0.8 + 0.2 * float(realm_to))
-	subject.get("hero").set_glow(0.2, col)
+	_spawn_qi()
 
 
 ## 旁观：渡劫的人那边落了一道雷（bits：位 0 挡下 · 位 1 完美 · 位 2 巨雷）
@@ -136,9 +174,103 @@ func remote_finish(ok: bool) -> void:
 func _exit_tree() -> void:
 	if not spectate:
 		running = false
-	for n: Variant in [_cloud, _ring, _avatar]:
+	for n: Variant in [_cloud, _ring, _avatar, _qi]:
 		if n != null and is_instance_valid(n):
 			(n as Node).queue_free()
+
+
+# ---------- 灵气旋涡 / 打坐 ----------
+
+func _spawn_qi() -> void:
+	if Vfx.root == null or not is_instance_valid(Vfx.root):
+		return
+	var q := QiVortex.new()
+	q.set("tier", realm_to)
+	q.set("tint", _col(0))
+	q.set("lite", Vfx.lite)
+	Vfx.root.add_child(q)
+	_qi = q
+
+
+## 旋涡跟着人、浓淡按阶段走：开场聚起来 → 渡劫时收一点（雷要看得清）、挡下一道鼓一下 → 成功往外一荡 → 落地散掉
+func _tick_qi(dt: float) -> void:
+	if _qi == null or not is_instance_valid(_qi):
+		return
+	_flare = maxf(_flare - dt * 1.4, 0.0)
+	var want := 0.0
+	match _phase:
+		0:
+			want = smoothstep(0.45, 1.9, _t)
+		1:
+			want = 0.62 + _flare
+		2:
+			want = 1.3 if _success else 0.0
+		3:
+			want = 0.9
+	_qi_p = lerpf(_qi_p, want, 1.0 - exp(-(5.0 if want > _qi_p else 2.6) * dt))
+	_qi.global_position = subject.global_position + Vector3(0.0, 0.22, 0.0)
+	_qi.set("power", _qi_p)
+	_qi.call("tick", dt)
+	# 身上一圈雷色的描边（整身发光会把人染成一片白，看不清是谁）：聚气时一拍比一拍亮，落地时收掉
+	var want_line := _line if _phase < 2 or (_success and _phase < 4) else 0.0
+	_line_k = move_toward(_line_k, want_line, dt * 2.5)
+	var hero: Variant = subject.get("hero")
+	if is_instance_valid(hero) and hero.has_method("set_outline") and absf(_line_k - _line_set) > 0.01:
+		_line_set = _line_k
+		hero.call("set_outline", _line_k, Color.WHITE.lerp(_col(0), 0.55))
+	# 聚气的三拍
+	while _phase == 0 and _beat < BEATS.size() and _t >= BEATS[_beat]:
+		_qi.call("pulse", 0.4 + 0.3 * float(_beat), true)
+		_line = 0.45 + 0.27 * float(_beat)
+		if not spectate:
+			Sfx.play("ascend", -13.0 + 3.0 * float(_beat), 0.72 + 0.14 * float(_beat))
+			cam.add_trauma(0.05 + 0.03 * float(_beat) + 0.01 * float(realm_to))
+		_beat += 1
+
+
+func _line_off() -> void:
+	var hero: Variant = subject.get("hero") if is_instance_valid(subject) else null
+	if is_instance_valid(hero) and hero.has_method("set_outline") and _line_set > 0.0:
+		hero.call("set_outline", 0.0, _col(0))
+	_line_set = 0.0
+
+
+func _pose_init() -> void:
+	var hero: Node3D = player.hero
+	if hero == null:
+		return
+	# 升小境界的那一下整身发光可能正亮着，主角一停就定在那儿（大世界里连升几层再起劫：打坐的人是一片白）——先收掉
+	if hero.has_method("set_glow"):
+		hero.call("set_glow", 0.0, Color.WHITE)
+	for _i in 3:
+		hero.call("animate", 0.1, 0.0, 0.0, false, false)
+	for key: String in SIT.keys():
+		var n := hero.get(key) as Node3D
+		if n != null:
+			_pose0[key] = n.rotation
+	_hero_y = hero.position.y
+	var cloth: Variant = hero.get("cloth")
+	if is_instance_valid(cloth):
+		_cloth_on = bool(cloth.visible)
+
+
+## k = 0 站着 … 1 盘腿坐好。主角这会儿是停掉的（process_mode），蒙皮模型的骨骼要这里替它摆一遍
+func _pose_apply(k: float, dt: float) -> void:
+	var hero: Node3D = player.hero
+	if hero == null or _pose0.is_empty():
+		return
+	var e := k * k * (3.0 - 2.0 * k)
+	for key: String in _pose0.keys():
+		var n := hero.get(key) as Node3D
+		if n != null:
+			n.rotation = (_pose0[key] as Vector3).lerp(SIT[key], e)
+	hero.position.y = _hero_y - 0.42 * e
+	var cloth: Variant = hero.get("cloth")
+	if is_instance_valid(cloth):
+		cloth.visible = _cloth_on and e < 0.5
+	var skin: Variant = hero.get("skin")
+	if is_instance_valid(skin):
+		skin.call("_body_tick", dt)
 
 
 func _col(i: int) -> Color:
@@ -242,6 +374,7 @@ func _resolve(idx: int, blocked: bool, perfect: bool, giant: bool) -> void:
 	_bolt_fx(idx, blocked, perfect, giant)
 	if blocked:
 		_combo += 1
+		_flare = 0.45
 		_best = maxi(_best, _combo)
 		if perfect:
 			_perfect += 1
@@ -315,6 +448,12 @@ func _finish(ok: bool) -> void:
 		net_cb.call(2, 1 if ok else 0, 0)
 	var pc := _pc()
 	var col := _col(0)
+	if ok and not spectate:
+		leap = realm_to < 7 and ((randf() < LEAP_P) if demo_leap < 0 else demo_leap > 0)
+		if realm_to < 7 and OS.get_cmdline_user_args().has("--force-leap"):
+			leap = true
+	if ok and _qi != null and is_instance_valid(_qi):
+		_qi.call("pulse", 1.0, false)      # 灵气往外一荡
 	if ok:
 		# 元婴成功后马上接结婴过场，这里的通用破境闪光会盖住开场的乌云
 		if not (realm_to == 3 and not spectate):
@@ -371,19 +510,33 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(subject):
 		queue_free()      # 旁观的那个人掉线了
 		return
-	# 主角托到半空（元婴起托得更高）；旁观时对方的位置本来就是同步过来的，不用管
-	var lift := (4.0 + 0.6 * float(r)) * smoothstep(0.0, 1.8, _t)
-	if _phase == 2:
+	# 主角托到半空（元婴起托得更高）、盘腿坐下；旁观时对方的位置本来就是同步过来的，不用管
+	var lift := (4.0 + 0.6 * float(r)) * smoothstep(0.0, 1.5, _t)
+	var sit := 1.0 if _t > 0.4 else 0.0
+	if _phase >= 2:
 		_t2 += dt
 		if not _success:
 			lift *= 1.0 - smoothstep(0.0, 0.5, _t2)
-		elif _t2 > OUTRO - 0.6:
-			lift *= 1.0 - smoothstep(OUTRO - 0.6, OUTRO, _t2)
+			sit = 0.0
+		elif spectate:
+			if _t2 > OUTRO - 0.6:
+				lift *= 1.0 - smoothstep(OUTRO - 0.6, OUTRO, _t2)
+		elif _phase == 4:
+			lift *= 1.0 - smoothstep(0.0, EXIT, _t3)
+			sit = 0.0
 	if not spectate:
-		player.global_position = _base + Vector3.UP * lift
-		storm = smoothstep(0.0, 1.4, _t) if _phase < 2 else 1.0 - smoothstep(0.3, OUTRO, _t2)
-	# 劫云：越转越大；收尾时散开
-	var cr := (10.0 + 3.0 * float(r)) * smoothstep(0.0, 2.0, _t)
+		_sit_k = move_toward(_sit_k, sit, dt / 0.6)
+		player.global_position = _base + Vector3.UP * (lift + sin(_t * 1.5) * 0.07 * _sit_k)
+		_pose_apply(_sit_k, dt)
+		storm = smoothstep(GATHER - 0.3, GATHER + 1.0, _t) if _phase < 2 else 1.0 - smoothstep(0.3, OUTRO, _t2)
+		if not _storm_on and _t >= GATHER - 0.1:
+			# 聚完气，劫云压上来
+			_storm_on = true
+			Sfx.play("slam", -6.0, 0.6)
+			cam.add_trauma(0.18)
+	_tick_qi(dt)
+	# 劫云：聚完气才盘出来，越转越大；收尾时散开
+	var cr := (10.0 + 3.0 * float(r)) * smoothstep(GATHER - 0.5, INTRO + 0.5, _t)
 	var ca := 0.9
 	if _phase == 2:
 		cr *= 1.0 + _t2 * (0.9 if _success else 0.2)
@@ -391,7 +544,7 @@ func _process(delta: float) -> void:
 	_place_disc(_cloud, _sky(), cr, ca, _t * (0.9 + 0.15 * float(r)))
 	if _ring != null:
 		_place_disc(_ring, _sky() - Vector3.UP * 5.0, cr * 1.7, ca * 0.6, -_t * 0.5)
-	if r >= 3 and _avatar == null and _t >= 1.1:
+	if r >= 3 and _avatar == null and _t >= GATHER + 0.5:
 		_spawn_avatar()
 	if is_instance_valid(_avatar):
 		_avatar.global_position = subject.global_position - Basis(Vector3.UP, _yaw0) * Vector3(0.0, 0.0, -0.4 * _avatar_scale())
@@ -401,7 +554,7 @@ func _process(delta: float) -> void:
 			(_avatar.get_meta("mat") as StandardMaterial3D).albedo_color.a = 0.3 * (1.0 - smoothstep(0.3, 1.4, _t2))
 	# 云里的闷雷
 	_amb -= dt
-	if _amb <= 0.0 and _phase < 2 and _t > 0.8:
+	if _amb <= 0.0 and _phase < 2 and _t > GATHER + 0.3:
 		_amb = randf_range(0.12, 0.4) / (1.0 + 0.15 * float(r))
 		var a := randf() * TAU
 		var p0 := _sky() + Vector3(cos(a), 0.0, sin(a)) * cr * randf_range(0.2, 0.9)
@@ -415,7 +568,7 @@ func _process(delta: float) -> void:
 		if _phase == 0 and _t >= INTRO:
 			_phase = 1
 		if (_phase == 2 and _t2 >= OUTRO) or _t > 90.0:
-			subject.get("hero").set_glow(0.0, _col(0))
+			_line_off()
 			queue_free()
 		return
 	_tick_cam(dt)
@@ -426,16 +579,62 @@ func _process(delta: float) -> void:
 		1:
 			_tick_bolts(dt)
 		2:
-			if not _emitted and _t2 >= 0.55:
-				_emitted = true
-				finished.emit(_success, _perfect, _total)
-			# 元婴：成功后马上把镜头交给结婴异象，不再在「渡劫成功」上停满整段收尾
-			if _success and realm_to == 3 and _t2 >= 0.62:
-				_end()
-				return
-			if _t2 >= OUTRO:
+			if _success:
+				if _t2 >= REEL_AT:
+					_start_reel()
+			else:
+				if not _emitted and _t2 >= 0.55:
+					_emitted = true
+					finished.emit(_success, _perfect, _total)
+				if _t2 >= OUTRO:
+					_end()
+		4:
+			_t3 += dt
+			if _t3 >= EXIT:
 				_end()
 	_root.queue_redraw()
+
+
+# ---------- 定阶转轮 ----------
+
+func _start_reel() -> void:
+	_phase = 3
+	var rl := BreakReel.new()
+	rl.set("realm_to", realm_to)
+	rl.set("leap", leap)
+	rl.set("perfect", _perfect)
+	rl.set("total", _total)
+	rl.set("best", _best)
+	rl.set("cam", cam)
+	rl.connect("closing", _on_reel_closing)
+	rl.connect("done", _on_reel_done)
+	add_child(rl)
+	_reel = rl
+
+
+## 转轮开始淡出、场景要回来了：这时才真正突破（调用方换境界，升阶特效正好在画面回来时放）
+func _on_reel_closing() -> void:
+	if _emitted:
+		return
+	_emitted = true
+	if leap:
+		# 越级：天上再开一圈金环，身上的破境光更大
+		var gold := Color(1.0, 0.84, 0.42)
+		Vfx.sky_ring(_sky() - Vector3.UP * 4.0, gold, 22.0 + 4.0 * float(realm_to), 1.4, 0.0)
+		Vfx.breakthrough(subject.global_position, gold, 1.4 + 0.2 * float(realm_to))
+		cam.add_trauma(0.45)
+	finished.emit(true, _perfect, _total)
+
+
+func _on_reel_done() -> void:
+	if is_instance_valid(_reel):
+		_reel.queue_free()
+	_reel = null
+	if realm_to == 3:
+		_end()      # 元婴：人放回地面，镜头马上交给结婴过场
+		return
+	_phase = 4
+	_t3 = 0.0
 
 
 func _place_disc(d: MeshInstance3D, pos: Vector3, rad: float, alpha: float, spin: float) -> void:
@@ -476,44 +675,81 @@ func _tick_bolts(dt: float) -> void:
 		i += 1
 
 
-## 运镜：开场从脚下低机位绕着升起来 → 渡劫时斜后方仰拍（主角在画面下方、劫云在上方）→ 收尾推近 / 拉远
-func _tick_cam(dt: float) -> void:
-	var pc := _pc()
-	var eye: Vector3
-	var look: Vector3
-	var fov := 68.0
+## 机位用「绕着人的极坐标」写：a = 从身后（原来跟随镜头那边）往右绕过去的角度（PI = 正面）、rad 多远、h 比人的胸口高多少
+func _orbit(pc: Vector3, a: float, rad: float, h: float) -> Vector3:
 	var back := Basis(Vector3.UP, _yaw0) * Vector3(0.0, 0.0, 1.0)
 	var side := Basis(Vector3.UP, _yaw0) * Vector3(1.0, 0.0, 0.0)
-	var play_eye := pc + back * 9.5 + side * 3.2 + Vector3.UP * -1.6
-	var play_look := pc + Vector3.UP * 5.5
+	return pc + (back * cos(a) + side * sin(a)) * rad + Vector3.UP * h
+
+
+## 正面机位离人多远：旋涡越大（档位越高）站得越远，整圈灵气都要进画
+func _front_r() -> float:
+	return 5.0 + 0.62 * lerpf(3.6, 6.6, clampf(float(realm_to - 1) / 6.0, 0.0, 1.0))
+
+
+## 运镜：开场从身后绕到正面、对着打坐的人慢慢推近（聚气）→ 劫云压上来时继续绕到身后低机位仰拍（主角在画面下方、劫云在上方）
+## → 渡劫 → 成功：绕回正面（转轮在这个画面上虚化）/ 失败：拉远
+func _tick_cam(dt: float) -> void:
+	var pc := _pc()
+	var fr := _front_r()
+	var fh := 2.1 + 0.2 * float(realm_to)
+	var a := PLAY_A
+	var rad := PLAY_R
+	var h := -1.6
+	var look_h := 5.5
+	var fov := 68.0
+	var k := 1.0
 	if _phase == 0:
-		var u := clampf(_t / INTRO, 0.0, 1.0)
-		var e := u * u * (3.0 - 2.0 * u)
-		var ang := _yaw0 + PI * 0.9 + e * 2.6
-		var rad := lerpf(3.2, 9.5, e)
-		eye = pc + Vector3(sin(ang) * rad, lerpf(-1.9, -1.2, e), cos(ang) * rad)
-		look = pc + Vector3.UP * lerpf(0.4, 5.5, e * e)
-		# 最后三成并到渡劫机位上
-		var j := smoothstep(0.7, 1.0, u)
-		eye = eye.lerp(play_eye, j)
-		look = look.lerp(play_look, j)
-		fov = lerpf(52.0, 68.0, e)
+		if _t < 1.5:
+			var e := smoothstep(0.0, 1.5, _t)
+			a = lerpf(0.0, PI, e)
+			rad = lerpf(7.5, fr * 1.12, e)
+			h = lerpf(1.6, fh + 0.4, e)
+			look_h = lerpf(0.6, 0.25, e)
+			fov = lerpf(60.0, 46.0, e)
+		elif _t < GATHER:
+			var e2 := (_t - 1.5) / (GATHER - 1.5)
+			a = PI + 0.1 * sin(e2 * PI)
+			rad = lerpf(fr * 1.12, fr * 0.95, e2)
+			h = lerpf(fh + 0.4, fh, e2)
+			look_h = 0.25
+			fov = lerpf(46.0, 44.0, e2)
+		else:
+			var e3 := smoothstep(GATHER, INTRO, _t)
+			a = lerpf(PI, TAU + PLAY_A, e3)
+			rad = lerpf(fr * 0.95, PLAY_R, e3)
+			h = lerpf(fh, -1.6, e3)
+			look_h = lerpf(0.25, 5.5, e3 * e3)
+			fov = lerpf(44.0, 68.0, e3)
+		k = smoothstep(0.0, 0.4, _t)
 	elif _phase == 1:
-		eye = play_eye + side * sin(_t * 0.35) * 0.6
-		look = play_look
+		a = PLAY_A + sin(_t * 0.35) * 0.06
+	elif _success and not spectate:
+		var e4 := smoothstep(0.0, 1.0, _t2)
+		a = lerpf(PLAY_A, PI, e4)
+		rad = lerpf(PLAY_R, fr, e4) - 0.5 * smoothstep(1.0, 6.0, _t2)
+		h = lerpf(-1.6, fh, e4)
+		look_h = lerpf(5.5, 0.3, e4)
+		fov = lerpf(68.0, 46.0, e4)
+		if _phase == 4:
+			# 落地：从正面绕回身后（跟随镜头就在那边），绕过去了再交还，不从人身上穿过去
+			var e5 := smoothstep(0.0, EXIT * 0.85, _t3)
+			a = lerpf(PI, TAU, e5)
+			rad = lerpf(rad, 7.5, e5)
+			h = lerpf(fh, 1.8, e5)
+			look_h = lerpf(0.3, 0.6, e5)
+			fov = lerpf(46.0, 60.0, e5)
+			k = 1.0 - smoothstep(EXIT * 0.55, EXIT, _t3)
 	else:
 		var u2 := clampf(_t2 / OUTRO, 0.0, 1.0)
-		if _success:
-			eye = play_eye.lerp(pc + back * 4.2 + side * 1.4 + Vector3.UP * 0.6, smoothstep(0.0, 0.8, u2))
-			look = play_look.lerp(pc + Vector3.UP * 0.4, smoothstep(0.0, 0.6, u2))
-			fov = lerpf(68.0, 50.0, smoothstep(0.0, 0.8, u2))
-		else:
-			eye = play_eye + back * 3.0 * u2
-			look = play_look.lerp(pc, smoothstep(0.0, 0.5, u2))
-	var f := look - eye
+		rad = PLAY_R + 3.0 * u2
+		look_h = lerpf(5.5, 0.0, smoothstep(0.0, 0.5, u2))
+		k = 1.0 - smoothstep(OUTRO - 0.5, OUTRO, _t2)
+	var eye := _orbit(pc, a, rad, h)
+	var f := pc + Vector3.UP * look_h - eye
 	cam.cine_xf = Transform3D(Basis.looking_at(f, Vector3.UP), eye)
 	cam.cine_fov = fov
-	cam.cine_k = 1.0 if _phase < 2 else 1.0 - smoothstep(OUTRO - 0.5, OUTRO, _t2)
+	cam.cine_k = k
 	if dt > 0.0 and _phase == 1:
 		cam.add_trauma(0.004 * float(realm_to))
 
@@ -523,7 +759,11 @@ func _end() -> void:
 	cam.impact_r = _old_r
 	player.global_position = _base + Vector3.UP * 0.05
 	player.velocity = Vector3.ZERO
-	player.hero.set_glow(0.0, _col(0))
+	_line_off()
+	_sit_k = 0.0
+	_pose_apply(0.0, 0.016)
+	if is_instance_valid(_reel):
+		_reel.queue_free()
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	Input.mouse_mode = _old_mouse
 	# 人已经放回地面，再把镜头交给结婴过场（set_realm 时雷劫还没结束，那边会先跳过）
@@ -541,11 +781,26 @@ func _draw() -> void:
 	var ink := UiStyle.INK
 	var enso := UiStyle.tex("enso")
 	var k := vs.y / 720.0
+	# 劫云压上来：画面上半压一层暗青（不闪，跟着 storm 慢慢进出）
+	var dk := storm * dim_k
+	if dk > 0.01:
+		var c0 := Color(0.04, 0.05, 0.12, 0.52 * dk)
+		var c1 := Color(0.04, 0.05, 0.12, 0.1 * dk)
+		_root.draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(vs.x, 0.0), Vector2(vs.x, vs.y), Vector2(0.0, vs.y)]), PackedColorArray([c0, c0, c1, c1]))
 	# 顶上：劫名 · 第几道 · 劫数（还能失误几次）
 	var title: String = "%s　第 %d / %d 道" % [NAMES[realm_to], mini(_done + (0 if _live.is_empty() else 1), _total), _total] if _phase > 0 else NAMES[realm_to]
+	var ta := clampf(_t / 0.8, 0.0, 1.0)
+	if _phase == 0:
+		# 聚气时写「凝神聚气 · 冲击 X 期」，劫云压上来了换成劫名
+		if _t < GATHER:
+			title = "凝神聚气 · 冲击%s期" % str(Realm.LIST[clampi(realm_to, 0, 7)]["name"])
+			ta = minf(ta, 1.0 - smoothstep(GATHER - 0.35, GATHER, _t))
+		else:
+			ta = smoothstep(GATHER, GATHER + 0.35, _t)
+	elif _phase >= 3 or (_phase == 2 and _success):
+		ta = 1.0 - smoothstep(0.0, 0.4, _t2)      # 成功：题头让开，给四个金字和转轮
 	var fs := int(46.0 * k)
 	var ts := bf.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	var ta := clampf(_t / 0.8, 0.0, 1.0)
 	_root.draw_string_outline(bf, Vector2((vs.x - ts.x) * 0.5, 74.0 * k), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(ink.r, ink.g, ink.b, 0.9 * ta))
 	_root.draw_string(bf, Vector2((vs.x - ts.x) * 0.5, 74.0 * k), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE.lerp(_col(_done), 0.5) * Color(1, 1, 1, ta))
 	if _phase == 1:
@@ -598,17 +853,51 @@ func _draw() -> void:
 		_root.draw_string_outline(bf, p4, _msg, HORIZONTAL_ALIGNMENT_LEFT, -1, f4, 8, Color(ink.r, ink.g, ink.b, 0.9 * a))
 		_root.draw_string(bf, p4, _msg, HORIZONTAL_ALIGNMENT_LEFT, -1, f4, Color(_msg_col.r, _msg_col.g, _msg_col.b, a))
 	# 结果
-	if _phase == 2:
-		var res := "渡劫成功" if _success else "渡劫失败"
+	if _phase >= 2 and _success:
+		_draw_success(vs, k, bf)
+	elif _phase == 2:
+		var res := "渡劫失败"
 		var ra := clampf(_t2 / 0.3, 0.0, 1.0) * (1.0 - smoothstep(OUTRO - 0.5, OUTRO, _t2))
 		var f5 := int(110.0 * k)
 		var s5 := bf.get_string_size(res, HORIZONTAL_ALIGNMENT_LEFT, -1, f5)
 		var p5 := Vector2((vs.x - s5.x) * 0.5, vs.y * 0.3)
 		_root.draw_string_outline(bf, p5, res, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, 12, Color(ink.r, ink.g, ink.b, 0.9 * ra))
-		var rc := Color(1.0, 0.88, 0.5) if _success else UiStyle.CINNABAR.lightened(0.2)
+		var rc := UiStyle.CINNABAR.lightened(0.2)
 		_root.draw_string(bf, p5, res, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, Color(rc.r, rc.g, rc.b, ra))
-		var sub := "完美 %d / %d　最高 %d 连" % [_perfect, _total, _best] if _success else "修为倒退，稳固后再来"
+		var sub := "修为倒退，稳固后再来"
 		var f6 := int(26.0 * k)
 		var s6 := kf.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, f6)
 		_root.draw_string_outline(kf, Vector2((vs.x - s6.x) * 0.5, vs.y * 0.3 + 54.0 * k), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, f6, 6, Color(ink.r, ink.g, ink.b, 0.9 * ra))
 		_root.draw_string(kf, Vector2((vs.x - s6.x) * 0.5, vs.y * 0.3 + 54.0 * k), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, f6, Color(UiStyle.TEXT.r, UiStyle.TEXT.g, UiStyle.TEXT.b, ra))
+
+
+## 渡劫成功：「渡劫成功」四个金字从人身上飞出来，一个接一个落到头顶排成一道弧（参考视频里的做法）；转轮出场时让开。
+## 字号是固定的，飞出来的由小到大靠画布缩放（换字号会现画字形）
+func _draw_success(vs: Vector2, k: float, bf: Font) -> void:
+	var fade := 1.0 - smoothstep(REEL_AT - 0.1, REEL_AT + 0.25, _t2)
+	if fade <= 0.01:
+		return
+	var from := vs * Vector2(0.5, 0.56)
+	var c3 := get_viewport().get_camera_3d()
+	if c3 != null and not c3.is_position_behind(_pc()):
+		from = c3.unproject_position(_pc())
+	var word := "渡劫成功"
+	var f5 := int(118.0 * k)
+	var gold := Color(1.0, 0.88, 0.5)
+	var base := (bf.get_ascent(f5) - bf.get_descent(f5)) * 0.5
+	for i in 4:
+		var u := clampf((_t2 - 0.08 * float(i)) / 0.42, 0.0, 1.0)
+		if u <= 0.0:
+			continue
+		var e := 1.0 + 2.4 * pow(u - 1.0, 3.0) + 1.4 * pow(u - 1.0, 2.0)      # 冲过头一点再收回来
+		var off := float(i) - 1.5
+		var slot := Vector2(vs.x * 0.5 + off * 156.0 * k, vs.y * 0.27 + absf(off) * absf(off) * 14.0 * k)
+		var ch := word.substr(i, 1)
+		var w := bf.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5).x
+		var a := minf(u * 3.0, 1.0) * fade
+		_root.draw_set_transform(from.lerp(slot, e), (1.0 - e) * 0.5 * off, Vector2.ONE * lerpf(0.25, 1.0, e))
+		var p := Vector2(-w * 0.5, base)
+		_root.draw_string_outline(bf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, int(26.0 * k), Color(gold.r, gold.g * 0.8, gold.b * 0.5, 0.22 * a))
+		_root.draw_string_outline(bf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, int(12.0 * k), Color(0.1, 0.06, 0.04, 0.92 * a))
+		_root.draw_string(bf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, Color(gold.lerp(Color.WHITE, (1.0 - u) * 0.8), a))
+	_root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

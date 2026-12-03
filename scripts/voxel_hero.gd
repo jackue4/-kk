@@ -299,8 +299,16 @@ func _c(key: String) -> Color:
 
 
 ## 独立材质时的受击闪白（0~1）
+## 2026-12-03：值没变就不再写（联机木偶每帧都调；万仙斗法场 36 个木偶每帧逐个材质写同一个 0）
+var _flash_v := -1.0
+var _flash_skin: Node = null
+
 func set_flash(v: float) -> void:
 	if _own:
+		if v == _flash_v and _flash_skin == skin:
+			return
+		_flash_v = v
+		_flash_skin = skin
 		_mat.set_shader_parameter("flash", v)
 		if cloth != null:
 			cloth.set_flash(v)

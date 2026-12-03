@@ -469,7 +469,7 @@ func _rebuild_status() -> void:
 	if Profile.in_raid():
 		err = Profile.RAID_LOCK
 	elif _xb_cap and r < Prog.REALMS - 1:
-		err = "修为已至瓶颈 · 带上%s去修炼场渡劫" % str(Items.KEYS[r + 1])
+		err = "修为已至瓶颈 · 备好%s，回主城点底部「渡劫突破」" % str(Items.KEYS[r + 1])
 		col2 = MetaKit.GOLD
 	_entry.visible = err != ""
 	_entry.text = err
@@ -636,7 +636,7 @@ func _rebuild_detail() -> void:
 	# 通往下一境的破境丹：修为到了瓶颈时多一行
 	var r := Profile.realm()
 	if kind == "key" and int(it.get("to", 0)) == r + 1 and Prog.profile_at_cap():
-		_d_box.add_child(MetaKit.para("修为已至瓶颈 · 去修炼场渡劫（另需 %s 灵石）" % NumFmt.fmt(float(Prog.break_cost(r + 1))), 21, w, MetaKit.JADE))
+		_d_box.add_child(MetaKit.para("修为已至瓶颈 · 主城底部点「渡劫突破」（另需 %s 灵石）" % NumFmt.fmt(float(Prog.break_cost(r + 1))), 21, w, MetaKit.JADE))
 	# 佩戴 / 取下之后战力变多少
 	var pc: Variant = _power_change(it)
 	if pc != null:
