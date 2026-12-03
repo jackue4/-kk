@@ -328,7 +328,9 @@ func _ready() -> void:
 			["--fj-show", "res://scripts/fajue/fj_show.gd"],      # 2026-12-01 法诀走查（试剑台里把各条修饰挨个放一遍、连拍）
 			["--fj-loot", "res://scripts/fajue/fj_loot_test.gd"],      # 2026-12-01 法诀的功法作为大世界掉落（掉 / 捡 / 身死 / 撤离 / 法诀页）
 			["--fj-chip", "res://scripts/fajue/fj_chip_test.gd"],      # 2026-12-02 玄冰锥砸地凿小坑
-			["--fj-wpage", "res://scripts/fajue/fj_world_page_test.gd"]]:      # 2026-12-02 大世界里开法诀页
+			["--fj-wpage", "res://scripts/fajue/fj_world_page_test.gd"],      # 2026-12-02 大世界里开法诀页
+			["--fan3c-test", "res://_tasks/inherit/batch_fan/fan3c_selftest.gd"],      # 2026-12-02 凡阶传承的通用 3C 接口（framework.md 第十一节）
+			["--m1-test", "res://_tasks/inherit/batch_ling/m1_selftest.gd"]]:      # 2026-12-02 灵阶传承的换 M1 接口（framework.md 第十二节）
 		var key: String = probe[0]
 		var hit := ""
 		for ai in args.size():
@@ -563,7 +565,8 @@ func _on_combat_event(kind: String, info: Dictionary) -> void:
 				var dcol: Color = player.fruit.call("pal_col", bool(info.get("aw", player.air.awake_t > 0.0)))
 				var rgt: Vector3 = cam.global_basis.x if cam != null else Vector3.RIGHT
 				rgt = Vector3(rgt.x, 0.0, rgt.z).normalized() if Vector3(rgt.x, 0.0, rgt.z).length_squared() > 1e-4 else Vector3.RIGHT
-				CombatWord.pop(str(info.get("name", "")), head + Vector3.UP * 2.0 + rgt * 1.3, dcol.lerp(Color.WHITE, 0.2), 0.42)
+				# 2026-12-03 跟着出招的人走（冲刺类技能冲出去几米，招名不再留在出招点、被镜头追上糊半屏）
+				CombatWord.pop(str(info.get("name", "")), head + Vector3.UP * 2.0 + rgt * 1.3, dcol.lerp(Color.WHITE, 0.2), 0.42, player)
 			elif player.hero_id != "":
 				# 2026-11-25 英雄档：招名小一号、抬到头顶上方（原来那么大一个字正好盖在出招的人身上，拳脚和特效都被挡住）
 				CombatWord.pop(str(info.get("name", "")), head + Vector3.UP * 1.1, Realm.line_color(player.realm).lerp(Color.WHITE, 0.3), 0.42)

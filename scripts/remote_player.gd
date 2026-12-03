@@ -44,6 +44,16 @@ const RIDE_BIT := 1 << 15
 const SHRINK_BIT := 1 << 16
 ## 2026-11-30 金刚佛掌：第 17 位（kit_fozhang.FORM_BIT）：def.look 的 set_form 在他身后立起法相。12-01 第三版起 = 神识压制的法相虚影在场（只画，不再放大受击框）
 const FORM_BIT := 1 << 17
+## 2026-12-02 凡阶 3C 接口（.claude/skills/inherit-forge/references/framework.md 第十一节）：第 18 位 = 隐身（传承 kit 的 net_bits 带上，白幽遁形）。
+## 收到后木偶按离本机主角的距离淡掉：STEALTH_R 米外完全看不见、以内是 STEALTH_NEAR_A 的幽影；名牌 / 血条藏起；
+## stealthed()（= 远处那种完全看不见）给 Proj.pick_target / 空战镜头锁定 / 小地图跳过他用（范围招照样打得中）。队友照样看得见（幽影）。
+## 老版本不认这一位 = 照常画（不报错）
+const STEALTH_BIT := 1 << 18
+const STEALTH_R := 4.5
+const STEALTH_NEAR_A := 0.3
+const STEALTH_MATE_A := 0.45
+var _st_a := 1.0              # 现在木偶画多实（1 = 原样）
+var _st_far := false          # 隐身中而且在 STEALTH_R 外
 const RIDE_LEN := 22.0
 const FIN_LEN := 16.0         # = kit_dragon.SL_LEN
 var _dr_bits := 0             # 上一包的 64 / 128 / 32 / 下标 / 觉醒配色 / 驭龙那几位（边沿检测）
@@ -384,6 +394,7 @@ func _process(dt: float) -> void:
 		return
 	_stale += dt
 	visible = _stale < 3.0   # 三秒没消息（掉线前的空档）：先藏起来
+	_tick_stealth(dt)
 	# 朝同步来的位置追，带一点速度外推，动作不发涩
 	var want := _to + _vel * minf(_stale, 0.15)
 	if _pin_on:
@@ -446,6 +457,40 @@ func _process(dt: float) -> void:
 		if player != null and is_instance_valid(player) and player.air != null and player.air.has_method("dragon_held_by") 				and bool(player.air.call("dragon_held_by", self)):
 			player.air.call("grab_hold", dragon_mouth())
 	_tick_lock(dt)
+
+
+# ---------- 隐身（第 18 位，2026-12-02 凡阶 3C）----------
+
+## 隐身中、而且离本机主角 STEALTH_R 米外：自动瞄准 / 镜头锁定 / 小地图都当他不在
+func stealthed() -> bool:
+	return _st_far
+
+
+func _tick_stealth(dt: float) -> void:
+	var on := (flags & STEALTH_BIT) != 0
+	if not on and _st_a >= 1.0:
+		_st_far = false
+		return      # 平时：什么都不做
+	var d := 0.0
+	if player != null and is_instance_valid(player):
+		d = player.center().distance_to(center())
+	_st_far = on and not mate and d > STEALTH_R
+	var want := 1.0
+	if on:
+		want = STEALTH_MATE_A if mate else (STEALTH_NEAR_A if d <= STEALTH_R else 0.0)
+	_st_a = move_toward(_st_a, want, dt * 4.0)
+	visual.visible = _st_a > 0.01
+	_tag.visible = _st_a >= 0.999 or mate
+	_bar.visible = _st_a >= 0.999 or mate
+	if visual.visible:
+		_ghost_alpha(visual, _st_a)      # 每帧重刷：隐身中才挂上来的外形件也跟着淡
+
+
+static func _ghost_alpha(root: Node, a: float) -> void:
+	if root is GeometryInstance3D:
+		(root as GeometryInstance3D).transparency = clampf(1.0 - a, 0.0, 1.0)
+	for c in root.get_children():
+		_ghost_alpha(c, a)
 
 
 # ---------- PvP 锁定描边 ----------

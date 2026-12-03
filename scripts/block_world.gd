@@ -5,7 +5,7 @@ extends Node3D
 ##   南 云梦山（云海石峰 + 落云宗，清晨）、西 坠魔谷（暗紫碎台 + 魔雾深渊 + 封印之门和镇魔古殿，雷暴）。
 ##   下面旧的分区说明里和这几条冲突的，以这几条为准。
 ## · 低处的填充：地面低于 CLOUD_Y 的格子各区域不一样——海水 / 溪河 / 血河是平的水面，云海 / 魔雾是一团团鼓起来的方块（都踩得住）
-## · 五个区域（配色和天色见 raid_data.gd 的 REGIONS，地貌函数见 _h_meadow / _h_canyon / _h_ruin / _h_karst / _h_fall）：
+## · 五个区域（配色和天色见 raid_data.gd 的 REGIONS，地貌函数见 _h_meadow / _h_maple / _h_blood / _h_cloud / _h_demon，2026-12-02 重构过、见 _base 上面）：
 ##     木兰草原  云上的层层草台：十二米一层的平台 + 灰石崖 + 冲沟，紫藤 / 粉樱 / 绿树、土路、崖边的小村落
 ##     黄枫谷    赤岩峡谷：沙色台原被蜿蜒的峡谷切开，谷壁三级退台、岩层分色，崖脚成排的洞窟拱门，成片的钙华彩池，云里立着蘑菇岩
 ##     血色禁地  落日残垒：赤褐乱石滩上的两层方山，顶上是断墙、主楼、破旗，零星粉樱
@@ -69,6 +69,11 @@ var _mid := FastNoiseLite.new()
 var _ridge := FastNoiseLite.new()
 var _peaks := FastNoiseLite.new()   # 大尺度的分布（钙华池在哪、云海从哪漫进来）
 var _cl := FastNoiseLite.new()      # 云团
+## 2026-12-02 地形重构加的四张场（见 _base）：区域边界 / 谷网的扭曲、谷网、血色禁地的方山、云梦山石林成片的地方
+var _warp := FastNoiseLite.new()
+var _vnet := FastNoiseLite.new()
+var _mesa := FastNoiseLite.new()
+var _clus := FastNoiseLite.new()
 ## 地标脚下的台子（生成高度时用）：x, z, 半径, 台面高度
 var _ax := PackedFloat32Array()
 var _az := PackedFloat32Array()
@@ -231,9 +236,27 @@ func _setup_content() -> void:
 	_cl.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_cl.frequency = 1.0 / 96.0
 	_cl.fractal_octaves = 2
-	# 地标脚下的台子：[半径, 高度]，按 区域 × 种类（巢穴 / 传送阵）
-	var pads := {"1boss": [70.0, 54.0], "1extract": [40.0, 42.0], "2boss": [72.0, 46.0], "2extract": [36.0, 34.0],
-			"3boss": [80.0, 84.0], "3extract": [34.0, 52.0], "4boss": [64.0, 30.0], "4extract": [40.0, 24.0]}
+	_warp.seed = 6113
+	_warp.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_warp.frequency = 1.0 / 420.0
+	_warp.fractal_octaves = 2
+	_vnet.seed = 2903
+	_vnet.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_vnet.frequency = 1.0 / 300.0
+	_vnet.fractal_octaves = 2
+	_vnet.fractal_gain = 0.35
+	_mesa.seed = 4421
+	_mesa.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_mesa.frequency = 1.0 / 170.0
+	_mesa.fractal_octaves = 2
+	_clus.seed = 8807
+	_clus.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_clus.frequency = 1.0 / 380.0
+	_clus.fractal_octaves = 1
+	# 地标脚下的台子：[半径, 比四周的地面垫高多少]，按 区域 × 种类（巢穴 / 传送阵）。
+	# 2026-12-02 地形重构：台子的高度改成按四周的地面算（_pad_h），外面一圈缓坡接回地面（以前是写死的 24 ~ 84 米高台、四面直上直下）
+	var pads := {"1boss": [70.0, 2.0], "1extract": [40.0, 1.0], "2boss": [72.0, 2.0], "2extract": [36.0, 1.0],
+			"3boss": [80.0, 2.0], "3extract": [34.0, 1.0], "4boss": [64.0, 2.0], "4extract": [40.0, 1.0]}
 	for p: Dictionary in Data.pois():
 		var pos: Vector2 = p["pos"]
 		var ri := int(p["region"])
@@ -241,7 +264,7 @@ func _setup_content() -> void:
 		_ax.append(pos.x)
 		_az.append(pos.y)
 		_ar.append(float(pad[0]))
-		_ah.append(float(pad[1]) if ri > 0 else floorf(_h_meadow(pos.x, pos.y, _hills.get_noise_2d(pos.x, pos.y), _mid.get_noise_2d(pos.x, pos.y), false)))
+		_ah.append(_pad_h(pos, float(pad[0])) + float(pad[1]))
 	for i in 5:
 		_sun_dirs.append(Data.sun_to(i))
 	# 宗门高台：黄枫谷 / 云梦山的巢穴后面再垫一座更高的台子，宗门大殿坐在上面，一道石阶从巢穴的场子通上去（_build_roads）
@@ -274,7 +297,7 @@ func _setup_content() -> void:
 		_ph.append(float(d["h"]))
 	_pgrid.fill(0)
 	for i in _ax.size():
-		var rad := maxf(_ar[i] * 1.5, _po[i] if i < _po.size() else 0.0) + 6.0
+		var rad := maxf(_ar[i] * 1.9, _po[i] if i < _po.size() else 0.0) + 6.0      # 1.9：台子外面那圈缓坡最长到 1.8 倍半径
 		for gx in range(int(floorf((_ax[i] - rad) / 128.0)) + 16, int(floorf((_ax[i] + rad) / 128.0)) + 17):
 			for gz in range(int(floorf((_az[i] - rad) / 128.0)) + 16, int(floorf((_az[i] + rad) / 128.0)) + 17):
 				if gx >= 0 and gx < 32 and gz >= 0 and gz < 32:
@@ -394,126 +417,233 @@ static func _storm(x: float, z: float) -> float:
 	return smoothstep(540.0, 660.0, sqrt(x * x + z * z))
 
 
-# ---------- 各区域的地貌（都立在云海上；返回 VOID_H = 这里没有地、是云海） ----------
+# ---------- 各区域的地貌（2026-12-02 重构：低频大形 + 各区的起伏形态 + 谷网，见 _base 上面的说明） ----------
 
 const HARBOR := Vector2(262.0, 262.0)     # 草原东南角的港湾（码头、船）
+const BAY := Vector2(301.0, 301.0)        # 港湾那一汪水的中心（HARBOR 往海里再挪 55 米）
 ## 宗门高台：[区域, 离巢穴中心多远（往外）, 半径, 比巢穴的台子高多少]
 const SECT_PADS := [[1, 132.0, 50.0, 22.0], [3, 134.0, 50.0, 24.0]]
 const SECT_STAIR := Vector2(68.0, 44.0)     # 石阶从离巢穴中心多远起、往外走多长（要在巢穴那块压平的地之外）
-## 木兰草原：海边的层层草台。中间高、往四周一级级落下去，十二米一层，层与层之间是近乎垂直的灰石崖；几道冲沟把台地切开、直落云海
-func _h_meadow(x: float, z: float, n1: float, n2: float, ravine: bool) -> float:
-	var c := 31.0 - sqrt(x * x + z * z) * 0.058 + n1 * 12.0 + n2 * 2.0
-	var t := maxf(c, 0.0) / 9.0
-	var ft := t - floorf(t)
-	var h := (floorf(t) + smoothstep(0.92, 1.0, ft)) * 12.0 + 26.0
-	if ravine and x * x + z * z > 14400.0:
-		var rg := 1.0 - absf(_ridge.get_noise_2d(x, z))
-		if rg > 0.95:
-			h = lerpf(h, VOID_H, smoothstep(0.95, 0.962, rg))
-	# 港湾（东南角）：台地朝海一级级落下去，最低一级贴着水面，码头从这里伸出去
-	var hd := sqrt((x - HARBOR.x) * (x - HARBOR.x) + (z - HARBOR.y) * (z - HARBOR.y))
-	if hd < 150.0 and h > 0.0:
-		h = minf(h, 2.0 + floorf(hd / 30.0) * 8.0)
+
+## 2026-12-02 地形重构（用户：「不要那么多坑坑洼洼的，尽量是平坦，但是有高低起伏，区域特色」；做法参考《体素地形生成算法思路》）：
+## · 以前坑洼的来源：到处一刀切到 VOID_H 的洞和裂缝（冲沟 / 溪河 / 裂谷 / 魔渊）、噪声直接取整成一米台阶、均匀撒满的细石笋、区域之间用云海隔开。
+## · 现在一律是「低频大形 + 各区自己的起伏形态 + 谷网 + 少数成片的点状地貌」：
+##     大形只用低频的场（_hills 300 米、_peaks 520 米），高频的 _mid 不再进高度，所以平地真的平、坡上是一级级宽台阶；
+##     各区换的是起伏形态（文档第四节）：草原 / 黄枫谷 = 阶梯台地（台面平、台缘一米一级的缓坡），血色禁地 = 平原 + 平顶方山，
+##     云梦山 = 缓丘 + 成片的石林，坠魔谷 = 脊状起伏切成三米一级的碎台；
+##     谷网（文档 3.2）：一张扭过的场的零等值线两侧，U 形剖面，谷底低于水面的就是河 / 血河 / 云谷 / 魔雾深渊——是有坡的谷，不是直落的缝；
+##     区域交界（文档 2.2）：四个扇区按扭过的坐标分，相邻两区在交界 ±REG_BLEND 米里按 1 − smoothstep 的权重混，区里是纯的；
+##     草原外面还是一圈内海，四条主路的方向上留着地峡，五个区连成一片陆地。
+## · 石柱 / 方山 / 碎台这些点状地貌离路近了自己矮下去（ff，路两边 ROAD_CLEAR 以内），路就不用再劈山。
+const RING_IN := 400.0       # 草原的海岸（再按 _hills 起伏 ±36 米）
+const RING_OUT := 522.0      # 外圈陆地的海岸（再起伏 ±26 米）
+const NECK_W := 72.0         # 四道地峡的半宽
+const SEA_FLOOR := -4.0      # 内海海底
+const REG_BLEND := 46.0      # 外圈相邻两区的过渡带（交界两边各这么宽）
+const REG_WARP := Data.REG_WARP      # 区域分界扭多大（米）：分界是弯的带子，不是四条直线（raid_data.gd 的 region_weights 用同一张扭曲场，_warp 的参数两边要一致）
+
+
+## 外圈海岸的半径（_base 和 _region 共用同一个式子，地貌和配色的分界才对得上）
+func _ring_out(x: float, z: float) -> float:
+	return RING_OUT + _hills.get_noise_2d(x * 0.6 + 900.0, z * 0.6 - 400.0) * 26.0 + _warp.get_noise_2d(x * 1.5 + 200.0, z * 1.5) * 22.0
+
+
+## 草原海岸的半径
+func _ring_in(x: float, z: float, n1: float) -> float:
+	return RING_IN + n1 * 36.0 + _warp.get_noise_2d(x * 1.7, z * 1.7 + 640.0) * 28.0
+
+
+## 外圈四个扇区：按扭过的坐标在四个方向上的投影排第一、第二。返回 (第一, 第二, 离两区交界线多远（米）)
+static func _sector(px: float, pz: float) -> Vector3:
+	var b := 1
+	var sb := -pz
+	var c := 0
+	var sc := -1.0e9
+	for i in range(2, 5):
+		var s := px if i == 2 else (pz if i == 3 else -px)
+		if s > sb:
+			c = b
+			sc = sb
+			b = i
+			sb = s
+		elif s > sc:
+			c = i
+			sc = s
+	return Vector3(float(b), float(c), (sb - sc) * 0.70710678)
+
+
+## 谷：vv = 离谷网中线多远（噪声单位），w 以内往下挖到 floor_h。剖面是 U 形：中间 flat 那一段是平的谷底，两壁按 smoothstep 抬回原地面
+static func _cut(h: float, vv: float, w: float, floor_h: float, flat: float) -> float:
+	if vv >= w or h <= floor_h:
+		return h
+	return lerpf(floor_h, h, smoothstep(flat * w, w, vv))
+
+
+## 阶梯台地（文档 3.1）：把 c 按 tier 米一级量化，每级前 flat 那部分是平的台面，剩下的一段平滑爬升（保序，谷不会翻到脊上）
+static func _terrace(c: float, tier: float, flat: float) -> float:
+	var t := c / tier
+	var fl := floorf(t)
+	return (fl + smoothstep(flat, 1.0, t - fl)) * tier
+
+
+## 木兰草原：海边的阶梯台地。中间高、往四周五米一级落下去，台面是平的，台缘是一米一级的缓坡（走得上去），东南角朝港湾一路缓下去
+func _h_meadow(x: float, z: float, r: float, n1: float) -> float:
+	var c := maxf(30.0 - r * 0.06 + n1 * 7.5, 1.6)
+	var h := _terrace(c, 5.0, 0.8) + 1.0
+	var bx := x - BAY.x
+	var bz := z - BAY.y
+	var bd := bx * bx + bz * bz
+	if bd < 40000.0:
+		h = minf(h, (sqrt(bd) - 42.0) * 0.12)
 	return h
 
 
-## 钙华彩池的范围和等高值：不在范围里返回 -1，否则 0~1（每 0.1 一级池子）
-func _trav_v(x: float, z: float, n2: float) -> float:
-	if _peaks.get_noise_2d(x, z) * 0.5 + 0.5 < 0.63:
-		return -1.0
-	return clampf((n2 * 0.5 + 0.5) * 0.8 + (_hills.get_noise_2d(x * 2.0 + 90.0, z * 2.0) * 0.5 + 0.5) * 0.2, 0.0, 0.999)
+## 2026-12-02 第二轮（用户：「除了草原关卡，其他几个地方的关卡还是有很多高低落差，我希望是平坦的地形，有一点略微的高低起伏即可，方便玩家大世界战斗、刷怪」）：
+## 外圈四区一律是「贴着水面三四米高的平地 + 两三米的缓起伏 + 稀疏的浅河谷」，没有台崖、方山、大山、深渊；
+## 区域特色交给地表颜色、点缀物和少量地标（云梦山稀疏的几片石柱、坠魔谷零星的黑石残峰、血色禁地的矮岩台）。
+## 第一轮的版本（6 米台地 / 26 米方山 / 60 米大山 / 谷底 -8 ~ -10 的云谷和深渊）在 _tasks/terrain_v2/ 的记录里。
+const OUT_BASE := 3.5        # 外圈平地的基准高度
+const BROOK_W := 0.11        # 浅河谷的半宽（噪声单位，约 18 米；中间平的那段谷底约 6 米宽）
+const BROOK_FLOOR := -1.2    # 谷底：刚好低于水面（溪 / 血河 / 云 / 魔雾填在里面），两岸是缓坡
 
 
-## 黄枫谷：金枫石台。一层层十二米高的灰石台地往谷里落（三到五级），谷底是宽阔的平地（田）和一条溪河；
-## 半坡上还有成片的梯田（一米一级）。宗门坐在最里头的高台上（见 _init 的 pads 和 _structures）
-func _h_canyon(x: float, z: float, n1: float, n2: float) -> float:
-	var a := absf(_ridge.get_noise_2d(x, z))
-	var b := absf(_ridge.get_noise_2d(x * 1.9 + 700.0, z * 1.9 - 300.0))
-	var m := minf(a, b * 1.25)                               # 0 = 谷心
-	if m < 0.026:
-		return VOID_H                                        # 溪河
-	var up := 3.0 + floorf((n1 * 0.5 + 0.5) * 3.0)           # 这一带的台地一共几级
-	var cut := smoothstep(0.58, 0.16, m) * up                # 越靠谷心落得越多
-	var fl := minf(floorf(cut), up - 1.0)
-	var lvl := up - (fl + smoothstep(0.78, 1.0, cut - fl))
-	var h := 6.0 + lvl * 12.0
-	if m < 0.05:
-		h = minf(h, 2.0)                                     # 河滩
-	if h > 14.0 and h < 34.0:
-		var v := _trav_v(x, z, n2)
-		if v >= 0.0:
-			h = 18.0 + floorf(v * 10.0)                      # 梯田
+## 浅河谷。bk = 这一段河有几成（谷网被打薄的地方 < 1）：河到了尽头是谷底抬高、变浅，宽度不变——
+## 要是让它变窄，最后一段只剩一两格宽，就是一道细沟（一路的单格坑）
+static func _brook(h: float, vv: float, bk: float) -> float:
+	if bk <= 0.0 or vv >= BROOK_W:
+		return h
+	return _cut(h, vv, BROOK_W, minf(lerpf(h, BROOK_FLOOR, bk), h), 0.3)
+
+
+## 黄枫谷：金枫梯田。两米一级的宽台地（台面平、台缘是一米一级的缓坡，坡上是梯田），浅河谷里一道溪
+func _h_maple(x: float, z: float, n1: float, vv: float, bk: float) -> float:
+	var c := 4.0 + n1 * 3.0 + _peaks.get_noise_2d(x, z) * 2.5
+	var h := _terrace(maxf(c, 0.0), 2.0, 0.65) + 2.0
+	return _brook(h, vv, bk)
+
+
+## 岩台的范围（血色禁地）：> 0 就在岩台上（1 = 台顶）
+func _mesa_k(x: float, z: float, n1: float) -> float:
+	return smoothstep(0.26, 0.40, _mesa.get_noise_2d(x, z) + n1 * 0.12)
+
+
+## 血色禁地：赤红的平原，缓缓起伏；成片的矮岩台（高出三米，台缘是缓坡、走得上去，台顶是长着红苔的灰石，上面是残垒）；浅浅的血河
+func _h_blood(x: float, z: float, n1: float, vv: float, bk: float, ff: float) -> float:
+	var h := OUT_BASE + n1 * 2.2
+	if ff > 0.0:
+		h += 3.0 * _mesa_k(x, z, n1) * ff
+	return _brook(h, vv, bk)
+
+
+## 云梦山：青绿的缓坡；稀稀落落的几片石林（成群噪声高的地方才长，柱子剖面 (1 − x^6)^(1/6)：柱壁近乎垂直、柱顶平），
+## 柱子之间是平的草地；浅浅的云溪
+func _h_cloud(x: float, z: float, n1: float, vv: float, bk: float, ff: float) -> float:
+	var base := OUT_BASE + n1 * 2.2 + maxf(_peaks.get_noise_2d(x, z), 0.0) * 2.0
+	var h := _brook(base, vv, bk)
+	if ff <= 0.0:
+		return h
+	var cl := smoothstep(0.0, 0.3, _clus.get_noise_2d(x, z))
+	if cl > 0.0:
+		var f := _feat(x, z, 66.0, 31)
+		if f.y > 1.0 - 0.4 * cl:
+			var rr := 7.0 + f.z * 11.0
+			var d := f.x + _mid.get_noise_2d(x, z) * 1.5
+			if d < rr + 4.0:
+				var top := base + 32.0 + f.y * 70.0
+				var foot := base + 1.5 * (1.0 - smoothstep(rr, rr + 4.0, d))
+				var ph := foot
+				if d < rr:
+					var xr := d / rr
+					ph = lerpf(foot, top, pow(1.0 - xr * xr * xr * xr * xr * xr, 1.0 / 6.0))
+				h = maxf(h, lerpf(h, ph, ff))
 	return h
 
 
-## 血色禁地：赤红荒原。一级级六米高的深灰岩台（顶上是赤红的地表），被一道道裂谷劈开——谷底淌着发红光的血河；
-## 岩台上立着一座座两层的方山（顶上是上古遗迹）
-func _h_ruin(x: float, z: float, n1: float, n2: float) -> float:
-	if _peaks.get_noise_2d(x, z) * 0.5 + 0.5 < 0.3 + n2 * 0.03:
-		return VOID_H
-	var crack := absf(_ridge.get_noise_2d(x * 1.35 + 220.0, z * 1.35 - 510.0))
-	if crack < 0.035:
-		return VOID_H                                        # 裂谷：直落血河
-	var h := 16.0 + floorf((n1 * 0.5 + 0.5) * 4.0) * 6.0 + floorf(n2 * 1.6)
-	if crack < 0.075:
-		h -= 8.0                                             # 裂谷边上塌下去的一级
-	var f := _feat(x, z, 150.0, 21)
-	if f.y > 0.3:
-		var rr := 30.0 + f.z * 38.0
-		var d := f.x + n2 * 5.0
-		if d < rr:
-			var hh := 16.0 + floorf(f.y * 4.0) * 5.0
-			h += hh * 0.6 * (1.0 - smoothstep(rr - 2.5, rr, d)) + hh * 0.4 * (1.0 - smoothstep(rr * 0.62 - 2.5, rr * 0.62, d))
+## 坠魔谷：暗紫的石地，很缓的脊状起伏（1 − 2|n|，过零处折出一道道浅棱）；零星几块高出四米的平顶碎台（台缘缓坡）、
+## 少数黑石残峰（地标）；浅浅的魔雾沟
+func _h_demon(x: float, z: float, n1: float, vv: float, bk: float, ff: float) -> float:
+	var rd := 1.0 - 2.0 * absf(_ridge.get_noise_2d(x * 0.8 + 130.0, z * 0.8 - 70.0))
+	var h := OUT_BASE + n1 * 2.0 + rd * 1.2
+	if ff > 0.0:
+		var f := _feat(x, z, 124.0, 61)
+		if f.y > 0.45:
+			var rr := 24.0 + f.z * 30.0
+			var d := f.x + _mid.get_noise_2d(x, z) * 4.0
+			if d < rr + 6.0:
+				h = maxf(h, lerpf(h, OUT_BASE + 4.0, ff * (1.0 - smoothstep(rr - 2.0, rr + 6.0, d))))
+		var s := _feat(x, z, 72.0, 71)
+		if s.y > 0.9:
+			var rs := 3.0 + s.z * 6.0
+			var ds := s.x + _mid.get_noise_2d(x, z) * 1.5
+			if ds < rs:
+				h = maxf(h, lerpf(h, 16.0 + s.y * 36.0 - (ds / rs) * (ds / rs) * 10.0, ff))
+	return _brook(h, vv, bk)
+
+
+## 外圈四个区域：按扇区取各自的地貌，交界的过渡带里两区按权重混。
+## 谷网再按一张低频场打薄：那张场高的地方没有河谷（河谷一段一段的，大片平地连成一整块，好打怪）
+func _outer(x: float, z: float, n1: float, ff: float, valleys: bool) -> float:
+	var wx := _warp.get_noise_2d(x, z)
+	var wz := _warp.get_noise_2d(z + 517.0, x - 311.0)
+	var sc := _sector(x + wx * REG_WARP, z + wz * REG_WARP)
+	var vv := 1.0
+	var bk := 0.0
+	if valleys:
+		vv = absf(_vnet.get_noise_2d(x + wx * 90.0, z + wz * 90.0))
+		if vv < BROOK_W:
+			bk = 1.0 - smoothstep(0.0, 0.3, _peaks.get_noise_2d(x * 0.7 + 1200.0, z * 0.7 - 800.0))
+	var h := _region_h(int(sc.x), x, z, n1, vv, bk, ff)
+	if sc.z < REG_BLEND:
+		h = lerpf(h, _region_h(int(sc.y), x, z, n1, vv, bk, ff), 0.5 * (1.0 - smoothstep(0.0, REG_BLEND, sc.z)))
 	return h
 
 
-## 云梦山（原「阴冥之地」）：云海石峰。成百根近乎垂直的石柱从云里拔起（顶上长着松），间或有一座层层收上去的大山
-func _h_karst(x: float, z: float, n1: float, n2: float) -> float:
-	var h := VOID_H
-	var f := _feat(x, z, 66.0, 31)
-	if f.y > 0.2:
-		var rr := 7.0 + f.z * 13.0
-		var d := f.x + n2 * 2.5
-		if d < rr + 8.0:
-			var top := 44.0 + f.y * 90.0 + n2 * 3.0 - smoothstep(rr * 0.45, rr, d) * 5.0
-			var foot := 6.0 - 10.0 * smoothstep(rr, rr + 8.0, d)        # 柱脚一圈碎石坡，往外沉进云里
-			h = lerpf(foot, top, 1.0 - smoothstep(rr - 1.5, rr, d))
-	var g := _feat(x, z, 27.0, 41)
-	if g.y > 0.62 and g.x < 2.6 + g.z * 3.6:
-		h = maxf(h, 18.0 + g.y * 46.0 + n1 * 14.0)                      # 细石笋
-	var m := _feat(x, z, 340.0, 51)
-	if m.y > 0.45:
-		var rm := 56.0 + m.z * 36.0
-		var dm := m.x + n2 * 6.0
-		if dm < rm:
-			var p := (1.0 - dm / rm) * 5.0
-			var tier := minf(floorf(p), 4.0)
-			h = maxf(h, 20.0 + (tier + smoothstep(0.82, 1.0, p - tier)) * 15.0)
+func _region_h(ri: int, x: float, z: float, n1: float, vv: float, bk: float, ff: float) -> float:
+	match ri:
+		1:
+			return _h_maple(x, z, n1, vv, bk)
+		2:
+			return _h_blood(x, z, n1, vv, bk, ff)
+		3:
+			return _h_cloud(x, z, n1, vv, bk, ff)
+	return _h_demon(x, z, n1, vv, bk, ff)
+
+
+## 地形本体（不含路、地标台子、外海）。ff = 点状地貌（石柱 / 方山 / 碎台）留几成（路边会小于 1）；valleys = 要不要挖谷网
+func _base(x: float, z: float, ff: float, valleys: bool) -> float:
+	var r := sqrt(x * x + z * z)
+	var n1 := _hills.get_noise_2d(x, z)
+	# 捷径：草原海岸最近也在 336 米、外圈海岸最远 570 米（+ 80 米的海滩）——离这一圈远的格子不用算海岸
+	if r < 330.0:
+		return _h_meadow(x, z, r, n1)
+	if r > 660.0:
+		return _outer(x, z, n1, ff, valleys)
+	var rc0 := _ring_in(x, z, n1)
+	var rc1 := _ring_out(x, z)
+	var w0 := 1.0 - smoothstep(rc0 + 6.0, rc1 - 6.0, r)
+	var h := 0.0
+	if w0 > 0.0:
+		h = _h_meadow(x, z, r, n1)
+	if w0 < 1.0:
+		var ho := lerpf(2.5, _outer(x, z, n1, ff, valleys), smoothstep(rc1 - 6.0, rc1 + 80.0, r))     # 外圈靠海的一带是低平的海滩
+		h = lerpf(ho, h, w0)
+	# 草原外面一圈内海，岸边 24 米的缓坡下到海底；四条主路的方向上是地峡
+	if r > rc0 and r < rc1:
+		var sea := smoothstep(0.0, 24.0, minf(r - rc0, rc1 - r))
+		if sea > 0.0:
+			var ax := minf(absf(x), absf(z)) + _warp.get_noise_2d(x * 3.2, z * 3.2) * 34.0      # 地峡两岸弯弯曲曲，不是两条直线
+			sea *= smoothstep(NECK_W * 0.72, NECK_W, ax)
+			h = lerpf(h, SEA_FLOOR, sea)
 	return h
 
 
-## 坠魔谷：紫雾裂谷。一块块高低错落的碎裂石台（中间再垫高一级、边上塌下去一级），台与台之间是直落魔雾的深渊；
-## 其间立着黑石残峰和低矮的碎石台，几道裂缝把台面劈开
-func _h_fall(x: float, z: float, n2: float) -> float:
-	var h := VOID_H
-	var f := _feat(x, z, 124.0, 61)
-	if f.y > 0.22:
-		var rr := 22.0 + f.z * 34.0
-		var d := f.x + n2 * 4.0
-		if d < rr:
-			h = 12.0 + floorf(f.y * 5.0) * 6.0 + (6.0 if d < rr * 0.5 else 0.0) - (5.0 if d > rr * 0.84 else 0.0)
-	var s := _feat(x, z, 72.0, 71)
-	if s.y > 0.3:
-		var rs := 4.0 + s.z * 9.0
-		var ds := s.x + n2 * 2.0
-		if ds < rs:
-			h = maxf(h, 14.0 + s.y * 44.0 - (ds / rs) * (ds / rs) * 10.0 + n2 * 4.0)
-	var b := _feat(x, z, 180.0, 73)
-	if b.y > 0.4 and b.x + n2 * 4.0 < 22.0 + b.z * 26.0:
-		h = maxf(h, 11.0 + floorf(b.y * 3.0) * 3.0)
-	if h > 0.0 and absf(_ridge.get_noise_2d(x * 1.6 - 300.0, z * 1.6 + 800.0)) < 0.028:
-		return VOID_H                                        # 裂缝
-	return h
+## 地标台子的基准高度：台子范围里九个点的地面（不算点缀地貌、不算谷）取平均
+func _pad_h(pos: Vector2, ra: float) -> float:
+	var s := 0.0
+	for k in 9:
+		var o := Vector2.ZERO if k == 0 else Vector2.from_angle(float(k) * TAU / 8.0) * ra * 0.6
+		s += _base(pos.x + o.x, pos.y + o.y, 0.0, false)
+	return floorf(s / 9.0)
 
 
 func _near_poi(x: float, z: float) -> bool:
@@ -522,76 +652,69 @@ func _near_poi(x: float, z: float) -> bool:
 	return gx >= 0 and gx < 32 and gz >= 0 and gz < 32 and _pgrid[gz * 32 + gx] != 0
 
 
-## 不含地标压平的原始高度。草原台地在正中；四个外圈区域各占一个扇面，彼此之间、和草原之间隔着云海
-func _raw(x: float, z: float) -> float:
-	x = wrapf(x, -Data.HALF, Data.HALF)
-	z = wrapf(z, -Data.HALF, Data.HALF)
-	var n1 := _hills.get_noise_2d(x, z)
-	var n2 := _mid.get_noise_2d(x, z)
-	var r := sqrt(x * x + z * z)
-	var h := VOID_H
-	var si := 0
-	var edge := 402.0 + n1 * 42.0 + n2 * 10.0
-	if r < edge:
-		h = _h_meadow(x, z, n1, n2, true)
-		if r > edge - 5.0:
-			h = lerpf(h, VOID_H, smoothstep(edge - 5.0, edge, r))
-	elif r > 520.0 + n1 * 22.0:
-		var dx := x / r
-		var dz := z / r
-		var best := -dz
-		si = 1
-		if dx > best:
-			best = dx
-			si = 2
-		if dz > best:
-			best = dz
-			si = 3
-		if -dx > best:
-			best = -dx
-			si = 4
-		if best + n1 * 0.05 + n2 * 0.02 > 0.74:
-			match si:
-				1:
-					h = _h_canyon(x, z, n1, n2)
-				2:
-					h = _h_ruin(x, z, n1, n2)
-				3:
-					h = _h_karst(x, z, n1, n2)
-				_:
-					h = _h_fall(x, z, n2)
-	# 道路：路面盖过原来的地形（高出来的是桥，低下去的是路堑）；石林里路两边的高石柱让开
-	var rdv := _road(x, z)
-	if rdv.x != INF:
-		if rdv.y < ROAD_W:
-			h = rdv.x
-		elif si == 3 and h > rdv.x + 14.0:
-			h = VOID_H
-	# 地标：出生点 / 巢穴 / 传送阵各自坐在一块台子上（峡谷里是台原、石林里是大山、云阙里是大岛）
+## 地标台子（巢穴 / 传送阵 / 出生点）：台面平，外面一圈缓坡接回原地形（坡长按高差算，一格最多升一米多，走得上去）。
+## 宗门高台（i >= _po.size()）仍是四面石崖，靠石阶上去
+func _pads(x: float, z: float, h: float, on_road: bool) -> float:
 	for i in (_ax.size() if _near_poi(x, z) else 0):
-		if i >= _po.size() and rdv.y < ROAD_W + 0.5:
+		var sect := i >= _po.size()
+		if sect and on_road:
 			continue      # 宗门高台：石阶（路）经过的地方不垫，台阶才能一级级通到台顶
 		var ex := x - _ax[i]
 		var ez := z - _az[i]
 		var ra := _ar[i]
-		if absf(ex) < ra * 1.5 and absf(ez) < ra * 1.5:
-			var d := sqrt(ex * ex + ez * ez) + n2 * 4.0
-			if d < ra:
-				h = lerpf(h, _ah[i], 1.0 - smoothstep(ra - 3.0, ra, d))
-			elif _ah[i] > 40.0 and d < ra * 1.45:
-				h = maxf(h, floorf(_ah[i] * 0.55))        # 高台外面再垫一层矮台
+		if absf(ex) < ra * 1.9 and absf(ez) < ra * 1.9:
+			var d := sqrt(ex * ex + ez * ez) + _mid.get_noise_2d(x, z) * 4.0
+			if not sect:
+				var sk := clampf(absf(_ah[i] - h) * 1.8, 4.0, ra * 0.8)
+				if d < ra + sk:
+					h = lerpf(h, _ah[i], 1.0 - smoothstep(ra - 2.0, ra + sk, d))
+			elif d < ra:
+				h = _ah[i]      # 台缘干脆直上直下（以前三米的过渡被取整成锯齿，崖边一圈单格坑）
+			elif _ah[i] - h > 14.0 and d < ra * 1.45:
+				h = maxf(h, floorf(lerpf(h, _ah[i], 0.5)))        # 高台外面再垫一层矮台
+	return h
+
+
+## 不含地标压平的原始高度：地形本体 + 路 + 地标台子 + 外海
+func _raw(x: float, z: float) -> float:
+	x = wrapf(x, -Data.HALF, Data.HALF)
+	z = wrapf(z, -Data.HALF, Data.HALF)
+	# 道路：路面盖过原来的地形（高出来的是桥 / 堤，低下去的是路堑）；路两边的点状地貌矮下去让路
+	var rdv := _road(x, z)
+	var ff := 1.0
+	if rdv.y != INF:
+		ff = smoothstep(ROAD_W + 2.0, ROAD_CLEAR, rdv.y)
+	var h := _base(x, z, ff, true)
+	if rdv.y < ROAD_W:
+		h = rdv.x
+	elif rdv.y < ROAD_W + 3.0 and absf(h - rdv.x) < 3.0:
+		h = lerpf(rdv.x, h, smoothstep(ROAD_W, ROAD_W + 3.0, rdv.y))      # 路肩：浅的路堑 / 路堤两边三米缓坡接回地面（不然斜路的边沿一格格的坑）
+	h = _pads(x, z, h, rdv.y < ROAD_W + 0.5)
 	# 外海：出了陆地的范围，地面顺着一道海岸沉到水面以下。
 	# （2026-11-20 之前这里是一圈拔起来的远山，再外面还有一道把人推回来的边界——走到头、飞到头都会撞上空气墙。
 	#   现在整张图上下左右循环相接，方块的四条边都落在这片海里，一直往前走会从对面的区域绕回来。）
+	var r := sqrt(x * x + z * z)
 	var sea := r > Data.PLAY_R + Data.COAST
 	if r > Data.PLAY_R:
 		h = lerpf(h, -6.0, smoothstep(Data.PLAY_R, Data.PLAY_R + Data.COAST, r))
-	# 云海 / 外海里零星的孤岩（石林那边自己有柱子，不用）。贴着方块边缘的一圈不放：免得一块岩石被接缝切成两半
-	if h < CLOUD_Y and (si != 3 or sea) and r > 380.0 and Data.HALF - maxf(absf(x), absf(z)) > 90.0:
+	# 外海里零星的孤岩（内海窄，不放：一座四十米的岩柱会把港湾整个挡住）。贴着方块边缘的一圈不放：免得一块岩石被接缝切成两半
+	if sea and h < CLOUD_Y and Data.HALF - maxf(absf(x), absf(z)) > 90.0:
 		var s := _feat(x, z, 200.0, 81)
-		if s.y > 0.5 and s.x + n2 * 3.0 < 9.0 + s.z * 20.0:
+		if s.y > 0.5 and s.x + _mid.get_noise_2d(x, z) * 3.0 < 9.0 + s.z * 20.0:
 			h = 12.0 + floorf(s.y * 8.0) * 5.0
 	return h
+
+
+## 路面该走的高度：地形本体，不算点缀地貌、不算谷（过河 / 过谷的地方路架成桥），算上地标台子的缓坡；最低两米（不泡水）
+func _road_ground(p: Vector2) -> float:
+	var h := _base(p.x, p.y, 0.0, false)
+	for i in _po.size():
+		var d := p.distance_to(Vector2(_ax[i], _az[i]))
+		var ra := _ar[i]
+		var sk := clampf(absf(_ah[i] - h) * 1.8, 4.0, ra * 0.8)
+		if d < ra + sk:
+			h = lerpf(h, _ah[i], 1.0 - smoothstep(ra - 2.0, ra + sk, d))
+	return maxf(h, 2.0)
 
 
 func _shaped(x: float, z: float) -> float:
@@ -613,30 +736,21 @@ static func _hash(ix: int, iz: int) -> float:
 	return float(n & 0xffff) / 65535.0
 
 
-## (x, z) 归哪个区域（配色用）：边界按格子抖一抖。区域之间隔着云海，接缝都落在云里
+## (x, z) 归哪个区域（配色用）：边界按格子抖一抖。
+## 2026-12-02 起和地貌用同一套分界（_base / _outer）：内海和地峡都算草原（海是一片蓝），外圈按扭过的坐标分四个扇区
 func _region(x: float, z: float, jit: float) -> int:
 	x = wrapf(x, -Data.HALF, Data.HALF)
 	z = wrapf(z, -Data.HALF, Data.HALF)
-	var j := (jit - 0.5) * 50.0
+	var j := (jit - 0.5) * 40.0
 	x += j
 	z -= j
 	var r := sqrt(x * x + z * z)
-	# 中间的草原，和陆地之外的外海（同一片海：配色、水面都按草原的来），交界照样按格子抖一抖
-	if r < 480.0 or r > Data.PLAY_R + 95.0:
+	# 中间的草原（连着内海），和陆地之外的外海（同一片海：配色、水面都按草原的来），交界照样按格子抖一抖
+	if r < RING_OUT - 60.0 or r > Data.PLAY_R + 95.0:
 		return 0
-	var dx := x / r
-	var dz := z / r
-	var best := 1
-	var bv := -dz
-	if dx > bv:
-		bv = dx
-		best = 2
-	if dz > bv:
-		bv = dz
-		best = 3
-	if -dx > bv:
-		best = 4
-	return best
+	if r < 590.0 and r < _ring_out(x, z) - 8.0:
+		return 0
+	return int(_sector(x + _warp.get_noise_2d(x, z) * REG_WARP, z + _warp.get_noise_2d(z + 517.0, x - 311.0) * REG_WARP).x)
 
 
 ## 云海的顶面高度：一团团圆鼓鼓的云（特征点网格上的扁半球，上面再鼓几个小包，一米半一级）；坠魔谷里云面顺着螺旋臂起伏、涡心下陷
@@ -650,9 +764,11 @@ func _cloud_top(x: float, z: float, ri: int) -> float:
 	var h := 0.5 + _cl.get_noise_2d(x, z) * 1.6
 	var f := _feat(x, z, 46.0, 101)
 	var rr := 13.0 + f.z * 10.0
+	# 2026-12-02 云海只剩谷里那几道（云谷 / 魔雾深渊）：云团压扁一些，别鼓出谷沿
+	var puff := 0.45 if ri == 3 else 0.7
 	if f.x < rr:
-		h = maxf(h, sqrt(1.0 - (f.x / rr) * (f.x / rr)) * rr * (0.3 + 0.22 * f.y))
-	h += maxf(_mid.get_noise_2d(x * 3.1 + 17.0, z * 3.1), 0.0) * 3.0       # 大云团上再鼓几个小包
+		h = maxf(h, sqrt(1.0 - (f.x / rr) * (f.x / rr)) * rr * (0.3 + 0.22 * f.y) * puff)
+	h += maxf(_mid.get_noise_2d(x * 3.1 + 17.0, z * 3.1), 0.0) * 3.0 * puff       # 大云团上再鼓几个小包
 	if ri == 4:
 		var g := 420.0
 		var dx := x - (floorf(x / g) + 0.5) * g
@@ -661,7 +777,8 @@ func _cloud_top(x: float, z: float, ri: int) -> float:
 		var st := _storm(x, z)
 		var arm := sin(atan2(dz, dx) * 2.0 + log(rd + 12.0) * 6.0)
 		h += arm * (1.0 - smoothstep(g * 0.3, g * 0.5, rd)) * lerpf(1.6, 4.5, st) - exp(-rd / 26.0) * lerpf(2.0, 9.0, st)
-	return CLOUD_Y + maxf(floorf(h / 1.5) * 1.5, -8.0)
+	# 2026-12-02 第二轮：云 / 魔雾只填在浅河谷里，顶面夹在 -1.5 ~ 1.5 米（踩得住，不鼓包也不陷坑）
+	return CLOUD_Y + clampf(floorf(h / 1.5) * 1.5, -1.5, 1.5)
 
 
 ## 一格的信息（cs = 格子边长）：[顶面高度, 区域, 是不是云海, 是不是地标的石板地, 地表种类 K_*]
@@ -672,7 +789,8 @@ func _cell(ix: int, iz: int, cs: float, dug: Dictionary) -> Array:
 	iz = posmod(iz + per / 2, per) - per / 2
 	var x := (float(ix) + 0.5) * cs
 	var z := (float(iz) + 0.5) * cs
-	var q := floorf(_shaped(x, z) / STEP) * STEP
+	var sh := _shaped(x, z)
+	var q := floorf(sh / STEP) * STEP
 	if not dug.is_empty():
 		var dk := Vector2i(int(floorf(x / CELL)), int(floorf(z / CELL)))
 		if dug.has(dk):
@@ -695,16 +813,13 @@ func _cell(ix: int, iz: int, cs: float, dug: Dictionary) -> Array:
 			if absf(_mid.get_noise_2d(x * 0.55 + 300.0, z * 0.55 - 120.0)) < 0.045:
 				kind = K_PATH
 		1:
-			if q >= 5.5 and q <= 6.5:
-				# 谷底的田：十米见方一块，田埂隔开；有的地方留着草地
-				if _mid.get_noise_2d(x * 0.45 + 40.0, z * 0.45) > -0.25:
+			if sh - q < 0.001:
+				# 台面上成片的灵田（2026-12-02 第二轮：台地都是两米一级的矮台，田就铺在台面上）：十米见方一块，田埂隔开
+				if q <= 6.0 and _mid.get_noise_2d(x * 0.45 + 40.0, z * 0.45) > 0.32:
 					kind = K_RIM if posmod(ix, 6) == 0 or posmod(iz, 5) == 0 else K_POOL
-			elif q >= 17.5 and q <= 28.5:
-				# 半坡上的梯田：一米一级，每级外沿一道田埂
-				var v := _trav_v(x, z, _mid.get_noise_2d(x, z))
-				if v >= 0.0:
-					var fr := v * 10.0 - floorf(v * 10.0)
-					kind = K_RIM if fr < 0.3 or fr > 0.93 else K_POOL
+			elif q >= 2.0 and q <= 12.0 and _peaks.get_noise_2d(x * 1.7 + 300.0, z * 1.7) > 0.12:
+				# 梯田：台缘和谷壁那一级级一米的缓坡上（坡上取整前的高度不是整数），每级外沿（刚跨过整数的那一格）一道田埂
+				kind = K_RIM if sh - q < 0.22 else K_POOL
 		2:
 			# 乱石滩上的积水
 			if q < 28.0 and _mid.get_noise_2d(x * 1.3 + 50.0, z * 1.3) < -0.7:
@@ -1778,6 +1893,7 @@ func _mesh_row(j: int, key: Vector2i, lod: int, hs: PackedFloat32Array, rg: Pack
 		var kind := fl[k] - 10 if fl[k] >= 10 else 0
 		var st := _storm(x0, z0) if ri == 4 else 0.0
 		var hi := maxf(maxf(y - hs[k - 1], y - hs[k + 1]), maxf(y - hs[k - m], y - hs[k + m]))
+		var sl := maxf(absf(hs[k + 1] - hs[k - 1]), absf(hs[k + m] - hs[k - m]))
 		var top: Color
 		var em := 0.0
 		if water:
@@ -1789,7 +1905,7 @@ func _mesh_row(j: int, key: Vector2i, lod: int, hs: PackedFloat32Array, rg: Pack
 		elif fl[k] == 2:
 			top = (pal[3] as Color) * (1.10 if (gx + gz) % 2 == 0 else 0.96) * (0.94 + 0.12 * hsh)      # 2026-11-23 棋盘格的深浅差收一点
 		else:
-			top = _top_color(ri, kind, x0, z0, y, hi, hsh, st)
+			top = _top_color(ri, kind, x0, z0, y, hi, hsh, st, sl if lod == 0 else 0.0)
 			if kind == K_POOL and ri != 1:
 				em = 0.16
 			elif dim and kind == 0 and hi >= 2.0:
@@ -1885,6 +2001,9 @@ func _mesh_row(j: int, key: Vector2i, lod: int, hs: PackedFloat32Array, rg: Pack
 					wem = em * 0.85
 				elif road:
 					wc = _masonry(ri, st) * (0.86 if (int(floorf(ybot / 3.0)) & 1) == 0 else 0.96) * (0.95 + 0.08 * hsh)
+				elif first and ytop - ny <= 1.2 and lod == 0 and not water:
+					# 一米的小台阶（缓坡上一级级的）：侧面是草皮下的土，跟着顶面的颜色走（2026-12-02 地形重构：缓坡多了，用岩层色会是一圈圈灰线）
+					wc = (top * 0.74).lerp((pal[2] as Color) * 0.82, 0.4)
 				elif first and ytop - ny > 1.2:
 					# 崖顶那一圈：草皮底下露出一米厚的土（草原 / 黄枫谷是橙黄的土，血色禁地是暗红的，云梦山是褐的）
 					ybot = maxf(ybot, ytop - 1.0)
@@ -1924,9 +2043,8 @@ func _mesh_row(j: int, key: Vector2i, lod: int, hs: PackedFloat32Array, rg: Pack
 ## 生成高度时每个采样点都要问「在不在路上」，所以按 64 米的格子给线段建了索引。
 
 const ROAD_W := 4.2            # 路面半宽
-const ROAD_CLEAR := 13.0       # 石林里路两边这么宽以内不留高石柱
+const ROAD_CLEAR := 22.0       # 路两边这么宽以内点状地貌（石柱 / 方山 / 碎台）一路矮下去（2026-12-02 之前是 13：只管石林里的高石柱）
 const ENTRY_S := 548.0         # 各区域入口离出生点多远
-const ENTRY_H: Array[float] = [0.0, 30.0, 22.0, 30.0, 24.0]
 
 var _rs_a := PackedVector2Array()     # 线段起点
 var _rs_d := PackedVector2Array()     # 终点 - 起点
@@ -1990,11 +2108,6 @@ func _road(x: float, z: float) -> Vector2:
 	return Vector2(bh, sqrt(best))
 
 
-## 草台上某一点的层高（不算冲沟：路从冲沟上架过去）
-func _meadow_h(p: Vector2) -> float:
-	return floorf(_h_meadow(p.x, p.y, _hills.get_noise_2d(p.x, p.y), _mid.get_noise_2d(p.x, p.y), false))
-
-
 func _poi_of(region: int, kind: String) -> int:
 	for i in _pois.size():
 		if int(_pois[i]["region"]) == region and str(_pois[i]["kind"]) == kind:
@@ -2002,52 +2115,85 @@ func _poi_of(region: int, kind: String) -> int:
 	return -1
 
 
+## 一串控制点连成路：每 16 米以内一个路点，路面高度跟着地面走（_road_ground：不算点缀地貌和谷，过谷就是桥），
+## 再顺一顺（三点加权平均三遍，坡度不超过 0.35）；h0 / h1 钉住两头（巢穴 / 传送阵的台面，NAN = 不钉）。返回各控制点处的路面高度
+func _road_follow(ctrl: PackedVector2Array, h0: float, h1: float) -> PackedFloat32Array:
+	var pts := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for i in ctrl.size() - 1:
+		var a := ctrl[i]
+		var b := ctrl[i + 1]
+		var nseg := maxi(1, int(ceilf(a.distance_to(b) / 16.0)))
+		idx.append(pts.size())
+		for s in nseg:
+			pts.append(a.lerp(b, float(s) / float(nseg)))
+	idx.append(pts.size())
+	pts.append(ctrl[ctrl.size() - 1])
+	var n := pts.size()
+	var hs := PackedFloat32Array()
+	hs.resize(n)
+	for i in n:
+		hs[i] = _road_ground(pts[i])
+	if not is_nan(h0):
+		hs[0] = h0
+	if not is_nan(h1):
+		hs[n - 1] = h1
+	for _pass in 3:
+		var nh := hs.duplicate()
+		for i in range(1, n - 1):
+			nh[i] = (hs[i - 1] + hs[i] * 2.0 + hs[i + 1]) * 0.25
+		hs = nh
+	for i in range(1, n - 1):
+		var lim := pts[i].distance_to(pts[i - 1]) * 0.35
+		hs[i] = clampf(hs[i], hs[i - 1] - lim, hs[i - 1] + lim)
+	for i in range(n - 2, 0, -1):
+		var lim := pts[i].distance_to(pts[i + 1]) * 0.35
+		hs[i] = clampf(hs[i], hs[i + 1] - lim, hs[i + 1] + lim)
+	_road_line(pts, hs)
+	var out := PackedFloat32Array()
+	for i in idx:
+		out.append(hs[i])
+	return out
+
+
+## 2026-12-02 地形重构：路面高度一律跟着地面走（_road_follow）。以前草台段按 40 米一个点取层高、出了台地是跨云海的引桥、区域里按固定高度线性升到巢穴的高台
 func _build_roads() -> void:
 	var styles := [0, 4, 3, 1, 2]
 	for ri in range(1, 5):
 		var d: Vector2 = Data.REGIONS[ri]["dir"]
 		var side := Vector2(-d.y, d.x)
-		var pts := PackedVector2Array([Vector2.ZERO])
-		var hs := PackedFloat32Array([_ph[0]])
-		# 草台段：每 40 米一个路点，高度取那里的层高；两个路点之间跨了石崖，这一段就是石阶
+		# 出生广场 → 草台 → 地峡 → 区域入口
+		var ctrl := PackedVector2Array([Vector2.ZERO])
+		var rim := 0
 		var s := 40.0
-		while s < 470.0:
-			var p := d * s + side * sin(s * 0.021 + float(ri)) * 7.0
-			if p.length() > 402.0 + _hills.get_noise_2d(p.x, p.y) * 42.0 + _mid.get_noise_2d(p.x, p.y) * 10.0 - 12.0:
-				break
-			pts.append(p)
-			hs.append(_meadow_h(p))
+		while s < ENTRY_S - 20.0:
+			ctrl.append(d * s + side * sin(s * 0.021 + float(ri)) * 7.0)
+			if s < RING_IN - 40.0:
+				rim = ctrl.size() - 1
 			s += 40.0
-		var rim := pts.size() - 1
-		_gates.append([pts[1], atan2(d.x, d.y), hs[1], 0])
-		_gates.append([pts[rim], atan2(d.x, d.y), hs[rim], 0])
-		# 引桥：从台地边跨过云海到区域入口
-		var rim_s := pts[rim].length()
-		pts.append(d * ((rim_s + ENTRY_S) * 0.5) + side * (9.0 if ri % 2 == 0 else -9.0))
-		hs.append((hs[rim] + ENTRY_H[ri]) * 0.5)
-		pts.append(d * ENTRY_S)
-		hs.append(ENTRY_H[ri])
-		_gates.append([d * ENTRY_S, atan2(d.x, d.y), ENTRY_H[ri], styles[ri]])
+		ctrl.append(d * ENTRY_S)
+		var hc := _road_follow(ctrl, _ph[0], NAN)
+		var he := hc[hc.size() - 1]
+		_gates.append([ctrl[1], atan2(d.x, d.y), hc[1], 0])
+		_gates.append([ctrl[rim], atan2(d.x, d.y), hc[rim], 0])
+		_gates.append([d * ENTRY_S, atan2(d.x, d.y), he, styles[ri]])
 		# 区域主路：一路通到巢穴的台子边上
 		var lair := _poi_of(ri, "boss")
 		var end_s := (_pois[lair]["pos"] as Vector2).length() - (_ar[lair] - 5.0)
-		var fork := 0
+		var ctrl2 := PackedVector2Array([d * ENTRY_S])
 		for j in range(1, 7):
 			var u := float(j) / 6.0
 			var off := sin(u * TAU + float(ri)) * 10.0 * (1.0 - u)
-			pts.append(d * lerpf(ENTRY_S, end_s, u) + side * off)
-			hs.append(lerpf(ENTRY_H[ri], _ah[lair], u))
-			if j == 2:
-				fork = pts.size() - 1
-		_gates.append([pts[pts.size() - 1] - d * 6.0, atan2(d.x, d.y), _ah[lair], 5 if ri == 4 else styles[ri]])
-		_road_line(pts, hs)
+			ctrl2.append(d * lerpf(ENTRY_S, end_s, u) + side * off)
+		var hc2 := _road_follow(ctrl2, he, _ah[lair])
+		_gates.append([ctrl2[ctrl2.size() - 1] - d * 6.0, atan2(d.x, d.y), _ah[lair], 5 if ri == 4 else styles[ri]])
 		# 岔路：从主路上分出去，通到传送阵的台子边
 		var ex := _poi_of(ri, "extract")
 		var ep: Vector2 = _pois[ex]["pos"]
-		var from := pts[fork]
+		var from := ctrl2[2]
 		var to := ep + (from - ep).normalized() * (_ar[ex] - 5.0)
 		var bend := (from + to) * 0.5 + d * 12.0
-		_road_line(PackedVector2Array([from, bend, to]), PackedFloat32Array([hs[fork], (hs[fork] + _ah[ex]) * 0.5, _ah[ex]]))
+		_road_follow(PackedVector2Array([from, bend, to]), hc2[2], _ah[ex])
 		_gates.append([to + (from - ep).normalized() * 6.0, atan2((to - from).x, (to - from).y), _ah[ex], styles[ri]])
 	# 宗门石阶：从巢穴的场子通到后面的高台上
 	for sp: Array in SECT_PADS:
@@ -2057,32 +2203,20 @@ func _build_roads() -> void:
 		var d0 := SECT_STAIR.x
 		_road_seg(bp + o * d0, bp + o * (d0 + SECT_STAIR.y), _ah[li], _ah[li] + float(sp[3]))
 		_gates.append([bp + o * (d0 - 2.0), atan2(o.x, o.y), _ah[li], 6 if int(sp[0]) == 1 else 7])
-	# 草原里：出生广场 → 东南角的港湾（沿途过石崖的地方是石阶）
+	# 草原里：出生广场 → 东南角的港湾
 	var hd := HARBOR.normalized()
 	var hp := PackedVector2Array([Vector2.ZERO])
-	var hh := PackedFloat32Array([_ph[0]])
 	var hs0 := 40.0
 	while hs0 < HARBOR.length() + 12.0:
-		var q := hd * hs0
-		hp.append(q)
-		hh.append(maxf(_meadow_h(q), 2.0))
+		hp.append(hd * hs0)
 		hs0 += 30.0
-	_road_line(hp, hh)
+	_road_follow(hp, _ph[0], NAN)
 	# 草原里：出生广场 → 本区的巢穴、传送阵
 	for kind: String in ["boss", "extract"]:
 		var k := _poi_of(0, kind)
 		var tp: Vector2 = _pois[k]["pos"]
 		var to2 := tp - tp.normalized() * (_ar[k] - 5.0)
-		var pts2 := PackedVector2Array([Vector2.ZERO])
-		var hs2 := PackedFloat32Array([_ph[0]])
-		var n := int(to2.length() / 40.0)
-		for j in range(1, n):
-			var p2 := to2 * (float(j) / float(n))
-			pts2.append(p2)
-			hs2.append(_meadow_h(p2))
-		pts2.append(to2)
-		hs2.append(_ah[k])
-		_road_line(pts2, hs2)
+		_road_follow(PackedVector2Array([Vector2.ZERO, to2]), _ph[0], _ah[k])
 		_gates.append([to2 - tp.normalized() * 6.0, atan2(tp.x, tp.y), _ah[k], 0])
 
 
@@ -2214,8 +2348,9 @@ func _cloud_color(ri: int, y: float, hsh: float, _st: float) -> Color:
 const LIQUID_EM: Array[float] = [0.04, 0.06, 0.8, 0.4, 0.16]
 
 
-## 地表顶面的颜色。kind = 路 / 田（池）/ 田埂（池沿）/ 积水；hi = 比四邻最多高出多少（崖边的格子露岩）
-func _top_color(ri: int, kind: int, x0: float, z0: float, y: float, hi: float, hsh: float, st: float) -> Color:
+## 地表顶面的颜色。kind = 路 / 田（池）/ 田埂（池沿）/ 积水；hi = 比四邻最多高出多少（崖边的格子露岩）；
+## sl = 坡度（左右 / 前后两格的高差取大的，单位米 / 4 米；2026-12-02 加：一级级的缓坡上露土、陡坡露石，平地才是整片的草）
+func _top_color(ri: int, kind: int, x0: float, z0: float, y: float, hi: float, hsh: float, st: float, sl := 0.0) -> Color:
 	var j := 0.88 + 0.24 * hsh
 	if ri == 2 or ri == 4:
 		j = 0.93 + 0.14 * hsh      # 暗的区域每格的明暗少抖一点：底色深，抖多了就是一地的棋盘格
@@ -2248,13 +2383,16 @@ func _top_color(ri: int, kind: int, x0: float, z0: float, y: float, hi: float, h
 	var soft := clampf(pn + (hsh - 0.5) * 0.14, 0.0, 1.0)      # 抖得少的一份：成片的地表拿它分界，交界处是渐变，不是一格一个色
 	match ri:
 		0:
-			# 海边台地：黄绿的草，崖边露出灰石
+			# 海边台地：黄绿的草，崖边露出灰石；台缘的缓坡上草皮薄，透出橙黄的土
 			if hi >= 5.0 and hsh < 0.45:
 				return Color(0.68, 0.66, 0.66) * j
-			return Color(0.44, 0.61, 0.27).lerp(Color(0.58, 0.70, 0.31), patch) * j
+			var g0 := Color(0.44, 0.61, 0.27).lerp(Color(0.58, 0.70, 0.31), patch)
+			if sl >= 2.0:
+				g0 = g0.lerp(Color(0.80, 0.55, 0.28), 0.28 + 0.3 * smoothstep(0.55, 0.9, hsh))
+			return g0 * j
 		1:
 			# 秋色的草地：橄榄绿里掺金黄，一片片落叶的橙红
-			if hi >= 5.0 and hsh < 0.4:
+			if (hi >= 5.0 and hsh < 0.4) or (sl >= 3.0 and hsh < 0.7):
 				return Color(0.60, 0.58, 0.58) * j
 			if patch > 0.74 and hsh > 0.45:
 				return Color(0.86, 0.46, 0.14) * j
@@ -2262,13 +2400,13 @@ func _top_color(ri: int, kind: int, x0: float, z0: float, y: float, hi: float, h
 		2:
 			# 赤红的地表，成片地露出灰紫的岩面（两种地之间有一圈半红半灰的过渡）；方山顶上是长着红苔的石板，崖边露岩
 			var grey2 := Color(0.40, 0.36, 0.41)
-			if y >= 40.0:
+			if _mesa_k(x0, z0, _hills.get_noise_2d(x0, z0)) > 0.85:      # 岩台顶（2026-12-02 起按岩台的范围认；以前是按 40 米以上认方山顶）
 				return grey2.lerp(Color(0.50, 0.13, 0.14), patch * 0.55) * j
 			if hi >= 5.0 and hsh < 0.5:
 				return grey2 * j
 			return Color(0.45, 0.11, 0.14).lerp(Color(0.60, 0.17, 0.16), patch).lerp(grey2, smoothstep(0.30, 0.10, soft)) * j
 		3:
-			if hi >= 5.0 and hsh < 0.5:
+			if (hi >= 5.0 and hsh < 0.5) or (sl >= 3.0 and hsh < 0.6):
 				return Color(0.70, 0.70, 0.71) * j
 			return Color(0.24, 0.50, 0.22).lerp(Color(0.38, 0.60, 0.26), patch) * j
 		_:
@@ -2431,7 +2569,7 @@ func _props(key: Vector2i, lod: int, a: Array, dug: Dictionary) -> void:
 						_rock(a, p, s, ri, r2)
 			1:
 				# 金枫石台：满山的枫树（金 / 橙 / 红），树下落叶，零星的亭子、灵石、枫叶旗
-				if p.y <= 3.0:
+				if p.y <= 1.0:      # 溪边（2026-12-02 第二轮：整片地都只有两到八米高，按高度认溪边要压到一米）
 					if roll < 0.05:
 						_water_wheel(a, p, yaw)
 					elif roll < 0.3 and near:
@@ -2645,18 +2783,30 @@ func _structures(key: Vector2i, a: Array, dug: Dictionary) -> void:
 				if rs > 16.0:
 					_hall(a, Vector3(c2.x, gy, c2.y), 4.6, 4.6, 3.0, float(e[1]) * TAU, 0, 2)
 				_blossom(a, Vector3(c2.x + rs * 0.4, gy, c2.y - rs * 0.3), 1.3, rng, 0)
-	# 残垒：每座方山顶上一圈断墙、一座主楼、几面破旗
+	# 残垒：方山顶上一圈断墙、一座主楼、几面破旗（2026-12-02 方山改成区域噪声过阈值的成片台地：特征点落在台顶上才盖，断墙的圈按台顶的大小收）
 	for e: Array in _feats_in(key, 150.0, 21):
 		var c2: Vector2 = e[0]
 		if float(e[1]) <= 0.3 or _region(c2.x, c2.y, 0.5) != 2:
 			continue
 		var gy := _gy(c2.x, c2.y)
-		if gy < 34.0:
+		if gy < 4.0 or _mesa_k(c2.x, c2.y, _hills.get_noise_2d(c2.x, c2.y)) < 0.99:
 			continue
-		var rr := 30.0 + float(e[2]) * 38.0
-		var c := Vector3(c2.x, gy, c2.y)
 		if _road(c2.x, c2.y).y < ROAD_CLEAR:
 			continue      # 主路从这座方山上穿过去：不盖
+		var rr := 30.0 + float(e[2]) * 38.0
+		while rr > 16.0:
+			var fits := true
+			for k in 8:
+				var q := c2 + Vector2.from_angle(float(k) * TAU / 8.0) * rr * 0.62
+				if absf(_gy(q.x, q.y) - gy) > 1.5:
+					fits = false
+					break
+			if fits:
+				break
+			rr -= 6.0
+		if rr <= 16.0:
+			continue
+		var c := Vector3(c2.x, gy, c2.y)
 		if not _road_crosses(c2, rr * 0.5):
 			_ring_wall(a, c, rr * 0.5, 6.0, 3, true, rng, 0.0)
 		_hall(a, c + Vector3(rr * 0.12, 0.0, -rr * 0.1), 8.0, 8.0, 4.4, float(e[1]) * TAU, 3, 3 if rr > 48.0 else 2)
@@ -2681,23 +2831,16 @@ func _structures(key: Vector2i, a: Array, dug: Dictionary) -> void:
 			var qy := _gy(q.x, q.y)
 			if qy > 20.0 and not dug.has(Vector2i(int(floorf(q.x / CELL)), int(floorf(q.y / CELL)))):
 				_karst_pine(a, Vector3(q.x, qy, q.y), rng.randf_range(0.9, 1.5), rng)
-	# 石林里的大山：山顶一座白垣殿
-	for e: Array in _feats_in(key, 340.0, 51):
-		var c2: Vector2 = e[0]
-		if float(e[1]) <= 0.45 or _region(c2.x, c2.y, 0.5) != 3:
-			continue
-		var gy := _gy(c2.x, c2.y)
-		if gy >= 80.0:
-			_hall(a, Vector3(c2.x, gy, c2.y), 10.0, 8.0, 4.4, float(e[2]) * TAU, 7, 3)
-	# 坠魔谷：大块的碎台上是废殿、残拱、符文石柱；相邻的碎台之间架着窄桥
+	# （石林里的大山和山顶的白垣殿：2026-12-02 第二轮外圈压平时去掉了）
+	# 坠魔谷：高台上是废殿、残拱、符文石柱；隔着深渊的两座高台之间架着窄桥（2026-12-02：高台少了、四周是碎台地，只在桥下是谷的时候架）
 	for e: Array in _feats_in(key, 124.0, 61):
 		var c2: Vector2 = e[0]
-		if float(e[1]) <= 0.22 or _region(c2.x, c2.y, 0.5) != 4:
+		if float(e[1]) <= 0.45 or _region(c2.x, c2.y, 0.5) != 4:
 			continue
 		var gy := _gy(c2.x, c2.y)
-		if gy < 10.0:
+		if gy < 6.0:
 			continue
-		var rr := 22.0 + float(e[2]) * 34.0
+		var rr := 24.0 + float(e[2]) * 30.0
 		var c := Vector3(c2.x, gy, c2.y)
 		var yw := float(e[1]) * TAU
 		var dk: Color = (STYLES[5][0] as Color) * 1.12
@@ -2718,16 +2861,17 @@ func _structures(key: Vector2i, a: Array, dug: Dictionary) -> void:
 		for nb: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
 			var o := _feat_at(int(e[3]) + nb.x, int(e[4]) + nb.y, 124.0, 61)
 			var oc: Vector2 = o[0]
-			if float(o[1]) <= 0.22 or _region(oc.x, oc.y, 0.5) != 4:
+			if float(o[1]) <= 0.45 or _region(oc.x, oc.y, 0.5) != 4:
 				continue
 			var oy := _gy(oc.x, oc.y)
-			if oy < 10.0:
+			if oy < 18.0:
 				continue
-			var orr := 22.0 + float(o[2]) * 34.0
+			var orr := 24.0 + float(o[2]) * 30.0
 			var dir := (oc - c2).normalized()
 			var e0 := c2 + dir * (rr * 0.8)
 			var e1 := oc - dir * (orr * 0.8)
-			if e0.distance_to(e1) > 4.0 and e0.distance_to(e1) < 110.0 and _gy(e0.x, e0.y) > 5.0 and _gy(e1.x, e1.y) > 5.0:
+			var mid := (e0 + e1) * 0.5
+			if e0.distance_to(e1) > 4.0 and e0.distance_to(e1) < 110.0 and _gy(e0.x, e0.y) > 5.0 and _gy(e1.x, e1.y) > 5.0 					and _gy(mid.x, mid.y) < minf(_gy(e0.x, e0.y), _gy(e1.x, e1.y)) - 10.0:
 				_bridge(a, Vector3(e0.x, _gy(e0.x, e0.y) + 0.2, e0.y), Vector3(e1.x, _gy(e1.x, e1.y) + 0.2, e1.y), Color(0.3, 0.26, 0.38), Color(0.2, 0.17, 0.27))
 
 

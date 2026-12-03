@@ -300,6 +300,23 @@ const AI_NAMES := ["散修·韩立", "黄枫谷·陈巧倩", "灵兽山·钟吾"
 
 
 ## 五个区域在 (x, z) 处的权重（和为 1）
+## 2026-12-02 地形重构：四个扇区的分界在地形里是弯的（block_world.gd 的 _sector 用扭过的坐标分），这里用同一张扭曲场，
+## 区域名 / 天色 / 刷什么怪才和脚下的地貌对得上。参数必须和 block_world.gd 的 _warp、REG_WARP 一致
+const REG_WARP := 130.0
+static var _rw: FastNoiseLite = null
+
+
+static func region_warp(x: float, z: float) -> Vector2:
+	if _rw == null:
+		var n := FastNoiseLite.new()
+		n.seed = 6113
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		n.frequency = 1.0 / 420.0
+		n.fractal_octaves = 2
+		_rw = n
+	return Vector2(_rw.get_noise_2d(x, z), _rw.get_noise_2d(z + 517.0, x - 311.0)) * REG_WARP
+
+
 static func region_weights(x: float, z: float) -> PackedFloat32Array:
 	var w := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0])
 	x = wrapf(x, -HALF, HALF)
@@ -309,8 +326,12 @@ static func region_weights(x: float, z: float) -> PackedFloat32Array:
 	var outer := smoothstep(R0 - BLEND, R0 + BLEND, r) * (1.0 - smoothstep(PLAY_R + 10.0, PLAY_R + COAST + 60.0, r))
 	if outer <= 0.0:
 		return w
-	var dx := x / maxf(r, 1.0)
-	var dz := z / maxf(r, 1.0)
+	var wp := region_warp(x, z)
+	var px := x + wp.x
+	var pz := z + wp.y
+	var pr := sqrt(px * px + pz * pz)
+	var dx := px / maxf(pr, 1.0)
+	var dz := pz / maxf(pr, 1.0)
 	var s := [smoothstep(0.55, 0.85, -dz), smoothstep(0.55, 0.85, dx), smoothstep(0.55, 0.85, dz), smoothstep(0.55, 0.85, -dx)]
 	var sum := 1e-4
 	for v: float in s:

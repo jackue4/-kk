@@ -33,6 +33,10 @@ const T_HOLD := 1.3
 const INK := Color(0.035, 0.03, 0.04)  # 墨晕 / 字身厚度压暗用的墨色
 const T_OUT := 0.45
 const STACK := 0.35
+## 2026-12-03 灵阶批 B 报的：冲刺类技能冲出去好几米，招名留在出招点、镜头追上来贴着它 → 糊半屏。
+## 离镜头 NEAR_HIDE 米以内完全隐去、NEAR_FULL 米以外照常（中间渐变）；招名还能跟着出招的人走（pop 的 follow）
+const NEAR_HIDE := 2.2
+const NEAR_FULL := 4.5
 
 static var _font: Font
 static var _shaders: Array[Shader] = []  # [字身 / 字面, 外发光]：题字 shader 关掉深度测试的版本
@@ -58,10 +62,12 @@ var _size := Vector2.ONE                  # 面片尺寸（米）
 var _done := 0
 var _landed := false
 var _scattered := false
+var _follow: WeakRef = null              # 跟着谁走（pop 的 follow；null = 钉在原地）
+var _foff := Vector3.ZERO
 
 
 ## 在 anchor 处立起 3D 战斗字 text（不含空格），col 为主色，size_k 整体放大（"斩"这类单字用大一号）
-static func pop(text: String, anchor: Vector3, col: Color, size_k := 1.0) -> Node3D:
+static func pop(text: String, anchor: Vector3, col: Color, size_k := 1.0, follow: Node3D = null) -> Node3D:
 	text = text.replace(" ", "")
 	if text.is_empty() or Vfx.root == null:
 		return null
@@ -74,6 +80,8 @@ static func pop(text: String, anchor: Vector3, col: Color, size_k := 1.0) -> Nod
 			var wn := CHAR_H * size_k * (1.0 + STEP.x * (text.length() - 1))
 			var shift := (float(_current._size.x) + wn) * 0.42
 			var old: Node3D = _current
+			if old._follow != null:
+				old._foff -= right * shift      # 跟人走的字：直接挪相对量（补间会被每帧的跟随盖掉）
 			old.create_tween().tween_property(old, "global_position", old.global_position - right * shift, 0.12) \
 					.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 			anchor = old.global_position + right * shift + Vector3.DOWN * 0.3
@@ -85,6 +93,9 @@ static func pop(text: String, anchor: Vector3, col: Color, size_k := 1.0) -> Nod
 	w._sc = size_k
 	Vfx.root.add_child(w)
 	w._setup(text.left(4), anchor, col)
+	if follow != null and is_instance_valid(follow):
+		w._follow = weakref(follow)
+		w._foff = w.global_position - follow.global_position
 	_current = w
 	return w
 
@@ -289,6 +300,14 @@ func _process(delta: float) -> void:
 	var dt := minf(delta / maxf(Engine.time_scale, 0.01), 0.05)
 	_t += dt
 	var out := clampf((_t - T_HOLD) / T_OUT, 0.0, 1.0)
+	if _follow != null:
+		var f := _follow.get_ref() as Node3D
+		if f != null and f.is_inside_tree():
+			global_position = f.global_position + _foff
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		var dd := cam.global_position.distance_to(global_position)
+		out = maxf(out, 1.0 - clampf((dd - NEAR_HIDE) / (NEAR_FULL - NEAR_HIDE), 0.0, 1.0))
 	for m in _mats:
 		m.set_shader_parameter("t", _t)
 		m.set_shader_parameter("fade", out)

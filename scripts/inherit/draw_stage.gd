@@ -32,6 +32,7 @@ signal built_done                         # 搭完了（分步搭的，见 _buil
 
 const Defs := preload("res://scripts/inherit/inherit_defs.gd")
 const Card := preload("res://scripts/inherit/inherit_card.gd")
+const Card3D := preload("res://scripts/inherit/card3d.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const HeroSkin := preload("res://scripts/hero_skin.gd")
@@ -105,6 +106,8 @@ class Slot extends Node3D:
 	var face: Control
 	var spinner: Node3D
 	var fq: MeshInstance3D        # 正面那张面片（卡面）
+	var edge_n: MeshInstance3D    # 老的「卡厚度」方块：立体卡换上来以后要藏掉（它的正面和立体卡的卡身在同一个平面上，抢深度会一条条地闪）
+	var c3: Node3D                # 2026-12-02 立体卡（card3d.gd）：翻到正面揭晓那一下顶替 fq（转着变形态的那一段还是 fq：要错位 / 色散 / 一格格换图）
 	var bq: MeshInstance3D        # 卡背
 	var bq2: MeshInstance3D       # 正面那一侧的第二张卡背：收速 / 吊胃口时两面都是卡背（各一阶的颜色），翻面揭晓时才换回卡面
 	var mf: ShaderMaterial
@@ -183,6 +186,7 @@ class Slot extends Node3D:
 
 var shell
 var lite := false
+var card3d := true                # 揭晓后的卡用立体卡（带 --card2d 启动 = 老的平面卡，对照用）
 var speed := 1.0                  # 演出的时间倍率（点一下快进 = 3）
 var placed_n := 0
 var charge_k := 0.0               # 启灵蓄力 0..1：供品卷进光柱、主角浮起来、水纹乱
@@ -293,6 +297,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_priority = -10            # 比页先走：页拿到的卡的屏幕位置就是这一帧的
 	_rng.randomize()
+	card3d = not OS.get_cmdline_user_args().has("--card2d")
 
 
 func _ready() -> void:
@@ -599,6 +604,22 @@ func _prime() -> void:
 	pf.position = (CELL - pf.size) * 0.5
 	pf.call("set_card", _rand_id(4), false)
 	_atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if card3d:
+		# 立体卡的几个着色器也在这儿先画一小块（不然第一次揭晓那一下才现编，量到过一帧 200 毫秒）
+		var pc: Node3D = Card3D.new()
+		box.add_child(pc)
+		pc.call("setup", lite, true)
+		pc.call("set_card", _rand_id(4), false)
+		pc.call("set_state", true, 2, true, 3, false)
+		pc.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)).scaled(Vector3(0.05, 0.05, 0.05)), Vector3(0.6, 2.2, 2.0))
+		pc.set("alpha", 0.9)          # 半透明：只画灵丹的软边那一遍……
+		pc.call("tick", 0.016, _cam.global_position)
+		var pc2: Node3D = Card3D.new()      # ……不透明的那一遍另起一张
+		box.add_child(pc2)
+		pc2.call("setup", lite, true)
+		pc2.call("set_card", _rand_id(4), false)
+		pc2.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)).scaled(Vector3(0.05, 0.05, 0.05)), Vector3(0.9, 2.2, 2.0))
+		pc2.call("tick", 0.016, _cam.global_position)
 	# （直接连到它们自己的 queue_free：页先关掉时这两样已经没了，连接跟着没，不会报「闭包抓着的东西已释放」）
 	var tm := get_tree().create_timer(1.5, true, false, true)
 	tm.timeout.connect(box.queue_free)
@@ -1404,6 +1425,13 @@ func begin(res: Array) -> void:
 		s.mf.set_shader_parameter("seed", _rng.randf())
 		s.fq = _fx_quad(s.mf, s.spinner)
 		s.fq.transform = Transform3D(Basis.from_scale(Vector3(CARD_W * 1.5, CARD_H * 4.0 / 3.0, 1.0)), Vector3(0.0, 0.0, 0.022))
+		if card3d:
+			# 立体卡：平躺的卡（正面 +Y、卡顶 −Z）立起来朝 +Z，先藏着，flip() / finish() 时换上
+			s.c3 = Card3D.new()
+			s.spinner.add_child(s.c3)
+			s.c3.call("setup", lite, n > 1)
+			s.c3.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)).scaled(Vector3(CARD_W, CARD_W, CARD_W)), Vector3(0.0, 0.0, 0.02))
+			s.c3.visible = false
 		# 卡背（背面一张；正面那一侧还有一张，收速时才露）
 		s.mb = _back_mat()
 		s.bq = _fx_quad(s.mb, s.spinner)
@@ -1421,6 +1449,7 @@ func begin(res: Array) -> void:
 		edge.material_override = s.me
 		edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		s.spinner.add_child(edge)
+		s.edge_n = edge
 		s.mh = _fx_mat(0, -2)
 		s.halo = _fx_quad(s.mh, s)
 		s.mp = _fx_mat(1, -3)
@@ -1571,6 +1600,9 @@ func _set_form(s: Slot, id: String, final: bool) -> void:
 			aw0 = 4
 		face.call("set_state", false, aw0, false, false, false)
 		s.form_tier = s.tier
+		if s.c3 != null:
+			s.c3.call("set_card", id, false)
+			s.c3.call("set_state", true, aw0, false, -1, false)
 	else:
 		face.set("boosted", false)
 		face.set("sealed", false)
@@ -1588,6 +1620,8 @@ func light_pip(j: int) -> void:
 	var s: Slot = _slots[j]
 	if str(s.res.get("outcome", "")) == "awaken":
 		s.face.call("set_state", false, int(s.res["aw"]), false, false, false)
+		if s.c3 != null:
+			s.c3.call("set_state", true, int(s.res["aw"]), false, -1, false)
 		_atlas_hot = maxf(_atlas_hot, 0.5)
 
 
@@ -1666,7 +1700,13 @@ func flip(j: int, dur := 0.5) -> void:
 	if j < 0 or j >= _slots.size():
 		return
 	var s: Slot = _slots[j]
-	s.fq.visible = true
+	s.fq.visible = s.c3 == null
+	if s.c3 != null:
+		# 这时正面背对着镜头：换成立体卡（先是平的），翻过来那一下弹成立体（_tick_slot 的 flip 段）
+		s.c3.visible = true
+		s.edge_n.visible = false      # 厚度由立体卡自己的侧边管
+		s.c3.call("pop_in")
+		s.c3.set("pop", 0.0)
 	s.bq2.visible = false
 	s.mode = "flip"
 	s.t = 0.0
@@ -1745,7 +1785,11 @@ func finish() -> void:
 		_set_form(s, "", true)
 		_set_side(s, 0, s.tier)
 		s.col = _tier_col(s.tier)
-		s.fq.visible = true
+		s.fq.visible = s.c3 == null
+		if s.c3 != null:
+			s.c3.visible = true
+			s.edge_n.visible = false
+			s.c3.set("pop", 1.0)
 		s.bq2.visible = false
 		s.segs.clear()
 		s.lock_req = false
@@ -2110,6 +2154,8 @@ func _tick_slot(s: Slot, dt: float) -> void:
 			s.roll = 0.0
 			if not s.mid_done and e3 >= 0.5:
 				s.mid_done = true
+				if s.c3 != null:
+					s.c3.set("pop", 1.0)      # 正面转出来了：灵丹从卡框里弹出来
 				flip_mid.emit(s.j)
 			if u3 >= 1.0:
 				s.yaw = 0.0
@@ -2176,6 +2222,11 @@ func _tick_slot(s: Slot, dt: float) -> void:
 		m.set_shader_parameter("t", _T)
 	s.mf.set_shader_parameter("glitch", s.glitch)
 	s.mf.set_shader_parameter("seal", s.seal)
+	if s.c3 != null and s.c3.visible:
+		s.c3.set("dim", s.dim * 0.7)
+		s.c3.set("hot", minf(s.flash * 2.2, 2.0))
+		s.c3.set("light", (s.tilt2 * 2.5).clamp(Vector2(-1, -1), Vector2(1, 1)))      # 手指拖着歪卡时主灯跟着走
+		s.c3.call("tick", dt, cam_p)
 	s.mf.set_shader_parameter("seed", floorf(_T * 24.0) * 0.137 + float(s.j))
 	# 晕（跟着镜头摆正、垫在卡后面一点）和卡背后往上涌的一团光（绕竖轴朝着镜头）
 	var gp := s.global_position

@@ -322,6 +322,8 @@ func _draw() -> void:
 			var r: Variant = mgr.net.remotes[id]
 			if not is_instance_valid(r) or not r.is_alive():
 				continue
+			if r.has_method("stealthed") and bool(r.call("stealthed")):
+				continue      # 2026-12-02 凡阶 3C：隐身中的敌方真人（第 18 位，4.5 米外）不画
 			var a: Array = at.call(r.global_position)
 			if r.mate:
 				_mate(a[0])

@@ -399,7 +399,7 @@ func _init_pal() -> void:
 		_pal.append(r)
 
 
-func _top_color(ri: int, kind: int, x0: float, z0: float, y: float, hi: float, hsh: float, _st: float) -> Color:
+func _top_color(ri: int, kind: int, x0: float, z0: float, y: float, hi: float, hsh: float, _st: float, _sl := 0.0) -> Color:      # _sl：2026-12-02 大世界加的坡度参数，新图不用
 	var j := 0.9 + 0.2 * hsh
 	if ri == 2 or ri == 4:
 		j = 0.94 + 0.12 * hsh

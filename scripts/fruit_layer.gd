@@ -22,6 +22,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const AwakenCineS := preload("res://scripts/awaken_cine.gd")
 const InheritCine := preload("res://scripts/inherit/inherit_cine.gd")      # 三期 §一（工作者 P）：传承登场演出（通用）
 const DEFAULT_KIT := "res://scripts/heroes/kit_dragon.gd"
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：传承炼气三层开放、品阶跟境界、新号化龙试用一次
 
 var player                  # Player
 var hero_kit: Node = null   # 传承期间保存的英雄 kit（仍挂在 player 下、仍每帧 tick）
@@ -77,6 +78,32 @@ func equipped_id(fresh := false) -> String:
 ## 果键露不露：英雄档、有能用的本命传承
 func has_equip() -> bool:
 	return enabled and player != null and str(player.hero_id) != "" and equipped_id() != ""
+
+
+## 2026-12-02 按等级开放（unlocks.gd）：「果」键怎么露 —— 0 不露 / 1 能用 / 2 露着但锁着（本命品阶高过境界：点了说几层开放）。
+## 开放上古传承（炼气三层）之前：新号的本命化龙可以试用一次（钩子），用掉就不露
+func btn_mode() -> int:
+	if not has_equip():
+		return 0
+	var id := equipped_id()
+	if Unl.has("inherit"):
+		return 1 if Unl.tier_open(Defs.tier_of(id)) else 2
+	return 1 if Unl.trial_ready(id) else 0
+
+
+## 现在吃不了的原因（"" = 等级上没拦着）
+func lv_block() -> String:
+	var id := equipped_id()
+	if id == "":
+		return ""
+	if Unl.has("inherit"):
+		var t := Defs.tier_of(id)
+		return "" if Unl.tier_open(t) else "%s传承 · %s" % [Defs.tier_name(t), Unl.tier_lock_text(t)]
+	return "" if Unl.trial_ready(id) else "上古传承 · %s" % Unl.lock_text("inherit")
+
+
+## 试用中（这一回是新号的化龙试用）
+var trial_on := false
 
 
 # ---------- 份数（§十四：只是存货，化龙不花；留着给老调用方）----------
@@ -253,6 +280,8 @@ func can_eat() -> bool:
 		return false
 	if equipped_id() == "":
 		return false      # §十四：要有能用的本命传承
+	if lv_block() != "":
+		return false      # 2026-12-02 按等级开放
 	var st: int = player.st
 	if st == Player.St.DIVE:
 		return false
@@ -298,6 +327,8 @@ func eat() -> bool:
 	if not can_eat():
 		if enabled and not active and player != null and str(player.hero_id) != "" and equipped_id() == "":
 			empty_presses += 1
+		elif enabled and not active and player != null and str(player.hero_id) != "" and lv_block() != "":
+			_lv_pop(lv_block())
 		return false
 	var id := equipped_id(true)
 	var d := Defs.get_def(id)
@@ -328,6 +359,11 @@ func eat() -> bool:
 	k.set("_fin_pending", false)
 	player.kit = k
 	player.air._layer_moves = d.get("moves", {})
+	trial_on = not Unl.has("inherit")
+	if trial_on:
+		Unl.use_trial()      # 2026-12-02 新号的化龙试用：这一回用掉（之后「果」键藏起来，炼气三层开放上古传承再回来）
+	else:
+		Unl.mark_used("inherit")
 	# §十四：本命传承化龙不花任何东西（能力已经绑定），只看冷却
 	active = true
 	full_dragon = false
@@ -383,6 +419,35 @@ func end(reason := "") -> void:
 		cd_t = _cd_full
 	if player != null and is_instance_valid(player):
 		player.melee.combat_event.emit("fruit_end", {"reason": reason, "pos": player.center(), "id": id0})
+		if trial_on:
+			trial_on = false
+			_lv_pop("试用结束 · %s开放上古传承" % Unl.lv_name(Unl.lv_of("inherit")), 2.4)
+
+
+## 头顶一行字（按到锁着的「果」/ 试用结束）。0.8 秒内只冒一次
+var _pop_t := -10.0
+func _lv_pop(text: String, life := 1.2) -> void:
+	var now := Time.get_ticks_msec() * 0.001
+	if now - _pop_t < 0.8 or player == null or Vfx.root == null or not is_instance_valid(Vfx.root):
+		return
+	_pop_t = now
+	Sfx.play("block", -12.0, 0.7)
+	var l := Label3D.new()
+	l.text = text
+	l.font = Vfx.font
+	l.font_size = 46
+	l.pixel_size = 0.0075
+	l.outline_size = 12
+	l.modulate = Color(1.0, 0.9, 0.62)
+	l.outline_modulate = Color(0.05, 0.05, 0.07, 0.9)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	Vfx.root.add_child(l)
+	l.global_position = player.center() + Vector3(0, 1.7, 0)
+	var t := l.create_tween()
+	t.tween_property(l, "global_position", l.global_position + Vector3(0, 0.9, 0), life)
+	t.parallel().tween_property(l, "modulate:a", 0.0, life * 0.5).set_delay(life * 0.5)
+	t.tween_callback(l.queue_free)
 
 
 ## 关卡复位 / 换场：传承中就收掉，冷却 / 虚弱清零（run_exp 不清：结算还要用）

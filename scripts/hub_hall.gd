@@ -32,6 +32,7 @@ signal gate_entered(i: int)
 const BlockWorld := preload("res://scripts/block_world.gd")
 const Data := preload("res://scripts/raid_data.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：坊市筑基二层开放（unlocks.gd）
 const Prog := preload("res://scripts/progression.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Tribulation := preload("res://scripts/tribulation.gd")
@@ -1549,6 +1550,9 @@ func use() -> void:
 		"store":
 			open_abode(0)
 		"shop":
+			if not Unl.has("shop"):
+				say("坊市 · %s" % Unl.lock_text("shop"), 2.2)
+				return
 			open_abode(1)
 		"med":
 			# 2026-11-20 数值框架：瓶颈 + 破境丹 + 灵石都齐了，阵台上的按钮是「渡劫突破」

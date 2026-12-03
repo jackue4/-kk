@@ -7,6 +7,7 @@ extends Node
 ## 故意不写 class_name。
 
 const FjDefs := preload("res://scripts/fajue/fj_defs.gd")
+const Unl := preload("res://scripts/unlocks.gd")
 const FjStore := preload("res://scripts/fajue/fj_store.gd")
 const FjCtx := preload("res://scripts/fajue/fj_ctx.gd")
 const FjCast := preload("res://scripts/fajue/fj_cast.gd")
@@ -83,7 +84,7 @@ func reload() -> void:
 
 
 func has_units() -> bool:
-	return not _off and not units.is_empty()
+	return not _off and not units.is_empty() and Unl.has("fajue")      # 2026-12-02 按等级开放：没开放时诀盘、诀键都不露
 
 
 ## 下一个出手单元里打头的那道法术（"" = 没有）
@@ -189,8 +190,9 @@ func _idle_aim() -> Vector3:
 # ------------------------------------------------------------------ 按键
 
 func press() -> void:
-	if not has_units() or not _can():
-		return
+	if not has_units() or not _can() or not Unl.has("fajue"):
+		return      # 2026-12-02 按等级开放：法诀筑基三层开放（unlocks.gd）
+	Unl.mark_used("fajue")
 	if cd > 0.0:
 		_buf = BUFFER
 		return

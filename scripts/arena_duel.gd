@@ -25,6 +25,7 @@ const AirFoe := preload("res://scripts/air_foe.gd")
 const CS := preload("res://scripts/combat_stats.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：擂台结丹二层开放（unlocks.gd）
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
 const Sfx := preload("res://scripts/sfx.gd")
 const Shatter := preload("res://scripts/voxel_shatter.gd")
@@ -215,6 +216,13 @@ func _tick_idle(dt: float) -> void:
 		return
 	_stand += dt
 	if _stand >= STAND_T:
+		if not Unl.has("arena"):
+			# 没开放：站上台只说一句（站着不动不再重复说；走下台再上来才再说）
+			if _rest == Vector3.INF:
+				hub.call("say", "擂台 · %s" % Unl.lock_text("arena"), 2.4)
+			_rest = player.global_position
+			_stand = 0.0
+			return
 		_queue_begin(s)
 
 

@@ -58,6 +58,19 @@ var _warp_off := Vector3.ZERO
 var cine_k := 0.0
 var cine_xf := Transform3D.IDENTITY
 var cine_fov := BASE_FOV
+## 2026-12-02 凡阶 3C 接口（.claude/skills/inherit-forge/references/framework.md 第十一节）：传承 kit 的软镜头请求。
+## target.kit 有 cam_req() 就每帧问一次（返回 Dictionary，只写要变的键），每个量各自按 rate 指数平滑过去 —— 不硬切；
+## kit 不写 / 返回 {} / 传承结束换回英雄 kit → 平滑回到原样。演出镜头 cine_k 照样盖在最上面。
+##   dist（距离倍数，1）· height（取景中心抬高，米）· side（横向偏移，米，+ = 往右）· fov（视野加，度）· roll（侧倾，弧度）
+##   pitch（只歪视角的俯仰，弧度，− = 往下看；不改 yaw / pitch 本身，飞行方向不受影响）· lag（0~1，取景中心慢跟）
+##   focus（Node3D：双人取景，取景中心往两人中点挪、按距离拉远、快出画时轻轻转过去）· follow（Node3D：取景中心换成它）· rate（过渡快慢，缺省 4）
+const REQ_ZERO := {"dist": 1.0, "height": 0.0, "side": 0.0, "fov": 0.0, "roll": 0.0, "pitch": 0.0, "lag": 0.0}
+var req := REQ_ZERO.duplicate()      # 平滑后正在生效的量（自检读它）
+var req_focus_k := 0.0               # 双人取景的权重（0~1）
+var req_follow_k := 0.0              # 取景中心交给 follow 节点的程度（0~1）
+var _rq_focus_p := Vector3.ZERO      # focus / follow 最后一次的位置（节点没了也能平滑退回来）
+var _rq_follow_p := Vector3.ZERO
+var _rq_piv := Vector3.INF           # lag 慢跟的取景中心
 ## 遁光砸地（见 Player._start_dive / _slam）：俯冲时取景中心竖直方向滞后跟随（最多 DIVE_LAG 米），光剑往画面下方坠；
 ## 砸地那一帧镜头立刻前推、收窄视野、往下一沉再弹回（_thump），配合全屏顿帧
 const DIVE_LAG := 2.6
@@ -370,9 +383,38 @@ func slam(power: float) -> void:
 	_thump_a = 0.45 * power
 
 
+## 2026-12-02 凡阶 3C：问传承 kit 要软镜头请求，各量平滑过去（见 REQ_ZERO 那段说明）
+func _req_tick(dt: float) -> void:
+	var rq: Dictionary = {}
+	var kt: Node = target.kit
+	if kt != null and is_instance_valid(kt) and kt.has_method("cam_req"):
+		var r: Variant = kt.call("cam_req")
+		if r is Dictionary:
+			rq = r
+	if rq.is_empty() and req_focus_k <= 0.0 and req_follow_k <= 0.0 and req == REQ_ZERO:
+		return      # 没人请求、也都回位了：什么都不算（结果和没有这个接口时一模一样）
+	var w := 1.0 - exp(-maxf(float(rq.get("rate", 4.0)), 0.1) * dt)
+	for key: String in REQ_ZERO.keys():
+		var tv := float(rq.get(key, REQ_ZERO[key]))
+		var v := lerpf(float(req[key]), tv, w)
+		req[key] = tv if absf(v - tv) < 0.0005 else v
+	var fn: Variant = rq.get("focus")
+	var fv := is_instance_valid(fn) and fn is Node3D and (fn as Node3D).is_inside_tree()      # 先判有效：kit 交来的节点可能已经释放（对它用 is 会报错，网页版整页崩）
+	if fv:
+		_rq_focus_p = _aim_of(fn as Node3D)
+	req_focus_k = move_toward(lerpf(req_focus_k, 1.0 if fv else 0.0, w), 1.0 if fv else 0.0, dt * 0.05)
+	var gn: Variant = rq.get("follow")
+	var gv := is_instance_valid(gn) and gn is Node3D and (gn as Node3D).is_inside_tree()
+	if gv:
+		var g := gn as Node3D
+		_rq_follow_p = (g.call("center") as Vector3) + Vector3(0.0, 0.25, 0.0) if g.has_method("center") else g.global_position + Vector3(0.0, 1.45, 0.0)
+	req_follow_k = move_toward(lerpf(req_follow_k, 1.0 if gv else 0.0, w), 1.0 if gv else 0.0, dt * 0.05)
+
+
 func _process(dt: float) -> void:
 	if target == null:
 		return
+	_req_tick(dt)
 	_k = lerpf(_k, _k_target, 1.0 - exp(-3.5 * dt))
 	var k := clampf(_k, 0.0, 1.5)
 	var locked := is_instance_valid(lock) and lock.is_inside_tree()
@@ -443,6 +485,21 @@ func _process(dt: float) -> void:
 		pivot.y = _py
 	else:
 		_py = pivot.y
+	# 2026-12-02 凡阶 3C：传承 kit 的软镜头请求 —— 取景中心那几项（follow 换中心、height 抬高、focus 双人取景）
+	var rq_dist := float(req["dist"])
+	if req_follow_k > 0.001:
+		pivot = pivot.lerp(_rq_follow_p, req_follow_k)
+	pivot.y += float(req["height"])
+	if req_focus_k > 0.001:
+		var fsep := _rq_focus_p - pivot
+		pivot += fsep.limit_length(12.0) * 0.5 * req_focus_k * (0.5 if locked and duel else 1.0)
+		rq_dist *= 1.0 + clampf(fsep.length() / 20.0, 0.0, 0.7) * req_focus_k
+		if not (locked and duel) and _mouse_idle > 0.6:
+			var fd := _rq_focus_p - target.global_position
+			fd.y = 0.0
+			if fd.length() > 1.0:
+				var fdiff := wrapf(atan2(-fd.x, -fd.z) - yaw, -PI, PI)
+				yaw += signf(fdiff) * maxf(absf(fdiff) - 0.7, 0.0) * (1.0 - exp(-2.0 * dt)) * req_focus_k
 	var opp: Node3D = null
 	if locked and duel:
 		opp = lock
@@ -483,6 +540,13 @@ func _process(dt: float) -> void:
 		pivot.y -= _thump_a * exp(-_thump * 9.0) * cos(_thump * 16.0)
 		if _thump > 0.6:
 			_thump = -1.0
+	# 2026-12-02 凡阶 3C：lag = 取景中心慢半拍跟（踏云看得出高度、倒流看得出在退）；跳变太大（换场 / 瞬移 25 米）直接跟上
+	var rq_lag := float(req["lag"])
+	if rq_lag > 0.005 and _rq_piv != Vector3.INF and _rq_piv.distance_to(pivot) < 25.0:
+		_rq_piv = _rq_piv.lerp(pivot, 1.0 - exp(-lerpf(30.0, 2.5, clampf(rq_lag, 0.0, 1.0)) * dt))
+		pivot = _rq_piv
+	else:
+		_rq_piv = pivot
 	pivot += _warp_off
 	_warp_since = false
 	if locked and duel and legacy_duel:
@@ -513,23 +577,26 @@ func _process(dt: float) -> void:
 	var be := _boost_u * _boost_u * (3.0 - 2.0 * _boost_u)
 	var pull := be * (BOOST_PULL_F * _boost_dir.y + BOOST_PULL_S * absf(_boost_dir.x))
 	var b := view_basis()      # 触屏转动还没播完的部分退回去（没有触屏转动时就是 look_basis）
+	var rq_pitch := float(req["pitch"])
+	if absf(rq_pitch) > 0.0005:
+		b = b * Basis(Vector3.RIGHT, rq_pitch)      # 2026-12-02 凡阶 3C：只歪视角（− = 往下看，机位绕到上方），yaw / pitch 本身不动
 	# 遁光变焦：在算好的视野上再放宽 vdeg 度，镜头距离按 tan(视野 / 2) 的比例收回来（主体大小不变）
-	var fov_now := clampf(_fov + _punch + BOOST_FOV * be * minf(_boost_dir.length(), 1.0), 30.0, 122.0)
+	var fov_now := clampf(_fov + _punch + BOOST_FOV * be * minf(_boost_dir.length(), 1.0) + float(req["fov"]), 30.0, 122.0)
 	var vdist := 1.0
 	var vdeg := clampf(_vz + _vk, 0.0, 1.2) * (14.0 + 24.0 * _fx)
 	if vdeg > 0.05 and fov_now < VZ_FOV_MAX:
 		var f1 := minf(fov_now + vdeg, VZ_FOV_MAX)
 		vdist = tan(deg_to_rad(fov_now) * 0.5) / tan(deg_to_rad(f1) * 0.5)
 		fov_now = f1
-	var pos := pivot + b * Vector3(1.25 * _shoulder - be * BOOST_LAG_S * _boost_dir.x, 0.3 + 0.25 * _shoulder,
-			_dist * (1.0 - _push) * (1.0 + 0.12 * _air_k) * (1.0 + pull) * vdist)
+	var pos := pivot + b * Vector3(1.25 * _shoulder - be * BOOST_LAG_S * _boost_dir.x + float(req["side"]), 0.3 + 0.25 * _shoulder,
+			_dist * (1.0 - _push) * (1.0 + 0.12 * _air_k) * (1.0 + pull) * vdist * rq_dist)
 	pos = _occlude(pivot, pos, dt)
 	pos.y = maxf(pos.y, 0.25)
 	if floor_fn.is_valid():
 		pos.y = maxf(pos.y, float(floor_fn.call(pos.x, pos.z)) + FLOOR_GAP)
 	global_transform = Transform3D(b, pos)
 	_eye = pos
-	cam.rotation = Vector3(sx, sy, sz)
+	cam.rotation = Vector3(sx, sy, sz + float(req["roll"]))      # roll：2026-12-02 凡阶 3C（滑翔压坡 / 冲浪压弯 / 旋风轻摆）
 	cam.fov = fov_now
 	blur_strength = maxf(blur_strength, 0.22 * be * minf(_boost_dir.length(), 1.0))
 	rush_view = rush_k * lerpf(1.0, DUEL_RUSH, _duel_k)

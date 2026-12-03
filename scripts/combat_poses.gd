@@ -522,11 +522,21 @@ const PACKS: Array = [
 	preload("res://scripts/inherit/fozhang/poses_fozhang.gd"),      # 2026-11-30 上古传承「金刚佛掌」
 ]
 
+static var _packs_all: Array = []
+
+
+## PACKS + 按约定放在 scripts/inherit/<id>/ 的传承姿势包（inherit_registry.gd；2026-12-02 批量做传承，新传承不用改这个文件）
+static func _all_packs() -> Array:
+	if _packs_all.is_empty():
+		_packs_all = PACKS.duplicate()
+		_packs_all.append_array((load("res://scripts/inherit/inherit_registry.gd") as GDScript).call("packs"))
+	return _packs_all
+
 
 static func _def_of(name: String) -> Dictionary:
 	if DEF.has(name):
 		return DEF[name]
-	for p: Variant in PACKS:
+	for p: Variant in _all_packs():
 		var d: Dictionary = p.DEF
 		if d.has(name):
 			return d[name]
@@ -537,7 +547,7 @@ static func _def_of(name: String) -> Dictionary:
 static func _seq_of(name: String) -> Array:
 	if SEQ.has(name):
 		return SEQ[name]
-	for p: Variant in PACKS:
+	for p: Variant in _all_packs():
 		var d: Dictionary = p.SEQ
 		if d.has(name):
 			return d[name]
@@ -548,7 +558,7 @@ static func _seq_of(name: String) -> Array:
 static func has_def(name: String) -> bool:
 	if DEF.has(name):
 		return true
-	for p: Variant in PACKS:
+	for p: Variant in _all_packs():
 		if (p.DEF as Dictionary).has(name):
 			return true
 	return false
@@ -562,7 +572,7 @@ static func raw_seq(name: String) -> Array:
 static func has_seq(name: String) -> bool:
 	if SEQ.has(name):
 		return true
-	for p: Variant in PACKS:
+	for p: Variant in _all_packs():
 		if (p.SEQ as Dictionary).has(name):
 			return true
 	return false

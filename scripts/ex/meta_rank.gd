@@ -13,6 +13,7 @@ const Profile := preload("res://scripts/raid_profile.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Prog := preload("res://scripts/progression.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：底下那条路每一境写开放什么、进度条下面写下一个开放（unlocks.gd）
 
 const BAR_H := 96.0
 const MARGIN := 28.0
@@ -38,6 +39,7 @@ var _name: Label
 var _sum: Label
 var _bar: Control
 var _next: Label
+var _up: Label          # 2026-12-02：下一个开放什么
 var _cards: GridContainer
 var _note: Label
 var _path: ScrollContainer
@@ -90,6 +92,13 @@ func _ready() -> void:
 	_next.text = _bottleneck_text() if _cap else ("本层修为 %s / %s" % [NumFmt.fmt(float(cu[1])), NumFmt.fmt(Prog.xp_need(_lv))])
 	if _cap:
 		_next.add_theme_color_override("font_color", MetaKit.GOLD.lightened(0.2))
+	_up = MetaKit.outlined(MetaKit.label("", 23, MetaKit.GOLD.lightened(0.15)), 5)
+	_up.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(_up)
+	var nl := Unl.next_lv()
+	if nl > 0:
+		var nx: Array = Unl.at(nl).map(func(e: Dictionary) -> String: return Unl.title_of(e).get_slice(" · ", 0))
+		_up.text = "%s开放：%s" % [Unl.lv_name(nl), "、".join(PackedStringArray(nx))]
 
 	# 战绩
 	_cards = GridContainer.new()
@@ -179,8 +188,9 @@ func layout(us: Vector2) -> void:
 	_name.size = Vector2(lw, _name.get_minimum_size().y)
 	_sum.size = Vector2(lw, _sum.get_minimum_size().y)
 	_next.size = Vector2(lw, _next.get_minimum_size().y)
+	_up.size = Vector2(lw, _up.get_minimum_size().y)
 	# 星盘在上（徽记在它正中），名字、层数、进度条依次排在下面
-	var tail := _name.size.y + _sum.size.y + 12.0 + 22.0 + 8.0 + _next.size.y - 14.0
+	var tail := _name.size.y + _sum.size.y + 12.0 + 22.0 + 8.0 + _next.size.y - 14.0 + _up.size.y + 4.0
 	var rs := clampf(mid_h - tail, 200.0, 430.0)
 	var cs := rs * 0.56
 	var y := top + maxf((mid_h - rs - tail) * 0.5, 0.0)
@@ -200,6 +210,7 @@ func layout(us: Vector2) -> void:
 	_bar.position = Vector2(lc - bw * 0.5, y)
 	y += 30.0
 	_next.position = Vector2(MARGIN, y)
+	_up.position = Vector2(MARGIN, y + _next.size.y + 4.0)
 
 
 func enter() -> void:
@@ -214,6 +225,7 @@ func enter() -> void:
 	MetaKit.slide_in(_sum, Vector2(0, 30), 0.24)
 	MetaKit.fade_in(_bar, 0.28)
 	MetaKit.fade_in(_next, 0.34)
+	MetaKit.fade_in(_up, 0.42)
 	MetaKit.slide_in(_cards, Vector2(80, 0), 0.12)
 	MetaKit.fade_in(_note, 0.4)
 	MetaKit.slide_in(_path, Vector2(0, 60), 0.16)
@@ -256,7 +268,7 @@ func _draw_node(nd: Control, i: int) -> void:
 	var p := Vector2(c.x - ts.x * 0.5, 100.0 + f.get_ascent(fs))
 	nd.draw_string_outline(f, p, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0.04, 0.035, 0.04, 0.9))
 	nd.draw_string(f, p, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	var lines := str(OPENS[i]).split("\n")
+	var lines := _opens(i)
 	var ns := 19
 	for li in lines.size():
 		var tx := lines[li]
@@ -271,6 +283,28 @@ func _draw_node(nd: Control, i: int) -> void:
 # ====================================================================
 # 自检用
 # ====================================================================
+
+## 2026-12-02：这一境三层开放的东西（短名，两个一行、最多两行；没有的退回老的 OPENS）
+func _opens(i: int) -> PackedStringArray:
+	var names: Array = []
+	for e: Dictionary in Unl.between(i * 3, i * 3 + 3):
+		names.append(Unl.title_of(e).get_slice(" · ", 0))
+	if names.is_empty():
+		return str(OPENS[i]).split("\n")
+	var out := PackedStringArray()
+	var k := 0
+	while k < names.size() and out.size() < 2:
+		var a := str(names[k])
+		if k + 1 < names.size() and a.length() + str(names[k + 1]).length() <= 7:
+			out.append(a + "·" + str(names[k + 1]))
+			k += 2
+		else:
+			out.append(a)
+			k += 1
+	if k < names.size():
+		out[out.size() - 1] = out[out.size() - 1] + "…"
+	return out
+
 
 ## 这一页显示的境界 / 层 / 是否瓶颈 / 瓶颈那一行
 func info() -> Dictionary:

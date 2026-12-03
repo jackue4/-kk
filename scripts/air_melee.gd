@@ -41,6 +41,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Poses := preload("res://scripts/combat_poses.gd")
 const Proj := preload("res://scripts/spell_projectile.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：护体 / 蓄力 / 对波 / 瞬身 / 觉醒（unlocks.gd）
 # 2026-11-26 晚 上古传承框架：传承中觉醒的开场招 / 状态位 / 熟练伤害倍率都问 player.fruit（fruit_layer.gd），这里不再 preload 化龙的表
 const Moves := preload("res://scripts/air_moves.gd")
 const ClashFx := preload("res://scripts/clash_fx.gd")
@@ -107,6 +108,12 @@ var JUG: Array = Moves.JUGGLE
 var _hero_moves: Dictionary = {}
 ## 2026-11-26 化龙果实（fruit_layer.gd 设 / 清）：叠在英雄招式表上面的一层（龙招 dr_*），_mv 先查它
 var _layer_moves: Dictionary = {}
+## 2026-12-03 PvP 实测（佛掌 Z 设计 1.56 单位、实挨 4.89）：传承的招把人打飞砸地 / 撞墙，原来照英雄规矩另扣 8 / 5 点（3.3 / 2.1 单位），
+## 传承的伤害预算里没算这一下。现在这一下是传承打的（命中包带 inh）→ 砸地 / 撞墙只扣 CRASH_INH 点，画面、倒地照旧
+const CRASH_INH := 1.0
+var _crash_soft := false
+## 2026-12-02 灵阶传承：传承 kit 换 M1（m1_chain / m1_press / m1_release，framework.md 第十二节）。true = 这会儿 ATK 是 kit 给的那张表
+var _m1_kit := false
 var _derive := {"up": "d_up", "down": "d_dn", "side": "d_fl"}
 var _ctr_id := "ctr"
 var _dash_id := "dash"
@@ -532,6 +539,8 @@ func _threw() -> bool:
 
 ## 此刻按下「御」/「闪」能瞬身：有对手的攻击马上就要打到自己（触屏按钮的提示圈）
 func vanish_cue() -> bool:
+	if not Unl.has("vanish"):
+		return false
 	if player.st != Player.St.AIR or state == A.HURT or state == A.CRUSH or state == A.DOWN or state == A.CLASH:
 		return false
 	if player.mp < Moves.VANISH_MP:
@@ -927,6 +936,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e.is_action_pressed("attack"):
 		press_attack()
+	elif e.is_action_released("attack"):
+		_m1_kit_release()      # 2026-12-02 灵阶：换了 M1 的传承 kit 要松手（按住喷火 / 蓄射）；kit 没写 m1_release = 什么都不做
 	elif e.is_action_pressed("guard"):
 		press_guard()
 	elif e.is_action_released("guard"):
@@ -973,13 +984,77 @@ func press_attack() -> void:
 		return
 	if _try_swat():
 		return                            # 气弹快打到身上了：这一下是反手抽回去
+	if _m1_kit_press():
+		return                            # 2026-12-02 灵阶：传承 kit 自己接了这一下（喷火 / 射击……）
 	_buf_at = _now()
 	_hold_used = false
 	if _consume():
 		_buf_at = -10.0
 
 
+# ---------- 2026-12-02 灵阶传承：kit 换 M1（.claude/skills/inherit-forge/references/framework.md 第十二节）----------
+# 全部可选：player.kit 没写这几个方法 = 和原来一模一样（只多几次 has_method）。
+#   m1_chain() -> Array    招式 id（kit 的 def.moves 里的，即 _layer_moves）；非空 = 这张表顶替英雄的 M1 连段（觉醒版就返回另一张）。
+#                          表里的招照常走拳脚判定（dmg / aoe / launch……，熟练倍率 _layer_dk 照乘）、或 show / proj 交给 kit；
+#                          第一招是 proj / root 的（远程 M1）= 远处的目标也原地出手、不冲过去。用 kit 表时英雄的空中连击 j1~j3、摇杆派生不接。
+#   m1_press() -> bool     每按一下「攻」（对波 / 对拼 / 被擒连点、接波、弹气弹这些场合之后）先问 kit：true = kit 自己做了（不出连段、不进缓冲、
+#                          按住也不转蓄力）；false = 照常（kit 可以只记一下按键时刻，比如节拍判定）
+#   m1_release()           松开「攻」（kit 有这个方法就每次都调）
+#   on_charge_release(k, kind) -> bool（老接口）：长按蓄力松手那一下归 kit
+func _m1_kit_node() -> Node:
+	var kl: Node = player.kit
+	return kl if kl != null and is_instance_valid(kl) else null
+
+
+func _m1_chain() -> Array:
+	var kl := _m1_kit_node()
+	if kl == null or not kl.has_method("m1_chain"):
+		return []
+	var c: Variant = kl.call("m1_chain")
+	return c if c is Array else []
+
+
+## ATK 跟着 kit 走：kit 给了表就用它，kit 不给了（传承结束 / 状态变了）就回到英雄那张（觉醒中 = 觉醒表）
+func _m1_sync() -> void:
+	var kc := _m1_chain()
+	if not kc.is_empty():
+		if not _m1_kit or ATK != kc:
+			ATK = kc
+		_m1_kit = true
+	elif _m1_kit:
+		_m1_kit = false
+		ATK = _chain_awake if awake_t > 0.0 and not _chain_awake.is_empty() else _chain_base
+
+
+## 现在的 M1 是不是 kit 换过的（界面 / 自检用）
+func m1_override() -> bool:
+	return _m1_kit
+
+
+func _m1_kit_press() -> bool:
+	var kl := _m1_kit_node()
+	if kl == null or not kl.has_method("m1_press") or not bool(kl.call("m1_press")):
+		return false
+	_buf_at = -10.0
+	_hold_used = true       # 这一下归 kit：按住也不转蓄力（松手 _held 归零时自己复位）
+	_pend_far = false
+	return true
+
+
+func _m1_kit_release() -> void:
+	var kl := _m1_kit_node()
+	if kl != null and kl.has_method("m1_release"):
+		kl.call("m1_release")
+
+
+## kit 的 M1 第一招是远程（proj）/ 原地（root）的
+func _m1_rooted(id: String) -> bool:
+	var mv := _mv(id)
+	return mv.has("proj") or bool(mv.get("root", false))
+
+
 func _consume() -> bool:
+	_m1_sync()
 	if player.caster.channeling or player.is_dashing():
 		return false
 	var kl: Node = player.kit
@@ -991,8 +1066,8 @@ func _consume() -> bool:
 				_start_counter()          # 刚瞬身到对手背后：瞬身反击
 			elif otg_ready():
 				_start_stomp()            # 对手被砸进地里了：俯冲下去补一脚
-			elif _is_launched(_launched) and _reach(_launched):
-				_start_juggle()           # 被打飞的对手就在身前：空中连击
+			elif not _m1_kit and _is_launched(_launched) and _reach(_launched):
+				_start_juggle()           # 被打飞的对手就在身前：空中连击（kit 换了 M1 时不接英雄的空中连击，照 kit 的表打）
 			elif _can_chase():
 				_start_chase()            # 被打飞的对手在远处：瞬身追击
 			else:
@@ -1051,6 +1126,8 @@ func _next_id() -> String:
 	var nxt := str(_atk.get("next", ""))
 	if JUG.has(move_id):
 		return nxt if nxt != "" else "fin"
+	if _m1_kit:
+		return nxt      # 2026-12-02 kit 换的 M1：顺着 kit 招式表的 next 走，不接英雄的摇杆派生
 	if nxt == "" or move_id == ATK[0] or not _alive(target) or _is_launched(target) or bool(_atk.get("auto", false)):
 		return nxt
 	var d_up := str(_derive.get("up", "d_up"))
@@ -1079,6 +1156,8 @@ func _near_floor(t: Node3D) -> bool:
 
 
 func press_guard() -> void:
+	if not Unl.has("guard"):
+		return      # 2026-12-02：护体（连同挣脱、瞬身）炼气二层开放；触屏上「御」这时不露
 	guard_held = true
 	if player.st != Player.St.AIR or player.is_dashing() or player.dead or _fruit_lock():
 		return
@@ -1102,6 +1181,7 @@ func press_guard() -> void:
 		return
 	_end_blade()
 	state = A.GUARD
+	Unl.mark_used("guard")
 	_t = 0.0
 	_guard_at = _clock
 	_engage = ENGAGE_KEEP
@@ -1284,13 +1364,16 @@ func _begin_combo() -> void:
 	if dist <= Moves.THROW_R and _stick_dir() == "down" and target.has_method("grab_by") and not _is_launched(target):
 		_start_throw()
 		return
+	if _m1_kit and _m1_rooted(id):
+		_start_move(id)      # 2026-12-02 kit 换的远程 M1（第一招 proj / root）：远处的目标也原地出手，不冲、不蓄
+		return
 	if dist > MAGNET:
 		if _pvp(target) and _is_launched(target):
 			# 真人对打：被打飞的人只能用「追击」去接（耗灵力、一套最多 CHASE_MAX 次）；追不了就够不着，这一下原地挥空
 			_start_move(id)
 			_rooted = true
 			return
-		if Input.is_action_pressed("attack") and not _hold_used:
+		if Input.is_action_pressed("attack") and not _hold_used and Unl.has("charge"):
 			# 远处的目标、键还按着：先面向它等一等 —— 松手 = 点按，冲过去（tick 里）；按满 HOLD_T = 转蓄力
 			_pend_far = true
 			_face_target()
@@ -1585,6 +1668,7 @@ func _start_move(id: String, chained := false) -> void:
 
 ## from_chain：连段里按住转过来的 —— 直接从 CHAIN_HEAD 起蓄，一松手就是一记够分量的重击
 func _start_charge(from_chain := false) -> void:
+	Unl.mark_used("charge")
 	_pend_far = false
 	_end_blade()
 	state = A.CHARGE
@@ -2818,6 +2902,8 @@ func _counter_blast() -> bool:
 ## 按下「御」或「闪」的那一刻：有对手的攻击马上要打到自己（离判定不到瞬身窗口）→ 直接瞬身到它背后。
 ## 挨打硬直、被破防、倒地、对波中不行；被打飞的途中可以（反制对手的追击）。瞬身了返回 true
 func try_vanish_press() -> bool:
+	if not Unl.has("vanish"):
+		return false
 	if player.st != Player.St.AIR or player.ult.active or player.mp < Moves.VANISH_MP or player.dead or _fruit_lock():
 		return false
 	if state == A.GRABBED or state == A.BRAWL or state == A.THROW:
@@ -2835,6 +2921,7 @@ func try_vanish_press() -> bool:
 	if best == null:
 		return false
 	_vanish_counter(best, false)
+	Unl.mark_used("vanish")
 	return true
 
 
@@ -2951,6 +3038,8 @@ func _crush(src: Node3D, info: Dictionary, dir: Vector3) -> void:
 func tick(dt: float) -> void:
 	var cdt := Combat.cdt(dt)
 	_clock += cdt
+	if awaken > 0.0 and awake_t <= 0.0 and not Unl.has("awaken"):
+		awaken = 0.0      # 2026-12-02：觉醒元婴一层开放，之前槽不攒（界面上的觉醒条也藏着）
 	if _aura_p != null:
 		_aura_p.emitting = _aura_want and player.st == Player.St.AIR and not player.dead
 	_aura_want = false
@@ -2980,6 +3069,7 @@ func tick(dt: float) -> void:
 		ATK = _chain_awake if aw and not _chain_awake.is_empty() else _chain_base
 		if not aw and player.kit != null and player.kit.has_method("on_awake_end"):
 			player.kit.call("on_awake_end")
+	_m1_sync()      # 2026-12-02 灵阶：传承 kit 换的 M1（m1_chain）跟着 kit 走；kit 不给表 = 上面那张英雄表原样
 	for i in 3:
 		cds[i] = maxf(cds[i] - dt, 0.0)
 	# 对波 / 对拼被别的事打断（开大、瞬身、落地、转光遁、陨落…）：这一场收干净（对手退出相持），镜头别留在演出机位上。
@@ -3090,7 +3180,7 @@ func tick(dt: float) -> void:
 		elif _consume():
 			_buf_at = -10.0
 	# 长按：空中连击里 = 直接出终结重击；空手悬停 / 突进途中 / 一拳打完之后 = 转蓄力（连段里转的直接从一截起蓄）
-	if _held >= HOLD_T and not _hold_used and not player.caster.busy():
+	if _held >= HOLD_T and not _hold_used and not player.caster.busy() and Unl.has("charge"):
 		if state == A.ATTACK and JUG.has(move_id) and _is_launched(target):
 			if _hit_done:
 				_hold_used = true
@@ -3224,7 +3314,7 @@ func _upkeep_lock() -> void:
 		_lock_node = null   # 别人（剑冢）在锁：不碰
 		return
 	var want: Node3D = null
-	if engaged() and _alive(target) and Proj.aim_of(target).distance_to(player.center()) < 80.0:
+	if engaged() and _alive(target) and Proj.aim_of(target).distance_to(player.center()) < 80.0 and not Proj.hidden(target):      # 隐身的远端玩家不锁（2026-12-02 凡阶 3C）
 		want = target
 	if want != null:
 		cam.lock = want
@@ -3794,7 +3884,8 @@ func _resolve_area(a: Dictionary, kd: Vector3, mul: float) -> bool:
 		var contact := ec - dir * minf(br, 0.8)
 		var info := {"dmg": dmg * _layer_dk(e), "dir": dir, "kb": float(a["kb"]) * _kbm(heavy or launch != ""), "stun": a["stun"], "launch": launch, "heavy": heavy,
 				"contact": contact, "stop": a["stop"], "pst": dmg * 0.6, "step": step, "air": true, "swing": dir,
-				"gd": a.get("gd", 1.0), "brk": a.get("brk", false), "pstun": a.get("pstun", 0.0), "freeze": a.get("freeze", 0.0)}
+				"gd": a.get("gd", 1.0), "brk": a.get("brk", false), "pstun": a.get("pstun", 0.0), "freeze": a.get("freeze", 0.0),
+				"inh": _layer_moves.has(move_id)}      # 2026-12-03 传承的招：被打飞砸地 / 撞墙只算 CRASH_INH（见 _crash_ground）
 		var res := _hit_target(e, info)
 		stat_hits.append([move_id, dmg, res])
 		if stat_hits.size() > 96:
@@ -3883,7 +3974,8 @@ func _fx_hit(t: Node3D, a: Dictionary, c: Vector3, kd: Vector3, dmg: float, brok
 	player.mp = minf(player.mp + HIT_MP * (2.0 if heavy else 1.0), player.mp_max())
 	if broke:
 		player.melee.combat_event.emit("air_break", {"pos": c})
-	player.melee.combat_event.emit("air_hit", {"step": step, "heavy": heavy, "pos": c, "dragon": _layer_moves.has(move_id), "layer": _layer_moves.has(move_id)})      # dragon / layer：传承的招打中的（苍鸿不给它记剑痕）
+	player.melee.combat_event.emit("air_hit", {"step": step, "heavy": heavy, "pos": c, "dragon": _layer_moves.has(move_id), "layer": _layer_moves.has(move_id),
+			"t": t, "id": move_id, "dmg": dmg})      # dragon / layer：传承的招打中的（苍鸿不给它记剑痕）；t / id / dmg：2026-12-02 灵阶（没换 M1 的传承 kit 听英雄 M1 打中谁）
 
 
 ## 分身协击：n 道分身出现在对手四周，错开一点时间各补一击
@@ -4288,6 +4380,7 @@ func _hurt(_src: Node3D, info: Dictionary, dir: Vector3, heavy: bool) -> void:
 	if heavy:
 		state = A.BLOWN
 		_wall_n = 0
+		_crash_soft = bool(info.get("inh", false))
 		_dur = 0.75 * sk
 		_push = dir * float(info.get("kb", 22.0))
 		rig.play("f_blown")
@@ -4510,6 +4603,8 @@ func warn_k() -> float:
 
 ## 有没有对手正朝自己起手 / 连发飞剑、可以接下来对波
 func can_accept_clash() -> bool:
+	if not Unl.has("clash"):
+		return false      # 2026-12-02：飞剑对波结丹一层开放
 	# 预警窗口里一定能接（联机时对方「正在连发」的状态会晚一两帧才同步到）；窗口过了就看他是不是还在连发
 	if not has_volley():
 		return false      # 2026-11-24 苍鸿：没有飞剑对波
@@ -5038,6 +5133,8 @@ func _awaken_burst(from_cine := false) -> void:
 
 ## 2026-11-25 觉醒键（英雄档）：槽满了点一下「觉」/ V 就觉醒，不用再按住聚气攒到自动觉醒
 func can_awaken() -> bool:
+	if not Unl.has("awaken"):
+		return false
 	if awaken < 100.0 or awake_t > 0.0 or player.st != Player.St.AIR or player.dead or player.ult.active or player.is_dashing():
 		return false
 	return state == A.IDLE or state == A.GUARD or state == A.GATHER or state == A.RUSH or state == A.DASH or (state == A.ATTACK and _hit_done)
@@ -5048,6 +5145,7 @@ func press_awaken() -> bool:
 		return false
 	parry_t = 0.0
 	_awaken()
+	Unl.mark_used("awaken")
 	return true
 
 
@@ -5253,7 +5351,7 @@ func _blown_wall() -> void:
 		var dx: GDScript = load("res://scripts/destruct.gd")
 		through = dx != null and bool(dx.call("body_crash", hit, _push, 0.6))
 	var m := player.melee
-	m.hp = maxf(m.hp - (2.0 if through else 5.0), 1.0)
+	m.hp = maxf(m.hp - (CRASH_INH if _crash_soft else (2.0 if through else 5.0)), 1.0)
 	var cam := player.cam
 	Sfx.play("rock_break", -2.0, 1.0 if through else 0.85)
 	if through:
@@ -5285,7 +5383,7 @@ func _crash_ground() -> void:
 	var pos := player.global_position
 	var power := clampf(_push.length() / 30.0, 0.8, 1.5)
 	var m := player.melee
-	m.hp = maxf(m.hp - 8.0, 0.0)
+	m.hp = maxf(m.hp - (CRASH_INH if _crash_soft else 8.0), 0.0)
 	Vfx.dun_slam(pos, Color(1.0, 0.85, 0.7), power)
 	Vfx.crater(pos, power)
 	if m.hp <= 0.0:

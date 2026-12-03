@@ -27,6 +27,7 @@ const Defs := preload("res://scripts/inherit/inherit_defs.gd")
 const Store := preload("res://scripts/inherit/inherit_store.gd")
 const Card := preload("res://scripts/inherit/inherit_card.gd")
 const Art := preload("res://scripts/inherit/codex_page_art.gd")
+const Card3D := preload("res://scripts/inherit/card3d.gd")
 
 const SH_LEAF := "res://shaders/codex_leaf.gdshader"
 const SH_CARD := "res://shaders/codex_card.gdshader"
@@ -177,6 +178,12 @@ var _hover_id := ""
 var _hover_tab := -1
 # 把玩
 var _ins: Node3D
+## 2026-12-02 立体卡（card3d.gd）：拿在眼前的那张不再是一张贴了 2D 卡面的面片，而是真的分层（陷进去的画窗 / 浮雕卡框 / 鼓出来的灵丹 / 浮着的名牌宝石）。
+## 用户：「现在传承卡片整体3d感很弱，我想让你做类似漫威snap、炉石传说那种卡牌展示效果」。带 --card2d 启动 = 老的平面卡（对照用）。
+var _ins3d: Node3D
+var _ins_fq: MeshInstance3D
+var _ins_edge_nodes: Array = []
+var card3d := true
 var _ins_front: ShaderMaterial
 var _ins_back: ShaderMaterial
 var _ins_edges: Array = []
@@ -652,6 +659,7 @@ func _build_inspect() -> void:
 		e.custom_aabb = AABB(Vector3(-2, -1, -2), Vector3(4, 2, 4))
 		_ins.add_child(e)
 		_ins_edges.append(em)
+		_ins_edge_nodes.append(e)
 	var fq := MeshInstance3D.new()
 	fq.mesh = _card_mesh
 	_ins_front = _card_mat(2)
@@ -662,11 +670,22 @@ func _build_inspect() -> void:
 	fq.material_override = _ins_front
 	fq.custom_aabb = AABB(Vector3(-2, -1, -2), Vector3(4, 2, 4))
 	_ins.add_child(fq)
+	_ins_fq = fq
+	card3d = not OS.get_cmdline_user_args().has("--card2d")
+	if card3d:
+		# 立体卡顶替正面那张面片和叠出来的侧边（卡背照旧）
+		fq.visible = false
+		for en: MeshInstance3D in _ins_edge_nodes:
+			en.visible = false
+		_ins3d = Card3D.new()
+		_ins.add_child(_ins3d)
+		_ins3d.call("setup", lite)
+		_ins3d.scale = Vector3(INS_W, INS_W, INS_W)
 	var bq := MeshInstance3D.new()
 	var bpm := PlaneMesh.new()
 	bpm.size = Vector2(INS_W, INS_W * 1.5)
 	bq.mesh = bpm
-	bq.transform = Transform3D(Basis(Vector3(0, 0, 1), PI), Vector3(0.0, -0.012, 0.0))
+	bq.transform = Transform3D(Basis(Vector3(0, 0, 1), PI), Vector3(0.0, -(Card3D.THICK * INS_W + 0.001) if card3d else -0.012, 0.0))
 	_ins_back = ShaderMaterial.new()
 	_ins_back.shader = load(SH_BACK) as Shader
 	_ins_back.set_shader_parameter("tex", load(BACK_ART) as Texture2D)
@@ -695,6 +714,9 @@ func _build_inspect() -> void:
 func _prime() -> void:
 	_hi_card.call("set_card", str(Defs.ROSTER[0]["id"]), false)
 	_hi.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if _ins3d != null:
+		_ins3d.call("set_card", str(Defs.ROSTER[0]["id"]), false)
+		_ins3d.call("tick", 0.016, Vector3(0, 9, 0))
 	_ins.visible = true
 	_ins.transform = Transform3D(Basis.from_scale(Vector3(0.02, 0.02, 0.02)), Vector3(0, 3, 0))
 	_cam2.transform = Transform3D(Basis.looking_at(Vector3(0, -1, 0.001), Vector3(0, 0, -1)), Vector3(0, 9, 0))
@@ -1444,9 +1466,12 @@ func inspect_rect() -> Rect2:
 
 func _ins_load(id: String) -> void:
 	_ins_id = id
-	_hi_card.call("set_card", id)
-	_hi_card.set("is_new", false)
-	_hi_card.queue_redraw()
+	if _ins3d != null:
+		_ins3d.call("set_card", id)
+	else:
+		_hi_card.call("set_card", id)
+		_hi_card.set("is_new", false)
+		_hi_card.queue_redraw()
 	var tier := clampi(Defs.tier_of(id), 0, 4)
 	_set_back(tier)
 	_ins_front.set_shader_parameter("holo", float(FACE_HOLO[tier]) if Store.is_owned(id) else 0.0)
@@ -1470,7 +1495,11 @@ func inspect_open(id: String) -> bool:
 	_ins_hot = 1.0
 	_ins.visible = true
 	_view2.visible = true
-	_hi.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	if _ins3d != null:
+		_ins3d.call("pop_in")          # 从页上起来时还是一张平卡，飞到半路弹成立体（_tick_inspect 里按进度放开）
+		_ins3d.set("pop", 0.0)
+	else:
+		_hi.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_vp2.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_hover_id = ""
 	return true
@@ -1612,6 +1641,12 @@ func _tick_inspect(dt: float) -> void:
 	var p12 := mid.lerp(to.origin, e)
 	var sc := lerpf(k0, 1.0, e)
 	_ins.transform = Transform3D(Basis(q).scaled(Vector3(sc, sc, sc)), p01.lerp(p12, e))
+	if _ins3d != null:
+		# 立体卡：离开页面一半路程后弹成立体，往回放时先收平；主灯跟着指针走；点卡 / 换卡那一下亮一亮
+		_ins3d.set("pop", 1.0 if (_ins_state == "open" or (_ins_state == "out" and ins_k > 0.5)) else 0.0)
+		_ins3d.set("light", _ins_tilt)
+		_ins3d.set("hot", _ins_hot)
+		_ins3d.call("tick", dt, _cam2.global_position)
 	_ins_front.set_shader_parameter("t", _T)
 	_ins_front.set_shader_parameter("hot", _ins_hot)
 	_ins_back.set_shader_parameter("t", _T)

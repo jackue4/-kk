@@ -1049,6 +1049,8 @@ func send_hit(to_id: int, info: Dictionary) -> void:
 		ext["sup"] = sup                   # 2026-12-01 神识压制（佛掌 R）：秒数；这一下可以没有伤害（dmg 0 = 只压制）
 	if bool(info.get("fj", false)):
 		ext["fj"] = true
+	if bool(info.get("inh", false)):
+		ext["inh"] = true      # 2026-12-03 传承的招打的：受击方被打飞砸地 / 撞墙只算一点（air_melee.CRASH_INH；老包不认这个键，照老规矩扣）
 	if bool(info.get("chip", false)):
 		ext["chip"] = true    # 2026-12-01 法诀斗法：阵里的持续伤害只扣血不打断（老包不认，照常硬直）      # 2026-12-01 法诀斗法：这一下是法诀打的（受击方的破法要认它；老包不认这个键，不影响）
 	_hit.rpc_id(to_id, float(info.get("dmg", 0.0)), info.get("dir", Vector3.FORWARD) as Vector3, float(info.get("kb", 3.0)),
@@ -1075,6 +1077,8 @@ func _hit(dmg: float, dir: Vector3, kb: float, heavy: bool, launch: String, rang
 			return
 	if bool(ext.get("chip", false)):
 		clean["chip"] = true
+	if bool(ext.get("inh", false)):
+		clean["inh"] = true
 	Combat.net_ext = clean
 	var src := _remote(from)
 	# 2026-12-01 法诀斗法：本机刚把这道法术的画面挡下 / 弹回了（或这一刻正按着「御」）→ 这一下伤害抵掉（scripts/fajue/fj_guard.gd）

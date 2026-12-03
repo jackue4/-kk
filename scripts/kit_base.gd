@@ -15,6 +15,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const Combat := preload("res://scripts/combat.gd")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const DmgPop := preload("res://scripts/dmg_pop.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：技能二 筑基一层、技能三四 结丹一层（unlocks.gd）
 
 var player: Player
 var cds: Array[float] = [0.0, 0.0, 0.0, 0.0]        # 平时四招的冷却
@@ -86,6 +87,7 @@ func _commit(i: int, aw: bool) -> void:
 	else:
 		cds[i] = _cd_full(i, false)
 	_log(i)
+	Unl.mark_used(Unl.skill_id(i))      # 2026-12-02：第一次放出来，引导圈收掉
 	# 2026-11-30 伤害飘字：技能打出去的这一段至少按重击档，觉醒招按大招档（字更大、动效更浮夸，见 dmg_pop.gd）
 	if aw:
 		DmgPop.mark_ult(2.4)
@@ -96,6 +98,9 @@ func _commit(i: int, aw: bool) -> void:
 
 func press(i: int) -> void:
 	if player.dead or player.is_downed() or player.ult.active:
+		return
+	if lv_locked(i):
+		_deny_lv(i)
 		return
 	if not _pay(i) or not _air():
 		return
@@ -111,6 +116,38 @@ func press(i: int) -> void:
 
 func release(_i: int) -> void:
 	pass
+
+
+## 2026-12-02 按等级开放：英雄的第 i 个技能还没到开放的等级（传承的 kit_inherit.gd 改写成恒 false：它按熟练门控）
+func lv_locked(i: int) -> bool:
+	return not Unl.skill_open(i)
+
+
+var _lv_pop_t := -10.0
+## 键盘按到没开放的技能（触屏上这颗键根本不露）：灰闪 + 头顶一行「筑基一层开放」
+func _deny_lv(i: int) -> void:
+	_deny()
+	var now := Time.get_ticks_msec() * 0.001
+	if now - _lv_pop_t < 0.8 or Vfx.root == null or not is_instance_valid(Vfx.root):
+		return
+	_lv_pop_t = now
+	var l := Label3D.new()
+	l.text = Unl.lock_text(Unl.skill_id(i))
+	l.font = Vfx.font
+	l.font_size = 46
+	l.pixel_size = 0.0075
+	l.outline_size = 12
+	l.modulate = Color(0.86, 0.88, 0.92)
+	l.outline_modulate = Color(0.05, 0.05, 0.07, 0.9)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = false
+	Vfx.root.add_child(l)
+	l.global_position = player.center() + Vector3(0, 1.6, 0)
+	var t := l.create_tween()
+	t.tween_property(l, "global_position", l.global_position + Vector3(0, 0.8, 0), 1.0)
+	t.parallel().tween_property(l, "modulate:a", 0.0, 1.0).set_delay(0.4)
+	t.tween_callback(l.queue_free)
 
 
 ## 各英雄自己写：放第 i 个技能（aw = 觉醒中）。返回放没放出来
@@ -281,11 +318,14 @@ func cd_ratio(i: int) -> float:
 
 
 func skill_ready(i: int) -> bool:
+	if lv_locked(i):
+		return false
 	return _cd_left(i, _awake()) <= 0.0 and player.mp >= float(_def(i).get("mp", 0.0))
 
 
-func btn_visible(_i: int) -> bool:
-	return true
+## 没开放的技能键不露（手机上按钮少；开放那一刻按钮出现本身就是提示）
+func btn_visible(i: int) -> bool:
+	return not lv_locked(i)
 
 
 func touch_text(i: int) -> String:

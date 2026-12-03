@@ -14,6 +14,7 @@ extends Node3D
 
 const FarmData := preload("res://scripts/farm_data.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：灵田筑基一层开放（unlocks.gd）
 const UiStyle := preload("res://scripts/ui_style.gd")
 const BlockWorld := preload("res://scripts/block_world.gd")
 const WORLD_SHADER := preload("res://shaders/block_world.gdshader")
@@ -164,10 +165,12 @@ static func seed_id() -> String:
 
 
 static func field_unlocked(f: int) -> bool:
-	return Profile.realm() >= int(FarmData.FIELD_REALM[f])
+	return Unl.has("farm") and Profile.realm() >= int(FarmData.FIELD_REALM[f])
 
 
 static func lock_text(f: int) -> String:
+	if not Unl.has("farm"):
+		return "灵田 · %s" % Unl.lock_text("farm")
 	return "这块灵田要到%s期才能开垦" % str(Realm.LIST[int(FarmData.FIELD_REALM[f])]["name"])
 
 
@@ -781,7 +784,7 @@ func _make_field(f: int) -> Dictionary:
 	ll.modulate = Color(0.22, 0.14, 0.08)
 	ll.outline_size = 0
 	ll.double_sided = false
-	ll.text = "%s期开垦" % str(Realm.LIST[int(FarmData.FIELD_REALM[f])]["name"])
+	ll.text = "%s期开垦" % str(Realm.LIST[maxi(int(FarmData.FIELD_REALM[f]), 1)]["name"])      # 2026-12-02：灵田筑基开放，第一块也写筑基
 	ll.position = Vector3(0.0, 1.15, sz + 0.13)
 	lock.add_child(ll)
 	# 头顶一行字（长势）

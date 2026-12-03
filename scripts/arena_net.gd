@@ -49,6 +49,11 @@ func _exit_tree() -> void:
 func _ready() -> void:
 	# 飞剑 / 法术的转发口只有一个（spell_projectile.gd 的 net_sink）：大世界那份联机先占着，这里接在它后面，两边各看各的房间
 	_a_off = A_TEST_OFF if AProfile.test_mode() else 0
+	# 2026-12-02 灵阶批量：几组双开 PvP 实测同时跑（各传承会话各跑各的）时互相配错人 —— `--pvp-port=N`（1..40）每组再错开 10×N 个端口
+	if _a_off > 0:
+		for ua: String in OS.get_cmdline_user_args():
+			if ua.begins_with("--pvp-port="):
+				_a_off += 10 * clampi(int(ua.get_slice("=", 1)), 0, 40)
 	var prev: Callable = Proj.net_sink
 	super()
 	_prev_sink = prev

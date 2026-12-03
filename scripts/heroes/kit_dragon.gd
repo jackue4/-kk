@@ -122,6 +122,7 @@ const BR_AD := 1.05           # PC：A / D 微调 60° / 秒
 const BR_PITCH_RATE := 1.4
 const BR_ASSIST := 0.1396     # 吸附：目标在火流 ±8° 内时轻微对准
 const BR_RECOVER := 0.14      # 停火后多久收招
+const AIR_AIM_H := 2.2        # 2026-12-03：吸附的目标身子中心离地超过这么高 = 悬空，火流瞄他的身子（不再瞄他身后的地面）
 # ---- 2026-11-30 三期 §三（工作者 P）：龙息改成能量制 ----
 ## 一条能量 = BR_FUEL（焚天 ABR_FUEL）秒连续喷：按住喷、松手停，松手不进冷却，剩下的下次按住接着用（再按只有很短的点火 dr_e2 / dr_ae2，不再完整吸气）；
 ## 能量喷光才进冷却（技能表的 8 / 7 秒），冷却转完能量回满；不喷的时候不自己回。伤害按「每秒伤害」算：一整条喷完 = 1.5 / 2.4（× 熟练），
@@ -2094,9 +2095,14 @@ func _br_assist(yaw: float) -> Variant:
 		if da > best:
 			continue
 		best = da
-		# 俯仰同一期：火流穿过他、落到他身后的地上再往前舔（比瞄身子最多低 12°、高 7° / 焚天 10°）
 		var pt := atan2(d.y, hd)
 		var gy := floor_y(tc)
+		# 2026-12-03 PvP 实测（_tasks/inherit/hualong/pvp_report.md 问题 1 / 9）：对着悬空的人（身子中心离地 AIR_AIM_H 以上）瞄他的身子 ——
+		# 原来一律「穿过他落到他身后的地上」，同高悬空 12 米外火流到他那儿已经低 2~3 米，6 / 6 打空；驭龙的焚天也被这一条压低，同一站位 0.81~2.64 乱跳
+		if tc.y - gy > AIR_AIM_H:
+			out = Vector2(ty, pt - deg_to_rad(1.5))
+			continue
+		# 俯仰同一期：火流穿过他、落到他身后的地上再往前舔（比瞄身子最多低 12°、高 7° / 焚天 10°）
 		var aim_d := (hd + 8.0) if not _br_aw else maxf(hd + 4.0, ABREATH_REACH * 0.7)
 		var pg := atan2(gy - m.y, aim_d)
 		out = Vector2(ty, clampf(pg, pt - deg_to_rad(12.0), pt + deg_to_rad(10.0 if _br_aw else 7.0)))
@@ -2123,7 +2129,7 @@ func _br_hit() -> void:
 				length = minf(reach, m.distance_to(ip) + 1.0)
 	_br["ground"] = on_ground
 	var info := {"dmg": float(_br["dmg"]), "kb": 4.0 if aw else 3.0, "stun": 0.5, "heavy": false, "ranged": true, "dragon": true}
-	var hits := hit_line(m, d, length, width, info)
+	var hits := _br_line_hit(m, d, length, width, info)
 	_br["n"] = int(_br["n"]) + 1
 	_br["hits"] = int(_br["hits"]) + hits
 	stat["breath_hits"] = int(stat["breath_hits"]) + hits
@@ -2146,6 +2152,44 @@ func _br_hit() -> void:
 	if hits > 0:
 		Combat.hitstop(0.015)
 		Vfx.space_ring(m + d * minf(length * 0.5, 8.0), 1.6, col, 0.3, 0.03)
+
+
+## 2026-12-03 PvP 实测（pvp_report.md 问题 5）：一口火里，真人（别的玩家的木偶 / 擂台 AI 陪练）只有第一跳给硬直，之后每跳只扣血不打断（chip）——
+## 原来每 0.2 秒一跳、每跳硬直 0.5 秒，烧上就连续动不了 2.0 ~ 3.7 秒，横移走不出火。野怪 / 木桩照旧每跳硬直（刷怪手感不变）。
+## 几何同 kit_base.hit_line（这里要按人换 info，hit_line 只回个数）
+func _br_line_hit(from: Vector3, dir: Vector3, length: float, width: float, info: Dictionary) -> int:
+	var n := 0
+	var d := dir.normalized()
+	var seen: Dictionary = _br.get("stunned", {})
+	for e in Proj.targets(player.get_tree()):
+		if not Proj.alive(e):
+			continue
+		var ec := Proj.aim_of(e)
+		var along := (ec - from).dot(d)
+		if along < -1.0 or along > length + Proj.body_r(e):
+			continue
+		if ((ec - from) - d * along).length() > width + Proj.body_r(e):
+			continue
+		var one := info.duplicate()
+		one["dir"] = d
+		one["contact"] = ec - d * minf(Proj.body_r(e), 0.8)
+		var pvp := bool(player.air._pvp(e)) or e.has_meta("inh_pvp_cap")
+		var id := e.get_instance_id()
+		if pvp and seen.has(id):
+			one["chip"] = true
+			one["stun"] = 0.0
+			one["pstun"] = 0.0
+			one["kb"] = 0.0
+		if _hit_one(e, one) >= 0:
+			n += 1
+			if pvp and not seen.has(id):
+				seen[id] = true
+				stat["br_chip_first"] = int(stat.get("br_chip_first", 0)) + 1
+			elif pvp:
+				stat["br_chip"] = int(stat.get("br_chip", 0)) + 1
+	if not _br.is_empty():
+		_br["stunned"] = seen
+	return n
 
 
 ## 龙息开喷（招式 dr_e / dr_ae 的判定点）：人形 E 的那一口
@@ -2461,7 +2505,9 @@ func _sl_tick(dt: float) -> void:
 		var p2 := ground + Vector3.UP * 11.0 + fl * 0.18
 		var p3 := ground - Vector3.UP * 0.6
 		head = _bez3(top, p1, p2, p3, v)
-		if td >= 1.0 or head.y <= ground.y + 0.4:
+		if td >= 1.0 or head.y <= ground.y + 0.4 or (bool(_sl.get("gulp", false)) and gulp_rush()):
+			if td < 1.0:
+				stat["gulp_rush"] = int(stat.get("gulp_rush", 0)) + 1      # 攻方掉帧：按真实时间提前砸（叼住不超过 GULP_SLAM_AT）
 			_sl_land(ground)
 			return
 	if s != null and is_instance_valid(s):
@@ -2604,7 +2650,11 @@ static func _dive_fx(ground: Vector3) -> void:
 ## 砸地（_sl_land）：先放开（贴在坑心上方），单独吃终结技 × GULP_K（单体加成），范围那一下跳过他；
 ## 打断（_sl_abort / 驭龙被撤 / 化龙结束）立刻放开；叼住超过 GULP_HOLD_MAX 秒自己放开（保险）
 const GULP_K := 1.25
-const GULP_HOLD_MAX := 4.5
+## 2026-12-03 PvP 实测（pvp_report.md 问题 3）：叼住按真实时间封顶。叼着拔高（CHOMP_T 0.9）+ 俯冲（0.55 ~ 1.15）本来约 2 秒战斗时间，
+## 但战斗时钟一帧最多走 1/30 秒（Combat.MAX_DT）—— 攻方掉到 30 帧以下（手机网页 / 机器忙）就按真实时间拉长，实测被叼的人连续动不了到 5.66 秒。
+## 现在：咬中后过 GULP_SLAM_AT 秒（真实时间）还没砸下去就立刻砸（gulp_rush）；GULP_HOLD_MAX 是两边的保险（被叼那边到点自己松开）
+const GULP_HOLD_MAX := 3.0
+const GULP_SLAM_AT := 2.4
 const COMBAT_REG := "res://scripts/combat/combat_registry.gd"      # 工作者 S 的战斗体登记表（在的话按它的 kind 认「玩家」）
 var _gulp := {}
 
@@ -2677,6 +2727,11 @@ func gulp_hold(e: Node3D) -> bool:
 	_gulp = {"e": e, "kind": kind, "t0": Time.get_ticks_msec() * 0.001, "n": 0}
 	stat["gulp_hold"] = int(stat.get("gulp_hold", 0)) + 1
 	return true
+
+
+## 叼住已经 GULP_SLAM_AT 秒（真实时间）：别再拔高 / 俯冲了，马上砸（dragon_rider._chomp_tick 和 _sl_tick 看它）
+func gulp_rush() -> bool:
+	return not _gulp.is_empty() and Time.get_ticks_msec() * 0.001 - float(_gulp["t0"]) > GULP_SLAM_AT
 
 
 func gulp_holding() -> Node3D:

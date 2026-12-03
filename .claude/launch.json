@@ -382,20 +382,100 @@
     {
       "name": "xian-web-fz",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m","http.server","8903","--bind","127.0.0.1","--directory","C:/Users/chenyahan/xian_web_fz_ovl"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8903",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_fz_ovl"
+      ],
       "port": 8903
     },
     {
       "name": "xian-web-prep",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m","http.server","8905","--bind","127.0.0.1","--directory","C:/Users/chenyahan/xian_web_prep_ovl"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8905",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_prep_ovl"
+      ],
       "port": 8905
+    },
+    {
+      "name": "xian-web-fjloot",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8941",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_fjloot"
+      ],
+      "port": 8941
     },
     {
       "name": "xian-web-fz3",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m","http.server","8931","--bind","127.0.0.1","--directory","C:/Users/chenyahan/xian_web_fz3_ovl"],
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8931",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_fz3_ovl"
+      ],
       "port": 8931
+    },
+    {
+      "name": "xian-web-crashdbg",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8951",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_crashdbg"
+      ],
+      "port": 8951
+    },
+    {
+      "name": "xian-web-terrain",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8961",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_terrain"
+      ],
+      "port": 8961
+    },
+    {
+      "name": "xian-web-unlock",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8971",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_unlock"
+      ],
+      "port": 8971
     }
   ]
 }

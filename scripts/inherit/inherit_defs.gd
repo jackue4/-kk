@@ -358,6 +358,9 @@ static func get_def(id: String) -> Dictionary:
 		return _def_cache[id]
 	var out := {}
 	var p := str(entry(id).get("def", ""))
+	# 2026-12-02 批量做传承（.claude/skills/inherit-forge）：名录里没写 def 的，按约定路径找 scripts/inherit/<id>/def_<id>.gd —— 新传承不用改这张表
+	if p == "" and has(id):
+		p = conv_path(id, "def")
 	if p != "" and ResourceLoader.exists(p):
 		var s: Variant = load(p)
 		if s is GDScript:
@@ -366,6 +369,21 @@ static func get_def(id: String) -> Dictionary:
 				out = c["DEF"]
 	_def_cache[id] = out
 	return out
+
+
+## 约定路径（批量做传承用）：scripts/inherit/<id>/<kind>_<id>.gd（kind = def / kit / poses / look / walk）
+static func conv_path(id: String, kind: String) -> String:
+	return "res://scripts/inherit/%s/%s_%s.gd" % [id, kind, id]
+
+
+## 约定的联机画面号段：名录下标 i → [1000 + 30i, 1029 + 30i]（化龙 100~129 / 佛掌 130~159 / 法诀 160~189 是手写的老号段，不在这里）
+const FX_BASE := 1000
+const FX_SPAN := 30
+static func fx_range(id: String) -> Array:
+	var i := index_of(id)
+	if i < 0:
+		return []
+	return [FX_BASE + FX_SPAN * i, FX_BASE + FX_SPAN * i + FX_SPAN - 1]
 
 
 ## 能装配 / 能用（有 def 且载得进来）

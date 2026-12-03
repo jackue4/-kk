@@ -12,6 +12,7 @@ extends CanvasLayer
 ##   · 这一层在暂停时照常收事件（PROCESS_MODE_ALWAYS）：否则暂停期间抬起的手指永远收不到「抬起」，摇杆就卡在那儿了。
 ## 故意不写 class_name：用 preload 引用。
 
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：没开放的按钮不露（unlocks.gd）
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
 const LOOK_SENS := 0.0052
 ## 2026-11-21 QA BUG-08：手机上没法缩放镜头（桌面是滚轮 3~16 米）。已有一根手指在转镜头时，镜头区再按下第二根 = 双指缩放，
@@ -161,6 +162,23 @@ func _hero() -> bool:
 	return player != null and player.hero_id != "" and player.kit != null and is_instance_valid(player.kit)
 
 
+## 2026-12-02 凡阶 3C 接口（.claude/skills/inherit-forge/references/framework.md 第十一节）：攻 / 御 / 闪 / 飞 四颗键，
+## 传承 kit 可以换字（btn_text(id)）/ 换这一下按下发的动作（btn_act(id)，松开发同一个）；返回 "" = 照常。技能四键走 kit 的 touch_text
+const KIT_BTNS := ["attack", "guard", "dash", "move"]
+func _kit_btn(m: String, id: String) -> String:
+	if not KIT_BTNS.has(id) or not _hero() or not player.kit.has_method(m):
+		return ""
+	return str(player.kit.call(m, id))
+
+
+## 2026-12-03 灵阶批 A（离火火候）：传承 kit 给攻 / 御 / 闪 / 飞加一圈量条 —— btn_ring(id) 返回 [0~1, 颜色]，[] = 不画
+func _kit_ring(id: String) -> Array:
+	if not KIT_BTNS.has(id) or not _hero() or not player.kit.has_method("btn_ring"):
+		return []
+	var v: Variant = player.kit.call("btn_ring", id)
+	return v as Array if v is Array and (v as Array).size() >= 2 else []
+
+
 func _btn_r(b: Dictionary) -> float:
 	if _hero() and HERO_POS.has(str(b["id"])):
 		return float((HERO_POS[str(b["id"])] as Array)[1])
@@ -171,6 +189,8 @@ func _btn_on(b: Dictionary) -> bool:
 	var air := player != null and player.st == Player.St.AIR
 	if peace and PEACE_HIDE.has(str(b["id"])):
 		return false
+	if str(b["id"]) == "guard" and not Unl.has("guard") and not (player != null and player.air.riding()):
+		return false      # 2026-12-02：护体炼气二层开放（驭龙时这颗是「降」，照露）
 	if _hero():
 		var bid := str(b["id"])
 		if HERO_SLOT.has(bid):
@@ -180,13 +200,14 @@ func _btn_on(b: Dictionary) -> bool:
 		if bid == "rp" or bid == "rn":
 			return false
 	if str(b["mode"]) == "fajue":
-		return player != null and player.fajue != null and bool(player.fajue.call("has_units")) and not player.is_downed() and not player.dead
+		return player != null and player.fajue != null and Unl.has("fajue") and bool(player.fajue.call("has_units")) and not player.is_downed() and not player.dead
 	if str(b["mode"]) == "awk":
 		return _hero() and air and player.air.awaken >= 100.0 and player.air.awake_t <= 0.0
 	if str(b["mode"]) == "fruit":
 		# 只英雄档（别的档 match 末尾会 return true，所有人都看得到）；同技能键：腾空 / 关卡里地上才露
 		# 2026-11-26 晚 上古传承：装配了能用的传承才露（没装配 = 不显示；字是那枚传承的字形，见下面画字处）
-		return _hero() and player.fruit != null and bool(player.fruit.call("has_equip")) and (air or (_ex_ground() and not player.is_downed()))
+		# 2026-12-02 按等级开放：btn_mode 0 不露 / 1 能用 / 2 锁着（本命品阶高过境界，露着让人知道几层开放）
+		return _hero() and player.fruit != null and int(player.fruit.call("btn_mode")) > 0 and (air or (_ex_ground() and not player.is_downed()))
 	if str(b["mode"]) == "ult":
 		# 大招：大乘、能放、灵力够时才浮出来
 		return player != null and Realm.art(player.realm) == 6 and player.can_ult() and not player.ult.active \
@@ -288,6 +309,10 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 				_move_t = 0.0
 			elif str(b["id"]) == "move" and player != null and player.air.riding():
 				act = "jump"      # 2026-11-27 觉醒驭龙：右上角这颗按住 = 龙往上升（字写「升」）
+			var ka := _kit_btn("btn_act", str(b["id"]))
+			if ka != "":
+				act = ka      # 2026-12-02 凡阶 3C：传承 kit 换这一下发的动作（踏云 / 荡丝 / 冲浪：「飞」= 跳）
+				_move_t = -1.0
 			_acts[idx] = act
 			if _hero() and HERO_SLOT.has(str(b["id"])) and player.kit.has_method("steer_input"):
 				_sk_drag[idx] = {"slot": int(HERO_SLOT[str(b["id"])]), "o": pos, "v": Vector2.ZERO}
@@ -667,6 +692,13 @@ func _draw_pad() -> void:
 			_pad.draw_arc(c, r + 7.0, -PI * 0.5, -PI * 0.5 + TAU * float(player.fruit.call("ratio")), 40, Color(dcol.lightened(0.35), 0.95), 6.0, true)
 		_pad.draw_circle(c, r * 0.97, fill, true, -1.0, true)
 		_ring(c, r, Color(line, 0.94 if usable else 0.4), float(i) * 1.7)
+		var kring := _kit_ring(bid)
+		if not kring.is_empty():
+			var rf := clampf(float(kring[0]), 0.0, 1.0)
+			var rcol: Color = kring[1]
+			_pad.draw_arc(c, r + 9.0, 0.0, TAU, 40, Color(rcol.darkened(0.55), 0.5), 7.0, true)
+			if rf > 0.0:
+				_pad.draw_arc(c, r + 9.0, -PI * 0.5, -PI * 0.5 + TAU * rf, 40, Color(rcol.lightened(0.15), 0.98), 7.0, true)
 		if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("_aw") and player.fruit != null \
 				and bool(player.kit.call("_aw", int(HERO_SLOT[bid]))):
 			# 2026-11-26 上古传承：觉醒中，这一槽是觉醒版（按槽觉醒）—— 外面一圈呼吸的传承觉醒色（化龙 = 金赤），没觉醒的槽不画
@@ -730,6 +762,9 @@ func _draw_pad() -> void:
 						txt = "疾"
 			if str(b["id"]) == "summon" and player != null and player.mp_busy:
 				txt = "收"      # 飞剑阵开着：再点一下收起
+			var kbt := _kit_btn("btn_text", str(b["id"]))
+			if kbt != "":
+				txt = kbt      # 2026-12-02 凡阶 3C：传承 kit 换攻 / 御 / 闪 / 飞的字（踏 / 丝 / 跃 / 拔 / 回 / 旋 / 影）
 			if _hero() and HERO_SLOT.has(str(b["id"])) and hint == "" and not accept:
 				txt = str(player.kit.call("touch_text", int(HERO_SLOT[str(b["id"])])))
 			if str(b["id"]) == "fajue" and player != null and player.fajue != null:
@@ -751,14 +786,72 @@ func _draw_pad() -> void:
 			if lock_lv > 0:
 				_lock_glyph(c, r, lock_lv, tc)
 				continue
+			if bid == "fruit" and player.fruit != null and int(player.fruit.call("btn_mode")) == 2:
+				var fl := str(player.fruit.call("lv_block"))
+				_lock_glyph(c, r, 0, tc, fl.get_slice("·", 1).strip_edges().left(2) if fl.contains("·") else "")
+				continue
 			var ts := bf.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 			_pad.draw_string(bf, c + Vector2(-ts.x * 0.5, ts.y * 0.3), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
 					Color(tc, 0.98 if usable else 0.45))
 			# §十四（本命传承）：化龙不花份数——果键只写本命那枚的字 + 冷却扫过的暗扇（_btn_state 的 cd_ratio），不再画份数角标
+	_draw_tip()
+
+
+## 2026-12-02 第一次用的引导（hud.gd 每帧写 tip_btn / tip_text）：那颗按钮外面一圈呼吸的金光 + 旁边一张小纸条写怎么用。
+## 按钮这会儿不在屏幕上就不画（hud 那边改用屏幕上方的横条）
+var tip_btn := ""
+var tip_text := ""
+
+
+## 引导要圈的那颗按钮现在露着吗（hud 判断用纸条还是横条）
+func tip_visible(id: String) -> bool:
+	if blocked or not visible:
+		return false
+	for b: Dictionary in BUTTONS:
+		if str(b["id"]) == id:
+			return _btn_on(b)
+	return false
+
+
+func _draw_tip() -> void:
+	if tip_btn == "" or not tip_visible(tip_btn):
+		return
+	var b: Dictionary = {}
+	for x: Dictionary in BUTTONS:
+		if str(x["id"]) == tip_btn:
+			b = x
+	var c := _btn_pos(b)
+	var r := _btn_r(b)
+	var t := Time.get_ticks_msec() * 0.001
+	var p := 0.5 + 0.5 * sin(t * 5.0)
+	var gold := Color(1.0, 0.84, 0.4)
+	# 一圈呼吸的金光（外扩的那圈越扩越淡）
+	_pad.draw_arc(c, r + 8.0 + 4.0 * p, 0.0, TAU, 48, Color(gold, 0.75 + 0.25 * p), 5.0, true)
+	var k := fmod(t * 0.9, 1.0)
+	_pad.draw_arc(c, r + 10.0 + 34.0 * k, 0.0, TAU, 48, Color(gold, 0.55 * (1.0 - k)), 3.0, true)
+	if tip_text == "":
+		return
+	# 纸条：放在按钮朝屏幕中间的那一边（右下角那簇放左边、右上角那颗放下边）
+	var f := UiStyle.kai()
+	var fs := 26
+	var ts := f.get_string_size(tip_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	var pad := Vector2(18.0, 12.0)
+	var box := Rect2(Vector2.ZERO, ts + pad * 2.0)
+	var vs := _size()
+	if c.y < vs.y * 0.4:
+		box.position = Vector2(c.x - box.size.x + r * 0.6, c.y + r + 22.0)
+	else:
+		box.position = Vector2(c.x - r - 26.0 - box.size.x, c.y - box.size.y * 0.5)
+	box.position.x = clampf(box.position.x, 12.0, vs.x - box.size.x - 12.0)
+	box.position.y = clampf(box.position.y, 12.0, vs.y - box.size.y - 12.0)
+	box.position.y += -4.0 * p
+	_pad.draw_rect(box, Color(UiStyle.SURF, 0.94), true)
+	_pad.draw_rect(box, Color(gold, 0.9), false, 2.0)
+	_pad.draw_string(f, box.position + Vector2(pad.x, pad.y + f.get_ascent(fs)), tip_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UiStyle.TEXT, 1.0))
 
 
 ## 锁着的技能键：一把小锁（锁身圆角块 + 锁梁弧 + 锁孔）压在圆心偏上，下面一行「LvN」（数字和字母，随包字体都有）
-func _lock_glyph(c: Vector2, r: float, lv: int, tc: Color) -> void:
+func _lock_glyph(c: Vector2, r: float, lv: int, tc: Color, label := "") -> void:
 	var col := Color(tc, 0.62)
 	var w := r * 0.5
 	var h := r * 0.38
@@ -769,7 +862,7 @@ func _lock_glyph(c: Vector2, r: float, lv: int, tc: Color) -> void:
 	_pad.draw_circle(body.get_center() + Vector2(0.0, -h * 0.08), r * 0.055, Color(UiStyle.SURF, 0.9), true, -1.0, true)
 	_pad.draw_rect(Rect2(body.get_center() + Vector2(-r * 0.018, -h * 0.05), Vector2(r * 0.036, h * 0.28)), Color(UiStyle.SURF, 0.9), true)
 	var lf := UiStyle.kai()
-	var t := "Lv%d" % lv
+	var t := label if label != "" else "Lv%d" % lv      # 2026-12-02：锁着的果键写境界（化神 / 元婴）
 	var fs := int(r * 0.34)
 	var ts := lf.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 	_pad.draw_string(lf, c + Vector2(-ts.x * 0.5, r * 0.56), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(tc, 0.82))

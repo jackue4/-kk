@@ -19,6 +19,7 @@ extends Node3D
 const Data := preload("res://scripts/raid_data.gd")
 const Search := preload("res://scripts/raid_search.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放（unlocks.gd）
 const RING_SH := preload("res://shaders/shenshi_ring.gdshader")
 const RIBBON_SH := preload("res://shaders/shenshi_ribbon.gdshader")
 const XRAY_SH := preload("res://shaders/shenshi_xray.gdshader")
@@ -133,6 +134,11 @@ func scan() -> bool:
 		return false
 	if mgr.trib_active() or not mgr.player.is_alive():
 		return false
+	if not Unl.has("shenshi"):
+		# 2026-12-02 按等级开放：神识炼气二层开放（被动探明照旧）
+		if mgr.hud != null:
+			mgr.hud.toast("神识 · %s" % Unl.lock_text("shenshi"), Color(0.78, 0.8, 0.86))
+		return false
 	if cd_left > 0.0:
 		if mgr.hud != null:
 			mgr.hud.toast("神识尚未复原（%d 秒）" % ceili(cd_left), Color(0.78, 0.8, 0.86))
@@ -157,6 +163,7 @@ func scan() -> bool:
 	_spawn_ribbons()
 	_spawn_wisps()
 	Sfx.play("perfect", -7.0, 0.7 + 0.03 * float(cur_realm))
+	Unl.mark_used("shenshi")
 	return true
 
 

@@ -23,6 +23,7 @@ signal closed
 const Profile := preload("res://scripts/raid_profile.gd")      # 2026-11-25 主干解耦：英雄存档挪回修仙存档
 const UiStyle := preload("res://scripts/ui_style.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：没开放的技能底下标「几层开放」
 const HeroSkin := preload("res://scripts/hero_skin.gd")
 const VoxelHero := preload("res://scripts/voxel_hero.gd")
 const Rig := preload("res://scripts/fighter_rig.gd")
@@ -935,6 +936,8 @@ func _pick_skill(i: int, play: bool) -> void:
 		name_t = "觉醒"
 		var aw: Variant = d.get("awaken", "")
 		desc_t = str((aw as Dictionary).get("desc", "")) if aw is Dictionary else str(aw)
+		if not Unl.has("awaken"):
+			_sk_meta.add_child(_tag(Unl.lock_text("awaken"), UiStyle.CINNABAR))      # 2026-12-02 按等级开放
 	else:
 		var sk := HeroDefs.skill(s.id, _skill - 1)
 		name_t = str(sk.get("name", ""))
@@ -945,6 +948,8 @@ func _pick_skill(i: int, play: bool) -> void:
 			_sk_meta.add_child(_tag("灵力 %s" % _num(float(sk.get("mp", 0.0))), UiStyle.INDIGO))
 		if bool(sk.get("awake_only", false)):
 			_sk_meta.add_child(_tag("觉醒中才能放", UiStyle.QING))
+		if not Unl.skill_open(_skill - 1):
+			_sk_meta.add_child(_tag(Unl.lock_text(Unl.skill_id(_skill - 1)), UiStyle.CINNABAR))      # 2026-12-02 按等级开放
 		if str(sk.get("awake", "")) != "":
 			awake_t = "觉醒后 → " + str(sk.get("awake", ""))
 	_sk_name.text = name_t

@@ -50,6 +50,11 @@ func _hero_ok() -> bool:
 
 # ---------- 熟练门控 / 按槽觉醒 ----------
 
+## 2026-12-02 按等级开放只管英雄自己的四招；传承的四招按熟练门控（下面的 slot_locked）
+func lv_locked(_i: int) -> bool:
+	return false
+
+
 ## 第 i 个技能熟练够不够（没装 Fruit 节点的老场景当全开）
 func slot_locked(i: int) -> bool:
 	var f := _fr()
@@ -250,6 +255,7 @@ func tick(dt: float) -> void:
 
 ## 伤害：熟练倍率（PvP 加成封顶）乘在每一下上。kit 里所有判定（hit_area / hit_line / 子类直接调的）都走这里
 func _hit_one(e: Node3D, info: Dictionary) -> int:
+	info["inh"] = true      # 2026-12-03 传承打的：对方被打飞砸地 / 撞墙只算 air_melee.CRASH_INH（联机走命中包的 inh）
 	var f := _fr()
 	if f == null:
 		return super._hit_one(e, info)
@@ -340,6 +346,62 @@ func _layer_awaken() -> void:
 
 func _layer_awake_end() -> void:
 	pass
+
+
+# ---------- 3C 小工具（2026-12-02 凡阶批量；接口说明 .claude/skills/inherit-forge/references/framework.md 第十一节）----------
+# 子类可选写的 3C 钩子（都不写 = 和原来一样）：
+#   drive_move(dt, want) -> Variant   player._air / _ground：返回 Vector3 = 这一帧的速度（接管移动），null = 照常
+#   jump_press() -> bool              按跳的那一下：true = 归我
+#   blink_press() -> bool             闪现：true = 我自己做了（次数 player.dash_n / 冷却 player._blink_cd 自己扣）
+#   cam_req() -> Dictionary           软镜头请求（camera_rig.REQ_ZERO 那几个键 + focus / follow / rate）
+#   btn_text(id) / btn_act(id) -> String   触屏 攻 / 御 / 闪 / 飞 换字 / 换动作（id = attack / guard / dash / move）
+#   net_bits() 带 STEALTH_FLAG = 隐身（远端淡没、自动索敌 / 锁定 / 小地图跳过）；带 FORM_FLAG = 形态（远端 look.set_form）
+
+const FORM_FLAG := 1 << 17      # = remote_player.FORM_BIT（佛掌 / 熔岩那几枚自己也定义了 FORM_BIT，这里换个名字免得撞父类常量）
+const STEALTH_FLAG := 1 << 18   # = remote_player.STEALTH_BIT
+
+
+## 摇杆原始输入（键盘 WASD / 触屏左半屏摇杆都走这几个动作）：x 右为正、y 往后为正（同 Input.get_vector）
+func stick() -> Vector2:
+	return Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+
+
+## 摇杆换成世界方向（长度 0~1）：flat = 只按镜头偏航（地面 / 贴地载具）；false = 同空战（带镜头俯仰）
+func stick_dir(flat := true) -> Vector3:
+	var iv := stick()
+	var b: Basis = Basis(Vector3.UP, player.cam.yaw) if flat else (player.call("_fly_basis") as Basis)
+	return (b * Vector3(iv.x, 0.0, iv.y)).limit_length(1.0)
+
+
+## drive_move 接管空战移动时框架不自动落地：贴着地面 / 平台顶面了就落地（force = 不管贴没贴都转地面状态）。返回落没落
+func land_now(force := false) -> bool:
+	if player.st != Player.St.AIR:
+		return false
+	if not force and not bool(player.call("_touching_floor")):
+		return false
+	player.call("_land")
+	return true
+
+
+## 整棵节点半透明（a = 1 原样、0 看不见）：GeometryInstance3D.transparency。隐身时给自己的身体用（player.visual），出来记得还原 1.0
+static func ghost_alpha(root: Node, a: float) -> void:
+	if root is GeometryInstance3D:
+		(root as GeometryInstance3D).transparency = clampf(1.0 - a, 0.0, 1.0)
+	for c in root.get_children():
+		ghost_alpha(c, a)
+
+
+# ---------- 换 M1（2026-12-02 灵阶批量；接口说明 framework.md 第十二节）----------
+# 子类可选写的（都不写 = M1 还是英雄的，和原来一模一样）：
+#   m1_chain() -> Array      招式 id（def.moves 里的）：顶替英雄的 M1 连段；觉醒 / 状态不同就返回另一张；返回 [] = 用英雄的
+#   m1_press() -> bool       按下「攻」：true = 我自己做了（喷火 / 射击……，不出连段、不缓冲、按住不转蓄力）；false = 照常
+#   m1_release()             松开「攻」
+#   on_charge_release(k, kind) -> bool   长按蓄力松手（本类缺省转给英雄 kit；子类覆盖 = 换掉蓄力重击）
+# 没换 M1 的传承想知道英雄的 M1 打中了谁：连 player.melee.combat_event，"air_hit" 的 info 里有 t（目标）/ id（招式）/ dmg / layer（false = 英雄的招）
+
+## 「攻」这会儿是不是按着（键盘 / 触屏都走 attack 动作；按住喷火、蓄射这类自己轮询）
+func m1_held() -> bool:
+	return Input.is_action_pressed("attack")
 
 
 ## 吃下去那一下（fruit_layer.eat 设好 def / hero_kit / 冷却之后调）

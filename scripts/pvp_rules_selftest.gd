@@ -71,7 +71,7 @@ static func run(hub, role: String) -> void:
 	if legacy:
 		AirMelee.pvp_legacy = true
 		Remote.pvp_rules = false
-	if scen == "hero" or scen == "ride" or scen == "fsum" or scen == "gulp":
+	if scen == "hero" or scen == "ride" or scen == "fsum" or scen == "gulp" or scen == "inh":
 		# 2026-11-25 英雄技能对真人：先换英雄再配对（握手里带的是这时的英雄）
 		p.set_hero(_arg("--pvp-hero-%s=" % role, "yujian"))
 	# 2026-11-25 主干解耦：英雄档下 set_realm 也生效了（以前被吞掉、两边实际都是结丹）。两个窗口要给同一个 --pvp-realm，
@@ -118,6 +118,13 @@ static func run(hub, role: String) -> void:
 		await _fajue_mx(hub, role, pup)   # 2026-12-01 法诀斗法三期：两个真人拿不同的诀链 / 心法对轰，量每一组的数
 	elif scen == "clash2":
 		await _clash2(hub, role, pup)
+	elif scen == "inh":
+		# 2026-12-02 灵阶批量：任意一枚传承的双开 PvP 实测（_tasks/inherit/pvp/inh_pvp.gd，剧本 _tasks/inherit/<id>/pvp_spec.gd；不进包，所以按路径懒加载）
+		var ip := "res://_tasks/inherit/pvp/inh_pvp.gd"
+		if ResourceLoader.exists(ip):
+			await (load(ip) as GDScript).call("run", hub, role, pup)
+		else:
+			print("[pvp] %s：没有 %s（正式包里不带 _tasks），自检中止" % [role, ip])
 	else:
 		await _fight(hub, role, pup, scen, secs, legacy, realm)
 	await _wait(hub, 0.5)

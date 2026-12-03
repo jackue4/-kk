@@ -47,6 +47,7 @@ const FX_RSUMMON := 125       # 龙魂分身：pos 从龙身侧哪出来，dir �
 const FX_GULP := 126          # 三期 §五 神龙降世吞咬：pos 龙嘴，dir 冲的方向，roll 0 = 冲出去（破空）/ 1 = 咬中 / 2 = 扑空
 const KIT_FX_CLAW := 103      # = kit_dragon.FX_CLAW（爪痕，远端照旧按它画）
 const KIT_SUM_EMERGE := 0.36  # = kit_dragon.SUM_EMERGE（召龙判定的时间窗按它算）
+const VORTEX_FWD := 3.0       # 2026-12-03：驭龙龙卷的圆心在龙嘴前方多远
 
 # ---- 飞行 ----
 const CRUISE := 22.0          # 游动速度（米 / 秒）
@@ -178,7 +179,10 @@ const GULP_CONE := 1.0472     # ±60°
 const GULP_NEAR := 4.0        # 「最近的几个」：比最近那个远不到 4 米（或 25%）的都在里面随机挑
 const GULP_DASH := 0.5        # 冲过去多久
 const GULP_VMAX := 115.0
-const GULP_TURN := 3.2        # 冲刺中最多每秒转多少（弧度）：侧闪 / 闪现还躲得开
+## 2026-12-03 PvP 实测（_tasks/inherit/hualong/pvp_report.md 问题 4）：原来冲刺一路追着他现在的位置（每秒转 3.2 弧度），0.15 秒闪现 6 回只躲开 4 回
+## （攻方这一端的木偶比他本人慢 0.1 ~ 0.2 秒，闪了照样被追上）。现在照 framework 第十三节的规矩：落点在按下那一刻定死（_g.aim），冲 GULP_DASH 秒到，
+## 到了他离龙嘴 GULP_HIT_R 以外就扑空 —— 冲刺这 0.5 秒里闪现 / 全速横移都躲得开；站着不动、往前迎的照样被叼
+const GULP_TURN := 3.2        # 冲刺中最多每秒转多少（弧度）：落点定死后只用来把龙头转向那一点
 const GULP_HIT_R := 4.0       # 到了以后目标离龙嘴不超过这么远才算咬中
 const GULP_WHIFF := 0.55      # 扑空收招
 const GULP_MISS_CD := 4.0     # 扑空后 R 的冷却
@@ -1519,7 +1523,9 @@ func _cast_tail(aw: bool) -> bool:
 		_lash_k = 0.8
 		_lash_two = true
 		_lash_side = _lash_dir_pick()
-		var c := _body(0.35) + Vector3.UP * 1.0
+		# 2026-12-03 PvP 实测（pvp_report.md 问题 2）：圆心原来在龙身 35% 处（龙头后约 7.7 米），龙头前 8 米 5 / 5 打空 ——
+		# 改到龙嘴前方 VORTEX_FWD 米：10 米圈罩住龙头前方 ~13 米到龙头后 ~7 米（和人形龙卷「以人为心」一样，罩着正前方的对手）
+		var c := _mouth() + _hflat() * VORTEX_FWD + Vector3.UP * 0.5
 		if kit.has_method("_vortex"):
 			kit.call("_vortex", c)
 		Sfx.play("fist_charge", -3.0, 0.9)
@@ -1814,13 +1820,15 @@ func _gulp_start(tg: Node3D) -> bool:
 	return true
 
 
-## 冲刺：追着他现在的位置（每秒最多转 GULP_TURN），到了让龙嘴正好在他身上；一路冻残影
+## 冲刺：冲向按下那一刻他在的位置（2026-12-03 起落点定死、不再追 —— 见 GULP_TURN），到了让龙嘴正好在那一点；一路冻残影
 func _gulp_tick(cdt: float) -> Vector3:
 	_g["t"] = float(_g["t"]) + cdt
 	var t := float(_g["t"])
+	# 水平落点定死（侧闪 / 横移躲得开），高度跟着他（悬停的人 / AI 上下浮动、起落几米，别因为这个扑空）
 	var tg: Variant = _g.get("tg")
 	if is_instance_valid(tg) and Proj.alive(tg):
-		_g["aim"] = Proj.aim_of(tg as Node3D)
+		var am: Vector3 = _g["aim"]
+		_g["aim"] = Vector3(am.x, Proj.aim_of(tg as Node3D).y, am.z)
 	var c := player.center()
 	var to: Vector3 = (_g["aim"] as Vector3) - c
 	var dist := to.length()
@@ -1864,7 +1872,12 @@ func _gulp_arrive() -> void:
 	var hit := false
 	if is_instance_valid(tg) and Proj.alive(tg):
 		var e := tg as Node3D
-		hit = Proj.aim_of(e).distance_to(m) <= GULP_HIT_R + Proj.body_r(e) and bool(kit.call("gulp_can_hold", e))
+		# 2026-12-03：落点定死后，龙嘴停在落点前一点（龙头 stop 2.4 米、嘴偏下偏前）—— 离龙嘴或离定死的落点 GULP_HIT_R 以内都算咬中
+		# （fgulp 陪练：悬停的 AI 漂了 1.95 米、离嘴 4.05 差 5 厘米扑空）；闪现 / 全速横移挪出 6 米以上照样扑空
+		var ea := Proj.aim_of(e)
+		var dm := minf(ea.distance_to(m), ea.distance_to(_g.get("aim", m) as Vector3))
+		gulp_stat["catch_d"] = snappedf(dm, 0.01)
+		hit = dm <= GULP_HIT_R + Proj.body_r(e) and bool(kit.call("gulp_can_hold", e))
 	if hit and bool(kit.call("gulp_hold", tg)):
 		_chomp_begin(tg as Node3D)
 	else:
@@ -1941,8 +1954,8 @@ func _chomp_tick(cdt: float, dt: float) -> Vector3:
 	if t > 0.32 and t - cdt <= 0.32:
 		Sfx.play("whoosh_fist", -3.0, 0.55)
 		player.cam.add_trauma(0.2)
-	if u >= 1.0:
-		_gulp_carry()
+	if u >= 1.0 or (kit != null and is_instance_valid(kit) and kit.has_method("gulp_rush") and bool(kit.call("gulp_rush"))):
+		_gulp_carry()      # 2026-12-03：攻方掉帧时按真实时间提前接俯冲（叼住不超过 kit.GULP_SLAM_AT）
 	return v
 
 

@@ -205,6 +205,10 @@ func _run() -> void:
 	if _fruit_wanted():
 		await _fruit_takes(keys)
 		await (load("res://scripts/inherit/fozhang/fz_walk.gd") as GDScript).new().run(self)      # 2026-11-30 金刚佛掌的走查（fz_* 标签）
+		# 2026-12-02 按约定放在 scripts/inherit/<id>/ 的传承：各自的 walk_<id>.gd（TAGS 里有被点名的才跑；inherit_registry.gd）
+		for w: Array in (load("res://scripts/inherit/inherit_registry.gd") as GDScript).call("walks"):
+			if (w[1] as Array).any(func(t: Variant) -> bool: return _only.has(str(t))):
+				await (w[0] as GDScript).new().run(self)
 	if _only.has("net"):
 		await _net_ext_check()
 	say("结束")
@@ -590,7 +594,7 @@ func _inh_desc() -> String:
 
 
 func _fruit_wanted() -> bool:
-	for t: String in FRUIT_TAGS:
+	for t: String in FRUIT_TAGS + (load("res://scripts/inherit/inherit_registry.gd") as GDScript).call("walk_tags"):
 		if _only.has(t):
 			return true
 	return false

@@ -223,12 +223,16 @@ var _hub_q: Array = []             # 主城里排着队要说的话 [字, 停多
 var _hub_q_t := 0.0
 var _hub_q_chk := 0.0
 ## 新号第一次进主城的三句引导（2026-11-25 主干解耦改成修仙版；一个号只说一次，记在 raid_profile 的 stats.intro）
+## 2026-12-02 按等级开放：老的三句还写着「门 0 / 门 2 门 3、元婴才放行」，关卡早改成了头顶的星球（沙海结丹、天工元婴），改成现在的样子
 const INTRO_LINES := [
-	["门 0 木兰草原：采药、杀怪夺宝，找到亮着的传送阵撤出，东西才带得走", 4.5],
-	["右上角「备战」佩戴法宝、带上丹符；「坊市」买丹卖货、炼丹；仓库里的修为丹底下一键服下", 4.5],
-	["修炼场打坐、渡劫破境；到了元婴，门 2 沙海古墟 / 门 3 天工秘所才放行", 4.5],
+	["往天上飞，飞进木兰草原那颗星球：杀怪攒心得，找到亮着的传送阵撤出，心得才化成修为", 5.0],
+	["回城到修炼场打坐、服丹；修为满了凑齐破境丹和灵石就能渡劫", 4.5],
+	["每升一层都会开放新的神通和去处，右上角「境界」里看下一层开放什么", 4.5],
 ]
 const Profile := preload("res://scripts/raid_profile.gd")
+const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放（unlocks.gd）：右上角入口没开放的藏起来、觉醒条、开放演出 / 引导（unlock_ui.gd）
+const UnlockUI := preload("res://scripts/unlock_ui.gd")
+var _unl: Node = null
 
 
 ## 主城 / 老大厅这会儿看得见、没在切场景 / 开菜单 / 黑场 / 演出
@@ -513,6 +517,11 @@ func refresh(p: Player, sm: SwordManager) -> void:
 	_refresh_combat(p)
 	_refresh_cross(p)
 	plate.refresh(p)
+	if _unl == null:
+		_unl = UnlockUI.new()
+		_unl.set("hud", self)
+		add_child(_unl)
+	_unl.call("tick", p)      # 开放演出（主城里）/ 第一次用的引导（关卡里）
 	_hub_notes()
 	if p.hero_id != _help_for:
 		_build_help(p)
@@ -952,25 +961,29 @@ func _build_dock() -> void:
 	for e: Array in [["meta_icon_hero", "英雄", _open_heroes], ["meta_icon_shop", "坊市", _open_meta.bind("shop")], ["meta_icon_rank", "境界", _open_meta.bind("rank")]]:
 		var b := _dock_button(str(e[0]), str(e[1]), "pouch")
 		b.visible = false
-		b.pressed.connect(e[2] as Callable)
+		b.set_meta("unl", str(Unl.DOCK.get(str(e[1]), "")))
+		b.pressed.connect(_dock_press.bind(b, e[2] as Callable))
 		b.add_to_group("touch_ui")
 		add_child(b)
 		_dock.append(b)
 	if ResourceLoader.exists(INHERIT_UI):
 		_inh_btn = _dock_button("meta_icon_inherit", "传承", "pouch")
 		_inh_btn.visible = false
-		_inh_btn.pressed.connect(_open_inherit)
+		_inh_btn.set_meta("unl", "inherit")
+		_inh_btn.pressed.connect(_dock_press.bind(_inh_btn, _open_inherit))
 		_inh_btn.add_to_group("touch_ui")
 		add_child(_inh_btn)
 		_draw_btn = _dock_button("meta_icon_draw", "启灵", "pouch")
 		_draw_btn.visible = false
-		_draw_btn.pressed.connect(_open_inherit.bind(true))
+		_draw_btn.set_meta("unl", "inherit")
+		_draw_btn.pressed.connect(_dock_press.bind(_draw_btn, _open_inherit.bind(true)))
 		_draw_btn.draw.connect(_draw_draw_dot)
 		_draw_btn.add_to_group("touch_ui")
 		add_child(_draw_btn)
 		_codex_btn = _dock_button("meta_icon_codex", "图鉴", "pouch")
 		_codex_btn.visible = false
-		_codex_btn.pressed.connect(_open_inherit.bind(false, true))
+		_codex_btn.set_meta("unl", "inherit")
+		_codex_btn.pressed.connect(_dock_press.bind(_codex_btn, _open_inherit.bind(false, true)))
 		_codex_btn.draw.connect(_draw_inh_dot)
 		_codex_btn.add_to_group("touch_ui")
 		add_child(_codex_btn)
@@ -978,7 +991,8 @@ func _build_dock() -> void:
 	if ResourceLoader.exists(FJ_PAGE):
 		_fj_btn = _dock_button("meta_icon_fajue", "法诀", "pouch")
 		_fj_btn.visible = false
-		_fj_btn.pressed.connect(_open_fajue)
+		_fj_btn.set_meta("unl", "fajue")
+		_fj_btn.pressed.connect(_dock_press.bind(_fj_btn, _open_fajue))
 		_fj_btn.add_to_group("touch_ui")
 		add_child(_fj_btn)
 
@@ -988,27 +1002,33 @@ func _layout_dock() -> void:
 	if _dock.is_empty():
 		return
 	var on := _bag_btn.visible
-	for b in _dock:
-		b.visible = on
-	if _inh_btn != null:
-		_inh_btn.visible = on
-	if _draw_btn != null:
-		_draw_btn.visible = on
-	if _codex_btn != null:
-		_codex_btn.visible = on
-	if _fj_btn != null:
-		_fj_btn.visible = on
+	# 2026-12-02 按等级开放：没开放的入口藏起来；离开放只差下一档的那几颗压暗露着、带一把小锁（点了说几层开放），算预告
+	var order: Array[Button] = [_fj_btn, _codex_btn, _draw_btn, _inh_btn, _dock[0], _bag_btn, _dock[1], _dock[2]]
+	var cur := Unl.lv()
+	var nxt := Unl.next_lv(cur)
+	var shown: Array[Button] = []
+	for b in order:
+		if b == null:
+			continue
+		var uid := str(b.get_meta("unl", ""))
+		var need := Unl.lv_of(uid) if uid != "" else 1
+		var lock := need > cur
+		b.visible = on and (not lock or (need == nxt and (uid != "inherit" or b == _inh_btn)))      # 传承那三颗预告只露「传承」一颗
+		if bool(b.get_meta("locked", false)) != lock:
+			b.set_meta("locked", lock)
+			b.modulate = Color(0.62, 0.62, 0.66, 0.72) if lock else Color.WHITE
+			if lock and not b.draw.is_connected(_draw_dock_lock.bind(b)):
+				b.draw.connect(_draw_dock_lock.bind(b))
+			b.queue_redraw()
+		if b.visible:
+			shown.append(b)
 	if not on:
 		return
 	var vs := get_viewport().get_visible_rect().size
 	var step := DOCK_D + DOCK_GAP
-	var x0 := vs.x - 18.0 - DOCK_D - step * 6.0
-	var order: Array[Button] = [_codex_btn, _draw_btn, _inh_btn, _dock[0], _bag_btn, _dock[1], _dock[2]]
-	for i in order.size():
-		if order[i] != null:
-			order[i].position = Vector2(x0 + step * float(i), 10.0)
-	if _fj_btn != null:
-		_fj_btn.position = Vector2(x0 - step, 10.0)      # 法诀：再往左一颗（后七颗的位置不动）
+	var x0 := vs.x - 18.0 - DOCK_D - step * float(shown.size() - 1)      # 靠右对齐，藏掉的不占位
+	for i in shown.size():
+		shown[i].position = Vector2(x0 + step * float(i), 10.0)
 	# 传承的小红点：隔一会儿问一次存档；亮着时每帧重画（红点会跳）
 	if _inh_btn != null:
 		var now := Time.get_ticks_msec()
@@ -1046,6 +1066,31 @@ func _dock_dot(b: Button) -> void:
 	b.draw_circle(c, r + 2.5, Color(0.06, 0.02, 0.02, 0.9), true, -1.0, true)
 	b.draw_circle(c, r, Color(1.0, 0.24, 0.18), true, -1.0, true)
 	b.draw_circle(c - Vector2(2.5, 2.5), r * 0.35, Color(1, 1, 1, 0.55), true, -1.0, true)
+
+
+## 右上角入口的点击：锁着（预告）的不开，主城里说一句几层开放
+func _dock_press(b: Button, open_fn: Callable) -> void:
+	if bool(b.get_meta("locked", false)):
+		var uid := str(b.get_meta("unl", ""))
+		var hub: Variant = get_parent().get("hub") if get_parent() != null else null
+		if is_instance_valid(hub) and hub.has_method("say"):
+			hub.call("say", "%s · %s" % [Unl.title_of(Unl.entry(uid)), Unl.lock_text(uid)], 2.2)
+		return
+	open_fn.call()
+
+
+## 锁着的入口：右下角一把小锁
+func _draw_dock_lock(b: Button) -> void:
+	if not bool(b.get_meta("locked", false)):
+		return
+	var r := b.size.x * 0.17
+	var c := b.size - Vector2(r * 1.1, r * 1.3)
+	b.draw_circle(c, r * 1.05, Color(0.06, 0.055, 0.07, 0.92), true, -1.0, true)
+	var col := Color(0.92, 0.84, 0.62)
+	var w := r * 0.9
+	var h := r * 0.7
+	b.draw_arc(c + Vector2(0.0, -h * 0.35), w * 0.32, PI, TAU, 12, col, maxf(r * 0.16, 2.0), true)
+	b.draw_rect(Rect2(c + Vector2(-w * 0.5, -h * 0.3), Vector2(w, h)), col, true)
 
 
 ## 点「传承」：开上古传承的全屏页（它自己暂停树、放鼠标，关掉时恢复）。能不能开的条件同 _open_heroes。
@@ -1120,6 +1165,13 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 	_awk_bg.size = Vector2(w + 4.0, 10.0)
 	_awk_fill.position = Vector2(x0, y0)
 	var hero: bool = a.player.hero_id != ""
+	# 2026-12-02 按等级开放：觉醒元婴一层开放，之前这条整个藏起来
+	var awk_on: bool = not hero or Unl.has("awaken") or a.awake_t > 0.0
+	_awk_lab.visible = awk_on
+	_awk_bg.visible = awk_on
+	_awk_fill.visible = awk_on
+	if not awk_on:
+		return
 	if a.awake_t > 0.0:
 		var full := float(a.get("_awake_dur")) if a.get("_awake_dur") != null else 14.0
 		_awk_fill.size = Vector2(w * clampf(a.awake_t / maxf(full, 0.1), 0.0, 1.0), 6.0)

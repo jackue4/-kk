@@ -17,6 +17,12 @@ const KITS := [
 	[160, 189, "res://scripts/fajue/fj_cast.gd"],      # 2026-12-01 法诀（法术 build）
 ]
 
+## KITS + 按约定放在 scripts/inherit/<id>/ 的传承技能脚本（号段 = inherit_defs.fx_range；inherit_registry.gd，2026-12-02 批量做传承）
+static func _all_kits() -> Array:
+	var out: Array = KITS.duplicate()
+	out.append_array((load("res://scripts/inherit/inherit_registry.gd") as GDScript).call("kits"))
+	return out
+
 ## 网格缓存放在 Vfx.root 的 meta 上，不用 static var：这类 load() / preload 进来的脚本里静态变量攥着网格 / 材质，
 ## 退出时引擎会报一串「shaders were never freed / RIDs leaked」（角色二那条线二分出来的）
 static func _cached(key: String) -> ArrayMesh:
@@ -35,11 +41,18 @@ static func ok() -> bool:
 	return Vfx.root != null and is_instance_valid(Vfx.root) and Vfx.root.is_inside_tree()
 
 
+## 2026-12-02 双开 PvP 实测（_tasks/inherit/pvp/inh_pvp.gd）：开着时数一下收到了哪些画面号（kind → 次数），平时关着不记
+static var recv_on := false
+static var recv_log := {}
+
+
 ## 别人放的英雄技能画面（net.gd 的 _hero_fx）
 static func remote(kind: int, pos: Vector3, dir: Vector3, roll: float, col: Color) -> void:
+	if recv_on:
+		recv_log[kind] = int(recv_log.get(kind, 0)) + 1
 	if not ok():
 		return
-	for k: Array in KITS:
+	for k: Array in _all_kits():
 		if kind >= int(k[0]) and kind <= int(k[1]):
 			if ResourceLoader.exists(str(k[2])):
 				var ks: GDScript = load(str(k[2]))
@@ -285,7 +298,7 @@ static func warm(holder: Node3D, at: Vector3, right: Vector3) -> void:
 		holder.add_child(qm)
 		qm.global_position = at + right * (float(qi) - 0.5) * 0.5 - Vector3.UP * 0.4
 		qm.scale = Vector3.ONE * 0.2
-	for k: Array in KITS:
+	for k: Array in _all_kits():
 		if ResourceLoader.exists(str(k[2])):
 			var ks: GDScript = load(str(k[2]))
 			if ks != null and ks.has_method("warm"):

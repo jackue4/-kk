@@ -1157,6 +1157,8 @@ func blink() -> bool:
 		return false      # 12-01 神识压制：地上 / 空中都闪不了
 	if st == St.AIR and not air.can_blink():
 		return false
+	if _kit_hook("blink_press") and bool(kit.call("blink_press")):
+		return true      # 2026-12-02 凡阶 3C：这次闪现归传承 kit（逐影瞬移到飞星 / 枯木拔根 / 飞花回神）；次数 / 冷却 kit 自己扣
 	if hero_id != "" and st == St.AIR and air.state != air.A.BLOWN:
 		if dash_n < 1.0:
 			return false      # 英雄档：闪现次数用完了，等它回
@@ -1319,7 +1321,30 @@ func _set_dun(on: bool) -> void:
 
 # ---------- 每帧 ----------
 
+## 2026-12-02 凡阶 3C 接口（.claude/skills/inherit-forge/references/framework.md 第十一节）：传承 kit 的可选钩子。
+## kit 没写这些方法 = 和原来一模一样（只多一次 has_method）。
+##   drive_move(dt, want) -> Variant   空战 / 地面自由移动时问一次：返回 Vector3 = 这一帧的速度（接管），null = 照常
+##   jump_press() -> bool              按跳的那一下：true = 归 kit（不腾空 / 不起飞）
+##   blink_press() -> bool             闪现（常规禁闪检查过了之后、扣次数之前）：true = kit 自己做了这次闪现
+var kit_drv := false      # 这一帧移动是 kit 的 drive_move 接管的（疾行的遁光 / 镜头拉远不出）
+
+
+func _kit_hook(m: String) -> bool:
+	return kit != null and is_instance_valid(kit) and kit.has_method(m)
+
+
+func _kit_drive(dt: float, want: Vector3) -> Variant:
+	if not _kit_hook("drive_move"):
+		return null
+	return kit.call("drive_move", dt, want)
+
+
+func _kit_jump() -> bool:
+	return _kit_hook("jump_press") and bool(kit.call("jump_press"))
+
+
 func _process(dt: float) -> void:
+	kit_drv = false
 	_blink_cd -= dt
 	dash_n = minf(dash_n + dt / DASH_REGEN, DASH_MAX)
 	if _dodge_age < INF:
@@ -1388,7 +1413,7 @@ func _process(dt: float) -> void:
 func _air_boost_tick(dt: float) -> void:
 	var want := Vector2.ZERO
 	var iv := Vector2.ZERO
-	if st == St.AIR and sprinting() and not ult.active and _dash_left <= 0.0 and not air.busy() and not air.riding():      # 驭龙：疾游的镜头 / 尾迹归驭龙控制器
+	if st == St.AIR and sprinting() and not ult.active and _dash_left <= 0.0 and not air.busy() and not air.riding() and not kit_drv:      # 驭龙：疾游的镜头 / 尾迹归驭龙控制器；传承 kit 接管移动（kit_drv）时也不出
 		iv = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 		want = Vector2(iv.x, maxf(-iv.y, 0.0)).limit_length(1.0)
 	cam.air_boost = want
@@ -1454,6 +1479,20 @@ func _ground(dt: float) -> void:
 		if melee.drives_motion():
 			want = melee.drive_vel
 			acc = 160.0
+	# 2026-12-02 凡阶 3C：传承 kit 接管地面移动（冲浪 / 骑旋风 / 扎根不动 / 红线线长…）—— 返回 Vector3 = 这一帧的速度；按跳交给 kit
+	if not melee.drives_motion() and not slam_lock and not _downed:
+		var kv: Variant = _kit_drive(dt, want)
+		if kv is Vector3:
+			kit_drv = true
+			velocity = kv
+			if Input.is_action_just_pressed("jump"):
+				_kit_jump()
+			move_and_slide()
+			var kh := Vector2(velocity.x, velocity.z)
+			if kh.length() > 0.5:
+				_facing = lerp_angle(_facing, atan2(-velocity.x, -velocity.z), 1.0 - exp(-12.0 * dt))
+				_bob += dt * kh.length() * 1.6
+			return
 	var hv := Vector3(velocity.x, 0.0, velocity.z).move_toward(want, acc * mdt)
 	velocity.x = hv.x
 	velocity.z = hv.z
@@ -1461,7 +1500,9 @@ func _ground(dt: float) -> void:
 		velocity.y = melee.vy  # 空中招式接管竖直速度：空斩悬停、空中弹反弹起
 	elif on_floor:
 		if Input.is_action_just_pressed("jump") and not slam_lock:
-			if is_light_mode():
+			if _kit_jump():
+				pass      # 2026-12-02 凡阶 3C：这一下按跳归传承 kit（飞瀑浪尖腾跃等）
+			elif is_light_mode():
 				take_air()
 			else:
 				jump()
@@ -1469,7 +1510,8 @@ func _ground(dt: float) -> void:
 		# 2026-11-20：低境界（炼气 / 筑基，没有腾空空战）跳起来之后再按一下跳 = 御剑起飞。
 		# 手机上就是连点两下「跳」（原来只有长按 0.4 秒这一种，很多人不知道炼气也能飞）；键盘是空格两下，F 照旧
 		if Input.is_action_just_pressed("jump") and not is_light_mode() and not slam_lock and not melee.busy() and not dead:
-			toggle_flight()
+			if not _kit_jump():
+				toggle_flight()
 			return
 		velocity.y -= GRAVITY * mdt * melee.grav_mul
 	if melee.engaged() and Combat.frozen():
@@ -1576,6 +1618,8 @@ func _fly(dt: float) -> void:
 ## 刚腾空的 AIR_RISE 秒内向上托起。往下飞碰到地面 / 平台顶面即落地
 func _air(dt: float) -> void:
 	_air_t += dt
+	if Input.is_action_just_pressed("jump"):
+		_kit_jump()      # 2026-12-02 凡阶 3C：空战里按跳归传承 kit（踏云 / 荡丝）；kit 没写 = 和原来一样（空战按跳本来不做事）
 	if air.drives():
 		# 拳脚出招 / 突进 / 受击：位移交给招式；顿帧时原地定格
 		if not Combat.frozen():
@@ -1592,6 +1636,16 @@ func _air(dt: float) -> void:
 	var rising := _air_t < AIR_RISE
 	if rising:
 		want.y = maxf(want.y, AIR_RISE_V * (1.0 - _air_t / AIR_RISE))
+	# 2026-12-02 凡阶 3C：传承 kit 接管空战移动（滑翔 / 荡丝 / 重力踏云 / 倒流…）—— 返回 Vector3 = 这一帧的速度。
+	# 接管时不自动落地（kit 要落地调 kit_inherit.land_now()），疾行的遁光 / 镜头拉远也不出（_air_boost_tick 看 kit_drv）
+	var kv: Variant = _kit_drive(dt, want)
+	if kv is Vector3:
+		kit_drv = true
+		velocity = kv
+		move_and_slide()
+		if global_position.y < 0.0:
+			global_position.y = 0.0
+		return
 	velocity = velocity.move_toward(want, AIR_ACC * (3.0 if rising else 1.0) * dt)
 	var ceil_h: float = realm["ceiling"]
 	if ceil_h > 0.0:

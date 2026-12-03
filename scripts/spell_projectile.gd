@@ -250,6 +250,8 @@ static func pick_target(p: Player, rng: float, cur: Variant = null) -> Node3D:
 	var bd := INF
 	var best_hot := false
 	for e in targets(p.get_tree()):
+		if hidden(e):
+			continue      # 2026-12-02 凡阶 3C：隐身的远端玩家（4.5 米外）不进自动索敌（范围招照样打得中，targets 不动）
 		var hot: bool = p.threat.has(e)
 		var d := aim_of(e).distance_to(pc) - body_r(e)
 		if d > rng * (1.3 if hot else 1.0):
@@ -263,10 +265,15 @@ static func pick_target(p: Player, rng: float, cur: Variant = null) -> Node3D:
 	return best
 
 
+## 2026-12-02 凡阶 3C：隐身中的远端玩家（remote_player.stealthed，第 18 位）—— 自动索敌 / 追踪当他不在
+static func hidden(e: Node3D) -> bool:
+	return e.has_method("stealthed") and bool(e.call("stealthed"))
+
+
 static func nearest(tree: SceneTree, pos: Vector3, rng: float, n: int, skip: Node3D = null) -> Array[Node3D]:
 	var pool: Array[Node3D] = []
 	for e in targets(tree):
-		if e != skip and aim_of(e).distance_to(pos) <= rng:
+		if e != skip and not hidden(e) and aim_of(e).distance_to(pos) <= rng:
 			pool.append(e)
 	pool.sort_custom(func(a: Node3D, b: Node3D) -> bool:
 		return aim_of(a).distance_squared_to(pos) < aim_of(b).distance_squared_to(pos))
