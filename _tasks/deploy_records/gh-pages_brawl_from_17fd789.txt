@@ -1,0 +1,25 @@
+2026-12-03 15:20  gh-pages 3277c44 -> d9257ed  万仙斗法场（大乱斗关卡）（约 40 秒生效，线上 pck / html 大小核对过）
+验证：本地网页包无界面 Edge 跑 --brawl-test --touch --bt-secs=10：全部通过、0 个 SCRIPT ERROR；
+  冷缓存载入：建场 21 秒（隧道里分帧）+ 着色器预热约 40 秒，黑场起 63.7 秒；场内平均 24 ms（42 fps）· p95 33 ms，同屏单位 69。
+（文件名里的 17fd789 是开工时的底；做到一半渡劫会话推了 3277c44，按它重做了叠包。）
+内容：主城东侧青龙擂牌坊外悬一个黑洞（166, 7.5, -28），走到底下 → 空间跳跃 → 万仙斗法场：
+  星空背景（启灵星界的 draw_sky）+ 纯平哑光地面，36 个（手机 / 网页档 30 个）传承 AI 回放录好的真实出招（28 枚传承 × 336 段），
+  群战 / 单挑 / 猎妖 / 游走，空中地面都有；四种野兽成群刷（对象池 64 / 手机 40），修士猎妖、主角斩妖得本局心得；
+  倒下原地再起；出生点身后的「归途」黑洞回主城。
+做法：以线上 3277c44 的 pck（53,662,540 字节）为底，_tasks/realm_halo/pck_overlay_del.py 叠：追加 15 项、替换 7 项，其余原字节。
+  追加：scripts/brawl/ 下 6 个 .gdc + .gd.remap（brawl_level / director / fighter / mobs / gate / test）、scripts/brawl/brawl_clips.res、
+        shaders/brawl_gate.gdshader、shaders/brawl_ground.gdshader
+  替换：scripts/main.gdc、hub_hall.gdc、space_jump.gdc、hero_skin.gdc、voxel_hero.gdc、inherit/feipu_ningshuang/fn_body.gdc、.godot/uid_cache.bin（追加 14 个 uid）
+共用脚本的线上源码怎么定的（迷你工程 --export-pack "Web" 编 .gdc 比 md5）：
+  - hub_hall：3277c44 上线版 = 工作区去掉 brawl_gate 那三行（编出来 md5 一致，渡劫会话的记录里也这么写）→ 上线版 = 工作区（LF）。
+  - hero_skin / voxel_hero / fn_body：git HEAD（LF）编出来 = 线上。上线版 = 工作区（diff 全是我的块）。
+  - space_jump：HEAD 按 CRLF 编 = 线上（内容相同）；上线版 = HEAD + open_at 等四块，CRLF（内容 = 工作区）。
+  - main：线上 = C:/Users/chenyahan/xian_web_ling12/src/main_ship_crlf.gd（10b977f 那次存的，编出来 md5 一致；比 HEAD 少法诀的 --fj-chip / --fj-wpage 两行）。
+    上线版 = 它 + 我 git diff 的 9 块（apply_hunks.py 逐块套，探针列表那块削掉两行上下文），CRLF；和工作区比只差法诀那两行。
+  - 依赖核对（HEAD 编出来 = 线上）：remote_player / hero_fx / creature_model / inherit_defs / insight_fx / voxel_debris。
+    野兽模型 wolf_sand / scorpion / gel_mutant / bat、draw_sky.gdshader、draw3d/stars.png、cine_noise.png 线上都有。
+  叠包用的脚本（mk_mini.py / apply_hunks.py / hub_before2.py）和规则 rules.txt 拷在 _tasks/brawl/deploy/。
+pck 53,662,540 -> 54,042,800 字节；index.html 只改 fileSizes 里 pck 的大小。
+本地网页包：C:/Users/chenyahan/xian_web_brawl（launch.json 的 xian-web-brawl，8991），探针页 probe_brawl.html（--brawl-test --touch --bt-secs=10），
+  无界面 Edge 探针用自己的调试端口 9441。
+源码没提交。

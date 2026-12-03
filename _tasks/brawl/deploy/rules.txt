@@ -1,0 +1,10 @@
+scripts/brawl/
+shaders/brawl_gate.gdshader
+shaders/brawl_ground.gdshader
+scripts/main.gdc
+scripts/hub_hall.gdc
+scripts/space_jump.gdc
+scripts/hero_skin.gdc
+scripts/voxel_hero.gdc
+scripts/inherit/feipu_ningshuang/fn_body.gdc
+uid_cache

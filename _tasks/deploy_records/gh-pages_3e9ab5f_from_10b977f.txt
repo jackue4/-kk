@@ -1,0 +1,43 @@
+2026-12-03 13:2x  gh-pages 10b977f -> d5a9e09 -> 3e9ab5f（后一个只是把 index.html 行尾改回 LF）
+内容：界面图标换成用户做的 celestial 立体彩色图标（_tasks/ui_style_sample/celestial）。
+  主城入口 7 颗：assets/ui/meta_icon_{hero,prep,shop,rank,inherit,codex,draw}.png（draw = qiling.png）
+  法诀修饰 23 条：assets/fajue/drops/<id>.png
+  源图 1024 → 裁掉透明边、补成方形、缩到 256，导入打开多级渐远。
+做法：以线上 10b977f 的 pck 为底，_tasks/realm_halo/pck_overlay_del.py 只换 32 项，其余原字节：
+  .godot/imported/blink.png-f76257957733a8335dcd565bb9b29233.ctex
+  .godot/imported/boomer.png-c03a6f336a48d02601297d668f07f936.ctex
+  .godot/imported/bounce.png-e6300b24a6c445db051e8c775d21955a.ctex
+  .godot/imported/burst.png-05bbd54feab85cd1ba992f2c06bed8b9.ctex
+  .godot/imported/dense.png-95be8013d01954230ddd0372277b7aaa.ctex
+  .godot/imported/drift.png-60dec5e98801482149f18c404b5e8149.ctex
+  .godot/imported/extend.png-54504abbd50cc8b146b8914eefe90fa6.ctex
+  .godot/imported/flame.png-daf9a5c1316a4103d0066e659089ceae.ctex
+  .godot/imported/focus.png-53e16bbe5beb3b2b31632d95cd4c0304.ctex
+  .godot/imported/giant.png-6b02c8bdab1e845778a41a3748afd01b.ctex
+  .godot/imported/linger.png-9dac1177ea6263be373bf18a1e1be75a.ctex
+  .godot/imported/meta_icon_codex.png-ca388b3e9a39ec4e9f7e320f2a23e764.ctex
+  .godot/imported/meta_icon_draw.png-88175426e52f36bf0456541bd7620bc9.ctex
+  .godot/imported/meta_icon_hero.png-393265254ff08a885d6aacfc770f7eb8.ctex
+  .godot/imported/meta_icon_inherit.png-ea4a5b3ba785c2a1985907af1e1463dd.ctex
+  .godot/imported/meta_icon_prep.png-a991beb68aa98ea7e6ac7b10a279804f.ctex
+  .godot/imported/meta_icon_rank.png-d6a9c169b923d713beb2c1faec0a108b.ctex
+  .godot/imported/meta_icon_shop.png-c3fc3c8301561437ac2d5fd201700983.ctex
+  .godot/imported/orbit.png-74c0199749ea49f4645626fd7a087794.ctex
+  .godot/imported/pierce.png-744542709b6fcddf3dbb0ad7af303d6b.ctex
+  .godot/imported/rime.png-bf9e7df0ee334dd0f7469bb45364cb85.ctex
+  .godot/imported/seek.png-c1f1f687f269cca60587c0cf213074fb.ctex
+  .godot/imported/sky.png-63f5d39e37b4f3bf690b4e03e0155d79.ctex
+  .godot/imported/swift.png-2d8ab6255458c5b953a9cc97663cf366.ctex
+  .godot/imported/temper.png-1865afac319f6a28fe4af83982664837.ctex
+  .godot/imported/thread.png-0d1f81a01afcbe3094b4a33d0ff5e882.ctex
+  .godot/imported/thunder.png-12ad65bc28318f90aba73151db3e5b89.ctex
+  .godot/imported/tri.png-cd33e080f75869753def3af53eb25cd8.ctex
+  .godot/imported/twin.png-8fc98bbb7839130a5d2a817b9459cd8b.ctex
+  .godot/imported/venom.png-a640d6208d1a457ffe31722be3f02ddb.ctex
+  scripts/ex/meta_kit.gdc
+  scripts/fajue/fj_page.gdc
+两个脚本改之前的版本（git HEAD，LF）小工程编出来和线上 md5 一致。pck 51,346,836 -> 53,608,788 字节（md5 b77701e5eb11ff89c9c10939db90bf5d）。
+验证：本地网页包（C:/Users/chenyahan/xian_web_celestial，launch.json 的 xian-web-celestial 8981）无界面 Edge 跑 --hub-shot --touch，0 个 SCRIPT ERROR；手机横屏截图图标正常。
+源码没提交。没有新图的：法诀入口 meta_icon_fajue、返回 meta_icon_back、法术 2（飞剑 / 玄冰锥）、心法 13、神通残谱 7。
+
+2026-12-03 稍后：3e9ab5f -> 17fd789。用户：「怎么主界面的ui下面都有个倒影？我不要这个，好丑」—— 去掉彩色入口图标脚下那团影子。以 3e9ab5f 为底只换 scripts/ex/meta_kit.gdc，pck 53,608,564 字节；无界面 Edge 跑 --hub-shot --touch 0 个 SCRIPT ERROR。

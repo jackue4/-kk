@@ -1,0 +1,26 @@
+2026-12-03 约 15:25  gh-pages 17fd789 -> 3277c44  渡劫突破改版
+内容（用户：「第一次直接送」「任何地方都可以突破」「底部的一键吃丹改为渡劫突破，上面显示需要的材料」「飞到半空中打坐……灵气波动……
+      抽奖动画（类似 cs 的开箱）……非常小的概率越级突破 1 级」）：
+  - 第一次到瓶颈（炼气三层修为满）送一颗筑基丹到洞府仓库（Prog.gift_first_key，每个存档一次）；筑基丹在仓库里大世界也算数
+  - 主城底部条：瓶颈时主按钮变「渡劫突破」，上面一行「渡劫所需」破境丹 有 / 1、灵石 有 / 要（够青、缺朱砂）；材料齐了点一下就地起劫（不用去修炼场）
+  - 演出：升空盘腿打坐、镜头绕到正面、灵气旋涡（qi_vortex，档位越高越大越多层，雷色外圈 / 气碗 / 通天灵气柱）三拍聚气 → 劫云 → 原来的挡雷玩法
+    → 「渡劫成功」四个金字 → 场景虚化、定阶转轮（break_reel：快转 → 蹭到「越级」那格 → 滑回 / 3% 跳上去）→ 回场景落地
+  - 越级突破：多升一层（如筑基一层 → 筑基二层），LEAP_P = 3%，大乘不越级；金光 / 金环 / 四个大字 / 震动
+做法：以线上 17fd789 的 pck（53,608,564 字节，md5 40a09a8d…）为底，_tasks/realm_halo/pck_overlay_del.py 叠：替换 10 项、追加 7 项，其余原字节。
+  替换：scripts/tribulation.gdc、hall_pills.gdc、hub_hall.gdc、progression.gdc、raid_manager.gdc、hud.gdc、abode_ui.gdc、raid_items.gdc、ex/meta_prep.gdc、ex/meta_rank.gdc
+  追加：scripts/qi_vortex / break_reel / break_selftest 的 .gdc + .gd.remap，shaders/qi_vortex.gdshader
+  uid_cache 没动（新脚本都按路径 load / preload）。字体没动（原来写的「天道赐下」缺「赐」，改成「天道降下」；其余新字三款字体里都有）。
+共用脚本的线上源码怎么定的（迷你工程 --export-pack "Web" 编 .gdc 比 md5，C:/Users/chenyahan/xian_web_break/mini）：
+  十个被替换的脚本 git HEAD（LF）编出来都 = 线上。上线版 = 工作区内容（git diff 逐块看过，全是这次的块），只有 hub_hall 例外：
+  ★ hub_hall：工作区里另有万仙斗法场会话没上线的两处 brawl_gate（_ready 里 hub_gate、return_point 里 i == -2），没带。
+    上线版 = HEAD + 只这次的块（start_break_here / _start_break(here) / _on_break_done 的 leap / selftest 的 --break-test 钩子）。
+    ★★ 斗法场会话之后叠包时：hub_hall 的底要用这次的上线版（mini/ship/scripts/hub_hall.gd，md5 见下）再加 brawl_gate 两处，
+       不能再用「HEAD + brawl 两处」——那会把 start_break_here 盖掉，底部的「渡劫突破」按钮就点不动了。
+       （工作区的 hub_hall.gd 正好 = 这次上线版 + brawl 两处。）
+pck 53,608,564 -> 53,662,540 字节（md5 见本目录同名 .md5 行）；index.html 只改 fileSizes 里 pck 的大小。index.js / wasm / worklet 没动。
+验证：
+  - 桌面档 / 兼容渲染器 + --touch：`-- --hub-shot --break-test` 三场（筑基、化神强制越级、大乘）逻辑全过；`-- --raid-shot --raid-trib` 大世界雷劫回归通过
+  - 本地网页包 C:/Users/chenyahan/xian_web_break/site（launch.json 的 xian-web-break，8993）：无界面 Edge 跑 probe_break.html（--hub-shot --break-test --touch）
+    三场全过、0 个 SCRIPT ERROR；浏览器面板里看过底部条 / 打坐旋涡 / 转轮 / 落定
+源码没提交。
+pck md5 6736ceee9dacfa4275bcff8b63dccfab · ship hub_hall.gd md5 28e83ae98b2cc668fcfb7fbf5ad106e4

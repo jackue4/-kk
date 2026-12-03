@@ -1,0 +1,12 @@
+2026-12-03 晚  gh-pages d9257ed -> 1ad52a3  万仙斗法场第二轮：AI 打得像真人 + 只虚化最外圈远景（约 40 秒生效，线上 pck / html 大小核对过）
+用户原话：「先不优化性能，继续优化ai的战斗表现，所有角色的技能也要用起来，近身格斗攻击，蓄力飞剑光刃，英雄技能，这些都要触发，
+  ai之间要模拟真实格斗时会触发的逻辑，现在好像都是在丢传承技能，没有真实的对战感 / 然后整个场景远处可以虚化一点」
+  做到一半又说：「远景虚化的太严重了，我让你虚化的是场景最外面的远景」→ 景深 150 米外起、雾 120~150 米外起（第一版 18 米 / 40~50 米）。
+验证：本地网页包（C:/Users/chenyahan/xian_web_brawl2，launch.json 的 xian-web-brawl2，8992）无界面 Edge 跑 probe_brawl.html（--brawl-test --touch --bt-secs=10）：
+  全部通过、0 个 SCRIPT ERROR；场内平均 24.1 ms（41 fps）；冷缓存载完 102 秒（上次 64 秒，这台机器同时有别的负载，没细查）。
+  桌面 Forward+ / 兼容渲染器各跑一遍：全部通过、0 个 SCRIPT ERROR。
+做法：以线上 d9257ed 的 pck（54,042,800 字节，和本地 xian_web_brawl/index.pck 的 blob 一致）为底，pck_overlay_del.py 规则只有 scripts/brawl/：
+  换 brawl_director / fighter / level / test 四个 .gdc 和 brawl_clips.res；gate / mobs 的 .gdc 迷你工程编出来和线上一字不差（核对过做法）。
+  共用脚本这一轮没动。pck 54,042,800 -> 54,114,544；index.html 只改 fileSizes 里 pck 的大小。
+  迷你工程 C:/Users/chenyahan/xian_web_brawl2/mini（只放 scripts/brawl/，.gd 转 LF），--export-pack "Web"。
+源码没提交。
