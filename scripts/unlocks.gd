@@ -18,7 +18,7 @@ const Profile := preload("res://scripts/raid_profile.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
 
 ## 开放表（按 lv 排）。字段：
-##   id | lv | kind：skill 英雄技能 / move 操作 / system 主城入口或玩法 / place 去处 / info 只在演出里说一句
+##   id | lv | kind：skill 英雄技能 / weapon 兵器（2026-12-03）/ move 操作 / system 主城入口或玩法 / place 去处 / info 只在演出里说一句
 ##   title 演出里的大字 | desc 一行说明（手机上一行放得下）| glyph 圆片上的字（技能用英雄触屏键的字，见 glyph_of）
 ##   btn 触屏上对应的按钮 id（touch_controls.gd 的 BUTTONS；第一次用的引导圈它）| key 桌面键位
 ##   tip 第一次用的引导（手机）| tip_pc（桌面）；没有 tip 的不做引导
@@ -42,8 +42,11 @@ const LIST := [
 	{"id": "charge", "lv": 5, "kind": "move", "title": "蓄力重击", "glyph": "攻", "desc": "按住「攻」蓄力，松手打出破防重击", "btn": "attack", "key": "按住 J",
 	 "tip": "按住「攻」不放：蓄力重击", "tip_pc": "按住 J（左键）蓄力重击"},
 	{"id": "shop", "lv": 5, "kind": "system", "title": "坊市", "glyph": "市", "desc": "卖掉战利品换灵石，买灵种和丹药"},
-	{"id": "fajue", "lv": 6, "kind": "system", "title": "法诀", "glyph": "诀", "desc": "主城「法诀」排诀链，局内点「诀」连放", "btn": "fajue", "key": "L",
-	 "tip": "点「诀」放出排好的法诀", "tip_pc": "按 L 放法诀"},
+	# 2026-12-03 一个主角 + 三把武器：拳一开始就有；剑 / 法诀按等级开放，开了第二把「换」才露出来
+	{"id": "w_sword", "lv": 5, "kind": "weapon", "title": "剑", "glyph": "剑", "desc": "新兵器：点「换」切成剑，长按挑兵器", "btn": "weapon", "key": "2",
+	 "tip": "点「换」切成剑", "tip_pc": "按 2 换剑（1 拳）"},
+	{"id": "fajue", "lv": 6, "kind": "weapon", "title": "法诀", "glyph": "诀", "desc": "新兵器：主城「法诀」排诀链，拿着法诀点「攻」连放", "btn": "weapon", "key": "3",
+	 "tip": "点「换」切成法诀，「攻」放法诀", "tip_pc": "按 3 换法诀，J 放法诀"},
 	{"id": "skill3", "lv": 7, "kind": "skill", "slot": 2, "title": "技能三", "desc": "", "btn": "summon", "key": "Q",
 	 "tip": "新技能：点这里", "tip_pc": "按 Q 放第三个技能"},
 	{"id": "skill4", "lv": 7, "kind": "skill", "slot": 3, "title": "技能四", "desc": "", "btn": "ult", "key": "R",

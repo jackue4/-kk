@@ -517,7 +517,6 @@ static var _seqs: Dictionary = {}
 const PACKS: Array = [
 	preload("res://scripts/heroes/poses_zhenyue.gd"),
 	preload("res://scripts/heroes/poses_canghong.gd"),
-	preload("res://scripts/heroes/poses_shuanghua.gd"),
 	preload("res://scripts/heroes/poses_dragon.gd"),      # 2026-11-26 化龙果实
 	preload("res://scripts/inherit/fozhang/poses_fozhang.gd"),      # 2026-11-30 上古传承「金刚佛掌」
 ]

@@ -3,7 +3,7 @@ extends RefCounted
 ## 体块一律是方块：和方块小人、方块世界同一种质感；不受光、按面给明暗（顶面亮、侧面暗），半透明、不写深度。
 ## 联机：别人机器上只画不判伤害 —— 技能脚本放特效时调 net 的 send_hero_fx(kind, pos, dir, roll)，对面 net._hero_fx 收到后调这里的 remote()，
 ## 再按 kind 的号段转给各英雄技能脚本的 static remote_fx(kind, pos, dir, roll, col)：
-##   10 ~ 39 镇岳（kit_zhenyue.gd）· 40 ~ 69 苍鸿（kit_canghong2.gd）· 70 ~ 99 霜华（kit_shuanghua.gd）；1 / 2 是苍鸿老的新月剑气（net.gd 里直接处理）
+##   10 ~ 39 镇岳（kit_zhenyue.gd）· 40 ~ 69 苍鸿（kit_canghong2.gd）· 70 ~ 99 空着（原霜华，2026-12-03 删了）；1 / 2 是苍鸿老的新月剑气（net.gd 里直接处理）
 ## 故意不写 class_name：用 preload 引用。
 
 const MeshLib := preload("res://scripts/mesh_lib.gd")
@@ -11,7 +11,6 @@ const MeshLib := preload("res://scripts/mesh_lib.gd")
 const KITS := [
 	[10, 39, "res://scripts/heroes/kit_zhenyue.gd"],
 	[40, 69, "res://scripts/heroes/kit_canghong2.gd"],
-	[70, 99, "res://scripts/heroes/kit_shuanghua.gd"],
 	[100, 129, "res://scripts/heroes/kit_dragon.gd"],      # 2026-11-26 化龙果实
 	[130, 159, "res://scripts/inherit/fozhang/kit_fozhang.gd"],      # 2026-11-30 上古传承「金刚佛掌」
 	[160, 189, "res://scripts/fajue/fj_cast.gd"],      # 2026-12-01 法诀（法术 build）
@@ -262,14 +261,30 @@ static func floor_y(player: Node, p: Vector3) -> float:
 	return 0.0
 
 
-## 自己被冻住了（air_melee._hurt 收到带 freeze 的一下时调）：身上那层冰由霜华的技能脚本画（static frozen_fx(player, sec)）
+## 自己被冻住了（air_melee._hurt 收到带 freeze 的一下时调）：裹上法诀那套冰壳（fj_fx.ice_block）+ 冻住那一下（freeze_fx），
+## 到时候冰壳碎成冰片。2026-12-03 霜华删了，原来她技能脚本里的冰笼换成法诀的冰（用户：「法诀里面有一套冰的特效，那个效果更好」）
 static func frozen_self(player: Node, sec: float) -> void:
-	var path := "res://scripts/heroes/kit_shuanghua.gd"
-	if not ok() or not ResourceLoader.exists(path):
+	if not ok() or player == null or not is_instance_valid(player) or not (player is Node3D):
 		return
-	var ks: GDScript = load(path)
-	if ks != null and ks.has_method("frozen_fx"):
-		ks.call("frozen_fx", player, sec)
+	var FjFx: GDScript = load("res://scripts/fajue/fj_fx.gd")
+	if FjFx == null:
+		return
+	var at: Vector3 = (player as Node3D).global_position + Vector3.UP * 1.0
+	if player.has_method("center"):
+		at = player.call("center")
+	var shell: MeshInstance3D = FjFx.call("ice_block", at - Vector3(0.0, 1.15, 0.0), 1.7, 2.3)
+	FjFx.call("freeze_fx", at, false)
+	if shell == null or not is_instance_valid(shell):
+		return
+	var tw := shell.create_tween()
+	tw.tween_interval(maxf(sec, 0.15))
+	tw.tween_callback(func() -> void:
+		if not is_instance_valid(shell):
+			return
+		var p := shell.global_position + Vector3.UP * 1.1
+		shell.queue_free()
+		if bool(FjFx.call("ok")):
+			FjFx.call("fragments", p, "ice", 6 if Vfx.lite else 10, 8.0, 0.4, Vector3.UP * 0.3, 0.5))
 
 
 ## 载入时预热（warmup.gd 的「推演新招」那一批调）：体块用到的几种材质各摆一个小的，编好着色器；

@@ -66,7 +66,8 @@ static func _fresh() -> Dictionary:
 			# 2026-11-26 上古传承（scripts/inherit/inherit_store.gd 读写、就地核对类型）。空的 = 还没发见面礼：
 			#   store.data() 第一次读到时发一次（化龙 Lv1 已装配 + 仙缘材料，记 granted）；老存档没有这个键 → 这里的 {} 留着 → 同样补发一次
 			"inherit": {},
-			"hero": HeroDefs.DEFAULT}      # 2026-11-25 主干解耦：选的英雄（hero_defs.gd 的 id）
+			"hero": HeroDefs.DEFAULT,      # 2026-11-25 主干解耦：选的英雄（hero_defs.gd 的 id）；2026-12-03 起只跟着 weapon 走（weapon 的底层招式表）
+			"weapon": HeroDefs.WEAPON_DEFAULT}      # 2026-12-03 一个主角 + 三把武器：上次手里拿的武器（fist / sword / fajue）
 
 
 ## 战绩：raids 入境 / out 撤离 / dead 陨落 / best 单局带出最高价值；2026-11-25 加 kills 杀怪 / pk_kills 击杀真人 / arena_wins 擂台胜
@@ -161,6 +162,10 @@ static func _fix_types() -> void:
 	# 2026-11-25 主干解耦：英雄 id 不认识（改名 / 坏数据 / 老存档没有）就回落到默认
 	if not (_d.get("hero") is String) or not HeroDefs.has(str(_d["hero"])):
 		_d["hero"] = HeroDefs.DEFAULT
+	# 2026-12-03 武器：老存档没有 weapon 键 → 按原来选的英雄换（苍鸿 = 剑，镇岳 / 霜华 = 拳）
+	if not (_d.get("weapon") is String) or not HeroDefs.weapon_ids().has(str(_d["weapon"])):
+		_d["weapon"] = HeroDefs.weapon_of_hero(str(_d.get("hero", "")))
+		_d["hero"] = HeroDefs.weapon_hero(str(_d["weapon"]))
 	# 2026-11-20 数值框架：丹毒 / 丹毒时间 / 最后在线都是 float（坏数据当 0）
 	_d["tox"] = maxf(_num(_d.get("tox", 0.0)), 0.0)
 	_d["tox_t"] = _num(_d.get("tox_t", 0.0))
@@ -354,27 +359,43 @@ static func add_lingshi(n: int) -> void:
 	save()
 
 
-# ---------- 英雄（2026-11-25 主干解耦：全部免费，只差技能 / 外观 / 打法，数值跟境界走）----------
+# ---------- 武器（2026-12-03：一个主角 + 拳 / 剑 / 法诀，按等级开放，局内一颗「换」切）----------
 
-## 存档里选的英雄 id（一定是 HeroDefs 认识的）
+## 上次手里拿的武器（一定是 HeroDefs.WEAPONS 里的；开放没开放由 player / unlocks 判断）
+static func weapon() -> String:
+	var w := str(data().get("weapon", HeroDefs.WEAPON_DEFAULT))
+	return w if HeroDefs.weapon_ids().has(w) else HeroDefs.WEAPON_DEFAULT
+
+
+## 记下手里换成了哪把（局内也能换：只是记一下下次拿哪把，不算改装备）
+static func set_weapon(id: String) -> void:
+	if not HeroDefs.weapon_ids().has(id):
+		return
+	var d := data()
+	if str(d.get("weapon", "")) == id:
+		return
+	d["weapon"] = id
+	d["hero"] = HeroDefs.weapon_hero(id)
+	save()
+
+
+## 主角底下用的招式表 id（= 手里那把武器的；老接口，展台 / 说明还在用）
 static func hero() -> String:
-	var h := str(data().get("hero", HeroDefs.DEFAULT))
-	return h if HeroDefs.has(h) else HeroDefs.DEFAULT
+	return HeroDefs.weapon_hero(weapon())
 
 
-## 能选的英雄 = 英雄表里的全部（主干上全部免费）
+## 2026-12-03 起不再选英雄：入境页那一排英雄按钮不出了
 static func hero_ids() -> Array:
-	return HeroDefs.ids()
+	return []
 
 
-## 换英雄：成功返回 ""；局内返回 RAID_LOCK；不认识的 id 返回「未知英雄」
+## 老接口：按招式表 id 换武器（苍鸿 = 剑，其余 = 拳）。局内返回 RAID_LOCK
 static func set_hero(id: String) -> String:
 	if in_raid():
 		return RAID_LOCK
-	if not hero_ids().has(id):
+	if not HeroDefs.has(id):
 		return "未知英雄"
-	data()["hero"] = id
-	save()
+	set_weapon(HeroDefs.weapon_of_hero(id))
 	return ""
 
 

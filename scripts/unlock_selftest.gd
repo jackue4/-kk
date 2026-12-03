@@ -114,9 +114,10 @@ func _step_lv1() -> void:
 	await _card(1, "lv1", ["skill1", "dash", "fly"])
 	await frames(3)
 	var dv := _dock_vis()
-	var dock_ok := bool(dv["dock0"][0]) and bool(dv["_bag_btn"][0]) and bool(dv["dock2"][0]) and not bool(dv["dock1"][0]) \
+	# 2026-12-03 英雄入口去掉了：_dock = [坊市, 境界]
+	var dock_ok := bool(dv["_bag_btn"][0]) and bool(dv["dock1"][0]) and not bool(dv["dock0"][0]) \
 			and not bool(dv.get("_inh_btn", [false])[0]) and not bool(dv.get("_fj_btn", [false])[0])
-	check("右上角入口：只有 英雄 / 备战 / 境界", dock_ok, str(dv))
+	check("右上角入口：只有 备战 / 境界", dock_ok, str(dv))
 	var kit: Node = player.kit
 	check("技能二三四不露", bool(kit.call("btn_visible", 0)) and not bool(kit.call("btn_visible", 1)) and not bool(kit.call("btn_visible", 2))
 			and not bool(kit.call("btn_visible", 3)), "")
@@ -224,8 +225,8 @@ func _step_lv4() -> void:
 	var kit: Node = player.kit
 	check("技能二露出来、三四还藏着", bool(kit.call("btn_visible", 1)) and not bool(kit.call("btn_visible", 2)), "")
 	var dv := _dock_vis()
-	check("坊市压暗带锁（预告）", bool(dv["dock1"][0]) and bool(dv["dock1"][1]), str(dv["dock1"]))
-	var shop: Button = (hud.get("_dock") as Array)[1]
+	check("坊市压暗带锁（预告）", bool(dv["dock0"][0]) and bool(dv["dock0"][1]), str(dv["dock0"]))
+	var shop: Button = (hud.get("_dock") as Array)[0]
 	hud.call("_dock_press", shop, func() -> void: say("（不该开）"))
 	await wait(0.4)
 	check("点锁着的坊市不开页", not bool(m.get("level_ui").call("is_open")), "")
@@ -240,7 +241,7 @@ func _step_lv7() -> void:
 	var kit: Node = player.kit
 	check("四个技能都露", bool(kit.call("btn_visible", 2)) and bool(kit.call("btn_visible", 3)), "")
 	var dv := _dock_vis()
-	check("坊市 / 法诀入口打开", bool(dv["dock1"][0]) and not bool(dv["dock1"][1]) and bool(dv.get("_fj_btn", [false])[0]), str(dv))
+	check("坊市 / 法诀入口打开", bool(dv["dock0"][0]) and not bool(dv["dock0"][1]) and bool(dv.get("_fj_btn", [false])[0]), str(dv))
 	hud.call("_open_meta", "rank")
 	await wait(1.2)
 	var ab: Variant = m.get("level_ui").get("_abode")

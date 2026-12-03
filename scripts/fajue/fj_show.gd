@@ -212,6 +212,8 @@ func _run() -> void:
 		say("FAIL 主角身上没有法诀节点")
 		get_tree().quit(1)
 		return
+	if player.has_method("set_weapon"):
+		player.call("set_weapon", "fajue", true, true)      # 2026-12-03 法诀成了武器：拿着法诀 L 键 / 「攻」才放诀
 	say("境界 %d，基数 %.0f，诀位 %d，灵力池 %.0f" % [player.realm_idx, player.hero_base(), FjDefs.slots_of(player.realm_idx), player.mp_max()])
 	if arg == "bench":
 		await _bench()

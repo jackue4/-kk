@@ -113,6 +113,12 @@ func cd_ratio() -> float:
 	return clampf(cd / cd_full, 0.0, 1.0)
 
 
+## 2026-12-03 法诀成了三把武器之一：手里拿着法诀才挂诀盘（player.weapon；没接武器的老演示 / 试诀台 = 一直算拿着）
+func held() -> bool:
+	var w: Variant = player.get("weapon") if player != null else null
+	return w == null or str(w) == "" or str(w) == "fajue"
+
+
 func usable() -> bool:
 	return has_units() and player.mp >= next_mp() and _can()
 
@@ -229,7 +235,7 @@ func _process(dt: float) -> void:
 			_cast()
 	if is_instance_valid(wheel):
 		wheel.visible = player.visible and not player.dead
-		wheel.set("show_to", 1.0 if (has_units() and not stowed()) else 0.0)
+		wheel.set("show_to", 1.0 if (has_units() and not stowed() and held()) else 0.0)
 		wheel.call("set_mult", float(rules.call("mult_now")))
 
 

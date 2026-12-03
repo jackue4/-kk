@@ -332,7 +332,8 @@ func _ready() -> void:
 			["--fan3c-test", "res://_tasks/inherit/batch_fan/fan3c_selftest.gd"],      # 2026-12-02 凡阶传承的通用 3C 接口（framework.md 第十一节）
 			["--m1-test", "res://_tasks/inherit/batch_ling/m1_selftest.gd"],      # 2026-12-02 灵阶传承的换 M1 接口（framework.md 第十二节）
 			["--brawl-rec", "res://_tasks/brawl/brawl_rec.gd"],      # 2026-12-03 万仙乱斗：把各枚传承的真实出招录成联机画面片段（AI 回放）
-			["--brawl-test", "res://scripts/brawl/brawl_test.gd"]]:      # 2026-12-03 万仙乱斗：进场、量帧时、截图
+			["--brawl-test", "res://scripts/brawl/brawl_test.gd"],      # 2026-12-03 万仙乱斗：进场、量帧时、截图
+			["--weapon-test", "res://_tasks/weapon/weapon_selftest.gd"]]:      # 2026-12-03 兵器（拳 / 剑 / 法诀）切换、锁定、触屏轮盘
 		var key: String = probe[0]
 		var hit := ""
 		for ai in args.size():
@@ -677,6 +678,12 @@ func _setup_input() -> void:
 	_key("fajue", KEY_L)
 	if not _touch:
 		_mouse("fajue", MOUSE_BUTTON_MIDDLE)
+	# 2026-12-03 武器：1 拳 / 2 剑 / 3 法诀，Tab = 下一把（触屏是右下的「换」：点一下下一把、长按出小轮盘）。
+	# 自检 / 演示里的 GM 改境界数字键改成按住 Alt（见 _unhandled_input）
+	_key("weapon_1", KEY_1)
+	_key("weapon_2", KEY_2)
+	_key("weapon_3", KEY_3)
+	_key("weapon_next", KEY_TAB)
 
 
 func _mouse(action: String, button: MouseButton) -> void:
@@ -713,7 +720,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		player.global_position = level.spawn_point() if level != null else (hub.call("spawn_point") if _in_hub() else Vector3(0, 0.1, 0))
 	elif gm and e is InputEventKey and e.pressed and not e.echo:
 		var k := (e as InputEventKey).physical_keycode
-		if k >= KEY_1 and k <= KEY_8:
+		if k >= KEY_1 and k <= KEY_8 and (e as InputEventKey).alt_pressed:
 			# 数字键：往上跳境界也先渡对应的雷劫（测试雷劫用）；往下 / 原地是直接切
 			if Tribulation.running:
 				return
@@ -836,6 +843,15 @@ func _apply_combat_mode(_mode := "") -> void:
 	player.set_realm(r, false)
 	if player.has_method("set_hero") and prof.has_method("hero"):
 		player.call("set_hero", String(prof.call("hero")))
+	# 2026-12-03 武器：拿存档里那把（没开放就拿拳）；局内换了就记回存档，下次接着拿这把
+	if player.has_method("init_weapon") and prof.has_method("weapon"):
+		player.call("init_weapon", String(prof.call("weapon")))
+		if not player.weapon_changed.is_connected(_on_weapon_changed):
+			player.weapon_changed.connect(_on_weapon_changed)
+
+
+func _on_weapon_changed(id: String) -> void:
+	preload("res://scripts/raid_profile.gd").set_weapon(id)
 
 
 ## 关卡里的背包面板开着没有（触屏层让出触摸用）：两种管理器都要有 hud.bag_open()，没有就当没开

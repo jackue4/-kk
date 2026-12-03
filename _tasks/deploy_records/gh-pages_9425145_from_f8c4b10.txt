@@ -1,0 +1,13 @@
+2026-12-03 17:5x  gh-pages f8c4b10 -> 9425145  一个主角 + 三把武器（拳 / 剑 / 法诀），去掉霜华和英雄选择入口
+做法：以线上 f8c4b10 的 pck 为底（开工时是 1ad52a3，推的时候渡劫特效会话刚推了 f8c4b10，只换 vfx / tribulation / qi_vortex / qi_fx，和我不重叠，按新底重叠），
+  _tasks/realm_halo/pck_overlay_del.py 替换 18 个 .gdc、删 8 项（def/kit/poses_shuanghua、ex/hero_select_ui 的 .gdc 和 .gd.remap），其余原字节。
+  替换：air_melee combat_poses fajue/fj_caster fajue/fj_show hero_defs hero_fx heroes/def_canghong hud level_select main player
+        player_melee player_plate raid_profile touch_controls unlock_selftest unlock_ui unlocks
+  线上源码核对（迷你工程 --export-pack "Web" 比 md5）：除 main 外全部 = git HEAD（fj_show / touch_controls 是 CRLF 编的，其余 LF）；
+  main 线上 = HEAD 去掉 "--fj-chip" / "--fj-wpage" 两行、CRLF —— 上线版 = 工作区 main 去掉这两行。
+  迷你工程要把各脚本的 .uid 一起拷进去，不然导出会给脚本新编 uid、uid_cache 里一个脚本对两个号。
+pck 54,108,780 -> 54,030,412；index.html 只改 fileSizes 里 pck 的大小。
+验证：本地网页包 C:/Users/chenyahan/xian_web_weapon（launch.json xian-web-weapon，8995），探针页 probe_unlock.html（--unlock-test --touch），
+  无界面 Edge（调试端口 9451）41 项全过、0 个 SCRIPT ERROR。第一次跑时 30 秒左右 WebGL 上下文丢了（着色器全编不过）——当时开着游戏窗口，重跑正常。
+  原生：--weapon-test（桌面 / --touch）、--unlock-test、--fj-show、--brawl-test 全过。
+源码没提交。

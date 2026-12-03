@@ -169,7 +169,7 @@ func _build_page() -> void:
 	var cards: Array = []
 	var chips: Array = []
 	for e: Dictionary in items:
-		if ["skill", "move", "system"].has(str(e.get("kind", ""))):
+		if ["skill", "weapon", "move", "system"].has(str(e.get("kind", ""))):
 			cards.append(e)
 		else:
 			chips.append(e)
@@ -312,6 +312,8 @@ func _kind_label(e: Dictionary, touch_ui: bool) -> String:
 	match str(e.get("kind", "")):
 		"skill":
 			k = str(e["title"])
+		"weapon":
+			k = "兵器"
 		"move":
 			k = "身法"
 		"system":

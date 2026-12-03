@@ -189,10 +189,10 @@ func realm_lock(i: int) -> String:
 
 ## 入境页那一行「这次带什么」：出战英雄 + 洞府里带的法宝 / 丹符（abode_ui.summary）
 func _summary() -> String:
-	var d: Dictionary = HeroDefs.def_of(Profile.hero())
-	var nm := str(d.get("name", ""))
+	# 2026-12-03 不再选英雄：写手里那把武器（局内一颗「换」切）
+	var nm := HeroDefs.weapon_name(Profile.weapon())
 	var s := Abode.summary()
-	return s if nm == "" else "出战 %s　%s" % [nm, s]
+	return "兵器 %s　%s" % [nm, s]
 
 
 ## 开始前的入场检查，返回原因；空 = 能进：一局没结束不能再进（Profile.in_raid）、新图要元婴

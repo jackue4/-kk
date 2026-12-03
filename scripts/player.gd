@@ -21,6 +21,7 @@ signal realm_changed(idx: int)
 signal dun_changed(active: bool)
 signal realm_ascended(idx: int)  # 升阶（境界往上走）时才发：HUD 右侧题字
 signal hero_changed(id: String)  # 2026-11-24 英雄系统：换了英雄（"" = 英雄系统关掉，回到按境界的老规矩）
+signal weapon_changed(id: String)  # 2026-12-03 一个主角 + 三把武器：手里换了武器（fist / sword / fajue）
 
 enum St { GROUND, TAKEOFF, FLY, AIR, DIVE }
 
@@ -35,6 +36,7 @@ const GroundScar := preload("res://scripts/ground_scar.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")   # 2026-11-24 英雄表（搜打撤 PvP）
+const Unl := preload("res://scripts/unlocks.gd")   # 2026-12-03 武器按等级开放
 ## E / Z / Q / R 四个技能键（英雄档下交给 kit 脚本；老规矩下各归各：点射 / 剑诀 / 飞剑阵 / 大罡剑阵）
 const SKILL_ACTIONS := ["air_shot", "skill_next", "summon", "ult"]
 const DOWN_SPEED := 0.35   # 重伤倒地：移速倍率
@@ -111,6 +113,9 @@ var ground_ref := 0.0    # 境界飞行高度上限（ceiling）的起算高度�
 var hero_id := ""
 var hero_def: Dictionary = {}
 var kit: Node = null           # 这位英雄的技能脚本（kit_yujian.gd / kit_canghong.gd），E / Z / Q / R 交给它
+## 2026-12-03 武器（一个主角 + 拳 / 剑 / 法诀，hero_defs.gd 的 WEAPONS）：拳 / 剑 = 底下换成镇岳 / 苍鸿那套招式表；
+## 法诀 = 底下借拳那套（护体 / 闪身 / 空战照常），「攻」改成放诀链，四个技能键和「觉」收起来。"" = 没接武器（老演示 / AI 测试）
+var weapon := ""
 ## 2026-11-26 化龙果实（scripts/fruit_layer.gd，_ready 里建、名 "Fruit"）：英雄档按「果」/ X 化龙 15 秒，期间 kit 指到龙的技能脚本
 var fruit: Node = null
 ## 2026-12-01 法诀（法术 build，scripts/fajue/fj_caster.gd，_ready 里建、名 "Fajue"）：按「诀」/ L 放诀链里的下一道
@@ -464,7 +469,15 @@ func set_hero(id: String) -> void:
 	if _downed:
 		set_downed(false)
 	if id == hero_id and (id == "" or kit != null):
+		if id == "":
+			weapon = ""
 		return
+	_equip_hero(id, true)
+
+
+## 换底下的招式表（技能脚本 / 连段 / 招式 / 兵器 / 外观）。set_hero 和换武器（set_weapon）共用；
+## refill = 灵力回满（换场才回；局内换武器不回，免得来回换刷灵力）
+func _equip_hero(id: String, refill: bool) -> void:
 	if kit != null and is_instance_valid(kit):
 		if kit.has_method("detach"):
 			kit.call("detach")
@@ -475,6 +488,7 @@ func set_hero(id: String) -> void:
 	hero_def = HeroDefs.def_of(id) if id != "" else {}
 	CS.heroes_on = id != ""
 	if id == "":
+		weapon = ""
 		realm = Realm.LIST[realm_idx]
 		_realm_fx()
 		_apply_skin(HeroSkin.player_key())
@@ -484,11 +498,15 @@ func set_hero(id: String) -> void:
 		caster.cancel()
 		hero_changed.emit("")
 		return
+	# 武器跟着招式表走：直接 set_hero 的（自检 / 老入口）按招式表认武器；法诀底下是拳那套，拿着法诀时换回拳表不改武器
+	if weapon == "" or HeroDefs.weapon_hero(weapon) != id:
+		weapon = HeroDefs.weapon_of_hero(id)
 	realm = _hero_realm()      # 2026-11-25 主干解耦：不再钉结丹，数值跟当前境界
 	if hero != null:
 		hero.set_look(realm_idx)
 	_realm_fx()
-	mp = mp_max()
+	if refill:
+		mp = mp_max()
 	caster.cancel()
 	_apply_skin(HeroSkin.hero_key(str(hero_def.get("skin", ""))))
 	_apply_blade()
@@ -502,6 +520,107 @@ func set_hero(id: String) -> void:
 		add_child(kit)
 	realm_changed.emit(realm_idx)
 	hero_changed.emit(id)
+
+
+# ---------- 武器（2026-12-03）----------
+## 用户原话：「三个角色合并成一个，冰属性那个角色去掉，武器改为一个按钮，玩家切换，分别是拳头、剑、法诀，传承还是作为食物的物品吃掉，短暂爆发」
+## 「法诀就一个攻击按钮就够了」「点一下切下一把，长按出现小轮盘，电脑 1 2 3」「使用法诀的时候不触发觉醒按钮，因为这个武器没有觉醒」「玩家获得的武器按照等级解锁」
+
+## 这把武器开放了没有（unlocks.gd；拳一开始就有）
+func weapon_open(id: String) -> bool:
+	var w := HeroDefs.weapon(id)
+	if w.is_empty():
+		return false
+	var u := str(w.get("unl", ""))
+	return u == "" or Unl.has(u)
+
+
+## 开放了的武器（按 WEAPONS 的顺序：拳 剑 法诀）
+func weapons_open() -> Array:
+	return HeroDefs.weapon_ids().filter(func(w: String) -> bool: return weapon_open(w))
+
+
+## 现在为什么换不了（"" = 能换）：传承爆发中锁住（照 Blox Fruits 的变身：变身期间锁武器）、觉醒中、大招演出、陨落 / 倒地、驭龙
+func swap_block() -> String:
+	if hero_id == "":
+		return "off"
+	if dead or _downed:
+		return "down"
+	if fruit != null and bool(fruit.get("active")):
+		return "传承之中换不了兵器"
+	if air.awake_t > 0.0:
+		return "觉醒之中换不了兵器"
+	if ult.active or air.riding():
+		return "busy"
+	return ""
+
+
+## 换武器。quiet = 不出换手的画面（开场按存档摆上）；force = 不管能不能换（开场 / 关卡复位）。成功返回 true
+func set_weapon(id: String, quiet := false, force := false) -> bool:
+	if not weapon_open(id):
+		return false
+	var h := HeroDefs.weapon_hero(id)
+	if id == weapon and h == hero_id and kit != null:
+		return true
+	if not force and swap_block() != "":
+		return false
+	if h != hero_id or kit == null:
+		_equip_hero(h, false)
+	weapon = id
+	_apply_blade()
+	if not quiet:
+		_weapon_fx()
+		if id == "sword":
+			Unl.mark_used("w_sword")
+	weapon_changed.emit(id)
+	return true
+
+
+## 开场 / 换场：拿存档里那把（没开放就拿第一把开放了的 = 拳）
+func init_weapon(id: String) -> void:
+	if hero_id == "":
+		return
+	if not weapon_open(id):
+		id = HeroDefs.WEAPON_DEFAULT
+	set_weapon(id, true, true)
+
+
+## 点一下「换」/ 键盘 Tab 之类：切到下一把开放了的
+func next_weapon() -> bool:
+	var ids := weapons_open()
+	if ids.size() < 2:
+		return false
+	var i := ids.find(weapon)
+	return set_weapon(str(ids[(i + 1) % ids.size()]))
+
+
+## 拿着法诀（传承爆发中不算：那时「攻」/ 四招都归传承）
+func fajue_mode() -> bool:
+	return weapon == "fajue" and not (fruit != null and bool(fruit.get("active")))
+
+
+## 法诀的「攻」：拿着法诀时攻 = 放诀链里的下一道（air_melee / player_melee 的 press_attack 开头先问这里）。true = 这一下归法诀
+func fajue_attack() -> bool:
+	if not fajue_mode():
+		return false
+	if fajue != null:
+		fajue.call("press")
+	return true
+
+
+## 换手的画面：手边一闪 + 一声，拿剑的剑身亮一下
+func _weapon_fx() -> void:
+	var lc := Realm.line_color(realm)
+	var at := center() + global_transform.basis.x * 0.45
+	Vfx.glint(at, lc.lightened(0.3), 0.9)
+	Vfx.space_ring(at, 0.9, lc, 0.22, 0.05)
+	match weapon:
+		"sword":
+			Sfx.play("blade_draw", -4.0, 1.1)
+		"fajue":
+			Sfx.play("warp", -8.0, 1.4)
+		_:
+			Sfx.play("whoosh_fist", -4.0, 1.2)
 
 
 ## 英雄档的伤害基数（招式单位 × 它 = 原始伤害）：2026-11-25 起英雄 / 老角色同一口径 = 当前境界的 dmg（= CS.base(realm_idx)）
@@ -871,18 +990,28 @@ func _unhandled_input(e: InputEvent) -> void:
 			_shift_t = -1.0
 		return      # 陨落了 / 重伤倒地：什么都按不出来
 	if e.is_action_pressed("fajue"):
-		# 2026-12-01 法诀：点一下放一道（地上 / 空中都行，不进招式状态机）
-		if fajue != null:
+		# 2026-12-01 法诀：点一下放一道（地上 / 空中都行，不进招式状态机）。
+		# 2026-12-03 法诀成了武器（拿着法诀点「攻」放），L / 中键这条直通只留给没接武器的老演示 / 法诀自检（fj_show）
+		if fajue != null and (weapon == "" or fajue_mode()):
 			fajue.call("press")
 		return
 	if hero_id != "" and kit != null:
+		# 2026-12-03 武器：「换」/ 键盘 1 2 3（main._setup_input 的 weapon_next / weapon_1..3）
+		if e.is_action_pressed("weapon_next"):
+			next_weapon()
+			return
+		for wi in 3:
+			if e.is_action_pressed("weapon_%d" % (wi + 1)):
+				set_weapon(str(HeroDefs.weapon_ids()[wi]))
+				return
 		if e.is_action_pressed("fruit"):
 			# 2026-11-26 化龙果实（X / 触屏「果」）：能吃就吃（fruit_layer.can_eat）
 			if fruit != null and not ult.active:
 				fruit.call("eat")
 			return
 		# 2026-11-24 英雄档：E / Z / Q / R 四个技能键都交给这位英雄的技能脚本（地面上按也行，脚本自己腾空）
-		for i in SKILL_ACTIONS.size():
+		# 2026-12-03 拿着法诀：四个技能键收起来（法诀只有「攻」）
+		for i in (0 if fajue_mode() else SKILL_ACTIONS.size()):
 			if e.is_action_pressed(SKILL_ACTIONS[i]):
 				if not ult.active:
 					kit.call("press", i)

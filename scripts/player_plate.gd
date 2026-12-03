@@ -347,13 +347,14 @@ func _rebuild_shot(key: String) -> void:
 
 ## 头像跟着主角的英雄换皮肤（player.hero_id / hero_def.skin；英雄系统关着 = 主角默认皮肤）。只在 hero_id 变了的时候重拍
 func _sync_skin(p: Player) -> void:
+	# 2026-12-03 换武器会在两套招式表之间换（同一个模型）：按皮肤认，皮肤没变就不重拍
 	var hid := str(p.hero_id)
-	if hid == _skin_hero:
-		return
-	_skin_hero = hid
 	var key := HeroSkin.player_key()
 	if hid != "":
 		key = HeroSkin.hero_key(str(p.hero_def.get("skin", "")))
+	if key == _skin_hero:
+		return
+	_skin_hero = key
 	_rebuild_shot(key)
 
 

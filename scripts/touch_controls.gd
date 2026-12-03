@@ -12,7 +12,8 @@ extends CanvasLayer
 ##   · 这一层在暂停时照常收事件（PROCESS_MODE_ALWAYS）：否则暂停期间抬起的手指永远收不到「抬起」，摇杆就卡在那儿了。
 ## 故意不写 class_name：用 preload 引用。
 
-const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：没开放的按钮不露（unlocks.gd）
+const Unl := preload("res://scripts/unlocks.gd")
+const HeroDefs := preload("res://scripts/hero_defs.gd")      # 2026-12-03 武器表（换 / 轮盘）      # 2026-12-02 按等级开放：没开放的按钮不露（unlocks.gd）
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
 const LOOK_SENS := 0.0052
 ## 2026-11-21 QA BUG-08：手机上没法缩放镜头（桌面是滚轮 3~16 米）。已有一根手指在转镜头时，镜头区再按下第二根 = 双指缩放，
@@ -44,8 +45,9 @@ const BUTTONS := [
 	{"id": "awk", "text": "觉", "action": "gather", "off": Vector2(-560, -290), "r": 50.0, "mode": "awk", "anchor": "br"},
 	# 2026-11-26 化龙果实（英雄档，键盘 X）：化龙中画龙色底 + 外圈剩余时间、字写剩几秒；冷却中扫圈
 	{"id": "fruit", "text": "果", "action": "fruit", "off": Vector2(-655, -215), "r": 50.0, "mode": "fruit", "anchor": "br"},
-	# 2026-12-01 法诀（键盘 L）：点一下放诀链里的下一道。字 = 下一道法术（剑 / 冰），转圈 = 出手间隔 / 回气；排好了诀链才露
-	{"id": "fajue", "text": "诀", "action": "fajue", "off": Vector2(-95, -465), "r": 54.0, "mode": "fajue", "anchor": "br"},
+	# 2026-12-03 武器「换」（顶替原来法诀的「诀」那个位置；法诀成了武器，拿着法诀点「攻」放）：点一下切下一把，长按出小轮盘挑（键盘 1 2 3 / Tab）。
+	# 字 = 手里那把（拳 / 剑 / 诀），底下一枚小「换」；开放了两把以上才露
+	{"id": "weapon", "text": "换", "action": "weapon_next", "off": Vector2(-95, -465), "r": 54.0, "mode": "weapon", "anchor": "br"},
 	{"id": "move", "text": "飞", "action": "fly", "off": Vector2(-80, 262), "r": 46.0, "mode": "all", "anchor": "tr"},
 	{"id": "summon", "text": "阵", "action": "summon", "off": Vector2(-190, 262), "r": 40.0, "mode": "all", "anchor": "tr"},
 	{"id": "rp", "text": "境-", "action": "realm_prev", "off": Vector2(-262, 58), "r": 36.0, "mode": "all", "anchor": "tr"},
@@ -71,7 +73,7 @@ var blocked := false    # 背包等面板打开时：不接管触摸（让面板
 var attack_text := ""
 ## 农场这类不打架的地方：打架用的按钮（御 / 剑 / 诀 / 罡 / 阵）收起来
 var peace := false
-const PEACE_HIDE := ["guard", "shot", "art", "ult", "summon", "fruit", "fajue"]
+const PEACE_HIDE := ["guard", "shot", "art", "ult", "summon", "fruit", "weapon"]
 var _pad: Control
 var _stick_on := false   # 有手指在摇杆上（序号可能是任意整数，网页版在苹果手机上还会是负的，所以不拿序号 < 0 当「没有」）
 var _stick_idx := 0
@@ -94,6 +96,11 @@ var _down := {}          # 按钮下标 → true
 var _acts := {}          # 触点序号 → 实际按下的动作（「飞」按钮按场合发 jump 或 fly）
 var _ui_touch := {}      # 触点序号 → 按在上面、要收抬起的界面（有 ui_touch 方法的，如小地图）
 var _move_t := -1.0      # 「飞」按钮以「跳」按下后已按住多久（<0 = 没在按 / 已经转成起飞）
+## 2026-12-03 武器「换」：按下的那根手指 {idx 触点, t 按了多久, o 按下处, open 轮盘开了, pick 轮盘上指着的武器 id}；空 = 没在按
+var _wpn := {}
+const WHEEL_HOLD := 0.3      # 按住这么久出轮盘（之前松手 = 切下一把）
+const WHEEL_R := 132.0       # 轮盘上三枚离「换」多远
+const WHEEL_ANG := [165.0, 210.0, 255.0]      # 三枚的方位（度；屏幕坐标 y 朝下：180 = 正左、270 = 正上）。「换」贴着右边，轮盘往左上展开
 ## 2026-11-27 化龙二期：英雄技能键按住后是技能摇杆（MOBA 式轮盘）：手指按下处为原点，左右拖 → kit.steer_input(槽, -1 … 1)（龙息 = 喷火左右转向）。
 ## 触点序号 → {slot 槽, o 按下的位置, v 拖了多少（像素）}；轮盘 / 方向指示 / 火量外圈按 kit.steer_state(槽) 画（{} = 这一槽没在用摇杆，不画）
 var _sk_drag := {}
@@ -196,13 +203,14 @@ func _btn_on(b: Dictionary) -> bool:
 		if HERO_SLOT.has(bid):
 			# 英雄档：四个技能键腾空（空战）才有；御剑的「罡」只在觉醒中
 			# 2026-11-24 REG（F_ui 请求，gap-skills-hidden-ground 触屏那一半）：关卡里地上也露，同 hud.gd 的桌面技能框（2026-11-25 起任何关卡）
-			return (air or (_ex_ground() and not player.is_downed())) and bool(player.kit.call("btn_visible", int(HERO_SLOT[bid])))
+			# 2026-12-03 拿着法诀：四个技能键收起来（法诀只有「攻」）
+			return (air or (_ex_ground() and not player.is_downed())) and not player.fajue_mode() and bool(player.kit.call("btn_visible", int(HERO_SLOT[bid])))
 		if bid == "rp" or bid == "rn":
 			return false
-	if str(b["mode"]) == "fajue":
-		return player != null and player.fajue != null and Unl.has("fajue") and bool(player.fajue.call("has_units")) and not player.is_downed() and not player.dead
+	if str(b["mode"]) == "weapon":
+		return _hero() and player.weapons_open().size() >= 2 and not player.is_downed() and not player.dead
 	if str(b["mode"]) == "awk":
-		return _hero() and air and player.air.awaken >= 100.0 and player.air.awake_t <= 0.0
+		return _hero() and air and player.air.awaken >= 100.0 and player.air.awake_t <= 0.0 and not player.fajue_mode()
 	if str(b["mode"]) == "fruit":
 		# 只英雄档（别的档 match 末尾会 return true，所有人都看得到）；同技能键：腾空 / 关卡里地上才露
 		# 2026-11-26 晚 上古传承：装配了能用的传承才露（没装配 = 不显示；字是那枚传承的字形，见下面画字处）
@@ -278,6 +286,8 @@ func _input(e: InputEvent) -> void:
 			_pinch_d = nd
 		elif _sk_drag.has(d.index):
 			_skill_drag(d.index, d.position)
+		elif not _wpn.is_empty() and int(_wpn["idx"]) == d.index:
+			_wpn_drag(d.position)
 		elif _look_on and d.index == _look_idx:
 			var dl := d.position - _look_last
 			_look_last = d.position
@@ -303,6 +313,11 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 						_touch_up(old)
 			_held[idx] = i
 			_down[i] = true
+			if str(b["id"]) == "weapon":
+				# 「换」不当场发动作：松手时看按了多久（点按 = 下一把、长按 = 轮盘上挑的那把）
+				_wpn = {"idx": idx, "t": 0.0, "o": pos, "open": false, "pick": ""}
+				_acts[idx] = ""
+				return
 			var act: String = b["action"]
 			if str(b["id"]) == "move" and player != null and player.st == Player.St.GROUND and not player.is_light_mode():
 				act = "jump"      # 炼气 / 筑基在地面：点一下是跳，按住才起飞
@@ -357,7 +372,10 @@ func _touch_up(idx: int) -> void:
 		var i: int = _held[idx]
 		_held.erase(idx)
 		_down.erase(i)
-		_fire(str(_acts.get(idx, BUTTONS[i]["action"])), false)
+		if not _wpn.is_empty() and int(_wpn["idx"]) == idx:
+			_wpn_up()
+		else:
+			_fire(str(_acts.get(idx, BUTTONS[i]["action"])), false)
 		_acts.erase(idx)
 		if str(BUTTONS[i]["id"]) == "move":
 			_move_t = -1.0
@@ -442,8 +460,11 @@ func _release_all() -> void:
 			uc.call("ui_touch", uidx, false)
 	_ui_touch.clear()
 	for idx: int in _held.keys():
-		_fire(str(_acts.get(idx, BUTTONS[int(_held[idx])]["action"])), false)
+		var ra := str(_acts.get(idx, BUTTONS[int(_held[idx])]["action"]))
+		if ra != "":
+			_fire(ra, false)
 	_held.clear()
+	_wpn = {}
 	_acts.clear()
 	_sk_drag.clear()
 	_move_t = -1.0
@@ -507,6 +528,10 @@ func _process(dt: float) -> void:
 			if _web_t <= 0.0:
 				_web_t = 0.12
 				_sync_web()
+	if not _wpn.is_empty() and not bool(_wpn["open"]):
+		_wpn["t"] = float(_wpn["t"]) + dt
+		if float(_wpn["t"]) >= WHEEL_HOLD:
+			_wpn["open"] = true
 	if _move_t >= 0.0:
 		_move_t += dt
 		if _move_t >= MOVE_HOLD:
@@ -532,7 +557,10 @@ func _process(dt: float) -> void:
 func _btn_state(id: String) -> Vector2:
 	if player == null:
 		return Vector2(0.0, 1.0)
-	if id == "fajue" and player.fajue != null:
+	if id == "weapon":
+		return Vector2(0.0, 1.0 if player.swap_block() == "" else 0.0)
+	if id == "attack" and player.fajue_mode() and player.fajue != null:
+		# 2026-12-03 拿着法诀：「攻」上画诀链的出手间隔 / 回气（原来画在「诀」上）
 		return Vector2(float(player.fajue.call("cd_ratio")), 1.0 if bool(player.fajue.call("usable")) else 0.0)
 	if id == "fruit" and _hero() and player.fruit != null:
 		var fr: Node = player.fruit
@@ -767,8 +795,12 @@ func _draw_pad() -> void:
 				txt = kbt      # 2026-12-02 凡阶 3C：传承 kit 换攻 / 御 / 闪 / 飞的字（踏 / 丝 / 跃 / 拔 / 回 / 旋 / 影）
 			if _hero() and HERO_SLOT.has(str(b["id"])) and hint == "" and not accept:
 				txt = str(player.kit.call("touch_text", int(HERO_SLOT[str(b["id"])])))
-			if str(b["id"]) == "fajue" and player != null and player.fajue != null:
-				txt = str(player.fajue.call("next_glyph"))      # 2026-12-01 法诀：下一道是什么（剑 / 冰）
+			if str(b["id"]) == "attack" and player != null and player.fajue_mode() and player.fajue != null and hint == "" and not clash and attack_text == "":
+				txt = str(player.fajue.call("next_glyph"))      # 2026-12-03 拿着法诀：「攻」上写下一道是什么（剑 / 冰）；诀链空着写「诀」
+				if txt == "":
+					txt = "诀"
+			if str(b["id"]) == "weapon" and player != null:
+				txt = str(HeroDefs.weapon(player.weapon).get("glyph", "换"))      # 手里那把；底下另写一枚小「换」
 			if str(b["id"]) == "fruit" and player != null and player.fruit != null:
 				txt = str(player.fruit.call("glyph"))      # 2026-11-26 晚 上古传承：本命那枚的字（化龙 =「龙」）
 			if str(b["id"]) == "fruit" and player != null and player.fruit != null and bool(player.fruit.get("active")):
@@ -793,8 +825,108 @@ func _draw_pad() -> void:
 			var ts := bf.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 			_pad.draw_string(bf, c + Vector2(-ts.x * 0.5, ts.y * 0.3), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
 					Color(tc, 0.98 if usable else 0.45))
+			if bid == "weapon":
+				_draw_wpn_tag(c, r, tc, usable)
 			# §十四（本命传承）：化龙不花份数——果键只写本命那枚的字 + 冷却扫过的暗扇（_btn_state 的 cd_ratio），不再画份数角标
+	_draw_wheel()
 	_draw_tip()
+
+
+# ---------- 2026-12-03 武器「换」：点按 / 长按轮盘 ----------
+
+## 轮盘上第 k 枚的位置（围着「换」往左上展开）
+func _wheel_pos(c: Vector2, k: int) -> Vector2:
+	var a := deg_to_rad(float(WHEEL_ANG[clampi(k, 0, WHEEL_ANG.size() - 1)]))
+	return c + Vector2(cos(a), sin(a)) * WHEEL_R
+
+
+func _wpn_btn() -> Dictionary:
+	for b: Dictionary in BUTTONS:
+		if str(b["id"]) == "weapon":
+			return b
+	return {}
+
+
+## 手指拖到哪：轮盘开着时指着离手指最近的那一枚（离按下处太近 = 不挑）
+func _wpn_drag(pos: Vector2) -> void:
+	var b := _wpn_btn()
+	if b.is_empty() or player == null:
+		return
+	if not bool(_wpn["open"]) and pos.distance_to(_wpn["o"] as Vector2) > 26.0:
+		_wpn["open"] = true      # 按下去就往外拖：不用等满 WHEEL_HOLD
+	if not bool(_wpn["open"]):
+		return
+	var c := _btn_pos(b)
+	_wpn["pick"] = ""
+	if pos.distance_to(c) < _btn_r(b) * 0.9:
+		return
+	var ids: Array = HeroDefs.weapon_ids()
+	var best := 1e9
+	for k in ids.size():
+		var d := pos.distance_to(_wheel_pos(c, k))
+		if d < best:
+			best = d
+			_wpn["pick"] = str(ids[k])
+
+
+## 松手：没出轮盘 = 切下一把；出了轮盘 = 换成指着的那把（没指着 / 没开放 = 不换）
+func _wpn_up() -> void:
+	var w := _wpn.duplicate()
+	_wpn = {}
+	if player == null or not _hero():
+		return
+	if not bool(w["open"]):
+		player.next_weapon()
+	elif str(w["pick"]) != "":
+		player.set_weapon(str(w["pick"]))
+
+
+## 「换」底下一枚小字「换」（主字是手里那把）
+func _draw_wpn_tag(c: Vector2, r: float, tc: Color, usable: bool) -> void:
+	var tp := c + Vector2(0.0, r * 0.82)
+	_pad.draw_circle(tp, 15.0, Color(UiStyle.SURF, 0.95), true, -1.0, true)
+	_pad.draw_arc(tp, 15.0, 0.0, TAU, 24, Color(UiStyle.LINE, 0.9), 1.6, true)
+	var bf := UiStyle.brush()
+	var ts := bf.get_string_size("换", HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
+	_pad.draw_string(bf, tp + Vector2(-ts.x * 0.5, ts.y * 0.3), "换", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(tc, 0.95 if usable else 0.45))
+
+
+## 长按「换」出来的小轮盘：三枚圆片（拳 / 剑 / 诀），手里那把描金边、指着的那把放大填朱砂，没开放的压暗带锁
+func _draw_wheel() -> void:
+	if _wpn.is_empty() or not bool(_wpn["open"]) or player == null:
+		return
+	var b := _wpn_btn()
+	if b.is_empty() or not _btn_on(b):
+		return
+	var c := _btn_pos(b)
+	var bf := UiStyle.brush()
+	var ids: Array = HeroDefs.weapon_ids()
+	var lc := Realm.line_color(player.realm)
+	var blocked_why := player.swap_block()
+	for k in ids.size():
+		var id := str(ids[k])
+		var p := _wheel_pos(c, k)
+		var open := player.weapon_open(id)
+		var cur := id == player.weapon
+		var hot := id == str(_wpn["pick"]) and open and blocked_why == ""
+		var rr := 50.0 if hot else 42.0
+		_pad.draw_line(c, p, Color(UiStyle.LINE, 0.25), 2.0, true)
+		_pad.draw_circle(p, rr, Color(UiStyle.CINNABAR, 0.92) if hot else Color(UiStyle.SURF, 0.9 if open else 0.55), true, -1.0, true)
+		_pad.draw_arc(p, rr, 0.0, TAU, 40, Color(1.0, 0.84, 0.42, 0.95) if cur else Color(UiStyle.LINE, 0.8 if open else 0.35), 4.0 if cur else 2.0, true)
+		var tc := UiStyle.PAPER if hot else UiStyle.TEXT_INK
+		if not open:
+			var e := Unl.entry(str(HeroDefs.weapon(id).get("unl", "")))
+			_lock_glyph(p, rr, int(e.get("lv", 0)), tc)
+			continue
+		var g := str(HeroDefs.weapon(id).get("glyph", "?"))
+		var fs := int(rr * 0.78)
+		var ts := bf.get_string_size(g, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		_pad.draw_string(bf, p + Vector2(-ts.x * 0.5, ts.y * 0.3), g, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(tc, 0.98))
+	if blocked_why != "" and blocked_why.length() > 4 and font != null:
+		# 传承 / 觉醒之中换不了：轮盘上方一行小字说为什么
+		var ts2 := font.get_string_size(blocked_why, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
+		var tp := _wheel_pos(c, 2) + Vector2(-ts2.x * 0.5, -64.0)
+		_pad.draw_string(font, tp, blocked_why, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(lc.lightened(0.4), 0.95))
 
 
 ## 2026-12-02 第一次用的引导（hud.gd 每帧写 tip_btn / tip_text）：那颗按钮外面一圈呼吸的金光 + 旁边一张小纸条写怎么用。

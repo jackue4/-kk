@@ -15,7 +15,7 @@ const CYAN := Color(0.45, 0.85, 1.0)
 const DEF := {
 	"name": "苍鸿", "title": "剑修",
 	"desc": "藏锋不露的拔剑修士：每一剑在对手身上留一道剑痕，归剑的那一刻所有剑痕一起炸开；远了就连放刀光。觉醒「赤霄」剑光转赤，招式换一套。",
-	"skin": "canghong", "blade": "sword", "blade_always": true, "volley": false, "no_swords": true,
+	"skin": "aladeng", "blade": "sword", "blade_always": true, "volley": false, "no_swords": true,
 	"sword_col": Color(0.2, 0.26, 0.48), "sword_glow": CYAN, "sword_scale": 1.15,
 	"art": 1, "flair": 1,
 	"chain": ["cg1", "cg2", "cg3", "cg4"], "chain_awake": ["ca1", "ca2", "ca3", "ca4"],

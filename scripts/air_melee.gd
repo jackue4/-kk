@@ -984,6 +984,8 @@ func press_attack() -> void:
 		return
 	if _try_swat():
 		return                            # 气弹快打到身上了：这一下是反手抽回去
+	if player.fajue_attack():
+		return                            # 2026-12-03 拿着法诀：「攻」= 放诀链（对波 / 对拼 / 挣脱 / 弹气弹这些连点场合在上面照常）
 	if _m1_kit_press():
 		return                            # 2026-12-02 灵阶：传承 kit 自己接了这一下（喷火 / 射击……）
 	_buf_at = _now()
@@ -3141,7 +3143,7 @@ func tick(dt: float) -> void:
 		rider.call("tick", dt)
 		return
 	_t += cdt / (Combat.SUP_WIND if sup_t > 0.0 and state == A.ATTACK and not _hit_done else 1.0)      # 神识压制：判定前的前摇走慢
-	var holding :=Input.is_action_pressed("attack") and not player.is_dashing() and not player.caster.demo_hold_attack
+	var holding :=Input.is_action_pressed("attack") and not player.is_dashing() and not player.caster.demo_hold_attack and not player.fajue_mode()
 	_held = _held + dt if holding else 0.0
 	if _held <= 0.0:
 		_hold_used = false
@@ -5135,6 +5137,8 @@ func _awaken_burst(from_cine := false) -> void:
 func can_awaken() -> bool:
 	if not Unl.has("awaken"):
 		return false
+	if player.fajue_mode():
+		return false      # 2026-12-03 法诀没有觉醒（用户：「使用法诀的时候不触发觉醒按钮」）
 	if awaken < 100.0 or awake_t > 0.0 or player.st != Player.St.AIR or player.dead or player.ult.active or player.is_dashing():
 		return false
 	return state == A.IDLE or state == A.GUARD or state == A.GATHER or state == A.RUSH or state == A.DASH or (state == A.ATTACK and _hit_done)

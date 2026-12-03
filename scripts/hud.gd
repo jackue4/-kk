@@ -4,6 +4,7 @@ extends CanvasLayer
 ## 打起来才出现的目标面板 / 架势条 / 技能栏 / 连击数；F1 打开的调试信息（境界条、飞行方式、飞剑阵状态、速度、操作说明）。
 ## 升阶时右侧的毛笔题字见 realm_banner.gd。
 
+const HeroDefs := preload("res://scripts/hero_defs.gd")      # 2026-12-03 武器表
 const RealmBanner := preload("res://scripts/realm_banner.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
 const Plate := preload("res://scripts/player_plate.gd")
@@ -65,6 +66,7 @@ var _cross_lock := 0.0
 var _cross_col := Color.WHITE
 ## 空战斗法：技能栏（E Z X C）、连击数、蓄力条
 var _sk_root: Control
+var _wpn_lab: Label      # 2026-12-03 桌面：技能框上面一行「兵器」（手里那把 + 1 2 3 / Tab）
 var _sk_cd: Array[ColorRect] = []
 var _sk_name: Array[Label] = []
 var _sk_box: Array[ColorRect] = []
@@ -288,9 +290,14 @@ func _hub_toast_idle(hub: Object) -> bool:
 	return not (t is CanvasItem) or (t as CanvasItem).modulate.a < 0.05
 
 
+## 说明要不要重写：招式表或手里的武器变了
+func _help_key(p: Player) -> String:
+	return "%s|%s" % [p.hero_id, p.weapon]
+
+
 ## F1 说明：英雄档按 hero_defs 现写（四个技能 + 觉醒 + 共用的基本操作 + 局内 raid_hud 的几个键）；老模式（hero_id == ""）照旧
 func _build_help(p: Player) -> void:
-	_help_for = p.hero_id
+	_help_for = _help_key(p)
 	_hero_help = p.hero_id != ""
 	if _help_lab == null or _chelp_lab == null:
 		return
@@ -301,9 +308,15 @@ func _build_help(p: Player) -> void:
 		return
 	var d: Dictionary = p.hero_def
 	_help_lab.text = ("WASD 移动　鼠标 视角　滚轮 镜头距离　空格 跳跃 / 腾空　F 起飞 / 降落　Shift 短按闪现（两次，自己回）· 长按朝目标突进　Esc 释放鼠标\n"
-			+ "J / 左键 攻（四段连打，第二段起带方向 = 上挑 / 下砸 / 绕身，长按蓄力）　K / 右键 护体；对手出手前一瞬按 K 或 Shift = 瞬身反打　E Z Q R 四个技能　V 觉醒（槽满时）　X 上古传承（装配的那枚，化龙 15 秒四招换龙招）\n"
+			+ "J / 左键 攻（四段连打，第二段起带方向 = 上挑 / 下砸 / 绕身，长按蓄力；拿着法诀 = 放诀链）　K / 右键 护体；对手出手前一瞬按 K 或 Shift = 瞬身反打　E Z Q R 四个技能　V 觉醒（槽满时）　X 上古传承（吃下短暂爆发，期间换不了兵器）　1 拳 2 剑 3 法诀 / Tab 换兵器\n"
 			+ "大世界 / 禁地里：T 拾取最近的　B 背包（服丹、用符都在里面点）　站在搜点旁自动读条　点小地图 = 神识一扫　走进亮着的传送阵撤离")
-	var rows: Array = ["%s · %s" % [str(d.get("name", p.hero_id)), str(d.get("title", ""))]]
+	var rows: Array = ["兵器 · %s" % HeroDefs.weapon_name(p.weapon)]
+	if p.fajue_mode():
+		rows.append("攻　放诀链里的下一道（主城「法诀」排诀链）；法诀没有技能键、没有觉醒")
+		_chelp_lab.text = "
+".join(PackedStringArray(rows))
+		set_compact(compact)
+		return
 	var sk: Variant = d.get("skills", [])
 	if sk is Array:
 		for s: Variant in sk:
@@ -523,7 +536,7 @@ func refresh(p: Player, sm: SwordManager) -> void:
 		add_child(_unl)
 	_unl.call("tick", p)      # 开放演出（主城里）/ 第一次用的引导（关卡里）
 	_hub_notes()
-	if p.hero_id != _help_for:
+	if _help_key(p) != _help_for:
 		_build_help(p)
 	# 右上角的洞府按钮：只在大厅（大世界里那个位置是 raid_hud.gd 的背包按钮）
 	_bag_btn.visible = (not compact or lobby) and not trailer and get_parent().get("level") == null and not _cine_busy()
@@ -531,7 +544,7 @@ func refresh(p: Player, sm: SwordManager) -> void:
 		_bag_btn.position = UiStyle.corner_pos(get_viewport().get_visible_rect().size)
 	_layout_dock()
 	# 头像上的「换英雄」：和洞府按钮同进同出（只在主城）
-	_hero_btn.visible = _bag_btn.visible and p.hero_id != "" and ResourceLoader.exists(HERO_UI)
+	_hero_btn.visible = false      # 2026-12-03 不再选英雄：点头像不再开英雄页（hero_select_ui.gd 已删）
 	if _hero_btn.visible:
 		_hero_btn.scale = plate.scale
 		_hero_btn.position = plate.position + (Plate.AV_C - Vector2(Plate.AV_R, Plate.AV_R)) * plate.scale
@@ -607,6 +620,9 @@ func _build_air() -> void:
 	_fr_name.size = Vector2(88, 40)
 	_fr_name.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_fr_box.add_child(_fr_name)
+	_wpn_lab = _mk("", 18)
+	_wpn_lab.visible = false
+	_sk_root.add_child(_wpn_lab)
 	_combo_lab = _mk("", 54)
 	_combo_lab.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
 	_combo_lab.add_theme_constant_override("outline_size", 8)
@@ -671,6 +687,29 @@ func _ink_key(i: int, key: String, name_col: Color) -> void:
 		_sk_name[i].add_theme_color_override("font_color", name_col)
 
 
+## 2026-12-03 桌面的「兵器」一行（手机上是右下的「换」）：手里那把 + 开放了的几把的键位；拿着法诀时技能框收起，这行写「J 放法诀」
+func _refresh_weapon_lab(p: Player, hero_ui: bool, x0: float, y0: float) -> void:
+	var opened: Array = p.weapons_open() if hero_ui else []
+	_wpn_lab.visible = hero_ui and not touch and not trailer and (opened.size() >= 2 or p.fajue_mode())
+	if not _wpn_lab.visible:
+		return
+	var parts: PackedStringArray = []
+	for w: String in opened:
+		var d: Dictionary = HeroDefs.weapon(w)
+		var nm := str(d.get("name", w))
+		parts.append(("【%s %s】" if w == p.weapon else "%s %s") % [str(d.get("key", "")), nm])
+	var t := "兵器　" + "　".join(parts)
+	if opened.size() >= 2:
+		t += "　· Tab 换"
+	if p.fajue_mode():
+		t += "　　J / 左键 放法诀"
+	var why := p.swap_block()
+	if why.length() > 4:
+		t += "　（%s）" % why
+	_wpn_lab.text = t
+	_wpn_lab.position = Vector2(x0, y0 - 34.0)
+
+
 ## 2026-11-24 搜打撤 PvP 重构：英雄档（player.hero_id != ""）的桌面技能框 —— E / Z / Q / R 四格，每格读技能脚本的
 ## skill_info(i)（{key, name, desc, cd, mp, cd_ratio, ready, awake_name?, awake_only?}，kit_yujian.gd / kit_canghong.gd）：
 ## 名字（苍鸿觉醒后换成 瞬狱 / 剑域 / 天斩 / 万剑归宗，字转朱色）、灵力、冷却从上往下盖。
@@ -680,7 +719,7 @@ func _refresh_hero_skills(p: Player, kit: Node, x0: float, y0: float, lc: Color)
 	var aw := a.awake_t > 0.0
 	for i in 4:
 		var box := _sk_box[i]
-		box.visible = not touch and (not kit.has_method("btn_visible") or bool(kit.call("btn_visible", i)))
+		box.visible = not touch and not p.fajue_mode() and (not kit.has_method("btn_visible") or bool(kit.call("btn_visible", i)))      # 2026-12-03 拿着法诀：四格收起
 		if not box.visible:
 			continue
 		box.position = Vector2(x0 + 124.0 * float(i), y0)
@@ -811,6 +850,7 @@ func _refresh_air(p: Player) -> void:
 		_refresh_hero_skills(p, kit, x0, y0, lc)      # 2026-11-24 英雄档：E Z Q R 四格，读技能脚本
 	elif _fr_box != null:
 		_fr_box.visible = false
+	_refresh_weapon_lab(p, hero_ui, x0, y0)
 	if not air:
 		_combo_n = 0
 		_combo_lab.visible = false
@@ -928,7 +968,7 @@ const INHERIT_UI := "res://scripts/inherit/inherit_ui.gd"
 const INHERIT_STORE := "res://scripts/inherit/inherit_store.gd"
 const DOCK_D := 84.0
 const DOCK_GAP := 16.0
-var _dock: Array[Button] = []       # [英雄, 坊市, 境界]
+var _dock: Array[Button] = []       # [坊市, 境界]（2026-12-03 英雄去掉了）
 var _inh_btn: Button                # 传承
 var _inh_news := false
 var _inh_poll := 0
@@ -958,7 +998,8 @@ func _dock_button(icon_name: String, text: String, old_icon: String) -> Button:
 func _build_dock() -> void:
 	if not ResourceLoader.exists(META_KIT):
 		return
-	for e: Array in [["meta_icon_hero", "英雄", _open_heroes], ["meta_icon_shop", "坊市", _open_meta.bind("shop")], ["meta_icon_rank", "境界", _open_meta.bind("rank")]]:
+	# 2026-12-03 不再选英雄（一个主角 + 三把武器）：「英雄」入口去掉，_dock = [坊市, 境界]
+	for e: Array in [["meta_icon_shop", "坊市", _open_meta.bind("shop")], ["meta_icon_rank", "境界", _open_meta.bind("rank")]]:
 		var b := _dock_button(str(e[0]), str(e[1]), "pouch")
 		b.visible = false
 		b.set_meta("unl", str(Unl.DOCK.get(str(e[1]), "")))
@@ -1003,7 +1044,7 @@ func _layout_dock() -> void:
 		return
 	var on := _bag_btn.visible
 	# 2026-12-02 按等级开放：没开放的入口藏起来；离开放只差下一档的那几颗压暗露着、带一把小锁（点了说几层开放），算预告
-	var order: Array[Button] = [_fj_btn, _codex_btn, _draw_btn, _inh_btn, _dock[0], _bag_btn, _dock[1], _dock[2]]
+	var order: Array[Button] = [_fj_btn, _codex_btn, _draw_btn, _inh_btn, _bag_btn, _dock[0], _dock[1]]
 	var cur := Unl.lv()
 	var nxt := Unl.next_lv(cur)
 	var shown: Array[Button] = []

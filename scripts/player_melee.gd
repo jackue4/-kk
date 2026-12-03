@@ -342,6 +342,8 @@ func _to_air_combat() -> bool:
 
 
 func press_attack() -> void:
+	if player.fajue_attack():
+		return      # 2026-12-03 拿着法诀：地上点「攻」就地放诀链，不腾空
 	if _to_air_combat():
 		player.air.press_from_ground(true)
 		return

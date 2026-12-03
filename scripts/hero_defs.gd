@@ -39,23 +39,56 @@ const TIER := 2
 
 ## 2026-11-25：一位英雄一个文件（scripts/heroes/def_*.gd 的 DEF），这里只把它们拼成一张表。
 ## "yujian" 这个 id 现在是体修「镇岳」（原来的飞剑法修「御剑」重做成纯拳脚了；id 存在存档 / 联机握手里，不改）。
+## 2026-12-03 一个主角 + 三把武器（用户：「三个角色合并成一个，冰属性那个角色去掉，武器改为一个按钮切换：拳头、剑、法诀」）。
+## 霜华整个删了；镇岳 / 苍鸿两套招式表留着，变成「拳」「剑」两把武器底下的技能脚本（同一个模型 aladeng，换的只是 kit / 连段 / 手里的兵器）。
 const DefZhenyue := preload("res://scripts/heroes/def_zhenyue.gd")
 const DefCanghong := preload("res://scripts/heroes/def_canghong.gd")
-const DefShuanghua := preload("res://scripts/heroes/def_shuanghua.gd")
 
 const HEROES := {
 	"yujian": DefZhenyue.DEF,
 	"canghong": DefCanghong.DEF,
-	"shuanghua": DefShuanghua.DEF,
 }
 
 
-## 英雄 id 列表（大厅英雄页的顺序）
+## 招式表 id（存档 / 联机握手 / 木偶都认这两个）
 static func ids() -> Array:
-	var out := ["yujian", "canghong"]
-	if bool(DefShuanghua.DEF.get("enabled", false)):
-		out.append("shuanghua")      # 第三位英雄做好之前先不露出来
-	return out
+	return ["yujian", "canghong"]
+
+
+# ---------- 武器（2026-12-03）----------
+## id | hero 底下用哪套招式表 | name 名字 | glyph 触屏 / 轮盘上的字 | unl 按等级开放的项（unlocks.gd；"" = 一开始就有）| key 桌面键
+## 法诀没有自己的招式表：底下借拳那套（护体 / 闪身 / 空战都照常），「攻」改成放诀链，四个技能键和「觉」收起来（法诀没有觉醒）。
+const WEAPONS := [
+	{"id": "fist", "hero": "yujian", "name": "拳", "glyph": "拳", "unl": "", "key": "1"},
+	{"id": "sword", "hero": "canghong", "name": "剑", "glyph": "剑", "unl": "w_sword", "key": "2"},
+	{"id": "fajue", "hero": "yujian", "name": "法诀", "glyph": "诀", "unl": "fajue", "key": "3"},
+]
+const WEAPON_DEFAULT := "fist"
+
+
+static func weapon(id: String) -> Dictionary:
+	for w: Dictionary in WEAPONS:
+		if str(w["id"]) == id:
+			return w
+	return {}
+
+
+static func weapon_ids() -> Array:
+	return WEAPONS.map(func(w: Dictionary) -> String: return str(w["id"]))
+
+
+## 这把武器底下用哪套招式表（不认识的 = 拳）
+static func weapon_hero(id: String) -> String:
+	return str(weapon(id).get("hero", "yujian"))
+
+
+static func weapon_name(id: String) -> String:
+	return str(weapon(id).get("name", "拳"))
+
+
+## 老存档 / 联机里报来的招式表 id → 武器（苍鸿 = 剑，其余 = 拳）
+static func weapon_of_hero(hero_id: String) -> String:
+	return "sword" if hero_id == "canghong" else WEAPON_DEFAULT
 
 
 static func has(id: String) -> bool:
@@ -67,8 +100,9 @@ static func def_of(id: String) -> Dictionary:
 	return HEROES.get(id, {})
 
 
+## 名牌 / 擂台 / 局域网名单上跟在名字后面的那个字：2026-12-03 起不再有英雄，写这套招式表对应的武器（拳 / 剑）
 static func hero_name(id: String) -> String:
-	return str(def_of(id).get("name", "镇岳"))
+	return weapon_name(weapon_of_hero(id))
 
 
 ## 四个技能里第 i 个（0 E · 1 Z · 2 Q · 3 R）
