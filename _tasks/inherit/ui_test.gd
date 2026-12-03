@@ -1044,7 +1044,10 @@ func _draw_case(p: String) -> void:
 			bad_card.append("第 %d 张还在 %s" % [j, str(stg.call("card_mode", j))])
 		if str(face.get("id")) != str(res[j]["id"]) or bool(face.call("is_back")):
 			bad_card.append("第 %d 张卡面是 %s（该是 %s）" % [j, str(face.get("id")), str(res[j]["id"])])
-		if not ((slots3[j] as Object).get("fq") as Node3D).visible or ((slots3[j] as Object).get("bq2") as Node3D).visible:
+		# 2026-12-02：揭晓后正面是立体卡 c3（card3d.gd）顶替 fq；带 --card2d 时还是 fq
+		var c3v: Variant = (slots3[j] as Object).get("c3")
+		var front_ok: bool = (c3v as Node3D).visible and str((c3v as Object).get("id")) == str(res[j]["id"]) if c3v != null else ((slots3[j] as Object).get("fq") as Node3D).visible
+		if not front_ok or ((slots3[j] as Object).get("bq2") as Node3D).visible:
 			bad_card.append("第 %d 张正面没换回卡面" % j)
 		if int(((slots3[j] as Object).get("side") as Array)[0]) != int(res[j]["tier"]):
 			bad_card.append("第 %d 张卡背的颜色不是它的品阶" % j)
