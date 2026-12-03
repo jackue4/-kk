@@ -1,0 +1,99 @@
+gh-pages 10b977f（底 be6aa94），推送时间 2026-12-03 约 04:58，推完约 40 秒线上 content-length = 51,346,836、线上 index.html 和本地逐字节相同。源码没提交（主干 raid-block-world 的工作区改动）。
+
+内容：上古传承灵阶批量 12 枚 + 凡阶 / 化龙 / 金刚佛掌当天的 PvP 修正 + 它们要的共用框架。
+  12 枚（新增）：tianyu_jianjue 天羽剑诀 / lihuo_hulu 离火葫芦 / jinmang_poxie 金芒破邪 / zidian_shuangzhan 紫电双斩 / liuli_huti 琉璃护体 /
+         zhenyue_shanyin 镇岳山印 / xuantie_benleiquan 玄铁奔雷拳 / baixiao_yufeng 白枭驭风 / canghai_mingzhu 沧海明珠 / youzhang_shihun 幽瘴噬魂 /
+         xukong_sheshi 虚空摄石 / chiji_xuechi 赤棘血池（scripts/inherit/<id>/ 全部脚本；assets/inherit/ 下 cm_pearl / cx_pulse / ys_veil 三个着色器）。
+         自动登记走 inherit_registry（名录里 def 为空、按约定路径），inherit_registry / inherit_defs 编出来和线上一样，没动。
+  PvP 修正（替换）：凡阶 12 枚里编出来和线上不同的 31 个 .gdc；化龙 kit_dragon / dragon_rider / def_dragon；金刚佛掌走查 fz_walk（fz_z ⑥ 改成从主角正面打）。
+  共用框架（替换）：air_melee（换 M1 钩子 _m1_sync / m1_chain / m1_press / m1_release / m1_override、air_hit 事件多带 t / id / dmg；
+         12-03 CRASH_INH / _crash_soft / 命中 info 带 "inh"）、inherit/kit_inherit（m1_held、_hit_one 里 info["inh"] = true）、
+         net（ext["inh"] 发 / clean["inh"] 收）、hero_fx（recv_on / recv_log）、arena_net（--pvp-port）、pvp_rules_selftest（--pvp-rules=inh 入口）、
+         touch_controls（_kit_ring / btn_ring）、combat_word（NEAR_HIDE / NEAR_FULL / _follow / _foff、pop 的 follow 参数）、
+         main（--fan3c-test / --m1-test 两个入口 + 传承招名 CombatWord.pop 传 player 跟人走）。
+
+做法：叠包（不是整包导出），三遍叠。
+  1. 线上底：git fetch origin gh-pages → git show FETCH_HEAD:index.pck（md5 26c80ae80b08f417b17061dfa331753e，49,925,036 字节，2063 项）。
+  2. 补字三步：font_title_patch --patch（143 字；思源宋体里也没有「袭（），：；？」）/ font_check --patch（需 296 补 295，缺 ✗，只在 shenshi_selftest）/
+     font_brush_subset --write（缺 箓 〇）→ --headless --import（这次没段错误）→ 工作区整包 --export-release 到 C:/Users/chenyahan/xian_web_ling12/full（只当编好的字节来源）。
+     改前的三个字体备份在 xian_web_ling12/fonts_before/。def_dragon 在 font_title_patch 的 FILES 里，化龙新说明的字已覆盖。
+  3. 共用脚本的线上源码怎么定的（小工程 = 一行 project.godot + export_presets.cfg + 脚本，--export-pack "Web"，.gdc 和线上比 md5）：
+     - air_melee / hero_fx / inherit/kit_inherit / touch_controls：线上 = 上次 be6aa94 部署存的 C:/Users/chenyahan/xian_web_fan14/mini/ship/scripts 那四份
+       （编出来 md5 与线上一致：b20d35c4 / 62326c48 / 2dd86688 / f00ae96a）。工作区和它们逐行比，差的只有上面列的这次的块。
+       上线版 = 工作区内容（air_melee / hero_fx / kit_inherit 按 LF，touch_controls 按 CRLF —— 有反斜杠续行，CR 会进词元）。
+     - net / arena_net / pvp_rules_selftest / combat_word / heroes/def_dragon / heroes/kit_dragon / heroes/dragon_rider / inherit/fozhang/fz_walk：
+       线上 = git HEAD（LF、CRLF 编出来都和线上一致：fd0ff3da / 0670cd94 / 9e8b4fb2 / ecaf3df4 / 9624e30e / 5d967b92 / 81657feb / 60d0c10f）；
+       git diff HEAD 逐块看过，全是这次的块（化龙三份是 12-03 PvP 修正：龙息对空瞄身子、火流对真人只首跳硬直、叼住按真实时间 2.4 秒砸、
+       驭龙冲刺落点定死、龙卷圆心挪到龙嘴前，外加化龙技能说明）。上线版 = 工作区。
+     - main：HEAD（4b39bbd）、7bef15f、599506b 都对不上；线上 = 4a57101 那版按 CRLF 编（md5 60064c8a）。
+       工作区比线上多五行：这次的 --fan3c-test / --m1-test 两个入口 + CombatWord.pop 的 player 参数，和法诀会话的 --fj-chip / --fj-wpage 两个入口
+       （599506b / 4b39bbd 提交的，指向的 fj_chip_test / fj_world_page_test 不在包里）。上线版 = 4a57101 + 只这次的块，CRLF
+       （存在 xian_web_ling12/src/main_ship_crlf.gd，md5 748b3aa5）—— 法诀那两行没带。
+     - kit_base / fruit_layer / remote_player / combat_poses / tsb_show / camera_rig / player / minimap / spell_projectile / inherit/inherit_defs /
+       inherit/inherit_registry：工作区编出来 = 线上（kit_base / fruit_layer 只有已上线的按等级开放块），没动。
+     上线版小工程（xian_web_ling12/mini/ship）编的 13 个 .gdc 除 main 外和整包导出里逐个 md5 相同：
+       air_melee 8d93b6b8 · hero_fx 203de50e · kit_inherit d570a695 · touch_controls a94aeff9 · net c86f9120 · arena_net 16cd6cad ·
+       pvp_rules_selftest aaf5b84b · combat_word e7255a0d · def_dragon 7661ccc9 · kit_dragon f110b320 · dragon_rider aceabcf4 · fz_walk 3efdf8ff · main 748b3aa5。
+  4. _tasks/realm_halo/pck_overlay_del.py 三遍（规则在 xian_web_ling12/rules_A|B|C.txt）：
+     A 底 live、新 = 整包导出：追加 213（12 个目录的 210 个 .gdc + .gd.remap、3 个着色器），替换 34（凡阶 31 个 .gdc + 3 个 .fontdata）→ outA；
+     B 底 outA、新 = mini/ship.pck：替换 13 个共用 / 化龙 / 佛掌脚本 → outB；
+     C 底 outB、新 = mini/fix2.pck：替换紫电双斩 / 玄铁奔雷拳 12-03 低帧率修正的 4 个 .gdc → outC（就是上线的包）。
+     index.html 只改 fileSizes 的 pck 大小（49,925,036 → 51,346,836）；index.js / wasm / worklet 是线上原字节（没进提交）。
+
+进包的项（outC 对线上：追加 213、替换 51、删除 0，共 2276 项）：
+  - 追加：12 个目录全部 .gdc + .gd.remap（天羽 18 / 离火 18 / 金芒 18 / 紫电 16 / 琉璃 16 / 镇岳山印 16 / 玄铁 18 / 白枭 16 / 沧海 18 / 幽瘴 20 / 虚空 18 / 赤棘 18）；
+    assets/inherit/canghai_mingzhu/cm_pearl.gdshader、chiji_xuechi/cx_pulse.gdshader、youzhang_shihun/ys_veil.gdshader。
+  - 替换凡阶 31 个 .gdc：yinhun_ling（def / kit / walk / yl_fx）、rongyan_bengquan（def / kit）、xuanfeng_pogang（kit）、feipu_ningshuang（fn_wall / kit）、
+    liuxia_fuxianling（def / kit / poses / walk）、tayun_bu（def / kit / poses）、tianluo_yinsi（kit / walk）、zhuying_feixing（kit / walk）、
+    kumu_huichunyin（kh_fx / kit / walk）、baiyou_dunxing（def / kit / poses / walk）、feihua_dunying（kit / walk）、hongxian_tongxin（def / kit）。
+    zhusha_pilidan / luoying_huifeng 编出来和线上一样，没动；14 个凡阶目录没有新增 / 删掉的文件，着色器都没变。
+  - 替换 13 个共用 / 化龙 / 佛掌 .gdc（见上）+ 4 个 12-03 修正 .gdc：kit_xuantie_benleiquan fac7ef30 · walk_xuantie_benleiquan d04cc67a ·
+    kit_zidian_shuangzhan 4b6f46bb · walk_zidian_shuangzhan a67a9791（xb_bolt.gd 也被同一次保存改过，但编出来和原来一样，没换）。
+  - 替换 3 个字体：MaShanZheng-Regular.subset / SourceHanSansCN-Normal.patch / SourceHanSerifSC-Heavy.patch 的 .fontdata。
+  - 没动：uid_cache.bin（新脚本都按路径 load / preload，包里没有 uid:// 引用）、global_script_class_cache.cfg（整包导出里同样十个类，只是顺序不同）。
+
+没带：
+  - main.gd 里法诀会话的 --fj-chip / --fj-wpage 两个入口；fajue/fj_chip_test、fj_world_page_test（法诀会话的自检脚本，上次也没带）。
+  - level_portal / look / space_jump：整包导出里 .gdc 不同只是因为线上当初按 CRLF 编（HEAD 转 CRLF 编出来 = 线上），内容没变，保持线上字节。
+  - 整包导出里因行尾 / 导入抖动 md5 不同的约 100 个着色器 / .scn 全保持线上字节；block_world / hud / codex_book / draw_stage 等别的会话改的脚本
+    编出来本来就和线上一样（已上线的部分），没动。
+
+包：index.pck 49,925,036 → 51,346,836 字节，md5 8d9810659eb1a6c4cf7e7b683228d42e（git blob f5307f763557e481ecd9de0eef34509b5a987b65）。目录 C:/Users/chenyahan/xian_web_ling12/outC。
+推送：推前 ls-remote 仍是 be6aa94，git worktree add --detach 到 be6aa94 → 拷 outC 的 index.html / index.pck → git -c core.autocrlf=false add 这两个 → commit
+  → push origin HEAD:gh-pages（快进，一次过）→ 约 40 秒线上 content-length = 51,346,836、线上 index.html 逐字节 = outC/index.html → 删 worktree。
+  之后把线上 index.pck 整个下载回来：md5 8d9810659eb1a6c4cf7e7b683228d42e，和 outC 一致。
+
+这次挡住推送的三件事（都在推之前修好、复测过）：
+  1. 紫电双斩 zs22_3c（低帧率下早按算完美）：网页包两遍都挂「早 0.1 秒按：完美 2、记早 4」（应 完美 0 + 后面按节拍的 1）；本机默认帧率过，
+     本机 --max-fps 24 一模一样挂 → 不是网页包的问题，是按帧判定：原来 m1_press 拿「这一帧处理到它时」的招式时间 air._t 比节拍点，
+     低于 30 帧 Combat.cdt 每帧封顶 1/30 秒，按键和节拍点都量化到帧上，早 0.1 秒的按键落进 ±0.06 的窗口。
+     紫电双斩会话改成按真实时间判（Time.get_ticks_usec，节拍点按真实时刻插值 / 外推，慢动作窗口照 time_scale 放宽；走查改成在「离节拍点还有 ≥ 0.1 秒的最后一帧」按），
+     设计见 _tasks/inherit/zidian_shuangzhan/DESIGN.md 第十六节。修后网页 zs22 全部 11 个标签 19 / 19（早按时离节拍点 0.123~0.135 秒、完美只 1 个）。
+  2. 玄铁奔雷拳 xb3（两遍挂的项不一样：E / E 满雷，觉醒 Z / 远端）：本机 --max-fps 30 / 24 / 20 复现。E 突进原来按「还差多少 ÷ 这一帧多长」给速度，
+     低帧率时 0.14 秒窗口里只落一帧 → 只冲 4 米、打不到 8 米外（招的毛病，改成按位置记账 _e_catch_up）；其余是走查按帧（站位跟镜头歪、等 0.5 秒拐多少度、
+     远端数到本机雷拳外形每 0.4 秒冒的小电弧），走查改成按状态等。见 _tasks/inherit/xuantie_benleiquan/DESIGN.md「12-03 低帧率」。修后网页 xb3 22 / 22。
+  3. --m1-test：原样跑网页 6 / 5、7 / 4 —— 自检不等载入预热（网页预热 70~100 秒，期间主角 PROCESS_MODE_DISABLED，失败的全在 [warm] hall 那行之前）。
+     照 tsb_show 加了等预热（_tasks/inherit/batch_ling/m1_selftest.gd，不进包）后又剩 restore 一项两遍挂（move=zy_awk）：本机 --max-fps 20 复现、24 帧过，
+     是镇岳觉醒开场「金身」在低帧率下还没放完就按了攻；自检改成觉醒后等 air 回到 IDLE（_idle()）再按，本机 20 帧 / 不封顶都 11 / 11、0 SCRIPT ERROR
+     （_shots/m1fix_20_out.txt、m1fix_0_out.txt）。自检不进包，所以 outC 不用重做。
+
+验证（无界面 Edge，本地叠好的包，静态服务 8975、调试端口 9475 的 web_probe 副本；日志在 C:/Users/chenyahan/xian_web_ling12/logs/）：
+  - outB（修正前）：
+    g1.log（tj0 / lh13 / zs22 / jp26 全部标签含 film）：tj0 22 / 0、lh13 21 / 0 PASS；zs22 两项、jp26 三项没过 → g1_rerun.log：jp26 14 / 0 PASS，zs22_3c 又挂（见上 1）。
+    g2.log（lh17 / zs41 / xb3 / by2）：by2 16 / 0、lh17 19 / 0、zs41 17 / 0 PASS；xb3 两项没过 → g2_rerun.log 换了两项没过（见上 2）。
+    g3.log（cm4 / ys8 / xs21 / cx43）：cm4 20 / 0、cx43 18 / 0 PASS；ys8_r、xs21_portal 各一项没过 → g3_rerun.log：ys8 17 / 0、xs21 16 / 0 PASS。
+    b.log（fruit,fe,fz,fq,fr,fawk,far,fz_e,fz_z,fz_r）：fz 总 PASS，fawk / far PASS，**fz_z ⑥ 护体挡得住 PASS（结果 1）**—— 上次跟在化龙后面挂的老问题已修好。
+    fan.log（引魂铃 / 飞瀑 / 红线）：yl5 18 / 0、fn29 18 / 0、ht31 16 / 0 PASS；这次引魂铃没有「Lambda capture」报错。
+    m1.log / m1_rerun.log（原样自检，探针包另带 _tasks 两个脚本）、m1_warmwait.log（等预热版 11 / 0）：见上 3。
+    c.log（--hub-shot --touch）：[hub] 各行和 be6aa94 那次逐字相同，开机 → 主城 → 走进木兰草原的门（进关卡 / 撤回都对），只有网页存不了 _shots/*.png 的 ERROR。
+  - outC（修正后，就是上线的包）：
+    c_zs.log（zs22 全部 11 个标签）19 / 19 PASS，zs22_3c、zs22_z 都过；c_xb.log（xb3 全部 11 个标签）22 / 22 PASS；
+    c_reg.log（fruit,fe,fz,fz_z）fz 总 PASS、fz_z ⑥ PASS；c_m1.log / c_m1_rerun.log 10 / 1（restore，见上 3，自检随后修好、本机 11 / 11）。
+  - 全部日志 0 个 SCRIPT ERROR / 0 个异常 / 0 个 RuntimeError / 0 个 CONTEXT_LOST / 0 个「Lambda capture ... freed」。
+    每份都有 6 行兼容渲染器不支持粒子拖尾 / 子发射器的 WARNING（引擎的，上次也有）。
+  - 本机对照（隐藏窗口 gl_compatibility）：native_zs22（默认帧率全过）、native_zs22_fps24（zs22_3c 复现）、native_m1（11 / 0）、native_m1_fps24 / fps20（restore 在 20 帧复现）。
+  - 探针用的测试包（outProbe*/ = 上线包 + _tasks/inherit/batch_ling 两个自检脚本）只在本地，没上线。
+
+没验：真机（手机网页）；网页包两台设备局域网 / 联机对打（换 M1、inh 命中包、--pvp-port 只在本地走查和双开里测过）。
+下一次叠包以 10b977f（或更新的线上）为底；共用脚本的线上源码 = 这次 xian_web_ling12/mini/ship 那 13 份 + 工作区 kit / walk 现状
+（main.gd = 4a57101 + 这次三处、按 CRLF，法诀两行不在线上；touch_controls 按 CRLF 编）。

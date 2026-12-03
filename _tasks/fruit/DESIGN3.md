@@ -117,3 +117,9 @@ signal finished(reason: String)                # done / cut / dead / left_air / 
 - 龙息能量（`kit_dragon`，A/B 接口不变，`breath_begin` 的 opts 多一个 `pool: String`；slot >= 0 自动按槽记池）：
   `skill_energy(i) -> float`（-1 = 不是能量制；喷光在冷却 = 0、冷却转完 = 1）· `breath_energy(pool) -> float` · `breath_refill()`（全部回满）· `skill_info(0)` 多 `energy`（没在喷但能量没满时也给 `fuel / fuel_s`）·
   `breath_fuel()` 改成「剩余 / 一整条」· `stat_br` 多 `left`（停火后池里剩几秒）/ `cd`（这一口喷光进了冷却）/ `full` / `pool`。
+
+## 2026-12-03 双开 PvP 实测后的修改（详情 / 前后数字：`_tasks/inherit/hualong/pvp_report.md` 的「2026-12-03 修复」）
+- 龙息：吸附对悬空的人瞄身子（`AIR_AIM_H` 2.2 米）；对真人一口火只有第一跳硬直、之后 chip（`_br_line_hit`）。
+- 驭龙龙卷：圆心从龙身 35% 处改到龙嘴前 3 米（`dragon_rider.VORTEX_FWD`）。
+- 神龙降世吞咬：水平落点按下即定（不再追，高度跟着他）、离龙嘴或落点 4 米内算咬中；叼住按真实时间封顶（`GULP_SLAM_AT` 2.4 秒还没砸就马上砸，`GULP_HOLD_MAX` 4.5 → 3.0）。
+- 龙爪 / 串联：只改说明 —— 龙爪突进追身、闪现躲不开、只有护体挡；串联是「先龙息烧住再爪收尾」（Z / Q 都把人打飞二三十米，不接后续）。

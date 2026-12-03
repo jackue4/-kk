@@ -1,0 +1,22 @@
+    1.3s <log:error> Failed to load resource: the server responded with a status of 404 (File not found)
+    2.8s Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+   14.9s OpenGL API OpenGL ES 3.0 (WebGL 2.0 (OpenGL ES 3.0 Chromium)) - Compatibility - Using Device: WebKit - WebKit WebGL
+   15.6s Build configuration: Emscripten 4.0.20, single-threaded, no GDExtension support.
+   15.7s [repro] mode=cast debug=true
+   15.8s [mem] 38 MB wasm, js 9 MB
+   15.8s [repro] round 0 touch
+   15.8s <error> SCRIPT ERROR: Trying to cast a freed object.
+   15.8s <error>    at: _ready (res://main.gd:36)
+   15.8s <error>    GDScript backtrace (most recent call first):
+   15.8s <error>        [0] _ready (res://main.gd:36)
+   22.2s [mem] 38 MB wasm, js 9 MB
+   30.5s [mem] 38 MB wasm, js 10 MB
+   40.5s [mem] 38 MB wasm, js 9 MB
+   50.5s [mem] 38 MB wasm, js 10 MB
+   60.6s [mem] 38 MB wasm, js 10 MB
+   70.6s [mem] 38 MB wasm, js 11 MB
+   80.7s [mem] 38 MB wasm, js 9 MB
+   90.7s [mem] 38 MB wasm, js 10 MB
+  100.8s [mem] 38 MB wasm, js 10 MB
+  110.8s [mem] 38 MB wasm, js 10 MB
+[probe] 结束：超时，用时 121s

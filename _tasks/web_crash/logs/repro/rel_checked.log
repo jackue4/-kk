@@ -1,0 +1,128 @@
+    0.9s <log:error> Failed to load resource: the server responded with a status of 404 (File not found)
+    1.7s Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+   12.7s OpenGL API OpenGL ES 3.0 (WebGL 2.0 (OpenGL ES 3.0 Chromium)) - Compatibility - Using Device: WebKit - WebKit WebGL
+   13.3s Build configuration: Emscripten 4.0.20, single-threaded, no GDExtension support.
+   13.4s [repro] mode=checked debug=false
+   13.4s [mem] ? MB wasm, js 46 MB
+   13.4s [repro] round 0 touch
+   13.4s [repro] round 0 ok got=0
+   13.5s [repro] round 1 touch
+   13.5s [repro] round 1 ok got=0
+   13.5s [repro] round 2 touch
+   13.6s [repro] round 2 ok got=0
+   13.6s [repro] round 3 touch
+   13.6s [repro] round 3 ok got=0
+   13.7s [repro] round 4 touch
+   13.7s [repro] round 4 ok got=0
+   13.8s [repro] round 5 touch
+   13.8s [repro] round 5 ok got=0
+   14.0s [repro] round 6 touch
+   14.0s [repro] round 6 ok got=0
+   14.0s [repro] round 7 touch
+   14.0s [repro] round 7 ok got=0
+   14.0s [repro] round 8 touch
+   14.0s [repro] round 8 ok got=0
+   14.1s [repro] round 9 touch
+   14.1s [repro] round 9 ok got=0
+   14.2s [repro] round 10 touch
+   14.2s [repro] round 10 ok got=0
+   14.3s [repro] round 11 touch
+   14.3s [repro] round 11 ok got=0
+   14.4s [repro] round 12 touch
+   14.4s [repro] round 12 ok got=0
+   14.5s [repro] round 13 touch
+   14.5s [repro] round 13 ok got=0
+   14.6s [repro] round 14 touch
+   14.6s [repro] round 14 ok got=0
+   14.6s [repro] round 15 touch
+   14.6s [repro] round 15 ok got=0
+   14.7s [repro] round 16 touch
+   14.7s [repro] round 16 ok got=0
+   14.8s [repro] round 17 touch
+   14.8s [repro] round 17 ok got=0
+   14.9s [repro] round 18 touch
+   14.9s [repro] round 18 ok got=0
+   15.0s [repro] round 19 touch
+   15.0s [repro] round 19 ok got=0
+   15.0s [repro] round 20 touch
+   15.0s [repro] round 20 ok got=0
+   15.1s [repro] round 21 touch
+   15.1s [repro] round 21 ok got=0
+   15.2s [repro] round 22 touch
+   15.2s [repro] round 22 ok got=0
+   15.3s [repro] round 23 touch
+   15.3s [repro] round 23 ok got=0
+   15.4s [repro] round 24 touch
+   15.4s [repro] round 24 ok got=0
+   15.5s [repro] round 25 touch
+   15.5s [repro] round 25 ok got=0
+   15.5s [repro] round 26 touch
+   15.5s [repro] round 26 ok got=0
+   15.6s [repro] round 27 touch
+   15.6s [repro] round 27 ok got=0
+   15.7s [repro] round 28 touch
+   15.7s [repro] round 28 ok got=0
+   15.8s [repro] round 29 touch
+   15.8s [repro] round 29 ok got=0
+   15.9s [repro] round 30 touch
+   15.9s [repro] round 30 ok got=0
+   16.0s [repro] round 31 touch
+   16.0s [repro] round 31 ok got=0
+   16.0s [repro] round 32 touch
+   16.0s [repro] round 32 ok got=0
+   16.1s [repro] round 33 touch
+   16.1s [repro] round 33 ok got=0
+   16.2s [repro] round 34 touch
+   16.2s [repro] round 34 ok got=0
+   16.3s [repro] round 35 touch
+   16.3s [repro] round 35 ok got=0
+   16.4s [repro] round 36 touch
+   16.4s [repro] round 36 ok got=0
+   16.5s [repro] round 37 touch
+   16.5s [repro] round 37 ok got=0
+   16.5s [repro] round 38 touch
+   16.5s [repro] round 38 ok got=0
+   16.6s [repro] round 39 touch
+   16.6s [repro] round 39 ok got=0
+   16.7s [repro] round 40 touch
+   16.7s [repro] round 40 ok got=0
+   16.8s [repro] round 41 touch
+   16.8s [repro] round 41 ok got=0
+   16.9s [repro] round 42 touch
+   16.9s [repro] round 42 ok got=0
+   17.0s [repro] round 43 touch
+   17.0s [repro] round 43 ok got=0
+   17.0s [repro] round 44 touch
+   17.0s [repro] round 44 ok got=0
+   17.1s [repro] round 45 touch
+   17.1s [repro] round 45 ok got=0
+   17.2s [repro] round 46 touch
+   17.2s [repro] round 46 ok got=0
+   17.3s [repro] round 47 touch
+   17.3s [repro] round 47 ok got=0
+   17.4s [repro] round 48 touch
+   17.4s [repro] round 48 ok got=0
+   17.5s [repro] round 49 touch
+   17.5s [repro] round 49 ok got=0
+   17.5s [repro] round 50 touch
+   17.5s [repro] round 50 ok got=0
+   17.6s [repro] round 51 touch
+   17.6s [repro] round 51 ok got=0
+   17.7s [repro] round 52 touch
+   17.7s [repro] round 52 ok got=0
+   17.8s [repro] round 53 touch
+   17.8s [repro] round 53 ok got=0
+   17.9s [repro] round 54 touch
+   17.9s [repro] round 54 ok got=0
+   18.0s [repro] round 55 touch
+   18.0s [repro] round 55 ok got=0
+   18.0s [repro] round 56 touch
+   18.0s [repro] round 56 ok got=0
+   18.1s [repro] round 57 touch
+   18.1s [repro] round 57 ok got=0
+   18.2s [repro] round 58 touch
+   18.2s [repro] round 58 ok got=0
+   18.3s [repro] round 59 touch
+   18.3s [repro] round 59 ok got=0
+   18.3s [repro] 完成
+[probe] 结束：见到结束标记，用时 18s

@@ -1,0 +1,9 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[fj] 境界 4，基数 38，诀位 7，灵力池 112
+[fj] PASS 蚀毒：一剑 + 两层毒四秒（应 1.28 实 1.22，上色的字 7 个）
+[fj] PASS 离火：化巨一剑 + 三秒烧掉九成（应 3.34 实 3.34，上色的字 6 个）
+[fj] PASS 引雷：落雷七成 + 感电后下一剑 ×1.2（应 2.32 实 2.32，上色的字 2 个）
+[fj] PASS 飘字颜色：中毒 = 绿、再感电 = 紫（最近挂上的）、冻住 = 冰蓝（最优先）
+[fj] 完：0 条有问题

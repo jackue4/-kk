@@ -1,0 +1,54 @@
+gh-pages be6aa94（底 b3d6b06），推送时间 2026-12-02 晚约 20:02。源码没提交（主干 raid-block-world 的工作区改动）。
+
+内容：上古传承凡阶批量 14 枚 + 它们要的共用框架。
+  14 枚：zhusha_pilidan 朱砂霹雳弹 / yinhun_ling 引魂铃 / rongyan_bengquan 熔岩崩拳 / xuanfeng_pogang 旋风破罡 / feipu_ningshuang 飞瀑凝霜 /
+         liuxia_fuxianling 流霞拂仙绫 / tayun_bu 踏云步 / tianluo_yinsi 天罗银丝 / zhuying_feixing 逐影飞星 / luoying_huifeng 落英回风 /
+         kumu_huichunyin 枯木回春印 / baiyou_dunxing 白幽遁形 / feihua_dunying 飞花遁影 / hongxian_tongxin 红线同心
+         （scripts/inherit/<id>/ 的 def / kit / poses / look / walk + 各自的小脚本、着色器；assets/inherit/<id>/ 的着色器、引魂铃三段音效）。
+  框架：scripts/inherit/inherit_registry.gd（新）自动登记；共用脚本里的登记块 + 通用 3C 钩子（framework.md 第十一节 / _tasks/inherit/batch_fan/PLAN.md 第三节）。
+
+做法：叠包（不是整包导出）。
+  1. 线上底：git fetch origin gh-pages → git show FETCH_HEAD:index.pck（md5 522900f659e54057f50a543b9d5d8741，48,342,812 字节，按 blob 哈希核对）。
+  2. 补字三步（font_title_patch --patch / font_check --patch「需 271 补 270，缺 ✗」/ font_brush_subset --write「缺 箓 〇」）→ --import → 工作区整包
+     --export-release 到 C:/Users/chenyahan/xian_web_fan14/full（只当编好的字节来源）。
+  3. 共用脚本的线上源码怎么定的（小工程 = 一行 project.godot + export_presets.cfg + 脚本，--export-pack 出 .gdc 比 md5）：
+     - player / camera_rig / remote_player / spell_projectile / minimap / inherit/inherit_defs / combat_poses / hero_fx / tsb_show：
+       git show HEAD:<文件>（LF）编出来和线上 md5 一致 → 线上 = 提交版；这 9 个文件的 git diff HEAD 逐块列过，全是传承登记 / 凡阶 3C 的块。
+     - air_melee / inherit/kit_inherit：工作区去掉 3C 块（LF）和线上一致（线上已有按等级开放的块）。
+     - touch_controls：工作区去掉 3C 块，要用 CRLF 编才和线上一致（这个文件有反斜杠续行，CR 会进词元）；进包的版本也按 CRLF。
+     - kit_base / fruit_layer 只有按等级开放的块（工作区 = 线上），没动。
+     上线版本 = 线上源码 + 只这次的块 = 工作区版本；小工程编的 12 个 .gdc 和整包导出里的逐个 md5 相同。工具 C:/Users/chenyahan/xian_web_fan14/revert_hunks.py（按正则反做 git diff -U0 的块）。
+  4. _tasks/realm_halo/pck_overlay_del.py live.pck full/index.pck outA/index.pck rules_A.txt：底 1788 项，替换 15 项、追加 275 项。
+     index.html 只改 fileSizes 的 pck 大小（48,342,812 → 49,925,036）；index.js / wasm / worklet 是线上原字节（没进提交）。
+
+进包的项（规则 C:/Users/chenyahan/xian_web_fan14/rules_A.txt）：
+  - 追加 275：14 个目录的 124 个 .gdc + .gd.remap，inherit_registry.gdc + .remap；着色器 19 个
+    （bd_mist / bd_toon / fd_petal / fd_shade / fn_drop / fn_ice / fn_water / ht_thread / lf_ribbon / rb_ghost / rb_ghost_depth / rb_lava / xp_wind /
+     kh_mark / lh_petal / tb_cloud / ty_silk / zp_ring / zf_mark）；assets/inherit/yinhun_ling/yl_gong|yl_ring|yl_toll.wav.import + 对应 3 个 .godot/imported/*.sample。
+  - 替换 12 个 .gdc：scripts/player、camera_rig、touch_controls、remote_player、spell_projectile、air_melee、minimap、inherit/kit_inherit、inherit/inherit_defs、
+    combat_poses、hero_fx、tsb_show。
+  - 替换 3 个字体：MaShanZheng-Regular.subset / SourceHanSansCN-Normal.patch / SourceHanSerifSC-Heavy.patch 的 .fontdata。
+  - 没动：uid_cache.bin（新脚本都按路径 load / preload，包里没有 uid:// 引用；走查全过）、global_script_class_cache.cfg（整包导出里同样十个类，只是顺序不同）。
+
+没带（别的会话的）：main.gd（工作区只多了 --fan3c-test 一行，指向 _tasks 下的自检，导出本来就排除 _tasks）；
+  fj_chip_test / fj_world_page_test（法诀会话的自检脚本）；block_world / hud / codex_book / draw_stage / meta_rank / raid_data / fajue / unlocks / card3d 等全部保持线上字节；
+  整包导出里因行尾不同 md5 不同的着色器 / .scn 也全是线上字节。
+
+包：index.pck 48,342,812 → 49,925,036 字节，md5 26c80ae80b08f417b17061dfa331753e（git blob f5e5b130…）。目录 C:/Users/chenyahan/xian_web_fan14/outA。
+推送：推前 ls-remote 仍是 b3d6b06，git worktree add --detach 到 b3d6b06 → 拷 index.html / index.pck → commit → push origin HEAD:gh-pages（快进）。
+  推完约 40 秒线上 content-length = 49,925,036，线上 index.html 的 fileSizes 已是新大小。
+
+验证（无界面 Edge，本地叠好的包，静态服务 8971、调试端口 9471 的 web_probe 副本；日志在 C:/Users/chenyahan/xian_web_fan14/logs/）：
+  - a1.log（--tsb-show=yujian --tsb-only=<zp36 / yl5 / rb38 / xp42 / fn29 全部标签> --touch）：yl5 / fn29 / xp42 总 PASS；zp36 E 一项（0.20 秒粘上的不是中间木桩）、
+    rb38 Z 两项 + 觉醒 Q 一项（钻了 16.9 米，应 ≥ 17）没过 → a1_rerun.log 单独重跑 zp36 + rb38：总 PASS（12/12、全过）。
+  - a2.log（lf7 / lh10 / ty33 / tb44 / zf47）：五个总 PASS。
+  - a3.log（bd16 / kh30 / ht31 / fd37）：四个总 PASS。
+  - b.log / b_rerun.log（fruit,fe,fz,fq,fr,fawk,far,fz_e,fz_z,fz_r）：两遍都只有 fz_z ⑥ 护体挡得住没过（举护体挨一下 → 结果 0）。
+    对照：线上 b3d6b06 原包跑同样一组（live_b.log）也是这一项没过；叠好的包单跑 fz_z（overlay_fzz.log）、线上包单跑 fz_z（live_fzz.log）都过；
+    本机无界面单跑 fz_z（native_fzz.log）也过 → 跟在化龙走查后面才出的老问题，不是这次带进去的。
+  - c.log（--hub-shot --touch）：开机 → 主城 → 走进木兰草原的门（进关卡 / 撤回都对），只有网页存不了 _shots/*.png 的 ERROR。
+  - 全部日志 0 个 SCRIPT ERROR / 0 个异常 / 0 个 RuntimeError / 0 个 CONTEXT_LOST。
+  - a1 里引魂铃走查期间有 15 条「Lambda capture at index 0 was freed. Passed "null" instead.」（引擎报错、不崩，走查照样全过），给引魂铃会话查。
+
+没验：真机；联机两台对打（隐身第 18 位、3C 钩子只在本地走查里测过）。
+下一次叠包以 be6aa94（或更新的线上）为底；这 12 个共用脚本的线上源码 = 现在工作区版本（touch_controls 按 CRLF 编）。

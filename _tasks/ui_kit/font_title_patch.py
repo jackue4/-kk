@@ -28,6 +28,14 @@ FILES = ["scripts/hero_defs.gd", "scripts/heroes/def_zhenyue.gd", "scripts/heroe
          "scripts/inherit/draw_bank.gd", "scripts/inherit/draw_reel.gd", "scripts/inherit/draw_scene.gd", "scripts/inherit/page_draw3d.gd",
          "scripts/inherit/jackpot_fx.gd", "scripts/inherit/glyph_prime.gd", "scripts/inherit/glyph_table.gd",
          "scripts/inherit/inherit_cine.gd", "scripts/inherit/draw_stage.gd"]
+# 2026-12-02 批量做传承（.claude/skills/inherit-forge）：scripts/inherit/<id>/ 下各传承的 def / kit / walk 自动带上（技能名、按键字、题字都在里面）
+import glob as _glob, os as _os
+_HERE = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+for _k in ("def", "kit"):
+    for _f in sorted(_glob.glob(_os.path.join(_HERE, "scripts", "inherit", "*", _k + "_*.gd"))):
+        _rel = _os.path.relpath(_f, _HERE).replace(_os.sep, "/")
+        if _rel not in FILES:
+            FILES.append(_rel)
 
 
 def cmap(path):

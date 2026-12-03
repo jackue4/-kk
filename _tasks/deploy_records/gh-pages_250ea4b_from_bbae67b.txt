@@ -1,0 +1,20 @@
+gh-pages 250ea4b（底 bbae67b），推送时间 2026-12-02 中午。源码没提交（主干 raid-block-world 的工作区改动）。
+
+内容：传承立体卡（用户：「现在传承卡片整体3d感很弱，我想让你做类似漫威snap、炉石传说那种卡牌展示效果」；
+  做的过程中又说：「卡片渲染一闪闪的，注意这个问题」、「卡片的3D感是有了，但是整个画面的渲染太实了，有点油腻，我不需要这么强的效果，画面要干净 整洁一点」）。
+  图鉴把玩的那张卡、启灵揭晓后的卡（单抽 / 十连）换成 scripts/inherit/card3d.gd 的分层 3D 卡，质感是哑光素净的第二版。设计见 _tasks/inherit/DESIGN.md 第二十四节。
+叠包：以线上 bbae67b（按等级开放那次的整包，本机 C:/Users/chenyahan/xian_web_unlock，按 git blob 哈希核对）为底：
+  换 scripts/inherit/codex_book.gdc、draw_stage.gdc（改前的备份 _tasks/backup_20261202_card3d 编出来和线上 md5 一致），合并 uid_cache；
+  新增 109 项：scripts/inherit/card3d.gdc(+remap)、shaders/card3d_*（6 个着色器 + 2 个 include）、assets/inherit/relief/ 48 张浮雕图（.import + .ctex）、assets/inherit/card3d/cloud.png。
+包：index.pck 45,924,604 → 46,988,668 字节，md5 8e10371dc65712f53150643dd712a0aa；index.html 只改 fileSizes。目录 C:/Users/chenyahan/xian_web_card3d（build_out.txt、rules.txt、out）。
+  推送用的是草稿目录里另起的一份只取提交和目录的克隆（原来启灵会话草稿目录里的 push_pages.py 已经被清掉了）：read-tree 线上头 → 换两个 blob → commit-tree → push --force-with-lease（线上头变了就不推）。
+  推完核对：线上两个 blob 的大小和本地文件一致。
+
+验证：
+- 小样 _tasks/card3d/lab.gd：五个品阶、同一张四个角度、未得的墨影，桌面渲染器 / 网页那一档渲染器各一遍，0 报错。
+- 闪不闪（lab.gd --flick + flick_check.py，连拍 48 帧逐像素看）：「单帧跳一下又回去」的像素，第一版 370 像素宽的卡上 3502 个 → 现在 1 个；280 宽 0 个；110 宽（十连那么大）487 → 1。
+- 原生自检：book_test.gd --codex-test=all 桌面全过、solo 手机档全过；ui_test.gd draw1t4 / draw10 桌面 + 手机档、drawesc 桌面全过，0 SCRIPT ERROR。
+  手机档十连帧间隔中位 16.7 毫秒（和平面卡一样，都顶在 60 帧），一帧最多 418 次绘制（平面卡 356）；最长一帧 125 毫秒（平面卡 102）。
+- 网页（无界面 Edge，最终包）：图鉴走查 12 张（载入 → 书 → 把玩 → 养成 → 返回）、启灵桌面 15 张（单抽 / 十连到结果）、手机 844×390 触摸 6 张，都是 0 SCRIPT ERROR / 0 异常。
+没验：真机（帧率、发热）；十连时十张立体卡在低端手机上的实际耗时；启灵结果卡上原来的「天灵加持」紫火章和「未开放」小锁没搬到立体卡上（页上的文字提示还在）。
+下一次叠包以 250ea4b（或更新的线上）为底。联机协议没动。

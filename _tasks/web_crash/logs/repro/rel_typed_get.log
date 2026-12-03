@@ -1,0 +1,29 @@
+    2.0s <log:error> Failed to load resource: the server responded with a status of 404 (File not found)
+    3.6s Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+   15.7s OpenGL API OpenGL ES 3.0 (WebGL 2.0 (OpenGL ES 3.0 Chromium)) - Compatibility - Using Device: WebKit - WebKit WebGL
+   16.2s Build configuration: Emscripten 4.0.20, single-threaded, no GDExtension support.
+   16.3s [repro] mode=typed_get debug=false
+   16.3s [mem] 32 MB wasm, js 8 MB
+   16.4s [repro] round 0 touch
+   16.4s <exception> RuntimeError: null function
+[frames] $func963@0xa12b1 $func30178@0x1557c42 $func10958@0x6bbf6c $func2238@0x16efc4 $func18326@0xac480c $func41967@0x1a1a630 $func6209@0x3875b0 $func8840@0x4ffcb5 $func788@0x856e1 $func36519@0x17a85af $func788@0x8569c $func412@0x52c49 $func65206@0x1efa725 $func18792@0xb062cf $func21616@0xe03be7 callUserCallback@0x10f2d runIter@0x125e5 MainLoop_runner@0x12082
+[desc] RuntimeError: null function
+    at wasm://wasm/096bca0a:wasm-function[963]:0xa12b1
+    at wasm://wasm/096bca0a:wasm-function[30178]:0x1557c42
+    at wasm://wasm/096bca0a:wasm-function[10958]:0x6bbf6c
+    at wasm://wasm/096bca0a:wasm-function[2238]:0x16efc4
+    at wasm://wasm/096bca0a:wasm-function[18326]:0xac480c
+    at wasm://wasm/096bca0a:wasm-function[41967]:0x1a1a630
+    at wasm://wasm/096bca0a:wasm-function[6209]:0x3875b0
+    at wasm://wasm/096bca0a:wasm-function[8840]:0x4ffcb5
+    at wasm://wasm/096bca0a:wasm-function[788]:0x856e1
+    at wasm://wasm/096bca0a:wasm-function[36519]:0x17a85af
+    at wasm://wasm/096bca0a:wasm-function[788]:0x8569c
+    at wasm://wasm/096bca0a:wasm-function[412]:0x52c49
+    at wasm://wasm/096bca0a:wasm-function[65206]:0x1efa725
+    at wasm://wasm/096bca0a:wasm-function[18792]:0xb062cf
+    at wasm://wasm/096bca0a:wasm-function[21616]:0xe03be7
+    at callUserCallback (http://127.0.0.1:8951/repro_rel/index.js:1:69422)
+    at Object.runIter (http://127.0.0.1:8951/repro_rel/index.js:1:75238)
+    at MainLoop_runner (http://127.0.0.1:8951/repro_rel/index.js:1:73859)
+[probe] 结束：崩溃，用时 20s

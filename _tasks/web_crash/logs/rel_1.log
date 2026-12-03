@@ -1,0 +1,97 @@
+    1.6s Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+    7.8s OpenGL API OpenGL ES 3.0 (WebGL 2.0 (OpenGL ES 3.0 Chromium)) - Compatibility - Using Device: WebKit - WebKit WebGL
+    8.2s Build configuration: Emscripten 4.0.20, single-threaded, no GDExtension support.
+    9.3s <error> WARNING: Sub-emitter modes other than SUB_EMITTER_DISABLED are not supported in the Compatibility renderer.
+    9.3s <error>    at: set_sub_emitter_mode (scene/resources/particle_process_material.cpp:2288)
+   11.0s <error> WARNING: The Compatibility renderer does not support particle trails.
+   11.0s <error>    at: particles_set_trails (drivers/gles3/storage/particles_storage.cpp:303)
+   11.0s <error> WARNING: The Compatibility renderer does not support particle trails.
+   11.0s <error>    at: particles_set_trail_bind_poses (drivers/gles3/storage/particles_storage.cpp:309)
+   15.1s [audio] 网页端预先注册音效采样 54 个，用时 644 ms；背景音乐 关、流式播放
+   15.6s [xiu] 法诀掉落自检：测试存档 true
+   15.6s [xiu] 新档见面礼 PASS · 飞剑 2 玄冰锥 1 一化三 1 双发 0 心法 0 条 万剑残谱 false
+   15.6s [xiu] 诀链按枚数修 PASS · ["sword", "sword", "", "", "tri"]
+   15.6s [xiu] 默认诀链排得出 PASS · ["tri", "sword", "ice"]
+   53.1s [mem] 199 MB wasm, js 110 MB
+   53.1s [mem] 199 MB wasm, js 110 MB
+   53.1s [mem] 199 MB wasm, js 110 MB
+   53.1s [mem] 199 MB wasm, js 110 MB
+   53.1s [mem] 199 MB wasm, js 110 MB
+   62.5s [mem] 199 MB wasm, js 118 MB
+   76.8s [mem] 199 MB wasm, js 121 MB
+   92.5s [mem] 199 MB wasm, js 131 MB
+   92.7s [mem] 199 MB wasm, js 131 MB
+  100.8s [mem] 239 MB wasm, js 131 MB
+  120.1s [mem] 286 MB wasm, js 71 MB
+  120.2s [mem] 286 MB wasm, js 71 MB
+  134.9s [mem] 286 MB wasm, js 91 MB
+  146.4s [mem] 286 MB wasm, js 94 MB
+  147.9s [warm] hall：预热 94784 ms（着色器文件 9 个）｜音效 70 · 着色器 39275 · 藏着的部件 773 · 特效 8392 · 文字 1062 · 怪和掉落 0 · 英雄招式 17510 · 环视 8816
+  153.1s [mem] 286 MB wasm, js 102 MB
+  162.0s [mem] 286 MB wasm, js 101 MB
+  172.9s [mem] 286 MB wasm, js 107 MB
+  193.4s [mem] 286 MB wasm, js 91 MB
+  193.4s [mem] 286 MB wasm, js 91 MB
+  195.9s [warm] raid：预热 74335 ms（着色器文件 14 个）｜音效 67 · 着色器 3366 · 结婴演出 3827 · 藏着的部件 17639 · 特效 3529 · 文字 3256 · 怪和掉落 19761 · 英雄招式 20460 · 环视 833
+  195.9s [meadow] 载入 3.36s（黑场起 180286ms），方块世界：地块 18  累计生成 18  最长帧 150.0 ms
+  196.6s [xiu] 进图（境界 2） PASS · mulan 用时 180968 ms 出生 (0.0, 62.0, 0.0) 境界 结丹 管理器 res://scripts/raid_manager.gd
+  198.0s <error> ERROR: Can't save PNG at path: 'res://_shots/fj_loot_1_air.png'.
+  198.0s <error>    at: save_image (drivers/png/resource_saver_png.cpp:56)
+  198.1s <error> ERROR: Can't save JPG at path: 'res://_shots/preview/fj_loot_1_air.jpg'.
+  198.1s <error>    at: _jpeg_turbo_save_func (modules/jpg/image_loader_libjpeg_turbo.cpp:185)
+  198.1s [shot] fj_loot_1_air
+  199.5s <error> ERROR: Can't save PNG at path: 'res://_shots/fj_loot_1_ground.png'.
+  199.5s <error>    at: save_image (drivers/png/resource_saver_png.cpp:56)
+  199.5s <error> ERROR: Can't save JPG at path: 'res://_shots/preview/fj_loot_1_ground.jpg'.
+  199.5s <error>    at: _jpeg_turbo_save_func (modules/jpg/image_loader_libjpeg_turbo.cpp:185)
+  199.5s [shot] fj_loot_1_ground
+  199.5s [xiu] 功法掉在地上 = 图标公告板 + 名字 PASS · 4 件，图标 4，带名字 4
+  201.8s [mem] 286 MB wasm, js 102 MB
+  203.3s <error> ERROR: Can't save PNG at path: 'res://_shots/fj_loot_2_card.png'.
+  203.4s <error>    at: save_image (drivers/png/resource_saver_png.cpp:56)
+  203.4s <error> ERROR: Can't save JPG at path: 'res://_shots/preview/fj_loot_2_card.jpg'.
+  203.6s <error>    at: _jpeg_turbo_save_func (modules/jpg/image_loader_libjpeg_turbo.cpp:185)
+  204.6s [shot] fj_loot_2_card
+  204.7s [xiu] 走近吸过来 → 进功法背包、顶部获得、左边卡片 PASS · 背包 4 件 [{ "k": "item", "id": "twin" }, { "k": "item", "id": "seek" }, { "k": "hint", "id": "wanjian" }, { "k": "xinfa", "id": "echo" }]，顶部 +4，卡片 2
+  204.7s [xiu] 背着的功法不算入库 PASS · 双发 0
+  204.8s [xiu] 背着的心法 / 残谱不重复掉 PASS · 400 次首领掷出重复 0 次
+  205.0s [xiu] 禁制宝库（机缘）必出功法 PASS · 炸出功法 2 件
+  205.3s [raid] 法诀结算：陨落 入库 0 件 掉落 6 件
+  205.5s [raid] 传承结算：陨落 熟练 +0（ Lv0 → Lv0）材料 {  } 碎片 [0, 0, 0, 0, 0] 丢失材料 {  } 碎片 [0, 0, 0, 0, 0]
+  205.5s [raid] 结算：陨落 带出 0 件 价值 0 击杀 0 洞府灵石 300 丢失法宝 0 储物戒 0 件 心得 0 → 修为 +0（升 0 级，散去 0）Lv.7
+  205.9s <error> ERROR: Can't save PNG at path: 'res://_shots/fj_loot_3_death.png'.
+  206.1s <error>    at: save_image (drivers/png/resource_saver_png.cpp:56)
+  206.2s <error> ERROR: Can't save JPG at path: 'res://_shots/preview/fj_loot_3_death.jpg'.
+  206.3s <error>    at: _jpeg_turbo_save_func (modules/jpg/image_loader_libjpeg_turbo.cpp:185)
+  206.3s [shot] fj_loot_3_death
+  206.4s [xiu] 身死：身上的功法掉在原地、一件不入库 PASS · 身上 6 件 → 地上 6 件，背包剩 0，双发入库 0
+  206.9s <error> ERROR: Can't save PNG at path: 'res://_shots/fj_loot_3_death_result.png'.
+  207.0s <error>    at: save_image (drivers/png/resource_saver_png.cpp:56)
+  207.5s <error> ERROR: Can't save JPG at path: 'res://_shots/preview/fj_loot_3_death_result.jpg'.
+  207.6s <error>    at: _jpeg_turbo_save_func (modules/jpg/image_loader_libjpeg_turbo.cpp:185)
+  208.0s [shot] fj_loot_3_death_result
+  210.2s [mem] 286 MB wasm, js 112 MB
+  211.0s [xiu] 身死后回主城 PASS · 
+  214.3s [meadow] 载入 3.02s（黑场起 3442ms），方块世界：地块 9  累计生成 9  最长帧 119.9 ms
+  215.0s [xiu] 进图（境界 2） PASS · mulan 用时 4096 ms 出生 (0.0, 62.0, 0.0) 境界 结丹 管理器 res://scripts/raid_manager.gd
+  215.0s [xiu] 进图功法背包是空的 PASS · []
+  216.8s [xiu] 捡起来 PASS · 3 件 0.3 秒
+  216.8s [raid] 法诀结算：撤离 入库 3 件 掉落 0 件
+  216.8s [raid] 传承结算：撤离 熟练 +0（ Lv0 → Lv0）材料 {  } 碎片 [0, 0, 0, 0, 0] 丢失材料 {  } 碎片 [0, 0, 0, 0, 0]
+  216.9s [raid] 结算：撤离成功 带出 0 件 价值 0 击杀 0 洞府灵石 300 丢失法宝 0 储物戒 0 件 心得 0 → 修为 +0（升 0 级，散去 0）Lv.7
+  218.3s <error> ERROR: Can't save PNG at path: 'res://_shots/fj_loot_4_result.png'.
+  218.3s <error>    at: save_image (drivers/png/resource_saver_png.cpp:56)
+  218.3s <error> ERROR: Can't save JPG at path: 'res://_shots/preview/fj_loot_4_result.jpg'.
+  218.3s <error>    at: _jpeg_turbo_save_func (modules/jpg/image_loader_libjpeg_turbo.cpp:185)
+  218.3s [shot] fj_loot_4_result
+  218.3s [xiu] 撤离：功法入库 PASS · 双发 1 飞剑 2 → 3 心法 ["echo"]
+  220.3s [mem] 286 MB wasm, js 127 MB
+  222.6s [xiu] 撤离后回主城 PASS · 
+  227.6s <error> ERROR: Can't save PNG at path: 'res://_shots/fj_loot_5_page.png'.
+  227.6s <error>    at: save_image (drivers/png/resource_saver_png.cpp:56)
+  227.6s <error> ERROR: Can't save JPG at path: 'res://_shots/preview/fj_loot_5_page.jpg'.
+  227.6s <error>    at: _jpeg_turbo_save_func (modules/jpg/image_loader_libjpeg_turbo.cpp:185)
+  227.6s [shot] fj_loot_5_page
+  227.6s [xiu] 法诀页：没有的放不上、有几枚放几枚 PASS · 没有：还没寻到「化巨」：去大世界里打怪、摸机缘 / 放双发 true / 第二枚被拦 true（「双发」只有 1 枚，都排上了）
+  227.8s [xiu] 总计 失败 0 项（通过 17 项，用时 214 秒）
+[probe] 结束：见到结束标记，用时 228s

@@ -1,0 +1,446 @@
+<title>修仙核心循环与境界解锁</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+/* 版式：上层三圈循环（一局 / 回城 / 长线）→ 中层境界解锁矩阵（横向八境界 × 纵向七类能力）→ 下层资源流向与待拍板 */
+:root {
+  --bg: #f3f5f8; --panel: #ffffff; --fg: #1c2433; --muted: #5b6577; --line: #d6dbe4;
+  --ink: #23324d; --cinnabar: #b5402c;
+  --done: #23735f; --done-bg: #e2f2ec; --todo: #9a5d0c; --todo-bg: #fbf0dc; --idea: #5a48a8; --idea-bg: #ecebfa;
+  --realm-bg: #e8ecf3;
+  --out-bg: #fbe8e3; --home-bg: #e3edf8; --home: #2f5d93; --up-bg: #f6efd9; --up: #8a6512; --wire: #8d97a8;
+  --f-display: "Noto Serif SC", "Songti SC", "SimSun", serif;
+  --f-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141821; --panel: #1c2230; --fg: #e6e9ef; --muted: #9aa3b4; --line: #2f3747;
+  --ink: #c9d4ea; --cinnabar: #e0765f;
+  --done: #7fd3b8; --done-bg: #1d3a33; --todo: #f0b860; --todo-bg: #3b2d16; --idea: #b6a8f2; --idea-bg: #2a2546;
+  --realm-bg: #232b3b;
+  --out-bg: #3a2420; --home-bg: #1f2d42; --home: #8fb6e6; --up-bg: #3a311a; --up: #e2c372; --wire: #6b7588; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #141821; --panel: #1c2230; --fg: #e6e9ef; --muted: #9aa3b4; --line: #2f3747;
+  --ink: #c9d4ea; --cinnabar: #e0765f;
+  --done: #7fd3b8; --done-bg: #1d3a33; --todo: #f0b860; --todo-bg: #3b2d16; --idea: #b6a8f2; --idea-bg: #2a2546;
+  --realm-bg: #232b3b;
+  --out-bg: #3a2420; --home-bg: #1f2d42; --home: #8fb6e6; --up-bg: #3a311a; --up: #e2c372; --wire: #6b7588; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 15px; line-height: 1.65;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 48px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 40px; }
+h1, h2 { font-family: var(--f-display); color: var(--ink); text-wrap: balance; margin: 0; font-weight: 700; }
+h1 { font-size: 30px; letter-spacing: .02em; }
+h2 { font-size: 21px; display: flex; align-items: baseline; gap: 10px; }
+h2 small { font-family: var(--f-body); font-size: 13px; color: var(--muted); font-weight: 400; }
+p { margin: 0; max-width: 68ch; }
+.lead { color: var(--muted); }
+header { display: grid; gap: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; color: var(--muted); align-items: center; }
+section { display: grid; gap: 16px; }
+
+/* 三圈循环 */
+.loops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.loop { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: grid; gap: 12px; align-content: start; }
+.loop h3 { margin: 0; font-family: var(--f-display); font-size: 17px; color: var(--ink); display: flex; justify-content: space-between; gap: 8px; }
+.loop h3 span { font-family: var(--f-body); font-size: 12px; color: var(--cinnabar); font-weight: 500; white-space: nowrap; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px dashed var(--line); font-size: 14px; }
+.steps li:first-child { border-top: 0; }
+.steps b { font-weight: 500; color: var(--fg); }
+.steps em { font-style: normal; color: var(--muted); font-size: 13px; display: block; }
+.steps .n { font-family: var(--f-display); color: var(--cinnabar); font-weight: 700; }
+.back { font-size: 13px; color: var(--cinnabar); }
+
+/* 境界矩阵 */
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.matrix { display: grid; grid-template-columns: 92px repeat(8, minmax(156px, 1fr)); min-width: 1360px; }
+.matrix > div { padding: 10px 10px 12px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: grid; gap: 6px; align-content: start; }
+.matrix > div:nth-child(9n) { border-right: 0; }
+.rh { position: sticky; left: 0; z-index: 1; background: var(--panel); font-weight: 700; color: var(--ink); font-size: 14px; }
+.rh small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.realm { background: var(--realm-bg); text-align: center; }
+.realm b { font-family: var(--f-display); font-size: 19px; color: var(--ink); display: block; }
+.realm small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.corner { background: var(--realm-bg); }
+.it { font-size: 13px; line-height: 1.5; padding: 5px 7px; border-radius: 6px; border: 1px solid transparent; }
+.it.done { background: var(--done-bg); color: var(--fg); }
+.it.todo { background: var(--todo-bg); color: var(--fg); }
+.it.idea { background: transparent; border: 1px dashed var(--idea); color: var(--fg); }
+.it.note { color: var(--muted); padding: 0 2px; }
+.tag { font-size: 11px; font-weight: 500; letter-spacing: .04em; margin-right: 4px; white-space: nowrap; }
+.done .tag { color: var(--done); } .todo .tag { color: var(--todo); } .idea .tag { color: var(--idea); }
+.chip { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+.sw.done { background: var(--done-bg); border: 1px solid var(--done); }
+.sw.todo { background: var(--todo-bg); border: 1px solid var(--todo); }
+.sw.idea { border: 1px dashed var(--idea); }
+.span { grid-column: 2 / -1; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* 资源表 */
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 14px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: .06em; }
+td:first-child { font-weight: 500; color: var(--ink); white-space: nowrap; }
+.tbl { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+
+/* 待拍板 */
+.gaps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.gaps li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 4px; }
+.gaps b { color: var(--ink); font-weight: 700; }
+.gaps span { color: var(--muted); font-size: 14px; }
+.foot { font-size: 13px; color: var(--muted); }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+
+/* 流程图：核心循环（SVG）+ 境界树（CSS 连线） */
+.chart { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.loopsvg { width: 100%; min-width: 1100px; display: block; }
+.loopsvg .n-out { fill: var(--out-bg); stroke: var(--cinnabar); }
+.loopsvg .n-home { fill: var(--home-bg); stroke: var(--home); }
+.loopsvg .n-up { fill: var(--up-bg); stroke: var(--up); }
+.loopsvg .n-q { fill: var(--panel); stroke: var(--ink); }
+.loopsvg .n-start { fill: var(--realm-bg); stroke: var(--ink); }
+.loopsvg rect, .loopsvg polygon { stroke-width: 1.2; }
+.loopsvg .t1 { font: 500 15px var(--f-body); fill: var(--fg); }
+.loopsvg .t2 { font: 400 12px var(--f-body); fill: var(--muted); }
+.loopsvg .lb { font: 500 12px var(--f-body); fill: var(--cinnabar); }
+.loopsvg .ln { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.loopsvg .ah { fill: var(--muted); }
+.sw.out { background: var(--out-bg); border: 1px solid var(--cinnabar); }
+.sw.home { background: var(--home-bg); border: 1px solid var(--home); }
+.sw.up { background: var(--up-bg); border: 1px solid var(--up); }
+.sw.q { background: var(--panel); border: 1px solid var(--ink); transform: rotate(45deg) scale(.8); }
+.tree { min-width: 1494px; display: grid; }
+.root { justify-self: center; position: relative; margin-bottom: 24px; padding: 10px 20px; background: var(--realm-bg); border: 1.5px solid var(--ink); border-radius: 8px; font-family: var(--f-display); font-weight: 700; color: var(--ink); font-size: 16px; text-align: center; }
+.root small { display: block; font-family: var(--f-body); font-weight: 400; font-size: 12px; color: var(--muted); }
+.root::after { content: ""; position: absolute; left: 50%; top: 100%; height: 24px; border-left: 1.5px solid var(--wire); }
+.cols { display: grid; grid-template-columns: repeat(9, 150px); column-gap: 18px; align-items: start; }
+.col { display: flex; flex-direction: column; }
+.stem { position: relative; height: 24px; }
+.stem::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1.5px solid var(--wire); }
+.stem::after { content: ""; position: absolute; top: 0; left: -9px; right: -9px; border-top: 1.5px solid var(--wire); }
+.col:first-child .stem::after { left: 50%; }
+.col:last-child .stem::after { right: 50%; }
+.pill { border-radius: 999px; text-align: center; padding: 8px 6px; background: var(--realm-bg); border: 1px solid var(--wire); font-family: var(--f-display); font-weight: 700; font-size: 17px; color: var(--ink); }
+.col.gen .pill { background: var(--panel); border: 1.5px solid var(--cinnabar); color: var(--cinnabar); font-size: 15px; }
+.card { position: relative; margin-top: 24px; border-radius: 6px; padding: 6px 9px 7px; font-size: 13px; line-height: 1.45; border: 1px solid transparent; }
+.card::before { content: ""; position: absolute; left: 50%; top: -24px; height: 17px; border-left: 1.5px solid var(--wire); }
+.card::after { content: ""; position: absolute; left: calc(50% - 3.5px); top: -8px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 6px solid var(--wire); }
+.card .k { display: block; font-size: 11px; letter-spacing: .06em; color: var(--muted); }
+.card b { display: block; font-weight: 500; color: var(--fg); }
+.card small { display: block; font-size: 12px; color: var(--muted); }
+.card.done { background: var(--done-bg); border-color: var(--done); }
+.card.todo { background: var(--todo-bg); border-color: var(--todo); }
+.card.idea { background: var(--panel); border: 1px dashed var(--idea); }
+.card.gen { background: var(--panel); border-color: var(--cinnabar); }
+
+@media (max-width: 860px) { .loops, .gaps { grid-template-columns: minmax(0, 1fr); } h1 { font-size: 25px; } }
+</style>
+
+<div class="wrap">
+<header>
+  <h1>修仙核心循环与境界解锁</h1>
+  <p class="lead">按 2026-12-01 主干（raid-block-world）的代码整理，和你画的境界草图对齐。绿色是游戏里已经有的，黄色是草图里规划了但还没做（或和现状不一致）的，紫色虚线是我补的建议、需要你定。</p>
+  <div class="legend">
+    <span class="chip"><i class="sw done"></i>已做</span>
+    <span class="chip"><i class="sw todo"></i>你的规划 · 未做 / 与现状不符</span>
+    <span class="chip"><i class="sw idea"></i>我的建议（待定）</span>
+  </div>
+</header>
+
+<section>
+  <h2>核心循环流程图 <small>出城一局 → 回城养成 → 突破，再出城</small></h2>
+  <div class="legend">
+    <span class="chip"><i class="sw out"></i>出城（局内）</span>
+    <span class="chip"><i class="sw home"></i>回城（养成）</span>
+    <span class="chip"><i class="sw up"></i>突破</span>
+    <span class="chip"><i class="sw q"></i>判断</span>
+  </div>
+  <div class="chart">
+  <svg class="loopsvg" viewBox="0 0 1320 420" role="img" aria-labelledby="loopt">
+    <title id="loopt">核心循环流程图</title>
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0L10 5L0 10Z"/></marker></defs>
+    <rect class="n-start" x="40" y="60" width="150" height="60" rx="8"/>
+    <text class="t1" x="115" y="83" text-anchor="middle">主城浮岛</text><text class="t2" x="115" y="104" text-anchor="middle">起点 · 所有入口</text>
+    <rect class="n-out" x="250" y="60" width="170" height="60" rx="8"/>
+    <text class="t1" x="335" y="83" text-anchor="middle">御遁光飞向星球</text><text class="t2" x="335" y="104" text-anchor="middle">境界决定能去哪颗</text>
+    <rect class="n-out" x="480" y="60" width="170" height="60" rx="8"/>
+    <text class="t1" x="565" y="83" text-anchor="middle">星球里打怪</text><text class="t2" x="565" y="104" text-anchor="middle">攒心得 · 掉修为丹</text>
+    <rect class="n-out" x="710" y="60" width="190" height="60" rx="8"/>
+    <text class="t1" x="805" y="83" text-anchor="middle">搜点 · 开箱 · 首领</text><text class="t2" x="805" y="104" text-anchor="middle">破境丹 · 霸主精魄 · 材料</text>
+    <polygon class="n-q" points="950,90 1035,50 1120,90 1035,130"/>
+    <text class="t1" x="1035" y="95" text-anchor="middle">撤离成功？</text>
+    <rect class="n-out" x="1160" y="60" width="130" height="60" rx="8"/>
+    <text class="t1" x="1225" y="83" text-anchor="middle">陨落</text><text class="t2" x="1225" y="104" text-anchor="middle">本局心得清空</text>
+    <line class="ln" x1="190" y1="90" x2="246" y2="90" marker-end="url(#ah)"/>
+    <line class="ln" x1="420" y1="90" x2="476" y2="90" marker-end="url(#ah)"/>
+    <line class="ln" x1="650" y1="90" x2="706" y2="90" marker-end="url(#ah)"/>
+    <line class="ln" x1="900" y1="90" x2="946" y2="90" marker-end="url(#ah)"/>
+    <line class="ln" x1="1120" y1="90" x2="1156" y2="90" marker-end="url(#ah)"/>
+    <text class="lb" x="1138" y="80" text-anchor="middle">否</text>
+    <path class="ln" d="M1225 60 L1225 34 L115 34 L115 56" marker-end="url(#ah)"/>
+    <text class="lb" x="670" y="24" text-anchor="middle">复活回主城，心得不结算</text>
+    <line class="ln" x1="1035" y1="130" x2="1035" y2="196" marker-end="url(#ah)"/>
+    <text class="lb" x="1049" y="168">是</text>
+    <rect class="n-home" x="960" y="200" width="150" height="60" rx="8"/>
+    <text class="t1" x="1035" y="223" text-anchor="middle">心得化为修为</text><text class="t2" x="1035" y="244" text-anchor="middle">到瓶颈先存着</text>
+    <rect class="n-home" x="680" y="200" width="230" height="60" rx="8"/>
+    <text class="t1" x="795" y="223" text-anchor="middle">回城养成</text><text class="t2" x="795" y="244" text-anchor="middle">服丹 · 打坐 · 灵田 · 坊市 · 启灵</text>
+    <line class="ln" x1="960" y1="230" x2="914" y2="230" marker-end="url(#ah)"/>
+    <polygon class="n-q" points="430,230 520,190 610,230 520,270"/>
+    <text class="t1" x="520" y="235" text-anchor="middle">修为满了？</text>
+    <line class="ln" x1="680" y1="230" x2="614" y2="230" marker-end="url(#ah)"/>
+    <path class="ln" d="M430 230 L145 230 L145 124" marker-end="url(#ah)"/>
+    <text class="lb" x="290" y="220" text-anchor="middle">否：再出城刷</text>
+    <line class="ln" x1="520" y1="270" x2="520" y2="326" marker-end="url(#ah)"/>
+    <text class="lb" x="534" y="302">是</text>
+    <rect class="n-up" x="440" y="330" width="160" height="60" rx="8"/>
+    <text class="t1" x="520" y="353" text-anchor="middle">凑破境丹 + 灵石</text><text class="t2" x="520" y="374" text-anchor="middle">禁地 · 巢穴 · 坊市</text>
+    <rect class="n-up" x="240" y="330" width="150" height="60" rx="8"/>
+    <text class="t1" x="315" y="353" text-anchor="middle">修炼场渡劫</text><text class="t2" x="315" y="374" text-anchor="middle">失败只退半级</text>
+    <rect class="n-up" x="40" y="330" width="150" height="60" rx="8"/>
+    <text class="t1" x="115" y="353" text-anchor="middle">新境界解锁</text><text class="t2" x="115" y="374" text-anchor="middle">见下方境界树</text>
+    <line class="ln" x1="440" y1="360" x2="394" y2="360" marker-end="url(#ah)"/>
+    <line class="ln" x1="240" y1="360" x2="194" y2="360" marker-end="url(#ah)"/>
+    <line class="ln" x1="85" y1="330" x2="85" y2="124" marker-end="url(#ah)"/>
+  </svg>
+  </div>
+</section>
+
+<section>
+  <h2>境界解锁流程图 <small>照你的草图排；横向滑动看全</small></h2>
+  <div class="legend">
+    <span class="chip"><i class="sw done"></i>已做</span>
+    <span class="chip"><i class="sw todo"></i>你的规划 · 未做 / 与现状不符</span>
+    <span class="chip"><i class="sw idea"></i>我的建议（待定）</span>
+  </div>
+  <div class="chart">
+  <div class="tree">
+    <div class="root">境界<small>属性成长 · 生命 / 攻击 / 灵力 · 御空能力</small></div>
+    <div class="cols">
+      <div class="col"><div class="stem"></div><div class="pill">炼气</div>
+        <div class="card done"><span class="k">战斗</span><b>四技能 + 觉醒</b><small>英雄现在炼气就全开</small></div>
+        <div class="card todo"><span class="k">战斗</span><b>普通战斗 · 1 个技能</b><small>草图规划</small></div>
+        <div class="card done"><span class="k">移动</span><b>御剑飞行</b><small>升限 25 米 · 遁速 12</small></div>
+        <div class="card todo"><span class="k">传承</span><b>凡阶上古传承</b><small>现在抽卡不看境界</small></div>
+        <div class="card done"><span class="k">养成</span><b>灵田 1 块</b><small>16 格 · 炼气灵植</small></div>
+        <div class="card done"><span class="k">关卡</span><b>木兰草原</b><small>草原区</small></div>
+      </div>
+      <div class="col"><div class="stem"></div><div class="pill">筑基</div>
+        <div class="card todo"><span class="k">战斗</span><b>普通战斗 · 2 个技能</b><small>草图规划</small></div>
+        <div class="card done"><span class="k">移动</span><b>御器御风</b><small>升限 80 米 · 遁速 20</small></div>
+        <div class="card todo"><span class="k">移动</span><b>御剑飞行</b><small>草图放筑基，现在炼气就有</small></div>
+        <div class="card todo"><span class="k">传承</span><b>灵阶上古传承</b></div>
+        <div class="card done"><span class="k">养成</span><b>灵田 2 块 · 灵草</b><small>草图的灵草农场已有</small></div>
+        <div class="card done"><span class="k">关卡</span><b>木兰草原</b><small>草原区</small></div>
+      </div>
+      <div class="col"><div class="stem"></div><div class="pill">结丹</div>
+        <div class="card done"><span class="k">战斗</span><b>飞剑对波</b><small>闪现化光剑</small></div>
+        <div class="card todo"><span class="k">战斗</span><b>空战 · 4 个技能</b><small>草图规划</small></div>
+        <div class="card done"><span class="k">移动</span><b>遁光</b><small>不限高 · 遁速 45 · 穿山</small></div>
+        <div class="card todo"><span class="k">传承</span><b>玄阶上古传承</b></div>
+        <div class="card done"><span class="k">养成</span><b>灵田 3 块</b></div>
+        <div class="card done"><span class="k">关卡</span><b>解锁沙海古墟</b><small>木兰草原 · 黄枫谷</small></div>
+      </div>
+      <div class="col"><div class="stem"></div><div class="pill">元婴</div>
+        <div class="card done"><span class="k">突破</span><b>结婴演出</b></div>
+        <div class="card todo"><span class="k">战斗</span><b>战斗中觉醒</b><small>现在炼气就能觉醒</small></div>
+        <div class="card todo"><span class="k">战斗</span><b>元婴两条命</b><small>未做</small></div>
+        <div class="card done"><span class="k">移动</span><b>遁光加快</b><small>遁速 65</small></div>
+        <div class="card todo"><span class="k">传承</span><b>天阶上古传承</b></div>
+        <div class="card done"><span class="k">养成</span><b>灵田 4 块</b></div>
+        <div class="card done"><span class="k">关卡</span><b>解锁天工秘所</b><small>木兰草原 · 血色禁地</small></div>
+      </div>
+      <div class="col"><div class="stem"></div><div class="pill">化神</div>
+        <div class="card todo"><span class="k">传承</span><b>神阶上古传承</b><small>化龙等 4 枚</small></div>
+        <div class="card todo"><span class="k">养成</span><b>灵宠</b><small>未做，农场只留了草坪</small></div>
+        <div class="card done"><span class="k">养成</span><b>灵田 6 块</b><small>96 格 · 最高品阶灵植</small></div>
+        <div class="card done"><span class="k">移动</span><b>遁速 90</b></div>
+        <div class="card done"><span class="k">关卡</span><b>试剑台</b><small>测试关占位 · 云梦山</small></div>
+        <div class="card todo"><span class="k">关卡</span><b>正式新关卡</b></div>
+      </div>
+      <div class="col"><div class="stem"></div><div class="pill">炼虚</div>
+        <div class="card done"><span class="k">移动</span><b>遁速 120</b></div>
+        <div class="card done"><span class="k">关卡</span><b>木兰草原 · 坠魔谷</b></div>
+        <div class="card idea"><span class="k">战斗</span><b>双传承</b><small>同时装两枚，局内切换</small></div>
+        <div class="card idea"><span class="k">关卡</span><b>第五颗星球</b></div>
+      </div>
+      <div class="col"><div class="stem"></div><div class="pill">合体</div>
+        <div class="card done"><span class="k">移动</span><b>遁速 160</b></div>
+        <div class="card idea"><span class="k">战斗</span><b>法相</b><small>觉醒化身巨大法身</small></div>
+      </div>
+      <div class="col"><div class="stem"></div><div class="pill">大乘</div>
+        <div class="card done"><span class="k">移动</span><b>遁速 210</b></div>
+        <div class="card done"><span class="k">战斗</span><b>R 大罡剑阵</b><small>只有老角色有</small></div>
+        <div class="card idea"><span class="k">战斗</span><b>英雄终极大招</b></div>
+        <div class="card idea"><span class="k">关卡</span><b>飞升终局关</b></div>
+      </div>
+      <div class="col gen"><div class="stem"></div><div class="pill">每境通用成长</div>
+        <div class="card gen"><span class="k">属性</span><b>生命 · 攻击 · 防御</b><small>每个大境界约 ×5.2</small></div>
+        <div class="card gen"><span class="k">灵力 · 飞剑</span><b>60 → 300 · 3 → 24</b></div>
+        <div class="card gen"><span class="k">御空</span><b>遁速 12 → 210</b></div>
+        <div class="card gen"><span class="k">神识</span><b>80 → 360 米</b><small>冷却 30 → 16 秒</small></div>
+        <div class="card gen"><span class="k">战斗分量</span><b>顿帧 · 击飞 · 对波</b><small>每境升一档</small></div>
+        <div class="card gen"><span class="k">突破</span><b>修为满 + 破境丹 + 灵石</b></div>
+      </div>
+    </div>
+  </div>
+  </div>
+</section>
+
+<section>
+  <h2>三圈循环 <small>一局套在一天里，一天套在长线里</small></h2>
+  <div class="loops">
+    <div class="loop">
+      <h3>小循环 · 一局 <span>出城</span></h3>
+      <ol class="steps">
+        <li><span class="n">1</span><div><b>御遁光往天上飞，选一颗星球</b><em>境界不够的星球外面有屏障，飞不进去</em></div></li>
+        <li><span class="n">2</span><div><b>穿过黑洞隧道，落地</b><em>局域网里同一张图的人能遇到</em></div></li>
+        <li><span class="n">3</span><div><b>刷怪点打怪，攒心得</b><em>心得光点飞到身上；怪 75 秒复活；越深的区域怪越强</em></div></li>
+        <li><span class="n">4</span><div><b>神识一扫，找搜点和宝箱</b><em>开箱爆出修为丹、灵石、装备</em></div></li>
+        <li><span class="n">5</span><div><b>打巢穴首领</b><em>必掉破境丹残片，有概率掉霸主精魄</em></div></li>
+        <li><span class="n">6</span><div><b>服传承变身（可选）</b><em>15 秒换四招，击杀涨熟练度，掉兽骨 / 灵晶 / 古魂</em></div></li>
+        <li><span class="n">7</span><div><b>撤离 或 陨落</b><em>撤离：心得全部化为修为；陨落：本局心得清空</em></div></li>
+      </ol>
+    </div>
+    <div class="loop">
+      <h3>中循环 · 回城 <span>主城浮岛</span></h3>
+      <ol class="steps">
+        <li><span class="n">1</span><div><b>结算：心得化为修为</b><em>到瓶颈的部分先存着，突破后结转</em></div></li>
+        <li><span class="n">2</span><div><b>备战：服丹、换装备</b><em>本境丹只有正处在这个境界才能服</em></div></li>
+        <li><span class="n">3</span><div><b>灵田：播种 / 收获</b><em>真实时间生长（6 分钟 ~ 8 小时），灵草 + 灵果 + 灵石炼成中品修为丹</em></div></li>
+        <li><span class="n">4</span><div><b>修炼场打坐</b><em>每秒涨修为，下线也算</em></div></li>
+        <li><span class="n">5</span><div><b>坊市买卖</b><em>卖掉掉落换灵石，买灵种、筑基丹</em></div></li>
+        <li><span class="n">6</span><div><b>启灵抽传承 → 图鉴 → 养成 / 炼化</b><em>兽骨 + 灵晶抽卡，碎片合成、五合一、分解</em></div></li>
+        <li><span class="n">7</span><div><b>擂台 1v1（可选）</b><em>站上台 10 秒内没真人就 AI 陪练；目前没有奖励</em></div></li>
+      </ol>
+    </div>
+    <div class="loop">
+      <h3>大循环 · 长线 <span>炼气 → 大乘</span></h3>
+      <ol class="steps">
+        <li><span class="n">1</span><div><b>修为攒满当前大境界</b><em>每个大境界分若干小级，小级自动升</em></div></li>
+        <li><span class="n">2</span><div><b>凑齐破境丹 + 灵石</b><em>破境丹只在禁地和巢穴出，残片 3 合 1</em></div></li>
+        <li><span class="n">3</span><div><b>渡劫突破</b><em>失败只退半级；元婴有专门的结婴演出</em></div></li>
+        <li><span class="n">4</span><div><b>新境界解锁</b><em>遁速、神识、灵田、星球、战斗分量都升一档（见下表）</em></div></li>
+        <li><span class="n">5</span><div><b>去更远、更深的地方</b><em>怪的档位、心得、丹的境界都跟着区域走</em></div></li>
+      </ol>
+      <p class="back">回到小循环。11-20 校准时按普通玩家约 16 ~ 19 小时到大乘（11-23 数值重构后没有重测）。</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>境界解锁 <small>横向滑动看全八个境界</small></h2>
+  <div class="scroll">
+  <div class="matrix">
+    <div class="corner"></div>
+    <div class="realm"><b>炼气</b><small>飞剑 3 · 灵力 60</small></div>
+    <div class="realm"><b>筑基</b><small>飞剑 5 · 灵力 80</small></div>
+    <div class="realm"><b>结丹</b><small>飞剑 7 · 灵力 100</small></div>
+    <div class="realm"><b>元婴</b><small>飞剑 9 · 灵力 130</small></div>
+    <div class="realm"><b>化神</b><small>飞剑 12 · 灵力 160</small></div>
+    <div class="realm"><b>炼虚</b><small>飞剑 15 · 灵力 200</small></div>
+    <div class="realm"><b>合体</b><small>飞剑 18 · 灵力 240</small></div>
+    <div class="realm"><b>大乘</b><small>飞剑 24 · 灵力 300</small></div>
+
+    <div class="rh">战斗<small>技能 / 空战 / 觉醒</small></div>
+    <div><div class="it done"><span class="tag">已做</span>英雄四技能 + 觉醒，现在不分境界、炼气就全开</div><div class="it todo"><span class="tag">规划</span>普通战斗 · 1 个技能</div></div>
+    <div><div class="it todo"><span class="tag">规划</span>普通战斗 · 2 个技能</div></div>
+    <div><div class="it done"><span class="tag">已做</span>飞剑对波（对轰）、闪现化光剑</div><div class="it todo"><span class="tag">规划</span>空战 · 4 个技能</div></div>
+    <div><div class="it done"><span class="tag">已做</span>闪现带眩晕镜头</div><div class="it todo"><span class="tag">规划</span>战斗中觉醒（现在炼气就能觉醒）</div><div class="it todo"><span class="tag">规划·未做</span>元婴两条命</div></div>
+    <div><div class="it note">战斗分量（顿帧、击飞、对波剑数）每境都升一档</div></div>
+    <div><div class="it idea"><span class="tag">建议</span>同时装两枚传承，局内可切换</div></div>
+    <div><div class="it idea"><span class="tag">建议</span>觉醒升级成法相（身后巨大法身）</div></div>
+    <div><div class="it done"><span class="tag">已做</span>R 大罡剑阵（只有老角色有，英雄没有）</div><div class="it idea"><span class="tag">建议</span>英雄的第二觉醒 / 终极大招</div></div>
+
+    <div class="rh">移动<small>飞行方式 · 遁速</small></div>
+    <div><div class="it done"><span class="tag">已做</span>御剑飞行，升限 25 米，遁速 12；空中再按跳起飞</div><div class="it todo"><span class="tag">规划</span>草图里御剑飞行放在筑基</div></div>
+    <div><div class="it done"><span class="tag">已做</span>御器御风，升限 80 米，遁速 20</div></div>
+    <div><div class="it done"><span class="tag">已做</span>自身遁光，不限高，遁速 45；三段破空冲刺；飞进山体直接穿过</div></div>
+    <div><div class="it done"><span class="tag">已做</span>遁速 65（规划的「遁光加快」已有）</div></div>
+    <div><div class="it done"><span class="tag">已做</span>遁速 90，借天地元气飞遁</div></div>
+    <div><div class="it done"><span class="tag">已做</span>遁速 120</div></div>
+    <div><div class="it done"><span class="tag">已做</span>遁速 160</div></div>
+    <div><div class="it done"><span class="tag">已做</span>遁速 210</div></div>
+
+    <div class="rh">神识<small>点小地图一扫</small></div>
+    <div><div class="it done num"><span class="tag">已做</span>半径 80 米，冷却 30 秒</div></div>
+    <div><div class="it done num"><span class="tag">已做</span>110 米 · 28 秒</div></div>
+    <div><div class="it done num"><span class="tag">已做</span>150 米 · 26 秒</div></div>
+    <div><div class="it done num"><span class="tag">已做</span>190 米 · 24 秒</div></div>
+    <div><div class="it done num"><span class="tag">已做</span>230 米 · 22 秒</div></div>
+    <div><div class="it done num"><span class="tag">已做</span>270 米 · 20 秒</div></div>
+    <div><div class="it done num"><span class="tag">已做</span>310 米 · 18 秒</div></div>
+    <div><div class="it done num"><span class="tag">已做</span>360 米 · 16 秒</div></div>
+
+    <div class="rh">上古传承<small>启灵抽卡的品阶</small></div>
+    <div><div class="it done"><span class="tag">已做</span>现在任何境界都能抽到任何品阶</div><div class="it todo"><span class="tag">规划</span>凡阶</div></div>
+    <div><div class="it todo"><span class="tag">规划</span>灵阶</div></div>
+    <div><div class="it todo"><span class="tag">规划</span>玄阶</div></div>
+    <div><div class="it todo"><span class="tag">规划</span>天阶</div></div>
+    <div><div class="it todo"><span class="tag">规划</span>神阶（化龙等 4 枚）</div></div>
+    <div><div class="it idea"><span class="tag">建议</span>传承熟练度上限放开</div></div>
+    <div></div>
+    <div></div>
+
+    <div class="rh">养成<small>灵田 · 灵宠</small></div>
+    <div><div class="it done"><span class="tag">已做</span>灵田 1 块（16 格），可种炼气品阶灵植</div></div>
+    <div><div class="it done"><span class="tag">已做</span>灵田 2 块，开放筑基品阶灵植</div><div class="it todo"><span class="tag">规划</span>灵草农场（现在炼气就开）</div></div>
+    <div><div class="it done"><span class="tag">已做</span>灵田 3 块</div></div>
+    <div><div class="it done"><span class="tag">已做</span>灵田 4 块</div></div>
+    <div><div class="it done"><span class="tag">已做</span>灵田 6 块（96 格），最高品阶灵植</div><div class="it todo"><span class="tag">规划·未做</span>灵宠（农场只留了草坪）</div></div>
+    <div></div>
+    <div></div>
+    <div></div>
+
+    <div class="rh">关卡<small>能去的星球 · 该去的区域</small></div>
+    <div><div class="it done"><span class="tag">已做</span>木兰草原 · 草原区</div></div>
+    <div><div class="it done"><span class="tag">已做</span>木兰草原 · 草原区</div></div>
+    <div><div class="it done"><span class="tag">已做</span>解锁沙海古墟；木兰草原 · 黄枫谷</div></div>
+    <div><div class="it done"><span class="tag">已做</span>解锁天工秘所；木兰草原 · 血色禁地</div></div>
+    <div><div class="it done"><span class="tag">已做</span>解锁试剑台（测试关占位）；木兰草原 · 云梦山</div><div class="it todo"><span class="tag">规划</span>正式新关卡</div></div>
+    <div><div class="it done"><span class="tag">已做</span>木兰草原 · 坠魔谷</div><div class="it idea"><span class="tag">建议</span>第五颗星球，给炼虚到大乘</div></div>
+    <div><div class="it done"><span class="tag">已做</span>木兰草原 · 坠魔谷</div></div>
+    <div><div class="it done"><span class="tag">已做</span>木兰草原 · 坠魔谷</div><div class="it idea"><span class="tag">建议</span>飞升终局关</div></div>
+
+    <div class="rh">突破<small>每一境都一样</small></div>
+    <div class="span"><div class="it done"><span class="tag">已做</span>修为攒满 + 破境丹 + 灵石 → 修炼场渡劫（失败只退半级）。修为丹按境界锁：本境丹只能在当前境界服，霸主精魄达到要求的境界就能服。元婴突破有专门的结婴演出。</div></div>
+  </div>
+  </div>
+</section>
+
+<section>
+  <h2>资源从哪来、到哪去</h2>
+  <div class="tbl">
+  <table>
+    <thead><tr><th>资源</th><th>从哪来</th><th>拿去干嘛</th></tr></thead>
+    <tbody>
+      <tr><td>心得</td><td>局内杀怪，每局有上限</td><td>撤离成功才化为修为；陨落清空</td></tr>
+      <tr><td>修为</td><td>心得结算、服丹、打坐（下线也算）</td><td>攒满当前境界后突破</td></tr>
+      <tr><td>本境丹</td><td>局内掉落、开箱、灵田炼丹</td><td>服用涨修为，只能在对应境界吃，突破后吃不了</td></tr>
+      <tr><td>霸主精魄</td><td>巢穴首领按概率掉</td><td>境界达到要求就能服，药力固定</td></tr>
+      <tr><td>破境丹</td><td>禁地、巢穴首领（残片 3 合 1）；坊市只卖筑基丹</td><td>突破必需</td></tr>
+      <tr><td>灵石</td><td>局内掉落、卖东西</td><td>突破、买灵种、坊市</td></tr>
+      <tr><td>灵草 / 灵果</td><td>灵田种植（真实时间生长）</td><td>加灵石炼成中品修为丹</td></tr>
+      <tr><td>兽骨 / 灵晶 / 古魂 / 碎片</td><td>传承模式下击杀；撤离全收，陨落留一半</td><td>启灵抽卡、碎片合成、觉醒</td></tr>
+      <tr><td>传承（份数）</td><td>启灵抽卡、地上掉落</td><td>局内服用一次扣一份，15 秒变身</td></tr>
+      <tr><td>装备 / 法宝</td><td>局内掉落、坊市</td><td>备战页穿戴，只当加成；陨落会丢</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>需要你拍板的 <small>草图和现状不一致，或者还空着</small></h2>
+  <ul class="gaps">
+    <li><b>技能要不要按境界解锁</b><span>草图：炼气 1 招、筑基 2 招、结丹 4 招、元婴觉醒。现在三位英雄炼气就四招 + 觉醒全开。改成逐级解锁，前期成长感更强，但炼气阶段会单调。</span></li>
+    <li><b>传承品阶要不要跟境界挂钩</b><span>草图：凡 / 灵 / 玄 / 天 / 神对应炼气到化神。现在抽卡不看境界。可以是「抽得到但用不了」，也可以是「境界不到抽不出」。</span></li>
+    <li><b>御剑飞行放在哪一境</b><span>草图写在筑基；现在炼气就能御剑（升限 25 米），筑基是御器御风。</span></li>
+    <li><b>元婴两条命、化神灵宠还没做</b><span>两条命可以做成陨落时元婴遁出，原地复活一次、保住本局心得。</span></li>
+    <li><b>化神以后没有专属内容</b><span>化神的星球是试剑台占位；炼虚、合体、大乘只有数值和表现变强，没有新玩法。</span></li>
+    <li><b>擂台和成长线没接上</b><span>打赢打输都没奖励、不记战绩；主城「境界」入口的段位徽记和擂台不挂钩。</span></li>
+  </ul>
+</section>
+
+<p class="foot">出处：<code>scripts/realm.gd</code>（遁速、飞剑、灵力）、<code>shen_shi.gd</code>（神识）、<code>farm_data.gd</code>（灵田）、<code>hub_planets.gd</code> / <code>main.gd</code>（星球门槛）、<code>progression.gd</code>（区域档、心得、丹药）、<code>inherit/inherit_defs.gd</code>（传承），以及项目记录。法诀（技能 build）在 spell-build 分支，没算进来。</p>
+</div>

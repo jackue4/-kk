@@ -1,0 +1,23 @@
+gh-pages 33cb5b3（底 14ba63f），推送时间 2026-12-02 中午 12:30 前后。源码没提交（主干 raid-block-world 的工作区改动）。
+
+内容：传承立体卡第三版——流光和金辉加回来。用户看过素净版（250ea4b）后：
+  「卡片打开后，之前的shader流光效果怎么没了，可以加回去吗」、
+  「神品卡的流光方式跟其它的朝向不一样，一并调整，之前神品卡的效果还有个燃烧的感觉，这些都要还原」。
+  ① 品阶的流光（shaders/card3d_inc.gdshaderinc 的 card_flow，照老 2D 卡面 inherit_card.gdshader 搬）：灵 玉色光带 / 玄 箔带 / 天 彩光 / 神 鎏金霞光 + 一道高光扫过；
+     四阶统一成同一个走向；各层用同一套卡面坐标，一道光连着扫过卡框、灵丹、名牌。老卡面上一粒粒的闪点 / 菱格 / 绕框光点 / 金屑没搬（那些会闪）。
+  ② 卡外一圈（新着色器 shaders/card3d_aura.gdshader）：玄 / 天 / 神的外圈辉光，神阶卡缘的金辉（贴边亮线 + 往上升的光丝）。数值照老卡面。
+叠包：线上在这中间被法诀会话推了三次（bb0bdd5 → 9b2456f → 14ba63f，其中 9b2456f 是它以我的 250ea4b 为底重叠的）。
+  最后以 14ba63f（本机 C:/Users/chenyahan/xian_web_fjloot，pck / html 都按 git blob 哈希核对；xian_web_icons 里只有 pck）为底：
+  换 scripts/inherit/card3d.gdc、card3d_body / card3d_part 着色器、card3d_inc / card3d_subject 两个 include，新增 card3d_aura.gdshader。
+  改前核对：card3d.gdc 用加流光之前的备份（_tasks/backup_20261202_card3d/card3d.gd.noflow.bak）编出来和线上 md5 一致。
+包：index.pck 48,332,344 → 48,341,148 字节，md5 8415fb2402b2e00cb71371d547a8dc2d。目录 C:/Users/chenyahan/xian_web_card3d2（build_out.txt、rules.txt、out）。
+  推送前线上头变过一次（9b2456f → 14ba63f），按约定没推、以新的头为底重叠后再推；推完线上两个 blob 的大小和本地文件一致。
+
+验证：
+- 小样 lab.gd：五阶一排、神阶四个角度，桌面 / 网页那一档渲染器，0 报错。
+- 闪不闪（lab.gd --flick）：单帧尖刺的像素 370 宽 1 个、110 宽 0 个（加流光 / 金辉之后）。
+- 原生自检：book_test.gd solo 桌面 + 手机档全过；ui_test.gd draw1t4 / draw10 桌面 + 手机档全过，0 SCRIPT ERROR。
+- 网页（无界面 Edge，最终包）：图鉴走查 12 张、启灵桌面 15 张，0 SCRIPT ERROR / 0 异常；手机触摸 6 张是在上一个底（9b2456f）的包上跑的（卡的那几项逐字节相同），最终包上没再单独跑。
+踩的坑：加色层在透明底的 3D 小视口里，亮度要放在透明度里、颜色只管色相——第一遍金辉层把卡周围压出一块暗方框。
+没验：真机；养成页 / 列表里的 2D 卡没动（它们本来就有老的流光）。
+下一次叠包以 33cb5b3（或更新的线上）为底。联机协议没动。

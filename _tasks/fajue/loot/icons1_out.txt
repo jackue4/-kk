@@ -1,0 +1,37 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[xiu] 法诀掉落自检：测试存档 true
+[xiu] 新档见面礼 PASS · 飞剑 2 玄冰锥 1 一化三 1 双发 0 心法 0 条 万剑残谱 false
+[xiu] 诀链按枚数修 PASS · ["sword", "sword", "", "", "tri"]
+[xiu] 默认诀链排得出 PASS · ["tri", "sword", "ice"]
+[meadow] 载入 0.68s（黑场起 1481ms），方块世界：地块 10  累计生成 10  最长帧 135.5 ms
+[xiu] 进图（境界 2） PASS · mulan 用时 2226 ms 出生 (0.0, 26.0, 0.0) 境界 结丹 管理器 res://scripts/raid_manager.gd
+[shot] fj_loot_1_air
+[shot] fj_loot_1_ground
+[xiu] 功法掉在地上 = 图标公告板 + 名字 PASS · 4 件，图标 4，带名字 4
+[shot] fj_loot_2_card
+[xiu] 走近吸过来 → 进功法背包、顶部获得、左边卡片 PASS · 背包 4 件 [{ "k": "item", "id": "twin" }, { "k": "item", "id": "seek" }, { "k": "xinfa", "id": "echo" }, { "k": "hint", "id": "wanjian" }]，顶部 +4，卡片 2
+[xiu] 背着的功法不算入库 PASS · 双发 0
+[xiu] 背着的心法 / 残谱不重复掉 PASS · 400 次首领掷出重复 0 次
+[xiu] 禁制宝库（机缘）必出功法 PASS · 炸出功法 1 件
+[raid] 法诀结算：陨落 入库 0 件 掉落 5 件
+[raid] 传承结算：陨落 熟练 +0（ Lv0 → Lv0）材料 {  } 碎片 [0, 0, 0, 0, 0] 丢失材料 {  } 碎片 [0, 0, 0, 0, 0]
+[raid] 结算：陨落 带出 0 件 价值 0 击杀 0 洞府灵石 300 丢失法宝 0 储物戒 0 件 心得 0 → 修为 +0（升 0 级，散去 0）Lv.7
+[shot] fj_loot_3_death
+[xiu] 身死：身上的功法掉在原地、一件不入库 PASS · 身上 5 件 → 地上 5 件，背包剩 0，双发入库 0
+[shot] fj_loot_3_death_result
+[xiu] 身死后回主城 PASS · 
+[meadow] 载入 0.60s（黑场起 1012ms），方块世界：地块 10  累计生成 10  最长帧 40.6 ms
+[xiu] 进图（境界 2） PASS · mulan 用时 1748 ms 出生 (0.0, 26.0, 0.0) 境界 结丹 管理器 res://scripts/raid_manager.gd
+[xiu] 进图功法背包是空的 PASS · []
+[xiu] 捡起来 PASS · 3 件 0.0 秒
+[raid] 法诀结算：撤离 入库 3 件 掉落 0 件
+[raid] 传承结算：撤离 熟练 +0（ Lv0 → Lv0）材料 {  } 碎片 [0, 0, 0, 0, 0] 丢失材料 {  } 碎片 [0, 0, 0, 0, 0]
+[raid] 结算：撤离成功 带出 0 件 价值 0 击杀 0 洞府灵石 300 丢失法宝 0 储物戒 0 件 心得 0 → 修为 +0（升 0 级，散去 0）Lv.7
+[shot] fj_loot_4_result
+[xiu] 撤离：功法入库 PASS · 双发 1 飞剑 2 → 3 心法 ["echo"]
+[xiu] 撤离后回主城 PASS · 
+[shot] fj_loot_5_page
+[xiu] 法诀页：没有的放不上、有几枚放几枚 PASS · 没有：还没寻到「化巨」：去大世界里打怪、摸机缘 / 放双发 true / 第二枚被拦 true（「双发」只有 1 枚，都排上了）
+[xiu] 总计 失败 0 项（通过 17 项，用时 28 秒）

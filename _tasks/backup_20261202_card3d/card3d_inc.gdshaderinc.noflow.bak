@@ -1,0 +1,72 @@
+// 立体卡（2026-12-02，scripts/inherit/card3d.gd）各层共用：朝向、灯、一套哑光的着色。
+// 整张卡不吃场景里的灯（unshaded）：灯在这里自己算、钉在镜头上，桌面 / 网页两档渲染器出来一个样。
+// 卡的本地坐标：x 向右、y 朝外（正面）、z 向下（卡顶 = −z）。v_tx / v_ty / v_tz = 这三根轴在镜头空间里的方向（各层的 vertex() 里填）。
+// 颜色按屏幕色写，出口 to_out() 桌面渲染器再转线性（网页那一档引擎自己转）。
+//
+// 质感定调（同一天第二版）：第一版是「真材实料」——金属吃灯箱的反光、清漆高光、掐丝珐琅、金砂。
+//   用户看过：「卡片的3D感是有了，但是整个画面的渲染太实了，有点油腻，我不需要这么强的效果，画面要干净 整洁一点」，
+//   另外棱上的高光比一个像素还小，卡一晃就一粒粒乱跳（「卡片渲染一闪闪的」）。
+//   所以现在一律哑光：颜色就是底色，只随朝向有一点很缓的明暗，金线上一层很宽很淡的光泽。没有环境反光、没有尖的高光。
+//   立体感靠的是分层、视差、鼓出来的轮廓和影子，不靠反光。
+
+uniform vec3 tier_a = vec3(1.0, 0.76, 0.18);
+uniform vec3 tier_b = vec3(1.0, 0.34, 0.12);
+uniform vec3 metal_col = vec3(1.0, 0.76, 0.36);
+uniform float t = 0.0;
+uniform float dim = 0.0;
+uniform float alpha = 1.0;
+uniform float hot = 0.0;
+uniform float locked = 0.0;
+uniform float depth_k = 1.0;          // 0 = 压成一张平卡，1 = 全立体（侧过去时收扁、亮相时弹起来）
+uniform vec2 light_xy = vec2(0.0);    // 主灯跟着指针挪多少（−1..1）
+
+varying vec3 v_tx;
+varying vec3 v_ty;
+varying vec3 v_tz;
+
+vec3 to_out(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return c;
+#else
+	return pow(max(c, vec3(0.0)), vec3(2.2));
+#endif
+}
+
+vec3 key_dir() {
+	return normalize(vec3(-0.44 + light_xy.x * 0.8, 0.6 - light_xy.y * 0.8, 0.66));
+}
+
+// 一小块面的颜色：base = 底色，sheen = 带多少光泽（金线 1，别的 0），n / v = 镜头空间里的法线 / 朝镜头的方向。
+// 明暗只有两成上下（半兰伯特），光泽是很宽的一片、最多亮两成：不会有一粒粒的高光。
+vec3 card_shade(vec3 base, float sheen, vec3 n, vec3 v) {
+	vec3 l = key_dir();
+	float wrap = dot(n, l) * 0.5 + 0.5;
+	vec3 c = base * (0.74 + 0.34 * wrap);
+	float sh = pow(max(dot(n, normalize(l + v)), 0.0), 6.0);
+	return c + base * sheen * sh * 0.22;
+}
+
+float sd_rbox(vec2 p, vec2 b, float r) {
+	vec2 d = abs(p) - b + r;
+	return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - r;
+}
+
+// 一道鼓边的截面：两头平滑地收到 0
+float bump(float x, float a, float b) {
+	float s = clamp((x - a) / (b - a), 0.0, 1.0);
+	return 0.5 - 0.5 * cos(s * 6.2831853);
+}
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(0.1031, 0.1030));
+	p += dot(p, p.yx + 33.33);
+	return fract((p.x + p.y) * p.x);
+}
+
+// 收尾：未得的压成墨影、压暗、亮一下
+vec3 card_finish(vec3 c) {
+	float lum = dot(c, vec3(0.299, 0.587, 0.114));
+	c = mix(c, vec3(lum) * vec3(0.42, 0.44, 0.54), locked * 0.86);
+	c += vec3(1.0, 0.93, 0.78) * hot * 0.22;
+	return c * (1.0 - dim);
+}

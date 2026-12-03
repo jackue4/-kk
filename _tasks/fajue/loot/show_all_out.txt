@@ -1,0 +1,213 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[fj] 境界 4，基数 38，诀位 7，灵力池 112
+[fj] PASS sword        诀链 sword｜单元 1｜放 2 哑 0｜灵力 10.0（一轮 7.5）｜木桩 0.00 / 0.80 / 0.00 单位
+[shot] fj_sword_00 … 7 张
+[fj] PASS ice          诀链 ice｜单元 1｜放 2 哑 0｜灵力 15.8（一轮 12.4）｜木桩 0.00 / 2.60 / 0.00 单位
+[shot] fj_ice_00 … 11 张
+[fj] PASS shatter      诀链 ice+ice+ice+sword｜单元 4｜放 4 哑 0｜灵力 23.7（一轮 44.8）｜木桩 0.00 / 5.50 / 0.00 单位
+[shot] fj_shatter_00 … 23 张
+[fj] PASS tri          诀链 tri+sword｜单元 1｜放 2 哑 0｜灵力 17.6（一轮 11.9）｜木桩 0.80 / 0.80 / 0.80 单位
+[shot] fj_tri_00 … 10 张
+[fj] PASS tri9         诀链 tri+tri+seek+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 21.6）｜木桩 1.50 / 1.50 / 1.50 单位
+[shot] fj_tri9_00 … 14 张
+[fj] PASS seek         诀链 seek+ice｜单元 1｜放 2 哑 0｜灵力 14.6（一轮 14.9）｜木桩 0.00 / 2.60 / 0.00 单位
+[shot] fj_seek_00 … 14 张
+[fj] PASS pierce       诀链 pierce+sword｜单元 1｜放 2 哑 0｜灵力 14.9（一轮 11.2）｜木桩 1.60 / 1.41 / 0.00 单位
+[shot] fj_pierce_00 … 10 张
+[fj] PASS boomer       诀链 boomer+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 12.4）｜木桩 0.00 / 1.31 / 0.00 单位
+[shot] fj_boomer_00 … 18 张
+[fj] PASS boomer_ice   诀链 tri+boomer+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 24.9）｜木桩 0.98 / 2.08 / 1.06 单位
+[shot] fj_boomer_ice_00 … 20 张
+[fj] PASS giant        诀链 giant+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 14.2）｜木桩 0.00 / 1.76 / 0.00 单位
+[shot] fj_giant_00 … 13 张
+[fj] PASS giant_ice    诀链 giant+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 23.6）｜木桩 0.00 / 2.86 / 0.00 单位
+[shot] fj_giant_ice_00 … 16 张
+[fj] PASS swift        诀链 swift+sword｜单元 1｜放 2 哑 0｜灵力 12.2（一轮 8.7）｜木桩 1.84 / 0.00 / 0.00 单位
+[shot] fj_swift_00 … 8 张
+[fj] PASS orbit        诀链 orbit+tri+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 17.9）｜木桩 1.82 / 1.82 / 1.82 单位
+[shot] fj_orbit_00 … 19 张
+[fj] PASS sky          诀链 sky+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 17.4）｜木桩 0.00 / 1.30 / 0.00 单位
+[shot] fj_sky_00 … 15 张
+[fj] PASS sky_tri      诀链 sky+tri+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 19.9）｜木桩 1.07 / 1.04 / 1.01 单位
+[shot] fj_sky_tri_00 … 16 张
+[fj] PASS linger       诀链 linger+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 13.7）｜木桩 0.00 / 2.00 / 0.00 单位
+[shot] fj_linger_00 … 33 张
+[fj] PASS linger_ice   诀链 linger+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 18.7）｜木桩 0.00 / 2.86 / 0.00 单位
+[shot] fj_linger_ice_00 … 34 张
+[fj] PASS burst        诀链 burst+ice｜单元 1｜放 1 哑 0｜灵力 1.0（一轮 17.4）｜木桩 0.00 / 1.30 / 0.00 单位
+[shot] fj_burst_00 … 12 张
+[fj] PASS burst_sword  诀链 burst+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 12.4）｜木桩 0.00 / 0.80 / 0.00 单位
+[shot] fj_burst_sword_00 … 10 张
+[fj] PASS twin         诀链 twin+sword+ice｜单元 1｜放 1 哑 0｜灵力 3.9（一轮 22.4）｜木桩 0.00 / 2.70 / 0.00 单位
+[shot] fj_twin_00 … 12 张
+[fj] PASS focus        诀链 focus+sword+sword｜单元 2｜放 3 哑 0｜灵力 10.7（一轮 12.3）｜木桩 0.00 / 2.08 / 0.00 单位
+[shot] fj_focus_00 … 12 张
+[fj] PASS tianfa       诀链 twin+sky+giant+sword+sky+burst+ice｜单元 1｜放 1 哑 0｜灵力 10.4（一轮 48.5）｜木桩 0.00 / 3.94 / 0.00 单位
+[shot] fj_tianfa_00 … 22 张
+[fj] PASS bingyu       诀链 sky+linger+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 23.6）｜木桩 1.49 / 2.99 / 1.49 单位
+[shot] fj_bingyu_00 … 26 张
+[fj] PASS skyboom      诀链 sky+boomer+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 17.4）｜木桩 1.20 / 1.88 / 1.82 单位
+[shot] fj_skyboom_00 … 24 张
+[fj] PASS fizzle       诀链 giant+giant+sword｜单元 1｜放 0 哑 1｜灵力 -24.6（一轮 27.0）｜木桩 0.00 / 0.00 / 0.00 单位
+[shot] fj_fizzle_00 … 8 张
+[fj] PASS a_wanjian    诀链 tri+tri+seek+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 21.6）｜木桩 1.50 / 1.50 / 1.50 单位
+[shot] fj_a_wanjian_00 … 19 张
+[fj] PASS a_tianjian   诀链 sky+giant+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 23.6）｜木桩 0.00 / 2.64 / 0.00 单位
+[shot] fj_a_tianjian_00 … 17 张
+[fj] PASS a_jianlun    诀链 boomer+giant+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 23.6）｜木桩 0.00 / 2.68 / 0.00 单位
+[shot] fj_a_jianlun_00 … 27 张
+[fj] PASS a_zhoutian   诀链 orbit+tri+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 17.9）｜木桩 3.79 / 3.94 / 4.08 单位
+[shot] fj_a_zhoutian_00 … 65 张
+[fj] PASS a_bingyu     诀链 sky+linger+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 23.6）｜木桩 1.20 / 2.69 / 1.20 单位
+[shot] fj_a_bingyu_00 … 24 张
+[fj] PASS a_shenzhen   诀链 tri+swift+ice｜单元 1｜放 1 哑 0｜灵力 2.9（一轮 21.2）｜木桩 2.34 / 3.60 / 1.82 单位
+[shot] fj_a_shenzhen_00 … 13 张
+[fj] PASS a_jiuxiao    诀链 sky+tri+tri+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 44.6）｜木桩 0.35 / 2.80 / 0.35 单位
+[shot] fj_a_jiuxiao_00 … 25 张
+[fj] PASS a_hebi       诀链 twin+sword+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 22.4）｜木桩 0.00 / 2.70 / 0.00 单位
+[shot] fj_a_hebi_00 … 17 张
+[fj] PASS s_tri        诀链 tri+tri+ice｜单元 1｜放 1 哑 0｜灵力 7.4（一轮 31.9）｜木桩 0.97 / 0.97 / 0.97 单位
+[shot] fj_s_tri_00 … 15 张
+[fj] PASS s_seek       诀链 seek+seek+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 17.4）｜木桩 0.00 / 1.30 / 0.00 单位
+[shot] fj_s_seek_00 … 15 张
+[fj] PASS s_pierce     诀链 pierce+pierce+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 14.9）｜木桩 0.80 / 0.70 / 0.00 单位
+[shot] fj_s_pierce_00 … 13 张
+[fj] PASS s_boomer     诀链 boomer+boomer+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 17.4）｜木桩 0.00 / 2.05 / 0.00 单位
+[shot] fj_s_boomer_00 … 34 张
+[fj] PASS s_giant      诀链 giant+giant+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 27.0）｜木桩 0.00 / 3.87 / 0.00 单位
+[shot] fj_s_giant_00 … 20 张
+[fj] PASS s_swift      诀链 swift+swift+sword｜单元 1｜放 2 哑 0｜灵力 15.6（一轮 10.0）｜木桩 2.12 / 0.00 / 0.00 单位
+[shot] fj_s_swift_00 … 9 张
+[fj] PASS s_orbit      诀链 orbit+orbit+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 14.9）｜木桩 0.60 / 1.40 / 0.65 单位
+[shot] fj_s_orbit_00 … 25 张
+[fj] PASS s_sky        诀链 sky+sky+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 22.4）｜木桩 0.00 / 1.56 / 0.00 单位
+[shot] fj_s_sky_00 … 17 张
+[fj] PASS s_linger     诀链 linger+linger+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 19.9）｜木桩 0.00 / 3.20 / 0.00 单位
+[shot] fj_s_linger_00 … 59 张
+[fj] PASS s_burst      诀链 burst+burst+ice｜单元 1｜放 1 哑 0｜灵力 0.1（一轮 22.4）｜木桩 0.98 / 1.30 / 0.98 单位
+[shot] fj_s_burst_00 … 15 张
+[fj] PASS s_twin       诀链 twin+twin+sword+ice+sword｜单元 1｜放 1 哑 0｜灵力 19.1（一轮 32.4）｜木桩 0.00 / 2.90 / 0.00 单位
+[shot] fj_s_twin_00 … 9 张
+[fj] PASS s_focus      诀链 focus+focus+sword｜单元 1｜放 2 哑 0｜灵力 0.0（一轮 3.2）｜木桩 0.00 / 1.02 / 0.00 单位
+[shot] fj_s_focus_00 … 13 张
+[fj] PASS p_focus      诀链 focus+ice｜单元 1｜放 2 哑 0｜灵力 6.9（一轮 8.1）｜木桩 0.00 / 2.08 / 0.00 单位
+[shot] fj_p_focus_00 … 11 张
+[fj] PASS p_sky_orbit  诀链 sky+orbit+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 16.2）｜木桩 0.00 / 0.80 / 0.00 单位
+[shot] fj_p_sky_orbit_00 … 19 张
+[fj] PASS p_boom_linger 诀链 boomer+linger+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 18.7）｜木桩 0.00 / 2.16 / 0.00 单位
+[shot] fj_p_boom_linger_00 … 29 张
+[fj] PASS p_pierce_burst 诀链 pierce+burst+ice｜单元 1｜放 1 哑 0｜灵力 0.5（一轮 21.2）｜木桩 1.47 / 1.31 / 0.00 单位
+[shot] fj_p_pierce_burst_00 … 14 张
+[fj] PASS p_sky_seek   诀链 sky+seek+ice｜单元 1｜放 1 哑 0｜灵力 3.5（一轮 19.9）｜木桩 0.00 / 1.30 / 0.00 单位
+[shot] fj_p_sky_seek_00 … 11 张
+[fj] PASS p_orbit_boom 诀链 orbit+boomer+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 16.2）｜木桩 1.22 / 0.60 / 0.31 单位
+[shot] fj_p_orbit_boom_00 … 21 张
+[fj] PASS p_giant_pierce 诀链 giant+pierce+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 17.9）｜木桩 1.76 / 1.55 / 1.36 单位
+[shot] fj_p_giant_pierce_00 … 15 张
+[fj] PASS p_swift_seek 诀链 swift+seek+sword｜单元 1｜放 2 哑 0｜灵力 17.3（一轮 11.2）｜木桩 0.00 / 1.84 / 0.00 单位
+[shot] fj_p_swift_seek_00 … 9 张
+[fj] PASS p_sky_pierce 诀链 sky+pierce+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 16.2）｜木桩 0.00 / 0.80 / 0.00 单位
+[shot] fj_p_sky_pierce_00 … 11 张
+[fj] PASS p_orbit_linger 诀链 orbit+linger+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 22.4）｜木桩 2.52 / 1.16 / 0.60 单位
+[shot] fj_p_orbit_linger_00 … 34 张
+[fj] PASS p_tri_boom   诀链 tri+boomer+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 16.9）｜木桩 0.60 / 0.99 / 0.65 单位
+[shot] fj_p_tri_boom_00 … 17 张
+[fj] PASS p_giant_burst 诀链 giant+burst+ice｜单元 1｜放 1 哑 0｜灵力 4.3（一轮 28.6）｜木桩 1.43 / 2.86 / 1.43 单位
+[shot] fj_p_giant_burst_00 … 15 张
+[fj] PASS p_swift_boom 诀链 swift+boomer+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 13.7）｜木桩 0.00 / 1.50 / 0.00 单位
+[shot] fj_p_swift_boom_00 … 11 张
+[fj] PASS p_tri_linger 诀链 tri+linger+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 18.2）｜木桩 0.90 / 0.90 / 0.90 单位
+[shot] fj_p_tri_linger_00 … 29 张
+[fj] PASS p_focus_giant 诀链 focus+giant+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 15.4）｜木桩 0.10 / 2.39 / 0.10 单位
+[shot] fj_p_focus_giant_00 … 13 张
+[fj] PASS n_temper     诀链 temper+sword｜单元 1｜放 1 哑 0｜灵力 0.7（一轮 9.7）｜木桩 0.00 / 1.12 / 0.00 单位
+[shot] fj_n_temper_00 … 8 张
+[fj] PASS n_dense      诀链 dense+sword｜单元 1｜放 1 哑 0｜灵力 2.4（一轮 11.2）｜木桩 0.00 / 1.28 / 0.00 单位
+[shot] fj_n_dense_00 … 7 张
+[fj] PASS n_extend     诀链 extend+linger+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 17.4）｜木桩 0.00 / 2.20 / 0.00 单位
+[shot] fj_n_extend_00 … 40 张
+[fj] PASS n_bounce     诀链 bounce+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 12.4）｜木桩 0.51 / 1.20 / 0.64 单位
+[shot] fj_n_bounce_00 … 11 张
+[fj] PASS n_drift      诀链 drift+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 13.7）｜木桩 0.00 / 2.00 / 0.00 单位
+[shot] fj_n_drift_00 … 29 张
+[fj] PASS n_thread     诀链 tri+thread+sword｜单元 1｜放 1 哑 0｜灵力 0.4（一轮 16.9）｜木桩 0.40 / 0.80 / 0.40 单位
+[shot] fj_n_thread_00 … 11 张
+[fj] PASS n_thread2    诀链 thread+sword+thread+ice｜单元 2｜放 2 哑 0｜灵力 15.5（一轮 29.9）｜木桩 0.00 / 2.30 / 0.00 单位
+[shot] fj_n_thread2_00 … 13 张
+[fj] PASS n_thunder    诀链 thunder+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 18.7）｜木桩 0.00 / 2.21 / 0.00 单位
+[shot] fj_n_thunder_00 … 13 张
+[fj] PASS n_rime       诀链 rime+sword｜单元 1｜放 4 哑 0｜灵力 33.4（一轮 12.4）｜木桩 0.00 / 2.40 / 0.00 单位
+[shot] fj_n_rime_00 … 21 张
+[fj] PASS n_c_bounce   诀链 tri+bounce+rime+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 21.9）｜木桩 0.98 / 2.16 / 0.91 单位
+[shot] fj_n_c_bounce_00 … 15 张
+[fj] PASS n_c_drift    诀链 drift+thunder+giant+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 47.3）｜木桩 0.00 / 8.15 / 0.00 单位
+[shot] fj_n_c_drift_00 … 38 张
+[fj] PASS n_c_thread   诀链 thread+tri+seek+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 22.4）｜木桩 0.40 / 0.40 / 0.40 单位
+[shot] fj_n_c_thread_00 … 19 张
+[fj] PASS n_c_dense    诀链 dense+swift+pierce+sword｜单元 1｜放 1 哑 0｜灵力 0.7（一轮 16.2）｜木桩 1.47 / 0.00 / 0.00 单位
+[shot] fj_n_c_dense_00 … 11 张
+[fj] PASS n_c_sky      诀链 sky+thunder+tri+ice｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 37.8）｜木桩 1.10 / 1.10 / 1.10 单位
+[shot] fj_n_c_sky_00 … 23 张
+[fj] PASS e_venom      诀链 tri+venom+sword｜单元 1｜放 2 哑 0｜灵力 0.0（一轮 16.9）｜木桩 1.70 / 1.70 / 1.70 单位
+[shot] fj_e_venom_00 … 42 张
+[fj] PASS e_flame      诀链 giant+flame+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 20.4）｜木桩 0.00 / 3.34 / 0.00 单位
+[shot] fj_e_flame_00 … 32 张
+[fj] PASS e_thunder    诀链 thunder+sword｜单元 1｜放 1 哑 0｜灵力 0.0（一轮 13.7）｜木桩 0.00 / 1.36 / 0.00 单位
+[shot] fj_e_thunder_00 … 15 张
+[fj] PASS e_shock      诀链 thunder+tri+ice+sword+sword｜单元 3｜放 3 哑 0｜灵力 8.5（一轮 44.8）｜木桩 1.10 / 3.02 / 1.10 单位
+[shot] fj_e_shock_00 … 28 张
+[fj] PASS e_mix        诀链 venom+sword+flame+ice+thunder+sword｜单元 3｜放 3 哑 0｜灵力 0.0（一轮 44.8）｜木桩 0.00 / 5.05 / 0.00 单位
+[shot] fj_e_mix_00 … 39 张
+[fj] PASS 法术编码 → 解码一致（八条诀谱）
+[fj] PASS 远端回放不结算伤害
+[fj] PASS 回放的节点都收干净了（29 → 29）
+[shot] fj_net_00 … 7 张
+[fj] PASS 灵力装不下的单元被摘掉（上限 112，那一发要 219）：剩 1 个单元、标出 6 个诀位
+[fj] PASS 后面的飞剑照常放得出来（放 2 发，木桩 1.60 单位）
+[fj] PASS 整条诀链都装不下 = 当作没有可放的
+[fj] PASS 淬锋 +40%（中间应 1.12 实 1.12，两侧合计 0.00）
+[fj] PASS 凝芒 +60%（中间应 1.28 实 1.28，两侧合计 0.00）
+[fj] PASS 折光：先中中间这个（中间应 0.80 实 0.80，两侧合计 1.15）
+[fj] PASS 折光：再折两次，每折减两成（两侧合计应 1.15 实 1.15）
+[fj] PASS 滞空：黏住磨五下，每下五成（中间应 2.00 实 2.00，两侧合计 0.00）
+[fj] PASS 引雷：命中 + 落点一道雷七成（中间应 2.21 实 2.21，两侧合计 0.00）
+[fj] PASS 凝霜：三剑冻住、第四剑碎冰（中间应 4.00 实 4.00，两侧合计 0.00）
+[fj] PASS 牵丝：一化三之间牵出两根丝（2 根）
+[fj] PASS 移形：人从 10.0 米外闪到目标跟前（1.8 米）
+[fj] PASS 蚀毒：一剑 + 两层毒四秒（应 1.28 实 1.22，上色的字 7 个）
+[fj] FAIL 离火：化巨一剑 + 三秒烧掉九成（应 3.34 实 2.82，上色的字 4 个）
+[fj] PASS 引雷：落雷七成 + 感电后下一剑 ×1.2（应 2.32 实 2.32，上色的字 2 个）
+[fj] PASS 飘字颜色：中毒 = 绿、再感电 = 紫（最近挂上的）、冻住 = 冰蓝（最优先）
+[fj] PASS 配方对上 = 神通（万剑归宗）
+[fj] PASS 万剑归宗：一化三叠 2 / 3 / 4 / 5 个 → [15, 24, 33, 33] 柄
+[fj] PASS 多一条修饰就不算
+[fj] PASS 双发 + 冰 + 剑 = 剑冰合璧
+[fj] PASS 不装心法：三剑 0.8 × 3（应 2.40，实 2.40）
+[fj] PASS 连环：一轮里逐发 +12%（应 2.69，实 2.69）
+[fj] PASS 三才剑意：第三剑翻倍（应 3.20，实 3.20）
+[fj] PASS 回响：最后一发再来六成（应 2.08，实 2.08）
+[fj] PASS 返璞：三条不重样 +30%（应 0.96，实 0.96）
+[fj] PASS 蓄势：歇两息 ×2.5（应 2.00，实 2.00）
+[fj] PASS 冰魄：冻住后那一发 +40%（应 5.72，实 5.72）
+[fj] PASS 寒髓：两发即冻，第三剑碎冰（应 4.20，实 4.20）
+[fj] PASS 加法区：淬锋 + 蓄势 + 灵涌 相加（不是相乘）（应 2.52，实 2.52）
+[fj] PASS 化巨画出来的个头封顶（单层 1.84 倍、叠满 2.40 倍）
+[fj] PASS 拼齐时是一把撑在身后的伞（最靠前 -0.60 米（负 = 身后）、最低离地 0.48、最高 4.24、左右 -1.86 ~ 1.86）
+[fj] PASS 阵上的剑和人差不多长（1.64 米）
+[fj] PASS 放完以后飞剑和剑阵都清干净了（还剩 0）
+[fj] PASS 入阵是一对接一对出来的，不是一下子全摆好（见过的柄数 [1, 3, 5, 7, 9, 11, 13, 15]）
+[fj] PASS 十五柄都坐到了位子上
+[fj] PASS 出手也是一对对放的（阵上剩过 [15, 14, 12, 10, 8, 4, 2]）
+[fj] PASS 放出去打到了木桩（掉 4.5 单位）
+[shot] fj_array_00 … 38 张
+[fj] PASS 回响：里外两层伞，同时在场最多 30 柄，放完清干净（剩 0）
+[shot] fj_arrayecho_00 … 24 张
+[fj] PASS 四个一化三 = 满扇：33 柄、同时坐在阵上最多 33 柄、相邻隔 7.8°、0.99 秒放完，清干净（剩 0）
+[shot] fj_array33_00 … 30 张
+[fj] PASS 朝身后放三道：手（和手里的兵器）没被带走（挪了 0.01 米）
+[fj] PASS 手臂缩放没被动过 (1.0, 1.0, 1.0)
+[fj] PASS 遁光时诀盘收起、放不出来（状态 1，遁光 true，10 帧收完，显示 0.03）
+[shot] fj_body_dun … 1 张
+[fj] 完：1 条有问题
