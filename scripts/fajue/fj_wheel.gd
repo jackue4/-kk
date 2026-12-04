@@ -3,11 +3,18 @@ extends Node3D
 ##   太极的颜色 = 下一道法术；八个卦象 = 这一轮还剩多少；出手时盘面鼓亮、往后一坐、转一格；一轮放完整盘飞转一圈重新亮起；
 ##   灵力不够时抖一下、暗一下。
 ## 挂在 Vfx.root 下自己贴着人走，不当主角的子节点（不跟着身体的姿势晃）。show_to = 0 时收起（遁光 / 空间跳跃途中）。故意不写 class_name。
+## 2026-12-02 用户：「FengHuoLun 模型，把这个模型替换掉现在的法诀轮盘」—— 盘面换成风火轮模型（assets/models/fajue/feng_huo_lun.glb，
+##   Hammer 资源库 _AnimatedGLB 的，自带一段火焰叶片转的骨骼动画）：轮面朝出手方向、在自己的平面里转；
+##   下一道法术的颜色 = 轮子外缘的一圈光（creature_overlay 的 rim）；这一轮还剩几发 = 那圈光的亮度；出手 = 光一鼓、轮子往后一坐、多转一格、
+##   火焰动画一下子转快；一轮放完 = 飞转一圈、光一格格回满；灵力不够 = 抖一下、光变灰。模型缺了照旧用老的八卦盘（FjFx.rune）。
 
 const FjFx := preload("res://scripts/fajue/fj_fx.gd")
 const FjDefs := preload("res://scripts/fajue/fj_defs.gd")
 
 const R_IDLE := 0.5
+const MODEL := "res://assets/models/fajue/feng_huo_lun.glb"
+const OVERLAY := preload("res://shaders/creature_overlay.gdshader")
+const SPIN_IDLE := 0.9      # 平时自己慢慢转（弧度 / 秒）
 const SIDE := 1.0          # 往右肩外多远
 const UPY := 0.72
 const BACK := 0.3
@@ -40,15 +47,20 @@ var _lab: Label3D
 var _mult := 1.0
 var _mult_pop := 0.0
 var _art := false        # 下一道是神通：盘面走金
+var _wheel: Node3D = null       # 风火轮：转的那一层（模型挂在它下面）
+var _ov: ShaderMaterial = null
+var _ap: AnimationPlayer = null
+var _model_k := 1.0             # 把模型缩到直径 1 米
 
 
 func _ready() -> void:
 	process_priority = 8      # 人和骨骼都摆完之后
-	_mi = FjFx.rune(Vector3.ZERO, Vector3.BACK, R_IDLE, "sword", {"taiji": 1.0, "fill": 0.55, "prio": 3})
-	_mi.get_parent().remove_child(_mi)
-	add_child(_mi)
-	_mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * R_IDLE * 2.0), Vector3.ZERO)
-	_mat = _mi.get_meta("mat")
+	if not _build_model():
+		_mi = FjFx.rune(Vector3.ZERO, Vector3.BACK, R_IDLE, "sword", {"taiji": 1.0, "fill": 0.55, "prio": 3})
+		_mi.get_parent().remove_child(_mi)
+		add_child(_mi)
+		_mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * R_IDLE * 2.0), Vector3.ZERO)
+		_mat = _mi.get_meta("mat")
 	# 倍率：心法把伤害滚起来时，盘子下面冒一个「×1.36」
 	_lab = Label3D.new()
 	_lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -61,6 +73,39 @@ func _ready() -> void:
 	_lab.outline_modulate = Color(0.05, 0.03, 0.02, 0.95)
 	_lab.visible = false
 	add_child(_lab)
+
+
+## 风火轮模型：缩到直径 1 米、外缘一圈光、自带的火焰动画循环放。没有模型返回 false
+func _build_model() -> bool:
+	if not ResourceLoader.exists(MODEL):
+		return false
+	var ps := load(MODEL) as PackedScene
+	if ps == null:
+		return false
+	_wheel = Node3D.new()
+	add_child(_wheel)
+	var m := ps.instantiate() as Node3D
+	_wheel.add_child(m)
+	_ov = ShaderMaterial.new()
+	_ov.shader = OVERLAY
+	_ov.set_shader_parameter("tint", Color(0.62, 0.42, 1.0))
+	_ov.set_shader_parameter("rim", 0.8)
+	var span := 0.0
+	for n: Node in m.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.material_overlay = _ov
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 2.0
+		mi.set_meta("shenshi_ghost", true)
+		var bb := mi.get_aabb()
+		span = maxf(span, maxf(bb.size.x, maxf(bb.size.y, bb.size.z)))
+	_model_k = 1.0 / span if span > 0.001 else 1.0
+	_ap = m.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if _ap != null and not _ap.get_animation_list().is_empty():
+		var an := _ap.get_animation_list()[0]
+		_ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+		_ap.play(an)
+	return true
 
 
 ## 这一轮一共几发、还剩几发、下一道是什么
@@ -161,9 +206,13 @@ func _process(dt: float) -> void:
 	var x := ref.cross(z).normalized()
 	global_basis = Basis(x, z.cross(x), z)
 	_show = lerpf(_show, show_to, 1.0 - exp(-(8.0 if show_to > _show else 20.0) * dt))      # 收得快、出来得缓
-	_mi.visible = _show > 0.03
 	var s := (1.0 + 0.3 * _flare + 0.12 * _kick) * realm_k * (0.6 + 0.4 * _show)
-	_mi.scale = Vector3.ONE * R_IDLE * 2.0 * s
+	if _wheel != null:
+		_wheel.visible = _show > 0.03
+		_wheel.scale = Vector3.ONE * R_IDLE * 2.0 * s * _model_k * _show
+	else:
+		_mi.visible = _show > 0.03
+		_mi.scale = Vector3.ONE * R_IDLE * 2.0 * s
 	# 回转
 	if _rc_t > 0.0:
 		_rc_t -= dt
@@ -177,13 +226,22 @@ func _process(dt: float) -> void:
 		_lit = lerpf(_lit, _lit_to, 1.0 - exp(-18.0 * dt))
 	_spin = lerpf(_spin, _spin_to, 1.0 - exp(-12.0 * dt))
 	_col = _col.lerp(_col_to, 1.0 - exp(-10.0 * dt))
-	_mat.set_shader_parameter("spin", _spin + _t * 0.25)
-	_mat.set_shader_parameter("spin_in", -_spin * 2.0 - _t * 1.1)
-	_mat.set_shader_parameter("flare", _flare)
-	_mat.set_shader_parameter("lit_n", ceilf(_lit - 0.01))
 	var glow := _col.lerp(Color(1.0, 0.82, 0.42), 0.55 + 0.2 * sin(_t * 6.0)) if _art else _col
-	_mat.set_shader_parameter("col_glow", glow.lerp(Color(0.3, 0.3, 0.34), _shake * 0.8))
-	_mat.set_shader_parameter("alpha", _show * (0.92 - 0.25 * _shake))
+	glow = glow.lerp(Color(0.3, 0.3, 0.34), _shake * 0.8)
+	if _wheel != null:
+		# 在自己的平面里转（平时慢转 + 出手 / 回转多转的那几格）；火焰动画出手时一下子转快
+		_wheel.rotation = Vector3(0.0, 0.0, -(_spin + _t * SPIN_IDLE))
+		if _ap != null:
+			_ap.speed_scale = 1.0 + 2.5 * _flare + (2.0 if _rc_t > 0.0 else 0.0)
+		_ov.set_shader_parameter("tint", glow)
+		_ov.set_shader_parameter("rim", (0.25 + 0.85 * clampf(_lit / 8.0, 0.0, 1.0)) * (1.0 - 0.6 * _shake) + 1.8 * _flare)
+	else:
+		_mat.set_shader_parameter("spin", _spin + _t * 0.25)
+		_mat.set_shader_parameter("spin_in", -_spin * 2.0 - _t * 1.1)
+		_mat.set_shader_parameter("flare", _flare)
+		_mat.set_shader_parameter("lit_n", ceilf(_lit - 0.01))
+		_mat.set_shader_parameter("col_glow", glow)
+		_mat.set_shader_parameter("alpha", _show * (0.92 - 0.25 * _shake))
 	_mult_pop = maxf(_mult_pop - dt * 3.5, 0.0)
 	_lab.visible = _mult > 1.015 and _show > 0.5
 	if _lab.visible:
