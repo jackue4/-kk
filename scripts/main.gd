@@ -340,6 +340,7 @@ func _ready() -> void:
 			["--fj-loot", "res://scripts/fajue/fj_loot_test.gd"],      # 2026-12-01 法诀的功法作为大世界掉落（掉 / 捡 / 身死 / 撤离 / 法诀页）
 			["--fj-chip", "res://scripts/fajue/fj_chip_test.gd"],      # 2026-12-02 玄冰锥砸地凿小坑
 			["--fj-wpage", "res://scripts/fajue/fj_world_page_test.gd"],      # 2026-12-02 大世界里开法诀页
+			["--fj-wheel", "res://scripts/fajue/fj_wheel_test.gd"],      # 2026-12-04 风火轮跟随 / 浮动 / 材质
 			["--fan3c-test", "res://_tasks/inherit/batch_fan/fan3c_selftest.gd"],      # 2026-12-02 凡阶传承的通用 3C 接口（framework.md 第十一节）
 			["--m1-test", "res://_tasks/inherit/batch_ling/m1_selftest.gd"],      # 2026-12-02 灵阶传承的换 M1 接口（framework.md 第十二节）
 			["--brawl-rec", "res://_tasks/brawl/brawl_rec.gd"],      # 2026-12-03 万仙乱斗：把各枚传承的真实出招录成联机画面片段（AI 回放）

@@ -7,17 +7,26 @@ extends Node3D
 ##   Hammer 资源库 _AnimatedGLB 的，自带一段火焰叶片转的骨骼动画）：轮面朝出手方向、在自己的平面里转；
 ##   下一道法术的颜色 = 轮子外缘的一圈光（creature_overlay 的 rim）；这一轮还剩几发 = 那圈光的亮度；出手 = 光一鼓、轮子往后一坐、多转一格、
 ##   火焰动画一下子转快；一轮放完 = 飞转一圈、光一格格回满；灵力不够 = 抖一下、光变灰。模型缺了照旧用老的八卦盘（FjFx.rune）。
+## 2026-12-04 用户：「光环的效果很不明显……去掉材质本身的贴图，自己专门写一个材质去示意状态；风火轮稍微缩小一点点，离玩家远一点，
+##   待机的时候有个上下浮动的效果，玩家移动的时候有个滞后移动的效果，让跟随的表现更真实」——
+##   材质换成自写的 shaders/fj_wheel.gdshader（不用原贴图：暗金轮身 + 外圈 8 格按剩几发亮 + 沿轮圈转着流的光 + 状态色轮廓光 + 轮毂呼吸）；
+##   直径 1 → 0.86 米、往外 1.35 米 / 往后 0.55 米；上下浮 ±0.14 米；位置走弹簧阻尼（略欠阻尼，起停有一点甩），
+##   落后超过 LEASH 就拴回来，瞬移（> SNAP_D）直接贴回；移动时轮面顺着速度前后仰、左右偏一点。
 
 const FjFx := preload("res://scripts/fajue/fj_fx.gd")
 const FjDefs := preload("res://scripts/fajue/fj_defs.gd")
 
-const R_IDLE := 0.5
+const R_IDLE := 0.43
 const MODEL := "res://assets/models/fajue/feng_huo_lun.glb"
-const OVERLAY := preload("res://shaders/creature_overlay.gdshader")
+const WHEEL_SH := preload("res://shaders/fj_wheel.gdshader")
+const FOLLOW_K := 120.0      # 弹簧硬度：跑步（8 米 / 秒）时稳定落后 速度 × 阻尼 / 硬度 ≈ 1.1 米
+const FOLLOW_DAMP := 16.5    # 阻尼（临界是 2√K ≈ 21.9：略欠阻尼，人停下时轮子往前甩一点再回来）
+const LEASH := 1.8           # 最多落后多远（米）：飞得再快也拴在身边
+const SNAP_D := 12.0         # 一下子差这么远 = 瞬移 / 换场：直接贴回去
 const SPIN_IDLE := 0.9      # 平时自己慢慢转（弧度 / 秒）
-const SIDE := 1.0          # 往右肩外多远
-const UPY := 0.72
-const BACK := 0.3
+const SIDE := 1.35         # 往右肩外多远
+const UPY := 0.8
+const BACK := 0.55
 
 var who: Node3D            # 跟着谁（主角 / 试诀台上的小人）
 var center_fn: Callable    # 这个人的胸口
@@ -51,6 +60,7 @@ var _wheel: Node3D = null       # 风火轮：转的那一层（模型挂在它�
 var _ov: ShaderMaterial = null
 var _ap: AnimationPlayer = null
 var _model_k := 1.0             # 把模型缩到直径 1 米
+var _vel := Vector3.ZERO        # 跟随弹簧的速度
 
 
 func _ready() -> void:
@@ -86,14 +96,17 @@ func _build_model() -> bool:
 	add_child(_wheel)
 	var m := ps.instantiate() as Node3D
 	_wheel.add_child(m)
+	# 自写材质（不用原贴图）；轮面在网格本地的 XZ 平面，中心 / 半径按包围盒填给着色器
 	_ov = ShaderMaterial.new()
-	_ov.shader = OVERLAY
-	_ov.set_shader_parameter("tint", Color(0.62, 0.42, 1.0))
-	_ov.set_shader_parameter("rim", 0.8)
+	_ov.shader = WHEEL_SH
 	var span := 0.0
 	for n: Node in m.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		mi.material_overlay = _ov
+		var bb0 := mi.get_aabb()
+		_ov.set_shader_parameter("cx", bb0.position.x + bb0.size.x * 0.5)
+		_ov.set_shader_parameter("cz", bb0.position.z + bb0.size.z * 0.5)
+		_ov.set_shader_parameter("r_max", maxf(bb0.size.x, bb0.size.z) * 0.5)
+		mi.material_override = _ov
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.extra_cull_margin = 2.0
 		mi.set_meta("shenshi_ghost", true)
@@ -189,10 +202,20 @@ func _process(dt: float) -> void:
 			# 不用 slerp：两个方向几乎一样时它内部算出来的转轴有舍入误差，会报「轴没归一化」
 			_aim = _aim.lerp(an, 1.0 - exp(-10.0 * dt)).normalized() if _aim.dot(an) > -0.98 else an
 	var c: Vector3 = center_fn.call()
-	var want := c + _right() * SIDE + Vector3(0.0, UPY + 0.05 * sin(_t * 1.7), 0.0) - _flat() * BACK
-	# 位置不做滞后：人飞得快的时候「追着人」的盘会落后一截再跳回来，看着一卡一卡。贴着人走，浮动感只靠上下那一点起伏
-	_pos = want
-	_has_pos = true
+	var bob := 0.11 * sin(_t * 2.1) + 0.03 * sin(_t * 3.7 + 1.0)
+	var want := c + _right() * SIDE + Vector3(0.0, UPY + bob, 0.0) - _flat() * BACK
+	# 2026-12-04 跟随走弹簧阻尼（以前贴死在人旁边：12-01 为了遁光时不一卡一卡去掉过滞后；现在用连续的弹簧 + 拴绳，
+	# 不是「落后一截再跳回来」，飞得快时就稳稳拖在 LEASH 那么远）
+	if not _has_pos or _pos.distance_to(want) > SNAP_D:
+		_pos = want
+		_vel = Vector3.ZERO
+		_has_pos = true
+	else:
+		_vel += ((want - _pos) * FOLLOW_K - _vel * FOLLOW_DAMP) * dt
+		_pos += _vel * dt
+		var off := _pos - want
+		if off.length() > LEASH:
+			_pos = want + off.normalized() * LEASH
 	_kick = maxf(_kick - dt * 7.0, 0.0)
 	_flare = maxf(_flare - dt * 3.6, 0.0)
 	_shake = maxf(_shake - dt * 4.5, 0.0)
@@ -204,7 +227,13 @@ func _process(dt: float) -> void:
 	var z := -_aim
 	var ref := Vector3.UP if absf(z.y) < 0.95 else Vector3.FORWARD
 	var x := ref.cross(z).normalized()
-	global_basis = Basis(x, z.cross(x), z)
+	var bs := Basis(x, z.cross(x), z)
+	# 移动时顺着速度仰一点、偏一点（轮子是被拖着走的）
+	var fwd := _flat()
+	var pitch := clampf(_vel.dot(fwd) * 0.045, -0.45, 0.45)
+	var yaw := clampf(-_vel.dot(_right()) * 0.035, -0.35, 0.35)
+	bs = bs.rotated(_right(), -pitch).rotated(Vector3.UP, yaw)
+	global_basis = bs
 	_show = lerpf(_show, show_to, 1.0 - exp(-(8.0 if show_to > _show else 20.0) * dt))      # 收得快、出来得缓
 	var s := (1.0 + 0.3 * _flare + 0.12 * _kick) * realm_k * (0.6 + 0.4 * _show)
 	if _wheel != null:
@@ -233,8 +262,11 @@ func _process(dt: float) -> void:
 		_wheel.rotation = Vector3(0.0, 0.0, -(_spin + _t * SPIN_IDLE))
 		if _ap != null:
 			_ap.speed_scale = 1.0 + 2.5 * _flare + (2.0 if _rc_t > 0.0 else 0.0)
-		_ov.set_shader_parameter("tint", glow)
-		_ov.set_shader_parameter("rim", (0.25 + 0.85 * clampf(_lit / 8.0, 0.0, 1.0)) * (1.0 - 0.6 * _shake) + 1.8 * _flare)
+		_ov.set_shader_parameter("state_col", _col.lerp(Color(1.0, 0.82, 0.42), 0.55 + 0.2 * sin(_t * 6.0)) if _art else _col)
+		_ov.set_shader_parameter("lit", clampf(_lit / 8.0, 0.0, 1.0))
+		_ov.set_shader_parameter("flare", _flare)
+		_ov.set_shader_parameter("grey", _shake)
+		_ov.set_shader_parameter("boost", 1.0 + (0.5 if _art else 0.0) + (0.4 if _rc_t > 0.0 else 0.0))
 	else:
 		_mat.set_shader_parameter("spin", _spin + _t * 0.25)
 		_mat.set_shader_parameter("spin_in", -_spin * 2.0 - _t * 1.1)
