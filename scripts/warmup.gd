@@ -694,13 +694,13 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 			rng.seed = 7
 			for t in 5:
 				var q := at + right * (float(t) - 2.0) * 1.2 - up * 1.5 + fwd * 12.0
-				raid._drop_item(q, RaidData.make_gear(t, rng) if t % 3 == 0 else (RaidData.make_pill(t) if t % 3 == 1 else RaidData.make_mat(t)), 999.0)
+				raid._drop_item(q, RaidData.make_gear(t, rng) if t % 3 == 0 else (RaidData.make_herb(t) if t % 3 == 1 else RaidData.make_mat(t)), 999.0)
 			# 2026-11-27 上古传承：地上的传承材料 / 碎片是图标公告板 + 光晕（两个新着色器，raid_pickup._build_inh）
 			var inh_d: GDScript = load("res://scripts/inherit/inherit_defs.gd")
 			raid._drop_item(at + right * 3.0 - up * 1.5 + fwd * 10.0, inh_d.call("mat_item", "lingjing", 1), 999.0)
 			raid._drop_item(at - right * 3.0 - up * 1.5 + fwd * 10.0, inh_d.call("shard_item", 3, 1), 999.0)
-			raid._drop_chest(at + right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_pill(1)], "精英的遗物", "", false)      # 只摆箱子（2026-11-30 起本机箱子默认当场炸开）
-			raid._drop_chest(at - right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_pill(1)], "预热 的储物袋", "", false)
+			raid._drop_chest(at + right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_herb(1)], "精英的遗物", "", false)      # 只摆箱子（2026-11-30 起本机箱子默认当场炸开）
+			raid._drop_chest(at - right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_herb(1)], "预热 的储物袋", "", false)
 			# 摆出来只为画一遍：定住、不让捡
 			for j in range(n_pick, raid._pickups.size()):
 				raid._pickups[j].grace = 999.0

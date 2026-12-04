@@ -42,6 +42,7 @@ const Fx := preload("res://scripts/inherit/reveal_fx.gd")
 const Jackpot := preload("res://scripts/inherit/jackpot_fx.gd")
 const Stage := preload("res://scripts/inherit/draw_stage.gd")
 const Fest := preload("res://scripts/fest_kit.gd")
+const LoadVeil := preload("res://scripts/load_veil.gd")
 
 const KEYS := ["shougu", "lingjing", "guhun"]
 const MAT_COL := {"shougu": Color(1.0, 0.86, 0.6), "lingjing": Color(0.42, 0.95, 1.0), "guhun": Color(0.8, 0.52, 1.0)}
@@ -126,7 +127,7 @@ var _res: Control
 var _tap: Control                  # 结果页：点卡 / 拖卡
 var _catch: Control
 var _pop: Control
-var _loading: Label                # 星界还没搭完时正中那行「引星入界」
+var _loading: Control              # 星界还没搭完时盖着的载入页（load_veil.gd）
 
 
 func _ready() -> void:
@@ -270,25 +271,22 @@ func layout(us: Vector2) -> void:
 func enter() -> void:
 	_state = "idle"
 	Store.mark_seen()          # 看过启灵页了：红点等下次又攒了材料再亮
-	_show_ui(true, true)
 	_scene.modulate.a = 0.0
 	if _scene.built:
+		_show_ui(true, true)
 		MetaKit.tween(_scene).tween_property(_scene, "modulate:a", 1.0, 0.35)
 	else:
-		# 星界还在一步步搭（网页 / 手机上第一次进来要现编几个着色器）：正中写一行进度，搭完了整片淡进来
-		_loading = UI.outlined(UI.label("引星入界", 30, Color(0.86, 0.9, 1.0), true), 6)
-		_loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_loading.size = Vector2(_us.x, 44)
-		_loading.position = Vector2(0, _us.y * 0.42)
-		_root.add_child(_loading)
-		_root.move_child(_loading, _scene.get_index() + 1)
+		# 星界还在一步步搭（网页 / 手机上第一次进来要现编几个着色器、读主角模型）：整屏盖一张载入页（2026-12-03 用户：「跟图鉴界面一样，有一个loading的界面，避免卡顿」，
+		# scripts/load_veil.gd：星空 + 题名 + 进度线），按钮先不出；搭完了载入页淡出，星界淡进来、按钮从底下升上来
+		_ui.visible = false
+		_ui_on = false
+		_loading = LoadVeil.make(self, "启 灵", "引 星 入 界")
 		_scene.built_done.connect(func() -> void:
 			if is_instance_valid(_loading):
-				var lb := _loading
-				_loading = null
-				var tw := MetaKit.tween(lb)
-				tw.tween_property(lb, "modulate:a", 0.0, 0.25)
-				tw.tween_callback(lb.queue_free)
+				_loading.call("finish")
+				_loading.connect("gone", func() -> void:
+					if _state == "idle":
+						_show_ui(true, true))
 			if is_instance_valid(_scene):
 				_scene.layout_stage(_us, _cr)
 				MetaKit.tween(_scene).tween_property(_scene, "modulate:a", 1.0, 0.45), CONNECT_ONE_SHOT)
@@ -433,7 +431,7 @@ func _process(dt: float) -> void:
 		var s := 1.0 + (0.03 * maxf(sin(_t * 3.6), 0.0) if not bool(_btn10.get_meta("off", false)) else 0.0)
 		_btn10.scale = Vector2(s, s)
 	if is_instance_valid(_loading):
-		_loading.text = "引星入界" + "·".repeat(1 + int(_scene.build_step)) if int(_scene.build_step) < Stage.BUILD_STEPS else "引星入界"
+		_loading.set("progress", float(_scene.build_step) / float(Stage.BUILD_STEPS + 1))
 	# 舞台：快进 = 三倍速
 	_scene.speed = _slow * (3.0 if (_state == "busy" and (_rv.hurry or _rv.ff)) else 1.0)
 	if _state == "busy":

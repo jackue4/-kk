@@ -91,8 +91,6 @@ func _look() -> Array:
 			return ["pouch", 1.4]
 		return ["chest", 1.5 if title == "精英的遗物" or title.ends_with("搜得") else 2.2]
 	match str(item.get("kind", "")):
-		"pill":
-			return ["pearl", 0.7]
 		"key":
 			return ["pearl", 0.95]      # 破境丹：大一圈的丹丸
 		"mat":

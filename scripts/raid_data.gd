@@ -367,19 +367,13 @@ static func make_gear(tier: int, rng: RandomNumberGenerator) -> Dictionary:
 	return _items().rand_gear(tier, rng)
 
 
-## grade：修为丹品质 0 下品 … 3 极品（2026-11-20 数值框架，加在末尾带默认值）
-## 2026-11-23：丹改成按境界（raid_items.gd 的 rpill）；这里还收品阶（展示 / 预热用），按 Items.TIER_REALM 换成境界，不报警告
-static func make_pill(tier: int, grade := 0) -> Dictionary:
-	return _items().tier_pill(tier, grade)
-
-
-## 按境界造一颗本境丹（2026-11-23）
-static func make_rpill(realm: int, grade := 0) -> Dictionary:
-	return _items().rpill(realm, grade)
-
-
 static func make_mat(region: int) -> Dictionary:
 	return _items().mat(region)
+
+
+## 一株灵草（2026-12-04：自检 / 预热原来摆修为丹的地方改摆灵草）
+static func make_herb(region: int) -> Dictionary:
+	return _items().herb(region)
 
 
 ## 抽一个品阶：单件权重 × 该品阶的件数（合订本「基础掉落表」的算法），luck = 区域序号 + 箱子加成，每点把每高一阶的权重再乘 1.6
@@ -400,11 +394,10 @@ static func roll_tier(level: int, rng: RandomNumberGenerator, bonus := 0.0) -> i
 	return 0
 
 
-## 一次掉落：n 件，丹药 / 法宝 / 灵材 / 灵草 / 符箓 / 偶尔破境丹（raid_items.gd 的 roll）
-## 2026-11-20 数值框架：depth = 掉落处在区域里的深度（Prog.depth_at，0 边缘 → 1 巢穴一带），越深品阶、丹的品质越好
-## 2026-11-23：pill_realm = 掉出来的修为丹是哪个境界的（掉落的怪自己的档）；-1 = 按掉落处（Prog.pill_realm_at）
-static func roll_loot(level: int, n: int, rng: RandomNumberGenerator, bonus := 0.0, depth := 0.0, pill_realm := -1) -> Array:
-	return _items().roll(level, n, rng, bonus, depth, pill_realm)
+## 一次掉落：n 件，法宝 / 灵材 / 灵草 / 符箓 / 偶尔破境丹（raid_items.gd 的 roll；2026-12-04 起不掉修为丹 / 回春丹）
+## 2026-11-20 数值框架：depth = 掉落处在区域里的深度（Prog.depth_at，0 边缘 → 1 巢穴一带），越深品阶越好
+static func roll_loot(level: int, n: int, rng: RandomNumberGenerator, bonus := 0.0, depth := 0.0) -> Array:
+	return _items().roll(level, n, rng, bonus, depth)
 
 
 ## 往 SurfaceTool 里加一个顶点色方块（点缀物、小怪的合并网格都用它）

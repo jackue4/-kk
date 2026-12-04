@@ -1,10 +1,10 @@
 extends RefCounted
-## 灵田种植（2026-11-23）：灵植表、数值、产出、丹方。纯数据 + 纯函数；灵田的场景 / 存档 / 界面在 farm_plots.gd。
+## 灵田种植（2026-11-23）：灵植表、数值、产出。纯数据 + 纯函数；灵田的场景 / 存档 / 界面在 farm_plots.gd。
 ## 和游戏玩法怎么接：
 ##   · 五味灵草（百年灵参 / 赤阳芝 / 血灵花 / 天山雪莲 / 幽冥彼岸花）种出来就是搜打撤里掉的那几样灵草（raid_items.gd 的 herb()），
-##     进仓库 → 洞府丹房炼对应品阶的下品修为丹（灵参还能炼回春丹）→ 服丹涨修为；或者在仓库直接卖灵石
-##   · 四种灵果（七彩灵莓 / 玉髓灵藕 / 炎阳灵瓜 / 冰魄灵果）是灵田独有的「辅药」：丹房里「灵草 + 对应灵果 + 灵石」炼出中品修为丹（药力是下品的两倍）
-##   · 灵种按品阶分境界：高品阶的灵草要到对应境界才种得了（和修为丹的品阶、各区域的境界档对齐）；灵种拿灵石在田边直接买
+##     进仓库 → 坊市卖灵石（2026-12-04 起没有修为丹了，丹房不再炼丹；用户：灵田产出「只卖灵石」）
+##   · 四种灵果（七彩灵莓 / 玉髓灵藕 / 炎阳灵瓜 / 冰魄灵果）是灵田独有的，同样卖灵石（原来是中品修为丹的辅药，2026-12-04 丹方删了）
+##   · 灵种按品阶分境界：高品阶的灵草要到对应境界才种得了（和各区域的境界档对齐）；灵种拿灵石在田边直接买
 ##   · 生长按真实时间算，下线也照样长；品阶越高长得越久（几分钟到八小时）；灵田块数随境界开垦（一块灵田 4×4 = 16 格，一格种一株）
 ## 数值是第一版，要并进数值框架（_tasks/numbers_sim/life_sim.gd）里一起校准；这里的数都集中在 PLANTS / FIELD_REALM 几张表里。
 ## 故意不写 class_name：用 preload 引用。
@@ -38,11 +38,6 @@ const PLANTS := [
 	 "stages": [["plants/icefruit_s0", 1.0], ["plants/icefruit_s1", 1.0], ["plants/icefruit_s2", 1.0], ["plants/icefruit_s3", 1.0]], "ripe": ["plants/icefruit_ripe", 1.0]},
 ]
 
-## 各品阶修为丹的辅药（中品丹方用）：凡品、灵器两档都用七彩灵莓。下标 = 灵草的品阶（= 产地区域 0..4，Items.HERBS 同序）
-const FRUIT_OF := ["七彩灵莓", "七彩灵莓", "玉髓灵藕", "炎阳灵瓜", "冰魄灵果"]
-## 中品修为丹另收的灵石（2026-11-23 起不用了：改成按丹的境界，= 丹房下品价 Items.craft_cost × MID_COST_K）
-const MID_COST := [40, 120, 320, 800, 1800]
-const MID_COST_K := 2
 ## 一块灵田几行几列（2026-11-23 用户：「一块田地可以种 4*4 块植物」）
 const GRID := 4
 ## 六块灵田各自要到的境界才开垦（炼气 1 块 16 格，筑基 2 块，结丹 3，元婴 4，化神 6 块 96 格）。原来是十二块单格的地（PLOT_REALM）
@@ -99,43 +94,13 @@ static func out_name(p: Dictionary) -> String:
 	return str(Items.HERBS[int(p["tier"])]) if str(p["out"]) == "herb" else str(p["out"])
 
 
-## 第 t 味灵草（产地区域 t）现在炼出来的是哪个境界的修为丹（2026-11-23：和丹房同一张表 Prog.herb_pill_realm，按存档境界现算）
-static func herb_realm(t: int, realm := -1) -> int:
-	return Prog.herb_pill_realm(t, realm if realm >= 0 else Items.profile_realm())
-
-
 ## 这株种出来以后拿去干什么（选种界面上的一行说明）
-## 2026-11-23：丹名按境界（第 t 味灵草炼的是 herb_realm(t) 那个境界的本境丹），不再拿 Items.PILLS 的下标对灵草的品阶
+## 2026-12-04：没有修为丹了，灵草灵果都只卖灵石
 static func use_line(p: Dictionary) -> String:
 	var t := clampi(int(p["tier"]), 0, Items.HERBS.size() - 1)
-	var pr := Items.profile_realm()
 	if str(p["out"]) == "herb":
-		var s := "丹房炼%s" % Items.PILL_NAMES[herb_realm(t, pr)]
-		if t == 0:
-			s += "、回春丹"
-		return s + "；可卖 %d 灵石" % int(Items.herb(t)["value"])
-	var names: Array[String] = []
-	for i in FRUIT_OF.size():
-		if FRUIT_OF[i] == str(p["out"]):
-			var nm := Items.PILL_NAMES[herb_realm(i, pr)]
-			if not names.has(nm):
-				names.append(nm)
-	return "丹房辅药：配灵草炼中品%s（药力翻倍）；可卖 %d 灵石" % ["、".join(names), int(fruit(str(p["out"]))["value"])]
-
-
-## 丹房里多出来的丹方（raid_items.gd 的 recipes() 末尾接上）：灵草 + 灵果 + 灵石 → 中品修为丹
-## 2026-11-23：固定五味灵草各一条（不再按 Items.PILLS 的行数循环：它是 8 行，灵草 / 灵果只有 5 种）；
-##   出的丹的境界 = herb_realm(t)（和丹房一样按存档境界现算），炼制费按丹的境界（丹房下品价 × MID_COST_K）
-static func recipes() -> Array:
-	var out: Array = []
-	var pr := Items.profile_realm()
-	for t in FRUIT_OF.size():
-		var r := herb_realm(t, pr)
-		var need := {}
-		need[str(Items.HERBS[t])] = 1
-		need[str(FRUIT_OF[t])] = 1
-		out.append({"out": Items.rpill(r, 1), "need": need, "cost": Items.craft_cost(r) * MID_COST_K})
-	return out
+		return "坊市可卖 %d 灵石" % int(Items.herb(t)["value"])
+	return "灵田独有的灵果；坊市可卖 %d 灵石" % int(fruit(str(p["out"]))["value"])
 
 
 ## 时长写成「5 分」「1 时 30 分」「8 时」

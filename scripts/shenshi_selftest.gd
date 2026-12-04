@@ -108,7 +108,7 @@ static func run(m: Node) -> void:
 		rival.set("ai_enabled", false)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
-	rd._drop_chest(place.call(22.0, 9.0), [Data.make_pill(2), Data.make_gear(2, rng)], "测试修士 的储物袋")
+	rd._drop_chest(place.call(22.0, 9.0), [Data.make_herb(2), Data.make_gear(2, rng)], "测试修士 的储物袋")
 	rd._drop_item(place.call(40.0, -3.0), Data.make_gear(3, rng), 999.0)
 	rd._drop_item(place.call(-18.0, -10.0), Data.make_gear(4, rng), 999.0)      # 身后（镜头外）
 	await m._wait(1.0)

@@ -160,6 +160,15 @@ func _ready() -> void:
 	if args.has("--hub-shot"):
 		cam.capture_mouse = false
 	add_child(cam)
+	# 2026-12-04 用户：「镜头模糊的问题，不止是大厅，全局都是这样，你统一改造一下，我只需要场景外面的地方是背景虚化的即可」——
+	# 镜头自带的远景虚化（景深）整个不要了：它按离镜头多远糊、天空算无限远，飘在天上的半透明东西（题字、门、技能特效）跟着天空一起糊。
+	# 各关卡改景深的代码都先判 attributes != null，置空后它们全都不起作用。场景外的远景改由 back_blur.gd 按世界坐标虚化（只电脑上）
+	cam.cam.attributes = null
+	if not _mobile and RenderingServer.get_current_rendering_method() != "gl_compatibility" and not args.has("--no-back-blur"):
+		var bb: MeshInstance3D = (load("res://scripts/back_blur.gd") as GDScript).new()
+		bb.name = "BackBlur"
+		bb.set("main", self)
+		cam.cam.add_child(bb)
 
 	player = Player.new()
 	player.cam = cam
@@ -324,6 +333,8 @@ func _ready() -> void:
 	# 走新两关跑修仙玩法的自检 xiu_map_selftest.gd；搜打撤那几个（ex_selftest / ex_lobby_selftest / ex_boss_selftest）留在 extraction-pvp 分支
 	for probe: Array in [["--level-test", "res://scripts/xiu_map_selftest.gd"], ["--level-shot", "res://scripts/ex/ex_level_shot.gd"],
 			["--loot-test", "res://scripts/loot_fx_selftest.gd"],      # 2026-11-30 开箱爆出 / 拾取光圈 / 顶部获得提示
+			["--xp-pop-test", "res://scripts/xp_pop_selftest.gd"],      # 2026-12-04 杀怪修为飘字（2D 卡通、飞进身体）+ 左上角修为条
+			["--result-test", "res://scripts/raid_result_selftest.gd"],      # 2026-12-04 撤离成功的卡通结算页
 			["--hero-test", "res://scripts/hero_selftest.gd"], ["--tsb-show", "res://scripts/tsb_show.gd"],
 			["--fj-show", "res://scripts/fajue/fj_show.gd"],      # 2026-12-01 法诀走查（试剑台里把各条修饰挨个放一遍、连拍）
 			["--fj-loot", "res://scripts/fajue/fj_loot_test.gd"],      # 2026-12-01 法诀的功法作为大世界掉落（掉 / 捡 / 身死 / 撤离 / 法诀页）
@@ -1081,6 +1092,155 @@ func enter_brawl() -> bool:
 	return true
 
 
+# ---------- 万仙斗法场：后台建好、一帧换场（2026-12-03 第三轮） ----------
+# 用户：「进入斗法场的时候好卡，避免卡顿，可以不要用传送加载那套机制」。入口是主城南口正前方的宇宙之门（scripts/brawl/brawl_entry.gd），
+# 出口是斗法场天上的透视天窗（brawl_exit.gd）。斗法场在主角逛主城时由这里后台建好（brawl_level 的 dormant 状态：藏着、停着、不进物理 / 组），
+# 进门 = brawl_swap_in（一帧亮出来），飞进天窗 = brawl_swap_out（一帧藏回去、主角按门对门的变换搬回主城）。建好的那一份一直留着，下次进来接着打。
+
+const BRAWL_SCRIPT := "res://scripts/brawl/brawl_level.gd"
+const BRAWL_CLIPS := "res://scripts/brawl/brawl_clips.res"
+var brawl_cache: Node3D = null
+var _brawl_req := false
+
+
+## 能不能开始后台建：正式游玩 / 斗法场自检才建（别的自检 / 演示不多占这份开销）；脚本和片段库先在后台线程读进来
+func brawl_prebuild_ok() -> bool:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--") and not (a in ["--touch", "--warm", "--brawl-test", "--mobile"] or a.begins_with("--bt-")):
+			return false
+	if not _brawl_req:
+		_brawl_req = true
+		ResourceLoader.load_threaded_request(BRAWL_SCRIPT)
+		ResourceLoader.load_threaded_request(BRAWL_CLIPS)
+	for p: String in [BRAWL_SCRIPT, BRAWL_CLIPS]:
+		var st := ResourceLoader.load_threaded_get_status(p)
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return false
+	return true
+
+
+## 后台建斗法场：每帧只花一点点（主城里逛着感觉不到），建完一直藏着等进门
+func brawl_prebuild() -> void:
+	if brawl_cache != null or hub == null:
+		return
+	var scr: GDScript = null
+	if _brawl_req and ResourceLoader.load_threaded_get_status(BRAWL_SCRIPT) == ResourceLoader.THREAD_LOAD_LOADED:
+		scr = ResourceLoader.load_threaded_get(BRAWL_SCRIPT) as GDScript
+	if scr == null:
+		scr = load(BRAWL_SCRIPT) as GDScript
+	if _brawl_req and ResourceLoader.load_threaded_get_status(BRAWL_CLIPS) == ResourceLoader.THREAD_LOAD_LOADED:
+		ResourceLoader.load_threaded_get(BRAWL_CLIPS)      # 收进缓存（director 再 load 就是现成的）
+	var tb := Time.get_ticks_usec()
+	var lv: Node3D = scr.new()
+	lv.name = "Brawl"
+	lv.set("player", player)
+	lv.set("cam", cam)
+	lv.set("font", font)
+	lv.set("mobile", _mobile)
+	lv.set("net", net)
+	lv.set("hub", hub)
+	lv.exit_requested.connect(_return_to_hall)
+	lv.connect("exit_through", brawl_swap_out)
+	add_child(lv)
+	brawl_cache = lv
+	print("[brawl] 开始后台建场（建空场 %.1f ms）" % (float(Time.get_ticks_usec() - tb) / 1000.0))
+	lv.call("build", 4000 if OS.has_feature("web") else 2500)
+
+
+## 进门了还没建完：放开预算赶工（画面这时盖着光幕）
+func brawl_rush() -> void:
+	if brawl_cache == null:
+		brawl_prebuild()
+	if brawl_cache != null and not bool(brawl_cache.get("built")):
+		brawl_cache.set("rush", true)
+		brawl_cache.set("hold", false)
+		brawl_cache.call("set_budget", 30000 if OS.has_feature("web") else 16000)
+
+
+## 进门（brawl_entry 光幕亮满时调）：等建完（一般早就建完了）→ 一帧换场 → 头几帧在光幕后面预热。返回 false = 这会儿进不去
+func brawl_swap_in(veil_text: Label = null) -> bool:
+	if _switching or level != null or hub == null:
+		return false
+	_switching = true
+	var t0 := Time.get_ticks_msec()
+	brawl_rush()
+	var lv := brawl_cache
+	while not bool(lv.get("built")):
+		if veil_text != null:
+			var dr: Node = lv.get("director")
+			var n := (dr.get("fighters") as Array).size() if dr != null else 0
+			veil_text.text = "万仙斗法场 · 群修汇聚 %d / %d" % [n, 30 if _mobile else 36]
+		await get_tree().process_frame
+	var waited := Time.get_ticks_msec() - t0
+	var t_net := Time.get_ticks_msec()
+	if net.active:
+		if net.is_host:
+			await net.close_room()
+		else:
+			net.leave()
+	swords.dismiss_all()
+	player.force_ground()
+	hub.call("set_active", false)
+	hud.lobby = false
+	hud.set_compact(true)
+	if touch != null:
+		touch.compact = true
+	level = lv
+	_level_id = "brawl"
+	_gate_from = -2
+	var t_act := Time.get_ticks_msec()
+	lv.call("activate")
+	print("[brawl] 进场：网络 %d ms · 切主城 %d ms · activate %d ms" % [t_act - t_net, 0, Time.get_ticks_msec() - t_act])
+	player.global_position = lv.call("spawn_point") + Vector3(0.0, float(lv.call("sky_arrive_h")), 0.0)
+	player.velocity = Vector3.ZERO
+	var yaw := float(lv.call("spawn_yaw"))
+	player.face_now(yaw)
+	cam.snap(yaw, CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
+	var j := _space_jump()
+	if j != null:
+		j.call("_silent_air")      # 落在半空（乱战的高度），不放起飞特效
+	# 网页 / 手机第一次进场要在光幕底下预热特效材质（约 2 秒，见 brawl_level.warm_frames）：给一行字，主角先别动
+	if veil_text != null and not bool(lv.get("_warmed")) and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		veil_text.text = "万仙斗法场 · 凝神入场"
+	lv.set("veil_text", veil_text)
+	await lv.call("warm_frames")
+	player.process_mode = Node.PROCESS_MODE_INHERIT
+	print("[brawl] 进场：等建场 %d ms，换场 + 预热 %d ms" % [waited, Time.get_ticks_msec() - t0 - waited])
+	_switching = false
+	return true
+
+
+## 飞进天窗（brawl_level.exit_through）：斗法场藏回去、主城亮出来，主角 / 镜头按门对门的变换整体搬过去（窗里画的就是这边，接得上）
+func brawl_swap_out(xf: Transform3D, dy: float) -> void:
+	if _switching or level == null or level != brawl_cache:
+		return
+	var lv := brawl_cache
+	level = null
+	_level_id = ""
+	lv.call("deactivate")
+	swords.dismiss_all()
+	if player.dead:
+		player.revive()
+	hub.call("set_active", true)
+	hud.lobby = true
+	hud.set_compact(true)
+	if touch != null:
+		touch.compact = true
+	player.global_position = xf * player.global_position
+	player.velocity = xf.basis * player.velocity
+	player.face_now(float(player.get("_facing")) + dy)
+	cam.snap(cam.yaw + dy, cam.pitch, cam.zoom)
+	var v: Variant = hub.get("_veil")
+	if v is ColorRect:
+		(v as ColorRect).color.a = 0.42
+		(v as ColorRect).create_tween().tween_property(v, "color:a", 0.0, 0.55).set_ease(Tween.EASE_OUT)
+	Sfx.play("ascend", -14.0, 1.25)
+	hub.call("say", "回到主城", 1.4)
+	var e: Node = (hub.get("_root") as Node3D).get_node_or_null("BrawlEntry")
+	if e != null:
+		e.call("on_return")
+
+
 const SKY_ARRIVE_H := 170.0    # 到了：放在出生点上空这么高（闪白后从高处看见地貌）
 
 func _space_jump() -> Node:
@@ -1188,7 +1348,10 @@ func _return_to_hall() -> void:
 		player.revive()      # 陨落着回来的：回到大厅就复活
 	swords.dismiss_all()
 	player.process_mode = Node.PROCESS_MODE_DISABLED
-	level.queue_free()
+	if level == brawl_cache and brawl_cache != null:
+		level.call("deactivate")      # 2026-12-03 第三轮：斗法场不拆，藏回去（下次进来接着打）
+	else:
+		level.queue_free()
 	level = null
 	# 2026-11-20 七点之二：房主自己这局结束了，房里还有人就不散房（回主城照样当服务器，再入境回到这间房）；没人了才关
 	var kept := false
@@ -1204,8 +1367,8 @@ func _return_to_hall() -> void:
 	_level_id = ""
 	if hub != null:
 		_apply_combat_mode("hub")
-		# -2 = 从万仙斗法场回来：落在青龙擂外的黑洞前、面朝擂台（西）
-		_place_in_hub(hub.call("return_point", _gate_from), PI * 0.5 if _gate_from == -2 else (0.0 if _gate_from < 0 else PI))
+		# -2 = 从万仙斗法场回来（2026-12-03 第三轮起正常是飞进天窗、不走这里）：落在南口那扇宇宙之门前、面朝门（北）
+		_place_in_hub(hub.call("return_point", _gate_from), 0.0 if _gate_from < 0 else PI)
 	else:
 		_set_hall_active(true)
 		var out := hall_portal.front(8.0) if hall_portal != null else Vector3.ZERO
@@ -6347,7 +6510,7 @@ func _run_raid_zoo(rd: Variant) -> void:
 	for t in 5:
 		var x := (float(t) - 2.0) * 1.6
 		for row in 3:
-			var it: Dictionary = RaidData.make_gear(t, rng) if row == 0 else (RaidData.make_pill(t) if row == 1 else RaidData.make_mat(t))
+			var it: Dictionary = RaidData.make_gear(t, rng) if row == 0 else (RaidData.make_herb(t) if row == 1 else RaidData.make_mat(t))
 			var q := o + Vector3(x, 0.0, -4.0 - 1.6 * float(row))
 			q.y = level.ground(q.x, q.z)
 			rd._drop_item(q, it, 999.0)
@@ -6355,7 +6518,7 @@ func _run_raid_zoo(rd: Variant) -> void:
 	for c: Array in chests:
 		var q := o + Vector3(float(c[2]), 0.0, -10.5)
 		q.y = level.ground(q.x, q.z)
-		rd._drop_chest(q, [RaidData.make_gear(int(c[1]), rng), RaidData.make_pill(1)], str(c[0]))
+		rd._drop_chest(q, [RaidData.make_gear(int(c[1]), rng), RaidData.make_herb(1)], str(c[0]))
 	cam.snap(0.0, -0.32, 6.5)
 	await _wait(1.0)
 	await _shot(RAID + "89_drops")
@@ -6917,19 +7080,11 @@ func _run_raid_demo() -> void:
 			await _wait(0.4)
 	print("[raid] 开箱后：背包 %d 件 价值 %d" % [rd.bag.size(), rd.bag_value()])
 
-	# 7. 背包：打开、服一颗丹药
+	# 7. 背包：打开看一眼（2026-12-04 起没有修为丹了，不再服丹）
 	rd.hud.toggle_bag()
 	await _wait(0.4)
 	await _shot(RAID + "40_bag")
-	var ex0: float = rd.exp_ratio()
-	var l0: int = rd.lv
-	for i in rd.bag.size():
-		if rd.bag[i]["kind"] == "pill" and rd._edible(rd.bag[i]):      # 2026-11-23：修为丹锁境界，挑能服的
-			rd.use_item(i)
-			break
-	await _wait(0.3)
-	print("[raid] 服丹：Lv.%d %d%% -> Lv.%d %d%%（%s期）背包 %d 件" % [l0, int(ex0 * 100.0), rd.lv, int(rd.exp_ratio() * 100.0),
-			player.realm["name"], rd.bag.size()])
+	print("[raid] 背包：Lv.%d %d%%（%s期）背包 %d 件" % [rd.lv, int(rd.exp_ratio() * 100.0), player.realm["name"], rd.bag.size()])
 	rd.hud.toggle_bag()
 
 	# 8. 撤离：先看一座废阵，再去亮着的那座读条

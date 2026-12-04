@@ -1,0 +1,11 @@
+2026-12-04  gh-pages 35180b1 -> ffe1933  丹药改版（修为丹 / 回春丹 / 打坐删了，杀怪当场涨修为）
+用户：「我不要做吃丹这种玩法了……唯一可以保留的丹药，就是突破用的，经验丹不存在了」「打坐挂机也不要了，离线挂机可以保留」
+改动（源码没提交）：progression（KILL_BASE 9.07 -> 18、离线 offline_rate、删丹 / 丹毒 / 打坐）、raid_items / raid_data / raid_search（掉落和坊市没有丹）、
+  raid_manager（add_insight 当场进修为、15 秒节流存档）、raid_profile（VER 4、_purge_pills 老存档丹折灵石）、hall_pills（只剩瓶颈渡劫条）、
+  hub_hall（修炼场不打坐；含大世界乱斗会话的农场 scene_bounds 一段，对方同意一起上）、farm_data（丹方删了、灵草灵果只卖灵石）、
+  meta_shop / meta_prep / abode_ui / raid_pickup / raid_hud / insight_fx / hud / unlocks（文字和入口）、main / warmup / 自检若干。
+做法：底 = 线上 35180b1（C:/Users/chenyahan/xian_web_killxp/live_35180b1.pck，和 gh-pages 逐字节相同）；
+  迷你工程「改前」24 个 .gdc 和线上逐项 md5 相同（main.gd 照线上去掉 --fj-chip / --fj-wpage 两行）；pck_overlay_del.py 换 24 项 + 删 14 项 icon_pill + uid_cache。
+  pck 54,076,360 -> 53,901,504。
+验证：原生 --raid-econ / --farm-plant / --break-test / --loot-test / --pace-insight 通过；life_sim 普通 16.0 / 休闲 16.2 / 肝帝 13.6 小时；
+  本地网页包无界面 Edge：--hub-shot --touch、--loot-test --touch 全过，0 个 SCRIPT ERROR。

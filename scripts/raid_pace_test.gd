@@ -232,7 +232,7 @@ static func _insight(main: Node, rd: Variant, player: Player, tree: SceneTree) -
 		_quiet(rd)
 		peak = maxi(peak, int(fx.pending()))
 		var hud: Variant = rd.hud
-		if hud._ins_chip != null and bool(hud._ins_chip.visible) and float(hud._ins_chip.modulate.a) > 0.5 and str(hud._ins_chip.text).begins_with("心得 +"):
+		if hud._ins_chip != null and bool(hud._ins_chip.visible) and float(hud._ins_chip.modulate.a) > 0.5 and str(hud._ins_chip.text).begins_with("修为 +"):
 			chip_seen = true
 		var dsp: float = hud._ins_disp
 		if dsp > last_disp + 0.001 and last_disp >= 0.0:
@@ -259,7 +259,7 @@ static func _insight(main: Node, rd: Variant, player: Player, tree: SceneTree) -
 		fails.append("信息牌没滚 / 没冒 +N（%d 帧，%s）" % [disp_steps, str(chip_seen)])
 	if int(fx.timeouts) - to0 > 0:
 		fails.append("站着杀也有光点超时")
-	if first < 0.15 or done < 0.0 or done > 1.6:
+	if first < 0.15 or done < 0.0 or done > 2.3:      # 2026-12-04：信息牌在 2D 飘字飞进身体时才涨（约 1.9 秒），原来是光点一到就涨（1.6 秒内）
 		fails.append("追平时间 %.2f / %.2f" % [first, done])
 	if nf < 1 or nf >= 5:
 		fails.append("飘字行数 %d" % nf)
@@ -270,7 +270,7 @@ static func _insight(main: Node, rd: Variant, player: Player, tree: SceneTree) -
 	l0 = int(fx.launched)
 	ins0 = rd.insight
 	_kill(el, player)
-	await _quiet_wait(main, rd, 1.8)
+	await _quiet_wait(main, rd, 2.3)      # 2026-12-04：信息牌在 2D 飘字飞进身体时才涨（光点到 + 悬停 0.85 + 吸入 0.42，约 1.9 秒）
 	_quiet(rd)
 	nl = int(fx.launched) - l0
 	print("[insight] 精英：光点 %d 颗（应为 3，金色），心得 +%s，信息牌追平=%s" % [nl, Prog.short_num(float(rd.insight) - ins0), str(absf(float(rd.insight_shown) - float(rd.insight)) < 0.01)])
@@ -350,7 +350,7 @@ static func _insight(main: Node, rd: Variant, player: Player, tree: SceneTree) -
 	for rn in 8:
 		await _quiet_wait(main, rd, 0.3)
 		var wait_t := 0.0
-		while (int(fx.pending()) > 0 or not (fx._floats as Array).is_empty()) and wait_t < 3.0:      # 上一轮的光点 / 飘字都收完再量
+		while int(fx.pending()) > 0 and wait_t < 3.0:      # 上一轮的光点 / 飘字都收完再量（2026-12-04 pending 里含 2D 飘字）
 			await tree.process_frame
 			wait_t += main.get_process_delta_time()
 			_quiet(rd)
@@ -1250,7 +1250,9 @@ static func _one(main: Node, rd: Variant, player: Player, level: Variant, tree: 
 	Engine.time_scale = speed
 	var t0: float = rd.run_t
 	var seen := {}
-	var tally := {"n": 0, "pill_n": 0, "pill_ok": 0, "pill_exp": 0.0, "pill_ok_exp": 0.0, "heal": 0, "key": 0, "frag": 0, "coin": 0.0, "gear": 0, "items": 0}
+	var tally := {"n": 0, "key": 0, "frag": 0, "coin": 0.0, "gear": 0, "items": 0}
+	# 2026-12-04 杀怪当场涨修为：量的时候每帧把存档修为拨回开头（不然量着量着升级了，打怪变快）
+	var cu_fix := Profile.cult(realm)
 	var kinds := {"mob": 0, "elite": 0, "boss": 0, "k_sum": 0.0}
 	var hits := 0
 	var hit_cd := 0.0
@@ -1342,9 +1344,12 @@ static func _one(main: Node, rd: Variant, player: Player, level: Variant, tree: 
 				main.cam.yaw = lerp_angle(float(main.cam.yaw), atan2(-mv.x, -mv.z), 1.0 - exp(-4.0 * dt / maxf(Engine.time_scale, 0.05)))
 		player.global_position = p
 		player.velocity = Vector3.ZERO
-		# 心得：每帧收走（不让本局上限截掉，量的是原始产出）
+		# 杀怪修为：每帧收走（不让本局上限截掉，量的是原始产出）；存档修为拨回开头
 		ins_raw += float(rd.insight)
 		rd.insight = 0.0
+		Profile.data()["lv"] = int(cu_fix[0])
+		Profile.data()["xp"] = float(cu_fix[1])
+		rd._sync_cult()
 		# 新掉的东西
 		for pk: Variant in rd._pickups:
 			if not is_instance_valid(pk) or seen.has(pk.get_instance_id()):
@@ -1354,18 +1359,7 @@ static func _one(main: Node, rd: Variant, player: Player, level: Variant, tree: 
 			for it: Dictionary in list:
 				tally["items"] = int(tally["items"]) + 1
 				var kind := str(it.get("kind", ""))
-				if kind == "pill":
-					if Items.is_xp_pill(it):
-						# 2026-11-23：丹按境界锁，药力一律 Items.pill_exp_now 现算；另记「自己现在能服的」那部分
-						var pe := Items.pill_exp_now(it, realm)
-						tally["pill_n"] = int(tally["pill_n"]) + 1
-						tally["pill_exp"] = float(tally["pill_exp"]) + pe
-						if Prog.pill_use_err(it, realm) == "":
-							tally["pill_ok"] = int(tally["pill_ok"]) + 1
-							tally["pill_ok_exp"] = float(tally["pill_ok_exp"]) + pe
-					else:
-						tally["heal"] = int(tally["heal"]) + 1
-				elif kind == "key":
+				if kind == "key":
 					tally["key"] = int(tally["key"]) + 1
 				elif kind == "frag":
 					tally["frag"] = int(tally["frag"]) + 1
@@ -1376,7 +1370,7 @@ static func _one(main: Node, rd: Variant, player: Player, level: Variant, tree: 
 		var mi := int((float(rd.run_t) - t0) / 60.0)
 		if mi > minute:
 			minute = mi
-			print("[pace] %s 第 %d 分钟：杀 %2d 只（累计 %3d）｜场上平均 %.1f 只、40 米内 %.1f 只｜身边没怪 %2d%%｜心得累计 %.0f（本局上限 %.0f）" % [
+			print("[pace] %s 第 %d 分钟：杀 %2d 只（累计 %3d）｜场上平均 %.1f 只、40 米内 %.1f 只｜身边没怪 %2d%%｜杀怪修为累计 %.0f（本局上限 %.0f）" % [
 					Data.REGIONS[ri]["name"], minute, int(rd.kills) - k_at, int(rd.kills), mob_sum / maxf(float(samples), 1.0),
 					near_sum / maxf(float(samples), 1.0), int(100.0 * idle / maxf(span, 0.01)), ins_raw, float(rd.insight_cap())])
 			k_at = int(rd.kills)
@@ -1389,10 +1383,8 @@ static func _one(main: Node, rd: Variant, player: Player, level: Variant, tree: 
 			"hits_per_kill": snappedf(float(hits) / maxf(float(kills), 1.0), 0.1), "alive": snappedf(mob_sum / maxf(float(samples), 1.0), 0.1),
 			"near": snappedf(near_sum / maxf(float(samples), 1.0), 0.1), "idle": snappedf(idle / maxf(mins * 60.0, 0.01), 0.01),
 			"insight_pm": snappedf(ins_raw / mins, 0.1), "insight_cap": snappedf(float(rd.insight_cap()), 1.0),
-			"pill_pm": snappedf(float(tally["pill_n"]) / mins, 0.01), "pill_exp_pm": snappedf(float(tally["pill_exp"]) / mins, 0.1),
 			"coin_pm": snappedf(float(tally["coin"]) / mins, 0.1), "items_pm": snappedf(float(tally["items"]) / mins, 0.01),
-			"key": tally["key"], "frag": tally["frag"], "heal": tally["heal"], "gear": tally["gear"],
-			"pill_ok_pm": snappedf(float(tally["pill_ok"]) / mins, 0.01), "pill_ok_exp_pm": snappedf(float(tally["pill_ok_exp"]) / mins, 0.1)}
+			"key": tally["key"], "frag": tally["frag"], "gear": tally["gear"]}
 	if by_realm:
 		o["by"] = "realm"
 		o["kill_base"] = Prog.KILL_BASE      # 量的时候的心得基数（life_sim 换算用）
@@ -1401,6 +1393,6 @@ static func _one(main: Node, rd: Variant, player: Player, level: Variant, tree: 
 	print("[pace] %s 小结：%.1f 分钟杀 %d 只（每分钟 %.1f；普通 %d / 精英 %d / 首领 %d），平均 %.1f 下打死一只；场上 %.1f 只、40 米内 %.1f 只、身边没怪 %d%%；" % [
 			Data.REGIONS[ri]["name"], mins, kills, float(kills) / mins, int(kinds["mob"]), int(kinds["elite"]), int(kinds["boss"]), float(o["hits_per_kill"]),
 			float(o["alive"]), float(o["near"]), int(100.0 * float(o["idle"]))] +
-			"每分钟心得 %.0f（本局上限 %.0f）、修为丹 %.2f 颗（%.0f 修为）、其余掉落折 %.0f 灵石；破境丹 %d、残片 %d" % [float(o["insight_pm"]), float(o["insight_cap"]),
-			float(o["pill_pm"]), float(o["pill_exp_pm"]), float(o["coin_pm"]), int(tally["key"]), int(tally["frag"])])
+			"每分钟杀怪修为 %.0f（本局上限 %.0f）、掉落折 %.0f 灵石；破境丹 %d、残片 %d" % [float(o["insight_pm"]), float(o["insight_cap"]),
+			float(o["coin_pm"]), int(tally["key"]), int(tally["frag"])])
 	return o

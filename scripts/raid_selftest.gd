@@ -36,15 +36,21 @@ static func _names(list: Array) -> String:
 	return "、".join(out)
 
 
+## 本局一直回满气血（只给自检用）
+static func _keep_alive(m: Node) -> void:
+	while m.level != null and m.level.raid != null and m.level.raid.running:
+		m.player.melee.hp = m.player.melee.HP_MAX
+		await m.get_tree().process_frame
+
+
 static func run(m: Node) -> void:
 	m.player.set_realm(0, false)
 	print("[econ] 自检存档=%s 开局灵石 %d 境界 %d" % [Profile.test_mode(), Profile.lingshi(), Profile.realm()])
 	# ---------- 1 存档操作 ----------
 	Profile.data()["lingshi"] = 20000
 	var errs: Array = []
-	# 2026-11-20 数值框架：修为丹名字带品质（坊市卖的是下品）；2026-11-23 起丹按境界（Items.rpill），名字按它现取，不写死
-	var pill_nm := str(Items.rpill(0, 0)["name"])
-	for nm: String in ["回春丹", pill_nm, "破界符", "寻宝符", "铁木剑", "青钢盾", "寻灵罗盘", "筑基丹", "温玉佩"]:
+	# 2026-12-04 坊市不卖丹了（修为丹 / 回春丹删了）：买符、法宝、破境丹
+	for nm: String in ["破界符", "寻宝符", "铁木剑", "青钢盾", "寻灵罗盘", "筑基丹", "温玉佩"]:
 		var e := _buy(nm)
 		if e != "":
 			errs.append(nm + ":" + e)
@@ -54,12 +60,12 @@ static func run(m: Node) -> void:
 			errs.append(e2)
 	var e3 := Profile.equip(_find(Profile.stash(), "温玉佩"))
 	print("[econ] 第四件法宝佩戴应被拒：%s" % e3)
-	for nm: String in ["回春丹", "破界符", "寻宝符", "筑基丹"]:
+	for nm: String in ["破界符", "寻宝符", "筑基丹"]:
 		var e4 := Profile.pack(_find(Profile.stash(), nm))
 		if e4 != "":
 			errs.append(e4)
 	print("[econ] 扩储物戒：%s → %d 格" % [Profile.upgrade_ring(), Profile.ring_cap()])
-	Profile.to_ring(_find(Profile.stash(), pill_nm))
+	Profile.to_ring(_find(Profile.stash(), "温玉佩"))
 	# 2026-11-20 数值框架：破境丹改成残片 × Prog.FRAG_N + 灵石合（筑基丹 3 片 + 100 灵石）
 	for i in Prog.FRAG_N:
 		Profile.stash().append(Items.frag(1))
@@ -101,34 +107,31 @@ static func run(m: Node) -> void:
 	await m._wait(0.3)
 	m.level_ui.close()
 	await m._wait(0.3)
-	# ---------- 2b 大厅底部的一键服丹：吃仓库里的修为丹，每颗一个飘字，修为记进存档 ----------
-	# 2026-11-23：丹按境界锁（照 Hammer 的精魄）：自检存档是炼气，塞炼气的本境丹（旧的 Items.pill(0) 是兼容包装，会报警告）
-	for i in 5:
-		Profile.stash().append(Items.rpill(0, 0))
+	# ---------- 2b 2026-12-04 丹药改版：老存档里的丹折成灵石；主城底部的条不在瓶颈时藏着 ----------
+	var old_pills := [{"kind": "pill", "name": "下品黄龙丹", "tier": 0, "value": 40, "realm": 0, "grade": 0},
+			{"kind": "pill", "name": "回春丹", "tier": 0, "value": 25, "heal": 25}]
+	Profile.stash().append_array(old_pills.duplicate(true))
+	Profile.carry().append({"kind": "pill", "name": "霸主精魄·炼气", "tier": 1, "value": 100, "min_realm": 0})
+	var ls_p0 := Profile.lingshi()
+	Profile._purge_pills()
+	var left_p := 0
+	for k: String in ["stash", "carry", "ring"]:
+		for it: Dictionary in (Profile.data()[k] as Array):
+			if str(it.get("kind", "")) == "pill":
+				left_p += 1
+	print("[econ] 老存档的丹：折了 %d 灵石（应为 165）　剩下 %d 颗（应为 0）　提示「%s」" % [Profile.lingshi() - ls_p0, left_p, Profile.notice])
+	Profile.notice = ""
 	var hp: Node = m.get_node_or_null("HallPills")
-	var cu0 := Profile.cult(0)
-	var n_pill: int = hp.count() if hp != null else -1
 	await m._wait(0.3)
 	await m._shot("raid_e04_hall_bar")
-	if hp != null:
-		hp.eat_all()
-	m.cam.snap(m.cam.yaw, -0.12, 6.0)
-	await m._wait(1.0)
-	var fl := 0
-	for c in m.player.get_parent().get_children():
-		if c is Label3D and str((c as Label3D).text).begins_with("修为"):
-			fl += 1
-	await m._shot("raid_e05_hall_eat")
-	await m._wait(1.6)
-	var cu1 := Profile.cult(0)
-	print("[econ] 大厅一键服丹：仓库修为丹 %d 颗　1 秒时头上飘着 %d 个数　修为 Lv.%d %.0f → Lv.%d %.0f　仓库还剩 %d 颗（瓶颈照收、结转存满才退回）" % [n_pill, fl,
-			int(cu0[0]), float(cu0[1]), int(cu1[0]), float(cu1[1]), hp.count() if hp != null else -1])
+	print("[econ] 主城底部的渡劫条：不在瓶颈时藏着=%s" % str(hp != null and not bool((hp.get("_bar") as Control).visible)))
 	# ---------- 3 进图 ----------
 	m.level_ui.team_size = 1
 	await m._enter_level("meadow")
 	var rd: Variant = m.level.raid
 	var player: Node3D = m.player
 	m._raid_immortal()
+	_keep_alive(m)      # 2026-12-04：气血改百分制以后宝库首领一下就能打掉七成多，_raid_immortal 每 0.2 秒低于 30 才回满，来不及；这里每帧回满
 	await m._wait(1.0)
 	print("[econ] 进图：背包 %s　佩戴 %s　储物戒 %s　被动 %s　剩余 %ds" % [_names(rd.bag), _names(rd.gear), _names(rd.ring), rd.fx, int(rd.time_left())])
 	var kinds := {}
@@ -300,11 +303,12 @@ static func run(m: Node) -> void:
 	var bag_n: int = rd.bag.size()
 	var gear_n: int = rd.gear.size()
 	var stash0 := Profile.stash().size()
-	# 2026-11-20 数值框架：心得撤离成功才化为修为——塞一笔心得进去，看结算后存档里的修为涨没涨
-	# 2026-11-23：心得的量级按境界放大了，写死的 +300 显得微不足道：改成本局上限的一成
-	rd.insight = minf(float(rd.insight) + float(rd.insight_cap()) * 0.1, float(rd.insight_cap()))
-	var ins0: float = rd.insight
+	# 2026-12-04 杀怪当场涨修为：记一只怪（不放光点），存档里的修为马上就涨；撤离结算不再改修为
 	var cu_a := Profile.cult(player.realm_idx)
+	var got_k: float = rd.add_insight(1, 1.0, Vector3.INF, 0, int(rd.here_ri))
+	var cu_k := Profile.cult(player.realm_idx)
+	var ins0: float = rd.insight
+	print("[econ] 杀一只怪：修为 +%.1f 当场进存档 Lv.%d %.1f → Lv.%d %.1f（应涨）本局账 %.1f" % [got_k, int(cu_a[0]), float(cu_a[1]), int(cu_k[0]), float(cu_k[1]), ins0])
 	# 读条挨打就断：这一段把怪、修士都清掉、停住（只测撤离本身）
 	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
 	for mob: Variant in rd._mobs + rd._rivals:
@@ -326,8 +330,7 @@ static func run(m: Node) -> void:
 	print("[econ] 破界符撤离：用时 %.1fs 结束=%s 仓库 %d → %d 件（背包 %d 件） 佩戴法宝 %d 件（应为 %d）" % [float(Time.get_ticks_msec() - t2) / 1000.0,
 			not rd.running, stash0, Profile.stash().size(), bag_n - 1, Profile.gear().size(), gear_n])
 	var cu_b := Profile.cult(player.realm_idx)
-	print("[econ] 心得结算：本局心得 %.0f（上限 %.0f）→ 存档修为 Lv.%d %.0f → Lv.%d %.0f（应涨）" % [ins0, float(rd.insight_cap()),
-			int(cu_a[0]), float(cu_a[1]), int(cu_b[0]), float(cu_b[1])])
+	print("[econ] 撤离后存档修为 Lv.%d %.1f（应和杀完那一刻一样 Lv.%d %.1f：结算不再加减修为）" % [int(cu_b[0]), float(cu_b[1]), int(cu_k[0]), float(cu_k[1])])
 	await m._wait(0.6)
 	await m._shot("raid_e41_result")
 	if rd.running:

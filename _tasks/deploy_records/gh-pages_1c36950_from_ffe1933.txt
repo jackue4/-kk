@@ -1,0 +1,10 @@
+2026-12-04  gh-pages ffe1933 -> 1c36950  杀怪修为 2D 卡通飘字 + 左上角修为条
+用户：「我希望击杀怪物获得的经验，通过富文本的形式漂浮在玩家旁边，富文本风格卡通明亮一点，不同经验数值的颜色不一样（做2D的即可），
+  然后飞到玩家身体里面，注意整体的动效表现……然后左上角的个人信息下面，加一个经验条，看着经验成长」
+改动（源码没提交）：scripts/xp_pop.gd（新）2D 飘字层：弹出 / 悬停（连杀并字）/ back-in 吸入胸口 / 到达亮环星星，四档颜色（薄荷 / 金 / 桃粉 / 彩虹）
+  scripts/insight_fx.gd：头顶 Label3D 飘字换成 xp_pop；信息牌 / 修为条在飘字飞进身体时才涨；光点带整只怪的数（首领第一颗就定彩虹档）
+  scripts/player_plate.gd：SIZE 高 112 -> 140，底下修为条（扣掉还在飞的部分、跨级涨满闪「升级！」、瓶颈金色）、xp_pulse
+  scripts/main.gd：探针 --xp-pop-test；scripts/xp_pop_selftest.gd（新）；scripts/raid_pace_test.gd：追平时间阈值 1.6 -> 2.3、去掉 _floats
+做法：底 = 线上 ffe1933（本地 live_ffe1933.pck 与 gh-pages 逐字节相同）；改前 4 个 .gdc 与线上逐项相同；pck_overlay_del.py 换 4 + 加 4 + uid_cache。
+  pck 53,901,504 -> 53,928,456。注意：我这一轮先用文本模式写坏了 main / insight_fx / player_plate 的换行（LF -> CRLF），改回原样后才对上线上。
+验证：原生 --xp-pop-test 10/10（1600×900、1701×900 --touch）、--pace-insight PASS；无界面 Edge 网页包 --xp-pop-test --touch 10/10、0 个 SCRIPT ERROR。

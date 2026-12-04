@@ -219,7 +219,7 @@ func _hint() -> String:
 			return "佩戴的法宝和随身丹符跟着进图；陨落时法宝、背包全失，储物戒里的保得住。"
 		1:
 			return "灵石只在洞府里花（局内「灵石阵」也从这里扣）。破境丹这里只卖%s，再往上要去禁地里找。" % _shop_keys()
-	return "灵草加灵石炼修为丹（出下品）；巢穴首领掉的破境丹残片，%d 片加灵石合一颗；修为满了在主城底部点「渡劫突破」，另要灵石。" % Prog.FRAG_N
+	return "巢穴首领掉的破境丹残片，%d 片加灵石合一颗；修为满了在主城底部点「渡劫突破」，另要灵石。" % Prog.FRAG_N
 
 
 ## 坊市卖的几种破境丹的名字（「筑基丹、降尘丹」），跟着 Prog.SHOP_KEY 走
@@ -264,14 +264,11 @@ func _select(src: String, i: int) -> void:
 
 
 ## 两件东西算不算「一样的」（仓库里一样的叠成一格）：种类、名字、品阶、被动都一样；价值差几块灵石不管。
-## 2026-11-23：修为丹按境界分（本境丹 / 霸主精魄 / 旧丹），另加 境界 / 最低境界 / 品质（没有的记 -1）——和 raid_profile.gd 的 stack_key 一个写法
+## 和 raid_profile.gd 的 stack_key 一个写法（2026-12-04 丹药删了，不再另加境界 / 品质）
 static func _stack_key(it: Dictionary) -> String:
 	if it.is_empty():
 		return ""
-	var s := "%s|%s|%d|%s|%d" % [str(it.get("kind", "")), str(it.get("name", "")), int(it.get("tier", 0)), str(it.get("fx", "")), int(it.get("amt", 0))]
-	if str(it.get("kind", "")) == "pill":
-		s += "|%d|%d|%d" % [int(it.get("realm", -1)), int(it.get("min_realm", -1)), int(it.get("grade", -1))]
-	return s
+	return "%s|%s|%d|%s|%d" % [str(it.get("kind", "")), str(it.get("name", "")), int(it.get("tier", 0)), str(it.get("fx", "")), int(it.get("amt", 0))]
 
 
 ## 把一列东西叠起来：[[这一叠第一件的下标, 件数], ...]，按第一次出现的先后排。
@@ -363,7 +360,7 @@ func _build_store() -> void:
 		var kit := _btn("领取散修行囊", 300.0, true)
 		kit.pressed.connect(func() -> void:
 			var err := Profile.take_kit()
-			_say("领了一份散修行囊：铁木剑、青钢盾、回春丹两颗" if err == "" else err, UiStyle.QING if err == "" else UiStyle.CINNABAR)
+			_say("领了一份散修行囊：铁木剑、青钢盾" if err == "" else err, UiStyle.QING if err == "" else UiStyle.CINNABAR)
 			_refresh())
 		right.add_child(kit)
 	else:
@@ -506,7 +503,7 @@ func _build_detail() -> void:
 			var k := str(it.get("kind", ""))
 			if k == "gear":
 				_act_btn("佩戴", func() -> String: return Profile.equip(i), true)
-			elif ["pill", "key", "tool"].has(k):
+			elif ["key", "tool"].has(k):
 				_act_btn("随身带上", func() -> String: return Profile.pack(i), true)
 			_act_btn("收进储物戒", func() -> String: return Profile.to_ring(i))
 			var sell := func() -> String:

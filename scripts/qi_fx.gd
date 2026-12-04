@@ -78,7 +78,8 @@ static func gather_pulse(pos: Vector3, col: Color, radius := 7.0, dur := 0.7) ->
 
 
 ## 觉醒爆开：身上一白 → 气罩从身体里鼓出来胀开 → 脚下、腰上两层空间波动一前一后往外荡
-static func burst(pos: Vector3, col: Color, power := 1.0) -> void:
+## flash = false：不要身上那一白（星芒 + 打光），只剩气罩和波动（渡劫突破用：用户只要空间波动）
+static func burst(pos: Vector3, col: Color, power := 1.0, flash := true) -> void:
 	if not ok():
 		return
 	var qc := Color.from_hsv(col.h, clampf(col.s * 0.75, 0.15, 0.7), 1.0)
@@ -99,11 +100,26 @@ static func burst(pos: Vector3, col: Color, power := 1.0) -> void:
 	tw.tween_property(mi, "scale", Vector3.ONE * 11.0 * power, 0.32).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw.tween_property(m, "shader_parameter/age", 1.0, 0.36).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(mi.queue_free)
-	var star := Vfx._sprite(pos, Color.WHITE, 0, 1.4)
-	Vfx._fade(star, Vector3.ONE * 6.0 * power, 0.2)
-	Vfx.flash_light(pos, qc, 3.0 * power, 12.0, 0.3)
+	if flash:
+		var star := Vfx._sprite(pos, Color.WHITE, 0, 1.4)
+		Vfx._fade(star, Vector3.ONE * 6.0 * power, 0.2)
+		Vfx.flash_light(pos, qc, 3.0 * power, 12.0, 0.3)
 	wave(pos - Vector3(0.0, 0.85, 0.0), 13.0 * power, qc, 0.8, false, 0.1, 0.0, 0.7)
 	wave(pos + Vector3(0.0, 0.3, 0.0), 9.0 * power, qc, 0.7, false, 0.08, 0.12, 0.7)
+
+
+## 渡劫突破用的爆开（2026-12-03 晚，用户只要空间波动）：不要身上那一白；手机档（兼容渲染器）气罩不读屏幕、只画乳白的膜，
+## 镜头在罩子里面时等于整屏白蒙一下（像闪屏）—— 手机档只放两层往外荡的波动，桌面档才鼓气罩
+static func swell(pos: Vector3, col: Color, power := 1.0) -> void:
+	if not ok():
+		return
+	if not Vfx.lite:
+		burst(pos, col, power, false)
+		return
+	# 手机档的波动是画出来的亮线：圈太大、镜头又贴着平面看，会压成一整层白雾 —— 半径收小、线淡一点
+	var qc := Color.from_hsv(col.h, clampf(col.s * 0.75, 0.15, 0.7), 1.0)
+	wave(pos - Vector3(0.0, 0.85, 0.0), minf(13.0 * power, 14.0), qc, 0.8, false, 0.1, 0.0, 0.4)
+	wave(pos + Vector3(0.0, 0.3, 0.0), minf(9.0 * power, 9.0), qc, 0.7, false, 0.08, 0.12, 0.4)
 
 
 ## 载入时预热要摆出来的节点（气罩、世界里的波动片两种材质）

@@ -94,17 +94,26 @@ var _fx_cap := 10
 var _fx_far := 170.0
 var _fx_live_cap := 380          # Vfx.root 底下活着的节点超过这么多，26 米外的新特效先不放（见 fx_ok）
 var _fx_live_cap_m := 260
+## 2026-12-03 第三轮（用户：「pc端我希望不要做限制，性能全开，lod拉远点，我希望看到高品质的对战效果，所有特效都要还原原来的表现，
+## 现在离远点的ai技能都看不到」）：电脑档（不是手机 / 网页）= hq：远近分档拉远、特效不按远近 / 每帧个数砍，修士的特效距离门槛放大 FX_DK 倍
+var hq := false
+const FX_DK := 3.5
 
 
-var slice_us := 14000            # 建修士时一帧最多花多久（载入时在空间隧道里分帧建，隧道画面不卡；网页给大一点）
+var slice_us := 14000            # 建修士时一帧最多花多久（2026-12-03 第三轮起在主城里后台建，brawl_level.build 给的很小）
 var build_ms := 0.0
+var slice_max_us := 0           # 分帧建的时候最长的一片（自检看后台建场会不会卡一下）
 var _slice_t0 := 0
 
 
 ## 分帧：这一帧花得够多了就让一帧
 func _slice() -> void:
 	if Time.get_ticks_usec() - _slice_t0 > slice_us:
+		slice_max_us = maxi(slice_max_us, Time.get_ticks_usec() - _slice_t0)
 		await get_tree().process_frame
+		# 2026-12-03 第三轮：后台建场时主角离开了主城（进了别的关卡）就先停着，别和那边的载入抢
+		while level != null and is_instance_valid(level) and bool(level.get("hold")):
+			await get_tree().process_frame
 		_slice_t0 = Time.get_ticks_usec()
 
 
@@ -119,6 +128,13 @@ func setup(n_fighters: int) -> void:
 		_lod_every = [1, 2, 4, 8]
 		_fx_cap = 5
 		_fx_far = 110.0
+	else:
+		hq = true
+		_lod_far = [70.0, 160.0, 320.0]
+		_lod_every = [1, 1, 2, 3]
+		_fx_cap = 64
+		_fx_far = 2000.0
+		_fx_live_cap = 2400
 	_load_clips()
 	_streak_mesh = QuadMesh.new()
 	_streak_mesh.size = Vector2.ONE
@@ -256,6 +272,8 @@ func _make(team: int, sect: Dictionary, flyer: bool) -> Node3D:
 	if hid != "":
 		f.call("equip_hero", hid)
 	fighters.append(f)
+	if level != null and bool(level.get("dormant")):
+		level.call("stash_node", f, true)      # 后台建的时候：先不进任何组（主城里的主角会按组找目标）
 	return f
 
 
@@ -286,6 +304,7 @@ func _spawn_layout(n: int) -> void:
 					if fighters.size() + 2 > n:
 						break
 					var fa := _make(ta, sa, air != 0)
+					await _slice()      # 一个一个建：后台建场时一帧最多多出一个人的耗时
 					var fb := _make(tb, sb, air == 1)
 					_put(fa, at + Vector3(-7.0, 0.0, float(k) * 4.5 - 6.0) + _jit(air != 0))
 					_put(fb, at + Vector3(7.0, 0.0, float(k) * 4.5 - 6.0) + _jit(air == 1))
@@ -300,6 +319,7 @@ func _spawn_layout(n: int) -> void:
 					continue
 				var air2 := int(z.get("air", 1)) == 1
 				var a := _make(100 + team_i, LONER, air2)
+				await _slice()
 				var b := _make(101 + team_i, LONER, air2)
 				team_i += 2
 				_put(a, at + Vector3(-5.0, 0.0, 0.0) + _jit(air2))
@@ -454,6 +474,7 @@ func _process(dt: float) -> void:
 				l = i
 				break
 		f.set("cam_d", d)
+		f.set("fx_d", d / FX_DK if hq else d)
 		f.set("lod", l)
 	_sep_t -= dt
 	if _sep_t <= 0.0:
@@ -468,7 +489,7 @@ func lod_every(l: int) -> int:
 
 ## 特效预算：这一帧还能不能放（太远 / 在身后 / 超了每帧上限都不放）
 func fx_ok(pos: Vector3, l: int) -> bool:
-	if l >= 3:
+	if l >= 3 and not hq:
 		stat["fx_skip"] = int(stat["fx_skip"]) + 1
 		return false
 	var to := pos - _cam_pos

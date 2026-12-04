@@ -37,7 +37,7 @@ const LIST := [
 	{"id": "skill2", "lv": 4, "kind": "skill", "slot": 1, "title": "技能二", "desc": "两招接起来打连段", "btn": "art", "key": "Z",
 	 "tip": "新技能：点这里", "tip_pc": "按 Z 放第二个技能"},
 	{"id": "fly2", "lv": 4, "kind": "info", "title": "御器御风", "glyph": "飞", "desc": "升限升到 80 米，飞得更快"},
-	{"id": "farm", "lv": 4, "kind": "system", "title": "灵田", "glyph": "田", "desc": "主城东边的牌坊门：种灵草，收了炼修为丹"},
+	{"id": "farm", "lv": 4, "kind": "system", "title": "灵田", "glyph": "田", "desc": "主城东边的牌坊门：种灵草灵果，收了去坊市卖灵石"},
 	{"id": "tier1", "lv": 4, "kind": "info", "title": "灵阶传承", "glyph": "灵", "desc": "灵阶传承可以用了"},
 	{"id": "charge", "lv": 5, "kind": "move", "title": "蓄力重击", "glyph": "攻", "desc": "按住「攻」蓄力，松手打出破防重击", "btn": "attack", "key": "按住 J",
 	 "tip": "按住「攻」不放：蓄力重击", "tip_pc": "按住 J（左键）蓄力重击"},

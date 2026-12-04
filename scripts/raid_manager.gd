@@ -13,13 +13,13 @@ extends Node3D
 ## 区域（raid_data.gd）：草原在中间，北 黄枫谷 / 东 血色禁地 / 南 云梦山 / 西 坠魔谷，越往后区域等级越高。
 ## 数值（2026-11-20 数值框架，数都在 progression.gd）：
 ##   · 局内等级 lv / xp 就是存档里的修为（Profile.cult），主角每级生命 +30%、伤害 +20%；每 3 级突破一个大境界
-##   · 杀怪不再直接涨修为，攒「心得」（每局有上限）；撤离成功才结算进修为，陨落 / 困死全丢。局内修为只因服丹、渡劫变化
+##   · 2026-12-04 起不吃丹了（用户：「大世界打怪升级」）：杀怪当场涨修为（每局有上限、天道压制打折），死了也不丢；修为丹 / 回春丹 / 打坐全删，丹药只剩破境丹
 ##   · 怪的等级、掉落价值看「地点」（区域 + 深度，按刷新点算），不再随局内时间涨；巢穴首领打掉后那座巢穴空十分钟再来新的
 ##   · 刷怪导演：每秒攒点数（主角所在处越深越快），隔几秒在主角周围按点数买一拨怪；点数够多时买精英（点数 ×6、生命 ×4、伤害 ×2）
 ##   · 天道压制：境界高出所在区域时，心得打折（只在本机折算，PvP 不压）。2026-11-23 起不再压伤害（高境界回低区就是割草）
 ## 2026-11-23 数值重构（对标 Hammer，规格 _tasks/numbers_rework_20261123/numbers_spec.md）：怪的血 / 攻 / 防按「区域境界档」的量级（CS.mob_scale），
 ##   伤害走 Hammer 的 攻² / (攻 + 3.5·防)：主角打怪 player_dmg_vs、怪打主角 to_player_from 都要知道目标（_target_scale：区域 + 等级的纯函数，木偶两边算的一样）；
-##   PvP 另一套（CS.pvp_hit：发出去的是条上点数）；心得按怪的区域档放大（kill_exp / add_insight 都带区域 ri）；瓶颈照 Hammer 结转；修为丹按境界锁
+##   PvP 另一套（CS.pvp_hit：发出去的是条上点数）；心得按怪的区域档放大（kill_exp / add_insight 都带区域 ri）；瓶颈照 Hammer 结转
 ##   · 每隔两三分钟来一次「天地异动」：一头游荡 Boss 找上门；各区域巢穴里另有镇守的 Boss（远处看得见光柱）
 ## 其他修士（AI，air_foe.gd）：主角周围常驻五六个，自己到处飞、找怪打；红名的见人就动手（同时最多两个围上来），
 ##   白名的各刷各的，被打了才翻脸。击败后掉储物袋。
@@ -131,11 +131,7 @@ var _rot_k := -1              # 现在是第几轮传送阵
 var _warned := {}             # 时间线上已经播过的提示
 var _ex_ping_t := 0.0
 var _loadout_n := 0
-## 一键服丹（2026-11-20）：排好队一颗颗服，每颗在主角头上飘一个数，不合成一个总数
-var _eat_q: Array = []
-var _eat_t := 0.0
 var _float_n := 0               # 飘字错开用的序号
-const EAT_GAP := 0.3
 ## 掉落物不再自动拾取（2026-11-20）：走到 PICK_R 米内，屏幕右侧一件一张小卡片（图标 + 名字，raid_hud.gd），点卡片拾取
 const PICK_R := 3.6
 const INH_MAGNET_R := 4.2       # 2026-11-27 上古传承：地上的传承材料 / 碎片（图标掉落）走到这么近就自己飞过来记账（不占格、不用点拾取）
@@ -146,9 +142,10 @@ var lv := 1                   # 局内等级（2026-11-20 起 = 存档里的修�
 var xp := 0.0                 # 当前等级已攒的经验（同上）
 var run_t := 0.0              # 局内时间（秒）：每个人从自己进图算（联机中途加入也有完整的 20 分钟）
 var clears := 0               # 已击败的巢穴首领数（2026-11-20 起只是个计数，不再影响任何数值）
-## 2026-11-20 数值框架：心得（局内杀怪攒，撤离成功才化为修为；陨落 / 困死 × Prog.DEATH_KEEP）
+## 本局杀怪涨了多少修为（2026-12-04 起杀怪当场进修为，这里只是记账：每局上限 insight_cap、结算界面报数；变量名沿用当年的「心得」）
 var insight := 0.0
-var _insight_full := false    # 「心得已满」提示过了
+var _insight_full := false    # 「本局修为已满」提示过了
+var _save_t := 0.0            # 2026-12-04：杀怪涨的修为隔一会儿存一次盘（中途关游戏 / 崩了也不丢）
 ## 2026-11-20 数值框架：主角所在处（0.4 秒更新一次，界面和刷怪导演读）
 var here_depth := 0.0         # 深度 0 边缘 → 1 巢穴一带
 var here_lv := 1              # 这里的怪几级
@@ -158,7 +155,7 @@ var here_tag := 0
 var _tag_told := -1           # 进了这一区之后已经按哪一档提示过「境界不足」（换区重置）
 ## 2026-11-23：最近一次 player_dmg_vs 的「实伤 / 原始伤害」（hud.gd 的连击伤害按它折成和飘字同一个口径）
 var dmg_ratio := 1.0
-## 2026-11-23：渡劫失败后 60 秒内不自动再起劫（免得接着服丹又被扣一次布阵灵石）；到点了还在瓶颈就照常再起
+## 2026-11-23：渡劫失败后 60 秒内不自动再起劫（免得接着杀怪又被扣一次布阵灵石）；到点了还在瓶颈就照常再起
 var _trib_hold := 0.0
 var _trib_lv0 := -1           # 渡劫成功、结转进新境界后，等雷劫收场（_end_trib）再按修为变化走一遍（结转可能连升几级 / 直接灌满新境界）
 var _carry_told := false      # 「同行道友境界高出此地，心得打折」提示过了
@@ -202,7 +199,7 @@ var _in_trib := false           # 雷劫进行中（已释放的节点和 null �
 var _trib: Tribulation = null   # 正在渡的雷劫
 var _trib_to := -1              # 经验攒满、等着渡劫要去的境界（-1 = 没有）
 var _credits := 140.0
-## 心得光点（insight_fx.gd）：杀怪那一刻 insight 就记上了（结算只认它）；信息牌显示的是 insight_shown——光点飞到身上才加，跟着一颗颗往上跳
+## 修为光点（insight_fx.gd）：杀怪那一刻修为就记上了；信息牌上本局修为显示的是 insight_shown——光点飞到身上才加，跟着一颗颗往上跳
 var insight_shown := 0.0
 var _ins_fx: Node = null
 var _orb_fx: Node = null        # 2026-11-30 拾取光圈（loot_orb.gd）：飞到了才在顶部弹「获得」
@@ -263,10 +260,11 @@ func _ready() -> void:
 	add_child(_mob_root)
 	_names = Data.AI_NAMES.duplicate()
 	_names.shuffle()
-	# 修为接着存档里的（大厅里一键服丹攒的也算）；存档的等级不在当前境界那三级里就从境界起点算
+	# 修为接着存档里的（离线收益也算）；存档的等级不在当前境界那三级里就从境界起点算
 	_sync_cult()
 	insight = 0.0
 	insight_shown = 0.0
+	_save_t = 0.0
 	_ins_fx = InsightFx.new()
 	_ins_fx.name = "InsightFx"
 	_ins_fx.mgr = self
@@ -468,7 +466,7 @@ func _update_here(p: Vector3) -> void:
 	if sup_gap > _sup_told and hud != null:
 		_sup_told = sup_gap
 		# 2026-11-23：不再压伤害，只剩心得打折
-		hud.toast("天道压制：境界高出此地，心得 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0), Color(0.95, 0.62, 0.45))
+		hud.toast("天道压制：境界高出此地，修为 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0), Color(0.95, 0.62, 0.45))
 	## 2026-11-23 越档提示：这里的妖兽高出自己的境界（新曲线下高一档 ×5，一下就掉满条），往高一档走一次提示一次，换区重置
 	if here_tag > player.realm_idx and here_tag > _tag_told and hud != null:
 		_tag_told = here_tag
@@ -542,7 +540,7 @@ func _carry_k(hi: int, ri: int) -> float:
 		return 1.0
 	if not _carry_told and hud != null:
 		_carry_told = true
-		hud.toast("同行道友境界高出此地，心得 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0), Color(0.95, 0.62, 0.45))
+		hud.toast("同行道友境界高出此地，修为 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0), Color(0.95, 0.62, 0.45))
 	return Prog.SUPPRESS_GAIN
 
 
@@ -573,6 +571,13 @@ func add_insight(mob_lv: int, k: float, from: Vector3, kind: int, ri: int, rival
 	_inh_gain(inh_k if inh_k >= 0.0 else k, kind == 2 and not rival, ri)
 	var cap := insight_cap()
 	var got := minf(kill_exp(mob_lv, k, ri), maxf(cap - insight, 0.0))
+	## 2026-12-04 杀怪当场进修为（写进存档的修为，Prog.profile_add_xp：到了瓶颈照 Hammer 结转，结转也存满了的才散掉）。
+	## 本局账上记实际涨上的（散掉的不算），光点 / 飘字也按这个数；升级、到瓶颈起雷劫照旧走 _cult_changed（到了上限、一点没涨也走一遍：渡劫失败后再杀一只就再起劫）
+	var lv0 := lv
+	if got > 0.0:
+		got = float(Prog.profile_add_xp(got)["used"])
+		_sync_cult()
+		_save_t = maxf(_save_t, 0.01)      # 有没存的修为：_process 里过一会儿存盘
 	insight += got
 	if got > 0.0:
 		if from.is_finite() and _ins_fx != null and is_instance_valid(_ins_fx):
@@ -580,10 +585,11 @@ func add_insight(mob_lv: int, k: float, from: Vector3, kind: int, ri: int, rival
 			_ins_fx.launch(from, got, kind)
 		else:
 			insight_arrived(got)
+	_cult_changed(lv0)
 	if insight >= cap - 0.01:
 		if not _insight_full:
 			_insight_full = true
-			hud.toast("心得已满（本局上限）", Color(0.95, 0.8, 0.45))
+			hud.toast("本局修为已满（每局上限），撤离后再来", Color(0.95, 0.8, 0.45))
 	else:
 		_insight_full = false
 	return got
@@ -606,14 +612,14 @@ func _realm_of(level: int) -> int:
 	return mini(int(floorf(float(level - 1) / float(Data.LV_PER_REALM))), Realm.count() - 1)
 
 
-## 2026-11-20 数值框架：局内的 lv / xp 照抄存档里的修为（服丹、渡劫、自检都先写存档再抄过来）
+## 2026-11-20 数值框架：局内的 lv / xp 照抄存档里的修为（杀怪、渡劫、自检都先写存档再抄过来）
 func _sync_cult() -> void:
 	var cu := Profile.cult(player.realm_idx)
 	lv = int(cu[0])
 	xp = float(cu[1])
 
 
-## 直接加修为（2026-11-20 起只给 GM / 自检用：杀怪改攒心得，服丹走 Prog.eat_pill）。写进存档（Prog.profile_add_xp，到瓶颈为止），
+## 直接加修为（只给 GM / 自检用：杀怪走 add_insight）。写进存档（Prog.profile_add_xp，到瓶颈为止），
 ## 局内 lv / xp 跟着存档走；到瓶颈时照旧检查能不能渡劫
 func add_exp(v: float) -> void:
 	var lv0 := lv
@@ -622,7 +628,7 @@ func add_exp(v: float) -> void:
 	_cult_changed(lv0)
 
 
-## 修为变了（服丹 / add_exp）：升了级就冒提示、回点血；到了瓶颈就看能不能渡劫
+## 修为变了（杀怪 / add_exp）：升了级就冒提示、回点血；到了瓶颈就看能不能渡劫
 func _cult_changed(lv0: int) -> void:
 	if _at_cap() and not _in_trib and _trib_to < 0:
 		_bottleneck(player.realm_idx + 1)
@@ -659,25 +665,6 @@ func _bottleneck(to: int) -> void:
 	_need_ls = -1
 	_trib_to = to
 	hud.toast("修为已至瓶颈，%s在身，雷劫将至…（布阵 %s 灵石）" % [Items.KEYS[clampi(to, 1, 7)], Prog.short_num(float(cost))], Color(1.0, 0.86, 0.45))
-	## 2026-11-23 本境丹只能在本境界服：身上还有的话提醒一句；修为还没存满就缓几秒再起劫，给人点时间先服下（多的照 Hammer 结转进下一境界）
-	var left := _realm_pills_left()
-	if left > 0:
-		var can_eat := not _xp_full()
-		if can_eat:
-			_trib_hold = maxf(_trib_hold, 8.0)
-		hud.toast("还有 %d 颗%s期丹，突破后不能再服%s" % [left, player.realm["name"], "（雷劫稍后落下，可先服下）" if can_eat else ""],
-				Color(1.0, 0.75, 0.45))
-
-
-## 2026-11-23：背包 / 储物戒里还有几颗本境界的修为丹（突破以后就服不了了；霸主精魄、迁移前没标境界的老丹不算）
-func _realm_pills_left() -> int:
-	var n := 0
-	for list: Array in [bag, ring]:
-		for it: Variant in list:
-			if it is Dictionary and Items.is_xp_pill(it) and not (it as Dictionary).has("min_realm") \
-					and int((it as Dictionary).get("realm", -1)) == player.realm_idx:
-				n += 1
-	return n
 
 
 ## 背包 / 储物戒里通往 to 的破境丹：{list: 在哪个数组里, i: 下标}；没有为空
@@ -712,20 +699,6 @@ func _trim_saved_keys(to: int) -> void:
 	var live: Variant = d.get("live")
 	if live is Dictionary and (live as Dictionary).get("carry") is Array:
 		_trim_keys((live as Dictionary)["carry"] as Array, _count_keys(bag, to), to)
-
-
-## 2026-11-20 修：局内吃掉的随身丹，也从存档的 live.carry（中途强退会还回来的随身物）里划掉一件——
-## 否则吃丹涨的修为一旦被别的存档带进存档（灵石阵、渡劫），强退后丹又回到仓库，等于白吃一颗
-func _consume_live(it: Dictionary) -> void:
-	var live: Variant = Profile.data().get("live")
-	if not (live is Dictionary) or not ((live as Dictionary).get("carry") is Array):
-		return
-	# 带进来的随身物和背包里的是同一个字典（Profile.begin_raid 交出来的就是 live.carry 里那份），按同一个对象认，局内捡的同名丹不受影响
-	var carry: Array = (live as Dictionary)["carry"]
-	for i in range(carry.size() - 1, -1, -1):
-		if is_same(carry[i], it):
-			carry.remove_at(i)
-			return
 
 
 func _count_keys(list: Array, to: int) -> int:
@@ -2185,13 +2158,10 @@ func _xb_died(m: Node3D, pos: Vector3, dep: float, tag: int, zb: float) -> void:
 		return
 	var ri := int(b["region"])
 	var duo := str(b["key2"]) != ""
-	var loot := _loot(ri, 6 if duo else 5, (1.4 if duo else 1.3) + zb, dep, tag)
+	var loot := _loot(ri, 6 if duo else 5, (1.4 if duo else 1.3) + zb, dep)
 	loot.append(Items.frag(Prog.frag_to(ri)))      # 巢穴首领的遗藏里另有一片本档的破境丹残片
 	loot.append_array(_inh_roll("boss_lair", ri, (1.4 if duo else 1.3) + zb + dep))      # 2026-11-26 上古传承：古魂 ×1 + 碎片 ×2
 	loot.append_array(FjWorld.roll(self, "boss", ri, dep, tag))      # 2026-12-01 法诀：首领必掉功法
-	var lt := Prog.lair_tag(ri)
-	if _rng.randf() < Prog.OVERLORD_P[clampi(lt, 0, Prog.OVERLORD_P.size() - 1)]:
-		loot.append(Items.overlord(lt))
 	_drop_chest(pos, loot, "%s 的遗藏" % str(b["name"]))
 	var now := world_t()
 	b["state"] = 2
@@ -2427,8 +2397,8 @@ func _on_mob_died(m: Node3D) -> void:
 	var mine: bool = not by_rival and (cd < 0 or not net_on() or geo.near(pos, player.global_position).distance_to(player.global_position) < 100.0)
 	if mine:
 		kills += 1
-		# 2026-11-20 数值框架：攒心得，撤离成功才化为修为；光点从怪身上飞过来。
-		# 2026-11-23：心得按怪的区域档；带人闸——打过它的别人里境界最高的高出此地、也高出我，心得打折（net_mob_take 记的 hi_realm）
+		# 2026-12-04：杀怪当场涨修为（add_insight），光点从怪身上飞过来。
+		# 2026-11-23：修为按怪的区域档；带人闸——打过它的别人里境界最高的高出此地、也高出我，修为打折（net_mob_take 记的 hi_realm）
 		var ck := _carry_k(int(m.get_meta("hi_realm", -1)), ri)
 		if geo.fixed:
 			ck *= float(zk["xp"])      # 新图的心得倍率
@@ -2436,7 +2406,7 @@ func _on_mob_died(m: Node3D) -> void:
 	if geo.fixed and bool(m.get_meta("summoned", false)):
 		return      # 首领召唤的小怪：不掉东西
 	var dep := depth_of(ri, pos)       # 掉落按怪倒下的地方的深度
-	var tag := Prog.mob_tag(ri, m.lv)  # 2026-11-23：掉的修为丹是这只怪的境界档（不按倒下处现算：首领、跨档线的怪掉自己那一档的）
+	var tag := Prog.mob_tag(ri, m.lv)  # 这只怪的境界档（法诀掉落按它定阶；2026-12-04 起不再掉修为丹）
 	if geo.fixed and m.boss and m.has_meta("boss_id"):
 		_xb_died(m, pos, dep, tag, zb)      # 新图巢穴首领（双卫两只都倒了才掉；归属 / 冷却走房主仲裁）
 		return
@@ -2449,25 +2419,21 @@ func _on_mob_died(m: Node3D) -> void:
 				lair_id = int(b["lid"])
 		if lair_ri >= 0:
 			_lair_cleared(lair_id)
-		var loot := _loot(ri, 5 if lair_ri >= 0 else 3, (1.3 if lair_ri >= 0 else 0.8) + zb, dep, tag)
+		var loot := _loot(ri, 5 if lair_ri >= 0 else 3, (1.3 if lair_ri >= 0 else 0.8) + zb, dep)
 		if lair_ri >= 0:
 			loot.append(Items.frag(Prog.frag_to(lair_ri)))      # 巢穴首领的遗藏里另有一片本区的破境丹残片
-			## 2026-11-23 照 Hammer 的霸主精魄：按巢穴首领的档（lair_tag）的几率多掉一颗，境界 ≥ 该档就能服
-			var lt := Prog.lair_tag(lair_ri)
-			if _rng.randf() < Prog.OVERLORD_P[clampi(lt, 0, Prog.OVERLORD_P.size() - 1)]:
-				loot.append(Items.overlord(lt))
 		# 2026-11-26 上古传承：巢穴首领 古魂 ×1 + 碎片 ×2；游荡首领 古魂 50% + 碎片 50%（另有兽骨 / 灵晶）
 		loot.append_array(_inh_roll("boss_lair" if lair_ri >= 0 else "boss_wander", ri, (1.3 if lair_ri >= 0 else 0.8) + zb + dep))
 		loot.append_array(FjWorld.roll(self, "boss", ri, dep, tag))      # 2026-12-01 法诀：首领必掉功法（一件，五成再一件，灵阶起）
 		_drop_chest(pos, loot, "%s 的遗藏" % m.display_name)
 		hud.banner("击败 %s" % m.display_name, "遗藏已现，速取" + ("　巢穴已空，约十分钟后会有新的镇守" if lair_ri >= 0 else ""), Color(1.0, 0.85, 0.4))
 	elif m.elite:
-		var el := _loot(ri, 2, 0.5 + zb, dep, tag)
+		var el := _loot(ri, 2, 0.5 + zb, dep)
 		el.append_array(_inh_roll("elite", ri, 0.5 + zb + dep))      # 2026-11-26 上古传承：兽骨 ×3、灵晶 60%、碎片 15%
 		el.append_array(FjWorld.roll(self, "elite", ri, dep, tag))      # 2026-12-01 法诀：精英三四成掉功法（心法 / 残谱从这里起才有）
 		_drop_chest(pos, el, "精英的遗物")
 	elif _rng.randf() < (0.2 if by_rival else KILL_DROP):
-		for it: Dictionary in _loot(ri, 1, 0.0 + zb, dep, tag):
+		for it: Dictionary in _loot(ri, 1, 0.0 + zb, dep):
 			_drop_item(pos + Vector3(_rng.randf_range(-0.8, 0.8), 0.0, _rng.randf_range(-0.8, 0.8)), it, 0.5)
 	if mine and not m.boss and not m.elite:
 		# 2026-11-26 上古传承：普通怪的兽骨 / 灵晶 / 碎片。2026-11-27（DESIGN §十三）改成掉在地上、用界面图标做公告板（raid_pickup._build_inh），
@@ -2672,10 +2638,10 @@ func _inh_settle(ok: bool) -> Dictionary:
 	return res
 
 
-## 掉落：2026-11-20 数值框架——品阶运气、修为丹品质按出产处的深度（交给 Data.roll_loot），价值 × Prog.value_mult(深度)（不再随局内时间涨）
-## 2026-11-23：pill_realm = 掉出来的修为丹是哪个境界的（怪的境界档）；-1 = 按掉落处（Prog.pill_realm_at）
-func _loot(ri: int, n: int, bonus: float, depth := 0.0, pill_realm := -1) -> Array:
-	var items := Data.roll_loot(ri, n, _rng, bonus, depth, pill_realm)
+## 掉落：2026-11-20 数值框架——品阶运气按出产处的深度（交给 Data.roll_loot），价值 × Prog.value_mult(深度)（不再随局内时间涨）
+## 2026-12-04：不再掉修为丹 / 霸主精魄 / 回春丹（杀怪直接涨修为）
+func _loot(ri: int, n: int, bonus: float, depth := 0.0) -> Array:
+	var items := Data.roll_loot(ri, n, _rng, bonus, depth)
 	var k := Prog.value_mult(depth)
 	for it: Dictionary in items:
 		it["value"] = int(roundf(float(it["value"]) * k))
@@ -2975,11 +2941,11 @@ func net_ally_apply(owner_id: int, batch: Array) -> void:
 func _on_rival_died(f: Node3D) -> void:
 	var ri: int = f.get_meta("region")
 	kills += 1
-	add_insight(f.lv, 5.0, f.center(), 2, ri, true)      # 2026-11-20 数值框架：AI 修士也是攒心得（2026-11-23：按它所在区域的档）
+	add_insight(f.lv, 5.0, f.center(), 2, ri, true)      # AI 修士也当场涨修为（2026-11-23：按它所在区域的档）
 	var pos := f.global_position
 	pos.y = _floor(pos.x, pos.z, pos.y + 0.5)
 	var zb := float(geo.zone_k(pos)["bonus"]) if geo.fixed else 0.0
-	var bag_l := _loot(ri, _rng.randi_range(3, 4), 0.9 + zb, depth_of(ri, pos), Prog.mob_tag(ri, f.lv))
+	var bag_l := _loot(ri, _rng.randi_range(3, 4), 0.9 + zb, depth_of(ri, pos))
 	bag_l.append_array(_inh_roll("rival", ri, 0.9 + zb + depth_of(ri, pos)))      # 2026-11-26 上古传承：灵晶 ×1、古魂 10%、碎片 30%
 	bag_l.append_array(FjWorld.roll(self, "chest", ri, depth_of(ri, pos), Prog.mob_tag(ri, f.lv)))      # 2026-12-01 法诀：修士的储物袋里过半有功法
 	_drop_chest(pos, bag_l, "%s 的储物袋" % f.display_name)
@@ -3113,11 +3079,10 @@ func _fits(it: Dictionary) -> bool:
 	return bag_used() + Items.size_of(it) <= Data.BAG_SIZE
 
 
-## 背包满了：找一件不如 it 值钱（按每格的价值算）、丢了能腾出地方的东西；只换法宝 / 灵材 / 灵草，丹药、破境丹、符箓不动
-## 2026-11-23：现在能服的修为丹（本境丹 / 够境界的霸主精魄）比价时按 ×3 算——别为了腾地方放过一颗能吃的丹
+## 背包满了：找一件不如 it 值钱（按每格的价值算）、丢了能腾出地方的东西；只换法宝 / 灵材 / 灵草，破境丹、符箓不动
 func _swap_out(it: Dictionary) -> int:
 	var need := Items.size_of(it)
-	var dens := float(it["value"]) * (3.0 if _edible(it) else 1.0) / float(need)
+	var dens := float(it["value"]) / float(need)
 	var best := -1
 	var bd := dens / 1.25
 	var free := Data.BAG_SIZE - bag_used()
@@ -3237,7 +3202,7 @@ func pick_up(pk: Node3D, idx := -1) -> void:
 		if _take(pk.item, true):
 			_orb_out(pk)
 		else:
-			hud.toast("背包已满（打开背包丢弃、服用，或放进储物戒）", Color(1.0, 0.5, 0.4))
+			hud.toast("背包已满（打开背包丢弃、使用，或放进储物戒）", Color(1.0, 0.5, 0.4))
 		return
 	var items: Array = pk.items
 	var order: Array = [idx] if idx >= 0 else range(items.size())
@@ -3326,10 +3291,6 @@ func bag_actions(i: int) -> Array:
 	var it: Dictionary = bag[i]
 	var out: Array = []
 	match str(it["kind"]):
-		"pill":
-			# 2026-11-23 修为丹按境界锁：现在服不了的（别的境界的本境丹、境界不够的霸主精魄）不给「服用」（说明里写着几期可服）
-			if not Items.is_xp_pill(it) or Prog.pill_use_err(it, player.realm_idx) == "":
-				out.append("use")
 		"tool":
 			out.append("use")
 		"gear":
@@ -3344,29 +3305,17 @@ func ring_free() -> int:
 	return Profile.ring_cap() - Items.slots_used(ring)
 
 
-## 背包里第 i 件：act = use / equip / ring / drop（老接口：不给 act 时丹药服用、其余丢掉）
+## 背包里第 i 件：act = use / equip / ring / drop（老接口：不给 act 时符箓使用、其余丢掉）
 func use_item(i: int, act := "") -> void:
 	if i < 0 or i >= bag.size() or not running:
 		return
 	var it: Dictionary = bag[i]
 	var kind := str(it["kind"])
 	if act == "":
-		act = "use" if kind == "pill" else "drop"
+		act = "use" if kind == "tool" else "drop"
 	match act:
 		"use":
-			if kind == "pill":
-				## 2026-11-23：境界锁（本境丹要正处在那个境界、霸主精魄要境界够）；瓶颈照 Hammer 照收（结转），只有结转也存满了才不让服（不扣丹）
-				if Items.is_xp_pill(it):
-					var err := Prog.pill_use_err(it, player.realm_idx)
-					if err != "":
-						hud.toast(err, Color(1.0, 0.6, 0.4))
-						return
-					if _xp_full():
-						hud.toast("修为已满，先去渡劫", Color(1.0, 0.6, 0.4))
-						return
-				bag.remove_at(i)
-				_eat_one(it)
-			elif kind == "tool":
+			if kind == "tool":
 				_use_tool(i)
 		"equip":
 			if kind != "gear":
@@ -3392,75 +3341,9 @@ func use_item(i: int, act := "") -> void:
 			hud.toast("丢下 %s" % it["name"], Color(0.8, 0.8, 0.85))
 
 
-## 修为卡在大境界瓶颈（满格、要渡劫；大乘没有瓶颈）。2026-11-23 起瓶颈时还能服丹（结转），只是要渡劫才能往上走
+## 修为卡在大境界瓶颈（满格、要渡劫；大乘没有瓶颈）。2026-11-23 起瓶颈时杀怪的修为照收（结转），只是要渡劫才能往上走
 func _at_cap() -> bool:
 	return Prog.at_cap(lv, xp, player.realm_idx)
-
-
-## 2026-11-23：修为存满了（瓶颈后的结转也到了上限 Prog.overflow_cap，或大乘练到顶）：再服丹也涨不上去，不扣丹
-func _xp_full() -> bool:
-	return float(Prog.add_xp(lv, xp, player.realm_idx, 1.0)[2]) < 0.5
-
-
-## 2026-11-23：这颗现在能服下涨修为（修为丹 + 过了境界锁）
-func _edible(it: Dictionary) -> bool:
-	return Items.is_xp_pill(it) and Prog.pill_use_err(it, player.realm_idx) == ""
-
-
-## 背包里能一键服下的丹：涨修为、现在能服的（只回气血的回春丹留着救急；别的境界的本境丹服不了）
-func eat_count() -> int:
-	var n := 0
-	for it: Dictionary in bag:
-		if _edible(it):
-			n += 1
-	return n
-
-
-## 一键服丹：把背包里能服的修为丹排好队，每 EAT_GAP 秒服一颗（_process 里出队），每颗各飘一个数。
-## 2026-11-23 照 Hammer：瓶颈时照样能服（结转），从大到小服；结转也存满了才停
-func eat_all() -> void:
-	if not running or _in_trib or eat_count() == 0:
-		return
-	if _xp_full():
-		hud.toast("修为已满，先去渡劫", Color(1.0, 0.6, 0.4))
-		return
-	var picked: Array = []
-	for i in range(bag.size() - 1, -1, -1):
-		var it: Dictionary = bag[i]
-		if _edible(it):
-			picked.push_front(it)
-			bag.remove_at(i)
-	# 先服药力大的
-	var realm := player.realm_idx
-	picked.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Items.pill_exp_now(a, realm) > Items.pill_exp_now(b, realm))
-	_eat_q.append_array(picked)
-	_eat_t = 0.0
-	hud.toast("一键服丹：%d 颗" % picked.size(), Color(0.6, 1.0, 0.8))
-
-
-## 服下一颗：涨修为、回气血，主角头上飘一个数。
-## 2026-11-20 数值框架：药力现算（Items.pill_exp_now，不读烤在字典里的 exp），走 Prog.eat_pill（写进存档的修为）。
-## 2026-11-23 照 Hammer：没有丹毒了（文案删掉）；药力按丹的境界（迁移前没标境界的老丹按主角现在的境界）；瓶颈时多出来的照收、突破时结转
-func _eat_one(it: Dictionary) -> void:
-	_consume_live(it)
-	var heal := float(it.get("heal", 25))
-	var col: Color = Data.TIER_COLORS[clampi(int(it["tier"]), 0, Data.TIER_COLORS.size() - 1)]
-	if Items.is_xp_pill(it):
-		var lv0 := lv
-		var r := Prog.eat_pill(Items.pill_exp_now(it, player.realm_idx), false)
-		_sync_cult()
-		# 2026-11-20 修：和大厅 hall_pills 一样——飘实际涨上的（used，短写），不再每颗一条提示；瓶颈时写明是结转
-		var txt := "修为 +%s" % NumFmt.fmt(float(r["used"]))
-		if _at_cap():
-			txt += "（结转）"
-		_float_text(txt, Color(0.55, 1.0, 0.8))
-		_cult_changed(lv0)
-	else:
-		# 2026-11-23：heal 是气血条上的百分点，飘字写成玩家牌上的实数（heal × 气血上限 / 100）
-		_float_text("气血 +%s" % NumFmt.fmt(heal * CS.hp(lv) / 100.0), Color(1.0, 0.5, 0.45))
-	player.melee.hp = minf(player.melee.hp + heal, player.melee.HP_MAX)
-	Vfx.breakthrough(player.global_position, col, 0.25)
-	Sfx.play("ascend", -12.0, 1.4 + 0.05 * float(_float_n % 6))
 
 
 ## 主角头上飘一行字：从胸口往上升、一秒后淡出；连着飘的几行左右错开、高低错开，不叠在一起
@@ -3518,7 +3401,7 @@ func from_ring(i: int) -> void:
 
 ## 一键整理：丹药 / 符箓 / 破境丹在前，其余按每格价值从高到低
 func sort_bag() -> void:
-	var order := {"key": 0, "frag": 1, "tool": 2, "pill": 3, "gear": 4, "herb": 5, "mat": 6}
+	var order := {"key": 0, "frag": 1, "tool": 2, "gear": 4, "herb": 5, "mat": 6}
 	bag.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var ka := int(order.get(str(a["kind"]), 9))
 		var kb := int(order.get(str(b["kind"]), 9))
@@ -3757,18 +3640,18 @@ func time_left() -> float:
 	return maxf(RAID_LEN - run_t, 0.0)
 
 
-## 2026-11-20 七点之二：房主关了游戏（或去了别的房间），房间散了——还在禁地里的人当作被送出禁地：背包和心得照撤离成功结算
+## 2026-11-20 七点之二：房主关了游戏（或去了别的房间），房间散了——还在禁地里的人当作被送出禁地：背包照撤离成功结算
 func room_collapsed() -> void:
 	if not running:
 		return
 	_abort_trib()
 	if hud != null:
-		hud.banner("禁地崩塌", "房间散了，你被送出禁地 · 背包和心得照常结算", Color(0.85, 0.55, 1.0))
+		hud.banner("禁地崩塌", "房间散了，你被送出禁地 · 背包照常结算", Color(0.85, 0.55, 1.0))
 	_finish(true)
 
 
 ## 2026-11-20 七点之二：和房主断了线、却没收到关房通知（多半是自己这边网断了，也可能是房主那边崩了）——不算撤离，免得断网白拿：
-## 本局捡的东西留不住，心得 × Prog.DEATH_KEEP；带进来的法宝和随身物照「中途关游戏」那样还回洞府（存档里的 live），不算陨落
+## 本局捡的东西留不住（杀怪涨的修为早已进了存档，不丢）；带进来的法宝和随身物照「中途关游戏」那样还回洞府（存档里的 live），不算陨落
 func room_lost() -> void:
 	if not running:
 		return
@@ -3778,9 +3661,6 @@ func room_lost() -> void:
 	if _ins_fx != null and is_instance_valid(_ins_fx):
 		_ins_fx.clear()
 	var ins := insight
-	var keep := ins * Prog.DEATH_KEEP
-	if keep > 0.0:
-		Prog.profile_add_xp(keep)
 	insight = 0.0
 	insight_shown = 0.0
 	_sync_cult()
@@ -3790,7 +3670,7 @@ func room_lost() -> void:
 	stash_total = Profile.lingshi()
 	if hud != null:
 		hud.banner("与房主断开", "没能撤离：本局所得留不住，带进来的法宝和随身物已还回洞府", Color(1.0, 0.5, 0.4))
-	print("[raid] 断线（没收到关房通知）：按中途退出处理，背包 %d 件留不住，心得 %.0f 留下 %.0f" % [bag.size(), ins, keep])
+	print("[raid] 断线（没收到关房通知）：按中途退出处理，背包 %d 件留不住，本局修为 +%.0f（已在存档里）" % [bag.size(), ins])
 	await get_tree().create_timer(4.5, true, false, true).timeout
 	player.melee.hp = player.melee.HP_MAX
 	level.exit_requested.emit()
@@ -3817,8 +3697,6 @@ func _finish(success: bool) -> void:
 		return
 	running = false
 	_mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	bag.append_array(_eat_q)      # 一键服丹还没服完的放回背包
-	_eat_q.clear()
 	var value := bag_value()
 	var items := bag.duplicate()
 	var lost_gear := gear.duplicate()
@@ -3830,18 +3708,10 @@ func _finish(success: bool) -> void:
 		net_send("§k", str(_killer))      # 2026-11-25 W4：死前 10 秒内被真人打过 → 告诉他记一次击败（老版本不认 §k，照旧忽略）
 	if kills > 0:
 		Profile.add_stat("kills", kills)      # 2026-11-25 W4：本局击杀（怪 + AI 修士）记进战绩，end_raid 前写（end_raid 会存盘）
-	## 2026-11-20 数值框架：心得结算——撤离成功全数化为修为（2026-11-23 起到了瓶颈照收、突破时结转，只有结转也存满了的才散掉）；陨落 / 困死只留 Prog.DEATH_KEEP 成（现在是 0）。
-	## 房主关房（room_collapsed）照撤离成功走这里；没收到关房通知就断线的（room_lost）不走这里，心得 × DEATH_KEEP。修为先写进存档，end_raid 不再传 lv / xp
+	## 2026-12-04：杀怪的修为当场就进了存档（add_insight），撤离 / 陨落都不再结算、不丢；这里只把本局涨了多少报给结算界面。
 	if _ins_fx != null and is_instance_valid(_ins_fx):
 		_ins_fx.clear()
 	var ins := insight
-	var keep := ins if success else ins * Prog.DEATH_KEEP
-	var ins_gain := 0.0
-	var ins_ups := 0
-	if keep > 0.0:
-		var st := Prog.profile_add_xp(keep)
-		ins_gain = float(st["used"])
-		ins_ups = int(st["ups"])
 	insight = 0.0
 	insight_shown = 0.0
 	_sync_cult()
@@ -3858,15 +3728,19 @@ func _finish(success: bool) -> void:
 		Combat.slowmo(0.15, 0.6, 0.8)
 		Vfx.death_burst(player.center(), Color(1.0, 0.3, 0.25))
 	hud.show_result(success, items, value, kills, stash_total, {"res": res, "lost_gear": lost_gear, "ring": ring.duplicate(),
-			"ins": ins, "ins_gain": ins_gain, "ins_ups": ins_ups, "ins_lost": ins - ins_gain, "lv": lv, "inh": inh, "fj": fjr})
+			"ins": ins, "ins_gain": ins, "ins_ups": 0, "ins_lost": 0.0, "lv": lv, "xp": xp, "inh": inh, "fj": fjr})
 	print("[raid] 法诀结算：%s 入库 %d 件 掉落 %d 件" % ["撤离" if success else "陨落", (fjr["got"] as Array).size(), (fjr["lost"] as Array).size()])
 	print("[raid] 传承结算：%s 熟练 +%.0f（%s Lv%d → Lv%d）材料 %s 碎片 %s 丢失材料 %s 碎片 %s" % ["撤离" if success else "陨落", float(inh.get("exp_v", 0.0)),
 			str(inh.get("exp_id", "")), int((inh.get("exp", {}) as Dictionary).get("lv0", 0)), int((inh.get("exp", {}) as Dictionary).get("lv1", 0)),
 			str(inh.get("mats", {})), str(inh.get("shards", [])), str(inh.get("lost_mats", {})), str(inh.get("lost_shards", []))])
-	print("[raid] 结算：%s 带出 %d 件 价值 %d 击杀 %d 洞府灵石 %d 丢失法宝 %d 储物戒 %d 件 心得 %.0f → 修为 +%.0f（升 %d 级，散去 %.0f）Lv.%d" % [
+	print("[raid] 结算：%s 带出 %d 件 价值 %d 击杀 %d 洞府灵石 %d 丢失法宝 %d 储物戒 %d 件 本局修为 +%.0f Lv.%d" % [
 			"撤离成功" if success else "陨落", items.size() if success else 0,
-			value if success else 0, kills, stash_total, 0 if success else lost_gear.size(), ring.size(), ins, ins_gain, ins_ups, ins - ins_gain, lv])
-	await get_tree().create_timer(4.5, true, false, true).timeout
+			value if success else 0, kills, stash_total, 0 if success else lost_gear.size(), ring.size(), ins, lv])
+	# 2026-12-04 撤离成功的结算页有动画：等它放完 / 玩家点掉（raid_hud.wait_result）；别的照旧 4.5 秒
+	if hud != null and hud.has_method("wait_result"):
+		await hud.wait_result()
+	else:
+		await get_tree().create_timer(4.5, true, false, true).timeout
 	player.melee.hp = player.melee.HP_MAX
 	level.exit_requested.emit()
 
@@ -3885,13 +3759,13 @@ func _process(dt: float) -> void:
 		if not is_instance_valid(_trib) and YuanyingCine.playing == null:
 			_end_trib()
 		return
-	## 2026-11-23：渡劫失败后 _trib_hold 秒内不起劫；身上还有本境丹时也缓几秒、一键服丹排着队时等服完（突破以后就服不了了）。GM 渡劫不等
+	## 2026-11-23：渡劫失败后 _trib_hold 秒内不起劫。GM 渡劫不等
 	if _trib_hold > 0.0:
 		_trib_hold -= dt
 		if _trib_hold <= 0.0 and _trib_to < 0 and _at_cap():
-			# 2026-11-23：渡劫失败后修为结转还在、照样卡在瓶颈——不自己再起劫（不然隔一分钟就扣一次布阵灵石），等玩家服丹时由 _cult_changed 再起
-			hud.toast("心境已稳，服一颗丹即可再引雷劫", Color(1.0, 0.86, 0.45))
-	if _trib_to >= 0 and (_trib_free or (_trib_hold <= 0.0 and _eat_q.is_empty())):
+			# 2026-11-23：渡劫失败后修为结转还在、照样卡在瓶颈——不自己再起劫（不然隔一分钟就扣一次布阵灵石），等玩家再杀一只时由 _cult_changed 再起
+			hud.toast("心境已稳，再斩一只妖物即可再引雷劫", Color(1.0, 0.86, 0.45))
+	if _trib_to >= 0 and (_trib_free or _trib_hold <= 0.0):
 		_try_start_trib()
 		if _in_trib:
 			return
@@ -3905,21 +3779,12 @@ func _process(dt: float) -> void:
 	_update_pickups(dt)
 	if camps != null:
 		camps.frame()
-	# 一键服丹：一颗颗出队。2026-11-23：瓶颈时照服（结转），结转也存满了才停、剩下的放回背包；排队时境界变了服不了的也放回去
-	if not _eat_q.is_empty():
-		_eat_t -= dt
-		if _eat_t <= 0.0:
-			_eat_t = EAT_GAP
-			if _xp_full():
-				hud.toast("修为已满，先去渡劫，余下 %d 颗放回背包" % _eat_q.size(), Color(1.0, 0.75, 0.45))
-				bag.append_array(_eat_q)
-				_eat_q.clear()
-			else:
-				var it: Dictionary = _eat_q.pop_front()
-				if _edible(it):
-					_eat_one(it)
-				else:
-					bag.append(it)
+	# 2026-12-04：杀怪涨的修为隔 15 秒存一次盘（存档里有 live，中途关游戏也照常恢复）
+	if _save_t > 0.0:
+		_save_t += dt
+		if _save_t >= 15.0:
+			_save_t = 0.0
+			Profile.save()
 	var hurt_now := player.melee.hp < _last_hp - 0.01
 	_update_extract(dt)
 	if not running:

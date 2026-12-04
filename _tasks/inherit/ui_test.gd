@@ -778,8 +778,16 @@ func _draw_case(p: String) -> void:
 		ui.call("open_page", "draw")
 	else:
 		await open_ui("draw", "hualong")
+	if p == "drawidle":
+		# 2026-12-03：星界没搭完时整屏盖载入页（load_veil.gd），按钮先不出；搭完了撤掉、按钮升上来
+		var pg0: Control = ui.get("page")
+		var lv: Variant = pg0.get("_loading")
+		check("刚开启灵页：先盖着载入页、按钮还没出", lv != null and is_instance_valid(lv) and not (pg0.get("_ui") as Control).visible)
+		await shot(p)
 	await wait(1.4)
 	var pg: Control = ui.get("page")
+	if p == "drawidle":
+		check("星界搭好后载入页撤掉了", not is_instance_valid(pg.get("_loading")))
 	var stg: Object = pg.get("_scene")
 	check("启灵页开出来（%s）：3D 星界" % p, str(ui.call("tab_key")) == "draw" and str(pg.call("state")) == "idle" and stg != null and stg.has_method("cam_shot"))
 	var bar: Control = ui.get("_bar")

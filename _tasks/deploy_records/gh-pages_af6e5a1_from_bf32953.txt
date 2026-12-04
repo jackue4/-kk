@@ -1,0 +1,11 @@
+2026-12-04 上午  gh-pages bf32953 -> af6e5a1  斗法场入口挪到广场正中的灵泉台上空 + 主城关远景虚化
+用户：「换一下黑洞的入口，放在大厅中间的位置，中间喷泉保留，上面旋转的装饰去掉，换成黑洞入口」；「镜头上方老有一种模糊的感觉，看不清，看一下是什么问题」
+改动（源码没提交）：
+  scripts/hub_hall.gd   LANDMARK = false（紫晶 / 小晶片 / 两道符环不建，_process 判空）；北墙「关卡入口」匾只在 DOORS 时挂；_process 里主城每帧兜底关掉镜头远景虚化
+                        （camera_rig 默认 260 米外起虚化；meadow_level 退出时会写回开着）
+  scripts/brawl/brawl_entry.gd  AT_Z = 0、门缩 0.85、抬 0.95 米（门下沿 ~5.6 米、灵泉台顶 ~4.5 米）；藏掉门脚阵台 / 阵纹 / 地光，留光柱；
+                        站定条件 = 站在灵泉台上（离中心 < 8.8 米、脚比地面高 0.55 米以上）；回城落点 (0, 地面, 14)
+  scripts/brawl/brawl_exit.gd + shaders/brawl_exit_portal.gdshader  天窗写深度（depth_draw_always + 全透明处 discard）、题字 ALPHA_CUT_OPAQUE_PREPASS：不被斗法场景深按身后星空糊掉
+  scripts/brawl/brawl_test.gd  先站台南 14 米、再上灵泉台 (2, 1.15, 4) 站定
+做法：底 = 线上 bf32953 pck（和本地 xian_web_brawl3/web/index.pck 逐字节相同），pck_overlay_del.py 规则 rules2.txt 换 5 项；pck 54,069,056 -> 54,070,144。
+验证：原生桌面 --brawl-test 全部通过；本地网页包无界面 Edge probe_brawl.html 全部通过、0 个 SCRIPT ERROR。

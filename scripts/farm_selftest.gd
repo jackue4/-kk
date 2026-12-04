@@ -172,16 +172,14 @@ static func run(hub: Node) -> void:
 		if not (g["cells"] as Array).is_empty():
 			groups += (g["mmis"] as Array).size()
 	res.append("站在第一块地南边，灵田全空：%s；96 株同屏：%s；合批后植株一共 %d 个 MultiMesh" % [perf_empty, perf_full, groups])
-	# 6 丹房：灵草 + 灵果 → 中品
-	var mid: Dictionary = {}
+	# 6 2026-12-04 丹房不再炼修为丹：灵草灵果只卖灵石（丹方里不该有灵草 / 灵果，选种说明写的是卖多少灵石）
+	var herb_in_recipe := false
 	for r: Dictionary in Items.recipes():
-		if str(r["out"].get("kind", "")) == "pill" and int(r["out"].get("grade", 0)) == 1 and int(r["out"].get("tier", -1)) == 0:
-			mid = r
-	if not mid.is_empty() and not Profile.can_craft(mid):
-		Profile.stash().append(Items.herb(0))
-		Profile.stash().append(FarmData.fruit("七彩灵莓"))
-	var err_c: String = Profile.craft(mid) if not mid.is_empty() else "没有丹方"
-	res.append("丹房中品丹方 %d 条；炼「%s」：%s" % [FarmData.recipes().size(), str(mid.get("out", {}).get("name", "?")), "成" if err_c == "" else err_c])
+		for nm: String in (r["need"] as Dictionary).keys():
+			if Items.HERBS.has(nm) or not FarmData.fruit(nm).is_empty():
+				herb_in_recipe = true
+	res.append("丹房 %d 条丹方（都是残片合破境丹）里用到灵草 / 灵果：%s（应为 false）；灵参说明「%s」灵莓说明「%s」" % [Items.recipes().size(), str(herb_in_recipe),
+			FarmData.use_line(FarmData.PLANTS[0]), FarmData.use_line(FarmData.PLANTS[1])])
 	# 7 老存档：上午那版十二块单格地里种着的挪进前几格
 	var farm_bak: Dictionary = (Profile.data()["farm"] as Dictionary).duplicate(true)
 	var t_old := FarmPlots.now() - 50.0

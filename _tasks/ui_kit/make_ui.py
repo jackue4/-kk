@@ -9,9 +9,9 @@
   seal      朱砂印（空白）        → seal.png       白 + 透明度，上面的字游戏里用字体写
   mulan     木兰草原淡彩          → level_mulan.png 择境卡片上的画
   icon_*    丹药 / 飞剑 / 灵材 / 储物袋 → icon_*.png 抠掉白底
-  icon_pill_heal / icon_pill_0..4   回春丹 + 五个品阶的修为丹（瓶子一族：陶葫芦 → 青玉瓶 → 青花瓶 → 紫晶瓶 → 金玉葫芦）
   icon_key_1..7                     七种破境丹（盒子一族，颜色跟着要去的境界走）
-      只加工丹药这十三张：python -I _tasks/ui_kit/make_ui.py pills（提示词记在 PILL_ICONS 上面）
+      （2026-12-04 修为丹 / 回春丹删了，icon_pill / icon_pill_0..4 / icon_pill_heal 和原图一起删了）
+      只加工这七张：python -I _tasks/ui_kit/make_ui.py pills（提示词记在 PILL_ICONS 上面）
 另外几张细墨线框（九宫格，白 + 透明度，游戏里染成墨色 / 朱砂色）和一张柔和的投影是这里直接画的。
 「白 + 透明度」的图在游戏里用 modulate 上色，所以同一张图能当墨色也能当朱砂色。
 """
@@ -197,7 +197,7 @@ def make_enso(thin=0.42, fit=0.84):
 #           筑基丹 素木盒绿绸 + 翠绿云纹丹 · 降尘丹 青花瓷圆盒 + 天蓝星点丹 · 定灵丹 紫漆银角盒 + 紫色灵纹丹
 #           化神丹 红漆描金盒 + 橙金火纹丹带两朵小火苗 · 炼虚丹 墨玉八角盒青线 + 淡青漩涡丹
 #           合体丹 朱红圆盒金龙扣 + 半红半金的太极丹 · 大乘丹 金莲花盒 + 缠三道金环的珠白丹
-PILL_ICONS = ["icon_pill_heal"] + [f"icon_pill_{i}" for i in range(5)] + [f"icon_key_{i}" for i in range(1, 8)]
+PILL_ICONS = [f"icon_key_{i}" for i in range(1, 8)]
 
 
 def make_pill_icons():
@@ -343,7 +343,7 @@ def main():
         "frame_panel": frame_panel(), "frame_line": frame_line(), "frame_slot": frame_slot(), "frame_bar": frame_bar(),
         "shadow": make_shadow(),
     }
-    for n in ["icon_pill", "icon_gear", "icon_mat", "icon_pouch"]:
+    for n in ["icon_gear", "icon_mat", "icon_pouch"]:
         made[n] = make_icon(n)
     # 2026-11-20 搜打撤改造加的：灵草 / 破境丹 / 符箓 / 储物戒 / 灵石 / 守·识·养 三类法宝
     for n in ["icon_herb", "icon_key", "icon_tool", "icon_ring", "icon_lingshi", "icon_guard", "icon_seek", "icon_vital"]:

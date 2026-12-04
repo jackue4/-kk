@@ -1,0 +1,15 @@
+2026-12-04  gh-pages af6e5a1 -> 35180b1  全局去掉镜头景深，改成只虚化场景外面的远景
+用户：「镜头模糊的问题，不止是大厅，全局都是这样，你统一改造一下，我只需要场景外面的地方是背景虚化的即可」
+改动（源码没提交）：
+  scripts/main.gd           cam.cam.attributes = null（camera_rig 默认的 260 米远景虚化、草原 / ex / 斗法场自己开的景深全部失效——它们都判 attributes != null）；
+                            电脑（非手机、非兼容渲染器、没有 --no-back-blur）在 cam.cam 下挂 BackBlur
+  scripts/back_blur.gd（新） + shaders/back_blur.gdshader（新）  全屏面片（POSITION 铺满、render_priority 最低），读屏幕 + 深度，重建世界坐标：
+                            天空不碰、场景圆（水平半径）以内不碰、往外 trans 米 textureLod 越来越糊；keep 4 个球不碰。范围每帧问 level.scene_bounds() / hub.scene_bounds() + scene_keep()，没有就以主角为圆心 300 / 400
+  scripts/hub_hall.gd       scene_bounds = 原点 200 米 / 320；scene_keep = 四颗星球；全景天空 soft = 0.012（电脑）；去掉 af6e5a1 里那段每帧关景深
+  shaders/pano_sky.gdshader soft：两圈 12 点圆盘平均（只糊 pano，宇宙星空不糊）
+  scripts/brawl/brawl_level.gd  scene_bounds = 原点 BOUND 330 / 260
+  scripts/brawl/brawl_test.gd   air_a_nodof / back_noblur 对照（关 BackBlur）
+做法：底 = 线上 af6e5a1 pck（和本地逐字节相同），rules3.txt；pano_sky 线上 = HEAD（核对过）；迷你工程里 pano_sky 的 .uid 换成主工程的（否则 uid_cache 一个路径两个号），
+  back_blur 两个 .uid 拷回主工程。pck 54,070,144 -> 54,076,360。
+验证：原生桌面 --brawl-test 全部通过（斗法场地平线开 / 关对照：开了变软）；--level-test desert 20/21（「境界守卫（结丹进不去）」不过——沙海现在本来就是结丹可进，自检过时，和这次无关）；
+  本地网页包无界面 Edge probe_brawl.html 全部通过、0 个 SCRIPT ERROR（网页本来就没有景深，画面不变）。

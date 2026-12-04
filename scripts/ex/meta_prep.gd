@@ -3,16 +3,16 @@ extends Control
 ## 「左侧是玩家形象，周围是装备的武器，右侧就是仓库」（给的参考是：左边人物 + 装备格，中间物品格子，右边选中那件的说明）。
 ## 同一天第二轮（用户看过第一版）：「现在有太多废话文字了，备战标题可以不要，穿在身上的...不掉落，这些提示词也不用」
 ## 「备战的界面我不希望能跳到换角色的入口」「角色下面不用说明打怪，打人的伤害值，我希望是一个战力值在这里，玩家穿脱装备这里的数值实时更新，让玩家看的更爽」。
-## 2026-11-25 主干解耦：回到吃丹修仙，数据全走 raid_profile.gd（老洞府 abode_ui.gd 那套），版式 / 动画照旧：
-##   左：出战的英雄（3D 小像，手指能转着看）；左列 3 格 = 佩戴法宝（陨落即失），右列 4 格 = 随身丹符（进图直接放进背包）；
+## 2026-11-25 主干解耦：数据全走 raid_profile.gd（老洞府 abode_ui.gd 那套），版式 / 动画照旧：
+##   左：出战的英雄（3D 小像，手指能转着看）；左列 3 格 = 佩戴法宝（陨落即失），右列 4 格 = 随身破境丹 / 符箓（进图直接放进背包）；
 ##       人物脚下：境界 · 第几层 + 一道修为细条，下面一个大大的战力（CS.power，和左上玩家牌同一个数），佩戴 / 取下法宝时滚数 + 「+N / -N」。
 ##       局内（洞府锁着）或修为到了瓶颈时左上角一行字，平时不写
-##   中：「仓库」「储物戒」两页 + 一排筛选（全部 / 法宝 / 丹药 / 破境 / 灵草 / 灵材 / 符箓）+ 物品格子（仓库里一样的东西叠成一格）；
+##   中：「仓库」「储物戒」两页 + 一排筛选（全部 / 法宝 / 破境 / 灵草 / 灵材 / 符箓；2026-12-04 丹药那颗删了）+ 物品格子（仓库里一样的东西叠成一格）；
 ##       仓库底下「领取散修行囊」（穷到没法宝时才有），储物戒底下「扩到 N 格」
 ##   右：选中那件的大图标、名字、品阶、说明、值多少、佩戴 / 取下后战力变多少，下面能做的事：
-##       佩戴 / 随身带上 / 服下（和主城底部一键服丹同一份逻辑：hall_pills.gd 的 eat_stack）/ 收进储物戒 / 卖出 / 取下 / 放回仓库 / 取回仓库
+##       佩戴 / 随身带上 / 收进储物戒 / 卖出 / 取下 / 放回仓库 / 取回仓库
 ## 一进来 / 换一边 / 做完一件事都自动选中一件（右边不会空着）；一件都没有时右边那块收起来。
-## 点空的法宝格 = 筛出法宝、点空的随身格 = 筛出丹药。穿戴 / 挪动时图标飞过去、人亮个相。
+## 点空的法宝格 = 筛出法宝、点空的随身格 = 筛出破境丹（最后一格筛符箓）。穿戴 / 挪动时图标飞过去、人亮个相。
 ## 2026-11-30 上古传承（用户：「玩家获取的传承，应该在背包内可见，有个槽位方便玩家装卸」「传承是消耗的，用了一次后，会永久获得传承的能力，
 ## 用了新的传承后，会替代之前的传承技能，养成新的传承」）：
 ##   左：法宝列下面一枚圆形「本命」印槽（金边按品阶染色）= 现在的本命传承（图标 + Lv）；空着写淡淡的「传承」，点了筛出传承。
@@ -29,7 +29,6 @@ const HeroDoll := preload("res://scripts/ex/hero_doll.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Prog := preload("res://scripts/progression.gd")
-const HallPills := preload("res://scripts/hall_pills.gd")
 const Abode := preload("res://scripts/abode_ui.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")
@@ -46,7 +45,7 @@ const COLS := 5
 const DETAIL_W := 352.0
 const CORNER := 54.0
 const POWER_H := 150.0
-const FILTERS := [["all", "全部"], ["gear", "法宝"], ["pill", "丹药"], ["break", "破境"], ["herb", "灵草"], ["mat", "灵材"], ["tool", "符箓"], ["inh", "传承"]]
+const FILTERS := [["all", "全部"], ["gear", "法宝"], ["break", "破境"], ["herb", "灵草"], ["mat", "灵材"], ["tool", "符箓"], ["inh", "传承"]]
 const FILTER_SEP := 7.0
 const SEAL := 98.0               # 本命传承印槽的直径（和法宝格一样宽，摆在法宝列下面）
 ## 穿戴时人摆的姿势（combat_poses.gd 的 SEQ；没有的英雄只亮石台）
@@ -170,7 +169,7 @@ func _build_mid() -> void:
 	_filter_row.add_theme_constant_override("separation", int(FILTER_SEP))
 	_mid.add_child(_filter_row)
 	var gw := float(COLS) * TILE.x + float(COLS - 1) * GAP
-	var fw := floorf((gw - FILTER_SEP * float(FILTERS.size() - 1)) / float(FILTERS.size()))      # 八颗正好排满格子那么宽
+	var fw := floorf((gw - FILTER_SEP * float(FILTERS.size() - 1)) / float(FILTERS.size()))      # 几颗正好排满格子那么宽
 	for f: Array in FILTERS:
 		var b := MetaKit.tab(str(f[1]), fw, 46.0, 21)
 		b.pressed.connect(set_filter.bind(str(f[0])))
@@ -408,7 +407,7 @@ func _rebuild_slots() -> void:
 		defs.append(["gear", s, gear[s] if s < gear.size() else {}, MetaKit.tex("meta_slot_chip")])
 	var carry := Profile.carry()
 	for s in Profile.CARRY_SLOTS:
-		defs.append(["carry", s, carry[s] if s < carry.size() else {}, UiStyle.icon("tool" if s == Profile.CARRY_SLOTS - 1 else "pill")])
+		defs.append(["carry", s, carry[s] if s < carry.size() else {}, UiStyle.icon("tool" if s == Profile.CARRY_SLOTS - 1 else "key")])
 	for e: Array in defs:
 		var slot := str(e[0])
 		var idx := int(e[1])
@@ -664,16 +663,8 @@ func _rebuild_detail() -> void:
 			return
 	if kind == "gear":
 		_act("佩戴", "primary", _do_move.bind("stash", i, "gear"))
-	elif ["pill", "key", "tool"].has(kind):
-		_act("随身带上", "gold" if Items.is_xp_pill(it) else "primary", _do_move.bind("stash", i, "carry"))
-	if Items.is_xp_pill(it):
-		var e := Prog.pill_use_err(it, r)
-		if e == "":
-			_act("服下", "primary", _do_eat.bind(i, 1))
-			if n > 1:
-				_act("服下这一摞 ×%d" % n, "gold", _do_eat.bind(i, -1))
-		else:
-			_d_box.add_child(MetaKit.para(e, 20, w, MetaKit.BAD))
+	elif ["key", "tool"].has(kind):
+		_act("随身带上", "primary", _do_move.bind("stash", i, "carry"))
 	_act("收进储物戒", "ghost", _do_move.bind("stash", i, "ring"))
 	if val > 0:
 		_act("卖出　%s" % NumFmt.fmt(float(val)), "ghost", _do_sell.bind(i, 1))
@@ -1003,19 +994,19 @@ func _sync_selected() -> void:
 	_seal.set_selected(sid != "" and sid == _seal.id)
 
 
-## 点左右两列：有东西 = 选中它；空的 = 仓库里筛出能放进这一格的（法宝 / 丹药）
+## 点左右两列：有东西 = 选中它；空的 = 仓库里筛出能放进这一格的（法宝 / 破境丹；随身最后一格是符箓）
 func _on_slot(slot: String, idx: int) -> void:
 	if idx < _src_list(slot).size():
 		select(slot, idx)
 		return
-	var want := "gear" if slot == "gear" else "pill"
+	var want := "gear" if slot == "gear" else ("tool" if idx == Profile.CARRY_SLOTS - 1 else "break")
 	var has := false
 	for it: Dictionary in Profile.stash():
 		var k := str(it.get("kind", ""))
 		if k == want or (slot == "carry" and (k == "key" or k == "tool")):
 			has = true
 	if not has:
-		shell.call("toast", "仓库里还没有%s" % ("法宝" if slot == "gear" else "丹符"))
+		shell.call("toast", "仓库里还没有%s" % ("法宝" if slot == "gear" else "破境丹 / 符箓"))
 		return
 	_list = "stash"
 	_sel = {}
@@ -1102,21 +1093,6 @@ func _do_move(src: String, i: int, dst: String) -> void:
 		shell.call("fly", MetaKit.icon(it), p0, _center(to), func() -> void:
 			if is_instance_valid(to):
 				MetaKit.pop(to, 1.12))
-
-
-## 服下仓库第 i 件那一摞里的 cnt 颗（-1 = 整摞）：和主城底部「一键服丹」同一份逻辑（hall_pills.gd 的 eat_stack）
-func _do_eat(i: int, cnt: int) -> void:
-	var key := str(_sel.get("key", ""))
-	var res: Dictionary = HallPills.eat_stack(i, cnt)
-	if _fail(str(res["err"]) if int(res["n"]) == 0 else ""):
-		return
-	_reselect(key)
-	refresh()
-	shell.call("sfx", "ascend", -10.0, 1.3)
-	var txt := "修为 +%s" % NumFmt.fmt(float(res["got"]))
-	if int(res["ups"]) > 0:
-		txt += "　修为精进 Lv.%d" % int(res["lv"])
-	shell.call("ok", txt)
 
 
 ## 卖出仓库第 i 件那一叠里的 cnt 件（-1 = 整叠）：古宝以上 / 破境丹先问一句

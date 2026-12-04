@@ -1,4 +1,7 @@
 extends SceneTree
+## 2026-12-04 丹药改版（用户：「我不要做吃丹这种玩法了，我想做大世界打怪升级」）：修为丹 / 霸主精魄 / 回春丹 / 打坐全删，修为只从杀怪（当场进修为、
+##   陨落也不丢）和离线收益（Prog.offline_rate）来；掉落里原来那一档丹分给了法宝 / 灵材 / 灵草（都卖灵石）。下面讲丹 / 打坐的老注释是当年的，
+##   --o 的 pill / pillg / ovl / ovp / med / medg 已经没用了；med 现在乘在离线收益上。
 ## 一辈子的修为成长模拟（2026-11-20）：直接调游戏里的真代码——修为曲线 / 心得 / 打坐 / 突破价格（scripts/progression.gd）、
 ## 掉落表（raid_items.gd 的 roll / rpill / overlord / key / herb）、品阶运气（raid_data.gd 的 roll_tier）、搜点出货规则（照抄 raid_search.gd 的 _finish）。
 ## 杀怪速度、怪的种类比例、心得系数用 raid_pace_test.gd 在真实大世界里量出来的数（pace.json；没有就用下面 PACE_DEFAULT）。
@@ -25,7 +28,6 @@ const Prog := preload("res://scripts/progression.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Data := preload("res://scripts/raid_data.gd")
 const RM := preload("res://scripts/raid_manager.gd")
-const PILL_PREF := 3.0      # 挑背包时修为丹（现在或以后能服的）按卖价的几倍算（真人更想要修为丹）
 
 const NAMES := ["炼气", "筑基", "结丹", "元婴", "化神", "炼虚", "合体", "大乘"]
 const SITE_KINDS := ["jar", "herb", "grave", "vault"]
@@ -110,9 +112,9 @@ func _init() -> void:
 	json_out["pace_realm"] = pace_realm
 	json_out["realm_total"] = range(8).map(func(r: int) -> float: return Prog.realm_total(r))
 	# PILL_EXP 留着（pace.html 读它 .join()）：2026-11-23 起丹按境界，真正用的是 PILL_BASE × XP_SCALE × 品质
-	json_out["params"] = {"KILL_BASE": Prog.KILL_BASE, "KILL_G": Prog.KILL_G, "KILL_CAP_N": Prog.KILL_CAP_N, "PILL_EXP": Prog.PILL_EXP, "MED_RATE": Prog.MED_RATE,
+	json_out["params"] = {"KILL_BASE": Prog.KILL_BASE, "KILL_G": Prog.KILL_G, "KILL_CAP_N": Prog.KILL_CAP_N, "PILL_EXP": [], "OFFLINE_XP": Prog.OFFLINE_XP,
 			"BREAK_COST": Prog.BREAK_COST, "KILL_DROP": RM.KILL_DROP, "MOB_CAP": RM.MOB_CAP, "MOB_CAP_MOBILE": RM.MOB_CAP_MOBILE, "O": O,
-			"PILL_BASE": Prog.PILL_BASE, "XP_SCALE": Prog.XP_SCALE, "OVERLORD_P": Prog.OVERLORD_P, "OVERLORD_PCT": Prog.OVERLORD_PCT, "REALM_MOB_LV": Prog.REALM_MOB_LV}
+			"XP_SCALE": Prog.XP_SCALE, "REALM_MOB_LV": Prog.REALM_MOB_LV}
 	for pk: String in profs:
 		_report(pk, runs)
 	if json_out.has("_path"):
@@ -292,40 +294,20 @@ func _vm(items: Array, depth: float) -> Array:
 func _site_items(kind: String, ri: int, depth: float) -> Array:
 	var info: Array = SITE[kind]
 	var n := rng.randi_range(int(info[0]), int(info[1]))
-	var pr := Prog.pill_realm_at(ri, depth)
 	var items: Array = []
 	match kind:
 		"herb":
 			for i in n:
 				items.append(Items.herb(ri if rng.randf() > 0.12 or ri >= 4 else ri + 1))
 			if rng.randf() < 0.2:
-				items.append(Items.rpill(pr, Prog.roll_grade(depth, rng)))
+				items.append(Items.herb(mini(ri + 1, 4)))
 		"vault":
-			items = Items.roll(ri, n, rng, float(info[2]), depth, pr)
+			items = Items.roll(ri, n, rng, float(info[2]), depth)
 			if rng.randf() < Prog.VAULT_KEY:
 				items.append(Items.key(Prog.roll_key_to(ri, rng, depth)))
 		_:
-			items = Items.roll(ri, n, rng, float(info[2]), depth, pr)
+			items = Items.roll(ri, n, rng, float(info[2]), depth)
 	return _vm(items, depth)
-
-
-func _is_xp(it: Dictionary) -> bool:
-	return str(it["kind"]) == "pill" and Items.is_xp_pill(it)
-
-
-## 这颗修为丹现在或以后还能服（霸主精魄一直能；本境丹要境界 ≤ 丹的境界）
-func _future(it: Dictionary, realm: int) -> bool:
-	if it.has("min_realm"):
-		return true
-	return int(it.get("realm", realm)) >= realm
-
-
-## 这颗丹在境界 realm 服下的药力（--o 的 pill / pillg / ovp 乘上去）
-func _pexp(it: Dictionary, realm: int) -> float:
-	var e := Items.pill_exp_now(it, realm)
-	if it.has("min_realm"):
-		return e * float(O["ovp"])
-	return e * float(O["pill"]) * pow(float(O["pillg"]), float(int(it.get("realm", realm))))
 
 
 func _raid(S: Dictionary, P: Dictionary) -> void:
@@ -354,28 +336,25 @@ func _raid(S: Dictionary, P: Dictionary) -> void:
 	var unit := _ins(mob_lv, 1.0, ri)
 	var ins := float(kills) * float(pc["avg_k"]) * unit * float(O["ins"])
 	S["kills_in"][realm] = int(S["kills_in"][realm]) + kills
-	# 怪掉的东西：丹按怪自己的档出（= 本境界）
+	# 怪掉的东西
 	for i in kills - elites:
 		if rng.randf() < float(O["drop"]):
-			items.append_array(_vm(Items.roll(ri, 1, rng, 0.0, depth, tag), depth))
+			items.append_array(_vm(Items.roll(ri, 1, rng, 0.0, depth), depth))
 	for i in elites:
-		items.append_array(_vm(Items.roll(ri, 2, rng, 0.5, depth, tag), depth))
+		items.append_array(_vm(Items.roll(ri, 2, rng, 0.5, depth), depth))
 	if can_boss:
 		for i in _poisson(float(pc["boss_pm"]) * T):
 			if rng.randf() < float(P["boss"]):
 				# 游荡首领：当地等级 + 1 夹进当地的档（规格 v2 A），档 = 当地怪的档
-				items.append_array(_vm(Items.roll(ri, 3, rng, 0.8, depth, tag), depth))
+				items.append_array(_vm(Items.roll(ri, 3, rng, 0.8, depth), depth))
 	if can_boss and T > 6.0 and rng.randf() < float(P["lair"]):
-		var lt := Prog.lair_tag(ri)
 		var la := _lair(ri)
 		var ldep := float(la[0])
 		ins += _ins(int(la[1]), 14.0, ri) * float(O["ins"])
 		S["lair_in"][realm] = int(S["lair_in"][realm]) + 1
-		items.append_array(_vm(Items.roll(ri, 5, rng, 1.3, ldep, lt), ldep))
+		items.append_array(_vm(Items.roll(ri, 5, rng, 1.3, ldep), ldep))
 		items.append(Items.frag(Prog.frag_to(ri)))
-		if rng.randf() < Prog.OVERLORD_P[lt] * float(O["ovl"]):
-			items.append(_vm([Items.overlord(lt)], ldep)[0])
-		items.append_array(_vm(Items.roll(ri, 3, rng, 1.0, ldep), ldep))      # 巢穴边上的宗门宝罐（搜点：丹按那里的位置 Prog.pill_realm_at 出）
+		items.append_array(_vm(Items.roll(ri, 3, rng, 1.0, ldep), ldep))      # 巢穴边上的宗门宝罐
 	var cw: Array = COUNTS[ri]
 	var csum := 0.0
 	for c: int in cw:
@@ -398,6 +377,7 @@ func _raid(S: Dictionary, P: Dictionary) -> void:
 	S["raids_in"][realm] = int(S["raids_in"][realm]) + 1
 	S["act_s"] = float(S["act_s"]) + T * 60.0
 	S["hours_in"][realm] = float(S["hours_in"][realm]) + T / 60.0
+	_add(S, ins, "kill")      # 2026-12-04：杀怪当场进修为，陨落也不丢
 	if dies:
 		# 储物戒保住一件：有破境丹就保它（其余都丢）
 		for it: Dictionary in items:
@@ -405,13 +385,10 @@ func _raid(S: Dictionary, P: Dictionary) -> void:
 				S["keys"].append(int(it["to"]))
 				return
 		return
-	_add(S, ins, "kill")
-	# 背包 12 格：破境丹、残片不占（直接记上），其余按每格值多少挑（现在或以后能服的修为丹按卖价 × PILL_PREF），和游戏里背包满了「以贵换贱」一个思路
+	# 背包 12 格：破境丹、残片不占（直接记上），其余按每格值多少挑，和游戏里背包满了「以贵换贱」一个思路
 	var all: Array = []
 	for it: Dictionary in items:
 		var kd := str(it["kind"])
-		if _is_xp(it):
-			S["xp_seen"] = int(S.get("xp_seen", 0)) + 1      # 统计用（raid_pills.gd）：这局掉了几颗修为丹（进背包挑选之前）
 		if kd == "key":
 			if int(it["to"]) > realm:
 				S["keys"].append(int(it["to"]))
@@ -427,12 +404,9 @@ func _raid(S: Dictionary, P: Dictionary) -> void:
 		if used + s > BAG:
 			continue
 		used += s
-		if _is_xp(it) and _future(it, realm):
-			S["pills"].append(it)
-		else:
-			var v := float(it["value"])      # 其余（含锁在更低境界、再也服不了的丹）回去卖掉
-			S["ls"] = float(S["ls"]) + v
-			S["ls_in"][realm] = float(S["ls_in"][realm]) + v
+		var v := float(it["value"])      # 带出来的都回去卖掉
+		S["ls"] = float(S["ls"]) + v
+		S["ls_in"][realm] = float(S["ls_in"][realm]) + v
 
 
 ## 心得：直接调 Prog.insight（带区域），--o 的 kb / kg 按比例乘上去
@@ -442,84 +416,20 @@ func _ins(lv: int, k: float, ri: int) -> float:
 	return Prog.insight(l, k, ri) * ratio
 
 
-func _worth(it: Dictionary, realm: int) -> float:
-	var v := float(it["value"])
-	if _is_xp(it) and _future(it, realm):
-		v *= PILL_PREF
-	return v / float(Items.size_of(it))
+func _worth(it: Dictionary, _realm: int) -> float:
+	return float(it["value"]) / float(Items.size_of(it))
 
 
-func _med(realm: int) -> float:
-	return Prog.med_rate(realm) * float(O["med"]) * pow(float(O["medg"]), float(realm))
+## 离线每秒的修为（Prog.offline_rate；--o 的 med 乘上去）
+func _off(realm: int) -> float:
+	return Prog.offline_rate(realm) * float(O["med"])
 
 
-## 局间在洞府：一键服丹（2026-11-23 照 Hammer：没有丹毒、打坐服丹不加成），打坐剩下的时间按打坐速度涨修为；能突破就突破
+## 局间在主城：卖东西、能突破就突破（2026-12-04 起没有服丹、打坐了）
 func _hub(S: Dictionary, _P: Dictionary, secs: float) -> void:
 	S["act_s"] = float(S["act_s"]) + secs
 	S["hours_in"][int(S["realm"])] = float(S["hours_in"][int(S["realm"])]) + secs / 3600.0
-	_sell_for_break(S)
-	_eat(S)
-	_add(S, _med(int(S["realm"])) * secs, "med")
 	_break(S)
-	_eat(S)
-
-
-## 一键服丹：仓库里所有能服的修为丹（Prog.pill_use_err）从大到小一摞吃完；瓶颈时照样吃（溢出结转），溢出存满了就停（不扣丹）
-func _eat(S: Dictionary) -> void:
-	var realm := int(S["realm"])
-	var pills: Array = S["pills"]
-	pills.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _pexp(a, realm) > _pexp(b, realm))
-	var left: Array = []
-	for it: Dictionary in pills:
-		if Prog.pill_use_err(it, realm) != "" or _full(S):
-			left.append(it)
-			continue
-		S["pill_exp_now"] = float(S.get("pill_exp_now", 0.0)) + _pexp(it, realm)      # 统计用（raid_pills.gd）
-		_add(S, _pexp(it, realm), "pill")
-		S["eat_in"][realm] = int(S["eat_in"][realm]) + 1
-		if it.has("min_realm"):
-			S["ovl_in"][realm] = int(S["ovl_in"][realm]) + 1
-	S["pills"] = left
-
-
-## 2026-11-23：卡在瓶颈、灵石又不够布阵的时候，真人会先卖几颗丹凑灵石再把剩下的吃掉（改版前丹在瓶颈吃不下、留着卖，现在溢出照收，
-## 不先卖就会一颗不剩全吃掉、一直卡灵石）。只在瓶颈、且突破只差灵石的时候卖，便宜的先卖
-func _sell_for_break(S: Dictionary) -> void:
-	var realm := int(S["realm"])
-	if realm >= Prog.REALMS - 1 or not Prog.at_cap(int(S["lv"]), float(S["xp"]), realm):
-		return
-	var cost := floorf(float(Prog.break_cost(realm + 1)) * float(O["brk"]))
-	if float(S["ls"]) >= cost:
-		return
-	var pills: Array = S["pills"]
-	pills.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var ra := _sell_rank(a, realm)
-		var rb := _sell_rank(b, realm)
-		return ra < rb if ra != rb else float(a["value"]) < float(b["value"]))
-	while float(S["ls"]) < cost and not pills.is_empty():
-		var it: Dictionary = pills.pop_front()
-		S["ls"] = float(S["ls"]) + float(it["value"])
-
-
-## 卖丹的先后（灵石不够布阵时）：再也服不了的 → 本境界的（还在手里说明溢出存满了，突破后就作废）→ 以后的本境丹 → 霸主精魄；同档里便宜的先卖
-func _sell_rank(it: Dictionary, realm: int) -> int:
-	if it.has("min_realm"):
-		return 3
-	var r := int(it.get("realm", realm))
-	return 0 if r < realm else (1 if r == realm else 2)
-
-
-## 突破以后：锁在更低境界的本境丹再也服不了，卖掉
-func _sell_dead(S: Dictionary) -> void:
-	var realm := int(S["realm"])
-	var left: Array = []
-	for it: Dictionary in S["pills"]:
-		if _future(it, realm):
-			left.append(it)
-		else:
-			S["ls"] = float(S["ls"]) + float(it["value"])
-			S["dead_sold_in"][realm] = float(S["dead_sold_in"][realm]) + float(it["value"])
-	S["pills"] = left
 
 
 func _break(S: Dictionary) -> void:
@@ -543,17 +453,8 @@ func _break(S: Dictionary) -> void:
 			return
 		var cost := floorf(float(Prog.break_cost(to)) * float(O["brk"]))
 		if float(S["ls"]) < cost:
-			# 灵石不够：先卖用不上的修为丹（见 _sell_rank）
-			var pills: Array = S["pills"]
-			pills.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				var ra := _sell_rank(a, realm)
-				var rb := _sell_rank(b, realm)
-				return ra < rb if ra != rb else float(a["value"]) < float(b["value"]))
-			while float(S["ls"]) < cost and not pills.is_empty():
-				S["ls"] = float(S["ls"]) + float((pills.pop_front() as Dictionary)["value"])
-			if float(S["ls"]) < cost:
-				S["stuck_ls"][realm] = int(S["stuck_ls"][realm]) + 1
-				return
+			S["stuck_ls"][realm] = int(S["stuck_ls"][realm]) + 1
+			return
 		S["ls"] = float(S["ls"]) - cost
 		if rng.randf() < TRIB_OK:
 			keys.remove_at(ki)
@@ -571,7 +472,6 @@ func _break(S: Dictionary) -> void:
 				by["carry"] = float(by.get("carry", 0.0)) + float(res[2])
 				S["carry_in"][to] = float(S["carry_in"][to]) + float(res[2])
 				S["waste"]["bottle"] = float(S["waste"]["bottle"]) + (carry - float(res[2])) / Prog.XP_SCALE[to]
-			_sell_dead(S)
 		else:
 			# 失败：扣一半需求（不低于 0），不再直接覆盖成一半；还在瓶颈上的话下次回洞府再渡
 			S["xp"] = maxf(float(S["xp"]) - Prog.xp_need(int(S["lv"])) * 0.5, 0.0)
@@ -589,11 +489,10 @@ func _life(P: Dictionary, seed_v: int) -> Dictionary:
 				break
 			_raid(S, P)
 			_hub(S, P, float(P["hub_min"]) * 60.0)
-		# 下线：离线打坐 min(剩下的时间, 8 小时) × 一半
+		# 下线：离线收益 min(剩下的时间, 8 小时)，按 Prog.offline_rate
 		var session_h := float(per_day) * (float(P["raid_min"]) + float(P["hub_min"])) / 60.0
 		var off_h := minf(Prog.OFFLINE_CAP_H, 24.0 - session_h)
-		_add(S, _med(int(S["realm"])) * 3600.0 * off_h * Prog.OFFLINE_RATE, "off")
-		_eat(S)
+		_add(S, _off(int(S["realm"])) * 3600.0 * off_h, "off")
 		_break(S)
 		S["day"] = int(S["day"]) + 1
 	return S

@@ -1,5 +1,5 @@
 extends Node3D
-## 万仙斗法场（2026-12-03）：大世界乱斗关卡。入口 = 主城青龙擂外悬着的黑洞（brawl_gate.gd），穿过去空间跳跃到这里。
+## 万仙斗法场（2026-12-03）：大世界乱斗关卡。入口 = 主城南口正前方的宇宙之门（brawl_entry.gd，第三轮起；原来是青龙擂外的黑洞）。
 ## 用户：「基于抽卡的场景的背景，地面可以是纯平面，不要水，做一个大世界乱斗场景，场景入口放在斗法台，用一个黑洞示意，玩家穿越黑洞来到斗法台
 ##        给我做一个大世界战斗的关卡，玩家进去后，可以自由格斗，场景中有30-40个真人级别的ai，所有ai都有不同的传承技能，等级段位也不同，
 ##        有在空战作战的，有在地上作战的，所有ai都在战斗，有独立作战，有群体战斗的，模拟一个大乱斗的场景 …… 让玩家进入游戏能被当前的场面震撼住
@@ -9,16 +9,22 @@ extends Node3D
 ##   · 天穹 = 启灵星界的 draw_sky（跟着镜头走的大球）；地面 = 一整片纯平的深青石（shaders/brawl_ground：石板 + 场心法阵），远处用深度雾融进地平线
 ##   · brawl_director.gd：30~40 个 AI 修士（每个一枚传承、境界各不相同；空中 / 地上；单挑 / 群战 / 猎妖），招式是真人实录回放（brawl_clips.res）
 ##   · brawl_mobs.gd：野兽对象池（成群游荡、谁打死给谁修为）
-##   · 出生点身后一个黑洞 = 回主城；主角倒下 = 3 秒后原地再起（不送回主城，乱斗不停）
+##   · 主角倒下 = 3 秒后原地再起（不送回主城，乱斗不停）
+## 2026-12-03 第三轮（用户：「进入斗法场的时候好卡，避免卡顿，可以不要用传送加载那套机制 …… 斗法场的出口放在天上，出口不要展示黑洞，
+##   我希望能通过出口看到大厅的场景」）：
+##   · 不再走「空间跳跃 + 黑场载入」：主角在主城里的时候，main.brawl_prebuild 就把这一关在后台一帧一点地建好（dormant：藏着、停着处理、
+##     不进物理、修士 / 野兽不在任何组里、环境不挂），进场 = activate() 一帧切过去，回城 = deactivate() 再藏回去（下次进来接着打）
+##   · 出口 = 出生点身后天上的一扇圆窗（brawl_exit.gd，透视门：窗里是主城的实时画面），飞进去整体搬回主城
 ## 接 main.gd 的关卡契约：exit_requested / spawn_point / spawn_yaw / prewarm / stats_text / raid（null）；
-## 另外 main 认三个可选钩子：sky_arrive_h（跳跃到达的高度）、player_died（倒下由关卡自己处理）、on_player_kill（这里自己用）。
+## 另外 main 认三个可选钩子：sky_arrive_h（到达的高度）、player_died（倒下由关卡自己处理）、on_player_kill（这里自己用）。
 ## 这一关的「心得」只在这一局里记（不写存档、不动成长曲线）。
 
 signal exit_requested
+signal exit_through(xf: Transform3D, dy: float)      # 飞进天窗：main.brawl_swap_out 按这个变换把主角 / 镜头搬回主城
 
 const Director := preload("res://scripts/brawl/brawl_director.gd")
 const Mobs := preload("res://scripts/brawl/brawl_mobs.gd")
-const Gate := preload("res://scripts/brawl/brawl_gate.gd")
+const ExitWin := preload("res://scripts/brawl/brawl_exit.gd")
 const InsightFx := preload("res://scripts/insight_fx.gd")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const Look := preload("res://scripts/look.gd")
@@ -56,11 +62,24 @@ var insight_total := 0.0
 var insight_shown := 0.0
 var deaths := 0
 
+var hub: Node = null             # 主城（hub_hall.gd）：天窗里的画面就是它的副本
+var dormant := true              # 藏着（后台建 / 回了主城）
+var built := false               # 修士 / 野兽 / 天窗都建好了
+var hold := false                # 后台建的时候先停一停（主角离开了主城：别和别的关卡的载入抢）
+var rush := false                # 进门了还没建完：赶工（不再 hold）
+var exit_win: Node3D             # 天上的出口（brawl_exit.gd）
+const EXIT_C := Vector3(0.0, 42.0, 104.0)      # 天窗中心：出生点身后（南）四十多米、离地四十来米，窗面朝场心（北）
+const EXIT_D := 24.0                           # 天窗面片边长（米；窗洞直径约 0.78 倍）
+const EXIT_HUB := Vector3(0.0, 27.0, 100.0)    # 从天窗出来落在主城哪（窗心对上这一点）：南口外的上空，面朝主城（北）
+
 var _sky: MeshInstance3D
 var _sky_mat: ShaderMaterial
 var _ground_mat: ShaderMaterial
 var _floor: StaticBody3D
-var _gate: Node3D
+var _we: WorldEnvironment
+var _warmed := false
+var _prev_p := Vector3.ZERO
+var _exit_cd := 0.0
 var _t := 0.0
 var _old_far := 4000.0
 var _old_dof := Vector2(260.0, 500.0)
@@ -78,6 +97,10 @@ var _toast: Label
 var _toast_t := 0.0
 var _ui_t := 0.0
 var _tick: Node
+## 斗法场自己的特效根（进场时 Vfx.root 换成它、回城换回主城那个）：特效跟着这一关一起藏起来 / 停下，
+## 不会像以前那样挂在主城和斗法场共用的 Vfx.root 下、回城后在主城里接着放（12-03 用户：「场景中会有特效残留」）
+var _fx_root: Node3D
+var _hub_fx: Node3D
 
 
 class _Tick extends Node:
@@ -85,6 +108,11 @@ class _Tick extends Node:
 	func _process(dt: float) -> void:
 		if cb.is_valid():
 			cb.call(dt)
+
+
+## 场景范围（back_blur.gd 每帧问）：主角活动的圆（BOUND）以内都清楚，外面的平地 / 地平线才虚化
+func scene_bounds() -> Array:
+	return [Vector3.ZERO, BOUND, 260.0]
 
 
 func spawn_point() -> Vector3:
@@ -101,26 +129,15 @@ func sky_arrive_h() -> float:
 
 
 func _ready() -> void:
+	# 一建好就是藏着的：不画、不处理、不进物理（StaticBody 跟着停掉就从物理里撤了），界面层也藏起来；environment 不挂
+	visible = false
+	process_mode = Node.PROCESS_MODE_DISABLED
 	_build_env()
 	_build_sky()
 	_build_ground()
-	_old_far = cam.cam.far
-	cam.cam.far = 900.0 if mobile else 1300.0
-	var attr := cam.cam.attributes as CameraAttributesPractical
-	if attr != null:
-		_old_dof = Vector2(attr.dof_blur_far_distance, attr.dof_blur_far_transition)
-		_old_dof_on = attr.dof_blur_far_enabled
-		_old_dof_amt = attr.dof_blur_amount
-		# 2026-12-03 第二轮（用户：「整个场景远处可以虚化一点，让场景更有氛围，聚焦眼前的战斗」）：
-		# 景深跟着镜头到主角的距离走（_late 里每帧对焦），主角身边二十来米清楚、再往外慢慢糊；
-		# 网页 / 手机那套渲染器（兼容）没有景深，靠下面收近的深度雾做「远处虚化」
-		attr.dof_blur_far_enabled = not mobile
-		attr.dof_blur_amount = 0.06
-		_dof = attr
-	cam.floor_fn = _cam_floor
-	cam.occl_fn = Callable()
-	player.bound = BOUND
-	player.ground_ref = 0.0
+	_fx_root = Node3D.new()
+	_fx_root.name = "BrawlVfx"
+	add_child(_fx_root)
 	# 野兽 / 修士
 	mobs = Mobs.new()
 	mobs.name = "Mobs"
@@ -146,30 +163,301 @@ func _ready() -> void:
 	insight.set("player", player)
 	insight.set("mobile", mobile)
 	add_child(insight)
-	# 回主城的黑洞：出生点身后
-	_gate = Gate.new()
-	_gate.set("r", 6.0)
-	_gate.set("title", "归途")
-	_gate.set("sub", "穿过黑洞 · 回主城")
-	_gate.set("font", font)
-	_gate.set("player", player)
-	_gate.set("col_a", Color(0.42, 0.62, 1.0))
-	_gate.set("on_enter", func() -> void: exit_requested.emit())
-	_gate.set("armed", false)
-	add_child(_gate)
-	_gate.global_position = SPAWN + Vector3(0.0, 7.2, 30.0)
 	_build_ui()
+	_ui.visible = false
 	# 天穹跟着镜头：要在镜头（process_priority 20）挪完之后
 	_tick = _Tick.new()
 	(_tick as _Tick).cb = _late
 	_tick.process_priority = 30
 	add_child(_tick)
-	get_tree().create_timer(5.0).timeout.connect(func() -> void:
-		if is_instance_valid(_gate):
-			_gate.set("armed", true))
 
 
 func _exit_tree() -> void:
+	if not dormant:
+		_restore_cam()
+		_swap_fx_root(false)
+	if insight != null and is_instance_valid(insight):
+		insight.call("clear")
+	if _we != null and is_instance_valid(_we) and _we.get_parent() == null:
+		_we.free()
+
+
+# ====================================================================
+# 后台建场 / 进场 / 回城（2026-12-03 第三轮：不再黑场载入）
+# ====================================================================
+
+## 后台建（main.brawl_prebuild 起；主角还在主城里逛）：分帧建修士、野兽池，最后建天窗。budget_us = 每帧最多花多久
+## 进门时还没建完：main 把 budget 调大（这时画面盖着进门的光幕）
+func build(budget_us: int) -> void:
+	if built:
+		return
+	var t0 := Time.get_ticks_msec()
+	set_budget(budget_us)
+	await _preload_scripts()
+	await director.setup(N_FIGHTERS_MOBILE if mobile else N_FIGHTERS)
+	await mobs.setup(N_MOBS_MOBILE if mobile else N_MOBS)
+	if dormant:
+		_stash_groups(true)
+	await get_tree().process_frame
+	var te := Time.get_ticks_usec()
+	_build_exit()
+	var te_ms := float(Time.get_ticks_usec() - te) / 1000.0
+	built = true
+	print("[brawl] 后台建场 %.1f 秒：修士 %d 个 %.0f ms · 野兽池 %.0f ms（分帧，每帧 ≤ %.1f ms；实际最长一片 修士 %.1f / 野兽 %.1f ms）· 天窗 %.1f ms" % [
+			float(Time.get_ticks_msec() - t0) / 1000.0, director.fighters.size(), director.build_ms, mobs.build_ms, float(budget_us) / 1000.0,
+			float(director.slice_max_us) / 1000.0, float(mobs.slice_max_us) / 1000.0, te_ms])
+
+
+## 传承 / 英雄的技能脚本、外形脚本先在后台线程载好（攥在 _keep 里不让缓存丢）：
+## 不载的话斗法场第一次进去、AI 第一次放某个传承的招时才 load()，一次一百多毫秒的卡顿（12-03 实测）
+var _keep: Array = []
+func _preload_scripts() -> void:
+	var t0 := Time.get_ticks_msec()
+	var InhDefs: GDScript = load("res://scripts/inherit/inherit_defs.gd")
+	var paths: Array = []
+	for k: Array in HeroFx.KITS:
+		paths.append(str(k[2]))
+	for e: Dictionary in InhDefs.get("ROSTER"):
+		var id := str(e["id"])
+		var dp := str(e.get("def", ""))
+		if dp != "":
+			paths.append(dp)
+		for kind: String in ["def", "kit", "poses", "look", "walk"]:
+			paths.append(str(InhDefs.call("conv_path", id, kind)))
+	await _thread_load(paths)
+	# 第二轮：def 里写的外形脚本（def 已经载好，get_def 不再卡）
+	var more: Array = []
+	for e: Dictionary in InhDefs.get("ROSTER"):
+		var d: Dictionary = InhDefs.call("get_def", str(e["id"]))
+		for key: String in ["look", "kit", "poses", "walk"]:
+			var v: Variant = d.get(key)
+			if v is String and str(v).begins_with("res://"):
+				more.append(str(v))
+	await _thread_load(more)
+	print("[brawl] 预载技能脚本 %d 个 %.0f ms" % [_keep.size(), float(Time.get_ticks_msec() - t0)])
+
+
+func _thread_load(paths: Array) -> void:
+	var req: Array = []
+	for p: String in paths:
+		if p in req or not ResourceLoader.exists(p):
+			continue
+		if ResourceLoader.has_cached(p):
+			_keep.append(load(p))
+			continue
+		if ResourceLoader.load_threaded_request(p, "", true) == OK:
+			req.append(p)
+	while not req.is_empty():
+		await get_tree().process_frame
+		var left: Array = []
+		for p: String in req:
+			var st := ResourceLoader.load_threaded_get_status(p)
+			if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				left.append(p)
+			elif st == ResourceLoader.THREAD_LOAD_LOADED:
+				_keep.append(ResourceLoader.load_threaded_get(p))
+		req = left
+
+
+func set_budget(budget_us: int) -> void:
+	director.slice_us = budget_us
+	mobs.slice_us = budget_us
+
+
+## 出口天窗：窗里摆主城的副本（共享网格 / 材质），门对门的变换 = 窗心 → 主城南口外上空
+func _build_exit() -> void:
+	if hub == null or not is_instance_valid(hub) or exit_win != null:
+		return
+	var root: Node3D = hub.get("_root")
+	var hwe: WorldEnvironment = hub.get("_env")
+	var hsun: DirectionalLight3D = hub.get("_sun")
+	if root == null or hwe == null:
+		return
+	var w: Node3D = ExitWin.new()
+	w.name = "ExitWindow"
+	# 窗面朝北（+Z 是看窗的那一面 = 世界 -Z）；原点 = 窗面片底边中点
+	var b := Basis(Vector3.UP, PI)
+	w.set("frame", Transform3D(b, EXIT_C - Vector3(0.0, EXIT_D * 0.5, 0.0)))
+	# 主城那头不转：斗法场里是往南飞进窗，出来在主城南口外上空、掉头朝北 —— 窗里看到的、回来第一眼看到的都是主城（窗口朝南就只有云海）
+	w.set("dest", Transform3D(Basis(), EXIT_HUB - Vector3(0.0, EXIT_D * 0.5, 0.0)))
+	w.set("width", EXIT_D)
+	w.set("height", EXIT_D)
+	w.set("scale_k", 0.42 if mobile else 0.55)
+	w.set("max_dist", 420.0)
+	w.set("font", font)
+	w.set("col_a", Color(1.0, 0.66, 0.86))
+	w.set("col_b", Color(1.0, 0.88, 0.6))
+	var se := hsun.light_energy / 0.11 if hsun != null and RenderingServer.get_current_rendering_method() == "gl_compatibility" else (hsun.light_energy if hsun != null else 1.0)
+	w.set("sun_energy", se)
+	add_child(w)
+	w.call("build", [root], hwe.environment, hsun, null)
+	w.call("dress")
+	exit_win = w
+
+
+## 进场（main.brawl_swap_in）：挂上环境、亮出来、开处理，镜头 / 主角的关卡设置照原来 _ready 那样改
+func activate() -> void:
+	if not dormant:
+		return
+	dormant = false
+	if _we.get_parent() == null:
+		add_child(_we)
+	visible = true
+	process_mode = Node.PROCESS_MODE_INHERIT
+	_ui.visible = true
+	_stash_groups(false)
+	_swap_fx_root(true)
+	_old_far = cam.cam.far
+	cam.cam.far = 900.0 if mobile else 1300.0
+	var attr := cam.cam.attributes as CameraAttributesPractical
+	if attr != null:
+		_old_dof = Vector2(attr.dof_blur_far_distance, attr.dof_blur_far_transition)
+		_old_dof_on = attr.dof_blur_far_enabled
+		_old_dof_amt = attr.dof_blur_amount
+		# 2026-12-03 第二轮（用户：「整个场景远处可以虚化一点，让场景更有氛围，聚焦眼前的战斗」）：
+		# 景深跟着镜头到主角的距离走（_late 里每帧对焦），只糊最外圈的远景；
+		# 网页 / 手机那套渲染器（兼容）没有景深，靠深度雾做「远处虚化」
+		attr.dof_blur_far_enabled = not mobile
+		attr.dof_blur_amount = 0.06
+		_dof = attr
+	cam.floor_fn = _cam_floor
+	cam.occl_fn = Callable()
+	player.bound = BOUND
+	player.ground_ref = 0.0
+	_prev_p = player.global_position
+	_exit_cd = 1.0
+	if exit_win != null:
+		exit_win.set("on", true)
+		if not _warmed:
+			exit_win.call("prime", 3)
+	_t = maxf(_t, 0.0)
+	worst_frame_ms = 0.0
+
+
+## 进场头几帧（这时画面还盖着进门的光幕）：等几帧让这边第一次画到的东西在幕后画出来再褪幕。
+## 原来这里（和老的 prewarm）调 HeroFx.warm 把各英雄 / 传承技能的材质全摆一遍，实测一帧卡 9 秒——大头是读全部技能脚本；
+## 现在脚本在后台建场时已经由线程载好（_preload_scripts），这里只剩摆材质、等着色器编完，盖在光幕底下做（只第一次进场）
+## 电脑版（Forward+）第一次画到新材质不会整帧卡住，不预热；网页 / 手机那套兼容渲染器第一次编着色器一下一百多毫秒，
+## 不预热的话到场头一秒连着卡几下（12-03 实测 130~140 ms × 8 帧），预热盖在光幕底下约 2 秒，到场后最长 69 ms
+func warm_frames() -> void:
+	if _warmed or RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		_warmed = true
+		for i in 3:
+			await get_tree().process_frame
+		return
+	_warmed = true
+	var t0 := Time.get_ticks_usec()
+	var holder := Node3D.new()
+	add_child(holder)
+	var c3 := cam.cam
+	var fwd := -c3.global_basis.z
+	var at := c3.global_position + fwd * 6.0
+	var right := c3.global_basis.x
+	# 分批摆（HeroFx.warm 的同一套，拆成一枚技能脚本一批、每批画一帧）：网页冷缓存时一共要编几十秒，光幕上给个进度
+	var gold := Color(1.0, 0.74, 0.28)
+	var base: Array = [
+		[HeroFx.fist_mesh(), HeroFx.block_mat(gold, 0.8), true],
+		[HeroFx.cube_mesh(), HeroFx.block_mat(gold, 0.6, true), false],
+		[HeroFx.cube_mesh(), HeroFx.block_mat(Color(0.6, 0.85, 1.0), 1.0), true],
+	]
+	for i in base.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = base[i][0]
+		var bm: StandardMaterial3D = base[i][1]
+		if bool(base[i][2]):
+			bm.next_pass = HeroFx.outline_mat(Color(0.4, 0.25, 0.1), 0.8)
+		mi.material_override = bm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(mi)
+		mi.global_transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.3), at + right * (float(i) - 1.0) * 0.6)
+	var qn: Array = (load("res://scripts/qi_fx.gd") as GDScript).call("warm_nodes")
+	for qi in qn.size():
+		var qm: Node3D = qn[qi]
+		holder.add_child(qm)
+		qm.global_position = at + right * (float(qi) - 0.5) * 0.5 - Vector3.UP * 0.4
+		qm.scale = Vector3.ONE * 0.2
+	var kits: Array = HeroFx._all_kits()
+	var t_place := 0
+	for ki in kits.size():
+		_warm_note(ki, kits.size())
+		await get_tree().process_frame
+		var tp := Time.get_ticks_usec()
+		var path := str(kits[ki][2])
+		if not ResourceLoader.exists(path):
+			continue
+		var ks: GDScript = load(path)
+		if ks == null:
+			continue
+		if ks.has_method("warm"):
+			ks.call("warm", holder, at, right)
+		if ks.has_method("warm_nodes"):
+			var ns: Variant = ks.call("warm_nodes")
+			if ns is Array:
+				var wi := 0
+				for n: Variant in ns:
+					if n is Node3D:
+						if (n as Node3D).get_parent() == null:
+							holder.add_child(n)
+						(n as Node3D).global_position = at + right * (float(wi % 8) - 3.5) * 0.5 + Vector3.UP * (0.6 + 0.4 * float(wi / 8))
+						(n as Node3D).scale = Vector3.ONE * 0.25
+						wi += 1
+		t_place += Time.get_ticks_usec() - tp
+	_warm_note(kits.size(), kits.size())
+	for i in 4:
+		await get_tree().process_frame
+	holder.queue_free()
+	if veil_text != null and is_instance_valid(veil_text):
+		veil_text.text = ""
+	print("[brawl] 预热特效材质 %d 批：摆 %.0f ms · 连同画出来 %.0f ms" % [kits.size(), float(t_place) / 1000.0, float(Time.get_ticks_usec() - t0) / 1000.0])
+
+
+var veil_text: Label = null       # 进门光幕上的那行字（main.brawl_swap_in 交过来）：预热时写进度
+
+func _warm_note(i: int, n: int) -> void:
+	if veil_text != null and is_instance_valid(veil_text):
+		veil_text.text = "万仙斗法场 · 凝神入场  %d / %d" % [i, n]
+
+
+## 回主城（main.brawl_swap_out）：藏回去，镜头 / 主角的设置还原；修士 / 野兽原样停住，下次进来接着打
+func deactivate() -> void:
+	if dormant:
+		return
+	dormant = true
+	_restore_cam()
+	visible = false
+	process_mode = Node.PROCESS_MODE_DISABLED
+	_ui.visible = false
+	if _we.get_parent() == self:
+		remove_child(_we)
+	_stash_groups(true)
+	_swap_fx_root(false)
+	# 正在拼招的：对波光核挂在 Vfx.root 下（不跟这一关藏起来），回城前收掉，别在主城半空留一团光
+	for f: Node in director.fighters:
+		if is_instance_valid(f):
+			f.call("_cl_drop_fx", false)
+	if exit_win != null:
+		exit_win.set("on", false)
+	if insight != null and is_instance_valid(insight):
+		insight.call("clear")
+
+
+## on = 进场：Vfx.root 换成斗法场自己的；主城那个上面缓存的网格 / 材质（meta）照抄过来，免得再建一遍
+func _swap_fx_root(on: bool) -> void:
+	if on:
+		if Vfx.root == _fx_root:
+			return
+		_hub_fx = Vfx.root
+		if _hub_fx != null and is_instance_valid(_hub_fx):
+			for k: StringName in _hub_fx.get_meta_list():
+				var v: Variant = _hub_fx.get_meta(k)
+				if v is Resource and not _fx_root.has_meta(k):
+					_fx_root.set_meta(k, v)
+		Vfx.root = _fx_root
+	elif Vfx.root == _fx_root and _hub_fx != null and is_instance_valid(_hub_fx):
+		Vfx.root = _hub_fx
+
+
+func _restore_cam() -> void:
 	cam.floor_fn = Callable()
 	cam.occl_fn = Callable()
 	cam.cam.far = _old_far
@@ -181,8 +469,34 @@ func _exit_tree() -> void:
 		attr.dof_blur_amount = _old_dof_amt
 	player.ground_ref = 0.0
 	player.bound = Player.BOUND
-	if insight != null and is_instance_valid(insight):
-		insight.call("clear")
+
+
+## 藏着的时候修士 / 野兽不能在任何组里：主角的拳脚 / 技能 / 飞剑、传承的画面都按组找目标，主城里会锁到看不见的人。
+## on = 收起来（记在 meta 里），off = 放回去
+func _stash_groups(on: bool) -> void:
+	for holder: Node in [director, mobs]:
+		if holder == null:
+			continue
+		for n: Node in holder.get_children():
+			stash_node(n, on)
+
+
+static func stash_node(n: Node, on: bool) -> void:
+	if on:
+		var gs: Array = n.get_meta("bgrp", [])
+		for g: StringName in n.get_groups():
+			var s := String(g)
+			if s.begins_with("_"):
+				continue
+			if not gs.has(s):
+				gs.append(s)
+			n.remove_from_group(g)
+		if not gs.is_empty():
+			n.set_meta("bgrp", gs)
+	elif n.has_meta("bgrp"):
+		for s: String in n.get_meta("bgrp"):
+			n.add_to_group(s)
+		n.remove_meta("bgrp")
 
 
 # ====================================================================
@@ -229,7 +543,7 @@ func _build_env() -> void:
 	env.adjustment_contrast = 1.06
 	Look.apply(env)
 	we.environment = env
-	add_child(we)
+	_we = we          # 先不挂：同一个世界里只能有一套环境（主城那套还挂着），进场 activate() 时才挂上
 	# 月光：斜着从左后方打过来（主角面朝场心时脸是亮的），带影子（只在桌面档、只照近处）
 	moon = DirectionalLight3D.new()
 	moon.basis = Basis.looking_at(Vector3(0.45, -0.62, -0.64).normalized(), Vector3.UP)
@@ -242,7 +556,7 @@ func _build_env() -> void:
 	moon.shadow_bias = 0.06
 	moon.shadow_normal_bias = 1.4
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	moon.directional_shadow_max_distance = 70.0
+	moon.directional_shadow_max_distance = 140.0      # 2026-12-03 第三轮：电脑档影子照远一点（原 70）
 	moon.directional_shadow_fade_start = 0.75
 	add_child(moon)
 	# 场心那边一点暖的补光（法阵的光往上返）
@@ -313,6 +627,7 @@ func _cam_floor(_x: float, _z: float) -> float:
 
 func _process(dt: float) -> void:
 	_t += dt
+	_check_exit(dt)
 	worst_frame_ms = maxf(worst_frame_ms, dt * 1000.0) if _t > 3.0 else 0.0
 	_sky_mat.set_shader_parameter("t", _t)
 	_ground_mat.set_shader_parameter("t", _t)
@@ -331,6 +646,17 @@ func _process(dt: float) -> void:
 			lb.queue_free()
 
 
+## 每帧：主角从天窗正面飞过窗洞 → 交给 main 整体搬回主城（窗里画的就是那边，接得上）
+func _check_exit(dt: float) -> void:
+	_exit_cd -= dt
+	var pp := player.global_position
+	if exit_win != null and _exit_cd <= 0.0 and not player.dead and pp.distance_to(_prev_p) < 12.0 and bool(exit_win.call("crossed", _prev_p, pp)):
+		_exit_cd = 2.0
+		var w := exit_win
+		exit_through.emit(w.call("xfer"), float(w.call("xfer_yaw")))
+	_prev_p = player.global_position
+
+
 func _late(_dt: float) -> void:
 	if _sky != null and cam != null:
 		_sky.global_position = cam.cam.global_position
@@ -342,27 +668,13 @@ func _late(_dt: float) -> void:
 		_dof.dof_blur_far_transition = 150.0
 
 
-## 载入（main 在空间隧道里 await 它）：分帧建修士和野兽池；再把特效材质在镜头前各摆一个，等几帧让着色器编完再撤
+## 老的载入接口（main._enter_level 走黑场载入时 await 它；2026-12-03 第三轮起正常进场走 main.brawl_swap_in，不再经过这里）：建完、进场、预热
 func prewarm() -> float:
 	var t0 := Time.get_ticks_msec()
-	var budget := 30000 if OS.has_feature("web") else 14000
-	director.slice_us = budget
-	mobs.slice_us = budget
-	await director.setup(N_FIGHTERS_MOBILE if mobile else N_FIGHTERS)
-	await mobs.setup(N_MOBS_MOBILE if mobile else N_MOBS)
-	print("[brawl] 建场：修士 %d 个 %.0f ms · 野兽池 %.0f ms（分帧，每帧 ≤ %d ms）" % [director.fighters.size(), director.build_ms,
-			mobs.build_ms, budget / 1000])
-	var t := float(Time.get_ticks_msec() - t0) / 1000.0
-	var holder := Node3D.new()
-	add_child(holder)
-	var c3 := cam.cam
-	var fwd := -c3.global_basis.z
-	HeroFx.warm(holder, c3.global_position + fwd * 6.0, c3.global_basis.x)
-	for i in 4:
-		await get_tree().process_frame
-		t += get_process_delta_time()
-	holder.queue_free()
-	return t
+	await build(30000 if OS.has_feature("web") else 14000)
+	activate()
+	await warm_frames()
+	return float(Time.get_ticks_msec() - t0) / 1000.0
 
 
 func stats_text() -> String:

@@ -6,11 +6,11 @@ extends Node3D
 ##        两道还没开的（灰着，走过去提示尚未开启）；台前两段石阶
 ##   西面 商店：一座木楼加两个带布棚的摊位（走近点「坊市」开洞府的坊市页）
 ##   东面 仓库：敞口的库房、成垛的木箱、板车、告示牌（走近点「仓库」开洞府的储物页，就是玩家现在的仓库）
-##   东南 修炼场：竹篱围着的草地、牌坊、石阵台和四块符石、木人桩、竹丛——站到阵台上点「闭关打坐」，
-##        盘腿坐下，每秒修为 +1（存进 raid_profile.gd 的修为，和服丹、大世界打怪是同一条经验；到大境界瓶颈就停）
-##        2026-11-20 数值框架：打坐速度按境界（Prog.meditate_tick，顺带消丹毒）；开机 / 手机切回前台结算离线闭关（Prog.settle_offline）；
-##        修为到瓶颈、仓库 / 随身 / 储物戒里有通往下一境界的破境丹、灵石够 Prog.break_cost 时，阵台上的按钮变成「渡劫突破」：
-##        起劫扣灵石（失败不退），渡过了才服下破境丹、升境界；缺什么站上阵台时提示
+##   东南 修炼场：竹篱围着的草地、牌坊、石阵台和四块符石、木人桩、竹丛。
+##        2026-12-04 打坐挂机删了（用户：「打坐挂机也不要了，离线挂机可以保留」）：修为只从大世界杀怪来，开机 / 手机切回前台结算离线收益（Prog.settle_offline）。
+##        修为到瓶颈时站上阵台，按钮是「渡劫突破」（底部的 hall_pills 条也能就地突破）：仓库 / 随身 / 储物戒里有通往下一境界的破境丹、
+##        灵石够 Prog.break_cost 才起劫，扣灵石（失败不退），渡过了才服下破境丹、升境界；缺什么站上阵台时提示、点了也提示
+##        （meditating 变量留着、恒为 false：竞技场 / 斗法场 / 星球 / 局域网在场这些地方还在读它）
 ##   西南 莲池、拱桥、落到岛外的瀑布；正南是进城的石道，玩家出生在这里
 ##   到处是粉樱、绿树、花圃、石灯、长凳、旗幡；岛外是云团和几座挂着瀑布的小浮岛
 ## 画风和大世界一样：地面是 2 米一格的方块（顶面 + 侧面，颜色烘在顶点色里），建筑 / 树 / 灯用 block_world.gd 现成的构件拼，
@@ -77,6 +77,12 @@ const GATES := [
 	{"x": 8.5, "name": "沙海古墟", "sub": "结丹可往", "a": Color(1.0, 0.45, 0.18), "b": Color(1.0, 0.9, 0.6), "frame": Color(0.36, 0.22, 0.2), "open": true, "level": "desert", "min_realm": 2},
 	{"x": 25.5, "name": "天工秘所", "sub": "元婴可往", "a": Color(0.68, 0.45, 1.0), "b": Color(0.95, 0.88, 1.0), "frame": Color(0.5, 0.4, 0.66), "open": true, "level": "lab", "min_realm": 3},
 ]
+## 2026-12-03 用户：「这个黑洞放在原来大厅的位置，把之前大厅四个没用的门删掉，位置留给这个黑洞」——北墙的四道拱门不建了
+## （门洞补成实墙、门框 / 门心 / 门匾 / 触发都撤掉；GATES 表留着，main / 自检还按下标查门对应的图），石台正中摆万仙斗法场的宇宙之门（brawl_entry.gd）
+const DOORS := false
+## 2026-12-04 用户：「换一下黑洞的入口，放在大厅中间的位置，中间喷泉保留，上面旋转的装饰去掉，换成黑洞入口」——
+## 灵泉台上那枚转动的紫晶、绕着转的小晶片和两道符环不建了；灵泉台（三层石台、泉水、八根灵珠石柱）照旧，上面悬斗法场的门（brawl_entry.gd）
+const LANDMARK := false
 const TERRACE_H := 3.0
 const WALL_Z := -58.0          # 石墙中线
 const WALL_H := 15.0           # 石墙高（从石台面算）
@@ -88,7 +94,6 @@ const STORE_POS := Vector3(41.0, 0.0, -14.0)      # 仓库门口：「仓库」
 const MED_POS := Vector3(46.0, 0.5, 42.0)         # 修炼场的阵台
 const USE_R := 7.5
 const MED_R := 4.6
-const SAVE_EVERY := 10.0       # 打坐时每隔这么久存一次档
 ## 通灵田农场的牌坊门（2026-11-21）：门洞底边中点；门朝西（对着中心广场），往东走进门
 const FARM_GATE := Vector3(58.0, 0.0, 16.0)
 const SKY_YAW := 2.37          # 全景天空盒的落日朝哪（0 = 正北，往东为正）：东南，和主城日光（block_world.make_sun）照过来的方向一致，影子对得上
@@ -121,18 +126,10 @@ var _toast_cd := 0.0
 var _ui: CanvasLayer
 var _use_btn: Button
 var _use_what := ""
-var _panel: PanelContainer              # 打坐时顶上的牌子
-var _panel_lab: Label
 var _toast: Label
 var _toast_tw: Tween                    # 上一句的淡出：新说一句先停掉它（不然上一句的淡出会提前把这句抹掉）
 # 打坐
-var meditating := false
-var med_gain := 0.0                     # 这次打坐一共涨了多少（2026-11-20 数值框架：每息不是整数了）
-var _med_t := 0.0
-var _med_acc := 0.0
-var _med_save := 0.0
-var _med_sec := 0.0                     # 这一秒里涨了多少（每满一秒飘一次）
-var _hero_y := 0.0
+var meditating := false                 # 2026-12-04 打坐删了，恒为 false（别处还在读）
 # 2026-11-20 数值框架：离线闭关、修炼场渡劫
 var _boot_settled := false              # 开机后第一次进主城时结算过离线了
 var _gate_mis: Array = []               # 四道门的门心面片（按 GATES 顺序；境界门槛刷新用）
@@ -172,7 +169,8 @@ func _ready() -> void:
 	_build_signs()
 	_commit(_g, true)
 	_commit(_a, true)
-	_build_landmark()
+	if LANDMARK:
+		_build_landmark()
 	_build_gates()
 	planets = Planets.new()
 	planets.name = "Planets"
@@ -182,7 +180,8 @@ func _ready() -> void:
 	planets.set("font", font)
 	planets.set("mobile", mobile)
 	_root.add_child(planets)
-	(load("res://scripts/brawl/brawl_gate.gd") as GDScript).call("hub_gate", self)      # 2026-12-03 万仙斗法场的入口：青龙擂外悬着的黑洞
+	# 2026-12-03 万仙斗法场的入口：北墙原来四道拱门的位置（石台正中）那扇宇宙之门（试剑台同款，brawl_entry.gd），原来青龙擂外的黑洞撤了
+	(load("res://scripts/brawl/brawl_entry.gd") as GDScript).call("hub_entry", self)
 	_build_people()
 	_build_env()
 	_build_ui()
@@ -234,8 +233,6 @@ func _exit_tree() -> void:
 
 ## 开 / 关主城（main.gd 调：开机、从关卡回来 → 开；进关卡、去测试大厅 → 关）
 func set_active(on: bool) -> void:
-	if not on and meditating:
-		stop_meditate()
 	if not on and duel != null:
 		duel.abort()          # 离开主城：排着的队 / 打着的对决立刻收掉
 	active = on
@@ -298,7 +295,7 @@ func gate_level(i: int) -> String:
 ## 从第 i 道门里出来（关卡撤离 / 从试剑台回来）站哪：那道门前的石台上，背对着门
 func return_point(i: int) -> Vector3:
 	if i == -2:
-		return (load("res://scripts/brawl/brawl_gate.gd") as GDScript).call("hub_return", self)      # 2026-12-03 从万仙斗法场回来：黑洞前
+		return (load("res://scripts/brawl/brawl_entry.gd") as GDScript).call("hub_return", self)      # 2026-12-03 从万仙斗法场回来（老路）：宇宙之门前
 	if i < 0:
 		return SPAWN + Vector3(0.0, 0.1, -6.0)      # 2026-11-26 从星球回来：落在南口（门已经不进关了）
 	return Vector3(float(GATES[clampi(i, 0, GATES.size() - 1)]["x"]), TERRACE_H + 0.1, WALL_Z + 10.0)
@@ -671,9 +668,10 @@ func _build_structures() -> void:
 	# ---- 关卡入口：石墙（四个门洞之间是墙垛，门洞上面补到墙顶），墙顶两重瓦顶（中间一段抬高成门楼），两头各一座角楼 ----
 	var half := GATE_W * 0.5 + 0.6
 	var edges: Array = [-44.0]
-	for gd: Dictionary in GATES:
-		edges.append(float(gd["x"]) - half)
-		edges.append(float(gd["x"]) + half)
+	if DOORS:
+		for gd: Dictionary in GATES:
+			edges.append(float(gd["x"]) - half)
+			edges.append(float(gd["x"]) + half)
 	edges.append(44.0)
 	for k in range(0, edges.size(), 2):
 		var x0 := float(edges[k])
@@ -693,7 +691,7 @@ func _build_structures() -> void:
 		_block(sx * 48.5 - 4.9, WALL_Z - 4.9, sx * 48.5 + 4.9, WALL_Z + 4.9, wall_y + 22.0)
 	# 每道门：门洞后面一堵暗墙（门心是一张拱形的面片），一圈有颜色的门框（两根门柱 + 沿拱顶一级级收上去的拱石），各自的小装饰；
 	# 没开的门：门心暗着，交叉拴两道铁链、挂一把铜锁
-	for gi in GATES.size():
+	for gi in (GATES.size() if DOORS else 0):
 		var gd: Dictionary = GATES[gi]
 		var gx := float(gd["x"])
 		var fc: Color = gd["frame"]
@@ -736,7 +734,12 @@ func _build_structures() -> void:
 			_b(Vector3(2.0, 2.2, 0.7), Vector3(gx, wall_y + GATE_H * 0.42, zf + 0.3), Color(0.80, 0.62, 0.24))
 			_b(Vector3(0.5, 0.9, 0.84), Vector3(gx, wall_y + GATE_H * 0.42 - 0.2, zf + 0.3), Color(0.2, 0.16, 0.12))
 		_lamp(gx - 8.5, WALL_Z + 4.4, wall_y)
-	_lamp(float(GATES[3]["x"]) + 8.5, WALL_Z + 4.4, wall_y)
+	if DOORS:
+		_lamp(float(GATES[3]["x"]) + 8.5, WALL_Z + 4.4, wall_y)
+	else:
+		# 没有门了：墙根一排石灯照旧（让开正中的宇宙之门阵台）
+		for lx: float in [-34.0, -17.0, 17.0, 34.0]:
+			_lamp(lx, WALL_Z + 4.4, wall_y)
 	# 石台前沿的石栏（石阶口空着）和两面幡
 	_parapet(-45.0, -38.6, -20.6, -38.6, TERRACE_H)
 	_parapet(-9.4, -38.6, 9.4, -38.6, TERRACE_H)
@@ -1079,6 +1082,8 @@ func _build_landmark() -> void:
 # ---------- 拱门的门心 ----------
 
 func _build_gates() -> void:
+	if not DOORS:
+		return
 	for gd: Dictionary in GATES:
 		var mi := MeshInstance3D.new()
 		var qm := QuadMesh.new()
@@ -1153,12 +1158,13 @@ func _plaque(text: String, pos: Vector3, w: float, h: float, _size := 110, yaw :
 
 
 func _build_signs() -> void:
-	_plaque("关卡入口", Vector3(0.0, TERRACE_H + WALL_H + 4.2, WALL_Z + 2.62), 12.0, 2.6, 120)
+	if DOORS:      # 门删了（12-03）、斗法场的门又挪到了广场正中（12-04）：北墙上这块「关卡入口」匾不挂了
+		_plaque("关卡入口", Vector3(0.0, TERRACE_H + WALL_H + 4.2, WALL_Z + 2.62), 12.0, 2.6, 120)
 	_plaque("商 店", Vector3(-47.1, 9.3, -14.0), 6.0, 2.4, 110, PI * 0.5)
 	_plaque("仓 库", Vector3(46.0, 6.2, -14.0), 5.6, 1.5, 96, -PI * 0.5)
 	_plaque("中心广场", Vector3(-9.0, 2.6, 27.0), 6.4, 1.9, 100)
 	_plaque("修炼场", Vector3(33.0, 5.6, 26.6), 6.0, 2.2, 110)
-	for gd: Dictionary in GATES:
+	for gd: Dictionary in (GATES if DOORS else []):
 		_plaque(str(gd["name"]), Vector3(float(gd["x"]), TERRACE_H + GATE_H + 1.65, WALL_Z + 2.72), 5.6, 1.4, 96)
 		if int(gd.get("min_realm", 0)) > 0 and font != null:
 			# 2026-11-25 主干解耦：有境界门槛的门，门心上方写一行「元婴可入」（字号同牌匾 PLAQUE_FS，共用一套字库贴图；不另起描边）
@@ -1264,6 +1270,9 @@ func _build_env() -> void:
 		pm.shader = PANO_SHADER
 		pm.set_shader_parameter("pano", pano)
 		pm.set_shader_parameter("yaw", SKY_YAW)
+		# 2026-12-04 场景外的背景虚化：电脑上把全景图本身糊一点（镜头景深已全局去掉，见 main.gd / back_blur.gd）；网页 / 手机不多取样
+		if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+			pm.set_shader_parameter("soft", 0.012)
 		env.sky.sky_material = pm
 		var space := _load_pano(SPACE_PATH)
 		if space != null:
@@ -1379,9 +1388,6 @@ func _ramp(nx: float, nz: float, d: float, h0: float) -> float:
 func _physics_process(_dt: float) -> void:
 	if player == null or not active:
 		return
-	if meditating:
-		_floor.global_position = Vector3(MED_POS.x, MED_POS.y - 1.0, MED_POS.z)
-		return
 	if Tribulation.running:
 		# 渡劫时主角由 tribulation.gd 托在半空：不贴地、不挡，脚下的地板跟着它（落回来时接得住）
 		var q := player.global_position
@@ -1465,23 +1471,6 @@ func _build_ui() -> void:
 	_use_btn.visible = false
 	_use_btn.pressed.connect(use)
 	_ui.add_child(_use_btn)
-	# 打坐时顶上的一块牌子
-	_panel = PanelContainer.new()
-	_panel.theme = th
-	_panel.add_theme_stylebox_override("panel", UiStyle.plaque(0.96, 1, 12.0))
-	_panel.anchor_left = 0.5
-	_panel.anchor_right = 0.5
-	_panel.anchor_top = 0.0
-	_panel.offset_top = 86.0
-	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.visible = false
-	_ui.add_child(_panel)
-	_panel_lab = Label.new()
-	_panel_lab.add_theme_color_override("font_color", UiStyle.TEXT_INK)
-	_panel_lab.add_theme_font_size_override("font_size", 22)
-	_panel_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_panel.add_child(_panel_lab)
 	# 一行提示（没开的门、掉下去了）
 	_toast = Label.new()
 	_toast.theme = th
@@ -1531,7 +1520,7 @@ func _zone() -> String:
 		return ""
 	var p := player.global_position
 	if Vector2(p.x - MED_POS.x, p.z - MED_POS.z).length() < MED_R:
-		return "med"      # 修炼场阵台：闭关打坐 / 渡劫（2026-11-24 去掉过，2026-11-25 主干解耦恢复）
+		return "med"      # 修炼场阵台：瓶颈时渡劫（2026-12-04 打坐删了）
 	if Vector2(p.x - STORE_POS.x, p.z - STORE_POS.z).length() < USE_R:
 		return "store"
 	if Vector2(p.x - SHOP_POS.x, p.z - SHOP_POS.z).length() < USE_R:
@@ -1542,9 +1531,6 @@ func _zone() -> String:
 ## 按下操作按钮（或键盘 T）
 func use() -> void:
 	if not active or _abode_open() or _busy():
-		return
-	if meditating:
-		stop_meditate()
 		return
 	if area == "farm":
 		farm.use(player.global_position)
@@ -1558,12 +1544,9 @@ func use() -> void:
 				return
 			open_abode(1)
 		"med":
-			# 2026-11-20 数值框架：瓶颈 + 破境丹 + 灵石都齐了，阵台上的按钮是「渡劫突破」
-			var to := _break_to()
-			if to >= 0 and _break_missing(to) == "":
+			# 瓶颈时阵台上的按钮是「渡劫突破」：齐了就起劫，缺东西 _start_break 里提示缺什么（不在瓶颈时没有按钮）
+			if _break_to() >= 0:
 				_start_break()
-			else:
-				start_meditate()
 
 
 ## 打开洞府界面（abode_ui.gd）：0 储物（仓库）/ 1 坊市 / 2 丹房。
@@ -1613,88 +1596,17 @@ func _notification(what: int) -> void:
 				Profile.save()
 
 
-# ---------- 打坐 ----------
+# ---------- 修为 ----------
 
 ## 修为到了大境界的瓶颈（这一境界的最后一级、经验已满）——2026-11-20 数值框架：统一看 Prog（按存档里的境界；大乘没有瓶颈）
 func at_cap() -> bool:
 	return Prog.profile_at_cap()
 
 
-## 一位小数的修为数（打坐每息不到 1 点）；大了就用「1.234万」那种短写（2026-11-23 起转调 num_fmt.gd 的 fmt1）
-func _num1(v: float) -> String:
-	return NumFmt.fmt1(v)
-
-
-## 2026-11-23 照 Hammer：瓶颈时修为照收（突破时结转），存到结转上限（瓶颈那一级 + 一整个下一境界）才真的满了
-func _xp_full() -> bool:
-	var r := Profile.realm()
-	if r >= Prog.REALMS - 1:
-		return false
-	var cu := Profile.cult(r)
-	return int(cu[0]) >= Prog.top_lv(r) and float(cu[1]) >= Prog.overflow_cap(r) - 0.5
-
-
-## 瓶颈时已经结转了多少（本境界的单位）
-func _overflow() -> float:
-	var r := Profile.realm()
-	var cu := Profile.cult(r)
-	return Prog.carry_over(int(cu[0]), float(cu[1]), r)      # 按下一境界的单位（和渡劫成功时的「结转修为 +X」一致）
-
-
 ## 主城里算战力（存档里的境界 / 等级 + 佩戴的法宝）
 func _power_now() -> float:
 	var r := Profile.realm()
 	return CS.power(r, int(Profile.cult(r)[0]), Items.fx_total(Profile.gear()))
-
-
-func start_meditate() -> void:
-	if meditating or player == null:
-		return
-	meditating = true
-	med_gain = 0.0
-	_med_t = 0.0
-	_med_acc = 0.0
-	_med_save = 0.0
-	_med_sec = 0.0
-	player.force_ground()
-	player.velocity = Vector3.ZERO
-	player.global_position = MED_POS + Vector3(0.0, 0.26, 0.0)
-	player.face_now(PI)
-	player.process_mode = Node.PROCESS_MODE_DISABLED
-	var hero: Node3D = player.hero
-	if hero != null:
-		hero.call("animate", 0.1, 0.0, 0.0, false, false)
-		_hero_y = hero.position.y
-		hero.position.y = _hero_y - 0.42
-		_sit(hero)
-		var cloth: Variant = hero.get("cloth")
-		if is_instance_valid(cloth):
-			cloth.visible = false
-	Sfx.play("ascend", -12.0, 0.8)
-	if Prog.profile_at_cap():
-		# 2026-11-23：瓶颈时打坐照涨（突破时结转）；没有丹毒了
-		var to := _break_to()
-		var miss := _break_missing(to) if to >= 0 else ""
-		say(("修为已满，先去渡劫" if _xp_full() else "修为已至瓶颈 · 打坐的修为突破后结转") + ("" if miss == "" else " · " + miss))
-	else:
-		say("闭关打坐 · 每息修为 +%s" % NumFmt.fmt1(Prog.med_rate(Profile.realm())))
-
-
-func stop_meditate() -> void:
-	if not meditating:
-		return
-	meditating = false
-	Profile.save()
-	var hero: Node3D = player.hero
-	if hero != null:
-		hero.position.y = _hero_y
-		hero.call("animate", 0.1, 0.0, 0.0, false, false)
-		var cloth: Variant = hero.get("cloth")
-		if is_instance_valid(cloth):
-			cloth.visible = true
-	player.process_mode = Node.PROCESS_MODE_INHERIT
-	_panel.visible = false
-	say("出关 · 这次打坐修为 +%s" % _num1(med_gain))
 
 
 ## 修为 +n（兼容旧调用，自检在用）：2026-11-20 数值框架起走 Prog.profile_add_xp——小等级满了自动升；
@@ -1727,59 +1639,6 @@ func _float_text(text: String, col: Color, up := 0.0) -> void:
 	tw.tween_property(l, "modulate:a", 0.0, 0.4).set_delay(0.7)
 	tw.tween_property(l, "outline_modulate:a", 0.0, 0.4).set_delay(0.7)
 	tw.chain().tween_callback(l.queue_free)
-
-
-## 2026-11-20 数值框架：每帧 Prog.meditate_tick（按境界的速度涨修为、额外消丹毒），每满一秒飘一次这一秒实际涨的数。
-## dt 夹在 0.25 秒内：切后台 / 卡顿回来的那一大帧不一次补发（离开得久的交给有上限的离线结算）
-func _tick_meditate(dt: float) -> void:
-	var d := minf(dt, 0.25)
-	_med_t += d
-	_med_acc += d
-	_med_save += d
-	var r := Profile.realm()
-	var lv0 := int(Profile.cult(r)[0])
-	var got := Prog.meditate_tick(d)
-	med_gain += got
-	_med_sec += got
-	var cu := Profile.cult(r)
-	var lv := int(cu[0])
-	if lv > lv0:
-		_float_text("修为精进 Lv.%d" % lv, Color(1.0, 0.86, 0.45), 0.7)
-		# 2026-11-23 照 Hammer 的战力变化反馈：升一级战力 ×1.37（突破那一级 ×2.75）
-		var fx := Items.fx_total(Profile.gear())
-		_float_text("战力 %s → %s" % [Prog.short_num(CS.power(r, lv0, fx)), Prog.short_num(CS.power(r, lv, fx))], Color(1.0, 0.62, 0.45), 1.3)
-		Sfx.play("levelup", -6.0, 1.0)
-		Profile.save()
-	if _med_acc >= 1.0:
-		_med_acc = fmod(_med_acc, 1.0)
-		if _med_sec > 0.0:
-			_float_text("修为 +%s" % _num1(_med_sec), Color(0.55, 1.0, 0.8))
-		_med_sec = 0.0
-	if _med_save >= SAVE_EVERY:
-		_med_save = 0.0
-		Profile.save()
-	var hero: Node3D = player.hero
-	if hero != null:
-		hero.position.y = _hero_y - 0.42 + sin(_med_t * 1.3) * 0.012
-	# 顶上的牌子：境界和修为 / 每息多少、这次涨了多少（到瓶颈改成「已满 · 结转 +X」+ 渡劫还缺什么）/ 已坐多久
-	# 2026-11-23：没有丹毒 / 药效了；瓶颈时修为照收，第一行写到满格为止，多出的写在第二行
-	var line2 := ""
-	var need := Prog.xp_need(lv)
-	if Prog.profile_at_cap():
-		var to := _break_to()
-		var miss := _break_missing(to) if to >= 0 else ""
-		var warn := _break_pill_warn()
-		var ov := _overflow()
-		line2 = ("修为已满，先去渡劫" if _xp_full() else (("已满 · 结转 +%s" % Prog.short_num(ov)) if ov >= 0.5 else "修为已至瓶颈")) + " · " \
-				+ ("出关后点「渡劫突破」" if miss == "" else miss) + ("" if warn == "" else "\n" + warn)
-	else:
-		line2 = "每息 +%s　这次 +%s" % [NumFmt.fmt1(Prog.med_rate(r)), _num1(med_gain)]
-	var line3 := "已坐 %02d:%02d" % [floori(_med_t / 60.0), int(_med_t) % 60]
-	_panel.visible = true
-	_panel_lab.text = "闭关中 · %s期　修为 Lv.%d　%s / %s\n%s\n%s" % [Realm.LIST[r]["name"], lv, _num1(minf(float(cu[1]), need)), Prog.short_num(need), line2, line3]
-	# 推摇杆 / 按方向键就起身
-	if not _busy() and Input.get_vector("move_left", "move_right", "move_forward", "move_back").length() > 0.5:
-		stop_meditate()
 
 
 # ---------- 渡劫突破（2026-11-20 数值框架：修炼场是突破的主要途径） ----------
@@ -1819,22 +1678,6 @@ func _break_missing(to: int) -> String:
 	return " · ".join(miss)
 
 
-## 2026-11-23 照 Hammer：本境丹只有正处在那一境界才能服——渡劫前提醒一下仓库 / 随身 / 储物戒里还剩几颗（霸主精魄突破后照样能服，不算）。
-## 只是提醒、不拦渡劫（_break_missing 才是拦的）。没有返回 ""
-func _break_pill_warn() -> String:
-	var r := Profile.realm()
-	if r >= Prog.REALMS - 1:
-		return ""
-	var n := 0
-	for k: String in ["stash", "carry", "ring"]:
-		for it: Dictionary in (Profile.data().get(k, []) as Array):
-			if Items.is_xp_pill(it) and it.has("realm") and not it.has("min_realm") and int(it["realm"]) == r:
-				n += 1
-	if n <= 0:
-		return ""
-	return "还有 %d 颗%s期丹，突破后不能再服" % [n, Realm.LIST[r]["name"]]
-
-
 ## 2026-12-03 用户：「渡劫呢，不需要去修仙阵，任何地方都可以突破」——底部的「渡劫突破」按钮（hall_pills.gd）调这里：人在哪就在哪起劫。
 ## 返回 "" = 起劫了；否则是起不了的原因（缺什么 / 脚下没有地面），由按钮那边飘字
 func start_break_here() -> String:
@@ -1861,8 +1704,6 @@ func _start_break(here := false) -> void:
 	if miss != "":
 		say(miss)
 		return
-	if meditating:
-		stop_meditate()
 	if not Profile.spend(Prog.break_cost(to)):
 		return
 	var flying := player.st != Player.St.GROUND
@@ -1934,7 +1775,7 @@ func _on_break_done(ok: bool, perfect: int, total: int, to: int, leap := false) 
 		_later("渡劫失败 · 修为退回半级，破境丹还在", 2.6)
 
 
-## 离线闭关结算（Prog.settle_offline：最多 8 小时、打坐速度的一半、到瓶颈为止，丹毒照闭关的速度消），有收益就飘一行
+## 离线收益结算（Prog.settle_offline：最多 8 小时、按境界的速度、到瓶颈为止；2026-12-04 起打坐删了、离线收益留着），有收益就飘一行
 func _settle_offline(since: float) -> void:
 	var res: Dictionary = Prog.settle_offline(since)
 	var secs := float(res["secs"])
@@ -1952,11 +1793,31 @@ func _settle_offline(since: float) -> void:
 
 # ---------- 每帧 ----------
 
+## 场景范围（back_blur.gd 每帧问）：主岛 360 米见方（含两侧擂台），往外的浮岛、云海才算场景外。
+## 在灵田农场时是农场那座岛（Farm.ORIGIN，离主城 760 米；12-04 用户：「农场进去后，场景全是模糊的」——第一版没分区域，农场整个落在主岛的圈外）
+func scene_bounds() -> Array:
+	if area == "farm":
+		return [Farm.ORIGIN, float(Farm.HN) * Farm.CELL + 30.0, 320.0]
+	return [Vector3.ZERO, float(HN) * CELL + 20.0, 320.0]
+
+
+## 头顶的四颗星球（飞过去的地方，不算场景外，不虚化）
+func scene_keep() -> Array:
+	var out: Array = []
+	for pd: Dictionary in Planets.PLANETS:
+		var c: Vector3 = pd["pos"]
+		out.append(Vector4(c.x, c.y, c.z, float(pd["r"])))
+	return out
+
+
 func _process(dt: float) -> void:
 	_time += dt
+	# 2026-12-04 用户：「镜头上方老有一种模糊的感觉，看不清」——是镜头默认的远景虚化（景深）。同日改成全局：main.gd 把镜头的景深整个去掉，
+	# 场景外的远景由 back_blur.gd 按 scene_bounds() / scene_keep() 虚化
 	# 地标：紫晶缓缓转、上下浮；小晶片绕着它转；两道符环各转各的
-	_crystal.rotation.y = _time * 0.5
-	_crystal.position.y = 13.0 + sin(_time * 0.9) * 0.45
+	if _crystal != null:
+		_crystal.rotation.y = _time * 0.5
+		_crystal.position.y = 13.0 + sin(_time * 0.9) * 0.45
 	for i in _shards.size():
 		var a := _time * 0.8 + TAU * float(i) / float(_shards.size())
 		_shards[i].position = Vector3(cos(a) * 5.6, 10.6 + sin(_time * 1.3 + float(i) * 1.7) * 0.9, sin(a) * 5.6)
@@ -1978,12 +1839,10 @@ func _process(dt: float) -> void:
 			_use_btn.text = ft
 		_ui.visible = not _busy()
 		return
-	if meditating:
-		_tick_meditate(dt)
 	# 2026-11-20 数值框架：渡劫 / 结婴演出时整层主城界面藏起来；攒着的一行字等演出、开机黑幕（主角停着处理）过去再飘
 	var busy := _busy()
 	_ui.visible = not busy
-	if _later_txt != "" and not busy and (meditating or player.process_mode != Node.PROCESS_MODE_DISABLED):
+	if _later_txt != "" and not busy and player.process_mode != Node.PROCESS_MODE_DISABLED:
 		_later_t -= dt
 		if _later_t <= 0.0:
 			say(_later_txt, _later_hold)
@@ -1991,29 +1850,24 @@ func _process(dt: float) -> void:
 	# 操作按钮
 	var z := "" if busy else _zone()
 	var txt := ""
-	if meditating:
-		txt = "出 关"
-	else:
-		match z:
-			"store":
-				txt = "仓 库"
-			"shop":
-				txt = "商 店"
-			"med":
-				# 2026-11-20 数值框架：到瓶颈且破境丹、灵石都齐 → 「渡劫突破」；缺东西还是「闭关打坐」，刚站上来时提示缺什么
-				txt = "闭关打坐"
-				var to := _break_to()
-				if to >= 0:
+	match z:
+		"store":
+			txt = "仓 库"
+		"shop":
+			txt = "商 店"
+		"med":
+			# 2026-12-04 打坐删了：只有到了瓶颈，阵台上才有「渡劫突破」（缺东西也显示，点了提示缺什么）；刚站上来时提示一句
+			var to := _break_to()
+			if to >= 0:
+				txt = "渡劫突破"
+				if _zone_was != "med":
 					var miss := _break_missing(to)
 					if miss == "":
-						txt = "渡劫突破"
-					if _zone_was != "med":
-						var warn := _break_pill_warn()      # 2026-11-23：本境丹突破后不能再服，提醒一下（不拦）
-						if miss == "":
-							say("修为已至瓶颈 · 渡%s要扣灵石 %s，失败不退" % [str(Tribulation.NAMES[to]), Prog.short_num(float(Prog.break_cost(to)))]
-									+ ("" if warn == "" else "\n" + warn), 2.4)
-						else:
-							say("修为已至瓶颈 · " + miss + ("" if warn == "" else "\n" + warn), 2.4)
+						say("修为已至瓶颈 · 渡%s要扣灵石 %s，失败不退" % [str(Tribulation.NAMES[to]), Prog.short_num(float(Prog.break_cost(to)))], 2.4)
+					else:
+						say("修为已至瓶颈 · " + miss, 2.4)
+			elif _zone_was != "med":
+				say("修炼场 · 修为到了瓶颈再来渡劫（修为靠大世界斩妖）", 2.2)
 	_zone_was = z
 	_use_what = txt
 	_use_btn.visible = txt != ""
@@ -2023,14 +1877,14 @@ func _process(dt: float) -> void:
 	_toast_cd -= dt
 	var p := player.global_position
 	var at := -1
-	if p.z < WALL_Z + 5.2 and p.z > WALL_Z + 0.5 and p.y > TERRACE_H - 0.6 and p.y < TERRACE_H + GATE_H:
+	if DOORS and p.z < WALL_Z + 5.2 and p.z > WALL_Z + 0.5 and p.y > TERRACE_H - 0.6 and p.y < TERRACE_H + GATE_H:
 		for gi in GATES.size():
 			if absf(p.x - float(GATES[gi]["x"])) < GATE_W * 0.5 - 0.6:
 				at = gi
 	if at < 0:
 		if p.z > WALL_Z + 7.5 or p.y < TERRACE_H - 1.0:
 			_gate_armed = true
-	elif not meditating and not busy:
+	elif not busy:
 		if not bool(GATES[at]["open"]):
 			if _toast_cd <= 0.0:
 				_toast_cd = 2.5
@@ -2261,27 +2115,17 @@ func selftest() -> void:
 		await wait.call(0.4)
 		res.append("%s：按钮出现=%s 打开=%s 页签 %d 开着时暂停=%s 关掉后恢复=%s" % [z[1], seen, opened, tab, paused, not tree.paused])
 	print("[hub] " + "；".join(res))
-	# 打坐
+	# 修炼场阵台（2026-12-04 打坐删了）：不在瓶颈时站上去没有按钮、按了也不涨修为
 	player.set_realm(0, false)
 	Profile.set_cult(1, 0.0)
 	player.global_position = MED_POS + Vector3(1.0, 0.3, 1.0)
 	await wait.call(0.4)
-	var b_seen := _use_btn.visible and _use_btn.text == "闭关打坐"
+	var b_none := not _use_btn.visible
 	use()
 	await wait.call(1.0)
-	cam.cine_xf = Transform3D(Basis.looking_at(MED_POS + Vector3(0, 0.9, 0) - (MED_POS + Vector3(-1.6, 2.2, 5.0)), Vector3.UP), MED_POS + Vector3(-1.6, 2.2, 5.0))
-	cam.cine_fov = 55.0
-	cam.cine_k = 1.0
-	await wait.call(5.6)
-	await shot.call("9_meditate")
-	cam.cine_k = 0.0
 	var cu := Profile.cult(0)
-	var sitting := meditating
-	use()
-	await wait.call(0.3)
-	# 2026-11-20 数值框架：每息 +Prog.med_rate(炼气)（2026-11-20 晚起 0.36），坐 6.6 秒约 +2.4
-	print("[hub] 打坐：按钮出现=%s 坐下=%s 6.6 秒后修为 Lv.%d %.1f / %.0f（这次 +%.1f，应为 %.1f 上下：每息 +%.2f）；出关后主角恢复=%s" % [b_seen, sitting, int(cu[0]),
-			float(cu[1]), Prog.xp_need(int(cu[0])), med_gain, Prog.med_rate(0) * 6.6, Prog.med_rate(0), player.process_mode == Node.PROCESS_MODE_INHERIT and not meditating])
+	print("[hub] 修炼场阵台（不在瓶颈）：没有按钮=%s 按了以后修为 Lv.%d %.1f（应仍为 Lv.1 0.0）、主角能动=%s" % [b_none, int(cu[0]), float(cu[1]),
+			player.process_mode == Node.PROCESS_MODE_INHERIT and not meditating])
 	# 瓶颈：2026-11-23 照 Hammer 修为照收（突破时结转），存到结转上限（瓶颈那一级 + 一整个筑基）才不再涨
 	Profile.set_cult(3, Prog.xp_need(3))
 	var g_cap := gain(5)
@@ -2289,7 +2133,7 @@ func selftest() -> void:
 	var g_full := gain(5)
 	Profile.set_cult(3, Prog.xp_need(3))
 	print("[hub] 瓶颈时再涨 5 点：实际涨了 %d（应为 5：照收、突破后结转）；存到结转上限后再涨 5 点：%d（应为 0）" % [g_cap, g_full])
-	# 瓶颈时站上阵台：缺破境丹 → 按钮还是「闭关打坐」；仓库里放一颗筑基丹、灵石补够 → 「渡劫突破」（只看按钮，不真的起劫）
+	# 瓶颈时站上阵台：缺破境丹 → 按钮照样是「渡劫突破」（点了提示缺什么）；仓库里放一颗筑基丹、灵石补够 → 「渡劫突破」（只看按钮，不真的起劫）
 	player.global_position = MED_POS + Vector3(1.0, 0.3, 1.0)
 	await wait.call(0.3)
 	var t_miss := _use_btn.text
@@ -2298,7 +2142,7 @@ func selftest() -> void:
 	Profile.data()["lingshi"] = maxi(ls0, Prog.break_cost(1))
 	await wait.call(0.3)
 	var t_ok := _use_btn.text
-	print("[hub] 瓶颈时站上阵台：没有筑基丹时按钮「%s」（应为 闭关打坐）；有筑基丹、灵石 %d 时「%s」（应为 渡劫突破）" % [t_miss, Prog.break_cost(1), t_ok])
+	print("[hub] 瓶颈时站上阵台：没有筑基丹时按钮「%s」（应为 渡劫突破）；有筑基丹、灵石 %d 时「%s」（应为 渡劫突破）" % [t_miss, Prog.break_cost(1), t_ok])
 	# 2026-11-20 数值框架（总控补的）：真的起一次劫（自动点满），看扣灵石、服破境丹、境界存档、等级跳到筑基起点
 	var ls1 := Profile.lingshi()
 	var keys0 := Profile.count("筑基丹")

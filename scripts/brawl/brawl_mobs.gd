@@ -41,6 +41,7 @@ var _cam_pos := Vector3.ZERO
 var _rng := RandomNumberGenerator.new()
 var _frame := 0
 var _lod_far := [35.0, 80.0, 150.0]
+var _vis_far := VIS_FAR
 
 
 class Mob extends Node3D:
@@ -114,12 +115,16 @@ class Mob extends Node3D:
 
 var slice_us := 14000            # 建池子时一帧最多花多久（载入时分帧建，见 brawl_director）
 var build_ms := 0.0
+var slice_max_us := 0           # 分帧建的时候最长的一片（自检看后台建场会不会卡一下）
 var _slice_t0 := 0
 
 
 func _slice() -> void:
 	if Time.get_ticks_usec() - _slice_t0 > slice_us:
+		slice_max_us = maxi(slice_max_us, Time.get_ticks_usec() - _slice_t0)
 		await get_tree().process_frame
+		while level != null and is_instance_valid(level) and bool(level.get("hold")):
+			await get_tree().process_frame
 		_slice_t0 = Time.get_ticks_usec()
 
 
@@ -131,6 +136,10 @@ func setup(n: int) -> void:
 	cap = n
 	if mobile:
 		_lod_far = [28.0, 60.0, 110.0]
+	else:
+		# 2026-12-03 第三轮：电脑档拉远（用户：「pc端不要做限制，lod拉远点」）
+		_lod_far = [80.0, 170.0, 320.0]
+		_vis_far = 520.0
 	_old_shadows = CM.shadows
 	CM.shadows = not mobile
 	# 按权重分配各种的池子大小，一次建好
@@ -155,6 +164,8 @@ func setup(n: int) -> void:
 		_spawn_herd(true)
 	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	ready_done = true
+	# 投不投影是建模型那一刻读的全局开关：建完就还原（2026-12-03 第三轮起这一关在主城里后台建、建完一直留着，别改着别人的）
+	CM.shadows = _old_shadows
 
 
 func _build(k: Dictionary) -> Mob:
@@ -344,7 +355,7 @@ func _tick_mob(m: Mob, dt: float) -> void:
 			l = i
 			break
 	m.lod = l
-	var vis := d < VIS_FAR
+	var vis := d < _vis_far
 	if m.visible != vis:
 		m.visible = vis
 	var k: Dictionary = m.kind

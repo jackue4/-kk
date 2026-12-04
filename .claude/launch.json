@@ -506,6 +506,20 @@
       "port": 8991
     },
     {
+      "name": "xian-web-brawl3",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8999",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_brawl3/web"
+      ],
+      "port": 8999
+    },
+    {
       "name": "xian-web-brawl2",
       "runtimeExecutable": "python",
       "runtimeArgs": [
@@ -532,6 +546,60 @@
         "C:/Users/chenyahan/xian_web_break/site"
       ],
       "port": 8993
+    },
+    {
+      "name": "xian-web-weapon",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8995",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_weapon"
+      ],
+      "port": 8995
+    },
+    {
+      "name": "xian-web-breakfx",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8996",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_breakfx/web"
+      ],
+      "port": 8996
+    },
+    {
+      "name": "xian-web-loadveil",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8997",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_loadveil/web"
+      ],
+      "port": 8997
+    },
+    {
+      "name": "xian-web-killxp",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8791",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_killxp"
+      ],
+      "port": 8791
     }
   ]
 }

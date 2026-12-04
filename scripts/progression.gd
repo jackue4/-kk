@@ -1,6 +1,9 @@
 extends RefCounted
 ## 修为成长的数值中枢（2026-11-20 新框架。用户定的方向：搜打撤是核心——局内杀怪攒「心得」、撤离成功才结算；
 ## 带出来的修为丹回洞府吃（丹毒限速）；洞府打坐挂机（含离线）；突破要 修为满 + 破境丹 + 灵石。怪和掉落看「地点」不看局内时间）。
+## **2026-12-04 改成大世界打怪升级（照 Blox Fruits）**：用户原话「我不要做吃丹这种玩法了……唯一可以保留的丹药就是突破用的，经验丹不存在了」
+## 「打坐挂机也不要了，离线挂机可以保留」。所以：修为只从杀怪来（杀一只当场进修为、死了不丢，见 raid_manager.add_insight），外加离线收益；
+## 修为丹 / 霸主精魄 / 回春丹 / 丹毒 / 打坐全删，丹药只剩破境丹。下面的老注释里讲丹 / 打坐的比例是当年的，节奏以 KILL_BASE 那段为准。
 ## 数都和模拟器 _tasks/numbers_sim/sim2.js 的 P 一一对应：改这里要同步改那边，再跑
 ##   node _tasks/numbers_sim/try.js '{"profs":["casual","normal","hardcore"]}'
 ## 目标节奏（普通玩家：每天 4 局、每局 14 分钟、陨落率 15%）：第 1 局筑基、第 4 局结丹、8 局元婴、13 局化神、22 局炼虚、38 局合体、
@@ -173,17 +176,6 @@ static func boss_level(t: int, want: int) -> int:
 	return clampi(want, 3 * t + 1, 3 * t + 3)
 
 
-## 灵草 tier t（= 产地区域 t）炼出来的修为丹是哪个境界的：玩家当前境界夹在该区域的境界档里（丹房 / 灵田共用）
-static func herb_pill_realm(t: int, realm: int) -> int:
-	var b: Array = REGION_TAG_BAND[clampi(t, 0, 4)]
-	return clampi(realm, int(b[0]), int(b[1]))
-
-
-## 掉落处（区域、深度）出的修为丹是哪个境界的：当地怪的境界档
-static func pill_realm_at(ri: int, depth: float) -> int:
-	return mob_tag(ri, mob_level(ri, depth))
-
-
 ## 越深东西越值钱
 const DEPTH_VALUE := 0.8
 const DEPTH_LUCK := 1.0            # 越深掉落品阶的运气越好（加在 roll_tier 的加成上）
@@ -193,20 +185,21 @@ static func value_mult(depth: float) -> float:
 	return 1.0 + DEPTH_VALUE * clampf(depth, 0.0, 1.0)
 
 
-# ---------- 心得（局内杀怪；撤离成功才结算成修为） ----------
+# ---------- 杀怪修为（2026-12-04 起杀一只当场进修为；变量 / 函数名还叫 insight「心得」，是老名字） ----------
 ## 每杀一只 = KILL_BASE × KILL_G^(怪等级-1) × 经验系数（体型：兽 1 / 浮空 0.9 / 巨汉 2.4；精英 ×3；首领 14）。
 ## 2026-11-20 晚按实测重调（_tasks/numbers_sim/life_sim.gd，杀怪速度用 raid_pace_test.gd 在大世界里量的）：原来 16.5 × 1.14^(等级-1)，
 ## 是按「每分钟杀 4 只」配的，实测加密以后每分钟十几二十只，心得一下子占了七八成。KILL_G 定 1.19：每个境界的怪高 3 级左右 → 一局心得 ×1.7，
 ## 和每个境界多花 1.6 倍的局数、修为丹 / 打坐各自每境界 ×1.6 ~ 1.8 对得上，越往后杀怪的分量不掉也不涨
 ## 2026-11-20 夜：用户要「整体升级节奏稍微快点」，心得 / 修为丹 / 打坐三条来源一起 ×1.2（占比不变），普通玩家到大乘 18.8 → 16 小时
 ## 2026-11-21：战斗数值机制把血色禁地 / 坠魔谷的巨汉、裂风兽血量调低（杀得快了），普通玩家到大乘 16 → 14.8 小时，心得每只 9.6 → 8.4 拉回 16 小时上下
-const KILL_BASE := 9.07           # 2026-11-23 数值重构后按 life_sim（新曲线下按境界实测的杀怪速度）校准：8.4 × 1.08，普通玩家约 15.9 小时到大乘
+## 2026-12-04 丹药改版：修为丹（原来占四成多）和打坐删了，只剩杀怪 + 离线，9.07 → 18 把节奏拉回原样（life_sim：普通 16.0 / 休闲 16.2 / 肝帝 13.6 小时到大乘，
+##   改版前 16.0 / 16.5 / 14.4；来源 杀怪八成、离线两成；本局上限一次没碰到）
+const KILL_BASE := 18.0           # 2026-11-23 是 9.07（8.4 × 1.08）；2026-12-04 丹药改版后 18.0
 const KILL_G := 1.19
 ## 每局心得上限：按「这个境界常打的怪」算，相当于杀 KILL_CAP_N 只那么多（普通玩家一局两百只上下，碰不到；只拦住一局刷到天荒地老的）
 const KILL_CAP_N := 800.0      # 2026-11-23：480 → 800（新曲线下境内升级杀得更快，肝帝一局三百多只，480 会截掉一成多）
 ## 2026-11-23：各境界常打的怪的等级都落在自己的境界档里（原来炼虚 19 / 合体 22 / 大乘 24 在新曲线下是高一档的怪）
 const REALM_MOB_LV: Array[int] = [2, 4, 8, 11, 14, 17, 20, 23]
-const DEATH_KEEP := 0.0            # 陨落时心得留下几成
 
 
 ## 杀一只区域 ri 里 mob_lv 级、经验系数 k 的怪的心得：修为单位跟着怪的境界档（mob_tag）放大。ri 必填（同一个等级在不同区域可能是不同的档）
@@ -224,100 +217,16 @@ static func insight_cap(realm: int) -> float:
 	return insight(REALM_MOB_LV[r], 1.0, REALM_REGION[r]) * KILL_CAP_N
 
 
-# ---------- 修为丹 ----------
-## 五个品阶的基础药力 × 品质倍数（下品 / 中品 / 上品 / 极品）；品质看出产的深度：GRADE_TABLE 按深度插值（见 roll_grade）
-## 2026-11-20 晚 × 0.65（原 84 / 216 / 556 / 1430 / 3678）：怪加密、心得重调以后丹药占到六成多，压回四成上下
-const PILL_EXP: Array[float] = [66.0, 168.0, 432.0, 1116.0, 2868.0]      # 2026-11-20 夜 ×1.2（2026-11-23 起不再用：丹按境界，见下）
-## 2026-11-23 照 Hammer 的精魄：每个境界一种「本境丹」，只有正处在这个境界才能服；药力 = 下品基准（旧单位）× 修为单位 × 品质
-## 2026-11-24 品质掉率改成 Hammer 式「主品为主、极品稀有」（GRADE_TABLE），各境界按常去的深度把平均药力补回来（× 1.33 ~ 1.60，再 × 1.1）
-const PILL_BASE: Array[float] = [206.0, 301.0, 342.0, 684.0, 1472.0, 2363.0, 3999.0, 4995.0]      # 原 130 / 173 / 216 / 432 / 929 / 1620 / 2268 / 2916；补回后再 × 1.1（life_sim：普通玩家回到 16.0 小时）
-const REALM_TIER: Array[int] = [0, 0, 1, 2, 3, 4, 4, 4]      # 境界 → 颜色 / 图标品阶（icon_pill_0..4）
-## 霸主精魄：巢穴首领遗藏里按 OVERLORD_P 多掉一颗；境界 ≥ min_realm 能服；药力 = min_realm 那一境的总量 × OVERLORD_PCT
-const OVERLORD_P: Array[float] = [1.0, 1.0, 1.0, 0.6, 0.4, 0.3, 0.25, 0.25]      # 按霸主的档（life_sim 再校）
-const OVERLORD_PCT: Array[float] = [0.054, 0.054, 0.059, 0.065, 0.070, 0.076, 0.078, 0.081]      # Hammer 的 5% ~ 7.5% × 1.08（life_sim 校准）
-const GRADE_NAMES: Array[String] = ["下品", "中品", "上品", "极品"]
-const GRADE_MULT: Array[float] = [1.0, 2.0, 4.0, 8.0]
-## 2026-11-24 对标 Hammer 的出品窗口（主品 + 下一品占七八成、顶格是彩蛋）：[深度, 下 / 中 / 上 / 极 的百分比]，中间按深度线性插值。
-## 原来是 权重 [1, 0.35, 0.1, 0.02] × (1 + 4 × 深度)^品质，最深处上品、极品各 32%（分布倒过来了）
-const GRADE_TABLE := [[0.0, [79.8, 17.0, 3.0, 0.2]], [0.5, [45.0, 38.0, 15.0, 2.0]], [1.0, [20.0, 40.0, 32.0, 8.0]]]
-const GRADE_COLORS: Array[Color] = [Color(0.78, 0.8, 0.84), Color(0.4, 0.9, 0.5), Color(0.35, 0.65, 1.0), Color(1.0, 0.75, 0.3)]
-
-
-## 本境丹的药力（realm = 丹的境界）
-static func pill_exp(realm: int, grade: int) -> float:
-	var r := clampi(realm, 0, REALMS - 1)
-	return PILL_BASE[r] * XP_SCALE[r] * GRADE_MULT[clampi(grade, 0, GRADE_MULT.size() - 1)]
-
-
-## 霸主精魄的药力
-static func overlord_exp(min_realm: int) -> float:
-	var r := clampi(min_realm, 0, REALMS - 1)
-	return maxf(realm_total(r) * OVERLORD_PCT[r], pill_exp(r, 3) * 1.05)      # 前两档的境界总量太小：至少比极品本境丹强一点（2026-11-24 药力补回以后 1.5 → 1.05，炼气 / 筑基的精魄和原来差不多）
-
-
-## 能不能服这颗修为丹：返回 "" = 能，否则是给玩家看的原因（照 Hammer：本境丹要境界正好相等，霸主精魄要境界 ≥ min_realm）
-static func pill_use_err(it: Dictionary, realm: int) -> String:
-	if it.has("min_realm"):
-		var mr := int(it["min_realm"])
-		return "" if realm >= mr else "达到%s期后才可服用" % Realm.LIST[clampi(mr, 0, REALMS - 1)]["name"]
-	if it.has("realm"):
-		var r := int(it["realm"])
-		return "" if realm == r else "处于%s期时才可服用" % Realm.LIST[clampi(r, 0, REALMS - 1)]["name"]
-	return ""
-
-
-## 深度 depth 处各品质的概率（和为 1）：GRADE_TABLE 相邻两行线性插值
-static func grade_probs(depth: float) -> Array[float]:
-	var d := clampf(depth, 0.0, 1.0)
-	var out: Array[float] = []
-	for i in GRADE_TABLE.size() - 1:
-		var a: Array = GRADE_TABLE[i]
-		var b: Array = GRADE_TABLE[i + 1]
-		if d <= float(b[0]) or i == GRADE_TABLE.size() - 2:
-			var t := clampf((d - float(a[0])) / maxf(float(b[0]) - float(a[0]), 0.0001), 0.0, 1.0)
-			var acc := 0.0
-			for g in GRADE_MULT.size():
-				var w := lerpf(float(a[1][g]), float(b[1][g]), t)
-				out.append(w)
-				acc += w
-			for g in out.size():
-				out[g] /= acc
-			break
-	return out
-
-
-static func roll_grade(depth: float, rng: RandomNumberGenerator) -> int:
-	var ps := grade_probs(depth)
-	var x := rng.randf()
-	for g in ps.size():
-		x -= ps[g]
-		if x <= 0.0:
-			return g
-	return 0
-
-
-## 丹毒：每服一颗 +1，药效 × 1 / (1 + TOX_K × 丹毒)；每分钟自己消 TOX_DECAY，打坐（含离线闭关）时 × TOX_MED
-const TOX_K := 0.05
-const TOX_DECAY := 0.25
-const TOX_MED := 3.0
-
-
-## 2026-11-23 照 Hammer：修为丹没有丹毒、不递减（TOX_* 留着给老存档字段，不再起作用）
-static func pill_eff(_tox: float) -> float:
-	return 1.0
-
-
-# ---------- 打坐（洞府修炼场；离线按一半折算，最多 8 小时） ----------
-## 每秒修为（按境界）。2026-11-20 晚 × 0.65（原 0.56 ~ 16.05）：跟着整体节奏放慢，离线 + 打坐仍占普通玩家的两成、休闲玩家的一半
-const MED_RATE: Array[float] = [0.43, 0.71, 1.14, 1.84, 2.98, 4.8, 7.75, 12.52]      # 2026-11-20 夜 ×1.2
-const OFFLINE_RATE := 0.5
+# ---------- 离线挂机（2026-12-04：打坐挂机去掉了，只留离线收益；最多 8 小时，到瓶颈为止） ----------
+## 离线每秒的修为（旧单位，按境界；× XP_SCALE 才是真数）。= 原来「修炼场打坐速度 × 离线折半」，离线收益和改版前一样多
+const OFFLINE_XP: Array[float] = [0.215, 0.355, 0.57, 0.92, 1.49, 2.4, 3.875, 6.26]
 const OFFLINE_CAP_H := 8.0
 const OFFLINE_MIN_S := 120.0       # 离开不到两分钟不算离线
 
 
-static func med_rate(realm: int) -> float:
+static func offline_rate(realm: int) -> float:
 	var r := clampi(realm, 0, REALMS - 1)
-	return MED_RATE[r] * XP_SCALE[r]
+	return OFFLINE_XP[r] * XP_SCALE[r]
 
 
 # ---------- 突破 ----------
@@ -384,8 +293,8 @@ static func suppress_gap(realm: int, ri: int) -> int:
 	return maxi(realm - REGION_REALM_MAX[clampi(ri, 0, 4)], 0)
 
 
-# ---------- 存档里的修为 / 丹毒 / 离线（都记在 raid_profile.gd 的 data() 里） ----------
-## 修为 +v（服丹、打坐、撤离结算共用）：按存档里的境界算瓶颈。返回 {used, ups, lv}
+# ---------- 存档里的修为 / 离线（都记在 raid_profile.gd 的 data() 里） ----------
+## 修为 +v（杀怪、离线、渡劫结转共用）：按存档里的境界算瓶颈。返回 {used, ups, lv}
 static func profile_add_xp(v: float) -> Dictionary:
 	var d: Dictionary = _prof().data()
 	var realm: int = _prof().realm()
@@ -423,7 +332,7 @@ static func gift_first_key() -> bool:
 	return not has
 
 
-## 存档还能再收多少修为（2026-11-23，见 room_left）：<= 0 = 瓶颈结转也存满了，服丹 / 打坐都白费
+## 存档还能再收多少修为（2026-11-23，见 room_left）：<= 0 = 瓶颈结转也存满了，再杀怪也涨不上去
 static func profile_room() -> float:
 	var realm: int = _prof().realm()
 	var cu: Array = _prof().cult(realm)
@@ -441,68 +350,20 @@ static func _now() -> float:
 	return Time.get_unix_time_from_system()
 
 
-## 当前丹毒：2026-11-23 照 Hammer 停用，恒为 0（存档里的 tox 字段留着不读）
-static func tox() -> float:
-	return 0.0
-
-
-static func _tox_v2() -> float:
-	var d: Dictionary = _prof().data()
-	var t0 := float(d.get("tox_t", 0.0))
-	var v := float(d.get("tox", 0.0))
-	if v <= 0.0 or t0 <= 0.0:
-		return maxf(v, 0.0)
-	var mins := maxf(_now() - t0, 0.0) / 60.0
-	return maxf(v - mins * TOX_DECAY, 0.0)
-
-
-static func _set_tox(v: float) -> void:
-	var d: Dictionary = _prof().data()
-	d["tox"] = maxf(v, 0.0)
-	d["tox_t"] = _now()
-
-
-## 服一颗修为丹：按丹毒折算后加修为、丹毒 +1。meditating = 在修炼场打坐时服（炼化，药力 ×MED_PILL）。返回 {used, ups, lv, eff, gain}
-const MED_PILL := 1.0              # 2026-11-23 照 Hammer：打坐时服不再加成（原 1.3）
-
-
-static func eat_pill(base_exp: float, _meditating := false) -> Dictionary:
-	var gain := base_exp
-	var r := profile_add_xp(gain)
-	r["eff"] = 1.0
-	r["gain"] = gain
-	return r
-
-
-## 打坐 dt 秒：加修为、额外消丹毒（打坐时丹毒消得快 TOX_MED 倍）。返回实际涨的修为
-static func meditate_tick(dt: float) -> float:
-	var t := tox()
-	if t > 0.0:
-		_set_tox(t - dt / 60.0 * TOX_DECAY * (TOX_MED - 1.0))
-	return float(profile_add_xp(med_rate(_prof().realm()) * dt)["used"])
-
-
 ## 记一下「最后在线」的时间（raid_profile.gd 的 save() 每次存档都会记；这里给切后台时手动记用）
 static func touch_seen() -> void:
 	_prof().data()["seen"] = _now()
 
 
-## 结算离线打坐：从 since（unix 秒；开机时用 Profile.take_boot_seen()，手机切回前台时用切走那一刻）到现在的时长
-## （最多 8 小时）× 打坐速度 × 一半，到瓶颈为止；丹毒按闭关速度消。
+## 结算离线收益：从 since（unix 秒；开机时用 Profile.take_boot_seen()，手机切回前台时用切走那一刻）到现在的时长
+## （最多 8 小时）× offline_rate，到瓶颈为止（瓶颈后照 Hammer 结转，存满为止）。
 ## 返回 {secs, gain, capped}；since <= 0（第一次开游戏）或不到两分钟返回 secs = 0
 static func settle_offline(since: float) -> Dictionary:
-	var d: Dictionary = _prof().data()
 	var now := _now()
 	if since <= 0.0 or now - since < OFFLINE_MIN_S:
 		return {"secs": 0.0, "gain": 0.0, "capped": false}
 	var secs := minf(now - since, OFFLINE_CAP_H * 3600.0)
-	## 2026-11-20 修：从已自然消退过的丹毒算起（tox() 已含上次服丹到现在的自然消退），离线这段只再补闭关多出来的那部分；
-	## 以前从存档里的原值起算、又把 tox_t 改成现在，上次服丹到离线之前那段消退被吃掉，丹毒会涨回去
-	var t := tox()
-	if t > 0.0:
-		d["tox"] = maxf(t - secs / 60.0 * TOX_DECAY * (TOX_MED - 1.0), 0.0)
-		d["tox_t"] = now
-	var r := profile_add_xp(med_rate(_prof().realm()) * secs * OFFLINE_RATE)
+	var r := profile_add_xp(offline_rate(_prof().realm()) * secs)
 	_prof().save()
 	return {"secs": secs, "gain": float(r["used"]), "capped": profile_at_cap()}
 

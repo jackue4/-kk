@@ -1,7 +1,7 @@
 extends Control
 ## 「坊市」页（商店，挂在 meta_ui.gd 的壳里）。2026-11-24 用户：「商店也独立成一个单独的入口，重构这块的交互布局，美术」。
 ## 2026-11-25 主干解耦：改成修仙版坊市，数据全走 raid_profile.gd / raid_items.gd（老洞府 abode_ui.gd 的坊市 + 丹房 + 出售并在这一页），只用灵石：
-##   左：一列分类 —— 丹药 / 符箓 / 法宝 / 破境丹（货都来自 Items.shop()）｜丹房（Items.recipes()）/ 储物戒（扩格）/ 出售；最底下一枚小牌写仓库占了几格（买的东西进仓库）
+##   左：一列分类 —— 符箓 / 法宝 / 破境丹（货都来自 Items.shop()；2026-12-04 丹药那一栏随修为丹一起删了）｜丹房（Items.recipes()，只剩残片合破境丹）/ 储物戒（扩格）/ 出售；最底下一枚小牌写仓库占了几格（买的东西进仓库）
 ##   中：货架（大格子，底下一行价钱，买不起的价钱是红的）；丹房那一栏底下写的是炼制费；「出售」那一栏是仓库里值钱的东西（一样的叠成一格），底下一颗一键出售
 ##   右：选中那件的大图标、名字、说明、仓库里有几个，下面「买 1 / 买 10」「炼制」「扩到 N 格」或「卖出 / 卖出这一摞」
 ## 买到手图标飞进仓库那枚小牌、灵石数字滚动；古宝以上 / 破境丹卖之前问一句；一键出售先问一句（件数、总价）。
@@ -21,14 +21,14 @@ const DETAIL_W := 352.0
 const CORNER := 54.0
 const GAP := 12.0
 const COLS := 5
-## 分类：[键, 名字, 图标]。前四栏是 Items.shop() 按物品种类分的；"|" = 一道分隔线
-const CATS := [["pill", "丹药", "pill_heal"], ["tool", "符箓", "tool"], ["gear", "法宝", "gear"], ["key", "破境丹", "key_1"], ["|", "", ""],
-		["alchemy", "丹房", "pill_0"], ["ring", "储物戒", "ring"], ["sell", "出售", "lingshi"]]
+## 分类：[键, 名字, 图标]。前三栏是 Items.shop() 按物品种类分的；"|" = 一道分隔线
+const CATS := [["tool", "符箓", "tool"], ["gear", "法宝", "gear"], ["key", "破境丹", "key_1"], ["|", "", ""],
+		["alchemy", "丹房", "key_3"], ["ring", "储物戒", "ring"], ["sell", "出售", "lingshi"]]
 
 var shell: Control
 var start := ""
 
-var _cat := "pill"
+var _cat := "tool"
 var _sel := -1                   # 货架上第几件
 var _us := Vector2(1600, 900)
 var _goods: Array = []           # 这一栏的货：[{item, price, cur（"ls" 买 / "craft" 炼 / "ring" 扩格 / "sell" 卖）, good / recipe / i, n, key}]
@@ -221,15 +221,13 @@ func _price_text(g: Dictionary) -> String:
 	return NumFmt.fmt(float(g["price"]))
 
 
-## 一键出售会卖掉的东西（和 Profile.sell_junk 一个口径：凡品法宝、灵材、服不了的本境丹）：[件数, 灵石]
+## 一键出售会卖掉的东西（和 Profile.sell_junk 一个口径：凡品法宝、灵材）：[件数, 灵石]
 static func _junk_preview() -> Array:
-	var cur := Profile.realm()
 	var n := 0
 	var v := 0
 	for it: Dictionary in Profile.stash():
 		var k := str(it.get("kind", ""))
-		var dead_pill := k == "pill" and it.has("realm") and not it.has("min_realm") and int(it["realm"]) < cur
-		if (k == "gear" and int(it.get("tier", 0)) == 0) or k == "mat" or dead_pill:
+		if (k == "gear" and int(it.get("tier", 0)) == 0) or k == "mat":
 			n += 1
 			v += int(it.get("value", 0))
 	return [n, v]
@@ -408,7 +406,7 @@ func _act(text: String, kind: String, fn: Callable, off: bool) -> void:
 # 操作
 # ====================================================================
 
-## 翻到哪一栏：pill / tool / gear / key / alchemy / ring / sell
+## 翻到哪一栏：tool / gear / key / alchemy / ring / sell
 func goto(cat: String) -> void:
 	if not _cat_btns.has(cat):
 		return
@@ -539,7 +537,7 @@ func _do_bulk() -> void:
 		_rebuild(true)
 		shell.call("sfx", "pickup", -8.0, 1.3)
 		shell.call("ok", "卖了 %d 件 · +%s 灵石" % [int(r[0]), NumFmt.fmt(float(r[1]))])
-	shell.call("confirm", "凡品法宝、灵材、服不了的本境丹\n一共 %d 件、%s 灵石\n确定全卖掉吗？" % [int(jp[0]), NumFmt.fmt(float(jp[1]))], "全部卖出", go)
+	shell.call("confirm", "凡品法宝、灵材\n一共 %d 件、%s 灵石\n确定全卖掉吗？" % [int(jp[0]), NumFmt.fmt(float(jp[1]))], "全部卖出", go)
 
 
 # ====================================================================

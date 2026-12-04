@@ -1,0 +1,24 @@
+2026-12-03 19:3x  gh-pages 8a593e6 -> bf32953  万仙斗法场第三轮（进场不卡 / 主城正前方入口 / 天上透视天窗出口 / 特效残留 / 佛掌贴图 / 桌面全开画质 / 去掉大厅四道门）
+用户原话：「进入斗法场的时候好卡，避免卡顿，可以不要用传送加载那套机制，然后我希望入口放在大厅的正前面，黑洞的效果复用训练场的黑洞，斗法场的出口放在天上，
+  出口不要展示黑洞，我希望能通过出口看到大厅的场景，有个视觉效果」
+  「做完后，顺便修这个问题，场景中会有特效残留，这个好像是对波的特效残留，然后有个传承，好像是金刚佛掌的技能，地上贴图看起来不对……然后pc端我希望不要做限制，
+  性能全开，lod拉远点……现在离远点的ai 技能都看不到」
+  「这个黑洞放在原来大厅的位置，把之前大厅四个没用的门删掉，位置留给这个黑洞」
+改动（源码没提交）：
+  scripts/brawl/brawl_entry.gd（新）  主城北墙前石台正中的宇宙之门（level_portal.gd），站定接引 / 飞进门心；闲着 3 秒后让 main 后台建斗法场
+  scripts/brawl/brawl_exit.gd（新）+ shaders/brawl_exit_portal.gdshader（新）  天上的圆形透视天窗（hub_portal.gd 子类）
+  scripts/brawl/brawl_level.gd  藏着建（dormant）/ activate / deactivate 一帧换场；后台线程预载 193 个技能脚本；自己的 Vfx 根；网页第一次进场分批预热（光幕进度）
+  scripts/brawl/brawl_director.gd / brawl_mobs.gd / brawl_fighter.gd  分帧建场可暂停；桌面 hq（LOD 拉远、特效距离 fx_d = 镜头距离 / 3.5）；对波光核离开拼招就收
+  scripts/brawl/brawl_test.gd  新流程自检
+  scripts/main.gd  brawl_prebuild / brawl_rush / brawl_swap_in / brawl_swap_out
+  scripts/hub_hall.gd  DOORS = false（四道拱门、门匾、门触发都不建），入口换 brawl_entry
+  shaders/fozhang_fx.gdshader + scripts/inherit/fozhang/fz_field.gd  地面印 disc 圆形遮罩（原来整块方形）
+  assets/fonts/SourceHanSansCN-Normal.patch.ttf  font_check --patch 补了 20 个修士名字用字
+做法：以线上 8a593e6 pck（54,035,600）为底，_tasks/realm_halo/pck_overlay_del.py，规则 C:/Users/chenyahan/xian_web_brawl3/rules.txt：
+  替换 10 项、追加 5 项（brawl_entry / brawl_exit 的 .gdc + .remap、brawl_exit_portal.gdshader），uid_cache 追加 3 项。
+  线上源码核对（迷你工程 mini_before）：brawl 五个 / hub_hall / fz_field = git HEAD（LF）；main = HEAD 去掉 "--fj-chip" / "--fj-wpage" 两行、LF；fozhang_fx 线上 = HEAD（CRLF）。
+  所以上线的 main = 工作区 main 去掉这两行。新文件的 .uid 从迷你工程拷回了主工程。
+  pck 54,035,600 -> 54,069,056；index.html 只改 fileSizes。推法：临时 index read-tree 线上头 → 换两个 blob → commit-tree → 快进 push。
+验证：原生桌面 Forward+ / 兼容渲染器 --brawl-test 全部通过；本地网页包 C:/Users/chenyahan/xian_web_brawl3/web（launch.json xian-web-brawl3，8999），
+  无界面 Edge（调试端口 9471）probe_brawl.html（--brawl-test --touch --bt-secs=6）全部通过、0 个 SCRIPT ERROR；
+  网页冷缓存第一次进场光幕下预热 24 秒（31 批，有进度；同一台机器主城自己的预热 48~76 秒），到场头一秒还有几帧 100~150 ms；第二次进门最长帧 18.7 ms。

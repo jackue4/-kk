@@ -177,7 +177,7 @@ func _loot_steps() -> void:
 	# ---- 3 本机的储物袋：走到跟前自己炸开 ----
 	var cp := stand + Vector3(5.0, 0.0, 0.0)
 	cp.y = float(_fy(cp.x, cp.z, cp.y + 1.0))
-	var its: Array = [Items.herb(0), Items.herb(0), Items.rpill(0, 1), Items.herb(0), Items.rpill(0, 0)]
+	var its: Array = [Items.herb(0), Items.herb(0), Items.mat(0), Items.herb(0), Items.tool("reveal")]
 	var n1: int = int(mgr.get("n_spilled"))
 	mgr.call("_drop_chest", cp, its, "测试的储物袋")      # 2026-11-30 起本机的箱子掉出来当场就炸开
 	await wait(0.8)

@@ -251,10 +251,8 @@ func _finish(s: Dictionary) -> void:
 	s["prog"] = 0.0
 	var info: Dictionary = KINDS[str(s["kind"])]
 	var ri := int(s["region"])
-	# 2026-11-20 数值框架：按这个点的深度出货（品阶运气、修为丹品质、破境丹通往哪阶）；价值倍数由 mgr.site_loot 按位置乘
+	# 2026-11-20 数值框架：按这个点的深度出货（品阶运气、破境丹通往哪阶）；价值倍数由 mgr.site_loot 按位置乘
 	var depth := float(s.get("depth", 0.0))
-	# 2026-11-23：修为丹按境界（照 Hammer 的精魄）：出哪个境界的丹看这个点（区域、深度）当地怪的境界档
-	var pr := Prog.pill_realm_at(ri, depth)
 	var n := _rng.randi_range(int(info["n"][0]), int(info["n"][1]))
 	var items: Array = []
 	# 新图的掉落加成（map_def 的 zone，第 3 节；大世界恒 0）
@@ -264,13 +262,13 @@ func _finish(s: Dictionary) -> void:
 			for i in n:
 				items.append(Items.herb(ri if _rng.randf() > 0.12 or ri >= 4 else ri + 1))
 			if _rng.randf() < 0.2:
-				items.append(Items.rpill(pr, Prog.roll_grade(depth, _rng)))
+				items.append(Items.herb(mini(ri + 1, 4)))      # 2026-12-04：原来两成多一颗修为丹，改成多一株高一阶的灵草
 		"vault":
-			items = Items.roll(ri, n, _rng, float(info["bonus"]) + zb, depth, pr)
+			items = Items.roll(ri, n, _rng, float(info["bonus"]) + zb, depth)
 			if _rng.randf() < Prog.VAULT_KEY:
 				items.append(Items.key(Prog.roll_key_to(ri, _rng, depth)))
 		_:
-			items = Items.roll(ri, n, _rng, float(info["bonus"]) + zb, depth, pr)
+			items = Items.roll(ri, n, _rng, float(info["bonus"]) + zb, depth)
 	mgr.site_loot(items, s["pos"], "%s" % info["name"])
 	_dress_done(s)
 	mgr.net_send("§s", str(int(s["id"])))

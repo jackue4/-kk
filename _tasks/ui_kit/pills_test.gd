@@ -1,5 +1,5 @@
 extends SceneTree
-## 丹药图标小样页：把游戏里所有的丹药（回春丹、五个品阶的修为丹、七种破境丹）按背包格子 / 拾取卡片 / 坊市格子各摆一遍截一张图，
+## 丹药图标小样页：把游戏里所有的丹药（2026-12-04 起只剩七种破境丹）按背包格子 / 拾取卡片 / 坊市格子各摆一遍截一张图，
 ## 顺带检查每种丹药是不是都取到了自己那张图（没取到 = 退回通用图标，会打印出来）。
 ## 用法（要真窗口，走 run_hidden）：
 ##   python _tasks/trailer/run_hidden.py . _shots/pills --resolution 1600x900 -s res://_tasks/ui_kit/pills_test.gd -- <输出 jpg 的绝对路径>
@@ -16,9 +16,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	UiStyle.force_bundled = args.has("--web-fonts")
 	_out = args[0] if args.size() > 0 and not args[0].begins_with("--") else ProjectSettings.globalize_path("res://_shots/preview/ui_pills.jpg")
-	var all: Array = [Items.heal_pill()]
-	for t in Items.PILLS.size():
-		all.append(Items.pill(t))
+	var all: Array = []      # 2026-12-04 修为丹 / 回春丹删了，只剩七种破境丹
 	for r in range(1, Items.KEYS.size()):
 		all.append(Items.key(r))
 	var seen := {}

@@ -1,11 +1,11 @@
 extends Node
 ## 万仙斗法场自检（2026-12-03）：`-- --brawl-test [--bt-secs=12] [--bt-touch]`
-##   1. 主城：镜头对着青龙擂外的黑洞拍一张（brawl_hub_gate）
-##   2. 主角走到黑洞底下 → 空间跳跃 → 进斗法场（拍隧道里一张 brawl_jump、到了一张 brawl_arrive）
+##   1. 主城：从南口出生点看正前方那扇宇宙之门（brawl_hub_gate）；等后台建场，量这段时间主城的帧
+##   2. 门下站定 → 接引 → 一帧换场进斗法场（brawl_jump 接引中、brawl_arrive 到了），量这一段的最长帧
 ##   3. 量帧时：关垂直同步、不限帧，跑 bt-secs 秒，报 平均 / p95 / 最差、处理耗时、绘制调用、在场修士 / 野兽 / 特效数
 ##   4. 换几个机位拍：场心空战（brawl_air_*）、地面（brawl_ground_*）、野兽群（brawl_mobs）
 ##   5. 主角倒下 → 关卡原地再起（不回主城）
-##   6. 走进出生点身后的黑洞 → 回主城，落在入口黑洞前（brawl_back）
+##   6. 望一眼天上的出口天窗（brawl_exit_window / exit_near）→ 飞进去回主城（brawl_back）→ 再进一次门（量第二次换场）
 ## 截图存 _shots/preview/brawl_*.jpg；结果行以 [brawl-test] 开头。故意不写 class_name。
 
 var m: Node
@@ -140,23 +140,45 @@ func _run() -> void:
 	if not bool(m.call("_in_hub")):
 		await m.call("_goto_hub")
 		await _wait(1.0)
-	var g := (hub.get("_root") as Node3D).get_node_or_null("BrawlGate") as Node3D
-	_check(g != null, "主城里有入口黑洞")
+	var g := (hub.get("_root") as Node3D).get_node_or_null("BrawlEntry") as Node3D
+	_check(g != null, "主城南口正前方有斗法场的宇宙之门")
 	if g == null:
 		get_tree().quit()
 		return
-	_say("入口黑洞在 %s（青龙擂中心 122,-28）" % str(g.global_position.snapped(Vector3.ONE * 0.1)))
-	# 1. 从擂台那边看黑洞
-	var look_from := g.global_position + Vector3(-34.0, 0.0, 6.0)
-	look_from.y = float(hub.call("ground", look_from.x, look_from.z)) + 0.1
+	_say("入口宇宙之门在 %s（南口出生点 0,0,78）" % str(g.global_position.snapped(Vector3.ONE * 0.1)))
+	# 1. 从南口出生点看过去（一进主城迎面就是它）
+	var look_from: Vector3 = hub.call("spawn_point")
 	player.global_position = look_from
 	player.velocity = Vector3.ZERO
-	var to := g.global_position - look_from
-	var yaw := atan2(-to.x, -to.z)
-	player.face_now(yaw)
-	cam.snap(yaw, -0.12, 9.0)
+	player.face_now(0.0)
+	cam.snap(0.0, -0.05, 9.0)
 	await _wait(1.5)
 	await _shot("hub_gate")
+	# 1b. 后台建场：主城里一边逛一边建，量这段时间主城的帧（最长帧 / 超过 25 ms 的帧数）
+	var t_pb := _now()
+	# 网页冷缓存时主城自己的预热要四五十秒（warmup.gd），后台建场排在它后面
+	var pb_wait := 150.0 if OS.has_feature("web") else 15.0
+	while m.get("brawl_cache") == null and _now() - t_pb < pb_wait:
+		_keep()
+		await get_tree().process_frame
+	_check(m.get("brawl_cache") != null, "进主城闲着几秒后开始后台建斗法场（%.1f 秒后）" % (_now() - t_pb))
+	var cache: Node = m.get("brawl_cache")
+	var pb_dts: Array = []
+	var t_b0 := _now()
+	while cache != null and not bool(cache.get("built")) and _now() - t_b0 < 120.0:
+		_keep()
+		await get_tree().process_frame
+		pb_dts.append(get_process_delta_time() * 1000.0)
+	var pb_max := 0.0
+	var pb_slow := 0
+	var pb_sum := 0.0
+	for v: float in pb_dts:
+		pb_max = maxf(pb_max, v)
+		pb_sum += v
+		if v > 25.0:
+			pb_slow += 1
+	_check(cache != null and bool(cache.get("built")), "后台建完（%.1f 秒）" % (_now() - t_b0))
+	_say("RESULT 后台建场期间主城：%d 帧 平均 %.2f ms 最长 %.1f ms 超过 25 ms 的 %d 帧" % [pb_dts.size(), pb_sum / maxf(float(pb_dts.size()), 1.0), pb_max, pb_slow])
 	# 对照：主城里同样的量法（这台机器的底子）
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
@@ -170,34 +192,45 @@ func _run() -> void:
 	var hsum := 0.0
 	for v: float in hub_dts:
 		hsum += v
-	_say("RESULT 对照（主城）平均 %.2f ms（%.0f fps）" % [hsum / maxf(float(hub_dts.size()), 1.0), 1000.0 * float(hub_dts.size()) / maxf(hsum, 1.0)])
+	_say("RESULT 对照（主城，斗法场藏着）平均 %.2f ms（%.0f fps）" % [hsum / maxf(float(hub_dts.size()), 1.0), 1000.0 * float(hub_dts.size()) / maxf(hsum, 1.0)])
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	Engine.max_fps = 60
-	# 2. 走进去
-	var under := g.global_position
+	# 2. 门下站定 → 接引 → 换场（量这一段的最长帧）
+	var under := g.global_position + Vector3(0.0, 0.0, 14.0)      # 12-04 门挪到灵泉台上空：先站在台南边的广场上
 	under.y = float(hub.call("ground", under.x, under.z)) + 0.1
-	var t0 := _now()
-	player.global_position = under - Vector3(-3.0, 0.0, 0.0)
-	await _wait(0.2)
 	player.global_position = under
-	var t_go := _now()
+	player.velocity = Vector3.ZERO
+	player.face_now(0.0)
+	cam.snap(0.0, -0.05, 9.0)
+	await _wait(1.0)
+	var on_top := g.global_position + Vector3(2.0, 1.15, 4.0)      # 跳上灵泉台（实心 1 米高）站定
+	player.global_position = on_top
+	player.velocity = Vector3.ZERO
+	var t0 := _now()
 	var shot_jump := false
-	var load_max := 150.0 if OS.has_feature("web") else 60.0      # 网页冷缓存：建场 ~22 秒 + 着色器预热 ~40 秒
-	while _now() - t_go < load_max:
+	var en_max := 0.0
+	var en_dts: Array = []
+	while _now() - t0 < 20.0:
 		_keep()
-		if not shot_jump and _now() - t_go > 0.9:
+		if not shot_jump and _now() - t0 > 1.2:
 			shot_jump = true
 			await _shot("jump")
 		var lv: Variant = m.get("level")
-		# 载完才算到（main._enter_level 预热完才把主角的 process_mode 放开；网页上冷着色器预热要几十秒，别把载入画面当成场景来量）
 		if lv != null and str((lv as Node).name) == "Brawl" and not bool(m.get("_switching")) and player.process_mode != Node.PROCESS_MODE_DISABLED:
 			break
 		await get_tree().process_frame
+		en_dts.append(get_process_delta_time() * 1000.0)
 	var level: Node3D = m.get("level")
-	_check(level != null and str(level.name) == "Brawl" and player.process_mode != Node.PROCESS_MODE_DISABLED, "穿过黑洞进了万仙斗法场、载完（%.1f 秒）" % (_now() - t0))
+	_check(level != null and str(level.name) == "Brawl", "门下站定被接引进了万仙斗法场（%.1f 秒，含接引 1 秒）" % (_now() - t0))
 	if level == null:
 		get_tree().quit()
 		return
+	for k in 40:
+		await get_tree().process_frame
+		en_dts.append(get_process_delta_time() * 1000.0)
+	for v: float in en_dts:
+		en_max = maxf(en_max, v)
+	_say("RESULT 进场（接引 → 换场 → 到达后 40 帧）最长帧 %.1f ms（%s）" % [en_max, " ".join(en_dts.slice(maxi(en_dts.size() - 60, 0)).map(func(x: float) -> String: return "%.0f" % x))])
 	_say("到达时主角 %s 状态 %d" % [str(player.global_position.snapped(Vector3.ONE * 0.1)), int(player.st)])
 	await _wait(1.2)
 	await _shot("arrive")
@@ -230,7 +263,7 @@ func _run() -> void:
 			if frames % 60 == 0:
 				fns.clear()
 				_find_script(dir, "fn_body.gd", fns)
-			for fb: Node in fns:
+			for fb: Variant in fns:      # 带类型的循环变量接到已释放的节点会报错：先 Variant 再判
 				if not is_instance_valid(fb):
 					continue
 				var wv: Variant = fb.get("_wave")
@@ -436,10 +469,16 @@ func _run() -> void:
 		await _shot(str(v[0]))
 		if str(v[0]) == "air_a":
 			# 景深对照：同一机位关掉景深再拍一张
+			# 12-04 起景深换成了场景外的背景虚化（back_blur.gd）：对照它
+			var bb0: Node = cam.cam.get_node_or_null("BackBlur")
 			level.set("dof_on", false)
+			if bb0 != null:
+				bb0.set("on", false)
 			await _wait(0.3)
 			await _shot("air_a_nodof")
 			level.set("dof_on", true)
+			if bb0 != null:
+				bb0.set("on", true)
 	# 近看：找一对正在拼招 / 出招的修士，站到旁边九米拍两张（看拳脚、剑弧、飞剑、拼招）
 	for i in 4:
 		await _shot_fight("fight_%d" % i)
@@ -458,12 +497,20 @@ func _run() -> void:
 		await _shot("mobs")
 	# 主角也打几下野兽（看心得光点 / 掉血 / 死掉回池）
 	var killed0 := int(level.get("kills_mob"))
+	var hits := 0
+	# 附近 60 米刚好没有（野兽群会走动 / 被 AI 清掉）：挪到最近的一只旁边
+	var far0: Node3D = mobs.call("nearest", player.global_position, 400.0)
+	if mobs.call("nearest", player.global_position, 60.0) == null and far0 != null:
+		player.global_position = far0.global_position + Vector3(4.0, 0.05, 4.0)
+		await _wait(0.1)
 	for i in 30:
 		var tgt: Node3D = mobs.call("nearest", player.global_position, 60.0)
 		if tgt == null:
 			break
 		mobs.call("hurt", tgt, 999.0, Vector3.FORWARD, player)
+		hits += 1
 		await _wait(0.05)
+	print("[brawl-test] 主角拍野兽 %d 下（附近 60 米有没有：%s，主角 %s，mobs.player 对不对：%s）" % [hits, str(mobs.call("nearest", player.global_position, 60.0) != null), str(player.global_position), str(mobs.get("player") == player)])
 	await _wait(1.6)
 	_check(int(level.get("kills_mob")) > killed0, "主角斩妖记数（%d）、心得 %.0f" % [int(level.get("kills_mob")) - killed0, float(level.get("insight_shown"))])
 	# 5. 倒下 → 原地再起
@@ -472,24 +519,64 @@ func _run() -> void:
 	m.call("_on_player_dead")
 	await _wait(3.6)
 	_check(not player.dead and m.get("level") == level, "倒下后原地再起，没回主城")
-	# 6. 回主城
-	var eg: Node3D = level.get("_gate")
-	var eu := eg.global_position
-	eu.y = 0.05
-	player.global_position = eu + Vector3(0.0, 0.0, 3.0)
-	await _wait(0.2)
-	player.global_position = eu
-	var tb := _now()
-	while _now() - tb < 15.0:
-		_keep()
-		if m.get("level") == null and not bool(m.get("_switching")):
-			break
+	# 6. 回主城：先从场里望一眼天上的出口天窗（窗里是主城），再飞进去
+	var ew: Node3D = level.get("exit_win")
+	_check(ew != null, "斗法场天上有出口天窗")
+	if ew != null:
+		var wc: Vector3 = ew.call("center")
+		if player.st != Player.St.AIR:
+			player.call("enter_air_combat")
+		player.global_position = wc + Vector3(0.0, -6.0, -40.0)
+		player.velocity = Vector3.ZERO
+		player.face_now(PI)
+		cam.snap(PI, 0.08, 10.0)
+		await _wait(1.0)
+		await _shot("exit_window")
+		_say("天窗里画了 %d 帧、副本 %d 个" % [int(ew.call("drawn")), int(ew.call("copies"))])
+		player.global_position = wc + Vector3(0.0, 0.0, -8.0)
+		player.face_now(PI)
+		cam.snap(PI, 0.0, 9.0)
+		await _wait(0.5)
+		await _shot("exit_near")
+		player.global_position = wc + Vector3(0.0, 0.0, -2.0)
 		await get_tree().process_frame
-	_check(m.get("level") == null and bool(m.call("_in_hub")), "走进身后的黑洞回了主城")
-	var gd := player.global_position.distance_to(g.global_position)
-	_check(gd < 25.0, "落在入口黑洞前（离洞 %.1f 米）" % gd)
-	await _wait(1.2)
-	await _shot("back")
+		var tb := _now()
+		while _now() - tb < 3.0 and m.get("level") != null:
+			player.global_position += Vector3(0.0, 0.0, 0.6)
+			player.velocity = Vector3(0.0, 0.0, 30.0)
+			await get_tree().process_frame
+		_check(m.get("level") == null and bool(m.call("_in_hub")), "飞进天窗回了主城（无黑场）")
+		_say("回来时主角 %s（主城南口外上空 0,27,100 附近）" % str(player.global_position.snapped(Vector3.ONE * 0.1)))
+		await _wait(0.6)
+		await _shot("back")
+		var bb1: Node = cam.cam.get_node_or_null("BackBlur")
+		if bb1 != null:
+			bb1.set("on", false)
+			await _wait(0.2)
+			await _shot("back_noblur")
+			bb1.set("on", true)
+		# 斗法场的特效有没有跟回主城（Vfx.root 是两边共用的）：列出离主角 150 米内、看得见的
+		var left: Array = []
+		for c: Node in Vfx.root.get_children():
+			if c is Node3D and (c as Node3D).is_visible_in_tree() and (c as Node3D).global_position.distance_to(player.global_position) < 150.0:
+				var sc: Script = c.get_script()
+				left.append("%s%s@%s" % [c.name, ("(" + sc.resource_path.get_file() + ")") if sc != null else "", str((c as Node3D).global_position.snapped(Vector3.ONE))])
+		_say("回主城后 Vfx.root 下近处可见 %d 个：%s" % [left.size(), " · ".join(left.slice(0, 30))])
+		# 再进一次：已经建好、藏着的那一份（接着打），量换场的最长帧
+		player.force_ground()
+		player.global_position = Vector3(g.global_position.x, float(hub.call("ground", g.global_position.x, g.global_position.z + 20.0)) + 0.1, g.global_position.z + 20.0)
+		await _wait(0.8)
+		player.global_position = on_top
+		player.velocity = Vector3.ZERO
+		var t2 := _now()
+		var re_max := 0.0
+		while _now() - t2 < 10.0:
+			_keep()
+			await get_tree().process_frame
+			re_max = maxf(re_max, get_process_delta_time() * 1000.0)
+			if m.get("level") != null and not bool(m.get("_switching")):
+				break
+		_check(m.get("level") != null, "第二次进门（%.1f 秒，最长帧 %.1f ms）" % [_now() - t2, re_max])
 	_say("RESULT %s" % ("全部通过" if _ok else "有失败项"))
 	get_tree().quit()
 

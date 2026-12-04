@@ -24,6 +24,7 @@ const UiStyle := preload("res://scripts/ui_style.gd")
 const Fest := preload("res://scripts/fest_kit.gd")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const LoadVeil := preload("res://scripts/load_veil.gd")
 const SELF_PATH := "res://scripts/fajue/fj_page.gd"
 
 const W := 1600.0
@@ -66,6 +67,7 @@ var n_slots := 3
 var realm_idx := 0
 var sel := ""
 var ui_off := false                 # 界面收起来了（只留右上角那只眼睛）
+var built := false                  # 试诀台搭好了、载入页撤了（自检等它）
 
 var _k := 1.0
 var _off := Vector2.ZERO
@@ -110,6 +112,7 @@ var _was_paused := false
 var _was_mouse := Input.MOUSE_MODE_VISIBLE
 var _was_ts := 1.0
 var _back: Button
+var _veil: Control                  # 载入页（试诀台搭好前盖着）
 var _eye: Control
 var _fb: Font
 var _fk: Font
@@ -178,12 +181,6 @@ func _ready() -> void:
 	for n2: Variant in extra_hide:
 		if n2 is Node and is_instance_valid(n2) and AwakenCine.hide_node(n2 as Node):
 			_hidden.append(n2)
-	# 试诀台
-	stage = FjStage.new()
-	stage.set("player", player)
-	Vfx.root.add_child(stage)
-	stage.connect("unit_fired", _on_unit)
-	stage.connect("cycle_done", _on_cycle)
 	# 返回钮
 	_back = Fest.round_btn("back", 76.0)
 	_back.pressed.connect(close)
@@ -199,6 +196,35 @@ func _ready() -> void:
 	_recompile(false)
 	grab_focus()
 	Sfx.play("ui_click", -6.0, 0.9)
+	# 试诀台不在这一帧搭（2026-12-03 用户：「进入法诀，启灵的界面，都会卡加载……跟图鉴界面一样，有一个loading的界面，避免卡顿」）：
+	# 先整屏盖一张载入页（scripts/load_veil.gd，和图鉴同一片星空），下一帧起在它后面搭台子、让天穹 / 水面 / 倒影 / 小人先真画几帧（网页上第一次画到才现编着色器），再撤
+	_veil = LoadVeil.make(self, "法 诀", "开 台 试 诀")
+	_build_stage()
+
+
+func _build_stage() -> void:
+	for _i in 2:
+		await get_tree().process_frame
+		if _closing or not is_inside_tree():
+			return
+	_veil.set("progress", 0.45)
+	await get_tree().process_frame
+	if _closing or not is_inside_tree():
+		return
+	stage = FjStage.new()
+	stage.set("player", player)
+	Vfx.root.add_child(stage)
+	stage.connect("unit_fired", _on_unit)
+	stage.connect("cycle_done", _on_cycle)
+	_push_view(true)
+	stage.call("set_chain", chain, xinfa)
+	for i in 4:
+		_veil.set("progress", 0.6 + 0.1 * float(i))
+		await get_tree().process_frame
+		if _closing or not is_inside_tree():
+			return
+	built = true
+	_veil.call("finish")
 
 
 func _layout() -> void:

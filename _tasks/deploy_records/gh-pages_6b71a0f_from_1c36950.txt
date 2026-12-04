@@ -1,0 +1,8 @@
+2026-12-04  gh-pages 1c36950 -> 6b71a0f  撤离成功的卡通结算页
+用户：「玩家撤退后的Ui界面改一下，进入结算界面的时候，背景虚化，只需要展示玩家这一局获得了多少经验，一直有数值再跳。经验条快速移动，
+  然后经验条下方展示这一局获得的资源，一个一个跳出来，重复的资源叠放数字x数值即可，整个效果要卡通q弹，跟你前面做的那个类似」
+改动（源码没提交）：scripts/raid_result_fx.gd（新）结算页；scripts/raid_hud.gd：撤离成功走 _show_result_fx / result_res / wait_result（身死仍是老纸面板）；
+  scripts/raid_manager.gd：结算多传 xp、送回主城前 await hud.wait_result()（老的仍 4.5 秒）；scripts/main.gd：探针 --result-test；scripts/raid_result_selftest.gd（新）
+做法：底 = 线上 1c36950（live_1c36950.pck 与 gh-pages blob 4eefccd 相同）；改前 3 个 .gdc 与线上逐项相同；pck_overlay_del.py 换 3 + 加 4 + uid_cache。
+  pck 53,928,456 -> 53,967,116。
+验证：原生 --result-test 8/8（1600×900、1701×900 --touch）、无界面 Edge 网页包 --result-test --touch 8/8、0 个 SCRIPT ERROR；--raid-shot --raid-econ 撤离 / 封闭照旧（只剩老的瓶颈期望那行）。

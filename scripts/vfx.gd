@@ -837,25 +837,21 @@ const FIVE_ELEM: Array[Color] = [
 
 
 ## 升阶突破。body：主角的 visual（脚底为原点）；colors：该境界的丝线色（第 0 条为主色）；power：境界 fx 系数。
-## 0 ~ 0.45s 聚气：三层贴身细环向身体收拢、四周细线向胸口汇聚；
-## 0.45s 破境：胸口细星、贴地细环一圈圈扩开（境界越高圈越多）、向上射出的细线与细丝；
-## 再叠各境界专属的一层——炼气 灵气上涌 · 筑基 御风卷起 · 结丹 金丹凝于丹田 · 元婴 见 yuanying_cine.gd（这里只留演示用的离体小影）·
-## 化神 剑影环身向外飞射 · 炼虚 五行五色射线 · 合体 两道分身归位 · 大乘 以上合一并在头顶开一圈天环
+## 2026-12-03 晚改：用户「我不要那种漫画风的彩带特效，我只需要有空间波动的视觉效果即可」——
+## 原来的细环 / 射线 / 彩丝（ribbon_burst）/ 各境界专属的金丹、离体小影、剑影环、五色射线、分身、天环全撤掉，**只剩空间波动**（qi_fx.gd）：
+## 0 ~ 0.45s 聚气：脚下、腰上两层空间波动从外面收到身上；
+## 0.45s 破境：身上鼓出一个扭曲画面的气罩 + 脚下 / 腰上 / （高境界）头顶几层往外荡的波动，全屏跟着一荡。境界越高越大越多层。
+## 原来的专属特效函数（_core / _soul_rise / _sword_ring / _five_rays / _merge_ghosts）留着没删，不再从这里调。
 static func realm_ascend(body: Node3D, idx: int, colors: Array, power: float) -> void:
+	var QiFx: GDScript = load("res://scripts/qi_fx.gd")
+	if not QiFx.ok():
+		return
 	var pos := body.global_position
 	var chest := pos + Vector3(0.0, 1.0, 0.0)
-	var n := colors.size()
-	for i in 3:
-		var h: float = [0.15, 0.95, 1.75][i]
-		var r := _sprite(pos + Vector3(0.0, h, 0.0), Color.WHITE.lerp(colors[i % n] as Color, 0.4), 1, 3.0 + 0.4 * i, false)
-		r.rotation.x = -PI * 0.5
-		_fade(r, Vector3.ONE * 0.35, 0.45, 0.03 * i)
-	for i in 14:
-		var a := TAU * float(i) / 14.0 + randf_range(-0.15, 0.15)
-		var d := Vector3(cos(a), randf_range(-0.35, 0.6), sin(a)).normalized()
-		var from := chest + d * randf_range(2.6, 3.4)
-		_ray(from, -d, Color.WHITE.lerp(colors[i % n] as Color, 0.3), 0.7, 0.05, from.distance_to(chest) - 0.9, 0.42)
-	glint(chest, Color.WHITE.lerp(colors[0] as Color, 0.5), 0.6)
+	var c0 := Color.WHITE.lerp(colors[0] as Color, 0.5)
+	QiFx.wave(pos + Vector3(0.0, 0.1, 0.0), 6.0 + 0.6 * float(idx), c0, 0.45, true, 0.07, 0.0, 0.4 if lite else 0.55)
+	if not lite:
+		QiFx.wave(chest + Vector3(0.0, 0.2, 0.0), 4.0 + 0.4 * float(idx), c0, 0.4, true, 0.05, 0.05)
 	var bw: WeakRef = weakref(body)      # 2026-11-21 QA BUG-07：弱引用，body 先被释放时不报「Lambda capture was freed」
 	root.get_tree().create_timer(0.45).timeout.connect(func() -> void:
 		var b := bw.get_ref() as Node3D
@@ -864,62 +860,26 @@ static func realm_ascend(body: Node3D, idx: int, colors: Array, power: float) ->
 
 
 static func _ascend_burst(body: Node3D, idx: int, colors: Array, power: float) -> void:
+	var QiFx: GDScript = load("res://scripts/qi_fx.gd")
+	if not QiFx.ok():
+		return
 	var pos := body.global_position
 	var chest := pos + Vector3(0.0, 1.0, 0.0)
-	var n := colors.size()
-	var c0: Color = colors[0]
-	var edge := Color.WHITE.lerp(c0, 0.3)
-	glint(chest, edge, 1.8 + power)
-	var f := _sprite(chest, edge, 0, 0.8)
-	_fade(f, Vector3.ONE * (2.6 + 1.5 * power), 0.3)
-	# 贴地细环：境界越高圈越多、扩得越远
-	var rings := 2 + idx / 2
-	for i in rings:
-		var ring := _sprite(pos + Vector3(0.0, 0.05 + 0.01 * i, 0.0), colors[i % n], 1, 0.4, false)
-		ring.rotation.x = -PI * 0.5
-		_fade(ring, Vector3.ONE * (3.6 + 1.7 * i) * (1.0 + 0.5 * power), 0.55 + 0.06 * i, 0.07 * i)
-	# 向上射出的细线
-	for i in 8 + idx * 2:
-		var a := randf() * TAU
-		var off := Vector3(cos(a), 0.0, sin(a)) * randf_range(0.25, 0.85) + Vector3.UP * randf_range(0.1, 1.3)
-		_ray(pos + off, Vector3.UP, Color.WHITE.lerp(colors[i % n] as Color, 0.35), randf_range(0.8, 1.6), 0.05,
-				randf_range(3.0, 4.5) + idx * 0.5, randf_range(0.38, 0.55))
-	ribbon_burst(chest, Vector3.UP, c0, 10 + idx * 3, 8.0 + 3.0 * power, 70.0, 0.7, Vector3(0.0, -4.0, 0.0))
-	flash_light(chest, c0, 1.5 + power, 8.0, 0.45)
-	match idx:
-		0:
-			# 炼气：灵气自脚下上涌
-			ribbon_burst(pos + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color.WHITE.lerp(c0, 0.5), 10, 6.0, 25.0, 0.8, Vector3(0.0, 2.0, 0.0))
-			dust(pos, 10, 3.0)
-		1:
-			# 筑基：一圈风卷开 + 方块尘土四散
-			ribbon_burst(pos + Vector3(0.0, 0.5, 0.0), Vector3.UP, Color.WHITE.lerp(c0, 0.6), 18, 12.0, 88.0, 0.6, Vector3.ZERO)
-			dust(pos, 18, 6.0)
-		2:
-			_core(pos + Vector3(0.0, 0.85, 0.0))
-		3:
-			_soul_rise(body, Color.WHITE.lerp(c0, 0.45))
-		4:
-			_sword_ring(chest, colors, 10)
-		5:
-			_five_rays(pos)
-		6:
-			_merge_ghosts(body, colors)
-		_:
-			_sword_ring(chest, colors, 14)
-			_soul_rise(body, Color.WHITE.lerp(c0, 0.5))
-			_five_rays(pos)
-			# 头顶天环：高处一圈缓缓扩开的细环，细线从天环落向主角
-			var sky := pos + Vector3(0.0, 7.0, 0.0)
-			for i in 2:
-				var r := _sprite(sky + Vector3.UP * 0.6 * i, colors[i % n], 1, 1.0, false)
-				r.rotation.x = -PI * 0.5
-				_fade(r, Vector3.ONE * (12.0 + 5.0 * i), 1.1, 0.1 * i)
-			for i in 10:
-				var a := TAU * float(i) / 10.0
-				var top := sky + Vector3(cos(a), 0.0, sin(a)) * 2.5
-				var d := (chest - top).normalized()
-				_ray(top, d, Color.WHITE.lerp(colors[i % n] as Color, 0.4), 1.2, 0.05, top.distance_to(chest) - 1.4, 0.4)
+	var c0 := Color.WHITE.lerp(colors[0] as Color, 0.5)
+	QiFx.swell(chest, c0, 0.55 + 0.08 * float(idx) + 0.15 * power)
+	# 外面再荡一大圈，境界越高越远（炼虚起五色各荡一圈、错开一点）
+	# 手机档的波动是画出来的亮线，圈太大会压成一层白雾：收小、线淡一点
+	QiFx.wave(pos - Vector3(0.0, 0.2, 0.0), (9.0 + 1.0 * float(idx)) if lite else (14.0 + 2.5 * float(idx)), c0, 0.95, false,
+			0.07 + 0.004 * float(idx), 0.1, 0.4 if lite else 0.7)
+	if idx >= 4 and not lite:
+		QiFx.wave(chest + Vector3(0.0, 1.6, 0.0), 8.0 + 1.5 * float(idx), c0, 0.8, false, 0.06, 0.18, 0.7)
+	if idx >= 5 and not lite:
+		var n := colors.size()
+		for i in mini(n, 3):
+			QiFx.wave(pos + Vector3(0.0, 0.4 + 0.6 * float(i), 0.0), 10.0 + 4.0 * float(i), Color.WHITE.lerp(colors[i] as Color, 0.5),
+					0.9, false, 0.05, 0.28 + 0.1 * float(i), 0.6)
+	warp_pos = chest
+	warp_k = maxf(warp_k, 0.012 + 0.005 * float(idx))
 
 
 ## 结丹：丹田处细环一圈圈收拢成一点金光，稍后再亮一次

@@ -14,13 +14,31 @@ uniform sampler2D pano_b : source_color, filter_linear, repeat_enable;
 uniform float mix_b = 0.0;
 uniform float yaw_b = 0.0;
 uniform float exposure_b = 1.0;      // 地平线往上抬多少（弧度）：岛浮在云海上，眼睛比云面高，云海的边可以略低于视平线
+// 2026-12-04 场景外的背景虚化（用户：「我只需要场景外面的地方是背景虚化的即可」）：全景图本身就是场景外的背景，在这里糊它（弧度，0 = 不糊）。
+// 不用镜头景深糊：景深会把画在天空前面的半透明题字 / 特效一起糊掉；天空着色器里糊，前面画的东西一律是清楚的。只糊 pano（宇宙星空 pano_b 不糊，星星会糊没）
+uniform float soft = 0.0;
 
 void sky() {
 	vec3 d = normalize(EYEDIR);
 	float lon = atan(d.x, -d.z) - yaw;
 	float lat = asin(clamp(d.y, -1.0, 1.0)) - horizon;
 	vec2 uv = vec2(fract(lon / TAU + 0.5), clamp(0.5 - lat / PI, 0.002, 0.998));
-	vec3 col = texture(pano, uv).rgb * tint * exposure;
+	vec3 col = texture(pano, uv).rgb;
+	if (soft > 0.0) {
+		// 两圈 12 个点的圆盘平均：角度换成图上的 uv（经度一圈 = 1，纬度半圈 = 1）
+		vec3 acc = col;
+		float wsum = 1.0;
+		for (int i = 0; i < 12; i++) {
+			float a = float(i) * 0.5236 + (i >= 6 ? 0.2618 : 0.0);
+			float r = soft * (i >= 6 ? 1.0 : 0.5);
+			vec2 o = vec2(cos(a) * r / (TAU * max(cos(lat), 0.2)), sin(a) * r / PI);
+			vec2 u2 = vec2(fract(uv.x + o.x), clamp(uv.y + o.y, 0.002, 0.998));
+			acc += texture(pano, u2).rgb;
+			wsum += 1.0;
+		}
+		col = acc / wsum;
+	}
+	col *= tint * exposure;
 	if (mix_b > 0.001) {
 		float lon_b = atan(d.x, -d.z) - yaw_b;
 		vec2 uv_b = vec2(fract(lon_b / TAU + 0.5), clamp(0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI, 0.002, 0.998));

@@ -6,10 +6,13 @@ extends RefCounted
 ##   境界在结算时记下（陨落也不掉境界）；下次开游戏从存下的境界开始（main.gd 开机时读 boot_realm）
 ## 进图后中途关了游戏（没走到结算）：下次读档时把带进去的法宝、丹符还回来（不算陨落）。
 ## 自检 / 演示（命令行带 --raid-shot 之类的参数）用另一个存档文件、每次开机清空，不碰玩家的档；加 --keep-profile 保留。
-## 2026-11-20 数值框架：存档多记 丹毒 tox / tox_t（progression.gd 读写）和最后在线时间 seen（每次 save 都记，开机算离线闭关用）；
+## 2026-11-20 数值框架：存档多记最后在线时间 seen（当年还记丹毒 tox / tox_t，2026-12-04 删了）（每次 save 都记，开机算离线闭关用）；
 ##   VER 2：曲线变了 10 倍，老存档读进来修为 xp 清零、lv 夹回当前境界；大乘的等级上限跟着 Prog.top_lv（99）。
 ## 2026-11-23 数值重构（对标 Hammer）VER 3：修为单位按境界放大（Prog.XP_SCALE），xp 按「这一级的进度比例」折算；
-##   没有境界的老修为丹改成「旧·」丹（药力照旧折好存在 legacy_exp，当前境界及以上可服），见 _migrate_v3
+##   （当年还把没有境界的老修为丹改成「旧·」丹；2026-12-04 丹都折成灵石了，那一半删了）
+## 2026-12-04 VER 4（用户：「我不要做吃丹这种玩法了……唯一可以保留的丹药，就是突破用的」）：修为丹 / 霸主精魄 / 回春丹全删、丹毒删了。
+##   存档里（仓库 / 随身 / 储物戒 / 上局没结算的随身）剩下的丹一律按价值折成灵石，见 _purge_pills——每次读档都扫一遍
+##   （老包 / 局域网别人的老版本掉出来的丹进了仓库，下次开机也折掉）；结算入库时也直接折（end_raid）
 ## 故意不写 class_name：用 preload 引用。
 
 const Items := preload("res://scripts/raid_items.gd")
@@ -20,12 +23,11 @@ const HeroDefs := preload("res://scripts/hero_defs.gd")
 const PATH := "user://xiuxian_profile.json"
 const TEST_PATH := "user://xiuxian_profile_selftest.json"
 const OLD_STASH := "user://xiuxian_stash.json"     # 改造前的仓库（只记了带出来的东西和总价）
-const VER := 3
+const VER := 4
 const STASH_CAP := 60           # 仓库格数（不是件数：灵草 / 灵果同名同品阶的叠成一格，见 stash_slots）
 ## 2026-11-23 灵田改成 4×4 以后一块地收一次就是十几到三十件，仓库按件数算两三下就满（用户选了「灵草在仓库里叠起来」）：
 ## 灵草、灵果（kind = herb）同名同品阶的叠成一格，一格最多 STACK_MAX 件；别的东西照旧一件一格。
 ## 存档里还是一件一条（炼丹按名字数件数、出售、搬进储物戒都一件一件，不用改），只是「占几格」按叠算；洞府里的显示本来就叠（abode_ui.gd 的 _stacks）
-## 2026-11-23 丹药也叠（修为丹按境界锁了以后玩家会屯丹）：名字、境界、最低境界、品质都一样的叠成一格
 const STACK_MAX := 99
 const GEAR_SLOTS := 3
 const CARRY_SLOTS := 4
@@ -61,7 +63,7 @@ static func _path() -> String:
 static func _fresh() -> Dictionary:
 	return {"ver": VER, "lingshi": START_LINGSHI, "realm": 0, "lv": 1, "xp": 0.0, "stash": [], "gear": [], "carry": [], "ring": [],
 			"ring_cap": RING_START, "live": null, "stats": _fresh_stats(),
-			"tox": 0.0, "tox_t": 0.0, "seen": 0.0,      # 2026-11-20 数值框架：丹毒、丹毒记下的时间、最后在线（unix 秒）
+			"seen": 0.0,      # 2026-11-20 数值框架：最后在线（unix 秒；2026-12-04 丹毒删了）
 			"farm": {},      # 2026-11-23 灵田：{"plots": [{"id": 灵植, "t0": 种下的 unix 秒} / {} …]}（farm_plots.gd 读写）
 			# 2026-11-26 上古传承（scripts/inherit/inherit_store.gd 读写、就地核对类型）。空的 = 还没发见面礼：
 			#   store.data() 第一次读到时发一次（化龙 Lv1 已装配 + 仙缘材料，记 granted）；老存档没有这个键 → 这里的 {} 留着 → 同样补发一次
@@ -131,7 +133,8 @@ static func _load() -> void:
 		if old_ver < 2:
 			_migrate_v2()
 		if old_ver < 3:
-			_migrate_v3()      # 2026-11-23：在 _recover_live 之前，上局没结算的随身丹也一起折
+			_migrate_v3()
+		_purge_pills()      # 2026-12-04：在 _recover_live 之前，上局没结算的随身丹也一起折
 		_recover_live()
 		return
 	if not test_mode() and FileAccess.file_exists(OLD_STASH):
@@ -166,9 +169,9 @@ static func _fix_types() -> void:
 	if not (_d.get("weapon") is String) or not HeroDefs.weapon_ids().has(str(_d["weapon"])):
 		_d["weapon"] = HeroDefs.weapon_of_hero(str(_d.get("hero", "")))
 		_d["hero"] = HeroDefs.weapon_hero(str(_d["weapon"]))
-	# 2026-11-20 数值框架：丹毒 / 丹毒时间 / 最后在线都是 float（坏数据当 0）
-	_d["tox"] = maxf(_num(_d.get("tox", 0.0)), 0.0)
-	_d["tox_t"] = _num(_d.get("tox_t", 0.0))
+	# 2026-11-20 数值框架：最后在线是 float（坏数据当 0）。2026-12-04 丹毒删了，老存档里的键一并去掉
+	_d.erase("tox")
+	_d.erase("tox_t")
 	_d["seen"] = _num(_d.get("seen", 0.0))
 	if not (_d.get("farm") is Dictionary):      # 2026-11-23 灵田（farm_plots.gd 自己再逐块核对）
 		_d["farm"] = {}
@@ -193,48 +196,49 @@ static func _migrate_v2() -> void:
 ## 2026-11-23 数值重构（对标 Hammer）：VER 2 → 3。
 ##   修为：每级需求按境界放大了（Prog.XP_SCALE），按「这一级的进度比例」折算（frac = xp / 旧需求）；卡在瓶颈的（frac ≈ 1）直接记成新需求，
 ##     免得乘出来的小数差一点点、读档后不再算瓶颈。lv / 境界不动。
-##   老修为丹（没有 realm / min_realm）：仓库、随身、储物戒、上局没结算的随身里逐件改成「旧·」丹——药力 = 旧药力 × 当前境界的修为单位
-##     （legacy_exp，进度占比原样保住），min_realm = 当前境界（突破以后也能吃），名字前加「旧·」（不和新的本境丹撞名），图标 / 颜色照旧
+##   （老修为丹改「旧·」丹那一半 2026-12-04 删了：丹一律由 _purge_pills 折成灵石）
 static func _migrate_v3() -> void:
-	var r := clampi(int(_d.get("realm", 0)), 0, Prog.REALMS - 1)
 	var lv := int(_d.get("lv", 1))
 	var old_need := Prog.xp_need_v2(lv)
 	if old_need > 0.0:
 		var frac := maxf(float(_d.get("xp", 0.0)), 0.0) / old_need
 		_d["xp"] = Prog.xp_need(lv) if frac >= 1.0 - 1.0e-9 else frac * Prog.xp_need(lv)
-	var n := 0
-	for k: String in ["stash", "carry", "ring"]:
-		if _d.get(k) is Array:
-			n += _legacy_pills(_d[k], r)
-	var live: Variant = _d.get("live")
-	if live is Dictionary and (live as Dictionary).get("carry") is Array:
-		n += _legacy_pills((live as Dictionary)["carry"], r)
 	_d["ver"] = VER
-	if n > 0:
-		notice = "修为丹改成按境界服用：旧的 %d 颗改名「旧·」，药力照旧，%s期及以上可服" % [n, Realm.LIST[r]["name"]]
 	save()
 
 
-## 把一列里的老修为丹改成「旧·」丹（见 _migrate_v3），返回改了几颗
-static func _legacy_pills(list: Array, realm_idx: int) -> int:
+## 2026-12-04 丹药改版：仓库 / 随身 / 储物戒 / 上局没结算的随身里的丹（kind = pill：修为丹、霸主精魄、旧丹、回春丹）一律拿掉，
+## 按每颗的价值（value）折成灵石记进存档；有折的就在洞府提示一句（notice）。破境丹是 key、残片是 frag，不受影响
+static func _purge_pills() -> void:
 	var n := 0
-	for it: Variant in list:
-		if not (it is Dictionary):
-			continue
-		var d: Dictionary = it
-		if not Items.is_xp_pill(d) or d.has("realm") or d.has("min_realm") or d.has("legacy_exp"):
-			continue
-		var t := clampi(int(d.get("tier", 0)), 0, Prog.PILL_EXP.size() - 1)
-		var g := clampi(int(d.get("grade", 0)), 0, Prog.GRADE_MULT.size() - 1)
-		var e := Prog.PILL_EXP[t] * Prog.GRADE_MULT[g] * Prog.XP_SCALE[realm_idx]
-		d["legacy_exp"] = e
-		d["exp"] = e
-		d["min_realm"] = realm_idx
-		var nm := str(d.get("name", ""))
-		if not nm.begins_with(Items.LEGACY_PREFIX):
-			d["name"] = Items.LEGACY_PREFIX + nm
-		n += 1
-	return n
+	var v := 0
+	var lists: Array = []
+	for k: String in ["stash", "carry", "ring"]:
+		if _d.get(k) is Array:
+			lists.append(_d[k])
+	var live: Variant = _d.get("live")
+	if live is Dictionary and (live as Dictionary).get("carry") is Array:
+		lists.append((live as Dictionary)["carry"])
+	for list: Array in lists:
+		for i in range(list.size() - 1, -1, -1):
+			var it: Variant = list[i]
+			if it is Dictionary and str((it as Dictionary).get("kind", "")) == "pill":
+				v += maxi(int(_num((it as Dictionary).get("value", 0))), 0)
+				n += 1
+				list.remove_at(i)
+	if n == 0:
+		return
+	_d["lingshi"] = int(_d.get("lingshi", 0)) + v
+	var msg := "丹药改版：修为丹不再有了（杀怪直接涨修为），身上和仓库里的 %d 颗丹折成 %d 灵石" % [n, v]
+	notice = msg if notice == "" else notice + "；" + msg
+	save()
+
+
+## 2026-12-04：别人（老版本）掉出来的丹捡进来了——不入库，按价值算灵石。返回折了多少灵石（不是丹返回 -1）
+static func pill_value(it: Dictionary) -> int:
+	if str(it.get("kind", "")) != "pill":
+		return -1
+	return maxi(int(it.get("value", 0)), 0)
 
 
 static func _fix_item(it: Dictionary) -> void:
@@ -286,7 +290,9 @@ static func _migrate_old() -> void:
 		var t := int((it as Dictionary).get("tier", 0))
 		var k := str((it as Dictionary).get("kind", ""))
 		# 2026-11-23：丹按境界了，改造前的丹一律给炼气的本境丹（新档就是炼气；按品阶对境界会塞一堆吃不了的高境界丹）
-		var ni := Items.rpill(0, int((it as Dictionary).get("grade", 0))) if k == "pill" else (Items.mat(t) if k == "mat" else Items.rand_gear(t, rng))
+		if k == "pill":
+			continue      # 2026-12-04 没有修为丹了：改造前的丹不再换（总价那一成灵石照给）
+		var ni := Items.mat(t) if k == "mat" else Items.rand_gear(t, rng)
 		ni["value"] = int((it as Dictionary).get("value", ni["value"]))
 		(_d["stash"] as Array).append(ni)
 		n += 1
@@ -408,18 +414,14 @@ static func stash() -> Array:
 	return data()["stash"]
 
 
-## 这件东西在仓库里能不能和同样的叠成一格（2026-11-23：丹药也叠）
+## 这件东西在仓库里能不能和同样的叠成一格（灵草 / 灵果；2026-12-04 丹药删了）
 static func stacks(it: Dictionary) -> bool:
-	var k := str(it.get("kind", ""))
-	return k == "herb" or k == "pill"
+	return str(it.get("kind", "")) == "herb"
 
 
-## 哪些算「同样的」（和 abode_ui.gd 的 _stack_key 一致）。2026-11-23：丹另加 境界 / 最低境界 / 品质（没有的记 -1）
+## 哪些算「同样的」（和 abode_ui.gd 的 _stack_key 一致）
 static func stack_key(it: Dictionary) -> String:
-	var s := "%s|%s|%d|%s|%d" % [str(it.get("kind", "")), str(it.get("name", "")), int(it.get("tier", 0)), str(it.get("fx", "")), int(it.get("amt", 0))]
-	if str(it.get("kind", "")) == "pill":
-		s += "|%d|%d|%d" % [int(it.get("realm", -1)), int(it.get("min_realm", -1)), int(it.get("grade", -1))]
-	return s
+	return "%s|%s|%d|%s|%d" % [str(it.get("kind", "")), str(it.get("name", "")), int(it.get("tier", 0)), str(it.get("fx", "")), int(it.get("amt", 0))]
 
 
 ## 仓库（或给定的一列）占了几格：灵草 / 灵果同样的每 STACK_MAX 件一格，别的一件一格
@@ -508,7 +510,11 @@ static func end_raid(ok: bool, bag: Array, ring_items: Array, gear_items: Array,
 		d["gear"] = gear_items.duplicate(true)
 		var s: Array = d["stash"]
 		for it: Dictionary in bag:
-			if stash_fits(it, 1, s):
+			if pill_value(it) >= 0:
+				d["lingshi"] = int(d["lingshi"]) + pill_value(it)      # 2026-12-04：老版本掉的丹不入库，折灵石
+				res["sold"] = int(res["sold"]) + 1
+				res["sold_value"] = int(res["sold_value"]) + pill_value(it)
+			elif stash_fits(it, 1, s):
 				s.append(it.duplicate(true))
 				res["stashed"] = int(res["stashed"]) + 1
 			else:
@@ -583,8 +589,8 @@ static func pack(i: int) -> String:
 	var s := stash()
 	if i < 0 or i >= s.size():
 		return "没有这件"
-	if not ["pill", "key", "tool"].has(str(s[i].get("kind", ""))):
-		return "随身只带丹药、破境丹和符箓"
+	if not ["key", "tool"].has(str(s[i].get("kind", ""))):
+		return "随身只带破境丹和符箓"
 	if carry().size() >= CARRY_SLOTS:
 		return "随身最多带 %d 件" % CARRY_SLOTS
 	_move("stash", i, "carry")
@@ -638,21 +644,18 @@ static func sell(i: int) -> int:
 	return v
 
 
-## 一键出售：凡品法宝和所有灵材（炼丹要用的灵草不卖）。返回 [件数, 灵石]
-## 2026-11-23：再加上已经服不了的本境丹（丹的境界低于存档境界、又不是霸主精魄 / 旧丹这种「X期及以上可服」的）
+## 一键出售：凡品法宝和所有灵材（灵草灵果另在坊市卖）。返回 [件数, 灵石]
 static func sell_junk() -> Array:
 	if in_raid():
 		return [0, 0]
 	var s := stash()
-	var cur := realm()
 	var n := 0
 	var v := 0
 	var i := s.size() - 1
 	while i >= 0:
 		var it: Dictionary = s[i]
 		var k := str(it.get("kind", ""))
-		var dead_pill := k == "pill" and it.has("realm") and not it.has("min_realm") and int(it["realm"]) < cur
-		if (k == "gear" and int(it.get("tier", 0)) == 0) or k == "mat" or dead_pill:
+		if (k == "gear" and int(it.get("tier", 0)) == 0) or k == "mat":
 			v += int(it.get("value", 0))
 			n += 1
 			s.remove_at(i)
@@ -695,21 +698,8 @@ static func upgrade_ring() -> String:
 	return ""
 
 
-## 仓库 / 随身 / 储物戒里还有几颗「只能在 realm_idx 境界服」的本境丹（2026-11-23：渡劫前提示「还有 N 颗X期丹，突破后不能再服」用；
-## 霸主精魄、旧丹是「X期及以上」，突破后照样能服，不算）
-static func realm_pills(realm_idx: int) -> int:
-	var n := 0
-	for k: String in ["stash", "carry", "ring"]:
-		for it: Variant in data()[k]:
-			if it is Dictionary and Items.is_xp_pill(it) and (it as Dictionary).has("realm") and not (it as Dictionary).has("min_realm") \
-					and int((it as Dictionary)["realm"]) == realm_idx:
-				n += 1
-	return n
-
-
 ## 仓库里某样东西有几件（按名字，炼丹配料用）
-## 2026-11-23 核过：丹方的配料只有灵草 / 灵果 / 破境丹残片，八种本境丹（「下品黄龙丹」这种带品质的名字）、霸主精魄、「旧·」丹
-##   都不和它们、也不和破境丹（Items.KEYS）同名，按名字数 / 扣料吞不到修为丹
+## （2026-12-04 起丹房只剩残片合破境丹）
 static func count(item_name: String) -> int:
 	var n := 0
 	for it: Dictionary in stash():
@@ -766,7 +756,5 @@ static func take_kit() -> String:
 		return "家底还够，不必领"
 	gear().append(Items.gear(0, 0))
 	gear().append(Items.gear(0, 1))
-	carry().append(Items.heal_pill())
-	carry().append(Items.heal_pill())
 	save()
 	return ""

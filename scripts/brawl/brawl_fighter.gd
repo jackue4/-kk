@@ -124,6 +124,7 @@ var _cl_pi := 0
 var _cl_n := 0
 var _cl_poses: Array = []
 var _cfx: Node3D = null
+var fx_d := 0.0                  # 2026-12-03 第三轮：特效 / 细节的远近判断用的距离 = 真实距离 ÷ 画质倍数（电脑上 3.5 倍远都照放；名牌 / 血条 / 声音还按 cam_d）
 
 
 func _ready() -> void:
@@ -281,7 +282,7 @@ func _fruit_end() -> void:
 		awaken_stop()
 	_aw_fruit = false
 	_refresh()
-	if cam_d < 70.0:
+	if fx_d < 70.0:
 		Vfx.ribbon_burst(center(), Vector3.UP, qi.lerp(Color.WHITE, 0.3), 8, 6.0, 120.0, 0.45)
 
 
@@ -330,7 +331,7 @@ func _show(dt: float) -> void:
 		super._process(_acc)
 		var t1 := Time.get_ticks_usec()
 		# 披风 / 发带（方块身的 _process）：20 米内每帧，45 米内隔一帧，再远跟着这里的分档
-		var body_every := 1 if cam_d < 20.0 else (2 if cam_d < 45.0 else every)
+		var body_every := 1 if fx_d < 20.0 else (2 if fx_d < 45.0 else every)
 		if body_every <= 1 or fr % body_every == 0 or every > 1:
 			hero._process(_body_acc)
 			_body_acc = 0.0
@@ -416,6 +417,10 @@ func _scan_kits(n: Node, out: Array) -> void:
 
 
 func _set_mode(m: int) -> void:
+	# 2026-12-03 第三轮（用户：「场景中会有特效残留，这个好像是对波的特效残留」）：拼招被打断 / 被打飞 / 倒下时 mode 直接被改走，
+	# 对波光核（ClashFx，挂在 Vfx.root 下）没人收就一直定在半空 —— 只要离开拼招就把它收掉
+	if mode == M.CLASH and m != M.CLASH:
+		_cl_drop_fx(false)
 	mode = m
 	_mt = 0.0
 
@@ -765,7 +770,7 @@ func _begin_step(c: Dictionary, fast := false) -> void:
 	_step_yaw = _yaw_of(c0 - _step_to)
 	_step_t = clampf(sp.distance_to(_step_to) / (90.0 if fast else 45.0), 0.05, 0.3)
 	_set_mode(M.STEP)
-	if fast and cam_d < 70.0:
+	if fast and fx_d < 70.0:
 		Vfx.vanish(sp + Vector3(0.0, BODY_Y, 0.0), qi)      # 瞬身追击：原地留一道残影
 	if sp.distance_to(_step_to) > 3.0:
 		_pose_to("f_rush")
@@ -966,7 +971,7 @@ func _draw_ev(kind: String, wp: Vector3, heavy: bool) -> void:
 			Vfx.shockwave(at, Vector3.UP, Color.WHITE.lerp(qi, 0.4), 2.0)
 		"air_crash":
 			Vfx.dun_slam(at, qi, 1.0)
-			if heavy and cam_d < 45.0 and at.y < 1.5:
+			if heavy and fx_d < 45.0 and at.y < 1.5:
 				Vfx.ground_break(Vector3(at.x, _ground_y(), at.z), 1.0, 4.0)
 		"air_vanish":
 			Vfx.vanish(at, qi)
@@ -1115,12 +1120,12 @@ func _dodge(src: Node3D) -> void:
 	var to := sp + side * randf_range(7.0, 10.0) + away.normalized() * 2.0
 	if not flyer:
 		to.y = _ground_y()
-	if cam_d < 80.0:
+	if fx_d < 80.0:
 		Vfx.glint(sp + Vector3(0.0, BODY_Y, 0.0), Color.WHITE.lerp(qi, 0.5), 1.2)
 	sp = to
 	sv = side * 30.0
 	_pose_to("f_rush")
-	if cam_d < 80.0:
+	if fx_d < 80.0:
 		Vfx.glint(sp + Vector3(0.0, BODY_Y, 0.0), Color.WHITE.lerp(qi, 0.5), 1.0)
 	_set_mode(M.DUEL)
 	_think = randf_range(0.1, 0.3)
@@ -1133,12 +1138,12 @@ func _vanish_behind(src: Node3D) -> void:
 	var behind := Basis(Vector3.UP, float(src.get("syaw")) if src.get("syaw") != null else 0.0) * Vector3.BACK
 	var to := sc + behind * 2.6
 	to.y = maxf(sc.y, 1.0) if flyer else _ground_y()
-	if cam_d < 80.0:
+	if fx_d < 80.0:
 		Vfx.vanish(sp + Vector3(0.0, BODY_Y, 0.0), qi)
 	sp = to
 	sv = Vector3.ZERO
 	syaw = _yaw_of(sc - sp)
-	if cam_d < 80.0:
+	if fx_d < 80.0:
 		Vfx.vanish(sp + Vector3(0.0, BODY_Y, 0.0), qi)
 	var sd: Dictionary = director.get("stat")
 	sd["vanish"] = int(sd.get("vanish", 0)) + 1
@@ -1162,6 +1167,7 @@ var _cl_ph := 0.0
 
 
 func clash_with(other: Node3D, kind: int, lead: bool, dur: float, win: bool) -> void:
+	_cl_drop_fx(false)      # 上一场的光核还在（没收场就又拼上了）：先收掉，别留一个孤儿
 	_clip = {}
 	_counter = null
 	_pursue = null
@@ -1196,7 +1202,7 @@ func clash_with(other: Node3D, kind: int, lead: bool, dur: float, win: bool) -> 
 		var sd0: Dictionary = director.get("stat")
 		var key0 := "clash_melee" if kind == 0 else "clash_sword"
 		sd0[key0] = int(sd0.get(key0, 0)) + 1
-	if lead and cam_d < 90.0:
+	if lead and fx_d < 90.0:
 		Vfx.shockwave(_cl_pt, axis, Color.WHITE.lerp(qi, 0.4), 1.6)
 		Vfx.blade_clash(_cl_pt, Vector3.UP, 1.3)
 		if kind == 1:
@@ -1223,7 +1229,7 @@ func _tick_clash(dt: float) -> void:
 		_cl_u = clampf(0.5 + 0.17 * sin(_mt * 5.3 + _cl_ph) * (1.0 - k) + push, 0.04, 0.96)
 		_cl_pt = a.lerp(b, _cl_u)
 		o.set("_cl_pt", _cl_pt)
-	var near := cam_d < 90.0 and lod <= 2
+	var near := fx_d < 90.0 and (lod <= 2 or bool(director.get("hq")))
 	if _cl_kind == 0:
 		# 拳剑相交：两个人对着连出（姿势一下一下地换）
 		_cl_pose -= dt
@@ -1287,7 +1293,7 @@ func _cl_finish() -> void:
 		var lc: Vector3 = (loser.call("center") as Vector3)
 		_cfx.call("finish", wc, lc, _cl_win)
 		_cfx = null
-	if cam_d < 90.0:
+	if fx_d < 90.0:
 		Vfx.shockwave(_cl_pt, Vector3.UP, Color.WHITE.lerp(qi, 0.3), 2.6)
 		Vfx.launch_ring(_cl_pt, Vector3.UP, qi, 1.8)
 		if cam_d < 40.0:
@@ -1334,7 +1340,7 @@ func _cl_drop_fx(_win: bool) -> void:
 
 ## 受身：被打飞的半路稳住、闪开（不吃追击）
 func _tech() -> void:
-	if cam_d < 80.0:
+	if fx_d < 80.0:
 		Vfx.shockwave(center(), Vector3.UP, qi, 1.0)
 	_kv = Vector3.ZERO
 	var side := Basis(Vector3.UP, randf() * TAU) * Vector3.FORWARD
@@ -1397,7 +1403,7 @@ func _take(src: Node3D, pts: float, dir: Vector3, kb: float, lift: float, fin :=
 	var guarded := mode == M.GUARD and not fin
 	if guarded:
 		pts *= 0.2
-		if cam_d < 70.0:
+		if fx_d < 70.0:
 			Vfx.blade_clash(center() + dir * -0.5, -dir, 0.7)
 			Vfx.space_ring(center(), 1.1, qi, 0.32, 0.03)
 		if src != null and src != player and _counter == null and randf() < 0.5:
@@ -1459,7 +1465,7 @@ func _die(src: Node3D, dir: Vector3, kb: float) -> void:
 	_set_mode(M.DEAD)
 	_kv = dir * clampf(kb * 1.6, 10.0, 30.0) + Vector3.UP * 8.0
 	_pose_to("f_blown")
-	if cam_d < 120.0:
+	if fx_d < 120.0:
 		QiFx.burst(center(), qi, 1.0)
 		Vfx.ribbon_burst(center(), Vector3.UP, qi, 10, 9.0, 160.0, 0.5)
 	if src != null and src.has_method("on_kill"):
@@ -1474,12 +1480,12 @@ func _tick_dead(dt: float) -> void:
 	_kv.z = lerpf(_kv.z, 0.0, 1.0 - exp(-1.5 * dt))
 	if sp.y <= _ground_y():
 		sp.y = _ground_y()
-		if _kv.y < -6.0 and cam_d < 100.0:
+		if _kv.y < -6.0 and fx_d < 100.0:
 			Vfx.dun_slam(Vector3(sp.x, _ground_y(), sp.z), qi, 0.8)
 		_kv = Vector3.ZERO
 	sv = _kv
 	if _mt > 1.6:
-		if cam_d < 120.0:
+		if fx_d < 120.0:
 			Vfx.ribbon_burst(center(), Vector3.UP, qi.lerp(Color.WHITE, 0.3), 8, 6.0, 120.0, 0.4)
 		_set_mode(M.GONE)
 		_respawn = randf_range(1.5, 3.5)      # 5~9 秒时倒得比回来的快，十几秒后场上只剩一半人
@@ -1507,7 +1513,7 @@ func gain_xp(v: float) -> void:
 		qi = Realm.line_color(Realm.LIST[realm_idx])
 		hero.set_look(realm_idx)
 		director.call("pop_text", self, "突破 · %s期" % str(Realm.LIST[realm_idx]["name"]), Color(1.0, 0.85, 0.45))
-		if cam_d < 120.0:
+		if fx_d < 120.0:
 			QiFx.burst(center(), qi, 1.3)
 			Vfx.shockwave(center(), Vector3.UP, qi, 2.2)
 	_refresh()

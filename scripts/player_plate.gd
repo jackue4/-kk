@@ -4,6 +4,9 @@ extends Control
 ##           圈里那段弧 = 这一级修为攒了多少（石青；卡在瓶颈缺破境丹 / 布阵灵石时变朱砂），右下角小朱印 = 修为等级
 ##   头像右边一张小纸条：气血条（朱砂，掉血后有一截淡朱慢慢收）、灵力条（靛蓝，空战里不够起手时闪朱砂），数字写在条右边
 ##   条下面一行：当前境界（行楷）+ 战力
+##   最下面一条修为条（2026-12-04 用户：「左上角的个人信息下面，加一个经验条，看着经验成长」）：卡通胶囊条，薄荷青两段色 + 高光 + 刻度，
+##     条上写「Lv.x  已攒 / 这一级要」；大世界里杀怪的修为是飘字（xp_pop.gd）飞进身体那一刻才涨（还在飞的那部分先不算），涨的时候前沿发亮、
+##     整条闪一下（颜色跟飘字的档，xp_pulse）；跨级先涨满、亮一下「升级！」再从头涨；卡在瓶颈变金色、写「修为已满 · 渡劫突破」。
 ## 数据：大世界里取 raid_manager.gd 的局内等级 / 法宝被动（raid_hud.gd 进图时把它的 mgr 交给 raid），大厅里取洞府存档。
 ## 气血显示的是折算后的数（上限随修为等级涨，和 raid_manager.gd 的 to_player 一个口径），血条本身还是 0~100。
 ## 战力只是给玩家看的一个总分，不参与任何结算：见 power()。
@@ -23,7 +26,7 @@ const Prog := preload("res://scripts/progression.gd")    # 2026-11-20 数值框�
 const NumFmt := preload("res://scripts/num_fmt.gd")      # 2026-11-23 气血 / 战力上了万、亿：统一短写
 
 const GROUP := "player_plate"
-const SIZE := Vector2(432.0, 112.0)
+const SIZE := Vector2(432.0, 140.0)   # 2026-12-04：112 → 140，底下加了修为条
 const AV_C := Vector2(56.0, 56.0)      # 头像圆心（相对这块牌的左上角）
 const AV_R := 50.0
 const BAR_X := 120.0
@@ -33,6 +36,11 @@ const RIGHT := 416.0                   # 纸条里右对齐的那条线
 const LAG_COL := Color(0.90, 0.60, 0.44, 0.92)
 const MP_COL := Color(0.36, 0.6, 0.96)
 const SHOT := 192                      # 头像拍多大（像素）
+const XP_RECT := Rect2(10.0, 113.0, 406.0, 22.0)   # 修为条（相对这块牌）
+const XP_A := Color(0.62, 1.0, 0.86)               # 上半段（亮）
+const XP_B := Color(0.16, 0.80, 0.66)              # 下半段
+const XP_STUCK_A := Color(1.0, 0.92, 0.5)
+const XP_STUCK_B := Color(0.96, 0.62, 0.14)
 
 var font: Font
 var raid: Node3D = null                # 大世界里：raid_manager.gd（已释放的要用 is_instance_valid 判）
@@ -57,6 +65,17 @@ var _power: Label
 var _power_u: Label                    # 战力的单位（万 / 亿 / 万亿）：题字字体里没有「亿」，单位单独一个 Label 用正文字体
 var _skin_key := ""                    # 头像现在拍的是哪个皮肤
 var _skin_hero := "?"                  # 头像按哪位英雄拍的（player.hero_id；"?" = 还没对过）
+## 修为条：显示的等级 / 这一级进度（追着真数走，跨级先涨满再翻）、各种闪
+var _xpbar: Control
+var _d_lv := -1
+var _d_k := 0.0
+var _d_need := 0.0
+var _flash := 0.0
+var _flash_col := Color.WHITE
+var _rise := 0.0                       # 前沿发亮（刚涨过）
+var _lvup := 9.0                       # 「升级！」亮过之后多久
+var _bar_stuck := false
+var lvups_shown := 0                   # 自检用：条上翻过几次级
 
 
 ## 战力：公式在 combat_stats.gd（2026-11-23 对标 Hammer：(血×10 + 攻×25 + 防×50) × (0.5 + 法宝百分比)，返回 float，炼气 3.75万 → 大乘 70 多亿）
@@ -129,6 +148,14 @@ func _ready() -> void:
 	_power_u.size_flags_vertical = Control.SIZE_SHRINK_END
 	_power_u.visible = false
 	pv.add_child(_power_u)
+	# 修为条（2026-12-04）
+	_xpbar = Control.new()
+	_xpbar.position = XP_RECT.position
+	_xpbar.size = XP_RECT.size
+	_xpbar.pivot_offset = XP_RECT.size * 0.5
+	_xpbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_xpbar.draw.connect(_draw_xpbar)
+	add_child(_xpbar)
 	# 头像（最后加，压在纸条上面）
 	_build_shot()
 	_av = Control.new()
@@ -294,6 +321,125 @@ func _draw_avatar() -> void:
 	_av.draw_string(f, bc + Vector2(-ts.x * 0.5, f.get_ascent(fs) - f.get_height(fs) * 0.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiStyle.PAPER)
 
 
+## 飘字飞进身体那一下（insight_fx.gd 调）：条闪一下、弹一下
+func xp_pulse(col: Color) -> void:
+	_flash = 1.0
+	_flash_col = col
+	_rise = 1.0
+	if _xpbar != null:
+		_xpbar.scale = Vector2(1.035, 1.18)
+
+
+static func _box(col: Color, r: int, border := 0, bcol := Color.TRANSPARENT) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = col
+	sb.set_corner_radius_all(r)
+	sb.anti_aliasing = true
+	if border > 0:
+		sb.set_border_width_all(border)
+		sb.border_color = bcol
+	return sb
+
+
+func _draw_xpbar() -> void:
+	var w := XP_RECT.size.x
+	var h := XP_RECT.size.y
+	var r := int(h * 0.5)
+	var full := Rect2(Vector2.ZERO, Vector2(w, h))
+	# 底：深色胶囊 + 一圈奶白描边，外面再压一道墨线（卡通贴纸）
+	_xpbar.draw_style_box(_box(Color(0.05, 0.06, 0.09, 0.0), r + 2, 2, Color(0.04, 0.03, 0.05, 0.85)), full.grow(2.0))
+	_xpbar.draw_style_box(_box(Color(0.10, 0.13, 0.19, 0.88), r, 2, Color(1.0, 0.97, 0.88, 0.95)), full)
+	var inner := full.grow(-3.0)
+	var ca := XP_STUCK_A if _bar_stuck else XP_A
+	var cb := XP_STUCK_B if _bar_stuck else XP_B
+	var k := clampf(_d_k, 0.0, 1.0)
+	var fw := inner.size.x * k
+	if k > 0.0005:
+		var fr := Rect2(inner.position, Vector2(maxf(fw, inner.size.y), inner.size.y))
+		var ir := int(inner.size.y * 0.5)
+		_xpbar.draw_style_box(_box(cb, ir), fr)
+		var top := _box(ca, ir)
+		top.corner_radius_bottom_left = 0
+		top.corner_radius_bottom_right = 0
+		_xpbar.draw_style_box(top, Rect2(fr.position, Vector2(fr.size.x, fr.size.y * 0.55)))
+		# 高光一道 + 刻度（每一成一道浅线）
+		_xpbar.draw_line(fr.position + Vector2(ir, 3.0), fr.position + Vector2(maxf(fr.size.x - ir, ir), 3.0), Color(1, 1, 1, 0.55), 2.0, true)
+		for j in range(1, 10):
+			var x := inner.position.x + inner.size.x * float(j) / 10.0
+			if x < fr.end.x - 2.0:
+				_xpbar.draw_line(Vector2(x, inner.position.y + 3.0), Vector2(x, inner.end.y - 2.0), Color(0, 0.2, 0.18, 0.18), 1.0)
+		# 一道斜光慢慢扫过（只在填充里）
+		var sx := fmod(float(Time.get_ticks_msec()) * 0.00018, 1.6) * inner.size.x - 40.0
+		if sx > inner.position.x and sx < fr.end.x - 8.0:
+			var pts := PackedVector2Array([Vector2(sx, inner.end.y), Vector2(sx + 10.0, inner.position.y), Vector2(sx + 22.0, inner.position.y), Vector2(sx + 12.0, inner.end.y)])
+			_xpbar.draw_colored_polygon(pts, Color(1, 1, 1, 0.28))
+		# 前沿：刚涨过时发亮
+		if _rise > 0.01:
+			var ex := fr.end.x - 3.0
+			var cy := inner.get_center().y
+			_xpbar.draw_circle(Vector2(ex, cy), h * (0.55 + 0.35 * _rise), Color(_flash_col, 0.35 * _rise))
+			_xpbar.draw_circle(Vector2(ex, cy), h * 0.32, Color(1, 1, 1, 0.85 * _rise))
+	# 升级：整条先亮成金色、再退回去（新的一级从头涨）
+	if _lvup < 0.75:
+		var la := 1.0 - _lvup / 0.75
+		var ir := int(inner.size.y * 0.5)
+		_xpbar.draw_style_box(_box(Color(XP_STUCK_B, la), ir), inner)
+		var tg := _box(Color(XP_STUCK_A.lerp(Color.WHITE, 0.3), la), ir)
+		tg.corner_radius_bottom_left = 0
+		tg.corner_radius_bottom_right = 0
+		_xpbar.draw_style_box(tg, Rect2(inner.position, Vector2(inner.size.x, inner.size.y * 0.55)))
+	# 飘字飞进来那一下：填充那段提亮（飘字的颜色）
+	elif _flash > 0.01 and k > 0.0005:
+		var fr2 := Rect2(inner.position, Vector2(maxf(inner.size.x * k, inner.size.y), inner.size.y))
+		_xpbar.draw_style_box(_box(Color(_flash_col.lerp(Color.WHITE, 0.6), 0.55 * _flash), int(inner.size.y * 0.5)), fr2)
+	# 字：Lv + 数，白字墨描边
+	var f: Font = font if font != null else ThemeDB.fallback_font
+	var fs := 15
+	var txt := ""
+	if _lvup < 0.9:
+		txt = "升级！ Lv.%d" % _d_lv
+	elif _bar_stuck:
+		txt = "Lv.%d　修为已满 · 渡劫突破" % _d_lv
+	else:
+		txt = "Lv.%d　%s / %s" % [_d_lv, NumFmt.fmt(floorf(k * _d_need)), NumFmt.fmt(_d_need)]
+	var ts := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	var p := Vector2((w - ts.x) * 0.5, h * 0.5 + f.get_ascent(fs) - f.get_height(fs) * 0.5)
+	var oc := Color(0.05, 0.05, 0.08, 0.95) if _lvup >= 0.9 else Color(0.42, 0.18, 0.0, 0.95)
+	_xpbar.draw_string_outline(f, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, oc)
+	_xpbar.draw_string(f, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.99, 0.94))
+
+
+## 修为条每帧：显示的数追着 (lv, k) 走（涨：快追；跨级：先涨满、闪「升级！」、再从 0 起；掉 / 换档：直接对齐）
+func _tick_xpbar(lv: int, k: float, need: float, stuck: bool, dt: float) -> void:
+	if _xpbar == null:
+		return
+	k = clampf(k, 0.0, 1.0)
+	if _d_lv < 0 or lv < _d_lv or lv > _d_lv + 3:
+		_d_lv = lv
+		_d_k = k
+	elif lv > _d_lv:
+		_d_k = minf(_d_k + maxf((1.0 - _d_k) * (1.0 - exp(-10.0 * dt)), 1.6 * dt), 1.0)
+		_rise = 1.0
+		if _d_k >= 0.995:
+			_d_lv += 1
+			_d_k = 0.0
+			_lvup = 0.0
+			_flash = 1.0
+			_flash_col = Color(1.0, 0.9, 0.4)
+			lvups_shown += 1
+	elif k > _d_k:
+		_d_k = minf(_d_k + maxf((k - _d_k) * (1.0 - exp(-9.0 * dt)), 0.05 * dt), k)
+	else:
+		_d_k = k
+	_d_need = need if lv == _d_lv else Prog.xp_need(_d_lv)
+	_bar_stuck = stuck and lv == _d_lv
+	_flash = maxf(_flash - dt * 2.6, 0.0)
+	_rise = maxf(_rise - dt * 1.8, 0.0)
+	_lvup += dt
+	_xpbar.scale = _xpbar.scale.lerp(Vector2.ONE, 1.0 - exp(-14.0 * dt))
+	_xpbar.queue_redraw()
+
+
 func _set_bar(f: ColorRect, k: float) -> void:
 	f.size.x = float(f.get_meta("w")) * clampf(k, 0.0, 1.0)
 
@@ -324,6 +470,8 @@ func set_values(realm_idx: int, hp_k: float, hp_max: int, mp: float, mp_max: flo
 	_power.text = str(ps[0])
 	_power_u.text = str(ps[1])
 	_power_u.visible = str(ps[1]) != ""
+	if not _in_refresh:
+		_tick_xpbar(lv, xp_k, Prog.xp_need(lv), stuck, get_process_delta_time())      # 小样页直接调 set_values 的情况
 	if lv != _lv or absf(xp_k - _xp_k) > 0.002 or stuck != _stuck:
 		_lv = lv
 		_xp_k = xp_k
@@ -358,6 +506,9 @@ func _sync_skin(p: Player) -> void:
 	_rebuild_shot(key)
 
 
+var _in_refresh := false
+
+
 ## 每帧由 hud.gd 调
 func refresh(p: Player) -> void:
 	_sync_skin(p)
@@ -366,9 +517,20 @@ func refresh(p: Player) -> void:
 	var xp_k := 0.0
 	var pw := 0.0
 	var stuck := false
+	var xp_abs := -1.0
+	var blv := -1                       # 修为条显示用的（扣掉还在飞的飘字）
+	var bk := 0.0
 	if is_instance_valid(raid):
 		lv = int(raid.lv)
 		xp_k = float(raid.exp_ratio())
+		# 2026-12-04：杀怪的修为当场就记上了，但飘字还没飞进身体的那部分（insight - insight_shown）条上先不算：往回退到「已经飞进来的」那一刻
+		var back := maxf(float(raid.insight) - float(raid.insight_shown), 0.0)
+		xp_abs = float(raid.xp) - back
+		blv = lv
+		while xp_abs < 0.0 and blv > 1:
+			blv -= 1
+			xp_abs += Prog.xp_need(blv)
+		bk = clampf(maxf(xp_abs, 0.0) / maxf(Prog.xp_need(blv), 1.0), 0.0, 1.0)
 		pw = power(idx, lv, raid.fx)
 		# 2026-11-20 数值框架：局内 lv / xp 就是存档里的修为（raid_manager 照抄 Profile.cult）；卡在瓶颈缺破境丹或缺布阵灵石都算卡住
 		stuck = int(raid._need_key) >= 0 or int(raid._need_ls) >= 0
@@ -383,5 +545,13 @@ func refresh(p: Player) -> void:
 		lv = int(_hall[0])
 		xp_k = float(_hall[1])
 		pw = float(_hall[2])
+		stuck = xp_k >= 0.999 and lv % Data.LV_PER_REALM == 0 and idx < Realm.count() - 1
 	var mp_low := p.st == Player.St.AIR and p.mp < AirCaster.MP_START
-	set_values(idx, p.melee.hp_ratio(), hp_cap(lv), p.mp, p.mp_max(), lv, xp_k, pw, stuck, mp_low)
+	if blv < 0:
+		blv = lv
+		bk = xp_k
+	_tick_xpbar(blv, bk, Prog.xp_need(blv), stuck and blv == lv, get_process_delta_time())
+	_in_refresh = true
+	# 头像圈里的弧和右下角的等级跟着条上显示的走（跨级动画时也对得上）；气血上限 / 战力照真等级
+	set_values(idx, p.melee.hp_ratio(), hp_cap(lv), p.mp, p.mp_max(), _d_lv if _d_lv > 0 else lv, _d_k, pw, stuck and _d_lv == lv, mp_low)
+	_in_refresh = false

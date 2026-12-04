@@ -4,7 +4,7 @@ extends CanvasLayer
 ##   「玩家飞到半空中打坐，镜头正对着突破的玩家，周围有灵气波动，随着突破等级越高，这个特效越强，然后天劫落下……走正常的玩法流程，
 ##    突破成功后，游戏场景虚化，屏幕出现一个抽奖动画……停留在玩家突破的新等级……有非常小的概率越级突破1级」
 ## 流程：
-##   1. 开场（INTRO 秒）：主角升到半空、盘腿打坐，镜头从身后绕到正面对着他；身周灵气旋涡转起来（qi_vortex.gd，档位 = realm_to，越高越强），
+##   1. 开场（INTRO 秒）：主角升到半空、盘腿打坐，镜头从身后绕到正面对着他；身周的空间扭起来（qi_vortex.gd，只有空间波动，档位 = realm_to，越高越强），
 ##      三拍空间波动从外面收到身上（BEATS）；聚完气（GATHER）天色才压暗、劫云在头顶盘成旋涡，镜头绕到身后低机位仰拍
 ##   2. 渡劫：一道道天雷劈下来。每道雷来之前屏幕上亮出一个「挡」字圆钮，外圈一道红环往里收，
 ##      收到底之前点它（触屏点圆钮 / 鼠标点 / 键盘按攻击键）就挡下这道雷；收到最后四成才点 = 完美。
@@ -27,6 +27,7 @@ const UiStyle := preload("res://scripts/ui_style.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 
 const QiVortex := preload("res://scripts/qi_vortex.gd")
+const QiFx := preload("res://scripts/qi_fx.gd")
 const BreakReel := preload("res://scripts/break_reel.gd")
 
 const INTRO := 4.4
@@ -67,7 +68,7 @@ var _t := 0.0
 var _phase := 0           # 0 开场 1 渡劫 2 收尾 3 定阶转轮 4 转轮收场后落地
 var _t2 := 0.0
 var _t3 := 0.0
-var _qi: Node3D           # 灵气旋涡（qi_vortex.gd）
+var _qi: Node3D           # 身周的空间波动（qi_vortex.gd）
 var _qi_p := 0.0
 var _flare := 0.0         # 挡下一道雷：旋涡鼓一下
 var _line := 0.3          # 身上的描边要多亮
@@ -137,7 +138,7 @@ func _ready() -> void:
 	_cloud = Vfx.halo_disc(col, 1.0, 1.0 if realm_to == 5 else 0.0)
 	if big:
 		_ring = Vfx.halo_disc(Color.WHITE.lerp(col, 0.5), 1.0, 1.0 if realm_to >= 5 else 0.0)
-	Vfx.takeoff_burst(_base, col, 0.8 + 0.2 * float(realm_to))
+	_lift_wave()
 	Sfx.play("ascend", -3.0, 0.5)
 	player.face_now(_yaw0)      # 背对原来的跟随镜头：开场镜头绕到正面，渡劫时回到身后
 	_pose_init()
@@ -154,7 +155,7 @@ func _ready_spectate() -> void:
 	_cloud = Vfx.halo_disc(col, 1.0, 1.0 if realm_to == 5 else 0.0)
 	if realm_to >= 3:
 		_ring = Vfx.halo_disc(Color.WHITE.lerp(col, 0.5), 1.0, 1.0 if realm_to >= 5 else 0.0)
-	Vfx.takeoff_burst(_base, col, 0.8 + 0.2 * float(realm_to))
+	_lift_wave()
 	_spawn_qi()
 
 
@@ -179,7 +180,12 @@ func _exit_tree() -> void:
 			(n as Node).queue_free()
 
 
-# ---------- 灵气旋涡 / 打坐 ----------
+# ---------- 空间波动 / 打坐 ----------
+
+## 起身离地：脚下一圈空间波动荡开（2026-12-03 晚：原来是 Vfx.takeoff_burst 的彩丝 —— 用户只要空间波动）
+func _lift_wave() -> void:
+	if QiFx.ok():
+		QiFx.wave(_base + Vector3(0.0, 0.15, 0.0), 5.0 + 0.8 * float(realm_to), Color.WHITE.lerp(_col(0), 0.4), 0.7, false, 0.07)
 
 func _spawn_qi() -> void:
 	if Vfx.root == null or not is_instance_valid(Vfx.root):
@@ -456,12 +462,14 @@ func _finish(ok: bool) -> void:
 		_qi.call("pulse", 1.0, false)      # 灵气往外一荡
 	if ok:
 		# 元婴成功后马上接结婴过场，这里的通用破境闪光会盖住开场的乌云
+		# 2026-12-03 晚：原来这里是天环 + Vfx.breakthrough（彩丝 / 细环 / 星芒）—— 用户只要空间波动：
+		# 身上鼓出一个扭曲画面的气罩 + 几层往外荡的波动，全屏再跟着一荡
 		if not (realm_to == 3 and not spectate):
-			Vfx.sky_ring(_sky() - Vector3.UP * 4.0, col, 16.0 + 4.0 * float(realm_to), 1.2, 1.0 if realm_to >= 5 else 0.0)
-			Vfx.breakthrough(subject.global_position, col, 1.0 + 0.2 * float(realm_to))
-			if realm_to >= 3:
-				Vfx.warp_pos = pc
-				Vfx.warp_k = 0.03 + 0.008 * float(realm_to)
+			QiFx.swell(pc, Color.WHITE.lerp(col, 0.5), 0.8 + 0.1 * float(realm_to))
+			if QiFx.ok():
+				QiFx.wave(pc + Vector3(0.0, 1.4, 0.0), 6.0 + 1.5 * float(realm_to), Color.WHITE.lerp(col, 0.4), 0.8, false, 0.07, 0.08, 0.4 if Vfx.lite else 0.7)
+			Vfx.warp_pos = pc
+			Vfx.warp_k = 0.022 + 0.008 * float(realm_to)
 			if not spectate:
 				Sfx.play("ascend", 0.0, 0.9)
 				if realm_to >= 3:
@@ -618,10 +626,15 @@ func _on_reel_closing() -> void:
 		return
 	_emitted = true
 	if leap:
-		# 越级：天上再开一圈金环，身上的破境光更大
+		# 越级：再鼓一次更大的气罩、空间荡得更远（2026-12-03 晚：原来是天上金环 + 彩丝，用户只要空间波动）
 		var gold := Color(1.0, 0.84, 0.42)
-		Vfx.sky_ring(_sky() - Vector3.UP * 4.0, gold, 22.0 + 4.0 * float(realm_to), 1.4, 0.0)
-		Vfx.breakthrough(subject.global_position, gold, 1.4 + 0.2 * float(realm_to))
+		var pc := _pc()
+		QiFx.swell(pc, gold, 1.3 + 0.15 * float(realm_to))
+		if QiFx.ok():
+			QiFx.wave(pc - Vector3(0.0, 1.2, 0.0), (12.0 + float(realm_to)) if Vfx.lite else (18.0 + 3.0 * float(realm_to)), gold, 1.1, false, 0.09, 0.15,
+					0.4 if Vfx.lite else 0.8)
+		Vfx.warp_pos = pc
+		Vfx.warp_k = 0.05 + 0.008 * float(realm_to)
 		cam.add_trauma(0.45)
 	finished.emit(true, _perfect, _total)
 

@@ -1,0 +1,14 @@
+2026-12-03 晚  gh-pages 9425145 -> 8a593e6  法诀 / 启灵加载入页
+用户原话：「现在进入法诀，启灵的界面，都会卡加载，需要加载的情况，我希望你跟图鉴界面一样，有一个loading的界面，避免卡顿」
+改动（源码没提交）：
+  scripts/load_veil.gd（新）   通用载入页：图鉴同一张 codex_present 星空（scene_k = 0）+ 大字题名 + 「…」呼吸 + 进度线；至少盖 0.5 秒、淡出 0.32 秒、盖着时吃鼠标、暂停也走
+  scripts/fajue/fj_page.gd     _ready 不再当帧搭试诀台：先盖载入页「法 诀 / 开 台 试 诀」，两帧后在它后面 FjStage.new()，再真画四帧才撤；built 标志给自检
+  scripts/inherit/page_draw3d.gd  原来正中一行小字「引星入界」→ 整屏载入页「启 灵 / 引 星 入 界」（进度 = draw_stage.build_step），按钮先藏、载入页撤了再升上来
+  scripts/fajue/fj_show.gd     自检改成等 built（拍 page_00_loading）；_tasks/inherit/ui_test.gd drawidle 加两条载入页断言
+做法：以线上 9425145 的 pck（= C:/Users/chenyahan/xian_web_weapon/index.pck，md5 核对）为底，pck_overlay_del.py 替换 fj_page / fj_show / page_draw3d 三个 .gdc，追加 load_veil.gdc / .gd.remap，uid_cache 追加 1 项
+  （load_veil.gd.uid = uid://bcba7qxrjpqua，迷你工程生成后拷回主工程）。迷你工程 C:/Users/chenyahan/xian_web_loadveil/mini_before|mini_after：HEAD 版编出来和线上 .gdc 一字不差。
+  pck 54,030,412 -> 54,035,600；index.html 只改 fileSizes 里 pck 的大小。推法：临时 index read-tree 线上头 → 换两个 blob → commit-tree → push --force-with-lease。
+验证：原生 --fj-show=page（桌面）0 条有问题；fix2_run.sh desk drawidle draw1 drawesc draw10、mob drawidle 全过、0 SCRIPT ERROR。
+  本地网页包 C:/Users/chenyahan/xian_web_loadveil/web（launch.json xian-web-loadveil，8997），无界面 Edge（调试端口 9463 / 9464）：
+  probe_fj.html（--fj-show=page --touch）0 条有问题，网页上试诀台在载入页后面搭了 6.6 秒（原来这段是冻住的画面）；
+  probe_hub.html 主城点「启灵」：载入页 → 星界 + 按钮，Esc 回主城正常。

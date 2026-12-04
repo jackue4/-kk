@@ -877,7 +877,15 @@ func _page_test(realm: int) -> void:
 		get_tree().quit(1)
 		return
 	_check(get_tree().paused, "开页时暂停了")
+	# 2026-12-03 起先盖载入页、后面再搭试诀台：拍一张载入页，等它撤了再往下
+	_check(not bool(page.get("built")), "先盖着载入页（试诀台还没搭）")
+	await snap("page_00_loading")
+	var tb0 := Time.get_ticks_msec()
+	while not bool(page.get("built")) and Time.get_ticks_msec() - tb0 < 20000:
+		await get_tree().process_frame
+	_check(bool(page.get("built")), "试诀台搭好、载入页撤掉（%d 毫秒）" % (Time.get_ticks_msec() - tb0))
 	_check(get_viewport().get_camera_3d() != cam0, "镜头换成试诀台的")
+	await wait(0.4)
 	await snap("page_00_in")
 	await wait(0.5)
 	await snap("page_01_open")

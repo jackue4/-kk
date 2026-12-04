@@ -24,6 +24,7 @@ uniform float flare = 0.0;       // 一下鼓亮（反震 / 蓄满）
 uniform float fill = 0.12;       // 曼荼罗 / 莲台的底色多浓
 uniform bool billboard = false;
 uniform bool inst = false;
+uniform float disc = 0.0;        // mode 3 用：> 0 = 圆形、边缘软（贴地的压暗；0 = 整张方片，「天色一暗」的罩子）
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 
 varying vec4 v_col;
@@ -171,6 +172,11 @@ void fragment() {
 	} else if (mode == 3) {
 		c = col.rgb;
 		a = 1.0;
+		if (disc > 0.0) {
+			// 2026-12-03：贴地压暗是一张方片，原来整片都压（斗法场的平地上看得见一块方的棕色），改成圆的、往外软掉
+			float r = length(p);
+			a = 1.0 - smoothstep(1.0 - 0.45 * disc, 1.0, r);
+		}
 	} else {
 		// ---- 空间裂口 ----
 		vec2 q = vec2(p.x / max(aspect * clamp(reveal, 0.02, 1.0), 0.01), p.y);

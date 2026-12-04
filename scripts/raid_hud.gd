@@ -22,6 +22,8 @@ const Minimap := preload("res://scripts/minimap.gd")
 const Prog := preload("res://scripts/progression.gd")
 const FjWorld := preload("res://scripts/fajue/fj_world.gd")      # 2026-12-01 法诀的功法：结算页的一两行
 const FjStore := preload("res://scripts/fajue/fj_store.gd")
+const InhStore := preload("res://scripts/inherit/inherit_store.gd")      # 2026-12-04 结算页的传承熟练
+const ResultFx := preload("res://scripts/raid_result_fx.gd")      # 2026-12-04 撤离成功的卡通结算页
 
 const LOOT_SHOW := 4           # 拾取卡片的滚动容器最多露出几张，多的上下滑动看
 const LOOT_SHOW_TOUCH := 3     # 触屏：三张（再多就伸到下面的按钮那儿去了）
@@ -35,7 +37,7 @@ const BAG_SLOT := Vector2(150, 122)    # 背包方格：6 列 2 行
 const RING_SLOT := Vector2(118, 104)   # 储物戒：最多 4 格，排在背包格子下面
 const GEAR_W := 150.0                  # 佩戴的法宝：右边一列 3 件，高度凑到和左边一样
 const PANEL_PAD := Vector2(24, 18)     # 面板离画面边缘至少留这么多（放不下就整块缩小）
-const ACT_NAMES := {"use": "服用", "equip": "佩戴", "ring": "收进储物戒", "drop": "丢弃", "unequip": "取下", "unring": "取回背包"}
+const ACT_NAMES := {"use": "使用", "equip": "佩戴", "ring": "收进储物戒", "drop": "丢弃", "unequip": "取下", "unring": "取回背包"}
 
 var font: Font
 var mgr: Node3D
@@ -67,6 +69,7 @@ var _detail: Label
 var _acts: HBoxContainer
 var _panel_title: Label
 var _result: PanelContainer
+var _rfx: CanvasLayer        # 2026-12-04 撤离成功的结算页（raid_result_fx.gd）
 var _sig := ""
 var _sel := {}                 # 选中的那件：{src: bag / gear / ring, i}
 var _title_fx: RealmBanner     # 进入区域时的毛笔题字
@@ -527,16 +530,7 @@ func _rebuild_grid() -> void:
 	else:
 		_detail.text = ItemView.detail_text(it_sel)
 		_detail.add_theme_color_override("font_color", UiStyle.TEXT_INK)
-	## 2026-11-23 照 Hammer 的精魄：本境丹只有正处在那个境界才能服、霸主精魄要境界够——服不了的不给「服用」按钮，说明里写原因
-	var use_err := ""
-	if str(it_sel.get("kind", "")) == "pill" and acts.has("use"):
-		use_err = Prog.pill_use_err(it_sel, _my_realm())
-	if use_err != "":
-		_detail.text = "%s　%s" % [use_err, _detail.text]
-		_detail.add_theme_color_override("font_color", UiStyle.CINNABAR)
 	for a: String in acts:
-		if a == "use" and use_err != "":
-			continue
 		var label: String = ACT_NAMES.get(a, a)
 		if a == "use" and str(it_sel.get("kind", "")) == "tool":
 			label = "使用"
@@ -754,6 +748,9 @@ static func _inh_parts(mats: Variant, shards: Variant) -> Array:
 ## 结算。extra：{res: Profile.end_raid 的返回, lost_gear: 带进去的法宝, ring: 储物戒}
 func show_result(success: bool, items: Array, value: int, kills: int, stash: int, extra := {}) -> void:
 	_panel.visible = false
+	if success:
+		_show_result_fx(items, extra)
+		return
 	_result = PanelContainer.new()
 	_result.add_theme_stylebox_override("panel", UiStyle.scroll(34.0))
 	_root.add_child(_result)
@@ -777,24 +774,19 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 	var res: Dictionary = extra.get("res", {})
 	var lost: Array = extra.get("lost_gear", [])
 	var ring: Array = extra.get("ring", [])
-	## 2026-11-20 数值框架：心得的结算（raid_manager._finish 算好放进 extra）
+	## 2026-12-04：杀怪的修为当场就进了存档（raid_manager.add_insight），这里只报本局一共涨了多少（陨落也不丢）
 	var ins := float(extra.get("ins", 0.0))
-	var ins_gain := float(extra.get("ins_gain", 0.0))
-	var ins_lost := float(extra.get("ins_lost", 0.0))
 	if success:
 		v.add_child(_mk_ink("带出 %d 件，共 %s 灵石，已入洞府仓库　击杀 %d" % [items.size(), Prog.short_num(value), kills], 22))
 		if ins > 0.5:
-			var up_txt := ("，升至 Lv.%d" % int(extra.get("lv", 0))) if int(extra.get("ins_ups", 0)) > 0 else ""
-			v.add_child(_mk_ink("本局心得 %s 化作修为 +%s%s" % [Prog.short_num(ins), Prog.short_num(ins_gain), up_txt], 20, UiStyle.QING))
-			## 2026-11-23 照 Hammer：瓶颈时修为照收、突破时结转到下一境界；只有存到结转上限（一整个下一境界）才真散掉
+			v.add_child(_mk_ink("本局斩妖修为 +%s　现 Lv.%d" % [Prog.short_num(ins), int(extra.get("lv", 0))], 20, UiStyle.QING))
+			## 2026-11-23 照 Hammer：瓶颈时修为照收、突破时结转到下一境界
 			var carry := _carry_now()
-			if ins_lost > 0.5:
-				v.add_child(_mk_ink("结转已存满，余下 %s 心得散去（先突破再来）" % Prog.short_num(ins_lost), 18, UiStyle.TEXT_SOFT))
-			elif carry > 0.5:
+			if carry > 0.5:
 				v.add_child(_mk_ink("修为已至瓶颈：已结转 +%s，突破后带进下一境界" % Prog.short_num(carry), 18, UiStyle.TEXT_SOFT))
 		for i in mini(items.size(), 6):
 			var it: Dictionary = items[i]
-			var tw := Items.tier_word(it)      # 修为丹名字里带了品质，不再跟一个「凡品」
+			var tw := Items.tier_word(it)
 			v.add_child(_mk_ink("· %s　%s%s 灵石" % [it["name"], (tw + "　") if tw != "" else "", Prog.short_num(float(it["value"]))], 20,
 					UiStyle.on_paper(Data.TIER_COLORS[int(it["tier"])])))
 		if items.size() > 6:
@@ -808,10 +800,7 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 	else:
 		v.add_child(_mk_ink("背包里的 %d 件（%s 灵石）尽数遗失　击杀 %d" % [items.size(), Prog.short_num(value), kills], 22))
 		if ins > 0.5:
-			if ins_gain > 0.5:
-				v.add_child(_mk_ink("本局心得 %s 只留下 %s" % [Prog.short_num(ins), Prog.short_num(ins_gain)], 20, UiStyle.CINNABAR))
-			else:
-				v.add_child(_mk_ink("本局心得 %s 随之散去" % Prog.short_num(ins), 20, UiStyle.CINNABAR))
+			v.add_child(_mk_ink("本局斩妖修为 +%s 已入道基，不随陨落散去" % Prog.short_num(ins), 20, UiStyle.QING))
 		if not lost.is_empty():
 			var names: Array = []
 			for it: Dictionary in lost:
@@ -829,6 +818,106 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 	await get_tree().process_frame
 	var vs := get_viewport().get_visible_rect().size
 	_result.position = (vs - _result.size) * 0.5
+
+
+## 2026-12-04 撤离成功的结算页换成卡通的一页（raid_result_fx.gd）：虚化的背景 + 本局修为滚数 + 修为条快速涨 + 收获一格格弹出来（同名叠「×N」）。
+## 身死那页还是上面的纸面板
+func _show_result_fx(items: Array, extra: Dictionary) -> void:
+	var fx: CanvasLayer = ResultFx.new()
+	fx.set("ins", float(extra.get("ins", 0.0)))
+	fx.set("lv1", int(extra.get("lv", 1)))
+	fx.set("xp1", float(extra.get("xp", 0.0)))
+	fx.set("realm", _my_realm())
+	fx.set("res", result_res(items, extra.get("inh", {}), extra.get("fj", {})))
+	fx.set("lite", touch)
+	_result_inh(fx, extra.get("inh", {}))
+	_rfx = fx
+	var host: Node = get_parent() if get_parent() != null else self
+	host.add_child(fx)
+
+
+## 2026-12-04 用户：「结算的时候加上传承的经验获取」——这一局吃过传承、涨了熟练，结算页修为条下面多一行（头像 + 熟练滚数 + 熟练条 + 新解锁的招）。
+## inh = raid_manager._inh_settle 的返回（exp = InhStore.add_exp 的结果：lv0 / lv1 / gained / unlocked），熟练已经写进存档
+func _result_inh(fx: Node, inh: Variant) -> void:
+	if not (inh is Dictionary):
+		return
+	var id := str((inh as Dictionary).get("exp_id", ""))
+	var ex: Dictionary = (inh as Dictionary).get("exp", {})
+	var g := float(ex.get("gained", 0.0))
+	if id == "" or g <= 0.5:
+		return
+	var lv1 := InhStore.lv(id)
+	var x1 := InhStore.xp(id) if lv1 < InhDefs.MAX_LV else 0.0
+	var lv0 := int(ex.get("lv0", lv1))
+	var x0 := maxf(float(InhDefs.xp_total(lv1)) + x1 - g - float(InhDefs.xp_total(lv0)), 0.0)
+	var un: Array = []
+	for i: Variant in ex.get("unlocked", []):
+		var nm := str(InhDefs.skill_row(id, int(i)).get("name", ""))
+		if nm != "":
+			un.append(nm)
+	fx.set("inh_name", InhDefs.name_of(id))
+	fx.set("inh_icon", (load("res://scripts/inherit/inherit_ui.gd") as GDScript).call("icon", id) as Texture2D)
+	fx.set("inh_v", g)
+	fx.set("inh_lv0", lv0)
+	fx.set("inh_x0", x0)
+	fx.set("inh_lv1", lv1)
+	fx.set("inh_x1", x1)
+	fx.set("inh_max", InhDefs.MAX_LV)
+	fx.set("inh_unl", un)
+
+
+## 结算页等放完 / 玩家点掉（raid_manager._finish 在送回主城之前 await 这个）；老的纸面板照旧等 4.5 秒
+func wait_result() -> void:
+	if is_instance_valid(_rfx):
+		await _rfx.closed
+		return
+	await get_tree().create_timer(4.5, true, false, true).timeout
+
+
+## 本局收获，一格一种：背包里带出来的（同名同阶叠起来）、传承材料 / 碎片、功法。[{icon, name, n, col}]
+static func result_res(items: Array, inh: Variant, fj: Variant) -> Array:
+	var out: Array = []
+	var by := {}
+	for it: Dictionary in items:
+		var tier := clampi(int(it.get("tier", 0)), 0, Data.TIER_COLORS.size() - 1)
+		var key := "%s|%d|%s" % [str(it.get("name", "")), tier, str(it.get("kind", ""))]
+		if by.has(key):
+			by[key]["n"] = int(by[key]["n"]) + 1
+			continue
+		var ic := UiStyle.icon(Items.icon_name(it))
+		if ic == null:
+			ic = UiStyle.icon(str(it.get("kind", "")))
+		var e := {"icon": ic, "name": str(it.get("name", "")), "n": 1, "col": Data.TIER_COLORS[tier], "tier": tier}
+		by[key] = e
+		out.append(e)
+	if inh is Dictionary:
+		var mats: Variant = (inh as Dictionary).get("mats", {})
+		if mats is Dictionary:
+			for mk: Array in InhDefs.MATS:
+				var n := int((mats as Dictionary).get(mk[0], 0))
+				if n > 0:
+					out.append({"icon": UiStyle.icon(Items.inh_icon({"kind": InhDefs.KIND_MAT, "id": mk[0]})), "name": str(mk[1]), "n": n,
+							"col": Color(0.96, 0.82, 0.5), "tier": 1})
+		var shards: Variant = (inh as Dictionary).get("shards", [])
+		if shards is Array:
+			for t in mini((shards as Array).size(), InhDefs.TIERS.size()):
+				var n2 := int((shards as Array)[t])
+				if n2 > 0:
+					out.append({"icon": UiStyle.icon(Items.inh_icon({"kind": InhDefs.KIND_SHARD, "tier": t})), "name": InhDefs.shard_name(t), "n": n2,
+							"col": Data.TIER_COLORS[clampi(t, 0, Data.TIER_COLORS.size() - 1)], "tier": t})
+	if fj is Dictionary:
+		var fby := {}
+		for g: Dictionary in ((fj as Dictionary).get("got", []) as Array):
+			var key2 := str(g.get("k", "item")) + ":" + str(g.get("id", ""))
+			if fby.has(key2):
+				fby[key2]["n"] = int(fby[key2]["n"]) + 1
+				continue
+			var it2 := {"kind": FjWorld.PREFIX + str(g.get("k", "item")), "id": str(g.get("id", ""))}
+			var tt := clampi(int(FjWorld.FjLoot.tier_of(it2)), 0, Data.TIER_COLORS.size() - 1)
+			var e2 := {"icon": UiStyle.icon(FjWorld.icon_name(it2)), "name": FjWorld.FjLoot.name_of(it2), "n": 1, "col": Data.TIER_COLORS[tt], "tier": tt}
+			fby[key2] = e2
+			out.append(e2)
+	return out
 
 
 ## 存档里瓶颈那一级之外已经结转了多少修为（本境界的单位；结算时心得已经写进存档）
@@ -874,7 +963,7 @@ func _tick_ins_chip(dt: float) -> void:
 		_root.add_child(_ins_chip)
 		_root.move_child(_ins_chip, _info.get_index() + 1)
 		# 头一帧几乎透明地把要用到的字排一遍（字形第一次用要现画，别留到第一只怪倒下）
-		_ins_chip.text = "心得 +0123456789.万亿"
+		_ins_chip.text = "修为 +0123456789.万亿"
 		_ins_chip.modulate.a = 0.02
 		_ins_chip.visible = true
 		return
@@ -885,7 +974,7 @@ func _tick_ins_chip(dt: float) -> void:
 		return
 	_ins_chip_t -= dt
 	_ins_chip.visible = true
-	_ins_chip.text = "心得 +%s" % Prog.short_num(maxf(_ins_chip_v, 1.0))      # 2026-11-23：一万以下整数、往上短写，都走 short_num（最少写 1）
+	_ins_chip.text = "修为 +%s" % Prog.short_num(maxf(_ins_chip_v, 1.0))      # 2026-11-23：一万以下整数、往上短写，都走 short_num（最少写 1）
 	var age := 1.1 - _ins_chip_t
 	var sz := _ins_chip.get_minimum_size()
 	_ins_chip.size = sz
@@ -903,10 +992,10 @@ func _process(dt: float) -> void:
 	if mgr.net_on():
 		# 2026-11-20：回了主城看着房间的房主不算在禁地里的人
 		net_txt = "\n房间 %d 人　本队 %d / %d" % [mgr.net.in_world_count(), mgr.net.team_count(), int(mgr.net.team_size)]
-	# 修为等级 / 进度在左上角的玩家牌上，背包格数在背包按钮的纸签上，这里写「在哪、多凶、心得攒了多少、还剩多久」
-	## 2026-11-20 数值框架：怪的等级 / 深度按主角所在处（不再有随时间涨的难度名）；心得 当前 / 本局上限；天道压制时多一行
+	# 修为等级 / 进度在左上角的玩家牌上，背包格数在背包按钮的纸签上，这里写「在哪、多凶、本局斩妖修为、还剩多久」
+	## 2026-11-20 数值框架：怪的等级 / 深度按主角所在处（不再有随时间涨的难度名）；本局修为 当前 / 上限（2026-12-04 起杀怪当场进修为）；天道压制时多一行
 	var cap: float = mgr.insight_cap()
-	# 2026-11-20 夜：心得光点（insight_fx.gd）——显示的是飞到身上的那部分（insight_shown），再滚着追上去；涨了就在纸条下面冒一个「心得 +N」
+	# 2026-11-20 夜：修为光点（insight_fx.gd）——显示的是飞到身上的那部分（insight_shown），再滚着追上去；涨了就在纸条下面冒一个「修为 +N」
 	var shown: float = mgr.insight_shown
 	if shown < _ins_seen - 0.5:
 		_ins_seen = shown      # 新的一局 / 结算清零
@@ -926,10 +1015,10 @@ func _process(dt: float) -> void:
 	var danger := tag > _my_realm()
 	var where := "无涯海" if mgr.at_sea else ("%s · 妖兽 %s期 · 深度 %d%%" % [rname, Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"],
 			roundi(float(mgr.here_depth) * 100.0)])
-	var ins_txt := ("心得已满 %s" % Prog.short_num(cap)) if ins >= cap - 0.5 else ("心得 %s / %s" % [Prog.short_num(ins), Prog.short_num(cap)])
+	var ins_txt := ("本局修为已满 %s" % Prog.short_num(cap)) if ins >= cap - 0.5 else ("本局修为 %s / %s" % [Prog.short_num(ins), Prog.short_num(cap)])
 	var sup_txt := ""
 	if int(mgr.sup_gap) > 0:
-		sup_txt = "　天道压制 心得×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0)      # 2026-11-23：不再压伤害，只剩心得打折
+		sup_txt = "　天道压制 修为×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0)      # 2026-11-23：不再压伤害，只剩杀怪修为打折
 	# 2026-11-20 七点之三：传送阵按房间时间轮换，写一下离下次轮换还有多久
 	var rot := int(ceilf(float(mgr.rotation_left())))
 	# 三行，每行都不长（一长纸条就顶到中上方的 Boss 血条和左边的玩家牌）：在哪 / 心得 + 禁地倒计时 / 阵轮转 + 天道压制

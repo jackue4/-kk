@@ -1,10 +1,12 @@
 extends Node
-## 心得光点（2026-11-20 晚，用户要求：「杀怪后获得的心得，要有一个小特效飞到玩家身上，然后有个对应的数值增加表现」）。
-## 杀怪那一刻心得就已经记进 raid_manager.insight（结算只认它）；这里只管「看得见」的那一半：
+## 修为光点（2026-11-20 晚，用户要求：「杀怪后获得的心得，要有一个小特效飞到玩家身上，然后有个对应的数值增加表现」）。
+## 2026-12-04 起杀怪当场涨修为（不再攒心得、撤离结算），飘字改写「修为 +N」。
+## 杀怪那一刻修为就已经记进存档（raid_manager.add_insight，本局账在 insight）；这里只管「看得见」的那一半：
 ##   · 怪倒下处冒出几颗灵光（十字星芒 + 一道顺着飞行方向的针形拖尾），先往上一弹，再拐弯追到主角胸口：追的速度 = 基础速度 + 主角自己的速度，
 ##     还不够就按「剩下的距离 ÷ 剩下的时间」托底，所以 1.4 秒内一定飞到身上（主角在遁光里飞、在百米外分到队友的击杀也一样）；
-##   · 到了：胸口一圈细线环收一下，头顶飘「心得 +N」（0.25 秒内到的合成一行，一群怪一起倒不会刷屏）；
-##   · 每颗到的时候把它那份加到 mgr.insight_shown（右上角信息牌显示的是这个数，跟着光点一颗颗往上跳）。
+##   · 到了：胸口一圈细线环收一下，身侧蹦出一条 2D 卡通飘字「修为 +N」（xp_pop.gd，2026-12-04 用户要的：富文本、按数值换颜色、
+##     飘一会儿再飞进身体；原来头顶的 Label3D 飘字换掉了），连着到的并进同一条；
+##   · 飘字飞进身体那一刻才把那份加到 mgr.insight_shown（右上角信息牌、左上角的修为条都跟着这个数涨）。
 ## 手机档：只用 Vfx 现成的特效面片着色器（进图预热里已经有，不新编着色器），光点 / 拖尾 / 飘字都从池子里拿，
 ## 一个 _process 统一推，不起 Tween；同时在飞的最多 MAX_ORBS 颗（手机 MAX_ORBS_MOBILE），再多就并进还在飞的那颗。
 ## 故意不写 class_name：用 preload 引用（raid_manager.gd）。
@@ -18,14 +20,13 @@ const MAX_T := 1.4               # 这时候一定到了（追的速度按剩下
 const HARD_T := 1.7              # 兜底：再久还没到就当场收掉，记一次 timeouts（自检要它是 0）
 const TELEPORT := 40.0           # 主角一帧挪了这么远（瞬身 / 传送）：在飞的光点直接算到
 const ARRIVE_R := 0.75
-const MERGE_T := 0.25            # 这么久之内到的光点合成一行飘字
+const MERGE_T := 0.06            # 这么久之内到的光点合成一条飘字（xp_pop 自己还会把弹出 / 悬停中的并起来）
+const XpPop := preload("res://scripts/xp_pop.gd")
 ## 颜色 / 大小按手机档截图定的（1701×900、镜头十米上下）：一开始用青玉色、0.42 米，草原的嫩绿地上几乎看不见，又被怪倒下的金色碎光盖住
 const COL_MOB := Color(0.55, 0.9, 1.0)       # 天青：普通怪（草地、红土、紫雾上都跳得出来）
 const COL_RICH := Color(1.0, 0.84, 0.4)      # 金色：精英 / 首领 / 修士
-const FLOAT_COL := Color(0.66, 0.93, 1.0)
 const ORB_SIZE := 0.95                       # 十字星芒的边长（米），精英那几颗再大三成
 const TRAIL_W := 0.3
-const FLOAT_SCALE := 1.5                     # 飘字放大（字号仍是 46，和别处的飘字共用字形缓存）
 
 var mgr: Node3D                  # raid_manager.gd
 var player: Node3D
@@ -33,23 +34,25 @@ var mobile := false
 var _orbs: Array = []            # 在飞的：{head, tail, pos, vel, t, amt, delay}
 var _pool: Array = []            # 用完收回的 [head, tail]
 var _rings: Array = []           # 胸口的收光环：{mi, t}
-var _floats: Array = []          # 头顶飘字：{label, t, up}
-var _float_pool: Array = []
+var _pop: CanvasLayer             # 2D 飘字层（xp_pop.gd）
 var _pend := 0.0                 # 这一拨（MERGE_T 内）到了多少
 var _pend_t := -1.0
 var _pend_rich := false
+var _pend_full := 0.0            # 这一拨里最大的那只怪一共多少（定颜色档）
 # 自检用的计数
 var launched := 0
 var arrived := 0
 var timeouts := 0
 var floats_made := 0
 var _last_target := Vector3.INF
-var _warm := 0                   # 进图头两帧把飘字要用到的字先排一遍版（字形第一次用要现画，别留到第一只怪倒下）
 
 
 func _ready() -> void:
 	process_priority = 10
-	_warm = 3
+	_pop = XpPop.new()
+	_pop.name = "XpPop"
+	_pop.on_absorb = _on_absorb
+	add_child(_pop)
 
 
 ## 池子里的面片 / 飘字挂在 Vfx.root（不跟着这个节点走）：离开大世界时一起收掉
@@ -66,13 +69,6 @@ func _exit_tree() -> void:
 		if is_instance_valid(r["mi"]):
 			(r["mi"] as Node).queue_free()
 	_rings.clear()
-	for f: Dictionary in _floats:
-		_float_pool.append(f["label"])
-	_floats.clear()
-	for l: Variant in _float_pool:
-		if is_instance_valid(l):
-			(l as Node).queue_free()
-	_float_pool.clear()
 
 
 ## 杀了一只、记上了 amount 心得：从 from 放光点。kind：0 普通 / 1 精英 / 2 首领、修士
@@ -98,6 +94,7 @@ func launch(from: Vector3, amount: float, kind := 0) -> void:
 		o["t"] = 0.0
 		o["delay"] = 0.05 * float(i)
 		o["amt"] = share
+		o["full"] = amount      # 这只怪一共多少：飘字的颜色档按整只算（首领分五颗飞，第一颗先到也是彩虹档）
 		o["rich"] = kind > 0
 		o["size"] = ORB_SIZE if kind == 0 else ORB_SIZE * 1.3
 		_orbs.append(o)
@@ -106,7 +103,7 @@ func launch(from: Vector3, amount: float, kind := 0) -> void:
 
 ## 还有几颗在飞（raid_manager 用它判断信息牌的数能不能直接追平）
 func pending() -> int:
-	return _orbs.size()
+	return _orbs.size() + (1 if _pend_t >= 0.0 else 0) + (_pop.live_count() if is_instance_valid(_pop) else 0)
 
 
 ## 局结束 / 换场景：全部收掉，没到的数一次加上
@@ -117,12 +114,13 @@ func clear() -> void:
 	_orbs.clear()
 	for r: Dictionary in _rings:
 		(r["mi"] as Node3D).visible = false
-	for f: Dictionary in _floats:
-		(f["label"] as Label3D).visible = false
-		_float_pool.append(f["label"])
-	_floats.clear()
+	_credit(_pend)
 	_pend = 0.0
 	_pend_t = -1.0
+	_pend_rich = false
+	_pend_full = 0.0
+	if is_instance_valid(_pop):
+		_pop.clear()
 
 
 func _credit(v: float) -> void:
@@ -161,8 +159,9 @@ func _process(dt: float) -> void:
 	if not is_instance_valid(player):
 		return
 	var target: Vector3 = player.global_position + Vector3(0.0, 1.15, 0.0)
-	if _warm > 0:
-		_warm_glyphs(target)
+	if is_instance_valid(_pop):
+		_pop.player = player
+		_pop.lite = mobile
 	var tv := Vector3.ZERO
 	var jumped := false
 	if _last_target.is_finite() and dt > 0.0:
@@ -228,25 +227,25 @@ func _process(dt: float) -> void:
 			_orbs.remove_at(i)
 		i -= 1
 	_tick_rings(dt)
-	_tick_floats(dt, target)
 	if _pend_t >= 0.0:
 		_pend_t += dt
 		if _pend_t >= MERGE_T:
-			_spawn_float(_pend, _pend_rich)
+			_spawn_float(_pend, _pend_rich, _pend_full)
 			_pend = 0.0
 			_pend_t = -1.0
 			_pend_rich = false
+			_pend_full = 0.0
 
 
 func _arrive(o: Dictionary) -> void:
 	arrived += 1
 	var amt := float(o["amt"])
-	_credit(amt)
 	if _pend_t < 0.0:
 		_pend_t = 0.0
 		_ring(bool(o["rich"]))
 	_pend += amt
 	_pend_rich = _pend_rich or bool(o["rich"])
+	_pend_full = maxf(_pend_full, float(o.get("full", amt)))
 
 
 ## 胸口一圈细线环收一下（一拨只放一个）
@@ -285,92 +284,28 @@ func _tick_rings(dt: float) -> void:
 			mi.visible = false
 
 
-## 头顶飘「心得 +N」：跟着主角走（主角在飞也不会被甩在身后），0.9 秒往上飘 1.3 米、后半段淡出
-func _spawn_float(v: float, rich: bool) -> void:
+## 「修为 +N」：交给 xp_pop（2D 卡通飘字，飘一会儿再飞进身体，飞进去才 _credit）；颜色档按「这个境界打一只普通怪」的几倍定
+func _spawn_float(v: float, rich: bool, full := 0.0) -> void:
 	if v <= 0.0:
 		return
 	floats_made += 1
-	var l := _new_float()
-	l.text = "心得 +%s" % _num(v)
-	l.modulate = COL_RICH if rich else FLOAT_COL
-	# 还很新的几行往上让一行字高，新的一行在原位（最多让两行）
-	for g: Dictionary in _floats:
-		if float(g["t"]) < 0.5:
-			g["up"] = minf(float(g["up"]) + 0.42 * FLOAT_SCALE, 0.84 * FLOAT_SCALE)
-	var nf := {"label": l, "t": 0.0, "up": 0.0}
-	_floats.append(nf)
-	_place_float(nf, player.global_position + Vector3(0.0, 1.15, 0.0))      # 先摆好再显示，不会在旧位置闪一帧
-	l.visible = true
-	if _floats.size() > 5:
-		var old: Dictionary = _floats.pop_front()
-		(old["label"] as Label3D).visible = false
-		_float_pool.append(old["label"])
+	if not is_instance_valid(_pop):
+		_credit(v)
+		return
+	var realm: int = player.get("realm_idx") if player.get("realm_idx") != null else 0
+	_pop.spawn(v, XpPop.tier_for(maxf(v, full), realm, rich))
 
 
-## 飘字和 raid_manager._float_text / hall_pills 用同一套字号、描边（46 / 12）：字形缓存是按字号分的，同一套就不用再画一遍
-func _new_float() -> Label3D:
-	if not _float_pool.is_empty():
-		return _float_pool.pop_back()
-	var l := Label3D.new()
-	l.font = Vfx.font
-	l.font_size = 46
-	l.pixel_size = 0.0075
-	l.outline_size = 12
-	l.outline_modulate = Color(0.06, 0.06, 0.08, 0.9)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	l.render_priority = 2
-	l.visible = false
-	Vfx.root.add_child(l)
-	return l
+## 飘字飞进身体：信息牌 / 修为条这时候才涨；左上角的修为条闪一下（颜色跟着飘字的档）
+func _on_absorb(v: float, tier: int) -> void:
+	_credit(v)
+	if not is_inside_tree():
+		return
+	var plate := get_tree().get_first_node_in_group("player_plate")
+	if plate != null and plate.has_method("xp_pulse"):
+		plate.call("xp_pulse", XpPop.TIERS[clampi(tier, 0, 3)][5] as Color)
 
 
 ## 数：不到一万照写整数（至少写 1），再大用「1.234万」（2026-11-23 起统一走 short_num → num_fmt.gd）
 func _num(v: float) -> String:
 	return Prog.short_num(maxf(v, 1.0))
-
-
-func _place_float(f: Dictionary, chest: Vector3) -> void:
-	var l: Label3D = f["label"]
-	var t: float = f["t"]
-	var k := clampf(t / 0.9, 0.0, 1.0)
-	l.scale = Vector3.ONE * FLOAT_SCALE * (0.6 + 0.4 * clampf(t / 0.12, 0.0, 1.0))
-	l.global_position = chest + Vector3(0.0, 1.35 + float(f["up"]) + 1.3 * (1.0 - pow(1.0 - k, 2.0)), 0.0)
-	var a := 1.0 - clampf((k - 0.55) / 0.45, 0.0, 1.0)
-	l.modulate.a = a
-	l.outline_modulate.a = 0.9 * a
-
-
-## 进图头几帧：拿池子里的一个飘字把会用到的字（心得 + 数字 + 万亿）排一遍、几乎透明地画两帧
-func _warm_glyphs(chest: Vector3) -> void:
-	if _floats.is_empty() and _float_pool.is_empty():
-		_float_pool.append(_new_float())
-	if _float_pool.is_empty():
-		_warm = 0
-		return
-	var l: Label3D = _float_pool[_float_pool.size() - 1]
-	_warm -= 1
-	if _warm > 0:
-		l.text = "心得 +0123456789.万亿"
-		l.modulate = Color(FLOAT_COL, 0.02)
-		l.outline_modulate.a = 0.02
-		l.global_position = chest + Vector3(0.0, 1.4, 0.0)
-		l.visible = true
-	else:
-		l.visible = false
-
-
-func _tick_floats(dt: float, chest: Vector3) -> void:
-	var i := _floats.size() - 1
-	while i >= 0:
-		var f: Dictionary = _floats[i]
-		var l: Label3D = f["label"]
-		var t: float = float(f["t"]) + dt
-		f["t"] = t
-		_place_float(f, chest)
-		var k := clampf(t / 0.9, 0.0, 1.0)
-		if k >= 1.0:
-			l.visible = false
-			_float_pool.append(l)
-			_floats.remove_at(i)
-		i -= 1

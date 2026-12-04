@@ -64,6 +64,7 @@ func _ready() -> void:
 	_ring2 = _torus(r + 0.5, r + 0.62)
 	# 压暗 + 暗金阵纹
 	_dmat = FzFx.fx_mat(3, aw, 0.0)
+	_dmat.set_shader_parameter("disc", 1.0)      # 圆的、边缘软（原来是一整张方片）
 	_dmat.render_priority = -4
 	_dark = FzFx.ground_decal(_ground(), r, _dmat, 0.05)
 	_dark.reparent(self)
