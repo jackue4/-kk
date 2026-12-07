@@ -36,6 +36,7 @@ const IDS := preload("res://scripts/inherit/leishen_zeus/lz_ids.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Poses := preload("res://scripts/combat_poses.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const LzDragon := preload("res://scripts/inherit/leishen_zeus/lz_dragon_orbit.gd")
 
 const PH_NONE := 0
 const PH_RISE := 1
@@ -87,6 +88,11 @@ var _land_xf := Transform3D.IDENTITY
 var _warn: WeakRef = null      # 落点圈的画面节点
 var _giant: WeakRef = null     # 14 米巨矛（画面）
 var _rng := RandomNumberGenerator.new()
+# ---- 2026-12-07 用户：瞄准时身边盘一条雷龙、圈里不间断地劈雷、掷出那一下强后处理 + 视野 + 速度冲击
+var _dragon: WeakRef = null    # lz_dragon_orbit 节点
+var _rain_t := 0.0
+var _throw_rt := -1.0          # 巨矛离手后过了多久（真实秒；< 0 = 还没离手）
+static var _r_dragon: WeakRef = null   # 远端：别人放终结时那条龙
 
 # ---- 登场演出
 var _in_on := false
@@ -283,6 +289,14 @@ func _begin_fin(start: Vector3) -> void:
 	kit.vfx("bolt", [kit.fx_root(), _p0 + Vector3.UP * (IDS.FIN_RISE_H + 16.0), _p0, true, {"width": 0.08, "life": 0.4, "flashes": 2, "forks": 2, "ends": 0}])
 	Sfx.play("awaken", -6.0, 0.8)
 	_giant_make()
+	_throw_rt = -1.0
+	_rain_t = 0.0
+	_dragon_drop(0.1)
+	var dn: Node3D = LzDragon.make(_vfx_root(), player.global_position + Vector3.UP, true)
+	if dn != null:
+		dn.set("follow", weakref(player))
+		dn.set("life_cap", IDS.FIN_RISE_T + IDS.FIN_CTRL + 3.0)
+		_dragon = weakref(dn)
 	stat = {"done": false, "aborted": false, "early": false, "real": _real, "ctrl_max": _ctrl_max, "move_v": _move_v, "rise_h": 0.0, "ctrl_t": 0.0,
 		"lock_real": 0.0, "spear_hits": 0, "ground_hits": 0, "sat": 0, "trench": 0, "zaps": 0, "zap_hits": 0, "nodes": 0, "chain": 0, "chain_dmg": 0,
 		"chain_hits": 0, "frame1": false, "frame2": false, "cine": false, "ret": _ret, "land": Vector3.ZERO, "t_all": 0.0,
@@ -322,6 +336,10 @@ func tick(dt: float, rdt: float) -> void:
 			_tick_post(dt, cdt)
 	if active():
 		air.awake_t = maxf(float(air.awake_t), _remain() + IDS.FIN_AWAKE_PAD)
+		if _throw_rt >= 0.0:
+			_throw_rt += rdt
+			if _throw_rt < IDS.FIN_THROW_RUSH:
+				kit.post("rush", [1.0 - _throw_rt / IDS.FIN_THROW_RUSH, _ret])
 		_tick_cam(rdt)
 		_tick_giant()
 
@@ -383,6 +401,10 @@ func _tick_ctrl(dt: float, rdt: float) -> void:
 	if _zap_t <= 0.0:
 		_zap_t += IDS.FIN_ZAP_GAP
 		_zap()
+	_rain_t -= rdt
+	while _rain_t <= 0.0:
+		_rain_t += lerpf(IDS.FIN_RAIN_GAP[0], IDS.FIN_RAIN_GAP[1], float(_step) / 3.0) * (2.0 if Vfx.lite else 1.0)
+		_rain()
 	_wire_t -= rdt
 	if _wire_t <= 0.0:
 		_wire_t = IDS.FIN_WIRE_GAP
@@ -435,7 +457,20 @@ func _zap() -> void:
 	var g := _ground(q)
 	stat["zaps"] = int(stat.get("zaps", 0)) + 1
 	stat["zap_hits"] = int(stat.get("zap_hits", 0)) + _col_hit(g, IDS.FIN_ZAP_R, IDS.FIN_ZAP_UP, IDS.HIT["fin_zap"], 2)
-	kit.vfx("strike", [kit.fx_root(), g, IDS.FIN_ZAP_R, true, {"lead": 0.0, "cloud": false, "post": false, "height": 14.0, "big": 0}])
+	kit.vfx("strike", [kit.fx_root(), g, IDS.FIN_ZAP_R, true, {"lead": 0.0, "cloud": false, "post": false, "height": 22.0, "big": 1 if _zap_n % 2 == 1 else 0}])
+
+
+## 圈里不间断的落雷（纯画面；伤害只走 _zap）：细雷从天上劈进圈里随机一点，每几道里有一道带地面冲击；越往后越密
+func _rain() -> void:
+	var root: Node = kit.fx_root()
+	var ang := _rng.randf() * TAU
+	var q := _ret + Vector3(cos(ang), 0.0, sin(ang)) * sqrt(_rng.randf()) * IDS.FIN_R * 0.95
+	var g := _ground(q)
+	var top := g + Vector3(_rng.randf_range(-3.0, 3.0), _rng.randf_range(20.0, 28.0), _rng.randf_range(-3.0, 3.0))
+	kit.vfx("bolt", [root, top, g, true, {"width": _rng.randf_range(0.05, 0.09), "life": 0.26, "flashes": 2, "forks": 2, "ends": 1, "smoke": false, "glow": 1.6}])
+	stat["rain"] = int(stat.get("rain", 0)) + 1
+	if int(stat["rain"]) % 3 == 0:
+		kit.vfx("impact", [root, g, Vector3.UP, 1.2, true, {"post": false, "smoke": int(stat["rain"]) % 6 == 0}])
 
 
 ## 场上的节点（锚点 + 雷影）现在都在哪：[{pos, kind, id}]
@@ -503,8 +538,37 @@ func _tick_lock(dt: float, cdt: float) -> void:
 			IDS.call_on(sp, "fly", [from, _ret, maxf(from.distance_to(_ret) / fly_t, 20.0), Callable(), {"keep": IDS.FIN_STAND + 0.6}])
 		kit.vfx("flare", [player.center() + Vector3.UP * 1.6, 1.2, true, 0.14])
 		Sfx.play("whoosh_fist", -3.0, 0.6)
+		_throw_burst()
 	if _t >= IDS.FIN_LOCK_T:
 		_judge()
+
+
+## 巨矛离手那一下（提前掷 / 到时自动掷都走这）：强后处理 + 视野猛拉 + 镜头往圈里冲（_tick_cam 的 dolly）+ 雷龙跟着矛扑下去。
+## 用户 12-07：「镜头来个强力的后处理 + fov 变化，要有速度冲击感」
+func _throw_burst() -> void:
+	_throw_rt = 0.0
+	var from: Vector3 = player.center() + Vector3.UP * 1.6
+	kit.post("pulse", [from, IDS.FIN_THROW_PULSE, {"blur": 1.9, "chroma": 1.7, "dur": 0.55, "aw": true, "veil": 1.5, "flat": true, "fresh": true}])
+	kit.post("streak", [from, 1.9, true, 0.3])
+	kit.post("prism", [1.1, 0.7, 15])
+	kit.post("rush", [1.0, _ret])
+	var cm: Variant = player.cam
+	if cm != null and is_instance_valid(cm):
+		cm.fov_punch(IDS.FIN_THROW_FOV)
+		cm.add_trauma(0.35)
+	Combat.hitstop(0.04)
+	Sfx.play("thunder", -2.0, 0.65)
+	var dn: Variant = _dragon.get_ref() if _dragon != null else null
+	if dn != null and is_instance_valid(dn):
+		(dn as Node).call("dive", _ret, maxf(IDS.FIN_LOCK_T - IDS.FIN_LOCK_RAISE, 0.12) + 0.05)
+	_dragon = null
+
+
+func _dragon_drop(dur: float) -> void:
+	var dn: Variant = _dragon.get_ref() if _dragon != null else null
+	if dn != null and is_instance_valid(dn):
+		(dn as Node).call("dismiss", dur)
+	_dragon = null
 
 
 ## 裁决：矛体那一下 + 炸坑 + 冲击帧 2；之后的落地冲击 / 卫星落雷 / trench / 连锁 / 人矛合一在 _tick_post 里按时间走
@@ -677,6 +741,8 @@ func abort() -> void:
 		return      # 正常收尾过了：_finish 里已经还原
 	stat["aborted"] = true
 	stat["t_all"] = _all
+	_dragon_drop(0.25)
+	_throw_rt = -1.0
 	_release()
 	var sp := _ref(_giant)
 	if sp != null and not _judged:
@@ -738,6 +804,13 @@ func _tick_cam(rdt: float) -> void:
 				_cam_k = move_toward(_cam_k, 1.0, rdt * 4.0)
 		_:
 			_cam_k = move_toward(_cam_k, 1.0, rdt * 4.0)
+	if _throw_rt >= 0.0 and not _landed:
+		# 掷出：镜头跟着矛往圈里冲一截（0.14 秒冲到、裁决后退回），配上视野猛拉 = 速度冲击
+		var tt := _throw_rt
+		var dk := (1.0 - pow(1.0 - clampf(tt / 0.14, 0.0, 1.0), 3.0)) * (1.0 - smoothstep(0.45, 0.95, tt))
+		var to := (_ret - xf.origin)
+		if to.length_squared() > 1.0:
+			xf.origin += to.normalized() * IDS.FIN_THROW_DOLLY * dk
 	cm.cine_xf = xf
 	cm.cine_fov = fov
 	cm.cine_k = _cam_k
@@ -1113,15 +1186,37 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 			IDS.soft("vfx", "flare", [pos + Vector3.UP * 1.0, 1.0, aw_on, 0.12])
 			return true
 		IDS.FX_FIN_RISE:
+			var rd: Variant = _r_dragon.get_ref() if _r_dragon != null else null
 			if sub == IDS.FIN_RISE:
 				IDS.soft("vfx", "ring", [null, pos + Vector3.UP * 0.3, Vector3.UP, 3.2, true, {"life": 0.5}])
 				IDS.soft("vfx", "bolt", [null, pos + dir + Vector3.UP * 16.0, pos, true, {"width": 0.08, "life": 0.4, "flashes": 2, "forks": 2, "ends": 0}])
+				if rd != null and is_instance_valid(rd):
+					(rd as Node).call("dismiss", 0.1)
+				var dn: Node3D = LzDragon.make(Vfx.root, pos + dir + Vector3.UP * 1.0, true)
+				if dn != null:
+					dn.add_to_group(IDS.REMOTE_GROUP)
+					dn.set("life_cap", IDS.FIN_RISE_T + IDS.FIN_CTRL + 1.0)
+					_r_dragon = weakref(dn)
 			elif sub == IDS.FIN_LOCK:
 				IDS.soft("vfx", "flare", [pos + Vector3.UP * 1.6, 1.2, true, 0.14])
+				if rd != null and is_instance_valid(rd):
+					(rd as Node).call("dive", pos + dir, maxf(IDS.FIN_LOCK_T, 0.2))
+				_r_dragon = null
+			elif sub == IDS.FIN_ABORT:
+				if rd != null and is_instance_valid(rd):
+					(rd as Node).call("dismiss", 0.25)
+				_r_dragon = null
 			return true
 		IDS.FX_FIN_RETICLE:
 			# 每 FIN_RETICLE_GAP 秒一包：各画一个短命的圈（包丢了圈自己没）；锁死的那包画倒计时圈
 			IDS.soft("vfx", "warn", [null, pos, IDS.FIN_R, IDS.FIN_LOCK_T if sub == 1 else IDS.FIN_RETICLE_GAP * 1.6, true])
+			if sub == 0:
+				# 圈里的落雷雨（远端每包补两道，纯画面）
+				for i in (1 if Vfx.lite else 2):
+					var ang := randf() * TAU
+					var q := pos + Vector3(cos(ang), 0.0, sin(ang)) * sqrt(randf()) * IDS.FIN_R * 0.95
+					IDS.soft("vfx", "bolt", [null, q + Vector3(randf_range(-3.0, 3.0), randf_range(20.0, 28.0), randf_range(-3.0, 3.0)), q, true,
+							{"width": 0.07, "life": 0.26, "flashes": 2, "forks": 2, "ends": 1, "smoke": false, "glow": 1.6}])
 			return true
 		IDS.FX_FIN_IMPACT:
 			var rad := maxf(float(val) * 0.1, 1.0)

@@ -1,0 +1,15 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[meadow] 载入 0.65s（黑场起 1370ms），方块世界：地块 10  累计生成 10  最长帧 132.2 ms
+[xiu] 进图（境界 3） PASS · mulan 用时 2117 ms 出生 (0.0, 26.0, 0.0) 境界 元婴 管理器 res://scripts/raid_manager.gd
+[xiu] 有风火轮、用的是自写材质 PASS · 
+[xiu] 待机上下浮动 PASS · 上下 0.25 米
+[shot] fj_wheel_1_idle
+[shot] fj_wheel_2_run
+[xiu] 跑动时落在后面、不超过拴绳 PASS · 最多落后 1.80 米（拴绳 1.8）
+[shot] fj_wheel_3_stop
+[xiu] 停下后回到位 PASS · 0.38 秒
+[xiu] 瞬移直接贴回去 PASS · 差 0.09 米
+[shot] fj_wheel_4_cast
+[xiu] 总计 失败 0 项（通过 6 项，用时 11 秒）

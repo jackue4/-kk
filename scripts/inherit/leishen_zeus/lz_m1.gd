@@ -47,6 +47,10 @@ const S5_OVER_K := 1.25
 const S5_REARM := 0.2                # 悬矛：每这么久把慢动作续一次
 const FETCH_BACK := 0.6              # 追矛停在矛前多远
 const FETCH_FAIL := 3.0              # 到位时离矛还有这么远（被墙挡了）= 没拿到
+const FETCH_POSE_SPAN := 0.18        # 追矛冲刺段：姿势时间轴从压身末（FETCH_SINK）走到这么多之后（= lz48_fetch 的探手 0.24）
+const FLY_CINE_MIN := 8.0            # 2026-12-07 空战飞扑运镜（camera_rig.fly_follow + fly_trail.gd）：追矛 / S2 飞这么远以上才给
+const TRAIL_COL := Color(0.5, 0.78, 1.0)
+const TRAIL_COL_AW := Color(1.0, 0.8, 0.42)
 const RING_COL := Color(0.78, 0.88, 1.0)
 const RING_COL_HOT := Color(1.0, 0.86, 0.5)
 const MARK_MAX := 240
@@ -73,6 +77,7 @@ var _stun_until := 0.0         # 插着矛的真人估计硬直到什么时候�
 var _s2_serial := -1           # 已经袭过的那次插矛
 var _host: WeakRef = null      # 这一轮连段打的是谁
 var _s1_nochg := false         # 这一下 S1 蓄力模块没接：照常翻踢，别再问
+var _s1_hold := false          # 2026-12-07 起这一下 S1 的那次按键还没松过：只有它能把 S1 按在沉身（连按时后来的按键不再把动作拉回沉身）
 var _fly := {}                 # S1 飞矛：{pos, dir, left, seen}
 var _s2 := {}
 var _s3 := {}
@@ -126,6 +131,7 @@ func _wipe() -> void:
 	_s2_serial = -1
 	_host = null
 	_s1_nochg = false
+	_s1_hold = false
 	_fly = {}
 	_s2 = {}
 	_s3 = {}
@@ -357,6 +363,8 @@ func m1_press() -> bool:
 	_hr = 0.0
 	_hint = false
 	_mark("press", {"ph": _ph, "sp": int(kit.spear_state())})
+	if _ph == PH_S1:
+		_s1_hold = false        # 新的一下：起手那下必定松过了
 	if not _route(true):
 		_want = IDS.BUF
 	else:
@@ -375,7 +383,9 @@ func _route(fresh: bool) -> bool:
 			return false            # 锁存：S3 到取消点出 S4
 		PH_WIN:
 			return _start_s4()
-		PH_S1, PH_FETCH, PH_S4, PH_S5:
+		PH_S1:
+			return _s1_hold         # 2026-12-07：起手那下还按着 = 同一下；松过之后再按 = 下一下，排进缓冲（离脚后按矛的状态接 S2 / 锁存）
+		PH_FETCH, PH_S4, PH_S5:
 			return true             # 这几段里的按键不排队（S4 后自动 S5；按住 = 悬矛，看的是 _down）
 	if _gp:
 		return true
@@ -498,19 +508,72 @@ func _end_phase(why: String) -> void:
 	_mark("end", {"ph": was, "why": why})
 
 
+# ================================================================ 空战飞扑运镜（2026-12-07，参照 MIGHTREYA；共用的在 camera_rig.fly_follow / scripts/fly_trail.gd）
+
+## 镜头慢半拍 + 往飞的那一侧压 + 身后一条硬边光带和白速度线（拖尾脚本按路径 load：模块不 preload 共用画面脚本）
+func _fly_cine(dir: Vector3, sec: float) -> void:
+	if player.cam != null and player.cam.has_method("fly_follow"):
+		player.cam.fly_follow(dir, sec, 1.0)
+	var ft: Variant = load("res://scripts/fly_trail.gd")
+	if ft != null:
+		ft.attach(player, sec, TRAIL_COL_AW if _aw() else TRAIL_COL)
+
+
+func _fly_cine_end() -> void:
+	if player.cam != null and player.cam.has_method("fly_stop"):
+		player.cam.fly_stop()
+	var ft: Variant = load("res://scripts/fly_trail.gd")
+	if ft != null:
+		ft.stop(player)
+
+
+# ================================================================ 自动索敌（2026-12-07 打击感：丢矛不再只认准星附近，身边的敌人都能锁上）
+
+## 先照旧问 kit（锁定的 / 准星宽锥里的），没有就在 rng 米内挑一个：越近、越靠镜头前方越优先（背后的也能挑，只是排后面）
+func _auto_target(from: Vector3, rng: float) -> Node3D:
+	var ta: Dictionary = kit.target_or_aim({"from": from, "range": rng, "cone": IDS.S1_AUTO_CONE})
+	var t: Variant = ta.get("target")
+	if IDS.ok(t) and t is Node3D and Proj.alive(t):
+		return t as Node3D
+	var look := _flat(-(player.cam.global_basis.z as Vector3)) if player.cam != null else _fwd()
+	if look.length_squared() < 0.001:
+		look = _fwd()
+	look = look.normalized()
+	var best: Node3D = null
+	var best_s := INF
+	for e: Node3D in Proj.targets(player.get_tree()):
+		if not Proj.alive(e) or Proj.hidden(e) or e == player:
+			continue
+		var v := Proj.aim_of(e) - from
+		var dist := v.length()
+		if dist > rng or dist < 0.05:
+			continue
+		var ang := _flat(v).normalized().angle_to(look) if _flat(v).length_squared() > 0.0001 else 0.0
+		var score := dist * (1.0 + ang / PI * IDS.S1_AUTO_BACK_K)
+		if score < best_s:
+			best_s = score
+			best = e
+	return best
+
+
 # ================================================================ S1 翻踢掷矛
 
 func _start_s1(skip_sink: bool, force: bool) -> bool:
 	if not force and not _free():
 		return false
 	var ta: Dictionary = kit.target_or_aim({"range": IDS.S1_RANGE + IDS.SPEAR_MISS_ADD})
-	var t: Variant = ta.get("target")
+	var t: Variant = _auto_target(player.center(), IDS.S1_RANGE)
+	if t == null:
+		t = ta.get("target")
 	if not _goto(IDS.MV_S1, t):
 		return false
 	_ph = PH_S1
 	_s1_nochg = false
+	_s1_hold = _down
 	_unpin_rig()
-	if not IDS.ok(t) and ta.get("dir") is Vector3:
+	if IDS.ok(t) and t is Node3D:
+		_face(Proj.aim_of(t as Node3D) - player.center())      # 转向锁上的敌人：后空翻正对着他踢
+	elif ta.get("dir") is Vector3:
 		_face(ta["dir"])
 	if skip_sink:
 		var a: Variant = player.air
@@ -526,7 +589,9 @@ func _tick_s1() -> void:
 		_ph = PH_NONE           # 矛已经离脚：剩下的只是收招
 		_unpin_rig()
 		return
-	if not _down or _s1_nochg:
+	if not _down:
+		_s1_hold = false
+	if not _s1_hold or _s1_nochg:
 		_unpin_rig()
 		return
 	if _hr >= IDS.HOLD_T:
@@ -560,6 +625,8 @@ func _s1_leave(t: Variant) -> void:
 	var tgt: Node3D = null
 	if IDS.ok(t) and t is Node3D and Proj.alive(t):
 		tgt = t
+	if tgt == null:
+		tgt = _auto_target(from, IDS.S1_RANGE)
 	if tgt != null:
 		var dv := Proj.aim_of(tgt) - from
 		var dist := dv.length()
@@ -567,14 +634,15 @@ func _s1_leave(t: Variant) -> void:
 			dir = dv / dist
 		stop = minf(IDS.SPEAR_MISS_MAX, dist + IDS.SPEAR_MISS_ADD)
 	else:
-		var ta: Dictionary = kit.target_or_aim({"from": from, "lock": false, "no_snap": true, "range": IDS.S1_RANGE})
+		# 2026-12-07 身边没有敌人：矛顺着准星飞出去，最远 SPEAR_MISS_FREE 米（准星指着的墙 / 地面更近就插在那）
+		var ta: Dictionary = kit.target_or_aim({"from": from, "lock": false, "no_snap": true, "range": IDS.SPEAR_MISS_FREE + 12.0})
 		if ta.get("dir") is Vector3:
 			dir = ta["dir"]
 		if ta.get("point") is Vector3:
 			stop = minf(stop, maxf(from.distance_to(ta["point"] as Vector3), 1.0))
 	if not bool(kit.spear_set(IDS.SP_FLYING, null, from, {"from": from, "to": from + dir * stop, "speed": IDS.S1_SPEED})):
 		return
-	_fly = {"pos": from, "dir": dir, "left": stop, "seen": []}
+	_fly = {"pos": from, "dir": dir, "left": stop, "seen": [], "tgt": _wr(tgt)}
 	kit.fx_send(IDS.FX_THROW, from, dir * stop, IDS.roll(IDS.THROW_S1, int(IDS.S1_SPEED * 0.5), _aw()))
 	Combat.hitstop(IDS.S1_STOP)
 	if player.cam != null:
@@ -619,16 +687,33 @@ func _tick_fly() -> void:
 	var a: Vector3 = _fly["pos"]
 	var dir: Vector3 = _fly["dir"]
 	var left := float(_fly["left"])
+	# 2026-12-07 追踪：锁上的目标还活着，矛头每帧对准他（他跑也追得上），射程跟着补
+	var tgt: Node3D = _ref(_fly.get("tgt"))
+	if tgt != null and (_fly["seen"] as Array).has(tgt):
+		tgt = null                 # 判过了（被闪开 / 保护中）：不再追，按现在的方向飞完
+	var tgt_d := INF
+	if tgt != null and not Proj.hidden(tgt):
+		var to_t := Proj.aim_of(tgt) - a
+		tgt_d = to_t.length()
+		if tgt_d > 0.05:
+			dir = to_t / tgt_d
+			_fly["dir"] = dir
+		left = clampf(maxf(left, tgt_d + 1.0), 0.0, IDS.SPEAR_MISS_MAX + 10.0)
 	var step := minf(IDS.S1_SPEED * _mdt, left)
 	if step <= 0.0001 and left > 0.0001:
 		kit.spear_set(IDS.SP_FLYING, null, a)      # 顿帧里：只报个位置，别被当成飞丢了
 		return
 	var b := a + dir * step
 	var cut := _cut(a, b)
+	if cut.is_finite() and tgt_d <= step + IDS.S1_R:
+		cut = Vector3.INF          # 目标就在眼前：别让贴地的那一截把这一下截掉
 	var end := cut if cut.is_finite() else b
 	var seen: Array = _fly["seen"]
 	_prune(seen)
-	for e: Variant in kit.seg_targets(a, end, IDS.S1_R, seen):
+	var cands: Array = kit.seg_targets(a, end, IDS.S1_R, seen)
+	if tgt != null and not seen.has(tgt) and not cands.has(tgt) and tgt_d <= step + IDS.S1_HOME_R:
+		cands.push_front(tgt)      # 追上了：判定半径之外差一点的也算中（追踪矛不该擦身而过）
+	for e: Variant in cands:
 		if not IDS.ok(e):
 			continue
 		var info: Dictionary = (IDS.HIT["s1"] as Dictionary).duplicate()
@@ -644,9 +729,12 @@ func _tick_fly() -> void:
 			_fly = {}
 			_stun_until = float(kit.now()) + maxf(sec, 0.3)
 			kit.spear_set(IDS.SP_IN_FOE, e, p, {"para": sec, "dir": dir})
+			Combat.hitstop(IDS.S1_HIT_STOP)      # 2026-12-07 打击感：钉进去那一下顿住
 			if player.cam != null:
 				player.cam.add_trauma(IDS.S1_TRAUMA)
+				player.cam.fov_punch(IDS.S1_HIT_FOV)
 			kit.vfx("impact", [_root(), p, -dir, 0.8, _aw()])
+			kit.vfx("flare", [p, 0.9, _aw(), 0.08])
 			kit.vfx("sparks", [_root(), p, -dir, 8, _aw()])
 			_mark("s1_hit", {"para": sec, "real": bool(kit.is_real(e)), "pos": p})
 			return
@@ -737,12 +825,20 @@ func _tick_fetch(dt: float) -> void:
 		_ft["go"] = true
 		kit.fx_send(IDS.FX_RUSH, from + CENTER, goal - from, IDS.roll(IDS.RUSH_FETCH, 0, _aw()))
 		kit.vfx("streaks", [_root(), from + CENTER, (goal - from).normalized(), minf(from.distance_to(goal), 6.0), _aw(), 0.2])
+		if from.distance_to(goal) > FLY_CINE_MIN:
+			_fly_cine(goal - from, float(_ft["dash"]))
 		_mark("fetch_go")
 	var k := clampf((mt - IDS.FETCH_SINK) / float(_ft["dash"]), 0.0, 1.0)
 	if k < 1.0:
+		# 12-07 追矛最长冲 0.5 秒（矛飞得远了）：姿势按冲刺进度走（压身 → 放平前冲 → 到矛边探手），不按招式时钟提前刹住
+		_rig_pin = IDS.FETCH_SINK + k * FETCH_POSE_SPAN
+		a.rig._t = _rig_pin
+		a.rig.update(0.0)
 		_drive(from.lerp(goal, k), dt)
 		return
 	# 到位：补齐位置，拔起来
+	_unpin_rig()
+	_fly_cine_end()
 	var at := _snap(goal)
 	if (at + CENTER).distance_to(sp) > FETCH_FAIL:
 		_recover(0.3)
@@ -872,6 +968,8 @@ func _tick_s2(dt: float) -> void:
 		kit.post("pulse", [c, 0.6 if short else 1.0])
 		kit.vfx("flare", [c, 1.0, _aw(), 0.1])
 		kit.vfx("streaks", [_root(), c, dv.normalized() if dv.length_squared() > 0.01 else _fwd(), minf(dv.length(), 12.0), _aw(), 0.25])
+		if not short and dv.length() > FLY_CINE_MIN:
+			_fly_cine(dv, float(_s2["rush"]))
 		_mark("s2_go", {"from": from})
 	var k := clampf((mt - charge) / float(_s2["rush"]), 0.0, 1.0)
 	if not short:
@@ -880,6 +978,7 @@ func _tick_s2(dt: float) -> void:
 		_drive(from.lerp(goal, k), dt)
 		return
 	# 到位：补齐位置 + 顿帧（招牌时刻之一）
+	_fly_cine_end()
 	var at := _snap(goal)
 	kit.post("rush", [0.0])
 	Combat.hitstop(IDS.S2_ARRIVE_STOP)

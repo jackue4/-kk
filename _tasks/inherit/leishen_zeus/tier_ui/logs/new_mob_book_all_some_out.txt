@@ -1,0 +1,127 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[codex] 种子（some）：拥有 6 枚，本命 hualong
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_1.jpg (1600, 720)
+[codex] 渲染 gl_compatibility，画面 (2000.0, 900.0)，书案小视口 (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_2.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_3.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_4.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_5.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_6.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_7.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_8.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_9.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_10.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_11.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_12.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_13.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_14.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_look_t6m_15.jpg (1600, 720)
+[codex] 通过 开页后连翻到化龙所在的对开（神卷）｜8
+[codex] 通过 一共 10 个对开、六卷的起点对（2026-12-07 加帝卷）｜10 [1, 3, 5, 7, 8, 9]
+[codex] 通过 49 枚都有卡位｜49
+[codex] 通过 点书签「凡」→ 开始连翻（好几张纸一起在翻）｜9
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_1.jpg (1600, 720)
+[codex] 帧耗时 连翻：中位 16.7 ms，95% 16.7 ms，最长 34.4 ms（66 帧）
+[codex] 通过 连翻完停在凡卷第一个对开｜1
+[codex] 通过 翻完场上只剩两张纸｜2
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_2.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_3.jpg (1600, 720)
+[codex] 通过 拖着的时候那张纸跟着手翻起来了
+[codex] 通过 松手翻过去 → 下一个对开｜2
+[codex] 通过 拖一点点松手 → 落回原处，还是这个对开、两张纸｜2 2
+[codex] 通过 ← 键往前翻一个对开｜1
+[codex] 通过 点右下角往后翻一个对开｜2
+[codex] 通过 点目录的「天品」→ 翻到天卷｜7
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_4.jpg (1600, 720)
+[codex] 帧耗时 拿出来：中位 16.7 ms，95% 16.7 ms，最长 26.9 ms（64 帧）
+[codex] 通过 点化龙 → 拿到眼前把玩
+[codex] 通过 批注笺出来了：名字 / 本命钮｜本命
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_5.jpg (1600, 720)
+[codex] 通过 拖着转：卡转了｜-1.86
+[codex] 通过 松手后慢慢正回来｜-6.31
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_6.jpg (1600, 720)
+[codex] 通过 → 换成下一枚｜chiya_longshi
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_7.jpg (1600, 720)
+[codex] 通过 ← 两次 → 化龙的上一枚，书跟着翻到它那页｜shenxiang_hanyue 7
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_8.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_9.jpg (1600, 720)
+[codex] 通过 Esc → 放回书里，传承页还开着
+[codex] 通过 点九霄引雷 → 把玩
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_10.jpg (1600, 720)
+[codex] 通过 点「养成」→ 去养成页｜grow
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_11.jpg (1600, 720)
+[codex] 通过 从别的页回图鉴（带一枚）→ 书翻到它那页｜3
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_flow_t6m_12.jpg (1600, 720)
+[codex] 通过 从养成进的图鉴，没在把玩时 Esc → 回养成｜grow
+[codex] 通过 养成页再 Esc → 关掉传承页
+[codex] 通过 种子：五枚新卡都还没入册
+[codex] 通过 看过的那枚（踏云步）/ 没有的那枚都不算
+[codex] 通过 没入册的里品阶最高的是化龙那页｜8 / 8
+[codex] 通过 开书（没点名）→ 书翻到化龙那页｜8
+[codex] 通过 书刚翻稳：新卡还没现身、还没记档｜1
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_1.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_2.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_3.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_4.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_5.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_6.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_7.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_8.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_9.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_10.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_11.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_12.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_13.jpg (1600, 720)
+[codex] 通过 化龙落位、记进存档，这两页演完了｜0
+[codex] 通过 「新」字还在（把玩过才消）
+[codex] 通过 天卷那页有两张等着｜2
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_14.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_15.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_16.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_17.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_18.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_19.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_20.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_21.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_22.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_23.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_24.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_25.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_26.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_27.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_28.jpg (1600, 720)
+[codex] 通过 两张都落位
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_29.jpg (1600, 720)
+[codex] 通过 半空里：还没记档
+[codex] 通过 翻页打断 → 当场落定、记进存档
+[codex] 通过 没演完就点 → 拿出来把玩、算入过册｜lihuo_hulu
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_30.jpg (1600, 720)
+[codex] 通过 放回去以后这两页没有卡住的｜0
+[codex] 通过 刷新后没落位的重新等着｜1
+[codex] 帧耗时 新卡入册（一张）：中位 16.7 ms，95% 16.7 ms，最长 16.7 ms（156 帧）
+[codex] 通过 刷新后重演完
+[codex] 通过 再开书：没有要入册的
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_entry_t6m_31.jpg (1600, 720)
+[codex] 通过 刚开：载入页盖着、书还没亮相
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_solo_t6m_1.jpg (1600, 720)
+[codex] 通过 载入页至少盖了半秒｜0.52
+[codex] 通过 书亮相了、载入页撤了
+[codex] 通过 单开的图鉴：没有页签、没有材料牌，返回钮在
+[codex] 通过 没有新卡时停在扉页｜0
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_solo_t6m_2.jpg (1600, 720)
+[codex] 通过 书签最高的那头在纸面底下｜0.055 / 纸面 0.076
+[codex] 通过 镜头不动（书不晃）｜0.00000
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_solo_t6m_3.jpg (1600, 720)
+[codex] 通过 点化龙 → 把玩
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_solo_t6m_4.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_solo_t6m_5.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_solo_t6m_6.jpg (1600, 720)
+[codex] 通过 把玩时镜头有视差｜0.071
+[codex] 通过 卡的位置还钉在屏幕上
+[codex] 通过 点「养成」→ 养成页，页签回来了
+[codex] 通过 养成页返回 → 回到书｜codex
+[codex] 通过 回到书：页签又收起来了
+[codex] 通过 书上返回 → 关掉
+[codex] 结论：全部通过（不通过 0 项）

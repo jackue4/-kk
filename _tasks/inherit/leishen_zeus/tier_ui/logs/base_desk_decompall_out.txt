@@ -1,0 +1,71 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[inhui] 种子：拥有 6 枚，化龙 Lv13 觉醒 2/4，本命 hualong，碎片 [37, 9, 30, 12, 50]
+[inhui] 通过 炼化页开出来（decompall）｜decomp
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_1.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_2.jpg (1600, 900)
+[inhui] 通过 全部分解先确认｜把「飞瀑凝霜」的 3 份全部分解？
+可得凡阶碎片 ×6
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_3.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_4.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_5.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_6.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_7.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_8.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_9.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_10.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_11.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_12.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_13.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_14.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_15.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_16.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_17.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_18.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_19.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_20.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_21.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_22.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_23.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_24.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_25.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_26.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_27.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_28.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_29.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_30.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_31.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_32.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_33.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_34.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_35.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_36.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_37.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_38.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_39.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_40.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_41.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_42.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_43.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_44.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_45.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_46.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_47.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_48.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_49.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_50.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_51.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_52.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_53.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_54.jpg (1600, 900)
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_55.jpg (1600, 900)
+[inhui] 通过 全部分解凡阶 ×3 → 凡阶碎片 +6、×0｜37 → 43，×0
+[inhui] 通过 全部分解：发出三张卡一起烧（一波）｜{ "seq": [37, 38, 39, 40, 41, 42, 43], "seen": { 80715188308: true, 80933292115: true, 81151396029: true }, "dslv_n": 3, "dfx": 1, "wave": 3, "stop": true }
+[inhui] 通过 全部分解：卡片消融（材质 dslv_on 开过）｜3
+[inhui] 通过 全部分解：数量牌 37 → 一格格跳 → 43｜[37, 38, 39, 40, 41, 42, 43]
+[inhui] 通过 全部分解：台子上的卡淡回来、消融关掉｜a=1.00 dslv_on=0.0
+[inhui] 通过 一波烧完、临时卡收掉
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_decompall_t6_56.jpg (1600, 900)
+[inhui] 通过 关掉后暂停解除
+[inhui] 结论：全部通过（不通过 0 项）

@@ -25,7 +25,8 @@ const CHG_PATH := "res://scripts/inherit/leishen_zeus/lz_charge.gd"
 const ANC_PATH := "res://scripts/inherit/leishen_zeus/lz_anchor.gd"
 const TOL := 0.06             # 档位时刻的容差（真实秒）：24 帧下一帧 0.042
 const FRAME2 := 0.09          # 「到点后的下一两帧」
-const HOLD := [0.40, 0.90, 9.0]      # 想放第几档就按多久（9 = 一直按到自动放）
+const FULL_HOLD := 2.4               # 「蓄满不自动放」那条：蓄满后再撑 1.1 秒才松手
+const HOLD := [0.40, 0.90, 1.60]     # 想放第几档就按多久（三档蓄满不自动放：按到 1.6 秒松手）
 const FOE_GUARD := 6          # air_foe.S.GUARD
 const FOE_CRUSH := 15         # air_foe.S.CRUSH
 
@@ -235,6 +236,33 @@ func _shoot(hold: float, each := Callable()) -> Dictionary:
 	return ch.last_shot
 
 
+## 2026-12-07 觉醒「一化三」：三档出膛后分出两根，各自落地；连拍分叉 / 三根落地
+func _t_split() -> void:
+	if not await _fresh(true):
+		_a("一化三", false, "觉醒状态没起来")
+		return
+	var sp0 := int(ch.stat.get("split", 0))
+	var tl0 := int(ch.stat.get("twin_land", 0))
+	var th0 := int(ch.stat.get("twin_hit", 0))
+	var snapped := [false]
+	var shot: Dictionary = await _shoot(float(HOLD[2]))
+	if shot.is_empty():
+		_a("一化三", false, "没放出来")
+		return
+	await _until(func() -> bool: return int(ch.stat.get("split", 0)) > sp0, 0.5)
+	await _snap("split")
+	await _until(func() -> bool: return int(ch.stat.get("twin_land", 0)) >= tl0 + 2, 1.5)
+	await _snap("split_land")
+	await _sleep(0.2)
+	await _snap("split_land_b")
+	await _landed(shot)
+	var n_sp := int(ch.stat.get("split", 0)) - sp0
+	var n_tl := int(ch.stat.get("twin_land", 0)) - tl0
+	_a("一化三", n_sp == 1 and n_tl == 2,
+			"觉醒三档出膛：分叉 %d 次（应 1）、分出去的两根落地 %d 根（应 2）、副矛命中 %d 次" % [n_sp, n_tl, int(ch.stat.get("twin_hit", 0)) - th0])
+	await _done()
+
+
 func _landed(shot: Dictionary) -> void:
 	await _until(func() -> bool: return bool(shot.get("landed", false)), 3.0)
 
@@ -274,6 +302,7 @@ func run(wk: Variant) -> void:
 	await _t_gate()
 	await _t_remote()
 	await _t_end()
+	await _t_split()      # 觉醒的放最后：觉醒状态会带进后面的分片
 	_keys_up()
 	_free_extra()
 	s.call("flush")
@@ -304,7 +333,7 @@ func _t_tiers() -> void:
 			seen["blink"] = bool(ch.locked_blink())
 		if h > 1.0 and h < 1.25:
 			seen["ring2"] = kit.btn_ring("attack")
-	var shot: Dictionary = await _shoot(9.0, each)
+	var shot: Dictionary = await _shoot(FULL_HOLD, each)
 	if shot.is_empty():
 		_a("三档", false, "没放出来（start 被拒 / 中途断了）：状态 %d，招 %s" % [int(player.air.state), str(player.air.move_id)])
 		return
@@ -323,8 +352,10 @@ func _t_tiers() -> void:
 	var set_e := _log("settle", i0)
 	var settle := float(set_e[3]) if not set_e.is_empty() else -1.0
 	var rel := _log("release", i0)
-	_a("三档自动放", int(shot["tier"]) == 3 and rel.is_empty() and tf >= 1.30 + IDS.CHG_SETTLE - 0.001 and tf <= 1.30 + IDS.CHG_SETTLE + FRAME2 + TOL and is_equal_approx(settle, IDS.CHG_SETTLE),
-			"一直按着没松（流水里没有 release：%s），%.3f 秒出膛，档位 %d，定势 %.2f 秒（附近没真人应 %.2f）" % [str(rel.is_empty()), tf, int(shot["tier"]), settle, IDS.CHG_SETTLE])
+	var tr := _lt("release", i0) - ts if not rel.is_empty() else -1.0
+	var tfull := _lt("full_hold", i0) - ts if not _log("full_hold", i0).is_empty() else -1.0
+	_a("三档蓄满等松手", int(shot["tier"]) == 3 and tfull >= 1.30 - 0.001 and tfull <= 1.30 + TOL and tr >= FULL_HOLD - 0.001 and tf >= tr + IDS.CHG_SETTLE - 0.001 and tf <= tr + IDS.CHG_SETTLE + FRAME2 + TOL and is_equal_approx(settle, IDS.CHG_SETTLE),
+			"%.3f 秒蓄满进蓄势（应 1.30）、撑到 %.3f 秒才松手（应 ≥ %.1f）、松手后 %.3f 秒出膛（定势 %.2f，应 %.2f），档位 %d" % [tfull, tr, FULL_HOLD, tf - tr, settle, IDS.CHG_SETTLE, int(shot["tier"])])
 	var r0: Array = seen["ring0"]
 	var r2: Array = seen["ring2"]
 	var k0 := float(r0[0]) if r0.size() >= 2 else -1.0
@@ -361,24 +392,41 @@ func _t_show() -> void:
 	if not bool(kit.ask("charge", "start", [true])):
 		Input.action_release("attack")
 		return
-	var marks := [[0.45, "t1"], [0.95, "t2"], [1.28, "t3"]]
+	var marks := [[0.45, "t1"], [0.95, "t2"], [1.28, "t3"], [1.75, "full_hold"]]
 	var mi := 0
 	var t0 := _now()
-	while bool(ch.active()) and _now() - t0 < 3.0:
+	var fire0 := int(ch.stat["fire"])
+	while bool(ch.active()) and _now() - t0 < 3.0 and int(ch.stat["fire"]) == fire0 and mi < marks.size():
 		if mi < marks.size() and float(ch.held()) >= float((marks[mi] as Array)[0]):
 			await _snap(str((marks[mi] as Array)[1]))
 			mi += 1
 		else:
 			await s.get_tree().process_frame
 	Input.action_release("attack")
+	# 出膛那一下的镜头后处理（视野拉宽 / 四周径向抹开 / 色散 / 过曝 / 光斑 / 漏光）：等真出膛了按时间连拍几张，后处理各通道强度打到日志
+	await _until(func() -> bool: return int(ch.stat["fire"]) > fire0, 0.6)
+	var LP: GDScript = load("res://scripts/inherit/leishen_zeus/lz_post.gd")
+	var tf := _now()
+	for pt: float in [0.0, 0.05, 0.12, 0.22, 0.38]:
+		while _now() - tf < pt:
+			await s.get_tree().process_frame
+		var lv: Dictionary = LP.call("levels")
+		w._say("lz48 chg 出膛后处理 +%.2fs：视野 %.1f° · %s" % [_now() - tf, float(player.cam.cam.fov) if player.cam.get("cam") != null else -1.0, str(lv)])
+		await _snap("post_%03d" % int(pt * 100.0))
 	var shot: Dictionary = ch.last_shot
 	await _snap("fire")
 	await _frames(1)
 	await _snap("fly")
 	await _landed(shot)
 	await _snap("land")
+	await _sleep(0.08)
+	await _snap("land_b")
+	await _sleep(0.12)
+	await _snap("land_c")
 	await _sleep(0.25)
 	await _snap("rod")
+	await _sleep(0.5)
+	await _snap("land_d")
 	await _sleep(0.45)
 	await _snap("tear_close")
 	await _done()
@@ -943,7 +991,7 @@ func _t_cut() -> void:
 			bx["st"] = int(player.air.state)
 			bx["mv"] = str(player.air.move_id)
 			bx["act"] = bool(ch.active())
-	var shot: Dictionary = await _shoot(9.0, each)
+	var shot: Dictionary = await _shoot(float(HOLD[2]), each)
 	_a("霸体", int(bx["ret"]) == 0 and int(bx["st"]) == int(player.air.A.ATTACK) and str(bx["mv"]) == IDS.MV_CHG2 and bool(bx["act"]) and not shot.is_empty() and int(shot.get("tier", 0)) == 3,
 			"蓄到 %.2f 秒挨一下轻击（返回 %d，血 %.1f → %.1f）：还在 %s、蓄力没断 %s，照样蓄满放出三档 %s" % [float(bx["at"]), int(bx["ret"]), float(bx["hp0"]), float(bx["hp1"]),
 			str(bx["mv"]), str(bool(bx["act"])), str(not shot.is_empty() and int(shot.get("tier", 0)) == 3)])
@@ -1075,7 +1123,7 @@ func _t_end() -> void:
 	for i in 12:
 		up.call()
 		await s.get_tree().process_frame
-	var shot: Dictionary = await _shoot(9.0, up)
+	var shot: Dictionary = await _shoot(float(HOLD[2]), up)
 	if shot.is_empty():
 		_a("结束清理-飞行中", false, "没放出来")
 		return

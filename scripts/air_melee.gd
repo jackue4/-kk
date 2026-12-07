@@ -46,6 +46,8 @@ const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开�
 const Moves := preload("res://scripts/air_moves.gd")
 const ClashFx := preload("res://scripts/clash_fx.gd")
 const AwakenFx := preload("res://scripts/awaken_fx.gd")
+const ComicHit := preload("res://scripts/comic_hit.gd")      # 2026-12-07 命中漫画星芒
+const FlyTrail := preload("res://scripts/fly_trail.gd")      # 2026-12-07 空战飞扑：身后光带 + 速度线（镜头那一半在 camera_rig.fly_follow）
 const QiFx := preload("res://scripts/qi_fx.gd")      # 攒气时往身上收的灵气 / 觉醒时往外爆开的灵气（2026-11-25）
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
 
@@ -339,8 +341,10 @@ var guard_slid := 0.0         # 自检用：最近一次护体滑退一共滑了
 ## 远处的目标按下「攻」（2026-11-21）：先别冲 / 瞬身，看是点按还是长按 —— 松手（点按）才冲过去连打，按满 HOLD_T 就原地蓄力，
 ## 松手时高速飞过去一记重击（_start_smash 的冲刺段，远了飞得更快）。以前一按就冲 / 炼虚起一按就缩地瞬移，长按根本蓄不起来
 var _pend_far := false
+var _dash_cine := false        # 这一次冲刺开了飞扑运镜
 const SMASH_FLY_SPD := 150.0  # 蓄力重击飞过去的最高速度（米 / 秒）：近了 78，远了往上加，路上不超过 SMASH_FLY_T 秒
 const SMASH_FLY_T := 0.32
+const FLY_CINE_MIN := 8.0      # 2026-12-07 空战飞扑运镜（_fly_cine）：飞这么远以上才给
 var _sm_fly_max := 0.3        # 这一记冲刺段最多冲多久
 var _sm_fly_far := false      # 这一记是远距离飞过去的（沿途残影更密、到位一圈气浪）
 ## 对波 / 拳劲对拼进行中（2026-11-21）：中途被别的操作打断（剑诀、开大、瞬身、转遁光、落地…）时 tick 里收干净、镜头交还
@@ -1497,6 +1501,8 @@ func _start_rush() -> void:
 	Sfx.play("dodge", -5.0, 1.15)
 	player.cam.fov_punch(7.0)
 	player.cam.kick_rush(0.9)
+	if d.length() > FLY_CINE_MIN:
+		_fly_cine(d, d.length() / RUSH_SPD, 0.7)
 
 
 ## 空间扭曲的一下脉冲（main.gd 会很快把它退掉）：k = 相对强度，实际强度还随境界涨
@@ -1540,6 +1546,18 @@ func _flash_step(ang: float, lift := 0.0) -> void:
 func _note_swap() -> void:
 	_swap_at = _clock
 	player.cam.duel_hold(CameraRig.DUEL_HOLD)
+
+
+## 2026-12-07 空战飞扑（参照 MIGHTREYA；用户：「镜头滞后，稍微倾斜侧面一点角度，然后飞过去（带点拖尾特效）」）：
+## 镜头慢半拍 + 往飞的那一侧压 + 身后一条硬边光带和白速度线。FLY_CINE_MIN 米以内的贴身突进不给（近身打斗镜头照旧稳）
+func _fly_cine(dir: Vector3, sec: float, power := 1.0) -> void:
+	player.cam.fly_follow(dir, sec, power)
+	FlyTrail.attach(player, sec, Color.WHITE.lerp(_col(), 0.75))
+
+
+func _fly_cine_end() -> void:
+	player.cam.fly_stop()
+	FlyTrail.stop(player)
 
 
 ## 瞬移落点合不合法（p 为脚底坐标）：不出界、不低于地面、身体不嵌进地形 / 建筑，
@@ -1745,6 +1763,8 @@ func _start_smash(kind: String, k: float, dash: bool) -> void:
 		Sfx.play("swing_heavy", -4.0, 0.8)
 		player.cam.fov_punch(8.0 + 6.0 * k)
 		player.cam.kick_rush(1.0)
+		if gap_d > FLY_CINE_MIN:
+			_fly_cine(d, _sm_fly_max, 1.0)
 		if _sm_fly_far:
 			# 远距离：破空一声、原地一圈气浪，人化作一道残影直扑过去
 			Vfx.dash_start(player.center(), d, _col(), 1.0 + k)
@@ -1896,6 +1916,9 @@ func _start_dash(t: Node3D, homing: bool) -> void:
 	cam.kick_rush(1.0)
 	cam.add_trauma(0.14)
 	_warp(c, 0.7)
+	_dash_cine = (Proj.aim_of(t) - c).length() > FLY_CINE_MIN
+	if _dash_cine:
+		_fly_cine(d, 0.2, 0.85)
 
 
 func _tick_dash(cdt: float) -> void:
@@ -1921,6 +1944,8 @@ func _tick_dash(cdt: float) -> void:
 		face_yaw = atan2(-mv.x, -mv.z)
 		has_face = true
 	_trail_ghosts(cdt, 0.03)
+	if _dash_cine and dl > 3.0:
+		_fly_cine(mv, 0.1, 0.85)      # 冲着就一直续
 	var cam := player.cam
 	cam.kick_rush(0.6)
 	cam.fov_punch(9.0)
@@ -1935,6 +1960,8 @@ func _tick_dash(cdt: float) -> void:
 
 ## 冲到身前：收住势头，平滑转入出手 —— 途中按过攻击就接冲刺攻击；追身追上了直接起空中连击；否则摆好架势等出手
 func _dash_arrive() -> void:
+	if _dash_cine:
+		_fly_cine_end()
 	var cam := player.cam
 	cam.fov_punch(-4.0)
 	Vfx.shockwave(player.center(), _fwd(), _col(), 0.9)
@@ -1950,6 +1977,8 @@ func _dash_arrive() -> void:
 
 ## 松开了 / 没灵力了：带着一点余速滑出去
 func _dash_stop() -> void:
+	if _dash_cine:
+		_fly_cine_end()
 	var v := drive_vel
 	_to_idle()
 	player.velocity = v.limit_length(Player.AIR_SPEED * 1.6)
@@ -3366,6 +3395,7 @@ func _tick_rush(cdt: float) -> void:
 	drive_vel = to.normalized() * minf(RUSH_SPD, dl / maxf(cdt, 1e-3))
 	_trail_ghosts(cdt, 0.04)
 	if dl < 1.0 or _t > 1.1:
+		_fly_cine_end()
 		player.cam.fov_punch(-3.0)
 		_start_attack(0)
 
@@ -3537,6 +3567,7 @@ func _tick_smash(cdt: float) -> void:
 		drive_vel = to.normalized() * minf(spd, dl / maxf(cdt, 1e-3))
 		_trail_ghosts(cdt, 0.02 if _sm_fly_far else 0.03)
 		if dl < 0.9 or _t > _sm_fly_max:
+			_fly_cine_end()
 			if _sm_fly_far:
 				Vfx.dash_end(player.center(), to.normalized(), _col(), 1.0)
 			_smash_swing()
@@ -3949,6 +3980,8 @@ func _fx_hit(t: Node3D, a: Dictionary, c: Vector3, kd: Vector3, dmg: float, brok
 	if a["limb"] == "sw":
 		swing = Basis(Vector3.UP, face_yaw) * Vector3.RIGHT
 	Vfx.impact(c, swing, col, 4 if heavy else tier, fxk)
+	# 2026-12-07 漫画星芒（PLAN 第二期）：每一下都有，重手带墨线放射；顿帧时正好停在最大
+	ComicHit.burst(c, col, heavy, (3.2 if heavy else (2.1 if tier >= 1 else 1.5)) * lerpf(1.0, fxk, 0.3))
 	if t.has_method("chip_colors"):
 		Vfx.debris(c, kd + Vector3.UP * 0.2, t.chip_colors(), int(round((16.0 if heavy else (10.0 if tier >= 1 else 6.0)) * bk)),
 				(7.5 if heavy else 5.0) * lerpf(1.0, fxk, 0.5), (1.2 if heavy else 1.0) * lerpf(1.0, fxk, 0.5))

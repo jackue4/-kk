@@ -1,0 +1,1 @@
+﻿gh-pages 9ac3f9b from b7771e3 — 2026-12-04 剑的打击感（归剑不转身、收招缩短、刀起手就飞出去对准判定帧、扫刀随顿帧定住）。整包导出自 66db758 + 工作区；工作区里同时带着别的会话没提交的 scripts/back_blur.gd + shaders/back_blur.gdshader（法诀等页面不糊的修复），一并上线了。pck 见 index.html。网页探针 --tsb-show=canghong --tsb-only=m1burst,am1 --tsb-air --touch 0 SCRIPT ERROR。

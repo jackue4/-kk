@@ -23,6 +23,10 @@ void vertex() {
 }
 
 void fragment() {
+	// 只给主镜头用：面片挂在主镜头前 1 米，别的镜头（页面自己的台子、反射子视口）看它都不是 1 米，直接不画。
+	if (abs(distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD) - 1.0) > 0.02) {
+		discard;
+	}
 	float d = texture(dep, SCREEN_UV).r;
 	if (d <= 1e-7) {
 		discard;                           // 天空（反向深度：最远 = 0）

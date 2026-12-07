@@ -195,7 +195,7 @@ func _style(n: Dictionary) -> void:
 	r.add_theme_color_override("default_color", P[1])
 	r.add_theme_color_override("font_shadow_color", P[4])
 	r.add_theme_constant_override("shadow_offset_x", 0)
-	r.add_theme_constant_override("shadow_offset_y", 5)
+	r.add_theme_constant_override("shadow_offset_y", 4)
 	r.add_theme_constant_override("shadow_outline_size", OUTLINE[tier])
 	fx.ca = P[1]
 	fx.cb = P[2]
@@ -228,6 +228,7 @@ func _set_text(n: Dictionary) -> void:
 	r.position = Vector2(-bw * 0.5, -bh * 0.5)
 	n["w"] = tw
 	n["txt"] = num
+	(n["glow"] as Glow).w = tw
 
 
 func _credit(n: Dictionary) -> void:
@@ -439,20 +440,38 @@ class HopFx extends RichTextEffect:
 
 # ---------- 字后面的软光晕（几圈半透明圆叠出来，不用着色器） ----------
 class Glow extends Node2D:
+	## 2026-12-04 用户：「好像底部有个小光影的表现，优化一下」——原来是四圈硬边半透明椭圆叠的，看得出一圈圈的灰椭圆。
+	## 改成一张平滑的径向渐变（中心最亮、边缘淡到 0，没有硬边），按字的宽度铺，整体更淡
 	var col := Color.WHITE
-	var r := 40.0
+	var r := 40.0               # 字号量级（高度按它）
+	var w := 0.0                # 字的宽度（0 = 按 r 估）
 	var a := 0.5
 	var pulse := 0.0
+	static var _tex: GradientTexture2D
+
+	static func soft_tex() -> GradientTexture2D:
+		if _tex == null:
+			var g := Gradient.new()
+			g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+			g.offsets = PackedFloat32Array([0.0, 0.35, 0.7, 1.0])
+			g.colors = PackedColorArray([Color(1, 1, 1, 1.0), Color(1, 1, 1, 0.62), Color(1, 1, 1, 0.16), Color(1, 1, 1, 0.0)])
+			var t := GradientTexture2D.new()
+			t.gradient = g
+			t.fill = GradientTexture2D.FILL_RADIAL
+			t.fill_from = Vector2(0.5, 0.5)
+			t.fill_to = Vector2(1.0, 0.5)
+			t.width = 128
+			t.height = 128
+			_tex = t
+		return _tex
 
 	func _draw() -> void:
 		if a <= 0.01:
 			return
-		var rr := r * (1.0 + 0.06 * sin(pulse * 10.0))
-		for j in 4:
-			var f := 1.0 - float(j) * 0.22
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.9, 0.75))
-			draw_circle(Vector2.ZERO, rr * f, Color(col, a * 0.16))
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var k := 1.0 + 0.04 * sin(pulse * 10.0)
+		var ww := (w if w > 0.0 else r * 3.4) * 1.3 * k
+		var hh := r * 1.75 * k
+		draw_texture_rect(soft_tex(), Rect2(Vector2(-ww * 0.5, -hh * 0.5), Vector2(ww, hh)), false, Color(col.lerp(Color.WHITE, 0.25), a * 0.42))
 
 
 # ---------- 所有小粒子：0 四角星 / 1 拖尾圆点 / 2 扩散亮环 / 3 白闪圆 ----------

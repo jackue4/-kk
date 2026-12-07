@@ -10,7 +10,7 @@ const InhStore := preload("res://scripts/inherit/inherit_store.gd")
 const IDS := preload("res://scripts/inherit/leishen_zeus/lz_ids.gd")
 const ID := "leishen_zeus"
 const TAGS := ["lz48_e", "lz48_z", "lz48_q", "lz48_r", "lz48_aw", "lz48_end",
-	"lz48_look", "lz48_pose", "lz48_m1", "lz48_miss", "lz48_chg", "lz48_3c", "lz48_net", "lz48_sk", "lz48_fin", "lz48_intro", "lz48_film", "lz48_x1", "lz48_x2", "lz48_x3"]
+	"lz48_look", "lz48_pose", "lz48_m1", "lz48_miss", "lz48_chg", "lz48_3c", "lz48_net", "lz48_sk", "lz48_fin", "lz48_intro", "lz48_film", "lz48_x1", "lz48_x2", "lz48_x3", "lz48_mash"]
 ## 分片走查：上面第 7 个起的标签，各自一个文件 scripts/inherit/leishen_zeus/wk/<标签>.gd（extends RefCounted，写 func run(w) -> void，w = 这个走查对象：
 ##   w.s（tsb_show）· w.player · w.kit · w._say(t) · w._pf(ok) · w._u_all() · w._d(i) · await w._equip(lv, aw) · await w._keep(aw)）。
 ## 文件不在 = 这一片还没写，跳过并打一行。这样几个人能各写各的走查，不用抢这个文件。

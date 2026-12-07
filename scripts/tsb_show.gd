@@ -186,6 +186,8 @@ func _run() -> void:
 		await _clash("clashw", false, 0.3)      # 对面那道只蓄了三成：不对冲，被我这道劈碎
 	if _want("m1"):
 		await _m1("m1", false)
+	if _only.has("m1burst"):
+		await _m1_burst("m1b")
 	var keys := ["e", "z", "q", "r"]
 	for i in 4:
 		if _want(keys[i]):
@@ -302,6 +304,45 @@ func _m1(tag: String, _aw: bool) -> void:
 	say("%s：打掉 %s 单位（左 / 中 / 右），连击 %d" % [tag, _dealt(), player.air.combo])
 	flush()
 	await wait(0.6)
+
+
+## 2026-12-04（--tsb-only=m1burst 才跑）：四段连招从头到尾每 0.05 秒一张，打印朝向（相对对手）和空战状态 —— 看归剑会不会转身、多久收回待机
+func _m1_burst(tag: String) -> void:
+	_reset()
+	_park(3.0)
+	await wait(0.5)
+	var chain: Array = player.air.ATK
+	var t0 := Time.get_ticks_msec()
+	var k := 0
+	var i := 0
+	var gone := -1.0
+	while i < 56:
+		var el := (Time.get_ticks_msec() - t0) * 0.001
+		# 按下一段：第一段直接按；之后等当前这段走到可以接招（战斗时钟有顿帧，不按真实时间掐）
+		if k < chain.size():
+			var ok := k == 0
+			if k > 0 and player.air.move_id == str(chain[k - 1]):
+				var cur: Dictionary = player.air._mv(str(chain[k - 1]))
+				ok = float(player.air.get("_t")) >= float(cur["chain"]) + 0.01
+			if ok:
+				player.air.press_attack()
+				say("%s %.2f 按第 %d 段 %s" % [tag, el, k + 1, str(chain[k])])
+				k += 1
+		if k == chain.size() and gone < 0.0 and player.air.state_name() == "" :
+			gone = el
+			say("%s %.2f 第四段收完、回到待机" % [tag, el])
+		var tg: Node3D = dummies[1]
+		var d: Vector3 = tg.global_position - player.global_position
+		var want_yaw := atan2(-d.x, -d.z)
+		var off := rad_to_deg(wrapf(player.visual.global_rotation.y - want_yaw, -PI, PI))
+		say("%s %.2f 状态 %s 招 %s 朝向偏 %.0f°" % [tag, el, player.air.state_name(), player.air.move_id, off])
+		if i % 2 == 0:
+			await snap("%s_%02d" % [tag, i / 2])
+		await wait(0.05)
+		i += 1
+	say("%s 打掉 %s 单位，连击 %d" % [tag, _dealt(), player.air.combo])
+	flush()
+	await wait(0.3)
 
 
 func _skill(i: int, tag: String, aw: bool) -> void:

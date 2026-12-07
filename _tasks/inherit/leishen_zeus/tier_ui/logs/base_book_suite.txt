@@ -1,0 +1,2 @@
+== base_desk_book_all_some: 1 fails / 55 lines; 0 script errors; [codex] 结论：全部通过（不通过 0 项）; 用时 70 秒
+== base_mob_book_all_some: 1 fails / 55 lines; 0 script errors; [codex] 结论：全部通过（不通过 0 项）; 用时 69 秒

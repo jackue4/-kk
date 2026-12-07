@@ -1,0 +1,9 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pairgl_1.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pairgl_2.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pairgl_3.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pairgl_4.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pairgl_5.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pairgl_6.jpg

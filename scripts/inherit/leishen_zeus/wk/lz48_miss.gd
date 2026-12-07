@@ -216,6 +216,7 @@ func run(walk: Variant) -> void:
 	await _t_ground()
 	await _t_hang()
 	await _t_free_summon()
+	await _t_free_fly()
 	await _t_summon_hit()
 	await _t_aw_return()
 	await _t_leftover()
@@ -322,10 +323,23 @@ func _t_free_summon() -> void:
 	player.air.target = null
 	player.face_now(yaw)
 	player.cam.snap(yaw, player.cam.PITCH_DEFAULT, player.cam.zoom)
+	# 2026-12-07 丢矛改成自动索敌（背后的也能锁）：这一条要的是「附近真的没人」，木桩先都退场
+	var gone: Array = []          # [节点, 退出的组]
+	for e: Node3D in Proj.targets(s.get_tree()):
+		var gs: Array = []
+		for g: String in ["enemies", "swordsmen", "air_foes", "combat_foes"]:
+			if e.is_in_group(g):
+				e.remove_from_group(g)
+				gs.append(g)
+		gone.append([e, gs])
 	await _frames(3)
 	_tap()
 	var lv := await _wait_mark("s1_leave", 1.0)
 	var ms := await _wait_mark("s1_miss", 1.5)
+	for it: Array in gone:
+		if is_instance_valid(it[0]):
+			for g: String in it[1]:
+				(it[0] as Node).add_to_group(g)
 	if lv.is_empty() or ms.is_empty():
 		_a("无目标打空", false, "矛没落定（主矛 %s）" % _stn())
 		return
@@ -356,6 +370,104 @@ func _t_free_summon() -> void:
 	_let_go()
 	await _until(func() -> bool: return not _chg_busy(), 4.0)
 	await _sleep(0.4)
+
+
+# ---------------------------------------------------------------- 三之二（2026-12-07）：没有敌人 → 矛顺着准星飞远 → 追矛飞过去（空战飞扑运镜：镜头滞后 + 侧倾 + 拖尾）
+## 用户：「第一次攻击飞出去的矛，周围没有敌人的话，矛的攻击朝向就跟随玩家准星的朝向，飞出去的距离可以远一点，好表现飞起来的镜头」
+## 第一遍量（不截图）：矛的方向和准星差多少度、飞了多远；追矛路上镜头最多落后几米、侧倾几度、有没有拖尾；到了以后多久追上。
+## 第二遍同样再来一次，路上按真实时间连拍 lz48_miss_f_0 ~ 5（看画面）。
+func _no_foes() -> Array:
+	var gone: Array = []
+	for e: Node3D in Proj.targets(s.get_tree()):
+		var gs: Array = []
+		for g: String in ["enemies", "swordsmen", "air_foes", "combat_foes"]:
+			if e.is_in_group(g):
+				e.remove_from_group(g)
+				gs.append(g)
+		gone.append([e, gs])
+	return gone
+
+
+func _foes_back(gone: Array) -> void:
+	for it: Array in gone:
+		if is_instance_valid(it[0]):
+			for g: String in it[1]:
+				(it[0] as Node).add_to_group(g)
+
+
+func _free_fly_once(shots: bool) -> Dictionary:
+	if not await _setup(8.0, 10.0):
+		return {}
+	var yaw := atan2(f0.x, f0.z) - 0.6
+	player.air.target = null
+	player.face_now(yaw)
+	player.cam.snap(yaw, 0.02, player.cam.zoom)     # 准星略高于地平线：顺着准星能飞满
+	var gone := _no_foes()
+	await _frames(3)
+	var cb: Basis = player.cam.cam.global_basis
+	var aim := -cb.z
+	_tap()
+	var lv := await _wait_mark("s1_leave", 1.0)
+	var ms := await _wait_mark("s1_miss", 2.0)
+	if lv.is_empty() or ms.is_empty():
+		_foes_back(gone)
+		return {"err": "矛没落定（主矛 %s）" % _stn()}
+	var ldir: Vector3 = _d(lv)["dir"]
+	var from: Vector3 = _d(lv)["from"]
+	var pos: Vector3 = kit.spear_pos()
+	await _sleep(0.2)
+	var n0: int = int(player.cam.get("fly_n"))
+	var i0: int = (m.marks as Array).size()
+	_tap()
+	var lag_max := 0.0
+	var roll_max := 0.0
+	var trail := false
+	var t0 := _now()
+	var k := 0
+	while _now() - t0 < 1.2 and _mi("fetch_pull", i0) < 0:
+		lag_max = maxf(lag_max, float(player.cam.get("fly_lag")))
+		roll_max = maxf(roll_max, absf(float(player.cam.get("fly_roll"))))
+		trail = trail or player.has_meta("fly_trail")
+		if shots and _mi("fetch_go", i0) >= 0 and k < 6 and _now() - t0 > 0.08 * float(k) + 0.06:
+			await s.call("snap", "lz48_miss_f_%d" % k)
+			k += 1
+		else:
+			await s.get_tree().process_frame
+	var pull := await _wait_mark("fetch_pull", 0.3, i0)
+	var t_pull := _now()
+	var catch_t := -1.0
+	while _now() - t_pull < 1.5:
+		roll_max = maxf(roll_max, absf(float(player.cam.get("fly_roll"))))
+		if float(player.cam.get("fly_lag")) < 0.5 and catch_t < 0.0:
+			catch_t = _now() - t_pull
+		if shots and k < 8 and _now() - t_pull > 0.12 * float(k - 5):
+			await s.call("snap", "lz48_miss_f_%d" % k)
+			k += 1
+		else:
+			await s.get_tree().process_frame
+		if catch_t >= 0.0 and (not shots or k >= 8):
+			break
+	_foes_back(gone)
+	return {"ang": rad_to_deg(ldir.angle_to(aim)), "dist": from.distance_to(pos), "stop": float(_d(lv)["stop"]), "tgt": bool(_d(lv)["tgt"]),
+		"fly": int(player.cam.get("fly_n")) - n0, "lag": lag_max, "roll": rad_to_deg(roll_max), "trail": trail, "pulled": not pull.is_empty(),
+		"catch": catch_t, "fdist": float(_d(_mk("fetch_start", i0)).get("dist", 0.0)) if _mi("fetch_start", i0) >= 0 else -1.0}
+
+
+func _t_free_fly() -> void:
+	var r := await _free_fly_once(false)
+	if r.is_empty():
+		return
+	if r.has("err"):
+		_a("准星远掷", false, str(r["err"]))
+		return
+	_a("准星远掷", not bool(r["tgt"]) and float(r["ang"]) < 6.0 and float(r["dist"]) >= 40.0,
+		"身边没有敌人：矛和准星方向差 %.1f°（< 6°），飞了 %.1f 米（预定 %.1f，≥ 40）" % [float(r["ang"]), float(r["dist"]), float(r["stop"])])
+	_a("追矛飞扑运镜", bool(r["pulled"]) and int(r["fly"]) == 1 and float(r["lag"]) >= 5.0 and float(r["roll"]) >= 5.0 and bool(r["trail"]) and _in(float(r["catch"]), 0.0, 1.2),
+		"追 %.1f 米：开了 %d 次飞扑镜头，取景中心最多落后 %.1f 米（≥ 5）、侧倾最大 %.1f°（≥ 5），拖尾 %s；到了 %.2f 秒后镜头追上（≤ 1.2）" % [
+		float(r["fdist"]), int(r["fly"]), float(r["lag"]), float(r["roll"]), str(r["trail"]), float(r["catch"])])
+	await _sleep(0.3)
+	await _free_fly_once(true)
+	await _sleep(0.3)
 
 
 # ---------------------------------------------------------------- 四、召矛路上的轻击 + 回手路上按键锁存

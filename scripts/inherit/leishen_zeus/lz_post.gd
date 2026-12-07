@@ -5,6 +5,7 @@ extends CanvasLayer
 ## 用法（全 static；别的脚本 const LzPost := preload("res://scripts/inherit/leishen_zeus/lz_post.gd")）：
 ##   LzPost.pulse(world_pos, strength := 1.0, opts := {})      一次重击脉冲：以这一点的屏幕位置为心的色散错位 + 径向抹开 + 一团乳白薄纱
 ##       opts: chroma 色散倍率 · blur 抹开倍率 · dur 秒（缺省 0.22）· aw 觉醒暖色 · veil 薄纱倍率（0 = 不要）· flat = true 不按距离衰减
+##             fresh = true 不吃「一秒内第几次」的递减（大招出手那一下，前面普攻刚打过也要满强度）
 ##   LzPost.dim(amount := 0.6, sec := 0.4, opts := {})          压暗 + 去色 + 暗角：fade_in 秒内升到 amount，从调用起满 sec 秒后用 fade_out 秒退掉
 ##       opts: fade_in（0.08）· fade_out（0.28）· keep_pos: Vector3 这一点附近少压（缺省 = 本机主角）· aw 暖调 · desat 去色倍率 · vig 暗角倍率
 ##   LzPost.streak(world_pos, strength := 1.0, aw := false, sec := 0.1)   变形镜头横向光斑：穿过这一点、横贯屏幕的细长暖白横线 + 淡蓝鬼影
@@ -121,7 +122,7 @@ static func pulse(world_pos: Vector3, strength := 1.0, opts := {}) -> void:
 	# 一秒内的第几次：越往后越弱（连续命中不把屏幕搞成一片糊）
 	while not _pu_log.is_empty() and _clock - _pu_log[0] > 1.0:
 		_pu_log.pop_front()
-	var scale: float = [1.0, 0.7, 0.35, 0.2][mini(_pu_log.size(), 3)]
+	var scale: float = 1.0 if bool(opts.get("fresh", false)) else [1.0, 0.7, 0.35, 0.2][mini(_pu_log.size(), 3)]
 	var k := clampf(strength, 0.0, 2.0) * scale
 	if not bool(opts.get("flat", false)):
 		k *= _att_of(world_pos)

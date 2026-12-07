@@ -12,6 +12,8 @@ const CgFx := preload("res://scripts/heroes/cg_fx.gd")
 const Wave := preload("res://scripts/heroes/cg_wave.gd")
 const UltCine := preload("res://scripts/heroes/cg_ult_cine.gd")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
+const NSlash := preload("res://scripts/narmaya_slash.gd")
+const BladeFlow := preload("res://scripts/blade_flow.gd")
 
 const CYAN := Color(0.45, 0.85, 1.0)
 const MARK_MAX := 5           # 剑痕上限
@@ -20,8 +22,8 @@ const MARK_LIFE := 6.0        # 这么久不补就散
 const MARK_DMG := 0.25        # 引爆时每道几个单位
 const MARK_FULL := 0.25       # 满痕再加
 const MARK_HEAVY := 3         # 这么多道以上：把人炸飞（算重击）
-const GJ_M1 := 0.42           # M1 第四段：短劈判定之后多久引爆（剑背到身后定住再过一拍）
-const GJ_SHOW := 0.34         # 单独的归剑收势：摆出来之后多久引爆
+const GJ_M1 := 0.26           # M1 第四段：短劈判定之后多久引爆（刀飞回身边、站定之后；2026-12-04 从 0.42 缩短，不再转身背剑）
+const GJ_SHOW := 0.22         # 单独的归剑收势：摆出来之后多久引爆
 const GJ_GAP := 0.032         # 剑痕一道一道炸亮的间隔
 const JH_R := 14.0            # 惊鸿够得着多远（另加对手体型）
 const LY_R := 9.0             # 落英：这么近才放得出来
@@ -80,7 +82,7 @@ const CS_DMG_AW := 1.6        # 觉醒：1.6 + 1.4 × 蓄力（贯穿）
 const CS_DMG_AW_K := 1.4
 const FX_CS := 50             # 蓄力的光刀 / 血刃：pos 起点，dir 方向，roll = 蓄力 0~1 的百分数 + 100 × 方向（0 平 1 上 2 下）+ 1000 × 觉醒
 ## 联机画面号
-const FX_ARC := 40            # 一道弧光：roll = 预设序号（+0.5 = 觉醒的大号）
+const FX_ARC := 40            # 一道弧光：roll = 预设序号（+0.5 = 觉醒的大号）+ 100 × 刀的品质档（2026-12-04）
 const FX_RIFT := 41           # 裂空 / 天裂：pos = 裂开的位置，roll 1 = 天裂
 const FX_MARK := 42           # 剑痕数变了：pos = 目标位置，roll = 现在几道
 const FX_DET := 43            # 归剑引爆：pos = 目标位置
@@ -96,6 +98,7 @@ const FX_HIT := 49            # 剑砍中人的斩线 + 针芒：pos 命中点�
 const META_RMARK := "cg_rmarks"
 
 var _views: Dictionary = {}              # 我打出来的剑痕：目标节点 id → MarkView
+var _pre_struck := false     # 这一招起手时刀已经先飞出去了（命中时不再飞一次）
 var _gj_on := false
 var _gj_t := 0.0
 var _gj_queue := -1.0                    # 听风反斩之后隔这么久自动接归剑（< 0 = 没有）
@@ -225,6 +228,9 @@ func guijian(delay: float) -> void:
 	_gj_on = true
 	_gj_t = delay
 	Sfx.play("sheath", -1.0, 1.0)
+	var sw := player.melee.sword
+	if sw != null and sw.has_method("recall"):
+		sw.call("recall", delay)      # 悬浮的刀飞回身边，正好在引爆那一下落定
 
 
 func _any_marks() -> bool:
@@ -239,7 +245,7 @@ func _detonate() -> void:
 	var c := player.center()
 	# 归剑入定的那一声脆响（有没有剑痕都响）
 	Sfx.play("perfect", -7.0, 1.5)
-	Vfx.glint(player.melee.rig.tip_pos(), Color.WHITE.lerp(_col(), 0.3), 0.9)
+	Vfx.glint(_blade_tip(), Color.WHITE.lerp(_col(), 0.3), 0.9)
 	var total := 0
 	for id: Variant in _views.keys():
 		var v: Variant = _views[id]
@@ -379,7 +385,7 @@ func _cs_proj(t: Node3D) -> void:
 	cs_fx(from, d, swing, k, aw, col)
 	cs_wave(from, d, swing, k, aw, col, player, _cs_hit.bind(k, kind, aw, d))
 	HeroFx.send(player, FX_CS, from, d, roundf(k * 99.0) + 100.0 * float(["fwd", "up", "down"].find(kind)) + (1000.0 if aw else 0.0))
-	Vfx.glint(player.melee.rig.tip_pos(), Color.WHITE, 1.2)
+	Vfx.glint(_blade_tip(), Color.WHITE, 1.2)
 	air._warp(c + d * 2.5, 1.2 + 1.0 * k)
 	var cam := player.cam
 	cam.fov_punch(7.0 + 6.0 * k)
@@ -565,7 +571,7 @@ func _e_proj(move_id: String, t: Node3D) -> void:
 	stat["waves"] = int(stat["waves"]) + 1
 	# 出手：身前一道挥剑的弧、剑尖一闪、空间一扭
 	CgFx.slash(c + d * 0.2, d, swing, 3.5 if aw else 3.0, 160, col, aw, 0.24)
-	Vfx.glint(player.melee.rig.tip_pos(), Color.WHITE, 0.9)
+	Vfx.glint(_blade_tip(), Color.WHITE, 0.9)
 	air._warp(c + d * 2.0, 1.0 if last else 0.6)
 	var cam := player.cam
 	cam.fov_punch(6.0 if last else 3.0)
@@ -708,6 +714,8 @@ func on_awake_end() -> void:
 func _blade_tint(on: bool) -> void:
 	if player == null or player.melee == null or player.melee.sword == null or not player.melee.sword.has_meta("blade_mat"):
 		return
+	if player.melee.sword.has_method("set_awake"):
+		player.melee.sword.call("set_awake", on)
 	var bm := player.melee.sword.get_meta("blade_mat") as StandardMaterial3D
 	if bm == null:
 		return
@@ -734,10 +742,15 @@ func on_move_fx(tag: String, phase: String, id: String, _data: Dictionary) -> vo
 	var cam := player.cam
 	var a: Dictionary = air._atk
 	if phase == "start":
+		# 2026-12-04 带弧光的招式：起手就让刀飞出去，扫到一半正好是判定那一刻（以前判定时才飞，刀比伤害数字晚到）
+		_pre_struck = false
+		if a.has("arc") and int(a["arc"]) >= 0:
+			blade_strike(player.melee.sword, _strike_point(fwd), fwd, int(a["arc"]), float(a.get("hit", 0.1)))
+			_pre_struck = true
 		match tag:
 			"jh":
 				_jh_from = c
-				Vfx.glint(player.melee.rig.hand_pos(), Color.WHITE.lerp(col, 0.3), 0.8)
+				Vfx.glint(_blade_tip(0.2), Color.WHITE.lerp(col, 0.3), 0.8)
 				if id == "cg_jh":
 					Sfx.play("blade_draw", -4.0, 1.1)
 			"ly":
@@ -754,7 +767,7 @@ func on_move_fx(tag: String, phase: String, id: String, _data: Dictionary) -> vo
 				Sfx.play("ascend", -4.0, 1.1)
 				_ult_cine()
 			"awk":
-				Vfx.glint(player.melee.rig.tip_pos(), Color.WHITE, 1.2)
+				Vfx.glint(_blade_tip(), Color.WHITE, 1.2)
 				Sfx.play("skill_sword", -5.0, 1.1)
 		return
 	if phase != "hit":
@@ -803,8 +816,41 @@ func on_move_fx(tag: String, phase: String, id: String, _data: Dictionary) -> vo
 
 func _arc(c: Vector3, fwd: Vector3, idx: int) -> void:
 	var big := _awake()
-	arc_preset(c, fwd, idx, big, _col())
-	HeroFx.send(player, FX_ARC, c, fwd, float(idx) + (0.5 if big else 0.0))
+	var tier := BladeFlow.tier_of(player.realm_idx)
+	# 2026-12-04 刀悬在身边、出手时飞出去砍：c 还在自己身上的话，改砍到对手身上（够不着就砍到身前）
+	var p := c
+	if c.distance_to(player.center()) < 0.6:
+		p = _strike_point(fwd)
+	arc_preset(p, fwd, idx, big, _col(), tier)
+	if not _pre_struck:
+		blade_strike(player.melee.sword, p, fwd, idx)      # 起手时没先飞出去（不是普通招式）：现在补
+	_pre_struck = false
+	HeroFx.send(player, FX_ARC, p, fwd, float(idx) + (0.5 if big else 0.0) + 100.0 * tier)
+
+
+## 悬浮的刀飞到 p 扫一刀（刀不是悬浮的就什么也不做）。lead = 离命中还有多久：刀扫到一半正好是命中那一刻
+static func blade_strike(sword: Node3D, p: Vector3, fwd: Vector3, idx: int, lead := 0.0) -> void:
+	if sword == null or not is_instance_valid(sword) or not sword.has_method("strike"):
+		return
+	var a: Array = ARCS[clampi(idx, 0, ARCS.size() - 1)]
+	sword.call("strike", p, fwd, swing_of(idx, fwd), float(a[3]), lead)
+
+
+## 刀身上一点（悬浮的刀就在悬浮的那把上，否则手上）：f 0 = 握把，1 = 刀尖
+func _blade_tip(f := 1.0) -> Vector3:
+	var sw := player.melee.sword
+	if sw != null and sw.has_method("is_floating") and bool(sw.call("is_floating")):
+		return sw.call("float_point", f)
+	return player.melee.rig.blade_point(f)
+
+
+## 这一招要砍哪里：对手在 8 米内就砍对手身上，否则砍身前
+func _strike_point(fwd: Vector3) -> Vector3:
+	var me := player.center()
+	var t: Node3D = player.air.target
+	if t != null and Proj.alive(t) and Proj.aim_of(t).distance_to(me) < 8.0:
+		return Proj.aim_of(t)
+	return me + fwd.normalized() * 1.8
 
 
 ## 落英收尾：闪到对手靠镜头的这一侧（归剑转身之后正好面朝镜头、背对对手）
@@ -1155,7 +1201,9 @@ static func swing_of(idx: int, fwd: Vector3) -> Vector3:
 
 
 ## big = 觉醒（赤霄）：赤红的、大三成，并且往前送出一道短刀光（剑气延伸）
-static func arc_preset(center: Vector3, fwd: Vector3, idx: int, big: bool, col: Color) -> void:
+## 2026-12-04 斩击的弧光换成「娜露梅」刀光（scripts/narmaya_slash.gd）：平时蓝紫那套（4100 第一段 / 4110 斜切 / 4120 二连击），
+## 觉醒绯红那套（4130 / 4140 / 4150）；颜色按刀的品质档（BladeFlow.slash_tint）。tier < 0 = 老的卡通新月（没有刀光素材时也退回它）
+static func arc_preset(center: Vector3, fwd: Vector3, idx: int, big: bool, col: Color, tier := -1) -> void:
 	if idx < 0 or idx >= ARCS.size():
 		return
 	var a: Array = ARCS[idx]
@@ -1163,7 +1211,15 @@ static func arc_preset(center: Vector3, fwd: Vector3, idx: int, big: bool, col: 
 	var swing := swing_of(idx, f)
 	var r := float(a[2]) * (1.3 if big else 1.0)
 	var span := int(a[3])
-	CgFx.slash(center + f * 0.2, f, swing, r, span, col, big, 0.24 if span < 200 else 0.3)
+	var ns: Node3D = null
+	if tier >= 0 and HeroFx.ok():
+		var k := 2 if span >= 200 else (idx % 2)
+		var tc: Array = BladeFlow.slash_tint(tier, big)
+		ns = NSlash.place(Vfx.root, center + f * 0.2, f, swing, r * 0.62, NSlash.IDS[k + (3 if big else 0)], tc[0], float(tc[1]), 1.25)
+		if ns != null:
+			ns.set("alpha_k", 0.8)
+	if ns == null:
+		CgFx.slash(center + f * 0.2, f, swing, r, span, col, big, 0.24 if span < 200 else 0.3)
 	if big and span < 200:
 		CgFx.fly_arc(center + f * 0.9, f, swing, r * 0.8, 130, col, true, 3.4, 0.24)
 
@@ -1211,7 +1267,21 @@ static func _node_near(pos: Vector3, r: float) -> Node3D:
 static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, col: Color) -> void:
 	match kind:
 		FX_ARC:
-			arc_preset(pos, dir, int(floorf(roll)), roll - floorf(roll) > 0.25, col)
+			var tier := int(floorf(roll / 100.0))
+			var rr := roll - 100.0 * tier
+			arc_preset(pos, dir, int(floorf(rr)), rr - floorf(rr) > 0.25, col, tier)
+			# 出手的那个人（离砍的地方最近、刀悬着的那个木偶）的刀飞过去
+			if HeroFx.ok():
+				var who: Node3D = null
+				var bd := 10.0
+				for n: Node in Vfx.root.get_tree().get_nodes_in_group("remote_players"):
+					var sw: Variant = n.get("_sword")
+					if n is Node3D and sw is Node3D and is_instance_valid(sw) and (sw as Node3D).has_method("strike"):
+						var dd := (n as Node3D).global_position.distance_to(pos)
+						if dd < bd:
+							bd = dd
+							who = sw
+				blade_strike(who, pos, dir, int(floorf(rr)))
 		FX_RIFT:
 			rift_fx(pos, roll > 0.5, col)
 		FX_MARK:

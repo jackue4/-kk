@@ -233,6 +233,7 @@ func _run_a() -> void:
 	var t_judge := -1.0
 	var t0 := _ms()
 	var shot := 0
+	var thr_snap := false
 	while _active() and _ms() - t0 < 8.0:
 		var ph := _ph()
 		if ph == PH_CTRL:
@@ -243,6 +244,9 @@ func _run_a() -> void:
 		if ph == PH_LOCK and t_lock < 0.0:
 			t_lock = _ms()
 			await s.call("snap", "lz48_fin_a3")
+		if ph == PH_LOCK and t_lock >= 0.0 and not thr_snap and float(_pr().get("t", 0.0)) >= 0.27:
+			thr_snap = true
+			await s.call("snap", "lz48_fin_a3_throw")      # 2026-12-07：离手后的强后处理 + 镜头前冲 + 雷龙扑下去
 		if ph >= PH_POST and t_judge < 0.0:
 			t_judge = _ms()
 			l_spear = _lost(d1)

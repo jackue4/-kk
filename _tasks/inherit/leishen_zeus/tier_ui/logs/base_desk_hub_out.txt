@@ -1,0 +1,23 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[inhui] 开机完成（0 秒），画面 (1600.0, 900.0)，渲染 forward_plus
+[inhui] 不通过 主城右上角六颗：启灵在最左、然后传承，英雄 / 备战 / 坊市 / 境界还在原位｜启灵 (1098.0, 10.0) 传承 (1198.0, 10.0) 英雄 (1398.0, 10.0) 备战 (1298.0, 10.0)
+[inhui] 通过 有见面礼 → 传承圆钮有红点（有新得的）、启灵圆钮有红点（材料够抽）
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_hub_t6_1.jpg (1600, 900)
+[inhui] 通过 点「启灵」开出单独的启灵页
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_hub_t6_2.jpg (1600, 900)
+[inhui] 通过 单开的启灵页：没有顶栏 / 页签、星界搭好了
+[inhui] 通过 启灵页关掉后回主城：暂停解除、3D 恢复
+[inhui] 通过 点「传承」开出传承页
+[inhui] 通过 开着时树暂停、主视口 3D 关了
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_hub_t6_3.jpg (1600, 900)
+[inhui] 通过 「传承」开出来是养成页，页签只有 养成 / 炼化｜grow
+[inhui] 通过 关掉后暂停解除、3D 恢复
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_hub_t6_4.jpg (1600, 900)
+[inhui] 通过 主城右上最左多一颗「图鉴」｜(998.0, 10.0)
+[inhui] 通过 点「图鉴」开出单独的图鉴
+[inhui] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/inh_ui_hub_t6_5.jpg (1600, 900)
+[inhui] 通过 单开的图鉴：没有页签 / 材料牌，书亮相了
+[inhui] 通过 图鉴返回 = 回主城：暂停解除、3D 恢复
+[inhui] 结论：有问题（不通过 1 项）

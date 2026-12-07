@@ -41,6 +41,8 @@ func _steps() -> void:
 	check("点开：页开着、单人局暂停、局内 HUD 收起", page != null and get_tree().paused and not bool(hud.get("visible")),
 			"页 %s 暂停 %s HUD 可见 %s" % [str(page != null), str(get_tree().paused), str(hud.get("visible"))])
 	await _shot("2_page")
+	await wait(7.0)
+	await _shot("2b_loaded")      # 载入页揭开后的整页（12-04 查「法诀界面变糊」：场景外虚化不许糊到页面自己的台子）
 	# 把头一个诀位换成玄冰锥（见面礼里有一枚、诀链里已经排着一枚 → 拦住），再换成穿云
 	page.call("_take", 0)
 	page.call("_take", 2)

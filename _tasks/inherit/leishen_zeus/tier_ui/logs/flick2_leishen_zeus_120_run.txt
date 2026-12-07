@@ -1,0 +1,7 @@
+显卡正被别的测试占着（15:03:59 pid=59212 new_mob_decompall），排队等……
+排到显卡了（等了 140 秒）
+exit 0 window was visible at some point: False
+用时 5 秒
+---- flick2_leishen_zeus_120：out 4 行 / err 0 行
+[lab] flick frames -> C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/flick2_leishen_zeus_120
+---- SCRIPT ERROR 0 条 · 引擎 ERROR 0 条 · FAIL 0 条

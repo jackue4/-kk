@@ -1,0 +1,27 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[inhui] 种子：拥有 6 枚，化龙 Lv13 觉醒 2/4，本命 hualong，碎片 [37, 9, 30, 12, 50]
+[inhui] 通过 养成页开出来、是化龙
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_1.jpg (1600, 720)
+[inhui] 通过 养成页按钮右边写「神阶碎片 有/要」（50/50）、图标是神阶碎片｜50/50
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_2.jpg (1600, 720)
+[inhui] 通过 碎片合成一份 → 觉醒 +1、神阶碎片少 50｜觉醒 2 → 3，神阶碎片 50 → 0
+[inhui] 通过 顶栏五阶碎片各一个数、数对得上｜37 / 9 / 30 / 12 / 0
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_3.jpg (1600, 720)
+[inhui] 通过 天阶碎片不够（要 40）：按钮照样能点，点了不扣、提示碎片哪里掉｜天阶碎片不足（12/40）
+大世界打怪掉落（精英 / Boss 掉得多）· 高阶碎片稀有，越往后的地区越常见
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_4.jpg (1600, 720)
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_5.jpg (1600, 720)
+[inhui] 通过 合成没得的玄阶 → 得到
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_6.jpg (1600, 720)
+[inhui] 通过 ← 键换一枚｜baigu_liekongzhao → jiuxiao_yinlei
+[inhui] 通过 养成页：名字旁「灵丹 ×1」｜×1
+[inhui] 通过 本命 ×0：小牌 ×0 发灰、卡不压暗、没有「去启灵」｜小牌 ×0，按钮 false
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_7.jpg (1600, 720)
+[inhui] 通过 放弃本命后 ×0：卡略暗、「去启灵」出来｜true
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_8.jpg (1600, 720)
+[inhui] 通过 点「去启灵」→ 启灵页
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_grow_f2m_9.jpg (1600, 720)
+[inhui] 通过 关掉后暂停解除
+[inhui] 结论：全部通过（不通过 0 项）

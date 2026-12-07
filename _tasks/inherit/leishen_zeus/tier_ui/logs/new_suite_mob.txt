@@ -1,0 +1,20 @@
+== new mob hub: 1 fails / 12 pass; 47 script errors; [inhui] 结论：有问题（不通过 1 项）; 用时 39 秒
+== new mob codex: 0 fails / 17 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 24 秒
+== new mob grow: 0 fails / 12 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 15 秒
+== new mob cards: 0 fails / 0 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 5 秒
+== new mob forge: 0 fails / 3 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 6 秒
+== new mob synth: 0 fails / 6 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 15 秒
+== new mob synthaw: 0 fails / 4 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== new mob fuse: 0 fails / 10 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 33 秒
+== new mob decomp: 0 fails / 7 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 10 秒
+== new mob decompall: 0 fails / 9 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 10 秒
+== new mob draw1: 0 fails / 22 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 34 秒
+== new mob draw10: 0 fails / 25 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 37 秒
+== new mob keep: 0 fails / 10 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 27 秒
+== new mob fuseapex: 0 fails / 8 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 20 秒
+== new mob decompapex: 0 fails / 8 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 11 秒
+== new mob synthapex: 0 fails / 5 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== new mob apexcards: 0 fails / 2 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 6 秒
+== new mob apexgrow: 0 fails / 7 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 9 秒
+== new mob apexcodex: 0 fails / 3 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 8 秒
+ALLDONE

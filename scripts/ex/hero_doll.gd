@@ -193,14 +193,14 @@ func _build(id: String) -> void:
 	_blade = bool(def.get("blade_always", false))
 	var weapon: Node3D
 	if _blade:
-		weapon = MeshLib.make_sword(def.get("sword_glow", col) as Color)
+		weapon = preload("res://scripts/blade_flow.gd").make(def.get("sword_glow", col) as Color, Profile.realm())
 		var bmat := weapon.get_meta("blade_mat") as StandardMaterial3D
 		if bmat != null:
 			bmat.albedo_color = def.get("sword_col", Color(0.86, 0.9, 0.95)) as Color
 			bmat.emission_energy_multiplier = 0.9
 	else:
 		weapon = Node3D.new()
-	_rig = Rig.new(_hero, weapon, 1.0, -0.375, 0.72)
+	_rig = Rig.new(_hero, weapon, 1.0, -0.375, preload("res://scripts/blade_flow.gd").tip_of(weapon))
 	var pm: Variant = def.get("pose_map", {})
 	if pm is Dictionary:
 		_rig.remap = pm

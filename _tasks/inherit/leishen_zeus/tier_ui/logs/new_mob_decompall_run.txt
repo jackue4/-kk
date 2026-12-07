@@ -1,0 +1,6 @@
+显卡正被别的测试占着（15:03:36 pid=15120 cmp2_base_gl），排队等……
+排到显卡了（等了 22 秒）
+exit 0 window was visible at some point: False
+用时 10 秒
+---- new_mob_decompall：out 71 行 / err 0 行
+---- SCRIPT ERROR 0 条 · 引擎 ERROR 0 条 · FAIL 0 条

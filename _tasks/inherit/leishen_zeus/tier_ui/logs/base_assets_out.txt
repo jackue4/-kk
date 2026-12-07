@@ -1,0 +1,32 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ok  shougu.png                                   192x192 mip=true fmt=5
+ok  lingjing.png                                 192x192 mip=true fmt=5
+ok  guhun.png                                    192x192 mip=true fmt=5
+ok  shard.png                                    192x192 mip=true fmt=5
+ok  shard_0.png                                  192x192 mip=true fmt=5
+ok  shard_1.png                                  192x192 mip=true fmt=5
+ok  shard_2.png                                  192x192 mip=true fmt=5
+ok  shard_3.png                                  192x192 mip=true fmt=5
+ok  shard_4.png                                  192x192 mip=true fmt=5
+ok  card_back.png                                512x768 mip=true fmt=5
+ok  card_back_mono.png                           512x768 mip=true fmt=5
+ok  reel_icons.png                               512x384 mip=true fmt=5
+ok  rays.png                                     512x512 mip=false fmt=5
+ok  glow.png                                     256x256 mip=false fmt=5
+ok  sparkle.png                                  128x128 mip=false fmt=5
+BAD meta_icon_inherit.png                        256x256 mip=true fmt=5
+icons: 48 loaded, 48 with mipmaps
+ok  reel_tick        0.07s AudioStreamOggVorbis loop=false
+ok  reel_slow        0.12s AudioStreamOggVorbis loop=false
+ok  reveal_0         0.66s AudioStreamOggVorbis loop=false
+ok  reveal_1         1.29s AudioStreamOggVorbis loop=false
+ok  reveal_2         1.47s AudioStreamOggVorbis loop=false
+ok  reveal_3         2.14s AudioStreamOggVorbis loop=false
+ok  reveal_4         3.56s AudioStreamOggVorbis loop=false
+ok  reveal_build     1.49s AudioStreamOggVorbis loop=false
+ok  awaken           1.48s AudioStreamOggVorbis loop=false
+ok  fuse             2.77s AudioStreamOggVorbis loop=false
+ok  card_flip        0.30s AudioStreamOggVorbis loop=false
+ok  button           0.30s AudioStreamOggVorbis loop=false
+INHERIT_ASSETS FAIL 1

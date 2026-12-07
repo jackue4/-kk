@@ -1,0 +1,14 @@
+== new desk hub: 1 fails / 12 pass; 0 script errors; [inhui] 结论：有问题（不通过 1 项）; 用时 23 秒
+== new desk codex: 0 fails / 17 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 23 秒
+== new desk grow: 0 fails / 12 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== new desk cards: 0 fails / 0 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 4 秒
+== new desk forge: 0 fails / 3 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 6 秒
+== new desk synth: 0 fails / 6 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== new desk synthaw: 0 fails / 4 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== new desk fuse: 0 fails / 10 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 33 秒
+== new desk decomp: 0 fails / 7 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 10 秒
+== new desk decompall: 0 fails / 9 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 11 秒
+== new desk draw1: 0 fails / 22 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 36 秒
+== new desk draw10: 0 fails / 25 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 40 秒
+== new desk keep: 0 fails / 10 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 27 秒
+ALLDONE

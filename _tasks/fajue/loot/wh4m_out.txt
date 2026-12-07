@@ -1,0 +1,17 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[warm] hall：预热 12409 ms（着色器文件 10 个）｜音效 266 · 着色器 807 · 藏着的部件 336 · 特效 254 · 文字 324 · 怪和掉落 0 · 英雄招式 8286 · 环视 600
+[warm] raid：预热 12076 ms（着色器文件 15 个）｜音效 199 · 着色器 8453 · 藏着的部件 333 · 特效 262 · 文字 107 · 怪和掉落 410 · 英雄招式 600 · 环视 279
+[meadow] 载入 0.76s（黑场起 14150ms），方块世界：地块 61  累计生成 61  最长帧 147.9 ms
+[xiu] 进图（境界 3） PASS · mulan 用时 14854 ms 出生 (0.0, 26.0, 0.0) 境界 元婴 管理器 res://scripts/raid_manager.gd
+[xiu] 有风火轮、用的是自写材质 PASS · 
+[xiu] 待机上下浮动 PASS · 上下 0.22 米
+[shot] fj_wheel_1_idle
+[shot] fj_wheel_2_run
+[xiu] 跑动时落在后面、不超过拴绳 PASS · 最多落后 1.39 米（拴绳 1.8）
+[shot] fj_wheel_3_stop
+[xiu] 停下后回到位 PASS · 0.30 秒
+[xiu] 瞬移直接贴回去 PASS · 差 0.05 米
+[shot] fj_wheel_4_cast
+[xiu] 总计 失败 0 项（通过 6 项，用时 23 秒）

@@ -1,0 +1,16 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[fj] 境界 4，基数 38，诀位 7，灵力池 112
+[fj] PASS 法术编码 → 解码一致（八条诀谱）
+[fj] PASS 远端回放不结算伤害
+[fj] PASS 回放的节点都收干净了（18 → 20）
+[shot] fj_net_00 … 7 张
+[fj] PASS 灵力装不下的单元被摘掉（上限 112，那一发要 219）：剩 1 个单元、标出 6 个诀位
+[fj] PASS 后面的飞剑照常放得出来（放 2 发，木桩 1.60 单位）
+[fj] PASS 整条诀链都装不下 = 当作没有可放的
+[fj] PASS 朝身后放三道：手（和手里的兵器）没被带走（挪了 0.00 米）
+[fj] PASS 手臂缩放没被动过 (1.0, 1.0, 1.0)
+[fj] PASS 遁光时诀盘收起、放不出来（状态 1，遁光 true，10 帧收完，显示 0.05）
+[shot] fj_body_dun … 1 张
+[fj] 完：0 条有问题

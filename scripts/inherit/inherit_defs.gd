@@ -130,6 +130,25 @@ const FUSE_N := 5                                # 老名字：最少的那档�
 const SHARD_UNI_TO_FAN := 20.0 / 30.0
 const SHARD_V2_RATE := [1.0, 25.0 / 30.0, 30.0 / 50.0, 40.0 / 80.0, 50.0 / 100.0, 1.0]
 
+# ---------- 网页版默认（2026-12-07 用户：「网页端部署也要常驻雷神，满级，永久时间」）----------
+## 网页版正式页面（没带任何启动参数）开机等于带了 --inherit-grant=雷神:满级:满觉醒:99 份 + --inherit-forever，上古传承各品阶都开放；
+## 带了参数的网页探针页 / 桌面版都不受影响（别的会话的网页自检照旧）。
+const WEB_DEFAULT_ID := "leishen_zeus"
+
+
+static func web_default() -> bool:
+	return OS.has_feature("web") and OS.get_cmdline_user_args().is_empty()
+
+
+## main.gd 交给 inherit_store.apply_cmdline 的参数：网页默认时补上雷神那两条
+static func cmd_args() -> PackedStringArray:
+	var a := OS.get_cmdline_user_args()
+	if web_default():
+		a.append("--inherit-grant=%s:%d:4:99" % [WEB_DEFAULT_ID, MAX_LV])
+		a.append("--inherit-forever")
+	return a
+
+
 # ---------- 熟练度 ----------
 const MAX_LV := 30
 const UNLOCK := [1, 3, 6, 10]      # E / Z / Q / R 解锁等级（各传承 def 的 "unlock" 可覆盖）。fix 轮：原 1 / 5 / 10 / 15，第一次化龙只有一招太单薄

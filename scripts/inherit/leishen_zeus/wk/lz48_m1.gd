@@ -476,7 +476,8 @@ func _t_full() -> void:
 	var want_rush := clampf(float(sd["dist"]) / IDS.S2_SPEED, IDS.S2_MIN, IDS.S2_MAX)
 	var moved := float(_d(ar)["moved"])
 	var gap := float(_d(ar)["gap"])
-	_a("S2蓄冲", not bool(sd["short"]) and _in(chg_t, IDS.S2_CHARGE - 0.04, IDS.S2_CHARGE + 0.06) and _in(rush_t, want_rush - 0.03, want_rush + 0.06)
+	_a("S2蓄冲", not bool(sd["short"]) and _in(chg_t, IDS.S2_CHARGE - 0.04, IDS.S2_CHARGE + 0.06 + IDS.S1_HIT_STOP)      # 12-07：S1 命中顿帧会落在蓄的那段里（真实时间多出来）
+		 and _in(rush_t, want_rush - 0.03, want_rush + 0.06)
 		and absf(moved - (float(sd["dist"]) - IDS.S2_STOP_DIST)) < 0.6 and _in(gap, IDS.S2_STOP_DIST - 0.3, IDS.S2_STOP_DIST + 0.3),
 		"起手距离 %.1f 米（完整版）：蓄 %.3f 秒（应 %.2f），冲 %.3f 秒（应 %.3f），位移 %.2f 米（应 ≈ %.2f），到位时离他 %.2f 米（应 %.1f）" % [
 		float(sd["dist"]), chg_t, IDS.S2_CHARGE, rush_t, want_rush, moved, float(sd["dist"]) - IDS.S2_STOP_DIST, gap, IDS.S2_STOP_DIST])

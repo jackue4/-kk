@@ -369,6 +369,7 @@ func _set_rich(d: Dictionary, s: String) -> void:
 	var h := float(fs) * 1.6
 	r.size = Vector2(w, h)
 	r.position = Vector2(-w * 0.5, -h * 0.5)
+	(d["glow"] as XpPop.Glow).w = w - float(d["osz"]) * 2.0 - 40.0
 
 
 func _set_inh_txt(v: float) -> void:

@@ -42,7 +42,7 @@ const DEF := {
 		"cg3": {"name": "转", "seq": "cg3", "hit": 0.13, "chain": 0.27, "cancel": 0.22, "end": 0.52, "next": "cg4",
 			"dmg": 0.55, "kb": 2.0, "stun": 0.62, "gd": 1.5, "stop": 0.07, "limb": "sw", "tier": 0, "trauma": 0.24, "push": 0.05, "swords": 0, "pstun": 0.5,
 			"reach": 0.5, "arc": 2, "fx": "c3"},
-		"cg4": {"name": "归剑", "seq": "cg4", "hit": 0.1, "chain": 99.0, "cancel": 0.6, "end": 0.9, "next": "",
+		"cg4": {"name": "归剑", "seq": "cg4", "hit": 0.1, "chain": 99.0, "cancel": 0.36, "end": 0.58, "next": "",
 			"dmg": 0.55, "kb": 2.0, "stun": 0.8, "gd": 1.5, "stop": 0.06, "limb": "sw", "tier": 0, "trauma": 0.24, "push": 0.05, "swords": 0,
 			"reach": 0.6, "pstun": 0.6, "arc": 3, "fx": "c4"},
 		# ---- 觉醒 M1「赤霄」：另一套四式（掠 → 落 → 旋 → 纵劈归剑），剑气延伸（多够 1.2 米），每一斩往前送一道短刀光 ----
@@ -55,7 +55,7 @@ const DEF := {
 		"ca3": {"name": "赤霄·旋", "seq": "cg3", "hit": 0.13, "chain": 0.27, "cancel": 0.22, "end": 0.52, "next": "ca4",
 			"dmg": 0.55, "kb": 2.0, "stun": 0.62, "gd": 1.5, "stop": 0.07, "limb": "sw", "tier": 0, "trauma": 0.25, "push": 0.05, "swords": 0, "pstun": 0.5,
 			"reach": 1.7, "arc": 2, "fx": "c3"},
-		"ca4": {"name": "赤霄·归剑", "seq": "ca4", "hit": 0.1, "chain": 99.0, "cancel": 0.6, "end": 0.9, "next": "",
+		"ca4": {"name": "赤霄·归剑", "seq": "ca4", "hit": 0.1, "chain": 99.0, "cancel": 0.36, "end": 0.58, "next": "",
 			"dmg": 0.55, "kb": 2.0, "stun": 0.8, "gd": 1.5, "stop": 0.06, "limb": "sw", "tier": 0, "trauma": 0.25, "push": 0.05, "swords": 0,
 			"reach": 1.7, "pstun": 0.6, "arc": 9, "fx": "c4"},
 		# ---- 方向派生（第二斩起）：前 = 挑空 · 后 = 下劈 · 左右 = 绕身斩 ----
@@ -141,7 +141,7 @@ const DEF := {
 			"dmg": 0.8, "kb": 2.0, "stun": 0.95, "gd": 0.0, "stop": 0.12, "limb": "sw", "tier": 1, "trauma": 0.4, "push": 0.08, "swords": 0,
 			"heavy": false, "brk": true, "pstun": 0.8, "reach": 0.8, "marks": 2, "arc": 1, "fx": "ctr"},
 		# 归剑（单独的收势：听风 / 剑域 / 落英之后）：只摆姿势，剑痕在定住之后炸
-		"cg_gj": {"name": "归剑", "seq": "cg_gj", "hit": 0.06, "chain": 99.0, "cancel": 0.5, "end": 0.8, "next": "",
+		"cg_gj": {"name": "归剑", "seq": "cg_gj", "hit": 0.06, "chain": 99.0, "cancel": 0.32, "end": 0.5, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "sw", "tier": 0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"show": true, "root": true, "fx": "gj"},
 		# ---- Q 裂空：隔空一挑；0.42 秒后对手那个位置凭空裂开三道斩痕（判定和画面在技能脚本）。觉醒 = 天裂 ----
@@ -167,7 +167,7 @@ const DEF := {
 		"cg_ly5": {"name": "落英", "seq": "cg_f1", "hit": 0.06, "chain": 0.14, "cancel": 0.5, "end": 0.3, "next": "cg_ly6",
 			"dmg": 0.1, "kb": 0.5, "stun": 0.7, "gd": 0.6, "stop": 0.03, "limb": "sw", "tier": 0, "trauma": 0.14, "push": 0.02, "swords": 0,
 			"auto": true, "reach": 0.8, "pstun": 0.6, "arc": 1, "fx": "ly"},
-		"cg_ly6": {"name": "落英·归剑", "seq": "cg_gj", "hit": 0.06, "chain": 99.0, "cancel": 0.5, "end": 0.8, "next": "",
+		"cg_ly6": {"name": "落英·归剑", "seq": "cg_gj", "hit": 0.06, "chain": 99.0, "cancel": 0.32, "end": 0.5, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "sw", "tier": 0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"show": true, "root": true, "fx": "lyg"},
 		# ---- 觉醒 R 一线天（终结）：藏锋 0.5 秒（霸体）→ 横抹一剑（放出一道飞 70 米的大刀光，扫到的留痕）→ 归剑定住，一线齐断。判定和画面在技能脚本 ----

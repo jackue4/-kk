@@ -181,11 +181,13 @@ func _apply_hero(id: String) -> void:
 		_dr_bits = 0      # 换了皮：半龙外形下一包重新挂
 	if bool(d.get("blade_always", false)):
 		if _sword == null:
-			_sword = MeshLib.make_sword(d.get("sword_glow", Color(0.45, 0.85, 1.0)) as Color)
+			_sword = preload("res://scripts/blade_flow.gd").make(d.get("sword_glow", Color(0.45, 0.85, 1.0)) as Color, realm_idx)      # 2026-12-04 剑 = 时空裂隙刀 + 流光
 			var bm := _sword.get_meta("blade_mat") as StandardMaterial3D
 			bm.albedo_color = d.get("sword_col", Color(0.86, 0.9, 0.95)) as Color
 			bm.emission_energy_multiplier = 0.9
-			rig.set_weapon(_sword, 1.0, -0.375, 0.72)      # 和 player_melee.gd 的剑一个握法
+			rig.set_weapon(_sword, 1.0, -0.375, preload("res://scripts/blade_flow.gd").tip_of(_sword))      # 和 player_melee.gd 的剑一个握法
+			if _sword.has_method("set_float"):
+				_sword.call("set_float", self)      # 刀悬在身边
 	elif _sword != null:
 		rig.set_weapon(Node3D.new(), 1.0, 0.0, 0.5)
 		_sword = null
@@ -374,6 +376,8 @@ func push_state(pos: Vector3, yaw: float, state: int, realm: int, hp_v: float, p
 		realm_idx = realm
 		qi = Realm.line_color(Realm.LIST[clampi(realm, 0, Realm.count() - 1)])
 		hero.set_look(realm)
+		if _sword != null and _sword.has_method("set_tier"):
+			_sword.call("set_tier", preload("res://scripts/blade_flow.gd").tier_of(realm))
 		_refresh()
 	if not _got:
 		_got = true

@@ -128,7 +128,7 @@ func _ready() -> void:
 			or _hitfx_demo or _air_demo or _realm_demo or _trailer or _boss_test or _meadow_demo or _net_role() != ""))
 	_setup_input()
 	# 2026-11-26 上古传承的自检开关：--inherit-max（化龙满级满觉醒并装配）/ --inherit-grant=<id>[:lv[:aw]] / --inherit-mats=<n>（scripts/inherit/inherit_store.gd）
-	var inh_cmd := str(preload("res://scripts/inherit/inherit_store.gd").apply_cmdline(args))
+	var inh_cmd := str(preload("res://scripts/inherit/inherit_store.gd").apply_cmdline(preload("res://scripts/inherit/inherit_defs.gd").cmd_args()))      # 网页版正式页面默认送雷神（inherit_defs.web_default）
 	if inh_cmd != "":
 		print("[inherit] 自检开关：", inh_cmd)
 	Sfx.root = self

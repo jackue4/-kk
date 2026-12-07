@@ -1,0 +1,41 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[inhui] 种子：拥有 6 枚，化龙 Lv13 觉醒 2/4，本命 hualong，碎片 [37, 9, 30, 12, 50, 0]
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_1.jpg (1600, 900)
+[inhui] 通过 图鉴页开出来、正中是化龙｜hualong
+[inhui] 通过 树暂停了
+[inhui] 通过 份数：卡角 ×0、右栏小牌 ×0；本命 ×0 也不压暗、卡角「命」、按钮「本命」｜卡 0，小牌 ×0，按钮 本命
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_2.jpg (1600, 900)
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_3.jpg (1600, 900)
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_4.jpg (1600, 900)
+[inhui] 通过 拖动换卡｜jingang_fozhang
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_5.jpg (1600, 900)
+[inhui] 通过 → 键换下一张｜6 → 7
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_6.jpg (1600, 900)
+[inhui] 通过 筛选 元素｜leishen_zeus
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_7.jpg (1600, 900)
+[inhui] 通过 点右侧卡滑过去｜0 → 1
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_8.jpg (1600, 900)
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_9.jpg (1600, 900)
+[inhui] 通过 放弃本命后按钮写「吃下」｜吃下
+[inhui] 通过 ×0 点「吃下」→ 提示没灵丹、没绑｜没有这枚传承的灵丹 · 启灵或碎片合成可得
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_10.jpg (1600, 900)
+[inhui] 通过 点「吃下」→ 化龙是本命、花了一份（×0）、按钮「本命」
+[inhui] 通过 别的传承点「吃下」→ 先确认替换、没扣｜将替换当前本命「化龙」
+吃下「离火葫芦」花一份灵丹（剩 ×0）
+要换回「化龙」得再花它一份灵丹
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_11.jpg (1600, 900)
+[inhui] 通过 确认 → 本命换成离火葫芦、花一份
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_12.jpg (1600, 900)
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_13.jpg (1600, 900)
+[inhui] 通过 没得的神阶：右下是「去启灵」、左下是「合成 有/要」｜去启灵 / 合成 50/50
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_14.jpg (1600, 900)
+[inhui] 通过 本命 ×0：卡不压暗、卡角 ×0、小牌发灰、熟练照常、技能行底下写「本命传承」｜卡 0，desc「本命传承 · 化龙不限次数，只看冷却」
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_15.jpg (1600, 900)
+[inhui] 通过 不是本命的 ×0：卡略暗、写「没有灵丹」｜没有灵丹 · 启灵或碎片合成得一份才能吃下
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_16.jpg (1600, 900)
+[inhui] 通过 养成按钮开养成页
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_codex_t6_17.jpg (1600, 900)
+[inhui] 通过 关掉后暂停解除
+[inhui] 结论：全部通过（不通过 0 项）

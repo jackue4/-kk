@@ -153,6 +153,51 @@ var _mix_k := 0.0             # 按住期间取景中心往两人正中挪（0~1
 var swaps := 0                # 自检用：累计判到的换位次数
 var legacy_duel := false      # 自检对比用：true = 改之前的锁定镜头（每帧直接转向对手、瞬移硬跳）
 var _eye := Vector3.ZERO       # 上一帧跟随机位的位置（不含演出镜头的混合）
+## 2026-12-07 空战飞扑运镜（参照 MIGHTREYA 实机录像 19-08-43 的 3.4~4.5 秒，拆帧 _tasks/air_cine/ref/fly_*.jpg；
+## 用户：「玩家飞到天上对敌的时候，镜头滞后，稍微倾斜侧面一点角度，然后飞过去（带点拖尾特效）」）。
+## fly_follow(dir, sec)：人化作一道光飞过去的这一段 ——
+##   · 取景中心慢半拍：按 FLY_LAG_RATE 指数跟，顺着视线方向最多落后 FLY_LAG_MAX 米（人在画面里往远处飞小）；
+##     垂直视线的那一截只许落后 FLY_LAG_SIDE 米（人不出画）
+##   · 地平线往飞的那一侧歪 FLY_ROLL，机位往反侧让 FLY_SIDE 米（落后越多让得越多，FLY_SIDE_K）、压低 FLY_DROP 米略仰拍，视野放宽 FLY_FOV
+##   · 到了以后按 FLY_CATCH 追上去，侧倾 / 让位 FLY_OUT 秒缓缓回正
+## 都是连续运动，不切镜头；可以续（冲刺每帧调 = 一直在飞）。几秒内再飞照同一侧歪，不左一下右一下。
+## 对照开关：fly_legacy（命令行 --fly-cam-off）
+const FLY_LAG_RATE := 2.4
+const FLY_CATCH := 6.5
+const FLY_LAG_MAX := 13.0
+const FLY_LAG_SIDE := 2.5
+const FLY_ROLL := 0.17         # 约 10°
+const FLY_SIDE := 1.3
+const FLY_SIDE_K := 0.28       # 落后越多机位往侧面让得越多（落后 13 米 → 再让 3.6 米）：飞的方向和视线错开一个角，光带斜着拉过画面，不是正对镜头的一个点
+const FLY_DROP := 0.45
+const FLY_LOOK_UP := 0.05      # 只歪视角的仰（弧度）
+const FLY_FOV := 6.0
+const FLY_IN := 0.12
+const FLY_OUT := 0.55
+const FLY_KEEP_SIDE := 3.0     # 这么多秒内再飞：照上次那一侧歪
+static var fly_legacy := false
+## 2026-12-07 空战取景（MIGHTREYA 录像：低机位 + 广角 + 两个人都框进来；_tasks/air_cine/PLAN.md 第一期）。近身斗法锁定时（_duel_k）：
+## 视野 +AIR_FOV、机位压低 AIR_DROP 米并略仰 AIR_LOOK_UP（上半屏留给天空，显得场面大）、机位往右让 AIR_SIDE 米（主角落在画面左下、对手偏右），
+## 跟随距离随两人相距伸缩（每米 AIR_SEP_K，最多 AIR_SEP_MAX）。只动构图和距离，换位按住 / 平稳回正那套稳定规则一点不动。
+## 对照开关：air_frame_legacy（命令行 --air-frame-off）
+const AIR_FOV := 10.0
+const AIR_DROP := 0.55
+const AIR_LOOK_UP := 0.06
+const AIR_SIDE := 0.9
+const AIR_SEP_K := 0.03
+const AIR_SEP_MAX := 0.35
+static var air_frame_legacy := false
+var _air_sep := 0.0
+var fly_n := 0                 # 自检：飞了几次
+var fly_lag := 0.0             # 自检：取景中心现在落后多少米
+var fly_roll := 0.0            # 自检：现在的侧倾（弧度）
+var _fly_left := 0.0
+var _fly_u := 0.0
+var _fly_pow := 1.0
+var _fly_s := 1.0              # 往哪一侧歪（+1 / -1）
+var _fly_at := -10.0
+var _fly_piv := Vector3.INF
+var _fly_since := 0.0          # 落地（飞完）以后过了多久
 ## 遁光的希区柯克变焦（元婴起，Player 每帧给 vertigo_on，三段冲刺每段起步时调 vertigo_pulse）：
 ## 视野猛地放宽的同时镜头往前推——按 距离 × tan(视野 / 2) 不变来配，光剑在画面里的大小不变，身后的山河却被一下子"拉走"，纵深被拉长。
 ##   · 脉冲：VZ_RISE 秒冲到顶，再缓缓回落（回落时是反过来的变焦：视野收、镜头退）
@@ -218,6 +263,10 @@ func _ready() -> void:
 	_noise.frequency = 1.0
 	if OS.get_cmdline_user_args().has("--touch-raw"):
 		touch_raw = true
+	if OS.get_cmdline_user_args().has("--fly-cam-off"):
+		fly_legacy = true
+	if OS.get_cmdline_user_args().has("--air-frame-off"):
+		air_frame_legacy = true
 	if capture_mouse:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -329,6 +378,9 @@ func snap(new_yaw: float, new_pitch: float, new_zoom: float) -> void:
 	_yaw_v = 0.0
 	_swing = 0.0
 	_hold = 0.0
+	_fly_piv = Vector3.INF
+	_fly_left = 0.0
+	_fly_u = 0.0
 
 
 func add_trauma(v: float) -> void:
@@ -352,6 +404,28 @@ func warp_follow(offset: Vector3) -> void:
 func duel_hold(sec: float) -> void:
 	_hold = maxf(_hold, sec)
 	_calm = 0.0
+
+
+## 空战飞扑（见 FLY_LAG_RATE 那段说明）：dir = 飞的方向（世界），sec = 还要飞多久，power 0~1 侧倾 / 让位的力度
+func fly_follow(dir: Vector3, sec: float, power := 1.0) -> void:
+	if fly_legacy or sec <= 0.0:
+		return
+	if _fly_left <= 0.0:
+		fly_n += 1
+		var now := Time.get_ticks_msec() * 0.001
+		var r := dir.normalized().dot(look_basis().x) if dir.length_squared() > 1e-6 else 0.0
+		if absf(r) > 0.3 and now - _fly_at > FLY_KEEP_SIDE:
+			_fly_s = signf(r)
+		_fly_at = now
+		_fly_pow = clampf(power, 0.0, 1.0)
+	else:
+		_fly_pow = maxf(_fly_pow, clampf(power, 0.0, 1.0))
+	_fly_left = maxf(_fly_left, sec)
+
+
+## 飞到了（比预计早）：取景中心开始追上去、侧倾回正
+func fly_stop() -> void:
+	_fly_left = 0.0
 
 
 ## 遁光变焦的一下脉冲：v 0~1（见 vertigo_on 的说明）
@@ -547,6 +621,30 @@ func _process(dt: float) -> void:
 		pivot = _rq_piv
 	else:
 		_rq_piv = pivot
+	# 2026-12-07 空战飞扑：取景中心慢半拍（见 FLY_LAG_RATE 那段说明）
+	var fly_on := _fly_left > 0.0
+	if fly_on:
+		_fly_left -= dt
+		_fly_since = 0.0
+	else:
+		_fly_since += dt
+	_fly_u = move_toward(_fly_u, 1.0 if fly_on else 0.0, dt / (FLY_IN if fly_on else FLY_OUT))
+	var fe := _fly_u * _fly_u * (3.0 - 2.0 * _fly_u) * _fly_pow
+	fly_lag = 0.0
+	if fly_on or _fly_piv != Vector3.INF:
+		if _fly_piv == Vector3.INF or _fly_piv.distance_to(pivot) > 45.0:
+			_fly_piv = pivot
+		var frate := FLY_LAG_RATE if fly_on else lerpf(FLY_LAG_RATE, FLY_CATCH, clampf(_fly_since / 0.3, 0.0, 1.0))
+		_fly_piv = _fly_piv.lerp(pivot, 1.0 - exp(-frate * dt))
+		var lag := _fly_piv - pivot
+		var fw := -look_basis().z
+		var along := clampf(lag.dot(fw), -FLY_LAG_MAX, 1.0)
+		var across := (lag - fw * lag.dot(fw)).limit_length(FLY_LAG_SIDE)
+		_fly_piv = pivot + fw * along + across
+		fly_lag = (_fly_piv - pivot).length()
+		pivot = _fly_piv
+		if not fly_on and fly_lag < 0.03:
+			_fly_piv = Vector3.INF
 	pivot += _warp_off
 	_warp_since = false
 	if locked and duel and legacy_duel:
@@ -580,23 +678,33 @@ func _process(dt: float) -> void:
 	var rq_pitch := float(req["pitch"])
 	if absf(rq_pitch) > 0.0005:
 		b = b * Basis(Vector3.RIGHT, rq_pitch)      # 2026-12-02 凡阶 3C：只歪视角（− = 往下看，机位绕到上方），yaw / pitch 本身不动
+	# 空战取景（见 AIR_FOV 那段说明）
+	var ak := 0.0 if (air_frame_legacy or legacy_duel) else _duel_k * _duel_k * (3.0 - 2.0 * _duel_k)
+	if ak > 0.001 and locked:
+		var sep := _aim_of(lock).distance_to(target.center())
+		_air_sep = lerpf(_air_sep, clampf(sep * AIR_SEP_K, 0.0, AIR_SEP_MAX), 1.0 - exp(-2.0 * dt))
+	else:
+		_air_sep = lerpf(_air_sep, 0.0, 1.0 - exp(-2.0 * dt))
+	if fe > 0.0005 or ak > 0.001:
+		b = b * Basis(Vector3.RIGHT, FLY_LOOK_UP * fe + AIR_LOOK_UP * ak)      # 空战飞扑 / 空战取景：略仰
 	# 遁光变焦：在算好的视野上再放宽 vdeg 度，镜头距离按 tan(视野 / 2) 的比例收回来（主体大小不变）
-	var fov_now := clampf(_fov + _punch + BOOST_FOV * be * minf(_boost_dir.length(), 1.0) + float(req["fov"]), 30.0, 122.0)
+	var fov_now := clampf(_fov + _punch + BOOST_FOV * be * minf(_boost_dir.length(), 1.0) + float(req["fov"]) + FLY_FOV * fe + AIR_FOV * ak, 30.0, 122.0)
 	var vdist := 1.0
 	var vdeg := clampf(_vz + _vk, 0.0, 1.2) * (14.0 + 24.0 * _fx)
 	if vdeg > 0.05 and fov_now < VZ_FOV_MAX:
 		var f1 := minf(fov_now + vdeg, VZ_FOV_MAX)
 		vdist = tan(deg_to_rad(fov_now) * 0.5) / tan(deg_to_rad(f1) * 0.5)
 		fov_now = f1
-	var pos := pivot + b * Vector3(1.25 * _shoulder - be * BOOST_LAG_S * _boost_dir.x + float(req["side"]), 0.3 + 0.25 * _shoulder,
-			_dist * (1.0 - _push) * (1.0 + 0.12 * _air_k) * (1.0 + pull) * vdist * rq_dist)
+	var pos := pivot + b * Vector3(1.25 * _shoulder - be * BOOST_LAG_S * _boost_dir.x + float(req["side"]) - (FLY_SIDE * fe + FLY_SIDE_K * fly_lag) * _fly_s + AIR_SIDE * ak, 0.3 + 0.25 * _shoulder - FLY_DROP * fe - AIR_DROP * ak,
+			_dist * (1.0 - _push) * (1.0 + 0.12 * _air_k) * (1.0 + pull) * vdist * rq_dist * (1.0 + _air_sep))
 	pos = _occlude(pivot, pos, dt)
 	pos.y = maxf(pos.y, 0.25)
 	if floor_fn.is_valid():
 		pos.y = maxf(pos.y, float(floor_fn.call(pos.x, pos.z)) + FLOOR_GAP)
 	global_transform = Transform3D(b, pos)
 	_eye = pos
-	cam.rotation = Vector3(sx, sy, sz + float(req["roll"]))      # roll：2026-12-02 凡阶 3C（滑翔压坡 / 冲浪压弯 / 旋风轻摆）
+	fly_roll = FLY_ROLL * _fly_s * fe
+	cam.rotation = Vector3(sx, sy, sz + float(req["roll"]) - fly_roll)      # roll：2026-12-02 凡阶 3C（滑翔压坡 / 冲浪压弯 / 旋风轻摆）；空战飞扑往飞的那一侧压
 	cam.fov = fov_now
 	blur_strength = maxf(blur_strength, 0.22 * be * minf(_boost_dir.length(), 1.0))
 	rush_view = rush_k * lerpf(1.0, DUEL_RUSH, _duel_k)

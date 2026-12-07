@@ -1,0 +1,11 @@
+exit 0 window was visible at some point: False
+用时 6 秒
+---- cmp_new：out 10 行 / err 0 行
+[lab] saved c2d_0
+[lab] saved c2d_1
+[lab] saved c2d_2
+[lab] saved c3d_0
+[lab] saved c3d_1
+[lab] saved c3d_2
+[lab] saved c3d_3
+---- SCRIPT ERROR 0 条 · 引擎 ERROR 0 条 · FAIL 0 条

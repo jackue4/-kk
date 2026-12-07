@@ -1,0 +1,21 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[codex] 种子（some）：拥有 6 枚，本命 hualong
+[codex] 通过 开页后翻到雷神宙斯所在的对开（帝卷）｜9
+[codex] 通过 一共 10 个对开、六卷的起点｜10 [1, 3, 5, 7, 8, 9]
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_1.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_2.jpg (1600, 720)
+[codex] 通过 第六条书签（帝）在画面里｜[P: (209.6532, 706.2225), S: (151.1152, 134.6805)]
+[codex] 通过 点「帝」书签 → 翻到帝卷｜9
+[codex] 通过 没得到的帝阶：按钮写「去融合」｜去融合
+[codex] 把玩（没得到）：按钮「去融合」｜
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_3.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_4.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_5.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_6.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_7.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_8.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_9.jpg (1600, 720)
+[codex] saved D:/GodotProjects/修仙游戏/_shots/preview/codex3d_apex_t6m_10.jpg (1600, 720)
+[codex] 结论：全部通过（不通过 0 项）

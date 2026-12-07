@@ -71,6 +71,15 @@ func _ready() -> void:
 		add_child(_mi)
 		_mi.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * R_IDLE * 2.0), Vector3.ZERO)
 		_mat = _mi.get_meta("mat")
+	# 2026-12-07 用户：「场景里面一直有一个巨大的法诀用的武器在中心区域一闪一闪的」——
+	# 诀盘多半是在别人的 _process 里新建的（斗法场的修士回放诀盘状态、fj_peers 每 3 秒收一次），本帧轮不到自己的 _process，
+	# 模型按原始大小（直径约 80 米）摆在 Vfx.root 原点（场地正中）画了一帧。先藏起来、贴到主人身边，第一次 _process 再按状态显示。
+	if _wheel != null:
+		_wheel.visible = false
+	elif _mi != null:
+		_mi.visible = false
+	if who != null and is_instance_valid(who) and center_fn.is_valid():
+		global_position = center_fn.call()
 	# 倍率：心法把伤害滚起来时，盘子下面冒一个「×1.36」
 	_lab = Label3D.new()
 	_lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED

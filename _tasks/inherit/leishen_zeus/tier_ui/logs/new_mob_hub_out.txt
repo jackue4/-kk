@@ -1,0 +1,24 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[warm] hall：预热 11749 ms（着色器文件 4 个）｜音效 268 · 着色器 145 · 藏着的部件 234 · 特效 208 · 文字 312 · 怪和掉落 0 · 英雄招式 8897 · 环视 251
+[inhui] 开机完成（15 秒），画面 (2000.0, 900.0)，渲染 gl_compatibility
+[inhui] 不通过 主城右上角六颗：启灵在最左、然后传承，英雄 / 备战 / 坊市 / 境界还在原位｜启灵 (1498.0, 10.0) 传承 (1598.0, 10.0) 英雄 (1798.0, 10.0) 备战 (1698.0, 10.0)
+[inhui] 通过 有见面礼 → 传承圆钮有红点（有新得的）、启灵圆钮有红点（材料够抽）
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_hub_t6m_1.jpg (1600, 720)
+[inhui] 通过 点「启灵」开出单独的启灵页
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_hub_t6m_2.jpg (1600, 720)
+[inhui] 通过 单开的启灵页：没有顶栏 / 页签、星界搭好了
+[inhui] 通过 启灵页关掉后回主城：暂停解除、3D 恢复
+[inhui] 通过 点「传承」开出传承页
+[inhui] 通过 开着时树暂停、主视口 3D 关了
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_hub_t6m_3.jpg (1600, 720)
+[inhui] 通过 「传承」开出来是养成页，页签只有 养成 / 炼化｜grow
+[inhui] 通过 关掉后暂停解除、3D 恢复
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_hub_t6m_4.jpg (1600, 720)
+[inhui] 通过 主城右上最左多一颗「图鉴」｜(1398.0, 10.0)
+[inhui] 通过 点「图鉴」开出单独的图鉴
+[inhui] saved D:/GodotProjects/修仙游戏/_shots/preview/inh_ui_hub_t6m_5.jpg (1600, 720)
+[inhui] 通过 单开的图鉴：没有页签 / 材料牌，书亮相了
+[inhui] 通过 图鉴返回 = 回主城：暂停解除、3D 恢复
+[inhui] 结论：有问题（不通过 1 项）

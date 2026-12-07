@@ -16,6 +16,7 @@ extends RefCounted
 
 const Profile := preload("res://scripts/raid_profile.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
+const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")      # 只用 web_default（它不 preload 任何脚本，不成环）
 
 ## 开放表（按 lv 排）。字段：
 ##   id | lv | kind：skill 英雄技能 / weapon 兵器（2026-12-03）/ move 操作 / system 主城入口或玩法 / place 去处 / info 只在演出里说一句
@@ -123,7 +124,13 @@ static func lv_of(id: String) -> int:
 
 
 static func has(id: String) -> bool:
+	if TIER_ID.has(id) and _web_inherit():
+		return true      # 网页版正式页面默认送雷神：上古传承各品阶都开放（inherit_defs.web_default）
 	return lv() >= lv_of(id)
+
+
+static func _web_inherit() -> bool:
+	return InhDefs.web_default()
 
 
 ## 「炼气三层」「筑基一层」（大乘以后只写「大乘」）

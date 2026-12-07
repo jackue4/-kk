@@ -1,0 +1,6 @@
+显卡正被别的测试占着（14:58:51 pid=40104 lz2_node_a），排队等……
+排到显卡了（等了 4 秒）
+exit 0 window was visible at some point: False
+用时 16 秒
+---- new_mob_synthaw：out 89 行 / err 0 行
+---- SCRIPT ERROR 0 条 · 引擎 ERROR 0 条 · FAIL 0 条

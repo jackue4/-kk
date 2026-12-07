@@ -1,0 +1,9 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[fj] 境界 4，基数 38，诀位 7，灵力池 112
+[fj] PASS ice          诀链 ice｜单元 1｜放 2 哑 0｜灵力 19.5（一轮 12.4）｜木桩 0.00 / 1.30 / 0.00 单位
+[shot] fj_ice_00 … 11 张
+[fj] PASS tri          诀链 tri+sword｜单元 1｜放 2 哑 0｜灵力 17.5（一轮 11.9）｜木桩 0.80 / 0.80 / 0.80 单位
+[shot] fj_tri_00 … 14 张
+[fj] 完：0 条有问题

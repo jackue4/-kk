@@ -246,12 +246,12 @@ const SPEAR_HOVER_OFF := Vector3(0.0, 1.5, 0.45)   # 外形脚本不管背后那
 const SPEAR_AWAY_MAX := 5.0        # 离手多久自动飞回（真实秒）
 const SPEAR_REAL_MAX := 3.5        # 插在真人身上最多多久
 const PENDING_MAX := 0.35          # 真人确认窗口
-const SPEAR_FAR := 25.0            # 插地的矛离人超过这么远 = 自动飞回；追矛最远也是它
+const SPEAR_FAR := 70.0            # 插地的矛离人超过这么远 = 自动飞回；追矛最远也是它
 const SPEAR_FLY_MAX := 1.5         # FLYING 这么久没人更新 = 当作丢了、飞回（兜底）
 const SPEAR_HANG_H := 2.5          # 停下来的地方离地 ≤ 这么高 = 插地，否则钉在小裂隙上悬着
 const SPEAR_MISS_ADD := 6.0        # 打空：停在 min(SPEAR_MISS_MAX, 目标距离 + 这么多) 米处
 const SPEAR_MISS_MAX := 30.0
-const SPEAR_MISS_FREE := 14.0      # 没有目标时停在多远
+const SPEAR_MISS_FREE := 55.0      # 没有目标时：顺着准星飞这么远（2026-12-07 用户：「周围没有敌人的话，矛的攻击朝向就跟随玩家准星的朝向，飞出去的距离可以远一点，好表现飞起来的镜头」；14 → 55，中途碰到墙 / 地面就插在那）
 const RET_MIN := 0.12              # 回手飞行最短 / 最长（秒）
 const RET_MAX := 0.45
 const RET_AUTO_MAX := 0.35
@@ -368,6 +368,11 @@ const S1_CANCEL := 0.40
 const S1_SPEED := 70.0
 const S1_RANGE := 30.0
 const S1_R := 0.7
+const S1_AUTO_CONE := 60.0        # 2026-12-07 自动索敌：准星这么宽的锥里（度）先挑；锥里没人再按「近 + 靠前」挑 S1_RANGE 内最合适的
+const S1_AUTO_BACK_K := 1.5        # 挑人的评分 = 距离 × (1 + 偏离镜头前方的角度 / π × 这个)：正后方的敌人按 2.5 倍距离算
+const S1_HOME_R := 1.6             # 追踪矛追上目标：离他身体中心这么近就算中（判定半径 S1_R 之外的补判）
+const S1_HIT_STOP := 0.06          # 矛钉进敌人：顿帧（秒）
+const S1_HIT_FOV := 3.0            # 矛钉进敌人：镜头一推
 const S1_U := 0.35
 const S1_PARA := 0.7               # 麻痹全额：真人（过账本）
 const S1_PARA_PVE := 0.9
@@ -379,9 +384,9 @@ const S1_TRAUMA := 0.25
 const S1_AW_RETURN := 0.5          # 觉醒：打空后这么久矛自己弧线飞回
 # ---- 追矛 lz48_fetch
 const FETCH_SINK := 0.06
-const FETCH_SPEED := 90.0          # 冲 clamp(距离 / 90, FETCH_MIN, FETCH_MAX) 秒
+const FETCH_SPEED := 110.0         # 冲 clamp(距离 / 110, FETCH_MIN, FETCH_MAX) 秒（12-07 矛飞得远了：追矛最长 0.5 秒，55 米约 0.5 秒，镜头有时间滞后再追上）
 const FETCH_MIN := 0.08
-const FETCH_MAX := 0.26
+const FETCH_MAX := 0.5
 const FETCH_STOP := 0.03
 const FETCH_TRAUMA := 0.1
 # ---- 召矛（长按，真实 HOLD_T 秒）
@@ -462,13 +467,20 @@ const WHIFF_PEN := 0.35            # _hit_one 回 -1：air._whiff = true、_whif
 
 const CHG_HIT := 1.5               # lz48_chg 的 hit（松手 = kit 把 air._t 拨到这）
 const CHG_END := 1.9
-const CHG_TIERS := [0.35, 0.80, 1.30]      # 三档（真实秒，从进入蓄力算）；三档到点自动放
+const CHG_TIERS := [0.35, 0.80, 1.30]      # 三档（真实秒，从进入蓄力算）；三档蓄满不自动放，撑着等松手（12-07 用户）
 const CHG_ARMOR_AT := 0.80         # 霸体从二档才开始
 const CHG_LEN := [3.0, 3.75, 4.5]  # 横在身前的矛多长
 const CHG_TILT_DEG := 20.0         # 矛尖朝右上
 const CHG_SETTLE := 0.05           # 松手到出膛的定势：打怪
 const CHG_SETTLE_REAL := 0.20      # 附近有真人
-const CHG_FOV := 10.0
+const CHG_FOV := 10.0               # （老值，留着给别处）出膛视野按档 CHG_FOV_T
+# 2026-12-07 出膛镜头后处理（照用户录屏：视野猛地拉宽一下 + 屏幕四周径向抹开 + RGB 色散 + 过曝薄纱 + 横贯光斑 + 右上 / 左下彩虹漏光，约 0.4 秒退完）
+const CHG_FOV_T := [12.0, 17.0, 24.0]     # 出膛那一下视野放宽几度（按档；镜头自己 ~0.1 秒半衰回来）
+const CHG_PULSE := [1.2, 1.6, 2.0]        # 脉冲强度（lz_post.pulse，按档）
+const CHG_PULSE_DUR := [0.36, 0.44, 0.52]
+const CHG_RUSH_T := [0.22, 0.30, 0.38]    # 脉冲之后续一段持续的径向抹开（秒，按档，线性退）
+const CHG_STREAK := [1.0, 1.35, 1.7]      # 横贯光斑强度
+const CHG_PRISM := [0.55, 0.75, 0.95]     # 角落彩虹漏光强度
 const CHG_TRAUMA := 0.3            # × 档位
 const CHG_RECOIL := 0.5            # 人后坐多少米
 const CHG_SPEED := 140.0
@@ -476,16 +488,29 @@ const CHG_SPEED_REAL := 90.0
 const CHG_R := [0.9, 1.1, 1.4]
 const CHG_R_REAL := [0.7, 0.9, 1.2]
 const CHG_CONE_REAL_DEG := [12.0, 8.0, 5.0]
-const CHG_RANGE := 45.0
+const CHG_RANGE := 90.0            # 12-07 用户：「蓄力的飞矛，距离也要远一点，越远越好」45 → 90
 const CHG_DIVE_AFTER := 10.0       # 贯穿第一个目标后这么远折向地面
 const CHG_BLAST := [2.2, 3.0, 4.2]
-const CHG_LAND_STOP := 0.12
+const CHG_LAND_STOP := 0.12        # （老值）落地顿帧按档 CHG_LAND_STOP_T
+# 2026-12-07 落地加强（用户：「破坏力度跟冲击力都不够帅，这可是帝阶」）：坑 / 顿帧 / 震屏 / 后处理按档，全套画面在 lz_charge.land_fx
+const CHG_CRATER := [3.0, 4.2, 6.0]        # 落点炸坑半径（只管地形；伤害范围还是 CHG_BLAST）
+const CHG_CRATER_POW := [1.4, 1.75, 2.2]
+const CHG_LAND_STOP_T := [0.10, 0.14, 0.20]
+const CHG_LAND_TRAUMA := [0.3, 0.45, 0.65]
+const CHG_LAND_SLAM := [0.5, 0.75, 1.05]   # camera_rig.slam：压近 + 视野收窄 + 下沉
+const CHG_LAND_PULSE := [1.0, 1.4, 1.85]
 const CHG_TRENCH_H := 4.0          # 最后一段离地不到这么高：沿它 trench
 const CHG_U := [0.9, 1.5, 1.8]
 const CHG_KB := [4.0, 12.0, 14.0]
 const CHG_T1_PSTUN := 0.3
 const CHG_BURST_U := 0.4           # 三档落点爆
 const CHG_BURST_DELAY := 0.15
+# 2026-12-07 用户：觉醒时蓄力「长矛飞出去后一化三」—— 主矛照旧，飞出 CHG_TWIN_AT 米处分出两根，各自找主目标以外最近的敌人（没有就左右张开斜插地面）
+const CHG_TWIN_AT := 7.0
+const CHG_TWIN_CONE := 50.0          # 找副目标：离主矛方向这么多度以内
+const CHG_TWIN_SPREAD := 16.0        # 没副目标：左右各张开这么多度
+const CHG_TWIN_LEN_K := 0.8          # 分出来的矛长 = 主矛 × 这么多
+const CHG_TWIN_R_K := 0.8            # 判定半径 = 主矛 × 这么多
 const CHG_RECOVER := [0.4, 0.4, 0.6]
 const CHG_STEP := 1.5              # 飞行每帧切成 ≤ 这么长的小段做判定 / 墙检
 # ---- 裂隙
@@ -662,6 +687,9 @@ const HIT := {
 	"chg2": {"u": 1.5, "heavy": true, "ranged": true, "kb": 12.0},
 	"chg3": {"u": 1.8, "heavy": true, "ranged": true, "kb": 14.0, "brk": true},
 	"chg_burst": {"u": 0.4, "heavy": false, "kb": 4.0},
+	"chg_twin1": {"u": 0.45, "heavy": false, "ranged": true, "kb": 4.0, "pstun": 0.2},     # 觉醒蓄力「一化三」两侧分出去的矛
+	"chg_twin2": {"u": 0.75, "heavy": true, "ranged": true, "kb": 8.0},
+	"chg_twin3": {"u": 0.9, "heavy": true, "ranged": true, "kb": 10.0},
 	"tear": {"u": 0.4, "heavy": false, "kb": 11.0, "pstun": 0.25},
 	"recall": {"u": 0.4, "heavy": false, "ranged": true, "kb": 1.0},
 	"volley": {"u": 0.25, "heavy": false, "ranged": true, "kb": 0.0},
@@ -792,6 +820,12 @@ const FIN_ZAP_UP := 6.0
 const FIN_ZAP_SPREAD := 0.8        # 没人可劈时小雷落在圈的这个比例以内
 const FIN_WIRE_GAP := 0.4          # 节点向圈拉的电丝多久续一次（纯画面）
 const FIN_BLAST_POW := 2.2
+# 2026-12-07 用户：瞄准时身边盘雷龙（lz_dragon_orbit）、圈里不间断劈雷、掷出那一下强后处理 + 视野 + 速度冲击
+const FIN_RAIN_GAP := [0.09, 0.04]  # 圈里落雷雨的间隔：瞄准开始 → 第 3 档（手机档 ×2）；纯画面
+const FIN_THROW_PULSE := 2.0
+const FIN_THROW_FOV := 28.0         # 离手那一下视野放宽几度（镜头自己 ~0.1 秒半衰）
+const FIN_THROW_DOLLY := 7.0        # 镜头往圈里冲多少米（0.14 秒冲到、裁决后退回）
+const FIN_THROW_RUSH := 0.4         # 离手后四周径向抹开续多久（真实秒）
 const FIN_SAT_R := [3.4, 6.8]      # 卫星落雷离圈心多远（≥ FIN_SAT_MIN）
 const FIN_SAT_BLAST := 2.6
 const FIN_SAT_POW := 1.2

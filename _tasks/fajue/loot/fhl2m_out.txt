@@ -1,0 +1,8 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[warm] hall：预热 11841 ms（着色器文件 3 个）｜音效 289 · 着色器 71 · 藏着的部件 263 · 特效 234 · 文字 332 · 怪和掉落 0 · 英雄招式 8961 · 环视 259
+[fj] 境界 4，基数 38，诀位 7，灵力池 112
+[fj] PASS ice          诀链 ice｜单元 1｜放 2 哑 0｜灵力 17.1（一轮 12.4）｜木桩 0.00 / 2.60 / 0.00 单位
+[shot] fj_ice_00 … 14 张
+[fj] 完：0 条有问题

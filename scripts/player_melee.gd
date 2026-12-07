@@ -18,6 +18,7 @@ const CS := preload("res://scripts/combat_stats.gd")      # 战斗数值中枢�
 const Sfx := preload("res://scripts/sfx.gd")
 const Poses := preload("res://scripts/combat_poses.gd")
 const Arc := preload("res://scripts/slash_arc.gd")
+const BladeFlow := preload("res://scripts/blade_flow.gd")
 
 enum M { SHEATHED, READY, ATTACK, GUARD, DEFLECT, BLOCKED, RECOIL, HURT, BROKEN, EXECUTE, DOWN }
 
@@ -136,8 +137,8 @@ var _carry_until := -10.0
 
 
 func _ready() -> void:
-	sword = MeshLib.make_sword(Realm.line_color(player.realm))
-	rig = Rig.new(player.hero, sword, SWORD_SCALE, -0.375, 0.72)
+	sword = BladeFlow.make(Realm.line_color(player.realm), player.realm_idx)      # 2026-12-04 剑 = Dao08 时空裂隙刀 + 流光（按境界分品质）
+	rig = Rig.new(player.hero, sword, SWORD_SCALE, -0.375, BladeFlow.tip_of(sword))
 	sword.visible = false
 	_blade_mesh = (sword.get_child(0) as MeshInstance3D).mesh
 	# 刀刃拖尾 = 一整条贴图刀光（fx/blade_trail/blade_trail.png：中间亮、两边墨色和碎点），
@@ -146,11 +147,18 @@ func _ready() -> void:
 	var c := _col()
 	_arc = Arc.new()
 	_arc.lifetime = 0.22
-	_arc.inner_fn = rig.blade_point.bind(0.42)
-	_arc.outer_fn = rig.blade_point.bind(1.12)
+	_arc.inner_fn = _trail_pt.bind(0.42)
+	_arc.outer_fn = _trail_pt.bind(1.12)
 	_arc.material_override = Arc.make_tex_material(c)
 	player.vfx_root.add_child(_arc)
 	player.realm_changed.connect(_on_realm)
+
+
+## 拖尾跟着刀走：刀悬浮（剑武器，2026-12-04）就跟悬浮的那把，否则跟手上的
+func _trail_pt(f: float) -> Vector3:
+	if sword.has_method("is_floating") and bool(sword.call("is_floating")):
+		return sword.call("float_point", f)
+	return rig.blade_point(f)
 
 
 func _exit_tree() -> void:
@@ -161,7 +169,9 @@ func _exit_tree() -> void:
 		_arc.queue_free()
 
 
-func _on_realm(_idx: int) -> void:
+func _on_realm(idx: int) -> void:
+	if sword.has_method("set_tier"):
+		sword.call("set_tier", BladeFlow.tier_of(idx))
 	var c := Realm.line_color(player.realm)
 	(sword.get_meta("blade_mat") as StandardMaterial3D).emission = c
 	for t in _trails:

@@ -19,7 +19,8 @@ const RaidData := preload("res://scripts/raid_data.gd")
 ## 单独点名要先编译的着色器文件。别把 shaders/ 整个扫一遍：网页版里每个着色器现编要一秒上下（实测 28 个花了 41 秒），
 ## 只列「打起来一定会用到、而下面几轮又画不到」的。
 const SWEEP: Array = ["res://shaders/voxel_dissolve.gdshader", "res://shaders/brush_reveal.gdshader",
-		"res://shaders/creature_dead.gdshader"]      # 2026-11-30 怪的尸身压暗（raid_mob._leave_corpse）
+		"res://shaders/creature_dead.gdshader",      # 2026-11-30 怪的尸身压暗（raid_mob._leave_corpse）
+		"res://shaders/narmaya_slash.gdshader"]      # 2026-12-04 剑武器的斩击刀光（narmaya_slash.gd）
 ## 结婴演出（yuanying_cine.gd）的五个着色器。只在大世界、而且主角还没到元婴（这一局还可能结婴）时才编：
 ## 不然它们要等到剑气拔起、元婴现形的那一帧才现编，演出正好在最要紧的地方各卡一拍。
 const CINE: Array = ["res://shaders/cine_sky.gdshader", "res://shaders/sword_qi.gdshader", "res://shaders/space_ripple.gdshader",
@@ -455,6 +456,7 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 	say.call("淬炼灵光")
 	var files: Array = []
 	AwakenFx.primed = player.realm_idx >= 2
+	(load("res://scripts/narmaya_slash.gd") as GDScript).call("warm")      # 刀光的数据 / 网格 / 贴图先读进来
 	if base_new:
 		for f: String in SWEEP:
 			files.append(f)

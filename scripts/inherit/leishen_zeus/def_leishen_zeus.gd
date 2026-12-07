@@ -49,7 +49,7 @@ const DEF := {
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"proj": "s1", "root": true, "noghost": true, "fx": "m1a"},
 		# 追矛：压身 → 冲到矛边拔起（时长按距离，lz_m1 驱动位移、到位后自己接 S1）；全程无霸体无无敌
-		"lz48_fetch": {"name": "追矛", "seq": "lz48_fetch", "limb": "rh", "tier": 1, "hit": IDS.FETCH_SINK + IDS.FETCH_MAX, "chain": 99.0, "cancel": 99.0, "end": 0.40, "next": "",
+		"lz48_fetch": {"name": "追矛", "seq": "lz48_fetch", "limb": "rh", "tier": 1, "hit": IDS.FETCH_SINK + IDS.FETCH_MAX, "chain": 99.0, "cancel": 99.0, "end": IDS.FETCH_SINK + IDS.FETCH_MAX + 0.14, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"show": true, "root": true, "noghost": true, "fx": "fetch"},
 		# S2 雷蓄猛冲：蓄 0.24 + 冲 ≤ 0.16（hit = 最晚到位）；霸体；无伤害

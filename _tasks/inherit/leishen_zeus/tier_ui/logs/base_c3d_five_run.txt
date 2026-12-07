@@ -1,0 +1,10 @@
+exit 0 window was visible at some point: False
+用时 5 秒
+---- base_c3d_five：out 9 行 / err 0 行
+[lab] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/card3d_lab_t6five_1.jpg
+[lab] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/card3d_lab_t6five_2.jpg
+[lab] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/card3d_lab_t6five_3.jpg
+[lab] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/card3d_lab_t6five_4.jpg
+[lab] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/card3d_lab_t6five_5.jpg
+[lab] saved C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/base_head/_shots/preview/card3d_lab_t6five_6.jpg
+---- SCRIPT ERROR 0 条 · 引擎 ERROR 0 条 · FAIL 0 条

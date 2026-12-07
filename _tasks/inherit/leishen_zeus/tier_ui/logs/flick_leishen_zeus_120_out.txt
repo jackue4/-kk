@@ -1,0 +1,4 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[lab] flick frames -> C:/Users/chenyahan/AppData/Local/Temp/claude/s/234917225840/scratchpad/flick_leishen_zeus_120

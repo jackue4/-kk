@@ -1,0 +1,10 @@
+exit 0 window was visible at some point: False
+用时 5 秒
+---- new_c3d_pair：out 9 行 / err 0 行
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pair_1.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pair_2.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pair_3.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pair_4.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pair_5.jpg
+[lab] saved D:/GodotProjects/修仙游戏/_shots/preview/card3d_labt6pair_6.jpg
+---- SCRIPT ERROR 0 条 · 引擎 ERROR 0 条 · FAIL 0 条

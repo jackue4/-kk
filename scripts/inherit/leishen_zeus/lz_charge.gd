@@ -38,8 +38,19 @@ enum { ST_OFF, ST_FORM, ST_SETTLE, ST_FIRE, ST_RECOVER }
 
 # 这个模块自己的手感量（设计数字在 lz_ids；这里只是摆位 / 平滑 / 保险）
 const MUZZLE := 1.1            # 出膛点：身体中心往出手方向这么远
-const FORM_AHEAD := 0.95       # 凝结时矛的中点在身前多远 / 比身体中心高多少
-const FORM_UP := 0.3
+const FORM_AHEAD := 0.95       # （老摆位，远端旧包兼容用）
+const FORM_UP := 0.35          # 2026-12-07 凝矛摆位：矛在身体中心右上方、正对出手方向，矛尾离胸口 FORM_GAP 米
+const FORM_SIDE := 0.2
+const FORM_GAP := 0.9
+const FORM_LEN0 := 0.6         # 刚开始凝的那一截有多长；蓄到三档长到 CHG_LEN[2]
+const FORM_FADE_IN := 0.55     # 从无到实要多久（真实秒）
+const FULL_RAMP := 0.25        # 蓄满后「蓄势」画面多久推满
+const FULL_DIM := 0.32
+const FULL_RUSH := 0.16
+const FULL_RUSH_BREATH := 0.10
+const FULL_BREATH_HZ := 2.2
+const FULL_FOV := 4.0          # 视野收几度（出膛时 +12~24 度拉开，对比更狠）
+const FORM_ZAP := 0.16         # 四周往矛身上打的细电弧，平均每这么久一道
 const T_GUARD := 0.06          # 凝结 / 定势时把 air._t 按在 hit 之前这么多
 const AIM_RATE := 14.0         # 左摇杆瞄准偏移的平滑（每秒）
 const AIM_PUSH := 0.2          # 摇杆推过这么多 = 自己瞄（不再无条件取起手时的目标）
@@ -78,7 +89,15 @@ var _plant := false
 var _plant_k := 0.0
 var _pref: WeakRef = null      # 起手时 air.target（kit_move 传 null 会把它清掉：蓄力中不锁镜头，瞄准时照样优先它，出膛后还回去）
 var _form: WeakRef = null      # 凝结中的矛（画面）
+var _form_len := 0.0           # 凝结中的矛现在多长（米）
+var _zap_t := 0.0
+var _full_t := 0.0             # 蓄满后又撑了多久（真实秒）
+var _full_beat := 0.0
+var _rush_left := 0.0          # 出膛后续的径向抹开还剩几秒（_release_post 起、_tick_recover 退）
+var _rush_need := 0.3
+var _gath: WeakRef = null      # 往矛上收拢的光屑（出膛 / 打断时收掉）
 var _shots: Array = []         # 飞出去的矛，每项一个字典（见 _fire）
+var _twins: Array = []         # 觉醒「一化三」分出去的两根（见 _split）：{pos, dir, left, ground, speed, tier, r, r_real, done, aw, vis, end}
 var _recoil := {}
 var _ct := 0.0                 # 本模块的战斗时钟（裂隙、走查对时）
 var _cam_back := 0
@@ -116,7 +135,7 @@ func held() -> float:
 
 
 func shots() -> int:
-	return _shots.size()
+	return _shots.size() + _twins.size()
 
 
 # ================================================================ 进入
@@ -139,6 +158,8 @@ func start(_from_s1 := true) -> bool:
 	_st = ST_FORM
 	_held = 0.0
 	_tier = 0
+	_full_t = 0.0
+	_full_beat = 0.0
 	_released = false
 	_settle = 0.0
 	_wait = 0
@@ -153,9 +174,19 @@ func start(_from_s1 := true) -> bool:
 	_form_drop(false)
 	_aim_tick(0.0)
 	var aw_on := bool(kit.aw())
+	# 2026-12-07：一按下就在身前凝出一截很淡的短矛（正对出手方向），之后随蓄力连续变长、变实
+	_form_len = FORM_LEN0
+	_zap_t = 0.05
+	var n: Variant = IDS.soft("spear", "make", [kit.fx_root(), float(IDS.CHG_LEN[2]), aw_on])
+	if IDS.ok(n):
+		_form = weakref(n)
+		IDS.call_on(n, "resize", [FORM_LEN0, 0.0])
+		IDS.call_on(n, "appear", [FORM_FADE_IN])
+		_form_place(0.0)
 	var c := _form_center()
 	kit.fx_send(IDS.FX_FORM, c, _aim_dir(), IDS.roll(IDS.FORM_CHG, 0, aw_on))
-	kit.vfx("gather", [kit.fx_root(), c, 1.3, float(IDS.CHG_TIERS[0]), aw_on])
+	var g: Variant = kit.vfx("gather", [kit.fx_root(), c + _aim_dir().normalized() * float(IDS.CHG_LEN[2]) * 0.35, 1.5, float(IDS.CHG_TIERS[2]), aw_on, {"axis": _aim_dir(), "len": float(IDS.CHG_LEN[2]) * 0.8, "n": 40}])
+	_gath = weakref(g) if IDS.ok(g) else null
 	Sfx.play("fist_charge", -9.0, 1.25)
 	stat["start"] = int(stat["start"]) + 1
 	_note("start", null)
@@ -210,6 +241,8 @@ func tick(_dt: float, rdt: float) -> void:
 			_tick_recover(cdt)
 	if not _shots.is_empty():
 		_tick_shots(cdt)
+	if not _twins.is_empty():
+		_tick_twins(cdt)
 
 
 ## 人还在不在这一招里（被闪现 / 护体取消、落地、挨打都会离开）
@@ -252,9 +285,34 @@ func _tick_form(rdt: float) -> void:
 		_on_tier()
 	_aim_tick(rdt)
 	_face()
+	_form_grow(rdt)
 	_form_place(0.0)
-	if _tier >= 3 or (_released and _tier >= 1):
+	if _tier >= 3 and not _released:
+		_hold_full(rdt)          # 2026-12-07 用户：蓄满不自动放，进「后处理」蓄势、松手才放
+	elif _tier >= 3 or (_released and _tier >= 1):
 		_begin_settle()
+
+
+## 蓄满还按着：一直撑着，画面进「蓄势」—— 屏幕微压暗去色 + 暗角、四周一层轻的径向抹开（随一口呼吸起伏）、视野略收，
+## 矛一下下鼓亮；松手（_tick_form 里记 _released）才出膛，出膛那一下 _release_post 的炸开盖过这些。全都不调就自己退，不用收尾。
+func _hold_full(rdt: float) -> void:
+	_full_t += rdt
+	var c := _form_center()
+	var ramp := clampf(_full_t / FULL_RAMP, 0.0, 1.0)
+	var breath := 0.5 + 0.5 * sin(_full_t * TAU * FULL_BREATH_HZ)
+	kit.post("dim", [FULL_DIM * ramp, 0.12, {"fade_in": 0.2, "fade_out": 0.12, "keep_pos": c, "aw": bool(kit.aw()), "desat": 0.85, "vig": 1.3}])
+	kit.post("rush", [(FULL_RUSH + FULL_RUSH_BREATH * breath) * ramp, c])
+	var cam: Variant = player.cam
+	if cam != null:
+		cam.fov_punch(-FULL_FOV * ramp)
+	_full_beat -= rdt
+	if _full_beat <= 0.0:
+		_full_beat = 1.0 / FULL_BREATH_HZ
+		IDS.call_on(_form_node(), "surge", [0.1])
+		IDS.call_on(_form_node(), "flash", [0.5])
+		kit.vfx("sparks", [kit.fx_root(), c, _aim_dir(), 5, bool(kit.aw())])
+	if _full_t - rdt <= 0.0:
+		_note("full_hold", _held)
 
 
 func _on_tier() -> void:
@@ -264,15 +322,15 @@ func _on_tier() -> void:
 	kit.fx_send(IDS.FX_FORM, c, _aim_dir(), IDS.roll(IDS.FORM_CHG_TIER, _tier, aw_on))
 	kit.vfx("flare", [c, 0.45 + 0.25 * float(_tier), aw_on, 0.1])
 	Sfx.play("perfect", -13.0, 1.05 + 0.25 * float(_tier))
-	var ln := float(IDS.CHG_LEN[_tier - 1])
 	var n: Variant = _form_node()
 	if n == null:
-		n = IDS.soft("spear", "make", [kit.fx_root(), ln, aw_on])
+		n = IDS.soft("spear", "make", [kit.fx_root(), float(IDS.CHG_LEN[2]), aw_on])
 		_form = weakref(n) if IDS.ok(n) else null
+		IDS.call_on(n, "resize", [_form_len, 0.0])
 		IDS.call_on(n, "appear", [0.18])
-	else:
-		IDS.call_on(n, "resize", [ln, 0.2])
-		IDS.call_on(n, "surge", [0.1])
+	IDS.call_on(n, "surge", [0.12])
+	IDS.call_on(n, "flash", [0.6 + 0.2 * float(_tier)])
+	kit.vfx("sparks", [kit.fx_root(), c, _aim_dir(), 6 + 3 * _tier, aw_on])
 
 
 func _begin_settle() -> void:
@@ -326,6 +384,10 @@ func _tick_recover(cdt: float) -> void:
 		return
 	var a: Variant = player.air
 	_rec += cdt
+	if _rush_left > 0.0:
+		# 出膛后续一段四周径向抹开（真实时间走，不吃顿帧），线性退到 0
+		_rush_left = maxf(_rush_left - float(player.get_process_delta_time()), 0.0)
+		kit.post("rush", [_rush_left / maxf(_rush_need, 0.01)])
 	if not _recoil.is_empty():
 		# 后坐：按位置记账（这一帧该到哪 − 已经走了多少）
 		var t := float(_recoil["t"]) + cdt
@@ -343,7 +405,8 @@ func _tick_recover(cdt: float) -> void:
 		_cam_back = IDS.CAM_BACK_FRAMES
 		a._to_idle()
 		_note("idle", _rec)
-		if float(kit.now()) - _buf_at <= IDS.BUF:
+		if float(kit.now()) - _buf_at <= IDS.BUF or bool(kit.m1_held()):
+			# 2026-12-07 打击感：收招时键还按着 = 接着打（S1 起手，按满再转蓄力），长按不会停在原地发呆
 			_buf_at = -10.0
 			kit.ask("m1", "m1_press", [])
 	else:
@@ -363,11 +426,36 @@ func _aim_target() -> Variant:
 	return t if IDS.ok(t) else null
 
 
+## 凝结中的矛的中点：身体中心右上方一点，沿出手方向往前 —— 矛尾离胸口 FORM_GAP 米，矛越长中点越往前
 func _form_center() -> Vector3:
-	var d := _aim_dir()
+	var d := _aim_dir().normalized()
 	var f := Vector3(d.x, 0.0, d.z)
 	f = f.normalized() if f.length_squared() > 0.0004 else (player.air._fwd() as Vector3)
-	return (player.center() as Vector3) + f * FORM_AHEAD + Vector3.UP * FORM_UP
+	var right := f.cross(Vector3.UP).normalized()
+	var ln := _form_len if _form_len > 0.0 else FORM_LEN0
+	return (player.center() as Vector3) + right * FORM_SIDE + Vector3.UP * FORM_UP + d * (FORM_GAP + ln * 0.5)
+
+
+## 凝结：按蓄了多久把矛拉长（先快后慢），四周不时打一道细电弧到矛身上
+func _form_grow(rdt: float) -> void:
+	var n: Variant = _form_node()
+	var p := clampf(_held / float(IDS.CHG_TIERS[2]), 0.0, 1.0)
+	p = 1.0 - (1.0 - p) * (1.0 - p)
+	_form_len = lerpf(FORM_LEN0, float(IDS.CHG_LEN[2]), p)
+	if n == null:
+		return
+	IDS.call_on(n, "resize", [_form_len, 0.0])
+	_zap_t -= rdt
+	if _zap_t <= 0.0:
+		_zap_t = FORM_ZAP * randf_range(0.6, 1.4) * (2.0 if Vfx.lite else 1.0)
+		if (n as Object).has_method("shaft_pos"):
+			var c := _form_center()
+			var r := Vector3(randf_range(-1.0, 1.0), randf_range(-0.5, 1.0), randf_range(-1.0, 1.0))
+			if r.length_squared() < 0.01:
+				r = Vector3.UP
+			var a := c + r.normalized() * randf_range(0.9, 1.7)
+			var b: Vector3 = (n as Object).call("shaft_pos", randf_range(0.1, 0.9))
+			kit.vfx("bolt", [kit.fx_root(), a, b, bool(kit.aw())])
 
 
 func _face() -> void:
@@ -435,19 +523,17 @@ func _form_node() -> Variant:
 	return n if IDS.ok(n) else null
 
 
-## k：0 = 横在身前（与视线垂直、矛尖朝右上 CHG_TILT_DEG）· 1 = 甩正（指向出手方向）
+## 2026-12-07：凝结的矛从头到尾正对出手方向（矛尖指准星 / 目标），k 不再管甩正
 func _form_place(k: float) -> void:
 	var n: Variant = _form_node()
 	if n == null or not (n is Node3D):
 		return
-	var d := _aim_dir()
-	var right := d.cross(Vector3.UP)
-	right = right.normalized() if right.length_squared() > 0.0001 else Vector3.RIGHT
-	var tilt := deg_to_rad(IDS.CHG_TILT_DEG)
-	var axis := (right * cos(tilt) + Vector3.UP * sin(tilt)).normalized()
-	if k > 0.0:
-		axis = axis.slerp(d.normalized(), clampf(k, 0.0, 1.0)).normalized()
 	var c := _form_center()
+	var axis := _aim_dir().normalized()
+	if _aim.get("point") is Vector3:
+		var to := (_aim["point"] as Vector3) - c
+		if to.length_squared() > 1.0:
+			axis = to.normalized()      # 矛尖对准落点（矛在右肩前，和视线差一点角度）
 	if (n as Object).has_method("form_hold"):
 		(n as Object).call("form_hold", c, axis, k)
 		return
@@ -458,8 +544,13 @@ func _form_place(k: float) -> void:
 
 
 func _form_drop(burst: bool) -> void:
+	var g: Variant = _gath.get_ref() if _gath != null else null
+	_gath = null
+	if IDS.ok(g):
+		(g as Node).queue_free()
 	var n: Variant = _form_node()
 	_form = null
+	_form_len = 0.0
 	if n == null:
 		return
 	if burst and (n as Object).has_method("pop"):
@@ -509,18 +600,26 @@ func _fire() -> void:
 	# ---- 画面：凝结的那根甩正飞出去 + 直线段的裂隙 + 出膛的环 / 光斑
 	var vis: Variant = _form_node()
 	_form = null
+	var gg: Variant = _gath.get_ref() if _gath != null else null
+	_gath = null
+	if IDS.ok(gg):
+		(gg as Node).queue_free()
+	var vis_from := from
 	if vis == null:
 		vis = IDS.soft("spear", "make", [kit.fx_root(), float(IDS.CHG_LEN[tier_n - 1]), aw_on])
-	IDS.call_on(vis, "fly", [from, plan_end, speed, Callable(), {"keep": 0.5}])
+	elif (vis as Object).has_method("tip_pos"):
+		vis_from = (vis as Object).call("tip_pos")      # 凝好的那根就在身前：从它现在的矛尖射出去，别先跳回出膛点
+	_form_len = 0.0
+	IDS.call_on(vis, "fly", [vis_from, plan_end, speed, Callable(), {"keep": 0.5}])
 	shot["vis"] = weakref(vis) if IDS.ok(vis) else null
 	_tear_fx(from, plan_end, speed, aw_on)
 	kit.vfx("ring", [kit.fx_root(), from, dir, 0.9 + 0.35 * float(tier_n), aw_on])
 	kit.vfx("flare", [from, 0.9 + 0.3 * float(tier_n), aw_on, 0.12])
-	kit.post("streak", [from, 0.5 + 0.2 * float(tier_n), aw_on, 0.1])
+	_release_post(from, tier_n, aw_on)
 	Sfx.play("thunder", -7.0, 1.55 - 0.15 * float(tier_n))
 	var cam: Variant = player.cam
 	if cam != null:
-		cam.fov_punch(IDS.CHG_FOV)
+		cam.fov_punch(float(IDS.CHG_FOV_T[tier_n - 1]))
 		cam.add_trauma(IDS.CHG_TRAUMA * float(tier_n))
 	a.rig.play(IDS.SEQ_CHG_FIRE)
 	var back := Vector3(-dir.x, 0.0, -dir.z)
@@ -533,6 +632,20 @@ func _fire() -> void:
 	_rec_need = float(IDS.CHG_RECOVER[tier_n - 1])
 	_note("fire", {"tier": tier_n, "held": _held, "real": real})
 	_restore_target()
+
+
+## 2026-12-07 出膛的镜头后处理（照用户录屏逐帧：第 0 帧横贯光斑 + 右上 / 左下彩虹漏光 + 视野拉宽，
+## 第 2~3 帧过曝发灰，第 3~6 帧屏幕四周强烈径向抹开带 RGB 色散，之后 ~0.4 秒退掉）。中心以出膛点为心：人和准星那块清楚、四周抹开。
+## 只给本机自己的屏幕（别人出膛不糊我的屏）。持续抹开在 _tick_recover 里按 _rush_left 续。
+func _release_post(from: Vector3, tier_n: int, aw_on: bool) -> void:
+	var i := tier_n - 1
+	kit.post("pulse", [from, float(IDS.CHG_PULSE[i]), {"blur": 1.6, "chroma": 1.5, "dur": float(IDS.CHG_PULSE_DUR[i]),
+			"aw": aw_on, "veil": 1.4, "flat": true, "fresh": true}])
+	kit.post("streak", [from, float(IDS.CHG_STREAK[i]), aw_on, 0.16 + 0.05 * float(tier_n)])
+	kit.post("prism", [float(IDS.CHG_PRISM[i]), 0.35 + 0.1 * float(tier_n), 2 | 4])
+	_rush_need = float(IDS.CHG_RUSH_T[i])
+	_rush_left = _rush_need
+	kit.post("rush", [1.0])
 
 
 ## 准星落点是不是真落在了什么东西上（地面 / 墙）；视线什么都没碰到时 kit 给的是「射程那么远的空中一点」，那种不算落点
@@ -637,6 +750,8 @@ func _advance(shot: Dictionary, dist: float) -> void:
 		_seg_add(shot, a, e)
 		shot["pos"] = e
 		shot["s"] = float(shot["s"]) + a.distance_to(e)
+		if bool(shot["aw"]) and not shot.has("split") and float(shot["s"]) >= IDS.CHG_TWIN_AT and not stop.is_finite():
+			_split(shot)
 		left -= step
 		if stop.is_finite():
 			_land(shot, stop, "hit")
@@ -681,6 +796,157 @@ func _strike(shot: Dictionary, a: Vector3, b: Vector3) -> void:
 			if int(shot["phase"]) == 0:
 				# 贯穿第一个目标后再飞 CHG_DIVE_AFTER 米就折向地面
 				shot["bend_at"] = minf(float(shot["first_s"]) + IDS.CHG_DIVE_AFTER, IDS.CHG_RANGE)
+
+
+# ================================================================ 觉醒「一化三」（2026-12-07 用户）
+
+## 主矛飞出 CHG_TWIN_AT 米：分出两根。各找一个主目标以外的敌人（主矛方向 CHG_TWIN_CONE 度以内，左右各一个优先），
+## 没有就往左右张开 CHG_TWIN_SPREAD 度、朝主矛大致落点那一片地面斜插。判定按自己那条直线一步步走（贯穿、对每人一次），落地小一号的全套落地画面
+func _split(shot: Dictionary) -> void:
+	shot["split"] = true
+	var p: Vector3 = shot["pos"]
+	var d: Vector3 = shot["dir"]
+	var aw_on := bool(shot["aw"])
+	var tier_n := int(shot["tier"])
+	var speed := float(shot["speed"])
+	var main_t: Variant = (shot["target"] as WeakRef).get_ref() if shot["target"] is WeakRef else null
+	var flat := Vector3(d.x, 0.0, d.z)
+	flat = flat.normalized() if flat.length_squared() > 0.0004 else (-(player.global_basis.z as Vector3))
+	var side := Vector3.UP.cross(flat).normalized()      # 左
+	# 副目标：左右两边各挑最顺的一个
+	var pick := [null, null]
+	var best := [INF, INF]
+	var cos_max := cos(deg_to_rad(IDS.CHG_TWIN_CONE))
+	for e: Node3D in Proj.targets(player.get_tree()):
+		if e == player or e == main_t or not Proj.alive(e) or Proj.hidden(e):
+			continue
+		var v := Proj.aim_of(e) - p
+		var dist := v.length()
+		if dist < 1.0 or dist > IDS.CHG_RANGE:
+			continue
+		var c := v.normalized().dot(d)
+		if c < cos_max:
+			continue
+		var k := 0 if v.dot(side) >= 0.0 else 1
+		var sc := dist * (2.0 - c)
+		if sc < float(best[k]):
+			best[k] = sc
+			pick[k] = e
+	# 主矛大致落在哪一片（地面）：没副目标时两根往这一片的左右斜插
+	var plan_end: Vector3 = shot.get("plan_end", p + d * 20.0)
+	var reach := clampf(Vector2(plan_end.x - p.x, plan_end.z - p.z).length(), 10.0, IDS.CHG_RANGE)
+	for k in 2:
+		var td: Vector3
+		if pick[k] != null:
+			td = (Proj.aim_of(pick[k]) - p).normalized()
+		else:
+			var sgn := 1.0 if k == 0 else -1.0
+			var fl := flat.rotated(Vector3.UP, deg_to_rad(IDS.CHG_TWIN_SPREAD) * sgn)
+			var gp := p + fl * reach
+			gp.y = float(kit.floor_y(gp))
+			td = (gp - p).normalized()
+		# 沿这条线量到哪落地（穿过目标后继续往前，最远 CHG_RANGE + DIVE_MAX）
+		var end := Vector3.INF
+		var ss := 0.0
+		var lim := IDS.CHG_RANGE + DIVE_MAX * 0.5
+		while ss < lim:
+			var stop := _stop_between(p + td * ss, p + td * minf(ss + 1.5, lim))
+			if stop.is_finite():
+				end = stop
+				break
+			ss += 1.5
+		var ground := end.is_finite()
+		if not ground:
+			end = p + td * IDS.CHG_RANGE
+		var vis: Variant = IDS.soft("spear", "make", [kit.fx_root(), float(IDS.CHG_LEN[tier_n - 1]) * IDS.CHG_TWIN_LEN_K, aw_on])
+		IDS.call_on(vis, "fly", [p, end, speed, Callable(), {"keep": 0.6}])
+		_twins.append({"pos": p, "dir": td, "left": p.distance_to(end), "ground": ground, "end": end, "speed": speed, "tier": tier_n,
+			"r": float(shot["r"]) * IDS.CHG_TWIN_R_K, "r_real": float(shot["r_real"]) * IDS.CHG_TWIN_R_K, "done": {}, "aw": aw_on,
+			"vis": weakref(vis) if IDS.ok(vis) else null})
+		kit.vfx("bolt", [kit.fx_root(), p, p + td * 5.0, aw_on, {"width": 0.06, "life": 0.25, "forks": 2, "ends": 0, "smoke": false, "glow": 1.5}])
+		kit.fx_send(IDS.FX_FIRE2, p, end - p, IDS.roll(maxi(tier_n - 1, 1), int(speed * 0.5), aw_on))
+	# 分叉那一下：一团光 + 一圈环 + 雷声
+	kit.vfx("flare", [p, 1.1 + 0.2 * float(tier_n), aw_on, 0.12])
+	kit.vfx("ring", [kit.fx_root(), p, d, 1.4 + 0.3 * float(tier_n), aw_on, {"life": 0.35, "flare": false}])
+	kit.post("streak", [p, 0.8, aw_on, 0.12])
+	Sfx.play("thunder", -9.0, 1.4)
+	stat["split"] = int(stat.get("split", 0)) + 1
+	_note("split", {"s": float(shot["s"]), "picked": int(pick[0] != null) + int(pick[1] != null)})
+
+
+func _tick_twins(cdt: float) -> void:
+	var i := 0
+	while i < _twins.size():
+		var tw: Dictionary = _twins[i]
+		var step := minf(float(tw["speed"]) * cdt, float(tw["left"]))
+		while step > 0.0005:
+			var st := minf(step, IDS.CHG_STEP)
+			var a: Vector3 = tw["pos"]
+			var b := a + (tw["dir"] as Vector3) * st
+			_twin_strike(tw, a, b)
+			tw["pos"] = b
+			tw["left"] = float(tw["left"]) - st
+			step -= st
+		if float(tw["left"]) <= 0.0005:
+			_twin_land(tw)
+			_twins.remove_at(i)
+		else:
+			i += 1
+
+
+func _twin_strike(tw: Dictionary, a: Vector3, b: Vector3) -> void:
+	var cands: Array = kit.seg_targets(a, b, float(tw["r"]))
+	if cands.is_empty():
+		return
+	var done: Dictionary = tw["done"]
+	var d: Vector3 = tw["dir"]
+	var narrow: Array = []
+	var narrow_got := false
+	for e: Variant in cands:
+		if not IDS.ok(e):
+			continue
+		var id := int((e as Object).get_instance_id())
+		if done.has(id):
+			continue
+		if bool(kit.is_real(e)):
+			if not narrow_got:
+				narrow_got = true
+				narrow = kit.seg_targets(a, b, float(tw["r_real"]))
+			if not narrow.has(e):
+				continue
+		done[id] = true
+		var info: Dictionary = (IDS.HIT["chg_twin%d" % int(tw["tier"])] as Dictionary).duplicate()
+		info["dir"] = d
+		var res := int(kit.hit(e, info))
+		if res < 0:
+			continue
+		stat["twin_hit"] = int(stat.get("twin_hit", 0)) + 1
+		var cp := a + d * clampf((Proj.aim_of(e) - a).dot(d), 0.0, a.distance_to(b))
+		kit.vfx("impact", [kit.fx_root(), cp, -d, 0.8 + 0.25 * float(tw["tier"]), bool(tw["aw"])])
+		_note("twin_hit", {"res": res, "id": id})
+
+
+func _twin_land(tw: Dictionary) -> void:
+	var end: Vector3 = tw["end"]
+	var aw_on := bool(tw["aw"])
+	var tier_n := int(tw["tier"])
+	var vis: Variant = (tw["vis"] as WeakRef).get_ref() if tw["vis"] is WeakRef else null
+	if not bool(tw["ground"]):
+		kit.vfx("flare", [end, 0.9, aw_on, 0.1])
+		if IDS.ok(vis):
+			IDS.call_on(vis, "vanish", [0.15, true])
+		return
+	var t2 := maxi(tier_n - 1, 1)
+	kit.blast(end, float(IDS.CHG_CRATER[t2 - 1]) * 0.8, float(IDS.CHG_CRATER_POW[t2 - 1]), tw["dir"])
+	var got: Array = kit.area(end, float(IDS.CHG_BLAST[t2 - 1]) * 0.8, IDS.HIT["chg_burst"])
+	land_fx(end, tw["dir"], t2, aw_on, kit.fx_root())
+	if IDS.ok(vis):
+		IDS.call_on(vis, "vanish", [0.6, true])
+	var cam: Variant = player.cam
+	if cam != null and end.distance_to(player.center()) < 35.0:
+		cam.add_trauma(0.2)
+	stat["twin_land"] = int(stat.get("twin_land", 0)) + 1
+	_note("twin_land", got.size())
 
 
 ## 下劈方向往前量，落到哪（画面 / 联机用）
@@ -750,7 +1016,7 @@ func _land(shot: Dictionary, pos: Vector3, why: String) -> void:
 		shot["fire2"] = true
 	# ---- 破坏地形
 	var rad := float(IDS.CHG_BLAST[tier_n - 1])
-	kit.blast(pos, rad, 1.0 + 0.25 * float(tier_n - 1), d)
+	kit.blast(pos, float(IDS.CHG_CRATER[tier_n - 1]), float(IDS.CHG_CRATER_POW[tier_n - 1]), d)
 	stat["blast"] = int(stat["blast"]) + 1
 	var seg := pos - from
 	var ln := seg.length()
@@ -768,7 +1034,7 @@ func _land(shot: Dictionary, pos: Vector3, why: String) -> void:
 			kit.trench(g, pos, 0.7 + 0.25 * float(tier_n))
 			stat["trench"] = int(stat["trench"]) + 1
 			shot["trench"] = g.distance_to(pos)
-	Combat.hitstop(IDS.CHG_LAND_STOP)
+	Combat.hitstop(float(IDS.CHG_LAND_STOP_T[tier_n - 1]))
 	# ---- 成桩：按炸完以后的地面立（打在墙上的就钉在墙上）
 	var rp := pos
 	var fy := float(kit.floor_y(pos))
@@ -782,16 +1048,18 @@ func _land(shot: Dictionary, pos: Vector3, why: String) -> void:
 	else:
 		IDS.call_on(_vis(shot), "pop", [])
 	stat["land"] = int(stat["land"]) + 1
-	# ---- 画面
-	var root: Variant = kit.fx_root()
-	kit.vfx("impact", [root, rp, Vector3.UP, 1.0 + 0.5 * float(tier_n), aw_on])
-	kit.vfx("smoke", [root, rp, rad * 0.6, aw_on])
-	kit.vfx("sparks", [root, rp, Vector3.UP, 8 + 4 * tier_n, aw_on])
-	kit.post("pulse", [rp, 0.3 + 0.2 * float(tier_n), {}])
-	Sfx.play("fist_boom", -9.0 + 1.5 * float(tier_n), 1.1 - 0.1 * float(tier_n))
+	# ---- 画面（全套在 land_fx：远端同一份）+ 本机镜头
+	land_fx(rp, d, tier_n, aw_on, kit.fx_root())
 	var cam: Variant = player.cam
-	if cam != null and rp.distance_to(player.center()) < 30.0:
-		cam.add_trauma(0.12 * float(tier_n))
+	var near_k := clampf(1.0 - (rp.distance_to(player.center()) - 12.0) / 30.0, 0.0, 1.0)
+	if cam != null and near_k > 0.0:
+		cam.add_trauma(float(IDS.CHG_LAND_TRAUMA[tier_n - 1]) * near_k)
+		if cam.has_method("slam"):
+			cam.slam(float(IDS.CHG_LAND_SLAM[tier_n - 1]) * near_k)
+	kit.post("pulse", [rp, float(IDS.CHG_LAND_PULSE[tier_n - 1]), {"blur": 1.3, "chroma": 1.4, "veil": 1.6, "dur": 0.42 + 0.06 * float(tier_n), "aw": aw_on, "fresh": true}])
+	kit.post("streak", [rp + Vector3.UP * 0.8, 0.9 + 0.35 * float(tier_n), aw_on, 0.2])
+	if tier_n >= 3:
+		kit.post("prism", [0.8, 0.6, 0])
 	_note("land", {"why": why, "s": float(shot["s"]), "rod": int(shot["rod"])})
 	if tier_n >= 3:
 		var me: WeakRef = weakref(self)
@@ -799,6 +1067,76 @@ func _land(shot: Dictionary, pos: Vector3, why: String) -> void:
 			var m: Variant = me.get_ref()
 			if m != null:
 				m._burst(rp, aw_on), true)
+
+
+## 2026-12-07 落地全套画面（用户：「破坏力度跟冲击力都不够帅，这可是帝阶」）。本机 _land 和远端 FX_FIRE2 落地共用这一份；镜头 / 顿帧 / 后处理本机另算。
+## 照参考图的电影感白炽雷光走（不走动漫硬边）：一根从天上砸下来的雷柱 + 白炽爆心 → 贴地两圈厚光环往外推 + 空间波动 →
+## 沿地面往四周爬的放射状地裂电弧（过 0.1 秒再闪一遍）→ 大块碎石翻飞 + 灰色尘墙 + 烟柱 → 细长火花喷泉 → 坑里余电乱窜 1 秒多。
+## 档位只调份量：一档 ~55%、二档 ~75%、三档全量（三档另有 CHG_BURST_DELAY 后的落点爆 _burst 和外圈三道落雷）。
+static func land_fx(rp: Vector3, d: Vector3, tier_n: int, aw_on: bool, root: Variant = null) -> void:
+	if Vfx.root == null:
+		return
+	if root == null:
+		root = Vfx.root
+	var t := clampi(tier_n, 1, 3)
+	var k: float = [0.55, 0.75, 1.0][t - 1]
+	var rad := float(IDS.CHG_CRATER[t - 1])
+	var lite := Vfx.lite
+	var g := rp + Vector3.UP * 0.06
+	var col := Color(1.0, 0.86, 0.55) if aw_on else Color(0.82, 0.9, 1.0)
+	# 1 天上砸下来的雷柱（lead 0 = 和矛同一刻到）+ 白炽爆心
+	IDS.soft("vfx", "strike", [root, rp, rad * 0.55, aw_on, {"lead": 0.0, "big": t - 1, "height": 10.0 + 4.0 * float(t)}])
+	IDS.soft("vfx", "impact", [root, rp, Vector3.UP, 1.8 + 1.0 * float(t), aw_on])
+	IDS.soft("vfx", "flare", [rp + Vector3.UP * 0.8, 1.2 + 0.4 * float(t), aw_on, 0.16 + 0.03 * float(t)])
+	Vfx.flash_light(rp + Vector3.UP * 1.5, col, 6.0 + 4.0 * float(t), rad * 3.0, 0.35)
+	# 2 贴地两圈厚光环 + 空间波动
+	IDS.soft("vfx", "ring", [root, g + Vector3.UP * 0.1, Vector3.UP, rad * 1.5, aw_on, {"thick": 1.6, "life": 0.5, "flare": false}])
+	Vfx.space_ring(rp + Vector3.UP * 0.5, rad * (2.6 + 0.4 * float(t)), col, 0.55 + 0.1 * float(t), 0.05 + 0.02 * float(t))
+	_remote_later(0.07, func() -> void:
+		IDS.soft("vfx", "ring", [root if is_instance_valid(root) else Vfx.root, g + Vector3.UP * 0.25, Vector3.UP, rad * 2.0, aw_on, {"thick": 0.7, "life": 0.7, "flare": false}]))
+	# 3 放射状地裂电弧：贴地往外爬，0.1 秒后同一批再闪一遍（像地面裂开、雷在缝里跑）
+	var n_crack := int(float(6 + 3 * t) * (0.6 if lite else 1.0))
+	var a0 := randf() * TAU
+	var lines: Array = []
+	for i in n_crack:
+		var ang := a0 + TAU * (float(i) + randf_range(-0.3, 0.3)) / float(n_crack)
+		var ln := rad * randf_range(1.2, 2.1)
+		var e := g + Vector3(cos(ang), 0.0, sin(ang)) * ln
+		lines.append([g + Vector3(cos(ang), 0.0, sin(ang)) * rad * 0.2, e])
+	for ab: Array in lines:
+		IDS.soft("vfx", "bolt", [root, ab[0], ab[1], aw_on, {"width": 0.08 + 0.025 * float(t), "rough": 0.12, "amp": 0.55, "forks": 3, "life": 0.6, "smoke": false, "ends": 0, "glow": 1.7}])
+	_remote_later(0.11, func() -> void:
+		for ab2: Array in lines:
+			if randf() < 0.7:
+				IDS.soft("vfx", "bolt", [Vfx.root, ab2[0], ab2[1], aw_on, {"width": 0.06 + 0.015 * float(t), "rough": 0.14, "amp": 0.6, "forks": 2, "life": 0.45, "smoke": false, "ends": 0, "glow": 1.3}]))
+	# 4 碎石翻飞 + 尘墙 + 烟柱
+	var stones := [Color(0.58, 0.56, 0.54), Color(0.44, 0.43, 0.42), Color(0.7, 0.68, 0.65), Color(0.33, 0.32, 0.32), Color(0.95, 0.95, 0.97)]
+	Vfx.debris(rp + Vector3.UP * 0.3, Vector3.UP, stones, int(float(14 + 10 * t) * (0.5 if lite else 1.0)), 10.0 + 4.0 * float(t), 1.3 + 0.35 * float(t))
+	Vfx.dust(g + Vector3.UP * 0.1, int(float(14 + 8 * t) * (0.5 if lite else 1.0)), 6.0 + 2.5 * float(t), 1.5 + 0.45 * float(t))
+	IDS.soft("vfx", "smoke", [root, rp, rad * 1.1, aw_on, {"ground": true, "life": 2.4 + 0.4 * float(t), "rise": 1.6, "dens": 0.8, "lit": 0.7, "swirl": 0.9}])
+	IDS.soft("vfx", "smoke", [root, g, rad * 1.9, aw_on, {"ground": true, "life": 2.0 + 0.3 * float(t), "rise": 0.35, "dens": 0.6, "lit": 0.3, "swirl": 0.5}])     # 贴地往外滚的尘墙
+	# 5 细长火花：往上的喷泉 + 贴地四散
+	IDS.soft("vfx", "sparks", [root, rp + Vector3.UP * 0.1, Vector3.UP, int(24.0 + 16.0 * float(t)), aw_on, {"spread": 28.0, "speed": 20.0 + 5.0 * float(t), "life": 0.9 + 0.15 * float(t)}])
+	IDS.soft("vfx", "sparks", [root, rp + Vector3.UP * 0.15, Vector3.UP, int(16.0 + 12.0 * float(t)), aw_on, {"spread": 86.0, "speed": 15.0 + 3.0 * float(t), "life": 0.7}])
+	# 6 坑里余电乱窜（2 秒，越来越稀）
+	var n_res := int(float(8 + 5 * t) * (0.6 if lite else 1.0))
+	for i in n_res:
+		_remote_later(0.2 + 1.9 * pow(float(i) / float(maxi(n_res, 1)), 1.4) + randf() * 0.08, func() -> void:
+			var ang2 := randf() * TAU
+			var p0 := g + Vector3(cos(ang2), 0.0, sin(ang2)) * rad * randf_range(0.1, 0.5)
+			var ang3 := ang2 + randf_range(1.6, 4.6)
+			var p1 := g + Vector3(cos(ang3), 0.0, sin(ang3)) * rad * randf_range(0.3, 0.8)
+			IDS.soft("vfx", "bolt", [Vfx.root, p0, p1, aw_on, {"width": 0.05, "rough": 0.15, "amp": 0.5, "forks": 2, "life": 0.3, "smoke": false, "ends": 0, "glow": 1.1}]))
+	# 7 三档：外圈三道落雷跟着砸（晚 0.12~0.3 秒，一圈排开）
+	if t >= 3:
+		var b0 := randf() * TAU
+		for i in 3:
+			var ang4 := b0 + TAU * float(i) / 3.0
+			var q := rp + Vector3(cos(ang4), 0.0, sin(ang4)) * rad * 1.25
+			_remote_later(0.12 + 0.08 * float(i), func() -> void:
+				IDS.soft("vfx", "strike", [Vfx.root, q, rad * 0.3, aw_on, {"lead": 0.0, "big": 0, "cloud": false}]))
+	Sfx.play("fist_boom", -6.0 + 1.5 * float(t), 1.0 - 0.1 * float(t))
+	Sfx.play("thunder", -5.0 + 1.0 * float(t), 0.9 - 0.08 * float(t))
 
 
 ## 三档的落点爆（晚 CHG_BURST_DELAY 秒、单独一个命中包）
@@ -951,8 +1289,15 @@ func clear() -> void:
 		if v != null and not bool(shot["landed"]):
 			IDS.call_on(v, "pop", [])
 	_shots.clear()
+	for tw: Dictionary in _twins:
+		var tv: Variant = (tw["vis"] as WeakRef).get_ref() if tw["vis"] is WeakRef else null
+		if IDS.ok(tv):
+			IDS.call_on(tv, "pop", [])
+	_twins.clear()
 	_held = 0.0
 	_tier = 0
+	_full_t = 0.0
+	_full_beat = 0.0
 	_released = false
 	_settle = 0.0
 	_wait = 0
@@ -1022,7 +1367,7 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 		var old := _remote_form_near(pos)
 		match sub:
 			IDS.FORM_CHG:
-				IDS.soft("vfx", "gather", [Vfx.root, pos, 1.3, float(IDS.CHG_TIERS[0]), aw_on])
+				IDS.soft("vfx", "gather", [Vfx.root, pos, 1.9, float(IDS.CHG_TIERS[2]), aw_on, {"axis": dir.normalized() if dir.length_squared() > 0.0001 else Vector3.UP, "len": float(IDS.CHG_LEN[2]) * 0.8}])
 			IDS.FORM_CHG_TIER:
 				var tier_n := clampi(val, 1, 3)
 				if old != null:
@@ -1036,9 +1381,8 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 					var d := dir.normalized() if dir.length_squared() > 0.0001 else Vector3.FORWARD
 					var right := d.cross(Vector3.UP)
 					right = right.normalized() if right.length_squared() > 0.0001 else Vector3.RIGHT
-					var tilt := deg_to_rad(IDS.CHG_TILT_DEG)
-					n.global_basis = Basis.looking_at((right * cos(tilt) + Vector3.UP * sin(tilt)).normalized(), Vector3.UP)
-					n.global_position = pos
+					n.global_basis = Basis.looking_at(d, Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT)      # 2026-12-07 正对出手方向
+					n.global_position = pos + d * (float(IDS.CHG_LEN[tier_n - 1]) * 0.5 - FORM_LEN0 * 0.5)
 					IDS.call_on(n, "appear", [0.15])
 				IDS.soft("vfx", "flare", [pos, 0.45 + 0.25 * float(tier_n), aw_on, 0.1])
 			_:
@@ -1068,8 +1412,8 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 		_remote_tear(pos, land, speed, aw_on)
 		IDS.soft("vfx", "bolt", [Vfx.root, pos, land, aw_on, {}])
 	_remote_later(ln / speed, func() -> void:
-		IDS.soft("vfx", "impact", [Vfx.root, land, Vector3.UP, 1.0 + 0.5 * float(tier2), aw_on])
-		IDS.soft("vfx", "smoke", [Vfx.root, land, float(IDS.CHG_BLAST[tier2 - 1]) * 0.6, aw_on]))
+		land_fx(land, dir.normalized() if dir.length_squared() > 1e-6 else Vector3.DOWN, tier2, aw_on, null)
+		IDS.soft("post", "pulse", [land, float(IDS.CHG_LAND_PULSE[tier2 - 1]) * 0.6, {"aw": aw_on}]))
 	if tier2 >= 3:
 		_remote_later(ln / speed + IDS.CHG_BURST_DELAY, func() -> void:
 			IDS.soft("vfx", "strike", [Vfx.root, land, float(IDS.CHG_BLAST[2]) * 0.6, aw_on, {"lead": 0.0, "big": 1}]))

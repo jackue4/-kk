@@ -1,0 +1,21 @@
+== base desk codex: 0 fails / 17 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 23 秒
+== base desk grow: 0 fails / 12 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== base desk forge: 0 fails / 3 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 6 秒
+== base desk synth: 0 fails / 6 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== base desk synthaw: 0 fails / 4 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== base desk fuse: 0 fails / 10 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 33 秒
+== base desk decomp: 0 fails / 7 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 11 秒
+== base desk decompall: 0 fails / 9 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 10 秒
+== base desk keep: 0 fails / 10 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 27 秒
+ALLDONE
+== base mob codex: 0 fails / 17 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 23 秒
+== base mob grow: 0 fails / 12 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== base mob cards: 0 fails / 0 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 4 秒
+== base mob forge: 0 fails / 3 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 6 秒
+== base mob synth: 0 fails / 6 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 15 秒
+== base mob synthaw: 0 fails / 4 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 16 秒
+== base mob fuse: 0 fails / 10 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 33 秒
+== base mob decomp: 1 fails / 6 pass; 0 script errors; [inhui] 结论：有问题（不通过 1 项）; 用时 11 秒
+== base mob decompall: 0 fails / 9 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 10 秒
+== base mob keep: 0 fails / 10 pass; 0 script errors; [inhui] 结论：全部通过（不通过 0 项）; 用时 27 秒
+ALLDONE

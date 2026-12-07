@@ -15,6 +15,8 @@ var cam: CameraRig
 var _ok := true
 var _saved := {}
 var _shot_seen: Array = []
+var _giant_frames := 0
+var _wheel_frames := 0
 
 
 func _ready() -> void:
@@ -131,6 +133,7 @@ func _run() -> void:
 	player = m.get("player")
 	cam = m.get("cam")
 	cam.set("capture_mouse", false)
+	RenderingServer.frame_pre_draw.connect(_scan_wheels)      # 12-07：诀盘新建那一帧按原始大小画在场地正中（见 fj_wheel._ready）
 	await _wait(2.0)
 	var hub: Node = m.get("hub")
 	if hub == null:
@@ -444,6 +447,7 @@ func _run() -> void:
 	RenderingServer.viewport_set_measure_render_time(vrid, false)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	Engine.max_fps = 60
+	_check(_giant_frames == 0, "没有诀盘按原始大小（几十米）画出来（%d 帧有；看过 %d 个诀盘帧）" % [_giant_frames, _wheel_frames])
 	if OS.get_cmdline_user_args().has("--bt-quick"):
 		_say("RESULT（--bt-quick：只量帧时）%s" % ("通过" if _ok else "有失败项"))
 		get_tree().quit()
@@ -695,3 +699,24 @@ func _on_screen(level: Node) -> int:
 		if mb.visible and mb.global_position.distance_to(pos) < 200.0 and not c3.is_position_behind(mb.global_position):
 			n += 1
 	return n
+
+
+## 每帧画之前：Vfx 根下的诀盘里，有没有看得见、却还是模型原始大小的（正常缩到 1 米左右，缩放约 0.01）
+func _scan_wheels() -> void:
+	var roots: Array = [m.get_node_or_null("Vfx")]
+	if Vfx.root != null and is_instance_valid(Vfx.root) and not roots.has(Vfx.root):
+		roots.append(Vfx.root)
+	var big := false
+	for r: Variant in roots:
+		if r == null or not is_instance_valid(r):
+			continue
+		for n: Node in (r as Node).get_children():
+			var wh: Variant = n.get("_wheel") if n.get_script() != null and (n.get_script() as Script).resource_path.ends_with("fj_wheel.gd") else null
+			if not (wh is Node3D):
+				continue
+			_wheel_frames += 1
+			var w3 := wh as Node3D
+			if w3.is_visible_in_tree() and w3.global_basis.get_scale().x > 0.1:
+				big = true
+	if big:
+		_giant_frames += 1

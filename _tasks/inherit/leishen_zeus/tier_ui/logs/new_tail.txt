@@ -1,0 +1,26 @@
+== new_desk_book_all_some: 0 fails / 54 pass; 0 script errors; [codex] 结论：全部通过（不通过 0 项）; 用时 71 秒
+== new_mob_book_all_some: 0 fails / 54 pass; 0 script errors; [codex] 结论：全部通过（不通过 0 项）; 用时 70 秒
+== new_desk_book_apex_some: 0 fails / 6 pass; 0 script errors; [codex] 结论：全部通过（不通过 0 项）; 用时 19 秒
+== new_mob_book_apex_some: 1 fails / 5 pass; 0 script errors; [codex] 结论：有问题（不通过 1 项）; 用时 18 秒
+== c3d: 6 / 6 shots; errors 0 / 0
+== cmp desk
+max   0  >8: 0.0000%  mean 0.0000  c2d_0.png
+max   0  >8: 0.0000%  mean 0.0000  c2d_1.png
+max   0  >8: 0.0000%  mean 0.0000  c2d_2.png
+max   0  >8: 0.0000%  mean 0.0000  c3d_0.png
+max   0  >8: 0.0000%  mean 0.0000  c3d_1.png
+max   0  >8: 0.0000%  mean 0.0000  c3d_2.png
+max   0  >8: 0.0000%  mean 0.0000  c3d_3.png
+== cmp gl
+max   0  >8: 0.0000%  mean 0.0000  c2d_0.png
+max   0  >8: 0.0000%  mean 0.0000  c2d_1.png
+max   0  >8: 0.0000%  mean 0.0000  c2d_2.png
+max   1  >8: 0.0000%  mean 0.0001  c3d_0.png
+max   1  >8: 0.0000%  mean 0.0001  c3d_1.png
+max   1  >8: 0.0000%  mean 0.0001  c3d_2.png
+max   1  >8: 0.0000%  mean 0.0001  c3d_3.png
+== flick leishen_zeus 300: mean 0.273  p99 2.00  p99.9 9.00  max 80.0  over24 0.6713%  over48 0.3746%
+== flick leishen_zeus 120: mean 0.447  p99 4.00  p99.9 23.00  max 72.0  over24 2.2994%  over48 1.0163%
+== flick hualong 300: mean 0.575  p99 9.00  p99.9 21.00  max 87.0  over24 1.2709%  over48 0.1217%
+== flick hualong 120: mean 0.591  p99 6.00  p99.9 25.00  max 86.0  over24 3.2033%  over48 0.2535%
+TAILDONE

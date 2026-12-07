@@ -47,6 +47,8 @@ var _dmg_pvp := 1.0
 var _dur_full := 15.0
 var _cd_full := 35.0
 var _grace := 0.0
+## 2026-12-07 测试开关 --inherit-forever：传承不倒计时；结束（终结 / 倒地等）后不留虚弱和冷却，马上能再吃。正式游玩没有这个参数，不受影响
+var _forever := OS.get_cmdline_user_args().has("--inherit-forever") or Defs.web_default()      # 网页版正式页面默认永久（inherit_defs.web_default）
 var _eq_id := ""            # 本命传承（每 0.25 秒问一次存档：按钮每帧都要问）
 var _eq_t := 0.0
 var awake_joined := false   # 自检用：最近这一回是不是在英雄觉醒中吃的（§五：直接进传承的觉醒状态）
@@ -409,7 +411,7 @@ func end(reason := "") -> void:
 		player.kit = hero_kit
 	hero_kit = null
 	fruit_t = 0.0
-	if reason == "reset":
+	if reason == "reset" or _forever:
 		# 关卡复位（擂台开局 / 打坐 / 换场 / 复活）：不留虚弱和冷却（§十四 化龙不花东西，复位等于这一回没发生）
 		weak_t = 0.0
 		cd_t = 0.0
@@ -490,7 +492,7 @@ func tick(dt: float) -> void:
 	if inh_kit != null and is_instance_valid(inh_kit) and bool(inh_kit.get("_fin_pending")) and not awake and not bool(a.get("_awake_was")):
 		end("finisher")
 		return
-	if not awake:
+	if not awake and not _forever:
 		fruit_t = maxf(fruit_t - dt, 0.0)
 		if fruit_t <= 0.0:
 			_grace += dt

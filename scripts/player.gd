@@ -664,6 +664,8 @@ func _apply_blade() -> void:
 	var bm := melee.sword.get_meta("blade_mat") as StandardMaterial3D
 	if bm == null:
 		return
+	if melee.sword.has_method("set_float"):
+		melee.sword.call("set_float", self if blade_always() else null)      # 2026-12-04 剑武器：刀不在手上，悬在身边
 	if bool(hero_def.get("blade_always", false)):
 		bm.albedo_color = hero_def.get("sword_col", Color(0.86, 0.9, 0.95)) as Color
 		bm.emission = hero_def.get("sword_glow", Realm.line_color(realm)) as Color

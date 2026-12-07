@@ -199,11 +199,13 @@ func equip_hero(id: String) -> void:
 	_pmap = d.get("pose_map", {})
 	_blade = bool(d.get("blade_always", false)) or str(d.get("blade", "")) == "sword"
 	if bool(d.get("blade_always", false)) and _sword == null:
-		_sword = MeshLib.make_sword(d.get("sword_glow", Color(0.45, 0.85, 1.0)) as Color)
+		_sword = preload("res://scripts/blade_flow.gd").make(d.get("sword_glow", Color(0.45, 0.85, 1.0)) as Color, realm_idx)
 		var bm := _sword.get_meta("blade_mat") as StandardMaterial3D
 		bm.albedo_color = d.get("sword_col", Color(0.86, 0.9, 0.95)) as Color
 		bm.emission_energy_multiplier = 0.9
-		rig.set_weapon(_sword, 1.0, -0.375, 0.72)
+		rig.set_weapon(_sword, 1.0, -0.375, preload("res://scripts/blade_flow.gd").tip_of(_sword))
+		if _sword.has_method("set_float"):
+			_sword.call("set_float", self)
 	# 拼招时摆的姿势：从这位英雄满段连招的片段里取攻击姿势
 	_cl_poses = []
 	var mc := director.call("hclip", id, "m1c") as Dictionary

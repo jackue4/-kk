@@ -517,14 +517,14 @@ func _build_hero() -> void:
 	var weapon: Node3D
 	if _blade:
 		var gc: Color = def.get("sword_glow", Color(0.6, 0.8, 1.0))
-		weapon = MeshLib.make_sword(gc)
+		weapon = preload("res://scripts/blade_flow.gd").make(gc, Profile.realm())
 		var bmat := weapon.get_meta("blade_mat") as StandardMaterial3D
 		if bmat != null:
 			bmat.albedo_color = def.get("sword_col", Color(0.86, 0.9, 0.95)) as Color
 			bmat.emission_energy_multiplier = 0.9
 	else:
 		weapon = Node3D.new()
-	_rig = Rig.new(_hero, weapon, 1.0, -0.375, 0.72)
+	_rig = Rig.new(_hero, weapon, 1.0, -0.375, preload("res://scripts/blade_flow.gd").tip_of(weapon))
 	var pmap: Variant = def.get("pose_map", {})
 	if pmap is Dictionary:
 		_rig.remap = pmap

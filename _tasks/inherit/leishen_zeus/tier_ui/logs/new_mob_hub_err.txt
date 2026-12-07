@@ -1,0 +1,1562 @@
+WARNING: Particle trails are only available when using the Forward+ or Mobile renderer.
+   at: set_code (drivers/gles3/storage/material_storage.cpp:3163)
+   GDScript backtrace (most recent call first):
+       [0] _boot_hub (res://_tasks/inherit/ui_test.gd:76)
+WARNING: Sub-emitter modes other than SUB_EMITTER_DISABLED are not supported in the Compatibility renderer.
+   at: set_sub_emitter_mode (scene/resources/particle_process_material.cpp:2288)
+   GDScript backtrace (most recent call first):
+       [0] _boot_hub (res://_tasks/inherit/ui_test.gd:76)
+WARNING: Depth of field blur is only available when using the Forward+ or Mobile renderer.
+   at: camera_attributes_set_dof_blur (servers/rendering/storage/camera_attributes_storage.cpp:74)
+   GDScript backtrace (most recent call first):
+       [0] _ready (res://scripts/camera_rig.gd:213)
+       [1] _ready (res://scripts/main.gd:162)
+       [2] _boot_hub (res://_tasks/inherit/ui_test.gd:77)
+WARNING: The Compatibility renderer does not support particle trails.
+   at: particles_set_trails (drivers/gles3/storage/particles_storage.cpp:303)
+   GDScript backtrace (most recent call first):
+       [0] _ribbon_particles (res://scripts/vfx.gd:258)
+       [1] wind_stream (res://scripts/vfx.gd:316)
+       [2] _build_body (res://scripts/player.gd:371)
+       [3] _ready (res://scripts/player.gd:213)
+       [4] _ready (res://scripts/main.gd:176)
+       [5] _boot_hub (res://_tasks/inherit/ui_test.gd:77)
+WARNING: The Compatibility renderer does not support particle trails.
+   at: particles_set_trail_bind_poses (drivers/gles3/storage/particles_storage.cpp:309)
+   GDScript backtrace (most recent call first):
+       [0] _ribbon_particles (res://scripts/vfx.gd:261)
+       [1] wind_stream (res://scripts/vfx.gd:316)
+       [2] _build_body (res://scripts/player.gd:371)
+       [3] _ready (res://scripts/player.gd:213)
+       [4] _ready (res://scripts/main.gd:176)
+       [5] _boot_hub (res://_tasks/inherit/ui_test.gd:77)
+SCRIPT ERROR: Parse Error: Could not preload resource script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:39)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:39)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "IDS" constant because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:39)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:792)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "size" parameter because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:792)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:792)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "life" parameter because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:792)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "gs" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:88)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:129)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "ls" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:245)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:248)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:249)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "lk" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:253)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:257)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:259)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:260)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:260)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:261)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:271)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:271)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:284)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:298)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:309)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:314)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:330)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:332)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:347)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:355)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:357)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:360)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:369)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:369)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "cap_extra" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:369)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:371)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:373)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:393)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:395)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:395)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:404)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:404)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:412)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:421)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:438)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:441)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:441)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:442)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:448)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:453)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:456)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:456)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:474)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:474)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:504)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "lk" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:509)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:531)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:533)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:544)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:552)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:552)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:553)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:558)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:559)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:564)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:565)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:569)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:572)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:572)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:575)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:575)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:576)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:583)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:586)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:593)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:593)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:593)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "sub" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:593)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:594)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:595)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:599)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:599)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:599)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:602)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:602)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:602)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:602)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:602)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:605)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:605)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:609)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:609)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:617)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:620)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:661)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:664)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:671)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:671)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:675)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:683)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:685)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:687)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:691)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:692)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:695)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:696)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:706)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:708)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:710)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:712)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:714)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:716)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:733)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:734)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:734)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:739)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:744)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:748)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:753)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:758)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "on" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:758)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:771)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:771)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:772)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:908)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:925)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:925)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:983)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1056)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1061)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1065)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "off" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1065)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1066)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1068)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Cannot infer the type of "r" variable because the value doesn't have a set type.
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1092)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1096)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1098)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1105)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1105)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1110)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1112)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1115)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1117)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1122)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1123)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1136)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1153)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1159)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1163)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1171)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1173)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1176)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1195)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1201)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1207)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1211)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1217)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1224)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1228)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1234)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1245)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1262)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1268)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1280)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1286)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1286)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1286)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1293)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1316)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1330)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+SCRIPT ERROR: Parse Error: Could not resolve script "res://scripts/inherit/leishen_zeus/lz_ids.gd".
+   at: GDScript::reload (res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd:1332)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
+ERROR: Failed to load script "res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd" with error "Parse error".
+   at: load (modules/gdscript/gdscript_resource_format.cpp:46)
+   GDScript backtrace (most recent call first):
+       [0] warm (res://scripts/hero_fx.gd:318)
+       [1] <anonymous lambda> (res://scripts/warmup.gd:723)
+       [2] _batch (res://scripts/warmup.gd:103)
+       [3] run (res://scripts/warmup.gd:720)
+       [4] _batch (res://scripts/warmup.gd:123)
+       [5] _frames (res://scripts/warmup.gd:65)
