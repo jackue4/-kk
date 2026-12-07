@@ -363,8 +363,14 @@ func _run() -> void:
 			await _grow()
 		elif p.begins_with("draw") and p != "draw":
 			await _draw_case(p)
-		elif p in ["synth", "synthaw", "fuse", "decomp", "decompall", "keep"]:
+		elif p in ["synth", "synthaw", "fuse", "decomp", "decompall", "keep", "fuseapex", "decompapex", "synthapex"]:
 			await _forge_case(p)
+		elif p == "apexcards":
+			await _apex_cards()
+		elif p == "apexgrow":
+			await _apex_grow()
+		elif p == "apexcodex":
+			await _apex_codex()
 		elif p == "draw" or p == "forge":
 			await open_ui(p, "hualong")
 			await wait(1.0)
@@ -426,6 +432,112 @@ func _cards() -> void:
 	await shot("cards")
 	box.queue_free()
 	await process_frame
+
+
+# ---------- 帝阶（2026-12-07，第 6 档，只有雷神宙斯）：卡面 / 养成 / 老 2D 图鉴 / 炼化（fuseapex / decompapex / synthapex 在 _forge_case）----------
+
+## 六阶的卡排一排（凡 → 帝）+ 神 / 帝放大对照（正面、带倾斜、没得到的、背面）
+func _apex_cards() -> void:
+	var box := Control.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(box)
+	var bg := ColorRect.new()
+	bg.color = Color(0.08, 0.075, 0.1)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.add_child(bg)
+	var vs: Vector2 = root.get_visible_rect().size
+	var bw := minf(vs.x / 6.4, 250.0)
+	# 先摆「没得到」的那张（这时自检档里还没有雷神宙斯），再发一份摆其余的
+	var lk: Control = Card.new()
+	lk.size = Vector2(bw, bw * 1.5)
+	lk.set("hd", true)
+	box.add_child(lk)
+	lk.position = Vector2(vs.x * (0.12 + 0.19 * 3.0) - bw * 0.5, vs.y * 0.72 - bw * 0.75 + 20.0)
+	lk.call("set_card", "leishen_zeus")
+	check("没得到的帝阶卡是锁着的（墨影）", bool(lk.get("locked")))
+	Store.grant("leishen_zeus", 1, 0, false)
+	var ids := ["tayun_bu", "lihuo_hulu", "xuanbing_pozhenqiang", "jiuxiao_yinlei", "hualong", "leishen_zeus"]
+	var w := minf(vs.x / 8.2, 190.0)
+	var tiers: Array = []
+	for i in ids.size():
+		var c: Control = Card.new()
+		c.size = Vector2(w, w * 1.5)
+		box.add_child(c)
+		c.position = Vector2(vs.x * (float(i) + 0.7) / 6.4 - w * 0.5, vs.y * 0.27 - w * 0.75)
+		c.call("set_card", ids[i])
+		tiers.append(Defs.tier_of(ids[i]))
+	check("六张卡 = 凡 → 帝各一张", tiers == [0, 1, 2, 3, 4, 5], str(tiers))
+	# 第二排：神阶（对照）、帝阶正面、帝阶倾斜、帝阶没得到（压暗）、帝阶背面
+	var big_ids := ["hualong", "leishen_zeus", "leishen_zeus", "leishen_zeus", "leishen_zeus"]
+	for j in big_ids.size():
+		if j == 3:
+			continue
+		var big: Control = Card.new()
+		big.size = Vector2(bw, bw * 1.5)
+		big.set("hd", true)
+		box.add_child(big)
+		big.position = Vector2(vs.x * (0.12 + 0.19 * float(j)) - bw * 0.5, vs.y * 0.72 - bw * 0.75 + 20.0)
+		big.call("set_card", big_ids[j])
+		if j == 2:
+			big.set("ext_tilt", Vector2(0.32, -0.12))
+			big.set("aw", 3)              # 觉醒珠亮三颗（看白金底上的亮 / 暗珠）
+			big.call("_push_static")
+		elif j == 4:
+			big.call("set_back", true)
+	await wait(1.2)
+	await shot("apexcards")
+	await wait(2.5)
+	await shot("apexcards")
+	box.queue_free()
+	await process_frame
+
+
+## 养成页：有了的帝阶（碎片价 80、图标是帝阶碎片）→ 份数吃光时那颗钮写「去融合」、点了开在融合台的神阶那一档
+func _apex_grow() -> void:
+	Store.grant("leishen_zeus", 3, 1, false)
+	Store.add_shards(5, 16)
+	await open_ui("grow", "leishen_zeus")
+	await wait(1.6)
+	var pg: Control = ui.get("page")
+	check("养成页开出来、是雷神宙斯（帝阶）", str(ui.call("tab_key")) == "grow" and str(pg.get("_id")) == "leishen_zeus" and Defs.tier_of("leishen_zeus") == 5)
+	var cic: TextureRect = pg.get("_cost_ic")
+	check("按钮右边写「帝阶碎片 有/要」（16/%d）、图标是帝阶碎片" % int(Defs.SYNTH_COST[5]), str((pg.get("_cost_lab") as Label).text) == "16/%d" % int(Defs.SYNTH_COST[5])
+			and cic.texture != null and cic.texture.resource_path.ends_with("shard_5.png"), "%s %s" % [str((pg.get("_cost_lab") as Label).text), cic.texture.resource_path if cic.texture != null else "-"])
+	var l5: Label = ui.call("counter_label", "s5") as Label
+	check("顶栏：有帝阶碎片时多出帝阶那一格（16）", l5 != null and l5.is_visible_in_tree() and l5.text == "16", l5.text if l5 != null else "-")
+	await shot("apexgrow")
+	# 份数吃光：那颗钮写「去融合」
+	(Store.data()["owned"]["leishen_zeus"] as Dictionary)["cnt"] = 0
+	Store.add_shards(5, -16)
+	await open_ui("grow", "leishen_zeus")
+	await wait(1.6)
+	pg = ui.get("page")
+	var bg: Button = pg.get("_btn_get")
+	check("份数吃光：「去融合」（不是去启灵）", bg != null and bg.visible and bg.text == "去融合", bg.text if bg != null else "-")
+	var l5b: Label = ui.call("counter_label", "s5") as Label
+	check("顶栏：帝阶碎片 0 → 那一格收起来（凡 → 神五格照旧）", l5b == null or not l5b.is_visible_in_tree())
+	await shot("apexgrow")
+	bg.pressed.emit()
+	await wait(1.6)
+	var fp: Control = ui.get("page")
+	check("点「去融合」→ 炼化页的融合台、停在神阶（神 ×%d → 帝）" % Defs.fuse_n(4), str(ui.call("tab_key")) == "forge" and str(fp.call("mode")) == "fuse" and int(fp.get("_tier")) == 4 and int(fp.call("_slot_n")) == Defs.fuse_n(4),
+			"%s %s %s" % [str(ui.call("tab_key")), str(fp.call("mode")) if fp.has_method("mode") else "-", str(fp.get("_tier"))])
+	await shot("apexgrow")
+
+
+## 老 2D 图鉴（--codex2d）：帝阶没得到 → 「去融合」；得到了 → 正中的大卡
+func _apex_codex() -> void:
+	await open_ui("codex", "leishen_zeus")
+	await wait(1.6)
+	var pg: Control = ui.get("page")
+	check("图鉴开在雷神宙斯", str(ui.call("tab_key")) == "codex" and str(pg.call("cur_id")) == "leishen_zeus", str(pg.call("cur_id")))
+	if pg.get("_btn_eq") is Button:
+		check("没得到的帝阶：按钮写「去融合」", str((pg.get("_btn_eq") as Button).text) == "去融合", str((pg.get("_btn_eq") as Button).text))
+	await shot("apexcodex")
+	Store.grant("leishen_zeus", 1, 0, false)
+	await open_ui("codex", "leishen_zeus")
+	await wait(1.8)
+	await shot("apexcodex")
 
 
 func _codex() -> void:
@@ -1269,7 +1381,14 @@ func _forge_case(p: String) -> void:
 	Store.add_shards(4, int(Defs.SYNTH_COST[4]))      # §十八：神阶 / 天阶碎片各再给一份的价（合成神阶 / 天阶都够）
 	Store.add_shards(3, int(Defs.SYNTH_COST[3]))
 	Store.seed_rng(5)
-	var mode := "synth" if p.begins_with("synth") else ("decomp" if p == "keep" or p == "decompall" else p)
+	if p.ends_with("apex"):      # 2026-12-07 帝阶：神阶备 3 份（融合）；帝阶 ×2（分解）；帝阶碎片够合成一份（合成）
+		(own["hualong"] as Dictionary)["cnt"] = Defs.fuse_n(4)
+		if p == "decompapex":
+			Store.grant("leishen_zeus", 1, 0, false)
+			(own["leishen_zeus"] as Dictionary)["cnt"] = 2
+		elif p == "synthapex":
+			Store.add_shards(5, int(Defs.SYNTH_COST[5]))
+	var mode := "synth" if p.begins_with("synth") else ("decomp" if p == "keep" or p.begins_with("decomp") else ("fuse" if p.begins_with("fuse") else p))
 	await open_ui("forge", mode)
 	await wait(1.1)
 	var pg: Control = ui.get("page")
@@ -1401,6 +1520,69 @@ func _forge_case(p: String) -> void:
 			check("一波烧完、临时卡收掉", (pg.get("_wave") as Array).is_empty())
 		"keep":
 			await _keep_case(pg, p)
+		"fuseapex":
+			# 2026-12-07 神 → 帝：3 合一，只出雷神宙斯（帝阶不进启灵池，这是它的主要来源）
+			var n4a := Defs.fuse_n(4)
+			pg.call("pick_tier", 4)
+			await wait(0.6)
+			check("神阶能选了：%d 个槽（神 ×%d → 帝）" % [n4a, n4a], int(pg.get("_tier")) == 4 and int(pg.call("_slot_n")) == n4a and int(pg.call("tier_copies", 4)) == Store.spendable_count(4),
+					"%s / %s" % [str(pg.get("_tier")), str(pg.call("_slot_n"))])
+			await shot(p)
+			pg.call("auto_fill")
+			await film(p, 2.0, func() -> bool: return true, 0.1, 1.2)
+			check("一键放入 %d 份神阶" % n4a, int(pg.call("fuse_count")) == n4a, str(pg.call("fuse_count")))
+			var g0a := Store.spendable_count(4)
+			var lg7 := {}
+			_fx_probe(pg, "s4", lg7)
+			pg.call("do_fuse")
+			await film(p, 25.0, func() -> bool: return not bool(pg.call("busy")), 0.1, 1.8)
+			lg7["stop"] = true
+			check("神 → 帝：神阶份数 -%d、得到雷神宙斯 ×1" % n4a, Store.spendable_count(4) == g0a - n4a and Store.is_owned("leishen_zeus") and Store.cnt("leishen_zeus") == 1,
+					"神 %d → %d，雷神宙斯 ×%d" % [g0a, Store.spendable_count(4), Store.cnt("leishen_zeus")])
+			_check_no_crack(pg, lg7, "融合（神 → 帝）")
+			check("融合（神 → 帝）：%d 张卡都在消融、光核绽开" % n4a, int(lg7.get("dfx", 0)) == n4a and bool(lg7.get("bloom", false)), str(lg7))
+			pg.call("pick_tier", 5)
+			await wait(0.6)
+			check("帝阶已臻极境：融合台选不上帝阶", int(pg.get("_tier")) == 4, str(pg.get("_tier")))
+		"decompapex":
+			# 帝阶的分解消融：×2 → 分一份得帝阶碎片 8（先确认）；顶栏的帝阶那一格这时才露出来，碎片飞过去
+			pg.call("pick_tier", 5)
+			await wait(0.5)
+			pg.call("select", "leishen_zeus")
+			await wait(0.7)
+			var l5a: Label = ui.call("counter_label", "s5") as Label
+			check("分解前：帝阶碎片 0、顶栏没有帝阶那一格", Store.shards(5) == 0 and (l5a == null or not l5a.is_visible_in_tree()))
+			await shot(p)
+			var g5 := int(Defs.DUP_SHARDS[5])
+			pg.call("do_decomp", false)
+			await wait(0.4)
+			check("帝阶分解先确认", bool(ui.call("modal_open")), _modal_text())
+			await shot(p)
+			var lg8 := {}
+			_fx_probe(pg, "s5", lg8)
+			ui.call("press_confirm")
+			await film(p, 10.0, func() -> bool: return not bool(pg.call("busy")), 0.06, 1.2)
+			lg8["stop"] = true
+			var l5c: Label = ui.call("counter_label", "s5") as Label
+			check("分解一份帝阶 → 帝阶碎片 +%d、×1；顶栏露出帝阶那一格、数对" % g5, Store.shards(5) == g5 and Store.cnt("leishen_zeus") == 1 and l5c != null and l5c.is_visible_in_tree() and l5c.text == str(g5),
+					"碎片 %d，×%d，牌 %s" % [Store.shards(5), Store.cnt("leishen_zeus"), l5c.text if l5c != null else "-"])
+			_check_decomp_fx(pg, lg8, 0, g5, "分解帝阶 ×1")
+		"synthapex":
+			pg.call("pick_tier", 5)
+			await wait(0.5)
+			pg.call("select", "leishen_zeus")
+			await wait(0.7)
+			await shot(p)
+			var sh5 := Store.shards(5)
+			check("合成：台子底下「帝阶碎片 有/要」", str((pg.get("_cost_lab") as Label).text) == "%d/%d" % [sh5, int(Defs.SYNTH_COST[5])] and (pg.get("_cost_ic") as TextureRect).texture.resource_path.ends_with("shard_5.png"),
+					str((pg.get("_cost_lab") as Label).text))
+			var lg9 := {}
+			_fx_probe(pg, "s5", lg9)
+			pg.call("do_synth")
+			await film(p, 20.0, func() -> bool: return not bool(pg.call("busy")), 0.1, 1.6)
+			lg9["stop"] = true
+			check("合成没得的帝阶 → 得到、帝阶碎片 -%d" % int(Defs.SYNTH_COST[5]), Store.is_owned("leishen_zeus") and Store.shards(5) == sh5 - int(Defs.SYNTH_COST[5]) and Store.cnt("leishen_zeus") == 1)
+			_check_no_crack(pg, lg9, "合成（帝）")
 	await wait(0.5)
 	await shot(p)
 

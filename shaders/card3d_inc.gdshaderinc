@@ -21,7 +21,7 @@ uniform float locked = 0.0;
 uniform float depth_k = 1.0;          // 0 = 压成一张平卡，1 = 全立体（侧过去时收扁、亮相时弹起来）
 uniform vec2 light_xy = vec2(0.0);    // 主灯跟着指针挪多少（−1..1）
 uniform float flow = 0.0;             // 品阶的流光给多少（0 = 没有：凡阶、未得的卡）
-uniform float flow_tier = 0.0;        // 哪一阶的流光（1 灵 / 2 玄 / 3 天 / 4 神）
+uniform float flow_tier = 0.0;        // 哪一阶的流光（1 灵 / 2 玄 / 3 天 / 4 神 / 5 帝）
 
 varying vec3 v_tx;
 varying vec3 v_ty;
@@ -76,6 +76,16 @@ vec3 xia(float h) {
 	return mix(o, c0, smoothstep(3.0, 4.0, h));
 }
 
+// 帝阶的「棱彩」色带（2026-12-07，和老卡面 inherit_card.gdshader 的 prism 一样）：冰青 → 藤紫 → 绯 → 香槟 → 冰青，饱和度压得很低
+vec3 prism(float h) {
+	h = fract(h) * 4.0;
+	vec3 c0 = vec3(0.58, 0.87, 1.0);
+	vec3 o = mix(c0, vec3(0.75, 0.69, 1.0), smoothstep(0.0, 1.0, h));
+	o = mix(o, vec3(1.0, 0.68, 0.85), smoothstep(1.0, 2.0, h));
+	o = mix(o, vec3(1.0, 0.89, 0.66), smoothstep(2.0, 3.0, h));
+	return mix(o, c0, smoothstep(3.0, 4.0, h));
+}
+
 // 品阶的流光（加到颜色上）。同一天第三版：第二版把反光 / 闪粉拿掉时连这个一起拿了，
 //   用户：「卡片打开后，之前的shader流光效果怎么没了，可以加回去吗」——照老 2D 卡面（inherit_card.gdshader）那几样搬回来：
 //   灵 = 一道玉色光带隔三秒多扫过；玄 = 斜的箔带 + 一道宽亮带，跟着卡的朝向走；天 = 彩光随位置和朝向流动 + 一道宽彩光扫过；
@@ -106,6 +116,13 @@ vec3 card_flow(vec2 q, vec2 tl, float face) {
 		vec3 rb = mix(vec3(1.0), 0.5 + 0.5 * cos(6.2831853 * (h + vec3(0.0, 0.33, 0.67))), 0.62);
 		float sw = s - tl.x * 1.6 + tl.y * 1.1 - (fract(t * 0.16) * 2.6 - 0.5);
 		o = rb * (0.1 * face + exp(-sw * sw * 22.0) * 0.36);
+	} else if (flow_tier > 4.5) {
+		// 帝（2026-12-07）：白金上的一层珠光——一片很宽的光带随朝向挪、自己三十秒漂一个来回，带里的色相在棱彩里缓缓走。
+		// 没有高光芯、没有细带、没有闪点（哑光）；颜色是「偏色」不是「加亮」（减掉棱彩的平均色），白卡框上不会冲成一片白
+		float pb = s - 0.72 - tl.x * 1.6 + tl.y * 1.0 - sin(t * 0.21) * 0.35;
+		float pearl = exp(-pb * pb * 5.0);
+		vec3 pt = prism(s * 0.5 - tl.x * 0.6 + tl.y * 0.4 - t * 0.012);
+		o = ((pt - vec3(0.84, 0.8, 0.88)) * 0.5 + vec3(0.025)) * pearl * face;
 	} else {
 		float hh = s * 0.65 - tl.x * 0.8 + tl.y * 0.5 - t * 0.03;
 		// 绸光：两层宽而柔的光带慢慢淌过去，被很缓的波轻轻推歪（推狠了、收细了就成了闪电裂纹，卡上不要那个）

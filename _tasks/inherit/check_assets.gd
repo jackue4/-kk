@@ -53,8 +53,20 @@ func _init() -> void:
 		if it.get_image().has_mipmaps():
 			n_mip += 1
 	print("icons: %d loaded, %d with mipmaps" % [n_ic, n_mip])
-	if n_ic != 48 or n_mip != 48:
+	if n_ic != 49 or n_mip != 49:      # 2026-12-07：+ 帝阶的雷神宙斯
 		bad += 1
+	# 各阶碎片图标（凡 → 帝）：都在、都带 mipmap
+	for t in 6:
+		var sp := "res://assets/inherit/mats/shard_%d.png" % t
+		var st: Texture2D = load(sp) as Texture2D if ResourceLoader.exists(sp) else null
+		if st == null or not st.get_image().has_mipmaps():
+			printerr("MISSING / no mipmaps ", sp)
+			bad += 1
+	# 帝阶那一枚的大卡图 / 浮雕图
+	for xp: String in ["res://assets/inherit/icons_hd/leishen_zeus.png", "res://assets/inherit/relief/leishen_zeus.png"]:
+		if not ResourceLoader.exists(xp):
+			printerr("MISSING ", xp)
+			bad += 1
 	for n: String in SFX:
 		var p := "res://assets/audio/inherit/%s.ogg" % n
 		var s: AudioStream = load(p) as AudioStream

@@ -56,7 +56,7 @@ const HI_CELL := Vector2(450.0, 600.0)   # 拿在眼前的那张（卡 + 四周 
 const INS_W := 1.2                   # 拿在眼前时卡身多宽（世界单位）
 const RT_N := 4
 const BUILD_STEPS := 5
-const FACE_HOLO := [0.0, 0.0, 0.12, 0.6, 1.0]
+const FACE_HOLO := [0.0, 0.0, 0.12, 0.6, 1.0, 0.3]      # 第 6 项 = 帝阶（2026-12-07）：卡是珠光白，箔光是乘上去的——照神阶给 1.0 整张卡染成彩虹，收到三成
 ## 卡背原图里的四种颜色（底 / 深 / 线 / 米白）和各品阶换成什么、流光多亮（和启灵星界 draw_stage.gd 的同名表一样，自己带一份）
 const BACK_SRC := [Color(0.82, 0.188, 0.094), Color(0.627, 0.137, 0.067), Color(0.914, 0.573, 0.243), Color(0.976, 0.816, 0.533)]
 const BACK_PAL := [
@@ -65,8 +65,11 @@ const BACK_PAL := [
 	[Color(0.133, 0.376, 0.8), Color(0.086, 0.26, 0.612), Color(0.94, 0.77, 0.376), Color(0.976, 0.816, 0.533)],
 	[Color(0.486, 0.22, 0.776), Color(0.345, 0.14, 0.588), Color(0.957, 0.745, 0.43), Color(0.976, 0.816, 0.533)],
 	[Color(0.925, 0.627, 0.118), Color(0.77, 0.227, 0.094), Color(1.0, 0.91, 0.627), Color(1.0, 0.98, 0.91)],
+	[Color(0.72, 0.75, 0.83), Color(0.54, 0.58, 0.69), Color(0.9, 0.74, 0.42), Color(1.0, 0.985, 0.95)],      # 帝阶：白金底、金线（素，不比神阶更闪）
 ]
-const BACK_FOIL := [0.0, 0.2, 0.36, 0.7, 1.25]      # 卡背上的流光 / 细闪
+const BACK_FOIL := [0.0, 0.2, 0.36, 0.7, 1.25, 0.8]      # 卡背上的流光 / 细闪（帝阶故意比神阶收着：哑光）
+## 帝阶新卡入册的墨晕 / 凝卡前沿的光：白金在宣纸上洇不出颜色，换一道霜青
+const ENT_APEX := Vector3(0.42, 0.56, 0.86)
 ## 新卡入册（_tick_entry）：一张接一张隔多久、凝多久、落多久、墨晕散多久、凝的时候悬在纸上多高
 const ENT_GAP := 0.3
 const ENT_FORM := 0.66
@@ -277,7 +280,7 @@ func _build_faces() -> void:
 	for t in Defs.TIERS.size():
 		var ids: Array = Defs.ids_by_tier(t)
 		var n := ids.size()
-		var big := t == 4
+		var big := t >= 4                # 神卷、帝卷：每页 2 张大卡
 		var per := 2 if big else 4
 		var pages := maxi(int(ceil(float(n) / float(per))), 1)
 		if pages % 2 == 1:
@@ -286,7 +289,10 @@ func _build_faces() -> void:
 		for id: Variant in ids:
 			if Store.is_owned(str(id)):
 				got += 1
-		rows.append({"tier": t, "got": got, "total": n, "rect": Rect2(96.0, 196.0 + 124.0 * float(t), 528.0, 108.0), "spread": faces.size() / 2})
+		# 目录行：五卷时一行 108 高、行距 124（196 起）；多了帝卷（六行）收成 96 高、行距 104（184 起）——最后一行的底边还在 800，不压底下的祥云和页码
+		var six := Defs.TIERS.size() > 5
+		var row_r := Rect2(96.0, 184.0 + 104.0 * float(t), 528.0, 96.0) if six else Rect2(96.0, 196.0 + 124.0 * float(t), 528.0, 108.0)
+		rows.append({"tier": t, "got": got, "total": n, "rect": row_r, "spread": faces.size() / 2})
 		chapter_spread.append(faces.size() / 2)
 		var base := n / pages
 		var rem := n % pages
@@ -305,6 +311,8 @@ func _build_faces() -> void:
 			var deco: Array = []
 			if big:
 				deco = [{"kind": "motto", "at": Vector2(360, 842)}]
+				if cnt == 0:
+					deco = [{"kind": "end", "at": Vector2(360, 452)}]      # 帝卷只有一枚：对面那页是空的，写「卷终」
 			if not big:
 				if cnt == 3:
 					deco = [{"kind": "cloud", "at": Vector2(118, 700), "k": 0.72}, {"kind": "cloud", "at": Vector2(596, 700), "k": 0.72}]
@@ -432,9 +440,10 @@ func _build_rts() -> void:
 	var fa: Control = Art.new()
 	_fill_vp.add_child(fa)
 	fa.call("set_spec", {"kind": "filler", "no": 3, "side": 1})
-	_tab_vp = _sub2d(Vector2(Art.TAB_CELL.x, Art.TAB_CELL.y * 5.0), 0.8 if lite else 1.0, true)
+	var tab_n := float(Defs.TIERS.size())      # 一阶一条书签（凡 → 神 + 帝）
+	_tab_vp = _sub2d(Vector2(Art.TAB_CELL.x, Art.TAB_CELL.y * tab_n), 0.8 if lite else 1.0, true)
 	_tab_art = Art.new()
-	_tab_art.size = Vector2(Art.TAB_CELL.x, Art.TAB_CELL.y * 5.0)
+	_tab_art.size = Vector2(Art.TAB_CELL.x, Art.TAB_CELL.y * tab_n)
 	_tab_vp.add_child(_tab_art)
 	_refresh_tabs()
 
@@ -531,16 +540,20 @@ func _block_mesh() -> ArrayMesh:
 func _build_extras() -> void:
 	var tm := PlaneMesh.new()
 	tm.size = Vector2(0.96, 0.6)
-	for t in 5:
+	# 五条时从 -1.42 起、隔 0.71；多了帝阶（六条）：一条还是 0.6 高，改从 -1.6 起、均分到 +1.6（隔 0.64，不互相压，也不出书页 ±2.0）
+	var tn := Defs.TIERS.size()
+	var z0 := -1.42 if tn <= 5 else -1.6
+	var dz := 0.71 if tn <= 5 else 3.2 / float(tn - 1)
+	for t in tn:
 		var mi := MeshInstance3D.new()
 		mi.mesh = tm
 		var m := ShaderMaterial.new()
 		m.shader = load(SH_TAB) as Shader
 		m.set_shader_parameter("tex", _tab_vp.get_texture())
-		m.set_shader_parameter("cell", Vector4(0.0, float(t) / 5.0, 1.0, 0.2))
+		m.set_shader_parameter("cell", Vector4(0.0, float(t) / float(tn), 1.0, 1.0 / float(tn)))
 		mi.material_override = m
 		_book.add_child(mi)
-		_tabs.append({"mi": mi, "mat": m, "out": 0.0, "hot": 0.0, "z": -1.42 + 0.71 * float(t)})
+		_tabs.append({"mi": mi, "mat": m, "out": 0.0, "hot": 0.0, "z": z0 + dz * float(t)})
 	# （灯光里的浮尘也拿掉了：没有灯了；而且不写透明度的叠加面片在透明底的小视口里会留下一块块黑方块）
 
 
@@ -739,13 +752,13 @@ func _card_mat(mode: int) -> ShaderMaterial:
 
 
 func _set_back(tier: int) -> void:
-	var pal: Array = BACK_PAL[clampi(tier, 0, 4)]
+	var pal: Array = BACK_PAL[clampi(tier, 0, BACK_PAL.size() - 1)]
 	var names := ["field_d", "dark_d", "line_d", "cream_d"]
 	for i in 4:
 		var a: Color = pal[i]
 		var b: Color = BACK_SRC[i]
 		_ins_back.set_shader_parameter(names[i], Vector3(a.r - b.r, a.g - b.g, a.b - b.b))
-	_ins_back.set_shader_parameter("foil", float(BACK_FOIL[clampi(tier, 0, 4)]))
+	_ins_back.set_shader_parameter("foil", float(BACK_FOIL[clampi(tier, 0, BACK_FOIL.size() - 1)]))
 
 
 # ====================================================================
@@ -880,7 +893,7 @@ func _leaf_face(lf: Leaf, side: int, face: int) -> void:
 		co2.mat.set_shader_parameter("cell", Vector4(float(j) / 4.0, float(ri) / float(RT_N), 0.25, 1.0 / float(RT_N)))
 		co2.mat.set_shader_parameter("slot", co2.slot)
 		co2.mat.set_shader_parameter("face", float(side))
-		co2.mat.set_shader_parameter("holo", float(FACE_HOLO[clampi(Defs.tier_of(co2.id), 0, 4)]))
+		co2.mat.set_shader_parameter("holo", float(FACE_HOLO[clampi(Defs.tier_of(co2.id), 0, FACE_HOLO.size() - 1)]))
 		co2.mi.material_override = co2.mat
 		co2.mi.custom_aabb = co2.sh.custom_aabb
 		lf.root.add_child(co2.mi)
@@ -1472,7 +1485,7 @@ func _ins_load(id: String) -> void:
 		_hi_card.call("set_card", id)
 		_hi_card.set("is_new", false)
 		_hi_card.queue_redraw()
-	var tier := clampi(Defs.tier_of(id), 0, 4)
+	var tier := clampi(Defs.tier_of(id), 0, FACE_HOLO.size() - 1)
 	_set_back(tier)
 	_ins_front.set_shader_parameter("holo", float(FACE_HOLO[tier]) if Store.is_owned(id) else 0.0)
 
@@ -1662,6 +1675,8 @@ func _tick_inspect(dt: float) -> void:
 ## 落位那一下记进存档（下次开书不再演）。演到一半翻页 / 把卡拿出来：已经现身的当场落定，还在排队的留到下次。「新」字小章照旧留到把玩过。
 
 func _ent_col(id: String) -> Vector3:
+	if Defs.tier_of(id) > Defs.DRAW_TOP:
+		return ENT_APEX
 	var c: Color = BACK_PAL[clampi(Defs.tier_of(id), 0, 4)][0]
 	return Vector3(c.r, c.g, c.b)
 
@@ -1758,7 +1773,7 @@ func _tick_entry(dt: float) -> void:
 			var t := co2.ent_t
 			if t < 0.0:
 				continue
-			var tier := clampi(Defs.tier_of(co2.id), 0, 4)
+			var tier := clampi(Defs.tier_of(co2.id), 0, Defs.TIERS.size() - 1)
 			if not co2.ent_on:
 				co2.ent_on = true
 				co2.mat.render_priority = 1      # 悬在半空时会压到旁边的卡：画在它们上面

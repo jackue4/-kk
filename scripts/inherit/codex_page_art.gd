@@ -6,7 +6,7 @@ extends Control
 ##   page   一页卡（tier / side 0 左 1 右 / first 这一卷的第一页 / part 卷里第几页 / got / total / slots [{id, rect, owned, bound, new, big}] / no 页码）
 ##   title  扉页（书名）      toc  目录（rows [{tier, got, total, rect}]，点了跳过去）
 ##   filler 连翻时中间那几张（朱丝栏 + 一行行看不清的字）
-##   tabs   五条品阶书签的图集（没有纸底；sel = 现在在哪一卷）
+##   tabs   品阶书签的图集（一阶一条：凡 → 神五条 + 帝阶一条；没有纸底；sel = 现在在哪一卷）
 ## 一页的逻辑尺寸固定 720 × 960（PW × PH），视口再按画质缩。故意不写 class_name。
 
 const Defs := preload("res://scripts/inherit/inherit_defs.gd")
@@ -21,15 +21,19 @@ const INK_DIM := Color(0.43, 0.33, 0.23)
 const CINNABAR := Color(0.74, 0.17, 0.1)
 const GOLD := Color(0.74, 0.55, 0.22)
 ## 各卷的墨色（版框 / 品阶章；印在纸上的颜色，比卡上的品阶色沉）
-const TIER_INK := [Color(0.34, 0.36, 0.4), Color(0.1, 0.42, 0.3), Color(0.12, 0.3, 0.6), Color(0.43, 0.2, 0.6), Color(0.76, 0.44, 0.07)]
+## （第 6 项 = 帝阶，2026-12-07：白金印在纸上不显，墨色用一道沉的「铂青」；章另画成白金底墨字 + 棱彩细线，见 _seal 的 apex）
+const TIER_INK := [Color(0.34, 0.36, 0.4), Color(0.1, 0.42, 0.3), Color(0.12, 0.3, 0.6), Color(0.43, 0.2, 0.6), Color(0.76, 0.44, 0.07), Color(0.2, 0.25, 0.37)]
 ## 各卷纸的底色（乘到宣纸上）和洒金多少
-const TIER_TONE := [Color(1.0, 1.0, 1.0), Color(0.985, 1.0, 0.985), Color(0.98, 0.99, 1.0), Color(0.992, 0.975, 1.0), Color(1.0, 0.985, 0.94)]
-const TIER_FLECK := [0.12, 0.2, 0.3, 0.7, 1.6]
-const TIER_TITLE := ["凡品", "灵品", "玄品", "天品", "神品"]
+const TIER_TONE := [Color(1.0, 1.0, 1.0), Color(0.985, 1.0, 0.985), Color(0.98, 0.99, 1.0), Color(0.992, 0.975, 1.0), Color(1.0, 0.985, 0.94), Color(0.978, 0.988, 1.0)]
+const TIER_FLECK := [0.12, 0.2, 0.3, 0.7, 1.6, 0.9]
+const TIER_TITLE := ["凡品", "灵品", "玄品", "天品", "神品", "帝品"]
 ## （用字都挑随包毛笔字体里有的：_tasks/codex3d/font_probe.gd 查）
-const TIER_MOTTO := ["一草一木　皆有灵机", "灵光一点　照破山河", "玄之又玄　万法之门", "道自天来　不可轻传", "神物自藏　有缘者得"]
+const TIER_MOTTO := ["一草一木　皆有灵机", "灵光一点　照破山河", "玄之又玄　万法之门", "道自天来　不可轻传", "神物自藏　有缘者得", "帝临八荒　万法来朝"]
 ## 书签丝带的底色（比品阶色沉、偏丝绸）
-const TAB_COL := [Color(0.42, 0.44, 0.5), Color(0.08, 0.46, 0.34), Color(0.11, 0.31, 0.66), Color(0.46, 0.2, 0.66), Color(0.78, 0.5, 0.1)]
+const TAB_COL := [Color(0.42, 0.44, 0.5), Color(0.08, 0.46, 0.34), Color(0.11, 0.31, 0.66), Color(0.46, 0.2, 0.66), Color(0.78, 0.5, 0.1), Color(0.86, 0.87, 0.9)]
+## 帝阶的「棱彩」：一道低饱和的 青 → 藤紫 → 绯 → 淡金（只当细线用：章的内线、目录进度、书签的边线；不闪、不动）
+const PRISM := [Color(0.42, 0.78, 0.9), Color(0.66, 0.6, 0.94), Color(0.94, 0.56, 0.78), Color(0.95, 0.8, 0.52)]
+const APEX_FACE := Color(0.93, 0.945, 0.97)      # 帝印 / 帝阶书签的白金底
 const NUM := ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
 
 var spec := {}
@@ -64,7 +68,7 @@ func set_spec(s: Dictionary) -> void:
 	var kind := str(s.get("kind", "page"))
 	if kind != "tabs":
 		ensure_paper()
-		var tier := clampi(int(s.get("tier", 0)), 0, 4)
+		var tier := clampi(int(s.get("tier", 0)), 0, TIER_INK.size() - 1)
 		var plain := kind != "page"
 		_pm.set_shader_parameter("tone", Color(1, 1, 1) if plain else TIER_TONE[tier])
 		_pm.set_shader_parameter("fleck", 0.35 if plain else float(TIER_FLECK[tier]))
@@ -139,14 +143,21 @@ func _box(r: Rect2, bg: Color, rad: float, edge := Color(0, 0, 0, 0), ew := 0) -
 
 
 ## 一方印（实底阳文）：盖歪一点，四边留一道细白
-func _seal(c: Vector2, sz: float, txt: String, col: Color, rot := 0.0, fs := 0) -> void:
+## apex = 帝阶的章（2026-12-07）：白金底、墨字、外一道墨边、里一圈棱彩细线（别的品阶都是实色底 + 纸色字，帝阶反过来）
+func _seal(c: Vector2, sz: float, txt: String, col: Color, rot := 0.0, fs := 0, apex := false) -> void:
 	draw_set_transform(c, rot, Vector2.ONE)
 	var r := Rect2(-sz * 0.5, -sz * 0.5, sz, sz)
-	_box(r, Color(col, 0.94), sz * 0.14)
-	draw_rect(r.grow(-sz * 0.07), Color(1.0, 0.95, 0.86, 0.5), false, maxf(sz * 0.022, 1.0))
+	var paper := Color(1.0, 0.96, 0.88)
+	if apex:
+		_box(r.grow(1.0), Color(col, 0.2), sz * 0.16)
+		_box(r, Color(APEX_FACE, 0.97), sz * 0.14, Color(col, 0.92), maxi(int(roundf(sz * 0.04)), 2))
+		_prism_rect(r.grow(-sz * 0.105), maxf(sz * 0.026, 1.5), 0.85)
+		paper = Color(col.darkened(0.25), 0.96)
+	else:
+		_box(r, Color(col, 0.94), sz * 0.14)
+		draw_rect(r.grow(-sz * 0.07), Color(1.0, 0.95, 0.86, 0.5), false, maxf(sz * 0.022, 1.0))
 	var f := UiStyle.brush()
 	var n := txt.length()
-	var paper := Color(1.0, 0.96, 0.88)
 	if n <= 1:
 		var s1 := fs if fs > 0 else int(sz * 0.66)
 		var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, s1).x
@@ -160,6 +171,22 @@ func _seal(c: Vector2, sz: float, txt: String, col: Color, rot := 0.0, fs := 0) 
 			var cy := (-0.22 + 0.44 * float(i)) * sz
 			draw_string(f, Vector2(-w2 * 0.5, cy + f.get_ascent(s2) - f.get_height(s2) * 0.5), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, s2, paper)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## 棱彩细线（帝阶专用）：沿一个框走一圈 / 沿一条线走一趟，颜色在 PRISM 四色之间慢慢过渡（顶点色，画一次，不动）
+func _prism_rect(r: Rect2, w: float, a: float) -> void:
+	var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position])
+	var cols := PackedColorArray([Color(PRISM[0], a), Color(PRISM[1], a), Color(PRISM[2], a), Color(PRISM[3], a), Color(PRISM[0], a)])
+	draw_polyline_colors(pts, cols, w, true)
+
+
+func _prism_line(a: Vector2, b: Vector2, w: float, al: float) -> void:
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	for i in 4:
+		pts.append(a.lerp(b, float(i) / 3.0))
+		cols.append(Color(PRISM[i], al))
+	draw_polyline_colors(pts, cols, w, true)
 
 
 ## 一朵淡墨祥云（几段卷起来的弧）
@@ -204,7 +231,8 @@ func _page_no(n: int, line: Color) -> void:
 # ====================================================================
 
 func _draw_page() -> void:
-	var tier := clampi(int(spec.get("tier", 0)), 0, 4)
+	var tier := clampi(int(spec.get("tier", 0)), 0, TIER_INK.size() - 1)
+	var apex := tier > Defs.DRAW_TOP
 	var side := int(spec.get("side", 1))
 	var tc: Color = TIER_INK[tier]
 	var line := INK.lerp(tc, 0.5)
@@ -218,7 +246,7 @@ func _draw_page() -> void:
 	var hy := 86.0
 	var seal_c := Vector2(inner.position.x + 62.0 if out_left else inner.end.x - 62.0, hy)
 	if bool(spec.get("first", false)):
-		_seal(seal_c, 76.0, str(Defs.TIERS[tier]["short"]), tc.darkened(0.12), -0.05 if out_left else 0.05)
+		_seal(seal_c, 76.0, str(Defs.TIERS[tier]["short"]), tc.darkened(0.12), -0.05 if out_left else 0.05, 0, apex)
 		var title: String = TIER_TITLE[tier] + "传承"
 		var tw := bf.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 50).x
 		var tx := seal_c.x + 56.0 if out_left else seal_c.x - 56.0 - tw
@@ -230,7 +258,7 @@ func _draw_page() -> void:
 		if total > 0 and got >= total:
 			_seal(Vector2(nx + nw * 0.5, hy - 8.0) + Vector2(0, 0), 84.0, "圆满", CINNABAR, 0.16 if out_left else -0.16)
 	else:
-		_seal(seal_c + Vector2(-14.0 if out_left else 14.0, 0.0), 48.0, str(Defs.TIERS[tier]["short"]), tc.darkened(0.12), 0.04)
+		_seal(seal_c + Vector2(-14.0 if out_left else 14.0, 0.0), 48.0, str(Defs.TIERS[tier]["short"]), tc.darkened(0.12), 0.04, 0, apex)
 		var run: String = "%s · 其%s" % [TIER_TITLE[tier], cn(int(spec.get("part", 1)))]
 		var rw := f.get_string_size(run, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
 		_text(f, Vector2(seal_c.x + 24.0 if out_left else seal_c.x - 24.0 - rw, hy + 10.0), run, 28, Color(INK, 0.9))
@@ -239,6 +267,8 @@ func _draw_page() -> void:
 		_text(f, Vector2(inner.end.x - 26.0 - mw if out_left else inner.position.x + 26.0, hy + 9.0), motto, 22, Color(INK_DIM, 0.7))
 	draw_line(Vector2(inner.position.x + 18.0, 132.0), Vector2(inner.end.x - 18.0, 132.0), Color(line, 0.6), 1.5, true)
 	draw_line(Vector2(inner.position.x + 18.0, 136.0), Vector2(inner.end.x - 18.0, 136.0), Color(line, 0.28), 1.0, true)
+	if apex:
+		_prism_line(Vector2(inner.position.x + 18.0, 140.5), Vector2(inner.end.x - 18.0, 140.5), 2.0, 0.6)      # 帝卷：页眉栏线底下多一道棱彩细线
 	# ---- 卡位 ----
 	var slots: Array = spec.get("slots", [])
 	for sl: Dictionary in slots:
@@ -353,7 +383,7 @@ func _draw_toc() -> void:
 		var got := int(row["got"])
 		var total := int(row["total"])
 		var cy := r.get_center().y
-		_seal(Vector2(r.position.x + 44.0, cy), 70.0, str(Defs.TIERS[t]["short"]), tc.darkened(0.12), -0.04 + 0.03 * float(t % 3))
+		_seal(Vector2(r.position.x + 44.0, cy), 70.0, str(Defs.TIERS[t]["short"]), tc.darkened(0.12), -0.04 + 0.03 * float(t % 3), 0, t > Defs.DRAW_TOP)
 		_text(bf, Vector2(r.position.x + 100.0, cy + 6.0), TIER_TITLE[t] + "传承", 42, INK)
 		var note := "%d / %d" % [got, total]
 		var nw := f.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
@@ -364,7 +394,10 @@ func _draw_toc() -> void:
 		var by := cy + 34.0
 		draw_line(Vector2(bx0, by), Vector2(bx1, by), Color(line, 0.35), 2.0, true)
 		if total > 0 and got > 0:
-			draw_line(Vector2(bx0, by), Vector2(lerpf(bx0, bx1, float(got) / float(total)), by), Color(tc, 0.95), 5.0, true)
+			if t > Defs.DRAW_TOP:
+				_prism_line(Vector2(bx0, by), Vector2(lerpf(bx0, bx1, float(got) / float(total)), by), 5.0, 0.95)      # 帝阶：进度描成棱彩
+			else:
+				draw_line(Vector2(bx0, by), Vector2(lerpf(bx0, bx1, float(got) / float(total)), by), Color(tc, 0.95), 5.0, true)
 		if total > 0 and got >= total:
 			_seal(Vector2(r.end.x - 120.0, cy - 8.0), 56.0, "圆满", CINNABAR, 0.14, 21)
 	_cloud(Vector2(PW * 0.5 - 20.0, 846.0), 1.2, Color(line, 0.22))
@@ -391,16 +424,18 @@ func _draw_filler() -> void:
 			y += h + rng.randf_range(8.0, 16.0)
 
 
-## 五条书签（图集：一条一格，从上到下 凡 → 神）：丝带底色 + 金边 + 题字 + 已得数；右端（压在书页底下的那头）留白
+## 品阶书签（图集：一条一格，从上到下 凡 → 神 → 帝）：丝带底色 + 金边 + 题字 + 已得数；右端（压在书页底下的那头）留白
+## 帝阶那条（2026-12-07）：白金丝带、墨字，两道边线换成棱彩细线
 func _draw_tabs() -> void:
 	var bf := UiStyle.brush()
 	var f := UiStyle.kai()
 	var sel := int(spec.get("sel", -1))
 	var rows: Array = spec.get("rows", [])
-	for t in 5:
+	for t in mini(Defs.TIERS.size(), TAB_COL.size()):
 		var o := Vector2(0.0, TAB_CELL.y * float(t))
 		var col: Color = TAB_COL[t]
 		var on := t == sel
+		var apex := t > Defs.DRAW_TOP
 		var body := Rect2(o + Vector2(8, 10), TAB_CELL - Vector2(8, 20))
 		# 丝带：左端是燕尾（两个尖），右端平
 		var pts := PackedVector2Array([
@@ -411,19 +446,28 @@ func _draw_tabs() -> void:
 		draw_colored_polygon(PackedVector2Array([body.position, Vector2(body.end.x, body.position.y), Vector2(body.end.x, body.position.y + 26.0), Vector2(body.position.x + 10.0, body.position.y + 26.0)]), Color(1, 1, 1, 0.1))
 		draw_colored_polygon(PackedVector2Array([Vector2(body.position.x + 10.0, body.end.y - 26.0), Vector2(body.end.x, body.end.y - 26.0), body.end, Vector2(body.position.x, body.end.y)]), Color(0, 0, 0, 0.14))
 		var gold := Color(0.96, 0.8, 0.44, 0.95 if on else 0.7)
-		draw_line(body.position + Vector2(6, 9), Vector2(body.end.x, body.position.y + 9), gold, 2.5, true)
-		draw_line(Vector2(body.position.x + 6, body.end.y - 9), Vector2(body.end.x, body.end.y - 9), gold, 2.5, true)
+		if apex:
+			_prism_line(body.position + Vector2(6, 9), Vector2(body.end.x, body.position.y + 9), 3.0, 0.95 if on else 0.75)
+			_prism_line(Vector2(body.end.x, body.end.y - 9), Vector2(body.position.x + 6, body.end.y - 9), 3.0, 0.95 if on else 0.75)
+		else:
+			draw_line(body.position + Vector2(6, 9), Vector2(body.end.x, body.position.y + 9), gold, 2.5, true)
+			draw_line(Vector2(body.position.x + 6, body.end.y - 9), Vector2(body.end.x, body.end.y - 9), gold, 2.5, true)
 		var g := str(Defs.TIERS[t]["short"])
 		var gs := 84
 		var gw := bf.get_string_size(g, HORIZONTAL_ALIGNMENT_LEFT, -1, gs).x
 		var gp := Vector2(o.x + 44.0 + (86.0 - gw) * 0.5, o.y + TAB_CELL.y * 0.5 + bf.get_ascent(gs) - bf.get_height(gs) * 0.5)
-		draw_string(bf, gp + Vector2(2, 3), g, HORIZONTAL_ALIGNMENT_LEFT, -1, gs, Color(0, 0, 0, 0.35))
-		draw_string(bf, gp, g, HORIZONTAL_ALIGNMENT_LEFT, -1, gs, Color(1.0, 0.95, 0.82) if on else Color(1.0, 0.93, 0.8, 0.86))
+		var ink_apex := Color(TIER_INK[mini(t, TIER_INK.size() - 1)].darkened(0.3), 0.96 if on else 0.84)      # 白金丝带上写墨字（别的几条是深色丝带 + 米白字）
+		if apex:
+			draw_string(bf, gp + Vector2(1, 2), g, HORIZONTAL_ALIGNMENT_LEFT, -1, gs, Color(1, 1, 1, 0.6))
+			draw_string(bf, gp, g, HORIZONTAL_ALIGNMENT_LEFT, -1, gs, ink_apex)
+		else:
+			draw_string(bf, gp + Vector2(2, 3), g, HORIZONTAL_ALIGNMENT_LEFT, -1, gs, Color(0, 0, 0, 0.35))
+			draw_string(bf, gp, g, HORIZONTAL_ALIGNMENT_LEFT, -1, gs, Color(1.0, 0.95, 0.82) if on else Color(1.0, 0.93, 0.8, 0.86))
 		if t < rows.size():
 			# 已得数只写在翻到的那一卷上（它探出来得多，写得下）：别的几条只露一小截，数会被书页切掉半个（2026-11-30 用户：「左侧的页签有穿帮」）
 			if on:
 				var note := "%d/%d" % [int(rows[t][0]), int(rows[t][1])]
 				var nw := f.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-				draw_string(f, Vector2(o.x + 140.0 + (72.0 - nw) * 0.5, o.y + TAB_CELL.y * 0.5 + 11.0), note, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1.0, 0.94, 0.8, 0.95))
+				draw_string(f, Vector2(o.x + 140.0 + (72.0 - nw) * 0.5, o.y + TAB_CELL.y * 0.5 + 11.0), note, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, ink_apex if apex else Color(1.0, 0.94, 0.8, 0.95))
 			if bool(rows[t][2]):
 				draw_circle(Vector2(o.x + 58.0, o.y + 30.0), 9.0, Color(1.0, 0.3, 0.22), true, -1.0, true)

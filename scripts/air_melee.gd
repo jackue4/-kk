@@ -1624,7 +1624,7 @@ func _start_move(id: String, chained := false) -> void:
 		player.mp = maxf(player.mp - cost, 0.0)
 		player.caster.hold_regen()
 	var fl := flair()
-	if fl >= 1:
+	if fl >= 1 and not bool(_atk.get("noghost", false)):
 		Vfx.body_ghost(player.visual, Color.WHITE.lerp(_col(), 0.6), 0.35, 0.2)
 	if bool(_atk.get("rear", false)) and _alive(target) and not _is_launched(target):
 		_flash_step(PI * 0.9 * _flank)    # 绕身击：闪到对手侧后方，从背后打（护体挡不住）
@@ -3092,7 +3092,7 @@ func tick(dt: float) -> void:
 	if awake_t > 0.0:
 		awake_t -= dt
 		_aura_t -= dt
-		if not riding() and state != A.CHARGE and state != A.GATHER and player.st == Player.St.AIR and not player.dun_active and not AwakenFx.debug_no_ribbon 				and _aura_rise(0.16, 9.0):
+		if not riding() and state != A.CHARGE and state != A.GATHER and player.st == Player.St.AIR and not player.dun_active and not AwakenFx.debug_no_ribbon 				and not (player.kit != null and player.kit.has_method("aura_off") and bool(player.kit.call("aura_off"))) and _aura_rise(0.16, 9.0):
 			Vfx.ribbon_burst(player.global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, _col(), 4, 9.0, 30.0, 0.35, Vector3.ZERO)
 		if awake_t <= 0.0:
 			player.hero.set_glow(0.0, _col())

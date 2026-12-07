@@ -63,6 +63,10 @@ const LOOK := [
 		"sun": Color(1.0, 0.84, 0.96), "mist": Color(0.84, 0.64, 0.94), "peak": Color(0.13, 0.05, 0.23), "rays": 0.5, "flow": 0.85, "aura": 0.36, "halo": 0.46, "burn": 0.0},
 	{"metal": Color(0.98, 0.82, 0.48), "enamel": Color(0.4, 0.09, 0.07), "sky_top": Color(0.2, 0.06, 0.06), "sky_hor": Color(1.0, 0.66, 0.26),
 		"sun": Color(1.0, 0.93, 0.72), "mist": Color(1.0, 0.82, 0.56), "peak": Color(0.3, 0.1, 0.06), "rays": 0.8, "flow": 0.9, "aura": 0.42, "halo": 0.62, "burn": 1.0},
+	# 第 6 套 = 帝阶（2026-12-07，白金 + 棱彩，照样哑光素净）：珠光白的卡框、冷银的细线，画窗里是一方霜夜（深靛的天、冰白的月晕），
+	# 流光 = 一片很宽很淡的珠光慢慢漂（card_flow 的帝阶分支，没有高光芯），卡外一圈白晕 + 贴边一线棱彩（prism，card3d_aura）；没有神阶那种往上升的金辉
+	{"metal": Color(0.62, 0.66, 0.76), "enamel": Color(0.8, 0.815, 0.85), "sky_top": Color(0.03, 0.04, 0.12), "sky_hor": Color(0.3, 0.4, 0.76),
+		"sun": Color(0.93, 0.97, 1.0), "mist": Color(0.46, 0.55, 0.84), "peak": Color(0.07, 0.09, 0.2), "rays": 0.6, "flow": 0.9, "aura": 0.4, "halo": 0.5, "burn": 0.0, "prism": 1.0},
 ]
 
 ## 字图（一只小 2D 视口）里各块在哪（UV）
@@ -383,6 +387,7 @@ func _push_look() -> void:
 	_m_aura.set_shader_parameter("k", float(lk["aura"]))
 	_m_halo.set_shader_parameter("halo", float(lk["halo"]) * has)
 	_m_halo.set_shader_parameter("burn", float(lk["burn"]) * has)
+	_m_halo.set_shader_parameter("prism_k", float(lk.get("prism", 0.0)) * has)      # 只有帝阶那一套带这个键
 	_m_plate.set_shader_parameter("base_col", _v3(lk["enamel"]) * 0.35)
 	_m_cnt.set_shader_parameter("base_col", _v3(lk["enamel"]) * 0.35)
 	var icon: Texture2D = Defs.tex_hd(id) if id != "" else null

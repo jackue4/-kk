@@ -109,7 +109,7 @@ func _build() -> void:
 	_fx.draw.connect(_draw_fx)
 	add_child(_fx)
 	# 书签 / 书角：透明的点击区，每帧跟着镜头里的位置摆
-	for t in 5:
+	for t in Defs.TIERS.size():      # 一阶一条书签（凡 → 神 + 帝）
 		var b := _ghost_btn()
 		b.pressed.connect(_jump_tier.bind(t))
 		b.mouse_entered.connect(func() -> void: _book.call("hover_tab", t))
@@ -679,7 +679,7 @@ func _show_note(animate: bool) -> void:
 	_shown_id = id
 	var e := Defs.entry(id)
 	var t := int(e["tier"])
-	var tc: Color = Art.TIER_INK[clampi(t, 0, 4)]
+	var tc: Color = Art.TIER_INK[clampi(t, 0, Art.TIER_INK.size() - 1)]
 	var owned := Store.is_owned(id)
 	var play := Defs.playable(id)
 	_nm.text = str(e["name"])
@@ -710,7 +710,7 @@ func _show_note(animate: bool) -> void:
 	if not owned:
 		Fest.set_text(_btn_grow, "合成 %s/%s" % [_kfmt(Store.shards(t)), _kfmt(int(Defs.SYNTH_COST[t]))])
 		Fest.set_off(_btn_grow, Store.shards(t) < int(Defs.SYNTH_COST[t]))
-		Fest.set_text(_btn_eq, "去启灵")
+		Fest.set_text(_btn_eq, "去融合" if UI.no_draw(t) else "去启灵")      # 帝阶不进启灵池：去炼化页拿神阶融合
 		Fest.set_off(_btn_eq, false)
 	else:
 		Fest.set_text(_btn_grow, "养成")
@@ -767,7 +767,7 @@ func _draw_note_bg() -> void:
 	var id := _shown_id
 	if id == "":
 		return
-	var tc: Color = Art.TIER_INK[clampi(Defs.tier_of(id), 0, 4)]
+	var tc: Color = Art.TIER_INK[clampi(Defs.tier_of(id), 0, Art.TIER_INK.size() - 1)]
 	var w := _note_bg.size.x
 	var h := _note_bg.size.y
 	_note_bg.draw_rect(Rect2(14, 12, w - 28, h - 24), Color(INK.lerp(tc, 0.5), 0.5), false, 1.5)
@@ -784,6 +784,8 @@ func _show_desc() -> void:
 	if not Defs.playable(id):
 		if Store.is_owned(id):
 			_desc.text = "技能还在参悟，暂不能吃下；可以收藏、攒觉醒、当融合材料"
+		elif UI.no_draw(t):
+			_desc.text = "%s可得，或花%s ×%d 合成（现有 %d）" % [UI.fuse_src(t), Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
 		else:
 			_desc.text = "启灵抽取，或花%s ×%d 合成（现有 %d）" % [Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
 		_desc.add_theme_color_override("font_color", Color(INK, 0.86))
@@ -794,13 +796,15 @@ func _show_desc() -> void:
 		var col := Color(INK, 0.86)
 		if _touch:
 			txt = ""             # 触屏：笺里四行招式已经排满，状态看底下那颗钮（本命 / 吃下发灰）
+		elif not Store.is_owned(id) and UI.no_draw(t):
+			txt = "尚未得到 · %s可得，或花%s ×%d 合成（现有 %d）" % [UI.fuse_src(t), Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
 		elif not Store.is_owned(id):
 			txt = "尚未得到 · 启灵抽取，或花%s ×%d 合成（现有 %d）" % [Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
 		elif Store.is_bound(id):
 			txt = "本命传承 · 化龙不限次数，只看冷却"
 			col = Art.CINNABAR.darkened(0.1)
 		elif not Store.can_use(id):
-			txt = "没有灵丹 · 启灵或碎片合成得一份才能吃下"
+			txt = "没有灵丹 · %s得一份才能吃下" % UI.get_hint(t)
 			col = Art.CINNABAR.darkened(0.1)
 		elif not _touch:
 			txt = "点一招看说明"
@@ -851,7 +855,7 @@ func _draw_lv() -> void:
 	var f := UiStyle.kai()
 	var bf := UiStyle.brush()
 	var w := _lv.size.x
-	var tc: Color = Art.TIER_INK[clampi(Defs.tier_of(id), 0, 4)]
+	var tc: Color = Art.TIER_INK[clampi(Defs.tier_of(id), 0, Art.TIER_INK.size() - 1)]
 	if not Store.is_owned(id):
 		_lv.draw_string(bf, Vector2(0, 34), "未得", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, Color(INK_DIM, 0.9))
 		return
@@ -880,7 +884,7 @@ func _draw_row(b: Button, i: int) -> void:
 	var owned := Store.is_owned(id)
 	var unlocked := owned and Store.skill_unlocked(id, i)
 	var awake := owned and Store.skill_awakened(id, i)
-	var tc: Color = Art.TIER_INK[clampi(Defs.tier_of(id), 0, 4)]
+	var tc: Color = Art.TIER_INK[clampi(Defs.tier_of(id), 0, Art.TIER_INK.size() - 1)]
 	var mode := b.get_draw_mode()
 	var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
 	var sel := _skill == i
@@ -944,7 +948,10 @@ func equip() -> void:
 	if shell != null:
 		if not Store.is_owned(id):
 			shell.click(1.1)
-			shell.open_page("draw")
+			if UI.no_draw(Defs.tier_of(id)):
+				shell.open_page("forge", "fuse:%d" % (Defs.tier_of(id) - 1))      # 帝阶：开在融合台的神阶那一档（神 ×N → 帝）
+			else:
+				shell.open_page("draw")
 			return
 		if not Defs.playable(id):
 			shell.warn("传承未启：技能还在参悟，暂不能吃下")
@@ -955,7 +962,7 @@ func equip() -> void:
 			MetaKit.pop(_btn_eq, 1.06)
 			return
 		if not Store.can_use(id):
-			shell.warn(Defs.NO_COPY_HINT)
+			shell.warn(("没有这枚传承的灵丹 · %s可得" % UI.get_hint(Defs.tier_of(id))) if UI.no_draw(Defs.tier_of(id)) else Defs.NO_COPY_HINT)
 			MetaKit.pop(_btn_eq, 1.06)
 			return
 		var old := Store.bound_id()

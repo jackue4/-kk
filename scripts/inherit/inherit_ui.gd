@@ -92,6 +92,7 @@ var _bar: Control
 var _back: Button
 var _counters: HBoxContainer
 var _shard_box: PanelContainer      # 顶栏的五阶碎片牌（§十八）
+var _apex_cells := {}             # 帝阶碎片格（品阶 → 那一格）：一颗都没有时不占顶栏（_sync_apex_cells）
 var _mat_labs := {}              # 材料 / 碎片 → Label
 var _mat_vals := {}
 var _tabbar: Control
@@ -444,8 +445,10 @@ func _build_ui() -> void:
 		cell.gui_input.connect(func(e: InputEvent) -> void:
 			if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 				click()
-				toast("%s ×%d　合成一份%s传承要 %d\n%s" % [Defs.shard_name(t), Store.shards(t), Defs.tier_name(t), int(Defs.SYNTH_COST[t]), Defs.SHARD_SRC], Defs.shard_col(t)))
+				toast("%s ×%d　合成一份%s传承要 %d\n%s" % [Defs.shard_name(t), Store.shards(t), Defs.tier_name(t), int(Defs.SYNTH_COST[t]), shard_src(t)], Defs.shard_col(t)))
 		sh.add_child(cell)
+		if no_draw(t):
+			_apex_cells[t] = cell
 		var ic := TextureRect.new()
 		ic.texture = Defs.shard_icon(t)
 		ic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -454,7 +457,7 @@ func _build_ui() -> void:
 		ic.custom_minimum_size = Vector2(34, 46) if touch else Vector2(38, 46)
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(ic)
-		var l := label("0", 24 if touch else 25, Defs.shard_col(t))
+		var l := label("0", 24 if touch else 25, APEX_NUM if no_draw(t) else Defs.shard_col(t))
 		l.custom_minimum_size = Vector2(34 if touch else 40, 0)
 		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -462,6 +465,7 @@ func _build_ui() -> void:
 		_mat_labs["s%d" % t] = l
 	_shard_box = shard_box
 	_counters.add_child(shard_box)
+	_sync_apex_cells()
 	# ---- 底栏：四个页签 ----
 	_tabbar = Control.new()
 	_tabbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -917,6 +921,7 @@ func refresh_top(animate := true) -> void:
 		_set_count(str(m[0]), Store.mat(str(m[0])), animate)
 	for t in Defs.TIERS.size():
 		_set_count("s%d" % t, Store.shards(t), animate)
+	_sync_apex_cells()
 	_refresh_dots()
 	for b in _tabs:
 		b.queue_redraw()
@@ -943,8 +948,25 @@ func _relayout_counters() -> void:
 	_counters.position.x = ui_size().x - MARGIN - _counters.size.x
 
 
+## 帝阶碎片那一格（s5，2026-12-07）：帝阶碎片只有「分解帝阶传承」这一个来源，绝大多数玩家一直是 0——没有就不占顶栏（凡 → 神五格照旧），
+## 有了才露出来。分解帝阶时 Store 先记账、页再来要落点（counter_label / counter_pos / show_count），所以这几处先同步一遍
+func _sync_apex_cells() -> void:
+	var changed := false
+	for t: int in _apex_cells.keys():
+		var c: Control = _apex_cells[t]
+		var on := Store.shards(t) > 0
+		if c.visible != on:
+			c.visible = on
+			changed = true
+	if changed and _shard_box != null:
+		_shard_box.reset_size()
+		if is_inside_tree():
+			_relayout_counters.call_deferred()
+
+
 ## 某材料 / 碎片数量牌在界面坐标里的位置（飞图标用；key = shougu / lingjing / guhun / s0..s4（§十八 各阶碎片）；"shard" = 整块碎片牌的中间）
 func counter_pos(key: String) -> Vector2:
+	_sync_apex_cells()
 	var l: Label = _mat_labs.get(key)
 	if l == null and key == "shard" and _shard_box != null:
 		return to_ui(_shard_box, _shard_box.size * 0.5)
@@ -955,11 +977,13 @@ func counter_pos(key: String) -> Vector2:
 
 ## 某材料 / 碎片数量牌那个 Label（卡片消融的碎片直接认这个控件飞过去，不用换坐标系）
 func counter_label(key: String) -> Label:
+	_sync_apex_cells()
 	return _mat_labs.get(key) as Label
 
 
 ## 数量牌直接写成 v（分解：碎片一颗颗到、数字跟着一格格往上跳；bump = 弹一下）。演出完照旧 refresh_top 对一遍账
 func show_count(key: String, v: int, bump := true) -> void:
+	_sync_apex_cells()
 	var l: Label = _mat_labs.get(key)
 	if l == null:
 		return
@@ -1185,6 +1209,44 @@ func card_tex(id: String) -> Texture2D:
 
 static func icon(id: String) -> Texture2D:
 	return _tex(str(Defs.entry(id).get("icon", "")))
+
+
+# ---- 帝阶（2026-12-07）：启灵抽不到、大世界不掉碎片的品阶（t > Defs.DRAW_TOP）。图鉴 / 养成 / 炼化里的「去启灵」和来源提示按这几个换词 ----
+
+## 这一阶启灵抽不到
+static func no_draw(t: int) -> bool:
+	return t > Defs.DRAW_TOP
+
+
+## 顶栏帝阶碎片那个数的颜色：帝阶的本阶色是近白的冰色，和凡阶的素白分不开——用棱彩里的绯（凡白 / 灵绿 / 玄蓝 / 天紫 / 神金之外的一个色）
+const APEX_NUM := Color(1.0, 0.82, 0.95)
+
+
+## 品阶小牌（养成页 / 老图鉴的「X阶」）换成帝阶的样子：别的阶是「本阶色压暗当底 + 米白字」，帝阶的本阶色近白、压暗了是一块托不住字的浅灰——
+## 改成墨青底 + 霜白细边（和卡面左上角的帝阶章一个路数）。p = 那块 PanelContainer（它的 panel 样式是自己的一份 StyleBoxFlat）
+static func apex_chip(p: Control) -> void:
+	var s := p.get_theme_stylebox("panel") as StyleBoxFlat
+	if s == null:
+		return
+	s.bg_color = Color(0.085, 0.095, 0.16, 0.96)
+	s.border_color = Color(0.86, 0.9, 1.0, 0.95)
+
+
+## 这一阶靠融合怎么得（短）：「神阶传承 ×3 融合」
+static func fuse_src(t: int) -> String:
+	return "%s传承 ×%d 融合" % [Defs.tier_name(t - 1), Defs.fuse_n(t - 1)]
+
+
+## 这一阶的碎片哪里来（顶栏碎片牌 / 合成不够时的提示）
+static func shard_src(t: int) -> String:
+	if no_draw(t):
+		return "%s只能靠分解%s传承得到（大世界不掉落）· %s可得一份" % [Defs.shard_name(t), Defs.tier_name(t), fuse_src(t)]
+	return Defs.SHARD_SRC
+
+
+## 没得到 / 没灵丹时说一句怎么得（老的那句「启灵或碎片合成」对帝阶不成立）
+static func get_hint(t: int) -> String:
+	return ("%s或碎片合成" % fuse_src(t)) if no_draw(t) else "启灵或碎片合成"
 
 
 ## 新建一张卡（宽 w，按 300 × 450 的比例），没挂到哪儿

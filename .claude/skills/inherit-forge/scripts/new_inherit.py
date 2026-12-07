@@ -22,9 +22,9 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 DEFS = os.path.join(ROOT, "scripts", "inherit", "inherit_defs.gd")
-TIER_NAMES = ["凡阶", "灵阶", "玄阶", "天阶", "神阶"]
-TIER_COL = ["Color(0.86, 0.89, 0.94)", "Color(0.2, 1.0, 0.58)", "Color(0.22, 0.6, 1.0)", "Color(0.8, 0.34, 1.0)", "Color(1.0, 0.76, 0.18)"]
-TIER_UI = ["Color(0.6, 0.62, 0.66)", "Color(0.14, 0.7, 0.4)", "Color(0.15, 0.42, 0.7)", "Color(0.56, 0.24, 0.7)", "Color(0.7, 0.53, 0.13)"]      # 品阶色压暗 3 成（常量表达式里不能调 darkened）
+TIER_NAMES = ["凡阶", "灵阶", "玄阶", "天阶", "神阶", "帝阶"]
+TIER_COL = ["Color(0.86, 0.89, 0.94)", "Color(0.2, 1.0, 0.58)", "Color(0.22, 0.6, 1.0)", "Color(0.8, 0.34, 1.0)", "Color(1.0, 0.76, 0.18)", "Color(0.84, 0.96, 1.0)"]
+TIER_UI = ["Color(0.6, 0.62, 0.66)", "Color(0.14, 0.7, 0.4)", "Color(0.15, 0.42, 0.7)", "Color(0.56, 0.24, 0.7)", "Color(0.7, 0.53, 0.13)", "Color(0.5, 0.66, 0.74)"]      # 品阶色压暗 3 成（常量表达式里不能调 darkened）
 TYPE_NAMES = {"beast": "兽", "elem": "元素", "arms": "武", "soul": "魂", "relic": "宝", "guard": "护"}
 LEGACY = {"hualong": "scripts/heroes/（手写登记）", "jingang_fozhang": "scripts/inherit/fozhang/（手写登记）"}
 

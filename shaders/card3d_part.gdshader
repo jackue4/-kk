@@ -87,8 +87,18 @@ void fragment() {
 		// 品阶章：本阶的颜色（压一点，别太艳），字是深色
 		fill = mix(tier_a, tier_b, 0.25) * 0.8;
 		txt = vec3(0.1, 0.07, 0.07);
+		if (flow_tier > 4.5) {
+			// 帝（2026-12-07）：卡框是珠光白，浅色的章压不住——章底墨青、字是霜白（和老卡面的帝阶章一样）
+			fill = vec3(0.07, 0.08, 0.135);
+			txt = vec3(0.92, 0.94, 1.0);
+		}
 	} else if (kind == 2) {
 		fill = mix(vec3(0.05, 0.05, 0.07), mix(tier_a, vec3(1.0), 0.25), on);
+		if (flow_tier > 4.5) {
+			// 帝：白金底上暗珠像「亮着」、白珠不显——空位是浅凹的银灰，亮了的填一颗棱彩（四颗 = 棱彩的四个色；at.x 换成第几颗）
+			vec3 pk = prism(at.x * 2.7778 + 0.405);
+			fill = mix(vec3(0.62, 0.64, 0.7), pk * pk, on);
+		}
 		txt = fill;
 	} else if (kind == 3) {
 		fill = base_col;

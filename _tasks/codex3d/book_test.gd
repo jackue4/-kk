@@ -279,6 +279,8 @@ func _run() -> void:
 		await _solo()
 	if _case == "riffle":
 		await _riffle()
+	if _case == "apex":
+		await _apex()
 	say("结论：%s（不通过 %d 项）" % ["全部通过" if fails == 0 else "有问题", fails])
 	quit(1 if fails > 0 else 0)
 
@@ -331,6 +333,68 @@ func _look() -> void:
 	await shot("look")
 
 
+## 帝卷（2026-12-07，第 6 卷，只有雷神宙斯）：目录页六行 / 六条书签 / 帝卷那一页 / 没得到的把玩（「去融合」）/ 得到了的把玩（正面、转着、背面）
+func _apex() -> void:
+	await open_ui("leishen_zeus")
+	await wait_built()
+	await wait_idle()
+	await wait(1.2)
+	var bk := book()
+	var pg := page()
+	var cs: Array = bk.get("chapter_spread")
+	check("开页后翻到雷神宙斯所在的对开（帝卷）", int(bk.get("spread")) == int(bk.call("spread_of", "leishen_zeus")) and int(bk.call("tier_of_spread", int(bk.get("spread")))) == 5, str(bk.get("spread")))
+	check("一共 10 个对开、六卷的起点", int(bk.call("spread_count")) == 10 and cs == [1, 3, 5, 7, 8, 9], "%d %s" % [int(bk.call("spread_count")), str(cs)])
+	await shot("apex")              # 帝卷（没得到：剪影）
+	bk.call("flip_to", 0, false)
+	await wait_idle()
+	await wait(0.6)
+	await shot("apex")              # 扉页 + 目录（六行）
+	# 书签：点「帝」→ 连翻到帝卷
+	var tr: Rect2 = bk.call("tab_rect", 5)
+	check("第六条书签（帝）在画面里", tr.size.x > 4.0 and tr.size.y > 4.0 and Rect2(Vector2.ZERO, pg.size).encloses(tr), str(tr))
+	await tap(rect_center(tr))
+	await wait_idle()
+	await wait(0.5)
+	check("点「帝」书签 → 翻到帝卷", int(bk.call("tier_of_spread", int(bk.get("spread")))) == 5, str(bk.get("spread")))
+	# 把玩：没得到的雷神宙斯
+	await tap(slot_pos("leishen_zeus"))
+	await wait(1.5)
+	var be: Variant = pg.get("_btn_eq")
+	var bt := str((be as Button).get_meta("text", (be as Button).text)) if be is Button else ""
+	check("没得到的帝阶：按钮写「去融合」", bt == "去融合", bt)
+	say("把玩（没得到）：按钮「%s」｜%s" % [bt, str((pg.get("_desc") as Label).text) if pg.get("_desc") is Label else ""])
+	if not bool(ui.get("touch")):      # 触屏档的笺里不写这一行（四行招式排满，状态只看底下那颗钮——各阶都这样），只在桌面档查
+		check("没得到的帝阶：说明里写神阶融合（不写启灵抽取）", pg.get("_desc") is Label and str((pg.get("_desc") as Label).text).contains("融合") and not str((pg.get("_desc") as Label).text).contains("启灵"))
+	await shot("apex")
+	# 得到了：重开一遍（进场连翻到帝卷 → 点卡把玩 → 转 → 背面）
+	Store.grant("leishen_zeus", 1, 0, false)
+	await open_ui("leishen_zeus")
+	await wait_built()
+	await wait_idle()
+	await wait(1.2)
+	bk = book()
+	await shot("apex")              # 帝卷（得到了）
+	await tap(slot_pos("leishen_zeus"))
+	await wait(0.22)
+	await shot("apex")              # 飞出来的半路
+	await wait(1.4)
+	await shot("apex")              # 眼前
+	var r: Rect2 = bk.call("inspect_rect")
+	var c := rect_center(r)
+	await drag(c, c + Vector2(150, 30), 8, false)
+	await wait(0.1)
+	await shot("apex")              # 转着
+	await mouse(c + Vector2(150, 30), false)
+	await drag(c, c + Vector2(330, 0), 8, false)
+	await shot("apex")              # 背面
+	await mouse(c + Vector2(330, 0), false)
+	await wait(1.4)
+	await shot("apex")
+	await tap(c)                    # 点卡翻面：看帝阶的卡背
+	await wait(1.1)
+	await shot("apex")
+
+
 ## 走一遍流程：书签连翻、拖着翻、点卡把玩、换一枚、吃下、关
 func _flow() -> void:
 	await open_ui("hualong")
@@ -341,8 +405,8 @@ func _flow() -> void:
 	var pg := page()
 	var cs: Array = bk.get("chapter_spread")
 	check("开页后连翻到化龙所在的对开（神卷）", int(bk.get("spread")) == int(bk.call("spread_of", "hualong")) and int(bk.call("tier_of_spread", int(bk.get("spread")))) == 4, str(bk.get("spread")))
-	check("一共 9 个对开、五卷的起点对", int(bk.call("spread_count")) == 9 and cs == [1, 3, 5, 7, 8], "%d %s" % [int(bk.call("spread_count")), str(cs)])
-	check("48 枚都有卡位", (bk.call("order") as Array).size() == Defs.ROSTER.size(), str((bk.call("order") as Array).size()))
+	check("一共 10 个对开、六卷的起点对（2026-12-07 加帝卷）", int(bk.call("spread_count")) == 10 and cs == [1, 3, 5, 7, 8, 9], "%d %s" % [int(bk.call("spread_count")), str(cs)])
+	check("49 枚都有卡位", (bk.call("order") as Array).size() == Defs.ROSTER.size(), str((bk.call("order") as Array).size()))
 	# 书签：点「凡」→ 连翻到凡卷
 	var tr: Rect2 = bk.call("tab_rect", 0)
 	_watch = true

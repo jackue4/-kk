@@ -13,6 +13,7 @@ uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;
 uniform vec2 size = vec2(1.5, 2.0);
 uniform float halo = 0.0;
 uniform float burn = 0.0;
+uniform float prism_k = 0.0;          // 帝阶（2026-12-07）：贴着卡边一线棱彩，色相绕着卡慢慢走（一圈约四十秒）；没有往上升的光丝
 uniform float kick = 0.0;             // 外面给的再亮一下（揭晓 / 点卡）
 uniform float seed = 0.0;
 
@@ -51,6 +52,14 @@ void fragment() {
 		vec3 sum = col * ga * (1.0 - fl) + mix(vec3(1.0, 0.7, 0.3), vec3(1.0, 0.96, 0.8), clamp(fl * 1.3, 0.0, 1.0)) * fl;
 		lum = ga * (1.0 - fl) + fl;
 		col = sum / max(lum, 0.001);
+	}
+	if (prism_k > 0.003) {
+		float ang = atan(q.y / 0.75, q.x / 0.5) / 6.2831853;
+		vec3 pc = mix(prism(ang * 2.0 - t * 0.025), vec3(1.0), 0.25);
+		float fl5 = clamp((exp(-od / 0.0107) * 0.8 + exp(-od / 0.05) * 0.16) * prism_k, 0.0, 1.0);
+		vec3 sum5 = col * lum * (1.0 - fl5) + pc * fl5;
+		lum = lum * (1.0 - fl5) + fl5;
+		col = sum5 / max(lum, 0.001);
 	}
 	ALBEDO = to_out(col * (1.0 - dim * 0.7));
 	ALPHA = clamp(lum * outside * edge_fade * (1.0 - locked) * alpha, 0.0, 1.0);

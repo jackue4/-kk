@@ -633,7 +633,10 @@ func _show_panel(animate: bool) -> void:
 	_place_head()
 	for c in _tags.get_children():
 		c.queue_free()
-	_tags.add_child(_tag(Defs.tier_name(t), tc, true))
+	var ttag := _tag(Defs.tier_name(t), tc, true)
+	if UI.no_draw(t):
+		UI.apex_chip(ttag)      # 帝阶：墨青底 + 霜白边
+	_tags.add_child(ttag)
 	_tags.add_child(_tag(Defs.type_name(str(e["type"])), Color(0.75, 0.74, 0.8), false))
 	if Store.is_bound(id) and play:
 		_tags.add_child(_tag("本命", Color(1.0, 0.72, 0.28), true))
@@ -658,7 +661,7 @@ func _show_panel(animate: bool) -> void:
 		# fix2：随包毛笔字下「合成 160/100」比 170 宽的钮还宽；§十四 碎片数上千了：千以上写成 4.6k（手机上字别小于 21）
 		_btn_grow.add_theme_font_size_override("font_size", 22)
 		UI.style_btn(_btn_grow, "gold" if Store.shards(t2) >= int(Defs.SYNTH_COST[t2]) else "slate")
-		_btn_eq.text = "去启灵"
+		_btn_eq.text = "去融合" if UI.no_draw(t2) else "去启灵"      # 帝阶不进启灵池
 		UI.style_btn(_btn_eq, "red")
 	else:
 		_btn_grow.text = "养成"
@@ -724,6 +727,8 @@ func _show_desc() -> void:
 		var t := Defs.tier_of(id)
 		if Store.is_owned(id):
 			_desc.text = "技能还在参悟，暂不能吃下；可以收藏、攒觉醒、当融合材料"
+		elif UI.no_draw(t):
+			_desc.text = "%s可得，或花%s ×%d 合成（现有 %d）" % [UI.fuse_src(t), Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
 		else:
 			_desc.text = "启灵抽取，或花%s ×%d 合成（现有 %d）" % [Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
 		_desc.add_theme_color_override("font_color", Color(UI.TEXT, 0.82))
@@ -734,7 +739,7 @@ func _show_desc() -> void:
 		# §十四：桌面在技能行底下说一句（触屏那块浮窗只给技能说明）——本命 = 化龙不限次数；手里没灵丹的 = 怎么再得一份才能吃下
 		var bound := not _touch and id != "" and Store.is_bound(id)
 		var out := not _touch and not bound and id != "" and Store.is_owned(id) and not Store.can_use(id)
-		_desc.text = "本命传承 · 化龙不限次数，只看冷却" if bound else ("没有灵丹 · 启灵或碎片合成得一份才能吃下" if out else "")
+		_desc.text = "本命传承 · 化龙不限次数，只看冷却" if bound else (("没有灵丹 · %s得一份才能吃下" % UI.get_hint(Defs.tier_of(id))) if out else "")
 		_desc.add_theme_color_override("font_color", Color(1.0, 0.82, 0.5, 0.95) if bound else (Color(1.0, 0.66, 0.56, 0.95) if out else Color(UI.TEXT, 0.82)))
 		_place_desc()
 		return
@@ -946,7 +951,10 @@ func equip() -> void:
 	if shell != null:
 		if not Store.is_owned(id):
 			shell.click(1.1)
-			shell.open_page("draw")
+			if UI.no_draw(Defs.tier_of(id)):
+				shell.open_page("forge", "fuse:%d" % (Defs.tier_of(id) - 1))      # 帝阶：开在融合台的神阶那一档
+			else:
+				shell.open_page("draw")
 			return
 		if not Defs.playable(id):
 			shell.warn("传承未启：技能还在参悟，暂不能吃下")
@@ -957,7 +965,7 @@ func equip() -> void:
 			MetaKit.pop(_btn_eq, 1.06)
 			return
 		if not Store.can_use(id):
-			shell.warn(Defs.NO_COPY_HINT)
+			shell.warn(("没有这枚传承的灵丹 · %s可得" % UI.get_hint(Defs.tier_of(id))) if UI.no_draw(Defs.tier_of(id)) else Defs.NO_COPY_HINT)
 			MetaKit.pop(_btn_eq, 1.06)
 			return
 		var old := Store.bound_id()

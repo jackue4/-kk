@@ -70,7 +70,10 @@ def lit_chars(text):
 def main():
     title = cmap(TITLE)
     used = set()
-    for rel in FILES:
+    for rel in list(FILES):
+        if not (ROOT / rel).exists():      # 2026-12-07：清单里有后来删掉的脚本（霜华 / 英雄选择，12-03 删），跳过，别整个炸掉
+            FILES.remove(rel)
+            continue
         used |= {c for c in lit_chars((ROOT / rel).read_text(encoding="utf-8")) if ord(c) >= 0x3400}      # 只要汉字：标点落到正文字体上本来就好
     need = sorted(c for c in used if ord(c) not in title)
     lines = ["题字字体 %d 字；%s 里用到汉字 %d 个，题字字体里没有的 %d 个：%s" % (len(title), " + ".join(FILES), len(used), len(need), "".join(need))]

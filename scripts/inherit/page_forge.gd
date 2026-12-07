@@ -92,8 +92,15 @@ func _ready() -> void:
 	_lite = (shell != null and (bool(shell.lite) or bool(shell.touch))) or RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	if arg in ["synth", "fuse", "decomp"]:
 		_mode = arg
+	# 「fuse:4」= 开在融合台、停在这一阶（2026-12-07：图鉴 / 养成里帝阶传承的「去融合」→ 神 ×N → 帝）
+	var want_t := -1
+	if arg.begins_with("fuse:"):
+		_mode = "fuse"
+		want_t = int(arg.get_slice(":", 1))
 	var sid := arg if Defs.has(arg) else (str(shell.sel_id) if shell != null else "")
 	_pick_defaults(sid)
+	if want_t >= 0 and want_t < Defs.TIERS.size() - 1:
+		_tier = want_t
 	_build()
 	Fx.prime(self)
 
@@ -104,11 +111,15 @@ func _pick_defaults(sid: String) -> void:
 			_tier = Defs.tier_of(sid) if Defs.has(sid) else 4
 			_sel = sid if Defs.has(sid) else str(Defs.ids_by_tier(_tier)[0])
 		"fuse":
-			_tier = 0
-			for t in range(Defs.TIERS.size() - 2, -1, -1):
+			# 默认停在哪一阶：照旧只在 凡 → 天 里挑手里有闲份数的最高一阶（2026-12-07 加帝阶后别一开页就停在神阶——
+			# 没人想被默认劝着把神阶拿去融；神 → 帝要自己点神阶片，或从帝阶传承的「去融合」进来）；这四阶都没有、神阶有闲份数才停神阶
+			_tier = -1
+			for t in range(Defs.DRAW_TOP - 1, -1, -1):
 				if Store.spendable_count(t) > 0:
 					_tier = t
 					break
+			if _tier < 0:
+				_tier = Defs.DRAW_TOP if Store.spendable_count(Defs.DRAW_TOP) > 0 else 0
 			_sel = ""
 		_:
 			_tier = -1
@@ -384,7 +395,7 @@ func _layout_stage() -> void:
 ## （2026-11-27：以前只在换模式 / 换品阶片时更新——分解台从化龙点到凡阶那枚，卡烧没了露出神阶留下的放射光）
 func _update_focus() -> void:
 	if shell != null and not _busy:
-		var tc := Defs.tier_col(clampi(_tier, 0, 4))
+		var tc := Defs.tier_col(clampi(_tier, 0, Defs.TIERS.size() - 1))
 		var fc: Vector2 = shell.to_ui(_root, _sc) if is_inside_tree() else _sc
 		shell.set_focus(fc, tc.lerp(Color(0.6, 0.6, 0.7), 0.4), 0.2 if _tier >= 3 else 0.0, 520.0)
 
@@ -499,7 +510,7 @@ func pick_tier(t: int) -> void:
 		return
 	if _mode == "fuse" and t >= Defs.TIERS.size() - 1:
 		if shell != null:
-			shell.warn("神阶已臻极境，不能再融合")
+			shell.warn("%s已臻极境，不能再融合" % Defs.tier_name(Defs.TIERS.size() - 1))
 		MetaKit.pop(_chips[t], 1.08)
 		return
 	if t == _tier:
@@ -762,7 +773,7 @@ func _draw_mini_cards(c: Button, at: Vector2, tc: Color, dis: bool) -> void:
 ## 台子：合成 / 分解 = 卡后面一圈慢转的卦盘；融合 = 一圈槽（份数随品阶：5 / 6 / 8 / 20）+ 中间一团光核 + 槽之间的星形连线
 func _draw_ring() -> void:
 	var c := _sc
-	var tc := Defs.tier_col(clampi(_tier, 0, 4))
+	var tc := Defs.tier_col(clampi(_tier, 0, Defs.TIERS.size() - 1))
 	var ring := UiStyle.tex("meta_ring")
 	if _mode != "fuse":
 		if ring != null:
@@ -771,7 +782,7 @@ func _draw_ring() -> void:
 			_ring.draw_texture_rect(ring, Rect2(-Vector2(s, s) * 0.5, Vector2(s, s)), false, Color(tc.lerp(Color.WHITE, 0.4), 0.12))
 			_ring.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
-	var nt := clampi(_tier + 1, 0, 4)
+	var nt := clampi(_tier + 1, 0, Defs.TIERS.size() - 1)
 	var nc := Defs.tier_col(nt)
 	var full := _fslots.size() >= _slot_n()
 	var nn := _slot_n()
@@ -808,7 +819,7 @@ func _draw_ring() -> void:
 		_ring.draw_circle(p, rr - 6.0 * kk, Color(0.03, 0.03, 0.04, 0.6), true, -1.0, true)
 		if kk > 0.7:
 			var bf := UiStyle.brush()
-			var sh := str(Defs.TIERS[clampi(_tier, 0, 4)]["short"])
+			var sh := str(Defs.TIERS[clampi(_tier, 0, Defs.TIERS.size() - 1)]["short"])
 			var ss := bf.get_string_size(sh, HORIZONTAL_ALIGNMENT_LEFT, -1, 34)
 			_ring.draw_string(bf, p + Vector2(-ss.x * 0.5, bf.get_ascent(34) * 0.5 - 4.0), sh, HORIZONTAL_ALIGNMENT_LEFT, -1, 34, Color(tc, 0.35))
 	# 光核
@@ -864,9 +875,10 @@ func _refresh_stage() -> void:
 				_card.call("set_card", _sel)
 			_card.call("sync_store")
 			var t := Defs.tier_of(_sel)
-			var cost := int(Defs.SYNTH_COST[clampi(t, 0, 4)])
-			var have := Store.shards(clampi(t, 0, 4))      # §十八：花本阶碎片
-			_cost_ic.texture = Defs.shard_icon(clampi(t, 0, 4))
+			var tk := clampi(t, 0, Defs.TIERS.size() - 1)
+			var cost := int(Defs.SYNTH_COST[tk])
+			var have := Store.shards(tk)      # §十八：花本阶碎片
+			_cost_ic.texture = Defs.shard_icon(tk)
 			_cost_lab.text = "%d/%d" % [have, cost]
 			_cost_lab.add_theme_color_override("font_color", Color(1, 0.97, 0.9) if have >= cost else Color(1.0, 0.5, 0.42))
 			var o := Store.owned(_sel)
@@ -1110,7 +1122,7 @@ func _make_card(r: Dictionary, s: float) -> Control:
 	card.set("tier", t)
 	card.call("set_back", true)
 	card.set("back_tint", Color(Defs.tier_col(t), 1.0))
-	card.set("glow", [0.0, 0.05, 0.18, 0.4, 0.6][clampi(t, 0, 4)])
+	card.set("glow", [0.0, 0.05, 0.18, 0.4, 0.6, 0.6][clampi(t, 0, 5)])
 	card.set("hover_tilt", false)
 	card.set("idle", false)
 	card.set("show_badges", false)
@@ -1227,7 +1239,7 @@ func do_synth() -> void:
 	if not bool(r.get("ok", false)):
 		_click()
 		if shell != null:
-			shell.warn(str(r.get("err", "")) + "\n" + Defs.SHARD_SRC)
+			shell.warn(str(r.get("err", "")) + "\n" + UI.shard_src(Defs.tier_of(_sel)))
 		_shake_btn(_btn_main)
 		return
 	_show_begin()

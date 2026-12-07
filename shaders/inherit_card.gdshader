@@ -7,6 +7,8 @@ shader_type canvas_item;
 // 倾斜：顶点着色器里把卡当成一张 3D 平面绕卡心转（tilt.x 左右 / tilt.y 俯仰 / flip 翻面 = 再转 flip × 180°），做透视除法；
 // 翻过 90° 时几何按「另一面朝着人」摆（不镜像），片元按 cos 的正负决定画正面还是卡背。
 // 品阶效果（tier 0..4）：凡 纸纹 + 边缘柔光 / 灵 玉色流光扫过 / 玄 金属箔斜带（随倾斜走）/ 天 全息彩虹网格 + 闪点 / 神 鎏金霞光（流光丝 + 一道高光扫过 + 绕框光点）+ 金粉 + 卡缘金辉 + 灵丹浮出（soul）。
+// tier 5 = 帝阶（2026-12-07，只加不改：凡 → 神五档的分支一行没动）：白金卡身（珠光白，哑光）+ 深空画窗 + 框里一道慢慢漂色的棱彩细线 + 卡缘一线棱彩；
+//   不要金粉 / 高光扫过 / 绕框光点（用户否过「油腻」「一闪闪的」），会动的只有色相漂移和一片很淡的珠光。
 // locked = 未得：灵丹画成墨影剪影 + 一道问号光扫过；show_back = 卡背（启灵卷轴用）。
 // 不读屏幕；噪声查 fx/cine/cine_noise.png（R / B 平滑 fbm，G 一格一个随机数）；时间用脚本喂的 t（树暂停时也走、不会 3600 秒回绕）。
 // 网页兼容渲染器：2D 在 sRGB 里画，颜色 uniform 用 source_color，不手写 gamma。
@@ -110,6 +112,19 @@ vec3 xia(float h) {
 	vec3 c1 = vec3(1.0, 0.6, 0.52);
 	vec3 c2 = vec3(0.8, 0.64, 1.0);
 	vec3 c3 = vec3(0.58, 0.94, 0.95);
+	vec3 o = mix(c0, c1, smoothstep(0.0, 1.0, h));
+	o = mix(o, c2, smoothstep(1.0, 2.0, h));
+	o = mix(o, c3, smoothstep(2.0, 3.0, h));
+	return mix(o, c0, smoothstep(3.0, 4.0, h));
+}
+
+// 帝阶的「棱彩」色带（2026-12-07）：冰青 → 藤紫 → 绯 → 香槟 → 冰青。饱和度压得很低：白金上的一层珠光，不是彩虹
+vec3 prism(float h) {
+	h = fract(h) * 4.0;
+	vec3 c0 = vec3(0.58, 0.87, 1.0);
+	vec3 c1 = vec3(0.75, 0.69, 1.0);
+	vec3 c2 = vec3(1.0, 0.68, 0.85);
+	vec3 c3 = vec3(1.0, 0.89, 0.66);
 	vec3 o = mix(c0, c1, smoothstep(0.0, 1.0, h));
 	o = mix(o, c2, smoothstep(1.0, 2.0, h));
 	o = mix(o, c3, smoothstep(2.0, 3.0, h));
@@ -225,6 +240,9 @@ void fragment() {
 
 			// ---- 外圈辉光：天 / 神本来就有，另加 glow；未得、压暗的弱下去 ----
 			float base_g = tier > 3.5 ? 0.62 : (tier > 2.5 ? 0.46 : (tier > 1.5 ? 0.16 : 0.0));
+			if (tier > 4.5) {
+				base_g = 0.5;      // 帝：白光比金光显亮，收一点
+			}
 			if (backv) {
 				base_g = 0.0;
 			}
@@ -236,8 +254,16 @@ void fragment() {
 			vec3 gcol = mix(ca, vec3(1.0), 0.18);
 			vec4 acc = vec4(gcol, clamp(ga, 0.0, 1.0) * (1.0 - card_a));
 
+			if (tier > 4.5 && locked < 0.5 && !backv) {
+				// ---- 帝阶：卡缘只有贴边一线棱彩（色相绕着卡慢慢走）+ 一层很薄的晕；没有往上升的光丝和金屑 ----
+				float ang5 = atan(r.y / hb.y, r.x / hb.x) / TAU;
+				vec3 pc5 = prism(ang5 * 2.0 - t * 0.025);
+				float fl5 = (exp(-od / 3.0) * 0.8 + exp(-od / 15.0) * 0.2) * smoothstep(-2.0, 2.0, sd) * fx * (1.0 - dim * 0.6);
+				float gridk5 = smoothstep(0.0, 12.0, min(qd.x, qd.y));
+				acc = over(acc, vec4(mix(pc5, vec3(1.0), 0.12), clamp(fl5, 0.0, 1.0) * (1.0 - card_a) * gridk5));
+			}
 			// ---- 神阶：卡缘的金辉（第三轮重做，原来是一圈噪声火焰——糊、脏）：贴边一道细亮线 + 一缕缕往上升的光丝 + 几颗升起来的金屑 ----
-			if (tier > 3.5 && locked < 0.5 && !backv) {
+			if (tier > 3.5 && tier < 4.5 && locked < 0.5 && !backv) {
 				float topk = smoothstep(hb.y * 0.55, -hb.y, r.y);
 				float hair = exp(-od / 3.2) * 0.85;
 				vec2 fu = vec2(r.x * 0.0058, r.y * 0.0016 + t * 0.06);
@@ -286,6 +312,18 @@ void fragment() {
 				float band = sin((cuv.x * 0.9 + cuv.y * 0.6) * 7.0 + tilt.x * 9.0 + tilt.y * 6.0 + t * 0.7);
 				col += band_c * pow(max(band, 0.0), 10.0) * 0.4 * smoothstep(0.2, 0.65, luma(b.rgb));
 				col += ca * glow * 0.25 * smoothstep(0.3, 0.8, luma(b.rgb));
+				if (tier > 4.5 && back_tint.a > 0.001) {
+					// 帝（2026-12-07，只有融合 / 合成揭晓时翻出来）：「灰度卡背 × 本阶色」在帝阶是一张炭黑的卡（本阶色近白，乘不出颜色）——
+					// 整张重新上色：白金的底、金线、米白的云纹，和图鉴古卷里帝阶的卡背（codex_book.BACK_PAL 第 6 项）一个配色。
+					// 灰度图里的层次：0.11 角花 / 0.19 底 / 0.8 ~ 0.85 线 / 1.0 云。箔光和辉光各只留一点（哑光，线别被冲成白的）
+					float l5 = luma(b.rgb);
+					vec3 pb5 = mix(vec3(0.5, 0.54, 0.67), mix(vec3(0.77, 0.795, 0.865), vec3(0.67, 0.7, 0.79), cuv.y), smoothstep(0.1, 0.19, l5));
+					pb5 = mix(pb5, vec3(0.86, 0.67, 0.33), smoothstep(0.3, 0.7, l5));
+					pb5 = mix(pb5, vec3(1.0, 0.985, 0.95), smoothstep(0.88, 0.97, l5));
+					pb5 += vec3(1.0, 0.95, 0.82) * pow(max(band, 0.0), 10.0) * 0.12 * smoothstep(0.2, 0.65, l5);
+					pb5 *= 1.0 + 0.06 * clamp(glow, 0.0, 1.5);
+					col = mix(col, pb5, back_tint.a);
+				}
 				if (back_icon > 0.5) {
 					// 卡背正中印这枚灵丹（和卷轴上那格一样）：后面垫一圈暗、外沿一圈品阶色光边（高几级 mip 当「膨胀」用，便宜）
 					vec2 bc = vec2(0.0, -4.0);
@@ -307,6 +345,7 @@ void fragment() {
 				if (tier > 1.5) { metal = mix(vec3(0.78, 0.88, 1.0), ca, 0.35); }
 				if (tier > 2.5) { metal = mix(vec3(1.0, 0.84, 0.52), ca, 0.4); }
 				if (tier > 3.5) { metal = vec3(1.0, 0.8, 0.34); }
+				if (tier > 4.5) { metal = vec3(0.93, 0.94, 0.97); }      // 帝：白金
 				metal = mix(metal, vec3(1.0, 0.82, 0.38), perfect);
 				if (locked > 0.5) { metal = mix(metal, vec3(luma(metal)) * 0.6, 0.55); }
 
@@ -327,6 +366,12 @@ void fragment() {
 				col *= 0.78 + 0.45 * cl;
 				float grain = texture(noise_tex, cuv * vec2(1.6, 2.4)).g;
 				col *= mix(1.0, 0.82 + 0.3 * grain, tier < 0.5 ? 0.9 : 0.3);
+				if (tier > 4.5) {
+					// 帝：白金底——珠光白 → 银灰，哑光；云纹压得很淡（只留一点深浅），再罩一层静止的、几乎看不出的棱彩底晕
+					col = mix(vec3(0.9, 0.905, 0.925), vec3(0.68, 0.7, 0.76), smoothstep(-0.1, 1.05, cuv.y));
+					col *= 0.94 + 0.1 * cl;
+					col *= mix(vec3(1.0), 0.86 + 0.2 * prism(cuv.x * 0.45 + cuv.y * 0.3 + 0.1), 0.5);
+				}
 				if (locked > 0.5) {
 					col = mix(col, vec3(luma(col)) * 0.7, 0.55);
 				}
@@ -345,6 +390,12 @@ void fragment() {
 					wcol = mix(vec3(1.0, 0.74, 0.3), vec3(0.5, 0.14, 0.05), smoothstep(0.0, 0.75, rd));
 					wcol = mix(wcol, vec3(0.13, 0.035, 0.03), smoothstep(0.55, 1.25, rd));
 					wcol += vec3(1.0, 0.86, 0.5) * (1.0 - smoothstep(0.0, 0.018, abs(rd - 0.8))) * 0.3;
+				}
+				if (tier > 4.5) {
+					// 帝：画窗是一方深空（冰白的芯 → 靛青 → 近黑），衬白金的卡身；外面一圈细环
+					wcol = mix(vec3(0.72, 0.83, 1.0), vec3(0.19, 0.24, 0.45), smoothstep(0.0, 0.7, rd));
+					wcol = mix(wcol, vec3(0.045, 0.05, 0.1), smoothstep(0.5, 1.22, rd));
+					wcol += vec3(0.8, 0.9, 1.0) * (1.0 - smoothstep(0.0, 0.018, abs(rd - 0.8))) * 0.2;
 				}
 				float ang = atan(r.y - wc.y, r.x - wc.x);
 				float rays = pow(0.5 + 0.5 * sin(ang * 12.0 + t * 0.45), 5.0) * step(2.5, tier);
@@ -390,10 +441,25 @@ void fragment() {
 				float gd = abs(gp.x) * 0.75 + abs(gp.y);
 				col = mix(col, metal * 1.05, 1.0 - smoothstep(14.0, 14.0 + aaw, gd));
 				col = mix(col, mix(ca, vec3(1.0), 0.3 + 0.25 * pulse), 1.0 - smoothstep(8.5, 8.5 + aaw, gd));
+				if (tier > 4.5) {
+					// 帝：白金卡身上亮线不显——外框的斜面收成哑光；里面那道细线、四角菱花心、顶上宝石心换成慢慢漂色的棱彩（绕卡一圈约四十秒，不闪）
+					float ang5b = atan(r.y / hb.y, r.x / hb.x) / TAU;
+					vec3 pc5b = prism(ang5b * 2.0 - t * 0.025);
+					pc5b = pc5b * pc5b;      // 白底上粉彩色压不住：平方一下（深一档、饱和一点），还是柔的
+					if (locked > 0.5) { pc5b = vec3(luma(pc5b)) * 0.8; }
+					col = mix(col, metal * (0.74 + 0.26 * bev) * (1.0 - groove * 0.32), frame);
+					col = mix(col, pc5b * 0.92, il * 0.95);
+					col = mix(col, metal * (0.8 + 0.2 * bev), 1.0 - smoothstep(8.0, 8.0 + aaw, dd));
+					col = mix(col, pc5b * 0.9, 1.0 - smoothstep(3.5, 3.5 + aaw, dd));
+					col = mix(col, metal * (0.84 + 0.2 * bev), 1.0 - smoothstep(14.0, 14.0 + aaw, gd));
+					col = mix(col, pc5b * 0.92, 1.0 - smoothstep(8.5, 8.5 + aaw, gd));
+				}
 
 				// ---- 品阶章（左上一枚圆章；字是 inherit_card.gd 写的）----
 				float ds = length(r - vec2(-hb.x + 37.0, -hb.y + 37.0));
-				col = mix(col, mix(cb * 0.3, vec3(0.03), 0.35), 1.0 - smoothstep(24.0, 24.0 + aaw, ds));
+				vec3 seal_fill = mix(cb * 0.3, vec3(0.03), 0.35);
+				if (tier > 4.5) { seal_fill = vec3(0.07, 0.08, 0.135); }      // 帝：章底是墨青（别跟着副色发紫）
+				col = mix(col, seal_fill, 1.0 - smoothstep(24.0, 24.0 + aaw, ds));
 				col = mix(col, metal * bev, 1.0 - smoothstep(1.8, 1.8 + aaw, abs(ds - 23.0)));
 				col = mix(col, metal * 0.65, 1.0 - smoothstep(0.6, 0.6 + aaw, abs(ds - 18.5)));
 
@@ -401,14 +467,16 @@ void fragment() {
 				vec2 pc = vec2(0.0, hb.y - 66.0);
 				float sdp = sd_rrect(r - pc, vec2(128.0, 26.0), 10.0) + (1.0 - show_plate) * 1000.0;
 				float inp = clamp(0.5 - sdp / aaw, 0.0, 1.0);
-				col = mix(col, mix(cb * 0.14, vec3(0.02), 0.55), inp * 0.9);
+				vec3 plate_fill = mix(cb * 0.14, vec3(0.02), 0.55);
+				if (tier > 4.5) { plate_fill = vec3(0.055, 0.06, 0.1); }
+				col = mix(col, plate_fill, inp * 0.9);
 				col = mix(col, metal * 0.95, (1.0 - smoothstep(1.1, 1.1 + aaw, abs(sdp))) * 0.9);
 				vec2 pe = abs(r - pc) - vec2(128.0, 0.0);
 				float pdd = abs(pe.x) + abs(pe.y);
 				col = mix(col, metal * bev, 1.0 - smoothstep(9.0, 9.0 + aaw, pdd));
 
 				// ---- 觉醒珠：卡底四颗，亮几颗 = 觉醒几个技能 ----
-				if (pips > 0.5 && locked < 0.5) {
+				if (pips > 0.5 && locked < 0.5 && tier < 4.5) {
 					for (int i = 0; i < 4; i++) {
 						vec2 pp = r - vec2((float(i) - 1.5) * 27.0, hb.y - 26.0);
 						float d2 = abs(pp.x) + abs(pp.y);
@@ -418,6 +486,18 @@ void fragment() {
 						col = mix(col, mix(vec3(0.05, 0.05, 0.06), on_c, lit), body);
 						col = mix(col, metal, (1.0 - smoothstep(0.9, 0.9 + aaw, abs(d2 - 7.5))) * 0.9);
 						col += ca * lit * exp(-d2 * 0.15) * 0.55;
+					}
+				} else if (pips > 0.5 && locked < 0.5) {
+					// 帝：卡底是白金，暗珠看着像「亮着」——没亮的是一个浅凹槽（暗一点的银 + 墨青细边），亮了的填一颗棱彩（四颗 = 棱彩的四个色，不闪不发光）
+					for (int i = 0; i < 4; i++) {
+						vec2 pp = r - vec2((float(i) - 1.5) * 27.0, hb.y - 26.0);
+						float d2 = abs(pp.x) + abs(pp.y);
+						float lit = step(float(i) + 0.5, aw);
+						float body = 1.0 - smoothstep(7.5, 7.5 + aaw, d2);
+						vec3 pk = prism(float(i) * 0.25 + 0.03);
+						vec3 on_c = mix(pk * pk, vec3(1.0), 0.5 * (1.0 - smoothstep(0.0, 5.0, d2 + pp.y * 0.8)));
+						col = mix(col, mix(vec3(0.7, 0.715, 0.765), on_c, lit), body);
+						col = mix(col, vec3(0.17, 0.19, 0.29), (1.0 - smoothstep(0.9, 0.9 + aaw, abs(d2 - 7.5))) * mix(0.5, 0.9, lit));
 					}
 				}
 				float plate = max(inp, 1.0 - smoothstep(20.0, 30.0, ds));      // 名牌 / 品阶章上效果弱一点（字要看得清）
@@ -460,6 +540,19 @@ void fragment() {
 					col = mix(col, 1.0 - (1.0 - col) * (1.0 - rb * 0.6), sweep3 * (0.28 + 0.3 * onicon) * fxa);
 					col += rb * frame * 0.3 * fxa;
 					col += vec3(1.0) * glints(cuv + tilt * 0.08, 8.0, 0.16, t) * 0.8 * fxa;
+				} else if (tier > 4.5) {
+					// 帝（2026-12-07）：白金 + 棱彩，哑光素净——没有金粉、没有扫过去的高光、没有绕框的光点。
+					//   会动的只有两样，都很慢：① 卡身上一片很宽很淡的珠光，随倾斜挪、自己三十秒漂一个来回 ② 框里那道棱彩细线的色相（画框时已经上了色）
+					vec2 tl5 = vec2(tilt.x, tilt.y);
+					float face5 = (1.0 - frame) * (1.0 - in_w);
+					float pb5 = (cuv.x * 0.8 + cuv.y * 0.5) - 0.65 - tl5.x * 1.6 + tl5.y * 1.0 - sin(t * 0.21) * 0.35;
+					float pearl5 = exp(-pb5 * pb5 * 5.0);
+					vec3 pt5 = prism(cuv.x * 0.4 + cuv.y * 0.3 + tl5.x * 0.6 + t * 0.012);
+					col = mix(col, col * (0.9 + 0.2 * pt5), pearl5 * 0.6 * face5 * fxa);
+					col += vec3(1.0) * pearl5 * 0.03 * face5 * fxa;
+					// 框：随倾斜一点点明暗（比神阶的金框收得多）
+					float tilt5 = 0.5 + 0.5 * sin((cuv.x - cuv.y) * 2.6 + tl5.x * 5.0 - tl5.y * 3.5 + t * 0.12);
+					col = mix(col, col * (0.95 + 0.08 * tilt5), frame * fxa);
 				} else {
 					// 神（第三轮重做，用户：「神品卡的流光效果跟质感有点不够好看」）：鎏金 + 霞光。原来是整圈彩虹的 polychrome——金底上一道道粉紫青的直条，花、脏。
 					//   现在主调只有金：① 底上一层压得很低的霞光（金 / 霞粉 / 淡紫，按亮度加权）② 两层被噪声推歪的细光丝慢慢淌过去（流光）

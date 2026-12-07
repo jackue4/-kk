@@ -1,0 +1,862 @@
+extends RefCounted
+## 雷神宙斯 · 叶子脚本（2026-12-07，设计 _tasks/inherit/leishen_zeus/DESIGN.md v2）：只放常量 + 三个不带状态的小工具。
+## 规矩：这个文件自己不 preload 任何东西；kit 和所有模块都 `const IDS := preload("res://scripts/inherit/leishen_zeus/lz_ids.gd")`。
+##       模块之间、模块对 kit 一律不 preload（互相通过 kit 的公开函数说话）。数字只在这里改，别在模块里再写一份。
+## 目录（按组）：
+##   一、基本（id / 前缀 / 路径 / 模块名 / 帧序 / 招式 id / 招式归哪个模块）
+##   二、联机画面号（FX_* 偏移 + 每个号的 roll 子类型 + 远端寿命上限 + 号段归属表）+ roll(…) / unroll(…)
+##   三、主矛六态（SP_*）+ 转移表用的数字
+##   四、两个时钟 / 输入
+##   五、3C：雷闪 / 雷影 / 回闪 / 影矛 / 镜头 / 触屏
+##   六、普攻五式（S1 追矛 召矛 S2 S3 S4 S5）
+##   七、蓄力（凝雷 · 贯空）+ 裂隙
+##   八、雷桩
+##   九、四招（E Z Q R）
+##   十、觉醒（雷暴天穹 + 觉醒四招 + 自动天罚）
+##   十一、终结（神王裁决）+ 登场演出
+##   十二、两本账（麻痹 / 伤害 / chip 限流）
+##   十三、命中属性表 HIT（kit.hit(e, IDS.HIT["s1"]) 这样用，kit 会自己 duplicate）
+##   十四、占位（脚手架的四招一圈判定：各模块写完真机制就删）
+##   十五、软调用小工具 scr / soft（静态函数里也能用：remote_fx / warm_nodes）
+## 故意不写 class_name。
+
+# ================================================================ 一、基本
+
+const ID := "leishen_zeus"
+const PX := "lz48_"
+const NODE := "LeishenZeusKit"
+const DIR := "res://scripts/inherit/leishen_zeus/"
+const KIT_PATH := "res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd"
+const DUR := 18.0
+const CD := 40.0
+const WEAK := 1.5
+
+## 模块名（文件 = DIR + "lz_" + 名 + ".gd"，都是 RefCounted，_init(kit, player)）
+const MODS := ["m1", "charge", "blink", "anchor", "skills", "sky", "final"]
+## 用到才 load 的模块（开机预热不读它们；登场演出里读）
+const MODS_LAZY := ["final"]
+## kit._tick 的固定帧序：ledger → blink → 【主矛状态机】→ m1 → charge → skills → sky → final → anchor
+const TICK_HEAD := ["blink"]
+const TICK_TAIL := ["m1", "charge", "skills", "sky", "final", "anchor"]
+## 各种「取第一个」的顺序
+const ORDER_CAM := ["final", "m1", "charge", "skills", "blink", "sky"]
+const ORDER_DRIVE := ["final", "m1", "charge", "skills", "blink", "sky"]
+const ORDER_HURT := ["final", "skills", "m1", "charge", "blink", "sky"]
+const ORDER_INPUT := ["final", "skills", "charge", "m1", "blink", "sky", "anchor"]
+const ORDER_ALL := ["final", "m1", "charge", "skills", "blink", "sky", "anchor"]
+## 画面脚本（软调用的名字 → 文件；kit.vfx / post / node_script 用）
+const SCRIPTS := {
+	"vfx": "lz_vfx.gd", "post": "lz_post.gd", "spear": "lz_spear.gd", "shade": "lz_shade.gd", "tear": "lz_tear.gd", "rod": "lz_rod.gd",
+	"look": "look_leishen_zeus.gd", "pal": "lz_pal.gd", "cine": "lz_cine.gd", "ledger": "lz_ledger.gd",
+	"m1": "lz_m1.gd", "charge": "lz_charge.gd", "blink": "lz_blink.gd", "anchor": "lz_anchor.gd", "skills": "lz_skills.gd", "sky": "lz_sky.gd", "final": "lz_final.gd",
+}
+## 开机预热（HeroFx.warm → kit.warm_nodes）读哪些脚本的 warm_nodes，节点由 HeroFx 摆到镜头前编一遍着色器
+const WARM_BOOT := ["vfx", "post", "spear", "shade", "rod", "look", "m1", "charge", "blink", "anchor", "skills", "sky"]
+## 懒加载（DESIGN 第十二节）：开机不读；吃下去 0.5 秒后（登场演出里）kit 只把脚本读进来。它们的 warm_nodes 没人替你调 ——
+## 要预编着色器由 lz_final.cine_fx 在登场演出里自己摆（kit.node_script("tear").call("warm_nodes") 这样拿节点）
+const WARM_LAZY := ["final", "cine", "tear"]
+
+## 招式 id（def.moves 的键；查不到的 id 会悄悄变成冲拳，一字不能差）
+const MV_EAT := "lz48_eat"
+const MV_AWK := "lz48_awk"
+const MV_S1 := "lz48_m1a"
+const MV_FETCH := "lz48_fetch"
+const MV_S2 := "lz48_m1b"
+const MV_S3 := "lz48_m1c"
+const MV_S4 := "lz48_m1d"
+const MV_S5 := "lz48_m1e"
+const MV_CHG := "lz48_chg"         # 蓄力空壳长招（不带霸体）
+const MV_CHG2 := "lz48_chg2"       # 同一招带霸体的版本：二档起换成它（air._atk / move_id 直接换，_t 不动）
+const MV_E := "lz48_e"
+const MV_Z := "lz48_z"
+const MV_Q := "lz48_q"
+const MV_R := "lz48_r"
+const MV_AE := "lz48_ae"
+const MV_AZ := "lz48_az"
+const MV_AQ := "lz48_aq"
+const MV_AR := "lz48_ar"           # 终结：一条长招接住玩家
+## 四招 [平时, 觉醒]
+const MV := [["lz48_e", "lz48_ae"], ["lz48_z", "lz48_az"], ["lz48_q", "lz48_aq"], ["lz48_r", "lz48_ar"]]
+## 招式归哪个模块：kit 的 _layer_fx / _layer_proj 先叫它（没加载的先加载），再转给其它模块
+const MOVE_OWNER := {
+	"lz48_eat": "final", "lz48_awk": "sky",
+	"lz48_m1a": "m1", "lz48_fetch": "m1", "lz48_m1b": "m1", "lz48_m1c": "m1", "lz48_m1d": "m1", "lz48_m1e": "m1",
+	"lz48_chg": "charge", "lz48_chg2": "charge",
+	"lz48_e": "skills", "lz48_z": "skills", "lz48_q": "skills", "lz48_r": "skills",
+	"lz48_ae": "skills", "lz48_az": "skills", "lz48_aq": "skills", "lz48_ar": "final",
+}
+## 姿势序列名（poses_leishen_zeus.gd，名字定死；不是招式的那几条要 rig.play 显式切）
+const SEQ_CHG_FIRE := "lz48_chg_fire"
+const SEQ_Z_END_A := "lz48_z_end_a"
+const SEQ_Z_END_B := "lz48_z_end_b"
+const SEQ_Z_END_C := "lz48_z_end_c"
+const SEQ_Q_CTR := "lz48_q_ctr"
+const SEQ_FIN_RISE := "lz48_fin_rise"
+const SEQ_FIN_HOLD := "lz48_fin_hold"
+const SEQ_FIN_THROW := "lz48_fin_throw"
+const SEQ_FIN_LAND := "lz48_fin_land"
+const SEQ_BLINK := "lz48_blink"
+
+# ================================================================ 二、联机画面号（HeroFx.send 的 kind = FX0 + 偏移；一共 30 个）
+
+const FX0 := 2440                  # = inherit_defs.fx_range("leishen_zeus")[0]
+const FX_N := 30
+## 模块里一律用「偏移」：kit.fx_send(IDS.FX_THROW, pos, dir, IDS.roll(子类型, 值, 觉醒))；
+## 远端 static remote_fx(off, pos, dir, roll, col) 收到的也是偏移。每个包自带画面所需的全部位置（远端找不到对应物件就按包里的位置直接画）。
+const FX_BLINK := 0        # 雷闪：pos 旧位置（雷影留在这）/ dir = 新位置 − 旧位置 / 子类型 BLINK_* / 值 = 雷影寿命 ×10
+const FX_SHADE_USE := 1    # 雷影：pos 雷影位置 / dir = 目标点 − 雷影 / 子类型 SHADE_*
+const FX_THROW := 2        # 掷矛：pos 起点 / dir = 终点 − 起点 / 子类型 THROW_* / 值 = 速度 ÷ 2（米/秒）
+const FX_STICK := 3        # 主矛落定：pos 矛的位置 / dir 矛的朝向 / 子类型 STICK_* / 值 = 麻痹秒 ×10
+const FX_RUSH := 4         # S2 / 追矛：pos 起点 / dir = 终点 − 起点 / 子类型 RUSH_*
+const FX_MELEE := 5        # S3 / S4：pos 命中点 / dir 方向 / 子类型 0~4 = S3 第几下，MELEE_KICK / MELEE_BACK
+const FX_FORM := 6         # 凝矛：pos 掌前 / dir 朝向 / 子类型 FORM_* / 值 = 档位
+const FX_FIRE := 7         # 蓄力出手：pos 起点 / dir = 折点 − 起点 / 子类型 = 档位 1~3 / 值 = 速度 ÷ 2
+const FX_FIRE2 := 8        # 下劈段：pos 折点 / dir = 落点 − 折点 / 子类型 = 档位 1~3
+const FX_ROD := 9          # 雷桩：pos 桩 / dir 矛的朝向 / 子类型 ROD_* / 值 = 寿命秒 ×10（≤ 65）
+const FX_E_MARK := 10      # E 预警圈：pos 落点 / 子类型 E_MAIN / E_SIDE / 值 = 半径 ×10
+const FX_E_STRIKE := 11    # E 落雷：pos 落点 / 子类型 E_MAIN / E_SIDE / E_WALL / 值 = 半径 ×10
+const FX_Z_HOP := 12       # Z 一段瞬移：pos 起 / dir = 终 − 起 / 子类型 = 第几段
+const FX_Z_END := 13       # Z 终点：pos 人 / dir 突刺方向 × 距离 / 子类型 Z_END_*
+const FX_Q_STANCE := 14    # Q 架势：pos 人 / 子类型 0 起 1 收 / 值 = 窗口秒 ×10
+const FX_Q_SELF := 15      # Q 自引雷：pos 人 / 子类型 = 第几道 / 值 = 半径 ×10
+const FX_Q_COUNTER := 16   # Q 反制：pos 我的新位置 / dir = 对方 − 我 / 子类型 0 瞬移反制 1 只无效化
+const FX_R_THROW := 17     # R 掷巨矛：pos 巨矛起点 / dir = 落点 − 起点 / 值 = 预警秒 ×100
+const FX_R_IMPACT := 18    # R 砸地：pos 落点 / 值 = 半径 ×10
+const FX_SMITE := 19       # 自动天罚：pos 落点 / 子类型 0 预警 1 落雷 / 值 = 半径 ×10
+const FX_FIN_RISE := 20    # 终结：pos 人 / 子类型 FIN_*
+const FX_FIN_RETICLE := 21 # 终结落点圈（每 0.15 秒）：pos 圈心 / dir = 人 − 圈心 / 子类型 0 移动 1 锁死 / 值 = 暗度档 0~3
+const FX_FIN_IMPACT := 22  # 裁决：pos 圈心 / dir = 矛的来向 / 子类型 FINI_* / 值 = 半径 ×10
+const FX_FIN_CHAIN := 23   # 连锁：pos 节点 / dir = 圈心 − 节点 / 子类型 0 电丝 1 补雷引爆
+const FX_EAT := 24         # 吃 / 结束 / 觉醒起手：pos 人 / 子类型 EAT_*
+const FX_AW_SKY := 25      # 觉醒天色：pos 人 / 子类型 1 开 0 关
+const FX_PLACE := 26       # 占位圈（脚手架四招）：pos 圈心 / 值 = 半径（各模块写完就不再发）
+const FX_SPARE1 := 27
+const FX_SPARE2 := 28
+const FX_SPARE3 := 29
+
+const BLINK_NORMAL := 0
+const BLINK_BACK := 1      # 回闪（不留新雷影）
+const BLINK_DODGE_IN := 2  # 地面闪避起
+const BLINK_DODGE_OUT := 3 # 地面闪避止
+const SHADE_CAST := 0      # 掷影矛
+const SHADE_FADE := 1      # 寿命到 / 被踩灭
+const SHADE_MARK := 2      # 被回闪选中、预亮
+const THROW_S1 := 0
+const THROW_S5 := 1
+const THROW_SHADE := 2     # 影矛
+const THROW_LINE := 3      # 归矛（E 过载 / Z：直线回手）—— kit 发
+const THROW_ARC := 4       # 召矛（长按：弧线回手）—— kit 发
+const THROW_AUTO := 5      # 自动回手（超时 / 宿主没了 / 太远 / 觉醒 S1 打空）—— kit 发
+const STICK_FOE := 0       # 插在敌人身上（值 = 麻痹秒 ×10）
+const STICK_GROUND := 1    # 插地
+const STICK_HANG := 2      # 钉在小裂隙上悬着
+const STICK_HAND := 3      # 回到手里（远端收掉世界里的矛）
+const STICK_DROP := 4      # 真人没中（被拨 / 闪 / 保护）：掉在他脚下
+const RUSH_CHARGE := 0     # S2 蓄
+const RUSH_GO := 1         # S2 冲
+const RUSH_SHORT := 2      # S2 短版
+const RUSH_FETCH := 3      # 追矛
+const RUSH_ARRIVE := 4     # 到位顿帧
+const MELEE_KICK := 5      # S4 蹬
+const MELEE_BACK := 6      # S4 后撤
+const FORM_S5 := 0         # S5 凝矛起
+const FORM_S5_HOLD := 1    # S5 悬矛
+const FORM_S5_OFF := 2     # S5 被打断
+const FORM_CHG := 3        # 蓄力起（掌前光屑）
+const FORM_CHG_TIER := 4   # 蓄力换档（值 = 1~3）
+const FORM_CHG_OFF := 5    # 蓄力被打断
+const ROD_UP := 0          # 立
+const ROD_POP := 1         # 寿命到 / 被挤掉
+const ROD_BLOW := 2        # 终结连锁引爆
+const ROD_PULSE := 3       # 被 E 劈中亮一下
+const E_MAIN := 0
+const E_SIDE := 1
+const E_WALL := 2          # 觉醒 E 的雷墙
+const Z_END_SPEAR := 0     # 持矛突刺
+const Z_END_BARE := 1      # 空手（主矛飞回再刺）
+const Z_END_AW := 2        # 觉醒收招
+const FIN_RISE := 0
+const FIN_LOCK := 1
+const FIN_ABORT := 2
+const FINI_SPEAR := 0      # 矛体
+const FINI_GROUND := 1     # 落地冲击
+const FINI_SAT := 2        # 卫星落雷
+const FINI_LAND := 3       # 人矛合一落位
+const EAT_BEGIN := 0
+const EAT_END := 1         # 传承结束：远端把这个人的常驻物件全清
+const EAT_AWK := 2
+## 号段归属：这个号的远端画面先问哪几个模块的 static remote_fx（返回 true = 画了）；都没画 = kit 的缺省画法
+const FX_OWNER := {
+	0: ["blink"], 1: ["blink"], 2: ["m1", "blink", "skills"], 3: [], 4: ["m1"], 5: ["m1"], 6: ["m1", "charge"],
+	7: ["charge"], 8: ["charge"], 9: ["anchor"], 10: ["skills"], 11: ["skills"], 12: ["skills"], 13: ["skills"],
+	14: ["skills"], 15: ["skills"], 16: ["skills"], 17: ["skills"], 18: ["skills"], 19: ["sky"],
+	20: ["final"], 21: ["final"], 22: ["final"], 23: ["final"], 24: ["final"], 25: ["sky"], 26: ["skills"],
+	27: [], 28: [], 29: [],
+}
+## 远端常驻物件自带的寿命上限（秒）：包丢了也不会留在场上
+const REMOTE_ROD_LIFE := 6.5
+const REMOTE_SPEAR_LIFE := 5.5
+const REMOTE_SHADE_LIFE := 2.2
+const REMOTE_SHADE_LIFE_AW := 3.7
+const REMOTE_TEAR_LIFE := 1.2
+## 远端常驻物件进这个组：收到 EAT_END（传承结束）时 kit 把发送者附近 REMOTE_SWEEP_R 米内这个组里的节点全收掉（节点有 pop() 就调 pop，没有就 queue_free）
+const REMOTE_GROUP := "lz48_remote"
+const REMOTE_SPEAR_GROUP := "lz48_rspear"          # 远端世界里的主矛（kit 管）
+const REMOTE_ROD_GROUP := "lz48_rrod"              # 远端的雷桩（lz_anchor 管）
+const REMOTE_SWEEP_R := 80.0
+
+
+## roll 编码：千位 = 觉醒，十位以上 = 值（0~99），个位 = 子类型（0~9）
+static func roll(sub: int, val := 0, aw := false) -> float:
+	return float(clampi(sub, 0, 9) + 10 * clampi(val, 0, 99) + (1000 if aw else 0))
+
+
+## 解码（一律 clamp 过）：{"sub": 0~9, "val": 0~99, "aw": bool}
+static func unroll(r: float) -> Dictionary:
+	var v := clampi(int(round(r)), 0, 1999)
+	var aw := v >= 1000
+	if aw:
+		v -= 1000
+	return {"sub": v % 10, "val": int(v / 10.0), "aw": aw}
+
+# ================================================================ 三、主矛六态（只有 kit.spear_set() 能改）
+
+const SP_HAND := 0         # 在手（竖悬在脊柱后）
+const SP_FLYING := 1       # S1 飞行中（飞行记账归 lz_m1：每帧 spear_set(SP_FLYING, null, 位置)）
+const SP_PENDING := 2      # 打中真人、等确认（≤ PENDING_MAX 秒）
+const SP_IN_FOE := 3       # 插在敌人身上
+const SP_IN_GROUND := 4    # 插在地上（含钉在小裂隙上悬着）
+const SP_RETURNING := 5    # 飞回手里（飞行记账归 kit）
+const SP_NAMES := ["HAND", "FLYING", "PENDING", "IN_FOE", "IN_GROUND", "RETURNING"]
+## 允许的转移（表外的 spear_set 返回 false；同一个状态再 set = 只更新位置 / 宿主）
+const SP_OK := {
+	0: [1],
+	1: [0, 2, 3, 4, 5],
+	2: [0, 3, 4, 5],
+	3: [0, 4, 5],
+	4: [0, 5],
+	5: [0],
+}
+const SPEAR_LEN := 2.4             # 主矛全长（米）
+const SPEAR_LEN_AW := 3.0
+const SPEAR_BACK := 0.45           # 悬在脊柱正后多远
+const SPEAR_UP := 0.55             # 矛的中点比身体中心高多少（矛尖高出头顶约 0.9）
+const SPEAR_TILT_DEG := 12.0       # 略后仰
+const SPEAR_HOVER_OFF := Vector3(0.0, 1.5, 0.45)   # 外形脚本不管背后那把矛时，kit 自己悬一把：lz_spear.hover(host, 这个偏移)
+const SPEAR_AWAY_MAX := 5.0        # 离手多久自动飞回（真实秒）
+const SPEAR_REAL_MAX := 3.5        # 插在真人身上最多多久
+const PENDING_MAX := 0.35          # 真人确认窗口
+const SPEAR_FAR := 25.0            # 插地的矛离人超过这么远 = 自动飞回；追矛最远也是它
+const SPEAR_FLY_MAX := 1.5         # FLYING 这么久没人更新 = 当作丢了、飞回（兜底）
+const SPEAR_HANG_H := 2.5          # 停下来的地方离地 ≤ 这么高 = 插地，否则钉在小裂隙上悬着
+const SPEAR_MISS_ADD := 6.0        # 打空：停在 min(SPEAR_MISS_MAX, 目标距离 + 这么多) 米处
+const SPEAR_MISS_MAX := 30.0
+const SPEAR_MISS_FREE := 14.0      # 没有目标时停在多远
+const RET_MIN := 0.12              # 回手飞行最短 / 最长（秒）
+const RET_MAX := 0.45
+const RET_AUTO_MAX := 0.35
+const RET_SPEED := 70.0
+const RET_SHAKE := 0.1             # 召矛：原地先抖这么久
+const RET_ARC := 0.22              # 弧线回手：鼓出去的高度 = 距离 × 这么多（上限 RET_ARC_MAX 米）
+const RET_ARC_MAX := 3.5
+const RET_HIT_R := 0.8             # 回手路上判定的半径
+const RET_U := 0.4                 # 召矛 / 归矛路上的轻击
+## 真人确认的证据：木偶姿势名的前缀
+const EVID_YES := ["f_hurt", "f_blown"]
+const EVID_NO := ["f_guard", "f_swat"]
+
+# ================================================================ 四、两个时钟 / 输入
+
+## 招式时间轴和位移用 cdt（Combat.cdt(dt)，每帧封顶 1/30 秒）；按键时机、蓄力档位、寿命、S5 凝矛用真实时间 rdt（kit.rdt()）。
+## rdt = min(dt / max(Engine.time_scale, 0.05), RDT_MAX)。DESIGN 3.4 写的封顶是 1/30，但那样 24 帧下真实时间会慢 20%
+##（0.24 秒的门槛变 0.30），和同一节「24 帧下真实时刻相差 ≤ 0.05 秒」的断言矛盾，所以这里只挡截图存盘那种长帧。
+const RDT_MAX := 0.1
+const BUF := 0.30                  # 按键缓冲（真实秒）
+const HOLD_T := 0.24               # 点按 / 长按的分界（真实秒，= air_melee.HOLD_T）
+const HOLD_HINT := 0.12            # 按到这会儿掌前先冒光屑提示
+const STICK_DEAD := 0.35           # 摇杆死区（S5 换靶）
+const STICK_PUSH := 0.5            # 「推了摇杆」的门槛（回闪 / S4 方向）
+const SLOW_REAL_R := 20.0          # 这么近有别的真人 = 不动时间
+
+# ================================================================ 五、3C
+
+# ---- 雷闪（空中 blink_press 接管；地面 / dash_n < 1 返回 false 走原版）
+const BLINK_DIST := 8.0
+const BLINK_DIST_AW := 9.0
+const BLINK_TRY := [8.0, 6.5, 5.0, 3.5, 2.0]       # 落点沿位移方向逐个用 air._legal() 试；全不行原地闪
+const BLINK_TRY_AW := [9.0, 7.5, 6.0, 4.5, 3.0]
+const BLINK_CD := 0.30
+const BLINK_CAM := {"lag": 0.10}                   # 镜头不用 warp_follow：软请求混 BLINK_CAM_T 秒
+const BLINK_CAM_T := 0.25
+const BLINK_DUEL_HOLD := 0.55
+const DASH_REGEN_K := 1.25                         # 传承期间闪现回充倍率（kit 在 tick 里补差额）
+const DASH_CAP := 2.0
+const DASH_CAP_AW := 3.0                           # 觉醒 3 次上限（多出来的一格存在 kit 里，见 kit.dash_total()）
+# ---- 雷影
+const SHADE_LIFE := 2.0
+const SHADE_LIFE_AW := 3.5
+const SHADE_MAX := 2
+const SHADE_MAX_AW := 3
+const SHADE_STOMP_R := 1.5                         # 敌方真人进到这么近 / 任何命中扫到 = 提前消散
+const SHADE_BAKE_MS := 4.0                         # 兼容渲染器单次烘超过这么多毫秒 = 改用登场演出里预烘的 3 张定型姿势
+# ---- 影矛
+const VOLLEY_T := 0.55                             # 亮起到命中
+const VOLLEY_U := 0.25                             # 打怪轻击
+const VOLLEY_U_REAL := 0.3                         # 打真人 chip
+# ---- 回闪
+const BACK_CONE_DEG := 30.0
+const BACK_RANGE := 14.0
+const BACK_LEAD := 0.10                            # 雷影预亮这么久人才到（按下当帧就给无敌）
+const BACK_REFUND := 0.5                           # 退还半次闪现
+const BACK_REFUND_GAP := 4.0                       # 这么久内最多退一次；HURT 里发动不退
+const BACK_CD := 0.45
+# ---- lz_blink 补的（2026-12-07，只加不改）
+const BLINK_CAM_RATE := 30.0                       # 雷闪镜头软请求的 rate：闪的那一帧 lag 就要升起来（缺省 4 的话那一帧取景中心硬跳）
+const BLINK_FLOOR_PAD := 0.7                       # 落点最低离地这么高（朝下闪 = 贴着地面滑出去，不因为低于地面就缩短）
+const BLINK_KEEP_V := 6.0                          # 闪完沿闪现方向留一点速度（上限，米/秒）
+const BLINK_FOV := 5.0
+const BLINK_TRAUMA := 0.08
+const SHADE_VIS_PAD := 4.5                         # 雷影画面节点的寿命比表里多这么久（终结冻结寿命时别先散了）；到点由 lz_blink 显式 fade
+const SHADE_STOMP_SCAN := 80.0                     # 每帧拿这么远以内的敌方真人和雷影比距离
+const SHADE_HURT_R := 2.5                          # 本人挨打时离落点这么近的雷影也算「被命中扫到」
+const SHADE_TPL_N := 3                             # 预烘的定型姿势几张（单次烘 > SHADE_BAKE_MS 时用）
+const SHADE_TPL_AT := [1.12, 1.42, 1.85]           # 吃下去第几秒（真实秒）各烘一张：登场招的 抄矛举过头 / 甩到肩后 / 收势；第一张顺带量耗时（> SHADE_BAKE_MS 才接着烘后两张）
+const VOLLEY_GATHER := 0.30                        # 影矛：雷影汇电这么久才出手（出手那一刻锁落点），剩下的是飞行
+const VOLLEY_TRACK := 3.0                          # 飞行中目标离锁定点不超过这么远就跟着修正；超过 = 闪 / 疾行躲开了，矛照锁定点飞
+const VOLLEY_R := 1.2                              # 没有目标、朝落点掷时：落点这么近的第一个敌人吃这一下
+const VOLLEY_SPEAR := 1.6                          # 影矛多长（画面）
+const BACK_MIN := 1.0                              # 离雷影不到这么近不算回闪（人就站在上面）
+const BTN_BACK := "回"                              # 触屏「闪」：摇杆正指着一个能回闪的雷影时换成这个字
+# ---- 镜头（全用 cam_req 软请求；锁定开着时不带 focus；dist = 目标米数 / max(cam.zoom, cam.lock_zoom)）
+const CAM_S2_CHARGE := {"dist_m": 5.0, "side": -0.5, "height": -0.25, "fov": -6.0, "rate": 14.0}
+const CAM_S2_RUSH := {"dist_m": 4.4, "side": -0.3, "height": -0.3, "fov": 14.0, "lag": 0.12, "rate": 30.0}
+const CAM_S3 := {"dist": 0.8, "side": 0.1, "height": -0.1, "rate": 12.0}
+const CAM_S5 := {"dist": 2.0, "side": -0.8, "fov": 6.0, "rate": 14.0}      # rate 要除以 Engine.time_scale
+const CAM_CHARGE := {"side": 0.35, "dist": 0.7, "fov": -6.0, "lag": 0.08, "rate": 6.0}
+const CAM_FETCH := {"lag": 0.3, "rate": 30.0}
+const CAM_FINAL := {"dist": 1.8, "height": 3.0, "pitch": -0.55, "side": -0.6, "rate": 6.0}
+const CAM_BACK := {"rate": 12.0}                   # 每段结束补 CAM_BACK_FRAMES 帧回位
+const CAM_BACK_FRAMES := 6
+const CAM_ROUND2_K := 0.6                          # 同一次传承里第二轮连段起运镜偏移量 ×0.6
+const CAM_DUEL_HOLD := 0.3                         # S2 起手到 S5 出手每帧 cam.duel_hold(这么多)
+const CAM_S2_NEAR := 4.0                           # 运镜幅度 × smoothstep(4, 10, 距离)
+const CAM_S2_FAR := 10.0
+# ---- 触屏
+const BTN_TEXT := {0: "掷", 1: "", 2: "", 3: "袭", 4: "取", 5: ""}     # 「攻」按主矛状态的缺省字（lz_m1 可以盖：踢 / 放）
+const BTN_KICK := "踢"
+const BTN_FIRE := "放"
+const BTN_JUMP := "跳"                              # 「飞」键改成跳（btn_act("move") = "jump"）
+const HINT_EATS := 3                               # 头三次吃这枚传承时屏幕中下出两个字的提示
+const AIM_YAW_DEG := 25.0                          # 蓄力时左摇杆 = 瞄准偏移：横向 ±25°
+const AIM_UP_DEG := 10.0                           # 纵向 +10° / −35°
+const AIM_DOWN_DEG := 35.0
+const AIM_GROUND_NEAR := 6.0                       # 下拉到底 = 射脚前 6~12 米的地面
+const AIM_GROUND_FAR := 12.0
+const AIM_CONE_TOUCH_DEG := 32.0                   # 准星吸附锥：触屏
+const AIM_CONE_DESK_DEG := 12.0                    # 桌面
+const AIM_RANGE := 60.0                            # 准星射线多远
+const JUMP_RISE := 3.0                             # 空战里按跳：短升这么高
+const JUMP_T := 0.25
+
+# ================================================================ 六、普攻「雷霆五式」（底数；时间 = 招式时间轴秒，标「真实」的除外）
+
+# ---- S1 翻踢掷矛 lz48_m1a
+const S1_SINK := 0.16              # 沉身到这（键已松 → 接着后空翻；还按着 → 停在这等松手 / 真实 HOLD_T 转蓄力）
+const S1_LEAVE := 0.30             # 离脚（= 招式表的 hit）
+const S1_END := 0.57
+const S1_CANCEL := 0.40
+const S1_SPEED := 70.0
+const S1_RANGE := 30.0
+const S1_R := 0.7
+const S1_U := 0.35
+const S1_PARA := 0.7               # 麻痹全额：真人（过账本）
+const S1_PARA_PVE := 0.9
+const S1_STOP := 0.03              # 脚碰矛 hitstop
+const S1_FOV := 4.0
+const S1_PIN_T := 0.15             # 受击方「钉入」抖多久 / 多大（由大到小）
+const S1_PIN_AMP := 0.12
+const S1_TRAUMA := 0.25
+const S1_AW_RETURN := 0.5          # 觉醒：打空后这么久矛自己弧线飞回
+# ---- 追矛 lz48_fetch
+const FETCH_SINK := 0.06
+const FETCH_SPEED := 90.0          # 冲 clamp(距离 / 90, FETCH_MIN, FETCH_MAX) 秒
+const FETCH_MIN := 0.08
+const FETCH_MAX := 0.26
+const FETCH_STOP := 0.03
+const FETCH_TRAUMA := 0.1
+# ---- 召矛（长按，真实 HOLD_T 秒）
+const SUMMON_STOP := 0.03          # 接住的顿帧
+# ---- S2 雷蓄猛冲 lz48_m1b
+const S2_CHARGE := 0.24
+const S2_CAM_FRAMES := 10          # 镜头前 10 帧到位
+const S2_STILL_FRAMES := 3         # 最后 3 帧人、镜头、电弧全静
+const S2_SPEED := 150.0            # 冲 clamp(距离 / 150, S2_MIN, S2_MAX) 秒
+const S2_MIN := 0.07
+const S2_MAX := 0.16
+const S2_STOP_DIST := 1.6          # 冲到目标身前多远
+const S2_SHORT_DIST := 5.0         # 比这近走短版
+const S2_SHORT_CHARGE := 0.18
+const S2_SHORT_RUSH := 0.07
+const S2_SHORT_FOV := 6.0
+const S2_RANGE := 30.0             # 超过 = 矛飞回手
+const S2_FOV := 10.0
+const S2_KICK := 1.2               # cam.kick_rush
+const S2_TRAUMA := 0.2
+const S2_ARRIVE_STOP := 0.05
+const S2_ARRIVE_PUSH := 0.08
+const S2_STANCE := 0.30            # 到位时真人不在硬直里：补这么久架势再拔，并发一次 air_opener（lead 同值）
+const S2_KEEP := 0.8               # S2 起手时 kit.spear_keep(这么久)：别在冲的路上自动回手
+# ---- S3 拔矛乱舞 lz48_m1c
+const S3_T := [0.10, 0.24, 0.36, 0.50, 0.70]
+const S3_U := [0.35, 0.2, 0.2, 0.2, 0.3]
+const S3_STOP := [0.05, 0.03, 0.03, 0.04, 0.07]
+const S3_END := 0.90
+const S3_CANCEL := 0.74            # S4 可以从这起取消收招
+const S3_PRE_SHAKE := 6            # 拔之前原地抖几帧
+const S3_LAST_PSTUN := 0.6
+const S3_LIFT := 0.6               # 末下把目标挑高多少米
+const S3_KB := 2.0
+const S3_MISS_DIST := 3.0          # 拔空：目标离到位点超过这么远
+const S3_MISS_END := 0.5
+# ---- S4 踢飞后撤 lz48_m1d
+const S4_WINDOW := 0.30            # S3 结束后这么久内按攻
+const S4_HIT := 0.12
+const S4_BACK_END := 0.30          # 0.12~0.30 反向后撤
+const S4_BACK := 7.0
+const S4_FLIP := 4.0               # 摇杆往回拉 = 上挑，自己后翻这么远
+const S4_END := 0.46
+const S4_U := 0.6
+const S4_KB := 22.0
+const S4_CLAMP_DEG := 100.0        # 方向夹在「我 → 对手」水平方向 ± 这么多
+const S4_UP := 0.16                # 没推摇杆：镜头水平前方 + 这么多上扬
+const S4_REAL_Y_MIN := 0.10        # 打真人：方向的 y 夹在这之间（防砸地）
+const S4_REAL_Y_MAX := 0.50
+const S4_STOP := 0.08
+# ---- S5 雷殛弹射 lz48_m1e
+const S5_FORM := 0.26              # 真实时间凝矛
+const S5_STILL_FRAMES := 2
+const S5_HOLD_MAX := 0.6           # 按住攻：悬在掌前最多再这么久
+const S5_REAL_MAX := 0.9           # 真实总时长封顶
+const S5_END := 0.62
+const S5_CANCEL := 0.40
+const S5_SPEED := 110.0
+const S5_RANGE := 45.0
+const S5_R := 0.9
+const S5_U := 1.0
+const S5_KB := 16.0
+const S5_RETARGET_DEG := 35.0
+const S5_RETARGET_RANGE := 30.0
+const S5_CHAIN_N := 2              # 打怪：链电弹到 8 米内另外 2 个
+const S5_CHAIN_R := 8.0
+const S5_CHAIN_U := 0.4
+const S5_AW_U := 0.4               # 觉醒：命中追加一道落雷
+const S5_ROD_H := 3.0              # 打空：离地 ≤ 这么高成雷桩，否则消散
+const S5_SLOW := [0.25, 0.45, 0.12]        # Combat.slowmo(low, hold, ramp) —— 经 kit.slowmo() 调，被打断 kit 会替你 release
+const S5_SLOW_OUT := 0.07                  # 出手帧 kit.slowmo_end(这么多)
+const S5_DIM := 0.35               # 有真人时不动时间：lz_post.dim 压暗去色这么久
+# ---- 整套 / 兜底
+const COMBO_U := 3.2
+const WHIFF_PEN := 0.35            # _hit_one 回 -1：air._whiff = true、_whiff_pen = 这么多
+
+# ================================================================ 七、蓄力「凝雷 · 贯空」
+
+const CHG_HIT := 1.5               # lz48_chg 的 hit（松手 = kit 把 air._t 拨到这）
+const CHG_END := 1.9
+const CHG_TIERS := [0.35, 0.80, 1.30]      # 三档（真实秒，从进入蓄力算）；三档到点自动放
+const CHG_ARMOR_AT := 0.80         # 霸体从二档才开始
+const CHG_LEN := [3.0, 3.75, 4.5]  # 横在身前的矛多长
+const CHG_TILT_DEG := 20.0         # 矛尖朝右上
+const CHG_SETTLE := 0.05           # 松手到出膛的定势：打怪
+const CHG_SETTLE_REAL := 0.20      # 附近有真人
+const CHG_FOV := 10.0
+const CHG_TRAUMA := 0.3            # × 档位
+const CHG_RECOIL := 0.5            # 人后坐多少米
+const CHG_SPEED := 140.0
+const CHG_SPEED_REAL := 90.0
+const CHG_R := [0.9, 1.1, 1.4]
+const CHG_R_REAL := [0.7, 0.9, 1.2]
+const CHG_CONE_REAL_DEG := [12.0, 8.0, 5.0]
+const CHG_RANGE := 45.0
+const CHG_DIVE_AFTER := 10.0       # 贯穿第一个目标后这么远折向地面
+const CHG_BLAST := [2.2, 3.0, 4.2]
+const CHG_LAND_STOP := 0.12
+const CHG_TRENCH_H := 4.0          # 最后一段离地不到这么高：沿它 trench
+const CHG_U := [0.9, 1.5, 1.8]
+const CHG_KB := [4.0, 12.0, 14.0]
+const CHG_T1_PSTUN := 0.3
+const CHG_BURST_U := 0.4           # 三档落点爆
+const CHG_BURST_DELAY := 0.15
+const CHG_RECOVER := [0.4, 0.4, 0.6]
+const CHG_STEP := 1.5              # 飞行每帧切成 ≤ 这么长的小段做判定 / 墙检
+# ---- 裂隙
+const TEAR_CLOSE := 0.65           # 张开后这么久依次合拢
+const TEAR_W := 1.6
+const TEAR_U := 0.4
+const TEAR_KB := 11.0
+const TEAR_PSTUN := 0.25
+
+# ================================================================ 八、雷桩
+
+const ROD_LIFE := 6.0
+const ROD_MAX := 3                 # 超了最老的炸掉
+const ROD_SIZE := 2.4
+
+# ================================================================ 九、四招（冷却写在 def.skills 里，这里的是给模块对账用的同一份数）
+
+# ---- E 掣电 · 引雷
+const E_CD := 8.0
+const E_WARN := 0.5
+const E_R := 2.6
+const E_U := 1.2                   # 主锚
+const E_HOST_U := 0.3              # 插着矛的那人再 +0.3 并续麻痹
+const E_SIDE_U := 0.6              # 其余每个；同一目标一次 E 最多吃主锚一道 + 其余合计一道
+const E_PARA := 0.5
+const E_SIDE_PSTUN := 0.3
+const E_HIT := 0.18                # lz48_e 的 hit（抬手、圈落下）
+const E_END := 0.62
+# ---- Z 神速 · 雷光步
+const Z_CD := 9.0
+const Z_SINK := 0.22
+const Z_HOPS := 3
+const Z_HOP_DIST := 6.0
+const Z_HOP_T := 0.10              # 每段约这么久（三段约 0.3 秒）
+const Z_U := 0.9
+const Z_U_BARE := 0.7
+const Z_KB := 14.0
+const Z_MISS_END := 0.5
+const Z_END := 0.95
+# ---- Q 雷返 · 埃癸斯
+const Q_CD := 12.0
+const Q_STANCE := 0.7
+const Q_SELF_AT := 0.3
+const Q_SELF_R := 3.2
+const Q_SELF_U := 0.6
+const Q_WIN := [0.1, 0.6]          # 这段时间里挨打 = 无效化 + 闪到对方身后
+const Q_CTR_U := 0.5
+const Q_PARA := 0.5
+const Q_IFRAME := 0.4
+const Q_RECOVER := 0.4
+const Q_FAR := 12.0                # 比这远的远程只无效化不瞬移
+# ---- R 雷霆万钧
+const R_CD := 16.0
+const R_RISE := 4.0
+const R_RISE_T := 0.25
+const R_HOLD := 0.3                # 横举蓄势
+const R_SPEAR := 6.0               # 巨矛多长
+const R_WARN_R := 5.0
+const R_WARN := 0.65               # 掷出后这么久砸到
+const R_U := 1.6
+const R_KB := 18.0
+const R_ROD_LIFE := 6.0
+const R_HIT := 0.55                # lz48_r 的 hit = 掷出
+const R_END := 1.0
+
+# ================================================================ 十、觉醒「雷暴天穹」
+
+const SKY_R := 46.0                # 压暗球半径
+const SKY_DIM := 0.62
+const SKY_CLOUD_H := 18.0          # 头顶雷云旋涡多高 / 多大
+const SKY_CLOUD_R := 20.0
+const SMITE_GAP := 2.5             # 自动天罚间隔；优先级 = 插着矛的敌人 > 最近的雷桩 > 锁定目标
+const SMITE_WARN := 0.45
+const SMITE_R := 2.6
+const SMITE_U := 0.4               # chip
+const SMITE_PSTUN := 0.25          # 真人只首跳
+const AWK_HIT := 0.3
+const AWK_END := 0.8
+# ---- 觉醒 E 万钧 · 天罚
+const AE_GAP := 0.22
+const AE_R := [2.6, 3.4, 4.2]
+const AE_U := [1.0, 0.5, 0.5]      # 主锚三连
+const AE_SIDE_U := 0.5             # 其余每下
+const AE_CAP := 2.8                # 同一目标上限
+const AE_WALL_T := 1.0
+const AE_WALL_U := 0.5             # 雷墙：一次穿过判定
+# ---- 觉醒 Z 千雷 · 瞬狱
+const AZ_LEAD := 0.4               # 五个落点先亮
+const AZ_N := 5
+const AZ_U := 0.35
+const AZ_MARK_T := 1.0             # 余辉刻痕留多久（纯画面，不占雷影名额）
+const AZ_END := 1.5
+# ---- 觉醒 Q 天穹 · 雷返
+const AQ_WIN := [0.1, 0.7]
+const AQ_R := 7.0
+const AQ_N := 3
+const AQ_U := 0.8
+const AQ_END := 1.2
+
+# ================================================================ 十一、终结「神王裁决」+ 登场演出
+
+const FIN_HIT := 2.9               # lz48_ar 的 hit（提前掷 = kit 写 air._t = hit）
+const FIN_END := 4.4
+const FIN_RISE_T := 0.9
+const FIN_RISE_H := 7.0
+const FIN_CTRL := 2.0              # 操控最长（真实秒）
+const FIN_CTRL_REAL := 1.6         # 有别的真人时
+const FIN_SPEAR := 14.0            # 巨矛多长（横举）
+const FIN_R := 8.0                 # 落点圈
+const FIN_MOVE := 16.0             # 圈每秒移多远
+const FIN_MOVE_REAL := 9.0
+const FIN_REACH := 26.0            # 圈离人最远
+const FIN_STEP := 0.7              # 每过这么久天暗一档、雷冠外扩一档、巨矛更亮一档
+const FIN_ZAP_GAP := 0.25          # 圈里的小雷
+const FIN_ZAP_U := 0.15            # chip，受地面限流
+const FIN_LOCK_T := 0.5              # 锁定：举矛 0.2 + 下落 0.3
+const FIN_LOCK_RAISE := 0.2
+const FIN_U_SPEAR := 1.4
+const FIN_U_GROUND := 1.6
+const FIN_GROUND_DELAY := 0.2
+const FIN_SAT := 6                 # 卫星落雷几处（每 0.08 秒一处，离主坑心 ≥ 2.8 米）
+const FIN_SAT_GAP := 0.08
+const FIN_SAT_MIN := 2.8
+const FIN_TRENCH_N := 6            # 放射 trench：6 条 12 米，分帧做
+const FIN_TRENCH_LEN := 12.0
+const FIN_CHAIN_U := 0.3           # 每个被冻结的节点向圈心补一道雷
+const FIN_CHAIN_CAP := 1.5
+const FIN_CHAIN_GAP := 0.12
+const FIN_STOP := 0.14
+const FIN_RIDE := 0.25             # 人化雷追矛
+const FIN_STAND := 2.5             # 巨矛立多久
+const FIN_AWAKE_PAD := 0.6         # 每帧 air.awake_t = max(air.awake_t, 剩余 + 这么多)
+const FIN_RETICLE_GAP := 0.15      # FX_FIN_RETICLE 多久发一次
+const FIN_KB_SPEAR := 10.0
+const FIN_KB_GROUND := 20.0
+# ---- 登场演出（InheritCine，2.2 秒；数字定死）
+const INTRO_DUR := 2.2
+const INTRO_SKY_IN := 0.3
+const INTRO_PILLAR_AT := 0.35      # = lz48_eat 的 hit
+const INTRO_PILLAR_H := 40.0
+const INTRO_PILLAR_T := 0.25
+const INTRO_BLAST := [4.0, 1.5]    # blast(半径, 力度)
+const INTRO_CRACK := 6.0
+const INTRO_FOV := 8.0
+const INTRO_TRAUMA := 0.55
+const INTRO_STOP := 0.08
+const INTRO_CROWN_GAP := 0.12      # 0.35~1.3 雷冠的光弧每这么久凝出一段
+const INTRO_SPEAR_AT := 1.3        # 主矛从天而降斜插到面前
+const INTRO_GRAB_AT := 1.6         # 被一把抄起甩到背后
+
+# ================================================================ 十二、两本账（lz_ledger.gd；真实时间）
+
+const PARA_WIN := 6.0              # 麻痹账本：按目标 6 秒窗，每次麻痹命中刷新
+const PARA_K := [1.0, 0.5, 0.0]    # 第一次全额、第二次 ×0.5、第三次起不给
+const DMG_WIN := 3.2               # 伤害账本：按真人目标，这么长的窗里
+const DMG_CAP := 3.0               # 累计底数超过这么多之后
+const DMG_K := 0.5                 # 的命中 ×0.5
+const CHIP_GAP := 1.5              # 地面状态的真人：所有 chip 来源合计每这么久最多一跳
+const REAL_MIN_U := 0.05           # 打真人的每一下至少这么多单位（擂台丢 0 伤害包）
+const LEDGER_SWEEP := 2.0          # 多久清一次过期项
+
+# ================================================================ 十三、命中属性表（打真人；pstun 只在轻击上生效）
+# 用法：kit.hit(e, IDS.HIT["s1"])，要改量就 var info := (IDS.HIT["s4"] as Dictionary).duplicate(); info["dir"] = …
+# 键：u 底数（kit.hit 换算成伤害、过伤害账本）· heavy · kb · launch · ranged · chip · brk · pstun ·
+#     para = [怪的秒数, 真人的秒数]（kit.hit 过麻痹账本后填进 stun / pstun，并在目标身上画麻痹电丝）
+const HIT := {
+	"s1": {"u": 0.35, "heavy": false, "ranged": true, "kb": 1.0, "para": [0.9, 0.7]},
+	"s3": {"u": 0.2, "heavy": false, "kb": 2.0},
+	"s3_last": {"u": 0.3, "heavy": false, "kb": 2.0, "pstun": 0.6},
+	"s4": {"u": 0.6, "heavy": true, "kb": 22.0, "launch": "fwd"},
+	"s5": {"u": 1.0, "heavy": true, "ranged": true, "kb": 16.0, "launch": "fwd"},
+	"s5_chain": {"u": 0.4, "heavy": false, "ranged": true, "kb": 1.0},
+	"chg1": {"u": 0.9, "heavy": false, "ranged": true, "kb": 4.0, "pstun": 0.3},
+	"chg2": {"u": 1.5, "heavy": true, "ranged": true, "kb": 12.0},
+	"chg3": {"u": 1.8, "heavy": true, "ranged": true, "kb": 14.0, "brk": true},
+	"chg_burst": {"u": 0.4, "heavy": false, "kb": 4.0},
+	"tear": {"u": 0.4, "heavy": false, "kb": 11.0, "pstun": 0.25},
+	"recall": {"u": 0.4, "heavy": false, "ranged": true, "kb": 1.0},
+	"volley": {"u": 0.25, "heavy": false, "ranged": true, "kb": 0.0},
+	"volley_real": {"u": 0.3, "heavy": false, "ranged": true, "kb": 0.0, "chip": true},
+	"e_main": {"u": 1.2, "heavy": false, "kb": 1.0},
+	"e_side": {"u": 0.6, "heavy": false, "kb": 1.0, "pstun": 0.3},
+	"z": {"u": 0.9, "heavy": true, "kb": 14.0},
+	"q_self": {"u": 0.6, "heavy": true, "kb": 12.0},
+	"q_ctr": {"u": 0.5, "heavy": false, "kb": 1.0, "para": [0.5, 0.5]},
+	"r": {"u": 1.6, "heavy": true, "kb": 18.0, "launch": "up"},
+	"smite": {"u": 0.4, "heavy": false, "kb": 0.0, "chip": true},
+	"fin_spear": {"u": 1.4, "heavy": true, "kb": 10.0},
+	"fin_ground": {"u": 1.6, "heavy": true, "kb": 20.0, "launch": "up"},
+	"fin_zap": {"u": 0.15, "heavy": false, "kb": 0.0, "chip": true},
+}
+
+# ================================================================ 十四、占位（脚手架的四招：前方 / 身周一圈判定；基线走查量的就是这几个数）
+# lz_skills / lz_final 写成真机制后删掉这一组，同时把 walk_leishen_zeus.gd 的 _skill 断言改成真数字。
+const PLACE_U := [[0.6, 0.9], [0.8, 1.2], [0.5, 0.8], [1.2, 2.4]]
+const PLACE_RAD := [[3.0, 4.0], [4.0, 5.0], [5.0, 6.5], [6.0, 9.0]]
+const PLACE_AHEAD := [[3.0, 4.0], [4.5, 5.5], [0.0, 0.0], [6.0, 9.0]]
+const PLACE_FIN_AT := 0.9          # 占位终结：升空这么久就「提前掷」（air._t 拨到 hit）
+
+# ================================================================ 十四点五、lz_skills 补的数（四招 + 觉醒 E Z Q 的细项；模块作者加的，上面的一个没动）
+# ---- E
+const E_AIM_RANGE := 30.0          # 没有锚点也没有目标：准星落点最远这么远
+const E_CHEST := 1.0               # 落点贴地时判定球心抬到离地这么高（站着的人的胸口）
+const E_TRAUMA := 0.25             # 每一批落雷震一下（不顿帧：多锚点同时落会叠）
+const E_CAM := {"dist": 1.12, "rate": 6.0}
+# ---- Z：下沉 Z_SINK → 三段（每段 Z_HOP_T）→ 终点 Z_T_END → 突刺 Z_HIT（= lz48_z 的 hit：判定前 kit_move 一律拒收，三段瞬移不会被别的招顶掉）
+const Z_STAB_AT := 0.10            # 到终点后这么久刺出
+const Z_T_END := 0.52              # = Z_SINK + Z_HOPS × Z_HOP_T
+const Z_HIT := 0.62                # = Z_T_END + Z_STAB_AT
+const Z_FWD := 15.0                # 三段一共最多往前这么远（没目标 / 目标太远时走满）
+const Z_SIDE := 2.4                # 之字往两边摆多宽（目标很近时摆到 Z_SIDE_NEAR：每段还是约 6 米）
+const Z_SIDE_NEAR := 3.0
+const Z_GAP := 2.2                 # 终点停在目标身前这么远
+const Z_REACH := 3.8               # 突刺够多远 / 多粗
+const Z_STAB_R := 1.2
+const Z_AIM_DEG := 20.0            # 方向按下时锁定；到终点时目标偏出不超过这么多才修正
+const Z_RET_WAIT := 0.5            # 空手版：最多等主矛飞回这么久（真实秒），到点没回来也刺
+const Z_STOP := 0.06
+const Z_TRAUMA := 0.3
+const Z_FOV := 6.0
+const Z_CAM := {"lag": 0.7, "rate": 30.0}
+# ---- Q
+const Q_CTR_AT := 0.11             # 闪到身后这么久反手扫到
+const Q_CTR_REACH := 4.5           # 反制那一下够多远（闪不过去时只无效化）
+const Q_CAM := {"dist": 0.9, "rate": 10.0}
+const Q_TRAUMA := 0.3
+# ---- R
+const R_BACK := 3.0                # 后跃往后多远
+const R_RANGE := 30.0              # 落点离人最远
+const R_COL_H := 6.0               # 砸地判定是圆柱：圈里离地这么高以内都算（对手读的是地上的圈）
+const R_COL_DOWN := 1.5
+const R_BLAST := 4.5               # 坑多大 / 力度
+const R_BLAST_POW := 1.6
+const R_STOP := 0.08
+const R_TRAUMA := 0.55
+const R_SPEAR_UP := 2.6            # 巨矛横举在头顶多高
+const R_CAM := {"dist": 1.3, "rate": 9.0}
+# ---- 觉醒 E
+const HIT_AE_WALL := {"u": 0.5, "heavy": false, "kb": 1.0, "pstun": 0.3}      # 雷墙：每个目标一次 E 最多穿一次，算进 AE_CAP
+const AE_WALL_UP := 3.5            # 雷墙判定：两端点往上 / 往下各多高
+const AE_WALL_DOWN := 2.5
+# ---- 觉醒 Z：0~AZ_LEAD 五个落点先亮 → AZ_LEAD + k × AZ_GAP 第 k 段穿斩 → AZ_HIT 回到起点（= lz48_az 的 hit）
+const AZ_GAP := 0.18
+const AZ_HIT := 1.30               # = AZ_LEAD + AZ_N × AZ_GAP
+const AZ_RADIUS := 5.0             # 五个落点绕目标这么远一圈
+const AZ_SLASH_R := 2.2            # 每段穿斩多粗（五芒的弦离圆心 0.31 × 半径）
+const AZ_FREE := 7.0               # 没有目标：圆心在身前这么远
+const AZ_ORDER := [0, 2, 4, 1, 3, 0]
+const HIT_AZ := {"u": 0.35, "heavy": false, "kb": 1.0, "pstun": 0.25}
+const AZ_STOP := 0.03
+const AZ_CAM := {"dist": 1.25, "lag": 0.3, "rate": 12.0}
+const Z_HOP_MARK := 9              # FX_Z_HOP 的子类型：觉醒 Z 五个落点先亮（pos 圆心 / dir = 第一个落点 − 圆心）
+# ---- 觉醒 Q：三连在 Q_SELF_AT + k × AQ_GAP，架势到最后一道为止（= lz48_aq 的 hit）
+const AQ_GAP := 0.22
+const AQ_HIT := 0.74               # = Q_SELF_AT + (AQ_N − 1) × AQ_GAP
+# ---- 画面 / 手感的零碎数（同样只有 lz_skills 用）
+const E_RING_H := 4.0              # 落点离地不超过这么高：预警圈画在地上，否则画在落点那一层
+const Z_GATHER_R := 1.2
+const AZ_MARK_R := 1.2             # 觉醒 Z 五个落点先亮的圈多大
+const AZ_TRAUMA := 0.12
+const Q_NULL_RING := 1.6
+const R_DIR_OUT := 0.35            # 砸地的击飞方向 = 朝上 + 往圈外这么多
+const R_GATHER_R := 2.0
+
+# ================================================================ 十四点六、lz_sky / lz_final / lz_cine 补的数（觉醒天色 + 终结 + 登场演出的细项；模块作者加的，上面的一个没动）
+# ---- 天色（压暗球）
+const SKY_IN := 0.5                # 觉醒：压暗球淡入 / 淡出（真实秒）
+const SKY_OUT := 0.6
+const SKY_OUT_FAST := 0.25         # 传承结束：立刻收
+const SKY_MAX := 0.86              # 终结逐档加暗也不超过这个不透明度
+const SKY_COL := Color(0.014, 0.016, 0.022)
+const SKY_FIN_BASE := 1.1          # 终结升空：暗度 = SKY_DIM × 这么多，之后每档再 + SKY_FIN_STEP
+const SKY_FIN_STEP := 0.1
+const SKY_INTRO := 0.75            # 登场演出：暗到觉醒时的几成
+const SKY_REMOTE_LIFE := 24.0      # 远端的天色自带寿命上限（关的包丢了也会自己收）
+const SKY_CLOUD_GAP := 1.1         # 头顶雷云：多久补一团 / 一团留多久
+const SKY_CLOUD_LIFE := 3.2
+const SKY_FLICK := [0.5, 1.5]      # 云里闷闪的间隔（随机取）
+const SMITE_RETRY := 0.5           # 到点了没有可劈的：这么久后再看（两道天罚之间照样 ≥ SMITE_GAP）
+const SMITE_COL_UP := 6.0          # 天罚的判定是立着的圆柱：圈里离地这么高以内都算（目标悬得更高就够到他）
+const SMITE_COL_DOWN := 1.0
+const SMITE_TRAUMA := 0.12
+# ---- 终结：神王视角（演出机位 cine_xf；机位固定在起手那一刻的朝向上，不跟圈转）
+const FIN_CAM_BACK := 12.0         # 机位在人（升空后）身后多远 / 比人高多少
+const FIN_CAM_UP := 14.0
+const FIN_CAM_PITCH_DEG := 50.0    # 往下看多少度（人正好落在画面正中）
+const FIN_CAM_FOV := 75.0
+const FIN_CAM_AT := 0.4            # 升空这么久之后镜头才开始往神王视角混（之前还是跟随机位：看人拔起来）
+const FIN_CAM_OUT := 0.35          # 收尾时混回跟随机位用多久
+const FIN_CAM_EDGE := 0.86         # 圈心要落在屏幕这个比例以内（会出画的那一步不走）
+const FIN_CAM_SOFT := {"dist": 1.8, "height": 3.0, "pitch": -0.55, "side": -0.6, "rate": 6.0}    # 演出机位被别人占着时退回的软请求（= CAM_FINAL）
+const FIN_LAND_CAM := {"back": 6.0, "side": 4.5, "up": 2.4, "look_up": 2.4, "fov": 58.0}          # 人矛合一的定格机位（相对落位）
+# ---- 终结：流程细项
+const FIN_START_FREE := 10.0       # 没有目标：圈起始在身前这么远
+const FIN_REAL_R := 40.0           # 起手时这么近有别的真人 = 用收紧的数（操控 FIN_CTRL_REAL、圈速 FIN_MOVE_REAL）
+const FIN_FRAME1_AT := 0.28        # 升空这么久出冲击帧 1 + 题字（真实停 FIN_FRAME1 秒，战斗时钟停住）
+const FIN_FRAME1 := 0.26
+const FIN_FRAME2 := 0.2            # 裁决那一下的冲击帧 2
+const FIN_THROW_LEAD := 0.12       # 掷矛姿势（lz48_fin_throw）第几秒矛离手：提前这么久起姿势，正好 FIN_LOCK_RAISE 那一刻离手
+const FIN_COL_UP := 10.0           # 裁决 / 连锁的判定是立着的圆柱：圈里离地这么高以内都算（对手读的是地上的圈；空战里人多半悬着）
+const FIN_COL_DOWN := 2.0
+const FIN_ZAP_R := 2.2             # 圈里的小雷多大 / 判定多高
+const FIN_ZAP_UP := 6.0
+const FIN_ZAP_SPREAD := 0.8        # 没人可劈时小雷落在圈的这个比例以内
+const FIN_WIRE_GAP := 0.4          # 节点向圈拉的电丝多久续一次（纯画面）
+const FIN_BLAST_POW := 2.2
+const FIN_SAT_R := [3.4, 6.8]      # 卫星落雷离圈心多远（≥ FIN_SAT_MIN）
+const FIN_SAT_BLAST := 2.6
+const FIN_SAT_POW := 1.2
+const FIN_TRENCH_FROM := 2.5       # 放射 trench 从离圈心这么远起
+const FIN_TRENCH_W := 1.6
+const FIN_TRENCH_POW := 1.0
+const FIN_CHAIN_AT := 0.1          # 裁决后这么久开始连锁（招式时间轴）
+const FIN_LAND_BACK := 1.6         # 人矛合一：落在矛身后（来的这一侧）这么远
+const FIN_LAND_UP := 0.35
+const FIN_KNEEL := 0.98            # 裁决后这么久（招式时间轴）finish_all；要小于 FIN_END − FIN_HIT − FIN_LOCK_T
+const FIN_FOV_PUNCH := 12.0
+const FIN_TRAUMA := 0.9
+const FIN_RIDE_VMAX := 260.0       # 人化雷追矛的速度上限（米 / 秒）
+const HIT_FIN_CHAIN := {"u": 0.3, "heavy": false, "kb": 0.0}      # 连锁补雷：每道打圈里所有人，算进 FIN_CHAIN_CAP
+# ---- 登场演出细项
+const INTRO_ALT_MAX := 12.0        # 离地超过这么高：雷柱不炸地、主矛不插地（悬在面前）
+const INTRO_SPEAR_FRONT := 2.2     # 主矛斜插在面前多远
+const INTRO_SPEAR_FLY := 0.18      # 提前这么久从天上出发，INTRO_SPEAR_AT 正好落定
+const INTRO_SPEAR_H := 26.0        # 从多高 / 身后多远的天上来
+const INTRO_SPEAR_BACK := 9.0
+const INTRO_SKY_OUT := 0.4         # 演出结束前这么久开始把天色还回去
+const INTRO_WARM_AT := 0.9         # 这一刻把懒加载的画面（裂隙 / 冲击帧）摆到镜头底边编一遍着色器
+
+# ================================================================ 十五、软调用小工具（别人正在改的画面文件一时编译不过也不连累你）
+
+## 读过的脚本：名字 → GDScript（载不进来 / 编译不过的记 null，这一局不再试）
+static var _scr := {}
+
+
+## 画面 / 模块脚本（名字见 SCRIPTS）。载不进来返回 null
+static func scr(name: String) -> GDScript:
+	if _scr.has(name):
+		return _scr[name] as GDScript
+	var gs: GDScript = null
+	var file := str(SCRIPTS.get(name, ""))
+	if file != "" and ResourceLoader.exists(DIR + file):
+		var r: Variant = load(DIR + file)
+		if r is GDScript and (r as GDScript).can_instantiate():
+			gs = r
+	_scr[name] = gs
+	return gs
+
+
+## 软调用脚本上的 static 函数：脚本不在 / 函数还没写 = 静默跳过、返回 null
+static func soft(name: String, fn: String, args: Array = []) -> Variant:
+	var gs := scr(name)
+	if gs == null or not gs.has_method(fn):
+		return null
+	return gs.callv(fn, args)
+
+
+## 软调用节点 / 对象上的方法（画面节点可能已经没了、方法可能还没写）
+static func call_on(o: Variant, fn: String, args: Array = []) -> Variant:
+	if o == null or not is_instance_valid(o) or (o is Node and (o as Node).is_queued_for_deletion()):
+		return null
+	if not (o as Object).has_method(fn):
+		return null
+	return (o as Object).callv(fn, args)
+
+
+## 已经读过的脚本（没读过 / 载不进来 = null；不会去读）：传承结束时只收「用过的」懒加载脚本
+static func peek(name: String) -> GDScript:
+	return _scr.get(name) as GDScript
+
+
+## 存下来的敌人 / 节点还能不能用（大世界小怪死了当帧释放）
+static func ok(o: Variant) -> bool:
+	return o != null and is_instance_valid(o) and not (o is Node and (o as Node).is_queued_for_deletion())

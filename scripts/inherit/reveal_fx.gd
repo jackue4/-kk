@@ -28,7 +28,7 @@ const REEL_SHADER := "res://shaders/inherit_reel.gdshader"
 const NOISE_PATH := "res://fx/cine/cine_noise.png"
 const GLOW_PATH := "res://assets/inherit/glow.png"
 const SPARK_PATH := "res://assets/inherit/sparkle.png"
-const FLIP_DUR := [0.34, 0.38, 0.44, 0.52, 0.62]
+const FLIP_DUR := [0.34, 0.38, 0.44, 0.52, 0.62, 0.68]      # 第 6 项 = 帝阶（2026-12-07）
 const STAMP_RED := Color(0.86, 0.22, 0.16)
 const STAMP_GOLD := Color(0.98, 0.74, 0.24)
 const STAMP_SLATE := Color(0.26, 0.28, 0.34)
@@ -246,12 +246,15 @@ func set_dim(a: float, dur := 0.3) -> void:
 ## 卡后面一圈放射光（power 0 = 收掉）；col 按品阶
 func rays(pos: Vector2, tier: int, power: float, reach: float, dur := 0.35, spin := 0.035) -> void:
 	_rays_pos = pos
-	var tt: Dictionary = Defs.TIERS[clampi(tier, 0, 4)]
+	var tt: Dictionary = Defs.TIERS[clampi(tier, 0, Defs.TIERS.size() - 1)]
 	var ca: Color = tt["col"]
 	var cb: Color = tt["col2"]
 	if tier >= 4:
 		ca = Color(1.0, 0.86, 0.42)
 		cb = Color(1.0, 0.42, 0.12)
+	if tier >= 5:      # 帝：霜白的光、藤紫的次色（不是金）
+		ca = Color(0.9, 0.97, 1.0)
+		cb = Color(0.74, 0.62, 1.0)
 	_rays_mat.set_shader_parameter("col_a", ca.lerp(Color.WHITE, 0.15))
 	_rays_mat.set_shader_parameter("col_b", cb)
 	_rays_mat.set_shader_parameter("seed", float(tier) * 0.13)
@@ -499,7 +502,7 @@ func build(card: Control, tier: int) -> void:
 func flip_reveal(card: Control, res: Dictionary, dur := -1.0, k := 1.0, s_rest := -1.0) -> void:
 	var tier := int(res.get("tier", 0))
 	if dur <= 0.0:
-		dur = float(FLIP_DUR[clampi(tier, 0, 4)])
+		dur = float(FLIP_DUR[clampi(tier, 0, FLIP_DUR.size() - 1)])
 	var s0 := card.scale.x if s_rest <= 0.0 else s_rest
 	card.set_meta("rest_s", s0)      # 翻到一半那一下回到多大（页里收卡 / 直接看结果时会改它）
 	card.connect("flip_mid", func() -> void:
@@ -528,9 +531,10 @@ func flip_reveal(card: Control, res: Dictionary, dur := -1.0, k := 1.0, s_rest :
 
 
 ## 按品阶爆光：凡 一团柔光 / 灵 玉色闪点 / 玄 蓝箔一闪 / 天 紫光条 + 震 / 神 金色放射光 + 金粉 + 慢动作 + 大震。k < 1 = 十连里的小号
+## 帝（2026-12-07，只有融合 / 合成会翻出来）：照神阶的架子（放射光 + 光柱 + 两圈冲击波 + 慢动作 + 大震），颜色换成霜白 + 棱彩的两头（冰青 / 绯紫），不用金
 func tier_burst(pos: Vector2, tier: int, k := 1.0) -> void:
 	var tc := Defs.tier_col(tier)
-	var c2: Color = Defs.TIERS[clampi(tier, 0, 4)]["col2"]
+	var c2: Color = Defs.TIERS[clampi(tier, 0, Defs.TIERS.size() - 1)]["col2"]
 	var up: Vector2 = shell.to_ui(stage, pos) if shell != null else pos
 	var big := k >= 0.5
 	match tier:
@@ -573,6 +577,31 @@ func tier_burst(pos: Vector2, tier: int, k := 1.0) -> void:
 			if not big:
 				_fade_rays_later(0.9, 0.7)
 			shake(0.75 * k)
+		5:
+			var frost := Color(0.88, 0.96, 1.0)
+			var ice := Color(0.5, 0.84, 1.0)
+			var rose := Color(0.9, 0.5, 0.92)
+			if shell != null:
+				if big and not no_flash:
+					shell.flash(frost, 0.26)
+				shell.burst(up, frost, int((80 * k) * cap()) + 8, 1350.0 * k, "spark", 30.0)
+				shell.burst(up, ice, int((16 * k) * cap()) + 4, 460.0, "glow", 72.0 * k)
+				shell.burst(up, rose, int((10 * k) * cap()) + 2, 320.0, "glow", 60.0 * k)
+				shell.sfx("reveal_4", 0.0 if big else -4.0, 0.9)
+				if big:
+					shell.sfx("quake", -9.0, 0.7)
+			ring(pos, frost, 100.0 * k, 800.0 * k, 0.72, 24.0)
+			ring(pos, ice, 80.0 * k, 600.0 * k, 0.62, 12.0, 0.1)
+			ring(pos, rose, 60.0 * k, 440.0 * k, 0.56, 10.0, 0.2)
+			rays(pos, 5, 1.35 if big else 0.9, 1.0, 0.2, 0.04)
+			pillar(pos, frost, 0.75 if big else 0.4, 0.15)
+			if not big:
+				_fade_rays_later(1.0, 0.9)
+			dust(pos, Color(0.86, 0.9, 1.0), 70 if big else 30, 380.0 * k)
+			shake(1.25 * k)
+			if big and not ff:
+				time_k = 0.2
+				MetaKit.tween(self).tween_property(self, "time_k", 1.0, 1.2 if not hurry else 0.5).set_delay(0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 		_:
 			var gold := Color(1.0, 0.8, 0.3)
 			if shell != null:

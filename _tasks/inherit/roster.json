@@ -384,5 +384,14 @@
   "tier": 0,
   "type": "arms",
   "icon": "res://assets/inherit/icons/zhuying_feixing.png"
+ },
+ {
+  "file": "",
+  "id": "leishen_zeus",
+  "name": "雷神宙斯",
+  "tier": 5,
+  "type": "elem",
+  "icon": "res://assets/inherit/icons/leishen_zeus.png",
+  "sub": "神王雷霆"
  }
 ]

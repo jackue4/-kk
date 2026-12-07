@@ -131,11 +131,19 @@ static func _fmt(a: Array) -> String:
 	return " / ".join(s)
 
 
+## 老的五阶期望值补到现在的阶数（2026-12-07 帝阶：存档的 shard_tiers 多了一格，局内 / 老档里没有帝阶碎片 → 补 0）
+static func _pad(a: Array) -> Array:
+	var o := a.duplicate()
+	while o.size() < Defs.TIERS.size():
+		o.append(0)
+	return o
+
+
 # ---------- 名录 ----------
 
 static func _t_roster() -> void:
 	print("== 名录")
-	var cnt := [0, 0, 0, 0, 0]
+	var cnt := [0, 0, 0, 0, 0, 0]
 	var seen := {}
 	var dup := false
 	var types := {}
@@ -160,11 +168,11 @@ static func _t_roster() -> void:
 			no_icon.append(e["id"])
 		if Defs.playable(str(e["id"])):
 			playable.append(e["id"])
-	ok(Defs.ROSTER.size() == 48, "名录 48 枚", str(Defs.ROSTER.size()))
-	ok(cnt == [12, 13, 11, 8, 4], "品阶数量 凡12 灵13 玄11 天8 神4", str(cnt))
+	ok(Defs.ROSTER.size() == 49, "名录 49 枚", str(Defs.ROSTER.size()))
+	ok(cnt == [12, 13, 11, 8, 4, 1], "品阶数量 凡12 灵13 玄11 天8 神4 帝1", str(cnt))
 	ok(not dup, "id 不重复")
 	ok(bad_type == 0, "类型都在 TYPES 里", str(types))
-	ok(no_icon.is_empty(), "48 张图标都导入了", str(no_icon))
+	ok(no_icon.is_empty(), "49 张图标都导入了", str(no_icon))
 	ok(playable == ["hualong"], "只有化龙可用", str(playable))
 	var dd := Defs.get_def("hualong")
 	ok((dd.get("skills", []) as Array).size() == 4 and float(dd.get("dur", 0.0)) == 15.0, "化龙 def：四技能、时长 15")
@@ -173,12 +181,17 @@ static func _t_roster() -> void:
 	var s := 0
 	for t: Array in Defs.TYPES:
 		s += Defs.by_type(str(t[0])).size()
-	ok(s == 48 and Defs.by_type("all").size() == 48 and Defs.by_type("").size() == 48, "按类型分完 = 48")
+	ok(s == 49 and Defs.by_type("all").size() == 49 and Defs.by_type("").size() == 49, "按类型分完 = 49")
 	var s2 := 0
-	for t in 5:
+	for t in 6:
 		s2 += Defs.by_tier(t).size()
-	ok(s2 == 48 and Defs.by_tier(5).is_empty() and Defs.by_tier(-1).is_empty(), "按品阶分完 = 48，越界为空")
-	ok(Defs.TIERS.size() == 5 and Defs.TIERS[4]["name"] == "神阶" and Defs.TIERS[0]["col"] is Color, "TIERS 5 档，带 name / col")
+	ok(s2 == 49 and Defs.by_tier(6).is_empty() and Defs.by_tier(-1).is_empty(), "按品阶分完 = 49，越界为空")
+	ok(Defs.TIERS.size() == 6 and Defs.TIERS[4]["name"] == "神阶" and Defs.TIERS[5]["name"] == "帝阶" and Defs.TIERS[0]["col"] is Color, "TIERS 6 档，带 name / col")
+	# 2026-12-07 帝阶：不进启灵池（ODDS 只有 5 项）、局内不掉帝阶碎片（SHARD_TIER 只有 5 列）、只有雷神宙斯一枚
+	ok(Defs.DRAW_TOP == 4 and Defs.APEX_TIER == 5 and Defs.APEX_TIER == Defs.TIERS.size() - 1 and Defs.ODDS.size() == Defs.DRAW_TOP + 1
+			and Defs.ids_by_tier(Defs.APEX_TIER) == ["leishen_zeus"] and Defs.tier_of("leishen_zeus") == 5 and Defs.ROSTER[48]["id"] == "leishen_zeus",
+			"帝阶：DRAW_TOP 4 / APEX_TIER 5、ODDS 只有 5 项、名录第 49 条（下标 48）= 雷神宙斯", str(Defs.ids_by_tier(Defs.APEX_TIER)))
+	ok(Defs.SYNTH_COST.size() == 6 and Defs.DUP_SHARDS.size() == 6 and Defs.FUSE_COST.size() == 5 and Defs.SHARD_V2_RATE.size() == 6, "按品阶的表都补到帝阶（合成 / 分解 6 项、融合 5 项）")
 	ok(Defs.skill_row("hualong", 0)["name"] == "龙息" and Defs.skill_row("hualong", 3)["finisher"] == true
 			and Defs.skill_row("tayun_bu", 2)["name"] == "技能待参悟" and Defs.skill_row("tayun_bu", 2)["unlock"] == int(Defs.UNLOCK[2]), "skill_row：化龙读 def，未开放写「技能待参悟」")
 	# 和 roster.json 逐项对
@@ -212,10 +225,10 @@ static func _t_fresh() -> void:
 	var st: Dictionary = Defs.STARTER["mats"]
 	ok(Store.mat("shougu") == int(st["shougu"]) and Store.mat("lingjing") == int(st["lingjing"]) and Store.mat("guhun") == 1 and st["shougu"] == int(Defs.DRAW_COST["shougu"]) * 10
 			and st["lingjing"] == int(Defs.DRAW_COST["lingjing"]) * 10, "仙缘：刚好一次十连 + 古魂 1", str(st))
-	ok(Store.shards() == 0 and Store.shard_arr() == [0, 0, 0, 0, 0] and not Store.data().has("shards") and not Store.data().has("shard"),
-			"五阶碎片都是 0（shard_tiers）、没有老的 shards / shard 键")
+	ok(Store.shards() == 0 and Store.shard_arr() == _pad([0, 0, 0, 0, 0]) and not Store.data().has("shards") and not Store.data().has("shard"),
+			"各阶碎片都是 0（shard_tiers，含帝阶共 %d 格）、没有老的 shards / shard 键" % Store.shard_arr().size())
 	ok(Store.draw_max() == 10 and Store.boost_avail() == 1, "一键放入：启灵 ×10、古魂 ×1")
-	ok(Store.collect_count() == 1 and Store.has_news() and bool(Store.pity()["first"]), "收集 1/48、有红点、首抽未用")
+	ok(Store.collect_count() == 1 and Store.has_news() and bool(Store.pity()["first"]), "收集 1/49、有红点、首抽未用")
 	Store._ref = {}      # 逼它再核对一次：granted 在，不重发
 	Store.data()
 	ok(Store.mat("shougu") == int(st["shougu"]) and Store.collect_count() == 1, "再读一次不重发")
@@ -345,6 +358,7 @@ static func _t_effective() -> void:
 		last_aw[oid] = Store.aw(oid)      # 见面礼的化龙一开始就有（aw 0、×3 份）
 		last_cnt[oid] = Store.cnt(oid)
 	var outcome_n := {"new": 0, "awaken": 0, "copy": 0}
+	var apex_n := 0              # 2026-12-07：帝阶（tier 5）不进启灵池
 	for i in N:
 		var r := Store.draw(1, 0)
 		if r.size() != 1:
@@ -352,6 +366,9 @@ static func _t_effective() -> void:
 			return
 		var c: Dictionary = r[0]
 		var t := int(c["tier"])
+		if t > Defs.DRAW_TOP or str(c["id"]) == "leishen_zeus":
+			apex_n += 1
+			continue
 		h[t] += 1
 		why[c["pity"]] = int(why.get(c["pity"], 0)) + 1
 		gap_hi += 1
@@ -405,6 +422,7 @@ static func _t_effective() -> void:
 	for t in 5:
 		same = same and absf(float(eff["p"][t]) - float(th["rate"][t])) < 1e-9
 	ok(same, "Store.effective_odds()（概率公示的综合概率）= 理论值", _fmt(eff["p"]))
+	ok(apex_n == 0 and not Store.is_owned("leishen_zeus"), "启灵 %d 万抽不出帝阶（tier 5 不进池）" % int(N / 10000.0), "出了 %d 张" % apex_n)
 	ok(max_hi <= Defs.PITY_HI, "没有超过 %d 抽不出天阶以上" % Defs.PITY_HI, "最长 %d" % max_hi)
 	ok(max_top <= Defs.PITY_TOP, "没有超过 %d 抽不出神阶" % Defs.PITY_TOP, "最长 %d" % max_top)
 	ok(int(why.get("hi", 0)) > 0 and int(why.get("soft", 0)) > 0, "天阶保底 / 神阶软保底都触发过",
@@ -625,14 +643,14 @@ static func _t_awaken_order() -> void:
 # ---------- 碎片合成 ----------
 
 static func _t_synth() -> void:
-	print("== 碎片合成（§十八 五阶碎片：花本阶碎片，价按品阶）")
+	print("== 碎片合成（§十八 分阶碎片：花本阶碎片，价按品阶；2026-12-07 加帝阶）")
 	fresh()
 	var good := true
-	for t in 5:
+	for t in Defs.TIERS.size():
 		var id := str(Defs.ids_by_tier(t)[1 if t == 4 else 0])
 		var c := int(Defs.SYNTH_COST[t])
 		Store.add_shards(t, c - 1)
-		for t2 in 5:      # 别的阶塞满：不许拿别阶的碎片顶
+		for t2 in Defs.TIERS.size():      # 别的阶塞满：不许拿别阶的碎片顶
 			if t2 != t:
 				Store.add_shards(t2, 9999)
 		var r1 := Store.synth(id)
@@ -646,24 +664,24 @@ static func _t_synth() -> void:
 		if r1.get("ok", true) or not still or not r2.get("ok", false) or Store.shards(t) != 0 or r2["outcome"] != "new" or int(r2["cost"]) != c \
 				or Store.shard_total() - Store.shards(t) != others or not str(r1.get("err", "")).begins_with(Defs.shard_name(t)):
 			good = false
-		for t2 in 5:
+		for t2 in Defs.TIERS.size():
 			Store.add_shards(t2, -999999)
 	var costs: Array = []
 	for v: Variant in Defs.SYNTH_COST:
 		costs.append(str(int(v)))
-	ok(good, "五阶的合成价 %s（Defs.SYNTH_COST，本阶碎片）：差一个拒绝不扣（错误写「X阶碎片不足」）、别阶碎片顶不了，够了扣光得一份" % " / ".join(costs))
+	ok(good, "各阶的合成价 %s（Defs.SYNTH_COST，本阶碎片）：差一个拒绝不扣（错误写「X阶碎片不足」）、别阶碎片顶不了，够了扣光得一份" % " / ".join(costs))
 	var rising := true
-	for t in 4:
+	for t in Defs.SYNTH_COST.size() - 1:
 		rising = rising and int(Defs.SYNTH_COST[t + 1]) >= int(Defs.SYNTH_COST[t])
-	ok(rising and int(Defs.SYNTH_COST[0]) >= 10 and int(Defs.SYNTH_COST[4]) <= 100, "合成价逐阶不降、量级几十个（%s）——稀缺靠高阶碎片的掉率，不靠价" % " / ".join(costs))
-	ok(Store.shard_arr().size() == 5 and Store.shards(-1) == Store.shard_total() and Store.shards(7) == Store.shard_total(), "shards(t) 分阶、-1 / 越界 = 合计")
+	ok(rising and int(Defs.SYNTH_COST[0]) >= 10 and int(Defs.SYNTH_COST[4]) <= 100 and int(Defs.SYNTH_COST[5]) <= 100, "合成价逐阶不降、量级几十个（%s）——稀缺靠高阶碎片的掉率，不靠价" % " / ".join(costs))
+	ok(Store.shard_arr().size() == 6 and Store.shards(-1) == Store.shard_total() and Store.shards(7) == Store.shard_total(), "shards(t) 分阶、-1 / 越界 = 合计")
 	Store.add_shards(4, int(Defs.SYNTH_COST[4]))
 	var r := Store.synth("hualong")
 	ok(r.get("outcome") == "awaken" and r.get("aw") == 1 and r.get("cnt") == 1 and Store.cnt("hualong") == 1 and Store.shards(4) == 0, "合成已有的（本命化龙）→ 觉醒下一个、份数 +1（0 → 1）、神阶碎片扣光", str(r))
 	ok(not Store.synth("nope").get("ok", true), "不认识的 id 拒绝")
 	ok(Defs.shard_name(2) == "玄阶碎片" and Defs.shard_name() == Defs.SHARD_NAME and Defs.shard_name(9) == Defs.SHARD_NAME, "名字：%s / %s" % [Defs.shard_name(0), Defs.shard_name(4)])
 	var icons_ok := true
-	for t in 5:
+	for t in Defs.TIERS.size():
 		var tx := Defs.shard_icon(t)
 		icons_ok = icons_ok and tx != null and tx.resource_path.ends_with("shard_%d.png" % t)
 	ok(icons_ok and Defs.shard_icon() != null, "各阶图标 mats/shard_<t>.png")
@@ -677,10 +695,11 @@ static func _t_fuse() -> void:
 	fresh()
 	Store.seed_rng(5)
 	var ns: Array = []
-	for t in 4:
+	for t in Defs.TIERS.size() - 1:
 		ns.append(Defs.fuse_n(t))
-	ok(ns == Defs.FUSE_COST and Defs.fuse_n(4) == 0 and Defs.fuse_n(-1) == 0 and int(ns[3]) >= 15 and int(ns[0]) <= int(ns[1]) and int(ns[1]) <= int(ns[2]) and int(ns[2]) <= int(ns[3]),
-			"份数逐阶不降、天 → 神 ≥ 15（%s）" % str(ns))
+	ok(ns == Defs.FUSE_COST and Defs.fuse_n(5) == 0 and Defs.fuse_n(-1) == 0 and int(ns[3]) >= 15 and int(ns[0]) <= int(ns[1]) and int(ns[1]) <= int(ns[2]) and int(ns[2]) <= int(ns[3])
+			and int(ns[4]) >= 2,
+			"份数凡 → 天逐阶不降、天 → 神 ≥ 15、神 → 帝 %d 份（%s）；帝阶 / 越界 → 0" % [int(ns[4]), str(ns)])
 	var a := "liuxia_fuxianling"
 	var b := "luoying_huifeng"
 	Store.add_shard(int(Defs.SYNTH_COST[0]) * 8)
@@ -734,10 +753,17 @@ static func _t_fuse() -> void:
 	Store.add_shards(4, int(Defs.SYNTH_COST[4]) * 6)
 	for i in 6:
 		Store.synth("hualong")
+	# 2026-12-07 帝阶：神 ×3 → 帝（帝阶只有雷神宙斯一枚），帝阶才是「已臻极境」
 	var rg := Store.fuse(["hualong", "hualong", "hualong", "hualong", "hualong"])
-	ok(not rg.get("ok", true) and Store.last_err == "神阶传承已臻极境，不能再融合" and Store.cnt("hualong") == 6, "神阶不能再融合、不扣", Store.last_err)
-	# 融合结果在高一阶里平均（白盒：直接塞份数）
-	for t in 4:
+	ok(not rg.get("ok", true) and Store.cnt("hualong") == 6 and not Store.is_owned("leishen_zeus"), "神阶放 5 份拒绝（要刚好 %d）、不扣" % Defs.fuse_n(4), Store.last_err)
+	var rz := Store.fuse(["hualong", "hualong", "hualong"])
+	ok(rz.get("ok", false) and int(rz.get("tier", -1)) == Defs.APEX_TIER and str(rz.get("id", "")) == "leishen_zeus" and str(rz.get("outcome", "")) == "new"
+			and Store.cnt("hualong") == 3 and Store.cnt("leishen_zeus") == 1 and Store.is_owned("leishen_zeus"),
+			"神阶 %d 份 → 帝阶一份：只出雷神宙斯（新得 ×1，化龙 6 → 3）" % Defs.fuse_n(4), str(rz))
+	var rz2 := Store.fuse(["leishen_zeus", "leishen_zeus", "leishen_zeus"])
+	ok(not rz2.get("ok", true) and Store.last_err == "帝阶传承已臻极境，不能再融合" and Store.cnt("leishen_zeus") == 1, "帝阶不能再融合、不扣", Store.last_err)
+	# 融合结果在高一阶里平均（白盒：直接塞份数）；神阶那一轮 = 2600 次都只出雷神宙斯
+	for t in Defs.TIERS.size() - 1:
 		var src := str(Defs.ids_by_tier(t)[0])
 		Store.grant(src, 1, 4, false)
 		var od: Dictionary = Store.data()["owned"]
@@ -769,8 +795,8 @@ static func _t_decompose() -> void:
 	print("== 分解（从份数里取，得本阶碎片 ≈ 合成价一成）")
 	fresh()
 	var good := true
-	for t in 5:
-		var id := str(Defs.ids_by_tier(t)[2 if t < 4 else 1])
+	for t in Defs.TIERS.size():
+		var id := str(Defs.ids_by_tier(t)[2 if t < 4 else (1 if t == 4 else 0)])
 		Store.grant(id, 1, 4, false)       # ×1
 		Store.add_shards(t, int(Defs.SYNTH_COST[t]) * 2)
 		for i in 2:
@@ -785,7 +811,7 @@ static func _t_decompose() -> void:
 			good = false
 	ok(good, "分解得本阶碎片 %s（只进这一阶），份数夹到手里的；分光了传承和觉醒还在" % str(Defs.DUP_SHARDS))
 	var tenth := true
-	for t in 5:
+	for t in Defs.TIERS.size():
 		var f := float(Defs.DUP_SHARDS[t]) / float(Defs.SYNTH_COST[t])
 		tenth = tenth and f >= 0.05 and f <= 0.12
 	ok(tenth, "分解 ≈ 合成价一成（5%~12%）：「分解 → 合成」刷不出指定传承")
@@ -954,12 +980,12 @@ static func _t_settle() -> void:
 	var bag := [21, 9, 5, 3, 1]
 	var r := Store.settle(true, "hualong", 350.0, {"shougu": 7, "lingjing": 3, "guhun": 1, "nope": 4}, bag)
 	ok(Store.mat("shougu") == m0[0] + 7 and Store.mat("lingjing") == m0[1] + 3 and Store.mat("guhun") == m0[2] + 1
-			and Store.shard_arr() == bag and r["shards"] == bag and r["lost_shards"] == [0, 0, 0, 0, 0] and Store.lv("hualong") == 2, "撤离：五阶碎片全收 %s、经验全收" % str(bag), str(r["mats"]))
+			and Store.shard_arr() == _pad(bag) and r["shards"] == bag and r["lost_shards"] == [0, 0, 0, 0, 0] and Store.lv("hualong") == 2, "撤离：五阶碎片全收 %s、经验全收" % str(bag), str(r["mats"]))
 	r = Store.settle(false, "hualong", 336.0, {"shougu": 7, "lingjing": 3, "guhun": 1}, bag)
 	var keep := [10, 4, 2, 2, 1]      # 凡 / 灵 / 玄向下取整，天 / 神向上取整（一片死了也不丢）
 	var want := [31, 13, 7, 5, 2]
 	ok(Store.mat("shougu") == m0[0] + 10 and Store.mat("lingjing") == m0[1] + 4 and Store.mat("guhun") == m0[2] + 2
-			and Store.shard_arr() == want and r["shards"] == keep and r["lost_shards"] == [11, 5, 3, 1, 0] and Store.lv("hualong") == 3,
+			and Store.shard_arr() == _pad(want) and r["shards"] == keep and r["lost_shards"] == [11, 5, 3, 1, 0] and Store.lv("hualong") == 3,
 			"身死：材料碎片每阶各留一半（向下取整；古魂、天 / 神阶碎片向上取整，带一个死了也不丢），经验全收", "留 %s 丢 %s / 碎片留 %s 丢 %s" % [str(r["mats"]), str(r["lost_mats"]), str(r["shards"]), str(r["lost_shards"])])
 	r = Store.settle(true, "", 0.0, {}, 6)
 	ok(Store.shards(0) == 31 + 6 and r["shards"] == [6, 0, 0, 0, 0], "老格式（一个数）记成凡阶")
@@ -1048,7 +1074,7 @@ static func _t_unknown_idem() -> void:
 	Store.add_shard(2)
 	ok(Store.shards(0) == int(sh0[0]) + 2, "老接口 add_shard(n) 记成凡阶")
 	Store.add_mats({"shougu": -99999})
-	for t in 5:
+	for t in Defs.TIERS.size():
 		Store.add_shards(t, -99999)
 	ok(Store.mat("shougu") == 0 and Store.shards() == 0, "扣成负数夹到 0")
 	ok(Store.is_new("hualong"), "化龙标 NEW")
@@ -1078,7 +1104,7 @@ static func _t_cmdline() -> void:
 	ok(Store.lv("tayun_bu") == 2 and Store.aw("tayun_bu") == 1 and Store.cnt("tayun_bu") == 7, "--inherit-grant=id:lv:aw:cnt（份数直接设）")
 	Store.apply_cmdline(PackedStringArray(["--inherit-grant=hualong:1:0:0"]))
 	ok(Store.cnt("hualong") == 0 and Store.lv("hualong") == 30 and Store.equipped() == "hualong", "--inherit-grant 份数可以设成 0（lv / aw 照旧只往上抬）")
-	ok(Store.mat("shougu") == 50 and Store.mat("guhun") == 50 and Store.shard_arr() == [50, 50, 50, 50, 50], "--inherit-mats=50（五阶碎片各 50）")
+	ok(Store.mat("shougu") == 50 and Store.mat("guhun") == 50 and Store.shard_arr() == [50, 50, 50, 50, 50, 50], "--inherit-mats=50（各阶碎片各 50，含帝阶）")
 	ok(Store.apply_cmdline(PackedStringArray(["--raid-shot"])) == "", "没有开关 → 什么都不做")
 
 
@@ -1132,7 +1158,7 @@ static func _t_roundtrip() -> void:
 	for k: String in (h["mats"] as Dictionary).keys():
 		if typeof(h["mats"][k]) != TYPE_INT:
 			bad_t.append("mats." + k)
-	for t in 5:
+	for t in Defs.TIERS.size():
 		if typeof(h["shard_tiers"][t]) != TYPE_INT:
 			bad_t.append("shard_tiers.%d" % t)
 	for k: String in ["since_hi", "since_top"]:
@@ -1183,7 +1209,7 @@ static func _t_migrate() -> void:
 	ok(o["n"] == 1 and o["cnt"] == 3 and not o.has("spare") and o["perm"] == false and o["lv"] == 30 and o["xp"] == 0.0 and o["aw"] == 4 and o["new"] == false, "坏字段夹回范围（spare -2 → 份数保底 3）", str(o))
 	ok(Store.collect_count() == 1 + 1 and not Store.is_owned("ghost_id") and Store.owned("ghost_id").is_empty() and not Store.is_owned("liuxia_fuxianling"), "不认识的 id 留着但不算、坏条目丢掉")
 	ok(Store.lv("tayun_bu") == 30, "经验超过需求的接着升（到满级为止）")
-	ok(Store.equipped() == "" and Store.mat("shougu") == 0 and Store.mat("lingjing") == 5 and Store.shard_arr() == [2, 0, 0, 0, 0],
+	ok(Store.equipped() == "" and Store.mat("shougu") == 0 and Store.mat("lingjing") == 5 and Store.shard_arr() == _pad([2, 0, 0, 0, 0]),
 			"本命（迁自 eq）不认识 → 空；材料转 int、负数夹 0；老的分阶碎片 [2, -2, x] → 凡阶 2（负数 / 坏值当 0）", str(Store.shard_arr()))
 	var p := Store.pity()
 	ok(p["since_hi"] == Defs.PITY_HI - 1 and p["since_top"] == 0 and p["draws"] == 0, "保底计数夹回范围", str(p))
@@ -1451,7 +1477,7 @@ static func _t_shard_migrate() -> void:
 	var want: Array = []
 	for t in 5:
 		want.append(int(floor(float(olds[t]) * float(Defs.SHARD_V2_RATE[t]) + 0.0001)))
-	ok(Store.shard_arr() == want and not Store.data().has("shards") and not Store.data().has("shard") and int(Store.data()["v"]) == Store.V,
+	ok(Store.shard_arr() == _pad(want) and not Store.data().has("shards") and not Store.data().has("shard") and int(Store.data()["v"]) == Store.V,
 			"v2 [10, 7, 3, 2, 100] → %s（本阶 ×%s）、删掉 shards 键、版本 %d" % [str(want), str(Defs.SHARD_V2_RATE), Store.V], str(Store.shard_arr()))
 	var keep_val := true
 	var old_cost := [20, 30, 50, 80, 100]
@@ -1473,25 +1499,25 @@ static func _t_shard_migrate() -> void:
 	_write(old3)
 	_load_file()
 	var w3 := int(floor(4321.0 * Defs.SHARD_UNI_TO_FAN + 0.0001))
-	ok(Store.shard_arr() == [w3, 0, 0, 0, 0] and not Store.data().has("shard") and Store.lv("hualong") == 4 and Store.bound_id() == "hualong" and Store.mat("shougu") == 5,
+	ok(Store.shard_arr() == _pad([w3, 0, 0, 0, 0]) and not Store.data().has("shard") and Store.lv("hualong") == 4 and Store.bound_id() == "hualong" and Store.mat("shougu") == 5,
 			"v3 统一碎片 4321 → 凡阶 %d（×%.3f），灵 / 玄 / 天 / 神 0；别的字段不动" % [w3, Defs.SHARD_UNI_TO_FAN], str(Store.shard_arr()))
 	ok(int(floor(30.0 * Defs.SHARD_UNI_TO_FAN + 0.0001)) == int(Defs.SYNTH_COST[0]), "按价值：统一碎片够合成一份凡阶的（30），折完正好够一份（%d）" % int(Defs.SYNTH_COST[0]))
 	Store.add_shards(2, 1)      # 写一次盘
 	_load_file()
 	_load_file()
-	ok(Store.shard_arr() == [w3, 0, 1, 0, 0], "v3 折完存盘再读两遍：不重复折", str(Store.shard_arr()))
+	ok(Store.shard_arr() == _pad([w3, 0, 1, 0, 0]), "v3 折完存盘再读两遍：不重复折", str(Store.shard_arr()))
 	# 三、新老混着（新版写过 shard_tiers、之后又被老版本跑过、记了点统一碎片）：已有的分阶不动，统一碎片加进凡阶
 	var mix := Profile._fresh()
 	mix["inherit"] = {"v": 3, "owned": {}, "bound": "", "mats": {}, "shard_tiers": [1.0, 2.0, 3.0, 4.0, 5.0], "shard": 30.0, "pity": {}, "draws": 0.0, "granted": true}
 	_write(mix)
 	_load_file()
-	ok(Store.shard_arr() == [21, 2, 3, 4, 5], "shard_tiers 留着 + 统一碎片 30 → 凡阶 +20", str(Store.shard_arr()))
+	ok(Store.shard_arr() == _pad([21, 2, 3, 4, 5]), "shard_tiers 留着 + 统一碎片 30 → 凡阶 +20（老档只有五格：帝阶补 0）", str(Store.shard_arr()))
 	# 四、坏的 shard_tiers：长度不对 / 负数 / 不是数
 	var bad3 := Profile._fresh()
 	bad3["inherit"] = {"v": 4, "owned": {}, "mats": {}, "shard_tiers": [-3.0, "x", 7.0], "pity": {}, "granted": true}
 	_write(bad3)
 	_load_file()
-	ok(Store.shard_arr() == [0, 0, 7, 0, 0], "坏的 shard_tiers 夹回五个非负整数", str(Store.shard_arr()))
+	ok(Store.shard_arr() == _pad([0, 0, 7, 0, 0]), "坏的 shard_tiers 夹回 %d 个非负整数" % Defs.TIERS.size(), str(Store.shard_arr()))
 	Store.autosave = false
 
 

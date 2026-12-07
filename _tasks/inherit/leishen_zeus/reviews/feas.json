@@ -1,0 +1,140 @@
+{
+ "verdict": "按「实现可行性与工程风险」看，现稿还不能直接开工：S5 子弹时间和可操控终结两处照 DESIGN 的写法做出来一个是反的（主角自己也被慢放）、一个会烂尾（觉醒中途到期 / 提前掷按不出 / 被打断后穹面和隐藏的 HUD 留在场上），是 2 个 blocker；另有模块循环依赖、主矛状态归属、蓄力和 M1 的具体接法、雷影烘网格、真人插矛确认、联机雷网、释放对象崩溃点等 12 条 major 要先把写法定进 DESIGN。好消息是：DESIGN 依赖的框架接口除 aim_point（天羽 kit 私有）、sky_dim（不存在）、AwakenCine 单张冲击帧（没有这个接口）三样外都真实存在且签名对得上，全部可以在传承自己的文件夹里做完，不必动共用文件（只有 3 处可选的「只加不改」钩子需要主会话拍板）。补完后按文末 11 步顺序可做。",
+ "findings": [
+  {
+   "severity": "blocker",
+   "section": "第四节 S5 雷殛弹射 / 第十四节「子弹时间」",
+   "problem": "`Combat.slowmo(0.25, 0.32, 0.18)` 改的是全局 Engine.time_scale，主角自己的招式时钟（air._t）和姿势时钟（rig 自带时钟）一起变慢。照 DESIGN 从 S5 起手开慢放：保持段 0.32 秒真实时间只走 0.08 秒招式时间，回升段 0.18 秒（均值约 0.63 倍）再走约 0.11 秒，剩下 0.07 秒原速，所以「0.26 秒出手帧」实际发生在约 0.57 秒真实时间——慢放早已结束，「出手帧 slowmo_release」无物可放；玩家看到的是主角慢吞吞凝矛半秒多，和用户点名的「子弹时间、镜头急拉远、快速蓄一把弹射出去」正相反。凝矛特效若用着色器 TIME / Tween / 粒子也全跟着慢。另外「附近有真人时不动时间」没有判定口径。",
+   "fix": "做成「世界 0.25 倍、主角真实时间」：(1) S5 起手调 `Combat.slowmo(0.25, 0.30, 0.18)`；(2) S5 期间 kit 每帧补偿 `extra = minf(dt / maxf(Engine.time_scale, 0.05), 1.0/30.0) - dt`，`air._t += extra`、`air.rig.update(extra)`，让 0.26 秒招式时间 = 0.26 秒真实时间；(3) 出手帧 `Combat.slowmo_release(0.10)`，S5 矛的弹道用真实 dt 推进（110 米/秒不打折）；(4) 凝矛 / S5 矛材质不用 TIME，喂一个真实时钟 uniform，Tween 用 `set_ignore_time_scale(true)`，凝矛主体不用粒子系统；(5) 口径写死：`get_tree().get_nodes_in_group(\"remote_players\")` 里有非队友且在 60 米内 → 不调 slowmo，只做镜头 + 负形帧；(6) 走查 lz48_m1 加断言：S5 起手到出手的真实时间 ≤ 0.30 秒、其间 Engine.time_scale 最低 ≤ 0.3、出手后 0.15 秒内回到 1.0、传承被外部结束时 time_scale 回 1。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/combat.gd:44-49（slowmo 写 Engine.time_scale）、53、71-87、106（cdt = min(dt, 1/30) × 顿帧）；D:/GodotProjects/修仙游戏/scripts/air_melee.gd:3145（_t += cdt）、3293（rig.update(cdt)）；D:/GodotProjects/修仙游戏/scripts/camera_rig.gd:396、426；D:/GodotProjects/修仙游戏/_tasks/inherit/leishen_zeus/research/godot_tech.md 子弹时间补偿表；DESIGN.md 第 81 行"
+  },
+  {
+   "severity": "blocker",
+   "section": "第七节 终结流程（状态、锁、被打断的收尾）",
+   "problem": "终结总长约 0.9 + 3.0 + 0.25 + 连锁 ≈ 5 秒，DESIGN 只写了「升空无敌」「不设 full_dragon」，下面六件事不处理必出事故：(a) 觉醒倒计时照走，觉醒只有 14 秒而 R 通常是最后一个槽，操控段里觉醒到期 → `units(3.0)` 丢掉 ×1.3（第九节写的「实测 3.9」变 3.0）、外形配色当场退回平时版；(b)「再按 R 提前掷出」到不了 kit：`kit_inherit.press(i)` 先 `_pay(i)`，觉醒 R 已付过 → `_deny()`；(c) 操控段没有保护：招式表的 `armor` 只在出判定之前有效，一发远程就把人打进受击，穹面 / 落点圈 / 巨矛 / 被隐藏的 HUD 全留在场上；(d) 闪现没锁：`blink()` → `on_blink()` 把状态改回 IDLE，终结招直接断；(e) 键盘 F：`toggle_flight()` 对传承招没有任何拦截 → `_air_to_fly()` → FLY → 传承层 `end(\"left_air\")`，终结和传承一起没了（这招让人悬空 4 秒、摇杆在操控别的东西，误按概率远高于别的招）；(f) 护体键在招式头 `Moves.CANCEL_HEAD` 内可以取消出招。",
+   "fix": "(1) 用一条长招接住玩家：`lz48_ar = {proj: \"fin\", root: true, armor: true, hit: 2.9, end: 4.4, cancel: 99}`（升空 0.9 + 操控最多 2.0，见待定 5）；提前掷 = kit 直接写 `air._t = hit`，框架随后调 `on_proj(\"fin\", …)` 进裁决；姿势用 `rig.play(\"lz48_fin_hold\" / \"lz48_fin_throw\")` 显式切。(2) `lz_final.tick` 每帧 `player.air.awake_t = maxf(player.air.awake_t, 剩余 + 0.6)`。(3) kit 覆写 `press(i)`：`final.active()` 时 i == 3 → `final.throw_now()`，其余键吞掉；`m1_press()` 同样先判 final。(4) 全程无敌但一帧一帧续：每帧 `player.set_invuln(maxf(player.invuln_left(), 0.25))`（set_invuln 是覆盖写、按真实时间），这样任何原因中断后 0.25 秒内自然失效；总无敌约 3.2 秒，和化龙 / 佛掌的 3.0~3.4 秒一档。(5) kit 加 `blink_locked()`（框架已认这个钩子），终结期间返回 true。(6) `lz_final.cancel()` 必须幂等并挂三处：`on_fruit_end`、`detach()`、每帧检查 `air.state != ATTACK or air.move_id != \"lz48_ar\"`；里面收：穹面、落点圈、巨矛、`cam.cine_k = 0`、`AwakenCine.ui_restore`、清自己的延时队列。(7) F 键二选一：接受并靠 (6) 兜底（文档写明）；或在 player.gd 的 `toggle_flight()` 里加一行只加不改的钩子 `if st == St.AIR and _kit_hook(\"fly_locked\") and bool(kit.call(\"fly_locked\")): return`。验收：lz48_fin 加四个分支——觉醒只剩 1 秒时放、操控中按 R、操控中按 F、操控中传承被外部 `end()`；每个分支结束后 1 秒场上 lz_ 节点数 = 0、HUD 可见、cam.cine_k = 0、Engine.time_scale = 1。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/air_melee.gd:93（AWAKE_DUR 14）、3092-3098（觉醒倒计时）、4190-4194（armor 只在 _hit_done 前）、473（blink_locked 钩子）、1181（CANCEL_HEAD）、3664-3681（on_blink）；D:/GodotProjects/修仙游戏/scripts/inherit/kit_inherit.gd:176-190；D:/GodotProjects/修仙游戏/scripts/kit_base.gd:301；D:/GodotProjects/修仙游戏/scripts/player.gd:743-752、1064-1076、1230-1234；D:/GodotProjects/修仙游戏/scripts/fruit_layer.gd:483-485；D:/GodotProjects/修仙游戏/scripts/heroes/dragon_rider.gd:1798（续觉醒的先例）"
+  },
+  {
+   "severity": "major",
+   "section": "第七节 终结（镜头 / 冲击帧 / 破坏的帧耗时）",
+   "problem": "(a) `sky_dim` 不存在（vfx.gd / main.gd / look.gd 都搜不到）；(b) AwakenCine 只有整段觉醒演出和几个静态小工具（ui_hide / ui_restore / hide_node / show_node / warm），没有「放一张冲击帧 + 题字」的接口，DESIGN 的冲击帧 1 / 2 得自己搭，工作量没算进去（化龙为此单写了 465 行的 dragon_cine.gd）；(c) 落点圈离人最远 40 米、人在 12 米高：`cam_req.follow` 会把镜头枢轴整个挪到圈上，人和 14 米巨矛出画；`focus` 最多偏 6 米、拉远 ×1.7，也框不住 40 米——「人身留在画面里」做不到；(d) 裁决帧 `blast` r 8（正好顶到 Destruct.R_MAX）+ 6 处卫星 + 6 条 12 米犁沟 + 连锁最多 6 处压在 0.25 秒里，手机网页端地形重建会顿一大帧；且 0.2 秒内相近的爆破会被并掉（MERGE_T），卫星坑可能根本不出；判定圈 r 9 比坑 r 8 还大一圈，画面对不上。",
+   "fix": "(a) 暗色穹面照 rulai_palm.gd（半径 46、不透明度 0.62），进 warm_nodes；(b) 新开 `lz_cine.gd`（≤ 200 行）：CanvasLayer + ColorRect 套现成的 `shaders/manga_frame.gdshader`（AwakenCine.warm 已预编，不算新着色器）+ 题字，接口 `frame(title, sec, col)`；镜头走 `cam.cine_xf / cine_fov / cine_k`；(c) 升空改 7 米、圈离人最远 22 米；机位 = 人身后 10 米 + 上 9 米，看向人与圈的中点，FOV 72，`cine_k` 用 0.3 秒混入混出；(d) 破坏分帧：主坑第 0 帧；6 条犁沟第 2~7 帧每帧一条（由内向外，正好是放射蔓延的画面）；卫星落雷每 0.08 秒一处、离主坑心 ≥ 2.8 米（0.35 × 8，避开合并）；连锁每处间隔 0.12 秒；判定圈改 r 7~8。`--gl` 下记录每次爆破耗时，单帧 ≤ 8 毫秒。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/awaken_cine.gd:105、134、143、155、184、322；D:/GodotProjects/修仙游戏/scripts/camera_rig.gd:56-60、387-411、493-502；D:/GodotProjects/修仙游戏/scripts/destruct.gd:29-30（R_MAX 8、MERGE_T 0.2）、214-224；D:/GodotProjects/修仙游戏/_tasks/inherit/leishen_zeus/maps/god_tier_bench.md 化龙 / 佛掌终结；maps/ref_inherits.md 第 9.4 节第 19 条（天羽把升高 10 米降到 4.5 米）；DESIGN.md 第 122-124 行"
+  },
+  {
+   "severity": "major",
+   "section": "第十二节 模块与接口",
+   "problem": "(a) 循环依赖：七个逻辑模块都要用 FX 编号、roll 编码、数值常量、矛状态枚举，这些现在在 kit 里（FX0 := 2440）；模块 preload kit、kit 又 preload 模块 = 循环 preload，解析直接失败。(b) 每帧谁先谁后没写：雷影寿命、矛状态超时、桩和雷网判定、镜头请求合并都没有归属。(c) 接口表漏了框架要在 kit 上找的钩子：`m1_chain` `m1_release` `on_charge_release` `btn_text / btn_ring / btn_act` `jump_press` `blink_locked` `press(i)` 覆写、`detach()`、`net_bits`；`cine_fx` 被放在 lz_final 里，但 InheritCine 只在 kit 上 `has_method`，登场演出的自定义画面不会被调到。(d) `lz_m1.drive(dt, want)` / `lz_skills.drive(...)` 是死接口：`drive_move` 只在没出招时才被问，S2 冲刺、S4 后撤、Z 的位移都发生在出招中。",
+   "fix": "(a) 加叶子脚本 `lz_ids.gd`（只放常量：FX 偏移、roll 编码、矛状态枚举、全部数值；自己不 preload 任何东西），kit 和所有模块 preload 它；模块之间、模块对 kit 一律不 preload，构造时收 `kit`（无类型 Node）和 `player`。(b) kit `_tick(dt)` 固定顺序并写进 DESIGN：cdt 只算一次 → blink（雷影寿命、地面闪避上升沿）→ 主矛状态机（超时 / 宿主失效）→ m1 → charge → skills → final → anchor（桩寿命、雷网判定）→ 末尾统一写第 17 位。`cam_req()` 按优先级取第一个非空：final > charge > m1 > skills > blink（lag）。(c) 表里补齐这些钩子并注明各自转给哪个模块；kit 上留一行 `func cine_fx(c): final.cine_fx(c)`。(d) 删掉两个 `drive`，出招中的位移全部写成记账位置：模块 tick 里按真实位移推进 + `air._legal()` 检查，`Combat.frozen()` 时不动。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/inherit/leishen_zeus/kit_leishen_zeus.gd（FX0 := 2440）；D:/GodotProjects/修仙游戏/scripts/inherit/inherit_cine.gd:142-143；D:/GodotProjects/修仙游戏/scripts/player.gd:1754-1772；D:/GodotProjects/修仙游戏/scripts/air_melee.gd:473、1011、1046；D:/GodotProjects/修仙游戏/scripts/touch_controls.gd:174-186；D:/GodotProjects/修仙游戏/scripts/fruit_layer.gd:304-323；DESIGN.md 第 184-197 行"
+  },
+  {
+   "severity": "major",
+   "section": "第二节四个名词 / 第四、五节 主矛状态归属",
+   "problem": "主矛没有闭合的状态转移表，几处互相打架：(a) 蓄力写「矛在手：S1 起手 0.16 秒还按着 → 转凝雷」，但落地的是雷桩不是主矛——主矛这时在哪没说；(b) S5 的矛是掌前新凝的，却写「命中 → 0.5 秒后主矛回到肩后 / 打空 → 落地成雷桩」，S3 拔出后主矛到底在手还是不在；(c)「离手 5 秒自动飞回」「E 归矛」「追矛」「宿主死亡」同时发生时谁先；(d) 第 17 位「矛不在手」由谁、在哪一刻写。",
+   "fix": "写死两条：蓄力矛 / S5 矛 / 影矛 / R 巨矛都是「造物」，永远不改 `spear_state`；主矛只有 HAND / FLYING / IN_FOE_PENDING / IN_FOE / IN_GROUND / RETURNING 六态，只有 kit 的 `spear_set()` 能改。转移表：HAND →（S1 出手）FLYING →（命中）IN_FOE_PENDING →（0.35 秒内确认）IN_FOE，否则 IN_GROUND；FLYING →（打空落地）IN_GROUND；IN_FOE →（S3 拔出）HAND /（宿主失效或死亡）IN_GROUND，落在上一帧记下的宿主位置的地面 /（离手 5 秒或 E）RETURNING；IN_GROUND →（追矛、Z 终点）HAND /（5 秒或 E）RETURNING；RETURNING →（≤ 0.35 秒到手）HAND；传承结束、终结开始 → 直接 HAND。第 17 位 = `spear_state != HAND`，在 kit tick 末尾统一写。走查 lz48_m1 断言每条边都走到过。",
+   "evidence": "DESIGN.md 第 81、86、92 行；D:/GodotProjects/修仙游戏/scripts/inherit/kit_inherit.gd:360（FORM_FLAG）；D:/GodotProjects/修仙游戏/scripts/remote_player.gd:46"
+  },
+  {
+   "severity": "major",
+   "section": "第四、五节 M1 接法与蓄力入口门槛",
+   "problem": "(a) DESIGN 没提 `m1_chain()`：只要 kit 的 `m1_press()` 有一次返回 false（自己接不了的状态），框架就落回英雄的拳脚连段，`_hold_used` 不置位，按住 0.24 秒就进内建蓄力——正是 DESIGN 想躲开的境界色彩带聚气，松手还会经 `kit_inherit.on_charge_release` 转给英雄 kit 打一发英雄的蓄力招。(b) `m1_release` 只在人处于空战、鼠标已捕获、没有 ult 演出时才会到，丢一次松手蓄力就卡到 1.5 秒自动放。(c) 门槛互相冲突：「矛在手 0.16 秒还按着 → 蓄力」比框架长按门槛 0.24 秒短，手机上 150~200 毫秒的点按很常见，会把 S1 变成一档蓄力（还得等到 0.4 秒才放），S1 是整套的起点；「矛不在手按住 0.2 秒 → 蓄力」和「矛插地时按攻 = 追矛」「矛插敌时按攻 = S2」是同一个按下，谁先没说。(d) `kit_move` 在上一招出判定之前一律拒收，kit 不自留缓冲的话 S1 飞行期间按下的 S2 会被吞。",
+   "fix": "(a) 传承期间 `m1_press()` 一律返回 true（接不了就进 kit 自己的缓冲）；同时提供 `m1_chain()` 返回 `[\"lz48_m1a\"]`（proj + root，框架不会自己冲过去），并覆写 `on_charge_release()` 返回 true、放一档蓄力矛——三层保险保证任何路径都不出现英雄的蓄力。(b) 蓄力期间每帧轮询 `m1_held()`，读到 false 即按松手处理，`m1_release` 只当加速路径。(c) 门槛统一成 0.24 秒（= HOLD_T）：矛在手 → 按下立刻起 `lz48_m1a`（踢出判定放在 ≥ 0.30 秒），0.24 秒时还按着才转蓄力；矛插敌 → 按下立刻 S2，永不转蓄力；矛插地 / 飞行 / 回收中 → 按下起 0.24 秒表，之前松手 = 追矛（飞行 / 回收中 = 进缓冲），到点还按着 = 蓄力新矛。(d) kit 自留 0.30 秒按键缓冲（和 kit_base 的 BUFFER 一致），tick 里每帧重试 `kit_move`。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/air_melee.gd:54（HOLD_T 0.24）、924-940、997-1028、1036-1049、3185-3197、5176-5198；D:/GodotProjects/修仙游戏/scripts/inherit/kit_inherit.gd:297-300、403；D:/GodotProjects/修仙游戏/scripts/kit_base.gd（BUFFER 0.3）；D:/GodotProjects/修仙游戏/scripts/inherit/tianyu_jianjue/kit_tianyu_jianjue.gd:216-223（先例）；DESIGN.md 第 92 行"
+  },
+  {
+   "severity": "major",
+   "section": "第五节 蓄力「凝雷 · 贯空」（kit 自管蓄力具体挂在哪）",
+   "problem": "DESIGN 只写「kit 自己管」，没写挂在哪个状态上。不挂在一招上：`armor`、移动锁、对面看到的姿势、被打断的收尾都没有着落。挂在一招上又有五个坑：rig 有自己的时钟（改 `air._t` 姿势不跟）；`kit_move` 默认会挑目标并让 `_upkeep_lock` 把镜头锁成对决镜头，和「可转镜头」矛盾；`aim_point()` 不是框架接口，只在天羽 kit 里私有；`solid_hit` 在非新网格图返回 INF；140 米/秒在每帧封顶 1/30 秒下一步 4.67 米，会穿过薄墙和小怪。",
+   "fix": "用一条空壳长招承载：`lz48_chg = {proj: \"chg\", root: true, armor: true, tier: 1, hit: 1.5, end: 1.9, cancel: 99}`。进入：`air._to_idle()` 后 `kit_move(\"lz48_chg\", null, false, false)`（target 传 null + pick 传 false → 不锁人、镜头自由）。按住时长用真实时间累计（24 帧下 0.4 / 0.9 / 1.5 三档才对得上）；松手且 ≥ 0.4 秒 → 写 `air._t = hit`，下一帧框架调 `on_proj(\"chg\", …)` → `_layer_proj` → `lz_charge.fire(档位)`；不足 0.4 秒松手 → 记下，到 0.4 秒自动放一档。出手姿势显式 `air.rig.play(\"lz48_chg_fire\")`。打断判定：tick 里 `air.state != ATTACK or air.move_id != \"lz48_chg\"` → `lz_charge.cancel()`（散掉半成的矛，发 FORM roll = 取消）。`aim_point()` 从天羽 kit 抄一份改参数（90 米，22° 吸附只对已锁定目标）。飞行：每帧把这一步切成 ≤ 1.5 米的小段做 `hit_line` + 墙检（`solid_hit` 返回 INF 时退到物理射线，照天羽 `_solid`）+ `floor_y`；落点先 `blast` 再按炸后的 `floor_y` 立桩。走查 lz48_chg 加：24 帧下三档真实按住时长误差 ≤ 0.05 秒；面前 2 米薄墙时矛停在墙上。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/air_melee.gd:3293、3313-3331、3600-3618、3700-3712、5176-5198；D:/GodotProjects/修仙游戏/scripts/inherit/kit_inherit.gd:289-294、335-340；D:/GodotProjects/修仙游戏/scripts/player.gd:710-713；D:/GodotProjects/修仙游戏/scripts/inherit/tianyu_jianjue/kit_tianyu_jianjue.gd:1034-1053、1208-1239；D:/GodotProjects/修仙游戏/scripts/combat.gd（MAX_DT 1/30）；maps/m1_moves.md 蓄力一节"
+  },
+  {
+   "severity": "major",
+   "section": "第四节 S1 插矛（对真人的确认）",
+   "problem": "对真人 `_hit_one` 只回 0 / -1，「包发出去了」不等于「对面中了」（对面护体拨掉、瞬身、保护期都可能回 0）。第十三节要求「站着中 / 正面护体拨掉 / 闪现躲」三态都对，但 DESIGN 没写怎么确认矛插上了。判断错的后果：矛挂在一个没中招的人身上，S2 朝他冲过去还给对面发了起手预警。",
+   "fix": "加 IN_FOE_PENDING（≤ 0.35 秒）：每帧在木偶上锁存证据。正证据：`rig.last_name` 以 f_hurt / f_blown 开头，或 hp 下降。反证据：`on_vanished()` 被调、姿势是 f_guard / f_swat、`protected()` 为真。正证据到 → IN_FOE 并发 STICK（roll = 插敌 + 麻痹时长）；0.35 秒没等到或出现反证据 → 矛掉在木偶脚下成 IN_GROUND，发 STICK（roll = 插地）。PENDING 期间按下的 S2 进缓冲不出手（通常只多等约 0.1 秒）。小怪是本机裁决，不走 PENDING。双开用例 2 的三个分支各断言一次对面身上有 / 没有矛。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/remote_player.gd:695-717、754、783；D:/GodotProjects/修仙游戏/_tasks/inherit/leishen_zeus/maps/netcode_pvp.md 第四节；D:/GodotProjects/修仙游戏/scripts/inherit/zhuying_feixing/kit_zhuying_feixing.gd:1222（_near_body 先例）"
+  },
+  {
+   "severity": "major",
+   "section": "第三节 雷闪 / 回闪",
+   "problem": "(a) `safe_spot(pivot, want)` 是绕 pivot 转角度找空位（最多转到 PI），拿它修瞬移落点会把人送到侧面甚至背后；(b) `solid_hit` 只在新网格图有效，其余图返回 INF（等于没检查）；(c) `cam.warp_follow` 一次最多滞后 4 米，9~11 米的瞬移镜头会硬跳 5~7 米；(d) kit 接管后 player.blink() 在第 1291 行就 return，后面的扣次数、被打飞受身不扣次、`_blink_cd` 全要 kit 自己做，漏一条 = 无限闪或受身多扣；(e)「闪现回复 ×1.5」没有钩子，回复速度写死在 player.gd；(f) 回闪退次数后如果不设 `_blink_cd`，每次 `on_blink()` 给 0.25 秒无敌，可以在雷影之间连闪保持无敌。",
+   "fix": "(a) 落点自己找：沿位移方向按 9 → 7.5 → 6 → 4.5 → 3 米递减，用 `air._legal(p, 旧中心)` 逐个试，全不行返回 false 让框架走原闪现；(b) 穿墙检查 = `solid_hit` + 物理射线兜底；(c) 镜头用 `cam_req` 的 `lag 0.10` 混 0.25 秒，不调 `warp_follow`；(d) 照烛影的顺序：在地面返回 false → `dash_n < 1.0` 返回 false → 不是 BLOWN 才扣 1 → 写位置 → `player._blink_cd = Player.BLINK_CD_AIR`（0.18）→ `player.air.on_blink()`；(e) kit tick 里补 `player.dash_n = minf(player.dash_n + 0.5 * dt / Player.DASH_REGEN, Player.DASH_MAX)`；(f) 回闪设 `_blink_cd = 0.12 + 0.18`，并且不给无敌（调 `on_blink()` 前记下 `air._iframe`，调完写回）。走查 lz48_3c 加：贴墙 3 米闪现不穿墙；连续回闪 3 次期间能被打中。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/air_melee.gd:1547-1592、3664-3681；D:/GodotProjects/修仙游戏/scripts/player.gd:45、48、710-713、1280-1318、1480；D:/GodotProjects/修仙游戏/scripts/camera_rig.gd:140、345；D:/GodotProjects/修仙游戏/scripts/inherit/zhuying_feixing/kit_zhuying_feixing.gd:478-499、566-571、600-621"
+  },
+  {
+   "severity": "major",
+   "section": "第三节 雷影（烘网格的开销和数量矛盾）",
+   "problem": "雷影 = 把当前姿势烘成静态网格。主角是 3 个蒙皮网格（5116 顶点、37 根骨），`bake_mesh_from_current_skeleton_pose()` 在兼容渲染器（网页）是同步回读，一个雷影约 12 次回读；Z 在 0.3 秒里连拍 3 个，觉醒 Z 写「留五个雷影」直接和上限 3（手机 2）矛盾；每台观战机收到 BLINK 还要对着木偶再烘一遍，而木偶此刻的姿势是 15 赫兹滞后的。疾行化光时还得另做雷柱分支。",
+   "fix": "战斗中不烘。登场演出的 2.2 秒里（远端在收到 EAT 时）把 3 个定型姿势（闪现起步 / 掷矛 / 落地蹲）各烘一次存成网格，之后所有雷影复用这 3 张 + `bd_toon` 材质（材质实例也复用）；战斗中零回读，化光分支也不需要了。功能性雷影上限 3 / 手机 2 不变；觉醒 Z 的五芒改成 5 个纯画面残影（同一张网格，不进 `shades()`、不掷影矛），功能雷影只留最后 2~3 个。雷影节点池 3 个循环用，不反复新建释放。先写探针量单次烘的毫秒数（`--gl`），记进报告。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/vfx.gd:803-828（_ghost_node 的烘法）；D:/GodotProjects/修仙游戏/_tasks/inherit/leishen_zeus/research/godot_tech.md 第一节；D:/GodotProjects/修仙游戏/assets/inherit/baiyou_dunxing/bd_toon.gdshader；DESIGN.md 第 42、53、117、151 行"
+  },
+  {
+   "severity": "major",
+   "section": "第十节 画面规矩（共用层往身上叠的境界色特效）",
+   "problem": "两处共用代码会往宙斯身上叠「境界色 + 半透明 / 彩带」的东西，kit 关不掉：(a) `_start_move` 每起一招就 `Vfx.body_ghost(player.visual, 白混境界色, 0.35, 0.2)`——半透明的境界色人形残影，五段普攻 + 追矛 + 蓄力一套下来 7 次以上，和 2 秒的雷影长得像，玩家会分不清哪个能回闪；它本身也是一次蒙皮烘网格（网页端同步回读）；(b) 觉醒期间周期性 `Vfx.ribbon_burst(…, Vector3.UP, 境界色, …)` 往上的彩带（用户两次否过彩带）。这和「不半透明、颜色只从 lz_pal 取」冲突。",
+   "fix": "由主会话拍板。推荐只加不改地在 air_melee.gd 加两个可选项：第 1627 行条件加 `and not bool(_atk.get(\"noghost\", false))`，宙斯的招式表全部带 `noghost: true`；第 3094 行条件加 `and not (player.kit != null and player.kit.has_method(\"aura_off\") and bool(player.kit.call(\"aura_off\")))`。别的传承不写这两个键 = 行为不变。不改的话，至少把雷影做得不可能认错：电青硬边轮廓 + 可回闪时脚下一圈折线环（进入 30° / 14 米锥时环变亮）。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/air_melee.gd:1626-1628、3092-3096；D:/GodotProjects/修仙游戏/scripts/vfx.gd:795-828"
+  },
+  {
+   "severity": "major",
+   "section": "第十二节 接口签名 / 释放对象崩溃点",
+   "problem": "大世界小怪死了当帧就释放；带类型的参数收到已释放对象会让整个 tick 中断（air_melee.gd 868-871 的注释就是为此把参数改成 Variant）。DESIGN 的 `spear_set(state, host, pos)`、`volley(target, point)`、`target_or_aim()`、`on_proj(kind, id, t)` 都在传对象，而且矛插在敌人身上、S3 三连斩（第一斩就可能打死）、S5 链电的第二第三个目标、雷网、E 的多锚点、`cam_req` 的 `focus` 全是「隔几帧再用同一个对象」。网页发布版访问已释放对象是直接崩。",
+   "fix": "模块之间传对象一律传 WeakRef 或无类型 Variant，函数签名不写 Node3D；每次用之前 `is_instance_valid(x) and not x.is_queued_for_deletion()`；调 `kit_move(id, t, …)` / `_hit_one(e, …)` 之前先验，失效就传 null / 跳过（这两个框架函数的参数带类型）。矛的宿主每帧验，失效 → 落到上一帧记下的位置的地面。延时一律进 kit 自己的 `_after(sec, fn)` 队列（带 `_gen`，传承结束整队清空），不用场景树计时器；lambda 只攥 WeakRef。走查加两条：「S3 第一斩打死目标」「矛插着的怪被别的东西打死」，跑完零报错、矛在地上。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/air_melee.gd:868-871、5176；D:/GodotProjects/修仙游戏/scripts/kit_base.gd:250；D:/GodotProjects/修仙游戏/scripts/inherit/kit_inherit.gd:257-268；D:/GodotProjects/修仙游戏/scripts/inherit/tianyu_jianjue/kit_tianyu_jianjue.gd:1260；D:/GodotProjects/修仙游戏/scripts/camera_rig.gd:387-411"
+  },
+  {
+   "severity": "major",
+   "section": "第十一节 联机",
+   "problem": "(a) HeroFx 的包里没有发送者编号，「雷网的电弧不发编号，远端按自己收到的桩自己连」在同场有两个宙斯时会把两个人的桩连成一张网；(b) 包不可靠：ROD / STICK 丢了以后，E_STRIKE / S3「拔矛」如果假设远端已有那根桩 / 那把矛，就会空引用或画面缺一块；(c) 擂台会丢掉封顶后伤害为 0 的包，影矛 0.25、雷网 0.25、终结操控段小雷 0.15 这类小数字在爆发额度用完时连同麻痹一起消失，设计里没说明；(d) FIN_RETICLE 每 0.15 秒一次、最多 3 秒 = 20 个包，远端圈会一格一格跳。",
+   "fix": "(a) 用备用号 25 = WEB：pos = 一端、dir = 另一端 − 一端、roll = 寿命，每 1.5 秒重发，远端只画收到的弧、不自己连；(b) 每个包自带画面所需的全部位置（E_STRIKE 带落点、MELEE 的拔矛带矛的位置），远端找不到对应物件就按包里的位置直接画，不查表；远端常驻物件自带寿命上限（桩 6.5 秒、矛 5.5 秒、影 2.2 秒、裂隙 1.2 秒）；roll 解码后一律 clamp；(c) 在第九节注明「小数字的控制效果会被擂台封顶吃掉」，或把影矛 / 雷网在擂台里的麻痹挂到下一次有伤害的命中上；(d) 远端的圈按收到的两个位置之间以 14 米/秒插值。双开用例加「两个宙斯同场，雷网不串」。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/hero_fx.gd:49-67；D:/GodotProjects/修仙游戏/scripts/arena_duel.gd:698-707；D:/GodotProjects/修仙游戏/_tasks/inherit/leishen_zeus/maps/netcode_pvp.md 第四、五节；DESIGN.md 第 156-179 行"
+  },
+  {
+   "severity": "major",
+   "section": "第十节 手机档 / 网页端性能预算",
+   "problem": "(a) `HeroFx.warm` 启动时会把所有登记传承的 kit 脚本读一遍并摆 `warm_nodes()`——宙斯 11~14 个脚本的 preload 链是所有玩家的载入成本，不是只有吃到的人付；(b) 网页端每个新着色器约多 1~1.5 秒载入；`bd_toon` 在别的传承的资源目录下，路径写错就是红屏；(c) 裂隙：90 米 ÷ 6 米 = 15 段，每段黑芯 + 白边 + 两条色散边 = 4 层 → 约 60 个节点和绘制，同时场上还有 3 桩 + 3 弧 + 3 影 + 矛 + E 的预警圈；(d) DESIGN 没有同屏节点 / 绘制的总预算。",
+   "fix": "(a) kit 只 preload `lz_ids / lz_fx / lz_spear`；`lz_final.gd`、`lz_cine.gd`、`lz_tear.gd` 用到时再 `load`，并在登场演出的 2.2 秒里预先 load + 摆一次预热；(b) 新着色器只写 1 个 `lz_flare`（按 mode 分三种画法），其余全复用；`warm_nodes()` 里每一种「着色器 × 关键 uniform 组合 × 是否描边」各摆一个；(c) 一发蓄力矛的全部裂隙合成 1 张带状网格（每段 4 个顶点，色散边 / 白边用顶点色 + UV 在同一个着色器里画），张开合拢用每段的时间偏移驱动 → 1 次绘制；合拢判定只在各段合拢的那一帧做一次 `hit_line`；(d) 预算写进 DESIGN：宙斯自己的常驻节点 ≤ 24（手机 ≤ 16）、同屏新增绘制 ≤ 30、没有常亮点光；lz48_film 在 `--gl` 下记录每招峰值帧耗时，单帧 ≤ 12 毫秒、没有 > 50 毫秒的首用卡顿。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/hero_fx.gd:292-331；D:/GodotProjects/修仙游戏/_tasks/inherit/leishen_zeus/research/godot_tech.md 第 0 节（着色器首次绘制才编）；D:/GodotProjects/修仙游戏/assets/inherit/baiyou_dunxing/bd_toon.gdshader；DESIGN.md 第 96、148 行"
+  },
+  {
+   "severity": "minor",
+   "section": "第四节 S2 的「镜头模糊」",
+   "problem": "S2 的模糊靠 `cam.kick_rush`：对决锁定时强度 ×0.5，手机档没有径向模糊（DESIGN 第 151 行自己写了）→ 主平台上 S2 只剩越肩 + 波动环，用户点名的「镜头模糊」在手机上没有。",
+   "fix": "S2 冲刺那 0.18 秒在主角身后挂 6~8 条白色速度线面片（`lz_flare` 的一个 mode，实心硬边、不读屏）+ `fov +10`，手机和桌面同一套；`kick_rush` 只当桌面的加料。`--gl` 截图里必须能看出「冲」的那一帧。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/camera_rig.gd:109、368、602；D:/GodotProjects/修仙游戏/scripts/main.gd:1552-1580；DESIGN.md 第 151 行"
+  },
+  {
+   "severity": "minor",
+   "section": "第三节 触屏",
+   "problem": "(a) 把「飞」改成 jump 之后，kit 不提供 `jump_press()` 的话空中按这颗键什么也不发生；(b) 按住「攻」的手指转不了镜头，DESIGN 用 22° 自动吸附兜底，但没锁到人时手机玩家只能朝按下那一刻的方向射，「朝准星爆射」在手机上名存实亡。",
+   "fix": "(a) kit 加 `jump_press()` 返回 true 并做一次 3 米短升，或干脆不改这颗键；(b) 蓄力期间移动本来就锁了，左摇杆是空闲的：蓄力 tick 里读 `stick()`，按每秒 1.8 弧度（俯仰 1.2）乘真实 dt 去转 `cam.yaw / cam.pitch`；桌面不受影响。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/player.gd:1463-1474；D:/GodotProjects/修仙游戏/scripts/touch_controls.gd:174-186、298-299、327-330；D:/GodotProjects/修仙游戏/scripts/inherit/kit_inherit.gd:365-373；DESIGN.md 第 67 行"
+  },
+  {
+   "severity": "minor",
+   "section": "第四节 S4 / 第六节 Q / 零碎",
+   "problem": "几处照字面写会踩的小坑：S4 的 `launch` 写进招式表会被框架当成「击飞招」改走连段路径；Q 的 `hurt_hook` 只在自己处于空战且没有无敌帧时才被调；段与段之间脚碰地会触发 `_leave()`（清目标和缓冲）；24 帧下每帧封顶 1/30 秒，时间轴只有 0.8 倍速；`units()` 已含觉醒 ×1.3；传承结束 / 换 kit 的清场清单 DESIGN 没列。",
+   "fix": "S4 的击飞写在命中信息里，向下角度限 ≤ 35°；Q 无效化返回 `{\"res\": 2}`，`info.brk` 为真返回 `{}`，反制瞬移前先验对方有效；S2 冲到地面目标身边时落点抬高 0.4 米；S2 的 0.18 秒冲刺在到点那一帧把人对齐到记账位置；第九节觉醒数字不要再手乘 1.3；`on_fruit_end()` 和 `detach()` 共用一个幂等的 `_clear_all()`：各模块 cancel → 主矛直接回手并删世界里的矛 → 桩 / 弧 / 影 / 裂隙挂在自己的根节点下、0.25 秒剥落后整根释放 → 延时队列清空、`_gen += 1` → look 复原 → 自己开的慢放 `Combat.slowmo_release(0.05)` → 发 EAT（roll = 结束）让远端同样清。lz48_end 断言结束后 1 秒 lz_ 节点数 = 0。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/air_melee.gd:1087-1092、3635-3660、4113-4144；D:/GodotProjects/修仙游戏/scripts/combat.gd:106；D:/GodotProjects/修仙游戏/scripts/kit_base.gd:301；D:/GodotProjects/修仙游戏/scripts/fruit_layer.gd:304-323、391-424、495-500"
+  },
+  {
+   "severity": "minor",
+   "section": "接口逐个核对结果",
+   "problem": "现成且签名对得上的：m1_press / m1_release / m1_chain、kit_move(id, t, opener, pick)、blink_press、drive_move、cam_req（键：dist / height / side / fov / roll / pitch / lag + focus / follow / rate）、btn_text / btn_ring / btn_act、hurt_hook、on_proj、_layer_fx / _layer_proj、solid_hit、safe_spot、floor_y、Combat.slowmo / slowmo_release、InheritCine 的 cine_fx、finish_all、net_bits（名录序号 48 在 6 位内放得下）、HeroFx.send / remote、warm_nodes、face_now、is_dashing、blast / trench、cam.cine_xf / cine_fov / cine_k。不是现成的三个：`aim_point()`（只在天羽 kit 里私有）、`sky_dim`（不存在）、AwakenCine 的单张冲击帧（没有）。语义和 DESIGN 设想不同的三个：`safe_spot`（绕枢轴转角找位，不是沿方向回退）、`solid_hit`（非网格图返回 INF）、`drive_move`（出招中不被调）。另外 m1_* / blink_press / cam_req / btn_* 在基类 kit_inherit 里都没有定义，全靠 kit 自己写出来由框架 has_method 发现。",
+   "fix": "三个不存在的按第 3、7 条自己做；三个语义不同的按第 4、7、9 条改用法；DESIGN 第十二节的 kit 行里把要亲手写的钩子全部列出来。",
+   "evidence": "D:/GodotProjects/修仙游戏/scripts/air_melee.gd:1011、1036-1049、1584-1592、4137-4144、5176-5198；D:/GodotProjects/修仙游戏/scripts/player.gd:243、299、710-728、1291、1772；D:/GodotProjects/修仙游戏/scripts/camera_rig.gd:56-67、387-411；D:/GodotProjects/修仙游戏/scripts/touch_controls.gd:174-186、327-330；D:/GodotProjects/修仙游戏/scripts/inherit/kit_inherit.gd:274-276、281-294、335-340；D:/GodotProjects/修仙游戏/scripts/kit_base.gd:272、281、291；D:/GodotProjects/修仙游戏/scripts/combat.gd:44-53；D:/GodotProjects/修仙游戏/scripts/inherit/inherit_cine.gd:142-143；D:/GodotProjects/修仙游戏/scripts/fruit_layer.gd:231-245；D:/GodotProjects/修仙游戏/scripts/hero_fx.gd:64-67、292-331；D:/GodotProjects/修仙游戏/scripts/inherit/tianyu_jianjue/kit_tianyu_jianjue.gd:1208-1239"
+  },
+  {
+   "severity": "minor",
+   "section": "建议实现顺序与每步验收点",
+   "problem": "DESIGN 没给实现顺序。十几个文件若并行开工，会在主矛状态机、帧序、FX 编号上互相踩；最贵的两处（S5 时间补偿、终结）放到最后才发现问题就来不及改。",
+   "fix": "第 0 步 定稿：把上面的写法并进 DESIGN，主会话决定 noghost / aura_off / fly_locked 三个可选钩子。验收：DESIGN 里有矛状态转移表、帧序、钩子表。第 1 步 `lz_ids` + `lz_fx`（折线雷带 / 光斑 / 负形闪 / 预警圈）+ `lz_flare` + `lz_spear` + look + warm_nodes。验收：`--check-only` 过；桌面和 `--gl` 各一张定妆图；首次出现没有 > 50 毫秒卡顿。第 2 步 主矛状态机 + S1 + 追矛（只打小怪）。验收：lz48_miss 过；矛插着的怪被打死不报错。第 3 步 S2~S4（记账位移、越肩镜头、按摇杆踢）。验收：前四段单位和位移；24 帧下 S2 终点误差 ≤ 0.5 米。第 4 步 S5 + 时间补偿。验收：起手到出手真实时间 ≤ 0.30 秒；有真人在场时 time_scale 恒为 1。第 5 步 蓄力空壳招 + 贯穿 + 带状裂隙 + blast 立桩。验收：lz48_chg；24 帧下三档时长对；薄墙不穿。第 6 步 雷闪 / 预烘雷影 / 回闪 / 影矛。验收：lz48_3c；烘网格毫秒数入报告；贴墙不穿；地面闪避不接管。第 7 步 雷桩表 + 雷网 + E。验收：lz48_net；桩上限 3；E 多锚点。第 8 步 Z / Q / R。验收：Q 的 hurt_hook 三态（近战 / 远程 / 破防）。第 9 步 觉醒外形 + 觉醒三招 + 终结（lz_final + lz_cine）。验收：lz48_fin 四个打断分支零残留；`finish_all` 后进虚弱。第 10 步 remote_fx 全表 + 双开 pvp_spec。验收：第十三节 11 条 + 两个宙斯不串网。第 11 步 回归套件 + `--gl` / 24 帧全量 + 和化龙 / 佛掌并排的逐帧总览。",
+   "evidence": "DESIGN.md 第十二、十三节；D:/GodotProjects/修仙游戏/.claude/skills/inherit-forge/references/framework.md 第十一 ~ 十三节"
+  }
+ ],
+ "open_questions": "1. 雷网做不做基础版：计算上很便宜（最多 3 根桩 = 3 条弧，每条每帧对每个目标做一次点到线段距离），风险在联机（必须加 WEB 包，不能让远端自己连）和节点数。建议基础版照做，但排在实现顺序第 7 步；工期紧就先只开觉醒版，`lz_anchor.tick` 的判定代码不变，只是一个开关。「每目标 1.5 秒一次」按真实时间计。\n\n2. S1 对真人麻痹 0.8 秒：从接得上的角度看是必需的。S1 命中 → 插矛确认（通常约 0.1 秒，最长 0.35）→ S2 起手到冲到身边 0.46 秒 → S3 首斩约 0.06 秒，合计 0.62~0.87 秒；麻痹短于 0.7 秒 S2 就接不上，整套对真人不成立。保留 0.8（在网络上限 1.4 之内），条件是 S2 / S3 不再给已麻痹的目标续麻痹，抗性照现有规则递减。\n\n3. 蓄力三档的 brk：实现零成本（命中信息里一个字段）。风险不在 brk 本身，而在「1.5 秒全程霸体 + 破防 + 90 米 + 影矛齐射」叠在一起成了站桩破防炮。建议保留 brk，同时把三档出手后的收招硬直从 0.4 秒加到 0.6 秒；若试玩仍嫌强，再把蓄力拆成两条空壳招（前 0.9 秒带霸体，进三档段换成不带霸体的那条）——这是纯 kit 内改动。\n\n4. 回闪退还闪现：技术上必须同时做两件事才不会抓不住——回闪照样设 `_blink_cd`（0.30 秒），并且回闪不给 `on_blink()` 那 0.25 秒无敌；否则可以在雷影之间连闪保持无敌。在此基础上建议只退 0.5 次而不是整次：闪现上限 2 次、回复被加快到约 1.47 秒一次，整次退还等于「出去 + 回来」只花 1 次，两轮就是 4 次瞬移。\n\n5. 终结操控 3 秒 / 圈 r 9：操控段每多 1 秒 = 多 1 秒全程无敌 + 续觉醒 + 被 F 键 / 外部结束打断的窗口；化龙和佛掌的终结无敌是 3.0~3.4 秒。建议操控最多 2.0 秒（总无敌约 3.2 秒）、判定圈 r 7~8（爆破上限 R_MAX 就是 8，r 9 的判定比坑还大一圈）、圈离人最远 22 米、升空 7 米——这样镜头才能把人和圈同时框住。",
+ "best_ideas": "1. 雷影预烘：登场演出的 2.2 秒里把 3 个定型姿势各烘一次，之后所有雷影（本机和远端）复用这 3 张网格——战斗中零同步回读，远端和本机看到的雷影一致，觉醒 Z 的五芒可以放心做成 5 个纯画面残影。\n\n2. S5 做成「世界 0.25 倍、主角真实时间」：kit 每帧给 air._t 和 rig 补偿差额，凝矛和弹道用真实时钟。这才是用户说的那个画面（周围慢、他快），而且只是 lz_m1 里 20 行左右的一个小函数。\n\n3. 手机上蓄力时用空闲的左摇杆转镜头（移动本来就锁了），再加一发蓄力的全部裂隙合成一张带状网格（1 次绘制）——前者让「朝准星爆射」在主平台上真的能瞄，后者让 90 米裂隙在手机网页端画得起。"
+}

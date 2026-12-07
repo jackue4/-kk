@@ -3,7 +3,7 @@ extends RefCounted
 ## 设计与接口约定：_tasks/inherit/DESIGN.md（§九 的名字别改）。存档读写在 inherit_store.gd。
 ## 这个文件不 preload 任何脚本（raid_profile.gd / inherit_store.gd / UI / 局内都能放心 preload 它，不成环）；
 ## 传承的技能表在各自的 def 脚本里（化龙 = scripts/heroes/def_dragon.gd 的 DEF），用到时才 load（get_def），名录本身不拖资源。
-## 名录由 _tasks/inherit/roster.json 生成（48 枚：凡 12 / 灵 13 / 玄 11 / 天 8 / 神 4）；def 为空 = 未开放
+## 名录由 _tasks/inherit/roster.json 生成（49 枚：凡 12 / 灵 13 / 玄 11 / 天 8 / 神 4 / 帝 1）；def 为空 = 未开放
 ## （卡面照常显示、能抽到、能收藏、能攒觉醒、能当融合材料，但不能装配）。
 ## 故意不写 class_name：用 preload 引用。
 
@@ -16,12 +16,19 @@ const TIERS := [
 	{"name": "玄阶", "short": "玄", "col": Color(0.22, 0.6, 1.0), "col2": Color(0.56, 0.9, 1.0), "fx": "foil"},
 	{"name": "天阶", "short": "天", "col": Color(0.8, 0.34, 1.0), "col2": Color(1.0, 0.4, 0.82), "fx": "holo"},
 	{"name": "神阶", "short": "神", "col": Color(1.0, 0.76, 0.18), "col2": Color(1.0, 0.34, 0.12), "fx": "poly"},
+	# 2026-12-07 帝阶（神阶之上，白金 + 棱彩）：只有「雷神宙斯」一枚；不进启灵池（ODDS 故意只有 5 项）、局内不掉帝阶碎片（SHARD_TIER 故意只有 5 列），
+	# 来源 = 神阶融合（FUSE_COST[4]）/ 帝阶碎片合成。设计见 _tasks/inherit/leishen_zeus/DESIGN.md
+	{"name": "帝阶", "short": "帝", "col": Color(0.84, 0.96, 1.0), "col2": Color(1.0, 0.52, 0.92), "fx": "prism"},
 ]
+## 启灵（抽卡）能出的最高品阶：定向 / 保底 / 卷轴图集都认它（别再拿 TIERS.size() - 1 当「神阶」）
+const DRAW_TOP := 4
+## 最高品阶（帝阶）
+const APEX_TIER := 5
 
 # ---------- 类型（左栏；另有「全部」「已得」两个筛选在界面里）----------
 const TYPES := [["beast", "兽"], ["elem", "元素"], ["arms", "武"], ["soul", "魂"], ["relic", "宝"], ["guard", "护"]]
 
-# ---------- 名录（48 枚；行尾注释 = 原图编号，_tasks/inherit/roster.json 的 file）----------
+# ---------- 名录（49 枚；行尾注释 = 原图编号，_tasks/inherit/roster.json 的 file；只能在末尾追加：联机画面号段按下标定）----------
 const ROSTER := [
 	{"id": "tianyu_jianjue", "name": "天羽剑诀", "sub": "", "tier": 1, "type": "arms", "icon": "res://assets/inherit/icons/tianyu_jianjue.png", "def": ""},   # 01-01
 	{"id": "zhumian_xiangmo", "name": "朱面降魔", "sub": "", "tier": 3, "type": "soul", "icon": "res://assets/inherit/icons/zhumian_xiangmo.png", "def": ""},   # 01-02
@@ -71,6 +78,7 @@ const ROSTER := [
 	{"id": "linglu_zhou", "name": "灵鹿咒", "sub": "", "tier": 2, "type": "beast", "icon": "res://assets/inherit/icons/linglu_zhou.png", "def": ""},   # 09-05
 	{"id": "chaohuang_fenhai", "name": "潮皇分海", "sub": "", "tier": 4, "type": "beast", "icon": "res://assets/inherit/icons/chaohuang_fenhai.png", "def": ""},   # 09-06
 	{"id": "zhuying_feixing", "name": "逐影飞星", "sub": "", "tier": 0, "type": "arms", "icon": "res://assets/inherit/icons/zhuying_feixing.png", "def": ""},   # 09-07
+	{"id": "leishen_zeus", "name": "雷神宙斯", "sub": "神王雷霆", "tier": 5, "type": "elem", "icon": "res://assets/inherit/icons/leishen_zeus.png", "def": ""},   # 帝阶 01（2026-12-07）
 ]
 
 ## 新档自带、已是本命的那枚（见 STARTER）
@@ -81,7 +89,7 @@ const STARTER_ID := "hualong"
 ## 2026-11-27 DESIGN §十四（照 Blox Fruits，高阶要真稀缺）：原 45 / 30 / 16 / 7 / 2、20 抽天阶保底、80 抽神阶（60 起每抽 +4%）。
 ## 数是 _tasks/inherit/econ_model.py 按每分钟约 15 只怪的节奏对出来的（随机一份神阶终局约 20 小时、天阶约 5 小时、玄阶约 1.5 小时）；
 ## 含保底的长期综合概率约 53.7 / 30.5 / 10.8 / 4.1 / 0.9%（约 110 抽一个神阶，effective_odds）
-const ODDS := [55.0, 31.2, 11.0, 2.45, 0.35]
+const ODDS := [55.0, 31.2, 11.0, 2.45, 0.35]      # 故意只有 5 项：帝阶不进启灵池
 const PITY_HI := 30         # 连续 30 抽里必出一个天阶以上（第 30 抽没出就强制）
 const PITY_TOP := 200       # 第 200 抽必出神阶
 const SOFT_TOP := 170       # 距上次神阶的第 170 抽起，神阶概率每抽 +SOFT_STEP（第 170 抽 = 0.35 + 3 ≈ 3.4%，第 199 抽 ≈ 90%）
@@ -112,15 +120,15 @@ const SHARD_SRC := "大世界打怪掉落（精英 / Boss 掉得多）· 高阶�
 ## 分解一份得本阶碎片 ≈ 合成价一成（「分解 → 合成」刷不出指定传承）；五合一的份数随品阶变多（FUSE_COST[t] 份 t 阶 → 随机一份 t+1 阶）。
 ## 数见 _tasks/inherit/econ_model.py（§十四 的稀缺度目标不变：随机神阶 ≥ 20 小时、指定神阶终局约 58 小时 / 草原 250 小时以上）
 const SHARD_NAME := "传承碎片"                    # 总称（不分阶的地方）；各阶 = shard_name(t)「玄阶碎片」
-const SYNTH_COST := [20, 25, 30, 40, 50]         # 花本阶碎片合成一份指定的传承（凡 20 / 灵 25 / 玄 30 / 天 40 / 神 50 个）
-const DUP_SHARDS := [2, 2, 3, 4, 5]              # 分解一份（从份数 cnt 里取）得本阶碎片（约合成价一成）
-const FUSE_COST := [5, 6, 8, 20]                 # 凡 → 灵 5 份、灵 → 玄 6、玄 → 天 8、天 → 神 20（神阶不能再融合）
+const SYNTH_COST := [20, 25, 30, 40, 50, 80]     # 花本阶碎片合成一份指定的传承（凡 20 / 灵 25 / 玄 30 / 天 40 / 神 50 / 帝 80 个）
+const DUP_SHARDS := [2, 2, 3, 4, 5, 8]           # 分解一份（从份数 cnt 里取）得本阶碎片（约合成价一成；帝阶碎片只有分解帝阶这一个来源）
+const FUSE_COST := [5, 6, 8, 20, 3]              # 凡 → 灵 5 份、灵 → 玄 6、玄 → 天 8、天 → 神 20、神 → 帝 3（帝阶不能再融合）
 const FUSE_N := 5                                # 老名字：最少的那档（凡阶）；按品阶用 fuse_n(t)
 ## 老存档折算（只折一次，inherit_store._normalize）：
 ## v3 的统一碎片（"shard": n，§十四）按价值全折成凡阶碎片（统一价凡阶 30 → 本阶价 20），不凭空变出高阶碎片；
 ## v2 的分阶碎片（"shards": [凡, 灵, 玄, 天, 神]，老价 20 / 30 / 50 / 80 / 100）留着、按本阶价值折（× 新价 / 老价），向下取整
 const SHARD_UNI_TO_FAN := 20.0 / 30.0
-const SHARD_V2_RATE := [1.0, 25.0 / 30.0, 30.0 / 50.0, 40.0 / 80.0, 50.0 / 100.0]
+const SHARD_V2_RATE := [1.0, 25.0 / 30.0, 30.0 / 50.0, 40.0 / 80.0, 50.0 / 100.0, 1.0]
 
 # ---------- 熟练度 ----------
 const MAX_LV := 30

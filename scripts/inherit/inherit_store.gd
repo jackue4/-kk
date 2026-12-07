@@ -809,7 +809,7 @@ static func _gain(id: String) -> Dictionary:
 ## 定向的那一枚：本命的、能用的神阶（不看觉醒进度：份数照样有用——觉醒 / 五合一 / 分解 / 换回来吃）；没有 → ""
 static func rate_up_id() -> String:
 	var eq := bound_id()
-	if eq != "" and Defs.tier_of(eq) == Defs.TIERS.size() - 1:
+	if eq != "" and Defs.tier_of(eq) == Defs.DRAW_TOP:
 		return eq
 	return ""
 
@@ -861,7 +861,7 @@ static func draw(n: int, boost: int) -> Array:
 		var pool := _ids_of_tier(t)
 		var id := str(pool[_r().randi_range(0, pool.size() - 1)])
 		var ru := false
-		if t == Defs.TIERS.size() - 1:
+		if t == Defs.DRAW_TOP:
 			var want := rate_up_id()
 			if want != "" and _r().randf() < Defs.RATE_UP:
 				id = want
@@ -923,7 +923,7 @@ static func fuse(ids: Array, _force := false) -> Dictionary:
 			return _fd("只能融合同一品阶的传承")
 		need[id] = int(need.get(id, 0)) + 1
 	if t >= Defs.TIERS.size() - 1:
-		return _fd("神阶传承已臻极境，不能再融合")
+		return _fd("%s传承已臻极境，不能再融合" % Defs.tier_name(Defs.TIERS.size() - 1))
 	if ids.size() != Defs.fuse_n(t):
 		return _fd("需要 %d 份%s传承" % [Defs.fuse_n(t), Defs.tier_name(t)])
 	for id: String in need.keys():

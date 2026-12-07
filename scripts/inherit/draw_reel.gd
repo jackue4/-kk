@@ -144,7 +144,7 @@ func setup(p_tiers: Array, c: Vector2, g: float) -> void:
 static func hi_ids() -> Array:
 	var out: Array = []
 	for e: Dictionary in Defs.ROSTER:
-		if int(e["tier"]) >= 3:
+		if int(e["tier"]) >= 3 and int(e["tier"]) <= Defs.DRAW_TOP:      # 帝阶不进启灵池，也不进卷轴图集（图集正好 12 格）
 			out.append(str(e["id"]))
 	return out
 

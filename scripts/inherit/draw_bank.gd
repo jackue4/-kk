@@ -104,7 +104,7 @@ func _init() -> void:
 	_mat.set_shader_parameter("icon_atlas", _atlas)
 	var n_hi := 0
 	for e: Dictionary in Defs.ROSTER:
-		n_hi += 1 if int(e["tier"]) >= 3 else 0
+		n_hi += 1 if (int(e["tier"]) >= 3 and int(e["tier"]) <= Defs.DRAW_TOP) else 0      # 同 draw_reel.hi_ids()：帝阶不进图集
 	_mat.set_shader_parameter("atlas_grid", Vector2(ATLAS_COLS, maxi(int(ceil(float(n_hi) / float(ATLAS_COLS))), 1)))
 	_mat.set_shader_parameter("atlas_pad", float(ATLAS_PAD) / float(ATLAS_CELL))
 	_mat.set_shader_parameter("mode", 1)

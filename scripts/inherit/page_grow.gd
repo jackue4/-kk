@@ -147,7 +147,10 @@ func _build() -> void:
 	_btn_get.pressed.connect(func() -> void:
 		if shell != null:
 			shell.click(1.1)
-			shell.open_page("draw"))
+			if UI.no_draw(Defs.tier_of(_id)):
+				shell.open_page("forge", "fuse:%d" % (Defs.tier_of(_id) - 1))      # 帝阶不进启灵池：去融合台的神阶那一档
+			else:
+				shell.open_page("draw"))
 	_right.add_child(_btn_get)
 
 
@@ -246,6 +249,9 @@ func _place_tag() -> void:
 func _place_get() -> void:
 	var out := _out_of_copies()
 	_btn_get.visible = out
+	var get_txt := "去融合" if UI.no_draw(Defs.tier_of(_id)) else "去启灵"
+	if _btn_get.text != get_txt:
+		_btn_get.text = get_txt
 	_btn_get.position = Vector2(_dmg.size.x - _btn_get.size.x - 10.0, _dmg.position.y + (_dmg.size.y - _btn_get.size.y) * 0.5)
 	_dmg.queue_redraw()
 
@@ -359,6 +365,8 @@ func _set_id(id: String, animate: bool) -> void:
 	s.shadow_size = 1
 	s.shadow_offset = Vector2(0, 3)
 	_tier_tag.add_theme_stylebox_override("panel", s)
+	if UI.no_draw(t):
+		UI.apex_chip(_tier_tag)      # 帝阶：墨青底 + 霜白边（本阶色近白，压暗了托不住字）
 	_tier_tag.add_child(UI.label(Defs.tier_name(t), 24, Color(1, 0.98, 0.92), true))
 	_sync_cnt(false)
 	_place_tag.call_deferred()
@@ -401,8 +409,8 @@ func _roll_to_store(dur: float) -> void:
 
 func _update_btn() -> void:
 	var t := Defs.tier_of(_id)
-	var c := int(Defs.SYNTH_COST[clampi(t, 0, 4)])
-	var have := Store.shards(clampi(t, 0, 4))      # §十八：花本阶碎片
+	var c := int(Defs.SYNTH_COST[clampi(t, 0, Defs.TIERS.size() - 1)])
+	var have := Store.shards(clampi(t, 0, Defs.TIERS.size() - 1))      # §十八：花本阶碎片
 	_cost_lab.text = "%d/%d" % [have, c]
 	_cost_lab.add_theme_color_override("font_color", Color(1, 0.97, 0.9) if have >= c else Color(1.0, 0.55, 0.5))
 	_btn.disabled = false      # 不够也能点：点了说碎片哪里掉
@@ -430,7 +438,7 @@ func synth() -> void:
 		if shell != null:
 			var t0 := Defs.tier_of(_id)
 			var short := Store.shards(t0) < int(Defs.SYNTH_COST[t0])
-			shell.warn(str(r.get("err", "")) + ("\n" + Defs.SHARD_SRC if short else ""))
+			shell.warn(str(r.get("err", "")) + ("\n" + UI.shard_src(t0) if short else ""))
 		MetaKit.pop(_btn, 1.05)
 		return
 	_busy = true
@@ -730,7 +738,7 @@ func _draw_dmg() -> void:
 	var r := Rect2(Vector2.ZERO, _dmg.size)
 	_dmg.draw_style_box(UI.box(Color(0.05, 0.045, 0.06, 0.62), 16.0), r)
 	if not owned:
-		var hs := "尚未得到 · 启灵或碎片合成可得"
+		var hs := "尚未得到 · %s可得" % UI.get_hint(Defs.tier_of(_id))
 		var hw := f.get_string_size(hs, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
 		var hp := Vector2((r.size.x - hw) * 0.5, r.size.y * 0.5 + f.get_ascent(24) - f.get_height(24) * 0.5)
 		_dmg.draw_string_outline(f, hp, hs, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 4, ink)
