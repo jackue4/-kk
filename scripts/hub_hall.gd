@@ -1454,19 +1454,22 @@ func _build_ui() -> void:
 	th.default_font = font
 	th.default_font_size = 20
 	# 底部正中的操作按钮：走到仓库 / 商店 / 阵台跟前才出现
-	_use_btn = Button.new()
-	_use_btn.theme = th
-	_use_btn.custom_minimum_size = Vector2(250, 64)
-	_use_btn.focus_mode = Control.FOCUS_NONE
-	_use_btn.add_theme_font_size_override("font_size", 24)
-	UiStyle.style_primary(_use_btn)
+	# 2026-12-08 晴空漫画风：亮粉主按钮（斜切立体块 + 箭头 + 隔一会儿扫光，scripts/vivid/vk_button.gd），出现时弹一下
+	_use_btn = (load("res://scripts/vivid/vk_button.gd") as GDScript).call("make", "", 250.0, 66.0, "pink", 27)
+	_use_btn.set("arrow", true)
+	_use_btn.set("shine", true)
+	_use_btn.pivot_offset = Vector2(125.0, 33.0)
+	_use_btn.visibility_changed.connect(func() -> void:
+		if _use_btn.visible:
+			_use_btn.scale = Vector2(0.7, 0.7)
+			_use_btn.create_tween().tween_property(_use_btn, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 	_use_btn.anchor_left = 0.5
 	_use_btn.anchor_right = 0.5
 	_use_btn.anchor_top = 1.0
 	_use_btn.anchor_bottom = 1.0
 	_use_btn.offset_left = -125.0
 	_use_btn.offset_right = 125.0
-	_use_btn.offset_top = -176.0
+	_use_btn.offset_top = -178.0
 	_use_btn.offset_bottom = -112.0
 	_use_btn.visible = false
 	_use_btn.pressed.connect(use)
@@ -1474,14 +1477,17 @@ func _build_ui() -> void:
 	# 一行提示（没开的门、掉下去了）
 	_toast = Label.new()
 	_toast.theme = th
-	_toast.add_theme_font_size_override("font_size", 24)
-	_toast.add_theme_color_override("font_color", UiStyle.TEXT)
-	_toast.add_theme_color_override("font_outline_color", Color(0.08, 0.07, 0.1))
-	_toast.add_theme_constant_override("outline_size", 8)
-	_toast.anchor_left = 0.0
-	_toast.anchor_right = 1.0
+	# 2026-12-08 晴空漫画风：墨色斜签 + 左边一道黄绿 + 白字，弹出来（scripts/vivid/）
+	_toast.add_theme_font_size_override("font_size", 25)
+	_toast.add_theme_color_override("font_color", Color.WHITE)
+	_toast.add_theme_stylebox_override("normal", (load("res://scripts/vivid/vk.gd") as GDScript).call("sbox",
+			{"fill": Color(0.086, 0.1, 0.15, 0.92), "skew": 0.13, "stripe": Color("d4f53c"), "stripe_w": 8.0, "shadow": Color(0, 0, 0, 0.3), "shadow_off": Vector2(5, 6),
+			"margin_h": 30.0, "margin_v": 9.0}))
+	_toast.anchor_left = 0.5
+	_toast.anchor_right = 0.5
 	_toast.anchor_top = 0.3
 	_toast.anchor_bottom = 0.3
+	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.modulate.a = 0.0
@@ -1498,13 +1504,19 @@ func _build_ui() -> void:
 ## 屏幕中间偏上飘一行字（hold：停多久再淡出）
 func say(text: String, hold := 1.6) -> void:
 	_toast.text = text
+	_toast.reset_size()
+	_toast.offset_left = -_toast.size.x * 0.5
+	_toast.offset_right = _toast.size.x * 0.5
+	_toast.pivot_offset = _toast.size * 0.5
 	_toast.modulate.a = 1.0
+	_toast.scale = Vector2(0.86, 0.86)
 	if _toast_tw != null and _toast_tw.is_valid():
 		_toast_tw.kill()
 	var tw := _toast.create_tween()
 	_toast_tw = tw
+	tw.tween_property(_toast, "scale", Vector2.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(hold)
-	tw.tween_property(_toast, "modulate:a", 0.0, 0.5)
+	tw.tween_property(_toast, "modulate:a", 0.0, 0.4)
 
 
 ## 2026-11-20 数值框架：等雷劫 / 结婴演出、开机黑幕都过去了再飘（演出时主城界面是藏着的，直接 say 看不到）
@@ -1623,19 +1635,23 @@ func gain(n: int) -> int:
 func _float_text(text: String, col: Color, up := 0.0) -> void:
 	var l := Label3D.new()
 	l.text = text
-	l.font = font
-	l.font_size = 56
+	# 2026-12-08 晴空漫画风：得意黑 + 粗墨边，先弹大再飘（scripts/vivid/vk.gd）
+	var tf: Variant = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")
+	l.font = tf if tf is Font else font
+	l.font_size = 60
 	l.pixel_size = 0.0062
-	l.outline_size = 6
+	l.outline_size = 14
 	l.modulate = col
-	l.outline_modulate = Color(0.06, 0.06, 0.08, 0.9)
+	l.outline_modulate = Color("161a26")
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	_root.add_child(l)
 	l.global_position = player.global_position + Vector3(randf_range(-0.3, 0.3), 1.45 + up, 0.0)
+	l.scale = Vector3.ONE * 0.5
 	var tw := l.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(l, "global_position:y", l.global_position.y + 1.5, 1.1)
+	tw.tween_property(l, "scale", Vector3.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "global_position:y", l.global_position.y + 1.5, 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(l, "modulate:a", 0.0, 0.4).set_delay(0.7)
 	tw.tween_property(l, "outline_modulate:a", 0.0, 0.4).set_delay(0.7)
 	tw.chain().tween_callback(l.queue_free)
@@ -2007,6 +2023,10 @@ func _through(p: Portal, to: String) -> void:
 ## `-- --hub-shot [--touch]`（main.gd 开机后调）：拍几张定妆图（_shots/hub_*.png），再把几样功能走一遍：
 ##   四道门（开着的两道各触发一次、没开的只提示）、仓库 / 坊市按钮、打坐 6 秒涨了多少修为、走进实心的楼会不会被挡住。
 func selftest() -> void:
+	if OS.get_cmdline_user_args().has("--cel-hub"):
+		# 2026-12-08 三渲二渲染测试：主城四档对照（scripts/cel/cel_shot.gd；用 load：写坏了不连累主城）
+		await (load("res://scripts/cel/cel_shot.gd") as GDScript).call("run_hub", self)
+		return
 	if OS.get_cmdline_user_args().has("--farm-shot"):
 		await farm_selftest()
 		return
@@ -2057,46 +2077,49 @@ func selftest() -> void:
 	cam.cine_k = 0.0
 	print("[hub] 定妆图 %d 张；绘制调用 %d，图元 %dk；地面顶点 %d，建筑点缀顶点 %d" % [shots_n, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 			int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0), (_g[0] as PackedVector3Array).size(), (_a[0] as PackedVector3Array).size()])
-	# 门
-	var fired: Array = []
-	var on_gate := func(i: int) -> void:
-		fired.append(i)
-	var held: Array = gate_entered.get_connections()      # main.gd 接的那个先摘掉（不然真的开了选关界面）
-	for c: Dictionary in held:
-		gate_entered.disconnect(c["callable"])
-	gate_entered.connect(on_gate)
-	# 2026-11-25 主干解耦：门 2 / 3 元婴可入。测试档先是炼气（Profile.realm() = 0）→ 只触发 [0, 1]；再把存档境界设到元婴重走一遍 → [2, 3]
-	var r_keep := Profile.realm()
-	Profile.data()["realm"] = 0
-	_refresh_gate_locks()
-	var lock_txt := gate_lock_text(2)
-	var tr0 := [(_gate_mis[2] as MeshInstance3D).transparency, (_gate_mis[0] as MeshInstance3D).transparency]
-	for gi in GATES.size():
-		player.global_position = Vector3(float(GATES[gi]["x"]), TERRACE_H + 0.1, WALL_Z + 12.0)
-		await wait.call(0.3)
-		player.global_position = Vector3(float(GATES[gi]["x"]), TERRACE_H + 0.1, WALL_Z + 3.0)
-		await wait.call(0.5)
-		if gi == 2:
-			await shot.call("2b_gate_locked")
-	var fired_low := fired.duplicate()
-	fired.clear()
-	Profile.data()["realm"] = 3
-	_refresh_gate_locks()
-	var tr3 := (_gate_mis[2] as MeshInstance3D).transparency
-	for gi in [2, 3]:
-		player.global_position = Vector3(float(GATES[gi]["x"]), TERRACE_H + 0.1, WALL_Z + 12.0)
-		await wait.call(0.3)
-		player.global_position = Vector3(float(GATES[gi]["x"]), TERRACE_H + 0.1, WALL_Z + 3.0)
-		await wait.call(0.5)
-	Profile.data()["realm"] = r_keep
-	_refresh_gate_locks()
-	gate_entered.disconnect(on_gate)
-	for c: Dictionary in held:
-		gate_entered.connect(c["callable"])
-	print("[hub] 四道门挨个走到门洞前（炼气）：触发了 %s（2026-11-26 起应为 []：门不进关了，四张图在天上，见 --planet-test）；提示「%s」；门 2 / 门 0 透明度 %.2f / %.2f（应为 0.45 / 0）" % [
-			str(fired_low), lock_txt, float(tr0[0]), float(tr0[1])])
-	print("[hub] 存档境界设到元婴再走门 2 / 3：触发了 %s（应为 []），门 2 透明度 %.2f（应为 0）；main 兜底拦截「%s」（炼气时应有字）" % [
-			str(fired), tr3, String(main.call("hard_level_lock", "desert")) if main != null and main.has_method("hard_level_lock") else "?"])
+	# 门（2026-12-03 起 DOORS=false 四道拱门删了，_gate_mis 是空的：没门就跳过这段）
+	if _gate_mis.size() < GATES.size():
+		print("[hub] 四道门已删（DOORS=false），跳过门的检查")
+	else:
+		var fired: Array = []
+		var on_gate := func(i: int) -> void:
+			fired.append(i)
+		var held: Array = gate_entered.get_connections()      # main.gd 接的那个先摘掉（不然真的开了选关界面）
+		for c: Dictionary in held:
+			gate_entered.disconnect(c["callable"])
+		gate_entered.connect(on_gate)
+		# 2026-11-25 主干解耦：门 2 / 3 元婴可入。测试档先是炼气（Profile.realm() = 0）→ 只触发 [0, 1]；再把存档境界设到元婴重走一遍 → [2, 3]
+		var r_keep := Profile.realm()
+		Profile.data()["realm"] = 0
+		_refresh_gate_locks()
+		var lock_txt := gate_lock_text(2)
+		var tr0 := [(_gate_mis[2] as MeshInstance3D).transparency, (_gate_mis[0] as MeshInstance3D).transparency]
+		for gi in GATES.size():
+			player.global_position = Vector3(float(GATES[gi]["x"]), TERRACE_H + 0.1, WALL_Z + 12.0)
+			await wait.call(0.3)
+			player.global_position = Vector3(float(GATES[gi]["x"]), TERRACE_H + 0.1, WALL_Z + 3.0)
+			await wait.call(0.5)
+			if gi == 2:
+				await shot.call("2b_gate_locked")
+		var fired_low := fired.duplicate()
+		fired.clear()
+		Profile.data()["realm"] = 3
+		_refresh_gate_locks()
+		var tr3 := (_gate_mis[2] as MeshInstance3D).transparency
+		for gi in [2, 3]:
+			player.global_position = Vector3(float(GATES[gi]["x"]), TERRACE_H + 0.1, WALL_Z + 12.0)
+			await wait.call(0.3)
+			player.global_position = Vector3(float(GATES[gi]["x"]), TERRACE_H + 0.1, WALL_Z + 3.0)
+			await wait.call(0.5)
+		Profile.data()["realm"] = r_keep
+		_refresh_gate_locks()
+		gate_entered.disconnect(on_gate)
+		for c: Dictionary in held:
+			gate_entered.connect(c["callable"])
+		print("[hub] 四道门挨个走到门洞前（炼气）：触发了 %s（2026-11-26 起应为 []：门不进关了，四张图在天上，见 --planet-test）；提示「%s」；门 2 / 门 0 透明度 %.2f / %.2f（应为 0.45 / 0）" % [
+				str(fired_low), lock_txt, float(tr0[0]), float(tr0[1])])
+		print("[hub] 存档境界设到元婴再走门 2 / 3：触发了 %s（应为 []），门 2 透明度 %.2f（应为 0）；main 兜底拦截「%s」（炼气时应有字）" % [
+				str(fired), tr3, String(main.call("hard_level_lock", "desert")) if main != null and main.has_method("hard_level_lock") else "?"])
 	# 仓库 / 坊市
 	var res: Array = []
 	for z: Array in [[STORE_POS, "仓 库"], [SHOP_POS, "商 店"]]:

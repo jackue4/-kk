@@ -2,7 +2,7 @@ extends RefCounted
 ## 雷神宙斯走查分片 lz48_look（2026-12-07 第二版外观）：五个画面节点在真游戏里的样子 —— 吃下传承，绕着拍常驻外形，再连拍雷影 / 扔矛 / 插在木桩上 / 插地成桩 / 两桩连网 / 裂隙开合。
 ##   python -I _tasks/inherit/leishen_zeus/tools/gpu_run.py _shots/lz2_look --v2 [--gl] -- --tsb-show=yujian --tsb-only=lz48_look --touch
 ##       [--lz-look-floor=dark]   脚下铺一块深色地面再拍一遍（试剑台本来是白格子地 + 亮天）；文件名带 _dark
-##       [--lz-look-only=stand,shade,throw,rod,tear]   只拍其中几段
+##       [--lz-look-only=stand,shade,form,throw,rod,tear]   form = 蓄力凝矛的消融幻化（12-07）   只拍其中几段
 ##       [--lz-look-noaw]         不拍觉醒那一遍
 ## 总览图：_shots/preview/lz2_look_<段>[_aw][_dark][_gl].jpg（每格 640 宽；stand 六格 = 身后 6 米 / 右后 45° / 正侧 / 左前 / 身后 14 米 / 近看）。
 ## 每段打一行 PASS / FAIL（节点有没有造出来、状态对不对、收没收干净）。画面好不好要看图，这里只管「没坏」。
@@ -66,6 +66,8 @@ func run(w: RefCounted) -> void:
 			await _stand(aw, tag)
 		if _want("shade"):
 			await _shade(aw, tag)
+		if _want("form"):
+			await _form(aw, tag)
 		if _want("throw"):
 			await _throw(aw, tag)
 		if _want("rod"):
@@ -76,11 +78,25 @@ func run(w: RefCounted) -> void:
 		if _manual:
 			look.call("detach_half", _player, 0.0)
 	await _s.call("wait", 0.8)
+	# 12-08：网页版跑得慢，最后一段的短命特效 0.8 秒时可能还没褪完 —— 最多再等 2.5 秒看能不能自己清到 2 个以内（真漏掉的等多久都在）
+	var t_left := 0.0
+	while _left_n() > 2 and t_left < 2.5:
+		await _s.call("wait", 0.25)
+		t_left += 0.25
 	var left := 0
 	for n: Node in _s.get_tree().get_nodes_in_group("lz48_fx"):
 		if is_instance_valid(n) and not n.is_queued_for_deletion() and not (n.get_script() == load(SPEAR) and int(n.get("state")) == 1):
 			left += 1
+			print("[lz] 收尾剩：%s %s state=%s 父=%s" % [n.name, n.get_class(), str(n.get("state")), n.get_parent().name if n.get_parent() != null else "-"])
 	w.call("_say", "lz48_look 收尾 %s：特效组里还剩 %d 个（肩后悬着的矛不算）" % [w.call("_pf", left <= 2), left])
+
+
+func _left_n() -> int:
+	var c := 0
+	for n: Node in _s.get_tree().get_nodes_in_group("lz48_fx"):
+		if is_instance_valid(n) and not n.is_queued_for_deletion() and not (n.get_script() == load(SPEAR) and int(n.get("state")) == 1):
+			c += 1
+	return c
 
 
 func _want(k: String) -> bool:
@@ -153,6 +169,20 @@ func _grab() -> Image:
 	return _s.get_viewport().get_texture().get_image()
 
 
+## 两张截图有多少像素差得明显（任一通道差 > 0.06；隔 2 像素取样）
+static func _diff_px(a: Image, b: Image) -> int:
+	if a.get_size() != b.get_size():
+		return -1
+	var n := 0
+	for y in range(0, a.get_height(), 2):
+		for x in range(0, a.get_width(), 2):
+			var ca := a.get_pixel(x, y)
+			var cb := b.get_pixel(x, y)
+			if absf(ca.r - cb.r) > 0.06 or absf(ca.g - cb.g) > 0.06 or absf(ca.b - cb.b) > 0.06:
+				n += 1
+	return n
+
+
 func _burst(n: int, gap: float) -> Array:
 	var out: Array = []
 	for i in n:
@@ -179,6 +209,14 @@ func _sheet(name: String, imgs: Array) -> void:
 	var path := "res://_shots/preview/lz2_look_%s%s.jpg" % [name, _suffix]
 	out.save_jpg(path, 0.9)
 	print("[shot] ", path, "  frames=", imgs.size())
+	if OS.has_feature("web") and (name.begins_with("stand") or name.begins_with("form")):
+		# 网页上存的图拿不出来：转成 base64 分段打进控制台（探针把 [b64] 行拼回 jpg）
+		var b64 := Marshalls.raw_to_base64(out.save_jpg_to_buffer(0.8))
+		var n := 0
+		for i in range(0, b64.length(), 6000):
+			print("[b64] %s %d %s" % [name, n, b64.substr(i, 6000)])
+			n += 1
+		print("[b64] %s end %d" % [name, n])
 
 
 func _root() -> Node:
@@ -207,7 +245,70 @@ func _stand(aw: bool, tag: String) -> void:
 	var rig: Variant = look.call("_rig_of", _player)
 	var sp: Variant = look.call("spear_of", _player)
 	var ok: bool = rig != null and (sp != null or not _manual)
+	if sp != null:
+		var spn := sp as Node3D
+		print("[lz] 肩后矛诊断%s：visible=%s in_tree_vis=%s hidden=%s fade=%.2f→%.2f state=%d 离人 %.2fm scale_k=%.2f far_k=%.2f 父=%s" % [tag, spn.visible,
+				spn.is_visible_in_tree(), spn.get("_hidden"), float(spn.get("_fade")), float(spn.get("_fade_to")), int(spn.get("state")),
+				spn.global_position.distance_to(_player.global_position), float(spn.get("_scale_k")), float(spn.get("_far_k")), spn.get_parent().name])
+		# 逐层关掉看画面变了多少像素（网页上「节点在、画不出来」时分清是哪一层）
+		var parts := {"整根": spn.get("_body"), "光晕": spn.get("_mesh"), "尖光": spn.get("_tipc"), "星芒": spn.get("_star")}
+		var ex: Array = spn.get("_extra")
+		if ex.size() > 0:
+			parts["矛身"] = ex[0][0]
+		if ex.size() > 1:
+			parts["细件"] = ex[1][0]
+		var base: Image = await _grab()
+		var noise := _diff_px(base, await _grab())
+		var rep := " 不关(噪声)=%d" % noise
+		for nm: String in parts:
+			var nd := parts[nm] as Node3D
+			if nd == null:
+				continue
+			nd.visible = false
+			var im: Image = await _grab()
+			nd.visible = true
+			var px := _diff_px(base, im)
+			rep += " %s=%d" % [nm, px]
+		print("[lz] 肩后矛逐层像素%s：%s" % [tag, rep])
+		# 2026-12-08 网页回归：兼容渲染器里逐实例参数会串位，矛飞一趟收回来以后肩后那根就画不出来了（lz_spear._own_parts）。
+		# 收回前后各量一次「整根」：开 / 关交替拍五张，取中位数（觉醒时雷冠闪、天色压暗的过渡会让单次噪声跳得很大）
+		var bd := spn.get("_body") as Node3D
+		var m1: Vector2i = await _spear_px(bd, rig)
+		var p0: Vector3 = spn.call("shaft_pos", 0.5)
+		spn.call("fly", p0, p0 + Vector3(0.0, -1.0, -8.0), 30.0)
+		await _s.call("wait", 0.6)
+		var SpS: GDScript = load("res://scripts/inherit/leishen_zeus/lz_spear.gd")
+		spn.call("recall", _player, 30.0, Callable(), true, SpS.get_script_constant_map()["HOVER_OFF_AW" if aw else "HOVER_OFF"])
+		await _s.call("wait", 2.6)      # 飞那一趟的拖尾 / 火星散完再量（1.4 秒时还在褪，噪声上万）
+		var m2: Vector2i = await _spear_px(bd, rig)
+		# 门槛：网页上「画不出来」那时量到的是噪声的 1.28 倍，画得出的都在 1.7 倍以上
+		var seen := float(m1.x) > float(m1.y) * 1.5 + 1000.0 and float(m2.x) > float(m2.y) * 1.5 + 1000.0
+		print("[lz] 肩后矛画得出%s：收回前 矛=%d 噪声=%d；飞一趟收回后 矛=%d 噪声=%d；state=%d → %s" % [tag, m1.x, m1.y, m2.x, m2.y, int(spn.get("state")), seen])
+		ok = ok and seen
 	_w.call("_say", "lz48_look 外形%s %s：外形节点=%s 肩后矛=%s 觉醒配色=%s" % [tag, _w.call("_pf", ok), rig != null, sp != null, rig.get("aw") if rig != null else "-"])
+
+
+## 一个节点画了多少像素：开 / 关 / 开 / 关 / 开 交替拍五张 → x = 开关之间差的中位数，y = 同状态之间差（噪声）的中位数
+## 12-08：量的时候雷冠先停住、藏起来（觉醒时它 0.45~0.9 秒就重劈一次、亮一拍，会混进「同状态之间的差」把噪声抬到和矛一样大）
+func _spear_px(nd: Node3D, rig: Variant = null) -> Vector2i:
+	var crown: Variant = rig.get("_crown") if rig != null else null
+	if crown is Node3D:
+		(rig as Node).set_process(false)
+		(crown as Node3D).visible = false
+	var shots: Array = []
+	for i in 5:
+		nd.visible = i % 2 == 0
+		shots.append(await _grab())
+	nd.visible = true
+	if crown is Node3D:
+		(rig as Node).set_process(true)
+	var on_off: Array = []
+	for i in 4:
+		on_off.append(_diff_px(shots[i], shots[i + 1]))
+	var same: Array = [_diff_px(shots[0], shots[2]), _diff_px(shots[2], shots[4]), _diff_px(shots[1], shots[3])]
+	on_off.sort()
+	same.sort()
+	return Vector2i(int((on_off[1] + on_off[2]) / 2), int(same[1]))
 
 
 # ---------- 二、雷影 ----------
@@ -245,6 +346,39 @@ func _shade(aw: bool, tag: String) -> void:
 	var gone := not is_instance_valid(sh)
 	_sheet("shade" + tag, imgs)
 	_w.call("_say", "lz48_look 雷影%s %s：射出回调 %d 次（要 1）散完删了=%s" % [tag, _w.call("_pf", int(shots[0]) == 1 and gone), shots[0], gone])
+
+
+# ---------- 二之二（12-07）：蓄力凝矛的消融幻化 ----------
+
+func _form(aw: bool, tag: String) -> void:
+	var sps := load(SPEAR) as GDScript
+	var imgs: Array = []
+	var c: Vector3 = _player.global_position + Vector3.UP * 1.3 + _right * 0.2 + _fwd * 3.2
+	var made: Array = []
+	for pass_i in 2:
+		var s: Node3D = sps.call("make", _root(), 4.5, aw)
+		if s == null:
+			_w.call("_say", "lz48_look 凝矛消融%s %s：make 返回空" % [tag, _w.call("_pf", false)])
+			return
+		made.append(weakref(s))
+		s.global_basis = Basis.looking_at(_fwd, Vector3.UP)
+		s.global_position = c
+		s.set("_life", 9.0)
+		if pass_i == 0:
+			_view(c - _fwd * 0.0, 0.0, 6.5, 0.6, 0.0)       # 正侧
+		else:
+			_view(_player.global_position, 5.0, 1.4, 2.2, 1.4)  # 身后（玩家看到的）
+		s.call("dissolve_in", 0.42)
+		imgs.append_array(await _burst(5, 0.07))     # 从矛尾烧到矛尖
+		await _s.call("wait", 0.08)
+		imgs.append(await _grab())                   # 成形亮一拍之后
+		s.call("pop")
+	await _s.call("wait", 0.6)
+	var gone := true
+	for wr: WeakRef in made:
+		gone = gone and wr.get_ref() == null
+	_sheet("form" + tag, imgs)
+	_w.call("_say", "lz48_look 凝矛消融%s %s：两遍都烧完、散完删了=%s" % [tag, _w.call("_pf", gone), gone])
 
 
 # ---------- 三、扔矛：飞行 → 插在木桩上 ----------

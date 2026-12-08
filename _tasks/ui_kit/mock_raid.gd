@@ -35,8 +35,11 @@ var _loot: Array = []
 var _need_key := -1
 
 
+var t_left := 18.0 * 60.0 + 7.0      # 2026-12-08：自检要拍最后 10 秒的倒计时，改成可设的
+
+
 func time_left() -> float:
-	return 18.0 * 60.0 + 7.0
+	return t_left
 
 
 func insight_cap() -> float:

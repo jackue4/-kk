@@ -18,6 +18,7 @@ extends Node
 const Remote := preload("res://scripts/remote_player.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
 
 const TAG := "XXPRES1"
@@ -83,10 +84,11 @@ func _ready() -> void:
 	_lab = Label.new()
 	if hub != null and hub.get("font") != null:
 		_lab.add_theme_font_override("font", hub.get("font") as Font)
+	# 2026-12-08 晴空漫画风：局内深色斜签 + 左边一道青绿（在线 = 好消息色），白字（scripts/vivid/）
 	_lab.add_theme_font_size_override("font_size", 19)
-	_lab.add_theme_color_override("font_color", UiStyle.TEXT)
-	_lab.add_theme_color_override("font_outline_color", Color(0.08, 0.07, 0.1))
-	_lab.add_theme_constant_override("outline_size", 6)
+	_lab.add_theme_color_override("font_color", Color.WHITE)
+	_lab.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.GLASS, "skew": 0.16, "stripe": VK.TEAL, "stripe_w": 6.0,
+			"shadow": Color(0, 0, 0, 0.25), "shadow_off": Vector2(4, 5), "margin_h": 18.0, "margin_v": 4.0}))
 	_lab.anchor_top = 0.168          # 左上角玩家牌的下面（牌的高度跟着窗口高度走）
 	_lab.anchor_bottom = 0.168
 	_lab.offset_left = 26.0
@@ -354,7 +356,7 @@ func _update_ui(dt: float, w: int) -> void:
 		if hub != null and hub.get("font") != null:
 			_note.add_theme_font_override("font", hub.get("font") as Font)
 		_note.add_theme_font_size_override("font_size", 20)
-		_note.add_theme_color_override("font_color", UiStyle.TEXT_SOFT)
+		_note.add_theme_color_override("font_color", VK.SOFT)     # 入境页是亮底（晴空漫画风），次要字用 VK.SOFT
 		_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_note.custom_minimum_size = Vector2(560.0, 0.0)

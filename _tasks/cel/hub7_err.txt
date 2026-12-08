@@ -1,0 +1,23 @@
+ERROR: Parameter "data.tree" is null.
+   at: get_tree (scene/main/node.h:559)
+   GDScript backtrace (most recent call first):
+       [0] _pause (res://scripts/tutor/tutor_ui.gd:559)
+       [1] close_card (res://scripts/tutor/tutor_ui.gd:505)
+       [2] _exit_tree (res://scripts/tutor/tutor_level.gd:153)
+SCRIPT ERROR: Invalid assignment of property or key 'paused' with value of type 'bool' on a base object of type 'null instance'.
+   at: _pause (res://scripts/tutor/tutor_ui.gd:559)
+   GDScript backtrace (most recent call first):
+       [0] _pause (res://scripts/tutor/tutor_ui.gd:559)
+       [1] close_card (res://scripts/tutor/tutor_ui.gd:505)
+       [2] _exit_tree (res://scripts/tutor/tutor_level.gd:153)
+WARNING: Godot 3.x SpatialMaterial remapped parameter not found: fog_enabled
+   at: _set (scene/resources/material.cpp:4096)
+   GDScript backtrace (most recent call first):
+       [0] _build_boundary (res://scripts/ex/grid_world.gd:937)
+       [1] _build_nodes (res://scripts/ex/grid_world.gd:900)
+       [2] _ready (res://scripts/ex/grid_world.gd:127)
+       [3] _ready (res://scripts/ex/ex_level.gd:171)
+       [4] _enter_level (res://scripts/main.gd:1079)
+       [5] fade (res://scripts/level_select.gd:110)
+WARNING: 46 ObjectDB instances were leaked at exit (run with `--verbose` for details).
+   at: cleanup (core/object/object.cpp:2536)

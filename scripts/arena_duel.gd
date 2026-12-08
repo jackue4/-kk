@@ -27,6 +27,11 @@ const HeroDefs := preload("res://scripts/hero_defs.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：擂台结丹二层开放（unlocks.gd）
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
+## 2026-12-08「晴空漫画」换风格（_tasks/vivid/STYLE.md，局内 = 暗）：顶上的对决条、匹配牌、倒数 / 胜负大字换成 vivid 组件
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKFx := preload("res://scripts/vivid/vk_fx.gd")
+const VKBar := preload("res://scripts/vivid/vk_bar.gd")
+const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Shatter := preload("res://scripts/voxel_shatter.gd")
 
@@ -97,14 +102,20 @@ var _ui: CanvasLayer
 var _q_panel: PanelContainer
 var _q_lab: Label
 var _q_sub: Label
-var _vs: PanelContainer
+var _vs: Control               # 顶上的对决条（自己画中间的「VS」；子节点：名签 / 小签 / 两条血条 / 时间）
 var _my_name: Label
 var _foe_name: Label
-var _my_fill: ColorRect
-var _foe_fill: ColorRect
+var _my_tag: Label              # 名签旁边的境界 / 等级（或英雄）小签
+var _foe_tag: Label
+var _my_fill: Control           # vk_bar：我（左，蓝）
+var _foe_fill: Control          # vk_bar：对手（右，粉，从右往左填 = 镜像）
 var _clock: Label
 var _big: Label
 var _sub: Label
+var _fxh: Control               # 大字身后的同心环 / 放射线挂在这
+var _vs_t := -1.0               # 对决条出现后的计时（「VS」砸下来）
+var _vs_last := 0
+var _big_tw: Tween
 
 
 class _NoWorld:
@@ -788,15 +799,20 @@ func _build_ui() -> void:
 	_ui.layer = 13
 	add_child(_ui)
 	var th := Theme.new()
-	th.default_font = font
+	th.default_font = VK.body()
 	th.default_font_size = 20
-	# 匹配中的牌子（顶上正中）
+	_fxh = Control.new()
+	_fxh.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fxh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.add_child(_fxh)
+	# 匹配中的牌子（顶上正中）：深色斜切片 + 左边一道黄绿 + 白字
 	_q_panel = PanelContainer.new()
 	_q_panel.theme = th
-	_q_panel.add_theme_stylebox_override("panel", UiStyle.plaque(0.96, 1, 12.0))
+	_q_panel.add_theme_stylebox_override("panel", VK.sbox({"fill": VK.GLASS, "skew": HK.K, "line": Color(1, 1, 1, 0.2), "line_w": 1.5,
+			"stripe": VK.LIME, "stripe_w": 7.0, "margin_h": 30.0, "margin_v": 10.0, "shadow": Color(0, 0, 0, 0.32), "shadow_off": Vector2(4, 5)}))
 	_q_panel.anchor_left = 0.5
 	_q_panel.anchor_right = 0.5
-	_q_panel.offset_top = 86.0
+	_q_panel.offset_top = 136.0      # 主城右上那排入口圆钮到 ~120：牌子放在它下面
 	_q_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_q_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_q_panel.visible = false
@@ -805,44 +821,57 @@ func _build_ui() -> void:
 	qv.add_theme_constant_override("separation", 2)
 	qv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_q_panel.add_child(qv)
-	_q_lab = _label(24, UiStyle.TEXT_INK)
+	_q_lab = _label(27, VK.WHITE)
+	_q_lab.add_theme_font_override("font", VK.title())
 	qv.add_child(_q_lab)
-	_q_sub = _label(16, UiStyle.TEXT_SOFT)
+	_q_sub = _label(19, Color(1, 1, 1, 0.72))
 	_q_sub.text = "走下擂台即取消"
 	qv.add_child(_q_sub)
-	# 对决时顶上的两条气血：我（左，石青）—— 时间 —— 对手（右，朱砂）
-	_vs = PanelContainer.new()
+	# 对决时顶上：[名签 小签] 蓝条 ——「VS」+ 时间 —— 粉条 [小签 名签]（右边镜像）
+	_vs = Control.new()
 	_vs.theme = th
-	_vs.add_theme_stylebox_override("panel", UiStyle.plaque(0.94, 1, 10.0))
-	_vs.anchor_left = 0.3
-	_vs.anchor_right = 0.78
-	_vs.offset_top = 12.0
+	_vs.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_vs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_vs.visible = false
+	_vs.draw.connect(_draw_vs)
 	_ui.add_child(_vs)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_vs.add_child(row)
-	var left := _fighter_box(false)
-	_my_name = left[0]
-	_my_fill = left[1]
-	row.add_child(left[2] as Control)
-	_clock = _label(30, UiStyle.TEXT_INK)
-	_clock.custom_minimum_size = Vector2(58.0, 0.0)
-	_clock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(_clock)
-	var right := _fighter_box(true)
-	_foe_name = right[0]
-	_foe_fill = right[1]
-	row.add_child(right[2] as Control)
-	# 正中的大字（倒数 / 战 / 胜负）和它下面的一行
+	_my_fill = VKBar.new()
+	_my_fill.set("col", VK.BLUE)
+	_my_fill.set("segs", 10)
+	_vs.add_child(_my_fill)
+	_foe_fill = VKBar.new()
+	_foe_fill.set("col", VK.PINK)
+	_foe_fill.set("segs", 10)
+	_foe_fill.set("mirror", true)
+	_vs.add_child(_foe_fill)
+	_my_name = _tag(23, VK.INK, VK.BLUE)
+	_vs.add_child(_my_name)
+	_foe_name = _tag(23, VK.INK, VK.PINK)
+	_vs.add_child(_foe_name)
+	_my_tag = _tag(17, VK.BLUE, Color(0, 0, 0, 0))
+	_vs.add_child(_my_tag)
+	_foe_tag = _tag(17, VK.PINK, Color(0, 0, 0, 0))
+	_vs.add_child(_foe_tag)
+	_clock = _label(36, VK.WHITE)
+	_clock.add_theme_font_override("font", VK.title())
+	_clock.add_theme_color_override("font_outline_color", VK.INK)
+	_clock.add_theme_constant_override("outline_size", 9)
+	_clock.add_theme_color_override("font_shadow_color", Color(VK.INK, 0.9))
+	_clock.add_theme_constant_override("shadow_offset_x", 3)
+	_clock.add_theme_constant_override("shadow_offset_y", 4)
+	_clock.add_theme_constant_override("shadow_outline_size", 9)
+	_vs.add_child(_clock)
+	# 正中的大字（倒数 / 战 / 胜负）：得意黑大号斜体 + 粗墨边 + 墨色硬投影；下面一枚深色斜签写一行
 	_big = Label.new()
 	_big.theme = th
-	_big.add_theme_font_override("font", UiStyle.brush())
+	_big.add_theme_font_override("font", VK.title())
 	_big.add_theme_font_size_override("font_size", 150)
-	_big.add_theme_color_override("font_outline_color", Color(0.08, 0.07, 0.1))
-	_big.add_theme_constant_override("outline_size", 18)
+	_big.add_theme_color_override("font_outline_color", VK.INK)
+	_big.add_theme_constant_override("outline_size", 20)
+	_big.add_theme_color_override("font_shadow_color", Color(VK.INK, 0.92))
+	_big.add_theme_constant_override("shadow_offset_x", 8)
+	_big.add_theme_constant_override("shadow_offset_y", 10)
+	_big.add_theme_constant_override("shadow_outline_size", 20)
 	_big.anchor_left = 0.0
 	_big.anchor_right = 1.0
 	_big.anchor_top = 0.16
@@ -856,15 +885,17 @@ func _build_ui() -> void:
 	_sub = Label.new()
 	_sub.theme = th
 	_sub.add_theme_font_size_override("font_size", 24)
-	_sub.add_theme_color_override("font_color", UiStyle.TEXT)
-	_sub.add_theme_color_override("font_outline_color", Color(0.08, 0.07, 0.1))
-	_sub.add_theme_constant_override("outline_size", 8)
-	_sub.anchor_left = 0.0
-	_sub.anchor_right = 1.0
+	_sub.add_theme_color_override("font_color", VK.WHITE)
+	_sub.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.GLASS, "skew": HK.K, "line": Color(1, 1, 1, 0.2), "line_w": 1.5,
+			"stripe": VK.LIME, "stripe_w": 6.0, "margin_h": 28.0, "margin_v": 6.0, "shadow": Color(0, 0, 0, 0.3), "shadow_off": Vector2(4, 5)}))
+	# 签只有字那么宽、居中（anchor 都在 0.5，两边一起长）
+	_sub.anchor_left = 0.5
+	_sub.anchor_right = 0.5
 	_sub.anchor_top = 0.16
 	_sub.anchor_bottom = 0.16
-	_sub.offset_top = 196.0
-	_sub.offset_bottom = 232.0
+	_sub.offset_top = 200.0
+	_sub.offset_bottom = 200.0
+	_sub.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sub.visible = false
@@ -880,51 +911,112 @@ func _label(size: int, col: Color) -> Label:
 	return l
 
 
-## 一侧的名字 + 气血条。返回 [名字, 条的填充, 整块]
-func _fighter_box(right: bool) -> Array:
-	var v := VBoxContainer.new()
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 3)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var nm := _label(18, UiStyle.TEXT_INK)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
-	nm.clip_text = true
-	v.add_child(nm)
-	var track := ColorRect.new()
-	track.color = Color(UiStyle.LINE, 0.22)
-	track.custom_minimum_size = Vector2(120.0, 14.0)
-	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(track)
-	var fill := ColorRect.new()
-	fill.color = UiStyle.CINNABAR if right else UiStyle.QING
-	fill.anchor_bottom = 1.0
-	fill.anchor_left = 0.0
-	fill.anchor_right = 1.0
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	track.add_child(fill)
-	return [nm, fill, v]
+## 一枚斜签（Label 套斜切样式盒）：bg 底色；stripe 左边一道色条（透明 = 不要）
+func _tag(size: int, bg: Color, stripe: Color) -> Label:
+	var l := _label(size, VK.WHITE)
+	l.add_theme_font_override("font", VK.title())
+	var opt := {"fill": bg, "skew": VK.SKEW, "margin_h": 16.0 if size < 20 else 22.0, "margin_v": 2.0 if size < 20 else 4.0,
+			"shadow": Color(0, 0, 0, 0.35), "shadow_off": Vector2(3, 4)}
+	if stripe.a > 0.0:
+		opt["stripe"] = stripe
+		opt["stripe_w"] = 6.0
+		opt["line"] = Color(1, 1, 1, 0.22)
+		opt["line_w"] = 1.2
+	l.add_theme_stylebox_override("normal", VK.sbox(opt))
+	return l
 
 
+## 顶上对决条的位置：两条血条夹着中间的「VS」，名签在条上面（右边整个镜像）
+func _layout_vs() -> void:
+	var w := _vs.size.x
+	var cx := w * 0.5
+	var gap := 132.0
+	# 左上角是玩家牌（触屏放大 1.15 倍）：条别伸到它底下，两边一起缩（保持对称）
+	var gl := 12.0
+	var plate := get_tree().get_first_node_in_group("player_plate") as Control
+	if plate != null and plate.is_visible_in_tree():
+		gl = plate.get_global_rect().end.x + 14.0
+	var bw := clampf(minf(w * 0.27, cx - gap * 0.5 - gl), 170.0, 430.0)
+	var bh := 26.0
+	var by := 54.0
+	_my_fill.size = Vector2(bw, bh)
+	_my_fill.position = Vector2(roundf(cx - gap * 0.5 - bw), by)
+	_foe_fill.size = Vector2(bw, bh)
+	_foe_fill.position = Vector2(roundf(cx + gap * 0.5), by)
+	var ns := _my_name.get_minimum_size()
+	_my_name.size = ns
+	_my_name.position = Vector2(_my_fill.position.x + 4.0, by - ns.y - 8.0)
+	var ts := _my_tag.get_minimum_size()
+	_my_tag.size = ts
+	_my_tag.position = Vector2(_my_name.position.x + ns.x + 6.0, _my_name.position.y + (ns.y - ts.y) * 0.5)
+	_my_tag.visible = _my_tag.text != ""
+	var fs := _foe_name.get_minimum_size()
+	_foe_name.size = fs
+	_foe_name.position = Vector2(_foe_fill.position.x + bw - fs.x - 4.0, by - fs.y - 8.0)
+	var ft := _foe_tag.get_minimum_size()
+	_foe_tag.size = ft
+	_foe_tag.position = Vector2(_foe_name.position.x - ft.x - 6.0, _foe_name.position.y + (fs.y - ft.y) * 0.5)
+	_foe_tag.visible = _foe_tag.text != ""
+	var cs := _clock.get_minimum_size()
+	_clock.size = cs
+	_clock.pivot_offset = cs * 0.5
+	_clock.position = Vector2(roundf(cx - cs.x * 0.5), by + bh + 2.0)
+
+
+## 中间的「VS」：墨色斜块（上沿一道黄绿）+ 黄字粗墨边 + 粉色硬投影；对决条刚出来时从 2 倍砸下来
+func _draw_vs() -> void:
+	var w := _vs.size.x
+	var c := Vector2(w * 0.5, 50.0)
+	var e := 1.0 if _vs_t < 0.0 else clampf(_vs_t / 0.3, 0.0, 1.0)
+	var s := lerpf(2.0, 1.0, HK.out_back(e, 2.2))
+	var a := clampf(e * 4.0, 0.0, 1.0)
+	_vs.draw_set_transform(c, 0.0, Vector2(s, s))
+	var r := Rect2(Vector2(-54.0, -30.0), Vector2(108.0, 60.0))
+	var pts := VK.para(r)
+	VK.fill(_vs, VK.shift(pts, Vector2(5.0, 6.0)), Color(VK.PINK, a))
+	VK.fill(_vs, pts, Color(VK.INK, a))
+	VK.fill_clip(_vs, VK.para(Rect2(Vector2(-80.0, -30.0), Vector2(160.0, 6.0)), 0.0), pts, Color(VK.LIME, a))
+	var f := VK.title()
+	VK.text(_vs, f, "VS", 4.0, 5.0, 50, Color(VK.PINK, a), 1, 8, Color(VK.PINK, a))
+	VK.text(_vs, f, "VS", 0.0, 0.0, 50, Color(VK.YELLOW, a), 1, 8, Color(VK.INK, a))
+	_vs.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## 正中大字：从 2.2 倍砸下来（回弹）+ 一圈描边残影往外扩；「战 / 胜」身后再扩一圈同心环 + 放射线；hold 秒后淡掉
 func _pop_big(text: String, col: Color, hold := 0.7) -> void:
+	if _big_tw != null and _big_tw.is_valid():
+		_big_tw.kill()
 	_big.text = text
-	_big.add_theme_color_override("font_color", col)
+	var c := col
+	if col.is_equal_approx(UiStyle.GOLD):
+		c = VK.YELLOW
+	elif col.is_equal_approx(UiStyle.TEXT):
+		c = VK.WHITE
+	elif text == "负":
+		c = VK.PINK
+	_big.add_theme_color_override("font_color", c)
 	_big.visible = true
-	_big.modulate.a = 1.0
-	_big.pivot_offset = _big.size * 0.5
-	_big.scale = Vector2(1.5, 1.5)
-	var tw := _big.create_tween()
-	tw.tween_property(_big, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(maxf(hold - 0.4, 0.05))
-	tw.tween_property(_big, "modulate:a", 0.0, 0.24)
+	VKFx.stamp(_big, 0.0, 2.2, VK.LIME if text != "负" else VK.PINK)
+	_big_tw = VKFx.tween(_big)
+	_big_tw.tween_interval(maxf(hold - 0.24, 0.1))
+	_big_tw.tween_property(_big, "modulate:a", 0.0, 0.24)
+	if text == "战" or text == "胜":
+		var cc := _big.get_global_rect().get_center()
+		VKFx.rings(_fxh, cc, VK.LIME, 40.0, 260.0, 2, 0.12, 0.6, 7.0)
+		VKFx.burst(_fxh, cc, VK.YELLOW, 70.0, 300.0, 18, 0.55)
 
 
 func _sub_line(text: String, hold := 2.6) -> void:
+	# 先把宽度收回 0 再换字：签按新字的宽度从中间往两边长（短字不留一截空签）
+	_sub.offset_left = 0.0
+	_sub.offset_right = 0.0
 	_sub.text = text
 	_sub.visible = true
 	_sub.modulate.a = 1.0
-	var tw := _sub.create_tween()
+	var tw := VKFx.tween(_sub)
 	tw.tween_interval(hold)
 	tw.tween_property(_sub, "modulate:a", 0.0, 0.4)
+	VKFx.pop(_sub, 1.15, 0.22)
 
 
 func _hero_name(id: String) -> String:
@@ -941,18 +1033,41 @@ func _refresh_ui() -> void:
 	if phase == Ph.QUEUE:
 		_q_lab.text = "%s · 寻找对手　%d" % [Arena.NAMES[side], maxi(int(ceilf(queue_t - _t)), 0)]
 	var fighting := phase == Ph.READY or phase == Ph.FIGHT or phase == Ph.RESULT
-	_vs.visible = fighting and not cine
+	var show_vs := fighting and not cine
+	if show_vs and not _vs.visible:
+		# 对决条刚出来：两条血条定到当前值（不留白条），「VS」砸下来
+		_my_fill.call("snap", my_ratio())
+		_foe_fill.call("snap", rival_ratio())
+		_vs_t = 0.0
+		_vs_last = 0
+	_vs.visible = show_vs
 	if fighting:
 		# 2026-11-24 REG（gap-legacy-labels 擂台那一半）：英雄档写「名字 · 英雄」，不写老修为的「结丹 Lv.N」（数值照旧，只改名牌）
+		# 2026-12-08：名字写在黑底斜签上，境界 / 等级（英雄档写英雄名）是旁边一枚小签
 		if player.hero_id != "":
-			_my_name.text = "%s · %s" % [my_name(), _hero_name(player.hero_id)]
-			_foe_name.text = ("%s · %s" % [_hero_name(_rival_hero), _rival_name]) if _rival_hero != "" else _rival_name
+			_my_name.text = my_name()
+			_my_tag.text = _hero_name(player.hero_id)
+			_foe_name.text = _rival_name
+			_foe_tag.text = _hero_name(_rival_hero) if _rival_hero != "" else ""
 		else:
-			_my_name.text = "%s　%s Lv.%d" % [my_name(), _realm_name(player.realm_idx), lv]
-			_foe_name.text = "%s Lv.%d　%s" % [_realm_name(_rival_realm), _rival_lv, _rival_name]
-		_my_fill.anchor_right = my_ratio()
-		_foe_fill.anchor_left = 1.0 - rival_ratio()
+			_my_name.text = my_name()
+			_my_tag.text = "%s Lv.%d" % [_realm_name(player.realm_idx), lv]
+			_foe_name.text = _rival_name
+			_foe_tag.text = "%s Lv.%d" % [_realm_name(_rival_realm), _rival_lv]
+		_my_fill.call("set_value", my_ratio())
+		_foe_fill.call("set_value", rival_ratio())
 		var left := FIGHT_T if phase == Ph.READY else (maxf(FIGHT_T - _t, 0.0) if phase == Ph.FIGHT else -1.0)
 		if left >= 0.0:
 			_clock.text = str(int(ceilf(left)))
-			_clock.add_theme_color_override("font_color", UiStyle.CINNABAR if left <= 10.0 else UiStyle.TEXT_INK)
+			# 最后 10 秒：粉色、每过一秒跳一下
+			var last10 := left <= 10.0 and phase == Ph.FIGHT
+			_clock.add_theme_color_override("font_color", VK.PINK if last10 else VK.WHITE)
+			_clock.scale = Vector2.ONE * ((1.0 + 0.4 * pow(left - floorf(left), 6.0)) if last10 else 1.0)
+		_layout_vs()
+		if _vs_t >= 0.0:
+			var us := Time.get_ticks_usec()
+			_vs_t += clampf(float(us - _vs_last) * 1e-6, 0.0, 0.1) if _vs_last > 0 else 0.0
+			_vs_last = us
+			_vs.queue_redraw()
+			if _vs_t > 0.4:
+				_vs_t = -1.0      # 砸完了：之后不再每帧重画

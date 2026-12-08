@@ -42,14 +42,14 @@ const FORM_AHEAD := 0.95       # （老摆位，远端旧包兼容用）
 const FORM_UP := 0.35          # 2026-12-07 凝矛摆位：矛在身体中心右上方、正对出手方向，矛尾离胸口 FORM_GAP 米
 const FORM_SIDE := 0.2
 const FORM_GAP := 0.9
-const FORM_LEN0 := 0.6         # 刚开始凝的那一截有多长；蓄到三档长到 CHG_LEN[2]
-const FORM_FADE_IN := 0.55     # 从无到实要多久（真实秒）
+const FORM_LEN0 := 2.7         # 刚开始凝的那根有多长；蓄到三档长到 CHG_LEN[2]（12-07 起一开始就是整根长矛，靠消融幻化显出来）
+const FORM_DISSOLVE := 0.42    # 消融幻化：从矛尾烧到矛尖要多久（真实秒；一档 0.25 秒就能放，放的时候没烧完直接成形）
 const FULL_RAMP := 0.25        # 蓄满后「蓄势」画面多久推满
 const FULL_DIM := 0.32
 const FULL_RUSH := 0.16
 const FULL_RUSH_BREATH := 0.10
 const FULL_BREATH_HZ := 2.2
-const FULL_FOV := 4.0          # 视野收几度（出膛时 +12~24 度拉开，对比更狠）
+const FULL_FOV := 0.0          # 视野收几度（12-08 起 0：用户要蓄力时镜头拉远，不要往里收）
 const FORM_ZAP := 0.16         # 四周往矛身上打的细电弧，平均每这么久一道
 const T_GUARD := 0.06          # 凝结 / 定势时把 air._t 按在 hit 之前这么多
 const AIM_RATE := 14.0         # 左摇杆瞄准偏移的平滑（每秒）
@@ -101,6 +101,9 @@ var _twins: Array = []         # 觉醒「一化三」分出去的两根（见 _
 var _recoil := {}
 var _ct := 0.0                 # 本模块的战斗时钟（裂隙、走查对时）
 var _cam_back := 0
+var _cam_p := 0.0              # 12-08 蓄力机位推到几成（0~1，按蓄了多久）
+var _fire_rt := -10.0          # 出膛的真实时刻（秒）：之后 CAM_CHG_HOLD 定住 → CAM_CHG_SNAP 推回来
+var _fire_p := 0.0             # 出膛时机位推到几成
 var _buf_at := -10.0           # 收招硬直里按了攻（kit.now()）
 
 
@@ -170,18 +173,24 @@ func start(_from_s1 := true) -> bool:
 	_aim_t = null
 	_recoil = {}
 	_cam_back = 0
+	_cam_p = 0.0
+	_fire_rt = -10.0
 	_buf_at = -10.0
 	_form_drop(false)
 	_aim_tick(0.0)
 	var aw_on := bool(kit.aw())
-	# 2026-12-07：一按下就在身前凝出一截很淡的短矛（正对出手方向），之后随蓄力连续变长、变实
+	# 2026-12-07 第二版（用户：「凝聚武器的效果不明显，用消融的表现幻化出一个雷电长矛」）：一按下身前就是一整根长矛的位置，
+	# 从矛尾到矛尖沿噪声一块块烧出来（白热齿口边 + 火星），烧到矛尖整根亮一拍成形；之后随蓄力再拉长
 	_form_len = FORM_LEN0
 	_zap_t = 0.05
 	var n: Variant = IDS.soft("spear", "make", [kit.fx_root(), float(IDS.CHG_LEN[2]), aw_on])
 	if IDS.ok(n):
 		_form = weakref(n)
 		IDS.call_on(n, "resize", [FORM_LEN0, 0.0])
-		IDS.call_on(n, "appear", [FORM_FADE_IN])
+		if (n as Object).has_method("dissolve_in"):
+			IDS.call_on(n, "dissolve_in", [FORM_DISSOLVE])
+		else:
+			IDS.call_on(n, "appear", [0.3])
 		_form_place(0.0)
 	var c := _form_center()
 	kit.fx_send(IDS.FX_FORM, c, _aim_dir(), IDS.roll(IDS.FORM_CHG, 0, aw_on))
@@ -474,12 +483,18 @@ func _aim_tick(rdt: float) -> void:
 	var cam: Variant = player.cam
 	if cam != null and bool(cam.get("touch_mode")):
 		var sv: Vector2 = kit.stick()
+		# 2026-12-07 用户：「长按蓄力的时候希望可以通过攻击摇杆调整角度」—— 按住「攻」的手指拖出去就是瞄准摇杆（优先于左摇杆，左右 / 上抬的幅度更大）
+		var av: Vector2 = kit.atk_stick() if (kit as Object).has_method("atk_stick") else Vector2.ZERO
+		var drag := av.length() > 0.05
+		if drag:
+			sv = av
 		_pushed = sv.length() > AIM_PUSH
 		if sv.y >= PLANT_AT:
 			_plant = true
 			_plant_k = clampf((sv.y - PLANT_AT) / (1.0 - PLANT_AT), 0.0, 1.0)
-		want.x = deg_to_rad(IDS.AIM_YAW_DEG) * clampf(sv.x, -1.0, 1.0)
-		want.y = deg_to_rad(IDS.AIM_UP_DEG) * -sv.y if sv.y < 0.0 else -deg_to_rad(IDS.AIM_DOWN_DEG) * sv.y
+		want.x = deg_to_rad(IDS.AIM_DRAG_YAW_DEG if drag else IDS.AIM_YAW_DEG) * clampf(sv.x, -1.0, 1.0)
+		var up_deg: float = IDS.AIM_DRAG_UP_DEG if drag else IDS.AIM_UP_DEG
+		want.y = deg_to_rad(up_deg) * -sv.y if sv.y < 0.0 else -deg_to_rad(IDS.AIM_DOWN_DEG) * sv.y
 	_off = want if rdt <= 0.0 and want == Vector2.ZERO else _off.lerp(want, 1.0 - exp(-AIM_RATE * maxf(rdt, 0.001)))
 	var c: Vector3 = player.center()
 	if _plant:
@@ -617,6 +632,8 @@ func _fire() -> void:
 	kit.vfx("flare", [from, 0.9 + 0.3 * float(tier_n), aw_on, 0.12])
 	_release_post(from, tier_n, aw_on)
 	Sfx.play("thunder", -7.0, 1.55 - 0.15 * float(tier_n))
+	_fire_rt = Time.get_ticks_msec() * 0.001      # 12-08 镜头：先定在远处看矛飞出去，再猛地推回来（cam()）
+	_fire_p = _cam_p
 	var cam: Variant = player.cam
 	if cam != null:
 		cam.fov_punch(float(IDS.CHG_FOV_T[tier_n - 1]))
@@ -1231,10 +1248,25 @@ func _tear_patch(shot: Dictionary, end: Vector3) -> void:
 
 func cam() -> Dictionary:
 	if active():
-		return IDS.CAM_CHARGE
+		_cam_p = smoothstep(0.0, 1.0, clampf(_held / IDS.CAM_CHG_RAMP, 0.0, 1.0))
+		return _cam_far(_cam_p, IDS.CAM_CHG_RATE)
+	var since := Time.get_ticks_msec() * 0.001 - _fire_rt
+	if since < IDS.CAM_CHG_HOLD:
+		return _cam_far(_fire_p, 30.0)      # 出膛：定在远处看矛飞出去
+	if since < IDS.CAM_CHG_HOLD + IDS.CAM_CHG_SNAP:
+		return {"dist": lerpf(1.0, IDS.CAM_CHG_SNAP_DIST, _fire_p), "rate": IDS.CAM_CHG_SNAP_RATE}      # 猛地推回来，推过头一点
 	if _cam_back > 0:
 		return IDS.CAM_BACK
 	return {}
+
+
+## 蓄力机位（CAM_CHG_FAR 按 p 成推过去）：斜侧越肩 + 拉远
+func _cam_far(p: float, rate: float) -> Dictionary:
+	var out := {"rate": rate}
+	for k: String in IDS.CAM_CHG_FAR:
+		var v := float(IDS.CAM_CHG_FAR[k])
+		out[k] = lerpf(1.0, v, p) if k == "dist" else v * p
+	return out
 
 
 func btn_text(id: String) -> String:
@@ -1310,6 +1342,7 @@ func clear() -> void:
 	_plant = false
 	_recoil = {}
 	_cam_back = 0
+	_fire_rt = -10.0
 	_buf_at = -10.0
 
 
@@ -1383,7 +1416,10 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 					right = right.normalized() if right.length_squared() > 0.0001 else Vector3.RIGHT
 					n.global_basis = Basis.looking_at(d, Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT)      # 2026-12-07 正对出手方向
 					n.global_position = pos + d * (float(IDS.CHG_LEN[tier_n - 1]) * 0.5 - FORM_LEN0 * 0.5)
-					IDS.call_on(n, "appear", [0.15])
+					if tier_n == 1 and n.has_method("dissolve_in"):
+						IDS.call_on(n, "dissolve_in", [0.3])      # 远端：一档出来的那根也是消融幻化出来
+					else:
+						IDS.call_on(n, "appear", [0.15])
 				IDS.soft("vfx", "flare", [pos, 0.45 + 0.25 * float(tier_n), aw_on, 0.1])
 			_:
 				IDS.call_on(old, "pop", [])

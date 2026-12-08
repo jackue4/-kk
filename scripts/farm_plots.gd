@@ -15,7 +15,11 @@ extends Node3D
 const FarmData := preload("res://scripts/farm_data.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：灵田筑基一层开放（unlocks.gd）
-const UiStyle := preload("res://scripts/ui_style.gd")
+const UiStyle := preload("res://scripts/vivid/vk_style.gd")      # 2026-12-08 界面换「晴空漫画」风格：亮色换皮库（接口同 ui_style.gd）
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKFx := preload("res://scripts/vivid/vk_fx.gd")
+const VKButton := preload("res://scripts/vivid/vk_button.gd")
+const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
 const BlockWorld := preload("res://scripts/block_world.gd")
 const WORLD_SHADER := preload("res://shaders/block_world.gdshader")
 const Sfx := preload("res://scripts/sfx.gd")
@@ -833,6 +837,19 @@ func _mesh(a: Array, shadow: bool) -> MeshInstance3D:
 
 
 # ---------- 界面：灵种背包 ----------
+## 2026-12-08 全游戏界面换「晴空漫画」风格（_tasks/vivid/STYLE.md）：
+##   · 灵种袋是一块亮色面板（局外的调子）：白卡 + 左侧蓝粉双色条 + 右上切角 + 硬投影；顶上黑底斜角题签「灵种袋 //」+ 英文小字；
+##     页签是白底斜块（选中墨底）；灵种卡 = 淡彩品阶卡（品阶淡色 → 白的渐变、品阶色描边；选中 = 墨边 + 粉色错位投影 + 黄绿角标）；
+##     左边详情栏也是白卡（顶上一道品阶色）；主按钮粉色「选 择 →」，灵石用程序化图标 + 得意黑数字。
+##   · 压在 3D 场景上的两样（手里灵种小牌、收获小条）走局内暗色片（ink_style.gd），白字、+N 用黄绿大字。
+##   · 进场：第一次打开面板从右边滑进来（带回弹）、题签色块擦入、格子一格格弹出；换页签只重放格子；点一种只让选中那张弹一下
+##     （_build_bag 每点一下都整页重建，不能每次都重播一整套大进场）。补间一律 VKFx.tween（暂停时照走）。
+##   · 按钮文字照旧（「灵 草」「灵 果」「关 闭」「选 择」），自检 / 别处按字找的不受影响。
+
+const CARD_SZ := Vector2(172.0, 228.0)      # 灵种卡（含右下 6×7 的投影位）；手机上格子要够大，不小于 98
+
+var _bag_anim := ""             # 这次重建播哪种进场："open" 打开 / "tab" 换页签 / "pick" 点了一种（播完清空）
+
 
 func _ensure_ui() -> void:
 	if _ui != null:
@@ -841,8 +858,8 @@ func _ensure_ui() -> void:
 	_ui.layer = 40                  # 盖过触屏按钮（20）；洞府 / 选关界面在 60
 	add_child(_ui)
 	_th = Theme.new()
-	_th.default_font = font
-	_th.default_font_size = 20
+	_th.default_font = VK.body()    # 新风格正文 = 粗黑体（桌面微软雅黑粗体，网页 / 手机随包字体加粗）
+	_th.default_font_size = 21      # 手机上正文不小于 21 号
 
 
 func bag_open() -> bool:
@@ -867,7 +884,7 @@ func open_bag() -> void:
 		_pick = str(FarmData.PLANTS[0]["id"])
 	_tab = 0 if str(FarmData.plant(_pick)["out"]) == "herb" else 1
 	_shade = ColorRect.new()
-	_shade.color = Color(0.05, 0.04, 0.06, 0.28)
+	_shade.color = Color(0.08, 0.1, 0.18, 0.34)      # 偏蓝的淡压暗（别发灰），面板在场景上浮起来
 	_shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_shade.add_to_group("touch_ui")
@@ -875,6 +892,7 @@ func open_bag() -> void:
 		if (e is InputEventMouseButton and (e as InputEventMouseButton).pressed) or (e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed):
 			close_bag.call_deferred())
 	_ui.add_child(_shade)
+	VKFx.fade_in(_shade, 0.0, 0.18)
 	var t := _touch()
 	if t != null and not bool(t.get("blocked")):
 		t.set("blocked", true)          # 背包开着时触屏层不接管（摇杆、按钮都让给背包）
@@ -882,6 +900,7 @@ func open_bag() -> void:
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_mouse_was_captured = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_bag_anim = "open"
 	_build_bag()
 	Sfx.play("ui_click", -6.0)
 
@@ -919,10 +938,12 @@ func choose(id: String) -> String:
 func pick(id: String) -> void:
 	_pick = id
 	if bag_open():
+		_bag_anim = "pick"
 		_build_bag()
 
 
 func set_tab(t: int) -> void:
+	var changed := t != _tab
 	_tab = t
 	if (str(FarmData.plant(_pick).get("out", "")) == "herb") != (t == 0):
 		for p: Dictionary in FarmData.PLANTS:
@@ -930,67 +951,123 @@ func set_tab(t: int) -> void:
 				_pick = str(p["id"])
 				break
 	if bag_open():
+		_bag_anim = "tab" if changed else "pick"
 		_build_bag()
+
+
+## 面板的样式盒：白卡 + 右上切角 + 左侧蓝粉双色条 + 硬投影。
+## 注意别 duplicate() vk.gd 的 sbox：skew_box.gd 的字段不是 @export，复制出来全回默认（白底直角、没色条没投影）。
+## 要改边距就把 content_margin_* 直接写进 opt（排在 "margin" 后面，sbox 按插入顺序 set），同组参数照样走缓存
+static func _panel_box(cut: float, top_col := Color(0, 0, 0, 0)) -> StyleBox:
+	var opt := {"fill": VK.PAPER, "cut": cut, "shadow": Color(VK.INK, 0.2), "shadow_off": Vector2(7, 9), "margin": 20.0}
+	if top_col.a > 0.0:
+		opt["top"] = top_col
+		opt["top_w"] = 6.0
+	else:
+		opt["stripe"] = VK.BLUE
+		opt["stripe_w"] = 7.0
+		opt["stripe2"] = VK.PINK
+		opt["content_margin_left"] = 32.0      # 左边让出两道色条
+	return VK.sbox(opt)
+
+
+## 压在场景上的深色斜切小片（手里的灵种牌、收获小条）。不走 InkStyle.plaque：
+## 它内部 duplicate() 了 sbox，同上原因会变成白底，白字就看不见了
+static func _glass_box(hot := false) -> StyleBox:
+	return VK.sbox({"fill": Color(VK.GLASS, 0.96 if hot else 0.88), "skew": 0.12,
+			"line": VK.LIME if hot else Color(1, 1, 1, 0.18), "line_w": 2.5 if hot else 1.5,
+			"stripe": VK.BLUE, "stripe_w": 4.0, "margin": 8.0})
 
 
 func _build_bag() -> void:
 	for ch in _shade.get_children():
+		(ch as CanvasItem).visible = false      # 这一帧末才真删：先藏起来，免得新旧两份叠着闪一下
 		ch.queue_free()
+	var anim := _bag_anim
+	_bag_anim = ""
 	var mine := Profile.realm()
 	var sel := FarmData.plant(_pick)
-	# 右边：灵种背包
+	var locked := not sel.is_empty() and mine < int(sel["realm"])
+	# 右边：灵种袋
 	var bag := PanelContainer.new()
 	bag.theme = _th
-	bag.add_theme_stylebox_override("panel", UiStyle.scroll(10.0, false))
+	bag.add_theme_stylebox_override("panel", _panel_box(28.0))
 	bag.mouse_filter = Control.MOUSE_FILTER_STOP
 	bag.add_to_group("touch_ui")
 	bag.anchor_left = 1.0
 	bag.anchor_right = 1.0
 	bag.anchor_bottom = 1.0
-	bag.offset_left = -BAG_W - 24.0
-	bag.offset_right = -24.0
-	bag.offset_top = 56.0
-	bag.offset_bottom = -26.0
+	bag.offset_left = -BAG_W - 28.0
+	bag.offset_right = -28.0
+	bag.offset_top = 40.0
+	bag.offset_bottom = -34.0
 	_shade.add_child(bag)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 12)
 	bag.add_child(box)
+	# 第一行：黑底斜角题签 + 英文小字 …… 灵石 + 关闭
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
+	head.add_theme_constant_override("separation", 14)
 	box.add_child(head)
-	for ti in 2:
-		var tb := _button(["灵 草", "灵 果"][ti], 140.0, ti == _tab)
-		var tv := ti
-		tb.pressed.connect(func() -> void: set_tab(tv))
-		head.add_child(tb)
+	var tab_tag := _head_tab("灵种袋", "SEED BAG // %02d" % (_tab + 1))
+	head.add_child(tab_tag)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(gap)
-	head.add_child(_icon_rect(UiStyle.icon("lingshi"), 34.0))
-	head.add_child(_lbl(str(Profile.lingshi()), 24, UiStyle.TEXT_INK))
-	var close := _button("关 闭", 116.0, false)
+	head.add_child(_money(Profile.lingshi()))
+	var close := _button("关 闭", 150.0, "white")
+	close.set("icon_name", "close")
 	close.pressed.connect(close_bag)
 	head.add_child(close)
-	box.add_child(UiStyle.rule(BAG_W - 70.0, 9.0))
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 14)
-	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(grid)
+	# 第二行：页签（白底斜块，选中墨底）+ 这一页几种
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 14)
+	box.add_child(tabs)
+	var n_here := 0
 	for p: Dictionary in FarmData.PLANTS:
 		if (str(p["out"]) == "herb") == (_tab == 0):
-			grid.add_child(_card(p, str(p["id"]) == _pick, mine < int(p["realm"])))
+			n_here += 1
+	for ti in 2:
+		var tb := _button(["灵 草", "灵 果"][ti], 168.0, "white")
+		tb.set("selected", ti == _tab)
+		tb.set("icon_name", "seed" if ti == 0 else "pill")
+		var tv := ti
+		tb.pressed.connect(func() -> void:
+			Sfx.play("ui_click", -8.0)
+			set_tab(tv))
+		tabs.add_child(tb)
+	var gap2 := Control.new()
+	gap2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(gap2)
+	tabs.add_child(_lbl("%s %d 种" % [["灵草", "灵果"][_tab], n_here], 21, VK.SOFT))
+	# 格子
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(grid)
+	var cards: Array = []
+	var sel_card: Control = null
+	for p: Dictionary in FarmData.PLANTS:
+		if (str(p["out"]) == "herb") == (_tab == 0):
+			var on_it := str(p["id"]) == _pick
+			var c := _card(p, on_it, mine < int(p["realm"]))
+			grid.add_child(c)
+			cards.append(c)
+			if on_it:
+				sel_card = c
+	# 底部：提示 + 主按钮
 	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 12)
+	foot.add_theme_constant_override("separation", 14)
 	box.add_child(foot)
-	var hint := _lbl("选好以后到空灵田上按「播种」，按住不放一格格接着种；熟了按「收获」一下收一整块", 18, UiStyle.TEXT_SOFT)
+	var hint := _lbl("选好以后到空灵田上按「播种」，按住不放一格格接着种；熟了按「收获」一下收一整块", 21, VK.SOFT)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(hint)
-	var locked := not sel.is_empty() and mine < int(sel["realm"])
-	var go := _button(("需%s期" % str(Realm.LIST[int(sel["realm"])]["name"])) if locked else "选 择", 210.0, not locked)
-	go.custom_minimum_size.y = 66.0
+	var go := _button(("需%s期" % str(Realm.LIST[int(sel["realm"])]["name"])) if locked else "选 择", 236.0, "pink", 70.0)
+	go.set("arrow", not locked)
+	go.set("shine", not locked)
 	go.disabled = locked or sel.is_empty()
 	go.pressed.connect(func() -> void:
 		var err := choose(_pick)
@@ -998,70 +1075,106 @@ func _build_bag() -> void:
 			_say(err))
 	foot.add_child(go)
 	# 左边：点中那一种的详情
-	if sel.is_empty():
-		return
+	var det: Control = null
+	if not sel.is_empty():
+		det = _build_detail(sel, locked)
+	# 进场（见文件这一段开头的说明）
+	match anim:
+		"open":
+			_slide_later(bag, Vector2(90.0, 0.0), 0.0)
+			if det != null:
+				_slide_later(det, Vector2(70.0, 0.0), 0.07)
+			VKFx.wipe(tab_tag, VK.LIME, 0.14, 0.36)
+			VKFx.cascade(cards, 0.045, 0.16)
+		"tab":
+			VKFx.cascade(cards, 0.035, 0.0)
+			if det != null:
+				VKFx.fade_in(det, 0.0, 0.16)
+		"pick":
+			if sel_card != null:
+				VKFx.pop(sel_card, 1.1, 0.24)
+			if det != null:
+				_slide_later(det, Vector2(26.0, 0.0), 0.0)
+
+
+## 详情栏：白卡（顶上一道品阶色）——品阶签 + 名字、大图、数值行、用途
+func _build_detail(sel: Dictionary, locked: bool) -> Control:
+	var t := int(sel["tier"])
+	var qc := VK.q_col(t)
 	var det := PanelContainer.new()
 	det.theme = _th
-	det.add_theme_stylebox_override("panel", UiStyle.plaque(0.98, 1, 16.0))
+	det.add_theme_stylebox_override("panel", _panel_box(22.0, qc))
 	det.mouse_filter = Control.MOUSE_FILTER_STOP
 	det.add_to_group("touch_ui")
 	det.anchor_left = 1.0
 	det.anchor_right = 1.0
-	det.offset_left = -BAG_W - 24.0 - 18.0 - DET_W
-	det.offset_right = -BAG_W - 24.0 - 18.0
-	det.offset_top = 96.0
+	det.offset_left = -BAG_W - 28.0 - 22.0 - DET_W
+	det.offset_right = -BAG_W - 28.0 - 22.0
+	det.offset_top = 200.0      # 和右边卡格的顶边齐平；再高就压住左上角的玩家牌
 	_shade.add_child(det)
 	var dv := VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 8)
+	dv.add_theme_constant_override("separation", 10)
 	det.add_child(dv)
-	var t := int(sel["tier"])
 	var th := HBoxContainer.new()
-	th.add_theme_constant_override("separation", 10)
-	th.alignment = BoxContainer.ALIGNMENT_CENTER
+	th.add_theme_constant_override("separation", 12)
 	dv.add_child(th)
-	var tag := _lbl(str(Data.TIER_NAMES[t]), 18, UiStyle.PAPER)
-	var tagbox := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = UiStyle.on_paper(Data.TIER_COLORS[t]).darkened(0.15)
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = 8.0
-	sb.content_margin_right = 8.0
-	sb.content_margin_top = 2.0
-	sb.content_margin_bottom = 2.0
-	tagbox.add_theme_stylebox_override("panel", sb)
-	tagbox.add_child(tag)
-	tagbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	th.add_child(tagbox)
-	th.add_child(_lbl(str(sel["name"]), 30, UiStyle.TEXT_INK))
-	var pic := PanelContainer.new()
-	pic.add_theme_stylebox_override("panel", UiStyle.slot(false, false))
+	th.add_child(_tag_ctl(str(Data.TIER_NAMES[t]), qc if not locked else VK.MUTE))
+	var nm := VK.label(str(sel["name"]), 34, VK.INK, true)
+	nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	th.add_child(nm)
+	# 大图：品阶淡色 → 白的斜块 + 一角网点 + 三道斜杠，图标压在正中（没开放的：图标淡掉、压一把锁）
+	var pic := Control.new()
+	pic.custom_minimum_size = Vector2(DET_W - 40.0, 190.0)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex := FarmData.icon(sel)
+	pic.draw.connect(func() -> void:
+		var r := Rect2(Vector2.ZERO, pic.size)
+		var pts := VK.para(r, 0.12)
+		VK.fill_vgrad(pic, pts, VK.q_soft(t) if not locked else VK.BG_DEEP, VK.WHITE)
+		VK.halftone(pic, Rect2(r.size.x * 0.58, r.size.y * 0.5, r.size.x * 0.36, r.size.y * 0.46), 12.0, Color(qc, 0.22), true)
+		VK.slashes(pic, Vector2(r.size.x * 0.12 + 10.0, 12.0), 22.0, 3, [qc, VK.PINK, VK.LIME])
+		VK.outline(pic, pts, Color(qc, 0.6), 2.0)
+		if tex != null:
+			var s := r.size.y - 26.0
+			pic.draw_texture_rect(tex, Rect2(r.get_center() - Vector2(s, s) * 0.5, Vector2(s, s)), false, Color(1, 1, 1, 0.32 if locked else 1.0))
+		if locked:
+			VKIcons.draw(pic, "lock", Rect2(r.get_center() - Vector2(34, 34), Vector2(68, 68)), VK.INK, VK.PINK))
 	dv.add_child(pic)
-	var big := _icon_rect(FarmData.icon(sel), 200.0)
-	big.custom_minimum_size = Vector2(DET_W - 60.0, 200.0)
-	pic.add_child(big)
 	var n: Array = sel["n"]
 	var ns := ("%d" % int(n[0])) if int(n[0]) == int(n[1]) else ("%d~%d" % [int(n[0]), int(n[1])])
 	var val := int(Items_value(sel))
+	var rlm := str(Realm.LIST[int(sel["realm"])]["name"])
 	var rows := [["灵种", "%d 灵石 / 株" % int(sel["price"])], ["收获", "%s ×%s / 株" % [FarmData.out_name(sel), ns]],
 			["卖出", "每个 %d 灵石" % val], ["周期", FarmData.dur_text(float(sel["grow"]))],
-			["境界", ("%s期起可种" % str(Realm.LIST[int(sel["realm"])]["name"])) if not locked else ("要%s期才种得活" % str(Realm.LIST[int(sel["realm"])]["name"]))]]
+			["境界", ("%s期起可种" % rlm) if not locked else ("要%s期才种得活" % rlm)]]
 	for r: Array in rows:
-		var rh := HBoxContainer.new()
 		var rb := PanelContainer.new()
-		rb.add_theme_stylebox_override("panel", UiStyle.slot(true, false))
-		rb.add_child(rh)
+		rb.add_theme_stylebox_override("panel", VK.sbox({"fill": VK.BG, "skew": 0.1, "margin_h": 16.0, "margin_v": 5.0}))
 		dv.add_child(rb)
-		var kl := _lbl(str(r[0]), 19, UiStyle.TEXT_SOFT)
-		kl.custom_minimum_size.x = 70.0
+		var rh := HBoxContainer.new()
+		rb.add_child(rh)
+		var kl := _lbl(str(r[0]), 21, VK.SOFT)
+		kl.custom_minimum_size.x = 64.0
 		rh.add_child(kl)
-		var vl := _lbl(str(r[1]), 21, UiStyle.CINNABAR if (str(r[0]) == "境界" and locked) else UiStyle.TEXT_INK)
+		var bad := str(r[0]) == "境界" and locked
+		var vl := _lbl(str(r[1]), 22, VK.PINK if bad else VK.INK)
 		vl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		rh.add_child(vl)
-	var use := _lbl(FarmData.use_line(sel).split("；")[0], 18, UiStyle.TEXT_SOFT)
+	var use := _lbl(FarmData.use_line(sel).split("；")[0], 21, VK.SOFT)
 	use.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	use.custom_minimum_size.x = DET_W - 40.0
 	dv.add_child(use)
+	return det
+
+
+## 等一帧（锚定的面板这时才排好位置）再从 off 处滑回原位；这期间先藏着，别在终点闪一下
+func _slide_later(c: Control, off: Vector2, delay: float) -> void:
+	c.modulate.a = 0.0
+	await get_tree().process_frame
+	if not is_instance_valid(c) or not c.is_inside_tree():
+		return
+	VKFx.slide_in(c, off, delay, 0.36)
 
 
 static func Items_value(p: Dictionary) -> int:
@@ -1070,77 +1183,120 @@ static func Items_value(p: Dictionary) -> int:
 	return int(FarmData.fruit(str(p["out"]))["value"])
 
 
-## 背包里的一张灵种卡：品阶、价钱、图标、名字、成熟时间
+## 题签：黑底斜角「▌灵种袋 //」（蓝竖条 + 粉 / 黄绿两道斜块），后面一行英文小字（只当装饰）
+func _head_tab(text: String, code: String) -> Control:
+	var f := VK.title()
+	var tw := VK.text_w(f, text, 28)
+	var h := 50.0
+	var tab_w := tw + 46.0 + h * VK.SKEW + h * 0.62
+	var cw := VK.text_w(f, code, 15)
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(tab_w + 14.0 + cw, 60.0)
+	c.size = c.custom_minimum_size
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void:
+		var used := VK.head_tab(c, Vector2(0.0, 5.0), text, 28, h)
+		VK.text(c, f, code, used + 14.0, 30.0 + 8.0, 15, VK.MUTE))
+	return c
+
+
+## 灵石：程序化灵石图标 + 得意黑数字
+func _money(n: int) -> Control:
+	var f := VK.title()
+	var s := VK.fmt_int(n)
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(40.0 + VK.text_w(f, s, 30), 58.0)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void:
+		VKIcons.draw(c, "lingshi", Rect2(Vector2(0.0, 13.0), Vector2(32.0, 32.0)), VK.YELLOW.darkened(0.08), VK.ORANGE)
+		VK.text(c, f, s, 40.0, 29.0, 30, VK.INK))
+	return c
+
+
+## 一枚实心斜签（品阶）
+func _tag_ctl(text: String, col: Color) -> Control:
+	var fs := 18
+	var hh := 30.0
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(VK.text_w(VK.title(), text, fs) + hh * VK.SKEW * 2.0 + 14.0, hh)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void: VK.tag(c, Vector2.ZERO, text, col, VK.WHITE, fs, hh))
+	return c
+
+
+## 背包里的一张灵种卡（整张自己画，不挂子节点：一页最多五张，只在悬停 / 按下时重画）
 func _card(p: Dictionary, selected: bool, locked: bool) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(172, 214)
+	b.custom_minimum_size = CARD_SZ
+	b.size = CARD_SZ
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_to_group("touch_ui")
-	b.add_theme_stylebox_override("normal", UiStyle.slot(false, selected))
-	b.add_theme_stylebox_override("hover", UiStyle.slot(false, true))
-	b.add_theme_stylebox_override("pressed", UiStyle.slot(false, true))
+	for k: String in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
+		b.add_theme_stylebox_override(k, StyleBoxEmpty.new())
 	var pid := str(p["id"])
 	b.pressed.connect(func() -> void:
 		Sfx.play("ui_click", -8.0)
 		pick(pid))
-	var t := int(p["tier"])
-	var tag := _lbl(str(Data.TIER_NAMES[t]), 15, UiStyle.on_paper(Data.TIER_COLORS[t]).darkened(0.25))
-	tag.position = Vector2(10, 6)
-	b.add_child(tag)
-	var pr := HBoxContainer.new()
-	pr.add_theme_constant_override("separation", 2)
-	pr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pr.add_child(_icon_rect(UiStyle.icon("lingshi"), 20.0))
-	pr.add_child(_lbl(str(int(p["price"])), 16, UiStyle.TEXT_SOFT))
-	pr.position = Vector2(118, 4)
-	b.add_child(pr)
-	var ic := _icon_rect(FarmData.icon(p), 128.0)
-	ic.position = Vector2(22, 24)
-	ic.size = Vector2(128, 128)
-	if locked:
-		ic.modulate = Color(1, 1, 1, 0.32)
-	b.add_child(ic)
-	var nm := _lbl(str(p["name"]), 19, UiStyle.TEXT_SOFT if locked else UiStyle.TEXT_INK)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nm.position = Vector2(0, 150)
-	nm.size = Vector2(172, 26)
-	b.add_child(nm)
-	var pill := PanelContainer.new()
-	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ps := StyleBoxFlat.new()
-	ps.bg_color = Color(UiStyle.CINNABAR, 0.12) if locked else Color(UiStyle.LINE, 0.08)
-	ps.set_corner_radius_all(14)
-	ps.content_margin_left = 10.0
-	ps.content_margin_right = 10.0
-	pill.add_theme_stylebox_override("panel", ps)
-	pill.position = Vector2(18, 178)
-	pill.custom_minimum_size = Vector2(136, 28)
-	var ph := HBoxContainer.new()
-	ph.alignment = BoxContainer.ALIGNMENT_CENTER
-	ph.add_theme_constant_override("separation", 6)
-	ph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pill.add_child(ph)
-	if locked:
-		ph.add_child(_lbl("需%s期" % str(Realm.LIST[int(p["realm"])]["name"]), 16, UiStyle.CINNABAR))
-	else:
-		ph.add_child(_clock(18.0, UiStyle.TEXT_SOFT))
-		ph.add_child(_lbl(FarmData.dur_text(float(p["grow"])), 16, UiStyle.TEXT_INK))
-	b.add_child(pill)
+	for sg: Signal in [b.mouse_entered, b.mouse_exited, b.button_down, b.button_up]:
+		sg.connect(b.queue_redraw)
+	var tex := FarmData.icon(p)
+	b.draw.connect(_draw_card.bind(b, p, tex, selected, locked))
 	return b
 
 
-func _clock(sz: float, col: Color) -> Control:
-	var c := Control.new()
-	c.custom_minimum_size = Vector2(sz, sz)
-	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	c.draw.connect(func() -> void:
-		var r := sz * 0.5 - 1.5
-		var o := Vector2(sz * 0.5, sz * 0.5)
-		c.draw_arc(o, r, 0.0, TAU, 24, col, 1.8, true)
-		c.draw_line(o, o + Vector2(0.0, -r * 0.62), col, 1.8, true)
-		c.draw_line(o, o + Vector2(r * 0.5, 0.0), col, 1.8, true))
-	return c
+func _draw_card(b: Button, p: Dictionary, tex: Texture2D, selected: bool, locked: bool) -> void:
+	var t := int(p["tier"])
+	var qc := VK.q_col(t)
+	var f := VK.title()
+	var hot := b.is_hovered() and not selected
+	var down := b.is_pressed()
+	var r := Rect2(Vector2.ZERO, b.size - Vector2(6.0, 7.0))
+	if down:
+		r.position += Vector2(2.0, 3.0)     # 按下：整张往投影那边沉一点
+	var shape := VK.cut(r, 0.0, 20.0, 0.0, 0.0)
+	# 投影：选中 = 粉色实色错位（漫画贴纸那种），别的 = 淡墨硬影；都不糊
+	if selected:
+		VK.fill(b, VK.shift(shape, Vector2(6.0, 7.0)), VK.PINK)
+	elif not down:
+		VK.fill(b, VK.shift(shape, Vector2(4.0, 5.0)), Color(VK.INK, 0.12))
+	VK.fill_vgrad(b, shape, VK.q_soft(t) if not locked else VK.BG_DEEP, VK.WHITE)
+	var lc := VK.INK if selected else (VK.BLUE if hot else Color(qc, 0.35 if locked else 0.8))
+	VK.outline(b, shape, lc, 3.0 if selected else 2.0)
+	# 左上品阶签、右上价钱（灵石图标 + 得意黑数字）
+	VK.tag(b, r.position + Vector2(8.0, 8.0), str(Data.TIER_NAMES[t]), qc if not locked else VK.MUTE, VK.WHITE, 17)      # 手机上字别太小：签 17、价钱 22、胶囊 20（格子只有 172 宽，再大就挤）
+	var pr := str(int(p["price"]))
+	var pw := VK.text_w(f, pr, 22)
+	VK.text(b, f, pr, r.end.x - 10.0, r.position.y + 50.0, 22, VK.INK, 2)
+	VKIcons.draw(b, "lingshi", Rect2(Vector2(r.end.x - 10.0 - pw - 25.0, r.position.y + 40.0), Vector2(21.0, 21.0)), VK.YELLOW.darkened(0.08), VK.ORANGE)
+	# 图标（没开放的：淡掉 + 一把锁）
+	var ic := Rect2(Vector2(r.position.x + (r.size.x - 96.0) * 0.5, r.position.y + 62.0), Vector2(96.0, 96.0))
+	if tex != null:
+		b.draw_texture_rect(tex, ic, false, Color(1, 1, 1, 0.3 if locked else 1.0))
+	if locked:
+		VKIcons.draw(b, "lock", Rect2(ic.get_center() - Vector2(24.0, 24.0), Vector2(48.0, 48.0)), VK.INK, VK.PINK)
+	# 名字
+	var nm := str(p["name"])
+	var body := VK.body()
+	VK.text(b, body, nm, r.position.x + r.size.x * 0.5, r.position.y + 171.0, VK.fit_fs(body, nm, 21, r.size.x - 14.0, 18), VK.SOFT if locked else VK.INK, 1)
+	# 底下一枚斜胶囊：成熟要多久（没开放的：粉底「需X期」）
+	var pt := ("需%s期" % str(Realm.LIST[int(p["realm"])]["name"])) if locked else FarmData.dur_text(float(p["grow"]))
+	var pfs := 20
+	var ptw := VK.text_w(body, pt, pfs) + (0.0 if locked else 26.0)
+	var pill := Rect2(Vector2(r.position.x + (r.size.x - ptw - 30.0) * 0.5, r.position.y + 187.0), Vector2(ptw + 30.0, 29.0))
+	VK.fill(b, VK.para(pill), VK.PINK_L if locked else VK.BLUE_L)
+	var tx := pill.position.x + 15.0 + pill.size.y * VK.SKEW * 0.5
+	if not locked:
+		VKIcons.draw(b, "clock", Rect2(Vector2(tx, pill.position.y + 4.5), Vector2(20.0, 20.0)), VK.BLUE, VK.WHITE)
+		tx += 26.0
+	VK.text(b, body, pt, tx, pill.get_center().y, pfs, VK.PINK_D if locked else VK.INK)
+	# 选中：右下一枚黄绿小三角（和主按钮同一个记号）
+	if selected:
+		var br := r.end
+		VK.fill(b, PackedVector2Array([br, br - Vector2(30.0, 0.0), br - Vector2(0.0, 30.0)]), VK.LIME)
+		VK.outline(b, PackedVector2Array([br, br - Vector2(30.0, 0.0), br - Vector2(0.0, 30.0)]), VK.INK, 2.0)
 
 
 func _icon_rect(tex: Texture2D, sz: float) -> TextureRect:
@@ -1164,24 +1320,18 @@ func _lbl(text: String, size: int, col: Color) -> Label:
 	return l
 
 
-func _button(text: String, w: float, primary: bool) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(w, 58)
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 23)
+## 斜切的立体按钮（vk_button.gd）：kind = pink 主操作 / white 普通（selected = 墨底）/ ink。字照旧写在 .text 里
+func _button(text: String, w: float, kind: String, h := 62.0) -> Button:
+	var b := VKButton.make(text, w, h, kind, 25)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.add_to_group("touch_ui")
-	if primary:
-		UiStyle.style_primary(b)
-	else:
-		UiStyle.style_button(b, true)
 	return b
 
 
 # ---------- 界面：手里的灵种、收获小条 ----------
 
-## 手里拿着的灵种：触屏放在「攻」左边（农场里「御」收起来了，那块空着），桌面放在底部按钮上面；点它也能打开背包
+## 手里拿着的灵种：触屏放在「攻」左边（农场里「御」收起来了，那块空着），桌面放在底部按钮上面；点它也能打开背包。
+## 压在 3D 场景上 → 局内暗色斜切片（ink_style.gd 的 plaque：深色片 + 左边一道蓝条），白字；悬停 / 按下描边变黄绿
 func _tick_chip() -> void:
 	var p := FarmData.plant(seed_id())
 	var show := on and not blocked and not bag_open() and not p.is_empty()
@@ -1199,35 +1349,38 @@ func _tick_chip() -> void:
 		_chip.focus_mode = Control.FOCUS_NONE
 		_chip.add_to_group("touch_ui")
 		for k: String in ["normal", "hover", "pressed"]:
-			_chip.add_theme_stylebox_override(k, UiStyle.plaque(0.94 if k == "normal" else 1.0, 1, 8.0))
+			_chip.add_theme_stylebox_override(k, _glass_box(k != "normal"))     # 悬停 / 按下：描边换黄绿
 		_chip.pressed.connect(open_bag)
 		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 8)
+		h.add_theme_constant_override("separation", 10)
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		h.position = Vector2(10, 6)
+		h.position = Vector2(16, 6)
 		_chip.add_child(h)
-		h.add_child(_icon_rect(FarmData.icon(p), 52.0))
+		h.add_child(_icon_rect(FarmData.icon(p), 58.0))
 		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 0)
+		v.add_theme_constant_override("separation", -2)
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.add_child(v)
-		v.add_child(_lbl("灵种 · %s" % p["name"], 19, UiStyle.TEXT_INK))
-		v.add_child(_lbl("%d 灵石 / 株 · %s" % [int(p["price"]), FarmData.dur_text(float(p["grow"]))], 15, UiStyle.TEXT_SOFT))
+		v.add_child(_lbl("灵种 · %s" % p["name"], 22, VK.WHITE))
+		v.add_child(_lbl("%d 灵石 / 株 · %s" % [int(p["price"]), FarmData.dur_text(float(p["grow"]))], 21, Color(0.78, 0.83, 0.94)))
 		_ui.add_child(_chip)
-		_chip.custom_minimum_size = Vector2(250, 66)
+		_chip.custom_minimum_size = Vector2(260, 72)
 		_chip.set_meta("row", h)
+		VKFx.pop(_chip, 1.12, 0.26)
 	_chip.visible = true
 	var vs := get_viewport().get_visible_rect().size
 	var row := _chip.get_meta("row") as Control
-	var sz := Vector2(maxf(row.size.x + 22.0, 250.0), 66.0)
+	var sz := Vector2(maxf(row.size.x + 34.0, 260.0), maxf(row.size.y + 12.0, 72.0))
 	_chip.size = sz
+	row.position.y = (sz.y - row.size.y) * 0.5      # 两行字高随字体变（网页随包字体略高），竖直居中
 	if _touch() != null:
 		_chip.position = Vector2(vs.x - 272.0 - sz.x, vs.y - 92.0 - sz.y)
 	else:
 		_chip.position = Vector2((vs.x - sz.x) * 0.5, vs.y - 192.0 - sz.y)
 
 
-## 收获以后头顶飘一张小条：每样东西一行「图标 +N 名字」，底下一行仓库还剩多少
+## 收获以后头顶飘一张小条：每样东西一行「图标 +N 名字」，底下一行仓库还剩多少。
+## 压在 3D 场景上：题字白字墨边（得意黑），每样一块深色斜切片，+N 用黄绿得意黑大字
 func _show_gain(got: Dictionary, left: int) -> void:
 	_ensure_ui()
 	var root := Control.new()
@@ -1239,15 +1392,13 @@ func _show_gain(got: Dictionary, left: int) -> void:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(box)
-	var head := _lbl("灵田收获", 24, UiStyle.TEXT)
-	head.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.05, 0.9))
-	head.add_theme_constant_override("outline_size", 8)
+	var head := VK.outlined(VK.label("灵田收获", 30, VK.WHITE, true), 8, VK.INK)
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(head)
 	for nm: String in got.keys():
 		var pill := PanelContainer.new()
 		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pill.add_theme_stylebox_override("panel", UiStyle.plaque(0.96, 1, 8.0))
+		pill.add_theme_stylebox_override("panel", _glass_box())
 		pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(pill)
 		var h := HBoxContainer.new()
@@ -1256,11 +1407,11 @@ func _show_gain(got: Dictionary, left: int) -> void:
 		pill.add_child(h)
 		var pp := FarmData.plant_of_out(nm)
 		h.add_child(_icon_rect(FarmData.icon(pp) if not pp.is_empty() else UiStyle.icon("herb"), 54.0))
-		h.add_child(_lbl("+%d" % int(got[nm]), 36, UiStyle.CINNABAR))
-		h.add_child(_lbl(nm, 20, UiStyle.TEXT_INK))
-	var foot := _lbl(("仓库满了，还有 %d 株留在地里" % left) if left > 0 else ("已入仓库 · 占 %d/%d 格" % [Profile.stash_slots(), Profile.STASH_CAP]), 18, UiStyle.TEXT)
-	foot.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.05, 0.9))
-	foot.add_theme_constant_override("outline_size", 6)
+		var num := VK.outlined(VK.label("+%d" % int(got[nm]), 40, VK.LIME, true), 6, VK.INK)
+		num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(num)
+		h.add_child(_lbl(nm, 22, VK.WHITE))
+	var foot := VK.outlined(_lbl(("仓库满了，还有 %d 株留在地里" % left) if left > 0 else ("已入仓库 · 占 %d/%d 格" % [Profile.stash_slots(), Profile.STASH_CAP]), 21, VK.WHITE), 6, VK.INK)
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(foot)
 	var vs := get_viewport().get_visible_rect().size

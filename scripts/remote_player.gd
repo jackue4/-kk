@@ -118,11 +118,11 @@ func _ready() -> void:
 	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_bar)
 	_tag = Label3D.new()
-	_tag.font = Vfx.font
+	_tag.font = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")      # 2026-12-08 晴空漫画风：得意黑 + 粗墨边
 	_tag.font_size = 40
 	_tag.pixel_size = 0.006
-	_tag.outline_size = 10
-	_tag.outline_modulate = Color(0.08, 0.08, 0.1, 0.9)
+	_tag.outline_size = 13
+	_tag.outline_modulate = Color("161a26")
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.no_depth_test = true
 	_tag.position.y = 2.6
@@ -359,6 +359,7 @@ func _refresh() -> void:
 	_tag.text = "%s%s · %s" % ["【队友】" if mate else "", who, realm_tag(realm_idx, lv)]
 	_tag.modulate = UiStyle.JADE.lightened(0.2) if mate else Color(1.0, 0.45, 0.4)
 	(_bar.material_override as StandardMaterial3D).albedo_color = UiStyle.JADE if mate else Color(0.95, 0.3, 0.25)
+	_bar.layers = 1 if mate else 0      # 2026-12-08 敌对玩家的血改挂目标牌（scripts/vivid/target_tag.gd），头顶红条不画；队友的照旧
 
 
 func push_state(pos: Vector3, yaw: float, state: int, realm: int, hp_v: float, pose: String, pose_n: int, level: int, vel: Vector3,

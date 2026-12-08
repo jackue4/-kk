@@ -9,6 +9,7 @@ extends Node
 const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")
+const CineTitle := preload("res://scripts/vivid/cine_title.gd")      # 2026-12-08 晴空漫画：题字换成漫画字牌
 const SHADER := preload("res://shaders/manga_frame.gdshader")
 
 const BAR := 0.085
@@ -33,7 +34,7 @@ var _right := Vector3.RIGHT
 var _layer: CanvasLayer
 var _rect: ColorRect
 var _mat: ShaderMaterial
-var _lab: Label
+var _ttl: Control             # 题字（scripts/vivid/cine_title.gd）
 var _bar := 0.0
 var _n := 0
 
@@ -53,12 +54,8 @@ func _ready() -> void:
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rect.material = _mat
 	_layer.add_child(_rect)
-	_lab = Label.new()
-	_lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_lab.visible = false
-	_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lab.add_theme_font_override("font", UiStyle.brush())
-	_layer.add_child(_lab)
+	_ttl = CineTitle.new()
+	_layer.add_child(_ttl)
 	played += 1
 	_apply()
 
@@ -232,32 +229,19 @@ func _apply() -> void:
 	_title_show(show_title, vs, inv > 0.5, k)
 
 
-## 题字：竖着写（同觉醒演出），触屏时挪到左侧
+## 题字（2026-12-08 晴空漫画：竖排漫画字牌 scripts/vivid/cine_title.gd，同觉醒演出）：冲击帧里黑白，颜色回来后黑签白字 + 本色点缀；触屏时挪到左侧
 func _title_show(on: bool, vs: Vector2, inverted: bool, k: float) -> void:
 	if not on or title == "":
-		_lab.visible = false
+		if bool(_ttl.call("shown")):
+			_ttl.call("hide_now")
 		return
-	var n := title.length()
-	var fs := int(vs.y * minf(0.2, 0.74 / float(n)))
-	if not _lab.visible:
-		_lab.text = "\n".join(title.split(""))
-		_lab.add_theme_font_size_override("font_size", fs)
-		_lab.add_theme_constant_override("line_spacing", -int(float(fs) * 0.16))
-		_lab.add_theme_constant_override("outline_size", maxi(int(float(fs) * 0.16), 6))
-		_lab.size = Vector2(float(fs) * 1.6, vs.y)
-		_lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_lab.visible = true
-	var scene := get_tree().current_scene
-	var touch_on := scene != null and scene.get("touch") != null
-	_lab.position = Vector2(vs.x * (0.21 if touch_on else 0.76) - float(fs) * 0.8, 0.0)
-	var ink := Color(0.04, 0.04, 0.05)
+	if not bool(_ttl.call("shown")):
+		var scene := get_tree().current_scene
+		var touch_on := scene != null and scene.get("touch") != null
+		_ttl.call("play", title, {"sub": "终结", "en": "FINISH //", "col": col, "cx": vs.x * (0.21 if touch_on else 0.78),
+				"manga": k >= 0.5, "inverted": inverted, "speed": 2.0})
+	_ttl.call("set_mode", k >= 0.5, inverted)
 	var a := 1.0
 	if _phase == 4:
 		a = clampf(1.0 - (_pt - 0.15) / 0.2, 0.0, 1.0)
-	var fg := Color.WHITE if inverted else ink
-	var bg := ink if inverted else Color.WHITE
-	if k < 0.5:
-		fg = Color.WHITE.lerp(col, 0.6)
-		bg = ink
-	_lab.add_theme_color_override("font_color", Color(fg, a))
-	_lab.add_theme_color_override("font_outline_color", Color(bg, a))
+	_ttl.set("alpha", a)

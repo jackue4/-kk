@@ -74,6 +74,12 @@ func is_chest() -> bool:
 	return not items.is_empty()
 
 
+## §二十五（2026-12-08）：旁边又掉了同种的、并进这一堆（raid_manager._inh_merge）——图标公告板再小弹一下，告诉玩家「这堆变多了」
+func bump() -> void:
+	if _inh != "" and not _air and fly_to == null:
+		_pop_t = minf(_pop_t, 0.16)
+
+
 func tier() -> int:
 	if is_chest():
 		var best := 0

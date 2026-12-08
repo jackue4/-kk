@@ -323,10 +323,11 @@ func _seed() -> void:
 	Store.clear_new("tayun_bu")
 	Store.add_mats({"shougu": 64, "lingjing": 12, "guhun": 2})
 	# §十八 五阶碎片：神阶够合成一份（养成页合成化龙）、玄阶够一份、天阶不够（12 个）；凡 / 灵也摆几个（顶栏五个数都不是 0）
-	Store.add_shards(0, 37)
-	Store.add_shards(1, 9)
+	# §二十五 碎片量级 ×SHARD_K：摆的数也照新量级（顶栏五个数是三位数，量一量手机上挤不挤）
+	Store.add_shards(0, 37 * Defs.SHARD_K)
+	Store.add_shards(1, 9 * Defs.SHARD_K)
 	Store.add_shards(2, int(Defs.SYNTH_COST[2]))
-	Store.add_shards(3, 12)
+	Store.add_shards(3, 12 * Defs.SHARD_K)
 	Store.add_shards(4, int(Defs.SYNTH_COST[4]))
 	say("种子：拥有 %d 枚，化龙 Lv%d 觉醒 %d/4，本命 %s，碎片 %s" % [Store.collect_count(), Store.lv("hualong"), Store.aw("hualong"), Store.equipped(), str(Store.shard_arr())])
 

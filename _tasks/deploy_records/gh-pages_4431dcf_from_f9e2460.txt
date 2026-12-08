@@ -1,0 +1,4 @@
+2026-12-08 11:2x gh-pages f9e2460 -> 4431dcf（叠包：底 f9e2460，只换 scripts/tutor/tutor_level.gdc）
+用户原话：「测试场景的光照有问题，你直接复用之前的测试关卡即可，只是场景要空白的，不要东西即可」
+- 教学场环境 / 太阳 / 网格地面改用 test_hall.gd 的 make_env / make_sun / _grid_mat（主城里试剑台那套），场里只留出生圆台和木桩
+- pck 56,865,564 -> 56,862,812；自检桌面 Forward+ / 触屏兼容渲染器各 22 项全过；本地无界面 Edge 基础章 14 项全过、0 SCRIPT ERROR。源码没提交

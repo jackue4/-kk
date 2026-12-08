@@ -11,6 +11,7 @@ extends Node
 const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")
+const CineTitle := preload("res://scripts/vivid/cine_title.gd")      # 2026-12-08 晴空漫画：题字换成漫画字牌
 const SHADER := preload("res://shaders/manga_frame.gdshader")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
 
@@ -52,7 +53,7 @@ var _rel_look := Vector3.ZERO
 var _layer: CanvasLayer
 var _rect: ColorRect
 var _mat: ShaderMaterial
-var _lab: Label
+var _ttl: Control             # 题字（scripts/vivid/cine_title.gd）
 var _bar := 0.0
 var _n := 0
 var _focus := Vector2(0.5, 0.5)
@@ -74,12 +75,8 @@ func _ready() -> void:
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rect.material = _mat
 	_layer.add_child(_rect)
-	_lab = Label.new()
-	_lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_lab.visible = false
-	_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lab.add_theme_font_override("font", UiStyle.brush())
-	_layer.add_child(_lab)
+	_ttl = CineTitle.new()
+	_layer.add_child(_ttl)
 	played += 1
 	dbg.clear()
 	_ui_hide()
@@ -435,31 +432,17 @@ func _apply() -> void:
 	_title_show(show_title, vs, inv > 0.5, k)
 
 
-## 题字：竖着写（同觉醒演出 / 一线天），触屏时挪到左侧
+## 题字（2026-12-08 晴空漫画：竖排漫画字牌 scripts/vivid/cine_title.gd，同觉醒演出 / 一线天）：冲击帧里黑白，颜色回来后黑签白字 + 龙色点缀。
+## 触屏的按钮 / 摇杆演出期间都藏了（_ui_hide），题字和桌面一样放右侧
 func _title_show(on: bool, vs: Vector2, inverted: bool, k: float) -> void:
 	if not on or title == "":
-		_lab.visible = false
+		if bool(_ttl.call("shown")):
+			_ttl.call("hide_now")
 		return
-	var n := title.length()
-	var fs := int(vs.y * minf(0.2, 0.74 / float(n)))
-	if not _lab.visible:
-		_lab.text = "\n".join(title.split(""))
-		_lab.add_theme_font_size_override("font_size", fs)
-		_lab.add_theme_constant_override("line_spacing", -int(float(fs) * 0.16))
-		_lab.add_theme_constant_override("outline_size", maxi(int(float(fs) * 0.16), 6))
-		_lab.size = Vector2(float(fs) * 1.6, vs.y)
-		_lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_lab.visible = true
-	# 触屏的按钮 / 摇杆演出期间都藏了（_ui_hide），题字和桌面一样放右侧
-	_lab.position = Vector2(vs.x * 0.78 - float(fs) * 0.8, 0.0)
-	var ink := Color(0.04, 0.04, 0.05)
+	if not bool(_ttl.call("shown")):
+		_ttl.call("play", title, {"sub": "终结", "en": "FINISH //", "col": col, "cx": vs.x * 0.78, "manga": k >= 0.5, "inverted": inverted, "speed": 1.6})
+	_ttl.call("set_mode", k >= 0.5, inverted)
 	var a := 1.0
 	if _phase == 5:
 		a = clampf(1.0 - _pt / 0.25, 0.0, 1.0)
-	var fg := Color.WHITE if inverted else ink
-	var bg := ink if inverted else Color.WHITE
-	if k < 0.5:
-		fg = Color.WHITE.lerp(col, 0.6)
-		bg = ink
-	_lab.add_theme_color_override("font_color", Color(fg, a))
-	_lab.add_theme_color_override("font_outline_color", Color(bg, a))
+	_ttl.set("alpha", a)

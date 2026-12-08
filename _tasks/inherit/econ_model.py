@@ -4,6 +4,7 @@
 #   - 2026-11-30 §十八：碎片回到五阶（凡 / 灵 / 玄 / 天 / 神 碎片各自记账）。掉一次 = 来源基数个碎片，**每个碎片各掷一次品阶**（按地区的传承自己的表 SHARD_TIER，
 #     不借法宝的 roll_tier），高阶哪儿都稀有、越往后略多；合成一份指定的传承花**它那一阶**的碎片（SYNTH）；分解得本阶碎片 ≈ 合成价一成（DECOMP）；五合一份数不变
 #   - §十四 的统一碎片 + 成色倍数 GRADE_N 作废（那一版的数记在 DESIGN 第十六节末的「落地」里）
+#   - 2026-12-08 §二十五：碎片掉得约 10 倍多（普通怪 6% ×1~2、精英必掉 2~3、Boss 30 / 40、AI 修士必掉 4~6），合成 / 分解价 ×10，攒一份指定传承的时间基本不变
 #   - 抽卡：品阶概率 / 天阶以上保底 / 神阶软硬保底 / 首抽天阶以上 / 十连玄阶以上 / 古魂加持（不出凡阶）都照 inherit_store._dist 的规则模拟
 # 这里的常量要和 scripts/inherit/inherit_defs.gd 一致（sim.gd 会从 Defs 读同一套数再核一遍「综合概率」和这里的对得上）。
 # 跑法：python -I _tasks/inherit/econ_model.py
@@ -41,8 +42,10 @@ MATS = {
 }
 
 # ---------- 碎片（五阶，各自记账）----------
-# 来源 → [概率, 基数]；掉一次 = 基数个碎片，每个各掷一次品阶（SHARD_TIER[地区]）
-SHARD = {"mob": [0.008, 1], "elite": [0.25, 1], "boss_wander": [1.0, 3], "boss_lair": [1.0, 4], "rival": [0.5, 1], "site": [0.0, 0], "chest": [0.0, 0]}
+# 来源 → [概率, 最少, 最多]；掉一次 = 最少~最多个碎片（均匀），每个各掷一次品阶（SHARD_TIER[地区]）
+# §十八 时是 mob [0.008, 1] / elite [0.25, 1] / boss_wander 3 / boss_lair 4 / rival [0.5, 1]（每小时 24.45 个）
+SHARD = {"mob": [0.06, 1, 2], "elite": [1.0, 2, 3], "boss_wander": [1.0, 30, 30], "boss_lair": [1.0, 40, 40], "rival": [1.0, 4, 6], "site": [0.0, 0, 0], "chest": [0.0, 0, 0]}
+SHARD_OLD_PER_H = 24.45                     # §十八 的每小时碎片数（对照用）
 # 各地区碎片品阶的权重（%，凡 灵 玄 天 神）：高阶哪儿都稀有，越往后略多（神阶草原 0.8% → 坠魔谷 3.5%）
 SHARD_TIER = [
     [69.5, 22.0, 6.5, 1.2, 0.8],    # 0 木兰草原
@@ -53,12 +56,13 @@ SHARD_TIER = [
 ]
 REGION_NAMES = ["木兰草原", "黄枫谷", "血色禁地", "云梦山", "坠魔谷"]
 TIER_NAMES = ["凡", "灵", "玄", "天", "神"]
-SYNTH = [20, 25, 30, 40, 50]                # 碎片合成指定的一份：花它那一阶的碎片
-DECOMP = [2, 2, 3, 4, 5]                    # 分解一份 = 本阶碎片，约合成价一成（灵阶 8%）
+SHARD_K = 10                                # §二十五 量级倍数（合成 / 分解价 / 老档余额）
+SYNTH = [200, 250, 300, 400, 500]          # 碎片合成指定的一份：花它那一阶的碎片（§十八 的 20/25/30/40/50 ×10；帝阶 800 不进这个模型）
+DECOMP = [20, 20, 30, 40, 50]              # 分解一份 = 本阶碎片，约合成价一成（灵阶 8%）
 FUSE = [5, 6, 8, 20]                        # N 份同阶 → 随机一份高一阶（凡→灵 5、灵→玄 6、玄→天 8、天→神 20）
 # 老存档折算：v3 的统一碎片按价值全折成凡阶碎片（统一价凡阶 30 → 新凡阶 20），不凭空变出高阶；
 # v2 的分阶碎片留着、按本阶价值折（老价 20 / 30 / 50 / 80 / 100 → 新价）
-UNI_TO_FAN = SYNTH[0] / 30.0
+UNI_TO_FAN = SYNTH[0] / 30.0               # 含 ×SHARD_K（老价 → 新价）
 V2_RATE = [SYNTH[t] / [20, 30, 50, 80, 100][t] for t in range(5)]
 
 TARGETS = {"top_all": (20, None), "tian": (5, 6), "xuan": (1.2, 1.8), "top_shard_last": (50, 60), "top_shard_first": (100, None)}
@@ -132,7 +136,7 @@ def hourly_mats():
 
 def base_shards():
     """每小时掉的碎片个数（不分阶）"""
-    return sum(n * SHARD[src][0] * SHARD[src][1] for src, n in PROFILE.items())
+    return sum(n * SHARD[src][0] * (SHARD[src][1] + SHARD[src][2]) / 2.0 for src, n in PROFILE.items())
 
 
 def hourly_shards(ri):
@@ -150,7 +154,8 @@ def main():
     print("== 常量")
     print(f"  ODDS {ODDS}  天阶以上保底 {PITY_HI}  神阶软保底 {SOFT_TOP} 起每抽 +{SOFT_STEP}%  硬保底 {PITY_TOP}")
     print(f"  一抽 = 兽骨 {DRAW_COST['shougu']} + 灵晶 {DRAW_COST['lingjing']}；合成（本阶碎片）{SYNTH}；分解（本阶碎片）{DECOMP}；五合一份数 {FUSE}")
-    print(f"  碎片基数 {SHARD}（每小时共 {base_shards():.2f} 个，每个各掷品阶）")
+    print(f"  碎片 [概率, 最少, 最多] {SHARD}（每小时共 {base_shards():.2f} 个 = §十八 的 ×{base_shards()/SHARD_OLD_PER_H:.2f}，每个各掷品阶）")
+    print("  每小时各来源碎片：" + "、".join(f"{src} {n * SHARD[src][0] * (SHARD[src][1] + SHARD[src][2]) / 2.0:.1f}" for src, n in PROFILE.items() if SHARD[src][0] > 0))
     print("== 抽卡")
     print(f"  每小时材料：兽骨 {m['shougu']:.1f} 灵晶 {m['lingjing']:.1f} 古魂 {m['guhun']:.2f} → {D:.2f} 抽/时（兽骨够 {m['shougu']/DRAW_COST['shougu']:.2f}、灵晶够 {m['lingjing']/DRAW_COST['lingjing']:.2f}），古魂加持约 {g*100:.0f}% 的抽")
     print("  综合概率（单抽不加持，精确，= 概率公示的「长期」）：" + " / ".join(f"{x:.2f}" for x in ex) + f"%，平均 {cyc:.1f} 抽一个神阶")
@@ -190,6 +195,8 @@ def main():
         ("指定神阶终局 50~60 h", 50.0 <= last[5] <= 60.0, f"{last[5]:.1f}"),
         ("指定神阶草原 ≥ 100 h", first[5] >= 100.0, f"{first[5]:.1f}"),
         ("觉醒满本命神阶 ≥ 100 h（终局）", last[6] >= 100.0, f"{last[6]:.1f}"),
+        ("碎片每小时约 ×10（9~11.5 倍）、合成价正好 ×10：攒一份的时间基本不变", 9.0 <= base_shards() / SHARD_OLD_PER_H <= 11.5 and SYNTH == [x * SHARD_K for x in [20, 25, 30, 40, 50]], f"{base_shards():.1f}/时 ×{base_shards()/SHARD_OLD_PER_H:.2f}"),
+        ("普通怪一只的碎片概率 ≥ 5%（十几只就见一堆）", SHARD["mob"][0] >= 0.05, f"{SHARD['mob'][0]*100:.0f}%"),
         ("分解 ≤ 合成价一成多一点（≤ 12%）", all(DECOMP[t] / SYNTH[t] <= 0.12 for t in range(5)), "/".join(str(x) for x in DECOMP)),
         ("高阶碎片越往后越多、凡阶越往后越少", all(SHARD_TIER[r + 1][t] >= SHARD_TIER[r][t] for r in range(4) for t in (2, 3, 4)) and all(SHARD_TIER[r + 1][0] <= SHARD_TIER[r][0] for r in range(4)), ""),
     ]

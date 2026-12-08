@@ -600,6 +600,20 @@
         "C:/Users/chenyahan/xian_web_killxp"
       ],
       "port": 8791
+    },
+    {
+      "name": "xian-web-zeus",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8903",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_zeus"
+      ],
+      "port": 8903
     }
   ]
 }

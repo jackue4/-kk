@@ -1,0 +1,9 @@
+2026-12-08 12:4x gh-pages 7f21d70 -> 15b9837（叠包：底 = 线上 7f21d70（别的会话的传承碎片掉率），只换 scripts/tutor/*、assets/tutor/*、uid 表、.godot/imported/SourceHanSansCN-Normal.patch.ttf 补字）
+用户原话：「普通攻击变招派生，我希望你也录制一个视频说明，就在这个测试场景录制」「剑的招式，再一次看的时候名字是错的，还是拳头那套」
+「对波的教学也可以加入，然后让玩家跟木头人实战一下」「四个技能的格斗，我希望右侧也是一个快速的视频教学」「视频上面不要文字描述」「还有哪些点是可以录实际演示视频的，都补上」
+- 新：scripts/tutor/tutor_clip.gd（教学场里照真实输入对木桩出招录示范，侧面机位 / 跟拍 / 觉醒终结用游戏自己的分镜），rec.py clips 一次录 14 段 576x324 Theora
+  fly dash combo derive smash guard clash skills weapon sword awaken finisher fajue inherit，合计约 11 MB；planets.ogv 重录成不叠字（只留金圈）
+- 教学卡：步骤带 clip 时右边预览换成循环静音小视频（tutor_ui._clip_prev），视频上不叠字
+- 新步骤：变招派生（打出两种）、对波 = 拳劲对拼（两位主角 volley:false，飞剑对波玩家接不了；木桩替它起手抡拳 + 宽松的两拳相撞判定）、实战（木桩开 AI、下手 0.3、气血 dmg×11，打倒算过）
+- 剑招重看：卡上招名按步骤的 weapon 取（不看手里拿的），继续练习时换回那把；开练前把被打飞的木桩拉回原位
+- pck 61.9 MB -> 71,939,484；自检桌面 Forward+ / 触屏兼容渲染器 44 项全过；本地无界面 Edge 基础章 32 项全过（16 段视频都在播）、0 SCRIPT ERROR。源码没提交

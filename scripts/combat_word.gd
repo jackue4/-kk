@@ -53,6 +53,7 @@ var _t := 0.0
 var _col := Color.WHITE
 var _n := 0
 var _sc := 1.0
+var _text := ""                            # 写的是哪几个字（同一句不连着重复砸，见 pop）
 var _mats: Array[ShaderMaterial] = []
 var _root: Node3D
 var _rest := Vector3.ZERO
@@ -71,6 +72,10 @@ static func pop(text: String, anchor: Vector3, col: Color, size_k := 1.0, follow
 	text = text.replace(" ", "")
 	if text.is_empty() or Vfx.root == null:
 		return null
+	# 2026-12-08 用户截图里「架势崩溃」一口气砸了五遍连成一串：同一事件一帧内 / 连着几帧报了好几次，
+	# 每次都按「旧字还在砸落」往旁边并排。同一句字还在场上（没到消散）就不再砸新的
+	if is_instance_valid(_current) and _current._text == text and _current._t < T_HOLD:
+		return _current
 	if is_instance_valid(_current):
 		if _current._t < STACK:
 			# 旧字还在砸落 / 书写：两个字左右错开并排（旧字往镜头左侧让，新字落在右侧略低），都看得到
@@ -91,6 +96,7 @@ static func pop(text: String, anchor: Vector3, col: Color, size_k := 1.0, follow
 		_font = Banner._load_font()
 	var w := new()
 	w._sc = size_k
+	w._text = text
 	Vfx.root.add_child(w)
 	w._setup(text.left(4), anchor, col)
 	if follow != null and is_instance_valid(follow):

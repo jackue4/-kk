@@ -1,0 +1,10 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[cel] 档位 3
+[shot] cel_tune_0
+[shot] cel_tune_open
+[shot] cel_tune_1
+[shot] cel_tune_2
+[cel-tune] 面板打开=true 鼠标可见=true；地形饱和度=1.70（应 1.70）暗部亮度=0.70（应 0.70）面板数字=1.70；关面板后存档={ "cel_sat": 1.7, "shadow_k": 0.7 }；恢复默认：点一下后=1.70（应还是 1.70）点两下后=1.25（应 1.25）存档还在=false
+[cel] 档位 0

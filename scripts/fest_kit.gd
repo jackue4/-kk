@@ -100,6 +100,10 @@ static func _draw_banner(b: Button, fs: int) -> void:
 	elif hot:
 		col = col.lerp(Color.WHITE, 0.35) if kind == "red" else RED
 	var ts := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	# 2026-12-08：字太长（如图鉴「合成 1234/500」，传承碎片 §二十五 起是三四位数）就缩字号塞进横幅里，别压到两头的云纹外面
+	while ts.x > sz.x * 0.84 and fs > 12:
+		fs -= 1
+		ts = f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 	var p := Vector2((sz.x - ts.x) * 0.5, (sz.y - f.get_height(fs)) * 0.5 + f.get_ascent(fs) - 1.0)
 	b.draw_string(f, p + Vector2(0, 2.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, sh)
 	b.draw_string(f, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)

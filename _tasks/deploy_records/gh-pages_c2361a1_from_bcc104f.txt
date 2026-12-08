@@ -1,0 +1,8 @@
+2026-12-08 11:5x gh-pages bcc104f -> c2361a1（叠包：底 = 线上 bcc104f（别的会话 11 点多推的斗法场修复），只换 scripts/tutor/*、assets/tutor/planets.ogv、uid 表）
+用户原话：「主城星球探索这里，能不能加入实际的画面引导」→「你录制一个自由视角即可，介绍一下每个星球，然后将这段视频，放在新手教学里面」「你现在这样的录制方式飞过去，会飞到中间的斗法场，用自由相机录制即可」
+- 新：scripts/tutor/tutor_film.gd（主城里自由机位 cine_xf 拍：南口上空仰望 → 木兰 → 沙海 → 天工 → 试剑台 → 回木兰，标注放大 1.7 倍），录法 _tasks/tutor_film/rec.py
+  （--write-movie 30fps 1280x720 AVI → imageio_ffmpeg libtheora 854x480 q6），成片 assets/tutor/planets.ogv 约 31 秒、5.0 MB
+- 教学「主城与星球」一页：左边圆角视频循环静音播，右边一窄列说明（tutor_ui._video_card）
+- 终结技 / 觉醒演出镜头（cine_k）收完再弹下一张卡（以前黑边冻在卡片后面）；境界阶梯图炼气那格加高
+- 中途做过的「回主城后镜头带一遍、引着飞进木兰」实景引导按用户的话撤掉了（没上线过）
+- pck 61,894,796；自检桌面 Forward+ / 触屏兼容渲染器 22 项全过；本地无界面 Edge 基础章 15 项全过（含「介绍片在播 2.2s」，网页能解 Theora）、0 SCRIPT ERROR。源码没提交

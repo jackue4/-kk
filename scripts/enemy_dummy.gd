@@ -81,6 +81,7 @@ func _ready() -> void:
 	_bar.material_override = bm
 	_bar.position.y = 2.4
 	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bar.layers = 0      # 2026-12-08 血改挂目标牌（scripts/vivid/target_tag.gd），头顶红条不画
 	add_child(_bar)
 
 

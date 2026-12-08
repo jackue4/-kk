@@ -1,0 +1,8 @@
+2026-12-07 23:1x gh-pages eec9c6b -> c72e257（整包导出；上次部署之后线上没有别人的提交）
+用户原话：「把镇岳1挡的bug修复」（问「炼气期能不能瞬间移动到敌人旁边」→ 查到英雄表 flair 固定 1，炼虚的缩地 / 绕背瞬步 / 分身 / 乱舞任何境界都走不到）
+- air_melee.flair()：英雄表的 flair 当保底，maxi(英雄档, 境界档)；_start_rush：flair >= 3（缩地）不受 rush_r 11 米限制（RUSH_R 36 内都闪）；大乘剑雨在 _no_swords（镇岳）时不放
+- hero_defs.gd 只改注释；main.gd 加 --flair-tier 分支；新自检 scripts/flair_tier_selftest.gd（-- --duel-shot --spark --flair-tier）
+- 伤害（一套四段打木人，改前 → 改后）：炼气 24 / 元婴 78 / 化神 114 不变；炼虚 155 → 171（+10%）、合体 225 → 336（+49%）、大乘 330 → 598（+81%）—— 分身协击 + 乱舞补的
+- pck 56,724,476 -> 56,728,752；pck_diff 只差 air_melee.gdc、main.gdc、flair_tier_selftest.gdc/.remap、三个补字字体、uid_cache
+- 验证：无界面 Edge（web_probe 副本 9447，launch.json xian-web-zeus 8903）--flair-tier 12 项全对 0 SCRIPT ERROR；正式页面开机 grant ok、0 SCRIPT ERROR、预热 95.8 s（无界面浏览器锁鼠标被拒的 DOMException 一条，非游戏脚本）
+- 线上：content-length 56,728,752，html 一致，origin/gh-pages pck md5 E15B4D0C... 与导出一致。源码没提交

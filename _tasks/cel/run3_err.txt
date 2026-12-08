@@ -1,0 +1,9 @@
+ERROR: BUG, indexing did not unpair geometries from light.
+   at: instance_set_scenario (servers/rendering/renderer_scene_cull.cpp:844)
+ERROR: BUG, indexing did not unpair geometries from light.
+   at: instance_set_base (servers/rendering/renderer_scene_cull.cpp:616)
+SCRIPT ERROR: Trying to assign invalid previously freed instance.
+   at: run (res://scripts/cel/cel_shot.gd:102)
+   GDScript backtrace (most recent call first):
+       [0] run (res://scripts/cel/cel_shot.gd:102)
+       [1] _shot (res://scripts/main.gd:1668)

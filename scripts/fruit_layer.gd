@@ -158,8 +158,12 @@ func refresh(id := "") -> void:
 	_cd_full = float(d.get("cd", 35.0)) * Store.cd_mult(i)
 
 
+## 2026-12-08 新手教学场里技能全开（tutor_level.gd 进场置 true、离场还原），不看熟练
+var tutor_open := false
+
+
 func slot_unlocked(i: int) -> bool:
-	return i >= 0 and i < 4 and lv >= int(_unlock[i])
+	return i >= 0 and i < 4 and (tutor_open or lv >= int(_unlock[i]))
 
 
 func slot_awakened(i: int) -> bool:

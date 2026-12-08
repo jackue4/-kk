@@ -10,7 +10,7 @@ extends RefCounted
 ##                       松手立刻翻；按满真实 HOLD_T（0.24）秒 → kit.ask("charge", "start", [true]) 把控制权交给 lz_charge（它不接就照常翻踢）
 ##   · 插在敌人身上    → S2（lz48_m1b，一次插矛只袭一次；这次插矛已经袭过 = 改成召矛）→ 到位自动 S3（lz48_m1c）
 ##   · S3 里 / 收完 0.30 秒内 → S4（lz48_m1d，S3 里按的锁存到 0.74 取消点）→ 后撤完自动 S5（lz48_m1e，按住 = 悬矛）
-##   · 插在地上        → 点按（松手那一下）= 追矛（lz48_fetch → 拔起当帧接 S1 的后空翻）；长按真实 HOLD_T 秒 = 召矛（弧线飞回，路上 0.4）
+##   · 插在地上        → 点按（松手那一下）= 追矛（lz48_fetch → 拔起来就收手，12-07 起不再自动接 S1；矛飞行中锁存的那下落地没中就作废）；长按真实 HOLD_T 秒 = 召矛（弧线飞回，路上 0.4）
 ##   · 飞行中 / PENDING / 回手路上 / S2 S3 里 的按键锁存一次，落定当帧消费；别的接不了的进 IDS.BUF 秒缓冲
 ## 二、时钟
 ##   招式时间轴 = air._t。框架每帧只走 min(dt, 1/30)（24 帧下只有 0.8 倍速），这里每帧给 air._t 和 rig 补差额，补到 min(dt, DT_MAX)：
@@ -48,7 +48,7 @@ const S5_REARM := 0.2                # 悬矛：每这么久把慢动作续一�
 const FETCH_BACK := 0.6              # 追矛停在矛前多远
 const FETCH_FAIL := 3.0              # 到位时离矛还有这么远（被墙挡了）= 没拿到
 const FETCH_POSE_SPAN := 0.18        # 追矛冲刺段：姿势时间轴从压身末（FETCH_SINK）走到这么多之后（= lz48_fetch 的探手 0.24）
-const FLY_CINE_MIN := 8.0            # 2026-12-07 空战飞扑运镜（camera_rig.fly_follow + fly_trail.gd）：追矛 / S2 飞这么远以上才给
+# 2026-12-07 空战飞扑运镜（camera_rig.fly_follow + fly_trail.gd）：追矛 / S2 给不给看 CameraRig.fly_worth（12-08 起目标够远 / 往上爬够高才给，原来 8 米）
 const TRAIL_COL := Color(0.5, 0.78, 1.0)
 const TRAIL_COL_AW := Color(1.0, 0.8, 0.42)
 const RING_COL := Color(0.78, 0.88, 1.0)
@@ -67,6 +67,7 @@ var _mdt := 0.0                # 这一帧招式时钟走了多少
 var _down := false             # 攻键按着（按下那一刻起；松了就一直 false 到下一次按下）
 var _hr := 0.0                 # 这一下按了多久（真实秒）
 var _want := 0.0               # 有一下按键等着消费：还剩几秒（真实）；锁存期间不走
+var _want_gnd := false         # 这下按键按的时候矛已经插在地上（= 本来就是要追矛 / 召矛的；false = 飞行中锁存的，落地没中就作废）
 var _gp := false               # 矛在地上、键还按着：等它松手（追矛）还是按满（召矛）
 var _gp_t := 0.0
 var _summon := false           # 这一趟回手是召矛：接住时顿一下、还按着就转蓄力
@@ -367,6 +368,7 @@ func m1_press() -> bool:
 		_s1_hold = false        # 新的一下：起手那下必定松过了
 	if not _route(true):
 		_want = IDS.BUF
+		_want_gnd = int(kit.spear_state()) == IDS.SP_IN_GROUND
 	else:
 		_want = 0.0
 	return true
@@ -395,6 +397,8 @@ func _route(fresh: bool) -> bool:
 		IDS.SP_IN_FOE:
 			return _start_s2()
 		IDS.SP_IN_GROUND:
+			if not fresh and not _want_gnd:
+				return true         # 2026-12-07 用户：矛还在飞时锁存 / 缓冲的那下，落地没命中就作废，不替人去追矛（要追自己再点一下）
 			if _down:
 				_gp = true
 				if fresh:
@@ -418,6 +422,7 @@ func _tick_input(rdt: float) -> void:
 			_gp = false
 			if not _start_fetch():
 				_want = IDS.BUF
+				_want_gnd = true
 		else:
 			_gp_t += rdt
 			if _gp_t >= IDS.HOLD_T:
@@ -825,7 +830,7 @@ func _tick_fetch(dt: float) -> void:
 		_ft["go"] = true
 		kit.fx_send(IDS.FX_RUSH, from + CENTER, goal - from, IDS.roll(IDS.RUSH_FETCH, 0, _aw()))
 		kit.vfx("streaks", [_root(), from + CENTER, (goal - from).normalized(), minf(from.distance_to(goal), 6.0), _aw(), 0.2])
-		if from.distance_to(goal) > FLY_CINE_MIN:
+		if CameraRig.fly_worth(from, goal):
 			_fly_cine(goal - from, float(_ft["dash"]))
 		_mark("fetch_go")
 	var k := clampf((mt - IDS.FETCH_SINK) / float(_ft["dash"]), 0.0, 1.0)
@@ -852,12 +857,11 @@ func _tick_fetch(dt: float) -> void:
 	_mark("fetch_pull", {"moved": from.distance_to(at)})
 	_ph = PH_NONE
 	_cam_back = IDS.CAM_BACK_FRAMES
-	# 0 过渡：还按着 = 转蓄力；否则直接进后空翻（跳过沉身）
-	if _down and _ask_charge(false):
-		_cam_back = 0
-		return
-	if not _start_s1(true, true):
-		_recover(0.2)
+	# 2026-12-07 用户：「第一段没命中、过去捡矛后又自动攻击了」→ 拔起来就收手（矛回到手里 / 肩后），不再自动接 S1 后空翻、也不转蓄力；
+	# 要再打再点一下「攻」。追矛时那次按键已经松过，_down 清掉，免得这下的按住被当成新的长按
+	_down = false
+	_want = 0.0
+	_recover(0.15)
 
 
 # ================================================================ S2 雷蓄猛冲
@@ -968,7 +972,7 @@ func _tick_s2(dt: float) -> void:
 		kit.post("pulse", [c, 0.6 if short else 1.0])
 		kit.vfx("flare", [c, 1.0, _aw(), 0.1])
 		kit.vfx("streaks", [_root(), c, dv.normalized() if dv.length_squared() > 0.01 else _fwd(), minf(dv.length(), 12.0), _aw(), 0.25])
-		if not short and dv.length() > FLY_CINE_MIN:
+		if not short and CameraRig.fly_worth(from, goal):
 			_fly_cine(dv, float(_s2["rush"]))
 		_mark("s2_go", {"from": from})
 	var k := clampf((mt - charge) / float(_s2["rush"]), 0.0, 1.0)

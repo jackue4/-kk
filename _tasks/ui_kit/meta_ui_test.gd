@@ -1,8 +1,9 @@
 extends SceneTree
 ## 主城「元界面」（scripts/ex/meta_ui.gd + 备战 / 坊市 / 境界三张页）的小样 + 自检：不起主场景，搭一片假场景当「要被虚化的背景」，
 ## 自检档（raid_profile.gd）里塞一堆东西，真把界面建出来，一项项操作并截图。2026-11-25 主干解耦后改成修仙版：
-##   备战：选中 → 佩戴 / 取下法宝（战力滚数）→ 服下 / 服下这一摞（和一键服丹同一份逻辑）→ 随身带上 / 放回 → 收进储物戒 / 取回 → 扩储物戒 → 点空法宝格筛选 → 卖出（古宝要确认）
-##   坊市：丹药买 10 → 法宝买 1 → 破境丹 → 丹房炼制（回春丹、残片合破境丹）→ 储物戒扩格 → 出售栏单卖、一键出售（确认）
+##   备战：选中 → 佩戴 / 取下法宝（战力滚数）→ 随身带上 / 放回 → 收进储物戒 / 取回 → 扩储物戒 → 点空法宝格筛选 → 卖出（古宝要确认）
+##   坊市：符箓买 10 → 法宝买 1 → 破境丹 → 丹房炼制（残片合破境丹）→ 储物戒扩格 → 出售栏单卖、一键出售（确认）
+## 2026-12-08 界面换「晴空漫画」风格时顺手跟上 12-04 的丹药改版（修为丹 / 回春丹 / 服丹整块删了，原来这里引用的 rpill / heal_pill 已不存在，脚本编译不过）
 ##   境界：境界 / 层 / 八境 / 六张战绩；瓶颈时写渡劫要什么；老编号 _set_tab(0 / 1 / 2)、英雄、关掉后恢复
 ## 跑法（要真窗口，走 run_hidden）：
 ##   python _tasks/trailer/run_hidden.py . _shots/metaui --resolution 1701x900 -s res://_tasks/ui_kit/meta_ui_test.gd -- <输出目录> --meta-ui-test [--touch] [--lite] [--web-fonts] [--tag=xxx]
@@ -167,12 +168,6 @@ func seed_profile() -> void:
 	st.append(Items.gear(2, 2))
 	st.append(Items.gear(0, 3))
 	st.append(Items.gear(0, 0))
-	for _i in 5:
-		st.append(Items.rpill(3, 0))
-	for _i in 2:
-		st.append(Items.rpill(2, 1))      # 结丹丹：元婴期服不了（一键出售会卖掉）
-	for _i in 3:
-		st.append(Items.heal_pill())
 	st.append(Items.key(4))
 	for _i in 3:
 		st.append(Items.frag(4))
@@ -184,7 +179,7 @@ func seed_profile() -> void:
 	st.append(Items.tool("rune"))
 	st.append(Items.tool("reveal"))
 	(d["gear"] as Array).append(Items.gear(1, 0))
-	(d["carry"] as Array).append(Items.heal_pill())
+	(d["carry"] as Array).append(Items.tool("reveal"))
 	var stats: Dictionary = d["stats"]
 	stats["raids"] = 14
 	stats["out"] = 9
@@ -251,28 +246,6 @@ func _run() -> void:
 	ok = bool(p.call("press_action", "取下"))
 	await wait(0.7)
 	check("取下法宝回仓库、战力回落", ok and Profile.gear().size() == 1 and stash_i(str(Items.gear(3, 0)["name"])) >= 0 and int(p.call("power_shown")) == pw0)
-	# 服丹：和 hall_pills 同一份逻辑
-	var pill_nm := str(Items.rpill(3, 0)["name"])
-	var n0 := Profile.count(pill_nm)
-	var cu0 := Profile.cult(3)
-	p.call("select", "stash", stash_i(pill_nm))
-	await frames(3)
-	say("选中 %s ×%d：按钮 %s" % [pill_nm, n0, str(p.call("action_texts"))])
-	await shot("5_prep_pill")
-	ok = bool(p.call("press_action", "服下"))
-	await wait(0.5)
-	var cu1 := Profile.cult(3)
-	check("服下一颗：仓库少一颗、修为涨", ok and Profile.count(pill_nm) == n0 - 1 and (int(cu1[0]) > int(cu0[0]) or float(cu1[1]) > float(cu0[1])),
-			"%d → %d 颗，修为 Lv.%d %.0f → Lv.%d %.0f" % [n0, Profile.count(pill_nm), int(cu0[0]), float(cu0[1]), int(cu1[0]), float(cu1[1])])
-	check("服完接着选这一摞", str(p.call("detail_name")) == pill_nm, str(p.call("detail_name")))
-	ok = bool(p.call("press_action", "服下这一摞"))
-	await wait(0.5)
-	check("服下这一摞：本境丹吃完（或存满停下）", ok and (Profile.count(pill_nm) == 0 or Prog.profile_at_cap()), "还剩 %d 颗" % Profile.count(pill_nm))
-	var dead_nm := str(Items.rpill(2, 1)["name"])
-	p.call("select", "stash", stash_i(dead_nm))
-	await frames(3)
-	var at: Array = p.call("action_texts")
-	check("境界不符的丹没有「服下」", not at.any(func(t: String) -> bool: return t.begins_with("服下")), str(at))
 	# 随身 / 储物戒
 	p.call("select", "stash", stash_i("化神丹"))
 	await frames(3)
@@ -334,16 +307,16 @@ func _run() -> void:
 	await wait(0.3)
 	await shot("9_shop_enter")
 	await wait(0.8)
-	check("换到坊市页、停在丹药", str(ui.call("tab_key")) == "shop" and str(page().call("cat_key")) == "pill")
+	check("换到坊市页、停在符箓", str(ui.call("tab_key")) == "shop" and str(page().call("cat_key")) == "tool")
 	p = page()
-	await shot("10_shop_pill")
-	p.call("select", int(p.call("find_id", Items.HEAL_PILL)))
+	await shot("10_shop_tool")
+	p.call("select", int(p.call("find_id", "寻宝符")))
 	await frames(3)
 	ls0 = Profile.lingshi()
-	n0 = Profile.count(Items.HEAL_PILL)
+	var n0 := Profile.count("寻宝符")
 	ok = bool(p.call("press_action", "买 10"))
 	await wait(0.6)
-	check("买 10 颗回春丹", ok and Profile.count(Items.HEAL_PILL) == n0 + 10 and Profile.lingshi() == ls0 - 600, "灵石 %d → %d" % [ls0, Profile.lingshi()])
+	check("买 10 张寻宝符", ok and Profile.count("寻宝符") == n0 + 10 and Profile.lingshi() == ls0 - 1600, "灵石 %d → %d" % [ls0, Profile.lingshi()])
 	p.call("goto", "gear")
 	await wait(0.6)
 	await shot("11_shop_gear")
@@ -360,13 +333,6 @@ func _run() -> void:
 	p.call("goto", "alchemy")
 	await wait(0.6)
 	await shot("12_shop_alchemy")
-	p.call("select", int(p.call("find_id", Items.HEAL_PILL)))
-	await frames(3)
-	var h0 := Profile.count(Items.HERBS[0])
-	n0 = Profile.count(Items.HEAL_PILL)
-	ok = bool(p.call("press_action", "炼制"))
-	await wait(0.6)
-	check("丹房炼回春丹（扣一株灵参）", ok and Profile.count(Items.HERBS[0]) == h0 - 1 and Profile.count(Items.HEAL_PILL) == n0 + 1)
 	var fi := int(p.call("find_id", "化神丹"))
 	p.call("select", fi)
 	await frames(3)
@@ -390,7 +356,7 @@ func _run() -> void:
 	await frames(3)
 	ls0 = Profile.lingshi()
 	var unit := int(((goods[hi] as Dictionary)["item"] as Dictionary).get("value", 0))
-	h0 = Profile.count(Items.HERBS[0])
+	var h0 := Profile.count(Items.HERBS[0])
 	say("出售栏选中 %s：按钮 %s" % [Items.HERBS[0], str(p.call("action_texts"))])
 	ok = bool(p.call("press_action", "卖 1 个"))
 	await wait(0.5)
@@ -422,7 +388,8 @@ func _run() -> void:
 	ui.call("_set_tab", "realm")
 	await wait(1.4)
 	inf = page().call("info")
-	check("瓶颈时写渡劫要什么", bool(inf["cap"]) and str(inf["next"]).contains("化神丹") and str(inf["next"]).contains("修炼场"), str(inf["next"]))
+	# 2026-12-03 渡劫改成主城底部「渡劫突破」就地起劫（不再去修炼场）：这里认「渡劫」
+	check("瓶颈时写渡劫要什么", bool(inf["cap"]) and str(inf["next"]).contains("化神丹") and str(inf["next"]).contains("渡劫"), str(inf["next"]))
 	await shot("19_rank_cap")
 
 	# ---------- 老编号 / 英雄 ----------
@@ -439,10 +406,15 @@ func _run() -> void:
 	ui.call("_set_tab", "prep")
 	await wait(0.9)
 	await shot("20_prep_final")
-	ui.call("open_heroes")          # 备战页上没有换英雄的入口：这里走壳的接口（主城「英雄」入口换完回来时也是这条路）
-	await wait(1.4)
-	var hs: Variant = ui.get("_hero_ui")
-	check("壳的接口开英雄选择界面、这边藏起来", is_instance_valid(hs) and not ui.visible)
+	# 2026-12-03 起不再选英雄（武器系统），hero_select_ui.gd 删了：壳的 open_heroes 什么都不做，这一段跳过
+	var hs: Variant = null
+	if ResourceLoader.exists("res://scripts/ex/hero_select_ui.gd"):
+		ui.call("open_heroes")          # 备战页上没有换英雄的入口：这里走壳的接口（主城「英雄」入口换完回来时也是这条路）
+		await wait(1.4)
+		hs = ui.get("_hero_ui")
+		check("壳的接口开英雄选择界面、这边藏起来", is_instance_valid(hs) and not ui.visible)
+	else:
+		say("英雄选择界面已删（12-03 武器系统），跳过换英雄这一段")
 	if is_instance_valid(hs):
 		hs.set("wheel", false)
 		hs.call("goto_id", "yujian", true)

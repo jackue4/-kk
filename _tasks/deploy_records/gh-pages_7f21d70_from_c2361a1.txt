@@ -1,0 +1,25 @@
+2026-12-08 11:45 gh-pages c2361a1 -> 7f21d70（叠包：底 = 线上 c2361a1，只换本次 12 个 .gdc；源码没提交）
+内容：上古传承碎片 ×10（DESIGN §二十五：掉落约 ×10、合成 SYNTH_COST / 分解 DUP_SHARDS ×10、老档余额一次 ×10（inherit v5 / shard_k）、
+  获得条各阶碎片并成一条滚数、普通怪的同种碎片 / 材料落点 2.6 米内并堆、碎片数上万才缩写 short_n、横幅 / 品阶片字太长缩字号）。
+
+换的项（其余 2441 项全是线上原字节；新增 0、删 0；uid_cache / 全局类表 / 字体没动）：
+  scripts/inherit/inherit_defs|inherit_store|inherit_ui|page_codex|page_codex3d|page_forge|page_grow.gdc、
+  scripts/fest_kit|raid_hud|raid_manager|raid_pickup|tsb_show.gdc
+起点核对：这 12 个脚本的 HEAD（cd9a43c）版用一行 project.godot 的小工程 --export-pack 编出来，md5 和线上 0045cb1 / c2361a1 包里同名 .gdc 全部一致
+  → 线上源码 = HEAD；工作区对 HEAD 的 diff 逐行看过，全是 §二十五 的改动，没有别的会话没验证的东西，所以直接拿工作区版编（raid_hud.gd 工作区是 CRLF，照原样编）。
+  新调用的东西都在换的文件里（short_n / shard_avg / SHARD_K / KIND_SHARD 在 inherit_defs）；没换的文件里用到的：loot_feed_row.setup（labels 数组任意长）/ relayout / accent / _icon、
+  Items.icon_name、UiStyle.icon、MetaKit.roll 线上都有；dissolve_fx 读 DUP_SHARDS 画碎片颗数封顶 10。新教学 scripts/tutor/* 和 brawl_level 不依赖这 12 个里改过的东西（brawl 只用 ROSTER / conv_path / get_def）。
+字体：12 个文件字符串里新增的 16 个字（、几凡十只同堆处就并旁玄获边领首）在线上正文字体 + 补字字体里都有（解 RSCC/zstd 的 fontdata 直接查 cmap），不用补字。
+
+pck 61,894,796 -> 61,901,740，md5 b98e0797ad1984e9bb28ad290677eaa8；index.html 只改 fileSizes 里 pck 大小；js / wasm / worklet 沿用线上。
+
+验证（原生 + 无界面 Edge，静态服务 127.0.0.1:8921，调试口 9481 / 9483 / 9485，用完已停；没碰用户开着的游戏窗口）：
+- 原生 check_load（加上 raid_pickup / inherit_ui / page_codex / page_codex3d / page_forge / page_grow / fest_kit）bad=0
+- 做的过程中线上动了三次（0045cb1 -> f9e2460 新手教学 -> 4431dcf -> bcc104f 斗法场升限 -> c2361a1 教学星球片），每次都以新线上为底重叠、重跑下面三项；第一次推送撞上 bcc104f 被拒（non-fast-forward）
+- (a) 触屏 844×390，-- --touch --inherit-mats=37 --inherit-grant=liuxia_fuxianling:1:0:5：传承 → 炼化，顶栏碎片 370（=37×10）、合成价 200/250/300/400/500/800；
+     碎片合成流霞缚仙绫 凡 370 -> 170、×5 -> ×6、觉醒 0 -> 1；分解 ×1 「每份 → 凡阶碎片 ×20」 170 -> 190、×6 -> ×5；返回主城。0 SCRIPT ERROR
+- (b) --tsb-show=yujian --tsb-only=fdrop --tsb-level=mulan --touch：fdrop §二十五 PASS（获得条「传承碎片 +7（灵 ×2 · 凡 ×5）」一条、单阶「玄阶碎片 ×2」；地上并堆 同阶旁边并 / 别阶不并 / 远处不并 → ×3），
+     fdrop 总 PASS；有一轮「悬空吸取」1.6 秒窗口没吸到（计时类，同包再跑 PASS，和本次改动无关的路径）。0 SCRIPT ERROR
+- (c) 正式 index.html：grant leishen_zeus Lv30 aw4 ×99 ok，hall 预热完；新档按线上 f9e2460 起的规矩直接进教学场（[tutor] 开机进教学场：basic）。0 SCRIPT ERROR
+- 线上 content-length 61,901,740，线上 html fileSizes 一致
+草稿：C:/Users/CHENYA~1/AppData/Local/Temp/claude/s/073698517091/scratchpad/dep（小工程 m_head / m_new、日志、截图 f*/）；本地网页目录 C:/Users/chenyahan/xian_web_shardx10

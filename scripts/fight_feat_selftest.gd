@@ -37,6 +37,9 @@ static func run(main: Node) -> void:
 		# PvP 锁定描边的自检（scripts/pvp_outline_selftest.gd，网页版也能跑）
 		await (load("res://scripts/pvp_outline_selftest.gd") as GDScript).call("run", main)
 		return
+	if OS.get_cmdline_user_args().has("--fly-worth"):
+		await _fly_worth(main)
+		return
 	var player: Player = main.player
 	var cam: CameraRig = main.cam
 	var foe: AirFoe = main.foe
@@ -346,3 +349,56 @@ static func _clash_cut(main: Node) -> void:
 	air.demo_mash = 0.0
 	rival.ai_enabled = false
 	await _shot(main, DUEL + "feat_clash_cut")
+
+
+# ---------- 2026-12-08 飞扑运镜只给远处 / 往高处爬的那一趟（CameraRig.fly_worth）----------
+## `-- --duel-shot --spark --spark-feat --fly-worth [--touch]`：木人摆在不同的水平距离 / 高度，点按「攻」突进过去，
+## 看飞扑运镜（cam.fly_n 加没加）给没给；另外长按蓄力从远处飞扑一次。打印 [fly]，headless 也能跑
+static func _fly_worth(main: Node) -> void:
+	var player: Player = main.player
+	var cam: CameraRig = main.cam
+	var air := player.air
+	(main.foe as AirFoe).ai_enabled = false
+	(main.rival as AirFoe).ai_enabled = false
+	player.set_realm(2, false)      # 结丹：点按是真飞过去（炼虚起是缩地，直接闪到身前，没有飞扑）
+	await main._wait(0.3)
+	var sb: AirFoe = main.sandbag
+	sb.hp_max = 99999.0
+	var ok := true
+	print("[fly] 境界 %s、点按近身上限 rush_r=%.1f" % [player.realm["name"], air._rush_r])
+	# [水平距离, 木人比我高多少, 该不该给]
+	for c: Array in [[6.0, 0.0, false], [12.0, 0.0, false], [18.0, 0.0, false], [12.0, 4.0, false], [20.0, 0.0, false],
+			[28.0, 0.0, true], [12.0, 10.0, true], [16.0, 12.0, true], [20.0, -10.0, true]]:
+		sb.demo_reset(Vector3(-9.0, 20.0, -13.0))
+		main._spark_setup(sb, float(c[0]), 8.0)
+		player.global_position += Vector3(0.0, -float(c[1]), 0.0)
+		cam.lock_turn = true
+		await main._wait(0.5)
+		var d := player.center().distance_to(Proj.aim_of(sb))
+		var n0: int = cam.fly_n
+		air.press_attack()
+		await main._wait(1.2)
+		var got := cam.fly_n > n0
+		var good := got == bool(c[2])
+		ok = ok and good
+		print("[fly] 突进 水平 %.0fm 高差 %+.0fm（直线 %.1fm）：飞扑运镜=%s 期望=%s %s" % [c[0], c[1], d, got, c[2], "过" if good else "FAIL"])
+		await main._wait(0.6)
+	# 长按蓄力飞扑：近处（14 米）不给、远处（30 米）给
+	for c: Array in [[14.0, false], [30.0, true]]:
+		sb.demo_reset(Vector3(-9.0, 20.0, -13.0))
+		main._spark_setup(sb, float(c[0]), 8.0)
+		cam.lock_turn = true
+		await main._wait(0.5)
+		var n0: int = cam.fly_n
+		Input.action_press("attack")
+		air.press_attack()
+		await main._wait_until(func() -> bool: return int(air.state) == Player.AirMelee.A.CHARGE, 1.0)
+		await main._wait(0.5)
+		Input.action_release("attack")
+		await main._wait(1.2)
+		var got := cam.fly_n > n0
+		var good := got == bool(c[1])
+		ok = ok and good
+		print("[fly] 蓄力飞扑 %.0fm：飞扑运镜=%s 期望=%s %s" % [c[0], got, c[1], "过" if good else "FAIL"])
+		await main._wait(0.6)
+	print("[fly] %s" % ("全过" if ok else "有 FAIL"))

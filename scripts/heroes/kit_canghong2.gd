@@ -26,7 +26,12 @@ const GJ_M1 := 0.26           # M1 第四段：短劈判定之后多久引爆（
 const GJ_SHOW := 0.22         # 单独的归剑收势：摆出来之后多久引爆
 const GJ_GAP := 0.032         # 剑痕一道一道炸亮的间隔
 const JH_R := 14.0            # 惊鸿够得着多远（另加对手体型）
-const LY_R := 9.0             # 落英：这么近才放得出来
+const LY_R := 9.0             # 落英：这么近以内是贴身放（第一斩照常绕身闪一下）
+## 2026-12-08 用户：「飞剑 R 按不出来」—— 以前 LY_R 外直接放不出来、也没提示，大世界里怪常在十几米外，看着像键坏了。
+## 改成 LY_FAR 内都能放：第一斩的闪身本来就是瞬移到对手身旁，远了就是一记瞬身贴过去（多一道破空的空间波动 + 声）；
+## LY_FAR 内一个对手都没有 = 灰闪 + 头顶「身边无人」，不缓冲、不进冷却
+const LY_FAR := 36.0           # = air_melee.RUSH_R（「攻」自动追身 / 选目标的半径）：选得到目标就放得出来
+var _ly_far := false          # 这一次落英是从 LY_R 外放的（第一斩算瞬身突进）
 const LY_ANG: Array[float] = [2.3, -2.6, 2.0, -2.4, 2.8]
 const LK_DELAY := 0.42        # 裂空：一挑之后多久裂开
 const LK_GAP := 0.07          # 几道斩痕之间隔多久
@@ -344,9 +349,10 @@ func _cast(i: int, aw: bool) -> bool:
 		3:
 			if aw:
 				return air.kit_move("cg_yx", air.pick_target(), false, true)
-			var tr := near_target(LY_R)
+			var tr := near_target(LY_FAR)
 			if tr == null:
-				return false       # 落英要绕着人打：身边没人放不出来（不进冷却）
+				return false       # 落英要绕着人打：附近没人放不出来（不进冷却；press 那里先拦下、给提示）
+			_ly_far = Proj.aim_of(tr).distance_to(player.center()) - Proj.body_r(tr) > LY_R + 1.5
 			return air.kit_move("cg_ly1", tr, false, false)
 	return false
 
@@ -496,6 +502,10 @@ func _e_moves(aw: bool) -> Array[String]:
 
 ## 这一串还没放完时再按 E = 接下一下（不看冷却：冷却要等这一串放完 / 断了才开始转）
 func press(i: int) -> void:
+	if i == 3 and not _awake() and not player.dead and not player.is_downed() and not player.ult.active and not lv_locked(3) 			and _cd_left(3, false) <= 0.0 and near_target(LY_FAR) == null:
+		_deny()
+		_deny_pop("身边无人")      # 落英要有对手才放得出来：别让人以为键坏了（2026-12-08）
+		return
 	if i == 0 and _e_k > 0:
 		if not _e_fire():
 			_e_buf = BUFFER       # 上一剑还没挥出去：先记着，一能出就出
@@ -755,7 +765,14 @@ func on_move_fx(tag: String, phase: String, id: String, _data: Dictionary) -> vo
 					Sfx.play("blade_draw", -4.0, 1.1)
 			"ly":
 				var k := clampi(int(id.substr(5)) - 1, 0, LY_ANG.size() - 1)
+				var far := k == 0 and _ly_far
+				_ly_far = false
 				air._flash_step(LY_ANG[k])
+				if far:
+					# 远处放的第一斩 = 瞬身贴过去：落点一圈空间波动 + 破空声（绕身那几下不加，免得一串都亮）
+					Vfx.space_ring(player.center(), 2.6, col, 0.4, 0.05)
+					Sfx.play("blade_draw", -5.0, 0.9)
+					player.cam.fov_punch(5.0)
 			"lyg":
 				_step_to_cam_side()
 			"lk":

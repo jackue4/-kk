@@ -8,11 +8,18 @@ extends Control
 ##   signal closed / font / _set_tab(t) / _tab / tab_key() / _close()。_set_tab 认老洞府（abode_ui.gd）的编号（0 储物 → 备战页的仓库、1 坊市、2 丹房，见 LEGACY）、
 ##   也认页名（prep / stash / ring / shop / alchemy / sell / rank / realm / hero）。暂停树、放鼠标由开它的人管（hud._open_abode）；自己开用 open(host, key)。
 ## 2026-11-25 主干解耦：数据全走修仙存档 raid_profile.gd（灵石、通知），不再引用 ex_profile / ex_data；老洞府三页 abode_ui.gd 留作 --old-abode 回退。
+## 2026-12-08 整身换成「晴空漫画」亮色风（scripts/vivid/，规范 _tasks/vivid/STYLE.md）：拍下来的场景垫在最底下，上面一层半透的浅灰蓝网格底（vk_bg.gd，
+## 主城隐约透出来），顶栏 = 墨色斜切「返回」钮 + 英文装饰小字 + 细长线 + 白底斜切灵石 / 境界牌；进场蓝 / 黄绿两道斜块擦过去再亮出页面。
+## 页可以调 set_backdrop(范围, 水印字) 在底上铺一大块斜切蓝块（人物 / 主图压在上面）。
 ## 小样 / 自检：_tasks/ui_kit/meta_ui_test.gd。故意不写 class_name。
 
 signal closed
 
-const MetaKit := preload("res://scripts/ex/meta_kit.gd")
+const MetaKit := preload("res://scripts/vivid/vk_meta.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKBg := preload("res://scripts/vivid/vk_bg.gd")
+const VKFx := preload("res://scripts/vivid/vk_fx.gd")
+const VKButton := preload("res://scripts/vivid/vk_button.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")
@@ -36,6 +43,8 @@ const MARGIN := 28.0
 const BG_H := 216
 const BG_PITCH := 7.0
 const INK_BASE := Color(0.06, 0.055, 0.065)
+## 每页右上角的英文装饰小字（只当装饰，不承载信息）
+const CODES := {"prep": "LOADOUT // 02", "shop": "MARKET // 03", "rank": "REALM // 04"}
 
 var font: Font
 var manage_pause := false        # 自己暂停树、放鼠标（open() 开的才管；level_select.open_abode 开的由 hud 管）
@@ -59,7 +68,8 @@ var _seal_lab: Label
 var _title: Label
 var _subtitle: Label
 var _money: HBoxContainer
-var _rule: TextureRect            # 顶栏底下一道淡金线
+var _rule: Control                # 顶栏底下一道细线（vk_meta.rule）
+var _vbg: Control                 # 半透的网格底（vk_bg.gd）
 var _ls: Label
 var _xy: Label                   # 顶栏第二块：境界小牌的字（原来是仙玉）
 var _xy_crest: Control
@@ -89,7 +99,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	if font == null:
-		font = UiStyle.kai()
+		font = VK.body()
 	var th := Theme.new()
 	th.default_font = font
 	th.default_font_size = 22
@@ -103,11 +113,12 @@ func _ready() -> void:
 	_build_bar()
 	resized.connect(_layout)
 	_layout()
-	# 进场：整块淡入，顶栏从上面落下来
+	# 进场：底淡入；一道蓝、一道黄绿的斜块从左扫过去，盖满时亮出顶栏和页（远光 84 那种擦入）；顶栏从上面弹下来
 	modulate.a = 0.0
-	MetaKit.tween(self).tween_property(self, "modulate:a", 1.0, 0.2)
-	_bar.position.y = -40.0
-	MetaKit.tween(_bar).tween_property(_bar, "position:y", 0.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	MetaKit.tween(self).tween_property(self, "modulate:a", 1.0, 0.14)
+	VKFx.wipe(_ui, VK.BLUE, 0.0, 0.42)
+	_bar.position.y = -60.0
+	MetaKit.tween(_bar).tween_property(_bar, "position:y", 0.0, 0.42).set_delay(0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_capture_bg()
 	if _key == "":
 		_set_tab("prep")
@@ -154,21 +165,31 @@ func _cover(tex: Texture2D) -> TextureRect:
 
 func _build_back() -> void:
 	var base := ColorRect.new()
-	base.color = INK_BASE
+	base.color = VK.BG
 	base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(base)
-	_bg = _cover(MetaKit.grad_tex([[0.0, Color(0.15, 0.16, 0.22)], [0.6, Color(0.3, 0.28, 0.34)], [1.0, Color(0.16, 0.15, 0.16)]], Vector2(0.5, 0.0), Vector2(0.5, 1.0)))
+	# 最底下：拍下来的场景（糊的），上面压一层半透的亮色网格底 —— 主城隐约透出来，像磨砂玻璃
+	_bg = _cover(MetaKit.grad_tex([[0.0, Color(0.78, 0.84, 0.95)], [1.0, Color(0.9, 0.92, 0.97)]], Vector2(0.5, 0.0), Vector2(0.5, 1.0)))
 	_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	# 整体压暗一层（东西是直接浮在场景上的，底要沉下去），四周再暗一圈
-	var ink := Color(0.04, 0.035, 0.04)
-	var dim := ColorRect.new()
-	dim.color = Color(ink, 0.5)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(dim)
-	_cover(MetaKit.grad_tex([[0.0, Color(ink, 0.7)], [0.2, Color(ink, 0.1)], [0.75, Color(ink, 0.1)], [1.0, Color(ink, 0.75)]], Vector2(0.5, 0.0), Vector2(0.5, 1.0)))
-	_cover(MetaKit.grad_tex([[0.0, Color(ink, 0.0)], [0.55, Color(ink, 0.0)], [1.0, Color(ink, 0.6)]], Vector2(0.5, 0.5), Vector2(1.0, 0.95), true))
+	_bg.modulate = Color(0.92, 0.96, 1.08)
+	_vbg = VKBg.new()
+	_vbg.set("base_a", 0.84)
+	_vbg.set("code", "XIUXIAN // MENU")
+	_vbg.set("corner_deco", false)
+	_vbg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_vbg)
+
+
+## 页调：在底上铺一大块斜切蓝块（r 是页 / 界面坐标里的范围；size 为 0 = 收掉），watermark = 块里那行巨大的淡英文
+func set_backdrop(r: Rect2, watermark := "", col := VK.BLUE) -> void:
+	if _vbg == null:
+		return
+	var k := _ui.scale.x if _ui != null else 1.0
+	_vbg.set("block", Rect2(r.position * k, r.size * k))
+	_vbg.set("watermark", watermark)
+	_vbg.set("block_col", col)
+	_vbg.set("block_col_b", col.lightened(0.22))
 
 
 ## 拍一张当前场景糊开当背景，拍完把主视口的 3D 关掉（做法同 hero_select_ui.gd）
@@ -236,8 +257,11 @@ func _build_bar() -> void:
 	_ui.add_child(_host)
 	_bar = Control.new()
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar.draw.connect(_draw_bar)
 	_ui.add_child(_bar)
-	_back = MetaKit.round_button("meta_icon_back", 68.0)
+	# 返回：墨色斜切钮（左边一个 ‹ 图标）
+	_back = VKButton.make("返回", 156.0, 62.0, "ink", 26)
+	_back.set("icon_name", "back")
 	_back.pressed.connect(func() -> void:
 		click()
 		_close())
@@ -245,51 +269,71 @@ func _build_bar() -> void:
 	var seal := UiStyle.seal("", 50.0)
 	_seal_lab = seal.get_child(0) as Label
 	seal.name = "Seal"
+	seal.visible = false
 	_bar.add_child(seal)
-	_title = MetaKit.outlined(MetaKit.label("", 44, MetaKit.TEXT, true))
+	_title = MetaKit.label("", 44, MetaKit.TEXT, true)
 	_bar.add_child(_title)
-	_subtitle = MetaKit.outlined(MetaKit.label("", 21, Color(MetaKit.TEXT, 0.72)), 5)
+	_subtitle = MetaKit.label("", 21, MetaKit.TEXT_DIM)
 	_bar.add_child(_subtitle)
-	_rule = MetaKit.rule(600.0, Color(MetaKit.GOLD, 0.38))
+	_rule = MetaKit.rule(600.0, VK.BLUE)
+	_rule.visible = false          # 线在 _draw_bar 里画（要绕开钮和牌子）
 	_bar.add_child(_rule)
 	_money = HBoxContainer.new()
-	_money.add_theme_constant_override("separation", 12)
+	_money.add_theme_constant_override("separation", 18)
 	_money.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar.add_child(_money)
-	var m1 := MetaKit.money("lingshi", MetaKit.GOLD)
+	var m1 := MetaKit.money("lingshi", VK.YELLOW)
 	_money.add_child(m1[0])
 	_ls = m1[1]
-	# 第二块原来是仙玉，2026-11-25 换成境界小牌：一枚小徽记 + 「元婴期 · 2 层」
-	var m2 := MetaKit.money("lingshi", MetaKit.JADE)
-	var ic: TextureRect = (m2[0] as Node).get_child(0).get_child(0)
-	ic.texture = null
-	_xy_crest = Control.new()
-	_xy_crest.custom_minimum_size = Vector2(36, 36)
-	_xy_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 第二块：境界小牌（一枚小徽记 + 「元婴期 · 2 层」）
+	var m2 := MetaKit.money("realm", VK.BLUE)
+	var ic: Control = (m2[0] as Node).get_child(0).get_child(0)
+	for cn in ic.draw.get_connections():
+		ic.draw.disconnect(cn["callable"])
+	_xy_crest = ic
+	_xy_crest.custom_minimum_size = Vector2(38, 38)
 	_xy_crest.draw.connect(func() -> void:
-		MetaKit.draw_realm_crest(_xy_crest, _xy_crest.size * 0.5, 17.0, Profile.realm()))
-	ic.add_child(_xy_crest)
+		MetaKit.draw_realm_crest(_xy_crest, _xy_crest.size * 0.5, 15.0, Profile.realm(), -1, _t))
 	_money.add_child(m2[0])
 	_xy = m2[1]
+	_xy.add_theme_font_override("font", VK.body())
+	_xy.add_theme_font_size_override("font_size", 23)
 	# 提示条、飞图标层、二次确认都压在页上面
 	_fx = Control.new()
 	_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(_fx)
 	_toast = PanelContainer.new()
-	var ts := MetaKit.box(Color(0.07, 0.065, 0.08, 0.92), Color(MetaKit.GOLD, 0.5), 1.5, 22.0, 8.0).duplicate() as StyleBoxFlat
-	ts.content_margin_left = 26.0
-	ts.content_margin_right = 26.0
-	ts.content_margin_top = 9.0
-	ts.content_margin_bottom = 9.0
+	var ts := VK.sbox({"fill": VK.INK, "skew": VK.SKEW * 0.6, "stripe": VK.LIME, "stripe_w": 8.0, "shadow": Color(VK.INK, 0.2), "shadow_off": Vector2(5, 6)}).duplicate() as StyleBox
+	ts.content_margin_left = 34.0
+	ts.content_margin_right = 30.0
+	ts.content_margin_top = 10.0
+	ts.content_margin_bottom = 10.0
 	_toast.add_theme_stylebox_override("panel", ts)
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.visible = false
-	_toast_lab = MetaKit.label("", 24)
+	_toast_lab = MetaKit.label("", 24, Color.WHITE)
 	_toast.add_child(_toast_lab)
 	_ui.add_child(_toast)
 	_snd = AudioStreamPlayer.new()
 	add_child(_snd)
 	refresh_money(false)
+
+
+## 顶栏的装饰：返回钮右边一行英文小字 + 一道细长线（头上一截粗蓝）一直拉到货币牌前面，线尾三道斜杠
+func _draw_bar() -> void:
+	if _back == null or _money == null:
+		return
+	var y := 44.0
+	var x0 := _back.position.x + _back.size.x + 26.0
+	var x1 := _money.position.x - 30.0
+	if x1 - x0 < 120.0:
+		return
+	var f := VK.title()
+	var code := str(CODES.get(_key, "XIUXIAN // MENU"))
+	var tw := VK.text(_bar, f, code, x0, y - 12.0, 16, VK.SOFT)
+	VK.text(_bar, f, "XIUXIAN SYSTEM", x0 + tw + 14.0, y - 12.0, 13, VK.MUTE)
+	VK.rule(_bar, Vector2(x0, y + 8.0), Vector2(x1 - 44.0, y + 8.0), Color(VK.INK, 0.2), VK.BLUE)
+	VK.slashes(_bar, Vector2(x1 - 34.0, y + 1.0), 14.0, 3, [VK.PINK, VK.BLUE, VK.LIME])
 
 
 ## 界面自己的坐标里画面多大（画面窄于 1500 时整块缩小，这个数就比画面大）
@@ -308,16 +352,18 @@ func _layout() -> void:
 	_ui.size = us
 	_host.size = us
 	_fx.size = us
-	_back.position = Vector2(MARGIN, 14.0)
+	_back.position = Vector2(MARGIN, 16.0)
 	var seal := _bar.get_node("Seal") as Control
 	seal.position = Vector2(MARGIN + 68.0 + 20.0, 23.0)
 	_title.position = Vector2(seal.position.x + 62.0, 14.0)
 	_title.size = _title.get_minimum_size()
 	_subtitle.position = Vector2(_title.position.x + _title.size.x + 18.0, 14.0 + (_title.size.y - _subtitle.get_minimum_size().y) * 0.5 + 4.0)
 	_money.size = _money.get_combined_minimum_size()
-	_money.position = Vector2(us.x - MARGIN - _money.size.x, 22.0)
+	_money.position = Vector2(us.x - MARGIN - _money.size.x, 20.0)
 	_rule.size = Vector2(us.x - MARGIN * 2.0, 12.0)
 	_rule.position = Vector2(MARGIN, BAR_H - 12.0)
+	_bar.size = Vector2(us.x, BAR_H)
+	_bar.queue_redraw()
 	if _bg != null:
 		_bg.pivot_offset = vs * 0.5
 	if is_instance_valid(page) and page.has_method("layout"):
@@ -330,6 +376,8 @@ func _process(dt: float) -> void:
 	if _bg != null:
 		var z := 1.08 + 0.012 * sin(_t * 0.3)
 		_bg.scale = Vector2(z, z)
+	if _xy_crest != null and int(_t * 20.0) != int((_t - dt) * 20.0):
+		_xy_crest.queue_redraw()          # 徽记外圈的刻度慢慢转（一秒 20 次就够）
 
 
 ## 灵石换成存档里的数（animate = 数字滚过去）；境界小牌跟着存档境界 / 层
@@ -343,7 +391,7 @@ func refresh_money(animate := true) -> void:
 	var r := Profile.realm()
 	var lv := int(Profile.cult(r)[0])
 	_xy.text = "%s期 · %d 层" % [str(Realm.LIST[r]["name"]), lv - r * 3]
-	_xy.add_theme_color_override("font_color", MetaKit.realm_col(r).lightened(0.25))
+	_xy.add_theme_color_override("font_color", VK.INK)
 	if _xy_crest != null:
 		_xy_crest.queue_redraw()
 	if is_inside_tree():
@@ -355,6 +403,7 @@ func _relayout_money() -> void:
 		return
 	_money.size = _money.get_combined_minimum_size()
 	_money.position.x = ui_size().x - MARGIN - _money.size.x
+	_bar.queue_redraw()
 
 
 # ====================================================================
@@ -443,6 +492,10 @@ func _show_page() -> void:
 	(_bar.get_node("Seal") as CanvasItem).visible = str(info[0]) != ""
 	_title.visible = str(info[1]) != ""
 	_subtitle.visible = str(info[2]) != ""
+	if _vbg != null:
+		_vbg.set("code", "XIUXIAN // " + str(CODES.get(_key, "MENU")).get_slice(" ", 0))
+		set_backdrop(Rect2())          # 换页先收掉上一页的蓝块（新页在 layout 里自己再铺）
+	_bar.queue_redraw()
 	var scr: GDScript = load(str(PAGES[_key]))
 	page = scr.new()
 	page.set("shell", self)
@@ -504,28 +557,40 @@ func open_heroes() -> void:
 # 页用得上的几样
 # ====================================================================
 
-## 顶上正中滑下来一条提示，两秒后收走
+## 顶上正中弹下来一条提示（墨底斜签 + 左边一道色条：好消息青、坏消息红、平常黄绿），两秒后斜着收走
 func toast(text: String, col := MetaKit.TEXT) -> void:
 	_toast_n += 1
 	var n := _toast_n
 	_toast_lab.text = text
-	_toast_lab.add_theme_color_override("font_color", col)
+	var stripe := VK.LIME
+	if col == MetaKit.BAD or col == VK.RED:
+		stripe = VK.RED
+	elif col == MetaKit.JADE or col == VK.TEAL:
+		stripe = VK.TEAL
+	elif col.get_luminance() > 0.3 and col != MetaKit.TEXT:
+		stripe = col
+	var sb := _toast.get_theme_stylebox("panel")
+	sb.set("stripe", stripe)
+	_toast_lab.add_theme_color_override("font_color", Color.WHITE)
 	_toast.visible = true
 	_toast.size = _toast.get_combined_minimum_size()
 	var us := ui_size()
-	_toast.position = Vector2((us.x - _toast.size.x) * 0.5, -10.0)
+	_toast.pivot_offset = _toast.size * 0.5
+	_toast.position = Vector2((us.x - _toast.size.x) * 0.5, -20.0)
 	_toast.modulate.a = 0.0
+	_toast.scale = Vector2(0.9, 0.9)
 	var t := MetaKit.tween(_toast)
 	t.set_parallel(true)
-	t.tween_property(_toast, "modulate:a", 1.0, 0.16)
-	t.tween_property(_toast, "position:y", 22.0, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_property(_toast, "modulate:a", 1.0, 0.12)
+	t.tween_property(_toast, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_property(_toast, "position:y", 104.0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	t.chain().tween_interval(2.0)
 	t.chain().tween_callback(func() -> void:
 		if n == _toast_n:
-			MetaKit.tween(_toast).tween_property(_toast, "modulate:a", 0.0, 0.25)
-			MetaKit.tween(_subtitle).tween_property(_subtitle, "modulate:a", 1.0, 0.25))
-	# 提示条出来时题头那句小字先让开（两样叠在顶栏正中）
-	MetaKit.tween(_subtitle).tween_property(_subtitle, "modulate:a", 0.0, 0.12)
+			var t2 := MetaKit.tween(_toast)
+			t2.set_parallel(true)
+			t2.tween_property(_toast, "modulate:a", 0.0, 0.2)
+			t2.tween_property(_toast, "position:x", _toast.position.x + 60.0, 0.2).set_ease(Tween.EASE_IN))
 
 
 func ok(text: String) -> void:
@@ -537,7 +602,7 @@ func warn(text: String) -> void:
 	sfx("block", -14.0)
 
 
-## 二次确认：正中一张墨玉片，text 一句话，yes 按钮上的字，点了调 on_yes
+## 二次确认：底压暗，正中一张白卡（墨色题签「确认 //」+ 一句话 + 两颗钮），弹进来；text 一句话，yes 按钮上的字，点了调 on_yes
 func confirm(text: String, yes: String, on_yes: Callable) -> void:
 	if is_instance_valid(_modal):
 		_modal.queue_free()
@@ -547,24 +612,31 @@ func confirm(text: String, yes: String, on_yes: Callable) -> void:
 	_modal.mouse_filter = Control.MOUSE_FILTER_STOP
 	_ui.add_child(_modal)
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.02, 0.025, 0.62)
+	dim.color = Color(0.09, 0.1, 0.16, 0.5)
 	dim.size = us
 	_modal.add_child(dim)
 	var card := PanelContainer.new()
-	var s := MetaKit.glass(18.0, 0.55, Color(0.085, 0.08, 0.095, 0.97)).duplicate() as StyleBoxFlat
-	s.set_content_margin_all(30.0)
+	var s := VK.sbox({"fill": VK.PAPER, "line": VK.INK, "line_w": 3.0, "cut": 26.0, "shadow": VK.BLUE, "shadow_off": Vector2(10, 10), "top": VK.PINK, "top_w": 6.0}).duplicate() as StyleBox
+	s.set_content_margin_all(34.0)
+	s.content_margin_top = 70.0
 	card.add_theme_stylebox_override("panel", s)
 	_modal.add_child(card)
+	var head := Control.new()
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.draw.connect(func() -> void:
+		var w := VK.head_tab(head, Vector2(0, 0), "确认", 24, 42.0)
+		VK.text(head, VK.title(), "CONFIRM // CHECK", w + 10.0, 21.0, 14, VK.MUTE))
+	card.add_child(head)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 22)
+	v.add_theme_constant_override("separation", 26)
 	card.add_child(v)
-	var l := MetaKit.para(text, 26, 560.0, MetaKit.TEXT)
+	var l := MetaKit.para(text, 27, 560.0, VK.INK)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	v.add_child(MetaKit.divider(560.0))
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 22)
+	row.add_theme_constant_override("separation", 26)
 	v.add_child(row)
 	var no := MetaKit.button("再想想", 210.0, 66.0, "ghost")
 	var m := _modal
@@ -573,6 +645,7 @@ func confirm(text: String, yes: String, on_yes: Callable) -> void:
 		m.queue_free())
 	row.add_child(no)
 	var yb := MetaKit.button(yes, 250.0, 66.0, "primary")
+	yb.set("arrow", true)
 	yb.pressed.connect(func() -> void:
 		m.queue_free()
 		on_yes.call())
@@ -580,9 +653,16 @@ func confirm(text: String, yes: String, on_yes: Callable) -> void:
 	_modal_yes = yb
 	card.size = card.get_combined_minimum_size()
 	card.position = ((us - card.size) * 0.5).floor()
-	MetaKit.fade_in(dim, 0.0, 0.12)
-	MetaKit.pop(card, 0.9)
-	MetaKit.fade_in(card, 0.0, 0.12)
+	# 题签贴在卡片左上角里面（PanelContainer 会把孩子拉满：题签用 top_level 自己摆）
+	head.top_level = true
+	head.size = Vector2(400, 44)
+	head.global_position = card.global_position + Vector2(26.0, 18.0)
+	MetaKit.fade_in(dim, 0.0, 0.14)
+	MetaKit.pop(card, 0.86)
+	MetaKit.fade_in(card, 0.0, 0.1)
+	card.resized.connect(func() -> void:
+		if is_instance_valid(head):
+			head.global_position = card.global_position + Vector2(26.0, 18.0))
 
 
 ## 自检用：确认框开着就点「确认」那颗，返回点到没有
@@ -621,6 +701,9 @@ func fly(tex: Texture2D, from: Vector2, to: Vector2, done := Callable(), s0 := 7
 	t.tween_property(r, "modulate:a", 0.25, 0.3).set_ease(Tween.EASE_IN)
 	t.chain().tween_callback(func() -> void:
 		r.queue_free()
+		# 到了：一圈小放射 + 一道圈（漫画「叮」）
+		VKFx.burst(_fx, b, VK.YELLOW, 10.0, 54.0, 10, 0.36)
+		VKFx.rings(_fx, b, VK.BLUE, 8.0, 46.0, 1, 0.0, 0.34, 4.0)
 		if done.is_valid():
 			done.call())
 

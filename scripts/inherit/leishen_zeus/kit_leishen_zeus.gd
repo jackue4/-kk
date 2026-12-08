@@ -901,6 +901,12 @@ func _aim_ray(off: Vector2) -> Array:
 		o = c3.project_ray_origin(sc)
 		d = c3.project_ray_normal(sc)
 		right = c3.global_basis.x
+		if player.cam != null and player.cam.has_method("unyaw_ray"):
+			# 12-08 蓄力镜头绕到斜侧面（cam_req 的 yaw 只转视角）：瞄准照旧按没转之前的那条视线算，镜头转过去出手方向不跟着偏
+			var ur: Array = player.cam.unyaw_ray(o, d)
+			o = ur[0]
+			d = ur[1]
+			right = Basis(Vector3.UP, -float(player.cam.req["yaw"])) * right
 	if off != Vector2.ZERO:
 		d = d.rotated(Vector3.UP, -off.x)
 		right = right.rotated(Vector3.UP, -off.x)
@@ -1381,6 +1387,13 @@ func btn_act(id: String) -> String:
 	if r is String:
 		return r
 	return "jump" if id == "move" else ""
+
+
+## 2026-12-07 触屏攻键摇杆：蓄力（凝矛 / 定势）中才要（按住「攻」拖 = 调出手角度，见 lz_charge._aim_tick）
+func atk_stick_on() -> bool:
+	if not _fruit_on() or _mod("charge") == null:
+		return false
+	return bool(_mcall("charge", "active", []))
 
 
 func btn_ring(id: String) -> Array:

@@ -1,0 +1,28 @@
+2026-12-08 17:55 gh-pages 9caea5a -> 6deb3d0（叠包：底 = 线上 9caea5a（别的会话的教学场对冲），只换 / 加这次的脚本和 uid 表；源码没提交）
+用户原话：「养成做的太花了……左侧是一个轮盘的样式，去选要养成的卡片，右侧是详细的信息，也可以看到属性，技能，觉醒状态，通过小页签切换」
+「质感不够，不要用这种直角，做点倒角，圆润一点，卡片地下的投影也很假，你不觉得吗？将整体质感提升一下」
+
+内容：
+- 新套件 scripts/vivid/vk_soft.gd（圆角形 rr / 软影 shadow / 釉面 face / 白卡 panel / 凹槽 well / 软圆 soft / 有体积的圆 orb）+ vk_soft_button.gd（圆润按钮）
+- 传承 · 养成（page_grow.gd）：左边轮盘选卡、右边属性 / 技能 / 觉醒小页签；整页圆润化，卡底下的地影跟着浮起变淡变大
+- 传承外壳（inherit_ui.gd）：顶部页签圆药丸、返回圆润按钮、提示条 / 资源条圆角软影
+- 法诀页（fj_page.gd / fj_show.gd + vk_roster.gd / fj_skin.gd）：同一套圆润画法
+- 圆角渐变一形一次 draw_polygon（第一版在脚本里三角化逐片画，网页单线程上法诀页的眼睛恢复 / 实测数字超时，改后网页 0 条有问题）
+
+叠包核对（pck_diff 线上 9caea5a → 新包）：只在新包 8 项 = scripts/vivid/{vk_soft,vk_soft_button,vk_roster,fj_skin}.gd(c/remap)；
+内容不同 5 项 = uid 表 + fj_page / fj_show / inherit_ui / page_grow。
+保持线上原字节（--from 线上包）：scripts/main.gdc、hub_hall.gdc、kit_base.gdc、heroes/kit_canghong2.gdc、raid_profile.gdc、类表、得意黑字体缓存；
+丢掉（--drop）：scripts/cel/、shaders/cel/（别的会话的三渲二测试，没上线）。js / wasm / worklet 不动。
+pck 73,307,956 -> 73,352,880（md5 11746fb19335bbc5e3553b78f6cf4482）；index.html 只改 fileSizes。
+
+验证：
+- 原生：法诀页 --fj-show=page 桌面 / 4:3 / 触屏兼容 各 39/39，--fj-wpage 5/5；传承 ui_test 手机档 12 个场景（grow / cards / draw1 / draw10 / forge / synth / synthaw / fuse / decomp / keep 全过；
+  hub 1 项、codex 1 个 SCRIPT ERROR 是老测试本身的问题：入口顺序预期没跟上 12-08 徽章、调了不存在的 _cur_card）；grow 另跑 1701×900 兼容触屏 / 1600×900 / 1440×1080 / 1280×720 全过
+- 网页（无界面 Edge，本地 8933）：--fj-show=page --touch 完：0 条有问题、0 SCRIPT ERROR（线上老包同样 0）；
+  主城 --touch --inherit-max 点「传承」（画布右起 374, 60）进养成，截图轮盘 / 页签 / 软影 / 地影正常
+- 线上：index.html fileSizes 73352880、index.pck content-length 73352880
+网页探针：web_click_probe 截图回包在重场景下要 ~10 秒（原来 pump 1.5 秒收不到），草稿副本 probe/click2.py 加 fromSurface + 等 6 秒；主城在无界面 Edge 里约 140 秒才载完
+草稿：C:/Users/CHENYA~1/AppData/Local/Temp/claude/s/536174134933/scratchpad/soft；本地网页目录 C:/Users/chenyahan/xian_web_soft
+
+追加 18:0x gh-pages 6deb3d0 -> 4caee1c：养成名字卡小字「LEGACY // 品阶」+6、名字 +46（原来 +10 / +42 贴在一起）；叠包只换 scripts/inherit/page_grow.gdc（pck_diff 只差这一项），
+pck 73,352,880 -> 73,352,848；原生养成触屏兼容 / 1280×720 全过（1280×720 「关掉后暂停解除」偶发一次、重跑过），网页点「传承」进养成截图正常、0 SCRIPT ERROR。

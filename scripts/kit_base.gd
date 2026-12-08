@@ -127,12 +127,17 @@ var _lv_pop_t := -10.0
 ## 键盘按到没开放的技能（触屏上这颗键根本不露）：灰闪 + 头顶一行「筑基一层开放」
 func _deny_lv(i: int) -> void:
 	_deny()
+	_deny_pop(Unl.lock_text(Unl.skill_id(i)))
+
+
+## 放不出来时头顶飘一行灰字（0.8 秒内只飘一次）。2026-12-08 从 _deny_lv 拆出来，落英「身边无人」也用
+func _deny_pop(text: String) -> void:
 	var now := Time.get_ticks_msec() * 0.001
 	if now - _lv_pop_t < 0.8 or Vfx.root == null or not is_instance_valid(Vfx.root):
 		return
 	_lv_pop_t = now
 	var l := Label3D.new()
-	l.text = Unl.lock_text(Unl.skill_id(i))
+	l.text = text
 	l.font = Vfx.font
 	l.font_size = 46
 	l.pixel_size = 0.0075

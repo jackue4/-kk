@@ -168,8 +168,9 @@ async def main() -> None:
                         await pump(float(st[1]))
                     elif kind == "shot":
                         shots[mid + 1] = os.path.join(shot_dir, str(st[1]) + ".jpg")      # 先登记再发：回包可能在 send 返回前就到了
-                        await send("Page.captureScreenshot", {"format": "jpeg", "quality": 80})
-                        await pump(1.5)
+                        # 2026-12-08：重场景（主城 / 传承页）里截图回包要 ~10 秒，原来只等 1.5 秒、后面又没有 sleep 就收不到；fromSurface 直接取合成结果
+                        await send("Page.captureScreenshot", {"format": "jpeg", "quality": 80, "fromSurface": True, "optimizeForSpeed": True})
+                        await pump(6.0)
                         note("[probe] 截图 " + str(st[1]))
                     elif kind == "click":
                         note("[probe] 点 (%s, %s)" % (st[1], st[2]))

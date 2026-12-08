@@ -1,0 +1,15 @@
+2026-12-08 凌晨 gh-pages c72e257 -> 18bc92b（整包导出；上次部署之后线上没有别人的提交）
+用户原话：「雷神变身后面的装饰改为三个雷电造型，觉醒后要有更帅的变化，然后手机端玩的时候，变身后雷电的武器看不到了 修复这个问题，然后蓄力的时候，凝聚武器的效果不明显，你可以用消融的表现幻化出一个雷电长矛，蓄力的时间可以缩短一点，然后长按蓄力的时候我希望可以通过攻击摇杆调整角度，然后现在第一段攻击没命中的话，过去捡矛后又自动攻击了，修复这些问题」
+- 雷冠：三道「⚡」闪电（look_leishen_zeus.bolt_mesh，隔 0.9~1.9 秒重劈）；觉醒拉长 1.25 倍 + 分叉 + 锯齿雷环 jag_ring_mesh + 三尖炸星芒跳电
+- 手机网页肩后雷矛看不见：兼容渲染器里 instance uniform 会串位（矛飞一趟 / 召回、旁边出过拖尾电弧后，矛身常驻节点读错参数就不画了；新挂的实例照样画得出）。
+  着色器拆成 shaders/lzn_light_body.gdshaderinc + lzn_light.gdshader（逐实例参数）+ lzn_light_m.gdshader（#define LZN_MATP，参数写在材质上）；
+  兼容渲染器上 lz_spear 常驻件 _own_parts() / 外形雷冠 + 雷环 + 臂上雷纹 own_mat()，参数一律经 Sp.ip() 写。桌面 Forward+ 不变
+- 蓄力凝矛：消融幻化（lzn_light 加 dslv，lz_spear.dissolve_in）；三档 0.35/0.80/1.30 -> 0.25/0.55/0.90
+- 触屏攻键摇杆：按住「攻」拖 = 蓄力瞄准（touch_controls 写 player meta atk_stick；±40° / +22°）
+- 打空追矛：拔起就收手，不再自动接 S1（lz_m1 _want_gnd）
+- pck 56,728,752 -> 56,746,640；pck_diff 只差：uid_cache、kit_inherit / kit_leishen_zeus / look_leishen_zeus / lz_charge / lz_ids / lz_m1 / lz_spear / touch_controls 的 .gdc、
+  三个走查 lz48_chg / lz48_look / lz48_miss、lzn_light.gdshader，新增 lzn_light_body.gdshaderinc、lzn_light_m.gdshader
+- 验证：桌面（Forward+ 和 --gl）lz48_look / lz48_miss / lz48_m1 全过，lz48_chg 过（--gl 一次「裂隙命中包」方向 0.96 < 0.98 偶发，另几次都过，和这次改动无关）；
+  无界面 Edge 探针 lz48_look stand,form（含觉醒）全过，新回归「飞一趟收回来肩后矛还画得出」（开关交替五张取中位数，门槛 1.5 倍噪声 + 1000）网页基础 / 觉醒都过；
+  正式页面开机 grant leishen_zeus Lv30 aw4 ×99 ok、0 SCRIPT ERROR、预热 88 s（无界面浏览器锁鼠标被拒的 DOMException 一条，非游戏脚本）
+- 线上：content-length 56,746,640，pck md5 6DD77AD42157A10534585486847BB84B 与导出一致，html 一致；index.js 沿用线上。源码没提交

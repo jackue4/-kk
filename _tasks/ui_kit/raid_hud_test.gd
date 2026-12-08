@@ -1,7 +1,8 @@
 extends SceneTree
 ## 大世界界面的手机布局小样页：不进游戏，用假数据（mock_raid.gd）把 raid_hud.gd 真的建出来，
 ## 再把玩家牌、触屏按钮（按 touch_controls.gd 的 BUTTONS 画圈，空战才有的也画上）、空战目标面板的位置摆上，
-## 截三张图看有没有互相压着：① 拾取卡片 + Boss 血条 ② 背包打开 ③ 背包里选中一件。
+## 截图看有没有互相压着：① 拾取卡片 + Boss 血条 + 获得提示 + 读条 ② 背包打开 ③ 背包里选中一件
+## ④ 进区域题名 + 中上播报 ⑤ 禁地最后 10 秒 + 高阶「获得」⑥ 身死结算（2026-12-08「晴空漫画」换风格时加了 ④ ~ ⑥，按真实时间排）。
 ## 用法（要真窗口，走 run_hidden；分辨率就是手机上的界面大小，2868×1320 的手机去掉两边黑边约等于 1701×900）：
 ##   python _tasks/trailer/run_hidden.py . _shots/rhud --resolution 1701x900 -s res://_tasks/ui_kit/raid_hud_test.gd -- <输出目录> [前缀] [--desktop] [--web-fonts]
 
@@ -80,8 +81,9 @@ func _initialize() -> void:
 	# 假管理器 + 真界面
 	_mgr = Mock.new()
 	root.add_child(_mgr)
-	_mgr.bag = [Items.gear(1, 1), Items.pill(1, 1), Items.herb(0), Items.herb(0), Items.tool("reveal"), Items.gear(0, 1),
-			Items.gear(2, 1), Items.mat(0), Items.mat(0), Items.pill(3, 1)]
+	# 2026-12-04 丹药删了（Items.pill 没了），换成别的东西
+	_mgr.bag = [Items.gear(1, 1), Items.key(2), Items.herb(0), Items.herb(0), Items.tool("reveal"), Items.gear(0, 1),
+			Items.gear(2, 1), Items.mat(0), Items.mat(0), Items.gear(3, 2), Items.frag(3)]
 	_mgr.gear = [Items.gear(1, 0)]
 	_hud = RaidHud.new()
 	_hud.font = font
@@ -135,25 +137,63 @@ func _save(name: String) -> void:
 	print("saved ", path, " ", img.get_size())
 
 
+var _t0 := 0
+var _step := 0
+
+
+## 按真实时间排的几步（帧率不稳也照样拍到动画放完的样子）
 func _process(_dt: float) -> bool:
 	_n += 1
 	if _n >= 2:
 		_plate.set_values(3, 1.0, 407, 106.0, 106.0, 10, 0.4, 989)      # 2026-11-20 夜：灵力按单位传（元婴 106，显示 130）、战力按 combat_stats.power
 	if _n == 2:
-		_mgr.set_loot([Items.pill(3, 1), Items.mat(0), Items.pill(0, 1), Items.gear(2, 0), Items.key(4)])
-		_hud.toast("拾得 中品凝魂丹", Color(0.86, 0.7, 1.0))
+		_t0 = Time.get_ticks_msec()
+		_mgr.set_loot([Items.gear(3, 1), Items.mat(0), Items.herb(0), Items.gear(2, 0), Items.key(4)])
+		_hud.toast("拾得 下品聚灵草", Color(0.86, 0.7, 1.0))
 		_hud.toast("背包满了，先腾一格", Color(1.0, 0.6, 0.5))
-	elif _n == 16:
+		_hud.feed(Items.gear(2, 0))
+		_hud.feed(Items.herb(0), 3)
+		_mgr.extract_k = 0.46
+		return false
+	if _n < 2:
+		return false
+	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
+	if _step == 0 and t > 0.9:
+		_step = 1
 		_save("1_loot")
-		print("[rhud] 画面 %s　卡片列 %s　纸条 %s　Boss 条 %s" % [root.get_visible_rect().size, Rect2(_hud._loot_wrap.position, _hud._loot_wrap.size),
+		print("[rhud] 画面 %s　卡片列 %s　信息牌 %s　Boss 条 %s" % [root.get_visible_rect().size, Rect2(_hud._loot_wrap.position, _hud._loot_wrap.size),
 				Rect2(_hud._info_bg.position, _hud._info_bg.size), Rect2(_hud._boss_bg.position, _hud._boss_bg.size)])
+		_mgr.extract_k = 0.0
 		_hud.toggle_bag()
 		_pad.visible = false
-	elif _n == 30:
+	elif _step == 1 and t > 1.8:
+		_step = 2
 		_save("2_bag")
 		print("[rhud] 面板 %s 缩放 %s" % [Rect2(_hud._panel.position, _hud._panel.size * _hud._panel.scale), _hud._panel.scale])
 		_hud._select("bag", 0)
-	elif _n == 44:
+	elif _step == 2 and t > 2.5:
+		_step = 3
 		_save("3_bag_sel")
+		_hud.toggle_bag()
+		_pad.visible = _touch
+		_mgr.near_loot = []
+		_hud.title("黄枫谷", "妖兽 筑基期 · 灵气充盈", Color(0.95, 0.7, 0.2), "境")
+		_hud.banner("妖王现身", "枫谷妖王 · 小心它的扑击", Color(1.0, 0.3, 0.4))
+	elif _step == 3 and t > 4.0:
+		_step = 4
+		_save("4_title")
+		_mgr.t_left = 7.35
+		_hud.boss = null
+		_hud.feed(Items.gear(4, 0))
+		_hud.feed(Items.gear(3, 2))
+	elif _step == 4 and t > 4.6:
+		_step = 5
+		_save("5_last10")
+		_hud.show_result(false, [Items.gear(2, 0), Items.herb(0), Items.mat(0)], 1234, 7, 56789,
+				{"ins": 320.0, "lost_gear": [Items.gear(3, 1)], "ring": [Items.herb(0)]})
+		_pad.visible = false
+	elif _step == 5 and t > 6.8:
+		_step = 6
+		_save("6_fail")
 		return true
 	return false

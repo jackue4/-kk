@@ -63,11 +63,13 @@ var cine_fov := BASE_FOV
 ## kit 不写 / 返回 {} / 传承结束换回英雄 kit → 平滑回到原样。演出镜头 cine_k 照样盖在最上面。
 ##   dist（距离倍数，1）· height（取景中心抬高，米）· side（横向偏移，米，+ = 往右）· fov（视野加，度）· roll（侧倾，弧度）
 ##   pitch（只歪视角的俯仰，弧度，− = 往下看；不改 yaw / pitch 本身，飞行方向不受影响）· lag（0~1，取景中心慢跟）
+##   yaw（2026-12-08：只绕取景中心转视角，弧度，+ = 机位绕到右边、往左看；yaw 本身不动 —— 瞄准要按这个量扣回去，见 unyaw_ray）
 ##   focus（Node3D：双人取景，取景中心往两人中点挪、按距离拉远、快出画时轻轻转过去）· follow（Node3D：取景中心换成它）· rate（过渡快慢，缺省 4）
-const REQ_ZERO := {"dist": 1.0, "height": 0.0, "side": 0.0, "fov": 0.0, "roll": 0.0, "pitch": 0.0, "lag": 0.0}
+const REQ_ZERO := {"dist": 1.0, "height": 0.0, "side": 0.0, "fov": 0.0, "roll": 0.0, "pitch": 0.0, "lag": 0.0, "yaw": 0.0}
 var req := REQ_ZERO.duplicate()      # 平滑后正在生效的量（自检读它）
 var req_focus_k := 0.0               # 双人取景的权重（0~1）
 var req_follow_k := 0.0              # 取景中心交给 follow 节点的程度（0~1）
+var _req_piv := Vector3.ZERO         # 上一帧的取景中心（unyaw_ray 绕它转回去）
 var _rq_focus_p := Vector3.ZERO      # focus / follow 最后一次的位置（节点没了也能平滑退回来）
 var _rq_follow_p := Vector3.ZERO
 var _rq_piv := Vector3.INF           # lag 慢跟的取景中心
@@ -175,7 +177,19 @@ const FLY_FOV := 6.0
 const FLY_IN := 0.12
 const FLY_OUT := 0.55
 const FLY_KEEP_SIDE := 3.0     # 这么多秒内再飞：照上次那一侧歪
+## 2026-12-08 用户：「我不需要每次起来空战都要那种镜头表现，而是当攻击目标大于一定距离跟高度的时候，你再触发，平时正常的战斗距离无需」。
+## 什么时候值得给飞扑运镜（fly_worth）：飞的路程 ≥ FLY_WORTH_FAR 米（远处的目标，RUSH_R 36 米以内的平常交手多在 15 米内），
+## 或者要往上爬 ≥ FLY_WORTH_RISE 米且路程 ≥ FLY_WORTH_RISE_D 米（从低处起飞去打天上的目标）。平常距离的突进 / 冲刺 / 追身一律不给。
+const FLY_WORTH_FAR := 22.0
+const FLY_WORTH_RISE := 8.0
+const FLY_WORTH_RISE_D := 14.0
 static var fly_legacy := false
+
+
+## 从 from 飞到 to 这一趟值不值得给飞扑运镜（见 FLY_WORTH_FAR 那段说明）。各处（空战突进 / 冲刺 / 蓄力飞扑、传承的追矛 / 猛冲）都问它
+static func fly_worth(from: Vector3, to: Vector3) -> bool:
+	var d := from.distance_to(to)
+	return d >= FLY_WORTH_FAR or (to.y - from.y >= FLY_WORTH_RISE and d >= FLY_WORTH_RISE_D)
 ## 2026-12-07 空战取景（MIGHTREYA 录像：低机位 + 广角 + 两个人都框进来；_tasks/air_cine/PLAN.md 第一期）。近身斗法锁定时（_duel_k）：
 ## 视野 +AIR_FOV、机位压低 AIR_DROP 米并略仰 AIR_LOOK_UP（上半屏留给天空，显得场面大）、机位往右让 AIR_SIDE 米（主角落在画面左下、对手偏右），
 ## 跟随距离随两人相距伸缩（每米 AIR_SEP_K，最多 AIR_SEP_MAX）。只动构图和距离，换位按住 / 平稳回正那套稳定规则一点不动。
@@ -421,6 +435,15 @@ func fly_follow(dir: Vector3, sec: float, power := 1.0) -> void:
 	else:
 		_fly_pow = maxf(_fly_pow, clampf(power, 0.0, 1.0))
 	_fly_left = maxf(_fly_left, sec)
+
+
+## 软镜头请求的 yaw 只转了视角：把从镜头出发的一条视线 [起点, 方向] 转回「没转视角时」那条（瞄准照旧按原来的方向算）
+func unyaw_ray(o: Vector3, d: Vector3) -> Array:
+	var ry := float(req["yaw"])
+	if absf(ry) <= 0.0005:
+		return [o, d]
+	var r := Basis(Vector3.UP, -ry)
+	return [_req_piv + r * (o - _req_piv), r * d]
 
 
 ## 飞到了（比预计早）：取景中心开始追上去、侧倾回正
@@ -678,6 +701,10 @@ func _process(dt: float) -> void:
 	var rq_pitch := float(req["pitch"])
 	if absf(rq_pitch) > 0.0005:
 		b = b * Basis(Vector3.RIGHT, rq_pitch)      # 2026-12-02 凡阶 3C：只歪视角（− = 往下看，机位绕到上方），yaw / pitch 本身不动
+	var rq_yaw := float(req["yaw"])
+	if absf(rq_yaw) > 0.0005:
+		b = Basis(Vector3.UP, rq_yaw) * b           # 2026-12-08：只绕取景中心转视角（雷神蓄力的斜侧越肩），yaw 本身不动
+	_req_piv = pivot
 	# 空战取景（见 AIR_FOV 那段说明）
 	var ak := 0.0 if (air_frame_legacy or legacy_duel) else _duel_k * _duel_k * (3.0 - 2.0 * _duel_k)
 	if ak > 0.001 and locked:

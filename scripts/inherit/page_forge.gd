@@ -710,13 +710,16 @@ func _draw_chip(c: Button, t: int) -> void:
 	var s := "×%d" % n
 	var lit := n > 0
 	if _mode == "synth":
-		# 「有/要」写在品阶字底下一行（挤在右边会压着「神」字）；上千写成 1.2k
+		# 「有/要」写在品阶字底下一行（挤在右边会压着「神」字）；上万写成 12.3k
 		var cost := int(Defs.SYNTH_COST[t])
 		var hv := Store.shards(t)
 		var cs := "%s/%d" % [_kfmt(hv), cost]
 		var clit := hv >= cost
-		c.draw_string_outline(f, Vector2(60, 70 + oy), cs, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, 4, Color(0.02, 0.02, 0.03, 0.9))
-		c.draw_string(f, Vector2(60, 70 + oy), cs, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, Color(1, 0.95, 0.85) if clit else UI.TEXT_DIM)
+		var cfs := 21      # §二十五：「12.3k/200」这种九个字的窄一号，别出片
+		while cfs > 15 and f.get_string_size(cs, HORIZONTAL_ALIGNMENT_LEFT, -1, cfs).x > r.size.x - 66.0:
+			cfs -= 1
+		c.draw_string_outline(f, Vector2(60, 70 + oy), cs, HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, 4, Color(0.02, 0.02, 0.03, 0.9))
+		c.draw_string(f, Vector2(60, 70 + oy), cs, HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, Color(1, 0.95, 0.85) if clit else UI.TEXT_DIM)
 		return
 	if dis:
 		s = "极"
@@ -735,13 +738,9 @@ func _draw_chip(c: Button, t: int) -> void:
 
 
 ## 品阶片上的份数：融合 / 分解 = 这一阶手里的份数（§十四 不再留一份）
-## 碎片数写短：上千 1.2k、上万 12k（合成片「有/要」那一行）
+## 碎片数写短（合成片「有/要」那一行）：§二十五 合成价是三位数，9999 以内照写，上万才 12.3k
 static func _kfmt(n: int) -> String:
-	if n >= 10000:
-		return "%dk" % (n / 1000)
-	if n >= 1000:
-		return "%.1fk" % (float(n) / 1000.0)
-	return str(n)
+	return Defs.short_n(n)
 
 
 func tier_copies(t: int) -> int:
@@ -879,7 +878,7 @@ func _refresh_stage() -> void:
 			var cost := int(Defs.SYNTH_COST[tk])
 			var have := Store.shards(tk)      # §十八：花本阶碎片
 			_cost_ic.texture = Defs.shard_icon(tk)
-			_cost_lab.text = "%d/%d" % [have, cost]
+			_cost_lab.text = "%s/%d" % [_kfmt(have), cost]      # §二十五：上万才缩写
 			_cost_lab.add_theme_color_override("font_color", Color(1, 0.97, 0.9) if have >= cost else Color(1.0, 0.5, 0.42))
 			var o := Store.owned(_sel)
 			if o.is_empty():

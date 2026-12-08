@@ -1,0 +1,8 @@
+2026-12-07 20:3x gh-pages a0ec78f -> eec9c6b（整包导出，源码 cd9a43c = 工作区全部改动入库后）
+用户原话：「推送所有本地变更，然后部署网页端，网页端部署也要常驻雷神，满级，永久时间 / 完成后部署到现有网页」
+- 源码：raid-block-world 66db758 -> cd9a43c（6270f45 雷神入库 + cd9a43c 空战运镜 / 雷神远掷 / 网页默认雷神 + 别的会话已上线未入库的剑 / 风火轮 / 飘字 + 未上线的 back_blur 修复）；_tasks/air_cine/ref（别家游戏录像拆帧）没入库
+- 网页默认雷神：inherit_defs.web_default() = 网页 且 没带启动参数；main 走 cmd_args() 补 --inherit-grant=leishen_zeus:30:4:99 --inherit-forever，fruit_layer 永久，unlocks 传承各品阶开放。探针页带参数不受影响
+- pck 55,197,932 -> 56,724,476；pck_diff：新增 101 项（雷神全套、comic_hit / fly_trail、lz 着色器 / 贴图、shard_5），不同 33 项（帝阶界面 card3d / codex / page_* / inherit_card 等、air_melee / camera_rig / main / fruit_layer / unlocks / inherit_defs / inherit_store、back_blur、两个测试脚本、三个补字字体、uid_cache、类名缓存）
+- index.js：线上那份（304c6a52，至少 25 个版本没变、getAudioBuffer 没打 patch_index_js 补丁）原样沿用；wasm / worklet 与导出逐字节相同；index.html 只差 pck 大小
+- 验证：无界面 Edge（web_probe 副本调试端口 9447，launch.json xian-web-zeus 8903）正式页面开机 grant 成功、0 SCRIPT ERROR，预热 101 s（同机线上包 91.8 s）；lz48_miss 0 SCRIPT ERROR，新两条过，「打空插地 / 追矛接S1」首次计时超几十毫秒（原生全过）
+- 线上：pck content-length 56,724,476 约 1 分钟生效；html 逐字节一致；origin/gh-pages 的 pck md5 8e76ec71... 与导出一致

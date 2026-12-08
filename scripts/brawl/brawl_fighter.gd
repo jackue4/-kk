@@ -153,13 +153,14 @@ func _ready() -> void:
 	_bar.material_override = bm
 	_bar.position.y = 2.3
 	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bar.layers = 0      # 2026-12-08 血改挂目标牌（scripts/vivid/target_tag.gd），头顶红条不画
 	add_child(_bar)
 	_tag = Label3D.new()
-	_tag.font = Vfx.font
+	_tag.font = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")      # 2026-12-08 晴空漫画风：得意黑 + 粗墨边
 	_tag.font_size = 36
 	_tag.pixel_size = 0.0055
-	_tag.outline_size = 9
-	_tag.outline_modulate = Color(0.06, 0.06, 0.1, 0.9)
+	_tag.outline_size = 12
+	_tag.outline_modulate = Color("161a26")
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.no_depth_test = true
 	_tag.position.y = 2.75

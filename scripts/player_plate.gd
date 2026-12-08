@@ -10,6 +10,9 @@ extends Control
 ## 数据：大世界里取 raid_manager.gd 的局内等级 / 法宝被动（raid_hud.gd 进图时把它的 mgr 交给 raid），大厅里取洞府存档。
 ## 气血显示的是折算后的数（上限随修为等级涨，和 raid_manager.gd 的 to_player 一个口径），血条本身还是 0~100。
 ## 战力只是给玩家看的一个总分，不参与任何结算：见 power()。
+## 2026-12-08 整块换成「晴空漫画」风（scripts/vivid/，规范 _tasks/vivid/STYLE.md）：深色斜切底片（顶边一道粉、右下黄绿角）、
+##   头像 = 粗墨圈 + 境界色底 + 黄绿修为弧 + 右下粉色等级签；气血 / 灵力 = vk_bar.gd 斜切分段条（墨描边、白色掉血残影、黄绿前沿）；
+##   境界 = 境界色斜签（白字墨边）；战力 = 得意黑大号斜体黄字；最下面修为条也改成斜切分段（涨的时候前沿发亮、升级整条亮黄一下）。
 ## 样式小样页：_tasks/ui_kit/plate_test.gd。故意不写 class_name：用 preload 引用。
 ## 2026-11-25 主干解耦：去掉 11-24 搜打撤加的「新经济」模式（英雄名 / 段位 / 灵石），主城和所有图一律显示 境界 + 战力 + 修为弧；
 ##   头像按主角当前英雄的皮肤拍（换了英雄就重拍，见 _sync_skin）。
@@ -24,23 +27,26 @@ const Profile := preload("res://scripts/raid_profile.gd")
 const AirCaster := preload("res://scripts/air_caster.gd")
 const Prog := preload("res://scripts/progression.gd")    # 2026-11-20 数值框架：修为曲线（只 preload raid_data，不成环）
 const NumFmt := preload("res://scripts/num_fmt.gd")      # 2026-11-23 气血 / 战力上了万、亿：统一短写
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKBar := preload("res://scripts/vivid/vk_bar.gd")
 
 const GROUP := "player_plate"
 const SIZE := Vector2(432.0, 140.0)   # 2026-12-04：112 → 140，底下加了修为条
 const AV_C := Vector2(56.0, 56.0)      # 头像圆心（相对这块牌的左上角）
 const AV_R := 50.0
-const BAR_X := 120.0
+const BAR_X := 122.0
 const HP_W := 214.0
-const MP_W := 186.0
+const MP_W := 190.0
 const RIGHT := 416.0                   # 纸条里右对齐的那条线
-const LAG_COL := Color(0.90, 0.60, 0.44, 0.92)
 const MP_COL := Color(0.36, 0.6, 0.96)
 const SHOT := 192                      # 头像拍多大（像素）
 const XP_RECT := Rect2(10.0, 113.0, 406.0, 22.0)   # 修为条（相对这块牌）
-const XP_A := Color(0.62, 1.0, 0.86)               # 上半段（亮）
-const XP_B := Color(0.16, 0.80, 0.66)              # 下半段
+const XP_A := Color("e8ff7a")                      # 上半段（亮）：黄绿
+const XP_B := Color("b5dd1c")                      # 下半段
 const XP_STUCK_A := Color(1.0, 0.92, 0.5)
 const XP_STUCK_B := Color(0.96, 0.62, 0.14)
+const HP_COL := Color("2ee6a8")                    # 自己的气血：亮青绿（掉到三成以下转红）
+const MP_COL2 := Color("4fa8ff")
 
 var font: Font
 var raid: Node3D = null                # 大世界里：raid_manager.gd（已释放的要用 is_instance_valid 判）
@@ -55,9 +61,9 @@ var _hall := [1, 0.0, 0.0]             # 大厅里隔一会儿才读一次存档
 var _av: Control
 var _vp: SubViewport
 var _hero: VoxelHero
-var _hp: ColorRect
-var _hp_lag: ColorRect
-var _mp: ColorRect
+var _hp: Control                       # vk_bar.gd
+var _mp: Control                       # vk_bar.gd
+var _slip: Control                     # 深色斜切底片 + 境界签（画）
 var _hp_txt: Label
 var _mp_txt: Label
 var _realm: Label
@@ -103,48 +109,57 @@ func _ready() -> void:
 	th.default_font = font
 	th.default_font_size = 16
 	theme = th
-	# 纸条：左端压在头像底下
-	var slip := Panel.new()
-	slip.add_theme_stylebox_override("panel", UiStyle.plaque())
-	slip.position = Vector2(AV_C.x, 10.0)
-	slip.size = Vector2(SIZE.x - AV_C.x - 6.0, 92.0)
-	slip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(slip)
-	# 气血 / 灵力
-	var hb := _frame(Vector2(BAR_X, 22.0), Vector2(HP_W, 14.0))
-	_hp_lag = _fill(hb, LAG_COL)
-	_hp = _fill(hb, UiStyle.CINNABAR)
-	var mb := _frame(Vector2(BAR_X, 46.0), Vector2(MP_W, 9.0))
-	_mp = _fill(mb, MP_COL)
-	_hp_txt = _ink("", 15, UiStyle.TEXT_INK)
-	_place(_hp_txt, Rect2(BAR_X + HP_W + 6.0, 14.0, RIGHT - BAR_X - HP_W - 6.0, 30.0), HORIZONTAL_ALIGNMENT_RIGHT)
-	_mp_txt = _ink("", 13, UiStyle.TEXT_SOFT)
-	_place(_mp_txt, Rect2(BAR_X + MP_W + 6.0, 36.0, RIGHT - BAR_X - MP_W - 6.0, 28.0), HORIZONTAL_ALIGNMENT_RIGHT)
-	# 境界 + 战力
-	_realm = _ink("", 27, UiStyle.TEXT_INK)
-	_realm.add_theme_font_override("font", UiStyle.brush())
-	_place(_realm, Rect2(BAR_X - 2.0, 61.0, 150.0, 36.0), HORIZONTAL_ALIGNMENT_LEFT)
+	# 底片：左端压在头像底下
+	_slip = Control.new()
+	_slip.size = SIZE
+	_slip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_slip.draw.connect(_draw_slip)
+	add_child(_slip)
+	# 气血 / 灵力：斜切分段条
+	_hp = VKBar.new()
+	_hp.position = Vector2(BAR_X, 17.0)
+	_hp.size = Vector2(HP_W, 24.0)
+	_hp.set("col", HP_COL)
+	_hp.set("segs", 10)
+	_hp.set("edge_w", 3.0)
+	_hp.set("track", Color(0.03, 0.04, 0.08, 0.9))
+	add_child(_hp)
+	_mp = VKBar.new()
+	_mp.position = Vector2(BAR_X + 2.0, 47.0)
+	_mp.size = Vector2(MP_W, 13.0)
+	_mp.set("col", MP_COL2)
+	_mp.set("edge_w", 2.5)
+	_mp.set("tip", Color(1, 1, 1, 0.9))
+	_mp.set("sheen", false)
+	_mp.set("track", Color(0.03, 0.04, 0.08, 0.9))
+	add_child(_mp)
+	_hp_txt = _ink("", 19, Color.WHITE, true)
+	_place(_hp_txt, Rect2(BAR_X + HP_W + 4.0, 13.0, RIGHT - BAR_X - HP_W - 2.0, 30.0), HORIZONTAL_ALIGNMENT_RIGHT)
+	_mp_txt = _ink("", 14, Color(0.78, 0.86, 1.0), true)
+	_place(_mp_txt, Rect2(BAR_X + MP_W + 6.0, 39.0, RIGHT - BAR_X - MP_W - 4.0, 28.0), HORIZONTAL_ALIGNMENT_RIGHT)
+	# 境界（压在境界色斜签上）+ 战力
+	_realm = _ink("", 24, Color.WHITE, true)
+	_place(_realm, Rect2(BAR_X + 8.0, 66.0, 150.0, 34.0), HORIZONTAL_ALIGNMENT_LEFT)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 7)
-	row.position = Vector2(RIGHT - 180.0, 61.0)
-	row.size = Vector2(180.0, 36.0)
+	row.add_theme_constant_override("separation", 6)
+	row.position = Vector2(RIGHT - 190.0, 64.0)
+	row.size = Vector2(190.0, 38.0)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(row)
-	var pl := _ink("战力", 15, UiStyle.TEXT_SOFT)
+	var pl := _ink("战力", 15, Color(1, 1, 1, 0.72), false)
 	pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(pl)
-	# 2026-11-23：数字用题字字体、单位用正文字体（题字字体没有「亿」，落到补字字体的细黑体上不好看），两段贴着
+	# 2026-11-23：数字用题字字体、单位用正文字体（题字字体没有「亿」，落到补字字体上不好看），两段贴着
 	var pv := HBoxContainer.new()
 	pv.add_theme_constant_override("separation", 1)
 	pv.size_flags_vertical = Control.SIZE_FILL
 	pv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(pv)
-	_power = _ink("", 25, UiStyle.CINNABAR)
-	_power.add_theme_font_override("font", UiStyle.brush())
+	_power = _ink("", 30, VK.YELLOW, true)
 	_power.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	pv.add_child(_power)
-	_power_u = _ink("", 18, UiStyle.CINNABAR)
+	_power_u = _ink("", 18, VK.YELLOW, false)
 	_power_u.size_flags_vertical = Control.SIZE_SHRINK_END
 	_power_u.visible = false
 	pv.add_child(_power_u)
@@ -156,7 +171,7 @@ func _ready() -> void:
 	_xpbar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_xpbar.draw.connect(_draw_xpbar)
 	add_child(_xpbar)
-	# 头像（最后加，压在纸条上面）
+	# 头像（最后加，压在底片上面）
 	_build_shot()
 	_av = Control.new()
 	_av.size = SIZE
@@ -165,57 +180,46 @@ func _ready() -> void:
 	add_child(_av)
 
 
+## 深色斜切底片：右边斜、顶边一道粉 + 一小截黄绿；境界那枚斜签也画在这（字是 _realm）
+func _draw_slip() -> void:
+	var r := Rect2(AV_C.x - 4.0, 6.0, SIZE.x - AV_C.x - 2.0, 98.0)
+	var d := r.size.y * 0.16
+	var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), Vector2(r.end.x - d, r.end.y), Vector2(r.position.x, r.end.y)])
+	VK.fill(_slip, VK.shift(pts, Vector2(4.0, 5.0)), Color(0.0, 0.0, 0.0, 0.28))
+	VK.fill_hgrad(_slip, pts, Color(0.05, 0.06, 0.11, 0.9), Color(0.1, 0.12, 0.2, 0.8))
+	VK.outline(_slip, pts, Color(1, 1, 1, 0.2), 1.5)
+	_slip.draw_line(Vector2(r.position.x + 70.0, r.position.y + 1.0), Vector2(r.end.x - 70.0, r.position.y + 1.0), VK.PINK, 3.0)
+	_slip.draw_line(Vector2(r.end.x - 62.0, r.position.y + 1.0), Vector2(r.end.x - 40.0, r.position.y + 1.0), VK.LIME, 3.0)
+	# 境界签
+	if _realm != null and _realm.text != "":
+		var col := VK.realm_col(maxi(_idx, 0))
+		var tw := VK.text_w(_realm.get_theme_font("font"), _realm.text, 24) + 30.0
+		var tr := Rect2(BAR_X - 4.0, 68.0, tw, 30.0)
+		VK.fill(_slip, VK.shift(VK.para(tr), Vector2(3.0, 3.0)), VK.INK)
+		VK.fill(_slip, VK.para(tr), col)
+
+
 var _hp_prev := -1.0
-var _hit_fx: ColorRect
 
 
+## 掉血那一下：条闪白（vk_bar 自己闪）、数字弹一下
 func _hit_flash() -> void:
 	if _hp == null or not is_inside_tree():
 		return
-	var host := _hp.get_parent() as Control
-	if _hit_fx == null:
-		_hit_fx = ColorRect.new()
-		_hit_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_hit_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		host.add_child(_hit_fx)
-	_hit_fx.color = Color(1.0, 0.92, 0.88, 0.8)
-	create_tween().tween_property(_hit_fx, "color:a", 0.0, 0.3)
 	_hp_txt.pivot_offset = _hp_txt.size * Vector2(1.0, 0.5)
-	_hp_txt.scale = Vector2(1.3, 1.3)
+	_hp_txt.scale = Vector2(1.35, 1.35)
 	create_tween().tween_property(_hp_txt, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-func _frame(pos: Vector2, sz: Vector2) -> Panel:
-	var p := Panel.new()
-	p.add_theme_stylebox_override("panel", UiStyle.bar_frame())
-	p.position = pos
-	p.size = sz
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(p)
-	return p
-
-
-func _fill(host: Panel, col: Color) -> ColorRect:
-	var f := ColorRect.new()
-	f.color = col
-	f.size = host.size
-	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	f.set_meta("w", host.size.x)
-	host.add_child(f)
-	var gloss := ColorRect.new()      # 2026-11-24：条上压一道高光（跟着填充条一起变宽）
-	gloss.color = Color(1, 1, 1, 0.2)
-	gloss.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	gloss.offset_bottom = maxf(roundf(host.size.y * 0.38), 2.0)
-	gloss.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	f.add_child(gloss)
-	return f
-
-
-func _ink(text: String, fs: int, col: Color) -> Label:
+func _ink(text: String, fs: int, col: Color, title := false) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", fs)
 	l.add_theme_color_override("font_color", col)
+	if title:
+		l.add_theme_font_override("font", VK.title())
+	l.add_theme_color_override("font_outline_color", VK.INK)
+	l.add_theme_constant_override("outline_size", 5 if fs >= 18 else 4)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
@@ -289,36 +293,34 @@ func _set_look(idx: int) -> void:
 
 func _draw_avatar() -> void:
 	var c := AV_C
-	var lc := Realm.line_color(Realm.LIST[clampi(_idx, 0, Realm.count() - 1)])
-	# 圆纸片：纸色里掺一点境界色
-	_av.draw_circle(c, AV_R, UiStyle.SURF.lerp(lc, 0.3), true, -1.0, true)
+	var col := VK.realm_col(clampi(_idx, 0, Realm.count() - 1))
+	# 硬投影 + 粗墨圈 + 境界色底（上亮下深）
+	_av.draw_circle(c + Vector2(4.0, 5.0), AV_R + 3.0, Color(0, 0, 0, 0.3), true, -1.0, true)
+	_av.draw_circle(c, AV_R + 3.0, VK.INK, true, -1.0, true)
+	_av.draw_circle(c, AV_R - 2.0, col.lerp(Color.WHITE, 0.45), true, -1.0, true)
+	_av.draw_circle(c + Vector2(0.0, AV_R * 0.35), AV_R * 0.78, Color(col, 0.45), true, -1.0, true)
 	var pts := PackedVector2Array()
 	var uvs := PackedVector2Array()
 	for i in 56:
 		var d := Vector2.from_angle(TAU * float(i) / 56.0)
-		pts.append(c + d * (AV_R - 1.5))
+		pts.append(c + d * (AV_R - 2.5))
 		uvs.append(Vector2(0.5, 0.5) + d * 0.5)
 	_av.draw_colored_polygon(pts, Color.WHITE, uvs, _vp.get_texture())
-	# 修为进度：贴着圈里的一段弧
-	_av.draw_arc(c, AV_R - 4.0, 0.0, TAU, 64, Color(UiStyle.INK, 0.7), 4.5, true)
+	# 修为弧：墨色底槽 + 黄绿（瓶颈时粉）
+	_av.draw_arc(c, AV_R + 0.5, 0.0, TAU, 64, VK.INK, 6.0, true)
 	if _xp_k > 0.001:
-		_av.draw_arc(c, AV_R - 4.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(_xp_k, 0.0, 1.0), 64,
-				UiStyle.CINNABAR if _stuck else UiStyle.QING, 4.5, true)
-	var enso := UiStyle.tex("enso")
-	if enso != null:
-		var er := AV_R * 1.19
-		_av.draw_texture_rect(enso, Rect2(c - Vector2(er, er), Vector2(er, er) * 2.0), false, Color(UiStyle.LINE, 0.95))
-	else:
-		_av.draw_arc(c, AV_R, 0.0, TAU, 64, UiStyle.LINE, 3.0, true)
-	# 修为等级：右下角一枚小朱印
-	var bc := c + Vector2(37.0, 38.0)
-	_av.draw_circle(bc, 16.5, UiStyle.GOLD, true, -1.0, true)
-	_av.draw_circle(bc, 14.5, UiStyle.CINNABAR, true, -1.0, true)
-	var f: Font = font if font != null else ThemeDB.fallback_font
+		_av.draw_arc(c, AV_R + 0.5, -PI * 0.5, -PI * 0.5 + TAU * clampf(_xp_k, 0.0, 1.0), 64, VK.PINK if _stuck else VK.LIME, 4.5, true)
+	_av.draw_arc(c, AV_R - 3.5, 0.0, TAU, 64, Color(1, 1, 1, 0.9), 2.0, true)
+	# 修为等级：右下一枚粉色斜签「Lv12」
+	var f := VK.title()
 	var txt := str(_lv)
-	var fs := 16 if txt.length() < 3 else 13
-	var ts := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	_av.draw_string(f, bc + Vector2(-ts.x * 0.5, f.get_ascent(fs) - f.get_height(fs) * 0.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiStyle.PAPER)
+	var w := 30.0 + VK.text_w(f, txt, 21)
+	var tr := Rect2(c + Vector2(AV_R * 0.32, AV_R * 0.5), Vector2(w, 26.0))
+	VK.fill(_av, VK.shift(VK.para(tr.grow(2.0)), Vector2(2.0, 3.0)), VK.INK)
+	VK.fill(_av, VK.para(tr.grow(2.0)), VK.INK)
+	VK.fill(_av, VK.para(tr), VK.PINK)
+	var x := VK.text(_av, f, "Lv", tr.position.x + 9.0, tr.get_center().y + 1.0, 14, VK.LIME)
+	VK.text(_av, f, txt, tr.position.x + 11.0 + x, tr.get_center().y, 21, Color.WHITE)
 
 
 ## 飘字飞进身体那一下（insight_fx.gd 调）：条闪一下、弹一下
@@ -330,71 +332,51 @@ func xp_pulse(col: Color) -> void:
 		_xpbar.scale = Vector2(1.035, 1.18)
 
 
-static func _box(col: Color, r: int, border := 0, bcol := Color.TRANSPARENT) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.set_corner_radius_all(r)
-	sb.anti_aliasing = true
-	if border > 0:
-		sb.set_border_width_all(border)
-		sb.border_color = bcol
-	return sb
-
-
 func _draw_xpbar() -> void:
 	var w := XP_RECT.size.x
 	var h := XP_RECT.size.y
-	var r := int(h * 0.5)
 	var full := Rect2(Vector2.ZERO, Vector2(w, h))
-	# 底：深色胶囊 + 一圈奶白描边，外面再压一道墨线（卡通贴纸）
-	_xpbar.draw_style_box(_box(Color(0.05, 0.06, 0.09, 0.0), r + 2, 2, Color(0.04, 0.03, 0.05, 0.85)), full.grow(2.0))
-	_xpbar.draw_style_box(_box(Color(0.10, 0.13, 0.19, 0.88), r, 2, Color(1.0, 0.97, 0.88, 0.95)), full)
-	var inner := full.grow(-3.0)
+	var k0 := VK.SKEW * 0.9
+	var d := h * k0
+	# 底：斜切墨描边 + 深色槽
+	var outer := VK.para(full.grow(2.5), k0)
+	VK.fill(_xpbar, VK.shift(outer, Vector2(3.0, 3.0)), Color(0, 0, 0, 0.3))
+	VK.fill(_xpbar, outer, VK.INK)
+	var inner := full.grow(-1.0)
+	VK.fill(_xpbar, VK.para(inner, k0), Color(0.07, 0.08, 0.14, 0.92))
 	var ca := XP_STUCK_A if _bar_stuck else XP_A
 	var cb := XP_STUCK_B if _bar_stuck else XP_B
 	var k := clampf(_d_k, 0.0, 1.0)
-	var fw := inner.size.x * k
+	var fw := (inner.size.x - d) * k + d
+	var fill_pts := PackedVector2Array()
 	if k > 0.0005:
-		var fr := Rect2(inner.position, Vector2(maxf(fw, inner.size.y), inner.size.y))
-		var ir := int(inner.size.y * 0.5)
-		_xpbar.draw_style_box(_box(cb, ir), fr)
-		var top := _box(ca, ir)
-		top.corner_radius_bottom_left = 0
-		top.corner_radius_bottom_right = 0
-		_xpbar.draw_style_box(top, Rect2(fr.position, Vector2(fr.size.x, fr.size.y * 0.55)))
-		# 高光一道 + 刻度（每一成一道浅线）
-		_xpbar.draw_line(fr.position + Vector2(ir, 3.0), fr.position + Vector2(maxf(fr.size.x - ir, ir), 3.0), Color(1, 1, 1, 0.55), 2.0, true)
-		for j in range(1, 10):
-			var x := inner.position.x + inner.size.x * float(j) / 10.0
-			if x < fr.end.x - 2.0:
-				_xpbar.draw_line(Vector2(x, inner.position.y + 3.0), Vector2(x, inner.end.y - 2.0), Color(0, 0.2, 0.18, 0.18), 1.0)
+		var fr := Rect2(inner.position, Vector2(fw, inner.size.y))
+		fill_pts = VK.para(fr, k0)
+		VK.fill_vgrad(_xpbar, fill_pts, ca, cb)
+		# 高光一道
+		VK.fill_clip(_xpbar, VK.para(Rect2(fr.position + Vector2(0.0, 2.0), Vector2(fr.size.x, 3.0)), 0.0), fill_pts, Color(1, 1, 1, 0.5))
 		# 一道斜光慢慢扫过（只在填充里）
 		var sx := fmod(float(Time.get_ticks_msec()) * 0.00018, 1.6) * inner.size.x - 40.0
-		if sx > inner.position.x and sx < fr.end.x - 8.0:
-			var pts := PackedVector2Array([Vector2(sx, inner.end.y), Vector2(sx + 10.0, inner.position.y), Vector2(sx + 22.0, inner.position.y), Vector2(sx + 12.0, inner.end.y)])
-			_xpbar.draw_colored_polygon(pts, Color(1, 1, 1, 0.28))
-		# 前沿：刚涨过时发亮
+		var band := PackedVector2Array([Vector2(sx, inner.end.y), Vector2(sx + 10.0, inner.position.y), Vector2(sx + 22.0, inner.position.y), Vector2(sx + 12.0, inner.end.y)])
+		VK.fill_clip(_xpbar, band, fill_pts, Color(1, 1, 1, 0.35))
+		# 前沿：一道白斜块；刚涨过时外面亮一圈
+		var ex := inner.position.x + fw
+		var tip := PackedVector2Array([Vector2(ex - 4.0, inner.position.y), Vector2(ex, inner.position.y), Vector2(ex - d, inner.end.y), Vector2(ex - d - 4.0, inner.end.y)])
+		VK.fill(_xpbar, tip, Color(1, 1, 1, 0.75 + 0.25 * _rise))
 		if _rise > 0.01:
-			var ex := fr.end.x - 3.0
-			var cy := inner.get_center().y
-			_xpbar.draw_circle(Vector2(ex, cy), h * (0.55 + 0.35 * _rise), Color(_flash_col, 0.35 * _rise))
-			_xpbar.draw_circle(Vector2(ex, cy), h * 0.32, Color(1, 1, 1, 0.85 * _rise))
-	# 升级：整条先亮成金色、再退回去（新的一级从头涨）
+			_xpbar.draw_circle(Vector2(ex - d * 0.5, inner.get_center().y), h * (0.5 + 0.4 * _rise), Color(_flash_col, 0.35 * _rise))
+	# 分段刻度（每一成一道）
+	for j in range(1, 10):
+		var x := inner.position.x + d + (inner.size.x - d) * float(j) / 10.0
+		_xpbar.draw_line(Vector2(x, inner.position.y + 1.0), Vector2(x - d, inner.end.y - 1.0), Color(0, 0, 0, 0.35), 2.0)
+	# 升级：整条先亮成黄色、再退回去（新的一级从头涨）
 	if _lvup < 0.75:
 		var la := 1.0 - _lvup / 0.75
-		var ir := int(inner.size.y * 0.5)
-		_xpbar.draw_style_box(_box(Color(XP_STUCK_B, la), ir), inner)
-		var tg := _box(Color(XP_STUCK_A.lerp(Color.WHITE, 0.3), la), ir)
-		tg.corner_radius_bottom_left = 0
-		tg.corner_radius_bottom_right = 0
-		_xpbar.draw_style_box(tg, Rect2(inner.position, Vector2(inner.size.x, inner.size.y * 0.55)))
-	# 飘字飞进来那一下：填充那段提亮（飘字的颜色）
-	elif _flash > 0.01 and k > 0.0005:
-		var fr2 := Rect2(inner.position, Vector2(maxf(inner.size.x * k, inner.size.y), inner.size.y))
-		_xpbar.draw_style_box(_box(Color(_flash_col.lerp(Color.WHITE, 0.6), 0.55 * _flash), int(inner.size.y * 0.5)), fr2)
-	# 字：Lv + 数，白字墨描边
-	var f: Font = font if font != null else ThemeDB.fallback_font
-	var fs := 15
+		VK.fill_vgrad(_xpbar, VK.para(inner, k0), Color(XP_STUCK_A.lerp(Color.WHITE, 0.4), la), Color(VK.YELLOW, la))
+	elif _flash > 0.01 and fill_pts.size() > 0:
+		VK.fill(_xpbar, fill_pts, Color(_flash_col.lerp(Color.WHITE, 0.6), 0.55 * _flash))
+	# 字：Lv + 数，白字墨描边（得意黑）
+	var f := VK.title()
 	var txt := ""
 	if _lvup < 0.9:
 		txt = "升级！ Lv.%d" % _d_lv
@@ -402,11 +384,7 @@ func _draw_xpbar() -> void:
 		txt = "Lv.%d　修为已满 · 渡劫突破" % _d_lv
 	else:
 		txt = "Lv.%d　%s / %s" % [_d_lv, NumFmt.fmt(floorf(k * _d_need)), NumFmt.fmt(_d_need)]
-	var ts := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	var p := Vector2((w - ts.x) * 0.5, h * 0.5 + f.get_ascent(fs) - f.get_height(fs) * 0.5)
-	var oc := Color(0.05, 0.05, 0.08, 0.95) if _lvup >= 0.9 else Color(0.42, 0.18, 0.0, 0.95)
-	_xpbar.draw_string_outline(f, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, oc)
-	_xpbar.draw_string(f, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.99, 0.94))
+	VK.text(_xpbar, f, txt, w * 0.5, h * 0.5, 17, Color.WHITE, 1, 5, VK.INK)
 
 
 ## 修为条每帧：显示的数追着 (lv, k) 走（涨：快追；跨级：先涨满、闪「升级！」、再从 0 起；掉 / 换档：直接对齐）
@@ -440,10 +418,6 @@ func _tick_xpbar(lv: int, k: float, need: float, stuck: bool, dt: float) -> void
 	_xpbar.queue_redraw()
 
 
-func _set_bar(f: ColorRect, k: float) -> void:
-	f.size.x = float(f.get_meta("w")) * clampf(k, 0.0, 1.0)
-
-
 ## 直接给数（小样页也用这个）。hp_k 气血比例；mp_low：灵力不够起手，条闪朱砂
 func set_values(realm_idx: int, hp_k: float, hp_max: int, mp: float, mp_max: float, lv: int, xp_k: float, pw: float,
 		stuck := false, mp_low := false) -> void:
@@ -453,19 +427,22 @@ func set_values(realm_idx: int, hp_k: float, hp_max: int, mp: float, mp_max: flo
 	if _hp_prev >= 0.0 and hp_k < _hp_prev - 0.004:
 		_hit_flash()
 	_hp_prev = hp_k
-	_lag = lerpf(_lag, hp_k, 0.04) if _lag > hp_k else hp_k
-	_set_bar(_hp, hp_k)
-	_set_bar(_hp_lag, _lag)
-	_set_bar(_mp, mp / maxf(mp_max, 1.0))
-	_mp.color = MP_COL.lerp(UiStyle.CINNABAR, 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)) if mp_low else MP_COL
+	_hp.call("set_value", hp_k)
+	_hp.set("col", VK.RED if hp_k < 0.3 else HP_COL)
+	_hp.set("pulse", 1.0 if hp_k < 0.3 and hp_k > 0.0 else 0.0)
+	_mp.call("set_value", mp / maxf(mp_max, 1.0), false)
+	_mp.set("col", MP_COL2.lerp(VK.PINK, 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)) if mp_low else MP_COL2)
 	# 2026-11-23：气血上了万以后框里（76 像素）放不下「12.3万/12.3万」→ 只写当前值；一万以下照旧「当前/上限」
 	if hp_max >= 10000:
 		_hp_txt.text = NumFmt.fmt(ceilf(hp_k * float(hp_max)))
 	else:
 		_hp_txt.text = "%d/%d" % [int(ceil(hp_k * float(hp_max))), hp_max]
-	_hp_txt.add_theme_color_override("font_color", UiStyle.CINNABAR if hp_k < 0.3 else UiStyle.TEXT_INK)
+	_hp_txt.add_theme_color_override("font_color", Color("ff8a98") if hp_k < 0.3 else Color.WHITE)
 	_mp_txt.text = "%d/%d" % [int(roundf(CS.mp_shown(realm_idx, mp))), int(roundf(CS.mp_shown(realm_idx, mp_max)))]      # 内部按灵力单位，显示按境界的 60 ~ 300
-	_realm.text = "%s期" % Realm.LIST[clampi(realm_idx, 0, Realm.count() - 1)]["name"]
+	var rn := "%s期" % Realm.LIST[clampi(realm_idx, 0, Realm.count() - 1)]["name"]
+	if rn != _realm.text:
+		_realm.text = rn
+		_slip.queue_redraw()
 	var ps := split_unit(NumFmt.fmt(pw))
 	_power.text = str(ps[0])
 	_power_u.text = str(ps[1])

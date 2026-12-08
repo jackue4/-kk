@@ -441,6 +441,11 @@ func run(walk: Variant) -> void:
 	_let_go()
 	_stick_off()
 	_free_extra()
+	# 12-08 回归（用户：「移动端背后的闪电装饰会突然扭曲一下然后恢复」）：整套普攻打下来，雷冠落后头部的最大角度 / 距离
+	var rig: Variant = (load("res://scripts/inherit/leishen_zeus/look_leishen_zeus.gd") as GDScript).call("_rig_of", player)
+	if rig != null:
+		var lp: Vector2 = rig.get("lag_peak")
+		_a("雷冠跟头", lp.x <= 9.0 and lp.y <= 0.13, "整套普攻里雷冠朝向最多落后 %.1f°（≤ 9，原来 100° 多）、位置最多落后 %.2f 米（≤ 0.13，原来 0.7）" % [lp.x, lp.y])
 	if kit != null and _st() != IDS.SP_HAND:
 		kit.spear_set(IDS.SP_HAND, null, Vector3.INF, {"force": true, "quiet": true})
 	s.call("flush")

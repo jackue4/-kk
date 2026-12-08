@@ -2439,7 +2439,8 @@ func _on_mob_died(m: Node3D) -> void:
 		# 2026-11-26 上古传承：普通怪的兽骨 / 灵晶 / 碎片。2026-11-27（DESIGN §十三）改成掉在地上、用界面图标做公告板（raid_pickup._build_inh），
 		# 走近了自己吸过来记账（_update_pickups 的 INH_MAGNET_R；不用点拾取，打完一片照样不用满地捡）
 		for it2: Dictionary in _inh_roll("mob", ri, zb + dep):
-			_drop_item(pos + Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)), it2, 0.45)
+			if not _inh_merge(pos, it2):      # §二十五 碎片掉得多了：旁边已有同种的一堆就并进去（别满地铺图标）
+				_drop_item(pos + Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)), it2, 0.45)
 		# 2026-12-01 法诀：普通怪 3%~4.5% 掉一件法术 / 修饰（图标公告板，走近了吸过来）
 		for it3: Dictionary in FjWorld.roll(self, "mob", ri, dep, tag):
 			_drop_item(pos + Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0)), it3, 0.45)
@@ -2461,6 +2462,35 @@ func _inh_roll(src: String, ri: int, _luck: float) -> Array:
 		if int(sa[t]) > 0:
 			out.append(InhDefs.shard_item(t, int(sa[t])))
 	return out
+
+
+const INH_MERGE_R := 2.6       # §二十五：普通怪掉的传承材料 / 碎片落点这么近（水平，米）已有同种的一堆就并进去
+var n_inh_merged := 0          # 自检用：并了几次
+
+
+## 2026-12-08 §二十五（碎片掉率 ×约 10，一片怪打下来地上图标会铺满）：落点附近已经有一堆同种的（同阶碎片 / 同种材料）
+## 就把数加进那一堆、让它弹一下，不另起一个图标。只并本机还在地上的（被吸走的 / 预热摆的 / 联机共享的不并：联机的掉落要逐件登记给房主）。并了返回 true
+func _inh_merge(pos: Vector3, it: Dictionary) -> bool:
+	if net_on():
+		return false
+	var ik := str(it.get("kind", ""))
+	if ik != InhDefs.KIND_SHARD and ik != InhDefs.KIND_MAT:
+		return false
+	for pk: Node3D in _pickups:
+		if not is_instance_valid(pk) or pk.is_chest() or pk.get("fly_to") != null or float(pk.get("grace")) >= 100.0 or bool(pk.get_meta("claiming", false)):
+			continue
+		var o: Dictionary = pk.get("item")
+		if str(o.get("kind", "")) != ik or int(o.get("tier", 0)) != int(it.get("tier", 0)) or str(o.get("id", "")) != str(it.get("id", "")):
+			continue
+		var pp := pk.global_position
+		if Vector2(pp.x - pos.x, pp.z - pos.z).length() > INH_MERGE_R or absf(pp.y - pos.y) > 3.0:
+			continue
+		o["n"] = maxi(int(o.get("n", 1)), 1) + maxi(int(it.get("n", 1)), 1)
+		if pk.has_method("bump"):
+			pk.call("bump")
+		n_inh_merged += 1
+		return true
+	return false
 
 
 const INH_MAT_COL := {"shougu": Color(0.96, 0.88, 0.7), "lingjing": Color(0.55, 0.9, 1.0), "guhun": Color(0.86, 0.62, 1.0)}

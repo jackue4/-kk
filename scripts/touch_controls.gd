@@ -15,6 +15,14 @@ extends CanvasLayer
 const Unl := preload("res://scripts/unlocks.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")      # 2026-12-03 武器表（换 / 轮盘）      # 2026-12-02 按等级开放：没开放的按钮不露（unlocks.gd）
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
+## 2026-12-08「晴空漫画」换风格（_tasks/vivid/STYLE.md；用户：「二游，漫画风，轻松明亮，简约，高饱和，有设计感……GUI 动效流畅」）：
+##   圆钮 = 深色半透圆片 + 粗白圈（垫一圈墨）+ 得意黑白字墨描边；主攻击钮粉色粗描边 + 右下一枚黄绿小三角；
+##   冷却 = 扇形遮罩 + 前沿黄绿线 + 大号斜体秒数；可用的技能键一圈黄绿边轻呼吸；按下变粉、下沉缩一下、松手回弹；冷却转完弹一下 + 一圈黄绿往外扩；
+##   摇杆 = 四段斜切的准星环 + 推的方向一枚黄绿楔形；武器轮盘 = 斜切扇区，指着的那格粉色。
+## 画法改成「每颗按钮一个节点、样子变了才重画」（原来整层每帧全部重画）：每帧只算每颗键的 look（要画什么），和上一帧一样就不重画；
+##   冷却在转 / 有闪烁提示的键才每帧重画；按下 / 弹一下改节点的 scale / position，呼吸的边改子节点的 modulate —— 都不用重画。
+const VK := preload("res://scripts/vivid/vk.gd")
+const HK := preload("res://scripts/vivid/hud_pen.gd")      # 画进一支合批的笔（一个画布一次绘制调用，见那个文件头）
 const LOOK_SENS := 0.0052
 ## 2026-11-21 QA BUG-08：手机上没法缩放镜头（桌面是滚轮 3~16 米）。已有一根手指在转镜头时，镜头区再按下第二根 = 双指缩放，
 ## 两指张开拉近、捏拢拉远，范围和 camera_rig.gd 的滚轮一样；缩放期间不转镜头，先抬起的那根如果是转镜头的，留下的那根接着转
@@ -75,6 +83,14 @@ var attack_text := ""
 var peace := false
 const PEACE_HIDE := ["guard", "shot", "art", "ult", "summon", "fruit", "weapon"]
 var _pad: Control
+var _stick_view: Control      # 摇杆（推着 / 位置变了才重画）
+var _under: Control           # 技能摇杆 / 攻键摇杆（按着拖的时候才每帧重画）
+var _top: Control             # 武器轮盘 / 第一次用的引导（开着才每帧重画）
+var _views: Array = []        # 每颗按钮一个 BtnView（下标同 BUTTONS）
+var _cd_was: Array = []       # 上一帧的冷却比例（转完那一下弹一下）
+var _stick_sig := []
+var _under_was := false
+var _top_was := false
 var _stick_on := false   # 有手指在摇杆上（序号可能是任意整数，网页版在苹果手机上还会是负的，所以不拿序号 < 0 当「没有」）
 var _stick_idx := 0
 var _stick_origin := Vector2.ZERO
@@ -105,6 +121,11 @@ const WHEEL_ANG := [165.0, 210.0, 255.0]      # 三枚的方位（度；屏幕�
 ## 触点序号 → {slot 槽, o 按下的位置, v 拖了多少（像素）}；轮盘 / 方向指示 / 火量外圈按 kit.steer_state(槽) 画（{} = 这一槽没在用摇杆，不画）
 var _sk_drag := {}
 const SKILL_STICK_R := 92.0    # 拖这么远（像素）= 打满
+## 2026-12-07 攻键摇杆（雷神蓄力调角度，用户：「长按蓄力的时候我希望可以通过攻击摇杆调整角度」）：按住「攻」的那根手指 {idx, o 按下处, v 拖了多少}；
+## 每帧把 v / ATK_STICK_R（长度 ≤ 1）写进 player 的 meta "atk_stick"（kit_inherit.atk_stick() 读）；kit 的 atk_stick_on() 为 true 时在攻键外画轮盘
+var _atk_drag := {}
+const ATK_STICK_R := 90.0
+const ATK_STICK_DEAD := 10.0   # 拖不到这么多像素 = 没拖（按键时手指的自然抖动）
 
 
 ## 网页版：记下浏览器眼里「此刻还按在屏幕上的手指」。挂在 window 的捕获阶段，先于引擎自己的监听。
@@ -129,11 +150,28 @@ func _ready() -> void:
 		if _dbg:
 			# 网页自检：window.__ttraw = true 时走改之前的转镜头（画面当帧转到位）；每画完一帧把 时间 / yaw / 画面朝向 / 镜头距离 记进 window.__gdf，量滑屏顺不顺
 			RenderingServer.frame_post_draw.connect(_dbg_frame)
+	# _pad 只当容器（面板打开 / blocked 时整个藏起来）：摇杆一层、技能摇杆一层（压在键下面）、每颗键一个节点、轮盘 / 引导一层（压在最上面）
 	_pad = Control.new()
 	_pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pad.draw.connect(_draw_pad)
 	add_child(_pad)
+	_stick_view = _sub_layer(_draw_stick)
+	_under = _sub_layer(_draw_under)
+	for i in BUTTONS.size():
+		var v := BtnView.new()
+		v.tc = self
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.visible = false
+		_pad.add_child(v)
+		v.halo = RingFx.new()
+		v.halo.visible = false
+		v.add_child(v.halo)
+		v.flare = RingFx.new()
+		v.flare.visible = false
+		v.add_child(v.flare)
+		_views.append(v)
+		_cd_was.append(0.0)
+	_top = _sub_layer(_draw_top)
 
 
 func _dbg_frame() -> void:
@@ -286,6 +324,9 @@ func _input(e: InputEvent) -> void:
 			_pinch_d = nd
 		elif _sk_drag.has(d.index):
 			_skill_drag(d.index, d.position)
+		elif not _atk_drag.is_empty() and int(_atk_drag["idx"]) == d.index:
+			_atk_drag["v"] = (d.position - (_atk_drag["o"] as Vector2)).limit_length(ATK_STICK_R * 1.2)
+			_atk_stick_out()
 		elif not _wpn.is_empty() and int(_wpn["idx"]) == d.index:
 			_wpn_drag(d.position)
 		elif _look_on and d.index == _look_idx:
@@ -313,6 +354,7 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 						_touch_up(old)
 			_held[idx] = i
 			_down[i] = true
+			_press_fx(i, true)
 			if str(b["id"]) == "weapon":
 				# 「换」不当场发动作：松手时看按了多久（点按 = 下一把、长按 = 轮盘上挑的那把）
 				_wpn = {"idx": idx, "t": 0.0, "o": pos, "open": false, "pick": ""}
@@ -331,6 +373,9 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 			_acts[idx] = act
 			if _hero() and HERO_SLOT.has(str(b["id"])) and player.kit.has_method("steer_input"):
 				_sk_drag[idx] = {"slot": int(HERO_SLOT[str(b["id"])]), "o": pos, "v": Vector2.ZERO}
+			if str(b["id"]) == "attack":
+				_atk_drag = {"idx": idx, "o": pos, "v": Vector2.ZERO}
+				_atk_stick_out()
 			_fire(act, true)
 			return
 	for n: Node in get_tree().get_nodes_in_group(UI_GROUP):
@@ -368,10 +413,14 @@ func _touch_up(idx: int) -> void:
 		if is_instance_valid(uc):
 			uc.call("ui_touch", idx, false)
 	_sk_drag.erase(idx)
+	if not _atk_drag.is_empty() and int(_atk_drag["idx"]) == idx:
+		_atk_drag = {}
+		_atk_stick_out()
 	if _held.has(idx):
 		var i: int = _held[idx]
 		_held.erase(idx)
 		_down.erase(i)
+		_press_fx(i, false)
 		if not _wpn.is_empty() and int(_wpn["idx"]) == idx:
 			_wpn_up()
 		else:
@@ -403,6 +452,48 @@ func _skill_drag(idx: int, pos: Vector2) -> void:
 		player.kit.call("steer_input", int(e["slot"]), clampf(v.x / SKILL_STICK_R, -1.0, 1.0))
 
 
+## 攻键摇杆的读数写到 player 上（长度 0~1；死区内 = ZERO）
+func _atk_stick_out() -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var v := Vector2.ZERO
+	if not _atk_drag.is_empty():
+		var px: Vector2 = _atk_drag["v"]
+		if px.length() > ATK_STICK_DEAD:
+			v = (px / ATK_STICK_R).limit_length(1.0)
+	player.set_meta("atk_stick", v)
+
+
+## kit 这会儿要不要攻键摇杆（雷神蓄力中 = true）：要的话攻键外画轮盘
+func _atk_stick_on() -> bool:
+	return _hero() and player.kit.has_method("atk_stick_on") and bool(player.kit.call("atk_stick_on"))
+
+
+## 攻键摇杆的轮盘：键外一圈半透明的盘 + 四段斜切的准星环 + 跟着手指的小圆钮 + 从中心指过去的一根亮针（= 现在往哪偏）
+## 2026-12-08 晴空漫画：画在 _under 层（压在键下面，不盖住键）；准星环同左边的移动摇杆，颜色还是传承的配色
+func _draw_atk_stick(ci: HK.Pen, c: Vector2, r: float) -> void:
+	var col := Color(0.62, 0.84, 1.0)
+	if player.fruit != null and player.fruit.has_method("pal"):
+		col = player.fruit.call("pal", "btn", col)
+	var R := r + 50.0
+	ci.draw_arc(c, (R + r) * 0.5, 0.0, TAU, 56, Color(HK.FACE, 0.34), R - r, true)      # 一圈盘面（不盖住键本身）
+	for k in 4:
+		var mid := PI * 0.25 + PI * 0.5 * float(k)
+		HK.band(ci, c, R - 2.0, R + 3.0, mid - PI * 0.25 + 0.2, mid + PI * 0.25 - 0.2, Color(col, 0.8), 0.06)
+	var v := Vector2.ZERO
+	if not _atk_drag.is_empty():
+		var px: Vector2 = _atk_drag["v"]
+		if px.length() > ATK_STICK_DEAD:
+			v = (px / ATK_STICK_R).limit_length(1.0)
+	var kn := c + v * (R - 16.0)
+	if v.length() > 0.01:
+		ci.draw_line(c, kn, Color(VK.INK, 0.6), 8.0, true)
+		ci.draw_line(c, kn, Color(col.lightened(0.45), 0.95), 4.0, true)
+		HK.wedge(ci, c, R, v, v.length())
+	HK.disc(ci, kn, 18.0, Color(HK.FACE, 0.92))
+	HK.ring(ci, kn, 18.0, Color(col.lightened(0.2), 0.98), 3.0, 1.5)
+
+
 ## 这一槽的技能摇杆是哪根手指在拖（没有 → {}）
 func _skill_drag_of(slot: int) -> Dictionary:
 	for k: Variant in _sk_drag.keys():
@@ -414,14 +505,15 @@ func _skill_drag_of(slot: int) -> Dictionary:
 
 ## 按住技能键时的技能摇杆（2026-11-27 化龙二期，像 MOBA 技能轮盘）：键外一圈半透明的轮盘 + 上方 ±75° 的可转扇面 +
 ## 火流现在朝哪（扇面上的亮针 + 小三角）+ 手指拖到哪（跟着手指的小圆钮）+ 键外圈 = 剩余火量（龙色，喷完前一直在缩）
-func _draw_skill_stick(c: Vector2, r: float, slot: int, ss: Dictionary) -> void:
+## 2026-12-08 晴空漫画：画在 _under 层（压在键下面）；盘面深色、白细边，扇面两头斜切，颜色还是传承的配色
+func _draw_skill_stick(ci: HK.Pen, c: Vector2, r: float, slot: int, ss: Dictionary) -> void:
 	var aw := bool(ss.get("aw", false))
 	var col := Color(1.0, 0.62, 0.22) if aw else Color(0.36, 0.82, 1.0)
 	if player.fruit != null and player.fruit.has_method("pal"):
 		col = player.fruit.call("pal", "btn_aw" if aw else "btn", col)
 	var R := r + 46.0
-	_pad.draw_circle(c, R, Color(UiStyle.SURF, 0.28), true, -1.0, true)
-	_pad.draw_arc(c, R, 0.0, TAU, 56, Color(UiStyle.LINE, 0.45), 2.0, true)
+	HK.disc(ci, c, R, Color(HK.FACE, 0.32))
+	ci.draw_arc(c, R, 0.0, TAU, 56, Color(1, 1, 1, 0.4), 2.0, true)
 	# 扇面：屏幕上方 ±75°（拖到头 = 转到头）
 	var span := deg_to_rad(75.0)
 	var up := -PI * 0.5
@@ -429,28 +521,28 @@ func _draw_skill_stick(c: Vector2, r: float, slot: int, ss: Dictionary) -> void:
 	for k in 17:
 		var a := up - span + span * 2.0 * float(k) / 16.0
 		fan.append(c + Vector2(cos(a), sin(a)) * (R - 4.0))
-	_pad.draw_colored_polygon(fan, Color(col, 0.26))
-	_pad.draw_arc(c, R - 2.0, up - span, up + span, 24, Color(col, 0.85), 5.0, true)
+	ci.draw_colored_polygon(fan, Color(col, 0.24))
+	HK.band(ci, c, R - 6.0, R + 1.0, up - span, up + span, Color(col, 0.9), 0.08)
 	# 火流现在的朝向（右正）
 	var off := clampf(float(ss.get("off", 0.0)), -1.0, 1.0)
 	var fa := up + off * span
 	var fd := Vector2(cos(fa), sin(fa))
-	_pad.draw_line(c + fd * (r + 6.0), c + fd * (R + 10.0), Color(col.lightened(0.45), 0.95), 5.0, true)
-	var tip := c + fd * (R + 18.0)
+	ci.draw_line(c + fd * (r + 6.0), c + fd * (R + 10.0), Color(VK.INK, 0.6), 9.0, true)
+	ci.draw_line(c + fd * (r + 6.0), c + fd * (R + 10.0), Color(col.lightened(0.45), 0.95), 5.0, true)
+	var tip := c + fd * (R + 20.0)
 	var sd := Vector2(-fd.y, fd.x)
-	_pad.draw_colored_polygon(PackedVector2Array([tip, tip - fd * 14.0 + sd * 9.0, tip - fd * 14.0 - sd * 9.0]), Color(col.lightened(0.5), 0.95))
+	var tri := PackedVector2Array([tip, tip - fd * 16.0 + sd * 10.0, tip - fd * 16.0 - sd * 10.0])
+	ci.fill(VK.inset(tri, -2.5), VK.INK)
+	ci.fill(tri, col.lightened(0.5))
 	# 手指：跟着拖的小圆钮（只用横向那一截，竖向压扁一点）
 	var dr := _skill_drag_of(slot)
 	if not dr.is_empty():
 		var v: Vector2 = dr["v"]
 		var kn := c + Vector2(clampf(v.x / SKILL_STICK_R, -1.0, 1.0) * (R - 18.0), clampf(v.y / SKILL_STICK_R, -1.0, 1.0) * 14.0 - (R - 18.0) * 0.25)
-		_pad.draw_circle(kn, 17.0, Color(UiStyle.SURF, 0.9), true, -1.0, true)
-		_pad.draw_arc(kn, 17.0, 0.0, TAU, 24, Color(col, 0.95), 3.0, true)
+		HK.disc(ci, kn, 17.0, Color(HK.FACE, 0.92))
+		HK.ring(ci, kn, 17.0, Color(col, 0.95), 3.0, 1.5)
 	# 火量：键外圈（剩多少画多少）
-	var fu := clampf(float(ss.get("fuel", 1.0)), 0.0, 1.0)
-	_pad.draw_arc(c, r + 9.0, 0.0, TAU, 40, Color(col.darkened(0.55), 0.5), 7.0, true)
-	if fu > 0.0:
-		_pad.draw_arc(c, r + 9.0, -PI * 0.5, -PI * 0.5 + TAU * fu, 40, Color(col.lightened(0.2), 0.98), 7.0, true)
+	HK.meter(ci, c, r + 9.0, clampf(float(ss.get("fuel", 1.0)), 0.0, 1.0), col)
 
 
 func _release_all() -> void:
@@ -467,7 +559,11 @@ func _release_all() -> void:
 	_wpn = {}
 	_acts.clear()
 	_sk_drag.clear()
+	_atk_drag = {}
+	_atk_stick_out()
 	_move_t = -1.0
+	for di: int in _down.keys():
+		_press_fx(di, false)
 	_down.clear()
 	_stick_on = false
 	_look_on = false
@@ -512,7 +608,7 @@ func _axis(action: String, v: float) -> void:
 
 
 func _process(dt: float) -> void:
-	_pad.queue_redraw()
+	_refresh_views()
 	if _dbg:
 		_dbg_t -= dt
 		if _dbg_t <= 0.0 and cam != null and player != null:
@@ -581,255 +677,509 @@ func _btn_state(id: String) -> Vector2:
 	return Vector2(0.0, 1.0)
 
 
-## 一笔墨圆（assets/ui/enso.png）：圆心 c、压在半径 r 的圆边上；rot 让每个按钮的起笔位置不一样
-func _ring(c: Vector2, r: float, col: Color, rot := 0.0) -> void:
-	var enso := UiStyle.tex("enso")
-	if enso == null:
-		_pad.draw_arc(c, r, 0.0, TAU, 48, col, 3.0, true)
+## 冷却还剩几秒（键上写大号斜体数字）：拿得到的几种（技能键 / 果 / 法诀）；拿不到 = -1（只画扇形）
+func _cd_secs(id: String) -> float:
+	if player == null:
+		return -1.0
+	if id == "fruit" and _hero() and player.fruit != null:
+		var fv: Variant = player.fruit.get("cd_t")
+		return float(fv) if fv != null else -1.0
+	if id == "attack" and player.fajue_mode() and player.fajue != null:
+		var jv: Variant = player.fajue.get("cd")
+		return float(jv) if jv != null else -1.0
+	if _hero() and HERO_SLOT.has(id) and player.kit.has_method("_cd_left"):
+		var si := int(HERO_SLOT[id])
+		var aw := false
+		if player.kit.has_method("_aw"):
+			aw = bool(player.kit.call("_aw", si))
+		elif player.kit.has_method("_awake"):
+			aw = bool(player.kit.call("_awake"))
+		return float(player.kit.call("_cd_left", si, aw))
+	return -1.0
+
+
+# ---------- 2026-12-08 晴空漫画：每颗键一个节点，样子变了才重画 ----------
+
+## 圆片的几种底（look["face"]）
+const F_BASE := 0       # 深色半透
+const F_DOWN := 1       # 按下：粉
+const F_HINT := 2       # 这一下有特殊用法（追 / 反 / 踏 / 弹 / 擒 / 雨）：黄绿底墨字
+const F_TEAL := 3       # 挣脱 / 受身（脱）：青底墨字
+const F_ACCEPT := 4     # 可以接波（对波）：粉色一鼓一鼓（每帧重画）
+const F_CLASH := 5      # 对波 / 拳劲对拼连点：黄色闪（每帧重画）
+const F_AWK := 6        # 觉醒槽满：黄底墨字
+const F_FRUIT := 7      # 传承变身中：传承色压暗的底
+
+
+## 一颗键的画面：节点原点 = 键的圆心（position 每帧跟着 _btn_pos 走，不重画）；look 是这一帧要画什么，变了才 queue_redraw
+class BtnView extends Control:
+	var tc: Object
+	var look := {}
+	var halo: Control             # 可用时那圈呼吸的边（只改 modulate / scale）
+	var flare: Control            # 冷却转完那一下往外扩的一圈
+	var sink := 0.0               # 按下沉多少像素（补间改）
+	var tw: Tween
+
+	func _draw() -> void:
+		tc.call("_draw_btn", self, look)
+
+
+## 一个圆环（呼吸的边 / 往外扩的那圈）：只在半径 / 颜色变了时重画
+class RingFx extends Control:
+	var r := 50.0
+	var col := Color.WHITE
+	var w := 4.0
+	var tw: Tween
+	const PenK := preload("res://scripts/vivid/hud_pen.gd")
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var p := PenK.Pen.new()
+		p.draw_arc(Vector2.ZERO, r, 0.0, TAU, 0, Color(0.02, 0.025, 0.05, col.a * 0.6), w + 3.0)
+		p.draw_arc(Vector2.ZERO, r, 0.0, TAU, 0, col, w)
+		p.flush(self)
+
+
+## 一层满屏的画布（摇杆 / 技能摇杆 / 轮盘）
+func _sub_layer(fn: Callable) -> Control:
+	var c := Control.new()
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(fn)
+	_pad.add_child(c)
+	return c
+
+
+## 按下：缩到 0.88、往下沉 4 像素（快）；松手：弹回原样（TRANS_BACK 过冲一点 = 回弹）
+func _press_fx(i: int, down: bool) -> void:
+	if i < 0 or i >= _views.size():
 		return
-	var er := r * 1.19
-	_pad.draw_set_transform(c, rot, Vector2.ONE)
-	_pad.draw_texture_rect(enso, Rect2(-er, -er, er * 2.0, er * 2.0), false, col)
-	_pad.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var v: BtnView = _views[i]
+	if v.tw != null and v.tw.is_valid():
+		v.tw.kill()
+	v.tw = v.create_tween().set_parallel(true)
+	if down:
+		v.tw.tween_property(v, "scale", Vector2.ONE * 0.88, 0.06).set_ease(Tween.EASE_OUT)
+		v.tw.tween_property(v, "sink", 4.0, 0.06)
+	else:
+		v.tw.tween_property(v, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		v.tw.tween_property(v, "sink", 0.0, 0.18).set_ease(Tween.EASE_OUT)
 
 
-## 画法：每个按钮是一张圆纸片（半透的纸色）外面一笔墨圆、墨字；按下变朱砂底、纸色字。
-func _draw_pad() -> void:
+## 弹一下（冷却转完 / 键刚浮出来）；flare = 再放一圈黄绿往外扩
+func _pop(i: int, k: float, flare: bool) -> void:
+	var v: BtnView = _views[i]
+	if _down.has(i):
+		return
+	if v.tw != null and v.tw.is_valid():
+		v.tw.kill()
+	v.sink = 0.0
+	v.scale = Vector2.ONE * k
+	v.tw = v.create_tween()
+	v.tw.tween_property(v, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if not flare:
+		return
+	var f: RingFx = v.flare
+	if f.tw != null and f.tw.is_valid():
+		f.tw.kill()
+	f.r = float(v.look.get("r", 50.0)) + 3.0
+	f.col = VK.LIME
+	f.w = 5.0
+	f.queue_redraw()
+	f.visible = true
+	f.scale = Vector2.ONE
+	f.modulate.a = 1.0
+	f.tw = f.create_tween().set_parallel(true)
+	f.tw.tween_property(f, "scale", Vector2.ONE * 1.55, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	f.tw.tween_property(f, "modulate:a", 0.0, 0.42).set_ease(Tween.EASE_IN)
+	f.tw.chain().tween_callback(f.hide)
+
+
+## 每帧：算每颗键的 look，变了才重画；摇杆 / 技能摇杆 / 轮盘层按需重画
+func _refresh_views() -> void:
+	_pad.visible = not blocked
 	if blocked:
 		return
-	var lc := Realm.line_color(player.realm) if player != null else Color(0.4, 0.7, 1.0)
-	# 摇杆
+	var now := float(Time.get_ticks_msec()) * 0.001
+	var breath := 0.5 + 0.5 * sin(now * 3.4)
+	var under_live := false
+	for i in BUTTONS.size():
+		var v: BtnView = _views[i]
+		var lk := _btn_look(i)
+		if not bool(lk["v"]):
+			if v.visible:
+				v.visible = false
+			_cd_was[i] = 0.0
+			continue
+		var c: Vector2 = lk["c"]
+		lk.erase("c")
+		var appeared := not v.visible
+		v.visible = true
+		v.position = c + Vector2(0.0, v.sink)
+		if appeared or bool(lk.get("anim", false)) or lk != v.look:
+			v.look = lk
+			v.queue_redraw()
+		under_live = under_live or bool(lk.get("under", false))
+		# 可用时那圈呼吸的边
+		var hc: Variant = lk.get("halo")
+		if hc is Color:
+			var hr := float(lk["r"]) + 7.0
+			if not v.halo.visible or v.halo.r != hr or v.halo.col != (hc as Color):
+				v.halo.r = hr
+				v.halo.col = hc
+				v.halo.w = 4.0
+				v.halo.queue_redraw()
+			v.halo.visible = true
+			v.halo.modulate.a = 0.3 + 0.6 * breath
+			v.halo.scale = Vector2.ONE * (1.0 + 0.035 * breath)
+		elif v.halo.visible:
+			v.halo.visible = false
+		# 刚浮出来：轻轻弹一下；冷却刚转完：弹一下 + 一圈黄绿往外扩
+		var cdn := float(lk["cd"])
+		if appeared:
+			_pop(i, 1.14, false)
+		elif float(_cd_was[i]) > 0.0 and cdn <= 0.0 and bool(lk["use"]):
+			_pop(i, 1.24, true)
+		_cd_was[i] = cdn
+	if under_live or _under_was:
+		_under.queue_redraw()
+	_under_was = under_live
+	# 摇杆：推着 / 换了位置才重画
 	var vs := _size()
-	var base := _stick_origin if _stick_on else Vector2(210.0, vs.y - 210.0)
-	var paper := UiStyle.SURF          # 圆片的底：深色（原来是纸色）
-	var line := UiStyle.LINE
-	_pad.draw_circle(base, STICK_R * 0.97, Color(paper, 0.4), true, -1.0, true)
-	_ring(base, STICK_R, Color(line, 0.72), 0.6)
-	for i in 8:   # 八个方位的小刻度
-		var a := TAU * float(i) / 8.0
-		var d := Vector2(cos(a), sin(a))
-		_pad.draw_line(base + d * (STICK_R - 20.0), base + d * (STICK_R - 11.0), Color(line, 0.45), 2.0, true)
-	var knob := base + _stick_vec * STICK_R * 0.75
-	_pad.draw_circle(knob, 44.0, Color(paper, 0.96 if _stick_on else 0.84), true, -1.0, true)
-	_pad.draw_arc(knob, 44.0, 0.0, TAU, 40, Color(line, 0.9 if _stick_on else 0.6), 2.2, true)
+	var sig := [_stick_on, _stick_origin if _stick_on else vs, _stick_vec.snapped(Vector2(0.01, 0.01))]
+	if sig != _stick_sig:
+		_stick_sig = sig
+		_stick_view.queue_redraw()
+	# 轮盘 / 引导：开着时每帧画（有呼吸 / 跟手指），关掉那一帧再画一次清掉
+	var top_live := (not _wpn.is_empty() and bool(_wpn["open"])) or (tip_btn != "" and tip_visible(tip_btn))
+	if top_live or _top_was:
+		_top.queue_redraw()
+	_top_was = top_live
+
+
+## 这颗键这一帧要画什么（逻辑照原来 _draw_pad 的那一大段；画在 _draw_btn）。{"v": false} = 不露
+func _btn_look(i: int) -> Dictionary:
+	var b: Dictionary = BUTTONS[i]
+	if not _btn_on(b):
+		return {"v": false}
+	var bid := str(b["id"])
+	var c := _btn_pos(b)
+	var r: float = _btn_r(b)
+	var st := _btn_state(bid)
+	var on := _down.has(i)
+	var usable := st.y > 0.5
+	var face := F_DOWN if on else F_BASE
+	var anim := false
+	var halo: Variant = null
+	var fcol := Color.WHITE
+	var arcs: Array = []           # [离圈多远, 0~1, 颜色]：量条
+	var flash: Array = []          # [离圈多远, 颜色]：一鼓一鼓的提示圈（每帧重画）
+	var pips: Array = []           # [几格, 亮几格, 颜色]：键上方一排小块
 	var air_duel := player != null and player.st == Player.St.AIR and player.air.engaged()
 	var vanish_now := air_duel and player.air.vanish_cue()
-	# 按钮
+	var clash: bool = bid == "attack" and player != null and player.air.mash_prompt()    # 对波 / 拳劲对拼 / 被擒：连点
+	# 可以接波：「剑」按钮变成一鼓一鼓的「对波」，预警窗口里外圈画剩余时间
+	var accept: bool = bid == "shot" and player != null and player.air.can_accept_clash() and not _hero()
+	if clash:
+		face = F_CLASH
+		anim = true
+	if accept:
+		face = F_ACCEPT
+		anim = true
+		r *= 1.25
+		var wk: float = player.air.warn_k()
+		if wk > 0.0:
+			arcs.append([13.0, snappedf(wk, 0.004), VK.YELLOW])
+	# 空战里按钮按场合换字、亮起来（逻辑都在 air_melee.gd，这里只是提示）：
+	#   攻 → 「追」有被打飞的对手可以瞬身追击 · 「反」刚瞬身、可以反击
+	#   御 → 「脱」挨打硬直中可以挣脱；按钮上方两格是罡气格数
+	#   御 / 闪 → 对手的攻击马上到（现在按就是瞬身）时外圈一鼓一鼓的黄圈，字换成「瞬」
+	var hint := ""
+	if air_duel and not clash and not accept:
+		var pa := player.air
+		if bid == "attack":
+			if pa.counter_ready():
+				hint = "反"
+			elif pa.otg_ready():
+				hint = "踏"       # 对手被砸进地里了：俯冲补一脚
+			elif pa.swat_cue():
+				hint = "弹"       # 气弹马上到：这一下是抽回去
+			elif pa.chase_ready():
+				hint = "追"
+			elif pa.throw_ready():
+				hint = "擒"       # 摇杆后拉着、目标就在跟前：这一下是投技
+			if hint != "" and not on:
+				face = F_HINT
+		elif (bid == "shot" or bid == "art") and pa.counter_ready() and not _hero():
+			# 刚瞬身到对手背后：按「剑」/「诀」= 贴脸一轮飞剑
+			if not on:
+				face = F_HINT
+		elif bid == "shot" and pa.otg_ready() and not _hero():
+			# 对手趴在坑里：按「剑」= 往坑里灌一轮剑雨
+			hint = "雨"
+			if not on:
+				face = F_HINT
+		elif bid == "guard":
+			if pa.can_burst():
+				hint = "脱"
+				if not on:
+					face = F_TEAL
+			pips.append([int(pa.Moves.BURST_MAX), int(floorf(float(pa.burst))), VK.TEAL])
+		if (bid == "guard" or bid == "dash") and hint == "" and vanish_now:
+			hint = "瞬"
+			flash.append([13.0, VK.YELLOW])
+			anim = true
+		if bid == "dash" and hint == "" and pa.tech_ready():
+			# 2026-11-23 真人对打：被打飞了，这会儿按「闪」就是受身脱身
+			hint = "脱"
+			if not on:
+				face = F_TEAL
+		if bid == "dash" and hint == "" and pa.state == pa.A.DASH:
+			hint = "御"
+	if bid == "dash" and _hero() and player.st == Player.St.AIR:
+		# 2026-11-25 英雄档：闪现按次数算，按钮上方两格 = 还剩几次（化龙后的虚弱：闪不了，格子变灰）
+		var weak := player.fruit != null and float(player.fruit.get("weak_t")) > 0.0
+		pips.append([int(Player.DASH_MAX), int(floorf(float(player.dash_n))), Color(0.55, 0.57, 0.62) if weak else VK.WHITE])
+	if bid == "awk":
+		# 2026-11-25 觉醒槽满了：黄底的一颗，外面一圈黄边呼吸
+		if not on:
+			face = F_AWK
+		halo = VK.YELLOW
+	if bid == "fruit" and player.fruit != null and bool(player.fruit.get("active")):
+		# 2026-11-26 化龙中：传承色压暗的底，外圈 = 剩余时间（觉醒中停走）
+		var aw_on := player.air.awake_t > 0.0 and bool(player.fruit.call("any_awakened"))
+		fcol = player.fruit.call("pal", "btn_aw" if aw_on else "btn", Color(0.3, 0.68, 0.95))      # 传承的配色（def.palette）
+		if not on:
+			face = F_FRUIT
+		arcs.append([7.0, snappedf(float(player.fruit.call("ratio")), 0.004), fcol])
+	var kring := _kit_ring(bid)
+	if not kring.is_empty():
+		arcs.append([9.0, snappedf(clampf(float(kring[0]), 0.0, 1.0), 0.004), kring[1] as Color])
+	var atk_stick := bid == "attack" and on and _atk_stick_on()      # 2026-12-07 雷神蓄力：按住「攻」拖 = 调出手角度（画在 _under）
+	if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("_aw") and player.fruit != null \
+			and bool(player.kit.call("_aw", int(HERO_SLOT[bid]))):
+		# 2026-11-26 上古传承：觉醒中，这一槽是觉醒版（按槽觉醒）—— 外面一圈呼吸的传承觉醒色（化龙 = 金赤），没觉醒的槽不画
+		halo = player.fruit.call("pal", "btn_aw", Color(1.0, 0.62, 0.22))
+	var sk_ss: Dictionary = {}
+	if _hero() and HERO_SLOT.has(bid) and player.kit.has_method("steer_state"):
+		sk_ss = player.kit.call("steer_state", int(HERO_SLOT[bid]))
+	var cd := 0.0
+	var secs := 0
+	if sk_ss.is_empty() and st.x > 0.0:
+		cd = snappedf(clampf(st.x, 0.0, 1.0), 0.004)
+		var sv := _cd_secs(bid)
+		if sv >= 0.95:
+			secs = int(ceilf(sv))
+	if sk_ss.is_empty() and _hero() and HERO_SLOT.has(bid) and player.kit.has_method("skill_energy"):
+		# 2026-11-30 化龙三期：能量制的技能（龙息）—— 没在喷、能量没满时键外圈画剩余能量
+		var en := float(player.kit.call("skill_energy", int(HERO_SLOT[bid])))
+		if en >= 0.0 and en < 0.995:
+			var ecol := Color(0.36, 0.82, 1.0)
+			if player.fruit != null and player.fruit.has_method("pal"):
+				ecol = player.fruit.call("pal", "btn_aw" if bool(player.kit.call("_aw", int(HERO_SLOT[bid]))) else "btn", ecol)
+			arcs.append([9.0, snappedf(en, 0.004), ecol])
+	if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("skill_charges"):
+		# 2026-12-01 佛掌第三版：段数制的技能（佛光掌三段 / 伏魔印五段）—— 键上方一排小块，亮的是还能放几段
+		var chg: Vector2i = player.kit.call("skill_charges", int(HERO_SLOT[bid]))
+		if chg.y > 1:
+			var ccol := Color(1.0, 0.8, 0.45)
+			if player.fruit != null and player.fruit.has_method("pal"):
+				ccol = player.fruit.call("pal", "btn_aw" if bool(player.kit.call("_aw", int(HERO_SLOT[bid]))) else "btn", ccol)
+			pips.append([chg.y, chg.x, ccol])
+	# 字
+	var txt: String = "连点" if clash else ("对波" if accept else str(b["text"]))
+	if hint != "":
+		txt = hint
+	if bid == "attack" and attack_text != "":
+		txt = attack_text
+	if bid == "move" and player != null:
+		# 地面：低境界是「跳」，结丹起是「飞」；空战里是转光遁的「遁」；光遁飞行中是「落」
+		if player.st == Player.St.GROUND:
+			txt = "飞" if player.is_light_mode() or not player.is_on_floor() else "跳"      # 低境界跳起来后再点一下 = 起飞
+		elif player.st == Player.St.AIR:
+			txt = "遁"
+		else:
+			txt = "落"
+	if bid == "guard" and player != null and player.st == Player.St.AIR and player.air.state == player.air.A.GATHER:
+		txt = "聚"
+	if player != null and player.air.riding():
+		# 2026-11-27 觉醒驭龙：右上角「升」（按住往上）、御 =「降」（按住往下）、闪 =「疾」（按住疾游）
+		match bid:
+			"move":
+				txt = "升"
+			"guard":
+				txt = "降"
+			"dash":
+				txt = "疾"
+	if bid == "summon" and player != null and player.mp_busy:
+		txt = "收"      # 飞剑阵开着：再点一下收起
+	var kbt := _kit_btn("btn_text", bid)
+	if kbt != "":
+		txt = kbt      # 2026-12-02 凡阶 3C：传承 kit 换攻 / 御 / 闪 / 飞的字（踏 / 丝 / 跃 / 拔 / 回 / 旋 / 影）
+	if _hero() and HERO_SLOT.has(bid) and hint == "" and not accept:
+		txt = str(player.kit.call("touch_text", int(HERO_SLOT[bid])))
+	if bid == "attack" and player != null and player.fajue_mode() and player.fajue != null and hint == "" and not clash and attack_text == "":
+		txt = str(player.fajue.call("next_glyph"))      # 2026-12-03 拿着法诀：「攻」上写下一道是什么（剑 / 冰）；诀链空着写「诀」
+		if txt == "":
+			txt = "诀"
+	if bid == "weapon" and player != null:
+		txt = str(HeroDefs.weapon(player.weapon).get("glyph", "换"))      # 手里那把；底下另写一枚小「换」
+	var fr_active := bid == "fruit" and player != null and player.fruit != null and bool(player.fruit.get("active"))
+	if bid == "fruit" and player != null and player.fruit != null:
+		txt = str(player.fruit.call("glyph"))      # 2026-11-26 晚 上古传承：本命那枚的字（化龙 =「龙」）
+	if fr_active:
+		txt = str(int(ceilf(float(player.fruit.get("fruit_t")))))      # 化龙中：剩几秒
+	var fs := int(r * (0.72 if txt.length() <= 1 else 0.46))
+	if fr_active:
+		fs = int(r * 0.66)      # 化龙剩余秒数：两位数也写大
+	# 2026-11-26 上古传承：熟练没到的技能键 = 压暗的圆片上一把锁 + 「LvN」（字不写：按了也放不出来）
+	var lock: Array = []
+	if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("slot_locked") \
+			and bool(player.kit.call("slot_locked", int(HERO_SLOT[bid]))):
+		lock = ["Lv%d" % int(player.kit.call("unlock_lv", int(HERO_SLOT[bid])))]
+	elif bid == "fruit" and player.fruit != null and int(player.fruit.call("btn_mode")) == 2:
+		var fl := str(player.fruit.call("lv_block"))
+		lock = [fl.get_slice("·", 1).strip_edges().left(2) if fl.contains("·") else ""]      # 2026-12-02：锁着的果键写境界（化神 / 元婴）
+	# 可用的技能键：一圈黄绿边轻呼吸（攻 / 御 / 闪 / 飞这几颗常驻的不呼吸，免得满屏都在动）
+	if halo == null and not on and lock.is_empty() and cd <= 0.0 and usable and sk_ss.is_empty():
+		var skillish := (_hero() and HERO_SLOT.has(bid)) or (bid == "fruit" and not fr_active) or bid == "ult" or (bid == "art" and not _hero())
+		if skillish or face == F_HINT:
+			halo = VK.LIME
+	return {"v": true, "c": c, "r": snappedf(r, 0.5), "face": face, "fcol": fcol, "use": usable, "main": bid == "attack",
+			"txt": txt, "fs": fs, "lock": lock, "cd": cd, "secs": secs, "arcs": arcs, "flash": flash, "pips": pips,
+			"wtag": bid == "weapon", "halo": halo, "anim": anim, "under": atk_stick or not sk_ss.is_empty()}
+
+
+## 画一颗键（原点 = 圆心）
+func _draw_btn(node: CanvasItem, lk: Dictionary) -> void:
+	if lk.is_empty() or not bool(lk.get("v", false)):
+		return
+	var ci := HK.Pen.new()      # 整颗键画进一支笔，最后一次画到 node 上
+	var o := Vector2.ZERO
+	var r := float(lk["r"])
+	var face := int(lk["face"])
+	var usable := bool(lk["use"])
+	var now := float(Time.get_ticks_msec()) * 0.001
+	var pulse := 0.5 + 0.5 * sin(now * 30.0)
+	if face == F_ACCEPT:
+		r *= 1.0 + 0.064 * sin(now * 30.0)
+	# 外圈：量条（火量 / 剩余时间 / 传承量条 / 接波预警）、一鼓一鼓的提示圈
+	for a: Array in lk["arcs"]:
+		HK.meter(ci, o, r + float(a[0]), float(a[1]), a[2] as Color)
+	for fl: Array in lk["flash"]:
+		ci.draw_arc(o, r + float(fl[0]), 0.0, TAU, 48, Color(VK.INK, 0.5), 9.0, true)
+		ci.draw_arc(o, r + float(fl[0]), 0.0, TAU, 48, Color(fl[1] as Color, 0.55 + 0.45 * pulse), 6.0, true)
+	# 圆片
+	var fg := Color(1, 1, 1, 0.98 if usable else 0.5)
+	var fill := Color(HK.FACE, 0.72 if usable else 0.46)
+	match face:
+		F_DOWN:
+			fill = Color(VK.PINK, 0.95)
+			fg = VK.WHITE
+		F_HINT:
+			fill = Color(VK.LIME, 0.95)
+			fg = VK.INK
+		F_TEAL:
+			fill = Color(VK.TEAL, 0.95)
+			fg = VK.INK
+		F_ACCEPT:
+			fill = Color(VK.PINK.lightened(0.12), 0.8 + 0.18 * pulse)
+			fg = VK.WHITE
+		F_CLASH:
+			fill = Color(VK.YELLOW, 0.8 + 0.18 * pulse)
+			fg = VK.INK
+		F_AWK:
+			fill = Color(VK.YELLOW, 0.96)
+			fg = VK.INK
+		F_FRUIT:
+			fill = Color((lk["fcol"] as Color).darkened(0.62), 0.7)
+			fg = VK.WHITE
+	HK.disc(ci, o, r * 0.97, fill)
+	if face == F_BASE and usable:
+		# 圆片上半一道很淡的亮面（漫画高光，别糊）
+		HK.band(ci, o, r * 0.62, r * 0.9, -PI * 0.86, -PI * 0.5, Color(1, 1, 1, 0.07), 0.0)
+	# 圈：主攻击 = 粉色粗描边 + 里面一道白细线 + 右下黄绿小三角；其余 = 粗白圈（垫墨）
+	var ra := 0.96 if (usable or face != F_BASE) else 0.42
+	if bool(lk["main"]):
+		ci.draw_arc(o, r, 0.0, TAU, 72, Color(HK.INK_EDGE, 0.9 * ra), 11.0, true)
+		ci.draw_arc(o, r, 0.0, TAU, 72, Color(VK.PINK if face != F_DOWN else VK.WHITE, ra), 6.5, true)
+		ci.draw_arc(o, r - 7.5, 0.0, TAU, 72, Color(1, 1, 1, 0.75 * ra), 2.0, true)
+		if usable:
+			HK.corner_tri(ci, o, r + 3.0)
+	else:
+		HK.ring(ci, o, r, Color(1, 1, 1, ra), 3.5 if r >= 50.0 else 3.0, 2.0)
+	# 字 / 锁 / 冷却
+	var lock: Array = lk["lock"]
+	if not lock.is_empty():
+		HK.disc(ci, o, r * 0.92, Color(0, 0, 0, 0.32))
+		HK.lock(ci, o, r, str(lock[0]), Color(1, 1, 1, 1))
+	else:
+		var cd := float(lk["cd"])
+		var secs := int(lk["secs"])
+		var txt := str(lk["txt"])
+		var fs := int(lk["fs"])
+		if cd > 0.0:
+			HK.cd_sector(ci, o, r * 0.95, cd)
+			if secs > 0:
+				# 冷却：字压淡，上面写大号斜体秒数
+				HK.glyph(ci, o, txt, fs, Color(fg, 0.22), 0)
+				HK.glyph(ci, o + Vector2(r * 0.03, 2.0), str(secs), int(r * 0.86), VK.WHITE, maxi(int(r * 0.12), 5))
+			else:
+				HK.glyph(ci, o, txt, fs, Color(fg, 0.55))
+		else:
+			HK.glyph(ci, o, txt, fs, fg, -1 if fg.v > 0.5 else 0)
+	# 键上方一排小块（闪现次数 / 罡气 / 段数）
+	for p: Array in lk["pips"]:
+		HK.pips(ci, o + Vector2(0.0, -r - 16.0), int(p[0]), int(p[1]), p[2] as Color)
+	# 「换」左下角贴一枚小签「换」（主字是手里那把）；偏左一点，别压到正下方「闪」头顶那排次数小块
+	if bool(lk["wtag"]):
+		HK.tag_c(ci, o + Vector2(-r * 0.55, r * 0.72), "换", 18, Color(VK.INK, 0.95), Color(1, 1, 1, 0.95 if usable else 0.45), VK.LIME, 26.0)
+	ci.flush(node)
+
+
+## 摇杆：四段斜切的准星环；推着时环外一段黄绿 + 一枚楔形指方向；钮上一枚蓝点（自己）
+func _draw_stick() -> void:
+	var vs := _size()
+	var base := _stick_origin if _stick_on else Vector2(210.0, vs.y - 210.0)
+	var ci := HK.Pen.new()
+	HK.reticle(ci, base, STICK_R, 1.0 if _stick_on else 0.62)
+	if _stick_on and _stick_vec.length() > 0.16:
+		HK.wedge(ci, base, STICK_R, _stick_vec, _stick_vec.length())
+	HK.knob(ci, base + _stick_vec * STICK_R * 0.75, 44.0, _stick_on)
+	ci.flush(_stick_view)
+
+
+## 压在键下面的一层：技能摇杆（化龙龙息）/ 攻键摇杆（雷神蓄力）
+func _draw_under() -> void:
+	if player == null or blocked:
+		return
+	var ci := HK.Pen.new()
 	for i in BUTTONS.size():
 		var b: Dictionary = BUTTONS[i]
+		var bid := str(b["id"])
 		if not _btn_on(b):
 			continue
 		var c := _btn_pos(b)
-		var r: float = _btn_r(b)
-		var st := _btn_state(str(b["id"]))
-		var on := _down.has(i)
-		var clash: bool = str(b["id"]) == "attack" and player != null and player.air.mash_prompt()    # 对波 / 拳劲对拼 / 被擒：连点
-		# 可以接波：「剑」按钮变成闪烁的「对波」，预警窗口里外圈画剩余时间
-		var accept: bool = str(b["id"]) == "shot" and player != null and player.air.can_accept_clash() and not _hero()
-		if accept:
-			r *= 1.25 + 0.08 * sin(Time.get_ticks_msec() * 0.03)
-		var usable := st.y > 0.5
-		var fill := Color(UiStyle.CINNABAR, 0.92) if on else Color(paper, 0.86 if usable else 0.5)
-		var dark := on        # 底色是深的（朱砂）：字用纸色
-		if clash:
-			fill = Color(0.96, 0.76, 0.3, 0.8 + 0.18 * sin(Time.get_ticks_msec() * 0.03))
-			dark = false
-		if accept:
-			fill = Color(UiStyle.CINNABAR.lightened(0.12), 0.8 + 0.18 * sin(Time.get_ticks_msec() * 0.04))
-			dark = true
-			var wk: float = player.air.warn_k()
-			if wk > 0.0:
-				_pad.draw_arc(c, r + 13.0, -PI * 0.5, -PI * 0.5 + TAU * wk, 40, Color(1.0, 0.86, 0.42, 0.95), 6.0, true)
-		# 空战里按钮按场合换字、亮起来（逻辑都在 air_melee.gd，这里只是提示）：
-		#   攻 → 「追」有被打飞的对手可以瞬身追击 · 「反」刚瞬身、可以反击
-		#   御 → 「脱」挨打硬直中可以挣脱；按钮上方两个小点是罡气格数
-		#   御 / 闪 → 对手的攻击马上到（现在按就是瞬身）时外圈亮一圈金光，字换成「瞬」
-		var hint := ""
-		var bid := str(b["id"])
-		if air_duel and not clash and not accept:
-			var pa := player.air
-			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.03)
-			if bid == "attack":
-				if pa.counter_ready():
-					hint = "反"
-				elif pa.otg_ready():
-					hint = "踏"       # 对手被砸进地里了：俯冲补一脚
-				elif pa.swat_cue():
-					hint = "弹"       # 气弹马上到：这一下是抽回去
-				elif pa.chase_ready():
-					hint = "追"
-				elif pa.throw_ready():
-					hint = "擒"       # 摇杆后拉着、目标就在跟前：这一下是投技
-				if hint != "":
-					fill = Color(0.96, 0.76, 0.3, 0.72 + 0.24 * pulse)
-					dark = false
-			elif (bid == "shot" or bid == "art") and pa.counter_ready() and not _hero():
-				# 刚瞬身到对手背后：按「剑」/「诀」= 贴脸一轮飞剑
-				fill = Color(0.96, 0.76, 0.3, 0.72 + 0.24 * pulse)
-				dark = false
-			elif bid == "shot" and pa.otg_ready() and not _hero():
-				# 对手趴在坑里：按「剑」= 往坑里灌一轮剑雨
-				hint = "雨"
-				fill = Color(0.96, 0.76, 0.3, 0.72 + 0.24 * pulse)
-				dark = false
-			elif bid == "guard":
-				if pa.can_burst():
-					hint = "脱"
-					fill = Color(0.5, 0.85, 0.92, 0.72 + 0.24 * pulse)
-					dark = false
-				for k in int(pa.Moves.BURST_MAX):
-					var pc := c + Vector2((float(k) - 0.5) * 22.0, -r - 20.0)
-					_pad.draw_circle(pc, 7.5, line, true, -1.0, true)
-					_pad.draw_circle(pc, 6.0, paper, true, -1.0, true)
-					if pa.burst >= float(k + 1):
-						_pad.draw_circle(pc, 4.4, Color(0.2, 0.62, 0.7), true, -1.0, true)
-			if (bid == "guard" or bid == "dash") and hint == "" and vanish_now:
-				hint = "瞬"
-				_pad.draw_arc(c, r + 13.0, 0.0, TAU, 40, Color(1.0, 0.86, 0.42, 0.6 + 0.4 * pulse), 6.0, true)
-			if bid == "dash" and hint == "" and pa.tech_ready():
-				# 2026-11-23 真人对打：被打飞了，这会儿按「闪」就是受身脱身（字用「脱」：按钮字体是按用到的字裁的，不另加字）
-				hint = "脱"
-				fill = Color(0.5, 0.85, 0.92, 0.72 + 0.24 * pulse)
-				dark = false
-			if bid == "dash" and hint == "" and pa.state == pa.A.DASH:
-				hint = "御"
-		if bid == "dash" and _hero() and player.st == Player.St.AIR:
-			# 2026-11-25 英雄档：闪现按次数算，按钮上方两个小点 = 还剩几次
-			for k in int(Player.DASH_MAX):
-				var dc := c + Vector2((float(k) - 0.5) * 22.0, -r - 20.0)
-				_pad.draw_circle(dc, 7.5, line, true, -1.0, true)
-				_pad.draw_circle(dc, 6.0, paper, true, -1.0, true)
-				if player.dash_n >= float(k + 1):
-					var weak := player.fruit != null and float(player.fruit.get("weak_t")) > 0.0      # 化龙后的虚弱：闪不了，小点变暗
-					_pad.draw_circle(dc, 4.6, Color(0.45, 0.45, 0.48) if weak else Color(0.98, 0.95, 0.86), true, -1.0, true)
-		if bid == "awk":
-			# 2026-11-25 觉醒槽满了：金色的一颗，外面一圈呼吸的光
-			var ap := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)
-			fill = Color(0.98, 0.78, 0.3, 0.78 + 0.2 * ap)
-			dark = false
-			_pad.draw_arc(c, r + 11.0 + 4.0 * ap, 0.0, TAU, 40, Color(1.0, 0.86, 0.42, 0.55 + 0.4 * ap), 5.0, true)
-		if bid == "fruit" and player.fruit != null and bool(player.fruit.get("active")):
-			# 2026-11-26 化龙中：龙色底（觉醒中金赤），外圈 = 剩余时间（觉醒中停走）
-			var fp := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
-			var aw_on := player.air.awake_t > 0.0 and bool(player.fruit.call("any_awakened"))
-			var dcol: Color = player.fruit.call("pal", "btn_aw" if aw_on else "btn", Color(0.3, 0.68, 0.95))      # 传承的配色（def.palette）
-			# 2026-11-26 审查：底改成半透的深色（原来近乎不透明的浅蓝 / 橙底上白字看不清），龙色只上在外圈；外圈收到 r + 7（别贴着下面的觉醒条）
-			fill = Color(dcol.darkened(0.62), 0.55 + 0.1 * fp)
-			dark = true
-			_pad.draw_arc(c, r + 7.0, 0.0, TAU, 40, Color(dcol.darkened(0.5), 0.45), 6.0, true)
-			_pad.draw_arc(c, r + 7.0, -PI * 0.5, -PI * 0.5 + TAU * float(player.fruit.call("ratio")), 40, Color(dcol.lightened(0.35), 0.95), 6.0, true)
-		_pad.draw_circle(c, r * 0.97, fill, true, -1.0, true)
-		_ring(c, r, Color(line, 0.94 if usable else 0.4), float(i) * 1.7)
-		var kring := _kit_ring(bid)
-		if not kring.is_empty():
-			var rf := clampf(float(kring[0]), 0.0, 1.0)
-			var rcol: Color = kring[1]
-			_pad.draw_arc(c, r + 9.0, 0.0, TAU, 40, Color(rcol.darkened(0.55), 0.5), 7.0, true)
-			if rf > 0.0:
-				_pad.draw_arc(c, r + 9.0, -PI * 0.5, -PI * 0.5 + TAU * rf, 40, Color(rcol.lightened(0.15), 0.98), 7.0, true)
-		if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("_aw") and player.fruit != null \
-				and bool(player.kit.call("_aw", int(HERO_SLOT[bid]))):
-			# 2026-11-26 上古传承：觉醒中，这一槽是觉醒版（按槽觉醒）—— 外面一圈呼吸的传承觉醒色（化龙 = 金赤），没觉醒的槽不画
-			var gp := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.01 + float(i))
-			var gcol: Color = player.fruit.call("pal", "btn_aw", Color(1.0, 0.62, 0.22))
-			_pad.draw_arc(c, r + 5.0 + 2.0 * gp, 0.0, TAU, 40, Color(gcol, 0.5 + 0.4 * gp), 4.0, true)
-		var sk_ss: Dictionary = {}
+		var r := _btn_r(b)
+		if bid == "attack" and _down.has(i) and _atk_stick_on():
+			_draw_atk_stick(ci, c, r)
 		if _hero() and HERO_SLOT.has(bid) and player.kit.has_method("steer_state"):
-			sk_ss = player.kit.call("steer_state", int(HERO_SLOT[bid]))
-		if not sk_ss.is_empty():
-			_draw_skill_stick(c, r, int(HERO_SLOT[bid]), sk_ss)      # 2026-11-27 化龙二期：按住喷火 = 技能摇杆 + 火量外圈（不画冷却）
-		elif st.x > 0.0:
-			_pad.draw_arc(c, r - 9.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(st.x, 0.0, 1.0), 40, Color(lc.darkened(0.25), 0.95), 6.0, true)
-		if sk_ss.is_empty() and _hero() and HERO_SLOT.has(bid) and player.kit.has_method("skill_energy"):
-			# 2026-11-30 化龙三期：能量制的技能（龙息）—— 没在喷、能量没满时键外圈画剩余能量（松手不进冷却；喷光了进冷却，外圈空着、冷却扫圈照画）
-			var en := float(player.kit.call("skill_energy", int(HERO_SLOT[bid])))
-			if en >= 0.0 and en < 0.995:
-				var ecol := Color(0.36, 0.82, 1.0)
-				if player.fruit != null and player.fruit.has_method("pal"):
-					ecol = player.fruit.call("pal", "btn_aw" if bool(player.kit.call("_aw", int(HERO_SLOT[bid]))) else "btn", ecol)
-				_pad.draw_arc(c, r + 9.0, 0.0, TAU, 40, Color(ecol.darkened(0.55), 0.5), 7.0, true)
-				if en > 0.0:
-					_pad.draw_arc(c, r + 9.0, -PI * 0.5, -PI * 0.5 + TAU * en, 40, Color(ecol.lightened(0.2), 0.98), 7.0, true)
-		if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("skill_charges"):
-			# 2026-12-01 佛掌第三版：段数制的技能（佛光掌三段 / 伏魔印五段）—— 键的上沿一排小圆点，亮的是还能放几段
-			var chg: Vector2i = player.kit.call("skill_charges", int(HERO_SLOT[bid]))
-			if chg.y > 1:
-				var ccol := Color(1.0, 0.8, 0.45)
-				if player.fruit != null and player.fruit.has_method("pal"):
-					ccol = player.fruit.call("pal", "btn_aw" if bool(player.kit.call("_aw", int(HERO_SLOT[bid]))) else "btn", ccol)
-				for k in chg.y:
-					var ang := -PI * 0.5 + (float(k) - float(chg.y - 1) * 0.5) * 0.2
-					var dp := c + Vector2(cos(ang), sin(ang)) * (r + 10.0)
-					_pad.draw_circle(dp, 5.0, Color(0.08, 0.06, 0.04, 0.7), true, -1.0, true)
-					if k < chg.x:
-						_pad.draw_circle(dp, 3.6, Color(ccol.lightened(0.35), 0.98), true, -1.0, true)
-		if font != null:
-			var txt: String = "连点" if clash else ("对波" if accept else str(b["text"]))
-			if hint != "":
-				txt = hint
-			if str(b["id"]) == "attack" and attack_text != "":
-				txt = attack_text
-			if str(b["id"]) == "move" and player != null:
-				# 地面：低境界是「跳」，结丹起是「飞」；空战里是转光遁的「遁」；光遁飞行中是「落」
-				if player.st == Player.St.GROUND:
-					txt = "飞" if player.is_light_mode() or not player.is_on_floor() else "跳"      # 低境界跳起来后再点一下 = 起飞
-				elif player.st == Player.St.AIR:
-					txt = "遁"
-				else:
-					txt = "落"
-			if str(b["id"]) == "guard" and player != null and player.st == Player.St.AIR and player.air.state == player.air.A.GATHER:
-				txt = "聚"
-			if player != null and player.air.riding():
-				# 2026-11-27 觉醒驭龙：右上角「升」（按住往上）、御 =「降」（按住往下）、闪 =「疾」（按住疾游）
-				match str(b["id"]):
-					"move":
-						txt = "升"
-					"guard":
-						txt = "降"
-					"dash":
-						txt = "疾"
-			if str(b["id"]) == "summon" and player != null and player.mp_busy:
-				txt = "收"      # 飞剑阵开着：再点一下收起
-			var kbt := _kit_btn("btn_text", str(b["id"]))
-			if kbt != "":
-				txt = kbt      # 2026-12-02 凡阶 3C：传承 kit 换攻 / 御 / 闪 / 飞的字（踏 / 丝 / 跃 / 拔 / 回 / 旋 / 影）
-			if _hero() and HERO_SLOT.has(str(b["id"])) and hint == "" and not accept:
-				txt = str(player.kit.call("touch_text", int(HERO_SLOT[str(b["id"])])))
-			if str(b["id"]) == "attack" and player != null and player.fajue_mode() and player.fajue != null and hint == "" and not clash and attack_text == "":
-				txt = str(player.fajue.call("next_glyph"))      # 2026-12-03 拿着法诀：「攻」上写下一道是什么（剑 / 冰）；诀链空着写「诀」
-				if txt == "":
-					txt = "诀"
-			if str(b["id"]) == "weapon" and player != null:
-				txt = str(HeroDefs.weapon(player.weapon).get("glyph", "换"))      # 手里那把；底下另写一枚小「换」
-			if str(b["id"]) == "fruit" and player != null and player.fruit != null:
-				txt = str(player.fruit.call("glyph"))      # 2026-11-26 晚 上古传承：本命那枚的字（化龙 =「龙」）
-			if str(b["id"]) == "fruit" and player != null and player.fruit != null and bool(player.fruit.get("active")):
-				txt = str(int(ceilf(float(player.fruit.get("fruit_t")))))      # 化龙中：剩几秒
-			var fs := int(r * (0.7 if txt.length() <= 1 else 0.46))
-			if str(b["id"]) == "fruit" and player != null and player.fruit != null and bool(player.fruit.get("active")):
-				fs = int(r * 0.62)      # 化龙剩余秒数：两位数也写大
-			var bf := UiStyle.brush()   # 按钮上的字用行楷
-			var tc := UiStyle.PAPER if dark else UiStyle.TEXT_INK
-			# 2026-11-26 上古传承：熟练没到的技能键 = 压暗的圆片上一把锁 + 「LvN」（字不写：按了也放不出来）
-			var lock_lv := 0
-			if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("slot_locked") \
-					and bool(player.kit.call("slot_locked", int(HERO_SLOT[bid]))):
-				lock_lv = int(player.kit.call("unlock_lv", int(HERO_SLOT[bid])))
-			if lock_lv > 0:
-				_lock_glyph(c, r, lock_lv, tc)
-				continue
-			if bid == "fruit" and player.fruit != null and int(player.fruit.call("btn_mode")) == 2:
-				var fl := str(player.fruit.call("lv_block"))
-				_lock_glyph(c, r, 0, tc, fl.get_slice("·", 1).strip_edges().left(2) if fl.contains("·") else "")
-				continue
-			var ts := bf.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-			_pad.draw_string(bf, c + Vector2(-ts.x * 0.5, ts.y * 0.3), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
-					Color(tc, 0.98 if usable else 0.45))
-			if bid == "weapon":
-				_draw_wpn_tag(c, r, tc, usable)
-			# §十四（本命传承）：化龙不花份数——果键只写本命那枚的字 + 冷却扫过的暗扇（_btn_state 的 cd_ratio），不再画份数角标
-	_draw_wheel()
-	_draw_tip()
+			var ss: Dictionary = player.kit.call("steer_state", int(HERO_SLOT[bid]))
+			if not ss.is_empty():
+				_draw_skill_stick(ci, c, r, int(HERO_SLOT[bid]), ss)
+	ci.flush(_under)
+
+
+## 压在最上面的一层：武器轮盘 + 第一次用的引导
+func _draw_top() -> void:
+	if blocked:
+		return
+	var ci := HK.Pen.new()
+	_draw_wheel(ci)
+	_draw_tip(ci)
+	ci.flush(_top)
 
 
 # ---------- 2026-12-03 武器「换」：点按 / 长按轮盘 ----------
@@ -881,55 +1231,53 @@ func _wpn_up() -> void:
 		player.set_weapon(str(w["pick"]))
 
 
-## 「换」底下一枚小字「换」（主字是手里那把）
-func _draw_wpn_tag(c: Vector2, r: float, tc: Color, usable: bool) -> void:
-	var tp := c + Vector2(0.0, r * 0.82)
-	_pad.draw_circle(tp, 15.0, Color(UiStyle.SURF, 0.95), true, -1.0, true)
-	_pad.draw_arc(tp, 15.0, 0.0, TAU, 24, Color(UiStyle.LINE, 0.9), 1.6, true)
-	var bf := UiStyle.brush()
-	var ts := bf.get_string_size("换", HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
-	_pad.draw_string(bf, tp + Vector2(-ts.x * 0.5, ts.y * 0.3), "换", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(tc, 0.95 if usable else 0.45))
-
-
-## 长按「换」出来的小轮盘：三枚圆片（拳 / 剑 / 诀），手里那把描金边、指着的那把放大填朱砂，没开放的压暗带锁
-func _draw_wheel() -> void:
+## 长按「换」出来的轮盘：三格两头斜切的扇区（拳 / 剑 / 诀），围着「换」往左上展开；
+## 手指指着的那格填粉、往外弹出一截；手里那把外沿一道黄绿；没开放的压暗带锁
+func _draw_wheel(ci: HK.Pen) -> void:
 	if _wpn.is_empty() or not bool(_wpn["open"]) or player == null:
 		return
 	var b := _wpn_btn()
 	if b.is_empty() or not _btn_on(b):
 		return
 	var c := _btn_pos(b)
-	var bf := UiStyle.brush()
 	var ids: Array = HeroDefs.weapon_ids()
-	var lc := Realm.line_color(player.realm)
 	var blocked_why := player.swap_block()
+	var span := deg_to_rad(20.5)
+	var ri := WHEEL_R - 46.0
 	for k in ids.size():
 		var id := str(ids[k])
-		var p := _wheel_pos(c, k)
+		var a := deg_to_rad(float(WHEEL_ANG[clampi(k, 0, WHEEL_ANG.size() - 1)]))
 		var open := player.weapon_open(id)
 		var cur := id == player.weapon
 		var hot := id == str(_wpn["pick"]) and open and blocked_why == ""
-		var rr := 50.0 if hot else 42.0
-		_pad.draw_line(c, p, Color(UiStyle.LINE, 0.25), 2.0, true)
-		_pad.draw_circle(p, rr, Color(UiStyle.CINNABAR, 0.92) if hot else Color(UiStyle.SURF, 0.9 if open else 0.55), true, -1.0, true)
-		_pad.draw_arc(p, rr, 0.0, TAU, 40, Color(1.0, 0.84, 0.42, 0.95) if cur else Color(UiStyle.LINE, 0.8 if open else 0.35), 4.0 if cur else 2.0, true)
-		var tc := UiStyle.PAPER if hot else UiStyle.TEXT_INK
+		var ro := WHEEL_R + 50.0 + (14.0 if hot else 0.0)
+		var fill := Color(VK.PINK, 0.96) if hot else Color(HK.FACE, 0.9 if open else 0.62)
+		HK.wheel_cell(ci, c, a, ri, ro, span, fill, Color(1, 1, 1, 0.9 if open else 0.3), 2.5 if hot else 2.0)
+		if cur:
+			HK.band(ci, c, ro - 8.0, ro - 2.0, a - span * 0.78, a + span * 0.78, VK.LIME, 0.09)
+		var p := c + Vector2.from_angle(a) * (ri + ro) * 0.5
 		if not open:
 			var e := Unl.entry(str(HeroDefs.weapon(id).get("unl", "")))
-			_lock_glyph(p, rr, int(e.get("lv", 0)), tc)
+			HK.lock(ci, p, 40.0, "Lv%d" % int(e.get("lv", 0)), Color(1, 1, 1, 0.9))
 			continue
-		var g := str(HeroDefs.weapon(id).get("glyph", "?"))
-		var fs := int(rr * 0.78)
-		var ts := bf.get_string_size(g, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		_pad.draw_string(bf, p + Vector2(-ts.x * 0.5, ts.y * 0.3), g, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(tc, 0.98))
-	if blocked_why != "" and blocked_why.length() > 4 and font != null:
-		# 传承 / 觉醒之中换不了：轮盘上方一行小字说为什么
-		var ts2 := font.get_string_size(blocked_why, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
-		var tp := _wheel_pos(c, 2) + Vector2(-ts2.x * 0.5, -64.0)
-		_pad.draw_string(font, tp, blocked_why, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(lc.lightened(0.4), 0.95))
+		HK.glyph(ci, p, str(HeroDefs.weapon(id).get("glyph", "?")), int(50.0 if hot else 42.0), VK.WHITE)
+	# 轮盘外沿一行英文小字（装饰）
+	var tp := c + Vector2.from_angle(deg_to_rad(float(WHEEL_ANG[WHEEL_ANG.size() - 1]))) * (WHEEL_R + 74.0)
+	ci.text(VK.title(), "WEAPON //", tp.x, tp.y, 15, Color(1, 1, 1, 0.55), 1, 3, VK.INK)
+	if blocked_why != "" and blocked_why.length() > 4:
+		# 传承 / 觉醒之中换不了：轮盘上方一枚深色斜签说为什么
+		var bp := _wheel_pos(c, 2) + Vector2(0.0, -96.0)
+		var fb := VK.body()
+		var tw := VK.text_w(fb, blocked_why, 22)
+		var box := Rect2(Vector2(bp.x - tw * 0.5 - 22.0, bp.y - 21.0), Vector2(tw + 44.0, 42.0))
+		box.position.x = clampf(box.position.x, 12.0, _size().x - box.size.x - 12.0)
+		ci.fill(VK.shift(VK.para(box), Vector2(3.0, 4.0)), Color(0, 0, 0, 0.35))
+		ci.fill(VK.para(box), Color(HK.FACE, 0.95))
+		ci.fill(VK.para(Rect2(box.position, Vector2(14.0, box.size.y))), VK.PINK)
+		ci.text(fb, blocked_why, box.get_center().x + 6.0, box.get_center().y, 22, VK.WHITE, 1)
 
 
-## 2026-12-02 第一次用的引导（hud.gd 每帧写 tip_btn / tip_text）：那颗按钮外面一圈呼吸的金光 + 旁边一张小纸条写怎么用。
+## 2026-12-02 第一次用的引导（hud.gd 每帧写 tip_btn / tip_text）：那颗按钮外面一圈呼吸的黄绿边 + 旁边一张深色斜签写怎么用。
 ## 按钮这会儿不在屏幕上就不画（hud 那边改用屏幕上方的横条）
 var tip_btn := ""
 var tip_text := ""
@@ -945,7 +1293,7 @@ func tip_visible(id: String) -> bool:
 	return false
 
 
-func _draw_tip() -> void:
+func _draw_tip(ci: HK.Pen) -> void:
 	if tip_btn == "" or not tip_visible(tip_btn):
 		return
 	var b: Dictionary = {}
@@ -956,19 +1304,19 @@ func _draw_tip() -> void:
 	var r := _btn_r(b)
 	var t := Time.get_ticks_msec() * 0.001
 	var p := 0.5 + 0.5 * sin(t * 5.0)
-	var gold := Color(1.0, 0.84, 0.4)
-	# 一圈呼吸的金光（外扩的那圈越扩越淡）
-	_pad.draw_arc(c, r + 8.0 + 4.0 * p, 0.0, TAU, 48, Color(gold, 0.75 + 0.25 * p), 5.0, true)
+	# 一圈呼吸的黄绿边 + 一圈往外扩的（越扩越淡）
+	ci.draw_arc(c, r + 8.0 + 4.0 * p, 0.0, TAU, 56, Color(VK.INK, 0.55), 9.0, true)
+	ci.draw_arc(c, r + 8.0 + 4.0 * p, 0.0, TAU, 56, Color(VK.LIME, 0.75 + 0.25 * p), 5.0, true)
 	var k := fmod(t * 0.9, 1.0)
-	_pad.draw_arc(c, r + 10.0 + 34.0 * k, 0.0, TAU, 48, Color(gold, 0.55 * (1.0 - k)), 3.0, true)
+	ci.draw_arc(c, r + 10.0 + 34.0 * k, 0.0, TAU, 56, Color(VK.LIME, 0.55 * (1.0 - k)), 3.0, true)
 	if tip_text == "":
 		return
-	# 纸条：放在按钮朝屏幕中间的那一边（右下角那簇放左边、右上角那颗放下边）
-	var f := UiStyle.kai()
+	# 斜签：放在按钮朝屏幕中间的那一边（右下角那簇放左边、右上角那颗放下边）；深色底 + 左边黄绿条 + 白字
+	var f := VK.body()
 	var fs := 26
-	var ts := f.get_string_size(tip_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	var pad := Vector2(18.0, 12.0)
-	var box := Rect2(Vector2.ZERO, ts + pad * 2.0)
+	var tw := VK.text_w(f, tip_text, fs)
+	var h := 52.0
+	var box := Rect2(Vector2.ZERO, Vector2(tw + 56.0 + h * VK.SKEW, h))
 	var vs := _size()
 	if c.y < vs.y * 0.4:
 		box.position = Vector2(c.x - box.size.x + r * 0.6, c.y + r + 22.0)
@@ -977,24 +1325,8 @@ func _draw_tip() -> void:
 	box.position.x = clampf(box.position.x, 12.0, vs.x - box.size.x - 12.0)
 	box.position.y = clampf(box.position.y, 12.0, vs.y - box.size.y - 12.0)
 	box.position.y += -4.0 * p
-	_pad.draw_rect(box, Color(UiStyle.SURF, 0.94), true)
-	_pad.draw_rect(box, Color(gold, 0.9), false, 2.0)
-	_pad.draw_string(f, box.position + Vector2(pad.x, pad.y + f.get_ascent(fs)), tip_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UiStyle.TEXT, 1.0))
-
-
-## 锁着的技能键：一把小锁（锁身圆角块 + 锁梁弧 + 锁孔）压在圆心偏上，下面一行「LvN」（数字和字母，随包字体都有）
-func _lock_glyph(c: Vector2, r: float, lv: int, tc: Color, label := "") -> void:
-	var col := Color(tc, 0.62)
-	var w := r * 0.5
-	var h := r * 0.38
-	var top := c + Vector2(0.0, -r * 0.2)
-	_pad.draw_arc(top + Vector2(0.0, -h * 0.05), w * 0.3, PI, TAU, 18, col, maxf(r * 0.075, 3.0), true)
-	var body := Rect2(top + Vector2(-w * 0.5, -h * 0.05), Vector2(w, h))
-	_pad.draw_rect(body, col, true)
-	_pad.draw_circle(body.get_center() + Vector2(0.0, -h * 0.08), r * 0.055, Color(UiStyle.SURF, 0.9), true, -1.0, true)
-	_pad.draw_rect(Rect2(body.get_center() + Vector2(-r * 0.018, -h * 0.05), Vector2(r * 0.036, h * 0.28)), Color(UiStyle.SURF, 0.9), true)
-	var lf := UiStyle.kai()
-	var t := label if label != "" else "Lv%d" % lv      # 2026-12-02：锁着的果键写境界（化神 / 元婴）
-	var fs := int(r * 0.34)
-	var ts := lf.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	_pad.draw_string(lf, c + Vector2(-ts.x * 0.5, r * 0.56), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(tc, 0.82))
+	ci.fill(VK.shift(VK.para(box), Vector2(4.0, 5.0)), Color(0, 0, 0, 0.35))
+	ci.fill(VK.para(box), Color(HK.FACE, 0.95))
+	ci.outline(VK.para(box), Color(1, 1, 1, 0.22), 1.5)
+	ci.fill(VK.para(Rect2(box.position, Vector2(h * VK.SKEW + 8.0, h))), VK.LIME)
+	ci.text(f, tip_text, box.position.x + h * VK.SKEW + 26.0, box.get_center().y, fs, VK.WHITE)

@@ -3,7 +3,7 @@ extends RefCounted
 ##   python -I _tasks/inherit/leishen_zeus/tools/gpu_run.py _shots/lz_chg --v2 --timeout=600 -- --tsb-show=yujian --tsb-only=lz48_chg --touch
 ##   （再加 --gl / --fps=24 各复跑一遍）
 ## 量的东西（每条一行 `lz48 chg-<名> PASS/FAIL：量到的数`）：
-##   一、三档：真实时间 0.35 / 0.80 / 1.30、0.80 起换成带霸体的 lz48_chg2、三档到点自动放、攻键换字 / 量条、镜头请求、画面号、收招硬直、后坐
+##   一、三档：真实时间 IDS.CHG_TIERS（12-07 晚 0.25 / 0.55 / 0.90）、CHG_ARMOR_AT 起换成带霸体的 lz48_chg2、三档到点自动放、攻键换字 / 量条、镜头请求、画面号、收招硬直、后坐
 ##   二、三档单位（直击 0.9 / 1.5 / 1.8 + 裂隙合拢 0.4，都 × 熟练倍率）；每一发都落地：折点 = 贯穿第一个目标后 10 米、blast 被调、成桩
 ##   三、没有目标：朝天放 = 45 米处折向地面；朝地面放 = 落在准星点；三档的落点爆（0.4、晚 0.15 秒、单独一个包；二档没有）
 ##   四、雷桩：上限 3（第 4 根把最老的挤掉）、6 秒寿命（真实时间）、kit.hold_life 冻结、detonate_all、kit.anchors()
@@ -26,7 +26,7 @@ const ANC_PATH := "res://scripts/inherit/leishen_zeus/lz_anchor.gd"
 const TOL := 0.06             # 档位时刻的容差（真实秒）：24 帧下一帧 0.042
 const FRAME2 := 0.09          # 「到点后的下一两帧」
 const FULL_HOLD := 2.4               # 「蓄满不自动放」那条：蓄满后再撑 1.1 秒才松手
-const HOLD := [0.40, 0.90, 1.60]     # 想放第几档就按多久（三档蓄满不自动放：按到 1.6 秒松手）
+const HOLD := [0.32, 0.66, 1.10]     # 想放第几档就按多久（三档蓄满不自动放：按到 1.1 秒松手；12-07 晚三档改成 0.25 / 0.55 / 0.90）
 const FOE_GUARD := 6          # air_foe.S.GUARD
 const FOE_CRUSH := 15         # air_foe.S.CRUSH
 
@@ -319,34 +319,64 @@ func _t_tiers() -> void:
 	var f_fire := _sent(IDS.FX_FIRE)
 	var f_fire2 := _sent(IDS.FX_FIRE2)
 	var f_rod := _sent(IDS.FX_ROD)
-	var seen := {"mv": "", "txt": "", "ring0": [], "ring2": [], "cam": {}, "pos": Vector3.ZERO, "blink": true, "st": true}
+	var seen := {"mv": "", "txt": "", "ring0": [], "ring2": [], "cam": {}, "pos": Vector3.ZERO, "blink": true, "st": true, "far_d": 0.0, "far_y": 0.0, "dir_a": Vector3.ZERO, "dir_b": Vector3.ZERO}
 	var each := func() -> void:
 		var h := float(ch.held())
+		var rq: Dictionary = player.cam.req
+		seen["far_d"] = maxf(float(seen["far_d"]), float(rq["dist"]))
+		seen["far_y"] = maxf(float(seen["far_y"]), float(rq["yaw"]))
+		if h < 0.12:
+			seen["dir_a"] = ch._aim_dir()
+		seen["dir_b"] = ch._aim_dir()
 		seen["pos"] = player.global_position
 		if int(player.air.state) != int(player.air.A.ATTACK):
 			seen["st"] = false
 		if h > 0.1 and h < 0.3:
 			seen["mv"] = str(player.air.move_id)
 			seen["txt"] = str(kit.btn_text("attack"))
-			seen["ring0"] = kit.btn_ring("attack")
 			seen["cam"] = ch.cam()
 			seen["blink"] = bool(ch.locked_blink())
-		if h > 1.0 and h < 1.25:
+		if h > 0.06 and h < 0.18:      # 量条 = 蓄了多久 ÷ 三档（12-07 晚三档 0.90）
+			seen["ring0"] = kit.btn_ring("attack")
+		if h > 0.75 and h < 0.85:
 			seen["ring2"] = kit.btn_ring("attack")
 	var shot: Dictionary = await _shoot(FULL_HOLD, each)
 	if shot.is_empty():
 		_a("三档", false, "没放出来（start 被拒 / 中途断了）：状态 %d，招 %s" % [int(player.air.state), str(player.air.move_id)])
 		return
+	# 12-08 蓄力机位（用户：「缓慢移动到斜侧面越肩视角，并且镜头拉远……能看到长矛飞出去，结束后镜头恢复，迅速拉近」）
+	var rec_lock0 := bool(ch.locked_blink())      # 下面量镜头要等 1 秒多：硬直里闪现锁没锁在这里先记（原来在落地后记）
+	var rt0 := Time.get_ticks_msec() * 0.001
+	var hold_d := 9.0
+	var snap_d := 9.0
+	var back_y := 9.0
+	while Time.get_ticks_msec() * 0.001 - rt0 < IDS.CAM_CHG_HOLD + IDS.CAM_CHG_SNAP + 0.9:
+		var e := Time.get_ticks_msec() * 0.001 - rt0
+		var rq: Dictionary = player.cam.req
+		if e < IDS.CAM_CHG_HOLD - 0.05:
+			hold_d = minf(hold_d, float(rq["dist"]))
+		elif e > IDS.CAM_CHG_HOLD and e < IDS.CAM_CHG_HOLD + IDS.CAM_CHG_SNAP + 0.12:
+			snap_d = minf(snap_d, float(rq["dist"]))
+		else:
+			back_y = absf(float(rq["yaw"]))
+		await s.get_tree().process_frame
+	var turn := rad_to_deg((seen["dir_a"] as Vector3).angle_to(seen["dir_b"] as Vector3))
+	_a("蓄力机位", float(seen["far_d"]) >= 1.5 and float(seen["far_y"]) >= 0.38 and hold_d >= 1.4 and snap_d <= 0.95 and back_y < 0.06 and turn < 3.0,
+			"蓄力时拉远到 ×%.2f（≥ 1.5）、绕到斜侧 %.0f°（≥ 22）；出膛后 %.1f 秒内还在远处 ×%.2f（≥ 1.4）→ 推回来最近 ×%.2f（≤ 0.95，推过头）→ 回正后斜侧还剩 %.1f°（< 3.4）；镜头绕过去时出手方向偏了 %.1f°（< 3，瞄准扣回视角）" % [
+			float(seen["far_d"]), rad_to_deg(float(seen["far_y"])), IDS.CAM_CHG_HOLD, hold_d, snap_d, rad_to_deg(back_y), turn])
 	var ts := _lt("start", i0)
 	var t1 := _lt("tier1", i0) - ts
 	var t2 := _lt("tier2", i0) - ts
 	var t3 := _lt("tier3", i0) - ts
-	var ok_t := t1 >= 0.35 - 0.001 and t1 <= 0.35 + TOL and t2 >= 0.80 - 0.001 and t2 <= 0.80 + TOL and t3 >= 1.30 - 0.001 and t3 <= 1.30 + TOL
-	_a("三档时刻", ok_t, "一档 %.3f、二档 %.3f、三档 %.3f 秒（应 0.35 / 0.80 / 1.30，真实时间，容差 +%.2f）" % [t1, t2, t3, TOL])
+	var c1 := float(IDS.CHG_TIERS[0])
+	var c2 := float(IDS.CHG_TIERS[1])
+	var c3 := float(IDS.CHG_TIERS[2])
+	var ok_t := t1 >= c1 - 0.001 and t1 <= c1 + TOL and t2 >= c2 - 0.001 and t2 <= c2 + TOL and t3 >= c3 - 0.001 and t3 <= c3 + TOL
+	_a("三档时刻", ok_t, "一档 %.3f、二档 %.3f、三档 %.3f 秒（应 %.2f / %.2f / %.2f，真实时间，容差 +%.2f）" % [t1, t2, t3, c1, c2, c3, TOL])
 	var ta := _lt("armor", i0) - ts
 	var arm2 := bool((player.air._mv(IDS.MV_CHG2) as Dictionary).get("armor", false))
 	var arm1 := bool((player.air._mv(IDS.MV_CHG) as Dictionary).get("armor", false))
-	_a("霸体换招", ta >= 0.80 - 0.001 and ta <= 0.80 + TOL and str(seen["mv"]) == IDS.MV_CHG and arm2 and not arm1 and bool(seen["st"]),
+	_a("霸体换招", ta >= float(IDS.CHG_ARMOR_AT) - 0.001 and ta <= float(IDS.CHG_ARMOR_AT) + TOL and str(seen["mv"]) == IDS.MV_CHG and arm2 and not arm1 and bool(seen["st"]),
 			"0.1~0.3 秒时的招 %s（不带霸体 %s），%.3f 秒换成 %s（带霸体 %s），全程在出招状态 %s" % [str(seen["mv"]), str(not arm1), ta, IDS.MV_CHG2, str(arm2), str(seen["st"])])
 	var tf := _lt("fire", i0) - ts
 	var set_e := _log("settle", i0)
@@ -354,16 +384,16 @@ func _t_tiers() -> void:
 	var rel := _log("release", i0)
 	var tr := _lt("release", i0) - ts if not rel.is_empty() else -1.0
 	var tfull := _lt("full_hold", i0) - ts if not _log("full_hold", i0).is_empty() else -1.0
-	_a("三档蓄满等松手", int(shot["tier"]) == 3 and tfull >= 1.30 - 0.001 and tfull <= 1.30 + TOL and tr >= FULL_HOLD - 0.001 and tf >= tr + IDS.CHG_SETTLE - 0.001 and tf <= tr + IDS.CHG_SETTLE + FRAME2 + TOL and is_equal_approx(settle, IDS.CHG_SETTLE),
-			"%.3f 秒蓄满进蓄势（应 1.30）、撑到 %.3f 秒才松手（应 ≥ %.1f）、松手后 %.3f 秒出膛（定势 %.2f，应 %.2f），档位 %d" % [tfull, tr, FULL_HOLD, tf - tr, settle, IDS.CHG_SETTLE, int(shot["tier"])])
+	_a("三档蓄满等松手", int(shot["tier"]) == 3 and tfull >= float(IDS.CHG_TIERS[2]) - 0.001 and tfull <= float(IDS.CHG_TIERS[2]) + TOL and tr >= FULL_HOLD - 0.001 and tf >= tr + IDS.CHG_SETTLE - 0.001 and tf <= tr + IDS.CHG_SETTLE + FRAME2 + TOL and is_equal_approx(settle, IDS.CHG_SETTLE),
+			"%.3f 秒蓄满进蓄势（应 %.2f）、撑到 %.3f 秒才松手（应 ≥ %.1f）、松手后 %.3f 秒出膛（定势 %.2f，应 %.2f），档位 %d" % [tfull, float(IDS.CHG_TIERS[2]), tr, FULL_HOLD, tf - tr, settle, IDS.CHG_SETTLE, int(shot["tier"])])
 	var r0: Array = seen["ring0"]
 	var r2: Array = seen["ring2"]
 	var k0 := float(r0[0]) if r0.size() >= 2 else -1.0
 	var k2 := float(r2[0]) if r2.size() >= 2 else -1.0
-	_a("界面", str(seen["txt"]) == IDS.BTN_FIRE and k0 > 0.07 and k0 < 0.24 and k2 > 0.76 and k2 < 0.97 and (seen["cam"] as Dictionary) == IDS.CAM_CHARGE and not bool(seen["blink"]),
-			"攻键换字「%s」，量条 0.1~0.3 秒时 %.2f、1.0~1.25 秒时 %.2f，镜头请求 %s，凝结中能闪走 %s" % [str(seen["txt"]), k0, k2, str(seen["cam"]), str(not bool(seen["blink"]))])
+	_a("界面", str(seen["txt"]) == IDS.BTN_FIRE and k0 > 0.07 and k0 < 0.24 and k2 > 0.76 and k2 < 0.97 and float((seen["cam"] as Dictionary).get("dist", 0.0)) > 1.0 and float((seen["cam"] as Dictionary).get("yaw", 0.0)) > 0.0 and not bool(seen["blink"]),
+			"攻键换字「%s」，量条 0.06~0.18 秒时 %.2f、0.75~0.85 秒时 %.2f，镜头请求 %s，凝结中能闪走 %s" % [str(seen["txt"]), k0, k2, str(seen["cam"]), str(not bool(seen["blink"]))])
 	await _landed(shot)
-	var rec_lock := bool(ch.locked_blink())
+	var rec_lock := rec_lock0
 	await _until(func() -> bool: return not _log("idle", i0).is_empty(), 2.0)
 	var idle := _log("idle", i0)
 	var fire := _log("fire", i0)
@@ -859,6 +889,38 @@ func _t_aim() -> void:
 					"前推到底：瞄准偏移 +%.1f°（应 +%.0f°）；出手方向比不推时抬了 %.1f°" % [rad_to_deg(off.y), IDS.AIM_UP_DEG, up_deg])
 		await _landed(sh)
 		await _done()
+	# 2026-12-07 攻键摇杆（按住「攻」的手指拖）：触屏控件把读数写在 player 的 meta "atk_stick"，这里直接写它（左拖到底 / 上拖到底）
+	var anames := ["左偏", "上抬"]
+	var avs := [Vector2(-1.0, 0.0), Vector2(0.0, -1.0)]
+	for k in 2:
+		if not await _fresh():
+			_a("攻键摇杆" + str(anames[k]), false, "起步失败")
+			continue
+		_away()
+		await _frames(4)
+		var bx3 := {"base": Vector3.FORWARD, "on": false}
+		var each3 := func() -> void:
+			bx3["base"] = (kit.target_or_aim({"from": player.center(), "range": IDS.CHG_RANGE}) as Dictionary)["dir"]
+			bx3["on"] = bool(bx3["on"]) or bool(kit.call("atk_stick_on"))
+		player.set_meta("atk_stick", avs[k])
+		var sh3: Dictionary = await _shoot(float(HOLD[0]) + 0.1, each3)
+		player.set_meta("atk_stick", Vector2.ZERO)
+		if sh3.is_empty():
+			_a("攻键摇杆" + str(anames[k]), false, "没放出来")
+			continue
+		var d3: Vector3 = sh3["dir0"]
+		var b3: Vector3 = bx3["base"]
+		var off3: Vector2 = ch._off
+		if k == 0:
+			var deg3 := rad_to_deg(Vector2(b3.x, b3.z).angle_to(Vector2(d3.x, d3.z)))
+			_a("攻键摇杆左偏", bool(bx3["on"]) and rad_to_deg(off3.x) <= -IDS.AIM_DRAG_YAW_DEG + 1.5 and deg3 <= -28.0 and deg3 >= -70.0,
+					"按住「攻」往左拖到底：攻键轮盘亮着 %s；瞄准偏移 %.1f°（应 −%.0f°）；出手方向比不拖时往左偏了 %.1f°" % [str(bx3["on"]), rad_to_deg(off3.x), IDS.AIM_DRAG_YAW_DEG, -deg3])
+		else:
+			var up3 := rad_to_deg(asin(clampf(d3.y, -1.0, 1.0)) - asin(clampf(b3.y, -1.0, 1.0)))
+			_a("攻键摇杆上抬", bool(bx3["on"]) and rad_to_deg(off3.y) >= IDS.AIM_DRAG_UP_DEG - 1.5 and up3 >= 12.0 and up3 <= 40.0,
+					"按住「攻」往上拖到底：攻键轮盘亮着 %s；瞄准偏移 +%.1f°（应 +%.0f°）；出手方向比不拖时抬了 %.1f°" % [str(bx3["on"]), rad_to_deg(off3.y), IDS.AIM_DRAG_UP_DEG, up3])
+		await _landed(sh3)
+		await _done()
 
 
 # ================================================================ 八、真人在场
@@ -963,7 +1025,7 @@ func _t_cut() -> void:
 	var i0 := _log_n()
 	Input.action_press("attack")
 	var started := bool(kit.ask("charge", "start", [true]))
-	await _until(func() -> bool: return float(ch.held()) >= 0.5 or not bool(ch.active()), 2.0)
+	await _until(func() -> bool: return float(ch.held()) >= 0.4 or not bool(ch.active()), 2.0)
 	var formed := ch._form_node() != null
 	var tier0 := int(ch.tier())
 	var ret := _poke()
@@ -975,7 +1037,7 @@ func _t_cut() -> void:
 	var n_form := _sent(IDS.FX_FORM) - f_form
 	var why := _log("cancel", i0)
 	_a("打断", started and tier0 == 1 and ret == 0 and off_now and int(ch.stat["cancel"]) - cut0 == 1 and int(ch.stat["fire"]) == fire0 and n_form == 3 and int(ch.shots()) == 0 and not form_left,
-			"蓄到 0.5 秒（一档，身前的矛节点在 %s）挨一下轻击（返回 %d）：3 帧内退出蓄力 %s（%s），之后 1.2 秒没出手 %s；FORM 画面号 %d 个（起 + 一档 + 被打断），矛节点还在 %s" % [
+			"蓄到 0.4 秒（一档，身前的矛节点在 %s）挨一下轻击（返回 %d）：3 帧内退出蓄力 %s（%s），之后 1.2 秒没出手 %s；FORM 画面号 %d 个（起 + 一档 + 被打断），矛节点还在 %s" % [
 			str(formed), ret, str(off_now), str(why[3]) if not why.is_empty() else "-", str(int(ch.stat["fire"]) == fire0), n_form, str(form_left)])
 	# 0.80 之后：霸体扛住，照样蓄到三档放出去
 	if not await _fresh():

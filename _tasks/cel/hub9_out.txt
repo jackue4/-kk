@@ -1,0 +1,51 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[shot] cel_hub_a_0
+[cel] 档位 1
+[shot] cel_hub_a_1
+[cel] 档位 2
+[shot] cel_hub_a_2
+[cel] 档位 3
+[shot] cel_hub_a_3
+[cel] 档位 0
+[shot] cel_hub_b_0
+[cel] 档位 1
+[shot] cel_hub_b_1
+[cel] 档位 2
+[shot] cel_hub_b_2
+[cel] 档位 3
+[shot] cel_hub_b_3
+[cel] 档位 0
+[cel] 主城拍完
+[ex] 载入 0.53s（黑场起 1904ms），沙海古墟：地面 地块 10（细 9）色块 16 累计生成 10 · 静态实心盒子 514 · 烘表 400 ms · 最长帧 133.0 ms
+[cel] desert：场景判定=ex 镜头=/root/Main/@Node3D@265/@Camera3D@266 主角=(-198.0, 20.0, -132.0) 镜头位置=(-203.9214, 23.79656, -136.8499)
+[shot] cel_sc_desert_a0
+[cel] 档位 3
+[shot] cel_sc_desert_a3
+[cel] 档位 0
+[shot] cel_sc_desert_b0
+[cel] 档位 3
+[shot] cel_sc_desert_b3
+[cel] desert 夜里 night_k=1.00
+[cel] 档位 0
+[shot] cel_sc_desert_n0
+[cel] 档位 3
+[shot] cel_sc_desert_n3
+[cel] 档位 0
+[ex] 载入 0.52s（黑场起 1168ms），天工秘所：地面 地块 10（细 9）色块 19 累计生成 10 · 静态实心盒子 1678 · 烘表 263 ms · 最长帧 148.5 ms
+[cel] lab：场景判定=ex 镜头=/root/Main/@Node3D@265/@Camera3D@266 主角=(-184.5, 50.0, -370.5) 镜头位置=(-195.4735, 55.30621, -375.8519)
+[shot] cel_sc_lab_a0
+[cel] 档位 3
+[shot] cel_sc_lab_a3
+[cel] 档位 0
+[shot] cel_sc_lab_b0
+[cel] 档位 3
+[shot] cel_sc_lab_b3
+[cel] lab 夜里 night_k=1.00
+[cel] 档位 0
+[shot] cel_sc_lab_n0
+[cel] 档位 3
+[shot] cel_sc_lab_n3
+[cel] 档位 0
+[cel] 其它场景拍完

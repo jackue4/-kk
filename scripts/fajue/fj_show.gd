@@ -1155,9 +1155,17 @@ func _view_of(page: Control, stage: Node3D) -> Dictionary:
 	var feet: Vector2 = page.call("_to_design", scam.unproject_position(doll))
 	var out := {"doll_d": doll_d, "feet_y": feet.y, "feet_frac": scam.unproject_position(doll).y / maxf(page.size.y, 1.0),
 			"behind": doll_d > 2.0, "near_d": 1.0e6, "clear": true, "why": "ok"}
-	var x_lo := float(page.get("_xl")) + 30.0 + 170.0 + 16.0          # 左列的右沿
-	var x_hi := float(page.get("_xr")) - 96.0 - 43.0 - 16.0 - 120.0   # 右列（心法位 + 名字）的左沿
-	var y_lo := float(page.get("_yt")) + 84.0                                                  # 顶栏那条数值的下沿
+	# 2026-12-08 法诀页换成晴空漫画版式（左列名册变宽、右列心法变窄、顶栏数值签变高）：两列 / 顶栏的边改由页自己报（view_box），
+	# 以前这里写死 _xl + 216 / _xr - 275 / _yt + 84。为了不让页「报个假框」糊弄过去，先查这个框没压到页上登记的任何一块界面
+	var vb: Rect2 = page.call("view_box")
+	var x_lo := vb.position.x          # 左列的右沿
+	var x_hi := vb.end.x               # 右列（心法位）的左沿
+	var y_lo := vb.position.y          # 顶栏（数值签）的下沿
+	for bx: Array in (page.call("ui_boxes") as Array):
+		var br: Rect2 = bx[1]
+		if br.position.y < vb.end.y - 1.0 and br.grow(-1.0).intersects(vb.grow(-1.0)):
+			out["clear"] = false
+			out["why"] = "取景框压到了界面「%s」%s" % [str(bx[0]), str(br)]
 	var pts: Array = []
 	for d: Vector3 in (pr["dummies"] as Array):
 		var dd := (d - scam.global_position).dot(fwd)

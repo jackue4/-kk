@@ -6,7 +6,7 @@ extends Control
 ##         仓库里的东西点了能卖，另有「一键出售」凡品法宝和灵材
 ##   丹房：灵草 + 灵石 → 修为丹（下品）；破境丹残片 × Prog.FRAG_N + 灵石 → 破境丹（2026-11-20 数值框架）
 ## 点一件 → 底下一行说明和能做的事。存档都走 raid_profile.gd（每次操作立即存盘）。
-## 宣纸面板、墨字、朱砂只点一两处（见 ui_style.gd）。
+## 宣纸面板、墨字、朱砂只点一两处（见 ui_style.gd）。2026-12-08 起换成「晴空漫画」亮色皮（vivid/vk_style.gd）：白卡 + 斜切按钮 + 网格亮底。
 ## 2026-11-23 按手机重排（用户原话：仓库的界面「展示的信息太多了，导致也有点看不清」）：
 ##   · 物品一律是「大图标 + 一行名字」的方格（item_view.gd 的 tile）；品阶、效果、价值点中了在底下那一行看
 ##   · 仓库里一样的东西叠成一格、右上角写 ×N（只是显示上叠：点中的是这一叠的第一件，卖 / 带上还是一件一件来，做完接着选这一叠）
@@ -19,7 +19,8 @@ signal closed
 const Data := preload("res://scripts/raid_data.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
-const UiStyle := preload("res://scripts/ui_style.gd")
+const UiStyle := preload("res://scripts/vivid/vk_style.gd")      # 2026-12-08 全游戏界面换「晴空漫画」风格：换成亮色版换皮库（接口同 ui_style.gd）
+const VKBg := preload("res://scripts/vivid/vk_bg.gd")
 const ItemView := preload("res://scripts/item_view.gd")
 const Prog := preload("res://scripts/progression.gd")
 
@@ -53,10 +54,11 @@ func _ready() -> void:
 	th.default_font = font
 	th.default_font_size = 20
 	theme = th
-	var dim := ColorRect.new()
-	dim.color = Color(0.05, 0.045, 0.04, 0.72)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
+	# 2026-12-08 新风格：局外全屏页一律是亮底（浅灰蓝 + 网格，见 _tasks/vivid/STYLE.md 第 1 节），不再压一层黑
+	var bg := VKBg.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.code = "ABODE // STORE 01"
+	add_child(bg)
 	_panel = PanelContainer.new()
 	_panel.add_theme_stylebox_override("panel", UiStyle.scroll(22.0))
 	add_child(_panel)

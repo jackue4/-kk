@@ -13,6 +13,7 @@ const PIXEL := preload("res://scripts/pixel_sheet.gd")
 const SHATTER := preload("res://scripts/voxel_shatter.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")    # 2026-11-23 伤害飘字上了万 / 亿：统一短写
 const DMG_POP := preload("res://scripts/dmg_pop.gd")    # 2026-11-30 伤害飘字改屏幕层富文本
+const TARGET_TAG := preload("res://scripts/vivid/target_tag.gd")    # 2026-12-08 挨打的目标挂目标牌（血条跟着目标走，不放屏幕边上）
 ## 细丝粒子用 GPUParticles3D 的 Trails + RibbonTrailMesh；改成 false 则退回 CPU 针形粒子
 const USE_GPU_TRAILS := true
 
@@ -370,6 +371,7 @@ static func damage_number(pos: Vector3, value: float, color: Color, opts := {}) 
 		o["heavy"] = color.is_equal_approx(Color(1.0, 0.85, 0.5))
 	o["color"] = color
 	DMG_POP.spawn(pos, value, o)
+	TARGET_TAG.note(pos, o)
 
 
 ## 飘一串字（和伤害数字同一套；warmup.gd 拿它预热「0123456789.万亿+-」这些字形，tier = 用哪一档的字号）

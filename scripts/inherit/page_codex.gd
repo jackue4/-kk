@@ -690,13 +690,9 @@ func _show_panel(animate: bool) -> void:
 			MetaKit.tween(r).tween_property(r, "modulate:a", 1.0, 0.14).set_delay(0.03 * float(i))
 
 
-## 千以上写成「4.6k」「12k」（按钮上的「合成 有/要」别撑宽）
+## 上万才写成「12.3k」（§二十五 合成价是三位数、余额常见四位数，9999 以内照写；按钮上的「合成 有/要」别撑宽）
 static func _kfmt(n: int) -> String:
-	if n < 1000:
-		return str(n)
-	if n % 1000 == 0 or n >= 10000:
-		return "%dk" % (n / 1000)      # 往下取（3990 别写成 4k，看着像够了）
-	return "%d.%dk" % [n / 1000, (n % 1000) / 100]
+	return Defs.short_n(n)
 
 
 func _tag(text: String, col: Color, solid: bool) -> PanelContainer:

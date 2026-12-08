@@ -28,6 +28,14 @@ const Card := preload("res://scripts/inherit/inherit_card.gd")
 const MetaKit := preload("res://scripts/ex/meta_kit.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+# 2026-12-08 晴空漫画（_tasks/vivid/STYLE.md、ROSTER_PAGES.md）：顶栏 / 页签 / 提示条换新风格，养成页铺亮底
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKButton := preload("res://scripts/vivid/vk_button.gd")
+const VKBg := preload("res://scripts/vivid/vk_bg.gd")
+const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
+## 2026-12-08 晚：「质感不够，不要用这种直角，做点倒角，圆润一点……将整体质感提升一下」→ 顶栏 / 页签 / 数量牌 / 提示条换圆润画法（vk_soft.gd）
+const VKSoft := preload("res://scripts/vivid/vk_soft.gd")
+const VKSoftButton := preload("res://scripts/vivid/vk_soft_button.gd")
 
 const SELF_PATH := "res://scripts/inherit/inherit_ui.gd"
 ## 页：key → 脚本（启灵 / 炼化 由下一位做；现在是只摆一张正中卡的占位页）
@@ -44,9 +52,11 @@ const PAGES := {
 const TABS := [["grow", "养成"], ["forge", "炼化"]]
 const SND_DIR := "res://assets/audio/inherit/"
 const BAR_H := 96.0              # 顶栏
-const DOCK_H := 104.0            # 底栏（页签）；触屏时 +18（页签加高到 88）
+## 2026-12-08 页签从底栏挪到顶栏（返回钮右边），底下不再占一整条：DOCK_H 只是内容区离屏幕底的留白。
+## 用户：「将魔法界面，技能界面，也重构一下布局……」——参考图里页签都在顶上 / 侧边，底下留给内容
+const DOCK_H := 22.0
 const MARGIN := 28.0
-const TAB := Vector2(196.0, 70.0)        # 触屏时高 88（_tab_sz）
+const TAB := Vector2(178.0, 64.0)        # 顶栏里的斜块页签；触屏时高 84（_tab_sz，顶栏 96 高里放得下）
 const BG_H := 216
 const BG_PITCH := 7.0
 const INK := Color(0.045, 0.04, 0.055)
@@ -89,7 +99,10 @@ var _motes: Control
 var _ui: Control
 var _host: Control
 var _bar: Control
-var _back: Button
+var _back: Button                # 老的圆返回钮：只给单开的图鉴（3D 古卷，不换皮）用
+var _back_v: Button              # 晴空漫画的墨色斜切「返回」：养成 / 炼化
+var _lite: Control               # 亮底（VKBg）：养成页开、别的页关（淡入淡出）
+var _lite_on := false
 var _counters: HBoxContainer
 var _shard_box: PanelContainer      # 顶栏的五阶碎片牌（§十八）
 var _apex_cells := {}             # 帝阶碎片格（品阶 → 那一格）：一颗都没有时不占顶栏（_sync_apex_cells）
@@ -176,8 +189,7 @@ func _ready() -> void:
 	touch = OS.get_cmdline_user_args().has("--touch") or DisplayServer.is_touchscreen_available()
 	Card.touch_mode = touch
 	if touch:
-		_tab_sz = Vector2(TAB.x, 88.0)
-		_dock_h = DOCK_H + 18.0
+		_tab_sz = Vector2(TAB.x, 84.0)
 	if manage_pause:
 		_was_paused = get_tree().paused
 		_was_mouse = Input.mouse_mode
@@ -214,7 +226,7 @@ func _ready() -> void:
 	_bar.position.y = by - 70.0
 	MetaKit.tween(_bar).tween_property(_bar, "position:y", by, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var ty := _tabbar.position.y
-	_tabbar.position.y = ty + 110.0
+	_tabbar.position.y = ty - 90.0      # 页签在顶栏里了：跟着顶栏从上面落下来
 	MetaKit.tween(_tabbar).tween_property(_tabbar, "position:y", ty, 0.42).set_delay(0.05).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
@@ -292,6 +304,17 @@ func _build_back() -> void:
 	rng.seed = 26
 	for i in (18 if Vfx.lite else 36):
 		_mote_pts.append(Vector4(rng.randf(), rng.randf(), rng.randf_range(0.6, 2.6), rng.randf_range(0.02, 0.06)))
+	# 2026-12-08 亮底（晴空漫画）：浅灰蓝网格 + 一大块蓝斜块 + 水印，盖在虚化背景上（base_a 留一点透，主城的糊影隐约透出来）。
+	# 养成页开（set_lite），炼化 / 图鉴照旧是暗的虚化底：换页时这一层淡入淡出，不跟着页滑
+	_lite = VKBg.new()
+	_lite.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_lite.set("base_a", 0.9)
+	_lite.set("corner_deco", false)
+	_lite.set("code", "LEGACY // GROWTH")
+	_lite.modulate.a = 0.0
+	_lite.visible = false
+	add_child(_lite)
+	_lite.set_process(false)
 
 
 ## 压暗（原来是盖在虚化背景上的一整屏 INK × 0.56）直接烘进颜色里
@@ -417,6 +440,11 @@ func _build_ui() -> void:
 			return
 		_go_back())
 	_bar.add_child(_back)
+	# 2026-12-08：养成 / 炼化用墨色斜切「返回」（和主城别的页同一颗）；单开的图鉴还用上面那颗老圆钮
+	_back_v = VKSoftButton.make("返回", 156.0, 80.0 if touch else 62.0, "ink", 26)
+	_back_v.set("icon_name", "back")
+	_back_v.pressed.connect(func() -> void: _back.pressed.emit())
+	_bar.add_child(_back_v)
 	_counters = HBoxContainer.new()
 	_counters.add_theme_constant_override("separation", 10)
 	_counters.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -426,9 +454,9 @@ func _build_ui() -> void:
 	# §十八：碎片回到五阶——顶栏一块碎片牌里并排五个（凡 灵 玄 天 神：本阶图标 + 本阶色的数），key s0..s4（页里飞碎片 / show_count 认这个）；
 	# "shard" 指到整块牌子的中间（老调用方 / 不分阶的地方）。手机上图标和数都收窄一点
 	var shard_box := PanelContainer.new()
-	var sbs := box(Color(0.05, 0.045, 0.06, 0.78), 26.0, 4.0, Color(0, 0, 0, 0.5), Color(1, 1, 1, 0.08), 1).duplicate() as StyleBoxFlat
-	sbs.content_margin_left = 6.0
-	sbs.content_margin_right = 12.0
+	var sbs := _chip_box()
+	sbs.content_margin_left = 12.0
+	sbs.content_margin_right = 16.0
 	sbs.content_margin_top = 2.0
 	sbs.content_margin_bottom = 2.0
 	shard_box.add_theme_stylebox_override("panel", sbs)
@@ -457,7 +485,7 @@ func _build_ui() -> void:
 		ic.custom_minimum_size = Vector2(34, 46) if touch else Vector2(38, 46)
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(ic)
-		var l := label("0", 24 if touch else 25, APEX_NUM if no_draw(t) else Defs.shard_col(t))
+		var l := VK.label("0", 25 if touch else 26, _num_col(t), true)
 		l.custom_minimum_size = Vector2(34 if touch else 40, 0)
 		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -502,15 +530,25 @@ func _build_ui() -> void:
 	_flash.visible = false            # 只在闪的那一下画（不然一整屏透明的混合层每帧白画）
 	add_child(_flash)
 	_toast = PanelContainer.new()
-	var ts := box(Color(0.06, 0.055, 0.07, 0.94), 26.0, 5.0, Color(0, 0, 0, 0.55), Color(GOLD, 0.45), 2).duplicate() as StyleBoxFlat
-	ts.content_margin_left = 30.0
+	# 2026-12-08 晚：墨色圆角条 + 左边一道黄绿 + 羽化软影（亮底 / 暗底上都看得清）
+	var ts := StyleBoxFlat.new()
+	ts.bg_color = Color(VK.INK, 0.95)
+	ts.set_corner_radius_all(20)
+	ts.corner_detail = 8
+	ts.anti_aliasing = true
+	ts.border_color = VK.LIME
+	ts.border_width_left = 6
+	ts.shadow_color = Color(0.05, 0.07, 0.16, 0.32)
+	ts.shadow_size = 16
+	ts.shadow_offset = Vector2(0, 7)
+	ts.content_margin_left = 32.0
 	ts.content_margin_right = 30.0
 	ts.content_margin_top = 10.0
 	ts.content_margin_bottom = 12.0
 	_toast.add_theme_stylebox_override("panel", ts)
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast.visible = false
-	_toast_lab = label("", 26)
+	_toast_lab = VK.label("", 25, VK.WHITE)
 	_toast.add_child(_toast_lab)
 	_ui.add_child(_toast)
 	for i in 5:
@@ -523,9 +561,9 @@ func _build_ui() -> void:
 ## 一块数量牌：图标 + 数字（材料）
 func _counter(key: String, tex: Texture2D, tint: Color, ic_s: float) -> PanelContainer:
 	var p := PanelContainer.new()
-	var s := box(Color(0.05, 0.045, 0.06, 0.78), 26.0, 4.0, Color(0, 0, 0, 0.5), Color(1, 1, 1, 0.08), 1).duplicate() as StyleBoxFlat
-	s.content_margin_left = 6.0
-	s.content_margin_right = 18.0
+	var s := _chip_box()
+	s.content_margin_left = 12.0
+	s.content_margin_right = 22.0
 	s.content_margin_top = 2.0
 	s.content_margin_bottom = 2.0
 	p.add_theme_stylebox_override("panel", s)
@@ -544,7 +582,7 @@ func _counter(key: String, tex: Texture2D, tint: Color, ic_s: float) -> PanelCon
 	ic.modulate = tint
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(ic)
-	var l := label("0", 26, TEXT)
+	var l := VK.label("0", 27, VK.INK, true)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	l.custom_minimum_size = Vector2(44, 0)
 	h.add_child(l)
@@ -556,43 +594,71 @@ func _counter(key: String, tex: Texture2D, tint: Color, ic_s: float) -> PanelCon
 	return p
 
 
+## 顶栏数量牌的底（12-08 晚圆润版）：白色胶囊 + 一圈淡边 + 羽化软影
+func _chip_box() -> StyleBox:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = VK.WHITE
+	sb.set_corner_radius_all(26)
+	sb.corner_detail = 8
+	sb.anti_aliasing = true
+	sb.border_color = VKSoft.EDGE
+	sb.set_border_width_all(1)
+	sb.shadow_color = VKSoft.SHADOW
+	sb.shadow_size = 12
+	sb.shadow_offset = Vector2(0, 5)
+	return sb
+
+
+## 顶栏碎片数的颜色：本阶色压深一点（白底上看得清）；凡阶本色近白 → 石板灰，帝阶 → 深粉
+static func _num_col(t: int) -> Color:
+	if t <= 0:
+		return Color("5d6679")
+	if no_draw(t):
+		return VK.PINK_D
+	return Defs.shard_col(t).darkened(0.3)
+
+
+## 页签（顶栏里，返回钮右边；12-08 晚圆润版）：圆角胶囊。选中 = 墨色釉面白字 + 底下一颗黄绿小点 + 软影；没选中 = 白面淡边 + 软影
 func _draw_tab(b: Button, i: int) -> void:
 	var key := str(TABS[i][0])
 	var sel := key == _key
 	var mode := b.get_draw_mode()
 	var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
-	var lift := float(b.get_meta("lift", 0.0))
-	var r := Rect2(Vector2(0, -lift), b.size)
-	var lip := 7.0 if not sel else 9.0
-	var body := Color(0.13, 0.125, 0.16, 0.95) if not sel else RED
-	if hot and not sel:
-		body = Color(0.2, 0.19, 0.24, 0.97)
-	var lipc := Color(0.02, 0.02, 0.03, 0.85) if not sel else RED.darkened(0.5)
-	b.draw_style_box(box(lipc, 18.0), Rect2(r.position + Vector2(0, lip), r.size))
-	b.draw_style_box(box(body, 18.0), r)
+	var down := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
+	var u := clampf(float(b.get_meta("lift", 0.0)) / 10.0, 0.0, 1.0)      # 选中补间 0 → 1（_process 里滑）
+	var k := VKSoft.K
+	var r := Rect2(Vector2(4, 2), b.size - Vector2(8, 12))
+	if down:
+		r.position.y += 2.0
+	var rad := minf(r.size.y * 0.5, 30.0)
 	if sel:
-		b.draw_style_box(box(Color(0, 0, 0, 0), 18.0, 0.0, Color(0, 0, 0, 0), Color(GOLD, 0.85), 2), r)
-		b.draw_rect(Rect2(r.position + Vector2(18, 5), Vector2(r.size.x - 36, 3)), Color(1, 1, 1, 0.22))
-	var bf := UiStyle.brush()
-	var fs := 34 if sel else 30
+		VKSoft.shadow(b, r, rad, k, 14.0, Color(0.05, 0.07, 0.16, 0.3 + 0.1 * u), Vector2(0, 6))
+		VKSoft.face(b, r, rad, k, VK.INK2.lightened(0.06), VK.INK, 0.1)
+		var dc := Vector2(r.get_center().x - r.size.y * k * 0.5, r.end.y - 8.0)
+		VKSoft.soft(b, dc, Vector2(14, 8) * u, Color(VK.LIME, 0.6))
+		b.draw_circle(dc, 3.5 * u, VK.LIME, true, -1.0, true)
+	else:
+		VKSoft.shadow(b, r, rad, k, 10.0, VKSoft.SHADOW, Vector2(0, 4))
+		VKSoft.face(b, r, rad, k, VK.WHITE if not hot else Color("f3f6ff"), Color("eef1f7"), 0.0, VKSoft.EDGE)
+	var f := VK.title()
+	var fs := 30 if sel else 28
 	var txt := str(TABS[i][1])
-	var ts := bf.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	# 左边一枚小图：图鉴 = 一张小卡背 / 养成 = 一圈弧 + 往上的箭头 / 启灵 = 灵晶 / 炼化 = 传承碎片
-	var isz := 46.0 if sel else 40.0
-	var ic_c := Vector2(r.size.x * 0.5 - ts.x * 0.5 - 8.0, r.position.y + r.size.y * 0.5)
-	var off := isz * 0.5 + 4.0
-	ic_c.x -= off * 0.5
-	_draw_tab_icon(b, key, ic_c, isz, sel)
-	var p := Vector2((r.size.x - ts.x) * 0.5 + off * 0.5 + 4.0, r.position.y + r.size.y * 0.5 + bf.get_ascent(fs) - bf.get_height(fs) * 0.5)
-	b.draw_string_outline(bf, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0.03, 0.02, 0.02, 0.85))
-	b.draw_string(bf, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, GOLD.lightened(0.3) if sel else (TEXT if hot else TEXT_DIM))
+	var tw := VK.text_w(f, txt, fs)
+	var isz := 34.0
+	var x0 := r.get_center().x - (tw + isz + 8.0) * 0.5
+	var cy := r.get_center().y - (2.0 if sel else 0.0)
+	var fg := VK.WHITE if sel else VK.INK
+	if key == "grow":
+		VKIcons.draw(b, "up", Rect2(Vector2(x0, cy - isz * 0.5), Vector2(isz, isz)), fg, VK.LIME if sel else VK.PINK)
+	else:
+		_draw_tab_icon(b, key, Vector2(x0 + isz * 0.5, cy), isz, true)
+	VK.text(b, f, txt, x0 + isz + 8.0, cy, fs, fg)
 	# 红点：图鉴 = 有新得的；启灵 = 材料够抽
 	if bool(_dots.get(key, false)):
-		var c := Vector2(r.size.x - 16.0, r.position.y + 10.0)
+		var c := Vector2(r.end.x - 10.0, r.position.y + 6.0)
 		var pr := 9.0 + 1.6 * sin(_t * 6.0)
-		b.draw_circle(c, pr + 2.5, Color(0.05, 0.02, 0.02, 0.9), true, -1.0, true)
-		b.draw_circle(c, pr, Color(1.0, 0.24, 0.18), true, -1.0, true)
-		b.draw_circle(c - Vector2(2.5, 2.5), pr * 0.35, Color(1, 1, 1, 0.55), true, -1.0, true)
+		b.draw_circle(c, pr + 2.5, VK.WHITE, true, -1.0, true)
+		b.draw_circle(c, pr, VK.RED, true, -1.0, true)
 
 
 func _draw_tab_icon(b: Button, key: String, c: Vector2, s: float, sel: bool) -> void:
@@ -673,6 +739,9 @@ func _set_chrome(on: bool) -> void:
 		_tabbar.visible = false
 	if _counters != null:
 		_counters.visible = not book
+	if _back_v != null:
+		_back.visible = book
+		_back_v.visible = not book
 
 
 ## 启灵页自己的关闭钮 / Esc：回进来之前那页；主城直接进来的 = 关整个界面
@@ -717,13 +786,17 @@ func _layout() -> void:
 	_fx.size = us
 	_flash.size = vs
 	_back.position = Vector2(MARGIN, 6.0 if touch else 14.0)
+	_back_v.position = Vector2(MARGIN, (BAR_H - _back_v.size.y) * 0.5)
 	_counters.size = _counters.get_combined_minimum_size()
-	_counters.position = Vector2(us.x - MARGIN - _counters.size.x, 18.0)
-	var tw := _tab_sz.x * TABS.size() + 14.0 * (TABS.size() - 1)
-	_tabbar.size = Vector2(tw, _tab_sz.y + 14.0)
-	_tabbar.position = Vector2((us.x - tw) * 0.5, us.y - _dock_h + 14.0)
+	_counters.position = Vector2(us.x - MARGIN - _counters.size.x, (BAR_H - _counters.size.y) * 0.5)
+	# 2026-12-08 页签在顶栏里、返回钮右边（以前在底下正中占一整条）
+	var tw := _tab_sz.x * TABS.size() + 10.0 * (TABS.size() - 1)
+	_tabbar.size = Vector2(tw, _tab_sz.y)
+	_tabbar.position = Vector2(MARGIN + _back_v.size.x + 24.0, (BAR_H - _tab_sz.y) * 0.5)
 	for i in _tabs.size():
-		_tabs[i].position = Vector2(float(i) * (_tab_sz.x + 14.0), 0.0)
+		_tabs[i].position = Vector2(float(i) * (_tab_sz.x + 10.0), 0.0)
+	if _lite_on and is_instance_valid(page) and page.has_method("lite_block"):
+		set_lite(true, page.call("lite_block"), str(page.call("lite_mark")) if page.has_method("lite_mark") else "")
 	if is_instance_valid(page) and page.has_method("layout"):
 		page.size = us
 		page.call("layout", us)
@@ -850,6 +923,8 @@ func open_page(key: String, arg := "") -> void:
 	page.set("came_back", _returning)
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_host.add_child(page)
+	if not page.has_method("lite_block"):
+		set_lite(false)
 	_layout()
 	if is_instance_valid(old):
 		page.position.x = 90.0 * dir
@@ -894,14 +969,41 @@ func _page_back() -> bool:
 ## 页在演出：返回钮锁上（还看得见、点了交给页的 on_back）、页签不让点
 func set_busy(on: bool) -> void:
 	_busy = on
-	if _back != null:
-		_back.mouse_filter = Control.MOUSE_FILTER_STOP
-		_back.modulate.a = 0.5 if on else 1.0
+	for bk: Button in [_back, _back_v]:
+		if bk != null:
+			bk.mouse_filter = Control.MOUSE_FILTER_STOP
+			bk.modulate.a = 0.5 if on else 1.0
 
 
 ## 手机上能点的地方至少 88 高（DESIGN §七）：页里建按钮时 shell.th(高) 拿实际用的高度
 func th(h: float) -> float:
 	return maxf(h, 88.0) if touch else h
+
+
+## 2026-12-08 亮底（晴空漫画）开 / 关。block = 蓝斜块（界面坐标；size 0 = 不画），wm = 块里的水印大字。
+## 页有 lite_block()（返回 Rect2）就是亮页：壳在每次排版时再要一遍（窗口变了块跟着走）
+func set_lite(on: bool, block := Rect2(), wm := "") -> void:
+	if _lite == null:
+		return
+	var k := _ui.scale.x if _ui != null else 1.0
+	_lite.set("block", Rect2(block.position * k, block.size * k))
+	_lite.set("watermark", wm)
+	if on == _lite_on:
+		return
+	_lite_on = on
+	_lite.visible = true
+	_lite.set_process(true)
+	var t := MetaKit.tween(_lite)
+	t.tween_property(_lite, "modulate:a", 1.0 if on else 0.0, 0.24)
+	if not on:
+		t.tween_callback(func() -> void:
+			if not _lite_on:
+				_lite.visible = false
+				_lite.set_process(false))
+
+
+func lite_on() -> bool:
+	return _lite_on
 
 
 ## 立刻收掉提示条（养成页换一枚时，上一条别还挂着）
@@ -936,9 +1038,9 @@ func _set_count(key: String, v: int, animate: bool) -> void:
 	var old := int(_mat_vals.get(key, -1))
 	_mat_vals[key] = v
 	if animate and old >= 0 and old != v:
-		MetaKit.roll(l, float(old), float(v), func(x: float) -> String: return str(int(roundf(x))))
+		MetaKit.roll(l, float(old), float(v), func(x: float) -> String: return Defs.short_n(int(roundf(x))))
 	else:
-		l.text = str(v)
+		l.text = Defs.short_n(v)      # §二十五：9999 以内照写，上万缩成 12.3k（顶栏五阶碎片的牌别撑宽）
 
 
 func _relayout_counters() -> void:
@@ -988,7 +1090,7 @@ func show_count(key: String, v: int, bump := true) -> void:
 	if l == null:
 		return
 	_mat_vals[key] = v
-	l.text = str(v)
+	l.text = Defs.short_n(v)
 	if bump:
 		MetaKit.pop(l, 1.22)
 	if is_inside_tree():

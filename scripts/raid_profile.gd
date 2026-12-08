@@ -107,6 +107,7 @@ static func _load() -> void:
 	var path := _path()
 	var keep := OS.get_cmdline_user_args().has("--keep-profile")
 	if test_mode() and not keep:
+		_gm_max()
 		save()
 		return
 	if FileAccess.file_exists(path):
@@ -140,6 +141,15 @@ static func _load() -> void:
 	if not test_mode() and FileAccess.file_exists(OLD_STASH):
 		_migrate_old()
 	save()
+
+
+## 2026-12-08 用户：「将玩家等级调到最高，方便我测试」—— 启动参数 `--max-lv`：自检 / 试玩用的那份存档（每次开机清空）直接是大乘 99 级。
+## 带 `--` 参数就走测试存档，所以不碰玩家的正式档
+static func _gm_max() -> void:
+	if OS.get_cmdline_user_args().has("--max-lv"):
+		_d["realm"] = Prog.REALMS - 1
+		_d["lv"] = Prog.MAX_LV
+		_d["xp"] = 0.0
 
 
 ## JSON 读回来的数字都是 float：几个要当整数用的字段转回来
@@ -407,7 +417,9 @@ static func set_hero(id: String) -> String:
 
 ## 开机时主角的境界：自检 / 演示一律从炼气开始（它们自己会设）
 static func boot_realm() -> int:
-	return 0 if test_mode() else realm()
+	if test_mode() and not OS.get_cmdline_user_args().has("--max-lv"):   # --max-lv 见 _gm_max
+		return 0
+	return realm()
 
 
 static func stash() -> Array:

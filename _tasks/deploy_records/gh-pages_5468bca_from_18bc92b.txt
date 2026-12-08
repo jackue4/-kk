@@ -1,0 +1,12 @@
+2026-12-08 上午 gh-pages 18bc92b -> 5468bca（整包导出；上次部署之后线上没有别人的提交）
+用户原话：「优化一下空战起飞时的镜头表现，还记得前面让你改的镜头效果吗，让你参考超能雷雅，我不需要每次起来空战都要那种镜头表现，而是当攻击目标大于一定距离跟高度的时候，你再触发，平时正常的战斗距离无需，你自己来判断一下」
+- 飞扑运镜（camera_rig.fly_follow + fly_trail 拖尾）给不给统一问 CameraRig.fly_worth(from, to)：
+  直线 ≥ 22 米（FLY_WORTH_FAR），或往上爬 ≥ 8 米（FLY_WORTH_RISE）且直线 ≥ 14 米（FLY_WORTH_RISE_D）。原来一律 8 米。
+- 接入点：air_melee 点按突进（RUSH）/ 御风冲刺（DASH，追身 homing 一律不给）/ 远处蓄力飞扑；雷神 lz_m1 追矛 / S2 猛冲。
+- 空战取景（AIR_FOV 那套构图）没动 —— 只是构图，没有滞后 / 侧倾 / 拖尾。
+- 自检：-- --duel-shot --spark --spark-feat --fly-worth（fight_feat_selftest._fly_worth，结丹，headless）11 条全过：
+  6 / 12 / 18 / 20 米平飞、12 米上 4 米、蓄力 14 米不给；28 米、12 米上 10 米、16 米上 12 米、20 米下 10 米、蓄力 30 米给。
+  雷神 lz48_miss --touch 全过（追 55 米照样开飞扑镜头；追 14 米不再开）。
+- pck 56,746,640 -> 56,749,344；pck_diff 只差 air_melee / camera_rig / fight_feat_selftest / lz_m1 四个 .gdc
+- 正式页面无界面 Edge 开机 grant leishen_zeus Lv30 aw4 ×99 ok、0 SCRIPT ERROR
+- 线上 content-length 56,749,344，md5 3e8f36c34cf2670823c33ada14ab4b60 与导出一致。推送头两次 HTTP 408 断开，第三次成功。源码没提交

@@ -1,0 +1,28 @@
+2026-12-08 15:46 gh-pages 15b9837 -> d9f2766（整包导出 + 两项叠回线上原字节；源码没提交）
+用户原话：「现在整体的游戏风格ui都不好看……将现在游戏整体的界面风格改为这种二游，漫画风，轻松明亮，简约，高饱和，有设计感，艺术感的风格……
+除了启灵，图鉴，卡片这些ui先不改之外，其它用到ui的地方，你都需要改动……先用godot中的资源，自己程序化生产需要的素材，不要调用mcp生成资源」
+后续：拾取小卡白底黑字硬边 / 顶部探索时间牌子删 / 小地图无底框 / 血条挂在被打的目标身边（参考图三）；「进入地图选择关卡的页面不需要的」；
+「boss出现的toast没有放在顶部的位置」；「修为不要背景，只需要字体，字体保持之前的q弹风格，这块不用改」；game_ui_icons.zip 七颗主城入口图替换。
+
+内容（规范 _tasks/vivid/STYLE.md，套件 scripts/vivid/）：
+- 主城 / 备战 / 坊市 / 境界 / 段位 / 开放卡 / 仓库农场洞府 / 教学卡外壳：「晴空漫画」亮面（斜切色块 + 墨描边 + 硬投影 + 得意黑 + 弹跳动效）
+- 局内 HUD：玩家牌 / 技能格 / 触屏按钮 / 小地图（无底框）/ 拾取卡（白底黑字硬边）/ 获得提示 / Boss 血条 / 结算 / 撤离 / 突破定阶 / 题字 / 载入黑幕
+- 目标血条 scripts/vivid/target_tag.gd：命中的怪 / 敌人身边四角框 + 名字 / Lv / 血条（白色滞后）/ 架势；屏幕上目标面板和头顶老血条藏掉（队友照留）
+- 顶部播报（Boss 现身 / 击败 / 禁制…）贴屏幕顶部正中，夹在玩家牌和小地图之间
+- 进图不弹选关页（main._enter_direct）
+- 主城七颗入口 = 用户的漫画徽章第二版（六张单图 + 等级从总图切；assets/ui/hub_icons/、vk_meta.DOCK_ART；按徽章大小排、窄屏整排缩小，最小 0.7）
+- xp_pop.gd 保持 12-04 原版；突破题字 / 定阶转轮不放射线、不撒彩屑 / 白碎片
+- 网页字体：得意黑按用字裁剪进包（SmileySans-Oblique.subset.ttf），正文补字字体补了新字
+
+叠回线上原字节的两项：scripts/kit_base.gdc、scripts/heroes/kit_canghong2.gdc —— 工作区里这两份是别的会话 10:00 改的「落英 R 远处也能放 / 身边无人提示」，
+至今没上线、不确定验过，这次不替它发；pck_patch.py --from 线上包取原字节，pck_diff 核对与线上一致。
+起点核对：线上 15b9837 的 2469 项在新包里一项不少（只在线上 0）；新增 52 项（scripts/vivid/* 19 个脚本 + 得意黑 + 七张入口图）、内容不同 51 项（全是这次换皮的脚本 + uid 表 / 类表 / 补字字体）。
+pck 71,939,484 -> 73,253,876（md5 dd18913280d98d99b04d199990f54197）；index.html fileSizes 跟着改；js / wasm / worklet 为同一模板重新导出。
+
+验证（原生 Forward+ / 兼容渲染器 + 无界面 Edge，静态服务 127.0.0.1:8933、调试口 9433 的 web_probe 副本，用完已停；没碰用户的游戏窗口）：
+- 原生：meta_ui_test（触屏兼容 + 网页字体 / 桌面）全部通过；meta_game_test 全部通过；--unlock-test 40/40；--result-test 10/10；--xp-pop-test 10/10（退回原版后再跑）；
+  --loot-test 6/6；--hub-shot --break-test 桌面 + 触屏兼容 全对；--tutorial --tutor-test 44/44；--hub-shot --touch 0 SCRIPT ERROR（门的旧检查已跳过）；
+  --duel-shot / --raid-shot --touch 兼容渲染器 0 SCRIPT ERROR；raid_hud_test 两档出图
+- 网页（第一版包）：--unlock-test / --result-test / --tutor-test（44 项 0 失败）/ --raid-shot 全部 0 SCRIPT ERROR
+- 网页（终版包）：--hub-shot --touch 走完（选关界面打开=false、进关卡=true）0 SCRIPT ERROR；正式 index.html 新档开机直进教学场 0 SCRIPT ERROR；中间那版包另跑过 --unlock-test 41/41
+草稿：C:/Users/CHENYA~1/AppData/Local/Temp/claude/s/536174134933/scratchpad；本地网页目录 C:/Users/chenyahan/xian_web_vivid

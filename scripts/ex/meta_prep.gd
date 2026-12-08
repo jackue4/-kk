@@ -3,28 +3,37 @@ extends Control
 ## 「左侧是玩家形象，周围是装备的武器，右侧就是仓库」（给的参考是：左边人物 + 装备格，中间物品格子，右边选中那件的说明）。
 ## 同一天第二轮（用户看过第一版）：「现在有太多废话文字了，备战标题可以不要，穿在身上的...不掉落，这些提示词也不用」
 ## 「备战的界面我不希望能跳到换角色的入口」「角色下面不用说明打怪，打人的伤害值，我希望是一个战力值在这里，玩家穿脱装备这里的数值实时更新，让玩家看的更爽」。
-## 2026-11-25 主干解耦：数据全走 raid_profile.gd（老洞府 abode_ui.gd 那套），版式 / 动画照旧：
-##   左：出战的英雄（3D 小像，手指能转着看）；左列 3 格 = 佩戴法宝（陨落即失），右列 4 格 = 随身破境丹 / 符箓（进图直接放进背包）；
-##       人物脚下：境界 · 第几层 + 一道修为细条，下面一个大大的战力（CS.power，和左上玩家牌同一个数），佩戴 / 取下法宝时滚数 + 「+N / -N」。
-##       局内（洞府锁着）或修为到了瓶颈时左上角一行字，平时不写
-##   中：「仓库」「储物戒」两页 + 一排筛选（全部 / 法宝 / 破境 / 灵草 / 灵材 / 符箓；2026-12-04 丹药那颗删了）+ 物品格子（仓库里一样的东西叠成一格）；
+## 2026-11-25 主干解耦：数据全走 raid_profile.gd（老洞府 abode_ui.gd 那套）。
+## 2026-12-08 全游戏界面换「晴空漫画」风格（规范 _tasks/vivid/STYLE.md），亮底白卡、重新排版：
+##   左：壳在亮色网格底上铺一大块斜切皇家蓝（shell.set_backdrop，水印「LOADOUT」），出战的英雄（3D 小像）压在上面；
+##       左列 3 格 = 佩戴法宝（陨落即失），下面一枚圆形「本命」印槽；右列 4 格 = 随身破境丹 / 符箓，顺着蓝块的斜边一格格往左错（跟着斜切走）；
+##       格子是白卡切角，空格 = 虚线 + 淡字（法宝 / 破境 / 符箓）；人物脚下：境界 · 第几层（白字墨边）+ 斜切修为条 + 墨底「战力」大卡（黄绿大号斜体数字），
+##       佩戴 / 取下法宝时数字滚动、弹一下、旁边一枚「+N / -N」带箭头往上飘，人身后一圈圈环扩散。局内（洞府锁着）或修为到了瓶颈时左上角一枚粉色斜签，平时不写
+##   中：「仓库 15/60」「储物戒 0/1」两个大字页签（粉色下划线滑动）+ 一排筛选斜签（全部 / 法宝 / 破境 / 灵草 / 灵材 / 符箓 / 传承）+ 淡彩品阶卡网格（仓库里一样的东西叠成一格）；
 ##       仓库底下「领取散修行囊」（穷到没法宝时才有），储物戒底下「扩到 N 格」
-##   右：选中那件的大图标、名字、品阶、说明、值多少、佩戴 / 取下后战力变多少，下面能做的事：
-##       佩戴 / 随身带上 / 收进储物戒 / 卖出 / 取下 / 放回仓库 / 取回仓库
+##   右：白卡详情栏 —— 蓝色斜块托着大图标、黑底斜角题签写名字、品阶 / 种类实心斜签、属性行、佩戴 / 取下后战力变多少、得意黑大号「VALUE」价值，最底下的按钮：
+##       （大图的高度按剩下的地方定：内容少大图就大、地方还宽裕就在属性前加一枚「属性 //」小标题，矮屏塞不下时说明少一行、价值换成一行小字 —— _fit_detail）
+##       粉色主按钮（佩戴 / 随身带上 / 吃下 / 养成）、蓝色（取下 / 放回仓库 / 取回仓库）、白色次按钮（收进储物戒 / 卖出 / 卖出这一摞）
 ## 一进来 / 换一边 / 做完一件事都自动选中一件（右边不会空着）；一件都没有时右边那块收起来。
-## 点空的法宝格 = 筛出法宝、点空的随身格 = 筛出破境丹（最后一格筛符箓）。穿戴 / 挪动时图标飞过去、人亮个相。
+## 点空的法宝格 = 筛出法宝、点空的随身格 = 筛出破境丹（最后一格筛符箓）。穿戴 / 挪动时图标飞过去、到了冒漫画放射线、人亮个相。
 ## 2026-11-30 上古传承（用户：「玩家获取的传承，应该在背包内可见，有个槽位方便玩家装卸」「传承是消耗的，用了一次后，会永久获得传承的能力，
 ## 用了新的传承后，会替代之前的传承技能，养成新的传承」）：
-##   左：法宝列下面一枚圆形「本命」印槽（金边按品阶染色）= 现在的本命传承（图标 + Lv）；空着写淡淡的「传承」，点了筛出传承。
+##   左：法宝列下面一枚圆形「本命」印槽 = 现在的本命传承（图标 + Lv）；空着写淡淡的「传承」，点了筛出传承。
 ##   中：筛选多一个「传承」（只在仓库；储物戒里没有传承，那颗按钮灰着）：手里有灵丹的（cnt > 0）每枚一格（×N），本命那枚哪怕 0 份也在（标「本命」）；
 ##       「全部」里也列，排在普通物品后面（不占仓库格）。
 ##   右：传承的品阶 / 类型 / 灵丹份数、熟练 Lv + 进度条、E Z Q R 四招（没解锁的灰着写「Lv N」，觉醒的标「觉」）；
 ##       不是本命 →「吃下」（InheritStore.bind：花一份、替换旧本命前先确认，文案同图鉴）；是本命 →「养成」（开传承界面的养成页）。
 ##       没有「卸下」：吃下去就是永久的能力，槽位只会被新吃的那枚替换。历练中整排灰掉（LOCK_EQUIP）。
 ## 自检用的接口：goto / set_filter / select / select_inh / press_action / action_texts / detail_name / power_shown / list_key / foot_text / press_foot /
-## inh_slot_id / inh_grid_ids。故意不写 class_name。
+## inh_slot_id / inh_grid_ids；节点 _detail / _pw_num / _rl / _entry / _doll / _tiles / _filter 照旧。按钮字（佩戴 / 取下 / 卖出…）别改。故意不写 class_name。
 
-const MetaKit := preload("res://scripts/ex/meta_kit.gd")
+const MetaKit := preload("res://scripts/vivid/vk_meta.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKFx := preload("res://scripts/vivid/vk_fx.gd")
+const VKButton := preload("res://scripts/vivid/vk_button.gd")
+const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
+const VKBar := preload("res://scripts/vivid/vk_bar.gd")
+const PK := preload("res://scripts/vivid/meta_pages_kit.gd")
 const HeroDoll := preload("res://scripts/ex/hero_doll.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const Items := preload("res://scripts/raid_items.gd")
@@ -39,17 +48,18 @@ const INHERIT_UI := "res://scripts/inherit/inherit_ui.gd"
 const BAR_H := 96.0
 const MARGIN := 28.0
 const SLOT := Vector2(98.0, 98.0)
-const TILE := Vector2(110.0, 124.0)
 const GAP := 10.0
 const COLS := 5
-const DETAIL_W := 352.0
-const CORNER := 54.0
-const POWER_H := 150.0
+const POWER_H := 156.0
 const FILTERS := [["all", "全部"], ["gear", "法宝"], ["break", "破境"], ["herb", "灵草"], ["mat", "灵材"], ["tool", "符箓"], ["inh", "传承"]]
-const FILTER_SEP := 7.0
+const FILTER_SEP := 6.0
+const FILTER_H := 58.0
+const TABS_H := 66.0
 const SEAL := 98.0               # 本命传承印槽的直径（和法宝格一样宽，摆在法宝列下面）
+const SKEW_BG := 0.12            # 壳的蓝块（vk_bg.gd）右边斜边的斜率：右列格子顺着它往左错
 ## 穿戴时人摆的姿势（combat_poses.gd 的 SEQ；没有的英雄只亮石台）
 const WEAR_POSE := {"canghong": ["ck_iai"], "yujian": ["f_point"]}
+const FX_ICON := {"atk": "sword", "guard": "shield", "seek": "eye", "vital": "heart"}
 
 var shell: Control               # meta_ui.gd
 var start := ""                  # 一进来翻到哪（"ring" = 储物戒，别的 = 仓库）
@@ -61,19 +71,18 @@ var _us := Vector2(1600, 900)
 var _power := -1                 # 现在显示的战力（-1 = 还没算过）
 var _power_n := 0
 
-var _ring: TextureRect
 var _doll: HeroDoll
+var _doll_c := Vector2.ZERO      # 人的中心（页坐标；环从这里扩散）
 var _slots := {}                 # "gear:0" / "carry:2" → Tile
 var _slot_box: Control
 var _seal: InhSeal               # 本命传承印槽
 var _inh_tiles := {}             # 格子里的传承：id → InhTile
 var _inh_ui: Control             # 从「养成」开出来的传承界面（盖在壳上面）
-var _pw_box: Control
-var _pw_cap: Label
+var _pw_box: Control             # 境界 + 修为条 + 战力卡
 var _pw_num: Label
 var _pw_delta: Label
 var _rl: Label                   # 「元婴期 · 第 2 层」
-var _xb: Control                 # 修为细条
+var _xb: Control                 # 修为条（vk_bar）
 var _xb_k := 0.0
 var _xb_cap := false
 var _entry: Label
@@ -86,10 +95,20 @@ var _scroll: ScrollContainer
 var _grid: GridContainer
 var _grow: Button
 var _tiles: Array = []           # 现在格子里的 [下标, Tile]
+var _tile := Vector2(112.0, 128.0)
 var _detail: PanelContainer
 var _d_box: VBoxContainer
-var _acts: VBoxContainer
-var _t := 0.0
+var _acts: HFlowContainer
+var _hero: Control
+var _dw := 420.0
+var _det_h := 0.0                # 详情栏该多高（layout 定；内容撑大了 PanelContainer 自己会长，别拿它的 size 算）
+var _fit_anchor: Control         # 详情栏小标题插在它后面
+var _fit_head := ["", ""]        # 小标题 [中文, 英文]；空 = 不加
+var _head_node: Control
+var _desc_lab: Label             # 物品说明（塞不下时少显示一行）
+var _price_node: Control         # 价值（得意黑大数字；塞不下时换成一行小字）
+var _price_line := ""
+var _blk := Rect2()              # 壳的蓝块（页坐标）
 
 
 func _ready() -> void:
@@ -107,50 +126,57 @@ func _ready() -> void:
 # ====================================================================
 
 func _build_left() -> void:
-	_ring = MetaKit.art("meta_ring", Vector2(600, 600), Color(MetaKit.GOLD, 0.3))
-	add_child(_ring)
 	_doll = HeroDoll.new()
 	_doll.hero_id = Profile.hero()
 	add_child(_doll)
 	_slot_box = Control.new()
 	_slot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_slot_box.draw.connect(_draw_slot_heads)
 	add_child(_slot_box)
 	_seal = InhSeal.new()
 	_seal.size = Vector2(SEAL, SEAL)
 	_seal.custom_minimum_size = Vector2(SEAL, SEAL)
 	_seal.pressed.connect(_on_seal)
 	_slot_box.add_child(_seal)
-	# 境界 + 修为条 + 战力：一行字、一道细条、一行小字 + 一个大数，两边各一朵祥云
+	# 境界 + 修为条 + 战力卡（墨底斜卡 + 闪电 + 黄绿大号斜体数字），卡是 _pw_box 自己画的
 	_pw_box = Control.new()
 	_pw_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pw_box.draw.connect(_draw_power_card)
 	add_child(_pw_box)
-	for i in 2:
-		var cl := MetaKit.art("meta_cloud", Vector2(92, 92), Color(MetaKit.GOLD, 0.55))
-		cl.flip_h = i == 0
-		cl.name = "Cloud%d" % i
-		_pw_box.add_child(cl)
-	_rl = MetaKit.outlined(MetaKit.label("", 24, MetaKit.TEXT), 5)
-	_rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rl = VK.outlined(VK.label("", 27, VK.WHITE, true), 7, VK.INK)
+	_rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_pw_box.add_child(_rl)
-	_xb = Control.new()
-	_xb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_xb.draw.connect(func() -> void:
-		var r := Rect2(Vector2.ZERO, _xb.size)
-		_xb.draw_style_box(MetaKit.box(Color(0.07, 0.065, 0.08, 0.85), Color(MetaKit.GOLD, 0.45), 1.0, 5.0), r)
-		var w := (r.size.x - 4.0) * _xb_k
-		if w > 2.0:
-			_xb.draw_style_box(MetaKit.box(MetaKit.CINNABAR if _xb_cap else MetaKit.JADE, Color(0, 0, 0, 0), 0.0, 3.0), Rect2(2.0, 2.0, w, r.size.y - 4.0)))
+	var bar := VKBar.new()
+	bar.col = VK.LIME
+	bar.track = Color(VK.INK, 0.6)
+	bar.tip = VK.WHITE
+	bar.edge_w = 2.5
+	bar.segs = 10
+	_xb = bar
 	_pw_box.add_child(_xb)
-	_pw_cap = MetaKit.outlined(MetaKit.label("战力", 23, Color(MetaKit.GOLD, 0.9)), 5)
-	_pw_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_pw_box.add_child(_pw_cap)
-	_pw_num = MetaKit.outlined(MetaKit.label("", 66, MetaKit.GOLD.lightened(0.35)), 8)
-	_pw_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pw_num = VK.label("", 58, VK.LIME, true)
+	_pw_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_pw_box.add_child(_pw_num)
-	_pw_delta = MetaKit.outlined(MetaKit.label("", 32, MetaKit.JADE), 6)
+	_pw_delta = VK.outlined(VK.label("", 30, VK.TEAL, true), 6, VK.INK)
 	_pw_delta.modulate.a = 0.0
+	var arrow := Control.new()
+	arrow.name = "Arrow"
+	arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arrow.custom_minimum_size = Vector2(26, 26)
+	arrow.size = Vector2(26, 26)
+	arrow.position = Vector2(-30, 8)
+	arrow.draw.connect(func() -> void:
+		var up := _pw_delta.get_meta("up", true) as bool
+		var c: Color = VK.TEAL if up else VK.RED
+		arrow.draw_set_transform(Vector2(13, 13), 0.0 if up else PI, Vector2.ONE)
+		VKIcons.draw(arrow, "up", Rect2(Vector2(-14, -14), Vector2(28, 28)), VK.INK, VK.INK)
+		VKIcons.draw(arrow, "up", Rect2(Vector2(-11, -11), Vector2(22, 22)), c, c))
+	_pw_delta.add_child(arrow)
 	_pw_box.add_child(_pw_delta)
-	_entry = MetaKit.outlined(MetaKit.label("", 22, MetaKit.BAD), 5)
+	# 局内锁着 / 瓶颈：左上角一枚粉色斜签（Label 自己的底框）
+	_entry = VK.label("", 21, VK.WHITE, true)
+	_entry.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.PINK, "skew": VK.SKEW * 0.5, "shadow": VK.INK, "shadow_off": Vector2(4, 4), "margin_h": 16.0, "margin_v": 5.0}))
+	_entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_entry.visible = false
 	add_child(_entry)
 
@@ -159,154 +185,214 @@ func _build_mid() -> void:
 	_mid = Control.new()
 	_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_mid)
-	_tab_bag = MetaKit.tab("仓库", 232.0)
-	_tab_bag.pressed.connect(goto.bind("stash"))
-	_mid.add_child(_tab_bag)
-	_tab_stash = MetaKit.tab("储物戒", 232.0)
-	_tab_stash.pressed.connect(goto.bind("ring"))
-	_mid.add_child(_tab_stash)
+	var tb := PK.LineTab.new()
+	tb.text = "仓库"
+	tb.en = "STASH"
+	tb.custom_minimum_size = Vector2(236.0, TABS_H)
+	tb.size = Vector2(236.0, TABS_H)
+	tb.pressed.connect(goto.bind("stash"))
+	_mid.add_child(tb)
+	_tab_bag = tb
+	var tr := PK.LineTab.new()
+	tr.text = "储物戒"
+	tr.en = "SPIRIT RING"
+	tr.custom_minimum_size = Vector2(236.0, TABS_H)
+	tr.size = Vector2(236.0, TABS_H)
+	tr.pressed.connect(goto.bind("ring"))
+	_mid.add_child(tr)
+	_tab_stash = tr
 	_filter_row = HBoxContainer.new()
 	_filter_row.add_theme_constant_override("separation", int(FILTER_SEP))
 	_mid.add_child(_filter_row)
-	var gw := float(COLS) * TILE.x + float(COLS - 1) * GAP
-	var fw := floorf((gw - FILTER_SEP * float(FILTERS.size() - 1)) / float(FILTERS.size()))      # 几颗正好排满格子那么宽
 	for f: Array in FILTERS:
-		var b := MetaKit.tab(str(f[1]), fw, 46.0, 21)
+		var b := MetaKit.tab(str(f[1]), 70.0, FILTER_H, 22)
+		PK.tab_disabled_look(b)
 		b.pressed.connect(set_filter.bind(str(f[0])))
 		_filter_row.add_child(b)
 		_filter_btns[str(f[0])] = b
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	PK.style_scroll(_scroll)
 	_mid.add_child(_scroll)
 	_grid = GridContainer.new()
 	_grid.columns = COLS
 	_grid.add_theme_constant_override("h_separation", int(GAP))
 	_grid.add_theme_constant_override("v_separation", int(GAP))
 	_scroll.add_child(_grid)
-	_grow = MetaKit.button("", 420.0, 56.0, "gold", 23)
+	_grow = VKButton.make("", 420.0, 62.0, "blue", 23)
+	_grow.set("icon_name", "plus")
 	_grow.pressed.connect(_do_foot)
 	_mid.add_child(_grow)
 
 
 func _build_detail() -> void:
 	_detail = PanelContainer.new()
-	var s := MetaKit.glass(18.0, 0.32).duplicate() as StyleBoxFlat
-	s.set_content_margin_all(20.0)
-	_detail.add_theme_stylebox_override("panel", s)
+	_detail.add_theme_stylebox_override("panel", PK.card_box(22.0, 30.0))
 	add_child(_detail)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 12)
 	_detail.add_child(v)
 	_d_box = VBoxContainer.new()
-	_d_box.add_theme_constant_override("separation", 8)
+	_d_box.add_theme_constant_override("separation", 9)
 	_d_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(_d_box)
-	_acts = VBoxContainer.new()
-	_acts.add_theme_constant_override("separation", 10)
+	_acts = HFlowContainer.new()
+	_acts.add_theme_constant_override("h_separation", 12)
+	_acts.add_theme_constant_override("v_separation", 10)
 	v.add_child(_acts)
-	# 四角云纹
-	for i in 4:
-		var c := MetaKit.art("meta_corner", Vector2(CORNER, CORNER), Color(MetaKit.GOLD, 0.85))
-		c.flip_h = i % 2 == 1
-		c.flip_v = i >= 2
-		c.name = "Corner%d" % i
-		add_child(c)
+
+
+## 蓝块右边斜边在 y 处的 x（页坐标）
+func _edge_x(y: float) -> float:
+	if _blk.size.y <= 0.0:
+		return _blk.end.x
+	return _blk.end.x - _blk.size.y * SKEW_BG * clampf((y - _blk.position.y) / _blk.size.y, 0.0, 1.0)
 
 
 ## 壳告诉这一页画面多大（界面单位）：摆位置
 func layout(us: Vector2) -> void:
 	_us = us
-	var bottom := us.y - 18.0
+	var top := BAR_H + 14.0
+	var bottom := us.y - 20.0
 	# 右：说明
-	var dx := us.x - MARGIN - DETAIL_W - 6.0
-	_detail.position = Vector2(dx, BAR_H + 12.0)
-	_detail.size = Vector2(DETAIL_W, bottom - BAR_H - 20.0)
-	for i in 4:
-		var c := get_node("Corner%d" % i) as Control
-		c.position = _detail.position + Vector2((DETAIL_W - CORNER + 11.0) if i % 2 == 1 else -11.0, (_detail.size.y - CORNER + 11.0) if i >= 2 else -11.0)
-	# 中：格子
-	var gw := float(COLS) * TILE.x + float(COLS - 1) * GAP
-	var mw := gw + 14.0
-	var mx := dx - 24.0 - mw
-	_mid.position = Vector2(mx, BAR_H + 4.0)
-	_mid.size = Vector2(mw, bottom - BAR_H - 4.0)
-	_tab_bag.position = Vector2.ZERO
-	_tab_stash.position = Vector2(242.0, 0.0)
-	_filter_row.position = Vector2(0.0, 70.0)
-	_filter_row.size = Vector2(gw, 46.0)
-	var foot := 68.0 if _grow.visible else 0.0
-	_scroll.position = Vector2(0.0, 130.0)
-	_scroll.size = Vector2(mw, _mid.size.y - 130.0 - foot)
-	_grow.position = Vector2(0.0, _mid.size.y - 58.0)
-	_grow.size = Vector2(gw, 56.0)
-	# 左：人、两列格子、境界 + 战力
+	_dw = clampf(us.x * 0.25, 400.0, 440.0)
+	var dx := us.x - MARGIN - _dw
+	_detail.position = Vector2(dx, top)
+	_det_h = bottom - top
+	_detail.size = Vector2(_dw, _det_h)
+	_fit_detail()
+	# 中：格子（宽度在左右之间分：中间约 54%）
+	var room := dx - 30.0 - MARGIN
+	var mw := clampf(room * 0.54, 540.0, 660.0)
+	var gw := mw - 16.0
+	var tw := floorf((gw - float(COLS - 1) * GAP) / float(COLS))
+	var nt := Vector2(tw, tw + 16.0)
+	if not nt.is_equal_approx(_tile):
+		_tile = nt
+		for e: Array in _tiles:
+			(e[1] as Control).custom_minimum_size = _tile
+		for id: String in _inh_tiles:
+			(_inh_tiles[id] as Control).custom_minimum_size = _tile
+		for c in _grid.get_children():
+			if c is Control and not c.is_queued_for_deletion():
+				(c as Control).custom_minimum_size = _tile
+	gw = _tile.x * float(COLS) + GAP * float(COLS - 1)
+	var mx := dx - 30.0 - mw
+	_mid.position = Vector2(mx, top - 6.0)
+	_mid.size = Vector2(mw, bottom - top + 6.0)
+	_tab_bag.position = Vector2(4.0, 0.0)
+	_tab_stash.position = Vector2(4.0 + 236.0 + 18.0, 0.0)
+	_filter_row.position = Vector2(0.0, TABS_H + 8.0)
+	var fw := floorf((gw - FILTER_SEP * float(FILTERS.size() - 1)) / float(FILTERS.size()))      # 几颗正好排满格子那么宽
+	for k: String in _filter_btns:
+		(_filter_btns[k] as Control).custom_minimum_size = Vector2(fw, FILTER_H)
+	_filter_row.size = Vector2(gw, FILTER_H)
+	var foot := 78.0 if _grow.visible else 0.0
+	var gy := TABS_H + 8.0 + FILTER_H + 14.0
+	_scroll.position = Vector2(-4.0, gy)
+	_scroll.size = Vector2(mw + 8.0, _mid.size.y - gy - foot)
+	_grid.position = Vector2(4.0, 4.0)
+	_grow.position = Vector2(0.0, _mid.size.y - 66.0)
+	_grow.custom_minimum_size = Vector2(gw, 62.0)
+	_grow.size = Vector2(gw, 62.0)
+	# 左：壳的蓝块（从画面左缘铺到中间那列前面）
+	_blk = Rect2(0.0, BAR_H + 10.0, mx - 34.0, us.y - (BAR_H + 10.0) - 10.0)
+	if shell != null and is_instance_valid(shell) and shell.has_method("set_backdrop"):
+		shell.call("set_backdrop", _blk, "LOADOUT", VK.BLUE)
+	_slot_box.position = Vector2.ZERO
+	_slot_box.size = us
 	var lx := MARGIN
-	var lw := mx - 24.0 - lx
-	var top := BAR_H + 26.0
-	_entry.position = Vector2(lx + 2.0, BAR_H - 6.0)
-	_slot_box.position = Vector2(lx, top)
-	_slot_box.size = Vector2(lw, 10.0)
-	var col_r := lw - SLOT.x
+	var gtop := top + 40.0
+	var carry_l := INF
 	for k: String in _slots:
 		var t := _slots[k] as Control
 		var parts := k.split(":")
 		var idx := int(parts[1])
 		if parts[0] == "gear":
-			t.position = Vector2(0.0, 18.0 + float(idx) * (SLOT.y + 16.0))
+			t.position = Vector2(lx, gtop + float(idx) * (SLOT.y + 14.0))
 		else:
-			t.position = Vector2(col_r, float(idx) * (SLOT.y + 12.0))
+			# 右列顺着蓝块的斜边一格格往左错
+			var y := gtop + float(idx) * (SLOT.y + 12.0)
+			var x := _edge_x(y + SLOT.y) - 18.0 - SLOT.x
+			t.position = Vector2(x, y)
+			carry_l = minf(carry_l, x)
+	if carry_l == INF:
+		carry_l = _edge_x(top) - 18.0 - SLOT.x
 	# 本命传承印槽：法宝列下面（圆的，和方格子一眼分得开）
-	_seal.position = Vector2(0.0, 18.0 + float(Profile.GEAR_SLOTS) * (SLOT.y + 16.0) + 14.0)
-	var dl := SLOT.x - 16.0
-	var dw := lw - dl * 2.0
-	_doll.position = Vector2(lx + dl, BAR_H - 6.0)
-	_doll.size = Vector2(dw, bottom - POWER_H + 4.0 - (BAR_H - 6.0))      # 石台的底边停在境界那行字上面
-	var cx := lx + dl + dw * 0.5
-	var rs := minf(dw * 1.18, 600.0)
-	_ring.size = Vector2(rs, rs)
-	_ring.pivot_offset = _ring.size * 0.5
-	_ring.position = Vector2(cx - rs * 0.5, _doll.position.y + _doll.size.y * 0.47 - rs * 0.5)
-	# 境界 + 战力：居中在人脚下
-	var pw := minf(lw, 460.0)
-	_pw_box.position = Vector2(cx - pw * 0.5, bottom - POWER_H)
+	_seal.position = Vector2(lx, gtop + float(Profile.GEAR_SLOTS) * (SLOT.y + 14.0) + 16.0)
+	# 人：两列之间，脚停在境界那行字上面
+	var d0 := lx + SLOT.x + 8.0
+	var d1 := carry_l - 8.0
+	_doll.position = Vector2(d0, top - 14.0)
+	_doll.size = Vector2(maxf(d1 - d0, 120.0), bottom - POWER_H + 10.0 - (top - 14.0))
+	_doll_c = _doll.position + _doll.size * Vector2(0.5, 0.5)
+	# 境界 + 战力：贴在蓝块底部，左对齐法宝列
+	var pw := minf(_edge_x(bottom) - 22.0 - lx, 480.0)
+	_pw_box.position = Vector2(lx, bottom - POWER_H)
 	_pw_box.size = Vector2(pw, POWER_H)
 	_pw_box.pivot_offset = _pw_box.size * 0.5
-	_rl.position = Vector2(0.0, -4.0)
+	_rl.position = Vector2(4.0, 0.0)
 	_rl.size = Vector2(pw, _rl.get_minimum_size().y)
-	var bw := minf(pw - 40.0, 300.0)
-	_xb.position = Vector2((pw - bw) * 0.5, 30.0)
-	_xb.size = Vector2(bw, 9.0)
-	_pw_cap.position = Vector2(0.0, 42.0)
-	_pw_cap.size = Vector2(pw, _pw_cap.get_minimum_size().y)
-	_pw_num.size = Vector2(pw, _pw_num.get_minimum_size().y)
-	_pw_num.position = Vector2(0.0, POWER_H - _pw_num.size.y + 6.0)
-	_pw_num.pivot_offset = _pw_num.size * 0.5
-	var nw := MetaKit.font().get_string_size(MetaKit.fmt_int(maxi(_power, 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 66).x
-	(_pw_box.get_node("Cloud0") as Control).position = Vector2(pw * 0.5 - nw * 0.5 - 104.0, POWER_H - 86.0)
-	(_pw_box.get_node("Cloud1") as Control).position = Vector2(pw * 0.5 + nw * 0.5 + 12.0, POWER_H - 86.0)
+	var bw := minf(pw - 16.0, 360.0)
+	_xb.position = Vector2(4.0, 40.0)
+	_xb.size = Vector2(bw, 16.0)
+	_pw_num.size = Vector2(pw - 150.0, _pw_num.get_minimum_size().y)
+	_pw_num.position = Vector2(110.0, POWER_H - 46.0 - _pw_num.size.y * 0.5)
+	_pw_num.pivot_offset = Vector2(_pw_num.size.x, _pw_num.size.y * 0.5)
+	_pw_delta.size = _pw_delta.get_minimum_size()
+	_entry.custom_minimum_size = Vector2(minf(_edge_x(top) - lx - 30.0, 520.0), 0.0)
+	_entry.size = Vector2(_entry.custom_minimum_size.x, 0.0)
+	_entry.position = Vector2(lx, top - 6.0)
+	_slot_box.queue_redraw()
+	_pw_box.queue_redraw()
 
 
-## 进场：三块错开滑进来，格子一格格冒出来，战力从低处滚上去
+## 左列 / 右列顶上的英文小字
+func _draw_slot_heads() -> void:
+	if _slots.is_empty():
+		return
+	var tf := VK.title()
+	var g0 := _slots.get("gear:0") as Control
+	if g0 != null and not _entry.visible:
+		VK.text(_slot_box, tf, "ARTIFACT ×%d" % Profile.GEAR_SLOTS, g0.position.x, g0.position.y - 16.0, 15, Color(1, 1, 1, 0.75))
+	var c0 := _slots.get("carry:0") as Control
+	if c0 != null and not _entry.visible:
+		VK.text(_slot_box, tf, "CARRY ×%d" % Profile.CARRY_SLOTS, c0.position.x + c0.size.x, c0.position.y - 16.0, 15, Color(1, 1, 1, 0.75), 2)
+
+
+## 战力卡：墨底斜卡 + 黄绿右下三角 + 闪电 + 「战力 / COMBAT POWER」，数字是 _pw_num
+func _draw_power_card() -> void:
+	var s := _pw_box.size
+	var r := Rect2(Vector2(0.0, 66.0), Vector2(s.x, s.y - 70.0))
+	var pts := VK.para(r, VK.SKEW * 0.45)
+	VK.fill(_pw_box, VK.shift(pts, Vector2(6, 6)), VK.BLUE_D)
+	VK.fill(_pw_box, pts, VK.INK)
+	var br := r.end - Vector2(r.size.y * VK.SKEW * 0.45, 0.0)
+	VK.fill(_pw_box, PackedVector2Array([br, br - Vector2(24, 0), br + Vector2(VK.SKEW * 0.45 * 24.0, -24.0)]), VK.LIME)
+	var cy := r.get_center().y
+	VKIcons.draw(_pw_box, "power", Rect2(Vector2(22.0, cy - 22.0), Vector2(40, 44)), VK.LIME, VK.LIME)
+	VK.text(_pw_box, VK.title(), "战力", 66.0, cy - 9.0, 24, VK.WHITE)
+	VK.text(_pw_box, VK.title(), "POWER", 66.0, cy + 15.0, 12, Color(1, 1, 1, 0.5))
+
+
+## 进场：格子 / 印槽一格格弹出来、人身后环扩散、战力卡从下面滑上来、数字从低处滚上去；中间页签 / 筛选 / 格子错开，右边详情从右滑进来
 func enter() -> void:
-	MetaKit.slide_in(_slot_box, Vector2(-70, 0), 0.04)
-	MetaKit.fade_in(_doll, 0.02, 0.3)
-	MetaKit.fade_in(_ring, 0.1, 0.5)
-	MetaKit.slide_in(_pw_box, Vector2(0, 40), 0.12)
-	MetaKit.slide_in(_mid, Vector2(0, 46), 0.08)
-	MetaKit.slide_in(_detail, Vector2(80, 0), 0.14)
-	for i in 4:
-		MetaKit.fade_in(get_node("Corner%d" % i) as CanvasItem, 0.34, 0.3)
-	_cascade(0.16)
+	var arr: Array = []
+	for k: String in _slots:
+		arr.append(_slots[k])
+	arr.append(_seal)
+	VKFx.cascade(arr, 0.04, 0.06)
+	VKFx.fade_in(_doll, 0.02, 0.3)
+	VKFx.rings(self, _doll_c, Color(1, 1, 1, 0.85), 40.0, minf(_doll.size.x, 360.0), 3, 0.2, 1.1, 5.0)
+	VKFx.slide_in(_pw_box, Vector2(0, 60), 0.12)
+	VKFx.slide_in(_tab_bag, Vector2(0, -30), 0.06)
+	VKFx.slide_in(_tab_stash, Vector2(0, -30), 0.1)
+	VKFx.cascade(_filter_row.get_children(), 0.03, 0.1, 0.7)
+	VKFx.slide_in(_detail, Vector2(110, 0), 0.14, 0.4)
+	_cascade(0.18)
 	var to := float(maxi(_power, 0))
-	MetaKit.tween(_pw_num).tween_method(func(v: float) -> void: _pw_num.text = MetaKit.fmt_int(int(roundf(v))), to * 0.6, to, 0.7).set_delay(0.15).set_trans(
+	VKFx.tween(_pw_num).tween_method(func(v: float) -> void: _pw_num.text = MetaKit.fmt_int(int(roundf(v))), to * 0.6, to, 0.7).set_delay(0.15).set_trans(
 			Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-
-
-func _process(dt: float) -> void:
-	_t += dt
-	if _ring != null:
-		_ring.rotation = _t * 0.05
-		_ring.self_modulate = Color(_doll.col.lerp(MetaKit.GOLD, 0.5), 1.0)
 
 
 # ====================================================================
@@ -404,16 +490,16 @@ func _rebuild_slots() -> void:
 	var defs: Array = []
 	var gear := Profile.gear()
 	for s in Profile.GEAR_SLOTS:
-		defs.append(["gear", s, gear[s] if s < gear.size() else {}, MetaKit.tex("meta_slot_chip")])
+		defs.append(["gear", s, gear[s] if s < gear.size() else {}, "法宝"])
 	var carry := Profile.carry()
 	for s in Profile.CARRY_SLOTS:
-		defs.append(["carry", s, carry[s] if s < carry.size() else {}, UiStyle.icon("tool" if s == Profile.CARRY_SLOTS - 1 else "key")])
+		defs.append(["carry", s, carry[s] if s < carry.size() else {}, "符箓" if s == Profile.CARRY_SLOTS - 1 else "破境"])
 	for e: Array in defs:
 		var slot := str(e[0])
 		var idx := int(e[1])
 		var it: Dictionary = e[2]
 		var t := MetaKit.tile(it, SLOT, str(_sel.get("src", "")) == slot and int(_sel.get("i", -1)) == idx)
-		t.empty_icon = e[3]
+		t.empty_text = str(e[3])
 		t.show_name = false
 		t.pressed.connect(_on_slot.bind(slot, idx))
 		_slot_box.add_child(t)
@@ -423,16 +509,17 @@ func _rebuild_slots() -> void:
 	_seal.set_selected(str(_sel.get("src", "")) == "inh" and str(_sel.get("id", "")) == _seal.id and _seal.id != "")
 
 
-## 境界 / 修为条、战力（变了就滚过去、冒出差值）和左上角那行字（局内锁着 / 修为到了瓶颈才写）
+## 境界 / 修为条、战力（变了就滚过去、弹一下、冒出带箭头的差值）和左上角那枚签（局内锁着 / 修为到了瓶颈才有）
 func _rebuild_status() -> void:
 	var r := Profile.realm()
 	var cu := Profile.cult(r)
 	var lv := int(cu[0])
 	_rl.text = "%s期 · 第 %d 层" % [str(Realm.LIST[r]["name"]), lv - r * Prog.LV_PER_REALM]
-	_rl.add_theme_color_override("font_color", MetaKit.realm_col(r).lightened(0.3))
 	_xb_cap = Prog.profile_at_cap()
 	_xb_k = 1.0 if _xb_cap else clampf(float(cu[1]) / maxf(Prog.xp_need(lv), 1.0), 0.0, 1.0)
-	_xb.queue_redraw()
+	_xb.set("col", VK.PINK if _xb_cap else VK.LIME)
+	_xb.set("pulse", 1.0 if _xb_cap else 0.0)
+	_xb.call("set_value", _xb_k)
 	var v := _power_of(Profile.gear())
 	if _power < 0:
 		_power = v
@@ -443,36 +530,42 @@ func _rebuild_status() -> void:
 		_power = v
 		_power_n += 1
 		var n := _power_n
-		MetaKit.tween(_pw_num).tween_method(func(x: float) -> void: _pw_num.text = MetaKit.fmt_int(int(roundf(x))), float(from), float(v), 0.5).set_trans(
+		VKFx.tween(_pw_num).tween_method(func(x: float) -> void: _pw_num.text = MetaKit.fmt_int(int(roundf(x))), float(from), float(v), 0.5).set_trans(
 				Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		MetaKit.pop(_pw_num, 1.22)
-		var col := MetaKit.JADE if d > 0 else MetaKit.BAD
-		_pw_num.add_theme_color_override("font_color", col.lightened(0.3))
-		MetaKit.tween(_pw_num).tween_callback(func() -> void:
+		_pw_num.pivot_offset = Vector2(_pw_num.size.x, _pw_num.size.y * 0.5)
+		_pw_num.scale = Vector2(1.22, 1.22)
+		VKFx.tween(_pw_num).tween_property(_pw_num, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var col := VK.TEAL if d > 0 else VK.RED
+		_pw_num.add_theme_color_override("font_color", VK.WHITE)
+		VKFx.tween(_pw_num).tween_callback(func() -> void:
 			if n == _power_n:
-				_pw_num.add_theme_color_override("font_color", MetaKit.GOLD.lightened(0.35))).set_delay(0.7)
-		# 差值：从数字右边冒出来往上飘
+				_pw_num.add_theme_color_override("font_color", VK.LIME)).set_delay(0.6)
+		# 差值：战力卡右上冒出来往上飘（前面一枚箭头）
 		_pw_delta.text = ("+" if d > 0 else "-") + MetaKit.fmt_int(absi(d))
+		_pw_delta.set_meta("up", d > 0)
 		_pw_delta.add_theme_color_override("font_color", col)
-		var nw := MetaKit.font().get_string_size(MetaKit.fmt_int(v), HORIZONTAL_ALIGNMENT_LEFT, -1, 66).x
-		var p0 := Vector2(_pw_box.size.x * 0.5 + nw * 0.5 + 16.0, POWER_H - 78.0)
+		_pw_delta.size = _pw_delta.get_minimum_size()
+		(_pw_delta.get_node("Arrow") as CanvasItem).queue_redraw()
+		var p0 := Vector2(_pw_box.size.x - _pw_delta.size.x - 10.0, 30.0)
 		_pw_delta.position = p0
 		_pw_delta.modulate.a = 1.0
-		var t := MetaKit.tween(_pw_delta)
+		var t := VKFx.tween(_pw_delta)
 		t.set_parallel(true)
-		t.tween_property(_pw_delta, "position:y", p0.y - 34.0, 1.1).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		t.tween_property(_pw_delta, "position:y", p0.y - 40.0, 1.1).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		t.tween_property(_pw_delta, "modulate:a", 0.0, 0.5).set_delay(0.8)
+		if is_inside_tree():
+			PK.burst_at(_pw_box, _pw_num.position + _pw_num.size * Vector2(0.75, 0.5), VK.LIME if d > 0 else VK.RED, 0.8)
 		shell.call("sfx", "pickup", -9.0, 1.25 if d > 0 else 0.75)
 	var err := ""
-	var col2 := MetaKit.BAD
 	if Profile.in_raid():
 		err = Profile.RAID_LOCK
 	elif _xb_cap and r < Prog.REALMS - 1:
 		err = "修为已至瓶颈 · 备好%s，回主城点底部「渡劫突破」" % str(Items.KEYS[r + 1])
-		col2 = MetaKit.GOLD
 	_entry.visible = err != ""
 	_entry.text = err
-	_entry.add_theme_color_override("font_color", col2)
+	_entry.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.RED if Profile.in_raid() else VK.PINK, "skew": VK.SKEW * 0.5, "shadow": VK.INK,
+			"shadow_off": Vector2(4, 4), "margin_h": 16.0, "margin_v": 5.0}))
+	_slot_box.queue_redraw()
 
 
 func _rebuild_grid(animate: bool) -> void:
@@ -480,11 +573,12 @@ func _rebuild_grid(animate: bool) -> void:
 	_tab_stash.text = "储物戒 %d/%d" % [Items.slots_used(Profile.ring()), Profile.ring_cap()]
 	_tab_bag.button_pressed = _list == "stash"
 	_tab_stash.button_pressed = _list == "ring"
+	_tab_bag.queue_redraw()
+	_tab_stash.queue_redraw()
 	for k: String in _filter_btns:
 		(_filter_btns[k] as Button).button_pressed = k == _filter
 	# 储物戒里不放传承：那颗筛选灰着
 	(_filter_btns["inh"] as Button).disabled = _list != "stash"
-	(_filter_btns["inh"] as Button).modulate.a = 1.0 if _list == "stash" else 0.4
 	for c in _grid.get_children():
 		(c as CanvasItem).visible = false
 		c.queue_free()
@@ -505,7 +599,7 @@ func _rebuild_grid(animate: bool) -> void:
 		if not _match(it, _filter):
 			continue
 		var on := sel_src == _list and (int(_sel.get("i", -1)) == i or (_list == "stash" and str(_sel.get("key", "")) == Abode._stack_key(it)))
-		var t := MetaKit.tile(it, TILE, on)
+		var t := MetaKit.tile(it, _tile, on)
 		if int(st[1]) > 1:
 			t.corner = "×%d" % int(st[1])
 		elif Items.size_of(it) > 1 and _list == "ring":
@@ -518,8 +612,8 @@ func _rebuild_grid(animate: bool) -> void:
 		for id: String in inh_grid_ids():
 			var it2 := InhTile.new()
 			it2.setup(id, sel_src == "inh" and str(_sel.get("id", "")) == id)
-			it2.custom_minimum_size = TILE
-			it2.size = TILE
+			it2.custom_minimum_size = _tile
+			it2.size = _tile
 			it2.pressed.connect(select_inh.bind(id))
 			_grid.add_child(it2)
 			_inh_tiles[id] = it2
@@ -527,7 +621,7 @@ func _rebuild_grid(animate: bool) -> void:
 	if _filter == "all":
 		var left := (Profile.STASH_CAP - Profile.stash_slots()) if _list == "stash" else (Profile.ring_cap() - Items.slots_used(Profile.ring()))
 		for _i in maxi(left, 0):
-			var e := MetaKit.tile({}, TILE)
+			var e := MetaKit.tile({}, _tile)
 			e.disabled = true
 			_grid.add_child(e)
 	_grid.columns = COLS
@@ -536,11 +630,16 @@ func _rebuild_grid(animate: bool) -> void:
 		_grow.visible = Profile.kit_ok()
 		_grow.disabled = false
 		_grow.text = "领取散修行囊"
+		_grow.set("kind", "pink")
+		_grow.set("icon_name", "gift")
 	else:
 		var price := Profile.ring_next_price()
 		_grow.visible = true
 		_grow.disabled = price <= 0
 		_grow.text = ("扩到 %d 格　%s 灵石" % [Profile.ring_cap() + 1, NumFmt.fmt(float(price))]) if price > 0 else "储物戒已是最大"
+		_grow.set("kind", "blue")
+		_grow.set("icon_name", "plus")
+	_grow.queue_redraw()
 	# 没选着东西（刚进来 / 刚做完一件事 / 换了一边）：自动选第一件，右边不空着
 	if _sel.is_empty() and not _tiles.is_empty():
 		var i0 := int((_tiles[0] as Array)[0])
@@ -560,7 +659,7 @@ func _cascade(delay: float) -> void:
 	for c in _grid.get_children():
 		if not c.is_queued_for_deletion() and c is Control:
 			arr.append(c)
-	MetaKit.cascade(arr.slice(0, 40), 0.014, delay)
+	VKFx.cascade(arr.slice(0, 40), 0.016, delay)
 
 
 func _clear(box: Node) -> void:
@@ -569,120 +668,181 @@ func _clear(box: Node) -> void:
 		c.queue_free()
 
 
+## 详情栏顶上那几样：大图（蓝色斜块）+ 名字题签 + 一排实心斜签
+func _detail_head(tex: Texture2D, accent: Color, badge: String, mark: String, code: String, title: String, tags: Array, round_icon := false) -> void:
+	var w := _dw - 44.0
+	var hero := PK.Hero.new()
+	hero.custom_minimum_size = Vector2(w, 190.0)          # 高度最后 _fit_detail 按剩下的地方定
+	hero.tex = tex
+	hero.accent = accent
+	hero.badge = badge
+	hero.badge_col = accent
+	hero.mark = mark
+	hero.code = code
+	hero.round_icon = round_icon
+	_d_box.add_child(hero)
+	hero.bump()
+	_hero = hero
+	var nt := PK.NameTag.new()
+	nt.text = title
+	nt.accent = accent
+	_d_box.add_child(nt)
+	VKFx.wipe(nt, VK.LIME, 0.04, 0.3)
+	_fit_anchor = nt
+	if not tags.is_empty():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for tg: Control in tags:
+			row.add_child(tg)
+		_d_box.add_child(row)
+		_fit_anchor = row
+
+
+func _spacer() -> void:
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_d_box.add_child(sp)
+
+
 func _rebuild_detail() -> void:
 	_clear(_d_box)
 	_clear(_acts)
+	_hero = null
+	_head_node = null
+	_fit_anchor = null
+	_fit_head = ["", ""]
+	_desc_lab = null
+	_price_node = null
+	_detail_body()
+	_fit_detail()
+
+
+## 大图吃掉详情栏剩下的高度（内容少的时候中间不空一大片）；塞不下就让说明少一行；地方还宽裕就加一枚小标题「属性 //」
+func _fit_detail() -> void:
+	if _hero == null or not is_instance_valid(_hero) or _det_h < 200.0:
+		return
+	var w := _dw - 44.0
+	var room := _det_h - 44.0 - 12.0 - PK.flow_h(_acts, w, 12.0, 10.0)
+	var left := PK.fit_hero(_d_box, _hero, room, 140.0, 280.0, 9.0)
+	if left < 0.0 and _desc_lab != null and is_instance_valid(_desc_lab) and _desc_lab.max_lines_visible > 2:
+		_desc_lab.max_lines_visible = 2
+		left = PK.fit_hero(_d_box, _hero, room, 140.0, 280.0, 9.0)
+	if left < 0.0 and _price_node != null and is_instance_valid(_price_node):
+		# 还塞不下（破境丹一摞 + 瓶颈提示 + 三颗按钮，矮屏）：大数字换成一行
+		var at := _price_node.get_index()
+		_price_node.visible = false
+		_price_node.queue_free()
+		var a := PK.attr("lingshi", "价值", _price_line)
+		_d_box.add_child(a)
+		_d_box.move_child(a, at)
+		_price_node = null
+		left = PK.fit_hero(_d_box, _hero, room, 140.0, 280.0, 9.0)
+	if _head_node == null and left >= 47.0 and str(_fit_head[0]) != "" and _fit_anchor != null and is_instance_valid(_fit_anchor):
+		_head_node = PK.head(str(_fit_head[0]), str(_fit_head[1]))
+		_d_box.add_child(_head_node)
+		_d_box.move_child(_head_node, _fit_anchor.get_index() + 1)
+		PK.fit_hero(_d_box, _hero, room, 140.0, 280.0, 9.0)
+
+
+func _detail_body() -> void:
 	if str(_sel.get("src", "")) == "inh":
 		_inh_detail()
 		return
 	var it := _sel_item()
-	var w := DETAIL_W - 40.0
+	var w := _dw - 44.0
 	var has := not it.is_empty()
 	_detail.visible = has
-	for i in 4:
-		(get_node("Corner%d" % i) as CanvasItem).visible = has
 	if not has:
 		_sel = {}
 		return
 	var qc := MetaKit.item_col(it)
-	# 大图标：一团品阶色的光 + 图标
-	var top := Control.new()
-	top.custom_minimum_size = Vector2(w, 132.0)
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_d_box.add_child(top)
-	var glow := TextureRect.new()
-	glow.texture = MetaKit.grad_glow()
-	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	glow.size = Vector2(210, 210)
-	glow.position = Vector2((w - 210.0) * 0.5, -40.0)
-	glow.modulate = Color(qc, 0.5)
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(glow)
-	var ic := TextureRect.new()
-	ic.texture = MetaKit.icon(it)
-	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	ic.size = Vector2(120, 120)
-	ic.position = Vector2((w - 120.0) * 0.5, 6.0)
-	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(ic)
-	MetaKit.pop(ic, 1.25)
 	var n := _sel_count()
-	var nm := MetaKit.label(str(it.get("name", "")) + (("  ×%d" % n) if n > 1 else ""), 34, qc.lightened(0.2), true)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nm.clip_text = true
-	nm.custom_minimum_size = Vector2(w, 0)
-	_d_box.add_child(nm)
-	var tags := HBoxContainer.new()
-	tags.alignment = BoxContainer.ALIGNMENT_CENTER
-	tags.add_theme_constant_override("separation", 8)
-	var tw := Items.tier_word(it)
-	if tw != "" and tw != MetaKit.kind_name(it):      # 品阶「法宝」和种类「法宝」同名时只写一个
-		tags.add_child(MetaKit.tag(tw, qc))
-	tags.add_child(MetaKit.tag(MetaKit.kind_name(it), MetaKit.TEXT_DIM))
-	_d_box.add_child(tags)
-	_d_box.add_child(MetaKit.divider(w))
-	_d_box.add_child(MetaKit.para(Items.desc(it).replace("；", "\n"), 22, w, MetaKit.TEXT))      # 说明里用分号隔开的几项：一项一行
 	var src := str(_sel["src"])
 	var i := int(_sel["i"])
 	var kind := str(it.get("kind", ""))
 	var val := int(it.get("value", 0))
-	if val > 0:
-		var vt := "值 %s 灵石" % NumFmt.fmt(float(val))
-		if n > 1:
-			vt = "每个 %s，共 %s 灵石" % [NumFmt.fmt(float(val)), NumFmt.fmt(float(val * n))]
-		_d_box.add_child(MetaKit.para(vt, 21, w, MetaKit.GOLD))
+	var tags: Array = []
+	var tw := Items.tier_word(it)
+	if tw != "" and tw != MetaKit.kind_name(it):      # 品阶「法宝」和种类「法宝」同名时只写一个
+		tags.append(MetaKit.tag(tw, qc, 19))
+	tags.append(MetaKit.tag(MetaKit.kind_name(it), VK.INK, 19))
+	var where := {"gear": "佩戴中", "carry": "随身", "ring": "储物戒"}
+	if where.has(src):
+		tags.append(MetaKit.tag(str(where[src]), VK.BLUE, 19))
+	var en := {"gear": "ARTIFACT", "key": "ELIXIR", "frag": "FRAGMENT", "herb": "HERB", "mat": "MATERIAL", "tool": "TALISMAN"}
+	var mark := str(en.get(kind, "ITEM"))
+	_detail_head(MetaKit.icon(it), qc if int(it.get("tier", 0)) > 0 else VK.LIME, tw, mark, "%s // %s" % [src.to_upper(), mark],
+			str(it.get("name", "")) + (("  ×%d" % n) if n > 1 else ""), tags)
+	_fit_head = ["属性", "STATUS //"] if kind == "gear" else ["说明", "INFO //"]
+	if kind == "gear":
+		_d_box.add_child(PK.attr(str(FX_ICON.get(str(it.get("fx", "")), "sword")), "佩戴效果", Items.fx_line(str(it.get("fx", "")), int(it.get("amt", 0))), VK.BLUE))
+	else:
+		var l := VK.para_label(Items.desc(it).replace("；", "\n"), 21, w, VK.SOFT)      # 说明里用分号隔开的几项：一项一行
+		l.max_lines_visible = 3
+		_d_box.add_child(l)
+		_desc_lab = l
 	# 通往下一境的破境丹：修为到了瓶颈时多一行
 	var r := Profile.realm()
 	if kind == "key" and int(it.get("to", 0)) == r + 1 and Prog.profile_at_cap():
-		_d_box.add_child(MetaKit.para("修为已至瓶颈 · 主城底部点「渡劫突破」（另需 %s 灵石）" % NumFmt.fmt(float(Prog.break_cost(r + 1))), 21, w, MetaKit.JADE))
+		var hint := VK.para_label("修为已至瓶颈 · 主城底部点「渡劫突破」（另需 %s 灵石）" % NumFmt.fmt(float(Prog.break_cost(r + 1))), 21, w, VK.TEAL.darkened(0.25))
+		_d_box.add_child(hint)
 	# 佩戴 / 取下之后战力变多少
 	var pc: Variant = _power_change(it)
 	if pc != null:
 		var d := int(pc)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var cap := MetaKit.label("战力", 24, MetaKit.TEXT_DIM)
-		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(cap)
-		row.add_child(MetaKit.label(("+" if d > 0 else ("-" if d < 0 else "")) + MetaKit.fmt_int(absi(d)), 30,
-				MetaKit.JADE if d > 0 else (MetaKit.BAD if d < 0 else MetaKit.TEXT_DIM)))
-		_d_box.add_child(row)
-	MetaKit.fade_in(_d_box, 0.0, 0.16)
+		_d_box.add_child(PK.attr("power", "佩戴后战力" if src == "stash" else "取下后战力", ("+" if d > 0 else ("-" if d < 0 else "")) + MetaKit.fmt_int(absi(d)),
+				VK.TEAL.darkened(0.2) if d > 0 else (VK.RED if d < 0 else VK.SOFT)))
+	_spacer()
+	# 价值：得意黑大数字（一摞的写每件多少 + 右边「×N」）
+	if val > 0:
+		var pr := PK.Price.new()
+		pr.cap = "VALUE"
+		pr.value = float(val)
+		pr.note = ("×%d" % n) if n > 1 else ""
+		_d_box.add_child(pr)
+		_price_node = pr
+		_price_line = ("%s × %d" % [NumFmt.fmt(float(val)), n]) if n > 1 else NumFmt.fmt(float(val))
+	VKFx.fade_in(_d_box, 0.0, 0.16)
 	# 能做的事
 	match src:
 		"gear":
-			_act("取下", "gold", _do_move.bind("gear", i, "stash"))
+			_act("取下", "blue", _do_move.bind("gear", i, "stash"), w, true)
 			return
 		"carry":
-			_act("放回仓库", "gold", _do_move.bind("carry", i, "stash"))
+			_act("放回仓库", "blue", _do_move.bind("carry", i, "stash"), w, true)
 			return
 		"ring":
-			_act("取回仓库", "gold", _do_move.bind("ring", i, "stash"))
+			_act("取回仓库", "blue", _do_move.bind("ring", i, "stash"), w, true)
 			return
 	if kind == "gear":
-		_act("佩戴", "primary", _do_move.bind("stash", i, "gear"))
+		_act("佩戴", "pink", _do_move.bind("stash", i, "gear"), w, true)
 	elif ["key", "tool"].has(kind):
-		_act("随身带上", "primary", _do_move.bind("stash", i, "carry"))
-	_act("收进储物戒", "ghost", _do_move.bind("stash", i, "ring"))
+		_act("随身带上", "pink", _do_move.bind("stash", i, "carry"), w, true)
+	var half := floorf((w - 12.0) * 0.5)
+	_act("收进储物戒", "white", _do_move.bind("stash", i, "ring"), half)
 	if val > 0:
-		_act("卖出　%s" % NumFmt.fmt(float(val)), "ghost", _do_sell.bind(i, 1))
+		_act("卖出　%s" % NumFmt.fmt(float(val)), "white", _do_sell.bind(i, 1), half)
 		if n > 1:
-			_act("卖出这一摞　%s" % NumFmt.fmt(float(val * n)), "ghost", _do_sell.bind(i, -1))
+			_act("卖出这一摞　%s" % NumFmt.fmt(float(val * n)), "white", _do_sell.bind(i, -1), w)
 
 
-func _act(text: String, kind: String, fn: Callable) -> Button:
-	var b := MetaKit.button(text, DETAIL_W - 40.0, 58.0, kind, 24)
+func _act(text: String, kind: String, fn: Callable, w: float, primary := false) -> Button:
+	var b := VKButton.make(text, floorf(w), 68.0 if primary else 60.0, kind, 28 if primary else 22)
+	if primary:
+		b.set("arrow", true)
+		b.set("shine", kind == "pink")
+	PK.fit_button(b, 28 if primary else 22)
 	b.pressed.connect(fn)
 	_acts.add_child(b)
 	return b
 
 
 func _act_off(text: String) -> void:
-	var b := _act(text, "ghost", func() -> void: pass)
+	var b := _act(text, "white", func() -> void: pass, _dw - 44.0, true)
+	b.set("arrow", false)
 	b.disabled = true
-	b.modulate.a = 0.55
 
 
 # ====================================================================
@@ -710,135 +870,95 @@ func _inh_detail() -> void:
 	var id := str(_sel.get("id", ""))
 	var has := Defs.has(id) and Store.is_owned(id)
 	_detail.visible = has
-	for i in 4:
-		(get_node("Corner%d" % i) as CanvasItem).visible = has
 	if not has:
 		_sel = {}
 		return
-	var w := DETAIL_W - 40.0
+	var w := _dw - 44.0
 	var t := Defs.tier_of(id)
 	var tc := Defs.tier_col(t)
 	var bound := Store.is_bound(id)
 	var playable := Defs.playable(id)
-	# 大图标：一团品阶色的光 + 图标；本命的右上角一枚朱砂小印
-	var top := Control.new()
-	top.custom_minimum_size = Vector2(w, 116.0)
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_d_box.add_child(top)
-	var glow := TextureRect.new()
-	glow.texture = MetaKit.grad_glow()
-	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	glow.size = Vector2(200, 200)
-	glow.position = Vector2((w - 200.0) * 0.5, -42.0)
-	glow.modulate = Color(tc, 0.5)
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(glow)
-	var ic := TextureRect.new()
-	ic.texture = Defs.tex(id)
-	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	ic.size = Vector2(112, 112)
-	ic.position = Vector2((w - 112.0) * 0.5, 2.0)
-	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(ic)
-	MetaKit.pop(ic, 1.25)
-	if bound:
-		var tg := MetaKit.tag("本命", MetaKit.CINNABAR.lightened(0.15), 19)
-		tg.position = Vector2(w * 0.5 + 44.0, 4.0)
-		top.add_child(tg)
-	var nm := MetaKit.label(Defs.name_of(id), 34, tc.lerp(Color.WHITE, 0.25), true)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nm.clip_text = true
-	nm.custom_minimum_size = Vector2(w, 0)
-	_d_box.add_child(nm)
-	var tags := HBoxContainer.new()
-	tags.alignment = BoxContainer.ALIGNMENT_CENTER
-	tags.add_theme_constant_override("separation", 8)
-	tags.add_child(MetaKit.tag(Defs.tier_name(t), tc))
-	tags.add_child(MetaKit.tag(Defs.type_name(Defs.type_of(id)), MetaKit.TEXT_DIM))
 	var n := Store.cnt(id)
-	tags.add_child(MetaKit.tag("永久" if Store.perm(id) else "灵丹 ×%d" % n, MetaKit.GOLD if n > 0 or Store.perm(id) else MetaKit.TEXT_FAINT))
-	_d_box.add_child(tags)
-	_d_box.add_child(MetaKit.divider(w))
-	# 熟练：Lv + 一道进度条
+	var tags: Array = [MetaKit.tag(Defs.tier_name(t), tc, 19), MetaKit.tag(Defs.type_name(Defs.type_of(id)), VK.INK, 19),
+			MetaKit.tag("永久" if Store.perm(id) else "灵丹 ×%d" % n, VK.BLUE if n > 0 or Store.perm(id) else Color("c3cad8"), 19)]
+	if bound:
+		tags.append(MetaKit.tag("本命", VK.PINK, 19))
+	_detail_head(Defs.tex(id), tc, "", "INHERIT", "LEGACY // %s" % Defs.tier_name(t), Defs.name_of(id), tags, true)
+	# 熟练：Lv + 一道斜切进度条
 	var lv := Store.lv(id)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var ll := MetaKit.label("Lv %d" % lv, 24, MetaKit.GOLD.lightened(0.2))
-	ll.custom_minimum_size = Vector2(66, 0)
+	var ll := VK.label("Lv %d" % lv, 28, VK.BLUE, true)
+	ll.custom_minimum_size = Vector2(70, 0)
 	row.add_child(ll)
-	var bar := Control.new()
-	bar.custom_minimum_size = Vector2(0, 30)
+	var bar := VKBar.new()
+	bar.col = VK.BLUE
+	bar.track = Color("e4e8f0")
+	bar.edge_w = 2.5
+	bar.sheen = false
+	bar.custom_minimum_size = Vector2(0, 20)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var k := Store.lv_frac(id)
-	bar.draw.connect(func() -> void:
-		var r := Rect2(Vector2(0.0, bar.size.y * 0.5 - 5.0), Vector2(bar.size.x, 10.0))
-		bar.draw_style_box(MetaKit.box(Color(0.07, 0.065, 0.08, 0.85), Color(MetaKit.GOLD, 0.45), 1.0, 5.0), r)
-		var bw := (r.size.x - 4.0) * k
-		if bw > 2.0:
-			bar.draw_style_box(MetaKit.box(tc.lerp(MetaKit.JADE, 0.35), Color(0, 0, 0, 0), 0.0, 3.0), Rect2(r.position + Vector2(2.0, 2.0), Vector2(bw, r.size.y - 4.0))))
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(bar)
+	bar.call("snap", Store.lv_frac(id))
 	_d_box.add_child(row)
+	_fit_anchor = row
+	if playable:
+		_fit_head = ["招式", "SKILLS //"]
 	# 四招：E Z Q R（未开放的传承不列，下面按钮写「传承未启」）
 	if playable:
 		for i in 4:
 			_d_box.add_child(_skill_row(id, i, w))
-	MetaKit.fade_in(_d_box, 0.0, 0.16)
+	_spacer()
+	VKFx.fade_in(_d_box, 0.0, 0.16)
 	# 能做的事
 	if Profile.in_raid():
-		_d_box.add_child(MetaKit.para(Store.LOCK_EQUIP, 20, w, MetaKit.BAD))
+		_d_box.add_child(VK.para_label(Store.LOCK_EQUIP, 21, w, VK.RED))
 		_act_off("养成" if bound else "吃下")
 		return
 	if bound:
-		_act("养成", "primary", _open_grow.bind(id))
+		_act("养成", "pink", _open_grow.bind(id), w, true)
 		return
 	if not playable:
 		_act_off("传承未启")
 		return
 	if not Store.can_use(id):
-		_d_box.add_child(MetaKit.para(Defs.NO_COPY_HINT, 20, w, MetaKit.BAD))
+		_d_box.add_child(VK.para_label(Defs.NO_COPY_HINT, 21, w, VK.RED))
 		_act_off("吃下")
 		return
-	_act("吃下", "primary", _do_bind.bind(id))
+	_act("吃下", "pink", _do_bind.bind(id), w, true)
 
 
-## 一招一行：键字小方块 + 招名（觉醒了用觉醒名）+ 右边「觉」或「Lv N」（没解锁的整行灰着）
+## 一招一行：键字斜块（开了 = 墨底白字 / 没开 = 灰）+ 招名（觉醒了用觉醒名）+ 右边「觉」黄绿签或「Lv N」（没解锁的整行灰着）
 func _skill_row(id: String, i: int, w: float) -> Control:
 	var sr: Dictionary = Defs.skill_row(id, i)
 	var open := Store.skill_unlocked(id, i)
 	var awake := Store.skill_awakened(id, i)
-	var tc := Defs.tier_col(Defs.tier_of(id))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.custom_minimum_size = Vector2(w, 34)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var key := PanelContainer.new()
-	var ks := MetaKit.box(Color(tc, 0.16) if open else Color(0.1, 0.095, 0.11, 0.6), Color(tc, 0.75) if open else Color(MetaKit.TEXT, 0.15), 1.5, 6.0).duplicate() as StyleBoxFlat
-	ks.content_margin_left = 0.0
-	ks.content_margin_right = 0.0
-	key.add_theme_stylebox_override("panel", ks)
-	key.custom_minimum_size = Vector2(32, 32)
-	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var kl := MetaKit.label(str(sr["key"]), 20, tc.lerp(Color.WHITE, 0.35) if open else MetaKit.TEXT_FAINT)
-	kl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	kl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	key.add_child(kl)
-	row.add_child(key)
 	var nm := str(sr["awake_name"]) if awake and str(sr["awake_name"]) != "" else str(sr["name"])
-	var nl := MetaKit.label(nm, 22, (MetaKit.GOLD.lightened(0.25) if awake else MetaKit.TEXT) if open else MetaKit.TEXT_FAINT)
-	nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nl.clip_text = true
-	nl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(nl)
-	if not open:
-		var ul := MetaKit.label("Lv %d" % int(sr["unlock"]), 19, MetaKit.TEXT_FAINT)
-		ul.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(ul)
-	elif awake:
-		row.add_child(MetaKit.tag("觉", MetaKit.GOLD, 17))
-	return row
+	var key := str(sr["key"])
+	var unlock := int(sr["unlock"])
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(w, 40)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func() -> void:
+		var h := c.size.y
+		var kr := Rect2(Vector2(0.0, 4.0), Vector2(44.0, h - 8.0))
+		VK.fill(c, VK.para(kr), VK.INK if open else Color("d3d9e5"))
+		VK.text(c, VK.title(), key, kr.get_center().x, kr.get_center().y, 21, VK.WHITE if open else VK.MUTE, 1)
+		var col: Color = VK.INK if open else VK.MUTE
+		if awake:
+			col = VK.BLUE
+		var tf := VK.body()
+		var right := 0.0
+		if not open:
+			right = VK.text(c, VK.title(), "Lv %d" % unlock, c.size.x - 2.0, h * 0.5, 20, VK.MUTE, 2) + 10.0
+		elif awake:
+			right = VK.tag(c, Vector2(c.size.x - 40.0, h * 0.5 - 13.0), "觉", VK.LIME, VK.INK, 17, 26.0).x + 10.0
+		var fs := VK.fit_fs(tf, nm, 22, c.size.x - 58.0 - right, 16)
+		VK.text(c, tf, nm, 56.0, h * 0.5, fs, col)
+		c.draw_line(Vector2(56.0, h - 1.0), Vector2(c.size.x, h - 1.0), VK.LINE, 1.0))
+	return c
 
 
 ## 选中一枚传承（格子 / 印槽点的都走这里）
@@ -860,7 +980,7 @@ func _on_seal() -> void:
 			if _us.x > 0.0:
 				layout(_us)
 		select_inh(_seal.id)
-		MetaKit.pop(_seal, 1.1)
+		VKFx.pop(_seal, 1.1)
 		return
 	if inh_grid_ids().is_empty():
 		shell.call("toast", "还没有传承灵丹")
@@ -873,7 +993,7 @@ func _on_seal() -> void:
 	_rebuild_detail()
 	if _us.x > 0.0:
 		layout(_us)
-	MetaKit.pop(_seal, 1.15)
+	VKFx.pop(_seal, 1.15)
 
 
 ## 吃下：花一份灵丹绑成本命（InheritStore.bind）；要替换别的本命时先问（文案同图鉴）
@@ -894,12 +1014,14 @@ func _do_bind(id: String, force := false) -> void:
 	_sel = {"src": "inh", "id": id}
 	refresh()
 	_doll.flourish(WEAR_POSE.get(Profile.hero(), []))
+	VKFx.rings(self, _doll_c, Color(1, 1, 1, 0.9), 40.0, minf(_doll.size.x, 340.0), 3, 0.16, 0.9, 5.0)
 	shell.call("sfx", "awaken", -8.0, 1.15)
 	var to := _seal
 	shell.call("fly", Defs.tex(id), p0, _center(to), func() -> void:
 		if is_instance_valid(to):
-			MetaKit.pop(to, 1.2)
-			to.flash())
+			VKFx.pop(to, 1.2)
+			to.flash()
+			PK.burst_at(self, PK.to_local(self, _center(to)), VK.LIME))
 	shell.call("ok", "本命传承：%s" % Defs.name_of(id))
 
 
@@ -925,7 +1047,7 @@ func _open_grow(id: String) -> void:
 		shell.visible = true
 		shell.set_process_unhandled_input(true)
 		shell.modulate.a = 0.0
-		MetaKit.tween(shell).tween_property(shell, "modulate:a", 1.0, 0.18)
+		VKFx.tween(shell).tween_property(shell, "modulate:a", 1.0, 0.18)
 		if is_inside_tree():
 			refresh())
 
@@ -966,6 +1088,9 @@ func set_filter(f: String) -> void:
 	_scroll.scroll_vertical = 0
 	if _us.x > 0.0:
 		layout(_us)
+	var b := _filter_btns.get(f) as Control
+	if b != null:
+		VKFx.pop(b, 1.1)
 
 
 ## 选中一件。src：stash / ring / gear / carry（第三个参数留着兼容老调用，不用）
@@ -1017,7 +1142,7 @@ func _on_slot(slot: String, idx: int) -> void:
 	_rebuild_detail()
 	if _us.x > 0.0:
 		layout(_us)
-	MetaKit.pop(_slots["%s:%d" % [slot, idx]] as Control, 1.15)
+	VKFx.pop(_slots["%s:%d" % [slot, idx]] as Control, 1.15)
 
 
 func _center(c: Control) -> Vector2:
@@ -1080,6 +1205,7 @@ func _do_move(src: String, i: int, dst: String) -> void:
 		"gear":
 			to = _slots.get("gear:%d" % (Profile.gear().size() - 1))
 			_doll.flourish(WEAR_POSE.get(Profile.hero(), []))
+			VKFx.rings(self, _doll_c, Color(1, 1, 1, 0.9), 40.0, minf(_doll.size.x, 340.0), 3, 0.16, 0.9, 5.0)
 		"carry":
 			to = _slots.get("carry:%d" % (Profile.carry().size() - 1))
 		"ring":
@@ -1092,7 +1218,8 @@ func _do_move(src: String, i: int, dst: String) -> void:
 	if to != null and from != null:
 		shell.call("fly", MetaKit.icon(it), p0, _center(to), func() -> void:
 			if is_instance_valid(to):
-				MetaKit.pop(to, 1.12))
+				VKFx.pop(to, 1.12)
+				PK.burst_at(self, PK.to_local(self, _center(to)), VK.YELLOW, 0.8))
 
 
 ## 卖出仓库第 i 件那一叠里的 cnt 件（-1 = 整叠）：古宝以上 / 破境丹先问一句
@@ -1107,6 +1234,8 @@ func _do_sell(i: int, cnt: int) -> void:
 	var n := _sel_count() if cnt < 0 else 1
 	var gain := int(it.get("value", 0)) * n
 	var go := func() -> void:
+		var from := _tile_at(i)
+		var p0 := _center(from) if from != null else _center(_detail)
 		var got := 0
 		var left := n
 		var st := Profile.stash()
@@ -1121,6 +1250,7 @@ func _do_sell(i: int, cnt: int) -> void:
 			j -= 1
 		_reselect(key)
 		refresh()
+		_fly_coin(p0)
 		shell.call("sfx", "pickup", -8.0, 1.3)
 		shell.call("ok", "+%s 灵石" % NumFmt.fmt(float(got)))
 	if int(it.get("tier", 0)) >= 3 or str(it.get("kind", "")) == "key":
@@ -1129,12 +1259,26 @@ func _do_sell(i: int, cnt: int) -> void:
 		go.call()
 
 
+## 卖掉：灵石图标从格子飞向右上的灵石牌（壳的灵石数字自己滚），到了冒放射线
+func _fly_coin(p0: Vector2) -> void:
+	var m: Control = shell.get("_money") as Control if shell != null else null
+	if m == null or not is_instance_valid(m):
+		return
+	var to := m.get_global_transform() * Vector2(30.0, m.size.y * 0.5)
+	shell.call("fly", UiStyle.icon("lingshi"), p0, to, func() -> void:
+		var host: Control = shell.get("_fx") as Control if is_instance_valid(shell) else null
+		if host != null and is_instance_valid(host):
+			PK.burst_at(host, PK.to_local(host, to), VK.YELLOW))
+
+
 ## 底下那一颗：仓库 = 领散修行囊；储物戒 = 扩格
 func _do_foot() -> void:
 	var e := Profile.take_kit() if _list == "stash" else Profile.upgrade_ring()
 	if e == "":
 		shell.call("sfx", "pickup", -8.0, 0.9)
-		MetaKit.pop(_tab_stash if _list == "ring" else _tab_bag, 1.1)
+		var tb: Control = _tab_stash if _list == "ring" else _tab_bag
+		VKFx.pop(tb, 1.1)
+		PK.burst_at(self, PK.to_local(self, _center(tb)), VK.LIME, 0.8)
 		shell.call("ok", "领了一份散修行囊" if _list == "stash" else "储物戒扩到 %d 格" % Profile.ring_cap())
 	else:
 		shell.call("warn", e)
@@ -1198,7 +1342,7 @@ func press_foot() -> bool:
 # 传承的格子 / 本命印槽（自己画）
 # ====================================================================
 
-## 两种传承按钮共用：去掉默认底框、按下缩一点（照 MetaKit.Tile）
+## 两种传承按钮共用：去掉默认底框、按下缩一点（照 vk_meta.Tile）
 class InhBtn:
 	extends Button
 
@@ -1214,9 +1358,12 @@ class InhBtn:
 		button_up.connect(func() -> void:
 			pivot_offset = size * 0.5
 			create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).tween_property(self, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
 
 
-## 仓库格子里的一枚传承：样子照物品格（深色石片 + 品阶色），右上「×N」，本命的左上一枚朱砂「本命」
+## 仓库格子里的一枚传承：样子照物品卡（白卡切角 + 顶上一抹品阶淡色 + 底边品阶色条），右上「×N」墨签，左上粉色「本命」签；
+## 选中 = 粗墨边 + 粉色错位硬影 + 右下黄绿三角
 class InhTile:
 	extends InhBtn
 	var id := ""
@@ -1243,48 +1390,49 @@ class InhTile:
 		var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
 		var t := Defs.tier_of(id)
 		var tc := Defs.tier_col(t)
-		var f := MetaKit.font()
-		draw_style_box(MetaKit.box(Color(0.14, 0.135, 0.15, 0.95), Color(0, 0, 0, 0), 0.0, 12.0), r)
-		draw_texture_rect(MetaKit.grad_up(), r.grow(-2.0), false, Color(tc, 0.26 + 0.06 * float(t)))
+		var cut := minf(size.x, size.y) * 0.14
+		var shape := VK.cut(r, 0.0, cut, 0.0, 0.0)
+		VK.fill(self, VK.shift(shape, Vector2(7, 8) if selected else Vector2(5, 6)), Color(VK.PINK, 0.9) if selected else Color(VK.INK, 0.13))
+		VK.fill_vgrad(self, shape, tc.lerp(Color.WHITE, 0.55), Color.WHITE)
+		var bar_h := maxf(5.0, size.y * 0.045)
+		draw_rect(Rect2(0.0, size.y - bar_h, size.x, bar_h), tc)
 		var name_h := 30.0
-		var room := size.y - name_h - 14.0
+		var room := size.y - name_h - 14.0 - bar_h
 		var ic_s := clampf(minf(size.x - 26.0, room), 24.0, 112.0)
 		if tex != null:
 			draw_texture_rect(tex, Rect2((size.x - ic_s) * 0.5, 8.0 + (room - ic_s) * 0.5, ic_s, ic_s), false)
-		var fs := 21
+		var f := VK.body()
+		var fs := 21 if size.x < 150.0 else 23
 		var nm := Defs.name_of(id)
-		var ts := f.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		while ts.x > size.x - 10.0 and nm.length() > 2:
+		var full := nm
+		while VK.text_w(f, nm + ("…" if nm != full else ""), fs) > size.x - 10.0 and nm.length() > 2:
 			nm = nm.left(nm.length() - 1)
-			ts = f.get_string_size(nm + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		if nm != Defs.name_of(id):
+		if nm != full:
 			nm += "…"
-		var ny := size.y - name_h - 3.0
-		draw_string(f, Vector2((size.x - ts.x) * 0.5, ny + name_h * 0.5 + f.get_ascent(fs) - f.get_height(fs) * 0.5), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
-				tc.lerp(Color.WHITE, 0.25))
+		VK.text(self, f, nm, size.x * 0.5, size.y - bar_h - name_h * 0.5 - 4.0, fs, VK.INK, 1)
+		var tf := VK.title()
 		# 右上：份数（本命 0 份时不写）
 		if n > 0:
 			var cn := "×%d" % n
-			var cts := f.get_string_size(cn, HORIZONTAL_ALIGNMENT_LEFT, -1, 18)
-			var cp := Vector2(size.x - cts.x - 8.0, 6.0 + f.get_ascent(18))
-			draw_string_outline(f, cp, cn, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 4, Color(0.05, 0.045, 0.05, 0.85))
-			draw_string(f, cp, cn, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, MetaKit.TEXT)
-		# 左上：本命小印
+			var tw := VK.text_w(tf, cn, 16) + 16.0
+			var tr := Rect2(Vector2(size.x - cut - tw + 6.0, 5.0), Vector2(tw, 22.0))
+			VK.fill(self, VK.para(tr), VK.INK)
+			VK.text(self, tf, cn, tr.get_center().x, tr.get_center().y, 16, VK.WHITE, 1)
+		# 左上：本命小签
 		if bound:
-			var bt := "本命"
-			var bs := f.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
-			var br := Rect2(5.0, 5.0, bs.x + 10.0, 22.0)
-			draw_style_box(MetaKit.box(Color(MetaKit.CINNABAR, 0.92), Color(0, 0, 0, 0), 0.0, 4.0), br)
-			draw_string(f, Vector2(br.position.x + 5.0, br.position.y + br.size.y * 0.5 + f.get_ascent(16) - f.get_height(16) * 0.5), bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16,
-					Color(1.0, 0.96, 0.9))
+			VK.tag(self, Vector2(5.0, 5.0), "本命", VK.PINK, VK.WHITE, 15, 22.0)
 		if selected:
-			draw_style_box(MetaKit.box(Color(0, 0, 0, 0), Color(1.0, 0.9, 0.62), 3.0, 12.0), r)
-			draw_style_box(MetaKit.box(Color(0, 0, 0, 0), Color(1.0, 0.9, 0.62, 0.28), 2.0, 15.0), r.grow(4.0))
+			VK.outline(self, shape, VK.INK, 3.5)
+			var t2 := maxf(16.0, size.x * 0.16)
+			var br := Vector2(size.x, size.y)
+			VK.fill(self, PackedVector2Array([br, br - Vector2(t2, 0.0), br - Vector2(0.0, t2)]), VK.LIME)
+			draw_line(br - Vector2(t2, 0.0), br - Vector2(0.0, t2), VK.INK, 2.0, true)
 		else:
-			draw_style_box(MetaKit.box(Color(0, 0, 0, 0), Color(tc, 1.0 if hot else 0.55 + 0.08 * float(t)), 2.0 if t >= 3 else 1.5, 12.0), r)
+			VK.outline(self, shape, VK.INK if hot else Color(tc, 0.6), 2.5 if hot else 2.0)
 
 
-## 本命传承印槽：圆的，金边按品阶染色，正中图标，底下一枚「Lv N」小牌，右上「本命」；空着 = 淡淡的「传承」
+## 本命传承印槽：圆的白章（粗墨圈 + 蓝色硬影），里面一圈品阶色、正中图标，外面一圈慢转的虚线刻度；底下一枚墨底「Lv N」，右上粉色「本命」；
+## 空着 = 半透白圆 + 虚线圈 + 淡淡的「传承」
 class InhSeal:
 	extends InhBtn
 	var id := ""
@@ -1296,6 +1444,7 @@ class InhSeal:
 	func set_id(v: String) -> void:
 		id = v
 		tex = Defs.tex(id) if id != "" else null
+		set_process(id != "")
 		queue_redraw()
 
 	func set_selected(v: bool) -> void:
@@ -1305,66 +1454,54 @@ class InhSeal:
 
 	func flash() -> void:
 		_fl = 1.0
+		set_process(true)
 
 	func _process(dt: float) -> void:
 		_t += dt
 		_fl = maxf(_fl - dt * 1.6, 0.0)
-		if id != "" or _fl > 0.0:
-			queue_redraw()
+		queue_redraw()
+		if id == "" and _fl <= 0.0:
+			set_process(false)
 
 	func _draw() -> void:
 		var c := size * 0.5
-		var rr := minf(size.x, size.y) * 0.5 - 3.0
+		var rr := minf(size.x, size.y) * 0.5 - 5.0
 		var mode := get_draw_mode()
 		var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_HOVER_PRESSED
-		var f := MetaKit.font()
+		var tf := VK.title()
 		if id == "":
-			draw_circle(c, rr, Color(0.1, 0.095, 0.11, 0.42), true, -1.0, true)
-			# 虚线圈
+			draw_circle(c, rr, Color(1, 1, 1, 0.5 if hot else 0.32), true, -1.0, true)
 			var seg := 24
 			for i in seg:
 				if i % 2 == 0:
 					var a0 := TAU * float(i) / float(seg)
-					draw_arc(c, rr, a0, a0 + TAU / float(seg), 4, Color(MetaKit.GOLD, 0.45 if hot or selected else 0.28), 1.5, true)
-			var bf := MetaKit.brush()
-			var es := "传承"
-			var fs0 := 24
-			var ts0 := bf.get_string_size(es, HORIZONTAL_ALIGNMENT_LEFT, -1, fs0)
-			draw_string(bf, Vector2(c.x - ts0.x * 0.5, c.y + bf.get_ascent(fs0) - bf.get_height(fs0) * 0.5), es, HORIZONTAL_ALIGNMENT_LEFT, -1, fs0,
-					Color(0.95, 0.92, 0.85, 0.34 if hot else 0.22))
+					draw_arc(c, rr, a0, a0 + TAU / float(seg), 4, Color(VK.INK, 0.5 if hot or selected else 0.3), 2.0, true)
+			VK.text(self, tf, "传承", c.x, c.y, 24, Color(VK.INK, 0.4 if hot else 0.28), 1)
 			return
 		var tc := Defs.tier_col(Defs.tier_of(id))
-		var rim := MetaKit.GOLD.lerp(tc, 0.45)
-		# 底：一圈品阶色的晕 + 深色圆盘 + 品阶色淡淡一层
-		draw_circle(c, rr + 6.0, Color(tc, 0.1 + (0.08 if hot else 0.0)), true, -1.0, true)
-		draw_circle(c, rr, Color(0.07, 0.065, 0.08, 0.92), true, -1.0, true)
-		draw_circle(c, rr - 3.0, Color(tc, 0.16), true, -1.0, true)
+		# 外圈慢转的虚线刻度
+		var n := 20
+		for i in n:
+			var a1 := _t * 0.4 + TAU * float(i) / float(n)
+			draw_arc(c, rr + 6.0, a1, a1 + TAU / float(n) * 0.5, 4, Color(1, 1, 1, 0.8), 2.0, true)
+		# 硬影 + 白章 + 品阶色内圈
+		draw_circle(c + Vector2(4, 5), rr, VK.BLUE_D if not selected else VK.PINK, true, -1.0, true)
+		draw_circle(c, rr, Color.WHITE, true, -1.0, true)
+		draw_circle(c, rr - 6.0, tc.lerp(Color.WHITE, 0.6), true, -1.0, true)
 		if tex != null:
-			var s := rr * 1.42
+			var s := rr * 1.4
 			draw_texture_rect(tex, Rect2(c - Vector2(s, s) * 0.5 - Vector2(0.0, 3.0), Vector2(s, s)), false)
-		# 金边（双线）+ 四颗慢慢转的小菱
-		draw_arc(c, rr, 0.0, TAU, 64, rim, 3.0, true)
-		draw_arc(c, rr - 6.0, 0.0, TAU, 64, Color(rim, 0.35), 1.0, true)
-		for i in 4:
-			var a := _t * 0.35 + TAU * float(i) / 4.0
-			var p := c + Vector2(cos(a), sin(a)) * rr
-			var d := 4.5
-			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), rim.lightened(0.3))
+		draw_arc(c, rr, 0.0, TAU, 64, VK.INK, 3.0, true)
+		draw_arc(c, rr - 6.0, -_t * 0.7, -_t * 0.7 + PI * 0.8, 24, tc, 4.0, true)
 		if selected:
-			draw_arc(c, rr + 5.0, 0.0, TAU, 64, Color(1.0, 0.9, 0.62), 2.5, true)
+			draw_arc(c, rr + 2.0, 0.0, TAU, 64, VK.PINK, 3.0, true)
 		if _fl > 0.0:
-			draw_arc(c, rr + 4.0 + (1.0 - _fl) * 26.0, 0.0, TAU, 64, Color(tc.lerp(Color.WHITE, 0.4), _fl), 3.0 * _fl + 1.0, true)
-		# 底下：Lv N
+			draw_arc(c, rr + 4.0 + (1.0 - _fl) * 30.0, 0.0, TAU, 64, Color(VK.LIME, _fl), 5.0 * _fl + 1.0, true)
+		# 底下：Lv N（墨底斜签）
 		var lt := "Lv %d" % Store.lv(id)
-		var ls := f.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
-		var lr := Rect2(c.x - ls.x * 0.5 - 8.0, size.y - 16.0, ls.x + 16.0, 22.0)
-		draw_style_box(MetaKit.box(Color(0.06, 0.055, 0.065, 0.95), Color(rim, 0.9), 1.5, 11.0), lr)
-		draw_string(f, Vector2(lr.position.x + 8.0, lr.position.y + lr.size.y * 0.5 + f.get_ascent(17) - f.get_height(17) * 0.5), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17,
-				MetaKit.GOLD.lightened(0.3))
+		var lw := VK.text_w(tf, lt, 17) + 20.0
+		var lr := Rect2(Vector2(c.x - lw * 0.5, size.y - 18.0), Vector2(lw, 24.0))
+		VK.fill(self, VK.para(lr), VK.INK)
+		VK.text(self, tf, lt, lr.get_center().x, lr.get_center().y, 17, VK.LIME, 1)
 		# 右上：本命
-		var bt := "本命"
-		var bs := f.get_string_size(bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
-		var br := Rect2(size.x - bs.x - 4.0, -6.0, bs.x + 10.0, 22.0)
-		draw_style_box(MetaKit.box(Color(MetaKit.CINNABAR, 0.95), Color(0, 0, 0, 0), 0.0, 4.0), br)
-		draw_string(f, Vector2(br.position.x + 5.0, br.position.y + br.size.y * 0.5 + f.get_ascent(16) - f.get_height(16) * 0.5), bt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16,
-				Color(1.0, 0.96, 0.9))
+		VK.tag(self, Vector2(size.x - 44.0, -6.0), "本命", VK.PINK, VK.WHITE, 15, 22.0)

@@ -332,7 +332,17 @@ const CAM_S2_CHARGE := {"dist_m": 5.0, "side": -0.5, "height": -0.25, "fov": -6.
 const CAM_S2_RUSH := {"dist_m": 4.4, "side": -0.3, "height": -0.3, "fov": 14.0, "lag": 0.12, "rate": 30.0}
 const CAM_S3 := {"dist": 0.8, "side": 0.1, "height": -0.1, "rate": 12.0}
 const CAM_S5 := {"dist": 2.0, "side": -0.8, "fov": 6.0, "rate": 14.0}      # rate 要除以 Engine.time_scale
-const CAM_CHARGE := {"side": 0.35, "dist": 0.7, "fov": -6.0, "lag": 0.08, "rate": 6.0}
+const CAM_CHARGE := {"side": 0.35, "dist": 0.7, "fov": -6.0, "lag": 0.08, "rate": 6.0}      # （12-08 前的老蓄力机位：往前推近；现在用下面 CAM_CHG_*）
+## 12-08 用户：「蓄力的时候，镜头缓慢移动到斜侧面越肩视角，并且镜头拉远，而不是拉近，能看到长矛飞出去的表现，结束后镜头恢复，迅速拉近，这样才有更强的冲击感」。
+## 蓄力：按蓄了多久（CAM_CHG_RAMP 秒缓入缓出推满）绕到右后方斜侧（只转视角 yaw，瞄准照旧按原视线算）、往右让、抬高、拉远、视野略放宽；
+## 出膛：先在远处定住 CAM_CHG_HOLD 秒看矛飞出去，再 CAM_CHG_SNAP 秒内猛地推回来并推过头一点（dist CAM_CHG_SNAP_DIST），之后平常速度回正。
+const CAM_CHG_FAR := {"yaw": 0.42, "side": 1.3, "height": 0.45, "dist": 1.6, "fov": 4.0, "pitch": -0.04}
+const CAM_CHG_RAMP := 1.1
+const CAM_CHG_RATE := 6.0          # 跟着推进度走的平滑（推进度本身缓入缓出，所以整体是慢慢挪过去）
+const CAM_CHG_HOLD := 0.3          # 出膛后定住多久（矛 140 米 / 秒，飞出去 40 来米）
+const CAM_CHG_SNAP := 0.22         # 推回来多久
+const CAM_CHG_SNAP_DIST := 0.8     # 推回来时推过头到多近（× 推满的程度）
+const CAM_CHG_SNAP_RATE := 16.0
 const CAM_FETCH := {"lag": 0.3, "rate": 30.0}
 const CAM_FINAL := {"dist": 1.8, "height": 3.0, "pitch": -0.55, "side": -0.6, "rate": 6.0}
 const CAM_BACK := {"rate": 12.0}                   # 每段结束补 CAM_BACK_FRAMES 帧回位
@@ -349,6 +359,8 @@ const BTN_JUMP := "跳"                              # 「飞」键改成跳（b
 const HINT_EATS := 3                               # 头三次吃这枚传承时屏幕中下出两个字的提示
 const AIM_YAW_DEG := 25.0                          # 蓄力时左摇杆 = 瞄准偏移：横向 ±25°
 const AIM_UP_DEG := 10.0                           # 纵向 +10° / −35°
+const AIM_DRAG_YAW_DEG := 40.0                     # 2026-12-07 触屏攻键摇杆（按住「攻」拖）：横向 ±40°、上抬 +22°（往下同左摇杆，拖到底 = 立桩）
+const AIM_DRAG_UP_DEG := 22.0
 const AIM_DOWN_DEG := 35.0
 const AIM_GROUND_NEAR := 6.0                       # 下拉到底 = 射脚前 6~12 米的地面
 const AIM_GROUND_FAR := 12.0
@@ -467,8 +479,8 @@ const WHIFF_PEN := 0.35            # _hit_one 回 -1：air._whiff = true、_whif
 
 const CHG_HIT := 1.5               # lz48_chg 的 hit（松手 = kit 把 air._t 拨到这）
 const CHG_END := 1.9
-const CHG_TIERS := [0.35, 0.80, 1.30]      # 三档（真实秒，从进入蓄力算）；三档蓄满不自动放，撑着等松手（12-07 用户）
-const CHG_ARMOR_AT := 0.80         # 霸体从二档才开始
+const CHG_TIERS := [0.25, 0.55, 0.90]      # 三档（真实秒，从进入蓄力算）；三档蓄满不自动放，撑着等松手（12-07 用户）；12-07 晚用户嫌长：0.35 / 0.80 / 1.30 → 0.25 / 0.55 / 0.90
+const CHG_ARMOR_AT := 0.55         # 霸体从二档才开始
 const CHG_LEN := [3.0, 3.75, 4.5]  # 横在身前的矛多长
 const CHG_TILT_DEG := 20.0         # 矛尖朝右上
 const CHG_SETTLE := 0.05           # 松手到出膛的定势：打怪

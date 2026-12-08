@@ -112,23 +112,27 @@ const RATE_UP := 0.35
 ## 哪里来（点顶栏数量牌 / 材料不够时的提示）
 const MAT_SRC := {"shougu": "大世界普通怪 / 精英 / 搜点掉落", "lingjing": "精英 / Boss / 宝箱 / AI 修士掉落",
 		"guhun": "巢穴 Boss 必掉 · 游荡 Boss / AI 修士偶尔掉"}
-const SHARD_SRC := "大世界打怪掉落（精英 / Boss 掉得多）· 高阶碎片稀有，越往后的地区越常见"
+const SHARD_SRC := "大世界打怪常掉（普通怪十几只就见一堆、精英必掉、首领一掉几十片）· 高阶碎片稀有，越往后的地区越常见"
 
 # ---------- 炼化 ----------
 ## 2026-11-30 §十八（用户：「合成碎片怎么都变成一种了，还是要分品质的，这样才有意思……不同品质碎片掉落概率也不同」）：
 ## 碎片回到五阶（凡 / 灵 / 玄 / 天 / 神 碎片各自记账、各自的掉率，见下面 SHARD_TIER）。合成一份指定的传承花**它那一阶**的碎片；
 ## 分解一份得本阶碎片 ≈ 合成价一成（「分解 → 合成」刷不出指定传承）；五合一的份数随品阶变多（FUSE_COST[t] 份 t 阶 → 随机一份 t+1 阶）。
-## 数见 _tasks/inherit/econ_model.py（§十四 的稀缺度目标不变：随机神阶 ≥ 20 小时、指定神阶终局约 58 小时 / 草原 250 小时以上）
+## 数见 _tasks/inherit/econ_model.py（§十四 的稀缺度目标不变：随机神阶 ≥ 20 小时、指定神阶终局约 56 小时 / 草原 250 小时以上）
+## 2026-12-08 §二十五（用户：「掉落率提高，但是需要合成的碎片增加，这样玩家才有驱动，觉得东西好拿，有欲望继续大世界杀怪」）：
+## 碎片掉得约 10 倍多（DROPS 的 shard），合成 / 分解价同样 ×SHARD_K —— 攒一份指定传承的时间基本不变；老存档的碎片余额一次 ×SHARD_K（inherit_store v5）
+const SHARD_K := 10                              # §二十五 碎片的量级倍数（掉落 / 合成价 / 分解价 / 老档余额都按它放大）
 const SHARD_NAME := "传承碎片"                    # 总称（不分阶的地方）；各阶 = shard_name(t)「玄阶碎片」
-const SYNTH_COST := [20, 25, 30, 40, 50, 80]     # 花本阶碎片合成一份指定的传承（凡 20 / 灵 25 / 玄 30 / 天 40 / 神 50 / 帝 80 个）
-const DUP_SHARDS := [2, 2, 3, 4, 5, 8]           # 分解一份（从份数 cnt 里取）得本阶碎片（约合成价一成；帝阶碎片只有分解帝阶这一个来源）
+const SYNTH_COST := [200, 250, 300, 400, 500, 800]     # 花本阶碎片合成一份指定的传承（凡 200 / 灵 250 / 玄 300 / 天 400 / 神 500 / 帝 800 个；§十八 的 ×SHARD_K）
+const DUP_SHARDS := [20, 20, 30, 40, 50, 80]           # 分解一份（从份数 cnt 里取）得本阶碎片（约合成价一成；帝阶碎片只有分解帝阶这一个来源）
 const FUSE_COST := [5, 6, 8, 20, 3]              # 凡 → 灵 5 份、灵 → 玄 6、玄 → 天 8、天 → 神 20、神 → 帝 3（帝阶不能再融合）
 const FUSE_N := 5                                # 老名字：最少的那档（凡阶）；按品阶用 fuse_n(t)
 ## 老存档折算（只折一次，inherit_store._normalize）：
-## v3 的统一碎片（"shard": n，§十四）按价值全折成凡阶碎片（统一价凡阶 30 → 本阶价 20），不凭空变出高阶碎片；
+## v3 的统一碎片（"shard": n，§十四）按价值全折成凡阶碎片（统一价凡阶 30 → 本阶价 200），不凭空变出高阶碎片；
 ## v2 的分阶碎片（"shards": [凡, 灵, 玄, 天, 神]，老价 20 / 30 / 50 / 80 / 100）留着、按本阶价值折（× 新价 / 老价），向下取整
-const SHARD_UNI_TO_FAN := 20.0 / 30.0
-const SHARD_V2_RATE := [1.0, 25.0 / 30.0, 30.0 / 50.0, 40.0 / 80.0, 50.0 / 100.0, 1.0]
+## （§二十五 起新价是 ×SHARD_K 的那套，所以这两个折算率也含 ×SHARD_K：老档够合成一份的，折完还是刚好一份）
+const SHARD_UNI_TO_FAN := 200.0 / 30.0
+const SHARD_V2_RATE := [200.0 / 20.0, 250.0 / 30.0, 300.0 / 50.0, 400.0 / 80.0, 500.0 / 100.0, 10.0]
 
 # ---------- 网页版默认（2026-12-07 用户：「网页端部署也要常驻雷神，满级，永久时间」）----------
 ## 网页版正式页面（没带任何启动参数）开机等于带了 --inherit-grant=雷神:满级:满觉醒:99 份 + --inherit-forever，上古传承各品阶都开放；
@@ -191,16 +195,17 @@ const NO_COPY_HINT := "没有这枚传承的灵丹 · 启灵或碎片合成可�
 const MAT_COL := {"shougu": Color(0.98, 0.86, 0.62), "lingjing": Color(0.45, 0.9, 1.0), "guhun": Color(0.8, 0.5, 1.0)}
 
 # ---------- 局内掉落（raid_manager 用；材料 / 碎片不占背包格）----------
-## 来源 → {"mats": [[材料, 概率, 最少, 最多] …], "shard": [概率, 个数]}。
+## 来源 → {"mats": [[材料, 概率, 最少, 最多] …], "shard": [概率, 最少, 最多]}（老写法 [概率, 个数] = 最少 = 最多，照样认；期望见 shard_avg）。
 ## 碎片（§十八 五阶）：掉一次 = 「个数」个碎片，**每个各掷一次品阶**（按地区 SHARD_TIER；传承自己的表，不借法宝的 Data.roll_tier——那张终局 74% 顶阶太松），
-## 同阶的合成一堆（Boss 的 4 个可能是 3 凡 + 1 玄 = 两堆）。
-## 数是 _tasks/inherit/econ_model.py 对的（每小时：兽骨约 66、灵晶约 15、古魂约 0.84 → 约 2.5 抽；碎片约 24 个，品阶按地区分）
+## 同阶的合成一堆（Boss 的 40 个可能是 28 凡 + 9 灵 + 3 玄 = 三堆）。
+## 数是 _tasks/inherit/econ_model.py 对的（每小时：兽骨约 66、灵晶约 15、古魂约 0.84 → 约 2.5 抽；碎片约 253 个，品阶按地区分）。
+## §二十五（12-08）碎片 ×约 10：普通怪 0.8% ×1 → 6% ×1~2（十几只就见一堆）、精英 25% ×1 → 必掉 2~3、游荡 Boss 3 → 30、巢穴 Boss 4 → 40、AI 修士 50% ×1 → 必掉 4~6
 const DROPS := {
-	"mob": {"mats": [["shougu", 0.014, 1, 2], ["lingjing", 0.0035, 1, 1]], "shard": [0.008, 1]},
-	"elite": {"mats": [["shougu", 1.0, 1, 1], ["lingjing", 0.12, 1, 1]], "shard": [0.25, 1]},
-	"boss_wander": {"mats": [["shougu", 1.0, 4, 4], ["lingjing", 1.0, 2, 2], ["guhun", 0.25, 1, 1]], "shard": [1.0, 3]},
-	"boss_lair": {"mats": [["shougu", 1.0, 5, 5], ["lingjing", 1.0, 3, 3], ["guhun", 0.5, 1, 1]], "shard": [1.0, 4]},
-	"rival": {"mats": [["lingjing", 0.35, 1, 1], ["guhun", 0.03, 1, 1]], "shard": [0.5, 1]},
+	"mob": {"mats": [["shougu", 0.014, 1, 2], ["lingjing", 0.0035, 1, 1]], "shard": [0.06, 1, 2]},
+	"elite": {"mats": [["shougu", 1.0, 1, 1], ["lingjing", 0.12, 1, 1]], "shard": [1.0, 2, 3]},
+	"boss_wander": {"mats": [["shougu", 1.0, 4, 4], ["lingjing", 1.0, 2, 2], ["guhun", 0.25, 1, 1]], "shard": [1.0, 30, 30]},
+	"boss_lair": {"mats": [["shougu", 1.0, 5, 5], ["lingjing", 1.0, 3, 3], ["guhun", 0.5, 1, 1]], "shard": [1.0, 40, 40]},
+	"rival": {"mats": [["lingjing", 0.35, 1, 1], ["guhun", 0.03, 1, 1]], "shard": [1.0, 4, 6]},
 	"site": {"mats": [["shougu", 0.15, 2, 2], ["lingjing", 0.1, 1, 1]], "shard": [0.0, 0]},
 	"chest": {"mats": [["lingjing", 0.25, 1, 1]], "shard": [0.0, 0]},
 }
@@ -312,6 +317,15 @@ static func shard_name(t := -1) -> String:
 	if t >= 0 and t < TIERS.size():
 		return "%s碎片" % tier_name(t)
 	return SHARD_NAME
+
+
+## 碎片 / 材料的数写在界面上（§二十五 碎片 ×10 后常见三四位数）：9999 以内照写，上万才缩成 12.3k / 123k（往下取：39990 别写成 40k，看着像够了）
+static func short_n(n: int) -> String:
+	if n < 10000:
+		return str(n)
+	if n < 100000:
+		return "%d.%dk" % [n / 1000, (n % 1000) / 100]
+	return "%dk" % (n / 1000)
 
 
 ## 五合一：t 阶要几份（凡 5 / 灵 6 / 玄 8 / 天 20）；神阶 / 越界 → 0（不能融合）
@@ -491,13 +505,25 @@ static func roll_drop(src: String, rng: RandomNumberGenerator, ri := 0) -> Dicti
 			if n > 0:
 				out[m[0]] = int(out.get(m[0], 0)) + n
 	var sh: Array = d.get("shard", [0.0, 0])
-	if int(sh[1]) > 0 and rng.randf() < float(sh[0]):
-		var arr := [0, 0, 0, 0, 0]
-		for i in int(sh[1]):
-			arr[roll_shard_tier(ri, rng)] += 1
-		out["shards"] = arr
-		out["shard"] = int(sh[1])
+	var lo := int(sh[1]) if sh.size() > 1 else 0
+	var hi := maxi(int(sh[2]), lo) if sh.size() > 2 else lo
+	if hi > 0 and rng.randf() < float(sh[0]):
+		var k := rng.randi_range(lo, hi) if hi > lo else lo
+		if k > 0:
+			var arr := [0, 0, 0, 0, 0]
+			for i in k:
+				arr[roll_shard_tier(ri, rng)] += 1
+			out["shards"] = arr
+			out["shard"] = k
 	return out
+
+
+## 某来源掉一次（含没掉的）平均几个碎片 = 概率 × (最少 + 最多) / 2（econ / sim / 走查用，§二十五 起 DROPS 的 shard 可以是 [概率, 最少, 最多]）
+static func shard_avg(src: String) -> float:
+	var sh: Array = (DROPS.get(src, {}) as Dictionary).get("shard", [0.0, 0])
+	var lo := float(sh[1]) if sh.size() > 1 else 0.0
+	var hi := maxf(float(sh[2]), lo) if sh.size() > 2 else lo
+	return float(sh[0]) * (lo + hi) * 0.5
 
 
 ## 一个碎片的品阶（0..4，按地区 SHARD_TIER 的权重）
@@ -546,7 +572,7 @@ static func death_keep_mat(k: String, n: int) -> int:
 	return death_keep(n)
 
 
-## 身死时某阶碎片保留几个：凡 / 灵 / 玄照 death_keep 向下取整；天 / 神阶碎片和古魂一样稀（一小时一两片）→ 向上取整（带一片死了也不丢）
+## 身死时某阶碎片保留几个：凡 / 灵 / 玄照 death_keep 向下取整；天 / 神阶碎片最稀 → 向上取整（带一片死了也不丢；§二十五 碎片 ×10 后照旧，单数时只多留半片）
 static func death_keep_shard(t: int, n: int) -> int:
 	if t >= 3:
 		return maxi(int(ceil(float(maxi(n, 0)) * DEATH_KEEP)), 0)

@@ -737,11 +737,7 @@ func _show_note(animate: bool) -> void:
 
 
 static func _kfmt(n: int) -> String:
-	if n < 1000:
-		return str(n)
-	if n % 1000 == 0 or n >= 10000:
-		return "%dk" % (n / 1000)
-	return "%d.%dk" % [n / 1000, (n % 1000) / 100]
+	return Defs.short_n(n)      # §二十五：上万才缩成 12.3k
 
 
 ## 小签：solid = 实底（品阶 / 本命，像盖的印），否则一圈墨线

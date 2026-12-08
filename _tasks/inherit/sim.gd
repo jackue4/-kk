@@ -65,6 +65,7 @@ static func run_all() -> int:
 	_t_bind()
 	_t_bind_migrate()
 	_t_shard_migrate()
+	_t_shard_x10()
 	_t_scarcity()
 	_rm()
 	Profile.path_override = ""
@@ -673,7 +674,11 @@ static func _t_synth() -> void:
 	var rising := true
 	for t in Defs.SYNTH_COST.size() - 1:
 		rising = rising and int(Defs.SYNTH_COST[t + 1]) >= int(Defs.SYNTH_COST[t])
-	ok(rising and int(Defs.SYNTH_COST[0]) >= 10 and int(Defs.SYNTH_COST[4]) <= 100 and int(Defs.SYNTH_COST[5]) <= 100, "合成价逐阶不降、量级几十个（%s）——稀缺靠高阶碎片的掉率，不靠价" % " / ".join(costs))
+	var x10 := true
+	for t in Defs.SYNTH_COST.size():      # §二十五：§十八 的 20 / 25 / 30 / 40 / 50 / 80、分解 2 / 2 / 3 / 4 / 5 / 8 各 ×SHARD_K
+		x10 = x10 and int(Defs.SYNTH_COST[t]) == [20, 25, 30, 40, 50, 80][t] * Defs.SHARD_K and int(Defs.DUP_SHARDS[t]) == [2, 2, 3, 4, 5, 8][t] * Defs.SHARD_K
+	ok(rising and x10 and int(Defs.SYNTH_COST[0]) >= 100 and int(Defs.SYNTH_COST[4]) <= 1000 and int(Defs.SYNTH_COST[5]) <= 1000,
+			"合成价逐阶不降、量级几百个（%s = §十八 ×%d，分解同倍）——稀缺靠高阶碎片的掉率，不靠价" % [" / ".join(costs), Defs.SHARD_K])
 	ok(Store.shard_arr().size() == 6 and Store.shards(-1) == Store.shard_total() and Store.shards(7) == Store.shard_total(), "shards(t) 分阶、-1 / 越界 = 合计")
 	Store.add_shards(4, int(Defs.SYNTH_COST[4]))
 	var r := Store.synth("hualong")
@@ -941,7 +946,7 @@ static func _t_unlock_dmg() -> void:
 static func _t_lock() -> void:
 	print("== 历练中（Profile.live 不为空）")
 	fresh()
-	Store.add_shard(100)
+	Store.add_shard(int(Defs.SYNTH_COST[0]) * 5)      # §二十五 前是 100（= 5 份凡阶的价）
 	Store.grant("tayun_bu", 1, 4, false)
 	Store.synth("tayun_bu")
 	Store.grant("liuxia_fuxianling", 1, 0, false, 0)
@@ -1104,7 +1109,8 @@ static func _t_cmdline() -> void:
 	ok(Store.lv("tayun_bu") == 2 and Store.aw("tayun_bu") == 1 and Store.cnt("tayun_bu") == 7, "--inherit-grant=id:lv:aw:cnt（份数直接设）")
 	Store.apply_cmdline(PackedStringArray(["--inherit-grant=hualong:1:0:0"]))
 	ok(Store.cnt("hualong") == 0 and Store.lv("hualong") == 30 and Store.equipped() == "hualong", "--inherit-grant 份数可以设成 0（lv / aw 照旧只往上抬）")
-	ok(Store.mat("shougu") == 50 and Store.mat("guhun") == 50 and Store.shard_arr() == [50, 50, 50, 50, 50, 50], "--inherit-mats=50（各阶碎片各 50，含帝阶）")
+	ok(Store.mat("shougu") == 50 and Store.mat("guhun") == 50 and Store.shard_arr() == _pad([50 * Store.SHARD_TEST_K, 50 * Store.SHARD_TEST_K, 50 * Store.SHARD_TEST_K, 50 * Store.SHARD_TEST_K, 50 * Store.SHARD_TEST_K, 50 * Store.SHARD_TEST_K]) and Store.SHARD_TEST_K == Defs.SHARD_K,
+			"--inherit-mats=50（各阶碎片各 50 × %d，含帝阶；§二十五 量级 ×%d）" % [Store.SHARD_TEST_K, Defs.SHARD_K], str(Store.shard_arr()))
 	ok(Store.apply_cmdline(PackedStringArray(["--raid-shot"])) == "", "没有开关 → 什么都不做")
 
 
@@ -1136,7 +1142,7 @@ static func _t_roundtrip() -> void:
 	var h := Store.data()
 	var same := true
 	var bad_t: Array = []
-	for k: String in ["eq", "bound", "draws", "granted", "shard_tiers"]:
+	for k: String in ["eq", "bound", "draws", "granted", "shard_tiers", "shard_k"]:
 		if h[k] != snap[k]:
 			same = false
 			info("不一致 %s：%s ≠ %s" % [k, str(h[k]), str(snap[k])])
@@ -1209,8 +1215,8 @@ static func _t_migrate() -> void:
 	ok(o["n"] == 1 and o["cnt"] == 3 and not o.has("spare") and o["perm"] == false and o["lv"] == 30 and o["xp"] == 0.0 and o["aw"] == 4 and o["new"] == false, "坏字段夹回范围（spare -2 → 份数保底 3）", str(o))
 	ok(Store.collect_count() == 1 + 1 and not Store.is_owned("ghost_id") and Store.owned("ghost_id").is_empty() and not Store.is_owned("liuxia_fuxianling"), "不认识的 id 留着但不算、坏条目丢掉")
 	ok(Store.lv("tayun_bu") == 30, "经验超过需求的接着升（到满级为止）")
-	ok(Store.equipped() == "" and Store.mat("shougu") == 0 and Store.mat("lingjing") == 5 and Store.shard_arr() == _pad([2, 0, 0, 0, 0]),
-			"本命（迁自 eq）不认识 → 空；材料转 int、负数夹 0；老的分阶碎片 [2, -2, x] → 凡阶 2（负数 / 坏值当 0）", str(Store.shard_arr()))
+	ok(Store.equipped() == "" and Store.mat("shougu") == 0 and Store.mat("lingjing") == 5 and Store.shard_arr() == _pad([int(floor(2.0 * float(Defs.SHARD_V2_RATE[0]) + 0.0001)), 0, 0, 0, 0]),
+			"本命（迁自 eq）不认识 → 空；材料转 int、负数夹 0；老的分阶碎片 [2, -2, x] → 凡阶 2 × %s（负数 / 坏值当 0）" % str(Defs.SHARD_V2_RATE[0]), str(Store.shard_arr()))
 	var p := Store.pity()
 	ok(p["since_hi"] == Defs.PITY_HI - 1 and p["since_top"] == 0 and p["draws"] == 0, "保底计数夹回范围", str(p))
 	Store.grant("hualong", 1, 0, false, 1)
@@ -1254,7 +1260,7 @@ static func _t_drops() -> void:
 				mat_ok = false
 	ok(mat_ok, "材料掉率和 DROPS 表一致")
 	# 碎片（§十八 五阶）：巢穴 Boss 一次掉「基数」个，每个按地区表各掷品阶；各阶占比对得上 SHARD_TIER，高阶越往后越多、哪儿都稀有
-	var base_n := int((Defs.DROPS["boss_lair"] as Dictionary)["shard"][1])
+	var base_n := int((Defs.DROPS["boss_lair"] as Dictionary)["shard"][1])      # 巢穴 Boss 最少 = 最多（§二十五 40 个）
 	var share_ok := true
 	var hist_all: Array = []
 	for ri in 5:
@@ -1511,13 +1517,63 @@ static func _t_shard_migrate() -> void:
 	mix["inherit"] = {"v": 3, "owned": {}, "bound": "", "mats": {}, "shard_tiers": [1.0, 2.0, 3.0, 4.0, 5.0], "shard": 30.0, "pity": {}, "draws": 0.0, "granted": true}
 	_write(mix)
 	_load_file()
-	ok(Store.shard_arr() == _pad([21, 2, 3, 4, 5]), "shard_tiers 留着 + 统一碎片 30 → 凡阶 +20（老档只有五格：帝阶补 0）", str(Store.shard_arr()))
+	ok(Store.shard_arr() == _pad([210, 20, 30, 40, 50]), "shard_tiers 留着（§二十五 老量级 ×10）+ 统一碎片 30 → 凡阶 +200（老档只有五格：帝阶补 0）", str(Store.shard_arr()))
 	# 四、坏的 shard_tiers：长度不对 / 负数 / 不是数
 	var bad3 := Profile._fresh()
 	bad3["inherit"] = {"v": 4, "owned": {}, "mats": {}, "shard_tiers": [-3.0, "x", 7.0], "pity": {}, "granted": true}
 	_write(bad3)
 	_load_file()
-	ok(Store.shard_arr() == _pad([0, 0, 7, 0, 0]), "坏的 shard_tiers 夹回 %d 个非负整数" % Defs.TIERS.size(), str(Store.shard_arr()))
+	ok(Store.shard_arr() == _pad([0, 0, 70, 0, 0]), "坏的 shard_tiers 夹回 %d 个非负整数（v4 的老量级 ×10）" % Defs.TIERS.size(), str(Store.shard_arr()))
+	Store.autosave = false
+
+
+# ---------- §二十五 碎片量级 ×SHARD_K（2026-12-08：掉落约 ×10、合成 / 分解价 ×10，老档余额一次 ×10）----------
+
+static func _t_shard_x10() -> void:
+	print("== §二十五 碎片量级 ×%d：v4 老档的分阶余额只放大一次（看 shard_k 键），传承本身不动" % Defs.SHARD_K)
+	Store.autosave = true
+	var K := Defs.SHARD_K
+	var old := Profile._fresh()
+	old["inherit"] = {"v": 4, "owned": {
+			"hualong": {"n": 5.0, "cnt": 2.0, "perm": false, "lv": 17.0, "xp": 123.5, "aw": 3.0, "new": false},
+			"tayun_bu": {"n": 1.0, "cnt": 4.0, "perm": false, "lv": 3.0, "xp": 0.0, "aw": 1.0, "new": true}},
+			"bound": "hualong", "eq": "hualong", "mats": {"shougu": 30.0, "lingjing": 7.0, "guhun": 1.0},
+			"shard_tiers": [37.0, 9.0, 3.0, 1.0, 2.0, 0.0], "pity": {"since_hi": 4.0, "since_top": 66.0}, "draws": 50.0, "granted": true}
+	_write(old)
+	_load_file()
+	var want := _pad([37 * K, 9 * K, 3 * K, 1 * K, 2 * K, 0])
+	ok(Store.shard_arr() == want and int(Store.data().get("shard_k", 0)) == K and int(Store.data()["v"]) == Store.V and Store.V == 5,
+			"v4 [37, 9, 3, 1, 2, 0] → 各阶 ×%d = %s、写上 shard_k、版本 %d" % [K, str(want), Store.V], str(Store.shard_arr()))
+	var frac_ok := true
+	var old_cost := [20, 25, 30, 40, 50, 80]
+	var old_bal := [37, 9, 3, 1, 2, 0]
+	for t in Defs.TIERS.size():
+		frac_ok = frac_ok and absf(float(old_bal[t]) / float(old_cost[t]) - float(Store.shards(t)) / float(Defs.SYNTH_COST[t])) < 1e-9
+	ok(frac_ok, "每阶「攒了几分之几份」不变（余额 / 合成价，老 20 / 25 / 30 / 40 / 50 / 80 → %s）" % str(Defs.SYNTH_COST))
+	ok(Store.lv("hualong") == 17 and absf(Store.xp("hualong") - 123.5) < 1e-6 and Store.aw("hualong") == 3 and Store.cnt("hualong") == 2 and Store.bound_id() == "hualong"
+			and Store.cnt("tayun_bu") == 4 and Store.lv("tayun_bu") == 3 and Store.aw("tayun_bu") == 1
+			and Store.mat("shougu") == 30 and Store.mat("lingjing") == 7 and Store.mat("guhun") == 1 and int(Store.pity()["since_top"]) == 66 and int(Store.pity()["draws"]) == 50,
+			"化龙 Lv17 / 觉醒 3 / ×2 / 本命、踏云步 ×4、材料、保底都不动")
+	Store._ref = {}
+	Store.data()
+	ok(Store.shard_arr() == want, "再核对一次（_normalize 再跑）：不再乘", str(Store.shard_arr()))
+	Store.add_shards(0, 1)      # 写一次盘
+	_load_file()
+	_load_file()
+	var want2 := want.duplicate()
+	want2[0] = int(want2[0]) + 1
+	var disk := FileAccess.get_file_as_string(SIM_PATH)
+	ok(Store.shard_arr() == want2 and disk.contains("\"shard_k\""), "存盘再读两遍：不再乘、盘上有 shard_k", str(Store.shard_arr()))
+	# 老版本（V = 4 的包）读写过这份 v5 存档：版本号被写回 4，但它不认识 shard_k、原样留着 → 新版本再读也不再乘
+	var js: Variant = JSON.parse_string(disk)
+	((js as Dictionary)["inherit"] as Dictionary)["v"] = 4.0
+	_write(js)
+	_load_file()
+	ok(Store.shard_arr() == want2 and int(Store.data()["v"]) == Store.V, "老版本写回 v4（shard_k 还在）：照样不再乘", str(Store.shard_arr()))
+	# 新档：直接是新量级
+	_rm()
+	_load_file()
+	ok(int(Store.data().get("shard_k", 0)) == K and Store.shard_total() == 0 and Store.equipped() == "hualong", "新档：shard_k = %d、碎片 0、化龙本命" % K)
 	Store.autosave = false
 
 
@@ -1539,8 +1595,7 @@ static func _t_scarcity() -> void:
 		var d: Dictionary = Defs.DROPS[src]
 		for mm: Array in d.get("mats", []):
 			m[mm[0]] = float(m[mm[0]]) + float(HOUR[src]) * float(mm[1]) * (float(mm[2]) + float(mm[3])) * 0.5
-		var sh: Array = d.get("shard", [0.0, 0])
-		base_sh += float(HOUR[src]) * float(sh[0]) * float(sh[1])
+		base_sh += float(HOUR[src]) * Defs.shard_avg(src)      # §二十五：[概率, 最少, 最多]
 	var D := minf(float(m["shougu"]) / float(Defs.DRAW_COST["shougu"]), float(m["lingjing"]) / float(Defs.DRAW_COST["lingjing"]))
 	var g := minf(float(m["guhun"]) / maxf(D, 0.001), 1.0)
 	info("每小时：兽骨 %.1f 灵晶 %.1f 古魂 %.2f → %.2f 抽，古魂加持约 %.0f%% 的抽" % [m["shougu"], m["lingjing"], m["guhun"], D, g * 100.0])

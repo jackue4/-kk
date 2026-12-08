@@ -13,8 +13,11 @@ const Tribulation := preload("res://scripts/tribulation.gd")
 const YuanCine := preload("res://scripts/yuanying_cine.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")      # 2026-11-23 大数短写
 ## 条的颜色（条框是纸底墨线，见 ui_style.gd 的 bar_frame）：纸面上要用压得住的重色
-const LAG_COL := Color(0.90, 0.60, 0.44, 0.92)      # 掉血后慢慢收的那一截：淡朱
-const POSTURE_COL := Color(0.86, 0.56, 0.16)        # 架势 / 蓄力：赭黄
+const LAG_COL := Color(1.0, 1.0, 1.0, 0.9)         # 掉血后慢慢收的那一截：白（2026-12-08 晴空漫画风，同 vk_bar.gd）
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKBar := preload("res://scripts/vivid/vk_bar.gd")
+const TargetTag := preload("res://scripts/vivid/target_tag.gd")      # 2026-12-08 目标血条挂在目标身边（取代右上目标面板）
+const POSTURE_COL := Color("ffc23c")                # 架势 / 蓄力：亮黄（2026-12-08 晴空漫画风，原赭黄）
 
 var font: Font
 var compact := false  # 正式关卡（搜打撤）：收起键位说明、境界条、调试信息，见 set_compact
@@ -88,6 +91,9 @@ var _clash_lab: Label
 var _awk_lab: Label
 var _awk_bg: ColorRect
 var _awk_fill: ColorRect
+var _t_vb: Control                  # 2026-12-08 目标血条换成 vk_bar.gd 斜切分段条（_t_hp / _t_hp_lag 照旧算，不显示）
+var _t_last: Object
+var _awk_vb: Control                 # 2026-12-08 觉醒条换成 vk_bar.gd 斜切分段条（_awk_bg / _awk_fill 留着给自检读数，不显示）
 
 
 func _ready() -> void:
@@ -170,6 +176,7 @@ func _ready() -> void:
 	_strip_row = strip
 	set_compact(compact)
 	_build_combat()
+	add_child(TargetTag.new())
 	_cross = Control.new()
 	_cross.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -351,11 +358,14 @@ func _draw_cross() -> void:
 	var c := _cross.size * 0.5
 	var gap := lerpf(9.0, 5.0, _cross_lock)
 	var tick := lerpf(7.0, 9.0, _cross_lock)
-	var shade := Color(0.08, 0.09, 0.12, 0.8)
+	# 2026-12-08 晴空漫画风：四根短刺粗墨边、锁定变亮粉并收紧，中间一颗小菱形
+	var shade := Color(VK.INK, 0.85)
 	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-		_cross.draw_line(c + d * gap, c + d * (gap + tick), shade, 4.0)
-		_cross.draw_line(c + d * gap, c + d * (gap + tick), _cross_col, 2.0)
-	_cross.draw_rect(Rect2(c - Vector2(1.5, 1.5), Vector2(3, 3)), _cross_col)
+		_cross.draw_line(c + d * (gap - 1.0), c + d * (gap + tick + 1.0), shade, 5.0)
+		_cross.draw_line(c + d * gap, c + d * (gap + tick), _cross_col, 2.5)
+	var dm := PackedVector2Array([c + Vector2(0, -3.5), c + Vector2(3.5, 0), c + Vector2(0, 3.5), c + Vector2(-3.5, 0)])
+	_cross.draw_colored_polygon(dm, _cross_col)
+	_cross.draw_polyline(dm + PackedVector2Array([dm[0]]), shade, 1.5)
 
 
 func _refresh_cross(p: Player) -> void:
@@ -364,7 +374,7 @@ func _refresh_cross(p: Player) -> void:
 		return
 	var locked := p.caster.aim_target() != null or (p.air.target != null and is_instance_valid(p.air.target))
 	_cross_lock = move_toward(_cross_lock, 1.0 if locked else 0.0, get_process_delta_time() * 8.0)
-	_cross_col = Color(1, 1, 1, 0.85).lerp(Color(1.0, 0.62, 0.3, 1.0), _cross_lock)
+	_cross_col = Color(1, 1, 1, 0.9).lerp(VK.PINK, _cross_lock)
 	_cross.queue_redraw()
 
 
@@ -386,23 +396,44 @@ func _build_combat() -> void:
 	_tgt = Control.new()
 	_tgt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_combat.add_child(_tgt)
-	_t_name = _mk("", 22)
+	# 2026-12-08 晴空漫画风：目标面板垫一张局内深色斜切卡（左边一道粉 = 敌方），名字得意黑，血条换斜切分段条
+	var card := Panel.new()
+	card.add_theme_stylebox_override("panel", VK.sbox({"fill": VK.GLASS, "skew": 0.12, "stripe": VK.PINK, "stripe_w": 7.0,
+			"shadow": Color(0, 0, 0, 0.28), "shadow_off": Vector2(5, 6)}))
+	card.position = Vector2(-56.0, -8.0)
+	card.size = Vector2(440.0, 98.0)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tgt.add_child(card)
+	_t_name = _mk("", 24)
+	_t_name.add_theme_font_override("font", VK.title())
+	_t_name.add_theme_color_override("font_color", Color.WHITE)
 	_tgt.add_child(_t_name)
 	_t_state = _mk("", 15)
 	_t_state.position = Vector2(0, 30)
 	_tgt.add_child(_t_state)
 	_t_hp_lag = _bar(_tgt, Vector2(0, 56), Vector2(360, 9), LAG_COL)
 	_t_hp = _bar(_t_hp_lag.get_parent() as Control, Vector2.ZERO, Vector2(360, 9), UiStyle.CINNABAR, false, false)
-	_t_pst = _bar(_tgt, Vector2(0, 72), Vector2(360, 8), POSTURE_COL, true)
+	_t_pst = _bar(_tgt, Vector2(0, 76), Vector2(360, 8), POSTURE_COL, true)
+	(_t_hp_lag.get_parent() as Control).visible = false
+	_t_vb = VKBar.new()
+	_t_vb.set("col", VK.PINK)
+	_t_vb.set("segs", 8)
+	_t_vb.set("edge_w", 2.5)
+	_t_vb.position = Vector2(0, 50)
+	_t_vb.size = Vector2(360, 18)
+	_tgt.add_child(_t_vb)
 	var lab := _mk("生命", 13)
-	lab.position = Vector2(-38, 50)
+	lab.position = Vector2(-40, 50)
 	_tgt.add_child(lab)
 	var lab2 := _mk("架势", 13)
-	lab2.position = Vector2(-38, 66)
+	lab2.position = Vector2(-40, 70)
 	_tgt.add_child(lab2)
-	_hint = _mk("", 18)
-	_hint.position = Vector2(0, 88)
-	_hint.add_theme_color_override("font_color", Color(1.0, 0.45, 0.38))
+	_hint = _mk("", 20)
+	_hint.position = Vector2(0, 96)
+	_hint.add_theme_font_override("font", VK.title())
+	_hint.add_theme_color_override("font_color", VK.LIME)
+	_hint.add_theme_color_override("font_outline_color", VK.INK)
+	_hint.add_theme_constant_override("outline_size", 7)
 	_tgt.add_child(_hint)
 
 
@@ -469,19 +500,46 @@ func _refresh_combat(p: Player) -> void:
 	if is_instance_valid(tv) and (tv as Node3D).has_method("state_name"):
 		t = tv   # 木桩 / Boss 没有这套面板；已释放的目标（搜打撤的怪）不取
 	# 2026-11-24 用户：擂台对决时右上角这块和顶上的对决血条重复，不要了（对手的架势 / 破绽本来也用不上：陪练和真人都不会破绽）
-	_tgt.visible = vis and t != null and is_instance_valid(t) and not _in_duel()
-	if _tgt.visible:
+	# 2026-12-08 用户：「血条不要做在屏幕上了，做成 3d 的，显示在当前命中的这个怪物或敌对玩家身边」→ 右上这块不再显示，
+	# 锁着打的目标交给目标牌（scripts/vivid/target_tag.gd）一直挂着；下面照旧算数（_t_hp 等留给自检读）
+	if vis and t != null and is_instance_valid(t) and not _in_duel():
+		TargetTag.hold(t)
+	_tgt.visible = false
+	if vis and t != null and is_instance_valid(t):
 		# 大世界里右上角是背包 + 小地图 + 区域纸条（raid_hud.gd）：目标面板让到它们左下、Boss 血条下面
 		_tgt.position = Vector2(vs.x - 310.0 - 360.0, 150.0) if compact else Vector2(vs.x - 22.0 - 360.0, 150.0)
 		_t_name.text = str(t.get("display_name"))
 		_t_state.text = t.state_name()
 		_set_bar(_t_hp, t.hp_ratio())
+		if t != _t_last:
+			_t_last = t
+			_t_vb.call("snap", t.hp_ratio())       # 换了目标：直接到位，不留掉血残影
+		else:
+			_t_vb.call("set_value", t.hp_ratio())
 		var lag := _t_hp_lag.size.x / 360.0
 		_set_bar(_t_hp_lag, lerpf(lag, t.hp_ratio(), 0.04) if lag > t.hp_ratio() else t.hp_ratio())
 		_set_bar(_t_pst, t.posture_ratio())
 		_t_pst.color = _posture_col(t.posture_ratio())
 		_hint.text = "破绽！按 J / 左键 处决" if t.is_broken() else ""
 		(_t_pst.get_parent() as Control).visible = not air_on
+
+
+## 技能格里的名字 + 说明（2026-12-08）：每行不折，最宽的一行放不下就把字缩小（14 → 最小 11），文字没变就不重算
+func _set_name(lab: Label, txt: String) -> void:
+	if lab.text == txt:
+		return
+	lab.text = txt
+	var f := lab.get_theme_font("font")
+	var fs := 14
+	if f != null:
+		while fs > 11:
+			var w := 0.0
+			for ln: String in txt.split("\n"):
+				w = maxf(w, f.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+			if w <= lab.size.x:
+				break
+			fs -= 1
+	lab.add_theme_font_size_override("font_size", fs)
 
 
 ## 纸面上的字：墨色、不描边
@@ -562,8 +620,8 @@ func _build_air() -> void:
 	_sk_root.theme = th
 	add_child(_sk_root)
 	for i in 4:
-		var box := ColorRect.new()     # 小纸条：纸色底 + 一圈细墨线，冷却从上往下盖一层境界色
-		box.color = Color(UiStyle.SURF, 0.86)
+		var box := ColorRect.new()     # 深色小块 + 白细边 + 顶上一道粉，冷却从上往下盖一层境界色（2026-12-08 晴空漫画风）
+		box.color = Color(0.06, 0.07, 0.12, 0.84)
 		box.size = Vector2(118, 46)
 		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_sk_root.add_child(box)
@@ -582,22 +640,26 @@ func _build_air() -> void:
 		box.add_child(en)
 		_sk_en.append(en)
 		var rim := Panel.new()
-		rim.add_theme_stylebox_override("panel", UiStyle.outline(Color(UiStyle.LINE, 0.8)))
+		rim.add_theme_stylebox_override("panel", VK.sbox({"fill": Color(0, 0, 0, 0), "line": Color(1, 1, 1, 0.7), "line_w": 2.0, "top": VK.PINK, "top_w": 3.0}))
 		rim.size = Vector2(118, 46)
 		rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(rim)
-		var key := _mk_ink(["E", "Z", "X", "C"][i], 20, UiStyle.CINNABAR)
-		key.position = Vector2(8, 9)
+		var key := _mk_ink(["E", "Z", "X", "C"][i], 24, VK.LIME)
+		key.add_theme_font_override("font", VK.title())
+		key.add_theme_color_override("font_outline_color", VK.INK)
+		key.add_theme_constant_override("outline_size", 5)
+		key.position = Vector2(8, 6)
 		box.add_child(key)
 		_sk_key.append(key)
 		var nm := _mk_ink("", 14)
-		nm.position = Vector2(28, 4)
-		nm.size = Vector2(88, 40)
-		nm.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		nm.position = Vector2(27, 4)
+		nm.size = Vector2(89, 40)
+		nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		nm.clip_text = true       # 不自动折行：名字 / 说明各占一行，太长就缩字（_set_name），免得折成三行冒出格子
 		box.add_child(nm)
 		_sk_name.append(nm)
 	_fr_box = ColorRect.new()
-	_fr_box.color = Color(UiStyle.SURF, 0.86)
+	_fr_box.color = Color(0.06, 0.07, 0.12, 0.84)
 	_fr_box.size = Vector2(118, 46)
 	_fr_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fr_box.visible = false
@@ -608,32 +670,43 @@ func _build_air() -> void:
 	_fr_cd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fr_box.add_child(_fr_cd)
 	var frim := Panel.new()
-	frim.add_theme_stylebox_override("panel", UiStyle.outline(Color(UiStyle.LINE, 0.8)))
+	frim.add_theme_stylebox_override("panel", VK.sbox({"fill": Color(0, 0, 0, 0), "line": Color(1, 1, 1, 0.7), "line_w": 2.0, "top": VK.LIME, "top_w": 3.0}))
 	frim.size = Vector2(118, 46)
 	frim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fr_box.add_child(frim)
-	_fr_key = _mk_ink("X", 20, DRAGON_COL)
-	_fr_key.position = Vector2(8, 9)
+	_fr_key = _mk_ink("X", 24, DRAGON_COL)
+	_fr_key.add_theme_font_override("font", VK.title())
+	_fr_key.add_theme_color_override("font_outline_color", VK.INK)
+	_fr_key.add_theme_constant_override("outline_size", 5)
+	_fr_key.position = Vector2(8, 6)
 	_fr_box.add_child(_fr_key)
 	_fr_name = _mk_ink("化龙", 14)
-	_fr_name.position = Vector2(28, 4)
-	_fr_name.size = Vector2(88, 40)
-	_fr_name.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_fr_name.position = Vector2(27, 4)
+	_fr_name.size = Vector2(89, 40)
+	_fr_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fr_name.clip_text = true
 	_fr_box.add_child(_fr_name)
 	_wpn_lab = _mk("", 18)
 	_wpn_lab.visible = false
 	_sk_root.add_child(_wpn_lab)
-	_combo_lab = _mk("", 54)
-	_combo_lab.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
-	_combo_lab.add_theme_constant_override("outline_size", 8)
+	_combo_lab = _mk("", 58)
+	_combo_lab.add_theme_font_override("font", VK.title())
+	_combo_lab.add_theme_color_override("font_color", VK.YELLOW)
+	_combo_lab.add_theme_color_override("font_outline_color", VK.INK)
+	_combo_lab.add_theme_constant_override("outline_size", 12)
 	_sk_root.add_child(_combo_lab)
-	_combo_sub = _mk("", 18)
+	_combo_sub = _mk("", 20)
+	_combo_sub.add_theme_font_override("font", VK.title())
 	_sk_root.add_child(_combo_sub)
 	_chg = _bar(_sk_root, Vector2.ZERO, Vector2(200, 7), POSTURE_COL)
-	_clash_lab = _mk("", 34)
+	_clash_lab = _mk("", 36)
+	_clash_lab.add_theme_font_override("font", VK.title())
+	_clash_lab.add_theme_color_override("font_outline_color", VK.INK)
+	_clash_lab.add_theme_constant_override("outline_size", 9)
 	_clash_lab.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
 	_sk_root.add_child(_clash_lab)
-	_awk_lab = _mk("", 18)
+	_awk_lab = _mk("", 20)
+	_awk_lab.add_theme_font_override("font", VK.title())
 	_sk_root.add_child(_awk_lab)
 	# 2026-11-25 觉醒槽画成一根条（原来只有一行「觉醒 N%」的字）：底 + 填充，满了发金光
 	_awk_bg = ColorRect.new()
@@ -643,6 +716,13 @@ func _build_air() -> void:
 	_awk_fill = ColorRect.new()
 	_awk_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_sk_root.add_child(_awk_fill)
+	_awk_bg.self_modulate.a = 0.0
+	_awk_fill.self_modulate.a = 0.0
+	_awk_vb = VKBar.new()
+	_awk_vb.set("segs", 10)
+	_awk_vb.set("edge_w", 2.5)
+	_awk_vb.set("sheen", true)
+	_sk_root.add_child(_awk_vb)
 	if touch:
 		for b in _sk_box:
 			b.visible = false
@@ -744,7 +824,7 @@ func _refresh_hero_skills(p: Player, kit: Node, x0: float, y0: float, lc: Color)
 		var fuel := float(info.get("fuel", -1.0))      # 2026-11-27 化龙二期：按住喷火中，这一格写剩余火量（秒）、底下一条火量
 		if fuel >= 0.0:
 			sub = "火 %.1fs" % maxf(float(info.get("fuel_s", 0.0)), 0.0)
-		_sk_name[i].text = nm + ("\n" + sub if sub != "" else "")
+		_set_name(_sk_name[i], nm + ("\n" + sub if sub != "" else ""))
 		var changed := bool(info.get("aw", aw and (info.has("awake_name") or bool(info.get("awake_only", false)))))
 		var kc := UiStyle.CINNABAR
 		if bool(info.get("dragon", false)):
@@ -802,8 +882,7 @@ func _refresh_fruit(p: Player, x: float, y: float) -> void:
 		var t := int(ceilf(float(fr.get("fruit_t"))))
 		var aw_look := aw and bool(fr.call("any_awakened"))
 		var txt := "%s %ds" % [nm, t] + ("\n觉醒中" if aw else "")
-		if _fr_name.text != txt:
-			_fr_name.text = txt
+		_set_name(_fr_name, txt)
 		_fr_box.color = Color(_layer_ui_col(p, aw_look).darkened(0.38), 0.94)      # 深色底（界面是墨玉调，浅底上白字看不清）
 		_fr_cd.size.y = 46.0 * (1.0 - float(fr.call("ratio")))
 		_fr_cd.color = Color(0.05, 0.08, 0.12, 0.18)
@@ -812,8 +891,7 @@ func _refresh_fruit(p: Player, x: float, y: float) -> void:
 		var weak := float(fr.get("weak_t")) > 0.0
 		var cd := float(fr.get("cd_t"))
 		var txt2 := "虚弱" if weak else (("%s %ds" % [nm, int(ceilf(cd))]) if cd > 0.0 else nm)
-		if _fr_name.text != txt2:
-			_fr_name.text = txt2
+		_set_name(_fr_name, txt2)
 		_fr_box.color = Color(UiStyle.SURF, 0.86)
 		_fr_cd.size.y = 46.0 * float(fr.call("cd_ratio"))
 		_fr_cd.color = Color(0.3, 0.6, 0.9, 0.42)
@@ -871,11 +949,11 @@ func _refresh_air(p: Player) -> void:
 		var ready := true
 		var frac := 0.0
 		if i == 0:
-			_sk_name[i].text = "飞剑点射\n长按连发 / 对波"
+			_set_name(_sk_name[i], "飞剑点射\n长按连发·对波")
 			ready = p.mp >= a.SHOT_MP
 		else:
 			var k: int = a.next_skill()
-			_sk_name[i].text = "%s\n灵力 %d" % [a.skill_name(k), int(roundf(CS.mp_shown(a.player.realm_idx, a.skill_cost(k))))]      # 和玩家牌一样按 60 ~ 300 显示
+			_set_name(_sk_name[i], "%s\n灵力 %d" % [a.skill_name(k), int(roundf(CS.mp_shown(a.player.realm_idx, a.skill_cost(k))))])      # 和玩家牌一样按 60 ~ 300 显示
 			ready = a.skill_ready(k)
 			frac = a.art_cd()      # 三式共用冷却
 		_sk_cd[i].size.y = 46.0 * clampf(frac, 0.0, 1.0)
@@ -963,11 +1041,12 @@ func _open_heroes() -> void:
 
 ## 2026-11-26 上古传承：最左边加第 5 颗「传承」（_inh_btn，不进 _dock：_dock 的下标 / 个数别的自检在用），开 scripts/inherit/inherit_ui.gd；
 ## 有新得的传承、或材料够启灵时圆钮右上角一个小红点（InheritStore.has_news()，约每 0.6 秒查一次）
-const META_KIT := "res://scripts/ex/meta_kit.gd"
+const META_KIT := "res://scripts/vivid/vk_meta.gd"      # 2026-12-08 入口换成「晴空漫画」白色斜方块（vk_meta.dock_tile）
 const INHERIT_UI := "res://scripts/inherit/inherit_ui.gd"
 const INHERIT_STORE := "res://scripts/inherit/inherit_store.gd"
 const DOCK_D := 84.0
 const DOCK_GAP := 16.0
+const DOCK_GAP_ART := 2.0           # 用户的入口徽章自带透明边，挨着排（2026-12-08）
 var _dock: Array[Button] = []       # [坊市, 境界]（2026-12-03 英雄去掉了）
 var _inh_btn: Button                # 传承
 var _inh_news := false
@@ -988,7 +1067,7 @@ var _fj_btn: Button
 func _dock_button(icon_name: String, text: String, old_icon: String) -> Button:
 	var b: Button = null
 	if ResourceLoader.exists(META_KIT):
-		b = (load(META_KIT) as GDScript).call("round_button", icon_name, DOCK_D, text)
+		b = (load(META_KIT) as GDScript).call("dock_tile", icon_name, DOCK_D, text)
 	if b == null:
 		b = UiStyle.round_icon_button(old_icon)
 		b.set_meta("badge", text)
@@ -1066,10 +1145,28 @@ func _layout_dock() -> void:
 	if not on:
 		return
 	var vs := get_viewport().get_visible_rect().size
-	var step := DOCK_D + DOCK_GAP
-	var x0 := vs.x - 18.0 - DOCK_D - step * float(shown.size() - 1)      # 靠右对齐，藏掉的不占位
+	# 2026-12-08 入口换成用户的徽章（vk_meta.dock_tile 按徽章定按钮大小，存在 meta base_size）：靠右对齐、从右往左按各颗实际宽度排，藏掉的不占位；
+	# 一排放不下（窄屏 / 七颗全开时会压到左上角玩家牌）就整排等比缩小（改按钮 size，不动 scale），最小 0.7
+	var want := 0.0
 	for i in shown.size():
-		shown[i].position = Vector2(x0 + step * float(i), 10.0)
+		var bs0: Vector2 = shown[i].get_meta("base_size", shown[i].size)
+		want += bs0.x + (0.0 if i == 0 else (DOCK_GAP_ART if shown[i].has_meta("art") else DOCK_GAP))
+	var left := 12.0
+	if plate != null and is_instance_valid(plate) and plate.visible:
+		left = plate.position.x + plate.size.x * plate.scale.x + 20.0
+	var k := clampf((vs.x - 18.0 - left) / maxf(want, 1.0), 0.7, 1.0)
+	var x := vs.x - 18.0
+	for i in range(shown.size() - 1, -1, -1):
+		var b := shown[i]
+		if b.has_meta("art"):
+			var sz := ((b.get_meta("base_size") as Vector2) * k).round()
+			if b.size != sz:
+				b.custom_minimum_size = sz
+				b.size = sz
+				b.queue_redraw()
+		x -= b.size.x
+		b.position = Vector2(roundf(x), 10.0)
+		x -= (DOCK_GAP_ART if b.has_meta("art") else DOCK_GAP) * k
 	# 传承的小红点：隔一会儿问一次存档；亮着时每帧重画（红点会跳）
 	if _inh_btn != null:
 		var now := Time.get_ticks_msec()
@@ -1102,11 +1199,13 @@ func _draw_draw_dot() -> void:
 
 
 func _dock_dot(b: Button) -> void:
-	var c := Vector2(DOCK_D - 12.0, 12.0)
-	var r := 9.0 + 1.5 * sin(Time.get_ticks_msec() * 0.006)
-	b.draw_circle(c, r + 2.5, Color(0.06, 0.02, 0.02, 0.9), true, -1.0, true)
-	b.draw_circle(c, r, Color(1.0, 0.24, 0.18), true, -1.0, true)
-	b.draw_circle(c - Vector2(2.5, 2.5), r * 0.35, Color(1, 1, 1, 0.55), true, -1.0, true)
+	# 红点：粉色圆 + 墨圈 + 白色「!」，轻轻上下跳
+	var c := Vector2(b.size.x - 12.0, 8.0 + 2.0 * sin(Time.get_ticks_msec() * 0.008))
+	var r := 10.0
+	b.draw_circle(c, r + 3.0, Color("161a26"), true, -1.0, true)
+	b.draw_circle(c, r, Color("ff3d8e"), true, -1.0, true)
+	b.draw_rect(Rect2(c + Vector2(-1.5, -6.0), Vector2(3.0, 7.5)), Color.WHITE)
+	b.draw_rect(Rect2(c + Vector2(-1.5, 3.0), Vector2(3.0, 3.0)), Color.WHITE)
 
 
 ## 右上角入口的点击：锁着（预告）的不开，主城里说一句几层开放
@@ -1120,18 +1219,15 @@ func _dock_press(b: Button, open_fn: Callable) -> void:
 	open_fn.call()
 
 
-## 锁着的入口：右下角一把小锁
+## 锁着的入口：右下角一枚墨色圆片 + 白锁
 func _draw_dock_lock(b: Button) -> void:
 	if not bool(b.get_meta("locked", false)):
 		return
 	var r := b.size.x * 0.17
-	var c := b.size - Vector2(r * 1.1, r * 1.3)
-	b.draw_circle(c, r * 1.05, Color(0.06, 0.055, 0.07, 0.92), true, -1.0, true)
-	var col := Color(0.92, 0.84, 0.62)
-	var w := r * 0.9
-	var h := r * 0.7
-	b.draw_arc(c + Vector2(0.0, -h * 0.35), w * 0.32, PI, TAU, 12, col, maxf(r * 0.16, 2.0), true)
-	b.draw_rect(Rect2(c + Vector2(-w * 0.5, -h * 0.3), Vector2(w, h)), col, true)
+	var c := Vector2(b.size.x - r * 1.2, b.size.y * 0.55)
+	b.draw_circle(c, r * 1.15, Color("161a26"), true, -1.0, true)
+	b.draw_arc(c, r * 1.15, 0.0, TAU, 24, Color.WHITE, 2.0, true)
+	(load("res://scripts/vivid/vk_icons.gd") as GDScript).call("draw", b, "lock", Rect2(c - Vector2(r, r) * 0.75, Vector2(r, r) * 1.5), Color.WHITE, Color("d4f53c"))
 
 
 ## 点「传承」：开上古传承的全屏页（它自己暂停树、放鼠标，关掉时恢复）。能不能开的条件同 _open_heroes。
@@ -1205,18 +1301,24 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 	_awk_bg.position = Vector2(x0 - 2.0, y0 - 2.0)
 	_awk_bg.size = Vector2(w + 4.0, 10.0)
 	_awk_fill.position = Vector2(x0, y0)
+	_awk_vb.position = Vector2(x0 - 4.0, y0 - 6.0)
+	_awk_vb.size = Vector2(w + 8.0, 16.0)
 	var hero: bool = a.player.hero_id != ""
 	# 2026-12-02 按等级开放：觉醒元婴一层开放，之前这条整个藏起来
 	var awk_on: bool = not hero or Unl.has("awaken") or a.awake_t > 0.0
 	_awk_lab.visible = awk_on
 	_awk_bg.visible = awk_on
 	_awk_fill.visible = awk_on
+	_awk_vb.visible = awk_on
 	if not awk_on:
 		return
 	if a.awake_t > 0.0:
 		var full := float(a.get("_awake_dur")) if a.get("_awake_dur") != null else 14.0
 		_awk_fill.size = Vector2(w * clampf(a.awake_t / maxf(full, 0.1), 0.0, 1.0), 6.0)
 		_awk_fill.color = Color.WHITE.lerp(lc, 0.55)
+		_awk_vb.call("set_value", clampf(a.awake_t / maxf(full, 0.1), 0.0, 1.0), false)
+		_awk_vb.set("col", VK.PINK)
+		_awk_vb.set("pulse", 0.0)
 		_awk_lab.text = "觉醒中 %ds" % int(ceil(a.awake_t))
 		_awk_lab.modulate = Color.WHITE.lerp(lc, 0.6)
 		return
@@ -1225,10 +1327,16 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 	if k >= 1.0:
 		var p := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)
 		_awk_fill.color = Color(1.0, 0.8 + 0.12 * p, 0.35 + 0.25 * p)
+		_awk_vb.call("set_value", 1.0, false)
+		_awk_vb.set("col", VK.YELLOW)
+		_awk_vb.set("pulse", 1.0)
 		var how := ("点「觉」觉醒" if touch_on else "按 V 觉醒") if hero else ("按住「御」聚气觉醒" if touch_on else "按住 V 聚气觉醒")
 		_awk_lab.text = "觉醒已满　" + ("" if air else "腾空后") + how
 		_awk_lab.modulate = Color(1.0, 0.86, 0.45)
 	else:
 		_awk_fill.color = Color(lc.r, lc.g, lc.b, 0.9)
+		_awk_vb.call("set_value", k, false)
+		_awk_vb.set("col", Color(lc.r, lc.g, lc.b).lerp(VK.SKY, 0.3))
+		_awk_vb.set("pulse", 0.0)
 		_awk_lab.text = "觉醒 %d%%" % int(a.awaken)
 		_awk_lab.modulate = Color(1, 1, 1, 0.7)

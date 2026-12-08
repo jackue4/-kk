@@ -12,10 +12,18 @@ extends CanvasLayer
 ## 档位怎么定（tier_for）：重击 / 技能出手后的一小段时间里至少 1 档；比最近的平均伤害高出一截（或一下打掉目标两成五以上血）→ 2 档；
 ##   觉醒招 / 大罡剑阵 / 觉醒爆发后的一小段时间 → 3 档。调用方也可以直接给 tier。
 ## 字体用随包的粗宋（思源宋体 Heavy，桌面 / 网页一样），字号只有固定几档（换字号会现画字形），动画全靠缩放。
+## 2026-12-08「晴空漫画」全游戏界面换风格（_tasks/vivid/STYLE.md）：
+##   · 字换成得意黑（VK.title：斜体粗），一律粗墨描边 + 墨色硬投影（不糊）；
+##   · 颜色：普通白 / 重击黄 / 高伤（暴击）粉渐变 + 「!」+ 身后一小圈放射线 / 大招黄 → 粉渐变 + 「!」+ 一大圈放射线 + 底下一道黄绿斜杠（替掉朱砂笔触）；
+##     AI 道友 / 别人打的是淡蓝小字；
+##   · 击杀印换成粉色斜签里一个白「斩」（硬投影、砸下来）。
+##   PopFx 原样留着（break_reel.gd 借它的逐字入场）。
 ## 故意不写 class_name：用 preload 引用（Vfx.damage_number 转到这里）。
 
 const UiStyle := preload("res://scripts/ui_style.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
+const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
 
 ## [字号, 单位字号比例, 存活秒, 入场起始缩放, 入场秒, 收尾上飘像素, 震动像素, 震动秒, 倾斜度数, 描边]
 const TIERS := [
@@ -25,10 +33,10 @@ const TIERS := [
 	[98, 0.60, 1.60, 3.3, 0.16, 104.0, 14.0, 0.26, 9.0, 16],
 ]
 const ALLY := [32, 0.7, 0.70, 0.6, 0.08, 46.0, 0.0, 0.0, 0.0, 8]
-const INK := Color(0.10, 0.06, 0.05)                 # 墨色描边
-const PAPER := Color(1.0, 0.97, 0.90)                # 纸白
-const GOLD := Color(1.0, 0.84, 0.38)
-const CINNABAR := Color(0.80, 0.12, 0.08)            # 朱砂
+const INK := Color("161a26")                         # 墨色描边（= VK.INK）
+const PAPER := Color(1.0, 1.0, 1.0)                  # 普通档：白
+const GOLD := Color("ffd23c")                        # 重击：黄（= VK.YELLOW）
+const CINNABAR := Color("ff3d8e")                    # 高伤 / 大招 / 斩印：亮粉（= VK.PINK）
 const MAX_LIVE := 36
 const MAX_LIVE_LITE := 24
 
@@ -83,7 +91,7 @@ static func mark_ult(hold := 2.4) -> void:
 
 static func font() -> Font:
 	if _font == null:
-		_font = UiStyle.bundled(UiStyle.TITLE_FILE)
+		_font = VK.title()      # 得意黑（缺字落到正文粗黑体）
 		if _font == null:
 			_font = Vfx.font
 	return _font
@@ -191,78 +199,70 @@ class PopFx extends RichTextEffect:
 		return true
 
 
-## 大招数字底下的一笔朱砂：起笔重、收笔细，尾巴带几丝飞白；reveal 0 → 1 是一笔刷过去
+## 大招数字底下的一道斜杠（2026-12-08 起：黄绿实心斜条 + 墨边 + 墨色硬投影，替掉原来的朱砂笔触）；reveal 0 → 1 是从左往右刷出来
+## 类名沿用 Swash（字典里的键也还叫 swash）
 class Swash extends Node2D:
 	var w := 200.0
 	var h := 60.0
 	var reveal := 0.0
-	var col := Color(0.80, 0.12, 0.08, 0.92)
-	var _top := PackedFloat32Array()
-	var _bot := PackedFloat32Array()
-	var _dots: Array = []
+	var col := VK.LIME
 
 	func setup(width: float, height: float) -> void:
 		w = width
 		h = height
 		reveal = 0.0
-		_top.resize(25)
-		_bot.resize(25)
-		for j in 25:
-			_top[j] = randf_range(-0.09, 0.09)
-			_bot[j] = randf_range(-0.09, 0.09)
-		_dots.clear()
-		for j in 4:
-			_dots.append([Vector2(randf_range(-0.5, 0.55) * w, (randf() * 2.0 - 1.0) * h * 0.8), randf_range(0.03, 0.08) * h])
 		queue_redraw()
-
-	func _thick(u: float) -> float:
-		# 起笔圆钝一顿，往后渐细
-		return h * 0.5 * (0.55 + 0.45 * sin(PI * pow(u, 0.6))) * pow(1.0 - u * 0.85, 0.7) * clampf(u * 8.0 + 0.35, 0.0, 1.0)
 
 	func _draw() -> void:
 		if reveal <= 0.0:
 			return
-		var m := maxi(2, int(ceil(24.0 * reveal)) + 1)
-		var pts := PackedVector2Array()
-		for j in m:
-			var u := minf(float(j) / 24.0, reveal)
-			var x := -w * 0.5 + w * u
-			var y := sin(u * 2.4) * h * 0.08
-			pts.append(Vector2(x, y - _thick(u) * (1.0 + _top[j])))
-		for j in range(m - 1, -1, -1):
-			var u := minf(float(j) / 24.0, reveal)
-			var x := -w * 0.5 + w * u
-			var y := sin(u * 2.4) * h * 0.08
-			pts.append(Vector2(x, y + _thick(u) * (1.0 + _bot[j])))
-		draw_colored_polygon(pts, col)
-		# 飞白：尾端几道细丝
-		if reveal > 0.7:
-			var c2 := Color(col.r, col.g, col.b, col.a * 0.7)
-			for s in 3:
-				var yy := (float(s) - 1.0) * h * 0.16
-				draw_line(Vector2(w * 0.25, yy), Vector2(w * (0.25 + 0.3 * (reveal - 0.7) / 0.3) + float(s) * 6.0, yy + h * 0.05), c2, maxf(h * 0.05, 1.5))
-		for d: Array in _dots:
-			if (d[0] as Vector2).x < -w * 0.5 + w * reveal:
-				draw_circle(d[0] as Vector2, float(d[1]), col)
+		var e := 1.0 - pow(1.0 - reveal, 3.0)
+		var r := Rect2(Vector2(-w * 0.5, -h * 0.5), Vector2(w * e, h))
+		var pts := VK.para(r, 0.45)
+		VK.fill(self, VK.shift(pts, Vector2(h * 0.12, h * 0.16)), Color(VK.INK, 0.9 * col.a))
+		VK.fill(self, pts, col)
+		# 上沿一道白（漫画的高光边）
+		VK.fill_clip(self, VK.para(Rect2(Vector2(-w, -h * 0.5), Vector2(w * 3.0, h * 0.18)), 0.0), pts, Color(1, 1, 1, 0.55 * col.a))
+		VK.outline(self, pts, Color(VK.INK, col.a), maxf(h * 0.07, 2.0))
 
 
-## 击杀印：朱砂方印里一个白「斩」
+## 高伤 / 大招身后的一圈漫画放射线（u 0 → 1 往外扩、变细、淡掉）
+class Burst extends Node2D:
+	var col := VK.YELLOW
+	var col2 := Color(0, 0, 0, 0)
+	var r0 := 20.0
+	var r1 := 120.0
+	var n := 12
+	var u := 0.0
+	var seed_ := 0
+
+	func _draw() -> void:
+		if u <= 0.0 or u >= 1.0:
+			return
+		HK.rays(self, Vector2.ZERO, col, r0, r1, n, u, seed_)
+		if col2.a > 0.0:
+			HK.rays(self, Vector2.ZERO, col2, r0 * 0.8, r1 * 0.7, maxi(n / 2, 5), clampf(u * 1.15, 0.0, 1.0), seed_ + 5)
+
+
+## 击杀印（2026-12-08 起）：粉色斜签里一个白「斩」，墨色硬投影 + 墨边
 class Seal extends Node2D:
 	var sz := 30.0
 	var f: Font
 
 	func _draw() -> void:
-		var r := Rect2(Vector2(-sz, -sz) * 0.5, Vector2(sz, sz))
-		draw_rect(r, Color(0.80, 0.12, 0.08, 0.95))
-		draw_rect(r.grow(-sz * 0.07), Color(1.0, 0.94, 0.86, 0.9), false, maxf(sz * 0.05, 1.0))
+		var r := Rect2(Vector2(-sz * 0.62, -sz * 0.5), Vector2(sz * 1.24, sz))
+		var pts := VK.para(r, 0.24)
+		VK.fill(self, VK.shift(pts, Vector2(sz * 0.1, sz * 0.13)), VK.INK)
+		VK.fill(self, pts, CINNABAR)
+		VK.outline(self, pts, VK.INK, maxf(sz * 0.07, 1.5))
 		if f != null:
-			var fs := int(sz * 0.72)
-			var ss := f.get_string_size("斩", HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-			draw_string(f, Vector2(-ss.x * 0.5, fs * 0.36), "斩", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.96, 0.9))
+			VK.text(self, f, "斩", 0.0, 0.0, int(sz * 0.74), Color.WHITE, 1, maxi(int(sz * 0.12), 2), VK.INK)
 
 
 func _new_node() -> Dictionary:
 	var holder := Node2D.new()
+	var bu := Burst.new()
+	holder.add_child(bu)
 	var sw := Swash.new()
 	holder.add_child(sw)
 	var r := RichTextLabel.new()
@@ -279,7 +279,7 @@ func _new_node() -> Dictionary:
 	seal.f = font()
 	holder.add_child(seal)
 	add_child(holder)
-	return {"holder": holder, "rtl": r, "fx": fx, "swash": sw, "seal": seal}
+	return {"holder": holder, "rtl": r, "fx": fx, "swash": sw, "seal": seal, "burst": bu}
 
 
 func _hex(c: Color) -> String:
@@ -302,44 +302,43 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 	var custom: Color = o.get("color", Color.WHITE)
 	match tier:
 		-1:
-			fill = Color(0.80, 0.86, 0.93)
-			ol = Color(0.10, 0.12, 0.16)
+			fill = Color(0.80, 0.87, 1.0)       # 别人打的：淡蓝
 		0:
 			if not custom.is_equal_approx(Color.WHITE) and not custom.is_equal_approx(Color(1.0, 0.85, 0.5)):
-				fill = Color.WHITE.lerp(custom, 0.6)
+				fill = Color.WHITE.lerp(custom, 0.5)
 		1:
 			fill = GOLD
-			ol = Color(0.22, 0.10, 0.02)
 		2:
-			fill = Color(1.0, 0.52, 0.22)
-			ol = Color(0.26, 0.04, 0.02)
+			fill = Color(1.0, 0.62, 0.78)
 		3:
-			fill = Color(1.0, 0.86, 0.42)
-			ol = Color(0.30, 0.02, 0.02)
+			fill = GOLD
 	r.add_theme_font_size_override("normal_font_size", fs)
 	r.add_theme_constant_override("outline_size", int(P[9]))
 	r.add_theme_color_override("font_outline_color", ol)
 	r.add_theme_color_override("default_color", fill)
-	var shadow := tier >= 1
-	r.add_theme_color_override("font_shadow_color", Color(0.05, 0.02, 0.02, 0.55) if shadow else Color(0, 0, 0, 0))
-	r.add_theme_constant_override("shadow_offset_x", 3 if shadow else 0)
-	r.add_theme_constant_override("shadow_offset_y", 4 if shadow else 0)
-	r.add_theme_constant_override("shadow_outline_size", int(P[9]) if shadow else 0)
+	# 墨色硬投影：往右下错开、不糊（档越高错得越开）
+	var so := [2, 3, 4, 5, 6][clampi(tier + 1, 0, 4)] as int
+	r.add_theme_color_override("font_shadow_color", Color(INK, 0.92))
+	r.add_theme_constant_override("shadow_offset_x", so)
+	r.add_theme_constant_override("shadow_offset_y", so + 1)
+	r.add_theme_constant_override("shadow_outline_size", int(P[9]))
 	# 拆成数字和单位（1.234万 → 「1.234」大字 +「万」小字）
 	var main := text
 	var unit := ""
 	while main.length() > 1 and "万亿".contains(main.right(1)):
 		unit = main.right(1) + unit
 		main = main.left(main.length() - 1)
+	# 高伤 / 大招：后面跟一个「!」（和单位一样小一号）
+	var bang := "!" if tier >= 2 else ""
 	var f := font()
-	var tw := f.get_string_size(main, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (f.get_string_size(unit, HORIZONTAL_ALIGNMENT_LEFT, -1, us).x if unit != "" else 0.0)
+	var tw := f.get_string_size(main, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (f.get_string_size(unit + bang, HORIZONTAL_ALIGNMENT_LEFT, -1, us).x if unit + bang != "" else 0.0)
 	fx.delay = 0.0 if tier <= 0 else (0.022 if tier == 1 else (0.03 if tier == 2 else 0.04))
 	fx.drop = 0.0 if tier <= 0 else float(fs) * (0.35 if tier == 1 else 0.5)
 	fx.dur = 0.1 if tier <= 1 else 0.13
 	fx.grad = tier >= 2
-	fx.n = main.length() + unit.length()
-	fx.ca = Color(1.0, 0.80, 0.36) if tier == 2 else Color(1.0, 0.97, 0.66)
-	fx.cb = Color(1.0, 0.36, 0.16) if tier == 2 else Color(1.0, 0.50, 0.18)
+	fx.n = main.length() + unit.length() + bang.length()
+	fx.ca = Color(1.0, 0.74, 0.87) if tier == 2 else GOLD          # 高伤：浅粉 → 粉；大招：黄 → 粉
+	fx.cb = CINNABAR
 	fx.shine = tier == 3
 	# 元素上色（别人打的灰字不上）
 	var tf := tint_fill
@@ -356,21 +355,33 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 		fx.ca = tf.lightened(0.4)
 		fx.cb = tf.darkened(0.12)
 	var bb := "[center][pop]" + main
-	if unit != "":
-		bb += "[font_size=%d]%s[/font_size]" % [us, unit]
+	if unit + bang != "":
+		bb += "[font_size=%d]%s[/font_size]" % [us, unit + bang]
 	bb += "[/pop][/center]"
 	r.text = bb
 	var bw := tw + float(P[9]) * 2.0 + 40.0
 	var bh := float(fs) * 1.6
 	r.size = Vector2(bw, bh)
 	r.position = Vector2(-bw * 0.5, -bh * 0.5)
-	# 朱砂笔触（只有大招档）
+	# 黄绿斜杠（只有大招档）：压在数字下半截后面
 	var sw: Swash = n["swash"]
 	sw.visible = tier == 3
 	if tier == 3:
-		sw.setup(tw * 1.25 + float(fs) * 0.6, float(fs) * 0.95)
-		sw.position = Vector2(-float(fs) * 0.08, float(fs) * 0.08)
+		sw.setup(tw * 1.15 + float(fs) * 0.5, float(fs) * 0.42)
+		sw.position = Vector2(-float(fs) * 0.04, float(fs) * 0.06)
 		sw.rotation = deg_to_rad(-6.0)
+	# 放射线（高伤小一圈、大招一大圈）：在字的中心后面
+	var bu: Burst = n["burst"]
+	bu.visible = tier >= 2
+	if tier >= 2:
+		bu.position = Vector2(0.0, -float(fs) * 0.12)
+		bu.u = 0.0
+		bu.seed_ = randi()
+		bu.col = GOLD if tier == 3 else Color(CINNABAR, 0.9)
+		bu.col2 = Color(1, 1, 1, 0.85) if tier == 3 else Color(0, 0, 0, 0)
+		bu.r0 = float(fs) * 0.45
+		bu.r1 = float(fs) * (2.6 if tier == 3 else 1.6)
+		bu.n = 18 if tier == 3 else 11
 	# 击杀印
 	var seal: Seal = n["seal"]
 	var kill := bool(o.get("kill", false)) and tier >= 0
@@ -493,6 +504,13 @@ func _process(_dt: float) -> void:
 				sw.reveal = rv
 				sw.queue_redraw()
 			sw.modulate.a = 1.0 - clampf(et * 1.6, 0.0, 1.0)
+		if tier >= 2:
+			var bu: Burst = n["burst"]
+			var bd := 0.5 if tier == 3 else 0.36
+			var bv := clampf((t - 0.03) / bd, 0.0, 1.0)
+			if bv != bu.u:
+				bu.u = bv
+				bu.queue_redraw()
 		if n["kill"]:
 			var seal: Seal = n["seal"]
 			var kt := t - 0.12

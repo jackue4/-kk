@@ -19,6 +19,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")
 const SHADER := preload("res://shaders/manga_frame.gdshader")
+const CineTitle := preload("res://scripts/vivid/cine_title.gd")      # 2026-12-08 晴空漫画：题字换成漫画字牌
 
 const BUILD_MAX := 0.9        # 蓄势最多这么久（等不到起手招的判定就自己往下走）
 const BUILD_SLOW := 0.5       # 蓄势时本机战斗时钟放慢到多少
@@ -47,7 +48,7 @@ var _right := Vector3.RIGHT
 var _layer: CanvasLayer
 var _rect: ColorRect
 var _mat: ShaderMaterial
-var _lab: Label
+var _ttl: Control             # 题字（scripts/vivid/cine_title.gd）
 var _burst_done := false
 var _bar := 0.0
 var _n_manga := 0
@@ -74,12 +75,8 @@ func _ready() -> void:
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rect.material = _mat
 	_layer.add_child(_rect)
-	_lab = Label.new()
-	_lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_lab.visible = false
-	_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lab.add_theme_font_override("font", UiStyle.brush())
-	_layer.add_child(_lab)
+	_ttl = CineTitle.new()
+	_layer.add_child(_ttl)
 	played += 1
 	dbg.clear()
 	_sil_setup()
@@ -439,34 +436,21 @@ func _apply(_dt: float) -> void:
 	_title_show(show_title, vs, inv > 0.5, k)
 
 
-## 题字：竖着写在画面右侧，漫画帧里是墨黑字白边，颜色回来之后换成这位英雄的颜色、淡出
+## 题字（2026-12-08 晴空漫画：竖排漫画字牌 scripts/vivid/cine_title.gd，字一个个砸下来）：漫画帧里只用黑白
+##（白纸帧黑签白字、反白帧白签黑字），颜色回来之后黑签白字 + 这位英雄的本色竖条 / 投影 + 粉 / 黄绿点缀，再淡出
 func _title_show(on: bool, vs: Vector2, inverted: bool, k: float) -> void:
 	if not on or title == "":
-		_lab.visible = false
+		if _ttl.call("shown"):
+			_ttl.call("hide_now")
 		return
-	var n := title.length()
-	var fs := int(vs.y * minf(0.2, 0.74 / float(n)))
-	if not _lab.visible:
-		_lab.text = "\n".join(title.split(""))
-		_lab.add_theme_font_size_override("font_size", fs)
-		_lab.add_theme_constant_override("line_spacing", -int(float(fs) * 0.16))
-		_lab.add_theme_constant_override("outline_size", maxi(int(float(fs) * 0.16), 6))
-		_lab.size = Vector2(float(fs) * 1.6, vs.y)
-		_lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_lab.visible = true
-	# 桌面写在右侧；触屏右下是一簇按键（进了漫画帧是一片黑圆），题字挪到左侧
-	var scene := get_tree().current_scene
-	var touch_on := scene != null and scene.get("touch") != null and _ui_hidden.is_empty()      # 触屏键演出期间藏了（ui_hide）：照样写在右侧
-	_lab.position = Vector2(vs.x * (0.21 if touch_on else 0.76) - float(fs) * 0.8, 0.0)
-	var ink := Color(0.04, 0.04, 0.05)
-	var paper := Color(1.0, 1.0, 1.0)
+	if not bool(_ttl.call("shown")):
+		# 桌面写在右侧；触屏右下是一簇按键（进了漫画帧是一片黑圆），题字挪到左侧
+		var scene := get_tree().current_scene
+		var touch_on := scene != null and scene.get("touch") != null and _ui_hidden.is_empty()      # 触屏键演出期间藏了（ui_hide）：照样写在右侧
+		_ttl.call("play", title, {"sub": "觉醒", "en": "AWAKEN //", "col": col, "cx": vs.x * (0.21 if touch_on else 0.78),
+				"manga": k >= 0.5, "inverted": inverted, "speed": 2.4})      # 第三张冲击帧只停 0.13 秒：字要在这一下里砸完
+	_ttl.call("set_mode", k >= 0.5, inverted)
 	var a := 1.0
 	if _phase == 2:
 		a = clampf(1.0 - (_pt - 0.2) / 0.22, 0.0, 1.0)
-	var fg := paper if inverted else ink
-	var bg := ink if inverted else paper
-	if k < 0.5:
-		fg = Color.WHITE.lerp(col, 0.55)
-		bg = ink
-	_lab.add_theme_color_override("font_color", Color(fg, a))
-	_lab.add_theme_color_override("font_outline_color", Color(bg, a))
+	_ttl.set("alpha", a)

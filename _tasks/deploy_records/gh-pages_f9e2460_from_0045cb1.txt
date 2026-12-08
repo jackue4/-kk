@@ -1,0 +1,9 @@
+2026-12-08 上午 gh-pages 0045cb1 -> f9e2460（叠包：底 = 线上 0045cb1，只换我的项；工作区里别的会话 09:08 之后的改动 fest_kit / kit_base / kit_canghong2 / inherit_* / page_* / raid_hud / raid_manager / raid_pickup / tsb_show 没带上）
+用户原话：「给我的游戏加入一个新手教学指引……当玩家第一次进入游戏的时候，进入一个纯空白的测试场景，前面放一个木桩……」+「调整ui风格，按钮没有立体感，整体风格我要轻松明亮那种视觉……你先打个样」
+- 新增 scripts/tutor/（tutor_store / tutor_steps / tutor_ui / tutor_level / tutor_hub / tutor_selftest）六个脚本（.gdc + .remap）
+- 改：main.gdc（enter_tutorial、教学场关卡、开机新号直进）、unlock_ui.gdc（教学场里的触屏光圈）、ex/meta_rank.gdc（境界页「新手教学」按钮）、fruit_layer.gdc（tutor_open：教学场里传承四招不看熟练）
+- 补字字体三份 fontdata（font_title_patch / font_check / font_brush_subset 跑过）、uid_cache 合并
+- pck 56,753,200 -> 56,865,564，md5 fb1b2929a6af13c5359fee30302b47dc；pck_diff 只差上面 12 新增 + 8 项
+- 自检：桌面 1600x900、触屏 1701x900（Forward+）各 22 项全过；本地无界面 Edge probe_tut.html（--tutorial --tutor-test --touch）22 项全过、0 SCRIPT ERROR；
+  正式 index.html 全新浏览器档 = 新号：开机打印「开机进教学场：basic」并进到教学场第 0 / 18 步
+- index.html 只改了 fileSizes 里的 pck 大小；js / wasm / worklet 沿用线上。源码没提交

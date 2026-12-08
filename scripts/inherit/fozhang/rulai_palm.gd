@@ -26,6 +26,7 @@ const HeroFx := preload("res://scripts/hero_fx.gd")
 const QiFx := preload("res://scripts/qi_fx.gd")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")
+const CineTitle := preload("res://scripts/vivid/cine_title.gd")      # 2026-12-08 晴空漫画：题字换成漫画字牌
 const MANGA := preload("res://shaders/manga_frame.gdshader")
 const MODEL := preload("res://assets/inherit/fozhang/rulai.glb")
 const SH_BODY := preload("res://shaders/rulai_faxiang.gdshader")
@@ -104,7 +105,7 @@ var _rt := 0.0                # 落掌后的真实时间
 var _layer: CanvasLayer = null
 var _rect: ColorRect = null
 var _mm: ShaderMaterial = null
-var _lab: Label = null
+var _ttl: Control             # 题字（scripts/vivid/cine_title.gd） = null
 var _ui: Array = []
 var _bar := 0.0
 var _frames := 0
@@ -723,13 +724,8 @@ func _cine_begin() -> void:
 	_rect.material = _mm
 	_rect.visible = false
 	_layer.add_child(_rect)
-	_lab = Label.new()
-	_lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_lab.visible = false
-	_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_lab.add_theme_font_override("font", UiStyle.brush())
-	_layer.add_child(_lab)
+	_ttl = CineTitle.new()
+	_layer.add_child(_ttl)
 	_ui = AwakenCine.ui_hide(get_tree())
 
 
@@ -816,29 +812,20 @@ func _fit(look: Vector3, eye: Vector3) -> Vector3:
 	return look + (p - look) * 0.88
 
 
-## 题字：竖排「如来神掌」（同神龙降世 / 觉醒演出），放在画面右侧
+## 题字：竖排「如来神掌」（2026-12-08 晴空漫画：漫画字牌 scripts/vivid/cine_title.gd，同神龙降世 / 觉醒演出），放在画面右侧；
+## 反白冲击帧里白签黑字（黑白），之后黑签白字 + 本色点缀，淡出
 func _title(on: bool, vs: Vector2, inverted: bool) -> void:
 	if not on:
-		_lab.visible = false
+		if bool(_ttl.call("shown")):
+			_ttl.call("hide_now")
 		return
-	var text := "如来神掌"
-	var fs := int(vs.y * minf(0.2, 0.74 / float(text.length())))
-	if not _lab.visible:
-		_lab.text = "\n".join(text.split(""))
-		_lab.add_theme_font_size_override("font_size", fs)
-		_lab.add_theme_constant_override("line_spacing", -int(float(fs) * 0.16))
-		_lab.add_theme_constant_override("outline_size", maxi(int(float(fs) * 0.16), 6))
-		_lab.size = Vector2(float(fs) * 1.6, vs.y)
-		_lab.visible = true
-	_lab.position = Vector2(vs.x * 0.78 - float(fs) * 0.8, 0.0)
-	var ink := Color(0.04, 0.04, 0.05)
-	var fg := Color.WHITE if inverted else Color.WHITE.lerp(col, 0.6)
-	var bg := ink
+	if not bool(_ttl.call("shown")):
+		_ttl.call("play", "如来神掌", {"sub": "终结", "en": "FINISH //", "col": col, "cx": vs.x * 0.78, "manga": inverted, "inverted": inverted, "speed": 1.6})
+	_ttl.call("set_mode", inverted, inverted)
 	var a := 1.0
 	if _rt > FRAME + HOLD:
 		a = clampf(1.0 - (_rt - FRAME - HOLD) / 0.2, 0.0, 1.0)
-	_lab.add_theme_color_override("font_color", Color(fg, a))
-	_lab.add_theme_color_override("font_outline_color", Color(bg, a))
+	_ttl.set("alpha", a)
 
 
 func _cine_end() -> void:

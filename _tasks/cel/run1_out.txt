@@ -1,0 +1,82 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[meadow] 载入 0.70s（黑场起 1594ms），方块世界：地块 10  累计生成 10  最长帧 136.0 ms
+[shot] raid_00_spawn
+[raid] 出生点：区域 木兰草原 帧率 62 最长帧 141ms 小怪 10 修士 1 掉落 0 绘制调用 299 图元 287k 地块 121
+[raid] 出生点（藏起怪和修士，仅场景）：区域 木兰草原 帧率 60 最长帧 17ms 小怪 15 修士 2 掉落 0 绘制调用 303 图元 296k 地块 121
+[shot] cel_3_0
+[cel] 档位 1
+[shot] cel_3_1
+--res://shaders/hero_skin.gdshader--
+   18 | 
+   19 | 
+E  20-> #include "res://shaders/cel/cel_light.gdshaderinc"
+   21 | 
+   22 | 
+--res://shaders/cel/cel_light.gdshaderinc--
+   55 |  if ( 0.4  > 0.0) {
+   56 |  float fres = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+E  57->  float rim = smoothstep(0.56, 0.6, fres * clamp(ndl * 0.5 + 0.6, 0.0, 1.0));
+   58 |  DIFFUSE_LIGHT += lc * rim *  0.4  * smoothstep(0.45, 0.55, ATTENUATION);
+   59 |  }
+[cel] 档位 2
+[shot] cel_3_2
+[cel] 档位 3
+[shot] cel_3_3
+[shot] cel_3_3w
+[cel] 档位 0
+[shot] cel_3_far0
+--res://shaders/hero_skin.gdshader--
+   18 | 
+   19 | 
+E  20-> #include "res://shaders/cel/cel_light.gdshaderinc"
+   21 | 
+   22 | 
+--res://shaders/cel/cel_light.gdshaderinc--
+   55 |  if ( 0.4  > 0.0) {
+   56 |  float fres = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+E  57->  float rim = smoothstep(0.56, 0.6, fres * clamp(ndl * 0.5 + 0.6, 0.0, 1.0));
+   58 |  DIFFUSE_LIGHT += lc * rim *  0.4  * smoothstep(0.45, 0.55, ATTENUATION);
+   59 |  }
+[cel] 档位 3
+[shot] cel_3_far3
+[cel] 档位 0
+[shot] cel_0_0
+[cel] 档位 1
+[shot] cel_0_1
+--res://shaders/hero_skin.gdshader--
+   18 | 
+   19 | 
+E  20-> #include "res://shaders/cel/cel_light.gdshaderinc"
+   21 | 
+   22 | 
+--res://shaders/cel/cel_light.gdshaderinc--
+   55 |  if ( 0.4  > 0.0) {
+   56 |  float fres = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+E  57->  float rim = smoothstep(0.56, 0.6, fres * clamp(ndl * 0.5 + 0.6, 0.0, 1.0));
+   58 |  DIFFUSE_LIGHT += lc * rim *  0.4  * smoothstep(0.45, 0.55, ATTENUATION);
+   59 |  }
+[cel] 档位 2
+[shot] cel_0_2
+[cel] 档位 3
+[shot] cel_0_3
+[shot] cel_0_3w
+[cel] 档位 0
+[shot] cel_0_far0
+--res://shaders/hero_skin.gdshader--
+   18 | 
+   19 | 
+E  20-> #include "res://shaders/cel/cel_light.gdshaderinc"
+   21 | 
+   22 | 
+--res://shaders/cel/cel_light.gdshaderinc--
+   55 |  if ( 0.4  > 0.0) {
+   56 |  float fres = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+E  57->  float rim = smoothstep(0.56, 0.6, fres * clamp(ndl * 0.5 + 0.6, 0.0, 1.0));
+   58 |  DIFFUSE_LIGHT += lc * rim *  0.4  * smoothstep(0.45, 0.55, ATTENUATION);
+   59 |  }
+[cel] 档位 3
+[shot] cel_0_far3
+[cel] 档位 0
+[cel] 拍完

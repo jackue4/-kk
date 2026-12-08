@@ -1808,6 +1808,45 @@ func _fruit_drops() -> void:
 	for t3 in 5:
 		tier_ok = tier_ok and int(sb1[t3]) == int(sb0[t3]) + t3 + 1
 	say("fdrop 五阶碎片分账 %s：%s → %s（每阶 +1 / +2 / +3 / +4 / +5）· 名字 %s" % ["PASS" if tier_ok else "FAIL", str(sb0), str(sb1), InhDefs.shard_item(4, 1)["name"]])
+	# §二十五（12-08 碎片掉率 ×约 10）：① 顶部「获得」——接连捡到几阶碎片并成一条滚数「传承碎片 +7（灵 ×2 · 凡 ×5）」，只有一阶照旧「玄阶碎片 ×2」；
+	# ② 普通怪掉的同种碎片落在旁边已有的一堆附近（2.6 米内）就并进那一堆
+	var hud2: Variant = mgr.get("hud")
+	var feed_ok := false
+	var feed_s := "-"
+	if hud2 != null:
+		await wait(3.2)      # 前面的「获得」条都淡掉
+		var nf0 := int(hud2.get("n_feed"))
+		hud2.call("feed", InhDefs.shard_item(0, 3), 1)
+		await wait(0.3)
+		hud2.call("feed", InhDefs.shard_item(1, 2), 1)
+		await wait(0.3)
+		hud2.call("feed", InhDefs.shard_item(0, 2), 1)
+		await wait(0.25)
+		var fe0: Dictionary = (hud2.get("_feed") as Array)[0]
+		var nm_t := str((fe0["name"] as Label).text)
+		var cn_t := str((fe0["cnt"] as Label).text)
+		var dt_t := str((fe0["det"] as Label).text)
+		await snap("fdrop_feed")
+		var one_row := int(hud2.get("n_feed")) == nf0 + 1
+		await wait(3.2)
+		hud2.call("feed", InhDefs.shard_item(2, 2), 1)
+		await wait(0.2)
+		var fe1: Dictionary = (hud2.get("_feed") as Array)[0]
+		var single := str((fe1["name"] as Label).text) == "玄阶碎片" and str((fe1["cnt"] as Label).text) == "×2" and not (fe1["det"] as Label).visible
+		feed_ok = one_row and nm_t == "传承碎片" and cn_t == "+7" and dt_t == "（灵 ×2 · 凡 ×5）" and single
+		feed_s = "%s %s %s（一条=%s，单阶「%s %s」）" % [nm_t, cn_t, dt_t, str(one_row), str((fe1["name"] as Label).text), str((fe1["cnt"] as Label).text)]
+	var mq: Vector3 = o + side * 10.0 + fwd * 14.0
+	mq.y = float(mgr.call("_ground", mq.x, mq.z))
+	mgr.call("_drop_item", mq, InhDefs.shard_item(1, 1), 0.45)
+	var mpk: Node3D = (mgr.get("_pickups") as Array).back()
+	await wait(1.0)
+	var at: Vector3 = mpk.global_position
+	var mg_same := bool(mgr.call("_inh_merge", at + Vector3(0.8, 0.0, 0.6), InhDefs.shard_item(1, 2)))
+	var mg_other := bool(mgr.call("_inh_merge", at, InhDefs.shard_item(2, 1)))
+	var mg_far := bool(mgr.call("_inh_merge", at + Vector3(8.0, 0.0, 0.0), InhDefs.shard_item(1, 1)))
+	var merge_ok := mg_same and not mg_other and not mg_far and int((mpk.get("item") as Dictionary).get("n", 0)) == 3
+	say("fdrop §二十五 %s：获得条 %s · 地上并堆 同阶旁边=%s 别阶=%s 远处=%s → 那一堆 ×%d（应 3）" % ["PASS" if feed_ok and merge_ok else "FAIL", feed_s,
+			str(mg_same), str(mg_other), str(mg_far), int((mpk.get("item") as Dictionary).get("n", 0))])
 	# 杀一圈普通怪：掉在地上的传承物是图标掉落
 	player.global_position = o
 	player.velocity = Vector3.ZERO
@@ -1838,7 +1877,7 @@ func _fruit_drops() -> void:
 	p_none *= 1.0 - float((md.get("shard", [0.0, 0]) as Array)[0])
 	var exp_n := float(mobs.size()) * (1.0 - p_none)
 	say("fdrop 杀 %d 只普通怪：期望地上传承物 %.1f 件，实得 %d 件" % [mobs.size(), exp_n, inh_n])
-	var ok := icon_ok == items.size() and got_all and gone == 3 and listed == 0 and (inh_n >= 1 or exp_n < 3.0) and ss_ghosts == 0 and hover_ok and tier_ok
+	var ok := icon_ok == items.size() and got_all and gone == 3 and listed == 0 and (inh_n >= 1 or exp_n < 3.0) and ss_ghosts == 0 and hover_ok and tier_ok and feed_ok and merge_ok
 	say("fdrop %s：图标掉落 %d/%d（无模型）· 走近吸走 %d/3、材料各 +1=%s、拾取卡片里列了 %d 件传承物 · 杀 %d 只普通怪：地上传承图标 %d 件、别的单件 %d 件 · 本局材料 %s 碎片 %s" % [
 			"PASS" if ok else "FAIL", icon_ok, items.size(), gone, str(got_all), listed, mobs.size(), inh_n, other_n, str(mgr.get("inh_mats")), str(mgr.get("inh_shards"))])
 	flush()
@@ -1883,6 +1922,11 @@ func _fruit_raid() -> void:
 		want += InhDefs.kill_exp(float(mb.get("xp_k")))
 	player.kit.call("press", 0)
 	await wait(0.3)
+	var pk_before: Array = (mgr.get("_pickups") as Array).duplicate()
+	var sg_pre := int((mgr.get("inh_mats") as Dictionary).get("shougu", 0))
+	var sh_pre := 0
+	for v0: Variant in (mgr.get("inh_shards") as Array):
+		sh_pre += int(v0)
 	_raid_kill(mobs)
 	var float_seen := false
 	var t0 := Time.get_ticks_msec()
@@ -1907,12 +1951,25 @@ func _fruit_raid() -> void:
 		for it: Dictionary in (chest.get("items") as Array):
 			if str(it.get("kind", "")).begins_with("inh_"):
 				chest_inh += 1
+	# 2026-11-30 起本机的箱子掉出来那一刻就炸开（raid_manager.spill）、没有「精英的遗物」箱子了：认这一圈新落地的传承物（12-08 §二十五 补的）
+	var spilled := _new_inh_drops(mgr, pk_before) if chest == null else []
+	chest_inh += spilled.size()
 	var bag_n0 := (mgr.get("bag") as Array).size()
 	var sg0 := int((mgr.get("inh_mats") as Dictionary).get("shougu", 0))
+	if chest == null:
+		# 炸开的东西落在人旁边（4.2 米内）的已经自己吸过来记了账：从杀之前的数算起
+		var sh_now := 0
+		for v1: Variant in (mgr.get("inh_shards") as Array):
+			sh_now += int(v1)
+		chest_inh += (1 if sg0 > sg_pre else 0) + (1 if sh_now > sh_pre else 0)
+		sg0 = sg_pre
 	if chest != null:
 		player.global_position = chest.global_position + Vector3(1.2, 0.6, 0.0)
 		await wait(0.7)
 		mgr.call("pick_up", chest, -1)
+	for sp: Node3D in spilled:
+		if is_instance_valid(sp):
+			mgr.call("pick_up", sp, -1)
 	await wait(0.3)
 	await snap("fraid_chest")
 	var sg1 := int((mgr.get("inh_mats") as Dictionary).get("shougu", 0))
@@ -1955,6 +2012,7 @@ func _fruit_raid() -> void:
 	await wait(0.4)
 	var xd := float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0))
 	var is_boss := bool(boss.get("boss"))
+	var pk_b0: Array = (mgr.get("_pickups") as Array).duplicate()
 	_raid_kill([boss])
 	await wait(0.4)
 	var got_b := float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0)) - xd
@@ -1972,6 +2030,18 @@ func _fruit_raid() -> void:
 		mgr.call("pick_up", bchest, -1)
 		await wait(0.35)
 		await snap("fraid_boss")
+	else:
+		# 2026-11-30 起遗藏掉出来就炸开（spill）：认首领倒下后新落地的传承物，一件件拾取（12-08 §二十五 补的）
+		var bsp := _new_inh_drops(mgr, pk_b0)
+		for sp2: Node3D in bsp:
+			var it4: Dictionary = sp2.get("item")
+			b_inh.append("%s×%d" % [str(it4.get("name", "")), int(it4.get("n", 1))])
+		await wait(0.9)
+		await snap("fraid_boss")
+		for sp2: Node3D in bsp:
+			if is_instance_valid(sp2):
+				mgr.call("pick_up", sp2, -1)
+		await wait(0.35)
 	var bw: Array = (InhDefs.DROPS["boss_wander"] as Dictionary)["mats"]
 	var bj := "、".join(b_inh)
 	var boss_ok := is_boss and absf(got_b - 280.0) < 0.5 and b_inh.size() >= 2 and bj.contains("兽骨×%d" % int(bw[0][2])) and bj.contains("灵晶×%d" % int(bw[1][2]))      # 照 DROPS 表（§十四 改过数）
@@ -2036,6 +2106,15 @@ func _fruit_raid() -> void:
 			lv0, xp0, lv1, xp1, tot1 - tot0, run_v, proj, "　".join(mline), disk_s])
 	flush()
 	await wait(4.6)      # 结算页之后回主城
+
+
+## before 之后新落地的单件传承物（inh_mat / inh_shard 的图标掉落；箱子炸开 / 普通怪掉的都算）
+func _new_inh_drops(mgr: Variant, before: Array) -> Array:
+	var out: Array = []
+	for pk: Variant in (mgr.get("_pickups") as Array):
+		if is_instance_valid(pk) and not before.has(pk) and not bool(pk.call("is_chest")) and str((pk.get("item") as Dictionary).get("kind", "")).begins_with("inh_"):
+			out.append(pk)
+	return out
 
 
 func _raid_ring(mgr: Variant, RaidData: GDScript, ri: int, n: int, elite_n: int, r: float) -> Array:

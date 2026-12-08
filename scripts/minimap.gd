@@ -18,11 +18,22 @@ extends Control
 ##   不再围着主角现算；撤离点从关卡的点表画（mgr 没有 _extracts 也行）；点一下 = 神识一扫，按住约半秒打开全屏大地图（关卡的 open_big_map，画法见下面的 BigMap；2026-11-27 改）。
 ##   mgr 上的字段（_pickups / _mobs / _puppets / _bosses / _rivals / _allies / pings / _extracts / net_on / ex_col）没有就跳过，老大世界照旧。
 ## 故意不写 class_name：用 preload 引用。
+## 2026-12-08 晴空漫画换风格（_tasks/vivid/STYLE.md「暗」档）：圆形底图垫一块深色斜切底板（细白边、左边一道粉条、右上黄绿小三角、
+##   英文小字「MAP // 半径」），外圈改成深色环 + 白细线 + 跟着北转的刻度和「北东南西」；自己 = 粉色箭头（墨描边），队友蓝点白边，
+##   小怪红点、精英橙点、Boss 红菱（都带墨边，压在亮地形上也看得清）；「识」字小印改成斜切小签（粉 = 可用、外面呼吸一圈黄绿；
+##   深色 + 底边一道粉进度 = 冷却）；最近传送阵 / 撤离点的距离写在地图下面的黑色斜签里。
+##   底板是单独一个子节点，只在半径变化时重画；标记一律合批（Painter.direct = false：老大世界原来逐个 draw_*，一帧几十次绘制调用）。
+##   全屏大地图（BigMap，搜打撤新图用）没动。
+## 2026-12-08 晚 用户看了局内截图：「小地图不需要底框背景，简单一点」——斜切底板（连同粉条、黄绿角、「MAP //」「090M」）整块拿掉，
+##   只剩圆形地图本体：外圈改成白环（着色器的 ring_col）+ 外侧一道墨色细线（压在亮天空 / 亮地形上也看得出边）；
+##   刻度去掉，「北」留粉色小圆，「东南西」缩小、只描细墨边；「识」签和距离签直接挨着圆盘摆（不再贴在底板上）。
 
 const SHADER := preload("res://shaders/minimap.gdshader")
 const Data := preload("res://scripts/raid_data.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
 const MapDef := preload("res://scripts/ex/map_def.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
+const EDGE := Color(0.02, 0.025, 0.05, 0.9)   # 标记的墨色描边（压在亮的地形色上也分得出来）
 
 const TEX_N := 48
 const TEX_N_LITE := 28         # 没有线程的平台（网页版）：底图在主线程上算，分辨率低一些、不算坡向明暗
@@ -70,7 +81,7 @@ func _ready() -> void:
 	img.fill(Color(0.12, 0.13, 0.14))
 	_tex = ImageTexture.create_from_image(img)
 	_mat.set_shader_parameter("terrain", _tex)
-	_mat.set_shader_parameter("ring_col", UiStyle.GOLD)
+	_mat.set_shader_parameter("ring_col", Color(0.97, 0.975, 1.0))      # 2026-12-08 晚：外圈白环（没有底板了，圆盘自己就是边），外侧墨线由脚本画
 
 
 func _exit_tree() -> void:
@@ -228,7 +239,7 @@ var _pt: Painter
 func _painter() -> Painter:
 	if _pt == null:
 		_pt = Painter.new(self)
-	_pt.direct = not _fixed
+	_pt.direct = false      # 2026-12-08：老大世界也合批（原来 = not _fixed，逐个 draw_* 一帧几十次绘制调用）
 	return _pt
 
 
@@ -244,11 +255,11 @@ func _draw() -> void:
 	var fwd := Vector2(-sin(yaw), -cos(yaw))
 	var p3: Vector3 = mgr.player.global_position
 	var p := Vector2(p3.x, p3.z)
-	# 外圈：纸色环（着色器画的）上压一笔墨圆
-	var enso := UiStyle.tex("enso")
-	if enso != null:
-		var er := SIZE * 0.5 * 1.1
-		draw_texture_rect(enso, Rect2(c - Vector2(er, er), Vector2(er, er) * 2.0), false, Color(UiStyle.LINE, 0.92))
+	# 外圈（2026-12-08 晚）：白环是着色器画的（ring_col），这里在白环外侧压一道墨色细线——没有底板了，
+	# 圆盘直接压在天空 / 亮地形上，光靠白环会糊进去；镜头视野一片很淡的白扇面（上 = 镜头正前方）
+	var rim := SIZE * 0.5 * 0.905
+	pt.poly(PackedVector2Array([c, c + Vector2(-0.6, -0.8) * rim, c + Vector2(0.0, -1.0) * rim, c + Vector2(0.6, -0.8) * rim]), Color(1.0, 1.0, 1.0, 0.07))
+	pt.arc(c, SIZE * 0.5 * 0.988, 0.0, TAU, 65, Color(VK.INK, 0.85), 2.0)
 	# 世界坐标 → [地图上的位置, 是不是出了范围（已经贴到边上）]
 	var at := func(w: Vector3) -> Array:
 		var d := Vector2(w.x, w.z) - p
@@ -281,10 +292,12 @@ func _draw() -> void:
 		if a[1]:
 			continue
 		if m.elite:
-			pt.circle(a[0], 4.0, Color(1.0, 0.62, 0.2))
-			pt.arc(a[0], 6.0, 0.0, TAU, 12, Color(1.0, 0.75, 0.3), 1.2)
+			pt.circle(a[0], 5.4, EDGE)
+			pt.circle(a[0], 4.2, VK.ORANGE)
+			pt.arc(a[0], 7.0, 0.0, TAU, 14, Color(VK.YELLOW, 0.9), 1.4)
 		else:
-			pt.circle(a[0], 2.6, Color(0.95, 0.3, 0.25))
+			pt.circle(a[0], 3.7, EDGE)
+			pt.circle(a[0], 2.7, VK.RED)
 	# Boss：巢穴里的 + 游荡的
 	for b: Variant in _arr("_bosses"):
 		if not (b is Dictionary) or not (b as Dictionary).has("state"):
@@ -297,10 +310,10 @@ func _draw() -> void:
 			bp = (b["node"] as Node3D).global_position
 		if Vector2(bp.x, bp.z).distance_to(p) > 520.0:
 			continue
-		_diamond((at.call(bp) as Array)[0], 6.5 if live else 5.0, Color(0.95, 0.2, 0.18) if live else Color(0.6, 0.2, 0.2))
+		_diamond((at.call(bp) as Array)[0], 6.5 if live else 5.0, VK.RED if live else Color(0.55, 0.2, 0.26))
 	for m: Variant in mobs:
 		if is_instance_valid(m) and m.is_alive() and m.boss and m.roaming:
-			_diamond((at.call(m.global_position) as Array)[0], 6.5, Color(0.95, 0.2, 0.18))
+			_diamond((at.call(m.global_position) as Array)[0], 6.5, VK.RED)
 	# 其他修士（AI）
 	for f: Variant in _arr("_rivals"):
 		if not is_instance_valid(f) or not f.is_alive():
@@ -309,9 +322,10 @@ func _draw() -> void:
 		if a[1]:
 			continue
 		if f.hostile:
-			_tri(a[0], 5.0, Color(1.0, 0.35, 0.3))
+			_tri(a[0], 5.0, VK.RED)
 		else:
-			pt.circle(a[0], 2.4, Color(0.92, 0.94, 0.96))
+			pt.circle(a[0], 3.4, EDGE)
+			pt.circle(a[0], 2.5, Color(0.94, 0.95, 0.98))
 	# 队友（AI 补位的）
 	for f: Variant in _arr("_allies"):
 		if is_instance_valid(f):
@@ -328,7 +342,7 @@ func _draw() -> void:
 			if r.mate:
 				_mate(a[0])
 			elif not a[1]:
-				_tri(a[0], 5.5, Color(1.0, 0.3, 0.25))
+				_tri(a[0], 5.5, VK.RED)
 	# 搜点（2026-11-20）：只画探明了、没搜过、在范围里的。陶罐 = 小方块、灵药圃 = 绿点、坟冢 = 灰十字、宝库 = 紫星、宗门宝罐 = 金方块
 	if mgr.get("search") != null and is_instance_valid(mgr.search):
 		for mk: Array in mgr.search.marks(p3, rng * 1.02):
@@ -455,41 +469,59 @@ func _draw() -> void:
 			var ph := fmod(age * 1.25, 1.0)
 			pt.arc(q, 4.5 + 8.0 * ph, 0.0, TAU, 20, Color(mcol, (1.0 - ph) * 0.95 * fade), 1.8)
 			pt.arc(q, 5.0, 0.0, TAU, 16, Color(mcol.lerp(Color.WHITE, 0.3), 0.85 * fade), 1.4)
-	# 「北」
+	# 方位（2026-12-08 晚 改简单）：刻度去掉；「北」粉底白字小圆骑在白环上，「东南西」小一号、细墨边，收在白环里侧
 	var n := Vector2(Vector2(0, -1).dot(right), -Vector2(0, -1).dot(fwd))   # 世界 -Z 在地图上的方向
-	if font != null:
-		var np := c + n * (SIZE * 0.5 * 0.94)
-		pt.circle(np, 9.5, UiStyle.LINE)
-		pt.circle(np, 8.3, UiStyle.SURF)
-		pt.text(font, np + Vector2(-6.5, 5.0), "北", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiStyle.CINNABAR)
+	var ea := Vector2(Vector2(1, 0).dot(right), -Vector2(1, 0).dot(fwd))    # 世界 +X（东）
+	var dr := SIZE * 0.5 * 0.942
+	var di := SIZE * 0.5 * 0.79
+	var tf := VK.title()
+	_ctext(pt, tf, c + ea * di, "东", 11, Color(1.0, 1.0, 1.0, 0.78), 3)
+	_ctext(pt, tf, c - n * di, "南", 11, Color(1.0, 1.0, 1.0, 0.78), 3)
+	_ctext(pt, tf, c - ea * di, "西", 11, Color(1.0, 1.0, 1.0, 0.78), 3)
+	var np := c + n * dr
+	pt.circle(np, 10.2, VK.INK)
+	pt.circle(np, 8.8, VK.PINK)
+	_ctext(pt, tf, np, "北", 13, VK.WHITE)
 	# 主角：箭头指向身体朝向（相对镜头）
 	var body: float = mgr.player.visual.rotation.y - yaw
 	var up := Vector2(-sin(body), -cos(body))
 	var side := Vector2(-up.y, up.x)
-	pt.poly(PackedVector2Array([c + up * 9.5, c - up * 6.0 + side * 6.5, c - up * 2.5, c - up * 6.0 - side * 6.5]), Color(0.05, 0.05, 0.06))
-	pt.poly(PackedVector2Array([c + up * 7.5, c - up * 4.5 + side * 4.8, c - up * 2.0, c - up * 4.5 - side * 4.8]), Color.WHITE)
+	# 2026-12-08：粉色箭头（粗墨边），左半边提亮一档做出漫画的受光面
+	pt.poly(PackedVector2Array([c + up * 11.5, c - up * 7.2 + side * 8.2, c - up * 3.0, c - up * 7.2 - side * 8.2]), VK.INK)
+	pt.poly(PackedVector2Array([c + up * 8.4, c - up * 5.2 + side * 5.8, c - up * 2.2, c - up * 5.2 - side * 5.8]), VK.PINK)
+	pt.poly(PackedVector2Array([c + up * 8.4, c - up * 2.2, c - up * 5.2 - side * 5.8]), VK.PINK.lightened(0.45))
 	# 最近的传送阵有多远、当前看多大范围
 	if font != null:
 		var txt := ("传送阵 %dm%s" % [int(near_d), "" if near_ok else "（未探明）"]) if near_d < INF else "传送阵皆毁"
 		if _fixed:
 			txt = ("撤离点 %dm" % int(near_d)) if near_d < INF else "此层无撤离点"
-		pt.text_outline(font, Vector2(0.0, SIZE + 16.0), txt, HORIZONTAL_ALIGNMENT_CENTER, SIZE, 15, 5, Color(0.04, 0.04, 0.05, 0.9))
-		pt.text(font, Vector2(0.0, SIZE + 16.0), txt, HORIZONTAL_ALIGNMENT_CENTER, SIZE, 15, UiStyle.TEXT)
+		# 2026-12-08：黑色斜签（细白边、左边一道粉条），直接挨在圆盘下面（晚上去掉了底板）；太长就缩字号，别伸出去压住左右两边的牌子
+		var tfs := 15
+		while tfs > 11 and font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x + 26.0 > SIZE + 12.0:
+			tfs -= 1
+		var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x + 26.0
+		var tr := Rect2(Vector2(SIZE * 0.5 - tw * 0.5, SIZE - 1.0), Vector2(tw, 21.0))
+		pt.poly(VK.para(tr.grow(1.4), 0.3), Color(1.0, 1.0, 1.0, 0.8))
+		pt.poly(VK.para(tr, 0.3), VK.INK)
+		pt.poly(VK.para(Rect2(tr.position, Vector2(tr.size.y * 0.3 + 5.0, tr.size.y)), 0.3), VK.PINK if near_d < INF else Color(1.0, 1.0, 1.0, 0.35))
+		_ctext(pt, font, tr.get_center() + Vector2(3.0, 0.0), txt, tfs, VK.WHITE)
 	# 左上角「识」字小印：朱红 = 神识可用（点小地图就扫），纸色 + 一道朱红弧 = 冷却中
+	# 2026-12-08 改成斜切小签：粉底白字 + 外面呼吸一圈黄绿 = 可用；深色底淡字 + 底边一道粉进度 = 冷却中；晚上去掉底板后挨着圆盘左上
 	if ss != null and is_instance_valid(ss):
-		var sp := Vector2(14.0, 14.0)
-		var rk := float(ss.ready_k())
+		var rk := clampf(float(ss.ready_k()), 0.0, 1.0)
+		var br := Rect2(Vector2(-2.0, 1.0), Vector2(34.0, 26.0))
 		if rk >= 1.0:
 			var pl := 0.5 + 0.5 * sin(tnow * 3.2)
-			pt.circle(sp, 14.5 + 1.5 * pl, Color(UiStyle.CINNABAR, 0.22 * pl))
-			pt.circle(sp, 12.5, UiStyle.CINNABAR)
-			pt.arc(sp, 12.5, 0.0, TAU, 28, Color(UiStyle.LINE, 0.9), 1.2)
+			pt.poly(VK.para(br.grow(2.6 + 1.6 * pl), 0.25), Color(VK.LIME, 0.3 + 0.55 * pl))
+			pt.poly(VK.para(br.grow(1.3), 0.25), VK.INK)
+			pt.poly(VK.para(br, 0.25), VK.PINK)
+			_ctext(pt, VK.title(), br.get_center(), "识", 18, VK.WHITE, 4)
 		else:
-			pt.circle(sp, 12.5, UiStyle.SURF)
-			pt.arc(sp, 12.5, 0.0, TAU, 28, Color(UiStyle.LINE, 0.55), 1.0)
-			pt.arc(sp, 11.0, -PI * 0.5, -PI * 0.5 + TAU * rk, 28, UiStyle.CINNABAR, 2.6)
-		if font != null:
-			pt.text(font, sp + Vector2(-7.5, 5.5), "识", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UiStyle.PAPER if rk >= 1.0 else Color(UiStyle.LINE, 0.6))
+			pt.poly(VK.para(br.grow(1.3), 0.25), Color(1.0, 1.0, 1.0, 0.55))
+			pt.poly(VK.para(br, 0.25), VK.INK2)
+			if rk > 0.03:
+				pt.poly(VK.para(Rect2(Vector2(br.position.x, br.end.y - 5.0), Vector2(br.size.x * rk, 5.0)), 0.25), VK.PINK)
+			_ctext(pt, VK.title(), br.get_center() - Vector2(0.0, 2.0), "识", 17, Color(1.0, 1.0, 1.0, 0.5))
 	pt.flush()      # 合批时：攒下的图形一次画完，再画字（老大世界逐个画过了，这里什么也不做）
 
 
@@ -499,12 +531,26 @@ func _arr(field: String) -> Array:
 	return v if v is Array else []
 
 
+## 一段字竖直居中在 cp（合批的笔）；ow > 0 先描一圈墨边
+func _ctext(pt: Painter, f: Font, cp: Vector2, s: String, fs: int, col: Color, ow := 0) -> void:
+	if f == null or s == "":
+		return
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var pos := Vector2(cp.x - w * 0.5, cp.y + (f.get_ascent(fs) - f.get_descent(fs)) * 0.5)
+	if ow > 0:
+		pt.text_outline(f, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ow, VK.INK)
+	pt.text(f, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
 func _mate(q: Vector2) -> void:
-	_pt.circle(q, 5.0, Color(0.04, 0.08, 0.07))
-	_pt.circle(q, 3.8, UiStyle.JADE.lightened(0.15))
+	_pt.circle(q, 6.0, EDGE)
+	_pt.circle(q, 5.0, VK.WHITE)
+	_pt.circle(q, 3.7, VK.BLUE)      # 2026-12-08：队友 = 蓝点白边（蓝 = 自己人）
 
 
 func _tri(q: Vector2, s: float, col: Color) -> void:
+	var o := s + 1.8
+	_pt.poly(PackedVector2Array([q + Vector2(0, -o - 0.5), q + Vector2(o * 0.87, o * 0.62), q + Vector2(-o * 0.87, o * 0.62)]), EDGE)
 	_pt.poly(PackedVector2Array([q + Vector2(0, -s), q + Vector2(s * 0.87, s * 0.6), q + Vector2(-s * 0.87, s * 0.6)]), col)
 
 

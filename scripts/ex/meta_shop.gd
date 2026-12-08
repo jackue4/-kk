@@ -1,13 +1,25 @@
 extends Control
 ## 「坊市」页（商店，挂在 meta_ui.gd 的壳里）。2026-11-24 用户：「商店也独立成一个单独的入口，重构这块的交互布局，美术」。
-## 2026-11-25 主干解耦：改成修仙版坊市，数据全走 raid_profile.gd / raid_items.gd（老洞府 abode_ui.gd 的坊市 + 丹房 + 出售并在这一页），只用灵石：
-##   左：一列分类 —— 符箓 / 法宝 / 破境丹（货都来自 Items.shop()；2026-12-04 丹药那一栏随修为丹一起删了）｜丹房（Items.recipes()，只剩残片合破境丹）/ 储物戒（扩格）/ 出售；最底下一枚小牌写仓库占了几格（买的东西进仓库）
-##   中：货架（大格子，底下一行价钱，买不起的价钱是红的）；丹房那一栏底下写的是炼制费；「出售」那一栏是仓库里值钱的东西（一样的叠成一格），底下一颗一键出售
-##   右：选中那件的大图标、名字、说明、仓库里有几个，下面「买 1 / 买 10」「炼制」「扩到 N 格」或「卖出 / 卖出这一摞」
-## 买到手图标飞进仓库那枚小牌、灵石数字滚动；古宝以上 / 破境丹卖之前问一句；一键出售先问一句（件数、总价）。
-## 自检用的接口：goto / select / press_action / action_texts / press_bulk / cat_key / find_id（按名字找）。故意不写 class_name。
+## 2026-11-25 主干解耦：改成修仙版坊市，数据全走 raid_profile.gd / raid_items.gd（老洞府 abode_ui.gd 的坊市 + 丹房 + 出售并在这一页），只用灵石。
+## 2026-12-08 全游戏界面换「晴空漫画」风格（规范 _tasks/vivid/STYLE.md，参考图是 CITY SIGNAL 的「背包」页），亮底白卡、重新排版：
+##   左：竖排分类页签（vk_icons 图标 + 中文 + 英文小字；选中 = 墨底白字 + 黄绿角 + 蓝色硬影、往右挪）——
+##       符箓 / 法宝 / 破境丹（货来自 Items.shop()）｜丹房（Items.recipes()，残片合破境丹）/ 储物戒（扩格）/ 出售；最底下一张仓库牌（格数 + 细条，买的东西进仓库）
+##   中：黑底斜角题签「符箓 //」+ 英文小字 + 件数；下面淡彩品阶卡网格（vk_meta Tile，底下一行价钱，买不起是红的）；「出售」那一栏底下一颗粉色一键出售
+##   右：白卡详情栏 —— 蓝色斜块托着大图标（斜纹 / 网点 / 水印英文 / 身后慢转的环）、黑底斜角题签写名字、品阶 / 种类实心斜签、属性行（虚点引线）、
+##       说明、得意黑大号斜体价钱（买不起变红 + 「灵石不足」），最底下粉色主按钮（「买 1 →」「炼制 →」「扩到 N 格 →」「全部卖出 →」，右下黄绿三角、隔一会儿扫光）；
+##       大图的高度按剩下的地方定（内容少大图就大，地方还宽裕就加一枚「属性 // 说明 // 炼制材料」小标题 —— _fit_detail）
+## 动效：进场页签错开滑入、题签黄绿色块擦入、格子一格格弹出来、详情栏从右滑进来；换一件 = 大图标弹出来 + 一圈环、名字题签擦入；
+##   买到手图标飞进仓库牌（到了冒漫画放射线 + 两圈环、格数滚动），卖掉时灵石图标飞向右上灵石牌（壳的灵石数字自己滚）。
+## 古宝以上 / 破境丹卖之前问一句；一键出售先问一句（件数、总价）。
+## 自检用的接口：goto / select / press_action / action_texts / press_bulk / cat_key / find_id（按名字找）。按钮字的开头（买 1 / 买 10 / 炼制 / 扩到 / 卖 1 个 / 全部卖出 / 卖出）别改。
+## 故意不写 class_name。
 
-const MetaKit := preload("res://scripts/ex/meta_kit.gd")
+const MetaKit := preload("res://scripts/vivid/vk_meta.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKFx := preload("res://scripts/vivid/vk_fx.gd")
+const VKButton := preload("res://scripts/vivid/vk_button.gd")
+const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
+const PK := preload("res://scripts/vivid/meta_pages_kit.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Abode := preload("res://scripts/abode_ui.gd")
@@ -16,14 +28,15 @@ const NumFmt := preload("res://scripts/num_fmt.gd")
 
 const BAR_H := 96.0
 const MARGIN := 28.0
-const RAIL_W := 206.0
-const DETAIL_W := 352.0
-const CORNER := 54.0
-const GAP := 12.0
-const COLS := 5
-## 分类：[键, 名字, 图标]。前三栏是 Items.shop() 按物品种类分的；"|" = 一道分隔线
-const CATS := [["tool", "符箓", "tool"], ["gear", "法宝", "gear"], ["key", "破境丹", "key_1"], ["|", "", ""],
-		["alchemy", "丹房", "key_3"], ["ring", "储物戒", "ring"], ["sell", "出售", "lingshi"]]
+const RAIL_W := 214.0
+const TAB_H := 74.0
+const GAP := 14.0
+const TILE_TARGET := 140.0       # 格子大约多宽（按中间多宽排几列，至少 4 列）
+const HDR_H := 50.0
+## 分类：[键, 名字, 图标（vk_icons）, 英文小字]。前三栏是 Items.shop() 按物品种类分的；"|" = 一道分隔
+const CATS := [["tool", "符箓", "fajue", "TALISMAN"], ["gear", "法宝", "sword", "ARTIFACT"], ["key", "破境丹", "pill", "ELIXIR"], ["|", "", "", ""],
+		["alchemy", "丹房", "flame", "ALCHEMY"], ["ring", "储物戒", "wave", "RING"], ["sell", "出售", "lingshi", "SELL"]]
+const FX_ICON := {"atk": "sword", "guard": "shield", "seek": "eye", "vital": "heart"}
 
 var shell: Control
 var start := ""
@@ -36,16 +49,23 @@ var _tiles: Array = []
 
 var _rail: Control
 var _cat_btns := {}
-var _bag_chip: PanelContainer
-var _bag_lab: Label
+var _bag_chip: Control           # 仓库牌（PK.BagChip；飞图标的落点）
 var _mid: Control
+var _hdr: Control                # 中间顶上的题签
 var _scroll: ScrollContainer
 var _grid: GridContainer
 var _bulk: HBoxContainer
 var _detail: PanelContainer
 var _d_box: VBoxContainer
-var _acts: VBoxContainer
-var _tile_w := 172.0
+var _acts: HFlowContainer
+var _hero: Control               # PK.Hero（详情栏顶上那块）
+var _tile_w := 150.0
+var _cols := 5
+var _dw := 430.0                 # 详情栏宽
+var _fit_anchor: Control         # 详情栏「属性」小标题插在它后面（名字题签 / 种类签那一排）
+var _fit_head := ["", ""]        # 小标题 [中文, 英文]；空 = 不加
+var _head_node: Control
+var _det_h := 0.0                # 详情栏该多高（layout 定；内容撑大了 PanelContainer 自己会长，别拿它的 size 算）
 
 
 func _ready() -> void:
@@ -64,44 +84,46 @@ func _build() -> void:
 	for c: Array in CATS:
 		var key := str(c[0])
 		if key == "|":
-			var dv := MetaKit.divider(RAIL_W, Color(MetaKit.GOLD, 0.5))
-			dv.position = Vector2(0.0, y + 2.0)
-			_rail.add_child(dv)
-			y += 20.0
+			var sep := Control.new()
+			sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			sep.position = Vector2(0.0, y)
+			sep.size = Vector2(RAIL_W, 26.0)
+			sep.draw.connect(func() -> void:
+				var yy := sep.size.y * 0.5
+				sep.draw_line(Vector2(4.0, yy), Vector2(RAIL_W - 60.0, yy), Color(VK.INK, 0.16), 1.5, true)
+				VK.slashes(sep, Vector2(RAIL_W - 50.0, yy - 7.0), 14.0, 3, [VK.BLUE, VK.PINK, VK.LIME]))
+			_rail.add_child(sep)
+			y += 26.0
 			continue
-		var b := MetaKit.tab(str(c[1]), RAIL_W, 64.0, 27)
-		b.icon = UiStyle.icon(str(c[2]))
-		b.expand_icon = true
-		b.add_theme_constant_override("icon_max_width", 40)
-		b.add_theme_constant_override("h_separation", 14)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var b := PK.RailTab.new()
+		b.text = str(c[1])
+		b.icon_name = str(c[2])
+		b.en = str(c[3])
 		b.position = Vector2(0.0, y)
-		b.size = Vector2(RAIL_W, 64.0)
+		b.size = Vector2(RAIL_W, TAB_H)
+		b.custom_minimum_size = Vector2(RAIL_W, TAB_H)
 		b.pressed.connect(goto.bind(key))
 		_rail.add_child(b)
 		_cat_btns[key] = b
-		y += 72.0
-	_bag_chip = PanelContainer.new()
-	var bs := MetaKit.glass(12.0, 0.25).duplicate() as StyleBoxFlat
-	bs.content_margin_left = 14.0
-	bs.content_margin_right = 14.0
-	bs.content_margin_top = 8.0
-	bs.content_margin_bottom = 8.0
-	_bag_chip.add_theme_stylebox_override("panel", bs)
-	_bag_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rail.add_child(_bag_chip)
-	_bag_lab = MetaKit.label("", 21, MetaKit.TEXT_DIM)
-	_bag_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bag_chip.add_child(_bag_lab)
+		y += TAB_H + 6.0
+	var chip := PK.BagChip.new()
+	chip.size = Vector2(RAIL_W, 92.0)
+	_rail.add_child(chip)
+	_bag_chip = chip
 
 	_mid = Control.new()
 	_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_mid)
+	_hdr = Control.new()
+	_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hdr.draw.connect(_draw_hdr)
+	_mid.add_child(_hdr)
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	PK.style_scroll(_scroll)
 	_mid.add_child(_scroll)
 	_grid = GridContainer.new()
-	_grid.columns = COLS
+	_grid.columns = _cols
 	_grid.add_theme_constant_override("h_separation", int(GAP))
 	_grid.add_theme_constant_override("v_separation", int(GAP))
 	_scroll.add_child(_grid)
@@ -110,68 +132,73 @@ func _build() -> void:
 	_mid.add_child(_bulk)
 
 	_detail = PanelContainer.new()
-	var s := MetaKit.glass(18.0, 0.32).duplicate() as StyleBoxFlat
-	s.set_content_margin_all(20.0)
-	_detail.add_theme_stylebox_override("panel", s)
+	_detail.add_theme_stylebox_override("panel", PK.card_box(22.0, 30.0))
 	add_child(_detail)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 12)
 	_detail.add_child(v)
 	_d_box = VBoxContainer.new()
-	_d_box.add_theme_constant_override("separation", 8)
+	_d_box.add_theme_constant_override("separation", 10)
 	_d_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(_d_box)
-	_acts = VBoxContainer.new()
-	_acts.add_theme_constant_override("separation", 10)
+	_acts = HFlowContainer.new()
+	_acts.add_theme_constant_override("h_separation", 12)
+	_acts.add_theme_constant_override("v_separation", 10)
+	_acts.layout_direction = Control.LAYOUT_DIRECTION_RTL      # 主按钮是第一个孩子（自检按字头找，「买 1」要排在「买 10」前面），摆在最右（拇指够得着）
 	v.add_child(_acts)
-	for i in 4:
-		var c := MetaKit.art("meta_corner", Vector2(CORNER, CORNER), Color(MetaKit.GOLD, 0.85))
-		c.flip_h = i % 2 == 1
-		c.flip_v = i >= 2
-		c.name = "Corner%d" % i
-		add_child(c)
 
 
 func layout(us: Vector2) -> void:
 	_us = us
-	var bottom := us.y - 18.0
-	var dx := us.x - MARGIN - DETAIL_W - 6.0
-	_detail.position = Vector2(dx, BAR_H + 12.0)
-	_detail.size = Vector2(DETAIL_W, bottom - BAR_H - 20.0)
-	for i in 4:
-		var c := get_node("Corner%d" % i) as Control
-		c.position = _detail.position + Vector2((DETAIL_W - CORNER + 11.0) if i % 2 == 1 else -11.0, (_detail.size.y - CORNER + 11.0) if i >= 2 else -11.0)
-	_rail.position = Vector2(MARGIN, BAR_H + 4.0)
-	_rail.size = Vector2(RAIL_W, bottom - BAR_H - 4.0)
-	_bag_chip.size = Vector2(RAIL_W, _bag_chip.get_combined_minimum_size().y)
-	_bag_chip.position = Vector2(0.0, _rail.size.y - _bag_chip.size.y)
-	var mx := MARGIN + RAIL_W + 24.0
-	var mw := dx - 24.0 - mx
-	_mid.position = Vector2(mx, BAR_H + 4.0)
-	_mid.size = Vector2(mw, bottom - BAR_H - 4.0)
-	var bulk_h := 70.0 if _cat == "sell" else 0.0
-	_scroll.position = Vector2(0.0, 0.0)
-	_scroll.size = Vector2(mw, _mid.size.y - bulk_h)
-	_bulk.position = Vector2(0.0, _mid.size.y - 60.0)
-	_bulk.size = Vector2(mw - 14.0, 60.0)
-	var tw := floorf((mw - 14.0 - float(COLS - 1) * GAP) / float(COLS))
-	if absf(tw - _tile_w) > 0.5:
+	var top := BAR_H + 14.0
+	var bottom := us.y - 20.0
+	_dw = clampf(us.x * 0.26, 404.0, 452.0)
+	var dx := us.x - MARGIN - _dw
+	_detail.position = Vector2(dx, top)
+	_det_h = bottom - top
+	_detail.size = Vector2(_dw, _det_h)
+	_fit_detail()
+	_rail.position = Vector2(MARGIN, top + 4.0)
+	_rail.size = Vector2(RAIL_W, bottom - top - 4.0)
+	_bag_chip.size = Vector2(RAIL_W, 92.0)
+	_bag_chip.position = Vector2(0.0, _rail.size.y - 92.0)
+	var mx := MARGIN + RAIL_W + 30.0
+	var mw := dx - 30.0 - mx
+	_mid.position = Vector2(mx, top)
+	_mid.size = Vector2(mw, bottom - top)
+	_hdr.position = Vector2.ZERO
+	_hdr.size = Vector2(mw, HDR_H)
+	var bulk_h := 82.0 if _cat == "sell" else 0.0
+	_scroll.position = Vector2(-6.0, HDR_H + 14.0)
+	_scroll.size = Vector2(mw + 12.0, _mid.size.y - HDR_H - 14.0 - bulk_h)
+	_bulk.position = Vector2(0.0, _mid.size.y - 70.0)
+	_bulk.size = Vector2(mw, 70.0)
+	# 几列：按目标宽度排，至少 4 列；格子留出右边滚动条和硬投影的地方
+	var avail := mw - 16.0
+	var cols := clampi(int(floorf((avail + GAP) / (TILE_TARGET + GAP))), 4, 7)
+	var tw := floorf((avail - float(cols - 1) * GAP) / float(cols))
+	if cols != _cols or absf(tw - _tile_w) > 0.5:
+		_cols = cols
 		_tile_w = tw
+		_grid.columns = cols
 		for t: Variant in _tiles:
 			(t as Control).custom_minimum_size = Vector2(_tile_w, _tile_h())
+	_grid.position = Vector2(6.0, 4.0)
 
 
 func _tile_h() -> float:
-	return _tile_w + 18.0
+	return _tile_w + 22.0
 
 
 func enter() -> void:
-	MetaKit.slide_in(_rail, Vector2(-70, 0), 0.04)
-	MetaKit.slide_in(_mid, Vector2(0, 46), 0.08)
-	MetaKit.slide_in(_detail, Vector2(80, 0), 0.14)
-	for i in 4:
-		MetaKit.fade_in(get_node("Corner%d" % i) as CanvasItem, 0.34, 0.3)
-	_cascade(0.16)
+	var i := 0
+	for k: String in _cat_btns:
+		VKFx.slide_in(_cat_btns[k] as Control, Vector2(-90, 0), 0.03 + 0.045 * float(i))
+		i += 1
+	VKFx.slide_in(_bag_chip, Vector2(0, 60), 0.28)
+	VKFx.wipe(_hdr, VK.LIME, 0.1)
+	VKFx.slide_in(_detail, Vector2(110, 0), 0.12, 0.4)
+	_cascade(0.18)
 
 
 # ====================================================================
@@ -233,6 +260,13 @@ static func _junk_preview() -> Array:
 	return [n, v]
 
 
+func _cat_row(key: String) -> Array:
+	for c: Array in CATS:
+		if str(c[0]) == key:
+			return c
+	return ["", "", "", ""]
+
+
 # ====================================================================
 # 刷新
 # ====================================================================
@@ -245,45 +279,60 @@ func _rebuild(animate: bool) -> void:
 		(_cat_btns[k] as Button).button_pressed = k == _cat
 	if _sel < 0 and not _goods.is_empty():
 		_sel = 0          # 一进来 / 换一栏 / 卖空了当前这件：自动选第一件，右边不空着
-	_bag_lab.text = "仓库 %d/%d" % [Profile.stash_slots(), Profile.STASH_CAP]
+	(_bag_chip as PK.BagChip).set_count(Profile.stash_slots(), Profile.STASH_CAP, animate or is_inside_tree())
 	for c in _grid.get_children():
 		(c as CanvasItem).visible = false
 		c.queue_free()
 	_tiles.clear()
-	_grid.columns = COLS
+	_grid.columns = _cols
 	for i in _goods.size():
 		var g: Dictionary = _goods[i]
 		var t := MetaKit.tile(g["item"], Vector2(_tile_w, _tile_h()), i == _sel, _price_text(g))
 		if str(g["cur"]) == "sell":
-			t.note_col = MetaKit.GOLD
+			t.note_col = VK.BLUE
 			if int(g["n"]) > 1:
 				t.corner = "×%d" % int(g["n"])
 		else:
-			t.note_col = MetaKit.GOLD if _can_pay(g) else MetaKit.BAD
+			t.note_col = VK.BLUE if _can_pay(g) else VK.RED
 		t.pressed.connect(select.bind(i))
 		_grid.add_child(t)
 		_tiles.append(t)
 	if _goods.is_empty():
-		var none := MetaKit.label("没有可卖的东西", 23, MetaKit.TEXT_FAINT)
-		none.custom_minimum_size = Vector2(_tile_w * float(COLS), 120.0)
+		var none := VK.label("没有可卖的东西", 24, VK.MUTE, true)
+		none.custom_minimum_size = Vector2(_tile_w * float(_cols), 160.0)
 		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		none.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_grid.columns = 1
 		_grid.add_child(none)
+	_hdr.queue_redraw()
 	_rebuild_bulk()
 	_rebuild_detail()
 	shell.call("refresh_money")
 	if _us.x > 0.0:
 		layout(_us)
 	if animate:
-		_cascade(0.0)
+		VKFx.wipe(_hdr, VK.LIME, 0.0, 0.3)
+		_cascade(0.04)
 
 
 func _cascade(delay: float) -> void:
-	MetaKit.cascade(_tiles.slice(0, 30), 0.016, delay)
+	VKFx.cascade(_tiles.slice(0, 30), 0.02, delay)
 
 
-## 出售那一栏底下：一键出售（凡品法宝、灵材、服不了的本境丹）
+## 中间顶上：黑底斜角题签「符箓 //」+ 英文小字；右边件数（大号斜体）+ 三道斜杠
+func _draw_hdr() -> void:
+	var row := _cat_row(_cat)
+	var w := VK.head_tab(_hdr, Vector2(0.0, 2.0), str(row[1]), 26, 44.0)
+	var tf := VK.title()
+	VK.text(_hdr, tf, "SHOP // %s" % str(row[3]), w + 10.0, 26.0, 15, VK.MUTE)
+	var n := _goods.size()
+	var x := _hdr.size.x - 6.0
+	var sw := VK.text(_hdr, tf, "ITEMS", x, 30.0, 14, VK.MUTE, 2)
+	VK.text(_hdr, tf, "%d" % n, x - sw - 8.0, 24.0, 36, VK.INK, 2)
+	_hdr.draw_line(Vector2(0.0, HDR_H - 1.0), Vector2(_hdr.size.x, HDR_H - 1.0), Color(VK.INK, 0.14), 1.5)
+
+
+## 出售那一栏底下：一键出售（凡品法宝、灵材）
 func _rebuild_bulk() -> void:
 	for c in _bulk.get_children():
 		(c as CanvasItem).visible = false
@@ -292,7 +341,10 @@ func _rebuild_bulk() -> void:
 	if _cat != "sell":
 		return
 	var jp := _junk_preview()
-	var b := MetaKit.button("一键出售 凡品法宝 · 灵材 · 过期丹　%s" % NumFmt.fmt(float(jp[1])), 10.0, 58.0, "primary", 23)
+	var w := maxf(_mid.size.x, 400.0) if _mid != null else 600.0
+	var b := VKButton.make("一键出售 · 凡品法宝 / 灵材　%s 灵石" % NumFmt.fmt(float(jp[1])), w, 66.0, "pink", 25)
+	b.set("icon_name", "lingshi")
+	b.set("shine", int(jp[0]) > 0)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.disabled = int(jp[0]) == 0
 	b.set_meta("src", "junk")
@@ -309,94 +361,158 @@ func _clear(box: Node) -> void:
 func _rebuild_detail() -> void:
 	_clear(_d_box)
 	_clear(_acts)
-	var w := DETAIL_W - 40.0
+	_hero = null
+	_head_node = null
+	_fit_anchor = null
+	_fit_head = ["", ""]
+	var w := _dw - 44.0
 	var has := _sel >= 0 and _sel < _goods.size()
 	_detail.visible = has
-	for ci in 4:
-		(get_node("Corner%d" % ci) as CanvasItem).visible = has
 	if not has:
 		_sel = -1
 		return
 	var g: Dictionary = _goods[_sel]
 	var it: Dictionary = g["item"]
-	var qc := MetaKit.item_col(it)
-	var top := Control.new()
-	top.custom_minimum_size = Vector2(w, 132.0)
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_d_box.add_child(top)
-	var glow := TextureRect.new()
-	glow.texture = MetaKit.grad_glow()
-	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	glow.size = Vector2(210, 210)
-	glow.position = Vector2((w - 210.0) * 0.5, -40.0)
-	glow.modulate = Color(qc, 0.5)
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(glow)
-	var ic := TextureRect.new()
-	ic.texture = MetaKit.icon(it)
-	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	ic.size = Vector2(120, 120)
-	ic.position = Vector2((w - 120.0) * 0.5, 6.0)
-	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(ic)
-	MetaKit.pop(ic, 1.25)
 	var cur := str(g["cur"])
+	var qc := MetaKit.item_col(it)
+	var row := _cat_row(_cat)
 	var n := int(g.get("n", 1))
-	var nm := MetaKit.label(str(it.get("name", "")) + (("  ×%d" % n) if n > 1 else ""), 34, qc.lightened(0.2), true)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	nm.clip_text = true
-	nm.custom_minimum_size = Vector2(w, 0)
-	_d_box.add_child(nm)
+	# 大图：蓝色斜块（出售那一栏是粉的）托着图标
+	var hero := PK.Hero.new()
+	hero.custom_minimum_size = Vector2(w, 200.0)          # 高度最后 _fit_detail 按剩下的地方定
+	hero.tex = MetaKit.icon(it)
+	hero.col = VK.PINK if cur == "sell" else VK.BLUE
+	hero.accent = qc if int(it.get("tier", 0)) > 0 else VK.LIME
+	hero.mark = str(row[3])
+	hero.code = "No.%02d // %s" % [_sel + 1, str(row[3])]
+	var tw := Items.tier_word(it) if cur != "ring" else ""
+	hero.badge = tw
+	hero.badge_col = qc
+	_d_box.add_child(hero)
+	_hero = hero
+	hero.bump()
+	# 名字题签 + 种类签
+	var nt := PK.NameTag.new()
+	nt.text = str(it.get("name", "")) + (("  ×%d" % n) if n > 1 else "")
+	nt.accent = qc
+	_d_box.add_child(nt)
+	VKFx.wipe(nt, VK.LIME, 0.04, 0.3)
+	_fit_anchor = nt
 	if cur != "ring":
 		var tags := HBoxContainer.new()
-		tags.alignment = BoxContainer.ALIGNMENT_CENTER
 		tags.add_theme_constant_override("separation", 8)
-		var tw := Items.tier_word(it)
+		tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if tw != "" and tw != MetaKit.kind_name(it):      # 品阶「法宝」和种类「法宝」同名时只写一个
-			tags.add_child(MetaKit.tag(tw, qc))
-		tags.add_child(MetaKit.tag(MetaKit.kind_name(it), MetaKit.TEXT_DIM))
+			tags.add_child(MetaKit.tag(tw, qc, 19))
+		tags.add_child(MetaKit.tag(MetaKit.kind_name(it), VK.INK, 19))
+		if cur == "sell":
+			tags.add_child(MetaKit.tag("出售", VK.PINK, 19))
 		_d_box.add_child(tags)
-	_d_box.add_child(MetaKit.divider(w))
-	MetaKit.fade_in(_d_box, 0.0, 0.16)
+		_fit_anchor = tags
+	var price := PK.Price.new()
 	match cur:
 		"ring":
-			_d_box.add_child(MetaKit.para("放在储物戒里的东西陨落也不会丢", 22, w, MetaKit.TEXT))
 			var p := int(g["price"])
+			_fit_head = ["容量", "CAPACITY //"]
+			_d_box.add_child(PK.attr("bag", "现在", "%d 格" % Profile.ring_cap()))
 			if p > 0:
-				_act("扩到 %d 格　%s" % [Profile.ring_cap() + 1, NumFmt.fmt(float(p))], "primary", _do_ring, Profile.lingshi() < p)
+				_d_box.add_child(PK.attr("up", "扩到", "%d 格" % (Profile.ring_cap() + 1), VK.BLUE))
+			_d_box.add_child(_desc("放在储物戒里的东西陨落也不会丢", w))
+			_spacer()
+			if p > 0:
+				price.value = float(p)
+				price.ok = Profile.lingshi() >= p
+				price.note = "" if price.ok else "灵石不足"
+				_d_box.add_child(price)
+				_act("扩到 %d 格" % (Profile.ring_cap() + 1), "pink", _do_ring, not price.ok, w, true)
 			else:
-				_act("储物戒已是最大", "ghost", _do_ring, true)
-			return
+				_act("储物戒已是最大", "white", _do_ring, true, w)
 		"craft":
-			_d_box.add_child(MetaKit.para(Items.desc(it).replace("；", "\n"), 22, w, MetaKit.TEXT))
 			var need: Dictionary = (g["recipe"] as Dictionary)["need"]
+			_fit_head = ["炼制材料", "RECIPE //"]
 			for k: String in need.keys():
 				var have := Profile.count(k)
-				_d_box.add_child(MetaKit.para("%s　%d / %d" % [k, have, int(need[k])], 22, w, MetaKit.JADE if have >= int(need[k]) else MetaKit.BAD))
-			_d_box.add_child(MetaKit.para("仓库里已有 %d" % _have(str(it.get("name", ""))), 21, w, MetaKit.TEXT_DIM))
-			_act("炼制　%s" % NumFmt.fmt(float(g["price"])), "primary", _do_craft, not _can_pay(g))
-			return
+				var enough := have >= int(need[k])
+				_d_box.add_child(PK.attr("check" if enough else "close", k, "%d / %d" % [have, int(need[k])], VK.TEAL.darkened(0.15) if enough else VK.RED))
+			_d_box.add_child(PK.attr("bag", "仓库里已有", "%d" % _have(str(it.get("name", "")))))
+			_d_box.add_child(_desc(Items.desc(it), w))
+			_spacer()
+			price.cap = "COST"
+			price.value = float(g["price"])
+			price.ok = _can_pay(g)
+			price.note = "" if price.ok else ("灵石不足" if Profile.lingshi() < int(g["price"]) else "残片不够")
+			_d_box.add_child(price)
+			_act("炼制", "pink", _do_craft, not price.ok, w, true)
 		"sell":
-			_d_box.add_child(MetaKit.para(Items.desc(it).replace("；", "\n"), 22, w, MetaKit.TEXT))
 			var unit := int(it.get("value", 0))
-			var val := "值 %s 灵石" % NumFmt.fmt(float(unit))
+			_fit_head = ["说明", "INFO //"]
+			_d_box.add_child(_desc(Items.desc(it), w))
+			_d_box.add_child(PK.attr("lingshi", "单价", NumFmt.fmt(float(unit))))
 			if n > 1:
-				val = "每个 %s，共 %s 灵石" % [NumFmt.fmt(float(unit)), NumFmt.fmt(float(unit * n))]
-			_d_box.add_child(MetaKit.para(val, 21, w, MetaKit.GOLD))
+				_d_box.add_child(PK.attr("list", "数量", "×%d" % n))
+			_spacer()
+			price.cap = "VALUE"
+			price.value = float(unit * n)
+			_d_box.add_child(price)
 			if n > 1:
-				_act("卖 1 个　%s" % NumFmt.fmt(float(unit)), "gold", _do_sell.bind(1), false)
-			_act(("全部卖出　%s" if n > 1 else "卖出　%s") % NumFmt.fmt(float(unit * n)), "primary", _do_sell.bind(-1), false)
-			return
-	_d_box.add_child(MetaKit.para(Items.desc(it).replace("；", "\n"), 22, w, MetaKit.TEXT))
-	_d_box.add_child(MetaKit.para("仓库里已有 %d" % _have(str(it.get("name", ""))), 21, w, MetaKit.TEXT_DIM))
-	_act("买 1　%s" % NumFmt.fmt(float(g["price"])), "primary", _do_buy.bind(1), not _can_pay(g))
-	if str(it.get("kind", "")) != "gear":
-		_act("买 10　%s" % NumFmt.fmt(float(int(g["price"]) * 10)), "gold", _do_buy.bind(10), not _can_pay(g, 10))
+				_act("全部卖出", "pink", _do_sell.bind(-1), false, w * 0.58, true)
+				_act("卖 1 个　%s" % NumFmt.fmt(float(unit)), "white", _do_sell.bind(1), false, w * 0.42 - 12.0)
+			else:
+				_act("卖出", "pink", _do_sell.bind(-1), false, w, true)
+		_:
+			_fit_head = ["属性", "STATUS //"] if str(it.get("kind", "")) == "gear" else ["说明", "INFO //"]
+			if str(it.get("kind", "")) == "gear":
+				_d_box.add_child(PK.attr(str(FX_ICON.get(str(it.get("fx", "")), "sword")), "佩戴效果", Items.fx_line(str(it.get("fx", "")), int(it.get("amt", 0))), VK.BLUE))
+			else:
+				_d_box.add_child(_desc(Items.desc(it), w))
+			_d_box.add_child(PK.attr("bag", "仓库里已有", "%d" % _have(str(it.get("name", "")))))
+			_spacer()
+			price.value = float(g["price"])
+			price.ok = _can_pay(g)
+			price.note = "" if price.ok else "灵石不足"
+			_d_box.add_child(price)
+			var multi := str(it.get("kind", "")) != "gear"
+			_act("买 1", "pink", _do_buy.bind(1), not _can_pay(g), w * 0.56 if multi else w, true)
+			if multi:
+				_act("买 10　%s" % NumFmt.fmt(float(int(g["price"]) * 10)), "white", _do_buy.bind(10), not _can_pay(g, 10), w * 0.44 - 12.0)
+	_fit_detail()
+	VKFx.fade_in(_d_box, 0.0, 0.16)
 
 
-func _act(text: String, kind: String, fn: Callable, off: bool) -> void:
-	var b := MetaKit.button(text, DETAIL_W - 40.0, 62.0, kind, 25)
+## 大图吃掉详情栏剩下的高度（内容少的时候中间不空一大片）；地方还宽裕就在属性前面加一枚小标题「属性 //」
+func _fit_detail() -> void:
+	if _hero == null or not is_instance_valid(_hero) or _det_h < 200.0:
+		return
+	var w := _dw - 44.0
+	var room := _det_h - 44.0 - 12.0 - PK.flow_h(_acts, w, 12.0, 10.0)
+	var left := PK.fit_hero(_d_box, _hero, room, 150.0, 290.0, 10.0)
+	if _head_node == null and left >= 48.0 and str(_fit_head[0]) != "" and _fit_anchor != null and is_instance_valid(_fit_anchor):
+		_head_node = PK.head(str(_fit_head[0]), str(_fit_head[1]))
+		_d_box.add_child(_head_node)
+		_d_box.move_child(_head_node, _fit_anchor.get_index() + 1)
+		PK.fit_hero(_d_box, _hero, room, 150.0, 290.0, 10.0)
+
+
+## 说明：说明里用分号隔开的几项一项一行，最多三行
+func _desc(text: String, w: float) -> Label:
+	var l := VK.para_label(text.replace("；", "\n"), 21, w, VK.SOFT)
+	l.max_lines_visible = 3
+	return l
+
+
+func _spacer() -> void:
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_d_box.add_child(sp)
+
+
+func _act(text: String, kind: String, fn: Callable, off: bool, w: float, primary := false) -> void:
+	var b := VKButton.make(text, floorf(w), 70.0 if primary else 66.0, kind, 28 if primary else 22)
+	if primary:
+		b.set("arrow", true)
+		b.set("shine", not off)
+	PK.fit_button(b, 28 if primary else 22)
 	b.disabled = off
 	b.pressed.connect(fn)
 	_acts.add_child(b)
@@ -432,6 +548,14 @@ func _center(c: Control) -> Vector2:
 	return c.get_global_transform() * (c.size * 0.5)
 
 
+## 到账那一下：落点上冒放射线 + 环（挂在壳的飞图标层上，压在顶栏 / 页的上面；没有就挂自己）
+func _burst(global_pos: Vector2, col: Color) -> void:
+	var host: Control = shell.get("_fx") as Control if shell != null else null
+	if host == null or not is_instance_valid(host):
+		host = self
+	PK.burst_at(host, PK.to_local(host, global_pos), col)
+
+
 ## 做完一件事之后重画，还选着同一格（货架顺序不变）
 func _after(keep: int, it: Dictionary, fly_to_bag: bool) -> void:
 	var from: Control = _tiles[keep] if keep >= 0 and keep < _tiles.size() else null
@@ -442,7 +566,22 @@ func _after(keep: int, it: Dictionary, fly_to_bag: bool) -> void:
 		(_tiles[k] as MetaKit.Tile).set_selected(k == _sel)
 	_rebuild_detail()
 	if fly_to_bag and from != null:
-		shell.call("fly", MetaKit.icon(it), p0, _center(_bag_chip), func() -> void: MetaKit.pop(_bag_chip, 1.1))
+		var chip := _bag_chip
+		shell.call("fly", MetaKit.icon(it), p0, _center(chip), func() -> void:
+			if is_instance_valid(chip):
+				VKFx.pop(chip, 1.12)
+				_burst(_center(chip), VK.YELLOW))
+
+
+## 卖掉：灵石图标从格子飞向右上的灵石牌（壳的灵石数字自己滚）
+func _fly_coin(p0: Vector2) -> void:
+	var m: Control = shell.get("_money") as Control if shell != null else null
+	if m == null or not is_instance_valid(m):
+		return
+	var to := m.get_global_transform() * Vector2(30.0, m.size.y * 0.5)
+	shell.call("fly", UiStyle.icon("lingshi"), p0, to, func() -> void:
+		if is_instance_valid(m):
+			_burst(to, VK.YELLOW))
 
 
 ## 买 n 个：一个个买（Profile.buy），中途灵石不够 / 仓库满了就停，说一声
@@ -485,6 +624,8 @@ func _do_ring() -> void:
 		shell.call("warn", e)
 		return
 	_after(0, _ring_item(), false)
+	if is_instance_valid(_hero):
+		_burst(_center(_hero), VK.LIME)
 	shell.call("sfx", "pickup", -8.0, 0.9)
 	shell.call("ok", "储物戒扩到 %d 格" % Profile.ring_cap())
 
@@ -502,6 +643,8 @@ func _do_sell(cnt: int) -> void:
 		if Profile.in_raid():
 			shell.call("warn", Profile.RAID_LOCK)
 			return
+		var from: Control = _tiles[_sel] if _sel >= 0 and _sel < _tiles.size() else null
+		var p0 := _center(from) if from != null else _center(_detail)
 		var got := 0
 		var left := n
 		var st := Profile.stash()
@@ -518,6 +661,7 @@ func _do_sell(cnt: int) -> void:
 		for k in _tiles.size():
 			(_tiles[k] as MetaKit.Tile).set_selected(k == _sel)
 		_rebuild_detail()
+		_fly_coin(p0)
 		shell.call("sfx", "pickup", -8.0, 1.3)
 		shell.call("ok", "+%s 灵石" % NumFmt.fmt(float(got)))
 	if int(it.get("tier", 0)) >= 3 or str(it.get("kind", "")) == "key":
@@ -532,9 +676,11 @@ func _do_bulk() -> void:
 	if int(jp[0]) == 0:
 		return
 	var go := func() -> void:
+		var p0 := _center(_bulk)
 		var r := Profile.sell_junk()
 		_sel = -1
 		_rebuild(true)
+		_fly_coin(p0)
 		shell.call("sfx", "pickup", -8.0, 1.3)
 		shell.call("ok", "卖了 %d 件 · +%s 灵石" % [int(r[0]), NumFmt.fmt(float(r[1]))])
 	shell.call("confirm", "凡品法宝、灵材\n一共 %d 件、%s 灵石\n确定全卖掉吗？" % [int(jp[0]), NumFmt.fmt(float(jp[1]))], "全部卖出", go)

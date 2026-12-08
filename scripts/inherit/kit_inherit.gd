@@ -404,6 +404,15 @@ func m1_held() -> bool:
 	return Input.is_action_pressed("attack")
 
 
+## 2026-12-07 攻键摇杆（触屏）：按住「攻」的那根手指从按下处拖了多少（长度 0~1，x 右为正、y 往下为正，同 stick()）；没在拖 / 桌面 = ZERO。
+## touch_controls 每帧写进 player 的 meta ATK_STICK_META。想让玩家拖攻键调方向的 kit 再写 atk_stick_on() -> bool（true 时触屏在攻键外画轮盘 + 小圆钮）
+const ATK_STICK_META := "atk_stick"
+func atk_stick() -> Vector2:
+	if player == null or not is_instance_valid(player):
+		return Vector2.ZERO
+	return player.get_meta(ATK_STICK_META, Vector2.ZERO)
+
+
 ## 吃下去那一下（fruit_layer.eat 设好 def / hero_kit / 冷却之后调）
 func on_fruit_begin() -> void:
 	_gen += 1

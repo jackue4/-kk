@@ -191,12 +191,14 @@ void fragment() {
 	if title != "" and font != null:
 		var l := Label3D.new()
 		l.text = title if subtitle == "" else title + "\n" + subtitle
-		l.font = font
+		# 2026-12-08 晴空漫画风：得意黑（斜体粗）白字 + 粗墨边（scripts/vivid/vk.gd）
+		var tf: Variant = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")
+		l.font = tf if tf is Font else font
 		l.font_size = 96
-		l.pixel_size = 0.016 * K
-		l.modulate = Color(0.95, 0.93, 0.86)
-		l.outline_size = 14
-		l.outline_modulate = Color(0.08, 0.08, 0.12)
+		l.pixel_size = 0.017 * K
+		l.modulate = Color(1.0, 1.0, 1.0)
+		l.outline_size = 22
+		l.outline_modulate = Color("161a26")
 		l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		l.position = Vector3(0.0, LIFT + RADIUS * 1.5 + 2.0 * K, 0.0)
 		add_child(l)

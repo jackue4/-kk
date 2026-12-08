@@ -235,6 +235,7 @@ func _ready() -> void:
 	_bar.material_override = bm
 	_bar.position.y = 2.3
 	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bar.layers = 1 if ally else 0      # 2026-12-08 敌人的血改挂目标牌（scripts/vivid/target_tag.gd），头顶红条不画；队友的照旧
 	add_child(_bar)
 	# 护体值：血条下面一条细的金色，削掉了才显示
 	_gbar = MeshInstance3D.new()
@@ -247,16 +248,17 @@ func _ready() -> void:
 	_gbar.position.y = 2.22
 	_gbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_gbar.visible = false
+	_gbar.layers = 1 if ally else 0
 	add_child(_gbar)
 	# 头顶名牌
 	_tag = Label3D.new()
 	_tag.text = ("%s%s  Lv.%d" % ["【队友】" if ally else "", display_name, lv]) if raid else display_name
-	_tag.font = Vfx.font
+	_tag.font = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")      # 2026-12-08 晴空漫画风：得意黑 + 粗墨边
 	_tag.font_size = 40
 	_tag.pixel_size = 0.006
-	_tag.outline_size = 10
-	_tag.modulate = Color.WHITE.lerp(qi, 0.45)
-	_tag.outline_modulate = Color(0.08, 0.08, 0.1, 0.9)
+	_tag.outline_size = 13
+	_tag.modulate = Color.WHITE.lerp(qi, 0.3)
+	_tag.outline_modulate = Color("161a26")
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.no_depth_test = true
 	_tag.position.y = 2.6

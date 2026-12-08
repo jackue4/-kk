@@ -29,6 +29,7 @@ const InsightFx := preload("res://scripts/insight_fx.gd")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const Look := preload("res://scripts/look.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
+const VK := preload("res://scripts/vivid/vk.gd")      # 2026-12-08 晴空漫画风界面（_tasks/vivid/STYLE.md）
 const SH_SKY := preload("res://shaders/draw_sky.gdshader")
 const SH_GROUND := preload("res://shaders/brawl_ground.gdshader")
 const NOISE := preload("res://fx/cine/cine_noise.png")
@@ -650,11 +651,27 @@ func _process(dt: float) -> void:
 func _check_exit(dt: float) -> void:
 	_exit_cd -= dt
 	var pp := player.global_position
+	_lift_ceiling(pp)
 	if exit_win != null and _exit_cd <= 0.0 and not player.dead and pp.distance_to(_prev_p) < 12.0 and bool(exit_win.call("crossed", _prev_p, pp)):
 		_exit_cd = 2.0
 		var w := exit_win
 		exit_through.emit(w.call("xfer"), float(w.call("xfer_yaw")))
 	_prev_p = player.global_position
+
+
+## 炼气 / 筑基有升限（Realm.LIST 的 ceiling，从 player.ground_ref 起算：炼气 25 米）—— 天窗窗洞在 33~51 米，
+## 炼气原来够不着、飞不出去（12-08 用户：「大乱斗场景，练气期飞不出去」）。离天窗水平 LIFT_R 米以内把升限抬到窗洞顶上面，
+## 再往外 LIFT_FADE 米慢慢落回 0（场里打架照旧按境界的升限；飞远了不往下拽，只是不许再升）
+const LIFT_R := 90.0
+const LIFT_FADE := 60.0
+func _lift_ceiling(pp: Vector3) -> void:
+	var ceil_h := float(player.realm["ceiling"])
+	if ceil_h <= 0.0:
+		player.ground_ref = 0.0
+		return
+	var need := maxf(EXIT_C.y + EXIT_D * 0.39 + 4.0 - ceil_h, 0.0)
+	var d := Vector2(pp.x - EXIT_C.x, pp.z - EXIT_C.z).length()
+	player.ground_ref = need * clampf(1.0 - (d - LIFT_R) / LIFT_FADE, 0.0, 1.0)
 
 
 func _late(_dt: float) -> void:
@@ -741,11 +758,18 @@ func _label(size: int, col: Color) -> Label:
 	var lb := Label.new()
 	lb.add_theme_font_size_override("font_size", size)
 	lb.add_theme_color_override("font_color", col)
-	lb.add_theme_color_override("font_outline_color", Color(0.04, 0.03, 0.08, 0.9))
-	lb.add_theme_constant_override("outline_size", 6)
+	lb.add_theme_color_override("font_outline_color", VK.INK)
+	lb.add_theme_constant_override("outline_size", 7)
 	lb.add_theme_font_override("font", font if font != null else UiStyle.kai())
 	lb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return lb
+
+
+## 局内深色斜签（晴空漫画风）：左边一道色条，硬投影
+func _chip(lb: Label, stripe: Color, mh := 16.0, mv := 3.0) -> void:
+	lb.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.GLASS, "skew": 0.16, "stripe": stripe, "stripe_w": 6.0,
+			"shadow": Color(0, 0, 0, 0.25), "shadow_off": Vector2(4, 5), "margin_h": mh, "margin_v": mv}))
+	lb.add_theme_constant_override("outline_size", 0)
 
 
 func _build_ui() -> void:
@@ -760,15 +784,28 @@ func _build_ui() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_theme_constant_override("separation", 0)
 	_ui.add_child(top)
-	_title = _label(30 if mobile else 26, Color(1.0, 0.92, 0.74))
+	# 2026-12-08 晴空漫画风：场名是黑底斜角题签（得意黑白字 + 左蓝条 + 右下粉块），下面在场人数 / 自己战绩各一枚深色斜签
+	_title = _label(32 if mobile else 28, Color.WHITE)
 	_title.text = "万仙斗法场"
+	_title.add_theme_font_override("font", VK.title())
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.INK, "skew": 0.2, "stripe": VK.BLUE, "stripe_w": 9.0,
+			"shadow": VK.PINK, "shadow_off": Vector2(6, 6), "margin_h": 34.0, "margin_v": 4.0}))
+	_title.add_theme_constant_override("outline_size", 0)
+	_title.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	top.add_child(_title)
-	_sub = _label(19 if mobile else 16, Color(0.82, 0.86, 1.0, 0.92))
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 8)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(gap)
+	_sub = _label(19 if mobile else 16, Color.WHITE)
+	_chip(_sub, VK.SKY)
 	_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sub.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	top.add_child(_sub)
-	_mine = _label(19 if mobile else 16, Color(0.7, 0.93, 1.0, 0.95))
+	_mine = _label(19 if mobile else 16, VK.LIME)
 	_mine.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mine.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	top.add_child(_mine)
 	_feed = VBoxContainer.new()
 	_feed.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
@@ -776,9 +813,12 @@ func _build_ui() -> void:
 	_feed.offset_top = -140.0
 	_feed.custom_minimum_size = Vector2(360.0, 0.0)
 	_feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_feed.add_theme_constant_override("separation", 2)
+	_feed.add_theme_constant_override("separation", 5)
 	_ui.add_child(_feed)
 	_toast = _label(28 if mobile else 24, Color(1.0, 0.86, 0.62))
+	_toast.add_theme_stylebox_override("normal", VK.sbox({"fill": Color(VK.INK, 0.92), "skew": 0.13, "stripe": VK.LIME, "stripe_w": 8.0,
+			"shadow": Color(0, 0, 0, 0.3), "shadow_off": Vector2(5, 6), "margin_h": 30.0, "margin_v": 8.0}))
+	_toast.add_theme_constant_override("outline_size", 0)
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_toast.offset_top = -170.0
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -800,9 +840,15 @@ func _refresh_ui() -> void:
 
 func _on_feed(text: String, col: Color) -> void:
 	var lb := _label(18 if mobile else 15, col)
+	_chip(lb, col, 14.0, 2.0)
 	lb.text = text
 	lb.set_meta("t", 5.0)
+	lb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_feed.add_child(lb)
+	# 新的一条从左边弹出来（容器管位置，弹的是横向缩放；透明度由 _process 按剩余寿命管）
+	lb.pivot_offset = Vector2(0.0, 14.0)
+	lb.scale = Vector2(0.4, 1.0)
+	lb.create_tween().tween_property(lb, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	while _feed.get_child_count() > (4 if mobile else 6):
 		var old := _feed.get_child(0)
 		_feed.remove_child(old)
@@ -813,3 +859,7 @@ func say(text: String, col := Color(1.0, 0.86, 0.62)) -> void:
 	_toast.text = text
 	_toast.add_theme_color_override("font_color", col)
 	_toast_t = 2.6
+	_toast.reset_size()
+	_toast.pivot_offset = _toast.size * 0.5
+	_toast.scale = Vector2(0.86, 0.86)
+	_toast.create_tween().tween_property(_toast, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

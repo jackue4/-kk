@@ -264,15 +264,17 @@ func _build() -> void:
 	_bar.position.y = top_y() + 0.35
 	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bar.visible = boss or elite
+	_bar.layers = 0      # 2026-12-08 用户：血条挂在当前命中的目标身边（scripts/vivid/target_tag.gd），头顶红条不画
 	add_child(_bar)
 	if (boss or elite) and Vfx.font != null:
 		_tag = Label3D.new()
 		_tag.text = tag_text if tag_text != "" else "%s  Lv.%d" % [display_name, lv]
-		_tag.font = Vfx.font
+		_tag.font = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")      # 2026-12-08 晴空漫画风：得意黑 + 粗墨边，Boss 黄字、精英白字（原来是橙色毛笔字，近了糊半屏）
 		_tag.font_size = 64
-		_tag.pixel_size = 0.008 if boss else 0.0045
-		_tag.outline_size = 12
-		_tag.modulate = Color(1.0, 0.5, 0.4)
+		_tag.pixel_size = 0.0058 if boss else 0.0042
+		_tag.outline_size = 18
+		_tag.outline_modulate = Color("161a26")
+		_tag.modulate = Color("ffd23c") if boss else Color.WHITE
 		_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		_tag.no_depth_test = true
 		_tag.position.y = top_y() + 0.9

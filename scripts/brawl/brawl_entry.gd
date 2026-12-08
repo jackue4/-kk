@@ -238,11 +238,16 @@ func _ensure_veil() -> void:
 	_veil_text.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_veil_text.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_veil_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_veil_text.add_theme_font_size_override("font_size", 30)
-	_veil_text.add_theme_color_override("font_color", Color(0.3, 0.2, 0.5))
-	var f: Font = hub.get("font") if hub != null else null
-	if f != null:
-		_veil_text.add_theme_font_override("font", f)
+	# 2026-12-08 晴空漫画风：换场那一帧的字用得意黑、白字粗墨边
+	_veil_text.add_theme_font_size_override("font_size", 32)
+	_veil_text.add_theme_color_override("font_color", Color.WHITE)
+	_veil_text.add_theme_color_override("font_outline_color", Color("161a26"))
+	_veil_text.add_theme_constant_override("outline_size", 10)
+	var f: Variant = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")
+	if not (f is Font) and hub != null:
+		f = hub.get("font")
+	if f is Font:
+		_veil_text.add_theme_font_override("font", f as Font)
 	_veil_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_veil.add_child(_veil_text)
 

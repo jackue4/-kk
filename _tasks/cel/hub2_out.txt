@@ -1,0 +1,20 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[shot] cel_hub_a_0
+[cel] 档位 1
+[shot] cel_hub_a_1
+[cel] 档位 2
+[shot] cel_hub_a_2
+[cel] 档位 3
+[shot] cel_hub_a_3
+[cel] 档位 0
+[shot] cel_hub_b_0
+[cel] 档位 1
+[shot] cel_hub_b_1
+[cel] 档位 2
+[shot] cel_hub_b_2
+[cel] 档位 3
+[shot] cel_hub_b_3
+[cel] 档位 0
+[cel] 主城拍完

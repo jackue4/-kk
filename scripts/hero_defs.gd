@@ -12,7 +12,7 @@ extends RefCounted
 ##   skin                       hero_skin.gd 的 SKINS（模型）；blade = "fist" 拳脚 / "sword" 剑；blade_always = 剑一直拿在手里
 ##   volley                     有没有万剑连发 / 飞剑对波（按住 E 连发、对着连发的对手接波；缺省 true。苍鸿 false：E 是一闪）
 ##   sword_col / sword_glow     手里那把剑的剑身色 / 剑光色（blade_always 才用）
-##   art / flair                招式档（Realm.art：剑诀、连发队形、飞剑阵型）/ 花样档（air_melee.flair：1 = 每下拖残影、重手一圈空间波动）
+##   art / flair                招式档（Realm.art：剑诀、连发队形、飞剑阵型）/ 花样档保底（air_melee.flair：1 = 每下拖残影、重手一圈空间波动；境界更高按境界走，炼虚起缩地，2026-12-07）
 ##   chain / chain_awake        M1 连段表（招式名）；觉醒时换的那张（空 = 不换）
 ##   juggle                     空中连击（追击接上后的三下）
 ##   derive                     连段里摇杆方向派生：up 前推 / down 后拉 / side 左右

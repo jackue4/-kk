@@ -1,14 +1,27 @@
 extends Node
 ## 按等级开放的两样界面（2026-12-02，设计 _tasks/unlock/DESIGN.md；表和存档在 unlocks.gd）：
 ##   1. 开放演出：主城里、没有别的界面开着时，把还没播过的开放项（升了级 / 新号第一次进主城）摆成一张卡：
-##      上面一行「修为精进」/「突破」、大字「筑基一层」、下面一条条新东西（圆片 + 名字 + 一行说明），圆片先锁着、一个接一个化开变金。
+##      上面一行「修为精进」/「突破」、大字「筑基一层」、下面一条条新东西（圆章 + 名字 + 一行说明），圆章先锁着、一个接一个开封。
 ##      点「知道了」（或卡片外面）收起；播完记进存档（Unl.ack）。开着的时候暂停、触屏操作层不接手指。
 ##   2. 第一次用的引导：关卡里挑一条开放了但还没用过的（Unl.tip_now），手机上那颗按钮外面一圈呼吸金光 + 旁边小纸条（touch_controls.gd 画），
-##      按钮不在屏幕上（小地图神识）或桌面上：屏幕上方一行横条。用过一次（各处 Unl.mark_used）或累计显示够 Unl.TIP_MAX 秒就不再出现。
+##      按钮不在屏幕上（小地图神识）或桌面上：屏幕上方一枚对白框。用过一次（各处 Unl.mark_used）或累计显示够 Unl.TIP_MAX 秒就不再出现。
+## 2026-12-08 全游戏界面换「晴空漫画」风格（规范 _tasks/vivid/STYLE.md）：墨玉卡 / 金线 / 毛笔字整套换掉——
+##   开放卡：亮网格底（半透，主城隐约透出来）+ 左边一大块皇家蓝斜块（水印 UNLOCK，从左边拉出来）；中间一张白卡（墨色粗边 + 墨色硬投影，像贴纸），
+##     进场是黄绿斜块擦过；黑底斜角题签「修为精进 // LEVEL UP · LV.04」+ 右上页码；
+##     黄绿斜带拉出来，境界名大字一个字一个字砸进来（白字墨边 + 粉色描边残影），落定那一下身后同心圆 + 漫画放射线；
+##     「新神通」大卡（白卡 + 左边一道种类色条：技能粉 / 兵器橙 / 身法蓝 / 玩法紫）一张张弹出来，圆章先锁着（淡灰 + 虚线圈 + 锁），
+##     再一个接一个开封（锁飘走、填上种类色、弹一下 + 一圈环 + 小放射线）；「也开放了」一行一条淡底斜条；底下「NEXT //」下一层预告 + 粉色主按钮「知道了 →」。
+##   引导：白卡 + 墨色粗边 + 底下指向小三角的对白框（左边粉色实心签「新神通」），轻轻上下浮（meta_pages_kit.TipBubble）。
 ## hud.gd 建（add_child），每帧由 hud.refresh 调 tick(p)。故意不写 class_name。
 
 const Unl := preload("res://scripts/unlocks.gd")
-const MetaKit := preload("res://scripts/ex/meta_kit.gd")
+const MetaKit := preload("res://scripts/vivid/vk_meta.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKFx := preload("res://scripts/vivid/vk_fx.gd")
+const VKButton := preload("res://scripts/vivid/vk_button.gd")
+const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
+const VKBg := preload("res://scripts/vivid/vk_bg.gd")
+const PK := preload("res://scripts/vivid/meta_pages_kit.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Defs := preload("res://scripts/inherit/inherit_defs.gd")
 const Store := preload("res://scripts/inherit/inherit_store.gd")
@@ -20,8 +33,7 @@ var _open_t := 0.0
 var _paused_by_me := false
 var _mouse_was := Input.MOUSE_MODE_VISIBLE
 var _rows: Array = []
-var _bar: PanelContainer
-var _bar_lab: Label
+var _bar: Control                   # 引导对白框（PK.TipBubble）
 var _tip_id := ""
 var shown_n := 0                    # 自检用：播过几次开放演出
 var last_items: Array = []          # 自检用：最近一次演出里的 id
@@ -30,17 +42,8 @@ var last_tip := ""                  # 自检用：最近显示的引导 id
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS      # 演出开着时树是暂停的：计时要照走
-	_bar = PanelContainer.new()
-	var sb := MetaKit.box(Color(0.07, 0.065, 0.08, 0.9), Color(MetaKit.GOLD, 0.85), 2.0, 14.0)
-	sb.content_margin_left = 26.0
-	sb.content_margin_right = 26.0
-	sb.content_margin_top = 10.0
-	sb.content_margin_bottom = 10.0
-	_bar.add_theme_stylebox_override("panel", sb)
-	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bar = PK.TipBubble.new()
 	_bar.visible = false
-	_bar_lab = MetaKit.label("", 26, MetaKit.TEXT)
-	_bar.add_child(_bar_lab)
 	hud.add_child(_bar)
 	if OS.get_cmdline_user_args().has("--unlock-test"):
 		# 自检（unlock_selftest.gd）：正常开机流程 + 主城，探针自己改等级、进图
@@ -96,9 +99,9 @@ func tick(p: Player) -> void:
 
 ## 摆开放卡（自检也直接调）。2026-12-02 下午改版（用户：「一下展示的信息太多了，满屏的ui，也没有布局……手机端也方便看」）：
 ##   · 一层一页：一次跨好几层时按层翻页（「下一页 1/3」），一页最多三张大卡
-##   · 内容收进一张居中的墨玉卡片（四周留白），分两区：上面「新神通」大卡（技能 / 身法 / 玩法：圆片 + 名字 + 两行以内的说明），
-##     下面「也开放了」小标签（去处 / 境界变化：一行一个短句）；底下一行写下一层开放什么 + 按钮
-##   · 画面窄于 1500 / 矮于 820 整块缩小（手机 1701×900 不缩），字不小于 21 号
+##   · 内容收进一张居中的卡片（四周留白），分两区：上面「新神通」大卡（技能 / 身法 / 玩法：圆章 + 名字 + 两行以内的说明），
+##     下面「也开放了」小条（去处 / 境界变化：一行一个短句）；底下一行写下一层开放什么 + 按钮
+##   · 画面窄于 1500 / 矮于 820 整块缩小（手机 1701×900 不缩），字不小于 21 号；内容万一比屏幕高，卡片整张再缩一点
 func show_items(items: Array, at_lv: int) -> void:
 	if _layer != null:
 		return
@@ -125,15 +128,25 @@ func show_items(items: Array, at_lv: int) -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_to_group("touch_ui")
 	_layer.add_child(_root)
-	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.02, 0.03, 0.55)
-	dim.size = _root.size
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	dim.gui_input.connect(func(e: InputEvent) -> void:
+	# 底：亮网格（半透：主城隐约透出来）+ 左边一大块蓝（从左边拉出来）
+	var bg := VKBg.new()
+	bg.size = _root.size
+	bg.base_a = 0.86
+	bg.watermark = "UNLOCK"
+	bg.code = "XIUXIAN // NEW ABILITY"
+	_root.add_child(bg)
+	VKFx.fade_in(bg, 0.0, 0.22)
+	var bw := _root.size.x * 0.34
+	var bh := _root.size.y
+	VKFx.tween(bg).tween_method(func(v: float) -> void: bg.block = Rect2(0.0, 0.0, v, bh), 0.0, bw, 0.5).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	# 点卡片外面 = 下一页 / 收起（刚弹出来的 1.2 秒里不算，免得连点误关）
+	var catcher := Control.new()
+	catcher.size = _root.size
+	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	catcher.gui_input.connect(func(e: InputEvent) -> void:
 		if _open_t > 1.2 and ((e is InputEventMouseButton and (e as InputEventMouseButton).pressed) or (e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed)):
 			_next_page())
-	_root.add_child(dim)
-	MetaKit.fade_in(dim, 0.0, 0.25)
+	_root.add_child(catcher)
 	_build_page()
 	_pause(true)
 
@@ -146,26 +159,42 @@ var _panel: Control
 
 const PANEL_W := 1080.0
 const PAD := 36.0
-const CARD_H := 154.0
+const CARD_H := 168.0
 const GAP := 20.0
+const TITLE_H := 124.0
+
+
+## 种类色：技能粉 / 兵器橙 / 身法蓝 / 玩法紫 / 新去处青
+static func kind_col(kind: String) -> Color:
+	match kind:
+		"skill":
+			return VK.PINK
+		"weapon":
+			return VK.ORANGE
+		"system":
+			return VK.VIOLET
+		"place":
+			return VK.TEAL.darkened(0.12)
+	return VK.BLUE
 
 
 func _build_page() -> void:
 	if _panel != null and is_instance_valid(_panel):
+		# 上一页往左一抽、淡掉
 		var old := _panel
-		var t := MetaKit.tween(old)
-		t.tween_property(old, "modulate:a", 0.0, 0.15)
-		t.tween_callback(old.queue_free)
+		var t := VKFx.tween(old)
+		t.set_parallel(true)
+		t.tween_property(old, "modulate:a", 0.0, 0.16)
+		t.tween_property(old, "position:x", old.position.x - 90.0, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		t.chain().tween_callback(old.queue_free)
 	var pg: Array = _pages[_page]
 	var at_lv := int(pg[0])
 	var items: Array = pg[1]
 	var hid := _hero_id()
 	var touch_ui := hud != null and bool(hud.get("touch"))
 	var us := _root.size
-	var w := minf(PANEL_W, us.x - 120.0)
+	var w := minf(PANEL_W, us.x - 160.0)
 	var big := at_lv % 3 == 1
-	var realm_i := clampi(int(floorf(float(at_lv - 1) / 3.0)), 0, Realm.LIST.size() - 1)
-	var col := MetaKit.realm_col(realm_i).lightened(0.2)
 	var cards: Array = []
 	var chips: Array = []
 	for e: Dictionary in items:
@@ -175,66 +204,98 @@ func _build_page() -> void:
 			chips.append(e)
 
 	var panel := PanelContainer.new()
-	var sb := MetaKit.box(Color(0.075, 0.07, 0.085, 0.96), Color(MetaKit.GOLD, 0.55), 1.5, 18.0, 24.0)
-	sb.content_margin_left = PAD
-	sb.content_margin_right = PAD
-	sb.content_margin_top = 20.0
-	sb.content_margin_bottom = 22.0
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", VK.sbox({"fill": VK.PAPER, "line": VK.INK, "line_w": 3.0, "cut": 34.0, "shadow": VK.INK,
+			"shadow_off": Vector2(10, 12), "margin_h": PAD, "margin_v": 22.0}))
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.custom_minimum_size = Vector2(w, 0)
 	_root.add_child(panel)
 	_panel = panel
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 12)
 	panel.add_child(v)
 	var inner := w - PAD * 2.0
 
-	# 头：小字（左）+ 页码（右）；大字境界名居中；一道金线
+	# 头：黑底斜角题签 + 英文小字（左）+ 页码（右）
 	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
 	v.add_child(top)
 	var head := "初入仙途" if at_lv <= 1 else ("突破 · 新的境界" if big else "修为精进")
-	top.add_child(MetaKit.label(head, 24, MetaKit.GOLD))
+	var en := "WELCOME" if at_lv <= 1 else ("BREAKTHROUGH" if big else "LEVEL UP")
+	top.add_child(PK.head(head, "%s · LV.%02d" % [en, at_lv], 24, 42.0))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sp)
 	if _pages.size() > 1:
-		top.add_child(MetaKit.label("%d / %d" % [_page + 1, _pages.size()], 22, MetaKit.TEXT_DIM))
-	var title := MetaKit.label(Unl.lv_name(at_lv), 56, col, true)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
-	var dv := MetaKit.divider(minf(520.0, inner), Color(MetaKit.GOLD, 0.75))
-	dv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(dv)
+		var pn := VK.label("%d" % (_page + 1), 34, VK.INK, true)
+		pn.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		top.add_child(pn)
+		var pt := VK.label("/ %d  PAGE" % _pages.size(), 16, VK.MUTE, true)
+		pt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		top.add_child(pt)
+
+	# 境界名：黄绿斜带拉出来，大字一个个砸进来，落定那一下同心圆 + 放射线
+	var band := TitleBand.new()
+	band.custom_minimum_size = Vector2(0, TITLE_H)
+	band.lv = at_lv
+	band.en = en
+	v.add_child(band)
+	VKFx.tween(band).tween_method(band.set_k, 0.0, 1.0, 0.34).set_delay(0.16).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	var nm := Unl.lv_name(at_lv)
+	var tfs := VK.fit_fs(VK.title(), nm, 86, inner * 0.66, 48)
+	var c := Vector2(inner * 0.5, TITLE_H * 0.5)
+	var step := 0.08
+	VKFx.kinetic(band, nm, c, tfs, VK.WHITE, VK.INK, 12, step, 0.3, VK.PINK)
+	var land := 0.3 + step * float(maxi(nm.length() - 1, 0)) + 0.2
+	VKFx.tween(band).tween_callback(func() -> void:
+		VKFx.burst(band, c, VK.YELLOW, 70.0, 460.0 if big else 400.0, 22, 0.6)
+		band.move_child(band.get_child(band.get_child_count() - 1), 0)      # 放射线垫在大字后面
+		VKFx.rings(band, c, VK.BLUE, 60.0, 380.0 if big else 320.0, 3 if big else 2, 0.12, 0.7, 5.0)).set_delay(land)
 
 	# 新神通：大卡，一行最多三张，宽度一样、居中
+	var glyphs: Array = []
 	if not cards.is_empty():
-		v.add_child(_section("新神通" if at_lv > 1 else "先学会这几样"))
-		var cw := (inner - GAP * 2.0) / 3.0
+		var hd := PK.head("新神通" if at_lv > 1 else "先学会这几样", "NEW SKILL //", 22, 38.0)
+		v.add_child(hd)
+		VKFx.wipe(hd, VK.LIME, 0.42, 0.3)
+		var cw := floorf((inner - GAP * 2.0) / 3.0)
 		var row: HBoxContainer = null
+		var made: Array = []
 		for i in cards.size():
 			if i % 3 == 0:
 				row = HBoxContainer.new()
 				row.alignment = BoxContainer.ALIGNMENT_CENTER
 				row.add_theme_constant_override("separation", int(GAP))
 				v.add_child(row)
-			var c := _card(cards[i], hid, Vector2(cw, CARD_H), touch_ui)
-			row.add_child(c)
-			MetaKit.fade_in(c, 0.25 + 0.12 * float(i), 0.28)
-			get_tree().create_timer(0.55 + 0.16 * float(i), true, false, true).timeout.connect(_unseal.bind(c.get_meta("glyph_node")))
+			var cd := _card(cards[i], hid, Vector2(cw, CARD_H), touch_ui)
+			row.add_child(cd)
+			made.append(cd)
+			glyphs.append(cd.get_meta("glyph_node"))
+		VKFx.cascade(made, 0.1, 0.5, 0.6)
+		for i in glyphs.size():
+			VKFx.tween(glyphs[i] as Node).tween_callback(_unseal.bind(glyphs[i])).set_delay(0.95 + 0.18 * float(i))
 
-	# 也开放了：小标签，一行一个
+	# 也开放了：淡底斜条，一行一个
 	if not chips.is_empty():
-		v.add_child(_section("也开放了" if not cards.is_empty() else "开放了"))
+		var hd2 := PK.head("也开放了" if not cards.is_empty() else "开放了", "ALSO //", 22, 38.0)
+		v.add_child(hd2)
+		VKFx.wipe(hd2, VK.LIME, 0.62, 0.3)
+		var made2: Array = []
 		for i in chips.size():
-			var ch := _chip(chips[i], hid)
+			var ch := _chip(chips[i], hid, inner)
 			v.add_child(ch)
-			MetaKit.fade_in(ch, 0.45 + 0.1 * float(i + cards.size()), 0.25)
+			made2.append(ch)
+		VKFx.cascade(made2, 0.08, 0.75 + 0.1 * float(cards.size()), 0.8)
 
-	# 底：下一层开放什么（左）+ 按钮（右）
-	v.add_child(MetaKit.rule(inner, Color(MetaKit.GOLD, 0.3)))
+	# 底：一道细线；下一层开放什么（左）+ 粉色主按钮（右）
+	var rule := Control.new()
+	rule.custom_minimum_size = Vector2(0, 10)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rule.draw.connect(func() -> void:
+		rule.draw_line(Vector2(0.0, 5.0), Vector2(rule.size.x - 70.0, 5.0), Color(VK.INK, 0.14), 1.5, true)
+		VK.slashes(rule, Vector2(rule.size.x - 56.0, 0.0), 10.0, 3, [VK.BLUE, VK.PINK, VK.LIME]))
+	v.add_child(rule)
 	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 20)
+	foot.add_theme_constant_override("separation", 16)
 	v.add_child(foot)
 	var nl := Unl.next_lv(at_lv)
 	var note := ""
@@ -243,27 +304,29 @@ func _build_page() -> void:
 	elif nl > 0:
 		var nx: Array = Unl.at(nl).map(func(e: Dictionary) -> String: return _short_title(e, hid))
 		note = "下一层 · %s：%s" % [Unl.lv_name(nl), "、".join(PackedStringArray(nx))]
-	var nlab := MetaKit.label(note, 21, MetaKit.TEXT_DIM)
+	if note != "":
+		var nt := VK.label("NEXT //", 15, VK.MUTE, true)
+		nt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		foot.add_child(nt)
+	var nlab := VK.label(note, 21, VK.SOFT)
 	nlab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nlab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	nlab.clip_text = true
 	nlab.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	foot.add_child(nlab)
 	var last := _page >= _pages.size() - 1
-	var ok := MetaKit.button("知道了" if last else "下一页", 240.0, 62.0, "primary", 27)
+	var ok := VKButton.make("知道了" if last else "下一页", 250.0, 66.0, "pink", 28)
+	ok.set("arrow", true)
+	ok.set("shine", true)
 	ok.pressed.connect(_next_page)
 	ok.add_to_group("touch_ui")
 	foot.add_child(ok)
+	VKFx.cascade([ok], 0.0, 1.0, 0.6)
 
-	# 居中摆好（高度按内容；自动换行的说明要排过一帧才知道多高，下一帧再摆一次）
+	# 居中摆好（高度按内容；自动换行的说明要排过一帧才知道多高，下一帧再摆一次）；整张卡黄绿斜块擦进来
 	_center(panel)
 	get_tree().process_frame.connect(_center.bind(panel), CONNECT_ONE_SHOT)
-	panel.scale = Vector2(0.94, 0.94)
-	panel.modulate.a = 0.0
-	var tw := MetaKit.tween(panel)
-	tw.set_parallel(true)
-	tw.tween_property(panel, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(panel, "modulate:a", 1.0, 0.2)
+	VKFx.wipe(panel, VK.LIME, 0.0, 0.36)
 	Sfx.play("ascend" if big else "perfect", -8.0, 0.9)
 
 
@@ -274,6 +337,10 @@ func _center(panel: Control) -> void:
 	panel.size = panel.get_combined_minimum_size()
 	panel.position = ((_root.size - panel.size) * 0.5).round()
 	panel.pivot_offset = panel.size * 0.5
+	# 万一比屏幕高（一层开放的东西特别多）：整张缩到放得下，不出屏
+	var room := _root.size.y - 40.0
+	var kk := minf(1.0, room / maxf(panel.size.y, 1.0))
+	panel.scale = Vector2(kk, kk)
 
 
 ## 自检用：一共几页 / 现在第几页
@@ -291,20 +358,6 @@ func _next_page() -> void:
 		_build_page()
 	else:
 		close()
-
-
-## 区块标题：小金字 + 右边一道淡线
-func _section(text: String) -> Control:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	var l := MetaKit.label(text, 22, MetaKit.GOLD.darkened(0.05))
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	h.add_child(l)
-	var r := MetaKit.rule(200.0, Color(MetaKit.GOLD, 0.22))
-	r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(r)
-	return h
 
 
 func _kind_label(e: Dictionary, touch_ui: bool) -> String:
@@ -355,15 +408,13 @@ func _brief(text: String, n: int) -> String:
 	return out.left(out.length() - 1)
 
 
-## 一张大卡：左上圆片（锁着出场、再化开）、右边小字类别 + 名字，下面两行以内的说明
+## 一张大卡：白卡 + 左边一道种类色条；左上圆章（锁着出场、再开封）、右边种类实心签 + 名字，下面两行以内的说明
 func _card(e: Dictionary, hid: String, sz: Vector2, touch_ui: bool) -> Control:
+	var kind := str(e.get("kind", ""))
+	var col := kind_col(kind)
 	var p := PanelContainer.new()
-	var sb := MetaKit.box(Color(0.12, 0.11, 0.12, 0.9), Color(MetaKit.GOLD, 0.28), 1.0, 12.0)
-	sb.content_margin_left = 18.0
-	sb.content_margin_right = 16.0
-	sb.content_margin_top = 12.0
-	sb.content_margin_bottom = 12.0
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel", VK.sbox({"fill": VK.PAPER, "line": Color(VK.INK, 0.16), "line_w": 2.0, "cut": 20.0,
+			"shadow": Color(VK.INK, 0.16), "shadow_off": Vector2(5, 6), "stripe": col, "stripe_w": 8.0, "margin_h": 18.0, "margin_v": 14.0}))
 	p.custom_minimum_size = sz
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := VBoxContainer.new()
@@ -372,95 +423,85 @@ func _card(e: Dictionary, hid: String, sz: Vector2, touch_ui: bool) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
 	v.add_child(h)
-	var g := Control.new()
-	g.custom_minimum_size = Vector2(72, 72)
-	g.size = Vector2(72, 72)
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	g.set_meta("glyph", Unl.glyph_of(e, hid))
-	g.set_meta("open_k", 0.0)
-	g.set_meta("kind", str(e.get("kind", "")))
-	g.draw.connect(_draw_row.bind(g))
+	var g := Glyph.new()
+	g.custom_minimum_size = Vector2(76, 76)
+	g.size = Vector2(76, 76)
+	g.glyph = Unl.glyph_of(e, hid)
+	g.col = col
+	g.open_k = 0.0
 	h.add_child(g)
 	p.set_meta("glyph_node", g)
 	var tv := VBoxContainer.new()
-	tv.add_theme_constant_override("separation", 0)
+	tv.add_theme_constant_override("separation", 4)
 	tv.alignment = BoxContainer.ALIGNMENT_CENTER
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(tv)
-	tv.add_child(MetaKit.label(_kind_label(e, touch_ui), 20, MetaKit.TEXT_DIM))
-	var nm := MetaKit.label(_short_title(e, hid), 30, MetaKit.TEXT)
+	var kl := _kind_label(e, touch_ui)
+	if kl != "":
+		var tg := MetaKit.tag(kl, col, 18)
+		tg.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		tv.add_child(tg)
+	var nm := VK.label(_short_title(e, hid), 31, VK.INK, true)
 	nm.clip_text = true
 	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tv.add_child(nm)
-	var d := MetaKit.para(_brief(Unl.desc_of(e, hid), 27), 21, sz.x - 34.0, MetaKit.TEXT_DIM)
+	var d := VK.para_label(_brief(Unl.desc_of(e, hid), 27), 21, sz.x - 44.0, VK.SOFT)
 	d.max_lines_visible = 2
 	v.add_child(d)
 	return p
 
 
-## 一个小标签：小圆片 + 名字 + 短句，一行
-func _chip(e: Dictionary, hid: String) -> Control:
+## 一条「也开放了」：淡底斜条，小圆章 + 名字 + 短句，右边一枚种类签
+func _chip(e: Dictionary, hid: String, w: float) -> Control:
+	var kind := str(e.get("kind", ""))
+	var col := kind_col(kind)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", VK.sbox({"fill": Color("eff3fb"), "skew": VK.SKEW * 0.5, "margin_h": 18.0, "margin_v": 5.0}))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.custom_minimum_size = Vector2(w, 0)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
-	var g := Control.new()
-	g.custom_minimum_size = Vector2(40, 40)
-	g.size = Vector2(40, 40)
-	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	g.set_meta("glyph", Unl.glyph_of(e, hid))
-	g.set_meta("open_k", 1.0)
-	g.set_meta("kind", str(e.get("kind", "")))
-	g.draw.connect(_draw_row.bind(g))
+	p.add_child(h)
+	var g := Glyph.new()
+	g.custom_minimum_size = Vector2(44, 44)
+	g.size = Vector2(44, 44)
+	g.glyph = Unl.glyph_of(e, hid)
+	g.col = col
+	g.open_k = 1.0
 	h.add_child(g)
-	var nm := MetaKit.label(str(e["title"]), 25, MetaKit.TEXT)
+	var nm := VK.label(str(e["title"]), 25, VK.INK, true)
 	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(nm)
-	var d := MetaKit.label(_clip(Unl.desc_of(e, hid), 24), 21, MetaKit.TEXT_DIM)
+	var d := VK.label(_clip(Unl.desc_of(e, hid), 24), 21, VK.SOFT)
 	d.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d.clip_text = true
+	d.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	h.add_child(d)
-	return h
+	var word := {"place": "新去处", "info": "精进", "system": "玩法", "move": "身法", "weapon": "兵器"}
+	if word.has(kind):
+		var tg := MetaKit.tag(str(word[kind]), col, 17)
+		tg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(tg)
+	return p
 
 
 func _hero_id() -> String:
 	return str((load("res://scripts/raid_profile.gd") as GDScript).call("hero"))
 
 
-func _draw_row(row: Control) -> void:
-	var r := row.size.y * 0.42
-	var c := Vector2(row.size.y * 0.5, row.size.y * 0.5)
-	var k := float(row.get_meta("open_k", 0.0))
-	var kind := str(row.get_meta("kind", ""))
-	var gold := MetaKit.GOLD
-	var hot := Color(0.98, 0.42, 0.28) if kind == "skill" else gold
-	# 底：锁着是灰的，化开后是深色底 + 金圈（技能是朱砂圈）
-	row.draw_circle(c, r, Color(0.08, 0.075, 0.09, 0.92).lerp(Color(0.14, 0.11, 0.08, 0.95), k), true, -1.0, true)
-	row.draw_arc(c, r, 0.0, TAU, 48, Color(0.5, 0.5, 0.55, 0.6).lerp(hot, k), 2.5 + 1.5 * k, true)
-	if k > 0.0 and k < 1.0:
-		row.draw_arc(c, r + 18.0 * k, 0.0, TAU, 48, Color(hot, 0.8 * (1.0 - k)), 4.0, true)
-	var f := MetaKit.brush()
-	var g := str(row.get_meta("glyph", "?"))
-	var fs := int(r * (1.05 if g.length() <= 1 else 0.7))
-	var ts := f.get_string_size(g, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	row.draw_string(f, c + Vector2(-ts.x * 0.5, ts.y * 0.32), g, HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
-			Color(0.55, 0.55, 0.6, 0.6).lerp(MetaKit.TEXT, k))
-	if k < 1.0:
-		# 锁：化开时往上飘、淡掉（消融，不是裂开）
-		var a := 1.0 - k
-		var lc := Color(0.86, 0.86, 0.9, 0.9 * a)
-		var w := r * 0.5
-		var h := r * 0.4
-		var top := c + Vector2(r * 0.62, r * 0.32 - 14.0 * k)
-		row.draw_arc(top + Vector2(0.0, -h * 0.05), w * 0.3, PI, TAU, 14, lc, 3.0, true)
-		row.draw_rect(Rect2(top + Vector2(-w * 0.5, -h * 0.05), Vector2(w, h)), lc, true)
-
-
-func _unseal(row_v: Variant) -> void:
-	if not is_instance_valid(row_v):
+## 开封：锁飘走、圆章填上种类色，弹一下 + 一圈环 + 小放射线
+func _unseal(g_v: Variant) -> void:
+	if not is_instance_valid(g_v):
 		return      # 卡片已经收了（点得快）
-	var row := row_v as Control
+	var g := g_v as Glyph
 	Sfx.play("perfect", -14.0, 1.3)
-	MetaKit.tween(row).tween_method(func(v: float) -> void:
-		row.set_meta("open_k", v)
-		row.queue_redraw(), 0.0, 1.0, 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	VKFx.tween(g).tween_method(g.set_open, 0.0, 1.0, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	VKFx.pop(g, 1.32, 0.34)
+	var c := g.size * 0.5
+	var r := g.size.x * 0.5
+	VKFx.burst(g, c, VK.YELLOW, r * 0.9, r * 2.7, 12, 0.45)
+	VKFx.rings(g, c, g.col, r * 0.8, r * 2.3, 2, 0.1, 0.55, 4.0)
 
 
 func close() -> void:
@@ -472,7 +513,7 @@ func close() -> void:
 	_rows.clear()
 	_panel = null
 	_root = null
-	var t := MetaKit.tween(l.get_child(0))
+	var t := VKFx.tween(l.get_child(0))
 	t.tween_property(l.get_child(0), "modulate:a", 0.0, 0.2)
 	t.tween_callback(l.queue_free)
 	_pause(false)
@@ -504,6 +545,18 @@ func _pause(on: bool) -> void:
 func _tick_tip(p: Player, dt: float) -> void:
 	var m := _main()
 	var tc: Variant = m.get("touch") if m != null else null
+	# 2026-12-08 新手教学场（scripts/tutor/tutor_level.gd）：圈哪颗按钮由教学场说了算（顶上的目标条它自己画，这里的横条不出）
+	var lv_t: Variant = m.get("level") if m != null else null
+	if lv_t != null and is_instance_valid(lv_t) and (lv_t as Object).has_method("tutor_tip"):
+		var o: Dictionary = lv_t.call("tutor_tip")
+		var tb := str(o.get("btn", ""))
+		if tc != null and is_instance_valid(tc) and bool(hud.get("touch")):
+			var rg := tb != "" and bool(tc.call("tip_visible", tb))
+			tc.set("tip_btn", tb if rg else "")
+			tc.set("tip_text", str(o.get("tip", "")) if rg else "")
+		_bar.visible = false
+		_tip_id = ""
+		return
 	var e := {}
 	if p != null and m != null and m.get("level") != null and not get_tree().paused and not p.dead and not p.is_downed() \
 			and p.hero_id != "" and not bool(hud.get("trailer")):
@@ -517,17 +570,24 @@ func _tick_tip(p: Player, dt: float) -> void:
 	if id != "":
 		Unl.tip_tick(id, dt)
 		last_tip = id
-	# 横条：桌面上都用它；手机上只给圈不到按钮的（小地图神识）
+	# 对白框：桌面上都用它；手机上只给圈不到按钮的（小地图神识）
 	var bar := id != "" and not ring
+	var was := _bar.visible
 	_bar.visible = bar
 	if bar:
-		var txt := "新神通 · " + str(e.get("tip" if touch_on else "tip_pc", e.get("tip", "")))
-		if _bar_lab.text != txt:
-			_bar_lab.text = txt
-			_bar.size = _bar.get_combined_minimum_size()
+		var txt := str(e.get("tip" if touch_on else "tip_pc", e.get("tip", "")))
+		var fresh := not was or id != _tip_id
+		_bar.call("set_text", txt)
+		# 摆在顶上一排 HUD（左上玩家牌、右上禁地信息牌 + 小地图，到 y≈215）的下面、略偏左：
+		# 12-08 换风格后右上的禁地牌变宽了，老位置（正中、y=92）会被它压住半截；偏左是让开进图时右边那块大字地名牌
 		var vs := hud.get_viewport().get_visible_rect().size
-		var bob := 3.0 * sin(Time.get_ticks_msec() * 0.005)
-		_bar.position = Vector2((vs.x - _bar.size.x) * 0.5, 96.0 + bob)
+		var bob := 4.0 * sin(Time.get_ticks_msec() * 0.004)
+		var bx := clampf(vs.x * 0.4 - _bar.size.x * 0.5, 20.0, maxf(vs.x - _bar.size.x - 20.0, 20.0))
+		_bar.position = Vector2(roundf(bx), 228.0 + bob)
+		if fresh:
+			_bar.pivot_offset = Vector2(_bar.size.x * 0.5, _bar.size.y)
+			VKFx.pop(_bar, 1.16, 0.3)
+			_bar.pivot_offset = Vector2(_bar.size.x * 0.5, _bar.size.y)      # pop 把轴心摆在正中；对白框从小三角那头弹出来
 	_tip_id = id
 
 
@@ -555,3 +615,87 @@ func _pick_tip(p: Player, tc: Variant) -> Dictionary:
 			"skill1", "skill2", "skill3", "skill4":
 				return p.fruit == null or not bool(p.fruit.get("active"))
 		return true)
+
+
+# ====================================================================
+# 画出来的小件
+# ====================================================================
+
+## 境界名底下那条黄绿斜带（k = 拉出来多少）：墨色硬投影、斜纹；拉满后左上一枚墨签「LV.07」、右下英文小字、右端三道斜杠
+class TitleBand:
+	extends Control
+	var k := 0.0
+	var lv := 1
+	var en := ""
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_k(v: float) -> void:
+		k = v
+		queue_redraw()
+
+	func _draw() -> void:
+		var h := size.y
+		var bh := h * 0.6
+		var y0 := (h - bh) * 0.5
+		var full := size.x * 0.84
+		var x0 := (size.x - full) * 0.5
+		var bw := full * clampf(k, 0.0, 1.0)
+		if bw < 2.0:
+			return
+		var r := Rect2(Vector2(x0, y0), Vector2(bw, bh))
+		var pts := VK.para(r)
+		VK.fill(self, VK.shift(pts, Vector2(8, 8)), VK.INK)
+		VK.fill(self, pts, VK.LIME)
+		var st := 18.0
+		var x := x0 - bh
+		while x < x0 + bw:
+			var ln := PackedVector2Array([Vector2(x, y0 + bh), Vector2(x + bh * 0.5, y0), Vector2(x + bh * 0.5 + 5.0, y0), Vector2(x + 5.0, y0 + bh)])
+			VK.fill_clip(self, ln, pts, Color(1, 1, 1, 0.22))
+			x += st
+		var a := clampf((k - 0.7) / 0.3, 0.0, 1.0)
+		if a > 0.0:
+			VK.tag(self, Vector2(x0 - 14.0, y0 - 16.0), "LV.%02d" % lv, Color(VK.INK, a), Color(VK.LIME, a), 18, 30.0)
+			if en != "":
+				VK.text(self, VK.title(), en + " //", x0 + full - bh * VK.SKEW - 6.0, y0 + bh + 14.0, 15, Color(VK.MUTE, a), 2)
+			VK.slashes(self, Vector2(x0 + full + 10.0, y0 + 8.0), bh - 16.0, 3, [Color(VK.PINK, a), Color(VK.BLUE, a), Color(VK.PINK, a)])
+
+
+## 开放项的圆章：锁着 = 淡灰底 + 虚线圈 + 灰字 + 右下一把锁；开封后 = 种类色实心 + 墨圈 + 墨色硬投影 + 白字（墨边）
+class Glyph:
+	extends Control
+	var glyph := "?"
+	var col := VK.BLUE
+	var open_k := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_open(v: float) -> void:
+		open_k = v
+		queue_redraw()
+
+	func _draw() -> void:
+		var k := clampf(open_k, 0.0, 1.0)
+		var r := minf(size.x, size.y) * 0.5 - 3.0
+		var c := size * 0.5
+		draw_circle(c + Vector2(4, 5), r, Color(VK.INK, 0.12 + 0.73 * k))
+		draw_circle(c, r, Color("eef1f6").lerp(col, k))
+		if k < 1.0:
+			var segs := 24
+			for i in segs:
+				if i % 2 == 0:
+					var a0 := TAU * float(i) / float(segs)
+					draw_arc(c, r - 1.0, a0, a0 + TAU / float(segs), 4, Color(VK.INK, 0.32 * (1.0 - k)), 2.0, true)
+		if k > 0.0:
+			draw_arc(c, r, 0.0, TAU, 48, Color(VK.INK, k), 3.0, true)
+			draw_arc(c, r - 6.0, 0.0, TAU, 48, Color(1, 1, 1, 0.4 * k), 2.0, true)
+		var f := VK.title()
+		var fs := int(r * (1.12 if glyph.length() <= 1 else 0.72))
+		VK.text(self, f, glyph, c.x, c.y, fs, Color(VK.INK, 0.28).lerp(VK.WHITE, k), 1, int(round(5.0 * k)), VK.INK)
+		if k < 1.0:
+			# 锁：开封时往上飘、淡掉（消融，不是裂开）
+			var a := 1.0 - k
+			var ls := r * 0.62
+			VKIcons.draw(self, "lock", Rect2(c + Vector2(r * 0.42, r * 0.2 - 16.0 * k), Vector2(ls, ls)), Color(VK.INK, 0.8 * a), Color(VK.WHITE, a))

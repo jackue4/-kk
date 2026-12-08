@@ -7,6 +7,9 @@ extends SceneTree
 ## 跑法：python _tasks/trailer/run_hidden.py . _shots/metaui_game --resolution 1701x900 -s res://_tasks/ui_kit/meta_game_test.gd -- <输出目录> --qa-metaui [--touch] [--tag=xxx] [--old-abode]
 ##   网页那一档（兼容渲染器）：godot 参数里加 --rendering-method gl_compatibility
 ## 每条输出以 [metaui] 开头，最后一行「结论」；有不通过的退出码是 1。
+## 2026-12-08 界面换「晴空漫画」风格时顺手跟上主干的变化（这几处原来就过不了、还会在 dock[2] 上报错卡住）：
+##   12-03 英雄入口去掉了，hud._dock = [坊市, 境界]（原来 [英雄, 坊市, 境界]）；12-04 丹药改版后底部条（HallPills）成了「渡劫突破」、只在瓶颈时出 —— 只打印不检查；
+##   英雄选择界面（hero_select_ui.gd）删了 —— 没有就跳过那一段。
 
 const Profile := preload("res://scripts/raid_profile.gd")
 const Items := preload("res://scripts/raid_items.gd")
@@ -146,10 +149,11 @@ func _run() -> void:
 	var hud: Node = m.get("hud")
 	var dock: Array = hud.get("_dock")
 	var bag: Button = hud.get("_bag_btn")
-	check("主城右上角四个入口都在", dock.size() == 3 and bag.visible and dock.all(func(b: Button) -> bool: return b.visible),
-			"备战在 %s；另外三颗 %s" % [bag.position, str(dock.map(func(b: Button) -> Vector2: return b.position))])
+	check("主城右上角入口都在（备战 + 坊市 / 境界）", dock.size() == 2 and bag.visible and dock.all(func(b: Button) -> bool: return b.visible),
+			"备战在 %s；另外两颗 %s" % [bag.position, str(dock.map(func(b: Button) -> Vector2: return b.position))])
+	# 底部条（节点名还叫 HallPills）12-04 起是「渡劫突破」，只在修为到了大境界瓶颈时出：不再要求常驻，只打印
 	var pills: Node = m.get_node_or_null("HallPills")
-	check("主城底部「一键服丹」条在", pills != null and bool((pills.get("_bar") as Control).visible), str(pills))
+	say("底部「渡劫突破」条：%s" % ("没有这个节点" if pills == null else ("显示中" if bool((pills.get("_bar") as Control).visible) else "藏着（不在瓶颈）")))
 	await shot("0_hub")
 
 	# ① 真点「备战」（隐藏窗口会收到真鼠标的事件：用户正好在动鼠标时这一下会被打断，没开出来就再点，最多三次）
@@ -208,11 +212,11 @@ func _run() -> void:
 	await close_abode()
 	check("关掉：暂停解除、3D 恢复", not paused and not root.disable_3d)
 
-	# ③ 坊市 / 段位 / 英雄
-	await click((dock[1] as Button).get_global_transform_with_canvas() * ((dock[1] as Button).size * Vector2(0.5, 0.4)))
+	# ③ 坊市 / 段位 / 英雄（英雄入口 12-03 去掉了）
+	await click((dock[0] as Button).get_global_transform_with_canvas() * ((dock[0] as Button).size * Vector2(0.5, 0.4)))
 	await frames(3)
 	if abode() == null:
-		(dock[1] as Button).pressed.emit()
+		(dock[0] as Button).pressed.emit()
 		await frames(3)
 	ab = abode()
 	check("点「坊市」开坊市页", is_meta(ab) and str(ab.call("tab_key")) == "shop")
@@ -224,10 +228,10 @@ func _run() -> void:
 		await wait(0.6)
 		await shot("4_shop_sell")
 	await close_abode()
-	await click((dock[2] as Button).get_global_transform_with_canvas() * ((dock[2] as Button).size * Vector2(0.5, 0.4)))
+	await click((dock[1] as Button).get_global_transform_with_canvas() * ((dock[1] as Button).size * Vector2(0.5, 0.4)))
 	await frames(3)
 	if abode() == null:
-		(dock[2] as Button).pressed.emit()
+		(dock[1] as Button).pressed.emit()
 		await frames(3)
 	ab = abode()
 	check("点「境界」开境界页", is_meta(ab) and str(ab.call("tab_key")) == "rank")
@@ -236,22 +240,25 @@ func _run() -> void:
 		await wait(1.4)
 		await shot("5_rank")
 	await close_abode()
-	await click((dock[0] as Button).get_global_transform_with_canvas() * ((dock[0] as Button).size * Vector2(0.5, 0.4)))
-	await frames(3)
-	if not paused:
-		(dock[0] as Button).pressed.emit()
+	if ResourceLoader.exists("res://scripts/ex/hero_select_ui.gd"):
+		await click((dock[0] as Button).get_global_transform_with_canvas() * ((dock[0] as Button).size * Vector2(0.5, 0.4)))
 		await frames(3)
-	var hs: Control = null
-	for c in (m.get("level_ui") as Node).get_children():
-		var scr: Variant = c.get_script()
-		if scr is Script and (scr as Script).resource_path.ends_with("hero_select_ui.gd") and not c.is_queued_for_deletion():
-			hs = c as Control
-	check("点「英雄」开英雄选择界面", hs != null and paused)
-	if hs != null:
-		await wait(1.0)
-		await shot("6_hero")
-		hs.call("close")
-		await frames(4)
+		if not paused:
+			(dock[0] as Button).pressed.emit()
+			await frames(3)
+		var hs: Control = null
+		for c in (m.get("level_ui") as Node).get_children():
+			var scr: Variant = c.get_script()
+			if scr is Script and (scr as Script).resource_path.ends_with("hero_select_ui.gd") and not c.is_queued_for_deletion():
+				hs = c as Control
+		check("点「英雄」开英雄选择界面", hs != null and paused)
+		if hs != null:
+			await wait(1.0)
+			await shot("6_hero")
+			hs.call("close")
+			await frames(4)
+	else:
+		say("英雄入口 / 英雄选择界面 12-03 删了（武器系统），跳过")
 	check("关掉后不再暂停", not paused and not root.disable_3d)
 
 	# ④ 主城里的两座建筑

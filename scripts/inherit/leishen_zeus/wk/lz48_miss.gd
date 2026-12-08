@@ -1,5 +1,5 @@
 extends RefCounted
-## 雷神宙斯走查分片 lz48_miss（2026-12-07）：S1 打空以后的几条路 —— 插地 / 悬空 → 追矛 → 接 S1；长按召矛（接住转蓄力 / 路上的轻击 / 回手路上按键锁存）；
+## 雷神宙斯走查分片 lz48_miss（2026-12-07）：S1 打空以后的几条路 —— 插地 / 悬空 → 追矛 → 拔起收手（12-07 起不再自动接 S1，再点一下才出）；长按召矛（接住转蓄力 / 路上的轻击 / 回手路上按键锁存）；
 ## 觉醒打空自己飞回（模块 lz_m1.gd；DESIGN 第四节的追矛 / 召矛两行 + 第二节转移表里 S1 相关的边）。
 ##   python -I _tasks/inherit/leishen_zeus/tools/gpu_run.py _shots/lz_miss --v2 -- --tsb-show=yujian --tsb-only=lz48_miss --touch
 ## 输入口同 lz48_m1.gd：点按 = press_attack()；按住 = Input.action_press("attack") + press_attack()，松手 = action_release + kit.m1_release()。
@@ -228,7 +228,7 @@ func run(walk: Variant) -> void:
 	s.call("flush")
 
 
-## 追矛 → 接 S1 的那一段（两条路共用）：返回 [过没过, 说明]
+## 追矛 → 拔起收手 → 再点才出 S1 的那一段（两条路共用）：返回 [过没过, 说明]
 func _fetch_then_s1(tag: String) -> Array:
 	var d1: Node3D = w._d(1)
 	var sp: Vector3 = kit.spear_pos()
@@ -244,23 +244,29 @@ func _fetch_then_s1(tag: String) -> Array:
 	var pull := await _wait_mark("fetch_pull", 1.0, i0)
 	if fs.is_empty() or pull.is_empty():
 		return [false, "没追到（主矛 %s）" % _stn()]
-	var st_pull := _mi("s1_start", i0) >= 0
 	var gap := sp.distance_to(player.center())
-	var lv := await _wait_mark("s1_leave", 0.6, i0)
+	# 2026-12-07 用户：「第一段没命中、过去捡矛后又自动攻击了」→ 拔起来就收手：之后 0.7 秒里不该自己出 S1、矛在手里
+	var auto_s1 := await _wait_mark("s1_start", 0.7, i0)
 	if tag != "":
 		await s.call("snap", tag + "_3")
-	var h1 := await _wait_mark("s1_hit", 1.0, i0)
+	var in_hand := _st() == IDS.SP_HAND
+	var idle_ok: bool = int(player.air.state) != int(player.air.A.ATTACK)
+	# 再点一下才出 S1（正常起手：有沉身，不跳过）
+	var i1: int = (m.marks as Array).size()
+	_tap()
+	var s1 := await _wait_mark("s1_start", 0.4, i1)
+	var lv := await _wait_mark("s1_leave", 0.8, i1)
+	var h1 := await _wait_mark("s1_hit", 1.0, i1)
 	await _until(func() -> bool: return _st() == IDS.SP_IN_FOE, 0.5)
 	var want_dash := clampf(dist / IDS.FETCH_SPEED, IDS.FETCH_MIN, IDS.FETCH_MAX)
 	var t_fetch := _t(pull) - _t(fs)
-	var t_lv := (_t(lv) - _t(pull)) if not lv.is_empty() else -1.0
-	var want_lv := IDS.S1_LEAVE - IDS.S1_SINK
-	var s1d := _d(_mk("s1_start", i0))
 	var got := _lost(d1) - before
 	var ok := not go.is_empty() and _in(t_fetch, IDS.FETCH_SINK + want_dash - 0.03, IDS.FETCH_SINK + want_dash + 0.07) and absf(float(_d(pull)["moved"]) - (dist - 0.6)) < 0.8 and gap < 1.6 \
-		and st_pull and bool(s1d.get("skip", false)) and not lv.is_empty() and _in(t_lv, want_lv - 0.03, want_lv + 0.09) and not h1.is_empty() and _near(got, IDS.S1_U * dk) and _st() == IDS.SP_IN_FOE
-	return [ok, "矛在 %.1f 米外：压身 + 冲 %.3f 秒（应 %.2f + %.3f），位移 %.2f 米，拔起时离矛 %.2f 米；拔起当帧进后空翻（跳过沉身 %s），%.3f 秒后离脚（应 %.2f + 拔起顿帧）；这一矛命中木桩 %.3f 单位（应 %.3f），主矛 %s" % [
-		dist, t_fetch, IDS.FETCH_SINK, want_dash, float(_d(pull)["moved"]), gap, str(bool(s1d.get("skip", false))), t_lv, want_lv, got, IDS.S1_U * dk, _stn()]]
+		and auto_s1.is_empty() and in_hand and idle_ok and not s1.is_empty() and not bool(_d(s1).get("skip", true)) and not lv.is_empty() and not h1.is_empty() \
+		and _near(got, IDS.S1_U * dk) and _st() == IDS.SP_IN_FOE
+	return [ok, "矛在 %.1f 米外：压身 + 冲 %.3f 秒（应 %.2f + %.3f），位移 %.2f 米，拔起时离矛 %.2f 米；拔起后 0.7 秒内自己出了 S1 %s（应 false）、矛在手里 %s、人回到待机 %s；再点一下才起 S1 %s（沉身没跳过 %s）、离脚 %s，这一矛命中木桩 %.3f 单位（应 %.3f），主矛 %s" % [
+		dist, t_fetch, IDS.FETCH_SINK, want_dash, float(_d(pull)["moved"]), gap, str(not auto_s1.is_empty()), str(in_hand), str(idle_ok),
+		str(not s1.is_empty()), str(not bool(_d(s1).get("skip", true))), str(not lv.is_empty()), got, IDS.S1_U * dk, _stn()]]
 
 
 # ---------------------------------------------------------------- 一、打空 → 插地 → 追矛 → 接 S1

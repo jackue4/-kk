@@ -1,16 +1,23 @@
 extends Control
-## 法诀 · 界面（主城右上「法诀」入口开的那一页）。整页背后是星界里的试诀台（fj_stage.gd，真 3D、真法术：
-## 镜头在自己的小人身后，木人在前方），你排的诀链在台上循环演；页面只在底下占一截：一排诀位 + 一排托盘（两道法术、十二条修饰）。
+## 法诀 · 界面（主城右上「法诀」入口 / 大世界背包下面那颗「法诀」/ 键盘 U 开的那一页）。整页背后是星界里的试诀台（fj_stage.gd，真 3D、真法术：
+## 镜头在自己的小人身后，木人在前方），你排的诀链在台上循环演。
 ##   点托盘里的 = 落到第一个空诀位；拖 = 放到指定诀位 / 两个诀位互换；点诀位里的 = 取下；拖出去 = 取下。
 ##   诀位底下的括线 = 一个出手单元（哪几条修饰管哪道法术）；台上放到哪个单元，那几个诀位跟着亮。
-##   左边一列现成的诀谱，点一下套用。没到境界的诀位锁着，写着哪一境开。
-## 版面（2026-12-01 重排，用户：「现在有些 ui 会重叠在一起，实测伤害，跟法诀，心法的描述可能会重叠」）：
-##   顶栏：返回 + 题字｜正中一条数值（威力 / 灵力 / 一轮 / 实测）｜境界 · 诀位 + 右上角「隐藏界面」的眼睛；
-##   左列诀谱 / 神通、右列心法位，都贴着真的屏幕边（宽屏上往两边让，中间留给台子）；
-##   底栏：说明行（选中那一条的名字 + 一句话 + 耗费，单独一行，和数值不在一处）→ 诀位 → 托盘。
-##   各块占的框在 ui_boxes()，自检（fj_show.gd）拿它查有没有互相压住。
+##   左边一列现成的诀谱 / 神通，点一下套用。没到境界的诀位锁着，写着哪一境开。
+## 版面（2026-12-08 第二次重排：换成「晴空漫画」的暗版，规范 _tasks/vivid/STYLE.md、版式 _tasks/vivid/ROSTER_PAGES.md 第三节）：
+##   用户原话：「将魔法界面，技能界面，也重构一下布局……你可以通过我发给你的参考图，去总结一下，找几个合适的选型，进行重构，发挥你的创意，全力以赴」。
+##   顶栏：「◀ 返回」墨签 + 题签「法诀 //」｜正中四颗斜切玻璃数值签（威力 / 灵力 / 一轮 / 实测：小字签名 + 大号斜体得意黑数字，各一种点色）｜境界签 + 「隐藏界面」的玻璃圆眼睛；
+##   左列：诀谱 / 神通的「胶片竖列」名册（vk_roster 暗版；参考图是闪域兔姬左边那列头像卡、绝区零式名册）：卡里写名字 + 这条诀链的小图标一排，
+##         套着的那张大一号、往右探出、黄绿箭头指向台子；一屏 4~5 张，上下划 / 滚轮 / ▲▼ 翻；
+##   右列：心法三格（暗玻璃斜片：装着的 = 六角牌 + 名字，空的 = 「装心法」，锁着的写哪一境开）；
+##   底栏：一条深色玻璃带（中段凸起、两肩切角 + 一道黄绿细线）：说明行（名字 + 一句话 + 耗费签）→ 诀位（斜切方框、编号、单元括线黄绿）
+##         → 托盘（左头三颗斜块页签：选中 = 白底墨字 + 黄绿角 + 蓝影；一排玻璃格，格底一道类别色）。
+##   各块占的框在 ui_boxes()，自检（fj_show.gd）拿它查有没有互相压住；台子的取景框 view_box() 也由这里报（自检拿它查木人 / 天门在不在两列之间）。
 ##   眼睛点一下（或按 H）= 整页界面收起，只留它自己（小一号、半透），台子的取景放大到整屏；再点恢复。Esc / 返回键照旧是关页。
-## 画法：所有东西在一个 _draw 里按 1600 × 900 的设计稿画，整体按窗口缩放（手机 / 窄屏整块缩，不重排）。
+## 画法：按 1600 × 900 的设计稿画，整体按窗口缩放（手机 / 窄屏整块缩，不重排）；名册单独一个子节点 _rost（开裁剪：卡片滚出视口的那截不画），
+##   拖着走的那一枚画在最上面的 _top 上（压过名册）。
+## 动效（树暂停时照走：页是 PROCESS_MODE_ALWAYS，全部手写在 _process 里）：载入页一揭开，各块带过冲滑进来——顶栏往下、数值签依次落、
+##   题签一道黄绿擦过、名册卡依次从左边视口里擦出来、心法从右、底栏往上、诀位 / 托盘格依次弹；数字滚动 + 变了弹一下；套用的名册卡弹一下、自动滚到看得见。
 ## 少写字：只有名字、一句话、几个数。故意不写 class_name：const FjPage := preload(…)；开页用 FjPage.open(host)。
 
 signal closed
@@ -20,44 +27,88 @@ const FjStore := preload("res://scripts/fajue/fj_store.gd")
 const FjStage := preload("res://scripts/fajue/fj_stage.gd")
 const FjArts := preload("res://scripts/fajue/fj_arts.gd")
 const FjRules := preload("res://scripts/fajue/fj_rules.gd")
-const UiStyle := preload("res://scripts/ui_style.gd")
-const Fest := preload("res://scripts/fest_kit.gd")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const LoadVeil := preload("res://scripts/load_veil.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
+const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
+const VKSoft := preload("res://scripts/vivid/vk_soft.gd")
+const VKSoftButton := preload("res://scripts/vivid/vk_soft_button.gd")
+const VKRoster := preload("res://scripts/vivid/vk_roster.gd")
+const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
+const FjSkin := preload("res://scripts/vivid/fj_skin.gd")
 const SELF_PATH := "res://scripts/fajue/fj_page.gd"
 
 const W := 1600.0
 const H := 900.0
-const DOCK_TOP := 548.0             # 底栏从这儿往下是实的（往上一小截淡出去）
-const INFO_Y := 596.0               # 说明行的基线
+const DOCK_TOP := 548.0             # 底栏凸起那段（说明行 + 诀位）的上沿；两肩低 DOCK_STEP
+const DOCK_STEP := 20.0
+const INFO_Y := 578.0               # 说明行的中线
 const FEET_Y := 494.0               # 台上小人的脚落在画面的哪一行（底栏上沿再往上一点）
-const VIEW_TOP := 58.0              # 台子的取景上沿（顶栏那条数值的位置：天门最高到这儿）
+const VIEW_TOP := 66.0              # 台子取景的上沿（天门上方 7.9 米那条线；天门本身落在顶栏下面）
+const BAR_H := 98.0                 # 顶栏（返回 / 题签 / 数值签 / 境界 / 眼睛）从 _yt 往下占这么高
 const EDGE_MAX := 140.0             # 宽屏上两列最多往外让多少（再往外是刘海 / 圆角）
+# ---- 顶栏
+const BACK_W := 150.0
+const BACK_H := 60.0
+const STAT_W := 156.0
+const STAT_H := 72.0
+const STAT_GAP := 14.0
+const EYE_R := 30.0
+# ---- 左列名册（x 相对 _xl，上沿相对 _yt）
+const COL_X := 20.0
+const COL_W := 290.0                # 视口宽：含选中那张往右探出 + 箭头 + 粉色错位投影
+const COL_TOP := 112.0
+const COL_BOT := 482.0              # 卡片视口的下沿（底下是一排翻页钮，再往下是底栏）
+const PAGER_H := 46.0
+const CARD_X := 10.0                # 卡片离视口左沿（留给滚动条）
+const CARD_W := 220.0
+const CARD_H := 66.0
+const SEL_W := 242.0
+const SEL_H := 82.0
+const SEL_DX := 14.0
+const CARD_GAP := 8.0
+const LAB_H := 36.0
+# ---- 右列心法（x 相对 _xr，上沿相对 _yt）
+const XS_W := 170.0
+const XS_H := 84.0
+const XS_GAP := 12.0
+const XCOL_R := 24.0
+const XCOL_TOP := 112.0
+# ---- 底栏
 const SLOT := 92.0
 const SLOT_GAP := 12.0
-const SLOT_Y := H - 236.0
-const TRAY := 80.0
-const TRAY_GAP := 11.0
-const TRAY_Y := H - 86.0
-const GOLD := Color(0.957, 0.769, 0.408)
-const TEXT := Color(0.93, 0.9, 0.84)
-const DIM := Color(0.62, 0.6, 0.62)
+const SLOT_Y := 652.0
+const SLOT_RAD := 14.0               # 诀位框的圆角（12-08 晚圆润版）
+const TILE_RAD := 12.0               # 托盘格的圆角
+const TRAY := 74.0
+const TRAY_GAP := 10.0
+const TRAY_SEP := 24.0              # 「法诀」页里两道法术和修饰之间多空一截
+const TRAY_Y := 800.0
+const TAB_W := 84.0
+const TAB_H := 60.0
+const TAB_GAP := 6.0
+const TAB_PAD := 30.0               # 页签组和托盘格之间
+
+const TEXT := Color(1.0, 1.0, 1.0, 0.92)
+const SUB := Color(1.0, 1.0, 1.0, 0.62)
+const ART := Color("ff962a")        # 神通（VK.ORANGE）
+const ART_HI := Color("ffc46b")
+## 四颗数值签的点色：威力黄、灵力蓝、一轮黄绿、实测粉
+const STAT_COL: Array[Color] = [Color("ffd23c"), Color("4fa8ff"), Color("d4f53c"), Color("ff3d8e")]
+## 修饰按类别上色（格底那道色条 / 说明行的名字）：形（黄）/ 轨（青）/ 效（橙）/ 凝神（蓝）/ 雷丝（紫）/ 霜（天蓝）/ 毒（绿）
 const CAT := {
-	"tri": Color(1.0, 0.82, 0.42), "twin": Color(1.0, 0.82, 0.42), "giant": Color(1.0, 0.82, 0.42),
-	"seek": Color(0.5, 0.92, 0.76), "pierce": Color(0.5, 0.92, 0.76), "boomer": Color(0.5, 0.92, 0.76),
-	"swift": Color(0.5, 0.92, 0.76), "orbit": Color(0.5, 0.92, 0.76), "sky": Color(0.5, 0.92, 0.76),
-	"linger": Color(1.0, 0.5, 0.38), "burst": Color(1.0, 0.5, 0.38), "focus": Color(0.72, 0.82, 1.0),
-	"temper": Color(1.0, 0.82, 0.42), "dense": Color(1.0, 0.82, 0.42), "extend": Color(1.0, 0.82, 0.42),
-	"bounce": Color(0.5, 0.92, 0.76), "drift": Color(0.5, 0.92, 0.76), "blink": Color(0.5, 0.92, 0.76),
-	"thread": Color(0.78, 0.64, 1.0), "thunder": Color(0.78, 0.64, 1.0), "rime": Color(0.5, 0.88, 1.0),
-	"venom": Color(0.6, 1.0, 0.4), "flame": Color(1.0, 0.5, 0.26),
+	"tri": Color("ffd23c"), "twin": Color("ffd23c"), "giant": Color("ffd23c"),
+	"temper": Color("ffd23c"), "dense": Color("ffd23c"), "extend": Color("ffd23c"),
+	"seek": Color("17d7b6"), "pierce": Color("17d7b6"), "boomer": Color("17d7b6"), "swift": Color("17d7b6"),
+	"orbit": Color("17d7b6"), "sky": Color("17d7b6"), "bounce": Color("17d7b6"), "drift": Color("17d7b6"), "blink": Color("17d7b6"),
+	"linger": Color("ff962a"), "burst": Color("ff962a"), "flame": Color("ff962a"),
+	"focus": Color("4fa8ff"), "rime": Color("6fd8ff"),
+	"thread": Color("9a5cff"), "thunder": Color("9a5cff"), "venom": Color("22c57a"),
 }
 const REALM_NAMES := ["炼气", "筑基", "结丹", "元婴", "化神", "炼虚", "合体", "大乘"]
 ## 左边那一列最上面两条入门诀谱（不是神通，给刚来的人一个起点）
 const STARTERS := [["三才", ["tri", "sword", "ice"]], ["回风", ["pierce", "boomer", "sword"]]]
-const XSLOT := 86.0
-const ART_GOLD := Color(1.0, 0.86, 0.5)
 
 var player: Player
 var stage: Node3D
@@ -75,22 +126,26 @@ var _xl := 0.0                      # 这一屏在设计稿坐标里的左沿 / 
 var _xr := W
 var _yt := 0.0
 var _t := 0.0
-var _in := 0.0                      # 进场 0 → 1
+var _age := -1.0                    # 载入页揭开以后过了几秒（各块的进场按它排）；-1 = 还盖着
 var _ui := 1.0                      # 1 界面在 → 0 收起
 var _closing := false
 var _pop: Array = []                # 每个诀位：刚换东西时弹一下
 var _lit: Array = []                # 每个诀位：台上放到它那个单元时亮一下
 var _shake := 0.0                   # 满了 / 放不进：诀位那一排抖一下
 var _tray_pop := {}
+var _tray_t := 9.0                  # 换页签以后过了几秒（托盘格依次弹进来）
 var _drag := {}                     # {id, from, pos, start, moved}
 var _hover_slot := -1
 var _power := 0.0                   # 显示用（滚过去）
+var _mp_show := 0.0
+var _time_show := 0.0
 var _real := -1.0                   # 台上实测的一轮伤害
 var _real_show := 0.0
+var _stat_pop: Array = [0.0, 0.0, 0.0, 0.0]
 var _tray_ids: Array = []
 var _tray_a: Array = []      # 「法诀」页：两道法术 + 头十二条修饰
 var _tray_b: Array = []      # 「灵纹」页：第二批修饰
-## 页签从上到下：法诀（tab 0）、灵纹（tab 2）、心法（tab 1）——心法的编号沿用老的 1
+## 页签从左到右：法诀（tab 0）、灵纹（tab 2）、心法（tab 1）——心法的编号沿用老的 1
 const TAB_ORDER := [0, 2, 1]
 const TAB_NAMES := {0: "法诀", 2: "灵纹", 1: "心法"}
 var _presets: Array = []
@@ -98,7 +153,7 @@ var rules: RefCounted
 var xinfa: Array = []                # 装着的心法
 var x_slots := 1
 var _owned: Array = []
-var tab := 0                        # 托盘：0 法诀 / 1 心法
+var tab := 0                        # 托盘：0 法诀 / 2 灵纹 / 1 心法
 var sel_art := ""                   # 左边点中的那道神通
 var _reveal := {}                   # 悟得神通的题字演出：{id, t}
 ## 2026-12-02 大世界里也能开（raid_hud 右上角背包下面那颗「法诀」/ 键盘 U）：联机时不暂停（no_pause），另外要藏的界面（extra_hide：局内那层 HUD）
@@ -107,6 +162,16 @@ var extra_hide: Array = []
 var _note := ""                     # 底栏说明行上临时冒的一句（缺哪几枚 / 只有几枚），_note_t 秒后消失
 var _note_t := 0.0
 var _xpop := {}
+# ---- 名册
+var _scroll := 0.0                  # 名册往下滚了多少（设计稿像素，显示用，追着 _scroll_to）
+var _scroll_to := 0.0
+var _content_h := 0.0
+var _rsel := {}                     # 每一条：选中程度 0..1（补间）
+var _rcur := {}                     # 每一条：上一帧算不算「套着的」（变成套着的那一下弹一下、滚到看得见）
+var _rpop := {}
+var _rdrag := {}                    # 在名册上按下：{start, s0, moved}（划了 = 滚，没划 = 松手时点卡）
+var _pager_hot := -1
+var _pager_t := 0.0
 var _hidden: Array = []
 var _was_paused := false
 var _was_mouse := Input.MOUSE_MODE_VISIBLE
@@ -114,10 +179,10 @@ var _was_ts := 1.0
 var _back: Button
 var _veil: Control                  # 载入页（试诀台搭好前盖着）
 var _eye: Control
-var _fb: Font
-var _fk: Font
-var _sb_slot: StyleBoxFlat
-var _sb_tok: StyleBoxFlat
+var _rost: Control
+var _top: Control
+var _ft: Font                       # 得意黑（标题 / 数字 / 名字）
+var _fb: Font                       # 粗黑体（正文）
 
 
 static func open(host: Node, opts := {}) -> Control:
@@ -134,8 +199,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_ALL
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS      # 修饰的彩色图标 256 缩到几十像素：走多级渐远才不碎
-	_fb = UiStyle.brush()
-	_fk = UiStyle.kai()
+	_ft = VK.title()
+	_fb = VK.body()
 	player = get_tree().get_first_node_in_group("player") as Player
 	realm_idx = player.realm_idx if player != null else 0
 	n_slots = FjStore.slots(realm_idx)
@@ -155,12 +220,6 @@ func _ready() -> void:
 	_pop.fill(0.0)
 	_lit.resize(FjDefs.SLOT_MAX)
 	_lit.fill(0.0)
-	_sb_slot = StyleBoxFlat.new()
-	_sb_slot.set_corner_radius_all(18)
-	_sb_slot.anti_aliasing = true
-	_sb_tok = StyleBoxFlat.new()
-	_sb_tok.set_corner_radius_all(16)
-	_sb_tok.anti_aliasing = true
 	# 暂停、放鼠标、藏局内界面
 	_was_paused = get_tree().paused
 	_was_mouse = Input.mouse_mode
@@ -181,8 +240,15 @@ func _ready() -> void:
 	for n2: Variant in extra_hide:
 		if n2 is Node and is_instance_valid(n2) and AwakenCine.hide_node(n2 as Node):
 			_hidden.append(n2)
-	# 返回钮
-	_back = Fest.round_btn("back", 76.0)
+	# 名册：单独一个子节点，开裁剪（卡片滚出视口的那截不画）；点 / 划还是页自己的 _gui_input 判
+	_rost = Control.new()
+	_rost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rost.clip_contents = true
+	_rost.draw.connect(_draw_roster)
+	add_child(_rost)
+	# 返回：和别的页一样的墨色斜切钮（左边一个 ‹ 图标）；星空上看不出它的边，页自己在它底下垫一圈白边 + 蓝色硬影（_draw_back_rim）
+	_back = VKSoftButton.make("返回", BACK_W, BACK_H, "ink", 26)
+	_back.set("icon_name", "back")
 	_back.pressed.connect(close)
 	add_child(_back)
 	# 「隐藏界面」的眼睛：单独一个只管画的子节点（页自己画的东西收起时整体淡掉，它不跟着淡）；点没点中还是页的 _press 判
@@ -191,13 +257,22 @@ func _ready() -> void:
 	_eye.size = Vector2(96.0, 96.0)
 	_eye.draw.connect(_draw_eye)
 	add_child(_eye)
+	# 最上面一层：拖着走的那一枚（要压过名册）
+	_top = Control.new()
+	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_top.draw.connect(_draw_top)
+	add_child(_top)
 	resized.connect(_layout)
 	_layout()
 	_recompile(false)
+	_init_roster()
+	_mp_show = float(comp.get("mp", 0.0))
+	_time_show = float(comp.get("time", 0.0))
 	grab_focus()
 	Sfx.play("ui_click", -6.0, 0.9)
 	# 试诀台不在这一帧搭（2026-12-03 用户：「进入法诀，启灵的界面，都会卡加载……跟图鉴界面一样，有一个loading的界面，避免卡顿」）：
-	# 先整屏盖一张载入页（scripts/load_veil.gd，和图鉴同一片星空），下一帧起在它后面搭台子、让天穹 / 水面 / 倒影 / 小人先真画几帧（网页上第一次画到才现编着色器），再撤
+	# 先整屏盖一张载入页（scripts/load_veil.gd），下一帧起在它后面搭台子、让天穹 / 水面 / 倒影 / 小人先真画几帧（网页上第一次画到才现编着色器），再撤
 	_veil = LoadVeil.make(self, "法 诀", "开 台 试 诀")
 	_build_stage()
 
@@ -235,14 +310,35 @@ func _layout() -> void:
 	_xl = maxf(-_off.x / _k, -EDGE_MAX)
 	_xr = W - _xl
 	_yt = -_off.y / _k
-	if _back != null:
-		_back.scale = Vector2.ONE * _k
-		_back.position = _off + Vector2(_xl + 26.0, _yt + 22.0) * _k
-	if _eye != null:
-		_eye.scale = Vector2.ONE * _k
-		_eye.position = _off + (_eye_c() - Vector2(48.0, 48.0)) * _k
+	_place_children()
 	_push_view(true)
 	queue_redraw()
+
+
+## 子节点跟着各块的进场 / 收起挪（每帧调）
+func _place_children() -> void:
+	var gone := 1.0 - _ease(_ui)
+	if _back != null:
+		_back.scale = Vector2.ONE * _k
+		_back.position = _off + (_back_rect().position + Vector2(0.0, _bar_dy() - gone * 140.0)) * _k
+	if _eye != null:
+		_eye.scale = Vector2.ONE * _k
+		_eye.position = _off + (_eye_c() - Vector2(48.0, 48.0) + Vector2(0.0, _bar_dy())) * _k
+	if _rost != null:
+		var v := _col_view()
+		_rost.scale = Vector2.ONE * _k
+		_rost.position = _off + (v.position + Vector2(-gone * 380.0, 0.0)) * _k
+		_rost.size = v.size
+		_rost.modulate.a = self_modulate.a
+
+
+## 台子的取景框（设计稿坐标）：左列名册的右沿 ～ 右列心法的左沿、顶栏之下 ～ 小人的脚。
+## 试诀台把「小人 + 六个木人 + 天门」放进这里面；fj_show 的自检也拿它查（以前那边写死 _xl + 216 / _xr - 275 / _yt + 84，版面一改就对不上）
+func view_box() -> Rect2:
+	var x0 := _col_view().end.x + 12.0
+	var x1 := _xcol_x() - 14.0
+	var y0 := _yt + BAR_H
+	return Rect2(x0, y0, x1 - x0, FEET_Y - y0)
 
 
 ## 告诉试诀台：没被界面挡住的是屏高的哪一截、屏宽的哪一段（它把「小人的脚 → 天门」正好放进去、左右居中）。snap = 直接到位，不缓动
@@ -252,9 +348,9 @@ func _push_view(snap := false) -> void:
 	if ui_off:
 		stage.call("set_view", 0.12, 0.84, true, snap, 0.04, 0.96)      # 顶上多留一点：露出地平线和一线星空
 	else:
-		# 左右：左列的右沿 ～ 右列（心法位 + 它左边的名字）的左沿
+		var vb := view_box()
 		stage.call("set_view", (_off.y + (_yt + VIEW_TOP) * _k) / size.y, (_off.y + FEET_Y * _k) / size.y, false, snap,
-				(_off.x + (_xl + 216.0) * _k) / size.x, (_off.x + (_xr - 275.0) * _k) / size.x)
+				(_off.x + vb.position.x * _k) / size.x, (_off.x + vb.end.x * _k) / size.x)
 
 
 func close() -> void:
@@ -283,6 +379,7 @@ func close() -> void:
 func _toggle_ui() -> void:
 	ui_off = not ui_off
 	_drag = {}
+	_rdrag = {}
 	_hover_slot = -1
 	_reveal = {}
 	_push_view(false)
@@ -296,7 +393,14 @@ func _recompile(save := true) -> void:
 	if player != null and is_instance_valid(player):
 		rules.set("mp_cap", player.mp_max())
 		rules.set("mp_k", player.mp_max() / 90.0)      # 灵力消耗跟着灵力池放大（fj_rules.mp_k）
+	var old := comp
 	comp = rules.call("compile", chain)
+	# 顶栏的数变了：那颗签上的数字弹一下（滚动在 _process 里追）
+	if not old.is_empty():
+		var keys := ["power", "mp", "time"]
+		for k in 3:
+			if absf(float(comp.get(keys[k], 0.0)) - float(old.get(keys[k], 0.0))) > 0.001:
+				_stat_pop[k] = 1.0
 	if save:
 		FjStore.set_chain(chain, false)
 		FjStore.set_xinfa(xinfa, false)
@@ -322,6 +426,7 @@ func _on_unit(_idx: int, slots: Array) -> void:
 
 func _on_cycle(dmg: float, _secs: float) -> void:
 	_real = dmg
+	_stat_pop[3] = 1.0
 
 
 func _first_empty() -> int:
@@ -379,172 +484,11 @@ func _apply_preset(p: Array) -> void:
 	Sfx.play("pickup", -7.0, 0.85)
 
 
-# ------------------------------------------------------------------ 位置
-
-func _slot_x0() -> float:
-	var n := FjDefs.SLOT_MAX
-	return (W - (float(n) * SLOT + float(n - 1) * SLOT_GAP)) * 0.5
-
-
-func _slot_c(i: int) -> Vector2:
-	return Vector2(_slot_x0() + SLOT * 0.5 + float(i) * (SLOT + SLOT_GAP), SLOT_Y)
-
-
-func _tray_c(j: int) -> Vector2:
-	var n := _tray_n()
-	var sep := 30.0 if tab == 0 else 0.0
-	var total := float(n) * TRAY + float(n - 1) * TRAY_GAP + sep
-	var x := (W - total) * 0.5 + 40.0 + TRAY * 0.5 + float(j) * (TRAY + TRAY_GAP)
-	if tab == 0 and j >= FjDefs.SPELL_ORDER.size():
-		x += sep
-	return Vector2(x, TRAY_Y)
-
-
-func _preset_rect(i: int) -> Rect2:
-	# 入门诀谱在上，隔一行小标题，下面是神通
-	return Rect2(_xl + 30.0, 132.0 + 40.0 * float(i) + (36.0 if i >= _presets.size() else 0.0), 170.0, 34.0)
-
-
-## 左列第 i 条是什么：["starter", 下标] / ["art", id]
-func _left_entries() -> Array:
-	var out: Array = []
-	for i in _presets.size():
-		out.append(["starter", i])
-	for id: String in FjArts.ORDER:
-		if FjArts.pieces(id).size() <= n_slots:
-			out.append(["art", id])
-	return out
-
-
-func _xslot_c(i: int) -> Vector2:
-	return Vector2(_xr - 96.0, 196.0 + 112.0 * float(i))
-
-
-func _tab_rect(i: int) -> Rect2:
-	return Rect2(_xl + 34.0, TRAY_Y - 56.0 + 38.0 * float(i), 92.0, 33.0)
-
-
-## 右上角「隐藏界面」的眼睛
-func _eye_c() -> Vector2:
-	return Vector2(_xr - 62.0, _yt + 60.0)
-
-
-func _tray_n() -> int:
-	return FjRules.ORDER.size() if tab == 1 else _tray_ids.size()
-
-
-func _to_design(p: Vector2) -> Vector2:
-	return (p - _off) / _k
-
-
-func _slot_at(p: Vector2) -> int:
-	for i in FjDefs.SLOT_MAX:
-		if absf(p.x - _slot_c(i).x) <= SLOT * 0.5 + SLOT_GAP * 0.5 and absf(p.y - SLOT_Y) <= SLOT * 0.5 + 10.0:
-			return i
-	return -1
-
-
-func _tray_at(p: Vector2) -> int:
-	for j in _tray_n():
-		if p.distance_to(_tray_c(j)) <= TRAY * 0.5 + TRAY_GAP * 0.5:
-			return j
-	return -1
-
-
-# ------------------------------------------------------------------ 输入
-
-func _unhandled_key_input(e: InputEvent) -> void:
-	if e.is_action_pressed("ui_cancel"):
-		close()
-		get_viewport().set_input_as_handled()
-
-
-func _gui_input(e: InputEvent) -> void:
-	if _closing:
-		return
-	if e is InputEventKey and e.is_pressed():
-		var kc := (e as InputEventKey).keycode
-		if kc == KEY_ESCAPE:
-			close()
-			accept_event()
-			return
-		if kc == KEY_H and not e.is_echo():
-			_toggle_ui()
-			accept_event()
-			return
-	if e is InputEventMouseButton:
-		var mb := e as InputEventMouseButton
-		if mb.button_index != MOUSE_BUTTON_LEFT:
-			return
-		var p := _to_design(mb.position)
-		if mb.pressed:
-			_press(p)
-		else:
-			_release(p)
-		accept_event()
-	elif e is InputEventMouseMotion:
-		var p := _to_design((e as InputEventMouseMotion).position)
-		if not ui_off:
-			_hover_slot = _slot_at(p)
-			if not _drag.is_empty():
-				_drag["pos"] = p
-				if p.distance_to(_drag["start"] as Vector2) > 12.0:
-					_drag["moved"] = true
-		accept_event()
-
-
-func _press(p: Vector2) -> void:
-	if p.distance_to(_eye_c()) <= 44.0:
-		_toggle_ui()
-		return
-	if ui_off:
-		return          # 界面收着：别的都点不着
-	_reveal = {}
-	var left := _left_entries()
-	for i in left.size():
-		if _preset_rect(i).has_point(p):
-			var e: Array = left[i]
-			if str(e[0]) == "starter":
-				sel_art = ""
-				_apply_preset(_presets[int(e[1])])
-			else:
-				_tap_art(str(e[1]))
-			return
-	for k in 3:
-		if _tab_rect(k).has_point(p):
-			var i := int(TAB_ORDER[k])
-			if tab != i:
-				tab = i
-				_tray_ids = _tray_b if tab == 2 else _tray_a
-				_in = minf(_in, 0.55)
-				Sfx.play("ui_click", -8.0, 1.1)
-			return
-	for i in x_slots:
-		if p.distance_to(_xslot_c(i)) <= XSLOT * 0.56:
-			if i < xinfa.size():
-				sel = "x:" + str(xinfa[i])
-				sel_art = ""
-				xinfa.remove_at(i)
-				_recompile()
-				Sfx.play("ui_click", -8.0, 1.2)
-			else:
-				tab = 1
-			return
-	var s := _slot_at(p)
-	if s >= 0 and s < n_slots and str(chain[s]) != "":
-		_drag = {"id": str(chain[s]), "from": s, "pos": p, "start": p, "moved": false}
-		sel = str(chain[s])
-		sel_art = ""
-		return
-	var j := _tray_at(p)
-	if j >= 0:
-		sel_art = ""
-		if tab == 1:
-			_tap_xinfa(str(FjRules.ORDER[j]), j)
-			return
-		_drag = {"id": str(_tray_ids[j]), "from": -1, "pos": p, "start": p, "moved": false}
-		sel = str(_tray_ids[j])
-		_tray_pop[j] = 1.0
+func _same_chain(src: Array) -> bool:
+	for i in n_slots:
+		if str(chain[i]) != (str(src[i]) if i < src.size() else ""):
+			return false
+	return true
 
 
 ## 一键排上的诀谱 / 神通配方里，手里没有（或枚数不够）的那几枚空出来，说一声缺哪些
@@ -602,7 +546,461 @@ func _tap_art(id: String) -> void:
 	Sfx.play("pickup", -7.0, 0.85)
 
 
+func _cost_text(id: String) -> String:
+	if FjDefs.is_spell(id):
+		var sp: Dictionary = FjDefs.SPELLS[id]
+		return "伤害 %.1f · 灵力 %.0f · 间隔 %.2f 秒" % [float(sp["dmg"]), float(sp["mp"]), float(sp["delay"])]
+	var md: Dictionary = FjDefs.MODS[id]
+	var parts: Array = []
+	if md.has("mp_k"):
+		parts.append("灵力 ×%.1f" % float(md["mp_k"]))
+	if md.has("mp_add"):
+		parts.append("灵力 +%.0f" % float(md["mp_add"]))
+	if md.has("delay_k"):
+		parts.append("间隔 ×%.1f" % float(md["delay_k"]))
+	if md.has("delay_add"):
+		parts.append("间隔 %+.2f 秒" % float(md["delay_add"]))
+	return " · ".join(parts)
+
+
+func _cat(id: String) -> Color:
+	var c: Color = CAT.get(id, Color("ffd23c"))
+	return c
+
+
+## 第 i 个心法位哪一境开
+func _xinfa_realm(i: int) -> String:
+	for r in FjRules.SLOTS.size():
+		if int(FjRules.SLOTS[r]) > i:
+			return REALM_NAMES[r]
+	return ""
+
+
+## 第 i 个诀位哪一境开
+func _slot_realm(i: int) -> String:
+	for r in FjDefs.SLOTS.size():
+		if int(FjDefs.SLOTS[r]) > i:
+			return REALM_NAMES[r]
+	return ""
+
+
+# ------------------------------------------------------------------ 名册（左列）
+
+## 左列第 i 条是什么：["starter", 下标] / ["art", id]
+func _left_entries() -> Array:
+	var out: Array = []
+	for i in _presets.size():
+		out.append(["starter", i])
+	for id: String in FjArts.ORDER:
+		if FjArts.pieces(id).size() <= n_slots:
+			out.append(["art", id])
+	return out
+
+
+## 第 i 条现在算不算「套着的」：入门诀谱 = 诀链和它一样；神通 = 左边点中的就是它（没点中别的时，诀链正好是它的配方也算）
+func _entry_cur(left: Array, i: int) -> bool:
+	var e: Array = left[i]
+	if str(e[0]) == "starter":
+		return _same_chain((_presets[int(e[1])] as Array)[1] as Array)
+	var id := str(e[1])
+	return sel_art == id or (sel_art == "" and FjStore.knows(id) and _same_chain(FjArts.pieces(id)))
+
+
+## 名册的视口（设计稿坐标）：卡片在里面上下滚，超出的裁掉
+func _col_view() -> Rect2:
+	var top := _yt + COL_TOP
+	return Rect2(_xl + COL_X, top, COL_W, COL_BOT - top)
+
+
+## 名册里从上到下排的东西（内容坐标：y 从视口上沿算、没减滚动）：小标题 + 卡片；选中的卡按补间高一点
+func _roster_items(left: Array) -> Array:
+	var out: Array = []
+	var y := 2.0
+	var arts_seen := false
+	for i in left.size():
+		var e: Array = left[i]
+		if i == 0 and str(e[0]) == "starter":
+			out.append({"kind": "lab", "t": "入门", "y": y, "h": LAB_H})
+			y += LAB_H
+		elif str(e[0]) == "art" and not arts_seen:
+			if i > 0:
+				y += 6.0
+			out.append({"kind": "lab", "t": "神通", "y": y, "h": LAB_H})
+			y += LAB_H
+		if str(e[0]) == "art":
+			arts_seen = true
+		var s := float(_rsel.get(i, 0.0))
+		var h := lerpf(CARD_H, SEL_H, s)
+		out.append({"kind": "card", "i": i, "y": y, "h": h, "s": s})
+		y += h + CARD_GAP
+	_content_h = y + 2.0
+	return out
+
+
+func _card_rect(it: Dictionary, v: Rect2) -> Rect2:
+	var s := float(it["s"])
+	return Rect2(v.position.x + CARD_X + SEL_DX * s, v.position.y + float(it["y"]) - _scroll, lerpf(CARD_W, SEL_W, s), float(it["h"]))
+
+
+## 左列第 i 条卡片现在在哪（设计稿坐标，含滚动和选中放大）：点名册按它判
+func _preset_rect(i: int) -> Rect2:
+	var v := _col_view()
+	for it: Dictionary in _roster_items(_left_entries()):
+		if str(it["kind"]) == "card" and int(it["i"]) == i:
+			return _card_rect(it, v)
+	return Rect2()
+
+
+func _max_scroll() -> float:
+	return maxf(_content_h - _col_view().size.y, 0.0)
+
+
+## 名册底下的翻页钮：0 = ▲ 往上，1 = ▼ 往下
+func _pager_rect(k: int) -> Rect2:
+	return Rect2(_xl + COL_X + CARD_X + float(k) * 116.0, COL_BOT + 6.0, 108.0, PAGER_H)
+
+
+func _init_roster() -> void:
+	var left := _left_entries()
+	var first := -1
+	for i in left.size():
+		var cur := _entry_cur(left, i)
+		_rcur[i] = cur
+		_rsel[i] = 1.0 if cur else 0.0
+		if cur and first < 0:
+			first = i
+	_roster_items(left)
+	if first >= 0:
+		_focus_entry(first)
+		_scroll = _scroll_to
+
+
+## 把第 i 条滚到看得见（连它上面的小标题一起）
+func _focus_entry(i: int) -> void:
+	var v := _col_view()
+	for it: Dictionary in _roster_items(_left_entries()):
+		if str(it["kind"]) == "card" and int(it["i"]) == i:
+			var top := float(it["y"]) - LAB_H - 6.0
+			var bot := float(it["y"]) + SEL_H + 10.0
+			if top < _scroll_to:
+				_scroll_to = top
+			elif bot > _scroll_to + v.size.y:
+				_scroll_to = bot - v.size.y
+			_scroll_to = clampf(_scroll_to, 0.0, _max_scroll())
+			return
+
+
+func _page_roster(k: int) -> void:
+	_scroll_to = clampf(_scroll_to + (CARD_H + CARD_GAP) * 3.0 * (1.0 if k == 1 else -1.0), 0.0, _max_scroll())
+	_pager_hot = k
+	_pager_t = 0.16
+	Sfx.play("ui_click", -10.0, 1.15)
+
+
+func _tap_roster(p: Vector2) -> void:
+	var left := _left_entries()
+	for i in left.size():
+		if _preset_rect(i).has_point(p):
+			var e: Array = left[i]
+			if str(e[0]) == "starter":
+				sel_art = ""
+				_apply_preset(_presets[int(e[1])])
+			else:
+				_tap_art(str(e[1]))
+			_rpop[i] = 1.0
+			return
+
+
+func _tick_roster(dt: float) -> void:
+	var left := _left_entries()
+	var newest := -1
+	for i in left.size():
+		var cur := _entry_cur(left, i)
+		if cur and not bool(_rcur.get(i, false)):
+			_rpop[i] = 1.0
+			newest = i
+		_rcur[i] = cur
+		_rsel[i] = move_toward(float(_rsel.get(i, 0.0)), 1.0 if cur else 0.0, dt * 6.0)
+	for k: Variant in _rpop.keys():
+		_rpop[k] = maxf(float(_rpop[k]) - dt * 3.2, 0.0)
+	_roster_items(left)
+	if newest >= 0 and _rdrag.is_empty():
+		_focus_entry(newest)
+	var ms := _max_scroll()
+	_scroll_to = clampf(_scroll_to, 0.0, ms)
+	if _rdrag.is_empty() or not bool(_rdrag.get("moved", false)):
+		_scroll = lerpf(_scroll, _scroll_to, 1.0 - exp(-14.0 * dt))
+	_scroll = clampf(_scroll, 0.0, ms)
+	if _pager_t > 0.0:
+		_pager_t -= dt
+		if _pager_t <= 0.0:
+			_pager_hot = -1
+
+
+# ------------------------------------------------------------------ 位置
+
+func _back_rect() -> Rect2:
+	return Rect2(_xl + 24.0, _yt + 20.0, BACK_W, BACK_H)
+
+
+func _head_pos() -> Vector2:
+	return Vector2(_xl + 194.0, _yt + 24.0)
+
+
+func _head_box() -> Rect2:
+	var p := _head_pos()
+	return Rect2(p, Vector2(FjSkin.ink_tab_w("法诀", 30, 52.0) + 4.0, 52.0)).merge(Rect2(p + Vector2(0.0, 58.0), Vector2(VK.text_w(_ft, "SPELLCRAFT // FJ-05", 14) + 6.0, 16.0)))
+
+
+func _stat_rect(k: int) -> Rect2:
+	var total := 4.0 * STAT_W + 3.0 * STAT_GAP
+	return Rect2(W * 0.5 - total * 0.5 + float(k) * (STAT_W + STAT_GAP), _yt + 16.0, STAT_W, STAT_H)
+
+
+## 右上角「隐藏界面」的眼睛
+func _eye_c() -> Vector2:
+	return Vector2(_xr - 60.0, _yt + 56.0)
+
+
+## 境界签：左半实心境界色写境界，右半玻璃写诀位数
+func _realm_parts() -> Array:
+	var nm: String = REALM_NAMES[clampi(realm_idx, 0, 7)]
+	var s2 := "%d 诀位" % n_slots
+	return [nm, s2, VK.text_w(_ft, nm, 26) + 34.0, VK.text_w(_fb, s2, 22) + 40.0]
+
+
+func _realm_rect() -> Rect2:
+	var p := _realm_parts()
+	var w := float(p[2]) + float(p[3]) - 8.0
+	var x1 := _eye_c().x - EYE_R - 22.0
+	return Rect2(x1 - w, _yt + 32.0, w, 48.0)
+
+
+func _xcol_x() -> float:
+	return _xr - XCOL_R - XS_W
+
+
+func _xhead_box() -> Rect2:
+	return Rect2(Vector2(_xcol_x(), _yt + XCOL_TOP), Vector2(FjSkin.ink_tab_w("心法", 22, 38.0) + 4.0, 38.0))
+
+
+func _xslot_rect(i: int) -> Rect2:
+	return Rect2(_xcol_x(), _yt + XCOL_TOP + 52.0 + float(i) * (XS_H + XS_GAP), XS_W, XS_H)
+
+
+func _xslot_c(i: int) -> Vector2:
+	return _xslot_rect(i).get_center()
+
+
+func _slots_w() -> float:
+	return float(FjDefs.SLOT_MAX) * SLOT + float(FjDefs.SLOT_MAX - 1) * SLOT_GAP
+
+
+func _slot_x0() -> float:
+	return (W - _slots_w()) * 0.5
+
+
+func _slot_c(i: int) -> Vector2:
+	return Vector2(_slot_x0() + SLOT * 0.5 + float(i) * (SLOT + SLOT_GAP), SLOT_Y)
+
+
+func _chain_head_pos() -> Vector2:
+	return Vector2(_xl + 26.0, SLOT_Y - 40.0)
+
+
+func _chain_head_box() -> Rect2:
+	var p := _chain_head_pos()
+	return Rect2(p, Vector2(FjSkin.ink_tab_w("诀位", 22, 38.0) + 4.0, 38.0)).merge(Rect2(p + Vector2(0.0, 46.0), Vector2(VK.text_w(_ft, "CHAIN // 07", 14) + 6.0, 16.0)))
+
+
+func _tray_n() -> int:
+	return FjRules.ORDER.size() if tab == 1 else _tray_ids.size()
+
+
+func _tray_w(n: int, sep: float) -> float:
+	return float(n) * TRAY + float(n - 1) * TRAY_GAP + sep
+
+
+## 页签组 + 托盘整排按最宽的「法诀」页居中；换页签时页签不动，托盘格从左头排
+func _tabs_x0() -> float:
+	var gw := 3.0 * TAB_W + 2.0 * TAB_GAP + TAB_PAD + _tray_w(_tray_a.size(), TRAY_SEP)
+	return (W - gw) * 0.5
+
+
+func _tab_rect(i: int) -> Rect2:
+	return Rect2(_tabs_x0() + float(i) * (TAB_W + TAB_GAP), TRAY_Y - TAB_H * 0.5, TAB_W, TAB_H)
+
+
+func _tray_c(j: int) -> Vector2:
+	var x := _tabs_x0() + 3.0 * TAB_W + 2.0 * TAB_GAP + TAB_PAD + TRAY * 0.5 + float(j) * (TRAY + TRAY_GAP)
+	if tab == 0 and j >= FjDefs.SPELL_ORDER.size():
+		x += TRAY_SEP
+	return Vector2(x, TRAY_Y)
+
+
+func _tray_top() -> float:
+	return TRAY_Y - TRAY * 0.5 - 18.0
+
+
+func _tray_box() -> Rect2:
+	var n := _tray_n()
+	var ta := _tray_c(0)
+	var tb := _tray_c(n - 1)
+	var pad := (TRAY + TRAY_GAP + 16.0) * 0.5      # 名字最宽能比格子宽出这么多（_draw_tray 里 fit_fs 卡着）
+	return Rect2(ta.x - pad, TRAY_Y - TRAY * 0.5 - 10.0, tb.x - ta.x + pad * 2.0, TRAY + 10.0 + 34.0)
+
+
+func _to_design(p: Vector2) -> Vector2:
+	return (p - _off) / _k
+
+
+func _slot_at(p: Vector2) -> int:
+	for i in FjDefs.SLOT_MAX:
+		if absf(p.x - _slot_c(i).x) <= SLOT * 0.5 + SLOT_GAP * 0.5 and absf(p.y - SLOT_Y) <= SLOT * 0.5 + 10.0:
+			return i
+	return -1
+
+
+## 托盘格的点按区连着底下的名字（整块 ≥ 100 像素高，手机上好点）
+func _tray_at(p: Vector2) -> int:
+	for j in _tray_n():
+		var c := _tray_c(j)
+		if absf(p.x - c.x) <= (TRAY + TRAY_GAP) * 0.5 and p.y >= TRAY_Y - TRAY * 0.5 - 8.0 and p.y <= TRAY_Y + TRAY * 0.5 + 30.0:
+			return j
+	return -1
+
+
+func _reveal_c() -> Vector2:
+	return Vector2(_xl + 548.0, 206.0)
+
+
+func _reveal_hw() -> float:
+	return maxf(VK.text_w(_ft, FjArts.name_of(str(_reveal.get("id", ""))), 84) * 0.5, 150.0)
+
+
+func _reveal_box() -> Rect2:
+	var c := _reveal_c()
+	var hw := _reveal_hw()
+	return Rect2(c.x - hw - 56.0, c.y - 88.0, hw * 2.0 + 124.0, 160.0)
+
+
+# ------------------------------------------------------------------ 输入
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if e.is_action_pressed("ui_cancel"):
+		close()
+		get_viewport().set_input_as_handled()
+
+
+func _gui_input(e: InputEvent) -> void:
+	if _closing:
+		return
+	if e is InputEventKey and e.is_pressed():
+		var kc := (e as InputEventKey).keycode
+		if kc == KEY_ESCAPE:
+			close()
+			accept_event()
+			return
+		if kc == KEY_H and not e.is_echo():
+			_toggle_ui()
+			accept_event()
+			return
+	if e is InputEventMouseButton:
+		var mb := e as InputEventMouseButton
+		var p := _to_design(mb.position)
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			# 滚轮在名册上 = 翻一张
+			if mb.pressed and not ui_off and _col_view().has_point(p):
+				var dir := 1.0 if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0
+				_scroll_to = clampf(_scroll_to + (CARD_H + CARD_GAP) * dir, 0.0, _max_scroll())
+			accept_event()
+			return
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			_press(p)
+		else:
+			_release(p)
+		accept_event()
+	elif e is InputEventMouseMotion:
+		var p := _to_design((e as InputEventMouseMotion).position)
+		if not ui_off:
+			if not _rdrag.is_empty():
+				# 在名册上划：过了 10 像素就算滚（松手不再当点）
+				var dy := p.y - (_rdrag["start"] as Vector2).y
+				if absf(dy) > 10.0:
+					_rdrag["moved"] = true
+				if bool(_rdrag["moved"]):
+					_scroll = clampf(float(_rdrag["s0"]) - dy, 0.0, _max_scroll())
+					_scroll_to = _scroll
+			_hover_slot = _slot_at(p)
+			if not _drag.is_empty():
+				_drag["pos"] = p
+				if p.distance_to(_drag["start"] as Vector2) > 12.0:
+					_drag["moved"] = true
+		accept_event()
+
+
+func _press(p: Vector2) -> void:
+	if p.distance_to(_eye_c()) <= 44.0:
+		_toggle_ui()
+		return
+	if ui_off:
+		return          # 界面收着：别的都点不着
+	_reveal = {}
+	# 名册：翻页钮；卡片松手才算点（按下去还可能是在划）
+	for k in 2:
+		if _pager_rect(k).grow(6.0).has_point(p):
+			_page_roster(k)
+			return
+	if _col_view().has_point(p):
+		_rdrag = {"start": p, "s0": _scroll, "moved": false}
+		return
+	for k in 3:
+		if _tab_rect(k).has_point(p):
+			var i := int(TAB_ORDER[k])
+			if tab != i:
+				tab = i
+				_tray_ids = _tray_b if tab == 2 else _tray_a
+				_tray_t = 0.0
+				Sfx.play("ui_click", -8.0, 1.1)
+			return
+	for i in x_slots:
+		if _xslot_rect(i).has_point(p):
+			if i < xinfa.size():
+				sel = "x:" + str(xinfa[i])
+				sel_art = ""
+				xinfa.remove_at(i)
+				_recompile()
+				Sfx.play("ui_click", -8.0, 1.2)
+			elif tab != 1:
+				tab = 1
+				_tray_t = 0.0
+			return
+	var s := _slot_at(p)
+	if s >= 0 and s < n_slots and str(chain[s]) != "":
+		_drag = {"id": str(chain[s]), "from": s, "pos": p, "start": p, "moved": false}
+		sel = str(chain[s])
+		sel_art = ""
+		return
+	var j := _tray_at(p)
+	if j >= 0:
+		sel_art = ""
+		if tab == 1:
+			_tap_xinfa(str(FjRules.ORDER[j]), j)
+			return
+		_drag = {"id": str(_tray_ids[j]), "from": -1, "pos": p, "start": p, "moved": false}
+		sel = str(_tray_ids[j])
+		_tray_pop[j] = 1.0
+
+
 func _release(p: Vector2) -> void:
+	if not _rdrag.is_empty():
+		var rd := _rdrag
+		_rdrag = {}
+		if not bool(rd["moved"]):
+			_tap_roster(p)
+		return
 	if _drag.is_empty():
 		return
 	var d := _drag
@@ -637,19 +1035,23 @@ func _release(p: Vector2) -> void:
 		_take(from)       # 拖出去 = 取下
 
 
-# ------------------------------------------------------------------ 画
+# ------------------------------------------------------------------ 每帧
 
 func _process(dt: float) -> void:
 	dt = minf(dt, 0.05)
 	_t += dt
-	_in = minf(_in + dt * 2.6, 1.0)
+	# 进场从载入页开始收的那一刻算（盖着的时候演了也看不见）
+	if _age < 0.0:
+		if not is_instance_valid(_veil) or not bool(_veil.call("covering")):
+			_age = 0.0
+	else:
+		_age += dt
+	_tray_t += dt
 	_ui = move_toward(_ui, 0.0 if ui_off else 1.0, dt * 3.6)
 	self_modulate.a = _ease(_ui)
 	if _back != null:
-		_back.modulate.a = self_modulate.a
+		_back.modulate.a = self_modulate.a * _ent_lin(0.0, 0.2)
 		_back.visible = _ui > 0.02
-	if _eye != null:
-		_eye.queue_redraw()
 	for i in _pop.size():
 		_pop[i] = maxf(float(_pop[i]) - dt * 4.0, 0.0)
 		_lit[i] = maxf(float(_lit[i]) - dt * 2.2, 0.0)
@@ -657,6 +1059,8 @@ func _process(dt: float) -> void:
 		_tray_pop[j] = maxf(float(_tray_pop[j]) - dt * 5.0, 0.0)
 	for j: Variant in _xpop.keys():
 		_xpop[j] = maxf(float(_xpop[j]) - dt * 4.0, 0.0)
+	for k in 4:
+		_stat_pop[k] = maxf(float(_stat_pop[k]) - dt * 3.4, 0.0)
 	if not _reveal.is_empty():
 		_reveal["t"] = float(_reveal["t"]) + dt
 		if float(_reveal["t"]) > 3.2:
@@ -666,9 +1070,21 @@ func _process(dt: float) -> void:
 		_note_t -= dt
 		if _note_t <= 0.0:
 			_note = ""
-	_power = lerpf(_power, float(comp.get("power", 0.0)), 1.0 - exp(-10.0 * dt))
+	# 数字滚过去
+	var kk := 1.0 - exp(-10.0 * dt)
+	_power = lerpf(_power, float(comp.get("power", 0.0)), kk)
+	_mp_show = lerpf(_mp_show, float(comp.get("mp", 0.0)), kk)
+	_time_show = lerpf(_time_show, float(comp.get("time", 0.0)), kk)
 	if _real >= 0.0:
 		_real_show = lerpf(_real_show, _real, 1.0 - exp(-8.0 * dt))
+	_tick_roster(dt)
+	_place_children()
+	if _eye != null:
+		_eye.queue_redraw()
+	if _rost != null:
+		_rost.queue_redraw()
+	if _top != null:
+		_top.queue_redraw()
 	queue_redraw()
 
 
@@ -676,388 +1092,460 @@ func _ease(u: float) -> float:
 	return 1.0 - pow(1.0 - clampf(u, 0.0, 1.0), 3.0)
 
 
+## 进场：揭幕后 delay 秒开始、dur 秒走完（0 → 1，带过冲）；还盖着 = 0
+func _ent(delay: float, dur := 0.42) -> float:
+	if _age < 0.0:
+		return 0.0
+	return HK.out_back((_age - delay) / dur, 1.5)
+
+
+func _ent_lin(delay: float, dur := 0.3) -> float:
+	if _age < 0.0:
+		return 0.0
+	return clampf((_age - delay) / dur, 0.0, 1.0)
+
+
+## 顶栏进场：从上面落下来（带过冲）
+func _bar_dy() -> float:
+	return (1.0 - _ent(0.0, 0.4)) * -84.0
+
+
+# ------------------------------------------------------------------ 画
+
+func _xf(d: Vector2) -> void:
+	draw_set_transform(_off + d * _k, 0.0, Vector2(_k, _k))
+
+
 func _draw() -> void:
 	# 收起时各块往自己那一边退出去（顶栏往上、两列往两边、底栏往下），同时整体淡掉（self_modulate）
 	var gone := 1.0 - _ease(_ui)
-	var slide := (1.0 - _ease(_in)) * 120.0 + gone * 420.0
-	var sc := Vector2(_k, _k)
-	# 底栏的底：往上淡出去的墨蓝，顶上一道金线
-	draw_set_transform(_off + Vector2(0.0, slide) * _k, 0.0, sc)
-	var c0 := Color(0.02, 0.022, 0.05, 0.0)
-	var c1 := Color(0.02, 0.022, 0.05, 0.9)
-	draw_polygon(PackedVector2Array([Vector2(-600, DOCK_TOP - 64.0), Vector2(W + 600, DOCK_TOP - 64.0), Vector2(W + 600, DOCK_TOP), Vector2(-600, DOCK_TOP)]),
-			PackedColorArray([c0, c0, c1, c1]))
-	draw_rect(Rect2(-600.0, DOCK_TOP, W + 1200.0, H - DOCK_TOP + 600.0), c1)
-	_rule(Vector2(W * 0.5, DOCK_TOP + 2.0), 1180.0, 0.5)
-	# 顶栏：题字｜数值｜境界 · 诀位
-	draw_set_transform(_off + Vector2(0.0, -gone * 140.0) * _k, 0.0, sc)
-	_str(_fb, Vector2(_xl + 122.0, _yt + 76.0), "法诀", 54, GOLD.lightened(0.2), 0, 8)
-	_str(_fk, Vector2(_xr - 112.0, _yt + 70.0), _tag_text(), 28, TEXT, 2, 6)
-	_draw_stats()
-	draw_set_transform(_off + Vector2(-gone * 300.0, 0.0) * _k, 0.0, sc)
-	_draw_presets()
-	draw_set_transform(_off + Vector2(gone * 300.0, 0.0) * _k, 0.0, sc)
-	_draw_xslots()
-	draw_set_transform(_off, 0.0, sc)
-	_draw_reveal()
-	draw_set_transform(_off + Vector2(0.0, slide) * _k, 0.0, sc)
+	_xf(Vector2(0.0, (1.0 - _ent(0.05, 0.5)) * 160.0 + gone * 420.0))
+	_draw_dock_band()
 	_draw_info()
 	_draw_chain()
 	_draw_tabs()
 	_draw_tray()
-	_draw_drag()
+	_xf(Vector2(0.0, _bar_dy() - gone * 140.0))
+	_draw_back_rim()
+	_draw_head()
+	_draw_stats()
+	_draw_realm()
+	_xf(Vector2(-gone * 380.0, 0.0))
+	_draw_roster_chrome()
+	_xf(Vector2(gone * 300.0, 0.0))
+	_draw_xslots()
+	_xf(Vector2.ZERO)
+	_draw_reveal()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-func _tag_text() -> String:
-	return "%s · %d 诀位" % [REALM_NAMES[clampi(realm_idx, 0, 7)], n_slots]
+# ---------- 顶栏 ----------
+
+## 返回钮（VKSoftButton 墨色圆角）压在星空上看不太出边：页在它底下垫一圈很淡的细白边（白 0.18、1.5 像素）；12-08 晚起不再垫蓝色硬影
+func _draw_back_rim() -> void:
+	var r := _back_rect()
+	var a := _ent_lin(0.0, 0.2)
+	VK.fill(self, VKSoft.rr(r.grow(1.5), 17.5, VKSoft.K), Color(1.0, 1.0, 1.0, 0.18 * a))
 
 
-## 一道两头收尖的金线，中间一颗小菱
-func _rule(c: Vector2, w: float, a: float) -> void:
-	var n := 24
-	for i in n:
-		var u0 := float(i) / float(n)
-		var u1 := float(i + 1) / float(n)
-		var al := a * sin(u0 * PI)
-		draw_line(c + Vector2((u0 - 0.5) * w, 0.0), c + Vector2((u1 - 0.5) * w, 0.0), Color(GOLD, al), 1.5, true)
-	draw_colored_polygon(PackedVector2Array([c + Vector2(-7, 0), c + Vector2(0, -5), c + Vector2(7, 0), c + Vector2(0, 5)]), Color(GOLD, a * 1.6))
+## 题签「法诀 //」：进场一道黄绿擦过去；底下一行英文小字（只当装饰）
+func _draw_head() -> void:
+	var p := _head_pos()
+	var rv := _ent_lin(0.04, 0.34)
+	FjSkin.ink_tab(self, p, "法诀", 30, 52.0, 1.0, rv)
+	VK.text(self, _ft, "SPELLCRAFT // FJ-05", p.x + 4.0, p.y + 66.0, 14, Color(VK.MUTE, 0.85 * rv))
 
 
-## align：0 左、1 中、2 右；ol = 墨色描边的粗细
-func _str(f: Font, p: Vector2, s: String, fs: int, col: Color, align := 0, ol := 0) -> float:
-	var ts := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	var q := p
-	if align == 1:
-		q.x -= ts.x * 0.5
-	elif align == 2:
-		q.x -= ts.x
-	if ol > 0:
-		draw_string_outline(f, q, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ol, Color(0.02, 0.02, 0.05, 0.85 * col.a))
-	draw_string(f, q, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-	return ts.x
-
-
-func _sw(f: Font, s: String, fs: int) -> float:
-	return f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-
-
-## 一段字（先排后画：排出来的位置自检也要用）：左下基线 (x, y)
-func _run(f: Font, s: String, fs: int, col: Color, x: float, y: float, ol := 0) -> Dictionary:
-	return {"f": f, "s": s, "fs": fs, "c": col, "x": x, "y": y, "w": _sw(f, s, fs), "ol": ol}
-
-
-func _run_box(r: Dictionary) -> Rect2:
-	var fs := float(r["fs"])
-	return Rect2(float(r["x"]), float(r["y"]) - fs * 0.92, minf(float(r["w"]), float(r.get("max", 1.0e6))), fs * 1.18)
-
-
-func _draw_run(r: Dictionary) -> void:
-	var f: Font = r["f"]
-	var q := Vector2(float(r["x"]), float(r["y"]))
-	var mw := float(r.get("max", -1.0))
-	var col: Color = r["c"]
-	if int(r["ol"]) > 0:
-		draw_string_outline(f, q, str(r["s"]), HORIZONTAL_ALIGNMENT_LEFT, mw, int(r["fs"]), int(r["ol"]), Color(0.02, 0.02, 0.05, 0.85 * col.a))
-	draw_string(f, q, str(r["s"]), HORIZONTAL_ALIGNMENT_LEFT, mw, int(r["fs"]), col)
-
-
-# ---------- 顶栏正中：这一轮的数（威力 / 灵力 / 一轮 / 实测）----------
-
-## 四个数排成一条，整条居中。每个数留一个最小宽度：数字滚动时整条不跟着左右挪
-func _stat_layout() -> Dictionary:
-	var items := [
-		["威力", "%.1f" % _power, GOLD.lightened(0.25), 58.0],
-		["灵力", "%.0f" % float(comp.get("mp", 0.0)), Color(0.6, 0.82, 1.0), 44.0],
-		["一轮", "%.1f 秒" % float(comp.get("time", 0.0)), TEXT, 92.0],
-		["实测", ("%.1f" % _real_show) if _real >= 0.0 else "—", Color(1.0, 0.62, 0.45), 72.0],
+func _stat_items() -> Array:
+	return [
+		["威力", "POWER", "%.1f" % _power, ""],
+		["灵力", "MANA", "%.0f" % _mp_show, ""],
+		["一轮", "CYCLE", "%.1f" % _time_show, "秒"],
+		["实测", "REAL", ("%.1f" % _real_show) if _real >= 0.0 else "—", ""],
 	]
-	var lab_c := Color(0.74, 0.72, 0.74)
-	var gap := 40.0
-	var widths: Array = []
-	var total := 0.0
-	for it: Array in items:
-		var w := _sw(_fk, str(it[0]), 22) + 10.0 + maxf(_sw(_fk, str(it[1]), 30), float(it[3]))
-		widths.append(w)
-		total += w
-	total += gap * float(items.size() - 1)
-	var y := _yt + 68.0
-	var x := W * 0.5 - total * 0.5
-	var runs: Array = []
-	var ticks: Array = []
-	for i in items.size():
-		var it: Array = items[i]
-		var r0 := _run(_fk, str(it[0]), 22, lab_c, x, y - 1.0, 5)
-		runs.append(r0)
-		runs.append(_run(_fk, str(it[1]), 30, it[2], x + float(r0["w"]) + 10.0, y, 6))
-		x += float(widths[i])
-		if i < items.size() - 1:
-			ticks.append(Vector2(x + gap * 0.5, y - 10.0))
-		x += gap
-	return {"runs": runs, "ticks": ticks, "box": Rect2(W * 0.5 - total * 0.5 - 26.0, y - 37.0, total + 52.0, 52.0)}
 
 
+## 四颗数值签：圆角深色玻璃 + 左边一颗点色圆头竖签 + 右上一颗点色圆点；左上小字签名 + 英文小字，下面大号斜体数字（底下一层淡字影）；数变了弹一下
 func _draw_stats() -> void:
-	var lay := _stat_layout()
-	var box: Rect2 = lay["box"]
-	# 一片半透的墨玉托着（底下是台子的天，法术的光会从后面过）
-	_sb_tok.bg_color = Color(0.02, 0.022, 0.05, 0.5)
-	_sb_tok.border_color = Color(GOLD, 0.22)
-	_sb_tok.set_border_width_all(1)
-	_sb_tok.set_corner_radius_all(26)
-	draw_style_box(_sb_tok, box)
-	for r: Dictionary in (lay["runs"] as Array):
-		_draw_run(r)
-	for p: Vector2 in (lay["ticks"] as Array):
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-4, 0), p + Vector2(0, -4), p + Vector2(4, 0), p + Vector2(0, 4)]), Color(GOLD, 0.45))
+	var items := _stat_items()
+	for k in 4:
+		var it: Array = items[k]
+		var u := _ent(0.08 + 0.05 * float(k), 0.42)
+		var r := _stat_rect(k)
+		r.position.y -= (1.0 - u) * 96.0
+		var acc: Color = STAT_COL[k]
+		FjSkin.glass(self, r, 1.0, acc)
+		var d := r.size.y * FjSkin.K
+		# 右上角一颗点色小圆点（数值签的角标；以前是尖角）
+		draw_circle(Vector2(r.end.x - 17.0, r.position.y + 14.0), 4.0, acc, true, -1.0, true)
+		var lx := r.position.x + d + 16.0
+		var lw := VK.text(self, _fb, str(it[0]), lx, r.position.y + 19.0, 21, SUB)
+		VK.text(self, _ft, str(it[1]), lx + lw + 8.0, r.position.y + 20.0, 13, Color(VK.MUTE, 0.9))
+		var pop := float(_stat_pop[k])
+		var unit := str(it[3])
+		var uw := (VK.text_w(_fb, unit, 21) + 6.0) if unit != "" else 0.0
+		var nx := r.position.x + d * 0.3 + 19.0
+		var room := r.end.x - 14.0 - nx - uw
+		var nfs := VK.fit_fs(_ft, str(it[2]), 42, room, 22)
+		nfs = int(float(nfs) * (1.0 + 0.24 * sin(pop * PI)))
+		var ny := r.position.y + 49.0
+		# 数字底下一层淡黑字影（往下 3 像素），替掉以前错位的深色残影
+		VK.text(self, _ft, str(it[2]), nx, ny + 3.0, nfs, Color(0.0, 0.0, 0.0, 0.38))
+		var nw := VK.text(self, _ft, str(it[2]), nx, ny, nfs, acc.lightened(0.1))
+		if unit != "":
+			VK.text(self, _fb, unit, nx + nw + 5.0, ny + 5.0, 21, SUB)
 
 
-func _draw_presets() -> void:
-	var left := _left_entries()
-	var first_art := true
-	for i in left.size():
-		var e: Array = left[i]
-		var u := _ease(_in * 1.6 - 0.05 * float(i))
-		var r := _preset_rect(i)
-		var hx := r.position.x + 6.0
-		r.position.x -= (1.0 - u) * 60.0
-		var txt := ""
-		var cur := false
-		var col := TEXT
-		var line := Color(GOLD, 0.4)
-		var bg := Color(0.05, 0.05, 0.1, 0.82)
-		if str(e[0]) == "starter":
-			var pr: Array = _presets[int(e[1])]
-			txt = str(pr[0])
-			cur = _same_chain(pr[1] as Array)
-			if i == 0:
-				_str(_fk, Vector2(hx, r.position.y - 10.0), "诀谱", 22, Color(DIM, u), 0, 4)
-		else:
-			var id := str(e[1])
-			if first_art:
-				first_art = false
-				_str(_fk, Vector2(hx, r.position.y - 10.0), "神通", 22, Color(ART_GOLD.darkened(0.15), u), 0, 4)
-			var known := FjStore.knows(id)
-			var hint := FjStore.has_hint(id)
-			cur = sel_art == id
-			if known:
-				txt = FjArts.name_of(id)
-				col = ART_GOLD.lightened(0.15)
-				line = Color(ART_GOLD, 0.75)
-				bg = Color(0.16, 0.11, 0.04, 0.86)
-			elif hint:
-				txt = "残谱 · " + str(FjArts.pieces(id).size()) + " 枚"
-				col = Color(0.82, 0.74, 0.6)
-				line = Color(GOLD, 0.35)
-			else:
-				txt = "？？？"
-				col = Color(DIM, 0.75)
-				line = Color(DIM, 0.25)
-		_sb_tok.bg_color = Color(bg, bg.a * u) if not cur else Color(0.32, 0.21, 0.08, 0.92 * u)
-		_sb_tok.border_color = Color(line, (1.0 if cur else line.a) * u)
-		_sb_tok.set_border_width_all(2)
-		_sb_tok.set_corner_radius_all(17)
-		draw_style_box(_sb_tok, r)
-		_str(_fk if str(e[0]) == "starter" or not FjStore.knows(str(e[1])) else _fb, r.position + Vector2(r.size.x * 0.5, 25.0), txt, 22, Color(col, u), 1)
+func _draw_realm() -> void:
+	var u := _ent(0.22, 0.42)
+	var r := _realm_rect()
+	r.position.y -= (1.0 - u) * 96.0
+	var p := _realm_parts()
+	var w1 := float(p[2])
+	var k := VKSoft.K
+	var rad := r.size.y * 0.5
+	var d := r.size.y * k
+	# 一整颗胶囊：先铺深色玻璃（软影 + 釉面 + 细白边），左段再盖境界色（左头圆、右边沿斜缝直切）
+	FjSkin.glass(self, r, 1.0, Color(0, 0, 0, 0), k, VK.GLASS, FjSkin.EDGE_A, true, rad)
+	var r1 := Rect2(r.position, Vector2(w1, r.size.y))
+	var rc := VK.realm_col(realm_idx)
+	VKSoft.face(self, r1, Vector4(rad, 0.0, 0.0, rad), k, rc.lightened(0.12), rc.darkened(0.1), 0.16)
+	VK.text(self, _ft, str(p[0]), r1.position.x + (w1 - d) * 0.5 + d * 0.5 + 3.0, r1.get_center().y, 26, VK.INK if rc.get_luminance() > 0.55 else VK.WHITE, 1)
+	VK.text(self, _fb, str(p[1]), (r.position.x + w1 + r.end.x) * 0.5 - d * 0.5, r.get_center().y, 22, TEXT, 1)
 
 
-## 右边的心法位：一列六角玉印，装着的写名字，没到境界的锁着
-func _draw_xslots() -> void:
-	var max_n := int(FjRules.SLOTS[FjRules.SLOTS.size() - 1])
-	_str(_fk, Vector2(_xr - 96.0, 128.0), "心法", 24, Color(DIM, _ease(_in)), 1, 4)
-	for i in max_n:
-		var u := _ease(_in * 1.6 - 0.08 * float(i))
-		var c := _xslot_c(i) + Vector2((1.0 - u) * 60.0, 0.0)
-		var locked := i >= x_slots
-		var pop := float(_xpop.get(i, 0.0))
-		if i < xinfa.size():
-			var id := str(xinfa[i])
-			_xtoken(c + Vector2(0.0, -8.0 * sin(pop * PI)), XSLOT * 0.5 * (1.0 + 0.2 * sin(pop * PI)), id, u, 0.6, true)
-			_str(_fb, c + Vector2(-XSLOT * 0.5 - 16.0, 9.0), str(FjRules.XINFA[id]["name"]), 28, Color((FjRules.XINFA[id]["col"] as Color).lightened(0.2), u), 2, 6)
-		else:
-			_hex(c, XSLOT * 0.5, Color(0.04, 0.045, 0.085, (0.8 if not locked else 0.5) * u), Color(GOLD, (0.5 if not locked else 0.15) * u), 2.0)
-			if locked:
-				_lock_at(c, u, _xinfa_realm(i))
-			else:
-				draw_circle(c, 5.0, Color(GOLD, 0.3 * u), true, -1.0, true)
-
-
-## 第 i 个心法位哪一境开
-func _xinfa_realm(i: int) -> String:
-	for r in FjRules.SLOTS.size():
-		if int(FjRules.SLOTS[r]) > i:
-			return REALM_NAMES[r]
-	return ""
-
-
-func _lock_at(c: Vector2, u: float, realm_name: String) -> void:
-	var col := Color(0.55, 0.52, 0.5, 0.55 * u)
-	draw_arc(c + Vector2(0.0, -14.0), 9.0, PI, TAU, 14, col, 3.0, true)
-	draw_rect(Rect2(c + Vector2(-13.0, -14.0), Vector2(26.0, 20.0)), col)
-	if realm_name != "":
-		_str(_fk, c + Vector2(0.0, 33.0), realm_name, 21, Color(DIM, 0.8 * u), 1)
-
-
-func _hex(c: Vector2, r: float, fill: Color, line: Color, w: float) -> void:
-	var pts := PackedVector2Array()
-	for k in 6:
-		var a := TAU * float(k) / 6.0 + PI / 6.0
-		pts.append(c + Vector2(cos(a), sin(a)) * r)
-	draw_colored_polygon(pts, fill)
-	pts.append(pts[0])
-	draw_polyline(pts, line, w, true)
-
-
-## 一条心法：六角玉印（和圆的修饰、方的法术分得开）
-func _xtoken(c: Vector2, r: float, id: String, a: float, glow: float, on: bool) -> void:
-	var inf: Dictionary = FjRules.XINFA[id]
-	var col: Color = inf["col"]
-	var al := a * (1.0 if on else 0.42)
-	if glow > 0.01 and on:
-		_hex(c, r * 1.16, Color(col, 0.16 * glow * al), Color(col, 0.0), 1.0)
-	_hex(c, r, Color(Color(0.05, 0.06, 0.09).lerp(col, 0.14), 0.97 * al), Color(col.lerp(Color.WHITE, 0.3 * glow), al), 3.0)
-	_hex(c, r * 0.8, Color(0, 0, 0, 0), Color(GOLD, 0.22 * al), 1.0)
-	var glyph := str(inf["glyph"])
-	var fs := int(r * 1.05)
-	var ts := _fb.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	draw_string(_fb, c + Vector2(-ts.x * 0.5, fs * 0.36), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col.lightened(0.35), al))
-
-
-## 托盘左头的两个页签：法诀 / 心法
-func _draw_tabs() -> void:
-	for k in 3:
-		var r := _tab_rect(k)
-		var on := tab == int(TAB_ORDER[k])
-		_sb_tok.bg_color = Color(0.3, 0.2, 0.08, 0.92) if on else Color(0.05, 0.05, 0.1, 0.8)
-		_sb_tok.border_color = Color(GOLD, 0.9 if on else 0.35)
-		_sb_tok.set_border_width_all(2)
-		_sb_tok.set_corner_radius_all(20)
-		draw_style_box(_sb_tok, r)
-		_str(_fk, r.position + Vector2(r.size.x * 0.5, 24.0), str(TAB_NAMES[int(TAB_ORDER[k])]), 22, GOLD.lightened(0.3) if on else DIM, 1)
-
-
-## 右上角那只眼睛（画在 _eye 这个子节点上，96 × 96、圆心在正中）：界面在 = 睁着的眼；收起后 = 小一号、半透、斜着划一道
+## 右上角那只眼睛（画在 _eye 这个子节点上，96 × 96、圆心在正中）：玻璃圆片（软影 + 釉面 + 淡白圈）+ 扁平眼睛；收起后 = 小一号、半透、斜着划一道圆头粉线
 func _draw_eye() -> void:
 	var c := Vector2(48.0, 48.0)
 	var u := _ease(_ui)
-	var a := _ease(_in) * lerpf(0.6, 1.0, u)
-	var r := lerpf(24.0, 30.0, u)
-	_eye.draw_circle(c, r, Color(0.03, 0.035, 0.07, 0.74 * a), true, -1.0, true)
-	_eye.draw_arc(c, r, 0.0, TAU, 44, Color(GOLD, 0.6 * a), 2.0, true)
-	var w := r * 0.6
-	var h := r * 0.34
-	var pts := PackedVector2Array()
-	for i in 13:
-		var v := float(i) / 12.0
-		pts.append(c + Vector2(lerpf(-w, w, v), -h * sin(v * PI)))
-	for i in 13:
-		var v := float(i) / 12.0
-		pts.append(c + Vector2(lerpf(w, -w, v), h * sin(v * PI)))
-	pts.append(pts[0])
-	var ink := Color(GOLD.lightened(0.25), a)
-	_eye.draw_polyline(pts, ink, 2.2, true)
-	_eye.draw_circle(c, r * 0.15, ink, true, -1.0, true)
+	var a := _ent_lin(0.18, 0.3) * lerpf(0.7, 1.0, u)
+	var r := lerpf(24.0, EYE_R, u)
+	var box := Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
+	VKSoft.shadow(_eye, box, r, 0.0, 12.0, Color(0.0, 0.0, 0.0, 0.4 * a), Vector2(0.0, 6.0))
+	VKSoft.face(_eye, box, r, 0.0, Color(VK.GLASS.lightened(0.1), VK.GLASS.a * a), Color(VK.GLASS.darkened(0.25), VK.GLASS.a * a), 0.09 * a, Color(1.0, 1.0, 1.0, 0.22 * a), 1.2)
+	var s := r * 1.12
+	VKIcons.draw(_eye, "eye", Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), Color(1.0, 1.0, 1.0, a), Color(VK.INK, a))
 	if u < 0.98:
-		var d := Vector2(w * 0.95, h + 5.0)
-		_eye.draw_line(c - d, c + d, Color(0.03, 0.035, 0.07, a * (1.0 - u)), 6.0, true)
-		_eye.draw_line(c - d, c + d, Color(ink, a * (1.0 - u)), 2.4, true)
+		var dd := Vector2(r * 0.62, -r * 0.62)
+		FjSkin.round_line(_eye, PackedVector2Array([c - dd, c + dd]), Color(VK.GLASS, a * (1.0 - u)), 7.0)
+		FjSkin.round_line(_eye, PackedVector2Array([c - dd, c + dd]), Color(VK.PINK, a * (1.0 - u)), 3.5)
 
 
-func _reveal_c() -> Vector2:
-	return Vector2(_xl + 432.0, 176.0)
+# ---------- 左列名册 ----------
+
+## 名册本身（画在 _rost 上：局部坐标 = 设计稿坐标 − 视口左上角；开着裁剪）
+func _draw_roster() -> void:
+	var v := _col_view()
+	var o := -v.position
+	var left := _left_entries()
+	var items := _roster_items(left)
+	var n_arts := 0
+	var n_known := 0
+	for e: Array in left:
+		if str(e[0]) == "art":
+			n_arts += 1
+			if FjStore.knows(str(e[1])):
+				n_known += 1
+	var vis := 0
+	for it: Dictionary in items:
+		var y := v.position.y + float(it["y"]) - _scroll
+		var hh := float(it["h"])
+		if y + hh < v.position.y - 2.0 or y > v.end.y + 2.0:
+			continue
+		# 进场：一张张从视口左沿里擦出来（带过冲）
+		var u := _ent(0.1 + 0.05 * float(vis), 0.44)
+		vis += 1
+		var dx := (1.0 - u) * -150.0
+		if str(it["kind"]) == "lab":
+			_roster_label(o + Vector2(v.position.x + CARD_X + 2.0 + dx, y + hh * 0.5 + 1.0), str(it["t"]), n_known, n_arts)
+			continue
+		var i := int(it["i"])
+		var r := _card_rect(it, v)
+		r.position += o + Vector2(dx, 0.0)
+		_roster_card(r, i, left[i] as Array, float(it["s"]))
 
 
-## 悟得神通：一行大字（金、墨边），底下一道金线展开；点一下或三秒后散。
-## 摆在左上那块空水面上（左列和木人之间）：斜俯视下木人占着画面中段到右上，题字别把正在演的这一道盖住
+## 名册里的小标题：「入门 //」「神通 //」+ 右头一个小数（悟了几道 / 一共几道）
+func _roster_label(p: Vector2, t: String, known: int, total: int) -> void:
+	var w := VK.text(_rost, _ft, t, p.x, p.y, 22, TEXT)
+	FjSkin.ticks(_rost, Vector2(p.x + w + 8.0, p.y - 8.0), 16.0, [VK.LIME, VK.PINK])
+	if t == "神通":
+		VK.text(_rost, _ft, "%d / %d" % [known, total], p.x + CARD_W - 6.0, p.y, 21, Color(VK.MUTE, 0.95), 2)
+	else:
+		VK.text(_rost, _ft, "STARTER", p.x + CARD_W - 6.0, p.y + 1.0, 14, Color(VK.MUTE, 0.75), 2)
+
+
+## 一张名册卡：入门诀谱 = 蓝；悟了的神通 = 橙；残谱 = 紫（没露出来的那几枚画成「?」）；没见过的 = 灰剪影「？？？」
+func _roster_card(r: Rect2, i: int, e: Array, s: float) -> void:
+	var nm := ""
+	var glyph := ""
+	var acc := VK.BLUE
+	var dim := false
+	var pieces: Array = []
+	var hidden: Array = []
+	var name_col := VK.WHITE
+	if str(e[0]) == "starter":
+		var pr: Array = _presets[int(e[1])]
+		nm = str(pr[0])
+		glyph = nm.left(1)
+		pieces = pr[1]
+	else:
+		var id := str(e[1])
+		if FjStore.knows(id):
+			nm = FjArts.name_of(id)
+			glyph = nm.left(1)
+			acc = ART
+			pieces = FjArts.pieces(id)
+			name_col = ART_HI.lightened(0.35)
+		elif FjStore.has_hint(id):
+			nm = "残谱"
+			glyph = "残"
+			acc = VK.VIOLET
+			pieces = FjArts.pieces(id)
+			var shown: Array = FjArts.ARTS[id]["hint"]
+			for k in pieces.size():
+				if not shown.has(k):
+					hidden.append(k)
+			name_col = Color(0.88, 0.84, 1.0)
+		else:
+			nm = "？？？"
+			glyph = "?"
+			acc = Color(0.42, 0.46, 0.56)
+			dim = true
+			name_col = Color(1.0, 1.0, 1.0, 0.45)
+	var pop := float(_rpop.get(i, 0.0))
+	if pop > 0.0:
+		var kp := 1.0 + 0.07 * sin(pop * PI)
+		r = Rect2(r.get_center() - r.size * kp * 0.5, r.size * kp)
+	var res: Dictionary = VKRoster.card(_rost, r, {"accent": acc, "sel": s, "dark": true, "dim": dim, "glyph": glyph})
+	var tr: Rect2 = res["text"]
+	var fs := VK.fit_fs(_ft, nm, int(lerpf(24.0, 28.0, s)), tr.size.x, 18)
+	if pieces.is_empty():
+		VK.text(_rost, _ft, nm, tr.position.x, tr.get_center().y, fs, name_col)
+		return
+	VK.text(_rost, _ft, nm, tr.position.x, tr.position.y + tr.size.y * 0.3, fs, name_col)
+	# 这条诀链的小图标一排（从左到右就是诀位的顺序）
+	var ts := lerpf(10.5, 12.5, s)
+	var x := tr.position.x + ts
+	var ty := tr.position.y + tr.size.y * 0.77
+	for k in pieces.size():
+		if x + ts > tr.end.x + 6.0:
+			break
+		if hidden.has(k):
+			_qmark_on(_rost, Vector2(x, ty), ts, 1.0)
+		else:
+			_token_on(_rost, Vector2(x, ty), ts, str(pieces[k]), 1.0)
+		x += ts * 2.0 + 4.0
+
+
+## 名册视口外面的：左缘滚动条 + 底下 ▲▼ 翻页钮
+func _draw_roster_chrome() -> void:
+	var v := _col_view()
+	var ms := _max_scroll()
+	var u := _ent(0.32, 0.4)
+	var a := _ent_lin(0.32, 0.2)
+	if ms > 0.5:
+		# 滚动条：一条圆头细槽 + 一颗圆头滑块
+		var tx := v.position.x + 2.0
+		VK.fill(self, VKSoft.rr(Rect2(tx - 1.5, v.position.y + 6.0, 3.0, v.size.y - 12.0), 1.5), Color(1.0, 1.0, 1.0, 0.1 * a))
+		var vh := v.size.y - 12.0
+		var th := maxf(vh * v.size.y / maxf(_content_h, 1.0), 36.0)
+		var ty := v.position.y + 6.0 + (vh - th) * clampf(_scroll / ms, 0.0, 1.0)
+		VK.fill(self, VKSoft.rr(Rect2(tx - 2.0, ty, 4.0, th), 2.0), Color(1.0, 1.0, 1.0, 0.62 * a))
+	for k in 2:
+		var r := _pager_rect(k)
+		r.position.y += (1.0 - u) * 50.0
+		var off := ms <= 0.5 or (k == 0 and _scroll_to <= 0.5) or (k == 1 and _scroll_to >= ms - 0.5)
+		VKRoster.pager(self, r, k == 0, _pager_hot == k, off, true)
+
+
+# ---------- 右列心法 ----------
+
+## 右边的心法位：三块圆角暗玻璃。装着的 = 六角牌 + 名字（左边一颗本色圆头竖签；选中 = 身后一团本色软光 + 2 像素黄绿边）；空的 = 「装心法」（点了托盘切到心法页）；没到境界的 = 锁 + 哪一境开
+func _draw_xslots() -> void:
+	var x := _xcol_x()
+	var top := _yt + XCOL_TOP
+	FjSkin.ink_tab(self, Vector2(x, top), "心法", 22, 38.0, 1.0, _ent_lin(0.14, 0.3))
+	var max_n := int(FjRules.SLOTS[FjRules.SLOTS.size() - 1])
+	for i in max_n:
+		var u := _ent(0.18 + 0.06 * float(i), 0.42)
+		var r := _xslot_rect(i)
+		r.position.x += (1.0 - u) * 170.0
+		var locked := i >= x_slots
+		var pop := float(_xpop.get(i, 0.0))
+		var d := r.size.y * FjSkin.K
+		var tc := Vector2(r.position.x + d * 0.5 + 44.0, r.get_center().y)
+		var nx := r.position.x + d * 0.5 + 84.0
+		if i < xinfa.size():
+			var id := str(xinfa[i])
+			var xc := HK.vivid(FjRules.XINFA[id]["col"] as Color, 0.5, 0.95)
+			var is_sel := sel == "x:" + id
+			if is_sel:
+				VKSoft.soft(self, r.get_center() + Vector2(0.0, 4.0), r.size * Vector2(0.62, 0.9), Color(xc, 0.35))
+			var pts := FjSkin.glass(self, r, 1.0, xc, FjSkin.K, VK.GLASS_HI if is_sel else VK.GLASS)
+			if is_sel:
+				VK.outline(self, pts, VK.LIME, 2.0)
+			_xtoken_on(self, tc + Vector2(0.0, -6.0 * sin(pop * PI)), 27.0 * (1.0 + 0.16 * sin(pop * PI)), id, 1.0, true)
+			var nm := str(FjRules.XINFA[id]["name"])
+			VK.text(self, _ft, nm, nx, r.get_center().y, VK.fit_fs(_ft, nm, 26, r.end.x - nx - 12.0, 18), xc.lightened(0.4))
+		elif not locked:
+			FjSkin.glass(self, r, 1.0, Color(0, 0, 0, 0), FjSkin.K, Color(0.05, 0.06, 0.1, 0.62), 0.14)
+			VK.outline(self, FjSkin.hex(tc, 25.0), Color(1.0, 1.0, 1.0, 0.22), 1.5)
+			_plus(self, tc, 8.0, Color(VK.LIME, 0.8), 2.5)
+			VK.text(self, _fb, "装心法", nx, r.get_center().y, 21, Color(1.0, 1.0, 1.0, 0.5))
+		else:
+			FjSkin.glass(self, r, 0.75, Color(0, 0, 0, 0), FjSkin.K, Color(0.03, 0.035, 0.06, 0.62), 0.08)
+			FjSkin.lock(self, tc, 34.0, Color(1.0, 1.0, 1.0, 0.32))
+			var rn := _xinfa_realm(i)
+			if rn != "":
+				var cw := VK.text_w(_fb, rn, 21) + 26.0
+				FjSkin.chip(self, Rect2(nx - 4.0, r.get_center().y - 14.0, cw, 28.0), Color(1.0, 1.0, 1.0, 0.1), rn, 21, 1.0, _fb, Color(1.0, 1.0, 1.0, 0.62))
+
+
+## 「＋」记号（两道圆头短线）
+func _plus(ci: CanvasItem, c: Vector2, s: float, col: Color, w: float) -> void:
+	FjSkin.round_line(ci, PackedVector2Array([c - Vector2(s, 0.0), c + Vector2(s, 0.0)]), col, w)
+	FjSkin.round_line(ci, PackedVector2Array([c - Vector2(0.0, s), c + Vector2(0.0, s)]), col, w)
+
+
+# ---------- 悟得神通 ----------
+
+## 悟得神通：一条圆角墨带从左边擦进来（底下橙色软光 + 软影）、身后一团暖光、上面一颗黄绿胶囊签「悟得神通」，大字砸下来（底下一层淡字影 + 细墨边），
+## 底下一道黄绿横线擦过；点一下或三秒后散。摆在左上那块空水面上（名册和木人之间）：斜俯视下木人占着画面中段到右上，题字别把正在演的这一道盖住
 func _draw_reveal() -> void:
 	if _reveal.is_empty():
 		return
 	var t := float(_reveal["t"])
 	var id := str(_reveal["id"])
-	var a := clampf(t / 0.18, 0.0, 1.0) * (1.0 - smoothstep(2.6, 3.2, t))
+	var a := clampf(t / 0.16, 0.0, 1.0) * (1.0 - smoothstep(2.6, 3.2, t))
 	var c := _reveal_c()
-	var pop := 1.0 + 0.35 * pow(1.0 - clampf(t / 0.32, 0.0, 1.0), 3.0)
+	var hw := _reveal_hw()
+	# 身后：一大团暖光 + 一小团白心，跟着题字一起涨开（以前是漫画放射线，尖角多，换成软光）
+	var gl := lerpf(0.65, 1.0, HK.out_cubic(t / 0.35))
+	VKSoft.soft(self, c, Vector2(hw + 200.0, 160.0) * gl, Color(ART_HI, 0.36 * a))
+	VKSoft.soft(self, c, Vector2(hw + 70.0, 76.0) * gl, Color(1.0, 0.95, 0.85, 0.14 * a))
+	var wu := HK.out_cubic(t / 0.28)
+	var band := Rect2(c.x - hw - 56.0, c.y - 50.0, (hw * 2.0 + 112.0) * wu, 108.0)
+	if band.size.x > 40.0:
+		var rad := minf(24.0, band.size.x * 0.5)
+		# 底下一团橙色软光（替掉以前的橙色错位硬影）+ 黑色软影 + 墨色釉面 + 细白边
+		VKSoft.soft(self, band.get_center() + Vector2(0.0, 14.0), band.size * Vector2(0.6, 0.78), Color(ART, 0.36 * a))
+		VKSoft.shadow(self, band, rad, VKSoft.K, 16.0, Color(0.0, 0.0, 0.0, 0.45 * a), Vector2(0.0, 8.0))
+		VKSoft.face(self, band, rad, VKSoft.K, Color(VK.INK2, 0.95 * a), Color(VK.INK, 0.95 * a), 0.08 * a, Color(1.0, 1.0, 1.0, 0.18 * a), 1.2)
+	var tw := VK.text_w(_ft, "悟得神通", 22) + 34.0
+	FjSkin.chip(self, Rect2(c.x - hw - 34.0, c.y - 84.0, tw, 32.0), VK.LIME, "悟得神通", 22, a, null, Color(0, 0, 0, 0), 0.0, true)
+	var pop := 1.0 + 0.35 * pow(1.0 - clampf(t / 0.3, 0.0, 1.0), 3.0)
+	var fs := int(84.0 * pop)
 	var nm := FjArts.name_of(id)
-	var fs := int(88.0 * pop)
-	var ts := _fb.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	# 底下一片压暗：从左边铺过来、到木人那边淡没，上下两头也淡出去（不是一条横贯全屏的黑带）
-	var k0 := Color(0.0, 0.0, 0.02, 0.0)
-	var k1 := Color(0.0, 0.0, 0.02, 0.42 * a)
-	var y0 := c.y - 84.0
-	var y1 := c.y + 74.0
-	var xa := -600.0
-	var xb := c.x + 120.0
-	var xc := c.x + 330.0
-	for band: Array in [[y0 - 26.0, y0, 0.0, 1.0], [y0, y1, 1.0, 1.0], [y1, y1 + 26.0, 1.0, 0.0]]:
-		var ct := k0.lerp(k1, float(band[2]))
-		var cb := k0.lerp(k1, float(band[3]))
-		draw_polygon(PackedVector2Array([Vector2(xa, band[0]), Vector2(xb, band[0]), Vector2(xb, band[1]), Vector2(xa, band[1])]), PackedColorArray([ct, ct, cb, cb]))
-		draw_polygon(PackedVector2Array([Vector2(xb, band[0]), Vector2(xc, band[0]), Vector2(xc, band[1]), Vector2(xb, band[1])]), PackedColorArray([ct, k0, k0, cb]))
-	_str(_fk, c + Vector2(0.0, -56.0), "悟 得 神 通", 26, Color(TEXT, a), 1, 6)
-	var q := c + Vector2(-ts.x * 0.5, fs * 0.34 + 6.0)
-	draw_string_outline(_fb, q, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 16, Color(0.05, 0.02, 0.0, 0.9 * a))
-	draw_string(_fb, q, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(ART_GOLD.lerp(Color.WHITE, 0.6 * (1.0 - clampf(t / 0.5, 0.0, 1.0))), a))
-	# （那一句说明不在这儿再写一遍：悟得的同时它就选中了，底栏的说明行里正写着）
-	_rule(c + Vector2(0.0, 60.0), 420.0 * _ease(t / 0.5), 0.9 * a)
+	VK.text(self, _ft, nm, c.x, c.y + 9.0, fs, Color(0.0, 0.0, 0.0, 0.4 * a), 1)
+	VK.text(self, _ft, nm, c.x, c.y + 4.0, fs, Color(VK.WHITE.lerp(ART_HI, clampf((t - 0.25) / 0.4, 0.0, 1.0)), a), 1, 4, Color(VK.INK, 0.7 * a))
+	var lw := hw * 2.0 * HK.out_cubic((t - 0.15) / 0.4)
+	if lw > 8.0:
+		VK.fill(self, VKSoft.rr(Rect2(c.x - hw, c.y + 50.0, lw, 7.0), 3.5), Color(VK.LIME, a))
 
 
-func _same_chain(src: Array) -> bool:
-	for i in n_slots:
-		if str(chain[i]) != (str(src[i]) if i < src.size() else ""):
-			return false
-	return true
+# ---------- 底栏 ----------
+
+## 底栏的底：深色玻璃带，中段（说明行 + 诀位）凸起、两肩是圆滑的 S 形缓坡，凸起那段上沿一道黄绿（左头一颗粗一点的胶囊）；托盘那一层再沉一点
+func _draw_dock_band() -> void:
+	var lx := -_off.x / _k - 6.0
+	var rx := W + _off.x / _k + 6.0
+	var by := H + 460.0
+	var x0 := _slot_x0() - 40.0
+	var x1 := _slot_x0() + _slots_w() + 40.0
+	var lo := DOCK_TOP + DOCK_STEP
+	var ch := 40.0
+	# 往上一截渐暗：台子的水面压暗一点再接底栏（给底栏垫底，不是发光）
+	var g0 := Color(0.02, 0.025, 0.05, 0.0)
+	var g1 := Color(0.02, 0.025, 0.05, 0.5)
+	draw_polygon(PackedVector2Array([Vector2(lx, DOCK_TOP - 40.0), Vector2(rx, DOCK_TOP - 40.0), Vector2(rx, lo), Vector2(lx, lo)]), PackedColorArray([g0, g0, g1, g1]))
+	# 台面轮廓：两肩是一段 S 形缓坡（三次曲线），不再是斜切的尖角
+	var edge := PackedVector2Array([Vector2(lx, lo)])
+	_s_curve(edge, Vector2(x0 - ch, lo), Vector2(x0, DOCK_TOP))
+	_s_curve(edge, Vector2(x1, DOCK_TOP), Vector2(x1 + ch, lo))
+	edge.append(Vector2(rx, lo))
+	var pts := edge.duplicate()
+	pts.append(Vector2(rx, by))
+	pts.append(Vector2(lx, by))
+	draw_colored_polygon(pts, FjSkin.DEEP)
+	# 上沿往下一截很淡的釉光（上亮下暗）
+	var gp := edge.duplicate()
+	gp.append(Vector2(rx, lo + 80.0))
+	gp.append(Vector2(lx, lo + 80.0))
+	VKSoft.fill_v(self, gp, Color(1.0, 1.0, 1.0, 0.05), Color(1.0, 1.0, 1.0, 0.0))
+	var ty := _tray_top()
+	draw_rect(Rect2(lx, ty, rx - lx, by - ty), Color(0.0, 0.0, 0.0, 0.28))
+	draw_line(Vector2(lx, ty), Vector2(rx, ty), Color(1.0, 1.0, 1.0, 0.06), 1.2)
+	draw_polyline(edge, Color(1.0, 1.0, 1.0, 0.16), 1.2, true)
+	FjSkin.round_line(self, PackedVector2Array([Vector2(x0 + 4.0, DOCK_TOP + 1.0), Vector2(x1 - 4.0, DOCK_TOP + 1.0)]), Color(VK.LIME, 0.6), 2.0)
+	VK.fill(self, VKSoft.rr(Rect2(Vector2(x0 + 6.0, DOCK_TOP - 2.0), Vector2(74.0, 6.0)), 3.0), VK.LIME)
+	# 右肩外头：三颗圆头小竖签 + 三色小圆点（装饰；放在台肩外，别挨着说明行右头的耗费签）
+	FjSkin.ticks(self, Vector2(x1 + ch + 18.0, lo + 9.0), 12.0, [VK.PINK, VK.LIME, VK.SKY], 1.0, 5.0, 5.0)
+	FjSkin.dots(self, Vector2(rx - 92.0, lo + 22.0), 4.5, [VK.BLUE, VK.PINK, VK.LIME], 6.0)
 
 
-# ---------- 说明行：选中的那一条（神通 / 心法 / 法术 / 修饰）----------
+## 往 pts 后面接一段 S 形缓坡：从 p0 到 p3，两头都是水平切线（三次贝塞尔，控制点在中间横着拉）
+static func _s_curve(pts: PackedVector2Array, p0: Vector2, p3: Vector2) -> void:
+	var mx := (p0.x + p3.x) * 0.5
+	var p1 := Vector2(mx, p0.y)
+	var p2 := Vector2(mx, p3.y)
+	for j in 13:
+		var t := float(j) / 12.0
+		var q := 1.0 - t
+		pts.append(p0 * q * q * q + p1 * 3.0 * q * q * t + p2 * 3.0 * q * t * t + p3 * t * t * t)
 
-## 诀位上面那一行现在该写什么：{"runs": [一段段字], "tokens": [[中心, id（"" = 还没露出来的那一枚）], …]}。
-## 名字 + 一句话从左往右排，耗费靠右。一行摆不下：先把那句话的字缩到 21；还不行，耗费顶到上一行；再不行，那句话按宽度截断。
-## （数值那几个数不在这一行了 —— 以前它们在左、说明在右，心法的说明一长就撞在一起）
+
+## 说明行现在该写什么：{"runs": [一段段字], "chips": [[框, 字, 底色, 透明度]], "tokens": [[中心, id（"" = 还没露出来的那一枚）]]}。
+## 名字 + 一句话从左往右排，耗费装进右头一枚玻璃签；摆不下先把那句话缩到 21 号，还不行从尾巴截掉补「…」
 func _info_layout() -> Dictionary:
 	var x0 := _slot_x0() + 4.0
-	var x1 := _slot_x0() + float(FjDefs.SLOT_MAX) * SLOT + float(FjDefs.SLOT_MAX - 1) * SLOT_GAP - 4.0
+	var x1 := _slot_x0() + _slots_w() - 4.0
 	var y := INFO_Y
 	var runs: Array = []
 	var tokens: Array = []
+	var chips: Array = []
 	var nm := ""
-	var nm_col := GOLD
+	var nm_col := VK.WHITE
 	var tip := ""
 	var cost := ""
 	if _note != "":
 		var na := clampf(_note_t / 0.4, 0.0, 1.0)
-		runs.append(_run(_fk, _note, 24, Color(1.0, 0.7, 0.55, na), x0, y))
-		return {"runs": runs, "tokens": tokens}
+		chips.append([Rect2(x0, y - 16.0, 36.0, 32.0), "!", VK.PINK, na])
+		var room0 := x1 - x0 - 50.0
+		var nfs := VK.fit_fs(_fb, _note, 24, room0, 21)
+		runs.append(_run(_fb, FjSkin.clip_text(_fb, _note, nfs, room0), nfs, Color(1.0, 0.76, 0.84, na), x0 + 50.0, y))
+		return {"runs": runs, "tokens": tokens, "chips": chips}
 	if sel_art != "":
 		if FjStore.knows(sel_art):
 			nm = FjArts.name_of(sel_art)
-			nm_col = ART_GOLD.lightened(0.2)
+			nm_col = ART_HI
 			tip = str(FjArts.ARTS[sel_art]["tip"])
 		elif FjStore.has_hint(sel_art):
 			# 残谱：配方只露出一部分
-			var r0 := _run(_fb, "残谱", 34, Color(0.82, 0.74, 0.6), x0, y + 2.0)
+			var r0 := _run(_ft, "残谱", 34, Color(0.88, 0.84, 1.0), x0, y)
 			runs.append(r0)
 			var ps: Array = FjArts.pieces(sel_art)
 			var shown: Array = FjArts.ARTS[sel_art]["hint"]
-			var cx := x0 + float(r0["w"]) + 44.0
+			var cx := x0 + float(r0["w"]) + 42.0
 			for k in ps.size():
-				tokens.append([Vector2(cx, y - 11.0), str(ps[k]) if shown.has(k) else ""])
-				cx += 54.0
-			return {"runs": runs, "tokens": tokens}
+				tokens.append([Vector2(cx, y), str(ps[k]) if shown.has(k) else ""])
+				cx += 52.0
+			return {"runs": runs, "tokens": tokens, "chips": chips}
 		else:
-			runs.append(_run(_fk, "这道神通的残谱还没寻到", 24, DIM, x0, y))
-			return {"runs": runs, "tokens": tokens}
+			runs.append(_run(_fb, "这道神通的残谱还没寻到", 24, SUB, x0, y))
+			return {"runs": runs, "tokens": tokens, "chips": chips}
 	elif sel.begins_with("x:"):
 		var xi: Dictionary = FjRules.XINFA[sel.substr(2)]
 		nm = str(xi["name"])
-		nm_col = (xi["col"] as Color).lightened(0.25)
+		nm_col = HK.vivid(xi["col"] as Color, 0.5, 0.95).lightened(0.2)
 		tip = str(xi["tip"])
 	elif sel == "":
-		runs.append(_run(_fk, "修饰只管它右边最近的那道法术", 24, DIM, x0, y))
-		return {"runs": runs, "tokens": tokens}
+		runs.append(_run(_fb, "修饰只管它右边最近的那道法术", 24, SUB, x0, y))
+		return {"runs": runs, "tokens": tokens, "chips": chips}
 	else:
 		var inf := FjDefs.info(sel)
 		nm = str(inf.get("name", ""))
-		nm_col = ((inf["col"] as Color) if FjDefs.is_spell(sel) else (CAT.get(sel, GOLD) as Color)).lightened(0.25)
+		nm_col = ((inf["col"] as Color).lightened(0.3) if FjDefs.is_spell(sel) else _cat(sel).lightened(0.15))
 		tip = str(inf.get("tip", ""))
 		cost = _cost_text(sel)
 		var own := FjStore.own_count(sel)
@@ -1065,113 +1553,407 @@ func _info_layout() -> Dictionary:
 			tip = "还没寻到 —— " + tip
 		elif not FjStore.own_all():
 			cost = "有 %d 枚 · " % own + cost
-	var r_nm := _run(_fb, nm, 36, nm_col, x0, y + 2.0)
+	var r_nm := _run(_ft, nm, 34, nm_col, x0, y)
 	runs.append(r_nm)
 	var tx := x0 + float(r_nm["w"]) + 18.0
+	var cw := (VK.text_w(_fb, cost, 21) + 32.0) if cost != "" else 0.0
+	var room := x1 - tx - ((cw + 16.0) if cost != "" else 0.0)
 	var tfs := 24
-	var cw := _sw(_fk, cost, 22) if cost != "" else 0.0
-	var room := x1 - tx - ((cw + 28.0) if cost != "" else 0.0)
-	var cost_up := false
-	if _sw(_fk, tip, tfs) > room:
+	if VK.text_w(_fb, tip, tfs) > room:
 		tfs = 21
-		if _sw(_fk, tip, tfs) > room and cost != "":
-			cost_up = true
-			room = x1 - tx
-	var r_tip := _run(_fk, tip, tfs, TEXT, tx, y)
-	if float(r_tip["w"]) > room:
-		r_tip["max"] = room
-	runs.append(r_tip)
+	runs.append(_run(_fb, FjSkin.clip_text(_fb, tip, tfs, room), tfs, TEXT, tx, y + 1.0))
 	if cost != "":
-		runs.append(_run(_fk, cost, 22, DIM, x1 - cw, (y - 38.0) if cost_up else y))
-	return {"runs": runs, "tokens": tokens}
+		chips.append([Rect2(x1 - cw, y - 16.0, cw, 32.0), cost, Color(1.0, 1.0, 1.0, 0.09), 1.0])
+	return {"runs": runs, "tokens": tokens, "chips": chips}
+
+
+## 一段字（先排后画：排出来的位置自检也要用）：(x 左缘, y 中线)
+func _run(f: Font, s: String, fs: int, col: Color, x: float, y: float) -> Dictionary:
+	return {"f": f, "s": s, "fs": fs, "c": col, "x": x, "y": y, "w": VK.text_w(f, s, fs)}
+
+
+func _run_box(r: Dictionary) -> Rect2:
+	var fs := float(r["fs"])
+	return Rect2(float(r["x"]), float(r["y"]) - fs * 0.62, float(r["w"]), fs * 1.24)
 
 
 func _draw_info() -> void:
 	var lay := _info_layout()
+	var u := _ent_lin(0.2, 0.3)
 	for r: Dictionary in (lay["runs"] as Array):
-		_draw_run(r)
+		var col: Color = r["c"]
+		VK.text(self, r["f"] as Font, str(r["s"]), float(r["x"]), float(r["y"]), int(r["fs"]), Color(col, col.a * u))
+	for ch: Array in (lay["chips"] as Array):
+		var cr: Rect2 = ch[0]
+		var bg: Color = ch[2]
+		var ca := float(ch[3]) * u
+		if str(ch[1]) == "!":
+			FjSkin.chip(self, cr, bg, "!", 24, ca)
+		else:
+			FjSkin.chip(self, cr, bg, str(ch[1]), 21, ca, _fb, Color(1.0, 1.0, 1.0, 0.78))
 	for tk: Array in (lay["tokens"] as Array):
 		var c: Vector2 = tk[0]
 		if str(tk[1]) != "":
-			_token(c, 22.0, str(tk[1]), 1.0, false, 0.0)
+			_token_on(self, c, 19.0, str(tk[1]), u)
 		else:
-			draw_circle(c, 22.0, Color(0.07, 0.07, 0.1, 0.95), true, -1.0, true)
-			draw_arc(c, 21.0, 0.0, TAU, 32, Color(GOLD, 0.4), 2.0, true)
-			_str(_fk, c + Vector2(0.0, 10.0), "？", 28, Color(GOLD, 0.7), 1)
+			_qmark_on(self, c, 19.0, u)
 
 
-func _cost_text(id: String) -> String:
+## 诀位左头的题签「诀位 //」+ 英文小字
+func _draw_chain_head() -> void:
+	var p := _chain_head_pos()
+	var u := _ent_lin(0.22, 0.3)
+	FjSkin.ink_tab(self, p, "诀位", 22, 38.0, 1.0, u)
+	VK.text(self, _ft, "CHAIN // %02d" % n_slots, p.x + 2.0, p.y + 54.0, 14, Color(VK.MUTE, 0.85 * u))
+
+
+func _draw_chain() -> void:
+	var slot_unit: Array = comp.get("slot_unit", [])
+	var dead: Dictionary = comp.get("dead", {})
+	var over: Dictionary = comp.get("over", {})
+	var units: Array = comp.get("units", [])
+	var shake := sin(_t * 60.0) * 7.0 * _shake
+	_draw_chain_head()
+	# 出手的顺序：诀位中线一道细线，一粒黄绿光点从左往右走
+	var a := _slot_c(0) + Vector2(-SLOT * 0.5, 0.0)
+	var b := _slot_c(n_slots - 1) + Vector2(SLOT * 0.5, 0.0)
+	draw_line(a + Vector2(shake, 0), b + Vector2(shake, 0), Color(1.0, 1.0, 1.0, 0.14), 2.0, true)
+	var fu := fmod(_t * 0.35, 1.0)
+	draw_circle(a.lerp(b, fu) + Vector2(shake, 0), 4.0, Color(VK.LIME, 0.9 * sin(fu * PI)), true, -1.0, true)
+	for i in FjDefs.SLOT_MAX:
+		var u := _ent(0.1 + 0.03 * float(i), 0.36)
+		var c := _slot_c(i) + Vector2(shake if i < n_slots else 0.0, (1.0 - u) * 50.0)
+		var locked := i >= n_slots
+		var lit := float(_lit[i]) if i < _lit.size() else 0.0
+		var hov := (not _drag.is_empty()) and bool(_drag["moved"]) and _hover_slot == i and not locked
+		var sz := SLOT * (1.0 + 0.05 * lit + (0.08 if hov else 0.0))
+		var rect := Rect2(c - Vector2(sz, sz) * 0.5, Vector2(sz, sz))
+		if locked:
+			VKSoft.face(self, rect, SLOT_RAD, VKSoft.K, Color(0.03, 0.036, 0.06, 0.62), Color(0.015, 0.02, 0.035, 0.62), 0.0, Color(1.0, 1.0, 1.0, 0.08), 1.2)
+			_slot_lock(c, i)
+			continue
+		var ucol := VK.LIME
+		var in_art := false
+		if i < slot_unit.size() and int(slot_unit[i]) >= 0:
+			var un: Dictionary = units[int(slot_unit[i])]
+			ucol = FjDefs.SPELLS[str((un["spells"] as Array)[0])]["col"]
+			in_art = str(un.get("art", "")) != ""
+		if lit > 0.05:
+			VKSoft.soft(self, c + Vector2(0.0, 3.0), Vector2(sz, sz) * 0.82, Color(ucol, 0.38 * lit))
+		VKSoft.shadow(self, rect, SLOT_RAD, VKSoft.K, 12.0, Color(0.0, 0.0, 0.0, 0.4), Vector2(0.0, 6.0))
+		var fc := FjSkin.FRAME.lerp(Color(ucol.darkened(0.2), 0.96), 0.42 * lit)
+		var line := Color(1.0, 1.0, 1.0, 0.16)
+		var lw := 1.2
+		if in_art:
+			# 神通：这几个诀位镶一圈会呼吸的橙边
+			line = Color(ART, 0.65 + 0.35 * sin(_t * 3.0))
+			lw = 2.0
+		if lit > 0.05 or hov:
+			line = line.lerp(VK.LIME, maxf(lit, 1.0 if hov else 0.0))
+			lw = 2.0
+		VKSoft.face(self, rect, SLOT_RAD, VKSoft.K, Color(fc.lightened(0.08), fc.a), Color(fc.darkened(0.25), fc.a), 0.07, line, lw)
+		VK.text(self, _ft, "%02d" % (i + 1), rect.position.x + sz * 0.1 + 8.0, rect.position.y + 13.0, 15, Color(1.0, 1.0, 1.0, 0.36))
+		var id := str(chain[i])
+		if id == "":
+			_plus(self, c, 9.0, Color(1.0, 1.0, 1.0, 0.24), 2.0)
+			continue
+		if not _drag.is_empty() and bool(_drag["moved"]) and int(_drag["from"]) == i:
+			continue      # 正拖着走的这一枚不在原地画
+		var pop := float(_pop[i])
+		_token_on(self, c + Vector2(0.0, 3.0 - 10.0 * sin(pop * PI) * pop), SLOT * 0.34 * (1.0 + 0.22 * sin(pop * PI)), id, 1.0, dead.has(i) or over.has(i), lit)
+	var by := SLOT_Y + SLOT * 0.5 + 16.0
+	var ea := _ent_lin(0.3, 0.3)
+	# 灵力池装不下的单元：红虚线 + 写明要多少（它不会被放出来，后面的照常）
+	for oi: Dictionary in (comp.get("over_info", []) as Array):
+		var osl: Array = oi["slots"]
+		if osl.is_empty():
+			continue
+		var ox0 := _slot_c(int(osl[0])).x - SLOT * 0.5 + 8.0 + shake
+		var ox1 := _slot_c(int(osl[osl.size() - 1])).x + SLOT * 0.5 - 8.0 + shake
+		var oc := Color(VK.RED, ea)
+		var ox := ox0 + 2.0
+		while ox < ox1:
+			draw_circle(Vector2(ox, by), 2.0, oc, true, -1.0, true)
+			ox += 9.0
+		var note := "要 %.0f 灵力 · 上限 %.0f" % [float(oi["mp"]), float(rules.get("mp_cap"))]
+		var nw := VK.text_w(_fb, note, 21) + 28.0
+		var nr := Rect2((ox0 + ox1) * 0.5 - nw * 0.5, by - 14.0, nw, 28.0)
+		VKSoft.shadow(self, nr, 14.0, 0.0, 8.0, Color(0.0, 0.0, 0.0, 0.35 * ea), Vector2(0.0, 3.0))
+		VKSoft.face(self, nr, 14.0, 0.0, Color(VK.INK2, ea), Color(VK.INK, ea), 0.0, oc, 1.2)
+		VK.text(self, _fb, note, nr.get_center().x, nr.get_center().y, 21, Color(1.0, 0.62, 0.68, ea), 1)
+	# 括线：一个出手单元（黄绿；神通 = 橙，底下写它的名字）
+	for ui in units.size():
+		var un: Dictionary = units[ui]
+		var sl: Array = un["slots"]
+		if sl.is_empty():
+			continue
+		var lo := int(sl[0])
+		var hi := int(sl[sl.size() - 1])
+		var lit2 := 0.0
+		for s: int in sl:
+			lit2 = maxf(lit2, float(_lit[s]))
+		var x0 := _slot_c(lo).x - SLOT * 0.5 + 8.0 + shake
+		var x1 := _slot_c(hi).x + SLOT * 0.5 - 8.0 + shake
+		var art := str(un.get("art", ""))
+		var base := ART if art != "" else VK.LIME
+		var cc := Color(base.lerp(VK.WHITE, 0.55 * lit2), (0.82 + 0.18 * lit2) * ea)
+		var wd := 3.0 + 1.5 * lit2
+		FjSkin.bracket(self, x0, x1, by, 9.0, cc, wd, 5.0)
+		var mid := Vector2((x0 + x1) * 0.5, by)
+		if art != "":
+			var an := FjArts.name_of(art)
+			var aw := VK.text_w(_ft, an, 22) + 30.0
+			FjSkin.chip(self, Rect2(mid.x - aw * 0.5, by - 14.0, aw, 28.0), Color(ART.lerp(VK.WHITE, 0.3 * lit2), ea), an, 22, 1.0, _ft, Color(VK.INK, ea))
+			continue
+		var cr := Rect2(mid.x - 18.0, by - 13.0, 36.0, 26.0)
+		var on2 := lit2 > 0.3
+		VKSoft.face(self, cr, 13.0, 0.0, Color(VK.LIME.lightened(0.1) if on2 else VK.INK2, ea), Color(VK.LIME.darkened(0.06) if on2 else VK.INK, ea), 0.14 * ea if on2 else 0.0, cc, 1.2)
+		VK.text(self, _ft, str(ui + 1), cr.get_center().x, cr.get_center().y, 21, Color(VK.INK, ea) if lit2 > 0.3 else Color(VK.LIME, ea), 1)
+
+
+## 锁着的诀位：一把小锁 + 哪一境开
+func _slot_lock(c: Vector2, i: int) -> void:
+	FjSkin.lock(self, c + Vector2(0.0, -12.0), 34.0, Color(1.0, 1.0, 1.0, 0.28))
+	var rn := _slot_realm(i)
+	if rn != "":
+		var cw := VK.text_w(_fb, rn, 21) + 22.0
+		FjSkin.chip(self, Rect2(c.x - cw * 0.5, c.y + 13.0, cw, 27.0), Color(1.0, 1.0, 1.0, 0.09), rn, 21, 1.0, _fb, Color(1.0, 1.0, 1.0, 0.55))
+
+
+## 托盘左头的三颗页签：法诀 / 灵纹 / 心法，一律圆角签（选中 = 白色釉面墨字 + 底下一颗黄绿圆点 + 软影；没选 = 暗玻璃白字 + 细白边）
+func _draw_tabs() -> void:
+	var sk := VKSoft.K
+	for k in 3:
+		var r := _tab_rect(k)
+		var u := _ent(0.2 + 0.04 * float(k), 0.4)
+		r.position.y += (1.0 - u) * 70.0
+		var on := tab == int(TAB_ORDER[k])
+		var rad := 18.0          # 页签 84 × 60 接近方，满圆成了一颗颗圆团；圆角 18 才读得出是「签」
+		var nm := str(TAB_NAMES[int(TAB_ORDER[k])])
+		if on:
+			VKSoft.shadow(self, r, rad, sk, 14.0, Color(0.0, 0.0, 0.0, 0.45), Vector2(0.0, 7.0))
+			VKSoft.face(self, r, rad, sk, VK.WHITE, Color("e6ebf3"), 0.0)
+			VK.text(self, _ft, nm, r.get_center().x, r.get_center().y - 3.0, 25, VK.INK, 1)
+			# 底下一颗黄绿小圆点（墨圈托着，白底上才看得出），替掉以前的黄绿尖角
+			var dc := Vector2(r.position.x + (r.size.x - r.size.y * sk) * 0.5 + 1.0, r.end.y - 10.0)
+			draw_circle(dc, 5.5, VK.INK, true, -1.0, true)
+			draw_circle(dc, 3.8, VK.LIME, true, -1.0, true)
+		else:
+			VKSoft.shadow(self, r, rad, sk, 10.0, Color(0.0, 0.0, 0.0, 0.38), Vector2(0.0, 5.0))
+			VKSoft.face(self, r, rad, sk, Color(0.15, 0.165, 0.23, 0.94), Color(0.07, 0.08, 0.12, 0.94), 0.07, Color(1.0, 1.0, 1.0, 0.15), 1.2)
+			VK.text(self, _ft, nm, r.get_center().x, r.get_center().y, 25, Color(1.0, 1.0, 1.0, 0.66), 1)
+
+
+## 托盘格的进场：揭幕时依次弹进来；换页签时整排重新弹一遍
+func _tray_u(j: int) -> float:
+	var u := _ent(0.2 + 0.016 * float(j), 0.36)
+	if _tray_t < 1.2:
+		u = minf(u, HK.out_back((_tray_t - 0.02 * float(j)) / 0.3, 1.4))
+	return u
+
+
+## 一格的底：圆角暗玻璃（软影 + 釉面）+ 底下一道类别色（跟着圆角收）；选中 = 2 像素黄绿边 + 身后一团黄绿软光、抬起一点、影子更开
+func _tile(r: Rect2, cat: Color, on: bool, have: bool) -> void:
+	var k := VKSoft.K
+	if on:
+		VKSoft.soft(self, r.get_center() + Vector2(0.0, 4.0), r.size * 0.8, Color(VK.LIME, 0.32))
+	VKSoft.shadow(self, r, TILE_RAD, k, 14.0 if on else 10.0, Color(0.0, 0.0, 0.0, 0.45 if on else 0.38), Vector2(0.0, 8.0 if on else 5.0))
+	var fc := Color(0.11, 0.125, 0.19, 0.96) if have else Color(0.06, 0.066, 0.1, 0.88)
+	var pts := VKSoft.face(self, r, TILE_RAD, k, Color(fc.lightened(0.08), fc.a), Color(fc.darkened(0.25), fc.a), 0.07 if have else 0.03)
+	FjSkin.base_band(self, r, k, 5.0, Color(cat, 0.95 if have else 0.3), TILE_RAD)
+	VK.outline(self, pts, VK.LIME if on else Color(1.0, 1.0, 1.0, 0.15), 2.0 if on else 1.2)
+
+
+func _draw_tray() -> void:
+	var name_y := TRAY_Y + TRAY * 0.5 + 20.0
+	var name_w := TRAY + TRAY_GAP + 16.0
+	if tab == 1:
+		for j in FjRules.ORDER.size():
+			var u := _tray_u(j)
+			var id := str(FjRules.ORDER[j])
+			var pop := float(_tray_pop.get(j, 0.0))
+			var c := _tray_c(j) + Vector2(0.0, (1.0 - u) * 60.0)
+			var on := xinfa.has(id)
+			var have := _owned.has(id)
+			var is_sel := sel == "x:" + id
+			var lift := -4.0 if is_sel else 0.0
+			var r := Rect2(c - Vector2(TRAY, TRAY) * 0.5 + Vector2(0.0, lift - 6.0 * pop), Vector2(TRAY, TRAY))
+			_tile(r, HK.vivid(FjRules.XINFA[id]["col"] as Color, 0.5, 0.95), is_sel, have)
+			_xtoken_on(self, r.get_center() + Vector2(0.0, -3.0), TRAY * 0.34 * (1.0 + 0.1 * pop), id, 1.0, have)
+			if on:
+				# 装着的：右上角一枚黄绿对勾签
+				var bc := Vector2(r.end.x - 10.0, r.position.y + 3.0)
+				VKSoft.soft(self, bc + Vector2(0.0, 3.0), Vector2(17.0, 17.0), Color(0.0, 0.0, 0.0, 0.45))
+				draw_circle(bc, 13.0, VK.LIME, true, -1.0, true)
+				VKIcons.draw(self, "check", Rect2(bc - Vector2(8.5, 8.5), Vector2(17.0, 17.0)), VK.INK, VK.INK)
+			var nm := str(FjRules.XINFA[id]["name"])
+			VK.text(self, _fb, nm, c.x, name_y + (1.0 - u) * 60.0, VK.fit_fs(_fb, nm, 21, name_w, 18),
+					Color(1.0, 1.0, 1.0, (1.0 if (on or is_sel) else 0.62) * (1.0 if have else 0.6)), 1)
+		return
+	for j in _tray_ids.size():
+		var u := _tray_u(j)
+		var id := str(_tray_ids[j])
+		var pop := float(_tray_pop.get(j, 0.0))
+		var c := _tray_c(j) + Vector2(0.0, (1.0 - u) * 60.0)
+		var own := FjStore.own_count(id)
+		var left := _avail(id)
+		var is_sel := sel == id
+		var lift := -4.0 if is_sel else 0.0
+		var r := Rect2(c - Vector2(TRAY, TRAY) * 0.5 + Vector2(0.0, lift - 6.0 * pop), Vector2(TRAY, TRAY))
+		var cat: Color = (FjDefs.SPELLS[id]["col"] as Color) if FjDefs.is_spell(id) else _cat(id)
+		_tile(r, cat, is_sel, own > 0)
+		# 没有的：暗成一枚影子；有但都排上了：半暗
+		var ua := 0.28 if own <= 0 else (0.55 if left <= 0 else 1.0)
+		_token_on(self, r.get_center() + Vector2(0.0, -3.0), TRAY * 0.35 * (1.0 + 0.1 * pop), id, ua)
+		var nm := str(FjDefs.info(id).get("name", "")) if own > 0 else "未得"
+		VK.text(self, _fb, nm, c.x, name_y + (1.0 - u) * 60.0, VK.fit_fs(_fb, nm, 21, name_w, 18),
+				Color(1.0, 1.0, 1.0, (1.0 if is_sel else 0.66) * (0.6 if own <= 0 else 1.0)), 1)
+		if own > 0 and not FjStore.own_all():
+			# 右上角一枚小签：还能放几枚
+			var br := Rect2(r.end.x - 28.0, r.position.y - 10.0, 36.0, 26.0)
+			var bf := VK.INK2 if left > 0 else Color(0.22, 0.23, 0.28)
+			VKSoft.soft(self, br.get_center() + Vector2(0.0, 3.0), br.size * 0.62, Color(0.0, 0.0, 0.0, 0.4))
+			VKSoft.face(self, br, 13.0, 0.0, bf, bf.darkened(0.3), 0.0, Color(VK.LIME, 0.85) if left > 0 else Color(1.0, 1.0, 1.0, 0.2), 1.2)
+			VK.text(self, _ft, str(maxi(left, 0)), br.get_center().x, br.get_center().y, 21, VK.LIME if left > 0 else SUB, 1)
+	if tab != 0:
+		return
+	# 法术和修饰之间一道圆头细竖签
+	var sx := (_tray_c(FjDefs.SPELL_ORDER.size() - 1).x + _tray_c(FjDefs.SPELL_ORDER.size()).x) * 0.5
+	var sa := _ent_lin(0.3, 0.3)
+	VK.fill(self, VKSoft.rr(Rect2(Vector2(sx - 2.5, TRAY_Y - 28.0), Vector2(5.0 + 56.0 * VKSoft.K, 56.0)), 2.5, VKSoft.K), Color(1.0, 1.0, 1.0, 0.16 * sa))
+
+
+## 最上面一层：拖着走的那一枚（圆角玻璃底 + 往下拉开的大软影 + 黄绿软光 + 黄绿边，像从格子里拎起来）
+func _draw_top() -> void:
+	if _drag.is_empty() or not bool(_drag["moved"]) or ui_off:
+		return
+	_top.draw_set_transform(_off, 0.0, Vector2(_k, _k))
+	var p: Vector2 = _drag["pos"]
+	var r := Rect2(p - Vector2(SLOT, SLOT) * 0.5, Vector2(SLOT, SLOT))
+	VKSoft.soft(_top, p + Vector2(0.0, 6.0), Vector2(SLOT, SLOT) * 0.86, Color(VK.LIME, 0.3))
+	VKSoft.shadow(_top, r, SLOT_RAD, VKSoft.K, 16.0, Color(0.0, 0.0, 0.0, 0.5), Vector2(0.0, 12.0))
+	VKSoft.face(_top, r, SLOT_RAD, VKSoft.K, Color(0.15, 0.17, 0.25, 0.97), Color(0.08, 0.09, 0.14, 0.97), 0.08, VK.LIME, 2.0)
+	_token_on(_top, p, SLOT * 0.36, str(_drag["id"]), 1.0)
+	_top.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# ---------- 一枚（法术 / 修饰 / 心法），画在任意 CanvasItem 上 ----------
+
+static var _mod_texs := {}
+
+
+## 修饰的图标（没有图的退回圆钱 + 字）
+static func _mod_tex(id: String) -> Texture2D:
+	if not _mod_texs.has(id):
+		var p := "res://assets/fajue/drops/%s.png" % id
+		_mod_texs[id] = (load(p) as Texture2D) if (FjDefs.is_mod(id) and ResourceLoader.exists(p)) else null
+	return _mod_texs[id]
+
+
+## 一枚：法术 = 一块圆角方牌（本色竖渐变 + 上半釉光 + 细深边 + 白字，底下一团软影），修饰 = 它自己的彩色图标（2026-12-03 用户做的 celestial 那套；没有图的退回圆钱 + 字）。
+## glow > 0（台上放到它那个单元）：背后一团本色软光
+func _token_on(ci: CanvasItem, c: Vector2, r: float, id: String, a: float, dead := false, glow := 0.0) -> void:
+	var inf := FjDefs.info(id)
+	var glyph := str(inf.get("glyph", "?"))
+	var al := a * (0.38 if dead else 1.0)
 	if FjDefs.is_spell(id):
-		var sp: Dictionary = FjDefs.SPELLS[id]
-		return "伤害 %.1f · 灵力 %.0f · 间隔 %.2f 秒" % [float(sp["dmg"]), float(sp["mp"]), float(sp["delay"])]
-	var md: Dictionary = FjDefs.MODS[id]
-	var parts: Array = []
-	if md.has("mp_k"):
-		parts.append("灵力 ×%.1f" % float(md["mp_k"]))
-	if md.has("mp_add"):
-		parts.append("灵力 +%.0f" % float(md["mp_add"]))
-	if md.has("delay_k"):
-		parts.append("间隔 ×%.1f" % float(md["delay_k"]))
-	if md.has("delay_add"):
-		parts.append("间隔 %+.2f 秒" % float(md["delay_add"]))
-	return " · ".join(parts)
+		var col: Color = inf["col"]
+		var dark: Color = inf["dark"]
+		var hi: Color = inf["hi"]
+		var rect := Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
+		var pts := VKSoft.rr(rect, r * 0.34, VKSoft.K)
+		if glow > 0.01:
+			VKSoft.soft(ci, c, Vector2(r, r) * 1.75, Color(col, 0.45 * glow * al))
+		VKSoft.soft(ci, c + Vector2(0.0, r * 0.24), Vector2(r * 1.3, r * 1.2), Color(0.0, 0.0, 0.0, 0.5 * al))
+		VKSoft.fill_v(ci, pts, Color(col.lightened(0.16), al), Color(col.darkened(0.45), al))
+		_gloss(ci, rect, pts, 0.18 * al)
+		VK.outline(ci, pts, Color(dark.darkened(0.45), 0.55 * al), maxf(1.0, r * 0.05))
+		VK.text(ci, _ft, glyph, c.x + r * 0.05, c.y, maxi(int(r * 1.12), 9), Color(hi, al), 1, maxi(2, int(r * 0.14)), Color(dark.darkened(0.35), al))
+	elif _mod_tex(id) != null:
+		if glow > 0.01:
+			VKSoft.soft(ci, c, Vector2(r, r) * 1.7, Color(_cat(id), 0.4 * glow * al))
+		var hs := r * 1.2
+		ci.draw_texture_rect(_mod_tex(id), Rect2(c - Vector2(hs, hs), Vector2(hs, hs) * 2.0), false, Color(1.0, 1.0, 1.0, al))
+	else:
+		var col2 := _cat(id)
+		VKSoft.soft(ci, c + Vector2(0.0, r * 0.22), Vector2(r * 1.25, r * 1.2), Color(0.0, 0.0, 0.0, 0.5 * al))
+		ci.draw_circle(c, r, Color(col2.darkened(0.55), 0.97 * al), true, -1.0, true)
+		ci.draw_arc(c, r - 1.5, 0.0, TAU, 40, Color(col2, al), maxf(2.0, r * 0.1), true)
+		VK.text(ci, _ft, glyph, c.x, c.y, maxi(int(r * 1.05), 9), Color(col2.lightened(0.5), al), 1)
+	if dead:
+		FjSkin.round_line(ci, PackedVector2Array([c + Vector2(-r, r) * 0.62, c + Vector2(r, -r) * 0.62]), Color(VK.RED, 0.9 * a), maxf(2.0, r * 0.1))
 
 
-# ---------- 自检：各块界面占的框 ----------
+## 一块面的上半压一层釉光（按 rect 的上半截裁进 pts）
+static func _gloss(ci: CanvasItem, rect: Rect2, pts: PackedVector2Array, a: float) -> void:
+	var g := rect.grow(4.0)
+	g.size.y = rect.size.y * 0.48 + 4.0
+	VK.fill_clip(ci, PackedVector2Array([g.position, Vector2(g.end.x, g.position.y), g.end, Vector2(g.position.x, g.end.y)]), pts, Color(1.0, 1.0, 1.0, a))
+
+
+## 残谱里还没露出来的那一枚：暗色圆角小牌 + 黄绿「?」
+func _qmark_on(ci: CanvasItem, c: Vector2, r: float, a: float) -> void:
+	var rect := Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
+	var pts := VKSoft.rr(rect, r * 0.34, VKSoft.K)
+	VKSoft.soft(ci, c + Vector2(0.0, r * 0.24), Vector2(r * 1.3, r * 1.2), Color(0.0, 0.0, 0.0, 0.45 * a))
+	VKSoft.fill_v(ci, pts, Color(0.15, 0.165, 0.24, 0.95 * a), Color(0.08, 0.09, 0.14, 0.95 * a))
+	VK.outline(ci, pts, Color(1.0, 1.0, 1.0, 0.24 * a), 1.2)
+	VK.text(ci, _ft, "?", c.x, c.y, maxi(int(r * 1.2), 9), Color(VK.LIME, a), 1)
+
+
+## 一条心法：圆角六角牌（本色竖渐变 + 上半釉光 + 细深边 + 白字，底下一团软影）；没寻到 = 灰掉
+func _xtoken_on(ci: CanvasItem, c: Vector2, r: float, id: String, a: float, on := true) -> void:
+	var inf: Dictionary = FjRules.XINFA[id]
+	var col := HK.vivid(inf["col"] as Color, 0.5, 0.95) if on else Color(0.42, 0.45, 0.52)
+	var al := a * (1.0 if on else 0.55)
+	var pts := FjSkin.hex(c, r)
+	VKSoft.soft(ci, c + Vector2(0.0, r * 0.22), Vector2(r * 1.3, r * 1.25), Color(0.0, 0.0, 0.0, 0.5 * al))
+	VKSoft.fill_v(ci, pts, Color(col.lightened(0.12), al), Color(col.darkened(0.5), al))
+	_gloss(ci, Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), pts, 0.18 * al)
+	VK.outline(ci, pts, Color(col.darkened(0.7), 0.6 * al), maxf(1.0, r * 0.05))
+	VK.text(ci, _ft, str(inf["glyph"]), c.x, c.y, maxi(int(r * 1.0), 9), Color(1.0, 1.0, 1.0, al), 1, maxi(2, int(r * 0.12)), Color(col.darkened(0.6), al))
+
+
+# ------------------------------------------------------------------ 自检：各块界面占的框
 
 ## 现在画面上每一块界面占的框（设计稿坐标，按落定以后的位置算，不算进场 / 弹一下的动画）：[[标签, Rect2], …]。
 ## fj_show.gd 拿它查「有没有两块压在一起 / 有没有哪块伸到屏幕外」。新加一块界面记得也登记到这儿
 func ui_boxes() -> Array:
 	var out: Array = []
-	out.append(["返回", Rect2(_xl + 26.0, _yt + 22.0, 76.0, 76.0)])
-	out.append(["题字", _run_box(_run(_fb, "法诀", 54, GOLD, _xl + 122.0, _yt + 76.0))])
-	var tag := _tag_text()
-	out.append(["境界", _run_box(_run(_fk, tag, 28, TEXT, _xr - 112.0 - _sw(_fk, tag, 28), _yt + 70.0))])
-	out.append(["眼睛", Rect2(_eye_c() - Vector2(31.0, 31.0), Vector2(62.0, 62.0))])
-	out.append(["数值", (_stat_layout()["box"] as Rect2)])
-	# 左列
-	var left := _left_entries()
-	for i in left.size():
-		out.append(["左列%d" % i, _preset_rect(i)])
-	if not left.is_empty():
-		out.append(["左列题", Rect2(_xl + 36.0, _preset_rect(0).position.y - 32.0, 48.0, 26.0)])
+	out.append(["返回", _back_rect()])
+	out.append(["题签", _head_box()])
+	for k in 4:
+		out.append(["数值%d" % k, _stat_rect(k)])
+	out.append(["境界", _realm_rect()])
+	out.append(["眼睛", Rect2(_eye_c() - Vector2(EYE_R + 3.0, EYE_R + 3.0), Vector2(EYE_R + 3.0, EYE_R + 3.0) * 2.0)])
+	# 左列：名册视口（卡片 / 小标题 / 滚动条都裁在里面）+ 翻页钮
+	out.append(["名册", _col_view()])
+	out.append(["翻页", _pager_rect(0).merge(_pager_rect(1))])
 	# 右列
-	out.append(["心法题", Rect2(_xr - 96.0 - 26.0, 128.0 - 23.0, 52.0, 29.0)])
+	out.append(["心法题", _xhead_box()])
 	var max_n := int(FjRules.SLOTS[FjRules.SLOTS.size() - 1])
 	for i in max_n:
-		var c := _xslot_c(i)
-		var r := Rect2(c - Vector2(XSLOT, XSLOT) * 0.5, Vector2(XSLOT, XSLOT))
-		if i < xinfa.size():
-			var nm := str(FjRules.XINFA[str(xinfa[i])]["name"])
-			var nw := _sw(_fb, nm, 28)
-			r = r.merge(_run_box(_run(_fb, nm, 28, TEXT, c.x - XSLOT * 0.5 - 16.0 - nw, c.y + 9.0)))
-		out.append(["心法位%d" % i, r])
+		out.append(["心法位%d" % i, _xslot_rect(i)])
 	# 底栏
 	var lay := _info_layout()
 	var k := 0
 	for rn: Dictionary in (lay["runs"] as Array):
 		out.append(["说明%d" % k, _run_box(rn)])
 		k += 1
-	for tk: Array in (lay["tokens"] as Array):
-		out.append(["说明%d" % k, Rect2((tk[0] as Vector2) - Vector2(22.0, 22.0), Vector2(44.0, 44.0))])
+	for ch: Array in (lay["chips"] as Array):
+		out.append(["说明%d" % k, ch[0] as Rect2])
 		k += 1
-	var sx0 := _slot_x0()
-	out.append(["诀位", Rect2(sx0, SLOT_Y - SLOT * 0.5, _slot_c(FjDefs.SLOT_MAX - 1).x + SLOT * 0.5 - sx0, SLOT + 44.0)])
+	for tk: Array in (lay["tokens"] as Array):
+		out.append(["说明%d" % k, Rect2((tk[0] as Vector2) - Vector2(21.0, 21.0), Vector2(42.0, 42.0))])
+		k += 1
+	out.append(["诀位题", _chain_head_box()])
+	out.append(["诀位", Rect2(_slot_x0(), SLOT_Y - SLOT * 0.5, _slots_w(), SLOT + 42.0)])
 	for i in 3:
 		out.append(["页签%d" % i, _tab_rect(i)])
-	var ta := _tray_c(0)
-	var tb := _tray_c(_tray_n() - 1)
-	var widest := 0.0
-	for j in _tray_n():
-		var nm2 := str(FjRules.XINFA[str(FjRules.ORDER[j])]["name"]) if tab == 1 else str(FjDefs.info(str(_tray_ids[j])).get("name", ""))
-		widest = maxf(widest, _sw(_fk, nm2, 21))
-	var pad := maxf(TRAY * 0.5, widest * 0.5)
-	out.append(["托盘", Rect2(ta.x - pad, TRAY_Y - TRAY * 0.5 - 6.0, tb.x - ta.x + pad * 2.0, TRAY + 6.0 + 30.0)])
+	out.append(["托盘", _tray_box()])
 	# 悟得神通的题字（演着的时候）
 	if not _reveal.is_empty():
-		var c2 := _reveal_c()
-		var hw := maxf(_sw(_fb, FjArts.name_of(str(_reveal["id"])), 88), 320.0) * 0.5
-		out.append(["题神通", Rect2(c2.x - hw, c2.y - 82.0, hw * 2.0, 150.0)])
+		out.append(["题神通", _reveal_box()])
 	return out
 
 
@@ -1189,236 +1971,3 @@ func ui_overlaps() -> Array:
 			if a.grow(-1.0).intersects(b.grow(-1.0)):
 				out.append("%s × %s" % [str((boxes[i] as Array)[0]), str((boxes[j] as Array)[0])])
 	return out
-
-
-func _draw_chain() -> void:
-	var slot_unit: Array = comp.get("slot_unit", [])
-	var dead: Dictionary = comp.get("dead", {})
-	var over: Dictionary = comp.get("over", {})
-	var units: Array = comp.get("units", [])
-	var shake := sin(_t * 60.0) * 7.0 * _shake
-	# 诀位之间一条流着光的线：出手的顺序从左往右
-	var a := _slot_c(0) + Vector2(-SLOT * 0.5, 0.0)
-	var b := _slot_c(n_slots - 1) + Vector2(SLOT * 0.5, 0.0)
-	draw_line(a + Vector2(shake, 0), b + Vector2(shake, 0), Color(GOLD, 0.28), 2.0, true)
-	var fu := fmod(_t * 0.35, 1.0)
-	var fp := a.lerp(b, fu) + Vector2(shake, 0)
-	draw_circle(fp, 4.0, Color(GOLD.lightened(0.4), 0.9 * sin(fu * PI)), true, -1.0, true)
-	for i in FjDefs.SLOT_MAX:
-		var u := _ease(_in * 1.8 - 0.05 * float(i))
-		var c := _slot_c(i) + Vector2(shake if i < n_slots else 0.0, (1.0 - u) * 40.0)
-		var locked := i >= n_slots
-		var lit := float(_lit[i]) if i < _lit.size() else 0.0
-		var hov := (not _drag.is_empty()) and bool(_drag["moved"]) and _hover_slot == i and not locked
-		var sz := SLOT * (1.0 + 0.06 * lit + (0.08 if hov else 0.0))
-		var rect := Rect2(c - Vector2(sz, sz) * 0.5, Vector2(sz, sz))
-		var ucol := GOLD
-		var in_art := false
-		if i < slot_unit.size() and int(slot_unit[i]) >= 0:
-			var un: Dictionary = units[int(slot_unit[i])]
-			ucol = FjDefs.SPELLS[str((un["spells"] as Array)[0])]["col"]
-			in_art = str(un.get("art", "")) != ""
-		_sb_slot.bg_color = Color(0.045, 0.05, 0.095, 0.9 * u) if not locked else Color(0.03, 0.03, 0.05, 0.6 * u)
-		_sb_slot.bg_color = _sb_slot.bg_color.lerp(Color(ucol, 0.9), 0.35 * lit)
-		_sb_slot.border_color = Color(GOLD, (0.55 if not locked else 0.16) * u).lerp(Color(ucol.lightened(0.3), 1.0), maxf(lit, 0.8 if hov else 0.0))
-		_sb_slot.set_border_width_all(3 if (lit > 0.05 or hov) else 2)
-		if in_art:
-			# 神通：这几个诀位镶一圈会呼吸的金边
-			_sb_slot.border_color = _sb_slot.border_color.lerp(Color(ART_GOLD, u), 0.75 + 0.25 * sin(_t * 3.0))
-			_sb_slot.set_border_width_all(3)
-		draw_style_box(_sb_slot, rect)
-		if locked:
-			_lock(c, u)
-			continue
-		var id := str(chain[i])
-		if id == "":
-			draw_circle(c, 5.0, Color(GOLD, 0.25 * u), true, -1.0, true)
-			continue
-		if not _drag.is_empty() and bool(_drag["moved"]) and int(_drag["from"]) == i:
-			continue      # 正拖着走的这一枚不在原地画
-		var pop := float(_pop[i])
-		_token(c + Vector2(0.0, -10.0 * sin(pop * PI) * pop), SLOT * 0.4 * (1.0 + 0.22 * sin(pop * PI)), id, u, dead.has(i) or over.has(i), lit)
-	# 灵力池装不下的单元：红括线 + 写明要多少（它不会被放出来，后面的照常）
-	for oi: Dictionary in (comp.get("over_info", []) as Array):
-		var osl: Array = oi["slots"]
-		if osl.is_empty():
-			continue
-		var oy := SLOT_Y + SLOT * 0.5 + 16.0
-		var ox0 := _slot_c(int(osl[0])).x - SLOT * 0.5 + 8.0 + shake
-		var ox1 := _slot_c(int(osl[osl.size() - 1])).x + SLOT * 0.5 - 8.0 + shake
-		var oc := Color(1.0, 0.36, 0.3, 0.9 * _ease(_in))
-		var seg := 14.0
-		var ox := ox0
-		while ox < ox1:
-			draw_line(Vector2(ox, oy), Vector2(minf(ox + seg * 0.6, ox1), oy), oc, 2.5, true)
-			ox += seg
-		var omid := Vector2((ox0 + ox1) * 0.5, oy)
-		var note := "要 %.0f 灵力 · 上限 %.0f" % [float(oi["mp"]), float(rules.get("mp_cap"))]
-		var ow := _fk.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x
-		draw_rect(Rect2(omid.x - ow * 0.5 - 8.0, oy - 6.0, ow + 16.0, 12.0), Color(0.02, 0.022, 0.05, 1.0))
-		_str(_fk, omid + Vector2(0.0, 9.0), note, 21, oc, 1, 5)
-	# 括线：一个出手单元
-	for ui in units.size():
-		var un: Dictionary = units[ui]
-		var sl: Array = un["slots"]
-		if sl.is_empty():
-			continue
-		var lo := int(sl[0])
-		var hi := int(sl[sl.size() - 1])
-		var col: Color = FjDefs.SPELLS[str((un["spells"] as Array)[0])]["col"]
-		var lit := 0.0
-		for s: int in sl:
-			lit = maxf(lit, float(_lit[s]))
-		var y := SLOT_Y + SLOT * 0.5 + 16.0
-		var x0 := _slot_c(lo).x - SLOT * 0.5 + 8.0 + shake
-		var x1 := _slot_c(hi).x + SLOT * 0.5 - 8.0 + shake
-		var cc := Color(col.lightened(0.15 + 0.5 * lit), (0.7 + 0.3 * lit) * _ease(_in))
-		var wd := 2.5 + 1.5 * lit
-		draw_line(Vector2(x0, y - 8.0), Vector2(x0, y), cc, wd, true)
-		draw_line(Vector2(x0, y), Vector2(x1, y), cc, wd, true)
-		draw_line(Vector2(x1, y - 8.0), Vector2(x1, y), cc, wd, true)
-		var mid := Vector2((x0 + x1) * 0.5, y)
-		var art := str(un.get("art", ""))
-		if art != "":
-			# 神通：括线换成金的，底下写它的名字
-			var gc := Color(ART_GOLD.lightened(0.3 * lit), _ease(_in))
-			draw_line(Vector2(x0, y), Vector2(x1, y), gc, wd + 0.5, true)
-			var nm2 := FjArts.name_of(art)
-			var nw := _fb.get_string_size(nm2, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
-			draw_rect(Rect2(mid.x - nw * 0.5 - 10.0, y - 6.0, nw + 20.0, 12.0), Color(0.02, 0.022, 0.05, 1.0))
-			_str(_fb, mid + Vector2(0.0, 11.0), nm2, 28, gc, 1, 6)
-			continue
-		draw_circle(mid, 13.0 + 3.0 * lit, Color(0.03, 0.03, 0.07, 0.95), true, -1.0, true)
-		draw_arc(mid, 13.0 + 3.0 * lit, 0.0, TAU, 28, cc, 2.0, true)
-		_str(_fk, mid + Vector2(0.0, 7.0), str(ui + 1), 21, cc.lightened(0.3), 1)
-
-
-## 锁着的诀位：一把小锁 + 哪一境开
-func _lock(c: Vector2, u: float) -> void:
-	var col := Color(0.55, 0.52, 0.5, 0.55 * u)
-	draw_arc(c + Vector2(0.0, -14.0), 9.0, PI, TAU, 14, col, 3.0, true)
-	draw_rect(Rect2(c + Vector2(-13.0, -14.0), Vector2(26.0, 20.0)), col)
-	var need := -1
-	var idx := int(round((c.x - _slot_c(0).x) / (SLOT + SLOT_GAP)))
-	for r in FjDefs.SLOTS.size():
-		if int(FjDefs.SLOTS[r]) > idx:
-			need = r
-			break
-	if need >= 0:
-		_str(_fk, c + Vector2(0.0, 33.0), REALM_NAMES[need], 21, Color(DIM, 0.8 * u), 1)
-
-
-func _draw_tray() -> void:
-	if tab == 1:
-		for j in FjRules.ORDER.size():
-			var u := _ease(_in * 1.7 - 0.035 * float(j) - 0.15)
-			var id := str(FjRules.ORDER[j])
-			var pop := float(_tray_pop.get(j, 0.0))
-			var c := _tray_c(j) + Vector2(0.0, (1.0 - u) * 50.0 - 6.0 * pop)
-			var on := xinfa.has(id)
-			_xtoken(c, TRAY * 0.48 * (1.0 + 0.1 * pop), id, u, 1.0 if on else 0.0, _owned.has(id))
-			if on:
-				draw_circle(c + Vector2(TRAY * 0.36, -TRAY * 0.36), 9.0, Color(1.0, 0.86, 0.5, u), true, -1.0, true)
-			_str(_fk, c + Vector2(0.0, TRAY * 0.5 + 24.0), str(FjRules.XINFA[id]["name"]), 21, Color(TEXT if (on or sel == "x:" + id) else DIM, u), 1)
-		return
-	for j in _tray_ids.size():
-		var u := _ease(_in * 1.7 - 0.035 * float(j) - 0.15)
-		var id := str(_tray_ids[j])
-		var pop := float(_tray_pop.get(j, 0.0))
-		var c := _tray_c(j) + Vector2(0.0, (1.0 - u) * 50.0 - 6.0 * pop)
-		var own := FjStore.own_count(id)
-		var left := _avail(id)
-		# 没有的：暗成一枚影子；有但都排上了：半暗
-		var ua := u * (0.28 if own <= 0 else (0.55 if left <= 0 else 1.0))
-		_token(c, TRAY * 0.44 * (1.0 + 0.1 * pop), id, ua, false, 0.5 if sel == id else 0.0)
-		var nm := str(FjDefs.info(id).get("name", "")) if own > 0 else "未得"
-		_str(_fk, c + Vector2(0.0, TRAY * 0.5 + 24.0), nm, 21, Color(TEXT if sel == id else DIM, u * (0.6 if own <= 0 else 1.0)), 1)
-		if own > 0 and not FjStore.own_all():
-			# 右上角一个小数：还能放几枚
-			var bc := c + Vector2(TRAY * 0.34, -TRAY * 0.36)
-			draw_circle(bc, 12.0, Color(0.06, 0.05, 0.05, 0.92 * u), true, -1.0, true)
-			draw_arc(bc, 11.5, 0.0, TAU, 24, Color(GOLD, (0.7 if left > 0 else 0.3) * u), 1.5, true)
-			_str(_fk, bc + Vector2(0.0, 7.0), str(maxi(left, 0)), 18, Color(TEXT if left > 0 else DIM, u), 1)
-	if tab != 0:
-		return
-	# 法术和修饰之间一道小竖线
-	var sx := (_tray_c(FjDefs.SPELL_ORDER.size() - 1).x + _tray_c(FjDefs.SPELL_ORDER.size()).x) * 0.5
-	draw_line(Vector2(sx, TRAY_Y - 30.0), Vector2(sx, TRAY_Y + 30.0), Color(GOLD, 0.3 * _ease(_in)), 1.5, true)
-
-
-func _draw_drag() -> void:
-	if _drag.is_empty() or not bool(_drag["moved"]):
-		return
-	var p: Vector2 = _drag["pos"]
-	draw_circle(p + Vector2(4.0, 10.0), SLOT * 0.46, Color(0, 0, 0, 0.35), true, -1.0, true)
-	_token(p, SLOT * 0.46, str(_drag["id"]), 1.0, false, 0.6)
-
-
-static var _mod_texs := {}
-
-
-## 修饰的图标（没有图的退回老的圆钱 + 字）
-static func _mod_tex(id: String) -> Texture2D:
-	if not _mod_texs.has(id):
-		var p := "res://assets/fajue/drops/%s.png" % id
-		_mod_texs[id] = (load(p) as Texture2D) if (FjDefs.is_mod(id) and ResourceLoader.exists(p)) else null
-	return _mod_texs[id]
-
-
-## 一枚：法术 = 一块方玉牌（本色镶边、大字），修饰 = 一枚圆钱（按类别镶色边、金字）
-func _token(c: Vector2, r: float, id: String, a: float, dead: bool, glow: float) -> void:
-	var inf := FjDefs.info(id)
-	var glyph := str(inf.get("glyph", "?"))
-	var al := a * (0.38 if dead else 1.0)
-	if FjDefs.is_spell(id):
-		var col: Color = inf["col"]
-		var dark: Color = inf["dark"]
-		var hi: Color = inf["hi"]
-		var rect := Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
-		if glow > 0.01:
-			_sb_tok.bg_color = Color(col, 0.22 * glow * al)
-			_sb_tok.border_color = Color(col, 0.0)
-			_sb_tok.set_border_width_all(0)
-			_sb_tok.set_corner_radius_all(int(r * 0.5))
-			draw_style_box(_sb_tok, rect.grow(r * 0.2))
-		_sb_tok.bg_color = Color(dark.lerp(col, 0.22), 0.96 * al)
-		_sb_tok.border_color = Color(col.lerp(hi, 0.3 + 0.5 * glow), al)
-		_sb_tok.set_border_width_all(3)
-		_sb_tok.set_corner_radius_all(int(r * 0.36))
-		draw_style_box(_sb_tok, rect)
-		# 里面一道斜着的本色光：剑 = 一道斜锋，冰 = 一颗菱晶
-		if id == "sword":
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.7, r * 0.62), c + Vector2(-r * 0.55, r * 0.72),
-					c + Vector2(r * 0.72, -r * 0.6), c + Vector2(r * 0.62, -r * 0.72)]), Color(col, 0.38 * al))
-		else:
-			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.78), c + Vector2(r * 0.5, 0), c + Vector2(0, r * 0.78), c + Vector2(-r * 0.5, 0)]), Color(col, 0.26 * al))
-		var fs := int(r * 1.22)
-		var ts := _fb.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		var q := c + Vector2(-ts.x * 0.5, fs * 0.36)
-		draw_string_outline(_fb, q, glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(dark.darkened(0.3), al))
-		draw_string(_fb, q, glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(hi, al))
-	elif _mod_tex(id) != null:
-		# 2026-12-03 修饰有自己的彩色图标（assets/fajue/drops/<id>.png，用户做的 celestial 那套）：原色画，比老圆钱略大一圈；选中 / 点亮时背后一团类别色的光
-		var col: Color = CAT.get(id, GOLD)
-		if glow > 0.01:
-			draw_circle(c, r * 1.25, Color(col, 0.2 * glow * al), true, -1.0, true)
-			draw_circle(c, r * 0.95, Color(col, 0.14 * glow * al), true, -1.0, true)
-		var hs := r * 1.2
-		draw_texture_rect(_mod_tex(id), Rect2(c - Vector2(hs, hs), Vector2(hs, hs) * 2.0), false, Color(1.0, 1.0, 1.0, al))
-	else:
-		var col: Color = CAT.get(id, GOLD)
-		if glow > 0.01:
-			draw_circle(c, r * 1.2, Color(col, 0.2 * glow * al), true, -1.0, true)
-		draw_circle(c, r, Color(0.085, 0.07, 0.065, 0.97 * al), true, -1.0, true)
-		draw_arc(c, r - 1.5, 0.0, TAU, 48, Color(col.lerp(Color.WHITE, 0.35 * glow), al), 3.0, true)
-		draw_arc(c, r * 0.8, 0.0, TAU, 40, Color(GOLD, 0.22 * al), 1.0, true)
-		for q4 in 4:
-			var ang := TAU * float(q4) / 4.0 + PI * 0.25
-			var d := Vector2(cos(ang), sin(ang))
-			draw_line(c + d * r * 0.8, c + d * r * 0.93, Color(col, 0.7 * al), 2.0, true)
-		var fs := int(r * 1.12)
-		var ts := _fb.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-		var q := c + Vector2(-ts.x * 0.5, fs * 0.36)
-		draw_string(_fb, q, glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(GOLD.lerp(col, 0.35).lightened(0.15), al))
-	if dead:
-		draw_line(c + Vector2(-r, r) * 0.6, c + Vector2(r, -r) * 0.6, Color(1.0, 0.35, 0.3, 0.8 * a), 3.0, true)

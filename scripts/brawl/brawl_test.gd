@@ -530,6 +530,22 @@ func _run() -> void:
 		var wc: Vector3 = ew.call("center")
 		if player.st != Player.St.AIR:
 			player.call("enter_air_combat")
+		# 12-08 用户：「大乱斗场景，练气期飞不出去」—— 炼气升限 25 米，天窗窗洞 33~51 米。天窗前一直往上飞，量能升到多高；远处照旧按升限
+		var ri0: int = player.realm_idx
+		player.set_realm(0, false)
+		var tops: Array = []
+		for off: Vector3 in [Vector3(0.0, 0.0, -30.0), Vector3(0.0, 0.0, -260.0)]:
+			player.global_position = Vector3(wc.x, 15.0, wc.z) + off
+			var ytop := 0.0
+			var tc := _now()
+			while _now() - tc < 4.0:
+				player.velocity.y = 30.0
+				await get_tree().physics_frame
+				ytop = maxf(ytop, player.global_position.y)
+			tops.append(ytop)
+		_check(tops[0] > wc.y + 2.0 and tops[1] < 26.0, "炼气飞得到天窗（窗前升到 %.1f 米，窗心 %.1f；离窗 260 米处升到 %.1f，照旧按 25 米升限）" % [tops[0], wc.y, tops[1]])
+		player.set_realm(ri0, false)
+		player.velocity = Vector3.ZERO
 		player.global_position = wc + Vector3(0.0, -6.0, -40.0)
 		player.velocity = Vector3.ZERO
 		player.face_now(PI)

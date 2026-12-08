@@ -23,6 +23,7 @@ extends RefCounted
 const IDS := preload("res://scripts/inherit/leishen_zeus/lz_ids.gd")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")
+const CineTitle := preload("res://scripts/vivid/cine_title.gd")      # 2026-12-08 晴空漫画：题字换成漫画字牌（竖签 + 逐字砸下）
 const MANGA := preload("res://shaders/manga_frame.gdshader")
 const GROUP := "lz48_cine"
 const LAYER := 30
@@ -45,10 +46,8 @@ class Frame extends CanvasLayer:
 	var _t0 := 0
 	var _mat: ShaderMaterial = null
 	var _rect: ColorRect = null
-	var _lab: Label = null
-	var _sub: Label = null
+	var _ttl: Control = null       # 题字（scripts/vivid/cine_title.gd）：冲击帧里只用黑白
 	var _ui: Array = []
-	var _fs := 0
 
 	func _ready() -> void:
 		layer = LAYER
@@ -67,23 +66,14 @@ class Frame extends CanvasLayer:
 		_rect.material = _mat
 		add_child(_rect)
 		if title != "":
-			_lab = _label()
-			_lab.text = "\n".join(title.split(""))
-		if sub != "":
-			_sub = _label()
-			_sub.text = "\n".join(sub.split(""))
+			_ttl = CineTitle.new()
+			add_child(_ttl)
+			# 帧只停 sec 秒：字按帧长加快，最后一个字在帧收之前落定
+			_ttl.call("play", title, {"sub": sub, "en": "JUDGEMENT //", "col": Color(1.0, 0.86, 0.5) if aw else Color(0.62, 0.84, 1.0),
+					"cx": get_viewport().get_visible_rect().size.x * 0.8, "manga": true, "inverted": neg, "speed": maxf(1.0, 0.47 / maxf(sec * 0.85, 0.05))})
 		if hide_ui:
 			_ui = AwakenCine.ui_hide(get_tree())
 		_apply(0.0)
-
-	func _label() -> Label:
-		var l := Label.new()
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		l.add_theme_font_override("font", UiStyle.brush())
-		add_child(l)
-		return l
 
 	func _exit_tree() -> void:
 		if not _ui.is_empty():
@@ -112,35 +102,10 @@ class Frame extends CanvasLayer:
 		_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 		_mat.set_shader_parameter("bars", bars * k)
 		_mat.set_shader_parameter("center", cp)
-		# 题字：竖排、画面右侧（同觉醒演出 / 神龙降世 / 如来神掌）；小字在它左边低一点
-		var ink := Color(0.04, 0.04, 0.05)
-		var paper := Color(1.0, 0.99, 0.96) if not aw else Color(1.0, 0.97, 0.88)
-		var fg := paper if inv > 0.5 else ink
-		var bg := ink if inv > 0.5 else paper
-		if _lab != null:
-			var fs := int(vs.y * minf(0.2, 0.74 / float(maxi(title.length(), 1))))
-			if fs != _fs:
-				_fs = fs
-				_lab.add_theme_font_size_override("font_size", fs)
-				_lab.add_theme_constant_override("line_spacing", -int(float(fs) * 0.16))
-				_lab.add_theme_constant_override("outline_size", maxi(int(float(fs) * 0.16), 6))
-				_lab.size = Vector2(float(fs) * 1.6, vs.y)
-			# 落字：头 0.07 秒从大收到位（不是闪）
-			var pop := 1.0 + 0.22 * clampf(1.0 - t / 0.07, 0.0, 1.0)
-			_lab.pivot_offset = _lab.size * 0.5
-			_lab.scale = Vector2.ONE * pop
-			_lab.position = Vector2(vs.x * 0.8 - float(fs) * 0.8, 0.0)
-			_lab.add_theme_color_override("font_color", Color(fg, k))
-			_lab.add_theme_color_override("font_outline_color", Color(bg, k))
-		if _sub != null:
-			var fs2 := int(vs.y * 0.05)
-			_sub.add_theme_font_size_override("font_size", fs2)
-			_sub.add_theme_constant_override("line_spacing", -int(float(fs2) * 0.1))
-			_sub.add_theme_constant_override("outline_size", maxi(int(float(fs2) * 0.2), 4))
-			_sub.size = Vector2(float(fs2) * 1.6, vs.y * 0.5)
-			_sub.position = Vector2(vs.x * 0.8 - float(_fs) * 1.5 - float(fs2), vs.y * 0.34)
-			_sub.add_theme_color_override("font_color", Color(fg, k))
-			_sub.add_theme_color_override("font_outline_color", Color(bg, k))
+		# 题字：竖排漫画字牌、画面右侧（同觉醒演出 / 神龙降世 / 如来神掌）；明暗跟着帧翻（黑底白线 = 白签黑字，白纸黑线 = 黑签白字）
+		if _ttl != null:
+			_ttl.call("set_mode", true, inv > 0.5)
+			_ttl.set("alpha", k)
 
 
 static func _ok() -> bool:

@@ -1143,9 +1143,10 @@ func _build_ui() -> void:
 	layer_ui.add_child(_stats)
 	_toast = Label.new()
 	_toast.add_theme_font_size_override("font_size", 26 if mobile else 22)
-	_toast.add_theme_color_override("font_color", UiStyle.TEXT)
-	_toast.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.03, 0.9))
-	_toast.add_theme_constant_override("outline_size", 6)
+	# 2026-12-08 晴空漫画风：没有玩法管理器时的备用提示，白字粗墨边（有管理器时走 raid_hud.toast）
+	_toast.add_theme_color_override("font_color", Color.WHITE)
+	_toast.add_theme_color_override("font_outline_color", Color("161a26"))
+	_toast.add_theme_constant_override("outline_size", 9)
 	_toast.add_theme_font_override("font", font if font != null else UiStyle.kai())
 	_toast.modulate.a = 0.0
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE

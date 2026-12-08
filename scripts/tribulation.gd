@@ -23,7 +23,8 @@ extends CanvasLayer
 
 signal finished(success: bool, perfect: int, total: int)
 
-const UiStyle := preload("res://scripts/ui_style.gd")
+const VK := preload("res://scripts/vivid/vk.gd")          # 2026-12-08 界面换「晴空漫画」（_tasks/vivid/STYLE.md）
+const OKit := preload("res://scripts/vivid/overlay_kit.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 
 const QiVortex := preload("res://scripts/qi_vortex.gd")
@@ -384,12 +385,12 @@ func _resolve(idx: int, blocked: bool, perfect: bool, giant: bool) -> void:
 		_best = maxi(_best, _combo)
 		if perfect:
 			_perfect += 1
-		_say("完美" if perfect else "抵挡", Color(1.0, 0.86, 0.45) if perfect else UiStyle.TEXT)
+		_say("完美" if perfect else "抵挡", VK.LIME if perfect else VK.WHITE)
 	else:
 		_combo = 0
 		_missed += 1
 		player.melee.hp = maxf(player.melee.hp - 14.0, 5.0)
-		_say("失误", UiStyle.CINNABAR.lightened(0.25))
+		_say("失误", VK.RED)
 		if _missed > _allow:
 			_finish(false)
 			return
@@ -786,13 +787,15 @@ func _end() -> void:
 
 
 # ---------- 界面 ----------
-
+## 2026-12-08 换成「晴空漫画」（局内暗底那一套：压在 3D 画面上的字 = 白字墨描边、深色斜切片）：
+##   顶上一枚墨色斜签写劫名（左边一道劫色竖条、右边粉 / 黄绿两道斜块、底下英文小字），下面一排斜切小块是劫数（还剩的粉色、丢掉的空框）；
+##   「挡」= 白色圆钮（墨描边 + 硬投影，进了完美区整个变黄绿），外圈往里收的环粉色 → 进完美区变黄绿；
+##   判定字（完美 / 抵挡 / 失误）从大砸下来带描边残影；连击 = 大号斜体数字 + 粉色「COMBO」签；
+##   成功：「渡劫成功」四个黄字从人身上飞出来排成弧（黄绿残影）；失败：红字逐个砸下 + 墨签写「修为倒退，稳固后再来」。
 func _draw() -> void:
 	var vs := _root.size
-	var bf := UiStyle.brush()
-	var kf := UiStyle.kai()
-	var ink := UiStyle.INK
-	var enso := UiStyle.tex("enso")
+	var tf := VK.title()
+	var bf := VK.body()
 	var k := vs.y / 720.0
 	# 劫云压上来：画面上半压一层暗青（不闪，跟着 storm 慢慢进出）
 	var dk := storm * dim_k
@@ -803,31 +806,38 @@ func _draw() -> void:
 	# 顶上：劫名 · 第几道 · 劫数（还能失误几次）
 	var title: String = "%s　第 %d / %d 道" % [NAMES[realm_to], mini(_done + (0 if _live.is_empty() else 1), _total), _total] if _phase > 0 else NAMES[realm_to]
 	var ta := clampf(_t / 0.8, 0.0, 1.0)
+	var gather := false
 	if _phase == 0:
 		# 聚气时写「凝神聚气 · 冲击 X 期」，劫云压上来了换成劫名
 		if _t < GATHER:
 			title = "凝神聚气 · 冲击%s期" % str(Realm.LIST[clampi(realm_to, 0, 7)]["name"])
 			ta = minf(ta, 1.0 - smoothstep(GATHER - 0.35, GATHER, _t))
+			gather = true
 		else:
 			ta = smoothstep(GATHER, GATHER + 0.35, _t)
 	elif _phase >= 3 or (_phase == 2 and _success):
 		ta = 1.0 - smoothstep(0.0, 0.4, _t2)      # 成功：题头让开，给四个金字和转轮
-	var fs := int(46.0 * k)
-	var ts := bf.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	_root.draw_string_outline(bf, Vector2((vs.x - ts.x) * 0.5, 74.0 * k), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(ink.r, ink.g, ink.b, 0.9 * ta))
-	_root.draw_string(bf, Vector2((vs.x - ts.x) * 0.5, 74.0 * k), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE.lerp(_col(_done), 0.5) * Color(1, 1, 1, ta))
+	if ta > 0.01:
+		_draw_head(vs, k, tf, title, ta, gather)
 	if _phase == 1:
 		var lives := _allow + 1 - _missed
-		for i in _allow + 1:
-			var c := Vector2(vs.x * 0.5 + (float(i) - float(_allow) * 0.5) * 30.0 * k, 104.0 * k)
-			_root.draw_circle(c, 9.0 * k, UiStyle.LINE, true, -1.0, true)      # 劫数：纸色小圆点，还剩的点一点朱砂
-			_root.draw_circle(c, 7.6 * k, UiStyle.PAPER, true, -1.0, true)
+		var n := _allow + 1
+		var pw := 26.0 * k
+		var ph := 14.0 * k
+		var gap := 8.0 * k
+		var x0 := vs.x * 0.5 - (float(n) * pw + float(n - 1) * gap) * 0.5
+		for i in n:
+			# 劫数：一排斜切小块，还剩的粉色实心，丢掉的只剩一圈白边
+			var r := Rect2(Vector2(x0 + float(i) * (pw + gap), 112.0 * k), Vector2(pw, ph))
+			var pts := VK.para(r)
 			if i < lives:
-				_root.draw_circle(c, 5.0 * k, UiStyle.CINNABAR, true, -1.0, true)
+				VK.fill(_root, VK.shift(pts, Vector2(2.0, 3.0) * k), Color(VK.INK, 0.8))
+				VK.fill(_root, pts, VK.PINK)
+			else:
+				VK.fill(_root, pts, Color(VK.INK, 0.45))
+				VK.outline(_root, pts, Color(1, 1, 1, 0.7), 1.5 * k)
 		var hint := "雷落之前点「挡」" if demo_auto < 0.0 else "（自检：自动点击）"
-		var hs := kf.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, int(20.0 * k))
-		_root.draw_string_outline(kf, Vector2((vs.x - hs.x) * 0.5, 138.0 * k), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, int(20.0 * k), 5, Color(ink.r, ink.g, ink.b, 0.9))
-		_root.draw_string(kf, Vector2((vs.x - hs.x) * 0.5, 138.0 * k), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, int(20.0 * k), UiStyle.TEXT)
+		VK.text(_root, bf, hint, vs.x * 0.5, 150.0 * k, int(21.0 * k), VK.WHITE, 1, int(6.0 * k), VK.INK)
 	# 圆钮
 	var rr := BTN_R * k
 	for b: Dictionary in _live:
@@ -835,58 +845,82 @@ func _draw() -> void:
 		var u := clampf(float(b["t"]) / float(b["win"]), 0.0, 1.0)
 		var bc := _col(int(b["idx"]))
 		var perfect := u >= 0.6
-		# 和触屏按钮同一套：圆纸片 + 一笔墨圆（进了完美区墨圆变朱砂），里面一圈境界色的细线
-		_root.draw_circle(c, rr * 0.97, Color(UiStyle.PAPER, 0.94), true, -1.0, true)
-		var ring_c := UiStyle.CINNABAR if perfect else UiStyle.LINE
-		if enso != null:
-			var er := rr * 1.19
-			_root.draw_texture_rect(enso, Rect2(c - Vector2(er, er), Vector2(er, er) * 2.0), false, ring_c)
-		else:
-			_root.draw_arc(c, rr, 0.0, TAU, 48, ring_c, 3.0, true)
-		_root.draw_arc(c, rr - 9.0 * k, 0.0, TAU, 48, Color(bc.darkened(0.3), 0.55), 1.5, true)
-		# 往里收的环：进了完美区变金色
+		# 白圆钮 + 墨描边 + 实色硬投影；进了完美区整个变黄绿（「现在点！」），里面一圈劫色细线
+		var pop := 1.0 + 0.18 * (1.0 - OKit.out_back(clampf(float(b["t"]) / 0.18, 0.0, 1.0), 2.4))
+		var r0 := rr * minf(OKit.out_back(clampf(float(b["t"]) / 0.16, 0.0, 1.0), 2.0), pop)
+		_root.draw_circle(c + Vector2(5.0, 6.0) * k, r0, Color(VK.INK, 0.55), true, -1.0, true)
+		_root.draw_circle(c, r0, VK.LIME if perfect else VK.WHITE, true, -1.0, true)
+		_root.draw_arc(c, r0, 0.0, TAU, 56, VK.INK, 5.0 * k, true)
+		_root.draw_arc(c, r0 - 11.0 * k, 0.0, TAU, 48, Color(bc.darkened(0.25), 0.8), 2.0 * k, true)
+		# 往里收的环：粉 → 进了完美区变黄绿（底下垫一道墨线，压在亮天上也看得清）
 		var orad := lerpf(rr * 2.7, rr, u)
-		var oc := Color(1.0, 0.86, 0.45) if perfect else UiStyle.CINNABAR.lightened(0.25)
+		var oc := VK.LIME if perfect else VK.PINK
+		_root.draw_arc(c, orad, 0.0, TAU, 64, Color(VK.INK, 0.7), 9.0 * k, true)
 		_root.draw_arc(c, orad, 0.0, TAU, 64, oc, 5.0 * k, true)
 		var txt := "挡" if int(b["taps"]) == 1 else "×%d" % int(b["left"])
-		var f2 := int(rr * (0.95 if txt.length() == 1 else 0.7))
-		var s2 := bf.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, f2)
-		_root.draw_string(bf, c + Vector2(-s2.x * 0.5, s2.y * 0.3), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, f2, UiStyle.TEXT_INK)
+		var f2 := int(rr * (0.95 if txt.length() == 1 else 0.72))
+		VK.text(_root, tf, txt, c.x, c.y, f2, VK.INK, 1)
 	# 连击 / 判定
 	if _phase == 1 and _combo >= 2:
-		var ct := "%d 连" % _combo
-		var f3 := int(54.0 * k)
-		_root.draw_string_outline(bf, Vector2(vs.x * 0.78, vs.y * 0.3), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, f3, 8, Color(ink.r, ink.g, ink.b, 0.9))
-		_root.draw_string(bf, Vector2(vs.x * 0.78, vs.y * 0.3), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, f3, Color(1.0, 0.86, 0.45))
+		var cp := Vector2(vs.x * 0.8, vs.y * 0.27)
+		var cw := VK.text(_root, tf, str(_combo), cp.x, cp.y, int(72.0 * k), VK.WHITE, 2, int(10.0 * k), VK.INK)
+		VK.text(_root, tf, "连", cp.x + 8.0 * k, cp.y + 10.0 * k, int(36.0 * k), VK.LIME, 0, int(7.0 * k), VK.INK)
+		var tg := VK.tag(_root, Vector2(cp.x - cw, cp.y + 40.0 * k), "COMBO", VK.PINK, VK.WHITE, int(16.0 * k))
+		VK.slashes(_root, Vector2(cp.x - cw + tg.x + 6.0 * k, cp.y + 40.0 * k), 26.0 * k, 3, [VK.LIME, VK.LIME, VK.LIME])
 	if _msg_t > 0.0 and _phase == 1:
-		var a := clampf(_msg_t / 0.3, 0.0, 1.0)
-		var f4 := int(60.0 * k * (1.0 + 0.25 * clampf(_msg_t - 0.5, 0.0, 0.2) / 0.2))
-		var s4 := bf.get_string_size(_msg, HORIZONTAL_ALIGNMENT_LEFT, -1, f4)
-		var p4 := Vector2((vs.x - s4.x) * 0.5, vs.y * 0.82)
-		_root.draw_string_outline(bf, p4, _msg, HORIZONTAL_ALIGNMENT_LEFT, -1, f4, 8, Color(ink.r, ink.g, ink.b, 0.9 * a))
-		_root.draw_string(bf, p4, _msg, HORIZONTAL_ALIGNMENT_LEFT, -1, f4, Color(_msg_col.r, _msg_col.g, _msg_col.b, a))
+		# 判定字：从大砸下来带描边残影，最后 0.2 秒缩没（不做半透明淡出）
+		var lt := 0.7 - _msg_t
+		var sc := 1.0 - OKit.out_cubic(clampf((lt - 0.5) / 0.2, 0.0, 1.0))
+		if sc > 0.01:
+			var mc := Vector2(vs.x * 0.5, vs.y * 0.8)
+			var xf := Transform2D(0.0, Vector2(sc, sc), 0.0, mc) * Transform2D(0.0, -mc)
+			OKit.stamp_draw(_root, tf, _msg, mc, int(64.0 * k), _msg_col, VK.INK, int(10.0 * k), lt, VK.PINK if _msg_col == VK.LIME else VK.LIME, 1.9, 0.22, xf)
+			_root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 结果
 	if _phase >= 2 and _success:
-		_draw_success(vs, k, bf)
+		_draw_success(vs, k, tf)
 	elif _phase == 2:
-		var res := "渡劫失败"
-		var ra := clampf(_t2 / 0.3, 0.0, 1.0) * (1.0 - smoothstep(OUTRO - 0.5, OUTRO, _t2))
-		var f5 := int(110.0 * k)
-		var s5 := bf.get_string_size(res, HORIZONTAL_ALIGNMENT_LEFT, -1, f5)
-		var p5 := Vector2((vs.x - s5.x) * 0.5, vs.y * 0.3)
-		_root.draw_string_outline(bf, p5, res, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, 12, Color(ink.r, ink.g, ink.b, 0.9 * ra))
-		var rc := UiStyle.CINNABAR.lightened(0.2)
-		_root.draw_string(bf, p5, res, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, Color(rc.r, rc.g, rc.b, ra))
-		var sub := "修为倒退，稳固后再来"
-		var f6 := int(26.0 * k)
-		var s6 := kf.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, f6)
-		_root.draw_string_outline(kf, Vector2((vs.x - s6.x) * 0.5, vs.y * 0.3 + 54.0 * k), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, f6, 6, Color(ink.r, ink.g, ink.b, 0.9 * ra))
-		_root.draw_string(kf, Vector2((vs.x - s6.x) * 0.5, vs.y * 0.3 + 54.0 * k), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, f6, Color(UiStyle.TEXT.r, UiStyle.TEXT.g, UiStyle.TEXT.b, ra))
+		var hide := 1.0 - OKit.out_cubic(clampf((_t2 - (OUTRO - 0.4)) / 0.4, 0.0, 1.0))
+		if hide <= 0.01:
+			return
+		var cc := Vector2(vs.x * 0.5, vs.y * 0.3)
+		var xf2 := Transform2D(0.0, Vector2(1.0, hide), 0.0, cc) * Transform2D(0.0, -cc)
+		_root.draw_set_transform_matrix(xf2)
+		OKit.kinetic_draw(_root, tf, "渡劫失败", cc, int(110.0 * k), VK.RED, VK.INK, int(13.0 * k), _t2, 0.08, VK.WHITE, 2.2, xf2)
+		var sa := clampf((_t2 - 0.45) / 0.2, 0.0, 1.0)
+		if sa > 0.0:
+			var sub := "修为倒退，稳固后再来"
+			var f6 := int(24.0 * k)
+			var sw := VK.text_w(bf, sub, f6) + 60.0 * k
+			var sr := Rect2(Vector2(cc.x - sw * 0.5, cc.y + 70.0 * k + 16.0 * k * (1.0 - OKit.out_cubic(sa))), Vector2(sw, 44.0 * k))
+			OKit.plate(_root, sr, Color(VK.INK, sa), Color(VK.RED, sa), Vector2(5.0, 6.0) * k)
+			VK.text(_root, bf, sub, sr.get_center().x, sr.get_center().y, f6, Color(VK.WHITE, sa), 1)
+		_root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## 渡劫成功：「渡劫成功」四个金字从人身上飞出来，一个接一个落到头顶排成一道弧（参考视频里的做法）；转轮出场时让开。
+## 顶上的劫名签：墨底斜签（左边劫色竖条），后面粉 / 黄绿两道斜块，底下一行英文小字；从上面滑下来
+func _draw_head(vs: Vector2, k: float, tf: Font, title: String, ta: float, gather: bool) -> void:
+	var fs := int(38.0 * k)
+	var h := 60.0 * k
+	var w := VK.text_w(tf, title, fs) + 70.0 * k
+	var y := 30.0 * k - 26.0 * k * (1.0 - OKit.out_cubic(ta))
+	var r := Rect2(Vector2(vs.x * 0.5 - w * 0.5, y), Vector2(w, h))
+	var pts := VK.para(r)
+	var col := Color.WHITE.lerp(_col(_done), 0.6)
+	VK.fill(_root, VK.shift(pts, Vector2(5.0, 6.0) * k), Color(VK.BLUE if gather else VK.PINK, 0.9 * ta))
+	VK.fill(_root, pts, Color(VK.INK, 0.92 * ta))
+	VK.fill(_root, VK.para(Rect2(r.position, Vector2(12.0 * k + h * VK.SKEW, h))), Color(VK.LIME if gather else col, ta))
+	var sx := r.end.x + 8.0 * k
+	VK.fill(_root, VK.para(Rect2(Vector2(sx, y), Vector2(h * 0.2 + h * VK.SKEW, h))), Color(VK.PINK, ta))
+	VK.fill(_root, VK.para(Rect2(Vector2(sx + h * 0.28, y), Vector2(h * 0.12 + h * VK.SKEW, h))), Color(VK.LIME, ta))
+	VK.text(_root, tf, title, r.get_center().x + 8.0 * k, r.get_center().y, fs, Color(VK.WHITE, ta), 1)
+	var en := ("GATHER // REALM %02d" % realm_to) if gather else ("TRIBULATION // %02d" % realm_to)
+	VK.text(_root, tf, en, r.position.x + 8.0 * k, r.end.y + 14.0 * k, int(15.0 * k), Color(1, 1, 1, 0.75 * ta), 0, int(4.0 * k), Color(VK.INK, 0.6 * ta))
+
+
+## 渡劫成功：「渡劫成功」四个黄字从人身上飞出来，一个接一个落到头顶排成一道弧（参考视频里的做法），落位时一圈黄绿描边残影往外扩；转轮出场时让开。
 ## 字号是固定的，飞出来的由小到大靠画布缩放（换字号会现画字形）
-func _draw_success(vs: Vector2, k: float, bf: Font) -> void:
+func _draw_success(vs: Vector2, k: float, tf: Font) -> void:
 	var fade := 1.0 - smoothstep(REEL_AT - 0.1, REEL_AT + 0.25, _t2)
 	if fade <= 0.01:
 		return
@@ -896,21 +930,24 @@ func _draw_success(vs: Vector2, k: float, bf: Font) -> void:
 		from = c3.unproject_position(_pc())
 	var word := "渡劫成功"
 	var f5 := int(118.0 * k)
-	var gold := Color(1.0, 0.88, 0.5)
-	var base := (bf.get_ascent(f5) - bf.get_descent(f5)) * 0.5
+	var base := (tf.get_ascent(f5) - tf.get_descent(f5)) * 0.5
 	for i in 4:
 		var u := clampf((_t2 - 0.08 * float(i)) / 0.42, 0.0, 1.0)
 		if u <= 0.0:
 			continue
 		var e := 1.0 + 2.4 * pow(u - 1.0, 3.0) + 1.4 * pow(u - 1.0, 2.0)      # 冲过头一点再收回来
 		var off := float(i) - 1.5
-		var slot := Vector2(vs.x * 0.5 + off * 156.0 * k, vs.y * 0.27 + absf(off) * absf(off) * 14.0 * k)
+		var slot := Vector2(vs.x * 0.5 + off * 150.0 * k, vs.y * 0.27 + absf(off) * absf(off) * 14.0 * k)
 		var ch := word.substr(i, 1)
-		var w := bf.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5).x
+		var w := tf.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5).x
 		var a := minf(u * 3.0, 1.0) * fade
-		_root.draw_set_transform(from.lerp(slot, e), (1.0 - e) * 0.5 * off, Vector2.ONE * lerpf(0.25, 1.0, e))
 		var p := Vector2(-w * 0.5, base)
-		_root.draw_string_outline(bf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, int(26.0 * k), Color(gold.r, gold.g * 0.8, gold.b * 0.5, 0.22 * a))
-		_root.draw_string_outline(bf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, int(12.0 * k), Color(0.1, 0.06, 0.04, 0.92 * a))
-		_root.draw_string(bf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, Color(gold.lerp(Color.WHITE, (1.0 - u) * 0.8), a))
+		# 落位的残影（u 到 1 之后 0.4 秒）
+		var g := (_t2 - 0.08 * float(i) - 0.42) / 0.4
+		if g > 0.0 and g < 1.0:
+			_root.draw_set_transform(slot, 0.0, Vector2.ONE * (1.0 + 0.45 * OKit.out_cubic(g)))
+			_root.draw_string_outline(tf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, int(6.0 * k), Color(VK.LIME, 0.9 * (1.0 - g) * fade))
+		_root.draw_set_transform(from.lerp(slot, e), (1.0 - e) * 0.5 * off, Vector2.ONE * lerpf(0.25, 1.0, e))
+		_root.draw_string_outline(tf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, int(14.0 * k), Color(VK.INK, a))
+		_root.draw_string(tf, p, ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f5, Color(VK.YELLOW.lerp(Color.WHITE, (1.0 - u) * 0.8), a))
 	_root.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

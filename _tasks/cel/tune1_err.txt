@@ -1,0 +1,14 @@
+ERROR: This function should never be used outside the editor, it can severely damage performance.
+   at: global_shader_parameter_get_list (servers/rendering/renderer_rd/storage_rd/material_storage.cpp:1848)
+   GDScript backtrace (most recent call first):
+       [0] register_globals (res://scripts/cel/cel_tune.gd:138)
+       [1] _ready (res://scripts/cel/cel_mode.gd:96)
+       [2] _ready (res://scripts/main.gd:182)
+ERROR: This function should never be used outside the editor, it can severely damage performance.
+   at: global_shader_parameter_get (servers/rendering/renderer_rd/storage_rd/material_storage.cpp:1913)
+   GDScript backtrace (most recent call first):
+       [0] run_tuner_test (res://scripts/cel/cel_shot.gd:166)
+SCRIPT ERROR: Invalid call. Nonexistent 'float' constructor.
+   at: run_tuner_test (res://scripts/cel/cel_shot.gd:166)
+   GDScript backtrace (most recent call first):
+       [0] run_tuner_test (res://scripts/cel/cel_shot.gd:166)

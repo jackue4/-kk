@@ -20,6 +20,12 @@ var fails: Array = []
 
 
 func _ready() -> void:
+	if arg == "r":
+		# 2026-12-08 排查「R 放不出来」的探针（_tasks/weapon/r_probe.gd）
+		var pr: Node = (load("res://_tasks/weapon/r_probe.gd") as GDScript).new()
+		add_child(pr)
+		pr.call_deferred("run_probe", m)
+		return
 	_run.call_deferred()
 
 

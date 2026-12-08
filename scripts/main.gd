@@ -82,7 +82,11 @@ var _level_id := ""            # 当前（或正在进入的）关卡 id：mulan
 const EX_LEVEL_IDS := ["desert", "lab"]      # 新两关（建 ex_level 的那几张图）
 const HARD_MIN_REALM := 3                    # 新两关的境界门槛：元婴（Realm.LIST[3]）——2026-11-26 起按图分：见 LEVEL_MIN_REALM
 const LEVEL_MIN_REALM := {"desert": 2, "lab": 3}   # 2026-11-26 星球飞行：沙海古墟结丹、天工秘所元婴（和 hub_planets.gd 的 PLANETS 一致）
-const LEVEL_TITLES := {"mulan": "木兰草原", "meadow": "木兰草原", "desert": "沙海古墟", "lab": "天工秘所", "brawl": "万仙斗法场"}
+const LEVEL_TITLES := {"mulan": "木兰草原", "meadow": "木兰草原", "desert": "沙海古墟", "lab": "天工秘所", "brawl": "万仙斗法场",
+		"tutor_basic": "教学场", "tutor_fajue": "教学场 · 法诀", "tutor_inherit": "教学场 · 上古传承"}
+## 2026-12-08 新手教学（scripts/tutor/）：新号开机直接进教学场、法诀 / 传承开放时主城里问要不要学；tutor_hub.gd 在主城这一侧调度
+const TUTOR_LEVEL := "res://scripts/tutor/tutor_level.gd"
+var tutor_hub: Node = null
 var level_ui: LevelSelect
 var font: Font
 var _hall_root: Node3D
@@ -139,7 +143,8 @@ func _ready() -> void:
 	add_child(audio)
 	# 2026-11-24 用户：「所有的文字太素了，能不能来点风格化的字体，比如毛笔字这种效果」—— 界面正文统一走 ui_style.gd 的 kai()：
 	# 桌面版是本机的毛笔字体（华文新魏，找不到退回楷体，见那边的 BODY_FACES），网页 / 手机是随包带的开源字体
-	font = UiStyle.kai()
+	# 2026-12-08 起界面整身换成「晴空漫画」风（scripts/vivid/）：正文 = 粗黑体，标题 / 数字 = 得意黑（VK.title()）
+	font = (load("res://scripts/vivid/vk.gd") as GDScript).call("body")
 	Vfx.font = font
 
 	_hall_root = Node3D.new()
@@ -169,6 +174,12 @@ func _ready() -> void:
 		bb.name = "BackBlur"
 		bb.set("main", self)
 		cam.cam.add_child(bb)
+	# 2026-12-08 三渲二渲染测试（只电脑 Forward+）：`--cel` / `--cel=0~3` 起手档位，F8 轮换档位、F7 场景描线对照，见 scripts/cel/cel_mode.gd
+	if not _mobile and RenderingServer.get_current_rendering_method() == "forward_plus":
+		var cel: Node = (load("res://scripts/cel/cel_mode.gd") as GDScript).new()
+		cel.name = "CelMode"
+		cel.set("main", self)
+		add_child(cel)
 
 	player = Player.new()
 	player.cam = cam
@@ -260,6 +271,13 @@ func _ready() -> void:
 		hub.set("main", self)
 		add_child(hub)
 		hub.connect("gate_entered", _on_hub_gate)
+		if ResourceLoader.exists("res://scripts/tutor/tutor_hub.gd"):
+			tutor_hub = (load("res://scripts/tutor/tutor_hub.gd") as GDScript).new()
+			tutor_hub.name = "TutorHub"
+			tutor_hub.set("main", self)
+			add_child(tutor_hub)
+			if str(tutor_hub.get("boot_ch")) != "":
+				level_ui._fade.color.a = 1.0      # 开机直接进教学场：别先露一眼主城
 	if not (_duel_demo or _autotest or _fx_demo or _hitfx_demo or _air_demo or _combat_demo or _realm_demo or _trailer or _boss_test):
 		hall_portal = LevelPortal.new()
 		hall_portal.name = "HallPortal"
@@ -493,6 +511,8 @@ func _boot_warm() -> void:
 	await Warm.run(self, player, cam, "hall", func(t: String) -> void: level_ui.set_loading("灵气汇聚中 · " + t), null, [swords])
 	level_ui.set_loading("")
 	player.process_mode = Node.PROCESS_MODE_INHERIT
+	if tutor_hub != null and str(tutor_hub.get("boot_ch")) != "":
+		return      # 接着进教学场（黑幕留着，进场那边自己揭开）
 	await level_ui.fade(0.0, 0.5)
 
 
@@ -839,10 +859,30 @@ func _open_level_select(id := "") -> void:
 	if _switching or level != null:
 		return
 	Input.action_release("move_forward")
-	if id != "" and id != "mulan" and level_ui.has_method("open_level"):
-		level_ui.open_level(id)
-	else:
-		level_ui.open()
+	# 2026-12-08 用户：「进入地图选择关卡的页面不需要的，这块可以去掉」——星球 / 门已经定了去哪张图，
+	# 不再弹择境卡片页和入境页（组队人数 / 携带 / 开始匹配），直接走「开始匹配」那条路进图：
+	# 人数用上次选的（默认独行），局域网里同图有房间就进去、没有就自己开，人不够 AI 道友补位（_matchmake）。
+	# 没给图的（老大厅的宇宙之门、lan_selftest）照旧开老选关界面
+	if id != "":
+		_enter_direct(id)
+		return
+	level_ui.open()
+
+
+## 直接进 id 那张图（不经过选关 / 入境页）：一局没结束、境界不够就在主城飘一行字挡下
+func _enter_direct(id: String) -> void:
+	var prof: GDScript = preload("res://scripts/raid_profile.gd")
+	var err := ""
+	if bool(prof.call("in_raid")):
+		err = String(prof.get("RAID_LOCK")) if prof.get("RAID_LOCK") != null else "禁地之中，洞府里的东西动不了"
+	if err == "":
+		err = hard_level_lock(id)
+	if err != "":
+		if hub != null and hub.has_method("say"):
+			hub.call("say", err, 2.6)
+		return
+	level_ui.mode = "match"
+	_enter_level(id)
 
 
 ## 主城 / 各张图都一样（2026-11-25 主干解耦，CONTRACT 第 2 节）：先按存档境界 set_realm，再叠存档里选的英雄
@@ -944,6 +984,7 @@ func _enter_level(_id: String) -> void:
 	_level_id = _id
 	var is_ex: bool = EX_LEVEL_IDS.has(_id)
 	var is_brawl := _id == "brawl"       # 2026-12-03 万仙斗法场（scripts/brawl/）：单人、不匹配、不建搜打撤管理器
+	var is_tutor := _id.begins_with("tutor_")      # 2026-12-08 新手教学场（scripts/tutor/）：单人、不建搜打撤管理器
 	var title: String = String(LEVEL_TITLES.get(_id, "禁地"))
 	# 联机按地图分房（发现包 / 握手带地图 id，net.gd）：还连着别的图的房间就先走（自己是房主就先通知房里的人）
 	if net.active and String(net.get("map_id")) != _id:
@@ -959,7 +1000,7 @@ func _enter_level(_id: String) -> void:
 	# 2026-11-24 F_ui（combat-4）：战斗档（英雄 / 旧版拳脚）要在建房 / 入房之前切好 —— net.host / net.join 当场把 _my_hero()（player.hero_id）
 	# 和境界写进房间名单发给别人；以前切在后面，门 0 木兰草原的房间里别人看见的还是主城里选的英雄（苍鸿的皮肤 + 手里的剑）。
 	# 黑场已经盖上了，这时候换不会被看见；入房失败退回主城时再切回主城档（见下面 join 失败那一支）
-	var combat_set := hub != null or is_ex or is_brawl
+	var combat_set := hub != null or is_ex or is_brawl or is_tutor
 	if combat_set:
 		if not _sky_entry:
 			player.force_ground()      # 飞进星球云层的：人还在云里飞着等匹配，别把他摔下去
@@ -1013,7 +1054,11 @@ func _enter_level(_id: String) -> void:
 		hub.call("set_active", false)
 		hud.lobby = false
 	# 战斗档（存档境界 + 英雄）要赶在关卡 _ready（raid_manager 读境界）之前（2026-11-24 F_ui：挪到建房之前了，见上）
-	if is_brawl:
+	if is_tutor:
+		level = (load(TUTOR_LEVEL) as GDScript).new()
+		level.name = "Tutor"
+		level.set("chapter", _id.trim_prefix("tutor_"))
+	elif is_brawl:
 		level = (load("res://scripts/brawl/brawl_level.gd") as GDScript).new()
 		level.name = "Brawl"
 	elif is_ex:
@@ -1043,12 +1088,12 @@ func _enter_level(_id: String) -> void:
 	var waited: float = await level.prewarm()
 	var rd: Variant = level.get("raid")
 	if _warm:
-		await Warm.run(self, player, cam, ("ex" if is_ex or is_brawl else ("raid" if rd != null else "meadow")),
+		await Warm.run(self, player, cam, ("ex" if is_ex or is_brawl or is_tutor else ("raid" if rd != null else "meadow")),
 				func(t: String) -> void: level_ui.set_loading(title + " · " + t), rd, [swords])
 	# 正式关卡：收起键位说明和调试按钮
-	hud.set_compact(rd != null or is_brawl)
+	hud.set_compact(rd != null or is_brawl or is_tutor)
 	if touch != null:
-		touch.compact = rd != null or is_brawl
+		touch.compact = rd != null or is_brawl or is_tutor
 	print("[%s] 载入 %.2fs（黑场起 %dms），%s" % [_id if is_brawl else ("ex" if is_ex else "meadow"), waited, Time.get_ticks_msec() - t0, String(level.stats_text()).replace("\n", " | ")])
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	level_ui.set_loading("")
@@ -1078,6 +1123,16 @@ func enter_from_sky(lid: String) -> bool:
 		return true
 	level_ui.mode = "match"
 	_enter_level(lid)
+	return true
+
+
+## 2026-12-08 新手教学：进教学场的某一章（basic / fajue / inherit）。开机新号、主城问询卡、境界页「新手教学」都走这里。返回 false = 这会儿进不去
+func enter_tutorial(ch := "basic") -> bool:
+	if _switching or level != null or level_ui.is_open():
+		return false
+	_gate_from = -1
+	level_ui.mode = "solo"
+	_enter_level("tutor_" + ch)
 	return true
 
 
@@ -3057,6 +3112,11 @@ func _run_spark_demo() -> void:
 	if OS.get_cmdline_user_args().has("--spark-clip"):
 		# 近战穿模（打怪 / 打首领时主角的身体陷进怪模型多深），流程和指标在 melee_clip_selftest.gd
 		await (load("res://scripts/melee_clip_selftest.gd") as GDScript).call("run", self)
+		get_tree().quit()
+		return
+	if OS.get_cmdline_user_args().has("--flair-tier"):
+		# 2026-12-07 镇岳花样档按境界走（炼虚缩地 / 绕背瞬步 / 分身 / 乱舞），流程和指标在 flair_tier_selftest.gd
+		await (load("res://scripts/flair_tier_selftest.gd") as GDScript).call("run", self)
 		get_tree().quit()
 		return
 	if OS.get_cmdline_user_args().has("--spark-feat"):
@@ -6705,6 +6765,10 @@ func _run_raid_demo() -> void:
 		await _run_raid_light(rd)
 		get_tree().quit()
 		return
+	if OS.get_cmdline_user_args().has("--cel-shot"):
+		await (load("res://scripts/cel/cel_shot.gd") as GDScript).run(self)
+		get_tree().quit()
+		return
 	if OS.get_cmdline_user_args().has("--raid-q"):
 		await _run_raid_q(rd)
 		get_tree().quit()
@@ -6993,6 +7057,8 @@ func _run_raid_demo() -> void:
 			if not loot_shot:
 				loot_shot = true
 				await _shot(RAID + "22_loot_panel")      # 2026-11-20 起掉落不自动拾取：走近出拾取面板
+			if not is_instance_valid(pk):
+				continue      # 等的这 0.5 秒里被别的拾取流程收走了（自检偶发卡在这里，2026-12-08）
 			rd.pick_up(pk, -1)
 			await _wait(0.2)
 	print("[raid] 拾取后：背包 %d 件 价值 %d" % [rd.bag.size(), rd.bag_value()])

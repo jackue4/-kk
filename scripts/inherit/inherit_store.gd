@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## 存档结构（JSON 读回来数字都是 float，data() 第一次读到时转回 int）：
 ##   "inherit": {
-##     "v": 4,
+##     "v": 5,
 ##     "owned": {"<id>": {"n": 得到过几份, "cnt": 手里的份数（2026-11-27 消耗品：化龙一次吃一份）, "perm": 永久（吃了不扣份数；付费购买以后做，现在只有存档字段）,
 ##                        "lv": 熟练等级 1..30, "xp": 这一级的经验, "aw": 已觉醒技能数 0..4（E Z Q R 顺序）, "new": 新得未看}},
 ##       （v1 的 "spare" 余份第一次读到时迁成 cnt = max(1, spare + 1)、删掉 spare 键，只迁一次）
@@ -15,6 +15,8 @@ extends RefCounted
 ##     "shard_tiers": [凡, 灵, 玄, 天, 神] 五阶碎片各自的个数（2026-11-30 §十八：碎片回到分阶）。老存档只折一次（按键在不在判断，幂等）：
 ##        v3 的统一碎片 "shard": n → 按价值全折成凡阶（× Defs.SHARD_UNI_TO_FAN，向下取整），删掉 shard 键（不凭空变出高阶碎片）；
 ##        v2 的分阶 "shards": [..] → 留着、按本阶价值折（× Defs.SHARD_V2_RATE[t]，向下取整）加进来，删掉 shards 键,
+##     "shard_k": 碎片余额已经是哪个量级（2026-12-08 §二十五，v5：掉落 / 合成价都 ×Defs.SHARD_K）。没有这个键 = 老量级 1 → 读到时 shard_tiers 各阶 ×SHARD_K 一次、
+##        写上 shard_k = SHARD_K；按这个键判断、不看版本号（老版本的代码读写过也会原样留着它），重复读 / 存盘再读都不会再乘,
 ##     "pity": {"since_hi": 距上次天阶以上几抽, "since_top": 距上次神阶几抽},
 ##     "draws": 有生以来启灵几抽,
 ##     "granted": 见面礼发过了（化龙 Lv1 觉醒 0/4 + 装配 + STARTER 材料；新档和没有这个键的老存档各发一次）,
@@ -41,7 +43,7 @@ extends RefCounted
 const Defs := preload("res://scripts/inherit/inherit_defs.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 
-const V := 4
+const V := 5      # 2026-12-08 §二十五：碎片量级 ×Defs.SHARD_K（老档余额一次放大，按 shard_k 键判断）
 const LOCK_DRAW := "历练中不能启灵"
 const LOCK_EQUIP := "历练中不能更换本命传承"
 const LOCK_SYNTH := "历练中不能炼化"
@@ -131,6 +133,12 @@ static func _normalize(h: Dictionary) -> void:
 	var old_t: Variant = h.get("shard_tiers")
 	for t in nt:
 		tiers.append(maxi(_i((old_t as Array)[t]), 0) if old_t is Array and t < (old_t as Array).size() else 0)
+	# §二十五（v5）：碎片量级 ×SHARD_K。已有的分阶余额只放大一次——看 shard_k 键（没有 = 老量级 1），放大完写上；下面老键折算的率本来就是新量级
+	var k_old := clampi(_i(h.get("shard_k", 1), 1), 1, Defs.SHARD_K)
+	if k_old < Defs.SHARD_K:
+		for t in nt:
+			tiers[t] = mini(int(tiers[t]), MAX_SHARD) * Defs.SHARD_K / k_old
+	h["shard_k"] = Defs.SHARD_K
 	if h.has("shard"):      # v3 的统一碎片 → 全折成凡阶（按价值：统一价凡阶 30 → 凡阶 20），不凭空变出高阶
 		var u := maxi(_i(h.get("shard", 0)), 0)
 		tiers[0] = int(tiers[0]) + int(floor(float(u) * Defs.SHARD_UNI_TO_FAN + 0.0001))
@@ -1094,7 +1102,7 @@ static func grant(id: String, lv_to := 1, aw_to := 0, equip_it := true, cnt_to :
 
 ## 自检开关的份数（--inherit-max 给的）：化龙满级满觉醒 + 99 份
 const MAX_TEST_CNT := 99
-const SHARD_TEST_K := 1         # --inherit-mats=n：每阶碎片 = n × SHARD_TEST_K（§十八 分阶后合成价 20~50，n 个就够；统一碎片时是 ×100）
+const SHARD_TEST_K := Defs.SHARD_K      # --inherit-mats=n：每阶碎片 = n × SHARD_TEST_K（§二十五 合成价 200~800 = §十八 的 ×10，所以 n 照旧按「几十个就够」写）
 
 
 ## --inherit-max（化龙满级满觉醒、99 份、本命）/ --inherit-grant=<id>[:lv[:aw[:cnt]]]（可以写几个；cnt 不写 = 新得 1 份、已有的不动）/

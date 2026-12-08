@@ -344,7 +344,7 @@ var _pend_far := false
 var _dash_cine := false        # 这一次冲刺开了飞扑运镜
 const SMASH_FLY_SPD := 150.0  # 蓄力重击飞过去的最高速度（米 / 秒）：近了 78，远了往上加，路上不超过 SMASH_FLY_T 秒
 const SMASH_FLY_T := 0.32
-const FLY_CINE_MIN := 8.0      # 2026-12-07 空战飞扑运镜（_fly_cine）：飞这么远以上才给
+# 2026-12-08 起飞扑运镜给不给统一看 CameraRig.fly_worth（目标够远 / 要往上爬得够高才给），原来的 FLY_CINE_MIN 8 米删了
 var _sm_fly_max := 0.3        # 这一记冲刺段最多冲多久
 var _sm_fly_far := false      # 这一记是远距离飞过去的（沿途残影更密、到位一圈气浪）
 ## 对波 / 拳劲对拼进行中（2026-11-21）：中途被别的操作打断（剑诀、开大、瞬身、转遁光、落地…）时 tick 里收干净、镜头交还
@@ -899,10 +899,13 @@ func _surf(t: Node3D, from: Vector3) -> float:
 ##   炼虚 追身突进变成缩地（直接闪到身前）；第三、四下前都瞬步换位；重手时分出一道分身从另一侧补一击
 ##   合体 每一下都瞬步换位；两道分身；重手撕开一道空间裂隙；收尾前先来四下乱舞（绕着对手连闪连斩）
 ##   大乘 三道分身；乱舞七下；收尾把人打飞后天上落一圈剑雨追击
+## 2026-12-07 修：英雄表的 flair 只当保底（镇岳 1 = 炼气起就有残影 + 重手空间波动），境界更高就按境界走。
+## 以前英雄档直接返回表里的 1，一个主角之后不管什么境界都卡在 1：缩地 / 绕背瞬步 / 分身 / 乱舞全都走不到（用户点名修）
 func flair() -> int:
+	var r := clampi(player.realm_idx - 2, 0, 5)
 	if _hero_flair >= 0:
-		return _hero_flair      # 2026-11-24 英雄档：花样档由英雄表定（御剑 / 苍鸿都是 1：残影 + 重手一圈空间波动，没有分身乱舞）
-	return clampi(player.realm_idx - 2, 0, 5)
+		return maxi(_hero_flair, r)
+	return r
 
 
 ## 这个境界的战斗表现档位（Realm.COMBAT）：命中特效多大、击飞多远、顿帧 / 震动多重、对波出多少剑
@@ -1461,7 +1464,8 @@ func _start_counter() -> void:
 
 
 func _start_rush() -> void:
-	if _rush_r > 0.0 and _alive(target) and Proj.aim_of(target).distance_to(player.center()) - _gap(target) > _rush_r:
+	# 炼虚起是缩地（直接闪到身前），不受英雄档「再远就原地出手」的 rush_r 限制：RUSH_R（_pick_target 的索敌半径）内都闪
+	if _rush_r > 0.0 and flair() < 3 and _alive(target) and Proj.aim_of(target).distance_to(player.center()) - _gap(target) > _rush_r:
 		# 2026-11-25 英雄档：太远了不自动冲过去（要靠「闪」/ 技能近身）—— 朝着它原地出手
 		_start_move(_link_id())
 		_rooted = true
@@ -1501,7 +1505,7 @@ func _start_rush() -> void:
 	Sfx.play("dodge", -5.0, 1.15)
 	player.cam.fov_punch(7.0)
 	player.cam.kick_rush(0.9)
-	if d.length() > FLY_CINE_MIN:
+	if CameraRig.fly_worth(player.center(), player.center() + d):
 		_fly_cine(d, d.length() / RUSH_SPD, 0.7)
 
 
@@ -1549,7 +1553,7 @@ func _note_swap() -> void:
 
 
 ## 2026-12-07 空战飞扑（参照 MIGHTREYA；用户：「镜头滞后，稍微倾斜侧面一点角度，然后飞过去（带点拖尾特效）」）：
-## 镜头慢半拍 + 往飞的那一侧压 + 身后一条硬边光带和白速度线。FLY_CINE_MIN 米以内的贴身突进不给（近身打斗镜头照旧稳）
+## 镜头慢半拍 + 往飞的那一侧压 + 身后一条硬边光带和白速度线。只给远处 / 往高处爬的那一趟（CameraRig.fly_worth），平常距离的交手不给（近身打斗镜头照旧稳）
 func _fly_cine(dir: Vector3, sec: float, power := 1.0) -> void:
 	player.cam.fly_follow(dir, sec, power)
 	FlyTrail.attach(player, sec, Color.WHITE.lerp(_col(), 0.75))
@@ -1763,7 +1767,7 @@ func _start_smash(kind: String, k: float, dash: bool) -> void:
 		Sfx.play("swing_heavy", -4.0, 0.8)
 		player.cam.fov_punch(8.0 + 6.0 * k)
 		player.cam.kick_rush(1.0)
-		if gap_d > FLY_CINE_MIN:
+		if CameraRig.fly_worth(player.center(), Proj.aim_of(target)):
 			_fly_cine(d, _sm_fly_max, 1.0)
 		if _sm_fly_far:
 			# 远距离：破空一声、原地一圈气浪，人化作一道残影直扑过去
@@ -1916,7 +1920,7 @@ func _start_dash(t: Node3D, homing: bool) -> void:
 	cam.kick_rush(1.0)
 	cam.add_trauma(0.14)
 	_warp(c, 0.7)
-	_dash_cine = (Proj.aim_of(t) - c).length() > FLY_CINE_MIN
+	_dash_cine = not homing and CameraRig.fly_worth(c, Proj.aim_of(t))      # 追身（连段里追被打飞的人）是平常交手，不给
 	if _dash_cine:
 		_fly_cine(d, 0.2, 0.85)
 
@@ -4113,8 +4117,8 @@ func _on_launch(t: Node3D, kind: String, c: Vector3, kd: Vector3, stop: float) -
 	_warp(c, 1.8)       # 把人打飞的那一下：空间碎裂的同时狠狠一扭
 	Vfx.quake(c, 2.4 if player.hero_id != "" else 3.2)   # 贴着地面打飞的：劲力把脚下的地也掀掉一块（英雄档的新图里是真坑，收小一点：不然打几套地面全是坑）
 	player.melee.combat_event.emit("air_launch", {"kind": kind, "pos": c, "chase": _chase})
-	if flair() >= 5 and state == A.ATTACK:
-		_sword_rain(t)
+	if flair() >= 5 and state == A.ATTACK and not _no_swords:
+		_sword_rain(t)      # 剑雨是飞剑：镇岳这类剔掉飞剑的英雄不放（大乘照样有三道分身 + 七下乱舞）
 	if kind == "down" and c.y > 7.0:
 		# 陨落：不再切到落点旁的固定机位（那样主角不在画面里，接着打别的也看不见），只放慢一拍，镜头照常跟着主角看他砸下去
 		Combat.slowmo(0.3, 0.07, 0.25)

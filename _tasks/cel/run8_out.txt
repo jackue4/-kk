@@ -1,0 +1,52 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[cel] 档位 3
+[meadow] 载入 0.91s（黑场起 5142ms），方块世界：地块 10  累计生成 10  最长帧 141.9 ms
+[shot] raid_00_spawn
+[raid] 出生点：区域 木兰草原 帧率 27 最长帧 136ms 小怪 6 修士 1 掉落 0 绘制调用 286 图元 272k 地块 98
+[raid] 出生点（藏起怪和修士，仅场景）：区域 木兰草原 帧率 11 最长帧 133ms 小怪 10 修士 2 掉落 0 绘制调用 291 图元 283k 地块 121
+[cel] 档位 0
+[shot] cel_3_0
+[cel] 档位 1
+[shot] cel_3_1
+[cel] 档位 2
+[shot] cel_3_2
+[cel] 档位 3
+[shot] cel_3_3
+[shot] cel_3_3w
+[cel] 档位 0
+[shot] cel_3_near0
+[cel] 档位 3
+[shot] cel_3_near3
+[cel] 档位 0
+[shot] cel_3_act0
+[cel] 档位 3
+[shot] cel_3_act3
+[cel] 档位 0
+[shot] cel_3_far0
+[cel] 档位 3
+[shot] cel_3_far3
+[cel] 档位 0
+[shot] cel_0_0
+[cel] 档位 1
+[shot] cel_0_1
+[cel] 档位 2
+[shot] cel_0_2
+[cel] 档位 3
+[shot] cel_0_3
+[shot] cel_0_3w
+[cel] 档位 0
+[shot] cel_0_near0
+[cel] 档位 3
+[shot] cel_0_near3
+[cel] 档位 0
+[shot] cel_0_act0
+[cel] 档位 3
+[shot] cel_0_act3
+[cel] 档位 0
+[shot] cel_0_far0
+[cel] 档位 3
+[shot] cel_0_far3
+[cel] 档位 0
+[cel] 拍完

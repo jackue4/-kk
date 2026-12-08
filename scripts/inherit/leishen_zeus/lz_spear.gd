@@ -27,6 +27,7 @@ extends Node3D
 
 const P := preload("res://scripts/inherit/leishen_zeus/lz_pal.gd")
 const SH := preload("res://shaders/lzn_light.gdshader")
+const SH_M := preload("res://shaders/lzn_light_m.gdshader")   # 同一个着色器、参数写在材质上的版本（兼容渲染器上矛的常驻件用，见 _own_parts）
 const NOISE := preload("res://assets/inherit/leishen_zeus/lzn_noise.png")
 const CgFx := preload("res://scripts/heroes/cg_fx.gd")
 const QiFx := preload("res://scripts/qi_fx.gd")
@@ -102,6 +103,9 @@ var _scale_k := 1.0
 var _scale_to := 1.0
 var _far_k := 1.0
 var _hidden := false
+var _dslv := 2.0                   # 消融幻化进度（着色器 dslv；≥ 1.5 = 不消融）
+var _dslv_rate := 0.0
+var _dslv_sp := 0.0                # 消融前沿往外蹦火星：下一颗还剩几秒
 var _seed := 0.0
 var _heat := 0.0
 # 悬停
@@ -254,7 +258,24 @@ func _ready() -> void:
 	_motes.position = Vector3(0.0, 0.0, size * 0.5)
 	_motes.gravity = Vector3(0.0, -0.9, 0.0)
 	_set_grip(0.5)
+	_own_parts()
 	prev = global_position
+	_sync(0.0)
+
+
+## 2026-12-08 手机网页版「变身后肩后的雷矛看不见」：网页（WebGL / 兼容渲染器）里逐实例参数（instance uniform）会串位 ——
+## 矛飞出去 / 召回一趟、或者旁边出过一串拖尾 / 电弧之后，矛身那几件就读错了参数、再也画不出来（节点、参数、材质都对，新挂的实例照样画得出；
+## 雷冠每隔一秒多换一次网格，渲染服务会重推参数位置，所以它没事）。兼容渲染器上，矛自己常驻的几件一律改用「参数写在材质上」：
+## 每件一张 lzn_light_m 材质（own_mat），参数经 ip() 写。桌面 Forward+ 照旧用逐实例参数（共用材质、省得每帧改材质）
+func _own_parts() -> void:
+	if not matp():
+		return
+	own_mat(_mesh)
+	_mat = _mesh.material_override as ShaderMaterial
+	for e: Array in _extra:
+		own_mat(e[0] as MeshInstance3D)
+	for gi: MeshInstance3D in [_tipc, _star, _lens, _hot, _scorch, _streak]:
+		own_mat(gi)
 	_sync(0.0)
 
 
@@ -435,6 +456,7 @@ func _tick_crawl(dt: float, gap: float) -> void:
 func fly(from: Vector3, to: Vector3, speed: float, on_arrive := Callable(), opts := {}) -> void:
 	if state == S.DEAD:
 		return
+	dissolve_finish()          # 还在消融幻化就出膛：直接成形
 	state = S.FLY
 	ev = ""
 	_host = null
@@ -555,6 +577,7 @@ func _streak_on() -> void:
 		_streak = _mi(line_mesh(1), m, self)
 		_streak.top_level = true
 		_streak.extra_cull_margin = 6.0
+		own_mat(_streak)
 	_streak.visible = false
 	if _smoke == null:
 		var kw2 := pow(size / 2.4, 0.86)
@@ -582,9 +605,9 @@ func _streak_place() -> void:
 		return
 	# 自己不跟着矛自转（光束是空气里留下的光，不是矛的一部分）
 	_streak.global_transform = Transform3D(Basis.looking_at(_dirv, _up_for(_dirv)) * Basis.from_scale(Vector3(1.0, 1.0, ln)), shaft_pos(0.55))
-	_streak.set_instance_shader_parameter("wk", pow(k, 0.86) / pow(size / 2.4, 0.86) * _far_k)
-	_streak.set_instance_shader_parameter("fade", _fade)
-	_streak.set_instance_shader_parameter("seed", _seed)
+	ip(_streak, "wk", pow(k, 0.86) / pow(size / 2.4, 0.86) * _far_k)
+	ip(_streak, "fade", _fade)
+	ip(_streak, "seed", _seed)
 
 
 # ---------------------------------------------------------------- 插在身上
@@ -743,6 +766,7 @@ func _tick_ground(cdt: float, dt: float) -> void:
 func _hot_on() -> void:
 	if _hot == null:
 		_hot = _mi(quad(), shared_mat("hot", aw, {"shape": 1, "kind": 1, "core_w": 0.16, "glow_k": 0.9, "shade": 0.12}), _body)
+		own_mat(_hot)
 	_hot.visible = true
 
 
@@ -752,12 +776,13 @@ func _ground_on(pos: Vector3, quiet: bool) -> void:
 		var m := shared_mat("scorch", aw, {"shape": 2, "kind": 6, "core_w": 0.26, "glow_k": 0.75, "shade": 0.42, "flow": 0.05, "noise_scale": 1.0})
 		_scorch = _mi(quad(), m, self)
 		_scorch.top_level = true
+		own_mat(_scorch)
 	var kw := pow(size / 2.4, 0.86)
 	var r := 1.25 * kw * scorch_k
 	_scorch.global_transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5) * Basis(Vector3.FORWARD, randf() * TAU) * Basis.from_scale(Vector3(r * 2.0, r * 2.0, 1.0)), pos + Vector3.UP * 0.04)
 	_scorch.visible = true
-	_scorch.set_instance_shader_parameter("seed", _seed)
-	_scorch.set_instance_shader_parameter("open", 0.3 if quiet else 1.0)
+	ip(_scorch, "seed", _seed)
+	ip(_scorch, "open", 0.3 if quiet else 1.0)
 
 
 func _ground_off() -> void:
@@ -846,7 +871,7 @@ func _cool_off(sc: MeshInstance3D) -> void:
 	tw.tween_method(func(x: float) -> void:
 		var n: Variant = wr.get_ref()
 		if n != null and is_instance_valid(n):
-			(n as MeshInstance3D).set_instance_shader_parameter("fade", x), 1.0, 0.0, 0.5)
+			ip((n as MeshInstance3D), "fade", x), 1.0, 0.0, 0.5)
 	tw.tween_callback(sc.queue_free)
 
 
@@ -932,6 +957,7 @@ func set_aw(aw_on: bool) -> void:
 		_motes.material_override = shared_mat("mote", aw, {})
 	if _smoke != null:
 		_smoke.material_override = shared_mat("smoke", aw, {})
+	_own_parts()
 	_flash = 1.0
 
 
@@ -976,6 +1002,31 @@ func appear(sec := 0.18) -> void:
 	_flash = 1.0
 
 
+## 2026-12-07 消融幻化（用户：「凝聚武器的效果不明显，用消融的表现幻化出一个雷电长矛」）：整根直接是实的宽度，
+## 但先是看不见的 —— 从矛尾到矛尖沿噪声一块块「烧」出来，前沿一道白热的齿口边、往外蹦火星；sec 秒烧到矛尖，最后整根亮一拍成形
+func dissolve_in(sec := 0.5) -> void:
+	_hidden = false
+	visible = true
+	_fade = 1.0
+	_fade_to = 1.0
+	_free_on_fade = false
+	_dslv = -0.02
+	_dslv_rate = 1.14 / maxf(sec, 0.01)
+	_dslv_sp = 0.0
+
+
+## 消融幻化烧完了没
+func dissolved() -> bool:
+	return _dslv >= 1.5
+
+
+## 立刻烧完（出膛时还没幻化完的直接成形）
+func dissolve_finish() -> void:
+	if _dslv < 1.5:
+		_dslv = 2.0
+		_sync(0.0)
+
+
 ## 消散：收成一道细光熄掉（sec 秒）；free = 熄完删节点，否则只是藏起来（appear 再凝出来）
 func vanish(sec := 0.15, free := false) -> void:
 	_fade_to = 0.0
@@ -1000,39 +1051,43 @@ func _sync(dt: float) -> void:
 	var lit := breathe + 0.5 * _flash + 0.7 * sg
 	var vis := _fade * _fade * (3.0 - 2.0 * _fade)
 	var wkk := _scale_k * _far_k * lerpf(0.3, 1.0, vis) * (1.0 + 0.22 * _flash + 0.3 * sg)
-	_mesh.set_instance_shader_parameter("fade", vis * lit)
-	_mesh.set_instance_shader_parameter("wk", wkk)
-	_mesh.set_instance_shader_parameter("seed", _seed)
+	ip(_mesh, "fade", vis * lit)
+	ip(_mesh, "wk", wkk)
+	ip(_mesh, "seed", _seed)
+	ip(_mesh, "dslv", _dslv)
+	# 消融中：矛尖的光片等烧到矛尖才亮
+	var dk := 1.0 if _dslv >= 1.5 else clampf((_dslv - 0.85) / 0.27, 0.0, 1.0)
 	for e: Array in _extra:
 		var mi := e[0] as MeshInstance3D
 		mi.rotation.z += float(e[1]) * dt
-		mi.set_instance_shader_parameter("fade", vis * vis * float(e[2]) * (0.85 + 0.6 * sg + 0.3 * _flash))
-		mi.set_instance_shader_parameter("wk", wkk)
-		mi.set_instance_shader_parameter("seed", _seed + 1.7)
+		ip(mi, "fade", vis * vis * float(e[2]) * (0.85 + 0.6 * sg + 0.3 * _flash))
+		ip(mi, "wk", wkk)
+		ip(mi, "seed", _seed + 1.7)
+		ip(mi, "dslv", _dslv)
 	var k := _mesh_len / 2.4
 	var kw := pow(k, 0.86)
 	var fly_k := 1.0 if flying() else 0.0
 	var tg := (0.7 + 0.1 * sin(_age * 5.1 + _seed) + 0.5 * _flash + 0.9 * sg + 0.5 * fly_k)
 	_tipc.scale = Vector3.ONE * kw * (0.62 + 0.25 * sg + 0.3 * fly_k + 0.15 * _flash)
-	_tipc.set_instance_shader_parameter("fade", vis * tg * 0.8)
+	ip(_tipc, "fade", vis * tg * 0.8 * dk)
 	_star.scale = Vector3.ONE * kw * (0.55 + 0.5 * sg + 0.25 * _flash)
-	_star.set_instance_shader_parameter("fade", vis * (0.42 + 0.12 * sin(_age * 3.7) + 0.8 * sg + 0.4 * _flash))
-	var lens_k := maxf(sg, maxf(fly_k * 0.75, _flash * 0.6))
+	ip(_star, "fade", vis * (0.42 + 0.12 * sin(_age * 3.7) + 0.8 * sg + 0.4 * _flash) * dk)
+	var lens_k := maxf(sg, maxf(fly_k * 0.75, _flash * 0.6)) * dk
 	_lens.visible = lens_k > 0.02 and vis > 0.3
 	if _lens.visible:
 		_lens.scale = Vector3(kw * (3.0 + 2.4 * lens_k), kw * 0.3, 1.0)
-		_lens.set_instance_shader_parameter("fade", vis * lens_k)
+		ip(_lens, "fade", vis * lens_k)
 	if _hot != null and _hot.visible:
 		_heat = maxf(_heat - dt * 1.4, 0.0)
 		var hk := 0.34 + 0.12 * sin(_age * 9.0 + _seed) + 0.8 * _heat
 		_hot.position = Vector3(0.0, 0.0, _mesh_len * _grip)
 		_hot.scale = Vector3.ONE * kw * (0.7 + 0.5 * _heat)
-		_hot.set_instance_shader_parameter("fade", vis * hk)
+		ip(_hot, "fade", vis * hk)
 	if _scorch != null and _scorch.visible:
-		_scorch.set_instance_shader_parameter("open", clampf(0.26 + 0.74 * _heat + 0.05 * sin(_age * 2.1), 0.0, 1.0))
-		_scorch.set_instance_shader_parameter("fade", vis)
+		ip(_scorch, "open", clampf(0.26 + 0.74 * _heat + 0.05 * sin(_age * 2.1), 0.0, 1.0))
+		ip(_scorch, "fade", vis)
 	if _motes != null:
-		_motes.emitting = visible and vis > 0.6 and state != S.DEAD
+		_motes.emitting = visible and vis > 0.6 and state != S.DEAD and _dslv >= 1.5
 
 
 func _tick_look(dt: float) -> void:
@@ -1052,7 +1107,31 @@ func _tick_look(dt: float) -> void:
 	if _scale_k != _scale_to:
 		_scale_k = move_toward(_scale_k, _scale_to, dt * 2.0)
 	_apply_scale()
+	if _dslv < 1.5:
+		_tick_dissolve(dt)
 	_sync(dt)
+
+
+func _tick_dissolve(dt: float) -> void:
+	_dslv += dt * _dslv_rate
+	if _dslv >= 1.12:
+		# 烧到矛尖：整根亮一拍、矛尖炸一颗星芒 = 成形
+		_dslv = 2.0
+		_flash = 1.0
+		surge(0.12)
+		star(_where(), tip_pos(), 0.9 * pow(_k(), 0.6), aw, 0.85, 0.22)
+		return
+	# 前沿大约在哪（场的均值 ≈ 0.25 + 0.5 ×（1 − u），u 0 = 矛尖）：往外蹦几颗火星
+	_dslv_sp -= dt
+	if _dslv_sp <= 0.0 and visible:
+		_dslv_sp = 0.07 if _lite() else 0.035
+		var u := clampf(1.0 - (_dslv - 0.25) / 0.5, 0.0, 1.0)
+		var p := shaft_pos(u)
+		var ax := aim_dir()
+		var side := ax.cross(Vector3.UP)
+		side = side.normalized() if side.length_squared() > 0.01 else Vector3.RIGHT
+		var out := (side * randf_range(-1.0, 1.0) + Vector3.UP * randf_range(0.2, 1.0)).normalized()
+		sparks(_where(), p, out, 2 if _lite() else 4, aw, 3.5 * pow(_k(), 0.4), 80.0, 0.32, 0.7 * pow(_k(), 0.5))
 
 
 func _tick_idle(cdt: float) -> void:
@@ -1123,17 +1202,17 @@ func _pop_step(x: float) -> void:
 	# 前 30%：越来越亮越来越细；之后一路熄
 	var lit := lerpf(1.2, 2.6, clampf(x / 0.3, 0.0, 1.0)) * (1.0 - smoothstep(0.3, 1.0, x))
 	var w := _scale_k * lerpf(1.25, 0.2, x)
-	_mesh.set_instance_shader_parameter("fade", lit)
-	_mesh.set_instance_shader_parameter("wk", w)
+	ip(_mesh, "fade", lit)
+	ip(_mesh, "wk", w)
 	for e: Array in _extra:
-		(e[0] as MeshInstance3D).set_instance_shader_parameter("fade", lit * 0.6)
+		ip((e[0] as MeshInstance3D), "fade", lit * 0.6)
 	var kw := pow(_mesh_len / 2.4, 0.86)
 	_tipc.scale = Vector3.ONE * kw * lerpf(0.8, 1.6, x)
-	_tipc.set_instance_shader_parameter("fade", lit * 0.7)
-	_star.set_instance_shader_parameter("fade", lit * 0.6)
+	ip(_tipc, "fade", lit * 0.7)
+	ip(_star, "fade", lit * 0.6)
 	_lens.visible = false
 	if _hot != null:
-		_hot.set_instance_shader_parameter("fade", lit * 0.5)
+		ip(_hot, "fade", lit * 0.5)
 
 
 func _process(dt: float) -> void:
@@ -1223,6 +1302,50 @@ static func vfx_lib(fn := "", argc := -1) -> GDScript:
 
 ## 一张「光」的材质（shaders/lzn_light.gdshader）。o：shape / kind / width / core_w / glow_k / shade / fringe / bright / px_min / flow / noise_k / noise_scale
 ##   / reveal / push / roll / prio（render_priority）/ pal（"glow" 缺省 · "mid" 辉光用余辉色 · "smoke" 烟色 · "spec" 不跟配色）/ core · glow · dark（直接给颜色）
+static var _matp_on := -1
+
+
+## 兼容渲染器（网页 / 手机 / --gl）：常驻件的参数写在材质上（见 _own_parts）
+static func matp() -> bool:
+	if _matp_on < 0:
+		_matp_on = 1 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 0
+	return _matp_on == 1
+
+
+## 给这一件复制一张自己的 lzn_light_m 材质（参数 / 配色 / 渲染顺序照抄，逐实例参数的现值搬到材质上）；已经是自己的就不动
+static func own_mat(gi: GeometryInstance3D) -> void:
+	if gi == null or not is_instance_valid(gi) or not matp():
+		return
+	var src := gi.material_override as ShaderMaterial
+	if src == null or src.has_meta("lzp"):
+		return
+	var m := ShaderMaterial.new()
+	m.shader = SH_M
+	for u: Dictionary in SH.get_shader_uniform_list():
+		var un := str(u["name"])
+		var v: Variant = src.get_shader_parameter(un)
+		if v != null:
+			m.set_shader_parameter(un, v)
+	m.render_priority = src.render_priority
+	for k: StringName in src.get_meta_list():
+		m.set_meta(k, src.get_meta(k))
+	m.set_meta("lzp", true)
+	for pn: String in ["fade", "wk", "seed", "open", "dslv"]:
+		var iv: Variant = gi.get_instance_shader_parameter(pn)
+		if iv != null:
+			m.set_shader_parameter(pn, iv)
+	gi.material_override = m
+
+
+## 写一件的「逐实例」参数：材质是自己的（own_mat 过）就写在材质上，否则走逐实例参数
+static func ip(gi: GeometryInstance3D, pname: String, v: Variant) -> void:
+	var m := gi.material_override
+	if m != null and m.has_meta("lzp"):
+		(m as ShaderMaterial).set_shader_parameter(pname, v)
+	else:
+		gi.set_instance_shader_parameter(pname, v)
+
+
 static func light_mat(aw_on: bool, o := {}) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = SH
@@ -2068,7 +2191,17 @@ static func warm_nodes() -> Array:
 		var mi := _mi(spear_mesh(2.4), light_mat(aw_on, {"width": 0.05, "shade": 0.3, "fringe": 0.2, "flow": 0.5, "noise_k": 0.3}), null)
 		mi.scale = Vector3.ONE * 0.2
 		out.append(mi)
-	var names := [["glow", {"shape": 1, "kind": 1}], ["lens", {"shape": 1, "kind": 2}], ["star", {"shape": 1, "kind": 3}],
+	# 兼容渲染器：矛的常驻件用的是 lzn_light_m（另一个着色器），光带 + 光片各预热一个
+	if matp():
+		var wm := _mi(spear_mesh(2.4), light_mat(false, {"width": 0.05, "shade": 0.3, "fringe": 0.2, "flow": 0.5, "noise_k": 0.3}), null)
+		own_mat(wm)
+		wm.scale = Vector3.ONE * 0.2
+		out.append(wm)
+		var wq := _mi(quad(), light_mat(false, {"shape": 1, "kind": 3}), null)
+		own_mat(wq)
+		wq.scale = Vector3.ONE * 0.1
+		out.append(wq)
+	var names :=[["glow", {"shape": 1, "kind": 1}], ["lens", {"shape": 1, "kind": 2}], ["star", {"shape": 1, "kind": 3}],
 		["smoke", {"shape": 1, "kind": 4, "pal": "smoke", "prio": -2}], ["scorch", {"shape": 2, "kind": 6}]]
 	for e: Array in names:
 		var c := _mi(quad(), shared_mat(str(e[0]), false, e[1]), null)
