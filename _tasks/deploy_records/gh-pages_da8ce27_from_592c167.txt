@@ -1,0 +1,5 @@
+2026-12-08 19:4x 整包部署 da8ce27（底 592c167）
+源码 raid-block-world 84c9997（三渲二 + F9 调参面板入库后）+ 补字字体（font_check --patch）。
+只换 index.pck（73,596,996 字节）/ index.html；wasm / js 与线上逐字节一致。
+本地无界面 Edge 探针（--touch）开到主城：0 SCRIPT ERROR，[warm] hall 129.6 s。
+网页版是兼容渲染器，CelMode 不建，三渲二不在网页上生效。
