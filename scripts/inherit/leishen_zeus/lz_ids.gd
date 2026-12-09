@@ -182,6 +182,7 @@ const FINI_SPEAR := 0      # 矛体
 const FINI_GROUND := 1     # 落地冲击
 const FINI_SAT := 2        # 卫星落雷
 const FINI_LAND := 3       # 人矛合一落位
+const FINI_HOLE := 4       # 2026-12-09 落点黑洞开裂（远端照画一个 lz_rift.hole）
 const EAT_BEGIN := 0
 const EAT_END := 1         # 传承结束：远端把这个人的常驻物件全清
 const EAT_AWK := 2
@@ -625,7 +626,7 @@ const AQ_END := 1.2
 # ================================================================ 十一、终结「神王裁决」+ 登场演出
 
 const FIN_HIT := 2.9               # lz48_ar 的 hit（提前掷 = kit 写 air._t = hit）
-const FIN_END := 4.4
+const FIN_END := 7.4                # 2026-12-09 人不再追矛落地，留在空中看落点黑洞吸完、合上才收（4.4 → 7.4）
 const FIN_RISE_T := 0.9
 const FIN_RISE_H := 7.0
 const FIN_CTRL := 2.0              # 操控最长（真实秒）
@@ -641,7 +642,7 @@ const FIN_ZAP_U := 0.15            # chip，受地面限流
 const FIN_LOCK_T := 0.5              # 锁定：举矛 0.2 + 下落 0.3
 const FIN_LOCK_RAISE := 0.2
 const FIN_U_SPEAR := 1.4
-const FIN_U_GROUND := 1.6
+const FIN_U_GROUND := 1.0          # 2026-12-09 1.6 拆成：落地 1.0 + 黑洞每拍拉人 FIN_U_PULL + 合拢 FIN_U_CLOSE（合计约 1.65）
 const FIN_GROUND_DELAY := 0.2
 const FIN_SAT := 6                 # 卫星落雷几处（每 0.08 秒一处，离主坑心 ≥ 2.8 米）
 const FIN_SAT_GAP := 0.08
@@ -714,7 +715,9 @@ const HIT := {
 	"r": {"u": 1.6, "heavy": true, "kb": 18.0, "launch": "up"},
 	"smite": {"u": 0.4, "heavy": false, "kb": 0.0, "chip": true},
 	"fin_spear": {"u": 1.4, "heavy": true, "kb": 10.0},
-	"fin_ground": {"u": 1.6, "heavy": true, "kb": 20.0, "launch": "up"},
+	"fin_ground": {"u": 1.0, "heavy": true, "kb": 8.0},                 # 2026-12-09 不再往上掀（下一刻黑洞要往里吸），往圈心拽
+	"fin_pull": {"u": 0.05, "heavy": false, "stun": 0.3, "pstun": 0.15},  # 黑洞每拍拉一下（kb 按离圈心多远现算）
+	"fin_close": {"u": 0.3, "heavy": true, "kb": 16.0, "launch": "up"},   # 黑洞合上那一下把里面的人弹出去
 	"fin_zap": {"u": 0.15, "heavy": false, "kb": 0.0, "chip": true},
 }
 
@@ -847,7 +850,23 @@ const FIN_TRENCH_POW := 1.0
 const FIN_CHAIN_AT := 0.1          # 裁决后这么久开始连锁（招式时间轴）
 const FIN_LAND_BACK := 1.6         # 人矛合一：落在矛身后（来的这一侧）这么远
 const FIN_LAND_UP := 0.35
-const FIN_KNEEL := 0.98            # 裁决后这么久（招式时间轴）finish_all；要小于 FIN_END − FIN_HIT − FIN_LOCK_T
+const FIN_KNEEL := 3.65            # 裁决后这么久（招式时间轴）finish_all；要小于 FIN_END − FIN_HIT − FIN_LOCK_T（2026-12-09 0.98 → 3.65：等黑洞合上）
+# ---- 2026-12-09 落点黑洞裂缝（lz_rift.gd；用户：「落地的地方会展开一个空间裂缝，持续将周围的方块、对象吸附到里面，黑洞吸引力，过一段时间后关闭」）
+const FIN_HOLE_AT := 0.1           # 裁决后这么久落点开始裂（先是十字细线，LzRift.CROSS 秒后炸开）
+const FIN_HOLE_HOLD := 2.6         # 炸开后撑多久（一直吸）；合拢 LzRift.SHUT 秒
+const FIN_HOLE_PULL_GAP := 0.36    # 每这么久拉一下人
+const FIN_HOLE_PULL_R := 17.0      # 拉人的范围（离圈心水平）
+const FIN_HOLE_PULL_UP := 12.0     # 离地这么高以内都拉
+const FIN_HOLE_PULL_KB := [4.0, 11.0]   # 每拍的拉力（击退速度）：离圈心近 → 远
+const FIN_U_PULL := 0.05
+const FIN_U_CLOSE := 0.3
+const FIN_HOLE_BLAST_GAP := 0.32   # 每这么久在圈外挖一下地（碎块被吸进去；手机档 ×2）
+const FIN_HOLE_BLAST_R := [1.3, 2.1]
+const FIN_HOLE_BLAST_D := [0.9, 1.9]    # 挖的地方离圈心几个 FIN_R
+const FIN_HOLE_DOLLY := 4.5        # 黑洞开着时镜头慢慢往落点推近多少米
+const FIN_HOLE_VIEW_D := 27.0      # 镜头离裂口中心远过这么多就先推近（最多推掉 4 成）：整个四角星（宽 3.2r）要在画面里
+const FIN_SLASH_W := 3.6           # 巨矛划开的裂缝最宽处（米，单侧）
+const FIN_SLASH_KEEP := 0.0        # 黑洞炸开后长裂缝再张多久才开始合（合 0.3 秒）。12-09 用户嫌「黑洞外面每次有个白色东西遮挡」= 对准黑洞的机位下长裂缝正对镜头、压成一个白边椭圆挡在前面 → 炸开那一刻就被吸进去
 const FIN_FOV_PUNCH := 12.0
 const FIN_TRAUMA := 0.9
 const FIN_RIDE_VMAX := 260.0       # 人化雷追矛的速度上限（米 / 秒）

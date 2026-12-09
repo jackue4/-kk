@@ -2,8 +2,9 @@ extends RefCounted
 ## 雷神宙斯走查分片 lz48_fin（2026-12-07）：终结「神王裁决」—— lz_final.gd 的真机制。
 ##   python -I _tasks/inherit/leishen_zeus/tools/gpu_run.py _shots/lz_fin --v2 -- --tsb-show=yujian --tsb-only=lz48_fin --touch
 ## 五趟（每趟重新吃 + 觉醒，终结放完传承就收了）：
-##   A 不碰键（0 个节点、到时自动掷）：升空高度 · 全程无敌 / 寿命冻结 / lock_turn · 操控 2.0 秒到时 · 锁定 → 裁决 ≥ 0.5 秒 · 矛体 1.4 / 落地冲击 1.6（木桩掉血按阶段拆开量）·
-##     炸坑 / 卫星落雷 / trench 调到了（Destruct 的计数）· 传承最后收掉 · 镜头 / 界面 / 冻结全还原 · 巨矛还立着
+##   A 不碰键（0 个节点、到时自动掷）：升空高度 · 全程无敌 / 寿命冻结 / lock_turn · 操控 2.0 秒到时 · 锁定 → 裁决 ≥ 0.5 秒 · 矛体 1.4 / 之后 = 落地 1.0 + 黑洞拉 0.05 × 拍数 + 合拢 0.3
+##     （木桩掉血按阶段拆开量）· 炸坑 / 卫星落雷 / trench 调到了（Destruct 的计数）· 2026-12-09：长裂缝划开了、黑洞开 / 拉人 / 挖地 / 合拢、吞了方块碎块、人留在空中 ·
+##     传承最后收掉 · 镜头 / 界面 / 冻结全还原
 ##   B 推摇杆（2 根雷桩、按 R 提前掷）：圈按 16 米 / 秒走、方向 = 起手朝向 · 圈在 0 / 13 / 26 米时人和圈心都在画面里（投影世界坐标）· 最远 26 米夹住 ·
 ##     提前掷 · 连锁 2 个节点 = +0.6（圈心放一个木桩量）· 雷桩被引爆
 ##   C 连锁封顶（3 根雷桩 + 插地的主矛 + 3 个假雷影 = 7 个节点）：7 道电、只有 5 道带伤害 = +1.5 · 按攻提前掷 · 雷影收到 stomp
@@ -15,6 +16,7 @@ extends RefCounted
 
 const IDS := preload("res://scripts/inherit/leishen_zeus/lz_ids.gd")
 const Destruct := preload("res://scripts/destruct.gd")
+const LzRift := preload("res://scripts/inherit/leishen_zeus/lz_rift.gd")
 const PH_RISE := 1
 const PH_CTRL := 2
 const PH_LOCK := 3
@@ -47,6 +49,12 @@ class FakeBlink extends RefCounted:
 
 func _a(name: String, ok: bool, got: String) -> void:
 	w._say("lz48 fin_%s %s：%s" % [name, w._pf(ok), got])
+
+
+## 黑洞对 e 打了多少单位：每拍拉 FIN_U_PULL + 合拢 FIN_U_CLOSE（合拢只打圈心 0.6 × 拉人范围以内，走查的木桩都在圈心）
+func _hole_u(st: Dictionary, e: Node3D) -> float:
+	var pn := int((st.get("pull_by", {}) as Dictionary).get(e.get_instance_id(), 0))
+	return IDS.FIN_U_PULL * float(pn) + (IDS.FIN_U_CLOSE if int(st.get("close_hits", 0)) > 0 else 0.0)
 
 
 func _ms() -> float:
@@ -234,7 +242,8 @@ func _run_a() -> void:
 	var t0 := _ms()
 	var shot := 0
 	var thr_snap := false
-	while _active() and _ms() - t0 < 8.0:
+	var hole_snaps := 0
+	while _active() and _ms() - t0 < 14.0:
 		var ph := _ph()
 		if ph == PH_CTRL:
 			l_lock = _lost(d1)
@@ -251,9 +260,14 @@ func _run_a() -> void:
 			t_judge = _ms()
 			l_spear = _lost(d1)
 			await s.call("snap", "lz48_fin_a4")
-		if ph == PH_POST and shot == 1 and bool(_pr().get("landed")):
-			shot = 2
-			await s.call("snap", "lz48_fin_a5")
+		if ph == PH_POST:
+			# 2026-12-09 黑洞：十字细线 / 刚炸开 / 吸着 / 合拢各拍一张
+			var pt := float(_pr().get("t", 0.0))
+			var t_open := IDS.FIN_HOLE_AT + LzRift.CROSS
+			var marks := [IDS.FIN_HOLE_AT + LzRift.CROSS * 0.6, t_open + 0.12, t_open + 1.3, t_open + IDS.FIN_HOLE_HOLD + LzRift.SHUT * 0.5]
+			if hole_snaps < marks.size() and pt >= float(marks[hole_snaps]):
+				await s.call("snap", "lz48_fin_a5%s" % ["a", "b", "c", "d"][hole_snaps])
+				hole_snaps += 1
 		await s.get_tree().process_frame
 	var t_end := _ms()
 	var l_end := _lost(d1)
@@ -267,8 +281,21 @@ func _run_a() -> void:
 	var u_spear := (l_spear - l_lock) / k
 	var u_ground := (l_end - l_spear) / k
 	_a("spear", absf(u_spear - IDS.FIN_U_SPEAR) <= 0.06, "矛体：木桩掉 %.3f 单位（应 %.1f；打中 %d 个）" % [u_spear, IDS.FIN_U_SPEAR, int(st.get("spear_hits", 0))])
-	_a("ground", absf(u_ground - IDS.FIN_U_GROUND) <= 0.06 and int(st.get("chain", 0)) == 0,
-		"落地冲击：木桩再掉 %.3f 单位（应 %.1f；打中 %d 个；节点 %d 个、连锁 +%.2f）" % [u_ground, IDS.FIN_U_GROUND, int(st.get("ground_hits", 0)), int(st.get("nodes", 0)), 0.3 * float(st.get("chain_dmg", 0))])
+	var want_g := IDS.FIN_U_GROUND + _hole_u(st, d1)
+	_a("ground", absf(u_ground - want_g) <= 0.08 and int(st.get("chain", 0)) == 0,
+		"落地 + 黑洞：木桩再掉 %.3f 单位（应 落地 %.1f + 黑洞 %.2f = %.2f；落地打中 %d 个；节点 %d 个、连锁 +%.2f）" % [u_ground, IDS.FIN_U_GROUND, _hole_u(st, d1), want_g,
+			int(st.get("ground_hits", 0)), int(st.get("nodes", 0)), 0.3 * float(st.get("chain_dmg", 0))])
+	var min_pull := int(IDS.FIN_HOLE_HOLD / IDS.FIN_HOLE_PULL_GAP)
+	_a("hole", bool(st.get("slash")) and bool(st.get("hole")) and float(st.get("hole_open_t", -1.0)) > 0.0 and int(st.get("pull_n", 0)) >= min_pull
+			and int(st.get("close_hits", 0)) >= 1 and (not Destruct.on or int(st.get("dig", 0)) >= 4),
+		"长裂缝 %s · 黑洞 %s（裁决后 %.2f 秒炸开）· 拉了 %d 拍（应 ≥ %d，打中 %d 人次）· 挖地 %d 下（Destruct 开着 %s）· 合拢弹出 %d 人" % [
+			str(st.get("slash")), str(st.get("hole")), float(st.get("hole_open_t", -1.0)), int(st.get("pull_n", 0)), min_pull, int(st.get("pull_hits", 0)),
+			int(st.get("dig", 0)), str(Destruct.on), int(st.get("close_hits", 0))])
+	_a("swallow", int(st.get("hole_eaten", 0)) >= 5, "黑洞开着的时候吞掉方块碎块 %d 块（应 ≥ 5）" % int(st.get("hole_eaten", 0)))
+	var land_st: Vector3 = st.get("land", Vector3.ZERO)
+	var ret_st: Vector3 = st.get("ret", Vector3.ZERO)
+	_a("stay", land_st.y - y0 >= IDS.FIN_RISE_H - 1.0 and Vector2(land_st.x - ret_st.x, land_st.z - ret_st.z).length() > 2.0,
+		"人留在空中：收尾时比起手高 %.2f 米（升空 %.1f），离落点水平 %.2f 米" % [land_st.y - y0, IDS.FIN_RISE_H, Vector2(land_st.x - ret_st.x, land_st.z - ret_st.z).length()])
 	var blasts := int(Destruct.stat["blasts"]) + int(Destruct.stat["merged"]) - b0
 	var trs := int(Destruct.stat["trenches"]) - tr0
 	_a("blast", int(st.get("sat", 0)) == IDS.FIN_SAT and int(st.get("trench", 0)) == IDS.FIN_TRENCH_N and (not Destruct.on or (blasts >= 1 + IDS.FIN_SAT and trs >= IDS.FIN_TRENCH_N)),
@@ -365,10 +392,18 @@ func _run_b() -> void:
 	var l_spear := -1.0
 	var rods_mid := -1
 	var t1 := _ms()
-	while _active() and _ms() - t1 < 6.0:
+	var b_snaps := 0
+	while _active() and _ms() - t1 < 9.0:
 		if _ph() >= PH_POST and l_spear < 0.0:
 			l_spear = _lost(e)
 			await s.call("snap", "lz48_fin_b_hit")
+		if _ph() >= PH_POST and b_snaps < 3:
+			# 2026-12-09 圈推远了（26 米）看长裂缝 / 黑洞
+			var bt := float(_pr().get("t", 0.0))
+			var bm := [0.05, IDS.FIN_HOLE_AT + LzRift.CROSS + 0.5, IDS.FIN_HOLE_AT + LzRift.CROSS + 1.6][b_snaps] as float
+			if bt >= bm:
+				await s.call("snap", "lz48_fin_b_rift%d" % b_snaps)
+				b_snaps += 1
 		if int(_stat().get("chain", 0)) >= 2 and rods_mid < 0:
 			rods_mid = int(kit.ask("anchor", "count"))
 		await s.get_tree().process_frame
@@ -377,12 +412,12 @@ func _run_b() -> void:
 	var k := _k0
 	var u_spear := (l_spear - l_lock) / k
 	var u_rest := (l_end - l_spear) / k
-	var want := IDS.FIN_U_GROUND + 2.0 * float(IDS.HIT_FIN_CHAIN["u"])
+	var want := IDS.FIN_U_GROUND + 2.0 * float(IDS.HIT_FIN_CHAIN["u"]) + _hole_u(st, e)
 	_a("chain2", int(st.get("nodes", 0)) == 2 and int(st.get("chain", 0)) == 2 and int(st.get("chain_dmg", 0)) == 2 and absf(u_spear - IDS.FIN_U_SPEAR) <= 0.06 and absf(u_rest - want) <= 0.08,
-		"2 根雷桩（id %d %d）：节点 %d、补雷 %d 道（带伤害 %d）；圈心木桩 矛体 %.3f + 之后 %.3f 单位（应 %.1f + %.1f + 2 × %.1f = %.2f）" % [
-			id1, id2, int(st.get("nodes", 0)), int(st.get("chain", 0)), int(st.get("chain_dmg", 0)), u_spear, u_rest, IDS.FIN_U_GROUND, 0.0, float(IDS.HIT_FIN_CHAIN["u"]), want])
+		"2 根雷桩（id %d %d）：节点 %d、补雷 %d 道（带伤害 %d）；圈心木桩 矛体 %.3f + 之后 %.3f 单位（应 落地 %.1f + 黑洞 %.2f + 2 × %.1f = %.2f）" % [
+			id1, id2, int(st.get("nodes", 0)), int(st.get("chain", 0)), int(st.get("chain_dmg", 0)), u_spear, u_rest, IDS.FIN_U_GROUND, _hole_u(st, e), float(IDS.HIT_FIN_CHAIN["u"]), want])
 	_a("rodpop", rods0 == 2 and rods_mid == 0, "雷桩：起手前 %d 根，两道补雷后剩 %d 根（应 0：被引爆）" % [rods0, rods_mid])
-	_a("b_end", not _active() and bool(st.get("done")), "传承收掉 %s，落位离圈心 %.2f 米" % [str(not _active()), (st.get("land", Vector3.ZERO) as Vector3).distance_to(st.get("ret", Vector3.ZERO) as Vector3)])
+	_a("b_end", not _active() and bool(st.get("done")), "传承收掉 %s，收尾时人离落点 %.2f 米（留在空中）" % [str(not _active()), (st.get("land", Vector3.ZERO) as Vector3).distance_to(st.get("ret", Vector3.ZERO) as Vector3)])
 	_free_extra()
 
 
@@ -427,7 +462,7 @@ func _run_c() -> void:
 	var ph_now := _ph()
 	var l_spear := -1.0
 	var t1 := _ms()
-	while _active() and _ms() - t1 < 6.0:
+	while _active() and _ms() - t1 < 9.0:
 		if _ph() >= PH_POST and l_spear < 0.0:
 			l_spear = _lost(d1)
 		if _ph() == PH_POST and int(_stat().get("chain", 0)) == 4:
@@ -439,11 +474,11 @@ func _run_c() -> void:
 	var k := _k0
 	var cap_n := int(floor(IDS.FIN_CHAIN_CAP / float(IDS.HIT_FIN_CHAIN["u"]) + 0.0001))
 	var u_rest := (l_end - l_spear) / k
-	var want := IDS.FIN_U_GROUND + IDS.FIN_CHAIN_CAP
+	var want := IDS.FIN_U_GROUND + IDS.FIN_CHAIN_CAP + _hole_u(st, d1)
 	_a("atk", ph_now == PH_LOCK and bool(st.get("early")), "按攻提前掷：当帧阶段 %d，提前掷 %s（操控 %.2f 秒；操控里木桩吃小雷 %.2f 单位）" % [ph_now, str(st.get("early")), float(st.get("ctrl_t", 0.0)), (l_lock - l0) / k])
 	_a("cap", n_live == 7 and int(st.get("nodes", 0)) == 7 and int(st.get("chain", 0)) == 7 and int(st.get("chain_dmg", 0)) == cap_n and absf(u_rest - want) <= 0.1,
-		"7 个节点（3 桩 + 主矛 + 3 雷影替身，起手前数到 %d）：补雷 %d 道、带伤害 %d 道（封顶 %d）；木桩裁决后掉 %.3f 单位（应 %.1f + %.1f = %.2f）" % [
-			n_live, int(st.get("chain", 0)), int(st.get("chain_dmg", 0)), cap_n, u_rest, IDS.FIN_U_GROUND, IDS.FIN_CHAIN_CAP, want])
+		"7 个节点（3 桩 + 主矛 + 3 雷影替身，起手前数到 %d）：补雷 %d 道、带伤害 %d 道（封顶 %d）；木桩裁决后掉 %.3f 单位（应 落地 %.1f + 封顶 %.1f + 黑洞 %.2f = %.2f）" % [
+			n_live, int(st.get("chain", 0)), int(st.get("chain_dmg", 0)), cap_n, u_rest, IDS.FIN_U_GROUND, IDS.FIN_CHAIN_CAP, _hole_u(st, d1), want])
 	_a("stomp", fake.stomps == 3 and sp_state == IDS.SP_IN_GROUND, "雷影收到 stomp %d 次（应 3）；终结期间主矛状态 %s（造物不改主矛）" % [fake.stomps, str(IDS.SP_NAMES[sp_state])])
 	_a("c_end", not _active() and bool(st.get("done")), "传承收掉 %s" % str(not _active()))
 
@@ -528,6 +563,6 @@ func _run_e() -> void:
 	_a("real", bool(pr.get("real")) and is_equal_approx(float(pr.get("ctrl_max", 0.0)), IDS.FIN_CTRL_REAL) and absf(spd - IDS.FIN_MOVE_REAL) <= 1.0
 			and absf(float(st.get("ctrl_t", 0.0)) - IDS.FIN_CTRL_REAL) <= 0.12,
 		"18 米外有真人：收紧 %s，操控上限 %.1f 秒（实际 %.2f 秒自动掷），圈速 %.1f 米 / 秒（应 %.0f）" % [str(pr.get("real")), float(pr.get("ctrl_max", 0.0)), float(st.get("ctrl_t", 0.0)), spd, IDS.FIN_MOVE_REAL])
-	await _until(func() -> bool: return not _active(), 4.0)
+	await _until(func() -> bool: return not _active(), 8.0)      # 2026-12-09 黑洞撑满才收（裁决后 3.65 秒）
 	_a("e_end", not _active(), "传承收掉 %s" % str(not _active()))
 	_free_extra()

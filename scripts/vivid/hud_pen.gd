@@ -25,6 +25,7 @@ class Pen extends RefCounted:
 	var _pts := PackedVector2Array()
 	var _cols := PackedColorArray()
 	var _txt: Array = []          # [描边粗细（0 = 填字）, font, 基线左端, 字, 字号, 颜色, 描边色]
+	var _tex: Array = []          # [贴图, 矩形, 调色]：2026-12-09 美术的按钮图标，画在图形之后、字之前（一张一次绘制调用）
 
 	# ---------- 底层 ----------
 	## 渐隐花样 [实, 实, 空, 实, 空, 空] 重复到 count 个（倍增拼接，几次调用就够）
@@ -252,12 +253,21 @@ class Pen extends RefCounted:
 		_txt.append([0, f, base, s, fs, col, oc])
 		return w
 
-	## 画到画布上（在那个画布的 _draw 里调）：图形一次画完，再画字（先全部描边、再全部填字；同描边同字号的挨着画）
+	## 一张贴图（触屏按钮的图标）：中心 c、边长 sz；mod 调色（冷却 / 不可用压淡）
+	func icon(t: Texture2D, c: Vector2, sz: float, mod := Color.WHITE) -> void:
+		if t == null or mod.a <= 0.0:
+			return
+		_tex.append([t, Rect2(c - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), mod])
+
+	## 画到画布上（在那个画布的 _draw 里调）：图形一次画完，再画贴图，再画字（先全部描边、再全部填字；同描边同字号的挨着画）
 	func flush(ci: CanvasItem) -> void:
 		if not _pts.is_empty():
 			RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), PackedInt32Array(), _pts, _cols)
 		_pts = PackedVector2Array()
 		_cols = PackedColorArray()
+		for e: Array in _tex:
+			ci.draw_texture_rect(e[0] as Texture2D, e[1] as Rect2, false, e[2] as Color)
+		_tex.clear()
 		if _txt.is_empty():
 			return
 		var groups := {}

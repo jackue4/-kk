@@ -5,9 +5,9 @@ description: 在修仙游戏（D:\GodotProjects\修仙游戏，Godot 4.7）里�
 
 # 上古传承锻造（inherit-forge）
 
-一枚「上古传承」= 名录 `scripts/inherit/inherit_defs.gd` 的 ROSTER 里一条（48 枚，id / 名字 / 品阶 / 类型 / 图标都已定好）+ 一套招式。
+一枚「上古传承」= 名录 `scripts/inherit/inherit_defs.gd` 的 ROSTER 里一条（49 枚，含帝阶雷神宙斯 `APEX_TIER 5`、不进启灵池；id / 名字 / 品阶 / 类型 / 图标都已定好）+ 一套招式。
 框架（吃 / 计时 / 熟练门控 / 按槽觉醒 / 虚弱冷却 / 存档 / 界面 / 联机状态位）已经通用，**新做一枚只是写它自己的五个脚本 + 资源**。
-已做好的两枚是标杆：化龙（`scripts/heroes/def|kit|poses_dragon.gd`，神阶 · 兽）、金刚佛掌（`scripts/inherit/fozhang/`，天阶 · 武）。
+已做好的标杆：化龙（`scripts/heroes/def|kit|poses_dragon.gd`，神阶 · 兽）、金刚佛掌（`scripts/inherit/fozhang/`，天阶 · 武）、雷神宙斯（`scripts/inherit/leishen_zeus/`，帝阶）；截至 2026-12-09 `scripts/inherit/` 下已有 28 枚可玩（熔岩崩拳、飞瀑凝霜等），开工前挑同品阶 / 同类型的一枚对照。全项目文档见 `docs/04_技能设计规范.md`。
 
 > **视觉美术表现是重点打磨项**（用户 2026-12-02 原话：「给现在跟后续要做的传承……要注意视觉美术表现，重点打磨！」）。
 > 走查 PASS 只是及格线：画面花的时间不少于机制；常驻外形、每个大招的压迫六段、独有 3C 时刻（滑翔 / 冲浪 / 荡丝 / 隐身……）的画面都要逐帧拼图、
@@ -29,6 +29,8 @@ description: 在修仙游戏（D:\GodotProjects\修仙游戏，Godot 4.7）里�
 - 场景破坏：`kit.blast` / `kit.trench` · `HeroFx.block_ring` · `Vfx.dust / debris / crater / ground_break`。
 - 常驻外形：`dragon_half` + `dragon_half_outline` 换配色（不用新写着色器）。
 - 镜头：`fov_punch / add_trauma / kick_rush / impact`；觉醒终结用 `AwakenCine` 分镜 + `manga_frame` 冲击帧。
+**例外**：用户给了参考图时照图做，不拿上面的规矩去改造参考图（雷神宙斯就是照参考图走电影感白炽雷光、不走动漫硬边）。
+其它近期规矩：冲刺 / 追击要问 `CameraRig.fly_worth()` 才给飞扑运镜（目标远或大幅爬高时）；拟声字一律 `ComicSfx.pop`（场景里的 3D 公告板，不上屏幕层）；网页兼容渲染器里常驻光效别靠 `instance uniform`（会串位不画），用材质参数。
 只有现成的都表达不了时才写新着色器，而且新的也要守上面的动漫风（色阶硬边 + 墨线），进 `warm_nodes()`。交付报告里列出「复用了哪些现成效果、新写了哪些、为什么非新写不可」。
 
 ## 约定：一枚传承一个文件夹，不碰共用文件
@@ -113,9 +115,8 @@ python -I _tasks/trailer/run_hidden.py . _shots/<tag> --resolution 1280x720 -- -
 
 - 开游戏窗口给用户试（测试存档，不碰正式档）：`Start-Process <godot GUI exe> -ArgumentList '--path','"D:\GodotProjects\修仙游戏"','--','--inherit-grant=<id>:30:4:99'`（满级满觉醒 99 份，装配成本命）。
 - 报告：做了哪几招、每招 PvP 怎么破、走查结果、截图里能看的几张、还没做的。
-- **部署**：项目规矩是每次做完都部署网页（memory web-mobile-deploy），但同时有别的会话在改时只能有一个人推 gh-pages ——
-  批量里各会话**不要自己推**，做完通知负责部署的会话（叠包只换自己文件夹的 .gdc + 资源）。源码提交 / 推送要用户开口。
-- 把用户对这一枚的定调写进 memory（像 inherit-fozhang.md），踩到的通用坑补进 `references/quality-bar.md`。
+- **部署 / 提交 / 推送**：都要负责人明确授权才做（见 `docs/07_构建部署与性能.md`、`docs/08_协作约定.md`）。批量并行时各会话**不要自己推** gh-pages，做完通知负责部署的会话（叠包只换自己文件夹的 .gdc + 资源）。
+- 把用户对这一枚的定调写进 `_tasks/inherit/<id>/DESIGN.md`（同事的 agent 看不到你的 memory），踩到的通用坑补进 `references/quality-bar.md`。
 
 ## 批量做
 

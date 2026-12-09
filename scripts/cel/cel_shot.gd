@@ -97,9 +97,25 @@ static func run(m: Node) -> void:
 			cm.set_level(lvl)
 			await m._wait(1.4)
 			await m._shot("cel_%d_far%d" % [ri, lvl])
+		# `--cel-gpu`：远景机位上量 0 / 3 档的显卡耗时（各 120 帧平均）
+		if OS.get_cmdline_user_args().has("--cel-gpu"):
+			var vr: RID = m.get_viewport().get_viewport_rid()
+			RenderingServer.viewport_set_measure_render_time(vr, true)
+			var res: Array = []
+			for lvl: int in [0, 3, 0, 3]:
+				cm.set_level(lvl)
+				await m._wait(1.0)
+				var g := 0.0
+				for _i in 120:
+					await m.get_tree().process_frame
+					g += RenderingServer.viewport_get_measured_render_time_gpu(vr)
+				res.append("%d档 %.2f ms" % [lvl, g / 120.0])
+			print("[cel-gpu] 区域 %d 远景：%s" % [ri, " / ".join(res)])
 		for mob: Variant in made:
 			if mob != null and is_instance_valid(mob):
 				mob.queue_free()
+		if not is_instance_valid(rd):
+			break          # --cel-gpu 量得久，这一局可能已经结算了
 		rd._mobs.clear()
 	cm.set_level(0)
 	print("[cel] 拍完")

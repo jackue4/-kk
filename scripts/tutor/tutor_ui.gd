@@ -556,7 +556,8 @@ func _pause(on: bool) -> void:
 			tc.set("blocked", true)
 	else:
 		if _paused_by_me:
-			get_tree().paused = false
+			# 退出教学场时（tutor_level._exit_tree 关卡）这里已经不在树里了，get_tree() 是空的：用主循环解开暂停，不然整局卡在暂停里
+			(Engine.get_main_loop() as SceneTree).paused = false
 		_paused_by_me = false
 		if _mouse_was == Input.MOUSE_MODE_CAPTURED and m != null:
 			Input.mouse_mode = _mouse_was

@@ -17,8 +17,14 @@ extends RefCounted
 ##        blast 半径 FIN_R + FIN_SAT 处卫星落雷（每 FIN_SAT_GAP 秒一处，离圈心 ≥ FIN_SAT_MIN）+ FIN_TRENCH_N 条放射 trench（一帧一条）；
 ##        每个冻结的节点每 FIN_CHAIN_GAP 秒向圈心补一道雷（圈里每人 +0.3，最多 FIN_CHAIN_CAP ÷ 0.3 道带伤害），雷桩引爆、雷影踩灭；
 ##        冲击帧 2 + hitstop FIN_STOP + fov_punch。
-##   人矛合一：裁决后 FIN_RIDE 秒人化雷沿矛路落到矛身后 FIN_LAND_BACK 米（跪压巨矛的定格机位），巨矛立 FIN_STAND 秒（自带寿命，挂 Vfx.root）。
-##   收尾：裁决后 FIN_KNEEL 秒 kit.finish_all()（觉醒收掉 → 传承结束 → kit 调所有模块的 clear）。
+##   2026-12-09 改版（用户：「大招是丢下去，人不会跟着下去；雷神之矛丢下去的时候要有持续的空间裂缝划开效果，落地的地方展开一个空间裂缝，
+##        持续将周围的方块、对象吸附到里面，有一种黑洞吸引力的效果，过一段时间后关闭」）：
+##        人留在空中（不再人化雷追矛 / 跪压巨矛）；巨矛离手那一刻沿矛路划开一条长裂缝（lz_rift.slash，参考图二）；
+##        裁决后 FIN_HOLE_AT 秒落点开裂（lz_rift.hole，照用户录屏：十字细线 → 炸开成四角星），炸开那一下巨矛被吞进去；
+##        撑 FIN_HOLE_HOLD 秒：每 FIN_HOLE_PULL_GAP 秒把 FIN_HOLE_PULL_R 米里的人往圈心拉一下（fin_pull，力道按远近）、
+##        每 FIN_HOLE_BLAST_GAP 秒在圈外挖一下地（真炸出来的方块碎块被碎块池的吸引点吸进裂口）；长裂缝在合拢前从人这头往落点依次合上；
+##        合拢那一下 fin_close 把里面的人弹出去。镜头一直是神王视角，黑洞开着时慢慢往落点推近 FIN_HOLE_DOLLY 米。
+##   收尾：裁决后 FIN_KNEEL 秒（黑洞合上之后）kit.finish_all()（觉醒收掉 → 传承结束 → kit 调所有模块的 clear）。
 ##   镜头「神王视角」：演出机位（cm.cine_xf）—— 固定在起手朝向上：人身后 FIN_CAM_BACK、上方 FIN_CAM_UP、俯 FIN_CAM_PITCH_DEG 度，不跟圈转；
 ##        人在画面正中，圈心保证在画面里（见 _vis）。演出机位被别人占着（觉醒演出还在放开）时退回软请求 IDS.FIN_CAM_SOFT。
 ##   abort()：统一出口（传承被清 / 招被外面结束 / 挨打倒地）：还原 cm.lock_turn / 演出机位 / 天色 / 寿命冻结，收落点圈和巨矛，发 FIN_ABORT。幂等。
@@ -37,6 +43,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Poses := preload("res://scripts/combat_poses.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const LzDragon := preload("res://scripts/inherit/leishen_zeus/lz_dragon_orbit.gd")
+const LzRift := preload("res://scripts/inherit/leishen_zeus/lz_rift.gd")
 
 const PH_NONE := 0
 const PH_RISE := 1
@@ -92,6 +99,12 @@ var _rng := RandomNumberGenerator.new()
 var _dragon: WeakRef = null    # lz_dragon_orbit 节点
 var _rain_t := 0.0
 var _throw_rt := -1.0          # 巨矛离手后过了多久（真实秒；< 0 = 还没离手）
+var _slash: WeakRef = null     # 巨矛划开的长裂缝（画面）
+var _hole: WeakRef = null      # 落点的黑洞裂口（画面）
+var _hole_ph := 0              # 0 还没裂 1 十字 2 开着（吸）3 合上了
+var _pull_t := 0.0
+var _dig_t := 0.0
+var _held_pose := false
 static var _r_dragon: WeakRef = null   # 远端：别人放终结时那条龙
 
 # ---- 登场演出
@@ -182,7 +195,7 @@ func _column(c: Vector3, r: float, up: float) -> Array:
 	return out
 
 
-## 圆柱里每人打一下。mode 0 = 往下砸（略往外）· 1 = 往上掀 · 2 = 正上方劈下来（不带方向的小雷 / 连锁）
+## 圆柱里每人打一下。mode 0 = 往下砸（略往外）· 1 = 往上掀 · 2 = 正上方劈下来（不带方向的小雷 / 连锁）· 3 = 往圈心拽
 func _col_hit(c: Vector3, r: float, up: float, base: Dictionary, mode: int) -> int:
 	var n := 0
 	for e: Variant in _column(c, r, up):
@@ -194,6 +207,8 @@ func _col_hit(c: Vector3, r: float, up: float, base: Dictionary, mode: int) -> i
 				one["dir"] = (out * 0.6 + Vector3.DOWN).normalized()
 			1:
 				one["dir"] = (out * 0.5 + Vector3.UP).normalized()
+			3:
+				one["dir"] = (-out + Vector3.UP * 0.15).normalized()
 			_:
 				one["dir"] = Vector3.DOWN
 		if int(kit.hit(e, one)) >= 0:
@@ -291,6 +306,12 @@ func _begin_fin(start: Vector3) -> void:
 	_giant_make()
 	_throw_rt = -1.0
 	_rain_t = 0.0
+	_hole_ph = 0
+	_pull_t = 0.0
+	_dig_t = 0.0
+	_held_pose = false
+	_slash = null
+	_hole = null
 	_dragon_drop(0.1)
 	var dn: Node3D = LzDragon.make(_vfx_root(), player.global_position + Vector3.UP, true)
 	if dn != null:
@@ -299,7 +320,7 @@ func _begin_fin(start: Vector3) -> void:
 		_dragon = weakref(dn)
 	stat = {"done": false, "aborted": false, "early": false, "real": _real, "ctrl_max": _ctrl_max, "move_v": _move_v, "rise_h": 0.0, "ctrl_t": 0.0,
 		"lock_real": 0.0, "spear_hits": 0, "ground_hits": 0, "sat": 0, "trench": 0, "zaps": 0, "zap_hits": 0, "nodes": 0, "chain": 0, "chain_dmg": 0,
-		"chain_hits": 0, "frame1": false, "frame2": false, "cine": false, "ret": _ret, "land": Vector3.ZERO, "t_all": 0.0,
+		"chain_hits": 0, "pull_n": 0, "pull_hits": 0, "pull_by": {}, "dig": 0, "close_hits": 0, "hole": false, "hole_open_t": -1.0, "hole_eaten": 0, "slash": false, "frame1": false, "frame2": false, "cine": false, "ret": _ret, "land": Vector3.ZERO, "t_all": 0.0,
 		"intro_t": stat.get("intro_t", 0.0), "intro_blast": stat.get("intro_blast", 0), "intro_pillar_at": stat.get("intro_pillar_at", -1.0),
 		"intro_spear": stat.get("intro_spear", ""), "intro_arcs": stat.get("intro_arcs", 0), "warm_n": stat.get("warm_n", 0)}
 
@@ -536,6 +557,11 @@ func _tick_lock(dt: float, cdt: float) -> void:
 			var from: Vector3 = sp.global_position
 			var fly_t := maxf(IDS.FIN_LOCK_T - IDS.FIN_LOCK_RAISE, 0.05)
 			IDS.call_on(sp, "fly", [from, _ret, maxf(from.distance_to(_ret) / fly_t, 20.0), Callable(), {"keep": IDS.FIN_STAND + 0.6}])
+			# 矛路上划开一条长裂缝（跟着矛尖往前撕，一直张到黑洞要合上）
+			var sl: Variant = LzRift.slash(_vfx_root(), from, _ground(_ret) + Vector3.UP * 0.4, {"fly": fly_t, "width": IDS.FIN_SLASH_W, "aw": true, "life": IDS.FIN_KNEEL + 2.0})
+			if sl != null:
+				_slash = weakref(sl)
+				stat["slash"] = true
 		kit.vfx("flare", [player.center() + Vector3.UP * 1.6, 1.2, true, 0.14])
 		Sfx.play("whoosh_fist", -3.0, 0.6)
 		_throw_burst()
@@ -581,8 +607,7 @@ func _judge() -> void:
 	stat["spear_hits"] = _col_hit(c, IDS.FIN_R, IDS.FIN_COL_UP, IDS.HIT["fin_spear"], 0)
 	kit.blast(c, IDS.FIN_R, IDS.FIN_BLAST_POW, Vector3.DOWN)
 	_ride0 = player.global_position
-	_land = c - _in * IDS.FIN_LAND_BACK
-	_land.y = float(kit.floor_y(_land)) + IDS.FIN_LAND_UP
+	_land = player.global_position      # 2026-12-09 人留在空中（不再追矛落地）
 	var sp := _ref(_giant)
 	if sp != null:
 		IDS.call_on(sp, "stick_ground", [_ground(c), (_in + Vector3.DOWN * 2.2).normalized(), IDS.FIN_STAND])
@@ -611,7 +636,7 @@ func _tick_post(dt: float, cdt: float) -> void:
 	# 落地冲击（往上掀）
 	if not _ground_done and _t >= IDS.FIN_GROUND_DELAY:
 		_ground_done = true
-		stat["ground_hits"] = _col_hit(c, IDS.FIN_R, IDS.FIN_COL_UP, IDS.HIT["fin_ground"], 1)
+		stat["ground_hits"] = _col_hit(c, IDS.FIN_R, IDS.FIN_COL_UP, IDS.HIT["fin_ground"], 3)
 		kit.vfx("ring", [root, c + Vector3.UP * 0.3, Vector3.UP, IDS.FIN_R * 1.25, true, {"life": 0.7, "grow": 0.5}])
 		kit.vfx("smoke", [root, c, IDS.FIN_R * 0.8, true, {"life": 1.6, "ground": true, "n": 8, "lit": 0.4}])
 		kit.fx_send(IDS.FX_FIN_IMPACT, c, Vector3.UP, IDS.roll(IDS.FINI_GROUND, int(round(IDS.FIN_R * 10.0)), true))
@@ -638,18 +663,107 @@ func _tick_post(dt: float, cdt: float) -> void:
 	# 连锁：每个冻结的节点向圈心补一道雷
 	while _chain_i < _nodes.size() and _t >= IDS.FIN_CHAIN_AT + IDS.FIN_CHAIN_GAP * float(_chain_i):
 		_chain_one()
-	# 人化雷追矛 → 落在矛身后（坑沿这一侧）跪压巨矛
-	_land.y = float(kit.floor_y(_land)) + IDS.FIN_LAND_UP
-	if _t < IDS.FIN_RIDE:
-		var u := clampf(_t / IDS.FIN_RIDE, 0.0, 1.0)
-		_drive_to(_ride0.lerp(_land, u * u * (3.0 - 2.0 * u)), dt, IDS.FIN_RIDE_VMAX)
-	else:
-		if not _landed:
-			_do_land()
-		_drive_to(_land, dt, 30.0)
+	# 人留在空中看（2026-12-09：不再人化雷追矛落地）
+	_drive_to(_top, dt)
 	_face(c)
+	if not _held_pose and _t >= 0.45:
+		_held_pose = true
+		_rig_play(IDS.SEQ_FIN_HOLD)
+	_tick_hole(cdt)
 	if _t >= IDS.FIN_KNEEL:
+		stat["land"] = player.global_position
 		_finish()
+
+
+## 落点黑洞：FIN_HOLE_AT 开裂 → 十字 LzRift.CROSS 秒后炸开（吞掉巨矛）→ 撑 FIN_HOLE_HOLD 秒一直拉人 / 挖地 → 合拢弹人
+func _tick_hole(cdt: float) -> void:
+	var c := _ret
+	var t_open := IDS.FIN_HOLE_AT + LzRift.CROSS
+	var t_shut := t_open + IDS.FIN_HOLE_HOLD
+	if _hole_ph == 0 and _t >= IDS.FIN_HOLE_AT:
+		_hole_ph = 1
+		var hn: Variant = LzRift.hole(_vfx_root(), _ground(c), {"r": IDS.FIN_R, "hold": IDS.FIN_HOLE_HOLD, "aw": true})
+		_hole = weakref(hn) if hn != null else null
+		stat["hole"] = hn != null
+		kit.fx_send(IDS.FX_FIN_IMPACT, _ground(c), Vector3.UP, IDS.roll(IDS.FINI_HOLE, int(round(IDS.FIN_R * 10.0)), true))
+	if _hole_ph == 1 and _t >= t_open:
+		_hole_ph = 2
+		stat["hole_open_t"] = _t
+		_pull_t = 0.0
+		_dig_t = IDS.FIN_HOLE_BLAST_GAP * 0.5
+		var sp := _ref(_giant)
+		if sp != null:
+			IDS.call_on(sp, "vanish", [0.25, true])      # 巨矛被裂口吞进去
+		_giant = null
+		var cm: Variant = player.cam
+		if cm != null and is_instance_valid(cm):
+			cm.add_trauma(0.45)
+			cm.fov_punch(8.0)
+		kit.post("pulse", [c + Vector3.UP * IDS.FIN_R * 0.8, 1.3, {"aw": true, "flat": true}])
+		Combat.hitstop(0.06)
+	if _hole_ph == 2:
+		_pull_t -= cdt
+		while _pull_t <= 0.0:
+			_pull_t += IDS.FIN_HOLE_PULL_GAP
+			_hole_pull()
+		_dig_t -= cdt
+		while _dig_t <= 0.0:
+			_dig_t += IDS.FIN_HOLE_BLAST_GAP * (2.0 if Vfx.lite else 1.0)
+			_hole_dig()
+		# 长裂缝在黑洞炸开 FIN_SLASH_KEEP 秒后从人这头往落点依次合上（像被吸进去；别一直挡在黑洞前面）
+		var sl := _ref(_slash)
+		if sl != null and _t >= t_open + IDS.FIN_SLASH_KEEP:
+			sl.call("close", 0.0, 0.3)
+			_slash = null
+		if _t >= t_shut + LzRift.SHUT:
+			_hole_ph = 3
+			var hn2 := _ref(_hole)
+			if hn2 != null:
+				stat["hole_eaten"] = int(hn2.get("eaten"))
+			stat["close_hits"] = _col_hit(c, IDS.FIN_HOLE_PULL_R * 0.6, IDS.FIN_COL_UP, IDS.HIT["fin_close"], 1)
+			kit.vfx("ring", [kit.fx_root(), c + Vector3.UP * 2.0, Vector3.UP, IDS.FIN_R * 1.3, true, {"life": 0.5, "flare": false}])
+			if player.cam != null:
+				player.cam.add_trauma(0.4)
+			Sfx.play("fist_boom", 0.0, 0.7)
+
+
+## 黑洞拉一拍：圈心 FIN_HOLE_PULL_R 米 / 离地 FIN_HOLE_PULL_UP 米以内的人往圈心拽（离得越远拽得越狠，近处不会被甩过头）
+func _hole_pull() -> void:
+	var c := _ret
+	var base: Dictionary = IDS.HIT["fin_pull"]
+	var n := 0
+	var kb0 := float(IDS.FIN_HOLE_PULL_KB[0])
+	var kb1 := float(IDS.FIN_HOLE_PULL_KB[1])
+	for e: Variant in kit.seg_targets(c - Vector3.UP * IDS.FIN_COL_DOWN, c + Vector3.UP * IDS.FIN_HOLE_PULL_UP, IDS.FIN_HOLE_PULL_R):
+		if not IDS.ok(e) or not (e is Node3D):
+			continue
+		var ep := (e as Node3D).global_position
+		if ep.y > c.y + IDS.FIN_HOLE_PULL_UP + 0.5:
+			continue
+		var d := _flat(c - ep)
+		var dist := d.length()
+		var one := base.duplicate()
+		one["dir"] = (d.normalized() + Vector3.UP * 0.25).normalized() if dist > 0.4 else Vector3.UP
+		one["kb"] = lerpf(kb0, kb1, clampf(dist / IDS.FIN_HOLE_PULL_R, 0.0, 1.0)) if dist > 1.2 else 1.0
+		if int(kit.hit(e, one)) >= 0:
+			n += 1
+			var pb: Dictionary = stat.get("pull_by", {})
+			var iid := (e as Node3D).get_instance_id()
+			pb[iid] = int(pb.get(iid, 0)) + 1
+			stat["pull_by"] = pb
+	stat["pull_n"] = int(stat.get("pull_n", 0)) + 1
+	stat["pull_hits"] = int(stat.get("pull_hits", 0)) + n
+
+
+## 圈外挖一下地：真炸出来的方块碎块往里飞（碎块池的吸引点会把它们吸进裂口）
+func _hole_dig() -> void:
+	var c := _ret
+	var ang := _rng.randf() * TAU
+	var rr := IDS.FIN_R * _rng.randf_range(float(IDS.FIN_HOLE_BLAST_D[0]), float(IDS.FIN_HOLE_BLAST_D[1]))
+	var q := _ground(c + Vector3(cos(ang), 0.0, sin(ang)) * rr)
+	var inward := _flat(c - q).normalized() + Vector3.UP * 0.8
+	kit.blast(q, _rng.randf_range(float(IDS.FIN_HOLE_BLAST_R[0]), float(IDS.FIN_HOLE_BLAST_R[1])), 0.8, inward.normalized())
+	stat["dig"] = int(stat.get("dig", 0)) + 1
 
 
 func _chain_one() -> void:
@@ -672,31 +786,6 @@ func _chain_one() -> void:
 			kit.ask("anchor", "pop", [int(nd["id"]), IDS.ROD_BLOW])
 		"shade":
 			kit.ask("blink", "stomp", [from, 0.5])
-
-
-func _do_land() -> void:
-	_landed = true
-	var c := _ret
-	if player.global_position.distance_to(_land) > 1.5:
-		player.global_position = _land      # 路上被挡住了：直接落位
-	player.velocity = Vector3.ZERO
-	stat["land"] = _land
-	_rig_play(IDS.SEQ_FIN_LAND)
-	var root: Node = kit.fx_root()
-	kit.vfx("bolt", [root, _ride0, _land + Vector3.UP * 0.9, true, {"width": 0.1, "life": 0.3, "flashes": 2, "forks": 1, "ends": 1, "glow": 1.6}])
-	kit.vfx("afterglow", [root, _ride0, _land + Vector3.UP * 0.9, true, 0.5])
-	kit.vfx("impact", [root, _land, Vector3.UP, 2.2, true, {"post": false}])
-	kit.fx_send(IDS.FX_FIN_IMPACT, _land, _ride0 - _land, IDS.roll(IDS.FINI_LAND, 0, true))
-	if player.cam != null:
-		player.cam.add_trauma(0.35)
-	Sfx.play("slam", -2.0, 0.9)
-	# 定格机位：人在前景偏一侧、巨矛斜立在身前、坑铺在后面
-	var lc: Dictionary = IDS.FIN_LAND_CAM
-	var side := _in.cross(Vector3.UP).normalized()
-	var look := Vector3(c.x, _land.y, c.z) + Vector3.UP * float(lc["look_up"])
-	var eye := _land - _in * float(lc["back"]) + side * float(lc["side"]) + Vector3.UP * float(lc["up"])
-	eye.y = maxf(eye.y, float(kit.floor_y(eye)) + 0.8)
-	_land_xf = Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye)
 
 
 ## 正常收尾：先把自己这边还原，再 finish_all（觉醒收掉 → 传承结束 → kit 调 clear）
@@ -748,6 +837,11 @@ func abort() -> void:
 	if sp != null and not _judged:
 		IDS.call_on(sp, "vanish", [0.15, true])
 	_giant = null
+	var sl := _ref(_slash)
+	if sl != null:
+		sl.call("close", 0.0, 0.25)
+	_slash = null
+	_hole = null      # 已经开了的黑洞自己按时间合上（只是画面；拉人 / 挖地跟着停）
 	if IDS.peek("cine") != null:
 		IDS.soft("cine", "clear", [])
 	if player != null and is_instance_valid(player):
@@ -795,16 +889,28 @@ func _tick_cam(rdt: float) -> void:
 			k = u * u * (3.0 - 2.0 * u)
 			_cam_k = maxf(_cam_k, k)
 		PH_POST:
-			if _landed:
-				xf = _land_xf
-				fov = float(IDS.FIN_LAND_CAM["fov"])
+			# 2026-12-09 黑洞：机位转去对准裂口中心（整个四角星要在画面里）、离得太远先推近，之后一直慢慢往里推（原来的人矛合一定格机位删了）
+			var hn := _ref(_hole)
+			var hc: Vector3 = hn.call("center") if hn != null else _ret + Vector3.UP * IDS.FIN_R * 0.75
+			var d0 := xf.origin.distance_to(hc)
+			if d0 > 1.0:
+				var kk := smoothstep(0.0, 0.45, _t)
+				var push := smoothstep(0.0, IDS.FIN_HOLE_AT + LzRift.CROSS + 0.8, _t)
+				var ho := clampf((_t - IDS.FIN_HOLE_AT - LzRift.CROSS) / IDS.FIN_HOLE_HOLD, 0.0, 1.0)
+				var mv := maxf(d0 - maxf(IDS.FIN_HOLE_VIEW_D, d0 * 0.6), 0.0) * push + IDS.FIN_HOLE_DOLLY * ho * ho * (3.0 - 2.0 * ho)
+				xf.origin += (hc - xf.origin) / d0 * mv
+				var f0 := -xf.basis.z
+				var f1 := (hc - xf.origin).normalized()
+				var f := f0.slerp(f1, kk).normalized()
+				if absf(f.dot(Vector3.UP)) < 0.98:
+					xf.basis = Basis.looking_at(f, Vector3.UP)
 			if _t > IDS.FIN_KNEEL - IDS.FIN_CAM_OUT:
 				_cam_k = minf(_cam_k, clampf((IDS.FIN_KNEEL - _t) / IDS.FIN_CAM_OUT, 0.0, 1.0))      # 收尾前混回跟随机位
 			else:
 				_cam_k = move_toward(_cam_k, 1.0, rdt * 4.0)
 		_:
 			_cam_k = move_toward(_cam_k, 1.0, rdt * 4.0)
-	if _throw_rt >= 0.0 and not _landed:
+	if _throw_rt >= 0.0:
 		# 掷出：镜头跟着矛往圈里冲一截（0.14 秒冲到、裁决后退回），配上视野猛拉 = 速度冲击
 		var tt := _throw_rt
 		var dk := (1.0 - pow(1.0 - clampf(tt / 0.14, 0.0, 1.0), 3.0)) * (1.0 - smoothstep(0.45, 0.95, tt))
@@ -927,7 +1033,7 @@ func on_fx(tag: String, phase: String, _id: String, _data: Dictionary) -> void:
 func probe() -> Dictionary:
 	return {"ph": _ph, "t": _t, "all": _all, "ret": _ret, "top": _top, "p0": _p0, "step": _step, "real": _real, "ctrl_max": _ctrl_max, "move_v": _move_v,
 		"cine": _cine_mine, "k": _cam_k, "giant": _ref(_giant) != null, "warn": _ref(_warn) != null, "nodes": _nodes.size(), "fwd": _fwd0,
-		"intro": _in_on, "intro_t": _in_t, "landed": _landed}
+		"intro": _in_on, "intro_t": _in_t, "landed": _landed, "hole_ph": _hole_ph}
 
 
 # ================================================================ 登场演出
@@ -1140,6 +1246,7 @@ func _warm() -> void:
 		var r: Variant = IDS.soft(n, "warm_nodes", [])
 		if r is Array:
 			nodes.append_array(r)
+	nodes.append_array(LzRift.warm_nodes())
 	if nodes.is_empty():
 		return
 	var holder := Node3D.new()
@@ -1187,6 +1294,9 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 			return true
 		IDS.FX_FIN_RISE:
 			var rd: Variant = _r_dragon.get_ref() if _r_dragon != null else null
+			if sub == IDS.FIN_LOCK and dir.length_squared() > 1.0:
+				LzRift.slash(Vfx.root, pos + Vector3.UP * 3.4, pos + dir + Vector3.UP * 0.4, {"fly": IDS.FIN_LOCK_T, "width": IDS.FIN_SLASH_W, "aw": true,
+						"life": IDS.FIN_LOCK_T + IDS.FIN_HOLE_AT + LzRift.CROSS + IDS.FIN_SLASH_KEEP})
 			if sub == IDS.FIN_RISE:
 				IDS.soft("vfx", "ring", [null, pos + Vector3.UP * 0.3, Vector3.UP, 3.2, true, {"life": 0.5}])
 				IDS.soft("vfx", "bolt", [null, pos + dir + Vector3.UP * 16.0, pos, true, {"width": 0.08, "life": 0.4, "flashes": 2, "forks": 2, "ends": 0}])
@@ -1230,6 +1340,8 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 					IDS.soft("vfx", "smoke", [null, pos, rad * 0.8, true, {"life": 1.6, "ground": true, "n": 8, "lit": 0.4}])
 				IDS.FINI_SAT:
 					IDS.soft("vfx", "strike", [null, pos, rad, true, {"lead": 0.0, "cloud": false, "post": false, "height": 30.0}])
+				IDS.FINI_HOLE:
+					LzRift.hole(Vfx.root, pos, {"r": rad, "hold": IDS.FIN_HOLE_HOLD, "aw": true})
 				IDS.FINI_LAND:
 					IDS.soft("vfx", "bolt", [null, pos + dir, pos + Vector3.UP * 0.9, true, {"width": 0.1, "life": 0.3, "flashes": 2, "forks": 1, "ends": 1, "glow": 1.6}])
 					IDS.soft("vfx", "impact", [null, pos, Vector3.UP, 2.2, true, {"post": false}])

@@ -1846,7 +1846,9 @@ static var _mod_texs := {}
 static func _mod_tex(id: String) -> Texture2D:
 	if not _mod_texs.has(id):
 		var p := "res://assets/fajue/drops/%s.png" % id
-		_mod_texs[id] = (load(p) as Texture2D) if (FjDefs.is_mod(id) and ResourceLoader.exists(p)) else null
+		# 2026-12-09 美术交了法术（飞剑 / 玄冰锥）和十二条心法的图（同目录、同名），也走这里
+		var ok := FjDefs.is_mod(id) or FjDefs.is_spell(id) or FjRules.XINFA.has(id)
+		_mod_texs[id] = (load(p) as Texture2D) if (ok and ResourceLoader.exists(p)) else null
 	return _mod_texs[id]
 
 
@@ -1856,7 +1858,13 @@ func _token_on(ci: CanvasItem, c: Vector2, r: float, id: String, a: float, dead 
 	var inf := FjDefs.info(id)
 	var glyph := str(inf.get("glyph", "?"))
 	var al := a * (0.38 if dead else 1.0)
-	if FjDefs.is_spell(id):
+	if FjDefs.is_spell(id) and _mod_tex(id) != null:
+		# 2026-12-09 美术的法术图：比修饰大一圈（诀链的主角），背后照旧一团本色软光
+		if glow > 0.01:
+			VKSoft.soft(ci, c, Vector2(r, r) * 1.75, Color(inf["col"] as Color, 0.45 * glow * al))
+		var ss := r * 1.3
+		ci.draw_texture_rect(_mod_tex(id), Rect2(c - Vector2(ss, ss), Vector2(ss, ss) * 2.0), false, Color(1.0, 1.0, 1.0, al))
+	elif FjDefs.is_spell(id):
 		var col: Color = inf["col"]
 		var dark: Color = inf["dark"]
 		var hi: Color = inf["hi"]
@@ -1906,6 +1914,12 @@ func _xtoken_on(ci: CanvasItem, c: Vector2, r: float, id: String, a: float, on :
 	var inf: Dictionary = FjRules.XINFA[id]
 	var col := HK.vivid(inf["col"] as Color, 0.5, 0.95) if on else Color(0.42, 0.45, 0.52)
 	var al := a * (1.0 if on else 0.55)
+	var art := _mod_tex(id)
+	if art != null:
+		# 2026-12-09 美术的心法印：没寻到的压成灰蓝半透
+		var hs := r * 1.25
+		ci.draw_texture_rect(art, Rect2(c - Vector2(hs, hs), Vector2(hs, hs) * 2.0), false, Color(1.0, 1.0, 1.0, al) if on else Color(0.55, 0.58, 0.66, al))
+		return
 	var pts := FjSkin.hex(c, r)
 	VKSoft.soft(ci, c + Vector2(0.0, r * 0.22), Vector2(r * 1.3, r * 1.25), Color(0.0, 0.0, 0.0, 0.5 * al))
 	VKSoft.fill_v(ci, pts, Color(col.lightened(0.12), al), Color(col.darkened(0.5), al))

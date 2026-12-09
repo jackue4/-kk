@@ -22,6 +22,7 @@ uniform float line_far = 160.0;        // 轮廓线到这里淡没（米）
 uniform float crease_far = 36.0;       // 内部折线到这里淡没（米）
 uniform float world_lines = 0.0;       // 场景（没带记号的）描线的浓度：0 = 不描
 uniform float world_far = 120.0;
+uniform float world_sens = 1.0;        // 场景线的深度阈值倍数（12-09 全局场景描线：方块地形的小台阶别每级都描，只描明显的前后关系）
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -64,7 +65,8 @@ void fragment() {
 	float d3 = min(lin_depth(SCREEN_UV + vec2(0.0, px.y), INV_PROJECTION_MATRIX), sky_depth);
 	float d4 = min(lin_depth(SCREEN_UV - vec2(0.0, px.y), INV_PROJECTION_MATRIX), sky_depth);
 	float lap = (max(d1 + d2 - 2.0 * dc, 0.0) + max(d3 + d4 - 2.0 * dc, 0.0)) / max(dc, 0.4);
-	float edge_d = smoothstep(depth_sens, depth_sens * 2.2, lap) * (1.0 - smoothstep(line_far * 0.45, line_far, dc));
+	float sens = mix(depth_sens * world_sens, depth_sens, mk);
+	float edge_d = smoothstep(sens, sens * 2.2, lap) * (1.0 - smoothstep(mix(world_far, line_far, mk) * 0.45, mix(world_far, line_far, mk), dc));
 
 	vec3 nc = view_normal(SCREEN_UV);
 	float en = 0.0;

@@ -517,6 +517,19 @@ func _run() -> void:
 	print("[brawl-test] 主角拍野兽 %d 下（附近 60 米有没有：%s，主角 %s，mobs.player 对不对：%s）" % [hits, str(mobs.call("nearest", player.global_position, 60.0) != null), str(player.global_position), str(mobs.get("player") == player)])
 	await _wait(1.6)
 	_check(int(level.get("kills_mob")) > killed0, "主角斩妖记数（%d）、心得 %.0f" % [int(level.get("kills_mob")) - killed0, float(level.get("insight_shown"))])
+	# 2026-12-09：主角击败的进右上角队列（和大世界同一个 notify_feed）；手机上玩家牌在底部正中
+	var nt: Control = level.get("_note")
+	await _wait(0.1)
+	var ntx := str(nt.call("text_of", "")) if nt != null else ""
+	_check(nt != null and int(nt.get("n_pushed")) > 0 and ntx.contains("击败"), "右上角队列出了「击败」（%s，共起 %d 条）" % [ntx, int(nt.get("n_pushed")) if nt != null else 0])
+	await _shot("note")
+	if m.get("touch") != null:
+		var pl: Control = get_tree().get_first_node_in_group("player_plate")
+		var vs := pl.get_viewport_rect().size
+		_check(bool(pl.get("bottom")) and pl.position.y + pl.size.y * pl.scale.y > vs.y - 20.0 and absf(pl.position.x + pl.size.x * pl.scale.x * 0.5 - vs.x * 0.5) < 2.0,
+				"手机：玩家牌在底部正中（%s，屏 %s）" % [str(pl.position), str(vs)])
+		var ex: Rect2 = nt.call("extent")
+		_check(ex.end.x <= vs.x - 230.0, "手机：右上角队列让开「飞 / 阵」按钮列（右沿 %.0f / 屏宽 %.0f）" % [ex.end.x, vs.x])
 	# 5. 倒下 → 原地再起
 	player.force_ground()
 	player.dead = true

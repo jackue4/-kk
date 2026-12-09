@@ -1,4 +1,5 @@
 extends Control
+const VKMetaRealm := preload("res://scripts/vivid/vk_meta.gd")      # 2026-12-09 境界徽章图（realm_tex）
 ## 主界面左上角的玩家牌（hud.gd 建，大厅和大世界都有；2026-11-20 用户定的布局）：
 ##   圆头像：把主角当前境界那身装束的头肩现拍一张（换境界才重拍一次），外面一笔墨圆；
 ##           圈里那段弧 = 这一级修为攒了多少（石青；卡在瓶颈缺破境丹 / 布阵灵石时变朱砂），右下角小朱印 = 修为等级
@@ -82,6 +83,22 @@ var _rise := 0.0                       # 前沿发亮（刚涨过）
 var _lvup := 9.0                       # 「升级！」亮过之后多久
 var _bar_stuck := false
 var lvups_shown := 0                   # 自检用：条上翻过几次级
+## 2026-12-09 手机大世界「底部状态条」：用户「左上角的那行 ui 不要那么复杂了，放在屏幕底部居中的位置，血量 / 蓝条放在一排，最底部放经验值，
+## 觉醒蓄力的条放在血条上面，动态显示」。bottom = true 时头像 / 底片 / 境界签 / 战力都藏起来，气血 + 灵力并成一排、修为条贴在最底下
+## （境界写进修为条的字里），整块由 hud.gd 摆到屏幕底部正中；觉醒条是 hud.gd 的 _awk_vb，摆在气血条上面（BOT_AWK）。
+## 同日第二版（用户：「血条跟蓝条要拼接在一起，有点设计感，别独立开，大小也不一样，丑死了」）：
+##   气血 + 灵力同高、同一个斜率，共用一道斜接缝拼成一整根（灵力从气血的斜边接着往右）。
+## 第三版（用户：「蓝条血条连在一起即可，中间不要东西遮挡，背景也不要黑底，跟底部的经验条要有点间距」）：去掉接缝宝石和深色外框，修为条往下让开 12 像素。
+const BOT_SIZE := Vector2(600.0, 92.0)
+const BOT_BAR_Y := 28.0
+const BOT_BAR_H := 28.0
+const BOT_SEAM := 368.0                             # 气血条右上角的 x（接缝顶端）
+const BOT_HP := Rect2(0.0, BOT_BAR_Y, BOT_SEAM, BOT_BAR_H)
+const BOT_MP := Rect2(BOT_SEAM - BOT_BAR_H * 0.21 + 1.5, BOT_BAR_Y, 600.0 - (BOT_SEAM - BOT_BAR_H * 0.21 + 1.5), BOT_BAR_H)      # 斜率同 VK.SKEW：左边斜边和气血右边斜边平行
+const BOT_XP := Rect2(0.0, BOT_BAR_Y + BOT_BAR_H + 12.0, 600.0, 18.0)       # 修为（最底下，和上面那根隔 12）
+const BOT_AWK := Rect2(4.0, 2.0, 340.0, 16.0)       # 觉醒条的位置（hud.gd 照这个摆，在气血条正上方）
+var bottom := false
+var _row: Control                      # 战力那一行
 
 
 ## 战力：公式在 combat_stats.gd（2026-11-23 对标 Hammer：(血×10 + 攻×25 + 防×50) × (0.5 + 法宝百分比)，返回 float，炼气 3.75万 → 大乘 70 多亿）
@@ -147,6 +164,7 @@ func _ready() -> void:
 	row.size = Vector2(190.0, 38.0)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(row)
+	_row = row
 	var pl := _ink("战力", 15, Color(1, 1, 1, 0.72), false)
 	pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(pl)
@@ -197,6 +215,11 @@ func _draw_slip() -> void:
 		var tr := Rect2(BAR_X - 4.0, 68.0, tw, 30.0)
 		VK.fill(_slip, VK.shift(VK.para(tr), Vector2(3.0, 3.0)), VK.INK)
 		VK.fill(_slip, VK.para(tr), col)
+		# 2026-12-09 美术的境界徽章：压在签的右端（签右沿往外半枚）
+		var art := VKMetaRealm.realm_tex(maxi(_idx, 0))
+		if art != null:
+			var bs := 44.0
+			_slip.draw_texture_rect(art, Rect2(Vector2(tr.end.x - 6.0, tr.get_center().y - bs * 0.5), Vector2(bs, bs)), false)
 
 
 var _hp_prev := -1.0
@@ -324,6 +347,54 @@ func _draw_avatar() -> void:
 
 
 ## 飘字飞进身体那一下（insight_fx.gd 调）：条闪一下、弹一下
+## 切「底部状态条」/ 原来的左上角牌子（hud.gd 每帧按场合调，只在变了的时候重排）
+func set_bottom(on: bool) -> void:
+	if on == bottom or _hp == null:
+		return
+	bottom = on
+	_slip.visible = not on
+	_av.visible = not on
+	_realm.visible = not on
+	_row.visible = not on
+	if on:
+		size = BOT_SIZE
+		_hp.position = BOT_HP.position
+		_hp.size = BOT_HP.size
+		_mp.position = BOT_MP.position
+		_mp.size = BOT_MP.size
+		_mp.set("edge_w", 3.0)
+		_mp.set("segs", 6)
+		_mp.set("sheen", true)
+		# 数字压在条上（居中、白字墨边）：一排放不下条外的数字
+		_set_box(_hp_txt, Rect2(BOT_HP.position.x, BOT_HP.position.y - 4.0, BOT_HP.size.x, BOT_HP.size.y + 8.0), HORIZONTAL_ALIGNMENT_CENTER)
+		_set_box(_mp_txt, Rect2(BOT_MP.position.x, BOT_MP.position.y - 8.0, BOT_MP.size.x, BOT_MP.size.y + 16.0), HORIZONTAL_ALIGNMENT_CENTER)
+		_mp_txt.add_theme_font_size_override("font_size", 18)
+		_xpbar.position = BOT_XP.position
+		_xpbar.size = BOT_XP.size
+	else:
+		size = SIZE
+		_hp.position = Vector2(BAR_X, 17.0)
+		_hp.size = Vector2(HP_W, 24.0)
+		_mp.position = Vector2(BAR_X + 2.0, 47.0)
+		_mp.size = Vector2(MP_W, 13.0)
+		_mp.set("edge_w", 2.5)
+		_mp.set("segs", 0)
+		_mp.set("sheen", false)
+		_set_box(_hp_txt, Rect2(BAR_X + HP_W + 4.0, 13.0, RIGHT - BAR_X - HP_W - 2.0, 30.0), HORIZONTAL_ALIGNMENT_RIGHT)
+		_set_box(_mp_txt, Rect2(BAR_X + MP_W + 6.0, 39.0, RIGHT - BAR_X - MP_W - 4.0, 28.0), HORIZONTAL_ALIGNMENT_RIGHT)
+		_mp_txt.add_theme_font_size_override("font_size", 14)
+		_xpbar.position = XP_RECT.position
+		_xpbar.size = XP_RECT.size
+	_xpbar.pivot_offset = _xpbar.size * 0.5
+	_xpbar.queue_redraw()
+
+
+func _set_box(l: Label, r: Rect2, align: HorizontalAlignment) -> void:
+	l.position = r.position
+	l.size = r.size
+	l.horizontal_alignment = align
+
+
 func xp_pulse(col: Color) -> void:
 	_flash = 1.0
 	_flash_col = col
@@ -333,8 +404,8 @@ func xp_pulse(col: Color) -> void:
 
 
 func _draw_xpbar() -> void:
-	var w := XP_RECT.size.x
-	var h := XP_RECT.size.y
+	var w := _xpbar.size.x
+	var h := _xpbar.size.y
 	var full := Rect2(Vector2.ZERO, Vector2(w, h))
 	var k0 := VK.SKEW * 0.9
 	var d := h * k0
@@ -378,13 +449,14 @@ func _draw_xpbar() -> void:
 	# 字：Lv + 数，白字墨描边（得意黑）
 	var f := VK.title()
 	var txt := ""
+	var pre := ("%s期 · " % Realm.LIST[clampi(maxi(_idx, 0), 0, Realm.count() - 1)]["name"]) if bottom else ""
 	if _lvup < 0.9:
 		txt = "升级！ Lv.%d" % _d_lv
 	elif _bar_stuck:
-		txt = "Lv.%d　修为已满 · 渡劫突破" % _d_lv
+		txt = pre + "Lv.%d　修为已满 · 渡劫突破" % _d_lv
 	else:
-		txt = "Lv.%d　%s / %s" % [_d_lv, NumFmt.fmt(floorf(k * _d_need)), NumFmt.fmt(_d_need)]
-	VK.text(_xpbar, f, txt, w * 0.5, h * 0.5, 17, Color.WHITE, 1, 5, VK.INK)
+		txt = pre + "Lv.%d　%s / %s" % [_d_lv, NumFmt.fmt(floorf(k * _d_need)), NumFmt.fmt(_d_need)]
+	VK.text(_xpbar, f, txt, w * 0.5, h * 0.5, 16 if bottom else 17, Color.WHITE, 1, 5, VK.INK)
 
 
 ## 修为条每帧：显示的数追着 (lv, k) 走（涨：快追；跨级：先涨满、闪「升级！」、再从 0 起；掉 / 换档：直接对齐）
@@ -433,7 +505,9 @@ func set_values(realm_idx: int, hp_k: float, hp_max: int, mp: float, mp_max: flo
 	_mp.call("set_value", mp / maxf(mp_max, 1.0), false)
 	_mp.set("col", MP_COL2.lerp(VK.PINK, 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.02)) if mp_low else MP_COL2)
 	# 2026-11-23：气血上了万以后框里（76 像素）放不下「12.3万/12.3万」→ 只写当前值；一万以下照旧「当前/上限」
-	if hp_max >= 10000:
+	if bottom:
+		_hp_txt.text = "%s / %s" % [NumFmt.fmt(ceilf(hp_k * float(hp_max))), NumFmt.fmt(float(hp_max))]      # 底部条够宽：上了万也写全
+	elif hp_max >= 10000:
 		_hp_txt.text = NumFmt.fmt(ceilf(hp_k * float(hp_max)))
 	else:
 		_hp_txt.text = "%d/%d" % [int(ceil(hp_k * float(hp_max))), hp_max]
@@ -443,6 +517,7 @@ func set_values(realm_idx: int, hp_k: float, hp_max: int, mp: float, mp_max: flo
 	if rn != _realm.text:
 		_realm.text = rn
 		_slip.queue_redraw()
+
 	var ps := split_unit(NumFmt.fmt(pw))
 	_power.text = str(ps[0])
 	_power_u.text = str(ps[1])

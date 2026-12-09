@@ -76,7 +76,7 @@ def sync_scripts():
 
 def project_file():
     s = open(os.path.join(SRC, "project.godot"), "rb").read().decode("utf-8")
-    s = s.replace('config/name="修仙3C测试"', 'config/name="修仙宣传片录制"')
+    s = s.replace('config/name="超能学院"', 'config/name="修仙宣传片录制"').replace('config/name="修仙3C测试"', 'config/name="修仙宣传片录制"')
     s = s.replace("window/size/viewport_width=1600", "window/size/viewport_width=1920")
     s = s.replace("window/size/viewport_height=900", "window/size/viewport_height=1080\nwindow/size/borderless=true\nwindow/stretch/scale=1.2")
     assert "viewport_width=1920" in s and "stretch/scale=1.2" in s and "修仙宣传片录制" in s

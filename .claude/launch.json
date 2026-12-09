@@ -614,6 +614,20 @@
         "C:/Users/chenyahan/xian_web_zeus"
       ],
       "port": 8903
+    },
+    {
+      "name": "xian-web-city",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8797",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/chenyahan/xian_web_city_ovl"
+      ],
+      "port": 8797
     }
   ]
 }

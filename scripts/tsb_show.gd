@@ -1822,19 +1822,20 @@ func _fruit_drops() -> void:
 		await wait(0.3)
 		hud2.call("feed", InhDefs.shard_item(0, 2), 1)
 		await wait(0.25)
-		var fe0: Dictionary = (hud2.get("_feed") as Array)[0]
-		var nm_t := str((fe0["name"] as Label).text)
-		var cn_t := str((fe0["cnt"] as Label).text)
-		var dt_t := str((fe0["det"] as Label).text)
+		var nt: Node = hud2.get("_note")
+		var all0 := str(nt.call("text_of", "inh_shard"))      # 2026-12-09 右上角提示队列：「获得 传承碎片 +7 （灵 ×2 · 凡 ×5）」
 		await snap("fdrop_feed")
 		var one_row := int(hud2.get("n_feed")) == nf0 + 1
 		await wait(3.2)
 		hud2.call("feed", InhDefs.shard_item(2, 2), 1)
 		await wait(0.2)
-		var fe1: Dictionary = (hud2.get("_feed") as Array)[0]
-		var single := str((fe1["name"] as Label).text) == "玄阶碎片" and str((fe1["cnt"] as Label).text) == "×2" and not (fe1["det"] as Label).visible
-		feed_ok = one_row and nm_t == "传承碎片" and cn_t == "+7" and dt_t == "（灵 ×2 · 凡 ×5）" and single
-		feed_s = "%s %s %s（一条=%s，单阶「%s %s」）" % [nm_t, cn_t, dt_t, str(one_row), str((fe1["name"] as Label).text), str((fe1["cnt"] as Label).text)]
+		var all1 := str(nt.call("text_of", "inh_shard"))
+		var single := all1.contains("玄阶碎片 ×2") and not all1.contains("（")
+		feed_ok = one_row and all0.contains("传承碎片 +7") and all0.contains("（灵 ×2 · 凡 ×5）") and single
+		var nm_t := all0
+		var cn_t := ""
+		var dt_t := ""
+		feed_s = "%s %s %s（一条=%s，单阶「%s」）" % [nm_t, cn_t, dt_t, str(one_row), all1]
 	var mq: Vector3 = o + side * 10.0 + fwd * 14.0
 	mq.y = float(mgr.call("_ground", mq.x, mq.z))
 	mgr.call("_drop_item", mq, InhDefs.shard_item(1, 1), 0.45)

@@ -56,6 +56,6 @@ func _process(_dt: float) -> void:
 	_mat.set_shader_parameter("radius", float(b[1]))
 	_mat.set_shader_parameter("trans", float(b[2]))
 	var k4: Array = []
-	for i in 4:
+	for i in 6:      # 着色器里 keep[6]（12-09 主城头顶加了第 5 颗涩谷）
 		k4.append(keep[i] if i < keep.size() else Vector4.ZERO)
 	_mat.set_shader_parameter("keep", k4)

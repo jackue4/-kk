@@ -51,7 +51,40 @@ static func _star(ci: CanvasItem, r: Rect2, cx: float, cy: float, ro: float, ri:
 
 
 ## 在 r（正方形最好）里画一个图标
+## 2026-12-09 美术交的彩色图标：名字 → [图, 没图时退回哪个程序画的图标]。有图就画图（不染色），没图照旧程序画
+const ART := {
+	"lingshi": ["res://assets/ui/currency/lingshi.png", ""],
+	"power": ["res://assets/ui/currency/power.png", ""],
+	"cat_tool": ["res://assets/ui/shop/tool.png", "fajue"],
+	"cat_gear": ["res://assets/ui/shop/gear.png", "sword"],
+	"cat_key": ["res://assets/ui/shop/key.png", "pill"],
+	"cat_alchemy": ["res://assets/ui/shop/alchemy.png", "flame"],
+	"cat_ring": ["res://assets/ui/shop/ring.png", "wave"],
+	"cat_sell": ["res://assets/ui/shop/sell.png", "lingshi"],
+}
+static var _art := {}
+
+
+## 这个名字的美术图（没有 = null）
+static func art(name: String) -> Texture2D:
+	if not ART.has(name):
+		return null
+	if not _art.has(name):
+		var path := str((ART[name] as Array)[0])
+		_art[name] = load(path) if ResourceLoader.exists(path) else null
+	return _art[name]
+
+
 static func draw(ci: CanvasItem, name: String, r: Rect2, a: Color, b: Color) -> void:
+	if ART.has(name):
+		var t := art(name)
+		if t != null:
+			var s := minf(r.size.x, r.size.y) * 1.12      # 图里主体约占 85%：放大一点和程序画的一样满
+			ci.draw_texture_rect(t, Rect2(r.get_center() - Vector2(s, s) * 0.5, Vector2(s, s)), false)
+			return
+		var fb := str((ART[name] as Array)[1])
+		if fb != "":
+			name = fb
 	match name:
 		"bag", "prep":
 			_poly(ci, r, [0.2, 0.36, 0.8, 0.36, 0.86, 0.88, 0.14, 0.88], a)

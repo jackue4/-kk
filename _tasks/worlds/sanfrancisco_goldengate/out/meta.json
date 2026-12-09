@@ -1,0 +1,259 @@
+{
+ "area": "美国 旧金山 金门大桥一带",
+ "size_px": 3456,
+ "meters_per_pixel": 1,
+ "orientation": "北在上（UTM 10N 网格北），x 向东，y 向南",
+ "center_latlon": [
+  37.82,
+  -122.478
+ ],
+ "bbox_south_west_north_east": [
+  37.804334735903716,
+  -122.49774035298259,
+  37.83565698908426,
+  -122.45825502311762
+ ],
+ "terrain_height_16bit.png": "海拔米 = -3 + 像素值 / 65535 × 287（该区海拔范围 -3～284 米）",
+ "terrain_height.r16": "同上，小端 uint16 裸数据 3456×3456，给游戏读",
+ "building_height_16bit.png": "离地楼高米 = 像素值 / 10，0 = 没有楼；building_height.r16 是同样编码的裸数据",
+ "landuse.png": "0 空地 1 水 2 绿地 3 道路 4 铁路 5 桥 6 建筑 7 树林 8 沙滩",
+ "terrain_range_m": [
+  -3.0,
+  283.5
+ ],
+ "terrain_percentile_1_50_99_m": [
+  -3.0,
+  -3.0,
+  220.1
+ ],
+ "slope_share": {
+  "<3°": 0.8,
+  "3~8°": 0.028,
+  "8~20°": 0.043,
+  ">20°": 0.129
+ },
+ "landuse_share": {
+  "空地": 0.137,
+  "水": 0.774,
+  "绿地": 0.037,
+  "道路": 0.017,
+  "铁路": 0.0,
+  "桥": 0.006,
+  "建筑": 0.004,
+  "树林": 0.023,
+  "沙滩": 0.003
+ },
+ "open_flat_circles": {
+  "说明": "坡度<6°且没有楼 / 水 / 树 / 铁路的空地里，能放下的最大圆（互不重叠）",
+  "圆": [
+   {
+    "x": 1694,
+    "y": 0,
+    "diameter_m": 244
+   },
+   {
+    "x": 3455,
+    "y": 3455,
+    "diameter_m": 112
+   },
+   {
+    "x": 2731,
+    "y": 3455,
+    "diameter_m": 109
+   },
+   {
+    "x": 1905,
+    "y": 130,
+    "diameter_m": 105
+   }
+  ]
+ },
+ "open_ignoring_slope_circles": {
+  "说明": "不看坡度，只避开楼 / 水 / 树 / 铁路",
+  "圆": [
+   {
+    "x": 750,
+    "y": 0,
+    "diameter_m": 994
+   },
+   {
+    "x": 0,
+    "y": 747,
+    "diameter_m": 522
+   },
+   {
+    "x": 14,
+    "y": 1320,
+    "diameter_m": 314
+   }
+  ]
+ },
+ "buildings": 232,
+ "building_count_by_source": {
+  "height": 133,
+  "levels": 6,
+  "guess": 93
+ },
+ "building_area_share_by_source": null,
+ "landmarks": {
+  "Crissy Field": {
+   "osm_name": "Crissy Field",
+   "x": 2965,
+   "y": 3444
+  },
+  "Warming Hut": {
+   "osm_name": "Warming Hut",
+   "x": 2374,
+   "y": 3020
+  },
+  "Presidio": {
+   "osm_name": "Presidio Religious Activities Center",
+   "x": 1987,
+   "y": 3418
+  },
+  "Fort Baker": {
+   "osm_name": "Fort Baker Mine Depot (Bld 670)",
+   "x": 1700,
+   "y": 187
+  },
+  "Golden Gate Bridge": {
+   "osm_name": "Golden Gate Bridge Welcome Center",
+   "x": 2012,
+   "y": 3082
+  },
+  "Fort Point": {
+   "osm_name": "Fort Point Light",
+   "x": 1796,
+   "y": 2776
+  },
+  "Battery Spencer": {
+   "osm_name": "Battery Spencer Trail",
+   "x": 1330,
+   "y": 752
+  },
+  "Vista Point": {
+   "osm_name": "Vista Point Trail",
+   "x": 1546,
+   "y": 337
+  },
+  "区域最高点": {
+   "x": 677,
+   "y": 26,
+   "height_m": 283.5
+  }
+ },
+ "named_buildings_top": [
+  {
+   "name": "San Francisco Tower",
+   "x": 1740,
+   "y": 2391,
+   "source": "height",
+   "height_m": 225.0
+  },
+  {
+   "name": "Marin Tower",
+   "x": 1615,
+   "y": 1117,
+   "source": "height",
+   "height_m": 225.0
+  },
+  {
+   "name": "Fort Point Light",
+   "x": 1795,
+   "y": 2776,
+   "source": "guess",
+   "height_m": 15.0
+  },
+  {
+   "name": "Fort Point",
+   "x": 1811,
+   "y": 2775,
+   "source": "height",
+   "height_m": 15.0
+  },
+  {
+   "name": "Movement San Francisco",
+   "x": 2579,
+   "y": 3440,
+   "source": "height",
+   "height_m": 10.0
+  },
+  {
+   "name": "Greater Farallones Marine Sanctuary Visitor Center",
+   "x": 2699,
+   "y": 3339,
+   "source": "height",
+   "height_m": 10.0
+  },
+  {
+   "name": "La Petite Baleen",
+   "x": 2517,
+   "y": 3344,
+   "source": "height",
+   "height_m": 8.0
+  },
+  {
+   "name": "Presidio Religious Activities Center",
+   "x": 1987,
+   "y": 3417,
+   "source": "height",
+   "height_m": 8.0
+  },
+  {
+   "name": "Warming Hut",
+   "x": 2376,
+   "y": 3019,
+   "source": "height",
+   "height_m": 7.0
+  },
+  {
+   "name": "Round House Café",
+   "x": 1939,
+   "y": 3081,
+   "source": "guess",
+   "height_m": 7.0
+  },
+  {
+   "name": "Welcome Center",
+   "x": 2011,
+   "y": 3081,
+   "source": "guess",
+   "height_m": 7.0
+  },
+  {
+   "name": "Battery Kirby",
+   "x": 642,
+   "y": 925,
+   "source": "guess",
+   "height_m": 7.0
+  },
+  {
+   "name": "Ocean Climate Center",
+   "x": 2667,
+   "y": 3317,
+   "source": "height",
+   "height_m": 7.0
+  },
+  {
+   "name": "Fab lab",
+   "x": 1910,
+   "y": 35,
+   "source": "guess",
+   "height_m": 7.0
+  },
+  {
+   "name": "Fort Baker Mine Depot (Bld 670)",
+   "x": 1701,
+   "y": 192,
+   "source": "guess",
+   "height_m": 7.0
+  }
+ ],
+ "attribution": [
+  "地形: USGS 3D Elevation Program (3DEP)，美国政府公有领域数据",
+  "楼房/道路/水系: © OpenStreetMap contributors (ODbL)"
+ ],
+ "terrain_source": "USGS 3DEP 1 米裸地 DEM（不含楼、树、桥面），服务器按 UTM 10N 直接出 1 米网格；空洞占比 0.000；海面（高程<=0.3 米且没被楼 / 路 / 桥盖住）压平成 -3.0 米",
+ "note": "金门大桥桥面和塔不在地形里，要按地图的桥线和公开资料自己立（公开资料：主跨约 1280 米、塔高约 227 米、桥面离水约 67 米，不是本数据算出的）",
+ "sea_share": 0.773
+}

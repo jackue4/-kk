@@ -29,6 +29,7 @@ const InsightFx := preload("res://scripts/insight_fx.gd")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const Look := preload("res://scripts/look.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
+const NoteFeed := preload("res://scripts/vivid/notify_feed.gd")      # 2026-12-09 右上角「击败」队列（和大世界同一个）
 const VK := preload("res://scripts/vivid/vk.gd")      # 2026-12-08 晴空漫画风界面（_tasks/vivid/STYLE.md）
 const SH_SKY := preload("res://shaders/draw_sky.gdshader")
 const SH_GROUND := preload("res://shaders/brawl_ground.gdshader")
@@ -95,6 +96,7 @@ var _sub: Label
 var _mine: Label
 var _feed: VBoxContainer
 var _toast: Label
+var _note: Control          # 右上角提示队列：主角击败修士 / 妖兽（notify_feed.gd）
 var _toast_t := 0.0
 var _ui_t := 0.0
 var _tick: Node
@@ -632,6 +634,7 @@ func _process(dt: float) -> void:
 	worst_frame_ms = maxf(worst_frame_ms, dt * 1000.0) if _t > 3.0 else 0.0
 	_sky_mat.set_shader_parameter("t", _t)
 	_ground_mat.set_shader_parameter("t", _t)
+	_place_note()
 	_toast_t -= dt
 	_toast.modulate.a = clampf(_toast_t / 0.4, 0.0, 1.0)
 	_ui_t -= dt
@@ -715,11 +718,12 @@ func on_player_kill(kind: String, who: Node3D) -> void:
 		var amt := 40.0 + 12.0 * float(who.get("realm_idx") if who.get("realm_idx") != null else 0)
 		insight_total += amt
 		insight.call("launch", at, amt, 2)
-		say("击败 %s" % str(who.get("display_name") if who.get("display_name") != null else "修士"), Color(1.0, 0.84, 0.45))
+		_note.call("kill", str(who.get("display_name") if who.get("display_name") != null else "修士"), 3)      # 2026-12-09 右上角队列（原来是屏幕正中的提示条）
 	else:
 		kills_mob += 1
 		insight_total += 6.0
 		insight.call("launch", at, 6.0, 0)
+		_note.call("kill", str(who.call("state_name")) if who.has_method("state_name") else "妖兽", 0)
 
 
 ## insight_fx 的光点飞到身上时回调
@@ -825,7 +829,24 @@ func _build_ui() -> void:
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.modulate.a = 0.0
 	_ui.add_child(_toast)
+	_note = NoteFeed.new()
+	_note.set("touch", _touch_on())
+	_note.set("cap", 4 if _touch_on() else 6)
+	_note.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ui.add_child(_note)
 	_refresh_ui()
+
+
+## 真触屏（有 touch_controls）：右上角让开「飞 / 阵」那列按钮。网页版在电脑上开（mobile 但没触屏）照桌面摆
+func _touch_on() -> bool:
+	var m := get_parent()
+	return m != null and m.get("touch") != null
+
+
+## 右上角队列的锚点：手机右沿离屏幕右边 244（和大世界 raid_hud.NOTE_RIGHT_TOUCH 一样）；桌面贴右上角
+func _place_note() -> void:
+	var vs := get_viewport().get_visible_rect().size
+	_note.set("anchor", Vector2(roundf(vs.x - 244.0), 14.0) if _touch_on() else Vector2(roundf(vs.x - 28.0), 24.0))
 
 
 func _refresh_ui() -> void:

@@ -487,7 +487,30 @@ static func draw_crest(ci: CanvasItem, c: Vector2, r: float, rank: int, t := 0.0
 ## step = 这一境第几级（底下几枚小斜块）；dim = 还没到（压成灰）
 static func draw_realm_crest(ci: CanvasItem, c: Vector2, r: float, realm: int, step := -1, t := 0.0, dim := false) -> void:
 	var ri := clampi(realm, 0, REALM_GLYPH.size() - 1)
-	_badge(ci, c, r, realm_col(ri), REALM_GLYPH[ri], step, t, dim, ri >= 4)
+	var art := realm_tex(ri)
+	if art == null:
+		_badge(ci, c, r, realm_col(ri), REALM_GLYPH[ri], step, t, dim, ri >= 4)
+		return
+	# 2026-12-09 美术交的境界徽章（assets/ui/realm/realm_1..8）：图本身带外框和光芒，只画图 + 底下的阶；没到的压成灰蓝半透
+	var es := r * (2.5 + 0.04 * sin(t * 1.6))
+	ci.draw_texture_rect(art, Rect2(c - Vector2(es, es) * 0.5, Vector2(es, es)), false, Color(0.62, 0.66, 0.76, 0.55) if dim else Color.WHITE)
+	if step >= 0:
+		var bw := r * 0.24
+		var bh := maxf(r * 0.13, 5.0)
+		for i in 3:
+			var p := c + Vector2((float(i) - 1.0) * bw * 1.3 - bw * 0.5, r * 1.24)
+			var rr := Rect2(p, Vector2(bw, bh))
+			VK.fill(ci, VK.para(rr.grow(maxf(r * 0.02, 1.5))), INK)
+			VK.fill(ci, VK.para(rr), (LIME if i <= step else Color(1, 1, 1, 0.9)) if not dim else Color("c3cad8"))
+
+
+## 第 ri 境（0 起）的徽章图；没有 = null（退回程序画的章）
+static var _realm_art := {}
+static func realm_tex(ri: int) -> Texture2D:
+	if not _realm_art.has(ri):
+		var path := "res://assets/ui/realm/realm_%d.png" % (ri + 1)
+		_realm_art[ri] = load(path) if ResourceLoader.exists(path) else null
+	return _realm_art[ri]
 
 
 static func _badge(ci: CanvasItem, c: Vector2, r: float, col0: Color, glyph: String, step: int, t: float, dim: bool, rays: bool) -> void:

@@ -587,6 +587,7 @@ func refresh(p: Player, sm: SwordManager) -> void:
 	_speed.modulate.a = 1.0 if p.st != Player.St.GROUND else 0.0
 	_refresh_combat(p)
 	_refresh_cross(p)
+	_place_plate()
 	plate.refresh(p)
 	if _unl == null:
 		_unl = UnlockUI.new()
@@ -1290,6 +1291,33 @@ func _open_meta(key: String) -> void:
 		ab.call("_set_tab", key)
 
 
+## 2026-12-09 手机大世界：玩家牌换成「底部状态条」摆在屏幕底部正中（player_plate.set_bottom）；别处照旧左上角
+const PLATE_BOT_K := 1.0
+var _awk_a := 0.0                     # 底部状态条模式下觉醒条的显隐（0 ~ 1，跟着有没有蓄力慢慢出 / 收）
+
+
+func plate_bottom() -> bool:
+	if not touch or plate == null:
+		return false
+	if is_instance_valid(plate.get("raid")):
+		return true
+	var m := get_parent()      # 万仙斗法场 / 新手教学场这类不建搜打撤管理器的关卡：在关卡里就一样摆到底部（12-09 用户：最新改动要用到所有关卡）
+	return m != null and m.get("level") != null and not lobby
+
+
+func _place_plate() -> void:
+	var bot := plate_bottom()
+	plate.call("set_bottom", bot)
+	if bot:
+		var vs := get_viewport().get_visible_rect().size
+		var bs: Vector2 = Plate.BOT_SIZE * PLATE_BOT_K
+		plate.scale = Vector2.ONE * PLATE_BOT_K
+		plate.position = Vector2(roundf(vs.x * 0.5 - bs.x * 0.5), roundf(vs.y - bs.y - 6.0))
+	else:
+		plate.scale = Vector2(1.15, 1.15) if touch else Vector2.ONE
+		plate.position = Vector2(14, 12)
+
+
 ## 2026-11-25 觉醒槽：底部居中一根细条 + 一行字。英雄档满了提示「点『觉』/ 按 V」直接觉醒（不用再按住聚气），觉醒中条随剩余时间缩短。
 ## air = 人在空战里（地上觉醒不了：提示先腾空）
 func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
@@ -1297,6 +1325,13 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 	var w := 240.0
 	var x0 := vs.x * 0.5 - w * 0.5
 	var y0 := vs.y - 122.0
+	var bot := plate_bottom()
+	if bot:
+		# 底部状态条：觉醒条摆在气血条正上方、同宽（player_plate.BOT_AWK）
+		var ar: Rect2 = Plate.BOT_AWK
+		w = ar.size.x * plate.scale.x
+		x0 = plate.position.x + ar.position.x * plate.scale.x + 4.0
+		y0 = plate.position.y + ar.position.y * plate.scale.y + 6.0
 	_awk_lab.position = Vector2(x0 + w + 12.0, y0 - 10.0)      # 字放在条的右边：条上面那一行是锁定目标的血条 / 状态，叠在一起看不清
 	_awk_bg.position = Vector2(x0 - 2.0, y0 - 2.0)
 	_awk_bg.size = Vector2(w + 4.0, 10.0)
@@ -1312,6 +1347,14 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 	_awk_vb.visible = awk_on
 	if not awk_on:
 		return
+	# 底部状态条模式：动态显示——攒了觉醒（或正在觉醒）才浮出来，空槽时收掉；出来时从下面顶上来一点
+	var want := 1.0 if (not bot or a.awake_t > 0.0 or a.awaken > 0.5) else 0.0
+	_awk_a = move_toward(_awk_a, want, get_process_delta_time() * 4.0)
+	var aa := _awk_a if bot else 1.0
+	_awk_vb.modulate.a = aa
+	_awk_lab.self_modulate.a = aa
+	_awk_vb.position.y += 8.0 * (1.0 - aa)
+	_awk_lab.position.y += 8.0 * (1.0 - aa)
 	if a.awake_t > 0.0:
 		var full := float(a.get("_awake_dur")) if a.get("_awake_dur") != null else 14.0
 		_awk_fill.size = Vector2(w * clampf(a.awake_t / maxf(full, 0.1), 0.0, 1.0), 6.0)

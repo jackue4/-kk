@@ -102,6 +102,12 @@ static func _use(level: Node, opts: Dictionary) -> void:
 			wm = _world.mat
 			Vfx.terrain_hook = func(p: Vector3, r: float) -> bool: return blast(p, r, 1.0, Vector3.ZERO, {"hook": true})
 			_hooked = true
+		elif level.has_method("dx_city_blast"):
+			# 2026-12-09 涩谷关卡（scripts/city/）：楼按体素打坏、打穿承重整段坍塌，关卡自己算（dx_city_blast / dx_city_trench）
+			_mode = 4
+			_floor = Callable(level, "floor_at")
+			Vfx.terrain_hook = func(p: Vector3, r: float) -> bool: return blast(p, r, 1.0, Vector3.ZERO, {"hook": true})
+			_hooked = true
 		elif level.has_method("terrain_blast"):
 			_mode = 2
 			if w != null and is_instance_valid(w):
@@ -120,7 +126,7 @@ static func _use(level: Node, opts: Dictionary) -> void:
 		_fx.set_material(wm)
 
 
-## 现在是哪一种：1 真破坏（新图）/ 2 老大世界 / 3 只叠表现
+## 现在是哪一种：1 真破坏（新图）/ 2 老大世界 / 3 只叠表现 / 4 涩谷城市（楼体素化 + 坍塌，scripts/city/）
 static func mode() -> int:
 	return _mode if _lv != null and is_instance_valid(_lv) else 3
 
@@ -241,6 +247,8 @@ static func blast(pos: Vector3, radius: float, power := 1.0, dir := Vector3.ZERO
 			var gy := _ground(pos)
 			f.burst(Vector3(pos.x, gy, pos.z), dir, _plain_cols(), int((6.0 if Vfx.lite else 12.0) * power), 6.0 + r, 0.5 + r * 0.06, r * 0.4)
 	else:
+		if m == 4:
+			did = bool(_lv.call("dx_city_blast", pos, r, power, dir, {"quiet": quiet, "hook": hook}))
 		# 擂台台面：能真碎（arena_floor.gd）
 		if _tiles != null and is_instance_valid(_tiles):
 			var tr: Dictionary = _tiles.call("dx_tiles", pos, r)
@@ -279,6 +287,15 @@ static func blast(pos: Vector3, radius: float, power := 1.0, dir := Vector3.ZERO
 ## 只叠表现的关卡里 Vfx.quake 进来的那种什么都没做，不用广播
 static func hook_only_fx(m: int, hook: bool) -> bool:
 	return m == 3 and hook
+
+
+## 这一带地面方块的颜色（雷神终结的黑洞从地上吸起来的方块用；新图问地形，别的地方一组灰石色）
+static func ground_cols(pos: Vector3) -> Array:
+	if mode() == 1 and _world != null and is_instance_valid(_world):
+		var c: Array = _world.dx_ground_colors(pos.x, pos.z)
+		if not c.is_empty():
+			return c
+	return _plain_cols()
 
 
 static func _plain_cols() -> Array:
@@ -371,6 +388,8 @@ static func trench(from: Vector3, to: Vector3, width: float, power := 1.0, opts 
 				_lv.call("remote_blast", p2, r)
 			else:
 				_lv.call("terrain_blast", p2, r)
+	elif m == 4:
+		_lv.call("dx_city_trench", from, to, width, power)
 	elif not quiet:
 		var k := clampi(n / 2, 2, 5 if Vfx.lite else 9)
 		for i in k:
@@ -441,6 +460,15 @@ static func body_crash(pos: Vector3, vel: Vector3, body_r := 0.6) -> bool:
 				return false
 			var hit := blast(probe, clampf(1.3 + spd / 28.0, 1.6, 3.2), clampf(spd / 30.0, 0.6, 1.5), dn, {"depth_k": SHALLOW})
 			if hit and spd >= PIERCE_SPD:
+				stat["pierced"] = int(stat["pierced"]) + 1
+				return true
+			return false
+	if m == 4:
+		# 城市：撞上楼 → 砸个洞，够快就撞穿接着飞
+		var probe4 := pos + dn * (body_r + 0.5)
+		if bool(_lv.call("solid_at", probe4)) and probe4.y > float(_lv.call("ground", probe4.x, probe4.z)) + 0.3:
+			var hit4 := blast(probe4, clampf(1.4 + spd / 24.0, 1.8, 3.6), clampf(spd / 28.0, 0.6, 1.6), dn)
+			if hit4 and spd >= PIERCE_SPD:
 				stat["pierced"] = int(stat["pierced"]) + 1
 				return true
 			return false

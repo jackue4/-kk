@@ -1,0 +1,27 @@
+2026-12-09 16:1x gh-pages 0a996c1 -> 0f6dec2（叠包：底 = 线上 0a996c1；源码没提交，raid-block-world 工作区）
+用户原话：「兄弟，做的太好了，将游戏全局的渲染，都改成你现在调的这套配置」「然后将这个地图作为一个单独的关卡上传到游戏内，元婴可进」
+
+内容：
+- 涩谷全向十字路口关卡进游戏：主城头顶第 5 颗星球「涩谷」（hub_planets.gd，realm 3 = 元婴），飞近空间跳跃进图；
+  关卡里往高空飞过 360 米（city_level.EXIT_Y）回主城；进图提示 / 离开提示；左下（手机左上）常驻地图数据出处一行
+  （国土地理院 · 国土交通省 Project PLATEAU · © OpenStreetMap contributors (ODbL)）
+- main.gd：LEVEL_MIN_REALM city=3、LEVEL_TITLES 涩谷、进图分支 is_city（独立 solo 模式）、自检表加 --city-entry（网页版命令行不能指定场景）
+- back_blur 留白槽 4 → 6（第 5 颗星球不被虚化）
+- 电脑端全局三渲二（cel_mode.gd / cel_ink.gdshader / block_sky_cel.gdshader）换成涩谷那套：线性空间主光、灰蓝暗部、场景描线、
+  硬边云（域扭曲 + 旋转八度）；网页版不建 CelMode，不受影响
+- tutor_ui.gd：教学场退出时 get_tree() 为空导致一直暂停的修复；destruct.gd（城市关卡的打击转发）
+- 补字字体三个（font_title_patch / font_check / font_brush_subset 重跑）
+
+叠包规则（rules.txt，在 C:/Users/chenyahan/xian_web_city_ovl4/）：city_test.scn、shop_signs / tall_ / wide_ 广告图、三个字体、
+  assets/city/ scripts/city/ shaders/city/、block_sky_cel / cel_ink / back_blur 着色器、cel_mode / cel_shot / back_blur / destruct /
+  hub_planets / main / tutor_ui 的 .gdc。uid 表 / project.binary 用线上的（0a996c1 改名那版，已含涩谷的 uid）。
+pck_diff 线上 → 新包：只换上面 12 项、新增 111 项（涩谷数据 / 脚本 / 着色器 / 广告图），其它代理上线的东西一项没动。
+pck 79,124,012 -> 90,655,284；index.html 只改 fileSizes 的 index.pck。
+
+中途 gh-pages 两次被别的代理推进（db12526 -> 1ddb4dd 美术交付 -> 0a996c1 改名），每次都在新底上重新叠、重新测。
+
+验证：
+- 原生 --planet-test 9/9；-- --city-entry --max-lv（桌面 Forward+、兼容渲染器 + --touch）进图 / 落地 FPS 60 / 回主城全 OK；不带 --max-lv 炼气被拦
+- 网页（无界面 Edge 9398，探针页参数 -- --city-entry --max-lv --touch）：v4 包（= 上线包）两项 OK、0 SCRIPT ERROR
+  （网页里黑场到进图 55~93 秒 —— 无界面 Edge 慢，真浏览器没量；下一轮外圈改稀疏后会小很多）
+没做 / 没验：真手机内存（解压后地图 32 MB + 楼网格 39 MB）。

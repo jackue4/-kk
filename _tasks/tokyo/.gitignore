@@ -1,0 +1,4 @@
+# 原始数据可用 tools/fetch.py 重新下载
+raw/
+__pycache__/
+out/*.r16

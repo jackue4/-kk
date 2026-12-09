@@ -30,6 +30,7 @@ extends RefCounted
 ## 自检：stat（次数）· log（[名字, kit.now(), 本模块的战斗时钟, 附带]）· last_shot（最近一发的明细）。故意不写 class_name。
 
 const IDS := preload("res://scripts/inherit/leishen_zeus/lz_ids.gd")
+const ComicSfx := preload("res://scripts/comic_sfx.gd")
 const Proj := preload("res://scripts/spell_projectile.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
@@ -1106,6 +1107,8 @@ static func land_fx(rp: Vector3, d: Vector3, tier_n: int, aw_on: bool, root: Var
 	IDS.soft("vfx", "impact", [root, rp, Vector3.UP, 1.8 + 1.0 * float(t), aw_on])
 	IDS.soft("vfx", "flare", [rp + Vector3.UP * 0.8, 1.2 + 0.4 * float(t), aw_on, 0.16 + 0.03 * float(t)])
 	Vfx.flash_light(rp + Vector3.UP * 1.5, col, 6.0 + 4.0 * float(t), rad * 3.0, 0.35)
+	# 2026-12-09 漫画拟声字「BUMP!」（用户参考图，异次元学院战斗风）：场景里的 3D 公告板，档越高越大
+	ComicSfx.pop(rp + Vector3.UP * 3.0 + Vector3(0.0, 0.0, 0.0), "BUMP!", {"size": 0.9 + 0.12 * float(t), "life": 0.8 + 0.05 * float(t)})      # 场景里的公告板，三档约 4.3 米宽；抬到 3 米高，别和伤害数字 / 血条叠在一起
 	# 2 贴地两圈厚光环 + 空间波动
 	IDS.soft("vfx", "ring", [root, g + Vector3.UP * 0.1, Vector3.UP, rad * 1.5, aw_on, {"thick": 1.6, "life": 0.5, "flare": false}])
 	Vfx.space_ring(rp + Vector3.UP * 0.5, rad * (2.6 + 0.4 * float(t)), col, 0.55 + 0.1 * float(t), 0.05 + 0.02 * float(t))

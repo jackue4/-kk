@@ -166,7 +166,10 @@ static func tex(name: String) -> Texture2D:
 
 ## 道具图标：丹药 pill / 装备 gear / 材料 mat / 储物袋 pouch
 static func icon(kind: String) -> Texture2D:
+	if kind == "lingshi" and ResourceLoader.exists(LINGSHI_ART):
+		return load(LINGSHI_ART)      # 2026-12-09 美术交的灵石（价签 / 余额 / 出售 / 飞图标都用这一张）
 	return tex("icon_" + kind)
+const LINGSHI_ART := "res://assets/ui/currency/lingshi.png"
 
 
 static func _box(frame_name: String, frame_m: Vector2, margin: float, tint := TINT_PLAIN, line := LINE) -> PaperBox:

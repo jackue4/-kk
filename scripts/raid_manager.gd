@@ -1129,7 +1129,7 @@ func _net_small(tag: String, line: String) -> void:
 func net_loot(pos: Vector3, items: Array, title: String) -> void:
 	pos = geo.near(pos, player.global_position)
 	_drop_chest(Vector3(pos.x, _floor(pos.x, pos.z, pos.y + 0.5), pos.z), items, title)
-	hud.toast("%s 掉落在地" % title, Color(1.0, 0.85, 0.4))
+	hud.note("[color=#ffd23c][b]%s[/b][/color] 掉落在地" % title, "bag")
 
 
 # ---------- 雷劫 ----------
@@ -2403,6 +2403,7 @@ func _on_mob_died(m: Node3D) -> void:
 		if geo.fixed:
 			ck *= float(zk["xp"])      # 新图的心得倍率
 		add_insight(m.lv, m.xp_k * ck, m.center(), 2 if m.boss else (1 if m.elite else 0), ri, false, m.xp_k)      # 传承熟练按怪本身的 xp_k
+		hud.kill_note(str(m.display_name), 2 if m.boss else (1 if m.elite else 0))      # 2026-12-09 右上角「击败 X」
 	if geo.fixed and bool(m.get_meta("summoned", false)):
 		return      # 首领召唤的小怪：不掉东西
 	var dep := depth_of(ri, pos)       # 掉落按怪倒下的地方的深度
@@ -2697,7 +2698,7 @@ func site_loot(items: Array, pos: Vector3, from: String) -> void:
 	# 2026-11-30 用户：「开完箱子后，不要自动拾取，所有掉落物从箱子中掉出来，要有爆开，物理掉落到地面上的表现」——
 	# 不再丢一个装着全部东西的储物袋，而是一件件从搜点上方炸出来、抛物线落地弹两下，散在周围自己去捡
 	spill(pos + Vector3.UP * 0.9, items, pos)
-	hud.toast("%s：散落 %d 件" % [from, items.size()], Data.TIER_COLORS[best])
+	hud.note("[b]%s[/b]：散落 [color=#ffd23c][b]%d[/b][/color] 件" % [from, items.size()], "chest", Data.TIER_COLORS[best].lightened(0.25))
 	Sfx.play("perfect", -10.0, 1.2 + 0.1 * float(best))
 
 
@@ -2979,7 +2980,7 @@ func _on_rival_died(f: Node3D) -> void:
 	bag_l.append_array(_inh_roll("rival", ri, 0.9 + zb + depth_of(ri, pos)))      # 2026-11-26 上古传承：灵晶 ×1、古魂 10%、碎片 30%
 	bag_l.append_array(FjWorld.roll(self, "chest", ri, depth_of(ri, pos), Prog.mob_tag(ri, f.lv)))      # 2026-12-01 法诀：修士的储物袋里过半有功法
 	_drop_chest(pos, bag_l, "%s 的储物袋" % f.display_name)
-	hud.toast("击败 %s，掉落储物袋" % f.display_name, Color(1.0, 0.85, 0.4))
+	hud.kill_note(str(f.display_name), 3, "掉落储物袋")      # 2026-12-09 右上角提示队列
 
 
 # ---------- 掉落 / 背包 / 修为 ----------

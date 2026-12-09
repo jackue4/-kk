@@ -43,6 +43,10 @@ var _bn := PackedByteArray()
 var _next := 0
 var _frame := 0
 var _use_world := false
+## 2026-12-09 吸引点（雷神终结落点的黑洞裂缝）：[{id, p, r, k, t, eat}]。r 米里的碎块（飞着的、落定的）被往 p 拉、绕着转、越近越小，离 p eat 米以内缩没
+var wells: Array = []
+var eaten := 0                 # 被吸引点吞掉了几块（自检看）
+var _well_id := 0
 
 
 func _init() -> void:
@@ -163,6 +167,27 @@ func chunk(pos: Vector3, vel: Vector3, size: Vector3, col: Color, floor_y: float
 	peak = maxi(peak, live)
 
 
+## 加一个吸引点：sec 秒内 r 米里的碎块往 p 拉，k = 拉力（米 / 秒²，离得越近越大）。返回编号（drop_well 提前收）
+func well(p: Vector3, r: float, k: float, sec: float, eat := 0.9) -> int:
+	_well_id += 1
+	wells.append({"id": _well_id, "p": p, "r": maxf(r, 0.5), "k": k, "t": sec, "eat": eat})
+	return _well_id
+
+
+func drop_well(id: int) -> void:
+	for i in range(wells.size() - 1, -1, -1):
+		if int(wells[i]["id"]) == id:
+			wells.remove_at(i)
+
+
+## 这一点在哪个吸引点里（-1 = 不在）
+func _well_at(p: Vector3) -> int:
+	for k in wells.size():
+		if p.distance_squared_to(wells[k]["p"] as Vector3) < float(wells[k]["r"]) * float(wells[k]["r"]):
+			return k
+	return -1
+
+
 ## 地面炸开：从 pos（贴地）往上往外掀起 n 块（dir = 冲击的去向，ZERO = 正上方），颜色从 cols 里挑
 func burst(pos: Vector3, dir: Vector3, cols: Array, n: int, speed: float, size: float, spread := 1.0) -> void:
 	if n <= 0 or cols.is_empty() or not _near(pos):
@@ -270,6 +295,10 @@ func _process(dt: float) -> void:
 			j[2] = i + 1
 			if Time.get_ticks_usec() - t0 > JOB_US:
 				break
+	for k in range(wells.size() - 1, -1, -1):
+		wells[k]["t"] = float(wells[k]["t"]) - dt
+		if float(wells[k]["t"]) <= 0.0:
+			wells.remove_at(k)
 	if live <= 0:
 		return
 	dt = minf(dt, MAX_DT)
@@ -281,11 +310,18 @@ func _process(dt: float) -> void:
 		if st == 0:
 			continue
 		if st == 2:
-			_t[i] -= dt
-			if _t[i] <= 0.0:
-				_st[i] = 3
-				_t[i] = FADE
-			continue
+			if not wells.is_empty() and _well_at(_p[i]) >= 0:
+				# 落定的也被吸起来
+				_st[i] = 1
+				_v[i] = Vector3(0.0, 3.0, 0.0)
+				_bn[i] = 1
+				st = 1
+			else:
+				_t[i] -= dt
+				if _t[i] <= 0.0:
+					_st[i] = 3
+					_t[i] = FADE
+				continue
 		if st == 3:
 			_t[i] -= dt
 			if _t[i] <= 0.0:
@@ -298,13 +334,39 @@ func _process(dt: float) -> void:
 			continue
 		var v := _v[i]
 		v.y -= GRAV * dt
+		var pulled := false
+		if not wells.is_empty():
+			var wk := _well_at(_p[i])
+			if wk >= 0:
+				var wl: Dictionary = wells[wk]
+				var to: Vector3 = (wl["p"] as Vector3) - _p[i]
+				var d := to.length()
+				if d < float(wl["eat"]):
+					_st[i] = 3
+					_t[i] = FADE * 0.3
+					eaten += 1
+					continue
+				pulled = true
+				var n := to / d
+				var wr := float(wl["r"])
+				var ak := float(wl["k"]) * (0.45 + 1.5 * (1.0 - d / wr))
+				v.y += GRAV * dt * 0.92
+				v += (n * ak + Vector3.UP.cross(n) * ak * 0.32) * dt
+				# 往圈心拐（别一直绕着转）+ 限速
+				var sp := v.length()
+				v = v.lerp(n * sp, clampf(dt * 2.4, 0.0, 1.0)).limit_length(30.0)
+				_sz[i] = _sz[i] * exp(-dt * 2.0 * (1.0 - d / wr))
+				_w[i] = _w[i] * (1.0 + dt * 1.5)
 		var p := _p[i] + v * dt
 		var w := _w[i]
 		var half := _sz[i].y * 0.5
 		if v.y < 0.0 and (i + _frame) % 3 == 0:
 			_fy[i] = _floor(p.x, p.z, p.y + 0.5, _fy[i])
 		var fy := _fy[i]
-		if p.y < fy + half:
+		if p.y < fy + half and pulled:
+			p.y = fy + half
+			v.y = maxf(v.y, 2.5)
+		elif p.y < fy + half:
 			p.y = fy + half
 			if v.y < -4.0 and _bn[i] < 1:
 				v = Vector3(v.x * 0.55, -v.y * 0.3, v.z * 0.55)

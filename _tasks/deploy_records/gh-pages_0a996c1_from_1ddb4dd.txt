@@ -1,0 +1,9 @@
+2026-12-09 15:4x gh-pages 1ddb4dd -> 0a996c1（叠包，底 = 线上 1ddb4dd；源码没提交）
+用户原话：「改，先迁存档」（游戏内部名字改成「超能学院」）
+- project.godot config/name 修仙3C测试 → 超能学院；新增 [autoload] SaveMigrate = scripts/save_migrate.gd
+- save_migrate.gd：桌面端开机（autoload _init，早于主场景读档）新目录没有记号 user://.migrated_from_old_name 时，把老目录 app_userdata/修仙3C测试 顶层文件逐个拷过来（同名不盖、子目录缓存不搬、老目录留着）；网页版跳过（user:// 固定 /userfs）
+- _tasks/promo/mkproj.py：录制工程改名的替换也认新名字
+- 网页标题 <title> 改成 超能学院
+叠包：换 project.binary / uid 表，加 save_migrate.gdc + remap、assets/ui/app/app_icon.png / logo.png 原图（图标设置引用）。pck 78,569,280 -> 79,124,012。
+验证：本机第一次开机搬了 10 个文件，xiuxian_profile.json / xiuxian_ex_profile.json 和老目录逐字节一致；网页（无界面 Edge 8943）--art-test --touch 10/10、0 SCRIPT ERROR。
+局域网 PC 包没重打：下次打包时自动带上（同事机器上第一次开也会搬存档）。

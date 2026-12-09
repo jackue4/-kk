@@ -1,0 +1,268 @@
+{
+ "area": "瑞士 因特拉肯（两湖之间的河谷）",
+ "size_px": 3456,
+ "meters_per_pixel": 1,
+ "orientation": "北在上（LV95 网格北），x 向东，y 向南",
+ "center_latlon": [
+  46.689,
+  7.865
+ ],
+ "bbox_south_west_north_east": [
+  46.67403912111354,
+  7.843770051002378,
+  46.70529632527514,
+  7.889193809908085
+ ],
+ "terrain_height_16bit.png": "海拔米 = 555 + 像素值 / 65535 × 1030（该区海拔范围 555～1585 米）",
+ "terrain_height.r16": "同上，小端 uint16 裸数据 3456×3456，给游戏读",
+ "building_height_16bit.png": "离地楼高米 = 像素值 / 10，0 = 没有楼；building_height.r16 是同样编码的裸数据",
+ "landuse.png": "0 空地 1 水 2 绿地 3 道路 4 铁路 5 桥 6 建筑 7 树林 8 沙滩",
+ "terrain_range_m": [
+  555.6,
+  1585.0
+ ],
+ "terrain_percentile_1_50_99_m": [
+  560.9,
+  575.5,
+  1441.5
+ ],
+ "slope_share": {
+  "<3°": 0.433,
+  "3~8°": 0.097,
+  "8~20°": 0.08,
+  ">20°": 0.39
+ },
+ "landuse_share": {
+  "空地": 0.308,
+  "水": 0.041,
+  "绿地": 0.113,
+  "道路": 0.075,
+  "铁路": 0.008,
+  "桥": 0.002,
+  "建筑": 0.078,
+  "树林": 0.375,
+  "沙滩": 0.0
+ },
+ "open_flat_circles": {
+  "说明": "坡度<6°且没有楼 / 水 / 树 / 铁路的空地里，能放下的最大圆（互不重叠）",
+  "圆": [
+   {
+    "x": 2806,
+    "y": 2964,
+    "diameter_m": 551
+   },
+   {
+    "x": 3252,
+    "y": 2142,
+    "diameter_m": 318
+   },
+   {
+    "x": 2998,
+    "y": 1493,
+    "diameter_m": 297
+   },
+   {
+    "x": 3455,
+    "y": 3190,
+    "diameter_m": 291
+   }
+  ]
+ },
+ "open_ignoring_slope_circles": {
+  "说明": "不看坡度，只避开楼 / 水 / 树 / 铁路",
+  "圆": [
+   {
+    "x": 2845,
+    "y": 2997,
+    "diameter_m": 658
+   },
+   {
+    "x": 3254,
+    "y": 2143,
+    "diameter_m": 323
+   },
+   {
+    "x": 3012,
+    "y": 1497,
+    "diameter_m": 311
+   }
+  ]
+ },
+ "buildings": 4883,
+ "building_count_by_source": {
+  "height": 55,
+  "levels": 109,
+  "guess": 4719
+ },
+ "building_area_share_by_source": null,
+ "landmarks": {
+  "Kursaal": {
+   "osm_name": "Kursaal-Brunnen",
+   "x": 1128,
+   "y": 1917
+  },
+  "Schloss": {
+   "osm_name": "Schlosspark",
+   "x": 1479,
+   "y": 1966
+  },
+  "Höhematte": {
+   "osm_name": "Gleitschirmlandeplatz Höhematte",
+   "x": 1111,
+   "y": 2103
+  },
+  "Heimwehfluh": {
+   "osm_name": "Heimwehfluhturm",
+   "x": 468,
+   "y": 3309
+  },
+  "Interlaken West": {
+   "osm_name": "Kindergarten Interlaken West",
+   "x": 902,
+   "y": 2587
+  },
+  "Harder": {
+   "osm_name": "Harder Kulm",
+   "x": 840,
+   "y": 777
+  },
+  "Victoria": {
+   "osm_name": "VICTORIA-JUNGFRAU",
+   "x": 1014,
+   "y": 2036
+  },
+  "Casino": {
+   "osm_name": "Casino-Kursaal",
+   "x": 1090,
+   "y": 1846
+  },
+  "Bahnhof": {
+   "osm_name": "Bahnhofstrasse",
+   "x": 563,
+   "y": 2363
+  },
+  "区域最高点": {
+   "x": 1288,
+   "y": 101,
+   "height_m": 1585.0
+  },
+  "区域最低点": {
+   "x": 346,
+   "y": 3094,
+   "height_m": 555.6
+  }
+ },
+ "named_buildings_top": [
+  {
+   "name": "Aletsch",
+   "x": 2545,
+   "y": 2661,
+   "source": "height",
+   "height_m": 44.0
+  },
+  {
+   "name": "Megastones",
+   "x": 2505,
+   "y": 2593,
+   "source": "height",
+   "height_m": 44.0
+  },
+  {
+   "name": "Nasca",
+   "x": 2620,
+   "y": 2676,
+   "source": "height",
+   "height_m": 44.0
+  },
+  {
+   "name": "Orient",
+   "x": 2594,
+   "y": 2482,
+   "source": "height",
+   "height_m": 44.0
+  },
+  {
+   "name": "Vimana",
+   "x": 2668,
+   "y": 2499,
+   "source": "height",
+   "height_m": 44.0
+  },
+  {
+   "name": "Maya",
+   "x": 2531,
+   "y": 2522,
+   "source": "height",
+   "height_m": 44.0
+  },
+  {
+   "name": "Panorama Café",
+   "x": 2608,
+   "y": 2580,
+   "source": "height",
+   "height_m": 44.0
+  },
+  {
+   "name": "Savoy",
+   "x": 1087,
+   "y": 2353,
+   "source": "height",
+   "height_m": 22.0
+  },
+  {
+   "name": "Grand Beau-Rivage",
+   "x": 1581,
+   "y": 1722,
+   "source": "levels",
+   "height_m": 20.2
+  },
+  {
+   "name": "VICTORIA-JUNGFRAU",
+   "x": 1017,
+   "y": 2027,
+   "source": "guess",
+   "height_m": 20.0
+  },
+  {
+   "name": "Evangelisch-Reformierte Kirche Unterseen",
+   "x": 427,
+   "y": 1961,
+   "source": "guess",
+   "height_m": 18.0
+  },
+  {
+   "name": "Heiliggeist",
+   "x": 1554,
+   "y": 1915,
+   "source": "guess",
+   "height_m": 18.0
+  },
+  {
+   "name": "Pfarramt",
+   "x": 1563,
+   "y": 1934,
+   "source": "guess",
+   "height_m": 18.0
+  },
+  {
+   "name": "Schlosskirche",
+   "x": 1562,
+   "y": 1970,
+   "source": "guess",
+   "height_m": 18.0
+  },
+  {
+   "name": "Kirchgemeindehaus Matten",
+   "x": 1976,
+   "y": 2771,
+   "source": "guess",
+   "height_m": 18.0
+  }
+ ],
+ "attribution": [
+  "地形: © swisstopo swissALTI3D（开放数据，OGD）",
+  "楼房/道路/水系: © OpenStreetMap contributors (ODbL)"
+ ],
+ "terrain_source": "swissALTI3D 2 米 DTM（裸地，不含楼和树），测绘年份 ['2025']，上采样到 1 米；孔洞占比 0.000",
+ "note": "平坦的河谷底（约 560 米）夹在北坡和南面山脚之间；楼高来自地图标注，没标的按 9 米估，树高没有"
+}

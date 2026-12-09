@@ -65,6 +65,12 @@ const MOVE_HOLD := 0.4     # 低境界：「飞」按住这么久 = 起飞（点
 ## 2026-11-24 英雄档（搜打撤 PvP）：剑 / 诀 / 阵 / 罡 这四个按钮就是 E / Z / Q / R 四个技能键，字按英雄换（kit 的 touch_text：
 ## 御剑 剑 / 诀 / 阵 / 罡，苍鸿 瞬 / 回 / 月 / 刃，觉醒后 狱 / 域 / 天 / 归），腾空才露出来；阵 / 罡 挪到攻击键那一簇里（下面的位置）
 const HERO_SLOT := {"shot": 0, "art": 1, "summon": 2, "ult": 3}
+## 2026-12-09 美术交的按钮图标（_tasks/art_requests/：只画图标本体，圆底 / 外圈 / 冷却扫圈照旧程序画）。
+## 有图画图、没图退回字；键上换成临时字（脱 / 瞬 / 收 / 掷 / 遁 / 落、化龙剩几秒、锁）的时候照旧写字。
+const ICON_DIR := "res://assets/ui/touch/"
+const SLOT_KEY := ["e", "z", "q", "r"]       # 技能四键 = E / Z / Q / R（HERO_SLOT 的下标）
+const ICON_K := 1.32                         # 图标边长 = 半径 × 这个（256 的图里主体约占 200）
+static var _icons := {}                      # 路径 → Texture2D（没有这张图存 null，免得每帧问磁盘）
 const HERO_POS := {"summon": [Vector2(-480, -130), 52.0], "ult": [Vector2(-395, -410), 52.0]}
 
 var player: Player
@@ -1031,6 +1037,35 @@ func _btn_look(i: int) -> Dictionary:
 		txt = str(player.fruit.call("glyph"))      # 2026-11-26 晚 上古传承：本命那枚的字（化龙 =「龙」）
 	if fr_active:
 		txt = str(int(ceilf(float(player.fruit.get("fruit_t")))))      # 化龙中：剩几秒
+	# 2026-12-09 图标：键上是本字（没换成临时字）才用图
+	var img := ""
+	if hint == "" and not accept and not clash and player != null:
+		if _hero() and HERO_SLOT.has(bid):
+			img = _skill_icon(int(HERO_SLOT[bid]), txt)
+		else:
+			match bid:
+				"attack":
+					if txt == "攻":
+						img = ICON_DIR + "weapon_%s.png" % str(player.weapon)
+				"guard":
+					if txt == "御":
+						img = ICON_DIR + "guard.png"
+				"dash":
+					if txt == "闪":
+						img = ICON_DIR + "dash.png"
+				"awk":
+					if txt == "觉":
+						img = ICON_DIR + "awaken.png"
+				"move":
+					if txt == "飞" or txt == "跳":
+						img = ICON_DIR + "fly.png"
+				"weapon":
+					img = ICON_DIR + "weapon_%s.png" % str(player.weapon)
+				"fruit":
+					if not fr_active and player.fruit != null:
+						img = "res://assets/inherit/icons/%s.png" % str(player.fruit.call("_sel_id"))
+		if _icon_tex(img) == null:
+			img = ""
 	var fs := int(r * (0.72 if txt.length() <= 1 else 0.46))
 	if fr_active:
 		fs = int(r * 0.66)      # 化龙剩余秒数：两位数也写大
@@ -1048,8 +1083,41 @@ func _btn_look(i: int) -> Dictionary:
 		if skillish or face == F_HINT:
 			halo = VK.LIME
 	return {"v": true, "c": c, "r": snappedf(r, 0.5), "face": face, "fcol": fcol, "use": usable, "main": bid == "attack",
-			"txt": txt, "fs": fs, "lock": lock, "cd": cd, "secs": secs, "arcs": arcs, "flash": flash, "pips": pips,
+			"txt": txt, "img": img, "fs": fs, "lock": lock, "cd": cd, "secs": secs, "arcs": arcs, "flash": flash, "pips": pips,
 			"wtag": bid == "weapon", "halo": halo, "anim": anim, "under": atk_stick or not sk_ss.is_empty()}
+
+
+## 图标贴图（缓存；路径不存在 = null）
+static func _icon_tex(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if not _icons.has(path):
+		_icons[path] = load(path) if ResourceLoader.exists(path) else null
+	return _icons[path]
+
+
+## 技能四键的图标路径：键上写的正是这一套招的本字（touch / touch_awake）时才用图。
+## 吃了传承（传承 kit 带 def）= assets/ui/touch/inherit/<传承 id>_<e|z|q|r>[_aw].png；平时按武器 = fist_ / sword_
+func _skill_icon(slot: int, txt: String) -> String:
+	if player == null or player.kit == null or slot < 0 or slot > 3:
+		return ""
+	var d: Dictionary = {}
+	var pre := ""
+	var kd: Variant = player.kit.get("def")
+	if kd is Dictionary and not (kd as Dictionary).is_empty() and player.fruit != null:
+		d = kd
+		pre = "inherit/%s_" % str(player.fruit.get("cur_id"))
+	else:
+		d = player.hero_def
+		pre = "sword_" if str(player.hero_id) == "canghong" else "fist_"
+	var ta: Array = d.get("touch_awake", [])
+	var tn: Array = d.get("touch", [])
+	var path := ""
+	if slot < ta.size() and txt == str(ta[slot]):
+		path = ICON_DIR + pre + SLOT_KEY[slot] + "_aw.png"
+	elif slot < tn.size() and txt == str(tn[slot]):
+		path = ICON_DIR + pre + SLOT_KEY[slot] + ".png"
+	return path if _icon_tex(path) != null else ""
 
 
 ## 画一颗键（原点 = 圆心）
@@ -1120,7 +1188,18 @@ func _draw_btn(node: CanvasItem, lk: Dictionary) -> void:
 		var secs := int(lk["secs"])
 		var txt := str(lk["txt"])
 		var fs := int(lk["fs"])
-		if cd > 0.0:
+		var tex := _icon_tex(str(lk.get("img", "")))
+		if tex != null:
+			# 美术图标：冷却 / 不可用时压淡，冷却秒数照旧写在上面
+			var isz := r * ICON_K
+			if cd > 0.0:
+				HK.cd_sector(ci, o, r * 0.95, cd)
+				ci.icon(tex, o, isz, Color(1, 1, 1, 0.3 if secs > 0 else 0.55))
+				if secs > 0:
+					HK.glyph(ci, o + Vector2(r * 0.03, 2.0), str(secs), int(r * 0.86), VK.WHITE, maxi(int(r * 0.12), 5))
+			else:
+				ci.icon(tex, o, isz, Color(1, 1, 1, 1.0 if usable else 0.45))
+		elif cd > 0.0:
 			HK.cd_sector(ci, o, r * 0.95, cd)
 			if secs > 0:
 				# 冷却：字压淡，上面写大号斜体秒数
@@ -1260,7 +1339,11 @@ func _draw_wheel(ci: HK.Pen) -> void:
 			var e := Unl.entry(str(HeroDefs.weapon(id).get("unl", "")))
 			HK.lock(ci, p, 40.0, "Lv%d" % int(e.get("lv", 0)), Color(1, 1, 1, 0.9))
 			continue
-		HK.glyph(ci, p, str(HeroDefs.weapon(id).get("glyph", "?")), int(50.0 if hot else 42.0), VK.WHITE)
+		var wt := _icon_tex(ICON_DIR + "weapon_%s.png" % id)
+		if wt != null:
+			ci.icon(wt, p, 88.0 if hot else 74.0)
+		else:
+			HK.glyph(ci, p, str(HeroDefs.weapon(id).get("glyph", "?")), int(50.0 if hot else 42.0), VK.WHITE)
 	# 轮盘外沿一行英文小字（装饰）
 	var tp := c + Vector2.from_angle(deg_to_rad(float(WHEEL_ANG[WHEEL_ANG.size() - 1]))) * (WHEEL_R + 74.0)
 	ci.text(VK.title(), "WEAPON //", tp.x, tp.y, 15, Color(1, 1, 1, 0.55), 1, 3, VK.INK)

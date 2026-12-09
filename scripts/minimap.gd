@@ -97,6 +97,7 @@ var _down_src := 0            # 1 鼠标 / 2 触点
 var _down_t := 0.0
 var _long_done := false
 var _auto_t := 0.0            # 神识一扫自动拉到远景还剩几秒
+var big_tag := false          # 2026-12-09 手机：「识」字签放大（用户「神识的按钮稍微放大一点」），raid_hud 建的时候设
 var _seen_scans := 0
 var taps := 0                 # 点了几下（自检看）
 
@@ -509,19 +510,20 @@ func _draw() -> void:
 	# 2026-12-08 改成斜切小签：粉底白字 + 外面呼吸一圈黄绿 = 可用；深色底淡字 + 底边一道粉进度 = 冷却中；晚上去掉底板后挨着圆盘左上
 	if ss != null and is_instance_valid(ss):
 		var rk := clampf(float(ss.ready_k()), 0.0, 1.0)
-		var br := Rect2(Vector2(-2.0, 1.0), Vector2(34.0, 26.0))
+		var tk := 1.4 if big_tag else 1.0
+		var br := Rect2(Vector2(-2.0, 1.0), Vector2(34.0, 26.0) * tk)
 		if rk >= 1.0:
 			var pl := 0.5 + 0.5 * sin(tnow * 3.2)
 			pt.poly(VK.para(br.grow(2.6 + 1.6 * pl), 0.25), Color(VK.LIME, 0.3 + 0.55 * pl))
 			pt.poly(VK.para(br.grow(1.3), 0.25), VK.INK)
 			pt.poly(VK.para(br, 0.25), VK.PINK)
-			_ctext(pt, VK.title(), br.get_center(), "识", 18, VK.WHITE, 4)
+			_ctext(pt, VK.title(), br.get_center(), "识", roundi(18.0 * tk), VK.WHITE, 4)
 		else:
 			pt.poly(VK.para(br.grow(1.3), 0.25), Color(1.0, 1.0, 1.0, 0.55))
 			pt.poly(VK.para(br, 0.25), VK.INK2)
 			if rk > 0.03:
 				pt.poly(VK.para(Rect2(Vector2(br.position.x, br.end.y - 5.0), Vector2(br.size.x * rk, 5.0)), 0.25), VK.PINK)
-			_ctext(pt, VK.title(), br.get_center() - Vector2(0.0, 2.0), "识", 17, Color(1.0, 1.0, 1.0, 0.5))
+			_ctext(pt, VK.title(), br.get_center() - Vector2(0.0, 2.0), "识", roundi(17.0 * tk), Color(1.0, 1.0, 1.0, 0.5))
 	pt.flush()      # 合批时：攒下的图形一次画完，再画字（老大世界逐个画过了，这里什么也不做）
 
 

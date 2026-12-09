@@ -81,8 +81,10 @@ var _sky_entry := false        # 2026-11-26 星球飞行：这次是从主城上
 var _level_id := ""            # 当前（或正在进入的）关卡 id：mulan / meadow / desert / lab
 const EX_LEVEL_IDS := ["desert", "lab"]      # 新两关（建 ex_level 的那几张图）
 const HARD_MIN_REALM := 3                    # 新两关的境界门槛：元婴（Realm.LIST[3]）——2026-11-26 起按图分：见 LEVEL_MIN_REALM
-const LEVEL_MIN_REALM := {"desert": 2, "lab": 3}   # 2026-11-26 星球飞行：沙海古墟结丹、天工秘所元婴（和 hub_planets.gd 的 PLANETS 一致）
-const LEVEL_TITLES := {"mulan": "木兰草原", "meadow": "木兰草原", "desert": "沙海古墟", "lab": "天工秘所", "brawl": "万仙斗法场",
+## 2026-12-09 涩谷（scripts/city/，用户：「将这个地图作为一个单独的关卡上传到游戏内，元婴可进」）：主城头顶第 5 颗星球，元婴进，单人、没有搜打撤管理器
+const LEVEL_MIN_REALM := {"desert": 2, "lab": 3, "city": 3}   # 2026-11-26 星球飞行：沙海古墟结丹、天工秘所元婴（和 hub_planets.gd 的 PLANETS 一致）
+const CITY_LEVEL := "res://scripts/city/city_level.gd"
+const LEVEL_TITLES := {"mulan": "木兰草原", "meadow": "木兰草原", "desert": "沙海古墟", "lab": "天工秘所", "brawl": "万仙斗法场", "city": "涩谷",
 		"tutor_basic": "教学场", "tutor_fajue": "教学场 · 法诀", "tutor_inherit": "教学场 · 上古传承"}
 ## 2026-12-08 新手教学（scripts/tutor/）：新号开机直接进教学场、法诀 / 传承开放时主城里问要不要学；tutor_hub.gd 在主城这一侧调度
 const TUTOR_LEVEL := "res://scripts/tutor/tutor_level.gd"
@@ -351,6 +353,7 @@ func _ready() -> void:
 	# 走新两关跑修仙玩法的自检 xiu_map_selftest.gd；搜打撤那几个（ex_selftest / ex_lobby_selftest / ex_boss_selftest）留在 extraction-pvp 分支
 	for probe: Array in [["--level-test", "res://scripts/xiu_map_selftest.gd"], ["--level-shot", "res://scripts/ex/ex_level_shot.gd"],
 			["--loot-test", "res://scripts/loot_fx_selftest.gd"],      # 2026-11-30 开箱爆出 / 拾取光圈 / 顶部获得提示
+			["--note-test", "res://scripts/note_feed_selftest.gd"], ["--art-test", "res://scripts/art_selftest.gd"], ["--dmg-pop-test", "res://scripts/dmg_pop_selftest.gd"],      # 2026-12-09 右上角提示队列（击败 / 获得）
 			["--xp-pop-test", "res://scripts/xp_pop_selftest.gd"],      # 2026-12-04 杀怪修为飘字（2D 卡通、飞进身体）+ 左上角修为条
 			["--result-test", "res://scripts/raid_result_selftest.gd"],      # 2026-12-04 撤离成功的卡通结算页
 			["--hero-test", "res://scripts/hero_selftest.gd"], ["--tsb-show", "res://scripts/tsb_show.gd"],
@@ -363,6 +366,7 @@ func _ready() -> void:
 			["--m1-test", "res://_tasks/inherit/batch_ling/m1_selftest.gd"],      # 2026-12-02 灵阶传承的换 M1 接口（framework.md 第十二节）
 			["--brawl-rec", "res://_tasks/brawl/brawl_rec.gd"],      # 2026-12-03 万仙乱斗：把各枚传承的真实出招录成联机画面片段（AI 回放）
 			["--brawl-test", "res://scripts/brawl/brawl_test.gd"],      # 2026-12-03 万仙乱斗：进场、量帧时、截图
+			["--city-entry", "res://scripts/city/city_boot.gd"],      # 2026-12-09 涩谷：主城第 5 颗星球进图 / 飞出回主城（网页版不能在命令行指定场景，正式开机走这里）
 			["--weapon-test", "res://_tasks/weapon/weapon_selftest.gd"]]:      # 2026-12-03 兵器（拳 / 剑 / 法诀）切换、锁定、触屏轮盘
 		var key: String = probe[0]
 		var hit := ""
@@ -985,6 +989,7 @@ func _enter_level(_id: String) -> void:
 	var is_ex: bool = EX_LEVEL_IDS.has(_id)
 	var is_brawl := _id == "brawl"       # 2026-12-03 万仙斗法场（scripts/brawl/）：单人、不匹配、不建搜打撤管理器
 	var is_tutor := _id.begins_with("tutor_")      # 2026-12-08 新手教学场（scripts/tutor/）：单人、不建搜打撤管理器
+	var is_city := _id == "city"         # 2026-12-09 涩谷（scripts/city/）：单人、不建搜打撤管理器，往高空飞回主城
 	var title: String = String(LEVEL_TITLES.get(_id, "禁地"))
 	# 联机按地图分房（发现包 / 握手带地图 id，net.gd）：还连着别的图的房间就先走（自己是房主就先通知房里的人）
 	if net.active and String(net.get("map_id")) != _id:
@@ -1000,7 +1005,7 @@ func _enter_level(_id: String) -> void:
 	# 2026-11-24 F_ui（combat-4）：战斗档（英雄 / 旧版拳脚）要在建房 / 入房之前切好 —— net.host / net.join 当场把 _my_hero()（player.hero_id）
 	# 和境界写进房间名单发给别人；以前切在后面，门 0 木兰草原的房间里别人看见的还是主城里选的英雄（苍鸿的皮肤 + 手里的剑）。
 	# 黑场已经盖上了，这时候换不会被看见；入房失败退回主城时再切回主城档（见下面 join 失败那一支）
-	var combat_set := hub != null or is_ex or is_brawl or is_tutor
+	var combat_set := hub != null or is_ex or is_brawl or is_tutor or is_city
 	if combat_set:
 		if not _sky_entry:
 			player.force_ground()      # 飞进星球云层的：人还在云里飞着等匹配，别把他摔下去
@@ -1061,6 +1066,9 @@ func _enter_level(_id: String) -> void:
 	elif is_brawl:
 		level = (load("res://scripts/brawl/brawl_level.gd") as GDScript).new()
 		level.name = "Brawl"
+	elif is_city:
+		level = (load(CITY_LEVEL) as GDScript).new()
+		level.name = "City"
 	elif is_ex:
 		var ex_scr: GDScript = load("res://scripts/ex/ex_level.gd")
 		level = ex_scr.new()
@@ -1088,13 +1096,13 @@ func _enter_level(_id: String) -> void:
 	var waited: float = await level.prewarm()
 	var rd: Variant = level.get("raid")
 	if _warm:
-		await Warm.run(self, player, cam, ("ex" if is_ex or is_brawl or is_tutor else ("raid" if rd != null else "meadow")),
+		await Warm.run(self, player, cam, ("ex" if is_ex or is_brawl or is_tutor or is_city else ("raid" if rd != null else "meadow")),
 				func(t: String) -> void: level_ui.set_loading(title + " · " + t), rd, [swords])
 	# 正式关卡：收起键位说明和调试按钮
-	hud.set_compact(rd != null or is_brawl or is_tutor)
+	hud.set_compact(rd != null or is_brawl or is_tutor or is_city)
 	if touch != null:
-		touch.compact = rd != null or is_brawl or is_tutor
-	print("[%s] 载入 %.2fs（黑场起 %dms），%s" % [_id if is_brawl else ("ex" if is_ex else "meadow"), waited, Time.get_ticks_msec() - t0, String(level.stats_text()).replace("\n", " | ")])
+		touch.compact = rd != null or is_brawl or is_tutor or is_city
+	print("[%s] 载入 %.2fs（黑场起 %dms），%s" % [_id if is_brawl or is_city else ("ex" if is_ex else "meadow"), waited, Time.get_ticks_msec() - t0, String(level.stats_text()).replace("\n", " | ")])
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	level_ui.set_loading("")
 	if cam.capture_mouse:
@@ -1121,7 +1129,7 @@ func enter_from_sky(lid: String) -> bool:
 	if lid == "test":
 		_goto_test_hall()
 		return true
-	level_ui.mode = "match"
+	level_ui.mode = "solo" if lid == "city" else "match"      # 涩谷：单人（没有联机同步）
 	_enter_level(lid)
 	return true
 
@@ -1488,7 +1496,7 @@ func _on_hub_gate(i: int) -> void:
 
 ## 新两关的境界门槛：够了返回 ""，不够返回提示（主城门口 / 入境页 / 这里共用一个口径：存档境界 >= HARD_MIN_REALM）
 func hard_level_lock(lid: String) -> String:
-	if not EX_LEVEL_IDS.has(lid):
+	if not EX_LEVEL_IDS.has(lid) and not LEVEL_MIN_REALM.has(lid):
 		return ""
 	var r := int(preload("res://scripts/raid_profile.gd").realm())
 	var need := int(LEVEL_MIN_REALM.get(lid, HARD_MIN_REALM))

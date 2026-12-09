@@ -1,0 +1,317 @@
+extends Node3D
+## 涩谷关卡的碎块 + 扬尘。
+## 碎块：一张 MultiMesh（固定池子，满了顶掉最早的），自己算抛物线 + 旋转，落地问城市的 floor_at（错帧问），弹一下、滑停；
+##   12-09 晚用户：「场景中破碎的方块，1 秒后消失，节省内存开销，不要存留」→ 每块从崩出来算只活 LIFE 秒，最后 FADE 秒缩没。
+##   玻璃碎片是薄片、反光（INSTANCE_CUSTOM.x = 1）。
+## 扬尘：一张 MultiMesh 公告板（CPU 算：越长越大、慢慢升、减速、淡掉），满了顶掉最老的。
+## 故意不写 class_name：用 preload 引用。
+
+const CAP := 1600
+const CAP_LITE := 420
+const GRAV := 24.0
+const LIFE := 1.0
+const FADE := 0.3
+const DUST_CAP := 900
+
+var world: Node3D
+var mobile := false
+var live := 0
+var spawned := 0
+
+var _mmi: MultiMeshInstance3D
+var _mm: MultiMesh
+var _cap := CAP
+var _st := PackedByteArray()      # 0 空 1 飞 2 停
+var _p := PackedVector3Array()
+var _v := PackedVector3Array()
+var _w := PackedVector3Array()
+var _sz := PackedVector3Array()
+var _q: Array[Basis] = []
+var _t := PackedFloat32Array()      # 还剩几秒
+var _fy := PackedFloat32Array()
+var _next := 0
+var _frame := 0
+var _dust: MultiMeshInstance3D
+var _dmm: MultiMesh
+var _dcap := DUST_CAP
+var _dp := PackedVector3Array()
+var _dv := PackedVector3Array()
+var _ds := PackedFloat32Array()     # 初始大小
+var _da := PackedFloat32Array()     # 年龄
+var _dl := PackedFloat32Array()     # 寿命（0 = 空）
+var _dc := PackedColorArray()
+var _dnext := 0
+var dust_live := 0
+var _rng := RandomNumberGenerator.new()
+
+const DEBRIS_SHADER := """
+shader_type spatial;
+// 12-09 晚起两段式三渲二光照（scripts/city/city_cel.gd 的说明）；玻璃碎片画成浅蓝 + 一点自亮（不靠引擎反射）
+#include "res://shaders/cel/cel_light.gdshaderinc"
+varying flat vec4 v_c;
+void vertex() { v_c = INSTANCE_CUSTOM; }
+void fragment() {
+	float glass = v_c.x;
+	vec3 c = mix(COLOR.rgb, vec3(0.70, 0.84, 0.97), glass * 0.75);
+	ALBEDO = pow(c, vec3(2.2));
+	METALLIC = 0.0;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+	EMISSION = pow(COLOR.rgb, vec3(2.2)) * v_c.y * 3.0 + vec3(0.45, 0.66, 0.92) * glass * 0.22;
+}
+"""
+
+const DUST_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
+uniform sampler2D puff : source_color, filter_linear;
+varying vec4 v_col;
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0, 0, 0), vec4(0, length(MODEL_MATRIX[1].xyz), 0, 0), vec4(0, 0, length(MODEL_MATRIX[2].xyz), 0), vec4(0, 0, 0, 1));
+	v_col = COLOR;
+}
+void fragment() {
+	vec4 t = texture(puff, UV);
+	// 底下暗、上面亮一点（像被太阳照着的尘团）
+	vec3 c = v_col.rgb * mix(0.78, 1.08, 1.0 - UV.y);
+	ALBEDO = pow(c, vec3(2.2));
+	ALPHA = t.r * v_col.a;
+}
+"""
+
+
+func _ready() -> void:
+	_rng.randomize()
+	_cap = CAP_LITE if mobile else CAP
+	_mm = MultiMesh.new()
+	_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_mm.use_colors = true
+	_mm.use_custom_data = true
+	var bm := BoxMesh.new()
+	bm.size = Vector3.ONE
+	_mm.mesh = bm
+	_mm.instance_count = _cap
+	_mm.visible_instance_count = 0
+	_mmi = MultiMeshInstance3D.new()
+	_mmi.multimesh = _mm
+	var sh := Shader.new()
+	sh.code = DEBRIS_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	_mmi.material_override = m
+	_mmi.custom_aabb = AABB(Vector3(-1200, -100, -1200), Vector3(2400, 600, 2400))
+	add_child(_mmi)
+	_st.resize(_cap)
+	_p.resize(_cap)
+	_v.resize(_cap)
+	_w.resize(_cap)
+	_sz.resize(_cap)
+	_q.resize(_cap)
+	_t.resize(_cap)
+	_fy.resize(_cap)
+	for i in _cap:
+		_q[i] = Basis()
+		_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+	_mm.visible_instance_count = _cap
+	_build_dust()
+
+
+func _build_dust() -> void:
+	_dcap = 260 if mobile else DUST_CAP
+	_dmm = MultiMesh.new()
+	_dmm.transform_format = MultiMesh.TRANSFORM_3D
+	_dmm.use_colors = true
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	_dmm.mesh = q
+	_dmm.instance_count = _dcap
+	_dp.resize(_dcap)
+	_dv.resize(_dcap)
+	_ds.resize(_dcap)
+	_da.resize(_dcap)
+	_dl.resize(_dcap)
+	_dc.resize(_dcap)
+	for i in _dcap:
+		_dmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+	_dust = MultiMeshInstance3D.new()
+	_dust.multimesh = _dmm
+	var sh := Shader.new()
+	sh.code = DUST_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("puff", _puff_tex())
+	_dust.material_override = m
+	_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_dust.custom_aabb = AABB(Vector3(-1200, -100, -1200), Vector3(2400, 700, 2400))
+	add_child(_dust)
+
+
+## 软边、带点起伏的尘团贴图（启动时现画一张 128²）
+func _puff_tex() -> ImageTexture:
+	var n := 128
+	var img := Image.create_empty(n, n, false, Image.FORMAT_RGBA8)
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.06
+	noise.fractal_octaves = 3
+	for y in n:
+		for x in n:
+			var dx := (float(x) + 0.5) / float(n) * 2.0 - 1.0
+			var dy := (float(y) + 0.5) / float(n) * 2.0 - 1.0
+			var r := sqrt(dx * dx + dy * dy)
+			var nz := noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
+			var a := clampf(1.0 - smoothstep(0.35, 1.0, r + (nz - 0.5) * 0.45), 0.0, 1.0)
+			img.set_pixel(x, y, Color(a, a, a, a))
+	return ImageTexture.create_from_image(img)
+
+
+## 放一团尘：位置、初速、大小（米）、能活多久（秒）
+func dust(p: Vector3, v: Vector3, size: float, life: float) -> void:
+	if _dmm == null:
+		return
+	var i := _dnext
+	_dnext = (_dnext + 1) % _dcap
+	if _dl[i] <= 0.0:
+		dust_live += 1
+	_dp[i] = p
+	_dv[i] = v
+	_ds[i] = size
+	_da[i] = 0.0
+	_dl[i] = life
+	_dc[i] = Color(0.76, 0.72, 0.66).lerp(Color(0.62, 0.6, 0.57), _rng.randf())
+
+
+func _tick_dust(dt: float) -> void:
+	if dust_live <= 0:
+		return
+	for i in _dcap:
+		var l := _dl[i]
+		if l <= 0.0:
+			continue
+		var a := _da[i] + dt
+		if a >= l:
+			_dl[i] = 0.0
+			dust_live -= 1
+			_dmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			continue
+		_da[i] = a
+		var v := _dv[i] * (1.0 - 1.4 * dt) + Vector3(0.0, 0.25 * dt, 0.0)
+		_dv[i] = v
+		_dp[i] += v * dt
+		var k := a / l
+		var sz := _ds[i] * (0.45 + 1.0 * sqrt(k))
+		_dmm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * sz), _dp[i]))
+		var c := _dc[i]
+		c.a = smoothstep(0.0, 0.08, k) * (1.0 - smoothstep(0.45, 1.0, k)) * 0.8
+		_dmm.set_instance_color(i, c)
+
+
+## 环形分配：按顺序发下一格（发出去的顺序就是新旧顺序，下一格总是最老的那块），满了直接顶掉 —— O(1)，
+## 原来满了以后每块都扫一遍整个池子，一炸 170 块要 15 毫秒
+func _slot() -> int:
+	var i := _next
+	_next = (_next + 1) % _cap
+	if _st[i] != 0:
+		live -= 1
+	return i
+
+
+## 一块碎块
+func piece(p: Vector3, v: Vector3, size: Vector3, col: Color, glass := false, glow := 0.0) -> void:
+	var i := _slot()
+	_st[i] = 1
+	_p[i] = p
+	_v[i] = v
+	_w[i] = Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)).normalized() * _rng.randf_range(2.0, 9.0)
+	_sz[i] = size
+	_q[i] = Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU))
+	_t[i] = LIFE * _rng.randf_range(0.9, 1.0)
+	_fy[i] = -1.0e9
+	_mm.set_instance_color(i, col)
+	_mm.set_instance_custom_data(i, Color(1.0 if glass else 0.0, glow, 0, 0))
+	live += 1
+	spawned += 1
+
+
+## 打掉的体素 → 碎块：抽样（预算），大小 0.4~1.4 米，玻璃楼的外墙多出一把玻璃碴
+func from_voxels(removed: Array, c: Vector3, dir: Vector3, power: float, d: Object) -> void:
+	var n := removed.size()
+	if n == 0:
+		return
+	var budget := clampi(n / 3, 6, (60 if mobile else 170))
+	var step := maxf(float(n) / float(budget), 1.0)
+	var cols: PackedColorArray = d.get("b_col")
+	var styles: PackedByteArray = d.get("b_style")
+	var f := 0.0
+	while f < float(n):
+		var e: Array = removed[int(f)]
+		f += step * _rng.randf_range(0.7, 1.3)
+		var p: Vector3 = e[0]
+		var v := int(e[1])
+		var b := int(e[2])
+		var out := p - c
+		var ln := out.length()
+		var dn := out / ln if ln > 0.01 else Vector3.UP
+		var spd := _rng.randf_range(5.0, 15.0) * clampf(power, 0.5, 2.0)
+		var vel := dn * spd + dir * 7.0 * power + Vector3(0.0, _rng.randf_range(1.5, 6.0), 0.0)
+		var bc: Color = cols[b] if b > 0 and b < cols.size() else Color(0.6, 0.6, 0.6)
+		var st := int(styles[b]) if b > 0 and b < styles.size() else 1
+		var concrete := Color(0.64, 0.62, 0.58).darkened(_rng.randf_range(0.0, 0.25))
+		if v == 1 and (st == 0 or st == 2 or st == 4) and _rng.randf() < 0.6:
+			var s := _rng.randf_range(0.3, 1.0)
+			piece(p, vel * 1.15, Vector3(s * 1.3, 0.05, s), Color(0.5, 0.66, 0.78), true)
+		else:
+			var s2 := _rng.randf_range(0.35, 1.3)
+			var col := bc.darkened(_rng.randf_range(0.0, 0.2)) if v == 1 else concrete
+			piece(p, vel, Vector3(s2, s2 * _rng.randf_range(0.5, 1.0), s2 * _rng.randf_range(0.6, 1.1)), col)
+	# 爆点的尘
+	var nd := clampi(n / 60, 2, 10)
+	for i in nd:
+		var off := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-0.5, 1), _rng.randf_range(-1, 1)) * 2.0
+		dust(c + off, (off + dir * 2.0) * 1.2 + Vector3(0, 0.6, 0), _rng.randf_range(3.0, 6.0), 4.0)
+
+
+func _process(dt: float) -> void:
+	dt = minf(dt, 1.0 / 30.0)
+	_frame += 1
+	_tick_dust(dt)
+	if live <= 0:
+		return
+	var w: Node3D = world
+	for i in _cap:
+		var s := _st[i]
+		if s == 0:
+			continue
+		_t[i] -= dt
+		if _t[i] <= 0.0:
+			_st[i] = 0
+			live -= 1
+			_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			continue
+		var p := _p[i]
+		if s == 1:
+			var v := _v[i]
+			v.y -= GRAV * dt
+			v *= 1.0 - 0.15 * dt
+			p += v * dt
+			# 落地：三帧问一次地面（错开）
+			if (i + _frame) % 3 == 0 or _fy[i] < -1.0e8:
+				_fy[i] = float(w.call("floor_at", p.x, p.z, p.y + 0.6))
+			var fy := _fy[i] + _sz[i].y * 0.5
+			if p.y < fy:
+				p.y = fy
+				if v.y < -3.0:
+					v.y = -v.y * 0.28
+					v.x *= 0.55
+					v.z *= 0.55
+					_w[i] *= 0.5
+				else:
+					_st[i] = 2
+					v = Vector3.ZERO
+			_v[i] = v
+			var wv := _w[i]
+			if wv.length_squared() > 0.0001:
+				_q[i] = (Basis(wv.normalized(), wv.length() * dt) * _q[i]).orthonormalized()
+			_p[i] = p
+		var k := clampf(_t[i] / FADE, 0.0, 1.0)
+		_mm.set_instance_transform(i, Transform3D(_q[i].scaled_local(_sz[i] * k), p))

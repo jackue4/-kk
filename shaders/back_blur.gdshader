@@ -16,7 +16,7 @@ uniform vec3 center = vec3(0.0);
 uniform float radius = 300.0;
 uniform float trans = 400.0;
 uniform float max_lod = 2.8;
-uniform vec4 keep[4];                  // xyz = 球心，w = 半径（0 = 不用）
+uniform vec4 keep[6];                  // xyz = 球心，w = 半径（0 = 不用）
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -35,7 +35,7 @@ void fragment() {
 	v.xyz /= v.w;
 	vec3 wp = (INV_VIEW_MATRIX * vec4(v.xyz, 1.0)).xyz;
 	float k = smoothstep(radius, radius + trans, length(wp.xz - center.xz));
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 6; i++) {
 		if (keep[i].w > 0.0) {
 			k *= smoothstep(keep[i].w * 1.05, keep[i].w * 1.35, distance(wp, keep[i].xyz));
 		}

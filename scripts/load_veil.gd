@@ -23,6 +23,8 @@ const MIN_S := 0.5          # 至少盖这么久（搭得快的机器上别一�
 const FADE_S := 0.32
 const TIP := "页面搭好就自动打开，稍等一下"
 
+const LOGO := "res://assets/ui/app/logo.png"
+var _logo: TextureRect
 var title_text := ""
 var sub_text := ""
 var progress := 0.0
@@ -52,6 +54,14 @@ func _ready() -> void:
 	_tf = VK.title()
 	_bf = VK.body()
 	_bgc = _layer(_draw_bg)
+	if ResourceLoader.exists(LOGO):
+		# 2026-12-09 美术交的游戏 Logo（「超能学院」）：左上角，挂在背景层上（跟着幕布一起收走）
+		_logo = TextureRect.new()
+		_logo.texture = load(LOGO)
+		_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+		_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_bgc.add_child(_logo)
 	_fg = _layer(_draw_fg)
 	resized.connect(_layout)
 	_layout()
@@ -69,6 +79,10 @@ func _layout() -> void:
 	for c: Control in [_bgc, _fg]:
 		c.position = Vector2.ZERO
 		c.size = size
+	if _logo != null:
+		var lw := 300.0 * _k()
+		_logo.position = Vector2(34.0, 18.0) * _k()
+		_logo.size = Vector2(lw, lw * 0.4375)
 	_bgc.queue_redraw()
 
 

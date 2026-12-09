@@ -1,0 +1,26 @@
+2026-12-09 17:1x gh-pages 253cfe5 -> 54fbb7a（叠包：底 = 线上 253cfe5（伤害飘字那版）；源码没提交，raid-block-world 工作区）
+用户原话：「我希望只保留最核心的十字路口中心区域，周围的场景不要用高精度数据了，街道布局太拥挤了，我想你结合实际的游戏玩法，
+调整一下外围区域的场景布局，然后现在场景很多房子没有顶，天上看是镂空的，修复这个问题，然后场景中破碎的方块，1秒后消失，节省内存开销，不要存留」
+
+内容（涩谷关卡）：
+- 外圈改版（_tasks/tokyo/tools/city_layout.py + city_bake.py）：真实数据只留核心 244 米（Scramble Square 整栋在内），
+  环形大道（半径 258、宽 24）+ 公园绿带（< 300 米）+ 120 米方格路网（大道 26 / 小街 16）+ 每块一种街区花样 + 8 栋地标塔（近 4 远 4）；
+  核心楼的样式 / 颜色 / 招牌 / 屋顶设备 / 树照负责人认可的版本（_tasks/tokyo/shibuya/approved_1209/）
+- 楼顶镂空：烘焙里屋顶面绕序反了（被背面剔除），write_mesh 里屋顶单独换绕序
+- 碎块 1 秒消失（city_debris LIFE）；塌完瓦砾堆 1 秒后沉下去删掉（city_world.collapse_done）；断口补封顶（_cap_stump）
+- 树按 128 米格子切 MultiMesh（能剔除）
+- 自检开关：--city-top、--city-debris、--perf-high、--city-dir=
+
+叠包规则（C:/Users/chenyahan/xian_web_city_ovl5/rules.txt）：assets/city/shibuya/ 四个数据文件 + scripts/city/ + city_test.scn。
+pck_diff 线上 → 新包：只变 10 项（4 个数据文件 + 6 个 city 脚本），其它一项没动（别的代理的 main.gd / dmg_pop 改动不在里面）。
+pck 90,656,820 -> 85,175,924；index.html 只改 fileSizes 的 index.pck。
+
+量级：楼 9120 -> 950（能拆 1845 -> 380），mesh.bin.gz 2.7 MB -> 0.2 MB，grid.bin.gz 6.6 -> 3.6 MB，载入 300~340 -> 155~187 ms。
+新旧交替各测两轮（--city-dir 读旧数据，GTX 1050 Ti 1280×720）：绘制调用 地面 722 -> 621、高空 451 -> 386~403；高空图元 192 万 -> 154~164 万；
+桌面地面 49/53 -> 53/55 fps，其它 60 封顶。
+
+验证：
+- 原生桌面 --city-debris 全部 OK（碎块 1.3 秒归零、地标塔 32 下开始塌、瓦砾 2.1 秒删完、封顶 1）；--city-look / --city-top 截图看过
+- 兼容渲染器 960×432 + --touch 的 --city-top / --city-look 截图看过
+- 网页（无界面 Edge 9398，v5 = 上线包，探针参数 -- --city-entry --max-lv --touch）：进图 / 落地 FPS 60 / 飞出回主城 OK、0 SCRIPT ERROR
+没做 / 没验：真手机内存；镜头动起来的观感。

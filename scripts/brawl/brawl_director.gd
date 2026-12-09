@@ -547,7 +547,7 @@ func on_death(f: Node3D, src: Node3D) -> void:
 	stat["deaths"] = int(stat["deaths"]) + 1
 	var col: Color = f.get("team_col")
 	if src == player:
-		feed.emit("你 斩落 %s（%s）" % [str(f.get("display_name")), str(f.get("inh_name"))], Color(1.0, 0.86, 0.5))
+		# 主角自己斩落的不进左边的场内播报：关卡右上角的「击败」队列报（2026-12-09）
 		if level != null and level.has_method("on_player_kill"):
 			level.call("on_player_kill", "fighter", f)
 	elif src != null and is_instance_valid(src) and src.get("display_name") != null:

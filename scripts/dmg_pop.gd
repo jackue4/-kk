@@ -18,6 +18,9 @@ extends CanvasLayer
 ##     AI 道友 / 别人打的是淡蓝小字；
 ##   · 击杀印换成粉色斜签里一个白「斩」（硬投影、砸下来）。
 ##   PopFx 原样留着（break_reel.gd 借它的逐字入场）。
+## 2026-12-09 用户（附图：一堆 1165!!! 叠在一起）：「伤害数值 ui 出现的时候，从左往右有个从小变大出现的动效，消失的时候也是一个道理」：
+##   · 入场：逐字从左往右、每个字绕自己的中心从很小弹到略大再回到 1（PopFx.grow）；整串不再从大往下砸（只留高伤 / 大招的震动）；
+##   · 收尾：照样往上飘，但不再整串淡出——逐字从左往右缩没（PopFx.out，由 _process 按收尾时间喂进去），最后一点淡出兜底。
 ## 故意不写 class_name：用 preload 引用（Vfx.damage_number 转到这里）。
 
 const UiStyle := preload("res://scripts/ui_style.gd")
@@ -176,12 +179,26 @@ class PopFx extends RichTextEffect:
 	var cb := Color.WHITE
 	var n := 1
 	var shine := false
+	## 2026-12-09 逐字缩放（伤害飘字开）：grow 入场从 g0 弹到 g_peak 再回 1；out ≥ 0 时开始逐字缩没（out = 收尾开始后的秒数）
+	var grow := false
+	var g0 := 0.15
+	var g_peak := 1.3
+	var g_dur := 0.16
+	var out := -1.0
+	var out_delay := 0.03
+	var out_dur := 0.12
+	var n_main := 1        # 前几个字是大字号（数字），后面的是单位 / 「!」小字号
+	var fs_main := 40
+	var fs_unit := 26
 
 	func _process_custom_fx(fx: CharFXTransform) -> bool:
 		var i := float(fx.relative_index)
 		var lt := fx.elapsed_time - i * delay
 		if lt < 0.0:
 			fx.visible = false
+			return true
+		if grow:
+			_grow(fx, i, lt)
 			return true
 		var e := clampf(lt / dur, 0.0, 1.0)
 		var k := 1.0 - pow(1.0 - e, 3.0)
@@ -197,6 +214,38 @@ class PopFx extends RichTextEffect:
 		var a := fx.color.a
 		fx.color = Color(base.lerp(Color.WHITE, (1.0 - k) * 0.85), a)
 		return true
+
+	## 逐字：绕字自己的中心缩放（字的原点在基线左端，中心 = 半个字宽、往上约三分之一个字号）
+	func _grow(fx: CharFXTransform, i: float, lt: float) -> void:
+		var e := clampf(lt / g_dur, 0.0, 1.0)
+		var sc := 1.0
+		if e < 0.6:
+			var u := e / 0.6
+			sc = lerpf(g0, g_peak, 1.0 - pow(1.0 - u, 3.0))
+		else:
+			var u2 := (e - 0.6) / 0.4
+			sc = lerpf(g_peak, 1.0, u2 * u2 * (3.0 - 2.0 * u2))
+		if out >= 0.0:
+			var oe := clampf((out - i * out_delay) / out_dur, 0.0, 1.0)
+			if oe > 0.0:
+				# 先微微鼓一下再缩没（像被吸走）
+				sc *= 1.0 + 0.18 * sin(minf(oe / 0.35, 1.0) * PI) if oe < 0.35 else 1.0 - pow((oe - 0.35) / 0.65, 2.0)
+			if oe >= 1.0:
+				fx.visible = false
+				return
+		var fsz := fs_main if int(i) < n_main else fs_unit
+		var adv := TextServerManager.get_primary_interface().font_get_glyph_advance(fx.font, fsz, fx.glyph_index).x
+		var c := Vector2(adv * 0.5, -float(fsz) * 0.36)
+		# fx.transform 本身带着这个字的位置（原点 = 字的基线左端），在它上面再叠一层绕字中心的缩放
+		fx.transform = fx.transform * Transform2D(0.0, Vector2(sc, sc), 0.0, c - c * sc)
+		var base := fx.color
+		if grad:
+			base = ca.lerp(cb, clampf(i / maxf(float(n - 1), 1.0), 0.0, 1.0))
+		if shine:
+			var s := fx.elapsed_time * 10.0 - i - 3.0
+			base = base.lerp(Color.WHITE, exp(-s * s * 0.5) * 0.75)
+		# 刚弹出来时带一下白（越早越白）
+		fx.color = Color(base.lerp(Color.WHITE, (1.0 - clampf(e / 0.6, 0.0, 1.0)) * 0.7), fx.color.a)
 
 
 ## 大招数字底下的一道斜杠（2026-12-08 起：黄绿实心斜条 + 墨边 + 墨色硬投影，替掉原来的朱砂笔触）；reveal 0 → 1 是从左往右刷出来
@@ -332,11 +381,23 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 	var bang := "!" if tier >= 2 else ""
 	var f := font()
 	var tw := f.get_string_size(main, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (f.get_string_size(unit + bang, HORIZONTAL_ALIGNMENT_LEFT, -1, us).x if unit + bang != "" else 0.0)
-	fx.delay = 0.0 if tier <= 0 else (0.022 if tier == 1 else (0.03 if tier == 2 else 0.04))
-	fx.drop = 0.0 if tier <= 0 else float(fs) * (0.35 if tier == 1 else 0.5)
-	fx.dur = 0.1 if tier <= 1 else 0.13
-	fx.grad = tier >= 2
 	fx.n = main.length() + unit.length() + bang.length()
+	# 逐字从左往右弹出来（2026-12-09）：字越多每个字间隔越短，整串入场不超过 ~0.26 秒
+	fx.grow = true
+	fx.delay = minf([0.028, 0.032, 0.038, 0.045][maxi(tier, 0)], 0.2 / maxf(float(fx.n - 1), 1.0))
+	fx.g_dur = [0.15, 0.16, 0.18, 0.2][maxi(tier, 0)]
+	fx.g0 = 0.12
+	fx.g_peak = [1.22, 1.28, 1.35, 1.42][maxi(tier, 0)]
+	fx.out = -1.0
+	fx.out_dur = 0.13
+	fx.n_main = main.length()
+	fx.fs_main = fs
+	fx.fs_unit = us
+	var ex_len := float(P[2]) * 0.42
+	fx.out_delay = minf(0.04, maxf(ex_len - fx.out_dur - 0.04, 0.05) / maxf(float(fx.n - 1), 1.0))
+	fx.drop = 0.0
+	fx.dur = 0.1
+	fx.grad = tier >= 2
 	fx.ca = Color(1.0, 0.74, 0.87) if tier == 2 else GOLD          # 高伤：浅粉 → 粉；大招：黄 → 粉
 	fx.cb = CINNABAR
 	fx.shine = tier == 3
@@ -459,26 +520,17 @@ func _process(_dt: float) -> void:
 		var dist := cam.global_position.distance_to(pos)
 		var dk := clampf(pow(11.0 / maxf(dist, 0.1), 0.55), 0.85 if tier == 3 else 0.6, 1.0)
 		# 入场：大于 1 的从大往下砸（砸过头一点再回到 1），小于 1 的从小弹出来
-		var from: float = P[3]
+		# 2026-12-09：整串不再缩放入场（逐字从小弹大在 PopFx.grow 里做）
 		var pt: float = P[4]
 		var s := 1.0
-		if t < pt:
-			var e := t / pt
-			if from > 1.0:
-				s = lerpf(from, 0.9, 1.0 - pow(1.0 - e, 3.0))
-			else:
-				var c1 := 1.70158
-				var x := e - 1.0
-				s = lerpf(from, 1.0, 1.0 + (c1 + 1.0) * x * x * x + c1 * x * x)
-		elif from > 1.0 and t < pt + 0.09:
-			s = lerpf(0.9, 1.0, sin((t - pt) / 0.09 * PI * 0.5))
 		# 收尾：后四成时间加速往上飘、缩一点、淡出；前面只是慢慢往上挪一点
 		var ex0 := life * 0.58
 		var et := clampf((t - ex0) / (life - ex0), 0.0, 1.0)
 		var rise: float = P[5]
 		var y := -18.0 * minf(t / ex0, 1.0) - rise * _ease_in(et)
-		var a := clampf(t / 0.03, 0.0, 1.0) * (1.0 - _ease_in(et))
-		s *= 1.0 - 0.2 * et
+		# 逐字缩没在 PopFx 里（out = 收尾开始后的秒数）；整串只在最后两成兜底淡一下
+		(n["fx"] as PopFx).out = (t - ex0) if t >= ex0 else -1.0
+		var a := 1.0 - clampf((et - 0.8) / 0.2, 0.0, 1.0)
 		if tier == 3:
 			# 大招：飘走时字往上拉长一点（像被一股气托走）
 			holder.scale = Vector2(s * (1.0 - 0.1 * et), s * (1.0 + 0.25 * et)) * dk
@@ -503,7 +555,7 @@ func _process(_dt: float) -> void:
 			if rv != sw.reveal:
 				sw.reveal = rv
 				sw.queue_redraw()
-			sw.modulate.a = 1.0 - clampf(et * 1.6, 0.0, 1.0)
+			sw.modulate.a = 1.0 - clampf(et * 2.6, 0.0, 1.0)      # 跟着字一起收：字缩到一半斜杠就没了
 		if tier >= 2:
 			var bu: Burst = n["burst"]
 			var bd := 0.5 if tier == 3 else 0.36

@@ -1,0 +1,264 @@
+{
+ "area": "美国 旧金山 普雷西迪奥一带",
+ "size_px": 3456,
+ "meters_per_pixel": 1,
+ "orientation": "北在上（UTM 10N 网格北），x 向东，y 向南",
+ "center_latlon": [
+  37.7989,
+  -122.4662
+ ],
+ "bbox_south_west_north_east": [
+  37.78323432224166,
+  -122.48593618242859,
+  37.814560478060116,
+  -122.44645730935383
+ ],
+ "terrain_height_16bit.png": "海拔米 = -3 + 像素值 / 65535 × 124（该区海拔范围 -3～121 米）",
+ "terrain_height.r16": "同上，小端 uint16 裸数据 3456×3456，给游戏读",
+ "building_height_16bit.png": "离地楼高米 = 像素值 / 10，0 = 没有楼；building_height.r16 是同样编码的裸数据",
+ "landuse.png": "0 空地 1 水 2 绿地 3 道路 4 铁路 5 桥 6 建筑 7 树林 8 沙滩",
+ "terrain_range_m": [
+  -3.0,
+  120.2
+ ],
+ "terrain_percentile_1_50_99_m": [
+  -3.0,
+  31.4,
+  106.8
+ ],
+ "slope_share": {
+  "<3°": 0.529,
+  "3~8°": 0.233,
+  "8~20°": 0.188,
+  ">20°": 0.05
+ },
+ "landuse_share": {
+  "空地": 0.082,
+  "水": 0.291,
+  "绿地": 0.334,
+  "道路": 0.096,
+  "铁路": 0.0,
+  "桥": 0.005,
+  "建筑": 0.1,
+  "树林": 0.088,
+  "沙滩": 0.004
+ },
+ "open_flat_circles": {
+  "说明": "坡度<6°且没有楼 / 水 / 树 / 铁路的空地里，能放下的最大圆（互不重叠）",
+  "圆": [
+   {
+    "x": 2446,
+    "y": 1593,
+    "diameter_m": 207
+   },
+   {
+    "x": 2128,
+    "y": 1187,
+    "diameter_m": 195
+   },
+   {
+    "x": 1718,
+    "y": 1160,
+    "diameter_m": 168
+   },
+   {
+    "x": 1910,
+    "y": 1197,
+    "diameter_m": 125
+   }
+  ]
+ },
+ "open_ignoring_slope_circles": {
+  "说明": "不看坡度，只避开楼 / 水 / 树 / 铁路",
+  "圆": [
+   {
+    "x": 1708,
+    "y": 2548,
+    "diameter_m": 600
+   },
+   {
+    "x": 633,
+    "y": 1620,
+    "diameter_m": 367
+   },
+   {
+    "x": 1057,
+    "y": 2594,
+    "diameter_m": 347
+   }
+  ]
+ },
+ "buildings": 5165,
+ "building_count_by_source": {
+  "height": 4584,
+  "levels": 19,
+  "guess": 562
+ },
+ "building_area_share_by_source": null,
+ "landmarks": {
+  "Presidio": {
+   "osm_name": "Presidio Golf Course",
+   "x": 1561,
+   "y": 2504
+  },
+  "Crissy Field": {
+   "osm_name": "Crissy Field",
+   "x": 1913,
+   "y": 1109
+  },
+  "Marina Green": {
+   "osm_name": "Little Marina Green",
+   "x": 3313,
+   "y": 941
+  },
+  "Letterman": {
+   "osm_name": "One Letterman",
+   "x": 3231,
+   "y": 1742
+  },
+  "Warming Hut": {
+   "osm_name": "Warming Hut",
+   "x": 1322,
+   "y": 685
+  },
+  "Palace of Fine Arts": {
+   "osm_name": "Palace of Fine Arts",
+   "x": 3292,
+   "y": 1272
+  },
+  "Golden Gate Bridge": {
+   "osm_name": "Golden Gate Bridge Welcome Center",
+   "x": 960,
+   "y": 747
+  },
+  "Fort Point": {
+   "osm_name": "Fort Point Light",
+   "x": 744,
+   "y": 441
+  },
+  "Lyon Street": {
+   "osm_name": "Lyon Street",
+   "x": 3302,
+   "y": 1086
+  },
+  "区域最高点": {
+   "x": 1909,
+   "y": 2270,
+   "height_m": 120.2
+  }
+ },
+ "named_buildings_top": [
+  {
+   "name": "San Francisco Tower",
+   "x": 688,
+   "y": 56,
+   "source": "height",
+   "height_m": 225.0
+  },
+  {
+   "name": "Palace of Fine Arts",
+   "x": 3292,
+   "y": 1272,
+   "source": "height",
+   "height_m": 51.0
+  },
+  {
+   "name": "The Presidio Landmark",
+   "x": 988,
+   "y": 2851,
+   "source": "height",
+   "height_m": 25.0
+  },
+  {
+   "name": "C",
+   "x": 3212,
+   "y": 1724,
+   "source": "height",
+   "height_m": 25.0
+  },
+  {
+   "name": "Medical Center Parking",
+   "x": 2535,
+   "y": 3125,
+   "source": "levels",
+   "height_m": 25.0
+  },
+  {
+   "name": "D",
+   "x": 3308,
+   "y": 1719,
+   "source": "height",
+   "height_m": 22.0
+  },
+  {
+   "name": "B",
+   "x": 3107,
+   "y": 1689,
+   "source": "height",
+   "height_m": 18.0
+  },
+  {
+   "name": "Jewish Community Center of San Francisco",
+   "x": 3351,
+   "y": 2995,
+   "source": "height",
+   "height_m": 17.0
+  },
+  {
+   "name": "Saint John's Presbyterian Church",
+   "x": 2308,
+   "y": 3078,
+   "source": "height",
+   "height_m": 15.0
+  },
+  {
+   "name": "A",
+   "x": 3156,
+   "y": 1560,
+   "source": "height",
+   "height_m": 15.0
+  },
+  {
+   "name": "Fort Point Light",
+   "x": 743,
+   "y": 441,
+   "source": "guess",
+   "height_m": 15.0
+  },
+  {
+   "name": "Fort Point",
+   "x": 759,
+   "y": 440,
+   "source": "height",
+   "height_m": 15.0
+  },
+  {
+   "name": "Bay School of San Francisco",
+   "x": 2639,
+   "y": 1530,
+   "source": "height",
+   "height_m": 14.0
+  },
+  {
+   "name": "The Laurel Inn",
+   "x": 3453,
+   "y": 2967,
+   "source": "height",
+   "height_m": 13.0
+  },
+  {
+   "name": "Koshland House",
+   "x": 2633,
+   "y": 2801,
+   "source": "height",
+   "height_m": 13.0
+  }
+ ],
+ "attribution": [
+  "地形: USGS 3D Elevation Program (3DEP)，美国政府公有领域数据",
+  "楼房/道路/水系: © OpenStreetMap contributors (ODbL)"
+ ],
+ "terrain_source": "USGS 3DEP 1 米裸地 DEM（不含楼、树、桥面），服务器按 UTM 10N 直接出 1 米网格；空洞占比 0.000；海面（高程<=0.3 米且没被楼 / 路 / 桥盖住）压平成 -3.0 米",
+ "note": "金门大桥桥面和塔不在地形里，要按地图的桥线和公开资料自己立（公开资料：主跨约 1280 米、塔高约 227 米、桥面离水约 67 米，不是本数据算出的）",
+ "sea_share": 0.288
+}

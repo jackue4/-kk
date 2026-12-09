@@ -1,0 +1,7 @@
+2026-12-09 16:2x gh-pages 0f6dec2 -> 253cfe5（叠包，底 = 线上 0f6dec2 涩谷版；只换 scripts/dmg_pop.gdc；源码没提交）
+用户原话（附图一堆 1165!!!）：「伤害数值ui出现的时候，从左往右有个从小变大出现的动效，效果更好看，消失的时候也是一个道理」
+- dmg_pop.gd：PopFx.grow 逐字绕字中心从 0.12 弹到 1.22~1.42（按档）再回 1，从左往右错开（整串入场 ≤ ~0.26 秒）；
+  收尾仍往上飘，逐字从左往右先鼓一下再缩没（PopFx.out 由 _process 喂收尾时间）；整串不再从大往下砸 / 整串淡出（最后两成兜底淡）；大招斜杠跟着字一起收。
+  坑：CharFXTransform.transform 自带字的位置，要 fx.transform * 局部缩放，直接赋值所有字会叠在第一个字上。
+- 新自检 scripts/dmg_pop_selftest.gd：`-- --dmg-pop-test [--touch]`，胶片 _shots/preview/dmgpop_film.jpg（main.gd 探针表登记）
+验证：桌面 Forward+ / 兼容渲染器手机档胶片都对；--duel-shot --spark --pve-hit PASS（八只同时挨大招最长帧 18.8 ms）；网页（8944）--dmg-pop-test --touch 0 SCRIPT ERROR。

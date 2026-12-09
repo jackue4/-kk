@@ -20,9 +20,27 @@ extends Node
 
 const SWAPS := [
 	["res://shaders/block_world.gdshader", "res://shaders/cel/block_world_cel.gdshader", 1],
+	["res://shaders/block_sky.gdshader", "res://shaders/cel/block_sky_cel.gdshader", 1],
 	["res://shaders/hero_skin.gdshader", "res://shaders/cel/hero_skin_cel.gdshader", 2],
 	["res://shaders/block.gdshader", "res://shaders/cel/block_cel.gdshader", 2],
 ]
+## 2026-12-09 用户看了涩谷关卡（scripts/city/）：「将游戏全局的渲染，都改成你现在调的这套配置」。照涩谷那套：
+##   · 暗部往灰拉（SHADOW_SAT，各区配色表里的 ssat）：原来的暗部是很饱和的蓝紫，涩谷定下的是灰蓝
+##   · 主光 = 受光色 − 暗部色，在线性空间里减（原来在屏幕色里直接减，受光面偏粉灰；减对了受光面才是配色表里那个暖白）
+##   · 场景也描轮廓线（LINES：各场景的浓度 / 淡没距离），F7 关 / 开
+##   · 天空 block_sky 换三渲二版：云边硬切 + 三档平涂、太阳亮晕收小（涩谷那边用户嫌「天空过曝」）
+##   · 斗法场 / 试剑台 / 教学场也接管：地面着色器运行时插进 cel_light（INJECT），环境 / 主光按各自配色（BRAWL / TEST）
+const SHADOW_SAT := 0.72
+## 各场景的场景描线：[浓度, 淡没距离（米）, 深度阈值倍数（方块地形大一点：小台阶不描，只描树 / 房子 / 山崖这种明显的前后关系）]
+const LINES := {"raid": [0.7, 260.0, 2.0], "hub": [0.7, 220.0, 2.0], "ex": [0.7, 240.0, 2.0], "brawl": [0.6, 170.0, 1.0], "test": [0.6, 170.0, 1.0]}
+## 试剑台 / 教学场：灰色白场，暗部是中性偏冷的浅灰、受光是白
+const TEST := {"shadow": Color(0.64, 0.66, 0.74), "lit": Color(1.02, 1.0, 0.96)}
+## 试剑台（老大厅）原来的环境曝光高，同一套 TEST 配色在这里整体暗两成（对照截图量的）：单独一份、亮 1.25 倍
+const HALL := {"shadow": Color(0.77, 0.79, 0.89), "lit": Color(1.28, 1.25, 1.2)}
+## 斗法场：星空下的夜场，暗部 = 深蓝夜色、受光 = 冷白月光
+const BRAWL := {"shadow": Color(0.42, 0.47, 0.82), "lit": Color(0.80, 0.92, 1.30)}
+## 运行时插 cel_light 的场景着色器（不另写一份三渲二版：原着色器以后改了也跟着走）
+const INJECT := [["res://shaders/brawl_ground.gdshader", 1], ["res://shaders/grid.gdshader", 1]]
 const CREATURE_SH := preload("res://shaders/cel/creature_cel.gdshader")
 const INK_SH := preload("res://shaders/cel/cel_ink.gdshader")
 const Data := preload("res://scripts/raid_data.gd")
@@ -33,16 +51,16 @@ const TUNER := "res://scripts/cel/cel_tuner.gd"
 ## 12-08 晚（用户：「饱和度感觉不太够，我想要那种二次元学院风……要把控力度」）：暗部换成更饱和的蓝紫（亮度基本不变）、受光面略暖，
 ## 冷暖一拉开，草地就是「亮处黄绿 / 暗处蓝绿」；天顶更蓝、远景雾薄一点（雾把远处洗白也在掉饱和）
 const PAL := [
-	{"shadow": Color(0.53, 0.61, 0.92), "lit": Color(1.07, 1.01, 0.89), "top": Color(0.17, 0.50, 0.98), "hor": Color(0.74, 0.90, 1.0), "haze": Color(0.78, 0.89, 1.0), "haze_k": 0.45},
-	{"shadow": Color(0.58, 0.53, 0.82), "lit": Color(1.07, 0.97, 0.84), "top": Color(0.22, 0.50, 0.95), "hor": Color(1.0, 0.86, 0.72), "haze": Color(0.98, 0.87, 0.76), "haze_k": 0.42},
-	{"shadow": Color(0.50, 0.40, 0.68), "lit": Color(1.06, 0.88, 0.76), "top": Color(0.32, 0.22, 0.56), "hor": Color(1.0, 0.62, 0.48), "haze": Color(0.92, 0.56, 0.52), "haze_k": 0.42},
-	{"shadow": Color(0.53, 0.61, 0.93), "lit": Color(1.07, 1.01, 0.90), "top": Color(0.15, 0.48, 0.98), "hor": Color(0.78, 0.91, 1.0), "haze": Color(0.82, 0.91, 1.0), "haze_k": 0.45},
-	{"shadow": Color(0.44, 0.40, 0.72), "lit": Color(0.99, 0.92, 1.03), "top": Color(0.22, 0.18, 0.48), "hor": Color(0.66, 0.54, 0.90), "haze": Color(0.60, 0.52, 0.86), "haze_k": 0.48},
+	{"shadow": Color(0.53, 0.61, 0.92), "lit": Color(1.01, 0.97, 0.90), "top": Color(0.17, 0.50, 0.98), "hor": Color(0.74, 0.90, 1.0), "haze": Color(0.78, 0.89, 1.0), "haze_k": 0.45, "ssat": 0.72},
+	{"shadow": Color(0.58, 0.53, 0.82), "lit": Color(1.01, 0.93, 0.83), "top": Color(0.22, 0.50, 0.95), "hor": Color(1.0, 0.86, 0.72), "haze": Color(0.98, 0.87, 0.76), "haze_k": 0.42, "ssat": 0.72},
+	{"shadow": Color(0.50, 0.40, 0.68), "lit": Color(1.01, 0.85, 0.74), "top": Color(0.32, 0.22, 0.56), "hor": Color(1.0, 0.62, 0.48), "haze": Color(0.92, 0.56, 0.52), "haze_k": 0.42, "ssat": 0.9},
+	{"shadow": Color(0.53, 0.61, 0.93), "lit": Color(1.01, 0.97, 0.91), "top": Color(0.15, 0.48, 0.98), "hor": Color(0.78, 0.91, 1.0), "haze": Color(0.82, 0.91, 1.0), "haze_k": 0.45, "ssat": 0.72},
+	{"shadow": Color(0.44, 0.40, 0.72), "lit": Color(0.93, 0.87, 0.97), "top": Color(0.22, 0.18, 0.48), "hor": Color(0.66, 0.54, 0.90), "haze": Color(0.60, 0.52, 0.86), "haze_k": 0.48, "ssat": 0.9},
 ]
 ## 主城的三渲二配色：粉紫晚霞的全景天空不动，雾是晚霞的粉。亮度 12-08 调了三回：不改光照时整片发白（用户「太亮」）→ 收到比原画面暗 4%（用户「又太暗」）
 ## → 现在比原画面亮 5% 上下（_tasks/cel 量的画面平均亮度）
 ## 12-08 晚饱和度那一轮：暗部亮度不动、只把颜色调蓝一点（.2126R + .7152G + .0722B 和原来一样是 0.594）
-const HUB := {"shadow": Color(0.58, 0.57, 0.88), "lit": Color(1.05, 0.96, 0.86), "haze": Color(0.95, 0.83, 0.90), "haze_k": 0.4, "sky_expo": 0.94}
+const HUB := {"shadow": Color(0.58, 0.57, 0.88), "lit": Color(0.93, 0.86, 0.86), "ssat": 0.85, "haze": Color(0.95, 0.83, 0.90), "haze_k": 0.4, "sky_expo": 0.94}
 ## 沙海古墟 / 天工秘所（ex_level.gd，新两关）：自己有昼夜循环（白天 600 秒 / 黑夜 600 秒）、沙暴、地下洞窟三套天色，雾和天空它自己每帧在调。
 ## 三渲二在这两张图只接管明暗（暗部 = 环境光、受光 = 主光）：按它的 night_k / 洞窟 / 沙暴在这几档之间渐变；雾照它的，天空白天加一点蓝
 ## （12-08 晚：一开始当成大世界按坐标取配色，沙子被染成橘粉、天工石地偏粉紫；天工的灰石地暗部太蓝也会显得粉紫，所以它的暗部偏中性）
@@ -71,7 +89,10 @@ const SKY_KEYS := ["top_col", "hor_col", "low_col"]
 static var level := 0
 
 var main: Node
-var world_lines := 0.0            # 场景也描线的浓度（F7 切 / cel_shot 对照用；和调参面板的「场景也描线」取大的）
+var world_lines := 0.0            # 场景也描线的浓度（cel_shot 对照用；和调参面板的「场景也描线」、场景默认 LINES 取大的）
+var lines_user := -1.0            # F7 切出来的场景描线浓度（-1 = 跟场景默认）
+var scene_lines := 0.0            # 关卡要场景也描线（12-09 涩谷 city_level 每帧设、离场归 0）：同样取大的；scene_far = 场景线淡没的距离
+var scene_far := 120.0
 var _tuner: CanvasLayer
 
 var _code := {}                   # 着色器路径 → 原代码
@@ -87,6 +108,7 @@ var _ink_mat: ShaderMaterial
 var _hint: Label
 var _hint_t := 0.0
 var _aa0 := Viewport.SCREEN_SPACE_AA_DISABLED
+var _dim: Array = []              # [平行光, 原亮度]：三渲二期间关掉的其余平行光
 
 
 func _ready() -> void:
@@ -121,7 +143,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		set_level((level + 1) % 4)
 		_toast()
 	elif k.keycode == KEY_F7 and level >= 3:
-		world_lines = 0.0 if world_lines > 0.0 else 0.6
+		lines_user = 0.0 if _lines_now()[0] > 0.0 else 0.6
+		world_lines = 0.0
 		_toast()
 	elif k.keycode == KEY_F9:
 		toggle_tuner()
@@ -155,6 +178,8 @@ func set_level(n: int) -> void:
 	level = n
 	for sw: Array in SWAPS:
 		_swap(str(sw[0]), str(sw[1]), n >= int(sw[2]))
+	for ij: Array in INJECT:
+		_inject(str(ij[0]), n >= int(ij[1]))
 	if n >= 2 and was < 2:
 		_dress_all()
 	elif n < 2 and was >= 2:
@@ -194,6 +219,35 @@ func _swap(path: String, cel_path: String, on: bool) -> void:
 		sh.code = str(_code[path])
 
 
+## 场景着色器原地插进三渲二光照（cel_light.gdshaderinc：自定义 light()，亮 / 不亮两档）。已经有 light() 或不受光的不动
+func _inject(path: String, on: bool) -> void:
+	var sh := load(path) as Shader
+	if sh == null:
+		return
+	if on:
+		if not _code.has(path):
+			_code[path] = sh.code
+		var cc := _cel_code(str(_code[path]))
+		if cc != "" and sh.code != cc:
+			sh.code = cc
+	elif _code.has(path) and sh.code != str(_code[path]):
+		sh.code = str(_code[path])
+
+
+static func _cel_code(code: String) -> String:
+	if code.contains("void light(") or code.contains("unshaded"):
+		return ""
+	var rx := RegEx.new()
+	rx.compile("(?m)^[ \\t]*render_mode[^;]*;")
+	var m := rx.search(code)
+	if m == null:
+		rx.compile("(?m)^[ \\t]*shader_type[^;]*;")
+		m = rx.search(code)
+	if m == null:
+		return ""
+	return code.substr(0, m.get_end()) + "\n#include \"res://shaders/cel/cel_light.gdshaderinc\"\n" + code.substr(m.get_end())
+
+
 # ---------- 怪的模型 ----------
 
 func _on_node_added(n: Node) -> void:
@@ -207,8 +261,12 @@ func _dress_all() -> void:
 
 
 ## creature_model.gd 处理过的材质认得出来：自发光 = 贴图本身、乘法叠加（「自带一点底光」那一步）
-func _dress(mi: MeshInstance3D) -> void:
-	if not is_instance_valid(mi) or mi.mesh == null or mi.material_override != null:
+## 参数不写类型：call_deferred 排队期间节点可能已经被释放，带类型的参数在调用那一刻就报「Cannot convert argument 1 from Object to Object」
+func _dress(v: Variant) -> void:
+	if not is_instance_valid(v) or not (v is MeshInstance3D):
+		return
+	var mi := v as MeshInstance3D
+	if mi.mesh == null or mi.material_override != null:
 		return
 	var did := false
 	for s in mi.mesh.get_surface_count():
@@ -296,7 +354,10 @@ func _process(dt: float) -> void:
 			_hint = null
 	if _ink != null and is_instance_valid(_ink):
 		_ink.visible = get_viewport().get_camera_3d() == _ink.get_parent()
-		_ink_mat.set_shader_parameter("world_lines", maxf(world_lines, Tune.val("world_lines")))
+		var ln := _lines_now()
+		_ink_mat.set_shader_parameter("world_lines", ln[0])
+		_ink_mat.set_shader_parameter("world_far", ln[1])
+		_ink_mat.set_shader_parameter("world_sens", ln[2])
 		for k: String in ["ink_strength", "line_px", "normal_sens", "line_far"]:
 			_ink_mat.set_shader_parameter(k, Tune.val(k))
 	if level < 1:
@@ -316,9 +377,26 @@ func _process(dt: float) -> void:
 		_grab(env, sun)
 	if _env == null:
 		return
-	var p := _pal() if mode == "raid" else (_ex_pal() if mode == "ex" else HUB)
+	var p: Dictionary = HUB
+	match mode:
+		"raid":
+			p = _pal()
+		"ex":
+			p = _ex_pal()
+		"brawl":
+			p = BRAWL
+		"test":
+			p = TEST if main.get("level") != null else HALL
+	# 暗部往灰拉（12-09 涩谷那套）：大世界按区域配色表的 ssat，新两关只在白天拉（夜里 / 洞窟的蓝留着）
+	var ssat := SHADOW_SAT
+	if mode == "raid" or mode == "hub":
+		ssat = float(p.get("ssat", SHADOW_SAT))
+	elif mode == "ex":
+		ssat = lerpf(1.0, SHADOW_SAT, float(p.get("day_k", 0.0)))
+	elif mode == "brawl" or mode == "test":
+		ssat = 1.0
 	# 调参面板的几项：暗部 / 受光的冷暖程度（往同亮度的灰拉或推开）和亮度倍率
-	var shadow: Color = _tint(p["shadow"], Tune.val("cool_k")) * Tune.val("shadow_k")
+	var shadow: Color = _tint(p["shadow"], Tune.val("cool_k") * ssat) * Tune.val("shadow_k")
 	var lit: Color = _tint(p["lit"], Tune.val("warm_k")) * Tune.val("lit_k")
 	var e := _env
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -333,7 +411,8 @@ func _process(dt: float) -> void:
 	e.volumetric_fog_enabled = false
 	# 远景：按距离淡进一层天色（参考图远处的楼微微发白）。大世界不要高度雾（谷底、柱脚一片白）；主城留着（岛下面的云海靠它）
 	# 新两关的雾照它自己的（夜里 / 洞窟 / 沙暴的雾是玩法的一部分）
-	if mode != "ex":
+	# 斗法场 / 试剑台 / 教学场的雾也照它们自己的（星界地平线 / 灰场）
+	if mode == "raid" or mode == "hub":
 		_fog(e, p, mode)
 	e.adjustment_enabled = true
 	e.adjustment_color_correction = null
@@ -346,13 +425,21 @@ func _process(dt: float) -> void:
 	e.glow_hdr_threshold = 1.08
 	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	if _sun != null:
-		var sc := Color(maxf(lit.r - shadow.r, 0.0), maxf(lit.g - shadow.g, 0.0), maxf(lit.b - shadow.b, 0.0))
+		# 主光 = 受光色 − 暗部色，在线性空间里减（光是线性相加的）。12-09 以前在屏幕色里直接减，受光面比配色表暗、偏粉灰
+		var ll := lit.srgb_to_linear()
+		var ls := shadow.srgb_to_linear()
+		var sc := Color(maxf(ll.r - ls.r, 0.0), maxf(ll.g - ls.g, 0.0), maxf(ll.b - ls.b, 0.0))
 		var en := maxf(maxf(sc.r, sc.g), maxf(sc.b, 0.001))
-		_sun.light_color = Color(sc.r / en, sc.g / en, sc.b / en)
+		_sun.light_color = Color(sc.r / en, sc.g / en, sc.b / en).linear_to_srgb()
 		_sun.light_energy = en
 		_sun.shadow_blur = 0.0
 		_sun.shadow_opacity = 1.0
 		_sun.light_angular_distance = 0.0
+	# 其余平行光（斗法场的暖补光）关掉：三渲二只认一盏主光，背光面就是环境光那块干净的颜色
+	for d: Array in _dim:
+		var dl := d[0] as DirectionalLight3D
+		if is_instance_valid(dl):
+			dl.light_energy = 0.0
 	var sm := _sky_mat()
 	if sm != null and mode == "ex":
 		if _sky_kind == "block" and p.has("top"):
@@ -439,7 +526,58 @@ func _scene() -> String:
 		return "raid"
 	if _hub() != null:
 		return "hub"
+	var lv: Variant = main.get("level") if main != null else null
+	if lv != null and is_instance_valid(lv):
+		var sc: Script = (lv as Node).get_script()
+		var sp := str(sc.resource_path) if sc != null else ""
+		if sp.ends_with("brawl_level.gd"):
+			return "brawl"
+		if sp.contains("/tutor/"):
+			return "test"
+		return ""
+	if _hall() != null:
+		return "test"
 	return ""
+
+
+## 试剑台（老大厅）：不在关卡里、主城没开、老大厅那棵树显示着
+func _hall() -> Node:
+	if main == null:
+		return null
+	var hr: Variant = main.get("_hall_root")
+	if hr == null or not is_instance_valid(hr) or not (hr as Node3D).visible:
+		return null
+	var hl: Variant = main.get("hall")
+	return hl if hl != null and is_instance_valid(hl) else hr
+
+
+## 斗法场 / 教学场 / 试剑台：关卡根下找环境和平行光
+func _scene_root() -> Node:
+	var lv: Variant = main.get("level") if main != null else null
+	if lv != null and is_instance_valid(lv):
+		return lv
+	return _hall()
+
+
+func _scene_lights() -> Array:
+	var root := _scene_root()
+	if root == null:
+		return []
+	return root.find_children("*", "DirectionalLight3D", true, false)
+
+
+func _lines_now() -> Array:
+	var dl: Array = LINES.get(_scene(), [0.0, 120.0, 1.0])
+	var wl := float(dl[0])
+	var far := float(dl[1])
+	var sens := float(dl[2])
+	if scene_lines > 0.0:
+		wl = scene_lines
+		far = scene_far
+		sens = 1.0
+	if lines_user >= 0.0:
+		wl = lines_user
+	return [maxf(maxf(wl, world_lines), Tune.val("world_lines")), far, sens]
 
 
 func _cur_env() -> Environment:
@@ -451,6 +589,11 @@ func _cur_env() -> Environment:
 		var we: Variant = hub.get("_env")
 		if we != null and is_instance_valid(we):
 			return (we as WorldEnvironment).environment
+	var root := _scene_root()
+	if root != null:
+		for n: Node in root.find_children("*", "WorldEnvironment", true, false):
+			if n.is_inside_tree() and (n as WorldEnvironment).environment != null:
+				return (n as WorldEnvironment).environment
 	var w := get_viewport().find_world_3d()
 	return w.environment if w != null else null
 
@@ -462,6 +605,10 @@ func _cur_sun() -> DirectionalLight3D:
 	var hub := _hub()
 	if hub != null and hub.get("_sun") != null:
 		return hub.get("_sun")
+	# 斗法场 / 试剑台 / 教学场：带影子的那盏是主光
+	for n: Node in _scene_lights():
+		if (n as DirectionalLight3D).shadow_enabled and (n as Node3D).is_visible_in_tree():
+			return n
 	return null
 
 
@@ -489,11 +636,11 @@ func _pal() -> Dictionary:
 		return PAL[0]
 	var p := (pl as Node3D).global_position
 	var w := Data.region_weights(p.x, p.z)
-	var out := {"shadow": Color(0, 0, 0), "lit": Color(0, 0, 0), "top": Color(0, 0, 0), "hor": Color(0, 0, 0), "haze": Color(0, 0, 0), "haze_k": 0.0}
+	var out := {"shadow": Color(0, 0, 0), "lit": Color(0, 0, 0), "top": Color(0, 0, 0), "hor": Color(0, 0, 0), "haze": Color(0, 0, 0), "haze_k": 0.0, "ssat": 0.0}
 	for i in PAL.size():
 		var k := float(w[i])
 		for key: String in out:
-			if key == "haze_k":
+			if key == "haze_k" or key == "ssat":
 				out[key] = float(out[key]) + float(PAL[i][key]) * k
 			else:
 				out[key] = (out[key] as Color) + (PAL[i][key] as Color) * k
@@ -516,6 +663,11 @@ func _grab(env: Environment, sun: DirectionalLight3D) -> void:
 	if _sun != null:
 		for k: String in SUN_KEYS:
 			_snap_sun[k] = _sun.get(k)
+	_dim.clear()
+	if _sun != null and _hub() == null and _raid() == null:
+		for n: Node in _scene_lights():
+			if n != _sun:
+				_dim.append([n, (n as DirectionalLight3D).light_energy])
 
 
 func _release() -> void:
@@ -529,6 +681,10 @@ func _release() -> void:
 	if _sun != null and is_instance_valid(_sun):
 		for k: String in _snap_sun:
 			_sun.set(k, _snap_sun[k])
+	for d: Array in _dim:
+		if is_instance_valid(d[0]):
+			(d[0] as DirectionalLight3D).light_energy = float(d[1])
+	_dim.clear()
 	_env = null
 	_sun = null
 	_snap_env.clear()
@@ -552,5 +708,5 @@ func _toast() -> void:
 		_hint.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.16))
 		_hint.add_theme_constant_override("outline_size", 6)
 		cl.add_child(_hint)
-	_hint.text = "三渲二 %d/3：%s%s" % [level, NAMES[level], "（场景也描线）" if level >= 3 and world_lines > 0.0 else ""]
+	_hint.text = "三渲二 %d/3：%s%s" % [level, NAMES[level], "（场景也描线）" if level >= 3 and _lines_now()[0] > 0.0 else "（场景不描线）" if level >= 3 else ""]
 	_hint_t = 1.8

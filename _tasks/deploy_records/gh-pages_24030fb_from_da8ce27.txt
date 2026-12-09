@@ -1,0 +1,16 @@
+2026-12-09 gh-pages da8ce27 -> 24030fb（叠包：底 = 线上 da8ce27，只换 / 加这次的脚本和 uid 表；源码没提交）
+用户原话：
+「击败敌人，跟资源获取的提示，改为右上角显示，用富文本+icon的形式显示，不要底图，排成对列，显示完依次向上移动消失」
+「调整一下大世界战斗模式下的手机端交互，地图放在左上角，神识的按钮稍微放大一点，之前左上角的那行ui不要那么复杂了，放在屏幕底部居中的位置，显示血量/蓝条放在一排，最底部放经验值，觉醒蓄力的条放在血条上面，动态显示，这样右侧的空间就可以流出来了，不遮挡全局播报toast」
+「右上角的背包，法觉，也放在左侧地图旁边」「血条跟蓝条要拼接在一起……别独立开，大小也不一样」「蓝条血条连在一起即可，中间不要东西遮挡，背景也不要黑底，跟底部的经验条要有点间距」
+
+内容：
+- 新 scripts/vivid/notify_feed.gd：右上角提示队列（击败 / 获得 / 掉落），raid_hud.feed / kill_note / note；raid_manager 杀怪、击败修士、掉落在地、散落 N 件接进来
+- 手机大世界：小地图 + 背包 / 法诀左上，「识」签 ×1.4；player_plate.set_bottom = 底部正中状态条（血蓝同高拼一根、修为条在下隔 12、觉醒条在血条上方有蓄力才出）；提示队列 / 提示条在右上（右沿 -244）
+
+叠包核对（pck_diff 线上 → 新包）：加 scripts/vivid/notify_feed.gd(c/remap)；换 uid 表 + hud / minimap / player_plate / raid_hud / raid_manager 的 .gdc。
+没带：别的会话未上线的 destruct / destruct_fx / 雷神 lz_* / comic_sfx / vk.gd 改动、补字字体、main.gdc、tsb_show、自检脚本。
+pck 73,596,996 -> 73,629,112；index.html 只改 fileSizes。工具：草稿 note/pck_patch_add.py（pck_patch_drop.py 加了「底包没有的项追加」）。
+
+验证：原生 --note-test 桌面 6/6、手机兼容 8/8；--loot-test 6/6（第一次单件掉落一项偶发、重跑过）、--fj-loot 17/17；tsb fdrop 碎片合并 PASS（悬空吸取那项与本次无关）。
+网页（无界面 Edge，测试包另加 main.gdc + 自检脚本，8942）：--note-test --touch 8/8、0 SCRIPT ERROR。线上 content-length 73629112。

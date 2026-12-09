@@ -1,0 +1,13 @@
+2026-12-09 11:1x 整包部署 db12526（底 24030fb：另一个代理 11:06 推的大世界 HUD 版）
+源码 raid-block-world 工作区（未提交）。这次我的改动：
+  雷神大招改成丢矛（人留在空中、矛一路划开空间长裂缝 lz_rift slash）→ 落点四角星黑洞（lz_rift hole：交叉线 → 炸开 → 2.6 秒持续吸方块碎块 / 对手 → 合拢弹飞）
+  Destruct 碎块池加引力井（destruct_fx.gd well / drop_well / eaten）、Destruct.ground_cols
+  蓄力矛落地加漫画拟声字 BUMP!（scripts/comic_sfx.gd + shaders/comic_sfx.gdshader：SubViewport 画进场景里的公告板，屏宽 15%~28%）
+  VK.para 窄于斜切量时不再画成自相交多边形（目标血条前沿细线 triangulation failed）
+pck 73,654,268 字节；只换 index.pck / index.html；wasm / js / worklet 与线上一致（index.js 用线上已打补丁版）。
+和 24030fb 的 pck 比：它的 HUD 文件（hud / minimap / player_plate / raid_hud / notify_feed）逐字节一致，没盖回；
+  多出 main.gd（--note-test 开关）/ tsb_show.gd（提示队列自检）是同一代理工作区里的自检挂钩。
+网页验证（无界面 Edge，调试端口换 9393，另一个代理同时占着 9377）：
+  lz48_fin --touch 总 PASS、0 SCRIPT ERROR（吞碎块 118）；
+  lz48_chg --touch 只有「蓄力机位」一项 FAIL（出膛后推镜那 0.3 秒没采到样；视野 87.5→65→74 说明推镜发生了；今天没改蓄力镜头，桌面 Forward+ / 兼容渲染器都 PASS），其余 PASS；
+  开机 --inherit-grant=leishen_zeus:30:4:99 --touch 到主城 [warm] hall 130.7 s，0 SCRIPT ERROR。

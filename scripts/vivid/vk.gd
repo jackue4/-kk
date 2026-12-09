@@ -122,6 +122,9 @@ static func alpha(c: Color, a: float) -> Color:
 ## 平行四边形（往右倾）：上边往右错 d、下边贴着 rect 左缘 —— 整块不出 rect
 static func para(r: Rect2, k := SKEW) -> PackedVector2Array:
 	var d := r.size.y * k
+	if d > r.size.x:
+		# 比斜切量还窄（血条前沿那种细线）：原来的四个点会交叉成「蝴蝶结」→ draw_colored_polygon 报 triangulation failed。改画一根同样斜度、宽 size.x 的细斜条
+		return PackedVector2Array([r.position + Vector2(d, 0.0), r.position + Vector2(d + r.size.x, 0.0), Vector2(r.end.x, r.end.y), Vector2(r.position.x, r.end.y)])
 	return PackedVector2Array([r.position + Vector2(d, 0.0), Vector2(r.end.x, r.position.y), Vector2(r.end.x - d, r.end.y), Vector2(r.position.x, r.end.y)])
 
 

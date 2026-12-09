@@ -1,0 +1,20 @@
+2026-12-09 15:3x gh-pages db12526 -> 1ddb4dd（叠包：底 = 线上 db12526，只换 / 加这次的脚本、美术图和项目设置；源码没提交）
+用户原话：「C:\Users\chenyahan\Downloads\生成资源根目录 前面你列举缺少的ui素材，我已经全量输出了，你替换一下」；
+  另带上午那条「看一下，最新的修改是否应用到了所有关卡上」的修复（斗法场 / 教学场的击败提示进右上角队列、手机底部状态条）。
+
+美术接入（清单 _tasks/art_requests/，装图脚本 草稿 art/install.py，旧法诀掉落图备份在草稿 art/backup/）：
+- assets/ui/touch/：御 / 闪 / 飞 / 觉 / 三把武器 + 拳 / 剑四键（含觉醒版）+ inherit/<id>_<e|z|q|r>[_aw] 四枚示范传承 → touch_controls._btn_look 的 img（只在键上是默认字时换图；临时字 脱 / 瞬 / 掷 / 秒数 等照旧写字）
+- assets/ui/realm/realm_1..8 → vk_meta.draw_realm_crest + 玩家牌境界签右端小徽章
+- assets/ui/currency/lingshi、shop/cat_*、slot/* → ui_style.icon("lingshi")、vk_icons.ART、meta_shop 分类、meta_prep 空槽 / 传承印
+- assets/fajue/drops/ 22 张（法术 sword / ice + 12 心法 + 8 别的，裁边补方 256）→ fj_page 法术牌 / 心法印改用图（修饰 23 张原图没动）
+  注意：_tasks/fajue/icons/bake_icons.gd 重跑会把这些图盖回程序画的占位
+- assets/ui/app/logo、app_icon → 载入页左上 Logo（TextureRect；画布 draw_texture_rect 在这页画成白块，原因没深挖）、开机画面、App 图标
+  project.godot config/name 没改（决定 user:// 存档目录）
+
+叠包核对（pck_diff 线上 → 新包）：新增 154 项（图的 .import / .ctex），换 39 项：uid 表、project.binary、
+  brawl_director / brawl_level / meta_prep / meta_shop / fj_page / hud / load_veil / player_plate / raid_hud / touch_controls / ui_style / hud_pen / notify_feed / vk_icons / vk_meta 的 .gdc，其余是重导的图。
+没带：别的会话未上线的 back_blur / cel_mode / cel_shot / destruct / hub_planets / main / tutor_ui / brawl_test 的 .gdc。
+pck 73,654,268 -> 78,569,280；index.html 只改 fileSizes；index.png / index.icon.png / index.apple-touch-icon.png 换成新 Logo / 图标。
+
+验证：原生 --art-test：手机 Forward+ 10/10、手机兼容渲染器 10/10、桌面 PASS；--fj-wpage 5/5；--weapon-test --touch PASS；--brawl-test（上午）PASS。
+网页（无界面 Edge，测试包另加 main.gdc + art_selftest，8943）：--art-test --touch 10/10、0 SCRIPT ERROR。

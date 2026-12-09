@@ -139,11 +139,6 @@ func _mk_t(text: String, size: int, col := VK.WHITE) -> Label:
 	return l
 
 
-## 「获得」那条的物品名：低阶纯白，法宝往上略带一点品阶色（深底上压亮一点）
-func _feed_name_col(tier: int, col: Color) -> Color:
-	return VK.WHITE if tier < 2 else VK.WHITE.lerp(HK.vivid(col), 0.35)
-
-
 ## 一枚签（Label 套斜切样式盒）：bg 底色、fg 字色；dark = 局内深色片（细白边 + 左色条 bg）
 func _tag_label(text: String, size: int, bg: Color, fg := VK.WHITE, dark := false) -> Label:
 	var l := Label.new()
@@ -194,6 +189,7 @@ func _ready() -> void:
 	if _plate != null:
 		_plate.set("raid", mgr)
 	minimap = Minimap.new()
+	minimap.set("big_tag", touch)
 	minimap.mgr = mgr
 	minimap.font = font
 	_root.add_child(minimap)
@@ -257,8 +253,14 @@ func _ready() -> void:
 	_toasts = VBoxContainer.new()
 	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toasts.add_theme_constant_override("separation", 6)
-	_toasts.alignment = BoxContainer.ALIGNMENT_BEGIN if touch else BoxContainer.ALIGNMENT_END     # 触屏：贴着玩家牌往下排
+	_toasts.alignment = BoxContainer.ALIGNMENT_BEGIN if touch else BoxContainer.ALIGNMENT_END     # 触屏：接在右上角提示队列下面往下排
 	_root.add_child(_toasts)
+
+	# 2026-12-09 右上角提示队列（击败 / 获得）：富文本 + 图标、没有底图，一条条往上走掉（notify_feed.gd）
+	_note = NoteFeed.new()
+	_note.touch = touch
+	_note.cap = NOTE_CAP_TOUCH if touch else NOTE_CAP
+	_root.add_child(_note)
 
 	# Boss：黑底斜签名字 + 粉色等级小签，下面一条粉色斜切血条（分 10 格、白色掉血残影、黄绿前沿）
 	_boss_name = _tag_label("", 26 if touch else 24, VK.INK)
@@ -767,7 +769,7 @@ func toast(text: String, col: Color) -> void:
 
 func _push_strip(text: String, col: Color, tex: Texture2D) -> void:
 	var st: Control = HKN.Strip.new()
-	st.call("setup", text, col, 21 if touch else 19, touch, tex, 3.0)
+	st.call("setup", text, col, 21 if touch else 19, false, tex, 3.0)      # 2026-12-09 手机也放右边、从右边滑进来
 	_toasts.add_child(st)
 	if _toasts.get_child_count() > 5:
 		_toasts.get_child(0).queue_free()
@@ -780,113 +782,85 @@ func toast_icon(text: String, col: Color, icon: Variant) -> void:
 	_push_strip(text, col, tex)
 
 
-# ---------- 2026-11-30 顶部「获得」提示 ----------
-## 用户：「提示词在玩家屏幕顶部一直弹获取的资源，而不是从右侧一次显示拾取了哪些」。
-## 每拿到一件（拾取光圈飞进身体那一刻，raid_manager._on_orb）在屏幕顶部正中弹一条：品阶色的小竖签 + 图标 + 名字（品阶色）+「×N」（金），
-## 墨色半透明底、上下各一道细金线（和局内墨玉那套界面同一个调子）。新的从上面砸进来、把旧的往下推；同一种东西 1.6 秒内再拿到不另起一条，
-## 数字跳一下（×2、×3…）。每条 FEED_LIFE 秒后往上一飘淡掉。最多 FEED_MAX 条。头顶有首领血条时排在血条下面。
-const FEED_LIFE := 2.8
-const FEED_MAX := 5
-const FEED_MAX_TOUCH := 4
-const FEED_H := 58.0
-var _feed: Array = []          # 新的在前：{row, key, n, t, y, cnt, bump}
-const FeedRow := preload("res://scripts/loot_feed_row.gd")
-var n_feed := 0                # 自检用：一共弹过几条（合并的不算）
-const FEED_SHARD_MERGE := 1.5  # §二十五：传承碎片（不分阶）这么多秒内接着拿到的并成一条滚数（每并一次计时回到 0.2，接连捡就一直滚）
+# ---------- 右上角提示队列：击败 / 获得（2026-12-09） ----------
+## 用户：「击败敌人，跟资源获取的提示，改为右上角显示，用富文本+icon的形式显示，不要底图，排成对列，显示完依次向上移动消失」。
+## 原来顶部正中的「获得」深色卡（loot_feed_row.gd）和侧面那条「击败 X」深色条都改进这一列（notify_feed.gd）。
+## 同一种东西亮着时再拿到：并成一条、×N 跳一下；传承碎片各阶并一条（只有一阶「玄阶碎片 ×2」，混了「传承碎片 +7（灵 ×2 · 凡 ×5）」）。
+const NoteFeed := preload("res://scripts/vivid/notify_feed.gd")
+const NOTE_CAP := 6
+const NOTE_CAP_TOUCH := 4
+const NOTE_RIGHT_TOUCH := 244.0      # 手机：提示队列 / 提示条的右沿离屏幕右边多远（让开 touch_controls 的「阵」-230 和「飞」-126）
+var _note: Control
+var n_feed := 0                # 自检用：「获得」一共起过几条（合并的不算）
+var _shard_acc := {"tiers": [0, 0, 0, 0, 0]}      # 正亮着的那条碎片里各阶多少
 
 
-## 碎片那一条的字：只有一阶 →「玄阶碎片」「×N」；几阶混着 →「传承碎片」「+N」「（灵 ×2 · 凡 ×5）」（高阶在前）
-func _shard_feed_text(e: Dictionary) -> void:
-	var ts: Array = e["tiers"]
-	var parts: Array = []
-	var only := -1
-	for t in range(ts.size() - 1, -1, -1):
-		if int(ts[t]) > 0:
-			parts.append("%s ×%d" % [str(InhDefs.TIERS[t]["short"]), int(ts[t])])
-			only = t if parts.size() == 1 else -2
-	var name_l: Label = e["name"]
-	var det: Label = e["det"]
-	if only >= 0:
-		name_l.text = InhDefs.shard_name(only)
-		(e["cnt"] as Label).text = "×%d" % int(e["n"])
-		det.text = ""
-		det.visible = false
-	else:
-		name_l.text = InhDefs.shard_name()
-		(e["cnt"] as Label).text = "+%d" % int(e["n"])
-		det.text = "（%s）" % " · ".join(parts)
-		det.visible = true
+static func _hex(c: Color) -> String:
+	return "#" + c.to_html(false)
 
 
+## 「获得」：图标 + 「获得 名字 ×N」（名字品阶色、数字黄）
 func feed(it: Dictionary, n := 1) -> void:
-	if _root == null:
+	if _note == null:
 		return
 	var nm := str(it.get("name", ""))
 	var tier := clampi(int(it.get("tier", 0)), 0, 4)
-	var key := "%s|%d" % [nm, tier]
-	# 2026-12-08 §二十五（碎片掉率 ×约 10）：各阶碎片共用一条，FEED_SHARD_MERGE 秒内接着拿到的都并进来滚数——
-	# 只有一阶时照旧「玄阶碎片 ×2」，混了几阶就成「传承碎片 +7（灵 ×2 · 凡 ×5）」，图标 / 圆章内圈换成里面最高的那一阶
-	var shard := str(it.get("kind", "")) == InhDefs.KIND_SHARD
-	if shard:
-		key = "inh_shard"
-	n = maxi(n, maxi(int(it.get("n", 1)), 1) if str(it.get("kind", "")).begins_with("inh_") else n)
-	for e: Dictionary in _feed:
-		if str(e["key"]) == key and float(e["t"]) < (FEED_SHARD_MERGE if shard else 1.6):
-			e["n"] = int(e["n"]) + n
-			if shard:
-				(e["tiers"] as Array)[tier] = int((e["tiers"] as Array)[tier]) + n
-				if tier > int(e["best"]):
-					e["best"] = tier
-					var row0: Control = e["row"]
-					row0.set("accent", InhDefs.shard_col(tier))
-					var ic0: Variant = row0.get("_icon")
-					if ic0 is TextureRect:
-						(ic0 as TextureRect).texture = UiStyle.icon(Items.icon_name(it))
-					(e["name"] as Label).add_theme_color_override("font_color", _feed_name_col(tier, InhDefs.shard_col(tier)))
-					row0.queue_redraw()
-				_shard_feed_text(e)
-			else:
-				(e["cnt"] as Label).text = "×%d" % int(e["n"])
-			(e["row"] as Control).call("relayout")
-			e["t"] = minf(float(e["t"]), 0.2)
-			e["bump"] = 1.0
-			return
+	var kind := str(it.get("kind", ""))
+	n = maxi(n, maxi(int(it.get("n", 1)), 1) if kind.begins_with("inh_") else n)
 	var col: Color = Data.TIER_COLORS[tier]
-	if str(it.get("kind", "")) == InhDefs.KIND_SHARD:
+	if kind == InhDefs.KIND_SHARD:
 		col = InhDefs.shard_col(tier)
-	elif str(it.get("kind", "")) == InhDefs.KIND_MAT:
+	elif kind == InhDefs.KIND_MAT:
 		col = InhDefs.mat_col(str(it.get("id", "")))
-	# 2026-12-08「晴空漫画」：深色斜卡 + 左边品阶色条 + 图标贴在淡彩斜片上（loot_feed_row.gd 画）；
-	# 字：「获得」黄绿实心小签（墨字）、物品名白色得意黑（法宝往上略带品阶色）、「×N」黄色大号斜体数字
-	var get_l := _tag_label("获得", 18 if touch else 16, VK.LIME, VK.INK)
-	var name_l := _mk_t(nm, 27 if touch else 25, _feed_name_col(tier, col))
-	var cnt := _mk_t("×%d" % n, 31 if touch else 29, VK.YELLOW)
-	var row: Control = FeedRow.new()
-	row.modulate.a = 0.0
-	_root.add_child(row)      # 先进树再排版：字体是从 _root 的主题拿的（网页 / 手机是随包字体，量字宽要在树里量）
-	var labs: Array = [get_l, name_l, cnt]
-	var det: Label = null
-	if shard:
-		det = _mk("", 21 if touch else 19, Color(1.0, 1.0, 1.0, 0.82))      # 混了几阶时的「（灵 ×2 · 凡 ×5）」
-		labs.append(det)
-	# tier >= 3（古宝 / 通天灵宝）：图标身后炸一圈放射线 + 卡面扫光
-	row.call("setup", UiStyle.icon(Items.icon_name(it)), labs, col, tier)
-	var e := {"row": row, "key": key, "n": n, "t": 0.0, "y": -1.0, "cnt": cnt, "bump": 0.0}
-	if shard:
-		var ts := [0, 0, 0, 0, 0]
-		ts[tier] = n
-		e["tiers"] = ts
-		e["best"] = tier
-		e["name"] = name_l
-		e["det"] = det
-		_shard_feed_text(e)
-		row.call("relayout")
-	_feed.push_front(e)
-	n_feed += 1
-	var cap := FEED_MAX_TOUCH if touch else FEED_MAX
-	while _feed.size() > cap:
-		var old: Dictionary = _feed.pop_back()
-		(old["row"] as Node).queue_free()
+	var ncol := _hex(VK.WHITE if tier < 1 else HK.vivid(col))
+	var head := "[color=%s]获得[/color] " % _hex(VK.LIME)
+	var key := "%s|%d" % [nm, tier]
+	var mk: Callable
+	if kind == InhDefs.KIND_SHARD:
+		key = "inh_shard"
+		if not bool(_note.call("has_live", key)):
+			_shard_acc = {"tiers": [0, 0, 0, 0, 0]}
+		var acc := _shard_acc
+		(acc["tiers"] as Array)[tier] = int((acc["tiers"] as Array)[tier]) + n
+		mk = func(k: int) -> String:
+			var ts: Array = acc["tiers"]
+			var parts: Array = []
+			var only := -1
+			for t in range(ts.size() - 1, -1, -1):
+				if int(ts[t]) > 0:
+					parts.append("%s ×%d" % [str(InhDefs.TIERS[t]["short"]), int(ts[t])])
+					only = t if parts.size() == 1 else -2
+			if only >= 0:
+				return head + "[b][color=%s]%s[/color][/b] [color=%s][b]×%d[/b][/color]" % [_hex(HK.vivid(InhDefs.shard_col(only))), InhDefs.shard_name(only), _hex(VK.YELLOW), k]
+			return head + "[b][color=%s]%s[/color][/b] [color=%s][b]+%d[/b][/color] [color=#ffffffd0]（%s）[/color]" % [ncol, InhDefs.shard_name(), _hex(VK.YELLOW), k, " · ".join(parts)]
+	else:
+		mk = func(k: int) -> String:
+			return head + "[b][color=%s]%s[/color][/b] [color=%s][b]×%d[/b][/color]" % [ncol, nm, _hex(VK.YELLOW), k]
+	var c0 := int(_note.get("n_pushed"))
+	_note.call("push", key, mk, n, UiStyle.icon(Items.icon_name(it)))
+	n_feed += int(_note.get("n_pushed")) - c0
+
+
+## 「击败」：骷髅图标 + 「击败 名字 ×N」。kind 0 普通 / 1 精英 / 2 首领 / 3 修士（真人或 AI 道友）
+func kill_note(nm: String, kind := 0, extra := "") -> void:
+	if _note != null:
+		_note.call("kill", nm, kind, extra)      # 写法在 notify_feed.kill（斗法场共用）
+
+
+## 其它跟击败 / 掉落有关的一行（「X 掉落在地」「散落 N 件」）：图标 + 一段已经上好色的 bbcode
+func note(bb: String, icon: Variant = "chest", col := VK.YELLOW) -> void:
+	if _note == null:
+		return
+	_note.call("push", "", func(_k: int) -> String: return bb, 1, icon, [col, VK.INK])
+
+
+## 左上角那块占到哪：[右沿 x, 下沿 y]。桌面 = 玩家牌；手机（2026-12-09 玩家牌挪到底部）= 小地图
+func _tl_block() -> Vector2:
+	if touch:
+		return Vector2(_bag_btn.position.x + UiStyle.CORNER_BTN, minimap.position.y + minimap.size.y)      # 手机：小地图 + 右边那列背包 / 法诀按钮
+	if is_instance_valid(_plate) and _plate.is_visible_in_tree():
+		return Vector2(_plate.position.x + _plate.size.x * _plate.scale.x, _plate.position.y + _plate.size.y * _plate.scale.y)
+	return Vector2(0.0, 0.0)
 
 
 ## 顶部播报的位置：上沿贴屏幕顶（有首领血条就排在血条下面），左右不压玩家牌 / 心得签 / 小地图；
@@ -897,12 +871,13 @@ func _place_banner(vs: Vector2) -> void:
 	var top := 16.0
 	if _boss_bg != null and _boss_bg.visible:
 		top = _boss_bg.position.y + _boss_bg.size.y + 12.0
-	var lo := 12.0
-	var pb := 0.0
-	if is_instance_valid(_plate) and _plate.is_visible_in_tree():
-		lo = _plate.position.x + _plate.size.x * _plate.scale.x + 18.0
-		pb = _plate.position.y + _plate.size.y * _plate.scale.y
+	var tl := _tl_block()
+	var lo := tl.x + 18.0 if tl.x > 0.0 else 12.0
+	var pb := tl.y
 	var hi := _top_right_edge(vs) - 18.0
+	var ne: Rect2 = _note.call("extent")      # 右上角提示队列正亮着：别压上去
+	if ne.size.x > 0.0:
+		hi = minf(hi, ne.position.x - 12.0)
 	if _ins_chip != null and _ins_chip.visible:
 		hi = minf(hi, _ins_chip.position.x - 12.0)
 	if float(_banner.call("extent_w")) > hi - lo:
@@ -912,72 +887,6 @@ func _place_banner(vs: Vector2) -> void:
 	_banner.set("top_px", top)
 	_banner.set("x_lo", lo)
 	_banner.set("x_hi", hi)
-
-
-func _tick_feed(dt: float, vs: Vector2) -> void:
-	if _feed.is_empty():
-		return
-	var top := 14.0
-	if _boss_bg != null and _boss_bg.visible:
-		top = _boss_bg.position.y + _boss_bg.size.y + 10.0
-	var bb := float(_banner.call("bottom"))      # 顶部播报正在放：排在它下面
-	if bb > 0.0:
-		top = maxf(top, bb + 10.0)
-	# 左上玩家牌和右上信息牌之间的空当放不下最宽的一条：整列挪到两块牌子下面、画面正中（别压住玩家牌）
-	var gl := 8.0
-	if is_instance_valid(_plate) and _plate.is_visible_in_tree():
-		gl = _plate.position.x + _plate.size.x * _plate.scale.x + 12.0
-	var gr := _top_right_edge(vs) - 14.0
-	var wmax := 0.0
-	for e0: Dictionary in _feed:
-		wmax = maxf(wmax, (e0["row"] as Control).custom_minimum_size.x)
-	var below := gr - gl < wmax + 24.0
-	if below:
-		var pb := 0.0
-		if is_instance_valid(_plate) and _plate.is_visible_in_tree():
-			pb = _plate.position.y + _plate.size.y * _plate.scale.y
-		top = maxf(top, maxf(pb, _info_bg.position.y + _info_bg.size.y if _info_bg.visible else 0.0) + 14.0)
-	var i := 0
-	while i < _feed.size():
-		var e: Dictionary = _feed[i]
-		var t: float = float(e["t"]) + dt
-		e["t"] = t
-		var row: Control = e["row"]
-		if t >= FEED_LIFE:
-			row.queue_free()
-			_feed.remove_at(i)
-			continue
-		var sz := row.custom_minimum_size
-		row.size = sz
-		row.pivot_offset = Vector2(sz.x, sz.y * 0.5)      # 跳数时从右头鼓（数字在右边）
-		var ty := top + float(i) * (FEED_H + 4.0)
-		var y: float = float(e["y"])
-		if y < 0.0:
-			y = ty
-		y = lerpf(y, ty, 1.0 - exp(-18.0 * dt))      # 新的一条压在最上面，旧的往下让
-		e["y"] = y
-		# 进场：从右边 140 像素外滑进来，0.32 秒带回弹（过冲一点再回位）
-		var a := clampf(t / 0.1, 0.0, 1.0)
-		var dx := 140.0 * (1.0 - HK.out_back(t / 0.32, 1.7))
-		var s := 1.0
-		var bump: float = float(e["bump"])
-		if bump > 0.0:
-			s *= 1.0 + 0.14 * bump
-			e["bump"] = maxf(bump - dt * 6.0, 0.0)
-			(e["cnt"] as Label).add_theme_color_override("font_color", VK.YELLOW.lerp(Color.WHITE, bump))
-		# 退场：最后 0.4 秒往右上斜着收走（越走越快）+ 淡掉
-		var out := clampf((t - (FEED_LIFE - 0.4)) / 0.4, 0.0, 1.0)
-		var oe := out * out
-		a *= 1.0 - out
-		dx += 180.0 * oe
-		row.modulate.a = a
-		row.scale = Vector2.ONE * s
-		# 正中；右边别压到右上角的信息牌
-		var x := vs.x * 0.5 - sz.x * 0.5
-		if not below:
-			x = clampf(x, gl, gr - sz.x)
-		row.position = Vector2(roundf(maxf(x, 8.0) + dx), roundf(y - 46.0 * oe))      # 取整：停在半像素上字会发虚
-		i += 1
 
 
 ## 2026-11-26 上古传承：结算页的一两行（熟练经验 + 材料 / 碎片；身死写保住了多少、失落多少）。inh = raid_manager._inh_settle 的返回
@@ -1028,6 +937,8 @@ static func _inh_parts(mats: Variant, shards: Variant) -> Array:
 ## 结算页上的正文字号：手机上至少 21（STYLE.md 第 5 节）
 ## 顶上一排（「获得」提示 / Boss 条）右边能用到哪：信息牌显示时是它的左边，不显示时是小地图的左边
 func _top_right_edge(vs: Vector2) -> float:
+	if touch:
+		return vs.x - NOTE_RIGHT_TOUCH + 14.0      # 手机：小地图挪到了左上角，右上只有背包按钮和下面那列「飞 / 阵」按钮
 	if _info_bg != null and _info_bg.visible:
 		return _info_bg.position.x
 	if minimap != null:
@@ -1311,6 +1222,9 @@ func _tick_ins_chip(dt: float) -> void:
 	_ins_chip.scale = Vector2.ONE * (1.0 + 0.32 * _ins_chip_pop * _ins_chip_pop)
 	if _info_bg.visible:
 		_ins_chip.position = Vector2(_info_bg.position.x + _info_bg.size.x - sz.x - 10.0, _info_bg.position.y + _info_bg.size.y + 6.0 - 10.0 * HK.out_back(age / 0.25))
+	elif touch:
+		# 手机：小地图在左上角 → 贴在它右边
+		_ins_chip.position = Vector2(roundf(_bag_btn.position.x + UiStyle.CORNER_BTN + 16.0), roundf(minimap.position.y + 14.0 - 10.0 * HK.out_back(age / 0.25)))
 	else:
 		# 信息牌不显示了：贴在小地图左边、和小地图顶齐（原来信息牌那块空出来的地方）
 		_ins_chip.position = Vector2(roundf(minimap.position.x - 16.0 - sz.x), roundf(minimap.position.y + 14.0 - 10.0 * HK.out_back(age / 0.25)))
@@ -1382,22 +1296,34 @@ func _process(dt: float) -> void:
 				tleft, "阵轮转 %d:%02d" % [rot / 60, rot % 60], ins_txt, "　".join(extras))
 	# 右上角三件从右往左排：背包按钮贴角、小地图、信息牌
 	_bag_btn.position = UiStyle.corner_pos(vs)
+	if touch:
+		# 2026-12-09 手机：小地图挪到左上角（玩家牌挪到底部正中，hud.gd）；背包 / 法诀两颗圆按钮也跟过去，竖着排在小地图右边
+		minimap.position = Vector2(16.0, 12.0)
+		_bag_btn.position = Vector2(minimap.position.x + Minimap.SIZE + 14.0, 8.0)
 	if _fj_btn != null:
 		_fj_btn.visible = _fj_ok()
 		_fj_btn.position = _bag_btn.position + Vector2((UiStyle.CORNER_BTN - FJ_BTN_D) * 0.5, UiStyle.CORNER_BTN + 6.0)
-	minimap.position = Vector2(_bag_btn.position.x - 12.0 - Minimap.SIZE, 12.0)
+	if not touch:
+		minimap.position = Vector2(_bag_btn.position.x - 12.0 - Minimap.SIZE, 12.0)
 	_info_bg.position = Vector2(roundf(minimap.position.x - 14.0 - _info_bg.size.x), 12.0)
 	_tick_ins_chip(dt)
 	_place_banner(vs)
-	_tick_feed(dt, vs)
+	# 右上角提示队列：桌面整列右对齐贴在小地图右沿、排在小地图 / 信息牌下面
+	var nb := minimap.position.y + maxf(minimap.size.y, Minimap.SIZE)      # 含小地图底下那行「传送阵 …m」
+	if _info_bg.visible:
+		nb = maxf(nb, _info_bg.position.y + _info_bg.size.y)
+	if touch:
+		# 手机：右上角让出来了（小地图去了左上），整列贴在「阵 / 飞」那列按钮和背包按钮的左边、从顶上排下来
+		_note.set("anchor", Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH), 14.0))
+	else:
+		_note.set("anchor", Vector2(minimap.position.x + Minimap.SIZE, nb + 12.0))
 	# 拾取提示（深色斜条，HKN.Strip）
 	_toasts.size = Vector2(620, 180)
 	if touch:
-		# 触屏：右边是按钮和拾取卡片，提示放到左边玩家牌下面（摇杆在更下面）
-		var ty := 168.0
-		if is_instance_valid(_plate):
-			ty = _plate.position.y + _plate.size.y * _plate.scale.y + 20.0
-		_toasts.position = Vector2(26.0, ty)
+		# 手机（2026-12-09）：右边让出来了，提示条也放右上，接在提示队列下面、右沿和它对齐
+		var ne2: Rect2 = _note.call("extent")
+		var ty := 14.0 if ne2.size.y <= 0.0 else ne2.end.y + 10.0
+		_toasts.position = Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH - _toasts.size.x), roundf(ty))
 	else:
 		_toasts.position = Vector2(vs.x - 640, vs.y * 0.3)
 	# Boss：黑底斜签名字 + 粉色等级小签，下面一条粉色斜切血条（右头写百分比，三成以下整条呼吸）
@@ -1409,8 +1335,8 @@ func _process(dt: float) -> void:
 	if bon:
 		# 夹在左上角玩家牌和右上角信息牌之间：尽量居中，空当不够 560 就缩短；实在太窄（竖一点的屏）就放到信息牌下面
 		var gl := 16.0
-		if is_instance_valid(_plate) and _plate.is_visible_in_tree():
-			gl = _plate.position.x + _plate.size.x * _plate.scale.x + 16.0
+		if _tl_block().x > 0.0:
+			gl = _tl_block().x + 16.0
 		var gr := _top_right_edge(vs) - 16.0
 		var bw := clampf(gr - gl, 320.0, 560.0)
 		var by := 20.0

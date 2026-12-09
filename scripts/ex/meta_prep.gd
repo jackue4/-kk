@@ -483,6 +483,12 @@ func refresh() -> void:
 		layout(_us)
 
 
+## 空槽剪影（assets/ui/slot/<名>.png；没有 = null，格子照旧写字）
+static func _slot_art(nm: String) -> Texture2D:
+	var path := "res://assets/ui/slot/%s.png" % nm
+	return load(path) if nm != "" and ResourceLoader.exists(path) else null
+
+
 func _rebuild_slots() -> void:
 	for k: String in _slots:
 		(_slots[k] as Node).queue_free()
@@ -500,6 +506,7 @@ func _rebuild_slots() -> void:
 		var it: Dictionary = e[2]
 		var t := MetaKit.tile(it, SLOT, str(_sel.get("src", "")) == slot and int(_sel.get("i", -1)) == idx)
 		t.empty_text = str(e[3])
+		t.empty_icon = _slot_art({"法宝": "gear", "符箓": "tool", "破境": "break"}.get(str(e[3]), ""))      # 2026-12-09 美术的空槽剪影（有图就不写字）
 		t.show_name = false
 		t.pressed.connect(_on_slot.bind(slot, idx))
 		_slot_box.add_child(t)
@@ -1435,6 +1442,7 @@ class InhTile:
 ## 空着 = 半透白圆 + 虚线圈 + 淡淡的「传承」
 class InhSeal:
 	extends InhBtn
+	const SEAL_ART := "res://assets/ui/slot/seal.png"
 	var id := ""
 	var selected := false
 	var _t := 0.0
@@ -1476,7 +1484,12 @@ class InhSeal:
 				if i % 2 == 0:
 					var a0 := TAU * float(i) / float(seg)
 					draw_arc(c, rr, a0, a0 + TAU / float(seg), 4, Color(VK.INK, 0.5 if hot or selected else 0.3), 2.0, true)
-			VK.text(self, tf, "传承", c.x, c.y, 24, Color(VK.INK, 0.4 if hot else 0.28), 1)
+			var sa: Texture2D = load(SEAL_ART) if ResourceLoader.exists(SEAL_ART) else null      # 2026-12-09 美术的印章剪影，淡淡压在空槽里
+			if sa != null:
+				var es := rr * 1.25
+				draw_texture_rect(sa, Rect2(c - Vector2(es, es) * 0.5, Vector2(es, es)), false, Color(0.35, 0.4, 0.5, 0.42 if hot else 0.3))
+			else:
+				VK.text(self, tf, "传承", c.x, c.y, 24, Color(VK.INK, 0.4 if hot else 0.28), 1)
 			return
 		var tc := Defs.tier_col(Defs.tier_of(id))
 		# 外圈慢转的虚线刻度

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>修仙游戏美术需求清单</title>
+<meta name="claude:search" content="一份给美术的图片需求清单：列出游戏里还在用程序画的占位图标、每张要画什么、尺寸格式和交付文件名，配现状截图和风格参考。像外包制作单 / 美术需求单，按先做、接着做、以后做分组。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE 工作单：给美术照着画，先给总数和规矩，再逐组列
+   IDEA 游戏外包的「美术制作单」：每张图一个格子，交付时一格格勾掉
+   PICTURE 顶部一排排小方格 = 每一张要画的图，按组排、按优先级上色，以后做的那批是虚格
+   COLOUR 白底 + 墨色字，游戏里的粉（先做）/ 蓝（接着做）/ 黄绿点缀，夜间换深墨底
+   TYPE Noto Sans SC 900 标题 + 400 正文
+   LAYOUT 标题和规矩在上、方格图满宽；每组左图右说明、下面一张表；手机上全部竖排 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#11131c);--ink:light-dark(#14182b,#eef0f6);--sub:light-dark(#4a5068,#aab0c4);--line:light-dark(#e3e6ee,#2a2e3d);--tile:light-dark(#f3f5f9,#1a1d29);--pink:#ff3d8b;--blue:#2f6bff;--lime:#b9e82a;--mute:light-dark(#c9cede,#3a3f52)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-weight:900;font-size:clamp(30px,4.6vw,48px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-weight:900;font-size:clamp(21px,2.6vw,28px);line-height:1.2;margin:6px 0 0;text-wrap:balance}
+.lead{font-size:17px;color:var(--sub);max-width:62ch;margin:0}
+.lead b{color:var(--ink)}
+.top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start;margin-top:22px}
+.sum{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0 0}
+.chip{display:flex;align-items:baseline;gap:8px;padding:8px 14px;border-radius:14px;background:var(--tile)}
+.chip b{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums}
+.chip.p0 b{color:var(--pink)}.chip.p1 b{color:var(--blue)}
+.ask{border-radius:18px;background:var(--ink);color:var(--bg);padding:18px 20px}
+.ask h3{margin:0 0 8px;font-size:18px;font-weight:900}
+.ask ol{margin:0;padding-left:1.3em}.ask li{margin:6px 0}
+.ask em{font-style:normal;color:var(--lime)}
+.tally{margin-top:26px;display:grid;gap:10px}
+.trow{display:grid;grid-template-columns:9.5em 2.6em minmax(0,1fr);gap:10px;align-items:center}
+.tname{color:var(--ink);text-decoration:none;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tname:hover{color:var(--pink)}
+.tn{font-weight:900;text-align:right;font-variant-numeric:tabular-nums}
+.cells{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.c{width:16px;height:16px;border-radius:5px;display:block}
+.c.p0{background:var(--pink)}.c.p1{background:var(--blue)}.c.p2{background:var(--lime)}
+.c.ghost{background:transparent;box-shadow:inset 0 0 0 1.5px var(--mute)}
+.more{font-size:13px;color:var(--sub);margin-left:4px;white-space:nowrap}
+.style{background:var(--ink);color:var(--bg)}
+.style h2{color:var(--bg)}.style h3{margin:0 0 8px;font-size:17px;font-weight:900;color:var(--lime)}
+.style .pos{font-size:17px;max-width:72ch;margin:12px 0}.style .pos b{color:var(--lime)}
+.keys{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}.keys span{background:var(--pink);color:#fff;font-weight:700;padding:4px 12px;border-radius:999px;font-size:14px}
+.style table{color:var(--bg)}.style th{color:color-mix(in srgb,var(--bg) 70%,transparent);border-bottom-color:var(--bg)}.style td{border-bottom-color:color-mix(in srgb,var(--bg) 18%,transparent)}.style td:first-child{font-weight:900;white-space:nowrap;color:var(--lime)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:24px;margin-top:22px}.cols ul{margin:0;padding-left:1.2em}.cols li{margin:0 0 6px}
+.rules{background:var(--tile)}
+.rules ul{margin:10px 0 0;padding-left:1.2em;columns:2 320px;column-gap:40px}
+.rules li{margin:0 0 8px;break-inside:avoid}
+.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:10px max(5vw,16px);display:flex;gap:6px;overflow-x:auto}
+.nav a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:6px 12px;border-radius:999px;background:var(--tile);white-space:nowrap}
+.nav a:hover{background:var(--pink);color:#fff}
+.g+.g{border-top:1px solid var(--line)}
+.pri{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;color:#fff}
+.pri.p0{background:var(--pink)}.pri.p1{background:var(--blue)}.pri.p2{background:var(--mute);color:var(--ink)}
+.gb{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(16px,3vw,36px);margin:18px 0 20px;align-items:start}
+.gb.nopic{grid-template-columns:minmax(0,1fr)}
+figure{margin:0;display:grid;gap:8px}
+figure img{width:100%;height:auto;border-radius:14px;display:block;box-shadow:0 0 0 1px var(--line)}
+figcaption{font-size:13px;color:var(--sub)}
+.now{margin:0 0 10px;font-size:16px}
+.spec{margin:0;padding-left:1.2em}.spec li{margin:0 0 7px}
+.path{margin:12px 0 0;font-size:14px;color:var(--sub)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:13.5px;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--sub);font-weight:700;padding:8px 10px;border-bottom:2px solid var(--ink)}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.fn{white-space:nowrap}td.nm{font-weight:700;white-space:nowrap}
+tr.gh td{background:var(--tile);font-weight:900;font-size:14px;border-bottom:0}
+.rf{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start;margin:22px 0 0}.rf+.rf{border-top:1px solid var(--line);padding-top:22px}.rf h3{margin:0 0 8px;font-size:18px;font-weight:900}.rf ul{margin:0;padding-left:1.2em}.rf li{margin:0 0 7px}
+.ref img{max-width:100%;border-radius:14px;box-shadow:0 0 0 1px var(--line)}
+.no{margin:10px 0 0;padding-left:1.2em}.no li{margin:0 0 6px}
+.foot{font-size:14px;color:var(--sub)}
+@media(max-width:860px){.top,.gb,.rf{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.trow{grid-template-columns:7.5em 2.2em minmax(0,1fr)}.c{width:12px;height:12px;border-radius:4px}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 4px}.stack td.fn{white-space:normal}tr.gh td{padding:8px}}
+</style></head><body>
+<header class="band"><div class="wrap">
+<h1>美术需求清单：还有 67 张图要画，其中 55 张先做</h1>
+<p class="lead">界面换成晴空漫画风之后，下面这些地方还是<b>程序画的占位</b>（一个字、几何小图标、引擎默认图）。按文件名交给我，我直接替换上线。</p>
+<div class="top">
+<div><div class="sum"><span class="chip p0"><b>55</b>先做</span><span class="chip p1"><b>12</b>接着做</span><span class="chip"><b>232</b>以后成批做（先 32 张示范）</span></div>
+<div class="tally"><div class="trow"><a class="tname" href="#touch">触屏按钮</a><span class="tn">23</span><div class="cells"><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i></div></div><div class="trow"><a class="tname" href="#fajue">法诀</a><span class="tn">22</span><div class="cells"><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i></div></div><div class="trow"><a class="tname" href="#realm">境界徽章</a><span class="tn">8</span><div class="cells"><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i><i class="c p0"></i></div></div><div class="trow"><a class="tname" href="#brand">游戏图标和启动页</a><span class="tn">2</span><div class="cells"><i class="c p0"></i><i class="c p0"></i></div></div><div class="trow"><a class="tname" href="#coin">货币和战力</a><span class="tn">2</span><div class="cells"><i class="c p1"></i><i class="c p1"></i></div></div><div class="trow"><a class="tname" href="#shop">坊市分类和备战空槽</a><span class="tn">10</span><div class="cells"><i class="c p1"></i><i class="c p1"></i><i class="c p1"></i><i class="c p1"></i><i class="c p1"></i><i class="c p1"></i><i class="c p1"></i><i class="c p1"></i><i class="c p1"></i><i class="c p1"></i></div></div><div class="trow"><a class="tname" href="#inherit">传承技能键</a><span class="tn">232</span><div class="cells"><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><i class="c p2"></i><span class="more">+200 以后</span></div></div></div></div>
+<div class="ask"><h3>开画前要你先定的两件事</h3><ol>
+<li><em>游戏名</em>：App 图标和 Logo 要用。工程里叫「修仙3C测试」，宣传片片名还是占位「修仙」。</li>
+<li><em>触屏按钮怎么交</em>：我建议美术<b>只画图标本体</b>，圆底、彩边、冷却扫圈、按下回弹我用程序画，这样冷却和觉醒变色都不用另出图。要整颗按钮出图也行，但每颗要多出普通 / 冷却 / 禁用三态。</li>
+</ol></div>
+</div></div></header>
+<nav class="nav" aria-label="分组"><a href="#style">整体风格</a><a href="#refs">设计稿参考</a><a href="#touch">触屏按钮</a><a href="#fajue">法诀</a><a href="#realm">境界徽章</a><a href="#brand">游戏图标和启动页</a><a href="#coin">货币和战力</a><a href="#shop">坊市分类和备战空槽</a><a href="#inherit">传承技能键</a><a href="#ref">风格参考</a></nav>
+<section class="band style" id="style"><div class="wrap">
+<h2>整体美术风格：二次元异能学院漫画</h2>
+<p class="pos">「超能学院」：异世界来的觉醒者聚在一所学院里，用各自的异能格斗。画面要像一本<b>明亮的热血少年漫画</b>，配上现在这套二游界面（晴空、高饱和、粗墨线、斜切色块、速度感）。境界、法诀、丹药、符箓这些修仙词只是异能体系的名字，造型往<b>现代异能 / 学院徽章 / 能量光效</b>靠，不走古风水墨。</p>
+<p class="keys"><span>明亮</span><span>热血</span><span>异能光效</span><span>学院徽章感</span><span>漫画分格的冲击力</span></p>
+<div class="scroll"><table class="stack"><thead><tr><th>方面</th><th>要求</th></tr></thead><tbody><tr><td>线条</td><td>统一用深墨色描边（#14182B），外轮廓粗、内线细（约 2 : 1）；线要干净利落。不要素描线、毛笔飞白、纯黑虚边</td></tr><tr><td>色彩</td><td>底色明亮、高饱和。主色板：樱粉 #FF3D8B、电光蓝 #2F6BFF、荧光黄绿 #B9E82A、天青 #3CC8FF、明黄 #FFD23F，加墨色和白。每张图一个主色 + 一个撞色点缀；不要灰暗、发脏、写实的棕褐</td></tr><tr><td>光影</td><td>赛璐璐式 2–3 阶硬边阴影，光从左上来；一侧硬边高光。发光用实心色块 + 白芯，不要大片半透明的雾和柔光</td></tr><tr><td>质感</td><td>立体但干净，像有厚度的徽章 / 亚克力牌：表面一道釉光高光、底下一点厚度。不要写实金属噪点、做旧划痕、颗粒、细碎描金花纹</td></tr><tr><td>造型</td><td>剪影优先：缩到 48 像素先看轮廓认不认得出。动势要足：斜切、速度线、冲击星芒、夸张透视</td></tr><tr><td>异能颜色记号</td><td>每类能力固定一个颜色，全游戏通用：拳 / 体修 = 金琥珀，剑 = 青蓝，冰 = 冰青，雷 = 电紫 + 白，火 / 熔岩 = 赤橙，灵力 = 翠绿；觉醒版 = 同色更亮更饱和，剑转赤红、拳转亮金</td></tr><tr><td>人物</td><td>游戏里的角色是 Q 版粗壮方块人（3D），图标里出现人或手时按这个比例：大头、短手、厚实，不画写实比例</td></tr><tr><td>文字</td><td>图里不写字（主城徽章那种自带字签的除外）；要英文字签时用粗斜体无衬线，和界面一致</td></tr></tbody></table></div>
+<div class="cols"><div><h3>各类图怎么落地</h3><ul><li><b>图标（按钮 / 法诀 / 货币 / 分类）</b>：一个主体 + 粗描边 + 2 阶阴影 + 一点能量特效，透明底，不加圆底</li><li><b>徽章（境界 / 主城入口）</b>：学院徽章、段位牌的感觉：盾 / 圆 / 星形外框，按档升级材质、层数和光芒</li><li><b>Logo / App 图标</b>：漫画标题字 + 异能光效，可以带主角剪影；要像一部热血漫画的封面</li></ul></div><div><h3>不要</h3><ul><li>古风水墨、宣纸做旧、印章朱砂</li><li>写实 3D 渲染、照片质感</li><li>低饱和莫兰迪色、灰蒙蒙</li><li>黑底大面积霓虹、赛博朋克</li><li>模糊发光糊成一片</li><li>每张图各画各的光源和描边粗细</li></ul></div><div><h3>交图前自检</h3><ul><li>放进游戏截图里，和界面摆在一起不跳</li><li>缩到 48 像素还认得出</li><li>和同组的图、文末参考图排成一排，描边粗细、光源、饱和度一致</li></ul></div></div>
+</div></section>
+<section class="band g" id="refs"><div class="wrap">
+<h2>设计稿参考：画面照这三张的感觉走</h2>
+<p class="now">都是网上公开的设计稿，<b>只借画法和气质</b>（配色、外框、冲击感、图标简洁度），不照抄里面的角色、文字和内容。</p>
+<div class="rf"><figure><img src="ref_trial.jpg" alt="设计稿参考：角色试用页：最接近我们要的整体感觉" loading="lazy"></figure><div><h3>角色试用页：最接近我们要的整体感觉</h3><ul><li>明亮的天蓝 / 樱粉 / 荧光黄绿撞色，底下是虚化的城市，和我们的晴空界面同一个调子</li><li>立绘背后一大片漫画爆炸星形 + 网点 + 涂鸦字（ERROR）托住人物：徽章、Logo、启动页的冲击感照这个</li><li>左侧页签 = 墨色斜切块 + 图标 + 中英双行字；选中的那条换成黄粉渐变块。图标都是「白色图形 + 墨色描边 + 一点彩色」，触屏按钮、坊市分类照这个简洁度</li><li>「开始试用」主按钮：斜切黄绿大块 + 墨边 + 圆形箭头，最醒目的那颗（觉醒键）照这个分量</li></ul></div></div><div class="rf"><figure><img src="ref_gift.jpg" alt="设计稿参考：签到奖励页：先看黑白稿，再看上色稿" loading="lazy"></figure><div><h3>签到奖励页：先看黑白稿，再看上色稿</h3><ul><li>上面是只有灰度的稿子，下面是上色版：先保证黑白时剪影、层次就清楚，再上色。交图前把你的图转成灰度看一眼</li><li>六边形 / 斜切外框 + 粗墨边 + 一层白描边，奖励物从框里探出来：境界徽章、货币、空槽的外框照这个做法</li><li>每格一个高饱和底色（蓝 / 黄 / 橙 / 粉），当前那格最大、有闪电和速度线；领过的打大勾</li><li>网点、闪电、星芒都是实心色块，没有半透明光雾</li></ul></div></div><div class="rf"><figure><img src="ref_mood.jpg" alt="设计稿参考：情绪板：漫画拟声字、网点、高饱和海报" loading="lazy"></figure><div><h3>情绪板：漫画拟声字、网点、高饱和海报</h3><ul><li>BOOM / POW 这类漫画拟声字 + 分格 + 网点，是我们打击感和特效字（游戏里已经有 BUMP!）的来源</li><li>大块纯色底 + 粗字标题 + 斜切构图的运动海报，Logo 和 App 图标往这个方向走</li><li>只取明亮的那半边：右上那种整片黑底霓虹不要（见「不要」第 4 条）</li></ul></div></div>
+</div></section>
+<section class="band rules"><div class="wrap"><h2>交付规矩（所有图通用）</h2><ul><li>PNG（App 图标以外一律透明底），sRGB；原图给大，裁边、缩放、压缩我来做</li><li>按下面的文件名命名，打一个 zip 给我；文件名对上我就能直接换，不用一张张认</li><li>手机横屏为主：常用尺寸 40–60 像素，缩小后轮廓要清楚、别靠细节</li><li>图里不写字（主城徽章那种本身带字签的除外），名字界面另写</li><li>画风统一按上面「整体美术风格」一节，每组另有细则</li></ul></div></section>
+<section class="band g" id="touch"><div class="wrap">
+<div class="gt"><span class="pri p0">P0 · 先做</span><h2>触屏按钮：23 个图标，现在每颗按钮只写一个字</h2></div>
+<div class="gb"><figure><img src="now_touch.jpg" alt="现在的样子：触屏按钮" loading="lazy"><figcaption>现在的样子</figcaption></figure><div class="side"><p class="now">右下角这一簇就是手机上的操作键：白底彩边圆钮 + 一个汉字。字认起来慢，也最显得粗糙。</p><ul class="spec"><li>256×256 透明 PNG，<b>只画图标本体</b>：不要圆底、外圈、冷却遮罩（按钮底、冷却扫圈、按下回弹程序来画）</li><li>主体放在正中 200×200 以内；缩到 48 像素也要一眼认出</li><li>按钮底是白的，图标用深色描边 + 饱和色，别用纯白</li><li>拳系用鎏金 / 琥珀，剑系用青蓝，<b>觉醒版换色</b>（拳 → 更亮的金，剑 → 赤红），和普通版一眼分开</li><li>「果」键（传承）用传承自己的图标，不用新画</li></ul><p class="path">放到 <code>assets/ui/touch/</code></p></div></div>
+<div class="scroll"><table class="stack"><thead><tr><th>文件名</th><th>名字</th><th>画什么</th></tr></thead><tbody><tr class="gh"><td colspan="3">通用 + 武器（7）</td></tr><tr><td class="fn"><code>guard.png</code></td><td class="nm">御</td><td>护体格挡：举臂 / 护盾挡在身前，按住一直挡</td></tr><tr><td class="fn"><code>dash.png</code></td><td class="nm">闪</td><td>瞬身冲刺：一道残影往前闪</td></tr><tr><td class="fn"><code>fly.png</code></td><td class="nm">飞（遁）</td><td>起飞 / 遁光；低境界点一下是跳。画「往上腾起的人形或遁光」</td></tr><tr><td class="fn"><code>awaken.png</code></td><td class="nm">觉</td><td>觉醒：槽满了才亮，按下进入觉醒形态。要最醒目的一颗</td></tr><tr><td class="fn"><code>weapon_fist.png</code></td><td class="nm">武器 · 拳</td><td>拳头（鎏金拳套感）。放在「攻」键中间、「换」键、长按出的武器轮盘里</td></tr><tr><td class="fn"><code>weapon_sword.png</code></td><td class="nm">武器 · 剑</td><td>悬浮的长刀 / 剑（主角肩后那把时空裂隙刀）</td></tr><tr><td class="fn"><code>weapon_fajue.png</code></td><td class="nm">武器 · 法诀</td><td>掐诀的手 + 一道符光 / 风火轮</td></tr><tr class="gh"><td colspan="3">拳的四招 + 觉醒（8）</td></tr><tr><td class="fn"><code>fist_e.png</code></td><td class="nm">崩山</td><td>沉身蓄势，一拳崩出去，冲到对手身前把人轰飞</td></tr><tr><td class="fn"><code>fist_z.png</code></td><td class="nm">连环</td><td>贴身八连拳，最后双掌推飞</td></tr><tr><td class="fn"><code>fist_q.png</code></td><td class="nm">靠山</td><td>侧身一肩撞过去，护体挡不住</td></tr><tr><td class="fn"><code>fist_r.png</code></td><td class="nm">震岳</td><td>双拳砸地，身周一圈震波把人掀上天</td></tr><tr><td class="fn"><code>fist_e_aw.png</code></td><td class="nm">碎星（觉醒）</td><td>一拳打穿面前 26 米，地上犁出一道沟。觉醒版通体鎏金</td></tr><tr><td class="fn"><code>fist_z_aw.png</code></td><td class="nm">千臂（觉醒）</td><td>原地十拳，千臂幻影打一大片</td></tr><tr><td class="fn"><code>fist_q_aw.png</code></td><td class="nm">撞山（觉醒）</td><td>18 米一肩撞穿，连身边的一起轰飞</td></tr><tr><td class="fn"><code>fist_r_aw.png</code></td><td class="nm">镇世（觉醒终结）</td><td>天上一只山一样的拳印砸下来，砸出大坑</td></tr><tr class="gh"><td colspan="3">剑的四招 + 觉醒（8）</td></tr><tr><td class="fn"><code>sword_e.png</code></td><td class="nm">飞光</td><td>挥剑放出刀光，可连按三下：横 → 逆 → 纵</td></tr><tr><td class="fn"><code>sword_z.png</code></td><td class="nm">听风</td><td>收剑听风的架势，被近身就闪到背后反斩</td></tr><tr><td class="fn"><code>sword_q.png</code></td><td class="nm">裂空</td><td>隔空一挑，对手脚下凭空裂开三道斩痕</td></tr><tr><td class="fn"><code>sword_r.png</code></td><td class="nm">落英</td><td>绕着对手五次闪身斩，最后五道剑痕齐爆</td></tr><tr><td class="fn"><code>sword_e_aw.png</code></td><td class="nm">赤霄（觉醒）</td><td>赤红刀光六连，贯穿一路上的人。觉醒版剑光转赤</td></tr><tr><td class="fn"><code>sword_z_aw.png</code></td><td class="nm">剑域（觉醒）</td><td>身周一圈招架剑域，来犯者一律反斩</td></tr><tr><td class="fn"><code>sword_q_aw.png</code></td><td class="nm">天裂（觉醒）</td><td>更大范围裂开五道斩痕</td></tr><tr><td class="fn"><code>sword_r_aw.png</code></td><td class="nm">一线天（觉醒终结）</td><td>横抹一剑，18 米宽的赤红刀光飞出 70 米</td></tr></tbody></table></div>
+</div></section>
+<section class="band g" id="fajue"><div class="wrap">
+<div class="gt"><span class="pri p0">P0 · 先做</span><h2>法诀：22 张，和你给的修饰图标摆在一起画风不统一</h2></div>
+<div class="gb"><figure><img src="now_fajue.jpg" alt="现在的样子：法诀" loading="lazy"><figcaption>现在的样子</figcaption></figure><div class="side"><p class="now">上面三排是程序画的（方牌 / 六角印 / 卷轴 + 一个字），最下一排是你之前给的修饰图标。它们在法诀页、掉落、功法卡上挨着出现。</p><ul class="spec"><li>1024×1024 透明 PNG，<b>照修饰图标同一套画风</b>（金 + 奶白 + 青玉的立体器物，见文末风格参考）</li><li>法术：画法术本体（飞剑 / 冰锥），是诀链的主角，可以比修饰更大气</li><li>心法：要和修饰（器物）一眼区分开，建议做成「印 / 徽 / 符」一类；按系分色：通用金、剑系紫、冰系青、灵力系翠</li><li>神通残谱：一卷残缺的古卷 + 卷上透出这门神通的画面（剑伞、巨剑、冰狱…）</li><li>图里不写字（名字界面另写）</li></ul><p class="path">放到 <code>assets/fajue/drops/</code></p></div></div>
+<div class="scroll"><table class="stack"><thead><tr><th>文件名</th><th>名字</th><th>画什么</th></tr></thead><tbody><tr class="gh"><td colspan="3">法术（2）</td></tr><tr><td class="fn"><code>sword.png</code></td><td class="nm">飞剑</td><td>法术本体：一柄飞剑（快、准、省）</td></tr><tr><td class="fn"><code>ice.png</code></td><td class="nm">玄冰锥</td><td>法术本体：一枚玄冰锥（重、慢、带寒意）</td></tr><tr class="gh"><td colspan="3">心法（12）</td></tr><tr><td class="fn"><code>chain.png</code></td><td class="nm">连环</td><td>通用 · 一轮里每放一发，后面的伤害越来越高</td></tr><tr><td class="fn"><code>charge.png</code></td><td class="nm">蓄势</td><td>通用 · 歇手两息后第一发伤害 ×2.5</td></tr><tr><td class="fn"><code>echo.png</code></td><td class="nm">回响</td><td>通用 · 一轮最后一发再放一遍</td></tr><tr><td class="fn"><code>pure.png</code></td><td class="nm">返璞</td><td>通用 · 修饰不重样时全部增强</td></tr><tr><td class="fn"><code>third.png</code></td><td class="nm">三才剑意</td><td>剑系 · 每第三道飞剑必成碎冰之势</td></tr><tr><td class="fn"><code>sun.png</code></td><td class="nm">贯日</td><td>剑系 · 穿云每穿一个目标伤害更高</td></tr><tr><td class="fn"><code>flow.png</code></td><td class="nm">周流</td><td>剑系 · 回旋每接住一次伤害叠加</td></tr><tr><td class="fn"><code>cold.png</code></td><td class="nm">寒髓</td><td>冰系 · 玄冰锥多叠一层寒意</td></tr><tr><td class="fn"><code>frost.png</code></td><td class="nm">冰魄</td><td>冰系 · 冻住的目标受法术伤害更高</td></tr><tr><td class="fn"><code>heart.png</code></td><td class="nm">剑心</td><td>冰系 · 碎冰之后目标马上能再冻</td></tr><tr><td class="fn"><code>surge.png</code></td><td class="nm">灵涌</td><td>灵力系 · 灵力满时伤害高、见底时出手快</td></tr><tr><td class="fn"><code>hollow.png</code></td><td class="nm">空明</td><td>灵力系 · 空着的诀位越多越省灵力</td></tr><tr class="gh"><td colspan="3">神通残谱（8）</td></tr><tr><td class="fn"><code>wanjian.png</code></td><td class="nm">万剑归宗</td><td>身后拼成剑伞，齐发追魂</td></tr><tr><td class="fn"><code>tianjian.png</code></td><td class="nm">天剑</td><td>天门里落下一柄擎天巨剑</td></tr><tr><td class="fn"><code>jianlun.png</code></td><td class="nm">回风剑轮</td><td>巨剑抡成一面剑轮，去回连斩</td></tr><tr><td class="fn"><code>zhoutian.png</code></td><td class="nm">周天剑阵</td><td>六剑绕身护体，散阵时齐射</td></tr><tr><td class="fn"><code>bingyu.png</code></td><td class="nm">玄冰狱</td><td>落地成狱，阵里的敌人当场冻住</td></tr><tr><td class="fn"><code>shenzhen.png</code></td><td class="nm">冰魄神针</td><td>五枚冰针一线穿空</td></tr><tr><td class="fn"><code>jiuxiao.png</code></td><td class="nm">九霄冰陨</td><td>九枚玄冰接连砸下</td></tr><tr><td class="fn"><code>hebi.png</code></td><td class="nm">剑冰合璧</td><td>剑裹玄冰同出，中者即冻即碎</td></tr></tbody></table></div>
+</div></section>
+<section class="band g" id="realm"><div class="wrap">
+<div class="gt"><span class="pri p0">P0 · 先做</span><h2>境界徽章：8 枚，现在是圆里一个字</h2></div>
+<div class="gb"><figure><img src="now_realm_badge.jpg" alt="现在的样子：境界徽章" loading="lazy"><img src="now_realm_chips.jpg" alt="" loading="lazy"><figcaption>现在的样子</figcaption></figure><div class="side"><p class="now">境界页的大徽章（上）和八档小签（下）都是程序画的紫圆 + 一个字。左上角玩家牌、突破定阶转轮里也用。</p><ul class="spec"><li>512×512 透明 PNG，风格参考你给的主城入口徽章（漫画徽章、粗描边、高饱和）</li><li>一档比一档华丽：颜色、层数、光芒逐档升级，八枚排在一起要看得出高低</li><li>可以带一个大字（炼 / 筑 / 丹 / 婴 / 神 / 虚 / 合 / 乘），不要写全名和英文（界面另写）</li><li>最小会缩到 40 像素（境界条小签），轮廓要清楚</li></ul><p class="path">放到 <code>assets/ui/realm/</code></p></div></div>
+<div class="scroll"><table class="stack"><thead><tr><th>文件名</th><th>名字</th><th>画什么</th></tr></thead><tbody><tr class="gh"><td colspan="3">境界（8）</td></tr><tr><td class="fn"><code>realm_1.png</code></td><td class="nm">炼气期</td><td>第 1 档：最朴素</td></tr><tr><td class="fn"><code>realm_2.png</code></td><td class="nm">筑基期</td><td>第 2 档</td></tr><tr><td class="fn"><code>realm_3.png</code></td><td class="nm">结丹期</td><td>第 3 档</td></tr><tr><td class="fn"><code>realm_4.png</code></td><td class="nm">元婴期</td><td>第 4 档</td></tr><tr><td class="fn"><code>realm_5.png</code></td><td class="nm">化神期</td><td>第 5 档</td></tr><tr><td class="fn"><code>realm_6.png</code></td><td class="nm">炼虚期</td><td>第 6 档</td></tr><tr><td class="fn"><code>realm_7.png</code></td><td class="nm">合体期</td><td>第 7 档</td></tr><tr><td class="fn"><code>realm_8.png</code></td><td class="nm">大乘期</td><td>第 8 档：最华丽</td></tr></tbody></table></div>
+</div></section>
+<section class="band g" id="brand"><div class="wrap">
+<div class="gt"><span class="pri p0">P0 · 先做</span><h2>游戏图标和启动页：现在还是 Godot 默认的</h2></div>
+<div class="gb"><figure><img src="now_web.jpg" alt="现在的样子：游戏图标和启动页" loading="lazy"><figcaption>现在的样子</figcaption></figure><div class="side"><p class="now">手机浏览器标签 / 加到桌面的图标（左）和网页启动页（右）都还是 Godot 引擎的默认图。</p><ul class="spec"><li><b>先定游戏名</b>（工程里叫「修仙3C测试」，宣传片片名还是占位「修仙」）</li><li>App 图标：1024×1024，<b>不透明</b>、方形铺满（手机会自己切圆角），主体离边 10% 以上</li><li>Logo：透明 PNG，约 1600×700，放在启动页和载入页正中；同时告诉我启动页底色</li><li>缩到 32 像素（浏览器标签）还认得出</li></ul><p class="path">放到 <code>assets/ui/app/</code></p></div></div>
+<div class="scroll"><table class="stack"><thead><tr><th>文件名</th><th>名字</th><th>画什么</th></tr></thead><tbody><tr class="gh"><td colspan="3">品牌（2）</td></tr><tr><td class="fn"><code>app_icon.png</code></td><td class="nm">App 图标</td><td>网页图标 / 加到桌面的图标 / 浏览器标签图标都从它缩</td></tr><tr><td class="fn"><code>logo.png</code></td><td class="nm">游戏 Logo</td><td>启动页 + 载入页用，透明底</td></tr></tbody></table></div>
+</div></section>
+<section class="band g" id="coin"><div class="wrap">
+<div class="gt"><span class="pri p1">P1 · 接着做</span><h2>货币和战力：2 个，到处都在用</h2></div>
+<div class="gb"><figure><img src="now_coin.jpg" alt="现在的样子：货币和战力" loading="lazy"><figcaption>现在的样子</figcaption></figure><div class="side"><p class="now">右上角的灵石（黄色小方块）和战力（闪电）是程序画的扁平小图，挨着精致的物品图很单薄。坊市价签、出售、备战战力、境界页都用。</p><ul class="spec"><li>256×256 透明 PNG，常用尺寸 28–40 像素，要压得住</li><li>灵石：一小堆 / 一块发光的灵石；战力：一道带气势的闪电或拳印，和灵石不同色</li></ul><p class="path">放到 <code>assets/ui/currency/</code></p></div></div>
+<div class="scroll"><table class="stack"><thead><tr><th>文件名</th><th>名字</th><th>画什么</th></tr></thead><tbody><tr class="gh"><td colspan="3">数值（2）</td></tr><tr><td class="fn"><code>lingshi.png</code></td><td class="nm">灵石</td><td>唯一货币，价签、余额、出售都用</td></tr><tr><td class="fn"><code>power.png</code></td><td class="nm">战力</td><td>备战页大数字旁、境界页</td></tr></tbody></table></div>
+</div></section>
+<section class="band g" id="shop"><div class="wrap">
+<div class="gt"><span class="pri p1">P1 · 接着做</span><h2>坊市分类和备战空槽：10 个小图标</h2></div>
+<div class="gb"><figure><img src="now_shop_nav.jpg" alt="现在的样子：坊市分类和备战空槽" loading="lazy"><img src="now_prep_slots.jpg" alt="" loading="lazy"><figcaption>现在的样子</figcaption></figure><div class="side"><p class="now">坊市左边的分类（上）是程序画的小圆标；备战页的空格子（下）只写了「法宝 / 破境 / 符箓」几个字。</p><ul class="spec"><li>256×256 透明 PNG</li><li>分类图标显示约 40 像素，彩色</li><li>空槽剪影：单色、简单，程序会染成淡色放在空格子里（像「这里放什么」的水印）</li></ul><p class="path">放到 <code>assets/ui/</code></p></div></div>
+<div class="scroll"><table class="stack"><thead><tr><th>文件名</th><th>名字</th><th>画什么</th></tr></thead><tbody><tr class="gh"><td colspan="3">坊市分类（6）</td></tr><tr><td class="fn"><code>shop/tool.png</code></td><td class="nm">符箓</td><td>一张符</td></tr><tr><td class="fn"><code>shop/gear.png</code></td><td class="nm">法宝</td><td>一件法宝（剑 / 鼎）</td></tr><tr><td class="fn"><code>shop/key.png</code></td><td class="nm">破境丹</td><td>一颗破境丹</td></tr><tr><td class="fn"><code>shop/alchemy.png</code></td><td class="nm">丹房</td><td>丹炉 + 火</td></tr><tr><td class="fn"><code>shop/ring.png</code></td><td class="nm">储物戒</td><td>一枚戒指</td></tr><tr><td class="fn"><code>shop/sell.png</code></td><td class="nm">出售</td><td>灵石 + 往外推的手 / 秤</td></tr><tr class="gh"><td colspan="3">备战空槽剪影（4）</td></tr><tr><td class="fn"><code>slot/gear.png</code></td><td class="nm">法宝槽</td><td>法宝剪影</td></tr><tr><td class="fn"><code>slot/break.png</code></td><td class="nm">破境丹槽</td><td>丹药剪影</td></tr><tr><td class="fn"><code>slot/tool.png</code></td><td class="nm">符箓槽</td><td>符纸剪影</td></tr><tr><td class="fn"><code>slot/seal.png</code></td><td class="nm">本命传承印槽</td><td>圆形印章剪影</td></tr></tbody></table></div>
+</div></section>
+<section class="band g" id="inherit"><div class="wrap">
+<div class="gt"><span class="pri p2">P2 · 以后成批做</span><h2>传承技能键：可玩的 29 枚 × 8 = 232 个，建议先做 4 枚示范</h2></div>
+<div class="gb nopic"><div class="side"><p class="now">吃下传承后四颗技能键换成这枚传承的招式，现在同样是一个字（上面截图里的「龙」就是化龙）。量大，等触屏按钮那批定了画风再做。</p><ul class="spec"><li>规格同触屏按钮（256 透明、只画图标本体、觉醒版换色）</li><li>先做 4 枚示范（32 个）：化龙、金刚佛掌、雷神宙斯、熔岩崩拳</li><li>其余 25 枚：白枭驭风、白幽遁形、沧海明珠、赤棘血池、飞花遁影、飞瀑凝霜、红线同心、金芒破邪、枯木回春印、离火葫芦、琉璃护体、流霞缚仙绫、落英回风、踏云步、天罗银丝、天羽剑诀、旋风破罡、玄铁奔雷拳、虚空摄石、引魂铃、幽瘴噬魂、镇岳山印、朱砂霹雳弹、逐影飞星、紫电双斩</li></ul><p class="path">放到 <code>assets/ui/touch/</code></p></div></div>
+<div class="scroll"><table class="stack"><thead><tr><th>文件名</th><th>名字</th><th>画什么</th></tr></thead><tbody><tr class="gh"><td colspan="3">示范 4 枚（每枚 4 招 + 觉醒 4 招）</td></tr><tr><td class="fn"><code>inherit/&lt;传承 id&gt;_e.png 等</code></td><td class="nm">化龙</td><td>普通：龙息 / 龙爪 / 神龙摆尾 / 召龙｜觉醒：焚天 / 裂空爪 / 龙卷 / 神龙降世</td></tr><tr><td class="fn"><code>inherit/&lt;传承 id&gt;_e.png 等</code></td><td class="nm">金刚佛掌</td><td>普通：佛光掌 / 金刚伏魔 / 不动明王 / 金刚法相｜觉醒：伏魔印 / 伏魔金刚 / 金钟罩 / 如来神掌</td></tr><tr><td class="fn"><code>inherit/&lt;传承 id&gt;_e.png 等</code></td><td class="nm">雷神宙斯</td><td>普通：掣电·引雷 / 神速·雷光步 / 雷返·埃癸斯 / 雷霆万钧｜觉醒：万钧·天罚 / 千雷·瞬狱 / 天穹·雷返 / 神王裁决</td></tr><tr><td class="fn"><code>inherit/&lt;传承 id&gt;_e.png 等</code></td><td class="nm">熔岩崩拳</td><td>普通：熔岩崩拳 / 地脉崩 / 熔遁 / 火山崩｜觉醒：熔岩流星 / 熔河决 / 地涌巨拳 / 火山降世</td></tr></tbody></table></div>
+</div></section>
+<section class="band g" id="ref"><div class="wrap">
+<h2>风格参考：照这两套画（都要落在上面的整体风格里）</h2>
+<p class="now">左三张是你给的主城入口徽章（境界徽章、货币、坊市分类照它）；右三张是你给的法诀修饰图标（法术、心法、神通残谱照它）。触屏按钮取两者之间：漫画的粗描边 + 立体感，但要更简洁，48 像素能认。</p>
+<p class="ref"><img src="style_ref.jpg" alt="风格参考：主城入口徽章三张和法诀修饰图标三张" loading="lazy"></p>
+<h2 style="margin-top:28px">这些不用画</h2>
+<ul class="no"><li>主城七颗入口（已换成你给的漫画徽章）</li><li>法诀的 23 张修饰图标（你 12-03 给的那批）</li><li>传承卡面、传承图标、启灵 / 图鉴</li><li>物品图标（法宝、丹药、符箓、灵材都已有图）</li><li>返回 / 关闭 / 勾 / 锁 / 箭头这类通用小图标（程序画，任意缩放都清楚）</li></ul>
+<p class="foot">截图来自 12-08 的游戏本机 / 手机档自检画面。</p>
+</div></section>
+<script>{new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})}</script>
+</body></html>

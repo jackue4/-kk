@@ -34,8 +34,9 @@ const GAP := 14.0
 const TILE_TARGET := 140.0       # 格子大约多宽（按中间多宽排几列，至少 4 列）
 const HDR_H := 50.0
 ## 分类：[键, 名字, 图标（vk_icons）, 英文小字]。前三栏是 Items.shop() 按物品种类分的；"|" = 一道分隔
-const CATS := [["tool", "符箓", "fajue", "TALISMAN"], ["gear", "法宝", "sword", "ARTIFACT"], ["key", "破境丹", "pill", "ELIXIR"], ["|", "", "", ""],
-		["alchemy", "丹房", "flame", "ALCHEMY"], ["ring", "储物戒", "wave", "RING"], ["sell", "出售", "lingshi", "SELL"]]
+## 第三列 = 图标名：cat_* 是美术的彩色分类图（vk_icons.ART，没图退回程序画的 fajue / sword / pill / flame / wave / lingshi）
+const CATS := [["tool", "符箓", "cat_tool", "TALISMAN"], ["gear", "法宝", "cat_gear", "ARTIFACT"], ["key", "破境丹", "cat_key", "ELIXIR"], ["|", "", "", ""],
+		["alchemy", "丹房", "cat_alchemy", "ALCHEMY"], ["ring", "储物戒", "cat_ring", "RING"], ["sell", "出售", "cat_sell", "SELL"]]
 const FX_ICON := {"atk": "sword", "guard": "shield", "seek": "eye", "vital": "heart"}
 
 var shell: Control
