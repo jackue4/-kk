@@ -105,6 +105,12 @@ var _lock_k := 0.0
 var duel := false
 var touch_mode := false  # 手机触屏：不抓鼠标、不吃鼠标事件，转镜头由 touch_controls.gd 直接改 yaw / pitch
 var lock_turn := true   # 锁定时是否自动转向目标（演示截图用固定机位时关掉）
+## 2026-12-10 涩谷 Boss（bk_director 开打时打开）：远景锁定停手后只自动转左右，俯仰留给玩家 ——
+## 锁定目标整个出了画面上 / 下边（目标给 frame_span() = [低点, 高点] 就按这一段算，没有就按瞄准点）才推回到边上，不拉回正中。
+## 老做法连俯仰一起拉向 Boss 胸口：
+## 抬头看巨像会被拽下来、飞到它上头会被往下按（负责人：「相机老自动往下拉，看起来是自动索敌的问题」）
+var lock_pitch_free := false
+const LOCK_FRAME_V := 0.5      # 弧度：竖直半视角约 0.68（视野 70 + LOCK_FOV），留一点边
 var impact_k := 0.0
 ## 近身对打时，突进 / 追击 / 击飞带出来的「边缘径向拖影 + 暗角 + 速度线」只按这个比例给：
 ## 打斗里这些一下接一下，原样叠上去画面边缘基本一直是糊的（用户嫌打斗时模糊 / 边缘虚化太强）。赶路飞行不受影响
@@ -688,7 +694,24 @@ func _process(dt: float) -> void:
 		if lh > 1.0:
 			var w := (1.0 - exp(-2.4 * dt)) * lk * clampf((_mouse_idle - LOCK_IDLE) / 0.5, 0.0, 1.0)
 			yaw += wrapf(atan2(-ld.x, -ld.z) - yaw, -PI, PI) * w
-			pitch = lerpf(pitch, clampf(atan2(ld.y, lh) - 0.05, PITCH_MIN + 0.2, 0.95), w)
+			if lock_pitch_free:
+				var lo_p := lp
+				var hi_p := lp
+				if lock.has_method("frame_span"):
+					var sp: Array = lock.call("frame_span")
+					lo_p = sp[0]
+					hi_p = sp[1]
+				var a_lo := _v_ang(lo_p)
+				var a_hi := _v_ang(hi_p)
+				var pe := 0.0
+				if a_hi < pitch - LOCK_FRAME_V:
+					pe = a_hi - (pitch - LOCK_FRAME_V)      # 整个在画面下边外：往下压到高点露出来
+				elif a_lo > pitch + LOCK_FRAME_V:
+					pe = a_lo - (pitch + LOCK_FRAME_V)      # 整个在画面上边外：往上抬到低点露出来
+				var pw := (1.0 - exp(-4.0 * dt)) * lk * clampf((_mouse_idle - LOCK_IDLE) / 0.5, 0.0, 1.0)
+				pitch = clampf(pitch + pe * pw, PITCH_MIN, PITCH_MAX)
+			else:
+				pitch = lerpf(pitch, clampf(atan2(ld.y, lh) - 0.05, PITCH_MIN + 0.2, 0.95), w)
 	_shoulder =lerpf(_shoulder, 1.0 if target.st == Player.St.AIR else 0.0, 1.0 - exp(-5.0 * dt))
 	# 空战疾行：拉远 + 平移时落后 + 视野放宽，全部乘曲线后的 be
 	var bon := air_boost.length() > 0.05
@@ -919,6 +942,11 @@ func _frame_err(p: Vector3) -> Vector2:
 	var a := wrapf(atan2(-o.x, -o.z) - yaw, -PI, PI)
 	var va := atan2(o.y, oh) - pitch
 	return Vector2(signf(a) * maxf(absf(a) - DUEL_FRAME, 0.0), signf(va) * maxf(absf(va) - FRAME_V, 0.0))
+
+
+## 从上一帧的跟随机位看 p 的仰角（弧度，向上为正）
+func _v_ang(p: Vector3) -> float:
+	return atan2(p.y - _eye.y, maxf(Vector2(p.x - _eye.x, p.z - _eye.z).length(), 1.0))
 
 
 ## 主角 / 对手各自要转多少才回到框里：同一边取大的，分在两边先顾主角

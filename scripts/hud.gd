@@ -588,6 +588,7 @@ func refresh(p: Player, sm: SwordManager) -> void:
 	_refresh_combat(p)
 	_refresh_cross(p)
 	_place_plate()
+	_tick_level_map()
 	plate.refresh(p)
 	if _unl == null:
 		_unl = UnlockUI.new()
@@ -1293,11 +1294,36 @@ func _open_meta(key: String) -> void:
 
 ## 2026-12-09 手机大世界：玩家牌换成「底部状态条」摆在屏幕底部正中（player_plate.set_bottom）；别处照旧左上角
 const PLATE_BOT_K := 1.0
+const LevelMap := preload("res://scripts/vivid/level_minimap.gd")
+var _lvmap: Node3D                    # 2026-12-10 没有搜打撤管理器的关卡（涩谷 / 斗法场 / 教学场 …）的左上角小地图（level_minimap.gd）
+
+
+## 关卡里没有大世界 HUD（raid_hud 自己有小地图）：补一张左上角小地图；离开关卡收掉
+func _tick_level_map() -> void:
+	var m := get_parent()
+	var lv: Variant = m.get("level") if m != null else null
+	var want := not lobby and lv != null and is_instance_valid(lv) and not is_instance_valid((lv as Node).get("raid"))
+	if want and (_lvmap == null or not is_instance_valid(_lvmap) or _lvmap.get("host") != lv):
+		if _lvmap != null and is_instance_valid(_lvmap):
+			_lvmap.queue_free()
+		_lvmap = LevelMap.new()
+		_lvmap.set("host", lv)
+		_lvmap.set("player", m.get("player"))
+		_lvmap.set("cam", m.get("cam"))
+		_lvmap.set("font", m.get("font"))
+		_lvmap.set("touch", touch)
+		_lvmap.set("ui_parent", self)
+		(lv as Node).add_child(_lvmap)      # 挂在关卡下：关卡删了它跟着走
+	elif not want and _lvmap != null and is_instance_valid(_lvmap):
+		_lvmap.queue_free()
+		_lvmap = null
 var _awk_a := 0.0                     # 底部状态条模式下觉醒条的显隐（0 ~ 1，跟着有没有蓄力慢慢出 / 收）
 
 
+## 2026-12-10 用户：「左上角不要玩家牌，要做成地图，所有大世界的关卡都一样，只有大厅才用角色牌，pc 端也是一样的」
+##   → 关卡里（手机 / 电脑一样）玩家牌一律是底部正中状态条，左上角给小地图；只有主城 / 大厅用左上角的角色牌
 func plate_bottom() -> bool:
-	if not touch or plate == null:
+	if plate == null:
 		return false
 	if is_instance_valid(plate.get("raid")):
 		return true

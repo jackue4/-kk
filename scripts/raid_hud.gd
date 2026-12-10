@@ -63,6 +63,7 @@ const ACT_ICONS := {"use": "check", "equip": "shield", "ring": "lock", "drop": "
 var font: Font
 var mgr: Node3D
 var touch := false
+const LEFT_MAP := true         # 2026-12-10 用户：关卡里左上角一律是小地图（电脑 / 手机一样），玩家牌在底部正中（hud.plate_bottom）
 var boss: Node3D = null
 var chest_k := 0.0
 
@@ -856,7 +857,7 @@ func note(bb: String, icon: Variant = "chest", col := VK.YELLOW) -> void:
 
 ## 左上角那块占到哪：[右沿 x, 下沿 y]。桌面 = 玩家牌；手机（2026-12-09 玩家牌挪到底部）= 小地图
 func _tl_block() -> Vector2:
-	if touch:
+	if LEFT_MAP:
 		return Vector2(_bag_btn.position.x + UiStyle.CORNER_BTN, minimap.position.y + minimap.size.y)      # 手机：小地图 + 右边那列背包 / 法诀按钮
 	if is_instance_valid(_plate) and _plate.is_visible_in_tree():
 		return Vector2(_plate.position.x + _plate.size.x * _plate.scale.x, _plate.position.y + _plate.size.y * _plate.scale.y)
@@ -939,6 +940,8 @@ static func _inh_parts(mats: Variant, shards: Variant) -> Array:
 func _top_right_edge(vs: Vector2) -> float:
 	if touch:
 		return vs.x - NOTE_RIGHT_TOUCH + 14.0      # 手机：小地图挪到了左上角，右上只有背包按钮和下面那列「飞 / 阵」按钮
+	if LEFT_MAP:
+		return vs.x - 16.0
 	if _info_bg != null and _info_bg.visible:
 		return _info_bg.position.x
 	if minimap != null:
@@ -1222,7 +1225,7 @@ func _tick_ins_chip(dt: float) -> void:
 	_ins_chip.scale = Vector2.ONE * (1.0 + 0.32 * _ins_chip_pop * _ins_chip_pop)
 	if _info_bg.visible:
 		_ins_chip.position = Vector2(_info_bg.position.x + _info_bg.size.x - sz.x - 10.0, _info_bg.position.y + _info_bg.size.y + 6.0 - 10.0 * HK.out_back(age / 0.25))
-	elif touch:
+	elif LEFT_MAP:
 		# 手机：小地图在左上角 → 贴在它右边
 		_ins_chip.position = Vector2(roundf(_bag_btn.position.x + UiStyle.CORNER_BTN + 16.0), roundf(minimap.position.y + 14.0 - 10.0 * HK.out_back(age / 0.25)))
 	else:
@@ -1296,14 +1299,15 @@ func _process(dt: float) -> void:
 				tleft, "阵轮转 %d:%02d" % [rot / 60, rot % 60], ins_txt, "　".join(extras))
 	# 右上角三件从右往左排：背包按钮贴角、小地图、信息牌
 	_bag_btn.position = UiStyle.corner_pos(vs)
-	if touch:
+	if LEFT_MAP:
 		# 2026-12-09 手机：小地图挪到左上角（玩家牌挪到底部正中，hud.gd）；背包 / 法诀两颗圆按钮也跟过去，竖着排在小地图右边
+		# 2026-12-10 电脑端也一样（用户：「pc 端也是一样的，都要一样」）
 		minimap.position = Vector2(16.0, 12.0)
 		_bag_btn.position = Vector2(minimap.position.x + Minimap.SIZE + 14.0, 8.0)
 	if _fj_btn != null:
 		_fj_btn.visible = _fj_ok()
 		_fj_btn.position = _bag_btn.position + Vector2((UiStyle.CORNER_BTN - FJ_BTN_D) * 0.5, UiStyle.CORNER_BTN + 6.0)
-	if not touch:
+	if not LEFT_MAP:
 		minimap.position = Vector2(_bag_btn.position.x - 12.0 - Minimap.SIZE, 12.0)
 	_info_bg.position = Vector2(roundf(minimap.position.x - 14.0 - _info_bg.size.x), 12.0)
 	_tick_ins_chip(dt)
@@ -1315,6 +1319,8 @@ func _process(dt: float) -> void:
 	if touch:
 		# 手机：右上角让出来了（小地图去了左上），整列贴在「阵 / 飞」那列按钮和背包按钮的左边、从顶上排下来
 		_note.set("anchor", Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH), 14.0))
+	elif LEFT_MAP:
+		_note.set("anchor", Vector2(roundf(vs.x - 28.0), 24.0))      # 电脑：右上角空出来了，贴右沿从顶上排
 	else:
 		_note.set("anchor", Vector2(minimap.position.x + Minimap.SIZE, nb + 12.0))
 	# 拾取提示（深色斜条，HKN.Strip）
@@ -1324,6 +1330,9 @@ func _process(dt: float) -> void:
 		var ne2: Rect2 = _note.call("extent")
 		var ty := 14.0 if ne2.size.y <= 0.0 else ne2.end.y + 10.0
 		_toasts.position = Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH - _toasts.size.x), roundf(ty))
+	elif LEFT_MAP:
+		var ne3: Rect2 = _note.call("extent")
+		_toasts.position = Vector2(roundf(vs.x - 28.0 - _toasts.size.x), roundf(24.0 if ne3.size.y <= 0.0 else ne3.end.y + 10.0))
 	else:
 		_toasts.position = Vector2(vs.x - 640, vs.y * 0.3)
 	# Boss：黑底斜签名字 + 粉色等级小签，下面一条粉色斜切血条（右头写百分比，三成以下整条呼吸）

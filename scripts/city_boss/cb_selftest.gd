@@ -3,6 +3,10 @@ extends Node
 ##   all（缺省）：登场三张 → 一阶四招（地面）→ 转二阶 → 二阶三招（空中）→ 转三阶 → 崩界（击碎四根界钉）→ 破绽 → 碎晶冠 → 击败 → 胜利；每一段拍 _shots/preview/cb_*.jpg
 ##   moves：只看一阶四招 + 二阶三招（不打完）
 ##   die：开打后把主角打死，看导演接管倒下（再起 / Boss 退场 / 过一会儿重新开打）
+##   ground：不逐招点，让 Boss 自己走、自己出招（跟真玩一样），每 0.5 秒量「蒙皮网格最低点离街面多高」（按骨骼把顶点算出来，
+##           不靠脚骨 + 估的脚底高度），每 3 秒从侧面贴地拍一张 cb_gnd_*.jpg。12-09 负责人试玩说「还是浮空」而 all 模式报站在地上，加这个查
+##   cam：Boss 站着不动，主角在地上 / 空中各摆两种视角（默认、玩家自己抬头 / 平视），停手 4 秒，记镜头俯仰被锁定拉到哪（cb_cam_*.jpg）。
+##        12-10 负责人：「相机老自动往下拉，看起来是自动索敌的问题」
 ## 自检里主角每帧回满血（除了 die），Boss 不自己出招（逐招点）。打印 [cb-test] 结果后退出。
 ## 故意不写 class_name。
 
@@ -102,6 +106,10 @@ func _run() -> void:
 	_feet("站定")
 	if mode == "die":
 		await _die_test()
+	elif mode == "ground":
+		await _ground_test()
+	elif mode == "cam":
+		await _cam_test()
 	else:
 		await _moves()
 		if mode == "all":
@@ -140,6 +148,178 @@ func _pose(tag: String) -> void:
 	print("[cb-test] 姿态 %s：状态 %d 招 %s · 本体离街面 %.1f · 悬空 %.1f→%.1f · 模型 y %.1f · 胸口离街面 %.1f · 时刻 %.2f · 主角状态 %d 离 Boss %.0f 米 高 %.0f" % [tag, int(boss.get("state")), str(boss.get("atk")),
 		boss.global_position.y - g, float(boss.get("hover")), float(boss.get("_hover_goal")), m.position.y, (boss.call("pt", "body") as Vector3).y - g, float(boss.get("_t")),
 		int(player.st), Vector2(player.global_position.x - boss.global_position.x, player.global_position.z - boss.global_position.z).length(), player.global_position.y - g])
+
+
+## 蒙皮网格的真实最低点（世界坐标）：每个顶点按骨骼权重算一遍，取 y 最小的那个。返回 [最低点, 那一点的街面高, 那一点]
+func _mesh_low() -> Array:
+	var sk: Skeleton3D = boss.get("_sk")
+	var meshes: Array = boss.get("_meshes")
+	var lvl: Node = dir.get("level")
+	var lo := INF
+	var at := Vector3.ZERO
+	var at_bone := ""
+	for mv in meshes:
+		var mi := mv as MeshInstance3D
+		if mi == null or not mi.is_visible_in_tree() or mi.mesh == null:
+			continue
+		var skin := mi.skin
+		var xf: Array[Transform3D] = []
+		var bnames: Array[String] = []
+		if skin != null:
+			for j in skin.get_bind_count():
+				var bi := skin.get_bind_bone(j)
+				if bi < 0:
+					bi = sk.find_bone(skin.get_bind_name(j))
+				xf.append(sk.global_transform * sk.get_bone_global_pose(maxi(bi, 0)) * skin.get_bind_pose(j))
+				bnames.append(sk.get_bone_name(maxi(bi, 0)))
+		for si in mi.mesh.get_surface_count():
+			var arr := mi.mesh.surface_get_arrays(si)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var bn: Variant = arr[Mesh.ARRAY_BONES]
+			var wt: Variant = arr[Mesh.ARRAY_WEIGHTS]
+			var nb := 0
+			if skin != null and bn != null and wt != null and vs.size() > 0:
+				nb = (wt as PackedFloat32Array).size() / vs.size()
+			for vi in vs.size():
+				var w := Vector3.ZERO
+				var best := -1.0
+				var bb := ""
+				if nb > 0:
+					for k in nb:
+						var ww: float = (wt as PackedFloat32Array)[vi * nb + k]
+						if ww > 0.0:
+							var bidx := int(bn[vi * nb + k])
+							if bidx < xf.size():
+								w += (xf[bidx] * vs[vi]) * ww
+								if ww > best:
+									best = ww
+									bb = bnames[bidx]
+				else:
+					w = mi.global_transform * vs[vi]
+				if w.y < lo:
+					lo = w.y
+					at = w
+					at_bone = bb
+	return [lo, float(lvl.call("ground", at.x, at.z)), at, at_bone]
+
+
+## 侧面贴地拍一张：临时一台相机放在 Boss 侧面 70 米、离街面 2 米，平视脚下
+func _side_low(tag: String) -> void:
+	var lvl: Node = dir.get("level")
+	var old := get_viewport().get_camera_3d()
+	var c := Camera3D.new()
+	c.fov = 50.0
+	c.far = 3000.0
+	boss.get_parent().add_child(c)
+	var b := boss.global_position
+	# 找一个看得见脚的方向：45 米外、视线上没有楼（floor_at 高出街面的就是楼）
+	var p := Vector3.ZERO
+	var best := -1
+	for i in 24:
+		var a := float(boss.get("_yaw")) + PI * 0.5 + TAU * float(i) / 24.0
+		var q := b + Vector3(sin(a), 0.0, cos(a)) * 45.0
+		var clear := 0
+		for k in 12:
+			var u := 0.25 + 0.75 * float(k) / 11.0
+			var x := lerpf(b.x, q.x, u)
+			var z := lerpf(b.z, q.z, u)
+			if float(lvl.call("floor_at", x, z)) - float(lvl.call("ground", x, z)) < 1.0:
+				clear += 1
+		if clear > best:
+			best = clear
+			p = q
+		if clear == 12:
+			break
+	p.y = float(lvl.call("ground", p.x, p.z)) + 3.0
+	c.global_position = p
+	c.look_at(Vector3(b.x, p.y + 6.0, b.z), Vector3.UP)
+	c.make_current()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _shot(tag)
+	if old != null:
+		old.make_current()
+	c.queue_free()
+
+
+## 自己打（不点招）：量真实最低点离街面、按状态汇总；侧面贴地拍照
+func _ground_test() -> void:
+	var lvl: Node = dir.get("level")
+	boss.set("_gap", 1.0)
+	_place(70.0)
+	var by: Dictionary = {}
+	var t := 0.0
+	var shot_t := 0.0
+	var n := 0
+	while t < 40.0:
+		await _secs(0.5)
+		t += 0.5
+		if not is_instance_valid(boss):
+			break
+		var r := _mesh_low()
+		var gap := float(r[0]) - float(r[1])
+		var gc := float(lvl.call("ground", boss.global_position.x, boss.global_position.z))
+		var fc := float(lvl.call("floor_at", boss.global_position.x, boss.global_position.z))
+		var key := "%d/%s" % [int(boss.get("state")), str(boss.get("atk"))]
+		var e: Array = by.get(key, [INF, -INF, 0])
+		by[key] = [minf(float(e[0]), gap), maxf(float(e[1]), gap), int(e[2]) + 1]
+		print("[cb-gnd] %.1fs %s · 网格最低点离街面 %.2f 米（那一点 %s，骨 %s）· 本体离街面 %.2f · 悬空 %.2f · 贴地修正 %.2f · 模型 y %.2f · 本体处 floor_at−ground %.2f · 主角离 Boss %.0f 米" % [t, key, gap,
+			str((r[2] as Vector3).snapped(Vector3.ONE * 0.1)), str(r[3]), boss.global_position.y - gc, float(boss.get("hover")), float(boss.get("_plant")),
+			(boss.get("_m") as Node3D).position.y, fc - gc, Vector2(player.global_position.x - boss.global_position.x, player.global_position.z - boss.global_position.z).length()])
+		if t >= shot_t:
+			shot_t = t + 3.0
+			n += 1
+			await _side_low("gnd_%02d" % n)
+		if t > 14.0 and int(boss.get("state")) == 3:
+			_place(30.0)       # 走过来以后把主角放近一点，让它出招
+	for k: String in by:
+		var e: Array = by[k]
+		print("[cb-gnd] 汇总 %s：网格最低点离街面 %.2f ~ %.2f 米（%d 次）" % [k, float(e[0]), float(e[1]), int(e[2])])
+		if not (k.begins_with("1/") or k.begins_with("6/") or k.begins_with("8/") or k == "4/slam"):     # 升起 / 倒地 / 击败 / 跳起压城不算
+			_check(float(e[0]) < 0.5, "%s 时脚底着地（最低点离街面最少 %.2f 米）" % [k, float(e[0])])
+
+
+## 锁定镜头会不会在玩家停手后把视角往下拽：四种摆法各停手 4 秒，记俯仰的变化
+func _cam_test() -> void:
+	var cam: CameraRig = dir.get("cam")
+	boss.set("_gap", 999.0)
+	var cases := [["ground_default", 40.0, 0.0, NAN], ["ground_lookup", 40.0, 0.0, 0.45], ["near_lookup", 16.0, 0.0, 0.7],
+		["air_default", 45.0, 25.0, NAN], ["air_level", 45.0, 25.0, 0.05], ["ground_lookdown", 40.0, 0.0, -1.0]]
+	for c: Array in cases:
+		if not is_instance_valid(boss) or not bool(boss.call("alive")):
+			_check(false, "镜头测试中 Boss 没了（脱战 / 被打死），后面几种摆法没测")
+			break
+		_place(float(c[0 + 1]), float(c[2]))
+		await _secs(0.5)
+		var p0 := float(c[3])
+		if not is_nan(p0):
+			cam.pitch = p0
+		var start := cam.pitch
+		var mn := start
+		var samples: Array[String] = []
+		for i in 16:
+			await _secs(0.25)
+			if not is_instance_valid(boss):
+				break
+			mn = minf(mn, cam.pitch)
+			if i % 4 == 3:
+				var to := boss.call("aim_point") as Vector3
+				var e := Vector2(to.x - player.global_position.x, to.z - player.global_position.z)
+				var yaw_err := rad_to_deg(wrapf(atan2(-e.x, -e.y) - cam.yaw, -PI, PI))
+				samples.append("%.1fs 俯仰 %.2f · 偏航差 %.0f° · st %d duel %s 锁 %s 停手 %.1f 高 %.1f" % [float(i + 1) * 0.25, cam.pitch, yaw_err,
+					int(player.st), str(cam.duel), "Boss" if cam.lock == dir.get("_focus") else str(cam.lock), float(cam.get("_mouse_idle")), player.global_position.y])
+		if not is_instance_valid(boss):
+			_check(false, "镜头测试中 Boss 没了（%s 那一段）" % str(c[0]))
+			break
+		print("[cb-cam] %s：起始俯仰 %.2f → 4 秒后 %.2f（最低 %.2f，往下拉了 %.2f）· 主角离地 %.0f 米 · Boss 瞄准点比主角 %+.0f 米 · %s" % [str(c[0]), start, cam.pitch, mn, maxf(start - mn, 0.0),
+			player.global_position.y - float((dir.get("level") as Node).call("ground", player.global_position.x, player.global_position.z)),
+			(boss.call("aim_point") as Vector3).y - player.center().y, " / ".join(samples)])
+		if str(c[0]) == "ground_lookdown":
+			# 低头看脚下：Boss 出了画面上边，要推回框边（抬起来），但不拉到正对 Boss
+			_check(cam.pitch > start + 0.2, "镜头（低头看地）：Boss 出画时推回框里（俯仰 %.2f → %.2f）" % [start, cam.pitch])
+		else:
+			_check(start - mn < 0.05, "镜头（%s）：停手 4 秒没被往下拉（拉了 %.2f）" % [str(c[0]), maxf(start - mn, 0.0)])
+		await _shot("cam_" + str(c[0]))
 
 
 ## 两只脚底离街面多高（贴地修正 _plant 之后）：着地的那只应该在 ±0.5 米内

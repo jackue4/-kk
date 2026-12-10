@@ -89,6 +89,14 @@ class Focus extends Node3D:
 		bp.y = clampf(bp.y, pc.y - h * 0.5, pc.y + maxf(h, 6.0) * slope)
 		return bp
 
+	## 镜头「别让 Boss 整个出画」按的那一段（camera_rig.gd lock_pitch_free）：小腿到头顶，不夹（夹过的瞄准点贴着主角，抬头看巨像会被当成出画）
+	func frame_span() -> Array:
+		if boss == null or not is_instance_valid(boss):
+			return [global_position, global_position]
+		var h: float = float(boss.get("height"))
+		var b := boss.global_position
+		return [b + Vector3.UP * h * 0.15, b + Vector3.UP * h * 0.9]
+
 
 ## Boss 打主角时当「出手方」传进受击函数的点（击退方向按它算；空战护体的推力档位按 tier_realm）
 class Hitter extends Node3D:
@@ -186,6 +194,7 @@ func _exit_tree() -> void:
 	if cam != null and is_instance_valid(cam):
 		if cam.lock == _focus:
 			cam.lock = null
+		cam.lock_pitch_free = false
 		cam.cine_k = 0.0
 	if level != null and is_instance_valid(level):
 		level.set_meta("boss_hot", false)
@@ -272,6 +281,7 @@ func _begin_fight() -> void:
 	boss.set("_gap", 1.2)
 	cam.lock = _focus
 	cam.duel = false
+	cam.lock_pitch_free = true      # 停手后只自动转左右，俯仰归玩家（camera_rig.gd 那段说明）
 	cam.lock_zoom = lock_zoom
 
 
@@ -310,6 +320,7 @@ func _tick_fight(dt: float) -> void:
 	if bool(boss.call("alive")):
 		cam.lock = _focus
 		cam.duel = false
+		cam.lock_pitch_free = true
 		var high := float(boss.get("hover")) > 6.0 or player.global_position.y - boss.global_position.y > 20.0
 		cam.lock_zoom = move_toward(cam.lock_zoom, lock_zoom_high if high else lock_zoom, 6.0 * dt)
 	if _hd(player.global_position, boss.global_position) > flee_r and not player.dead:
@@ -333,6 +344,8 @@ func _on_boss_died() -> void:
 	_tint_goal = 0.0
 	if cam != null and cam.lock == _focus:
 		cam.lock = null
+	if cam != null:
+		cam.lock_pitch_free = false
 	_on_won()
 	print("[boss] 击败 用时 %.1f 秒" % _t)
 
@@ -347,6 +360,8 @@ func _retreat(why: String) -> void:
 	_focus.boss = null
 	if cam != null and cam.lock == _focus:
 		cam.lock = null
+	if cam != null:
+		cam.lock_pitch_free = false
 	_cine_goal = 0.0
 	_tint_goal = 0.0
 	level.set_meta("boss_hot", false)

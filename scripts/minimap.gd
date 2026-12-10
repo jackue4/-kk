@@ -299,6 +299,13 @@ func _draw() -> void:
 		else:
 			pt.circle(a[0], 3.7, EDGE)
 			pt.circle(a[0], 2.7, VK.RED)
+	# 2026-12-10 没有搜打撤管理器的关卡（level_minimap.gd 当 mgr）：敌人只给位置 [Vector3, …]
+	for d: Variant in _arr("_dots"):
+		var a2: Array = at.call(d)
+		if a2[1]:
+			continue
+		pt.circle(a2[0], 3.7, EDGE)
+		pt.circle(a2[0], 2.7, VK.RED)
 	# Boss：巢穴里的 + 游荡的
 	for b: Variant in _arr("_bosses"):
 		if not (b is Dictionary) or not (b as Dictionary).has("state"):
@@ -492,7 +499,7 @@ func _draw() -> void:
 	pt.poly(PackedVector2Array([c + up * 8.4, c - up * 5.2 + side * 5.8, c - up * 2.2, c - up * 5.2 - side * 5.8]), VK.PINK)
 	pt.poly(PackedVector2Array([c + up * 8.4, c - up * 2.2, c - up * 5.2 - side * 5.8]), VK.PINK.lightened(0.45))
 	# 最近的传送阵有多远、当前看多大范围
-	if font != null:
+	if font != null and mgr.get("no_exits") != true:      # 2026-12-10 涩谷 / 斗法场这类关卡（level_minimap.gd）没有撤离点：不写这行
 		var txt := ("传送阵 %dm%s" % [int(near_d), "" if near_ok else "（未探明）"]) if near_d < INF else "传送阵皆毁"
 		if _fixed:
 			txt = ("撤离点 %dm" % int(near_d)) if near_d < INF else "此层无撤离点"

@@ -1,0 +1,12 @@
+2026-12-10 gh-pages fb63b67 -> 50f9e3e（叠包，底 = 线上 fb63b67 涩谷循环世界版；源码没提交）
+用户原话：「前面让你重构的血条，涉谷这关没有接入，看一下」→「一样就行，左上角不要玩家牌，要做成地图，所有大世界的关卡都一样，只有大厅才用角色牌，pc端也是一样的，都要一样」
+- hud.plate_bottom 去掉「只限手机」：关卡里电脑 / 手机都是底部正中状态条，主城（lobby / 没关卡）照旧左上角色牌
+- raid_hud.LEFT_MAP：电脑端小地图 + 背包 / 法诀也在左上；右上提示队列电脑贴右沿 -28
+- 新 scripts/vivid/level_minimap.gd：没有搜打撤管理器的关卡（涩谷 / 斗法场 / 教学场）当 minimap 的 mgr——俯视正交相机（SubViewport 共用世界、自己的亮环境）拍 640 米底图，走出 160 米重拍，进图后 3 / 8 / 16 秒补拍（空间跳跃光柱会拍进去）；enemies / air_foes 红点、boss_kit Boss 红菱；hud._tick_level_map 建 / 收
+- minimap.gd：_dots 红点；mgr.no_exits 不写「撤离点」那行
+- city_level.gd：手机档地图出处文字挪到小地图右边（206, 8）
+- note_feed_selftest：桌面断言改成小地图在左上
+叠包只换 hud / raid_hud / minimap / city_level 的 .gdc、加 level_minimap、uid 表。没带别的代理未上线的涩谷 Boss（boss_kit / city_boss）、main.gdc 等。
+  city_level.gdc 和线上只差 1 字节（就是这处坐标），工作区里没有别人未上线的改动。
+验证：桌面 --note-test 6/6、兼容手机 --note-test --touch 8/8；--brawl-test PASS；--tutorial --tutor-test 44/44；--city-entry --max-lv（桌面 / 兼容手机）OK；
+  网页（8945）--city-entry --max-lv --touch OK、0 SCRIPT ERROR。截图 _shots/preview/city_entry_ground / brawl_fight_1 / note_4_kill / tut_pc_15。

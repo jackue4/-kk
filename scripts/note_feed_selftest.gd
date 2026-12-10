@@ -61,14 +61,14 @@ func _steps() -> void:
 	for e: Dictionary in rows:
 		var rn: Control = e["node"]
 		r_max = maxf(r_max, rn.position.x + rn.size.x)
-		if bool(hud.get("touch")):
+		if mm.position.x < 400.0:      # 2026-12-10 起电脑端小地图也在左上角（raid_hud.LEFT_MAP）
 			if rn.position.x < mm.position.x + mm.size.x:
 				ok_pos = false      # 手机（12-09）：小地图在左上角，提示队列在右上、不压小地图
 		elif rn.position.y < mm.position.y + mm.size.y:
 			ok_pos = false
 	var want := float(nt.get("anchor").x)
 	var vsx: float = hud.get("_root").size.x
-	check("右上角：桌面贴小地图右沿排在它下面 / 手机在右上（小地图在左上）", ok_pos and absf(r_max - want) < 4.0 and (bool(hud.get("touch")) or want <= mm.position.x + mm.size.x + 0.5),
+	check("右上角：桌面贴小地图右沿排在它下面 / 手机在右上（小地图在左上）", ok_pos and absf(r_max - want) < 4.0 and (mm.position.x < 400.0 or want <= mm.position.x + mm.size.x + 0.5),
 			"右沿 %.0f / 锚点 %.0f / 小地图右沿 %.0f / 屏宽 %.0f" % [r_max, want, mm.position.x + mm.size.x, vsx])
 	# 依次离场：记下每条开始离场的时刻（从这里一帧帧看，最老那条在 1.6 秒后才到点）
 	var shot2 := false

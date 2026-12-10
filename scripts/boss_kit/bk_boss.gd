@@ -116,7 +116,8 @@ var _hover_rate := 10.0
 var _dd := {}
 var _dd_frame := -1
 var _wreck_t := 0.0
-var _sole_h := 0.0                       # 脚骨离脚底多高（模型单位，静止姿势量的）
+var _sole_h := 0.0                       # 脚骨离脚底多高（模型单位；几只脚里最小的那个，自检读它）
+var _sole_hs: Array[float] = []          # 每只脚各自的「脚骨离脚底」（模型单位，按蒙皮顶点量的，见 _calib_feet）
 var _plant := 0.0                        # 贴地修正（米）
 var _loop := ""
 var _rise_k := 1.0
@@ -247,6 +248,7 @@ func _ready() -> void:
 	_m.scale = Vector3.ONE * s
 	_m.position.y = -box.position.y * s
 	_m.set_meta("base_y", _m.position.y)
+	_m.set_meta("box_y", _m.position.y)
 	_sk = ((r["root"] as Node).find_children("*", "Skeleton3D", true, false)[0]) as Skeleton3D
 	if _anim != null:
 		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
@@ -270,7 +272,7 @@ func _ready() -> void:
 	wreck.set("level", level)
 	wreck.set("mobile", mobile)
 	add_child(wreck)
-	# 脚底高度：静止姿势里脚骨的高度 − 网格最低点，之后每帧按它把着地的脚按到地面
+	# 脚底高度：之后每帧按它把着地的那只脚按到地面（_tick_plant）
 	var inv := _m.global_transform.affine_inverse() * _sk.global_transform
 	var lo := INF
 	for bn: String in feet:
@@ -279,6 +281,9 @@ func _ready() -> void:
 			_feet_i.append(bi)
 			lo = minf(lo, (inv * _sk.get_bone_global_rest(bi).origin).y)
 	_sole_h = (lo - box.position.y) if lo < INF else 0.0
+	for i in _feet_i.size():
+		_sole_hs.append(_sole_h)
+	_calib_feet()
 	_build()
 	visible = false
 	set_physics_process(false)
@@ -405,6 +410,90 @@ func _m_base() -> float:
 	return float(_m.get_meta("base_y", 0.0))
 
 
+## 脚底标定：按蒙皮把顶点算出来（待机姿势第一帧），每只脚取「主要挂在这只脚骨或它的子骨（脚趾）上的顶点」的最低点当脚底，
+## 再把模型放到「最低的脚底踩在本体原点」的高度。
+## 12-09 晚负责人：「boss 还是没有站到地面上，还是浮空的」—— 原来脚底按模型包围盒的底算，包围盒是 creature_model 缓存时
+## 随手那个姿势烘出来的，晶石巨像的包围盒底比真脚底低 0.7 个模型单位（放大后 6 米）：模型被整体抬高 6 米，
+## 贴地又拿同一个错的脚底去对，自检也拿它去量，所以一直报「站在地上」。现在自检 ground 模式直接量蒙皮网格的最低点。
+func _calib_feet() -> void:
+	if _feet_i.is_empty() or _sk == null:
+		return
+	if _anim != null and _clips.has(str(anim.get("idle", ""))):
+		_anim.play(str(_clips[str(anim["idle"])]), 0.0)
+		_anim.seek(0.0, true)
+		_anim.advance(0.0)
+	_sk.force_update_all_bone_transforms()
+	# 骨骼 → 第几只脚（脚骨和它所有的子骨）
+	var foot_of := {}
+	for fi in _feet_i.size():
+		var stack: Array[int] = [_feet_i[fi]]
+		while not stack.is_empty():
+			var b: int = stack.pop_back()
+			foot_of[b] = fi
+			for cb: int in _sk.get_bone_children(b):
+				stack.append(cb)
+	var inv := _m.global_transform.affine_inverse() * _sk.global_transform    # 骨架空间 → 模型空间（没乘缩放）
+	var sole: Array[float] = []
+	for fi in _feet_i.size():
+		sole.append(INF)
+	for mi: MeshInstance3D in _meshes:
+		var skin := mi.skin
+		if mi.mesh == null or skin == null:
+			continue
+		var xf: Array[Transform3D] = []
+		var bone_of: Array[int] = []
+		for j in skin.get_bind_count():
+			var bi := skin.get_bind_bone(j)
+			if bi < 0:
+				bi = _sk.find_bone(skin.get_bind_name(j))
+			bone_of.append(bi)
+			xf.append(inv * _sk.get_bone_global_pose(maxi(bi, 0)) * skin.get_bind_pose(j))
+		for si in mi.mesh.get_surface_count():
+			var arr := mi.mesh.surface_get_arrays(si)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var bn: Variant = arr[Mesh.ARRAY_BONES]
+			var wt: Variant = arr[Mesh.ARRAY_WEIGHTS]
+			if bn == null or wt == null or vs.is_empty():
+				continue
+			var w_arr := wt as PackedFloat32Array
+			var nb := w_arr.size() / vs.size()
+			if nb <= 0:
+				continue
+			for vi in vs.size():
+				var best := -1.0
+				var bj := -1
+				var p := Vector3.ZERO
+				for k in nb:
+					var ww: float = w_arr[vi * nb + k]
+					if ww <= 0.0:
+						continue
+					var j := int(bn[vi * nb + k])
+					if j >= xf.size():
+						continue
+					p += (xf[j] * vs[vi]) * ww
+					if ww > best:
+						best = ww
+						bj = j
+				if bj < 0 or not foot_of.has(bone_of[bj]):
+					continue
+				var fi: int = foot_of[bone_of[bj]]
+				sole[fi] = minf(sole[fi], p.y)
+	var low := INF
+	for fi in _feet_i.size():
+		if sole[fi] == INF:
+			continue
+		var fy := (inv * _sk.get_bone_global_pose(_feet_i[fi])).origin.y
+		_sole_hs[fi] = fy - sole[fi]
+		low = minf(low, sole[fi])
+	if low == INF:
+		push_warning("bk_boss: 脚上没找到蒙皮顶点，脚底按包围盒算（可能浮空）")
+		return
+	_sole_h = _sole_hs.min()
+	_m.position.y = -low * s
+	_m.set_meta("base_y", _m.position.y)
+	print("[boss] %s 脚底标定：脚骨离脚底 %s 模型单位 · 模型抬高 %.2f 米（包围盒算的是 %.2f 米）" % [boss_name, str(_sole_hs), _m.position.y, float(_m.get_meta("box_y", 0.0))])
+
+
 ## 出一招（自检也直接调）：招名 nm → 子类的 _a_<nm>()；"ult" → _ult_begin()
 func attack(nm: String) -> void:
 	if nm == "ult":
@@ -519,11 +608,11 @@ func _tick_plant(g: float, dt: float) -> void:
 	if _feet_i.is_empty() or state == S.RISE or state == S.DOWN or state == S.DYING or state == S.DEAD or hover > 0.5:
 		return
 	var lo := INF
-	for bi: int in _feet_i:
-		lo = minf(lo, (_sk.global_transform * _sk.get_bone_global_pose(bi).origin).y)
+	for i in _feet_i.size():
+		lo = minf(lo, (_sk.global_transform * _sk.get_bone_global_pose(_feet_i[i]).origin).y - _sole_hs[i] * s)
 	if lo == INF:
 		return
-	var sole := lo - _sole_h * s
+	var sole := lo
 	var want := clampf(_plant + (g + hover - sole), -0.3 * s, 0.3 * s)
 	_plant = lerpf(_plant, want, 1.0 - exp(-10.0 * dt))
 	_m.position.y = _m_base() + _plant

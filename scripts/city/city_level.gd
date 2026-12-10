@@ -303,7 +303,7 @@ func _build_ui() -> void:
 	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if mobile:
 		cr.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		cr.position = Vector2(14.0, 8.0)
+		cr.position = Vector2(206.0, 8.0)      # 2026-12-10 左上角是小地图了（hud.gd / level_minimap.gd，圆盘 16 ~ 194）：挪到它右边
 	else:
 		cr.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 		cr.offset_left = 12.0
