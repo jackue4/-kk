@@ -10,6 +10,9 @@ var half := 1024
 var core := 512.0
 var chunk := 8.0
 var voxel := 0.5
+## 12-09 晚：循环世界（_tasks/tokyo/tools/city_layout.py 的 PERIOD）：世界按 period 米首尾相接，可玩范围 [-period/2, period/2)；
+## 地形 / 楼号 / 地面图的查询先把坐标折回这一格。0 = 老数据、不循环
+var period := 0.0
 var meta: Dictionary = {}
 
 var terr := PackedByteArray()      # u16：海拔厘米 + 5000（相对路口）
@@ -50,6 +53,7 @@ func load_all() -> bool:
 	core = float(meta["core"])
 	chunk = float(meta["chunk"])
 	voxel = float(meta["voxel"])
+	period = float(meta.get("period", 0.0))
 	var g := FileAccess.get_file_as_bytes(dir + "grid.bin.gz").decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
 	var nn := n * n
 	if g.size() != nn * 8:
@@ -133,7 +137,27 @@ func table_texture() -> ImageTexture:
 
 # ---------- 栅格查询 ----------
 
+## 坐标折回循环的那一格 [-period/2, period/2)（不循环原样返回）
+func wrap1(v: float) -> float:
+	if period <= 0.0:
+		return v
+	return fposmod(v + period * 0.5, period) - period * 0.5
+
+
+func wrap(p: Vector3) -> Vector3:
+	return Vector3(wrap1(p.x), p.y, wrap1(p.z))
+
+
+## 固定点 p 离 ref 最近的那个「像」（循环世界里比距离 / 朝向前先用它）
+func near(p: Vector3, ref: Vector3) -> Vector3:
+	if period <= 0.0:
+		return p
+	return Vector3(ref.x + wrap1(p.x - ref.x), p.y, ref.z + wrap1(p.z - ref.z))
+
+
 func _idx(x: float, z: float) -> int:
+	x = wrap1(x)
+	z = wrap1(z)
 	var i := clampi(int(floor(x)) + half, 0, n - 1)
 	var j := clampi(int(floor(z)) + half, 0, n - 1)
 	return j * n + i
@@ -141,6 +165,8 @@ func _idx(x: float, z: float) -> int:
 
 ## 地形高（双线性）
 func height(x: float, z: float) -> float:
+	x = wrap1(x)
+	z = wrap1(z)
 	var fx := x + float(half) - 0.5
 	var fz := z + float(half) - 0.5
 	var i := clampi(int(floor(fx)), 0, n - 2)

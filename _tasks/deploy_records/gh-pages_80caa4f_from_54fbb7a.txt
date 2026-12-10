@@ -1,0 +1,27 @@
+2026-12-09 18:3x gh-pages 54fbb7a -> 80caa4f（叠包：底 = 线上 54fbb7a（涩谷外圈改版）；源码在 raid-block-world 工作区，8f6e2ee 之后的改动未提交）
+用户原话：「场景可以做成一个循环吗，从一头飞到另一头，不要空气墙阻挡的感觉」
+
+内容（涩谷关卡，详见 docs/02 §14「循环世界」）：
+- 烘焙：周期 1920 米（16 格 × 120），接缝 ±960 在 k = ±8 的主干道中线上；离接缝 180 米内地形抹到同一高度（city_layout.periodic_edge）；
+  街景铺满整格再按 [-960, 960) 裁（in_box）；meta.json 记 period
+- CityData：wrap1 / wrap / near，height / _idx 查询先折回
+- city_world：8 个邻格根节点，楼 / 地面在邻格里合成四象限大网格（逐格复制会 +930 个绘制调用），高架 / 体素块 / 封顶 / 街景格子逐个复制；
+  地面着色器 period（按节点位置折回查地面图）
+- city_props：一种道具一整张 MultiMesh → 240 米切格子 + 可见距离（手机 ×0.7），树 420 米外低模、1500 米外不画；藏实例走 _hide()
+- city_level：去掉 BOUND 夹边，_wrap_player 折回（镜头私有缓存 / 拖尾 / 披风 / top_level / Vfx.root 400 米内一起挪），wrapped(offset) 信号，
+  period() / wrap() / near()，scene_bounds 跟着人走
+- 自检：--city-loop（--city-entry 后面也能带，网页探针用）、--perf-at=、对照 --city-nomirror / --city-nocell
+
+叠包规则（C:/Users/chenyahan/xian_web_city_ovl6/rules.txt）：assets/city/shibuya/ + scripts/city/ + shaders/city/。
+pck_diff 线上 → 新包：只变 10 项（4 个数据文件 + 5 个 city 脚本 + city_ground.gdshader），别的代理的 main.gd / audio_director / city_boss 不在里面。
+pck 85,175,924 -> 85,813,588；index.html 只改 fileSizes 的 index.pck。
+
+性能（GTX 1050 Ti 1280×720，静止）：Forward+ / 兼容 五个机位（路口地面、高空、两处接缝地面、角上高空）全部 60 fps；
+绘制调用 332~904（改前 地面 621、高空 ~400）；邻格合批后复制体只多 14 个绘制调用；合批载入多 119 ms。
+验证：
+- 原生桌面 --city-loop：接缝地形高差 0.000、接缝 ±11 米无楼、两边都是路 480/480；地上东 / 西各走过一次、空中北飞、斜穿角，各折回 1 次、位置跳变 0；
+  接缝 / 角 / 高空截图看过（看不出接缝，远景一直到天边）
+- 兼容渲染器 844×390 + --touch 同上
+- --city-debris 全部 OK（碎块 / 塔塌 / 瓦砾 / 封顶）
+- 网页（无界面 Edge，探针 -- --city-entry --max-lv --touch --city-loop）：星球进图 OK、循环四趟 OK、飞出回主城 OK、FPS 59~60、0 SCRIPT ERROR
+没做 / 没验：真手机内存（meta.json 解压后大了 1.2 MB、街景实例 2 万 → 5.4 万）；隔着接缝的爆炸不打另一头街景；联机两人在接缝两边会看成隔了一格。

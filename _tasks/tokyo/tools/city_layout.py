@@ -9,6 +9,11 @@
                     楼和楼之间留 9~12 米的巷子（飞得过去、打得开），高矮错开（屋顶上能跳），
                     几栋地标塔（认方向、飞行的目标）
 坐标：世界米（x 东、z 南），像素 (i, j) = (x + H, z + H)。楼的矩形是整数米、左闭右开。
+
+12-09 晚用户：「场景可以做成一个循环吗，从一头飞到另一头，不要空气墙阻挡的感觉」→ 世界按 PERIOD（16 格 × 120 = 1920 米）首尾相接：
+  可玩范围 [-HP, HP)，接缝 ±960 正好落在主干道中线上（k = ±8 是偶数 → 大道），两边的路 / 路口 / 街区天然对得上；
+  街区只在接缝以内摆；地形在离接缝 EDGE_BAND 米内抹成同一个高度（两头高度一样）；道具只留 [-HP, HP) 以内的（city_bake 过滤），
+  接缝上的路两边各留一半、拼起来正好一套。游戏里坐标折回 + 邻格复制体见 scripts/city/city_world.gd 的 _build_mirrors。
 """
 import math
 
@@ -22,6 +27,9 @@ PITCH = 120
 AVE_W = 26
 ST_W = 16
 SETBACK = 6         # 楼退路沿（人行道 5 米 + 1）
+PERIOD = 16 * PITCH  # 世界周期（米）：16 格路网，接缝落在 k = ±8 的主干道中线上
+HP = PERIOD // 2
+EDGE_BAND = 180.0    # 离接缝这么近的地形抹成同一个高度
 # 地标塔 (半径, 方位角°（东 = 0、北 = 90）, 高)：近的三栋按真实天际线的方向摆（Hikarie / Stream / Cerulean Tower 那几个方向、高度相近），
 # 不照真实位置和轮廓（外圈不要高精度数据）；再补一栋西北的、四栋远景
 TOWERS_NEAR = [(330.0, 350.0, 182.0), (360.0, 313.0, 178.0), (360.0, 256.0, 184.0), (350.0, 125.0, 150.0)]
@@ -54,6 +62,23 @@ def smooth_outer(t, RR):
     w = np.clip((RR - 210.0) / 140.0, 0.0, 1.0)
     w = w * w * (3.0 - 2.0 * w)
     return (t * (1.0 - w) + s * w).astype(np.float32)
+
+
+def periodic_edge(t, N, H):
+    """循环世界：离接缝（|x| 或 |z| = HP）EDGE_BAND 米以内的地形渐变到同一个高度，两头接上没有台阶。"""
+    c = np.arange(N, dtype=np.float32) - H + 0.5
+    e = HP - np.maximum(np.abs(c)[None, :], np.abs(c)[:, None])      # 离接缝多远（切比雪夫）
+    band = (e >= 0) & (e < EDGE_BAND)
+    h0 = float(np.median(t[band]))
+    w = np.clip((EDGE_BAND - e) / EDGE_BAND, 0.0, 1.0)
+    w = w * w * (3.0 - 2.0 * w)
+    print("循环世界：周期 %d 米，接缝一圈地形抹到 %.2f 米（原来 %.1f ~ %.1f）" % (PERIOD, h0, float(t[band].min()), float(t[band].max())), flush=True)
+    return (t * (1.0 - w) + h0 * w).astype(np.float32)
+
+
+def in_box(x, z):
+    """循环世界的一格 [-HP, HP)：道具只留这里面的（接缝上的路两头各留一半）。"""
+    return -HP <= x < HP and -HP <= z < HP
 
 
 def clip_core(bid, n_info, RR, H, N):
@@ -138,7 +163,7 @@ def clip_roads(roads, H):
 def polylines(H):
     """环外路网 + 环的中心线（像素坐标，和 city_bake 的 roads 同格式：(点, 宽, 种类, 标签)）。
     路口的点两条线共用同一个坐标（红绿灯靠「两条以上大路共用的点」找路口）。"""
-    ks = grid_ks(H)
+    ks = [k for k in grid_ks(H) if abs(k * PITCH) <= HP]
     Ls = [float(k * PITCH) for k in ks]
     out = []
     ring_pts = []
@@ -151,7 +176,7 @@ def polylines(H):
             s = math.sqrt(R_RING ** 2 - L ** 2)
             cut = [s, -s]
             ring_pts += [(L, s), (L, -s), (s, L), (-s, L)]
-        ts = sorted(set([float(-H), float(H)] + Ls + cut))
+        ts = sorted(set([float(-HP), float(HP)] + Ls + cut))
         for vertical in (True, False):
             seg = []
             for a, b in zip(ts, ts[1:]):
@@ -176,12 +201,12 @@ def polylines(H):
 
 def crossings(H):
     """环外路口（两条线都在环外）：[(x, z, 竖线半宽, 横线半宽)]，斑马线用。"""
-    ks = grid_ks(H)
+    ks = [k for k in grid_ks(H) if abs(k * PITCH) <= HP]
     out = []
     for kx in ks:
         for kz in ks:
             x, z = kx * PITCH, kz * PITCH
-            if math.hypot(x, z) > R_RING + RING_W / 2 + 30 and abs(x) < H - 20 and abs(z) < H - 20:
+            if math.hypot(x, z) > R_RING + RING_W / 2 + 30:
                 out.append((float(x), float(z), hw(kx), hw(kz)))
     return out
 
@@ -192,8 +217,8 @@ def _split(a0, a1, n, gap):
 
 
 def lots(H, rng):
-    """街区里摆楼。返回 (楼 [(x0, z0, x1, z1, 高, 标签)], 绿地 [(种类, x0, z0, x1, z1)])。"""
-    ks = grid_ks(H)
+    """街区里摆楼。返回 (楼 [(x0, z0, x1, z1, 高, 标签)], 绿地 [(种类, x0, z0, x1, z1)])。只摆循环那一格 [-HP, HP] 以内的街区。"""
+    ks = [k for k in grid_ks(H) if abs(k * PITCH) <= HP]
     blocks = []
     for a, b in zip(ks, ks[1:]):
         x0, x1 = a * PITCH + hw(a) + SETBACK, b * PITCH - hw(b) - SETBACK

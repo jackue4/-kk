@@ -90,11 +90,16 @@
  },
  "buildings": 4883,
  "building_count_by_source": {
-  "height": 55,
-  "levels": 109,
-  "guess": 4719
+  "dsm": 4744,
+  "height": 2,
+  "levels": 5,
+  "guess": 132
  },
- "building_area_share_by_source": null,
+ "tree_cover_share": 0.413,
+ "tree_height_median_p90_m": [
+  17.6,
+  31.0
+ ],
  "landmarks": {
   "Kursaal": {
    "osm_name": "Kursaal-Brunnen",
@@ -154,115 +159,132 @@
  },
  "named_buildings_top": [
   {
-   "name": "Aletsch",
-   "x": 2545,
-   "y": 2661,
-   "source": "height",
-   "height_m": 44.0
-  },
-  {
-   "name": "Megastones",
-   "x": 2505,
-   "y": 2593,
-   "source": "height",
-   "height_m": 44.0
-  },
-  {
-   "name": "Nasca",
-   "x": 2620,
-   "y": 2676,
-   "source": "height",
-   "height_m": 44.0
-  },
-  {
-   "name": "Orient",
-   "x": 2594,
-   "y": 2482,
-   "source": "height",
-   "height_m": 44.0
-  },
-  {
-   "name": "Vimana",
-   "x": 2668,
-   "y": 2499,
-   "source": "height",
-   "height_m": 44.0
-  },
-  {
-   "name": "Maya",
-   "x": 2531,
-   "y": 2522,
-   "source": "height",
-   "height_m": 44.0
-  },
-  {
    "name": "Panorama Café",
    "x": 2608,
    "y": 2580,
-   "source": "height",
-   "height_m": 44.0
+   "source": "dsm",
+   "height_m": 41.3
   },
   {
    "name": "Savoy",
    "x": 1087,
    "y": 2353,
-   "source": "height",
-   "height_m": 22.0
+   "source": "dsm",
+   "height_m": 29.1
+  },
+  {
+   "name": "TCS Camping Sackgut",
+   "x": 1888,
+   "y": 1405,
+   "source": "dsm",
+   "height_m": 27.9
+  },
+  {
+   "name": "Schulhotel Regina",
+   "x": 1254,
+   "y": 2708,
+   "source": "dsm",
+   "height_m": 26.8
   },
   {
    "name": "Grand Beau-Rivage",
    "x": 1581,
    "y": 1722,
-   "source": "levels",
-   "height_m": 20.2
+   "source": "dsm",
+   "height_m": 26.1
   },
   {
    "name": "VICTORIA-JUNGFRAU",
    "x": 1017,
    "y": 2027,
-   "source": "guess",
-   "height_m": 20.0
+   "source": "dsm",
+   "height_m": 25.1
   },
   {
-   "name": "Evangelisch-Reformierte Kirche Unterseen",
-   "x": 427,
-   "y": 1961,
-   "source": "guess",
-   "height_m": 18.0
+   "name": "Ruedi Rüssel",
+   "x": 1517,
+   "y": 1805,
+   "source": "dsm",
+   "height_m": 24.7
   },
   {
    "name": "Heiliggeist",
    "x": 1554,
    "y": 1915,
-   "source": "guess",
-   "height_m": 18.0
+   "source": "dsm",
+   "height_m": 24.3
   },
   {
    "name": "Pfarramt",
    "x": 1563,
    "y": 1934,
-   "source": "guess",
-   "height_m": 18.0
+   "source": "dsm",
+   "height_m": 24.3
+  },
+  {
+   "name": "Royal Saint George",
+   "x": 1438,
+   "y": 1829,
+   "source": "dsm",
+   "height_m": 22.9
   },
   {
    "name": "Schlosskirche",
    "x": 1562,
    "y": 1970,
-   "source": "guess",
-   "height_m": 18.0
+   "source": "dsm",
+   "height_m": 22.6
   },
   {
-   "name": "Kirchgemeindehaus Matten",
-   "x": 1976,
-   "y": 2771,
-   "source": "guess",
-   "height_m": 18.0
+   "name": "Vimana",
+   "x": 2668,
+   "y": 2499,
+   "source": "dsm",
+   "height_m": 22.2
+  },
+  {
+   "name": "Central Continental",
+   "x": 522,
+   "y": 2309,
+   "source": "dsm",
+   "height_m": 21.6
+  },
+  {
+   "name": "UBS",
+   "x": 619,
+   "y": 2356,
+   "source": "dsm",
+   "height_m": 20.1
+  },
+  {
+   "name": "Bernerhof",
+   "x": 639,
+   "y": 2352,
+   "source": "dsm",
+   "height_m": 20.1
   }
  ],
  "attribution": [
   "地形: © swisstopo swissALTI3D（开放数据，OGD）",
+  "地表: © swisstopo swissSURFACE3D（开放数据，OGD）",
   "楼房/道路/水系: © OpenStreetMap contributors (ODbL)"
  ],
  "terrain_source": "swissALTI3D 2 米 DTM（裸地，不含楼和树），测绘年份 ['2025']，上采样到 1 米；孔洞占比 0.000",
- "note": "平坦的河谷底（约 560 米）夹在北坡和南面山脚之间；楼高来自地图标注，没标的按 9 米估，树高没有"
+ "surface_source": "swissSURFACE3D 0.5 米地表（含楼、树），测绘年份 ['2022', '2024']，2×2 取最大值落到 1 米；楼高 = 楼轮廓内缩 1 米后离地高度的 90 分位",
+ "tree_height_16bit.png": "树冠离地高米 = 像素值 / 10，0 = 没树（离地 2.5 米以上、已去掉楼和桥、去掉细杆）；tree_height.r16 是同样编码的裸数据",
+ "building_height_check": {
+  "地图标注(height)对实测": {
+   "栋数": 53,
+   "平均差米": 6.1,
+   "中位差米": 4.9,
+   "差超3米占比": 0.6
+  },
+  "地图标注(levels)对实测": {
+   "栋数": 104,
+   "平均差米": 2.2,
+   "中位差米": 1.8,
+   "差超3米占比": 0.19
+  }
+ },
+ "note": "平坦的河谷底（约 560 米）夹在北坡和南面山脚之间"
 }

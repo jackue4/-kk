@@ -41,6 +41,11 @@ var _roof: MultiMesh
 var _roof_info: Array = []         # [楼号, 位置]
 var _rng := RandomNumberGenerator.new()
 var _prop_mat: ShaderMaterial
+## 12-09 晚循环世界：街景铺满一格（1920 米）后，一种道具一整张 MultiMesh 盖全图、永远剔不掉 → 建完按 CELL 米切成格子
+## （每格一张、节点放在格子中心，看不见 / 太远的格子直接不画），小东西远了不画、树远了换低模。
+## 原来那张（主表）留着记账、不进场景；藏掉一个实例一律走 _hide()（主表和格子一起改）
+const CELL := 240.0
+var _cells := {}                   # 主表 MultiMesh → {g: [[格子的 MultiMesh（近 / 远低模）]], ci: 实例在第几格, li: 格子里第几个}
 
 
 func build() -> void:
@@ -62,6 +67,100 @@ func build() -> void:
 	_build_wires(pr.get("poles", []))
 	_build_roof(pr.get("roof", []))
 	_build_cars(pr.get("dashes", []))
+	_cellize_all()
+
+
+## 藏掉主表 mm 的第 i 个实例（切了格子的话格子里那个也藏）
+func _hide(mm: MultiMesh, i: int) -> void:
+	var z := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+	mm.set_instance_transform(i, z)
+	var c: Variant = _cells.get(mm)
+	if c != null:
+		var li: int = (c["li"] as PackedInt32Array)[i]
+		for cm: MultiMesh in (c["g"] as Array)[(c["ci"] as PackedInt32Array)[i]]:
+			cm.set_instance_transform(li, z)
+
+
+## 各种道具多远不画（米）：手机近一点。树：TREE_NEAR 以内整模、以外低模（远到 TREE_FAR 不画）
+const TREE_NEAR := 420.0
+const TREE_FAR := 1500.0
+
+func _cellize_all() -> void:
+	if OS.get_cmdline_user_args().has("--city-nocell"):      # 对照开关：不切格子（一种道具一整张）
+		return
+	var k := 0.7 if bool(world.get("mobile")) else 1.0
+	var plan := {"lamp": 650.0, "signal": 650.0, "pole": 500.0, "hedge": 450.0, "Wires": 350.0, "RoofUnits": 900.0,
+			"Markings": 600.0, "BoardFrames": 900.0, "Boards": 1300.0}
+	for ch: Node in get_children():
+		if not (ch is MultiMeshInstance3D):
+			continue
+		var nm := String(ch.name)
+		if nm == "tree":
+			_cellize(ch as MultiMeshInstance3D, 0.0, _tree_mesh_lo(), TREE_NEAR * k, TREE_FAR * k)
+		elif plan.has(nm):
+			_cellize(ch as MultiMeshInstance3D, float(plan[nm]) * k)
+
+
+func _cellize(mi: MultiMeshInstance3D, vis_end: float, lo_mesh: Mesh = null, lo_at := 0.0, lo_end := 0.0) -> void:
+	var mm := mi.multimesh
+	var n := mm.instance_count
+	if n == 0:
+		return
+	var buckets := {}
+	for i in n:
+		var o := mm.get_instance_transform(i).origin
+		var key := Vector2i(floori(o.x / CELL), floori(o.z / CELL))
+		if not buckets.has(key):
+			buckets[key] = []
+		(buckets[key] as Array).append(i)
+	var ci := PackedInt32Array()
+	ci.resize(n)
+	var li := PackedInt32Array()
+	li.resize(n)
+	var groups: Array = []
+	var meshes: Array = [mm.mesh] if lo_mesh == null else [mm.mesh, lo_mesh]
+	for key: Vector2i in buckets:
+		var idx: Array = buckets[key]
+		var ctr := Vector3((float(key.x) + 0.5) * CELL, 0.0, (float(key.y) + 0.5) * CELL)
+		var g: Array = []
+		for lv in meshes.size():
+			var cm := MultiMesh.new()
+			cm.transform_format = MultiMesh.TRANSFORM_3D
+			cm.use_colors = mm.use_colors
+			cm.use_custom_data = mm.use_custom_data
+			cm.mesh = meshes[lv]
+			cm.instance_count = idx.size()
+			for j in idx.size():
+				var i: int = idx[j]
+				var t := mm.get_instance_transform(i)
+				cm.set_instance_transform(j, Transform3D(t.basis, t.origin - ctr))
+				if mm.use_colors:
+					cm.set_instance_color(j, mm.get_instance_color(i))
+				if mm.use_custom_data:
+					cm.set_instance_custom_data(j, mm.get_instance_custom_data(i))
+				if lv == 0:
+					ci[i] = groups.size()
+					li[i] = j
+			var cmi := MultiMeshInstance3D.new()
+			cmi.multimesh = cm
+			cmi.material_override = mi.material_override
+			cmi.cast_shadow = mi.cast_shadow
+			cmi.position = ctr
+			cmi.name = "%s_%d_%d%s" % [mi.name, key.x, key.y, "_lo" if lv == 1 else ""]
+			if lo_mesh == null:
+				cmi.visibility_range_end = vis_end
+			elif lv == 0:
+				cmi.visibility_range_end = lo_at
+			else:
+				cmi.visibility_range_begin = lo_at
+				cmi.visibility_range_end = lo_end
+				cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(cmi)
+			g.append(cm)
+		groups.append(g)
+	_cells[mm] = {"g": groups, "ci": ci, "li": li}
+	remove_child(mi)
+	mi.queue_free()
 
 
 # ---------- 广告 ----------
@@ -180,7 +279,7 @@ func take_boards(b: int, cut_y: float, _pivot: Vector3) -> MultiMesh:
 		if int(e[0]) == b and bool(e[3]) and (e[1] as Transform3D).origin.y > cut_y:
 			e[3] = false
 			got.append(e)
-			_boards.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			_hide(_boards, i)
 	_hide_frames_of(b, cut_y)
 	if got.is_empty():
 		return null
@@ -206,14 +305,14 @@ func _hide_frames_of(b: int, cut_y: float) -> void:
 		if t.basis.get_scale().length() < 0.001:
 			continue
 		if t.origin.y > cut_y and world.get("d").call("bid_at", t.origin.x - t.basis.z.normalized().x * 0.6, t.origin.z - t.basis.z.normalized().z * 0.6) == b:
-			_frames.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			_hide(_frames, i)
 
 
 func on_cut(b: int, cut_y: float) -> void:
 	for i in _roof_info.size():
 		var e: Array = _roof_info[i]
 		if int(e[0]) == b and (e[1] as Vector3).y > cut_y - 0.5:
-			_roof.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			_hide(_roof, i)
 
 
 ## 爆点附近：广告牌碎成发光的碎片、灯杆 / 树 / 红绿灯打掉（碎块）、车掀飞
@@ -227,7 +326,7 @@ func on_blast(c: Vector3, r: float, dir: Vector3, power: float) -> void:
 		var half := t.basis.get_scale() * 0.5
 		if t.origin.distance_to(c) < r + maxf(half.x, half.y) * 0.7:
 			e[3] = false
-			_boards.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			_hide(_boards, i)
 			var ad_c := Color.from_hsv(_rng.randf(), 0.6, 1.0)
 			var n := int(clampf(half.x * half.y * 1.5, 4.0, 22.0))
 			for k in n:
@@ -246,10 +345,7 @@ func on_blast(c: Vector3, r: float, dir: Vector3, power: float) -> void:
 			var p2 := pts[i]
 			if Vector2(p2.x - c.x, p2.z - c.z).length() < r + 0.8 and c.y - p2.y < r + 6.0 and p2.y - c.y < r:
 				alive[i] = 0
-				if kd.has("ci"):
-					(kd["mms"][(kd["ci"] as PackedInt32Array)[i]] as MultiMesh).set_instance_transform((kd["li"] as PackedInt32Array)[i], Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
-				else:
-					mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+				_hide(mm, i)
 				var green := name == "tree" or name == "hedge"
 				var col := Color(0.28, 0.52, 0.2) if green else Color(0.6, 0.62, 0.64)
 				for k in 6:
@@ -396,56 +492,17 @@ func _build_kind(name: String, mesh: ArrayMesh, list: Array, align_yaw: bool) ->
 	_kinds[name] = {"mm": mm, "pts": pts, "alive": alive}
 
 
-const TREE_CELL := 128.0
-
-## 树：12-09 晚外圈改成路网 / 公园以后树多了（两千多棵），一整张 MultiMesh 包住全图、永远剔不掉（主画面 + 四层阴影都全画）
-## → 按 TREE_CELL 米切成格子，每格一张（看不见的格子 / 阴影范围外的格子直接剔掉）。_kinds["tree"] 记每棵在哪格第几个（被炸倒时用）
+## 树：一张主表，建完由 _cellize_all 切格子（近处整模、远处低模）
 func _build_trees(list: Array) -> void:
 	if list.is_empty():
 		return
-	var mesh := _tree_mesh()
-	var d: Object = world.get("d")
-	var cells := {}
-	var pts := PackedVector3Array()
-	pts.resize(list.size())
-	var xf: Array[Transform3D] = []
+	_build_kind("tree", _tree_mesh(), list, false)
+	var kd: Dictionary = _kinds["tree"]
+	var mm: MultiMesh = kd["mm"]
 	for i in list.size():
-		var e: Array = list[i]
-		var x := float(e[0])
-		var z := float(e[2])
-		var p := Vector3(x, float(d.call("height", x, z)), z)
-		pts[i] = p
-		xf.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * float(e[3])), p))
-		var key := Vector2i(floori(x / TREE_CELL), floori(z / TREE_CELL))
-		if not cells.has(key):
-			cells[key] = []
-		(cells[key] as Array).append(i)
-	var mms: Array[MultiMesh] = []
-	var ci := PackedInt32Array()
-	ci.resize(list.size())
-	var li := PackedInt32Array()
-	li.resize(list.size())
-	for key: Vector2i in cells:
-		var idx: Array = cells[key]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = idx.size()
-		for k in idx.size():
-			var i: int = idx[k]
-			mm.set_instance_transform(k, xf[i])
-			ci[i] = mms.size()
-			li[i] = k
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		mi.material_override = _prop_mat
-		mi.name = "tree_%d_%d" % [key.x, key.y]
-		add_child(mi)
-		mms.append(mm)
-	var alive := PackedByteArray()
-	alive.resize(list.size())
-	alive.fill(1)
-	_kinds["tree"] = {"mm": null, "mms": mms, "ci": ci, "li": li, "pts": pts, "alive": alive}
+		var t := mm.get_instance_transform(i)
+		var sc := float((list[i] as Array)[3])
+		mm.set_instance_transform(i, Transform3D(t.basis.scaled(Vector3.ONE * sc), t.origin))
 
 
 ## 绿篱：矮花坛（灰色水泥沿）+ 齐腰高的圆鼓鼓的绿篱，沿路摆，长度按烘的
@@ -594,12 +651,12 @@ class _Kit:
 		b.size = size
 		add(b, Transform3D(Basis(), at), c)
 
-	func sph(r: float, at: Vector3, c: Color) -> void:
+	func sph(r: float, at: Vector3, c: Color, seg := 7, rg := 4) -> void:
 		var m := SphereMesh.new()
 		m.radius = r
 		m.height = r * 1.7
-		m.radial_segments = 7
-		m.rings = 4
+		m.radial_segments = seg
+		m.rings = rg
 		add(m, Transform3D(Basis(), at), c)
 
 	func boxr(size: Vector3, at: Vector3, bs: Basis, c: Color) -> void:
@@ -691,6 +748,16 @@ func _tree_mesh() -> ArrayMesh:
 		var up := clampf((p.y - 3.9) / 2.1, 0.0, 1.0)
 		var g := Color(0.22, 0.46, 0.16).lerp(Color(0.46, 0.70, 0.22), up * 0.7 + r.randf() * 0.3)
 		k.sph(s, p, g)
+	return k.mesh()
+
+
+## 远处的树（TREE_NEAR 以外）：同样的树干 + 三团大一点的低模树冠（~80 三角形，整模 ~560）
+func _tree_mesh_lo() -> ArrayMesh:
+	var k := _Kit.new()
+	k.cyl(0.16, 3.8, Vector3(0, 1.9, 0), Color(0.34, 0.27, 0.2), 4)
+	k.sph(2.1, Vector3(0.0, 5.3, 0.0), Color(0.40, 0.64, 0.20), 6, 3)
+	k.sph(1.7, Vector3(-0.9, 4.5, 0.6), Color(0.28, 0.52, 0.18), 5, 3)
+	k.sph(1.6, Vector3(0.9, 4.6, -0.5), Color(0.30, 0.55, 0.18), 5, 3)
 	return k.mesh()
 
 

@@ -10,11 +10,20 @@ uniform sampler2D gcls : filter_nearest, repeat_disable;
 uniform float half_n = 1024.0;
 uniform float n_px = 2048.0;
 uniform bool srgb_in = true;            // 同 city_bldg：手写颜色是 sRGB，Forward+ 转线性
+// 12-09 晚循环世界：世界按 period 米首尾相接（0 = 不循环）。邻格的复制体（city_world._build_mirrors）节点在 ±period 外，
+// 按节点位置（每块地面一个常数）折回那一格再查地面图 / 算花纹，接缝两边对得上；离镜头多远还是按真实位置 v_wp 算
+uniform float period = 0.0;
 
 varying vec3 v_wp;
+varying vec2 v_off;
 
 void vertex() {
 	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_off = vec2(0.0);
+	if (period > 0.0) {
+		vec2 np = MODEL_MATRIX[3].xz;
+		v_off = (mod(np + period * 0.5, period) - period * 0.5) - np;
+	}
 }
 
 float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -40,10 +49,10 @@ float bricks(vec2 p, vec2 sz, float w) {
 }
 
 void fragment() {
-	vec2 uv = (v_wp.xz + half_n) / n_px;
+	vec2 uv = (v_wp.xz + v_off + half_n) / n_px;
 	vec4 g = texture(gmap, uv);
 	int cls = int(texture(gcls, uv).r * 255.0 + 0.5);
-	vec2 p = v_wp.xz;
+	vec2 p = v_wp.xz + v_off;
 	float cov = g.g;
 	float aa = fwidth(cov) * 1.2 + 0.002;
 	float road = smoothstep(0.5 - aa, 0.5 + aa, cov);

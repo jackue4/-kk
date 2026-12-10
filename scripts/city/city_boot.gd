@@ -6,6 +6,9 @@ extends Node
 ##   `-- --city-perf`  原地站 4 秒量帧时间，再连着打 20 下、塌两栋，量最慢的一帧，打印后退出
 ##   `-- --city-look [--tag=名]`  只拍画面对照用的四个机位（_shots/preview/look_<名>_*.jpg），调光照用
 ##   `-- --city-stats` 一直显示统计（J 键开关）
+##   `-- --city-loop`  循环世界（12-09 晚）：查接缝两边的地形 / 楼 / 路对得上，地上走、空中飞、斜穿角各过一次接缝，
+##       数折回次数 / 撞墙 / 位置跳变 / 高度跳变，拍几张接缝的画面（_shots/preview/loop_*.jpg），打印 [city-loop] 后退出
+##   `-- --city-perf --perf-at=x,y,z,yaw,pitch`  在指定机位量（y > 0 = 悬空）
 ##   `-- --city-entry [--max-lv] [--touch]`（正常主场景启动，main.gd 自检表接到这里；网页探针页同样参数）  走正式入口（2026-12-09 接进游戏：主城头顶第 5 颗星球、元婴进）：不带 --max-lv 查境界锁（应进不去），
 ##       带 --max-lv 把人放到涩谷星球边上等空间跳跃进图，拍到达画面，再飞到 EXIT_Y 以上看回没回主城；打印 [city-entry] 各项后退出
 
@@ -71,6 +74,108 @@ func _run() -> void:
 	elif args.has("--city-debris"):
 		await _debris_test(lv)
 		get_tree().quit()
+	elif args.has("--city-loop"):
+		await _loop_test(lv)
+		get_tree().quit()
+
+
+## `-- --city-loop`：见文件头
+func _loop_test(lv: Node) -> void:
+	var d: Object = lv.get("data")
+	var cam: Node = m.get("cam")
+	cam.set("capture_mouse", false)
+	var hud: Node = m.get("hud")
+	var P := float(lv.call("period"))
+	var H := P * 0.5
+	print("[city-loop] 周期 %.0f 米" % P)
+	if P <= 0.0:
+		print("[city-loop] FAIL 数据没有 period")
+		return
+	# 1) 接缝两边：地形高差、楼（接缝两边 12 米内不该有楼）、路面覆盖
+	var dh_max := 0.0
+	var bld := 0
+	var road_x := 0
+	var n_s := 0
+	var z := -H
+	while z < H:
+		# 东西接缝（x = ±H）
+		dh_max = maxf(dh_max, absf(float(d.call("height", H - 0.5, z)) - float(d.call("height", -H + 0.5, z))))
+		# 南北接缝（z = ±H）
+		dh_max = maxf(dh_max, absf(float(d.call("height", z, H - 0.5)) - float(d.call("height", z, -H + 0.5))))
+		for off: float in [-11.0, -5.0, 5.0, 11.0]:
+			if int(d.call("bid_at", H + off, z)) != 0:
+				bld += 1
+			if int(d.call("bid_at", z, H + off)) != 0:
+				bld += 1
+		if float(d.call("road_cov", H - 2.0, z)) > 0.5 and float(d.call("road_cov", -H + 2.0, z)) > 0.5:
+			road_x += 1
+		n_s += 1
+		z += 4.0
+	print("[city-loop] 接缝两边：地形最大高差 %.3f 米、接缝 ±11 米内楼像素 %d、两边都是路面 %d/%d 处" % [dh_max, bld, road_x, n_s])
+	var hits := [0]
+	lv.connect("wrapped", func(_o: Vector3) -> void: hits[0] += 1)
+	# 2) 三趟：地上往东走过 x 接缝、空中往北飞过 z 接缝、空中斜穿角
+	var runs := [
+		["walk_e", Vector3(H - 40.0, 0.0, 0.0), -PI * 0.5, false, 9.0],
+		["fly_n", Vector3(480.0, 60.0, -H + 60.0), 0.0, true, 6.0],
+		["fly_corner", Vector3(H - 50.0, 90.0, H - 50.0), -PI * 0.75, true, 7.0],
+		["walk_w", Vector3(-H + 40.0, 0.0, 120.0), PI * 0.5, false, 9.0],
+	]
+	var player: Node3D = m.get("player")
+	for r: Array in runs:
+		var tag: String = r[0]
+		_place(lv, r[1], float(r[2]), -0.12 if not bool(r[3]) else -0.2, 8.0, bool(r[3]))
+		await _secs(0.4)
+		var w0 := int(lv.get("wraps"))
+		var b0 := int(lv.get("wall_bumps"))
+		var h0 := int(hits[0])
+		var prev := player.global_position
+		var jumps := 0
+		var dy_max := 0.0
+		var travel := 0.0
+		var shot := false
+		var a := 0.0
+		Input.action_press("move_forward")
+		while a < float(r[4]):
+			await get_tree().process_frame
+			var dt := get_process_delta_time()
+			a += dt
+			var q := player.global_position
+			var mv := q - prev
+			# 折回的那一帧：去掉 ±P 再比
+			mv.x = wrapf(mv.x, -H, H)
+			mv.z = wrapf(mv.z, -H, H)
+			var hv := Vector2(mv.x, mv.z).length()
+			var vel: Vector3 = player.get("velocity")
+			if hv > Vector2(vel.x, vel.z).length() * dt * 1.8 + 3.0:
+				jumps += 1
+			if not bool(r[3]):
+				dy_max = maxf(dy_max, absf(mv.y))
+			travel += hv
+			prev = q
+			if not shot and int(lv.get("wraps")) > w0 and a > 0.0:
+				shot = true
+				await _secs(0.25)
+				await _snap("loop_%s_after" % tag)
+				prev = player.global_position
+		Input.action_release("move_forward")
+		print("[city-loop] %s：走了 %.0f 米、折回 %d 次（信号 %d）、撞墙 %d、位置跳变 %d、地上单帧高差最大 %.2f 米、终点 %s" % [
+			tag, travel, int(lv.get("wraps")) - w0, int(hits[0]) - h0, int(lv.get("wall_bumps")) - b0, jumps, dy_max, str(player.global_position.snapped(Vector3.ONE))])
+	# 3) 接缝的画面：站在接缝上顺着路看过去、高空看接缝的角
+	if hud != null and hud is CanvasItem:
+		(hud as CanvasItem).visible = false
+	var views := [
+		["seam_road", Vector3(H - 6.0, 0.0, 0.0), -PI * 0.5, 0.02, 8.0, false],
+		["seam_back", Vector3(-H + 6.0, 0.0, 0.0), PI * 0.5, 0.02, 8.0, false],
+		["seam_ave", Vector3(H - 3.0, 0.0, 300.0), PI, 0.04, 8.0, false],
+		["corner_high", Vector3(H - 160.0, 220.0, H - 160.0), -PI * 0.75, -0.55, 14.0, true],
+		["edge_far", Vector3(H - 80.0, 300.0, 0.0), -PI * 0.5, -0.32, 14.0, true],
+	]
+	for v: Array in views:
+		_place(lv, v[1], v[2], v[3], v[4], v[5])
+		await _secs(1.2)
+		await _snap("loop_%s" % v[0])
+	print("[city-loop] 总计：折回 %d 次、撞墙 %d、顶头 %d" % [int(lv.get("wraps")), int(lv.get("wall_bumps")), int(lv.get("ceil_bumps"))])
 
 
 ## `-- --city-debris`（12-09 晚：碎块 1 秒后消失、瓦砾堆不留、断口封顶）：
@@ -155,7 +260,31 @@ func _debris_test(lv: Node) -> void:
 	await _secs(1.6)
 	var h_end := _count_named(w, "Rubble")
 	var caps := _count_named(w, "Cap")
-	var ok2: bool = h_end == 0 and caps >= 1 and int(deb.get("live")) == 0
+	# 截断以上这栋楼的体素真的清掉了（12-09 晚起坍塌时排队分帧清，city_world._clear_q）
+	var cut_b := float((w.get("cut") as PackedFloat32Array)[b])
+	var VoxS: GDScript = load("res://scripts/city/city_voxel.gd")
+	var half_n := int(d.get("half"))
+	var left := 0
+	var vd: Dictionary = w.get("vox")
+	for k: int in vd:
+		var cc: Vector3i = VoxS.call("unkey", k)
+		if float(cc.y + 1) * 8.0 <= cut_b:
+			continue
+		var arr: PackedByteArray = vd[k]
+		for i in arr.size():
+			var v := arr[i]
+			if v < 1 or v > 3:
+				continue
+			var vx := i % 16
+			var vz := (i / 16) % 16
+			var vy := i / 256
+			if float(cc.y) * 8.0 + float(vy) * 0.5 < cut_b:
+				continue
+			if int(d.call("bid_px", cc.x * 8 + (vx >> 1) + half_n, cc.z * 8 + (vz >> 1) + half_n)) == b:
+				left += 1
+	var q_left := (w.get("_clear_q") as Array).size()
+	print("[city-debris] %s 截断以上这栋楼的体素：还剩 %d 个、清体素队列还剩 %d 块" % ["OK " if left == 0 and q_left == 0 else "BAD", left, q_left])
+	var ok2: bool = h_end == 0 and caps >= 1 and int(deb.get("live")) == 0 and left == 0 and q_left == 0
 	ok = ok and ok2
 	print("[city-debris] %s 地标塔 %d 拦腰打断：塌了 %.1f 秒 · 塌完 0.5 秒瓦砾堆 %d · 2.1 秒 %d · 封顶 %d · 碎块 %d · 断口 %.1f 米" % [
 		"OK " if ok2 else "BAD", b, fin_s, h_mid, h_end, caps, int(deb.get("live")), float((w.get("cut") as PackedFloat32Array)[b])])
@@ -466,7 +595,15 @@ func _tri_report(lv: Node) -> void:
 func _perf(lv: Node) -> void:
 	var cam: Node = m.get("cam")
 	cam.set("capture_mouse", false)
-	if OS.get_cmdline_user_args().has("--perf-high"):
+	var at := ""
+	for a0: String in OS.get_cmdline_user_args():
+		if a0.begins_with("--perf-at="):
+			at = a0.get_slice("=", 1)
+	if at != "":
+		var f := at.split_floats(",")
+		_place(lv, Vector3(f[0], f[1], f[2]), f[3], f[4], 10.0, f[1] > 0.0)
+		print("[city-perf] 机位 ", at)
+	elif OS.get_cmdline_user_args().has("--perf-high"):
 		_place(lv, Vector3(-160, 200, 260), 2.6, -0.42, 12.0, true)     # 高空俯瞰（外圈全进画面）
 	else:
 		_place(lv, Vector3(22, 0, 26), 0.85, -0.02, 9.0)
@@ -505,9 +642,16 @@ func _perf(lv: Node) -> void:
 	worst = 0.0
 	a = 0.0
 	var hits := 0
-	while a < 8.0:
-		if hits < 30 and n % 6 == 0:
-			var p := Vector3(rng.randf_range(-90, 90), rng.randf_range(2, 20), rng.randf_range(-90, 90))
+	var max_hits := 30
+	var spread := 90.0
+	for a1: String in OS.get_cmdline_user_args():
+		if a1.begins_with("--perf-hits="):           # 打多少下（默认 30）；打得多就铺开一点、多打几秒（Boss 战那种整片街区打烂）
+			max_hits = int(a1.get_slice("=", 1))
+			spread = clampf(90.0 + float(max_hits - 30) * 0.8, 90.0, 200.0)
+	var t_end := 8.0 + float(maxi(max_hits - 30, 0)) / 10.0
+	while a < t_end or hits < max_hits:          # 打满 max_hits 下（以前按时间截，帧率低就少打，前后对照的破坏量对不上）
+		if hits < max_hits and n % 6 == 0:
+			var p := Vector3(rng.randf_range(-spread, spread), rng.randf_range(2, 20), rng.randf_range(-spread, spread))
 			Destruct.call("blast", p, 8.0, 1.5, Vector3.ZERO)
 			hits += 1
 		await get_tree().process_frame
@@ -516,7 +660,51 @@ func _perf(lv: Node) -> void:
 		n += 1
 		acc += dt
 		worst = maxf(worst, dt)
-	print("[city-perf] 连打 30 下（带坍塌）：平均 %.2f ms、最慢 %.1f ms | %s" % [acc / n * 1000.0, worst * 1000.0, str(lv.call("stats_text")).replace("\n", " | ")])
+	print("[city-perf] 连打 %d 下（带坍塌）：平均 %.2f ms、最慢 %.1f ms | %s" % [hits, acc / n * 1000.0, worst * 1000.0, str(lv.call("stats_text")).replace("\n", " | ")])
+	# 打完以后：等塌完、重排完，再静止量一次（打烂的楼变成几百个体素网格以后的帧）
+	await _secs(7.0)
+	# 重排队列 / 清体素队列 / 待拼的区域都空了再量（排着上千块时 7 秒不一定排得完，量到的是半成品）
+	var wq: Node = lv.get("world")
+	var tq := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - tq < 40000:
+		var rd: Variant = wq.get("_rg_dirty")
+		if (wq.get("_remesh") as Dictionary).is_empty() and (wq.get("_clear_q") as Array).is_empty() and (rd == null or (rd as Dictionary).is_empty()):
+			break
+		await get_tree().process_frame
+	print("[city-perf] 打完等重排排空：%.1f 秒" % ((Time.get_ticks_msec() - tq) / 1000.0))
+	await _secs(0.5)
+	n = 0
+	acc = 0.0
+	worst = 0.0
+	a = 0.0
+	var gpu2 := 0.0
+	var cpu2 := 0.0
+	while a < 4.0:
+		await get_tree().process_frame
+		var dt2 := get_process_delta_time()
+		a += dt2
+		n += 1
+		acc += dt2
+		worst = maxf(worst, dt2)
+		gpu2 += RenderingServer.viewport_get_measured_render_time_gpu(vp_rid)
+		cpu2 += RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu()
+	print("[city-perf] 打完静止：平均 %.2f ms（%.0f fps）、最慢 %.1f ms、GPU %.2f ms、渲染 CPU %.2f ms、绘制调用 %d、图元 %d | %s" % [acc / n * 1000.0, n / acc, worst * 1000.0, gpu2 / n, cpu2 / n,
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), str(lv.call("stats_text")).replace("\n", " | ")])
+	# `--perf-shot=名`：打完拍两张（原机位 + 高空俯瞰打烂的那片），改体素网格前后对照用（_shots/preview/perf_<名>_*.jpg）
+	for a2: String in OS.get_cmdline_user_args():
+		if a2.begins_with("--perf-shot="):
+			var tag := a2.get_slice("=", 1)
+			await m.call("_shot", "perf_%s_eye" % tag)
+			_place(lv, Vector3(-40, 150, 120), 0.0, -0.75, 14.0, true)
+			await _secs(1.0)
+			await m.call("_shot", "perf_%s_top" % tag)
+			_place(lv, Vector3(60, 40, -60), 2.4, -0.3, 10.0, true)
+			await _secs(1.0)
+			await m.call("_shot", "perf_%s_mid" % tag)
+			_place(lv, Vector3(0, 25, 70), 0.0, -0.3, 10.0, true)
+			await _secs(1.0)
+			await m.call("_shot", "perf_%s_near" % tag)
 
 
 # ---------- 正式入口自检（--city-entry） ----------
@@ -568,6 +756,9 @@ func _entry_test() -> void:
 	print("[city-entry] 落地：主角 %s · 关卡 %s" % [player.global_position, str((lv as Node).call("stats_text")).replace("
 ", " | ")])
 	await _snap("city_entry_ground")
+	# 网页版没法单独起 city_test.tscn：探针参数加 --city-loop 就在正式入口进来以后顺便跑循环世界那套
+	if OS.get_cmdline_user_args().has("--city-loop"):
+		await _loop_test(lv as Node)
 	# 回主城：飞到 EXIT_Y 以上
 	var ey := float((lv as Node).get("EXIT_Y")) if (lv as Node).get("EXIT_Y") != null else 360.0
 	player.global_position = Vector3(player.global_position.x, ey - 40.0, player.global_position.z)

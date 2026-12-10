@@ -1,0 +1,21 @@
+2026-12-09 19:3x gh-pages 80caa4f -> fb63b67（叠包：底 = 线上 80caa4f（涩谷循环世界）；源码在 raid-block-world 工作区，8f6e2ee 之后的改动未提交）
+起因：Boss 会话（超大Boss战设计）反馈 Boss 战里打烂一片街区后有 110~150 ms 的长帧（体素块 950 / 网格 721）。
+
+内容（只动 scripts/city/city_world.gd、city_boot.gd；详见 docs/02 §14「循环世界」「坍塌清体素分帧」）：
+- 打坏的体素块不再往 8 个邻格复制：邻格的楼改用不看块状态图的 mat_vox（打坏的块在邻格照完整的画，塌掉的那段照样按截断高藏）
+- 修：80caa4f 里邻格的楼是空的（合批时 `(acc[0] as PackedVector3Array).append_array()` 拼到的是拷贝 → 四周邻格只有地面没有楼）；现在打出「合成 8 块、197247 个顶点」
+- 坍塌清体素分帧（_clear_q，每帧 3 ms 预算），并修了 _clear_now 里 `a as PackedByteArray` 拿到拷贝、实际没清掉
+- 修：_request_collapse 的 `for bd: Node in bodies` 遇到刚 free 的坍塌体报错（打得多时冒出来）
+- 自检：--city-perf --perf-hits=N（打 N 下、打完静止量）；--city-debris 加一项「截断以上这栋楼的体素还剩 0 个」
+
+叠包规则：assets/city/shibuya/ + scripts/city/ + shaders/city/；pck_diff 线上 → 新包只变 2 项（city_world.gdc、city_boot.gdc），
+别的代理的 main.gd / audio_director / city_boss 不在里面。pck 85,813,588 -> 85,816,692；index.html 只改 fileSizes 的 index.pck。
+
+性能（GTX 1050 Ti 1280×720，--city-perf --perf-hits=200，打 120 下铺开 200 米 × 200 米，打完静止）：
+绘制调用 3392 → 1891（不建邻格 1835），帧 31.8 → 28.6 ms；Boss 会话复跑 --cb-test=all：最慢一帧 54.8 ms（原 110~150），没有超过 70 ms 的。
+验证：
+- 原生桌面 --city-loop 折回 4 次、位置跳变正常；接缝 / 角 / 高空截图看过（邻格的楼回来了）
+- 兼容渲染器 844×390 + --touch 同上（截图看过）
+- --city-debris 全部 OK
+- 网页（无界面 Edge，探针 -- --city-entry --max-lv --touch --city-loop）：进图 OK、循环四趟 OK、飞出回主城 OK、FPS 59、0 SCRIPT ERROR
+没做：体素块合批（打烂一片后主格里一千多个体素块各一个网格，约 1900 绘制调用、GPU 13 ms）；真手机没测。

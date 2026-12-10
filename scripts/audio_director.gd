@@ -187,6 +187,8 @@ func _want_track(level: Variant, rd: Variant, player: Variant, dt: float) -> Str
 		var b: Variant = rd.get("_boss_near")
 		if b != null and is_instance_valid(b) and bool(b.call("is_hostile")):
 			hot = true
+	if level is Node and (level as Node).get_meta("boss_hot", false):
+		hot = true      # 2026-12-09 关卡自己说在打 Boss（涩谷 Boss 战，scripts/city_boss/cb_director.gd）
 	if player != null and player.air != null and bool(player.air.in_clash()):
 		hot = true
 	if hot:

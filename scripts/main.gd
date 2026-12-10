@@ -646,6 +646,9 @@ func _on_player_dead() -> void:
 		return      # 2026-11-23 主城擂台对决里倒下：结算、复活、站位都归 arena_duel.gd
 	if level != null and level.raid != null and level.raid.running:
 		return
+	var cbd: Node = level.get_node_or_null("CityBoss") if level != null else null
+	if cbd != null and bool(cbd.call("player_died")):
+		return      # 2026-12-09 涩谷 Boss 战里倒下：导演自己管（路口边满状态再起、Boss 退回裂隙）
 	if level != null and level.has_method("player_died"):
 		level.call("player_died")      # 2026-12-03 万仙斗法场：倒下由关卡自己处理（原地再起，乱斗不停）
 		return
@@ -1085,6 +1088,12 @@ func _enter_level(_id: String) -> void:
 	level.set("net", net)
 	level.exit_requested.connect(_return_to_hall)
 	add_child(level)
+	if is_city:
+		# 2026-12-09 涩谷 Boss 战（scripts/city_boss/，设计 _tasks/city_boss/DESIGN.md）：导演挂在关卡下，跟关卡一起删
+		var cbd: Node = (load("res://scripts/city_boss/cb_director.gd") as GDScript).new()
+		cbd.name = "CityBoss"
+		cbd.set("main", self)
+		level.add_child(cbd)
 	player.global_position = level.spawn_point()
 	if _sky_entry:
 		# 载入期间就待在高空：身边没有地面 / 房子，满雾里只剩自己（到了以后雾散开，从高处看见地貌）

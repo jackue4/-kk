@@ -7,6 +7,9 @@ extends Node3D
 ## 故意不写 class_name：用 preload 引用。
 
 signal exit_requested
+## 12-09 晚循环世界：人飞过接缝被折回到另一头的那一帧发（offset = 这一下挪了多少，±period）。
+## 关卡里别的跟着人走的东西（怪、boss、它们的特效）接这个信号一起挪；固定的点比距离前先用 near(p, 人)
+signal wrapped(offset: Vector3)
 
 const CityData := preload("res://scripts/city/city_data.gd")
 const CityWorld := preload("res://scripts/city/city_world.gd")
@@ -28,7 +31,10 @@ const MANTLE_SPD := 12.0
 const RAMP_DIRS: Array[Vector2] = [Vector2(1.0, 0.0), Vector2(-1.0, 0.0), Vector2(0.0, 1.0), Vector2(0.0, -1.0),
 		Vector2(0.7071, 0.7071), Vector2(-0.7071, 0.7071), Vector2(0.7071, -0.7071), Vector2(-0.7071, -0.7071)]
 const WARP_MIN := 6.0
+## 老数据（meta 里没有 period）才用的边界；12-09 晚起循环世界、没有边界（用户：「从一头飞到另一头，不要空气墙阻挡的感觉」）
 const BOUND := 560.0
+## 折回时一起挪的特效：离人这么近的（Vfx.root 下的）
+const WRAP_FX_R := 400.0
 const FLY_CAP := 420.0
 ## 2026-12-09 用户：「将这个地图作为一个单独的关卡上传到游戏内，元婴可进」→ 主城头顶第 5 颗星球（hub_planets.gd），main._enter_level("city") 建。
 ## 没有搜打撤管理器（raid = null）：回主城 = 往高空飞（星球的口径：主城往上飞进星球，这里往上飞出去），飞过 EXIT_Y 发 exit_requested；死了 main 照常送回主城
@@ -64,6 +70,7 @@ var scene_far := 300.0
 var worst_frame_ms := 0.0
 var wall_bumps := 0
 var ceil_bumps := 0
+var wraps := 0                   # 自检：折回了几次
 
 var _floor: StaticBody3D
 var _last := Vector3(INF, 0, 0)
@@ -106,7 +113,7 @@ func _ready() -> void:
 	_build_ui()
 	if cam != null:
 		_old_far = cam.cam.far
-		cam.cam.far = 2600.0
+		cam.cam.far = 2600.0      # 循环世界：四周 8 个邻格的复制体至少还有一整格（1920 米）远，雾 + 远处小到看不清
 		cam.floor_fn = _cam_floor
 		cam.occl_fn = _cam_occl
 	if player != null:
@@ -436,9 +443,107 @@ func sky_arrive_h() -> float:
 	return 70.0
 
 
-## 背景虚化（back_blur.gd）的范围：能拆的核心区 ±512 米以内清楚，再往外慢慢虚
+## 背景虚化（back_blur.gd）的范围：人周围 640 米以内清楚，再往外慢慢虚（12-09 晚循环世界起跟着人走：在接缝那儿也一样）
 func scene_bounds() -> Array:
+	if data != null and data.period > 0.0 and player != null:
+		return [Vector3(player.global_position.x, 0.0, player.global_position.z), 640.0, 420.0]
 	return [Vector3.ZERO, 640.0, 420.0]
+
+
+# ---------- 循环世界 ----------
+
+## 世界周期（米），0 = 不循环
+func period() -> float:
+	return data.period if data != null else 0.0
+
+
+## 坐标折回循环的那一格 [-period/2, period/2)
+func wrap(p: Vector3) -> Vector3:
+	return data.wrap(p) if data != null else p
+
+
+## 固定点 p 离 ref 最近的那个「像」（比距离 / 算朝向前先用它）
+func near(p: Vector3, ref: Vector3) -> Vector3:
+	return data.near(p, ref) if data != null else p
+
+
+## 人出了那一格（|x| 或 |z| > period/2）：整个挪到另一头。地形 / 楼 / 街景两头一模一样（邻格复制体），
+## 镜头的平滑缓存、身上的拖尾 / 披风 / 悬浮的刀、身边的特效一起挪，看上去什么都没发生
+func _wrap_player() -> void:
+	var P := period()
+	if P <= 0.0:
+		return
+	var p := player.global_position
+	var h := P * 0.5
+	var off := Vector3.ZERO
+	if p.x >= h:
+		off.x = -P
+	elif p.x < -h:
+		off.x = P
+	if p.z >= h:
+		off.z = -P
+	elif p.z < -h:
+		off.z = P
+	if off == Vector3.ZERO:
+		return
+	wraps += 1
+	player.global_position = p + off
+	_last += off
+	if _last_phys.x != INF:
+		_last_phys += Vector2(off.x, off.z)
+	_floor.global_position += off
+	for k: String in ["_lsword_tail", "_dodge_from"]:
+		var v: Variant = player.get(k)
+		if v is Vector3:
+			player.set(k, (v as Vector3) + off)
+	_shift_tree(player, off)
+	if Vfx.root != null and is_instance_valid(Vfx.root):
+		for ch: Node in Vfx.root.get_children():
+			if ch is Node3D and (ch as Node3D).global_position.distance_to(p) < WRAP_FX_R:
+				_shift_node(ch as Node3D, off)
+			elif ch.get("_pts") is PackedVector3Array:
+				_shift_node(ch as Node3D, off)       # 世界坐标的拖尾（节点在原点、点是世界坐标）：看它的点离人近不近
+	if cam != null:
+		for k: String in ["_rq_piv", "_fly_piv", "_piv_prev", "_tp_prev", "_eye", "_rq_focus_p", "_rq_follow_p", "_req_piv"]:
+			var v: Variant = cam.get(k)
+			if v is Vector3 and (v as Vector3).is_finite():
+				cam.set(k, (v as Vector3) + off)
+		cam.global_position += off
+	wrapped.emit(off)
+
+
+## 一个节点挪 off：世界坐标的点列（拖尾 _pts、披风 _pos / _prev / _last）挪点；自己放在世界里的（top_level）挪位置
+func _shift_node(n: Node3D, off: Vector3) -> void:
+	var pts: Variant = n.get("_pts")
+	if pts is PackedVector3Array:
+		var a := pts as PackedVector3Array
+		if a.is_empty() or a[a.size() - 1].distance_to(player.global_position - off) > WRAP_FX_R:
+			return
+		for i in a.size():
+			a[i] += off
+		n.set("_pts", a)
+		return
+	if n.get("_prev") is PackedVector3Array and n.get("_pos") is PackedVector3Array:
+		for k: String in ["_pos", "_prev"]:
+			var b := n.get(k) as PackedVector3Array
+			for i in b.size():
+				b[i] += off
+			n.set(k, b)
+		if n.get("_last") is Vector3:
+			n.set("_last", (n.get("_last") as Vector3) + off)
+		return
+	n.global_position += off
+
+
+func _shift_tree(root: Node, off: Vector3) -> void:
+	for ch: Node in root.get_children():
+		if ch is Node3D:
+			var n := ch as Node3D
+			if n.get("_pts") is PackedVector3Array or (n.get("_prev") is PackedVector3Array and n.get("_pos") is PackedVector3Array):
+				_shift_node(n, off)
+			elif n.top_level:
+				n.global_position += off
+		_shift_tree(ch, off)
 
 
 ## 回主城：飞到 EXIT_Y 以上就走；快到了在顶上提示还差多少米。进图头几秒也提示一句怎么回去
@@ -631,6 +736,12 @@ func _constrain(dt: float) -> void:
 						or (rise < -0.02 and rise >= -STEP_UP and player.velocity.y <= 0.01 and (player.is_on_floor() or rise > -0.6)):
 					p.y = he
 					_floor.global_position = Vector3(p.x, he - 1.0, p.z)
+	if period() > 0.0:
+		# 循环世界：没有边界，出了这一格就折回另一头
+		player.global_position = p
+		_last = p
+		_wrap_player()
+		return
 	var q := Vector3(clampf(p.x, -BOUND, BOUND), p.y, clampf(p.z, -BOUND, BOUND))
 	if q.x != p.x:
 		player.velocity.x = 0.0

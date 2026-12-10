@@ -1,0 +1,966 @@
+extends Node3D
+## boss_kit：巨型 Boss 本体的基类（2026-12-09 从涩谷「晶渊巨像」cb_boss.gd 抽出来；怎么做新 Boss 见 _tasks/boss_kit/README.md）。
+## 子类 `extends "res://scripts/boss_kit/bk_boss.gd"`，在 _init() 里填配置（名字 / 模型 / 动画编号 / 血量 / 阶段 / 调色板），
+## 在 _build() 里挂骨骼点和可打部位，再写招式 `_a_<招名>()` 和出招权重 `_weights()`。基类管：
+## · 模型（生物资源库 Models.place）放大到 height 米、动画手动推进（Combat.cdt：顿帧时一起停）、受击闪光叠加层；
+## · 状态机 DORMANT → RISE → IDLE / MOVE ⇄ ATTACK → SHIFT（转阶段）/ DOWN（破绽）/ ULT（大招）→ DYING → DEAD；
+## · 出招时间线：_at(秒, 回调) / _begin(招名, 冷却) / _end_at(秒) / _cancel()（被打断：没放出去的全取消、预警收掉）/ _live(预警节点)；
+## · 想下一招：离远了走过去，喘口气（gap）后按 _weights() 的权重抽一招（不连放同一招、冷却中的不放）；
+## · 挨打：部位 → part_hit（无敌 / 部位自己的血 / 倍率 / 同一下打中几处只算最重 / 阶段血线锁血 → 转阶段 / 死）；
+## · 身体：转向、贴地（着地的脚按到地面）、拆场景（bk_wreck：身子撞楼 / 手扫进楼）、把主角推出身体、活动范围；
+## · 打主角统一走 director.hit_player(info, 来源点)：同一个 tag 只中一次（_hit）。
+## 所有特效挂在 BkFx.root 下（调色板 fx_palette），Boss 删掉，特效跟着一起没。
+## 故意不写 class_name：const BkBoss := preload("res://scripts/boss_kit/bk_boss.gd")。
+
+const BkFx := preload("res://scripts/boss_kit/bk_fx.gd")
+const BkPart := preload("res://scripts/boss_kit/bk_part.gd")
+const BkWreck := preload("res://scripts/boss_kit/bk_wreck.gd")
+const Models := preload("res://scripts/creature_model.gd")
+const Combat := preload("res://scripts/combat.gd")
+const Sfx := preload("res://scripts/sfx.gd")
+const ComicSfx := preload("res://scripts/comic_sfx.gd")
+const ComicHit := preload("res://scripts/comic_hit.gd")
+const CS := preload("res://scripts/combat_stats.gd")
+const OVERLAY := preload("res://shaders/creature_overlay.gdshader")
+
+enum S { DORMANT, RISE, IDLE, MOVE, ATTACK, SHIFT, DOWN, ULT, DYING, DEAD }
+
+signal phase_changed(p: int)
+signal died
+signal part_broken(part: String)
+signal ult_state(on: bool)
+signal downed(sec: float)        # sec < 0：只是砸完卡住的空门（不算破绽，核心不加倍）
+
+# ==================== 子类在 _init() 里填的配置 ====================
+var boss_name := "Boss"
+var boss_title := ""
+var eng_tag := "BOSS"                    # HUD 登场题名下面的英文小字
+var model_id := ""                       # 生物资源库的模型名（creature_model.gd 认的）
+var height := 30.0                       # 放大到多高（米）
+var hp_base := 30000.0                   # 元婴的血量（× CS.boss_k 换到各境界）
+var phase_at: Array[float] = [0.65, 0.30]            # 血线：到这里锁血 → 转下一阶段
+var phase_names: Array[String] = ["一阶", "二阶", "三阶"]
+var speed: Array[float] = [0.72, 0.8, 0.95]          # 各阶段动画速度（巨物要慢）
+var gap: Array[float] = [1.5, 1.15, 0.7]             # 各阶段两招之间喘口气的秒数
+var turn: Array[float] = [0.55, 0.7, 0.95]           # 各阶段转身速度（弧度 / 秒）
+var move_spd := 7.5                      # 走路速度（米 / 秒，× 动画速度）
+var roam := 150.0                        # 离 home 最多这么远
+var approach := 46.0                     # 主角比这远就走过去
+var push_r := 0.9                        # 把主角推出身体的半径（× s）
+var push_h := 2.55                       # 身体多高（× s）以内推
+var body_r := 0.95                       # 拆场景：身子外沿半径（× s）
+var anim := {"idle": "", "walk": "", "hurt": "", "down": "", "roar": ""}   # 动画编号（资源库动画名的最后一段）
+var walk_cycle := 1.67                   # 走路动画一个循环的秒数（每半个循环踩一步）
+var down_fall := 1.3                     # 倒地动画里身子砸到地上的时刻（秒）
+var down_len := 2.33                     # 倒地动画总长（倒放 = 爬起来）
+var feet: Array[String] = []             # 贴地 / 踩步用的脚骨（一般两只）
+var hand_keys: Array[String] = ["hand_l", "hand_r"]   # 出招时扫进楼里会拆的挂点（_build 里 _off 过的）
+var pip_parts: Array[String] = []        # HUD 上画成记号的弱点部位（碎了变空心）
+var col_main := Color(1.0, 0.22, 0.72)
+var col_alt := Color(0.58, 0.28, 1.0)
+var fx_palette := {}                     # BkFx 调色板（空 = 默认品红紫）
+var veins_shader: Shader = null          # 可选：身上的发光纹路叠加层（转阶段 / 濒死时亮起来）
+
+# ==================== 运行时 ====================
+var director: Node = null
+var player: Player = null
+var level: Node = null
+var mobile := false
+var home := Vector3.ZERO
+
+var hp := 1.0
+var max_hp := 1.0
+var phase := 0
+var state := S.DORMANT
+var atk := ""
+var s := 11.0                            # 模型放大倍数：模型自己的 1 米 = 世界 s 米
+var hover := 0.0
+var ult_left := -1.0
+var ult_done := false
+var down_left := 0.0
+var dmg_taken := 0.0
+var stat := {"hits": 0, "blocked": 0}    # 自检：每招放了几次、打中主角几次
+var parts := {}
+var wreck: Node = null
+
+var _m: Node3D
+var _anim: AnimationPlayer
+var _sk: Skeleton3D
+var _meshes: Array = []
+var _clips := {}
+var _offs := {}
+var _feet_i: Array[int] = []
+var _t := 0.0
+var _state_t := 0.0
+var _jobs: Array = []
+var _live_fx: Array = []
+var _cd := {}
+var _last_atk := ""
+var _gap := 2.5
+var _n := 0
+var _hit_tags := {}
+var _ov: ShaderMaterial
+var _veins: ShaderMaterial = null
+var _flash := 0.0
+var _veins_k := 0.0
+var _veins_goal := 0.0
+var _step_t := 0.0
+var _step_foot := 0
+var _trample_t := 0.0
+var _move_t := 0.0
+var _yaw := 0.0
+var _yaw_goal := 0.0
+var _turn := 0.5
+var _hover_goal := 0.0
+var _hover_rate := 10.0
+var _dd := {}
+var _dd_frame := -1
+var _wreck_t := 0.0
+var _sole_h := 0.0                       # 脚骨离脚底多高（模型单位，静止姿势量的）
+var _plant := 0.0                        # 贴地修正（米）
+var _loop := ""
+var _rise_k := 1.0
+var _cur_clip := ""
+
+
+# ====================================================================
+# 子类可以覆盖的钩子（默认实现能跑）
+# ====================================================================
+
+## 挂骨骼点（_off）和可打部位（add_part）。模型已经放好、s 已经算好
+func _build() -> void:
+	pass
+
+
+## 这一阶段、主角在 d 米外 / 比 Boss 脚底高 alt 米时，各招的权重 {招名: 权重}
+func _weights(_d: float, _alt: float) -> Dictionary:
+	return {}
+
+
+## 全部招式名（自检逐个放）
+func moves() -> Array[String]:
+	return []
+
+
+## 出招中每帧（比如一边放一边转向主角）
+func _tick_attack(_dt: float) -> void:
+	pass
+
+
+## 转到第 to 阶段之后：默认 2.8 秒后接着打
+func _on_shift(_to: int) -> void:
+	_at(2.8, func() -> void:
+		state = S.IDLE
+		_gap = 0.6)
+
+
+## 有自己血的部位被打碎了（弱点 → 破绽、召唤物 → 少一个……）
+func _on_part_broken(_p: BkPart) -> void:
+	pass
+
+
+## 大招：开始 / 每帧 / 收尾（state = ULT 时 _tick_ult 每帧调；ult_left 给 HUD 倒计时）
+func _ult_begin() -> void:
+	ult_done = true
+	state = S.IDLE
+
+
+func _tick_ult(dt: float) -> void:
+	ult_left -= dt
+	if ult_left <= 0.0:
+		_ult_end(false)
+
+
+func _ult_end(_cleared: bool) -> void:
+	ult_left = -1.0
+	ult_state.emit(false)
+	state = S.IDLE
+
+
+## 倒地时身子砸到地上那一下（back = 背着地的那一点，已贴地）
+func _on_fall(back: Vector3) -> void:
+	_impact_fx(back, 0.9 * s, 0.9, "")
+	_blast(back + Vector3.UP * 3.0, 12.0, 3.0, Vector3.DOWN, false)
+
+
+## 击败的最后一下（倒地 3.6 秒后）：默认身子消失 + 一大圈碎块
+func _on_shatter(c: Vector3) -> void:
+	_m.visible = false
+	BkFx.shards(c, 4.0, 16 if mobile else 36, 1.4)
+	BkFx.boom(c, 26.0)
+	ComicSfx.pop(c + Vector3.UP * 4.0, "DEFEAT!", {"size": 1.8, "tilt": -0.06})
+	Sfx.play("shatter", 6.0, 0.45)
+	_cam(c, 0.9)
+
+
+## 踩一步（fp = 落脚点，已贴地）：碎块 + 小波动 + 震 + 踩塌脚下的楼
+func _on_step(fp: Vector3) -> void:
+	BkFx.shards(fp, 1.0, 2 if mobile else 4, 0.6)
+	Vfx.space_ring(fp + Vector3.UP * 0.5, 0.35 * s, Color(0.9, 0.85, 1.0), 0.4, 0.03)
+	_cam(fp, 0.22)
+	Sfx.play("thud", -2.0, 0.55)
+	_blast(fp + Vector3.UP * 4.0, 0.5 * s, 1.4, _fwd(), true)
+
+
+## HUD 读的状态（bk_hud.gd）：阶段、弱点记号、倒计时、倒计时旁边的小签
+func hud_info() -> Dictionary:
+	return {"phase": phase, "phase_name": phase_names[mini(phase, phase_names.size() - 1)], "pips": pip_parts.size(), "pips_left": pips_left(),
+		"countdown": ult_left if state == S.ULT else -1.0, "counter": ""}
+
+
+## HUD 的大字播报：ev = intro / phase / part / ult / down / gap / won / lost / flee；返回 [大字, 颜色, 副字, 印章字]（空数组 = 不播）
+func hud_text(ev: String, arg: Variant = null) -> Array:
+	match ev:
+		"intro":
+			return [boss_name, col_main, boss_title, "王"]
+		"phase":
+			return [phase_names[clampi(int(arg), 0, phase_names.size() - 1)], col_main if int(arg) < 2 else Color(1.0, 0.86, 0.2), "", ""]
+		"down":
+			return ["破绽", Color(0.75, 1.0, 0.3), "核心伤害提升", "破"]
+		"gap":
+			return ["空门", Color(0.75, 1.0, 0.3), "", ""]
+		"won":
+			return ["%s　击破" % boss_name, Color(1.0, 0.86, 0.2), "", "胜"]
+		"lost":
+			return ["败退", col_main, "片刻后重整", ""]
+		"flee":
+			return ["脱离战斗", Color.WHITE, "", ""]
+	return []
+
+
+# ====================================================================
+# 搭建
+# ====================================================================
+
+func _ready() -> void:
+	BkFx.setup(self, fx_palette, mobile)
+	_m = Node3D.new()
+	_m.name = "Model"
+	add_child(_m)
+	var r := Models.place(model_id, _m, not mobile)
+	if r.is_empty():
+		push_error("bk_boss: 没有模型 " + model_id)
+		return
+	_anim = r["anim"]
+	var box: AABB = r["aabb"]
+	s = height / maxf(box.size.y, 0.5)
+	_m.scale = Vector3.ONE * s
+	_m.position.y = -box.position.y * s
+	_m.set_meta("base_y", _m.position.y)
+	_sk = ((r["root"] as Node).find_children("*", "Skeleton3D", true, false)[0]) as Skeleton3D
+	if _anim != null:
+		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		for n: String in _anim.get_animation_list():
+			_clips[n.get_slice("_", n.get_slice_count("_") - 1)] = n
+	_ov = ShaderMaterial.new()
+	_ov.shader = OVERLAY
+	_ov.set_shader_parameter("tint", col_main)
+	_ov.set_shader_parameter("rim", 0.55)
+	_ov.set_shader_parameter("hit_col", col_main.lightened(0.1))
+	if veins_shader != null:
+		_veins = ShaderMaterial.new()
+		_veins.shader = veins_shader
+		_ov.next_pass = _veins
+	_meshes = r["meshes"]
+	for mi: MeshInstance3D in _meshes:
+		mi.material_overlay = _ov
+		mi.extra_cull_margin = height * 1.2
+	wreck = BkWreck.new()
+	wreck.name = "Wreck"
+	wreck.set("level", level)
+	wreck.set("mobile", mobile)
+	add_child(wreck)
+	# 脚底高度：静止姿势里脚骨的高度 − 网格最低点，之后每帧按它把着地的脚按到地面
+	var inv := _m.global_transform.affine_inverse() * _sk.global_transform
+	var lo := INF
+	for bn: String in feet:
+		var bi := _sk.find_bone(bn)
+		if bi >= 0:
+			_feet_i.append(bi)
+			lo = minf(lo, (inv * _sk.get_bone_global_rest(bi).origin).y)
+	_sole_h = (lo - box.position.y) if lo < INF else 0.0
+	_build()
+	visible = false
+	set_physics_process(false)
+
+
+## 挂一个骨骼点：key 跟着 bone 走，skel_off = 待机姿势里相对骨骼的偏移（骨架空间，模型单位）
+func _off(key: String, bone: String, skel_off: Vector3) -> void:
+	var i := _sk.find_bone(bone)
+	if i < 0:
+		push_warning("bk_boss: 没有骨骼 " + bone)
+		i = 0
+	var rest := _sk.get_bone_global_rest(i)
+	_offs[key] = [i, rest.basis.inverse() * skel_off]
+
+
+## 骨骼挂点的世界坐标
+func pt(key: String) -> Vector3:
+	if not _offs.has(key):
+		return global_position
+	var o: Array = _offs[key]
+	var pose := _sk.get_bone_global_pose(int(o[0]))
+	return _sk.global_transform * (pose.origin + pose.basis * (o[1] as Vector3))
+
+
+## 挂一个可打部位（名字要先 _off 过）：r_k = 半径（× s）、mult = 伤害倍率、own_k > 0 = 有自己的血（Boss 总血 × own_k，打空了碎）
+func add_part(nm: String, r_k: float, mult: float, own_k := 0.0, shown := "") -> BkPart:
+	var p := BkPart.new()
+	p.host = self
+	p.part = nm
+	p.display_name = shown if shown != "" else boss_name
+	p.body_r = r_k * s
+	p.mult = mult
+	p.chips = [col_main.lightened(0.12), col_alt, Color(1.0, 0.92, 0.98), Color(0.16, 0.05, 0.24)]
+	p.name = "Part_" + nm
+	p.top_level = true
+	add_child(p)
+	parts[nm] = p
+	if own_k > 0.0:
+		p.set_meta("own_k", own_k)
+	return p
+
+
+## 开打前定血量（导演按主角境界给）
+func setup_hp(realm: int) -> void:
+	max_hp = hp_base * CS.boss_k(realm)
+	hp = max_hp
+	for p: BkPart in parts.values():
+		if p.has_meta("own_k"):
+			p.own_max = max_hp * float(p.get_meta("own_k"))
+			p.own_hp = p.own_max
+			p.broken = false
+
+
+# ====================================================================
+# 对外
+# ====================================================================
+
+func alive() -> bool:
+	return state != S.DORMANT and state != S.DYING and state != S.DEAD and visible
+
+
+func hp_ratio() -> float:
+	return clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+
+
+func invuln() -> bool:
+	return state == S.RISE or state == S.SHIFT
+
+
+func phase_title() -> String:
+	return phase_names[mini(phase, phase_names.size() - 1)]
+
+
+func pips_left() -> int:
+	var n := 0
+	for k: String in pip_parts:
+		if parts.has(k) and not (parts[k] as BkPart).broken:
+			n += 1
+	return n
+
+
+## 镜头 / 自动转向瞄的点：胸口和核心之间（倒地时是核心）；没挂这两个点就取身高六成
+func aim_point() -> Vector3:
+	if not _offs.has("body"):
+		return global_position + Vector3.UP * height * 0.6
+	if state == S.DOWN and _offs.has("core"):
+		return pt("core")
+	return pt("body").lerp(pt("core"), 0.35) if _offs.has("core") else pt("body")
+
+
+## 循环世界整体挪了 off：身子、活动范围中心、特效根、拆场景队列一起挪（子类有别的世界坐标的东西再补）
+func shift_world(off: Vector3) -> void:
+	global_position += off
+	home += off
+	if BkFx.root != null and is_instance_valid(BkFx.root):
+		BkFx.root.global_position += off
+	if wreck != null:
+		wreck.call("shift", off)
+
+
+## 从地底升起（导演的登场演出调）
+func rise(at: Vector3) -> void:
+	home = Vector3(at.x, 0.0, at.z)
+	global_position = Vector3(at.x, _gy(at.x, at.z), at.z)
+	visible = true
+	set_physics_process(true)
+	state = S.RISE
+	_state_t = 0.0
+	_rise_k = 0.0
+	phase = 0
+	hover = 0.0
+	_hover_goal = 0.0
+	_veins_k = 0.0
+	_veins_goal = 0.0
+	ult_done = false
+	_face_player(true)
+	_play(str(anim["roar"]), 0.7)
+	_loop = str(anim["roar"])
+	_plant = 0.0
+	_m.position.y = -height * 1.05 + _m_base()
+
+
+func _m_base() -> float:
+	return float(_m.get_meta("base_y", 0.0))
+
+
+## 出一招（自检也直接调）：招名 nm → 子类的 _a_<nm>()；"ult" → _ult_begin()
+func attack(nm: String) -> void:
+	if nm == "ult":
+		_cancel()
+		state = S.ULT
+		_ult_begin()
+		return
+	var fn := "_a_" + nm
+	if has_method(fn):
+		call(fn)
+	else:
+		push_warning("bk_boss: 没有招式 " + fn)
+
+
+# ====================================================================
+# 每帧
+# ====================================================================
+
+func _process(delta: float) -> void:
+	if state == S.DORMANT or state == S.DEAD:
+		return
+	var dt := Combat.cdt(delta)
+	_t += dt
+	_state_t += dt
+	_run_jobs()
+	_tick_anim(dt)
+	match state:
+		S.RISE:
+			_tick_rise(dt)
+		S.IDLE, S.MOVE:
+			_tick_brain(dt)
+		S.ATTACK:
+			_tick_attack(dt)
+		S.DOWN:
+			down_left -= dt
+		S.ULT:
+			_tick_ult(dt)
+	_tick_body(dt)
+	_place_parts()
+	_flash = maxf(_flash - dt * 4.0, 0.0)
+	_ov.set_shader_parameter("flash", _flash)
+	if _veins != null:
+		_veins_k = move_toward(_veins_k, _veins_goal, dt * 0.6)
+		_veins.set_shader_parameter("k", _veins_k)
+		_veins.set_shader_parameter("t", _t)
+	if _hit_tags.size() > 64:
+		for k: String in _hit_tags.keys():
+			if _t - float(_hit_tags[k]) > 12.0:
+				_hit_tags.erase(k)
+
+
+func _run_jobs() -> void:
+	var i := 0
+	while i < _jobs.size():
+		var j: Array = _jobs[i]
+		if _t >= float(j[0]):
+			_jobs.remove_at(i)
+			(j[1] as Callable).call()
+			continue
+		i += 1
+
+
+## delay 秒后（Boss 自己的战斗时钟）调 fn
+func _at(delay: float, fn: Callable) -> void:
+	_jobs.append([_t + delay, fn])
+
+
+func _tick_anim(dt: float) -> void:
+	if _anim == null:
+		return
+	_anim.advance(dt)
+	if _loop != "" and _cur_clip == _loop and not _anim.is_playing():
+		_anim.play(str(_clips.get(_loop, "")), 0.15, _anim.get_playing_speed() if _anim.get_playing_speed() != 0.0 else 1.0)
+
+
+func _play(id: String, spd := 1.0, blend := 0.22, from := 0.0) -> void:
+	if _anim == null or not _clips.has(id):
+		return
+	_loop = ""
+	_cur_clip = id
+	_anim.play(str(_clips[id]), blend, spd)
+	if from > 0.0:
+		_anim.seek(from, true)
+
+
+func _play_back(id: String, spd := 1.0) -> void:
+	if _anim == null or not _clips.has(id):
+		return
+	_loop = ""
+	_cur_clip = id
+	_anim.play(str(_clips[id]), 0.1, -spd, true)
+
+
+## 定格在某个动画的某一刻
+func _hold(id: String, at: float) -> void:
+	if _anim == null or not _clips.has(id):
+		return
+	_loop = ""
+	_cur_clip = id
+	_anim.play(str(_clips[id]), 0.0, 0.0)
+	_anim.seek(at, true)
+
+
+## 播一段并循环（待机 / 走 / 举手）
+func _loop_play(id: String, spd := 1.0, blend := 0.22) -> void:
+	_play(id, spd, blend)
+	_loop = id
+
+
+## 贴地：站着 / 走 / 出招时，着地的那只脚（几只里最低的）的脚底按到地面上；倒地 / 跳起来 / 升起时不管
+func _tick_plant(g: float, dt: float) -> void:
+	if _feet_i.is_empty() or state == S.RISE or state == S.DOWN or state == S.DYING or state == S.DEAD or hover > 0.5:
+		return
+	var lo := INF
+	for bi: int in _feet_i:
+		lo = minf(lo, (_sk.global_transform * _sk.get_bone_global_pose(bi).origin).y)
+	if lo == INF:
+		return
+	var sole := lo - _sole_h * s
+	var want := clampf(_plant + (g + hover - sole), -0.3 * s, 0.3 * s)
+	_plant = lerpf(_plant, want, 1.0 - exp(-10.0 * dt))
+	_m.position.y = _m_base() + _plant
+
+
+## 拆场景：身子外沿撞到的楼挖掉（走路 / 转身 / 跳落都算）；出招时两只手扫过 / 砸进楼里也挖
+func _tick_wreck(dt: float) -> void:
+	_wreck_t -= dt
+	if _wreck_t > 0.0 or wreck == null or state == S.RISE or state == S.DYING or state == S.DEAD:
+		return
+	_wreck_t = 0.12
+	wreck.call("body", global_position, body_r * s, height, _fwd())
+	if state == S.ATTACK or state == S.SHIFT or state == S.ULT or state == S.DOWN:
+		for k: String in hand_keys:
+			if not _offs.has(k):
+				continue
+			var hp_ := pt(k)
+			if bool(wreck.call("inside", hp_)):
+				wreck.call("hit", hp_, 6.5, 2.6, _flat(hp_ - global_position), false, false)
+
+
+func _tick_rise(dt: float) -> void:
+	_rise_k = minf(_rise_k + dt / 2.6, 1.0)
+	var e := 1.0 - pow(1.0 - _rise_k, 3.0)
+	_m.position.y = lerpf(-height * 1.05, 0.0, e) + _m_base()
+	_step_t -= dt
+	if _step_t <= 0.0 and _rise_k < 1.0:
+		_step_t = 0.18
+		var a := randf() * TAU
+		var p := global_position + Vector3(cos(a), 0.0, sin(a)) * s * randf_range(0.6, 1.2)
+		BkFx.shards(p, 1.4, 3 if mobile else 5)
+		_cam(p, 0.18)
+
+
+## 身体：转向、悬空高度、贴地、拆场景、活动范围（子类的追踪类招式在 _tick_attack 里挪身子）
+func _tick_body(dt: float) -> void:
+	_yaw = rotate_toward(_yaw, _yaw_goal, _turn * dt)
+	rotation.y = _yaw
+	hover = move_toward(hover, _hover_goal, _hover_rate * dt)
+	var g := _gy(global_position.x, global_position.z)
+	global_position.y = g + hover
+	_tick_plant(g, dt)
+	_tick_wreck(dt)
+	var off := Vector2(global_position.x - home.x, global_position.z - home.z)
+	if off.length() > roam:
+		off = off.normalized() * roam
+		global_position.x = home.x + off.x
+		global_position.z = home.z + off.y
+
+
+func _physics_process(_dt: float) -> void:
+	# 主角别钻进身体里（倒地时身子横在地上，不推）
+	if player == null or not alive() or state == S.DOWN or state == S.RISE:
+		return
+	var c := global_position
+	var p := player.global_position
+	if p.y > c.y + push_h * s or p.y < c.y - 2.0:
+		return
+	var r := push_r * s
+	var dv := Vector2(p.x - c.x, p.z - c.z)
+	var dl := dv.length()
+	if dl < r:
+		var n := dv / dl if dl > 0.01 else Vector2(sin(_yaw), cos(_yaw))
+		player.global_position.x = c.x + n.x * r
+		player.global_position.z = c.z + n.y * r
+		var vin := Vector2(player.velocity.x, player.velocity.z).dot(n)
+		if vin < 0.0:
+			player.velocity.x -= n.x * vin
+			player.velocity.z -= n.y * vin
+
+
+func _place_parts() -> void:
+	for k: String in parts:
+		var p: BkPart = parts[k]
+		p.global_position = pt(k)
+	if parts.has("core"):
+		(parts["core"] as BkPart).mult = 1.6 if state == S.DOWN else 1.0
+
+
+# ====================================================================
+# 想下一招
+# ====================================================================
+
+func _tick_brain(dt: float) -> void:
+	if player == null:
+		return
+	var pp := player.global_position
+	var d := _hd(pp, global_position)
+	_turn = turn[mini(phase, turn.size() - 1)]
+	_face_player(false)
+	var want_move := d > approach and _move_t < 4.0
+	if want_move:
+		if state != S.MOVE:
+			state = S.MOVE
+			_loop_play(str(anim["walk"]), _spd())
+		_move_t += dt
+		global_position += _fwd() * move_spd * _spd() * dt
+		_tick_steps(dt)
+	elif state == S.MOVE:
+		state = S.IDLE
+		_loop_play(str(anim["idle"]), 1.0)
+	_gap -= dt
+	if _gap <= 0.0 and (not want_move or _move_t > 2.5):
+		_move_t = 0.0
+		_choose()
+
+
+func _tick_steps(dt: float) -> void:
+	_step_t -= dt
+	if _step_t > 0.0 or _feet_i.is_empty():
+		return
+	_step_t = walk_cycle / _spd() * 0.5
+	_step_foot = (_step_foot + 1) % _feet_i.size()
+	var fp := _sk.global_transform * _sk.get_bone_global_pose(_feet_i[_step_foot]).origin
+	fp.y = _gy(fp.x, fp.z)
+	_on_step(fp)
+	_trample_t -= 1.0
+	if _trample_t <= 0.0:
+		_trample_t = 1.0
+		_blast(global_position + _fwd() * 0.85 * s + Vector3.UP * 0.9 * s, 0.55 * s, 1.8, _fwd(), true)
+
+
+func _choose() -> void:
+	var d := _hd(player.global_position, global_position)
+	var alt := player.center().y - global_position.y
+	var opts := _weights(d, alt)
+	var pool: Array = []
+	var tot := 0.0
+	for k: String in opts:
+		if k == _last_atk or float(_cd.get(k, -99.0)) > _t:
+			continue
+		pool.append([k, float(opts[k])])
+		tot += float(opts[k])
+	if tot <= 0.0:
+		# 全在冷却：退回权重最大的那招（不然站着发呆）
+		var best := ""
+		var bw := -1.0
+		for k: String in opts:
+			if float(opts[k]) > bw:
+				bw = float(opts[k])
+				best = k
+		if best == "":
+			_gap = 0.5
+			return
+		attack(best)
+		return
+	var x := randf() * tot
+	for e: Array in pool:
+		x -= float(e[1])
+		if x <= 0.0:
+			attack(str(e[0]))
+			return
+	attack(str((pool[pool.size() - 1] as Array)[0]))
+
+
+## 当前阶段的动画速度
+func _spd() -> float:
+	return speed[mini(phase, speed.size() - 1)]
+
+
+## 一招开始：进 ATTACK、记冷却 cd 秒、计数
+func _begin(nm: String, cd: float) -> void:
+	state = S.ATTACK
+	atk = nm
+	_n += 1
+	_cd[nm] = _t + cd
+	_last_atk = nm
+	stat[nm] = int(stat.get(nm, 0)) + 1
+
+
+## delay 秒后这招收尾（期间被打断 / 又出了别的招就不管）
+func _end_at(delay: float) -> void:
+	var n := _n
+	_at(delay, func() -> void:
+		if state == S.ATTACK and _n == n:
+			state = S.IDLE
+			atk = ""
+			_gap = gap[mini(phase, gap.size() - 1)] * randf_range(0.8, 1.25)
+			_loop_play(str(anim["idle"]), 1.0, 0.35))
+
+
+## 打断：没放出去的全取消、地上还没砸下来的预警收掉（已经放出去的冲击波 / 飞弹照样飞）
+func _cancel() -> void:
+	_jobs.clear()
+	for n in _live_fx:      # 不写类型：特效节点会自己到时释放（带类型的循环变量赋到已释放的节点会报错）
+		if is_instance_valid(n):
+			(n as Node).queue_free()
+	_live_fx.clear()
+	atk = ""
+
+
+## 记一个「招被打断就收掉」的预警节点
+func _live(n: Node3D) -> Node3D:
+	_live_fx.append(n)
+	return n
+
+
+# ====================================================================
+# 打主角 / 公共
+# ====================================================================
+
+## 打主角：同一个 tag 只中一次；被无敌躲掉（-1）不记，下一帧还在里面还会再判
+func _hit(tag: String, info: Dictionary, from: Vector3) -> bool:
+	if _hit_tags.has(tag) or director == null:
+		return false
+	var r := int(director.call("hit_player", info, from))
+	if r < 0:
+		return false
+	_hit_tags[tag] = _t
+	if r == 0:
+		stat["hits"] = int(stat["hits"]) + 1
+	else:
+		stat["blocked"] = int(stat["blocked"]) + 1
+	return true
+
+
+## 贴地的圆柱冲击波（预警 = 波自己；跳起来、飞高、闪避 / 瞬身的无敌都躲得开）：每帧判一圈、一路挖楼脚
+func _shock(c: Vector3, r0: float, v: float, tag: String, h := 3.6, dmg := 14.0, life := 1.15) -> void:
+	BkFx.wave(c, r0, v, h, life)
+	var st := {"next": 0.0}
+	BkFx.run(life, func(_nd: Node3D, t: float, _dt: float) -> void:
+		var r := r0 + v * t
+		var pp := player.global_position
+		if absf(_hd(pp, c) - r) < 1.7 and pp.y - c.y < h - 0.4 and pp.y > c.y - 2.0:
+			_hit(tag, {"dmg": dmg, "heavy": false, "kb": 14.0, "launch": "up", "jump": true}, Vector3(c.x, pp.y, c.z))
+		if r >= float(st["next"]):
+			st["next"] = r + 6.0
+			if wreck != null:
+				wreck.call("ring", c, r, c.y + 2.5, 8.0, 5.0, 2.4))
+
+
+## 砸地 / 落地的一整套：空间波动 + 碎块 + 火瓣 + 焦痕 + 镜头震 + 声音 + 拟声字
+func _impact_fx(p: Vector3, r: float, power: float, word: String) -> void:
+	BkFx.boom(p + Vector3.UP * 1.0, r)
+	BkFx.shards(p + Vector3.UP * 1.0, 1.6, 6 if mobile else 11)
+	BkFx.petals(p, r * 0.7, 6 if mobile else 8)
+	BkFx.scorch(p, r * 1.1)
+	_cam(p, 0.6 * power)
+	Sfx.play("slam", 3.0, 0.55)
+	Sfx.play("quake", 0.0, 0.75)
+	Sfx.play("rock_break", -2.0, 0.7)
+	if word != "":
+		ComicSfx.pop(p + Vector3.UP * r * 0.55, word, {"size": 1.5, "tilt": -0.1})
+
+
+## 镜头震：离得越近晃得越狠（140 米外只剩一点）
+func _cam(p: Vector3, k: float) -> void:
+	if player == null or player.cam == null:
+		return
+	var d := player.global_position.distance_to(p)
+	var f := clampf(1.0 - d / 140.0, 0.12, 1.0) * k
+	player.cam.add_trauma(f)
+	if f > 0.3:
+		player.cam.fov_punch(-3.0 * f)
+
+
+## 出招前的低沉预警声（远处也听得见）
+func _warn(_p: Vector3) -> void:
+	Sfx.play("fj_warn", -5.0, 0.55)
+
+
+## Boss 自己的重击点：不管有没有楼都炸，排进拆场景队列
+func _blast(p: Vector3, r: float, power: float, dir: Vector3, quiet: bool) -> void:
+	if wreck != null:
+		wreck.call("hit", p, r, power, dir, quiet, false, true)
+
+
+func _face_player(snap: bool) -> void:
+	if player == null:
+		return
+	var d := _flat(player.global_position - global_position)
+	if d.length_squared() < 1e-4:
+		return
+	_yaw_goal = atan2(-d.x, -d.z)
+	if snap:
+		_yaw = _yaw_goal
+		rotation.y = _yaw
+
+
+func _fwd() -> Vector3:
+	return Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+
+
+func _gy(x: float, z: float) -> float:
+	if level != null and level.has_method("ground"):
+		return float(level.call("ground", x, z))
+	return 0.0
+
+
+static func _flat(v: Vector3) -> Vector3:
+	var f := Vector3(v.x, 0.0, v.z)
+	return f.normalized() if f.length_squared() > 1e-6 else Vector3.FORWARD
+
+
+static func _hd(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+# ====================================================================
+# 挨打
+# ====================================================================
+
+## 部位挨了一下（bk_part._take 转来）。返回 0 打中（含无敌时的「当」一下）/ -1 无效
+func part_hit(p: BkPart, info: Dictionary, from: Node) -> int:
+	if not alive():
+		return -1
+	var dmg := float(info.get("dmg", 0.0))
+	if dmg <= 0.0:
+		return 0
+	var c := p.global_position
+	if invuln():
+		_flash = maxf(_flash, 0.2)
+		Vfx.glint(c, Color(1.0, 0.85, 1.0), 2.0)
+		return 0
+	# 有自己血的部位：先扣它自己的
+	if p.own_max > 0.0 and not p.broken:
+		p.own_hp = maxf(p.own_hp - dmg, 0.0)
+		if p.own_hp <= 0.0:
+			_break_part(p)
+	if p.has_meta("detached"):
+		_flash_part(c, dmg, p.mult)       # 召唤物 / 离体的部位：只扣它自己的血
+		return 0
+	var k := p.mult * _dmg_k()
+	var eff := dmg * k
+	# 一下打中好几个部位（范围招）：同一个出手方、同一帧只算最重的那一处
+	var f := Engine.get_process_frames()
+	if f != _dd_frame:
+		_dd.clear()
+		_dd_frame = f
+	var key := from.get_instance_id() if from != null else 0
+	var prev := float(_dd.get(key, 0.0))
+	if eff <= prev:
+		return 0
+	_dd[key] = eff
+	eff -= prev
+	var floor_hp := 0.0
+	if phase < phase_at.size():
+		floor_hp = phase_at[phase] * max_hp
+	var before := hp
+	hp = maxf(hp - eff, floor_hp)
+	dmg_taken += before - hp
+	_flash_part(c, eff, k)
+	if phase < phase_at.size() and hp <= floor_hp:
+		_shift(phase + 1)
+	elif hp <= 0.0:
+		_die()
+	return 0
+
+
+## 本体受伤倍率（大招时硬一点之类）：默认 1
+func _dmg_k() -> float:
+	return 1.0
+
+
+func _flash_part(c: Vector3, eff: float, k: float) -> void:
+	_flash = 1.0
+	var col := Color(1.0, 0.85, 0.5) if k >= 1.15 else Color(1.0, 0.95, 1.0)
+	Vfx.damage_number(c + Vector3(randf_range(-1.5, 1.5), randf_range(0.5, 2.5), 0.0), EnemyDummy.shown_dmg(self, eff), col, {"heavy": k >= 1.15})
+
+
+func _break_part(p: BkPart) -> void:
+	p.broken = true
+	p.set_foe(false)
+	var c := p.global_position
+	BkFx.shards(c, 2.2, 10 if mobile else 18)
+	BkFx.boom(c, 9.0)
+	Sfx.play("shatter", 3.0, 0.6)
+	_cam(c, 0.5)
+	Combat.hitstop(0.12, 0.0)
+	part_broken.emit(p.part)
+	_on_part_broken(p)
+
+
+## 破绽：踉跄 → 倒地（核心 ×1.6）→ 爬起来
+func _down(sec: float) -> void:
+	_cancel()
+	state = S.DOWN
+	down_left = sec
+	_hover_goal = 0.0
+	_hover_rate = 60.0
+	_play(str(anim["hurt"]), 1.0, 0.1)
+	downed.emit(sec)
+	_at(0.35, func() -> void: _play(str(anim["down"]), 0.85, 0.15))
+	_at(0.35 + down_fall / 0.85, func() -> void:
+		var back := global_position + Basis(Vector3.UP, _yaw) * Vector3(0.0, 0.0, 1.7 * s)
+		back.y = _gy(back.x, back.z)
+		_on_fall(back))
+	_at(sec, func() -> void:
+		_play_back(str(anim["down"]), 0.9))
+	_at(sec + down_len / 0.9, func() -> void:
+		state = S.IDLE
+		_gap = 0.8
+		_hover_goal = 0.0
+		_hover_rate = 9.0
+		_loop_play(str(anim["idle"]), 1.0, 0.3))
+
+
+func _shift(to: int) -> void:
+	_cancel()
+	state = S.SHIFT
+	phase = to
+	phase_changed.emit(to)
+	_loop_play(str(anim["roar"]), 0.9)
+	Sfx.play("boss_roar", 2.0, 0.75)
+	for i in 3:
+		_at(0.25 * float(i), func() -> void:
+			Vfx.space_ring(aim_point(), (1.2 + 0.6 * float(i)) * s, col_main, 0.6, 0.07)
+			_cam(global_position, 0.3))
+	_on_shift(to)
+
+
+# ====================================================================
+# 击败
+# ====================================================================
+
+func _die() -> void:
+	_cancel()
+	state = S.DYING
+	hp = 0.0
+	for p: BkPart in parts.values():
+		p.set_foe(false)
+	_hover_goal = 0.0
+	_hover_rate = 20.0
+	_veins_goal = 1.0
+	Combat.hitstop(0.25, 0.0)
+	Combat.slowmo(0.25, 0.5, 0.6)
+	Sfx.play("boss_roar", 3.0, 0.5)
+	_play(str(anim["hurt"]), 0.8, 0.1)
+	_at(0.4, func() -> void: _play(str(anim["down"]), 0.7, 0.15))
+	_at(0.4 + down_fall / 0.7, func() -> void:
+		var back := global_position + Basis(Vector3.UP, _yaw) * Vector3(0.0, 0.0, 1.7 * s)
+		back.y = _gy(back.x, back.z)
+		_impact_fx(back, s, 1.0, "")
+		_blast(back + Vector3.UP * 3.0, 14.0, 3.5, Vector3.DOWN, false))
+	_at(3.6, func() -> void:
+		_on_shatter(aim_point())
+		died.emit())
+	_at(4.2, func() -> void:
+		state = S.DEAD
+		set_physics_process(false))

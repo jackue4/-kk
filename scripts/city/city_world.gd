@@ -7,6 +7,7 @@ extends Node3D
 ## · 塌（结构）：按楼、按 8 米一层算剩下的承重（体素化过的块按剩下的实体素比例、没动过的算满）。某一层剩不到 TH_LAYER →
 ##   这层以上整体坍塌：做成一个运动体（city_collapse.gd）往下沉 + 朝弱的那边倒，沉到断口以下的部分不画，断口处喷碎块、扬尘，
 ##   最后在原地留一堆瓦砾（能踩）。一次最多 MAX_BODIES 个同时在塌，别的排队 —— 物理可控、开销可控。
+## · 体素网格按 32×32×16 米的区域合批画（一块一个网格打烂一片就是上千个绘制调用），见 vmesh / _build_region
 ## · 查询（关卡移动 / 镜头 / 碎块落地）：height / solid_h / solid_at / solid_ceil / solid_any，和 GridWorld 一个口径
 ## 故意不写 class_name：用 preload 引用。
 
@@ -24,7 +25,7 @@ const ST_LAYERS := 40          # 到 y = 304 米
 const TH_LAYER := 0.5          # 一层剩下的承重低于这个 → 以上坍塌
 const TH_PIECE := 0.12         # 一块剩下的低于这个 → 这块剩的全碎掉
 const MAX_BODIES := 3
-const MESH_BUDGET_US := 7000   # 每帧重排体素网格最多花这么久（新体素化的块不受限：它和完整网格要同一帧换）
+const MESH_BUDGET_US := 7000   # 每帧重排体素网格（拼区域 + 重排块）最多花这么久，各自至少做一个；新体素化的块在区域拼好那一帧才和完整网格换
 
 var d: CityData
 var mobile := false
@@ -35,7 +36,21 @@ var mat_ground: ShaderMaterial
 var cut := PackedFloat32Array()        # 每栋楼的截断高（塌了以后），初值很大
 var vox := {}                  # 块号 → PackedByteArray（体素化了的块）
 var vcnt := {}                 # 块号 → {楼号: [原有实体素, 现在]}
-var vmi := {}                  # 块号 → MeshInstance3D
+## 12-09 晚体素网格合批（Boss 战打烂一片街区有上千个体素块，一块一个 MeshInstance 就是上千个绘制调用）：
+## 每块的网格数组算好以后缓存在 vmesh，按「区域」（横 4 块 × 竖 2^RG_Y 块）拼成一个网格画；哪块变了只重拼它那个区域（拼数组，不重算体素）。
+## 新体素化的块：区域重拼、换上新网格的那一帧才在块状态图里标上（完整网格那一块才藏），两边同一帧换（_rg_show）
+## 拼区域的大头是 add_surface_from_arrays（约 80 ns / 顶点，GTX 1050 Ti 那台），所以区域别太大；每帧先拼区域、再用剩下的预算重排块
+const RG_XZ := 2               # 区域横向 = 2^RG_XZ 块（4 块 = 32 米）
+const RG_Y := 1                # 区域竖向 = 2^RG_Y 块（2 块 = 16 米；4 块的区域绘制调用少一成多，但最慢一次拼区域翻倍）
+const RG_WAIT := 3             # 区域里还有块没重排完也最多等这么多帧就先拼一次（连着打同一片不至于一直不出洞）
+var _rg_xz := RG_XZ            # 对照开关 `--city-rg=横,竖`（0,0 = 一块一个网格，和合批前一样）
+var _rg_y := RG_Y
+var vmesh := {}                # 块号 → [pos, nrm, uv2]（这块体素网格的数组；没有面的块不存）
+var rmi := {}                  # 区域号 → MeshInstance3D
+var _rg_keys := {}             # 区域号 → {块号: true}（区域里有面的块）
+var _rg_dirty := {}            # 区域号 → 变脏那一帧的帧号（要重拼）
+var _rg_show := {}             # 区域号 → [块号]（第一次出网格的块：等区域拼好那一帧标块状态图）
+var _vc_verts := 0             # 缓存的体素网格顶点总数（记账：内存）
 var mod_cols := {}             # 块列（cx, cz）→ 列里有体素化 / 截断的块
 var debris: Debris
 var props: Props
@@ -56,11 +71,27 @@ var _rb_n := 1152
 var _elev: Array = []          # 高架：[a(Vector2), b, 半宽, 顶, 底]
 var _elev_hash := {}           # 16 米格 → [下标]
 var _tiles_core: Array = []    # [{mi, data}]
+## 12-09 晚循环世界（d.period > 0）：上下左右 8 个邻格各一个根节点（偏 ±period），里面放静态东西的复制体
+## （楼 / 地面 / 高架 / 街景 / 断口盖子；共用网格和材质，不多占显存），人飞过接缝时 city_level 把人折回来，看着是一座城连下去。
+## 不复制：打坏的体素块（邻格的楼不挖洞，见 _build_mirrors）、碎块、尘、车、瓦砾堆、正在塌的楼
+## 12-09 晚（Boss 战大量拆楼）：大楼整段坍塌时，截断以上这栋楼的体素要清掉，一次清一百多块要 40~85 ms →
+## 排队分帧清（每帧 CLEAR_BUDGET_US）。着色器按截断高已经把截断以上藏起来了、查询（_vsolid 等）也认截断高，晚几帧清看不出来；
+## 要动某块数据之前（爆炸挖、碎掉、这栋楼再塌一次）先把那块清完（_clear_now）
+const CLEAR_BUDGET_US := 3000
+var _clear_q: Array = []        # 块号，按排队顺序（可能重复，清过的跳过）
+var _clear_keys := {}           # 块号 → [还没清的楼号]
+var _mirror_roots: Array[Node3D] = []
+var _mirrors := {}             # 原节点 → [8 个复制体]
 var _blast_seed := 0
 
 
 func setup(data: CityData) -> void:
 	d = data
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--city-rg="):          # 对照：体素网格区域大小（2 的几次方块），0,0 = 一块一个网格
+			var f := a.get_slice("=", 1).split_floats(",")
+			_rg_xz = clampi(int(f[0]), 0, 3)
+			_rg_y = clampi(int(f[f.size() - 1]), 0, 3)
 	cut.resize(d.count)
 	cut.fill(1.0e6)
 	_rubble.resize(_rb_n * _rb_n)
@@ -79,6 +110,136 @@ func setup(data: CityData) -> void:
 	props.world = self
 	add_child(props)
 	props.build()
+	_build_mirrors()
+
+
+# ---------- 循环世界的邻格复制体 ----------
+
+func _build_mirrors() -> void:
+	if d.period <= 0.0 or OS.get_cmdline_user_args().has("--city-nomirror"):      # 对照开关：不建邻格复制体
+		return
+	for dz in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			if dx == 0 and dz == 0:
+				continue
+			var r := Node3D.new()
+			r.name = "Mirror_%d_%d" % [dx, dz]
+			r.position = Vector3(float(dx) * d.period, 0.0, float(dz) * d.period)
+			add_child(r)
+			_mirror_roots.append(r)
+	# 楼 / 地面：邻格里不按格子一块块复制（那样多出好几百个绘制调用），合成四个象限的大网格挂上去（同样的顶点，只是合批）。
+	# 地面合的是 8 米那一档（邻格离人至少几百米，2 米那档本来就不显示）；顶点用世界坐标、节点放在邻格根的原点，
+	# 地面着色器按节点位置折回（见 city_ground.gdshader 的 period）
+	var t0 := Time.get_ticks_usec()
+	var bq: Array = []       # 楼：直接拼烘好的数组（d.tiles 本来就是世界坐标、不带索引），比 SurfaceTool 快得多
+	var gq: Array = []
+	var bn := PackedInt32Array([0, 0, 0, 0])
+	var gn := PackedInt32Array([0, 0, 0, 0])
+	for i in 4:
+		bq.append([])
+		gq.append(SurfaceTool.new())
+	for t: Dictionary in d.tiles:
+		var pos: PackedVector3Array = t["pos"]
+		if pos.is_empty():
+			continue
+		var q0 := _quad_of(pos[0].x, pos[0].z)
+		(bq[q0] as Array).append(t)
+		bn[q0] += 1
+	for ch: Node in get_children():
+		if not (ch is MeshInstance3D):
+			continue
+		var mi := ch as MeshInstance3D
+		var nm := String(mi.name)
+		if nm.begins_with("G") and nm.ends_with("_8") and mi.mesh != null:
+			var q2 := _quad_of(mi.position.x, mi.position.z)
+			(gq[q2] as SurfaceTool).append_from(mi.mesh, 0, Transform3D(Basis(), mi.position))
+			gn[q2] += 1
+		elif not nm.begins_with("T") and not nm.begins_with("G"):
+			_mirror(mi)          # 高架等
+	var parts: Array = []
+	for q in 4:
+		if bn[q] > 0:
+			# 拼数组要用局部变量（`(arr[i] as PackedVector3Array).append_array()` 拼到的是一份拷贝，拼完是空的）
+			var vp := PackedVector3Array()
+			var vn := PackedVector3Array()
+			var vu := PackedVector2Array()
+			for t2: Dictionary in bq[q]:
+				vp.append_array(t2["pos"])
+				vn.append_array(t2["nrm"])
+				vu.append_array(t2["uv2"])
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = vp
+			arr[Mesh.ARRAY_NORMAL] = vn
+			arr[Mesh.ARRAY_TEX_UV2] = vu
+			var am := ArrayMesh.new()
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			# 邻格的楼用不看块状态图的材质（mat_vox）：打坏了的块在邻格里照完整的画，不挖洞、也就不用复制体素块
+			# （打烂一片街区有上千个体素块，8 个邻格各复制一份要多 1500 个绘制调用；邻格离人最近也有七百多米，看不出细节）；
+			# 塌掉的那段照样按截断高藏起来
+			am.surface_set_material(0, mat_vox)
+			parts.append([am, "Bldg%d" % q, true])
+		if gn[q] > 0:
+			var am2: ArrayMesh = (gq[q] as SurfaceTool).commit()
+			am2.surface_set_material(0, mat_ground)
+			parts.append([am2, "Ground%d" % q, false])
+	for r: Node3D in _mirror_roots:
+		for pt: Array in parts:
+			var m := MeshInstance3D.new()
+			m.mesh = pt[0]
+			m.name = pt[1]
+			if not bool(pt[2]):
+				m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			r.add_child(m)
+	var nv := 0
+	for pt: Array in parts:
+		nv += (pt[0] as ArrayMesh).surface_get_array_len(0)
+	print("[city] 循环世界：邻格 8 个，楼 / 地面合成 %d 块、%d 个顶点（%.0f ms）" % [parts.size(), nv, float(Time.get_ticks_usec() - t0) / 1000.0])
+	for ch: Node in props.get_children():
+		if ch is GeometryInstance3D and String(ch.name) != "Cars":
+			_mirror(ch as GeometryInstance3D)
+
+
+static func _quad_of(x: float, z: float) -> int:
+	return (1 if x >= 0.0 else 0) + (2 if z >= 0.0 else 0)
+
+
+## 给 src 在 8 个邻格各做一个复制体（src 的父节点要在原点：世界 / 街景都是）
+func _mirror(src: GeometryInstance3D) -> void:
+	if _mirror_roots.is_empty() or _mirrors.has(src):
+		return
+	var arr: Array = []
+	for r: Node3D in _mirror_roots:
+		var c: GeometryInstance3D
+		if src is MultiMeshInstance3D:
+			var mm := MultiMeshInstance3D.new()
+			mm.multimesh = (src as MultiMeshInstance3D).multimesh
+			c = mm
+		else:
+			var m := MeshInstance3D.new()
+			m.mesh = (src as MeshInstance3D).mesh
+			c = m
+		c.material_override = src.material_override
+		c.cast_shadow = src.cast_shadow
+		c.visibility_range_begin = src.visibility_range_begin
+		c.visibility_range_end = src.visibility_range_end
+		c.custom_aabb = src.custom_aabb
+		c.transform = src.transform
+		c.name = src.name
+		r.add_child(c)
+		arr.append(c)
+	_mirrors[src] = arr
+	src.tree_exiting.connect(_mirror_drop.bind(src), CONNECT_ONE_SHOT)
+
+
+func _mirror_drop(src: Node) -> void:
+	var arr: Variant = _mirrors.get(src)
+	_mirrors.erase(src)
+	if arr == null:
+		return
+	for c: Node in arr:
+		if is_instance_valid(c):
+			c.queue_free()
 
 
 # ---------- 搭建 ----------
@@ -167,7 +328,9 @@ func _build_ground() -> void:
 	mat_ground.set_shader_parameter("half_n", float(d.half))
 	mat_ground.set_shader_parameter("n_px", float(d.n))
 	mat_ground.set_shader_parameter("srgb_in", not _compat())
-	var span := float(d.half)
+	mat_ground.set_shader_parameter("period", d.period)
+	# 循环世界：地面只铺一格（±period/2，128 米一块正好 15 块），邻格靠复制体
+	var span := d.period * 0.5 if d.period > 0.0 else float(d.half)
 	var tile := 128.0
 	var x := -span
 	while x < span - 0.1:
@@ -252,6 +415,7 @@ func _ground_tile(x0: float, z0: float, size: float, step: float, vis_begin: flo
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_begin = vis_begin
 	mi.visibility_range_end = vis_end
+	mi.name = "G%d_%d_%d" % [int(x0), int(z0), int(step)]      # 循环世界的邻格按名字认 8 米那档（_build_mirrors）
 	add_child(mi)
 
 
@@ -613,6 +777,8 @@ func blast(c: Vector3, r: float, power := 1.0, dir := Vector3.ZERO, opts := {}) 
 					_voxelize(cx, cy, cz)
 					tv += Time.get_ticks_usec() - tq
 					nv += 1
+				if _clear_keys.has(k):
+					_clear_now(k)
 				var tq2 := Time.get_ticks_usec()
 				var n := Vox.carve(self, cx, cy, cz, vox[k], vcnt[k], c, r, _blast_seed, removed)
 				tc += Time.get_ticks_usec() - tq2
@@ -698,36 +864,55 @@ func _queue_remesh_around(k: int) -> void:
 			_remesh[n] = 1
 
 
-## 重排体素网格。must_only：只排标了 3（坍塌那一下，不限时）的；平时 _process 按预算排：新体素化的（2）先、离镜头近的先
+## 重排体素网格。must_only：只排标了 3（坍塌那一下，不限时）的；平时 _process 按预算排：
+## 先拼上几帧排好了的区域（拼区域和重排块共用 MESH_BUDGET_US，至少拼一个），再用剩下的预算重排块：新体素化的（2）先、离镜头近的先
 func _flush_remesh(must_only: bool) -> void:
 	var t0 := Time.get_ticks_usec()
-	var keys := _remesh.keys()
-	if not must_only and keys.size() > 1:
+	var nb := int(stats.get("rg_builds", 0))
+	_flush_regions(must_only, t0)
+	var t_rg := Time.get_ticks_usec()
+	var order := PackedInt64Array(_remesh.keys())
+	if not must_only and order.size() > 1:
 		var cp := Vector3.ZERO
 		var c3 := get_viewport().get_camera_3d() if is_inside_tree() else null
 		if c3 != null:
 			cp = c3.global_position
-		var pri := {}
-		for k: int in keys:
-			var c := Vox.unkey(k)
-			var dd := (Vector3(c.x, c.y, c.z) * Vox.CS + Vector3.ONE * 4.0).distance_to(cp)
-			pri[k] = dd - (100000.0 if int(_remesh[k]) >= 2 else 0.0)
-		keys.sort_custom(func(a: int, b: int) -> bool: return float(pri[a]) < float(pri[b]))
-	for k: int in keys:
+		# 优先级编进一个整数用原生排序（Boss 战排着上千块时 sort_custom + lambda 要 5~10 ms，重排预算全花在排序上）：
+		# 高位 = 新体素化的（0）先于平常的（1），中间 = 离镜头的距离（0.25 米一档），低 24 位 = 块号（Vox.key 不超过 24 位）
+		for i in order.size():
+			var k := int(order[i])
+			var p := Vector3(float(((k >> 16) & 0xFF) - 128), float(((k >> 8) & 0xFF) - 64), float((k & 0xFF) - 128)) * Vox.CS + Vector3.ONE * 4.0
+			var tier := 0 if int(_remesh[k]) >= 2 else 1
+			order[i] = (((tier << 20) | mini(int(p.distance_to(cp) * 4.0), 0xFFFFF)) << 24) | k
+		order.sort()
+	var done := 0
+	for e: int in order:
+		var k := e & 0xFFFFFF
 		var lvl := int(_remesh.get(k, 0))
 		if must_only and lvl < 3:
 			continue
-		if not must_only and Time.get_ticks_usec() - t0 > MESH_BUDGET_US:
+		if not must_only and done > 0 and Time.get_ticks_usec() - t0 > MESH_BUDGET_US:
 			break
 		_remesh.erase(k)
 		_mesh_chunk(k)
+		done += 1
+	if must_only:
+		_flush_regions(true, t0)
 	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	if ms > 10.0 and OS.get_cmdline_user_args().has("--city-perf"):
+		print("[city-remesh] %.1f ms：拼区域 %d 个 %.1f ms / 重排块 %.1f ms（还排着 %d）" % [ms, int(stats.get("rg_builds", 0)) - nb, (t_rg - t0) / 1000.0, (Time.get_ticks_usec() - t_rg) / 1000.0, _remesh.size()])
 	stats["max_mesh_ms"] = maxf(float(stats["max_mesh_ms"]), ms)
 	if _state_dirty:
 		_state_tex.update(_state_img)
 		_state_dirty = false
 
 
+func _rg_of(k: int) -> int:
+	var c := Vox.unkey(k)
+	return Vox.key(c.x >> _rg_xz, c.y >> _rg_y, c.z >> _rg_xz)
+
+
+## 算一块的体素网格，存进缓存，标它的区域要重拼（区域在 _flush_regions 里拼）
 func _mesh_chunk(k: int) -> void:
 	if not vox.has(k):
 		return
@@ -735,30 +920,115 @@ func _mesh_chunk(k: int) -> void:
 	var t0 := Time.get_ticks_usec()
 	var m := Vox.mesh(self, c.x, c.y, c.z, vox[k])
 	stats["mesh_ms"] = float(Time.get_ticks_usec() - t0) / 1000.0
+	var rk := _rg_of(k)
 	if not _shown.has(k):
-		_shown[k] = true
-		_set_state(c.x, c.y, c.z, 255)
-	var mi: MeshInstance3D = vmi.get(k)
+		if not _rg_show.has(rk):
+			_rg_show[rk] = []
+		(_rg_show[rk] as Array).append(k)
+	var old: Variant = vmesh.get(k)
+	if old != null:
+		_vc_verts -= ((old as Array)[0] as PackedVector3Array).size()
 	var pos: PackedVector3Array = m["pos"]
 	if pos.is_empty():
+		vmesh.erase(k)
+		if _rg_keys.has(rk):
+			(_rg_keys[rk] as Dictionary).erase(k)
+	else:
+		vmesh[k] = [pos, m["nrm"], m["uv2"]]
+		_vc_verts += pos.size()
+		if not _rg_keys.has(rk):
+			_rg_keys[rk] = {}
+		(_rg_keys[rk] as Dictionary)[k] = true
+	if not _rg_dirty.has(rk):
+		_rg_dirty[rk] = Engine.get_process_frames()
+
+
+## 重拼变了的区域：区域里没有块还排着重排的（一次爆炸动到的块都排完了，只拼一次）、
+## 或者等了 RG_WAIT 帧（连着打同一片）、或者 must（全拼、不等）。t0 = 这一帧重排开始的时间（和重排块共用预算，至少拼一个）
+func _flush_regions(must: bool, t0: int) -> void:
+	if _rg_dirty.is_empty():
+		return
+	var n_rg := 1 << (_rg_xz * 2 + _rg_y)
+	# 哪些区域还有块排着：排队的少就扫一遍队列，多（Boss 战排着上千块）就只查脏区域里那几十个块号
+	var busy := {}
+	var scan := not must and _remesh.size() <= _rg_dirty.size() * n_rg
+	if scan:
+		for k: int in _remesh:
+			busy[_rg_of(k)] = true
+	var now := Engine.get_process_frames()
+	var built := 0
+	for rk: int in _rg_dirty.keys():          # 字典按变脏的先后排：等得久的先拼
+		if not must and built > 0 and Time.get_ticks_usec() - t0 > MESH_BUDGET_US / 2:     # 留一半预算给重排块
+			break
+		var ready := must or now - int(_rg_dirty[rk]) >= RG_WAIT
+		if not ready:
+			ready = not busy.has(rk) if scan else not _rg_busy(rk)
+		if ready:
+			_rg_dirty.erase(rk)
+			_build_region(rk)
+			built += 1
+
+
+## 区域 rk 里还有没有块排着重排
+func _rg_busy(rk: int) -> bool:
+	var r := Vox.unkey(rk)
+	var nx := 1 << _rg_xz
+	for y in 1 << _rg_y:
+		for z in nx:
+			for x in nx:
+				if _remesh.has(Vox.key((r.x << _rg_xz) + x, (r.y << _rg_y) + y, (r.z << _rg_xz) + z)):
+					return true
+	return false
+
+
+## 把区域里各块缓存的数组拼成一个网格（一个绘制调用），换上；第一次出网格的块这时才在块状态图里标上
+func _build_region(rk: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	var mi: MeshInstance3D = rmi.get(rk)
+	var ks: Dictionary = _rg_keys.get(rk, {})
+	if ks.is_empty():
+		_rg_keys.erase(rk)
 		if mi != null:
 			mi.queue_free()
-			vmi.erase(k)
-		return
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = pos
-	arr[Mesh.ARRAY_NORMAL] = m["nrm"]
-	arr[Mesh.ARRAY_TEX_UV2] = m["uv2"]
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	am.surface_set_material(0, mat_vox)
-	if mi == null:
-		mi = MeshInstance3D.new()
-		mi.name = "V%d" % k
-		add_child(mi)
-		vmi[k] = mi
-	mi.mesh = am
+			rmi.erase(rk)
+	else:
+		# 拼数组要用类型明确的局部变量（`(arr[i] as PackedVector3Array).append_array()` 拼到的是一份拷贝）
+		var vp := PackedVector3Array()
+		var vn := PackedVector3Array()
+		var vu := PackedVector2Array()
+		for k: int in ks:
+			var e: Array = vmesh[k]
+			vp.append_array(e[0])
+			vn.append_array(e[1])
+			vu.append_array(e[2])
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = vp
+		arr[Mesh.ARRAY_NORMAL] = vn
+		arr[Mesh.ARRAY_TEX_UV2] = vu
+		var am := ArrayMesh.new()
+		var t_cat := Time.get_ticks_usec()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.surface_set_material(0, mat_vox)
+		if Time.get_ticks_usec() - t0 > 5000 and OS.get_cmdline_user_args().has("--city-perf"):
+			print("[city-rg] %d 块 %d 顶点：拼 %.2f ms / 建网格 %.2f ms" % [ks.size(), vp.size(), (t_cat - t0) / 1000.0, (Time.get_ticks_usec() - t_cat) / 1000.0])
+		if mi == null:
+			mi = MeshInstance3D.new()
+			mi.name = "VR%d" % rk
+			add_child(mi)
+			rmi[rk] = mi
+		mi.mesh = am
+	var sh: Variant = _rg_show.get(rk)
+	if sh != null:
+		_rg_show.erase(rk)
+		for k: int in sh:
+			if not _shown.has(k):
+				_shown[k] = true
+				var c := Vox.unkey(k)
+				_set_state(c.x, c.y, c.z, 255)
+	var ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	stats["rg_builds"] = int(stats.get("rg_builds", 0)) + 1
+	stats["max_rg_ms"] = maxf(float(stats.get("max_rg_ms", 0.0)), ms)
 
 
 # ---------- 结构 / 坍塌 ----------
@@ -846,6 +1116,8 @@ func _px_in(b: int, cx: int, cz: int) -> int:
 
 ## 一块里这栋楼剩下的全碎成碎块
 func _crumble(k: int, b: int) -> void:
+	if _clear_keys.has(k):
+		_clear_now(k)
 	var a: PackedByteArray = vox[k]
 	var c := Vox.unkey(k)
 	var org := Vector3(c.x, c.y, c.z) * Vox.CS
@@ -871,8 +1143,8 @@ func _request_collapse(b: int, ly: int, weak: Vector2) -> void:
 	for e: Array in pending:
 		if int(e[0]) == b:
 			return
-	for bd: Node in bodies:
-		if is_instance_valid(bd) and int(bd.get("bid")) == b:
+	for bd: Variant in bodies:      # 不写 Node 类型：刚塌完 queue_free 的还在表里（_process 才清），赋给 Node 变量会报错
+		if is_instance_valid(bd) and int((bd as Node).get("bid")) == b:
 			return
 	pending.append([b, ly, weak])
 
@@ -881,6 +1153,10 @@ func _start_collapse(b: int, ly: int, weak: Vector2) -> void:
 	var cut_y := float(ly) * Vox.CS
 	if cut_y >= cut[b] - 0.01:
 		return
+	# 这栋楼上一次塌还没清完的块先清掉（坍塌体要借体素网格）
+	for k0: int in _clear_keys.keys():
+		if (_clear_keys[k0] as Array).has(b):
+			_clear_now(k0)
 	var old_cut := minf(cut[b], d.b_top[b])
 	var _t0 := Time.get_ticks_usec()
 	# 坍塌体的网格：完整网格里这栋楼那一段（着色器只留截断以上）+ 截断以上已体素化的块里这栋楼的体素
@@ -899,16 +1175,20 @@ func _start_collapse(b: int, ly: int, weak: Vector2) -> void:
 				uv2.append_array((t["uv2"] as PackedVector2Array).slice(s, s + n))
 			i += 4
 	var _t1 := Time.get_ticks_usec()
-	# 体素部分：直接借这几块现成的网格（坍塌体的着色器只留这栋楼的面），不重排
+	# 体素部分：直接借这几块所在区域现成的合批网格（世界里这一刻画的就是它，和块状态图快照对得上），不重排、不重拼。
+	# 区域里别的楼的面、断口以下的面由坍塌体的着色器丢掉（body_bid / body_cut 按网格原位置判）
 	var vmeshes: Array = []
 	var vox_keys: Array = []
+	var rks := {}
 	for k: int in vox:
 		var c := Vox.unkey(k)
 		if c.y < ly or not (vcnt[k] as Dictionary).has(b):
 			continue
 		vox_keys.append(k)
-		var mi0: MeshInstance3D = vmi.get(k)
-		if mi0 != null and mi0.mesh != null and _shown.has(k):
+		rks[_rg_of(k)] = true
+	for rk: int in rks:
+		var mi0: MeshInstance3D = rmi.get(rk)
+		if mi0 != null and mi0.mesh != null:
 			vmeshes.append(mi0.mesh)
 	var snap := ImageTexture.create_from_image(_state_img.duplicate() as Image) if not _shown.is_empty() else null
 	var _t2 := Time.get_ticks_usec()
@@ -917,25 +1197,8 @@ func _start_collapse(b: int, ly: int, weak: Vector2) -> void:
 	_bdata_row(b)
 	_bdata_dirty = true
 	for k: int in vox_keys:
-		var a: PackedByteArray = vox[k]
-		var c2 := Vox.unkey(k)
-		var org := Vector3(c2.x, c2.y, c2.z) * Vox.CS
-		# 先按 16×16 根柱子判一遍是不是这栋楼的，再只清这些柱子
-		var cols := PackedInt32Array()
-		for vz in 16:
-			for vx in 16:
-				if d.bid_at(org.x + float(vx) * 0.5 + 0.25, org.z + float(vz) * 0.5 + 0.25) == b:
-					cols.append(vx + vz * 16)
-		for ci in cols:
-			var i2 := ci
-			for vy in 16:
-				var v := a[i2]
-				if v >= 1 and v <= 3:
-					a[i2] = Vox.AIR
-				i2 += 256
 		(vcnt[k][b] as Array)[1] = 0
-		_queue_remesh_around(k)
-		_remesh[k] = 2
+		_clear_later(k, b)
 	# 截断面下面那层：体素化过的块要重排（顶上露出断面）；完整的块由坍塌体留下的「封口」盖住
 	var x0 := d.b_box[b * 4] - d.half
 	var z0 := d.b_box[b * 4 + 1] - d.half
@@ -962,7 +1225,56 @@ func _start_collapse(b: int, ly: int, weak: Vector2) -> void:
 	stats["collapses"] = int(stats["collapses"]) + 1
 	var _t5 := Time.get_ticks_usec()
 	stats["collapse_ms"] = maxf(float(stats.get("collapse_ms", 0.0)), (_t5 - _t0) / 1000.0)
-	print("[city] 坍塌开始耗时：完整片 %.1f / 借体素网格 %.1f（%d 块）/ 清体素 %.1f / 建坍塌体 %.1f ms" % [(_t1 - _t0) / 1000.0, (_t2 - _t1) / 1000.0, vox_keys.size(), (_t3 - _t2) / 1000.0, (_t5 - _t4) / 1000.0])
+	print("[city] 坍塌开始耗时：完整片 %.1f / 借体素网格 %.1f（%d 块）/ 清体素 %.1f（排队分帧清）/ 建坍塌体 %.1f ms" % [(_t1 - _t0) / 1000.0, (_t2 - _t1) / 1000.0, vox_keys.size(), (_t3 - _t2) / 1000.0, (_t5 - _t4) / 1000.0])
+
+
+func _clear_later(k: int, b: int) -> void:
+	if not _clear_keys.has(k):
+		_clear_keys[k] = []
+	(_clear_keys[k] as Array).append(b)
+	_clear_q.append(k)
+
+
+## 块 k 里排着的楼现在就清（截断以上这栋楼的实心体素 → 空），排重排
+func _clear_now(k: int) -> void:
+	var bs: Variant = _clear_keys.get(k)
+	if bs == null:
+		return
+	_clear_keys.erase(k)
+	var a: Variant = vox.get(k)
+	if a != null:
+		var arr: PackedByteArray = a      # 要类型赋值（共用同一份）；`a as PackedByteArray` 是拷贝，清了等于没清
+		var c2 := Vox.unkey(k)
+		var i0 := c2.x * 8 + d.half
+		var j0 := c2.z * 8 + d.half
+		for b: int in bs:
+			# 先按 8×8 个 1 米像素判哪些是这栋楼的（一个像素 = 2×2 根体素柱），只清这些柱子
+			for pz in 8:
+				for px in 8:
+					if d.bid_px(i0 + px, j0 + pz) != b:
+						continue
+					for sub in 4:
+						var i2 := (px * 2 + (sub & 1)) + (pz * 2 + (sub >> 1)) * 16
+						for vy in 16:
+							var v := arr[i2]
+							if v >= 1 and v <= 3:
+								arr[i2] = Vox.AIR
+							i2 += 256
+	_queue_remesh_around(k)
+	_remesh[k] = 2
+
+
+## 按预算清排队的块（budget_us ≤ 0 = 全清）
+func _flush_clear(budget_us: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	var i := 0
+	while i < _clear_q.size():
+		_clear_now(int(_clear_q[i]))
+		i += 1
+		if budget_us > 0 and Time.get_ticks_usec() - t0 > budget_us:
+			break
+	_clear_q = _clear_q.slice(i)
+	stats["max_clear_ms"] = maxf(float(stats.get("max_clear_ms", 0.0)), float(Time.get_ticks_usec() - t0) / 1000.0)
 
 
 ## 瓦砾堆：坍塌体每帧往这里堆（目标高度按体积算，cap 以内往上长）
@@ -1097,10 +1409,13 @@ func _cap_stump(b: int, y: float) -> void:
 	mi.mesh = am
 	mi.name = "Cap%d" % b
 	add_child(mi)
+	_mirror(mi)
 
 
 func _process(_dt: float) -> void:
-	if not _remesh.is_empty():
+	if not _clear_q.is_empty():
+		_flush_clear(CLEAR_BUDGET_US)
+	if not _remesh.is_empty() or not _rg_dirty.is_empty():
 		_flush_remesh(false)
 	if _bdata_dirty:
 		_bdata_tex.update(_bdata_img)
@@ -1114,6 +1429,8 @@ func _process(_dt: float) -> void:
 
 
 func stats_text() -> String:
-	return "体素块 %d（网格 %d）· 打 %d 次 / 打掉体素 %d · 塌 %d 栋（在塌 %d，排队 %d）· 碎块 %d · 最慢一炸 %.1f ms · 最慢重排 %.1f ms" % [
-		vox.size(), vmi.size(), int(stats["blasts"]), int(stats["carved"]), int(stats["collapses"]), bodies.size(), pending.size(),
-		debris.live, float(stats["max_blast_ms"]), float(stats["max_mesh_ms"])]
+	# 体素块 = 体素化了的块；有面 = 其中有网格的块（以前一块一个网格）；网格 = 合批后的区域网格数（= 绘制调用）
+	return "体素块 %d（有面 %d、合成网格 %d 个、%dk 顶点）· 打 %d 次 / 打掉体素 %d · 塌 %d 栋（在塌 %d，排队 %d）· 碎块 %d · 最慢一炸 %.1f ms · 最慢重排 %.1f ms（拼区域最慢 %.1f ms、拼了 %d 次）· 最慢清体素 %.1f ms" % [
+		vox.size(), vmesh.size(), rmi.size(), _vc_verts / 1000, int(stats["blasts"]), int(stats["carved"]), int(stats["collapses"]), bodies.size(), pending.size(),
+		debris.live, float(stats["max_blast_ms"]), float(stats["max_mesh_ms"]), float(stats.get("max_rg_ms", 0.0)), int(stats.get("rg_builds", 0)),
+		float(stats.get("max_clear_ms", 0.0))]

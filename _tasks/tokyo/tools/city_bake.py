@@ -526,7 +526,9 @@ def props(elements, roads, land, bid, terr, top_of, cov, syn_cross=()):
         i, j = min(max(int(x) + H, 0), N - 1), min(max(int(z) + H, 0), N - 1)
         return float(terr[j, i])
 
-    inside = lambda x, z, lim=CORE + 140: abs(x) < lim and abs(z) < lim
+    # 12-09 晚起循环世界、整格都能飞到：街景铺满一格（多出接缝 30 米，接缝那条大道两头各出一半，最后 in_box 再裁）
+    BOXL = LY.HP + 30
+    inside = lambda x, z, lim=BOXL: abs(x) < lim and abs(z) < lim
     lamps, trees, poles, hedges = [], [], [], []
     for pts, w, k, t in roads:
         wpts = [(x - H, z - H) for x, z in pts]
@@ -573,7 +575,7 @@ def props(elements, roads, land, bid, terr, top_of, cov, syn_cross=()):
     for (x, z), s in node_count.items():
         if len(s) >= 2:
             wx, wz = x - H, z - H
-            if not inside(wx, wz, CORE + 40):
+            if not inside(wx, wz, BOXL):
                 continue
             for a in range(4):
                 ang = a * math.pi / 2 + math.pi / 4
@@ -589,7 +591,7 @@ def props(elements, roads, land, bid, terr, top_of, cov, syn_cross=()):
         if el["type"] != "way" or not (t.get("footway") == "crossing" or t.get("highway") == "crossing" or t.get("crossing") in ("marked", "zebra", "traffic_signals") and t.get("highway") == "footway"):
             continue
         pts = [(x - H, z - H) for x, z in B.points(el.get("geometry", []))]
-        if not pts or not inside(*pts[0], CORE + 60) or math.hypot(*pts[0]) > LY.R_RING:
+        if not pts or not inside(*pts[0], BOXL) or math.hypot(*pts[0]) > LY.R_RING:
             continue
         width = 6.0
         # 涩谷全向十字路口那一圈加宽
@@ -609,7 +611,7 @@ def props(elements, roads, land, bid, terr, top_of, cov, syn_cross=()):
                 s += 0.9
     # 外圈合成路口的斑马线：四个口各一道，条纹顺着车道方向、沿过街方向 0.9 米一条
     for cx_, cz_, hx, hz in syn_cross:
-        if not inside(cx_, cz_, CORE + 60):
+        if not inside(cx_, cz_, BOXL):
             continue
         for sgn in (-1, 1):
             xa = cx_ + sgn * (hx + 4.0)       # 东西两个口：横穿横向的路（过街方向 = z）
@@ -630,12 +632,12 @@ def props(elements, roads, land, bid, terr, top_of, cov, syn_cross=()):
         wpts = [(x - H, z - H) for x, z in pts]
         if t.get("oneway") != "yes" or w >= 9:
             for x, z, a in seg_points(wpts, 8.0):
-                if inside(x, z, CORE + 60) and cov[int(z) + H, int(x) + H] > 0.9:
+                if inside(x, z, BOXL) and cov[int(z) + H, int(x) + H] > 0.9:
                     dashes.append([round(x, 2), round(gy(x, z) + 0.03, 3), round(z, 2), round(a, 4), 4.5, 0.15])
         if k in ("trunk", "primary", "secondary"):
             for side in (-1, 1):
                 for x, z, a in seg_points(wpts, 3.0, side * (w / 2 - 0.7)):
-                    if inside(x, z, CORE + 60) and cov[int(z) + H, int(x) + H] > 0.9:
+                    if inside(x, z, BOXL) and cov[int(z) + H, int(x) + H] > 0.9:
                         dashes.append([round(x, 2), round(gy(x, z) + 0.03, 3), round(z, 2), round(a, 4), 3.02, 0.15])
     # 广场 / 空地上的树：9 米一格，周围 3 米都空着（没楼、不是路）才种
     for gz in range(-CORE, CORE, 9):
@@ -952,6 +954,7 @@ def main():
     t = terrain()
     RR = LY.radius_map(N, H)
     t = LY.smooth_outer(t, RR)
+    t = LY.periodic_edge(t, N, H)
     y_ref = float(t[H, H])
     terr = (t - y_ref).astype(np.float32)
     print("路口海拔 %.2f 米, 相对高差 %.1f ~ %.1f" % (y_ref, terr.min(), terr.max()), flush=True)
@@ -1120,6 +1123,13 @@ def main():
             sum(1 for e in pr["boards"] if old_of[e[0]] > 0), nb0, sum(1 for e in pr["roof"] if old_of[e[0]] > 0),
             sum(1 for e in pr["trees"] if math.hypot(e[0], e[2]) < r_in), sum(1 for e in pr["hedges"] if math.hypot(e[0], e[2]) < r_in)), flush=True)
     pr["elevated"] = elevated(elements, terr, y_ref)
+    # 循环世界：道具只留 [-HP, HP) 这一格里的（接缝上的那条大道两头各出一半，折回后正好一套）
+    nb_all = sum(len(v) for k, v in pr.items() if k != "elevated")
+    for k in ("lamps", "trees", "poles", "signals", "stripes", "dashes", "hedges"):
+        pr[k] = [e for e in pr[k] if LY.in_box(float(e[0]), float(e[2]))]
+    for k in ("boards", "roof"):
+        pr[k] = [e for e in pr[k] if LY.in_box(float(e[1]), float(e[3]))]
+    print("循环世界：道具 %d → %d（接缝外的去掉）" % (nb_all, sum(len(v) for k, v in pr.items() if k != "elevated")), flush=True)
     named = []
     for el in elements:
         tg = el.get("tags", {})
@@ -1134,7 +1144,7 @@ def main():
                     named.append({"name": tg["name"], "x": round(x, 1), "z": round(z, 1), "bid": int(bid[j, i]),
                                   "top": round(float(tops[bid[j, i]]), 1) if bid[j, i] else None})
     meta = {
-        "area": "东京 涩谷全向十字路口", "N": N, "core": CORE, "chunk": CH, "voxel": VOX, "tile_core": TILE_CORE, "tile_ring": TILE_RING,
+        "area": "东京 涩谷全向十字路口", "N": N, "period": LY.PERIOD, "core": CORE, "chunk": CH, "voxel": VOX, "tile_core": TILE_CORE, "tile_ring": TILE_RING,
         "y_ref_m": round(y_ref, 2), "buildings": n_b - 1, "core_buildings": int(core_flag.sum()),
         "layout": {"r_keep": LY.R_KEEP, "r_ring": LY.R_RING, "ring_w": LY.RING_W, "r_belt": LY.R_BELT, "pitch": LY.PITCH,
                    "towers": [[round(float(cx[b]), 1), round(float(cz[b]), 1), round(float(tops[b]), 1)] for b in towers]},
