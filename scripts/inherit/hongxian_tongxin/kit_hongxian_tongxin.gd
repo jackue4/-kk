@@ -335,7 +335,7 @@ func _shoot(dir: Vector3, aw: bool, then: String) -> void:
 		th.call("set_b", from)
 	_shots.append({"p": from, "dir": f, "left": E_RANGE, "aw": aw, "gen": _gen, "bell": bell, "thread": th, "then": then, "hint": _cone_target(from, f, E_RANGE, 0.26)})
 	HeroFx.send(player, FX_SHOT, from, f * E_RANGE, E_RANGE / E_SPD + (1000.0 if aw else 0.0))
-	Sfx.play("whoosh_fist", -10.0, 1.7)
+	Sfx.play("inh_hongxian_tongxin_sig", -3.0)
 	_st("shot")
 
 
@@ -449,7 +449,7 @@ func _yank() -> void:
 		(th as Node3D).set("taut", 1.0)
 		var tw := (th as Node3D).create_tween()
 		tw.tween_property(th, "taut", 0.0, 0.4).set_delay(0.15)
-	Sfx.play("whoosh_fist", -6.0, 0.9)
+	Sfx.play("elem_thread_cast", -6.0, 0.97)
 	_st("yank")
 
 
@@ -671,7 +671,7 @@ func _tick_reel(dt: float) -> void:
 		var th: Variant = L.get("thread")
 		if th != null and is_instance_valid(th):
 			(th as Node3D).set("shake", 0.0)
-		Sfx.play("whoosh_fist", -5.0, 0.8)
+		Sfx.play("elem_thread_cast", -5.0, 0.94)
 		_st("reel_pull")
 	elif ph == 1 and t >= R_REEL + 0.12 and t < R_REEL + 0.5:
 		# 抡：绕我一圈

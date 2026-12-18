@@ -868,7 +868,15 @@ func go(n := -1, b := -1, fast := false) -> void:
 	b = clampi(b, 0, n)
 	for k: String in KEYS:
 		_snap[k] = Store.mat(k)
-	var res := Store.draw(n, b)
+	var res: Array
+	if Store.is_remote():
+		# 服务端确认扣料和逐抽保底前，不开演出、不产生本地随机结果。
+		var reply: Dictionary = await shell.request_inherit({"op": "draw", "n": n, "boost": b})
+		if not is_inside_tree() or not reply.get("ok", false):
+			return
+		res = reply.items
+	else:
+		res = Store.draw(n, b)
 	if res.is_empty():
 		_click()
 		shell.warn(Store.last_err if Store.last_err != "" else "启灵失败")

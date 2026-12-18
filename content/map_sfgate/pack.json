@@ -1,0 +1,29 @@
+{
+	"id": "map_sfgate",
+	"version": "dev",
+	"kind": "data",
+	"deps": [],
+	"required": [
+		"data/collision.bin.gz",
+		"data/core_cls.bin.gz",
+		"data/core_h.bin.gz",
+		"data/core_mesh.bin.gz",
+		"data/dk.bin.gz",
+		"data/far_cls.bin.gz",
+		"data/far_h.bin.gz",
+		"data/far_mesh.bin.gz",
+		"data/meta.json",
+		"data/mid_cls.bin.gz",
+		"data/mid_h.bin.gz",
+		"data/mid_mesh.bin.gz",
+		"data/points.json",
+		"data/props.json",
+		"data/props_atlas.bin",
+		"data/props_geo.bin.gz",
+		"data/trees.bin",
+		"data/water_dist.bin.gz"
+	],
+	"owner": "旧金山",
+	"note": "关卡同步读取地形、楼桥数据及战损道具，进场前需全部就绪。",
+	"map_version": "00dda324cd78529e"
+}

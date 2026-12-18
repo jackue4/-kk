@@ -195,6 +195,7 @@ var boost := 0.0                  # 古魂加持：光柱带紫
 var busy := false                 # 演出中（镜头不跟指针飘）
 var built := false                # 搭完了没有
 var build_step := 0               # 搭到第几步（一共 BUILD_STEPS 步）
+var hold_build := 0.0             # 分步搭之前先等几秒（2026-12-14，见 _build_rest）
 var drift := 0.5                  # 结果画面里镜头轻轻飘多少（单抽 = 0：底下的名字 / 印章是钉在页上的）
 
 var _T := 0.0
@@ -317,6 +318,12 @@ func _ready() -> void:
 ## 剩下的一步步搭（每步之间出一帧）：网页 / 手机上每个着色器第一次画到都要现编一秒上下，一口气搭完整页会卡死好几秒；
 ## 分开搭，页上能显示「引星入界」的进度（桌面上六帧就过去了）
 func _build_rest() -> void:
+	# 2026-12-14：页的载入页（load_veil.gd）改成斜条扫入，扫的那半秒别抢帧——先等 hold_build 秒（页在载入页盖严时清零、提前放行）
+	var hb0 := Time.get_ticks_msec()
+	while hold_build > 0.0 and float(Time.get_ticks_msec() - hb0) * 0.001 < hold_build:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 	var steps: Array = [_build_sky, _build_water, _build_fx, _build_parts, _build_hero, _prime]
 	for i in steps.size():
 		(steps[i] as Callable).call()

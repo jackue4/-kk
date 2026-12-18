@@ -14,6 +14,7 @@ extends CanvasLayer
 ## 一个 _process 推所有飘字和小粒子（一个 Node2D 统一画），不起 Tween；同时最多 MAX_LIVE 条，再多就让最老的提前吸入。
 ## 故意不写 class_name：用 preload 引用（insight_fx.gd）。
 
+const SfxLib := preload("res://scripts/sfx.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const Prog := preload("res://scripts/progression.gd")
 
@@ -241,6 +242,7 @@ func _finish(i: int) -> void:
 	_live.remove_at(i)
 	_credit(n)
 	absorbed += 1
+	SfxLib.play("xp_absorb", -17.0, randf_range(0.95, 1.15))
 	(n["holder"] as Node2D).visible = false
 	_pool.append(n)
 

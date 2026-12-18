@@ -129,7 +129,7 @@ static func item_col(it: Dictionary) -> Color:
 	return q_col(int(it.get("tier", 0)))
 
 
-## 物品图标：Items.icon_name（丹药 / 破境丹各有一张），没有图就退回种类的通用图，再没有用储物袋
+## 物品图标：Items.icon_name（异植 / 能晶各区一张），没有图就退回种类的通用图，再没有用储物袋
 static func icon(it: Dictionary) -> Texture2D:
 	var t := UiStyle.icon(Items.icon_name(it))
 	if t == null:
@@ -139,7 +139,7 @@ static func icon(it: Dictionary) -> Texture2D:
 	return t
 
 
-## 物品种类的名字（法宝 / 丹药 / 破境丹……）
+## 物品种类的名字（法宝 / 异植 / 能晶……）
 static func kind_name(it: Dictionary) -> String:
 	if str(it.get("kind", "")) == "herb" and bool(it.get("fruit", false)):
 		return "灵果"
@@ -152,7 +152,7 @@ static func kind_name(it: Dictionary) -> String:
 
 ## 2026-11-25 主干解耦：和左上玩家牌 / 一键服丹同一个口径 —— CS.power(境界, 修为等级, 佩戴法宝的被动合计)
 static func power(realm: int, lv: int, gear: Array) -> int:
-	return int(roundf(CS.power(realm, lv, Items.fx_total(gear))))
+	return int(roundf(CS.power(realm, lv, Items.fx_total(gear, lv))))      # 2026-12-10 装备：固定值词条按人物等级折
 
 
 ## 境界的颜色（Realm.LIST 的主色，压在深色底上提亮一点）

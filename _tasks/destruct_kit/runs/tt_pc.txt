@@ -1,0 +1,11 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+Vulkan 1.4.312 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[cel] 档位 3
+[dk] 接上：栅格 1024×1024、完整楼块 103、邻格 0、档 0、134 ms
+[tb-dk] 东京铁塔接上 DK：环形楼 22 栋 + 城里 360 栋、栅格 1024×1024（x -512 z -512）、完整楼网格 103 块、共 547 ms（其中 DK 世界 185 ms）
+[tokyo] 载入 1611 ms（读数据 40）：楼 404 栋、远城 4142 栋、树 0、路灯 768、碎片 260、三角形 909037
+[tokyo] 已进入 | 东京 · 东京铁塔：楼 404 栋 · 远城 4142 栋 · 三角形 909037 · 载入 1611 ms · 最长帧 137.7 ms · FPS 24 | 位置 (405, 7, 128) 核心区
+[dk-bench] {"backlog_at_stop":5469,"backlog_max":5502,"blasts_hit":1381,"blasts_per_s":46.0,"blasts_try":1381,"chip_cap":5000,"chips_spawned":26734,"collapse_anim":29,"collapse_frame_us_max":3587,"collapses":54,"cut_us_max":1390,"dk_ms":{"avg":1.89,"max":3.83,"p50":1.85,"p95":2.24,"p99":2.49},"drain_all_s":-1.0,"drain_near_s":0.0,"draw_calls_max":556,"dust_us_avg":41.0,"dust_us_max":258,"fall_us_max":2864,"falls_us_max":455,"flush_us_avg":157.0,"flush_us_max":1672,"fps_avg":45.0,"frame_ms":{"avg":22.2,"max":572.17,"p50":23.25,"p95":32.75,"p99":49.6},"frames":1353,"frames_over_16_7":68.07,"frames_over_20":64.75,"frames_over_33":2.88,"gpu_ms":{"avg":11.66,"max":16.04,"p50":11.68,"p95":13.28,"p99":13.83},"grid_us_avg":296.0,"grid_us_max":2509,"integ_us_max":71,"mem_static_mb":537.4,"meshed":16391,"near144_at_stop":0,"near144_backlog_avg":74.3,"near144_backlog_max":606,"paused_frames":0,"physics_ms":{"avg":0.36,"max":2.34,"p50":0.3,"p95":0.9,"p99":1.21},"players":100,"prep_us_max":913,"prims_max":1799181,"process_ms":{"avg":44.89,"max":571.62,"p50":26.24,"p95":59.37,"p99":571.62},"processed":20574,"quads":155035,"regions":164,"render_cpu_ms":{"avg":1.22,"max":5.0,"p50":1.12,"p95":1.8,"p99":2.08},"render_stats":{"cat_us":220650,"fall_intact_us":11935,"grow":270,"grow_max_us":1287,"grow_us":37458,"img_us":13445,"mirror_inst":0,"newreg_max_us":284,"newreg_us":21379,"pool_ms":61.437,"quads":155035,"regions":164,"snap_mm_us":314,"snap_tex_us":913,"snaps":84,"tex_max_us":236,"tex_us":45896,"upload_us":363983,"uploads":4526,"vis_us":21422},"renderer":"forward_plus","res":"1600x900","sched_us_avg":1435.0,"sched_us_max":3525,"secs":30.0,"shown":3235,"skipped":4183,"struct_us_max":79,"sync_us_avg":388.0,"sync_us_max":2902,"tag":"a","tex_us_avg":17.0,"tex_us_max":205,"tier":0}
+[shot] dk_bench_a
+[cel] 档位 0

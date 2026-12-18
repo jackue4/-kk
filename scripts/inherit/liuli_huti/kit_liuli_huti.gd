@@ -594,7 +594,7 @@ func _e_hit(aw: bool) -> void:
 		_st("e_hits", n)
 		LhFx.shatter(pc - Vector3.UP * PANE_H * 0.45, 1.2, aw, s2[0] as Vector3)
 	_cam(0.12, 3.0, 0.0)
-	Sfx.play("ice_form", -3.0, 0.9)
+	Sfx.play("inh_liuli_huti_sig", 0.0)
 	_st("e_cast", 1)
 
 
@@ -665,7 +665,7 @@ func _z(aw: bool) -> void:
 	LhFx.bolt_fx(from, dir, length, Z_SPEED, aw, 0.42)
 	HeroFx.send(player, FX_BOLT, from, dir, length + (1000.0 if aw else 0.0))
 	_bolts.append({"p": from, "dir": dir, "left": Z_RANGE, "gen": 0, "hit": [], "u": Z_U, "aw": aw, "from_pane": -1})
-	Sfx.play("ice_spike", -4.0, 1.4)
+	Sfx.play("elem_light_cast", -4.0, 1.12)
 	_cam(0.08, 2.0, 0.0)
 	_st("z_cast", 1)
 
@@ -938,7 +938,7 @@ func _fin_go() -> void:
 	_fin = {"c": c0 + Vector3.UP * 1.8, "g": c0, "t": 0.0, "seg": 0, "panes": panes, "u": 0.0, "last": 0}
 	QiFx.wave(c0 + Vector3.UP * 0.3, F_RING * 1.3, LhFx.main(true), 0.6, true, 0.06)
 	HeroFx.send(player, FX_FIN_DOME, c0, Vector3.UP, F_RING)
-	Sfx.play("ice_form", 0.0, 0.7)
+	Sfx.fin("liuli_huti", F_GAP * float(F_BEAMS) + 0.1)
 	_cam(0.15, 0.0, 0.0)
 	_st("fin_cast", 1)
 
@@ -1264,7 +1264,7 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, _col: 
 				LhFx.ripple(pos, -dir, false)
 		FX_BOLT:
 			LhFx.bolt_fx(pos, dir, v, Z_SPEED, aw, 0.42)
-			Sfx.play("ice_spike", -8.0, 1.4)
+			Sfx.play("elem_light_cast", -8.0, 1.12)
 		FX_SPLIT:
 			var iv := int(round(v))
 			var n := iv % 10

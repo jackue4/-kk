@@ -1,0 +1,44 @@
+extends RefCounted
+## VH-01 载具 · 车表和手感数（全部集中在这里，调手感只改这个文件）。长度米、时间秒、角度弧度；车头朝 +z，左边是 +x。
+## 车速按真实单位：仪表上的公里 / 时 = 米 / 秒 × 3.6。故意不写 class_name。
+
+const ORDER := ["super", "race", "gt", "tune"]
+## wb 前后轮心 z、tr 轮距一半、rad 前 / 后轮半径、box 半宽 / 半长 / 高；exh 排气口、tail 尾灯、lamp 大灯（左侧那个，右边镜像）；seat 主角坐哪（没有 = 车里看不见人）
+## top 极速、acc 起步加速度、grip 抓地侧向加速度、drift 漂移侧向加速度、ang 漂移最大角、kick 起漂有多猛
+const CARS := {
+	"super": {"name": "流星", "mesh": "r_super", "tex": "res://assets/vehicle/super_tex.webp", "skins": 4,
+		"wf": Vector3(1.385, 0.46, 0.985), "wr": Vector3(1.405, 0.53, -1.33), "rad": Vector2(0.44, 0.53), "box": Vector3(1.45, 2.35, 1.4),
+		"exh": Vector3(0.22, 0.38, -2.24), "exr": 0.17, "tail": Vector3(1.22, 0.92, -2.30), "lamp": Vector3(0.72, 0.62, 2.20), "seat": Vector3(0.0, 0.42, -0.55),
+		"top": 66.0, "acc": 15.0, "grip": 20.0, "drift": 31.0, "ang": 0.80, "kick": 1.0},
+	"race": {"name": "赤影", "mesh": "c_race", "skins": 6,
+		"wf": Vector3(0.98, 0.37, 1.46), "wr": Vector3(0.98, 0.37, -1.32), "rad": Vector2(0.37, 0.37), "box": Vector3(1.08, 2.35, 1.35),
+		"exh": Vector3(0.42, 0.29, -2.25), "tail": Vector3(0.78, 0.50, -2.20), "lamp": Vector3(0.67, 0.48, 2.26),
+		"top": 72.0, "acc": 16.0, "grip": 22.0, "drift": 29.0, "ang": 0.70, "kick": 0.85},
+	"gt": {"name": "长风", "mesh": "c_gt", "skins": 6,
+		"wf": Vector3(0.92, 0.36, 1.40), "wr": Vector3(0.92, 0.36, -1.36), "rad": Vector2(0.36, 0.36), "box": Vector3(1.0, 2.30, 1.25),
+		"exh": Vector3(0.42, 0.28, -2.29), "tail": Vector3(0.70, 0.62, -2.24), "lamp": Vector3(0.63, 0.60, 2.12),
+		"top": 64.0, "acc": 14.0, "grip": 21.0, "drift": 29.0, "ang": 0.74, "kick": 0.9},
+	"tune": {"name": "野犬", "mesh": "c_tune", "skins": 6,
+		"wf": Vector3(0.89, 0.34, 1.26), "wr": Vector3(0.89, 0.34, -1.24), "rad": Vector2(0.34, 0.34), "box": Vector3(0.97, 2.08, 1.4),
+		"exh": Vector3(0.42, 0.28, -2.11), "tail": Vector3(0.68, 0.70, -2.04), "lamp": Vector3(0.61, 0.67, 1.94),
+		"top": 60.0, "acc": 16.5, "grip": 19.0, "drift": 34.0, "ang": 0.92, "kick": 1.2},
+}
+## 车在游戏里画多大（负责人 2026-12-17：「汽车模型太大了，调小一点」）：原来的尺寸 × 这个数。整辆车的轮距、碰撞盒、坐位一起缩；镜头距离不跟着缩
+const SCALE := {"super": 0.76, "race": 0.84, "gt": 0.84, "tune": 0.86}
+const PAINTS: Array[Color] = [Color("f0324a"), Color("2f7bff"), Color("ffc21f"), Color("f4f6fb"), Color("17c9a6"), Color("8a4dff")]
+
+static var _of := {}
+
+
+## 这辆车的数（尺寸已经乘过 SCALE；"k" = 网格要缩多少）
+static func of(id: String) -> Dictionary:
+	if not _of.has(id):
+		var d: Dictionary = (CARS[id] as Dictionary).duplicate()
+		var k: float = SCALE.get(id, 1.0)
+		for nm: String in ["wf", "wr", "rad", "box", "exh", "tail", "lamp", "seat"]:
+			if d.has(nm):
+				d[nm] = d[nm] * k
+		d["exr"] = float(d.get("exr", 0.13)) * k
+		d["k"] = k
+		_of[id] = d
+	return _of[id]

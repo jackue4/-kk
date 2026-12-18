@@ -1,17 +1,17 @@
 extends Control
 ## 「坊市」页（商店，挂在 meta_ui.gd 的壳里）。2026-11-24 用户：「商店也独立成一个单独的入口，重构这块的交互布局，美术」。
-## 2026-11-25 主干解耦：改成修仙版坊市，数据全走 raid_profile.gd / raid_items.gd（老洞府 abode_ui.gd 的坊市 + 丹房 + 出售并在这一页），只用灵石。
+## 2026-11-25 主干解耦：改成修仙版坊市，数据全走 raid_profile.gd / raid_items.gd（老洞府 abode_ui.gd 的坊市 + 出售并在这一页；2026-12-10 破境丹 / 丹房删了），只用灵石。
 ## 2026-12-08 全游戏界面换「晴空漫画」风格（规范 _tasks/vivid/STYLE.md，参考图是 CITY SIGNAL 的「背包」页），亮底白卡、重新排版：
 ##   左：竖排分类页签（vk_icons 图标 + 中文 + 英文小字；选中 = 墨底白字 + 黄绿角 + 蓝色硬影、往右挪）——
-##       符箓 / 法宝 / 破境丹（货来自 Items.shop()）｜丹房（Items.recipes()，残片合破境丹）/ 储物戒（扩格）/ 出售；最底下一张仓库牌（格数 + 细条，买的东西进仓库）
+##       符箓 / 法宝（货来自 Items.shop()）｜储物戒（扩格）/ 出售；最底下一张仓库牌（格数 + 细条，买的东西进仓库）
 ##   中：黑底斜角题签「符箓 //」+ 英文小字 + 件数；下面淡彩品阶卡网格（vk_meta Tile，底下一行价钱，买不起是红的）；「出售」那一栏底下一颗粉色一键出售
 ##   右：白卡详情栏 —— 蓝色斜块托着大图标（斜纹 / 网点 / 水印英文 / 身后慢转的环）、黑底斜角题签写名字、品阶 / 种类实心斜签、属性行（虚点引线）、
-##       说明、得意黑大号斜体价钱（买不起变红 + 「灵石不足」），最底下粉色主按钮（「买 1 →」「炼制 →」「扩到 N 格 →」「全部卖出 →」，右下黄绿三角、隔一会儿扫光）；
-##       大图的高度按剩下的地方定（内容少大图就大，地方还宽裕就加一枚「属性 // 说明 // 炼制材料」小标题 —— _fit_detail）
+##       说明、得意黑大号斜体价钱（买不起变红 + 「灵石不足」），最底下粉色主按钮（「买 1 →」「扩到 N 格 →」「全部卖出 →」，右下黄绿三角、隔一会儿扫光）；
+##       大图的高度按剩下的地方定（内容少大图就大，地方还宽裕就加一枚「属性 // 说明」小标题 —— _fit_detail）
 ## 动效：进场页签错开滑入、题签黄绿色块擦入、格子一格格弹出来、详情栏从右滑进来；换一件 = 大图标弹出来 + 一圈环、名字题签擦入；
 ##   买到手图标飞进仓库牌（到了冒漫画放射线 + 两圈环、格数滚动），卖掉时灵石图标飞向右上灵石牌（壳的灵石数字自己滚）。
-## 古宝以上 / 破境丹卖之前问一句；一键出售先问一句（件数、总价）。
-## 自检用的接口：goto / select / press_action / action_texts / press_bulk / cat_key / find_id（按名字找）。按钮字的开头（买 1 / 买 10 / 炼制 / 扩到 / 卖 1 个 / 全部卖出 / 卖出）别改。
+## 古宝以上卖之前问一句；一键出售先问一句（件数、总价）。
+## 自检用的接口：goto / select / press_action / action_texts / press_bulk / cat_key / find_id（按名字找）。按钮字的开头（买 1 / 买 10 / 扩到 / 卖 1 个 / 全部卖出 / 卖出）别改。
 ## 故意不写 class_name。
 
 const MetaKit := preload("res://scripts/vivid/vk_meta.gd")
@@ -21,6 +21,7 @@ const VKButton := preload("res://scripts/vivid/vk_button.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
 const PK := preload("res://scripts/vivid/meta_pages_kit.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
+const GearUI := preload("res://scripts/net_v2/gear_ui.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Abode := preload("res://scripts/abode_ui.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
@@ -35,8 +36,8 @@ const TILE_TARGET := 140.0       # 格子大约多宽（按中间多宽排几列
 const HDR_H := 50.0
 ## 分类：[键, 名字, 图标（vk_icons）, 英文小字]。前三栏是 Items.shop() 按物品种类分的；"|" = 一道分隔
 ## 第三列 = 图标名：cat_* 是美术的彩色分类图（vk_icons.ART，没图退回程序画的 fajue / sword / pill / flame / wave / lingshi）
-const CATS := [["tool", "符箓", "cat_tool", "TALISMAN"], ["gear", "法宝", "cat_gear", "ARTIFACT"], ["key", "破境丹", "cat_key", "ELIXIR"], ["|", "", "", ""],
-		["alchemy", "丹房", "cat_alchemy", "ALCHEMY"], ["ring", "储物戒", "cat_ring", "RING"], ["sell", "出售", "cat_sell", "SELL"]]
+const CATS := [["tool", "符箓", "cat_tool", "TALISMAN"], ["gear", "装备", "cat_gear", "GEAR"], ["|", "", "", ""],
+		["ring", "储物戒", "cat_ring", "RING"], ["sell", "出售", "cat_sell", "SELL"]]
 const FX_ICON := {"atk": "sword", "guard": "shield", "seek": "eye", "vital": "heart"}
 
 var shell: Control
@@ -45,7 +46,7 @@ var start := ""
 var _cat := "tool"
 var _sel := -1                   # 货架上第几件
 var _us := Vector2(1600, 900)
-var _goods: Array = []           # 这一栏的货：[{item, price, cur（"ls" 买 / "craft" 炼 / "ring" 扩格 / "sell" 卖）, good / recipe / i, n, key}]
+var _goods: Array = []           # 这一栏的货：[{item, price, cur（"ls" 买 / "ring" 扩格 / "sell" 卖）, good / i, n, key}]
 var _tiles: Array = []
 
 var _rail: Control
@@ -69,9 +70,14 @@ var _head_node: Control
 var _det_h := 0.0                # 详情栏该多高（layout 定；内容撑大了 PanelContainer 自己会长，别拿它的 size 算）
 
 
+# 旧页只读本人确认档。页面退场时由适配器解绑，不在客户端提前结算。
+var _remote: GearUI
+
+
 func _ready() -> void:
+	_remote = GearUI.new(self, shell)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if start == "sell" or start == "alchemy" or start == "ring":
+	if start == "sell" or start == "ring":
 		_cat = start
 	_build()
 	_rebuild(false)
@@ -215,17 +221,14 @@ static func _ring_item() -> Dictionary:
 func _load_goods() -> void:
 	_goods.clear()
 	match _cat:
-		"alchemy":
-			for r: Dictionary in Items.recipes():
-				_goods.append({"item": r["out"], "price": int(r["cost"]), "cur": "craft", "recipe": r})
 		"ring":
-			_goods.append({"item": _ring_item(), "price": Profile.ring_next_price(), "cur": "ring"})
+			_goods.append({"item": _ring_item(), "price": GearUI.ring_price(), "cur": "ring"})
 		"sell":
 			var st := Profile.stash()
 			for row: Array in Abode._stacks(st):
 				var it: Dictionary = st[int(row[0])]
 				if int(it.get("value", 0)) > 0:
-					_goods.append({"item": it, "price": int(it.get("value", 0)) * int(row[1]), "cur": "sell", "i": int(row[0]), "n": int(row[1]),
+					_goods.append({"item": it, "price": GearUI.sell_price(st, int(row[0]), int(row[1])), "cur": "sell", "i": int(row[0]), "n": int(row[1]),
 							"key": Abode._stack_key(it)})
 		_:
 			for g: Dictionary in Items.shop():
@@ -238,8 +241,6 @@ func _have(name: String) -> int:
 
 
 func _can_pay(g: Dictionary, n := 1) -> bool:
-	if str(g["cur"]) == "craft":
-		return Profile.can_craft(g["recipe"])
 	return int(g["price"]) > 0 and Profile.lingshi() >= int(g["price"]) * n
 
 
@@ -255,7 +256,7 @@ static func _junk_preview() -> Array:
 	var v := 0
 	for it: Dictionary in Profile.stash():
 		var k := str(it.get("kind", ""))
-		if (k == "gear" and int(it.get("tier", 0)) == 0) or k == "mat":
+		if (k == "gear" and int(it.get("tier", 0)) == 0 and not bool(it.get("lk", false))) or k == "mat":
 			n += 1
 			v += int(it.get("value", 0))
 	return [n, v]
@@ -271,6 +272,24 @@ func _cat_row(key: String) -> Array:
 # ====================================================================
 # 刷新
 # ====================================================================
+
+func _gear_redraw(op: String, _args: Array) -> void:
+	# 购买后保留原货号。出售后用当前选择的物品键重定位，不按已变化的数组下标接续确认。
+	if _cat == "sell":
+		var key := str(_goods[_sel].get("key", "")) if _sel >= 0 and _sel < _goods.size() else ""
+		_sel = -1
+		if op != "sell_junk" and not key.is_empty():
+			var stash := Profile.stash()
+			var pos := 0
+			for row: Array in Abode._stacks(stash):
+				if int(stash[int(row[0])].get("value", 0)) <= 0:
+					continue
+				if Abode._stack_key(stash[int(row[0])]) == key:
+					_sel = pos
+					break
+				pos += 1
+	_rebuild(false)
+
 
 func _rebuild(animate: bool) -> void:
 	_load_goods()
@@ -343,7 +362,7 @@ func _rebuild_bulk() -> void:
 		return
 	var jp := _junk_preview()
 	var w := maxf(_mid.size.x, 400.0) if _mid != null else 600.0
-	var b := VKButton.make("一键出售 · 凡品法宝 / 灵材　%s 灵石" % NumFmt.fmt(float(jp[1])), w, 66.0, "pink", 25)
+	var b := VKButton.make("一键出售 · 普通装备 / 能晶　%s 灵石" % NumFmt.fmt(float(jp[1])), w, 66.0, "pink", 25)
 	b.set("icon_name", "lingshi")
 	b.set("shine", int(jp[0]) > 0)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -428,22 +447,6 @@ func _rebuild_detail() -> void:
 				_act("扩到 %d 格" % (Profile.ring_cap() + 1), "pink", _do_ring, not price.ok, w, true)
 			else:
 				_act("储物戒已是最大", "white", _do_ring, true, w)
-		"craft":
-			var need: Dictionary = (g["recipe"] as Dictionary)["need"]
-			_fit_head = ["炼制材料", "RECIPE //"]
-			for k: String in need.keys():
-				var have := Profile.count(k)
-				var enough := have >= int(need[k])
-				_d_box.add_child(PK.attr("check" if enough else "close", k, "%d / %d" % [have, int(need[k])], VK.TEAL.darkened(0.15) if enough else VK.RED))
-			_d_box.add_child(PK.attr("bag", "仓库里已有", "%d" % _have(str(it.get("name", "")))))
-			_d_box.add_child(_desc(Items.desc(it), w))
-			_spacer()
-			price.cap = "COST"
-			price.value = float(g["price"])
-			price.ok = _can_pay(g)
-			price.note = "" if price.ok else ("灵石不足" if Profile.lingshi() < int(g["price"]) else "残片不够")
-			_d_box.add_child(price)
-			_act("炼制", "pink", _do_craft, not price.ok, w, true)
 		"sell":
 			var unit := int(it.get("value", 0))
 			_fit_head = ["说明", "INFO //"]
@@ -453,7 +456,7 @@ func _rebuild_detail() -> void:
 				_d_box.add_child(PK.attr("list", "数量", "×%d" % n))
 			_spacer()
 			price.cap = "VALUE"
-			price.value = float(unit * n)
+			price.value = float(g.price)
 			_d_box.add_child(price)
 			if n > 1:
 				_act("全部卖出", "pink", _do_sell.bind(-1), false, w * 0.58, true)
@@ -463,7 +466,9 @@ func _rebuild_detail() -> void:
 		_:
 			_fit_head = ["属性", "STATUS //"] if str(it.get("kind", "")) == "gear" else ["说明", "INFO //"]
 			if str(it.get("kind", "")) == "gear":
-				_d_box.add_child(PK.attr(str(FX_ICON.get(str(it.get("fx", "")), "sword")), "佩戴效果", Items.fx_line(str(it.get("fx", "")), int(it.get("amt", 0))), VK.BLUE))
+				# 2026-12-10 装备：货架上的散件未鉴定，买下时鉴定（主词条随部位）
+				_d_box.add_child(_desc("%s · %s · Lv.%d　买下时鉴定：主词条、副词条随机" % [Items.Gear.q_name(Items.Gear.q_of(it)), Items.Gear.slot_name(Items.Gear.slot_of(it)),
+						Items.Gear.ilv(it)], w))
 			else:
 				_d_box.add_child(_desc(Items.desc(it), w))
 			_d_box.add_child(PK.attr("bag", "仓库里已有", "%d" % _have(str(it.get("name", "")))))
@@ -475,7 +480,7 @@ func _rebuild_detail() -> void:
 			var multi := str(it.get("kind", "")) != "gear"
 			_act("买 1", "pink", _do_buy.bind(1), not _can_pay(g), w * 0.56 if multi else w, true)
 			if multi:
-				_act("买 10　%s" % NumFmt.fmt(float(int(g["price"]) * 10)), "white", _do_buy.bind(10), not _can_pay(g, 10), w * 0.44 - 12.0)
+				_act("买 10　%s" % NumFmt.fmt(float(int(g["price"]) * 10)), "white", _do_buy.bind(10), not _can_pay(g, 1 if Profile.is_remote() else 10), w * 0.44 - 12.0)
 	_fit_detail()
 	VKFx.fade_in(_d_box, 0.0, 0.16)
 
@@ -515,7 +520,8 @@ func _act(text: String, kind: String, fn: Callable, off: bool, w: float, primary
 		b.set("shine", not off)
 	PK.fit_button(b, 28 if primary else 22)
 	b.disabled = off
-	b.pressed.connect(fn)
+	# 同一帧重建前后的按钮可能共存，购买、出售都只认当前货架。
+	b.pressed.connect(_remote.guard(fn) if Profile.is_remote() else fn)
 	_acts.add_child(b)
 
 
@@ -523,13 +529,14 @@ func _act(text: String, kind: String, fn: Callable, off: bool, w: float, primary
 # 操作
 # ====================================================================
 
-## 翻到哪一栏：tool / gear / key / alchemy / ring / sell
+## 翻到哪一栏：tool / gear / ring / sell
 func goto(cat: String) -> void:
 	if not _cat_btns.has(cat):
 		return
 	if cat == _cat:
 		(_cat_btns[cat] as Button).button_pressed = true
 		return
+	_remote.changed()
 	_cat = cat
 	_sel = -1
 	shell.call("click", 1.1)
@@ -538,6 +545,7 @@ func goto(cat: String) -> void:
 
 
 func select(i: int) -> void:
+	_remote.changed()
 	_sel = i
 	shell.call("click")
 	for k in _tiles.size():
@@ -590,6 +598,10 @@ func _do_buy(n: int) -> void:
 	if _sel < 0:
 		return
 	var g: Dictionary = _goods[_sel]
+	if Profile.is_remote():
+		# 买十只发一笔，实际能买几件按到账后的库存差显示。
+		_remote.request("buy", [GearUI.sku(g.item), n])
+		return
 	var got := 0
 	var e := ""
 	for _k in n:
@@ -601,25 +613,15 @@ func _do_buy(n: int) -> void:
 		shell.call("warn", e)
 		return
 	_after(_sel, g["item"], true)
-	shell.call("sfx", "pickup", -8.0, 1.0)
+	shell.call("sfx", "ui_buy", -7.0, 1.0)
 	if e != "":
 		shell.call("warn", "买了 %d 个 · %s" % [got, e])
 
 
-func _do_craft() -> void:
-	if _sel < 0:
-		return
-	var g: Dictionary = _goods[_sel]
-	var e := Profile.craft(g["recipe"])
-	if e != "":
-		shell.call("warn", e)
-		return
-	_after(_sel, g["item"], true)
-	shell.call("sfx", "ascend", -10.0, 1.2)
-	shell.call("ok", "炼成 %s" % str((g["item"] as Dictionary).get("name", "")))
-
-
 func _do_ring() -> void:
+	if Profile.is_remote():
+		_remote.request("upgrade_ring")
+		return
 	var e := Profile.upgrade_ring()
 	if e != "":
 		shell.call("warn", e)
@@ -627,11 +629,11 @@ func _do_ring() -> void:
 	_after(0, _ring_item(), false)
 	if is_instance_valid(_hero):
 		_burst(_center(_hero), VK.LIME)
-	shell.call("sfx", "pickup", -8.0, 0.9)
+	shell.call("sfx", "ui_unlock", -8.0, 1.0)
 	shell.call("ok", "储物戒扩到 %d 格" % Profile.ring_cap())
 
 
-## 卖出这一叠里的 cnt 件（-1 = 整叠）：古宝以上 / 破境丹先问一句
+## 卖出这一叠里的 cnt 件（-1 = 整叠）：古宝以上先问一句
 func _do_sell(cnt: int) -> void:
 	if _sel < 0:
 		return
@@ -639,7 +641,7 @@ func _do_sell(cnt: int) -> void:
 	var it: Dictionary = g["item"]
 	var key := str(g["key"])
 	var n := int(g["n"]) if cnt < 0 else 1
-	var gain := int(it.get("value", 0)) * n
+	var gain := int(g.price) if n > 1 else int(it.get("value", 0))
 	var go := func() -> void:
 		if Profile.in_raid():
 			shell.call("warn", Profile.RAID_LOCK)
@@ -663,9 +665,12 @@ func _do_sell(cnt: int) -> void:
 			(_tiles[k] as MetaKit.Tile).set_selected(k == _sel)
 		_rebuild_detail()
 		_fly_coin(p0)
-		shell.call("sfx", "pickup", -8.0, 1.3)
+		shell.call("sfx", "ui_buy", -7.0, 1.08)
 		shell.call("ok", "+%s 灵石" % NumFmt.fmt(float(got)))
-	if int(it.get("tier", 0)) >= 3 or str(it.get("kind", "")) == "key":
+	if Profile.is_remote():
+		# 同种不同来源可能价格不同，递交这一摞的首格和数量，实际收入看余额差。
+		go = _remote.guard(_remote.request.bind("sell", [int(g.i), n]))
+	if int(it.get("tier", 0)) >= 3:
 		shell.call("confirm", "%s%s 卖出得 %s 灵石\n确定卖掉吗？" % [str(it.get("name", "")), (" ×%d" % n) if n > 1 else "", NumFmt.fmt(float(gain))], "卖出", go)
 	else:
 		go.call()
@@ -682,9 +687,12 @@ func _do_bulk() -> void:
 		_sel = -1
 		_rebuild(true)
 		_fly_coin(p0)
-		shell.call("sfx", "pickup", -8.0, 1.3)
+		shell.call("sfx", "ui_buy", -5.0, 1.0)
 		shell.call("ok", "卖了 %d 件 · +%s 灵石" % [int(r[0]), NumFmt.fmt(float(r[1]))])
-	shell.call("confirm", "凡品法宝、灵材\n一共 %d 件、%s 灵石\n确定全卖掉吗？" % [int(jp[0]), NumFmt.fmt(float(jp[1]))], "全部卖出", go)
+	if Profile.is_remote():
+		# 确认清单失效就放弃，不能拿新仓库的整批物品替换旧选择。
+		go = _remote.guard(_remote.request.bind("sell_junk"))
+	shell.call("confirm", "普通装备（没上锁的）、能晶\n一共 %d 件、%s 灵石\n确定全卖掉吗？" % [int(jp[0]), NumFmt.fmt(float(jp[1]))], "全部卖出", go)
 
 
 # ====================================================================

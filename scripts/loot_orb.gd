@@ -4,9 +4,16 @@ extends Node
 ##   1 让开：先往上、往一侧飘出去（离人近的飘得更开——不然光圈贴着身子一下就没了，看不出「飞进去」），减速停一停；
 ##   2 归体：再加速追进主角胸口（目标每帧跟着人走），越近越小；
 ##   3 到了：胸口一圈细线环收光 + 一声轻响，回调 on_arrive(item)（界面顶上那条「获得」提示在这一刻才弹，和光圈对上）。
-## 只用 Vfx 现成的特效面片着色器（进图预热里有），一个 _process 推完，不起 Tween。故意不写 class_name：用 preload 引用。
+## 2026-12-14 画面重做（负责人：「掉落物拾取后也有个光效，这个也要同步优化一下」）：飞的路线、时序、回调都没动，只换画的东西 ——
+##   原来是 vfx_sprite 的几张线条面片（两道线圈 + 十字星 + 一根沿速度拉直的针形拖尾）；现在和掉落物的光柱 / 法阵圈（loot_beam.gd）
+##   一套画法、一套四档颜色：光团（shaders/loot_orb.gdshader：近白的芯 + 流动的内光 + 绕芯转的细轨道环 + 细星芒）、
+##   顺着弧线弯的丝带拖尾（shaders/loot_trail.gdshader，每帧按最近 0.26 秒飞过的点重搭）、
+##   起飞那一下一道细环撑开、入体那一下一道细环往胸口收（同一个着色器的 mode 1；往镜头拉近半米，不被身子挡住）。
+## 一个 _process 推完；起飞 / 入体的收光各起一个 Tween 推进度。两个着色器在 warmup.gd 的 EX_SHADERS 里预热。故意不写 class_name：用 preload 引用。
 
 const Sfx := preload("res://scripts/sfx.gd")
+const LootBeam := preload("res://scripts/loot_beam.gd")
+const TRAIL_LIFE := 0.26       # 拖尾留多久（秒）：光团这么久之前飞过的地方还亮着
 const NEAR := 3.4              # 离胸口这么近算「很近」：先往旁边让开一大步
 const HARD_T := 1.6            # 兜底：飞这么久还没到就直接算到
 const SPIRIT := Color(0.55, 0.95, 1.0)      # 凡品用的灵气青
@@ -16,6 +23,7 @@ var on_arrive := Callable()    # func(item: Dictionary)
 var _orbs: Array = []
 var n_arrived := 0             # 自检用
 var max_side := 0.0            # 自检用：近处起飞的光圈最远让开了多少米（水平，离起点）
+var _burst_ms := -1000          # 上一道入体收光是什么时候放的（一把吸进来好几件时不叠着放）
 
 
 func _chest() -> Vector3:
@@ -47,23 +55,53 @@ func launch(from: Vector3, col: Color, item: Dictionary, tier := 0) -> void:
 	if tier <= 0:
 		col = SPIRIT
 	var sz := 0.72 + 0.08 * float(tier)
-	var ring := Vfx.marker_sprite(col.lerp(Color.WHITE, 0.1), 1, 0.05)
-	var ring2 := Vfx.marker_sprite(col, 1, 0.05)
-	var core := Vfx.marker_sprite(Color.WHITE.lerp(col, 0.4), 0, 0.05)
-	var tail := Vfx.persistent_sprite(col, 2)
-	for mi: MeshInstance3D in [ring, ring2, core, tail]:
-		mi.global_position = from
-		(mi.material_override as ShaderMaterial).set_shader_parameter("intensity", 2.4)
-	(ring2.material_override as ShaderMaterial).set_shader_parameter("alpha", 0.55)
+	var seed_v := randf() * 6.0
+	var orb := LootBeam.billboard(LootBeam.mat(LootBeam.SHADER_ORB, col, {"mode": 0.0, "k": 0.0, "seed": seed_v,
+			"rings": 2.0 if tier >= 3 else 1.0, "power": 0.95 + 0.04 * float(tier)}), from, 0.05)
+	var tmesh := ImmediateMesh.new()
+	var trail := MeshInstance3D.new()
+	trail.mesh = tmesh
+	trail.material_override = LootBeam.mat(LootBeam.SHADER_TRAIL, col, {"seed": seed_v})
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	trail.set_meta("shenshi_ghost", true)
+	trail.top_level = true
+	Vfx.root.add_child(trail)
+	trail.global_transform = Transform3D.IDENTITY      # 丝带的顶点直接是世界坐标
 	var t1 := 0.3 if near else 0.24
 	var t2 := 0.26 + minf(d * 0.012, 0.22)
-	_orbs.append({"ring": ring, "ring2": ring2, "core": core, "tail": tail, "p0": from, "way": way, "t": 0.0, "t1": t1, "t2": t2,
+	_orbs.append({"orb": orb, "trail": trail, "mesh": tmesh, "pts": [], "p0": from, "way": way, "t": 0.0, "t1": t1, "t2": t2,
 			"pos": from, "prev": from, "item": item, "col": col, "sz": sz, "tier": tier, "near": near})
-	# 起飞：原地一小圈光（物品「化」成光圈）
-	var r0 := Vfx.marker_sprite(Color.WHITE.lerp(col, 0.4), 1, 0.25)
-	r0.global_position = from
-	Vfx._fade(r0, Vector3.ONE * 1.1, 0.22)
+	# 起飞：原地一道细环撑开（物品「化」成光）
+	LootBeam.burst(from, col, 1.15 + 0.1 * float(tier), 0.26, false, 0.0, seed_v)
 	Sfx.play("swing", -16.0, 1.9)
+
+
+## 拖尾丝带：按最近 TRAIL_LIFE 秒飞过的点（新的在前）搭一条正对镜头的带子，UV.x = 这个点多旧（0 头 → 1 尾）
+func _ribbon(o: Dictionary, t: float, width: float) -> void:
+	var im: ImmediateMesh = o["mesh"]
+	im.clear_surfaces()
+	var pts: Array = o["pts"]
+	var n := pts.size()
+	if n < 2:
+		return
+	var cam := get_viewport().get_camera_3d()
+	var cp := cam.global_position if cam != null else (pts[0][0] as Vector3) + Vector3(0.0, 2.0, 6.0)
+	var side := Vector3.ZERO
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in n:
+		var p: Vector3 = pts[i][0]
+		var dir: Vector3 = (pts[maxi(i - 1, 0)][0] as Vector3) - (pts[mini(i + 1, n - 1)][0] as Vector3)
+		var sd := dir.cross(cp - p)
+		if sd.length_squared() > 1e-8:
+			side = sd.normalized() * width * 0.5
+		elif side == Vector3.ZERO:
+			side = Vector3.UP * width * 0.5
+		var u := clampf((t - float(pts[i][1])) / TRAIL_LIFE, 0.0, 1.0)
+		im.surface_set_uv(Vector2(u, 0.0))
+		im.surface_add_vertex(p + side)
+		im.surface_set_uv(Vector2(u, 1.0))
+		im.surface_add_vertex(p - side)
+	im.surface_end()
 
 
 func pending() -> int:
@@ -71,7 +109,7 @@ func pending() -> int:
 
 
 func _free(o: Dictionary) -> void:
-	for k: String in ["ring", "ring2", "core", "tail"]:
+	for k: String in ["orb", "trail"]:
 		var mi: Variant = o[k]
 		if mi != null and is_instance_valid(mi):
 			(mi as Node).queue_free()
@@ -99,7 +137,7 @@ func _process(dt: float) -> void:
 		var sz: float = o["sz"]
 		var pos: Vector3
 		var s := sz
-		var pulse := 1.0 + 0.12 * sin(t * 34.0)
+		var pulse := 1.0 + 0.06 * sin(t * 22.0)
 		if t < t1:
 			# 让开：减速飘到一旁（先快后慢），光圈从无到有张开
 			var u := t / t1
@@ -122,29 +160,20 @@ func _process(dt: float) -> void:
 				_orbs.remove_at(i)
 				i -= 1
 				continue
-		var prev: Vector3 = o["prev"]
 		o["prev"] = pos
 		o["pos"] = pos
-		var ring: MeshInstance3D = o["ring"]
-		var core: MeshInstance3D = o["core"]
-		var tail: MeshInstance3D = o["tail"]
-		if is_instance_valid(ring):
-			ring.global_position = pos
-			ring.scale = Vector3.ONE * s * pulse
-		var ring2: MeshInstance3D = o["ring2"]
-		if is_instance_valid(ring2):
-			# 外面一圈淡的，和里圈反着脉动：光圈像在「呼吸」
-			ring2.global_position = pos
-			ring2.scale = Vector3.ONE * s * (1.45 - 0.12 * sin(t * 34.0))
-		if is_instance_valid(core):
-			core.global_position = pos
-			core.scale = Vector3.ONE * s * 1.5
-		if is_instance_valid(tail):
-			var v := (pos - prev) / maxf(dt, 1e-3)
-			var sp := v.length()
-			tail.visible = sp > 0.5
-			if sp > 0.5:
-				Vfx.place_streak(tail, pos - v.normalized() * clampf(sp * 0.05, 0.15, 1.1), v / sp, clampf(sp * 0.1, 0.35, 2.2), s * 0.6)
+		var orb: MeshInstance3D = o["orb"]
+		if is_instance_valid(orb):
+			orb.global_position = pos
+			orb.scale = Vector3.ONE * s * 2.3 * pulse      # 面片直径：轨道环在一半半径处，外面是光晕的尾巴
+			(orb.material_override as ShaderMaterial).set_shader_parameter("k", clampf(t / (t1 * 0.8), 0.0, 1.0))
+		# 拖尾：记下这一帧的位置，丢掉太旧的，重搭丝带
+		var pts: Array = o["pts"]
+		pts.push_front([pos, t])
+		while pts.size() > 1 and t - float(pts[pts.size() - 1][1]) > TRAIL_LIFE:
+			pts.pop_back()
+		if is_instance_valid(o["trail"]):
+			_ribbon(o, t, s * 0.95)
 		i -= 1
 
 
@@ -155,17 +184,12 @@ func _arrive(o: Dictionary, chest: Vector3) -> void:
 	if tier <= 0:
 		col = SPIRIT
 	n_arrived += 1
-	if Vfx.mute < 1:
-		# 胸口一圈细线环收光：先一下撑开再淡掉；高品阶再加一颗星芒
-		var r := Vfx.marker_sprite(Color.WHITE.lerp(col, 0.35), 1, 0.3)
-		r.global_position = chest
-		(r.material_override as ShaderMaterial).set_shader_parameter("intensity", 2.2)
-		Vfx._fade(r, Vector3.ONE * (1.7 + 0.15 * float(tier)), 0.3)
-		var c2 := Vfx.marker_sprite(Color.WHITE.lerp(col, 0.5), 0, 0.9 + 0.1 * float(tier))
-		c2.global_position = chest
-		Vfx._fade(c2, Vector3.ONE * 0.1, 0.22)
-		if tier >= 2:
-			Vfx.glint(chest, col, 0.7 + 0.1 * float(tier))
-	Sfx.play("perfect", -13.0, 1.45 + 0.08 * float(tier))
+	var now := Time.get_ticks_msec()
+	if Vfx.mute < 1 and now - _burst_ms >= 110:
+		# 胸口一道细环往里收、拖着细丝，中间一团柔光亮一下（往镜头拉近半米：不被身子挡住）；品阶高的环大一点。
+		# 0.11 秒内接连到的只放一道：储物袋炸出来一把吸进身体时，好几道叠在胸口会糊成一圈白
+		_burst_ms = now
+		LootBeam.burst(chest, col, 1.75 + 0.13 * float(tier), 0.34, true, 0.55, randf() * 6.0)
+	Sfx.loot(tier, -11.0)
 	if on_arrive.is_valid():
 		on_arrive.call(o["item"])

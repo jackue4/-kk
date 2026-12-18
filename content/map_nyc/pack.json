@@ -1,0 +1,26 @@
+{
+	"id": "map_nyc",
+	"version": "dev",
+	"kind": "data",
+	"deps": [],
+	"required": [
+		"data/bldg_mesh.bin.gz",
+		"data/box_part.bin.gz",
+		"data/boxes.bin.gz",
+		"data/cars.bin",
+		"data/core_cls.bin.gz",
+		"data/core_h.bin.gz",
+		"data/core_mesh.bin.gz",
+		"data/dk.bin.gz",
+		"data/far_cls.bin.gz",
+		"data/far_h.bin.gz",
+		"data/far_mesh.bin.gz",
+		"data/filler_mesh.bin.gz",
+		"data/meta.json",
+		"data/skirt_mesh.bin.gz",
+		"data/water_dist.bin.gz"
+	],
+	"owner": "纽约",
+	"note": "关卡同步读取地形、实心盒子及楼网格，进场前需全部就绪。",
+	"map_version": "b933efd0c888f80b"
+}

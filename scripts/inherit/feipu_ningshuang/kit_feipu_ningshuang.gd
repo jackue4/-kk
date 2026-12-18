@@ -172,7 +172,7 @@ func _layer_fx(tag: String, phase: String, id: String, _data: Dictionary) -> voi
 		var f := _fwd_flat(_tgt(R_AHEAD + 6.0))
 		FnFx.raise_fx(player.center(), f, false)
 		HeroFx.send(player, FX_RAISE, player.center(), f, 0.0)
-		Sfx.play("frost_wave", -8.0, 1.3)
+		Sfx.play("elem_water_cast", -8.0, 1.09)
 		return
 	if phase != "hit":
 		return
@@ -437,7 +437,7 @@ func _clear_lanes(fast := true) -> void:
 func _fx_eat(aw: bool) -> void:
 	FnFx.eat_burst(player.center(), aw)
 	HeroFx.send(player, FX_EAT, player.center(), Vector3.UP, 1000.0 if aw else 0.0)
-	Sfx.play("frost_wave", -8.0, 1.1)
+	Sfx.play("elem_water_cast", -8.0, 1.03)
 
 
 func intro_cine(_cine: Node) -> void:
@@ -471,7 +471,7 @@ func _fall_cast(aw: bool) -> void:
 		_falls.append({"g": p, "t": warn, "aw": aw, "key": key, "u": AE_U if aw else E_U, "cap": AE_CAP if aw else E_U, "gen": _gen})
 		lay_lane(prev, p, 0, aw)
 		prev = p
-	Sfx.play("frost_wave", -10.0, 0.8)
+	Sfx.play("elem_water_cast", -10.0, 0.94)
 	_st("ae" if aw else "e")
 
 
@@ -501,7 +501,7 @@ func _tick_falls(dt: float) -> void:
 		blast(g, 1.3, 0.3)
 		_st("fall_n")
 		player.cam.add_trauma(0.1 if hits == 0 else 0.18)
-		Sfx.play("frost_wave", -6.0, 0.6)
+		Sfx.play("inh_feipu_ningshuang_sig", -1.0)
 		if hits > 0:
 			Combat.hitstop(0.03, 0.02)
 			_st("fall_hit")
@@ -554,7 +554,7 @@ func _frost_run() -> void:
 		var m: Vector3 = n.call("mid")
 		_runs.append([_flat(m - o).length() / AZ_SPD, weakref(n), key, _gen])
 	QiFx.wave(_gpos(o) + Vector3.UP * 0.1, 4.0, FnFx.pal(true)["ice"], 0.4, false, 0.05)
-	Sfx.play("frost_wave", -4.0, 0.9)
+	Sfx.play("elem_water_cast", -4.0, 0.97)
 	Sfx.play("ice_spike", -6.0, 0.8)
 	_st("az")
 
@@ -619,7 +619,7 @@ func _surf_begin(aw: bool) -> void:
 		b.call("show_wave", (AQ_DUR if aw else Q_DUR), 3.5 if aw else 2.0, aw)
 	HeroFx.send(player, FX_WAVE, player.center(), Vector3(-sin(_sh), 0.0, -cos(_sh)), (AQ_DUR if aw else Q_DUR) + 10.0 * (3.5 if aw else 2.0) + (1000.0 if aw else 0.0))
 	FnFx.splash(_gpos(player.global_position), 2.2, aw, 0.8)
-	Sfx.play("frost_wave", -4.0, 0.7)
+	Sfx.play("elem_water_cast", -4.0, 0.91)
 	player.cam.add_trauma(0.12)
 	_st("q")
 
@@ -669,7 +669,7 @@ func _leap(from_q: bool) -> void:
 	if from_q and not _surf.is_empty():
 		_surf["leap"] = true
 	FnFx.splash(_gpos(player.global_position), 1.4, _look_aw(), 0.6)
-	Sfx.play("dodge", -8.0, 0.8)
+	Sfx.play("elem_water_cast", -8.0, 0.94)
 	_st("leap")
 
 
@@ -916,7 +916,7 @@ func _curtain_begin() -> void:
 	FnFx.curtain(c, f, R_W, 10.0, R_FALL, false)
 	HeroFx.send(player, FX_CURTAIN, c, f, R_W + 100.0 * roundf(R_FALL * 10.0))
 	QiFx.wave(c + Vector3.UP * 0.1, R_W * 0.55, FnFx.main(false), R_FALL, true, 0.04)
-	Sfx.play("frost_wave", -4.0, 0.6)
+	Sfx.play("elem_water_cast", -4.0, 0.88)
 	_st("r")
 
 
@@ -984,8 +984,8 @@ func _flood_begin() -> void:
 	_flood = {"t": 0.0, "c": c, "ph": 0, "gen": _gen}
 	FnFx.flood(c, AR_R, AR_RISE, AR_HOLD, true)
 	HeroFx.send(player, FX_FLOOD, c, Vector3.UP, AR_R)
-	Sfx.play("frost_wave", -2.0, 0.6)
-	Sfx.play("ult", -6.0, 1.0)
+	Sfx.play("elem_water_cast", -2.0, 0.88)
+	Sfx.fin("feipu_ningshuang", AR_RISE + AR_HOLD)
 	player.cam.add_trauma(0.2)
 	_st("ar")
 

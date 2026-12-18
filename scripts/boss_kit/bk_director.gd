@@ -14,9 +14,11 @@ extends Node3D
 const BkBoss := preload("res://scripts/boss_kit/bk_boss.gd")
 const BkFx := preload("res://scripts/boss_kit/bk_fx.gd")
 const BkHud := preload("res://scripts/boss_kit/bk_hud.gd")
+const BkNet := preload("res://scripts/boss_kit/bk_net.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const ComicSfx := preload("res://scripts/comic_sfx.gd")
+const Aid := preload("res://scripts/boss_aid/ba_aid.gd")      # 2026-12-15 BA-01 AI 助战
 
 enum D { WAIT, INTRO, FIGHT, WON, OUT }
 
@@ -51,6 +53,9 @@ var deaths := 0
 var wins := 0
 var flees := 0
 var log_hits: Array = []                 # 自检：打中主角的记录 [秒, dmg, 结果, 主角状态]
+## 2026-12-10 联机（bk_net.gd）：一个房间打同一只 Boss；单机时 bn.on() = false，下面的联机分支都不走
+var bn: Node = null
+var engaged := true                      # 本机主角在不在这场战斗里（联机时跑远了 / 倒下只是自己脱离：镜头、血条收起，Boss 还在跟别人打）
 
 var _t := 0.0
 var _st := 0.0
@@ -131,13 +136,13 @@ func _intro_tick(_dt: float) -> void:
 		boss.call("rise", _spot)
 		_impact(_spot, 22.0)
 	if _once("roar", float(beats.get("roar", 4.4))):
-		Sfx.play("boss_roar", 4.0, 0.7)
+		Sfx.play(str(boss.get("snd_roar")), 3.0)
 		for i in 3:
 			Vfx.space_ring(boss.call("aim_point"), 14.0 + 8.0 * float(i), boss.get("col_main"), 0.7, 0.07)
-		if cam != null:
+		if cam != null and engaged:
 			cam.add_trauma(0.7)
 			cam.fov_punch(5.0)
-	if _once("title", float(beats.get("title", 4.6))):
+	if _once("title", float(beats.get("title", 4.6))) and engaged:
 		hud.call("intro")
 	if _once("cine_off", float(beats.get("cine_off", 4.9))):
 		_cine_goal = 0.0
@@ -157,6 +162,9 @@ func _on_retreat(_why: String) -> void:
 # ====================================================================
 
 func _ready() -> void:
+	# 2026-12-10 用户要「没有怪物」的测试启动：--no-boss 时 Boss 不自动开打（天色也不进演出），面板 / 自检仍可手动 start()
+	if OS.get_cmdline_user_args().has("--no-boss"):
+		auto = false
 	if level == null:
 		level = get_parent()
 	player = level.get("player")
@@ -175,6 +183,10 @@ func _ready() -> void:
 	hud.set("font", font)
 	hud.set("mobile", mobile)
 	add_child(hud)
+	bn = BkNet.new()
+	bn.name = "BossNet"
+	bn.set("dir", self)
+	add_child(bn)
 	if level.has_signal("wrapped"):
 		level.connect("wrapped", _on_wrapped)
 	if selftest_flag != "":
@@ -206,7 +218,8 @@ func _process(delta: float) -> void:
 	_st += dt
 	match state:
 		D.WAIT:
-			if auto and _st > wake_delay and _can_start():
+			# 联机时只有权威开打（镜像等权威的 bkst；人在路口边由 bn 报给权威）
+			if auto and _st > wake_delay and not bool(bn.call("mirror")) and _can_start():
 				start()
 		D.INTRO:
 			_intro_tick(dt)
@@ -223,45 +236,63 @@ func _process(delta: float) -> void:
 
 
 func _can_start() -> bool:
-	if player == null or player.dead or _reviving:
-		return false
 	if main != null and bool(main.get("_switching")):
 		return false
-	return _hd(player.global_position, center) < wake_r
+	if player != null and not player.dead and not _reviving and _hd(player.global_position, center) < wake_r:
+		return true
+	return bn != null and bool(bn.call("someone_near", center, wake_r))     # 联机：别人到了路口边也开打
+
+
+## 现在允不允许开打（不看人在哪）：子类有活动窗口之类的就覆盖（bk_net 的镜像问它，决定要不要报「我在路口」）
+func _event_allows() -> bool:
+	return true
 
 
 # ====================================================================
 # 登场
 # ====================================================================
 
-## 开打（自动触发或自检直接调）
-func start() -> void:
+## 开打（自动触发或自检直接调）。spot 给了就落在那里（联机镜像：权威定的落点）
+func start(spot := Vector3.INF) -> void:
 	if state == D.INTRO or state == D.FIGHT or boss_script == null:
 		return
 	state = D.INTRO
 	_st = 0.0
 	_fired.clear()
+	var mir := bn != null and bool(bn.call("mirror"))
 	boss = (boss_script as GDScript).new()
 	boss.name = "Boss"
 	boss.set("director", self)
 	boss.set("player", player)
 	boss.set("level", level)
 	boss.set("mobile", mobile)
+	boss.set("puppet", mir)
 	add_child(boss)
 	boss.call("setup_hp", player.realm_idx)
+	if bn != null:
+		bn.call("wire", boss)
 	boss.connect("phase_changed", func(p: int) -> void: hud.call("phase", p))
 	boss.connect("died", _on_boss_died)
 	boss.connect("part_broken", func(part: String) -> void: hud.call("part", part))
 	boss.connect("ult_state", func(on: bool) -> void: hud.call("ult", on))
 	boss.connect("downed", func(sec: float) -> void: hud.call("downed", sec))
 	_focus.boss = boss
-	_hitter.realm = mini(player.realm_idx + 2, 7)
-	_spot = _pick_spot()
+	_hitter.realm = mini(player.realm_idx + 2, 8)      # 2026-12-10 LV-90：九个段位，封顶 8
+	_spot = spot if spot.is_finite() else _pick_spot()
 	boss.global_position = _spot
+	if not mir and bn != null:
+		bn.call("send_start", _spot, float(boss.get("max_hp")))
+	# 联机：开打时离得远的人（别人在路口叫醒的）不抢镜头、不出血条，走近了再接上（_tick_fight）
+	engaged = _hd(player.global_position, _spot) < wake_r + 60.0 or bn == null or not bool(bn.call("on"))
 	_tint_goal = 1.0
 	level.set_meta("boss_hot", true)
-	hud.call("attach", boss)
+	if engaged:
+		hud.call("attach", boss)
 	_intro_begin()
+	Aid.begin_bk(self)      # 2026-12-15 BA-01：叫十来个 AI 从远处飞来帮忙打；玩家之间休战
+	if not engaged:
+		print("[boss] 开打（别人叫醒的，我离 %d 米，先不接镜头）" % int(_hd(player.global_position, _spot)))
+		return
 	# 演出镜头：站在主角身后偏一侧、低角度仰看落点（过场级演出，允许接管镜头几秒；主角照样能动）
 	var pc := player.center()
 	var to := _spot + Vector3.UP * float(boss.get("height")) * 0.4
@@ -274,11 +305,40 @@ func start() -> void:
 	print("[boss] 开打 %s 落点 " % str(boss.get("boss_name")), _spot.snapped(Vector3.ONE), " 主角 ", player.global_position.snapped(Vector3.ONE), " 血 %d" % int(boss.get("max_hp")))
 
 
+## 联机镜像收到权威的开打（bk_net）：建 Boss、落在权威定的点；late = 中途加入（打到一半才进来）→ 跳过登场，血 / 阶段照权威的
+func net_start(spot: Vector3, max_hp_v: float, late: bool, hp_v: float, phase_v: int) -> void:
+	if state == D.INTRO or state == D.FIGHT:
+		return
+	start(spot)
+	if boss == null or not is_instance_valid(boss):
+		return
+	if max_hp_v > 0.0:
+		var k := max_hp_v / maxf(float(boss.get("max_hp")), 1.0)
+		boss.set("max_hp", max_hp_v)
+		boss.set("hp", max_hp_v)
+		for p: Node in (boss.get("parts") as Dictionary).values():
+			p.set("own_max", float(p.get("own_max")) * k)
+			p.set("own_hp", float(p.get("own_max")))
+	if late:
+		boss.call("rise", _spot)
+		boss.call("finish_rise")
+		for k2: String in ["rise", "roar", "title", "cine_off", "meteor"]:
+			_fired[k2] = true
+		_cine_goal = 0.0
+		_st = intro_len
+		boss.set("phase", maxi(phase_v, 0))
+		if hp_v > 0.0:
+			boss.set("hp", hp_v)
+		print("[boss] 中途加入：直接接上（阶段 %d 血 %d）" % [phase_v, int(hp_v)])
+
+
 func _begin_fight() -> void:
 	state = D.FIGHT
 	_st = 0.0
 	boss.set("state", BkBoss.S.IDLE)
 	boss.set("_gap", 1.2)
+	if not engaged:
+		return
 	cam.lock = _focus
 	cam.duel = false
 	cam.lock_pitch_free = true      # 停手后只自动转左右，俯仰归玩家（camera_rig.gd 那段说明）
@@ -317,6 +377,9 @@ func _impact(p: Vector3, r: float) -> void:
 func _tick_fight(dt: float) -> void:
 	if boss == null or not is_instance_valid(boss):
 		return
+	if bn != null and bool(bn.call("on")):
+		_tick_fight_net(dt)
+		return
 	if bool(boss.call("alive")):
 		cam.lock = _focus
 		cam.duel = false
@@ -327,8 +390,53 @@ func _tick_fight(dt: float) -> void:
 		_retreat("flee")
 
 
+## 联机的战斗中：跑远了 / 倒下只是自己脱离（镜头、血条收起，Boss 照样跟别人打），走回来接上；
+## 权威这边 Boss 身边 flee_r 内一个活人都没有了（都跑了 / 都倒了）超过 6 秒才真退场，并通知所有人
+var _empty_t := 0.0
+
+
+func _tick_fight_net(dt: float) -> void:
+	var d := _hd(player.global_position, boss.global_position)
+	var want := not player.dead and not _reviving and d < (flee_r if engaged else wake_r)
+	if want != engaged:
+		_set_engaged(want)
+	if engaged and bool(boss.call("alive")):
+		cam.lock = _focus
+		cam.duel = false
+		cam.lock_pitch_free = true
+		var high := float(boss.get("hover")) > 6.0 or player.global_position.y - boss.global_position.y > 20.0
+		cam.lock_zoom = move_toward(cam.lock_zoom, lock_zoom_high if high else lock_zoom, 6.0 * dt)
+	if bool(bn.call("is_auth")) and bool(boss.call("alive")):
+		if bool(bn.call("anyone_engaged", boss.global_position, flee_r)):
+			_empty_t = 0.0
+		else:
+			_empty_t += dt
+			if _empty_t > 6.0:
+				_empty_t = 0.0
+				_retreat("flee")
+
+
+func _set_engaged(on: bool) -> void:
+	engaged = on
+	if on:
+		hud.call("attach", boss)
+		hud.set("_intro_done", true)
+		_tint_goal = 1.0
+		print("[boss] 接上战斗")
+	else:
+		if cam != null and cam.lock == _focus:
+			cam.lock = null
+		if cam != null:
+			cam.lock_pitch_free = false
+		_cine_goal = 0.0
+		hud.call("detach", "away")
+		_tint_goal = 0.0
+		print("[boss] 脱离战斗（联机：Boss 还在）")
+
+
 ## 循环世界挪了 off
 func _on_wrapped(off: Vector3) -> void:
+	Aid.shift(off)
 	_spot += off
 	if boss != null and is_instance_valid(boss):
 		boss.call("shift_world", off)
@@ -368,6 +476,9 @@ func _retreat(why: String) -> void:
 	hud.call("detach", why)
 	if why == "flee":
 		flees += 1
+	if bn != null:
+		bn.call("send_retreat", why)
+	engaged = true
 	_on_retreat(why)
 	state = D.WAIT
 	_st = -retry
@@ -391,7 +502,10 @@ func _revive_later() -> void:
 	await get_tree().create_timer(2.4, true, false, true).timeout
 	if not is_inside_tree():
 		return
-	_retreat("dead")
+	if bn != null and bool(bn.call("on")):
+		_set_engaged(false)      # 联机：只是我倒下，Boss 还在跟别人打（没人了由权威让它退场）
+	else:
+		_retreat("dead")
 	await get_tree().create_timer(0.8, true, false, true).timeout
 	if not is_inside_tree() or player == null:
 		return

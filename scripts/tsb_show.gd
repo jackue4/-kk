@@ -188,6 +188,15 @@ func _run() -> void:
 		await _m1("m1", false)
 	if _only.has("m1burst"):
 		await _m1_burst("m1b")
+	if (_only.has("m1x") or _only.has("am1x") or _only.has("m1fx")) and ResourceLoader.exists("res://_tasks/sword_m1/m1_walk.gd"):
+		# 2026-12-14 苍鸿 M1 四段重做的走查（逐段连拍 + 核对每段打掉多少单位、多段判了几下）
+		await (load("res://_tasks/sword_m1/m1_walk.gd") as GDScript).new().run(self)
+	if _only.any(func(x: Variant) -> bool: return str(x).begins_with("s3")) and ResourceLoader.exists("res://_tasks/sword_skills/walk.gd"):
+		# 2026-12-14 苍鸿四个技能重做的走查（--tsb-only=s3e,s3z,s3q,s3r,s3ae,s3az,s3aq,s3ar；说明在那个文件头）
+		await (load("res://_tasks/sword_skills/walk.gd") as GDScript).new().run(self)
+	if _only.any(func(x: Variant) -> bool: return str(x).begins_with("f3")) and ResourceLoader.exists("res://_tasks/fist_skills/walk.gd"):
+		# 2026-12-15 拳武器「日曜」重做的走查（--tsb-only=f3m,f3e,f3z,f3q,f3r,f3cs,f3am,f3ae,f3az,f3aq,f3ax,f3ar；说明在那个文件头）
+		await (load("res://_tasks/fist_skills/walk.gd") as GDScript).new().run(self)
 	var keys := ["e", "z", "q", "r"]
 	for i in 4:
 		if _want(keys[i]):

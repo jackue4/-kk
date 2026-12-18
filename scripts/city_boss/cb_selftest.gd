@@ -7,6 +7,7 @@ extends Node
 ##           不靠脚骨 + 估的脚底高度），每 3 秒从侧面贴地拍一张 cb_gnd_*.jpg。12-09 负责人试玩说「还是浮空」而 all 模式报站在地上，加这个查
 ##   cam：Boss 站着不动，主角在地上 / 空中各摆两种视角（默认、玩家自己抬头 / 平视），停手 4 秒，记镜头俯仰被锁定拉到哪（cb_cam_*.jpg）。
 ##        12-10 负责人：「相机老自动往下拉，看起来是自动索敌的问题」
+##   intro：只看登场（12-15 天裂重做）：从撕开到巨像站定，按 INTRO_AT 的时刻一张张拍（cb_in_*.jpg），进战斗就退出
 ## 自检里主角每帧回满血（除了 die），Boss 不自己出招（逐招点）。打印 [cb-test] 结果后退出。
 ## 故意不写 class_name。
 
@@ -15,15 +16,23 @@ var m: Node = null
 var boss: Node3D = null
 var player: Player = null
 var fails: Array[String] = []
+## intro 模式拍照的时刻（导演的 _st，秒）
+const INTRO_AT := [0.16, 0.48, 0.78, 1.15, 1.50, 1.72, 1.86, 2.00, 2.30, 2.80, 3.03, 3.20, 3.50, 4.10, 5.00, 6.00, 7.00]
+
 var _heal := true
 var _worst := 0.0
 var _frames := 0
 var _tag := ""
 var _skip := 0                   # 截图存盘那一帧（和下一帧）不算长帧
+var _pipe0 := 0
+var _added: Array[String] = []    # 上一帧起新挂上的节点（长帧时看是谁）
 var _long: Array = []            # 长帧：[毫秒, 帧号, Boss 状态 / 招, 拆城队列, 炸了几下]
 
 
 func _ready() -> void:
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if _added.size() < 400 and n.get_child_count() > 0:
+			_added.append(str(n.name) + ("" if n.scene_file_path == "" else ":" + n.scene_file_path.get_file())))
 	_run.call_deferred()
 
 
@@ -31,9 +40,13 @@ func _process(delta: float) -> void:
 	if _heal and player != null and not player.dead:
 		player.melee.hp = player.melee.HP_MAX
 		player.mp = player.mp_max()
+	if dir != null:
+		_rift_fixed(false)
 	if dir != null and int(dir.get("state")) == 2:
 		if _skip > 0:
 			_skip -= 1
+			_pipe0 = _pipes()
+			_added.clear()
 			return
 		var ms := delta * 1000.0
 		_worst = maxf(_worst, ms)
@@ -45,7 +58,38 @@ func _process(delta: float) -> void:
 			var e := [snappedf(ms, 0.1), Engine.get_process_frames(), "%d/%s" % [int(boss.get("state")), str(boss.get("atk"))], (wk.get("q") as Array).size(), int(ws["done"]),
 				snappedf(float(wk.get("frame_ms")), 0.1), int(wk.get("frame_n"))]
 			_long.append(e)
-			print("[cb-frame] 长帧 %.1f ms · 帧 %d · Boss %s · 拆城队列 %d · 已炸 %d · 这帧炸楼 %.1f ms（%d 下）" % e)
+			print("[cb-frame] 长帧 %.1f ms · 帧 %d · Boss %s · 拆城队列 %d · 已炸 %d · 这帧炸楼 %.1f ms（%d 下）" % e + " · 这帧现编管线 %d · 新挂节点 %s" % [_pipes() - _pipe0, str(_added.slice(0, 10))])
+	_pipe0 = _pipes()
+	_added.clear()
+
+
+## 到现在为止现编的管线数：长帧里它涨了 = 有特效没预热到
+func _pipes() -> int:
+	return int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_MESH) + Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE)
+			+ Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW) + Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_CANVAS))
+
+
+var _rift_x0 := Transform3D()      # 裂隙刚建好时的位置朝向（相对落点：循环世界整体平移时不算动）
+var _rift_boss0 := Vector3.ZERO
+var _rift_seen := 0
+var _rift_off := 0.0
+var _rift_walk := 0.0
+
+
+## 裂隙钉在场景里（负责人 2026-12-16）：每帧量一下离刚建好时挪了 / 转了多少；last = 最后一次，出结论。打赢后裂隙已经合上，只看合上之前的
+func _rift_fixed(last: bool) -> void:
+	var rf: Variant = dir.get("_rift")
+	if rf != null and is_instance_valid(rf) and boss != null and is_instance_valid(boss):
+		var x := (rf as Node3D).global_transform
+		var spot: Vector3 = dir.get("_spot")
+		x.origin -= spot
+		if _rift_seen == 0:
+			_rift_x0 = x
+		_rift_seen += 1
+		_rift_off = maxf(_rift_off, x.origin.distance_to(_rift_x0.origin) + x.basis.x.distance_to(_rift_x0.basis.x) + x.basis.y.distance_to(_rift_x0.basis.y))
+		_rift_walk = maxf(_rift_walk, Vector2(boss.global_position.x - spot.x, boss.global_position.z - spot.z).length())
+	if last:
+		_check(_rift_seen > 1 and _rift_off < 0.01, "裂隙钉在场景里：量了 %d 次，最多挪 / 转了 %.4f（Boss 期间离开落点最远 %.1f 米）" % [_rift_seen, _rift_off, _rift_walk])
 
 
 func _secs(t: float) -> void:
@@ -84,17 +128,30 @@ func _run() -> void:
 	var cam: CameraRig = dir.get("cam")
 	cam.capture_mouse = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	to_crossing(dir.get("level"), player)
 	await _secs(0.8)
 	print("[cb-test] 模式 ", mode, " 主角境界 ", player.realm_idx, " 位置 ", player.global_position.snapped(Vector3.ONE))
 	dir.call("start")
 	boss = dir.get("boss")
 	_check(boss != null, "导演建出了 Boss")
-	await _secs(1.3)
-	await _shot("intro1")
-	await _secs(1.6)
-	await _shot("intro2")
-	await _secs(2.1)
-	await _shot("intro3")
+	if mode == "intro":
+		for i in INTRO_AT.size():
+			while float(dir.get("_st")) < float(INTRO_AT[i]) and int(dir.get("state")) == 1:
+				await get_tree().process_frame
+			var rf: Variant = dir.get("_rift")
+			var c3 := get_viewport().get_camera_3d()
+			if rf != null and is_instance_valid(rf) and c3 != null:
+				var rp: Vector3 = (rf as Node3D).global_position
+				print("[cb-test] 裂隙 _st %.2f 自己的钟 %.2f 位置 %s 屏幕 %s 视野 %.0f 镜头 %s" % [float(dir.get("_st")), float((rf as Node).get("_t")), str(rp.snapped(Vector3.ONE * 0.1)),
+						str(c3.unproject_position(rp).round()), c3.fov, str(c3.global_position.snapped(Vector3.ONE * 0.1))])
+			await _shot("in_%02d" % i)
+	else:
+		await _secs(1.3)
+		await _shot("intro1")
+		await _secs(1.6)
+		await _shot("intro2")
+		await _secs(2.1)
+		await _shot("intro3")
 	while int(dir.get("state")) != 2 and t < 90.0:
 		await get_tree().process_frame
 		t += get_process_delta_time()
@@ -110,10 +167,27 @@ func _run() -> void:
 		await _ground_test()
 	elif mode == "cam":
 		await _cam_test()
+	elif mode == "intro":
+		await _secs(3.5)
+		await _shot("in_sky")
+		# 裂隙绕一圈看：钉在场景里的东西，换个方向看它和楼的前后关系得对得上（Boss 这时已经走开了）
+		var sp: Vector3 = dir.get("_spot")
+		for k in 4:
+			var a := TAU * float(k) / 4.0 + 0.6
+			var e := sp + Vector3(cos(a) * 62.0, 0.0, sin(a) * 62.0)
+			e.y = maxf(float((dir.get("level") as Node).call("floor_at", e.x, e.z)), 0.0) + 3.0
+			for i in 12:
+				cam.cine_xf = Transform3D(Basis.looking_at((sp + Vector3.UP * 40.0 - e).normalized(), Vector3.UP), e)
+				cam.cine_fov = 75.0
+				cam.cine_k = 1.0
+				await get_tree().process_frame
+			await _shot("orbit%d" % k)
+		cam.cine_k = 0.0
 	else:
 		await _moves()
 		if mode == "all":
 			await _finish()
+	_rift_fixed(true)
 	print("[cb-test] 招式次数 ", boss.get("stat") if is_instance_valid(boss) else "-")
 	if is_instance_valid(boss):
 		var wk: Node = boss.get("wreck")
@@ -336,6 +410,13 @@ func _feet(when: String) -> void:
 	_check(absf(lo) < 0.6, "%s时脚踩在街面上（%.2f 米）" % [when, lo])
 
 
+## 2026-12-10 涩谷挂了搜打撤后出生点挪到外城一圈（700 米开外）：自检先把主角送回路口边的八公口（关卡的 SPAWN），Boss 才在范围里
+static func to_crossing(lvl: Node, player: Node3D) -> void:
+	var sp: Vector3 = (lvl.get_script() as GDScript).get_script_constant_map()["SPAWN"]
+	player.global_position = Vector3(sp.x, float(lvl.call("floor_at", sp.x, sp.z)) + 0.1, sp.z)
+	player.set("velocity", Vector3.ZERO)
+
+
 ## 把主角放到 Boss 正前方 dist 米（alt > 0：空中，切进空战）
 func _place(dist: float, alt := 0.0, side := 0.0) -> void:
 	var b := boss.global_position
@@ -408,7 +489,7 @@ func _moves() -> void:
 	# ---- 二阶（空中）
 	_place(36.0, 18.0)
 	await _secs(0.8)
-	await _move("shards", [[0.6, "shards_a"], [1.35, "shards_b"]], 3.0)
+	await _move("shards", [[0.68, "shards_a"], [1.15, "shards_b"], [1.5, "shards_c"]], 3.0)
 	_place(34.0, 20.0)
 	await _secs(0.6)
 	await _move("ring", [[0.6, "ring_a"], [1.3, "ring_b"], [1.8, "ring_c"]], 2.8)

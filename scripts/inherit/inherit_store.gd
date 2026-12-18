@@ -62,7 +62,70 @@ static var _tier_ids: Array = []     # 各品阶的 id 列表（按名录顺序�
 
 # ---------- 存档 ----------
 
+static var _remote_source: WeakRef
+static var _remote_revision := -1
+static var _remote_view: Dictionary = {}
+
+
+static func is_remote() -> bool:
+	return Profile.is_remote()
+
+
+static func _read() -> Dictionary:
+	# 图鉴、红点与技能查询会反复读同一份账本。只在本人版本变化时复制，避免每帧按全图鉴平方级复制。
+	if not is_remote():
+		return data()
+	var actions := Profile.remote_actions()
+	var revision := actions.view_revision() if Profile.has_remote_inherit() else 0
+	var same_owner: bool = actions != null and _remote_source != null and _remote_source.get_ref() == actions
+	if same_owner and revision == _remote_revision:
+		return _remote_view
+	var prior := _remote_view if same_owner else {}
+	_remote_source = weakref(actions) if actions != null else null
+	_remote_revision = revision
+	_remote_view = Profile.remote_inherit()
+	if _remote_view.is_empty():
+		# 入房未确认、退出或坏档都不能回退到本地档或触发化龙见面礼。
+		_remote_view = {"v": V, "granted": false, "owned": {}, "eq": "", "bound": "", "draws": 0,
+				"pity": {"since_hi": 0, "since_top": 0}, "mats": {"shougu": 0, "lingjing": 0, "guhun": 0},
+				"shard_k": Defs.SHARD_K, "shard_tiers": [0, 0, 0, 0, 0, 0]}
+	elif prior.get("granted", false):
+		# 已读和入册只影响本会话红点，不能把旧余额或别的账号的标记写回服务端。
+		_remote_view["seen"] = prior.get("seen", {})
+		for id: String in _remote_view.owned:
+			var old: Dictionary = prior.owned.get(id, {})
+			_remote_view.owned[id]["new"] = old.is_empty() or old.get("new", false)
+			_remote_view.owned[id]["in"] = old.get("in", false)
+	return _remote_view
+
+
+static func request_remote(action: Dictionary) -> Dictionary:
+	# 只传操作选择。回执与更新后的本人快照都装好才准许揭示，不在本机预抽或预扣。
+	var actions := Profile.remote_actions()
+	if actions == null or not actions.submit_inherit(action):
+		return {"ok": false, "code": "NOT_READY"}
+	var result: Dictionary = await actions.inherit_finished
+	if result.get("ok", false):
+		last_err = ""
+		if result.op == "draw":
+			last_refund = int(result.refund)
+	return result
+
+
+static func fuse_intent(ids: Array) -> Dictionary:
+	# 同一种传承可投入多份，合成唯一计数行，保留原界面的多选语义。
+	var counts := {}
+	for id: String in ids:
+		counts[id] = int(counts.get(id, 0)) + 1
+	var inputs := []
+	for id: String in counts:
+		inputs.append({"id": id, "count": counts[id]})
+	return {"op": "fuse", "inputs": inputs}
+
+
 static func data() -> Dictionary:
+	if is_remote():
+		return _read().duplicate(true)
 	var d := Profile.data()
 	if not (d.get("inherit") is Dictionary):
 		d["inherit"] = {}
@@ -78,6 +141,9 @@ static func data() -> Dictionary:
 
 
 static func _save() -> void:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return
 	if autosave:
 		Profile.save()
 
@@ -228,7 +294,7 @@ static func _grant_starter(h: Dictionary) -> void:
 static func _e(id: String) -> Variant:
 	if not Defs.has(id):
 		return null
-	var own: Dictionary = data()["owned"]
+	var own: Dictionary = _read()["owned"]
 	var e: Variant = own.get(id)
 	return e if e is Dictionary else null
 
@@ -278,8 +344,8 @@ static func is_owned(id: String) -> bool:
 ## 收集度：拥有的（名录里认识的）有几枚
 static func collect_count() -> int:
 	var n := 0
-	for k: String in (data()["owned"] as Dictionary).keys():
-		if Defs.has(k) and (data()["owned"] as Dictionary)[k] is Dictionary:
+	for k: String in (_read()["owned"] as Dictionary).keys():
+		if Defs.has(k) and (_read()["owned"] as Dictionary)[k] is Dictionary:
 			n += 1
 	return n
 
@@ -293,12 +359,12 @@ static func owned_ids() -> Array:
 
 
 static func mat(k: String) -> int:
-	return maxi(_i((data()["mats"] as Dictionary).get(k, 0)), 0)
+	return maxi(_i((_read()["mats"] as Dictionary).get(k, 0)), 0)
 
 
 ## 传承碎片（§十八 五阶各自记账）：t = 0..4 → 那一阶的个数；-1（或越界）→ 五阶合计
 static func shards(t := -1) -> int:
-	var a: Array = data()["shard_tiers"]
+	var a: Array = _read()["shard_tiers"]
 	if t >= 0 and t < a.size():
 		return maxi(_i(a[t]), 0)
 	var n := 0
@@ -313,7 +379,7 @@ static func shard_total() -> int:
 
 ## 五阶碎片的个数（拷贝）[凡, 灵, 玄, 天, 神]
 static func shard_arr() -> Array:
-	return (data()["shard_tiers"] as Array).duplicate()
+	return (_read()["shard_tiers"] as Array).duplicate()
 
 
 # ---------- 份数（2026-11-27 消耗品，DESIGN §十三）----------
@@ -343,6 +409,9 @@ static func can_use(id: String) -> bool:
 
 ## 老接口（§十三「化龙一次扣一份」，§十四 作废，游戏里没人调了，留给老自检）：扣一份；永久的不扣、返回 true；份数 0 / 没有 → false
 static func use_one(id: String) -> bool:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return false
 	last_err = ""
 	var e: Variant = _e(id)
 	if e == null:
@@ -361,6 +430,9 @@ static func use_one(id: String) -> bool:
 
 ## 老接口（§十三 的退回，§十四 作废）：加回一份。永久的 / 没有 → false
 static func refund_one(id: String) -> bool:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return false
 	var e: Variant = _e(id)
 	if e == null:
 		return false
@@ -438,7 +510,7 @@ static func bound_id() -> String:
 
 ## 存档里记的本命（不管能不能用；界面「本命」标记、一键放入的排序用）
 static func bound_id_raw() -> String:
-	return str(data().get("bound", ""))
+	return str(_read().get("bound", ""))
 
 
 static func is_bound(id: String) -> bool:
@@ -526,7 +598,7 @@ static func boost_avail() -> int:
 
 
 static func pity() -> Dictionary:
-	var h := data()
+	var h := _read()
 	var p: Dictionary = h["pity"]
 	var sh := int(p["since_hi"])
 	var st := int(p["since_top"])
@@ -551,7 +623,7 @@ static func has_news() -> bool:
 static func draw_news() -> bool:
 	if draw_max() <= 0:
 		return false
-	var seen: Variant = data().get("seen")
+	var seen: Variant = _read().get("seen")
 	if not (seen is Dictionary):
 		return true
 	for m: Array in Defs.MATS:
@@ -565,7 +637,7 @@ static func mark_seen() -> void:
 	var s := {}
 	for m: Array in Defs.MATS:
 		s[m[0]] = mat(str(m[0]))
-	var h := data()
+	var h := _read()
 	if h.get("seen") is Dictionary and (h["seen"] as Dictionary) == s:
 		return
 	h["seen"] = s
@@ -636,6 +708,9 @@ static func mark_shelved(ids: Array) -> void:
 ##   已有别的本命、没带 force → 拒绝，返回「BIND_HINT「旧名」」、last_replace = true（界面弹确认「将替换当前本命『化龙』」，确认了 bind(id, true)）。
 ##   替换：旧的那枚能力没了（要换回来得再花它一份）；熟练 / 觉醒按传承各自保留，Defs.RESET_ON_SWAP = true 时旧的清零。
 static func bind(id: String, force := false) -> String:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return _fail("请等待服务端确认")
 	last_err = ""
 	last_replace = false
 	if Profile.in_raid():
@@ -683,6 +758,9 @@ static func equip(id: String) -> String:
 
 ## 放弃本命（能力没了，要再吃一份才回来）。只给自检 / 老调用方；界面里没有这个按钮
 static func unequip() -> String:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return _fail("请等待服务端确认")
 	last_err = ""
 	if Profile.in_raid():
 		return _fail(LOCK_EQUIP)
@@ -800,6 +878,9 @@ static func roll_base(boosted := false) -> int:
 ## 得到一份（2026-11-27 消耗品）：份数 cnt + 1；没有 → 获得（NEW，cnt 1）；有、觉醒 < 4 → 同时觉醒下一个技能；觉醒 4/4 → 只加份数（"copy"）。
 ## 返回 {outcome: "new" | "awaken" | "copy", aw, cnt, spare}（spare = cnt，给还没改的老调用方）
 static func _gain(id: String) -> Dictionary:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return {}
 	var own: Dictionary = data()["owned"]
 	var e: Variant = own.get(id)
 	if not (e is Dictionary):
@@ -830,6 +911,9 @@ static var last_refund := 0      # 上一次 draw 退回了几个古魂（落在
 ## 古魂按顺序给这一批里「不加持也会出凡阶」的抽（首抽 / 天阶 / 神阶 / 十连保底那几抽本来就不出凡阶，加持了白费）；用不上的退回（last_refund）。
 ## 十连（n = 10）：前 9 张都没有玄阶以上时，第 10 张保底玄阶以上。神阶：定向（rate_up_id）有 RATE_UP 的概率是它。
 static func draw(n: int, boost: int) -> Array:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return []
 	last_err = ""
 	if Profile.in_raid():
 		_fail(LOCK_DRAW)
@@ -893,6 +977,9 @@ static func draw(n: int, boost: int) -> Array:
 ## 碎片合成：花 SYNTH_COST[t] 个**本阶**碎片（§十八：t = 目标的品阶），得指定传承一份（份数 + 1；没有 → 获得，有 → 觉醒下一个 / 觉醒满了只加份数）。
 ## 成功 {ok: true, id, tier, cost, outcome, aw, cnt, spare}；失败 {ok: false, err}
 static func synth(id: String) -> Dictionary:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return _fd("请等待服务端确认")
 	last_err = ""
 	if Profile.in_raid():
 		return _fd(LOCK_SYNTH)
@@ -912,6 +999,9 @@ static func synth(id: String) -> Dictionary:
 ## 随机得一份高一阶的传承。份数从 cnt 里取（§十四：本命那枚也能用，能力不受影响；force 参数留给老调用方，没用了）。
 ## 成功 {ok: true, id, tier, from, outcome, aw, cnt, spare}；失败 {ok: false, err}
 static func fuse(ids: Array, _force := false) -> Dictionary:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return _fd("请等待服务端确认")
 	last_err = ""
 	last_keep = false
 	if Profile.in_raid():
@@ -950,6 +1040,9 @@ static func fuse(ids: Array, _force := false) -> Dictionary:
 ## 分解 n 份 → 本阶碎片（DUP_SHARDS[t] × n，约合成价一成；§十八 记到这一枚的品阶）。返回得到的碎片数；0 = 没分（原因在 last_err）。
 ## n 夹到 0..份数（§十四：本命那枚也能分，能力不受影响；force 参数留给老调用方）
 static func decompose(id: String, n := 1, force := false) -> int:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return 0
 	last_err = ""
 	last_keep = false
 	if Profile.in_raid():
@@ -978,6 +1071,9 @@ static func decompose(id: String, n := 1, force := false) -> int:
 ## 熟练经验：溢出接着升，满级为止。返回 {lv0, lv1, unlocked: [升级途中新解锁的技能下标…], milestones: [跨过的里程碑等级…], gained}
 static func add_exp(id: String, v: float, do_save := true) -> Dictionary:
 	var res := {"lv0": 0, "lv1": 0, "unlocked": [], "milestones": [], "gained": 0.0}
+	# 局内收益待权威结算，不作本地模拟入账。
+	if is_remote():
+		return res
 	var e: Variant = _e(id)
 	if e == null:
 		return res
@@ -1012,6 +1108,9 @@ static func add_exp(id: String, v: float, do_save := true) -> Dictionary:
 
 ## 材料加减（{k: n}，n 可以是负数，结果不低于 0；不认识的材料忽略）
 static func add_mats(d: Dictionary, do_save := true) -> void:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return
 	var ms: Dictionary = data()["mats"]
 	var ch := false
 	for k: Variant in d.keys():
@@ -1029,6 +1128,9 @@ static func add_mats(d: Dictionary, do_save := true) -> void:
 
 ## t 阶碎片加减（§十八；n 可以是负数，结果夹在 0..MAX_SHARD；t 越界忽略）
 static func add_shards(t: int, n: int, do_save := true) -> void:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return
 	if t < 0 or t >= Defs.TIERS.size() or n == 0:
 		return
 	(data()["shard_tiers"] as Array)[t] = clampi(shards(t) + n, 0, MAX_SHARD)
@@ -1048,6 +1150,9 @@ static func add_shard(n: int, do_save := true, t := 0) -> void:
 ## 返回 {exp: add_exp 的结果, mats: 实收的 {k: n}, shards: 实收的 [五阶], lost_mats: 丢的 {k: n}, lost_shards: 丢的 [五阶]}
 static func settle(ok: bool, exp_id: String, exp_v: float, mats: Dictionary, shard_n: Variant) -> Dictionary:
 	var res := {"exp": add_exp(exp_id, exp_v, false), "mats": {}, "shards": [0, 0, 0, 0, 0], "lost_mats": {}, "lost_shards": [0, 0, 0, 0, 0]}
+	# 局内收益待权威结算，不作本地模拟入账。
+	if is_remote():
+		return res
 	var keep_m := {}
 	for k: Variant in mats.keys():
 		if Defs.mat_name(str(k)) == "":
@@ -1080,6 +1185,9 @@ static func settle(ok: bool, exp_id: String, exp_v: float, mats: Dictionary, sha
 ## 直接给一份：lv / aw 只往上抬（已有的不降级）；能用的顺手设成本命（不花份数）。cnt_to >= 0 → 份数直接设成它（自检要能摆成 0 / 1 份）；
 ## 默认 -1 = 新得的给 1 份、已有的份数不动。返回是否认识这个 id
 static func grant(id: String, lv_to := 1, aw_to := 0, equip_it := true, cnt_to := -1) -> bool:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return false
 	if not Defs.has(id):
 		return false
 	var own: Dictionary = data()["owned"]
@@ -1108,6 +1216,9 @@ const SHARD_TEST_K := Defs.SHARD_K      # --inherit-mats=n：每阶碎片 = n ×
 ## --inherit-max（化龙满级满觉醒、99 份、本命）/ --inherit-grant=<id>[:lv[:aw[:cnt]]]（可以写几个；cnt 不写 = 新得 1 份、已有的不动）/
 ## --inherit-mats=<n>（三种材料设成 n，五阶碎片各设成 n × SHARD_TEST_K）。返回做了什么（给日志）；没有这些开关返回 ""
 static func apply_cmdline(args: PackedStringArray = OS.get_cmdline_user_args()) -> String:
+	# 远端账本只接收服务端确认，旧同步接口不能重复结算。
+	if is_remote():
+		return ""
 	var done: Array = []
 	for a: String in args:
 		if a == "--inherit-max":

@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PF-60 网页存储 / 下载探针</title>
+<!--
+  PF-60（资源分包实测摸底）纯 JS 探针：CV-03 存储配额与速度、CV-05 下载对帧时的影响、CV-08 三种环境下存储与 SHA-256 能否用。
+  由 serve_pf60.py 提供（/blob/ 路由给测试字节）。页面不碰游戏、不联网，只访问同源地址。
+  参数（地址栏 ?a=b&c=d）：
+    run=env,store,frame   要跑的项（默认 env；auto=1 时自动开跑，否则点按钮）
+    sizes=1,4,16          CV-03 单个对象大小（MiB）
+    total=64              CV-03 每种大小写入总量（MiB）
+    max=0                 CV-03 配额压测：一直写 16 MiB 直到报错或到 max MiB（0 = 不做）
+    keep=0                1 = 写一份 64 MiB「留存数据」和时间戳不删，下次打开报告还在不在（测重启 / 清理后是否保留）
+    dlmb=32               CV-05 下载大小（MiB）
+    kbps=4096             CV-05 服务端限速（KB/s，0 = 不限）
+    work=0                CV-05 每帧额外占用主线程的毫秒数（模拟游戏一帧的工作量）
+  结果：每项一行 `[pf60] {json}` 打到控制台并显示在页面；全部结束打印 `[pf60] DONE`。页面底部「复制结果」可整段复制。
+-->
+<style>
+  body { font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif; margin: 16px; background: #f6f8fb; color: #1d2433; }
+  button { font-size: 14px; padding: 6px 12px; margin: 0 6px 6px 0; }
+  pre { background: #fff; border: 1px solid #ccd; padding: 10px; white-space: pre-wrap; word-break: break-all; max-height: 60vh; overflow: auto; }
+  #spin { display: inline-block; width: 14px; height: 14px; background: #3a7; vertical-align: middle; }
+  textarea { width: 100%; height: 120px; }
+</style>
+</head>
+<body>
+<h2>PF-60 网页存储 / 下载探针 <span id="spin"></span></h2>
+<div>
+  <button id="bEnv">环境（CV-08）</button>
+  <button id="bStore">存储配额与速度（CV-03）</button>
+  <button id="bFrame">下载期间帧时（CV-05）</button>
+  <button id="bAll">全部</button>
+  <button id="bClear">清掉本页写的存储</button>
+  <button id="bCopy">复制结果</button>
+</div>
+<div id="state">空闲</div>
+<pre id="out"></pre>
+<textarea id="dump" readonly></textarea>
+<script src="sha256.js"></script>
+<script>
+"use strict";
+const Q = new URLSearchParams(location.search);
+const P = {
+  run: (Q.get("run") || "env").split(","),
+  sizes: (Q.get("sizes") || "1,4,16").split(",").map(Number),
+  total: Number(Q.get("total") || 64),
+  max: Number(Q.get("max") || 0),
+  keep: Q.get("keep") === "1",
+  dlmb: Number(Q.get("dlmb") || 32),
+  kbps: Number(Q.get("kbps") || 4096),
+  work: Number(Q.get("work") || 0),
+  auto: Q.get("auto") === "1",
+};
+const MiB = 1048576;
+const results = [];
+const out = document.getElementById("out");
+const stateEl = document.getElementById("state");
+function emit(obj) {
+  obj.t = Math.round(performance.now());
+  results.push(obj);
+  const line = "[pf60] " + JSON.stringify(obj);
+  console.log(line);
+  out.textContent += line + "\n";
+  document.getElementById("dump").value = JSON.stringify({ href: location.href, ua: navigator.userAgent, results }, null, 1);
+}
+function state(s) { stateEl.textContent = s; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const r1 = (v) => Math.round(v * 10) / 10;
+
+// 页面上一个一直转的色块：肉眼也能看出卡顿
+let spinT = 0;
+(function spin() { spinT++; document.getElementById("spin").style.transform = "rotate(" + (spinT * 6) + "deg)"; requestAnimationFrame(spin); })();
+
+function randomBytes(n) {
+  const u = new Uint8Array(n);
+  for (let i = 0; i < n; i += 65536) crypto.getRandomValues(u.subarray(i, Math.min(n, i + 65536)));
+  return u;
+}
+
+// ---------- IndexedDB 小工具 ----------
+const DB_NAME = "pf60_probe";
+function idbOpen() {
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open(DB_NAME, 1);
+    rq.onupgradeneeded = () => { rq.result.createObjectStore("blobs"); };
+    rq.onsuccess = () => res(rq.result);
+    rq.onerror = () => rej(rq.error);
+    rq.onblocked = () => rej(new Error("blocked"));
+  });
+}
+function idbTx(db, mode, fn) {
+  return new Promise((res, rej) => {
+    const tx = db.transaction("blobs", mode);
+    let val;
+    const st = tx.objectStore("blobs");
+    const rq = fn(st);
+    if (rq) rq.onsuccess = () => { val = rq.result; };
+    tx.oncomplete = () => res(val);
+    tx.onerror = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error || new Error("abort"));
+  });
+}
+async function estimate() {
+  if (!navigator.storage || !navigator.storage.estimate) return null;
+  try { const e = await navigator.storage.estimate(); return { quotaMB: r1(e.quota / MiB), usageMB: r1(e.usage / MiB) }; } catch (e) { return { err: String(e) }; }
+}
+async function uaMemory() {
+  if (!performance.measureUserAgentSpecificMemory || !self.crossOriginIsolated) return null;
+  try { const m = await performance.measureUserAgentSpecificMemory(); return r1(m.bytes / MiB); } catch (e) { return String(e); }
+}
+
+// ---------- CV-08 环境 ----------
+async function runEnv() {
+  state("环境检查中…");
+  const env = {
+    test: "env", origin: location.origin, isSecureContext: self.isSecureContext, crossOriginIsolated: self.crossOriginIsolated,
+    hasIndexedDB: "indexedDB" in self, hasCaches: "caches" in self, hasSubtle: !!(self.crypto && crypto.subtle),
+    hasStorageManager: !!navigator.storage, hasOPFS: !!(navigator.storage && navigator.storage.getDirectory),
+    hasUAMemory: !!performance.measureUserAgentSpecificMemory, hasPerfMemory: !!performance.memory, ua: navigator.userAgent,
+  };
+  // IndexedDB 往返 1 MiB
+  try {
+    const db = await idbOpen();
+    const b = randomBytes(MiB);
+    await idbTx(db, "readwrite", (s) => s.put(b.buffer, "env_rt"));
+    const back = await idbTx(db, "readonly", (s) => s.get("env_rt"));
+    await idbTx(db, "readwrite", (s) => s.delete("env_rt"));
+    db.close();
+    env.idbRoundTrip = back && back.byteLength === MiB ? "ok" : "bad";
+  } catch (e) { env.idbRoundTrip = "失败：" + e; }
+  // Cache Storage 往返
+  if (env.hasCaches) {
+    try {
+      const c = await caches.open("pf60_probe");
+      await c.put("/pf60_env_rt", new Response(randomBytes(MiB)));
+      const r = await c.match("/pf60_env_rt");
+      env.cacheRoundTrip = r && (await r.arrayBuffer()).byteLength === MiB ? "ok" : "bad";
+      await caches.delete("pf60_probe");
+    } catch (e) { env.cacheRoundTrip = "失败：" + e; }
+  }
+  if (navigator.storage) {
+    env.estimate = await estimate();
+    try { env.persisted = await navigator.storage.persisted(); } catch (e) { env.persisted = "失败：" + e; }
+  }
+  // SHA-256：crypto.subtle 与纯 JS 各算一遍 16 MiB，核对一致
+  const data = randomBytes(16 * MiB);
+  let t0 = performance.now();
+  const js = pf60Sha256().update(data).hex();
+  env.jsSha256_16MiB_ms = Math.round(performance.now() - t0);
+  if (env.hasSubtle) {
+    try {
+      t0 = performance.now();
+      const d = await crypto.subtle.digest("SHA-256", data);
+      env.subtleSha256_16MiB_ms = Math.round(performance.now() - t0);
+      const hex = Array.from(new Uint8Array(d), (x) => x.toString(16).padStart(2, "0")).join("");
+      env.sha256Match = hex === js;
+    } catch (e) { env.subtleSha256 = "失败：" + e; }
+  }
+  env.uaMemoryMB = await uaMemory();
+  emit(env);
+  // 留存检查（keep=1 写过的话）
+  try {
+    const db = await idbOpen();
+    const mark = await idbTx(db, "readonly", (s) => s.get("keep_marker"));
+    const keepData = await idbTx(db, "readonly", (s) => s.get("keep_data"));
+    db.close();
+    emit({ test: "keep_check", marker: mark || null, ageMin: mark ? r1((Date.now() - mark.ts) / 60000) : null,
+           keepDataMB: keepData ? r1(keepData.byteLength / MiB) : 0 });
+  } catch (e) { emit({ test: "keep_check", err: String(e) }); }
+}
+
+// ---------- CV-03 存储配额与速度 ----------
+async function runStore() {
+  const before = await estimate();
+  const db = await idbOpen();
+  for (const sz of P.sizes) {
+    const n = Math.max(1, Math.ceil(P.total / sz));
+    const bufs = [];
+    for (let i = 0; i < n; i++) bufs.push(randomBytes(sz * MiB));
+    state(`IndexedDB 写 ${n} × ${sz} MiB…`);
+    let t0 = performance.now();
+    let maxPut = 0;
+    for (let i = 0; i < n; i++) {
+      const t1 = performance.now();
+      await idbTx(db, "readwrite", (s) => s.put(bufs[i].buffer, `s${sz}_${i}`));
+      maxPut = Math.max(maxPut, performance.now() - t1);
+    }
+    const wMs = performance.now() - t0;
+    const mid = await estimate();
+    state(`IndexedDB 读 ${n} × ${sz} MiB…`);
+    t0 = performance.now();
+    let maxGet = 0, okBytes = 0;
+    for (let i = 0; i < n; i++) {
+      const t1 = performance.now();
+      const v = await idbTx(db, "readonly", (s) => s.get(`s${sz}_${i}`));
+      maxGet = Math.max(maxGet, performance.now() - t1);
+      okBytes += v ? v.byteLength : 0;
+    }
+    const rMs = performance.now() - t0;
+    emit({ test: "idb", objMiB: sz, count: n, writeMs: Math.round(wMs), writeMiBps: r1(n * sz / wMs * 1000), maxPutMs: Math.round(maxPut),
+           readMs: Math.round(rMs), readMiBps: r1(n * sz / rMs * 1000), maxGetMs: Math.round(maxGet), readBackOk: okBytes === n * sz * MiB,
+           estimateBefore: before, estimateAfterWrite: mid });
+    await idbTx(db, "readwrite", (s) => { for (let i = 0; i < n; i++) s.delete(`s${sz}_${i}`); return null; });
+    if ("caches" in self) {
+      state(`Cache Storage 写读 ${n} × ${sz} MiB…`);
+      try {
+        const c = await caches.open("pf60_probe");
+        t0 = performance.now();
+        for (let i = 0; i < n; i++) await c.put(`/pf60_s${sz}_${i}`, new Response(bufs[i]));
+        const cw = performance.now() - t0;
+        t0 = performance.now();
+        let cb = 0;
+        for (let i = 0; i < n; i++) { const r = await c.match(`/pf60_s${sz}_${i}`); cb += (await r.arrayBuffer()).byteLength; }
+        const cr = performance.now() - t0;
+        await caches.delete("pf60_probe");
+        emit({ test: "cache", objMiB: sz, count: n, writeMs: Math.round(cw), writeMiBps: r1(n * sz / cw * 1000), readMs: Math.round(cr),
+               readMiBps: r1(n * sz / cr * 1000), readBackOk: cb === n * sz * MiB });
+      } catch (e) { emit({ test: "cache", objMiB: sz, err: String(e) }); }
+    } else {
+      emit({ test: "cache", objMiB: sz, skipped: "没有 caches（非安全上下文）" });
+    }
+  }
+  if (P.max > 0) {
+    state(`配额压测：每次 16 MiB，直到报错或 ${P.max} MiB…`);
+    const chunk = randomBytes(16 * MiB);
+    let written = 0, err = null;
+    const t0 = performance.now();
+    while (written < P.max) {
+      try { await idbTx(db, "readwrite", (s) => s.put(chunk.buffer.slice(0), `q_${written}`)); written += 16; }
+      catch (e) { err = String(e && e.name ? e.name + ": " + e.message : e); break; }
+    }
+    const est = await estimate();
+    emit({ test: "quota", wroteMiB: written, stoppedBy: err || "到达 max", ms: Math.round(performance.now() - t0), estimate: est });
+    await idbTx(db, "readwrite", (s) => { for (let w = 0; w < written; w += 16) s.delete(`q_${w}`); return null; });
+  }
+  if (P.keep) {
+    await idbTx(db, "readwrite", (s) => s.put({ ts: Date.now(), href: location.href }, "keep_marker"));
+    await idbTx(db, "readwrite", (s) => s.put(randomBytes(64 * MiB).buffer, "keep_data"));
+    emit({ test: "keep_write", note: "已写 keep_marker 和 64 MiB keep_data，下次打开本页（run=env）会报告是否还在" });
+  }
+  db.close();
+  emit({ test: "store_done", estimateEnd: await estimate() });
+}
+
+// ---------- CV-05 下载期间帧时 ----------
+function frameRecorder() {
+  const iv = [];
+  let last = performance.now(), on = true;
+  function f(now) {
+    iv.push(now - last); last = now;
+    if (P.work > 0) { const end = performance.now() + P.work; while (performance.now() < end) { /* 模拟一帧的工作量 */ } }
+    if (on) requestAnimationFrame(f);
+  }
+  requestAnimationFrame(f);
+  return { stop() { on = false; return iv; } };
+}
+function stats(iv) {
+  const a = iv.slice(1).sort((x, y) => x - y);
+  if (!a.length) return {};
+  const p = (q) => r1(a[Math.min(a.length - 1, Math.floor(a.length * q))]);
+  return { frames: a.length, p50: p(0.5), p95: p(0.95), p99: p(0.99), max: r1(a[a.length - 1]),
+           over25: a.filter((x) => x > 25).length, over33: a.filter((x) => x > 33.4).length, over50: a.filter((x) => x > 50).length };
+}
+const WORKER_SRC = `
+self.onmessage = async (ev) => {
+  const { url, mode, sha } = ev.data;
+  if (sha) importScripts(sha);
+  const t0 = performance.now();
+  const r = await fetch(url);
+  const buf = await r.arrayBuffer();
+  const dl = performance.now() - t0;
+  let hashMs = 0;
+  if (mode === "hash") { const t1 = performance.now(); pf60Sha256().update(new Uint8Array(buf)).hex(); hashMs = performance.now() - t1; }
+  if (mode === "idb") {
+    await new Promise((res, rej) => {
+      const rq = indexedDB.open("pf60_probe", 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("blobs");
+      rq.onsuccess = () => { const db = rq.result; const tx = db.transaction("blobs", "readwrite"); tx.objectStore("blobs").put(buf, "dl_worker");
+        tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => rej(tx.error); };
+      rq.onerror = () => rej(rq.error);
+    });
+  }
+  const total = performance.now() - t0;
+  if (mode === "transfer") self.postMessage({ dl, total, hashMs, bytes: buf.byteLength, buf }, [buf]);
+  else self.postMessage({ dl, total, hashMs, bytes: buf.byteLength });
+};`;
+function blobUrl(tag) { return new URL(`blob/${tag}.bin?mb=${P.dlmb}&kbps=${P.kbps}&seed=${Math.floor(Math.random() * 1e9)}`, location.href).href; }
+async function phase(name, fn) {
+  state(`CV-05：${name}…`);
+  await sleep(300);
+  const rec = frameRecorder();
+  const t0 = performance.now();
+  let info = {};
+  try { info = (await fn()) || {}; } catch (e) { info = { err: String(e) }; }
+  const ms = performance.now() - t0;
+  await sleep(300);
+  const st = stats(rec.stop());
+  emit({ test: "frame", phase: name, dlMiB: P.dlmb, kbps: P.kbps, work: P.work, ms: Math.round(ms), ...info, ...st });
+}
+async function runFrame() {
+  const wurl = URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" }));
+  const sha = new URL("sha256.js", location.href).href;
+  const inWorker = (mode) => new Promise((res, rej) => {
+    const w = new Worker(wurl);
+    w.onmessage = (ev) => { w.terminate(); const d = ev.data; res({ dlMs: Math.round(d.dl), hashMs: Math.round(d.hashMs), bytesOk: d.bytes === P.dlmb * MiB }); };
+    w.onerror = (e) => { w.terminate(); rej(e.message || e); };
+    w.postMessage({ url: blobUrl("w_" + mode), mode, sha });
+  });
+  await phase("空闲基线 3 秒", () => sleep(3000));
+  await phase("主线程 fetch→arrayBuffer", async () => { const b = await (await fetch(blobUrl("m"))).arrayBuffer(); return { bytesOk: b.byteLength === P.dlmb * MiB }; });
+  await phase("主线程 fetch 流式读入预分配缓冲", async () => {
+    const r = await fetch(blobUrl("ms"));
+    const len = Number(r.headers.get("Content-Length"));
+    const u = new Uint8Array(len); let off = 0;
+    const rd = r.body.getReader();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; u.set(value, off); off += value.length; }
+    return { bytesOk: off === len };
+  });
+  await phase("Worker fetch→转移回主线程", () => inWorker("transfer"));
+  await phase("主线程 fetch + 主线程写 IndexedDB", async () => {
+    const b = await (await fetch(blobUrl("mi"))).arrayBuffer();
+    const t1 = performance.now();
+    const db = await idbOpen(); await idbTx(db, "readwrite", (s) => s.put(b, "dl_main")); db.close();
+    return { idbMs: Math.round(performance.now() - t1) };
+  });
+  await phase("Worker fetch + Worker 写 IndexedDB", () => inWorker("idb"));
+  await phase("主线程 fetch + 主线程纯 JS SHA-256", async () => {
+    const b = await (await fetch(blobUrl("mh"))).arrayBuffer();
+    const t1 = performance.now(); pf60Sha256().update(new Uint8Array(b)).hex();
+    return { hashMs: Math.round(performance.now() - t1) };
+  });
+  await phase("Worker fetch + Worker 纯 JS SHA-256", () => inWorker("hash"));
+  try { const db = await idbOpen(); await idbTx(db, "readwrite", (s) => { s.delete("dl_main"); s.delete("dl_worker"); return null; }); db.close(); } catch (e) { /* 清理失败不影响读数 */ }
+  URL.revokeObjectURL(wurl);
+}
+
+async function clearAll() {
+  try { indexedDB.deleteDatabase(DB_NAME); } catch (e) { /* 忽略 */ }
+  if ("caches" in self) { try { await caches.delete("pf60_probe"); } catch (e) { /* 忽略 */ } }
+  emit({ test: "cleared" });
+}
+
+let busy = false;
+async function go(list) {
+  if (busy) return;
+  busy = true;
+  try {
+    for (const k of list) {
+      if (k === "env") await runEnv();
+      else if (k === "store") await runStore();
+      else if (k === "frame") await runFrame();
+    }
+  } catch (e) { emit({ test: "error", err: String(e && e.stack || e) }); }
+  state("完成");
+  console.log("[pf60] DONE");
+  busy = false;
+}
+document.getElementById("bEnv").onclick = () => go(["env"]);
+document.getElementById("bStore").onclick = () => go(["store"]);
+document.getElementById("bFrame").onclick = () => go(["frame"]);
+document.getElementById("bAll").onclick = () => go(["env", "store", "frame"]);
+document.getElementById("bClear").onclick = () => clearAll();
+document.getElementById("bCopy").onclick = () => { const t = document.getElementById("dump"); t.select(); document.execCommand("copy"); };
+if (P.auto) go(P.run);
+</script>
+</body>
+</html>

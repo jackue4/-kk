@@ -1,0 +1,17 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/main.tscn" id="1"]
+[ext_resource type="Script" path="res://scripts/sfgate/sf_boot.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/sf_boss/se_boot.gd" id="3"]
+[ext_resource type="Script" path="res://_tasks/boss_hit/hit_walk.gd" id="4"]
+
+[node name="Main" instance=ExtResource("1")]
+
+[node name="SfBoot" type="Node" parent="."]
+script = ExtResource("2")
+
+[node name="SeBoot" type="Node" parent="."]
+script = ExtResource("3")
+
+[node name="HitWalk" type="Node" parent="."]
+script = ExtResource("4")

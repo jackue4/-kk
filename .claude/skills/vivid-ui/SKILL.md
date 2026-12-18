@@ -1,6 +1,6 @@
 ---
 name: vivid-ui
-description: 在修仙游戏（D:\GodotProjects\修仙游戏，Godot 4.7）里照「晴空漫画」规范新做或修改任何界面时用：全屏页 / 面板 / 弹窗 / 按钮 / 页签 / 进度条 / 局内 HUD 块 / 提示 / 结算 / 载入页 / 触屏按钮的样子和布局。用户说「做个界面 / 加个面板 / 改按钮样式 / UI 丑 / 换皮 / 手机上挤了 / HUD 挪个位置 / 弹个提示」时先用它；做传承卡、启灵、图鉴这几处例外页时也用它查边界。和 xiuxian-dev（通用开发流程）一起用。
+description: 在修仙游戏（magnolia_games 仓库 `xiuxian-RPG/游戏源码`，Godot 4.7）里照「晴空漫画」规范新做或修改任何界面时用：全屏页 / 面板 / 弹窗 / 按钮 / 页签 / 进度条 / 局内 HUD 块 / 提示 / 结算 / 载入页 / 触屏按钮的样子和布局。用户说「做个界面 / 加个面板 / 改按钮样式 / UI 丑 / 换皮 / 手机上挤了 / HUD 挪个位置 / 弹个提示」时先用它；做传承卡、启灵、图鉴这几处例外页时也用它查边界。和 xiuxian-dev（通用开发流程）一起用。
 ---
 
 # 照「晴空漫画」做界面（vivid-ui）
@@ -41,7 +41,7 @@ description: 在修仙游戏（D:\GodotProjects\修仙游戏，Godot 4.7）里�
 | 圆润面板 / 卡 | `VKSoft.shadow()` 先画软影 → `VKSoft.face()` / `panel()` 画面；格子底 `VKSoft.TILE`；地影 `VKSoft.soft()`；圆珠 `orb()` |
 | 按钮 | `VKSoftButton.make("文字", w, h, "pink")`（kind：pink 主操作 / blue / white / ink / lime / glass 局内）；属性 `icon_name / arrow / sub / badge / dot / selected / shine` |
 | 页签 | 圆润：`VKSoft.well()` 凹槽 + 自画粉色胶囊（照 page_grow 的做法）；或 `vk_tabs.gd`（硬边 line / chip） |
-| 进度条 | `vk_bar.gd`（`set_value`、`mirror`、`segs`、`text_l / text_r`） |
+| 进度条 | `slim_bar.gd`（圆润描边细条，2026-12-17 起全游戏统一；`set_value`、`col / col2`、`mirror`、`centered`、`notches`、`text`；别的画布里 `SlimBar.paint()`）；头顶 3D 小血条 `slim_bar_3d.gd`。老的斜切 `vk_bar.gd` 删了 |
 | 功能图标 | `VKIcons.draw(ci, "bag", rect, 主色, 点色)`；物品本身用 `assets/ui/icon_*.png` |
 | 画字 | `VK.text(ci, font, s, x, y_mid, fs, col, align, ow, oc)`、`VK.fit_fs()` 自动缩字 |
 | 装饰（每屏两三样） | `VK.head_tab / tag / slashes / cross / tri_squares / halftone / dots`，英文小字只当装饰 |
@@ -75,7 +75,6 @@ python _tasks/trailer/run_hidden.py . <日志前缀> --resolution 1701x900 [--re
 | 组件 / 转场 | `_tasks/vivid/gallery.gd -- <输出目录> [--web-fonts] [--page=a|b]` |
 | 触屏键 / 摇杆 / 演出题字 | `_tasks/vivid/ctrl_gallery.gd -- [--web-fonts]`（打印触屏层绘制调用数） |
 | 横幅 / 播报 / 载入页 | `_tasks/vivid/overlay_gallery.gd -- <输出目录> [--page=fx|veil|load] [--web-fonts]` |
-| 择境 / 入境 | `_tasks/vivid/select_gallery.gd -- <输出目录> [--web-fonts]` |
 | 大世界 HUD 互相压没压 | `_tasks/ui_kit/raid_hud_test.gd -- <输出目录> [前缀] [--desktop] [--web-fonts]` |
 | 备战 / 坊市 / 境界 | `_tasks/ui_kit/meta_ui_test.gd -- --meta-ui-test [--touch --lite --web-fonts]` |
 | 传承壳 / 养成 | `_tasks/inherit/ui_test.gd -- --inherit-ui-test=grow [--touch] [--web-fonts]` |

@@ -363,7 +363,7 @@ static func slam(g: Vector3, r: float, aw: bool, huge := false) -> void:
 		Vfx.space_crack(g + Vector3.UP * 1.5, rock(aw), 3.0, 5, 0.5, 0.4)
 	Sfx.play("fist_boom", 0.0, 0.6 if huge else 0.75)
 	Sfx.play("quake", -2.0, 0.7)
-	Sfx.play("rock_break", -4.0, 0.8)
+	Sfx.play("elem_earth_rise", -4.0, 0.94)
 
 
 # ---------------------------------------------------------------- 漫画冲击帧（只给本机的终结）

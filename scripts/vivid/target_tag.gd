@@ -2,15 +2,18 @@ extends Control
 ## 「晴空漫画」目标牌（2026-12-08 用户：「血条不要做在屏幕上了，做成 3d 的，显示在当前命中的这个怪物或敌对玩家身边」）。
 ## 只跟一个目标：最近一次被我打中（Vfx.damage_number → note）或正在近战 / 空战锁定（hud.gd → hold）的那个。
 ## 画在屏幕层（字和边才清楚），位置每帧按目标头顶投影到屏幕上，看起来挂在目标身边、随远近缩放：
-##   · 名字（得意黑白字墨边）+ 粉色 Lv 小签；
-##   · 斜切分段血条：墨边、深底、粉色两段色填充、掉血后一截白色慢慢收、黄绿前沿，右上角百分比；
-##   · 有架势的目标下面再一根细黄条；
+##   · 2026-12-17 负责人参考图换成和 Boss 条同款（slim_bar：胶囊、深色细描边）：「Lv.N 名字」粗斜体白字墨边，右上角百分比；
+##     红 → 橙细条，掉血后一截浅色慢慢收；有架势的目标下面再一根缩进的细黄条；
 ##   · 目标身体四角一副白色取景角（墨描边），每挨一下弹一下、牌子抖一下；
 ##   · 打死：条清空、取景角往里收、淡出。
 ## 每种敌人原来头顶的红色 3D 条（QuadMesh）不再显示（各自脚本里 layers = 0），队友的保留。
 ## 故意不写 class_name：const TargetTag := preload("res://scripts/vivid/target_tag.gd")。
 
 const VK := preload("res://scripts/vivid/vk.gd")
+const SlimBar := preload("res://scripts/vivid/slim_bar.gd")
+const HudPen := preload("res://scripts/vivid/hud_pen.gd")
+const BAR_A := Color("e8323c")
+const BAR_B := Color("ff8f2e")
 
 const HOLD := 4.0            # 最后一下之后挂多久
 const FADE := 0.3
@@ -72,6 +75,8 @@ static func _nearest(pos: Vector3) -> Node3D:
 
 ## 气血比例；拿不到返回 -1（不是能挂牌的目标）
 static func _ratio(n: Node) -> float:
+	if n.has_meta("top_bar"):
+		return -1.0      # 2026-12-16 血条已经在屏幕顶上了（raid_kit/rk_elite_bar.gd），身边不再挂一块
 	if n.has_method("hp_ratio") and n.get_method_argument_count("hp_ratio") == 0:
 		return float(n.call("hp_ratio"))
 	var hp: Variant = n.get("hp")
@@ -241,7 +246,7 @@ func _draw() -> void:
 				draw_polyline(pts, Color(1, 1, 1, 0.95 * a), 3.0)
 	# ---- 牌子：挂在取景框右上外侧（参考图三：条在目标身边；伤害数字从头顶往上飘，放头顶会撞上）；右边出屏就挂左边
 	var W := (230.0 if _boss else 168.0) * s
-	var H := (19.0 if _boss else 15.0) * s
+	var H := maxf(roundf((10.0 if _boss else 8.0) * s), 6.0)
 	var fs := int(round((20.0 if _boss else 17.0) * s))
 	var vw := get_viewport_rect().size
 	var left := c.x + half.x + 14.0 * s
@@ -249,55 +254,24 @@ func _draw() -> void:
 		left = c.x - half.x - 14.0 * s - W
 	var top := clampf(c.y - half.y + 2.0 * s, 70.0, vw.y - 120.0)
 	var bar := Rect2(Vector2(left, top + fs * 1.5 + 4.0 * s) + jit, Vector2(W, H))
-	# 名字行
-	var name_y := bar.position.y - fs * 0.75 - 4.0 * s
-	var x := bar.position.x + H * VK.SKEW
+	var pen := HudPen.Pen.new()
+	# 名字行：「Lv.N 名字」粗斜体（同 Boss 条），右上百分比
+	var name_y := bar.position.y - fs * 0.7 - 5.0 * s
+	var nm := _name if _name != "<null>" else ""
 	if _lv >= 0:
-		var lv_s := "Lv.%d" % _lv
-		var lfs := int(round(13.0 * s))
-		var lw := VK.text_w(_ft, lv_s, lfs) + 12.0 * s
-		var lr := Rect2(x, name_y - lfs * 0.62, lw, lfs * 1.24)
-		VK.fill(self, VK.para(lr), Color(VK.PINK, a), false)
-		VK.outline(self, VK.para(lr), Color(VK.INK, a), 1.5)
-		VK.text(self, _ft, lv_s, lr.get_center().x, lr.get_center().y, lfs, Color(1, 1, 1, a), 1)
-		x += lw + 6.0 * s
-	if _name != "":
-		var nfs := VK.fit_fs(_ft, _name, fs, bar.end.x - x - 40.0 * s, 11)
-		VK.text(self, _ft, _name, x, name_y, nfs, Color(1, 1, 1, a), 0, maxi(int(5.0 * s), 3), Color(VK.INK, a))
-	# 百分比（右上）
+		nm = ("Lv.%d  %s" % [_lv, nm]).strip_edges()
+	if nm != "":
+		var nf := SlimBar.name_font()
+		var nfs := VK.fit_fs(nf, nm, fs, W - 44.0 * s, 11)
+		pen.text(nf, nm, bar.position.x + 2.0 * s, name_y, nfs, Color(1, 1, 1, a), 0, maxi(int(5.0 * s), 3), Color(VK.INK, a))
 	var pct := "%d%%" % int(ceilf(_k * 100.0)) if _k > 0.0 else "0%"
-	VK.text(self, _ft, pct, bar.end.x, name_y, int(round(14.0 * s)), Color(VK.LIME if _k > 0.3 else VK.YELLOW, a), 2, maxi(int(4.0 * s), 3), Color(VK.INK, a))
-	# 条：墨色底座（往右下错一点 = 硬投影）→ 深色槽 → 白色残影 → 粉色填充 → 前沿黄绿 → 分格 → 墨边
-	var poly := VK.para(bar)
-	VK.fill(self, VK.shift(poly, Vector2(3.0, 3.0) * s), Color(VK.INK, 0.55 * a), false)
-	VK.fill(self, poly, Color(0.07, 0.08, 0.13, 0.88 * a), false)
-	if _lag > _k:
-		VK.fill(self, _span(bar, _k, _lag), Color(1, 1, 1, 0.92 * a), false)
-	if _k > 0.0:
-		var fp := _span(bar, 0.0, _k)
-		VK.fill_vgrad(self, fp, Color(VK.PINK.lightened(0.25), a), Color(VK.PINK_D, a))
-		VK.fill(self, _span(Rect2(bar.position, Vector2(bar.size.x, bar.size.y * 0.32)), 0.0, _k), Color(1, 1, 1, 0.28 * a), false)
-		var tip := _k * bar.size.x
-		var tr := Rect2(bar.position.x + maxf(tip - 3.0 * s, 0.0), bar.position.y, 3.0 * s, bar.size.y)
-		VK.fill(self, VK.para(tr), Color(VK.LIME, a), false)
-	var segs := 10 if _boss else 8
-	for i in range(1, segs):
-		var f := float(i) / float(segs)
-		var px := bar.position.x + bar.size.y * VK.SKEW + (bar.size.x - bar.size.y * VK.SKEW) * f
-		draw_line(Vector2(px, bar.position.y + 1.0), Vector2(px - bar.size.y * VK.SKEW, bar.end.y - 1.0), Color(VK.INK, 0.55 * a), 1.5)
-	VK.outline(self, poly, Color(VK.INK, a), 2.5)
-	# 架势（有的话）：条下面一根细黄条
+	pen.text(SlimBar.num_font(), pct, bar.end.x, name_y, int(round(14.0 * s)), Color(1, 1, 1, 0.9 * a) if _k > 0.3 else Color(VK.YELLOW, a), 2,
+			maxi(int(4.0 * s), 3), Color(VK.INK, a))
+	SlimBar.paint(pen, bar, {"k": _k, "lag": _lag, "col": BAR_A, "col2": BAR_B, "tips": false, "alpha": a,
+		"lag_col": Color(1.0, 0.93, 0.86, 0.9), "flash": _shake * 0.5})
+	# 架势（有的话）：条下面一根缩进的细黄条
 	if _pst > 0.02:
-		var pr := Rect2(bar.position.x + 4.0 * s, bar.end.y + 4.0 * s, (W - 14.0 * s), 4.0 * s)
-		VK.fill(self, VK.para(pr), Color(0.07, 0.08, 0.13, 0.8 * a), false)
-		VK.fill(self, _span(pr, 0.0, clampf(_pst, 0.0, 1.0)), Color(Color("ffc23c").lerp(VK.RED, smoothstep(0.6, 0.95, _pst)), a), false)
-		VK.outline(self, VK.para(pr), Color(VK.INK, 0.8 * a), 1.5)
-
-
-## 平行四边形条里 a ~ b 那一段（0~1）
-func _span(r: Rect2, a: float, b: float) -> PackedVector2Array:
-	var d := r.size.y * VK.SKEW
-	var w := r.size.x - d
-	var x0 := r.position.x + w * a
-	var x1 := r.position.x + w * b
-	return PackedVector2Array([Vector2(x0 + d, r.position.y), Vector2(x1 + d, r.position.y), Vector2(x1, r.end.y), Vector2(x0, r.end.y)])
+		var pr := Rect2(bar.position.x + W * 0.05, bar.end.y + 6.0 * s, W * 0.9, maxf(roundf(4.0 * s), 3.0))
+		SlimBar.paint(pen, pr, {"k": clampf(_pst, 0.0, 1.0), "col": Color("ffc23c").lerp(VK.RED, smoothstep(0.6, 0.95, _pst)), "tips": false,
+			"gloss": false, "edge_tick": false, "alpha": a})
+	pen.flush(self)

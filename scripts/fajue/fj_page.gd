@@ -22,6 +22,7 @@ extends Control
 
 signal closed
 
+const Profile := preload("res://scripts/raid_profile.gd")
 const FjDefs := preload("res://scripts/fajue/fj_defs.gd")
 const FjStore := preload("res://scripts/fajue/fj_store.gd")
 const FjStage := preload("res://scripts/fajue/fj_stage.gd")
@@ -106,7 +107,7 @@ const CAT := {
 	"focus": Color("4fa8ff"), "rime": Color("6fd8ff"),
 	"thread": Color("9a5cff"), "thunder": Color("9a5cff"), "venom": Color("22c57a"),
 }
-const REALM_NAMES := ["炼气", "筑基", "结丹", "元婴", "化神", "炼虚", "合体", "大乘"]
+const REALM_NAMES := ["觉醒者", "掌控者", "共鸣者", "超限者", "领域者", "支配者", "规则者", "超越者", "神格者"]
 ## 左边那一列最上面两条入门诀谱（不是神通，给刚来的人一个起点）
 const STARTERS := [["三才", ["tri", "sword", "ice"]], ["回风", ["pierce", "boomer", "sword"]]]
 
@@ -119,6 +120,7 @@ var realm_idx := 0
 var sel := ""
 var ui_off := false                 # 界面收起来了（只留右上角那只眼睛）
 var built := false                  # 试诀台搭好了、载入页撤了（自检等它）
+var _first_fired := false           # 台子上第一道法术放出来了（载入页等它，见 _build_stage）
 
 var _k := 1.0
 var _off := Vector2.ZERO
@@ -129,6 +131,9 @@ var _t := 0.0
 var _age := -1.0                    # 载入页揭开以后过了几秒（各块的进场按它排）；-1 = 还盖着
 var _ui := 1.0                      # 1 界面在 → 0 收起
 var _closing := false
+# 试诀台只展示确认装配，领悟提示按本人快照差值触发。
+var _remote_known: Dictionary = {}
+var _remote_waiting := false
 var _pop: Array = []                # 每个诀位：刚换东西时弹一下
 var _lit: Array = []                # 每个诀位：台上放到它那个单元时亮一下
 var _shake := 0.0                   # 满了 / 放不进：诀位那一排抖一下
@@ -202,7 +207,7 @@ func _ready() -> void:
 	_ft = VK.title()
 	_fb = VK.body()
 	player = get_tree().get_first_node_in_group("player") as Player
-	realm_idx = player.realm_idx if player != null else 0
+	realm_idx = Profile.realm() if Profile.is_remote() else (player.realm_idx if player != null else 0)
 	n_slots = FjStore.slots(realm_idx)
 	chain = FjStore.chain(realm_idx)
 	_tray_ids = FjDefs.SPELL_ORDER.duplicate()
@@ -216,6 +221,13 @@ func _ready() -> void:
 	x_slots = FjStore.xinfa_slots(realm_idx)
 	xinfa = FjStore.xinfa(realm_idx)
 	_owned = FjStore.xinfa_owned()
+	if Profile.is_remote():
+		_remote_known = Profile.remote_fajue().get("arts", {})
+		var actions := Profile.remote_actions()
+		if actions != null:
+			actions.refreshed.connect(_refresh_remote_selection)
+			actions.fajue_confirmed.connect(_remote_action_confirmed)
+			actions.failed.connect(_remote_action_failed)
 	_pop.resize(FjDefs.SLOT_MAX)
 	_pop.fill(0.0)
 	_lit.resize(FjDefs.SLOT_MAX)
@@ -234,9 +246,6 @@ func _ready() -> void:
 			var n: Variant = scene.get(key)
 			if n is Node and is_instance_valid(n) and AwakenCine.hide_node(n as Node):
 				_hidden.append(n)
-		var pills := scene.get_node_or_null("HallPills")
-		if pills != null and AwakenCine.hide_node(pills):
-			_hidden.append(pills)
 	for n2: Variant in extra_hide:
 		if n2 is Node and is_instance_valid(n2) and AwakenCine.hide_node(n2 as Node):
 			_hidden.append(n2)
@@ -282,6 +291,11 @@ func _build_stage() -> void:
 		await get_tree().process_frame
 		if _closing or not is_inside_tree():
 			return
+	# 2026-12-14 载入页改成斜条扫入（load_veil.gd）：等它把整屏盖严了再搭台子——不然扫到一半卡一下、还会从缝里看见半搭好的台子
+	while is_instance_valid(_veil) and not bool(_veil.call("is_covered")):
+		await get_tree().process_frame
+		if _closing or not is_inside_tree():
+			return
 	_veil.set("progress", 0.45)
 	await get_tree().process_frame
 	if _closing or not is_inside_tree():
@@ -295,6 +309,18 @@ func _build_stage() -> void:
 	stage.call("set_chain", chain, xinfa)
 	for i in 4:
 		_veil.set("progress", 0.6 + 0.1 * float(i))
+		await get_tree().process_frame
+		if _closing or not is_inside_tree():
+			return
+	# 2026-12-14：第一道法术放出来的那一下（飞剑 / 冰锥的着色器第一次画到要现编，网页版一卡半秒）也压在载入页后面：
+	# 等到台子上放出第一道、再多画几帧才开窗；最多等 1.2 秒（诀链是空的就不会放）
+	var tf0 := Time.get_ticks_msec()
+	while not _first_fired and Time.get_ticks_msec() - tf0 < 1200:
+		_veil.set("progress", minf(0.9 + 0.08 * float(Time.get_ticks_msec() - tf0) / 1200.0, 0.98))
+		await get_tree().process_frame
+		if _closing or not is_inside_tree():
+			return
+	for _i in 3:
 		await get_tree().process_frame
 		if _closing or not is_inside_tree():
 			return
@@ -357,8 +383,10 @@ func close() -> void:
 	if _closing:
 		return
 	_closing = true
-	FjStore.set_xinfa(xinfa, false)
-	FjStore.set_chain(chain, true)
+	# 远端每次改动已作为完整选择提交，关页不再重发或写本机档。
+	if not Profile.is_remote():
+		FjStore.set_xinfa(xinfa, false)
+		FjStore.set_chain(chain, true)
 	if is_instance_valid(stage):
 		stage.queue_free()
 	for n: Variant in _hidden:
@@ -368,9 +396,9 @@ func close() -> void:
 	get_tree().paused = _was_paused
 	Input.mouse_mode = _was_mouse
 	Engine.time_scale = _was_ts
-	if player != null and is_instance_valid(player) and player.get("fajue") != null:
+	if not Profile.is_remote() and player != null and is_instance_valid(player) and player.get("fajue") != null:
 		(player.get("fajue") as Node).call("reload")
-	Sfx.play("ui_click", -8.0, 0.8)
+	Sfx.play("ui_page_close", -8.0)
 	closed.emit()
 	queue_free()
 
@@ -383,12 +411,82 @@ func _toggle_ui() -> void:
 	_hover_slot = -1
 	_reveal = {}
 	_push_view(false)
-	Sfx.play("ui_click", -8.0, 0.9 if ui_off else 1.1)
+	Sfx.play("ui_tab", -8.0, 0.9 if ui_off else 1.1)
 
 
 # ------------------------------------------------------------------ 数据
 
+func _load_remote_selection() -> void:
+	realm_idx = Profile.realm()
+	var new_slots := FjStore.slots(realm_idx)
+	if new_slots != n_slots:
+		n_slots = new_slots
+		_presets.clear()
+		for preset: Array in STARTERS:
+			if (preset[1] as Array).size() <= n_slots:
+				_presets.append(preset)
+	chain = FjStore.chain(realm_idx)
+	x_slots = FjStore.xinfa_slots(realm_idx)
+	xinfa = FjStore.xinfa(realm_idx)
+	_owned = FjStore.xinfa_owned()
+
+
+func _refresh_remote_selection() -> void:
+	if _closing:
+		return
+	var before := [realm_idx, chain, xinfa, _owned]
+	var known: Dictionary = Profile.remote_fajue().get("arts", {})
+	_load_remote_selection()
+	if _remote_waiting:
+		# 新轮次基线可能替换旧等待，快照恢复不能冒充这次请求的确认回执。
+		_remote_waiting = false
+		_say("账号已恢复，请核对法诀")
+	if before != [realm_idx, chain, xinfa, _owned]:
+		_recompile(false)
+	for id: String in known:
+		if not _remote_known.has(id):
+			_show_learned(id)
+	_remote_known = known
+	queue_redraw()
+
+
+func _remote_action_confirmed() -> void:
+	if not _closing and _remote_waiting:
+		_remote_waiting = false
+		_say("法诀已保存")
+
+
+func _remote_action_failed(code: String) -> void:
+	if _closing or not _remote_waiting:
+		return
+	_remote_waiting = false
+	# 冻结或失去席位时继续展示原确认装配，拒绝结果不会在试诀台变成新神通。
+	_load_remote_selection()
+	_recompile(false)
+	if code in ["COMMIT_UNKNOWN", "SAVE_UNCONFIRMED", "ACCOUNT_GAP", "NOT_READY", "LEASE_LOST"]:
+		_say("法诀未确认，请等待账号恢复")
+	elif code == "FAJUE_NOT_OWNED":
+		_say("功法枚数或心法持有不足")
+	else:
+		_say("法诀未保存，请重试")
+
+
+func _show_learned(id: String) -> void:
+	_reveal = {"id": id, "t": 0.0}
+	sel_art = id
+	sel = ""
+	Sfx.play("ui_unlock", -4.0)
+
+
 func _recompile(save := true) -> void:
+	if Profile.is_remote() and save:
+		var accepted := FjStore.submit_configuration(chain, xinfa)
+		_load_remote_selection()
+		if accepted:
+			_remote_waiting = true
+			_say("正在保存法诀…")
+		else:
+			_say("请等待账号就绪后再修改法诀")
 	rules.call("set_xinfa", xinfa)
 	if player != null and is_instance_valid(player):
 		rules.set("mp_cap", player.mp_max())
@@ -401,24 +499,22 @@ func _recompile(save := true) -> void:
 		for k in 3:
 			if absf(float(comp.get(keys[k], 0.0)) - float(old.get(keys[k], 0.0))) > 0.001:
 				_stat_pop[k] = 1.0
-	if save:
+	if save and not Profile.is_remote():
 		FjStore.set_chain(chain, false)
 		FjStore.set_xinfa(xinfa, false)
 	if is_instance_valid(stage):
 		stage.call("set_chain", chain, xinfa)
 	_real = -1.0
-	# 头一回排出某道神通：记下来，题字
-	for id: Variant in (comp.get("arts", []) as Array):
-		if FjStore.learn(str(id), save):
-			_reveal = {"id": str(id), "t": 0.0}
-			sel_art = str(id)
-			sel = ""
-			Sfx.play("portal", -4.0, 1.1)
-			Sfx.play("pickup", -3.0, 0.7)
+	# 本地试诀沿用当场领悟，远端只由确认档新增神通触发题字。
+	if not Profile.is_remote():
+		for id: Variant in (comp.get("arts", []) as Array):
+			if FjStore.learn(str(id), save):
+				_show_learned(str(id))
 	queue_redraw()
 
 
 func _on_unit(_idx: int, slots: Array) -> void:
+	_first_fired = true
 	for s: int in slots:
 		if s < _lit.size():
 			_lit[s] = 1.0
@@ -453,13 +549,13 @@ func _put(slot: int, id: String) -> void:
 		var own := FjStore.own_count(id)
 		_say("还没寻到「%s」：去大世界里打怪、摸机缘" % str(FjDefs.info(id).get("name", id)) if own <= 0
 				else "「%s」只有 %d 枚，都排上了" % [str(FjDefs.info(id).get("name", id)), own])
-		Sfx.play("block", -12.0, 0.9)
+		Sfx.play("ui_deny", -10.0)
 		return
 	chain[slot] = id
 	_pop[slot] = 1.0
 	sel = id
 	_recompile()
-	Sfx.play("pickup", -9.0, 1.15 if FjDefs.is_mod(id) else 0.95)
+	Sfx.play("ui_slot_in", -8.0, 1.1 if FjDefs.is_mod(id) else 0.97)
 
 
 func _take(slot: int) -> void:
@@ -469,7 +565,7 @@ func _take(slot: int) -> void:
 	chain[slot] = ""
 	_pop[slot] = 0.6
 	_recompile()
-	Sfx.play("ui_click", -8.0, 1.2)
+	Sfx.play("ui_slot_out", -8.0)
 
 
 func _apply_preset(p: Array) -> void:
@@ -481,7 +577,7 @@ func _apply_preset(p: Array) -> void:
 	_fit_say()
 	sel = ""
 	_recompile()
-	Sfx.play("pickup", -7.0, 0.85)
+	Sfx.play("ui_slot_in", -6.0, 0.9)
 
 
 func _same_chain(src: Array) -> bool:
@@ -514,18 +610,18 @@ func _tap_xinfa(id: String, j: int) -> void:
 	_tray_pop[j] = 1.0
 	if not _owned.has(id):
 		_say("心法「%s」还没寻到：大世界里的精英、首领、机缘点会掉" % str(FjRules.XINFA[id]["name"]))
-		Sfx.play("block", -12.0, 0.9)
+		Sfx.play("ui_deny", -10.0)
 		return
 	if xinfa.has(id):
 		xinfa.erase(id)
-		Sfx.play("ui_click", -8.0, 1.2)
+		Sfx.play("ui_slot_out", -8.0, 0.95)
 	elif xinfa.size() < x_slots:
 		xinfa.append(id)
 		_xpop[xinfa.size() - 1] = 1.0
-		Sfx.play("pickup", -8.0, 1.25)
+		Sfx.play("ui_slot_in", -8.0, 0.92)
 	else:
 		_shake = 1.0
-		Sfx.play("block", -12.0, 0.9)
+		Sfx.play("ui_deny", -10.0)
 		return
 	_recompile()
 
@@ -543,7 +639,7 @@ func _tap_art(id: String) -> void:
 		_pop[i] = 1.0 - 0.08 * float(i)
 	_fit_say()
 	_recompile()
-	Sfx.play("pickup", -7.0, 0.85)
+	Sfx.play("ui_slot_in", -6.0, 0.9)
 
 
 func _cost_text(id: String) -> String:
@@ -764,7 +860,7 @@ func _eye_c() -> Vector2:
 
 ## 境界签：左半实心境界色写境界，右半玻璃写诀位数
 func _realm_parts() -> Array:
-	var nm: String = REALM_NAMES[clampi(realm_idx, 0, 7)]
+	var nm: String = REALM_NAMES[clampi(realm_idx, 0, REALM_NAMES.size() - 1)]
 	var s2 := "%d 诀位" % n_slots
 	return [nm, s2, VK.text_w(_ft, nm, 26) + 34.0, VK.text_w(_fb, s2, 22) + 40.0]
 
@@ -963,7 +1059,7 @@ func _press(p: Vector2) -> void:
 				tab = i
 				_tray_ids = _tray_b if tab == 2 else _tray_a
 				_tray_t = 0.0
-				Sfx.play("ui_click", -8.0, 1.1)
+				Sfx.play("ui_tab", -8.0)
 			return
 	for i in x_slots:
 		if _xslot_rect(i).has_point(p):
@@ -972,7 +1068,7 @@ func _press(p: Vector2) -> void:
 				sel_art = ""
 				xinfa.remove_at(i)
 				_recompile()
-				Sfx.play("ui_click", -8.0, 1.2)
+				Sfx.play("ui_slot_out", -8.0, 0.95)
 			elif tab != 1:
 				tab = 1
 				_tray_t = 0.0
@@ -1017,7 +1113,7 @@ func _release(p: Vector2) -> void:
 				_put(e, id)
 			else:
 				_shake = 1.0
-				Sfx.play("block", -12.0, 0.9)
+				Sfx.play("ui_deny", -10.0)
 		return
 	var s := _slot_at(p)
 	if s >= 0 and s < n_slots:
@@ -1028,7 +1124,7 @@ func _release(p: Vector2) -> void:
 			_pop[s] = 1.0
 			_pop[from] = 0.6
 			_recompile()
-			Sfx.play("pickup", -9.0, 1.05)
+			Sfx.play("ui_slot_in", -8.0)
 		else:
 			_put(s, id)
 	elif from >= 0:

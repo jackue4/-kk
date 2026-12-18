@@ -80,7 +80,7 @@ func toggle_summon() -> void:
 	var cost := player.mp_max() * MP_COST
 	if player.mp < cost:
 		Vfx.cast_flash(player.center(), Color(0.55, 0.6, 0.7), 0.6)
-		Sfx.play("block", -10.0, 0.7)
+		Sfx.play("ui_deny", -9.0)
 		return
 	player.mp -= cost
 	summon()
@@ -418,7 +418,7 @@ func _process(dt: float) -> void:
 		player.mp = maxf(player.mp - player.mp_max() * MP_DRAIN * dt, 0.0)
 		if player.mp <= 0.0:
 			dismiss_all()
-			Sfx.play("block", -10.0, 0.7)
+			Sfx.play("ui_deny", -9.0)
 	# 化光冲天的那半秒不出新剑，保持起飞画面只有丝线
 	var rising := player.dun_active and player.st == Player.St.TAKEOFF
 	# 近战拔剑时飞剑收在背后：木桩不打了，大世界的怪和修士照打（见 pick_enemy 的 in_melee）

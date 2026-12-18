@@ -44,6 +44,7 @@ const Poses := preload("res://scripts/combat_poses.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const LzDragon := preload("res://scripts/inherit/leishen_zeus/lz_dragon_orbit.gd")
 const LzRift := preload("res://scripts/inherit/leishen_zeus/lz_rift.gd")
+const Rfx := preload("res://scripts/inherit/leishen_zeus/lz_rfx.gd")
 
 const PH_NONE := 0
 const PH_RISE := 1
@@ -302,6 +303,10 @@ func _begin_fin(start: Vector3) -> void:
 	kit.fx_send(IDS.FX_FIN_RISE, _p0, Vector3.UP * IDS.FIN_RISE_H, IDS.roll(IDS.FIN_RISE, 0, true))
 	kit.vfx("ring", [kit.fx_root(), _p0 + Vector3.UP * 0.3, Vector3.UP, 3.2, true, {"life": 0.5}])
 	kit.vfx("bolt", [kit.fx_root(), _p0 + Vector3.UP * (IDS.FIN_RISE_H + 16.0), _p0, true, {"width": 0.08, "life": 0.4, "flashes": 2, "forks": 2, "ends": 0}])
+	Rfx.final_rise(_p0, _top)
+	var host: Variant = kit.ask("m1", "host_ref", [])
+	if host != null:
+		host.ascend(_top + Vector3.UP * 12.0, true)      # 场上攒的矛全部升天，归进那支巨矛
 	Sfx.play("awaken", -6.0, 0.8)
 	_giant_make()
 	_throw_rt = -1.0
@@ -540,7 +545,7 @@ func _throw(early: bool) -> void:
 	kit.vfx("warn", [kit.fx_root(), _ret, IDS.FIN_R, IDS.FIN_LOCK_T, true])
 	kit.fx_send(IDS.FX_FIN_RISE, player.global_position, _ret - player.global_position, IDS.roll(IDS.FIN_LOCK, 0, true))
 	kit.fx_send(IDS.FX_FIN_RETICLE, _ret, player.global_position - _ret, IDS.roll(1, _step, true))
-	Sfx.play("fist_charge", -5.0, 1.3)
+	Sfx.fin("leishen_zeus", 0.5, 4.0)
 
 
 func _tick_lock(dt: float, cdt: float) -> void:
@@ -563,7 +568,7 @@ func _tick_lock(dt: float, cdt: float) -> void:
 				_slash = weakref(sl)
 				stat["slash"] = true
 		kit.vfx("flare", [player.center() + Vector3.UP * 1.6, 1.2, true, 0.14])
-		Sfx.play("whoosh_fist", -3.0, 0.6)
+		Sfx.play("elem_bolt_cast", -3.0, 0.88)
 		_throw_burst()
 	if _t >= IDS.FIN_LOCK_T:
 		_judge()
@@ -615,6 +620,7 @@ func _judge() -> void:
 	kit.vfx("strike", [root, c, IDS.FIN_R, true, {"lead": 0.0, "height": 40.0, "big": 2}])
 	kit.vfx("impact", [root, c + Vector3.UP * 0.2, Vector3.UP, IDS.FIN_R, true, {}])
 	kit.vfx("ring", [root, c + Vector3.UP * 0.4, Vector3.UP, IDS.FIN_R, true, {"life": 0.6}])
+	Rfx.final_crash(c, IDS.FIN_R)
 	kit.post("pulse", [c, 1.4, {"aw": true, "flat": true}])
 	var fr: Variant = IDS.soft("cine", "frame", ["", "", true, {"sec": IDS.FIN_FRAME2, "focus": c + Vector3.UP * 1.0, "neg": true, "fade": 0.12}])
 	stat["frame2"] = fr != null
@@ -1298,6 +1304,7 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 				LzRift.slash(Vfx.root, pos + Vector3.UP * 3.4, pos + dir + Vector3.UP * 0.4, {"fly": IDS.FIN_LOCK_T, "width": IDS.FIN_SLASH_W, "aw": true,
 						"life": IDS.FIN_LOCK_T + IDS.FIN_HOLE_AT + LzRift.CROSS + IDS.FIN_SLASH_KEEP})
 			if sub == IDS.FIN_RISE:
+				Rfx.final_rise(pos, pos + dir)
 				IDS.soft("vfx", "ring", [null, pos + Vector3.UP * 0.3, Vector3.UP, 3.2, true, {"life": 0.5}])
 				IDS.soft("vfx", "bolt", [null, pos + dir + Vector3.UP * 16.0, pos, true, {"width": 0.08, "life": 0.4, "flashes": 2, "forks": 2, "ends": 0}])
 				if rd != null and is_instance_valid(rd):
@@ -1332,6 +1339,7 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 			var rad := maxf(float(val) * 0.1, 1.0)
 			match sub:
 				IDS.FINI_SPEAR:
+					Rfx.final_crash(pos, rad)
 					IDS.soft("vfx", "bolt", [null, pos + dir, pos, true, {"width": 0.14, "life": 0.4, "flashes": 3, "forks": 3, "ends": 1, "glow": 2.0}])
 					IDS.soft("vfx", "strike", [null, pos, rad, true, {"lead": 0.0, "height": 40.0, "big": 2}])
 					IDS.soft("vfx", "impact", [null, pos + Vector3.UP * 0.2, Vector3.UP, rad, true, {}])

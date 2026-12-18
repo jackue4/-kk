@@ -65,7 +65,7 @@ func chip_colors() -> Array:
 ## 空战拳脚的「对手境界」（击退 / 顿帧档位）：比主角高两档，挨这东西一下要像挨了山
 func tier_realm() -> int:
 	var p := get_tree().get_first_node_in_group("player") if is_inside_tree() else null
-	return mini(int(p.get("realm_idx")) + 2, 7) if p != null else 5
+	return mini(int(p.get("realm_idx")) + 2, 8) if p != null else 5      # 2026-12-10 LV-90：九个段位，封顶 8
 
 
 func _take(info: Dictionary, from: Node) -> int:

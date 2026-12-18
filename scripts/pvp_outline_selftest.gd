@@ -296,7 +296,7 @@ static func run(main: Node) -> void:
 	player.melee.state = player.melee.M.SHEATHED
 	await main._wait(0.4)
 	var g2 := _line_of(e2)
-	_check("地面近战（炼气）：交战目标描红、收剑不交战就清掉；队友不描", g1 == "红" and g2 == "无" and _line_of(m1) == "无",
+	_check("地面近战（觉醒者）：交战目标描红、收剑不交战就清掉；队友不描", g1 == "红" and g2 == "无" and _line_of(m1) == "无",
 			"交战中 %s（%s）→ 收剑后 %s（近战状态 %d 焦点=%s 锁=%s）；队友 %s" % [g1, gs, g2, int(player.melee.state), _name(cam.focus, who),
 			_name(Remote.current_lock(player), who), _line_of(m1)])
 	_drivers.clear()

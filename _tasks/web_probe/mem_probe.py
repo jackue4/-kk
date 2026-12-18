@@ -9,7 +9,7 @@
 另外记：页面有没有重新加载（Page.frameNavigated 次数）、渲染进程崩没崩（Inspector.targetCrashed）、控制台报错（内存不足之类）。
 play：第 PLAY_AT 秒起模拟手指——每 2 秒推一下摇杆、点一下「攻」（正常开机是在主城里走动挥剑；配探针页的自检参数时由游戏自己跑）。
 """
-import asyncio, json, subprocess, sys, tempfile, time, urllib.request
+import asyncio, json, os, subprocess, sys, tempfile, time, urllib.request
 
 import websockets
 
@@ -95,6 +95,7 @@ HOOK = r"""
 })();
 """
 
+# 2026-12-09 PF-00w：设环境变量 XIAN_PROBE_HEADED=1 时开有窗口的 Edge（真 GPU、固定窗口尺寸），不设则照旧无界面。无界面 Edge 可能走软件渲染，只能作对照。
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 PLAY_AT = 75.0
 
@@ -120,7 +121,7 @@ async def main() -> None:
     mode = sys.argv[5] if len(sys.argv) > 5 else "play"
     dpr = float(sys.argv[6]) if len(sys.argv) > 6 else 1.0      # 设备像素比：真机一般 2.5 ~ 3（960×432 的页面 = 2400×1080 的画布），文字贴图和帧缓冲跟着变大
     prof = tempfile.mkdtemp(prefix="xian_mem_")
-    args = [EDGE, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--window-size=960,432", "--mute-audio",
+    args = [EDGE, *([] if os.environ.get("XIAN_PROBE_HEADED") else ["--headless=new"]), f"--remote-debugging-port={port}", f"--user-data-dir={prof}", "--window-size=960,432", "--mute-audio",
             "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check", "--use-angle=d3d11", "--ignore-gpu-blocklist",
             "--enable-precise-memory-info", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
             "--disable-backgrounding-occluded-windows", "about:blank"]

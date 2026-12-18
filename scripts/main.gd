@@ -1,62 +1,41 @@
 extends Node3D
 ## 入口：注册输入、搭建大厅、生成角色/相机/飞剑/木人桩/刀客/后处理/HUD。
-## 命令行追加 `-- --shot` 会跑一段自动演示并截图到 res://_shots（3C 回归）；
-## `-- --combat-shot` 跑近战演示（三连击、命中顿刀与碎块、弹反对刃、破防处决、跳斩、空中弹反）
-## 并截图到 res://_shots/combat_feel_*。
-## `-- --fx-shot` 跑飞行表现演示（筑基风丝、化身光剑起飞/巡航/现形、闪现）并截图到 res://_shots/fx_*。
-## `-- --hitfx-shot` 把飞剑命中、近战分档命中、弹反、死亡特效并排放一遍并截图到 res://_shots/hitfx_*。
-## `-- --air-shot` 跑 Shift 短按闪现 / 长按疾行、炼气残影闪现、结丹空格腾空与法术三段、俯冲落地，截图到 res://_shots/air_*。
-## `-- --trailer` 录宣传片：炼气→大乘逐阶演示，逐帧存到 res://_shots/trailer/（见 trailer.gd，需配合 --fixed-fps 30）。
-## `-- --realm-shot` 跑升阶突破（右侧毛笔题字 + 各境界突破特效）、完美闪避 → 瞬移斩、敌人碎裂消融，截图到 res://_shots/realm_*。
+## 2026-12-10 老大厅时代的演示开关（--shot / --combat-shot / --fx-shot / --hitfx-shot / --air-shot / --realm-shot / --trailer / --hall-count）连代码删了。
 ## `-- --boss-test` 剑冢 Boss 空战自检：走进剑冢 → 开战 → 打进二、三阶段 → 中弹 → 击败，打印各阶段弹数和状态；
 ## 有渲染时（非 --headless）顺带截图到 res://_shots/boss_*。
-## `-- --meadow-shot` 跑择境传送门 → 选关 → 木兰草原：出生点、草地近景、低空 / 高空飞行、大乘高速巡航时的流式加载统计，
-## 最后穿回程门回大厅；截图到 res://_shots/meadow_*。
-##
 ## `-- --duel-shot` 跑空战斗法演示（R15 定妆、五段追身连击、击飞 → 瞬身追击 → 陨落砸地、蓄力崩拳、追身突进、
 ## 瞬身 / 护体 / 挨打、飞剑点射与三式剑诀），打印各步结算并截图到 res://_shots/duel_*。
 ##
-## `-- --raid-shot` 跑搜打撤自检（进木兰草原 → 各区域风格 / 小怪 / Boss / 其他修士 → 拾取、背包、服丹 → 传送阵撤离结算），
-## 打印各步状态和帧率并截图到 res://_shots/raid_*；加 `--touch` 看手机布局和手机画质档。
+## `-- --raid-shot --raid-econ` 坊市 / 储物 / 洞府 / 老存档结转自检（raid_selftest.gd，主城里跑）。
 ##
-## 大厅西侧的择境传送门（level_portal.gd）：走进去弹出关卡选择（level_select.gd），选中后黑场切到关卡
-## （目前只有木兰草原 meadow_level.gd）。切关时大厅整体停用（隐藏、停处理、关碰撞、敌人移出索敌分组），回来原样恢复。
+## 关卡（2026-12-10 起只有 涩谷 / 旧金山 / 斗法场 / 教学场，试剑台是老大厅）：学院的传送门 / 头顶的星球进（enter_from_gate / enter_from_sky → _enter_level，都走盖场 + 关卡载入页）；
+## 切关时大厅整体停用（隐藏、停处理、关碰撞、敌人移出索敌分组），回来原样恢复。
 
 const BLUR_SHADER := preload("res://shaders/speed_blur.gdshader")
 const LINES_SHADER := preload("res://shaders/speed_lines.gdshader")     # 手机档：速度线 + 暗角（不读屏幕）
 const WARP_SHADER := preload("res://shaders/impact_warp.gdshader")      # 手机档：冲击帧 / 空间扭曲（只在那零点几秒开）
-const Swordsman := preload("res://scripts/swordsman.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Warm := preload("res://scripts/warmup.gd")
+const Quality := preload("res://scripts/quality.gd")      # PF-97b：统一画质入口（玩家选过档 / 单项时才覆盖平台默认）
+const FontCache := preload("res://scripts/pf104_font_cache.gd")      # PF-104：回城清字形缓存
+const MemTier := preload("res://scripts/mem_tier.gd")      # PF-86：低内存档统一判定 / 辉光关守卫 / 上下文丢失兜底
 const CombatWord := preload("res://scripts/combat_word.gd")
-const Trailer := preload("res://scripts/trailer.gd")
-const BossArena := preload("res://scripts/boss_arena.gd")
-const MeadowGen := preload("res://scripts/meadow_gen.gd")
-const MeadowLevel := preload("res://scripts/meadow_level.gd")
-const MeadowPreview := preload("res://scripts/meadow_preview.gd")
+## PF-88：剑冢 Boss（试剑台第一次进才建，PF-10c）改成用到时才 load，开机不编
+const BOSS_ARENA := "res://scripts/boss_arena.gd"
 const LevelPortal := preload("res://scripts/level_portal.gd")
-const UiStyle := preload("res://scripts/ui_style.gd")
 const LevelSelect := preload("res://scripts/level_select.gd")
 const AirFoe := preload("res://scripts/air_foe.gd")
 const AirMoves := preload("res://scripts/air_moves.gd")
 const SparZone := preload("res://scripts/spar_zone.gd")
 const TouchControls := preload("res://scripts/touch_controls.gd")
-const Tribulation := preload("res://scripts/tribulation.gd")
 const Net := preload("res://scripts/net.gd")
 const Proj := preload("res://scripts/spell_projectile.gd")
-const BlockPreview := preload("res://scripts/block_preview.gd")
-const BlockWorld := preload("res://scripts/block_world.gd")
-const FEEL := "combat_feel_"  # 近战演示截图前缀（不覆盖 3C 回归图和上一轮的 combat_ 图）
-const FX := "fx_"             # 飞行表现演示截图前缀
-const HITFX := "hitfx_"       # 打击特效对照截图前缀
-const AIR := "air_"           # Shift 闪现 / 空战法术演示截图前缀
 
 var player: Player
 var cam: CameraRig
 var swords: SwordManager
 var hud: Hud
-var duelist: Swordsman
 var foe: AirFoe          # 空战对手（魔修）
 var sandbag: AirFoe      # 空战陪练木人（不还手）
 var _duel_demo := false
@@ -68,24 +47,34 @@ var net: Net              # 局域网联机（net.gd）
 var _raid_demo := false
 var _touch := false      # 手机触屏模式（触屏设备自动开；桌面调试加 --touch）
 var _warm := false       # 载入时预热首次使用的着色器 / 特效（warmup.gd）：手机和网页版开；自检默认不开，加 --warm 才开
-var arena: BossArena
+var arena = null          # 剑冢 Boss 场（boss_arena.gd，PF-88 起按需 load，不标类型）
 var hall: TestHall
 var hall_portal: LevelPortal
+## PF-10c（M-01 / M-02 / M-12）主城常驻内存：主城模式下试剑台 / 剑冢 Boss / 斗法台陪练第一次进试剑台才建、回主城释放；
+## 斗法场靠近入口才后台建、进别的关卡释放；主城关掉时摘全景天空、缩透视门视口。--pf10c-baseline 全部走旧路（对照用）
+var _pf10c_base := OS.get_cmdline_user_args().has("--pf10c-baseline")
+var _pf10c_keep_hall := OS.get_cmdline_user_args().has("--pf10c-keep-hall")      # 试剑台离开后不释放（探针对照：保留 vs 释放）
+var _hall_lazy := false        # 这一局试剑台是按需建的（主城模式且不是 baseline）
 var hub: Node3D           # 主城大厅（hub_hall.gd）：正常游玩开机先到这里；老的灰色大厅变成主城里的「试剑台」
-## 当前关卡：木兰草原（主线大世界）是 MeadowLevel；门 2 / 3 的新图（沙海古墟 / 天工秘所）是 scripts/ex/ex_level.gd（按 id 建），
-## 2026-11-25 主干解耦起里面跑的是大世界那套 raid_manager（元婴以上可入）。
-## 不标类型：两种关卡的成员不一样，一律鸭子类型调用
+## 当前关卡：涩谷（city/city_level.gd，挂 raid_manager）/ 旧金山（sfgate/sf_level.gd）/ 斗法场 / 教学场（2026-12-10 起只剩这些）。
+## 不标类型：各关卡的成员不一样，一律鸭子类型调用（接口见 docs/01 §3.3）
 var level = null
-var _gate_from := 0            # 从主城哪道门进的关卡（回来落在那道门前）；-1 = 从天上的星球进的（回来落在主城南口）
-var _sky_entry := false        # 2026-11-26 星球飞行：这次是从主城上空跳跃进的图——不走黑场；主角进了空间隧道（space_jump）才换图，到了以后闪白出现在出生点上空
-var _level_id := ""            # 当前（或正在进入的）关卡 id：mulan / meadow / desert / lab
-const EX_LEVEL_IDS := ["desert", "lab"]      # 新两关（建 ex_level 的那几张图）
-const HARD_MIN_REALM := 3                    # 新两关的境界门槛：元婴（Realm.LIST[3]）——2026-11-26 起按图分：见 LEVEL_MIN_REALM
+var _gate_from := 0            # 回主城落在哪（hub.return_point）：-1 = 星球 / 教学场进的（主城南口）、-2 = 斗法场；拱门 12-03 删了，直接调 _enter_level 的自检保持 0
+var _level_id := ""            # 当前（或正在进入的）关卡 id：city / sfgate / brawl / tutor_*（2026-12-10 木兰草原 / 沙海古墟 / 天工秘所连代码删了）
 ## 2026-12-09 涩谷（scripts/city/，用户：「将这个地图作为一个单独的关卡上传到游戏内，元婴可进」）：主城头顶第 5 颗星球，元婴进，单人、没有搜打撤管理器
-const LEVEL_MIN_REALM := {"desert": 2, "lab": 3, "city": 3}   # 2026-11-26 星球飞行：沙海古墟结丹、天工秘所元婴（和 hub_planets.gd 的 PLANETS 一致）
+const LEVEL_MIN_REALM := {"city": 0, "sfgate": 2}   # 和 hub_planets.gd 的 PLANETS 一致：2026-12-10 涩谷新手关（觉醒者起）；LV-90 起旧金山是共鸣者 ~ 领域者的图（21 级起）
 const CITY_LEVEL := "res://scripts/city/city_level.gd"
-const LEVEL_TITLES := {"mulan": "木兰草原", "meadow": "木兰草原", "desert": "沙海古墟", "lab": "天工秘所", "brawl": "万仙斗法场", "city": "涩谷",
-		"tutor_basic": "教学场", "tutor_fajue": "教学场 · 法诀", "tutor_inherit": "教学场 · 上古传承"}
+## 2026-12-10 旧金山 · 金门大桥（scripts/sfgate/，原来只有独立测试场景 sfgate_test.tscn）接进正式游戏：主城头顶的星球「旧金山」
+const SF_LEVEL := "res://scripts/sfgate/sf_level.gd"
+## 2026-12-11 东京铁塔 / 纽约（原来只有各自的测试场景）：从学院大厅的超能传送门进，先是只逛的常驻世界（没有搜打撤管理器，往高空飞回主城）
+const TOUR_LEVELS := {"tokyo_tower": "res://scripts/tokyo_tower/tt_level.gd", "nyc": "res://scripts/nyc/ny_level.gd"}
+## 2026-12-10 常驻世界（用户：「所有关卡常驻，没有所谓房主进去的概念，也没有一关存留多久的概念 …… 把进入关卡的逻辑改为通用的游戏逻辑」）：
+## 这几张图进去 = 连上局域网里这张图的世界（_join_world），没有开房 / 匹配 / 房主；不限时，陨落原地附近再起；人随进随出，世界一直在。
+## 表在 scripts/world/world_clock.gd（net.gd / raid_manager.gd 认同一份）。正式游戏里的关卡只剩：涩谷、旧金山、试剑台、教学场（+ 主城里的斗法场）
+const WorldClock := preload("res://scripts/world/world_clock.gd")
+const WORLD_LEVELS := WorldClock.WORLD_MAPS
+const LEVEL_TITLES := {"brawl": "万仙斗法场", "city": "涩谷",
+		"sfgate": "旧金山", "tokyo_tower": "东京铁塔", "nyc": "纽约", "tutor_basic": "教学场", "tutor_fajue": "教学场 · 法诀", "tutor_inherit": "教学场 · 上古传承"}
 ## 2026-12-08 新手教学（scripts/tutor/）：新号开机直接进教学场、法诀 / 传承开放时主城里问要不要学；tutor_hub.gd 在主城这一侧调度
 const TUTOR_LEVEL := "res://scripts/tutor/tutor_level.gd"
 var tutor_hub: Node = null
@@ -93,48 +82,224 @@ var level_ui: LevelSelect
 var font: Font
 var _hall_root: Node3D
 var _hall_groups: Array = []   # 停用大厅时移出索敌分组的 [节点, 分组名]
-var _switching := false
-var _meadow_demo := false
+var _debug_entry: Node       # 开发工具跟着主场景，换图时释放关卡面板而保留入口。
+var _switching := false:
+	set(value):
+		if _switching == value:
+			return
+		_switching = value
+		if is_instance_valid(_debug_entry):
+			_debug_entry.call("scene_switching", value)
 var _blur_rect: ColorRect
 var _blur_mat: ShaderMaterial
 var _warp_rect: ColorRect      # 手机档才有：冲击帧 / 空间扭曲那一层
 var _warp_mat: ShaderMaterial
-var _fx_warm := 4              # 开头几帧两层都亮着（强度为零，看不出来）：把着色器先编好
+var _warp_bbc: BackBufferCopy  # 手机档：冲击帧那一层只读效果覆盖的那块屏幕（PF-09a）
+var _fx_warm := 4             # 开头几帧两层都亮着（强度为零，看不出来）：把着色器先编好
 var _mobile := false           # 手机画质档（触屏 / 网页版）
-var _autotest := false
-var _combat_demo := false
-var _fx_demo := false
-var _hitfx_demo := false
-var _air_demo := false
-var _realm_demo := false
-var _trailer := false
 var _boss_test := false
 var _evc: Dictionary = {}
 
+# 新房间入口与旧开发流程互斥；主脚本只接已有的场景门和房间传输。
+const RoomAuth := preload("res://scripts/net_v2/auth.gd")
+const RoomGate := preload("res://scripts/net_v2/scene_gate.gd")
+const RoomMotion := preload("res://scripts/net_v2/motion.gd")
+# 战斗同步与本地控制器分离，只有服务器战斗基线能打开当前轮次。
+const RoomCombat := preload("res://scripts/net_v2/sync.gd")
+const RoomPacks := preload("res://scripts/content/content.gd")
+const RoomProfile := preload("res://scripts/raid_profile.gd")
+# 只经已确认的本人视图取本命和觉醒槽数，避免每颗键都复制完整图鉴。
+const RoomInherit := preload("res://scripts/inherit/inherit_store.gd")
+const ROOM_CITY := "res://scripts/net_v2/city_view.gd"
+var _server_room := false
+var _room_auth: RoomAuth
+var _room_gate: RoomGate
+var _room_transport: Variant
+var _room_state := ""
+var _room_retry := false
+var _room_self := -1
+var _room_round := 0
+var _room_people := {}
+var _room_targets := {}
+const RoomActors := preload("res://scripts/net_v2/room_actors.gd")
+var _room_actors: RoomActors
+var _room_dragon := 0
+# 骑乘由房间接管角色，原玩家脚本不会再累计 Shift 按住时间。
+var _room_ride_sprint := 0.0
+# 同一份正式房视图管理本人和旁观龙，切图立即回收。
+var _room_ride_view := preload("res://scripts/net_v2/dragon_view.gd").new()
+var _room_pets := preload("res://scripts/net_v2/summon_view.gd").new()
+# 表现随房间轮次创建，断线及切图不保留旧弹体。
+const RoomFajue := preload("res://scripts/net_v2/fajue_view.gd")
+var _room_fajue: RoomFajue
+var _room_badges: Node3D
+var _room_motion := RoomMotion.new()
+var _room_combat := RoomCombat.new()
+# 同一范围技会回多条伤害。飘字有每帧预算，镜头按起手与段号去重，不能拖慢移动和联机时钟。
+# 各招 [逐下的震屏, 收尾那一下的震屏, 收尾是第几段]，取自 kit_zhenyue.gd 各次 _hit 的 trauma。只影响飘字和镜头，不参与结算。
+const ROOM_IMPACT := {
+	RoomCombat.HEAT: [0.04, 0.42, RoomCombat.HIT_FINISH],
+	RoomCombat.BLITZ: [0.07, 0.4, 8],
+	RoomCombat.BREATH: [0.03, 0.12, RoomCombat.HIT_FREEZE],
+	RoomCombat.CLAP: [0.5, 0.5, 0],
+	RoomCombat.RAY: [0.06, 0.7, RoomCombat.HIT_FINISH],
+	RoomCombat.FLURRY: [0.05, 0.5, 10],
+	RoomCombat.BOOM: [0.55, 0.55, 0],
+	RoomCombat.SUN: [0.06, 0.7, 1],
+	# 剑取自 kit_canghong3.gd。反斩和归剑引爆另按重击算，不看最后一列。
+	RoomCombat.QI: [0.07, 0.4, RoomCombat.HIT_FINISH],
+	RoomCombat.SHIELD: [0.0, 0.3, RoomCombat.HIT_FINISH],
+	RoomCombat.DROP: [0.03, 0.5, RoomCombat.HIT_FINISH],
+	RoomCombat.SEA: [0.012, 0.4, RoomCombat.HIT_DETONATE],
+	RoomCombat.QI_AWAKE: [0.07, 0.4, RoomCombat.HIT_FINISH],
+	RoomCombat.DOMAIN: [0.0, 0.3, RoomCombat.HIT_FINISH],
+	RoomCombat.RIFT: [0.03, 0.5, RoomCombat.HIT_FINISH],
+	RoomCombat.GATE: [0.22, 1.0, 0],
+	# 普攻逐段取自 def_zhenyue.gd、def_canghong.gd 和 cg_m1.gd，觉醒四段接在普通四段后面。负一表示这一段没有重手。
+	RoomCombat.ATTACK_FIST: [0.17, 0.17, -1], RoomCombat.ATTACK_FIST + 1: [0.2, 0.2, -1],
+	RoomCombat.ATTACK_FIST + 2: [0.26, 0.26, -1], RoomCombat.ATTACK_FIST + 3: [0.14, 0.42, 0],
+	RoomCombat.ATTACK_FIST + 4: [0.2, 0.2, -1], RoomCombat.ATTACK_FIST + 5: [0.23, 0.23, -1],
+	RoomCombat.ATTACK_FIST + 6: [0.28, 0.28, -1], RoomCombat.ATTACK_FIST + 7: [0.14, 0.48, 0],
+	RoomCombat.ATTACK_SWORD: [0.2, 0.2, -1], RoomCombat.ATTACK_SWORD + 1: [0.17, 0.36, RoomCombat.HIT_FINISH],
+	RoomCombat.ATTACK_SWORD + 2: [0.025, 0.34, RoomCombat.HIT_FINISH], RoomCombat.ATTACK_SWORD + 3: [0.025, 0.42, RoomCombat.HIT_FINISH],
+	RoomCombat.ATTACK_SWORD + 4: [0.2, 0.2, -1], RoomCombat.ATTACK_SWORD + 5: [0.17, 0.36, RoomCombat.HIT_FINISH],
+	RoomCombat.ATTACK_SWORD + 6: [0.025, 0.34, RoomCombat.HIT_FINISH], RoomCombat.ATTACK_SWORD + 7: [0.025, 0.42, RoomCombat.HIT_FINISH],
+	RoomCombat.AWAKEN: [0.5, 0.5, 0],
+}
+# 拳的持续招：哪颗键按着、对应哪次起手、放了多久。朝向每 0.1 秒报一次，伤害和收招都等房间。
+const RoomRiyao := preload("res://scripts/heroes/kit_zhenyue.gd")
+var _room_hold_key := KEY_NONE
+var _room_hold := 0
+var _room_hold_skill := 0
+var _room_hold_t := 0.0
+var _room_aim_t := 0.0
+# 触屏的技能键没有物理键可查，按着没按着自己记。
+const ROOM_TOUCH := {"room_attack": KEY_J, "room_guard": KEY_K, "room_gather": KEY_V, "room_air_shot": KEY_E, "room_skill_next": KEY_Z,
+		"room_summon": KEY_Q, "room_ult": KEY_R, "room_fruit": KEY_X}
+var _room_hold_touch := false
+# 雷神与离火的攻键要配对原先按下的设备，鼠标抬起不能释放键盘或触屏的同名键。
+var _room_hold_mouse := false
+# 同一按住逻辑也供右键护体使用，不能让另一个鼠标键松开这一颗。
+func _room_mouse_button() -> MouseButton:
+	return MOUSE_BUTTON_RIGHT if _room_hold_skill == RoomCombat.GUARD_KEY else MOUSE_BUTTON_LEFT
+
+const ROOM_SLOTS := {KEY_E: 0, KEY_Z: 1, KEY_Q: 2, KEY_R: 3}
+# 出手以后带着自己走的那一段，本机先动，房间核对。见 net_v2/motion.gd 的 Drive。
+var _room_drive := RoomMotion.Drive.new()
+var _room_drive_seq := 0              # 正在走的是哪一次起手，被拒时据此收住
+var _room_tick := 0
+# 东京战损属于当前关卡实例，恢复时复用已建楼层，离开后不留跨地图的队列。
+var _room_city_damage: Node
+var _room_hp := 0.0
+# 剑气状态的表现时钟：还剩多久、画了几道、按住时隔多久自动补画一道、按早了的那一下留多久。时长和冷却以房间为准。
+const RoomHeroFx := preload("res://scripts/hero_fx.gd")
+const RoomPeer := preload("res://scripts/remote_player.gd")
+const RoomLoop := preload("res://scripts/raid_data.gd")
+const ROOM_QI_TIME := [3.0, 6.0]      # kit_canghong3.QI_T0 / QI_T1，按等级取中间值
+const ROOM_QI_AUTO := 0.2             # QI_AUTO
+const ROOM_QI_WAIT := 0.3             # 上一下还没松干净就按了：等发送位空出来再补发
+const ROOM_FX_SEA := 53               # kit_canghong3 的联机画面号，只按号播，不在这里常驻整份技能脚本
+const ROOM_FX_QI := 54
+const ROOM_FX_QI_END := 55
+const ROOM_FX_SHIELD := 56
+const ROOM_FX_DROP := 57
+const ROOM_FX_GATE := 58
+const ROOM_FX_M1 := 51                # cg_m1 的一段普攻
+var _room_qi_left := 0.0
+var _room_qi_n := 0
+var _room_qi_auto := 0.0
+var _room_qi_wait := 0.0
+# 觉醒：槽和剩余时间都以房间下发为准，写进 player.air 让原有的觉醒条、触屏「觉」键和身上的描边照常工作。
+const RoomAwakenCine := preload("res://scripts/awaken_cine.gd")
+const RoomQiFx := preload("res://scripts/qi_fx.gd")
+const ROOM_CINE_LEAD := -0.35         # 演出自己只蓄 0.25 秒。多垫这一段，放开那一拍才对得上房间的 0.93 秒
+var _room_awake := false
+var _room_peer_awake := {}            # 房间说正在觉醒的旁人：实体号 → 代次
+var _room_peer_lit := {}              # 已经给他描上边的木偶
+var _room_peer_qi := 0
+# 普攻和觉醒键按下时发送位可能还占着，留一小会儿，和单机按早了的缓冲一样只记最后一下。
+const ROOM_TAP_WAIT := 0.25
+# 只记键盘、鼠标或触屏的真实按下。转空期间已松开的输入仍走旧点按，无须伪造松手号。
+var _room_j_device := 0
+var _room_tap_key: int = KEY_NONE
+# 记下点按时的方向，等待显示步刷新期间松开方向键不能改变同一次意图。
+var _room_tap_stick := ""
+var _room_tap_t := 0.0
+# 相持交点只供同席画面使用，低频回执可能跨过多拍，不能在同一帧追补全部特效。
+# 追踏的升、落、回弹由房间强制位移切段，本地只跟随同一段的姿势。
+var _room_stomp_phase := -1
+# 仅在确认换阶段时切姿势，避免同一步重复状态打断抡摔。
+var _room_grip_pose := ""
+var _room_clash_start := -1
+var _room_clash_beat := -1
+var _room_pose_t := 0.0               # 普攻和觉醒的架势还摆多久，到点收回站姿
+var _room_pop_frame := -1
+var _room_pop_count := 0
+var _room_shake_round := -1
+var _room_shake_cast := -1
+var _room_shake_index := -1
+var _room_navigation := false
+
+
+## PF-105（2026-12-11）：开机分段时间戳，带 --boot-marks 时打印 [boot] 行（网页 / 手机测开机时间用）
+static var _bm_on: bool = OS.get_cmdline_user_args().has("--boot-marks")
+var _bm_last := 0
+
+
+func _bm(tag: String) -> void:
+	if not _bm_on:
+		return
+	var now := Time.get_ticks_msec()
+	print("[boot] %6d ms（+%5d）%s" % [now, now - _bm_last, tag])
+	_bm_last = now
+
 
 func _ready() -> void:
+	_bm("进 main._ready（引擎启动 + 读主场景 / 预读脚本）")
 	var args := OS.get_cmdline_user_args()
-	_autotest = args.has("--shot")
-	_combat_demo = args.has("--combat-shot")
-	_fx_demo = args.has("--fx-shot")
-	_hitfx_demo = args.has("--hitfx-shot")
-	_air_demo = args.has("--air-shot")
-	_realm_demo = args.has("--realm-shot")
-	_trailer = args.has("--trailer")
-	_boss_test = args.has("--boss-test")
-	_meadow_demo = args.has("--meadow-shot")
-	_duel_demo = args.has("--duel-shot")
-	_raid_demo = args.has("--raid-shot")
+	# 桌面导出没有开发侧车，调试模板也不能降级到局域网。普通编辑器仍保留原自检。
+	_server_room = RoomAuth.server_room() and (OS.has_feature("web") or OS.has_feature("editor"))
+	# 进入联机世界前隔离演出慢动作，避免角色物理、预测和收发节奏一起降速。
+	if _server_room:
+		Combat.set_room_clock(true)
+	if _server_room or not Net.legacy_allowed():
+		_room_auth = RoomAuth.new()
+		add_child(_room_auth)
+		if not _server_room:
+			# ND-08 桌面发行模板不进入旧 LAN 或单机玩法。
+			_room_auth.update_status("请使用网页版本进入房间")
+			set_process(false)
+			set_process_unhandled_input(false)
+			return
+		_room_transport = _room_auth.transport_for_room()
+		# 在构造 Player、HUD 和大厅前切只读权威账号；本机独立服没有账号快照也能验证房间。
+		RoomProfile.bind_remote(_room_transport)
+		# 玩家往往先于存档生成，后到的本人等级必须驱动预测速度，避免高境界沿用炼气档。
+		RoomProfile.remote_actions().refreshed.connect(_sync_room_realm)
+	_boss_test = not _server_room and args.has("--boss-test")
+	_duel_demo = not _server_room and args.has("--duel-shot")
+	_raid_demo = not _server_room and args.has("--raid-shot")
+	if not _server_room and _pf88_swap():
+		return      # PF-88：演示 / 自检模式，下一帧换成 scripts/dev/main_dev.gd 再重跑 _ready，这一遍什么都不建
+	if not _server_room:
+		_pf88_hold_baseline()
+	# PF-86：低内存档统一判定（网址 ?lowmem=、--low-mem、上次丢失标记、网页自动判定），结果写回 Warm.low_mem，后面各处只读它；
+	# 再挂辉光关守卫（低内存档）和网页上下文丢失兜底。--pf86-baseline 只认命令行、不挂这两样
+	Warm.low_mem = MemTier.decide()
+	MemTier.install(self)
 	_touch = args.has("--touch") or DisplayServer.is_touchscreen_available()
-	_mobile = _touch or OS.has_feature("web")
+	# 2026-12-10 --web-tier：PC 上按网页同档跑（手机画质档 + 开机预热），但不出触屏控件，方便和网页版同等条件对比
+	_mobile = _touch or OS.has_feature("web") or args.has("--web-tier")
 	if _mobile:
 		_apply_mobile_tier()
 	get_tree().node_added.connect(_keep_node_added)
-	_warm = args.has("--warm") or ((_touch or OS.has_feature("web")) and not (_raid_demo or _duel_demo or _autotest or _combat_demo or _fx_demo
-			or _hitfx_demo or _air_demo or _realm_demo or _trailer or _boss_test or _meadow_demo or _net_role() != ""))
+	_warm = args.has("--warm") or ((_touch or OS.has_feature("web") or args.has("--web-tier")) and not (_raid_demo or _duel_demo or _boss_test or _net_role() != ""))
 	_setup_input()
 	# 2026-11-26 上古传承的自检开关：--inherit-max（化龙满级满觉醒并装配）/ --inherit-grant=<id>[:lv[:aw]] / --inherit-mats=<n>（scripts/inherit/inherit_store.gd）
-	var inh_cmd := str(preload("res://scripts/inherit/inherit_store.gd").apply_cmdline(preload("res://scripts/inherit/inherit_defs.gd").cmd_args()))      # 网页版正式页面默认送雷神（inherit_defs.web_default）
+	var inh_cmd := ""
+	if not _server_room:
+		# 远程档不执行旧自检赠送，也不由主游戏改写本地传承。
+		inh_cmd = str(preload("res://scripts/inherit/inherit_store.gd").apply_cmdline(preload("res://scripts/inherit/inherit_defs.gd").cmd_args()))
 	if inh_cmd != "":
 		print("[inherit] 自检开关：", inh_cmd)
 	Sfx.root = self
@@ -143,18 +308,22 @@ func _ready() -> void:
 	audio.name = "AudioDirector"
 	audio.set("main", self)
 	add_child(audio)
+	_bm("音频")
 	# 2026-11-24 用户：「所有的文字太素了，能不能来点风格化的字体，比如毛笔字这种效果」—— 界面正文统一走 ui_style.gd 的 kai()：
 	# 桌面版是本机的毛笔字体（华文新魏，找不到退回楷体，见那边的 BODY_FACES），网页 / 手机是随包带的开源字体
 	# 2026-12-08 起界面整身换成「晴空漫画」风（scripts/vivid/）：正文 = 粗黑体，标题 / 数字 = 得意黑（VK.title()）
 	font = (load("res://scripts/vivid/vk.gd") as GDScript).call("body")
+	_bm("字体")
 	Vfx.font = font
 
+	# PF-10c：legacy（老自检 / 演示直接进老大厅、照旧放木人桩等）的判断提到这里——主城模式下试剑台开机不建（M-02），见 _pf10c_ensure_hall
+	var legacy := not _server_room and _pf88_legacy()
+	_hall_lazy = _server_room or ((not legacy or args.has("--hub-shot")) and not _pf10c_base)      # 2026-12-12 合并：--old-hall / --hall-count theirs 删了
 	_hall_root = Node3D.new()
 	_hall_root.name = "HallRoot"
 	add_child(_hall_root)
-	hall = TestHall.new()
-	hall.font = font
-	_hall_root.add_child(hall)
+	if not _hall_lazy:
+		_new_hall()
 
 	var vfx := Node3D.new()
 	vfx.name = "Vfx"
@@ -163,10 +332,11 @@ func _ready() -> void:
 
 	cam = CameraRig.new()
 	cam.touch_mode = _touch
-	cam.capture_mouse = not (_raid_demo or _touch or _duel_demo or _autotest or _combat_demo or _fx_demo or _hitfx_demo or _air_demo or _realm_demo or _trailer or _boss_test or _meadow_demo)
+	cam.capture_mouse = not (_raid_demo or _touch or _duel_demo or _boss_test)
 	if args.has("--hub-shot"):
 		cam.capture_mouse = false
 	add_child(cam)
+	_bm("镜头")
 	# 2026-12-04 用户：「镜头模糊的问题，不止是大厅，全局都是这样，你统一改造一下，我只需要场景外面的地方是背景虚化的即可」——
 	# 镜头自带的远景虚化（景深）整个不要了：它按离镜头多远糊、天空算无限远，飘在天上的半透明东西（题字、门、技能特效）跟着天空一起糊。
 	# 各关卡改景深的代码都先判 attributes != null，置空后它们全都不起作用。场景外的远景改由 back_blur.gd 按世界坐标虚化（只电脑上）
@@ -187,41 +357,38 @@ func _ready() -> void:
 	player.cam = cam
 	player.vfx_root = vfx
 	add_child(player)
+	_bm("主角")
 	player.global_position = Vector3(0, 0.1, 0)
 	cam.target = player
 
-	# 老演示（--air-shot / 宣传片 / Boss 自检）里"按住攻击键 = 连发"照旧
-	player.caster.demo_hold_attack = _air_demo or _trailer or _boss_test or _autotest or _realm_demo
+	# Boss 自检里"按住攻击键 = 连发"照旧
+	player.caster.demo_hold_attack = _boss_test
 
 	swords = SwordManager.new()
 	swords.player = player
 	add_child(swords)
 
 	# 大厅里原来散着的木人桩、刀客、魔修、陪练木人、青禾：正常游玩不再放 —— 对手只在斗法台（spar_zone.gd）。
-	# 老的自检 / 演示脚本还要用它们，那些模式下照旧放。
-	var legacy := _autotest or _combat_demo or _fx_demo or _hitfx_demo or _air_demo or _realm_demo or _trailer or _boss_test \
-			or _meadow_demo or _duel_demo or _raid_demo or _net_role() != ""
+	# 老的自检 / 演示脚本还要用它们，那些模式下照旧放。（legacy 的判断在上面 _hall_root 那里，PF-10c 提前）
 	if legacy:
-		_spawn_enemies()
-		# 3C 回归 / 飞行表现截图不放刀客，保证画面干净、与上一轮一致
-		if not (_autotest or _fx_demo or _hitfx_demo or _air_demo):
-			_spawn_duelists()
-		# 空战对手：老的回归截图里不放
-		if not (_autotest or _fx_demo or _hitfx_demo or _air_demo or _combat_demo or _realm_demo or _trailer or _boss_test or _meadow_demo):
-			_spawn_air_foes()
-	if not legacy or args.has("--zone"):
-		spar = SparZone.new()
-		spar.name = "SparZone"
-		spar.player = player
-		spar.font = font
-		_hall_root.add_child(spar)
+		# PF-88：legacy 下本节点已换成 main_dev.gd，这几个放靶子的函数在那边，按名字调
+		call("_spawn_enemies")
+		call("_spawn_duelists")
+		# 空战对手：Boss 自检里不放
+		if not _boss_test:
+			call("_spawn_air_foes")
+	if (not legacy or args.has("--zone")) and not _hall_lazy:
+		_new_spar()
 	_build_postfx()
 
 	hud = Hud.new()
 	hud.font = font
-	hud.trailer = _trailer
 	hud.touch = _touch
+	# 两套界面共用本人资源投影。换轮由同步器原地清空，避免触屏单独续走旧时钟。
+	if _server_room:
+		hud.room_meter = _room_combat.inherit_view
 	add_child(hud)
+	_bm("HUD")
 	if _touch:
 		# 桌面调试：鼠标当手指
 		if not DisplayServer.is_touchscreen_available():
@@ -230,130 +397,124 @@ func _ready() -> void:
 		touch.player = player
 		touch.cam = cam
 		touch.font = font
+		touch.room_navigation = _server_room
+		touch.room_meter = hud.room_meter
 		add_child(touch)
 
-	# 剑冢 Boss 空战（大厅东侧，见 boss_arena.gd）
-	arena = BossArena.new()
-	arena.player = player
-	arena.cam = cam
-	arena.hud = hud
-	arena.font = font
-	_hall_root.add_child(arena)
+	# 剑冢 Boss 空战（大厅东侧，见 boss_arena.gd）；PF-10c：主城模式下第一次进试剑台才建
+	if not _hall_lazy:
+		_new_arena()
 
-	# 择境传送门 + 关卡选择（老的回归截图 / 演示里不放，画面和以前一致）
+	# 切关黑场 / 载入字 / 洞府页的那一层（level_select.gd；2026-12-10 老的择境 / 入境页删了）
 	level_ui = LevelSelect.new()
 	level_ui.font = font
 	add_child(level_ui)
-	net = Net.new()
-	net.name = "Net"
-	net.player = player
-	add_child(net)
-	net.room_closed.connect(_on_room_closed)
-	level_ui.net = net
-	level_ui.picked.connect(_enter_level)
-	level_ui.closed.connect(_on_menu_closed)
-	# 大厅底部的「一键服丹」（吃洞府仓库里的修为丹，只在大厅显示）——hall_pills.gd
-	# （2026-11-24 搜打撤重构时去掉过；2026-11-25 主干解耦回到吃丹修仙，恢复）
-	var hall_pills: CanvasLayer = preload("res://scripts/hall_pills.gd").new()
-	hall_pills.name = "HallPills"
-	hall_pills.set("main", self)
-	hall_pills.set("player", player)
-	hall_pills.set("font", font)
-	hall_pills.set("touch", _touch)
-	add_child(hall_pills)
-	# 主城大厅（2026-11-20，hub_hall.gd）：正常游玩开机先到主城；自检 / 演示（上面的 legacy）照旧直接进老大厅。
-	# `--old-hall` 强制走老流程；`--hub-shot` 是主城自己的自检
-	if (not legacy or args.has("--hub-shot")) and not args.has("--old-hall"):
-		hub = (load("res://scripts/hub_hall.gd") as GDScript).new()
+	# 显式侧车与网页共用 SDK，不能同时注册旧房间回调。
+	if not _server_room and Net.legacy_allowed():
+		net = Net.new()
+		net.name = "Net"
+		net.player = player
+		add_child(net)
+		net.room_closed.connect(_on_room_closed)
+	_bm("联网")
+	# 大厅 = 超能学院（2026-12-11，scripts/academy/ac_hall.gd，底座 hub_hall.gd）：正常游玩开机先到大厅；自检 / 演示（上面的 legacy）不建大厅。
+	# `--hub-shot` 是大厅自己的自检。老主城（`--old-hub`）2026-12-12 删了（用户定：地图只留最新的）
+	if not legacy or args.has("--hub-shot"):
+		hub = (load("res://scripts/academy/ac_hall.gd") as GDScript).new()
 		hub.name = "Hub"
 		hub.set("player", player)
 		hub.set("cam", cam)
 		hub.set("font", font)
 		hub.set("mobile", _mobile)
 		hub.set("main", self)
+		if _server_room:
+			hub.set_meta("server_room", true)
 		add_child(hub)
-		hub.connect("gate_entered", _on_hub_gate)
-		if ResourceLoader.exists("res://scripts/tutor/tutor_hub.gd"):
+		_bm("建大厅（ac_hall _ready）")
+		if not _server_room and ResourceLoader.exists("res://scripts/tutor/tutor_hub.gd"):
 			tutor_hub = (load("res://scripts/tutor/tutor_hub.gd") as GDScript).new()
 			tutor_hub.name = "TutorHub"
 			tutor_hub.set("main", self)
 			add_child(tutor_hub)
 			if str(tutor_hub.get("boot_ch")) != "":
 				level_ui._fade.color.a = 1.0      # 开机直接进教学场：别先露一眼主城
-	if not (_duel_demo or _autotest or _fx_demo or _hitfx_demo or _air_demo or _combat_demo or _realm_demo or _trailer or _boss_test):
-		hall_portal = LevelPortal.new()
-		hall_portal.name = "HallPortal"
-		hall_portal.font = font
-		hall_portal.title = "择 境 门" if hub == null else "回 主 城"
-		hall_portal.subtitle = "木兰草原" if hub == null else ""
-		hall_portal.position = TestHall.PORTAL_POS
-		hall_portal.rotation.y = PI * 0.5   # 门口朝 +X（出生点）
-		# 2026-11-20 起门是一扇悬空的「宇宙之门」（星空门心，见 level_portal.gd），不再把大世界渲染进门里：
-		# 原来这里要建一个预览世界（block_preview.gd）和一个只用来问高度的方块世界，现在都不用了
-		hall_portal.entered.connect(_on_hall_portal)
-		_hall_root.add_child(hall_portal)
+	if not (_duel_demo or _boss_test) and not _hall_lazy:
+		_new_hall_portal()
 
 	player.realm_changed.connect(_on_realm_changed)
 	player.realm_ascended.connect(func(_i: int) -> void: hud.realm_up(player.realm))
 	player.dun_changed.connect(swords.set_cloaked)  # 遁光：飞剑本体随主角一起隐藏/恢复
-	player.melee.combat_event.connect(_on_combat_event)
-	# 境界从洞府存档里读（搜打撤里渡劫成功会存下；自检 / 演示一律从炼气开始）——raid_profile.gd
+	if not _server_room:
+		player.melee.combat_event.connect(_on_combat_event)
+	# 境界从洞府存档里读（修为满了自动突破、存档里跟着升；自检 / 演示一律从炼气开始）——raid_profile.gd
 	player.set_realm(preload("res://scripts/raid_profile.gd").boot_realm(), false)
 	if hub != null:
 		# 英雄只换招式 / 外观 / 打法，战斗数值跟存档境界走（2026-11-25 主干解耦，见 _tasks/decouple/CONTRACT.md 第 2 节）
 		_apply_combat_mode("hub")
 		_place_in_hub(hub.call("spawn_point"), 0.0)
-	if _autotest or _combat_demo or _fx_demo or _hitfx_demo or _air_demo or _realm_demo or _trailer:
-		swords.summon(true, true)  # 演示沿用以前"飞剑常驻"的画面
-	if _autotest:
-		_run_autotest()
-	elif _combat_demo:
-		_run_combat_demo()
-	elif _fx_demo:
-		_run_fx_demo()
-	elif _hitfx_demo:
-		_run_hitfx_demo()
-	elif _air_demo:
-		_run_air_demo()
-	elif _realm_demo:
-		_run_realm_demo()
-	elif _boss_test:
-		_run_boss_test()
-	elif _meadow_demo:
-		_run_meadow_demo()
+		_bm("主角放进主城")
+	# 正常开发游玩和演示测试包才挂入口，主包无需预读面板或触碰已有自检流程。
+	if not _server_room and not legacy and (OS.has_feature("editor") or OS.has_feature("pf58_debug")):
+		const DEBUG_ENTRY := "res://_tasks/bigmap/map_debug_entry.gd"
+		if ResourceLoader.exists(DEBUG_ENTRY):
+			var script := load(DEBUG_ENTRY) as GDScript
+			if script != null:
+				_debug_entry = script.new()
+				_debug_entry.name = "GameDebugEntry"
+				add_child(_debug_entry)
+	# 2026-12-17 PH-01 手机系统（scripts/phone/）：右上角入口 / Esc 唤起；里面是载具车库、画质。联机房间里载具不同步，只在单机挂
+	if not legacy and not _server_room:
+		var ph: Node = (load("res://scripts/phone/ph_ctl.gd") as GDScript).new()
+		ph.set("main", self)
+		add_child(ph)
+	if _server_room:
+		# 主城已真实建好，但首份服务端基线就绪前不开放进门或导航。
+		_set_room_navigation(false)
+		# 失败后的重试复用入房流程，只有明确退出才释放 SDK 会话。
+		_room_auth.retry_requested.connect(_retry_room)
+		_room_auth.exit_requested.connect(_leave_interrupted_game)
+		RoomProfile.remote_actions().refreshed.connect(_resume_after_account)
+		_room_auth.return_requested.connect(_return_to_hall)
+		# 试玩入口仍走正式场景门和同一份版本校验。
+		_room_auth.enter_requested.connect(func(): enter_from_gate("tokyo_tower" if RoomAuth.desktop_tower() else "city"))
+		_room_auth.cancel_requested.connect(_cancel_room_build)
+		_start_room.call_deferred()
+		return
+	# PF-88：演示 / 自检的 _run_* 都在 scripts/dev/main_dev.gd（legacy 下本节点已换成它），按名字调
+	if _boss_test:
+		call("_run_boss_test")
 	elif _net_role() != "":
-		_run_net_demo(_net_role())
-	elif _duel_demo and OS.get_cmdline_user_args().has("--trib"):
-		_run_trib_demo()
+		call("_run_net_demo", _net_role())
 	elif _duel_demo and OS.get_cmdline_user_args().has("--touch-test"):
-		_run_touch_test()
+		call("_run_touch_test")
 	elif _duel_demo:
-		_run_duel_demo()
+		call("_run_duel_demo")
 	elif _raid_demo:
-		_run_raid_demo()
-	elif _trailer:
-		var tr := Trailer.new()
-		tr.m = self
-		add_child(tr)
+		call("_run_raid_demo")
 	elif args.has("--hub-shot") and hub != null:
 		_run_hub_demo()
 	elif args.has("--audio-test"):
 		_run_audio_test()
 	elif _warm:
+		_bm("开机预热开始前（_ready 尾）")
 		_boot_warm()
+	if not (_warm and not (_boss_test or _net_role() != "" or _duel_demo or _raid_demo or args.has("--hub-shot") or args.has("--audio-test"))):
+		_web_boot(1.0, true)      # 不走开机预热的（自检 / 演示）：网页开机页直接撤
+	# 2026-12-15 GM 换角色模型（按钮在 F10 GM 面板「角色」页）：只有编辑器 / 调试版挂
+	if OS.is_debug_build():
+		var lab: Node = (load("res://scripts/char_lab/char_lab.gd") as GDScript).new()
+		lab.name = "CharLab"
+		lab.set("main", self)
+		lab.set("player", player)
+		add_child(lab)
 	if args.has("--hitch-probe"):
 		# 「东西头一回进画面才现编着色器」的卡顿探针：开机流程和正式游玩一样，见 hitch_probe.gd
 		add_child((load("res://scripts/hitch_probe.gd") as GDScript).new())
-	if args.has("--qa-solid"):
-		# 2026-11-23 关卡里方块摆出来的东西有没有碰撞（台基 / 墙 / 屋顶）：正常开机后自己进木兰草原测，见 solid_selftest.gd
-		var sq: Node = (load("res://scripts/solid_selftest.gd") as GDScript).new()
-		sq.set("m", self)
-		add_child(sq)
-	# 自检探针（正常开机流程 + 主城，探针自己进图）。2026-11-25 主干解耦：`--level-test desert|lab`（或 =desert）
-	# 走新两关跑修仙玩法的自检 xiu_map_selftest.gd；搜打撤那几个（ex_selftest / ex_lobby_selftest / ex_boss_selftest）留在 extraction-pvp 分支
-	for probe: Array in [["--level-test", "res://scripts/xiu_map_selftest.gd"], ["--level-shot", "res://scripts/ex/ex_level_shot.gd"],
+	# 自检探针（正常开机流程 + 主城，探针自己进图）。2026-12-10 木兰草原 / 新两关下线：--level-test / --level-shot 删了，
+	# 借木兰草原当场地的那几个（--loot-test 等，基类 xiu_map_selftest.gd）改进涩谷
+	for probe: Array in [
 			["--loot-test", "res://scripts/loot_fx_selftest.gd"],      # 2026-11-30 开箱爆出 / 拾取光圈 / 顶部获得提示
-			["--note-test", "res://scripts/note_feed_selftest.gd"], ["--art-test", "res://scripts/art_selftest.gd"], ["--dmg-pop-test", "res://scripts/dmg_pop_selftest.gd"],      # 2026-12-09 右上角提示队列（击败 / 获得）
+			["--note-test", "res://scripts/note_feed_selftest.gd"], ["--art-test", "res://scripts/art_selftest.gd"], ["--dmg-pop-test", "res://scripts/dmg_pop_selftest.gd"], ["--crit-test", "res://scripts/crit_selftest.gd"], ["--entry-veil-test", "res://scripts/entry_veil_selftest.gd"],      # 2026-12-09 右上角提示队列（击败 / 获得）
 			["--xp-pop-test", "res://scripts/xp_pop_selftest.gd"],      # 2026-12-04 杀怪修为飘字（2D 卡通、飞进身体）+ 左上角修为条
 			["--result-test", "res://scripts/raid_result_selftest.gd"],      # 2026-12-04 撤离成功的卡通结算页
 			["--hero-test", "res://scripts/hero_selftest.gd"], ["--tsb-show", "res://scripts/tsb_show.gd"],
@@ -366,7 +527,15 @@ func _ready() -> void:
 			["--m1-test", "res://_tasks/inherit/batch_ling/m1_selftest.gd"],      # 2026-12-02 灵阶传承的换 M1 接口（framework.md 第十二节）
 			["--brawl-rec", "res://_tasks/brawl/brawl_rec.gd"],      # 2026-12-03 万仙乱斗：把各枚传承的真实出招录成联机画面片段（AI 回放）
 			["--brawl-test", "res://scripts/brawl/brawl_test.gd"],      # 2026-12-03 万仙乱斗：进场、量帧时、截图
-			["--city-entry", "res://scripts/city/city_boot.gd"],      # 2026-12-09 涩谷：主城第 5 颗星球进图 / 飞出回主城（网页版不能在命令行指定场景，正式开机走这里）
+			["--gear-test", "res://scripts/gear/gear_raid_test.gd"],      # 2026-12-10 装备系统：局内套装 / 暴击 / 背包 / 陨落不丢鉴定过的（带 --profile-tag=gear）
+			["--sf-raid-test", "res://scripts/sf_raid/sf_raid_test.gd"],      # 2026-12-10 LV-90 旧金山搜打撤：三圈等级 / 怪池 / 首领 / 掉落（带 --max-lv --profile-tag=sf）
+			["--world-test", "res://scripts/world/world_selftest.gd"],      # 2026-12-10 常驻世界：进图连世界 / 陨落原地再起 / 回主城；=a / =b 双开查换人撑联机
+			["--city-entry", "res://scripts/city/city_entry_test.gd"],      # 2026-12-09 涩谷：主城的涩谷星球进图 / 传送阵撤离回主城（网页版不能在命令行指定场景，正式开机走这里）
+			["--flight-test", "res://scripts/flight/fl_selftest.gd"],      # 2026-12-14 超能飞行：手感 / 耗蓝 / 各段位燃烧 / 撞穿可破坏建筑
+			["--char-test", "res://scripts/char_lab/char_lab_test.gd"],      # 2026-12-15 GM 换角色模型
+			["--city-web-perf", "res://scripts/city/city_boot.gd"],      # 2026-12-10 PF-50 涩谷网页测量模式（PFCITY 各段 + window.__pfCity，跑完不退出）
+			["--pf98-prof", "res://_tasks/perf/pf98_script_prof.gd"],      # 2026-12-11 PF-98 每帧脚本耗时排行（网页 / 手机实测，PF98 WIN / TOP）
+			["--mem-hud", "res://_tasks/bigmap/map_perf_mem_hud.gd"],      # 2026-12-10 PF-80 内存曲线面板（=feed 只把读数喂给页面钩子 _tasks/web_mem/mem_hud.js）
 			["--weapon-test", "res://_tasks/weapon/weapon_selftest.gd"]]:      # 2026-12-03 兵器（拳 / 剑 / 法诀）切换、锁定、触屏轮盘
 		var key: String = probe[0]
 		var hit := ""
@@ -387,11 +556,77 @@ func _ready() -> void:
 		pn.set("m", self)
 		pn.set("arg", hit)
 		add_child(pn)
-	if args.has("--hall-count"):
-		# 自检：正常游玩时大厅里还剩哪些对手
-		print("[hall] 木人桩 %d 刀客 %d 空战对手 %d 斗法台=%s 陪练=%s" % [get_tree().get_nodes_in_group("enemies").size(),
-				get_tree().get_nodes_in_group("swordsmen").size(), get_tree().get_nodes_in_group("air_foes").size(), spar != null,
-				spar.partner.display_name if spar != null else "无"])
+
+
+# ---------- PF-88（M-07）：演示 / 自检代码不进正式开机 ----------
+## 演示 / 自检那组函数（_run_* 和只有它们用的工具）搬到 scripts/dev/main_dev.gd（extends 本脚本）：legacy 参数下 _ready 一开头把
+## 场景根的脚本换成它；正式开机不读它（脚本读进来就常驻到退出，网页 wasm 堆只涨不缩）。只在某关卡用的脚本也改成用到时才 load
+## （搜打撤那条链见 _enter_level 的 PF88_RAID_PRELOAD，剑冢 Boss 见 _new_arena）。
+## --pf88-baseline：开机照旧把这些都读进来拿着（对照内存用；流程不变）
+const PF88_DEV := "res://scripts/dev/main_dev.gd"
+## 合并 origin/develop（2026-12-12）后：trailer / raid_pace_test / 木兰草原 / block_preview 连文件删了，只剩这几个
+const PF88_BASELINE := [PF88_DEV, "res://scripts/swordsman.gd", "res://scripts/raid_selftest.gd", BOSS_ARENA]
+## 搜打撤局内循环（raid_manager.gd）那条链里开机用不到的脚本，叶子在前（读父脚本时依赖已在缓存，只编它自己）。
+## 按 PF-88 静态依赖分析生成（_tasks/perf/pf88_boot_scripts.gd 能列出实际已读的）；漏登记的只会被父脚本连带编进同一帧，已在缓存的跳过。
+## 2026-12-12 合并：木兰草原 / 沙海 / 天工下线，搜打撤改由涩谷（city_raid）/ 旧金山（sf_raid）经 raid_kit/rk_glue.gd 在关卡 _ready 里 load，
+## 所以这条链改挂到这两张图（PF88_RAID_LEVELS）；ex_geo / raid_geo 已删，补上 raid_kit 和装备（gear）那几个叶子
+const PF88_RAID_PRELOAD := [
+	"res://scripts/raid_mob.gd", "res://scripts/ally_brain.gd", "res://scripts/ally_puppet.gd", "res://scripts/ally_team.gd",
+	"res://scripts/ex/ex_worm.gd", "res://scripts/ex/ex_boss.gd",
+	"res://scripts/fajue/fj_arts.gd", "res://scripts/fajue/fj_defs.gd", "res://scripts/fajue/fj_rules.gd", "res://scripts/fajue/fj_store.gd",
+	"res://scripts/fajue/fj_loot.gd", "res://scripts/fajue/fj_card.gd", "res://scripts/fajue/fj_world.gd",
+	"res://scripts/xp_pop.gd", "res://scripts/insight_fx.gd", "res://scripts/loot_orb.gd", "res://scripts/raid_camps.gd",
+	"res://scripts/raid_result_fx.gd", "res://scripts/vivid/hud_kit_raid_nodes.gd", "res://scripts/vivid/notify_feed.gd", "res://scripts/raid_hud.gd",
+	"res://scripts/raid_pickup.gd", "res://scripts/raid_search.gd", "res://scripts/realm_broadcast.gd", "res://scripts/shen_shi.gd",
+	"res://scripts/raid_manager.gd",
+	"res://scripts/gear/gear_defs.gd", "res://scripts/gear/gear.gd",
+	"res://scripts/raid_kit/rk_rules.gd", "res://scripts/raid_kit/rk_skins.gd", "res://scripts/raid_kit/rk_loot.gd",
+	"res://scripts/raid_kit/rk_geo.gd", "res://scripts/raid_kit/rk_glue.gd",
+]
+## 挂搜打撤的图 → 本图自己的那一段（接在 PF88_RAID_PRELOAD 后面读；涩谷的 city_geo / city_raid 依赖 city_world，排在 ENTRY_PRELOAD 之后，见 _enter_level）
+const PF88_RAID_LEVELS := {
+	"city": ["res://scripts/city_raid/city_geo.gd", "res://scripts/city_raid/city_raid.gd"],
+	"sfgate": ["res://scripts/sf_raid/sf_raid_geo.gd", "res://scripts/sf_raid/sf_raid.gd"],
+}
+var _pf88_base := OS.get_cmdline_user_args().has("--pf88-baseline")
+var _pf88_keep: Array = []         # --pf88-baseline 下开机读进来的脚本（拿着不放，等于以前 preload 的常驻）
+
+
+## legacy = 老自检 / 演示（直接进老大厅、放木人桩等），这些模式的代码都在 main_dev.gd
+func _pf88_legacy() -> bool:
+	return _boss_test or _duel_demo or _raid_demo or _net_role() != ""      # 2026-12-12 合并：老大厅那组演示开关 theirs 连代码删了
+
+
+## true = 这次是 legacy、而本节点还挂着正式的 main.gd：这一遍什么都不建，下一帧把脚本换成 main_dev.gd 再重跑 _ready。
+## 换的是脚本不是节点：场景根、current_scene、探针 instantiate 后拿着的引用都照旧有效
+func _pf88_swap() -> bool:
+	if (get_script() as Script).resource_path != "res://scripts/main.gd" or not _pf88_legacy():
+		return false
+	if not ResourceLoader.exists(PF88_DEV):
+		push_error("[pf88] 演示模块 %s 不在（正式包不带）：演示 / 自检参数不可用" % PF88_DEV)
+		return false
+	set_process(false)
+	set_process_unhandled_input(false)
+	set_script.call_deferred(load(PF88_DEV))
+	call_deferred("_pf88_resume")
+	print("[pf88] 演示 / 自检模式：换用 ", PF88_DEV)
+	return true
+
+
+## 换完脚本（新脚本的成员是全新的默认值）：引擎不会再发一次 ready，这里补开处理、手动重跑 _ready
+func _pf88_resume() -> void:
+	set_process(true)
+	set_process_unhandled_input(true)
+	_ready()
+
+
+func _pf88_hold_baseline() -> void:
+	if not _pf88_base or not _pf88_keep.is_empty():
+		return
+	for p: String in PF88_BASELINE:
+		if ResourceLoader.exists(p):
+			_pf88_keep.append(load(p))
+	print("[pf88] baseline：开机读进 %d 个演示 / 关卡脚本并拿着" % _pf88_keep.size())
 
 
 # ---------- 留住着色器 ----------
@@ -491,14 +726,41 @@ func _apply_mobile_tier() -> void:
 	_fit_3d_scale()
 	get_window().size_changed.connect(_fit_3d_scale)
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW)
-	RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	# PF-84：阴影图集（16 位深度，2048² 约 8 MB，1024² 约 2 MB）。默认手机档 2048 不变；低内存档（Warm.low_mem，PF-86 之前用 --low-mem）1024，
+	# 影子边会更糊，交用户确认（MO-Q2）。--pf84-shadow=N 覆盖（截图 / 量数对照用）；--pf84-baseline 一律 2048
+	var pf84_args := OS.get_cmdline_user_args()
+	var pf84_base := pf84_args.has("--pf84-baseline")
+	var shadow_px := 1024 if Warm.low_mem and not pf84_base else 2048
+	var dpr_cap := 2.0 if pf84_base else MemTier.dpr_cap_default()      # PF-86：低内存档 1.5（MO-Q2），其余 2；--dpr-cap=N 仍覆盖，--pf84-baseline 仍是 2
+	if not pf84_base:
+		for a: String in pf84_args:
+			if a.begins_with("--pf84-shadow="):
+				shadow_px = clampi(int(a.get_slice("=", 1)), 256, 8192)
+			elif a.begins_with("--dpr-cap="):
+				dpr_cap = clampf(float(a.get_slice("=", 1)), 0.5, 4.0)
+	RenderingServer.directional_shadow_atlas_set_size(shadow_px, true)
+	set_meta("pf84_shadow_atlas", shadow_px)      # 探针 pf84_render_targets.gd 读（引擎没有取图集尺寸的接口）
+	set_meta("pf84_dpr_cap", dpr_cap)
 	Vfx.lights = false
 	Vfx.lite = true
+	# PF-09a（R-20）：网页版设备像素比封顶 2。引擎每帧按 window.devicePixelRatio 定画布大小（界面 / 读屏全屏特效都按它画），
+	# 高分屏手机是 3，界面层和读屏特效的像素数是 2 的 2.25 倍；封顶后浏览器把 2 倍的画布放大到屏上，文字仍清楚（3D 本来就按 720 线出）。
+	# 包的是原取值函数，浏览器缩放 / 换屏照常跟着变；window.__dprCap 可在页面里改（网页实测时设大一点就是改前的样子）
+	if OS.has_feature("web"):
+		# PF-84：--dpr-cap=N 改封顶值（数值等 PF-81 真机阶梯定；不带时仍是 2，--pf84-baseline 也是 2）
+		JavaScriptBridge.eval("(function(){try{if(window.__dprCap)return;var d=Object.getOwnPropertyDescriptor(window,'devicePixelRatio')||Object.getOwnPropertyDescriptor(Window.prototype,'devicePixelRatio');if(!d||!d.get)return;var g=d.get;window.__dprCap=" + str(dpr_cap) + ";Object.defineProperty(window,'devicePixelRatio',{get:function(){return Math.min(window.__dprCap,g.call(window)||1);},configurable:true});}catch(e){}})()", true)
 
 
 func _fit_3d_scale() -> void:
+	# 调试面板显式选了比例时，旋转或改变窗口大小都沿用这个值。
+	if has_meta("debug_quality_scale"):
+		get_viewport().scaling_3d_scale = float(get_meta("debug_quality_scale"))
+		return
 	var h := float(get_window().size.y)
-	var k := clampf(720.0 / maxf(h, 1.0), 0.5, 1.0)
+	# PF-52f：下限 0.5 → 0.33（本函数只在手机档调）。只影响画布高 > 1440 的高 DPR 大屏，例如 2160 高时 3D 从 1080 线降到 720 线；
+	# 兼容渲染器的辉光链也按 3D 内部分辨率算，一并变小。--pf52f-baseline 还原 0.5
+	var k_min := 0.5 if OS.get_cmdline_user_args().has("--pf52f-baseline") else 0.33
+	var k := clampf(720.0 / maxf(h, 1.0), k_min, 1.0)
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--scale3d="):
 			k = clampf(float(a.get_slice("=", 1)), 0.25, 1.0)
@@ -509,15 +771,34 @@ func _fit_3d_scale() -> void:
 func _boot_warm() -> void:
 	player.process_mode = Node.PROCESS_MODE_DISABLED
 	level_ui._fade.color.a = 1.0
-	level_ui.set_loading("灵气汇聚中")
+	level_ui.set_loading("正在接入超能学院")
+	_web_boot(0.1)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await Warm.run(self, player, cam, "hall", func(t: String) -> void: level_ui.set_loading("灵气汇聚中 · " + t), null, [swords])
+	var steps := [0]
+	await Warm.run(self, player, cam, "hall", func(t: String) -> void:
+		level_ui.set_loading("正在接入超能学院 · " + t)
+		steps[0] += 1
+		_web_boot(0.15 + 0.8 * (1.0 - exp(-float(steps[0]) / 4.0))), null, [swords])
+	# PF-100：预热画过的读屏缓冲（2D 冲击帧 / 3D 空间波动）放掉，等真用到再建；默认关，开关和说明见 pf100_screen_buf.gd
+	add_child((load("res://scripts/pf100_screen_buf.gd") as GDScript).new() as Node)
 	level_ui.set_loading("")
 	player.process_mode = Node.PROCESS_MODE_INHERIT
+	_web_boot(1.0, true)      # 网页开机页（web/boot_shell.html）走满、淡出：下面这层黑幕同时揭开
 	if tutor_hub != null and str(tutor_hub.get("boot_ch")) != "":
 		return      # 接着进教学场（黑幕留着，进场那边自己揭开）
 	await level_ui.fade(0.0, 0.5)
+
+
+## 2026-12-17 网页开机页（web/boot_shell.html：开场动效 + 底部进度，导出预设 html/custom_html_shell）：开机预热的进度报给它（0..1），
+## done = 预热完了，让它走满、淡出。它一直盖在画布上面，Godot 自己的开机图和预热时的黑幕都在它底下。桌面版什么都不做
+func _web_boot(p: float, done := false) -> void:
+	if not OS.has_feature("web"):
+		return
+	if done:
+		JavaScriptBridge.eval("window.__boot&&window.__boot.done()", true)
+	else:
+		JavaScriptBridge.eval("window.__boot&&window.__boot.set(%.3f,'正在接入超能学院')" % p, true)
 
 
 func _on_realm_changed(_idx: int) -> void:
@@ -546,7 +827,7 @@ func _on_combat_event(kind: String, info: Dictionary) -> void:
 			var w: String = {"fwd": "崩", "up": "挑", "down": "陨"}.get(str(info.get("kind", "fwd")), "崩")
 			CombatWord.pop(w, (info.get("pos", head) as Vector3) + Vector3.UP * 1.6, Color(1.0, 0.82, 0.4), 1.3)
 		"air_chase":
-			CombatWord.pop("追身" if str(info.get("kind", "")) == "homing" else "瞬身追击", head,
+			CombatWord.pop("追身", head,
 					Realm.line_color(player.realm).lerp(Color.WHITE, 0.4), 0.8)
 		"air_vanish":
 			CombatWord.pop("瞬身", head, Color(0.75, 0.9, 1.0), 1.1)
@@ -654,6 +935,19 @@ func _on_player_dead() -> void:
 		return
 	_dying = true
 	await get_tree().create_timer(1.3, true, false, true).timeout
+	if level != null and WORLD_LEVELS.has(_level_id):
+		# 2026-12-10 常驻世界（旧金山这类没有搜打撤管理器的；有管理器的走 raid_manager._die）：不出图，在出生点满状态再起
+		await get_tree().create_timer(1.5, true, false, true).timeout
+		if level != null and is_instance_valid(level):
+			player.force_ground(true)
+			player.revive()
+			player.global_position = level.spawn_point()
+			player.velocity = Vector3.ZERO
+			player.face_now(level.spawn_yaw())
+			cam.snap(level.spawn_yaw(), CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
+			Vfx.reappear(player.center(), Realm.line_color(player.realm))
+		_dying = false
+		return
 	if level != null:
 		_dying = false
 		_return_to_hall()
@@ -689,12 +983,25 @@ func _setup_input() -> void:
 	# Shift：短按闪现，长按疾行 / 疾遁（见 Player._unhandled_input）
 	_key("sprint", KEY_SHIFT)
 	_key("fly", KEY_F)
+	# 旧显示脚本仍会查询这些动作。登记无键位的动作，避免查不到时刷错或启用战斗。
+	if _server_room:
+		for action: String in ["toggle_auto", "summon", "ult", "reset", "realm_prev", "realm_next", "burst",
+				"attack", "guard", "air_shot", "skill_next", "gather", "fruit", "fajue",
+				"weapon_1", "weapon_2", "weapon_3", "weapon_next"]:
+			if not InputMap.has_action(action):
+				InputMap.add_action(action)
+			else:
+				InputMap.action_erase_events(action)
+		_key("bag", KEY_B)   # 只开关界面，和点背包按钮一样，不进战斗
+		return
 	_key("toggle_auto", KEY_G)
 	_key("summon", KEY_Q)  # 飞剑阵技能：逐柄召出 → 自动索敌；再按收起
 	_key("ult", KEY_R)  # 大罡剑阵（大乘专属，见 gate_array.gd）
 	_key("reset", KEY_BACKSPACE)  # 回出生点（R 让给大罡剑阵）
-	_key("realm_prev", KEY_BRACKETLEFT)
-	_key("realm_next", KEY_BRACKETRIGHT)
+	# 改境界只在自检 / 演示里有：触屏「境± 」键用这两个动作，键盘上不绑（2026-12-17 并进 F10 GM 面板「角色」页）
+	for a: String in ["realm_prev", "realm_next"]:
+		if not InputMap.has_action(a):
+			InputMap.add_action(a)
 	# 万剑齐发：E；左键在空中照旧是万剑齐发，在地面归近战（见 SwordManager）
 	_key("burst", KEY_E)
 	# 近战：攻击 J / 左键；格挡·弹反 K / 右键
@@ -717,8 +1024,7 @@ func _setup_input() -> void:
 	_key("fajue", KEY_L)
 	if not _touch:
 		_mouse("fajue", MOUSE_BUTTON_MIDDLE)
-	# 2026-12-03 武器：1 拳 / 2 剑 / 3 法诀，Tab = 下一把（触屏是右下的「换」：点一下下一把、长按出小轮盘）。
-	# 自检 / 演示里的 GM 改境界数字键改成按住 Alt（见 _unhandled_input）
+	# 2026-12-03 武器：1 拳 / 2 剑 / 3 法诀，Tab = 下一把（触屏是右下的「换」：点一下下一把、长按出小轮盘）
 	_key("weapon_1", KEY_1)
 	_key("weapon_2", KEY_2)
 	_key("weapon_3", KEY_3)
@@ -742,7 +1048,15 @@ func _key(action: String, code: Key) -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
-	# 改境界的 GM 键（[ ] / 数字键 / 触屏境±）只在自检 / 演示里有效，正式游玩不能自己改境界（境界要靠修为 + 渡劫）。
+	# 恢复期间实体按键也不能落到非战斗快捷键。
+	if _server_room and _room_auth.blocking():
+		get_viewport().set_input_as_handled()
+		return
+	# 联机动作表刻意没有旧技能绑定，只把本轮支持的实体按键送到桥，不唤醒单机控制器。
+	if _server_room and _room_combat.round_id > 0 and _room_combat_input(e):
+		get_viewport().set_input_as_handled()
+		return
+	# 改境界的 GM 键（[ ] / 数字键 / 触屏境±）只在自检 / 演示里有效，正式游玩不能自己改境界（境界只靠杀怪涨修为）。
 	# 2026-11-25 主干解耦：去掉了新图专门的拦截（新两关的规矩和大世界一样，Backspace 回出生点照旧）
 	var gm: bool = preload("res://scripts/raid_profile.gd").test_mode()
 	if e.is_action_pressed("realm_prev"):
@@ -757,140 +1071,33 @@ func _unhandled_input(e: InputEvent) -> void:
 			player.fruit.call("end", "respawn")
 		player.force_ground(true)
 		player.global_position = level.spawn_point() if level != null else (hub.call("spawn_point") if _in_hub() else Vector3(0, 0.1, 0))
-	elif gm and e is InputEventKey and e.pressed and not e.echo:
-		var k := (e as InputEventKey).physical_keycode
-		if k >= KEY_1 and k <= KEY_8 and (e as InputEventKey).alt_pressed:
-			# 数字键：往上跳境界也先渡对应的雷劫（测试雷劫用）；往下 / 原地是直接切
-			if Tribulation.running:
-				return
-			if k - KEY_1 > player.realm_idx:
-				_gm_breakthrough(k - KEY_1)
-			else:
-				player.set_realm(k - KEY_1)
 
 
-## GM 升境界（] 键 / 触屏「境+」升一级；数字键 1-8 直接跳到那个境界）：和正常突破一样先渡目标境界的雷劫，
-## 渡过了才升，渡劫失败就不升。往下降（「境-」、按比当前低的数字键）是直接切换，不走雷劫。
+
+## GM 面板「角色」页点境界（只在测试模式出现）：往上跳走 GM 突破（大世界里存档跟着升）；往下 / 原地是直接切
+func gm_set_realm(i: int) -> void:
+	if not preload("res://scripts/raid_profile.gd").test_mode():
+		return
+	if i > player.realm_idx:
+		_gm_breakthrough(i)
+	else:
+		player.set_realm(i)
+
+
+## GM 升境界（触屏「境+」升一级；F10 GM 面板「角色」页直接跳到那个境界）。2026-12-10 不再渡劫：
+## 大世界里走 raid.gm_realm（存档照写、和自然突破一样放升阶特效 / 结婴演出），别处直接换。往下降是直接切换
 func _gm_breakthrough(to: int) -> void:
-	if Tribulation.running or to > Realm.count() - 1 or to <= player.realm_idx or player.ult.active:
+	if to > Realm.count() - 1 or to <= player.realm_idx or player.ult.active:
 		return
 	if level != null and level.raid != null:
-		level.raid.gm_tribulation(to)   # 大世界里走搜打撤那套（怪定住、天色压暗、等级跟着走）
+		level.raid.gm_realm(to)
 		return
-	var tb := Tribulation.new()
-	tb.player = player
-	tb.cam = cam
-	tb.realm_to = to
-	tb.finished.connect(func(ok: bool, _perfect: int, _total: int) -> void:
-		if ok:
-			player.set_realm(to))
-	add_child(tb)
+	player.set_realm(to)
 
 
-# ---------- 木人桩 ----------
-
-func _enemy(pos: Vector3, kind: int) -> void:
-	var e := EnemyDummy.new()
-	e.kind = kind
-	e.position = pos
-	_hall_root.add_child(e)
-
-
-func _spawn_enemies() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	# 地面一圈
-	for i in 10:
-		var a := TAU * i / 10.0 + 0.3
-		var r := rng.randf_range(8.0, 15.0)
-		_enemy(Vector3(cos(a) * r, 0, sin(a) * r - 4.0), 0)
-	# 近处浮空
-	for i in 10:
-		var a := rng.randf() * TAU
-		var r := rng.randf_range(10.0, 38.0)
-		_enemy(Vector3(cos(a) * r, rng.randf_range(5.0, 32.0), sin(a) * r), 1)
-	# 巡游
-	_enemy(Vector3(0, 2.0, -24.0), 2)
-	_enemy(Vector3(18, 12.0, -6.0), 2)
-	_enemy(Vector3(-18, 8.0, 6.0), 2)
-	# 长廊上空：空战靶
-	var z := 60.0
-	while z <= 660.0:
-		_enemy(Vector3(rng.randf_range(-14.0, 14.0), rng.randf_range(15.0, 60.0), -z), 1)
-		_enemy(Vector3(rng.randf_range(-14.0, 14.0), rng.randf_range(15.0, 60.0), -z - 20.0), 1)
-		z += 60.0
-
-
-## 空战对手：出生点左前方半空一个不还手的陪练木人；右前方远处高空一个会追打、放剑气的魔修
-func _spawn_air_foes() -> void:
-	sandbag = _air_foe(Vector3(-9.0, 7.0, -13.0), "陪练木人", false, 1, 1500.0)
-	foe = _air_foe(Vector3(20.0, 11.0, -34.0), "魔修·厉无咎", true, 0, 900.0)
-	# 真人陪练：打法照着真人玩家来（连段、击飞追击、瞬身反打、对波），在出生点正后方的半空
-	rival = _air_foe(Vector3(6.0, 9.0, 26.0), "陪练·青禾", true, 2, 1600.0)
-	rival.pro = true
-	rival.qi = Color(0.3, 0.95, 0.85)
-
-
-func _air_foe(pos: Vector3, nm: String, ai: bool, style: int, hp: float) -> AirFoe:
-	var e := AirFoe.new()
-	e.player = player
-	e.display_name = nm
-	e.ai_enabled = ai
-	e.style = style
-	e.hp_max = hp
-	e.position = pos
-	_hall_root.add_child(e)
-	return e
-
-
-## 刀客：出生点正前方一个（走两步就会迎上来），右前方远一点再放一个，默认一对一
-func _spawn_duelists() -> void:
-	duelist = _duelist(Vector3(0, 0, -10.0), "刀客")
-	_duelist(Vector3(10.0, 0, -17.0), "刀客·二")
-
-
-func _duelist(pos: Vector3, nm: String) -> Swordsman:
-	var e := Swordsman.new()
-	e.player = player
-	e.display_name = nm
-	e.home_yaw = PI
-	e.position = pos
-	_hall_root.add_child(e)
-	return e
-
-
-# ---------- 择境：大厅 ⇄ 关卡 ----------
-
-## id 为空 / mulan：开老的选关界面（木兰草原那张卡）；新图（desert / lab）：直接进那张图的入境页
-func _open_level_select(id := "") -> void:
-	if _switching or level != null:
-		return
-	Input.action_release("move_forward")
-	# 2026-12-08 用户：「进入地图选择关卡的页面不需要的，这块可以去掉」——星球 / 门已经定了去哪张图，
-	# 不再弹择境卡片页和入境页（组队人数 / 携带 / 开始匹配），直接走「开始匹配」那条路进图：
-	# 人数用上次选的（默认独行），局域网里同图有房间就进去、没有就自己开，人不够 AI 道友补位（_matchmake）。
-	# 没给图的（老大厅的宇宙之门、lan_selftest）照旧开老选关界面
-	if id != "":
-		_enter_direct(id)
-		return
-	level_ui.open()
-
-
-## 直接进 id 那张图（不经过选关 / 入境页）：一局没结束、境界不够就在主城飘一行字挡下
-func _enter_direct(id: String) -> void:
-	var prof: GDScript = preload("res://scripts/raid_profile.gd")
-	var err := ""
-	if bool(prof.call("in_raid")):
-		err = String(prof.get("RAID_LOCK")) if prof.get("RAID_LOCK") != null else "禁地之中，洞府里的东西动不了"
-	if err == "":
-		err = hard_level_lock(id)
-	if err != "":
-		if hub != null and hub.has_method("say"):
-			hub.call("say", err, 2.6)
-		return
-	level_ui.mode = "match"
-	_enter_level(id)
-
+# ---------- 大厅 ⇄ 关卡 ----------
+# 2026-12-10：老的择境卡片页 / 入境页（组队人数 / 开始匹配）和主城拱门那条入口连代码删了；进图只走 enter_from_sky / enter_from_gate / enter_tutorial / brawl_swap_in
+# （木人桩 / 刀客 / 空战对手这几个放靶子的函数只有 legacy 自检用，PF-88 起在 scripts/dev/main_dev.gd）
 
 ## 主城 / 各张图都一样（2026-11-25 主干解耦，CONTRACT 第 2 节）：先按存档境界 set_realm，再叠存档里选的英雄
 ## （英雄只换招式 / 外观 / 打法，数值跟境界走）。mode 参数只为兼容老调用方（mijing_boot / hero_selftest），三种 mode 行为一样
@@ -917,9 +1124,9 @@ func _on_weapon_changed(id: String) -> void:
 func _level_bag_open() -> bool:
 	if level == null:
 		return false
-	# 2026-11-24 REG（F_maps 请求，uxperf-2）：新图的大地图开着也让触屏层让位，touch.blocked 只由这里写（别并进 ex_hud.bag_open，M 要能合上地图）
-	if level.has_method("big_map_open") and bool(level.call("big_map_open")):
-		return true
+	if _server_room:
+		var view: Variant = level.get("_raid_view")
+		return is_instance_valid(view) and view.call("bag_open")
 	var rd: Variant = level.get("raid")
 	if rd == null or not is_instance_valid(rd):
 		return false
@@ -931,17 +1138,15 @@ func _level_bag_open() -> bool:
 ## 2026-11-20 七点之二：还在禁地里的人不再白打——当作被送出禁地，背包和心得照撤离成功结算（raid_manager.room_collapsed）
 ## by_host = false（没收到房主的关房通知就断了，多半是自己掉线）：不算撤离，按中途退出处理（raid_manager.room_lost）
 func _on_room_closed(by_host := false) -> void:
+	# 正式房断线必须等服务端恢复或终局，不走旧房主散场结算。
+	if _server_room or net == null:
+		return
 	if level != null:
 		var rd: Variant = level.get("raid")
 		if rd != null and is_instance_valid(rd) and bool(rd.get("running")):
 			rd.call("room_collapsed" if by_host else "room_lost")
 			return
 		_return_to_hall()
-
-
-func _on_menu_closed() -> void:
-	if cam.capture_mouse:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## 大厅整体停用 / 恢复：隐藏、停处理、关碰撞、敌人移出索敌分组、摘掉大厅的环境
@@ -961,9 +1166,10 @@ func _set_hall_active(on: bool) -> void:
 					n.remove_from_group(g)
 					_hall_groups.append([n, g])
 	_set_collision(_hall_root, on)
-	hall.set_env_active(on)
-	if hall_portal != null:
-		hall_portal.preview_on = on
+	if hall != null:
+		hall.set_env_active(on)
+	if not on:
+		_pf10c_release_hall()      # PF-10c（M-02）：按需建的试剑台离开就放掉
 
 
 func _set_collision(n: Node, on: bool) -> void:
@@ -982,17 +1188,248 @@ func _set_collision(n: Node, on: bool) -> void:
 		_set_collision(c, on)
 
 
+# ---------- PF-55d：进图入口分帧 ----------
+# 进涩谷那一帧原本 560–670 ms（PF-55c 实测）：第一次 load 关卡脚本把整条 preload 链现编一遍（290–377 ms），
+# 同帧再第一次 load Boss 导演（约 200 ms），再加关主城、挂关卡。Web 是单线程，load_threaded_request 会退化成同步，
+# 所以这里不靠线程：黑幕盖满后按帧预算逐个 load 链上的脚本（叶子在前：读父脚本时依赖已在缓存，只编它自己），
+# 一帧用满预算就让一帧。切战斗档、预读、关主城、挂关卡、挂 Boss 导演各落在不同帧。
+# 只对登记在 ENTRY_PRELOAD 里的关卡生效（目前只有涩谷），其他关卡的进图帧序不变。
+
+## 关卡 id → 进图前在黑幕里分帧预读的资源（叶子在前）。漏登记只会让父脚本把它连带编进同一帧，不影响结果；
+## 已在缓存的（主城已经读过的，比如 combat.gd、warmup.gd、destruct.gd）直接跳过、不占帧。
+const ENTRY_PRELOAD := {
+	"city": [
+		"res://scripts/city/city_data.gd",
+		"res://shaders/city/city_bldg.gdshader",
+		"res://shaders/city/city_board.gdshader",
+		"res://shaders/city/city_ground.gdshader",
+		"res://shaders/city/city_sky.gdshader",
+		"res://scripts/city/city_cel.gd",
+		"res://scripts/city/city_debris.gd",
+		"res://scripts/city/city_props.gd",
+		# 2026-12-12 合并 origin/develop：涩谷关卡新 preload 的通用破坏套件（city_dk → destruct_kit）和稳帧套件，叶子在前补登记（耗时未实测，按默认估值）；city_world_base 预加载 dk_world，所以 dk_world 及其叶子排在 base 前
+		"res://scripts/destruct_kit/dk_grid.gd",
+		"res://scripts/destruct_kit/dk_mesher.gd",
+		"res://scripts/destruct_kit/dk_render.gd",
+		"res://shaders/destruct_kit/dk_debris.gdshader",
+		"res://shaders/destruct_kit/dk_dust.gdshader",
+		"res://scripts/destruct_kit/dk_debris.gd",
+		"res://scripts/destruct_kit/dk_world.gd",
+		# PF-55e：city_world.gd 拆成继承链（单文件首编 178–219 ms），父脚本在前逐层读；2026-12-12 删老体素破坏后剩 3 层（base → scene → world）
+		"res://scripts/city/city_world_base.gd",
+		"res://scripts/city/city_world_scene.gd",
+		"res://scripts/city/city_world.gd",
+		"res://scripts/cel/cel_tune.gd",
+		"res://scripts/cel/cel_mode.gd",
+		"res://scripts/destruct_kit/dk_level.gd",
+		"res://scripts/destruct_kit/dk_src_city.gd",
+		"res://shaders/city/city_dk.gdshader",
+		"res://shaders/city/city_bldg_dk.gdshader",
+		"res://scripts/city/city_dk.gd",
+		"res://scripts/perf_kit/pk_level.gd",
+		"res://scripts/city/city_level_env.gd",     # PF-55e：city_level.gd 拆出的下层（环境 / 界面 / 黑场归因）
+		# CE-01 涩谷外圈分区（2026-12-16 默认开）：city_level.gd preload 的补丁 / 建模脚本，叶子在前
+		"res://shaders/city_ext/ce_surf.gdshader",
+		"res://shaders/city_ext/ce_far.gdshader",
+		"res://scripts/city_ext/ce_zones.gd",
+		"res://scripts/city_ext/ce_mesh.gd",
+		"res://scripts/city_ext/ce_geom.gd",
+		"res://scripts/city_ext/ce_kit.gd",
+		"res://scripts/city_ext/ce_patch.gd",
+		"res://scripts/city_ext/ce_house.gd",
+		"res://scripts/city_ext/ce_shrine.gd",
+		"res://scripts/city_ext/ce_take.gd",
+		"res://scripts/city_ext/ce_dogen.gd",
+		"res://scripts/city_ext/ce_pocket.gd",
+		"res://scripts/city_ext/ce_far.gd",
+		"res://scripts/city/city_mood.gd",
+		"res://scripts/city_ext/ce_mood.gd",
+		"res://scripts/city_ext/ce_build.gd",
+		# MC-01 樱丘街区（2026-12-17 默认开）：city_level.gd preload 的数据 / 补丁 / 组装脚本，叶子在前
+		"res://shaders/city_machi/mc_surf.gdshader",
+		"res://shaders/city_machi/mc_leaf.gdshader",
+		"res://scripts/city_machi/mc_data.gd",
+		"res://scripts/city_machi/mc_kit.gd",
+		"res://scripts/city_machi/mc_patch.gd",
+		"res://scripts/city_machi/mc_build.gd",
+		# CU-01 全城升级（默认开，`--city-up=off` 关）：楼体贴图 / 雨夜 / 新场地
+		"res://shaders/city_up/cu_rain.gdshader",
+		"res://shaders/city_up/cu_splash.gdshader",
+		"res://scripts/city_up/cu_rain.gd",
+		"res://scripts/city_up/cu_sites.gd",
+		"res://scripts/city_up/cu_skin.gd",
+		CITY_LEVEL,
+		# 通用 Boss 脚本仍在涩谷黑场分批读，避免换成新路径后回到首招才加载。
+		"res://scripts/boss_kit/bk_fx.gd",
+		"res://scripts/boss_kit/bk_part.gd",
+		"res://scripts/comic_sfx.gd",
+		# PF-55e：cb_boss / cb_director 改成继承 boss_kit 后，父脚本和着色器没登记会连带编进同一帧，补上叶子
+		"res://scripts/boss_kit/bk_wreck.gd",
+		"res://scripts/boss_kit/bk_boss.gd",
+		"res://shaders/city_boss/cb_veins.gdshader",
+		"res://scripts/city_boss/cb_boss.gd",
+		"res://scripts/boss_kit/bk_hud.gd",
+		"res://scripts/boss_kit/bk_director.gd",
+		"res://scripts/city_boss/cb_event.gd",      # 2026-12-12 合并：cb_director 新 preload 的 Boss 联机事件
+		"res://scripts/city_boss/cb_director.gd",
+	],
+}
+## 每帧预读的时间预算：本帧已用满就先让一帧再读下一项。单个大脚本（city_world.gd 三千多行）自己一帧编不完，只能独占一帧
+const ENTRY_PRELOAD_BUDGET_MS := 30.0
+## PF-55e：单帧上限。本帧已经读过东西、再加下一项的预计耗时会超过它，就先让一帧，
+## 避免「不到 30 ms 的小项 + 一个 80 ms 的大项」拼成一帧超 100 ms。预计耗时按下表（PF-55e 实测各项最长值，文件名 → ms），
+## 表里没有的按 ENTRY_PRELOAD_EST_DEFAULT_MS 算。只决定哪里让帧，不影响读什么、读的顺序。
+const ENTRY_PRELOAD_FRAME_CAP_MS := 70.0
+const ENTRY_PRELOAD_EST_DEFAULT_MS := 15.0
+const ENTRY_PRELOAD_EST_MS := {
+	"city_data.gd": 22.0, "city_bldg.gdshader": 15.0, "city_debris.gd": 15.0,
+	"city_props.gd": 58.0, "city_world_base.gd": 67.0, "city_world_scene.gd": 71.0, "city_world.gd": 72.0, "cel_tune.gd": 7.0, "cel_mode.gd": 38.0, "city_level_env.gd": 20.0,
+	"city_level.gd": 93.0, "bk_fx.gd": 75.0, "bk_part.gd": 9.0, "comic_sfx.gd": 31.0, "bk_wreck.gd": 9.0,
+	"bk_boss.gd": 84.0, "cb_veins.gdshader": 2.0, "cb_boss.gd": 86.0, "bk_hud.gd": 24.0, "bk_director.gd": 66.0, "cb_director.gd": 56.0,
+	"city_board.gdshader": 1.0, "city_ground.gdshader": 1.0, "city_sky.gdshader": 1.0, "city_cel.gd": 3.0,
+}
+## 本次进图各步的时间点 [步骤名, usec]，探针 _tasks/perf/pf55c_black_frames.gd 用它按帧拆「入口同步段」。
+## 每次进图清空重记，二三十项，稳态零开销。步骤名以 @ 开头的是事件标记（只标在哪一帧，不算耗时段）。
+var enter_marks: Array = []
+
+
+func _enter_mark(step: String) -> void:
+	enter_marks.append([step, Time.get_ticks_usec()])
+
+
+## PF-55d：黑幕盖满后分帧预读 paths 里的脚本 / 着色器。返回读到的资源：调用方要拿着它直到关卡建好 ——
+## 脚本资源没人引用就会被放掉，到时候 load 又得重编一遍。
+func _preload_entry(paths: Array, p0 := -1.0, p1 := -1.0) -> Array:
+	var keep: Array = []
+	var tree := get_tree()
+	var t_all := Time.get_ticks_usec()
+	var frames := 1
+	var count := 0
+	var worst_ms := 0.0
+	var worst_name := "-"
+	await tree.process_frame      # 先让一帧：和淡出完成 / 切战斗档那一帧分开
+	var t_frame := Time.get_ticks_usec()
+	var idx := 0
+	for p: String in paths:
+		idx += 1
+		if p0 >= 0.0:
+			level_ui.set_progress(lerpf(p0, p1, float(idx) / float(paths.size())), lerpf(p0, p1, float(idx + 1) / float(paths.size())))      # 载入页的进度（2026-12-17）
+		if ResourceLoader.has_cached(p) or not ResourceLoader.exists(p):
+			continue
+		var used_ms := float(Time.get_ticks_usec() - t_frame) / 1000.0
+		var est_ms := float(ENTRY_PRELOAD_EST_MS.get(p.get_file(), ENTRY_PRELOAD_EST_DEFAULT_MS))
+		if used_ms >= ENTRY_PRELOAD_BUDGET_MS or (used_ms > 0.5 and used_ms + est_ms > ENTRY_PRELOAD_FRAME_CAP_MS):
+			await tree.process_frame
+			frames += 1
+			t_frame = Time.get_ticks_usec()
+		var t := Time.get_ticks_usec()
+		var res: Resource = load(p)
+		if res != null:
+			keep.append(res)
+		count += 1
+		var ms := float(Time.get_ticks_usec() - t) / 1000.0
+		if ms > worst_ms:
+			worst_ms = ms
+			worst_name = p.get_file()
+		_enter_mark("预读 " + p.get_file())
+	# 桌面非预热档（_warm = false）开机没合成音效库，进图后 audio_director 第一次放「horn」时才现合成（两百多毫秒，
+	# 见下面 [hx] 那行和 Sfx.play("ascend", -80) 的注释），PF-55c 进涩谷第二帧那 255–282 ms「其他脚本」就是它，
+	# 和涩谷读元数据叠在同一帧。挪到这里单独占一帧；网页（audio_director 开机预注册）和手机档（开机预热）早已合成，不会走到。
+	if Sfx._bank.is_empty():
+		await tree.process_frame
+		frames += 1
+		var ts := Time.get_ticks_usec()
+		Sfx.ensure()
+		var sfx_ms := float(Time.get_ticks_usec() - ts) / 1000.0
+		if sfx_ms > worst_ms:
+			worst_ms = sfx_ms
+			worst_name = "音效库合成"
+		_enter_mark("音效库合成")
+	print("[enter] 黑幕内分帧预读 %d 项 / %d 帧，用时 %d ms，单项最长 %s %.1f ms" % [
+		count, frames, (Time.get_ticks_usec() - t_all) / 1000, worst_name, worst_ms])
+	return keep
+
+
+# PF-62b：教学三章共用一份底图，归一到同一个入口键，避免为每章重复维护包名。
+const PF62B_LEVEL_PACKS: Dictionary[String, String] = {
+	"city": "map_shibuya",
+	"tokyo_tower": "map_tokyo_tower",
+	"nyc": "map_nyc",
+	"sfgate": "map_sfgate",
+	"brawl": "level_brawl",
+	"tutor": "level_tutor",
+}
+
+
+const LevelPack := preload("res://scripts/content/level_pack.gd")
+
+
+## 学院大厅的门按内容包状态提示（ac_hall.gate_lock）。
+func level_pack_lock(lid: String) -> String:
+	return LevelPack.lock_text(get_tree().root.get_node_or_null("Content"), PF62B_LEVEL_PACKS.get(lid, ""), str(LEVEL_TITLES.get(lid, lid)))
+
+
+func _pf62b_wait_pack(id: String, title: String, set_loading: Callable, resume_text: String) -> Callable:
+	var key: String = "tutor" if id.begins_with("tutor_") else id
+	var pack: String = PF62B_LEVEL_PACKS.get(key, "")
+	if pack.is_empty() or OS.get_cmdline_user_args().has("--pf62b-baseline"):
+		return Callable()
+	return await LevelPack.acquire(get_tree(), pack, title, set_loading, resume_text)
+
+
+## 2026-12-17 VH-01 载具（scripts/vehicle/，设计 _tasks/vehicle/DESIGN.md）：F10 GM 面板「载具」页 / 触屏「车」召车，大图里才能开。
+## 开机不读，第一次进大图时在黑幕里按 VEH_PRELOAD 分帧读进来，建一次以后一直留着
+const VEH_PRELOAD := ["res://scripts/vehicle/vh_tune.gd", "res://scripts/vehicle/vh_sim.gd", "res://scripts/vehicle/vh_car.gd", "res://scripts/vehicle/vh_fx.gd",
+	"res://scripts/vehicle/vh_cam.gd", "res://scripts/vehicle/vh_audio.gd", "res://scripts/vehicle/vh_hud.gd", "res://scripts/vehicle/vh_hits.gd", "res://scripts/vehicle/vh_surface.gd", "res://scripts/vehicle/vh_pad.gd",
+	"res://scripts/vehicle/va_tune.gd", "res://scripts/vehicle/va_sim.gd", "res://scripts/vehicle/va_craft.gd", "res://scripts/vehicle/va_cam.gd", "res://scripts/vehicle/va_fx.gd",
+	"res://scripts/vehicle/va_audio.gd", "res://scripts/vehicle/va_hud.gd", "res://scripts/vehicle/va_ctl.gd", "res://scripts/vehicle/vh_ctl.gd"]      # va_* = VA-01 飞行器
+var _veh: Node = null
+
+
+func ensure_vehicle() -> void:
+	if _veh != null:
+		return
+	_veh = (load("res://scripts/vehicle/vh_ctl.gd") as GDScript).new()
+	_veh.set("main", self)
+	add_child(_veh)
+	if touch != null:
+		touch.drive = _veh
+
+
 func _enter_level(_id: String) -> void:
 	if _switching or level != null:
 		return
-	_switching = true
+	if _server_room:
+		_request_room_scene("city" if _id.is_empty() else _id)
+		return
 	if _id == "":
-		_id = "mulan"
+		_id = "city"      # 没给图（老大厅的宇宙之门、老的自检调用）：进涩谷
+	if not (WORLD_LEVELS.has(_id) or _id == "brawl" or _id.begins_with("tutor_")):
+		push_warning("[level] 没有这张图：%s（2026-12-10 起只有 涩谷 city / 旧金山 sfgate / 斗法场 brawl / 教学场 tutor_*；试剑台走 _goto_test_hall）" % _id)
+		return
+	_switching = true
+	# 必需包失败时大厅和原连接必须保持可用，因此在改地图标记、退房和切战斗档前完成准备。
+	var release_pack := Callable()
+	var tour_data: RefCounted
+	var data_pack: String = PF62B_LEVEL_PACKS.get(_id, "")
+	# 东京铁塔、纽约、旧金山没有主包副本，旧基线开关也不能绕过必需包。
+	if LevelPack.MAP_DATA.has(data_pack):
+		var prepared: Dictionary = await LevelPack.open(get_tree(), data_pack, str(LEVEL_TITLES[_id]), level_ui.set_loading)
+		if not prepared.is_empty():
+			release_pack = prepared["release"]
+			tour_data = prepared["data"]
+		else:
+			level_ui.set_loading("")
+			level_ui.mode = "solo"
+			_switching = false
+			return
 	_level_id = _id
-	var is_ex: bool = EX_LEVEL_IDS.has(_id)
 	var is_brawl := _id == "brawl"       # 2026-12-03 万仙斗法场（scripts/brawl/）：单人、不匹配、不建搜打撤管理器
 	var is_tutor := _id.begins_with("tutor_")      # 2026-12-08 新手教学场（scripts/tutor/）：单人、不建搜打撤管理器
 	var is_city := _id == "city"         # 2026-12-09 涩谷（scripts/city/）：单人、不建搜打撤管理器，往高空飞回主城
+	var is_sf := _id == "sfgate"         # 2026-12-10 旧金山 · 金门大桥（scripts/sfgate/）：只逛、不建搜打撤管理器，往高空飞回主城
+	var is_tour: bool = TOUR_LEVELS.has(_id)      # 2026-12-11 东京铁塔 / 纽约
+	var is_world: bool = WORLD_LEVELS.has(_id)      # 2026-12-10 常驻世界：进图 = 连上这张图的世界（_join_world），不开房 / 不匹配
 	var title: String = String(LEVEL_TITLES.get(_id, "禁地"))
 	# 联机按地图分房（发现包 / 握手带地图 id，net.gd）：还连着别的图的房间就先走（自己是房主就先通知房里的人）
 	if net.active and String(net.get("map_id")) != _id:
@@ -1000,67 +1437,72 @@ func _enter_level(_id: String) -> void:
 			await net.close_room()
 		else:
 			net.leave()
+	# 统一在载入前更新房间地图标记，避免后续建房仍沿用上一张图的编号。
 	net.set("map_id", _id)
+	net.set("world_on", is_world)      # 2026-12-10 常驻世界：从这一刻起撑着的人走了就换人撑（载入中也算），回主城时清掉
 	var t0 := Time.get_ticks_msec()
-	if not _sky_entry:
-		await level_ui.fade(1.0, 0.45)
+	enter_marks.clear()      # PF-55d：本次进图的分步时间点（探针用）
+	# 2026-12-17 关卡载入页（load_screen.gd）：先挑好背景 / 讲解再盖（传送门转场已经盖满时这里一下就到）。进度按下面几段推
+	level_ui.set_level(_id)
 	level_ui.set_loading(title + " · 载入中")
-	# 2026-11-24 F_ui（combat-4）：战斗档（英雄 / 旧版拳脚）要在建房 / 入房之前切好 —— net.host / net.join 当场把 _my_hero()（player.hero_id）
-	# 和境界写进房间名单发给别人；以前切在后面，门 0 木兰草原的房间里别人看见的还是主城里选的英雄（苍鸿的皮肤 + 手里的剑）。
-	# 黑场已经盖上了，这时候换不会被看见；入房失败退回主城时再切回主城档（见下面 join 失败那一支）
-	var combat_set := hub != null or is_ex or is_brawl or is_tutor or is_city
+	await level_ui.fade(1.0, 0.05 if level_ui.plain else 0.45)      # 传送门转场（ac_warp）已经盖满了：底下这层直接盖上
+	level_ui.set_progress(0.04, 0.08)
+	if is_brawl and hub != null:
+		hub.set("pf10c_keep_sky", true)      # PF-10c（M-12）：斗法场天窗里画的是大厅，关大厅时别停透视门
+	# 2026-11-24 F_ui（combat-4）：战斗档（英雄 / 旧版拳脚）要在连世界之前切好 —— net.host / net.join 当场把 _my_hero()（player.hero_id）
+	# 和境界写进房间名单发给别人。黑场已经盖上了，这时候换不会被看见
+	var combat_set := hub != null or is_brawl or is_tutor or is_city or is_sf or is_tour
 	if combat_set:
-		if not _sky_entry:
-			player.force_ground()      # 飞进星球云层的：人还在云里飞着等匹配，别把他摔下去
+		player.force_ground()
 		_apply_combat_mode()
-	# 联机：先把房间建好 / 连上（要拿到房主给的种子才能建关卡）
-	# 2026-11-20 七点之二：自己开的房间还开着（上一局撤出来时别人还在里面）——选匹配 / 建房就回到这间房；选单人才关掉它
-	# 房里已经没别人了：关掉，照常匹配（不困在自己的空房里）
-	var own_room: bool = net.active and net.is_host and net.players.size() > 1
-	if net.active and net.is_host and not own_room:
+		_enter_mark("淡出完成到切战斗档")
+	# 2026-12-10 常驻世界：连上局域网里这张图的世界（有人在就进去，没人就自己撑起来；mode = world）
+	if is_world:
+		level_ui.mode = "world"
+		await _join_world()
+	# 斗法场 / 教学场单人进（2026-12-10 老的开房 / 匹配 / 入房那几支删了）：还撑着只剩自己的房间就直接走，
+	# 单人进（mode = solo）还连着就先告诉房里的人「房间散了」再走
+	if not is_world and net.active and net.is_host and net.players.size() <= 1:
 		net.leave()
 	if level_ui.mode == "solo" and net.active:
-		await net.close_room()     # 先告诉房里的人「房间散了」再走
-		own_room = false
-	if own_room and (level_ui.mode == "match" or level_ui.mode == "host"):
-		net.team_size = int(level_ui.team_size)     # 这次选的人数（进图时 net.enter_world 按它重新入队）
-		level_ui.set_loading("回到你开的房间 · 房里 %d 人" % net.players.size())
-	elif level_ui.mode == "match":
-		await _matchmake()
-	elif level_ui.mode == "host":
-		if not net.host(int(level_ui.team_size)):
-			level_ui.set_loading("建房失败（端口被占用？）· 改为单人进入")
-			await get_tree().create_timer(1.2).timeout
-	elif level_ui.mode == "join":
-		level_ui.set_loading("正在加入 %s …" % level_ui.join_ip)
-		var joined: bool = await net.join(str(level_ui.join_ip), int(level_ui.team_size))
-		if not joined:
-			level_ui.set_loading("加入失败：连不上 %s" % level_ui.join_ip)
-			await get_tree().create_timer(1.6).timeout
-			level_ui.set_loading("")
-			level_ui.mode = "solo"
-			if combat_set and hub != null:
-				_apply_combat_mode()      # 没进成：回主城（和进图同一条路，境界 + 英雄）
-			if cam.capture_mouse:
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			if _sky_entry:
-				_sky_entry = false
-				await _sky_abort()
-			else:
-				await level_ui.fade(0.0, 0.4)
-			_switching = false
-			return
-		level_ui.set_loading(title + " · 载入中")
+		await net.close_room()
 	level_ui.mode = "solo"
-	if _sky_entry:
-		await _sky_cover()       # 云层：等云最浓（场景里什么都看不见）再换图
+	# PF-10c（M-01）：进别的关卡先放掉后台建的斗法场（黑幕 / 云层已盖满）
+	brawl_release()
+	_pf10e_mark()      # PF-10e（M-05）：记下各关卡缓存已有的键，回主城时删掉这一趟新加的
 	player.force_ground()
 	swords.dismiss_all()
 	player.process_mode = Node.PROCESS_MODE_DISABLED
+	# 黑幕盖满、主角停住后先等内容，涩谷构造道具时才取得到已挂载图集。
+	if tour_data == null:
+		release_pack = await _pf62b_wait_pack(_id, title, level_ui.set_loading, title + " · 载入中")
+	# PF-55d：登记了预读表的关卡（涩谷）在这里分帧预读关卡脚本链（黑幕已盖满 / 云层已最浓；主角已停住，黑幕后不会乱动），
+	# 再把关主城和挂关卡分到两帧。entry_keep 拿着读到的脚本，直到关卡建好（没人引用的脚本会被放掉）。
+	var entry_split: bool = ENTRY_PRELOAD.has(_id)
+	var entry_keep: Array = []
+	# PF-88：搜打撤那条脚本链（raid_manager 等）开机不读；挂搜打撤的图（涩谷 / 旧金山，PF88_RAID_LEVELS）第一次进时在黑幕里分帧读
+	# （再进就都在缓存里，只多让一帧）。原来这段在木兰草原 / 沙海 / 天工，2026-12-12 合并后改挂这两张图；涩谷接在 ENTRY_PRELOAD 前面
+	var pre: Array = []
+	if not _pf88_base and PF88_RAID_LEVELS.has(_id):
+		pre.append_array(PF88_RAID_PRELOAD)
+	if entry_split:
+		pre.append_array(ENTRY_PRELOAD[_id])
+	if not _pf88_base and PF88_RAID_LEVELS.has(_id):
+		pre.append_array(PF88_RAID_LEVELS[_id])
+	if is_world and _veh == null:
+		pre.append_array(VEH_PRELOAD)
+	level_ui.set_progress(0.08, 0.1)
+	if not pre.is_empty():
+		entry_keep = await _preload_entry(pre, 0.1, 0.45)
+	if is_world:
+		ensure_vehicle()
 	_set_hall_active(false)
 	if hub != null:
 		hub.call("set_active", false)
 		hud.lobby = false
+	_enter_mark("关主城")
+	if entry_split:
+		await get_tree().process_frame
 	# 战斗档（存档境界 + 英雄）要赶在关卡 _ready（raid_manager 读境界）之前（2026-11-24 F_ui：挪到建房之前了，见上）
 	if is_tutor:
 		level = (load(TUTOR_LEVEL) as GDScript).new()
@@ -1072,79 +1514,127 @@ func _enter_level(_id: String) -> void:
 	elif is_city:
 		level = (load(CITY_LEVEL) as GDScript).new()
 		level.name = "City"
-	elif is_ex:
-		var ex_scr: GDScript = load("res://scripts/ex/ex_level.gd")
-		level = ex_scr.new()
-		level.name = "ExLevel_" + _id
-		level.set("map_id", _id)
-	else:
-		level = MeadowLevel.new()
-		level.name = "Meadow"
-		level.raid_enabled = not _meadow_demo or _raid_demo
+	elif is_sf:
+		level = (load(SF_LEVEL) as GDScript).new()
+		level.name = "SfGate"
+	elif is_tour:
+		level = (load(str(TOUR_LEVELS[_id])) as GDScript).new()
+		level.name = "Tour_" + _id
+	if tour_data != null:
+		level.set("data", tour_data)
+	_enter_mark("读关卡脚本并构造")
 	level.set("player", player)
 	level.set("cam", cam)
 	level.set("font", font)
 	level.set("mobile", _mobile)     # 触屏 / 网页版走手机画质档
+	# 常规关卡共享主场景的联机节点，由关卡和房间状态决定是否启用。
 	level.set("net", net)
 	level.exit_requested.connect(_return_to_hall)
+	# 普通关卡退树才释放，保证底图和道具在整个关卡生命周期内可用。
+	if release_pack.is_valid():
+		level.tree_exited.connect(release_pack, CONNECT_ONE_SHOT)
 	add_child(level)
+	_enter_mark("挂关卡(关卡_ready)")
+	level_ui.set_progress(0.5, 0.53)
 	if is_city:
+		# PF-55d：Boss 导演的 _ready（建血条 / 题名界面）和关卡 _ready 分两帧。导演自己的黑场预热只要三四帧，
+		# 晚一帧挂上仍在涩谷读图期间做完；关卡 _ready 只建天空，不依赖导演。
+		if entry_split:
+			await get_tree().process_frame
 		# 2026-12-09 涩谷 Boss 战（scripts/city_boss/，设计 _tasks/city_boss/DESIGN.md）：导演挂在关卡下，跟关卡一起删
 		var cbd: Node = (load("res://scripts/city_boss/cb_director.gd") as GDScript).new()
+		_enter_mark("读Boss导演脚本并构造")
 		cbd.name = "CityBoss"
 		cbd.set("main", self)
 		level.add_child(cbd)
+		_enter_mark("挂Boss导演(导演_ready)")
+	if is_sf:
+		# 2026-12-10 LV-90 旧金山搜打撤（scripts/sf_raid/，共鸣者 ~ 领域者三圈）：关卡本体（scripts/sfgate/）不改，局内循环从这里挂上，跟关卡一起删
+		var sfr: Node = (load("res://scripts/sf_raid/sf_raid.gd") as GDScript).new()
+		sfr.name = "SfRaid"
+		sfr.set("level", level)
+		level.add_child(sfr)
+		# 2026-12-15 SF-BOSS 断桥 Boss「渊瞳」（scripts/sf_boss/，设计 _tasks/sf_boss/DESIGN.md）：随机降临（se_event.gd，和涩谷 / 东京铁塔同一套）；导演挂在关卡下，跟关卡一起删
+		var sfb: Node = (load("res://scripts/sf_boss/se_director.gd") as GDScript).new()
+		sfb.name = "SfBoss"
+		sfb.set("main", self)
+		level.add_child(sfb)
+		_enter_mark("挂旧金山搜打撤")
+	if is_world and level.get("raid") == null:
+		# 2026-12-10 常驻世界里没有搜打撤管理器的图（旧金山）：挂一个只管「在场」的节点，同图的人互相看得见（scripts/world/world_presence.gd）
+		var wp: Node = (load("res://scripts/world/world_presence.gd") as GDScript).new()
+		wp.name = "WorldPresence"
+		wp.set("net", net)
+		wp.set("player", player)
+		level.add_child(wp)
+	entry_keep.clear()      # 关卡和导演已建好，脚本链由它们的 preload 常量拿着
 	player.global_position = level.spawn_point()
-	if _sky_entry:
-		# 载入期间就待在高空：身边没有地面 / 房子，满雾里只剩自己（到了以后雾散开，从高处看见地貌）
-		# 关卡可以自己定这个高度（万仙斗法场：一睁眼就在乱战的高度上）
-		player.global_position += Vector3(0.0, float(level.call("sky_arrive_h")) if level.has_method("sky_arrive_h") else SKY_ARRIVE_H, 0.0)
 	player.velocity = Vector3.ZERO
 	player.face_now(level.spawn_yaw())
 	cam.snap(level.spawn_yaw(), CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
+	_enter_mark("出生点与镜头")
+	level_ui.set_progress(0.56, 0.84)
 	var waited: float = await level.prewarm()
+	level_ui.set_progress(0.86, 0.88)
+	_enter_mark("@关卡prewarm完成")
+	Quality.apply(level, self)      # PF-97b：进图后补回已选画质（没选过档时什么都不做）
 	var rd: Variant = level.get("raid")
 	if _warm:
-		await Warm.run(self, player, cam, ("ex" if is_ex or is_brawl or is_tutor or is_city else ("raid" if rd != null else "meadow")),
+		level_ui.set_progress(0.88, 0.97)
+		await Warm.run(self, player, cam, "ex",
 				func(t: String) -> void: level_ui.set_loading(title + " · " + t), rd, [swords])
+		_enter_mark("@Warm.run完成")
 	# 正式关卡：收起键位说明和调试按钮
-	hud.set_compact(rd != null or is_brawl or is_tutor or is_city)
+	hud.set_compact(rd != null or is_brawl or is_tutor or is_city or is_sf or is_tour)
 	if touch != null:
-		touch.compact = rd != null or is_brawl or is_tutor or is_city
-	print("[%s] 载入 %.2fs（黑场起 %dms），%s" % [_id if is_brawl or is_city else ("ex" if is_ex else "meadow"), waited, Time.get_ticks_msec() - t0, String(level.stats_text()).replace("\n", " | ")])
+		touch.compact = rd != null or is_brawl or is_tutor or is_city or is_sf or is_tour
+	# 独立玩法保留关卡编号，方便按入口对照载入时间。
+	print("[%s] 载入 %.2fs（黑场起 %dms），%s" % [_id, waited, Time.get_ticks_msec() - t0, String(level.stats_text()).replace("\n", " | ")])
+	# 2026-12-17：揭之前进度走满、等新场景连着几帧不卡（第一次画到的着色器 / 贴图都在载入页底下编完），揭的那 0.7 秒就不会一顿一顿
+	await level_ui.settle()
+	_enter_mark("@载入页等帧稳完成")
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	level_ui.set_loading("")
 	if cam.capture_mouse:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if _sky_entry:
-		_sky_entry = false
-		await _sky_arrive()
-	else:
-		await level_ui.fade(0.0, 0.7)
+	await level_ui.fade(0.0, 0.7)
 	_switching = false
 
 
-## 2026-11-26 星球飞行：主城上空飞进某颗星球的大气层（hub_planets.gd 云盖满时调）。返回 false = 这会儿进不去（正在切换 / 境界不够），
-## 星球那边会把云撤掉、把人推出去。木兰草原 / 沙海 / 天工走 _enter_level（一键匹配，人数沿用入境页上次选的）；试剑台是老大厅
+## 2026-11-26 星球飞行：主城上空飞到某颗星球跟前（hub_planets.gd 调）。返回 false = 这会儿进不去（正在切换 / 境界不够）。
+## 2026-12-17 空间跳跃（黑洞 → 隧道 → 闪白，space_jump.gd）删了（负责人：「之前的一个星际穿越动画还残留在游戏内」）：和传送门一样走盖场 + 关卡载入页。
+## 自检（world / sf_raid / gear_raid / city_entry …）还从这里进图
 func enter_from_sky(lid: String) -> bool:
-	if _switching or level != null or level_ui.is_open():
+	if hard_level_lock(lid) != "" and hub != null and not (_switching or level != null):
+		hub.call("say", hard_level_lock(lid), 2.6)
+	return enter_from_gate(lid)
+
+
+## 2026-12-11 学院大厅的超能传送门（scripts/academy/ac_hall.gd 的 enter_gate）：走进光面就进图。
+## 返回 false = 这会儿进不去（门那边把人退回来）
+func enter_from_gate(lid: String) -> bool:
+	if _switching or level != null or level_ui.is_open() or hard_level_lock(lid) != "":
 		return false
-	if hard_level_lock(lid) != "":
-		if hub != null:
-			hub.call("say", hard_level_lock(lid), 2.6)
-		return false
-	_sky_entry = true
 	_gate_from = -1
+	if _server_room:
+		return _request_room_scene(lid)
 	if lid == "test":
 		_goto_test_hall()
 		return true
-	level_ui.mode = "solo" if lid == "city" else "match"      # 涩谷：单人（没有联机同步）
+	level_ui.mode = "world" if WORLD_LEVELS.has(lid) else "solo"
 	_enter_level(lid)
 	return true
 
 
+## 回大厅落地朝哪：学院大厅记着是从哪座门走的（hub.return_yaw）
+func _hub_yaw(i: int, dflt: float) -> float:
+	return float(hub.call("return_yaw", i)) if hub != null else dflt
+
+
 ## 2026-12-08 新手教学：进教学场的某一章（basic / fajue / inherit）。开机新号、主城问询卡、境界页「新手教学」都走这里。返回 false = 这会儿进不去
 func enter_tutorial(ch := "basic") -> bool:
+	if _server_room:
+		return _request_room_scene("tutor_" + ch)
 	if _switching or level != null or level_ui.is_open():
 		return false
 	_gate_from = -1
@@ -1153,22 +1643,11 @@ func enter_tutorial(ch := "basic") -> bool:
 	return true
 
 
-## 2026-12-03 万仙斗法场：主城青龙擂外的黑洞（scripts/brawl/brawl_gate.gd）里钻进去时调；空间跳跃已经接着那个黑洞开了。
-## 返回 false = 这会儿进不去（黑洞那边把跳跃撤掉）。单人进（不匹配），回来落在黑洞前（hub.return_point(-2)）
-func enter_brawl() -> bool:
-	if _switching or level != null or level_ui.is_open():
-		return false
-	_sky_entry = true
-	_gate_from = -2
-	level_ui.mode = "solo"
-	_enter_level("brawl")
-	return true
-
-
 # ---------- 万仙斗法场：后台建好、一帧换场（2026-12-03 第三轮） ----------
 # 用户：「进入斗法场的时候好卡，避免卡顿，可以不要用传送加载那套机制」。入口是主城南口正前方的宇宙之门（scripts/brawl/brawl_entry.gd），
 # 出口是斗法场天上的透视天窗（brawl_exit.gd）。斗法场在主角逛主城时由这里后台建好（brawl_level 的 dormant 状态：藏着、停着、不进物理 / 组），
 # 进门 = brawl_swap_in（一帧亮出来），飞进天窗 = brawl_swap_out（一帧藏回去、主角按门对门的变换搬回主城）。建好的那一份一直留着，下次进来接着打。
+# PF-10c（M-01）起：主角靠近入口才开始后台建（brawl_entry._tick_prebuild）；回主城后留着，进别的关卡 / 试剑台时放掉（brawl_release）。
 
 const BRAWL_SCRIPT := "res://scripts/brawl/brawl_level.gd"
 const BRAWL_CLIPS := "res://scripts/brawl/brawl_clips.res"
@@ -1178,8 +1657,11 @@ var _brawl_req := false
 
 ## 能不能开始后台建：正式游玩 / 斗法场自检才建（别的自检 / 演示不多占这份开销）；脚本和片段库先在后台线程读进来
 func brawl_prebuild_ok() -> bool:
+	if _server_room:
+		return false
+	# 基线开关也允许后台建场，避免对比时把预建差异算进下载等待。
 	for a: String in OS.get_cmdline_user_args():
-		if a.begins_with("--") and not (a in ["--touch", "--warm", "--brawl-test", "--mobile"] or a.begins_with("--bt-")):
+		if a.begins_with("--") and not (a in ["--touch", "--warm", "--brawl-test", "--mobile", "--web-tier", "--no-boss", "--pf62b-baseline"] or a.begins_with("--bt-") or a.begins_with("--pf10c") or a.begins_with("--pf10e")):
 			return false
 	if not _brawl_req:
 		_brawl_req = true
@@ -1217,7 +1699,34 @@ func brawl_prebuild() -> void:
 	add_child(lv)
 	brawl_cache = lv
 	print("[brawl] 开始后台建场（建空场 %.1f ms）" % (float(Time.get_ticks_usec() - tb) / 1000.0))
-	lv.call("build", 4000 if OS.has_feature("web") else 2500)
+	# PF-10c（M-01）：网页每帧 4000 → 1500 µs（主城里逛着时的常驻开销；桌面 --web-tier 同档，方便本机量建场时长）；--pf10c-baseline 还原
+	var web_like := OS.has_feature("web") or OS.get_cmdline_user_args().has("--web-tier")
+	lv.call("build", ((4000 if OS.has_feature("web") else 2500) if _pf10c_base else (BRAWL_WEB_BUDGET if web_like else 2500)))
+
+
+const BRAWL_WEB_BUDGET := 1500      # PF-10c：网页后台建斗法场每帧预算（µs）
+const _PF10C_CM := preload("res://scripts/creature_model.gd")
+
+
+## PF-10c（M-01）：放掉后台建的斗法场（建完的、建到一半的都放）。进别的关卡 / 试剑台时调（main 自己、brawl_entry 兜底）；
+## 回主城、靠近入口再按需建。斗法场正开着（level 就是它）不放；--pf10c-baseline 不放（旧路：建完一直留着）
+func brawl_release() -> void:
+	if _pf10c_base or brawl_cache == null:
+		return
+	var lv := brawl_cache
+	if level == lv:
+		return
+	brawl_cache = null
+	_brawl_req = false      # 下次建再从后台线程读脚本 / 片段库
+	if not is_instance_valid(lv):
+		return
+	var built := bool(lv.get("built"))
+	# 野兽池建到一半：它临时改了全局的「模型投不投影」（建完才还原），这里替它还原
+	var mobs: Variant = lv.get("mobs")
+	if mobs != null and is_instance_valid(mobs) and int(mobs.get("cap")) > 0 and not bool(mobs.get("ready_done")):
+		_PF10C_CM.shadows = bool(mobs.get("_old_shadows"))
+	lv.queue_free()
+	print("[brawl] PF-10c 放掉斗法场（%s）" % ("已建完" if built else "建到一半"))
 
 
 ## 进门了还没建完：放开预算赶工（画面这时盖着光幕）
@@ -1232,10 +1741,19 @@ func brawl_rush() -> void:
 
 ## 进门（brawl_entry 光幕亮满时调）：等建完（一般早就建完了）→ 一帧换场 → 头几帧在光幕后面预热。返回 false = 这会儿进不去
 func brawl_swap_in(veil_text: Label = null) -> bool:
+	if _server_room:
+		return _request_room_scene("brawl")
 	if _switching or level != null or hub == null:
 		return false
 	_switching = true
 	var t0 := Time.get_ticks_msec()
+	# 后台空场可分帧预建；进门光幕亮起后等包，再激活斗法场，让 HUD 首次挂底图就能命中。
+	var set_veil_loading: Callable = level_ui.set_loading
+	if veil_text != null:
+		set_veil_loading = func(text: String) -> void:
+			if is_instance_valid(veil_text):
+				veil_text.text = text
+	var release_pack: Callable = await _pf62b_wait_pack("brawl", "万仙斗法场", set_veil_loading, "")
 	brawl_rush()
 	var lv := brawl_cache
 	while not bool(lv.get("built")):
@@ -1253,6 +1771,7 @@ func brawl_swap_in(veil_text: Label = null) -> bool:
 			net.leave()
 	swords.dismiss_all()
 	player.force_ground()
+	hub.set("pf10c_keep_sky", true)      # PF-10c（M-12）：天窗里画的是大厅，关大厅时别停透视门
 	hub.call("set_active", false)
 	hud.lobby = false
 	hud.set_compact(true)
@@ -1263,15 +1782,17 @@ func brawl_swap_in(veil_text: Label = null) -> bool:
 	_gate_from = -2
 	var t_act := Time.get_ticks_msec()
 	lv.call("activate")
+	# 斗法场回城时只把这一份场景藏起来，藏场和退树只允许其中一条归还本轮引用。
+	if release_pack.is_valid():
+		lv.tree_exited.connect(release_pack, CONNECT_ONE_SHOT)
+		lv.visibility_changed.connect(_pf62b_brawl_hidden.bind(lv, release_pack))
 	print("[brawl] 进场：网络 %d ms · 切主城 %d ms · activate %d ms" % [t_act - t_net, 0, Time.get_ticks_msec() - t_act])
 	player.global_position = lv.call("spawn_point") + Vector3(0.0, float(lv.call("sky_arrive_h")), 0.0)
 	player.velocity = Vector3.ZERO
 	var yaw := float(lv.call("spawn_yaw"))
 	player.face_now(yaw)
 	cam.snap(yaw, CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
-	var j := _space_jump()
-	if j != null:
-		j.call("_silent_air")      # 落在半空（乱战的高度），不放起飞特效
+	_silent_air()      # 落在半空（乱战的高度），不放起飞特效
 	# 网页 / 手机第一次进场要在光幕底下预热特效材质（约 2 秒，见 brawl_level.warm_frames）：给一行字，主角先别动
 	if veil_text != null and not bool(lv.get("_warmed")) and RenderingServer.get_current_rendering_method() == "gl_compatibility":
 		veil_text.text = "万仙斗法场 · 凝神入场"
@@ -1281,6 +1802,15 @@ func brawl_swap_in(veil_text: Label = null) -> bool:
 	print("[brawl] 进场：等建场 %d ms，换场 + 预热 %d ms" % [waited, Time.get_ticks_msec() - t0 - waited])
 	_switching = false
 	return true
+
+
+## 斗法场会复用，退入后台时解除本轮监听，下次进门再持有新引用。
+func _pf62b_brawl_hidden(lv: Node3D, release_pack: Callable) -> void:
+	if lv.visible or not lv.tree_exited.is_connected(release_pack):
+		return
+	lv.visibility_changed.disconnect(_pf62b_brawl_hidden.bind(lv, release_pack))
+	lv.tree_exited.disconnect(release_pack)
+	release_pack.call()
 
 
 ## 飞进天窗（brawl_level.exit_through）：斗法场藏回去、主城亮出来，主角 / 镜头按门对门的变换整体搬过去（窗里画的就是这边，接得上）
@@ -1307,64 +1837,34 @@ func brawl_swap_out(xf: Transform3D, dy: float) -> void:
 	if v is ColorRect:
 		(v as ColorRect).color.a = 0.42
 		(v as ColorRect).create_tween().tween_property(v, "color:a", 0.0, 0.55).set_ease(Tween.EASE_OUT)
-	Sfx.play("ascend", -14.0, 1.25)
+	Sfx.play("hub_warp_out", -8.0, 1.1)
 	hub.call("say", "回到主城", 1.4)
-	var e: Node = (hub.get("_root") as Node3D).get_node_or_null("BrawlEntry")
-	if e != null:
-		e.call("on_return")
 
 
-const SKY_ARRIVE_H := 170.0    # 到了：放在出生点上空这么高（闪白后从高处看见地貌）
-
-func _space_jump() -> Node:
-	return get_node_or_null("SpaceJump")
-
-
-## 等主角进了空间隧道（隧道把外面全挡住，这时才换图）；没有跳跃节点就当好了
-func _sky_cover() -> void:
-	var j := _space_jump()
-	var t := 0.0
-	while j != null and not bool(j.call("covered")) and t < 6.0:
-		await get_tree().process_frame
-		t += get_process_delta_time()
+## 斗法场一帧换场后人在半空：直接切成空中姿态（enter_air_combat 会放一圈起飞特效，这里不要）。原来在 space_jump.gd 里，跳跃删了挪过来
+func _silent_air() -> void:
+	if player.st == Player.St.AIR:
+		return
+	player.st = Player.St.AIR
+	player.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	player.set("_air_t", Player.AIR_RISE)
+	player.velocity = Vector3.ZERO
 
 
-## 没进成（加入房间失败退回主城）：收掉黑洞 / 隧道、主角交还玩家，星球和名字重新显示
-func _sky_abort() -> void:
-	var j := _space_jump()
-	if j != null:
-		j.call("abort")
-	if hub != null and hub.get("planets") != null:
-		(hub.get("planets") as Node).call("on_hub_active", true)
-
-
-## 到了（关卡 / 试剑台已经载好、主角已经在出生点上空——试剑台在这里才抬）：隧道里转镜头加速、闪白、空间波动急停
-func _sky_arrive(lift := false) -> void:
-	player.process_mode = Node.PROCESS_MODE_INHERIT
-	if lift:
-		player.global_position += Vector3(0.0, SKY_ARRIVE_H, 0.0)
-	var j := _space_jump()
-	if j != null:
-		await j.call("arrive")
-
-
-## 一键匹配：先听一两秒局域网里有没有房间——有就进人最多的那间（房主按组队人数把人拼进没满的队）；
-## 没有、或进不去，就自己开一间等别人进来；连房间都开不了（端口被占）先试试本机上的那间，再不行就单人。
-## 队伍里缺的人进图后由 AI 道友补位（raid_manager.gd 的 _update_allies）。
-func _matchmake() -> void:
+## 2026-12-10 常驻世界：进图 = 连上局域网里这张图的世界。先听一两秒——有人在这张图里就连过去（人最多的那份）；
+## 没人在就自己撑起来（别人后进来连我；我走了由 net._migrate 换下一位撑，同一张图撑重了 net._try_merge 并成一份）。
+## 原生普通开发仍可沿用旧路径，Web 和显式侧车只经服务端房间切图。
+func _join_world() -> void:
+	# 防止自检直调绕过场景门，正式房没有本地开房兜底。
+	if _server_room or net == null or not Net.legacy_allowed():
+		return
 	var size := int(level_ui.team_size)
 	net.team_size = size
 	var title: String = String(LEVEL_TITLES.get(_level_id, "禁地"))
-	if OS.has_feature("web"):
-		# 浏览器里没有局域网联机（不能开 UDP 端口）：直接单人进，队友由 AI 补位
-		level_ui.set_loading(title + " · 载入中")
-		return
 	net.start_discovery()
-	level_ui.set_loading("正在匹配道友 …")
-	var wait := randf_range(1.6, 2.6)   # 错开一点：两个人同时点匹配时，后到的那个能看见先开的房间
+	level_ui.set_loading(title + " · 正在接入世界 …")
+	var wait := randf_range(1.2, 2.0)      # 错开一点：两个人前后脚进同一张空图时，后到的那个能听见先到的
 	var t := 0.0
-	# 2026-11-24 F_ui（net-6）：一直听到「同一张图」的房间为止 —— 以前听到任何一间就停，别的图的房间（门 0 的木兰草原、
-	# 主城里挂着的研究所房）先到时，下面按图一筛全筛掉，同一张图两个人同时点匹配就各开一间
 	while t < wait and not _any_room_for_map():
 		await get_tree().process_frame
 		t += get_process_delta_time()
@@ -1372,36 +1872,2341 @@ func _matchmake() -> void:
 	var best_n := -1
 	for ip: String in net.rooms.keys():
 		var n := int(net.rooms[ip]["count"])
-		# 2026-11-24：只进同一张图的房间（老版本的包不带地图 id，当木兰草原）
-		if not _room_for_map(net.rooms[ip]):
-			continue
-		if n < net.MAX_PLAYERS and n > best_n:
+		if _room_for_map(net.rooms[ip]) and n < net.MAX_PLAYERS and n > best_n:
 			best_n = n
 			best_ip = ip
-	net.stop_discovery()
+	net.stop_discovery()      # 只有自己撑着时 net.gd 会再开起来听（并房）
 	var joined := false
 	if best_ip != "":
-		level_ui.set_loading("匹配到 %d 位道友，正在入境 …" % best_n)
+		level_ui.set_loading("%s · 世界里有 %d 位道友，正在接入 …" % [title, best_n])
 		joined = await net.join(best_ip, size, 4.0)
 	if not joined and not net.host(size):
-		joined = await net.join("127.0.0.1", size, 2.0)
+		joined = await net.join("127.0.0.1", size, 6.0)      # 同一台机器上已经有人撑着这张图（端口占了）；涩谷的欢迎包带着整张图的掉落 / 地形，给足时间
 	net.team_size = size
-	var mates := (int(net.team_count()) - 1) if net.active else 0
-	if size > 1:
-		level_ui.set_loading("同队真人 %d 位 · AI 道友补位 %d 位" % [mates, maxi(size - 1 - mates, 0)])
-		await get_tree().create_timer(0.7).timeout
 	level_ui.set_loading(title + " · 载入中")
-	print("[match] 组队人数 %d 联机=%s 房主=%s 房间 %d 人 同队真人 %d" % [size, net.active, net.is_host, net.players.size(), mates])
+	print("[world] 进 %s：联机=%s 撑着=%s 世界里 %d 人 种子 %d 世界时间 %.0f%s" % [_level_id, net.active, net.is_host, net.players.size(),
+			int(net.seed_v), float(net.room_t), "" if net.active else "（没连上，一个人逛：%s）" % str(net.get("denied"))])
 
 
-## 局域网里听到的这间房是不是这次要进的图（老版本的包不带地图 id，当木兰草原；meadow / mulan 是同一张）
+# ---------- SDK 房间中的学院和涩谷 ----------
+
+func _start_room() -> void:
+	if _room_transport == null or (not _room_state.is_empty() and not _room_retry):
+		return
+	_room_retry = false
+	_room_state = "connecting"
+	_room_auth.update_status("正在授权并进入大厅…")
+	_set_room_navigation(false)
+	if _room_gate != null:
+		_room_gate.shutdown()
+		_room_gate.queue_free()
+		_room_transport.leave()
+	_room_self = -1
+	_room_round = 0
+	_room_motion.baseline(0, false, 0)
+	_clear_room_people()
+	var content := get_tree().root.get_node_or_null("Content") as RoomPacks
+	if content == null:
+		# 独立脚本检查没有项目 Autoload；真实入口缺内容管理时也必须明确停止。
+		_room_retry = true
+		_room_state = "closed"
+		_room_auth.update_status("内容管理未加载，无法进入房间", true)
+		return
+	_room_gate = RoomGate.new()
+	_room_gate.name = "RoomSceneGate"
+	add_child(_room_gate)
+	_room_gate.configure(_room_transport, content, self, Node.new(), _build_room_view)
+	_room_gate.received.connect(_room_packet)
+	_room_gate.transition_failed.connect(_room_transition_failed)
+	_room_gate.baseline_deferred.connect(func(_round: int): _room_map_waiting())
+	if not _room_transport.start():
+		_room_retry = true
+		_room_state = "closed"
+		_room_auth.update_status("房间入口不可用，请从平台打开或检查调试服务", true)
+
+
+func _leave_interrupted_game() -> void:
+	# 先断开场景门的监听再离房，防止退出回调把永久关闭误当成再次断线。
+	_room_retry = false
+	_room_state = "leaving"
+	# 主动离房会提前断开场景门，不能等断线回调回收。
+	_clear_room_fajue()
+	_set_room_navigation(false)
+	if _room_gate != null:
+		_room_gate.shutdown(true)
+		_room_gate = null
+	if _room_transport != null:
+		_room_transport.leave()
+		_room_transport = null
+	RoomProfile.unbind_remote()
+	if OS.has_feature("web"):
+		# Web 退出会先关闭 AudioContext。预先停止循环采样，防止 ended 回调在关闭后仍尝试按旧时钟重播。
+		var director := get_node_or_null("AudioDirector")
+		if director != null:
+			director.set_process(false)
+		# 同一按钮后续的 pressed 监听还会播放点击音，等本轮信号全部返回再停止，否则它会在关闭音频时才启动。
+		await get_tree().process_frame
+		# 背景音乐在主场景，循环音效另挂在根节点，只有明确退出时才一起收掉。
+		for sound: AudioStreamPlayer in get_tree().root.find_children("*", "AudioStreamPlayer", true, false):
+			if sound.playing:
+				sound.stop()
+		# 浏览器在下一次混音时才完成采样回收，避免本帧同时释放上下文。
+		await get_tree().process_frame
+	get_tree().quit()
+
+
+func _resume_after_account() -> void:
+	# 账号分片可能在场景 ready 后到达；只重试本轮恢复，不改变平时的弹窗输入限制。
+	if _room_auth.blocking() and _room_state == "ready" and not _switching and _room_gate != null:
+		_set_room_navigation(_room_gate.can_input())
+
+
+func _retry_room() -> void:
+	# 原座位仍有效时重试地图准备，只有会话终止才显式重新进房。
+	if not _room_retry and _room_gate != null and _room_gate.map_id in ["city", "tokyo_tower", "nyc", "sfgate"]:
+		if _room_gate.recover_content():
+			_room_map_waiting()
+		return
+	_start_room()
+
+
+# 纽约观光与搜撤地图共用场景门，只有涩谷需要周期折回。
+func _request_room_scene(target: String) -> bool:
+	# 高境界账号首登可能仍在解锁演出，暂停期间切图会让角色与镜头停在新图出生点。
+	if get_tree().paused:
+		return false
+	if target not in ["lobby", "city", "tokyo_tower", "nyc", "sfgate"]:
+		if is_instance_valid(hub):
+			hub.call("say", "该入口尚未接入联机房间", 2.6)
+		return false
+	if _switching or _room_gate == null or not _room_gate.request(target):
+		return false
+	# 场景门接手唯一的内容引用，远程入口不再调用旧的 PF62b 等包和 LAN。
+	_switching = true
+	_set_room_navigation(false)
+	level_ui.fade(1.0, 0.35)
+	level_ui.set_loading("正在返回大厅" if target == "lobby" else "正在准备" + str(LEVEL_TITLES[target]))
+	# 只保留加载过程的取消操作，进退图由正常玩法入口负责。
+	_room_auth.update_status("正在准备场景…", false, true)
+	return true
+
+
+func _cancel_room_build() -> void:
+	if _room_gate != null and not _room_gate.cancel():
+		_room_auth.update_status("切图已提交，等待房间确认")
+
+
+func _build_room_view(target: String, _pack: String) -> Node:
+	if target == "lobby":
+		return Node.new()
+	var gate := _room_gate
+	var generation := gate.preparation_generation()
+	enter_marks.clear()
+	# 场景门已持有包，校验失败交回原门回滚，不重复 ensure。
+	if target == "sfgate":
+		# 只在场景门校验内容后解码一次，取消时由它统一回收，避免走单机入口挂上本地搜撤。
+		var sf_script := load("res://scripts/net_v2/sfgate_view.gd") as GDScript
+		var sf_source := load(SF_LEVEL) as GDScript
+		if sf_script == null or sf_source == null or not sf_source.can_instantiate() or not is_instance_valid(gate):
+			return null
+		var prepared := preload("res://scripts/content/level_pack.gd").prepare(get_tree().root.get_node("Content"), "map_sfgate")
+		if prepared == null:
+			return null
+		var sf: Node3D = sf_script.new()
+		sf.name = "RoomSFGate"
+		sf.set("source", sf_source)
+		# 桥、护瞳晶与楼体共享同一数据实例，避免切入破坏状态后旧对象仍持有已经失效的盒号。
+		sf.set("data", (load("res://scripts/net_v2/sf_damage.gd") as GDScript).call("ground_layer", prepared))
+		sf.set("font", font)
+		if not gate.stage_view(sf, generation):
+			sf.free()
+			return null
+		return sf
+	if target == "nyc":
+		# 预读校验复用观光图已有的数据类，静态视图只在权威基线确认后绑定玩家，不接战斗或奖励。
+		var ny_script := load("res://scripts/net_v2/nyc_view.gd") as GDScript
+		if ny_script == null or not is_instance_valid(gate):
+			return null
+		var ny: Node3D = ny_script.call("create_view", get_tree().root.get_node("Content"), str(TOUR_LEVELS[target]))
+		if ny == null:
+			return null
+		ny.name = "RoomNYC"
+		ny.set("font", font)
+		ny.set("mobile", _mobile)
+		if not gate.stage_view(ny, generation):
+			ny.free()
+			return null
+		return ny
+	if target == "tokyo_tower":
+		var tower_script := load("res://scripts/net_v2/tokyo_view.gd") as GDScript
+		if tower_script == null or not is_instance_valid(gate):
+			return null
+		var tower: Node3D = tower_script.call("create_view", get_tree().root.get_node("Content"))
+		if tower == null:
+			return null
+		tower.name = "RoomTokyoTower"
+		tower.set("font", font)
+		tower.set("mobile", _mobile)
+		if not gate.stage_view(tower, generation):
+			tower.free()
+			return null
+		return tower
+	# 复用原预读顺序；门已持包，候选只读视图不会接管当前玩家或玩法。
+	var keep: Array = await _preload_entry(ENTRY_PRELOAD["city"])
+	var city_script := load(ROOM_CITY) as GDScript
+	if city_script == null or not is_instance_valid(gate):
+		return null
+	var city: Node3D = city_script.new()
+	city.name = "RoomCity"
+	city.set("font", font)
+	city.set("mobile", _mobile)
+	if not gate.stage_view(city, generation):
+		city.free()
+		return null
+	var ready: bool = await city.call("prepare_view")
+	# 加载时预建少量无身份木偶，避免首批角色到达时在单帧内完成模型构造。
+	if ready and is_instance_valid(city) and city.is_inside_tree():
+		await RoomActors.prepare(city, font)
+		ready = is_instance_valid(city) and city.is_inside_tree()
+	keep.clear()
+	return city if ready else null
+
+
+# 一行十二个整数：编号、席位、施放号、已过步数、距生效步数、起点三轴、方向三轴、附加值，缩放见服务端 inherit_show.ts。
+func _room_inherit_show(rows: Variant) -> void:
+	if not rows is Array or rows.is_empty() or rows.size() % 12 != 0 \
+			or not rows.all(func(v: Variant) -> bool: return (v is int or v is float) and is_finite(v)):
+		return
+	# 分身、红线、雾影要按位置找到施法者的模型。房间木偶平时不进这个组，免得本地战斗逻辑认作对手，只在播放当下借用。
+	var bodies: Array[Node] = [player]
+	if is_instance_valid(_room_actors):
+		for id: int in _room_actors._nodes:
+			var body: Variant = _room_actors._nodes[id]
+			if is_instance_valid(body) and body is RoomPeer:
+				bodies.append(body)
+	for body in bodies:
+		body.add_to_group("remote_players")
+	for i in range(0, rows.size(), 12):
+		var r: Array = rows.slice(i, i + 12)
+		var at: Vector3 = RoomLoop.near(Vector3(r[5], r[6], r[7]) / 32.0, player.global_position)
+		var own := int(r[1]) == _room_self
+		var col := Realm.line_color(player.realm)
+		# 本人的招不进拥挤预算，其余按关卡设定的特效闸排队。
+		if own:
+			RoomHeroFx.play(int(r[0]), at, Vector3(r[8], r[9], r[10]) / 512.0, float(r[11]) / 100.0, col)
+		else:
+			RoomHeroFx.remote(int(r[0]), at, Vector3(r[8], r[9], r[10]) / 512.0, float(r[11]) / 100.0, col)
+	for body in bodies:
+		body.remove_from_group("remote_players")
+
+
+func _room_packet(kind: String, header: Dictionary, positions: PackedFloat32Array) -> void:
+	# 形象与坐标分开推送，防止模型信息绕过本轮身份校验。
+	if kind == "game:actors":
+		if int(header.get("recoveryId", 0)) == _room_round and is_instance_valid(_room_actors):
+			# 先更新远端同席再起状态，防止死亡标记把后续位置帧永久滤掉。
+			_room_combat.peer_lives(header)
+			_room_actors.models(header)
+			_room_peer_awaken(header)
+			_room_ride_view.models(header, _room_combat)
+		return
+	# 传承画面只画不判。编号与原联机 _hero_fx 相同，直接交给各套现成的旁观画法。
+	if kind == "game:show":
+		if int(header.get("recoveryId", 0)) == _room_round and _room_round > 0 and is_instance_valid(level) and is_instance_valid(player):
+			_room_inherit_show(header.get("rows"))
+			if header.has("pets"):
+				_room_pets.receive(header.pets, int(header.get("tick", 0)), level, player.global_position)
+		return
+	# 仅使用本轮匿名名单。切场时清掉上轮资格，展示节点按服务端名额回收。
+	if kind == "game:presence":
+		if int(header.get("recoveryId", 0)) == _room_round and _room_round > 0 and is_instance_valid(hub):
+			WorldClock.sync_room(int(header.worldMs))
+			# 整份名单只在内容变化时来，平时只带世界时间和名额，并到上一份里用。
+			var roster: Dictionary = (hub.get_meta("room_presence", {}) as Dictionary).duplicate()
+			roster.merge(header, true)
+			if not roster.has("list"):
+				return
+			hub.set_meta("room_presence", roster)
+			if is_instance_valid(_room_actors):
+				_room_actors.presence(roster)
+		return
+	if kind == "baseline" and is_instance_valid(hub):
+		hub.set_meta("room_presence", {})
+		WorldClock.sync_room(0)
+	# 背包、搜点和终局只送当前轮，不能让晚到的撤离结果切走下一局。
+	if kind in ["game:raid", "game:raid-state"]:
+		# 同席再起沿用出生号，须同步战斗输入门，不能依赖重新进图解锁。
+		if kind == "game:raid-state":
+			var before := _room_combat.active_inherit
+			var confirmed := _room_combat.raid_state(header)
+			var carried := _room_motion._kit
+			# 被击退和解除时收回旧出招。回执由移动层按同轮、本人和状态步号复核。
+			var forced := _room_motion.force_state(header, player, cam)
+			# 自己的招开始带人走或交还控制，不是被打断，按着的键继续算数。
+			var row: Variant = header.get("forced")
+			var own: bool = forced and before == _room_combat.active_inherit and row is Dictionary \
+					and (row.get("kit") == true or carried and not row.active)
+			if own:
+				forced = false
+				# 穿门已成，次数由房间扣，本机照着扣一次。觉醒回廊当场返还，不动。
+				if _room_rift > 0 and row.get("kit") == true:
+					_room_rift -= 1
+					player.set("_blink_cd", 0.35)
+					if not _room_awake:
+						player.dash_n = maxf(player.dash_n - 1.0, 0.0)
+			if forced:
+				_room_combat.cancel()
+			if forced or before != _room_combat.active_inherit:
+				# 只按本人状态切换。旧形态的延迟连击与按住不得在下一套里触发。
+				_room_hold = 0
+				_room_rift = 0
+				_room_hold_mouse = false
+				_room_hold_touch = false
+				_room_tap_key = KEY_NONE
+				_room_qi_wait = 0.0
+				_room_drive.clear()
+			if confirmed:
+				# 目标与速度只认本席追身回执，迟到、跨轮、跨形态和强制位移都不接手。
+				if not forced and before == _room_combat.active_inherit:
+					_room_drive.pursue(_room_combat.pursuit_seq, _room_combat.pursuit_id, _room_combat.pursuit_birth, _room_combat.pursuit_age)
+				_room_focus_state()
+				_room_grip_state()
+				_room_awaken_state(header)
+				# 仅本人同轮拒绝的那一次短按可回落普通闪现，不能因重发状态跳过冷却。
+				if _room_combat.flash_seq > 0 and header.get("flashMiss") == _room_combat.flash_seq:
+					_room_combat.flash_seq = 0
+					# 传承没认领这一下才补闪，等控制交还那一刻再走本机的次数和距离。
+					if _room_rift > 0:
+						_room_rift -= 1
+						if player.room_forced:
+							_room_kit_flash = 0.8
+						else:
+							_room_rift_free = true
+							player.request_blink()
+							_room_rift_free = false
+					elif _room_kit_tap or player.room_forced and _room_combat.kit_drive:
+						_room_kit_flash = 0.8
+						_room_kit_tap = false
+					elif not forced and _room_combat_allowed() and not _room_drive.active():
+						player.room_flash_missed()
+				# 追踏只在已确认的当轮本人位置上跟姿态，不从远端按键启动本地攻击。
+				var track: Variant = header.get("forced")
+				var phase := -1
+				if track is Dictionary and player.room_forced and track.get("active") == true and track.get("air") == true \
+						and track.get("start") == _room_motion._force_start and track.get("stomp") in [0, 1, 2]:
+					phase = int(track.stomp)
+				if phase != _room_stomp_phase:
+					_room_stomp_phase = phase
+					if phase >= 0:
+						player.air.rig.play(["f_rush", "f_dk", "f_dn"][phase])
+						if phase == 2:
+							Vfx.space_ring(player.global_position, 4.6, Realm.line_color(player.realm), 0.6, 0.09)
+					elif not player.room_forced and player.st == Player.St.AIR:
+						player.air.rig.play("f_idle")
+				if header.has("clash"):
+					_room_wave_clash(header.clash, int(header.get("tick", -1)))
+		# 东京的撤离和搜点也由房间裁定。限定同轮和已安装视图，旧图的私有掉落不能跨图显示。
+		if _level_id in ["city", "tokyo_tower", "sfgate"] and int(header.get("recoveryId", 0)) == _room_round and is_instance_valid(level) and level.has_method("room_raid"):
+			# 先对齐权威蓝量，飞行耗蓝由服务端扣，本机要赶在服务端停飞之前自己脱力。
+			if kind == "game:raid-state":
+				preload("res://scripts/net_v2/mana.gd").receive(level, player, header)
+			level.call("room_raid", kind, header)
+		# 烛阴只发给东京席位。没有现身时不带 dragon，直接取键会报错。
+		if kind == "game:raid-state" and _level_id == "tokyo_tower" and header.get("zhuyin") is Dictionary and int(header.get("recoveryId", 0)) == _room_round and is_instance_valid(level):
+			var dragon_view: Node = level.get_node_or_null("ZhuyinView")
+			if dragon_view != null:
+				dragon_view.call("receive", {"recoveryId": header.recoveryId, "timeline": header.zhuyin.get("timeline"), "dragon": header.zhuyin.get("dragon")})
+		# 先把本人状态装进角色和关卡，再尝试解开恢复遮挡。就绪、账号和私有状态不保证按同一次序抵达。
+		if kind == "game:raid-state" and _room_combat.raid_confirmed(_room_round):
+			_resume_after_account()
+		return
+	# 破坏只交给当前已绑定的同图视图，晚到的旧图、旧轮和本机输入都不能进入重放器。
+	if kind == "game:damage":
+		if _room_round > 0 and _level_id == "city" and is_instance_valid(level) and level.has_method("room_damage"):
+			level.call("room_damage", header, _room_round)
+		elif _room_round > 0 and _level_id in ["tokyo_tower", "sfgate"] and is_instance_valid(_room_city_damage) and _room_city_damage.get_parent() == level:
+			_room_city_damage.call("receive", header, _room_round)
+		return
+	# 活动只投递给已安装的同一轮涩谷视图，旧地图的晚到包不能生成模型。
+	if kind == "game:crystal":
+		if _level_id == "city" and int(header.get("recoveryId", 0)) == _room_round and _room_round > 0 and is_instance_valid(level) and level.has_method("room_crystal"):
+			level.call("room_crystal", header)
+		return
+	# 侧车拒绝与服务端拒绝是两种回执。同步中和断线都立即作废旧轮引用及尚未消费的起手。
+	if kind in ["state", "applied", "combatRejected", "game:rejected"]:
+		_room_combat.control(kind, header)
+	if kind == "baseline":
+		_room_self = int(header.get("selfEntityId", -1))
+		_room_round = int(header.get("recoveryId", 0))
+		# 只有场景门已建好的本轮次和明确的能力位才能切到绝对世界坐标。
+		_install_room_view(header.get("motion") == true)
+		# 世代和地图由已通过场景门的基线交付，破坏包不能自行绑定新世代。
+		if _level_id == "city" and is_instance_valid(level) and level.has_method("room_damage_reset"):
+			level.call("room_damage_reset", _room_round if header.get("combat") == true else 0, int(header.get("baselineTick", 0)))
+		# 只在本图通过场景门后绑定，重连更换接收器轮次，不重载地图或重放旧破坏。
+		if _level_id in ["tokyo_tower", "sfgate"] and is_instance_valid(level) and header.get("combat") == true:
+			if not is_instance_valid(_room_city_damage) or _room_city_damage.get_parent() != level:
+				# 金门使用独立稀疏楼号与宽域记录，不从包内字段猜测接收器。
+				var path := "res://scripts/net_v2/sf_damage.gd" if _level_id == "sfgate" else "res://scripts/net_v2/tokyo_damage.gd"
+				_room_city_damage = (load(path) as GDScript).new()
+				level.add_child(_room_city_damage)
+			_room_city_damage.call("reset", _room_round, int(header.get("baselineTick", 0)))
+		else:
+			_room_city_damage = null
+		# 重连会更换轮号，先撤掉上一轮阵位和拾取等待，再接收本轮私有投影。
+		if _level_id in ["city", "tokyo_tower", "sfgate"] and is_instance_valid(level) and level.has_method("room_raid_reset"):
+			level.call("room_raid_reset", _room_round if header.get("combat") == true else 0, _room_transport)
+		_clear_room_people()
+		if header.get("combat") == true:
+			if not _room_combat.baseline(header, positions):
+				# 缺代次时拒绝整份战斗视图，不能降级成按编号猜测的旧版名单。
+				_room_round = 0
+				_room_motion.baseline(0, false, 0)
+				return
+			if not _room_combat.notice.is_connected(_room_combat_notice):
+				_room_combat.notice.connect(_room_combat_notice)
+				_room_combat.sent_out.connect(_room_sent)
+				# 只绑定一个入口，键盘与触屏的 sprint 事件均在 Player 当次按下处理。
+				player.room_flash = _room_flash_press
+				player.room_rift = _room_rift_press
+				_room_drive.player = player
+				_room_drive.pick = _room_pick
+				_room_drive.look = _room_foe
+				_room_drive.same_birth = _room_combat.matches_birth
+				_room_drive.opened.connect(_room_attack_open)
+				_room_drive.struck.connect(_room_blitz_fx)
+		var authority: Variant = _room_player_position(positions)
+		var takeover: bool = header.get("motion") == true and authority is Vector3
+		# 涩谷跨缝时重连基线可能在相邻周期。就近落位，交给原关卡把角色、相机与地板一起折回。
+		if takeover and _level_id == "city":
+			authority = RoomMotion.nearest(authority, player.global_position, RoomMotion.CITY_WRAP)
+		_room_motion.baseline(_room_round if takeover else 0, _level_id == "city", int(header.get("lastProcessedInputSeq", 0)))
+		if takeover or (_room_combat.round_id > 0 and authority is Vector3):
+			# 未开放移动的战斗席也使用服务端的初始站位，避免把绝对坐标叠到漫游锚点上。
+			player.global_position = authority
+			player.velocity = Vector3.ZERO
+			player.reset_physics_interpolation()
+		_room_tick = int(header.get("baselineTick", 0))
+		_update_room_people(positions)
+	elif kind == "frame":
+		if _room_round <= 0 or int(header.get("recoveryId", 0)) != _room_round:
+			return
+		_room_tick = int(header.get("tick", 0))
+		if _room_combat.round_id > 0 and not _room_combat.frame(header, positions):
+			if _room_combat.round_id == 0:
+				_room_round = 0
+				_clear_room_people()
+			return
+		# 瓦砾和下落跟随服务端绝对模拟步，低帧按最新时刻取样。
+		if _level_id == "city" and is_instance_valid(level) and level.has_method("room_damage_tick"):
+			level.call("room_damage_tick", int(header.get("tick", 0)))
+		elif _level_id in ["tokyo_tower", "sfgate"] and is_instance_valid(_room_city_damage) and _room_city_damage.get_parent() == level:
+			_room_city_damage.call("advance", _room_tick)
+		for event: Dictionary in header.get("events", []):
+			if int(event.get("kind", 0)) == 1:
+				var row: Variant = _room_people.get(int(event.id))
+				if is_instance_valid(row):
+					row.queue_free()
+				if is_instance_valid(_room_actors):
+					_room_actors.forget(int(event.id))
+				_room_people.erase(int(event.id))
+				_room_targets.erase(int(event.id))
+		if _room_motion.round_id > 0:
+			# 仅当前城市能用本人已确认的移动采样撤回临时撞楼预测。
+			_room_motion.frame(header, _room_player_position(positions), player, cam, level if _level_id == "city" else null)
+		_update_room_people(positions)
+		# 烛阴俯冲很快，画面靠逐帧的实体位置跟，单靠 0.2 秒一次的状态会差十几米。
+		if _level_id == "tokyo_tower" and is_instance_valid(level):
+			var dragon_body: Node = level.get_node_or_null("ZhuyinView")
+			if dragon_body != null:
+				dragon_body.call("room_frame", _room_tick, positions)
+	elif kind == "state":
+		_room_state = str(header.get("state", "closed"))
+		if _room_state == "ready":
+			if _switching:
+				_reveal_room.call_deferred()
+			else:
+				_set_room_navigation(_room_gate.can_input())
+			# 房间就绪后清除临时提示，避免正常游戏和重连恢复时出现常驻调试栏。
+			_room_auth.room_ready(_level_id.is_empty())
+		elif _room_state in ["synchronizing", "reconnecting"]:
+			# 场景门安装新基线前仍可能收到旧帧，不能重新创建已清掉的目标。
+			_room_round = 0
+			_set_room_navigation(false)
+			_room_motion.baseline(0, false, 0)
+			_clear_room_people()
+			if _room_state == "reconnecting":
+				_room_auth.update_status("正在恢复原房间…")
+		elif _room_state == "closed":
+			_close_room_view()
+			_room_retry = true
+			_room_auth.update_status("房间已断开", true)
+	elif kind == "error":
+		var reason := str(header.get("message", ""))
+		if reason.begins_with("MAP_REQUIRED:") and _room_gate.map_id in ["city", "tokyo_tower", "nyc", "sfgate"]:
+			if _room_gate.recover_content():
+				_room_map_waiting()
+		elif _room_state == "closed" or _room_state == "connecting":
+			_room_retry = true
+			# 只显示可操作的退场原因，避免把平台错误、房间号等原文直接展示给玩家。
+			_room_auth.connection_error(reason)
+
+
+func _room_map_waiting() -> void:
+	# 内容丢失时场景门已收回旧地图，主脚本不能再把它交给 HUD 或相机查询。
+	if not is_instance_valid(level):
+		level = null
+	_switching = true
+	_set_room_navigation(false)
+	_room_auth.update_status("正在重新校验地图内容…")
+	level_ui.set_loading("正在重新校验地图内容")
+
+
+func _install_room_view(authoritative_motion: bool) -> void:
+	if _room_gate.map_id in ["city", "tokyo_tower", "nyc", "sfgate"]:
+		var view := _room_gate.active_view()
+		if is_instance_valid(level) and level == view:
+			return
+		var same_map := _level_id == _room_gate.map_id
+		hub.call("set_active", false)
+		hud.lobby = false
+		level = view
+		_level_id = _room_gate.map_id
+		level.exit_requested.connect(_return_to_hall)
+		level.call("activate_view", player, cam)
+		if not same_map:
+			player.force_ground()
+			player.global_position = level.spawn_point()
+			player.velocity = Vector3.ZERO
+			player.face_now(level.spawn_yaw())
+			cam.snap(level.spawn_yaw(), CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
+		Quality.apply(level, self)
+	else:
+		var returned := not _level_id.is_empty()
+		level = null
+		_level_id = ""
+		if returned:
+			_place_in_hub(hub.call("return_point", _gate_from), _hub_yaw(_gate_from, 0.0))
+	_set_room_navigation(false)
+
+
+func _reveal_room() -> void:
+	if not _switching or _room_state != "ready":
+		return
+	# 进场动画跨帧，连断后旧动画结束不能提前解开下一轮的导航。
+	var revealing := _room_round
+	var gate := _room_gate
+	level_ui.set_loading("")
+	await level_ui.fade(0.0, 0.45)
+	if gate != _room_gate or revealing != _room_round or _room_state != "ready":
+		return
+	_switching = false
+	_set_room_navigation(_room_gate.can_input())
+
+
+func _room_transition_failed(reason: String) -> void:
+	# 取消或错版保留原授权场景，回滚过场和本轮本地视图，允许按原入口重试。
+	_switching = false
+	if is_instance_valid(level) and level.has_method("resume_exit"):
+		level.call("resume_exit")
+	level_ui.set_loading("")
+	level_ui.fade(0.0, 0.3)
+	_set_room_navigation(_room_gate.can_input())
+	var note := "已取消加载" if reason == "cancelled" else "切图未完成，可重试：" + reason.left(80)
+	var map_missing := not _level_id.is_empty() and not is_instance_valid(level)
+	# 缺包时保留补包重试；已有可用场景时只短暂说明回滚原因。
+	if map_missing:
+		_room_auth.update_status(note, true)
+	else:
+		_room_auth.transition_notice(note, _level_id.is_empty())
+
+
+func _close_room_view() -> void:
+	# 先关轮次再释放节点，防止旧连接的最后一次回调恢复输入。
+	_room_round = 0
+	_room_city_damage = null
+	_set_room_navigation(false)
+	_room_motion.baseline(0, false, 0)
+	_switching = false
+	_clear_room_people()
+	level = null
+	_level_id = ""
+	# 失联后大厅可作为静止背景，但不开放门或本地玩法。
+	if is_instance_valid(hub):
+		_place_in_hub(hub.call("spawn_point"), 0.0)
+	level_ui.set_loading("")
+	level_ui.fade(0.0, 0.3)
+
+
+func _sync_room_realm() -> void:
+	if not is_instance_valid(player) or not RoomProfile.remote_ready():
+		return
+	var confirmed := RoomProfile.realm()
+	if player.realm_idx != confirmed:
+		player.set_realm(confirmed, false)
+	# 场上换兵器以房间确认的为准：确认了才换手里那把，没答应就不动。
+	var held := RoomProfile.weapon()
+	if _room_combat.round_id > 0 and player.weapon != "" and held != "" and player.weapon != held:
+		_room_drive.clear()
+		player.set_weapon(held, false, true)
+
+
+# 只有已接本人状态的战斗场景在原房恢复时多等一次。大厅、非战斗基线与正常进场不依赖私有战斗消息。
+func _room_combat_recovered() -> bool:
+	return _level_id not in ["city", "tokyo_tower", "sfgate"] or _room_combat.round_id <= 0 or _room_combat.raid_confirmed(_room_round)
+
+
+func _set_room_navigation(enabled: bool) -> void:
+	# 场景门只保证地图和传输就绪。原席新基线、本人档与过场缺一项，继续拦住输入。
+	_room_auth.connection_state(_room_state)
+	if enabled and _room_auth.blocking():
+		if _room_state == "ready" and _room_round > 0 and not _switching and _room_gate != null \
+				and _room_gate.can_input() and RoomProfile.remote_ready() and _room_combat_recovered():
+			_room_auth.finish_recovery(_level_id.is_empty())
+		enabled = not _room_auth.blocking()
+	_room_navigation = enabled
+	_room_motion.set_enabled(enabled)
+	player.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
+	# 接管的只有导航。战斗控制器继续受原联机门禁约束。
+	if touch != null:
+		touch.room_navigation_ready = enabled
+	if is_instance_valid(level) and level.has_method("set_navigation"):
+		level.call("set_navigation", enabled)
+	for control: Node in [player.melee, player.caster, player.air, player.kit, player.fajue, swords]:
+		if is_instance_valid(control):
+			control.process_mode = Node.PROCESS_MODE_DISABLED
+
+
+func _clear_room_people() -> void:
+	_room_stomp_phase = -1
+	_room_grip_pose = ""
+	_room_clash_start = -1
+	_room_clash_beat = -1
+	# 同号换图、重连后不能沿用上次的出生号或正在等待的输入。
+	_room_combat.clear()
+	_room_drive.clear()
+	# 切图失败与场景重建都要放开上轮挂在真实角色上的移动门。
+	_room_motion.release_control()
+	_room_motion.driven = false
+	if is_instance_valid(player):
+		player.room_focus = ""
+		player.room_pace = 1.0
+		player.room_flash = Callable()
+		player.room_rift = Callable()
+		player.room_wind = Vector3.INF
+	_room_hp = 0.0
+	_room_ride_view.clear()
+	_room_pets.clear()
+	# 基线重建可能复用同一张图，先撤掉旧轮的驻阵和弹道。
+	_clear_room_fajue()
+	_room_actors = null
+	_room_ride_sprint = 0.0
+	_room_dragon = 0
+	_room_hold = 0
+	_room_hold_touch = false
+	_room_hold_mouse = false
+	if touch != null:
+		touch.room_fruit = false
+		# 离席时必须松开仍按着的升降，下一轮不能凭旧触点起步。
+		touch.room_riding = false
+		touch.room_guard = false
+		touch.room_escape = false
+		touch.room_captive = false
+		touch.room_inherit = ""
+	_room_qi_left = 0.0
+	_room_qi_wait = 0.0
+	_room_tap_key = KEY_NONE
+	_room_peer_awake = {}
+	_room_peer_lit = {}
+	_room_peer_beam = {}
+	if _room_awake:
+		# 换图和重连后由新一轮的状态重新点亮，不留着旧的倒计时。
+		_room_awake = false
+		player.air.call("end_awaken")
+	_room_people.clear()
+	_room_targets.clear()
+	if is_instance_valid(_room_badges):
+		remove_child(_room_badges)
+		_room_badges.queue_free()
+	_room_badges = null
+
+
+func _update_room_people(positions: PackedFloat32Array) -> void:
+	if not is_instance_valid(_room_badges):
+		_room_badges = Node3D.new()
+		_room_badges.name = "RoomMembers"
+		add_child(_room_badges)
+		_room_actors = RoomActors.new()
+		_room_badges.add_child(_room_actors)
+		if _level_id == "city" and is_instance_valid(level):
+			_room_actors.use_pool(level.get_node_or_null("WarmMirrors") as Node3D)
+	_room_actors.heartbeat()
+	var combat := _room_combat.round_id > 0
+	var authoritative := _room_motion.round_id > 0 or combat
+	var anchor := Vector3.ZERO
+	# 未接管的旧房间仍用原来的预览锚点；位置接管以后用同图的世界坐标。
+	if not authoritative:
+		anchor = level.spawn_point() if is_instance_valid(level) else hub.call("spawn_point")
+	for i in range(0, positions.size(), 4):
+		var id := int(positions[i])
+		if id == _room_self or (combat and not _room_combat.known(id)):
+			continue
+		var offset := Vector3(positions[i + 1], positions[i + 2], positions[i + 3])
+		if not offset.is_finite():
+			continue
+		var target := anchor + offset + Vector3.UP * 2.0
+		var badge := _room_people.get(id) as Label3D
+		var first := badge == null
+		if first:
+			# 授权战斗席按角色池区分怪物与道友，标签不加入旧战斗的目标组。
+			# 涩谷标签已分帧预建，重连或超出预热量时才按需补建。
+			badge = _room_actors.take_badge()
+			if combat and _room_combat.monster(id):
+				badge.text = "妖兽 %d" % id
+				badge.modulate = Color("ffbc80")
+			else:
+				badge.text = "道友 %d" % id
+			if not badge.is_inside_tree():
+				if combat:
+					badge.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+				badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				badge.font = font
+				_room_badges.add_child(badge)
+			_room_people[id] = badge
+		if authoritative:
+			_room_targets[id] = target
+			if combat and id >= RoomCombat.PLAYERS:
+				_room_actors.track(id, offset, _room_tick, _room_motion.wrap_period)
+			if first:
+				badge.global_position = RoomMotion.nearest(target, player.global_position, _room_motion.wrap_period)
+		else:
+			badge.position = target
+
+
+# 传输就绪与场景可交互必须同时成立。弹窗、输入焦点和换图期间不缓存战斗按键。
+func _room_combat_allowed() -> bool:
+	# 唯有本人骑乘完成时可在受控中施法。仍不上报玩家脚点，不启动普通追身。
+	# 传承带人走时同样只是位移归房间，出招、转向和跳闪键照常。
+	return _server_room and (not player.room_forced or _room_combat.ride == "ready" or _room_combat.kit_drive) and _room_input_ready()
+
+
+# 传承形态里的摇杆、疾行、跳和闪。只报按键，走多远、能不能跳全由房间定。
+var _room_kit_jump := false
+var _room_kit_flash := 0.0
+var _room_kit_tap := false
+var _room_kit_shift := -1.0
+var _room_kit_forced := false
+
+func _room_kit_steer(dt: float) -> void:
+	if player.st != Player.St.AIR:
+		return
+	# 上行最多每秒十次，轻点要记到下一次真正发出去为止。
+	if Input.is_action_just_pressed("jump"):
+		_room_kit_jump = true
+	var held := Input.is_action_pressed("sprint")
+	# 接管前已经按着的疾行接着算，交还控制时再还给本机，中途不用重按。
+	if not player.room_forced and _room_kit_forced and held and _room_kit_shift >= Player.SHIFT_TAP:
+		player._shift_t = _room_kit_shift
+		player._shift_used = true
+	_room_kit_forced = player.room_forced
+	if player.room_forced:
+		if Input.is_action_just_pressed("sprint"):
+			_room_kit_shift = 0.0
+		elif _room_kit_shift >= 0.0:
+			_room_kit_shift += dt
+			if not held:
+				# 短点是闪。先让房间认领，没认就等它交还控制后本机照常闪。
+				if _room_kit_shift < Player.SHIFT_TAP:
+					_room_kit_tap = _room_combat.melee_flash(_room_transport, -cam.look_basis().z)
+				_room_kit_shift = -1.0
+	else:
+		_room_kit_shift = player._shift_t if held else -1.0
+		if _room_kit_flash > 0.0:
+			_room_kit_flash = 0.0
+			# 刚穿过门还有一小段冷却，和单机一样先记进缓冲。
+			_room_rift_free = true
+			player.request_blink()
+			_room_rift_free = false
+	_room_kit_flash = maxf(_room_kit_flash - dt, 0.0)
+	var stick := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var up := _room_kit_jump or Input.is_action_pressed("jump")
+	if _room_combat.steer(_room_transport, stick, 1 if up else 0, player.sprinting() or held and _room_kit_shift >= Player.SHIFT_TAP, -cam.look_basis().z):
+		_room_kit_jump = false
+
+
+# 对拼与通用技能共享遮挡和账号门，另验本人受控和同代对手，不扩大通用施法条件。
+func _room_input_ready() -> bool:
+	return _server_room and _room_navigation and not _switching and _room_state == "ready" \
+			and _room_combat.round_id > 0 and _room_combat.round_id == _room_round \
+			and _room_gate != null and _room_gate.can_input() and RoomProfile.remote_ready() \
+			and not get_tree().paused and get_viewport().gui_get_focus_owner() == null \
+			and not level_ui.is_open() and not _level_bag_open()
+
+
+# 传承的视线只在起手发送，不能像英雄光束那样重报告诉房间转向，否则二段会被当成主动重按。
+func _room_inherit_press(e: InputEvent, key: Key, skill: int, attack: bool) -> bool:
+	if skill <= 0:
+		return false
+	# 落地后形态还在，原版按招会自己腾空。
+	if not _room_enter_attack():
+		return false
+	var id := _room_combat.active_inherit
+	var dir := -cam.look_basis().z
+	var sample := 0
+	if attack:
+		# 只在本席驭龙控制已确认时让攻键等待松手，避免误用人形的拳剑预测。
+		if id not in ["leishen_zeus", "lihuo_hulu"] and not (id == "hualong" and _room_combat.ride == "ready"):
+			return _room_combat.attack(_room_transport, skill, dir)
+		sample = _room_combat.hold_attack(_room_transport, id, skill, dir)
+	elif skill in RoomCombat.HOLDS:
+		sample = _room_combat.hold(_room_transport, skill, dir)
+	else:
+		return _room_combat.cast(_room_transport, skill, dir)
+	if sample <= 0:
+		return false
+	_room_hold = sample
+	_room_hold_key = key
+	_room_hold_touch = e is InputEventAction
+	_room_hold_mouse = e is InputEventMouseButton
+	_room_hold_skill = skill
+	return true
+
+
+# 正式房三个兵器全等级都是英雄档，按原版 player_melee 先转空战。法诀 J 在调用前分走，V 不借此起飞。
+func _room_enter_attack() -> bool:
+	if player.st == Player.St.AIR:
+		return true
+	if _room_hold != 0 or not _room_combat.known(_room_self) \
+			or _room_combat.self_id != _room_self or _room_combat.phase != RoomCombat.Phase.IDLE:
+		return false
+	return _room_motion.combat_enter(_room_round, _room_transport, player)
+
+
+# 只在本席可控且真实推杆时申请，先读同轮目标与有效期，再让玩家预演。未到回执仍是普通空战加速。
+func _room_wind() -> void:
+	player.room_wind = Vector3.INF
+	if not player.sprinting() or player.st != Player.St.AIR or player.room_forced or _room_drive.active() or player.is_dashing() \
+			or _room_hold > 0 or _room_combat.active_inherit != "" or Input.get_vector("move_left", "move_right", "move_forward", "move_back").length() <= 0.3:
+		return
+	_room_combat.wind_view(_room_transport, -cam.look_basis().z)
+	var id := _room_combat.wind_id
+	if id < 40 or _room_combat.render_tick >= _room_combat.wind_until or not _room_combat.matches_birth(id, _room_combat.wind_birth):
+		return
+	var foe := _room_foe(id)
+	if not foe.is_empty():
+		player.room_wind = foe[0]
+		player.room_gap = float(foe[1])
+
+
+var _room_rift := 0      # 问过房间还没回话的按闪次数，连点两下时第一下穿门、第二下可能没认
+var _room_rift_free := false      # 房间没认，这一下放行普通闪现
+
+func _room_rift_press() -> bool:
+	if _room_rift_free or _room_combat.active_inherit != "xukong_sheshi" or player.room_forced or player.st != Player.St.AIR \
+			or player.dash_n < 1.0 or not _room_combat_allowed():
+		return false
+	var c := player.center()
+	for n: Node in get_tree().get_nodes_in_group("xs21_rift"):
+		if is_instance_valid(n) and n is Node3D and str(n.get("role")) == "in" and n.call("is_open") and c.distance_to((n as Node3D).global_position) <= 3.0:
+			if not _room_combat.melee_flash(_room_transport, -cam.look_basis().z, true):
+				return false
+			_room_rift += 1
+			return true
+	return false
+
+
+func _room_flash_press() -> bool:
+	return _room_combat_allowed() and _room_hold == 0 and player.st == Player.St.AIR \
+			and _room_combat.melee_flash(_room_transport, -cam.look_basis().z)
+
+
+# 对拼受控期间仍须推进当前显示步，但只能给同一轮明确的对拼连点使用。
+# 只有明确属于本席当轮轨道的回执能放行专用按键，普通受控时仍禁止施法。
+func _room_grip_ready() -> bool:
+	return player.room_forced and _room_combat.grip_start >= 0 and _room_combat.grip_start == _room_motion._force_start and player.st == Player.St.AIR and _room_combat.ride == "" and _room_input_ready() and _room_combat.known(_room_self) and _room_combat.raid_confirmed(_room_round)
+
+
+func _room_grip_state() -> void:
+	player.air.burst = _room_combat.burst
+	var pose := ""
+	if player.room_forced and _room_combat.grip_start == _room_motion._force_start:
+		if _room_combat.grip_taps >= 0:
+			pose = "f_hurt"
+		elif _room_combat.toss_phase >= 0:
+			pose = ["f_grab", "f_hold", "f_sm"][_room_combat.toss_phase]
+	if pose == _room_grip_pose:
+		return
+	_room_grip_pose = pose
+	if pose != "":
+		player.air.rig.play(pose)
+	elif not player.room_forced and player.st == Player.St.AIR:
+		player.air.rig.play("f_idle")
+
+
+func _room_grip_press(e: InputEvent) -> bool:
+	var key := KEY_NONE
+	if e is InputEventKey and not e.alt_pressed and not e.ctrl_pressed and not e.meta_pressed:
+		key = e.physical_keycode if e.physical_keycode != KEY_NONE else e.keycode
+	elif e is InputEventAction:
+		key = ROOM_TOUCH.get(String(e.action), KEY_NONE)
+	elif e is InputEventMouseButton and not _touch and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		key = KEY_J if e.button_index == MOUSE_BUTTON_LEFT else KEY_K if e.button_index == MOUSE_BUTTON_RIGHT else KEY_NONE
+	if key == KEY_K and RoomProfile.lv() >= 4:
+		return _room_combat.grip_press(_room_transport, RoomCombat.GUARD_KEY, -cam.look_basis().z)
+	if key == KEY_J:
+		var attack := RoomCombat.ATTACK_SWORD if RoomProfile.weapon() == "sword" else RoomCombat.ATTACK_FIST
+		return _room_combat.grip_press(_room_transport, attack, -cam.look_basis().z)
+	return false
+
+
+func _room_brawl_view() -> Node:
+	if not player.room_forced or _level_id != "city" or not _room_input_ready() or not is_instance_valid(level) or _room_combat.ride != "" \
+			or not _room_combat.known(_room_self) or not _room_combat.raid_confirmed(_room_round) or player.st != Player.St.AIR:
+		return null
+	var view := level.get("_raid_view") as Node
+	if is_instance_valid(view) and view.call("brawl_ready", _room_round, _room_combat, _room_motion._force_start):
+		return view
+	return null
+
+
+func _room_brawl_press(e: InputEvent) -> bool:
+	var view := _room_brawl_view()
+	if not is_instance_valid(view) or not view.call("brawl_input", e, _room_round, _room_combat, _room_motion._force_start,
+			_touch, Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
+		return false
+	var weapon := RoomProfile.weapon()
+	if weapon not in ["fist", "sword"]:
+		return false
+	# 不进入普通连段缓冲、不本地起招。传输层可能延后采样，服务端还要核验按下时看到的步号。
+	return _room_combat.brawl_press(_room_transport, RoomCombat.ATTACK_SWORD if weapon == "sword" else RoomCombat.ATTACK_FIST, -cam.look_basis().z)
+
+
+# 地面上按技能、变身，原版会自己腾空再放。房间要先认到空战姿态，按键先记着，认到了再补放。
+var _room_lift: InputEvent
+var _room_lift_t := 0.0
+var _room_lift_up := false
+
+func _room_lift_press(e: InputEvent) -> bool:
+	if not _room_enter_attack():
+		return false
+	_room_lift = e
+	_room_lift_t = 0.8
+	_room_lift_up = false
+	return true
+
+
+func _room_lift_step(dt: float) -> void:
+	if _room_lift == null:
+		return
+	_room_lift_t -= dt
+	if _room_lift_t <= 0.0 or player.st != Player.St.AIR or not _room_combat_allowed():
+		_room_lift = null
+		return
+	if _room_motion.entering_air:
+		return
+	var e := _room_lift
+	_room_lift = null
+	var ok := _room_combat_input(e)
+	if not ok:
+		_room_lift = e
+	elif _room_lift_up and _room_hold != 0:
+		_room_hold_end()
+
+
+func _room_combat_input(e: InputEvent) -> bool:
+	# 腾空途中就松手的，补放后当场松开，按短点算。
+	if _room_lift != null and not e.is_pressed() and (e is InputEventKey and _room_lift is InputEventKey and e.physical_keycode == _room_lift.physical_keycode \
+			or e is InputEventAction and _room_lift is InputEventAction and e.action == _room_lift.action):
+		_room_lift_up = true
+		return true
+	if not e.is_pressed() and not e.is_echo() and _room_j_device != 0:
+		if _room_j_device == 1 and e is InputEventKey and (e.physical_keycode == KEY_J or e.keycode == KEY_J) \
+				or _room_j_device == 2 and e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT \
+				or _room_j_device == 3 and e is InputEventAction and e.action == &"room_attack":
+			_room_j_device = 0
+	if _room_hold != 0 and _room_hold_mouse and e is InputEventMouseButton and e.button_index == _room_mouse_button() and not e.is_pressed():
+		return _room_hold_end()
+	if _room_hold != 0 and not _room_hold_touch and not _room_hold_mouse and e is InputEventKey and not e.is_pressed() and (e.physical_keycode == _room_hold_key or e.keycode == _room_hold_key):
+		return _room_hold_end()
+	if e is InputEventAction and not e.is_pressed():
+		# 触屏松手。断线、弹窗时触屏层也会补发一次松开，没按着就当没事。
+		if not _room_hold_touch or ROOM_TOUCH.get(String((e as InputEventAction).action), KEY_NONE) != _room_hold_key:
+			return false
+		_room_hold_touch = false
+		return _room_hold_end()
+	# 使用独立按住键，不覆盖拳的 E；抬键必须匹配同一轮、同一采样。
+	if e is InputEventKey and not e.is_echo() and (e.physical_keycode == KEY_H or e.keycode == KEY_H):
+		if not e.is_pressed():
+			var sample := _room_dragon
+			_room_dragon = 0
+			return _room_combat.release_hold(_room_round, sample)
+		if _room_combat_allowed() and RoomProfile.remote_inherit().get("bound") == "hualong":
+			var dragon_e := RoomCombat.DRAGON_E
+			if _room_combat.ride == "ready":
+				dragon_e = RoomCombat.inherit_skill("hualong", 0, true, RoomInherit.aw("hualong"), true)
+			_room_dragon = _room_combat.hold(_room_transport, dragon_e, -cam.cam.global_basis.z)
+			return _room_dragon > 0
+	if _server_room and player.room_forced and _room_combat.ride == "" and not _room_combat.kit_drive and e.is_pressed() and not e.is_echo():
+		if _room_grip_ready():
+			return _room_grip_press(e)
+		return _room_brawl_press(e)
+	if not e.is_pressed() or e.is_echo() or not _room_combat_allowed():
+		return false
+	# 下一次有效按键优先，不让尚未取样的御或聚气在其它招式之后补放。
+	if _room_hold == RoomCombat.FOCUS_PENDING and e is InputEventKey and e.physical_keycode == _room_hold_key:
+		return true
+	var key := KEY_NONE
+	var mouse := MOUSE_BUTTON_NONE
+	if e is InputEventAction:
+		# 触屏的「攻」「觉」、四个技能键和「换」，见 touch_controls._fire。
+		var act := String((e as InputEventAction).action)
+		if act.begins_with("room_weapon_"):
+			return _room_weapon(act.trim_prefix("room_weapon_"))
+		if not ROOM_TOUCH.has(act):
+			return false
+		key = ROOM_TOUCH[act]
+	elif e is InputEventKey:
+		if e.alt_pressed or e.ctrl_pressed or e.meta_pressed:
+			return false
+		key = e.physical_keycode if e.physical_keycode != KEY_NONE else e.keycode
+	elif e is InputEventMouseButton and not _touch:
+		mouse = e.button_index
+	else:
+		return false
+	if key in [KEY_1, KEY_2, KEY_3]:
+		return _room_weapon(str(RoomHeroes.weapon_ids()[key - KEY_1]))
+	if key == KEY_TAB:
+		var open := player.weapons_open()
+		return open.size() > 1 and _room_weapon(str(open[(open.find(RoomProfile.weapon()) + 1) % open.size()]))
+	var weapon := RoomProfile.weapon()
+	var id := _room_combat.active_inherit
+	if key == KEY_X:
+		# X 只请求变身。没有本轮服务器能力时不试发新编号，不提前触发单机果实脚本。
+		if RoomProfile.has_remote_inherit() and player.st != Player.St.AIR:
+			return _room_lift_press(e)
+		if RoomProfile.has_remote_inherit():
+			return _room_combat.transform(_room_transport, RoomInherit.bound_id(), -cam.look_basis().z)
+		return false
+	if ROOM_SLOTS.has(key) and player.st != Player.St.AIR and (id != "" or weapon in ["fist", "sword"]):
+		return _room_lift_press(e)
+	# X 成功或旧 H 起手后使用同一人形槽位，不能再误发拳剑技能。
+	if id != "":
+		if not RoomProfile.has_remote_inherit() or RoomInherit.bound_id() != id:
+			return false
+		if ROOM_SLOTS.has(key):
+			var slot: int = ROOM_SLOTS[key]
+			if not RoomInherit.skill_unlocked(id, slot):
+				return false
+			return _room_inherit_press(e, key, RoomCombat.inherit_skill(id, slot, _room_awake, RoomInherit.aw(id), _room_combat.ride == "ready"), false)
+		if key == KEY_J or mouse == MOUSE_BUTTON_LEFT:
+			if mouse == MOUSE_BUTTON_LEFT and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				return false
+			return _room_inherit_press(e, KEY_J, RoomCombat.ATTACK_SWORD if weapon == "sword" else RoomCombat.ATTACK_FIST, true)
+	# 已满的英雄槽仍然点按觉醒。未满时 V 持续聚气，法诀没有英雄开场，御只在空中开放。
+	var guard := key == KEY_K or mouse == MOUSE_BUTTON_RIGHT
+	if guard or key == KEY_V and (weapon == "fajue" or player.air.awaken < 100.0):
+		if (guard and RoomProfile.lv() < 4) or (mouse == MOUSE_BUTTON_RIGHT and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED):
+			return false
+		var focus_key := RoomCombat.GUARD_KEY if guard else RoomCombat.GATHER_KEY
+		if _room_hold != 0 or _room_combat.focus != "idle" or (player.st != Player.St.AIR and (not guard or not _room_enter_attack())):
+			return false
+		var pressed := _room_combat.focus_press(_room_transport, focus_key, -cam.look_basis().z,
+				ROOM_TAP_WAIT * (2.0 if _room_motion.entering_air else 1.0), _room_motion.entering_air)
+		if pressed == 0:
+			return false
+		_room_hold = pressed
+		_room_hold_key = KEY_K if guard else KEY_V
+		_room_hold_skill = focus_key
+		_room_hold_touch = e is InputEventAction
+		_room_hold_mouse = e is InputEventMouseButton
+		return true
+	if weapon in ["fist", "sword"] and (key in [KEY_J, KEY_V] or mouse == MOUSE_BUTTON_LEFT):
+		if mouse == MOUSE_BUTTON_LEFT and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			return false      # 这一下是用来抓鼠标的
+		if key != KEY_V and not _room_enter_attack():
+			return false
+		if key != KEY_V:
+			_room_j_device = 3 if e is InputEventAction else (2 if mouse == MOUSE_BUTTON_LEFT else 1)
+		_room_tap(KEY_V if key == KEY_V else KEY_J)
+		return true
+	if weapon == "fist" and key in [KEY_E, KEY_Z, KEY_Q, KEY_R]:
+		# 只报按了哪颗键。觉醒中放出来的是哪一招看回执，音爆冲撞这种一次放完的招回执一到就不再算按住。
+		# 按着持续招时要先松手才能换下一招。
+		var skill: int = {KEY_E: RoomCombat.HEAT, KEY_Z: RoomCombat.BLITZ, KEY_Q: RoomCombat.BREATH, KEY_R: RoomCombat.CLAP}[key]
+		if skill in [RoomCombat.BLITZ, RoomCombat.CLAP]:
+			return _room_combat.cast(_room_transport, skill, _room_aim(RoomRiyao.BLZ_R))
+		var sample := _room_combat.hold(_room_transport, skill, _room_aim(_room_hold_reach(skill)))
+		if sample <= 0:
+			return false
+		_room_hold = sample
+		_room_hold_key = key
+		_room_hold_touch = e is InputEventAction
+		_room_hold_skill = skill
+		_room_hold_t = 0.0
+		_room_aim_t = RoomRiyao.NET_GAP
+		return true
+	if weapon == "sword" and key in [KEY_E, KEY_Z, KEY_Q, KEY_R]:
+		# 同样只报按了哪颗键。目标由房间取，这里只给看的方向。
+		if key == KEY_E:
+			_room_hold_touch = e is InputEventAction
+			if not _room_qi_press() and _room_qi_left > 0.0:
+				_room_qi_wait = ROOM_QI_WAIT
+			return true
+		return _room_combat.cast(_room_transport, {KEY_Z: RoomCombat.SHIELD, KEY_Q: RoomCombat.DROP, KEY_R: RoomCombat.SEA}[key], -cam.look_basis().z)
+	if weapon == "fajue" and (key in [KEY_J, KEY_L] or mouse in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]):
+		# 诀链放到哪一位由房间下发，这里照着报，冷却和灵力也由房间核。
+		# 移形会把人带走，房间只在空中放行，站在地上先腾空再放。
+		if player.st != Player.St.AIR and "blink" in (RoomProfile.remote_fajue().get("chain", []) as Array):
+			return _room_lift_press(e)
+		return _room_combat.fajue_cast(_room_transport, -cam.cam.global_basis.z)
+	return false
+
+
+# 换兵器先问房间：觉醒、终结技、变身里换不了，规矩和 player.swap_block 一样由房间再核一遍。
+# 别的存档请求还在路上时先记着，等它回来再发，不把这一下按键丢掉。
+var _room_weapon_want := ""
+var _room_weapon_t := 0.0
+
+func _room_weapon(id: String) -> bool:
+	_room_weapon_want = id
+	_room_weapon_t = 2.0
+	_room_weapon_step(0.0)
+	return true
+
+
+func _room_weapon_step(dt: float) -> void:
+	if _room_weapon_want == "":
+		return
+	_room_weapon_t -= dt
+	var actions := RoomProfile.remote_actions()
+	if _room_weapon_t <= 0.0 or not player.weapon_open(_room_weapon_want) or player.swap_block() != "":
+		_room_weapon_want = ""
+	elif actions != null and actions.is_ready() and not actions.busy():
+		RoomProfile.set_weapon(_room_weapon_want)
+		_room_weapon_want = ""
+
+
+# ---------- 出手走位 ----------
+
+# 这只怪在自己出手那一包被处理时大概在哪：[胸口位置, 出手间距]。看不见、死了的返回空。
+# 巨像、渊瞳、烛阴由部位球挨打，实体根在脚底或体心，不能拿来当出手目标。部位只给走位用，伤害仍由房间判。
+const ROOM_PART := 100000
+var _room_parts: Array[Node3D] = []
+
+func _room_part(id: int) -> Array:
+	var p: Node3D = _room_parts[id - ROOM_PART] if id - ROOM_PART < _room_parts.size() and is_instance_valid(_room_parts[id - ROOM_PART]) else null
+	if p == null or bool(p.get("broken")):
+		return []
+	var host := p.get("host") as Node3D
+	if host == null or not is_instance_valid(host) or not host.is_visible_in_tree() or float(host.get("hp")) <= 0.0:
+		return []
+	host.call("_place_parts")
+	return [RoomMotion.nearest(p.global_position, player.global_position, _room_motion.wrap_period), 1.4 + float(p.get("body_r"))]
+
+
+func _room_foe(id: int) -> Array:
+	if id >= ROOM_PART:
+		return _room_part(id)
+	var badge := _room_people.get(id) as Label3D
+	if not _room_combat.monster(id) or not is_instance_valid(badge) or not badge.is_visible_in_tree() \
+			or not is_instance_valid(_room_actors) or not _room_targets.has(id) \
+			or _room_actors._models.get(id, {}).get("kind", "aid") == "aid":      # 首领木偶和助战修士不是出手目标
+		return []
+	return _room_actors.seen(id, (_room_targets[id] as Vector3) - Vector3.UP * 2.0, _room_tick, _room_motion.lead(),
+			player.global_position, _room_motion.wrap_period)
+
+
+# 和房间同一个挑法：够得着的里头最近的一只，没有怪才打首领离得最近的部位。
+# current 是正在打的那个，给一米五的优先，近处有两个时不会一拳换一个。
+func _room_pick(reach: float, current := -1) -> int:
+	var best := reach
+	var out := -1
+	var c := player.center()
+	for id: int in _room_people:
+		var row := _room_foe(id)
+		if row.is_empty():
+			continue
+		var d := (row[0] as Vector3).distance_to(c)
+		if d > reach:
+			continue
+		if id == current:
+			d -= 1.5
+		if d < best:
+			best = d
+			out = id
+	if out >= 0:
+		return out
+	_room_parts.clear()
+	best = INF
+	for host: Node in get_tree().get_nodes_in_group("room_boss"):
+		for p: Node3D in (host.get("parts") as Dictionary).values():
+			_room_parts.append(p)
+			var row := _room_part(ROOM_PART + _room_parts.size() - 1)
+			if row.is_empty():
+				continue
+			var d := (row[0] as Vector3).distance_to(c)
+			var gap := d - float(p.get("body_r")) - (1.5 if ROOM_PART + _room_parts.size() - 1 == current else 0.0)
+			if gap < best and d <= reach + float(p.get("body_r")):
+				best = gap
+				out = ROOM_PART + _room_parts.size() - 1
+	return out
+
+
+func _room_skill_slot(skill: int) -> int:
+	return (skill - 1) % 8 if skill >= RoomCombat.HEAT and skill <= RoomCombat.GATE else -1
+
+
+# 冷却画在原来的技能框和触屏键上。房间才是准的，这里只管看，顺便不为冷却中的招抢先走位。
+func _room_cooldown(skill: int, ratio := 1.0) -> void:
+	var slot := _room_skill_slot(skill)
+	if slot < 0 or not is_instance_valid(player.kit) or not player.kit.has_method("_cd_full"):
+		return
+	var aw := slot >= 4
+	var cds: Variant = player.kit.get("cds_aw" if aw else "cds")
+	if cds is Array:
+		cds[slot % 4] = float(player.kit.call("_cd_full", slot % 4, aw)) * ratio
+
+
+# 起手包送出去的那一刻：单机会带着人走的招，本机立刻走起来。
+func _room_sent(skill: int, direction: Vector3) -> void:
+	if skill == RoomCombat.M1_FLASH or player.room_forced and skill in [RoomCombat.ATTACK_FIST, RoomCombat.ATTACK_SWORD]:
+		return  # 对拼连点和闪键不预测普通攻击，不能在本地选择追身对象。
+	# 已发送方向键仍跟随原第一段的预测入口，段位、命中与真实派生由服务器回执确定。
+	var stick := ""
+	var held := skill >= RoomCombat.M1_HOLD and skill < RoomCombat.M1_CHANGE
+	if held:
+		stick = RoomCombat.M1_DIRS[(skill - RoomCombat.M1_HOLD) % 5]
+		skill = RoomCombat.ATTACK_SWORD if skill >= RoomCombat.M1_HOLD + 5 else RoomCombat.ATTACK_FIST
+	if skill in RoomCombat.DIRECTION_KEYS:
+		stick = RoomCombat.DIRECTION_KEYS[skill]
+		skill = RoomCombat.ATTACK_FIST if skill in [RoomCombat.FIST_UP, RoomCombat.FIST_DOWN,
+				RoomCombat.FIST_LEFT, RoomCombat.FIST_RIGHT] else RoomCombat.ATTACK_SWORD
+	# 传承攻键借用现装备第一段编号。只有英雄自己的普攻才可在回执前预测贴身。
+	if _room_combat.active_inherit != "" and skill in [RoomCombat.ATTACK_FIST, RoomCombat.ATTACK_SWORD]:
+		return
+	if player.st != Player.St.AIR:
+		return
+	_room_drive.facing = direction
+	if skill == RoomCombat.ATTACK_FIST or skill == RoomCombat.ATTACK_SWORD:
+		_room_motion.take_over()
+		_room_drive.wait_melee = held and _room_hold > 0
+		_room_drive.press(skill == RoomCombat.ATTACK_SWORD, _room_awake, stick)
+		return
+	var slot := _room_skill_slot(skill)
+	if slot < 0 or not is_instance_valid(player.kit) or not player.kit.has_method("_cd_left"):
+		return
+	# 冷却没好的放不出来。手上那一拳还没打出去的，房间会先留着，等回执到了再走。
+	if float(player.kit.call("_cd_left", slot % 4, _room_awake)) > 0.0 or _room_drive.winding():
+		return
+	_room_drive_go(skill + 4 if _room_awake and slot < 4 else skill)
+
+
+# skill 是真正放出来的那一招。
+func _room_drive_go(skill: int) -> void:
+	_room_drive_seq = _room_combat.cast_seq
+	match skill:
+		RoomCombat.BLITZ:
+			_room_motion.take_over()
+			_room_drive.cast(RoomMotion.Drive.Kind.BLITZ)
+		RoomCombat.BOOM:
+			_room_motion.take_over()
+			_room_drive.cast(RoomMotion.Drive.Kind.BOOM)
+		RoomCombat.SUN:
+			_room_motion.take_over()
+			_room_drive.cast(RoomMotion.Drive.Kind.SUN)
+		RoomCombat.HEAT, RoomCombat.BREATH, RoomCombat.RAY:
+			_room_glide(skill)
+		_:
+			_room_drive.stop()
+
+
+# 起手有了结果：没放出来的收住，原地出手的站住，没抢先走的补上。
+# 起手送达之前可能已经抬键，仍按该次实际发送的动作计时，不能放完最低时长后继续滑行。
+func _room_glide(skill: int, confirm := false) -> void:
+	var move := "zy_ray" if skill == RoomCombat.RAY else ("zy_brth" if skill == RoomCombat.BREATH else "zy_heat")
+	_room_drive.glide(move, RoomProfile.lv(), confirm)
+	if _room_hold <= 0:
+		_room_drive.release_glide()
+
+
+func _room_drive_cast(event: Dictionary) -> void:
+	var skill := int(event.get("skill", -1))
+	var kind := _room_drive.kind
+	if event.get("ok") != true:
+		if int(event.get("castSeq", -1)) == _room_drive_seq and kind not in [RoomMotion.Drive.Kind.NONE, RoomMotion.Drive.Kind.RUSH, RoomMotion.Drive.Kind.COMBO]:
+			_room_drive.stop()
+		return
+	if skill != RoomCombat.QI and skill != RoomCombat.QI_AWAKE:
+		_room_cooldown(skill)
+	match skill:
+		RoomCombat.HEAT, RoomCombat.BREATH, RoomCombat.RAY:
+			# 觉醒边界以本次回执为准。已经打断或换轮的旧回执不能再开启滑移。
+			var seq := int(event.get("castSeq", -1))
+			if seq == _room_drive_seq and kind == RoomMotion.Drive.Kind.GLIDE:
+				_room_glide(skill, true)
+			elif _room_hold > 0 and seq == _room_combat.cast_seq and _room_drive_seq != seq:
+				_room_drive_go(skill)
+		RoomCombat.BLITZ:
+			if kind != RoomMotion.Drive.Kind.BLITZ:
+				_room_drive_go(skill)
+		RoomCombat.BOOM:
+			if kind != RoomMotion.Drive.Kind.BOOM:
+				_room_drive_go(skill)
+		RoomCombat.SUN:
+			if kind != RoomMotion.Drive.Kind.SUN:
+				_room_drive_go(skill)
+		RoomCombat.CLAP:
+			_room_drive.still(float(player.air.call("_mv", "zy_clap").get("end", 0.7)))
+		RoomCombat.FLURRY:
+			_room_drive.still(float(player.air.call("_mv", "zy_flr").get("end", 1.6)))
+		RoomCombat.DROP, RoomCombat.RIFT:
+			_room_drive.still(float(player.air.call("_mv", "cg_lk").get("end", 0.5)))
+		RoomCombat.GATE:
+			_room_drive.still(float(player.air.call("_mv", "cg_tm").get("end", 4.9)))
+
+
+# 一段普攻在本机打出来了，架势和刀光当场跟上，不等回执。
+func _room_attack_open(_move: String, stage: int) -> void:
+	# 冲刺攻击与方向派生使用独立近战动作，不能套用相同段号的剑阵或觉醒激波。
+	if _move.begins_with("cg_cs_"):
+		_room_pose(_move)
+		_room_light_wave(_move, player.center(), _room_sword_dir(_room_sword_aim()), _room_awake, _room_combat.charge_k)
+		return
+	# 反击同样是权威派生，不能在本地推进首段的下一拍。
+	if _move.begins_with("fin_") or _move in ["ctr", "k_vc", "j1", "j2", "j3", "kj1", "kj2", "kj3", "d_up", "d_dn", "kd_up", "kd_dn", "d_fl", "kd_fl", "dash", "k_dash"]:
+		_room_pose(_move)
+		Sfx.play("whoosh_fist", -6.0)
+		if _room_hold > 0 and _room_hold_skill != RoomCombat.M1_HOLD:
+			_room_hold_end()
+		return
+	_room_attack_cast((RoomCombat.ATTACK_SWORD if RoomProfile.weapon() == "sword" else RoomCombat.ATTACK_FIST) + stage - 1 + (4 if _room_awake else 0))
+
+
+# 只给准星和自己的画面用。起手记住等级，途中升级不能把正在放的光拉长。
+var _room_beam_level := 1
+
+
+func _room_beam_cap(skill: int, level: int) -> float:
+	if skill == RoomCombat.BREATH:
+		return RoomRiyao.BR_R
+	var bounds: Array = RoomRiyao.RAY_R if skill == RoomCombat.RAY else RoomRiyao.HEAT_R
+	return lerpf(float(bounds[0]), float(bounds[1]), float(clampi(level, 1, 90) - 1) / 89.0)
+
+
+func _room_hold_reach(skill: int) -> float:
+	if _room_hold <= 0:
+		_room_beam_level = RoomProfile.lv()
+	# 回执到之前同一颗热视线键可能会放出日冕射线。
+	return _room_beam_cap(RoomCombat.RAY if skill == RoomCombat.HEAT and _room_awake else skill, _room_beam_level)
+
+
+func _room_beam_length(cap: float, held: float) -> float:
+	# 对齐起光后的推进，前摇不能算进光头已飞的时间。
+	return minf(cap, 8.0 + RoomRiyao.BEAM_V * maxf(held, 0.0))
+
+
+func _room_eye() -> Vector3:
+	# 和 kit_zhenyue._eye 没有骨架时同一处，也是房间取的出光点。
+	return player.center() + Vector3.UP * 0.74
+
+
+# 剑气键：每按一下都是一次完整的按下与松手，状态里房间按新的一道算，状态外按起手算。
+func _room_qi_press() -> bool:
+	var sample := _room_combat.hold(_room_transport, RoomCombat.QI, -cam.look_basis().z)
+	if sample <= 0:
+		return false
+	_room_hold = sample
+	_room_hold_key = KEY_E
+	_room_hold_skill = RoomCombat.QI
+	_room_hold_t = 0.0
+	_room_aim_t = ROOM_QI_AUTO
+	_room_qi_wait = 0.0
+	return true
+
+
+# 房间会打谁：三十六米内离自己最近的怪。只给自己的画面定方向，打没打中看伤害回执。
+func _room_sword_aim() -> Variant:
+	var best := 36.0
+	var at: Variant = null
+	for id: int in _room_people:
+		var badge := _room_people[id] as Label3D
+		if not _room_combat.monster(id) or not is_instance_valid(badge) or not badge.is_visible_in_tree():
+			continue
+		var p := badge.global_position - Vector3.UP
+		var d := p.distance_to(player.center())
+		if d < best:
+			best = d
+			at = p
+	return at
+
+
+func _room_sword_dir(at: Variant) -> Vector3:
+	var d: Vector3 = (at - player.center()) if at is Vector3 else -cam.look_basis().z * Vector3(1.0, 0.0, 1.0)
+	return d.normalized() if d.length_squared() > 0.01 else Vector3.FORWARD
+
+
+func _room_qi_wave() -> void:
+	_room_qi_n += 1
+	_room_qi_auto = ROOM_QI_AUTO
+	_room_pose("cg_q" + str(_room_qi_n % 4 + 1))
+	var d := _room_sword_dir(_room_sword_aim())
+	# 滚转里依次是刀路角度、觉醒、每第四道大一号，编法见 kit_canghong3._qi_wave。
+	var turn: float = [0.3, 2.75, -0.55, 3.6, 1.2, 2.1, -0.2, 3.3][_room_qi_n % 8]
+	RoomHeroFx.play(ROOM_FX_QI, player.center() + d * 1.6, d, roundf(turn * 100.0) + 1000.0 + (10000.0 if _room_awake else 0.0)
+			+ (100000.0 if _room_qi_n % 4 == 0 else 0.0), Realm.line_color(player.realm))
+
+
+# 起手被房间受理以后才画。剑盾绕着人，旁人也看得见。其余几招旁人没有朝向下行，先只画自己的。
+func _room_sword_cast(event: Dictionary) -> void:
+	var skill := int(event.get("skill", -1))
+	var id := int(event.id)
+	if event.get("ok") != true or skill < RoomCombat.QI or skill > RoomCombat.GATE or not player.is_inside_tree():
+		return
+	var own := id == _room_self
+	var col := Realm.line_color(player.realm)
+	if skill == RoomCombat.SHIELD or skill == RoomCombat.DOMAIN:
+		var badge := _room_people.get(id) as Label3D
+		if own or is_instance_valid(badge):
+			RoomHeroFx.play(ROOM_FX_SHIELD, player.global_position if own else badge.global_position - Vector3.UP * 2.0, Vector3.UP,
+					1.0 if skill == RoomCombat.DOMAIN else 0.0, col)
+		return
+	if not own:
+		return
+	var at: Variant = _room_sword_aim()
+	var k := float(clampi(RoomProfile.lv(), 1, 90) - 1) / 89.0
+	match skill:
+		RoomCombat.QI, RoomCombat.QI_AWAKE:
+			if _room_qi_left <= 0.0:
+				_room_qi_left = lerpf(ROOM_QI_TIME[0], ROOM_QI_TIME[1], k) + (1.0 if skill == RoomCombat.QI_AWAKE else 0.0)
+				_room_qi_n = 0
+			_room_qi_wave()
+		RoomCombat.DROP, RoomCombat.RIFT:
+			var pos: Vector3 = at if at is Vector3 else player.center() + _room_sword_dir(null) * 12.0
+			var ground := RoomHeroFx.floor_y(player, pos)
+			RoomHeroFx.play(ROOM_FX_DROP, Vector3(pos.x, ground if pos.y - ground < 9.0 else pos.y - 1.2, pos.z), Vector3.UP,
+					1.0 if skill == RoomCombat.RIFT else 0.0, col)
+		RoomCombat.GATE:
+			# 劈到身前十米那块地面，离地十四米以上算在空中劈。
+			var fwd := _room_sword_dir(at)
+			fwd = Vector3(fwd.x, 0.0, fwd.z).normalized()
+			var c := player.center()
+			var y := RoomHeroFx.floor_y(player, c + fwd * 10.0)
+			RoomHeroFx.play(ROOM_FX_GATE, c, fwd, c.y - y if c.y - y < 14.0 else 6.0, col)
+		RoomCombat.SEA:
+			var far := 16.0 if not at is Vector3 else maxf(4.0, player.center().distance_to(at))
+			var count := roundf(lerpf(40.0, 240.0, k) * (0.6 if Vfx.lite else 1.0))
+			RoomHeroFx.play(ROOM_FX_SEA, player.global_position, _room_sword_dir(at), count + 1000.0 * floorf(far), col)
+
+
+# 剑气状态和按住无关：松手以后状态照走，到点自己收势。本人陨落、离场或断线就不再画。
+func _room_qi_step(dt: float) -> void:
+	if _room_qi_wait > 0.0:
+		_room_qi_wait -= dt
+		if _room_combat.phase == RoomCombat.Phase.IDLE and _room_combat_allowed():
+			_room_qi_press()
+	if _room_qi_left <= 0.0:
+		return
+	if not _room_combat.known(_room_self) or RoomProfile.weapon() != "sword":
+		_room_qi_left = 0.0
+		return
+	_room_qi_left -= dt
+	if _room_qi_left <= 0.0:
+		# 剑气从状态收掉那一刻起转冷却，平时和觉醒两版一起转。
+		_room_cooldown(RoomCombat.QI)
+		_room_cooldown(RoomCombat.QI_AWAKE)
+		var d := _room_sword_dir(_room_sword_aim())
+		RoomHeroFx.play(ROOM_FX_QI_END, player.center() + d * 1.6, d, 1.0 if _room_awake else 0.0, Realm.line_color(player.realm))
+		return
+	if _room_hold > 0 and _room_hold_skill == RoomCombat.QI:
+		_room_qi_auto -= dt
+		if _room_qi_auto <= 0.0:
+			_room_qi_wave()
+
+
+# ---------- 普攻与觉醒 ----------
+
+# 普攻和觉醒键：发送位空着就发，占着就留一小会儿。段位、命中和觉醒能不能成都等房间。
+func _room_tap(key: int) -> void:
+	_room_tap_key = key
+	_room_tap_stick = str(player.air.call("_stick_dir")) if key == KEY_J and player.st == Player.St.AIR else ""
+	# 与 _next_id 同帧取左右，回执到达时玩家可能已松开摇杆。
+	if _room_tap_stick == "side":
+		_room_tap_stick = "right" if Input.get_axis("move_left", "move_right") >= 0.0 else "left"
+	# 切态时额外等一次真实位置处理回执，正常空战仍使用原按键窗口。
+	_room_tap_t = ROOM_TAP_WAIT * (2.0 if key == KEY_J and _room_motion.entering_air else 1.0)
+	if key == KEY_V and _room_hold > 0:
+		# 觉醒会断掉手上的光。先把松手送出去，不然迟到的朝向会被当成觉醒后的新按键。
+		_room_tap_t = ROOM_TAP_WAIT * 2.0
+		_room_hold_end()
+	_room_tap_send()
+
+
+func _room_tap_send() -> void:
+	# 输入取上一份战斗快照。发出移动不等于房间已记下转空姿态，等处理号跨过这一笔再交普攻。
+	if _room_tap_key == KEY_J:
+		if player.st != Player.St.AIR:
+			_room_tap_key = KEY_NONE
+			return
+		if _room_motion.entering_air:
+			return
+	var dir := -cam.look_basis().z
+	var sent := false
+	if _room_tap_key == KEY_V:
+		sent = _room_combat.cast(_room_transport, RoomCombat.AWAKEN, dir)
+	else:
+		var skill := RoomCombat.ATTACK_SWORD if RoomProfile.weapon() == "sword" else RoomCombat.ATTACK_FIST
+		# 旧服、替换攻键、对拼与吐息接拳仍走各自旧入口。新按住持有一个与物理键配对的发送槽。
+		if _room_j_device != 0 and _room_hold == 0 and RoomProfile.lv() >= 14 and _room_combat.has_melee_hold \
+				and _room_combat.active_inherit == "" and _room_combat.ride == "":
+			var sample := _room_combat.melee_press(_room_transport, skill, dir, _room_tap_stick)
+			if sample > 0:
+				_room_hold = sample
+				_room_hold_skill = RoomCombat.M1_HOLD
+				_room_hold_key = KEY_J
+				_room_hold_mouse = _room_j_device == 2
+				_room_hold_touch = _room_j_device == 3
+				sent = true
+		else:
+			sent = _room_combat.attack(_room_transport, skill, dir, _room_tap_stick)
+	if sent:
+		_room_tap_key = KEY_NONE
+
+
+func _room_tap_step(dt: float) -> void:
+	if _room_pose_t > 0.0:
+		_room_pose_t -= dt
+		if _room_pose_t <= 0.0:
+			player.air.rig.play("f_idle")
+	_room_weapon_step(dt)
+	_room_lift_step(dt)
+	_room_tail_step(dt)
+	if _room_tap_key == KEY_NONE:
+		return
+	_room_tap_t -= dt
+	if _room_tap_t <= 0.0 or not _room_combat_allowed():
+		_room_tap_key = KEY_NONE
+	else:
+		_room_tap_send()
+
+
+# 摆一招的架势。招式状态机留在房间，这里只播姿势，不进 air_melee 的出招流程，免得在本地判伤害和拆楼。
+func _room_pose(move: String) -> Dictionary:
+	# 终结只从本武器重击表读取姿势，不能再走单机重击、结算或派生。
+	var row: Dictionary = player.air.SMASH[move.trim_prefix("fin_")] if move.begins_with("fin_") else player.air.call("_mv", move)
+	if row.is_empty() or player.st != Player.St.AIR:
+		return row
+	player.air.set("_engage", 2.0)
+	player.air.rig.play(str(row.get("seq", "f_idle")))
+	_room_pose_t = float(row.get("end", 0.5))
+	return row
+
+
+# 一段普攻真正打出来了。旁人没有朝向下行，先只画自己的。
+func _room_attack_cast(skill: int) -> void:
+	var n := skill - RoomCombat.ATTACK_FIST
+	var sword := n >= 8
+	var aw := (n & 4) != 0
+	var stage := (n & 3) + 1
+	_room_pose(("ca" if aw else "cg") + str(stage) if sword else ("za" if aw else "zy") + str(stage))
+	if _room_hold > 0 and _room_hold_skill != RoomCombat.M1_HOLD:
+		_room_hold_end()      # 吐息接刺拳：房间已经把吐息收了
+	var at: Variant = _room_sword_aim()
+	_room_attack_fx(skill, player.center(), _room_sword_dir(at), clampf(player.center().distance_to(at), 0.0, 60.0) if at is Vector3 else 0.0)
+
+
+# 联机的对冲只跟服务端交点走。直接使用单机 cg_clash 会再次调用破坏、暂停和相机接管。
+func _room_wave_clash(event: Variant, tick: int) -> void:
+	if not event is Dictionary or not event.get("awake") is bool or not is_instance_valid(player):
+		return
+	for v: Variant in [event.get("start"), event.get("size")]:
+		if typeof(v) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(v)):
+			return
+	var start := int(event.start)
+	var size := float(event.size)
+	if event.start != start or start < 0 or start < _room_clash_start or start > tick or tick - start >= 30 or size < 2.8 or size > 7.5:
+		return
+	var beat := mini(5, floori(float(tick - start) * 0.05 / 0.26))
+	if start == _room_clash_start and beat <= _room_clash_beat:
+		return
+	for row: Variant in [event.get("at"), event.get("axis")]:
+		if not row is Dictionary:
+			return
+		for key: String in ["x", "y", "z"]:
+			if typeof(row.get(key)) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(row[key])):
+				return
+	var origin := Vector3(event.at.x, event.at.y, event.at.z)
+	var axis := Vector3(event.axis.x, event.axis.y, event.axis.z)
+	if not origin.is_finite() or origin.length_squared() > 1.0e10 or not axis.is_normalized():
+		return
+	var at := RoomMotion.nearest(origin, player.global_position, _room_motion.wrap_period)
+	if at.distance_squared_to(player.global_position) > 180.0 * 180.0:
+		return
+	_room_clash_start = start
+	_room_clash_beat = beat
+	var col := Realm.line_color(player.realm).lerp(Color.WHITE, 0.45)
+	Vfx.space_ring(at, size * (1.0 + 0.2 * beat), col, 0.28, 0.05)
+	Vfx.glint(at, Color.WHITE, 1.2)
+	if beat == 5:
+		Vfx.space_crack(at, col, size * 1.6, 5, 0.45, 0.5)
+		Vfx.shockwave(at, axis, col, 2.0)
+		Sfx.play("shatter", -4.0, 0.7)
+	else:
+		Sfx.play("clash", -8.0, 0.9)
+
+
+# 一段普攻的声音和刀光、激波。自己和旁人共用。far 是离对手多远，不知道写零。
+func _room_light_wave(move: String, c: Vector3, d: Vector3, awake: bool, power: float) -> void:
+	# 只调用苍鸿原有远端画面，不能把本地目标、命中、开洞或剑痕回调交给刀光。
+	var roll := roundf(clampf(power, 0.0, 1.0) * 99.0) + (100.0 if move == "cg_cs_u" else 200.0 if move == "cg_cs_d" else 0.0)
+	RoomHeroFx.play(50, c + d * 1.6, d, roll + (1000.0 if awake else 0.0), Realm.line_color(player.realm))
+
+
+func _room_attack_fx(skill: int, c: Vector3, d: Vector3, far: float) -> void:
+	var n := skill - RoomCombat.ATTACK_FIST
+	var sword := n >= 8
+	var aw := (n & 4) != 0
+	var stage := (n & 3) + 1
+	var col := Realm.line_color(player.realm)
+	if sword:
+		# 滚转里依次是段数、觉醒、贴不贴地、离对手几分米，编法见 cg_m1.gd 的 FX_M1。
+		if far <= 0.0:
+			far = 9.0 if stage == 3 else 2.2
+		var tip := c + d * far
+		var low := tip.y - 1.0 - RoomHeroFx.floor_y(player, tip) < 3.6
+		RoomHeroFx.play(ROOM_FX_M1, c, d, float(stage + (10 if aw else 0) + (100 if low else 0) + 1000 * int(far * 10.0)), col)
+		return
+	Sfx.play("whoosh_fist", -6.0 if stage == 4 else -9.0, (0.85 if stage == 4 else 1.1) + 0.05 * float(stage - 1))
+	if aw or stage == 4:
+		# 锥形激波的大小取自 kit_zhenyue.on_move_fx。
+		RoomRiyao.remote_fx(RoomRiyao.FX_PUNCH, c + d * 1.5, d, (170.0 if stage == 4 else 85.0) if aw else 100.0, RoomRiyao.GOLD)
+
+
+# 拳的觉醒三招和拍掌，画面号和编法见 kit_zhenyue.remote_fx。按住的光和寒气由 _room_hold_fx 画。
+func _room_fist_cast(event: Dictionary) -> void:
+	var skill := int(event.get("skill", -1))
+	if int(event.id) != _room_self or not player.is_inside_tree():
+		return
+	if _room_tail != 0 and int(event.get("castSeq", -1)) == _room_tail_seq:
+		# 点按常在回执前就松手，被拒就收光，觉醒换了招就换成那一招。
+		if event.get("ok") != true or not ROOM_BEAM.has(skill):
+			_room_tail_stop()
+		else:
+			_room_tail = skill
+	if event.get("ok") != true:
+		return
+	# 出招的架势。超速连打一拳一拳摆，剑气一道一道摆，都不在这里。
+	if skill >= RoomCombat.HEAT and skill <= RoomCombat.GATE and skill not in [RoomCombat.BLITZ, RoomCombat.QI, RoomCombat.QI_AWAKE] and ROOM_MOVES[skill - 1] != "":
+		_room_pose(ROOM_MOVES[skill - 1])
+		if ROOM_BEAM.has(skill) and _room_hold <= 0 and _room_tail == 0:
+			_room_beam_rest()
+	var at: Variant = _room_sword_aim()
+	var d := _room_sword_dir(at)
+	var c := player.center()
+	match skill:
+		RoomCombat.CLAP:
+			get_tree().create_timer(float(player.air.call("_mv", "zy_clap").get("hit", 0.3)), false).timeout.connect(_room_clap_fx)
+		RoomCombat.FLURRY:
+			RoomRiyao.remote_fx(RoomRiyao.FX_FLURRY, c, d, 0.0, RoomRiyao.GOLD)
+		RoomCombat.BOOM:
+			var far: float = clampf(c.distance_to(at), 4.0, RoomRiyao.BOOM_R + 4.0) if at is Vector3 and c.distance_to(at) <= RoomRiyao.BOOM_R + 1.5 else 16.0
+			RoomRiyao.remote_fx(RoomRiyao.FX_BOOM, c, d, far, RoomRiyao.GOLD)
+		RoomCombat.SUN:
+			var aim: Vector3 = at if at is Vector3 else c + Vector3(d.x, 0.0, d.z).normalized() * 14.0
+			var g := RoomHeroFx.floor_y(player, aim)
+			RoomRiyao.remote_fx(RoomRiyao.FX_SUN, c, Vector3(aim.x, g if aim.y - g < 12.0 else aim.y - 1.0, aim.z) - c, 24.0, RoomRiyao.GOLD)
+
+
+# 双掌合上那一下，和单机同样的高低两种。
+func _room_clap_fx() -> void:
+	if not player.is_inside_tree() or player.st != Player.St.AIR or player.room_forced or not _room_combat.known(_room_self):
+		return
+	var d := _room_sword_dir(_room_sword_aim())
+	var flat := Vector3(d.x, 0.0, d.z).normalized()
+	var c := player.center()
+	RoomRiyao.remote_fx(RoomRiyao.FX_CLAP, c + flat * 0.75 + Vector3.UP * 0.25, flat, player.global_position.y - RoomHeroFx.floor_y(player, c), RoomRiyao.GOLD)
+	player.cam.slam(1.0)
+
+
+func _room_blitz_fx(d: Vector3) -> void:
+	RoomRiyao.remote_fx(RoomRiyao.FX_STRIKE, player.center() + d * 1.3, d, 0.0, RoomRiyao.GOLD)
+	Sfx.play("whoosh_fist", -3.0, randf_range(1.05, 1.3))
+
+
+# 旁人出招：房间只报方位，画面用自己那一套，人按标签位置算。编法见服务端 shared/combat_event.ts 的 packSight。
+const ROOM_FAR := [RoomCombat.BOOM, RoomCombat.SUN, RoomCombat.DROP, RoomCombat.SEA, RoomCombat.RIFT]
+const RoomHeroes := preload("res://scripts/hero_defs.gd")
+const RoomUnlocks := preload("res://scripts/unlocks.gd")
+# 各招摆哪个架势，前八个是拳，后八个是剑。空着的不摆。
+const ROOM_MOVES := ["zy_heat", "zy_blz", "zy_brth", "zy_clap", "zy_ray", "zy_flr", "zy_zhuang", "zy_sun",
+		"cg_q1", "", "cg_lk", "cg_sea", "cg_q1", "", "cg_tl", "cg_tm"]
+var _room_peer_beam := {}             # 正放着光的旁人：实体号 → [从哪一毫秒起, 上次收到是哪一毫秒]
+
+
+# 只有同代次的旁观空事件能带光长。收招仍发零申报，必须交给特效及时停光。
+func _room_beam_valid(skill: int, beam: int, over: bool) -> bool:
+	if over:
+		return beam == 0
+	if beam < 0x80000000 or beam > 0xffffffff:
+		return false
+	var ms := (beam >> 16) & 32767
+	var cm := beam & 65535
+	var ray := skill == RoomCombat.RAY
+	return ms <= (4500 if ray else 3000) and cm <= mini(12000 if ray else 6000, 800 + 26 * ms)
+
+
+func _room_peer_sight(event: Dictionary) -> void:
+	var id := int(event.id)
+	var badge := _room_people.get(id) as Label3D
+	if not is_instance_valid(badge) or not badge.is_visible_in_tree() or not player.is_inside_tree():
+		return
+	var skill := int(event.get("skill", -1))
+	var bits := int(event.get("hitIndex", 0))
+	var over := (bits & 1) != 0
+	var beam := int(event.get("claimSeq", 0))
+	if skill == RoomCombat.HEAT or skill == RoomCombat.RAY:
+		if int(event.get("incarnation", 0)) != int(event.get("sourceIncarnation", -1)) or not _room_beam_valid(skill, beam, over):
+			return
+	var second := (bits >> 1) & 127
+	var yaw := float(bits >> 8) / 256.0 * TAU
+	var flat := Basis(Vector3.UP, yaw) * Vector3.FORWARD
+	var far := float(second) * 0.5 if skill in ROOM_FAR else 0.0
+	var pitch := 0.0 if skill in ROOM_FAR else float(second) / 127.0 * PI - PI * 0.5
+	var d := flat * cos(pitch) + Vector3.UP * sin(pitch)
+	var feet := badge.global_position - Vector3.UP * 2.0
+	var c := feet + Vector3.UP * 0.95
+	var col := Realm.line_color(player.realm)
+	var attack := skill >= RoomCombat.ATTACK_FIST and skill < RoomCombat.AWAKEN
+	var move := ""
+	var branch := RoomCombat.melee_branch(event) if attack else ""
+	# 旁观只播起跃，后续落点由位置同步给出。不能把保留号还原成普通拳或剑。
+	if branch == "stomp":
+		if is_instance_valid(_room_actors):
+			_room_actors.face(id, yaw, "f_rush")
+		return
+	if attack:
+		var n := skill - RoomCombat.ATTACK_FIST
+		move = (["zy", "za", "cg", "ca"][n >> 2] as String) + str((n & 3) + 1)
+		if branch != "":
+			move = RoomMotion.Drive.branch_move(n >= 8, branch)
+	elif skill >= RoomCombat.HEAT and skill <= RoomCombat.GATE:
+		move = ROOM_MOVES[skill - 1]
+	# 被打断的光没有收尾那一条，隔了半秒多再来的就是新的一次。
+	var now := Time.get_ticks_msec()
+	if _room_peer_beam.has(id) and now - int(_room_peer_beam[id][1]) > 600:
+		_room_peer_beam.erase(id)
+	# 普攻派生复用低位，不能按光束的收尾位吞掉旁人姿势。
+	if (not over or branch != "") and is_instance_valid(_room_actors):
+		# 追身仍借原普攻号，旁观者取出招方的拳剑表，不能按自己的装备读姿势。
+		var sword := skill >= RoomCombat.ATTACK_SWORD if attack else move.begins_with("c")
+		var moves: Dictionary = RoomHeroes.HEROES["canghong" if sword else "yujian"]["moves"]
+		if move.begins_with("fin_"):
+			moves = RoomHeroes.HEROES["canghong"]["smash"] if sword else RoomMotion.Drive.Moves.SMASH
+			move = move.trim_prefix("fin_")
+		# 光每五分之一秒报一次，架势只摆头一回。
+		var fresh: bool = not _room_peer_beam.has(id)
+		_room_actors.face(id, yaw, str((moves.get(move, {}) as Dictionary).get("seq", "")) if fresh else "")
+	if attack:
+		if move.begins_with("cg_cs_"):
+			_room_light_wave(move, c, d, ((skill - RoomCombat.ATTACK_SWORD) & 4) != 0, 0.5)
+		elif branch == "":
+			_room_attack_fx(skill, c, d, 0.0)
+		return
+	var ground := RoomHeroFx.floor_y(player, c + flat * far)
+	match skill:
+		RoomCombat.HEAT, RoomCombat.RAY, RoomCombat.BREATH:
+			var since: int = _room_peer_beam[id][0] if _room_peer_beam.has(id) else now
+			if over:
+				_room_peer_beam.erase(id)
+			else:
+				_room_peer_beam[id] = [since, now]
+			var eye := c + Vector3.UP * 0.74
+			if skill == RoomCombat.BREATH:
+				RoomRiyao.remote_fx(RoomRiyao.FX_BREATH, eye, d * RoomRiyao.BR_R, -1000.0 if over else 0.0, RoomRiyao.GOLD)
+			else:
+				# 仅旁观用的同源空命中事件，房间在空闲的申报号里带实际光长（厘米）和起光后毫秒。
+				# 旧事件没有长度时不猜施法者的等级，更不能拿本人的等级替代。
+				var length := float(beam & 65535) * 0.01
+				var held := float((beam >> 16) & 32767) * 0.001
+				var power := 10.0 + clampf(held / RoomRiyao.RAY_RAMP, 0.0, 1.0) if skill == RoomCombat.RAY else 0.0
+				RoomRiyao.remote_fx(RoomRiyao.FX_HEAT, eye + d * 0.2, d * length, power + (100.0 if over else 0.0), RoomRiyao.GOLD)
+		RoomCombat.BLITZ:
+			RoomRiyao.remote_fx(RoomRiyao.FX_STRIKE, c + d * 1.3, d, 0.0, RoomRiyao.GOLD)
+		RoomCombat.CLAP:
+			RoomRiyao.remote_fx(RoomRiyao.FX_CLAP, c + flat * 0.75 + Vector3.UP * 0.25, flat, feet.y - ground, RoomRiyao.GOLD)
+		RoomCombat.FLURRY:
+			RoomRiyao.remote_fx(RoomRiyao.FX_FLURRY, c, flat, 0.0, RoomRiyao.GOLD)
+		RoomCombat.BOOM:
+			RoomRiyao.remote_fx(RoomRiyao.FX_BOOM, c, flat, clampf(far, 4.0, RoomRiyao.BOOM_R + 4.0), RoomRiyao.GOLD)
+		RoomCombat.SUN:
+			var at := c + flat * far
+			RoomRiyao.remote_fx(RoomRiyao.FX_SUN, c, Vector3(at.x, ground if at.y - ground < 12.0 else at.y - 1.0, at.z) - c, 24.0, RoomRiyao.GOLD)
+		RoomCombat.QI, RoomCombat.QI_AWAKE:
+			_room_peer_qi += 1
+			var turn: float = [0.3, 2.75, -0.55, 3.6, 1.2, 2.1, -0.2, 3.3][_room_peer_qi % 8]
+			RoomHeroFx.play(ROOM_FX_QI, c + d * 1.6, d, roundf(turn * 100.0) + 1000.0 + (10000.0 if skill == RoomCombat.QI_AWAKE else 0.0)
+					+ (100000.0 if _room_peer_qi % 4 == 0 else 0.0), col)
+		RoomCombat.DROP, RoomCombat.RIFT:
+			var p := c + flat * far
+			RoomHeroFx.play(ROOM_FX_DROP, Vector3(p.x, ground if p.y - ground < 9.0 else p.y - 1.2, p.z), Vector3.UP, 1.0 if skill == RoomCombat.RIFT else 0.0, col)
+		RoomCombat.SEA:
+			RoomHeroFx.play(ROOM_FX_SEA, feet, flat, 72.0 + 1000.0 * floorf(maxf(far, 4.0)), col)
+		RoomCombat.GATE:
+			var y := RoomHeroFx.floor_y(player, c + flat * 10.0)
+			RoomHeroFx.play(ROOM_FX_GATE, c, flat, c.y - y if c.y - y < 14.0 else 6.0, col)
+
+
+# 觉醒被房间受理：开演出、点亮描边。倒计时先按整段走，之后跟着下发的剩余时间对。
+func _room_awaken_begin() -> void:
+	var air := player.air
+	_room_awake = true
+	_room_drive.still(0.75)
+	if is_instance_valid(player.kit) and player.kit.get("cds_aw") is Array:
+		(player.kit.get("cds_aw") as Array).fill(0.0)
+	air.awaken = 0.0
+	air.awake_t = float(player.hero_def.get("awake_dur", 16.0)) + RoomAwakenCine.TOTAL
+	air.call("_awake_fx_start")
+	var row := _room_pose(str(player.hero_def.get("awake_move", "")))
+	var col := Realm.line_color(player.realm)
+	if RoomProfile.weapon() == "fist":
+		RoomRiyao.remote_fx(RoomRiyao.FX_AWK, player.center(), _room_sword_dir(null), 0.0, RoomRiyao.GOLD)
+	Sfx.play("awaken", -2.0, 1.0)
+	if not RoomAwakenCine.enabled or DisplayServer.get_name() == "headless":
+		_room_awaken_burst()
+		return
+	var cine: Node = RoomAwakenCine.new()
+	cine.set("player", player)
+	cine.set("air", air)
+	cine.set("title", str(row.get("name", "觉醒")))
+	cine.set("col", col)
+	cine.set("_pt", ROOM_CINE_LEAD)
+	cine.set("on_burst", _room_awaken_burst)
+	player.add_child(cine)
+
+
+# 放开那一拍的气浪，只有画面。震开谁、打多少由房间算。
+func _room_awaken_burst() -> void:
+	if not player.is_inside_tree():
+		return
+	RoomQiFx.burst(player.center(), Realm.line_color(player.realm), 1.0)
+	Sfx.play("slam", -4.0, 1.5)
+	cam.fov_punch(10.0)
+	cam.add_trauma(0.5)
+
+
+# 只播本人确认的姿势，不进入单机聚气或护体状态，否则会在本机额外回蓝和触发觉醒。
+func _room_focus_state() -> void:
+	var action := _room_combat.focus if not player.room_forced and player.st == Player.St.AIR else ""
+	if action == "idle":
+		action = "charge" if _room_combat.charging > 0 else ""
+	if player.room_focus == action:
+		return
+	player.room_focus = action
+	if action != "":
+		_room_pose_t = 0.0
+		_room_drive.stop()
+		player.air.rig.play("f_guard" if action == "guard" else "f_chg" if action == "charge" else "f_gather")
+	elif not player.room_forced and player.st == Player.St.AIR and _room_pose_t <= 0.0:
+		player.air.rig.play("f_idle")
+
+
+# 本人的槽和剩余时间，每 0.2 秒一次。没带字段就是空槽、没在觉醒。
+func _room_awaken_state(header: Dictionary) -> void:
+	if _room_round <= 0 or int(header.get("recoveryId", 0)) != _room_round:
+		return
+	var air := player.air
+	# 掉血了就是挨了一下，没有霸体的招已经断了，人别再往前冲。
+	var hp := float(header.get("hp", 0.0))
+	if hp < _room_hp - 0.01 and _room_drive.kind == RoomMotion.Drive.Kind.NONE and _room_hold <= 0:
+		_room_drive.hurt()      # 手上没招的也定一下，这期间连点不抢先贴过去
+	if hp < _room_hp - 0.01 and _room_drive.kind in [RoomMotion.Drive.Kind.RUSH, RoomMotion.Drive.Kind.COMBO, RoomMotion.Drive.Kind.BLITZ]:
+		_room_drive.hurt()
+	_room_hp = hp
+	var left := float(header.get("awake", 0.0))
+	air.awaken = clampf(float(header.get("awaken", 0.0)), 0.0, 100.0)
+	if left > 0.0:
+		if not _room_awake:
+			# 觉醒中重连或换图回来，不重演开场，直接接着亮。
+			_room_awake = true
+			air.awake_t = left
+			air.call("_awake_fx_start")
+		elif absf(air.awake_t - left) > 0.3:
+			air.awake_t = left
+	elif _room_awake:
+		_room_awake = false
+		air.call("end_awaken")
+
+
+func _room_peer_awaken(header: Dictionary) -> void:
+	_room_peer_awake = {}
+	for row: Dictionary in header.rows:
+		if row.get("kind") == "player" and row.get("awake") == true:
+			_room_peer_awake[int(row.id)] = int(row.incarnation)
+
+
+# 旁人的描边挂在木偶上。木偶分帧建、会重建，所以每帧对一次，没人觉醒时直接跳过。
+func _room_peer_step() -> void:
+	if _room_peer_awake.is_empty() and _room_peer_lit.is_empty() or not is_instance_valid(_room_actors):
+		return
+	for id: int in _room_peer_lit.keys():
+		var old: Variant = _room_peer_lit[id]
+		if _room_peer_awake.has(id) and is_instance_valid(old) and _room_actors._nodes.get(id) == old:
+			continue
+		if is_instance_valid(old):
+			old.call("awaken_stop")
+		_room_peer_lit.erase(id)
+	for id: int in _room_peer_awake:
+		var puppet: Variant = _room_actors._nodes.get(id)
+		if _room_peer_lit.has(id) or not is_instance_valid(puppet) or not _room_combat.matches_birth(id, _room_peer_awake[id]) \
+				or not puppet.has_method("awaken_fx") or puppet.get("hero") == null:
+			continue
+		# 不知道他还剩多久，按整段点亮，房间说收了再收。
+		puppet.call("awaken_fx", 16.0 + RoomAwakenCine.TOTAL)
+		_room_peer_lit[id] = puppet
+
+
+# 准星指着哪，从眼睛朝那儿放。只算朝向：选中标签不代表命中，隔墙和距离由房间复核。
+func _room_aim(reach: float) -> Vector3:
+	var d := -cam.look_basis().z
+	var ray: Array = cam.unyaw_ray(cam.cam.global_position, d)
+	var o: Vector3 = ray[0]
+	d = ray[1]
+	var eye := _room_eye()
+	var near := maxf((player.center() - o).dot(d), 0.0) + 0.6
+	var at := o + d * (near + reach)
+	var best := 1.0
+	for id: int in _room_people:
+		var badge := _room_people[id] as Label3D
+		if not _room_combat.monster(id) or not is_instance_valid(badge) or not badge.is_visible_in_tree():
+			continue
+		# 标签挂在脚底上方两米，瞄胸口。
+		var p := badge.global_position - Vector3.UP
+		var s := (p - o).dot(d)
+		if s < near or p.distance_to(eye) > reach + 1.5:
+			continue
+		var miss := p - o - d * s
+		miss.y *= 0.55
+		var off := miss.length() / (0.3 + s * (0.05 if _touch else 0.022))
+		if off < best:
+			best = off
+			at = p
+	var aim := at - eye
+	return aim.normalized() if aim.length_squared() > 0.01 else d
+
+
+func _room_melee_dir() -> void:
+	# 松手读摇杆，侧向只用于普通绕身，蓄重时空格优先挑飞。
+	var order := "up" if Input.is_action_pressed("jump") else str(player.air.call("_stick_dir"))
+	_room_combat.melee_direction(_room_hold, order)
+
+
+func _room_hold_end() -> bool:
+	if _room_hold > 0 and _room_hold_skill == RoomCombat.M1_HOLD:
+		_room_melee_dir()
+		_room_drive.wait_melee = false
+		_room_j_device = 0
+	var sample := _room_hold
+	_room_hold = 0
+	if sample == RoomCombat.FOCUS_PENDING:
+		_room_hold_mouse = false
+		_room_hold_touch = false
+		return _room_combat.release_hold(_room_round, sample)
+	if sample <= 0:
+		return false
+	if _room_hold_skill > RoomCombat.GATE:
+		# 聚气、护体和传承没有本机光束、英雄技能冷却或追击滑行，抬键只归还同一份取样。
+		_room_hold_mouse = false
+		_room_hold_touch = false
+		return _room_combat.release_hold(_room_round, sample)
+	# 抬键不立刻解除空战限速，最低施放和收招仍由该招接管移动。
+	if _room_drive.kind == RoomMotion.Drive.Kind.GLIDE:
+		_room_drive.release_glide()
+	var slot := _room_skill_slot(_room_hold_skill)
+	if slot >= 0 and _room_hold_skill != RoomCombat.QI and is_instance_valid(player.kit) and player.kit.has_method("hold_max"):
+		# 放了几成转几成，最少一半。
+		var row: Array = {RoomCombat.HEAT: ["zy_heat", RoomRiyao.HEAT_AT], RoomCombat.BREATH: ["zy_brth", RoomRiyao.BR_AT],
+				RoomCombat.RAY: ["zy_ray", RoomRiyao.RAY_AT]}.get(_room_hold_skill, [])
+		if not row.is_empty() and _room_hold_t > float(row[1]):
+			_room_cooldown(_room_hold_skill, lerpf(0.5, 1.0, clampf((_room_hold_t - float(row[1])) / maxf(float(player.kit.call("hold_max", row[0])), 0.01), 0.0, 1.0)))
+	var row: Array = ROOM_BEAM.get(_room_hold_skill, [])
+	if not row.is_empty() and _room_hold_t < float(row[1]) + float(row[2]):
+		# 点一下也至少放完最短那段，和房间的判定一样长。
+		_room_tail = _room_hold_skill
+		_room_tail_t = _room_hold_t
+		_room_tail_seq = _room_combat.cast_seq
+		_room_tail_net = 0.0
+	else:
+		_room_hold_fx(true)
+		_room_beam_rest()
+	return _room_combat.release_hold(_room_round, sample)
+
+
+# 按住的光：架势、起光时刻、最短放多久。
+const ROOM_BEAM := {RoomCombat.HEAT: ["zy_heat", RoomRiyao.HEAT_AT, RoomRiyao.HEAT_MIN],
+		RoomCombat.RAY: ["zy_ray", RoomRiyao.RAY_AT, RoomRiyao.RAY_MIN], RoomCombat.BREATH: ["zy_brth", RoomRiyao.BR_AT, RoomRiyao.BR_MIN]}
+var _room_tail := 0
+var _room_tail_t := 0.0
+var _room_tail_seq := 0
+var _room_tail_net := 0.0
+
+
+# 收光以后架势只留一小会儿，不然会按整招时长一直举着。
+func _room_beam_rest() -> void:
+	if _room_pose_t > 0.3:
+		_room_pose_t = 0.3
+
+
+func _room_tail_stop() -> void:
+	if _room_tail == 0:
+		return
+	_room_hold_fx(true, _room_tail, _room_tail_t)
+	_room_tail = 0
+	_room_beam_rest()
+
+
+func _room_tail_step(dt: float) -> void:
+	if _room_tail == 0:
+		return
+	var row: Array = ROOM_BEAM[_room_tail]
+	_room_tail_t += dt
+	if player.st != Player.St.AIR or player.room_forced or not _room_combat.known(_room_self) or _room_tail_t >= float(row[1]) + float(row[2]):
+		_room_tail_stop()
+		return
+	_room_tail_net -= dt
+	if _room_tail_t >= float(row[1]) and _room_tail_net <= 0.0:
+		_room_tail_net = RoomRiyao.NET_GAP
+		_room_hold_fx(false, _room_tail, _room_tail_t)
+
+
+# 本人的光从眼前出发。松手会先清空按键编号，收光仍须使用起手记下的等级。
+func _room_hold_fx(over: bool, skill := _room_hold_skill, at := _room_hold_t) -> void:
+	if skill == RoomCombat.QI:
+		return      # 剑气一道一道画，见 _room_qi_step
+	var eye := _room_eye()
+	var cap := _room_beam_cap(skill, _room_beam_level)
+	var dir := _room_aim(cap)
+	if skill == RoomCombat.BREATH:
+		RoomRiyao.remote_fx(RoomRiyao.FX_BREATH, eye, dir * RoomRiyao.BR_R, -1000.0 if over else 0.0, RoomRiyao.GOLD)
+	else:
+		var ray := skill == RoomCombat.RAY
+		var held := at - (RoomRiyao.RAY_AT if ray else RoomRiyao.HEAT_AT)
+		var power := 10.0 + clampf(held / RoomRiyao.RAY_RAMP, 0.0, 1.0) if ray else 0.0
+		RoomRiyao.remote_fx(RoomRiyao.FX_HEAT, eye + dir * 0.2, dir * _room_beam_length(cap, held), power + (100.0 if over else 0.0), RoomRiyao.GOLD)
+
+
+func _room_key_down() -> bool:
+	return _room_hold_touch or Input.is_physical_key_pressed(_room_hold_key)
+
+
+func _room_hold_step(dt: float) -> void:
+	if _room_hold <= 0:
+		return
+	if _room_hold_skill == RoomCombat.M1_HOLD:
+		_room_melee_dir()
+	if _room_hold_skill > RoomCombat.GATE:
+		# 失焦和取消也要清掉设备引用。最大持续时间由服务端原动作决定。
+		if _room_combat.phase == RoomCombat.Phase.IDLE:
+			_room_hold = 0
+			_room_hold_mouse = false
+			_room_hold_touch = false
+		elif not (Input.is_mouse_button_pressed(_room_mouse_button()) if _room_hold_mouse else _room_key_down()):
+			_room_hold_end()
+		return
+	if _room_combat.phase == RoomCombat.Phase.IDLE:
+		# 起手被拒、陨落或换图，本次按住已经作废。
+		_room_hold_fx(true)
+		_room_beam_rest()
+		_room_hold = 0
+		return
+	_room_hold_t += dt
+	if _room_hold_skill == RoomCombat.QI:
+		# 状态到点房间自己收，这里同时松手，不然下一次报朝向会被当成一次冷却中的新按键。
+		if not _room_key_down() or (_room_qi_left <= 0.0 and _room_hold_t > 1.0):
+			_room_hold_end()
+			return
+		_room_aim_t -= dt
+		if _room_aim_t <= 0.0:
+			_room_aim_t = ROOM_QI_AUTO
+			# 侧车慢一帧时只记最新方向，不能把旧朝向当作下次起手。
+			_room_combat.sample_aim(_room_transport, _room_hold, -cam.look_basis().z)
+		return
+	var breath := _room_hold_skill == RoomCombat.BREATH
+	var k := float(clampi(RoomProfile.lv(), 1, 90) - 1) / 89.0
+	var start := RoomRiyao.BR_AT if breath else RoomRiyao.HEAT_AT
+	# 房间到时长自己会收，这里同时停报瞄准，免得迟到的朝向被当成一次冷却中的新按键。
+	var limit := start + (lerpf(RoomRiyao.BR_T0, RoomRiyao.BR_T1, k) if breath else lerpf(RoomRiyao.HEAT_T0, RoomRiyao.HEAT_T1, k))
+	if _room_hold_skill == RoomCombat.RAY:
+		start = RoomRiyao.RAY_AT
+		limit = start + lerpf(RoomRiyao.RAY_T0, RoomRiyao.RAY_T1, k)
+	if _room_hold_t >= limit or not _room_key_down():
+		_room_hold_end()
+		return
+	_room_aim_t -= dt
+	if _room_aim_t > 0.0:
+		return
+	_room_aim_t = RoomRiyao.NET_GAP
+	# 吐息与热视线和剑气共用显示步取样，避免旧朝向超窗。
+	_room_combat.sample_aim(_room_transport, _room_hold, _room_aim(_room_hold_reach(_room_hold_skill)))
+	if _room_hold_t >= start:
+		_room_hold_fx(false)
+
+
+func _clear_room_fajue() -> void:
+	if is_instance_valid(_room_fajue):
+		_room_fajue.hide()
+		_room_fajue.set_process(false)
+		_room_fajue.queue_free()
+	_room_fajue = null
+
+
+func _room_combat_notice(event: Dictionary) -> void:
+	# 只在确认起手后摆架势，恢复中的在飞弹不重复播起手。
+	if RoomFajue.accepts(event) and is_instance_valid(player) and is_instance_valid(level):
+		if not is_instance_valid(_room_fajue):
+			_room_fajue = RoomFajue.new()
+			level.add_child(_room_fajue)
+		if _room_fajue.receive(event, player, _room_self, _room_actors, _room_combat, _room_motion.wrap_period):
+			# 沿用演武台的指诀与收势时间，避免未装苍鸿招式表时退回普攻。
+			player.air.set("_engage", 2.0)
+			player.air.rig.play("f_point")
+			_room_pose_t = 0.3
+	# 只在收到同代次的权威结果后改变标签，死亡与离开视野是两个独立事件。
+	var kind := int(event.kind)
+	if kind == RoomCombat.Event.CAST:
+		var skill := int(event.get("skill", -1))
+		# 只让已显示的同代坐骑响应真实回执，不能把人形龙息或上座请求画成骑乘招式。
+		if skill >= RoomCombat.DRAGON_E and skill < RoomCombat.DRAGON_E + 8:
+			_room_ride_view.cast(event, _room_combat)
+		if int(event.id) == _room_self and player.is_inside_tree() and skill >= RoomCombat.HEAT and skill <= RoomCombat.GATE:
+			_room_drive_cast(event)
+		if event.get("ok") == true and int(event.id) == _room_self and player.is_inside_tree():
+			# 用过就收掉对应的新手提示，和单机同一份记录。
+			if skill == RoomCombat.AWAKEN:
+				RoomUnlocks.mark_used("awaken")
+			elif skill >= RoomCombat.HEAT and skill <= RoomCombat.GATE:
+				RoomUnlocks.mark_used(RoomUnlocks.skill_id(_room_skill_slot(skill) % 4))
+			if skill == RoomCombat.AWAKEN:
+				_room_awaken_begin()
+			elif skill >= RoomCombat.ATTACK_FIST and skill < RoomCombat.AWAKEN:
+				# 换攻键的传承只使用原编号作为按下边沿，不能在本机补一段英雄追击。
+				if _room_combat.ride == "ready" or _room_combat.active_inherit in ["leishen_zeus", "lihuo_hulu", "liuli_huti", "zhenyue_shanyin", "zidian_shuangzhan", "tianyu_jianjue"]:
+					return
+				# 本机已经打出来的不再摆一遍。对不上的由它按房间的段位重新起，画面从 opened 那边出。
+				var n := skill - RoomCombat.ATTACK_FIST
+				var branch := _room_combat.confirmed_branch(event)
+				# 追踏全程由位置原件驱动，对拼也不预测普攻。
+				if branch == "stomp" or player.room_forced:
+					_room_drive.clear()
+					return
+				_room_drive.confirm((n & 3) + 1, n >= 8, (n & 4) != 0, branch)
+			elif _room_hold > 0 and int(event.get("castSeq", -1)) == _room_combat.cast_seq and skill != RoomCombat.QI_AWAKE:
+				# 同一颗键觉醒中放出来的可能不是按住的招。是按住的就换成那一招的时长和画面，不是就不再等松手。
+				if skill in RoomCombat.HOLDS:
+					_room_hold_skill = skill
+				else:
+					_room_hold = 0
+		_room_fist_cast(event)
+		_room_sword_cast(event)
+		return
+	if kind == RoomCombat.Event.HIT and event.get("ok") == false and int(event.id) == int(event.get("source", -1)) and int(event.id) != _room_self:
+		_room_peer_sight(event)
+		return
+	if kind != RoomCombat.Event.DAMAGE and kind != RoomCombat.Event.DEATH:
+		return
+	var id := int(event.id)
+	var badge := _room_people.get(id) as Label3D
+	if not is_instance_valid(badge):
+		return
+	if kind == RoomCombat.Event.DAMAGE and int(event.get("source", -1)) == _room_self:
+		var own := int(event.get("skill", -1))
+		var part := int(event.get("hitIndex", -1))
+		if own == RoomCombat.BLITZ:
+			_room_drive.landed = true
+		elif own in [RoomCombat.SHIELD, RoomCombat.DOMAIN] and part >= RoomCombat.HIT_FREEZE and part < RoomCombat.HIT_DETONATE:
+			# 剑盾接住并反斩了。单机是先闪后斩，这里回执到了才知道接住，所以后闪。
+			_room_motion.take_over()
+			_room_drive.behind(id)
+	if kind == RoomCombat.Event.DEATH:
+		badge.hide()
+		# 死亡后不再复用旧生命的血量后缀。
+		badge.remove_meta("room_hp")
+	else:
+		# 把回执血量单独保存，避免后续休战标记被整条旧文字挡住。
+		var hp_suffix := " · %.1f" % float(event.hpAfter)
+		badge.set_meta("room_hp", hp_suffix)
+		var title := "妖兽" if _room_combat.monster(id) else "道友"
+		badge.text = "%s %d%s" % [title, id, hp_suffix]
+		# 只播本人的权威出伤。直接使用既有飘字池，避免旧目标牌按距离反查并绑定本地怪物。
+		var amount := float(event.get("amount", 0.0))
+		if amount <= 0.0 or not is_finite(amount) or int(event.get("source", -1)) != _room_self \
+				or int(event.get("sourceIncarnation", -1)) != _room_combat.actor_reference(_room_self).get("incarnation", 0):
+			return
+		var frame := Engine.get_process_frames()
+		if frame != _room_pop_frame:
+			_room_pop_frame = frame
+			_room_pop_count = 0
+		if _room_pop_count >= 8:
+			return
+		_room_pop_count += 1
+		# 砸地有自己的编号，上面没给它登记震屏，走普通飘字。
+		var skill := int(event.get("skill", -1))
+		var index := int(event.get("hitIndex", -1))
+		var row: Array = ROOM_IMPACT.get(skill, [])
+		# 收尾、轰飞和整圈那一下按重击档，逐下、冻结、分身和余波按轻击档。
+		var heavy := not row.is_empty() and (index == int(row[2]) or (skill == RoomCombat.SUN and index == 0)) and skill != RoomCombat.BREATH
+		if skill >= RoomCombat.QI and skill <= RoomCombat.GATE and index >= RoomCombat.HIT_FINISH and index < RoomCombat.HIT_PHANTOM:
+			heavy = true      # 收势、迸剑、巨剑、反斩和归剑引爆
+		# 首次飘字可能创建字形和材质，等网络帧处理完再画，避免阻塞同帧后续回执。
+		_room_hit_text.call_deferred(_room_round, badge.global_position, amount, {"kill": float(event.hpAfter) == 0.0, "crit": bool(event.get("crit", false)),
+				"heavy": heavy})
+		var cast := int(event.get("castSeq", -1))
+		if row.is_empty() or not is_instance_valid(cam) or (_room_shake_round == _room_round \
+				and _room_shake_cast == cast and _room_shake_index == index):
+			return
+		# 只调原招式的镜头强度，不调用会暂停本地物理、回灵或推进连招的旧命中入口。
+		_room_shake_round = _room_round
+		_room_shake_cast = cast
+		_room_shake_index = index
+		var freeze := skill == RoomCombat.BREATH and index >= RoomCombat.HIT_FREEZE and index < RoomCombat.HIT_PHANTOM
+		cam.add_trauma(float(row[1] if heavy or freeze else row[0]))
+
+
+func _room_hit_text(rid: int, pos: Vector3, amount: float, style: Dictionary) -> void:
+	# 同帧退出或切场后不把旧场景的伤害带进新一轮。
+	if rid == _room_round and _room_combat.round_id == rid and is_inside_tree():
+		Vfx.DMG_POP.spawn(pos, amount, style)
+
+
+func _room_player_position(positions: PackedFloat32Array) -> Variant:
+	for i in range(0, positions.size(), 4):
+		if int(positions[i]) == _room_self:
+			var pos := Vector3(positions[i + 1], positions[i + 2], positions[i + 3])
+			return pos if pos.is_finite() else null
+	return null
+
+
+func _step_room_motion(dt: float) -> void:
+	if touch != null and _room_combat.round_id <= 0:
+		touch.room_combat = false
+	if _room_combat.round_id > 0:
+		if not _room_navigation or _switching or not _room_gate.can_input():
+			# 切场失败也不能在原轮补交关闭输入前的首次攻击。
+			_room_tap_key = KEY_NONE
+			if _room_hold == RoomCombat.FOCUS_PENDING:
+				_room_hold_end()
+			_room_combat.cancel()
+			_room_drive.clear()
+			return
+		if _room_motion.round_id > 0:
+			_room_motion.step(dt, _room_transport, player)
+		# 指数追赶没有唯一的历史步。战斗席先摆到已收到的真实位置，再标记本次显示步供输入使用。
+		var wrap := RoomMotion.CITY_WRAP if _level_id == "city" else 0.0
+		if is_instance_valid(level) and level.has_method("room_step"):
+			level.call("room_step", dt)
+		# 标签和木偶在同一轮遍历处理，避免为每个角色重复计算跨缝近像。
+		if is_instance_valid(_room_actors):
+			_room_actors.advance(dt, _room_people, _room_targets, _room_combat, player.global_position, wrap)
+		_room_qi_step(dt)
+		_room_peer_step()
+		player.room_pace = _room_combat.pace
+		_room_motion.glide_step(dt, player)
+		_room_ride_view.advance(_room_badges, _room_combat, player, cam, _room_actors._nodes if is_instance_valid(_room_actors) else {}, dt)
+		_room_tap_step(dt)
+		player.room_wind = Vector3.INF
+		# 迟到的旧起手不能在受击期间恢复冲刺，仍照常显示场上其他玩家和战斗事件。
+		if player.room_forced or not _room_combat.known(_room_self):
+			_room_drive.clear()
+		# 采样已经在上面取过，这里写的速度由角色自己这一帧的更新用掉，下一帧再报。
+		_room_drive.step(dt)
+		_room_motion.driven = _room_drive.active()
+		if touch != null:
+			touch.room_combat = true
+			# 只有本人已上座且位置由服务端接管，触屏才把御、飞、闪改作升降和疾游。
+			touch.room_riding = _room_combat.ride == "ready" and player.room_forced
+			touch.room_guard = _room_combat.focus != "" and _room_combat.active_inherit != "hualong"
+			touch.room_escape = _room_combat.burst_ready and _room_grip_ready()
+			touch.room_captive = _room_combat.grip_taps >= 0 and _room_grip_ready()
+			touch.room_hold_slot = ROOM_SLOTS.get(_room_hold_key, -1) if _room_hold > 0 and _room_hold_touch else -1
+			# 只提供正式房本轮确认的选择，不把本机果实计时器当成线上状态。
+			touch.room_inherit = _room_combat.active_inherit
+			touch.room_fruit = _room_combat.has_transform and touch.room_inherit == "" and RoomProfile.has_remote_inherit() \
+					and RoomCombat.inherit_skill(RoomInherit.bound_id(), 0, false, 0) != 0
+		var boost := _room_combat.ride == "ready" and (Input.is_action_pressed("sprint") or touch != null and touch.ride_held("ride_dash"))
+		if not boost:
+			_room_ride_sprint = 0.0
+		if _room_combat_allowed():
+			_room_hold_step(dt)
+			_room_combat.displayed(_room_transport)
+			_room_wind()
+			# 等起手或松手有机会先取样。转向只读按键，始终由房间决定能走多远。
+			if _room_combat.ride == "ready" and player.room_forced:
+				if boost:
+					_room_ride_sprint += dt
+				var stick := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+				var up := Input.is_action_pressed("jump") or touch != null and touch.ride_held("ride_up")
+				var down := Input.is_action_pressed("guard") or touch != null and touch.ride_held("ride_down")
+				var vertical := 1 if up else (-1 if down else 0)
+				_room_combat.steer(_room_transport, stick, vertical, _room_ride_sprint >= Player.SHIFT_TAP, -cam.look_basis().z)
+			elif _room_combat.active_inherit not in ["", "hualong"]:
+				_room_kit_steer(dt)
+			# 显示步推进后才允许补这一次，原设备仍按下且焦点、空战、同轮条件同时成立。
+			if _room_hold == RoomCombat.FOCUS_PENDING:
+				var down := Input.is_mouse_button_pressed(_room_mouse_button()) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED if _room_hold_mouse else _room_key_down()
+				_room_hold = _room_combat.focus_resume(_room_transport, -cam.look_basis().z, dt, down and player.st == Player.St.AIR, _room_motion.entering_air)
+				if _room_hold == 0:
+					_room_hold_mouse = false
+					_room_hold_touch = false
+		elif _room_hold == 0 and _room_grip_ready():
+			# 只报水平朝向及后拉意图。松手时贴地改前甩由房间实图决定。
+			var order := str(player.air.call("_stick_dir"))
+			var heading := cam.flat_forward()
+			if order == "side":
+				heading = heading.rotated(Vector3.UP, -PI * 0.5 * signf(Input.get_axis("move_left", "move_right")))
+			_room_combat.grip_displayed(_room_transport, heading, order == "down")
+		elif _room_hold == 0 and _room_brawl_view() != null:
+			# 这里不能放开普通 displayed 的握键、转向或补发，失去对拼资格仍走下方取消。
+			_room_combat.brawl_displayed(_room_transport)
+		elif _room_hold != 0:
+			# 弹窗和失焦也算松手。先把松手送出去，下一帧再撤掉本地状态，不然房间会放满整段。
+			_room_hold_end()
+			# 失焦只允许已发出的按住技松手，不能把尚未取样的按键补成新招。
+			_room_combat.displayed(_room_transport, false)
+		else:
+			_room_combat.cancel()
+		return
+	if _room_navigation and is_instance_valid(_room_actors):
+		_room_actors.advance(dt, _room_people, _room_targets, _room_combat, player.global_position, _room_motion.wrap_period)
+	if not _room_navigation or _room_motion.round_id == 0:
+		return
+	_room_motion.step(dt, _room_transport, player)
+	var period := _room_motion.wrap_period
+	var factor := 1.0 - exp(-12.0 * dt)
+	# 画同图远端的最近周期像，过接缝不穿越半张图，也不从新的房间轮次插回旧位置。
+	for id: int in _room_targets:
+		var badge := _room_people[id] as Label3D
+		var current := RoomMotion.nearest(badge.global_position, player.global_position, period)
+		var target := RoomMotion.nearest(_room_targets[id], current, period)
+		if current.distance_squared_to(target) <= 0.0001:
+			if badge.global_position != target:
+				badge.global_position = target
+		else:
+			badge.global_position = current.lerp(target, factor)
+
+
+func _exit_tree() -> void:
+	if _server_room:
+		# 只在主场景销毁时还原，断线和换图期间仍须保持联机时钟。
+		Combat.set_room_clock(false)
+		# 切图和断线保持账号绑定，真正离开主场景才交还会话。
+		if _room_transport != null:
+			_room_transport.leave()
+		RoomProfile.unbind_remote()
+
+
+## 局域网里听到的这间房是不是这次要进的图（按地图 id 分房）
 func _room_for_map(info: Variant) -> bool:
 	if not (info is Dictionary):
 		return false
-	var m := String((info as Dictionary).get("map", "mulan"))
-	if m == _level_id:
-		return true
-	return (_level_id == "meadow" or _level_id == "mulan") and (m == "meadow" or m == "mulan")
+	return String((info as Dictionary).get("map", "")) == _level_id
 
 
 func _any_room_for_map() -> bool:
@@ -1412,6 +4217,9 @@ func _any_room_for_map() -> bool:
 
 
 func _return_to_hall() -> void:
+	if _server_room:
+		_request_room_scene("lobby")
+		return
 	if _switching or level == null:
 		return
 	_switching = true
@@ -1426,22 +4234,23 @@ func _return_to_hall() -> void:
 	else:
 		level.queue_free()
 	level = null
-	# 2026-11-20 七点之二：房主自己这局结束了，房里还有人就不散房（回主城照样当服务器，再入境回到这间房）；没人了才关
-	var kept := false
-	if net.active and net.is_host and net.players.size() > 1:
-		net.keep_room()
-		kept = true
+	# 2026-12-10 常驻世界：没有房主一说——我撑着这张图就交出去（net.close_room → 房里的人换下一位撑，人都留在图里），连着别人就直接断开。
+	# 斗法场 / 教学场是单人进的（进图时已经散房），这里只是兜底断开（老的「房主回主城留着房间」2026-12-10 删了）
+	if WORLD_LEVELS.has(_level_id):
+		net.set("world_on", false)      # 先清：交出去的这一下别再把自己换回来撑
+		await net.close_room()
 	else:
 		net.leave()
 	hud.set_compact(false)
 	if touch != null:
 		touch.compact = false
 	await get_tree().process_frame
+	_pf10e_drop(String(LEVEL_TITLES.get(_level_id, _level_id)))      # PF-10e（M-05）：关卡已放掉、黑幕还盖着
 	_level_id = ""
 	if hub != null:
 		_apply_combat_mode("hub")
 		# -2 = 从万仙斗法场回来（2026-12-03 第三轮起正常是飞进天窗、不走这里）：落在南口那扇宇宙之门前、面朝门（北）
-		_place_in_hub(hub.call("return_point", _gate_from), 0.0 if _gate_from < 0 else PI)
+		_place_in_hub(hub.call("return_point", _gate_from), _hub_yaw(_gate_from, 0.0 if _gate_from < 0 else PI))
 	else:
 		_set_hall_active(true)
 		var out := hall_portal.front(8.0) if hall_portal != null else Vector3.ZERO
@@ -1457,8 +4266,6 @@ func _return_to_hall() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await level_ui.fade(0.0, 0.5)
 	_switching = false
-	if kept and hub != null:
-		hub.call("say", "你的房间还开着：%d 位道友仍在禁地里 · 再入境回到这间房（房里没人了就重新匹配）" % (net.players.size() - 1), 4.0)
 
 
 # ---------- 主城（hub_hall.gd）⇄ 试剑台（老的灰色大厅） ----------
@@ -1480,57 +4287,45 @@ func _place_in_hub(pos: Vector3, yaw: float) -> void:
 	hud.set_compact(true)
 	if touch != null:
 		touch.compact = true
+	Quality.apply(hub, self)      # PF-97b：开机 / 回城补回已选画质
 
 
-## 主城的拱门：0 木兰草原（旧版，开选关界面）、1 试剑台（去老大厅）、2 沙海古墟 / 3 天工秘所（2026-11-24 新图，直接开那张图的入境页）；
-## 没开的门主城自己提示，不会发过来。门对应哪张图看 hub_hall.gd 的 GATES[i].level
-func _on_hub_gate(i: int) -> void:
-	if _switching or level != null:
-		return
-	if i == 1:
-		_goto_test_hall()
-		return
-	var lid := "mulan"
-	if hub != null and hub.has_method("gate_level"):
-		lid = String(hub.call("gate_level", i))
-	# 2026-11-25 主干解耦：新两关是元婴以上的高危禁地，境界不到不放行（主城门口也拦一道，这里兜底：别的入口 / 自检直接发门信号）
-	var lock := hard_level_lock(lid)
-	if lock != "":
-		if hub != null and hub.has_method("say"):
-			hub.call("say", lock, 2.6)
-		return
-	_gate_from = i
-	_open_level_select(lid)
-
-
-## 新两关的境界门槛：够了返回 ""，不够返回提示（主城门口 / 入境页 / 这里共用一个口径：存档境界 >= HARD_MIN_REALM）
+## 进图的境界门槛（LEVEL_MIN_REALM，存档境界）：够了（或这张图没门槛）返回 ""，不够返回提示。enter_from_sky / 涩谷入口自检用
 func hard_level_lock(lid: String) -> String:
-	if not EX_LEVEL_IDS.has(lid) and not LEVEL_MIN_REALM.has(lid):
+	# 学院门和飞行入口共用地图白名单，旧金山仍须通过下面的境界检查。
+	if _server_room and lid not in ["city", "tokyo_tower", "nyc", "sfgate"]:
+		return "该入口尚未接入联机房间"
+	if not LEVEL_MIN_REALM.has(lid):
 		return ""
 	var r := int(preload("res://scripts/raid_profile.gd").realm())
-	var need := int(LEVEL_MIN_REALM.get(lid, HARD_MIN_REALM))
+	var need := int(LEVEL_MIN_REALM[lid])
 	if r >= need:
 		return ""
-	return "%s凶险 · %s期方可入内（你现在是%s期）" % [String(LEVEL_TITLES.get(lid, "禁地")),
+	return "%s凶险 · %s方可入内（你现在是%s）" % [String(LEVEL_TITLES.get(lid, "禁地")),
 			String(Realm.LIST[need]["name"]), String(Realm.LIST[clampi(r, 0, Realm.LIST.size() - 1)]["name"])]
 
 
-## 老大厅里那扇宇宙之门：有主城时是「回主城」，没有（自检 / 演示）还是开选关界面
+## 老大厅里那扇宇宙之门：有主城时是「回主城」；没有主城（自检 / 演示）直接进涩谷（2026-12-10 老选关页删了）
 func _on_hall_portal() -> void:
 	if hub != null:
 		_goto_hub()
 	else:
-		_open_level_select()
+		_enter_level("city")
 
 
 func _goto_test_hall() -> void:
+	if _server_room:
+		_request_room_scene("test")
+		return
 	if _switching or level != null:
 		return
 	_switching = true
-	if _sky_entry:
-		await _sky_cover()
-	else:
-		await level_ui.fade(1.0, 0.35)
+	await level_ui.fade(1.0, 0.35)
+	brawl_release()      # PF-10c（M-01）：后台建的斗法场放掉（回主城靠近入口再建）
+	_pf10e_mark()      # PF-10e（M-05）
+	if not OS.get_cmdline_user_args().has("--pf101-baseline"): Vfx.pixel_prefetch()      # PF-101：黑幕里分帧读，避免首招现读。
+	if _hall_lazy and hall == null:
+		await _pf10c_ensure_hall(true)      # PF-10c（M-02）：第一次进才建（黑幕盖着，分 4 帧）
 	swords.dismiss_all()
 	hub.call("set_active", false)
 	player.force_ground()
@@ -1545,23 +4340,205 @@ func _goto_test_hall() -> void:
 	cam.snap(-PI * 0.5, CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
 	if hall_portal != null:
 		hall_portal.rearm()
-	if _sky_entry:
-		_sky_entry = false
-		await _sky_arrive(true)
-	else:
-		await level_ui.fade(0.0, 0.45)
+	await level_ui.fade(0.0, 0.45)
 	_switching = false
 
 
 func _goto_hub() -> void:
+	if _server_room:
+		_request_room_scene("lobby")
+		return
 	if _switching or level != null or hub == null:
 		return
 	_switching = true
 	await level_ui.fade(1.0, 0.35)
 	swords.dismiss_all()
-	_place_in_hub(hub.call("return_point", -1), 0.0)      # 2026-11-26：试剑台挂在天上了，回来落在主城南口
+	_place_in_hub(hub.call("return_point", -1), _hub_yaw(-1, 0.0))      # 2026-11-26：试剑台挂在天上了，回来落在主城南口
+	_pf10e_drop("试剑台")      # PF-10e（M-05）
 	await level_ui.fade(0.0, 0.45)
 	_switching = false
+
+
+# ---------- PF-10c（M-02）：试剑台 / 剑冢 Boss / 斗法台陪练按需建 ----------
+# 以前开机就建好、只靠 _set_hall_active 藏着（主城里一直占着内存）。主城模式下改成第一次进试剑台才建，回主城（或进关卡）就放掉；
+# 老自检 / 演示（legacy）和 --pf10c-baseline 照旧开机建。--pf10c-keep-hall：建了以后不放（探针对照）。
+
+const PF10C_HALL_STEPS := 4      # 0 老大厅（地面 / 长廊 / 方碑 / 环境）1 斗法台陪练 2 剑冢 Boss 3 回主城的门
+
+
+func _new_hall() -> void:
+	hall = TestHall.new()
+	hall.font = font
+	_hall_root.add_child(hall)
+
+
+func _new_spar() -> void:
+	spar = SparZone.new()
+	spar.name = "SparZone"
+	spar.player = player
+	spar.font = font
+	_hall_root.add_child(spar)
+
+
+func _new_arena() -> void:
+	# PF-88：boss_arena.gd 链（Boss / 弹幕 / 血条，约 80 KB 源码）不再开机 preload；这里在试剑台建场那一帧（黑幕 / 隧道里）才读
+	var ba: Node3D = (load(BOSS_ARENA) as GDScript).new()
+	ba.set("player", player)
+	ba.set("cam", cam)
+	ba.set("hud", hud)
+	ba.set("font", font)
+	arena = ba
+	_hall_root.add_child(ba)
+
+
+func _new_hall_portal() -> void:
+	hall_portal = LevelPortal.new()
+	hall_portal.name = "HallPortal"
+	hall_portal.font = font
+	hall_portal.title = "择 境 门" if hub == null else "回 主 城"
+	hall_portal.subtitle = "涩谷" if hub == null else ""
+	hall_portal.position = TestHall.PORTAL_POS
+	hall_portal.rotation.y = PI * 0.5   # 门口朝 +X（出生点）
+	# 2026-11-20 起门是一扇悬空的「宇宙之门」（星空门心，见 level_portal.gd），不再把大世界渲染进门里：
+	# 原来这里要建一个预览世界（block_preview.gd，2026-12-10 连文件删了）和一个只用来问高度的方块世界，现在都不用了
+	hall_portal.entered.connect(_on_hall_portal)
+	_hall_root.add_child(hall_portal)
+
+
+## 第一次进试剑台（黑幕 / 隧道已经盖上）：四样各占一帧建，建好先停着（碰撞、索敌分组摘掉），由 _set_hall_active(true) 一起打开。
+## hint = 黑幕上写一行「试剑台 · 载入中」（隧道那条路不写）
+func _pf10c_ensure_hall(hint := true) -> void:
+	if hall != null:
+		return
+	var t0 := Time.get_ticks_usec()
+	if hint:
+		level_ui.set_loading("试剑台 · 载入中")
+	var worst := 0.0
+	for i in PF10C_HALL_STEPS:
+		var ts := Time.get_ticks_usec()
+		pf10c_hall_step(i)
+		worst = maxf(worst, float(Time.get_ticks_usec() - ts) / 1000.0)
+		await get_tree().process_frame
+	if hint:
+		level_ui.set_loading("")
+	print("[pf10c] 试剑台按需建：%d 帧 %.0f ms，单帧最长 %.1f ms" % [PF10C_HALL_STEPS, float(Time.get_ticks_usec() - t0) / 1000.0, worst])
+
+
+## 建第 i 样（探针 pf10c_hub_mem.gd 也直接调，逐项量内存）。老大厅没打开时建的：环境摘掉（主城的天空还挂着）、停用
+func pf10c_hall_step(i: int) -> void:
+	var n: Node = null
+	if i == 0 and hall == null:
+		_new_hall()
+		n = hall
+	elif i == 1 and spar == null:
+		_new_spar()
+		n = spar
+	elif i == 2 and arena == null:
+		_new_arena()
+		n = arena
+	elif i == 3 and hall_portal == null:
+		_new_hall_portal()
+		n = hall_portal
+	if n == null or _hall_root.visible:
+		return
+	if n == hall:
+		hall.set_env_active(false)
+	_set_collision(n, false)
+	for g: String in ["enemies", "swordsmen", "air_foes"]:
+		for x: Node in get_tree().get_nodes_in_group(g):
+			if x == n or n.is_ancestor_of(x):
+				x.remove_from_group(g)
+				_hall_groups.append([x, g])
+
+
+## 放掉按需建的试剑台（_set_hall_active(false) 末尾调：回主城、进关卡）。没建、开机就建的（legacy / baseline）、--pf10c-keep-hall 都不动
+func _pf10c_release_hall() -> void:
+	if not _hall_lazy or _pf10c_keep_hall or hall == null:
+		return
+	var pieces: Array = []
+	for p: Node in [hall_portal, arena, spar, hall]:
+		if p != null and is_instance_valid(p):
+			pieces.append(p)
+	if cam != null and cam.lock != null and is_instance_valid(cam.lock) and _hall_root.is_ancestor_of(cam.lock):
+		cam.lock = null
+	var keep: Array = []
+	for e: Array in _hall_groups:
+		var x: Variant = e[0]
+		if not is_instance_valid(x):
+			continue
+		var gone := false
+		for p: Node in pieces:
+			if x == p or p.is_ancestor_of(x as Node):
+				gone = true
+				break
+		if not gone:
+			keep.append(e)
+	_hall_groups = keep
+	for p: Node in pieces:
+		p.queue_free()
+	hall_portal = null
+	arena = null
+	spar = null
+	hall = null
+	print("[pf10c] 试剑台已释放（%d 样）" % pieces.size())
+
+
+# ---------- PF-10e（M-05）：离开关卡清掉关卡里新加的静态缓存条目 ----------
+# 进关卡 / 试剑台（黑幕已盖满、建场之前）记下各缓存已有的键（_pf10e_mark）；回主城（关卡已放掉、黑幕还盖着）删掉这期间新加的键
+# （_pf10e_drop）。主城里加的键（开机预热的、斗法场在主城里后台建时读的野兽模型）不在两次记录之间，不删。
+# 只登记「关卡专属、主城不用、删了下次进关卡在黑幕里重建」的缓存；清 / 留的取舍和理由见任务卡 PF-10e 的报告。
+# 怪的模型（creature_model._cache）不在这里：怪是走到哪儿刷到哪儿才 place，清了下次进图会在游玩中同步读 GLB（卡顿），留着。
+# 删的只是缓存里的引用：资源要等最后一个使用者（关卡节点）也没了才真正释放。--pf10e-baseline：不记不删（对照）。
+# 2026-12-12 合并 origin/develop：木兰草原下线，ghibli_kit.gd / obj_mesh.gd 连文件删了，那四项缓存跟着去掉；现在只剩 PF-101 的序列帧
+var _pf10e_base := OS.get_cmdline_user_args().has("--pf10e-baseline")
+var _pf10e_snap: Array = []        # 和 _pf10e_caches() 同序：进关卡那一刻各缓存的键（Dictionary 当集合）；空 = 没记，不删
+var pf10e_last := ""               # 最近一次清理：「从哪儿回来:删了几项」（探针 / 日志看）
+
+
+func _pf10e_caches() -> Array:
+	var caches: Array = []
+	# PF-101：回城只清按需档这趟新读的序列帧，保留进场前已有的贴图。
+	if Vfx.PIXEL.lazy and not OS.get_cmdline_user_args().has("--pf101-baseline"):
+		caches.append(["pixel_sheet._tex", Vfx.PIXEL._tex])
+	return caches
+
+
+func _pf10e_mark() -> void:
+	if _pf10e_base:
+		return
+	_pf10e_snap.clear()
+	for e: Array in _pf10e_caches():
+		var keys := {}
+		for k: Variant in (e[1] as Dictionary).keys():
+			keys[k] = true
+		_pf10e_snap.append(keys)
+
+
+func _pf10e_drop(from: String) -> void:
+	FontCache.clear(self)      # PF-104：回城黑幕里清字形缓存（关卡里攒的各字号字形，实验 −47 MB 贴图）
+	if _pf10e_base or _pf10e_snap.is_empty():
+		return
+	if brawl_cache != null and is_instance_valid(brawl_cache):
+		_pf10e_snap.clear()      # 旧路进的斗法场藏着没拆（见 _return_to_hall），还会再用：这回不删
+		return
+	var caches := _pf10e_caches()
+	var parts: PackedStringArray = []
+	var total := 0
+	for i in caches.size():
+		var d: Dictionary = (caches[i] as Array)[1]
+		var had: Dictionary = _pf10e_snap[i] if i < _pf10e_snap.size() else {}
+		var gone: Array = []
+		for k: Variant in d.keys():
+			if not had.has(k):
+				gone.append(k)
+		for k: Variant in gone:
+			d.erase(k)
+		if not gone.is_empty():
+			parts.append("%s %d" % [str((caches[i] as Array)[0]), gone.size()])
+			total += gone.size()
+	_pf10e_snap.clear()
+	pf10e_last = "%s:%d" % [from, total]
+	print("[pf10e] 离开%s：清掉关卡缓存 %d 项%s" % [from, total, ("（" + "，".join(parts) + "）") if not parts.is_empty() else ""])
 
 
 ## `-- --audio-test [--bgm] [--touch]`：音效文件、背景音乐换曲、事件音效的自检（audio_director.gd 的 selftest）
@@ -1587,6 +4564,11 @@ func _build_postfx() -> void:
 	if _mobile:
 		_warp_mat = ShaderMaterial.new()
 		_warp_mat.shader = WARP_SHADER
+		# PF-09a：排在冲击帧那一层前面，只把效果覆盖的那块屏幕拷进读屏缓冲（不开时引擎会整屏拷）；矩形逐帧在 _clip_warp 里定
+		_warp_bbc = BackBufferCopy.new()
+		_warp_bbc.copy_mode = BackBufferCopy.COPY_MODE_RECT
+		_warp_bbc.visible = false
+		layer.add_child(_warp_bbc)
 		_warp_rect = ColorRect.new()
 		_warp_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_warp_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1601,22 +4583,41 @@ func _build_postfx() -> void:
 	layer.add_child(_blur_rect)
 
 
+# 对照时保留空队列调用和静止后期参数写入，以便同进图路线比较。
+static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+
+
 func _process(dt: float) -> void:
-	if _hx_on:
-		_hx_tick()
-	if _fp_on:
-		_fp_tick()
-	if _pf_on:
-		_pf_tick()
-	_keep_step()
+	if _server_room:
+		_step_room_motion(dt)
+	# PF-88：卡顿 / 帧耗时探针（_hx_* / _fp_* / _pf_*）的每帧计数挪到 main_dev.gd 的 _process（先计数再调这里）
+	if _pf98b_base or not _keep_queue.is_empty():
+		_keep_step()
 	CombatWord.step()
 	Combat.tick(dt)
 	var mt: Variant = player.melee.target
 	cam.focus = mt if player.melee.engaged() and is_instance_valid(mt) else null
 	hud.refresh(player, swords)
 	if touch != null:
-		touch.blocked = Tribulation.running or _level_bag_open()
+		touch.blocked = _level_bag_open()
 	_update_postfx(dt)
+
+
+## PF-52e：两张后期材质上次写进去的参数值（下标 0 = _blur_mat，1 = _warp_mat）；值没变就不再调 set_shader_parameter
+var _pfx_last: Array[Dictionary] = [{}, {}]
+## PF-52e：上一帧走完整段后两层都藏着（特效全关）；这一帧输入仍是全关就整段跳过
+var _pfx_idle := false
+## PF-52e：探针 --pf52d-baseline 下走旧路径（每帧全写、不早退），方便对照
+var _pfx_base: bool = OS.get_cmdline_user_args().has("--pf52d-baseline")
+
+
+## PF-52e：写后期参数，和上次写的值一样就跳过（层藏着时参数不参与绘制，重新显示那一帧会按当时的值补写）
+func _pfx_set(i: int, k: StringName, v: Variant) -> void:
+	var last: Dictionary = _pfx_last[i]
+	if not _pfx_base and last.has(k) and last[k] == v:
+		return
+	last[k] = v
+	(_blur_mat if i == 0 else _warp_mat).set_shader_parameter(k, v)
 
 
 ## 全屏后处理的参数。桌面档一层（speed_blur：径向拖影 + 速度线 + 冲击帧 + 扭曲）；
@@ -1625,20 +4626,31 @@ func _update_postfx(dt: float) -> void:
 	var s := cam.blur_strength
 	# 空间扭曲：交汇点投到屏幕；离得越近圈越大。没人再写就很快退掉
 	var wk := Vfx.warp_k
-	Vfx.warp_k = move_toward(Vfx.warp_k, 0.0, dt * 0.25)
-	var fx: ShaderMaterial = _warp_mat if _mobile else _blur_mat
-	fx.set_shader_parameter("impact", cam.impact_k)
-	fx.set_shader_parameter("shatter_r", cam.impact_r)
-	_blur_mat.set_shader_parameter("rush", cam.rush_view)
+	# 空间扭曲已经衰减到零时不用再写，效果活跃时仍每帧衰减。
+	if _pf98b_base or wk != 0.0:
+		Vfx.warp_k = move_toward(wk, 0.0, dt * 0.25)
+	# PF-52e：特效全关（各阈值取下面两档开层条件里最严的那个），且上一帧已经把两层藏好 → 整段跳过。
+	# 这时下面算出来的显隐和上一帧一样（全藏），藏着的层不画，参数写不写都看不出来
+	if _pfx_idle and not _pfx_base and _fx_warm <= 0 and wk <= 0.0005 and s <= 0.01 \
+			and cam.rush_view <= 0.01 and cam.impact_k <= 0.01:
+		return
+	var fi := 1 if _mobile else 0
+	_pfx_set(fi, &"impact", cam.impact_k)
+	_pfx_set(fi, &"shatter_r", cam.impact_r)
+	_pfx_set(0, &"rush", cam.rush_view)
+	var wc := Vector2(0.5, 0.5)
+	var wr := 0.2
 	if wk > 0.0005 and not cam.cam.is_position_behind(Vfx.warp_pos):
 		var vs0 := get_viewport().get_visible_rect().size
 		var sp := cam.cam.unproject_position(Vfx.warp_pos)
-		fx.set_shader_parameter("warp_c", Vector2(sp.x / vs0.x, sp.y / vs0.y))
-		fx.set_shader_parameter("warp_r", clampf(7.0 / maxf(cam.cam.global_position.distance_to(Vfx.warp_pos), 1.0), 0.1, 0.5))
-		fx.set_shader_parameter("warp_k", wk)
+		wc = Vector2(sp.x / vs0.x, sp.y / vs0.y)
+		wr = clampf(7.0 / maxf(cam.cam.global_position.distance_to(Vfx.warp_pos), 1.0), 0.1, 0.5)
+		_pfx_set(fi, &"warp_c", wc)
+		_pfx_set(fi, &"warp_r", wr)
+		_pfx_set(fi, &"warp_k", wk)
 	else:
 		wk = 0.0
-		fx.set_shader_parameter("warp_k", 0.0)
+		_pfx_set(fi, &"warp_k", 0.0)
 	var warm := _fx_warm > 0
 	_fx_warm = maxi(_fx_warm - 1, 0)
 	var lines_on := s > 0.01 or cam.rush_view > 0.01
@@ -1647,6 +4659,8 @@ func _update_postfx(dt: float) -> void:
 		# 速度线要强度过了 0.25 才看得见，暗角也是慢慢起来的：太弱的时候这一层干脆不画
 		_blur_rect.visible = s > 0.06 or cam.rush_view > 0.01 or warm
 		_warp_rect.visible = warp_on or warm
+		if not _warp_rect.visible:
+			_warp_bbc.visible = false
 	else:
 		_blur_rect.visible = lines_on or warp_on
 	if _blur_rect.visible or (_warp_rect != null and _warp_rect.visible):
@@ -1657,15 +4671,70 @@ func _update_postfx(dt: float) -> void:
 			c = cam.cam.unproject_position(pc) / sz
 			c = c.clamp(Vector2(0.25, 0.25), Vector2(0.75, 0.75))
 		var tint := Realm.line_color(player.realm)
-		_blur_mat.set_shader_parameter("strength", s)
-		_blur_mat.set_shader_parameter("center", c)
-		_blur_mat.set_shader_parameter("tint", tint)
+		_pfx_set(0, &"strength", s)
+		_pfx_set(0, &"center", c)
+		_pfx_set(0, &"tint", tint)
 		if _mobile:
-			_warp_mat.set_shader_parameter("center", c)
-			_warp_mat.set_shader_parameter("tint", tint)
+			_pfx_set(1, &"center", c)
+			_pfx_set(1, &"tint", tint)
+			if _warp_rect.visible:
+				_clip_warp(c, wk, wc, wr)
+	_pfx_idle = not _blur_rect.visible and (_warp_rect == null or not _warp_rect.visible)
+
+
+## PF-09a（R-20）：手机档冲击帧 / 空间扭曲那一层只画、只读效果覆盖的那块。impact_warp.gdshader 在破碎圈和扭曲圈外原样输出，
+## 裁掉的部分画面不变；读屏矩形再往外放一圈，盖住碎片错位 / 扭曲最远会取到的地方。铺满全屏的（高段位雷劫）照旧整屏。
+func _clip_warp(c: Vector2, wk: float, wc: Vector2, wr: float) -> void:
+	var vs := get_viewport().get_visible_rect().size
+	var rr := warp_clip_rects(vs, cam.impact_k, cam.impact_r, c, wk, wc, wr)
+	var d := Rect2(Vector2.ZERO, vs)
+	# PF-09c（2026-12-11 用户报：手机档 / 网页高境界起飞音爆时屏幕上一条竖条纹）：兼容渲染器下 BackBufferCopy 的矩形拷贝
+	# 读出来的屏幕不对，改回引擎整屏拷贝（_warp_bbc 一直关），只保留「只画效果覆盖的那块」的裁剪
+	_warp_bbc.visible = false
+	if not rr.is_empty():
+		d = rr[0]
+	# 锚点是整屏（0~1），偏移量 = 相对整屏四边的内缩；全零就是整屏
+	_warp_rect.offset_left = d.position.x
+	_warp_rect.offset_top = d.position.y
+	_warp_rect.offset_right = d.end.x - vs.x
+	_warp_rect.offset_bottom = d.end.y - vs.y
+
+
+## 冲击帧层的 [画的矩形, 读屏矩形]（视口坐标，和 get_visible_rect 同一套）；不用裁（没开 / 差不多整屏）时返回空数组。
+## 参数和 impact_warp.gdshader 的同名 uniform 一致：c = center，wc / wr / wk = warp_c / warp_r / warp_k（都是屏幕 0~1、半径按屏高）。
+## 探针 _tasks/perf/pf09a_fullscreen_fx.gd 直接调这个函数。
+static func warp_clip_rects(vs: Vector2, impact: float, shatter_r: float, c: Vector2, wk: float, wc: Vector2, wr: float) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var h := vs.y
+	var box := Rect2()
+	var has := false
+	var pad := 2.0
+	if impact > 0.001:
+		var sr := minf(shatter_r, 0.4) if shatter_r < 0.96 else shatter_r      # 同着色器：平时只碎 SHATTER_R = 0.4 屏高
+		var r := sr * h
+		box = Rect2(c * vs - Vector2(r, r), Vector2(r, r) * 2.0)
+		pad += 0.05 * h + 0.011 * vs.x + 0.011 * h      # 碎片错位：朝外 ≤ 0.05 屏高，随机 ≤ 0.011 屏宽 / 屏高
+		has = true
+	if wk > 0.0005:
+		var r2 := wr * h
+		var wb := Rect2(wc * vs - Vector2(r2, r2), Vector2(r2, r2) * 2.0)
+		box = box.merge(wb) if has else wb
+		pad += 1.75 * wk * h      # 扭曲偏移 ≤ warp_k ×（0.55 + 0.75 + 0.45）屏高
+		has = true
+	if not has:
+		return out
+	var full := Rect2(Vector2.ZERO, vs)
+	var d := box.grow(2.0).intersection(full)
+	if d.get_area() >= full.get_area() * 0.85:
+		return out
+	out.append(d)
+	out.append(box.grow(pad).intersection(full))
+	return out
 
 
 # ---------- 自动演示截图 ----------
+# PF-88：演示 / 自检本体搬到 scripts/dev/main_dev.gd；这里只留外部探针 / 自检在正式开机流程里也会调的小工具
+# （_wait / _shot / _wait_until / _spark_setup / _duel_place / _net_role / _raid_immortal；2026-12-12 合并：_act / _raid_goto / _hx_tap 随 theirs 删掉，已没有调用方）
 
 func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
@@ -1685,1023 +4754,12 @@ func _shot(tag: String) -> void:
 	print("[shot] ", tag)
 
 
-## 镜头临时偏转 yaw_off 拍一张侧视，再转回去（只隔两帧，飞行方向几乎不受影响）
-func _side_shot(tag: String, yaw_off: float) -> void:
-	cam.yaw += yaw_off
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await _shot(tag)
-	cam.yaw -= yaw_off
-
-
-func _home() -> void:
-	player.force_ground()
-	player.global_position = Vector3(0, 0.1, 0)
-
-
-func _run_autotest() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	await _wait(1.5)
-	await _shot("01_lianqi_ground")
-
-	# 主角近景：地面站立，多角度（先停掉自动出剑，画面里只留人和待命飞剑）
-	swords.auto_attack = false
-	await _wait(0.8)
-	var views := [["front", PI, -0.1], ["front34", PI * 0.78, -0.2], ["side", PI * 0.5, -0.1],
-			["back34", PI * 0.22, -0.3], ["back", 0.0, -0.26]]
-	for v: Array in views:
-		cam.snap(float(v[1]), float(v[2]), 2.4)
-		await _wait(0.25)
-		await _shot("hero_%s" % v[0])
-	# 行走：朝镜头斜向走来，拍迈步摆臂
-	cam.snap(PI * 0.8, -0.16, 3.2)
-	Input.action_press("move_back")
-	Input.action_press("move_right")
-	await _wait(0.45)
-	await _shot("hero_walk")
-	Input.action_release("move_back")
-	Input.action_release("move_right")
-	await _wait(0.4)
-	_home()
-	cam.snap(0.0, -0.26, 6.5)
-	swords.auto_attack = true
-
-	player.set_realm(4)
-	await _wait(1.6)
-	await _shot("02_huashen_swords")
-
-	# 出剑拖尾：万剑齐发，看剑光是否是一条条可读的细线
-	player.set_realm(5)
-	await _wait(0.6)
-	swords.burst()
-	await _wait(0.3)
-	await _shot("04_strike_trails")
-	cam.snap(0.7, -0.32, 11.0)
-	swords.burst()
-	await _wait(0.35)
-	await _shot("04_strike_trails_wide")
-	cam.snap(0.0, -0.26, 6.5)
-
-	player.set_realm(0)
-	await _wait(0.4)
-	player.toggle_flight()
-	Input.action_press("move_forward")
-	await _wait(1.6)
-	await _shot("03_lianqi_sword_ride")
-	await _side_shot("03_lianqi_sword_ride_side", 1.25)
-	Input.action_release("move_forward")
-	player.toggle_flight()
-	await _wait(1.0)
-
-	# 结丹 / 元婴 / 炼虚 / 大乘：起飞、破空瞬间、巡航（背后 + 侧视）
-	for idx: int in [2, 3, 5, 7]:
-		_home()
-		player.set_realm(idx)
-		await _wait(0.8)
-		player.toggle_flight()
-		await _wait(0.4)
-		await _shot("r%d_a_takeoff" % idx)
-		await _wait(0.25)
-		await _shot("r%d_a2_launch" % idx)
-		Input.action_press("move_forward")
-		await _wait(1.1)
-		await _shot("r%d_b_cruise" % idx)
-		await _side_shot("r%d_c_cruise_side" % idx, 1.05)
-		Input.action_release("move_forward")
-		player.toggle_flight()
-		await _wait(1.2)
-	get_tree().quit()
-
-
-# ---------- 近战演示截图（-- --combat-shot） ----------
-
-func _evn(kind: String) -> int:
-	return int(_evc.get(kind, 0))
-
-
-## 等到第 n0+1 次 kind 事件（返回是否等到）
-func _wait_event(kind: String, n0: int, timeout := 3.0) -> bool:
-	var t := 0.0
-	while _evn(kind) == n0 and t < timeout:
-		await get_tree().process_frame
-		t += get_process_delta_time()
-	if _evn(kind) == n0:
-		print("[combat-shot] 未等到事件 ", kind)
-	return _evn(kind) > n0
-
-
 func _wait_until(cond: Callable, timeout := 3.0) -> bool:
 	var t := 0.0
 	while not cond.call() and t < timeout:
 		await get_tree().process_frame
 		t += get_process_delta_time()
 	return cond.call()
-
-
-## 两人面对面站好：主角在原点面朝 -Z，刀客在 dist 米外面朝主角
-func _duel_reset(dist: float) -> void:
-	player.velocity = Vector3.ZERO
-	player.global_position = Vector3(0, 0.02, 0)
-	player.face_now(0.0)
-	duelist.place(Vector3(0, 0, -dist), PI)
-
-
-## 读招弹反（演示用"玩家"）：刀客出刀判定前 0.07s 点按格挡；hold=true 则一直按住
-func _bot_parry(hold := false) -> void:
-	await _wait_until(func() -> bool: return duelist.time_to_hit() <= 0.07, 3.0)
-	player.melee.press_guard()
-	if not hold:
-		await _wait(0.05)
-		player.melee.release_guard()
-
-
-## 刀客出一招，主角读招弹反；先从主角身后拍刀客的前摇，再切到侧面拍对刃
-func _parry_round(kind: int, dist: float, windup_t: float, tag: String) -> void:
-	_duel_reset(dist)
-	cam.snap(0.42, -0.14, 5.2)
-	await _wait(0.45)
-	duelist.force_attack(kind)
-	await _wait_until(func() -> bool: return duelist.attack_time() >= windup_t)
-	await _shot(FEEL + "%s_windup" % tag)
-	cam.snap(PI * 0.5, -0.1, 4.3)
-	var n := _evn("parry")
-	_bot_parry()
-	if await _wait_event("parry", n):
-		await _shot(FEEL + "%s_parry_clash" % tag)
-		await _wait(0.22)
-		await _shot(FEEL + "%s_parry_after" % tag)
-	await _wait(0.7)
-
-
-## 三连击：每段拍蓄势/命中顿刀/收势关键姿势
-func _combo_round(prefix: String) -> void:
-	var m := player.melee
-	_duel_reset(2.3)
-	cam.snap(1.1, -0.16, 4.8)
-	await _wait(0.5)
-	var n := _evn("hit")
-	m.press_attack()
-	await _wait_until(func() -> bool: return m.attack_time() >= 0.11)
-	await _shot("%s_a1_windup" % prefix)
-	await _wait_event("hit", n)
-	await _shot("%s_a1_hit" % prefix)
-	await _wait_until(func() -> bool: return m.attack_time() >= 0.25)
-	await _shot("%s_a1_pose" % prefix)
-	n = _evn("hit")
-	m.press_attack()
-	await _wait_until(func() -> bool: return m.step == 1 and m.attack_time() >= 0.085)
-	await _shot("%s_a2_windup" % prefix)
-	await _wait_event("hit", n)
-	await _shot("%s_a2_hit" % prefix)
-	await _wait_until(func() -> bool: return m.step == 1 and m.attack_time() >= 0.24)
-	await _shot("%s_a2_pose" % prefix)
-	n = _evn("hit")
-	m.press_attack()
-	await _wait_until(func() -> bool: return m.step == 2 and m.attack_time() >= 0.3)
-	await _shot("%s_a3_windup" % prefix)
-	await _wait_event("hit", n)
-	await _shot("%s_a3_impact" % prefix)
-	await _wait_until(func() -> bool: return m.step == 2 and m.attack_time() >= 0.95)
-	await _shot("%s_a3_finish" % prefix)
-	await _wait(0.6)
-
-
-## 单刀命中：顿刀那一帧 → 碎块飞出 → 碎块落地
-func _debris_round() -> void:
-	var m := player.melee
-	duelist.demo_reset()
-	_duel_reset(2.3)
-	cam.snap(0.9, -0.24, 4.2)
-	await _wait(1.6)  # 等连续受击计数清零，避免刀客格挡
-	var nh := _evn("hit")
-	m.press_attack()
-	if await _wait_event("hit", nh):
-		await _shot(FEEL + "15_hit_impact")
-		await _wait(0.12)
-		await _shot(FEEL + "16_debris_fly")
-		await _wait(0.4)
-		await _shot(FEEL + "17_debris_ground")
-	await _wait(0.6)
-
-
-## 跳跃攻击：落下来时的空中斩
-func _jump_attack_round() -> void:
-	var m := player.melee
-	duelist.demo_reset()
-	_duel_reset(2.4)
-	cam.snap(1.2, -0.1, 5.8)
-	await _wait(1.6)
-	player.jump()
-	await _wait_until(func() -> bool: return player.velocity.y < 0.0 and player.global_position.y < 1.1, 1.5)
-	var nh := _evn("hit")
-	m.press_attack()
-	await _wait_until(func() -> bool: return m.attack_time() >= 0.09, 0.5)
-	await _shot(FEEL + "40_jump_slash")
-	if await _wait_event("hit", nh, 0.6):
-		await _shot(FEEL + "41_jump_slash_hit")
-	await _wait(1.3)
-
-
-## 空中弹反：刀客上撩防空，主角跳起后在空中点按弹反，再空中反击
-func _air_parry_round() -> void:
-	var m := player.melee
-	duelist.demo_reset()
-	_duel_reset(2.4)
-	cam.snap(PI * 0.5, -0.04, 5.6)
-	await _wait(0.8)
-	duelist.force_attack(Swordsman.A.RISE)
-	await _wait_until(func() -> bool: return duelist.attack_time() >= 0.3, 1.0)
-	player.jump()
-	var np := _evn("parry")
-	_bot_parry()
-	if await _wait_event("parry", np, 1.5):
-		await _shot(FEEL + "44_air_parry")
-		await _wait(0.1)
-		var nh := _evn("hit")
-		m.press_attack()
-		if await _wait_event("hit", nh, 1.0):
-			await _shot(FEEL + "45_air_counter")
-	await _wait(1.2)
-
-
-func _run_combat_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	swords.auto_attack = false
-	player.set_realm(2, false)
-	duelist.ai_enabled = false
-	duelist.block_chance = 0.0
-	cam.focus_yaw = false
-	cam.focus_mix = 0.5
-	var m := player.melee
-
-	# 0. 刀客进入 8m 内自动拔剑：戒备架势 + 飞剑收到背后
-	_duel_reset(6.5)
-	cam.snap(0.75, -0.2, 6.0)
-	await _wait(1.4)
-	await _shot(FEEL + "00_ready")
-	# 放大一圈后的近战持剑（近景）
-	cam.snap(0.95, -0.1, 2.6)
-	await _wait(0.3)
-	await _shot(FEEL + "00b_weapon")
-
-	# 1. 挥空：干脆收招，只有剑光，没有火星、碎块和顿帧
-	cam.snap(1.1, -0.16, 4.8)
-	m.press_attack()
-	await _wait_until(func() -> bool: return m.attack_time() >= 0.19)
-	await _shot(FEEL + "01_whiff")
-	await _wait(0.8)
-
-	# 2. 三段连招
-	await _combo_round(FEEL + "02")
-
-	# 3. 读招弹反：横斩 / 刺击；中间穿插一次按住格挡
-	await _parry_round(Swordsman.A.SWEEP, 2.1, 0.46, "03_sweep")
-	if not duelist.is_broken():
-		await _parry_round(Swordsman.A.THRUST, 2.6, 0.5, "04_thrust")
-	if not duelist.is_broken():
-		_duel_reset(2.1)
-		cam.snap(PI * 0.5, -0.1, 4.3)
-		await _wait(0.4)
-		duelist.force_attack(Swordsman.A.SWEEP)
-		await _wait_until(func() -> bool: return duelist.attack_time() >= 0.3)
-		var nb := _evn("block")
-		m.press_guard()
-		if await _wait_event("block", nb):
-			await _shot(FEEL + "05_block")
-		await _wait(0.2)
-		m.release_guard()
-		await _wait(0.8)
-	# 延迟重击：举刀悬停骗早弹，红光亮起后才落刀
-	var tries := 0
-	while not duelist.is_broken() and tries < 3:
-		await _parry_round(Swordsman.A.HEAVY, 2.1, 0.75, "06_heavy" if tries == 0 else "06_heavy_%d" % tries)
-		if not duelist.is_broken():
-			await _combo_round(FEEL + "07_extra_%d" % tries)
-		tries += 1
-
-	# 4. 破防 → 处决
-	await _wait_until(func() -> bool: return duelist.is_broken(), 1.0)
-	await _wait(0.5)
-	cam.snap(0.8, -0.18, 5.0)
-	await _wait(0.1)
-	await _shot(FEEL + "08_posture_break")
-	var ne := _evn("execute")
-	m.press_attack()
-	if await _wait_event("execute", ne):
-		await _shot(FEEL + "09_deathblow")
-		await _wait(0.5)
-		await _shot(FEEL + "10_deathblow_after")
-	await _wait(1.2)
-	await _shot(FEEL + "11_fallen")
-	await _wait_until(func() -> bool: return not duelist.visual.visible, 2.0)
-	await _wait(0.12)
-	await _shot(FEEL + "11b_dissolve")
-
-	# 5. 不防不弹：硬吃一刀（扣血、涨架势、主角身上崩出碎块）
-	await _wait_until(func() -> bool: return duelist.is_alive() and duelist.visual.scale.x > 0.95, 6.0)
-	_duel_reset(2.1)
-	cam.snap(0.42, -0.14, 5.2)
-	await _wait(0.4)
-	var nh := _evn("hurt")
-	duelist.force_attack(Swordsman.A.SWEEP)
-	if await _wait_event("hurt", nh):
-		await _shot(FEEL + "12_player_hit")
-		await _wait(0.3)
-		await _shot(FEEL + "12b_player_debris")
-	await _wait(0.8)
-
-	# 6. 打击感细节：单刀命中的顿刀 / 碎块飞出 / 碎块落地
-	await _debris_round()
-	# 7. 跳斩；空中弹反
-	await _jump_attack_round()
-	await _air_parry_round()
-
-	# 8. 收剑起飞再落地：遁光规则不受影响，落地后重新拔剑
-	duelist.demo_reset()
-	_duel_reset(3.0)
-	await _wait(0.6)
-	player.toggle_flight()
-	await _wait(0.35)
-	await _shot(FEEL + "13_takeoff_sheathed")
-	player.toggle_flight()
-	await _wait(1.6)
-	_duel_reset(3.0)
-	cam.snap(0.75, -0.2, 6.0)
-	await _wait(0.8)
-	await _shot(FEEL + "14_landed_ready")
-	print("[combat-shot] 事件计数 ", _evc)
-	get_tree().quit()
-
-
-# ---------- 飞行表现演示截图（-- --fx-shot） ----------
-
-func _run_fx_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	swords.auto_attack = false
-	await _wait(1.2)
-
-	# 筑基御风：巡航时的风丝（背后 + 侧视）
-	player.set_realm(1, false)
-	await _wait(0.4)
-	player.toggle_flight()
-	await _wait(0.6)
-	Input.action_press("move_forward")
-	await _wait(1.4)
-	await _shot(FX + "01_zhuji_cruise")
-	await _side_shot(FX + "02_zhuji_cruise_side", 1.1)
-	Input.action_release("move_forward")
-	player.toggle_flight()
-	await _wait(1.0)
-
-	# 结丹：化作光剑起飞（化剑途中 → 光剑升空）
-	_home()
-	player.set_realm(2, false)
-	cam.snap(0.9, -0.12, 5.0)
-	await _wait(1.0)
-	player.toggle_flight()
-	await _wait(0.07)
-	await _shot(FX + "03_jiedan_morph")
-	await _wait_until(func() -> bool: return player.morph_k() >= 1.0, 1.0)
-	await _wait(0.05)
-	await _shot(FX + "04_jiedan_sword_rise")
-	await _wait(0.6)
-	cam.snap(0.0, CameraRig.PITCH_DEFAULT, 6.5)
-	Input.action_press("move_forward")
-	await _wait(1.0)
-	await _shot(FX + "05_jiedan_cruise")
-	await _side_shot(FX + "06_jiedan_cruise_side", 1.1)
-
-	# 飞行跟随镜头俯仰：默认视角平飞，抬头爬升，低头俯冲
-	var y0 := player.global_position.y
-	await _wait(0.5)
-	print("[fx-shot] 默认视角 0.5s 高度 %.1f -> %.1f" % [y0, player.global_position.y])
-	y0 = player.global_position.y
-	cam.pitch = 0.5
-	await _wait(0.8)
-	print("[fx-shot] 抬头 0.8s 高度 %.1f -> %.1f" % [y0, player.global_position.y])
-	await _shot(FX + "07_pitch_up_climb")
-	y0 = player.global_position.y
-	cam.pitch = -0.9
-	await _wait(0.5)
-	print("[fx-shot] 低头 0.5s 高度 %.1f -> %.1f" % [y0, player.global_position.y])
-	Input.action_release("move_forward")
-	cam.pitch = CameraRig.PITCH_DEFAULT
-
-	# 悬停：由光剑现形
-	await _wait_until(func() -> bool: return player.morph_k() < 0.55, 3.0)
-	await _shot(FX + "08_reappear")
-	await _wait(0.5)
-	player.toggle_flight()
-	await _wait(1.5)
-
-	# 闪现：结丹在地面横向闪现（侧视，朝 -Z 的空旷方向；+Z 方向 10m 处有方块会挡住）
-	_home()
-	cam.snap(PI * 0.5, -0.12, 8.0)
-	await _wait(0.6)
-	var p0 := player.global_position
-	Input.action_press("move_right")
-	player.blink()
-	Input.action_release("move_right")
-	await _wait(0.1)
-	await _shot(FX + "09_blink_ground_mid")
-	await _wait_until(func() -> bool: return not player.is_dashing(), 1.0)
-	print("[fx-shot] 结丹闪现位移 %.1fm" % player.global_position.distance_to(p0))
-	await _wait(0.05)
-	await _shot(FX + "10_blink_ground_end")
-	await _wait(1.0)
-
-	# 闪现：大乘空中闪现（结丹起距离统一 8m，只是更快）
-	_home()
-	player.set_realm(7, false)
-	cam.snap(0.0, CameraRig.PITCH_DEFAULT, 6.5)
-	await _wait(0.6)
-	player.toggle_flight()
-	await _wait_until(func() -> bool: return player.morph_k() <= 0.0 and player.st == Player.St.FLY, 4.0)
-	await _wait(0.3)
-	cam.snap(PI * 0.5, -0.12, 9.0)
-	await _wait(0.2)
-	p0 = player.global_position
-	Input.action_press("move_left")
-	player.blink()
-	Input.action_release("move_left")
-	await _wait(0.06)
-	await _shot(FX + "11_blink_air_mid")
-	await _wait_until(func() -> bool: return not player.is_dashing(), 1.0)
-	print("[fx-shot] 大乘闪现位移 %.1fm" % player.global_position.distance_to(p0))
-	await _wait(0.03)
-	await _shot(FX + "12_blink_air_end")
-	await _wait(0.8)
-	get_tree().quit()
-
-
-# ---------- Shift 闪现 / 空战法术演示截图（-- --air-shot） ----------
-
-## 模拟一次 Shift 按下 / 松开（走真实的输入事件，验证短按 / 长按判定）
-func _shift(on: bool) -> void:
-	_act("sprint", on)
-
-
-func _act(action: String, on: bool) -> void:
-	var ev := InputEventAction.new()
-	ev.action = action
-	ev.pressed = on
-	Input.parse_input_event(ev)
-
-
-func _tap_shift_toward(move: String) -> void:
-	Input.action_press(move)
-	_shift(true)
-	await _wait(0.08)
-	_shift(false)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	Input.action_release(move)
-
-
-func _run_air_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	swords.auto_attack = false
-	await _wait(1.2)
-
-	# 炼气：短按 Shift 闪现（侧视，朝 -Z 的空旷方向），沿途留残影
-	cam.snap(PI * 0.5, -0.12, 8.0)
-	await _wait(0.5)
-	var p0 := player.global_position
-	await _tap_shift_toward("move_right")
-	await _wait(0.04)
-	await _shot(AIR + "01_lianqi_blink_ghosts")
-	await _wait_until(func() -> bool: return not player.is_dashing(), 1.0)
-	print("[air-shot] 炼气短按 Shift：闪现位移 %.1fm" % player.global_position.distance_to(p0))
-	await _shot(AIR + "02_lianqi_blink_end")
-	await _wait(0.6)
-
-	# 长按 Shift：只疾行，松开也不闪现
-	_home()
-	await _wait(0.5)
-	p0 = player.global_position
-	_shift(true)
-	await _wait(0.45)
-	var sprint_on := player.sprinting()
-	_shift(false)
-	await _wait(0.2)
-	print("[air-shot] 长按 Shift 0.45s：疾行=%s，松开后闪现=%s，位移 %.1fm" % [
-		sprint_on, player.is_dashing(), player.global_position.distance_to(p0)])
-
-	# 结丹：闪现统一 8m，化光剑
-	player.set_realm(2, false)
-	_home()
-	await _wait(0.6)
-	p0 = player.global_position
-	await _tap_shift_toward("move_right")
-	await _wait_until(func() -> bool: return not player.is_dashing(), 1.0)
-	print("[air-shot] 结丹短按 Shift：闪现位移 %.1fm" % player.global_position.distance_to(p0))
-	await _wait(0.6)
-
-	# 结丹空战：空格腾空，镜头对准一个木桩
-	_home()
-	var tgt: EnemyDummy = null
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as EnemyDummy
-		var dd := e.global_position.distance_to(player.global_position)
-		if e.kind == 0 and dd > 10.0 and (tgt == null or dd < tgt.global_position.distance_to(player.global_position)):
-			tgt = e
-	var d := tgt.global_position - player.global_position
-	cam.snap(atan2(-d.x, -d.z), CameraRig.PITCH_DEFAULT, 6.0)
-	await _wait(0.8)
-	var y0 := player.global_position.y
-	_act("jump", true)
-	await _wait(0.05)
-	_act("jump", false)
-	await _wait(0.08)
-	await _shot(AIR + "03_takeoff")
-	await _wait(0.5)
-	print("[air-shot] 空格腾空：%s，高度 %.1f -> %.1f" % [player.state_text(), y0, player.global_position.y])
-	var hp0 := tgt.hp
-
-	# 三段：御剑三连刺 → 火球 → 剑火齐发（出招中预输入下一段）
-	var c := player.caster
-	c.press_attack()
-	await _wait(0.1)
-	await _shot(AIR + "04_s1_summon")
-	await _wait(0.16)
-	await _shot(AIR + "05_s1_swords_fly")
-	c.press_attack()
-	await _wait_until(func() -> bool: return c.step == 1, 1.0)
-	await _wait(0.2)
-	await _shot(AIR + "06_s2_fireball_fly")
-	await _wait(0.22)
-	await _shot(AIR + "07_s2_fireball_boom")
-	c.press_attack()
-	await _wait_until(func() -> bool: return c.step == 2, 1.0)
-	await _wait(0.22)
-	await _shot(AIR + "08_s3_charge")
-	await _wait(0.3)
-	await _shot(AIR + "09_s3_volley")
-	await _wait(0.3)
-	await _shot(AIR + "10_s3_boom")
-	await _wait(0.3)
-	await _shot(AIR + "11_s3_after")
-	await _wait(0.4)
-	print("[air-shot] 三段打完：木桩血量 %d -> %d（预期约 -%d），连段结束 step=%d" % [
-		hp0, tgt.hp, int(float(player.realm["dmg"]) * (0.6 * 3 + 1.5 + 2.6 + 0.5 * 6)), c.step])
-
-	# 低头俯冲：碰到地面即落地
-	cam.pitch = -1.1
-	Input.action_press("move_forward")
-	var landed: bool = await _wait_until(func() -> bool: return player.st == Player.St.GROUND, 3.0)
-	Input.action_release("move_forward")
-	cam.pitch = CameraRig.PITCH_DEFAULT
-	print("[air-shot] 低头俯冲：落地=%s，状态 %s，高度 %.2f" % [landed, player.state_text(), player.global_position.y])
-	await _wait(0.1)
-	await _shot(AIR + "12_landed")
-	await _wait(0.5)
-	get_tree().quit()
-
-
-# ---------- 升阶 / 闪避 / 碎裂演示截图（-- --realm-shot） ----------
-
-const REALM := "realm_"
-
-
-func _run_realm_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	swords.auto_attack = false
-	duelist.ai_enabled = false
-	duelist.block_chance = 0.0
-	cam.focus_yaw = false
-	duelist.place(Vector3(0, 0, -14.0), PI)
-	cam.snap(PI * 0.82, -0.1, 5.2)
-	await _wait(1.0)
-
-	# 1. 炼气 → 筑基：聚气 / 破境 / 题字书写中 / 题字写完 / 淡出
-	player.set_realm(1)
-	await _wait(0.25)
-	await _shot(REALM + "01_zhuji_gather")
-	await _wait(0.3)
-	await _shot(REALM + "02_zhuji_burst")
-	await _wait(0.55)
-	await _shot(REALM + "03_zhuji_writing")
-	await _wait(1.0)
-	await _shot(REALM + "04_zhuji_full")
-	await _wait(1.5)
-	await _shot(REALM + "05_zhuji_fadeout")
-	await _wait(1.0)
-
-	# 2. 其余各阶：破境那一下 + 题字写完
-	for idx: int in [2, 3, 4, 5, 6, 7]:
-		player.set_realm(idx)
-		await _wait(0.6)
-		await _shot(REALM + "1%d_burst" % idx)
-		await _wait(1.55)
-		await _shot(REALM + "1%d_full" % idx)
-		await _wait(1.6)
-
-	# 3. 完美闪避 → 瞬移斩（结丹）
-	player.set_realm(2, false)
-	duelist.demo_reset()
-	_duel_reset(2.1)
-	cam.snap(PI * 0.5, -0.12, 6.0)
-	await _wait(1.6)
-	duelist.force_attack(Swordsman.A.SWEEP)
-	await _wait_until(func() -> bool: return duelist.time_to_hit() <= 0.12, 3.0)
-	var p0 := player.global_position
-	Input.action_press("move_left")
-	player.blink()
-	Input.action_release("move_left")
-	var ok := await _wait_event("perfect_dodge", 0, 1.0)
-	await _wait(0.05)
-	print("[realm-shot] 完美闪避=%s 闪避距离 %.1fm 时间流速 %.2f" % [ok, player.global_position.distance_to(p0), Engine.time_scale])
-	await _shot(REALM + "20_perfect_dodge_slowmo")
-	var nw := _evn("warp")
-	player.melee.press_attack()
-	var warped := await _wait_event("warp", nw, 1.0)
-	await _wait(0.03)
-	print("[realm-shot] 瞬移斩=%s 离刀客 %.1fm" % [warped, player.global_position.distance_to(duelist.global_position)])
-	await _shot(REALM + "21_warp_strike")
-	await _wait(0.6)
-
-	# 4. 死亡碎裂 + 消融：刀客被斩 / 木桩被击碎
-	duelist.demo_reset()
-	_duel_reset(2.4)
-	cam.snap(0.9, -0.2, 5.5)
-	await _wait(0.5)
-	duelist.begin_deathblow()
-	duelist.deathblow_hit(Vector3(0, 0, -1))
-	await _wait(0.5)
-	await _shot(REALM + "30_shatter")
-	await _wait(0.5)
-	await _shot(REALM + "31_shatter_fall")
-	await _wait(0.6)
-	await _shot(REALM + "32_dissolve")
-	await _wait(0.6)
-	await _shot(REALM + "33_dissolve_late")
-	var tgt: EnemyDummy = null
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as EnemyDummy
-		if e.kind == 0 and (tgt == null or e.global_position.length() < tgt.global_position.length()):
-			tgt = e
-	var d := tgt.global_position - player.global_position
-	cam.snap(atan2(-d.x, -d.z), -0.2, 4.0)
-	player.global_position = tgt.global_position - d.normalized() * 3.0
-	await _wait(0.4)
-	tgt.take_hit(9999.0, d.normalized(), Realm.line_color(player.realm))
-	await _wait(0.3)
-	await _shot(REALM + "34_dummy_shatter")
-	await _wait(1.1)
-	await _shot(REALM + "35_dummy_dissolve")
-	await _wait(0.5)
-	get_tree().quit()
-
-
-# ---------- 剑冢 Boss 空战自检（-- --boss-test） ----------
-
-const BOSS_SHOT := "boss_"
-
-
-## 有渲染才截图（--headless 下只跑逻辑、打印）
-func _boss_shot(tag: String) -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	await _shot(BOSS_SHOT + tag)
-
-
-func _boss_walk_in() -> bool:
-	var to := arena.center() - player.global_position
-	cam.snap(atan2(-to.x, -to.z), -0.1, 6.5)
-	Input.action_press("move_forward")
-	var ok: bool = await _wait_until(func() -> bool: return arena.active(), 12.0)
-	Input.action_release("move_forward")
-	return ok
-
-
-func _boss_watch(tag: String, sec: float) -> void:
-	var peak := 0
-	var t := 0.0
-	while t < sec:
-		await get_tree().process_frame
-		t += get_process_delta_time()
-		peak = maxi(peak, arena.bullets.count())
-		arena.hp = maxf(arena.hp, 40.0)  # 自检不让主角倒下
-	print("[boss-test] %s：%.1fs 内同屏弹数峰值 %d，当前 %d，主角中弹 %d 次，护体 %d" % [
-		tag, sec, peak, arena.bullets.count(), arena.hits, int(arena.hp)])
-
-
-func _run_boss_test() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	swords.auto_attack = false
-	player.set_realm(0, false)
-	await _wait(0.8)
-	var b := arena.boss
-	print("[boss-test] Boss：%s · %s（%s）血量 %d，剑冢中心 %s，状态 %d" % [
-		BossArena.Boss.TITLE, BossArena.Boss.NAME, BossArena.Boss.RANK, int(b.max_hp), arena.center(), b.state])
-
-	# 0. 沉睡：入口处看立在剑冢正中的方块魔像
-	player.force_ground()
-	player.global_position = arena.entrance()
-	var to0 := arena.center() - player.global_position
-	cam.snap(atan2(-to0.x, -to0.z), 0.22, 9.0)
-	await _wait(0.6)
-	await _boss_shot("00_dormant")
-
-	# 1. 炼气从入口走进赤线：自动压境元婴、切空战、镜头锁定、Boss 开场
-	var ok := await _boss_walk_in()
-	print("[boss-test] 走进赤线自动开战=%s 境界=%s 状态=%s 镜头锁定=%s" % [
-		ok, player.realm["name"], player.state_text(), cam.lock == b])
-	await _wait(1.6)
-	await _boss_shot("01_intro_roar")
-	await _wait(1.3)
-	print("[boss-test] 首次开战登场题名=%s" % arena.ui._banner.visible)
-	await _boss_shot("01b_name")
-	await _wait_until(func() -> bool: return b.state == BossArena.Boss.S.FIGHT, 5.0)
-	print("[boss-test] 开场结束，进入战斗=%s 镜头距离目标 %.1f" % [b.state == BossArena.Boss.S.FIGHT, cam.lock_zoom])
-
-	# 2. 一阶：看一会儿弹幕（主角不动挨打，确认判定生效）
-	await _boss_watch("一阶 " + b.phase_title(), 4.0)
-	await _boss_shot("02_phase1")
-	var tgt: Array = player.caster._pick()
-	print("[boss-test] 空战法术自动索敌到 Boss=%s" % [tgt[0] == b])
-	# 2b. 真打：元婴空战法术三段连按 4 秒（不走作弊伤害），看 Boss 掉血、估算整场用时
-	var hp0 := b.hp
-	var tt := 0.0
-	while tt < 4.0:
-		player.caster.press_attack()
-		await _wait(0.2)
-		tt += 0.2
-		arena.hp = maxf(arena.hp, 40.0)
-	await _wait(0.8)
-	var dps := (hp0 - b.hp) / 4.8
-	print("[boss-test] 法术真打 4s：Boss 血量 %d -> %d（约 %d/s，三段连按满血打完约 %ds，不算转阶段）" % [
-		int(hp0), int(b.hp), int(dps), int(b.max_hp / maxf(dps, 1.0))])
-
-	# 3. 护体打空 → 败 → 送回入口 → 再走进来重开
-	arena.hp = 5.0
-	arena._iframe = 0.0
-	arena._on_bullet_hit(player.center(), Vector3.FORWARD, 10.0)
-	print("[boss-test] 护体打空：战况=%d Boss 状态=%d" % [arena.state, b.state])
-	await _wait(3.2)
-	print("[boss-test] 送回入口：离剑冢中心 %.1fm（赤线 %.0fm）战况=%d" % [
-		Vector2(player.global_position.x - arena.center().x, player.global_position.z - arena.center().z).length(),
-		BossArena.TRIGGER_R, arena.state])
-	ok = await _boss_walk_in()
-	print("[boss-test] 再次走进赤线重开=%s" % ok)
-	await _wait_until(func() -> bool: return b.state == BossArena.Boss.S.FIGHT, 6.0)
-	print("[boss-test] 再次开战不再题名=%s" % (not arena.ui._banner.visible))
-
-	# 4. 打到 70%：转二阶
-	var dir := Vector3.FORWARD
-	b.take_hit(b.max_hp * 0.5, dir, Color.WHITE)
-	print("[boss-test] 一刀打掉 50%%：血量 %.0f%%（阶段闸门 70%%），状态=%d" % [b.hp_ratio() * 100.0, b.state])
-	await _wait(1.0)
-	await _boss_shot("03_shift")
-	await _wait_until(func() -> bool: return b.state == BossArena.Boss.S.FIGHT, 5.0)
-	await _boss_watch("二阶 " + b.phase_title(), 5.0)
-	await _boss_shot("04_phase2")
-
-	# 5. 打到 35%：转三阶
-	b.take_hit(b.max_hp * 0.4, dir, Color.WHITE)
-	await _wait_until(func() -> bool: return b.state == BossArena.Boss.S.FIGHT and b.phase == 2, 6.0)
-	await _boss_watch("三阶 " + b.phase_title(), 6.0)
-	await _boss_shot("05_phase3")
-
-	# 6. 每一招单独放一遍，确认都能跑
-	for p: String in ["fan", "ring", "swords", "orbs", "spiral", "curve", "wall", "rose"]:
-		var n0: int = arena.bullets.count()
-		var dur: float = b._cast(p)
-		await _boss_watch("招式 %s（时长 %.1fs，出手前 %d 颗）" % [p, dur, n0], minf(dur, 2.0))
-		await _boss_shot("06_" + p)
-
-	# 7. 击败：碎裂、伏诛、HUD 大字；之后重新凝聚
-	b.take_hit(b.max_hp, dir, Color.WHITE)
-	print("[boss-test] 致命一击：Boss 状态=%d 可索敌=%s 弹幕清屏中 %d" % [b.state, b.alive, arena.bullets.count()])
-	await _wait(1.2)
-	await _boss_shot("07_dying")
-	await _wait_until(func() -> bool: return b.state == BossArena.Boss.S.DEAD, 6.0)
-	await _boss_shot("08_shatter")
-	print("[boss-test] 击败：Boss 状态=%d 战况=%d（3=胜）镜头锁定=%s" % [b.state, arena.state, cam.lock != null])
-	await _wait(2.5)
-	print("[boss-test] 击败 2.5s 后：镜头锁定=%s 弹数 %d" % [cam.lock != null, arena.bullets.count()])
-	get_tree().quit()
-
-
-# ---------- 打击特效对照截图（-- --hitfx-shot） ----------
-
-func _run_hitfx_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	swords.auto_attack = false
-	player.set_realm(4, false)
-	cam.snap(0.0, -0.1, 5.0)
-	await _wait(1.2)
-	var c := Realm.line_color(player.realm)
-	var r := cam.global_basis.x
-	var f := -cam.global_basis.z
-	f = Vector3(f.x, 0.0, f.z).normalized()
-	var at := func(i: float) -> Vector3: return player.global_position + f * 2.0 + r * i * 1.6 + Vector3.UP * 1.2
-
-	# 飞剑命中：三个不同方向
-	Vfx.hit(at.call(-1.0), (f + r).normalized(), c)
-	Vfx.hit(at.call(0.0), -r, c)
-	Vfx.hit(at.call(1.0), (f - r + Vector3.UP * 0.5).normalized(), c)
-	await _wait(0.06)
-	await _shot(HITFX + "01_sword_hit_early")
-	await _wait(0.16)
-	await _shot(HITFX + "02_sword_hit_late")
-	await _wait(0.8)
-
-	# 近战分档：轻击 / 重击 / 下砸 / 处决
-	var blade := Color(0.75, 0.88, 1.0)
-	Vfx.impact(at.call(-1.5), r, blade, 0)
-	Vfx.impact(at.call(-0.5), r, blade, 1)
-	Vfx.impact(at.call(0.5), r, blade, 4)
-	Vfx.impact(at.call(1.5), r, Color(0.95, 0.2, 0.15), 3)
-	await _wait(0.08)
-	await _shot(HITFX + "03_impact_early")
-	await _wait(0.22)
-	await _shot(HITFX + "04_impact_late")
-	await _wait(0.8)
-
-	# 弹反对刃
-	Vfx.blade_clash(at.call(0.0), f, 1.0)
-	await _wait(0.1)
-	await _shot(HITFX + "05_parry_early")
-	await _wait(0.3)
-	await _shot(HITFX + "06_parry_late")
-	await _wait(0.8)
-
-	# 死亡：当场击碎（左）与倒地内爆（右，炸开对上 1.5s 时刻）
-	Vfx.death_implode(at.call(1.0), Color(1.0, 0.22, 0.16))
-	await _wait(0.6)
-	await _shot(HITFX + "07_implode_gather")
-	await _wait(Vfx.implode_lead() - 0.6)
-	Vfx.death_burst(at.call(-1.0), c)
-	await _wait(0.08)
-	await _shot(HITFX + "08_death_pop")
-	await _wait(0.3)
-	await _shot(HITFX + "09_death_spread")
-	await _wait(1.2)
-	get_tree().quit()
-
-
-# ---------- 择境门 / 木兰草原演示（-- --meadow-shot） ----------
-
-const MEADOW := "meadow_"
-
-
-func _meadow_shot(tag: String) -> void:
-	if DisplayServer.get_name() != "headless":
-		await _shot(MEADOW + tag)
-
-
-func _meadow_print(tag: String) -> void:
-	print("[meadow-shot] %s：%s" % [tag, level.stats_text().replace("\n", " | ")])
-
-
-## 飞 sec 秒：前进（可开疾遁），按前方地面高度调镜头俯仰保持离地 alt 米（贴地高速飞是流式加载最吃力的情形）；
-## 返回 [最低前方覆盖率, 脚下不是 LOD0 的帧数, 总帧数]
-func _meadow_cruise(sec: float, alt: float, boost: bool, print_every := 1.0) -> Array:
-	Input.action_press("move_forward")
-	if boost:
-		_shift(true)
-	var t := 0.0
-	var next := print_every
-	var min_ahead := 1.0
-	var bad := 0
-	var frames := 0
-	while t < sec:
-		await get_tree().process_frame
-		t += get_process_delta_time()
-		frames += 1
-		var p := player.global_position
-		var v := player.velocity
-		var ahead := p + Vector3(v.x, 0.0, v.z) * 1.2
-		var g := maxf(level.terrain.height_at(p.x, p.z), level.terrain.height_at(ahead.x, ahead.z))
-		cam.pitch = CameraRig.PITCH_DEFAULT + clampf((g + alt - p.y) * 0.012, -0.45, 0.6)
-		var s: Variant = level.terrain.stats()
-		if t > 1.0:
-			min_ahead = minf(min_ahead, float(s["ahead"]))
-		if int(s["under"]) != 0 and p.y - g < 60.0:
-			bad += 1
-		if t >= next:
-			next += print_every
-			_meadow_print("%.0fs 离地 %.0fm" % [t, p.y - level.terrain.height_at(p.x, p.z)])
-	if boost:
-		_shift(false)
-	Input.action_release("move_forward")
-	cam.pitch = CameraRig.PITCH_DEFAULT
-	return [min_ahead, bad, frames]
-
-
-func _run_meadow_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	swords.auto_attack = false
-	# 1. 大厅里的择境门（门心里是草原）
-	player.global_position = hall_portal.front(14.0) + Vector3(0, 0.1, 0)
-	cam.snap(PI * 0.5 + 0.3, -0.1, 6.5)
-	await _wait(2.5)
-	await _meadow_shot("00_hall_portal")
-	cam.snap(PI * 0.5, -0.06, 4.0)
-	await _wait(0.5)
-	await _meadow_shot("00b_hall_portal_close")
-	# 2. 走进门 → 择境
-	cam.snap(PI * 0.5, -0.12, 6.5)
-	Input.action_press("move_forward")
-	var opened: bool = await _wait_until(func() -> bool: return level_ui.is_open(), 8.0)
-	Input.action_release("move_forward")
-	print("[meadow-shot] 走进择境门弹出选关=%s 暂停=%s" % [opened, get_tree().paused])
-	await _wait(0.3)
-	await _meadow_shot("01_select")
-	level_ui.pick(0, true)
-	var t0 := Time.get_ticks_msec()
-	var entered: bool = await _wait_until(func() -> bool: return level != null and not _switching, 25.0)
-	print("[meadow-shot] 进入木兰草原=%s 用时 %dms 出生点 %s" % [entered, Time.get_ticks_msec() - t0, player.global_position])
-	if not entered:
-		get_tree().quit()
-		return
-	# 3. 出生点：正对远山 / 回头看回程门和石碑 / 草地近景
-	await _wait(1.0)
-	_meadow_print("出生点")
-	await _meadow_shot("02_spawn")
-	var yaw: float = level.spawn_yaw()
-	cam.snap(yaw + PI * 0.8, -0.16, 10.0)
-	await _wait(0.6)
-	await _meadow_shot("03_exit_portal")
-	cam.snap(yaw + 0.7, -0.04, 3.0)
-	await _wait(0.4)
-	await _meadow_shot("04_grass_close")
-	# 4. 炼气走上坡：贴地、踩草
-	cam.snap(yaw, CameraRig.PITCH_DEFAULT, 6.5)
-	Input.action_press("move_forward")
-	await _wait(5.0)
-	Input.action_release("move_forward")
-	var p := player.global_position
-	print("[meadow-shot] 走 5s：位置 %s 地面 %.2f 脚下差 %.2f 着地=%s" % [p, level.terrain.height_at(p.x, p.z),
-			p.y - level.terrain.height_at(p.x, p.z), player.is_on_floor()])
-	await _meadow_shot("05_walk")
-	# 5. 筑基御风：低空巡航（升限按地面起算）
-	player.set_realm(1, false)
-	player.toggle_flight()
-	await _wait(0.8)
-	var r: Array = await _meadow_cruise(4.0, 18.0, false, 2.0)
-	await _meadow_shot("06_zhuji_low")
-	await _side_shot(MEADOW + "06b_zhuji_low_side", 1.1)
-	# 6. 大乘：爬高俯瞰
-	player.force_ground()
-	player.global_position.y = level.terrain.height_at(player.global_position.x, player.global_position.z) + 0.1
-	player.set_realm(7, false)
-	await _wait(0.3)
-	player.toggle_flight()
-	await _wait(1.0)
-	r = await _meadow_cruise(4.0, 420.0, false, 2.0)
-	cam.pitch = -0.55
-	await _wait(0.3)
-	await _meadow_shot("07_high_view")
-	cam.pitch = CameraRig.PITCH_DEFAULT
-	# 7. 大乘疾遁：高空直飞 8 秒（约 315 m/s）
-	level.worst_frame_ms = 0.0
-	r = await _meadow_cruise(8.0, 300.0, true, 1.0)
-	print("[meadow-shot] 高空疾遁 8s：前方覆盖最低 %.0f%%，最长帧 %.1fms，%d 帧" % [float(r[0]) * 100.0, level.worst_frame_ms, r[2]])
-	await _meadow_shot("08_high_speed")
-	# 8. 大乘疾遁：贴地 40 米高速飞 10 秒（流式加载最吃力）
-	level.worst_frame_ms = 0.0
-	r = await _meadow_cruise(10.0, 40.0, true, 1.0)
-	print("[meadow-shot] 贴地疾遁 10s：前方覆盖最低 %.0f%%，脚下没 LOD0 的帧 %d/%d，最长帧 %.1fms" % [
-			float(r[0]) * 100.0, r[1], r[2], level.worst_frame_ms])
-	await _meadow_shot("09_low_speed")
-	await _side_shot(MEADOW + "09b_low_speed_side", 1.0)
-	# 9. 遁光落地（砸在坡上）
-	cam.pitch = -1.1
-	player.toggle_flight()
-	var landed: bool = await _wait_until(func() -> bool: return player.st == Player.St.GROUND, 6.0)
-	cam.pitch = CameraRig.PITCH_DEFAULT
-	p = player.global_position
-	print("[meadow-shot] 落地=%s 高度差 %.2f" % [landed, p.y - level.terrain.height_at(p.x, p.z)])
-	await _wait(1.0)
-	await _meadow_shot("10_landed")
-	# 10. 回出生点，走进回程门回大厅
-	player.set_realm(0, false)
-	player.force_ground()
-	var door: Node3D = level.exit_portal
-	player.global_position = door.front(10.0) + Vector3.UP * 0.2
-	var to := door.global_position - player.global_position
-	cam.snap(atan2(-to.x, -to.z), CameraRig.PITCH_DEFAULT, 6.5)
-	await _wait(1.5)
-	await _meadow_shot("11_exit_portal_front")
-	Input.action_press("move_forward")
-	var back: bool = await _wait_until(func() -> bool: return level == null and not _switching, 15.0)
-	Input.action_release("move_forward")
-	print("[meadow-shot] 回大厅=%s 位置 %s 大厅可见=%s 敌人分组 %d" % [back, player.global_position, _hall_root.visible,
-			get_tree().get_nodes_in_group("enemies").size()])
-	await _wait(1.0)
-	await _meadow_shot("12_back_in_hall")
-	get_tree().quit()
-
-
-# ---------- 空战斗法演示截图（-- --duel-shot） ----------
-
-const DUEL := "duel_"
-
-
-func _air_state() -> int:
-	return int(player.air.state)
 
 
 ## 把主角摆到 e 的 +Z 方向 dist 米处（同高），侧视机位
@@ -2712,339 +4770,14 @@ func _duel_place(e: Node3D, dist: float, zoom := 7.0) -> void:
 	cam.snap(PI * 0.5, -0.06, zoom)
 
 
-## 联机自检要一路跑完：主角气血一直补满
-func _net_immortal() -> void:
-	while level != null and level.raid != null and level.raid.running:
-		player.melee.hp = 100.0
-		await get_tree().process_frame
-
-
 func _net_role() -> String:
+	# 旧双开参数不能改动正式房的启动分支。
+	if _server_room or not Net.legacy_allowed():
+		return ""
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--net="):
 			return a.substr(6)
 	return ""
-
-
-## 联机自检：同一台机器上开三个实例，`-- --net=host`（房主，双人队）、`-- --net=mate`（双人队，应和房主同队）、
-## `-- --net=foe`（独行，是敌人）。各自打印看到了什么、打没打得到，结果存 _shots/net_<角色>.txt。
-func _run_net_demo(role: String) -> void:
-	if role.begins_with("ally_"):
-		# AI 道友的联机同步自检（`--net=ally_host` / `--net=ally_mate` 双开），见 ally_selftest.gd
-		await (load("res://scripts/ally_selftest.gd") as GDScript).call("net", self, role)
-		return
-	if role.begins_with("camp_"):
-		# 固定刷怪点的联机自检（`--net=camp_host` / `--net=camp_mate` 双开），见 camp_net_selftest.gd
-		await (load("res://scripts/camp_net_selftest.gd") as GDScript).call("run", self, role)
-		return
-	var out: Array = []
-	var say := func(s: String) -> void:
-		print("[net:%s] %s" % [role, s])
-		out.append(s)
-	await _wait(1.0)
-	if role == "ui":
-		# 只看画面：大厅里的择境门（门心预览）和入图界面
-		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-		var front := hall_portal.front(9.0)
-		player.global_position = front + Vector3(0, 0.1, 0)
-		var to := hall_portal.center() - player.global_position
-		cam.snap(atan2(-to.x, -to.z), -0.05, 5.0)
-		await _wait(3.5)
-		await _shot("net_ui_portal")
-		level_ui.open()
-		await get_tree().process_frame
-		level_ui.pick(0)
-		for i in 40:
-			await get_tree().process_frame
-		await _shot("net_ui_modes")
-		get_tree().quit()
-		return
-	player.set_realm(4, false)
-	net.my_name = {"host": "房主甲", "mate": "队友乙", "foe": "敌人丙"}.get(role, role)
-	level_ui.team_size = 1 if role == "foe" else 2
-	if role == "host":
-		level_ui.mode = "host"
-	else:
-		await _wait(6.0 if role == "mate" else 9.0)   # 等房主建好；敌人最后进，顺便测中途加入
-		level_ui.mode = "join"
-		level_ui.join_ip = "127.0.0.1"
-	await _enter_level("meadow")
-	if level == null:
-		say.call("没进去（加入失败）")
-		get_tree().quit()
-		return
-	var rd = level.raid
-	rd._mob_root.visible = true
-	_net_immortal()
-	say.call("进入大世界：联机=%s 我的编号 %d 房间 %d 人 种子 %d 亮着的传送阵 %s" % [net.active, net.my_id, net.players.size(), net.seed_v,
-			str(rd._extracts.map(func(e: Dictionary) -> bool: return bool(e["active"])))])
-	# 各自站开一点，免得叠在一起
-	var off: Vector3 = {"host": Vector3(0, 0, 0), "mate": Vector3(5, 0, 0), "foe": Vector3(-5, 0, 3)}.get(role, Vector3.ZERO)
-	player.global_position = level.spawn_point() + off
-	var t_end := Time.get_ticks_msec() + 60000
-	var hp_min := 100.0
-	var seen_mobs := 0
-	var ids := {}      # 角色名 → 玩家编号
-	# 等三个人到齐
-	while Time.get_ticks_msec() < t_end and (net.players.size() < 3 or net.remotes.size() < 2):
-		await _wait(0.5)
-	if net.players.size() < 3:
-		say.call("没等到三个人到齐（房间 %d 人）" % net.players.size())
-	else:
-		for id: int in net.players.keys():
-			var nm: String = net.players[id]["name"]
-			ids["host" if nm == "房主甲" else ("mate" if nm == "队友乙" else "foe")] = id
-		await _wait(1.5)
-		# 1. 谁是队友、谁能打、索敌选谁
-		for id: int in net.remotes.keys():
-			var r: Node3D = net.remotes[id]
-			var res: int = r.air_hit(player, {"dmg": 38.0, "dir": Vector3.FORWARD, "kb": 3.0})
-			say.call("看到 %s：队友=%s 在索敌分组里=%s 打他一下返回 %d（-1 = 打不到）" % [r.display_name, r.mate, r.is_in_group("air_foes"), res])
-		if role == "host":
-			var mid := Vector3.ZERO
-			for id2: int in net.remotes.keys():
-				mid += (net.remotes[id2] as Node3D).global_position
-			mid /= float(net.remotes.size())
-			var tv := mid - player.global_position
-			cam.snap(atan2(-tv.x, -tv.z), -0.12, 9.0)
-			await _wait(0.6)
-			await _shot("net_host_view")
-		# 2. 共享掉落：房主在队友脚边丢一件，队友走上去应该自动拾走，三边地上都没了
-		await _wait(1.0)
-		var bag0: int = rd.bag.size()
-		if role == "host":
-			var mp2: Vector3 = (net.remotes[ids["mate"]] as Node3D).global_position
-			rd._drop_item(mp2 + Vector3(0.0, 0.3, 0.0), RaidData.make_gear(2, RandomNumberGenerator.new()), 0.3)
-		await _wait(0.6)
-		var drops_mid: int = rd._drops.size()
-		await _wait(2.0)
-		say.call("共享掉落：丢下后我这边地上 %d 件 → 2 秒后 %d 件；我的背包 %d -> %d" % [drops_mid, rd._drops.size(), bag0, rd.bag.size()])
-		# 3. 雷劫旁观：队友渡一场（自动点），另外两人应该在他头上看到劫云
-		if role == "mate":
-			player.set_realm(1, false)
-			rd.gm_tribulation(2)
-			await _wait_until(func() -> bool: return rd.trib_active(), 3.0)
-			if rd.trib_active():
-				rd._trib.demo_auto = 1.0
-		else:
-			await _wait(2.5)
-			say.call("旁观雷劫：我这边有 %d 场别人的雷劫在播，对方状态位 %d（4 = 渡劫中）" % [rd._spec.size(), int(net.remotes[ids["mate"]].flags)])
-			if role == "host":
-				var tv2: Vector3 = (net.remotes[ids["mate"]] as Node3D).global_position - player.global_position
-				cam.snap(atan2(-tv2.x, -tv2.z), 0.25, 12.0)
-				await _wait(1.5)
-				await _shot("net_host_trib")
-		# 4. 玩家之间的飞剑对波：敌人朝房主连发 → 房主收到预警 → 点「剑」接波 → 两边都进相持 → 房主连点获胜
-		if role != "mate":
-			rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED   # 这一步把自己名下的怪定住，免得被打断
-			await _wait(1.0)
-			player.force_ground()
-			player.melee.hp = 100.0
-			# 两人挪到远处单独对上（离别的怪和人远一点，索敌才会选中对方）
-			var spot := Vector3(300.0, 0.0, 10.0 if role == "host" else -10.0)
-			spot.y = level.ground(spot.x, spot.z) + 0.1
-			player.global_position = spot
-			await level.prewarm(4.0)
-			await _wait(0.4)
-			player.take_air()
-			await _wait(1.2)
-			player.mp = player.mp_max()
-			var other: Node3D = net.remotes[ids["foe" if role == "host" else "host"]]
-			var air := player.air
-			air.target = other
-			if role == "foe":
-				await _wait(3.0)      # 等房主那边也升空站好
-				Input.action_press("air_shot")
-				await _wait_until(func() -> bool: return player.caster.channeling, 4.0)
-				await _wait(0.4)
-				var tg2: Variant = player.caster.aim_target()
-				say.call("我在连发飞剑=%s（空战=%s），瞄着 %s" % [player.caster.channeling, player.st == Player.St.AIR,
-						str(tg2.get("display_name")) if tg2 != null else "无"])
-				await _wait_until(func() -> bool: return air.in_clash(), 5.0)
-				say.call("被房主接波后我也进了对波=%s 我做主=%s" % [air.in_clash(), air._clash_auth])
-				var hp1: float = player.melee.hp
-				await _wait_until(func() -> bool: return not air.in_clash(), 10.0)
-				Input.action_release("air_shot")
-				await _wait(0.3)
-				say.call("对波结束：我的状态 %s 气血 %d -> %d" % [air.state_name(), int(hp1), int(player.melee.hp)])
-			else:
-				var warned: bool = await _wait_until(func() -> bool: return air.warn_k() > 0.0, 9.0)
-				say.call("收到对波预警=%s（我在空战=%s）对方在连发=%s 飞剑画面已收到 %d 柄" % [warned, player.st == Player.St.AIR, other.is_volleying(),
-						int(net.stat["proj"])])
-				air.demo_mash = 7.0
-				air.press_shot()
-				await _wait(0.6)
-				say.call("接波后进了对波=%s 我做主=%s 交汇点 %.2f" % [air.in_clash(), air._clash_auth, air.clash_u()])
-				cam.snap(PI * 0.5, -0.05, 14.0)
-				await _wait(0.5)
-				await _shot("net_host_clash")
-				await _wait_until(func() -> bool: return not air.in_clash(), 10.0)
-				air.demo_mash = 0.0
-				say.call("对波结束：我的状态 %s" % air.state_name())
-		else:
-			await _wait_until(func() -> bool: return not rd._in_trib, 30.0)
-			say.call("雷劫结束：境界 %s" % player.realm["name"])
-		await _wait(2.0)
-	hp_min = minf(hp_min, player.melee.hp)
-	seen_mobs = maxi(seen_mobs, rd._puppets.size())
-	say.call("结束：房间 %d 人 本队 %d 人 眼前别人的怪 %d 只 自己名下 %d 只；收到别人的飞剑画面 %d 柄、打击特效 %d 次、被别人的怪打中 %d 次" % [net.players.size(),
-			net.team_count(), seen_mobs, rd._mobs.size(), int(net.stat["proj"]), int(net.stat["fx"]), int(net.stat["mobhit"])])
-	var f := FileAccess.open("res://_shots/net_%s.txt" % role, FileAccess.WRITE)
-	if f != null:
-		f.store_string("\n".join(out))
-		f.close()
-	# 2026-11-20：房主走真实的关窗口流程（net.gd 先发关房通知再退）——还在禁地里的人应当照撤离成功结算（raid_manager.room_collapsed）
-	if role == "host":
-		get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
-		await _wait(3.0)
-	get_tree().quit()
-
-
-## `-- --duel-shot --trib`：在大厅里把各段位的雷劫各渡一遍（自动点击，命中率 85%；最后一场故意全不点看失败），截图 duel_t*
-func _run_trib_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	await _wait(1.0)
-	for item: Array in [[1, 0.9], [3, 0.9], [5, 0.9], [7, 0.9], [4, 0.0]]:
-		var r: int = item[0]
-		player.set_realm(r - 1, false)
-		player.force_ground()
-		_home()
-		player.melee.hp = 100.0
-		await _wait(0.4)
-		var tb := Tribulation.new()
-		tb.player = player
-		tb.cam = cam
-		tb.realm_to = r
-		tb.demo_auto = item[1]
-		var res := [false, 0, 0, false]
-		tb.finished.connect(func(ok: bool, perfect: int, total: int) -> void:
-			res[0] = ok
-			res[1] = perfect
-			res[2] = total
-			res[3] = true
-			if ok:
-				player.set_realm(r))
-		add_child(tb)
-		var tref: WeakRef = weakref(tb)
-		var tag := "t%d%s" % [r, "" if float(item[1]) > 0.0 else "_fail"]
-		await _wait(1.3)
-		await _shot(DUEL + "%s_intro" % tag)
-		await _wait(2.4)
-		await _shot(DUEL + "%s_play" % tag)
-		if float(item[1]) > 0.0:
-			# 等一道雷被挡下的那一瞬间再拍一张
-			var d0: int = tb._done
-			await _wait_until(func() -> bool: return tref.get_ref() == null or tref.get_ref()._done > d0 + 1, 4.0)
-			await _shot(DUEL + "%s_block" % tag)
-		await _wait_until(func() -> bool: return bool(res[3]), 20.0)
-		await _wait(0.5)
-		await _shot(DUEL + "%s_result" % tag)
-		await _wait_until(func() -> bool: return tref.get_ref() == null, 6.0)
-		print("[trib] 渡 %s（突破到 %s期）：%s 完美 %d / %d 气血 %d 结束后境界 %s 主角恢复处理=%s 镜头交还=%s" % [Tribulation.NAMES[r], Realm.LIST[r]["name"],
-				"成功" if res[0] else "失败", res[1], res[2], int(player.melee.hp), player.realm["name"],
-				player.process_mode == Node.PROCESS_MODE_INHERIT, cam.cine_k <= 0.001])
-		await _wait(0.8)
-	get_tree().quit()
-
-
-## `-- --duel-shot --flair`：只跑「地面按攻击直接升空」和各境界的连段表现（结丹 → 大乘各打一套五连），截图 duel_f*
-func _run_flair_demo() -> void:
-	var AM := Player.AirMelee
-	var air := player.air
-	cam.lock_turn = false
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	await _wait(1.0)
-	# 筑基：地面按攻击仍是老的地面近战，不升空
-	player.set_realm(1, false)
-	_home()
-	await _wait(0.3)
-	player.melee.press_attack()
-	await _wait(0.3)
-	print("[flair] 筑基在地面按攻击：状态 %s（应仍在地面）" % ("空战" if player.st == Player.St.AIR else "地面"))
-	await _wait(1.0)
-	for realm_i: int in [2, 4, 5, 6, 7]:
-		player.set_realm(realm_i, false)
-		player.force_ground()
-		_home()
-		sandbag.demo_reset(player.global_position + Vector3(0.0, 2.2, -7.0))
-		sandbag.hp_max = 99999.0
-		sandbag.hp = 99999.0
-		player.face_now(0.0)
-		cam.snap(PI * 0.5, -0.06, 8.0)
-		await _wait(0.5)
-		# 地面上直接按攻击：应当腾空进入空战并开打
-		var ev := InputEventAction.new()
-		ev.action = "attack"
-		ev.pressed = true
-		Input.parse_input_event(ev)
-		await _wait(0.12)
-		var ev2 := InputEventAction.new()
-		ev2.action = "attack"
-		ev2.pressed = false
-		Input.parse_input_event(ev2)
-		var entered := player.st == Player.St.AIR
-		var y_in := player.global_position.y
-		air.target = sandbag
-		air._engage = 99.0
-		var hp0: float = sandbag.hp
-		var tag := "f%d" % realm_i
-		for i in 5:
-			air.press_attack()
-			await _wait_until(func() -> bool: return _air_state() == AM.A.ATTACK and air.step == i and air._hit_done, 3.0)
-			await _wait(0.02)
-			if i == 2 or i == 3:
-				await _shot(DUEL + "%s_combo_%d" % [tag, i + 1])
-			if i < 4:
-				await _wait(0.12)
-		await _shot(DUEL + "%s_finish" % tag)
-		if realm_i == 4:
-			# 空间破碎冲击帧：手动拉满拍一张看效果本身
-			cam.impact_k = 1.0
-			await _shot(DUEL + "f_shatter")
-			cam.impact_k = 0.45
-			await _shot(DUEL + "f_shatter_half")
-			# 「诀」一个键按顺序轮放三式；长按「御」转聚气
-			await _wait(1.5)
-			player.mp = player.mp_max()
-			for k in 3:
-				air.cds[k] = 0.0
-			var seq: Array = []
-			for k in 4:
-				seq.append(air.skill_name(air.next_skill()))
-				air.press_art()
-				await _wait(1.4)
-			print("[flair] 「诀」连按四次放出的顺序：%s" % " → ".join(seq))
-			player.threat.clear()
-			player.mp = 20.0
-			air.press_guard()
-			await _wait(0.4)
-			var st_a: String = air.state_name()
-			await _wait(1.0)
-			await _shot(DUEL + "f_buttons")
-			print("[flair] 按住「御」0.4 秒：%s；1.4 秒：%s 灵力 20 -> %d" % [st_a, air.state_name(), int(player.mp)])
-			air.release_guard()
-			await _wait(0.3)
-		await _wait(0.5)
-		await _shot(DUEL + "%s_after" % tag)
-		print("[flair] %s期（档位 %d）：地面按攻击升空=%s 五连打掉木人 %d 血 连击数 %d 木人被击飞=%s 主角仍在空战=%s 高度 %.1f -> %.1f" % [player.realm["name"], air.flair(), entered,
-				int(hp0 - sandbag.hp), air.combo, sandbag.is_launched(), player.st == Player.St.AIR, y_in, player.global_position.y])
-		await _wait(1.6)
-	get_tree().quit()
-
-
-## 瞬身追击一整轮（自检用）：按一下追上去截停，再点两下空中连击，最后一下终结重击；返回终结重击打没打中
-func _duel_air_combo() -> bool:
-	var air := player.air
-	for id: String in AirMoves.JUGGLE:
-		air.press_attack()
-		await _wait_until(func() -> bool: return air.move_id == id and air._hit_done, 1.5)
-		await _wait(0.03)
-	air.press_attack()
-	var ok: bool = await _wait_until(func() -> bool: return _air_state() == Player.AirMelee.A.SMASH and air._hit_done, 1.5)
-	return ok and not air._whiff
 
 
 ## 高速格斗自检用：主角满状态、清掉连段计数，摆到 e 的 +Z 方向 dist 米处并锁定它
@@ -3067,4136 +4800,9 @@ func _spark_setup(e: AirFoe, dist: float, zoom := 7.0) -> void:
 	air._engage = 99.0
 
 
-## `-- --duel-shot --spark [--touch]`：高速格斗这一层（air_moves.gd 的招式表和攻防规则）的自检，逐项打印 [spark]、截图 duel_sp_*：
-##   1 轻 → 轻 → 方向派生挑月 → 瞬身追击 → 空中连击三下 → 终结重击（连追三轮，最后一轮砸地）
-##   2 护体：轻击被挡、削护体值 → 绕身击从背后打进去 → 蓄力重击破防 → 破防硬直里五连全中
-##   3 御风突进（速度 / 到位）、途中按攻击出冲刺攻击、摇杆横推走弧线
-##   4 瞬身：按早了不算、窗口里按 = 闪到背后 → 瞬身反击；对手背后贴着墙时落点换到侧面（合法性检查）
-##   5 主角护体吃蓄力重击被破防；挨打硬直中挣脱；对手挣脱 / 受身 / 浮空第四下自动脱身
-##   6 一个按规则出手的「假玩家」和真人陪练对打 40 秒：双方用过的招、打出的伤害、最长连续被控时间
-func _run_spark_demo() -> void:
-	var AM := Player.AirMelee
-	var air := player.air
-	cam.lock_turn = false
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	await _wait(1.0)
-	player.set_realm(2, false)    # 结丹：没有高境界的瞬步 / 分身花样，看得清基础招式
-	_home()
-	await _wait(0.2)
-	player.take_air()
-	await _wait(0.8)
-	var sb_home := Vector3(-9.0, 18.0, -13.0)
-	sandbag.hp_max = 99999.0
-	if OS.get_cmdline_user_args().has("--spark-dead"):
-		await _spark_dead()
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-clash"):
-		await _spark_clash()
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-moves"):
-		await _spark_moves()
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-aura"):
-		await _spark_aura()
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-otg"):
-		await _spark_otg()
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-perf"):
-		await _spark_perf()
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-tiers"):
-		await _spark_tiers()
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-cam"):
-		# 打斗镜头 / 护体受击的新旧对照（换位按住、平稳回正、护体滑退），流程和指标在 fight_cam_selftest.gd
-		await (load("res://scripts/fight_cam_selftest.gd") as GDScript).call("run", self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--pve-hit"):
-		# 2026-11-30 打野怪的受击反馈 / 伤害飘字分档 / 死亡收尾，流程和指标在 pve_hit_selftest.gd
-		await (load("res://scripts/pve_hit_selftest.gd") as GDScript).call("run", self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-clip"):
-		# 近战穿模（打怪 / 打首领时主角的身体陷进怪模型多深），流程和指标在 melee_clip_selftest.gd
-		await (load("res://scripts/melee_clip_selftest.gd") as GDScript).call("run", self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--flair-tier"):
-		# 2026-12-07 镇岳花样档按境界走（炼虚缩地 / 绕背瞬步 / 分身 / 乱舞），流程和指标在 flair_tier_selftest.gd
-		await (load("res://scripts/flair_tier_selftest.gd") as GDScript).call("run", self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-feat"):
-		# 远处长按蓄力飞过去 / 对拳空间裂缝 / 飞剑打走 / 对波中途别的操作的镜头，流程和指标在 fight_feat_selftest.gd
-		await (load("res://scripts/fight_feat_selftest.gd") as GDScript).call("run", self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-idle"):
-		await _spark_idle(foe, 20.0, 9.0)
-		await _spark_idle(rival, 28.0, 9.0)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-home"):
-		await _spark_homing(sb_home)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--spark-ai"):
-		# 只跑对打（调 AI 用）
-		await _spark_duel(rival, 40.0, "16_duel")
-		await _wait(1.0)
-		await _spark_duel(foe, 25.0, "17_duel_easy")
-		get_tree().quit()
-		return
-
-	# ---- 1. 轻 → 轻 → 挑月 → 瞬身追击 → 空中连击 → 终结重击 ----
-	sandbag.demo_reset(sb_home)
-	_spark_setup(sandbag, 5.0, 6.5)
-	await _wait(0.4)
-	var hp0: float = sandbag.hp
-	for i in 2:
-		air.press_attack()
-		await _wait_until(func() -> bool: return _air_state() == AM.A.ATTACK and air.step == i and air._hit_done, 2.0)
-		await _wait(0.03)
-	Input.action_press("move_forward")
-	air.press_attack()
-	var lift: bool = await _wait_until(func() -> bool: return air.move_id == "d_up" and air._hit_done, 2.0)
-	Input.action_release("move_forward")
-	await _wait(0.04)
-	await _shot(DUEL + "sp_01_lift")
-	print("[spark] 轻 → 轻 → 前 + 攻：出招「%s」命中=%s 木人被打飞=%s 速度 %s" % [air.state_name(), lift, sandbag.is_launched(), sandbag.velocity()])
-	for rnd in 3:
-		var mp0 := player.mp
-		var d0 := player.center().distance_to(sandbag.center())
-		air.press_attack()      # 瞬身追击：截停
-		var j1: bool = await _wait_until(func() -> bool: return air.move_id == "j1" and air._hit_done, 1.5)
-		j1 = j1 and not air._whiff
-		var jug: bool = sandbag.is_juggled()
-		if rnd == 0:
-			await _shot(DUEL + "sp_02_chase")
-		await _wait(0.03)
-		air.press_attack()
-		var j2: bool = await _wait_until(func() -> bool: return air.move_id == "j2" and air._hit_done, 1.5)
-		j2 = j2 and not air._whiff
-		await _wait(0.03)
-		air.press_attack()
-		var j3: bool = await _wait_until(func() -> bool: return air.move_id == "j3" and air._hit_done, 1.5)
-		j3 = j3 and not air._whiff
-		if rnd == 0:
-			await _shot(DUEL + "sp_03_juggle")
-		await _wait(0.03)
-		air.press_attack()      # 终结重击
-		var fin: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH and air._hit_done, 1.5)
-		fin = fin and not air._whiff
-		await _wait(0.03)
-		if rnd == 0:
-			await _shot(DUEL + "sp_04_finisher")
-		print("[spark] 追击 %d：瞬移前相距 %.1fm，截停=%s 浮空=%s 空中连击 %s/%s 终结「%s」命中=%s 又打飞=%s 灵力 %d -> %d 追击计次 %d 连段伤害倍率 %.2f" % [
-				rnd + 1, d0, j1, jug, j2, j3, air.state_name(), fin, sandbag.is_launched() and not sandbag.is_juggled(), int(mp0), int(player.mp),
-				air._chase_n, AirMoves.dmg_scale(air._string_n)])
-		await _wait(0.1)
-	var crashed: bool = await _wait_until(func() -> bool: return sandbag.state == AirFoe.S.DOWN, 3.0)
-	await _wait(0.05)
-	await _shot(DUEL + "sp_05_crash")
-	print("[spark] 三轮追击后：砸地=%s 还能再追=%s 拳脚命中 %d 下 连击数 %d 总伤害 %d" % [crashed, air.chase_ready(), air._string_n, air.combo, int(hp0 - sandbag.hp)])
-	await _wait(2.6)
-
-	# ---- 2. 护体 / 绕身击 / 破防 ----
-	foe.hp_max = 99999.0
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -5.0))
-	_spark_setup(foe, 5.0, 6.5)
-	await _wait(0.6)
-	foe._enter(AirFoe.S.GUARD, 8.0)
-	foe.rig.play("f_guard")
-	var fhp: float = foe.hp
-	for i in 2:
-		air.press_attack()
-		await _wait_until(func() -> bool: return _air_state() == AM.A.ATTACK and air.step == i and air._hit_done, 2.0)
-		await _wait(0.03)
-	print("[spark] 轻击两下打护体：对手掉血 %d（应为 0）护体值 %.1f / %.1f" % [int(fhp - foe.hp), foe.guard_hp, AirMoves.GUARD_MAX])
-	Input.action_press("move_right")
-	air.press_attack()
-	var fl: bool = await _wait_until(func() -> bool: return air.move_id == "d_fl" and air._hit_done, 2.0)
-	Input.action_release("move_right")
-	var f_fwd := Basis(Vector3.UP, foe._facing) * Vector3.FORWARD
-	var behind := f_fwd.dot((player.center() - foe.center()).normalized())
-	await _wait(0.03)
-	await _shot(DUEL + "sp_06_flank")
-	print("[spark] 左右 + 攻：出招「%s」命中=%s 对手掉血 %d 状态 %s 主角在它身后=%s（朝向点积 %.2f）" % [air.state_name(), fl, int(fhp - foe.hp),
-			foe.state_name(), behind < 0.0, behind])
-	await _wait(1.6)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -5.0))
-	_spark_setup(foe, 5.0, 6.5)
-	await _wait(0.6)
-	foe._enter(AirFoe.S.GUARD, 8.0)
-	foe.rig.play("f_guard")
-	fhp = foe.hp
-	air.demo_heavy("fwd", 0.5)
-	var brk: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH and air._hit_done, 2.5)
-	await _wait(0.04)
-	await _shot(DUEL + "sp_07_guard_break")
-	print("[spark] 蓄力过半的重击打护体：命中=%s 对手状态 %s（应为破防、不被打飞=%s）掉血 %d 护体值 %.1f" % [brk, foe.state_name(), not foe.is_launched(),
-			int(fhp - foe.hp), foe.guard_hp])
-	await _wait(0.6)
-	var landed := 0
-	for i in 5:
-		fhp = foe.hp
-		air.press_attack()
-		await _wait_until(func() -> bool: return _air_state() == AM.A.ATTACK and air.step == i and air._hit_done, 2.0)
-		if foe.hp < fhp:
-			landed += 1
-		await _wait(0.03)
-	print("[spark] 破防之后五连：命中 %d / 5 对手被打飞=%s" % [landed, foe.is_launched()])
-	await _wait(2.5)
-
-	# ---- 3. 御风突进 / 冲刺攻击 / 弧线切入 ----
-	sandbag.demo_reset(sb_home)
-	_spark_setup(sandbag, 45.0, 12.0)
-	await _wait(0.4)
-	var mp_d := player.mp
-	air.demo_dash = true
-	await _wait_until(func() -> bool: return _air_state() == AM.A.DASH, 1.0)
-	await _wait(0.3)
-	var v_dash := player.velocity.length()
-	await _shot(DUEL + "sp_08_dash")
-	var t_d := Time.get_ticks_msec()
-	var arrived: bool = await _wait_until(func() -> bool: return _air_state() != AM.A.DASH, 2.5)
-	air.demo_dash = false
-	print("[spark] 御风突进 45m：速度 %.0f m/s，到位=%s（%s）离木人 %.1fm 用时约 %.2fs 耗灵力 %d" % [v_dash, arrived, "收住" if _air_state() == AM.A.IDLE else air.state_name(),
-			player.center().distance_to(sandbag.center()), 0.3 + float(Time.get_ticks_msec() - t_d) * 0.001, int(mp_d - player.mp)])
-	await _wait(0.8)
-	_spark_setup(sandbag, 40.0, 12.0)
-	await _wait(0.3)
-	hp0 = sandbag.hp
-	air.demo_dash = true
-	await _wait_until(func() -> bool: return _air_state() == AM.A.DASH, 1.0)
-	await _wait(0.15)
-	air.press_attack()
-	air.demo_dash = false
-	var dk: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.ATTACK and air.move_id == "dash" and air._hit_done, 2.5)
-	await _wait(0.03)
-	await _shot(DUEL + "sp_09_dash_attack")
-	print("[spark] 突进途中按攻击：冲刺攻击「%s」命中=%s 木人掉血 %d" % [air.state_name(), dk, int(hp0 - sandbag.hp)])
-	await _wait(1.2)
-	sandbag.demo_reset(sb_home)
-	_spark_setup(sandbag, 40.0, 14.0)
-	await _wait(0.3)
-	var from_dir := (sandbag.center() - player.center()).normalized()
-	var side_max := 0.0
-	var p0 := player.center()
-	Input.action_press("move_right")
-	air.demo_dash = true
-	await _wait_until(func() -> bool: return _air_state() == AM.A.DASH, 1.0)
-	while _air_state() == AM.A.DASH:
-		var rel := player.center() - p0
-		side_max = maxf(side_max, (rel - from_dir * rel.dot(from_dir)).length())
-		await get_tree().process_frame
-	air.demo_dash = false
-	Input.action_release("move_right")
-	var to_dir := (sandbag.center() - player.center()).normalized()
-	print("[spark] 突进时摇杆横推：最大偏出直线 %.1fm，到位时绕过了 %d°，离木人 %.1fm" % [side_max, int(rad_to_deg(from_dir.angle_to(to_dir))),
-			player.center().distance_to(sandbag.center())])
-	await _wait(0.8)
-
-	await _spark_homing(sb_home)
-
-	# ---- 4. 瞬身 / 瞬身反击 / 落点合法性 ----
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	_spark_setup(foe, 2.6, 6.0)
-	await _wait(0.6)
-	foe.force_attack(false)
-	await _wait(0.08)
-	var tth := foe.time_to_hit()
-	var early: bool = air.try_vanish_press()
-	await _wait_until(func() -> bool: return foe.time_to_hit() <= 0.18, 2.0)
-	var cue: bool = air.vanish_cue()
-	var mp_v := player.mp
-	var van: bool = air.try_vanish_press()
-	var f_fwd2 := Basis(Vector3.UP, foe._facing) * Vector3.FORWARD
-	var behind2 := f_fwd2.dot((player.center() - foe.center()).normalized())
-	for i in 3:
-		await get_tree().process_frame
-	await _shot(DUEL + "sp_10_vanish")
-	print("[spark] 瞬身：离判定 %.2fs 时按 = %s（应为 false）；窗口里（提示=%s）按 = %s，闪到背后=%s 对手状态 %s 灵力 %d -> %d 可反击=%s 下一次窗口 %.3fs" % [tth, early,
-			cue, van, behind2 < 0.0, foe.state_name(), int(mp_v), int(player.mp), air.counter_ready(), AirMoves.vanish_window(air._vanish_count())])
-	air.press_attack()
-	var ctr: bool = await _wait_until(func() -> bool: return air.move_id == "ctr" and air._hit_done, 2.0)
-	await _shot(DUEL + "sp_11_counter")
-	print("[spark] 瞬身反击：命中=%s 对手被打飞=%s" % [ctr, foe.is_launched()])
-	await _wait(2.2)
-	# 对手背后紧贴一堵墙：瞬身的落点不能在墙里 / 墙后
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	_spark_setup(foe, 2.6, 6.0)
-	var wall := StaticBody3D.new()
-	var wcs := CollisionShape3D.new()
-	var wbox := BoxShape3D.new()
-	wbox.size = Vector3(8.0, 8.0, 1.0)
-	wcs.shape = wbox
-	wall.add_child(wcs)
-	var wmi := MeshInstance3D.new()
-	var wmesh := BoxMesh.new()
-	wmesh.size = wbox.size
-	wmi.mesh = wmesh
-	wall.add_child(wmi)
-	_hall_root.add_child(wall)
-	wall.global_position = foe.center() + Vector3(0.0, 0.0, -1.3)
-	await _wait(0.6)
-	var want_spot := foe.center() + Vector3(0.0, -1.05, -1.7)
-	var legal_raw: bool = air._legal(want_spot, foe.center())
-	foe.force_attack(false)
-	await _wait_until(func() -> bool: return foe.time_to_hit() <= 0.18, 2.0)
-	var van2: bool = air.try_vanish_press()
-	for i in 3:
-		await get_tree().process_frame
-	await _shot(DUEL + "sp_12_vanish_wall")
-	var pz := player.global_position.z - foe.global_position.z
-	print("[spark] 对手背后贴墙：背后那个落点合法=%s（应为 false）；瞬身=%s 实际落点相对对手 (%.1f, %.1f, %.1f) 没进墙=%s" % [legal_raw, van2,
-			player.global_position.x - foe.global_position.x, player.global_position.y - foe.global_position.y, pz, pz > -0.8 + 0.3])
-	var low: Vector3 = air.safe_spot(Vector3(30.0, 0.6, 30.0), Vector3(30.0, -3.0, 32.0))
-	var edge: Vector3 = air.safe_spot(Vector3(player.bound - 0.5, 12.0, 0.0), Vector3(player.bound + 2.0, 11.0, 0.0))
-	print("[spark] 落点在地面以下 → 改到 y=%.2f（≥ 0.7）；落点出界 → 改到 x=%.1f（界 %.0f）" % [low.y, edge.x, player.bound])
-	wall.queue_free()
-	await _wait(1.5)
-
-	# ---- 5. 被破防 / 挣脱 / 对手的挣脱与受身 ----
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	_spark_setup(foe, 2.6, 6.0)
-	await _wait(0.6)
-	foe.force_attack(true)
-	await _wait_until(func() -> bool: return foe.time_to_hit() <= 0.45, 2.5)
-	air.press_guard()       # 离判定还有 0.45 秒：不在瞬身窗口里，只是普通护体
-	await _wait_until(func() -> bool: return foe.state == AirFoe.S.STRIKE and foe._hit_done, 2.5)
-	await _wait(0.04)
-	await _shot(DUEL + "sp_13_player_crush")
-	print("[spark] 护体硬接红光重击：主角状态「%s」气血 %d" % [air.state_name(), int(player.melee.hp)])
-	air.release_guard()
-	await _wait(1.6)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	_spark_setup(foe, 2.6, 6.0)
-	await _wait(0.6)
-	foe.force_attack(false)
-	await _wait_until(func() -> bool: return _air_state() == AM.A.HURT, 2.5)
-	var b0 := air.burst
-	var can_b: bool = air.can_burst()
-	air.press_guard()
-	air.release_guard()
-	await _wait(0.06)
-	await _shot(DUEL + "sp_14_burst")
-	print("[spark] 挨打硬直中按「御」：可挣脱=%s 罡气 %.1f -> %.1f 主角状态「%s」对手状态 %s 被震开到 %.1fm" % [can_b, b0, air.burst, air.state_name(),
-			foe.state_name(), player.center().distance_to(foe.center())])
-	await _wait(1.5)
-	rival.hp_max = 99999.0
-	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -3.0))
-	rival.ai_enabled = true
-	rival._cd = 99.0
-	rival._vanish_cd = 99.0
-	rival._volley_cd = 99.0
-	rival._shoot_cd = 99.0
-	rival._dash_cd = 99.0
-	await get_tree().process_frame      # 等它这一帧把水平定下来（那时会重掷挣脱的下数），再设成第 4 下挣脱
-	rival._burst_at = 4
-	rival.no_react = true   # 这几项是照剧本直接打它：让它不自己护体 / 瞬身，结果才是确定的（对打前再放开）
-	_spark_setup(rival, 3.0, 6.0)
-	await _wait(0.3)
-	var rs: Array = []
-	for i in 4:
-		rs.append(rival.air_hit(player, {"dmg": 5.0, "dir": Vector3(0.0, 0.0, -1.0), "kb": 3.0, "stun": 0.5, "launch": "", "heavy": false}))
-		await _wait(0.1)
-	var r_after: int = rival.air_hit(player, {"dmg": 5.0, "dir": Vector3(0.0, 0.0, -1.0), "kb": 3.0, "stun": 0.5, "launch": "", "heavy": false})
-	await _shot(DUEL + "sp_15_foe_burst")
-	print("[spark] 对手连挨 4 下（设定第 4 下挣脱）：罡气 1 -> %.1f 主角状态「%s」随后再打返回 %d（-1 = 无敌中）" % [rival.burst, air.state_name(), r_after])
-	await _wait(1.2)
-	rival._cd = 99.0
-	rival._burst_at = 99
-	var t_l := Time.get_ticks_msec()
-	rival.air_hit(player, {"dmg": 5.0, "dir": Vector3(0.0, 0.25, -1.0).normalized(), "kb": 40.0, "stun": 1.0, "launch": "fwd", "heavy": true})
-	await _wait_until(func() -> bool: return rival.state != AirFoe.S.BLOWN, 3.0)
-	print("[spark] 对手被打飞后受身：%.2fs 后稳住（表 %.2fs × 水平系数），状态 %s" % [float(Time.get_ticks_msec() - t_l) * 0.001, AirMoves.tech_time(1), rival.state_name()])
-	await _wait(1.5)
-	rival._cd = 99.0
-	rival.air_hit(player, {"dmg": 5.0, "dir": Vector3(0.0, 0.25, -1.0).normalized(), "kb": 30.0, "stun": 1.0, "launch": "fwd", "heavy": true})
-	await _wait(0.15)
-	var js: Array = []
-	for i in 4:
-		rival.air_hit(player, {"dmg": 5.0, "dir": Vector3(0.0, 0.0, -1.0), "kb": 2.0, "stun": 0.6, "launch": "", "heavy": false})
-		js.append(rival.state_name())
-		await _wait(0.12)
-	print("[spark] 对手浮空连挨 4 下：状态依次 %s（第 4 下应脱身）" % " → ".join(js))
-	await _wait(1.5)
-
-	# ---- 6. 假玩家分别和真人陪练、魔修对打 ----
-	rival.no_react = false
-	await _spark_duel(rival, 40.0, "16_duel")
-	await _wait(1.0)
-	foe.hp_max = 900.0
-	await _spark_duel(foe, 25.0, "17_duel_easy")
-	await _wait(0.5)
-	get_tree().quit()
-
-
-## 高速格斗自检 · 主角悬停不动、不还手：对手应该自己靠上来打（主动性）。打印它经历的状态、多久第一次打到主角、最后离多远
-func _spark_idle(e: AirFoe, dist: float, secs: float) -> void:
-	var air := player.air
-	e.demo_reset(player.global_position + Vector3(0.0, 0.0, -dist))
-	e.ai_enabled = true
-	_spark_setup(e, dist, 10.0)
-	e._cd = 0.5
-	var seen := {}
-	var first_hit := -1.0
-	var tt := 0.0
-	var d_min := dist
-	while tt < secs:
-		tt += get_process_delta_time()
-		seen[e.state_name()] = true
-		d_min = minf(d_min, player.center().distance_to(e.center()))
-		if first_hit < 0.0 and player.melee.hp < 100.0:
-			first_hit = tt
-		if player.st != Player.St.AIR:
-			player.take_air()
-		await get_tree().process_frame
-	print("[spark] 主角悬停不还手 %d 秒，「%s」从 %dm 外：经历 %s；第一次打到主角 %.1fs；最近到 %.1fm，最后相距 %.1fm；主角气血 %d 状态「%s」；它的状态机 %d 冷却 %.2f 灵力 %d" % [
-			int(secs), e.display_name, int(dist), seen.keys(), first_hit, d_min, player.center().distance_to(e.center()), int(player.melee.hp),
-			air.state_name(), int(e.state), e._cd, int(e.mp)])
-	e.ai_enabled = false
-	await _wait(1.0)
-
-
-## `-- --duel-shot --zone [--touch]`：斗法台（spar_zone.gd）自检，打印 [zone]、截图 duel_zone_*：
-##   从出生点望过去 → 走到台前（石碑、界线、石柱、悬着的陪练）→ 走到石碑前换档 → 腾空靠近开打（假玩家打 12 秒）
-##   → 打赢升档 → 在台上陨落：送回出生点，陪练收手回满
-func _run_zone_demo() -> void:
-	var air := player.air
-	var z := spar
-	var c := SparZone.CENTER
-	var d := SparZone.way()
-	var yaw := atan2(-d.x, -d.z)
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	await _wait(1.0)
-	player.set_realm(2, false)
-	# 1. 从出生点望过去
-	_home()
-	player.face_now(yaw)
-	cam.snap(yaw, -0.02, 6.5)
-	await _wait(0.6)
-	await _shot(DUEL + "zone_01_from_spawn")
-	print("[zone] 斗法台中心 %s 半径 %.0f，离出生点 %.0fm；陪练「%s」水平 %.2f 气血 %d 在 %s 状态 %s" % [c, SparZone.R, c.length(),
-			z.partner.display_name, z.partner.skill, int(z.partner.hp_max), z.partner.global_position.snapped(Vector3.ONE * 0.1), z.partner.state_name()])
-	# 2. 台前
-	player.global_position = SparZone.entrance(24.0) + Vector3(0.0, 0.1, 0.0)
-	cam.snap(yaw, -0.1, 10.0)
-	await _wait(0.6)
-	await _shot(DUEL + "zone_02_entrance")
-	# 3. 走到石碑前换档
-	var seen: Array = []
-	for i: int in [2, 1]:
-		player.global_position = z.stele_pos(i) - d * 1.6 + Vector3(0.0, 0.1, 0.0)
-		await _wait(0.5)
-		seen.append("%s（水平 %.2f 气血 %d）" % [z.partner.display_name, z.partner.skill, int(z.partner.hp_max)])
-	cam.snap(yaw, -0.12, 7.0)
-	await _wait(0.3)
-	await _shot(DUEL + "zone_03_tier")
-	print("[zone] 走到「高手」「进阶」碑前：%s；当前档 %d" % [" → ".join(seen), z.tier])
-	# 4. 腾空靠近：陪练应当自己迎上来
-	player.global_position = c + Vector3(0.0, 0.1, 26.0)
-	await _wait(0.2)
-	var idle_before: String = z.partner.state_name()
-	player.take_air()
-	await _wait(0.9)
-	player.global_position = c + Vector3(0.0, SparZone.HOVER, 20.0)
-	player.velocity = Vector3.ZERO
-	var woke: bool = await _wait_until(func() -> bool: return z.partner.state != AirFoe.S.IDLE, 3.0)
-	print("[zone] 人在地面时陪练「%s」；腾空到 20 米内它迎上来=%s" % [idle_before, woke])
-	await _spark_duel(z.partner, 12.0, "zone_04_fight", false)
-	z.partner.ai_enabled = true
-	# 5. 打赢升档
-	var t_was: int = z.tier
-	z.partner.hp = 1.0
-	z.partner.air_hit(player, {"dmg": 50.0, "dir": Vector3(0.0, 0.0, -1.0), "kb": 3.0, "stun": 0.5, "launch": "", "heavy": false, "burst": true})
-	await _wait(0.3)
-	var dead_now: bool = not z.partner.is_alive()
-	await _wait_until(func() -> bool: return z.partner.is_alive(), 9.0)
-	await _wait(0.4)
-	await _shot(DUEL + "zone_05_next_tier")
-	print("[zone] 打赢：陪练溃散=%s 胜场 %d 档位 %d -> %d，重新凝聚出来的是「%s」气血 %d/%d 离台心 %.1fm" % [dead_now, z.wins, t_was, z.tier,
-			z.partner.display_name, int(z.partner.hp), int(z.partner.hp_max), z.partner.global_position.distance_to(c + Vector3(0.0, SparZone.HOVER, 0.0))])
-	# 6. 在台上陨落：送回出生点，陪练收手回满
-	if player.st != Player.St.AIR:
-		player.take_air()
-		await _wait(0.9)
-	player.global_position = c + Vector3(0.0, SparZone.HOVER, 6.0)
-	z.partner.hp = z.partner.hp_max * 0.5
-	player.melee.hp = 3.0
-	air._iframe = 0.0
-	var r: int = air.receive_attack(z.partner, {"dmg": 10.0, "dir": Vector3(0.0, 0.0, 1.0), "heavy": true, "kb": 26.0, "contact": player.center()})
-	for i in 3:
-		await get_tree().process_frame
-	await _shot(DUEL + "zone_06_dead")
-	var st_dead: String = air.state_name()
-	var back: bool = await _wait_until(func() -> bool: return not player.dead and player.st == Player.St.GROUND, 8.0)
-	await _wait(1.2)
-	await _shot(DUEL + "zone_07_respawn")
-	print("[zone] 在台上陨落：返回 %d 状态「%s」；回到出生点=%s 位置 %s 气血 %d；陪练气血 %d/%d 状态 %s" % [r, st_dead, back,
-			player.global_position.snapped(Vector3.ONE * 0.1), int(player.melee.hp), int(z.partner.hp), int(z.partner.hp_max), z.partner.state_name()])
-	get_tree().quit()
-
-
-## 高速格斗自检 · 飞剑对波（`-- --duel-shot --spark --spark-clash`）：和高手水平的陪练对三次 —— 不点 / 每秒点 5 下 / 每秒点 10 下，
-## 打印交汇点随时间的位置、双方灵力、镜头换过哪些机位、谁赢，按机位截图 duel_sp_2x_clash_*（能量束、交汇光核、压制、终爆）
-func _spark_clash() -> void:
-	var air := player.air
-	for mash: float in [0.0, 5.0, 10.0]:
-		var tag := "sp_2%d_clash" % (0 if mash < 1.0 else (1 if mash < 7.0 else 2))
-		rival.hp_max = 99999.0
-		rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -26.0))
-		rival.skill = 0.92
-		rival.ai_enabled = true
-		rival._cd = 99.0
-		rival._shoot_cd = 99.0
-		rival._dash_cd = 99.0
-		rival._vanish_cd = 99.0
-		_spark_setup(rival, 26.0, 12.0)
-		air.demo_mash = mash
-		await _wait(0.4)
-		rival._start_volley(0.3)
-		var t_w := Time.get_ticks_msec()
-		while Time.get_ticks_msec() - t_w < 350:
-			await get_tree().process_frame
-		air.press_shot()
-		var began: bool = await _wait_until(func() -> bool: return air.in_clash(), 3.0)
-		var hp0: float = player.melee.hp
-		var rhp: float = rival.hp
-		var mp0 := player.mp
-		var rmp: float = rival.mp
-		var track: Array = []
-		var shots := {}
-		var tt := 0.0
-		var next := 0.0
-		var u_last := 0.5
-		while air.in_clash() and tt < 12.0:
-			tt += get_process_delta_time()
-			u_last = air.clash_u()
-			if tt >= next:
-				next += 0.6
-				track.append("%.2f" % u_last)
-			var sh: int = air._clash_shot
-			if not shots.has(sh) and air._clash_shot_t > 0.35:
-				shots[sh] = true
-				await _shot(DUEL + "%s_cam%d" % [tag, sh])
-			await get_tree().process_frame
-		for i in 4:
-			await get_tree().process_frame
-		await _shot(DUEL + "%s_boom" % tag)
-		await _wait(0.25)
-		await _shot(DUEL + "%s_after" % tag)
-		print("[spark] 对波（每秒点 %d 下，对手水平 %.2f）：进入=%s 用时 %.1fs 交汇点 %s → 结局 %s；主角灵力 %d -> %d 对手灵力 %d -> %d；镜头机位 %s；主角气血 %d -> %d 对手掉血 %d 被轰飞=%s" % [
-				int(mash), rival.skill, began, tt, " ".join(track), "主角赢" if u_last > 0.5 else "主角输", int(mp0), int(player.mp), int(rmp), int(rival.mp),
-				shots.keys(), int(hp0), int(player.melee.hp), int(rhp - rival.hp), rival.is_launched()])
-		air.demo_mash = 0.0
-		await _wait(2.6)
-		if player.dead:
-			await _wait_until(func() -> bool: return not player.dead, 6.0)
-			await _wait(0.6)
-		if player.st != Player.St.AIR:
-			player.take_air()
-			await _wait(0.9)
-	# 贴身、贴地时触发：应先把两个人拉开到安全距离、抬到离地够高，再开始相持
-	rival.demo_reset(Vector3(8.0, 1.2, 60.0))
-	rival.ai_enabled = true
-	rival._cd = 99.0
-	rival._volley_cd = 99.0
-	rival._shoot_cd = 99.0
-	rival._dash_cd = 99.0
-	_spark_setup(rival, 3.0, 9.0)
-	air.demo_mash = 6.0
-	await _wait(0.4)
-	var d_was := player.center().distance_to(rival.center())
-	var y_was := player.global_position.y
-	var mp_was := player.mp
-	var ok_c: bool = air.start_clash(rival)
-	for i in 3:
-		await get_tree().process_frame
-	await _shot(DUEL + "sp_23_clash_close_a")
-	var u_mid := air.clash_u()
-	var mp_mid := player.mp
-	await _wait(0.7)
-	await _shot(DUEL + "sp_23_clash_close_b")
-	print("[spark] 贴身贴地触发对波：进入=%s 两人相距 %.1fm -> %.1fm（安全距离 %.0f）主角离地 %.1fm -> %.1fm 对手离地 %.1fm（下限 %.1f）；拉开期间交汇点 %.2f 灵力 %d -> %d" % [
-			ok_c, d_was, player.center().distance_to(rival.center()), air.CLASH_SAFE, y_was, player.global_position.y, rival.global_position.y,
-			air.CLASH_ALT, u_mid, int(mp_was), int(mp_mid)])
-	await _wait_until(func() -> bool: return not air.in_clash(), 10.0)
-	air.demo_mash = 0.0
-	rival.skill = 0.8
-
-
-## 高速格斗自检 · 投技 / 拳劲对拼 / 瞬身剑诀（`-- --duel-shot --spark --spark-moves [--touch]`），截图 duel_sp_3x_*：
-##   投技：对护体的对手 摇杆后拉 + 攻 → 擒住、抡、甩飞；紧接着再抓（刚被摔过）应该抓空；对正在出手的对手也抓不住
-##   对手的擒拿：主角举着护体被擒住 → 不点被甩出去；连点四下挣开
-##   拳劲对拼：两边同时出手自然触发一次；另外直接开两场，不点（输）和每秒点 9 下（赢）
-##   瞬身剑诀：瞬身之后按「剑」→ 贴脸一轮飞剑把对手轰飞
-func _spark_moves() -> void:
-	var AM := Player.AirMelee
-	var air := player.air
-	foe.hp_max = 99999.0
-	rival.hp_max = 99999.0
-	# ---- 投技 ----
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -3.0))
-	_spark_setup(foe, 3.0, 7.0)
-	await _wait(0.5)
-	foe._enter(AirFoe.S.GUARD, 8.0)
-	foe.rig.play("f_guard")
-	var fhp: float = foe.hp
-	Input.action_press("move_back")
-	await get_tree().process_frame
-	var ready: bool = air.throw_ready()
-	air.press_attack()
-	var st0: String = air.state_name()
-	var held: bool = await _wait_until(func() -> bool: return foe.state == AirFoe.S.GRABBED, 1.5)
-	await _wait(0.3)
-	await _shot(DUEL + "sp_30_throw_spin")
-	Input.action_release("move_back")
-	var thrown: bool = await _wait_until(func() -> bool: return foe.state == AirFoe.S.BLOWN, 2.0)
-	var v_t: float = foe.velocity().length()
-	await _wait(0.06)
-	await _shot(DUEL + "sp_31_throw_release")
-	print("[spark] 投技（对护体的对手 后拉 + 攻）：按钮提示「擒」=%s 出招「%s」擒住=%s 甩飞=%s 速度 %.0f m/s 对手掉血 %d 可追击=%s" % [ready, st0, held, thrown, v_t,
-			int(fhp - foe.hp), air.chase_ready()])
-	air.press_attack()
-	await _wait(0.12)
-	print("[spark] 甩出去后再按「攻」：主角「%s」追击次数 %d 离对手 %.1fm" % [air.state_name(), air._chase_n, player.center().distance_to(foe.global_position)])
-	await _wait(2.4)
-	_spark_setup(foe, 3.0, 7.0)
-	foe._enter(AirFoe.S.GUARD, 8.0)
-	foe._ungrab = 3.0
-	Input.action_press("move_back")
-	await get_tree().process_frame
-	air.press_attack()
-	await _wait(0.35)
-	var again: bool = foe.state == AirFoe.S.GRABBED
-	Input.action_release("move_back")
-	await _wait(1.0)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -3.0))
-	_spark_setup(foe, 3.0, 7.0)
-	await _wait(0.4)
-	foe.force_attack(false)
-	Input.action_press("move_back")
-	await get_tree().process_frame
-	air.press_attack()
-	await _wait(0.35)
-	var vs_atk: bool = foe.state == AirFoe.S.GRABBED
-	Input.action_release("move_back")
-	print("[spark] 刚被摔过再抓：擒住=%s（应为 false）；对正在出手的对手：擒住=%s（应为 false）主角状态「%s」" % [again, vs_atk, air.state_name()])
-	await _wait(1.8)
-	# ---- 对手的擒拿 ----
-	for taps: int in [0, 4]:
-		rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.8))
-		rival.ai_enabled = true
-		rival._cd = 99.0
-		rival._volley_cd = 99.0
-		rival._shoot_cd = 99.0
-		rival._dash_cd = 99.0
-		rival._vanish_cd = 99.0
-		_spark_setup(rival, 2.8, 7.0)
-		await _wait(0.5)
-		air.press_guard()
-		await _wait(0.3)
-		rival._begin_grab()
-		var php: float = player.melee.hp
-		var caught: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.GRABBED, 2.0)
-		if taps == 0:
-			await _wait(0.2)
-			await _shot(DUEL + "sp_32_grabbed")
-		for i in taps:
-			await _wait(0.08)
-			air.press_attack()
-		await _wait_until(func() -> bool: return _air_state() != AM.A.GRABBED, 2.0)
-		var st_g: String = air.state_name()
-		air.release_guard()
-		await _wait(0.3)
-		print("[spark] 对手擒拿（主角举着护体）连点 %d 下：被擒=%s 之后主角「%s」气血 %d -> %d 对手状态 %s" % [taps, caught, st_g, int(php), int(player.melee.hp), rival.state_name()])
-		await _wait(2.2)
-		if player.st != Player.St.AIR:
-			player.take_air()
-			await _wait(0.9)
-	# ---- 拳劲对拼 ----
-	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.8))
-	rival.ai_enabled = true
-	rival._cd = 99.0
-	rival._vanish_cd = 99.0
-	rival.no_react = true
-	_spark_setup(rival, 2.8, 8.0)
-	air._brawl_cd = 0.0
-	await _wait(0.5)
-	rival.force_attack(false)
-	await _wait_until(func() -> bool: return rival.state == AirFoe.S.STRIKE, 2.0)
-	air.press_attack()
-	var nat: bool = await _wait_until(func() -> bool: return air.in_brawl(), 0.6)
-	air.demo_mash = 9.0
-	print("[spark] 两边同时出手：自然进入拳劲对拼=%s" % nat)
-	if nat:
-		# 2026-11-25 开场的时停：停住的半拍里截一张（空间波动 + 小光晕，两个人定着），放开的那一下再截一张
-		await _wait(0.14)
-		var frozen_mid: bool = air._brawl_intro and Combat.frozen()
-		await _shot(DUEL + "sp_33_brawl_0a")
-		var t_in := Time.get_ticks_msec()
-		await _wait_until(func() -> bool: return not air._brawl_intro, 1.0)
-		for i in 2:
-			await get_tree().process_frame
-		await _shot(DUEL + "sp_33_brawl_0b")
-		print("[spark] 对拼开场时停：停住的半拍里还定着=%s，放开后出拳数 %d（截图时），时停设定 %.2fs" % [frozen_mid, air._brawl_n, Player.AirMelee.BRAWL_FREEZE])
-		# 第一次换位：冲到一半截一张（残影、拖线、速度线），冲到位对撞那一下再截一张（空间波动、碎裂）
-		var hops := [0]
-		var was_mv := [false]
-		var cnt := func() -> void:
-			var mv: bool = air._brawl_mv >= 0.0
-			if mv and not was_mv[0]:
-				hops[0] = int(hops[0]) + 1
-			was_mv[0] = mv
-		get_tree().process_frame.connect(cnt)
-		await _wait_until(func() -> bool: return air._brawl_mv >= 0.05, 1.5)
-		var mid_c: Vector3 = air._brawl_c
-		await _shot(DUEL + "sp_33_brawl_a")
-		await _wait_until(func() -> bool: return air._brawl_mv < 0.0, 0.5)
-		for i in 3:
-			await get_tree().process_frame
-		await _shot(DUEL + "sp_33_brawl_b")
-		print("[spark] 对拼换位：冲刺全程 %.2fs 路程 %.1fm（合 %.0f m/s）；截图时冲到 %.1fm 处；空间扭曲强度 %.3f" % [Player.AirMelee.BRAWL_MOVE_T,
-				air._brawl_from.distance_to(air._brawl_to), air._brawl_from.distance_to(air._brawl_to) / Player.AirMelee.BRAWL_MOVE_T,
-				air._brawl_from.distance_to(mid_c), Vfx.warp_k])
-		await _wait(0.25)
-		await _shot(DUEL + "sp_33_brawl_c")
-		await _wait_until(func() -> bool: return not air.in_brawl(), 5.0)
-		get_tree().process_frame.disconnect(cnt)
-		print("[spark] 这一场对拼一共换位 %d 次" % int(hops[0]))
-		await _wait(0.1)
-		await _shot(DUEL + "sp_34_brawl_end")
-		print("[spark] 对拼（每秒点 9 下）：优势条 %.2f 对手被打飞=%s 可追击=%s" % [air.brawl_u(), rival.is_launched(), air.chase_ready()])
-	air.demo_mash = 0.0
-	await _wait(2.5)
-	for mash: float in [0.0, 9.0]:
-		rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.8))
-		rival.ai_enabled = true
-		rival._cd = 99.0
-		rival.no_react = true
-		_spark_setup(rival, 2.8, 8.0)
-		await _wait(0.4)
-		air.demo_mash = mash
-		var p0 := player.global_position
-		air._start_brawl(rival)
-		var far := 0.0
-		var tb := 0.0
-		while air.in_brawl() and tb < 6.0:
-			tb += get_process_delta_time()
-			far = maxf(far, player.global_position.distance_to(p0))
-			await get_tree().process_frame
-		await _wait(0.15)
-		print("[spark] 直接开一场对拼（每秒点 %d 下）：用时 %.1fs 优势条 %.2f → %s；期间最远闪到 %.1fm 外；主角「%s」气血 %d 对手被打飞=%s" % [int(mash), tb, air.brawl_u(),
-				"主角赢" if air.brawl_u() >= 0.5 else "主角输", far, air.state_name(), int(player.melee.hp), rival.is_launched()])
-		air.demo_mash = 0.0
-		await _wait(2.5)
-		if player.dead:
-			await _wait_until(func() -> bool: return not player.dead, 6.0)
-			await _wait(0.6)
-		if player.st != Player.St.AIR:
-			player.take_air()
-			await _wait(0.9)
-	rival.no_react = false
-	# ---- 瞬身剑诀 ----（先把陪练请走，免得它在旁边插手）
-	rival.ai_enabled = false
-	rival.demo_reset(player.global_position + Vector3(34.0, 0.0, 34.0))
-	await _wait(0.5)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	_spark_setup(foe, 2.6, 7.0)
-	await _wait(0.6)
-	foe.force_attack(false)
-	await _wait_until(func() -> bool: return foe.time_to_hit() <= 0.18, 2.0)
-	print("[spark] （瞬身剑诀前）主角 %s「%s」陨落=%s 灵力 %d 对手 %s 离判定 %.2fs 相距 %.1fm" % [player.state_text(), air.state_name(), player.dead, int(player.mp),
-			foe.state_name(), foe.time_to_hit(), player.center().distance_to(foe.global_position)])
-	var van: bool = air.try_vanish_press()
-	var mp0 := player.mp
-	fhp = foe.hp
-	await get_tree().process_frame
-	air.press_shot()
-	for i in 3:
-		await get_tree().process_frame
-	await _shot(DUEL + "sp_35_counter_blast")
-	await _wait(0.4)
-	print("[spark] 瞬身=%s 之后按「剑」：对手被轰飞=%s 掉血 %d 灵力 %d -> %d" % [van, foe.is_launched(), int(fhp - foe.hp), int(mp0), int(player.mp)])
-	await _wait(1.0)
-
-
-## 自检用：把对手摆到主角前方 dist 米、离地 h 米，一记重手往下打，等它砸进地里。返回砸没砸实
-func _otg_slam(e: AirFoe, dist: float, h: float) -> bool:
-	var air := player.air
-	e.demo_reset(player.global_position + Vector3(0.0, 0.0, -dist))
-	_spark_setup(e, dist, 8.0)
-	player.global_position.y = h
-	e.global_position.y = h
-	await _wait(0.4)
-	air._launched = e
-	e.air_hit(player, {"dmg": 6.0, "dir": Vector3(0.0, -1.0, -0.15).normalized(), "kb": 36.0, "stun": 1.0, "launch": "down", "heavy": true,
-			"burst": true, "contact": e.center()})
-	return await _wait_until(func() -> bool: return e.is_downed(), 2.5)
-
-
-## 高速格斗自检 · 坠地追击 / 弹开气弹（`-- --duel-shot --spark --spark-otg [--touch]`），截图 duel_sp_5x_*：
-##   坠星踏：把对手砸进地里 → 「攻」提示变「踏」→ 按下去俯冲踩实；同一次坠地不能补第二发；对手之后照常起身
-##   剑雨灌顶：再砸一次 → 按「剑」，飞剑从坑上空插下去、最后一波炸开，耗灵力
-##   弹开气弹：举着护体吃三发气弹（不掉血、耗灵力少）；不举护体、气弹快到时按「攻」抽回去打中对手；身边没有气弹时按「攻」照常出拳
-func _spark_otg() -> void:
-	var air := player.air
-	cam.lock_turn = true          # 和实际游玩一样：镜头自己转向锁定的对手（砸下去之后要能看见坑）
-	foe.hp_max = 99999.0
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	rival.demo_reset(player.global_position + Vector3(50.0, 0.0, 50.0))
-	var events := {}
-	var on_ev := func(kind: String, _info: Dictionary) -> void:
-		events[kind] = int(events.get(kind, 0)) + 1
-	player.melee.combat_event.connect(on_ev)
-	# ---- 坠星踏 ----
-	var down: bool = await _otg_slam(foe, 6.0, 9.0)
-	await get_tree().process_frame
-	var ready: bool = air.otg_ready()
-	var fhp: float = foe.hp
-	var p_far := player.global_position
-	air.press_attack()
-	var st0: String = air.state_name()
-	await _wait(0.07)
-	await _shot(DUEL + "sp_50_stomp_dive")
-	await _wait_until(func() -> bool: return air._stomp_ph == 1, 1.0)
-	for i in 2:
-		await get_tree().process_frame
-	await _shot(DUEL + "sp_51_stomp_land")
-	var again: bool = air.otg_ready()
-	print("[spark] 坠星踏：对手砸进地里=%s 按钮提示「踏」=%s 出招「%s」；对手掉血 %d；主角从 %.0fm 外落到离对手 %.1fm；同一次坠地还能再补=%s（应为 false）" % [down, ready, st0,
-			int(fhp - foe.hp), p_far.distance_to(foe.global_position), player.global_position.distance_to(foe.global_position), again])
-	await _wait(0.5)
-	await _shot(DUEL + "sp_52_stomp_after")
-	await _wait(1.2)
-	print("[spark] 　　踏完 1.7 秒后：对手状态 %s（应已起身）主角「%s」离地 %.1fm" % [foe.state_name(), air.state_name(), player.global_position.y])
-	# ---- 剑雨灌顶 ----
-	await _wait(1.0)
-	down = await _otg_slam(foe, 6.0, 9.0)
-	await get_tree().process_frame
-	ready = air.otg_ready()
-	fhp = foe.hp
-	var mp0 := player.mp
-	air.press_shot()
-	await _wait(0.38)
-	await _shot(DUEL + "sp_53_rain")
-	await _wait_until(func() -> bool: return air._rain_t < 0.0, 1.5)
-	for i in 3:
-		await get_tree().process_frame
-	await _shot(DUEL + "sp_54_rain_land")
-	print("[spark] 剑雨灌顶：对手砸进地里=%s 可补=%s；对手掉血 %d；灵力 %d -> %d；主角仍在空中 %.1fm 高" % [down, ready, int(fhp - foe.hp), int(mp0), int(player.mp),
-			player.global_position.y])
-	await _wait(2.4)
-	# ---- 弹开气弹：护体中单手拨开 ----
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -13.0))
-	_spark_setup(foe, 13.0, 7.5)
-	await _wait(0.5)
-	events.clear()
-	var php: float = player.melee.hp
-	mp0 = player.mp
-	air.press_guard()
-	await _wait(0.4)       # 过了「刚按下护体 = 瞬身」的那一小段
-	for i in 3:
-		foe._fire_bolt(player.center())
-		await _wait_until(func() -> bool: return foe._bolts.is_empty(), 1.5)
-		if i == 1:
-			await _shot(DUEL + "sp_55_swat_guard")
-		await _wait(0.12)
-	print("[spark] 护体中吃三发气弹：单手拨开 %d 次，气血 %d -> %d（应不掉），灵力 %d -> %d（一发耗 %d，硬挡是 6）" % [int(events.get("air_swat", 0)), int(php),
-			int(player.melee.hp), int(mp0), int(player.mp), int(Player.AirMelee.Moves.SWAT_MP)])
-	air.release_guard()
-	await _wait(0.5)
-	# ---- 弹开气弹：快打到时按「攻」抽回去 ----
-	events.clear()
-	fhp = foe.hp
-	php = player.melee.hp
-	foe._fire_bolt(player.center())
-	var early: bool = air.swat_cue()
-	await _wait_until(func() -> bool: return foe.bolt_eta(player.center()) <= 0.2, 1.5)
-	var cue: bool = air.swat_cue()
-	air.press_attack()
-	var st1: String = air.state_name()
-	for i in 3:
-		await get_tree().process_frame
-	await _shot(DUEL + "sp_56_swat_back")
-	await _wait_until(func() -> bool: return foe._bolts.is_empty(), 1.5)
-	await _wait(0.1)
-	print("[spark] 气弹快到时按「攻」：刚发出来时提示=%s（应为 false）快到时提示「弹」=%s 抽回 %d 次，主角状态「%s」（没有冲出去出拳）气血 %d -> %d；对手掉血 %d 状态 %s" % [early, cue,
-			int(events.get("air_swat", 0)), st1, int(php), int(player.melee.hp), int(fhp - foe.hp), foe.state_name()])
-	await _wait(1.0)
-	events.clear()
-	air.press_attack()
-	await _wait(0.15)
-	print("[spark] 身边没有气弹时按「攻」：主角「%s」（照常出手），弹开 %d 次" % [air.state_name(), int(events.get("air_swat", 0))])
-	player.melee.combat_event.disconnect(on_ev)
-	await _wait(1.0)
-
-
-## 逐境界量一招：start 出招，之后 secs 秒里记对手被打出去的最大速度 / 飞了多远、顿帧、镜头震动、空间扭曲的峰值、特效根下新冒出来的节点数
-func _tier_measure(e: Node3D, start: Callable, secs: float) -> Dictionary:
-	var added := [0]
-	var on_add := func(n: Node) -> void:
-		if n.get_parent() == Vfx.root:
-			added[0] = int(added[0]) + 1
-	get_tree().node_added.connect(on_add)
-	var p0: Vector3 = e.global_position
-	var out := {"spd": 0.0, "stop": 0.0, "trauma": 0.0, "warp": 0.0, "far": 0.0, "vfx": 0}
-	start.call()
-	var t := 0.0
-	while t < secs:
-		await get_tree().process_frame
-		t += get_process_delta_time()
-		if e.has_method("velocity"):
-			out["spd"] = maxf(float(out["spd"]), (e.call("velocity") as Vector3).length())
-		out["stop"] = maxf(float(out["stop"]), Combat._stop)
-		out["trauma"] = maxf(float(out["trauma"]), cam._trauma)
-		out["warp"] = maxf(float(out["warp"]), Vfx.warp_k)
-		out["far"] = maxf(float(out["far"]), e.global_position.distance_to(p0))
-	get_tree().node_added.disconnect(on_add)
-	out["vfx"] = int(added[0])
-	return out
-
-
-## 各境界战斗表现的逐阶段核对（`-- --duel-shot --spark --spark-tiers [--touch]`，配 `--rendering-method gl_compatibility` 看手机档），打印 [tier]：
-##   地面（炼气 / 筑基 / 结丹）：对刀客出一记轻斩、一记重劈 —— 顿帧、镜头震动、新增特效节点
-##   空战（结丹 ~ 大乘）：一记冲拳、一记蓄满的崩拳 —— 对手被打出去的速度和距离、顿帧、镜头震动、空间扭曲、特效节点；
-##   　　　　　　　　　　一场对波 —— 主角 / 对手每秒出多少柄剑、同时在飞的剑数峰值、剑的大小、交汇光核的大小
-## 截图 duel_tr_<境界>_hit（崩拳命中）/ _clash（对波中段），另拼两张总览 duel_tr_sheet_hit / _clash
-func _spark_tiers() -> void:
-	var air := player.air
-	cam.lock_turn = true
-	foe.hp_max = 9.0e6
-	foe.ai_enabled = false
-	foe.no_react = true
-	rival.ai_enabled = false
-	rival.demo_reset(player.global_position + Vector3(70.0, 0.0, 70.0))
-	Sfx.play("ascend", -80.0)
-	print("[tier] 渲染器 %s 手机画质档=%s" % [RenderingServer.get_current_rendering_method(), _mobile])
-	# `--tiers=2,7`：只跑这几个境界的空战部分（查问题时省时间）
-	var only: Array = []
-	for a: String in OS.get_cmdline_user_args():
-		if a.begins_with("--tiers="):
-			for part: String in a.get_slice("=", 1).split(","):
-				only.append(int(part))
-	# ---- 地面：炼气 / 筑基 / 结丹 ----
-	if duelist != null and only.is_empty():
-		duelist.ai_enabled = false
-		duelist.block_chance = 0.0
-		for ri: int in [0, 1, 2]:
-			player.set_realm(ri, false)
-			player.force_ground()
-			player._ascend = -1.0
-			await _wait(0.3)
-			var line := "[tier] 地面 %s：" % str(player.realm["name"])
-			for st: int in [0, 2]:
-				duelist.demo_reset()
-				player.global_position = duelist.global_position + Vector3(0.0, 0.0, 1.9)
-				player.velocity = Vector3.ZERO
-				player.face_now(0.0)
-				cam.snap(0.5, CameraRig.PITCH_DEFAULT, 6.0)
-				await _wait(0.5)
-				var hp0: float = duelist.hp
-				var gm: Dictionary = await _tier_measure(duelist, func() -> void: player.melee._start_attack(st), 0.7)
-				line += "%s 伤害 %d 顿帧 %.3fs 震动 %.2f 特效节点 %d；" % ["轻斩" if st == 0 else "重劈", int(hp0 - duelist.hp), float(gm["stop"]), float(gm["trauma"]), int(gm["vfx"])]
-				await _wait(0.6)
-			print(line)
-	# ---- 空战：结丹 ~ 大乘 ----
-	_home()
-	await _wait(0.3)
-	for ri in range(2, Realm.count()):
-		if not only.is_empty() and not only.has(ri):
-			continue
-		player.set_realm(ri, false)
-		await _wait(0.3)
-		if player.st != Player.St.AIR:
-			player.take_air()
-			await _wait(1.0)
-		player._ascend = -1.0
-		player.hero.set_glow(0.0, Color.WHITE)
-		var nm := str(player.realm["name"])
-		# 悬着不动的帧耗时（给后面对波的帧耗时当参照）
-		var hs: Array = await _frame_stats(60)
-		print("[tier] 悬停 %s：平均帧耗时 %.1fms 最长 %.1fms" % [nm, float(hs[0]), float(hs[1])])
-		# 冲拳
-		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.2))
-		_spark_setup(foe, 2.2, 7.0)
-		foe.hp = foe.hp_max
-		await _wait(0.5)
-		var hp1: float = foe.hp
-		var lm: Dictionary = await _tier_measure(foe, func() -> void: air._start_move("l1"), 0.6)
-		var l_dmg := hp1 - foe.hp
-		await _wait(0.8)
-		# 蓄满的崩拳
-		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.2))
-		_spark_setup(foe, 2.2, 7.5)
-		foe.hp = foe.hp_max
-		await _wait(0.5)
-		hp1 = foe.hp
-		var shot_done := [false]
-		var shoot := func() -> void:
-			if not shot_done[0] and air._hit_done and air.state == Player.AirMelee.A.SMASH:
-				shot_done[0] = true
-		get_tree().process_frame.connect(shoot)
-		var hm: Dictionary = await _tier_measure(foe, func() -> void: air._start_smash("fwd", 1.0, false), 0.16)
-		await _shot(DUEL + "tr_%d_%s_hit" % [ri, nm])
-		var hm2: Dictionary = await _tier_measure(foe, func() -> void: pass, 1.0)
-		get_tree().process_frame.disconnect(shoot)
-		var h_dmg := hp1 - foe.hp
-		print("[tier] 空战 %s：冲拳 伤害 %d 击退 %.1f m/s 顿帧 %.3fs 震动 %.2f 特效节点 %d ｜ 崩拳 伤害 %d 击飞 %.0f m/s 一秒飞出 %.0fm 顿帧 %.3fs 震动 %.2f 扭曲 %.3f 特效节点 %d" % [nm,
-				int(l_dmg), float(lm["spd"]), float(lm["stop"]), float(lm["trauma"]), int(lm["vfx"]),
-				int(h_dmg), maxf(float(hm["spd"]), float(hm2["spd"])), maxf(float(hm["far"]), float(hm2["far"])), maxf(float(hm["stop"]), float(hm2["stop"])),
-				maxf(float(hm["trauma"]), float(hm2["trauma"])), maxf(float(hm["warp"]), float(hm2["warp"])), int(hm["vfx"]) + int(hm2["vfx"])])
-		await _wait(1.6)
-		# 对波
-		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -18.0))
-		_spark_setup(foe, 18.0, 9.0)
-		foe.hp = foe.hp_max
-		foe.mp = 100.0
-		await _wait(0.5)
-		foe._start_volley(0.3)
-		await _wait_until(func() -> bool: return air.warn_k() > 0.0, 2.0)
-		air.press_shot()
-		var in_c: bool = await _wait_until(func() -> bool: return air.in_clash(), 1.5)
-		air.demo_mash = 5.0
-		await _wait(0.9)        # 过了开场拉开距离那一段
-		var n0: int = player.caster._emit_n
-		var f0: int = foe._volley_n
-		var peak := 0
-		var size_max := 0.0
-		var core := 0.0
-		var t := 0.0
-		var shot := false
-		var frames := 0
-		var u0 := Time.get_ticks_usec()
-		var shot_us := 0
-		while t < 1.6 and air.in_clash():
-			await get_tree().process_frame
-			t += get_process_delta_time()
-			frames += 1
-			var flying := 0
-			for c: Node in Vfx.root.get_children():
-				if c.get("ghost") == true:
-					flying += 1
-					size_max = maxf(size_max, float(c.get("size")))
-			peak = maxi(peak, flying)
-			if is_instance_valid(air._cfx) and air._cfx._core != null:
-				core = maxf(core, air._cfx._core.global_basis.get_scale().x)
-			if not shot and t >= 0.8:
-				shot = true
-				var su := Time.get_ticks_usec()
-				await _shot(DUEL + "tr_%d_%s_clash" % [ri, nm])
-				shot_us = Time.get_ticks_usec() - su
-		var dur := maxf(t, 0.01)
-		var ms := float(Time.get_ticks_usec() - u0 - shot_us) / 1000.0 / float(maxi(frames - 1, 1))
-		print("[tier] 对波 %s：进入=%s 主角出剑 %.0f 柄/秒 对手出剑 %.0f 柄/秒 同时在飞的剑峰值 %d 剑的放大倍数 %.2f 交汇光核半径 %.2fm 扭曲 %.3f 平均帧耗时 %.1fms" % [nm, in_c,
-				float(player.caster._emit_n - n0) / dur, float(foe._volley_n - f0) / dur, peak, size_max / Proj.SWORD_SCALE, core, Vfx.warp_k, ms])
-		air.demo_mash = 12.0
-		await _wait_until(func() -> bool: return not air.in_clash(), 9.0)
-		air.demo_mash = 0.0
-		await _wait(2.5)
-		if player.st != Player.St.AIR:
-			player.take_air()
-			await _wait(1.0)
-	print("[tier] 完")
-
-
-# ---------- 高速格斗各表现的帧耗时探针（大厅里用；大世界那套见 _fp_*） ----------
-var _pf_on := false
-var _pf_last := 0
-var _pf_ms: Array = []
-var _pf_cpu := 0.0
-var _pf_dc := 0.0
-var _pf_dc_max := 0
-var _pf_nodes := 0
-var _pf_vfx := 0
-var _pf_long: Array = []
-var _pf_prev: Array = []
-var _pf_added: Array = []      # 这一帧和上一帧新进场景树的节点（长帧时打印：看是哪个特效头一次上场）
-var _pf_added_prev: Array = []
-
-
-func _pf_node_added(n: Node) -> void:
-	if _pf_on and _pf_added.size() < 10:
-		var sc: Variant = n.get_script()
-		var nm: String = (sc as Script).resource_path.get_file().get_basename() if sc != null else n.get_class()
-		if not _pf_added.has(nm):
-			_pf_added.append(nm)
-
-
-func _pf_tick() -> void:
-	var now := Time.get_ticks_usec()
-	var nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
-	var vfx_n := Vfx.root.get_child_count()
-	if _pf_last > 0:
-		var ms := float(now - _pf_last) / 1000.0
-		_pf_ms.append(ms)
-		_pf_cpu += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
-		var dc := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-		_pf_dc += float(dc)
-		_pf_dc_max = maxi(_pf_dc_max, dc)
-		_pf_nodes = maxi(_pf_nodes, nodes)
-		_pf_vfx = maxi(_pf_vfx, vfx_n)
-		if ms > 45.0 and _pf_long.size() < 8 and not _pf_prev.is_empty():
-			_pf_long.append("%dms（特效节点%+d 节点%+d；新节点 %s）" % [int(ms), vfx_n - int(_pf_prev[0]), nodes - int(_pf_prev[1]),
-					",".join(_pf_added_prev + _pf_added)])
-	_pf_added_prev = _pf_added
-	_pf_added = []
-	_pf_prev = [vfx_n, nodes]
-	_pf_last = now
-
-
-func _pf_begin() -> void:
-	_pf_ms = []
-	_pf_cpu = 0.0
-	_pf_dc = 0.0
-	_pf_dc_max = 0
-	_pf_nodes = 0
-	_pf_vfx = 0
-	_pf_long = []
-	_pf_prev = []
-	_pf_added = []
-	_pf_added_prev = []
-	_pf_last = 0
-	_pf_on = true
-	if not get_tree().node_added.is_connected(_pf_node_added):
-		get_tree().node_added.connect(_pf_node_added)
-
-
-## 结束采样并打印一行；返回 [中位, 95 分位, 最长, 主线程 ms/帧, 平均绘制调用]
-func _pf_end(tag: String) -> Array:
-	_pf_on = false
-	var a := _pf_ms.duplicate()
-	if a.is_empty():
-		return [0.0, 0.0, 0.0, 0.0, 0.0]
-	a.sort()
-	var n := a.size()
-	var sum := 0.0
-	var over := [0, 0]
-	for v: float in a:
-		sum += v
-		over[0] += 1 if v > 20.0 else 0
-		over[1] += 1 if v > 33.4 else 0
-	var med: float = a[n / 2]
-	var p95: float = a[mini(int(float(n) * 0.95), n - 1)]
-	print("[perf] %s：%d 帧 平均 %.1fms 中位 %.1f  95%% %.1f  最长 %.0f ｜ >20ms %d 帧 >33ms %d 帧 ｜ 绘制调用 平均 %d 峰值 %d ｜ 节点峰值 %d（特效 %d）%s" % [
-			tag, n, sum / float(n), med, p95, float(a[n - 1]), over[0], over[1], int(_pf_dc / float(n)), _pf_dc_max, _pf_nodes, _pf_vfx,
-			("  长帧：" + "；".join(_pf_long)) if not _pf_long.is_empty() else ""])
-	return [med, p95, float(a[n - 1]), _pf_cpu / float(n), _pf_dc / float(n)]
-
-
-## 高速格斗自检 · 手机档性能（`-- --duel-shot --spark --spark-perf --touch`，原生配 `--rendering-method gl_compatibility --disable-vsync`；
-## 网页版用探针页传同样的参数，结果看浏览器控制台）。各表现各跑两遍（第一遍带着「头一次用到」的开销），打印 [perf]：
-## 帧耗时的中位 / 95 分位 / 最长、超过 20 / 33 毫秒的帧数、主线程耗时、绘制调用、节点数峰值；觉醒的描边 / 空间波动另做同一进程里开 / 关交替的对比
-func _spark_perf() -> void:
-	var air := player.air
-	cam.lock_turn = true
-	foe.hp_max = 999999.0
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	rival.demo_reset(player.global_position + Vector3(60.0, 0.0, 60.0))
-	Sfx.play("ascend", -80.0)
-	if _warm:
-		# 和正式进游戏一样先走一遍载入预热（自检平时不走）：这样第一遍量到的才是玩家真会遇到的「头一次用」
-		var tw0 := Time.get_ticks_msec()
-		await _boot_warm()
-		print("[perf] 载入预热用时 %d ms（%s）" % [Time.get_ticks_msec() - tw0, Warm.last_note])
-		if player.st != Player.St.AIR:
-			player.take_air()
-		await _wait(1.0)
-	print("[perf] 渲染器 %s  手机画质档=%s  3D 缩放 %.2f  窗口 %s  垂直同步=%s" % [RenderingServer.get_current_rendering_method(), _mobile,
-			get_viewport().scaling_3d_scale, get_window().size, DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED])
-	var quick := OS.get_cmdline_user_args().has("--perf-quick")      # 只跑第一遍的前两项 + 觉醒的拆分对比（查问题用）
-	# 先原地环视一圈、再俯仰各看一眼：手机那套渲染里，场景里的东西也是第一次进画面才现编着色器。
-	# 单独量这一段，后面各招式第一遍量到的就只剩招式自己的开销，不会把「镜头头一回转到某个方向」算进去
-	cam.lock_turn = false
-	_pf_begin()
-	for i in 48:
-		cam.yaw += TAU / 48.0
-		cam.pitch = CameraRig.PITCH_DEFAULT + 0.5 * sin(float(i) / 48.0 * TAU)
-		await _wait(0.06)
-	cam.pitch = CameraRig.PITCH_DEFAULT
-	_pf_end("原地环视一圈（场景里的东西头一回进画面）")
-	cam.lock_turn = true
-	for pass_i in (1 if quick else 2):
-		var tail := " · 第%d遍" % (pass_i + 1)
-		# 1 基准：两个人悬着不动
-		player.set_realm(2, false)
-		await _wait(0.3)
-		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -12.0))
-		_spark_setup(foe, 12.0, 7.5)
-		await _wait(0.8)
-		_pf_begin()
-		await _wait(2.0)
-		_pf_end("悬停（基准）" + tail)
-		# 2 投技
-		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -3.0))
-		_spark_setup(foe, 3.0, 7.0)
-		await _wait(0.4)
-		foe._enter(AirFoe.S.GUARD, 8.0)
-		foe._ungrab = 0.0
-		Input.action_press("move_back")
-		await get_tree().process_frame
-		_pf_begin()
-		air.press_attack()
-		await _wait(0.5)
-		Input.action_release("move_back")
-		await _wait(1.6)
-		_pf_end("擒拿抡摔" + tail)
-		await _wait(1.2)
-		if quick:
-			break
-		# 3 拳劲对拼
-		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.8))
-		_spark_setup(foe, 2.8, 8.0)
-		await _wait(0.4)
-		air.demo_mash = 9.0
-		_pf_begin()
-		air._start_brawl(foe)
-		await _wait_until(func() -> bool: return not air.in_brawl(), 6.0)
-		await _wait(0.8)
-		_pf_end("拳劲对拼（换位 + 空间波动）" + tail)
-		air.demo_mash = 0.0
-		await _wait(1.5)
-		# 4 砸地之后什么都不按（镜头朝下看着坑的基准：视野里的东西和平视时不一样，砸地本身也留下一个坑）
-		await _otg_slam(foe, 6.0, 9.0)
-		_pf_begin()
-		await _wait(1.3)
-		_pf_end("砸地后不补（镜头朝下的基准）" + tail)
-		await _wait(1.5)
-		# 4b 坠星踏
-		await _otg_slam(foe, 6.0, 9.0)
-		_pf_begin()
-		air.press_attack()
-		await _wait(1.3)
-		_pf_end("坠星踏" + tail)
-		await _wait(1.5)
-		# 5 剑雨灌顶
-		await _otg_slam(foe, 6.0, 9.0)
-		_pf_begin()
-		air.press_shot()
-		await _wait(1.6)
-		_pf_end("剑雨灌顶" + tail)
-		await _wait(1.5)
-		# 6 弹开气弹：护体拨三发 + 抽回一发
-		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -13.0))
-		_spark_setup(foe, 13.0, 7.5)
-		await _wait(0.4)
-		air.press_guard()
-		await _wait(0.4)
-		_pf_begin()
-		for i in 3:
-			foe._fire_bolt(player.center())
-			await _wait(0.5)
-		air.release_guard()
-		await _wait(0.2)
-		foe._fire_bolt(player.center())
-		await _wait_until(func() -> bool: return foe.bolt_eta(player.center()) <= 0.2, 1.5)
-		air.press_attack()
-		await _wait(0.9)
-		_pf_end("弹开气弹（拨三发 + 抽回一发）" + tail)
-		await _wait(0.8)
-		# 7 觉醒：结丹（只有描边）和大乘（描边 + 空间波动）
-		for ri: int in [2, 7]:
-			player.set_realm(ri, false)
-			await _wait(0.3)
-			foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -12.0))
-			_spark_setup(foe, 12.0, 7.5)
-			player._ascend = -1.0
-			await _wait(0.5)
-			air._awaken()
-			await _wait(1.4)
-			_pf_begin()
-			await _wait(2.0)
-			_pf_end("%s 觉醒中悬停" % str(player.realm["name"]) + tail)
-			air.awake_t = 0.0
-			await _wait(1.0)
-		# 8 贴地遁光
-		player.set_realm(3, false)
-		_home()
-		await _wait(0.3)
-		if player.st != Player.St.AIR:
-			player.take_air()
-			await _wait(1.0)
-		player.global_position.y = 1.0
-		cam.snap(0.0, 0.0, 6.5)
-		await _wait(0.2)
-		var low := [true]
-		var pin := func() -> void:
-			if low[0]:
-				player.global_position.y = 1.0
-				player.velocity.y = 0.0
-		get_tree().process_frame.connect(pin)
-		player._air_to_fly()
-		Input.action_press("move_forward")
-		await _wait(0.4)
-		_pf_begin()
-		await _wait(1.8)
-		_pf_end("贴地遁光（碎石轨迹）" + tail)
-		Input.action_release("move_forward")
-		await _wait(0.6)
-		low[0] = false
-		get_tree().process_frame.disconnect(pin)
-		player.force_ground()
-		_home()
-		await _wait(0.5)
-		player.take_air()
-		await _wait(1.0)
-	# 觉醒的描边 / 空间波动：同一进程里开、关交替着量（跨进程比不准），各四段
-	for ri: int in ([7] if quick else [2, 7]):
-		player.set_realm(ri, false)
-		await _wait(0.3)
-		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -12.0))
-		_spark_setup(foe, 12.0, 7.5)
-		player._ascend = -1.0
-		await _wait(0.6)
-		var on_ms: Array = []
-		var off_ms: Array = []
-		var on_dc := 0.0
-		var off_dc := 0.0
-		for c in 4:
-			air._awaken()
-			await _wait(1.3)
-			_pf_begin()
-			await _wait(0.8)
-			_pf_on = false
-			on_ms.append_array(_pf_ms)
-			on_dc += _pf_dc / maxf(float(_pf_ms.size()), 1.0)
-			air.awake_t = 0.0
-			await _wait(1.0)
-			_pf_begin()
-			await _wait(0.8)
-			_pf_on = false
-			off_ms.append_array(_pf_ms)
-			off_dc += _pf_dc / maxf(float(_pf_ms.size()), 1.0)
-		on_ms.sort()
-		off_ms.sort()
-		var m_on: float = on_ms[on_ms.size() / 2]
-		var m_off: float = off_ms[off_ms.size() / 2]
-		print("[perf] %s 觉醒表现开 / 关交替（各 4 段）：帧耗时中位 %.2f / %.2f ms（差 %+.2f ms，%+.0f%%）；绘制调用 %d / %d（多 %d）" % [str(player.realm["name"]), m_on, m_off,
-				m_on - m_off, 100.0 * (m_on - m_off) / maxf(m_off, 0.01), int(on_dc / 4.0), int(off_dc / 4.0), int((on_dc - off_dc) / 4.0)])
-	# 大乘觉醒着不动，把描边、空间波动分别单独关掉，交替着量（各 5 段）：两样各占多少
-	var AFx := Player.AirMelee.AwakenFx
-	air._awaken()
-	air.awake_t = 60.0
-	await _wait(1.5)
-	for which: String in ["描边", "空间波动", "上扬丝带"]:
-		var a_ms: Array = []
-		var b_ms: Array = []
-		var a_dc := 0.0
-		var b_dc := 0.0
-		for c in 5:
-			AFx.debug_no_line = false
-			AFx.debug_no_warp = false
-			AFx.debug_no_ribbon = false
-			await _wait(1.2 if which == "上扬丝带" else 0.5)
-			_pf_begin()
-			await _wait(0.7)
-			_pf_on = false
-			a_ms.append_array(_pf_ms)
-			a_dc += _pf_dc / maxf(float(_pf_ms.size()), 1.0)
-			AFx.debug_no_line = which == "描边"
-			AFx.debug_no_warp = which == "空间波动"
-			AFx.debug_no_ribbon = which == "上扬丝带"
-			await _wait(1.2 if which == "上扬丝带" else 0.5)
-			_pf_begin()
-			await _wait(0.7)
-			_pf_on = false
-			b_ms.append_array(_pf_ms)
-			b_dc += _pf_dc / maxf(float(_pf_ms.size()), 1.0)
-		a_ms.sort()
-		b_ms.sort()
-		var ma: float = a_ms[a_ms.size() / 2]
-		var mb: float = b_ms[b_ms.size() / 2]
-		print("[perf] 大乘觉醒中，单独关掉「%s」：帧耗时中位 %.2f → %.2f ms（这一样占 %+.2f ms）；绘制调用 %d → %d（占 %d）" % [which, ma, mb, ma - mb,
-				int(a_dc / 5.0), int(b_dc / 5.0), int((a_dc - b_dc) / 5.0)])
-	AFx.debug_no_line = false
-	AFx.debug_no_warp = false
-	AFx.debug_no_ribbon = false
-	air.awake_t = 0.0
-	print("[perf] 完")
-
-
-## 量 n 帧：返回 [平均帧耗时 ms, 最长一帧 ms, 绘制调用数, 三角面数（千）]
-func _frame_stats(n: int) -> Array:
-	var worst := 0.0
-	var sum := 0.0
-	var last := Time.get_ticks_usec()
-	for i in n:
-		await get_tree().process_frame
-		var now := Time.get_ticks_usec()
-		var ms := float(now - last) / 1000.0
-		last = now
-		sum += ms
-		worst = maxf(worst, ms)
-	return [sum / float(n), worst, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
-			Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0]
-
-
-## 高速格斗自检 · 觉醒描边 / 空间波动 / 贴地遁光（`-- --duel-shot --spark --spark-aura [--touch]`，配 `--rendering-method gl_compatibility` 看手机档），截图 duel_sp_4x_*：
-##   结丹 / 元婴 / 化神 / 大乘各暴气觉醒一次：描边开没开、元婴以上的空间波动开没开，各截一张近景；量觉醒前后的帧耗时和绘制调用；觉醒结束后两样都该收掉
-##   贴地遁光：离地一米沿直线飞，沿途留下多少碎石、帧耗时；回头看一眼留下的痕迹；飞到六米高不该再出
-func _spark_aura() -> void:
-	var air := player.air
-	foe.demo_reset(player.global_position + Vector3(60.0, 0.0, 60.0))
-	rival.demo_reset(player.global_position + Vector3(-60.0, 0.0, 60.0))
-	air.target = null
-	air._engage = 0.0
-	var k := 0
-	for ri: int in [2, 3, 4, 7]:
-		player.set_realm(ri, false)
-		await _wait(0.4)
-		if player.st != Player.St.AIR:
-			player.take_air()
-			await _wait(1.0)
-		player._ascend = -1.0                      # 换境界那一下的全身泛光别带进截图里
-		player.hero.set_glow(0.0, Color.WHITE)
-		air.awaken = 0.0
-		air.awake_t = 0.0
-		cam.snap(0.6, CameraRig.PITCH_DEFAULT * 0.6, 4.6)
-		await _wait(0.5)
-		var s0: Array = await _frame_stats(40)
-		if k == 0:
-			Sfx.play("ascend", -80.0)                  # 自检不走载入预热：音效库第一次用到才合成（两百多毫秒），先垫掉，别算到觉醒头上
-			await _wait(0.3)
-		air._awaken()
-		var s_hit: Array = await _frame_stats(6)       # 觉醒那一下（有没有现编着色器的卡顿）
-		await _wait(1.6)
-		var s1: Array = await _frame_stats(40)
-		var line_on: bool = player.hero._mat.next_pass != null
-		var warp: bool = air._awake_fx.warp_on()
-		await _shot(DUEL + "sp_4%d_awaken_%s" % [k, str(player.realm["name"])])
-		cam.snap(2.4, CameraRig.PITCH_DEFAULT * 0.3, 7.5)
-		await _wait(0.45)
-		await _shot(DUEL + "sp_4%d_awaken_%s_far" % [k, str(player.realm["name"])])
-		print("[spark] %s 觉醒：描边=%s 空间波动=%s（元婴以上才有）；帧耗时 平均 %.1f -> %.1fms（觉醒那几帧最长 %.1fms）绘制调用 %d -> %d 面数 %.1fk -> %.1fk" % [
-				str(player.realm["name"]), line_on, warp, float(s0[0]), float(s1[0]), float(s_hit[1]), int(s0[2]), int(s1[2]), float(s0[3]), float(s1[3])])
-		air.awake_t = 0.0
-		await _wait(1.0)
-		print("[spark] 　　觉醒结束 1 秒后：描边=%s 空间波动=%s" % [player.hero._mat.next_pass != null, air._awake_fx.warp_on()])
-		k += 1
-	# ---- 贴地遁光 ----
-	player.set_realm(3, false)
-	_home()
-	await _wait(0.3)
-	if player.st != Player.St.AIR:
-		player.take_air()
-		await _wait(1.0)
-	player.global_position.y = 1.0
-	cam.snap(0.0, 0.0, 6.5)
-	await _wait(0.2)
-	var p0 := player.global_position
-	player._air_to_fly()
-	Input.action_press("move_forward")
-	var hold_low := [true]
-	var pin := func() -> void:
-		if hold_low[0]:
-			player.global_position.y = 1.0      # 钉在离地一米（镜头带俯仰，不钉住会越飞越高）
-			player.velocity.y = 0.0
-	get_tree().process_frame.connect(pin)
-	await _wait(0.5)
-	var sf: Array = await _frame_stats(30)
-	await _shot(DUEL + "sp_45_dun_scrape")
-	var rocks := 0
-	if is_instance_valid(player._scar):
-		rocks = player._scar.rocks_on_screen
-	print("[spark] 贴地遁光：状态 %s 遁光=%s 速度 %.0f m/s 离地 %.1fm 已飞 %.0fm；地上的碎石 %d 块；帧耗时 平均 %.1fms 最长 %.1fms 绘制调用 %d" % [player.state_text(), player.dun_active,
-			player.speed(), player.global_position.y, player.global_position.distance_to(p0), rocks, float(sf[0]), float(sf[1]), int(sf[2])])
-	await _wait(0.5)
-	Input.action_release("move_forward")
-	await _wait(0.5)
-	hold_low[0] = false
-	cam.snap(PI, CameraRig.PITCH_DEFAULT, 9.0)
-	await _wait(0.25)
-	await _shot(DUEL + "sp_46_dun_scrape_trail")
-	# 飞高了不该再出：抬到 6 米再飞一段，石块数不应再涨（旧的在一块块沉回去）
-	await _wait(6.5)
-	var left_n := 0
-	if is_instance_valid(player._scar):
-		left_n = player._scar.rocks_on_screen
-	player.global_position.y = 6.0
-	cam.snap(0.0, 0.0, 6.5)
-	Input.action_press("move_forward")
-	await _wait(1.2)
-	Input.action_release("move_forward")
-	var high_n := 0
-	if is_instance_valid(player._scar):
-		high_n = player._scar.rocks_on_screen
-	print("[spark] 6.5 秒后旧碎石剩 %d 块（应为 0，都沉回去了）；离地 %.1fm 再飞一段后 %d 块（应为 0）" % [left_n, player.global_position.y, high_n])
-	await _wait(0.5)
-
-
-## 高速格斗自检 · 陨落：气血归零那一下立刻判死（之后打不到、不能操作、对手收手），随后送回大厅出生点满状态复活；
-## 空战里死一次、地面上再死一次
-func _spark_dead() -> void:
-	var air := player.air
-	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -3.0))
-	rival.ai_enabled = true
-	_spark_setup(rival, 3.0, 7.0)
-	rival._cd = 0.0
-	await _wait(0.3)
-	player.melee.hp = 4.0
-	var hit := {"dmg": 10.0, "dir": Vector3(0.0, 0.0, 1.0), "heavy": true, "kb": 26.0, "contact": player.center()}
-	var r1: int = air.receive_attack(rival, hit)
-	var st1: String = air.state_name()
-	var r2: int = air.receive_attack(rival, hit)       # 紧跟着的追击：应该打不到
-	air.press_attack()
-	air.press_guard()
-	air.release_guard()
-	player.request_blink()
-	for i in 3:
-		await get_tree().process_frame
-	await _shot(DUEL + "sp_18_dead")
-	var p_dead := player.global_position
-	print("[spark] 空战里气血归零：这一下返回 %d，状态「%s」陨落=%s 身形隐去=%s；紧跟的追击返回 %d（-1 = 打不到）；按键之后仍是「%s」" % [r1, st1, player.dead,
-			not player.visual.visible, r2, air.state_name()])
-	await _wait(0.6)
-	print("[spark] 陨落 0.6 秒后：对手状态 %s（应已收手）主角挪动 %.2fm 气血 %d" % [rival.state_name(), player.global_position.distance_to(p_dead), int(player.melee.hp)])
-	var back: bool = await _wait_until(func() -> bool: return not player.dead and player.st == Player.St.GROUND, 8.0)
-	await _wait(1.0)
-	await _shot(DUEL + "sp_19_respawn")
-	print("[spark] 回到大厅=%s 位置 %s（出生点）气血 %d 灵力 %d 身形可见=%s 状态 %s；对手血 %d/%d 状态 %s" % [back, player.global_position.snapped(Vector3.ONE * 0.1),
-			int(player.melee.hp), int(player.mp), player.visual.visible, player.state_text(), int(rival.hp), int(rival.hp_max), rival.state_name()])
-	var up: bool = player.take_air()
-	await _wait(0.8)
-	air.press_attack()
-	await _wait(0.3)
-	print("[spark] 复活后腾空=%s 出手「%s」" % [up, air.state_name()])
-	# 地面上再死一次
-	player.force_ground()
-	_home()
-	await _wait(0.4)
-	player.melee.hp = 3.0
-	var r3: int = player.melee.receive_attack(rival, {"dmg": 10.0, "heavy": false, "block_pst": 14.0, "hit_pst": 10.0})
-	var st3: String = player.melee.state_name()
-	var r4: int = player.melee.receive_attack(rival, {"dmg": 10.0, "heavy": false, "block_pst": 14.0, "hit_pst": 10.0})
-	print("[spark] 地面上气血归零：返回 %d 状态「%s」陨落=%s；再打返回 %d" % [r3, st3, player.dead, r4])
-	var back2: bool = await _wait_until(func() -> bool: return not player.dead, 8.0)
-	await _wait(1.0)
-	print("[spark] 地面陨落后复活=%s 位置 %s 气血 %d 状态 %s" % [back2, player.global_position.snapped(Vector3.ONE * 0.1), int(player.melee.hp), player.state_text()])
-
-
-## 高速格斗自检 · 追身：把木人打飞后按「闪」高速飞过去（不是瞬移），追上即起空中连击
-func _spark_homing(sb_home: Vector3) -> void:
-	var air := player.air
-	sandbag.demo_reset(sb_home)
-	_spark_setup(sandbag, 5.0, 12.0)
-	await _wait(0.3)
-	sandbag.air_hit(player, {"dmg": 5.0, "dir": Vector3(0.0, 0.2, -1.0).normalized(), "kb": 42.0, "stun": 1.0, "launch": "fwd", "heavy": true})
-	air._launched = sandbag
-	air._launch_kind = "fwd"
-	await _wait(0.3)
-	var d_h := player.center().distance_to(sandbag.center())
-	var mp_h := player.mp
-	var homing: bool = air.try_homing()
-	await _wait(0.06)
-	var v_h := player.velocity.length()
-	var st_h: String = air.state_name()
-	print("[spark] 追身途中的后处理：边缘拖影强度 %.2f（原始速度线量 %.2f，近身对打按 %.0f%% 给）" % [cam.blur_strength, cam.rush_k, CameraRig.DUEL_RUSH * 100.0])
-	await _shot(DUEL + "sp_09_homing")
-	var caught: bool = await _wait_until(func() -> bool: return _air_state() == Player.AirMelee.A.ATTACK and air.move_id == "j1" and air._hit_done, 2.0)
-	print("[spark] 追身：相距 %.1fm 时按「闪」= %s（%s）飞行速度 %.0f m/s 追上并截停=%s 木人浮空=%s 追击计次 %d 灵力 %d -> %d" % [d_h, homing, st_h, v_h,
-			caught and not air._whiff, sandbag.is_juggled(), air._chase_n, int(mp_h), int(player.mp)])
-	await _wait(1.5)
-
-
-## 高速格斗自检的最后一项：一个按规则出手的「假玩家」（冲上去连点、偶尔护体 / 蓄力 / 带方向、看到提示有四成会瞬身、
-## 挨打有四成半会挣脱）和 e 对打 secs 秒，统计双方用过的招、打出的伤害、最长连续被控时间。
-func _spark_duel(e: AirFoe, secs: float, tag: String, place := true) -> void:
-	var AM := Player.AirMelee
-	var air := player.air
-	var touch := OS.get_cmdline_user_args().has("--touch")
-	if place:
-		e.hp_max = 1600.0
-		e.demo_reset(player.global_position + Vector3(0.0, 0.0, -12.0))
-	e.ai_enabled = true
-	e._cd = 1.0
-	e._volley_cd = 12.0
-	e._shoot_cd = 6.0
-	_spark_setup(e, 12.0, 8.0)
-	cam.lock_turn = true
-	e.hit_log.clear()
-	var ev0: Dictionary = _evc.duplicate()
-	var p_seen := {}
-	var f_seen := {}
-	var p_ctrl := 0.0
-	var p_ctrl_max := 0.0
-	var f_ctrl := 0.0
-	var f_ctrl_max := 0.0
-	var p_lost := 0.0
-	var f_lost := 0.0
-	var php := 100.0
-	var rhp: float = e.hp
-	var think := 0.0
-	var guard_until := -1.0
-	var dir_until := -1.0
-	var tt := 0.0
-	var shots := 0
-	while tt < secs:
-		var dt := get_process_delta_time()
-		tt += dt
-		think -= dt
-		var st := _air_state()
-		p_seen[air.state_name()] = true
-		f_seen[e.state_name()] = true
-		var p_c := st == AM.A.HURT or st == AM.A.BLOWN or st == AM.A.CRUSH or st == AM.A.DOWN
-		p_ctrl = p_ctrl + dt if p_c else 0.0
-		p_ctrl_max = maxf(p_ctrl_max, p_ctrl)
-		var rs2 := e.state
-		var f_c := rs2 == AirFoe.S.STUN or rs2 == AirFoe.S.BLOWN or rs2 == AirFoe.S.JUGGLE or rs2 == AirFoe.S.CRUSH or rs2 == AirFoe.S.DOWN
-		f_ctrl = f_ctrl + dt if f_c else 0.0
-		f_ctrl_max = maxf(f_ctrl_max, f_ctrl)
-		p_lost += maxf(php - player.melee.hp, 0.0)
-		f_lost += maxf(rhp - e.hp, 0.0)
-		if player.melee.hp < 35.0:
-			player.melee.hp = 100.0      # 打不死：让这 40 秒一直打下去
-		if e.hp < e.hp_max * 0.25:
-			e.hp = e.hp_max
-		php = player.melee.hp
-		rhp = e.hp
-		if player.st != Player.St.AIR:
-			player.take_air()
-		if guard_until > 0.0 and tt >= guard_until:
-			guard_until = -1.0
-			air.release_guard()
-		if dir_until > 0.0 and tt >= dir_until:
-			dir_until = -1.0
-			Input.action_release("move_forward")
-			Input.action_release("move_right")
-		if think <= 0.0:
-			think = 0.12
-			var d := player.center().distance_to(e.center())
-			if air.can_burst():
-				if randf() < 0.25:
-					air.press_guard()
-					air.release_guard()
-			elif air.vanish_cue() and guard_until < 0.0:
-				if randf() < 0.3:
-					air.try_vanish_press()
-			elif air.counter_ready():
-				air.press_attack()
-			elif air.is_blown():
-				if air.can_blink() and randf() < 0.25:
-					player.request_blink()
-			elif st == AM.A.DASH:
-				if d < 16.0 and randf() < 0.4:
-					air.press_attack()
-			elif st == AM.A.IDLE and d > 9.0 and not e.is_launched():
-				air.demo_dash = true
-			elif st == AM.A.IDLE or st == AM.A.ATTACK or st == AM.A.SMASH:
-				air.demo_dash = false
-				var r := randf()
-				if st == AM.A.IDLE and r < 0.07 and not e.is_launched():
-					air.press_guard()
-					guard_until = tt + 0.7
-				elif st == AM.A.IDLE and r < 0.15 and not e.is_launched():
-					air.demo_heavy("fwd", 0.45)
-				else:
-					if r > 0.8 and dir_until < 0.0:
-						Input.action_press("move_forward" if r > 0.9 else "move_right")
-						dir_until = tt + 0.25
-					air.press_attack()
-		if shots < 4 and tt > 6.0 + (secs - 8.0) / 4.0 * float(shots):
-			shots += 1
-			await _shot(DUEL + "sp_%s_%d" % [tag, shots])
-		await get_tree().process_frame
-	air.demo_dash = false
-	air.release_guard()
-	Input.action_release("move_forward")
-	Input.action_release("move_right")
-	e.ai_enabled = false
-	var evs: Array = []
-	for k: String in ["air_hit", "air_blocked", "air_launch", "air_chase", "air_vanish", "air_counter", "air_break", "air_crushed", "air_burst",
-			"air_repelled", "air_parried", "air_tech", "air_guard", "air_hurt", "air_crash", "foe_burst", "foe_tech", "foe_vanish"]:
-		var n := int(_evc.get(k, 0)) - int(ev0.get(k, 0))
-		if n > 0:
-			evs.append("%s×%d" % [k, n])
-	print("[spark] 和「%s」（水平 %.2f）对打 %d 秒（%s）事件：%s" % [e.display_name, e.skill, int(secs), "触屏" if touch else "键鼠", "  ".join(evs)])
-	print("[spark] 主角经历 %s" % [p_seen.keys()])
-	print("[spark] 对手经历 %s" % [f_seen.keys()])
-	print("[spark] 主角打掉对手 %d 血、自己掉 %d 血；最长连续被控：主角 %.2fs 对手 %.2fs；对手剩灵力 %d 罡气 %.1f 护体值 %.1f" % [int(f_lost), int(p_lost),
-			p_ctrl_max, f_ctrl_max, int(e.mp), e.burst, e.guard_hp])
-	print("[spark] 对手挨打时所处的状态：%s" % [e.hit_log])
-
-
-## `-- --duel-shot --looks`：八个境界的装束各拍正面、背面两张（duel_look_<n>_front / back）
-func _run_looks_demo() -> void:
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	_home()
-	await _wait(0.6)
-	for i in Realm.count():
-		player.set_realm(i, false)
-		player.face_now(0.0)
-		cam.snap(PI + 0.45, -0.1, 3.4)
-		await _wait(0.5)
-		await _shot(DUEL + "look_%d_front" % (i + 1))
-		cam.snap(-0.5, -0.12, 3.6)
-		await _wait(0.3)
-		await _shot(DUEL + "look_%d_back" % (i + 1))
-	get_tree().quit()
-
-
-## `-- --duel-shot --yuanying`（大厅）/ `-- --raid-shot --raid-yuanying`（大世界）：结婴演出。不走雷劫，直接把境界设到元婴触发过场，
-## 按七个分镜的时间点各拍一张（<前缀>yy_1_omen … yy_7_wide），放完再拍一张回到操作的画面；对照 _refs/yuanying_advance 里的参考图看
-func _run_yuanying_demo(prefix: String, via_trib := false) -> void:
-	var Cine = load("res://scripts/yuanying_cine.gd")
-	if via_trib:
-		# 走真实流程：外面已经起了元婴雷劫，这里等它收尾、把过场接上
-		await _wait_until(func() -> bool: return Cine.playing != null, 60.0)
-		print("[yy] 雷劫收尾接上过场=%s 主角离地 %.2f" % [Cine.playing != null, player.global_position.y - float(cam.floor_fn.call(player.global_position.x, player.global_position.z)) if cam.floor_fn.is_valid() else 0.0])
-	else:
-		player.set_realm(2, false)
-		await _wait(0.5)
-		cam.snap(cam.yaw, -0.15, 6.5)
-		player.set_realm(3)
-		await _wait(0.1)
-	var marks := [[1.0, "0_rise"], [1.9, "1_omen"], [3.2, "2_sword"], [4.9, "3_pillar"], [6.9, "4a_break"], [7.9, "4_dawn"], [10.1, "5_face"], [12.7, "6_pull"], [14.7, "7_wide"], [16.0, "7b_fade1"], [16.7, "7c_fade2"], [17.3, "7d_fade3"], [18.0, "7e_down"]]
-	for m: Array in marks:
-		await _wait_until(func() -> bool: return Cine.playing == null or float(Cine.playing._t) >= float(m[0]), 25.0)
-		if Cine.playing == null:
-			print("[yy] 过场没有在播（在 %s 之前就结束了）" % m[1])
-			break
-		var c = Cine.playing
-		print("[yy] %s t=%.2f 暗 %.2f 金 %.2f 云洞 %.2f 镜头离主角 %.0fm 视野 %.0f 帧率 %d" % [m[1], float(c._t), float(c.dark), float(c.gold), float(c.tear_k),
-				cam.cam.global_position.distance_to(player.global_position), cam.cam.fov, int(Engine.get_frames_per_second())])
-		await _shot(prefix + "yy_" + str(m[1]))
-	await _wait_until(func() -> bool: return Cine.playing == null, 25.0)
-	await _wait(0.8)
-	await _shot(prefix + "yy_8_after")
-	print("[yy] 过场结束：境界 %s 主角恢复处理=%s 镜头接管 %.2f 主角离地 %.2f" % [player.realm["name"], player.process_mode == Node.PROCESS_MODE_INHERIT, cam.cine_k,
-			player.global_position.y - float(cam.floor_fn.call(player.global_position.x, player.global_position.z)) if cam.floor_fn.is_valid() else 0.0])
-	if not via_trib:
-		get_tree().quit()
-
-
-## `-- --duel-shot --launchcam`：蓄满重击把木人打飞（上挑 / 平推 / 下砸）之后的自动镜头。镜头不摆机位、全程自动跟；
-## 打飞后 0.25 / 0.7 / 1.4 秒各量一次：镜头离主角多远、木人飞出多远、两个人在不在画面里；再瞬身追上去量一次（duel_lc_*）
-func _run_launchcam_demo() -> void:
-	var AM := Player.AirMelee
-	var air := player.air
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	player.set_realm(4, false)
-	await _wait(0.6)
-	var vp := get_viewport().get_visible_rect()
-	var seen := func(pos: Vector3) -> bool:
-		return not cam.cam.is_position_behind(pos) and vp.grow(-8.0).has_point(cam.cam.unproject_position(pos))
-	for kind: String in ["up", "fwd", "down"]:
-		_home()
-		await _wait(0.2)
-		player.take_air()
-		await _wait(0.8)
-		sandbag.demo_reset(Vector3(-9.0, 9.0 if kind != "down" else 26.0, -13.0))
-		player.global_position = sandbag.global_position + Vector3(0.0, 0.0, 9.0)
-		player.velocity = Vector3.ZERO
-		player.face_now(0.0)
-		cam.lock_turn = true
-		cam.snap(0.0, -0.1, 6.5)
-		air._engage = 99.0
-		air.target = sandbag
-		await _wait(0.8)
-		air.demo_heavy(kind, 1.2)
-		var ok: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH and air._hit_done, 3.0)
-		var t_prev := 0.0
-		for t: float in [0.25, 0.7, 1.4]:
-			await _wait(t - t_prev)
-			t_prev = t
-			print("[lcam] %s 命中=%s 后 %.2fs：镜头离主角 %.1fm，木人离主角 %.1fm（被击飞=%s），主角在画面里=%s 木人在画面里=%s" % [kind, ok, t,
-					cam.cam.global_position.distance_to(player.center()), sandbag.center().distance_to(player.center()), sandbag.is_launched(),
-					seen.call(player.center()), seen.call(sandbag.center())])
-			if t == 0.7:
-				await _shot(DUEL + "lc_%s" % kind)
-		if kind == "up":
-			# 瞬身追上去接着打：镜头要跟着主角走
-			var p0 := player.global_position
-			air.press_attack()
-			await _wait(0.45)
-			print("[lcam] 瞬身追击 0.45s 后：主角挪了 %.1fm，镜头离主角 %.1fm，主角在画面里=%s" % [p0.distance_to(player.global_position),
-					cam.cam.global_position.distance_to(player.center()), seen.call(player.center())])
-			await _shot(DUEL + "lc_chase")
-		await _wait(1.0)
-	get_tree().quit()
-
-
-## `-- --duel-shot --cape`：披风布料。站定背面近景 → 侧向跑动 → 急停 → 腾空悬停 → 空中疾飞，各拍一张（duel_cape_*），并打印布料那几帧的耗时
-func _run_cape_demo() -> void:
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	_home()
-	player.set_realm(4, false)
-	player.face_now(0.0)
-	await _wait(1.5)
-	cam.snap(-0.45, -0.1, 2.6)
-	await _wait(0.3)
-	await _shot(DUEL + "cape_0_stand")
-	cam.snap(PI * 0.5, -0.08, 3.6)
-	cam.yaw = PI * 0.5
-	Input.action_press("move_left")
-	await _wait(0.7)
-	await _shot(DUEL + "cape_1_run")
-	Input.action_release("move_left")
-	await _wait(0.12)
-	await _shot(DUEL + "cape_2_stop")
-	await _wait(0.8)
-	var cl: Variant = player.hero.cloth
-	var t0 := Time.get_ticks_usec()
-	if cl == null:
-		print("[cape] 主角现在是皮肤模型（hero_skin.gd），没有披风；要测披风加 --block-hero")
-	else:
-		for i in 200:
-			cl.tick(1.0 / 60.0)
-		print("[cape] 布料一帧 %.3f ms（%d 质点）" % [float(Time.get_ticks_usec() - t0) / 200000.0, cl.N])
-	_home()
-	player.take_air()
-	await _wait(1.2)
-	cam.snap(-0.5, -0.05, 3.0)
-	await _wait(0.4)
-	await _shot(DUEL + "cape_3_hover")
-	cam.snap(PI * 0.5, -0.08, 4.5)
-	cam.yaw = PI * 0.5
-	Input.action_press("move_left")
-	Input.action_press("sprint")
-	await _wait(0.8)
-	await _shot(DUEL + "cape_4_fly")
-	Input.action_release("sprint")
-	Input.action_release("move_left")
-	await _wait(0.5)
-	get_tree().quit()
-
-
-func _run_duel_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	if OS.get_cmdline_user_args().has("--looks"):
-		await _run_looks_demo()
-		return
-	if OS.get_cmdline_user_args().has("--cape"):
-		await _run_cape_demo()
-		return
-	if OS.get_cmdline_user_args().has("--launchcam"):
-		await _run_launchcam_demo()
-		return
-	if OS.get_cmdline_user_args().has("--yuanying"):
-		foe.ai_enabled = false
-		rival.ai_enabled = false
-		await _wait(0.8)
-		await _run_yuanying_demo(DUEL)
-		return
-	if OS.get_cmdline_user_args().has("--flair"):
-		await _run_flair_demo()
-		return
-	if OS.get_cmdline_user_args().has("--spark"):
-		await _run_spark_demo()
-		return
-	if OS.get_cmdline_user_args().has("--zone"):
-		await _run_zone_demo()
-		return
-	var AM := Player.AirMelee
-	var air := player.air
-	cam.lock_turn = false
-	foe.ai_enabled = false
-	await _wait(1.0)
-	player.set_realm(4, false)   # 化神期
-	rival.ai_enabled = false
-
-	# 0. R15 定妆：正面 / 侧面 / 跑动
-	cam.snap(PI, -0.08, 3.6)
-	await _wait(0.4)
-	await _shot(DUEL + "00_model_front")
-	cam.snap(PI * 0.5, -0.08, 3.6)
-	await _wait(0.2)
-	await _shot(DUEL + "00_model_side")
-	cam.snap(PI * 0.5, -0.08, 4.5)
-	cam.yaw = PI * 0.5
-	Input.action_press("move_left")
-	await _wait(0.45)
-	await _shot(DUEL + "00_model_run")
-	Input.action_release("move_left")
-	await _wait(0.3)
-
-	# 1. 腾空，凌空架势
-	_home()
-	await _wait(0.2)
-	player.take_air()
-	await _wait(0.8)
-	_duel_place(sandbag, 6.0, 5.0)
-	air._engage = 99.0
-	air.target = sandbag
-	await _wait(0.5)
-	await _shot(DUEL + "01_air_stance")
-
-	# 2. 五段追身连击
-	var hp0 := sandbag.hp
-	for i in 5:
-		air.press_attack()
-		await _wait_until(func() -> bool: return _air_state() == AM.A.ATTACK and air.step == i and air._hit_done, 2.0)
-		await _wait(0.02)
-		await _shot(DUEL + "02_combo_%d" % (i + 1))
-		print("[duel] 连击 %d %s：间距 %.2f 连击数 %d 木人血 %d" % [i + 1, air.state_name(),
-				player.center().distance_to(sandbag.center()), air.combo, int(sandbag.hp)])
-		if i < 4:
-			await _wait(0.12)
-	await _wait(0.1)
-	print("[duel] 五段打完：木人被击飞=%s 速度 %.1f 总伤害 %d" % [sandbag.is_launched(), sandbag.velocity().length(), int(hp0 - sandbag.hp)])
-	cam.snap(PI * 0.5, -0.06, 14.0)
-	await _wait(0.12)
-	await _shot(DUEL + "03_launched")
-
-	# 3. 瞬身追击：挑飞 → 陨落砸地
-	var n := 0
-	while n < 2 and sandbag.is_launched():
-		var ok: bool = await _duel_air_combo()     # 瞬身追击截停 → 空中连击 → 终结重击
-		await _wait(0.02)
-		await _shot(DUEL + "04_chase_%d" % (n + 1))
-		print("[duel] 瞬身追击 %d：%s 命中=%s 木人速度 %s 灵力 %d" % [n + 1, air.state_name(), ok, sandbag.velocity(), int(player.mp)])
-		n += 1
-		await _wait(0.22)
-	await _shot(DUEL + "05_meteor_cine")
-	var crashed: bool = await _wait_until(func() -> bool: return sandbag.state == AirFoe.S.DOWN or sandbag.state == AirFoe.S.DEAD, 3.0)
-	await _wait(0.06)
-	await _shot(DUEL + "06_crash")
-	print("[duel] 砸地=%s 木人状态 %s 血 %d 位置 %s 连击 %d" % [crashed, sandbag.state_name(), int(sandbag.hp), sandbag.global_position, air.combo])
-	await _wait(1.2)
-
-	# 4. 蓄力重击·崩拳（从 12 米外冲过去）
-	sandbag.demo_reset(Vector3(-9.0, 7.0, -13.0))
-	_duel_place(sandbag, 12.0, 9.0)
-	air.target = sandbag
-	await _wait(0.4)
-	air.demo_heavy("fwd", 0.75)
-	await _wait(0.55)
-	await _shot(DUEL + "07_charge")
-	await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH, 1.0)
-	await _wait(0.06)
-	await _shot(DUEL + "08_smash_dash")
-	await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH and air._hit_done, 1.5)
-	await _shot(DUEL + "09_smash_hit")
-	await _wait(0.03)
-	await _shot(DUEL + "09_smash_hit_b")
-	print("[duel] 崩拳：木人击飞=%s 速度 %.1f 血 %d" % [sandbag.is_launched(), sandbag.velocity().length(), int(sandbag.hp)])
-	await _wait(1.6)
-
-	# 5. 追身突进（25 米外按攻击）
-	sandbag.demo_reset(Vector3(-9.0, 7.0, -13.0))
-	_duel_place(sandbag, 25.0, 12.0)
-	air.target = sandbag
-	await _wait(0.4)
-	air.press_attack()
-	await _wait(0.16)
-	await _shot(DUEL + "10_rush")
-	var arrived: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.ATTACK, 1.5)
-	print("[duel] 追身突进：到位出手=%s 间距 %.2f" % [arrived, player.center().distance_to(sandbag.center())])
-	await _wait(1.0)
-
-	# 6. 对手出手：瞬身 / 护体 / 挨打
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	air.target = foe
-	cam.snap(PI * 0.5, -0.06, 6.0)
-	await _wait(0.5)
-	foe.force_attack(false)
-	await _wait_until(func() -> bool: return foe.state == AirFoe.S.STRIKE, 2.0)
-	air.press_guard()
-	await _wait(0.12)
-	await _shot(DUEL + "11_vanish")
-	air.release_guard()
-	print("[duel] 瞬身：对手状态 %s 主角位置在对手背后=%s 气血 %d" % [foe.state_name(),
-			player.global_position.z < foe.global_position.z, int(player.melee.hp)])
-	await _wait(1.5)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	player.face_now(0.0)
-	await _wait(0.4)
-	air.press_guard()
-	await _wait(0.4)
-	foe.force_attack(false)
-	await _wait_until(func() -> bool: return foe.state == AirFoe.S.STRIKE and foe._hit_done, 2.0)
-	await _shot(DUEL + "12_guard")
-	air.release_guard()
-	print("[duel] 护体：气血 %d 灵力 %d" % [int(player.melee.hp), int(player.mp)])
-	await _wait(1.2)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	await _wait(0.4)
-	foe.force_attack(true)
-	await _wait_until(func() -> bool: return foe.state == AirFoe.S.STRIKE and foe._hit_done, 2.5)
-	await _wait(0.1)
-	await _shot(DUEL + "13_blown")
-	print("[duel] 挨重击：%s 气血 %d" % [air.state_name(), int(player.melee.hp)])
-	await _wait(1.6)
-
-	# 7. 飞剑点射 + 三式剑诀
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -14.0))
-	air.target = foe
-	player.face_now(0.0)
-	cam.snap(0.5, -0.1, 7.0)
-	player.mp = player.mp_max()
-	await _wait(0.5)
-	var fhp := foe.hp
-	for i in 3:
-		air.press_shot()
-		await _wait(0.18)
-	await _shot(DUEL + "14_sword_shot")
-	await _wait(0.5)
-	print("[duel] 飞剑点射 ×3：对手血 %d -> %d 灵力 %d" % [int(fhp), int(foe.hp), int(player.mp)])
-	for i in 3:
-		fhp = foe.hp
-		air.press_skill(i)
-		await _wait(0.22)
-		await _shot(DUEL + "15_skill_%d" % (i + 1))
-		await _wait(1.3)
-		print("[duel] 剑诀 %d「%s」：对手血 %d -> %d 灵力 %d 冷却 %.1f" % [i + 1, air.skill_name(i), int(fhp), int(foe.hp), int(player.mp), air.cds[i]])
-
-	# 7a. 飞剑连发（长按 E）打木人：看阵位齐射的队形
-	sandbag.demo_reset(Vector3(-9.0, 7.0, -13.0))
-	_duel_place(sandbag, 16.0, 11.0)
-	air.target = sandbag
-	player.mp = player.mp_max()
-	await _wait(0.4)
-	var shp := sandbag.hp
-	Input.action_press("air_shot")
-	await _wait(0.9)
-	await _shot(DUEL + "17_volley_form")
-	cam.snap(cam.yaw + 0.9, -0.1, 10.0)
-	await _wait(0.6)
-	await _shot(DUEL + "18_volley_side")
-	Input.action_release("air_shot")
-	print("[duel] 飞剑连发「%s」：木人血 %d -> %d 灵力 %d" % [player.caster.stage_name(), int(shp), int(sandbag.hp), int(player.mp)])
-	await _wait(1.2)
-
-	# 7a2. 与真人陪练飞剑对波：它先连发，主角按住 E 回敬，两股剑流对撞、相持（自动连点），把它轰穿
-	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -24.0))
-	rival.ai_enabled = true
-	rival._volley_cd = 0.0
-	rival._cd = 99.0
-	air.target = rival
-	player.face_now(0.0)
-	player.mp = player.mp_max()
-	player.melee.hp = 100.0
-	air.demo_mash = 10.0
-	cam.snap(PI * 0.5, -0.06, 14.0)
-	await _wait(0.3)
-	# 对手先起手：主角这边时停 + 预警；等一会儿（真实时间）再点「剑」接波
-	rival._start_volley(0.3)
-	var t_w := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t_w < 350:
-		await get_tree().process_frame
-	await _shot(DUEL + "19_clash_warn")
-	print("[duel] 对波预警：窗口剩余 %.0f%% 时间倍率 %.2f 可接波=%s" % [air.warn_k() * 100.0, Engine.time_scale, air.can_accept_clash()])
-	air.press_shot()
-	var clashed: bool = await _wait_until(func() -> bool: return air.in_clash(), 3.0)
-	var mp0 := player.mp
-	# 第三者（木人）凑到交汇点旁边：应该被震开；它打主角 / 主角的对手，都应该打不进去
-	sandbag.demo_reset(air.clash_point() + Vector3(4.0, 0.5, 0.0))
-	var sb0: Vector3 = sandbag.global_position
-	var r1: int = air.receive_attack(sandbag, {"dmg": 30.0, "dir": Vector3.RIGHT, "contact": player.center()})
-	var r2: int = rival.air_hit(sandbag, {"dmg": 300.0, "dir": Vector3.RIGHT, "contact": rival.center()})
-	await _wait(0.9)
-	print("[duel] 对波中：旁人打主角返回 %d（-1 = 打不进）打对手返回 %d；旁人被震开 %.1fm；灵力 %d -> %d" % [r1, r2,
-			sandbag.global_position.distance_to(sb0), int(mp0), int(player.mp)])
-	await _shot(DUEL + "19_clash")
-	await _wait(0.8)
-	await _shot(DUEL + "19_clash_b")
-	var rhp := rival.hp
-	var u_mid := air.clash_u()
-	await _wait_until(func() -> bool: return not air.in_clash(), 8.0)
-	await _wait(0.05)
-	await _shot(DUEL + "20_clash_end")
-	var t_e := Time.get_ticks_msec()
-	await _wait_until(func() -> bool: return cam.cine_k <= 0.001, 3.0)
-	print("[duel] 对波结束后镜头交还用时 %d ms" % (Time.get_ticks_msec() - t_e))
-	# 没接的情况：对手再发一轮，主角不按，应该挨打；挨打僵直中再点「剑」也能接上
-	await _wait(2.0)
-	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -22.0))
-	rival.ai_enabled = true
-	rival._cd = 99.0
-	player.melee.hp = 100.0
-	rival._start_volley(0.3)
-	var t_m := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t_m < 2300:
-		await get_tree().process_frame
-	print("[duel] 不接波 2.3 秒：主角气血 %d 状态 %s 仍可接波=%s" % [int(player.melee.hp), air.state_name(), air.can_accept_clash()])
-	air.press_shot()
-	await _wait(0.2)
-	print("[duel] 僵直中点「剑」：进入对波=%s" % air.in_clash())
-	await _wait_until(func() -> bool: return not air.in_clash(), 8.0)
-	await _wait(0.4)
-	print("[duel] 飞剑对波：进入相持=%s 相持中交汇点 %.2f 陪练血 %d -> %d 被击飞=%s 扭曲强度 %.3f" % [clashed, u_mid, int(rhp), int(rival.hp),
-			rival.is_launched(), air.WARP_BASE + air.WARP_STEP * float(player.realm_idx)])
-	air.demo_mash = 0.0
-	await _wait(2.5)
-
-	# 7a3. 真人陪练进攻：连段 → 重击击飞 → 瞬身追击下砸 → 主角砸地成坑
-	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -5.0))
-	rival._volley_cd = 99.0
-	rival._cd = 0.0
-	player.melee.hp = 100.0
-	cam.snap(PI * 0.5, -0.1, 9.0)
-	var seen2 := {}
-	var downed := false
-	var t2 := 0.0
-	while t2 < 9.0 and not downed:
-		seen2[air.state_name()] = true
-		if _air_state() == AM.A.DOWN:
-			downed = true
-		await _wait(0.03)
-		t2 += 0.03
-	await _wait(0.12)
-	await _shot(DUEL + "21_player_ground_break")
-	print("[duel] 陪练进攻：主角经历 %s 砸地=%s 气血 %d" % [seen2.keys(), downed, int(player.melee.hp)])
-	rival.ai_enabled = false
-	await _wait(1.5)
-
-	# 7a4. 聚气 → 觉醒
-	air.awaken = 96.0
-	air.demo_gather = true
-	await _wait(0.35)
-	await _shot(DUEL + "22_gather")
-	await _wait_until(func() -> bool: return air.awake_t > 0.0, 2.0)
-	air.demo_gather = false
-	await _wait(0.12)
-	await _shot(DUEL + "23_awaken")
-	print("[duel] 觉醒：剩余 %.1fs 伤害基数 %.0f" % [air.awake_t, air._base()])
-	await _wait(1.0)
-
-	# 7b. 对手自由进攻 10 秒：主角悬停不动，看它追上来连打 / 远处放剑气（中途按住护体 3 秒）
-	var was_air := player.st == Player.St.AIR
-	if not was_air:
-		# 上一步被砸到地面后可能已经落地（落地即脱战，大厅里的对手不打地面上的人）：重新腾空再测
-		player.take_air()
-		await _wait(0.9)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -20.0))
-	foe.ai_enabled = true
-	player.melee.hp = 100.0
-	print("[duel] 对手自由进攻前：主角原本在空战=%s" % was_air)
-	var seen := {}
-	var tt := 0.0
-	while tt < 10.0:
-		seen[foe.state_name()] = true
-		if tt > 5.0 and tt < 8.0 and not air.guard_held:
-			air.press_guard()
-		elif tt >= 8.0 and air.guard_held:
-			air.release_guard()
-		if absf(tt - 4.0) < 0.03:
-			await _shot(DUEL + "16_foe_ai")
-		await _wait(0.05)
-		tt += 0.05
-	foe.ai_enabled = false
-	print("[duel] 对手自由进攻 10s：出现过的状态 %s 主角气血 %d 灵力 %d 间距 %.1f" % [seen.keys(), int(player.melee.hp),
-			int(player.mp), player.center().distance_to(foe.center())])
-
-	# 8. 落地
-	cam.pitch = -1.1
-	Input.action_press("move_forward")
-	var landed: bool = await _wait_until(func() -> bool: return player.st == Player.St.GROUND, 4.0)
-	Input.action_release("move_forward")
-	print("[duel] 落地=%s 状态 %s" % [landed, player.state_text()])
-	await _wait(0.3)
-	get_tree().quit()
-
-
-# ---------- 搜打撤自检截图（-- --raid-shot） ----------
-
-const RAID := "raid_"
-const RaidData := preload("res://scripts/raid_data.gd")
-
-
-## 把主角放到 (x, z) 的地面上，等周围地块建好
-func _raid_goto(p2: Vector2, yaw: float, up := 0.0) -> void:
-	player.force_ground()
-	player.velocity = Vector3.ZERO
-	player.global_position = Vector3(p2.x, level.ground(p2.x, p2.y) + 0.2 + up, p2.y)
-	cam.snap(yaw, -0.18, 9.0)
-	await level.prewarm(8.0)
-
-
-func _raid_fps(tag: String) -> void:
-	if not is_instance_valid(level) or not is_instance_valid(level.get("raid")):      # 2026-11-24 P_fix：演示角色陨落、局已结算回了主城（关卡 / 管理器已释放）
-		print("[raid] %s：这一局已结算，不测帧率" % tag)
-		return
-	level.worst_frame_ms = 0.0
-	var n0 := Engine.get_frames_drawn()
-	var t0 := Time.get_ticks_msec()
-	await _wait(2.0)
-	var fps := float(Engine.get_frames_drawn() - n0) * 1000.0 / float(Time.get_ticks_msec() - t0)
-	if not is_instance_valid(level) or not is_instance_valid(level.get("raid")):      # 2026-11-24 P_fix：等的这两秒里结算了
-		print("[raid] %s：这一局已结算，不测帧率" % tag)
-		return
-	var rd = level.raid
-	print("[raid] %s：区域 %s 帧率 %.0f 最长帧 %.0fms 小怪 %d 修士 %d 掉落 %d 绘制调用 %d 图元 %dk 地块 %d" % [tag,
-			RaidData.REGIONS[int(rd.region)]["name"], fps, level.worst_frame_ms, rd._mobs.size(), rd._rivals.size(), rd._pickups.size(),
-			int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
-			int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0), level.world.chunk_count()])
-
-
-func _raid_census(tag: String) -> void:
-	if not is_instance_valid(level) or not is_instance_valid(level.get("raid")):      # 2026-11-24 P_fix：同 _raid_fps（局已结算、管理器已释放）
-		print("[raid] %s：这一局已结算，不点名" % tag)
-		return
-	var rd = level.raid
-	var lines: Array = []
-	for f: Variant in rd._rivals:
-		if is_instance_valid(f):
-			lines.append("%s(%s%s %dm)" % [f.display_name, "红名" if f.hostile else "白名", " 打怪中" if f._prey != null else "",
-					int(f.global_position.distance_to(player.global_position))])
-	var elites := 0
-	for m: Variant in rd._mobs:
-		if is_instance_valid(m) and m.elite:
-			elites += 1
-	print("[raid] %s：局内 %ds 难度系数 %.2f 怪等级 %d 导演点数 %d 小怪 %d（精英 %d）修士 %d：%s" % [tag, int(rd.run_t), rd.coeff(),
-			rd.enemy_level(int(rd.region)), int(rd._credits), rd._mobs.size(), elites, rd._rivals.size(), " ".join(lines)])
-
-
 ## 自检要一路跑完：主角气血见底就补满（挨打的数值照常打印）
-# ---------- 触屏自检 ----------
-
-func _tt_touch(idx: int, vp_pos: Vector2, pressed: bool) -> void:
-	var ev := InputEventScreenTouch.new()
-	ev.index = idx
-	ev.position = get_viewport().get_final_transform() * vp_pos
-	ev.pressed = pressed
-	Input.parse_input_event(ev)
-
-
-func _tt_drag(idx: int, vp_pos: Vector2, bogus_rel := Vector2.ZERO) -> void:
-	var ev := InputEventScreenDrag.new()
-	ev.index = idx
-	ev.position = get_viewport().get_final_transform() * vp_pos
-	ev.relative = bogus_rel      # 故意给一个串了的 relative（网页版多指时引擎就会给错），看镜头会不会被带跑
-	Input.parse_input_event(ev)
-
-
-## `-- --duel-shot --touch-test --touch`：多点触控的逻辑自检（合成触摸事件，不需要真手机）。逐项打印 通过 / 不通过：
-## 摇杆 + 镜头同时动、第一根手指不再等于按住「攻击」、暂停期间抬手不卡摇杆、丢了抬起事件后再按一次能接管、同序号重复按下、按钮照常。
-func _run_touch_test() -> void:
-	foe.ai_enabled = false
-	rival.ai_enabled = false
-	await _wait(1.0)
-	var vs := get_viewport().get_visible_rect().size
-	var stick0 := Vector2(vs.x * 0.16, vs.y * 0.72)
-	var look0 := Vector2(vs.x * 0.7, vs.y * 0.4)
-	var ok_n := 0
-	var all_n := 0
-	var check := func(name: String, ok: bool, detail: String) -> void:
-		print("[touch] %s %s｜%s" % ["通过" if ok else "不通过", name, detail])
-	var two := func() -> void:
-		await get_tree().process_frame
-		await get_tree().process_frame
-	# 1 摇杆按下推到右边
-	_tt_touch(0, stick0, true)
-	await two.call()
-	_tt_drag(0, stick0 + Vector2(90.0, 0.0))
-	await two.call()
-	var r1 := Input.get_action_strength("move_right")
-	check.call("摇杆推右", r1 > 0.6, "向右力度 %.2f" % r1)
-	# 2 第一根手指（会被系统当成鼠标左键）不等于按住攻击
-	check.call("推着摇杆不算按住攻击", not Input.is_action_pressed("attack"), "攻击按住=%s" % Input.is_action_pressed("attack"))
-	# 3 另一根手指转镜头，两根交替动；引擎给的 relative 故意是错的
-	var yaw0 := cam.yaw
-	_tt_touch(1, look0, true)
-	await two.call()
-	var moved := 0.0
-	for i in 10:
-		_tt_drag(1, look0 + Vector2(12.0 * float(i + 1), 0.0), Vector2(-500.0, 300.0))
-		_tt_drag(0, stick0 + Vector2(90.0, 6.0 * float(i % 3)), Vector2(400.0, 0.0))
-		await get_tree().process_frame
-		moved += 12.0
-	await two.call()
-	var want := -moved * 0.0052
-	var got := angle_difference(yaw0, cam.yaw)
-	var r3 := Input.get_action_strength("move_right")
-	check.call("推摇杆的同时转镜头", absf(got - want) < 0.03 and r3 > 0.6, "镜头转了 %.3f（应为 %.3f）向右力度 %.2f" % [got, want, r3])
-	# 4 镜头那根抬起，摇杆不受影响；摇杆抬起后归零
-	_tt_touch(1, look0, false)
-	await two.call()
-	var r4 := Input.get_action_strength("move_right")
-	_tt_touch(0, stick0, false)
-	await two.call()
-	check.call("各抬各的", r4 > 0.6 and Input.get_action_strength("move_right") < 0.01 and not touch._stick_on, "抬镜头后向右 %.2f，抬摇杆后向右 %.2f" % [r4,
-			Input.get_action_strength("move_right")])
-	# 5 推着摇杆时游戏暂停（走进择境门弹出菜单），暂停期间抬手
-	_tt_touch(0, stick0, true)
-	await two.call()
-	_tt_drag(0, stick0 + Vector2(0.0, -90.0))
-	await two.call()
-	var f5 := Input.get_action_strength("move_forward")
-	get_tree().paused = true
-	await two.call()
-	_tt_touch(0, stick0, false)
-	await two.call()
-	get_tree().paused = false
-	await two.call()
-	check.call("暂停期间抬手不卡摇杆", f5 > 0.6 and Input.get_action_strength("move_forward") < 0.01 and not touch._stick_on, "暂停前向前 %.2f，恢复后向前 %.2f 摇杆占用=%s" % [f5,
-			Input.get_action_strength("move_forward"), touch._stick_on])
-	# 6 抬起事件丢了：摇杆还占着；再按一根手指（不同序号）接管，抬起后归零
-	_tt_touch(3, stick0, true)
-	await two.call()
-	_tt_drag(3, stick0 + Vector2(-90.0, 0.0))
-	await two.call()
-	var l6 := Input.get_action_strength("move_left")
-	_tt_touch(7, stick0 + Vector2(20.0, 10.0), true)      # 3 号的抬起没来
-	await two.call()
-	var l6b := Input.get_action_strength("move_left")
-	_tt_drag(7, stick0 + Vector2(110.0, 10.0))
-	await two.call()
-	var r6 := Input.get_action_strength("move_right")
-	_tt_touch(7, stick0, false)
-	await two.call()
-	check.call("丢了抬起事件后再按能接管", l6 > 0.6 and l6b < 0.01 and r6 > 0.6 and Input.get_action_strength("move_right") < 0.01 and not touch._stick_on,
-			"旧触点向左 %.2f → 接管后 %.2f → 新触点向右 %.2f → 抬起后 %.2f" % [l6, l6b, r6, Input.get_action_strength("move_right")])
-	# 7 负的触点序号（苹果手机浏览器）照常能用
-	_tt_touch(-1884, stick0, true)
-	await two.call()
-	_tt_drag(-1884, stick0 + Vector2(90.0, 0.0))
-	_tt_touch(-77, look0, true)
-	await two.call()
-	var yaw7 := cam.yaw
-	_tt_drag(-77, look0 + Vector2(60.0, 0.0))
-	await two.call()
-	var r7 := Input.get_action_strength("move_right")
-	var d7 := angle_difference(yaw7, cam.yaw)
-	_tt_touch(-1884, stick0, false)
-	_tt_touch(-77, look0, false)
-	await two.call()
-	check.call("负的触点序号", r7 > 0.6 and absf(d7 + 60.0 * 0.0052) < 0.03 and not touch._busy(), "向右 %.2f 镜头 %.3f 全部松开=%s" % [r7, d7, not touch._busy()])
-	# 8 按钮：推着摇杆点「攻」，按住期间算按住，抬起就松
-	var atk := Vector2(vs.x - 165.0, vs.y - 165.0)
-	_tt_touch(0, stick0, true)
-	_tt_touch(2, atk, true)
-	await two.call()
-	var a8 := Input.is_action_pressed("attack")
-	_tt_touch(2, atk, false)
-	await two.call()
-	var a8b := Input.is_action_pressed("attack")
-	_tt_touch(0, stick0, false)
-	await two.call()
-	check.call("按钮照常", a8 and not a8b, "按住=%s 抬起后=%s" % [a8, a8b])
-	print("[touch] 自检结束")
-	get_tree().quit()
-
-
-# ---------- 卡顿探针 ----------
-var _hx_on := false
-var _hx_tag := ""
-var _hx_last := 0
-var _hx_worst := 0.0
-var _hx_t0 := 0
-
-
-## 每帧量一次真实帧长（不受慢动作 / 顿帧的时间缩放影响）；超过 50ms 的帧当场打印出来
-func _hx_tick() -> void:
-	var now := Time.get_ticks_usec()
-	if _hx_t0 == 0:
-		_hx_t0 = now
-	if _hx_last > 0:
-		var ms := float(now - _hx_last) / 1000.0
-		_hx_worst = maxf(_hx_worst, ms)
-		if player.melee.hp < 70.0:
-			player.melee.hp = 100.0      # 探针期间不死
-		if ms > 50.0:
-			print("[hx] 长帧 %dms @%s t=%.1fs" % [int(ms), _hx_tag, float(now - _hx_t0) / 1e6])
-	_hx_last = now
-
-
-func _hx_fire(action: String, pressed: bool) -> void:
-	var ev := InputEventAction.new()
-	ev.action = action
-	ev.pressed = pressed
-	ev.strength = 1.0 if pressed else 0.0
-	Input.parse_input_event(ev)
-
-
-func _hx_tap(action: String, n := 1, gap := 0.3, hold := 0.06) -> void:
-	for i in n:
-		_hx_fire(action, true)
-		await _wait(hold)
-		_hx_fire(action, false)
-		await _wait(gap)
-
-
-## `-- --raid-shot --raid-hitch [--touch]`（配 `--rendering-method gl_compatibility` 就是网页版 / 手机用的那套渲染）：首次卡顿排查。
-## 进图后把一轮常见操作（刷怪、出招、命中、挨打、怪死掉落、开包、腾空、空战连击、重击、飞剑、剑诀、砸坑、突破……）各做两遍，
-## 打印每一步里最长的一帧：第一遍是「冷」的、第二遍是「热」的，差得多的那几步就是第一次用到时在编译着色器 / 生成资源。
-func _run_raid_hitch(rd: Variant) -> void:
-	_hx_tag = "进图后静置"
-	await _wait(2.0)
-	print("[hx] 进图完成：到这里最长帧 %dms（含载入）；音效库已合成=%s 预热过=%s" % [int(_hx_worst), not Sfx._bank.is_empty(), Warm.done])
-	rd._mob_root.process_mode = Node.PROCESS_MODE_INHERIT
-	for m: Variant in rd._mobs.duplicate():
-		if is_instance_valid(m):
-			m.queue_free()
-	rd._mobs.clear()
-	var defs: Array = RaidData.REGIONS[0]["mobs"]
-	var boss_def := int(RaidData.REGIONS[0]["boss"])
-	var mob := [null]
-	var front := func(dist: float) -> Vector3:
-		var q: Vector3 = player.global_position + Basis(Vector3.UP, cam.yaw) * Vector3.FORWARD * dist
-		q.y = level.ground(q.x, q.z)
-		return q
-	var spawn := func(def: int, elite: bool, dist: float) -> void:
-		var m: Node3D = rd._spawn_mob(def, 0, front.call(dist), elite, 1, 50.0)
-		mob[0] = m
-	var steps: Array = [
-		["刷出小怪", 0.8, func() -> void:
-			player.set_realm(0, false)
-			spawn.call(int(defs[0]), false, 2.4)],
-		["地面三连击", 0.4, func() -> void: await _hx_tap("attack", 3, 0.34)],
-		["格挡", 0.4, func() -> void: await _hx_tap("guard", 1, 0.2, 0.4)],
-		["闪现", 0.6, func() -> void: await _hx_tap("sprint", 1, 0.2)],
-		["小怪打中主角", 0.6, func() -> void:
-			if is_instance_valid(mob[0]):
-				mob[0]._hit_player(4.0, false, Vector3.BACK, false)],
-		["怪死 + 掉落", 1.0, func() -> void:
-			if is_instance_valid(mob[0]):
-				mob[0]._take_raw(1.0e9, Vector3.FORWARD, true)],
-		["捡掉落", 0.8, func() -> void:
-			for pk: Variant in rd._pickups:
-				if is_instance_valid(pk):
-					player.global_position = pk.global_position + Vector3(0.0, 0.2, 0.0)
-					break],
-		["开关背包", 0.5, func() -> void:
-			rd.hud.toggle_bag()
-			await _wait(0.4)
-			rd.hud.toggle_bag()],
-		["飘字提示", 0.6, func() -> void: rd.hud.toast("卡顿探针 · 提示条", Color(0.9, 0.8, 0.5))],
-		["刷出精英", 0.8, func() -> void: spawn.call(int(defs[1]), true, 5.0)],
-		["刷出首领", 1.0, func() -> void: spawn.call(boss_def, false, 14.0)],
-		["结丹：按攻腾空 + 空战连击", 0.6, func() -> void:
-			player.set_realm(2, false)
-			await _hx_tap("attack", 6, 0.3)],
-		["空战蓄力重击", 1.0, func() -> void: await _hx_tap("attack", 1, 0.3, 0.9)],
-		["飞剑点射", 0.6, func() -> void: await _hx_tap("air_shot", 2, 0.3)],
-		["剑诀一", 1.4, func() -> void: await _hx_tap("skill_next", 1, 0.2)],
-		["剑诀二", 1.4, func() -> void: await _hx_tap("skill_next", 1, 0.2)],
-		["剑诀三", 1.6, func() -> void: await _hx_tap("skill_next", 1, 0.2)],
-		["护体", 0.5, func() -> void: await _hx_tap("guard", 1, 0.2, 0.5)],
-		["空中闪现", 0.6, func() -> void: await _hx_tap("sprint", 1, 0.2)],
-		["砸地成坑", 1.2, func() -> void: Vfx.crater(front.call(8.0), 1.2)],
-		["打死首领 + 遗藏", 1.2, func() -> void:
-			for m: Variant in rd._mobs.duplicate():
-				if is_instance_valid(m) and m.is_alive():
-					m._take_raw(1.0e9, Vector3.FORWARD, true)],
-		["落地", 0.8, func() -> void:
-			player.force_ground()
-			player.global_position.y = level.ground(player.global_position.x, player.global_position.z) + 0.1],
-		["突破特效（筑基）", 2.2, func() -> void: player.set_realm(1)],
-		["突破特效（化神）", 2.6, func() -> void: player.set_realm(4)],
-	]
-	var cold: Array = []
-	var warm: Array = []
-	for round_i in 2:
-		for st: Array in steps:
-			_hx_tag = "%s·第%d遍" % [st[0], round_i + 1]
-			await _wait(0.25)
-			_hx_worst = 0.0
-			await (st[2] as Callable).call()
-			await _wait(float(st[1]))
-			(cold if round_i == 0 else warm).append(_hx_worst)
-		await _wait(1.0)
-	var lines: Array = []
-	var cold_sum := 0.0
-	for i in steps.size():
-		var c: float = cold[i]
-		var w: float = warm[i]
-		cold_sum += maxf(c - maxf(w, 20.0), 0.0)
-		lines.append("%s %d / %d%s" % [steps[i][0], int(c), int(w), "  ←" if c > maxf(w * 2.0, 45.0) else ""])
-	print("[hx] 各步最长帧 ms（第一遍 / 第二遍）：\n  " + "\n  ".join(lines))
-	print("[hx] 首次使用多花的时间合计 %dms；渲染器 %s" % [int(cold_sum), RenderingServer.get_current_rendering_method()])
-
-
-# ---------- 持续战斗 / 高速飞行的帧耗时探针 ----------
-var _fp_on := false
-var _fp_last := 0
-var _fp_ms := PackedFloat32Array()
-var _fp_prev: Array = []
-var _fp_log: Array = []
-var _fp_thr := 25.0
-var _fp_mon: Array = [0.0, 0.0, 0.0, 0.0, 0]
-var _fp_added: Array = []      # 这一帧里新进场景树的节点（类名 / 脚本名 @ 父节点）
-
-
-func _fp_node_added(n: Node) -> void:
-	if _fp_on and _fp_added.size() < 40:
-		var sc: Variant = n.get_script()
-		var par := n.get_parent()
-		_fp_added.append("%s@%s" % [(sc as Script).resource_path.get_file().get_basename() if sc != null else n.get_class(), str(par.name) if par != null else "?"])
-
-
-## 每帧记一次真实帧长；长帧当场记下「这一帧里变了什么」（落地的地块、怪、特效节点、掉落、坑、节点总数、是不是在算地块）
-func _fp_tick() -> void:
-	var now := Time.get_ticks_usec()
-	if player.melee.hp < 70.0:
-		player.melee.hp = 100.0
-	var w = level.world
-	var rd = level.raid
-	var cur: Array = [int(w.built), rd._mobs.size(), Vfx.root.get_child_count(), rd._pickups.size(), int(level.blast_n),
-			int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(w.far_built), int(Sfx.plays), float(rd._tick)]
-	if _fp_last > 0:
-		var ms := float(now - _fp_last) / 1000.0
-		_fp_ms.append(ms)
-		_fp_mon[0] += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
-		_fp_mon[1] += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
-		_fp_mon[2] += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0
-		_fp_mon[3] += float(cur[5])
-		_fp_mon[4] += 1
-		if ms > _fp_thr and _fp_log.size() < 14 and not _fp_prev.is_empty():
-			_fp_log.append("%dms（地块+%d 色块+%d 怪%+d 特效%+d 掉落%+d 坑+%d 节点%+d%s）" % [int(ms), cur[0] - _fp_prev[0], cur[6] - _fp_prev[6],
-					cur[1] - _fp_prev[1], cur[2] - _fp_prev[2], cur[3] - _fp_prev[3], cur[4] - _fp_prev[4], cur[5] - _fp_prev[5],
-					" 算地块中" if w.busy() else ""])
-			_fp_log[-1] = str(_fp_log[-1]) + "[音效+%d%s 流速%.2f]" % [cur[7] - _fp_prev[7], " 导演" if float(cur[8]) > float(_fp_prev[8]) else "", Engine.time_scale]
-			if OS.get_cmdline_user_args().has("--fp-nodes") and not _fp_added.is_empty():
-				_fp_log[-1] = str(_fp_log[-1]) + " 新节点：" + ",".join(_fp_added)
-	_fp_added.clear()
-	_fp_prev = cur
-	_fp_last = now
-
-
-func _fp_begin() -> void:
-	_fp_ms = PackedFloat32Array()
-	_fp_log.clear()
-	_fp_prev.clear()
-	_fp_mon = [0.0, 0.0, 0.0, 0.0, 0]
-	_fp_last = 0
-	_fp_on = true
-	if not get_tree().node_added.is_connected(_fp_node_added):
-		get_tree().node_added.connect(_fp_node_added)
-
-
-func _fp_end(tag: String) -> void:
-	_fp_on = false
-	var a := Array(_fp_ms)
-	if a.is_empty():
-		return
-	a.sort()
-	var n := a.size()
-	var sum := 0.0
-	var over := [0, 0, 0]
-	for v: float in a:
-		sum += v
-		over[0] += 1 if v > 20.0 else 0
-		over[1] += 1 if v > 33.4 else 0
-		over[2] += 1 if v > 50.0 else 0
-	var k := maxf(float(_fp_mon[4]), 1.0)
-	print("[fight] %s：%d 帧 平均 %.1fms（%.0f 帧/秒）中位 %.1f  95%% %.1f  99%% %.1f  最长 %.0f ｜ >20ms %d 帧  >33ms %d 帧  >50ms %d 帧 ｜ 脚本 %.2fms/帧 绘制调用 %d 图元 %dk 节点 %d" % [
-			tag, n, sum / float(n), 1000.0 * float(n) / sum, a[n / 2], a[int(float(n) * 0.95)], a[int(float(n) * 0.99)], a[n - 1],
-			over[0], over[1], over[2], float(_fp_mon[0]) / k, int(float(_fp_mon[1]) / k), int(float(_fp_mon[2]) / k), int(float(_fp_mon[3]) / k)])
-	if not _fp_log.is_empty():
-		print("[fight]   长帧：" + "；".join(_fp_log))
-
-
-## `-- --raid-shot --raid-fight [--touch] [--sliced]`（配 `--rendering-method gl_compatibility` = 手机网页那套渲染）：
-## 持续打一阵，看帧耗时的分布（不是只看平均帧率）：站着不动 → 炼气地面打一群小怪 → 结丹空战 + 飞剑 + 剑诀 → 化神空战 + 炸坑。
-## 每一段打印 帧数 / 平均 / 中位 / 95% / 99% / 最长、超过 20 / 33 / 50 毫秒的帧数、脚本耗时、绘制调用，以及长帧当时场上变了什么。
-func _run_raid_fight(rd: Variant) -> void:
-	rd._credits = 0.0
-	for m: Variant in rd._mobs.duplicate():
-		if is_instance_valid(m):
-			m.queue_free()
-	rd._mobs.clear()
-	await _raid_goto(Vector2(-46.0, 38.0), 0.0)
-	await _wait(2.0)
-	var defs: Array = RaidData.REGIONS[0]["mobs"]
-	var ring := func(n: int, elite_n: int) -> void:
-		for i in n:
-			var a := TAU * float(i) / float(n)
-			var q: Vector3 = player.global_position + Vector3(cos(a), 0.0, sin(a)) * (4.0 + 2.0 * float(i % 3))
-			q.y = level.ground(q.x, q.z)
-			var m: Node3D = rd._spawn_mob(int(defs[i % defs.size()]), 0, q, i < elite_n, 1, 30.0)
-			rd._mobs.append(m)
-			m.alert()
-	var ground_only := false
-	for a: String in OS.get_cmdline_user_args():
-		if a.begins_with("--fp-mute="):
-			Vfx.mute = int(a.get_slice("=", 1))
-		if a == "--fp-ground":
-			ground_only = true
-		if a == "--fp-nosfx":
-			Sfx.root = null        # 排查：不放音效
-		if a == "--fp-nohud":
-			rd.hud.visible = false
-			rd.hud.process_mode = Node.PROCESS_MODE_DISABLED
-		if a == "--fp-still":
-			# 排查：怪照常围上来打，主角不出手
-			ring.call(5, 0)
-			await _wait(0.6)
-			_fp_begin()
-			await _wait(12.0)
-			_fp_end("主角不出手 · 5 只小怪围攻")
-	_fp_begin()
-	await _wait(4.0)
-	_fp_end("站着不动")
-	# 炼气：地面连击
-	player.set_realm(0, false)
-	ring.call(5, 0)
-	await _wait(0.6)
-	_fp_begin()
-	for i in 10:
-		await _hx_tap("attack", 3, 0.3)
-		if i % 3 == 2:
-			await _hx_tap("sprint", 1, 0.25)
-	_fp_end("炼气 · 地面打 5 只小怪（特效屏蔽档 %d）" % Vfx.mute)
-	if ground_only:
-		return
-	# 结丹：空战
-	player.set_realm(2, false)
-	ring.call(4, 1)
-	await _wait(0.4)
-	_fp_begin()
-	for i in 7:
-		await _hx_tap("attack", 4, 0.28)
-		await _hx_tap("air_shot", 2, 0.25)
-		if i % 2 == 1:
-			await _hx_tap("skill_next", 1, 0.9)
-		if i % 3 == 2:
-			await _hx_tap("sprint", 1, 0.3)
-	_fp_end("结丹 · 空战 + 飞剑 + 剑诀")
-	# 化神：空战 + 炸坑
-	player.set_realm(4, false)
-	ring.call(4, 1)
-	await _wait(0.4)
-	_fp_begin()
-	for i in 7:
-		await _hx_tap("attack", 4, 0.28)
-		await _hx_tap("skill_next", 1, 0.8)
-		var q2: Vector3 = player.global_position + Vector3(cos(float(i) * 1.9), 0.0, sin(float(i) * 1.9)) * 9.0
-		q2.y = level.ground(q2.x, q2.z)
-		Vfx.crater(q2, 1.0)
-		await _hx_tap("air_shot", 2, 0.25)
-	_fp_end("化神 · 空战 + 剑诀 + 炸坑")
-	for m: Variant in rd._mobs.duplicate():
-		if is_instance_valid(m):
-			m.queue_free()
-	rd._mobs.clear()
-	player.force_ground()
-	await _wait(1.0)
-
-
-## `-- --raid-shot --raid-vfxcost [--touch]`：各种命中特效「放一次」要多少 CPU 时间（一帧里连放 20 次取平均），
-## 以及放出去之后那一帧 / 之后半秒里最长的一帧。找战斗里的尖峰用
-func _run_raid_vfxcost(rd: Variant) -> void:
-	rd._credits = 0.0
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	await _raid_goto(Vector2(-46.0, 38.0), 0.0)
-	await _wait(1.5)
-	var at := player.global_position + Vector3(0.0, 1.2, -3.0)
-	var col := Realm.line_color(player.realm)
-	var chips: Array = player.hero.chip_colors()
-	var cases: Array = [
-		["impact 轻击", func() -> void: Vfx.impact(at, Vector3.RIGHT, col, 0)],
-		["impact 重击", func() -> void: Vfx.impact(at, Vector3.RIGHT, col, 1)],
-		["blade_hit", func() -> void: Vfx.blade_hit(at, Vector3.RIGHT, col, 1.0)],
-		["line_sparks ×1", func() -> void: Vfx.line_sparks(at, Vector3.UP, col, 6, 8.0)],
-		["pixel hit_spark", func() -> void: Vfx.pixel("hit_spark", at, {"px": 0.024, "tint": col, "recolor": 0.6, "dir": Vector3.RIGHT})],
-		["_burst_lines ×4", func() -> void: Vfx._burst_lines(at, 4, col, 0.32, 0.05, 0.42, 0.14)],
-		["_sprite + _fade", func() -> void: Vfx._fade(Vfx._sprite(at, col, 1, 0.1), Vector3.ONE, 0.2)],
-		["debris ×9", func() -> void: Vfx.debris(at, Vector3.UP, chips, 9, 5.0)],
-		["damage_number", func() -> void: Vfx.damage_number(at, float(randi() % 900 + 100), col)],
-		["hit（飞剑命中）", func() -> void: Vfx.hit(at, Vector3.RIGHT, col, 1.0)],
-		["blade_clash", func() -> void: Vfx.blade_clash(at, Vector3.BACK, 1.0)],
-		["art_hit", func() -> void: Vfx.art_hit(at, Vector3.RIGHT, col, 3, false)],
-		["art_hit lite", func() -> void: Vfx.art_hit(at, Vector3.RIGHT, col, 3, true)],
-		["shockwave", func() -> void: Vfx.shockwave(at, Vector3.RIGHT, col, 1.0)],
-	]
-	for round_i in 2:
-		var lines: Array = []
-		for c: Array in cases:
-			await _wait(0.9)
-			await get_tree().process_frame
-			var t0 := Time.get_ticks_usec()
-			for i in 20:
-				(c[1] as Callable).call()
-			var t1 := Time.get_ticks_usec()
-			await get_tree().process_frame
-			await get_tree().process_frame
-			var t2 := Time.get_ticks_usec()
-			var worst := 0.0
-			var last := t2
-			for f in 30:
-				await get_tree().process_frame
-				var now := Time.get_ticks_usec()
-				worst = maxf(worst, float(now - last) / 1000.0)
-				last = now
-			lines.append("%s：调用 %.0f µs/次，紧接着的两帧共 %.1f ms，之后最长帧 %.1f ms" % [c[0], float(t1 - t0) / 20.0, float(t2 - t1) / 1000.0, worst])
-		print("[vfxcost] 第 %d 遍（每种一帧连放 20 次）：
-  " % (round_i + 1) + "
-  ".join(lines))
-
-
-## `-- --raid-shot --raid-surge [--touch] [--surge-stats]`：起飞三段冲刺 + 遁光变焦 + 火爆尺寸。
-## 筑基 / 结丹 / 元婴 / 炼虚 / 大乘各起飞一次、按住前进飞两秒多：每段音爆后拍一张（raid_sg<境界>_s<段>），巡航时再拍一张；
-## 打印每段起步的速度和扭曲强度、这段时间里视野最宽到多少 / 镜头最近到多少、巡航时的视野和距离。
-## 加 --surge-stats 不拍照，改成统计这两秒多的帧耗时（配手机档那套参数看有没有掉帧）。
-## 最后在主角面前并排放一组火爆：左边是缩小前的尺寸、右边是现在的（raid_sg_fire），人站在中间当比例尺
-func _run_raid_surge(rd: Variant) -> void:
-	rd._credits = 0.0
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	rd._mob_root.visible = false
-	var stats := OS.get_cmdline_user_args().has("--surge-stats")
-	for ri: int in [1, 2, 3, 5, 7]:
-		player.set_realm(ri, false)
-		await _raid_goto(Vector2(0.0, 30.0), 0.0)
-		await _wait(0.8)
-		var yaw := PI * 0.5 + 0.35 * float(ri)
-		cam.snap(yaw, -0.2, 6.5)
-		player.surge_log.clear()
-		player.toggle_flight()
-		Input.action_press("move_forward")
-		var seen := 0
-		var t := 0.0
-		var fov_max := 0.0
-		var dist_min := 99.0
-		var warp_max := 0.0
-		var started := false
-		while t < 2.5:
-			await get_tree().process_frame
-			if player.st != Player.St.FLY:
-				continue
-			if not started:
-				started = true
-				if stats:
-					_fp_begin()
-			t += get_process_delta_time()
-			fov_max = maxf(fov_max, cam.cam.fov)
-			dist_min = minf(dist_min, cam.cam.global_position.distance_to(player.center()))
-			warp_max = maxf(warp_max, Vfx.warp_k)
-			if player.surge_log.size() > seen:
-				seen = player.surge_log.size()
-				if not stats:
-					await _wait(0.09)
-					await _shot(RAID + "sg%d_s%d" % [ri, seen])
-		var name: String = Realm.LIST[ri]["name"]
-		if stats:
-			_fp_end("%s 起飞三段冲刺（前 2.5 秒）" % name)
-		else:
-			await _shot(RAID + "sg%d_cruise" % ri)
-		var parts: Array = []
-		for e: Array in player.surge_log:
-			parts.append("第 %d 段 %.0f m/s 扭曲 %.3f" % [int(e[0]) + 1, float(e[1]), float(e[2])])
-		print("[surge] %s（遁速 %.0f，效果系数 %.2f）：%s ｜视野最宽 %.0f° 镜头最近 %.1f 米 扭曲峰值 %.3f ｜巡航 %.0f m/s 视野 %.0f° 镜头距离 %.1f 米 变焦=%s" % [name,
-				float(Realm.LIST[ri]["speed"]), float(Realm.LIST[ri]["fx"]), "，".join(parts), fov_max, dist_min, warp_max,
-				player.velocity.length(), cam.cam.fov, cam.cam.global_position.distance_to(player.center()), cam.vertigo_on])
-		Input.action_release("move_forward")
-		player.velocity = Vector3.ZERO
-		player.force_ground()
-		await _wait(0.4)
-	if stats:
-		return
-	# 火爆尺寸对比：左旧右新
-	player.set_realm(4, false)
-	await _raid_goto(Vector2(-46.0, 38.0), 0.0)
-	cam.snap(0.0, -0.12, 9.0)
-	await _wait(0.6)
-	var c := player.global_position + Vector3(0.0, 1.2, -5.0)
-	var left := c + Vector3(-4.5, 0.0, 0.0)
-	var right := c + Vector3(4.5, 0.0, 0.0)
-	var fire := Color(1.0, 0.5, 0.15)
-	Vfx.pixel("fire_burst", left - Vector3.UP * 0.03 * 55.0, {"px": 0.03, "lum_cut": 0.5})
-	Vfx._fade(Vfx._sprite(left, Color(1.0, 0.75, 0.4), 1, 0.3), Vector3.ONE * 4.2, 0.25)
-	Vfx.pixel("plasma", left, {"px": 0.034, "tint": fire, "recolor": 0.9, "to": 24})
-	Vfx.fire_explode(right, Vector3.FORWARD, true)
-	await _wait(0.2)
-	await _shot(RAID + "sg_fire")
-	print("[surge] 火爆对比图：左 = 缩小前（大火爆），右 = 现在（×%.2f）" % Vfx.FIRE_K)
-
-
-## `-- --raid-shot --raid-fly [--touch] [--sliced]`：高速飞行时前方的地块跟不跟得上。
-## 各境界按疾遁的速度直线飞一段，每帧数「镜头前方该有地的地块里，有几块还什么都没画」（真地形和色块都没有才算缺），顺带看帧耗时。
-func _run_raid_fly(rd: Variant) -> void:
-	rd._credits = 0.0
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	rd._mob_root.visible = false
-	var w = level.world
-	var runs: Array = [[2, 67.0, Vector2(1.0, 0.25)], [4, 135.0, Vector2(-0.3, -1.0)], [7, 315.0, Vector2(-1.0, 0.45)]]
-	for r: Array in runs:
-		player.set_realm(int(r[0]), false)
-		await _raid_goto(Vector2.ZERO, 0.0)
-		await _wait(1.0)
-		var dir2: Vector2 = (r[2] as Vector2).normalized()
-		var dir := Vector3(dir2.x, 0.0, dir2.y)
-		var spd: float = r[1]
-		var yaw := atan2(-dir.x, -dir.z)
-		player.toggle_flight()
-		await _wait(1.2)
-		var miss := 0
-		var miss_real := 0
-		var total := 0
-		var worst_miss := 0
-		var t := 0.0
-		var gone := 0.0
-		var dist := minf(spd * 9.0, RaidData.PLAY_R - 60.0)
-		var shot_done := false
-		_fp_begin()
-		while gone < dist:
-			await get_tree().process_frame
-			t += get_process_delta_time()
-			# 只给速度，位移让主角自己的飞行逻辑去走（之前这里又手动挪了一遍，实际速度成了两倍）
-			var p := player.global_position
-			gone = Vector2(p.x, p.z).length()
-			if gone > RaidData.PLAY_R - 40.0:
-				break
-			p.y = maxf(level.ground(p.x, p.z), 0.0) + 70.0
-			player.global_position = p
-			player.velocity = dir * spd
-			cam.snap(yaw, -0.3, 12.0)
-			# 前方 view_r 圈内（60° 扇面）的地块
-			var k: Vector2i = w.key_of(p)
-			var fm := 0
-			for dx in range(-w.view_r, w.view_r + 1):
-				for dz in range(-w.view_r, w.view_r + 1):
-					var d := Vector2(float(dx), float(dz))
-					if d.length() > float(w.view_r) or d.length() < 0.5 or d.normalized().dot(dir2) < 0.5:
-						continue
-					var key := k + Vector2i(dx, dz)
-					if not w.has_land(key):
-						continue
-					total += 1
-					if not w._chunks.has(key):
-						miss_real += 1
-						if not w.far_has(key):
-							miss += 1
-							fm += 1
-			worst_miss = maxi(worst_miss, fm)
-			if not shot_done and gone > dist * 0.6:
-				shot_done = true
-				_fp_on = false
-				await _shot(RAID + "fly_%d" % int(spd))
-				await _wait(0.3)
-				_fp_last = 0
-				_fp_on = true
-		_fp_end("%s 疾遁 %d m/s（实测 %d m/s）直飞 %d 米" % [Realm.LIST[int(r[0])]["name"], int(spd), int(gone / maxf(t, 0.01)), int(gone)])
-		print("[fly]   前方扇面的地块（采样 %d 块次）：真地形没到 %.1f%%，连色块都没有 %.1f%%（单帧最多缺 %d 块）；地块 %d 色块 %d" % [total,
-				100.0 * float(miss_real) / maxf(float(total), 1.0), 100.0 * float(miss) / maxf(float(total), 1.0), worst_miss, w.chunk_count(), w.far_count()])
-		player.velocity = Vector3.ZERO
-		player.force_ground()
-		await _wait(0.5)
-
-
 func _raid_immortal() -> void:
 	while level != null and level.raid != null and level.raid.running:
 		if player.melee.hp < 30.0:
 			player.melee.hp = 100.0
 		await get_tree().create_timer(0.2).timeout
-
-
-## `-- --raid-shot --raid-vista [--touch] [-- 只拍第几个机位…]`：各区域的地貌定妆。每个机位把主角摆到指定位置的半空、按给定朝向和俯角拍一张
-## （raid_v<序号>_<名字>），并打印那里的帧率 / 图元 / 地块数。机位表：[名字, 位置, 离地高度, 朝向, 俯角, 镜头距离]
-func _run_raid_vista(rd: Variant) -> void:
-	rd._mob_root.visible = false
-	var views := [
-		["hub_spawn", Vector2(6.0, 14.0), 0.0, 0.5, -0.12, 7.0],
-		["hub_town", Vector2(40.0, 120.0), 46.0, 0.25, -0.5, 26.0],
-		["hub_harbor", Vector2(196.0, 196.0), 26.0, -2.356, -0.36, 24.0],
-		["maple_valley", Vector2(60.0, -700.0), 50.0, 0.3, -0.4, 26.0],
-		["maple_floor", Vector2(0.0, -640.0), 8.0, -0.6, -0.08, 12.0],
-		["maple_sect", Vector2(34.0, -1010.0), 30.0, 0.16, -0.06, 30.0],
-		["blood_plain", Vector2(700.0, 60.0), 44.0, -PI * 0.5 + 0.3, -0.36, 26.0],
-		["blood_gate", Vector2(966.0, 14.0), 14.0, -PI * 0.5 - 0.1, -0.02, 24.0],
-		["cloud_peaks", Vector2(-60.0, 720.0), 90.0, PI + 0.25, -0.34, 26.0],
-		["cloud_sect", Vector2(-34.0, 1010.0), 30.0, PI - 0.14, -0.04, 30.0],
-		["demon_rift", Vector2(-700.0, 60.0), 50.0, PI * 0.5 + 0.3, -0.4, 26.0],
-		["demon_gate", Vector2(-968.0, -12.0), 14.0, PI * 0.5 + 0.08, -0.02, 24.0],
-		["x12", Vector2.ZERO, 0.0, 0.0, 0.0, 8.0],
-		["x13", Vector2.ZERO, 0.0, 0.0, 0.0, 8.0],
-		["road_maple", Vector2(40.0, -470.0), 30.0, 0.2, -0.3, 26.0],
-		["road_blood", Vector2(470.0, 40.0), 30.0, -PI * 0.5 + 0.2, -0.3, 26.0],
-		["road_cloud", Vector2(-40.0, 470.0), 30.0, PI + 0.2, -0.3, 26.0],
-		["road_demon", Vector2(-470.0, -40.0), 30.0, PI * 0.5 + 0.2, -0.3, 26.0],
-	]
-	# 再自动找两个机位：草原上的一处村落、峡谷的谷底（贴着谷壁看洞窟拱门）
-	var w = level.world
-	for cx in range(-2, 2):
-		for cz in range(-2, 2):
-			var e: Array = w._feat_at(cx, cz, 230.0, 91)
-			var c: Vector2 = e[0]
-			if str(views[12][0]) == "x12" and float(e[1]) >= 0.4 and c.length() < 330.0 and c.length() > 80.0 and w.height(c.x, c.y) > 20.0:
-				views[12] = ["meadow_village", c + Vector2(26.0, 26.0), 16.0, 0.8, -0.3, 20.0]
-	for xi in range(-200, 200, 6):
-		if str(views[13][0]) == "x13" and w._shaped(float(xi), -760.0) < 0.0 and w._shaped(float(xi) + 26.0, -760.0) > 20.0:
-			views[13] = ["canyon_floor", Vector2(float(xi) - 6.0, -760.0), 12.0, -PI * 0.5 + 0.35, 0.12, 18.0]
-	var only: Array = []
-	for a: String in OS.get_cmdline_user_args():
-		if a.is_valid_int():
-			only.append(int(a))
-	for i in views.size():
-		if not only.is_empty() and not only.has(i):
-			continue
-		var v: Array = views[i]
-		var at: Vector2 = v[1]
-		player.set_realm(1, false)     # 筑基：飞行时不破开地形
-		await _raid_goto(at, float(v[3]))
-		var fly_y: float = level.ground(at.x, at.y) + float(v[2]) if float(v[2]) >= 0.0 else -float(v[2])
-		if absf(float(v[2])) > 0.5:
-			player.toggle_flight()
-			await _wait(0.4)
-			player.global_position.y = fly_y
-			player.velocity = Vector3.ZERO
-		cam.snap(float(v[3]), float(v[4]), float(v[5]))
-		await _wait(3.5)
-		if absf(float(v[2])) > 0.5:
-			player.global_position.y = fly_y
-		await _wait(0.5)
-		await _shot(RAID + "v%02d_%s" % [i, v[0]])
-		await _wait(0.3)
-		await _raid_fps("地貌 %s（地面高 %.0f）" % [v[0], level.ground(at.x, at.y)])
-		var tb := Time.get_ticks_usec()
-		var res: Dictionary = await w._build(w.key_of(player.global_position), 0)
-		var tm := float(Time.get_ticks_usec() - tb) / 1000.0
-		tb = Time.get_ticks_usec()
-		await w._build(w.key_of(player.global_position), 1)
-		print("[vista] %s：脚下这块地 近景网格 %.0f ms（%d 三角形），远景网格 %.0f ms" % [v[0], tm, (res["i"] as PackedInt32Array).size() / 3,
-				float(Time.get_ticks_usec() - tb) / 1000.0])
-		player.force_ground()
-
-
-## 一张截图的亮度统计（按屏幕上看到的 sRGB 值算）：[平均亮度, 下半屏平均亮度, 近乎全黑的像素占比, 很暗的像素占比]
-func _luma_stats(img: Image) -> Array:
-	var s := img.duplicate() as Image
-	s.resize(160, 90, Image.INTERPOLATE_BILINEAR)
-	var sum := 0.0
-	var low := 0.0
-	var black := 0
-	var dark := 0
-	for y in 90:
-		for x in 160:
-			var c := s.get_pixel(x, y)
-			var l := c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-			sum += l
-			if y >= 45:
-				low += l
-			if maxf(c.r, maxf(c.g, c.b)) < 0.1:
-				black += 1
-			if l < 0.16:
-				dark += 1
-	return [sum / 14400.0, low / 7200.0, float(black) / 14400.0, float(dark) / 14400.0]
-
-
-## `--raid-light --light-diag`：在巢穴前的机位上逐项关掉 / 改一个光照因素，量画面亮度变多少（查「为什么这一档渲染器下这么暗」用）
-func _light_diag(rd: Variant) -> void:
-	var env: Environment = level.env
-	var sun: DirectionalLight3D = level.sun
-	rd.process_mode = Node.PROCESS_MODE_DISABLED      # 氛围不再每帧往回拉
-	var wm: ShaderMaterial = level.world.mat
-	var fill: Variant = wm.get_shader_parameter("fill_col")
-	var amb_e := env.ambient_light_energy
-	var tests := [
-		["原样", func() -> void: pass, func() -> void: pass],
-		["关主光的影子", func() -> void: sun.shadow_enabled = false, func() -> void: sun.shadow_enabled = true],
-		["关主光", func() -> void: sun.visible = false, func() -> void: sun.visible = true],
-		["环境光 ×2", func() -> void: env.ambient_light_energy = amb_e * 2.0, func() -> void: env.ambient_light_energy = amb_e],
-		["环境光 0", func() -> void: env.ambient_light_energy = 0.0, func() -> void: env.ambient_light_energy = amb_e],
-		["补光 0", func() -> void: wm.set_shader_parameter("fill_col", Vector3.ZERO), func() -> void: wm.set_shader_parameter("fill_col", fill)],
-		["色调映射改线性", func() -> void: env.tonemap_mode = Environment.TONE_MAPPER_LINEAR, func() -> void: env.tonemap_mode = Environment.TONE_MAPPER_FILMIC],
-		["关调色", func() -> void: env.adjustment_enabled = false, func() -> void: env.adjustment_enabled = true],
-		["关雾", func() -> void: env.fog_enabled = false, func() -> void: env.fog_enabled = true],
-		["辉光取反", func() -> void: env.glow_enabled = not env.glow_enabled, func() -> void: env.glow_enabled = not env.glow_enabled],
-		["主光 ×4", func() -> void: sun.light_energy *= 4.0, func() -> void: sun.light_energy /= 4.0],
-		["环境光 ×8", func() -> void: env.ambient_light_energy = amb_e * 8.0, func() -> void: env.ambient_light_energy = amb_e],
-		["补光 = 1（直接看底色）", func() -> void: wm.set_shader_parameter("fill_col", Vector3.ONE), func() -> void: wm.set_shader_parameter("fill_col", fill)],
-	]
-	for t: Array in tests:
-		(t[1] as Callable).call()
-		await _wait(0.35)
-		await RenderingServer.frame_post_draw
-		var ls := _luma_stats(get_viewport().get_texture().get_image())
-		print("[diag] %s：平均亮度 %.3f 下半屏 %.3f 近乎全黑 %.1f%% 很暗 %.1f%%" % [t[0], ls[0], ls[1], float(ls[2]) * 100.0, float(ls[3]) * 100.0])
-		(t[2] as Callable).call()
-	print("[diag] 渲染器 %s 辉光 %s 遮蔽 %s 调色 %s 曝光 %.2f 环境光 %.2f %s 主光 %.2f 影子 %.2f" % [RenderingServer.get_current_rendering_method(), env.glow_enabled,
-			env.ssao_enabled, env.adjustment_enabled, env.tonemap_exposure, env.ambient_light_energy, str(env.ambient_light_color), sun.light_energy, sun.shadow_opacity])
-	rd.process_mode = Node.PROCESS_MODE_INHERIT
-
-
-## `-- --raid-shot --raid-z [--touch]`：Z 键（「诀」，三式剑诀轮放）自检。
-##   1 共用冷却：腾空后 0.3 秒一下连按 Z 三次，应该只放出第一式；之后每等够冷却再按一下，依次放出二式、三式。
-##     每次打印放的是第几式、三式的冷却剩余、灵力
-##   2 不切镜头：第三式出手后的 1.2 秒里，演出镜头接管的程度（cam.cine_k）和时间流速的最低值——应该一直是 0 和 1（raid_z_3：第三式出手 0.25 秒时的画面）
-func _run_raid_z(rd: Variant) -> void:
-	rd._credits = -100000.0      # 导演不再刷怪
-	for m: Variant in rd._mobs.duplicate():
-		if is_instance_valid(m):
-			m.queue_free()
-	rd._mobs.clear()
-	for f: Variant in rd._rivals.duplicate():
-		if is_instance_valid(f):
-			f.queue_free()
-	rd._rivals.clear()
-	await _raid_goto(Vector2(-46.0, 38.0), 0.0)
-	player.set_realm(4, false)
-	await _wait(0.5)
-	var q: Vector3 = player.global_position + Vector3(0.0, 0.0, -12.0)
-	q.y = level.ground(q.x, q.z)
-	var mob: Node3D = rd._spawn_mob(int(RaidData.REGIONS[0]["mobs"][0]), 0, q, false, 1, 400.0)
-	mob.set_process(false)
-	rd._mobs.append(mob)
-	player.take_air()
-	await _wait(1.0)
-	var air := player.air
-	player.mp = player.mp_max()
-	var cast: Array = []
-	var on_ev := func(kind: String, info: Dictionary) -> void:
-		if kind == "air_skill":
-			cast.append(int(info["idx"]) + 1)
-	player.melee.combat_event.connect(on_ev)
-	for i in 3:
-		await _hx_tap("skill_next", 1, 0.24)
-	print("[z] 0.3 秒一下连按 Z 三次：放出的招式 %s（应该只有第 1 式）；三式冷却剩余 %.1f / %.1f / %.1f 秒；灵力 %.0f / %.0f" % [str(cast), air.cds[0], air.cds[1], air.cds[2],
-			player.mp, player.mp_max()])
-	for want: int in [2, 3]:
-		await _wait(float(air.cds[0]) + 0.15)
-		player.mp = player.mp_max()
-		var n0 := cast.size()
-		_hx_fire("skill_next", true)
-		await _wait(0.06)
-		_hx_fire("skill_next", false)
-		var cine_max := 0.0
-		var ts_min := 1.0
-		var t := 0.0
-		var shot_done := false
-		while t < 1.2:
-			await get_tree().process_frame
-			t += get_process_delta_time() / maxf(Engine.time_scale, 0.05)
-			cine_max = maxf(cine_max, cam.cine_k)
-			ts_min = minf(ts_min, Engine.time_scale)
-			if want == 3 and not shot_done and t >= 0.25:
-				shot_done = true
-				await _shot(RAID + "z_3")
-		print("[z] 冷却好了再按一下：放出第 %s 式（应为第 %d 式）；之后三式冷却 %.1f / %.1f / %.1f 秒，按钮进度 %.2f；这 1.2 秒里演出镜头接管最多 %.2f（应为 0），时间流速最低 %.2f（应为 1）" % [
-				str(cast[cast.size() - 1]) if cast.size() > n0 else "无", want, air.cds[0], air.cds[1], air.cds[2], air.art_cd(), cine_max, ts_min])
-	player.melee.combat_event.disconnect(on_ev)
-
-
-## `-- --raid-shot --raid-ai [--touch]`：大世界 AI 布局自检。在草原和血色禁地各站 60 秒不动手（主角无敌、导演照常刷），
-## 每 10 秒数一次：在场的怪 / 修士各几个、最近的离主角多远、几个正在打主角；全程数修士主动起手连发飞剑（拉人对波）的次数（应为 0）。
-## 最后把一只普通怪、一只精英、一头首领摆在主角身边拍一张看体型（raid_ai_size）。
-func _run_raid_ai(rd: Variant) -> void:
-	var AF = load("res://scripts/air_foe.gd")
-	for spot: Array in [["木兰草原", Vector2(60.0, 40.0)], ["血色禁地", Vector2(820.0, 30.0)]]:
-		for m: Variant in rd._mobs.duplicate():
-			if is_instance_valid(m):
-				m.queue_free()
-		rd._mobs.clear()
-		for f: Variant in rd._rivals.duplicate():
-			if is_instance_valid(f):
-				f.queue_free()
-		rd._rivals.clear()
-		rd._credits = 70.0
-		rd.run_t = 60.0          # 过了开局的保护期：红名修士可以来找麻烦了
-		await _raid_goto(spot[1], 0.0)
-		var volleys := 0
-		var in_volley := {}
-		var hits0: float = player.melee.hp
-		var t := 0.0
-		var next := 10.0
-		var peak_m := 0
-		var peak_r := 0
-		var near_sum := 0.0
-		var near_n := 0
-		while t < 60.0:
-			await get_tree().process_frame
-			t += get_process_delta_time()
-			for f: Variant in rd._rivals:
-				if not is_instance_valid(f):
-					continue
-				var v: bool = f.state == AF.S.VOLLEY
-				if v and not in_volley.has(f):
-					volleys += 1
-				if v:
-					in_volley[f] = true
-				else:
-					in_volley.erase(f)
-			if t >= next:
-				next += 10.0
-				var p := player.global_position
-				var nm := 0
-				var hostile_m := 0
-				var dm := 1.0e9
-				for m: Variant in rd._mobs:
-					if is_instance_valid(m) and m.is_alive():
-						nm += 1
-						dm = minf(dm, m.global_position.distance_to(p))
-						if m.is_hostile() and not m._target_valid():      # 被别的修士引走的不算
-							hostile_m += 1
-				var nr := 0
-				var red := 0
-				var on_me := 0
-				var dr := 1.0e9
-				for f: Variant in rd._rivals:
-					if is_instance_valid(f) and f.is_alive():
-						nr += 1
-						dr = minf(dr, f.global_position.distance_to(p))
-						if f.hostile:
-							red += 1
-						if f.is_hostile() and f._prey == null:
-							on_me += 1
-				peak_m = maxi(peak_m, nm)
-				peak_r = maxi(peak_r, nr)
-				if dr < 1.0e8:
-					near_sum += dr
-					near_n += 1
-				print("[ai] %s %2.0fs：怪 %d 只（冲着主角来的 %d，最近 %.0f 米）｜修士 %d 个（红名 %d，正在打主角 %d，最近 %.0f 米）" % [spot[0], t, nm, hostile_m,
-						dm if dm < 1.0e8 else -1.0, nr, red, on_me, dr if dr < 1.0e8 else -1.0])
-		print("[ai] %s 小结：同时在场最多 怪 %d 只 / 修士 %d 个；最近的修士平均离主角 %.0f 米；修士主动起手连发飞剑 %d 次（应为 0）" % [spot[0], peak_m, peak_r,
-				near_sum / maxf(float(near_n), 1.0), volleys])
-	# 体型：普通（数据表里最大的那种）、精英、首领各一只，站在主角身边
-	rd._credits = -100000.0
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	for m: Variant in rd._mobs.duplicate():
-		if is_instance_valid(m):
-			m.queue_free()
-	rd._mobs.clear()
-	for f: Variant in rd._rivals.duplicate():
-		if is_instance_valid(f):
-			f.queue_free()
-	rd._rivals.clear()
-	await _raid_goto(Vector2(60.0, 40.0), 0.0)
-	var p0 := player.global_position
-	var txt := ""
-	var line := [[8, false, -7.0], [9, true, -3.0], [10, false, 3.5], [11, false, 9.0]]
-	for e: Array in line:
-		var q := p0 + Vector3(float(e[2]), 0.0, -7.0)
-		q.y = level.ground(q.x, q.z)
-		var m: Node3D = rd._spawn_mob(int(e[0]), 0, q, bool(e[1]), 1)
-		m.rotation.y = PI
-		txt += " %s 体型 %.2f 头顶 %.1f 米" % [m.display_name, float(m._size), float(m._top)]
-	cam.snap(0.0, -0.1, 11.0)
-	await _wait(1.0)
-	print("[ai] 体型（主角身高约 1.8 米）：%s" % txt)
-	await _shot(RAID + "ai_size")
-
-
-## `-- --raid-shot --raid-loop [--touch]`：循环世界自检（raid_data.gd 的 LOOP：大世界上下左右首尾相接，没有边界）。
-##   1 地形是不是周期的：随机点的高度和隔一整圈的点对不对得上；方块四条边的接缝两侧高度连不连着
-##   2 朝东 / 南 / 西北一直飞一圈多：每 60 米落一次脚，看有没有被推回来、一路经过哪些区域、外海有多宽
-##   3 在地上按住「前」从东海岸一直走过接缝：看有没有卡住
-##   4 绕出去一整圈之后：传送阵、巢穴标记是不是跟着换到了身边这一圈；回到出生点的像，脚下是不是同一块地
-##   截图 raid_loop_1_coast（东海岸）/ 2_sea（外海）/ 3_seam（接缝上）/ 4_far（对面的坠魔谷西岸）/ 5_home（绕回出生点）
-func _run_raid_loop(rd: Variant) -> void:
-	var w = level.world
-	var L: float = RaidData.LOOP
-	var H: float = RaidData.HALF
-	rd._credits = -100000.0      # 导演不再刷怪
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	var worst := 0.0
-	for i in 4000:
-		var x := rng.randf_range(-H, H)
-		var z := rng.randf_range(-H, H)
-		worst = maxf(worst, absf(w.height(x, z) - w.height(x + L, z - 2.0 * L)))
-	var seam := 0.0
-	var seam_land := 0
-	for i in int(L / 2.0):
-		var t := (float(i) + 0.5) * 2.0 - H
-		var a: float = w.height(H - 1.0, t)
-		var b: float = w.height(H + 1.0, t)
-		var c: float = w.height(t, H - 1.0)
-		var d: float = w.height(t, H + 1.0)
-		seam = maxf(seam, maxf(absf(a - b), absf(c - d)))
-		if a > 0.0 or c > 0.0:
-			seam_land += 1
-	print("[loop] 周期：随机 4000 点隔一整圈的高度最大差 %.3f 米；接缝两侧相邻格最大高差 %.2f 米，接缝上露出水面的格子 %d 个（应为 0）" % [worst, seam, seam_land])
-	# 2 朝几个方向一直飞
-	for dv: Vector2 in [Vector2(1.0, 0.0), Vector2(0.0, 1.0), Vector2(-0.7071, -0.7071)]:
-		var names: Array = []
-		var pushed := 0.0
-		var sea_a := -1.0
-		var sea_b := -1.0
-		var s := 0.0
-		while s <= L * 1.25:
-			var q := dv * s
-			var want := Vector3(q.x, w.height(q.x, q.y) + 30.0, q.y)
-			player.global_position = want
-			player.velocity = Vector3.ZERO
-			await get_tree().physics_frame
-			await get_tree().physics_frame
-			var got := player.global_position
-			pushed = maxf(pushed, Vector2(got.x - want.x, got.z - want.z).length())
-			var nm: String = RaidData.REGIONS[RaidData.region_at(q.x, q.y)]["name"]
-			var land: bool = w.height(q.x, q.y) > 0.5
-			if RaidData.land_r(q.x, q.y) > RaidData.PLAY_R and not land:
-				nm = "外海"
-			if names.is_empty() or str(names.back()) != nm:
-				names.append(nm)
-			if nm == "外海" and sea_a < 0.0:
-				sea_a = s
-			if nm != "外海" and sea_a >= 0.0 and sea_b < 0.0:
-				sea_b = s
-			s += 60.0
-		print("[loop] 朝 (%.1f, %.1f) 飞 %.0f 米：被推回最多 %.2f 米（应为 0）；一路经过 %s；第一段外海宽约 %.0f 米" % [dv.x, dv.y, L * 1.25, pushed,
-				" → ".join(names), sea_b - sea_a])
-	# 截图：东海岸 → 外海 → 接缝 → 对岸
-	var shots := [["1_coast", RaidData.PLAY_R - 40.0, 26.0], ["2_sea", RaidData.PLAY_R + 190.0, 22.0], ["3_seam", H, 22.0], ["4_far", L - RaidData.PLAY_R - 170.0, 30.0]]
-	for sh: Array in shots:
-		await _raid_goto(Vector2(float(sh[1]), 40.0), -PI * 0.5, float(sh[2]))
-		player.take_air()
-		await _wait(1.6)
-		player.global_position = Vector3(float(sh[1]), w.height(float(sh[1]), 40.0) + float(sh[2]), 40.0)
-		player.velocity = Vector3.ZERO
-		cam.snap(-PI * 0.5, -0.12, 9.0)
-		await _wait(0.5)
-		print("[loop] %s：主角 x=%.0f 区域 %s 脚下 %.1f 地块 %d 色块 %d" % [sh[0], player.global_position.x, RaidData.REGIONS[int(rd.region)]["name"],
-				w.height(player.global_position.x, player.global_position.z), w.chunk_count(), w.far_count()])
-		await _shot(RAID + "loop_" + str(sh[0]))
-	# 3 在地上从东海岸一直往东走过接缝
-	player.force_ground()
-	await _raid_goto(Vector2(H - 70.0, 40.0), -PI * 0.5)
-	await _wait(0.6)
-	cam.snap(-PI * 0.5, -0.18, 9.0)
-	var x0 := player.global_position.x
-	var stuck := 0.0
-	var px := x0
-	_hx_fire("move_forward", true)
-	var trace := ""
-	for i in 28:
-		await _wait(0.5)
-		if player.global_position.x - px < 0.5:
-			stuck += 0.5
-		px = player.global_position.x
-		trace += " %.0f/%.1f" % [px, player.global_position.y]
-	print("[loop] 走的过程（每半秒 x/y）：%s 状态 %d 速度 %.1f" % [trace, int(player.st), player.velocity.length()])
-	_hx_fire("move_forward", false)
-	print("[loop] 地面按住「前」走 14 秒：x 从 %.0f 到 %.0f（接缝在 %.0f），原地不动的时间 %.1f 秒（应为 0），脚下 %.1f" % [x0, player.global_position.x, H, stuck,
-			w.height(player.global_position.x, player.global_position.z)])
-	# 4 绕出去一整圈：回到出生点的像
-	await _raid_goto(Vector2(L, 0.0), 0.0)
-	await _wait(1.2)
-	var p := player.global_position
-	var ne: Dictionary = rd.nearest_extract()
-	var bd := 1.0e9
-	for b: Dictionary in rd._bosses:
-		bd = minf(bd, (b["mark"] as Node3D).global_position.distance_to(p))
-	print("[loop] 绕一整圈回到出生点（x=%.0f）：脚下 %.1f（原点处 %.1f）；最近的传送阵 %.0f 米、最近的巢穴标记 %.0f 米（都该是几百米，不是三千多）；石碑离主角 %.0f 米" % [p.x,
-			w.height(p.x, p.z), w.height(0.0, 0.0), float(ne.get("dist", -1.0)), bd, level._stele.global_position.distance_to(p)])
-	await _shot(RAID + "loop_5_home")
-
-
-## `-- --raid-shot --raid-q [--touch]`：飞剑阵（Q）在大世界里出不出剑。
-## 筑基 / 元婴 / 大乘各一轮：身边摆 6 只小怪，按一下 Q，看 6 秒里飞剑打掉多少血、死了几只、灵力扣了多少（raid_q_<境界>）；
-## 再放一个没翻脸的游荡修士在旁边开一次剑阵，看飞剑有没有去招惹他；触屏档另外看「阵」按钮什么时候浮出来、什么时候收起。
-func _run_raid_q(rd: Variant) -> void:
-	rd._credits = -100000.0      # 导演不再刷怪
-	await _raid_goto(Vector2(-46.0, 38.0), 0.0)
-	await _wait(1.0)
-	var clear := func() -> void:
-		for m: Variant in rd._mobs.duplicate():
-			if is_instance_valid(m):
-				m.queue_free()
-		rd._mobs.clear()
-	var btn := func() -> String:
-		if touch == null:
-			return "（不是触屏档）"
-		for b: Dictionary in touch.BUTTONS:
-			if str(b["id"]) == "summon":
-				return "显示" if touch._btn_on(b) else "收起"
-		return "没有这个按钮"
-	var defs: Array = RaidData.REGIONS[0]["mobs"]
-	clear.call()
-	await _wait(0.6)
-	print("[q] 身边没有敌人、剑阵没开：「阵」按钮 %s" % btn.call())
-	for ri: int in [1, 3, 7]:
-		clear.call()
-		swords.dismiss_all()
-		player.set_realm(ri, false)
-		await _wait(0.5)
-		player.mp = player.mp_max()
-		var made: Array = []
-		for i in 6:
-			var a := TAU * float(i) / 6.0
-			var q: Vector3 = player.global_position + Vector3(cos(a), 0.0, sin(a)) * (7.0 + 2.0 * float(i % 3))
-			q.y = level.ground(q.x, q.z)
-			var m: Node3D = rd._spawn_mob(int(defs[i % defs.size()]), 0, q, false, 1, 4.0)
-			rd._mobs.append(m)
-			made.append(m)
-		await _wait(0.6)
-		var hp0 := 0.0
-		for m: Variant in made:
-			hp0 += float(m.hp)
-		var mp0: float = player.mp
-		var b0: String = btn.call()
-		await _hx_tap("summon", 1, 0.2)
-		await _wait(1.6)
-		var n_sw: int = swords.swords.size()
-		var on: bool = swords.active
-		await _wait(1.2)
-		await _shot(RAID + "q_%d" % ri)
-		await _wait(3.0)
-		var hp1 := 0.0
-		var dead := 0
-		for m: Variant in made:
-			if is_instance_valid(m) and m.is_alive():
-				hp1 += float(m.hp)
-			else:
-				dead += 1
-		print("[q] %s：按 Q 后剑阵开着=%s 飞剑 %d 柄；6 秒里 6 只小怪掉血 %.0f / %.0f，死了 %d 只；灵力 %.0f → %.0f；「阵」按钮 按之前 %s / 开着 %s" % [
-				player.realm["name"], on, n_sw, hp0 - hp1, hp0, dead, mp0, player.mp, b0, btn.call()])
-	# 怪清掉、剑阵还开着：按钮要留着（好收起）；收起后按钮也收
-	clear.call()
-	await _wait(0.6)
-	var b_on: String = btn.call()
-	swords.dismiss_all()
-	await _wait(0.6)
-	var near_txt := ""
-	for n: Node in get_tree().get_nodes_in_group("air_foes"):
-		var n3 := n as Node3D
-		if n3 != null and n3.global_position.distance_to(player.global_position) < 42.0:
-			near_txt += " %s@%.0fm" % [str(n3.get("display_name")), n3.global_position.distance_to(player.global_position)]
-	print("[q] 怪清光后：剑阵开着时「阵」按钮 %s，收起剑阵后 %s（42 米内还在索敌名单里的：%s）" % [b_on, btn.call(), near_txt if near_txt != "" else " 无"])
-	# 没翻脸的游荡修士：飞剑不该主动打他
-	player.set_realm(3, false)
-	await _wait(0.4)
-	player.mp = player.mp_max()
-	var rp: Vector3 = player.global_position + Vector3(8.0, 0.0, -3.0)
-	rp.y = level.ground(rp.x, rp.z) + 0.1
-	var rv: Node3D = rd.spawn_rival(rp, false)
-	await _wait(0.6)
-	rv.process_mode = Node.PROCESS_MODE_DISABLED      # 定在原地（不然他自己飘出剑阵的范围，测不出什么）
-	var rhp: float = rv.hp
-	await _hx_tap("summon", 1, 0.2)
-	await _wait(4.0)
-	print("[q] 没翻脸的游荡修士在 %.0f 米外：开剑阵 4 秒后他掉血 %.0f，翻脸=%s（应为 0 / false）" % [
-			rv.global_position.distance_to(player.global_position), rhp - float(rv.hp), rv.hostile])
-	swords.dismiss_all()
-	await _wait(0.3)
-
-
-## `-- --raid-shot --raid-light [--touch] [区域序号…]`：光照 / 可读性定妆（不给序号就只拍两个暗区：2 血色禁地、4 坠魔谷）。
-## 每个区域在主路旁挑几个地面机位（朝外走迎着日头、回头背着日头、山影里、巢穴前），按实战镜头拍：
-##   raid_lt<区><机位>：面前摆六只普通小怪（没有精英的勾边和法阵）；raid_lt<区><机位>e：再加两只精英和 Boss
-## 打印每张图的亮度统计，和小怪的辨识度：怪身上的像素和藏起怪之后同一处背景的平均色差（越大越好认；小于 0.1 基本就是糊成一片）
-func _run_raid_light(rd: Variant) -> void:
-	var w = level.world
-	var regs: Array = []
-	for a: String in OS.get_cmdline_user_args():
-		if a.is_valid_int():
-			regs.append(int(a))
-	if regs.is_empty():
-		regs = [2, 4]
-	rd._credits = -100000.0      # 导演不再刷怪
-	for ri: int in regs:
-		var d: Vector2 = RaidData.REGIONS[ri]["dir"] if ri > 0 else Vector2(0.6, 0.8)
-		var side2 := Vector2(-d.y, d.x)
-		var out_yaw := atan2(-d.x, -d.y)
-		var sun: Vector3 = RaidData.sun_to(ri)
-		var sun_yaw := atan2(-sun.x, -sun.z)
-		var base := 780.0 if ri > 0 else 150.0
-		var spots := [["a_out", d * (base - 110.0) + side2 * 16.0, out_yaw], ["b_back", d * base - side2 * 18.0, out_yaw + PI],
-				["c_sun", d * (base + 60.0) + side2 * 30.0, sun_yaw], ["d_lair", d * (980.0 if ri > 0 else 260.0) + side2 * 8.0, out_yaw]]
-		# 山影里：在主路两侧找一处被挡住日光、前面十来米也都在影子里的平地，迎着日头看（逆光 + 阴影，最不好认的情况）
-		var found := false
-		for step in range(0, 40):
-			if found:
-				break
-			for sgn: float in [1.0, -1.0]:
-				var q := d * (base - 60.0 + float(step) * 6.0) + side2 * sgn * (24.0 + float(step % 5) * 9.0)
-				var hq: float = w.height(q.x, q.y)
-				var f2 := Vector2(sun.x, sun.z).normalized()
-				var q2 := q + f2 * 10.0
-				if hq < 2.0 or absf(w.height(q2.x, q2.y) - hq) > 1.0:
-					continue
-				if w._sun_blocked(q.x, hq, q.y, ri) and w._sun_blocked(q2.x, hq, q2.y, ri):
-					spots.append(["s_shade", q, sun_yaw])
-					found = true
-					break
-		for sp: Array in spots:
-			var at: Vector2 = sp[1]
-			var yaw := float(sp[2])
-			player.set_realm(1, false)
-			await _raid_goto(at, yaw)
-			for m: Variant in rd._mobs.duplicate():
-				if is_instance_valid(m):
-					m.queue_free()
-			rd._mobs.clear()
-			await _wait(0.3)
-			var p := player.global_position
-			var fwd := Basis(Vector3.UP, yaw) * Vector3.FORWARD
-			var rt := Basis(Vector3.UP, yaw) * Vector3.RIGHT
-			var defs: Array = RaidData.REGIONS[ri]["mobs"]
-			var lv: int = rd.enemy_level(ri)
-			var made: Array = []
-			var slots := [[0, -6.0, 8.0], [1, -2.0, 7.0], [0, 2.5, 9.0], [1, 6.5, 8.0], [0, -4.0, 16.0], [1, 4.5, 17.0]]
-			for sl: Array in slots:
-				var q3 := p + rt * float(sl[1]) + fwd * float(sl[2])
-				q3.y = level.ground(q3.x, q3.z)
-				var m: Node3D = rd._spawn_mob(int(defs[int(sl[0])]), ri, q3, false, lv)
-				m.set_process(false)
-				m.rotation.y = yaw + PI * 0.75
-				if m._float:
-					m.global_position.y += 1.6
-				made.append(m)
-			cam.snap(yaw, -0.2, 8.5)
-			await _wait(2.4)
-			for m: Variant in made:
-				m.call("_tick_edge")       # 摆拍的怪停了每帧更新，区域的轮廓光手动刷一下
-			await _wait(0.1)
-			var tag := RAID + "lt%d%s" % [ri, sp[0]]
-			await _shot(tag)
-			await RenderingServer.frame_post_draw
-			var img_a := get_viewport().get_texture().get_image()
-			rd._mob_root.visible = false
-			await get_tree().process_frame
-			await RenderingServer.frame_post_draw
-			var img_b := get_viewport().get_texture().get_image()
-			rd._mob_root.visible = true
-			# 怪身上的像素：两张图里差得出来的那些；辨识度 = 这些像素上的平均色差
-			var sa := img_a.duplicate() as Image
-			var sb := img_b.duplicate() as Image
-			sa.resize(320, 180, Image.INTERPOLATE_BILINEAR)
-			sb.resize(320, 180, Image.INTERPOLATE_BILINEAR)
-			var n_px := 0
-			var diff := 0.0
-			var weak := 0
-			for y in 180:
-				for x in 320:
-					var ca := sa.get_pixel(x, y)
-					var cb := sb.get_pixel(x, y)
-					var dd := maxf(absf(ca.r - cb.r), maxf(absf(ca.g - cb.g), absf(ca.b - cb.b)))
-					if dd > 0.012:
-						n_px += 1
-						diff += dd
-						if dd < 0.08:
-							weak += 1
-			var ls := _luma_stats(img_b)
-			print("[light] %s %s：平均亮度 %.3f 下半屏 %.3f 近乎全黑 %.1f%% 很暗 %.1f%% ｜ 小怪 %d 像素，和背景的平均色差 %.3f，其中几乎融进背景的 %.0f%% ｜ 环境光 %.2f 主光 %.2f 影子浓度 %.2f" % [
-					RaidData.REGIONS[ri]["name"], sp[0], ls[0], ls[1], float(ls[2]) * 100.0, float(ls[3]) * 100.0, n_px, diff / maxf(float(n_px), 1.0),
-					100.0 * float(weak) / maxf(float(n_px), 1.0), level.env.ambient_light_energy, level.sun.light_energy, level.sun.shadow_opacity])
-			# 再加精英和 Boss 拍一张
-			for sl2: Array in [[0, -9.0, 12.0, true], [1, 9.0, 12.0, true], [-1, 0.0, 24.0, false]]:
-				var q4 := p + rt * float(sl2[1]) + fwd * float(sl2[2])
-				q4.y = level.ground(q4.x, q4.z)
-				var di := int(RaidData.REGIONS[ri]["boss"]) if int(sl2[0]) < 0 else int(defs[int(sl2[0])])
-				var m2: Node3D = rd._spawn_mob(di, ri, q4, bool(sl2[3]), lv)
-				m2.set_process(false)
-				m2.rotation.y = yaw + PI
-				if m2._float:
-					m2.global_position.y += 2.0
-				made.append(m2)
-			await _wait(0.8)
-			for m: Variant in made:
-				m.call("_tick_edge")
-			await _wait(0.1)
-			await _shot(tag + "e")
-			await _wait(0.3)
-			await _raid_fps("光照 %s %s" % [RaidData.REGIONS[ri]["name"], sp[0]])
-			if OS.get_cmdline_user_args().has("--light-diag") and str(sp[0]) == "d_lair":
-				await _light_diag(rd)
-			for m: Variant in made:
-				if is_instance_valid(m):
-					m.queue_free()
-			rd._mobs.clear()
-
-
-## `-- --raid-shot --raid-quake [--touch]`：小地图 + 斗法地形破坏。
-##   · 小地图：出生点拍一张（raid_95_map），点一下切到远景再拍（raid_95_map_far）
-##   · 筑基时砸地：不该留坑；化神时砸地 / 连炸一串：留坑，量这段时间的帧率、最长帧、每批改表耗时、重建了多少地块
-##   · 高强度：2 秒里在主角周围炸 40 下（远超正常斗法），看限流后帧率掉多少（raid_96_craters / raid_97_storm）
-func _run_raid_quake(rd: Variant) -> void:
-	var w = level.world
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	await _raid_goto(Vector2(-46.0, 38.0), 0.0)
-	await _wait(1.5)
-	await _shot(RAID + "95_map")
-	rd.hud.minimap._range_i = 1
-	await _wait(1.2)
-	await _shot(RAID + "95_map_far")
-	rd.hud.minimap._range_i = 0
-	var p := player.global_position
-	var fwd := Vector3(0.0, 0.0, -1.0)
-	# 筑基：不留坑
-	player.set_realm(1, false)
-	var at0 := p + fwd * 10.0
-	at0.y = level.ground(at0.x, at0.z)
-	var h0: float = w.height(at0.x, at0.z)
-	Vfx.crater(at0, 1.2)
-	await _wait(1.2)
-	print("[quake] 筑基砸地：地面 %.1f -> %.1f（应不变），坑 %d 个" % [h0, w.height(at0.x, at0.z), level.blast_n])
-	# 化神：留坑
-	player.set_realm(4, false)
-	await _raid_fps("破坏前")
-	var b0: int = w.built
-	Vfx.crater(at0, 1.2)
-	await _wait(0.15)
-	var t0 := Time.get_ticks_msec()
-	await _wait_until(func() -> bool: return w.height(at0.x, at0.z) < h0 - 0.5 and w.rebuilding() == 0, 4.0)
-	print("[quake] 化神砸地：地面 %.1f -> %.1f，从爆炸到地块重建完 %d ms，改表 %.2f ms，重建地块 %d 个，破坏表 %d 格" % [h0, w.height(at0.x, at0.z),
-			Time.get_ticks_msec() - t0 + 150, level.blast_ms, w.built - b0, w.dug_table().size()])
-	# 正常斗法的强度：每 0.4 秒一下，打 6 秒
-	level.worst_frame_ms = 0.0
-	var n0 := Engine.get_frames_drawn()
-	var t1 := Time.get_ticks_msec()
-	b0 = w.built
-	var c0: int = level.blast_n
-	for i in 15:
-		var a := float(i) * 1.7
-		var q := p + Vector3(cos(a), 0.0, sin(a)) * (8.0 + 3.0 * float(i % 4))
-		q.y = level.ground(q.x, q.z)
-		Vfx.crater(q, 1.0)
-		await _wait(0.4)
-	var fps := float(Engine.get_frames_drawn() - n0) * 1000.0 / float(Time.get_ticks_msec() - t1)
-	print("[quake] 斗法强度（6 秒 15 下）：帧率 %.0f 最长帧 %.0fms 留坑 %d 个 重建地块 %d 次 改表 %.2f ms" % [fps, level.worst_frame_ms, level.blast_n - c0,
-			w.built - b0, level.blast_ms])
-	cam.snap(0.0, -0.55, 16.0)
-	await _wait(1.0)
-	await _shot(RAID + "96_craters")
-	# 高强度：2 秒 40 下（先等截图存盘的那一长帧过去再开始计）
-	await _wait(0.3)
-	level.worst_frame_ms = 0.0
-	n0 = Engine.get_frames_drawn()
-	t1 = Time.get_ticks_msec()
-	b0 = w.built
-	c0 = level.blast_n
-	var asked := 0
-	for i in 40:
-		var a := float(i) * 2.4
-		var q := p + Vector3(cos(a), 0.0, sin(a)) * (6.0 + float(i % 7) * 4.0)
-		q.y = level.ground(q.x, q.z)
-		asked += 1 if Vfx.quake(q, 3.0 + float(i % 3)) else 0
-		await _wait(0.05)
-	await _wait(2.0)
-	fps = float(Engine.get_frames_drawn() - n0) * 1000.0 / float(Time.get_ticks_msec() - t1)
-	print("[quake] 高强度（2 秒 40 下，之后再等 2 秒）：帧率 %.0f 最长帧 %.0fms 接下 %d 下 留坑 %d 个 重建地块 %d 次 破坏表 %d 格" % [fps, level.worst_frame_ms, asked,
-			level.blast_n - c0, w.built - b0, w.dug_table().size()])
-	await _shot(RAID + "97_storm")
-	await _raid_fps("破坏后")
-	# 走进坑里：脚踩得到坑底
-	player.global_position = Vector3(at0.x, w.height(at0.x, at0.z) + 0.2, at0.z)
-	cam.snap(0.6, -0.3, 7.0)
-	await _wait(0.8)
-	await _shot(RAID + "98_in_crater")
-	print("[quake] 站进坑里：主角高度 %.1f 坑底 %.1f 状态 %s" % [player.global_position.y, w.height(at0.x, at0.z), "地面" if player.st == Player.St.GROUND else "非地面"])
-
-
-## `-- --raid-shot --raid-zoo`：怪物 / 掉落定妆。每个区域把两种小怪、两种精英、Boss 排在主角面前拍一张站姿（raid_8<n>_zoo），
-## 放开让它们扑上来拍一张（raid_8<n>_zoo_fight），打死小怪拍尸体和掉落（raid_8<n>_zoo_dead）；最后把各品阶的掉落和三种箱子排开拍（raid_89_drops）。
-func _run_raid_zoo(rd: Variant) -> void:
-	# 掉落物：三行（法器 / 丹药 / 材料）× 五个品阶，后面一排三种箱子
-	await _raid_goto(Vector2(-46.0, 38.0), 0.0)
-	for m: Variant in rd._mobs.duplicate():
-		if is_instance_valid(m):
-			m.queue_free()
-	rd._mobs.clear()
-	var o := player.global_position
-	var rng := RandomNumberGenerator.new()
-	for t in 5:
-		var x := (float(t) - 2.0) * 1.6
-		for row in 3:
-			var it: Dictionary = RaidData.make_gear(t, rng) if row == 0 else (RaidData.make_herb(t) if row == 1 else RaidData.make_mat(t))
-			var q := o + Vector3(x, 0.0, -4.0 - 1.6 * float(row))
-			q.y = level.ground(q.x, q.z)
-			rd._drop_item(q, it, 999.0)
-	var chests := [["啸月狼王 的遗藏", 4, -5.0], ["精英的遗物", 2, 0.0], ["韩立 的储物袋", 3, 5.0]]
-	for c: Array in chests:
-		var q := o + Vector3(float(c[2]), 0.0, -10.5)
-		q.y = level.ground(q.x, q.z)
-		rd._drop_chest(q, [RaidData.make_gear(int(c[1]), rng), RaidData.make_herb(1)], str(c[0]))
-	cam.snap(0.0, -0.32, 6.5)
-	await _wait(1.0)
-	await _shot(RAID + "89_drops")
-	print("[raid] 掉落定妆：地面掉落 %d" % rd._pickups.size())
-	for pk: Variant in rd._pickups.duplicate():
-		if is_instance_valid(pk):
-			pk.queue_free()
-	rd._pickups.clear()
-	for i in 5:
-		var d: Vector2 = RaidData.REGIONS[i]["dir"]
-		var at := d.rotated(0.18) * 900.0 if i > 0 else Vector2(-46.0, 38.0)
-		var yaw := atan2(-d.x, -d.y) if i > 0 else 0.0
-		await _raid_goto(at, yaw)
-		for m: Variant in rd._mobs.duplicate():
-			if is_instance_valid(m):
-				m.queue_free()
-		rd._mobs.clear()
-		await _wait(0.3)
-		var p := player.global_position
-		var fwd := Basis(Vector3.UP, yaw) * Vector3.FORWARD
-		var side := Basis(Vector3.UP, yaw) * Vector3.RIGHT
-		var defs: Array = RaidData.REGIONS[i]["mobs"]
-		var lv: int = rd.enemy_level(i)
-		var made: Array = []
-		var slots := [[int(defs[0]), false, -7.5, 9.0], [int(defs[1]), false, -3.0, 8.0], [int(defs[0]), true, 2.5, 9.0],
-				[int(defs[1]), true, 7.5, 8.0], [int(RaidData.REGIONS[i]["boss"]), false, 0.0, 24.0]]
-		for sl: Array in slots:
-			var q := p + side * float(sl[2]) + fwd * float(sl[3])
-			q.y = level.ground(q.x, q.z)
-			var m: Node3D = rd._spawn_mob(int(sl[0]), i, q, bool(sl[1]), lv)
-			m.set_process(false)
-			m.rotation.y = yaw + PI
-			if m._float:
-				m.global_position.y += 2.2
-			made.append(m)
-		cam.snap(yaw, -0.1, 7.0)
-		await _wait(1.2)
-		await _shot(RAID + "8%d_zoo" % i)
-		var names: Array = []
-		for m: Variant in made:
-			names.append("%s(%s 高 %.1fm)" % [m.display_name, "模型" if m._anim != null else "方块", m.top_y()])
-		print("[raid] 定妆 %s：%s" % [RaidData.REGIONS[i]["name"], " ".join(names)])
-		for m: Variant in made:
-			if is_instance_valid(m):
-				m.set_process(true)
-				m._facing = yaw + PI
-				m.alert()
-		await _wait(1.5)
-		await _shot(RAID + "8%d_zoo_fight" % i)
-		for m: Variant in made:
-			if is_instance_valid(m) and not m.boss:
-				m.receive_hit(player, {"dmg": 9999999.0, "dir": fwd})
-		await _wait(0.7)
-		await _shot(RAID + "8%d_zoo_dead" % i)
-		await _raid_fps("定妆 %s（Boss + 尸体）" % RaidData.REGIONS[i]["name"])
-		for m: Variant in made:
-			if is_instance_valid(m):
-				m.queue_free()
-		for pk: Variant in rd._pickups.duplicate():
-			if is_instance_valid(pk):
-				pk.queue_free()
-		rd._pickups.clear()
-
-
-func _run_raid_demo() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://_shots/preview"))
-	await _wait(1.0)
-	player.set_realm(4, false)
-	if OS.get_cmdline_user_args().has("--raid-econ"):
-		# 搜打撤三档改造（洞府 / 法宝 / 搜点 / 撤离时间线）的自检，流程在 raid_selftest.gd
-		await preload("res://scripts/raid_selftest.gd").run(self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-match"):
-		# 一键匹配（四人队，没有真人 → 三个 AI 道友补位）：进图后看它们跟不跟、打不打怪、主角飞远了追不追得上
-		level_ui.team_size = 4
-		level_ui.mode = "match"
-		await _enter_level("meadow")
-		var rm = level.raid
-		_raid_immortal()
-		await _wait(5.0)
-		cam.snap(0.0, -0.25, 9.0)
-		await _wait(0.3)
-		await _shot(RAID + "90_allies")
-		var hits := 0
-		for f: Variant in rm._allies:
-			hits += 1 if f.air_hit(player, {"dmg": 50.0, "dir": Vector3.FORWARD}) == -1 else 0
-		print("[match] 进图 5 秒：联机=%s 房主=%s AI 队友 %d 个（应为 3）在索敌分组里的 %d 个，打队友返回 -1 的 %d 个" % [net.active, net.is_host, rm.ally_count(),
-				rm._allies.filter(func(f: Variant) -> bool: return f.is_in_group("air_foes")).size(), hits])
-		var k0: int = rm.kills
-		await _wait(14.0)
-		if not is_instance_valid(rm):
-			print("[match] 房间关了（房主退出），自检到此为止")
-			get_tree().quit()
-			return
-		var busy := 0
-		var lines: Array = []
-		for f: Variant in rm._allies:
-			busy += 1 if f._prey != null else 0
-			lines.append("%s Lv.%d 距主角 %dm%s" % [f.display_name, f.lv, int(f.global_position.distance_to(player.global_position)), " 打怪中" if f._prey != null else ""])
-		await _shot(RAID + "91_allies_fight")
-		print("[match] 原地 14 秒（主角没出手）：击杀 %d -> %d，正在打怪的队友 %d 个：%s" % [k0, rm.kills, busy, " | ".join(lines)])
-		player.global_position += Vector3(260.0, 0.0, 0.0)
-		player.global_position.y = level.ground(player.global_position.x, player.global_position.z) + 0.2
-		await _wait(2.0)
-		var far := 0.0
-		for f: Variant in rm._allies:
-			far = maxf(far, f.global_position.distance_to(player.global_position))
-		await _shot(RAID + "92_allies_follow")
-		print("[match] 主角瞬移出 260 米后 2 秒：最远的队友离主角 %dm" % int(far))
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-hitch"):
-		player.set_realm(0, false)
-		_hx_on = true
-		if _warm:
-			_hx_tag = "开机预热"
-			await _boot_warm()
-			print("[hx] 开机预热完：最长帧 %dms，用时 %dms" % [int(_hx_worst), Warm.last_ms])
-		_hx_tag = "进图"
-		await _enter_level("meadow")
-		_raid_immortal()
-		await _run_raid_hitch(level.raid)
-		get_tree().quit()
-		return
-	await _enter_level("meadow")
-	var rd = level.raid
-	await _wait(1.0)
-	await _shot(RAID + "00_spawn")
-	await _raid_fps("出生点")
-	rd._mob_root.visible = false
-	await _raid_fps("出生点（藏起怪和修士，仅场景）")
-	rd._mob_root.visible = true
-
-	_raid_immortal()
-	if OS.get_cmdline_user_args().has("--raid-zoo"):
-		await _run_raid_zoo(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-yuanying"):
-		rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-		await _raid_goto(Vector2(150.0, 130.0), 0.0)
-		await _wait(1.0)
-		if OS.get_cmdline_user_args().has("--yy-trib"):
-			# 真实流程：结丹 → 起元婴雷劫（自动点击）→ 雷劫收尾接结婴过场 → 解冻怪物、交还界面和操作
-			player.set_realm(2, false)
-			rd._mob_root.process_mode = Node.PROCESS_MODE_INHERIT
-			await _wait(0.5)
-			rd.gm_tribulation(3)
-			await _wait_until(func() -> bool: return rd.trib_active(), 4.0)
-			if rd.trib_active():
-				rd._trib.demo_auto = 1.0
-			await _run_yuanying_demo(RAID + "t_", true)
-			await _wait(0.5)
-			print("[yy] 雷劫 + 过场之后：雷劫状态已清=%s 怪物恢复=%s 界面恢复=%s 等级 Lv.%d" % [not rd._in_trib, rd._mob_root.process_mode == Node.PROCESS_MODE_INHERIT, rd.hud.visible, rd.lv])
-			get_tree().quit()
-			return
-		await _run_yuanying_demo(RAID)
-		return
-	if OS.get_cmdline_user_args().has("--raid-walk"):
-		# 诊断：从出生点朝四个方向各走 4 秒，每半秒打印位置 / 脚下和前方的地面高度 / 速度
-		rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-		cam.focus_yaw = false     # 近战镜头会自动转向附近的敌人，走直线测试时关掉
-		for yw: float in [level.spawn_yaw(), level.spawn_yaw() + PI * 0.5]:
-			await _raid_goto(Vector2.ZERO, yw)
-			await _wait(0.5)
-			Input.action_press("move_forward")
-			for i in 8:
-				await _wait(0.5)
-				var pp := player.global_position
-				var f := cam.flat_forward()
-				print("[walk] 朝向 %.2f t=%.1f 位置 (%.1f, %.1f, %.1f) 脚下 %.1f 前方 2m %.1f 4m %.1f 速度 %.1f 状态 %d 着地 %s" % [yw, 0.5 * float(i + 1), pp.x, pp.y, pp.z,
-						level.ground(pp.x, pp.z), level.ground(pp.x + f.x * 2.0, pp.z + f.z * 2.0), level.ground(pp.x + f.x * 4.0, pp.z + f.z * 4.0),
-						player.velocity.length(), int(player.st), player.is_on_floor()])
-			Input.action_release("move_forward")
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-vista"):
-		await _run_raid_vista(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-light"):
-		await _run_raid_light(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--cel-shot"):
-		await (load("res://scripts/cel/cel_shot.gd") as GDScript).run(self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-q"):
-		await _run_raid_q(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-loop"):
-		await _run_raid_loop(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-ai"):
-		await _run_raid_ai(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--shenshi"):
-		# 神识（2026-11-23）：点小地图起扫、逐境界的光波 / 光环 / 透视 / 描边截图、帧耗时，见 shenshi_selftest.gd
-		await (load("res://scripts/shenshi_selftest.gd") as GDScript).call("run", self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-move"):
-		# 地形移动自检（挖一条测试道：台阶 / 高墙 / 矮墙，炼气期走、跳、飞；加 --move-old 是改之前的逻辑），见 move_selftest.gd
-		await (load("res://scripts/move_selftest.gd") as GDScript).call("run", self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-ally"):
-		# AI 道友的行为自检（单机、两位 AI 道友；加 --ally-old 是老的贴身跟随，做对比），流程和指标在 ally_selftest.gd
-		await (load("res://scripts/ally_selftest.gd") as GDScript).call("solo", self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-z"):
-		await _run_raid_z(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-pace"):
-		# 「打怪升级」这条线的节奏模拟（自动打怪的假主角快进跑一整局），流程和假设在 raid_pace_test.gd
-		await preload("res://scripts/raid_pace_test.gd").run(self)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-quake"):
-		await _run_raid_quake(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-vfxcost"):
-		await _run_raid_vfxcost(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-surge"):
-		await _run_raid_surge(rd)
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-fight") or OS.get_cmdline_user_args().has("--raid-fly"):
-		if OS.get_cmdline_user_args().has("--raid-fight"):
-			await _run_raid_fight(rd)
-		if OS.get_cmdline_user_args().has("--raid-fly"):
-			await _run_raid_fly(rd)
-		print("[fight] 渲染器 %s  3D 分辨率 %.2f  窗口 %s  留住的着色器组合 %d 种（看过 %d 个材质）" % [RenderingServer.get_current_rendering_method(), get_viewport().scaling_3d_scale, str(get_window().size), _keep.size(), keep_seen])
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-terrain"):
-		# 只测地形：外圈的起伏和远景雾 → 筑基走到高崖前自动升上去 → 化神飞进山体破开通道
-		rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-		rd._mob_root.visible = false
-		var w = level.world
-		# 找一处高崖：沿北（黄枫谷）扫，找相邻 6 米内高差 ≥ 12 米的地方
-		var cliff := Vector3.ZERO
-		var found_c := false
-		for zi in range(-520, -1300, -6):
-			for xi in range(-240, 240, 12):
-				var h0: float = w.height(float(xi), float(zi))
-				var h1: float = w.height(float(xi), float(zi) - 8.0)
-				var h2: float = w.height(float(xi), float(zi) - 30.0)
-				if not found_c and h1 - h0 >= 6.0 and h2 - h0 >= 20.0:
-					found_c = true
-					cliff = Vector3(float(xi), h0, float(zi))
-		var hi := 0.0
-		for zi in range(-450, -1400, -10):
-			for xi in range(-300, 300, 20):
-				hi = maxf(hi, w.height(float(xi), float(zi)))
-		print("[raid] 黄枫谷最高处 %.0f 米；找到高崖=%s 位置 %s" % [hi, found_c, cliff])
-		await _raid_goto(Vector2(0.0, -700.0), 0.0, 0.0)
-		player.toggle_flight()
-		await _wait(1.0)
-		player.global_position.y += 60.0
-		cam.snap(0.3, -0.25, 12.0)
-		await _wait(3.0)
-		await _shot(RAID + "70_mountains")
-		await _raid_fps("黄枫谷山地（高空）")
-		player.force_ground()
-		if found_c:
-			# 筑基：朝崖壁走
-			player.set_realm(1, false)
-			await _raid_goto(Vector2(cliff.x, cliff.z + 6.0), 0.0)
-			var y0 := player.global_position.y
-			Input.action_press("move_forward")
-			await _wait(1.2)
-			await _shot(RAID + "71_climb")
-			await _wait(3.0)
-			Input.action_release("move_forward")
-			print("[raid] 筑基朝高崖走 4.2 秒：高度 %.1f -> %.1f，往前走了 %.1f 米，状态 %s" % [y0, player.global_position.y,
-					cliff.z + 6.0 - player.global_position.z, "地面" if player.st == Player.St.GROUND else "非地面"])
-			# 化神：升空后朝山体里飞
-			player.set_realm(4, false)
-			await _raid_goto(Vector2(cliff.x, cliff.z + 14.0), 0.0)
-			player.take_air()
-			await _wait(1.0)
-			var y1 := player.global_position.y
-			var z1 := player.global_position.z
-			Input.action_press("move_forward")
-			await _wait(1.4)
-			await _shot(RAID + "72_dig")
-			await _wait(1.6)
-			Input.action_release("move_forward")
-			await _wait(0.8)
-			cam.snap(PI, -0.35, 16.0)
-			await _wait(1.0)
-			await _shot(RAID + "73_trench")
-			print("[raid] 化神飞进山体 3 秒：往前飞了 %.1f 米，高度 %.1f -> %.1f，破开 %d 格，仍在空战=%s" % [z1 - player.global_position.z, y1,
-					player.global_position.y, level.dug_total, player.st == Player.St.AIR])
-		get_tree().quit()
-		return
-	if OS.get_cmdline_user_args().has("--raid-trib"):
-		# 只测大世界里的雷劫：灌一大笔经验 → 小境界连升、卡在瓶颈 → 起雷劫（自动点击）→ 突破
-		await _wait(3.0)
-		# 2026-11-20 数值框架：修为按存档境界算、突破要破境丹 + 洞府灵石（起劫时扣）——自检存档对齐主角境界，塞一颗破境丹和够布阵的灵石
-		var to_r: int = player.realm_idx + 1
-		preload("res://scripts/raid_profile.gd").data()["realm"] = player.realm_idx
-		preload("res://scripts/raid_profile.gd").data()["lingshi"] = preload("res://scripts/progression.gd").break_cost(to_r) + 1000
-		rd._take(preload("res://scripts/raid_items.gd").key(to_r), true)
-		var ls_a: int = preload("res://scripts/raid_profile.gd").lingshi()
-		var lv_a: int = rd.lv
-		# 2026-11-23 数值重构：修为单位按境界放大（化神一境 1.94 亿）、瓶颈照收会溢出结转——不再灌写死的 1e9（那会溢出一大截、渡劫后直接把下一境也灌满），
-		# 按 Prog.xp_need 现算「正好到瓶颈」要多少
-		var prog_t: GDScript = preload("res://scripts/progression.gd")
-		var fill := -float(rd.xp)
-		for l in range(int(rd.lv), int(prog_t.top_lv(player.realm_idx)) + 1):
-			fill += float(prog_t.xp_need(l))
-		rd.add_exp(maxf(fill, 0.0) + 1.0)
-		print("[raid] 灌经验：Lv.%d -> Lv.%d 经验条 %d%% 待渡劫境界 %s" % [lv_a, rd.lv, int(rd.exp_ratio() * 100.0),
-				Realm.LIST[rd._trib_to]["name"] if rd._trib_to >= 0 else "无"])
-		await _wait_until(func() -> bool: return rd.trib_active(), 3.0)
-		print("[raid] 起劫：雷劫在场=%s 布阵灵石 %d -> %d（应少 %d）" % [rd.trib_active(), ls_a, preload("res://scripts/raid_profile.gd").lingshi(),
-				preload("res://scripts/progression.gd").break_cost(to_r)])
-		if not rd.trib_active():
-			get_tree().quit()
-			return
-		rd._trib.demo_auto = 1.0
-		await _wait(1.6)
-		await _shot(RAID + "60_trib_intro")
-		await _wait(3.0)
-		await _shot(RAID + "61_trib_play")
-		print("[raid] 雷劫中：怪物定住=%s 界面隐藏=%s 主角停止处理=%s" % [rd._mob_root.process_mode == Node.PROCESS_MODE_DISABLED, not rd.hud.visible,
-				player.process_mode == Node.PROCESS_MODE_DISABLED])
-		await _wait_until(func() -> bool: return not rd._in_trib, 25.0)
-		await _wait(0.6)
-		await _shot(RAID + "62_trib_done")
-		print("[raid] 雷劫后：Lv.%d %s期 经验条 %d%% 气血 %d 怪物恢复=%s 界面恢复=%s" % [rd.lv, player.realm["name"], int(rd.exp_ratio() * 100.0),
-				int(player.melee.hp), rd._mob_root.process_mode == Node.PROCESS_MODE_INHERIT, rd.hud.visible])
-		# 2026-11-20 数值框架：杀怪不再直接涨修为（也没有保底），只攒心得，撤离成功才结算
-		print("[raid] 渡劫后：存档境界 %d 身上通往 %d 的破境丹 %d 颗（应为 0）；杀 1 级小怪的心得 %.1f（本局上限 %.0f，天道压制 %d 档）" % [
-				preload("res://scripts/raid_profile.gd").realm(), to_r, 0 if rd._find_key(to_r).is_empty() else 1, rd.kill_exp(1, 1.0, rd.here_ri),
-				rd.insight_cap(), rd.sup_gap])
-		get_tree().quit()
-		return
-	# 0a. 上台阶：沿 +x 找高一格 / 高两格 / 高三格以上的相邻两格，各走过去一次（一二格该上去，三格该被挡住）
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	for want: int in [1, 2, 3]:
-		var found := false
-		for ix in range(8, 400):
-			for iz in range(-30, 30, 3):
-				var xa := float(ix) * 2.0 + 1.0
-				var zc := float(iz) * 2.0 + 1.0
-				var ha: float = level.ground(xa, zc)
-				var hb: float = level.ground(xa + 2.0, zc)
-				var dh := int(round(hb - ha))
-				if not found and (dh == want or (want == 3 and dh >= 3)) and absf(level.ground(xa - 2.0, zc) - ha) < 0.1:
-					found = true
-					player.force_ground()
-					player.velocity = Vector3.ZERO
-					player.global_position = Vector3(xa - 1.5, ha + 0.05, zc)
-					cam.snap(-PI * 0.5, -0.18, 9.0)
-					await _wait(0.4)
-					Input.action_press("move_forward")
-					await _wait(0.6)
-					Input.action_release("move_forward")
-					await _wait(0.2)
-					var pp := player.global_position
-					print("[raid] 台阶高 %d 格：走之前 x=%.1f y=%.1f，走之后 x=%.1f y=%.1f（台阶在 x=%.1f，上面高度 %.1f）→ %s" % [dh, xa - 1.5, ha, pp.x, pp.y,
-							xa + 1.0, hb, "上去了" if pp.y > ha + 0.5 else ("被挡住" if pp.x < xa + 1.2 else "没上去")])
-			if found:
-				break
-	rd._mob_root.process_mode = Node.PROCESS_MODE_INHERIT
-	if OS.get_cmdline_user_args().has("--raid-step"):
-		get_tree().quit()
-		return
-	await _raid_goto(Vector2.ZERO, level.spawn_yaw())
-	# 0. 走路上下台阶：朝一个方向走 6 秒，看高度有没有跟着地形变、有没有被一格高的台阶卡住
-	var w0 := player.global_position
-	var ups := 0
-	var downs := 0
-	var last_y := w0.y
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED   # 走路测试期间怪和修士先定住，免得被打断
-	cam.focus_yaw = false     # 近战镜头会自动转向附近的敌人，主角跟着绕圈；走直线测试时关掉
-	rd._mob_root.visible = false
-	player.force_ground()
-	await _wait(0.5)
-	w0 = player.global_position
-	last_y = w0.y
-	Input.action_press("move_forward")
-	for i in 60:
-		await _wait(0.1)
-		var dy := player.global_position.y - last_y
-		if dy > 0.5:
-			ups += 1
-		elif dy < -0.5:
-			downs += 1
-		last_y = player.global_position.y
-	Input.action_release("move_forward")
-	rd._mob_root.process_mode = Node.PROCESS_MODE_INHERIT
-	rd._mob_root.visible = true
-	var w1 := player.global_position
-	print("[raid] 走 6 秒：水平走了 %.1fm 上台阶 %d 次 下台阶 %d 次 脚下差 %.2f 着地=%s 状态=%s" % [Vector2(w1.x - w0.x, w1.z - w0.z).length(), ups, downs,
-			w1.y - level.ground(w1.x, w1.z), player.is_on_floor(), "地面" if player.st == Player.St.GROUND else "非地面"])
-	await _shot(RAID + "00b_walk")
-	# 掉头走回去（来时下坡，回去就是上台阶）
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	cam.snap(level.spawn_yaw() + PI, -0.18, 9.0)
-	ups = 0
-	last_y = player.global_position.y
-	var w2 := player.global_position
-	Input.action_press("move_forward")
-	for i in 60:
-		await _wait(0.1)
-		if player.global_position.y - last_y > 0.5:
-			ups += 1
-		last_y = player.global_position.y
-	Input.action_release("move_forward")
-	rd._mob_root.process_mode = Node.PROCESS_MODE_INHERIT
-	var w3 := player.global_position
-	print("[raid] 掉头走 6 秒：水平走了 %.1fm 上台阶 %d 次 高度 %.1f -> %.1f 脚下差 %.2f 状态=%s" % [Vector2(w3.x - w2.x, w3.z - w2.z).length(), ups, w2.y, w3.y,
-			w3.y - level.ground(w3.x, w3.z), "地面" if player.st == Player.St.GROUND else "非地面"])
-	# 1. 什么都不做站 8 秒：怪和修士应该自己冒出来、打起来
-	player.melee.hp = 100.0
-	await _wait(8.0)
-	_raid_census("原地等 8 秒后")
-	await _shot(RAID + "01_alive")
-	player.toggle_flight()
-	await _wait(1.0)
-	player.global_position.y += 22.0
-	cam.snap(level.spawn_yaw() + 0.6, -0.45, 14.0)
-	await _wait(1.0)
-	await _shot(RAID + "02_wide")
-	player.force_ground()
-
-	# 2. 找最近的一只小怪：空战连击打它，看等级换算后的伤害，再清场捡掉落
-	var mob: Variant = null
-	for m: Variant in rd._mobs:
-		if is_instance_valid(m) and not m.boss and (mob == null or m.global_position.distance_to(player.global_position) < mob.global_position.distance_to(player.global_position)):
-			mob = m
-	if mob != null and is_instance_valid(mob):
-		var mp: Vector3 = mob.global_position
-		await _raid_goto(Vector2(mp.x, mp.z + 6.0), 0.0)
-		await _wait(0.6)
-		await _shot(RAID + "03_mob")
-		player.take_air()
-		await _wait(0.7)
-		var hp0: float = mob.hp if is_instance_valid(mob) else 0.0
-		for i in 5:
-			if not is_instance_valid(mob):
-				break
-			player.air.press_attack()
-			await _wait(0.32)
-		await _shot(RAID + "04_mob_fight")
-		print("[raid] 空战连击打 %s：血 %d -> %s（主角 Lv.%d）" % [mob.display_name if is_instance_valid(mob) else "小怪", int(hp0),
-				str(int(mob.hp)) if is_instance_valid(mob) else "已击杀", rd.lv])
-	var lv0: int = rd.lv
-	for m: Variant in rd._mobs.duplicate():
-		if is_instance_valid(m):
-			m.receive_hit(player, {"dmg": 99999.0, "dir": Vector3.FORWARD})
-	await _wait(0.4)
-	print("[raid] 清怪后：击杀 %d 地面掉落 %d 修为 Lv.%d -> Lv.%d（%d%%）主角气血 %d" % [rd.kills, rd._pickups.size(), lv0, rd.lv,
-			int(rd.exp_ratio() * 100.0), int(player.melee.hp)])
-	var loot_shot := false
-	for pk: Variant in rd._pickups.duplicate():
-		if is_instance_valid(pk):
-			player.force_ground()
-			player.global_position = pk.global_position + Vector3(0.6, 0.1, 0.0)
-			await _wait(0.5)
-			if not loot_shot:
-				loot_shot = true
-				await _shot(RAID + "22_loot_panel")      # 2026-11-20 起掉落不自动拾取：走近出拾取面板
-			if not is_instance_valid(pk):
-				continue      # 等的这 0.5 秒里被别的拾取流程收走了（自检偶发卡在这里，2026-12-08）
-			rd.pick_up(pk, -1)
-			await _wait(0.2)
-	print("[raid] 拾取后：背包 %d 件 价值 %d" % [rd.bag.size(), rd.bag_value()])
-
-	cam.focus_yaw = true
-	# 3. 四个区域各看一眼（风格、帧率、有没有怪和修士）
-	for i in range(1, 5):
-		var d: Vector2 = RaidData.REGIONS[i]["dir"]
-		player.melee.hp = 100.0
-		await _raid_goto(d.rotated(0.18) * 900.0, atan2(-d.x, -d.y))
-		await _wait(6.0)
-		_raid_census(str(RaidData.REGIONS[i]["name"]))
-		await _shot(RAID + "1%d_region" % i)
-		player.toggle_flight()
-		await _wait(1.0)
-		player.global_position.y += 16.0
-		Input.action_press("move_forward")
-		await _raid_fps("%s 飞行" % RaidData.REGIONS[i]["name"])
-		Input.action_release("move_forward")
-		await _shot(RAID + "1%d_region_fly" % i)
-		player.force_ground()
-
-	# 4. 巢穴 Boss：血色禁地的墨蛟
-	player.melee.hp = 100.0
-	if not is_instance_valid(rd):      # 2026-11-24 P_fix：演示角色在前面陨落、这一局已结算（管理器已释放）：后半段没法接着测，收尾退出（以前在这里报错卡住）
-		print("[raid] 演示角色陨落、局已结算：后半段（Boss / 修士 / 背包 / 撤离）跳过")
-		await _wait_until(func() -> bool: return level == null, 10.0)
-		await _wait(1.0)
-		print("[raid] 回到大厅=%s" % (level == null))
-		get_tree().quit()
-		return
-	var bpos: Vector3 = rd._bosses[2]["pos"]
-	await _raid_goto(Vector2(bpos.x - 24.0, bpos.z), -PI * 0.5)
-	await _wait(2.0)
-	await _shot(RAID + "20_boss")
-	var boss: Node3D = rd._bosses[2]["node"]
-	print("[raid] 巢穴 Boss：%s 血 %d 状态 %s" % [("%s Lv.%d" % [boss.display_name, boss.lv]) if is_instance_valid(boss) else "未生成",
-			int(boss.hp) if is_instance_valid(boss) else 0, boss.state_name() if is_instance_valid(boss) else ""])
-	await _wait(3.0)
-	await _shot(RAID + "21_boss_attack")
-	print("[raid] 挨 Boss 打 3 秒后：主角气血 %d" % int(player.melee.hp))
-	var c0: float = rd.coeff()
-	if is_instance_valid(boss):
-		boss.receive_hit(player, {"dmg": 9999999.0, "dir": Vector3.RIGHT})
-	await _wait(0.6)
-	await _shot(RAID + "22_boss_chest")
-	print("[raid] 击败巢穴 Boss：难度系数 %.2f -> %.2f，主角 Lv.%d %s期" % [c0, rd.coeff(), rd.lv, player.realm["name"]])
-
-	# 5. 天地异动：游荡 Boss 找上门
-	player.melee.hp = 100.0
-	var ev: Node3D = rd.boss_event()
-	await _wait(2.5)
-	await _shot(RAID + "23_boss_event")
-	if is_instance_valid(ev):
-		print("[raid] 游荡 Boss：%s Lv.%d 血 %d 距离 %dm" % [ev.display_name, ev.lv, int(ev.hp), int(ev.global_position.distance_to(player.global_position))])
-		ev.receive_hit(player, {"dmg": 9999999.0, "dir": Vector3.RIGHT})
-	await _wait(0.5)
-
-	# 6. 其他修士：回草原，看他们自己刷怪；再击败一个开箱
-	player.melee.hp = 100.0
-	await _raid_goto(Vector2(120.0, 60.0), 0.0)
-	await _wait(12.0)
-	_raid_census("草原等 12 秒后")
-	var rv: Variant = null
-	for f: Variant in rd._rivals:
-		if is_instance_valid(f) and (rv == null or (f._prey != null and rv._prey == null)):
-			rv = f
-	if rv != null and is_instance_valid(rv):
-		var rp: Vector3 = rv.global_position
-		player.melee.hp = 100.0
-		await _raid_goto(Vector2(rp.x, rp.z + 11.0), 0.0)
-		await _wait(0.8)
-		await _shot(RAID + "30_rival")
-		print("[raid] 修士 %s：%s 状态 %s 主角气血 %d" % [rv.display_name if is_instance_valid(rv) else "?", "打怪中" if is_instance_valid(rv) and rv._prey != null else "游荡",
-				rv.state_name() if is_instance_valid(rv) else "", int(player.melee.hp)])
-		if is_instance_valid(rv):
-			var cp: Vector3 = rv.global_position
-			rv.air_hit(player, {"dmg": 9999999.0, "dir": Vector3.FORWARD, "contact": rv.center()})
-			await _wait(0.6)
-			player.force_ground()
-			player.global_position = Vector3(cp.x + 1.5, level.ground(cp.x, cp.z) + 0.1, cp.z)
-			await _wait(0.6)
-			await _shot(RAID + "31_rival_chest")
-			for _k in 6:
-				rd.pick_nearest()      # 一件一张卡片：按 T 一件件拿
-			await _wait(0.4)
-	print("[raid] 开箱后：背包 %d 件 价值 %d" % [rd.bag.size(), rd.bag_value()])
-
-	# 7. 背包：打开看一眼（2026-12-04 起没有修为丹了，不再服丹）
-	rd.hud.toggle_bag()
-	await _wait(0.4)
-	await _shot(RAID + "40_bag")
-	print("[raid] 背包：Lv.%d %d%%（%s期）背包 %d 件" % [rd.lv, int(rd.exp_ratio() * 100.0), player.realm["name"], rd.bag.size()])
-	rd.hud.toggle_bag()
-
-	# 8. 撤离：先看一座废阵，再去亮着的那座读条
-	player.melee.hp = 100.0
-	var dead_e: Dictionary = {}
-	var live_e: Dictionary = {}
-	for e: Dictionary in rd._extracts:
-		if bool(e["active"]) and str(e.get("kind", "gate")) == "gate" and live_e.is_empty():     # 灵石阵要灵石，自检只走古传送阵
-			live_e = e
-		elif not bool(e["active"]) and dead_e.is_empty():
-			dead_e = e
-	var dp: Vector3 = dead_e["pos"]
-	await _raid_goto(Vector2(dp.x, dp.z + 22.0), 0.0)
-	await _wait(1.0)
-	await _shot(RAID + "50_extract_dead")
-	var lp: Vector3 = live_e["pos"]
-	await _raid_goto(Vector2(lp.x, lp.z + 22.0), 0.0)
-	await _wait(1.0)
-	await _shot(RAID + "51_extract_live")
-	rd._mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	player.global_position = Vector3(lp.x, level.ground(lp.x, lp.z) + 0.6, lp.z)
-	await _wait(3.0)
-	await _shot(RAID + "52_extracting")
-	print("[raid] 撤离读条 %.0f%%" % (float(rd.extract_k) * 100.0))
-	await _wait_until(func() -> bool: return not rd.running, 6.0)
-	await _wait(0.8)
-	await _shot(RAID + "53_result")
-	await _wait_until(func() -> bool: return level == null, 10.0)
-	await _wait(1.0)
-	print("[raid] 回到大厅=%s" % (level == null))
-	get_tree().quit()

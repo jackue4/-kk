@@ -1,5 +1,5 @@
 extends CanvasLayer
-## 三渲二调参面板（2026-12-08 晚用户：「做一个工具，把一些能调的参数给我，我自己来调」）。游戏里 F9 开关（cel_mode.toggle_tuner）。
+## 三渲二调参面板（2026-12-08 晚用户：「做一个工具，把一些能调的参数给我，我自己来调」）。在 F10 GM 面板的「画风」页里（into = 嵌进哪个容器；不给就自己弹一块，只有 cel_shot 自检这么用）。
 ## 参数表 / 默认值 / 存档都在 cel_tune.gd：拖动立刻生效，停手 0.6 秒自动存 user://cel_tune.json（只存改过的项），下次开游戏接着用。
 ## 右键滑条 = 这一项恢复默认；改过的项名字变粉；「复制参数」把全部数值（带改过的标记）放进剪贴板，粘贴给 Claude 就能定成默认。
 ## 面板吃掉自己身上的鼠标事件（camera_rig 用 _unhandled_input，点面板不会抓鼠标 / 转镜头）；点面板外的画面就回到游戏操作。
@@ -11,6 +11,7 @@ const LEVELS := ["关", "光照", "+角色", "全套"]
 
 var cm: Node                      # cel_mode.gd
 var font: Font
+var into: Control = null
 
 var _rows := {}                   # 键 → {"s": HSlider, "v": Label, "n": Label}
 var _lv_btns: Array[Button] = []
@@ -41,7 +42,9 @@ func close() -> void:
 
 
 func _process(dt: float) -> void:
-	if not visible:
+	if not visible or (into != null and not into.is_visible_in_tree()):
+		if _save_t >= 0.0:
+			_save_now()
 		return
 	if _save_t >= 0.0:
 		_save_t -= dt
@@ -63,6 +66,12 @@ func _process(dt: float) -> void:
 # ---------- 搭界面 ----------
 
 func _build() -> void:
+	if into != null:
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 8)
+		into.add_child(box)
+		_fill(box)
+		return
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -95,14 +104,11 @@ func _build() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	panel.add_child(col)
+	col.add_child(_label("三渲二调参", 24, Color(1, 1, 1)))
+	_fill(col)
 
-	var head := HBoxContainer.new()
-	col.add_child(head)
-	head.add_child(_label("三渲二调参", 24, Color(1, 1, 1)))
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(sp)
-	head.add_child(_label("F9 收起", 15, VK.MUTE))
+
+func _fill(col: VBoxContainer) -> void:
 	var tip := _label("拖动立刻生效，停手自动保存。右键滑条 = 这一项恢复默认，鼠标停在名字上看说明。改过的项名字是粉色。", 14, Color(0.72, 0.76, 0.86))
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(tip)
@@ -121,29 +127,6 @@ func _build() -> void:
 		lvr.add_child(b)
 		_lv_btns.append(b)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	col.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 4)
-	scroll.add_child(list)
-	var group := ""
-	for p: Array in Tune.PARAMS:
-		if str(p[2]) != group:
-			group = str(p[2])
-			var gl := _label(group, 18, VK.LIME)
-			gl.custom_minimum_size.y = 34.0
-			gl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-			list.add_child(gl)
-			var line := ColorRect.new()
-			line.color = VK.alpha(VK.LIME, 0.35)
-			line.custom_minimum_size = Vector2(0.0, 1.0)
-			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			list.add_child(line)
-		list.add_child(_row(p))
-
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
 	col.add_child(foot)
@@ -159,6 +142,33 @@ func _build() -> void:
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	foot.add_child(_status)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 4)
+	if into != null:
+		scroll.free()
+		col.add_child(list)
+	else:
+		col.add_child(scroll)
+		scroll.add_child(list)
+	var group := ""
+	for p: Array in Tune.PARAMS:
+		if str(p[2]) != group:
+			group = str(p[2])
+			var gl := _label(group, 18, VK.LIME)
+			gl.custom_minimum_size.y = 34.0
+			gl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+			list.add_child(gl)
+			var line := ColorRect.new()
+			line.color = VK.alpha(VK.LIME, 0.35)
+			line.custom_minimum_size = Vector2(0.0, 1.0)
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			list.add_child(line)
+		list.add_child(_row(p))
 	var path := _label("存档：" + ProjectSettings.globalize_path(Tune.path()), 12, VK.MUTE)
 	path.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	col.add_child(path)

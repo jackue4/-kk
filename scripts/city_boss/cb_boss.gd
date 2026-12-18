@@ -7,11 +7,21 @@ extends "res://scripts/boss_kit/bk_boss.gd"
 ## 出招时刻按骨骼轨迹量出来的（DESIGN.md「动画时刻」）：110390 左手 1.28 秒砸到正前方 2.7 米；100105 0.84~1.06 秒双臂扫过一圈；100109 0.78 秒双手砸地。
 ## 12-09 用户：「这个 boss 是浮空的」—— 各阶都站在地上；离地只有压城坠击那一跳（蹲 → 一跃 50 米 → 追着主角头顶 → 砸下）。
 ## 12-09 晚：「发出来的波是一个椭圆形，不是圆柱的效果」—— 冲击环 / 界环换成 BkFx.wave 圆柱波，横扫换成立体预警筒 + 刀幕，光柱 / 晶体重画。
+## 12-15 特效第三版（cb_fx.gd，DESIGN.md「特效第三版」）：冷 = 天裂（预警：黑靛的口子 + 蓝白电边），热 = 手绘光道（打下来的：激光 / 圆柱波 / 刀幕 / 晶火）。
+## 判定、时间线、拆城一律没动，只换了画面；逐帧判定还走 BkFx.run。
 ## 故意不写 class_name：const CbBoss := preload("res://scripts/city_boss/cb_boss.gd")。
 
 const SH_VEINS := preload("res://shaders/city_boss/cb_veins.gdshader")
+const CbFx := preload("res://scripts/city_boss/cb_fx.gd")
+const Nv := preload("res://scripts/nova_fx/nv.gd")
 
 const LEAP := 50.0               # 压城坠击跳多高
+## 2026-12-10 用户：「这个关卡作为新手来玩的关卡……练气-结丹适用，越接近市中心，难度越大，boss 的血条伤害你也顺便按照这个挡位来调整」——
+## Boss 在路口中心 = 最难那一圈（内城结丹），血量固定按结丹算（不再跟主角境界走：原来炼气 / 筑基也被拔到结丹、元婴以上按自己的境界涨），
+## 再打个新手折扣；挨打的倍率按主角境界见 cb_director.DMG_BY_REALM
+## 2026-12-10 LV-90：档位名换成段位——内城 = 共鸣者（21~30 级），TIER_REALM 2 不变（Boss 血量按招式单位配，不跟 G 曲线走，等级换算不影响它）
+const TIER_REALM := 2
+const HP_K := 0.6
 const CROWN_HP := 0.05           # 每顶晶冠的血 = Boss 总血 × 这个
 const ANCHOR_HP := 0.018         # 每根界钉的血
 const ULT_TIME := 14.0
@@ -27,7 +37,7 @@ var _track_tele: Node3D = null
 
 func _init() -> void:
 	boss_name = "晶渊巨像"
-	boss_title = "异次元侵蚀体"
+	boss_title = "异次元侵蚀体 · 共鸣者"
 	eng_tag = "BOSS // SHIBUYA RIFT"
 	model_id = "crystal_golem"
 	height = 34.0
@@ -49,6 +59,23 @@ func _init() -> void:
 	col_main = MAG
 	col_alt = VIO
 	veins_shader = SH_VEINS
+	# 基类里还走 BkFx 的几处（破土的碎晶、部位碎裂）跟新一套的颜色走：黄白芯、珊瑚、靛紫暗部
+	fx_palette = {"core": Color(1.0, 0.97, 0.84), "body": Color(1.0, 0.30, 0.42), "deep": Color(0.42, 0.18, 0.95), "ink": Color(0.07, 0.03, 0.22),
+			"hot": Color(1.0, 0.90, 0.55), "c_lit": Color(0.80, 0.66, 1.0), "c_mid": Color(0.45, 0.20, 0.86), "c_dark": Color(0.13, 0.06, 0.40)}
+
+
+func _ready() -> void:
+	super()
+	Nv.clear()      # 上一场的特效根跟着上一只 Boss 走，重来时另起一套（同一帧里旧的还没删完也不会接错）
+	CbFx.setup(self, mobile)
+	# 升起之前只藏身子：特效根挂在自己下面，整个藏起来的话登场的裂隙也看不见（老版本的裂隙就是这样，到升起那一刻才蹦出来）
+	visible = true
+	_m.visible = false
+
+
+func rise(at: Vector3) -> void:
+	_m.visible = true
+	super(at)
 
 
 func _build() -> void:
@@ -115,21 +142,38 @@ func _weights(d: float, alt: float) -> Dictionary:
 	return opts
 
 
+# 只去掉追踪落影的重复变换查询和血条的同值拼串，出招仍逐帧。
+static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+var _pf98b_anchor_count: int = -1
+var _pf98b_anchor_text: String = ""
+
+
 func _tick_attack(dt: float) -> void:
 	if atk == "pillars" or atk == "shards" or atk == "ring":
 		_face_player(false)
 	# 压城坠击：跳在半空时追着主角的头顶（地上的影子跟着走）
-	if _track and player != null:
-		var tp := player.global_position
-		var d := Vector2(tp.x - global_position.x, tp.z - global_position.z)
+	if _track and tgt() != null:
+		var tp := tgt_pos()
+		var gp: Vector3 = global_position
+		var d: Vector2 = Vector2(tp.x - gp.x, tp.z - (global_position.z if _pf98b_base else gp.z))
 		var step := d.limit_length(34.0 * dt)
 		global_position.x += step.x
 		global_position.z += step.y
 		if _track_tele != null and is_instance_valid(_track_tele):
-			_track_tele.global_position = Vector3(global_position.x, _gy(global_position.x, global_position.z) + 0.22, global_position.z)
+			if _pf98b_base:
+				_track_tele.global_position = Vector3(global_position.x, _gy(global_position.x, global_position.z) + 0.22, global_position.z)
+			else:
+				# 仍用移动后的实际坐标贴地，避免反复从场景树读取同一变换。
+				var at: Vector3 = global_position
+				_track_tele.global_position = Vector3(at.x, _gy(at.x, at.z) + 0.22, at.z)
 
 
 func _on_shift(to: int) -> void:
+	# 换阶：核心炸开一团，脚下翻起一圈
+	CbFx.boom(pt("core"), 0.45 * s)
+	var gp := global_position
+	gp.y = _gy(gp.x, gp.z)
+	CbFx.impact(gp, 0.9 * s, 1.2)
 	if to == 1:
 		_veins_goal = 0.25
 		_at(2.8, func() -> void:
@@ -153,9 +197,11 @@ func _dmg_k() -> float:
 func _on_part_broken(p: BkPart) -> void:
 	var c := p.global_position
 	Sfx.play("ice_shatter", 2.0, 0.8)
+	CbFx.boom(c, 10.0, p.part == "anchor")
 	if p.part.begins_with("crown"):
 		ComicSfx.pop(c + Vector3.UP * 3.0, "BREAK!", {"size": 1.3, "tilt": 0.08})
 		if state != S.ULT and state != S.SHIFT and state != S.DYING:
+			Sfx.play("boss_cg_stagger", 2.0)
 			_down(6.0)
 	elif p.part == "anchor":
 		anchors_left -= 1
@@ -174,6 +220,7 @@ func _on_part_broken(p: BkPart) -> void:
 
 func shift_world(off: Vector3) -> void:
 	super(off)
+	Nv.shift(off)
 	for a in _anchors:
 		if is_instance_valid(a):
 			(a as Node3D).global_position += off
@@ -182,8 +229,20 @@ func shift_world(off: Vector3) -> void:
 func hud_info() -> Dictionary:
 	var d := super()
 	if state == S.ULT:
-		d["counter"] = "界钉 %d/4" % anchors_left
+		# 界钉数变化当帧更新，等待打断期间沿用上次字样。
+		if _pf98b_base or _pf98b_anchor_count != anchors_left:
+			_pf98b_anchor_text = "界钉 %d/4" % anchors_left
+			_pf98b_anchor_count = anchors_left
+		d["counter"] = _pf98b_anchor_text
 	return d
+
+
+## 血量按共鸣者档（TIER_REALM）× 新手折扣 HP_K，不管主角什么境界（见 TIER_REALM 的注释）
+func setup_hp(_realm: int) -> void:
+	var hb := hp_base
+	hp_base = hb * HP_K
+	super(TIER_REALM)
+	hp_base = hb
 
 
 func hud_text(ev: String, arg: Variant = null) -> Array:
@@ -211,7 +270,7 @@ func hud_text(ev: String, arg: Variant = null) -> Array:
 func _a_smash() -> void:
 	_begin("smash", 7.0)
 	var sp := _spd()
-	var d := _flat(player.global_position - global_position)
+	var d := _flat(tgt_pos() - global_position)
 	var yf := atan2(-d.x, -d.z)
 	_yaw_goal = yf
 	_turn = 3.2
@@ -220,9 +279,9 @@ func _a_smash() -> void:
 	var t_imp := 1.28 / sp
 	var r := 0.95 * s
 	_play("110390", sp)
-	_live(BkFx.tele(imp, r, t_imp))
+	_live(CbFx.tele(imp, r, t_imp))
 	_warn(imp)
-	_at(t_imp - 0.3, func() -> void: Sfx.play("swing_heavy", 2.0, 0.5))
+	_at(maxf(t_imp - 0.6, 0.0), func() -> void: Sfx.play("boss_cg_hammer", 4.0))      # 这条音抡 0.6 秒才砸下来
 	var tag := "smash%d" % _n
 	_at(t_imp, func() -> void:
 		_live_fx.clear()
@@ -250,9 +309,9 @@ func _a_sweep() -> void:
 	var y1 := 1.95 * s
 	var t0 := 0.84 / sp
 	var c := global_position
-	_live(BkFx.warn_cyl(c, R, c.y, c.y + y1, t0))
+	_live(CbFx.warn_cyl(c, R, c.y, c.y + y1, t0))
 	if hover < 1.0:
-		_live(BkFx.tele(Vector3(c.x, _gy(c.x, c.z), c.z), R, t0))
+		_live(CbFx.tele(Vector3(c.x, _gy(c.x, c.z), c.z), R, t0))
 	_warn(c + Vector3.UP * y1 * 0.5)
 	var tag := "sweep%d" % _n
 	var chk := func() -> void:
@@ -262,15 +321,14 @@ func _a_sweep() -> void:
 			var out := _flat(pc - g)
 			var tan := out.cross(Vector3.UP)
 			_hit(tag, {"dmg": 20.0, "heavy": true, "kb": 34.0, "launch": "fwd", "dir": (out + tan * 0.6).normalized()}, g + Vector3.UP * pc.y)
+	_at(maxf(t0 - 0.4, 0.0), func() -> void: Sfx.play("boss_cg_sweep", 3.0))
 	_at(t0, func() -> void:
 		_live_fx.clear()
 		chk.call()
 		var g := global_position
 		# 刀幕从身子右边起、转一整圈（动画是往左拧）；手臂那个高度再推出一圈压风的空中环
-		BkFx.sweep(g, R, g.y + 0.2 * s, g.y + y1, _fwd().cross(Vector3.UP), 0.3, -1.0)
-		BkFx.wave(g + Vector3.UP * (1.25 * s), R * 0.7, R * 1.6, 3.0, 0.4, {"air": true, "vis": 2.0})
-		Sfx.play("swing_heavy", 3.0, 0.42)
-		Sfx.play("whoosh_fist", 0.0, 0.5)
+		CbFx.sweep(g, R, g.y + 0.2 * s, g.y + y1, _fwd().cross(Vector3.UP), 0.3, -1.0)
+		CbFx.wave(g + Vector3.UP * (1.25 * s), R * 0.7, R * 1.6, 3.0, 0.4, {"air": true, "vis": 2.0})
 		_cam(g, 0.4)
 		for i in 4:
 			var a := _yaw + TAU * float(i) / 4.0 + 0.4
@@ -288,7 +346,7 @@ func _a_vein() -> void:
 	_begin("vein", 9.0)
 	var sp := _spd() * 0.8
 	_play("100109", sp)
-	var d := _flat(player.global_position - global_position)
+	var d := _flat(tgt_pos() - global_position)
 	_yaw_goal = atan2(-d.x, -d.z)
 	_turn = 2.5
 	var n := 3 if phase < 2 else 5
@@ -300,7 +358,7 @@ func _a_vein() -> void:
 		var dir := d.rotated(Vector3.UP, offs[i])
 		var from := global_position + dir * 0.85 * s
 		from.y = _gy(from.x, from.z)
-		var ck := BkFx.crack(from, dir, L, 5.5, t_imp + 2.6)
+		var ck := CbFx.crack(from, dir, L, 5.5, t_imp + 2.6)
 		_live(ck)
 		var ck_ref: WeakRef = weakref(ck)      # 别直接抓节点：被打断时地缝先删了，带着已释放节点的匿名函数每帧调用都报错
 		BkFx.run(t_imp + 2.6, func(nd: Node3D, t: float, _dt: float) -> void:
@@ -318,6 +376,7 @@ func _a_vein() -> void:
 			_vein_wave(from, dir, L, tag))
 	_warn(global_position + d * 20.0)
 	_at(t_imp, func() -> void:
+		Sfx.play("boss_cg_spikes", 2.0)
 		var hp_ := (pt("hand_l") + pt("hand_r")) * 0.5
 		hp_.y = _gy(hp_.x, hp_.z)
 		_impact_fx(hp_, 0.7 * s, 0.8, "")
@@ -328,15 +387,17 @@ func _a_vein() -> void:
 func _vein_wave(from: Vector3, dir: Vector3, L: float, tag: String) -> void:
 	var step := 4.5
 	var cnt := int(L / step)
+	# 一道地缝的晶刺共用一次绘制（原来一根一个节点 + 材质）
+	var row := CbFx.spike_row(from, cnt, float(cnt) * step / 58.0 + 2.6, L + 12.0)
 	for j in cnt:
 		_at(float(j) * step / 58.0, func() -> void:
 			var p := from + dir * (float(j) + 0.5) * step
 			p.y = _gy(p.x, p.z)
-			BkFx.spike(p + dir.cross(Vector3.UP) * randf_range(-1.0, 1.0), randf_range(7.0, 10.5), randf_range(1.5, 2.1), 1.0, dir, 0.32)
+			CbFx.row_spike(row, p + dir.cross(Vector3.UP) * randf_range(-1.0, 1.0), randf_range(7.0, 10.5), randf_range(1.5, 2.1), 1.0, dir, 0.32)
 			if j % 3 == 0:
-				Sfx.play("ice_spike", -4.0, randf_range(0.6, 0.8))
+				Sfx.play_at("ice_spike", p, -6.0, randf_range(0.7, 0.9), 20.0, 120.0)
 				if not mobile:
-					BkFx.wave(p, 1.2, 16.0, 1.0, 0.28, {"vis": 2.4, "kick": false})     # 顶出来那一下地面一圈小波
+					CbFx.gring(p, 1.0, 6.5, 0.3, 2.2)     # 顶出来那一下地面一圈小波
 			# 晶刺一路顶穿楼脚（街上每三根掀一下路边的东西）
 			wreck.call("hit", p + Vector3.UP * 3.0, 5.0, 2.2, Vector3.UP, j % 2 == 1, j % 3 != 0)
 			wreck.call("hit", p + Vector3.UP * 9.0, 5.0, 2.0, Vector3.UP, true)
@@ -356,23 +417,26 @@ func _a_pillars() -> void:
 
 
 func _pillar(i: int) -> void:
-	var p := player.global_position
+	var p := tgt_pos()
 	if i % 2 == 1:
-		p += Vector3(player.velocity.x, 0.0, player.velocity.z) * 0.6
+		var tv := tgt_vel()
+		p += Vector3(tv.x, 0.0, tv.z) * 0.6
 	p.y = _gy(p.x, p.z)
 	var r := 6.5
 	var dur := 1.05
-	BkFx.tele(p, r, dur)
-	var alt := player.center().y - p.y
-	if alt > 6.0:
-		BkFx.tele(Vector3(p.x, player.center().y, p.z), r, dur, {"kind": 2})
+	CbFx.tele(p, r, dur)
+	var tcy := tgt_center().y
+	if tcy - p.y > 6.0:
+		CbFx.tele(Vector3(p.x, tcy, p.z), r, dur, {"kind": 2})
+	# 正上方先裂开一颗小天裂（冷的）攒热，到点从里面打下来（热的）；人飞得高就开得更高，几颗连着来时高低错开
+	var top := clampf(tcy - p.y + 38.0, 62.0, 200.0) + 9.0 * float(i % 3)
+	CbFx.gate(p + Vector3.UP * top, 21.0, dur)
 	if i == 0:
 		Sfx.play("fj_warn", -4.0, 0.8)
 	var tag := "pil%d_%d" % [_n, i]
+	_at(dur - 0.45, func() -> void: Sfx.play_at("boss_cg_pillar", p, 1.0, randf_range(0.95, 1.08), 30.0, 220.0))
 	_at(dur, func() -> void:
-		BkFx.beam(p, r)
-		Sfx.play("thunder", -6.0, 1.5)
-		Sfx.play("ice_shatter", -4.0, 0.7)
+		CbFx.beam(p, r, top)
 		_cam(p, 0.22)
 		var pc := player.center()
 		if _hd(pc, p) < r + 0.4 and pc.y < p.y + 220.0:
@@ -393,17 +457,23 @@ func _a_shards() -> void:
 
 func _bolt(i: int, n: int) -> void:
 	var u := float(i) / float(maxi(n - 1, 1)) * 2.0 - 1.0
-	var side := _fwd().cross(Vector3.UP)
-	var p0 := pt("body") + side * u * 1.5 * s + Vector3.UP * (0.55 * s + absf(u) * -0.25 * s) + _fwd() * 0.6 * s
-	var b := BkFx.bolt_node()
+	# 在肩膀上方排成一把扇子，正对着要打的人（原来排在胸前，举起来的胳膊会把它们全挡住，等于没有预警）
+	var to_t := tgt_center() - pt("body")
+	to_t.y = 0.0
+	var fw := to_t.normalized() if to_t.length_squared() > 1.0 else _fwd()
+	var side := fw.cross(Vector3.UP)
+	var ang := u * deg_to_rad(74.0)
+	var p0 := pt("body") + side * sin(ang) * 2.1 * s + Vector3.UP * (0.80 + cos(ang) * 1.35) * s + fw * 0.8 * s
+	var b := CbFx.bolt_node()
 	b.global_position = p0
+	CbFx.burst(p0, 3.4, 0.34, {"cold": 1.0, "smoke": 0.4, "power": 0.7})
 	var tag := "bolt%d_%d" % [_n, i]
 	var st := {"v": Vector3.ZERO, "go": 0.7 + float(i) * 0.09}
-	BkFx.run(4.6, func(nd: Node3D, t: float, dt: float) -> void:
+	var bolt_fx := BkFx.run(4.6, func(nd: Node3D, t: float, dt: float) -> void:
 		if not is_instance_valid(b):
 			nd.queue_free()
 			return
-		var aim := player.center()
+		var aim := tgt_center()        # 联机时可能追的是别人（他那边自己判中没中）；打不打得中只看本机主角
 		var bp := b.global_position
 		var v: Vector3 = st["v"]
 		if t < float(st["go"]):
@@ -414,7 +484,7 @@ func _bolt(i: int, n: int) -> void:
 			return
 		if v == Vector3.ZERO:
 			v = (aim - bp).normalized() * 50.0
-			Sfx.play("whoosh_fist", -6.0, 1.4)
+			Sfx.play_at("boss_cg_arrow", bp, -1.0, randf_range(0.92, 1.1), 40.0, 200.0)
 		elif t - float(st["go"]) < 0.85:
 			var want := (aim - bp).normalized() * 50.0
 			v = v.slerp(want, clampf(2.2 * dt, 0.0, 1.0)) if v.normalized().dot(want.normalized()) > -0.95 else v
@@ -423,19 +493,27 @@ func _bolt(i: int, n: int) -> void:
 		b.global_position = bp
 		if v.length_squared() > 0.1:
 			b.basis = Basis.looking_at(v.normalized(), Vector3.UP if absf(v.normalized().y) < 0.98 else Vector3.FORWARD)
-		if bp.distance_to(aim) < 1.8:
+		var me := player.center() if player != null else aim + Vector3.UP * 1.0e4
+		if bp.distance_to(me) < 1.8:
 			_hit(tag, {"dmg": 5.0, "heavy": false, "ranged": true, "kb": 7.0, "dir": v.normalized()}, bp - v.normalized() * 2.0)
-			BkFx.shards(bp, 0.5, 3)
+			CbFx.bolt_pop(bp)
+			b.queue_free()
+			nd.queue_free()
+			return
+		if tgt() != player and bp.distance_to(aim) < 1.8:
+			CbFx.bolt_pop(bp)
 			b.queue_free()
 			nd.queue_free()
 			return
 		var into := bool(wreck.call("inside", bp))
 		if bp.y < _gy(bp.x, bp.z) + 0.3 or t > 4.4 or into:
-			BkFx.shards(bp, 0.5, 3)
+			CbFx.bolt_pop(bp)
 			if t <= 4.4:
 				wreck.call("hit", bp, 3.5, 1.4, v.normalized(), true, false)
 			b.queue_free()
 			nd.queue_free())
+	# R-40（PF-51b，2026-12-10）：晶矢节点 b 释放后由 Fx._process 判活收尾，避免「Lambda capture was freed」刷屏
+	bolt_fx.set_meta("watch", [b])
 
 
 ## 界环扩散：咆哮，从身上推出几道紫焰圆柱环，环跟环之间留一道缝（预警 = 那个高度上的一圈亮边）。
@@ -445,7 +523,7 @@ func _a_ring() -> void:
 	_loop_play("110316", 1.0)
 	var c := global_position
 	var gy := _gy(c.x, c.z)
-	var pa := player.center().y
+	var pa := tgt_center().y
 	var hs: Array[float] = []
 	if pa - gy < 4.5:
 		hs = [-1.0, gy + 9.5]
@@ -456,14 +534,14 @@ func _a_ring() -> void:
 	var r0 := 0.9 * s
 	for h: float in hs:
 		var hy := gy + 0.3 if h < 0.0 else h
-		_live(BkFx.tele(Vector3(c.x, hy, c.z), r0, 0.8, {"kind": 2}))
+		_live(CbFx.tele(Vector3(c.x, hy, c.z), r0, 0.8, {"kind": 2}))
 	Sfx.play("fj_warn", -3.0, 0.7)
 	var tag := "ring%d" % _n
 	_at(0.8, func() -> void:
 		_live_fx.clear()
-		Sfx.play("frost_wave", 0.0, 0.55)
-		Sfx.play("boss_roar", -8.0, 1.2)
+		Sfx.play("boss_cg_ring", 2.0)
 		_cam(c, 0.3)
+		CbFx.boom(pt("core"), 0.32 * s)
 		for k in hs.size():
 			_ring_emit(c, gy, hs[k], r0, "%s_%d" % [tag, k]))
 	_end_at(0.8 + 1.6)
@@ -474,7 +552,7 @@ func _ring_emit(c: Vector3, gy: float, h: float, r0: float, tag: String) -> void
 	var life := 4.2
 	if h < 0.0:
 		var hh := 2.6
-		BkFx.wave(Vector3(c.x, gy, c.z), r0, v, hh, life)
+		CbFx.wave(Vector3(c.x, gy, c.z), r0, v, hh, life)
 		var st := {"next": 0.0}
 		BkFx.run(life, func(_nd: Node3D, t: float, _dt: float) -> void:
 			var r := r0 + v * t
@@ -487,7 +565,7 @@ func _ring_emit(c: Vector3, gy: float, h: float, r0: float, tag: String) -> void
 	else:
 		var th := 4.0
 		# 速度线只往外蹿一米（vis 1.5）：环跟环之间那道缝要看得清
-		BkFx.wave(Vector3(c.x, h, c.z), r0, v, th, life, {"air": true, "vis": 1.5})
+		CbFx.wave(Vector3(c.x, h, c.z), r0, v, th, life, {"air": true, "vis": 1.5})
 		var st := {"next": 0.0}
 		BkFx.run(life, func(_nd: Node3D, t: float, _dt: float) -> void:
 			var r := r0 + v * t
@@ -507,7 +585,7 @@ func _a_slam() -> void:
 	_play("100109", 0.45)        # 双臂上举的前半段放慢 = 蹲身蓄力
 	_turn = 1.5
 	var g0 := global_position
-	var tl := BkFx.tele(Vector3(g0.x, _gy(g0.x, g0.z) + 0.22, g0.z), 1.1 * s, 2.25, {"kind": 1, "col": MAG, "hold": 0.6})
+	var tl := CbFx.tele(Vector3(g0.x, _gy(g0.x, g0.z) + 0.22, g0.z), 1.1 * s, 2.25, {"kind": 1, "hold": 0.6})
 	_track_tele = tl
 	_live(tl)
 	Sfx.play("fj_warn", -2.0, 0.6)
@@ -522,7 +600,7 @@ func _a_slam() -> void:
 		_impact_fx(p, 0.8 * s, 0.7, "")
 		_shock(p, 0.6 * s, 30.0, tag + "j", 3.0, 10.0)
 		_blast(p + Vector3.UP * 3.0, 12.0, 3.0, Vector3.UP, false)
-		Sfx.play("whoosh_fist", 2.0, 0.4))
+		Sfx.play("boss_cg_leap", 3.0, 0.86))      # 起跳 → 悬空静默 → 落地，1.5 秒处那一下正好砸地
 	var up_chk := func() -> void:
 		var pc := player.center()
 		var gp := global_position
@@ -563,6 +641,69 @@ func _cancel() -> void:
 
 
 # ====================================================================
+# 公共的几样换成自己的画面（判定 / 拆城 / 声音照基类）
+# ====================================================================
+
+## 贴地的圆柱冲击波
+func _shock(c: Vector3, r0: float, v: float, tag: String, h := 3.6, dmg := 14.0, life := 1.15) -> void:
+	CbFx.wave(c, r0, v, h, life)
+	var st := {"next": 0.0}
+	BkFx.run(life, func(_nd: Node3D, t: float, _dt: float) -> void:
+		var r := r0 + v * t
+		var pp := player.global_position
+		if absf(_hd(pp, c) - r) < 1.7 and pp.y - c.y < h - 0.4 and pp.y > c.y - 2.0:
+			_hit(tag, {"dmg": dmg, "heavy": false, "kb": 14.0, "launch": "up", "jump": true}, Vector3(c.x, pp.y, c.z))
+		if r >= float(st["next"]):
+			st["next"] = r + 6.0
+			if wreck != null:
+				wreck.call("ring", c, r, c.y + 2.5, 8.0, 5.0, 2.4))
+
+
+## 砸地 / 落地的一整套
+func _impact_fx(p: Vector3, r: float, power: float, word: String) -> void:
+	CbFx.impact(p, r, power)
+	_cam(p, 0.6 * power)
+	Sfx.play("slam", 3.0, 0.55)
+	Sfx.play("quake", 0.0, 0.75)
+	Sfx.play("rock_break", -2.0, 0.7)
+	if word != "":
+		ComicSfx.pop(p + Vector3.UP * r * 0.55, word, {"size": 1.5, "tilt": -0.1})
+
+
+## 破土升起：脚边一下一下翻起碎晶、火舌和烟
+func _tick_rise(dt: float) -> void:
+	_rise_k = minf(_rise_k + dt / 2.6, 1.0)
+	var e := 1.0 - pow(1.0 - _rise_k, 3.0)
+	_m.position.y = lerpf(-height * 1.05, 0.0, e) + _m_base()
+	_step_t -= dt
+	if _step_t > 0.0 or _rise_k >= 1.0:
+		return
+	_step_t = 0.16
+	var a := randf() * TAU
+	var d := Vector3(cos(a), 0.0, sin(a))
+	var p := global_position + d * s * randf_range(0.6, 1.2)
+	CbFx.shards(p + Vector3.UP * 0.5, 1.2, 5)
+	Nv.sparks(p + Vector3.UP, 6, 30.0, 0.7, Vector3.UP + d * 0.6, 0.7, 0.7, -26.0)
+	for i in Nv.cnt(3):
+		Nv.emit(Nv.TONGUE, p + Nv.rand_dir() * 1.5, (Vector3.UP * randf_range(1.2, 2.0) + d * 0.5) * 22.0, randf_range(0.3, 0.5), 1.9, 2.6, 0.6, 2.0, -4.0, 2.2)
+		Nv.emit(Nv.SMOKE, p, (Vector3.UP * 0.4 + d) * randf_range(8.0, 16.0), randf_range(0.8, 1.3), 3.0, 7.0, 0.9, 1.8, 1.5, 0.0, randf_range(-0.5, 0.5))
+	_cam(p, 0.18)
+
+
+## 踩一步：脚边迸几片碎晶、一小口烟 + 小波动 + 震 + 踩塌脚下的楼
+func _on_step(fp: Vector3) -> void:
+	CbFx.shards(fp + Vector3.UP * 0.5, 0.8, 4, 0.6)
+	for i in Nv.cnt(4):
+		var a := randf() * TAU
+		var d := Vector3(cos(a), 0.2, sin(a))
+		Nv.emit(Nv.SMOKE, fp + d * 0.14 * s, d * randf_range(5.0, 9.0), randf_range(0.5, 0.8), 0.07 * s, 0.16 * s, 0.8, 2.2, 0.6, 0.0, randf_range(-0.5, 0.5))
+	Vfx.space_ring(fp + Vector3.UP * 0.5, 0.35 * s, Color(0.9, 0.85, 1.0), 0.4, 0.03)
+	_cam(fp, 0.22)
+	Sfx.play_at(snd_step, fp, 0.0, 1.0, 45.0, 320.0)
+	_blast(fp + Vector3.UP * 4.0, 0.5 * s, 1.4, _fwd(), true)
+
+
+# ====================================================================
 # 三阶大招：晶渊崩界
 # ====================================================================
 
@@ -573,8 +714,8 @@ func _ult_begin() -> void:
 	ult_left = ULT_TIME
 	_hover_goal = 0.0            # 站在路口中间撑着四根界钉
 	_loop_play("110316", 0.7)
-	Sfx.play("horn", 0.0, 0.6)
-	Sfx.play("boss_roar", 0.0, 0.6)
+	Sfx.play("boss_cg_arrive", 0.0)
+	Sfx.play("boss_cg_roar", 2.0, 0.85)
 	_anchors.clear()
 	_ult_tethers.clear()
 	anchors_left = 4
@@ -595,41 +736,10 @@ func _ult_begin() -> void:
 		add_child(p)
 		p.global_position = ap
 		_anchors.append(p)
-		# 界钉本身：一根倒插的大晶体（描边 + 尖端白光）+ 一圈慢转的预警环
-		var mesh := BkFx.run(-1.0, func(nd: Node3D, t: float, _dt: float) -> void:
-			nd.rotation.y = t * 0.8
-			nd.scale = Vector3.ONE * (1.0 + 0.04 * sin(t * 5.0)), ap)
-		var cm := BkFx.crystal_mat(0.25, 0.22)
-		var mi := BkFx.mesh_node(BkFx.crystal(), cm, mesh)
-		mi.scale = Vector3(2.6, 9.0, 2.6)
-		mi.position.y = 4.5
-		mi.rotation.x = PI
-		var tl := BkFx.tele(ap, 6.0, ULT_TIME + 1.0, {"kind": 2})
-		tl.reparent(mesh)
-		p.set_meta("mesh", mesh)
-		# 拉向 Boss 胸口的一根细光索
-		var tm := BkFx.mat4(BkFx.SH_BEAM, {"k": 0.7, "bands": 10.0})
-		var teth := BkFx.run(-1.0, Callable(), ap)
-		var tmi := BkFx.mesh_node(BkFx.tube(), tm, teth)
-		# 光索打碎界钉时就删了：只抓弱引用（直接抓节点的话，节点一释放这个匿名函数每帧调用都报一次错，12-09 自检里刷了两千条、拖慢帧）
-		var teth_ref: WeakRef = weakref(teth)
-		var tmi_ref: WeakRef = weakref(tmi)
-		BkFx.run(ULT_TIME + 2.0, func(nd: Node3D, t: float, _dt: float) -> void:
-			var tn := teth_ref.get_ref() as Node3D
-			var tmn := tmi_ref.get_ref() as Node3D
-			if tn == null or tmn == null:
-				nd.queue_free()
-				return
-			tm.set_shader_parameter("t", t)
-			var to := pt("core")
-			var d := to - ap
-			var l := d.length()
-			if l < 0.1:
-				return
-			tn.global_transform = Transform3D(Basis.looking_at(d / l, Vector3.UP if absf(d.y / l) < 0.98 else Vector3.FORWARD) * Basis(Vector3.RIGHT, -PI * 0.5), ap)
-			tmn.scale = Vector3(0.35, l, 0.35))
-		_ult_tethers.append(teth)
-		BkFx.boom(ap, 8.0)
+		# 界钉本身：两头都尖的大晶体，悬着慢慢转，腰上一圈标高度的环；蓝白电索拉向 Boss 胸口
+		p.set_meta("mesh", CbFx.anchor(ap, 11.0))
+		_ult_tethers.append(CbFx.tether(CbFx.fix(ap), func() -> Vector3: return pt("core"), 0.6))
+		CbFx.boom(ap, 9.0, true)
 	ult_state.emit(true)
 
 
@@ -651,22 +761,23 @@ func _ult_end(cleared: bool) -> void:
 					var mn: Variant = p.get_meta("mesh")
 					if is_instance_valid(mn):
 						(mn as Node).queue_free()
-				BkFx.shards(p.global_position, 1.8, 8)
+				CbFx.boom(p.global_position, 9.0)
 			p.queue_free()
 	_anchors.clear()
 	if cleared:
+		Sfx.play("boss_cg_stagger", 4.0)
 		Combat.hitstop(0.18, 0.0)
+		CbFx.boom(pt("core"), 0.5 * s)
 		ComicSfx.pop(pt("core") + Vector3.UP * 6.0, "BREAK!", {"size": 1.6, "tilt": -0.08})
 		_down(8.0)
 		return
 	var c := global_position
 	var gy := _gy(c.x, c.z)
 	var dmg := 40.0 + 12.0 * float(left)
-	BkFx.wave(Vector3(c.x, gy, c.z), 6.0, 260.0, 90.0, 0.9, {"vis": 1.3, "kick": false})
-	BkFx.boom(pt("body"), 30.0)
-	BkFx.petals(Vector3(c.x, gy, c.z), 26.0, 10)
-	Sfx.play("ult", 4.0, 0.6)
-	Sfx.play("quake", 4.0, 0.5)
+	CbFx.wave(Vector3(c.x, gy, c.z), 6.0, 260.0, 90.0, 0.9, {"vis": 1.3, "kick": false})
+	CbFx.boom(pt("body"), 34.0)
+	CbFx.impact(Vector3(c.x, gy, c.z), 30.0, 1.4)
+	Sfx.play("boss_cg_ult_boom", 5.0)
 	ComicSfx.pop(pt("body") + Vector3.UP * 8.0, "DOOM!", {"size": 2.0})
 	_cam(c, 1.0)
 	var pc := player.center()
@@ -683,13 +794,14 @@ func _ult_end(cleared: bool) -> void:
 
 ## 击碎：身子消失，一大圈晶块 + 几根光柱 + SHATTER!
 func _on_shatter(c: Vector3) -> void:
+	# 2026-12-15 死亡都换成彩色闪烁 + 电子分解（Vfx.glitch_death 拍替身）；没放成才撒老的晶块
+	if not Vfx.glitch_death(_m, {"big": true, "dur": 1.2}):
+		CbFx.shards(c, 4.0, 16 if mobile else 36, 1.4)
 	_m.visible = false
-	BkFx.shards(c, 4.0, 16 if mobile else 36, 1.4)
-	BkFx.boom(c, 26.0)
+	CbFx.boom(c, 28.0)
 	for i in 5:
 		var a := randf() * TAU
-		BkFx.beam(global_position + Vector3(sin(a), 0.0, cos(a)) * randf_range(0.0, 14.0), randf_range(3.0, 6.0))
+		CbFx.beam(global_position + Vector3(sin(a), 0.0, cos(a)) * randf_range(0.0, 14.0), randf_range(3.0, 6.0), 130.0)
 	ComicSfx.pop(c + Vector3.UP * 4.0, "SHATTER!", {"size": 1.8, "tilt": -0.06})
-	Sfx.play("shatter", 6.0, 0.45)
-	Sfx.play("ice_shatter", 4.0, 0.5)
+	Sfx.play("boss_cg_die", 5.0)
 	_cam(c, 0.9)

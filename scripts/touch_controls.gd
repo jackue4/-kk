@@ -39,6 +39,7 @@ const STICK_R := 110.0
 ##   · 诀：三式剑诀合成一个，每按一次按顺序放下一式
 ##   · 罡：大乘大招（大罡剑阵），只有大乘且灵力够时才浮出来
 ## 右上角：飞（原来的「腾」和「遁」合一：地面点一下起飞 / 低境界是跳、长按起飞；空中点一下转光遁 / 降落）。
+## 　2026-12-17 起通用飞行注释掉了，这颗改成「跳」（结丹起地上点 = 腾空空战），见 BUTTONS 的 move。
 ## 背包不在这一层：画面右上角的圆按钮（大世界 raid_hud.gd 的背包 / 大厅 hud.gd 的洞府）是普通按钮，触屏直接点。
 ## 结丹起按「攻」会直接腾空进空战，所以不再需要单独的「腾空」键。境± 是调试用的，只在大厅显示。
 ## 阵（飞剑阵，键盘 Q）：大厅里常驻；大世界里附近有敌人、或者剑阵正开着时才浮出来（见 _btn_on）。
@@ -56,8 +57,11 @@ const BUTTONS := [
 	# 2026-12-03 武器「换」（顶替原来法诀的「诀」那个位置；法诀成了武器，拿着法诀点「攻」放）：点一下切下一把，长按出小轮盘挑（键盘 1 2 3 / Tab）。
 	# 字 = 手里那把（拳 / 剑 / 诀），底下一枚小「换」；开放了两把以上才露
 	{"id": "weapon", "text": "换", "action": "weapon_next", "off": Vector2(-95, -465), "r": 54.0, "mode": "weapon", "anchor": "br"},
-	{"id": "move", "text": "飞", "action": "fly", "off": Vector2(-80, 262), "r": 46.0, "mode": "all", "anchor": "tr"},
+	# 2026-12-17 用户：通用的超能飞行先注释掉（见 Player._unhandled_input），这颗键改成「跳」：地上结丹起点一下 = 腾空空战，低境界 = 跳。
+	# 原来：{"id": "move", "text": "飞", "action": "fly", ...}。开车时照旧由载具换成「下」（_kit_btn）
+	{"id": "move", "text": "跳", "action": "jump", "off": Vector2(-80, 262), "r": 46.0, "mode": "all", "anchor": "tr"},
 	{"id": "summon", "text": "阵", "action": "summon", "off": Vector2(-190, 262), "r": 40.0, "mode": "all", "anchor": "tr"},
+	{"id": "car", "text": "车", "action": "vehicle", "off": Vector2(-190, 372), "r": 40.0, "mode": "all", "anchor": "tr"},      # 2026-12-17 VH-01：召车（离停着的车近 = 上车）
 	{"id": "rp", "text": "境-", "action": "realm_prev", "off": Vector2(-262, 58), "r": 36.0, "mode": "all", "anchor": "tr"},
 	{"id": "rn", "text": "境+", "action": "realm_next", "off": Vector2(-172, 58), "r": 36.0, "mode": "all", "anchor": "tr"},
 ]
@@ -82,12 +86,56 @@ var font: Font
 var compact := false
 var _foe_near := false
 var _foe_t := 0.0
+## PF-07e（R-19）：空战按钮提示里「瞬身提示圈」「弹开气弹」两个判断（air_melee.vanish_cue / swat_cue）各要
+## get_nodes_in_group("air_foes") 遍历一遍。原来 _btn_look 每颗露出来的键都问一遍 vanish_cue（交战中一帧十来次取组）；
+## 同一帧里答案不会变，改成按帧缓存：一帧最多各问一次（见 _vanish_cue / _swat_cue）
+var _vanish_f := -1
+var _vanish_v := false
+var _swat_f := -1
+var _swat_v := false
 var blocked := false    # 背包等面板打开时：不接管触摸（让面板上的按钮收到点击）
+# 联机场景只保留镜头导航按钮，断线和切图时立刻释放仍按住的导航动作。
+var room_navigation := false
+# 房间给了战斗席位才放出「攻」「觉」、四个技能键和「换」。什么时候露、冷却怎么画都照单机那一套。
+# 果键只在支持独立变身的房间转交服务端，不能触发单机吃果或退出。
+var room_combat := false
+var room_fruit := false
+var room_inherit := ""
+# 复用同步器确认的本人面板。按钮显示不得给客户端增加开招或提前重置的能力。
+const RoomMeter := preload("res://scripts/net_v2/inherit_view.gd")
+var room_meter: RoomMeter
+const RoomDefs := preload("res://scripts/inherit/inherit_defs.gd")
+const RoomStore := preload("res://scripts/inherit/inherit_store.gd")
+var room_guard := false
+# 正式房硬直和被擒只由本席回执开启，不能用旧单机状态猜提示。
+var room_captive := false
+var room_escape := false
+# 房间接管位移后这三颗键只提供方向状态。退座时清掉旧触点，不能把仍按着的「升」解释成落地。
+var room_riding := false:
+	set(value):
+		if room_riding == value:
+			return
+		room_riding = value
+		_rv_last = -1.0e9
+		if not value:
+			for idx: int in _acts.keys():
+				if _acts[idx] in ["ride_up", "ride_down", "ride_dash"]:
+					_touch_up(idx)
+const ROOM_KEYS := ["attack", "guard", "awk", "shot", "art", "summon", "ult", "weapon", "fruit"]
+const ROOM_ACTS := ["attack", "guard", "gather", "air_shot", "skill_next", "summon", "ult", "fruit"]
+# 正按着放的是第几个技能，由主场景写。按着那颗键的手指拖动要能转视角，不然没手瞄。
+var room_hold_slot := -1
+var room_navigation_ready := false:
+	set(value):
+		room_navigation_ready = value
+		if room_navigation and not value and _busy():
+			_release_all()
 ## 2026-11-23 灵田：农场里「攻」换成种植按钮，字由 farm_plots.gd 每帧写（整备 / 播种 / 收获；"" = 照常写「攻」）。按下发的还是 attack，农场那边接走
 var attack_text := ""
 ## 农场这类不打架的地方：打架用的按钮（御 / 剑 / 诀 / 罡 / 阵）收起来
 var peace := false
 const PEACE_HIDE := ["guard", "shot", "art", "ult", "summon", "fruit", "weapon"]
+var drive: Node = null      # 2026-12-17 VH-01 载具（vehicle/vh_ctl.gd）：开车时 攻 / 闪 / 御 / 飞 换成 漂 / 氮 / 刹 / 下，别的键收起来
 var _pad: Control
 var _stick_view: Control      # 摇杆（推着 / 位置变了才重画）
 var _under: Control           # 技能摇杆 / 攻键摇杆（按着拖的时候才每帧重画）
@@ -115,6 +163,15 @@ var _dbg_t := 0.0
 var _dbg_rel := 0.0          # 引擎给的 relative 和自己算的位移差得最多的一次（像素）
 var _held := {}          # 触点序号 → 按钮下标
 var _down := {}          # 按钮下标 → true
+## PF-98：按钮状态整套重算的频率上限。手机网页只有 20 来帧，20 次 / 秒等于每帧都算（真机这颗脚本每帧 2 ms），网页 / 手机档压到 8 次
+static var RV_HZ := 8.0 if (OS.has_feature("web") or OS.get_cmdline_user_args().has("--web-tier")) else 20.0
+static var _rv_base := OS.get_cmdline_user_args().has("--pf98-baseline")
+var _rv_last := -1.0e9
+var _rv_down_sig := 0
+# 只在按键集合变动后重算签名，常驻帧无需分配 keys 数组。
+static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+var _rv_down_dirty: bool = true
+var _rv_live_views: Array[BtnView] = []
 var _acts := {}          # 触点序号 → 实际按下的动作（「飞」按钮按场合发 jump 或 fly）
 var _ui_touch := {}      # 触点序号 → 按在上面、要收抬起的界面（有 ui_touch 方法的，如小地图）
 var _move_t := -1.0      # 「飞」按钮以「跳」按下后已按住多久（<0 = 没在按 / 已经转成起飞）
@@ -126,6 +183,8 @@ const WHEEL_ANG := [165.0, 210.0, 255.0]      # 三枚的方位（度；屏幕�
 ## 2026-11-27 化龙二期：英雄技能键按住后是技能摇杆（MOBA 式轮盘）：手指按下处为原点，左右拖 → kit.steer_input(槽, -1 … 1)（龙息 = 喷火左右转向）。
 ## 触点序号 → {slot 槽, o 按下的位置, v 拖了多少（像素）}；轮盘 / 方向指示 / 火量外圈按 kit.steer_state(槽) 画（{} = 这一槽没在用摇杆，不画）
 var _sk_drag := {}
+## 2026-12-15 按住持续、跟准星走的技能（拳的热视线 / 极寒吐息）：按着技能键的那根手指拖动 = 转视角（不然按着键就没手瞄了）。触点序号 → [槽, 按下的位置, 上一次的位置, 拖开了没有]；kit.hold_aim(槽) 说了算
+var _hold_look := {}
 const SKILL_STICK_R := 92.0    # 拖这么远（像素）= 打满
 ## 2026-12-07 攻键摇杆（雷神蓄力调角度，用户：「长按蓄力的时候我希望可以通过攻击摇杆调整角度」）：按住「攻」的那根手指 {idx, o 按下处, v 拖了多少}；
 ## 每帧把 v / ATK_STICK_R（长度 ≤ 1）写进 player 的 meta "atk_stick"（kit_inherit.atk_stick() 读）；kit 的 atk_stick_on() 为 true 时在攻键外画轮盘
@@ -216,15 +275,23 @@ func _hero() -> bool:
 ## 2026-12-02 凡阶 3C 接口（.claude/skills/inherit-forge/references/framework.md 第十一节）：攻 / 御 / 闪 / 飞 四颗键，
 ## 传承 kit 可以换字（btn_text(id)）/ 换这一下按下发的动作（btn_act(id)，松开发同一个）；返回 "" = 照常。技能四键走 kit 的 touch_text
 const KIT_BTNS := ["attack", "guard", "dash", "move"]
+func _driving() -> bool:
+	return drive != null and is_instance_valid(drive) and bool(drive.get("driving"))
+
+
 func _kit_btn(m: String, id: String) -> String:
-	if not KIT_BTNS.has(id) or not _hero() or not player.kit.has_method(m):
+	if _driving():
+		return str(drive.call("touch_text" if m == "btn_text" else "touch_act", id))
+	if room_navigation or not KIT_BTNS.has(id) or not _hero() or not player.kit.has_method(m):
 		return ""
 	return str(player.kit.call(m, id))
 
 
 ## 2026-12-03 灵阶批 A（离火火候）：传承 kit 给攻 / 御 / 闪 / 飞加一圈量条 —— btn_ring(id) 返回 [0~1, 颜色]，[] = 不画
 func _kit_ring(id: String) -> Array:
-	if not KIT_BTNS.has(id) or not _hero() or not player.kit.has_method("btn_ring"):
+	if _driving():
+		return drive.call("touch_ring", id)
+	if room_navigation or not KIT_BTNS.has(id) or not _hero() or not player.kit.has_method("btn_ring"):
 		return []
 	var v: Variant = player.kit.call("btn_ring", id)
 	return v as Array if v is Array and (v as Array).size() >= 2 else []
@@ -237,9 +304,30 @@ func _btn_r(b: Dictionary) -> float:
 
 
 func _btn_on(b: Dictionary) -> bool:
+	if _driving():
+		return bool(drive.call("touch_on", str(b["id"])))
+	if room_navigation and not (room_combat and str(b["id"]) in ROOM_KEYS):
+		return str(b["id"]) in ["move", "dash"]
+	if str(b["id"]) == "car":
+		return drive != null and is_instance_valid(drive) and not peace and str(drive.call("block")) == ""
 	var air := player != null and player.st == Player.St.AIR
+	if room_navigation and HERO_SLOT.has(str(b["id"])) and not (air and _hero()):
+		return false      # 房间里技能只有腾空才放得出来
 	if peace and PEACE_HIDE.has(str(b["id"])):
 		return false
+	if room_navigation:
+		# 本人回执已确认形态时，不能让法诀或原兵器的显隐条件遮住传承四槽。
+		# 正式房御沿用原动作的解锁检查，只有本轮支持护体的空中真人才显示。
+		# 驭龙的「降」只认本人已上座，不能要求本机空战控制器也启动驭龙。
+		if b["id"] == "guard" and room_riding:
+			return true
+		if b["id"] == "guard" and (not room_guard or not air):
+			return false
+		if b["id"] == "fruit":
+			return room_fruit and air and _hero() and player.fruit != null and int(player.fruit.call("btn_mode")) > 0
+		if room_inherit != "" and HERO_SLOT.has(str(b["id"])):
+			# 化龙人形四槽已由同一房间时钟验招，显示仍按本命解锁数，不跟本地假冷却。
+			return true
 	if str(b["id"]) == "guard" and not Unl.has("guard") and not (player != null and player.air.riding()):
 		return false      # 2026-12-02：护体炼气二层开放（驭龙时这颗是「降」，照露）
 	if _hero():
@@ -283,12 +371,35 @@ func _btn_on(b: Dictionary) -> bool:
 	return true
 
 
+# 手指编号与抬起沿沿用同一张表，避免新建按住状态漏掉失焦、面板或指针复用。
+func ride_held(action: String) -> bool:
+	return room_riding and _acts.find_key(action) != null
+
+
 func _fire(action: String, pressed: bool) -> void:
+	if action in ["ride_up", "ride_down", "ride_dash"]:
+		return
+	# 触屏注入的 InputEventAction 不依赖键位，同样只能发飞行和导航动作。
+	if room_navigation and action not in ["fly", "jump", "sprint"]:
+		# 换个名字交给主场景发给房间。不能按原动作名发：本机的空战脚本还在跑，
+		# 会当成长按蓄力或聚气，在本地打出一记重击、自己涨蓝涨觉醒槽。
+		# 松手也要报，热视线、寒气、剑气都是按住才放。席位没了也照报，主场景没按着就当没事。
+		if action in ROOM_ACTS and (room_combat or not pressed):
+			_room_fire(action, pressed)
+		return
 	var ev := InputEventAction.new()
 	ev.action = action
 	ev.pressed = pressed
 	ev.strength = 1.0 if pressed else 0.0
 	Input.parse_input_event(ev)
+
+
+func _room_fire(action: String, pressed: bool) -> void:
+	var tap := InputEventAction.new()
+	tap.action = "room_" + action
+	tap.pressed = pressed
+	tap.strength = 1.0 if pressed else 0.0
+	Input.parse_input_event(tap)
 
 
 func _busy() -> bool:
@@ -302,7 +413,7 @@ func _notification(what: int) -> void:
 
 
 func _input(e: InputEvent) -> void:
-	if blocked or get_tree().paused:
+	if blocked or get_tree().paused or (room_navigation and not room_navigation_ready):
 		if _busy():
 			_release_all()
 		return
@@ -328,6 +439,16 @@ func _input(e: InputEvent) -> void:
 				cam.zoom = clampf(cam.zoom * _pinch_d / nd, ZOOM_MIN, ZOOM_MAX)
 				cam.touch_look()
 			_pinch_d = nd
+		elif _hold_look.has(d.index):
+			var hl: Array = _hold_look[d.index]      # [槽, 按下的位置, 上一次的位置, 拖开了没有]
+			var hd := d.position - (hl[2] as Vector2)
+			hl[2] = d.position
+			if not bool(hl[3]) and d.position.distance_to(hl[1]) > ATK_STICK_DEAD:
+				hl[3] = true      # 手指自然抖那几像素不算在瞄
+			var aiming := room_hold_slot == int(hl[0]) if room_navigation \
+					else _hero() and player.kit.has_method("hold_aim") and bool(player.kit.call("hold_aim", int(hl[0])))
+			if bool(hl[3]) and aiming:
+				_look_by(hd)
 		elif _sk_drag.has(d.index):
 			_skill_drag(d.index, d.position)
 		elif not _atk_drag.is_empty() and int(_atk_drag["idx"]) == d.index:
@@ -340,12 +461,17 @@ func _input(e: InputEvent) -> void:
 			_look_last = d.position
 			if _dbg:
 				_dbg_rel = maxf(_dbg_rel, (d.relative - dl).length())
-			if cam != null and dl.length() < _size().x * 0.35:     # 一步跨过小半个屏幕的不是手指在滑
-				var p0 := cam.pitch
-				cam.yaw -= dl.x * LOOK_SENS
-				cam.pitch = clampf(cam.pitch - dl.y * LOOK_SENS, CameraRig.PITCH_MIN, CameraRig.PITCH_MAX)
-				cam.touch_look(-dl.x * LOOK_SENS, cam.pitch - p0)     # 画面按真实时间摊开播放（camera_rig.gd 的 TOUCH_W），yaw / pitch 本身当帧到位
+			_look_by(dl)
 		get_viewport().set_input_as_handled()
+
+
+## 手指滑了 dl 像素 → 转视角
+func _look_by(dl: Vector2) -> void:
+	if cam != null and dl.length() < _size().x * 0.35:     # 一步跨过小半个屏幕的不是手指在滑
+		var p0 := cam.pitch
+		cam.yaw -= dl.x * LOOK_SENS
+		cam.pitch = clampf(cam.pitch - dl.y * LOOK_SENS, CameraRig.PITCH_MIN, CameraRig.PITCH_MAX)
+		cam.touch_look(-dl.x * LOOK_SENS, cam.pitch - p0)     # 画面按真实时间摊开播放（camera_rig.gd 的 TOUCH_W），yaw / pitch 本身当帧到位
 
 
 func _touch_down(idx: int, pos: Vector2) -> void:
@@ -360,6 +486,7 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 						_touch_up(old)
 			_held[idx] = i
 			_down[i] = true
+			_rv_down_dirty = true
 			_press_fx(i, true)
 			if str(b["id"]) == "weapon":
 				# 「换」不当场发动作：松手时看按了多久（点按 = 下一把、长按 = 轮盘上挑的那把）
@@ -367,9 +494,12 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 				_acts[idx] = ""
 				return
 			var act: String = b["action"]
-			if str(b["id"]) == "move" and player != null and player.st == Player.St.GROUND and not player.is_light_mode():
-				act = "jump"      # 炼气 / 筑基在地面：点一下是跳，按住才起飞
-				_move_t = 0.0
+			# 只在按下的这一刻确定用途，不向原飞行和护体控制器注入第二份事件。
+			if room_riding and b["id"] in ["move", "guard", "dash"]:
+				act = "ride_up" if b["id"] == "move" else ("ride_down" if b["id"] == "guard" else "ride_dash")
+			elif str(b["id"]) == "move" and player != null and player.st == Player.St.GROUND and not player.is_light_mode():
+				act = "jump"      # 炼气 / 筑基在地面：点一下是跳（2026-12-17 起按住也不再起飞）
+				#_move_t = 0.0
 			elif str(b["id"]) == "move" and player != null and player.air.riding():
 				act = "jump"      # 2026-11-27 觉醒驭龙：右上角这颗按住 = 龙往上升（字写「升」）
 			var ka := _kit_btn("btn_act", str(b["id"]))
@@ -377,8 +507,13 @@ func _touch_down(idx: int, pos: Vector2) -> void:
 				act = ka      # 2026-12-02 凡阶 3C：传承 kit 换这一下发的动作（踏云 / 荡丝 / 冲浪：「飞」= 跳）
 				_move_t = -1.0
 			_acts[idx] = act
-			if _hero() and HERO_SLOT.has(str(b["id"])) and player.kit.has_method("steer_input"):
+			# 松手仍归按下的槽，不能进入当前兵器的单机转向回调。
+			if room_navigation and room_inherit != "" and HERO_SLOT.has(str(b["id"])):
+				_hold_look[idx] = [int(HERO_SLOT[str(b["id"])]), pos, pos, false]
+			elif _hero() and HERO_SLOT.has(str(b["id"])) and player.kit.has_method("steer_input"):
 				_sk_drag[idx] = {"slot": int(HERO_SLOT[str(b["id"])]), "o": pos, "v": Vector2.ZERO}
+			elif _hero() and HERO_SLOT.has(str(b["id"])) and player.kit.has_method("hold_aim"):
+				_hold_look[idx] = [int(HERO_SLOT[str(b["id"])]), pos, pos, false]
 			if str(b["id"]) == "attack":
 				_atk_drag = {"idx": idx, "o": pos, "v": Vector2.ZERO}
 				_atk_stick_out()
@@ -419,6 +554,7 @@ func _touch_up(idx: int) -> void:
 		if is_instance_valid(uc):
 			uc.call("ui_touch", idx, false)
 	_sk_drag.erase(idx)
+	_hold_look.erase(idx)
 	if not _atk_drag.is_empty() and int(_atk_drag["idx"]) == idx:
 		_atk_drag = {}
 		_atk_stick_out()
@@ -426,6 +562,7 @@ func _touch_up(idx: int) -> void:
 		var i: int = _held[idx]
 		_held.erase(idx)
 		_down.erase(i)
+		_rv_down_dirty = true
 		_press_fx(i, false)
 		if not _wpn.is_empty() and int(_wpn["idx"]) == idx:
 			_wpn_up()
@@ -565,12 +702,14 @@ func _release_all() -> void:
 	_wpn = {}
 	_acts.clear()
 	_sk_drag.clear()
+	_hold_look.clear()
 	_atk_drag = {}
 	_atk_stick_out()
 	_move_t = -1.0
 	for di: int in _down.keys():
 		_press_fx(di, false)
 	_down.clear()
+	_rv_down_dirty = true
 	_stick_on = false
 	_look_on = false
 	_pinch_on = false
@@ -659,6 +798,17 @@ func _process(dt: float) -> void:
 func _btn_state(id: String) -> Vector2:
 	if player == null:
 		return Vector2(0.0, 1.0)
+	if room_navigation and room_inherit != "":
+		# 新服按本人实际槽位显示，旧服只画已解锁槽，不借用英雄的时钟。
+		if HERO_SLOT.has(id):
+			if room_meter != null and room_meter.active and room_meter.id == room_inherit:
+				var slot := room_meter.skill_info(int(HERO_SLOT[id]))
+				return Vector2(float(slot.cd_ratio), 1.0 if slot.ready else 0.0)
+			return Vector2(0.0, 1.0 if RoomStore.skill_unlocked(room_inherit, int(HERO_SLOT[id])) else 0.0)
+		if id == "attack":
+			return Vector2(0.0, 1.0)
+	if room_navigation and id == "fruit" and room_meter != null and room_meter.id != "":
+		return Vector2(room_meter.cd_ratio(), 0.0)
 	if id == "weapon":
 		return Vector2(0.0, 1.0 if player.swap_block() == "" else 0.0)
 	if id == "attack" and player.fajue_mode() and player.fajue != null:
@@ -687,6 +837,12 @@ func _btn_state(id: String) -> Vector2:
 func _cd_secs(id: String) -> float:
 	if player == null:
 		return -1.0
+	# 同步包已经给出实际剩余步，数字不能再查本地技能脚本。
+	if room_navigation and room_meter != null:
+		if id == "fruit" and room_meter.id != "":
+			return room_meter.cd_t
+		if room_meter.active and room_meter.id == room_inherit and HERO_SLOT.has(id):
+			return float(room_meter.skill_info(int(HERO_SLOT[id])).left)
 	if id == "fruit" and _hero() and player.fruit != null:
 		var fv: Variant = player.fruit.get("cd_t")
 		return float(fv) if fv != null else -1.0
@@ -721,9 +877,10 @@ const F_FRUIT := 7      # 传承变身中：传承色压暗的底
 class BtnView extends Control:
 	var tc: Object
 	var look := {}
-	var halo: Control             # 可用时那圈呼吸的边（只改 modulate / scale）
-	var flare: Control            # 冷却转完那一下往外扩的一圈
+	var halo: RingFx              # 可用时那圈呼吸的边（只改 modulate / scale）
+	var flare: RingFx             # 冷却转完那一下往外扩的一圈
 	var sink := 0.0               # 按下沉多少像素（补间改）
+	var at := Vector2.ZERO        # PF-98：上次整套重算时的位置（中间帧只加 sink）
 	var tw: Tween
 
 	func _draw() -> void:
@@ -731,15 +888,13 @@ class BtnView extends Control:
 
 
 ## 一个圆环（呼吸的边 / 往外扩的那圈）：只在半径 / 颜色变了时重画
-class RingFx extends Control:
+## 2026-12-11 PK-01：用 Node2D 不用 Control —— Control 的 scale 每改一次整块重画一遍，这圈边每帧都在缩放
+class RingFx extends Node2D:
 	var r := 50.0
 	var col := Color.WHITE
 	var w := 4.0
 	var tw: Tween
 	const PenK := preload("res://scripts/vivid/hud_pen.gd")
-
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
 		var p := PenK.Pen.new()
@@ -804,15 +959,61 @@ func _pop(i: int, k: float, flare: bool) -> void:
 
 
 ## 每帧：算每颗键的 look，变了才重画；摇杆 / 技能摇杆 / 轮盘层按需重画
+var _vf := 0
+
+
 func _refresh_views() -> void:
-	_pad.visible = not blocked
+	if _pf98b_base or _pad.visible == blocked:
+		_pad.visible = not blocked
 	if blocked:
 		return
 	var now := float(Time.get_ticks_msec()) * 0.001
 	var breath := 0.5 + 0.5 * sin(now * 3.4)
+	# PF-98（2026-12-11）：每颗键的状态（_btn_look：冷却、可用、提示字……）原来每帧整套重算再比字典，手机网页上是每帧脚本开销第一名。
+	# 改成最多每秒 RV_HZ 次整套重算；手指按下 / 松开（_down 变了）立刻整套重算；中间帧只做呼吸边和动态提示圈的重画。--pf98-baseline 回到每帧整套
+	var down_sig: int = _rv_down_sig
+	if _pf98b_base or _rv_down_dirty:
+		down_sig = hash(_down.keys())
+		_rv_down_dirty = false
+	var full := _rv_base or down_sig != _rv_down_sig or now - _rv_last >= 1.0 / RV_HZ or _rv_last > now
+	if not full:
+		# 显隐只在整套刷新时切换，中间帧可直接遍历在画的按钮。
+		var active: Array = _views if _pf98b_base else _rv_live_views
+		for v: BtnView in active:
+			if _pf98b_base and not v.visible:
+				continue
+			# 下沉补间仍逐帧跟踪，静止位置无需再次写控件。
+			var at: Vector2 = v.at + Vector2(0.0, v.sink)
+			if _pf98b_base or v.position != at:
+				v.position = at
+			if v.halo.visible:
+				v.halo.modulate.a = 0.3 + 0.6 * breath
+				v.halo.scale = Vector2.ONE * (1.0 + 0.035 * breath)
+			if bool((v.look as Dictionary).get("anim", false)):
+				v.queue_redraw()
+		if _under_was:
+			_under.queue_redraw()
+		_refresh_top()
+		return
+	_rv_last = now
+	_rv_down_sig = down_sig
+	if not _pf98b_base:
+		_rv_live_views.clear()
 	var under_live := false
+	_vf += 1
+	if _vf % 2 != 0 and _down.is_empty() and not _stick_on and not _look_on and _wpn.is_empty():
+		return      # 手指没按着：一秒刷 30 次就够
 	for i in BUTTONS.size():
 		var v: BtnView = _views[i]
+		# 2026-12-11 PK-01：键的样子（能不能用 / 冷却 / 提示字）三帧算一遍就够，错开；按着的、一鼓一鼓的照旧每帧
+		if v.look.size() > 0 and (i + (_vf >> 1)) % 2 != 0 and not _down.has(i) and not bool(v.look.get("anim", false)):
+			if v.visible:
+				v.position = _btn_pos(BUTTONS[i]) + Vector2(0.0, v.sink)
+				if v.halo.visible:
+					v.halo.modulate.a = 0.3 + 0.6 * breath
+					v.halo.scale = Vector2.ONE * (1.0 + 0.035 * breath)
+			under_live = under_live or (v.visible and bool(v.look.get("under", false)))
+			continue
 		var lk := _btn_look(i)
 		if not bool(lk["v"]):
 			if v.visible:
@@ -822,8 +1023,14 @@ func _refresh_views() -> void:
 		var c: Vector2 = lk["c"]
 		lk.erase("c")
 		var appeared := not v.visible
-		v.visible = true
-		v.position = c + Vector2(0.0, v.sink)
+		if _pf98b_base or appeared:
+			v.visible = true
+		if not _pf98b_base:
+			_rv_live_views.append(v)
+		v.at = c
+		var at: Vector2 = c + Vector2(0.0, v.sink)
+		if _pf98b_base or v.position != at:
+			v.position = at
 		if appeared or bool(lk.get("anim", false)) or lk != v.look:
 			v.look = lk
 			v.queue_redraw()
@@ -852,6 +1059,11 @@ func _refresh_views() -> void:
 	if under_live or _under_was:
 		_under.queue_redraw()
 	_under_was = under_live
+	_refresh_top()
+
+
+## 摇杆和轮盘 / 引导层（每帧都跑，很轻）
+func _refresh_top() -> void:
 	# 摇杆：推着 / 换了位置才重画
 	var vs := _size()
 	var sig := [_stick_on, _stick_origin if _stick_on else vs, _stick_vec.snapped(Vector2(0.01, 0.01))]
@@ -865,12 +1077,33 @@ func _refresh_views() -> void:
 	_top_was = top_live
 
 
+## PF-07e：瞬身提示圈（air_melee.vanish_cue，遍历 air_foes 组），按帧缓存。只在交战中被 _btn_look 问到
+func _vanish_cue() -> bool:
+	var f := Engine.get_process_frames()
+	if _vanish_f != f:
+		_vanish_f = f
+		_vanish_v = player.air.vanish_cue()
+	return _vanish_v
+
+
+## PF-07e：弹开气弹提示（air_melee.swat_cue，遍历 air_foes 组），按帧缓存
+func _swat_cue() -> bool:
+	var f := Engine.get_process_frames()
+	if _swat_f != f:
+		_swat_f = f
+		_swat_v = player.air.swat_cue()
+	return _swat_v
+
+
 ## 这颗键这一帧要画什么（逻辑照原来 _draw_pad 的那一大段；画在 _draw_btn）。{"v": false} = 不露
 func _btn_look(i: int) -> Dictionary:
 	var b: Dictionary = BUTTONS[i]
-	if not _btn_on(b):
-		return {"v": false}
+	# 已变身时果键只保留读条。触点命中仍走原 _btn_on，不能再发第二次吃果。
 	var bid := str(b["id"])
+	var meter_on := room_navigation and room_combat and room_meter != null and room_meter.active and room_inherit == room_meter.id
+	var meter_fruit := bid == "fruit" and meter_on and not peace and player != null and player.st == Player.St.AIR
+	if not meter_fruit and not _btn_on(b):
+		return {"v": false}
 	var c := _btn_pos(b)
 	var r: float = _btn_r(b)
 	var st := _btn_state(bid)
@@ -884,8 +1117,9 @@ func _btn_look(i: int) -> Dictionary:
 	var flash: Array = []          # [离圈多远, 颜色]：一鼓一鼓的提示圈（每帧重画）
 	var pips: Array = []           # [几格, 亮几格, 颜色]：键上方一排小块
 	var air_duel := player != null and player.st == Player.St.AIR and player.air.engaged()
-	var vanish_now := air_duel and player.air.vanish_cue()
-	var clash: bool = bid == "attack" and player != null and player.air.mash_prompt()    # 对波 / 拳劲对拼 / 被擒：连点
+	# 一共只有御、闪两键会显示瞬身圈。没有消费者的帧省掉取组，仍使用 PF-07e 的帧内缓存。
+	var vanish_now: bool = _pf98b_base and air_duel and _vanish_cue()
+	var clash: bool = bid == "attack" and player != null and (room_captive if room_navigation else player.air.mash_prompt())    # 对波 / 拳劲对拼 / 被擒：连点
 	# 可以接波：「剑」按钮变成一鼓一鼓的「对波」，预警窗口里外圈画剩余时间
 	var accept: bool = bid == "shot" and player != null and player.air.can_accept_clash() and not _hero()
 	if clash:
@@ -899,7 +1133,7 @@ func _btn_look(i: int) -> Dictionary:
 		if wk > 0.0:
 			arcs.append([13.0, snappedf(wk, 0.004), VK.YELLOW])
 	# 空战里按钮按场合换字、亮起来（逻辑都在 air_melee.gd，这里只是提示）：
-	#   攻 → 「追」有被打飞的对手可以瞬身追击 · 「反」刚瞬身、可以反击
+	#   攻 → 「追」有被打飞的对手可以追上去（真人斗法：拳打进连段以后才有）· 「反」刚瞬身、可以反击
 	#   御 → 「脱」挨打硬直中可以挣脱；按钮上方两格是罡气格数
 	#   御 / 闪 → 对手的攻击马上到（现在按就是瞬身）时外圈一鼓一鼓的黄圈，字换成「瞬」
 	var hint := ""
@@ -910,8 +1144,8 @@ func _btn_look(i: int) -> Dictionary:
 				hint = "反"
 			elif pa.otg_ready():
 				hint = "踏"       # 对手被砸进地里了：俯冲补一脚
-			elif pa.swat_cue():
-				hint = "弹"       # 气弹马上到：这一下是抽回去
+			elif _swat_cue():
+				hint = "弹"       # 气弹马上到：这一下是抽回去（PF-07e：按帧缓存）
 			elif pa.chase_ready():
 				hint = "追"
 			elif pa.throw_ready():
@@ -928,12 +1162,12 @@ func _btn_look(i: int) -> Dictionary:
 			if not on:
 				face = F_HINT
 		elif bid == "guard":
-			if pa.can_burst():
+			if (room_escape if room_navigation else pa.can_burst()):
 				hint = "脱"
 				if not on:
 					face = F_TEAL
 			pips.append([int(pa.Moves.BURST_MAX), int(floorf(float(pa.burst))), VK.TEAL])
-		if (bid == "guard" or bid == "dash") and hint == "" and vanish_now:
+		if (bid == "guard" or bid == "dash") and hint == "" and (vanish_now if _pf98b_base else _vanish_cue()):
 			hint = "瞬"
 			flash.append([13.0, VK.YELLOW])
 			anim = true
@@ -946,14 +1180,21 @@ func _btn_look(i: int) -> Dictionary:
 			hint = "御"
 	if bid == "dash" and _hero() and player.st == Player.St.AIR:
 		# 2026-11-25 英雄档：闪现按次数算，按钮上方两格 = 还剩几次（化龙后的虚弱：闪不了，格子变灰）
+		# 正式房的虚弱窗口与龙息都只能取当前轮的资源。
 		var weak := player.fruit != null and float(player.fruit.get("weak_t")) > 0.0
+		if room_navigation and room_meter != null:
+			weak = room_meter.weak_t > 0.0
 		pips.append([int(Player.DASH_MAX), int(floorf(float(player.dash_n))), Color(0.55, 0.57, 0.62) if weak else VK.WHITE])
 	if bid == "awk":
 		# 2026-11-25 觉醒槽满了：黄底的一颗，外面一圈黄边呼吸
 		if not on:
 			face = F_AWK
 		halo = VK.YELLOW
-	if bid == "fruit" and player.fruit != null and bool(player.fruit.get("active")):
+	if meter_fruit:
+		face = F_FRUIT
+		fcol = Color(1.0, 0.62, 0.22) if room_meter.any_awakened() else Color(0.3, 0.68, 0.95)
+		arcs.append([7.0, snappedf(room_meter.ratio(), 0.004), fcol])
+	elif bid == "fruit" and player.fruit != null and bool(player.fruit.get("active")):
 		# 2026-11-26 化龙中：传承色压暗的底，外圈 = 剩余时间（觉醒中停走）
 		var aw_on := player.air.awake_t > 0.0 and bool(player.fruit.call("any_awakened"))
 		fcol = player.fruit.call("pal", "btn_aw" if aw_on else "btn", Color(0.3, 0.68, 0.95))      # 传承的配色（def.palette）
@@ -964,12 +1205,16 @@ func _btn_look(i: int) -> Dictionary:
 	if not kring.is_empty():
 		arcs.append([9.0, snappedf(clampf(float(kring[0]), 0.0, 1.0), 0.004), kring[1] as Color])
 	var atk_stick := bid == "attack" and on and _atk_stick_on()      # 2026-12-07 雷神蓄力：按住「攻」拖 = 调出手角度（画在 _under）
-	if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("_aw") and player.fruit != null \
+	# 资源显示与技能摇杆隔离，不能让当下兵器的特有状态盖住本命。
+	var meter_skill := meter_on and HERO_SLOT.has(bid)
+	if meter_skill and bool(room_meter.skill_info(int(HERO_SLOT[bid])).aw):
+		halo = Color(1.0, 0.62, 0.22)
+	elif not meter_skill and _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("_aw") and player.fruit != null \
 			and bool(player.kit.call("_aw", int(HERO_SLOT[bid]))):
 		# 2026-11-26 上古传承：觉醒中，这一槽是觉醒版（按槽觉醒）—— 外面一圈呼吸的传承觉醒色（化龙 = 金赤），没觉醒的槽不画
 		halo = player.fruit.call("pal", "btn_aw", Color(1.0, 0.62, 0.22))
 	var sk_ss: Dictionary = {}
-	if _hero() and HERO_SLOT.has(bid) and player.kit.has_method("steer_state"):
+	if not meter_skill and _hero() and HERO_SLOT.has(bid) and player.kit.has_method("steer_state"):
 		sk_ss = player.kit.call("steer_state", int(HERO_SLOT[bid]))
 	var cd := 0.0
 	var secs := 0
@@ -978,7 +1223,21 @@ func _btn_look(i: int) -> Dictionary:
 		var sv := _cd_secs(bid)
 		if sv >= 0.95:
 			secs = int(ceilf(sv))
-	if sk_ss.is_empty() and _hero() and HERO_SLOT.has(bid) and player.kit.has_method("skill_energy"):
+	if meter_skill:
+		var slot_id: int = HERO_SLOT[bid]
+		var amount := float(room_meter.skill_info(slot_id).get("energy", -1.0))
+		if amount >= 0.0 and amount < 0.995:
+			arcs.append([9.0, snappedf(amount, 0.004), Color(0.36, 0.82, 1.0)])
+		var stack := room_meter.skill_charges(slot_id)
+		if stack.y > 1:
+			pips.append([stack.y, stack.x, Color(1.0, 0.8, 0.45)])
+	elif meter_on and bid == "attack" and room_meter.attack_ring >= 0.0:
+		# 雷神与离火量条仅换绘制来源，仍由原触点分流点按或持续施法。
+		arcs.append([9.0, snappedf(room_meter.attack_ring, 0.004), room_meter.ring_color()])
+	elif meter_on and bid == "attack" and room_meter.attack_ticks >= 0:
+		# 长按攻键的火量独立于 E，耗尽只改变外圈，不锁住点击攻击。
+		arcs.append([9.0, room_meter.attack_ticks / 48.0, Color(1.0, 0.62, 0.22)])
+	elif sk_ss.is_empty() and _hero() and HERO_SLOT.has(bid) and player.kit.has_method("skill_energy"):
 		# 2026-11-30 化龙三期：能量制的技能（龙息）—— 没在喷、能量没满时键外圈画剩余能量
 		var en := float(player.kit.call("skill_energy", int(HERO_SLOT[bid])))
 		if en >= 0.0 and en < 0.995:
@@ -986,7 +1245,7 @@ func _btn_look(i: int) -> Dictionary:
 			if player.fruit != null and player.fruit.has_method("pal"):
 				ecol = player.fruit.call("pal", "btn_aw" if bool(player.kit.call("_aw", int(HERO_SLOT[bid]))) else "btn", ecol)
 			arcs.append([9.0, snappedf(en, 0.004), ecol])
-	if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("skill_charges"):
+	if not meter_skill and _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("skill_charges"):
 		# 2026-12-01 佛掌第三版：段数制的技能（佛光掌三段 / 伏魔印五段）—— 键上方一排小块，亮的是还能放几段
 		var chg: Vector2i = player.kit.call("skill_charges", int(HERO_SLOT[bid]))
 		if chg.y > 1:
@@ -1000,17 +1259,18 @@ func _btn_look(i: int) -> Dictionary:
 		txt = hint
 	if bid == "attack" and attack_text != "":
 		txt = attack_text
-	if bid == "move" and player != null:
-		# 地面：低境界是「跳」，结丹起是「飞」；空战里是转光遁的「遁」；光遁飞行中是「落」
-		if player.st == Player.St.GROUND:
-			txt = "飞" if player.is_light_mode() or not player.is_on_floor() else "跳"      # 低境界跳起来后再点一下 = 起飞
-		elif player.st == Player.St.AIR:
-			txt = "遁"
-		else:
-			txt = "落"
+	# 2026-12-17：通用飞行注释掉了，这颗键一直写「跳」（字在 BUTTONS 里）。原来按场合写 飞 / 跳 / 遁 / 落：
+	#if bid == "move" and player != null:
+	#	if player.st == Player.St.GROUND:
+	#		txt = "飞" if player.is_light_mode() or not player.is_on_floor() else "跳"
+	#	elif player.st == Player.St.AIR:
+	#		txt = "遁"
+	#	else:
+	#		txt = "落"
 	if bid == "guard" and player != null and player.st == Player.St.AIR and player.air.state == player.air.A.GATHER:
 		txt = "聚"
-	if player != null and player.air.riding():
+	# 联机时用本席回执来选字，本机空战已停，不能依赖本地骑乘标记。
+	if room_riding or player != null and player.air.riding():
 		# 2026-11-27 觉醒驭龙：右上角「升」（按住往上）、御 =「降」（按住往下）、闪 =「疾」（按住疾游）
 		match bid:
 			"move":
@@ -1032,16 +1292,35 @@ func _btn_look(i: int) -> Dictionary:
 			txt = "诀"
 	if bid == "weapon" and player != null:
 		txt = str(HeroDefs.weapon(player.weapon).get("glyph", "换"))      # 手里那把；底下另写一枚小「换」
+	# 同一个槽的字和图都服从本人的本命与觉醒数，不能让原英雄的技能名误导选招。
+	var remote_slot := room_navigation and room_inherit != "" and HERO_SLOT.has(bid)
+	if remote_slot:
+		var remote_index: int = HERO_SLOT[bid]
+		var remote_awake := player.air.awake_t > 0.0 and RoomStore.skill_awakened(room_inherit, remote_index)
+		txt = RoomDefs.skill_glyph(room_inherit, remote_index, remote_awake)
+		if txt == "":
+			txt = str(SLOT_KEY[remote_index]).to_upper()
+	elif room_navigation and room_inherit != "" and bid == "attack" and player.fajue_mode():
+		txt = "攻"
 	var fr_active := bid == "fruit" and player != null and player.fruit != null and bool(player.fruit.get("active"))
 	if bid == "fruit" and player != null and player.fruit != null:
 		txt = str(player.fruit.call("glyph"))      # 2026-11-26 晚 上古传承：本命那枚的字（化龙 =「龙」）
-	if fr_active:
+	# 变身倒计时只占用原果键位置，不创建另一个可按控件。
+	if meter_fruit:
+		fr_active = true
+		txt = str(int(ceilf(room_meter.fruit_t)))
+	elif fr_active:
 		txt = str(int(ceilf(float(player.fruit.get("fruit_t")))))      # 化龙中：剩几秒
 	# 2026-12-09 图标：键上是本字（没换成临时字）才用图
 	var img := ""
 	if hint == "" and not accept and not clash and player != null:
 		if _hero() and HERO_SLOT.has(bid):
-			img = _skill_icon(int(HERO_SLOT[bid]), txt)
+			if remote_slot:
+				var index: int = HERO_SLOT[bid]
+				var suffix := "_aw" if player.air.awake_t > 0.0 and RoomStore.skill_awakened(room_inherit, index) else ""
+				img = ICON_DIR + "inherit/%s_%s%s.png" % [room_inherit, SLOT_KEY[index], suffix]
+			else:
+				img = _skill_icon(int(HERO_SLOT[bid]), txt)
 		else:
 			match bid:
 				"attack":
@@ -1071,7 +1350,11 @@ func _btn_look(i: int) -> Dictionary:
 		fs = int(r * 0.66)      # 化龙剩余秒数：两位数也写大
 	# 2026-11-26 上古传承：熟练没到的技能键 = 压暗的圆片上一把锁 + 「LvN」（字不写：按了也放不出来）
 	var lock: Array = []
-	if _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("slot_locked") \
+	if remote_slot:
+		var skill_slot: int = HERO_SLOT[bid]
+		if not RoomStore.skill_unlocked(room_inherit, skill_slot):
+			lock = ["Lv%d" % RoomStore.unlock_lv(room_inherit, skill_slot)]
+	elif _hero() and HERO_SLOT.has(bid) and player.kit != null and player.kit.has_method("slot_locked") \
 			and bool(player.kit.call("slot_locked", int(HERO_SLOT[bid]))):
 		lock = ["Lv%d" % int(player.kit.call("unlock_lv", int(HERO_SLOT[bid])))]
 	elif bid == "fruit" and player.fruit != null and int(player.fruit.call("btn_mode")) == 2:
@@ -1303,6 +1586,13 @@ func _wpn_up() -> void:
 	var w := _wpn.duplicate()
 	_wpn = {}
 	if player == null or not _hero():
+		return
+	if room_navigation:
+		# 手里那把由房间确认以后再换，这里只报想换哪把。
+		var ids := player.weapons_open()
+		var want := str(w["pick"]) if bool(w["open"]) else (str(ids[(ids.find(player.weapon) + 1) % ids.size()]) if ids.size() > 1 else "")
+		if want != "" and room_combat:
+			_room_fire("weapon_" + want, true)
 		return
 	if not bool(w["open"]):
 		player.next_weapon()

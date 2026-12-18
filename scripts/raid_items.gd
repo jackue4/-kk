@@ -1,12 +1,13 @@
 extends RefCounted
 ## 搜打撤的物品表和局外经济（2026-11-20 搜打撤三档改造）。纯数据 + 纯函数。
 ## 物品就是一个能直接存进 JSON 的字典：{kind, name, tier, value, ...}
-##   gear 法宝：另有 fx（攻 atk / 守 guard / 识 seek / 养 vital）、amt（百分数）。只有「佩戴」的法宝生效（局外装上、或局内从背包里戴上），最多 3 件，死了全丢
-##   （pill 丹药：修为丹 / 霸主精魄 / 回春丹，2026-12-04 整类删掉——修为只从杀怪来，丹药只剩破境丹；老存档里的丹在 raid_profile 迁移时折成灵石）
-##   key  破境丹：to（通往第几个大境界）。修为到了瓶颈 + 对应的破境丹 + 灵石（Prog.break_cost）才能渡劫，渡劫成功时服下
-##   frag 破境丹残片：to。巢穴首领掉；Prog.FRAG_N 片 + 灵石在丹房合一颗破境丹（2026-11-20 数值框架）
-##   herb 灵草：region。卖灵石（2026-12-04 起丹房不再炼修为丹 / 回春丹）
-##   mat  妖兽灵材：region。笨重，占 2 格；卖灵石
+##   gear 装备（2026-12-10 起照原神圣遗物重做，字段和规则见 scripts/gear/gear.gd）：5 个部位 / 品质 / 主副词条 / 套装；局内捡到的未鉴定、死了会丢，
+##     鉴定过的永远不丢（穿着进图也不丢）。老的「法宝」（fx 攻 / 守 / 识 / 养 + amt）读档时由 Gear.fix 换成新装备
+##   （pill 丹药：修为丹 / 霸主精魄 / 回春丹，2026-12-04 整类删掉——修为只从杀怪来；
+##    key 破境丹 / frag 破境丹残片，2026-12-10 也删了——不再渡劫，修为满了自动升境界。老存档里的这几种在 raid_profile._purge_pills 折成灵石）
+##   herb 异植（原「灵草」）：region。卖灵石（2026-12-04 起丹房不再炼修为丹 / 回春丹）
+##   mat  能晶（原「妖兽灵材」）：region。能量不稳，占 2 格；卖灵石
+##   （2026-12-10 超能学院换皮：灵草 / 灵材的名字、模型、图标都换成异次元植物 / 能量结晶，kind 和数值不变；老存档按 RENAMED 改名）
 ##   tool 符箓：use = rune（破界符：原地起阵撤离）/ reveal（寻宝符：小地图标出附近的搜点）
 ## 价格单位是灵石（局外的钱，存在 raid_profile.gd）。
 ## 故意不写 class_name：用 preload 引用。
@@ -15,12 +16,13 @@ const Data := preload("res://scripts/raid_data.gd")
 ## 2026-11-20 数值框架：丹药药力 / 品质、破境丹概率、坊市、丹方的数都从这里取（progression.gd 只 preload raid_data.gd，不会成环）
 const Prog := preload("res://scripts/progression.gd")
 
-const KIND_NAMES := {"gear": "法宝", "key": "破境丹", "frag": "破境残片", "herb": "灵草", "mat": "灵材", "tool": "符箓",
+const KIND_NAMES := {"gear": "装备", "herb": "异植", "mat": "能晶", "tool": "符箓",
 		"inh_mat": "传承材料", "inh_shard": "传承碎片"}
 ## 2026-11-26 上古传承：局内掉的启灵材料（兽骨 / 灵晶 / 古魂，kind inh_mat）和传承碎片（kind inh_shard，按品阶）——
 ## 不占背包格（raid_manager._take 提前分支直接记账，结算时 InheritStore.settle），图标在 assets/inherit/mats/（不在 assets/ui/，见 icon_name）
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")      # 只用它的图缓存（inh_icon）；ui_style 只 preload ui_paper_box，不成环
+const Gear := preload("res://scripts/gear/gear.gd")      # 2026-12-10 装备系统；gear.gd 不 preload 本文件，不成环
 
 # ---------- 法宝 ----------
 const FX_NAMES := {"atk": "攻", "guard": "守", "seek": "识", "vital": "养"}
@@ -35,14 +37,25 @@ const GEAR := [
 	[["玄天斩灵剑", "atk"], ["元磁神山", "guard"], ["虚天鼎", "seek"], ["掌天瓶", "vital"]],
 ]
 
-# ---------- 丹药（2026-12-04 起只剩破境丹） ----------
-## 破境丹：下标 = 通往的境界（1 筑基 … 7 大乘）。名字不能和灵草 HERBS / 灵材 MATS / 灵果（farm_data.gd）撞：丹房、Profile.count 都按名字数件数
-const KEYS := ["", "筑基丹", "降尘丹", "定灵丹", "化神丹", "炼虚丹", "合体丹", "大乘丹"]
+# ---------- 异植 / 能晶（按区域，下标 = 区域 = 品阶）----------
+## 2026-12-10 超能学院换皮：模型来自 miniw_assets/03_道具（荧菇菌种 / 巨大荧菇菌种 / 星影果 / 虚空果实 / 星辉果；
+##   元素核碎片 / 凝能晶 / 星能结晶 / 重力结晶 / 空间残片），颜色按品阶色排（灰 / 绿 / 蓝 / 紫 / 金）。图标 assets/ui/icon_herb_<区>.png / icon_mat_<区>.png
+const HERBS := ["荧光菇", "粉晶菇", "星影果", "虚空果", "星辉果"]
+const HERB_MODELS := ["herb_glowshroom", "herb_pinkshroom", "herb_starshadow", "herb_voidfruit", "herb_starfruit"]
+const MATS := ["元素核碎片", "凝能晶", "星能结晶", "重力结晶", "空间残片"]
+const MAT_MODELS := ["mat_coreshard", "mat_energycrys", "mat_starcrys", "mat_gravcrys", "mat_spaceshard"]
+## 老名字 → 新名字（raid_profile 读档时把仓库 / 随身 / 储物戒里的改过来；联机里老版本掉出来的在结算入库时改）
+const RENAMED := {"百年灵参": "荧光菇", "赤阳芝": "粉晶菇", "血灵花": "星影果", "天山雪莲": "虚空果", "幽冥彼岸花": "星辉果",
+		"妖狼内丹": "元素核碎片", "枫木灵芯": "凝能晶", "蛟血晶": "星能结晶", "阴冥石": "重力结晶", "古魔残骨": "空间残片"}
 
-# ---------- 灵草 / 灵材（按区域）----------
-const HERBS := ["百年灵参", "赤阳芝", "血灵花", "天山雪莲", "幽冥彼岸花"]
-const HERB_MODELS := ["herb_ginseng", "herb_lingzhi", "herb_bloodflower", "herb_snowlotus", "herb_higan"]
-const MATS := ["妖狼内丹", "枫木灵芯", "蛟血晶", "阴冥石", "古魔残骨"]
+
+## 老存档 / 老版本的物品：灵草 / 灵材改成新名字。改了返回 true
+static func rename_old(it: Dictionary) -> bool:
+	var nm := str(it.get("name", ""))
+	if RENAMED.has(nm) and str(it.get("kind", "")) in ["herb", "mat"]:
+		it["name"] = str(RENAMED[nm])
+		return true
+	return false
 
 # ---------- 符箓 ----------
 const TOOLS := {"rune": ["破界符", 1, 220], "reveal": ["寻宝符", 0, 70]}      # [名字, 品阶, 价值]
@@ -65,17 +78,20 @@ static func tier_value(t: int) -> int:
 
 # ---------- 造物品 ----------
 
-static func gear(tier: int, idx: int, value := -1) -> Dictionary:
-	var t := clampi(tier, 0, 4)
-	var row: Array = GEAR[t][clampi(idx, 0, 3)]
-	var fx := str(row[1])
-	return {"kind": "gear", "name": str(row[0]), "tier": t, "fx": fx, "amt": int(FX_AMT[fx][t]),
-			"value": value if value >= 0 else tier_value(t)}
+## 2026-12-10 装备系统：品质 tier、第 idx 个部位（Gear 的 SLOTS 顺序，超出取模）的一件装备。ident = 直接鉴定好（散件补给）；
+## 不鉴定的（坊市货架）买下时 Profile.buy 再鉴定。item_lv = 装备等级
+static func gear(tier: int, idx: int, value := -1, item_lv := 1, ident := false) -> Dictionary:
+	var slot: String = Gear.D.SLOTS[posmod(idx, Gear.D.SLOTS.size())]
+	var it := Gear.make_identified(tier, slot, "", item_lv) if ident else Gear.make(tier, slot, "", item_lv)
+	if value >= 0:
+		it["value"] = value
+		it["v0"] = value
+	return it
 
 
-static func rand_gear(tier: int, rng: RandomNumberGenerator) -> Dictionary:
-	var t := clampi(tier, 0, 4)
-	return gear(t, rng.randi() % 4, int(float(tier_value(t)) * rng.randf_range(0.8, 1.3)))
+## 随机部位 / 套装（品质够的话）的一件未鉴定装备
+static func rand_gear(tier: int, rng: RandomNumberGenerator, item_lv := 1) -> Dictionary:
+	return Gear.make(tier, "", "", item_lv, false, rng)
 
 
 ## 界面上跟在名字后面的品阶字（凡品 / 灵器……）
@@ -85,26 +101,15 @@ static func tier_word(it: Dictionary) -> String:
 	return str(Data.TIER_NAMES[clampi(int(it.get("tier", 0)), 0, Data.TIER_NAMES.size() - 1)])
 
 
-static func key(to: int) -> Dictionary:
-	var r := clampi(to, 1, KEYS.size() - 1)
-	return {"kind": "key", "name": str(KEYS[r]), "tier": clampi(r - 1, 0, 4), "to": r, "value": int(160.0 * pow(2.1, float(r - 1)))}
-
-
-## 破境丹残片（2026-11-20 数值框架）：巢穴首领的遗藏里必有一片；Prog.FRAG_N 片 + 灵石在丹房合一颗。占 1 格，价值 = 破境丹的四分之一
-static func frag(to: int) -> Dictionary:
-	var r := clampi(to, 1, KEYS.size() - 1)
-	var kv := int(key(r)["value"])
-	return {"kind": "frag", "name": str(KEYS[r]) + "残片", "tier": clampi(r - 1, 0, 4), "to": r, "value": int(float(kv) / 4.0)}
-
-
-static func herb(region: int) -> Dictionary:
+## k = 价值倍数（Prog.mat_k：51 级以上共用第五种，价值按段位拉开）
+static func herb(region: int, k := 1.0) -> Dictionary:
 	var r := clampi(region, 0, 4)
-	return {"kind": "herb", "name": str(HERBS[r]), "tier": r, "region": r, "value": int(tier_value(r) * 0.35)}
+	return {"kind": "herb", "name": str(HERBS[r]), "tier": r, "region": r, "value": int(tier_value(r) * 0.35 * k)}
 
 
-static func mat(region: int) -> Dictionary:
+static func mat(region: int, k := 1.0) -> Dictionary:
 	var r := clampi(region, 0, 4)
-	return {"kind": "mat", "name": str(MATS[r]), "tier": r, "region": r, "value": int(tier_value(r) * 0.6)}
+	return {"kind": "mat", "name": str(MATS[r]), "tier": r, "region": r, "value": int(tier_value(r) * 0.6 * k)}
 
 
 static func tool(use: String) -> Dictionary:
@@ -112,44 +117,35 @@ static func tool(use: String) -> Dictionary:
 	return {"kind": "tool", "name": str(t[0]), "tier": int(t[1]), "use": use, "value": int(t[2])}
 
 
-## 一次掉落：n 件。level = 区域序号（越深越好），bonus = 箱子 / 搜点的加成（也抬高出破境丹的机会）
-## 2026-11-20 数值框架：depth = 掉落处在区域里的深度（0 边缘 → 1 巢穴一带）：品阶运气 + depth × Prog.DEPTH_LUCK；
-##   破境丹概率 Prog.KEY_P + Prog.KEY_PB × bonus，通往哪阶看 Prog.roll_key_to(区域, depth)
-## 2026-12-04 经验丹整类删掉：原来 27% 的修为丹 / 回春丹那一档按原比例分给法宝 / 灵材 / 灵草（都能卖灵石，灵石收入大致不掉）：
-##   破境丹 → 符箓 7% → 法宝 44% → 灵材 25% → 灵草 其余
-static func roll(level: int, n: int, rng: RandomNumberGenerator, bonus := 0.0, depth := 0.0) -> Array:
+## 一次掉落：n 件。level = 区域序号（越深越好），bonus = 箱子 / 搜点的加成
+## 2026-11-20 数值框架：depth = 掉落处在区域里的深度（0 边缘 → 1 巢穴一带）：品阶运气 + depth × Prog.DEPTH_LUCK
+## 2026-12-04 经验丹整类删掉：原来 27% 的修为丹 / 回春丹那一档按原比例分给法宝 / 灵材 / 灵草（都能卖灵石，灵石收入大致不掉）
+## 2026-12-10 破境丹也删了（原来不到 1%）：符箓 7% → 装备 44% → 能晶 25% → 异植 其余
+## up = 那一圈的回报加成（geo.zone_k 的 bonus，2026-12-11），只管装备品质，见 Gear.roll_drop
+static func roll(level: int, n: int, rng: RandomNumberGenerator, bonus := 0.0, depth := 0.0, up := 0.0) -> Array:
 	var out: Array = []
-	var ri := clampi(level, 0, 4)
 	var dep := clampf(depth, 0.0, 1.0)
-	var key_p := Prog.KEY_P + Prog.KEY_PB * bonus
-	var luck := bonus + dep * Prog.DEPTH_LUCK
+	var mk := Prog.mat_k(level, dep)
 	for i in n:
 		var k := rng.randf()
-		if k < key_p:
-			out.append(key(Prog.roll_key_to(ri, rng, dep)))
-		elif k < key_p + 0.07:
+		if k < 0.07:
 			out.append(tool("rune" if rng.randf() < 0.35 else "reveal"))
 		elif k < 0.51:
-			out.append(rand_gear(Data.roll_tier(level, rng, luck), rng))
+			out.append(Gear.roll_drop(level, dep, bonus, rng, up))      # 2026-12-10 装备：品质按怪物等级 + 来源（bonus）查表，套装按区域
 		elif k < 0.76:
-			out.append(mat(level))
+			out.append(mat(level, mk))
 		else:
-			out.append(herb(level))
+			out.append(herb(level, mk))
 	return out
 
 
-# ---------- 法宝的被动 ----------
+# ---------- 装备的属性 ----------
 
-## 佩戴的法宝加起来：{atk, guard, seek, vital}，都是比例（0.2 = 20%）；同种叠加，守最多 60%
-static func fx_total(gear_list: Array) -> Dictionary:
-	var out := {"atk": 0.0, "guard": 0.0, "seek": 0.0, "vital": 0.0}
-	for it: Dictionary in gear_list:
-		var fx := str(it.get("fx", ""))
-		if out.has(fx):
-			out[fx] = float(out[fx]) + float(it.get("amt", 0)) / 100.0
-	out["guard"] = minf(float(out["guard"]), 0.6)
-	out["atk"] = minf(float(out["atk"]), 0.8)      # 2026-11-20 夜：「攻」也封顶（+80%，见 combat_stats.gd 的 GEAR_ATK_CAP）
-	return out
+## 身上的装备加起来，都是比例（0.2 = 20%）
+## 2026-12-10 起转给 Gear.fx：老键 atk / guard / seek / vital 照旧（guard = 防御% + 生命 折成的等效减伤，封顶 60%），
+## 另有暴击、兵器伤害、能量回复、变身充能、套装（set2 / set4）等。plv = 人物等级（固定值词条按它折；< 0 按同级）
+static func fx_total(gear_list: Array, plv := -1) -> Dictionary:
+	return Gear.fx(gear_list, plv)
 
 
 static func fx_line(fx: String, amt: int) -> String:
@@ -169,19 +165,13 @@ static func fx_line(fx: String, amt: int) -> String:
 static func desc(it: Dictionary) -> String:
 	match str(it.get("kind", "")):
 		"gear":
-			return "佩戴：%s" % fx_line(str(it.get("fx", "")), int(it.get("amt", 0)))
-		"key":
-			# 2026-11-20 数值框架：突破 = 修为到瓶颈 + 这颗丹 + 灵石；洞府修炼场或禁地里都能渡劫，成功才服下
-			var to := clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)
-			return "冲击%s期必备：修为到瓶颈后再备 %s 灵石，主城底部点「渡劫突破」（禁地里带在身上也行），成功才服下" % [Realm.LIST[to]["name"],
-					Prog.short_num(float(Prog.break_cost(to)))]
-		"frag":
-			var fto := clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)
-			return "凑齐 %d 片，到洞府丹房加 %s 灵石合成一颗%s" % [Prog.FRAG_N, Prog.short_num(float(Prog.KEY_CRAFT_COST[fto])), str(KEYS[fto])]
+			return Gear.desc(it)
 		"herb":
-			return "灵草，可在坊市卖灵石"
+			if bool(it.get("fruit", false)):
+				return "灵田种出的灵果，可在坊市卖灵石"
+			return "异次元侵蚀长出的异植，可在坊市卖灵石"
 		"mat":
-			return "妖兽灵材，可在坊市卖灵石；笨重，占 2 格"
+			return "异次元能量凝成的结晶，可在坊市卖灵石；能量不稳，占 2 格"
 		"tool":
 			if str(it.get("use", "")) == "rune":
 				return "使用：原地起阵撤离（读条 14 秒，会暴露位置）"
@@ -197,26 +187,23 @@ static func desc(it: Dictionary) -> String:
 static func badge(it: Dictionary) -> String:
 	match str(it.get("kind", "")):
 		"gear":
-			return "%s +%d%%" % [FX_NAMES.get(str(it.get("fx", "")), ""), int(it.get("amt", 0))]
-		"key", "frag":
-			return "%s用" % Realm.LIST[clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)]["name"]
+			return Gear.badge(it)
 		"inh_mat", "inh_shard":
 			return "×%d" % maxi(int(it.get("n", 1)), 1)
 	return "%d 灵石" % int(it.get("value", 0))
 
 
-## 图标名（assets/ui/icon_*.png）。七种破境丹每种一张 key_1..7（原图和加工见 _tasks/ui_kit/make_ui.py 的 PILL_ICONS）；
-## 图不在的话 item_view.gd 会退回去用种类的通用图标（icon_key）。2026-12-04 修为丹 / 回春丹的图（pill_0..4 / pill_heal）随丹一起删了
+## 图标名（assets/ui/icon_*.png）；图不在的话 item_view.gd 会退回去用种类的通用图标。
+## 2026-12-04 修为丹 / 回春丹的图（pill_0..4 / pill_heal）、2026-12-10 破境丹的图（key / key_1..7）随丹一起删了
 static func icon_name(it: Dictionary) -> String:
 	var k := str(it.get("kind", ""))
 	if k == "gear":
-		var fx := str(it.get("fx", "atk"))
-		return "gear" if fx == "atk" else fx
-	# 破境丹残片沿用对应破境丹的图（2026-11-20 数值框架）
-	if k == "key" or k == "frag":
-		return "key_%d" % clampi(int(it.get("to", 1)), 1, KEYS.size() - 1)
+		return Gear.icon_name(it)
 	if k == "inh_mat" or k == "inh_shard":
 		return inh_icon(it)
+	# 2026-12-10 异植 / 能晶每种一张（icon_herb_<区> / icon_mat_<区>）；灵田的灵果还用通用的 icon_herb
+	if (k == "herb" and not bool(it.get("fruit", false))) or k == "mat":
+		return "%s_%d" % [k, clampi(int(it.get("region", it.get("tier", 0))), 0, 4)]
 	if k.begins_with("fj_"):
 		# 2026-12-01 法诀的功法：图在 assets/fajue/drops/（没有就是占位卷轴），fj_world 塞进 UiStyle 的图缓存。
 		# 运行时 load（fj_world → fj_store → raid_profile → 本文件，preload 会成环）
@@ -246,32 +233,17 @@ static func inh_icon(it: Dictionary) -> String:
 	return nm
 
 
-# ---------- 局外：坊市 / 丹房 ----------
+# ---------- 局外：坊市 ----------
 
-## 坊市的货：{item: 买到的物品, price: 灵石}（2026-12-04 回春丹 / 修为丹下架）
+## 坊市的货：{item: 买到的物品, price: 灵石}（2026-12-04 回春丹 / 修为丹下架；2026-12-10 破境丹下架、丹房整个删了）
 static func shop() -> Array:
 	var out: Array = []
 	out.append({"item": tool("reveal"), "price": 160})
 	out.append({"item": tool("rune"), "price": 520})
-	for i in 4:
-		out.append({"item": gear(0, i, tier_value(0)), "price": 180})
-	for i in 4:
-		out.append({"item": gear(1, i, tier_value(1)), "price": 900})
-	# 2026-11-20 数值框架：破境丹只卖 Prog.SHOP_KEY 里的（筑基丹、降尘丹，给新人解卡）；往上的只能在禁地里拿或用残片合。
-	# 顺序固定（abode_ui 按下标取货）
-	var ks: Array = Prog.SHOP_KEY.keys()
-	ks.sort()
-	for r: Variant in ks:
-		out.append({"item": key(int(r)), "price": int(Prog.SHOP_KEY[r])})
-	return out
-
-
-## 丹方：{out: 物品, need: {名字: 数量}, cost: 灵石}。2026-12-04 起丹房只合破境丹（修为丹 / 回春丹 / 灵田的中品丹方都删了）：
-## 残片 × Prog.FRAG_N + 灵石 Prog.KEY_CRAFT_COST[to]。Profile.count / craft 按名字找配料，残片的名字是「X丹残片」，和别的东西不重名
-static func recipes() -> Array:
-	var out: Array = []
-	for r in range(1, KEYS.size()):
-		var need := {}
-		need[str(frag(r)["name"])] = Prog.FRAG_N
-		out.append({"out": key(r), "need": need, "cost": int(Prog.KEY_CRAFT_COST[r])})
+	# 2026-12-10 装备：普通 / 精良各五个部位的散件（未鉴定，买下时鉴定；装备等级 = 人物等级）
+	var plv := int((load("res://scripts/raid_profile.gd") as GDScript).call("data").get("lv", 1))
+	for i in 5:
+		out.append({"item": gear(0, i, tier_value(0), plv), "price": 180})
+	for i in 5:
+		out.append({"item": gear(1, i, tier_value(1), plv), "price": 900})
 	return out

@@ -3,9 +3,7 @@ extends MultiMeshInstance3D
 ## · 一张 MultiMesh、一次绘制调用，池子大小固定（桌面 CAP 块，手机 CAP_LITE 块）；满了先顶掉最早落定的
 ## · 不用物理刚体：自己算抛物线，落地弹一下、滑停，停住后留 REST 秒再缩没
 ## · 落地问的是关卡的地面（floor_fn：func(x, z, y) -> 这一点脚下多高），坑炸出来以后碎块会掉进坑里；每块三帧问一次，错开
-## · 材质：新图 / 老大世界用地形那张（顶点色 = sRGB 底色、alpha = 自发光，两种渲染器的颜色它自己管）；
-##   没有地形材质的地方（主城 / 擂台 / 试剑台）用普通材质，颜色过 MeshLib.vcol
-## 另外管「分帧的活」：犁沟（destruct.gd 的 trench）一帧只挖几段，沟是顺着拳劲一路犁过去的，不卡那一帧。
+## · 材质：普通材质，颜色过 MeshLib.vcol（2026-12-10 新图 / 老大世界删了，用地形那张材质的那条路跟着删了）
 ## 故意不写 class_name：用 preload 引用。
 
 const CAP := 240
@@ -16,15 +14,12 @@ const MAX_DT := 1.0 / 30.0
 const REST := 1.3
 const REST_LITE := 1.1
 const FADE := 0.5
-const JOB_US := 2500           # 分帧的活一帧最多干这么久（微秒）
 const FAR := 140.0             # 离镜头这么远以外的不撒碎块
 
 static var _cube: BoxMesh
 static var _plain: StandardMaterial3D
 
 var floor_fn := Callable()
-var world_mat: Material = null
-var jobs: Array = []           # [Callable(第几步) -> 还有没有下一步, 步数]
 var live := 0                  # 现在池子里有几块（自检看）
 var peak := 0
 var spawned := 0
@@ -42,11 +37,22 @@ var _fy := PackedFloat32Array()    # 上次问到的地面
 var _bn := PackedByteArray()
 var _next := 0
 var _frame := 0
-var _use_world := false
 ## 2026-12-09 吸引点（雷神终结落点的黑洞裂缝）：[{id, p, r, k, t, eat}]。r 米里的碎块（飞着的、落定的）被往 p 拉、绕着转、越近越小，离 p eat 米以内缩没
 var wells: Array = []
 var eaten := 0                 # 被吸引点吞掉了几块（自检看）
 var _well_id := 0
+## PF-07e（R-19）：取槽 O(1)。原来 _slot 每块都从 _next 起把整个池扫一遍找空槽（没空的再扫一遍找落定的），
+## 一次炸几十块就是几十 × 池大小次比较。现在规则不变（先空的 → 再最早落定的 → 全在飞就顶掉轮到的），只是不扫：
+##   · _free：空槽栈（前 _free_n 个有效）。槽回到 0（缩没完 / 掉出世界 / clear）时压进去，取槽先从这里拿；
+##   · _rq / _rg（队头 _rh）：进入落定 / 缩没（状态 ≥ 2）的槽按先后排队，带入队时的代号；同一槽再入队时代号 +1，
+##     旧条目自动作废（被吸引点吸起来又落下、被重新占用都靠这个）。池满时从队头取「最早落定的」顶掉——文件头写的就是这条规则，
+##     原来的扫描取的是 _next 之后第一个落定的，挑中哪一块会略有不同，数量、外观、留存时间都不变。
+var _free := PackedInt32Array()
+var _free_n := 0
+var _gen := PackedInt32Array()
+var _rq := PackedInt32Array()
+var _rg := PackedInt32Array()
+var _rh := 0
 
 
 func _init() -> void:
@@ -79,31 +85,69 @@ func _ready() -> void:
 		_q[i] = Basis.IDENTITY
 		multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0.0, -500.0, 0.0)))
 		multimesh.set_instance_color(i, Color(1, 1, 1, 0))
-	set_material(world_mat)
+	_gen.resize(_cap)
+	_reset_slots()
+	set_material(null)
 
 
-## 换材质（进了新图 / 回了主城）
-func set_material(m: Material) -> void:
-	world_mat = m
-	_use_world = m != null
-	if _use_world:
-		material_override = m
-	else:
-		if _plain == null:
-			_plain = StandardMaterial3D.new()
-			_plain.vertex_color_use_as_albedo = true
-			_plain.roughness = 0.9
-		material_override = _plain
+## 换关卡时 destruct.gd 调（一律传 null）：用普通材质。参数留着是为了不改调用方
+func set_material(_m: Material) -> void:
+	if _plain == null:
+		_plain = StandardMaterial3D.new()
+		_plain.vertex_color_use_as_albedo = true
+		_plain.roughness = 0.9
+	material_override = _plain
 
 
 ## 全收掉（换关卡时）
 func clear() -> void:
-	jobs.clear()
 	for i in _st.size():
 		if _st[i] != 0:
 			_st[i] = 0
 			multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0.0, -500.0, 0.0)))
 	live = 0
+	_reset_slots()
+
+
+## PF-07e：按当前状态重建空槽栈（全空时按 0、1、2… 的顺序弹出，和原来从头找一致），落定队列清空。
+## 只在 _ready / clear 调（这两处之后没有状态 ≥ 2 的槽）
+func _reset_slots() -> void:
+	var n := _st.size()
+	_free.resize(n)
+	_free_n = 0
+	for i in range(n - 1, -1, -1):
+		if _st[i] == 0:
+			_free[_free_n] = i
+			_free_n += 1
+	_rq.clear()
+	_rg.clear()
+	_rh = 0
+
+
+## PF-07e：槽 i 刚回到空（状态 0）
+func _free_push(i: int) -> void:
+	if _free_n < _free.size():
+		_free[_free_n] = i
+		_free_n += 1
+
+
+## PF-07e：槽 i 刚进入落定 / 缩没（状态 ≥ 2）：排到落定队列尾。代号 +1 让它以前的条目作废，所以每槽最多一条有效
+func _rest_push(i: int) -> void:
+	_gen[i] += 1
+	_rq.push_back(i)
+	_rg.push_back(_gen[i])
+	# 作废 / 已取走的条目攒多了就压紧一次（有效的不超过池大小，压一次 O(池大小)，均摊到每次入队是 O(1)）
+	if _rh > _cap or _rq.size() - _rh > _cap * 2:
+		var nq := PackedInt32Array()
+		var ng := PackedInt32Array()
+		for k in range(_rh, _rq.size()):
+			var j := _rq[k]
+			if _rg[k] == _gen[j] and _st[j] >= 2:
+				nq.push_back(j)
+				ng.push_back(_rg[k])
+		_rq = nq
+		_rg = ng
+		_rh = 0
 
 
 func cap() -> int:
@@ -111,9 +155,7 @@ func cap() -> int:
 
 
 func _col(c: Color) -> Color:
-	# 地形材质：顶点色原样（sRGB），alpha = 自发光强度（碎块不发光）；普通材质：按渲染器转
-	if _use_world:
-		return Color(c.r, c.g, c.b, 0.0)
+	# 普通材质：按渲染器转
 	var o := MeshLib.vcol(c)
 	return Color(o.r, o.g, o.b, 1.0)
 
@@ -125,16 +167,17 @@ func _floor(x: float, z: float, y: float, fallback: float) -> float:
 
 
 func _slot() -> int:
-	# 先找空的；没有就顶掉最早落定的；全在飞就顶掉轮到的那个
-	for k in _cap:
-		var i := (_next + k) % _cap
+	# 先找空的；没有就顶掉最早落定的；全在飞就顶掉轮到的那个（PF-07e：前两步改成弹栈 / 出队，不再扫整个池，见 _free 处的说明）
+	while _free_n > 0:
+		_free_n -= 1
+		var i := _free[_free_n]
 		if _st[i] == 0:
-			_next = (i + 1) % _cap
 			return i
-	for k in _cap:
-		var i2 := (_next + k) % _cap
-		if _st[i2] >= 2:
-			_next = (i2 + 1) % _cap
+	while _rh < _rq.size():
+		var i2 := _rq[_rh]
+		var g := _rg[_rh]
+		_rh += 1
+		if g == _gen[i2] and _st[i2] >= 2:
 			return i2
 	var i3 := _next
 	_next = (_next + 1) % _cap
@@ -249,6 +292,7 @@ func rim(pos: Vector3, radius: float, cols: Array, power: float) -> void:
 			live += 1
 		# 直接落定：往外歪着插在地上
 		_st[j] = 2
+		_rest_push(j)
 		var fy := _floor(pos.x + out.x * rr, pos.z + out.z * rr, pos.y + 1.0, pos.y)
 		_p[j] = Vector3(pos.x + out.x * rr, fy + s * 0.18, pos.z + out.z * rr)
 		_v[j] = Vector3.ZERO
@@ -265,36 +309,7 @@ func rim(pos: Vector3, radius: float, cols: Array, power: float) -> void:
 	burst(pos, Vector3.ZERO, cols, int((5.0 if Vfx.lite else 9.0) * clampf(power, 0.6, 1.5)), 5.0 + radius, clampf(radius * 0.22, 0.3, 0.8), radius * 0.4)
 
 
-## 加一件分帧的活：f(i) 做第 i 步，一共 n 步；end 做完后调一次
-func add_job(f: Callable, n: int, end := Callable()) -> void:
-	jobs.append([f, n, 0, end])
-
-
-## 把排着的活一口气干完（联机补进度 / 自检）
-func flush_jobs() -> void:
-	while not jobs.is_empty():
-		var j: Array = jobs.pop_front()
-		for i in range(int(j[2]), int(j[1])):
-			(j[0] as Callable).call(i)
-		if (j[3] as Callable).is_valid():
-			(j[3] as Callable).call()
-
-
 func _process(dt: float) -> void:
-	if not jobs.is_empty():
-		var t0 := Time.get_ticks_usec()
-		while not jobs.is_empty():
-			var j: Array = jobs[0]
-			var i := int(j[2])
-			if i >= int(j[1]):
-				jobs.pop_front()
-				if (j[3] as Callable).is_valid():
-					(j[3] as Callable).call()
-				continue
-			(j[0] as Callable).call(i)
-			j[2] = i + 1
-			if Time.get_ticks_usec() - t0 > JOB_US:
-				break
 	for k in range(wells.size() - 1, -1, -1):
 		wells[k]["t"] = float(wells[k]["t"]) - dt
 		if float(wells[k]["t"]) <= 0.0:
@@ -327,6 +342,7 @@ func _process(dt: float) -> void:
 			if _t[i] <= 0.0:
 				_st[i] = 0
 				live -= 1
+				_free_push(i)
 				multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0.0, -500.0, 0.0)))
 			else:
 				var k := _t[i] / FADE
@@ -345,6 +361,7 @@ func _process(dt: float) -> void:
 					_st[i] = 3
 					_t[i] = FADE * 0.3
 					eaten += 1
+					_rest_push(i)      # PF-07e：缩没中也算「落定」，池满时可被顶掉（同原来的扫描）
 					continue
 				pulled = true
 				var n := to / d
@@ -379,9 +396,11 @@ func _process(dt: float) -> void:
 				if v.length_squared() < 0.16:
 					_st[i] = 2
 					_t[i] = rest * randf_range(0.7, 1.0)
+					_rest_push(i)
 		elif p.y < fy - 60.0:
 			_st[i] = 0
 			live -= 1
+			_free_push(i)
 			multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0.0, -500.0, 0.0)))
 			continue
 		_p[i] = p

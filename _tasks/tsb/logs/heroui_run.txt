@@ -1,2 +1,0 @@
-exit 1 window was visible at some point: False
-finished

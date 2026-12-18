@@ -1,7 +1,7 @@
 extends Node3D
 ## Boss 弹幕池：所有弹体放在两张 MultiMesh 里画（圆弹 / 针弹），材质是 shaders/boss_bullet.gdshader——
 ## 朝相机的发光弹：白芯 + 主色弹身 + 亮环 + 深色描边，INSTANCE_CUSTOM = (飞行方向, 半径)，针弹沿飞行方向拉长。
-## 每颗弹的运动在 CPU 上推进（PackedArray 存储，swap-remove 删除），每帧整块写回 MultiMesh.buffer。
+## 每颗弹的运动在 CPU 上推进（PackedArray 存储，swap-remove 删除），有弹时才提交对应弹种的缓冲。
 ## 弹道参数：初速 vel、加速度 acc（向 vmax 靠拢）、绕轴旋转 curl（轴 × 角速度，弧线弹）、
 ## hold 悬停（到点后若 aim > 0 就以 aim 的速度朝"那一刻"玩家的位置射出：锁定当时的位置）、
 ## split 计时到点后炸成一圈 split_n 颗小弹。
@@ -12,6 +12,9 @@ extends Node3D
 const SHADER := preload("res://shaders/boss_bullet.gdshader")
 const CAP := 1800            # 同屏上限
 const STRIDE := 20           # 每实例：变换 12 + 颜色 4 + 自定义 4
+# 分档控制渲染缓冲长度，跨档才重分配。有弹且连续低于当前档 120 帧才缩容，给下一波弹留余量。
+const BUFFER_TIERS := [64, 256, 1024, CAP]
+const SHRINK_AFTER_FRAMES := 120
 const FADE_IN := 0.12
 const FADE_OUT := 0.25
 const HIT_K := 0.55
@@ -32,6 +35,11 @@ var on_hit: Callable        # func(pos: Vector3, dir: Vector3, dmg: float)
 var can_hit: Callable       # func() -> bool：玩家此刻是否吃判定（闪现中、受击无敌中返回 false）
 
 var _mm: Array[MultiMesh] = []
+# 两种弹分别复用脚本缓冲，逐帧只覆写可见槽，省掉脚本侧的整段分配和切片。
+var _round_buffer := PackedFloat32Array()
+var _needle_buffer := PackedFloat32Array()
+var _shrink_frames: Array[int] = [0, 0]
+var _has_visible := false
 var _pos := PackedVector3Array()
 var _vel := PackedVector3Array()
 var _curl := PackedVector3Array()   # 旋转轴 × 角速度（rad/s）
@@ -65,7 +73,7 @@ func _ready() -> void:
 		mm.use_colors = true
 		mm.use_custom_data = true
 		mm.mesh = q
-		mm.instance_count = CAP
+		# 等首次有弹再分配实例，Boss 沉睡时无需预留完整弹池的渲染缓冲。
 		mm.visible_instance_count = 0
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
@@ -75,6 +83,19 @@ func _ready() -> void:
 		mmi.custom_aabb = AABB(Vector3(-3000, -200, -3000), Vector3(6000, 1000, 6000))
 		add_child(mmi)
 		_mm.append(mm)
+
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_DISABLED:
+		return
+	# 试剑台离开时只停用节点，释放渲染缓冲，保留弹道供原有流程恢复。
+	if _has_visible:
+		_hide_bullets()
+	for mm in _mm:
+		if mm.instance_count > 0:
+			mm.instance_count = 0
+	_round_buffer.clear()
+	_needle_buffer.clear()
 
 
 func count() -> int:
@@ -119,8 +140,18 @@ func clear_all(dur := 0.35) -> void:
 func wipe() -> void:
 	_resize(0)
 	_pending.clear()
-	for mm in _mm:
-		mm.visible_instance_count = 0
+	# 重置当帧就隐藏残像，并更新状态，后续空帧无需再碰 MultiMesh。
+	if _has_visible:
+		_hide_bullets()
+
+
+func _hide_bullets() -> void:
+	for k in 2:
+		var mm := _mm[k]
+		if mm.visible_instance_count > 0:
+			mm.visible_instance_count = 0
+		_shrink_frames[k] = 0
+	_has_visible = false
 
 
 ## Packed 数组是值类型：放进 Array 里循环改只会改到副本，所以逐个写
@@ -238,17 +269,34 @@ func _process(dt: float) -> void:
 
 ## 写回两张 MultiMesh：变换只放位置（朝向在着色器里按相机算），颜色转线性，alpha 管淡入淡出，
 ## 自定义数据 = (飞行方向, 半径)；悬停待射的弹一明一暗地闪，清屏消散的弹胀大淡出
-func _upload() -> void:
+func _upload(t := -1.0) -> void:
 	var n := _pos.size()
-	# 一整块：前 CAP 个槽放圆弹，后 CAP 个放针弹，写完再切成两段（Packed 数组是值类型，不拆成两个变量来回传）
-	var b := PackedFloat32Array()
-	b.resize(CAP * STRIDE * 2)
-	var cnt := [0, 0]
-	var t := Time.get_ticks_msec() * 0.001
+	if n == 0:
+		if _has_visible:
+			_hide_bullets()
+		return
+
+	# 用原生数组计数先选档，写入仍按弹池顺序，悬停闪烁继续使用原索引。
+	var needles := _kind.count(K.NEEDLE)
+	var rounds := n - needles
+	_prepare_upload(K.ROUND, rounds, _round_buffer)
+	_prepare_upload(K.NEEDLE, needles, _needle_buffer)
+	# 对照探针可以给两种实现同一个时刻，让悬停颜色能逐浮点核对。
+	if t < 0.0:
+		t = Time.get_ticks_msec() * 0.001
+	var round_offset := 0
+	var needle_offset := 0
+	var b: PackedFloat32Array
+	var o: int
 	for i in n:
-		var k := int(_kind[i])
-		var o: int = (k * CAP + int(cnt[k])) * STRIDE
-		cnt[k] = int(cnt[k]) + 1
+		if _kind[i] == K.ROUND:
+			b = _round_buffer
+			o = round_offset
+			round_offset += STRIDE
+		else:
+			b = _needle_buffer
+			o = needle_offset
+			needle_offset += STRIDE
 		var p := _pos[i]
 		var age := _age[i]
 		var a := minf(age / FADE_IN, 1.0) * clampf((_life[i] - age) / FADE_OUT, 0.0, 1.0)
@@ -281,6 +329,40 @@ func _upload() -> void:
 		b[o + 17] = d.y
 		b[o + 18] = d.z
 		b[o + 19] = r
-	for k in 2:
-		_mm[k].buffer = b.slice(k * CAP * STRIDE, (k + 1) * CAP * STRIDE)
-		_mm[k].visible_instance_count = int(cnt[k])
+	# 脚本交给 MultiMesh 的是整档 80 字节/槽；GL Compatibility 将颜色和自定义数据各压成 8 字节，
+	# 引擎仍需打包，实际传给 GL 的是整档 64 字节/槽。弹种各自提交，无弹时只更新发生变化的可见数。
+	if rounds > 0:
+		_mm[K.ROUND].buffer = _round_buffer
+	if needles > 0:
+		_mm[K.NEEDLE].buffer = _needle_buffer
+	_has_visible = true
+
+
+func _prepare_upload(k: int, count: int, buffer: PackedFloat32Array) -> void:
+	var mm := _mm[k]
+	if count > 0:
+		var capacity := mm.instance_count
+		var needed := CAP
+		for tier: int in BUFFER_TIERS:
+			if count <= tier:
+				needed = tier
+				break
+		if needed < capacity:
+			_shrink_frames[k] += 1
+			if _shrink_frames[k] < SHRINK_AFTER_FRAMES:
+				needed = capacity
+		else:
+			_shrink_frames[k] = 0
+		if needed != capacity:
+			# MultiMesh 要求整档长度，缓冲和实例容量须一起换档，再显式设回本帧可见数。
+			buffer.resize(needed * STRIDE)
+			mm.instance_count = needed
+			_shrink_frames[k] = 0
+			mm.visible_instance_count = count
+			return
+	else:
+		# 这类弹重新出现时可复用上次的容量，避免断续发弹频繁分配。
+		_shrink_frames[k] = 0
+	# 先更新可见数，让随后的整档提交清掉 GL 因新露出槽而标记的重复上传。
+	if mm.visible_instance_count != count:
+		mm.visible_instance_count = count

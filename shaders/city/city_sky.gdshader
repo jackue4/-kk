@@ -4,6 +4,16 @@ shader_type sky;
 // · 云：烘好的无缝噪声图（不现算）投到高空平面；边缘硬切（一团团扇贝边），明暗分三档平涂：朝阳的白 / 中间的淡蓝 / 云底的蓝紫
 // 色调映射是线性（city_level 的 _cel_env），这里写的颜色就是屏幕上的颜色；只有太阳本体超过 1、交给辉光晕开。
 // 不用 TIME：天空不变，辐射度只算一次。
+// 12-14 氛围实验（scripts/city/city_mood.gd，负责人给了异环参考图）：加了几样只在换氛围时才有的东西，默认值 = 原来的白天：
+// · 朝太阳那半边的地平线 / 中间一条色带可以另给颜色（黄昏：朝阳金橙、背阳粉紫、头顶蓝紫）
+// · 太阳：本体颜色 + 一小圈 + 一大圈晕，云挡住的地方压掉；云朝太阳的那一侧描一道金边
+// · 飞机云一道、月牙、稀疏的星（都不闪）
+// 12-15 负责人给了一张星河夜空的参考图：「涩谷的夜晚加入一点流星划过的效果，天空环境也细腻一点」→ 夜（cosmos_k > 0）另画一整套：
+// · 一条斜跨天的银河（青蓝的芯 + 紫的外沿 + 几团粉尘 + 暗尘带），四周再铺两层很淡的星云色
+// · 四层星：银河里的细星尘 / 小星 / 带一点晕的亮星 / 四角星（✦，金 / 粉 / 青白），全都不闪；星的位置按立方体面分格，
+//   形状按真实夹角画（不跟着投影变形）；小于一个像素的星放大到一个像素再压暗，转镜头不会一闪一闪
+// · 几个小旋涡星系、一颗带十字光芒和细环的主星
+// · 流星不在这里：天空着色器一用 TIME，辐射度就得每帧重算。流星是 city_mood.gd 里另一张加色的 MultiMesh。
 
 uniform vec3 zenith = vec3(0.13, 0.40, 0.88);
 uniform vec3 horizon = vec3(0.56, 0.76, 0.96);
@@ -19,6 +29,50 @@ uniform vec3 cloud_mid = vec3(0.84, 0.89, 0.98);
 uniform vec3 cloud_dark = vec3(0.62, 0.69, 0.89);
 uniform float sun_size = 0.99965;
 uniform float sun_energy = 40.0;
+// ---- 氛围 ----
+uniform float mood_k = 0.0;             // 0 = 下面这组全不用（原来的白天）
+uniform vec3 horizon_sun = vec3(0.56, 0.76, 0.96);   // 朝太阳那半边的地平线
+uniform vec3 haze_sun = vec3(0.70, 0.83, 0.97);
+uniform vec3 band = vec3(0.56, 0.76, 0.96);          // 地平线往上的一条色带（黄昏的粉）
+uniform vec3 band_sun = vec3(0.56, 0.76, 0.96);
+uniform float band_h = 0.16;
+uniform float band_w = 0.14;
+uniform float band_k = 0.0;
+uniform vec3 sun_col = vec3(1.0, 0.97, 0.9);
+uniform vec3 halo_col = vec3(0.30, 0.27, 0.20);      // 太阳周围一小圈
+uniform float halo_pow = 60.0;
+uniform vec3 wide_col = vec3(0.0);                   // 太阳周围一大圈（黄昏整片天被染暖）
+uniform float wide_pow = 6.0;
+uniform vec3 cloud_rim = vec3(0.0);                  // 云朝太阳那一侧的边
+uniform float grad_pow = 0.5;                        // 地平线 → 天顶的过渡（小 = 很快变成天顶色）
+uniform float star_k = 0.0;
+uniform vec3 moon_dir = vec3(0.3, 0.6, 0.7);
+uniform float moon_k = 0.0;
+uniform vec3 moon_col = vec3(0.95, 0.95, 1.0);
+uniform vec3 moon_halo = vec3(0.0);                  // 月亮周围一圈晕（夜里云朝月亮那一侧也跟着亮边）
+uniform vec3 sky_sun = vec3(0.0);                    // 太阳在天上的方向（可以在地平线下）；零向量 = 跟主光。主光夜里归月亮用、黄昏不压到太低，所以要分开（12-16 统一时间）
+uniform float trail_k = 0.0;                         // 飞机云
+uniform vec3 trail_n = vec3(0.35, 0.50, -0.79);      // 飞机云所在大圆的法线
+uniform vec3 trail_col = vec3(1.0, 0.92, 0.85);
+// ---- 星河夜空 ----
+uniform float cosmos_k = 0.0;                        // 0 = 不画
+uniform vec3 mw_n = vec3(0.60, 0.18, -0.78);         // 银河所在大圆的法线
+uniform float mw_w = 0.20;                           // 银河的半宽（弧度量级）
+uniform float mw_k = 1.0;
+uniform vec3 mw_core = vec3(0.26, 0.74, 1.0);        // 芯：青蓝
+uniform vec3 mw_edge = vec3(0.40, 0.30, 0.95);       // 外沿：蓝紫
+uniform vec3 mw_pink = vec3(0.95, 0.46, 0.90);       // 粉尘
+uniform vec3 neb_a = vec3(0.20, 0.07, 0.34);         // 四周淡淡的星云色（紫红）
+uniform vec3 neb_b = vec3(0.06, 0.22, 0.48);         // （青蓝）
+uniform float star_dense = 1.0;                      // 星的多少
+uniform vec3 pole_dir = vec3(-0.78, 0.55, -0.30);    // 那颗带十字光芒的主星
+uniform float pole_k = 1.0;
+// ---- 积云带（CO-01 海岸的晴空）：烘好的一圈手绘积云，R 明暗、G 覆盖；仰角 0 → 34°。0 = 不画 ----
+uniform float cumulus_k = 0.0;
+uniform sampler2D cumulus : filter_linear, repeat_enable;
+uniform vec3 cumulus_lit = vec3(1.0, 0.995, 0.985);
+uniform vec3 cumulus_mid = vec3(0.84, 0.91, 0.99);
+uniform vec3 cumulus_dark = vec3(0.68, 0.79, 0.95);
 
 vec2 warp(vec2 uv) {
 	vec2 w = vec2(texture(cloud_noise, uv * 0.37 + 0.11).r, texture(cloud_noise, uv * 0.37 + 0.53).r) - 0.5;
@@ -38,21 +92,221 @@ float cl_lo(vec2 uv) {
 	return texture(cloud_noise, uv).r * 0.72 + texture(cloud_noise, uv * 2.1 + 0.37).r * 0.28;
 }
 
+float sh21(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
+// 方向 → 立方体的一个面内的坐标（-1..1）+ 面号；cube_dir 反过来
+vec2 cube_uv(vec3 d, out float face) {
+	vec3 a = abs(d);
+	if (a.y >= a.x && a.y >= a.z) {
+		face = d.y > 0.0 ? 0.0 : 1.0;
+		return d.xz / a.y;
+	}
+	if (a.x >= a.z) {
+		face = d.x > 0.0 ? 2.0 : 3.0;
+		return d.zy / a.x;
+	}
+	face = d.z > 0.0 ? 4.0 : 5.0;
+	return d.xy / a.z;
+}
+
+vec3 cube_dir(vec2 uv, float face) {
+	if (face < 0.5) { return normalize(vec3(uv.x, 1.0, uv.y)); }
+	if (face < 1.5) { return normalize(vec3(uv.x, -1.0, uv.y)); }
+	if (face < 2.5) { return normalize(vec3(1.0, uv.y, uv.x)); }
+	if (face < 3.5) { return normalize(vec3(-1.0, uv.y, uv.x)); }
+	if (face < 4.5) { return normalize(vec3(uv.x, uv.y, 1.0)); }
+	return normalize(vec3(uv.x, uv.y, -1.0));
+}
+
+// 以 c 为中心的小平面上，d 偏了多少（x 向右、y 向上，单位约等于弧度）
+vec2 tang(vec3 d, vec3 c) {
+	vec3 rt = normalize(vec3(-c.z, 0.0, c.x) + vec3(1e-5, 0.0, 0.0));
+	vec3 up = cross(rt, c);
+	vec3 v = d - c;
+	return vec2(dot(v, rt), dot(v, up));
+}
+
+// 一层星：每格最多一颗。返回 (离这格那颗星的偏移 x, y, 这格的两个随机数)
+vec4 star_cell(vec3 d, vec2 cuv, float face, float n, float seed) {
+	vec2 c = floor(cuv * n);
+	vec2 k = c + vec2(face * 37.0 + seed, seed * 1.7);
+	vec2 jit = vec2(sh21(k + 3.7), sh21(k + 9.1)) * 0.6 + 0.2;
+	vec3 sdir = cube_dir((c + jit) / n, face);
+	return vec4(tang(d, sdir), sh21(k), sh21(k + 5.3));
+}
+
+// 星的颜色：大多青白，少数金 / 粉
+vec3 star_tint(float hv) {
+	vec3 c = vec3(0.86, 0.93, 1.0);
+	c = mix(c, vec3(1.0, 0.88, 0.62), step(0.62, hv));
+	c = mix(c, vec3(1.0, 0.74, 0.92), step(0.84, hv));
+	return c;
+}
+
+// 一个小旋涡星系：gd 朝向、r0 半径、rot 转多少、sq 压扁多少
+vec3 galaxy(vec3 d, vec3 gd, float r0, float rot, float sq, vec3 ca, vec3 cb) {
+	vec3 g = normalize(gd);
+	if (dot(d, g) < 0.96) {
+		return vec3(0.0);
+	}
+	vec2 q = tang(d, g);
+	q = mat2(vec2(cos(rot), sin(rot)), vec2(-sin(rot), cos(rot))) * q;
+	q.y /= sq;
+	float r = length(q) / r0;
+	float th = atan(q.y, q.x);
+	float arm = 0.5 + 0.5 * cos(2.0 * th - 6.5 * log(r + 0.06));
+	float disk = exp(-r * r * 2.6);
+	float core = exp(-r * r * 38.0);
+	vec3 col = mix(ca, cb, smoothstep(0.25, 0.85, arm));
+	return col * disk * (0.16 + 0.84 * smoothstep(0.30, 0.80, arm)) * (1.0 - smoothstep(0.9, 1.5, r)) + vec3(1.0, 0.92, 0.96) * core * 1.1;
+}
+
 void sky() {
 	vec3 d = EYEDIR;
 	float h = d.y;
 	float t = clamp(h, 0.0, 1.0);
-	vec3 sky = mix(horizon, zenith, pow(t, 0.5));
-	// 地平线上一薄层亮雾
-	sky = mix(sky, haze, exp(-max(h, 0.0) * 18.0) * 0.35);
-	if (h < 0.0) {
-		sky = mix(haze, ground_c, clamp(-h * 4.0, 0.0, 1.0));
-	}
-	vec3 sd = LIGHT0_DIRECTION;
+	vec3 sd = dot(sky_sun, sky_sun) > 0.25 ? sky_sun : LIGHT0_DIRECTION;
 	float sdot = dot(d, sd);
+	// 朝太阳的那半边（只看水平方向）：0 背阳 → 1 正对太阳
+	float az = 0.0;
+	if (mood_k > 0.5) {
+		az = clamp(dot(normalize(d.xz + vec2(1e-5)), normalize(sd.xz + vec2(1e-5))) * 0.5 + 0.5, 0.0, 1.0);
+		az = az * az * (3.0 - 2.0 * az);
+	}
+	vec3 hz = mix(horizon, horizon_sun, az * mood_k);
+	vec3 hzh = mix(haze, haze_sun, az * mood_k);
+	vec3 sky = mix(hz, zenith, pow(t, grad_pow));
+	if (band_k > 0.0) {
+		float bb = (t - band_h) / band_w;
+		sky = mix(sky, mix(band, band_sun, az), exp(-bb * bb) * band_k);
+	}
+	// 地平线上一薄层亮雾
+	sky = mix(sky, hzh, exp(-max(h, 0.0) * 18.0) * 0.35);
+	if (h < 0.0) {
+		sky = mix(hzh, ground_c, clamp(-h * 4.0, 0.0, 1.0));
+	}
 	// 太阳周围一小圈天变亮（收小：以前那一大片把地平线洗白了）
-	sky += vec3(0.30, 0.27, 0.20) * pow(max(sdot, 0.0), 60.0);
+	sky += halo_col * pow(max(sdot, 0.0), halo_pow);
+	sky += wide_col * pow(max(sdot, 0.0), wide_pow) * (1.0 - smoothstep(0.25, 0.8, h));
+	float mdot = moon_halo.b > 0.0 ? max(dot(d, normalize(moon_dir)), 0.0) : 0.0;
+	sky += moon_halo * pow(mdot, 60.0);
+	float cloud_a = 0.0;
 	if (h > 0.01) {
+		// 星、月牙、飞机云：画在云后面
+		if (cosmos_k > 0.0) {
+			float sf = smoothstep(0.02, 0.20, h) * cosmos_k;       // 贴着地平线的淡掉
+			float px = length(fwidth(d)) * 0.75;                    // 一个像素大约多少弧度
+			// --- 四周淡淡的星云色 ---
+			vec2 nuv = d.xz / (h + 0.45);
+			float a1 = texture(cloud_noise, nuv * 0.21 + 0.31).r;
+			float a2 = texture(cloud_noise, nuv * 0.37 + 0.77).r;
+			sky += (neb_a * smoothstep(0.42, 0.78, a1) + neb_b * smoothstep(0.46, 0.82, a2)) * sf;
+			// --- 银河 ---
+			vec3 mn = normalize(mw_n);
+			vec3 mu = normalize(cross(mn, vec3(0.0, 1.0, 0.0)));
+			vec3 mv = cross(mu, mn);
+			float md = dot(d, mn);
+			float ma = atan(dot(d, mu), dot(d, mv)) / 6.2831853;
+			vec2 muv = vec2(ma * 3.0, md * 0.9);
+			float n1 = texture(cloud_noise, muv * 1.0 + 0.21).r;
+			float n2 = texture(cloud_noise, muv * 2.0 + 0.63).r;
+			float n3 = texture(cloud_noise, muv * 5.0 + 0.17).r;
+			float nn = n1 * 0.50 + n2 * 0.32 + n3 * 0.18;
+			float bd = (md + (n1 - 0.5) * 0.16) / mw_w;
+			float band0 = exp(-bd * bd);
+			float core = exp(-bd * bd * 8.0);
+			float body = band0 * smoothstep(0.38, 0.78, nn + core * 0.26);
+			vec3 mwc = mix(mw_edge, mw_core, smoothstep(0.10, 0.80, core * (0.55 + nn)));
+			mwc = mix(mwc, mw_pink, smoothstep(0.52, 0.72, n2) * (1.0 - core * 0.6) * 0.75);
+			// 暗尘带：偏在带心一侧，一段一段的
+			float lane = smoothstep(0.46, 0.60, n3 * 0.45 + n1 * 0.55) * exp(-(bd - 0.22) * (bd - 0.22) * 9.0);
+			float mlum = body * (0.30 + 0.70 * core) * (1.0 - lane * 0.75);
+			sky += (mwc * mlum + vec3(0.72, 0.95, 1.0) * pow(core, 3.0) * smoothstep(0.52, 0.82, nn) * 0.22 * (1.0 - lane)) * mw_k * sf;
+			// --- 星 ---
+			float face;
+			vec2 cuv = cube_uv(d, face);
+			vec3 stars = vec3(0.0);
+			// 细星尘：银河里密，别处稀
+			vec4 s = star_cell(d, cuv, face, 150.0, 11.0);
+			float r = mix(0.0006, 0.0011, s.w);
+			float re = max(r, px);
+			stars += vec3(0.80, 0.90, 1.0) * (1.0 - smoothstep(re * 0.35, re, length(s.xy))) * step(1.0 - (0.05 + band0 * 0.45) * star_dense, s.z) * (r / re) * mix(0.35, 0.80, fract(s.z * 13.1));
+			// 小星
+			s = star_cell(d, cuv, face, 62.0, 23.0);
+			r = mix(0.0010, 0.0019, s.w);
+			re = max(r, px);
+			stars += star_tint(fract(s.z * 7.3)) * (1.0 - smoothstep(re * 0.35, re, length(s.xy))) * step(1.0 - (0.13 + band0 * 0.16) * star_dense, s.z) * (r / re) * mix(0.30, 1.0, s.w);
+			// 亮星：一个实心点 + 一小圈晕
+			s = star_cell(d, cuv, face, 21.0, 41.0);
+			r = mix(0.0020, 0.0032, s.w);
+			float l = length(s.xy);
+			stars += star_tint(fract(s.z * 5.1)) * ((1.0 - smoothstep(r * 0.5, r, l)) * 1.15 + exp(-l * l / (r * r * 9.0)) * 0.22) * step(1.0 - 0.17 * star_dense, s.z);
+			// 四角星 ✦：|x|^0.5 + |y|^0.5 = 常数 的那种尖星，竖的一道长一点
+			s = star_cell(d, cuv, face, 5.0, 67.0);
+			r = mix(0.0075, 0.0200, s.w * s.w);
+			vec2 q = abs(s.xy) * vec2(1.0, 0.74);
+			float ast = sqrt(q.x) + sqrt(q.y);
+			float aw = fwidth(ast) * 0.8 + 1e-4;
+			l = length(s.xy);
+			stars += star_tint(fract(s.z * 9.7) * 0.6 + 0.4) * ((1.0 - smoothstep(sqrt(r) - aw, sqrt(r) + aw, ast)) * 1.25 + exp(-l * l / (r * r * 0.30)) * 0.30)
+					* step(1.0 - 0.17 * star_dense, s.z);
+			sky += stars * sf;
+			// --- 小旋涡星系 ---
+			vec3 gal = galaxy(d, vec3(-0.96, 0.52, -0.12), 0.050, 0.5, 0.55, vec3(0.50, 0.30, 0.95), vec3(1.0, 0.60, 0.92));
+			gal += galaxy(d, vec3(-0.42, 0.62, -0.80), 0.036, -0.7, 0.62, vec3(0.36, 0.42, 1.0), vec3(0.98, 0.66, 0.96));
+			gal += galaxy(d, vec3(0.30, 0.50, -0.82), 0.030, 1.1, 0.45, vec3(0.30, 0.50, 1.0), vec3(0.70, 0.86, 1.0));
+			gal += galaxy(d, vec3(0.78, 0.48, 0.28), 0.042, 2.0, 0.60, vec3(0.52, 0.30, 0.95), vec3(1.0, 0.62, 0.90));
+			gal += galaxy(d, vec3(-0.20, 0.55, 0.85), 0.034, 0.2, 0.50, vec3(0.36, 0.40, 1.0), vec3(0.96, 0.70, 0.98));
+			sky += gal * sf;
+			// --- 主星：实心的芯 + 横竖两道长光芒 + 斜的两道短的 + 一圈细环 ---
+			vec3 pd = normalize(pole_dir);
+			if (pole_k > 0.0 && dot(d, pd) > 0.93) {
+				vec2 pq = tang(d, pd);
+				float pl = length(pq);
+				vec2 pa = abs(pq);
+				float ray = exp(-pa.y / 0.0011) * exp(-pa.x / 0.085) + exp(-pa.x / 0.0011) * exp(-pa.y / 0.060);
+				vec2 pr = abs(mat2(vec2(0.7071, 0.7071), vec2(-0.7071, 0.7071)) * pq);
+				ray += (exp(-pr.y / 0.0010) * exp(-pr.x / 0.022) + exp(-pr.x / 0.0010) * exp(-pr.y / 0.022)) * 0.6;
+				float pw = px * 0.9 + 0.0004;
+				float ring = (1.0 - smoothstep(0.0, pw, abs(pl - 0.040))) * 0.34 + (1.0 - smoothstep(0.0, pw, abs(pl - 0.058))) * 0.16 * step(0.0, pq.x * 0.6 + pq.y);
+				float pcore = (1.0 - smoothstep(0.0040, 0.0052, pl)) * 1.5 + exp(-pl * pl / 0.00016) * 0.55 + exp(-pl * pl / 0.0030) * 0.16;
+				sky += (vec3(1.0, 0.95, 0.86) * (pcore + ray) + vec3(0.72, 0.84, 1.0) * ring) * pole_k * sf;
+			}
+		}
+		if (star_k > 0.0) {
+			vec2 suv = d.xz / (h + 0.35) * 46.0;
+			vec2 sc = floor(suv);
+			float hv = sh21(sc);
+			vec2 sp = fract(suv) - 0.5 - (vec2(sh21(sc + 3.7), sh21(sc + 9.1)) - 0.5) * 0.6;
+			float sr = mix(0.035, 0.085, sh21(sc + 5.3));
+			float st = (1.0 - smoothstep(sr * 0.5, sr, length(sp))) * step(0.90, hv);
+			sky += vec3(0.95, 0.96, 1.0) * st * star_k * smoothstep(0.10, 0.45, h);
+		}
+		if (moon_k > 0.0) {
+			vec3 md = normalize(moon_dir);
+			float m0 = dot(d, md);
+			float disc = smoothstep(0.99965, 0.99972, m0);
+			// 月牙：再减掉旁边偏一点的一个圆
+			vec3 md2 = normalize(md + cross(md, vec3(0.0, 1.0, 0.0)) * 0.012 + vec3(0.0, 0.006, 0.0));
+			float cut = smoothstep(0.99962, 0.99969, dot(d, md2));
+			sky += moon_col * (disc * (1.0 - cut) * 1.15 + pow(max(m0, 0.0), 2500.0) * 0.10) * moon_k;
+		}
+		if (trail_k > 0.0) {
+			vec3 tn = normalize(trail_n);
+			float dist = abs(dot(d, tn));
+			// 沿线的位置：机头在 0，尾巴往后越拉越宽、越淡
+			vec3 tu = normalize(cross(tn, vec3(0.0, 1.0, 0.0)));
+			vec3 tv = cross(tn, tu);
+			float along = atan(dot(d, tu), dot(d, tv)) / 1.4 + 0.25;
+			float al = clamp(along, 0.0, 1.0);
+			float w = mix(0.0016, 0.0065, al);
+			float line = (1.0 - smoothstep(w * 0.55, w, dist)) * step(0.0, along) * (1.0 - smoothstep(0.55, 1.0, along));
+			sky = mix(sky, trail_col, line * trail_k * mix(1.0, 0.45, al));
+		}
 		vec2 uv = warp(d.xz / (h + 0.08) * cloud_scale * 0.18 + cloud_off);
 		float n = cl(uv);
 		float fade = smoothstep(0.01, 0.12, h);
@@ -73,15 +327,33 @@ void sky() {
 		float s2 = smoothstep(0.62, 0.65, shade);
 		vec3 cc = mix(cloud_dark, cloud_mid, s1);
 		cc = mix(cc, cloud_lit, s2);
+		// 朝太阳的云边：薄的地方透出一道亮边（离太阳越近越亮）
+		float rim = (1.0 - smoothstep(cov + 0.02, cov + 0.11, n)) * pow(max(max(sdot, 0.0), mdot * clamp(moon_halo.b * 4.6, 0.0, 1.0)), 3.0);
+		cc += cloud_rim * rim;
 		// 远处的云带一点天色
-		cc = mix(cc, horizon, (1.0 - smoothstep(0.02, 0.25, h)) * 0.22);
-		sky = mix(sky, cc, dens * fade);
+		cc = mix(cc, hz, (1.0 - smoothstep(0.02, 0.25, h)) * 0.22);
+		cloud_a = dens * fade;
+		sky = mix(sky, cc, cloud_a);
 	}
-	sky = pow(max(sky, vec3(0.0)), vec3(2.2));     // 上面的颜色按屏幕色写的，天空着色器输出要线性
+	if (cumulus_k > 0.0 && h > 0.0 && h < 0.55) {
+		// 太阳那边的云顶更亮；一圈的接缝靠显式的 LOD 0 避开
+		vec2 cq = vec2(atan(d.x, d.z) / 6.2831853 + 0.5, 1.0 - asin(h) / 0.5934);
+		vec4 cm = textureLod(cumulus, cq, 0.0);
+		float ca = smoothstep(0.42, 0.58, cm.g) * cumulus_k * step(0.0, cq.y);
+		vec3 ck = mix(cumulus_dark, cumulus_mid, smoothstep(0.38, 0.42, cm.r));
+		ck = mix(ck, cumulus_lit, smoothstep(0.60, 0.64, cm.r));
+		ck = mix(ck, hz, (1.0 - smoothstep(0.0, 0.16, h)) * 0.45);
+		sky = mix(sky, ck, ca);
+		cloud_a = max(cloud_a, ca);
+	}
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+	sky = pow(max(sky, vec3(0.0)), vec3(2.2));     // 上面的颜色按屏幕色写的，天空着色器输出要线性；网页档直接当屏幕色（同 tt_sky）
+#endif
 	if (AT_CUBEMAP_PASS) {
 		COLOR = sky;
 	} else {
 		float sun = smoothstep(sun_size, sun_size + 0.0001, sdot);
-		COLOR = sky + vec3(1.0, 0.97, 0.9) * sun * sun_energy + vec3(1.0, 0.95, 0.85) * pow(max(sdot, 0.0), 900.0) * 3.0;
+		float occ = (1.0 - cloud_a * 0.85 * mood_k) * step(0.0, h);      // 落到地平线下的太阳不画
+		COLOR = sky + (sun_col * sun * sun_energy + vec3(1.0, 0.95, 0.85) * mix(vec3(1.0), sun_col, mood_k) * pow(max(sdot, 0.0), 900.0) * 3.0) * occ;
 	}
 }

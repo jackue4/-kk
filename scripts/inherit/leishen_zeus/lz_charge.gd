@@ -34,6 +34,7 @@ const ComicSfx := preload("res://scripts/comic_sfx.gd")
 const Proj := preload("res://scripts/spell_projectile.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Comic := preload("res://scripts/inherit/leishen_zeus/lz_comic.gd")      # 2026-12-14 漫画风画面（NovaComic）；Comic.xxx 返回 true = 漫画版画过了，老的电影感那份不画
 
 enum { ST_OFF, ST_FORM, ST_SETTLE, ST_FIRE, ST_RECOVER }
 
@@ -106,6 +107,7 @@ var _cam_p := 0.0              # 12-08 蓄力机位推到几成（0~1，按蓄�
 var _fire_rt := -10.0          # 出膛的真实时刻（秒）：之后 CAM_CHG_HOLD 定住 → CAM_CHG_SNAP 推回来
 var _fire_p := 0.0             # 出膛时机位推到几成
 var _buf_at := -10.0           # 收招硬直里按了攻（kit.now()）
+var _cfx: Variant = null       # 漫画风的蓄力气焰（Comic.charge 的节点）
 
 
 func _init(k: Variant = null, p: Variant = null) -> void:
@@ -249,10 +251,30 @@ func tick(_dt: float, rdt: float) -> void:
 			_tick_fire_wait()
 		ST_RECOVER:
 			_tick_recover(cdt)
+	_comic_tick()
 	if not _shots.is_empty():
 		_tick_shots(cdt)
 	if not _twins.is_empty():
 		_tick_twins(cdt)
+
+
+## 漫画风的蓄力气焰：凝矛 / 定势期间挂在矛尖上（锯齿气焰、墨方块、速度线、脚下的火丝），别的时候收掉
+func _comic_tick() -> void:
+	if _st != ST_FORM and _st != ST_SETTLE and _st != ST_FIRE:
+		if _cfx != null:
+			Comic.charge_end(_cfx)
+			_cfx = null
+		return
+	var n: Variant = _form_node()
+	var d := _aim_dir().normalized()
+	var tip := _form_center() + d * maxf(_form_len, FORM_LEN0) * 0.5
+	if n is Node3D:
+		d = -((n as Node3D).global_basis.z).normalized()
+		if (n as Object).has_method("tip_pos"):
+			tip = (n as Object).call("tip_pos")
+	var c: Vector3 = player.center()
+	var fy := float(kit.floor_y(c))
+	_cfx = Comic.charge(_cfx, tip, d, _tier, Vector3(c.x, fy, c.z) if c.y - fy < 2.5 else Vector3.INF, bool(kit.aw()))
 
 
 ## 人还在不在这一招里（被闪现 / 护体取消、落地、挨打都会离开）
@@ -320,7 +342,8 @@ func _hold_full(rdt: float) -> void:
 		_full_beat = 1.0 / FULL_BREATH_HZ
 		IDS.call_on(_form_node(), "surge", [0.1])
 		IDS.call_on(_form_node(), "flash", [0.5])
-		kit.vfx("sparks", [kit.fx_root(), c, _aim_dir(), 5, bool(kit.aw())])
+		if not Comic.ready():
+			kit.vfx("sparks", [kit.fx_root(), c, _aim_dir(), 5, bool(kit.aw())])
 	if _full_t - rdt <= 0.0:
 		_note("full_hold", _held)
 
@@ -330,7 +353,9 @@ func _on_tier() -> void:
 	var c := _form_center()
 	_note("tier%d" % _tier, _held)
 	kit.fx_send(IDS.FX_FORM, c, _aim_dir(), IDS.roll(IDS.FORM_CHG_TIER, _tier, aw_on))
-	kit.vfx("flare", [c, 0.45 + 0.25 * float(_tier), aw_on, 0.1])
+	var comic := Comic.tier_up(c + _aim_dir().normalized() * maxf(_form_len, FORM_LEN0) * 0.5, _aim_dir(), _tier, aw_on)
+	if not comic:
+		kit.vfx("flare", [c, 0.45 + 0.25 * float(_tier), aw_on, 0.1])
 	Sfx.play("perfect", -13.0, 1.05 + 0.25 * float(_tier))
 	var n: Variant = _form_node()
 	if n == null:
@@ -340,7 +365,8 @@ func _on_tier() -> void:
 		IDS.call_on(n, "appear", [0.18])
 	IDS.call_on(n, "surge", [0.12])
 	IDS.call_on(n, "flash", [0.6 + 0.2 * float(_tier)])
-	kit.vfx("sparks", [kit.fx_root(), c, _aim_dir(), 6 + 3 * _tier, aw_on])
+	if not comic:
+		kit.vfx("sparks", [kit.fx_root(), c, _aim_dir(), 6 + 3 * _tier, aw_on])
 
 
 func _begin_settle() -> void:
@@ -458,7 +484,7 @@ func _form_grow(rdt: float) -> void:
 	_zap_t -= rdt
 	if _zap_t <= 0.0:
 		_zap_t = FORM_ZAP * randf_range(0.6, 1.4) * (2.0 if Vfx.lite else 1.0)
-		if (n as Object).has_method("shaft_pos"):
+		if (n as Object).has_method("shaft_pos") and not Comic.ready():      # 漫画风：折线细电由 Comic.charge 自己打
 			var c := _form_center()
 			var r := Vector3(randf_range(-1.0, 1.0), randf_range(-0.5, 1.0), randf_range(-1.0, 1.0))
 			if r.length_squared() < 0.01:
@@ -629,8 +655,12 @@ func _fire() -> void:
 	IDS.call_on(vis, "fly", [vis_from, plan_end, speed, Callable(), {"keep": 0.5}])
 	shot["vis"] = weakref(vis) if IDS.ok(vis) else null
 	_tear_fx(from, plan_end, speed, aw_on)
-	kit.vfx("ring", [kit.fx_root(), from, dir, 0.9 + 0.35 * float(tier_n), aw_on])
-	kit.vfx("flare", [from, 0.9 + 0.3 * float(tier_n), aw_on, 0.12])
+	if not Comic.launch(vis_from, dir, tier_n, aw_on, float(kit.floor_y(from))):
+		kit.vfx("ring", [kit.fx_root(), from, dir, 0.9 + 0.35 * float(tier_n), aw_on])
+		kit.vfx("flare", [from, 0.9 + 0.3 * float(tier_n), aw_on, 0.12])
+	var kk: Variant = kit
+	shot["cfx"] = Comic.lance(tier_n, aw_on, func(p: Vector3) -> float: return float(kk.floor_y(p)) if is_instance_valid(kk) else p.y - 100.0)
+	Comic.lance_at(shot["cfx"], vis_from, dir)
 	_release_post(from, tier_n, aw_on)
 	Sfx.play("thunder", -7.0, 1.55 - 0.15 * float(tier_n))
 	_fire_rt = Time.get_ticks_msec() * 0.001      # 12-08 镜头：先定在远处看矛飞出去，再猛地推回来（cam()）
@@ -658,7 +688,7 @@ func _fire() -> void:
 func _release_post(from: Vector3, tier_n: int, aw_on: bool) -> void:
 	var i := tier_n - 1
 	kit.post("pulse", [from, float(IDS.CHG_PULSE[i]), {"blur": 1.6, "chroma": 1.5, "dur": float(IDS.CHG_PULSE_DUR[i]),
-			"aw": aw_on, "veil": 1.4, "flat": true, "fresh": true}])
+			"aw": aw_on, "veil": 0.45 if Comic.on else 1.4, "flat": true, "fresh": true}])      # 漫画风：不要过曝发灰那一下
 	kit.post("streak", [from, float(IDS.CHG_STREAK[i]), aw_on, 0.16 + 0.05 * float(tier_n)])
 	kit.post("prism", [float(IDS.CHG_PRISM[i]), 0.35 + 0.1 * float(tier_n), 2 | 4])
 	_rush_need = float(IDS.CHG_RUSH_T[i])
@@ -737,6 +767,7 @@ func _tick_shots(cdt: float) -> void:
 		var shot: Dictionary = _shots[i]
 		if not bool(shot["landed"]):
 			_advance(shot, float(shot["speed"]) * cdt)
+			Comic.lance_at(shot.get("cfx"), shot["pos"], shot["dir"])
 		_tick_tears(shot, cdt)
 		if bool(shot["landed"]) and (shot["segs"] as Array).is_empty():
 			_shots.remove_at(i)
@@ -807,7 +838,8 @@ func _strike(shot: Dictionary, a: Vector3, b: Vector3) -> void:
 		shot["hits"] = int(shot["hits"]) + 1
 		stat["hit"] = int(stat["hit"]) + 1
 		var cp := a + d * along
-		kit.vfx("impact", [kit.fx_root(), cp, -d, 0.7 + 0.25 * float(shot["tier"]), bool(shot["aw"])])
+		if not Comic.hit(Proj.aim_of(e), d, int(shot["tier"]), bool(shot["aw"])):
+			kit.vfx("impact", [kit.fx_root(), cp, -d, 0.7 + 0.25 * float(shot["tier"]), bool(shot["aw"])])
 		_note("hit", {"res": res, "s": float(shot["s"]) + along, "id": id})
 		if float(shot["first_s"]) < 0.0:
 			shot["first_s"] = float(shot["s"]) + along
@@ -878,14 +910,18 @@ func _split(shot: Dictionary) -> void:
 			end = p + td * IDS.CHG_RANGE
 		var vis: Variant = IDS.soft("spear", "make", [kit.fx_root(), float(IDS.CHG_LEN[tier_n - 1]) * IDS.CHG_TWIN_LEN_K, aw_on])
 		IDS.call_on(vis, "fly", [p, end, speed, Callable(), {"keep": 0.6}])
-		_twins.append({"pos": p, "dir": td, "left": p.distance_to(end), "ground": ground, "end": end, "speed": speed, "tier": tier_n,
+		var tcfx: Variant = Comic.lance(maxi(tier_n - 1, 1), aw_on, Callable(), 0.75)
+		Comic.lance_at(tcfx, p, td)
+		_twins.append({"cfx": tcfx, "pos": p, "dir": td, "left": p.distance_to(end), "ground": ground, "end": end, "speed": speed, "tier": tier_n,
 			"r": float(shot["r"]) * IDS.CHG_TWIN_R_K, "r_real": float(shot["r_real"]) * IDS.CHG_TWIN_R_K, "done": {}, "aw": aw_on,
 			"vis": weakref(vis) if IDS.ok(vis) else null})
-		kit.vfx("bolt", [kit.fx_root(), p, p + td * 5.0, aw_on, {"width": 0.06, "life": 0.25, "forks": 2, "ends": 0, "smoke": false, "glow": 1.5}])
+		if not Comic.ready():
+			kit.vfx("bolt", [kit.fx_root(), p, p + td * 5.0, aw_on, {"width": 0.06, "life": 0.25, "forks": 2, "ends": 0, "smoke": false, "glow": 1.5}])
 		kit.fx_send(IDS.FX_FIRE2, p, end - p, IDS.roll(maxi(tier_n - 1, 1), int(speed * 0.5), aw_on))
 	# 分叉那一下：一团光 + 一圈环 + 雷声
-	kit.vfx("flare", [p, 1.1 + 0.2 * float(tier_n), aw_on, 0.12])
-	kit.vfx("ring", [kit.fx_root(), p, d, 1.4 + 0.3 * float(tier_n), aw_on, {"life": 0.35, "flare": false}])
+	if not Comic.bend(p, d, aw_on):
+		kit.vfx("flare", [p, 1.1 + 0.2 * float(tier_n), aw_on, 0.12])
+		kit.vfx("ring", [kit.fx_root(), p, d, 1.4 + 0.3 * float(tier_n), aw_on, {"life": 0.35, "flare": false}])
 	kit.post("streak", [p, 0.8, aw_on, 0.12])
 	Sfx.play("thunder", -9.0, 1.4)
 	stat["split"] = int(stat.get("split", 0)) + 1
@@ -905,6 +941,7 @@ func _tick_twins(cdt: float) -> void:
 			tw["pos"] = b
 			tw["left"] = float(tw["left"]) - st
 			step -= st
+		Comic.lance_at(tw.get("cfx"), tw["pos"], tw["dir"])
 		if float(tw["left"]) <= 0.0005:
 			_twin_land(tw)
 			_twins.remove_at(i)
@@ -940,7 +977,8 @@ func _twin_strike(tw: Dictionary, a: Vector3, b: Vector3) -> void:
 			continue
 		stat["twin_hit"] = int(stat.get("twin_hit", 0)) + 1
 		var cp := a + d * clampf((Proj.aim_of(e) - a).dot(d), 0.0, a.distance_to(b))
-		kit.vfx("impact", [kit.fx_root(), cp, -d, 0.8 + 0.25 * float(tw["tier"]), bool(tw["aw"])])
+		if not Comic.hit(Proj.aim_of(e), d, maxi(int(tw["tier"]) - 1, 1), bool(tw["aw"])):
+			kit.vfx("impact", [kit.fx_root(), cp, -d, 0.8 + 0.25 * float(tw["tier"]), bool(tw["aw"])])
 		_note("twin_hit", {"res": res, "id": id})
 
 
@@ -949,8 +987,10 @@ func _twin_land(tw: Dictionary) -> void:
 	var aw_on := bool(tw["aw"])
 	var tier_n := int(tw["tier"])
 	var vis: Variant = (tw["vis"] as WeakRef).get_ref() if tw["vis"] is WeakRef else null
+	Comic.lance_end(tw.get("cfx"))
 	if not bool(tw["ground"]):
-		kit.vfx("flare", [end, 0.9, aw_on, 0.1])
+		if not Comic.bend(end, tw["dir"], aw_on):
+			kit.vfx("flare", [end, 0.9, aw_on, 0.1])
 		if IDS.ok(vis):
 			IDS.call_on(vis, "vanish", [0.15, true])
 		return
@@ -1001,8 +1041,9 @@ func _bend(shot: Dictionary) -> void:
 	var land := _march(p, dv)
 	IDS.call_on(_vis(shot), "fly", [p, land, speed, Callable(), {"keep": 1.0}])
 	_tear_fx(p, land, speed, aw_on)
-	kit.vfx("bolt", [kit.fx_root(), p, land, aw_on, {}])
-	kit.vfx("flare", [p, 0.6, aw_on, 0.08])
+	if not Comic.bend(p, dv, aw_on):
+		kit.vfx("bolt", [kit.fx_root(), p, land, aw_on, {}])
+		kit.vfx("flare", [p, 0.6, aw_on, 0.08])
 	kit.fx_send(IDS.FX_FIRE2, p, land - p, IDS.roll(int(shot["tier"]), int(speed * 0.5), aw_on))
 	shot["fire2"] = true
 	_note("bend", {"s": float(shot["s"]), "h": h})
@@ -1021,6 +1062,7 @@ func _land(shot: Dictionary, pos: Vector3, why: String) -> void:
 	shot["why"] = why
 	shot["t_land"] = float(kit.now())
 	shot["ct_land"] = _ct
+	Comic.lance_end(shot.get("cfx"))
 	var tier_n := int(shot["tier"])
 	var aw_on := bool(shot["aw"])
 	var d: Vector3 = shot["dir"]
@@ -1102,6 +1144,16 @@ static func land_fx(rp: Vector3, d: Vector3, tier_n: int, aw_on: bool, root: Var
 	var lite := Vfx.lite
 	var g := rp + Vector3.UP * 0.06
 	var col := Color(1.0, 0.86, 0.55) if aw_on else Color(0.82, 0.9, 1.0)
+	# 2026-12-14 漫画风（负责人：「漫画的感觉不够，有点太写实了」）：锯齿爆花 + 菱形雷印 + 墨池火丝 + 墨方块，整套在 Comic.land；
+	# 老的雷柱 / 光环 / 尘墙 / 烟柱 / 火花不画，只留拟声字、空间波动、场景打光、碎石和声音
+	if Comic.land(rp, d, t, aw_on, rad):
+		Vfx.flash_light(rp + Vector3.UP * 1.5, col, 5.0 + 3.0 * float(t), rad * 3.0, 0.3)
+		ComicSfx.pop(rp + Vector3.UP * 3.0, "BUMP!", {"size": 0.9 + 0.12 * float(t), "life": 0.8 + 0.05 * float(t)})
+		Vfx.space_ring(rp + Vector3.UP * 0.5, rad * (2.6 + 0.4 * float(t)), col, 0.55 + 0.1 * float(t), 0.05 + 0.02 * float(t))
+		Vfx.debris(rp + Vector3.UP * 0.3, Vector3.UP, [Color(0.2, 0.22, 0.6), Color(0.12, 0.1, 0.34), Color(0.44, 0.43, 0.5), Color(0.95, 0.95, 1.0)], int(float(8 + 6 * t) * (0.5 if lite else 1.0)), 10.0 + 4.0 * float(t), 1.1 + 0.3 * float(t))
+		Sfx.play("fist_boom", -6.0 + 1.5 * float(t), 1.0 - 0.1 * float(t))
+		Sfx.play("thunder", -5.0 + 1.0 * float(t), 0.9 - 0.08 * float(t))
+		return
 	# 1 天上砸下来的雷柱（lead 0 = 和矛同一刻到）+ 白炽爆心
 	IDS.soft("vfx", "strike", [root, rp, rad * 0.55, aw_on, {"lead": 0.0, "big": t - 1, "height": 10.0 + 4.0 * float(t)}])
 	IDS.soft("vfx", "impact", [root, rp, Vector3.UP, 1.8 + 1.0 * float(t), aw_on])
@@ -1165,8 +1217,9 @@ func _burst(pos: Vector3, aw_on: bool) -> void:
 		return
 	var got: Array = kit.area(pos, float(IDS.CHG_BLAST[2]), IDS.HIT["chg_burst"])
 	stat["burst"] = int(stat["burst"]) + 1
-	kit.vfx("strike", [kit.fx_root(), pos, float(IDS.CHG_BLAST[2]) * 0.6, aw_on, {"lead": 0.0, "big": 1}])
-	kit.vfx("flare", [pos + Vector3.UP * 0.6, 1.2, aw_on, 0.1])
+	if not Comic.blast(pos, aw_on, float(IDS.CHG_BLAST[2])):
+		kit.vfx("strike", [kit.fx_root(), pos, float(IDS.CHG_BLAST[2]) * 0.6, aw_on, {"lead": 0.0, "big": 1}])
+		kit.vfx("flare", [pos + Vector3.UP * 0.6, 1.2, aw_on, 0.1])
 	Sfx.play("thunder", -8.0, 1.1)
 	_note("burst", got.size())
 
@@ -1304,7 +1357,8 @@ func _abort(why: String) -> void:
 		var c := _form_center()
 		_form_drop(true)
 		kit.fx_send(IDS.FX_FORM, c, Vector3.UP, IDS.roll(IDS.FORM_CHG_OFF, _tier, bool(kit.aw())))
-		kit.vfx("sparks", [kit.fx_root(), c, Vector3.UP, 6, bool(kit.aw())])
+		if not Comic.fizzle(c, bool(kit.aw())):
+			kit.vfx("sparks", [kit.fx_root(), c, Vector3.UP, 6, bool(kit.aw())])
 		stat["cancel"] = int(stat["cancel"]) + 1
 	_restore_target()
 	_note("cancel", why)
@@ -1319,12 +1373,16 @@ func cancel() -> void:
 func clear() -> void:
 	_st = ST_OFF
 	_form_drop(false)
+	Comic.charge_end(_cfx)
+	_cfx = null
 	for shot: Dictionary in _shots:
+		Comic.lance_end(shot.get("cfx"))
 		var v: Variant = _vis(shot)
 		if v != null and not bool(shot["landed"]):
 			IDS.call_on(v, "pop", [])
 	_shots.clear()
 	for tw: Dictionary in _twins:
+		Comic.lance_end(tw.get("cfx"))
 		var tv: Variant = (tw["vis"] as WeakRef).get_ref() if tw["vis"] is WeakRef else null
 		if IDS.ok(tv):
 			IDS.call_on(tv, "pop", [])
@@ -1423,10 +1481,12 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 						IDS.call_on(n, "dissolve_in", [0.3])      # 远端：一档出来的那根也是消融幻化出来
 					else:
 						IDS.call_on(n, "appear", [0.15])
-				IDS.soft("vfx", "flare", [pos, 0.45 + 0.25 * float(tier_n), aw_on, 0.1])
+				if not Comic.tier_up(pos + dir.normalized() * float(IDS.CHG_LEN[tier_n - 1]) * 0.5, dir, tier_n, aw_on):
+					IDS.soft("vfx", "flare", [pos, 0.45 + 0.25 * float(tier_n), aw_on, 0.1])
 			_:
 				IDS.call_on(old, "pop", [])
-				IDS.soft("vfx", "sparks", [Vfx.root, pos, Vector3.UP, 6, aw_on])
+				if not Comic.fizzle(pos, aw_on):
+					IDS.soft("vfx", "sparks", [Vfx.root, pos, Vector3.UP, 6, aw_on])
 		return true
 	var tier2 := clampi(sub, 1, 3)
 	var speed := clampf(float(val) * 2.0, 40.0, 200.0)
@@ -1440,8 +1500,10 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 		var d2 := (to - pos).normalized()
 		_remote_spear(pos, to, speed, tier2, aw_on, 0.25)
 		_remote_tear(pos, to, speed, aw_on)
-		IDS.soft("vfx", "ring", [Vfx.root, pos, d2, 0.9 + 0.35 * float(tier2), aw_on])
-		IDS.soft("vfx", "flare", [pos, 0.9 + 0.3 * float(tier2), aw_on, 0.12])
+		Comic.lance_fly(pos, to, speed, tier2, aw_on)
+		if not Comic.launch(pos, d2, tier2, aw_on, NAN):
+			IDS.soft("vfx", "ring", [Vfx.root, pos, d2, 0.9 + 0.35 * float(tier2), aw_on])
+			IDS.soft("vfx", "flare", [pos, 0.9 + 0.3 * float(tier2), aw_on, 0.12])
 		return true
 	# FX_FIRE2：折点 → 落点（落地的坑由场景破坏自己同步，桩由 FX_ROD 立）
 	var land := pos + dir.limit_length(DIVE_MAX + 6.0)
@@ -1449,15 +1511,17 @@ static func remote_fx(off: int, pos: Vector3, dir: Vector3, roll: float, _col: C
 	if ln >= 0.5:
 		_remote_spear(pos, land, speed, tier2, aw_on, 0.1)
 		_remote_tear(pos, land, speed, aw_on)
-		IDS.soft("vfx", "bolt", [Vfx.root, pos, land, aw_on, {}])
+		if not Comic.lance_fly(pos, land, speed, tier2, aw_on):
+			IDS.soft("vfx", "bolt", [Vfx.root, pos, land, aw_on, {}])
 	_remote_later(ln / speed, func() -> void:
 		land_fx(land, dir.normalized() if dir.length_squared() > 1e-6 else Vector3.DOWN, tier2, aw_on, null)
 		IDS.soft("post", "pulse", [land, float(IDS.CHG_LAND_PULSE[tier2 - 1]) * 0.6, {"aw": aw_on}]))
 	if tier2 >= 3:
 		_remote_later(ln / speed + IDS.CHG_BURST_DELAY, func() -> void:
-			IDS.soft("vfx", "strike", [Vfx.root, land, float(IDS.CHG_BLAST[2]) * 0.6, aw_on, {"lead": 0.0, "big": 1}]))
+			if not Comic.blast(land, aw_on, float(IDS.CHG_BLAST[2])):
+				IDS.soft("vfx", "strike", [Vfx.root, land, float(IDS.CHG_BLAST[2]) * 0.6, aw_on, {"lead": 0.0, "big": 1}]))
 	return true
 
 
 static func warm_nodes() -> Array:
-	return []
+	return Comic.warm_nodes()      # 漫画风着色器开机先编好，免得第一次出膛那一帧卡

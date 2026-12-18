@@ -125,6 +125,7 @@ class FaceRT:
 var shell
 var lite := false
 var built := false
+var hold_build := 0.0             # 分步搭之前先等几秒（2026-12-14，见 _build_rest）
 var build_step := 0
 var shown := false               # 页说「可以亮相了」（载入页盖够了时间）：书从星空里淡进来、镜头落位
 var reveal := 0.0
@@ -224,6 +225,14 @@ func _ready() -> void:
 func _build_rest() -> void:
 	var steps: Array = [_build_world, _build_rts, _build_book, _build_extras, _build_inspect]
 	for i in steps.size():
+		if i == 1:
+			# 2026-12-14：页的载入页（load_veil.gd）改成斜条扫入，扫的那半秒别抢帧——等 hold_build 秒再搭重的（页在载入页盖严时清零、提前放行）。
+			# 第一步（视口 / 镜头）一定要在 _ready 当帧搭完：页紧跟着就要按屏幕大小给视口定尺寸，等到后面再搭书就画不出来了（12-14 当天踩过）
+			var hb0 := Time.get_ticks_msec()
+			while hold_build > 0.0 and float(Time.get_ticks_msec() - hb0) * 0.001 < hold_build:
+				await get_tree().process_frame
+				if not is_inside_tree():
+					return
 		(steps[i] as Callable).call()
 		build_step = i + 1
 		await get_tree().process_frame

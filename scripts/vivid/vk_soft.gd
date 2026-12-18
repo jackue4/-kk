@@ -55,7 +55,8 @@ static func rr_base(base: Rect2, rad: Variant, k: float, ref_y: float, seg := 6)
 		[base.end - Vector2(rs.z, rs.z), rs.z, 0.0],
 		[Vector2(base.position.x + rs.w, base.end.y - rs.w), rs.w, PI * 0.5],
 	]
-	for c: Array in cs:
+	for corner in 4:
+		var c: Array = cs[corner]
 		var ctr: Vector2 = c[0]
 		var r: float = c[1]
 		var a0: float = c[2]
@@ -65,7 +66,10 @@ static func rr_base(base: Rect2, rad: Variant, k: float, ref_y: float, seg := 6)
 		var n := seg if r > 6.0 else 3
 		var tab := _arc_tab(n)
 		var q := int(roundf(a0 / (PI * 0.5))) % 4
-		for i in n + 1:
+		# 相邻圆角相切时共用下一段的起点。两端各算一次会因小数布局舍入产生倒刺，导致整块无法三角化。
+		var side := base.size.x if corner % 2 == 0 else base.size.y
+		var tangent := side - r - rs[(corner + 1) % 4] <= 0.001
+		for i in (n if tangent else n + 1):
 			pts.append(ctr + (tab[q * (n + 1) + i] as Vector2) * r)
 	if k != 0.0:
 		for i in pts.size():

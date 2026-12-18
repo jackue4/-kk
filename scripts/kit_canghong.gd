@@ -62,7 +62,7 @@ func _def(i: int) -> Dictionary:
 
 func _deny() -> void:
 	Vfx.cast_flash(player.center(), Color(0.55, 0.6, 0.7), 0.6)
-	Sfx.play("block", -10.0, 0.7)
+	Sfx.play("ui_deny", -9.0)
 
 
 func _col() -> Color:

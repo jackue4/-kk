@@ -62,7 +62,6 @@ const LAMP := Color(1.0, 0.84, 0.46)
 const BANNER := Color(0.82, 0.19, 0.16)
 const STONE := Color(0.76, 0.75, 0.76)
 
-var bw: BlockWorld              # 借 hub_hall.gd 的那个（只用它的构件函数）
 var font: Font
 var mobile := false
 var root: Node3D                # 看得见的东西都在这下面（开关时整体显隐；透视门复制的也是它下面的网格）
@@ -76,6 +75,11 @@ var _w: Array = []              # 水面和瀑布（flow_water 着色器）
 var _wheel: Node3D
 var _time := 0.0
 var plots: FarmPlots            # 灵田（2026-11-23 种植系统）
+## PF-90（大厅网格内存）：农场三张静态网格（地面 / 建筑点缀作物 / 水面瀑布）+ 水车两小张建完就交给显卡，CPU 这份数组（位置、法线、颜色、索引）放掉；
+## 网格开顶点压缩（位置 16 位、按网格包围盒量化，农场最大一张约 400 米宽 → 约 6 毫米一档；法线本来就是 16 位八面体、顶点色本来就是 8 位）。
+## 农场没有运行时改顶点的东西（主城那两张有擂台台面破坏改顶点缓冲，不能压）。--pf90-baseline 全走旧路；--pf90-nocompress 只关压缩
+var _pf90_base := OS.get_cmdline_user_args().has("--pf90-baseline")
+var _pf90_ami: MeshInstance3D           # 建筑点缀那张（自检 pet_clutter 要读回它的顶点位置）
 
 
 func _ready() -> void:
@@ -98,10 +102,15 @@ func _ready() -> void:
 	_build_scenery()
 	_build_people()
 	_commit(_g, WORLD_SHADER, true)
-	_commit(_a, WORLD_SHADER, true)
+	_pf90_ami = _commit(_a, WORLD_SHADER, true)
 	_commit(_w, WATER_SHADER, false)
 	_build_wheel()
 	_build_signs()
+	if not _pf90_base:
+		# PF-90：网格都交了（水车轴座那张也在 _build_wheel 里交了），运行时没人再读这几组数组（pet_clutter 改成从网格读回）
+		_a = _arr()
+		_g = _arr()
+		_w = _arr()
 	plots = FarmPlots.new()
 	plots.name = "Plots"
 	plots.font = font
@@ -136,7 +145,7 @@ func tick(dt: float) -> void:
 
 ## 在网格数组 a 里搭一座牌坊门：xf = 门的坐标系（原点 = 门洞底边中点，本地 X 横跨门洞，-Z / +Z 是门的两面），yaw = xf 绕竖轴的角度。
 ## 两根木柱立在石墩上、两道横梁夹一块匾（匾上的字另外挂 Label3D）、一顶黛紫瓦的屋檐和金色的脊饰；两根柱子外侧各垂一面红幡。
-static func build_gate(b: BlockWorld, a: Array, xf: Transform3D, yaw: float) -> void:
+static func build_gate(a: Array, xf: Transform3D, yaw: float) -> void:
 	var hw := GATE_W * 0.5
 	var col_h := GATE_H + 2.4
 	for sx: float in [-1.0, 1.0]:
@@ -154,7 +163,7 @@ static func build_gate(b: BlockWorld, a: Array, xf: Transform3D, yaw: float) -> 
 	BlockWorld._box(a, Vector3(3.6, 1.3, 0.5), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, GATE_H + 1.45, 0.0)), WOOD_D)
 	BlockWorld._box(a, Vector3(3.1, 0.95, 0.62), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, GATE_H + 1.45, 0.0)), Color(0.96, 0.88, 0.62), 0.0, 1.0)
 	BlockWorld._box(a, Vector3(GATE_W + 5.6, 0.5, 1.1), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, GATE_H + 2.35, 0.0)), WOOD)
-	b._roof(a, xf * Vector3(0.0, GATE_H + 2.55, 0.0), GATE_W + 4.4, 1.4, yaw, ROOF)
+	BlockWorld._roof(a, xf * Vector3(0.0, GATE_H + 2.55, 0.0), GATE_W + 4.4, 1.4, yaw, ROOF)
 	for sx: float in [-1.0, 1.0]:
 		BlockWorld._box(a, Vector3(0.5, 0.9, 0.5), xf * Transform3D(Basis.IDENTITY, Vector3(sx * (GATE_W + 4.4) * 0.25, GATE_H + 4.85, 0.0)), GOLD, 0.2, 1.0)
 	BlockWorld._box(a, Vector3(0.8, 0.8, 0.8), xf * Transform3D(Basis(Vector3.UP, PI * 0.25), Vector3(0.0, GATE_H + 4.85, 0.0)), GOLD, 0.25, 1.0)
@@ -441,7 +450,7 @@ func _commit(a: Array, shader: Shader, shadow: bool) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_COLOR] = a[2]
 	arrays[Mesh.ARRAY_INDEX] = a[3]
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _pf90_flags())
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	var m := ShaderMaterial.new()
@@ -452,6 +461,14 @@ func _commit(a: Array, shader: Shader, shadow: bool) -> MeshInstance3D:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	return mi
+
+
+## PF-90：建网格时的格式标记。默认开顶点压缩（见文件变量 _pf90_base 那段说明）；--pf90-baseline / --pf90-nocompress 不压
+static func _pf90_flags() -> int:
+	var args := OS.get_cmdline_user_args()
+	if args.has("--pf90-baseline") or args.has("--pf90-nocompress"):
+		return 0
+	return Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
 
 
 # ---------- 构件 ----------
@@ -529,7 +546,7 @@ func _bamboo(cx: float, cz: float, n: int, spread: float, rng: RandomNumberGener
 
 
 func _tree(x: float, z: float, s: float, style: int, rng: RandomNumberGenerator, y := 0.0) -> void:
-	bw._blossom(_a, Vector3(x, y, z), s, rng, style)
+	BlockWorld._blossom(_a, Vector3(x, y, z), s, rng, style)
 	_block(x - 0.6, z - 0.6, x + 0.6, z + 0.6, y + 3.0)
 
 
@@ -555,9 +572,9 @@ func _build_hall() -> void:
 	rng.seed = 2026112101
 	var y := TERRACE_H
 	# 殿：中间两层，两侧各一间耳房（门都朝南）
-	bw._hall(_a, Vector3(0.0, y, HALL_Z), 20.0, 12.0, 7.2, PI, 0, 2)
+	BlockWorld._hall(_a, Vector3(0.0, y, HALL_Z), 20.0, 12.0, 7.2, PI, 0, 2)
 	for sx: float in [-1.0, 1.0]:
-		bw._hall(_a, Vector3(sx * 15.5, y, HALL_Z + 0.5), 9.0, 9.5, 5.2, PI, 0, 1)
+		BlockWorld._hall(_a, Vector3(sx * 15.5, y, HALL_Z + 0.5), 9.0, 9.5, 5.2, PI, 0, 1)
 	# 正门透着暖光（门框 + 发光的门 + 门上一枚金色的圆徽）；耳房两扇亮窗
 	var fz := HALL_Z + 6.1
 	_b(Vector3(4.4, 4.6, 0.3), Vector3(0.0, y + 0.7 + 2.3, fz), WOOD_D)
@@ -590,7 +607,7 @@ func _build_hall() -> void:
 	# 殿前庭院：两株矮松、两只石灯笼
 	for sx: float in [-1.0, 1.0]:
 		_toro(sx * 9.5, -36.0, y, 0.9)
-		bw._bush(_a, Vector3(sx * 13.0, y, -37.0), 1.2, Color(0.30, 0.56, 0.26), rng)
+		BlockWorld._bush(_a, Vector3(sx * 13.0, y, -37.0), 1.2, Color(0.30, 0.56, 0.26), rng)
 	# 莲池：荷叶、荷花
 	for q in 34:
 		var lx := rng.randf_range(-23.5, 23.5)
@@ -614,7 +631,7 @@ func _build_hall() -> void:
 		for q in 3:
 			var bx := float(r[1]) + rng.randf_range(-4.0, 4.0)
 			var bz := -36.0 + rng.randf_range(-3.0, 3.0)
-			bw._bush(_a, Vector3(bx, maxf(_h_at(bx, bz), 0.0), bz), 0.9, Color(0.36, 0.60, 0.28), rng)
+			BlockWorld._bush(_a, Vector3(bx, maxf(_h_at(bx, bz), 0.0), bz), 0.9, Color(0.36, 0.60, 0.28), rng)
 	# 殿后：樱、绿树、竹丛；东北角紫藤
 	for t: Array in [[-22.0, -53.0, 1.5, 1], [-10.0, -54.5, 1.2, 2], [11.0, -54.5, 1.3, 1], [22.0, -53.0, 1.2, 2], [-34.0, -42.0, 1.3, 1],
 			[34.0, -44.0, 1.45, 0], [0.0, -55.5, 1.3, 1]]:
@@ -638,7 +655,7 @@ func _build_axis() -> void:
 	rng.seed = 2026112102
 	# 南门：门洞里是回主城的透视门（hub_portal.gd）；本地 yaw 0 搭，两面一样
 	var gx := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, GATE_Z))
-	build_gate(bw, _a, gx, 0.0)
+	build_gate(_a, gx, 0.0)
 	for sx: float in [-1.0, 1.0]:
 		# 2026-11-23：门柱按石墩的真实大小（1.8 米见方）挡人（原来按两米格登记，八米的门洞只剩中间不到四米能走）；红幡在三米以上，不登记
 		_block_fine(sx * (GATE_W * 0.5 + 0.5) - 0.9, GATE_Z - 0.9, sx * (GATE_W * 0.5 + 0.5) + 0.9, GATE_Z + 0.9, GATE_H + 6.0)
@@ -688,7 +705,7 @@ func _build_fields() -> void:
 	_b(Vector3(9.4, 0.6, 0.9), sg + Vector3(0.0, 5.3, 0.0), WOOD_D)
 	_b(Vector3(5.0, 1.5, 0.3), sg + Vector3(0.0, 4.3, 0.18), WOOD_D)
 	_b(Vector3(4.5, 1.15, 0.36), sg + Vector3(0.0, 4.3, 0.2), Color(0.96, 0.88, 0.62), 0.0, 0.0, 1.0)
-	bw._roof(_a, sg + Vector3(0.0, 5.6, 0.0), 9.0, 0.9, 0.0, ROOF)
+	BlockWorld._roof(_a, sg + Vector3(0.0, 5.6, 0.0), 9.0, 0.9, 0.0, ROOF)
 	# 木桥：两道扶栏
 	for br: Array in [[11.0, 2.0, 0], [11.0, -14.0, 0], [24.0, -23.0, 1], [24.0, -5.0, 1], [24.0, 11.0, 1], [48.0, 11.0, 1], [37.0, 20.0, 0], [48.0, -5.0, 1]]:
 		var bx := float(br[0])
@@ -731,7 +748,7 @@ func _build_fields() -> void:
 			_b(Vector3(0.45, 4.2, 0.45), sc + Vector3(cx, 2.1, cz), WOOD)
 			_block(sc.x + cx - 0.3, sc.z + cz - 0.3, sc.x + cx + 0.3, sc.z + cz + 0.3, 4.2)
 	_b(Vector3(12.0, 0.4, 9.2), sc + Vector3(0.0, 4.3, 0.0), WOOD_D)
-	bw._roof(_a, sc + Vector3(0.0, 4.5, 0.0), 11.6, 8.8, 0.0, ROOF)
+	BlockWorld._roof(_a, sc + Vector3(0.0, 4.5, 0.0), 11.6, 8.8, 0.0, ROOF)
 	_b(Vector3(3.6, 0.3, 1.4), sc + Vector3(-2.0, 1.1, -2.6), WOOD)
 	for lx: float in [-3.5, -0.5]:
 		_b(Vector3(0.25, 1.0, 0.25), sc + Vector3(lx, 0.5, -2.6), WOOD_D)
@@ -774,7 +791,7 @@ func _build_fields() -> void:
 	_b(Vector3(4.6, 1.0, 1.4), st + Vector3(0.0, 0.5, 0.6), WOOD)
 	for q in 4:
 		_b(Vector3(0.7, 0.5, 0.7), st + Vector3(-1.6 + 1.05 * float(q), 1.25, 0.6), fills[q], 0.0, 0.0, 0.92)
-	bw._roof(_a, st + Vector3(0.0, 3.0, 0.0), 4.4, 2.8, 0.0, ROOF)
+	BlockWorld._roof(_a, st + Vector3(0.0, 3.0, 0.0), 4.4, 2.8, 0.0, ROOF)
 	_b(Vector3(0.9, 1.8, 0.1), st + Vector3(2.6, 2.0, 1.5), BANNER, 0.0, 0.0, 0.95)
 	_block(st.x - 2.4, st.z - 1.6, st.x + 2.4, st.z + 1.6, 3.0)
 	# 东沿一排竹子、几丛花
@@ -805,7 +822,7 @@ func _build_wheel() -> void:
 	arrays[Mesh.ARRAY_COLOR] = a[2]
 	arrays[Mesh.ARRAY_INDEX] = a[3]
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, _pf90_flags())
 	_wheel = Node3D.new()
 	_wheel.position = Vector3(45.0, 2.1, -23.0)
 	root.add_child(_wheel)
@@ -857,7 +874,7 @@ func _build_scenery() -> void:
 		var bz := rng.randf_range(-50.0, 50.0)
 		var inside_pet := bx > PET_X0 - 2.0 and bx < PET_X1 + 2.0 and bz > PET_Z0 - 2.0 and bz < PET_Z1 + 2.0
 		if _free(bx, bz) and not inside_pet and absf(bx) > 9.0:
-			bw._bush(_a, Vector3(bx, 0.0, bz), rng.randf_range(0.8, 1.1), Color(0.36, 0.62, 0.26) * rng.randf_range(0.9, 1.12), rng)
+			BlockWorld._bush(_a, Vector3(bx, 0.0, bz), rng.randf_range(0.8, 1.1), Color(0.36, 0.62, 0.26) * rng.randf_range(0.9, 1.12), rng)
 	for f: Array in [[-20.0, 46.0], [22.0, 48.0], [-46.0, -40.0], [44.0, -44.0], [-8.0, -40.0]]:
 		_flowers(float(f[0]), float(f[1]), maxf(_h_at(float(f[0]), float(f[1])), 0.0), rng, 5, 1.5)
 	# 西南角的泉眼：一圈石头围着，水从岛边落下去（那一面就是瀑布，见 _mesh_ground）
@@ -887,9 +904,9 @@ func _build_scenery() -> void:
 			var sk := s2 * (0.8 - 0.22 * float(k))
 			_b(Vector3(sk, 5.0, sk * 0.8), ip - Vector3(0, 5.0 + 4.6 * float(k), 0), Color(0.62, 0.61, 0.66) * (1.0 - 0.08 * float(k)), 0.3 * float(q) + 0.2 * float(k))
 		if q % 2 == 0:
-			bw._blossom(_a, ip + Vector3(-s2 * 0.2, 1.0, 0.0), 1.5, rng, 1)
+			BlockWorld._blossom(_a, ip + Vector3(-s2 * 0.2, 1.0, 0.0), 1.5, rng, 1)
 		else:
-			bw._hall(_a, ip + Vector3(0.0, 1.0, 0.0), 7.0, 7.0, 5.0, 0.0, 0, 2)
+			BlockWorld._hall(_a, ip + Vector3(0.0, 1.0, 0.0), 7.0, 7.0, 5.0, 0.0, 0, 2)
 		BlockWorld._box(_w, Vector3(3.0, 26.0, 0.6), Transform3D(Basis(Vector3.UP, 0.3 * float(q)), ip + Vector3(s2 * 0.3, -13.0, s2 * 0.41)), Color(0.74, 0.93, 1.0), 0.5, 1.0)
 
 
@@ -1007,6 +1024,9 @@ func pet_clutter() -> Array:
 	var n := 0
 	var over := 0
 	var v: PackedVector3Array = _a[0]
+	if v.is_empty() and _pf90_ami != null and _pf90_ami.mesh != null:
+		# PF-90：数组建完放掉了，自检时从网格读回顶点位置（压缩过的读回来按包围盒还原，差几毫米，不影响这里的判断）
+		v = (_pf90_ami.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	for p in v:
 		if p.x > PET_X0 + 0.5 and p.x < PET_X1 - 0.5 and p.z > PET_Z0 + 0.5 and p.z < PET_Z1 - 0.5 and p.y > 0.02 and p.y < 40.0:
 			if p.y < 2.5:

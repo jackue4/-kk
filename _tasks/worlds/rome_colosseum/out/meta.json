@@ -1,0 +1,309 @@
+{
+ "area": "意大利 罗马 斗兽场一带",
+ "size_px": 1024,
+ "meters_per_pixel": 1,
+ "orientation": "北在上（UTM 33N 网格北），x 向东，y 向南",
+ "center_latlon": [
+  41.8895,
+  12.4905
+ ],
+ "bbox_south_west_north_east": [
+  41.884748821811236,
+  12.484145714600787,
+  41.89423260103921,
+  12.496837893817215
+ ],
+ "terrain_height_16bit.png": "海拔米 = 11 + 像素值 / 65535 × 43（该区海拔范围 11～54 米）",
+ "terrain_height.r16": "同上，小端 uint16 裸数据 3456×3456，给游戏读",
+ "building_height_16bit.png": "离地楼高米 = 像素值 / 10，0 = 没有楼；building_height.r16 是同样编码的裸数据",
+ "landuse.png": "0 空地 1 水 2 绿地 3 道路 4 铁路 5 桥 6 建筑 7 树林 8 沙滩",
+ "terrain_range_m": [
+  11.9,
+  53.2
+ ],
+ "terrain_percentile_1_50_99_m": [
+  13.4,
+  32.2,
+  51.3
+ ],
+ "slope_share": {
+  "<3°": 0.401,
+  "3~8°": 0.304,
+  "8~20°": 0.203,
+  ">20°": 0.092
+ },
+ "landuse_share": {
+  "空地": 0.236,
+  "水": 0.0,
+  "绿地": 0.31,
+  "道路": 0.175,
+  "铁路": 0.006,
+  "桥": 0.0,
+  "建筑": 0.229,
+  "树林": 0.043,
+  "沙滩": 0.0
+ },
+ "open_flat_circles": {
+  "说明": "坡度<6°且没有楼 / 水 / 树 / 铁路的空地里，能放下的最大圆（互不重叠）",
+  "圆": [
+   {
+    "x": 731,
+    "y": 681,
+    "diameter_m": 107
+   },
+   {
+    "x": 953,
+    "y": 267,
+    "diameter_m": 98
+   },
+   {
+    "x": 159,
+    "y": 0,
+    "diameter_m": 90
+   },
+   {
+    "x": 155,
+    "y": 935,
+    "diameter_m": 87
+   }
+  ]
+ },
+ "open_ignoring_slope_circles": {
+  "说明": "不看坡度，只避开楼 / 水 / 树 / 铁路",
+  "圆": [
+   {
+    "x": 186,
+    "y": 988,
+    "diameter_m": 285
+   },
+   {
+    "x": 757,
+    "y": 962,
+    "diameter_m": 155
+   },
+   {
+    "x": 161,
+    "y": 0,
+    "diameter_m": 140
+   }
+  ]
+ },
+ "buildings": 1630,
+ "building_count_by_source": {
+  "dsm": 422,
+  "height": 1126,
+  "levels": 4,
+  "guess": 78
+ },
+ "tree_cover_share": null,
+ "tree_height_median_p90_m": null,
+ "landmarks": {
+  "Arco di Costantino": {
+   "osm_name": "Arco di Costantino",
+   "x": 525,
+   "y": 480,
+   "height_m": 21.0
+  },
+  "Arco di Tito": {
+   "osm_name": "Arco di Tito",
+   "x": 356,
+   "y": 376,
+   "height_m": 15.4
+  },
+  "Colosseo": {
+   "osm_name": "Colosseo",
+   "x": 663,
+   "y": 416,
+   "height_m": 5.7
+  },
+  "Santi Giovanni e Paolo": {
+   "osm_name": "Basilica dei Santi Giovanni e Paolo",
+   "x": 626,
+   "y": 847,
+   "height_m": 28.8
+  },
+  "Foro Romano": {
+   "osm_name": "Foro Romano",
+   "x": 3,
+   "y": 244,
+   "height_m": 8.1
+  },
+  "Parco del Colle Oppio": {
+   "osm_name": "Parco del Colle Oppio",
+   "x": 1010,
+   "y": 215,
+   "height_m": 8.9
+  },
+  "Circo Massimo": {
+   "osm_name": "Circo Massimo",
+   "x": 189,
+   "y": 993,
+   "height_m": 0.0
+  },
+  "最高的楼": {
+   "x": 641,
+   "y": 358,
+   "height_m": 48.0
+  }
+ },
+ "named_buildings_top": [
+  {
+   "name": "Santi Luca e Martina al Foro Romano",
+   "x": 73,
+   "y": 90,
+   "source": "dsm",
+   "height_m": 44.3
+  },
+  {
+   "name": "Convento dei Padri Passionisti",
+   "x": 694,
+   "y": 796,
+   "source": "dsm",
+   "height_m": 36.3
+  },
+  {
+   "name": "Chiesa di San Francesco di Paola ai Monti",
+   "x": 607,
+   "y": 34,
+   "source": "dsm",
+   "height_m": 31.1
+  },
+  {
+   "name": "Torre dei Borgia",
+   "x": 624,
+   "y": 47,
+   "source": "dsm",
+   "height_m": 31.1
+  },
+  {
+   "name": "Curia Iulia",
+   "x": 100,
+   "y": 113,
+   "source": "height",
+   "height_m": 31.0
+  },
+  {
+   "name": "Casa d'esercizi dei Passionisti",
+   "x": 725,
+   "y": 834,
+   "source": "dsm",
+   "height_m": 27.7
+  },
+  {
+   "name": "Curia dei Padri Passionisti",
+   "x": 676,
+   "y": 763,
+   "source": "dsm",
+   "height_m": 27.7
+  },
+  {
+   "name": "Basilica dei Santi Giovanni e Paolo",
+   "x": 636,
+   "y": 845,
+   "source": "dsm",
+   "height_m": 27.7
+  },
+  {
+   "name": "Torre dei Conti",
+   "x": 313,
+   "y": 51,
+   "source": "dsm",
+   "height_m": 26.8
+  },
+  {
+   "name": "Basilica di San Pietro in Vincoli",
+   "x": 747,
+   "y": 30,
+   "source": "dsm",
+   "height_m": 26.0
+  },
+  {
+   "name": "Dipartimento di Ingegneria dell'Informazione, Elettronica e Telecomunicazioni",
+   "x": 805,
+   "y": 67,
+   "source": "dsm",
+   "height_m": 26.0
+  },
+  {
+   "name": "Università Sapienza di Roma - Facoltà di Ingegneria",
+   "x": 781,
+   "y": 74,
+   "source": "dsm",
+   "height_m": 26.0
+  },
+  {
+   "name": "Hotel Forum",
+   "x": 307,
+   "y": 12,
+   "source": "dsm",
+   "height_m": 25.0
+  },
+  {
+   "name": "Chiesa dei Santi Quirico e Giulitta",
+   "x": 300,
+   "y": 3,
+   "source": "dsm",
+   "height_m": 25.0
+  },
+  {
+   "name": "Santi Cosma e Damiano",
+   "x": 270,
+   "y": 219,
+   "source": "dsm",
+   "height_m": 24.0
+  }
+ ],
+ "attribution": [
+  "地形 / 楼高: Regione Lazio, Carta Tecnica Regionale Numerica 2002/03 与 DTM 5 m（CC BY）",
+  "道路/水系/地名/补缺的楼: © OpenStreetMap contributors (ODbL)"
+ ],
+ "terrain_source": "拉齐奥大区 DTM 5 米（2002/03 航测，768510 个格点），高斯-博阿加东带 → UTM 33N，双线性重采样到 1 米；空洞占比 0.000",
+ "city_buildings": {
+  "来源": "拉齐奥大区 CTRN 1:5000（2002/03）第 06V 层「体积单元」的 ALTEZZA：每栋楼按不同高度的体块分开记高",
+  "体积单元": 13656,
+  "画上的": 552,
+  "图层代码_前8": {
+   "060101G": 356,
+   "060201G": 85,
+   "060101": 58,
+   "060302": 16,
+   "060301": 14,
+   "060906": 11,
+   "060201": 8,
+   "060205": 4
+  }
+ },
+ "building_area_share": {
+  "官方实测": 0.643,
+  "只有 OSM（标注或估算）": 0.357
+ },
+ "osm_towers": [
+  {
+   "name": "Arco di Costantino",
+   "height_m": 21.0
+  },
+  {
+   "name": "Arco di Tito",
+   "height_m": 15.4
+  },
+  {
+   "name": "Arco di Settimio Severo",
+   "height_m": 6.0
+  },
+  {
+   "name": "Colosseo",
+   "height_m": 48.0,
+   "外椭圆_米": [
+    178,
+    140
+   ],
+   "长轴朝向_度": 110.5,
+   "画法": "按公开尺寸建的椭圆环（北侧外墙 48 米、南侧外环已塌剩内环约 33 米、看台 5→40 米、表演场 0 米）"
+  }
+ ],
+ "ruins_without_height": {
+  "个数": 1218,
+  "当作高_米": 6.0,
+  "说明": "没有官方 / 标注高度的遗迹，统一当残墙"
+ }
+}

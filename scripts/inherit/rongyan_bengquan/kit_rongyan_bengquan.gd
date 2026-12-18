@@ -184,7 +184,7 @@ func on_fruit_begin() -> void:
 	player.air.kit_move("rb38_eat", null, false, false)
 	_look = Look.attach_half(player.hero, _look_aw())
 	Vfx.cast_charge(player.center(), Color.WHITE.lerp(Def.LAVA, 0.5), 0.28)
-	Sfx.play("fist_charge", -5.0, 0.8)
+	Sfx.play("elem_fire_cast", -5.0, 0.94)
 
 
 func on_fruit_end() -> void:
@@ -196,7 +196,7 @@ func on_fruit_end() -> void:
 	_look = null
 	RbFx.end_fx(c, aw)
 	HeroFx.send(player, FX_END, c, Vector3.UP, 1000.0 if aw else 0.0)
-	Sfx.play("rock_break", -8.0, 0.9)
+	Sfx.play("elem_earth_rise", -8.0, 0.97)
 
 
 func _layer_awaken() -> void:
@@ -476,13 +476,13 @@ func _layer_fx(tag: String, phase: String, id: String, _data: Dictionary) -> voi
 				Vfx.cast_charge(_hand(), Color.WHITE.lerp(Def.LAVA, 0.5), 0.3)
 				QiFx.wave(c - Vector3.UP * 0.6, 3.2, RbFx.PAL["main"], 0.3, true, 0.035)
 				_flare(1.0)
-				Sfx.play("fist_charge", -6.0, 0.75)
+				Sfx.play("elem_fire_cast", -6.0, 0.93)
 			"quake", "river", "erupt", "volcano":
 				if tag == "quake" or tag == "river":
 					_lock_aim(id, true)
 				QiFx.wave(c - Vector3.UP * 0.6, 4.5 if tag == "quake" else 7.0, RbFx.pal(aw)["main"], 0.35, true, 0.05)
 				_flare(1.0)
-				Sfx.play("fist_charge", -6.0, 0.6)
+				Sfx.play("elem_fire_cast", -6.0, 0.88)
 			"storm":
 				Vfx.cast_charge(_hand() + Vector3.UP * 0.6, Color.WHITE.lerp(Def.GOLD, 0.5), 0.3)
 				_flare(1.0)
@@ -581,8 +581,7 @@ func _fire_fist() -> void:
 	Combat.hitstop(0.05)
 	air._warp(o + d * 3.0, 1.3)
 	_flare(1.0)
-	Sfx.play("punch_heavy", -3.0, 0.65)
-	Sfx.play("whoosh_fist", -4.0, 0.5)
+	Sfx.play("inh_rongyan_bengquan_sig", 1.0)
 
 
 func _fists_tick() -> void:
@@ -659,7 +658,7 @@ func _fist_boom(f: Dictionary, at: Vector3, skip: Array) -> void:
 			blast(g, 1.8, 0.5, d)
 	_st_add("boom")
 	_cam().add_trauma(0.15)
-	Sfx.play("rock_break", -5.0, 0.8)
+	Sfx.play("elem_earth_rise", -5.0, 0.94)
 
 
 # ---------- Z 地脉崩 / 觉醒 Z 熔河决：地裂 ----------
@@ -749,7 +748,7 @@ func _cracks_tick() -> void:
 				RbFx.geyser(Vector3(ec.x, gy, ec.z), 1.4 if not wave else 2.0, 5.0, wave)
 				Combat.hitstop(0.05 if not wave else 0.08)
 				_cam().add_trauma(0.2 if not wave else 0.32)
-				Sfx.play("punch_heavy", -2.0, 0.75)
+				Sfx.play("elem_fire_hit", -2.0, 0.93)
 		if s >= L:
 			_cracks.remove_at(i)
 
@@ -828,8 +827,8 @@ func _dive_begin(aw: bool) -> void:
 		spawn_pool(g_from, Q_IN_R, POOL_LIFE, aw)
 	RbFx.dive(g_from, aw)
 	HeroFx.send(player, FX_DIVE, g_from, to - g_from, 1000.0 if aw else 0.0)
-	Sfx.play("dodge", -5.0, 0.6)
-	Sfx.play("rock_break", -8.0, 1.1)
+	Sfx.play("elem_fire_cast", -5.0, 0.88)
+	Sfx.play("elem_earth_rise", -8.0, 1.03)
 
 
 func _dive_tick(dt: float) -> void:
@@ -863,7 +862,7 @@ func _dive_tick(dt: float) -> void:
 				if n != null:
 					n.call("boil_for", Q_WARN)
 		HeroFx.send(player, FX_WARN, to, Vector3.UP, r)
-		Sfx.play("fist_charge", -8.0, 0.5)
+		Sfx.play("elem_fire_cast", -8.0, 0.85)
 	if t >= Q_DIVE_T:
 		_dive_emerge()
 
@@ -920,7 +919,7 @@ func _rise_hit() -> void:
 	cam.fov_punch(6.0 if not aw else 10.0)
 	cam.kick_rush(0.4)
 	_flare(1.0)
-	Sfx.play("punch_heavy", -1.0, 0.7)
+	Sfx.play("elem_fire_hit", -1.0, 0.91)
 	Sfx.play("quake", -6.0, 0.9 if not aw else 0.7)
 
 
@@ -1014,7 +1013,7 @@ func _erupts_tick() -> void:
 			if got.size() > 0:
 				_st_add("geyser_hits", got.size())
 				Combat.hitstop(0.05)
-				Sfx.play("punch_heavy", -3.0, 0.8)
+				Sfx.play("elem_fire_hit", -3.0, 0.94)
 			RbFx.geyser(g, r, R_GEY_H, aw, int(e["shape"]) == 0)
 			HeroFx.send(player, FX_GEYSER, g, Vector3(r, 0.0, 0.0), 1000.0 if aw else 0.0)
 			blast(g, minf(r * 0.6, 2.2), 0.6)
@@ -1081,7 +1080,7 @@ func _meteors_tick() -> void:
 			var rk := RbRock.make(1, from, pos - from, true, 1.6)
 			m["rock"] = weakref(rk) if rk != null else null
 			HeroFx.send(player, FX_METEOR, pos, from - pos, 1000.0)
-			Sfx.play("whoosh_fist", -9.0, 0.5)
+			Sfx.play("elem_fire_cast", -9.0, 0.85)
 			continue
 		var pos2: Vector3 = m["pos"]
 		var from2: Vector3 = m["from"]
@@ -1151,7 +1150,7 @@ func _volcano_hit() -> void:
 	cam.add_trauma(0.4)
 	Combat.hitstop(0.06)
 	Sfx.play("quake", -2.0, 0.55)
-	Sfx.play("ult", -4.0, 0.7)
+	Sfx.fin("rongyan_bengquan", 1.55)
 
 
 func _volc_tick() -> void:
@@ -1184,7 +1183,7 @@ func _volc_tick() -> void:
 		Combat.hitstop(0.13)
 		Sfx.play("fist_boom", 3.0, 0.5)
 		Sfx.play("quake", 0.0, 0.6)
-		Sfx.play("rock_break", -2.0, 0.7)
+		Sfx.play("elem_earth_rise", -2.0, 0.91)
 	if not bool(_volc["fin"]) and el >= AR_FIN:
 		_volc["fin"] = true
 		finish_all()

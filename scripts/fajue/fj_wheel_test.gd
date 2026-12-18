@@ -1,6 +1,6 @@
 extends "res://scripts/xiu_map_selftest.gd"
 ## 法诀 · 风火轮跟随的自检（2026-12-04）：`-- --fj-wheel [--touch]`（main.gd 的探针表）。
-## 木兰草原里：站着 3 秒量上下浮动；往前跑 2 秒（8 米 / 秒）量落后多远、有没有超出拴绳；停下量多久回到位；
+## 涩谷里：站着 3 秒量上下浮动；往前跑 2 秒（8 米 / 秒）量落后多远、有没有超出拴绳；停下量多久回到位；
 ## 瞬移 30 米看是不是直接贴回去。截图 _shots/preview/fj_wheel_*.jpg（待机 / 跑动中 / 刚停 / 放一发）。故意不写 class_name。
 
 const FjStore := preload("res://scripts/fajue/fj_store.gd")
@@ -10,7 +10,7 @@ func _run() -> void:
 	await wait(1.5)
 	player = m.get("player")
 	cam = m.get("cam")
-	arg = "mulan"
+	arg = "city"
 	FjStore.set_own_all(true)
 	FjStore.force(["tri", "sword", "ice"], 3)
 	if await enter(3):

@@ -1,4 +1,4 @@
-"""涩谷关卡烘焙：把 shibuya/raw（地形 / PLATEAU 实测楼 / OSM）烘成游戏直接读的数据，写到 assets/city/shibuya/。
+"""涩谷关卡烘焙：把 shibuya/raw（地形 / PLATEAU 实测楼 / OSM）烘成游戏直接读的数据，写到 content/map_shibuya/data/，使运行时只在进涩谷时加载。
 用法: python -I -X utf8 city_bake.py        （自己设 AREA=shibuya）
 
 坐标：世界原点 = 区域中心（涩谷全向十字路口），x 向东、z 向南、1 米 = 1 单位；y = 海拔 - 路口海拔。
@@ -6,17 +6,574 @@
 核心 ±CORE 米可破坏（楼按 8 米见方的块切开），外圈只当远景。
 
 输出（全是小端）：
-  grid.bin.gz   地形 u16（海拔厘米 + 5000）N×N · 楼号 u16 N×N · 地面 RGBA8 N×N（R 地类、G 路面覆盖率、B 离楼距离、A 离路距离）
+  grid_layers.bin   CSG2：分别压缩地形 u16、楼号 u16、地面 RGBA8 和地类 R8
+  ground_mesh.bin   CTG1：两种精度的共享索引、逐块压缩的地面顶点与法线
   bldg.bin      楼表（见 write_buildings）
   mesh.bin.gz   楼体网格（见 write_mesh）
-  meta.json     出生点 / 道具摆点 / 高架 / 地标 / 出处
+  meta.json     出生点 / 道具摆点 / 高架 / 地标 / 出处，保留全量供旧包回退和探针
+  meta_props_compact.json  PF-89b：烘焙漆可用时先读的元数据，省掉标线数组
+  road_paint.bin  CRP1：路面漆矢量贴图（PF-52b，见 write_road_paint）
+  ground_dig.bin  CGD1：地面爆破底板、下限场 M、桥墩表（PF-72，见 write_ground_dig；meta.json 加 ground_dig 字段）
+  ../artifacts/pf72/server_map/ground_t2.bin  CGT1：服务端地图包的 2 米地形格（PF-72 交 PF-56，不进客户端包）
+只重烘地面爆破数据：python -I -X utf8 city_bake.py --bake-dig ../../../content/map_shibuya/data
 """
 import gzip
+import hashlib
 import json
 import math
 import os
 import struct
 import sys
+import zlib
+
+
+from array import array
+from pathlib import Path
+
+PROJ = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+# 运行时文件归同一个内容包；只切默认输出，局部重烘仍可显式指定旧包作为输入。
+OUT = os.path.join(PROJ, "content", "map_shibuya", "data")
+GRID_HEADER = struct.Struct("<4s4I")
+FLOAT32 = struct.Struct("<f")
+GROUND_TILE = 128
+
+
+def gzip_bytes(raw, level=6):
+    # 固定时间戳及原文件名，主控可逐字节比较两轮产物。
+    return gzip.compress(raw, compresslevel=level, mtime=0)
+
+
+def little_endian(values):
+    if sys.byteorder != "little":
+        values.byteswap()
+    return values.tobytes()
+
+
+def ground_topology(side):
+    """沿用原网格的绕序和裙边次序；每档索引全城共用。"""
+    stride = side + 1
+    indices = array("i")
+    edges = []
+    for j in range(side):
+        for i in range(side):
+            a = i + j * stride
+            indices.extend((a, a + 1, a + stride, a + 1, a + stride + 1, a + stride))
+    base = stride * stride
+    for i in range(side):
+        for a, b in ((i, i + 1), (side * stride + i + 1, side * stride + i),
+                     ((i + 1) * stride, i * stride), (i * stride + side, (i + 1) * stride + side)):
+            edges.extend((a, b))
+            indices.extend((a, base, b, b, base, base + 1))
+            base += 2
+    return little_endian(indices), edges
+
+
+def height_sampler(terrain, n, period):
+    """从玩法实际读的厘米高程还原双线性插值，避免使用量化前的高程造成接缝。"""
+    samples = array("H")
+    samples.frombytes(terrain)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    half = n // 2
+
+    def height(x, z):
+        if period > 0:
+            x = (x + period * 0.5) % period - period * 0.5
+            z = (z + period * 0.5) % period - period * 0.5
+        fx, fz = x + half - 0.5, z + half - 0.5
+        i, j = min(max(math.floor(fx), 0), n - 2), min(max(math.floor(fz), 0), n - 2)
+        ax, az = min(max(fx - i, 0.0), 1.0), min(max(fz - j, 0.0), 1.0)
+        k = j * n + i
+        lo = samples[k] + (samples[k + 1] - samples[k]) * ax
+        hi = samples[k + n] + (samples[k + n + 1] - samples[k + n]) * ax
+        return (lo + (hi - lo) * az - 5000.0) * 0.01
+
+    return height
+
+
+def f32(value):
+    return FLOAT32.unpack(FLOAT32.pack(value))[0]
+
+
+def ground_geometry(height, x0, z0, step, edges):
+    # 保留单精度顶点后再减裙边的舍入顺序，与 Godot Vector3 一致。
+    pos, nrm = array("f"), array("f")
+    half = GROUND_TILE // 2
+    for dz in range(0, GROUND_TILE + 1, step):
+        for dx in range(0, GROUND_TILE + 1, step):
+            x, z = x0 + dx, z0 + dz
+            pos.extend((dx - half, height(x, z), dz - half))
+            # Vector3::normalized() 以单精度乘、加、开方，按同一顺序舍入。
+            hx = f32(height(x - 1, z) - height(x + 1, z))
+            hz = f32(height(x, z - 1) - height(x, z + 1))
+            length = f32(math.sqrt(f32(f32(f32(hx * hx) + 4.0) + f32(hz * hz))))
+            nrm.extend((hx / length, 2.0 / length, hz / length))
+    for vertex in edges:
+        i = vertex * 3
+        pos.extend((pos[i], pos[i + 1] - 1.5, pos[i + 2]))
+        nrm.extend(nrm[i:i + 3])
+    return gzip_bytes(little_endian(pos) + little_endian(nrm), level=9)
+
+
+def write_loading_data(out, terrain, buildings, ground, n, period):
+    out = Path(out)
+    span = period * 0.5 if period > 0 else n // 2
+    if not float(span).is_integer() or len(terrain) != n * n * 2 or len(buildings) != n * n * 2 or len(ground) != n * n * 4:
+        raise ValueError("栅格长度或地面范围与元数据不符")
+    # R8 是原 RGBA8→R8 取出的红通道，保持两张纹理原有的采样格式。
+    layers = [gzip_bytes(layer) for layer in (terrain, buildings, ground, ground[::4])]
+    height = height_sampler(terrain, n, period)
+    indices, edges = zip(*(ground_topology(GROUND_TILE // step) for step in (2, 8)))
+    tiles = []
+    for x in range(-int(span), int(span), GROUND_TILE):
+        for z in range(-int(span), int(span), GROUND_TILE):
+            if abs(x + GROUND_TILE * 0.5) < 640.0 and abs(z + GROUND_TILE * 0.5) < 640.0:
+                tiles.append(ground_geometry(height, x, z, 2, edges[0]))
+            tiles.append(ground_geometry(height, x, z, 8, edges[1]))
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "grid_layers.bin").write_bytes(GRID_HEADER.pack(b"CSG2", *(len(layer) for layer in layers)) + b"".join(layers))
+    with (out / "ground_mesh.bin").open("wb") as stream:
+        stream.write(struct.pack("<4sI", b"CTG1", len(tiles)))
+        # 共享拓扑也独立压缩，减少包体而无需为每块再生成索引。
+        for block in [*(gzip_bytes(idx, level=9) for idx in indices), *tiles]:
+            stream.write(struct.pack("<I", len(block)))
+            stream.write(block)
+    print(f"分层栅格 {sum(map(len, layers)) + GRID_HEADER.size} 字节，地面 {len(tiles)} 块 / {(out / 'ground_mesh.bin').stat().st_size} 字节")
+
+
+def rebake_loading(source, out):
+    # 缺少原始地图采集数据时，从认可包重烘加载数据，楼号、道具和地表字节可以直接与旧包核对。
+    meta = json.loads((source / "meta.json").read_text(encoding="utf-8"))
+    n = int(meta["N"])
+    v2 = source / "grid_layers.bin"
+    if v2.is_file():
+        packed = v2.read_bytes()
+        magic, *sizes = GRID_HEADER.unpack_from(packed)
+        if magic != b"CSG2" or GRID_HEADER.size + sum(sizes) != len(packed):
+            raise ValueError("分层栅格头不符")
+        offset = GRID_HEADER.size
+        layers = []
+        for size in sizes[:3]:
+            layers.append(gzip.decompress(packed[offset:offset + size]))
+            offset += size
+    else:
+        legacy = source / "grid.bin.gz"
+        if not legacy.is_file():
+            legacy = source / "grid.bin.gz.bak"
+        old = gzip.decompress(legacy.read_bytes())
+        nn = n * n
+        layers = [old[:nn * 2], old[nn * 2:nn * 4], old[nn * 4:]]
+    write_loading_data(out, *layers, n, float(meta.get("period", 0.0)))
+    write_road_paint(out, meta["props"], n, float(meta.get("period", 0.0)))
+
+
+# ---------- PF-52b 路面漆（斑马线 stripes + 车道线 dashes）烘进地面着色器 ----------
+# 为什么不是光栅贴图：车道线只有 0.15 米宽，按 8 像素/米（0.125 米）光栅化、只存有漆的 2–8 米小块，
+# 实测全城仍要 4400–8700 万像素（44–87 MB R8），Web 档放不下；4 像素/米又盖不住 0.15 米的线。
+# 所以烘成「矢量贴图」：全城按 PAINT_CELL 米切格，每格在索引图里记「从第几项起、有几项」，
+# 数据图每项一个 RGBAH 像素 = 一条漆（中心相对格心 x / z、长轴方向 × (尺寸类型 + 1)）；
+# 地面着色器取本格的几条漆按矩形逐像素求覆盖率，近看边缘照样锐利、远看按像素足迹做盒式过滤不闪。
+PAINT_HEADER = struct.Struct("<4sIIfIfIIIII")
+PAINT_CELL = 4.0          # 格边长（米）：4 米时全城 2.3 MB 显存、单格最多 18 条；2 米 6.4 MB；8 米单格最多 29 条
+PAINT_MARGIN = 0.5        # 格外 0.5 米内的漆也记进本格：着色器把像素足迹封顶 1 米，盒式过滤不会在格边断开
+PAINT_DATA_W = 1024       # 数据图宽（像素）；高按项数取整
+PAINT_TYPES = 8           # 着色器里放得下的尺寸类型数（4 个 vec4，每个装两类）
+PAINT_KINDS = ("stripes", "dashes")
+
+
+def paint_marks(props):
+    """道具表 → [(中心 x, 中心 z, 长轴 ux, uz, 半长 hx, 半宽 hz)]，口径同 city_props._build_markings：
+    PlaneMesh 1×1，Basis(UP, e[3]) 再 scaled_local(e[5], 1, e[4])，即局部 x 轴尺寸 e[5]、局部 z 轴尺寸 e[4]。"""
+    marks = []
+    for kind in PAINT_KINDS:
+        for e in props.get(kind, []):
+            a = float(e[3])
+            # Godot 绕 +Y 转 a：局部 x → (cos a, 0, -sin a)，局部 z → (sin a, 0, cos a)
+            marks.append((float(e[0]), float(e[2]), math.cos(a), -math.sin(a), float(e[5]) * 0.5, float(e[4]) * 0.5))
+    return marks
+
+
+def write_road_paint(out, props, n, period):
+    out = Path(out)
+    span = period * 0.5 if period > 0 else float(n // 2)
+    grid = int(round(span * 2.0 / PAINT_CELL))
+    if abs(grid * PAINT_CELL - span * 2.0) > 1e-6:
+        raise ValueError("路面漆格子数不是整数")
+    marks = paint_marks(props)
+    types = []
+    cells = [[] for _ in range(grid * grid)]
+
+    def wrap(v):
+        return (v + span) % (span * 2.0) - span if period > 0 else v
+
+    reach = PAINT_CELL * 0.5 + PAINT_MARGIN
+    for cx, cz, ux, uz, hx, hz in marks:
+        key = (hx, hz)
+        if key not in types:
+            types.append(key)
+        t = types.index(key)
+        vx, vz = -uz, ux
+        ex = abs(ux) * hx + abs(vx) * hz
+        ez = abs(uz) * hx + abs(vz) * hz
+        i0 = math.floor((cx - ex - PAINT_MARGIN + span) / PAINT_CELL)
+        i1 = math.floor((cx + ex + PAINT_MARGIN + span) / PAINT_CELL)
+        j0 = math.floor((cz - ez - PAINT_MARGIN + span) / PAINT_CELL)
+        j1 = math.floor((cz + ez + PAINT_MARGIN + span) / PAINT_CELL)
+        for j in range(j0, j1 + 1):
+            if period <= 0 and not 0 <= j < grid:
+                continue
+            for i in range(i0, i1 + 1):
+                if period <= 0 and not 0 <= i < grid:
+                    continue
+                # 分离轴：格子（四周各放宽 PAINT_MARGIN）和漆的矩形在世界 x / z 与漆的两条轴上都重叠才记
+                dx = wrap(cx - (-span + (i + 0.5) * PAINT_CELL))
+                dz = wrap(cz - (-span + (j + 0.5) * PAINT_CELL))
+                if abs(dx) > reach + ex or abs(dz) > reach + ez:
+                    continue
+                if abs(dx * ux + dz * uz) > hx + reach * (abs(ux) + abs(uz)):
+                    continue
+                if abs(dx * vx + dz * vz) > hz + reach * (abs(vx) + abs(vz)):
+                    continue
+                cells[(j % grid) * grid + (i % grid)].append((dx, dz, ux * (t + 1), uz * (t + 1)))
+    if len(types) > PAINT_TYPES:
+        raise ValueError("路面漆尺寸类型 %d 种，着色器最多 %d 种" % (len(types), PAINT_TYPES))
+    index = bytearray(grid * grid * 4)
+    entries = []
+    max_count = 0
+    for k, row in enumerate(cells):
+        if not row:
+            continue
+        if len(row) > 255 or len(entries) >= 1 << 24:
+            raise ValueError("路面漆单格超过 255 条或总项数超过 2^24")
+        start = len(entries)
+        index[k * 4:k * 4 + 4] = bytes((start & 255, (start >> 8) & 255, start >> 16, len(row)))
+        entries.extend(row)
+        max_count = max(max_count, len(row))
+    data_h = max(1, -(-len(entries) // PAINT_DATA_W))
+    flat = [v for entry in entries for v in entry]
+    flat.extend([0.0] * ((PAINT_DATA_W * data_h - len(entries)) * 4))
+    # 半精度（RGBAH，小端）：格内坐标最大约 ±7 米，误差 ≤ 2 毫米；struct 的 'e' 按就近偶数舍入，结果逐字节可复现
+    data = struct.pack("<%de" % len(flat), *flat)
+    blobs = [gzip_bytes(bytes(index), level=9), gzip_bytes(data, level=9)]
+    header = PAINT_HEADER.pack(b"CRP1", len(props.get("stripes", [])), len(props.get("dashes", [])), PAINT_CELL, grid,
+                               span, PAINT_DATA_W, data_h, len(entries), max_count, len(types))
+    sizes = b"".join(struct.pack("<ff", hx, hz) for hx, hz in types)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "road_paint.bin").write_bytes(header + sizes + struct.pack("<II", *map(len, blobs)) + b"".join(blobs))
+    print("路面漆 %d 条 → %d 格 / %d 项（单格最多 %d，%d 种尺寸），索引 %d² RGBA8 + 数据 %d×%d RGBAH = %d 字节显存，文件 %d 字节" % (
+        len(marks), sum(1 for row in cells if row), len(entries), max_count, len(types), grid, PAINT_DATA_W, data_h,
+        len(index) + len(data), (out / "road_paint.bin").stat().st_size))
+
+
+def bake_paint(source, out):
+    # 只重烘路面漆：读包里现成的 meta.json，其余文件不动。
+    meta = json.loads((source / "meta.json").read_text(encoding="utf-8"))
+    write_road_paint(out, meta["props"], int(meta["N"]), float(meta.get("period", 0.0)))
+
+
+# ---------- PF-72 地面爆破 G1：底板、桥墩表、下限场 M → ground_dig.bin（CGD1）；服务端 2 m 地形格 → ground_t2.bin（CGT1） ----------
+# 口径见 docs/性能优化/涩谷地面爆破方案.md §3.2（T、M、底板、不可挖区、分页）与 §8（用户 2026-12-10 确认的取值）。
+# 规则数据由服务端和客户端共用，坑形以服务端计算为准；这里全部用整数（厘米）算，任何语言照同一定义能逐位复现。
+# 只用标准库：没有原始测绘数据时也能从现成包（meta.json + grid_layers.bin）重烘（--bake-dig）。
+DIG_OUT = OUT  # 默认与元数据一起进内容包，--dig-out 仍可单独指定验证目录。
+DIG_SERVER_OUT = os.path.join(os.path.dirname(PROJ), "artifacts", "pf72", "server_map")   # 服务端地图包交接（PF-56 前先放这里，不进客户端包）
+DIG_FILE = "ground_dig.bin"
+DIG_T2_FILE = "ground_t2.bin"
+DIG_VERSION = 1
+DIG_LAT_CM = 200            # 格点间距（dig.lat_cm）
+DIG_SIDE = 512              # 核心 ±512 米 → 每边 512 个格点，x = -512 + 2i
+DIG_ORIGIN_CM = -51200      # 格点 (0, 0) 的世界坐标
+DIG_PAGE_PTS = 32           # 每页 32 × 32 格点 = 64 米（dig.page_pts）
+DIG_AREA_HALF_CM = 50400    # 可挖范围 |x|, |z| < 504 米（dig.area_half_cm）
+DIG_PLATE_DEPTH_CM = 1000   # 底板 = 周期内最低地面再往下 10 米
+DIG_PLATE_STEP_CM = 50      # 按 0.5 米向下取整
+DIG_SLOPE_PM = 2000         # 不可挖区边缘坡度 S = 2.0（千分比，§8 第 5 条）
+DIG_BLDG_PAD_PX = 2         # 楼占地（bid ≠ 0）外扩 2 米：离楼像素切比雪夫距离 < 2 米的格点不可挖
+DIG_PIER_R_CM = 300         # 桥墩中心 3 米内不可挖
+DIG_EXTRA_SUBWAY = 1        # 预留不可挖圆的类别：地铁口（OSM railway=subway_entrance，4 米圆）
+DIG_SUBWAY_R_CM = 400
+DIG_HEADER = struct.Struct("<4sIiiiIIiiIIIIIIIII")
+DIG_PIER = struct.Struct("<iiiihhHBb")
+DIG_EXTRA = struct.Struct("<iiHH")
+DIG_T2_HEADER = struct.Struct("<4sIiiiIII")
+
+
+def _u16_samples(raw):
+    samples = array("H")
+    samples.frombytes(raw)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    return samples
+
+
+def dig_lattice_t(terr, n, x_cm, z_cm):
+    """§3.2 的 T：偶数整米格点四周 4 个 1 米像素的 terr 之和整除 4，再减 5000（厘米）。
+    整米坐标上 height() 的双线性权重恰好各 0.5，所以 T = floor(height × 100)，误差 < 1 厘米（最大 0.75）。"""
+    i = x_cm // 100 + n // 2 - 1
+    k = (z_cm // 100 + n // 2 - 1) * n + i
+    return (terr[k] + terr[k + 1] + terr[k + n] + terr[k + n + 1]) // 4 - 5000
+
+
+def dig_plate_cm(terr, n, period):
+    """底板：周期内（[-period/2, period/2)²，不循环时全图）最低地面 − 10 米，按 0.5 米向下取整。"""
+    half = n // 2
+    lo, hi = (half - int(period) // 2, half + int(period) // 2) if period > 0 else (0, n)
+    low = min(min(terr[j * n + lo:j * n + hi]) for j in range(lo, hi)) - 5000
+    return (low - DIG_PLATE_DEPTH_CM) // DIG_PLATE_STEP_CM * DIG_PLATE_STEP_CM
+
+
+def dig_piers(elevated, height):
+    """桥墩表：与运行时 city_world_scene._build_elevated 同一算法（每段从 6 米起每 22 米一处，桥面底离地 > 2 米才立，
+    宽于 10 米的出一对）。Godot 的 Vector2 是单精度，这里按单精度逐步舍入（双精度算再舍入到单精度，对 + − × ÷ √ 与单精度直接算相同），
+    标量 top / th / gy 与 GDScript 一样是双精度。结果烘进包，运行时和服务端读表，不要再照抄这段算法（多边形方案 §5.1）。
+    每项：(中心 x, z, 墩底, 墩顶 厘米, 走向单位向量 × 10000, 段号, 类别, 左右)"""
+    out = []
+    for si, s in enumerate(elevated):
+        ax, az, bx, bz = (f32(float(v)) for v in s[:4])
+        hw = float(s[4]) * 0.5
+        top = float(s[5])
+        kind = int(s[6])
+        th = 1.6 if kind != 3 else 0.8
+        ex, ez = f32(bx - ax), f32(bz - az)
+        ln = f32(math.sqrt(f32(f32(ex * ex) + f32(ez * ez))))
+        if ln < 0.5:
+            continue
+        dx, dz = f32(ex / ln), f32(ez / ln)
+        sx, sz = -dz, dx
+        off = f32(hw - 1.4)
+        t = 6.0
+        while t < ln:
+            px, pz = f32(ax + f32(dx * t)), f32(az + f32(dz * t))
+            gy = height(px, pz)
+            if top - th - gy > 2.0:
+                for side in ((-1.0, 1.0) if hw > 5.0 else (0.0,)):
+                    cx, cz = f32(px + f32(f32(sx * side) * off)), f32(pz + f32(f32(sz * side) * off))
+                    out.append((round(cx * 100), round(cz * 100), round((gy - 0.5) * 100), round((top - th) * 100),
+                                round(dx * 10000), round(dz * 10000), si, kind, int(side)))
+            t += 22.0
+    return out
+
+
+def subway_entrances(elements):
+    """④ 预留：OSM 的地铁口（railway=subway_entrance 节点）→ [[x, z], ...]（世界米）。当前包的数据里没有。"""
+    out = []
+    for el in elements:
+        if el.get("type") == "node" and el.get("tags", {}).get("railway") == "subway_entrance" and "lat" in el:
+            x, z = B.to_px(el["lat"], el["lon"])
+            out.append([round(x - H, 2), round(z - H, 2)])
+    return sorted(out)
+
+
+def _isqrt_pen(d2_cells):
+    # 坡度落差 floor(S × 距离)，整数开方：S·lat·√k = √(S_pm² · lat² · k) / 1000
+    return math.isqrt(DIG_SLOPE_PM * DIG_SLOPE_PM * DIG_LAT_CM * DIG_LAT_CM * d2_cells) // 1000
+
+
+def dig_fields(terrain, buildings, n, period, elevated, extra=()):
+    """算 PLATE、桥墩表、不可挖掩码和下限场 M（核心 512 × 512 格点，整数厘米）。返回 dict。"""
+    terr = _u16_samples(terrain)
+    bid = _u16_samples(buildings)
+    half = n // 2
+    plate = dig_plate_cm(terr, n, period)
+    piers = dig_piers(elevated, height_sampler(terrain, n, period))
+    extras = [(round(float(x) * 100), round(float(z) * 100), DIG_SUBWAY_R_CM, DIG_EXTRA_SUBWAY) for x, z in extra]
+    # 坡度影响半径（格）：落差 ≥ 最高地面 − 底板 就不可能高过底板
+    tmax = max(terr) - 5000
+    reach = 1
+    while _isqrt_pen(reach * reach) < tmax - plate:
+        reach += 1
+    mg = reach                                    # 核心外再多算 mg 圈格点（都在可挖范围外 = 不可挖），坡度场不在核心边上断
+    ext = DIG_SIDE + 2 * mg
+    x0_cm = DIG_ORIGIN_CM - mg * DIG_LAT_CM
+    xs = [x0_cm + k * DIG_LAT_CM for k in range(ext)]
+    t_ext = [[dig_lattice_t(terr, n, x, z) for x in xs] for z in xs]
+    # ① 楼占地外扩 pad 米：格点到楼像素的切比雪夫距离 < pad 米（开区间，正好 pad 米的格点可挖）
+    #   ⇔ 以格点为中心 2pad × 2pad 米方框内有楼像素 ⇔ 像素 [X+half-pad, X+half+pad-1] × [Z+half-pad, Z+half+pad-1]（X、Z 为格点整米坐标）。
+    #   也等于「格点四周 4 个像素里有任一个落在 bid ≠ 0 方形膨胀 pad-1 像素内」。方案 §3.2 实测的 70.9%（不计桥墩）就是这个口径。二维前缀和计数。
+    pad = DIG_BLDG_PAD_PX
+    p0 = x0_cm // 100 + half - pad
+    pw = (ext - 1) * 2 + 2 * pad
+    pre = [[0] * (pw + 1)]
+    for j in range(pw):
+        row_b = bid[(p0 + j) * n + p0:(p0 + j) * n + p0 + pw]
+        acc, prev, cur = 0, pre[-1], [0]
+        for i in range(pw):
+            acc += 1 if row_b[i] else 0
+            cur.append(prev[i + 1] + acc)
+        pre.append(cur)
+    span = 2 * pad
+    unmin_b = [[(pre[2 * jj + span][2 * ii + span] - pre[2 * jj][2 * ii + span] - pre[2 * jj + span][2 * ii] + pre[2 * jj][2 * ii]) > 0
+                for ii in range(ext)] for jj in range(ext)]
+    # ③ 可挖范围外
+    out_a = [abs(x) >= DIG_AREA_HALF_CM for x in xs]
+    # ② 桥墩、④ 预留圆
+    unmin_p = [[False] * ext for _ in range(ext)]
+    for cx, cz, r in [(p[0], p[1], DIG_PIER_R_CM) for p in piers] + [(e[0], e[1], e[2]) for e in extras]:
+        for jj in range(max(0, -(-(cz - r - x0_cm) // DIG_LAT_CM)), min(ext, (cz + r - x0_cm) // DIG_LAT_CM + 1)):
+            dz = xs[jj] - cz
+            for ii in range(max(0, -(-(cx - r - x0_cm) // DIG_LAT_CM)), min(ext, (cx + r - x0_cm) // DIG_LAT_CM + 1)):
+                dx = xs[ii] - cx
+                if dx * dx + dz * dz <= r * r:
+                    unmin_p[jj][ii] = True
+    unmin = [[unmin_b[jj][ii] or out_a[ii] or out_a[jj] or unmin_p[jj][ii] for ii in range(ext)] for jj in range(ext)]
+    # 下限场：M(p) = max(PLATE, max_q(T(q) − floor(S·|p − q|)))，q 取不可挖格点；再钳到 ≤ T(p)（M = T 即不可挖）
+    neg = -(1 << 40)
+    src = [[t_ext[jj][ii] if unmin[jj][ii] else neg for ii in range(ext)] for jj in range(ext)]
+    offsets = []
+    for dj in range(-reach, reach + 1):
+        for di in range(-reach, reach + 1):
+            pen = _isqrt_pen(di * di + dj * dj)
+            if pen < tmax - plate:
+                offsets.append((dj, di, pen))
+    m = []
+    clamped = 0
+    for j in range(DIG_SIDE):
+        acc = [plate] * DIG_SIDE
+        for dj, di, pen in offsets:
+            row = src[j + mg + dj][mg + di:mg + di + DIG_SIDE]
+            acc = list(map(max, acc, [v - pen for v in row]))
+        trow = t_ext[j + mg][mg:mg + DIG_SIDE]
+        urow = unmin[j + mg][mg:mg + DIG_SIDE]
+        clamped += sum(1 for a, t, u in zip(acc, trow, urow) if a > t and not u)
+        m.append([min(a, t) for a, t in zip(acc, trow)])
+    core_unmin = [unmin[j + mg][mg:mg + DIG_SIDE] for j in range(DIG_SIDE)]
+    core_unmin_nopier = [[unmin_b[j + mg][i + mg] or out_a[i + mg] or out_a[j + mg] for i in range(DIG_SIDE)] for j in range(DIG_SIDE)]
+    return {"plate": plate, "piers": piers, "extras": extras, "m": m, "t": [r[mg:mg + DIG_SIDE] for r in t_ext[mg:mg + DIG_SIDE]],
+            "unmin": core_unmin, "unmin_nopier": core_unmin_nopier, "clamped": clamped, "reach": reach,
+            "terr_crc": zlib.crc32(terrain), "bid_crc": zlib.crc32(buildings)}
+
+
+def dig_t2(terrain, n, period):
+    """服务端地图包的 2 米地形格（多边形方案 §5.1，与 PF-56 交接）：整个周期 [-P/2, P/2)² 的偶数整米格点，
+    值 = T + 5000（与 terr 同编码，u16 厘米 + 5000），T 的定义与下限场同一（§3.2）。"""
+    terr = _u16_samples(terrain)
+    if period <= 0 or int(period) % 4 or int(period) // 2 + 1 > n // 2:
+        raise ValueError("2 米地形格只支持循环世界（周期是 4 米的整数倍、且在栅格内）")
+    side = int(period) // 2
+    x0 = -int(period) // 2 * 100
+    xs = [x0 + k * DIG_LAT_CM for k in range(side)]
+    vals = array("H", (dig_lattice_t(terr, n, x, z) + 5000 for z in xs for x in xs))
+    raw = little_endian(vals)
+    blob = gzip_bytes(raw, level=9)
+    return DIG_T2_HEADER.pack(b"CGT1", DIG_VERSION, DIG_LAT_CM, x0, x0, side, zlib.crc32(terrain), len(blob)) + blob, side
+
+
+def write_ground_dig(terrain, buildings, n, period, elevated, extra=(), dig_out=DIG_OUT, server_out=DIG_SERVER_OUT):
+    """写 ground_dig.bin（CGD1）和服务端 ground_t2.bin（CGT1），返回写进 meta.json 的 ground_dig 字段。
+    CGD1（小端）：头 DIG_HEADER + gzip(M：side² 个 u16，行优先 j（z）外 i（x）内，值 = M − plate 厘米) + 桥墩表 + 预留不可挖圆表。"""
+    f = dig_fields(terrain, buildings, n, period, elevated, extra)
+    plate = f["plate"]
+    vals = array("H")
+    for row in f["m"]:
+        for v in row:
+            if not 0 <= v - plate < 0xFFFF:
+                raise ValueError("下限场超出 u16 编码范围（0xFFFF 留给 E 页的「未挖」）")
+            vals.append(v - plate)
+    raw = little_endian(vals)
+    blob = gzip_bytes(raw, level=9)
+    piers = b"".join(DIG_PIER.pack(*p) for p in f["piers"])
+    extras = b"".join(DIG_EXTRA.pack(*e) for e in f["extras"])
+    header = DIG_HEADER.pack(b"CGD1", DIG_VERSION, DIG_LAT_CM, DIG_ORIGIN_CM, DIG_ORIGIN_CM, DIG_SIDE, DIG_PAGE_PTS,
+                             DIG_AREA_HALF_CM, plate, DIG_SLOPE_PM, DIG_BLDG_PAD_PX, DIG_PIER_R_CM,
+                             len(f["piers"]), len(f["extras"]), len(blob), f["terr_crc"], f["bid_crc"], zlib.crc32(raw))
+    data = header + blob + piers + extras
+    Path(dig_out).mkdir(parents=True, exist_ok=True)
+    (Path(dig_out) / DIG_FILE).write_bytes(data)
+    t2, t2_side = dig_t2(terrain, n, period)
+    Path(server_out).mkdir(parents=True, exist_ok=True)
+    (Path(server_out) / DIG_T2_FILE).write_bytes(t2)
+    total = DIG_SIDE * DIG_SIDE
+    dig = sum(1 for row in f["unmin"] for u in row if not u)
+    dig_np = sum(1 for row in f["unmin_nopier"] for u in row if not u)
+    m_min = min(min(row) for row in f["m"])
+    at_plate = sum(1 for row_m, row_u in zip(f["m"], f["unmin"]) for v, u in zip(row_m, row_u) if not u and v == plate)
+    print("地面爆破 G1：底板 %d 厘米；桥墩 %d 个、预留圆 %d 个；可挖 %d / %d = %.4f（不计桥墩 %.4f）；M 最小 %d 厘米，"
+          "可挖格点里 M = 底板 %d 个，钳到 T 的 %d 个；坡度半径 %d 格；ground_dig.bin %d 字节（M 压缩 %d），ground_t2.bin %d² / %d 字节" % (
+              plate, len(f["piers"]), len(f["extras"]), dig, total, dig / total, dig_np / total, m_min, at_plate, f["clamped"],
+              f["reach"], len(data), len(blob), t2_side, len(t2)), flush=True)
+    return {"pack": "map_shibuya", "file": "data/" + DIG_FILE, "format": "CGD1", "version": DIG_VERSION,
+            "bytes": len(data), "crc32": zlib.crc32(data), "plate_y": plate / 100.0, "plate_cm": plate,
+            "lat_cm": DIG_LAT_CM, "side": DIG_SIDE, "origin_cm": DIG_ORIGIN_CM, "page_pts": DIG_PAGE_PTS,
+            "area_half_cm": DIG_AREA_HALF_CM, "slope_pm": DIG_SLOPE_PM, "bldg_pad_px": DIG_BLDG_PAD_PX,
+            "pier_r_cm": DIG_PIER_R_CM, "piers": len(f["piers"]), "extra": len(f["extras"]),
+            "dig_points": dig, "dig_ratio": round(dig / total, 4), "m_min_cm": m_min}
+
+
+def dump_meta(meta, path):
+    # 与整图烘焙写 meta.json 同一格式（紧凑、不转义、CRLF 约定；紧凑 JSON 本身没有换行）
+    with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+        json.dump(meta, f, ensure_ascii=False, separators=(",", ":"))
+
+
+def bake_dig(source, out, dig_out, server_out):
+    # 只重烘地面爆破数据：读包里现成的 meta.json + grid_layers.bin，meta.json 只追加 / 更新 ground_dig 一个字段。
+    raw_meta = (source / "meta.json").read_bytes()
+    meta = json.loads(raw_meta.decode("utf-8"))
+    # 原文件必须能按同一格式逐字节复现，才改写（否则只出 bin，不碰 meta.json）
+    same = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8") == raw_meta
+    packed = (source / "grid_layers.bin").read_bytes()
+    magic, *sizes = GRID_HEADER.unpack_from(packed)
+    if magic != b"CSG2" or GRID_HEADER.size + sum(sizes) != len(packed):
+        raise ValueError("分层栅格头不符")
+    offset = GRID_HEADER.size
+    layers = []
+    for size in sizes[:2]:
+        layers.append(gzip.decompress(packed[offset:offset + size]))
+        offset += size
+    n = int(meta["N"])
+    meta["ground_dig"] = write_ground_dig(layers[0], layers[1], n, float(meta.get("period", 0.0)), meta["props"].get("elevated", []),
+                                          meta.get("subway_entrances", []), dig_out, server_out)
+    if not same:
+        print("meta.json 不能按原格式逐字节复现，没有改写；ground_dig 字段请整图重烘时写入", flush=True)
+        return
+    out.mkdir(parents=True, exist_ok=True)
+    dump_meta(meta, out / "meta.json")
+
+
+def bake_compact_meta(source, out):
+    # 原表保留给 Markings 回退和全表探针，精简副本绑定其哈希以防重烘后沿用旧坐标。
+    raw = (source / "meta.json").read_bytes()
+    meta = json.loads(raw)
+    if json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8") != raw.rstrip(b"\r\n"):
+        raise ValueError("meta.json 不是涩谷烘焙格式，无法保证数值文本逐项一致")
+    rows = meta["props"]
+    stripes = rows.pop("stripes")
+    dashes = rows.pop("dashes")
+    # 车只会检查路口 360 米内的车道线；额外保留 1 米，覆盖 Godot Vector2 的单精度舍入。
+    # 不在烘焙时决定停车位，保留原行顺序，由 _build_cars 继续做精确筛选和随机选择。
+    candidates = [row for row in dashes if math.hypot(row[0], row[2]) <= 361.0]
+    rows["car_dashes"] = candidates
+    meta["counts"].update(stripes=len(stripes), dashes=len(dashes))
+    meta["pf89b_source_sha256"] = hashlib.sha256(raw).hexdigest()
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / "meta_props_compact.json"
+    target.write_bytes(json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\r\n")
+    print(f"精简元数据 {len(raw)} → {target.stat().st_size} 字节，保留 {len(candidates)} 行停车候选")
+
+
+if __name__ == "__main__" and any(arg.split("=")[0] in ("--rebake-load", "--bake-paint", "--bake-dig", "--bake-props")
+                                  for arg in sys.argv[1:]):
+    # 局部重烘只用标准库，避免依赖原始测绘数据及整图烘焙环境。
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--rebake-load", type=Path)
+    parser.add_argument("--bake-paint", type=Path, help="只从包目录的 meta.json 重烘 road_paint.bin（PF-52b）")
+    parser.add_argument("--bake-dig", type=Path, help="只从包目录重烘 ground_dig.bin / ground_t2.bin，并给 meta.json 加 ground_dig 字段（PF-72）")
+    parser.add_argument("--bake-props", type=Path, help="只从完整 meta.json 重烘精简副本，保留原表（PF-89b）")
+    parser.add_argument("--output", type=Path, default=Path(OUT))
+    parser.add_argument("--dig-out", type=Path, default=Path(DIG_OUT))
+    parser.add_argument("--server-out", type=Path, default=Path(DIG_SERVER_OUT))
+    args = parser.parse_args()
+    if args.rebake_load is not None:
+        rebake_loading(args.rebake_load, args.output)
+    if args.bake_paint is not None:
+        bake_paint(args.bake_paint, args.output)
+    if args.bake_dig is not None:
+        bake_dig(args.bake_dig, args.output, args.dig_out, args.server_out)
+    if args.bake_props is not None:
+        bake_compact_meta(args.bake_props, args.output)
+    raise SystemExit(0)
 
 os.environ.setdefault("AREA", "shibuya")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,8 +585,6 @@ import build as B  # noqa: E402（地形 / 多边形的现成函数）
 import city_layout as LY  # noqa: E402（12-09 晚：只留路口核心的实测数据，外圈换成按玩法排的路网 / 街区）
 from fetch import RAW, SIZE  # noqa: E402
 
-PROJ = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-OUT = os.path.join(PROJ, "assets", "city", "shibuya")
 N = int(SIZE)
 H = N // 2
 CORE = 512           # 可破坏范围半宽（米）
@@ -491,8 +1046,8 @@ def write_mesh(geo, path):
         out += np.asarray(nrm, dtype="<f4").tobytes()
         out += np.asarray(uv2, dtype="<f4").tobytes()
         nverts += v
-    with gzip.open(path, "wb", compresslevel=6) as f:
-        f.write(bytes(out))
+    # 楼体压缩头也固定，整图烘焙重复运行时不引入时间戳差异。
+    Path(path).write_bytes(gzip_bytes(out))
     return len(tiles), nverts
 
 
@@ -1055,11 +1610,8 @@ def main():
     ground = np.stack([land.astype(np.uint8), np.clip(cov * 255, 0, 255).astype(np.uint8),
                        np.clip(d_b * 31.8, 0, 255).astype(np.uint8), np.clip(d_r * 31.8, 0, 255).astype(np.uint8)], axis=-1)
     th = np.clip(np.round(terr * 100 + 5000), 0, 65535).astype("<u2")
-    with gzip.open(os.path.join(OUT, "grid.bin.gz"), "wb", compresslevel=6) as f:
-        f.write(th.tobytes())
-        f.write(bid.astype("<u2").tobytes())
-        f.write(ground.tobytes())
-    print("grid 写好", flush=True)
+    # 与从现成包重烘走同一条路径，保证两种入口的地面网格口径一致。
+    write_loading_data(OUT, th.tobytes(), bid.astype("<u2").tobytes(), ground.tobytes(), N, LY.PERIOD)
 
     # 楼表：每栋 32 字节
     tb = bytearray(struct.pack("<I", n_b))
@@ -1156,8 +1708,17 @@ def main():
                         "楼高: 国土交通省 Project PLATEAU 3D都市モデル (加工して作成)",
                         "楼房/道路: © OpenStreetMap contributors (ODbL)"],
     }
-    with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, separators=(",", ":"))
+    # PF-72：地面爆破的底板、桥墩表、下限场（涩谷内容包 data/ground_dig.bin）与服务端 2 米地形格，和 --bake-dig 走同一函数
+    subway = subway_entrances(elements)
+    if subway:
+        meta["subway_entrances"] = subway
+    meta["ground_dig"] = write_ground_dig(th.tobytes(), bid.astype("<u2").tobytes(), N, LY.PERIOD, pr["elevated"], subway)
+    # 保持 Windows 工程文本的 CRLF 约定。
+    dump_meta(meta, os.path.join(OUT, "meta.json"))
+    # PF-52b：路面漆和 meta.json 同一份摆点烘，运行时按条数核对，对不上就退回实例
+    write_road_paint(OUT, pr, N, LY.PERIOD)
+    # 同批产出精简副本，常规进图才能省掉不用建成数组的标线。
+    bake_compact_meta(Path(OUT), Path(OUT))
     print(json.dumps({k: v for k, v in meta.items() if k not in ("props", "named")}, ensure_ascii=False, indent=1))
     hi = sorted([(tops[b] - bases[b], b) for b in range(1, n_b) if core_flag[b]], reverse=True)[:10]
     print("核心最高的 10 栋（高, 号, 重心）:", [(round(h, 1), b, round(cx[b]), round(cz[b])) for h, b in hi])
@@ -1175,3 +1736,6 @@ def main():
 if __name__ == "__main__":
     os.makedirs(os.path.join(os.path.dirname(RAW), "out"), exist_ok=True)
     main()
+    # PF-56a 只在正式整图成功后发布，避免局部重烘或临时输出把半套几何登记为可切换版本。
+    import runpy
+    runpy.run_path(str(Path(PROJ) / "_tasks/net_shared/map_version.py"))["after_bake"](OUT)

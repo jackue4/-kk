@@ -702,7 +702,7 @@ static func gust(pos: Vector3, r: float, aw: bool) -> void:
 	feather_chips(pos, 6 if not Vfx.lite else 4, aw, 3.0)
 	if pos.y - ground.y < 6.0:
 		Vfx.dust(ground + Vector3.UP * 0.2, 6 if not Vfx.lite else 3, 4.0, 1.0)
-	sfx("dodge", -6.0, 0.7)
+	sfx("elem_wing", -6.0, 0.91)
 
 
 ## 扇翼一下：脚下一小圈平躺波动 + 两片羽片

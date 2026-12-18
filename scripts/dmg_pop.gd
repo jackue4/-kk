@@ -17,12 +17,20 @@ extends CanvasLayer
 ##   · 颜色：普通白 / 重击黄 / 高伤（暴击）粉渐变 + 「!」+ 身后一小圈放射线 / 大招黄 → 粉渐变 + 「!」+ 一大圈放射线 + 底下一道黄绿斜杠（替掉朱砂笔触）；
 ##     AI 道友 / 别人打的是淡蓝小字；
 ##   · 击杀印换成粉色斜签里一个白「斩」（硬投影、砸下来）。
-##   PopFx 原样留着（break_reel.gd 借它的逐字入场）。
+##   PopFx 原样留着（原来 break_reel.gd 借它的逐字入场；2026-12-10 定阶转轮随渡劫一起删了）。
 ## 2026-12-09 用户（附图：一堆 1165!!! 叠在一起）：「伤害数值 ui 出现的时候，从左往右有个从小变大出现的动效，消失的时候也是一个道理」：
 ##   · 入场：逐字从左往右、每个字绕自己的中心从很小弹到略大再回到 1（PopFx.grow）；整串不再从大往下砸（只留高伤 / 大招的震动）；
 ##   · 收尾：照样往上飘，但不再整串淡出——逐字从左往右缩没（PopFx.out，由 _process 按收尾时间喂进去），最后一点淡出兜底。
+## 2026-12-14 用户：「战斗时的数值单位不要亿，改为大数字，将所有数字展示出来，看的更爽」：数字一位位写全（NumFmt.full），不再带万 / 亿；
+##   拆单位那段留着（spawn_text 直接给带单位的字时还用得上）。
+## 2026-12-14 暴击有自己的样子了（用户：「现在可能会打出暴击，但是没有特殊的标记，优化一下这块逻辑」）。以前暴击只是升到高伤档（和没暴击的高伤一个样：粉渐变 +「!」），
+##   另外在头上单飘一行小字「暴击」（和数字不是一体、常被别的字盖掉）；打空战里的敌人（air_foe）暴击了连这些都没有。现在：
+##   · 调用方只管在 o 里给 crit = true（raid_mob / air_foe 从 Gear.crit_flag 取），档位、样子都在这里定；
+##   · 暴击至少按高伤档的字号，颜色是它专有的黄 → 橙红渐变（高伤 = 粉，大招 = 黄 → 粉 + 黄绿斜杠，三样分得开），身后一圈橙色放射线；
+##   · 数字左上角贴一枚红色斜签「暴击」（跟着这串数字一起砸下来、一起飘走；一招打一群时档位会被压，但签一直在）。
 ## 故意不写 class_name：用 preload 引用（Vfx.damage_number 转到这里）。
 
+const SfxLib := preload("res://scripts/sfx.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
@@ -36,12 +44,34 @@ const TIERS := [
 	[98, 0.60, 1.60, 3.3, 0.16, 104.0, 14.0, 0.26, 9.0, 16],
 ]
 const ALLY := [32, 0.7, 0.70, 0.6, 0.08, 46.0, 0.0, 0.0, 0.0, 8]
+## 2026-12-15 负责人：「游戏的伤害飘字有点太大了，影响战斗体验了，控制一下伤害飘字的大小，不要遮挡太多视线」。
+## 整串（字 + 放射线 + 斜杠 + 暴击签 + 斩印）统一再乘一个系数，越大的档压得越狠：按 900 高的画布，原来 42 / 54 / 72 / 98，
+## 现在约 30 / 37 / 45 / 55（大招是普通的 1.8 倍，原来 2.3 倍）；别人打的 32 → 约 22。字号本身不动（换字号要现画字形），只动缩放。
+## 要整体再调：改这一行就行。
+const SIZE_K := [0.72, 0.68, 0.62, 0.56]
+const ALLY_K := 0.7
 const INK := Color("161a26")                         # 墨色描边（= VK.INK）
 const PAPER := Color(1.0, 1.0, 1.0)                  # 普通档：白
 const GOLD := Color("ffd23c")                        # 重击：黄（= VK.YELLOW）
 const CINNABAR := Color("ff3d8e")                    # 高伤 / 大招 / 斩印：亮粉（= VK.PINK）
+const CRIT_A := Color("ffe24a")                      # 暴击：亮黄 → 橙红（专用，别的档不用这组）
+const CRIT_B := Color("ff5a1f")
+const CRIT_TAG := Color("ff3a4f")                    # 「暴击」签：红（= VK.RED）
 const MAX_LIVE := 36
 const MAX_LIVE_LITE := 24
+## 2026-12-14 负责人：「让伤害数字散开铺满屏，但是不要太遮挡视野，小范围散开」。
+## 屏幕上同一小块地方 SCATTER_WIN 秒里已经有 SCATTER_MIN 个字还挂着（剑海、连发剑气这种一秒几十下的，或者几个目标在镜头里叠在一起）→
+## 后面的字不再一摞往上顶，改成在落点周围一小圈里照葵花籽的排法一个个错开落位（SCATTER_SLOTS 个位置轮着用，
+## 每个字试 SCATTER_TRIES 个位置、挑离旁边的字最远的那个；大字按字号把圈放大）；越密字越小一点、别把人挡住。
+## 按屏幕上挨不挨着算，不按是不是同一个目标：从侧面看过去三个目标叠成一处的时候，三家的字也得互相让开。
+const SCATTER_WIN := 0.5
+const SCATTER_MIN := 2
+const SCATTER_SLOTS := 13
+const SCATTER_RX := 105.0        # 720 高的屏上往左右最多散多远（像素；跟着屏高和远近缩）。12-15 字收小了，圈跟着从 150 / 84 收到 105 / 60
+const SCATTER_RY := 60.0
+const SCATTER_K_MIN := 0.62      # 最密的时候字缩到几成
+const SCATTER_NEAR := 120.0      # 720 高的屏上离多近算「挨着」（像素，另加两个字各半个宽）
+const SCATTER_TRIES := 5
 
 static var inst: CanvasLayer
 static var ult_until := 0.0      # 真实时间（秒）：在这之前打出的伤害算大招
@@ -52,6 +82,7 @@ static var _frame := -1
 static var _frame_k := 0
 static var _last_ult := -9.0
 static var n_spawned := 0        # 自检用
+static var n_crit := 0           # 自检用：带「暴击」签的出过几个
 static var tier_count := [0, 0, 0, 0, 0]   # 自检用：-1..3 各出过几个（下标 +1）
 ## 2026-12-01 法诀元素：挨打的字按目标身上的状态上色（毒绿 / 灼赤 / 感电紫 / 寒冰蓝），持续伤害自己跳的字压到最小一档。
 ## push_tint / pop_tint：接下来这一下（同步打出来的字）用这个颜色；tint_at：按字飘在哪找那个人身上的状态（fj_elem.gd 填）
@@ -60,6 +91,7 @@ static var tint_ol := Color(0, 0, 0, 0)
 static var tier_force := -9
 static var tint_at := Callable()
 static var tinted_n := 0         # 自检用：上过色的字一共几个
+static var n_scatter := 0        # 自检用：按「散开」落位的字一共几个
 
 
 static func push_tint(fill: Color, ol: Color, tier := -9) -> void:
@@ -74,6 +106,7 @@ static func pop_tint() -> void:
 	tier_force = -9
 
 var _live: Array = []
+var _scat_i := 0                 # 散开落位已经排到第几个位置（屏上没字了归零）
 var _pool: Array = []
 var _last_us := 0
 
@@ -116,6 +149,8 @@ static func tier_for(value: float, o: Dictionary) -> int:
 		t = maxi(t, 2)
 	if float(o.get("frac", 0.0)) >= 0.25:
 		t = maxi(t, 2)
+	if bool(o.get("crit", false)):
+		t = maxi(t, 2)      # 暴击：字号至少和高伤一样大（样子另算，见 _add）
 	if bool(o.get("ult", false)) or tn < ult_until:
 		t = 3
 	# 平均只记普通档 / 重击档（大招一下几十倍，算进去以后普通的高伤就再也出不来了）
@@ -140,12 +175,15 @@ static func spawn(pos: Vector3, value: float, o := {}) -> void:
 		t = 1
 	if _frame_k >= 2 and bool(o.get("kill", false)):
 		o["kill"] = false      # 一下打死一群：只前两只盖「斩」印
+	if t < 0:
+		o["crit"] = false      # 别人打的小灰字不标暴击
 	if t == 3:
 		if now() - _last_ult < 0.15:
 			t = 2
 		else:
 			_last_ult = now()
-	_spawn(pos, NumFmt.fmt(maxf(value, 1.0)), t, o)
+	# 2026-12-14 用户：「战斗时的数值单位不要亿，改为大数字，将所有数字展示出来，看的更爽」——不再缩成「1.234亿」，一位位写全
+	_spawn(pos, NumFmt.full(maxf(value, 1.0)), t, o)
 
 
 ## 直接飘一串字（预热用：把会用到的字形在各档字号下都画一遍）
@@ -190,8 +228,13 @@ class PopFx extends RichTextEffect:
 	var n_main := 1        # 前几个字是大字号（数字），后面的是单位 / 「!」小字号
 	var fs_main := 40
 	var fs_unit := 26
+	## PF-07e（R-19）：el = 最近一次重画时的特效时间（这个函数只在重画时被调）；still_at = 特效时间到这儿以后逐字动效停在终态
+	## （_add 按字数 / 档位算；INF = 一直在动，break_reel 借用时就是这样）。飘字层据此在静止段关掉标签的逐帧重画
+	var el := 0.0
+	var still_at := INF
 
 	func _process_custom_fx(fx: CharFXTransform) -> bool:
+		el = fx.elapsed_time
 		var i := float(fx.relative_index)
 		var lt := fx.elapsed_time - i * delay
 		if lt < 0.0:
@@ -293,6 +336,30 @@ class Burst extends Node2D:
 			HK.rays(self, Vector2.ZERO, col2, r0 * 0.8, r1 * 0.7, maxi(n / 2, 5), clampf(u * 1.15, 0.0, 1.0), seed_ + 5)
 
 
+## 暴击签（2026-12-14）：红色斜签里白字「暴击」，墨色硬投影 + 墨边，右上角一颗黄色四角星。
+## 固定按 SZ 这一个字号画（只现画一次字形），大小靠节点缩放
+class CritTag extends Node2D:
+	const SZ := 34.0
+	var f: Font
+
+	func _draw() -> void:
+		var r := Rect2(Vector2(-SZ * 1.12, -SZ * 0.5), Vector2(SZ * 2.24, SZ))
+		var pts := VK.para(r, 0.24)
+		VK.fill(self, VK.shift(pts, Vector2(SZ * 0.1, SZ * 0.13)), VK.INK)
+		VK.fill(self, pts, CRIT_TAG)
+		VK.fill_clip(self, VK.para(Rect2(Vector2(-SZ * 2.0, -SZ * 0.5), Vector2(SZ * 4.0, SZ * 0.2)), 0.0), pts, Color(1, 1, 1, 0.35))
+		VK.outline(self, pts, VK.INK, maxf(SZ * 0.07, 1.5))
+		if f != null:
+			VK.text(self, f, "暴击", 0.0, -1.0, int(SZ * 0.7), Color.WHITE, 1, maxi(int(SZ * 0.12), 2), VK.INK)
+		var c := Vector2(SZ * 1.2, -SZ * 0.5)
+		var a := SZ * 0.34
+		var b := a * 0.3
+		var star := PackedVector2Array([c + Vector2(0, -a), c + Vector2(b, -b), c + Vector2(a, 0), c + Vector2(b, b),
+				c + Vector2(0, a), c + Vector2(-b, b), c + Vector2(-a, 0), c + Vector2(-b, -b)])
+		VK.outline(self, star, VK.INK, maxf(SZ * 0.14, 3.0))
+		draw_colored_polygon(star, VK.YELLOW)
+
+
 ## 击杀印（2026-12-08 起）：粉色斜签里一个白「斩」，墨色硬投影 + 墨边
 class Seal extends Node2D:
 	var sz := 30.0
@@ -320,19 +387,60 @@ func _new_node() -> Dictionary:
 	r.autowrap_mode = TextServer.AUTOWRAP_OFF
 	r.clip_contents = false
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	r.add_theme_font_override("normal_font", font())
+	# PF-10d：字体不再逐个覆盖，由 _style 随字号挂在共享主题上（≥ VK.BIG_FS 的档走 MSDF 孪生体）
 	var fx := PopFx.new()
 	r.install_effect(fx)
 	holder.add_child(r)
 	var seal := Seal.new()
 	seal.f = font()
 	holder.add_child(seal)
+	var ctag := CritTag.new()
+	ctag.f = font()
+	ctag.visible = false
+	holder.add_child(ctag)
 	add_child(holder)
-	return {"holder": holder, "rtl": r, "fx": fx, "swash": sw, "seal": seal, "burst": bu}
+	return {"holder": holder, "rtl": r, "fx": fx, "swash": sw, "seal": seal, "burst": bu, "ctag": ctag}
 
 
 func _hex(c: Color) -> String:
 	return "#" + c.to_html(false)
+
+
+## PF-07e（R-19）：飘字的字号 / 描边 / 投影 / 颜色（原来每生成一个字都设 8 项主题覆盖，每项各触发一次主题变更通知）
+## 改成按样式组合共享一份预建的 Theme，标签上只挂引用；池里的标签上次就是这个样式时什么都不做。
+## 取值和原来 8 项覆盖逐项相同（覆盖和标签自己的 theme 都排在项目主题前面，没设的项照旧落到项目 / 默认主题）。
+## 组合有限：5 档 × 填色（档色 / 普通档自定义色 / 元素上色）× 描边色；超过 THEME_CAP 份整张表清掉重建（在用的标签自己持有引用，不受影响）。
+## LabelSettings 只给 Label 用，RichTextLabel 只能走 Theme。
+const THEME_CAP := 64
+static var _themes := {}
+
+
+func _style(r: RichTextLabel, fs: int, ol_w: int, so: int, fill: Color, ol: Color) -> void:
+	var key := [fs, ol_w, so, fill, ol]
+	var th: Theme = _themes.get(key)
+	if th == null:
+		if _themes.size() >= THEME_CAP:
+			_themes.clear()
+		th = Theme.new()
+		# PF-10d（M-06）：72 / 98 号这几档位图要各占一套 1024² 字库（描边、投影再各一套），换成 MSDF 孪生体共用一套；小档照旧位图
+		th.set_font("normal_font", "RichTextLabel", VK.msdf(font()) if fs >= VK.BIG_FS else font())
+		th.set_font_size("normal_font_size", "RichTextLabel", fs)
+		th.set_constant("outline_size", "RichTextLabel", ol_w)
+		th.set_color("font_outline_color", "RichTextLabel", ol)
+		th.set_color("default_color", "RichTextLabel", fill)
+		th.set_color("font_shadow_color", "RichTextLabel", Color(INK, 0.92))
+		th.set_constant("shadow_offset_x", "RichTextLabel", so)
+		th.set_constant("shadow_offset_y", "RichTextLabel", so + 1)
+		th.set_constant("shadow_outline_size", "RichTextLabel", ol_w)
+		_themes[key] = th
+	if r.theme != th:
+		r.theme = th
+
+
+## PF-07e（R-19）：这个飘字的逐字动效此刻是不是停在终态（入场弹完、高光扫完、还没开始收尾）。
+## fx.el 是最近一次重画时记下的特效时间，所以返回 true 时最近那一帧画出来的已经是终态
+func _fx_still(fx: PopFx) -> bool:
+	return fx.out < 0.0 and fx.el >= fx.still_at
 
 
 func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
@@ -361,16 +469,14 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 			fill = Color(1.0, 0.62, 0.78)
 		3:
 			fill = GOLD
-	r.add_theme_font_size_override("normal_font_size", fs)
-	r.add_theme_constant_override("outline_size", int(P[9]))
-	r.add_theme_color_override("font_outline_color", ol)
-	r.add_theme_color_override("default_color", fill)
+	var crit := bool(o.get("crit", false)) and tier >= 0
+	if crit:
+		n_crit += 1
+		SfxLib.play("hit_crit", -4.0)
+		fill = CRIT_A
 	# 墨色硬投影：往右下错开、不糊（档越高错得越开）
 	var so := [2, 3, 4, 5, 6][clampi(tier + 1, 0, 4)] as int
-	r.add_theme_color_override("font_shadow_color", Color(INK, 0.92))
-	r.add_theme_constant_override("shadow_offset_x", so)
-	r.add_theme_constant_override("shadow_offset_y", so + 1)
-	r.add_theme_constant_override("shadow_outline_size", int(P[9]))
+	# 字号 / 描边 / 投影 / 颜色在下面元素上色之后由 _style 一次挂上（PF-07e）
 	# 拆成数字和单位（1.234万 → 「1.234」大字 +「万」小字）
 	var main := text
 	var unit := ""
@@ -378,7 +484,7 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 		unit = main.right(1) + unit
 		main = main.left(main.length() - 1)
 	# 高伤 / 大招：后面跟一个「!」（和单位一样小一号）
-	var bang := "!" if tier >= 2 else ""
+	var bang := "!" if tier >= 2 or crit else ""
 	var f := font()
 	var tw := f.get_string_size(main, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + (f.get_string_size(unit + bang, HORIZONTAL_ALIGNMENT_LEFT, -1, us).x if unit + bang != "" else 0.0)
 	fx.n = main.length() + unit.length() + bang.length()
@@ -397,10 +503,19 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 	fx.out_delay = minf(0.04, maxf(ex_len - fx.out_dur - 0.04, 0.05) / maxf(float(fx.n - 1), 1.0))
 	fx.drop = 0.0
 	fx.dur = 0.1
-	fx.grad = tier >= 2
+	fx.grad = tier >= 2 or crit
 	fx.ca = Color(1.0, 0.74, 0.87) if tier == 2 else GOLD          # 高伤：浅粉 → 粉；大招：黄 → 粉
 	fx.cb = CINNABAR
+	if crit:
+		fx.ca = CRIT_A                                             # 暴击：亮黄 → 橙红（大招暴击也用这组，斜杠照留）
+		fx.cb = CRIT_B
 	fx.shine = tier == 3
+	# PF-07e：逐字动效从哪一刻起停在终态——最后一个字弹完（_grow 里 e ≥ 1：缩放回 1、白闪褪完）；
+	# 大招的高光要等扫过最后一个字（s = 时间×10 − 字序 − 3 ≥ 4 时亮度 < 1/255）。之后到收尾前标签不必每帧重画
+	fx.el = 0.0
+	fx.still_at = float(fx.n - 1) * fx.delay + fx.g_dur
+	if fx.shine:
+		fx.still_at = maxf(fx.still_at, float(fx.n + 6) * 0.1)
 	# 元素上色（别人打的灰字不上）
 	var tf := tint_fill
 	var tol := tint_ol
@@ -411,10 +526,11 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 			tol = (res as Array)[1]
 	if tf.a > 0.0 and tier >= 0:
 		tinted_n += 1
-		r.add_theme_color_override("default_color", tf)
-		r.add_theme_color_override("font_outline_color", tol)
+		fill = tf
+		ol = tol
 		fx.ca = tf.lightened(0.4)
 		fx.cb = tf.darkened(0.12)
+	_style(r, fs, int(P[9]), so, fill, ol)
 	var bb := "[center][pop]" + main
 	if unit + bang != "":
 		bb += "[font_size=%d]%s[/font_size]" % [us, unit + bang]
@@ -433,16 +549,24 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 		sw.rotation = deg_to_rad(-6.0)
 	# 放射线（高伤小一圈、大招一大圈）：在字的中心后面
 	var bu: Burst = n["burst"]
-	bu.visible = tier >= 2
-	if tier >= 2:
+	bu.visible = tier >= 2 or crit
+	if bu.visible:
 		bu.position = Vector2(0.0, -float(fs) * 0.12)
 		bu.u = 0.0
 		bu.seed_ = randi()
-		bu.col = GOLD if tier == 3 else Color(CINNABAR, 0.9)
+		bu.col = GOLD if tier == 3 else (Color(CRIT_B, 0.95) if crit else Color(CINNABAR, 0.9))
 		bu.col2 = Color(1, 1, 1, 0.85) if tier == 3 else Color(0, 0, 0, 0)
 		bu.r0 = float(fs) * 0.45
 		bu.r1 = float(fs) * (2.6 if tier == 3 else 1.6)
 		bu.n = 18 if tier == 3 else 11
+	# 暴击签：贴在数字左上角，往左歪一点（_process 里砸下来）
+	var ctag: CritTag = n["ctag"]
+	ctag.visible = false
+	if crit:
+		var cs := maxf(float(fs) * 0.46, 24.0)
+		# 整枚签在数字的上沿之外、往左探出去一截：四位数这种短数字也不压住头一个字
+		ctag.position = Vector2(-tw * 0.5 + cs * 0.25, -float(fs) * 0.5 - cs * 0.72)
+		n["ctag_k"] = cs / CritTag.SZ
 	# 击杀印
 	var seal: Seal = n["seal"]
 	var kill := bool(o.get("kill", false)) and tier >= 0
@@ -454,14 +578,66 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 	# 同一个目标连着出的字：新的出在原位，把还没飘走的老字往上顶一格（像一摞往上长），不叠成一坨
 	var key: int = int(o.get("key", 0))
 	var stack := 0
-	if key != 0:
-		for e: Dictionary in _live:
-			if int(e["key"]) == key and float(e["t"]) < float((e["P"] as Array)[2]) * 0.58:
-				var eo: Vector2 = e["off_t"]
-				e["off_t"] = Vector2(eo.x, eo.y - float(fs) * 0.78)
-				stack += 1
-	var jx := randf_range(-0.3, 0.3) * float(fs) + (float(stack % 2) * 2.0 - 1.0) * float(fs) * 0.25 * float(mini(stack, 1))
+	# 屏幕上挨着的、还新鲜的字有几个
+	var vp0 := get_viewport()      # 头一个字出来的时候这一层可能还没进场景树
+	var cam0: Camera3D = vp0.get_camera_3d() if vp0 != null else null
+	var vk := vp0.get_visible_rect().size.y / 720.0 if vp0 != null else 1.0
+	var sp0 := Vector2(-1e6, -1e6)
+	if cam0 != null and not cam0.is_position_behind(pos):
+		sp0 = cam0.unproject_position(pos)
+	var near: Array = []
+	for e: Dictionary in _live:
+		if float(e["t"]) < SCATTER_WIN and e.has("sp") and (e["sp"] as Vector2).distance_to(sp0) < SCATTER_NEAR * vk + (tw + float(e.get("w", 60.0))) * 0.5:
+			near.append(e)
+	var dense := near.size()
+	# 旁边挨着的字里有没有别的目标的（同一个目标的头两个字还是老样子往上顶；别的目标的不会被顶开，得让）
+	var other := false
+	for e: Dictionary in near:
+		if key == 0 or int(e["key"]) != key:
+			other = true
+			break
+	if _live.is_empty():
+		_scat_i = 0
+	var jx := 0.0
 	var jy := 0.0
+	var sk := 1.0
+	if dense >= SCATTER_MIN or other:
+		# 散开：葵花籽排法（黄金角转一格、半径按根号往外），整圈偏在落点上方一点；接下来的几个位置里挑离旁边的字最远的
+		var fk := clampf(float(fs) / 36.0, 1.0, 1.7)
+		var best := Vector2.ZERO
+		var best_d := -1.0
+		var best_i := _scat_i
+		for tries in SCATTER_TRIES:
+			var si := _scat_i + tries
+			var ang := float(si) * 2.39996
+			var rr := sqrt((float(si % SCATTER_SLOTS) + 0.6) / float(SCATTER_SLOTS))
+			var cand := Vector2(cos(ang) * rr * SCATTER_RX, (sin(ang) * rr - 0.45) * SCATTER_RY) * vk * fk
+			var dmin := 1e9
+			for e: Dictionary in near:
+				var dd: Vector2 = sp0 + cand - (e["sp"] as Vector2)
+				# 按两个字的宽高折算：到 1 就是正好不挨着
+				var nx := absf(dd.x) / maxf((tw + float(e.get("w", 60.0))) * 0.5, 1.0)
+				var ny := absf(dd.y) / maxf((float(fs) + float(e.get("h", 30.0))) * 0.5, 1.0)
+				dmin = minf(dmin, maxf(nx, ny))
+			if dmin > best_d:
+				best_d = dmin
+				best = cand
+				best_i = si
+			if dmin >= 1.0:
+				break
+		_scat_i = best_i + 1
+		jx = best.x + randf_range(-6.0, 6.0)
+		jy = best.y + randf_range(-5.0, 5.0)
+		sk = clampf(1.0 - 0.045 * float(dense - SCATTER_MIN), SCATTER_K_MIN, 1.0)
+		n_scatter += 1
+	else:
+		if key != 0:
+			for e: Dictionary in _live:
+				if int(e["key"]) == key and float(e["t"]) < float((e["P"] as Array)[2]) * 0.58:
+					var eo: Vector2 = e["off_t"]
+					e["off_t"] = Vector2(eo.x, eo.y - float(fs) * 0.78)
+					stack += 1
+		jx = randf_range(-0.3, 0.3) * float(fs) + (float(stack % 2) * 2.0 - 1.0) * float(fs) * 0.25 * float(mini(stack, 1))
 	var rot := deg_to_rad(float(P[8])) * (1.0 if randf() < 0.5 else -1.0)
 	if tier == 3:
 		rot = deg_to_rad(-float(P[8]))
@@ -473,10 +649,15 @@ func _add(pos: Vector3, text: String, tier: int, o: Dictionary) -> void:
 	n["tier"] = tier
 	n["P"] = P
 	n["key"] = key
+	n["k"] = sk
+	n["w"] = tw
+	n["h"] = float(fs)
+	n["sp"] = sp0 + Vector2(jx, jy)      # 这个字现在在屏上哪（_process 每帧更新；后来的字靠它让位）
 	n["off"] = Vector2(jx, jy)
 	n["off_t"] = Vector2(jx, jy)      # 被后来的字顶上去时，off 往这里滑（不跳）
 	n["rot"] = rot
 	n["kill"] = kill
+	n["crit"] = crit
 	n["shk"] = Vector2.ZERO
 	_live.append(n)
 
@@ -519,6 +700,7 @@ func _process(_dt: float) -> void:
 		var sp := cam.unproject_position(pos)
 		var dist := cam.global_position.distance_to(pos)
 		var dk := clampf(pow(11.0 / maxf(dist, 0.1), 0.55), 0.85 if tier == 3 else 0.6, 1.0)
+		dk *= ALLY_K if tier < 0 else float(SIZE_K[tier])      # 2026-12-15 整体收小（见 SIZE_K）
 		# 入场：大于 1 的从大往下砸（砸过头一点再回到 1），小于 1 的从小弹出来
 		# 2026-12-09：整串不再缩放入场（逐字从小弹大在 PopFx.grow 里做）
 		var pt: float = P[4]
@@ -530,12 +712,19 @@ func _process(_dt: float) -> void:
 		var y := -18.0 * minf(t / ex0, 1.0) - rise * _ease_in(et)
 		# 逐字缩没在 PopFx 里（out = 收尾开始后的秒数）；整串只在最后两成兜底淡一下
 		(n["fx"] as PopFx).out = (t - ex0) if t >= ex0 else -1.0
+		# PF-07e：用了 RichTextEffect 的标签靠内部处理每帧推进特效时间并整段重画；逐字动效停在终态的这一段关掉它
+		# （整串的位移 / 缩放 / 淡出改的是 holder 的变换和 modulate，不用重画），收尾一开始再打开。改的是标签自己的开关：
+		# 换文字时引擎先关（clear）再按 [pop] 打开，回收 / 复用不受影响
+		var rl: RichTextLabel = n["rtl"]
+		var still := _fx_still(n["fx"] as PopFx)
+		if rl.is_processing_internal() == still:
+			rl.set_process_internal(not still)
 		var a := 1.0 - clampf((et - 0.8) / 0.2, 0.0, 1.0)
 		if tier == 3:
 			# 大招：飘走时字往上拉长一点（像被一股气托走）
-			holder.scale = Vector2(s * (1.0 - 0.1 * et), s * (1.0 + 0.25 * et)) * dk
+			holder.scale = Vector2(s * (1.0 - 0.1 * et), s * (1.0 + 0.25 * et)) * dk * float(n.get("k", 1.0))
 		else:
-			holder.scale = Vector2.ONE * s * dk
+			holder.scale = Vector2.ONE * s * dk * float(n.get("k", 1.0))
 		# 震动（高伤 / 大招刚砸下来那一下）
 		var shake := Vector2.ZERO
 		var sk: float = P[6]
@@ -547,6 +736,7 @@ func _process(_dt: float) -> void:
 		var rot: float = n["rot"]
 		holder.rotation = lerpf(rot, rot * 0.35, clampf(t / maxf(pt * 2.0, 0.01), 0.0, 1.0))
 		holder.position = sp + (n["off"] as Vector2) * dk + Vector2(0.0, y * dk) + shake
+		n["sp"] = holder.position
 		holder.modulate.a = a
 		holder.visible = true
 		if tier == 3:
@@ -556,7 +746,17 @@ func _process(_dt: float) -> void:
 				sw.reveal = rv
 				sw.queue_redraw()
 			sw.modulate.a = 1.0 - clampf(et * 2.6, 0.0, 1.0)      # 跟着字一起收：字缩到一半斜杠就没了
-		if tier >= 2:
+		if n["crit"]:
+			# 暴击签：数字弹出来以后紧跟着砸下来（从大到原样、带一点回正），收尾时比数字先缩没
+			var ctag: CritTag = n["ctag"]
+			var ct := t - 0.07
+			ctag.visible = ct > 0.0 and et < 0.55
+			if ctag.visible:
+				var ce := clampf(ct / 0.11, 0.0, 1.0)
+				var ck: float = n["ctag_k"]
+				ctag.scale = Vector2.ONE * ck * lerpf(2.1, 1.0, 1.0 - pow(1.0 - ce, 3.0)) * (1.0 - clampf((et - 0.3) / 0.25, 0.0, 1.0))
+				ctag.rotation = deg_to_rad(lerpf(-26.0, -9.0, ce))
+		if tier >= 2 or n["crit"]:
 			var bu: Burst = n["burst"]
 			var bd := 0.5 if tier == 3 else 0.36
 			var bv := clampf((t - 0.03) / bd, 0.0, 1.0)

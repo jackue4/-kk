@@ -6,8 +6,9 @@ extends Node
 ## · 攻击一旦挥出即"承诺"：只能在起手很早（early 之前）或收势之后（late 之后）用格挡/弹反取消。
 ## · 顿帧只冻结战斗相关对象（Combat.cdt），世界其它部分照常走；输入不冻结——顿帧里按下的攻击照样进缓冲。
 ## · 闪避（地面短按 Shift）：出招命中判定之后、起手很早、格挡/弹开后都能闪避取消；闪避全程无敌。
-##   闪避后 1s 内的下一次攻击会瞬移到敌人身边出手，连段段数接着闪避前的往下走（一段→闪→二段→闪→三段）；
-##   刀客判定帧正好落在闪避开始后的一小段里 = 完美闪避：画面骤慢再加速，下一刀瞬移到它侧后方，伤害/削架势加成。
+##   闪避后 1s 内的下一次攻击会一步冲到敌人身前出手（2026-12-11 起不再是瞬移；对手是真人 / 擂台陪练时不冲，只是平常的踏步），
+##   连段段数接着闪避前的往下走（一段→闪→二段→闪→三段）；
+##   刀客判定帧正好落在闪避开始后的一小段里 = 完美闪避：画面骤慢再加速，下一刀伤害/削架势加成。
 ## 由 Player 在 _process 开头调 tick()，在 hero.animate() 之后调 post_animate()，保证同帧顺序确定。
 
 signal combat_event(kind: String, info: Dictionary)
@@ -35,10 +36,10 @@ const LOCK_R := 4.8           # 轻度锁定：出招/格挡时自动转向目�
 const SWORD_SCALE := 1.0      # 近战持剑比上一版（0.85）大一圈；飞剑巡航的剑是另外的节点，不受影响
 const BUFFER := 0.22          # 攻击输入缓冲（真实时间秒）：顿帧中、出招前段按下的攻击都不会丢
 const AIR_SLASH_MAX := 2      # 每次离地最多两段空中斩
-const WARP_R := 9.0           # 闪避后瞬移斩能够到的最远敌人
-const WARP_MIN := 1.7         # 已经贴身就不瞬移，直接出刀
-const WARP_WIN := 1.0         # 闪避后多久内的攻击会瞬移（战斗时间；慢动作中自然变长）
-const WARP_GAP := 1.3         # 瞬移落点离敌人的距离
+const WARP_R := 9.0           # 闪避后的冲刺斩能够到的最远敌人
+const WARP_MIN := 1.7         # 已经贴身就不用冲，直接出刀
+const WARP_WIN := 1.0         # 闪避后多久内的攻击会冲过去（战斗时间；慢动作中自然变长）
+const WARP_SPD := 70.0        # 冲过去的最高速度（米 / 秒）
 const CARRY_WIN := 1.2        # 闪避取消后，这么久内再出刀接着原来的段数
 
 ## 招式表。时间都是招式内的战斗时间（秒）
@@ -130,8 +131,9 @@ var _flash := 0.0
 var _warp_until := -10.0
 var _warp_tgt: Node3D = null
 var _warp_perfect := false
-var _warp_side := 1.0
-var _bonus := false            # 本招是完美闪避后的瞬移斩：伤害、削架势、反馈加成
+var _warp_go := 0.0           # 这一刀要冲多远（0 = 平常的踏步）
+var _warp_dash := false       # 这一刀正在冲（_tick_attack）
+var _bonus := false            # 本招是完美闪避后的冲刺斩：伤害、削架势、反馈加成
 var _carry := 0
 var _carry_until := -10.0
 
@@ -230,7 +232,7 @@ func can_dodge() -> bool:
 	return true
 
 
-## 闪避开始（Player.blink 调用）：收掉当前动作，记住连段段数，打开"下一刀瞬移"的窗口。
+## 闪避开始（Player.blink 调用）：收掉当前动作，记住连段段数，打开"下一刀冲过去"的窗口。
 ## 判定前被打断的招式不算出过：之后接回同一段；判定后打断则接下一段
 func on_dodge() -> void:
 	if state == M.ATTACK and _atk["kind"] == "ground":
@@ -360,7 +362,7 @@ func press_attack() -> void:
 	if not _grounded():
 		return
 	if player.is_dashing():
-		player.stop_dash()  # 闪避途中按攻击：立刻收住，直接接瞬移斩
+		player.stop_dash()  # 闪避途中按攻击：立刻收住，直接接冲刺斩
 	_buf_at = _now()
 	if _consume_attack():
 		_buf_at = -10.0
@@ -390,18 +392,22 @@ func _begin_attack() -> void:
 		return
 	var warped := _try_warp()
 	if _try_execute():
+		_warp_go = 0.0
 		return
 	var s := 0
 	if _clock < _carry_until:
 		s = _carry
 	_carry_until = -10.0
 	_start_attack(s)
+	_warp_go = 0.0
 	_bonus = warped and _warp_perfect
 	_warp_perfect = false
 
 
-## 闪避窗口内出刀：瞬移到敌人身边（完美闪避绕到侧后方），返回是否瞬移了
+## 闪避窗口内出刀：打怪时这一刀的踏步放长，一步冲到敌人身前（_start_attack 读 _warp_go）；真人 / 擂台陪练不冲。
+## 返回这一刀算不算闪避反击（完美闪避的加成看它）
 func _try_warp() -> bool:
+	_warp_go = 0.0
 	if _clock > _warp_until:
 		return false
 	_warp_until = -10.0
@@ -426,36 +432,16 @@ func _try_warp() -> bool:
 	if dl < WARP_MIN:
 		target = e
 		return _warp_perfect  # 贴身完美闪避：不用挪，也照样算反击
-	var away := d / dl if dl > 0.01 else -_forward()
-	_warp_side = -_warp_side
-	var ang := (2.0 if _warp_perfect else 0.55) * _warp_side
-	var spot := _free_spot(e.global_position, [away.rotated(Vector3.UP, ang), away.rotated(Vector3.UP, -ang), away])
-	var to_e := _flat(e.global_position - spot)
-	player.warp_to(spot, atan2(-to_e.x, -to_e.z))
-	face_yaw = atan2(-to_e.x, -to_e.z)
-	has_face = true
 	target = e
+	if e.has_method("pvp_peer") or e.has_meta("inh_pvp_cap"):
+		return _warp_perfect and dl < float(ATK[0]["reach"]) + 1.0      # 真人斗法：得自己走过去
+	_warp_go = maxf(dl - _body_extra(e) - 1.45, 0.0)
+	Vfx.body_ghost(player.visual, player._ghost_color(), 0.5, 0.3)
+	player.cam.fov_punch(6.0)
+	Sfx.play("dodge", -6.0, 1.2)
 	Combat.slowmo_release(0.2)
 	combat_event.emit("warp", {"perfect": _warp_perfect})
 	return true
-
-
-## 敌人身边按候选方向依次找一个不和场景重叠的落点（胶囊体检测），都不行就退回正对的方向
-func _free_spot(center_pos: Vector3, dirs: Array) -> Vector3:
-	var space := player.get_world_3d().direct_space_state
-	var q := PhysicsShapeQueryParameters3D.new()
-	var cap := CapsuleShape3D.new()
-	cap.radius = 0.32
-	cap.height = 1.6
-	q.shape = cap
-	q.collision_mask = 1
-	q.exclude = [player.get_rid()]
-	for dv: Vector3 in dirs:
-		var p := Vector3(center_pos.x, player.global_position.y, center_pos.z) + dv * WARP_GAP
-		q.transform = Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.9, 0.0))
-		if space.intersect_shape(q, 1).is_empty():
-			return p
-	return Vector3(center_pos.x, player.global_position.y, center_pos.z) + (dirs[dirs.size() - 1] as Vector3) * WARP_GAP
 
 
 func press_guard() -> void:
@@ -500,6 +486,10 @@ func _cancelable() -> bool:
 # ---------- 状态 ----------
 
 func _enter(s: M) -> void:
+	if _warp_dash:
+		_warp_dash = false      # 冲刺斩被打断（挨打、格挡）：冲势收住
+		player.velocity.x = 0.0
+		player.velocity.z = 0.0
 	state = s
 	_t = 0.0
 
@@ -598,6 +588,14 @@ func _start_attack(s: int) -> void:
 	has_face = true
 	_lunge_dir = fwd
 	_lunge_spd = go / maxf(lg.y - lg.x, 0.01)
+	_warp_dash = _warp_go > go and target != null and is_instance_valid(target)
+	if _warp_dash:
+		# 闪避后的冲刺斩：一步冲到它身前
+		var wd := _flat(target.global_position - player.global_position)
+		if wd.length_squared() > 0.01:
+			_lunge_dir = wd.normalized()
+			face_yaw = atan2(-wd.x, -wd.z)
+		_lunge_spd = minf(_warp_go / maxf(lg.y - lg.x, 0.01), WARP_SPD)
 
 
 func _lock_target(r: float) -> Node3D:
@@ -768,6 +766,19 @@ func _tick_attack() -> void:
 	var lg: Vector3 = a["lunge"]
 	if _t >= lg.x and _t < lg.y:
 		drive_vel = _lunge_dir * _lunge_spd
+		if _warp_dash:
+			# 冲刺斩：直接给足速度（地面走路那套加速起不来），离它还有多远就最多走多远，不冲过头
+			if target == null or not is_instance_valid(target):
+				_warp_dash = false
+			else:
+				var left := maxf(_flat(target.global_position - player.global_position).length() - _body_extra(target) - 1.45, 0.0)
+				drive_vel = _lunge_dir * minf(_lunge_spd, left / maxf(get_process_delta_time(), 0.001))
+				player.velocity.x = drive_vel.x
+				player.velocity.z = drive_vel.z
+	elif _warp_dash and _t >= lg.y:
+		_warp_dash = false
+		player.velocity.x = 0.0
+		player.velocity.z = 0.0
 	if not _hit_done:
 		var tg := _lock_target(LOCK_R)
 		if tg != null:
@@ -1106,7 +1117,7 @@ func _on_hurt(src: Node3D, info: Dictionary, dir: Vector3) -> void:
 	var heavy: bool = info.get("heavy", false)
 	# 顿帧 → 受击音 → 闪白/抖动/受击姿势当帧摆出 → 冲击特效 → 自己身上的碎块 → 镜头
 	Combat.hitstop(0.1 if heavy else 0.075)
-	Sfx.play("hit_heavy" if heavy else "hit", 0.0, 0.85)
+	Sfx.play("hurt", 1.0 if heavy else -1.5, 0.9 if heavy else 1.05)
 	_flash = 1.0
 	player.hit_shake(0.1)
 	Vfx.impact(chest, swing, Color(0.95, 0.25, 0.2), 1 if heavy else 0)
@@ -1123,6 +1134,9 @@ func _on_hurt(src: Node3D, info: Dictionary, dir: Vector3) -> void:
 		player.dead = true
 		Combat.slowmo(0.2, 0.3, 0.5)
 		combat_event.emit("player_dead", {"pos": chest, "air": false})
+		# 2026-12-15 死亡换成彩色闪烁 + 电子分解。放在事件之后：player._on_own_event 可能把这一下撤回成重伤倒地（dead 回到 false），那就不放
+		if player.dead and Vfx.glitch_death(player.visual):
+			player.visual.visible = false      # Player.revive 里显回来
 		return
 	_enter(M.HURT)
 	_state_dur = 0.42

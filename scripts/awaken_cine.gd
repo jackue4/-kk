@@ -96,7 +96,7 @@ func _exit_tree() -> void:
 
 
 ## 演出期间把界面藏掉（2026-11-26 化龙果实审查：近景和漫画冲击帧里技能栏 / 头像牌 / 准星 / 右上入口（hud）、触屏摇杆和按钮（touch）
-## 盖在人脸上，冲击帧还把它们描成一个个黑白圆圈）：hud、touch、level_ui、大厅底部的「一键服丹」（HallPills）。
+## 盖在人脸上，冲击帧还把它们描成一个个黑白圆圈）：hud、touch、level_ui（大厅底部原来的「渡劫突破」条 HallPills 2026-12-10 删了）。
 ## 返回 [节点, 原来 visible] 的表，演完 ui_restore 还回去。神龙降世的镜头（dragon_cine.gd）也用这一套。
 ## 两段演出叠着的时候（觉醒演出还在放开、神龙降世就开始了）按计数：最后一个放手的才把界面还回去（计数挂节点 meta）
 static func ui_hide(tree: SceneTree) -> Array:
@@ -107,7 +107,6 @@ static func ui_hide(tree: SceneTree) -> Array:
 	var nodes: Array = []
 	for k: String in ["hud", "touch", "level_ui"]:
 		nodes.append(scene.get(k))
-	nodes.append(scene.get_node_or_null("HallPills"))
 	# 新图（木兰草原 / 沙海……ex_level.gd）自己的界面层（左上的统计字、右上的小地图，layer 4）
 	var pl: Variant = scene.get("player")
 	if pl is Node and is_instance_valid(pl) and (pl as Node).has_method("ex_level"):

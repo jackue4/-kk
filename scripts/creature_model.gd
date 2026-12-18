@@ -37,7 +37,14 @@ static func _entry(key: String) -> Dictionary:
 		return _cache[key]
 	var e := {}
 	var path := DIR + key + ".glb"
-	if ResourceLoader.exists(path):
+	if key.contains("/"):
+		# 2026-12-16 「包名/模型名」= 地图内容包里的专属模型（content/<包名>/models/），不进主包；包没就绪先不记缓存，下次再试
+		var pp := _pack_scene(key.get_slice("/", 0), key.get_slice("/", 1))
+		if pp == null:
+			push_warning("creature_model: 内容包里没取到 " + key)
+			return {}
+		e = {"scene": pp, "ready": false, "clips": {}, "aabb": AABB()}
+	elif ResourceLoader.exists(path):
 		var ps := load(path) as PackedScene
 		if ps != null:
 			e = {"scene": ps, "ready": false, "clips": {}, "aabb": AABB()}
@@ -45,6 +52,28 @@ static func _entry(key: String) -> Dictionary:
 		push_warning("creature_model: 没有模型 " + key)
 	_cache[key] = e
 	return e
+
+
+static func _pack_scene(pack: String, key: String) -> PackedScene:
+	var ml := Engine.get_main_loop() as SceneTree
+	var c: Node = ml.root.get_node_or_null("Content") if ml != null else null
+	if c == null:
+		return null
+	# 正式入口进来时包已经就绪；试玩场景没人 ensure，自己拿一份、取完归还
+	var own := not bool(c.call("is_ready", pack))
+	if own and not bool(c.call("ensure", pack)):
+		return null
+	var ps := c.call("load_res", pack, "models/" + key + ".glb", "PackedScene") as PackedScene
+	if own:
+		c.call("release", pack)
+	return ps
+
+
+## 离开那张图：把它内容包里的模型从缓存里放掉
+static func drop_pack(pack: String) -> void:
+	for k: String in _cache.keys():
+		if k.begins_with(pack + "/"):
+			_cache.erase(k)
 
 
 static func place(key: String, parent: Node3D, shadows := false) -> Dictionary:

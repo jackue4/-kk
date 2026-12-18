@@ -429,7 +429,7 @@ func _mark(e: Variant) -> void:
 		n.scale = Vector3.ONE * 0.2
 		n.create_tween().tween_property(n, "scale", Vector3.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_marks[id] = {"wr": weakref(e), "t": MARK_T, "node": n}
-	Sfx.play("perfect", -14.0, 1.6)
+	Sfx.play("elem_light_cast", -14.0, 1.18)
 
 
 ## 用掉佛印（有才返回 true）：印碎一下
@@ -780,13 +780,13 @@ func _layer_fx(tag: String, phase: String, id: String, data: Dictionary) -> void
 				Sfx.play("dodge", -4.0, 0.8)
 				_arm_begin(tag == "agrab", float(data.get("hit_t", 0.22)))      # 第二版：身后撕开裂口、金刚臂伸出去抓
 			"slam", "aslam", "aslam_big":
-				Sfx.play("swing_heavy", -5.0, 0.75)
+				Sfx.play("elem_light_cast", -5.0, 0.93)
 			"faxiang":
 				Vfx.cast_charge(c + Vector3.UP * 0.6, Color.WHITE.lerp(col, 0.4), 0.35)
 				QiFx.wave(c - Vector3.UP * 0.8, 6.0, col, 0.35, true, 0.04)
 				Sfx.play("fist_charge", -4.0, 0.8)
 			"zcrack":
-				Sfx.play("swing_heavy", -6.0, 0.7)      # 第三版：抬手一按（裂缝已经在 _zc_cast 撕开了）
+				Sfx.play("elem_light_cast", -6.0, 0.91)      # 第三版：抬手一按（裂缝已经在 _zc_cast 撕开了）
 			"fumo":
 				Vfx.cast_charge(air.rig.hand_pos(), Color.WHITE.lerp(col, 0.4), 0.25)
 			"rulai":
@@ -930,8 +930,7 @@ func _fire_palm(t: Node3D, k: float) -> void:
 	cam.kick_rush(0.4 + 0.3 * k)
 	Combat.hitstop(0.04 + 0.04 * k)
 	player.air._warp(o + d * 3.0, 1.0 + 0.8 * k)
-	Sfx.play("punch_heavy", -3.0, 0.8 - 0.15 * k)
-	Sfx.play("whoosh_fist", -4.0, 0.55)
+	Sfx.play("inh_fozhang_sig", 1.0)
 	if k > 0.95:
 		Sfx.play("fist_boom", -4.0, 0.6)
 

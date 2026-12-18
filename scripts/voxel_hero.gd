@@ -355,6 +355,25 @@ func lock_outline_k() -> float:
 	return _lock_k
 
 
+## 2026-12-14 超能飞行描边（k 0~1，0 = 关；scripts/flight/fl_ctl.gd 每帧给）：飞起来以后身上一圈深色的墨边（颜色跟着段位的火色走），
+## 人裹在亮火里也看得清轮廓（用户：「角色飞行的时候，周围加一层描边」）。和觉醒 / 锁定描边共用后面那一遍，
+## 让位顺序：锁定（红）> 觉醒 / 传承（各自的颜色）> 飞行
+var _fly_k := 0.0
+var _fly_col := Color(0.3, 0.05, 0.02)
+var _fly_w := 0.04
+
+
+func set_fly_outline(k: float, color: Color, width := 0.04) -> void:
+	if absf(k - _fly_k) < 0.004 and k > 0.001 and color.is_equal_approx(_fly_col) and absf(width - _fly_w) < 0.002:
+		return
+	if k <= 0.001 and _fly_k <= 0.001:
+		return
+	_fly_k = k
+	_fly_col = color
+	_fly_w = width
+	_apply_line()
+
+
 ## 身体材质后面那一遍现在挂着的描边：[是否挂着, 线色]（自检用）
 func outline_state() -> Array:
 	if _line == null or _mat == null or _mat.next_pass != _line:
@@ -366,7 +385,8 @@ func _apply_line() -> void:
 	if not _own:
 		return
 	var lock := _lock_k > 0.001
-	var k := _lock_k if lock else _aw_k
+	var fly := not lock and _aw_k <= 0.001 and _fly_k > 0.001
+	var k := _lock_k if lock else (_fly_k if fly else _aw_k)
 	if k <= 0.001:
 		if _mat.next_pass != null:
 			_mat.next_pass = null
@@ -375,10 +395,10 @@ func _apply_line() -> void:
 			if skin != null:
 				skin.set_line(0.0, _aw_col)
 		return
-	var col := LOCK_LINE_COLOR if lock else _aw_col
-	var w := LOCK_LINE_WIDTH if lock else LINE_WIDTH
-	var wh := 0.0 if lock else 0.25
-	var fl := 0.0 if lock else 1.0
+	var col := LOCK_LINE_COLOR if lock else (_fly_col if fly else _aw_col)
+	var w := LOCK_LINE_WIDTH if lock else (_fly_w if fly else LINE_WIDTH)
+	var wh := 0.0 if lock or fly else 0.25
+	var fl := 0.0 if lock or fly else 1.0
 	if _line == null:
 		_line = ShaderMaterial.new()
 		_line.shader = LINE_SHADER

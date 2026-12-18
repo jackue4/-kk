@@ -158,7 +158,7 @@ func _layer_fx(tag: String, phase: String, id: String, _data: Dictionary) -> voi
 		_r_aim = f
 		XpFx.spear_windup(at, f, 0.3, false)
 		HeroFx.send(player, FX_RWIND, at, f, 0.3)
-		Sfx.play("swing", -6.0, 0.45)
+		Sfx.play("elem_wind_cast", -6.0, 0.83)
 		return
 	if phase != "hit":
 		return
@@ -339,7 +339,7 @@ func _fx_eat(aw: bool) -> void:
 			if is_instance_valid(w):
 				w.call("flash", 0.9, 0.35)
 	HeroFx.send(player, FX_EAT, player.center(), Vector3.UP, 1000.0 if aw else 0.0)
-	Sfx.play("swing_heavy", -6.0, 0.7)
+	Sfx.play("elem_wind_cast", -6.0, 0.91)
 
 
 func intro_cine(_cine: Node) -> void:
@@ -364,8 +364,8 @@ func _blade_fan(aw: bool) -> void:
 	HeroFx.send(player, FX_BLADE, from, dir * E_RANGE, float(E_N) + (1000.0 if aw else 0.0))
 	player.cam.fov_punch(3.0)
 	player.cam.add_trauma(0.06)
-	Sfx.play("whoosh_fist", -6.0, 1.25)
-	Sfx.play("swing", -8.0, 0.8)
+	Sfx.play("elem_wind_cast", -6.0, 1.07)
+	Sfx.play("elem_wind_cast", -8.0, 0.94)
 	_st("e")
 
 
@@ -381,7 +381,7 @@ func _blade_orbit() -> void:
 				"p": player.center(), "d": f, "goal": null, "k": i})
 	HeroFx.send(player, FX_BLADE, player.center(), f * 20.0, float(AE_N) + 1000.0)
 	QiFx.wave(player.center(), AE_ORBIT_R * 1.4, XpFx.main(true), 0.4, true, 0.05)
-	Sfx.play("swing_heavy", -5.0, 0.9)
+	Sfx.play("elem_wind_cast", -5.0, 0.97)
 	_st("ae")
 
 
@@ -444,7 +444,7 @@ func _tick_blades(dt: float) -> void:
 					else:
 						var fw: Vector3 = _flat(player.air._fwd()).normalized()
 						b["d"] = fw.rotated(Vector3.UP, (float(int(b["k"])) - 3.5) * 0.12)
-					Sfx.play("whoosh_fist", -12.0, 1.5)
+					Sfx.play("elem_wind_cast", -12.0, 1.15)
 			"home":
 				var vis3: Variant = b["vis"]
 				var p3: Vector3 = b["p"]
@@ -514,7 +514,7 @@ func _pillar_cast(aw: bool) -> void:
 			path = path.limit_length(AZ_SPD * AZ_DUR)
 		_pills.append({"g": g, "p": g, "t": 0.0, "fire": 0.0, "fired": true, "aw": true, "node": node, "key": key, "tick": 0.05, "n": {}, "gen": _gen, "moving": true})
 		HeroFx.send(player, FX_PILLAR, g, path, float(int(Z_H)) + 10.0 * roundf(AZ_DUR * 10.0) + 1000.0)
-		Sfx.play("swing_heavy", -4.0, 0.6)
+		Sfx.play("inh_xuanfeng_pogang_sig", 0.0)
 		Sfx.play("quake", -10.0, 1.4)
 		player.cam.add_trauma(0.15)
 		_st("az")
@@ -528,7 +528,7 @@ func _pillar_cast(aw: bool) -> void:
 	var ring := XpFx.warn(g2, Z_R, Z_WARN, false)
 	_pills.append({"g": g2, "p": g2, "t": 0.0, "fire": Z_WARN, "fired": false, "aw": false, "node": null, "ring": ring, "key": key, "gen": _gen, "moving": false})
 	HeroFx.send(player, FX_WARN, g2, Vector3.UP, Z_R + 100.0 * roundf(Z_WARN * 10.0))
-	Sfx.play("swing", -8.0, 0.6)
+	Sfx.play("elem_wind_cast", -8.0, 0.88)
 	_st("z")
 
 
@@ -623,7 +623,7 @@ func _pillar_fire(pl: Dictionary, tg: Array) -> void:
 	player.cam.add_trauma(0.12 if hits == 0 else 0.22)
 	if hits > 0:
 		Combat.hitstop(0.04, 0.03)
-	Sfx.play("swing_heavy", -4.0, 0.6)
+	Sfx.play("elem_wind_cast", -4.0, 0.88)
 	Sfx.play("quake", -12.0, 1.5)
 	_st("z_hit" if hits > 0 else "z_miss")
 
@@ -719,7 +719,7 @@ func _whirl_begin(aw: bool) -> void:
 	XpBody.set_whirl(player.hero, true, aw)
 	QiFx.wave(_gpos(player.global_position) + Vector3.UP * 0.1, 4.0, XpFx.main(aw), 0.4, false, 0.05)
 	Vfx.dust(_gpos(player.global_position) + Vector3.UP * 0.1, 10, 5.0, 1.2)
-	Sfx.play("swing_heavy", -4.0, 0.55)
+	Sfx.play("elem_wind_cast", -4.0, 0.86)
 	player.cam.add_trauma(0.12)
 	_st("q")
 
@@ -783,6 +783,7 @@ func _tick_whirl(dt: float) -> void:
 	if float(_whirl["t"]) >= float(_whirl["dur"]):
 		_whirl_end(false)
 		return
+	Sfx.loop("xp_whirl", "elem_wind_loop", -2.0, 1.0, 0.15)
 	var c := player.center()
 	var tg := Proj.targets(player.get_tree())
 	var pull_r := float(_whirl["pull_r"])
@@ -830,7 +831,7 @@ func _tick_whirl(dt: float) -> void:
 	_gust_t -= dt
 	if _gust_t <= 0.0:
 		_gust_t = 0.42
-		Sfx.play("swing", -15.0, 0.5 + randf() * 0.1)
+		Sfx.play("elem_wind_cast", -15.0, lerpf(1.0, 0.5 + randf() * 0.1, 0.3))
 
 
 # ---------- R 破罡龙卷枪 ----------
@@ -859,8 +860,8 @@ func _spear_begin() -> void:
 	player.cam.fov_punch(7.0)
 	player.cam.add_trauma(0.25)
 	player.cam.kick_rush(0.6)
-	Sfx.play("swing_heavy", -3.0, 0.7)
-	Sfx.play("whoosh_fist", -4.0, 0.6)
+	Sfx.play("elem_wind_cast", -3.0, 0.91)
+	Sfx.play("elem_wind_cast", -4.0, 0.88)
 	_st("r")
 
 
@@ -932,8 +933,8 @@ func _giant_begin() -> void:
 	var node := XpFx.giant(c, AR_RISE, AR_DIVE + 0.5, true)
 	_giant = {"t": 0.0, "c": c, "y0": player.global_position.y, "node": node, "gen": _gen, "pulse": 0.0, "hit": false}
 	HeroFx.send(player, FX_GIANT, c, Vector3.UP, AR_RISE)
-	Sfx.play("ult", -5.0, 0.9)
-	Sfx.play("swing_heavy", -3.0, 0.45)
+	Sfx.fin("xuanfeng_pogang", AR_RISE + AR_DIVE)
+	Sfx.play("elem_wind_cast", -3.0, 0.83)
 	player.cam.add_trauma(0.25)
 	_st("ar")
 

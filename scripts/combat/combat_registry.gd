@@ -1,8 +1,8 @@
 extends RefCounted
 ## 战斗体登记表（2026-11-30 化龙三期 §四，设计 _tasks/fruit/DESIGN3.md）：「谁在场、谁和谁敌对、按优先级挑一个打」。
-## 不存状态：登记就是 Godot 的分组（combatant.gd 进树时进 "combatants" 组），查询时现扫：
+## 登记仍用 Godot 的分组。按帧缓存组员和适配字段，查询时用当前位置和生死结算。
 ##   · 通用战斗体（召出的飞龙、以后的灵宠）—— 本身就实现了接口（combatant.gd）
-##   · 本机主角（"player" 组）、远端玩家木偶 / 野怪 / AI 修士 / 木桩（Proj.targets 的那几个组）—— 现包一层 Ref 适配，类不用改
+##   · 本机主角（"player" 组）、远端玩家木偶 / 野怪 / AI 修士 / 木桩—— 共用按节点回收的 Ref 适配器，类不用改
 ## 用法：
 ##   var CR := preload("res://scripts/combat/combat_registry.gd")
 ##   CR.register(n) / CR.unregister(n)                                   # combatant.gd 进树自己登记，一般不用手调
@@ -14,14 +14,23 @@ extends RefCounted
 ## 故意不写 class_name。
 
 const Proj := preload("res://scripts/spell_projectile.gd")
-const GROUP := "combatants"
-const LEGACY := ["enemies", "swordsmen", "air_foes"]
+const GROUP := &"combatants"
+# 保留原生组、主角、旧敌人组的先后顺序，因为同距离目标用遍历顺序决胜。
+const ALL_GROUPS := [GROUP, &"player", &"enemies", &"swordsmen", &"air_foes"]
 const TEAM_WILD := -1         # 野怪：和谁都敌对
 const TEAM_AI := -2           # AI 修士 / 擂台陪练
 const KINDS := ["pet", "summon", "player", "mob"]
 
 
-## 非通用战斗体（玩家 / 远端玩家 / 野怪）的适配：查询时现包，不进树、不缓存
+# 只存一份组员快照。Ref 按仍在树里的节点 id 保存，节点退出时删除。
+static var _all_groups := Proj.GroupFrameCache.new()
+static var _all_combatants: Array = []
+static var _all_nodes: Array[Node3D] = []
+static var _registered_queued: Array[bool] = []
+static var _refs: Dictionary[int, Ref] = {}
+
+
+## 非通用战斗体的适配。帧快照刷新时写入普通字段，避免每次筛选都调 Callable。
 class Ref extends RefCounted:
 	var n: Node3D
 	var team := 0
@@ -197,18 +206,31 @@ static func kind_of(n: Node) -> String:
 	return "mob"
 
 
-## 包一层（通用战斗体原样返回）
-static func adapt(n: Node3D) -> Variant:
+## 包一层（通用战斗体原样返回）。新 Ref 立即初始化，已有 Ref 随快照刷新。
+static func adapt(n: Node3D, refresh_fields := false) -> Variant:
 	if not is_instance_valid(n):
 		return null
 	if n.has_method("is_combatant"):
 		return n
-	var r := Ref.new()
-	r.n = n
-	r.kind = kind_of(n)
-	r.team = team_of(n)
-	r.owner_peer = int(n.call("pvp_peer")) if n.has_method("pvp_peer") else 0
+	var id := n.get_instance_id()
+	var r: Ref = _refs.get(id)
+	if r == null:
+		r = Ref.new()
+		r.n = n
+		refresh_fields = true
+		# 未进树的节点没有退树信号。只缓存能在退树时立刻回收的适配器。
+		if n.is_inside_tree():
+			_refs[id] = r
+			n.tree_exited.connect(_forget_ref.bind(id), CONNECT_ONE_SHOT)
+	if refresh_fields:
+		r.kind = kind_of(n)
+		r.team = team_of(n)
+		r.owner_peer = int(n.call("pvp_peer")) if n.has_method("pvp_peer") else 0
 	return r
+
+
+static func _forget_ref(id: int) -> void:
+	_refs.erase(id)
 
 
 static func hostile(a: Variant, b: Variant) -> bool:
@@ -219,27 +241,59 @@ static func hostile(a: Variant, b: Variant) -> bool:
 
 # ---------- 查询 ----------
 
-## 场上所有战斗体（通用的 + 包好的玩家 / 木偶 / 野怪）
-static func all(tree: SceneTree) -> Array:
-	var out: Array = []
-	if tree == null:
-		return out
-	var seen := {}
-	for n: Node in tree.get_nodes_in_group(GROUP):
-		if is_instance_valid(n) and n is Node3D and not n.is_queued_for_deletion():
-			out.append(n)
-			seen[n.get_instance_id()] = true
-	for n: Node in tree.get_nodes_in_group("player"):
-		if is_instance_valid(n) and n is Node3D and not seen.has(n.get_instance_id()):
-			seen[n.get_instance_id()] = true
-			out.append(adapt(n as Node3D))
-	for g: String in LEGACY:
-		for n: Node in tree.get_nodes_in_group(g):
-			if is_instance_valid(n) and n is Node3D and not seen.has(n.get_instance_id()):
-				seen[n.get_instance_id()] = true
-				out.append(adapt(n as Node3D))
-	return out
+static func _static_init() -> void:
+	_all_groups.scene_cleared.connect(_clear_all_snapshot)
 
+
+static func _clear_all_snapshot() -> void:
+	# 换场后即使没有新查询，也可释放上一关的快照。各节点退出时会从适配表删除。
+	_all_combatants = []
+	_all_nodes.clear()
+	_registered_queued.clear()
+
+
+## 场上所有战斗体（通用的 + 包好的玩家 / 木偶 / 野怪）。返回只读快照。
+static func all(tree: SceneTree) -> Array:
+	if tree == null:
+		return []
+	var new_frame := _all_groups.update(tree, ALL_GROUPS)
+	var rebuild := new_frame
+	var registered: Array = _all_groups.members[0]
+	if new_frame:
+		_registered_queued.resize(registered.size())
+	for i in registered.size():
+		var n: Variant = registered[i]
+		var queued: bool = not is_instance_valid(n) or n.is_queued_for_deletion()
+		if _registered_queued[i] != queued:
+			_registered_queued[i] = queued
+			rebuild = true
+	if not rebuild:
+		# 同帧沿用成员和顺序，只校验节点生命周期，避免向调用方返回已离场的节点或适配器。
+		for n: Variant in _all_nodes:
+			if not is_instance_valid(n) or not (n as Node3D).is_inside_tree():
+				rebuild = true
+				break
+	if not rebuild:
+		return _all_combatants
+
+	# 原生组在 queue_free 后立刻不占优先位。若同时在旧分组，用同一快照按旧组顺序回退。
+	var out: Array = []
+	var seen := {}
+	_all_nodes.clear()
+	for i in _all_groups.members.size():
+		for n: Variant in _all_groups.members[i]:
+			if not is_instance_valid(n) or not n is Node3D or not (n as Node3D).is_inside_tree():
+				continue
+			if i == 0 and n.is_queued_for_deletion():
+				continue
+			var id: int = n.get_instance_id()
+			if not seen.has(id):
+				seen[id] = true
+				_all_nodes.append(n)
+				out.append(n if i == 0 else adapt(n as Node3D, new_frame))
+	out.make_read_only()
+	_all_combatants = out
+	return _all_combatants
 
 ## pos 周围 radius 米内（算上受击半径）的战斗体。filter：Callable(c) -> bool，或字典
 ## {"team_not": 队伍号（排除这一队）, "kinds": [类别…], "alive": true（缺省只要活的）, "skip": [节点…]}

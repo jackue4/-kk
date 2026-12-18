@@ -3,8 +3,8 @@ extends Control
 ## 2026-11-25 主干解耦：主干回到吃丹修仙，这一页改成「境界」，数据全走 raid_profile.gd / progression.gd。
 ## 2026-12-08 整页换成「晴空漫画」风（规范 _tasks/vivid/STYLE.md；参考图 CITY SIGNAL「角色属性」页）：
 ##   左：壳底上铺一大块斜切皇家蓝（set_backdrop，水印「REALM」），上面一枚大境界徽记（身后同心刻度环慢转、进场一圈圈扩散），
-##       右边境界名大字（白字墨边）+ 英文名 + 「LV 2 / 3」大号斜体层数 + 斜切修为条（瓶颈时变粉、呼吸）+ 本层修为 / 下一个开放；
-##       瓶颈时那一行（渡劫要什么）放在一枚粉色斜签里
+##       右边境界名大字（白字墨边）+ 英文名 + 「LV 2 / 3」大号斜体层数 + 斜切修为条（满级时变粉、呼吸）+ 本层修为 / 下一个开放；
+##       满级时那一行放在一枚粉色斜签里（2026-12-10 渡劫 / 破境丹删了，修为满了自动突破，原来这里写渡劫要什么）
 ##   右：黑底斜角题签「修行战绩 //」+ 六张白卡（左色条 + 图标 + 大号斜体数字，进场数字滚上去）+ 一张「战力」大卡（墨底、黄绿角、蓝色大数字）+「新手教学」
 ##   底：八境之路：一串斜切小卡（走过的白卡 + 境界色条、当前这一境墨底 + 黄绿角 + 粉影、没到的灰虚线），之间粗线相连；每一境底下写到了开放什么
 ## 进场：蓝块和徽记弹出 + 同心圆扩散、名字黄绿斜块擦出、修为条从零涨、数字滚动、卡片 / 路依次冒出来。只读存档，不改东西。故意不写 class_name。
@@ -12,7 +12,7 @@ extends Control
 const MetaKit := preload("res://scripts/vivid/vk_meta.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
 const VKFx := preload("res://scripts/vivid/vk_fx.gd")
-const VKBar := preload("res://scripts/vivid/vk_bar.gd")
+const SlimBar := preload("res://scripts/vivid/slim_bar.gd")      # 2026-12-17 全游戏进度条统一成圆润描边细条（老的斜切 vk_bar 删了）
 const VKButton := preload("res://scripts/vivid/vk_button.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
@@ -26,9 +26,9 @@ const MARGIN := 28.0
 const NODE := Vector2(184.0, 178.0)
 const CARD_H := 112.0
 ## 每一境到了能做什么（底下那条路上的小字；一行放不下用 \n 分两行）
-const OPENS := ["初入仙途", "御器腾空", "遁光空战", "开放沙海古墟\n天工秘所", "借天地元气", "五行遁术", "法相合一", "大罡剑阵"]
+const OPENS := ["初次觉醒", "能力掌控", "共鸣空战\n开放旧金山", "超限突进", "领域展开", "支配之力", "规则改写", "超越极限", "神格降临"]      # 2026-12-10 LV-90：九个段位
 ## 境界的英文装饰名（只当装饰）
-const EN := ["QI REFINING", "FOUNDATION", "GOLDEN CORE", "NASCENT SOUL", "SPIRIT SEVERING", "VOID REFINING", "BODY FUSION", "MAHAYANA"]
+const EN := ["AWAKENER", "CONTROLLER", "RESONATOR", "LIMIT BREAKER", "DOMAIN HOLDER", "DOMINATOR", "RULE WEAVER", "TRANSCENDENT", "DEITY"]
 
 var shell: Control
 var start := ""
@@ -36,7 +36,7 @@ var start := ""
 var _realm := 0
 var _lv := 1
 var _k := 0.0                    # 本层修为走了多少（0~1）
-var _cap := false                # 修为到了瓶颈
+var _cap := false                # 修为满级（2026-12-10 起没有瓶颈）
 var _t := 0.0
 var _us := Vector2(1600, 900)
 var _block := Rect2()            # 左边蓝块（页坐标）
@@ -47,9 +47,9 @@ var _name: Label
 var _en: Label
 var _sum: Label
 var _lvbig: Control              # 「LV 2 / 3」
-var _bar: Control                # vk_bar.gd
+var _bar: Control                # slim_bar.gd
 var _next: Label
-var _cap_box: PanelContainer     # 瓶颈时 _next 装在这枚粉签里
+var _cap_box: PanelContainer     # 满级时 _next 装在这枚粉签里
 var _up: Label          # 2026-12-02：下一个开放什么
 var _head: Control               # 右边的题签
 var _cards: GridContainer
@@ -67,10 +67,11 @@ func _ready() -> void:
 	_realm = Profile.realm()
 	var cu := Profile.cult(_realm)
 	_lv = int(cu[0])
-	_cap = Prog.profile_at_cap() and _realm < Prog.REALMS - 1
+	_cap = _lv >= Prog.MAX_LV
 	_k = 1.0 if _cap else clampf(float(cu[1]) / maxf(Prog.xp_need(_lv), 1.0), 0.0, 1.0)
 	var col := MetaKit.realm_col(_realm)
-	var step := clampi(_lv - _realm * Prog.LV_PER_REALM - 1, 0, 2) if _realm < Prog.REALMS - 1 else -1
+	# 徽记上的三颗小星（MetaKit.draw_realm_crest 的 step 0~2）：2026-12-10 LV-90 一段 10 级，1~3 / 4~6 / 7~10 级各亮到第一 / 二 / 三颗
+	var step := mini(int((_lv - _realm * Prog.LV_PER_REALM - 1) / 3), 2) if _realm < Prog.REALMS - 1 else -1
 	var in_realm := _lv - _realm * Prog.LV_PER_REALM
 
 	_ring = Control.new()
@@ -82,15 +83,15 @@ func _ready() -> void:
 	_crest.draw.connect(func() -> void:
 		MetaKit.draw_realm_crest(_crest, _crest.size * 0.5, _crest.size.x * 0.4, _realm, step, _t))
 	add_child(_crest)
-	_name = VK.outlined(VK.label("%s期" % str(Realm.LIST[_realm]["name"]), 92, Color.WHITE, true), 12)
+	_name = VK.outlined(VK.label("%s" % str(Realm.LIST[_realm]["name"]), 92, Color.WHITE, true), 12)
 	add_child(_name)
 	_en = VK.label(EN[clampi(_realm, 0, EN.size() - 1)] + "  //  REALM %02d" % (_realm + 1), 20, Color(1, 1, 1, 0.78), true)
 	add_child(_en)
 	_sum = VK.label("", 24, Color.WHITE)
 	if _realm >= Prog.REALMS - 1:
-		_sum.text = "第 %d 层 · 修为再无瓶颈" % in_realm
+		_sum.text = "第 %d 级 / 共 %d 级 · 最高段位" % [in_realm, Prog.LV_PER_REALM]
 	else:
-		_sum.text = "第 %d 层 / 共 %d 层" % [in_realm, Prog.LV_PER_REALM]
+		_sum.text = "第 %d 级 / 共 %d 级" % [in_realm, Prog.LV_PER_REALM]
 	_sum.visible = false          # 层数改由 _lvbig 画（大号斜体）；字留着给自检 / 读屏
 	add_child(_sum)
 	_lvbig = Control.new()
@@ -100,19 +101,17 @@ func _ready() -> void:
 		var f := VK.title()
 		var x := VK.text(_lvbig, f, "LV", 0.0, 40.0, 30, VK.LIME, 0, 6, VK.INK)
 		x += VK.text(_lvbig, f, str(in_realm), x + 10.0, 32.0, 64, Color.WHITE, 0, 10, VK.INK)
-		VK.text(_lvbig, f, "/ %d 层" % Prog.LV_PER_REALM if _realm < Prog.REALMS - 1 else "层 · 圆满", x + 22.0, 42.0, 26, Color(1, 1, 1, 0.85), 0, 5, VK.INK))
+		VK.text(_lvbig, f, "/ %d" % Prog.LV_PER_REALM if not _cap else "/ %d · 满级" % Prog.LV_PER_REALM, x + 22.0, 42.0, 26, Color(1, 1, 1, 0.85), 0, 5, VK.INK))
 	add_child(_lvbig)
-	_bar = VKBar.new()
-	_bar.set("col", VK.PINK if _cap else VK.LIME)
-	_bar.set("col_hi", Color(1, 1, 1, 0) if not _cap else VK.PINK.lightened(0.3))
-	_bar.set("track", Color(0.06, 0.1, 0.32, 0.55))
-	_bar.set("tip", Color.WHITE)
-	_bar.set("segs", 10)
+	_bar = SlimBar.new()
+	_bar.set("col", VK.PINK if _cap else Color("7fb80e"))
+	_bar.set("col2", VK.PINK.lightened(0.3) if _cap else Color("c4e335"))
+	_bar.set("tips", false)
 	_bar.set("pulse", 1.0 if _cap else 0.0)
 	add_child(_bar)
 	_next = VK.label("", 23, Color.WHITE)
 	_next.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_next.text = _bottleneck_text() if _cap else ("本层修为 %s / %s" % [NumFmt.fmt(float(cu[1])), NumFmt.fmt(Prog.xp_need(_lv))])
+	_next.text = "修为圆满 · 已到最高一级" if _cap else ("本级修为 %s / %s" % [NumFmt.fmt(float(cu[1])), NumFmt.fmt(Prog.xp_need(_lv))])
 	_cap_box = PanelContainer.new()
 	_cap_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cap_box.add_theme_stylebox_override("panel", VK.sbox({"fill": VK.PINK, "skew": VK.SKEW * 0.4, "shadow": VK.INK, "shadow_off": Vector2(5, 5), "margin_h": 18.0, "margin_v": 8.0}))
@@ -217,15 +216,6 @@ func _ready() -> void:
 		_nodes.append(nd)
 
 
-## 瓶颈时那一行：渡下一境要什么（破境丹有没有、灵石够不够）
-func _bottleneck_text() -> String:
-	var to := _realm + 1
-	var key := str(Items.KEYS[to])
-	var have := Profile.count(key)
-	var cost := Prog.break_cost(to)
-	return "修为已至瓶颈 · 需%s ×1（有 %d）+ 灵石 %s，主城底部点「渡劫突破」" % [key, have, NumFmt.fmt(float(cost))]
-
-
 ## 一张战绩小卡：白卡 + 左色条 + 图标 + 中文名 / 英文小字 + 右边大号斜体数字（进场滚上去）
 func _card(title: String, en: String, value: float, col: Color, icon: String, short: bool) -> PanelContainer:
 	var p := PanelContainer.new()
@@ -293,7 +283,7 @@ func layout(us: Vector2) -> void:
 	var by := maxf(cc.y + cr * 1.35, _lvbig.position.y + 80.0)
 	var bx := MARGIN + 30.0
 	var bw := lw - bx - 80.0
-	_bar.size = Vector2(bw, 30.0)
+	_bar.size = Vector2(bw, 14.0)
 	_bar.position = Vector2(bx, by)
 	var ny := by + 44.0
 	if _cap:
@@ -446,7 +436,7 @@ func _draw_node(nd: Control, i: int) -> void:
 	MetaKit.draw_realm_crest(nd, Vector2(r.position.x + 46.0, r.get_center().y), 28.0 if not cur else 31.0, i, -1, _t if cur else 0.0, i > _realm)
 	var f := VK.body()
 	var tf := VK.title()
-	var nm := "%s期" % str(Realm.LIST[i]["name"])
+	var nm := "%s" % str(Realm.LIST[i]["name"])
 	var tc := Color.WHITE if cur else (VK.INK if past else VK.MUTE)
 	VK.text(nd, f, nm, r.position.x + 86.0, r.position.y + 36.0, 24, tc)
 	VK.text(nd, tf, "%02d" % (i + 1), r.position.x + 88.0, r.position.y + 66.0, 22, VK.LIME if cur else (col.darkened(0.1) if past else Color(VK.INK, 0.25)))
@@ -455,7 +445,7 @@ func _draw_node(nd: Control, i: int) -> void:
 	# 底下：这一境开放什么
 	var lines := _opens(i)
 	for li in lines.size():
-		var hi := i == 3      # 元婴那一格：新两关
+		var hi := i == 2      # 共鸣者那一格：开放旧金山（2026-12-10 LV-90；原来是元婴开新两关）
 		var lc := (VK.BLUE if hi else VK.SOFT) if i <= _realm else (Color(VK.BLUE, 0.6) if hi else VK.MUTE)
 		VK.text(nd, f, lines[li], r.get_center().x, 118.0 + float(li) * 26.0, 19, lc, 1)
 
@@ -464,10 +454,10 @@ func _draw_node(nd: Control, i: int) -> void:
 # 自检用
 # ====================================================================
 
-## 2026-12-02：这一境三层开放的东西（短名，两个一行、最多两行；没有的退回老的 OPENS）
+## 2026-12-02：这一段位十级里开放的东西（短名，两个一行、最多两行；没有的退回老的 OPENS）
 func _opens(i: int) -> PackedStringArray:
 	var names: Array = []
-	for e: Dictionary in Unl.between(i * 3, i * 3 + 3):
+	for e: Dictionary in Unl.between(i * Prog.LV_PER_REALM, i * Prog.LV_PER_REALM + Prog.LV_PER_REALM):
 		names.append(Unl.title_of(e).get_slice(" · ", 0))
 	if names.is_empty():
 		return str(OPENS[i]).split("\n")
@@ -486,6 +476,6 @@ func _opens(i: int) -> PackedStringArray:
 	return out
 
 
-## 这一页显示的境界 / 层 / 是否瓶颈 / 瓶颈那一行
+## 这一页显示的境界 / 层 / 是否满级 / 满级那一行
 func info() -> Dictionary:
 	return {"realm": _realm, "lv": _lv, "cap": _cap, "next": _next.text, "name": _name.text, "cards": _cards.get_child_count(), "nodes": _nodes.size()}

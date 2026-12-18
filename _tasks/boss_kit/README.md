@@ -11,6 +11,8 @@
 | `scripts/boss_kit/bk_boss.gd` | Boss 本体基类：模型放大 + 手动推动画、状态机、出招时间线、想下一招、挨打 / 转阶段 / 破绽 / 击败、贴地、拆场景、推开主角 | `extends` 它；`_init()` 填配置、`_build()` 挂骨骼点和部位、写 `_a_<招名>()` 和 `_weights()` |
 | `scripts/boss_kit/bk_director.gd` | 导演基类：什么时候开打、登场演出、镜头远景锁定、天色、打主角的路由、倒下再起、脱战、胜利、循环世界 | `extends` 它；`_init()` 填 `boss_script` 等配置；按需覆盖 `_pick_spot / _intro_begin / _intro_tick / _on_won` |
 | `scripts/boss_kit/bk_fx.gd` | 特效库（静态函数，调色板换颜色） | 直接调；`fx_palette` 换一套颜色 |
+| `scripts/boss_kit/bk_event.gd` | 随机降临活动：掷骰、倒计时播报、降临窗口、冷却、联机同步（12-15 从涩谷抽出来） | 子类 `_init()` 填名字 / 地点 / 开关，导演里建它、覆盖 `_event_allows()` `_can_start()`，要复原场地就写 `event_clear()`（照 `tt_boss/tb_event.gd`） |
+| `scripts/boss_kit/bk_restore.gd` | 打完把场景放回去的演出：撤离那套消融退到脚边 → 虚空里换场景 → 拼回来（12-15 从金门大桥抽出来；涩谷 / 东京 / 金门都用） | 导演 `_on_won()` 里一句 `Restore.after_fight(self, {...})`（见第二节第 5 步） |
 | `scripts/boss_kit/bk_hud.gd` | 顶部血条 + 名签 + 阶段签 + 弱点记号 + 大招倒计时 + 色带大字 | 不用碰；字从 Boss 的 `hud_text()` 来 |
 | `scripts/boss_kit/bk_part.gd` | 可打部位（进 combat_foes 组，主角所有攻击都认得） | 不用碰；`add_part()` 建 |
 | `scripts/boss_kit/bk_wreck.gd` | 拆场景适配（排队限时，不卡帧） | 不用碰；关卡要有三个方法（见第四节） |
@@ -77,6 +79,18 @@
    主角倒下时 `main._on_player_dead` 先问导演 `player_died()`（涩谷已经接了，按节点名 "CityBoss" 找；第二个 Boss 照这个加一行）。
 4. **自检**：抄 `scripts/city_boss/cb_selftest.gd`（登场 → 逐招 → 转阶段 → 大招 → 破绽 → 碎弱点 → 击败 → 胜利 + 长帧记录 + 拆场景统计），
    `boss.call("attack", 招名)` 逐招点；`moves()` 列全招式。
+5. **打完场景复原**（能拆场景的关都要接）：
+   ```gdscript
+   const Restore := preload("res://scripts/boss_kit/bk_restore.gd")
+
+   func _on_won() -> void:
+       var mine := participated()             # 倒下那一刻就记：复原完 Boss 已经收掉了
+       var at: Vector3 = boss.global_position
+       Restore.after_fight(self, {"center": center, "near": 260.0,
+           "apply": func() -> void: level.call("dk_reset"),     # 一帧做完、没坏过 = 空操作
+           "after": func() -> void: _drop_loot(mine, at)})      # 遗藏一定放这里，先爆会被长回来的楼埋住
+   ```
+   `_on_retreat()` 里直接调一次同一个 `apply`。`dk_reset()` 照 `city_level.gd`（楼 + 街景）或 `tt_level.gd` 写。
 
 ## 三、基类给子类用的工具
 
@@ -128,3 +142,17 @@
 - 同一时间只有一场 Boss 战（`BkFx.root` / 调色板是静态的）。
 - 镜头：导演开打时设 `cam.lock_pitch_free = true`（停手后只自动转左右，俯仰归玩家；Boss 整个出画才推回框边，按 `Focus.frame_span()` = 小腿到头顶），收尾关掉。别回到「俯仰也拉向 Boss」——巨像战里就是「镜头老往下拉」。
 - 贴地：`feet` 填脚骨名就行，基类开场按蒙皮量真脚底（`_calib_feet`，打印 `[boss] … 脚底标定`）。别信 `Models.place` 的包围盒底（缓存姿势烘的，晶石巨像差 6 米）；新 Boss 先跑一遍 `ground` 式的自检（量蒙皮网格真实最低点，见 `cb_selftest.gd` 的 `_mesh_low`），别拿脚骨估算验它自己。
+
+## 七、联机（`bk_net.gd`，12-10）
+
+导演 `_ready` 自己建一个 `BossNet`（`bk_net.gd`）挂在下面；net 不在线 / 房里只有自己时它什么都不做，单机流程一行不变。新 Boss 不用做什么，前提是**招式里瞄准用 `tgt_pos()` / `tgt_center()` / `tgt_vel()`，判命中用 `player`**（瞄准跟着权威挑的目标走，命中只判本机主角）。
+
+- **权威**：房里在场（名单上没有 `away`）的人里 peer id 最小的。人进出房间各自重算，结果一样。权威走了（回主城 = `away`）下一个接手：他那只镜像 `puppet = false`，接着想招；权威换回来时让位的人发 `bkho` 交接（血 / 阶段），新权威这边没在打就照着接上；镜像 3 秒没收到状态包会补发交接（新权威刚进图没收到的兜底）。
+- **权威这边**：Boss 自己想招；每 0.5 秒挑目标（flee_r 内最近的活人，新目标近 25% 才换）；出招 / 碎部位 / 转阶段 / 收大招 / 倒下发 `bke`，每秒 8 次发状态 `bks`；收别人的 `bkh` 走 `boss.net_damage()`（部位血、阶段地板、转阶段 / 倒下和本机挨打同一套）。
+- **镜像这边**：`bk_boss.puppet = true`：不想招（`_tick_mirror` 只转身 / 走 / 停）、位置跟 `net_pos` 平滑、出招照 `net_apply("a")` 放（招式时间线、特效、拆楼、判命中照本地跑）；挨打照样出数字和受击裂纹，血本地先扣（不会扣到阶段地板以下、部位不会本地碎），伤害发给权威，以权威的状态包为准（权威的血更高持续 0.6 秒才跟上，免得来回跳）。
+- **导演**：只有权威自己开打（`_can_start` 也算别人的木偶在不在路口边、镜像每秒报一次 `bkw`）；镜像收 `bkst` 在同一点开打，中途加入（收到状态包时自己没在打）直接建好、跳过登场；开打时离得远（> wake_r + 60）的人不抢镜头、不出血条，走近 wake_r 内才接上；联机时跑远 / 倒下只是自己脱离（`engaged = false`：镜头、血条、天色收起），Boss 还在跟别人打；权威这边 flee_r 内一个活人都没有了超过 6 秒才真退场，发 `bkr` 让大家一起退。
+- **打赢**：每个人的导演各自 `_on_won`（奖励各算各的，子类自己决定给不给没参与的人；涩谷看 `participated()`）。
+- **循环世界**：收到的位置一律 `near()` 成离本机参照点最近的像（每个人过接缝的平移不一样）。
+- **消息**走 `net.send_ext(tag, data, reliable, to_id)` / 信号 `ext_msg(from, tag, data)`：bk 开头的归 bk_net，其它 tag 别的系统也能用（自检的 `cbt_*`）。
+- **活动 / 时间线**：子类的活动想同步就连 `bn.event_in`、权威时调 `bn.send_event(data)`（涩谷 `cb_event.gd` 的做法：换段时可靠发，外加每秒一次心跳）。
+- **自检**：照 `scripts/city_boss/cb_lan_test.gd` 双开（`cb_boot.gd` 的 `--cb-lan=host|join` 建房 / 入房）。

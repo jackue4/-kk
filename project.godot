@@ -15,6 +15,7 @@ boot_splash/stretch_mode=0
 [autoload]
 
 SaveMigrate="*res://scripts/save_migrate.gd"
+Content="*res://scripts/content/content.gd"
 
 [display]
 
@@ -32,3 +33,6 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 ; 2026-11-24 手机内存：兼容渲染器（网页版）每个 2D 画布每帧占一块合批缓冲，默认 16384 项 = 2 MB 一块，
 ; 界面层和小视口多了以后有六十多块、一百多兆显存；改成 2048 项 = 256 KB 一块，一块装不下会自动接下一块，画面不变。
 gl_compatibility/item_buffer_size=2048
+; 2026-12-11 PK-01：网页版不做「深度预画」（每个不透明的东西先画一遍深度）。它省的是显卡的重复上色，网页上卡的是绘制调用；
+; 引擎本来就对手机显卡关着它，但网页里问不到显卡型号、关不掉，所以这里写明。画面不变。
+driver/depth_prepass/enable.web=false

@@ -16,6 +16,8 @@ const Combat := preload("res://scripts/combat.gd")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const DmgPop := preload("res://scripts/dmg_pop.gd")
 const Unl := preload("res://scripts/unlocks.gd")      # 2026-12-02 按等级开放：技能二 筑基一层、技能三四 结丹一层（unlocks.gd）
+## 2026-12-17 四个技能改成按武器等级开放 + 成长（weapon_xp/wx_skill.gd：E Lv1 / Z Lv5 / Q Lv10 / R Lv15，伤害每级 +1%，Lv20 / 30 冷却 −10% / −20%，Lv25 觉醒 +3 秒）
+const WxSk := preload("res://scripts/weapon_xp/wx_skill.gd")
 
 var player: Player
 var cds: Array[float] = [0.0, 0.0, 0.0, 0.0]        # 平时四招的冷却
@@ -47,7 +49,7 @@ func _def(i: int) -> Dictionary:
 
 func _deny() -> void:
 	Vfx.cast_flash(player.center(), Color(0.55, 0.6, 0.7), 0.6)
-	Sfx.play("block", -10.0, 0.7)
+	Sfx.play("ui_deny", -9.0)
 
 
 func _col() -> Color:
@@ -62,7 +64,8 @@ func _log(i: int) -> void:
 
 func _cd_full(i: int, aw: bool) -> float:
 	var d := _def(i)
-	return float(d.get("awake_cd", d.get("cd", 1.0))) if aw else float(d.get("cd", 1.0))
+	var cd := float(d.get("awake_cd", d.get("cd", 1.0))) if aw else float(d.get("cd", 1.0))
+	return cd * cd_k()      # 2026-12-17 武器等级：Lv20 ×0.9、Lv30 ×0.8（传承的 kit 不吃，见 wpn_grow）
 
 
 func _cd_left(i: int, aw: bool) -> float:
@@ -119,15 +122,95 @@ func release(_i: int) -> void:
 
 
 ## 2026-12-02 按等级开放：英雄的第 i 个技能还没到开放的等级（传承的 kit_inherit.gd 改写成恒 false：它按熟练门控）
+## 2026-12-17 改成看手里这把武器的等级（wx_skill.gd：E Lv1 / Z Lv5 / Q Lv10 / R Lv15），不再看玩家总等级
 func lv_locked(i: int) -> bool:
-	return not Unl.skill_open(i)
+	return not WxSk.slot_open(wpn(), i)
 
 
 var _lv_pop_t := -10.0
-## 键盘按到没开放的技能（触屏上这颗键根本不露）：灰闪 + 头顶一行「筑基一层开放」
+## 键盘按到没开放的技能（触屏上这颗键根本不露）：灰闪 + 头顶一行「剑 Lv5 解锁」
 func _deny_lv(i: int) -> void:
 	_deny()
-	_deny_pop(Unl.lock_text(Unl.skill_id(i)))
+	_deny_pop(WxSk.lock_text(wpn(), i))
+
+
+# ---------- 武器等级成长（2026-12-17，表在 weapon_xp/wx_skill.gd）----------
+
+## 这套四招属于哪把武器（拳的招式表 yujian = fist，苍鸿 = sword；拿着法诀时底下是拳那套，按拳算）
+func wpn() -> String:
+	return HeroDefs.weapon_of_hero(player.hero_id) if player != null else HeroDefs.WEAPON_DEFAULT
+
+
+## 吃不吃武器等级的加成：拳 / 剑自己的四招吃；传承的 kit_inherit.gd 改写成 false（它有自己的熟练）
+func wpn_grow() -> bool:
+	return true
+
+
+## 技能自己的成长（时长 / 射程 / 柄数）：武器等级 1 → 30 折成 0 → 1
+func grow_k() -> float:
+	return WxSk.grow_k(wpn())
+
+
+## 四招冷却倍率（Lv20 ×0.9、Lv30 ×0.8）
+func cd_k() -> float:
+	return WxSk.cd_k(wpn()) if wpn_grow() else 1.0
+
+
+## 四招伤害倍率（1 + 0.01 × (Lv − 1)）
+func skill_dk() -> float:
+	return WxSk.dmg_k(wpn()) if wpn_grow() else 1.0
+
+
+## 技能打出去的伤害：u 个招式单位 × 武器等级的伤害倍率（普通攻击 / 蓄力 / 剑痕引爆照旧用 units）
+func sk_units(u: float) -> float:
+	return units(u) * skill_dk()
+
+
+## 觉醒多几秒（Lv25 +3 秒；air_melee 觉醒时问）
+func awake_bonus() -> float:
+	return WxSk.awake_bonus(wpn()) if wpn_grow() else 0.0
+
+
+var _sk_moves: Dictionary = {}
+var _sk_moves_of := ""
+## 招式表里算「技能」的招（air_melee 结算招式表里的伤害时问 move_dk）：英雄表 moves 里去掉 M1 那一圈
+## （连段 / 觉醒连段 / 追击 / 派生 / 瞬身反击 / 突进，顺着 next 接下去的也算 M1），剩下的就是四个技能（含觉醒版）和觉醒开场招
+func _skill_moves() -> Dictionary:
+	if player == null:
+		return {}
+	if _sk_moves_of == player.hero_id:
+		return _sk_moves
+	_sk_moves_of = player.hero_id
+	_sk_moves = {}
+	var d: Dictionary = HeroDefs.def_of(player.hero_id)
+	var mv: Dictionary = d.get("moves", {})
+	var m1: Dictionary = {}
+	var todo: Array = []
+	todo.append_array(d.get("chain", []))
+	todo.append_array(d.get("chain_awake", []))
+	todo.append_array(d.get("juggle", []))
+	todo.append_array((d.get("derive", {}) as Dictionary).values())
+	todo.append(str(d.get("counter", "")))
+	todo.append(str(d.get("dash_move", "")))
+	while not todo.is_empty():
+		var id := str(todo.pop_back())
+		if id == "" or m1.has(id):
+			continue
+		m1[id] = true
+		var nx := str((mv.get(id, {}) as Dictionary).get("next", ""))
+		if nx != "":
+			todo.append(nx)
+	for id: String in mv.keys():
+		if not m1.has(id):
+			_sk_moves[id] = true
+	return _sk_moves
+
+
+## 招式表里的这一招吃不吃技能伤害倍率（技能招 = skill_dk，别的 = 1）
+func move_dk(id: String) -> float:
+	if not wpn_grow() or not _skill_moves().has(id):
+		return 1.0
+	return skill_dk()
 
 
 ## 放不出来时头顶飘一行灰字（0.8 秒内只飘一次）。2026-12-08 从 _deny_lv 拆出来，落英「身边无人」也用
@@ -266,11 +349,17 @@ func _hit_one(e: Node3D, info: Dictionary) -> int:
 	return Proj.hurt(player, e, float(info.get("dmg", 0.0)), info["dir"] as Vector3, _col(), bool(info["heavy"]))
 
 
-## 场景破坏（scripts/destruct.gd，场景破坏那条线做的；文件还没有 / 关卡不支持时退回老的假坑特效）
+static var _destruct_script: GDScript
+static var _destruct_resolved := false
+
+
+## 爆破和犁沟都可能连续触发，首次才查资源；也记住空结果，以保留缺模块时的假坑回退。
 static func _destruct() -> GDScript:
-	if ResourceLoader.exists("res://scripts/destruct.gd"):
-		return load("res://scripts/destruct.gd") as GDScript
-	return null
+	if not _destruct_resolved:
+		_destruct_resolved = true
+		if ResourceLoader.exists("res://scripts/destruct.gd"):
+			_destruct_script = load("res://scripts/destruct.gd") as GDScript
+	return _destruct_script
 
 
 ## 这里炸一下：地形成坑、能碎的东西打碎。power 1 = 普通重手，1.5 以上 = 大招

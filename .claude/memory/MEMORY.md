@@ -1,0 +1,107 @@
+> **2026-12-18 说明（优先看这条）**：本目录**已停更**（最后一篇是 12-15），只当历史档案读，不自动加载、也不再往里写。现行规则和负责人口味以 `游戏源码/docs/`（开发手册 01–09，口味汇总在 `08_协作约定.md` 第八节）、`游戏源码/CLAUDE.md` 和 `xiuxian-RPG/AGENTS.md` 为准；这里和 docs 说法冲突时一律信 docs（例如部署 gh-pages、`raid-block-world` 分支、「每次完成都部署」都已作废）。新定的口味和结论请写进 docs，不要写进任何 AI 的私有记忆。
+
+> **2026-12-10 说明**：这是原修仙负责人的 Claude 开发笔记，随源码从原修仙仓库（GitHub `jackue4/-kk`）同步过来。笔记里涉及 `raid-block-world` 分支、`gh-pages` 部署和推送、GitHub Pages、`D:\GodotProjects` / `D:\ugc-ai` 本机路径、「每次任务完成都部署网页」之类的流程，在本仓库（magnolia_games `develop`）**都不适用**，只当历史读；现行规则以 `游戏源码/CLAUDE.md`、`docs/08_协作约定.md` 和 `xiuxian-RPG/AGENTS.md` 为准。
+
+- [xiuxian-RPG primary](xiuxian-rpg-primary.md) — **12-10 起干活优先在 H:\游戏资源\xiuxian-RPG\游戏源码**（git 是上级 H:\游戏资源 的公司大仓库 develop 分支，只提交自己的路径、推送先问），我是第一负责人全权主导；先读 H 盘 docs/README + 多Agent协作规范 + 锁表
+- [Extraction PvP pivot](extraction-pvp-pivot.md) — **11-25 起搜打撤拆到 extraction-pvp 分支（不部署）**；主干回到吃丹修仙，新两关元婴以上可入、跑修仙局内循环，英雄免费数值跟境界；契约 `_tasks/decouple/`
+- [修仙 Godot workflow](xiuxian-godot-workflow.md) — never read _shots PNGs (use _shots/preview JPGs), don't retry blocked Bash, report changed files
+- [Portal gates R-only](portal-gates-r-only.md) — tornado_portal gates only for R 大罡剑阵, use the original shaders, sparse layout
+- [aigc-tool img2img](aigc-tool-img2img.md) — gpt-image-2 rejects `images` (use nanobanana); removebg + luma key for transparent VFX textures
+- [Mobile-first block style](mobile-first-block-style.md) — 面向手机触屏；粗壮方块人；正式关卡不要满屏按钮 / 键位提示；手机上各块界面怎么摆、怎么验（raid_hud_test.gd）
+- [No flashing screen filters](no-flashing-screen-filters.md) — 平时的打击反馈别用全屏黑白闪屏（用局部的空间破碎 + 扭曲）；**例外：觉醒演出要黑白漫画冲击帧**（11-25 用户点名）
+- [Miniw creature assets](miniw-creature-assets.md) — 生物模型资源库 H:\游戏资源\miniw_assets\05_生物动画 的约定、接入方式和定妆自检
+- [Branch switch import cache](branch-switch-import-cache.md) — 切分支后贴图导入缓存不跟着换，主干上会显示 art-ui 的图（12-01 用户问「是不是把 art-ui 带进主干了」）；查 source_md5、修 `--import`、整包导出前必查；主干 = raid-block-world
+- [Concurrent writers check](concurrent-writers-check.md) — 项目里可能有别的代理同时在改；新建 / 覆盖文件前先查；结婴演出用户最后定的是归我
+- [Launch game after work](launch-game-after-work.md) — 每轮改完都要把修仙游戏窗口启动起来给用户试玩
+- [Web mobile deploy](web-mobile-deploy.md) — **每次任务完成后都部署到 https://jackue4.github.io/-kk/**（2026-11-21 起，验证过才推）；导出 / 部署步骤，手机网页端的坑
+- [Paper xianxia UI](paper-xianxia-ui.md) — **已被 12-08 晴空漫画取代（见 vivid-comic-ui）**；原定调：素净宣纸面 + 细墨线 + 一点朱砂；新界面一律走 ui_style.gd 的纸片样式；主界面布局（左上玩家牌 / 右上背包）；**11-24 起主城 / 大厅类界面改走 meta-ui-overhaul 的新调子**
+- [image-gen MCP](image-gen-mcp.md) — 生图服务怎么用：模型、耗时费用、链接 7 天过期、白底转透明、有每日额度（用户能调）；丹药图标的出图 / 加工办法
+- [Clash swords not beams](clash-swords-not-beams.md) — 飞剑对波的主体是大量飞剑对轰，不要粗能量光束
+- [Web renderer color space](web-renderer-color-space.md) — 网页端（兼容渲染器）把 ALBEDO 当 sRGB：顶点色走 MeshLib.vcol，手写 gamma 要分渲染器；画面改动两档都要截图
+- [Loop world](loop-world.md) — 大世界是 3456 米一圈的循环世界，没有边界；固定地标要 near() 换像；别再加挡路的边界
+- [Raid AI tuning](raid-ai-tuning.md) — 大世界 AI 别太大 / 太强 / 围着人，但要密（用户两次嫌怪稀）；上限 22/15、成群刷、联机分摊，量法 --raid-pace
+- [Mobile fullscreen shader cost](mobile-fullscreen-shader-cost.md) — 手机档铺满屏的着色器别现算噪声（查烘好的贴图）；演出着色器要预热；同进程交替测
+- [No skill camera cuts](no-skill-camera-cuts.md) — 普通技能出手不切特写 / 不加慢动作；**觉醒是过场级演出，要有分镜**（11-25）
+- [Yuanying cine prefs](yuanying-cine-prefs.md) — 结婴演出：元婴消散、青金蓝紫光芒、围观的假修士、全屏播报在演出结束后才出
+- [Raid extraction loop](raid-extraction-loop.md) — 搜打撤三档框架：洞府存档 / 法宝被动 / 破境丹 / 固定搜点 / 撤离时间线，自检 --raid-econ；**同日杀怪修为改成 2D 卡通飘字飞进身体（xp_pop.gd）+ 左上角修为条**，自检 --xp-pop-test
+- [Level portal cosmic](level-portal-cosmic.md) — 大厅择境门 = 悬空的宇宙之门，门里是星空、不渲染真实关卡；走到正下方进门
+- [Hub hall](hub-hall.md) — 主城大厅（浮岛小镇，照用户参考图）：布局、四道门 / 仓库 / 商店 / 打坐怎么接的，`--hub-shot` / `--old-hall`，老大厅变成「试剑台」；**12-03 晚四道拱门删了（DOORS=false），12-04 紫晶删了、斗法场的门悬在灵泉上，主城不开远景虚化**
+- [Progression framework](progression-framework.md) — 数值框架：Prog 中枢 + life_sim.gd 实测校准（sim2.js 已过时）、七点、普通玩家约 19 小时 / 第 19 天大乘
+- [Realm tier differentiation](realm-tier-differentiation.md) — 各境界战斗表现要逐档拉开、别统一放大；档位表 Realm.COMBAT，自检 --spark-tiers
+- [Insight orb FX](insight-orb-fx.md) — 杀怪心得光点飞到身上 + 「心得 +N」+ 信息牌滚数；--pace-insight 自检，chip 要挂 _root 才有随包字体
+- [Ally AI teammates](ally-ai-teammates.md) — AI 道友要像真人自主行动、不贴身；大脑 / 联机木偶在哪，别让它比原来强（DMG_K），自检开关
+- [Generated audio](generated-audio.md) — 音效 / 背景音乐是生成服务出的；网页版运行时 add_bus 会把声音全弄哑（总线写进 default_bus_layout.tres）；背景音乐必须流式播放（采样播放吃一百多兆）；audio_probe.py 量网页真实出声
+- [Terrain movement rules](terrain-movement-rules.md) — 台阶走缓坡、高墙不自动上升、炼气也能飞（空中再按跳）；`--raid-move` 自检
+- [Duel camera stability](duel-camera-stability.md) — 空战斗法镜头不乱甩、护体滑退；远处长按蓄力飞过去、对拳空间裂缝、飞剑打走、对波被打断的收尾；自检 --spark-cam / --spark-feat；**12-07 参照 MIGHTREYA：飞扑运镜（镜头滞后 + 侧倾 + 拖尾）、空战取景、命中漫画星芒**，方案 `_tasks/air_cine/PLAN.md`；**12-08 飞扑运镜只在目标远（≥22 米）/ 往上爬高（≥8 米且 ≥14 米）时给（CameraRig.fly_worth）**
+- [QA test harness](qa-test-harness.md) — 2026-11-21 测试专项：BUG-01~08 修复在工作区未提交（干净补丁 qa_fixes_kept），BUG-05 已回退；备份别用 .gd；QA 驱动怎么写
+- [Combat stats](combat-stats.md) — 战斗数值机制 combat_stats.gd：单位 / 攻击力 / 百分制气血条 / 灵力单位 / 技能折算 / PvP 封顶；规则表 + --pace-combat 实测
+- [Farm and skybox](farm-and-skybox.md) — 主城全景天空盒、灵田农场（东侧牌坊门 → 农场，灵宠区只要草坪）、透视门做法、Player.BOUND 坑、`--hub-shot --farm-shot`
+- [Touch look smoothing](touch-look-smoothing.md) — 手机滑屏转镜头插值：yaw 当帧到位、画面朝向按真实时间摊开 ~21ms；量法 `_tasks/touch_cam/`、对照开关、真机未测
+- [PvP lock outline](pvp-lock-outline.md) — 本机锁定的别队玩家红色描边：锁定判定顺序、和觉醒描边共用、离场后先 is_instance_valid；自检 --pvp-outline（网页可跑）
+- [Shenshi scan](shenshi-scan.md) — 神识：点小地图一扫 / 被动探明、TIERS 八档、地形光波 include、影子网格描边透视（低模要磨平法线）、自检 --shenshi、没做的下一步
+- [Monster camps](monster-camps.md) — 大世界小怪改成固定刷怪点（raid_camps.gd）：布局 / 75 秒复活 / 急飞不加载 / 联机谁建；节奏对齐老导演的依据和自检开关
+- [Planting herb assets](planting-herb-assets.md) — 种植系统素材摸底：「X作物」的非默认组 = 生长阶段、可用的仙草 / 种子 / 花洒、名不副实的几个、小样工具 `_tasks/herb_gallery/`
+- [Mob body no-clip](mob-body-no-clip.md) — 近战不穿模：怪的身体表面 body_reach + 互不穿插，贴身 / 扑击 / 命中都按表面算；自检 --spark-clip
+- [Farm planting](farm-planting.md) — 灵田种植系统：六块 4×4 灵田（10 米、铺满菜畦）、农场里「攻」= 整备 / 播种 / 收获、灵种背包、MultiMesh 合批、存档 cells、`--farm-plant` 自检、pck 叠加部署
+- [Look and z-fight](look-and-zfight.md) — 2026-11-23 画面专项：两侧擂台 hub_arena.gd、调色表 look.gd、z-fighting 查法 zfight.py 和搭方块的规矩、线上源码怎么还原
+- [Arena duel](arena-duel.md) — 主城擂台 1v1：站上台自动匹配、10 秒没真人来 AI 陪练、擂台专用数值、arena_net 继承 net.gd、自检 --arena-duel / --qa-arena
+- [Level solid collision](level-solid-collision.md) — 方块摆的装饰也要有碰撞：关卡里实心盒子自动登记（solid_h）、哪些故意不挡、自检 --qa-solid；坠魔谷魔雾 / 云梦山云海站在顶面上（LIQUID_SINK），逐面检查 --audit / --cloud
+- [LAN playtest package](lan-playtest-package.md) — 给同事局域网试玩：PC 包 = Windows 发布模板 + 线上 pck，页面在 xian_lan（8830）；网页版在局域网 http 下跑不了；**12-03 第 8 版**（斗法场等全进包）
+- [LAN presence](lan-presence.md) — 局域网在场：主城里互相看得见、入境页列出局域网玩家（UDP 广播，无服务器）；自动化联机测试别打扰正在玩的人（端口隔离、别抓鼠标）
+- [Hero skin model](hero-skin-model.md) — 主角 = 蒙皮模型「阿拉灯」（方块骨架驱动骨骼、地面原生跑步）；AI 四种样式按名字分配（魔炎 / 霸哥 / 方块小人 / 冰雪战士）；strip_glb.py 精简和源文件的坑、`--block-hero` / `--block-ai` 对照
+- [PvP fight rules](pvp-fight-rules.md) — 真人对打（空战）：连段上限 / 起身保护 / 近身耗灵力 + 起手前摇可瞬身，真人对波修复；双开自检 --pvp-rules、新旧对照数、联机协议变了要换包、没做的第 4 5 项
+- [Numbers rework (Hammer)](numbers-rework-hammer.md) — 2026-11-23 数值 / 战力对标 Hammer：量级曲线 G、区域境界档、PvP 另一套、本境丹 / 霸主精魄、溢出结转、校准与部署做法；11-24 丹品质掉率改 Hammer 式（GRADE_TABLE）
+- [Realm halo](realm-halo.md) — **11-25 起默认关掉（用户嫌丑）**；原是觉醒时背后展开的纯特效光环（用户否了贴图常驻版）：搭法、深度后推、prime 预编的坑、`--halo-tier` / halo_fx_gallery、能删项的叠包工具
+- [Web memory budget](web-memory-budget.md) — 手机网页版被浏览器杀掉重载 = 内存；大头的账、已做三项（音乐流式 / 合批缓冲 2048 / 牌匾字号）、量法 mem_probe.py、还剩的大块
+- [Hero select UI](hero-select-ui.md) — 全屏英雄选择界面（3D 展台 / 虚化场景 / 滑动 / 底部技能说明）：用户原话、入口、坑、自检；11-24 晚随重构版上线
+- [Meta UI overhaul](meta-ui-overhaul.md) — **已被 12-08 晴空漫画取代**；2026-11-24 主城界面整套重做：不铺纸面板、虚化场景做底 + 墨玉片 + 金线 + 动画；四个独立入口（英雄 / 备战 / 坊市 / 段位）；文件、接线、自检；局内换皮 ink_style；毛笔字体（桌面华文新魏 / 网页随包 Ma Shan Zheng）
+- [Comic UI direction](comic-ui-direction.md) — **已被 12-08 晴空漫画取代**；2026-11-25 用户说界面还是丑，要漫画手绘风**：墨玉那套别再打磨；先做了「武侠漫画分镜」英雄选择样张（_tasks/ui_comic/，不进包），等他表态再铺开；怎么跑、3D / 2D 立绘两条路、得意黑
+- [TSB PvP rework](tsb-pvp-rework.md) — **2026-11-25 PvP 核心改成 TSB 式格斗**：四技能 + 觉醒 + 场景破坏；英雄 = scripts/heroes/ 下 def / kit / poses 三件套（镇岳 / 苍鸿 / 霜华），公共层、自检办法
+- [Fruit dragon](fruit-dragon.md) — **11-26 化龙果实**：X / 触屏「果」15 秒换四招、觉醒换龙觉醒、神龙降世终结、虚弱 1.5 / 冷却 35；文件和自检；下一个法天象地 + 通用框架
+- [Card dissolve not crack](card-dissolve-not-crack.md) — 卡片消耗 / 分解用「消融」着色器，别用闪电裂开；每处细节逐帧打磨（11-27 用户点名）
+- [Inherit system](inherit-system.md) — **11-27 上古传承**（通用果实框架）：主城「传承」入口 + 图鉴 / 养成 / 启灵 / 炼化；名录 48、概率保底、熟练解锁 Lv1/3/6/10、按技能觉醒；一律经 InheritStore；自检 sim.gd / fix2_run.sh；**11-27 起传承是消耗品**（cnt 份数、吃一次扣一份、永久付费以后做），地上掉落用图标公告板
+- [Draw 3D stage](draw-3d-stage.md) — **11-30 启灵抽卡重做成 3D 星界**（星空 + 银河 + 水面倒影、卡从天而降自转变形态、天象按品阶、神阶空间碎裂）：用户原话、文件、美术取舍（别满屏发光）、坑、自检 / 网页走查；老 2D 页 `--draw2d`；第二、三轮 11-30 17:25 上线（`25cb64d`）；**12-01 第四轮运镜：直播式变焦过冲 + 手持晃 + 找焦，卡从很远处按真实远近飞来（别按距离画成一样大）**；账号存档已改成够 1000 抽
+- [Codex book 3D](codex-book-3d.md) — **11-30 图鉴重做成一本 3D 古卷**（书案 / 品阶书签连翻 / 点卡把玩）：用户原话、文件、我定的美术（他还没表态）、坑、自检、线上顶着老页名字的做法；探针调试端口先确认没人用；**傍晚第二轮：压过曝的灯光 + 新卡入册动画**（凝 / 落 / 印，落位记档）；**第三轮：主城单独一颗「图鉴」入口（传承只剩养成 / 炼化）、书案被否 → 星空背景、载入页、书不许晃但把玩要留 3D 视差**；探针触摸模式连拍后点击失灵、Git Bash 起不来走 PowerShell
+- [Planet flight](planet-flight.md) — **11-26 起四张图是主城头顶的星球**：遁光往上飞、境界定遁程（木兰炼气 / 沙海结丹 / 天工元婴 / 试剑台化神）、**进星球 = 空间跳跃（黑洞 → 隧道里载入 → 闪白 + 空间波动到达，用户定稿）**（老过渡代码已删）；主城低处粉紫天空高处星空、四颗星按方位散开；自检 --jump-test / --planet-test
+- [PvE hit feedback](pve-hit-feedback.md) — **11-30 打野怪**：受击先白后红 + 形变、飘字屏幕层富文本四档（dmg_pop.gd）、死亡 0.7 秒压暗塌掉、空战拳脚 PvE 横扫；开箱爆出 + 拾取光圈 + 顶部国风绶带提示；自检 --pve-hit / --loot-test
+- [Inherit 金刚佛掌](inherit-fozhang.md) — **11-30 第二个可玩传承**（对标 Buddha / 法天象地）：要考虑实际 PvP 和招式串联（佛印）、资源从 miniw_assets 找；设计 `_tasks/inherit/fozhang/DESIGN.md`、青铜色避开镇岳金；**11-30 晚第一版被打回 → 第二版换画面**（臂铠念珠莲花 / 掌影隧道 / 金刚臂 / 实心法相），走查 fz_* + fz_efly
+- [Inherit VFX playbook](inherit-vfx-playbook.md) — **11-30 用户要「沉淀下来」的特效手法**（化龙 / 苍鸿蓄力刀刃）：手册 `_tasks/vfx/传承特效手册.md`，新传承 / 大招开工前读；常驻外形、按镜头算尺寸、压迫六步、远飞留掌影 / 地痕、别半透、别一串亮件
+- [Fajue spell build](fajue-spell-build.md) — **12-01 法诀（法术 + 修饰的技能 build）**：12-01 晚已合入主干 `7bef15f`（没推送、没部署；原分支 spell-build / 目录 `修仙游戏-spell` 还在）；规则、文件、我定的取舍（弧线飞行 / 诀盘）、自检 --fj-show、没做的；**第三期页面重排：身后视角 + 启灵星界 + 隐藏界面的眼睛 + ui_boxes 查重叠**；**12-01 晚功法成了大世界掉落**（撤离入库、身死掉原地、占位图换 assets/fajue/drops/<id>.png，DESIGN 第十三节，`--fj-loot`；源码未提交、网页已部署 aca9884）
+- [Magicraft breakdown docs](magicraft-breakdown-docs.md) — 用户写的《魔法工艺》系统拆解三份文档在 `D:\steam\steamapps\common\Magicraft\`：构筑 / 数值公式 / 迁移指南；法诀要借机制时读，只借机制不照搬
+- [Promo trailer pipeline](promo-trailer-pipeline.md) — **12-01 宣传片**：录制专用工程 xiuxian_promo（离线录像 1080p60 + 虚拟时钟，别递归删）、镜头脚本 / 剪辑表 `_tasks/promo/`、补拍重剪办法和坑；片名占位「修仙」等他定
+- [Terrain gen doc](terrain-gen-doc.md) — **12-02 按 MiniMeta《体素地形生成算法思路》重构了大世界地形**（少坑洼、平坦有起伏、五区连成陆地）：_base 结构、量具 `_tasks/terrain_v2/`、改前改后数字；别 import pck_patch.py
+- [Level unlocks](level-unlocks.md) — **12-02 按等级开放**：技能 / 系统随等级解锁、主城开放卡、关卡里第一次用的引导；表在 unlocks.gd、测试模式默认全开、自检 --unlock-test；没做两条命 / 灵宠、低阶可玩传承缺
+- [Card3D clean look](card3d-clean-look.md) — **12-02 传承立体卡**（分层 3D 卡：陷进去的画窗 / 鼓出卡框的灵丹）；第一版金属反光 + 闪粉被否（「太实、油腻」「一闪闪的」）→ 哑光素净；文件、接入点、量闪烁的 lab --flick、新的推送办法
+- [Flat combat terrain](flat-combat-terrain.md) — **12-02 用户：草原以外四区要平坦、只略微起伏，方便大世界打怪刷怪**；别再加台崖 / 方山 / 大山 / 深谷；量法
+- [Inherit forge skill](inherit-forge-skill.md) — **12-02 批量做传承**：项目 skill `.claude/skills/inherit-forge` + 脚手架 new_inherit.py；一枚一个文件夹 scripts/inherit/<id>/，inherit_registry 自动登记，不碰共用文件
+- [Inherit 熔岩崩拳](inherit-rongyan.md) — 12-02 玄阶传承 rongyan_bengquan（熔池布场 → 熔遁 → 火山崩引爆，用户还没试玩）；**坑：units() 含觉醒 ×1.3（化龙终结底数 3.0）、dragon_half 在兼容渲染器里深色岩块发白**
+- [Inherit fan batch 3C](inherit-fan-batch-3c.md) — **12-02 凡阶 11 枚整批规划**（每枚一个独有 3C，PLAN 在 `_tasks/inherit/batch_fan/`）+ 通用 3C 接口（drive_move / jump_press / blink_press / cam_req / 触屏改键 / 第 18 位隐身，framework.md 第十一节）；自检 --fan3c-test
+- [Inherit visual polish](inherit-visual-polish.md) — **12-02 用户：现在和以后的传承都要重点打磨视觉美术**（凡阶也不许糙）；派工 brief 必写、报告逐招写打磨了什么
+- [Inherit anime VFX](inherit-anime-vfx.md) — **12-02 用户打回飞瀑第一版**：水要动漫渲染（鬼灭水之呼吸：实心蓝、硬色阶、白速度线、锯齿浪花、白水珠，alpha 硬切）；冰块复用法诀 fj_fx（冰刺 / 冰壳 / 霜 / 冰片）
+- [VFX anime style + reuse](vfx-anime-style-reuse.md) — **12-02 用户：特效统一动漫渲染风**（色阶硬边 + 墨线），先复用空间波动 / 刀光 / 破坏等现成效果，实在不够才新写
+- [Anime-style inherit VFX](anime-style-inherit-vfx.md) — **12-02 用户：踏云步特效不好看，参考飞瀑的水特效用动画风渲染**；传承特效默认走飞瀑那套（硬色阶 + 金边 + 墨线 + 硬边剥落、不半透明）；球体绕序坑；逐帧总览 film 标签
+- [Inherit PvP test + tier bar](inherit-pvp-test-tier-bar.md) — **12-02 用户：每个传承都要双开真联机实测 PvP**；往上一阶要机制创新、部分传承变身后换 M1 攻击方式；灵阶全量照凡阶流程
+- [Brawl level](brawl-level.md) — **12-03 万仙斗法场**：36 个 AI 回放真实出招 + 野兽对象池；第二轮英雄招 / 拼招；**晚上第三轮：主城里后台建好、宇宙之门站定一帧换场（不走跳跃；12-04 门挪到广场灵泉台上空、跳上泉台站定），出口是天上看得见主城的透视天窗，特效挂自己的根**；HeroFx.warm 读脚本一帧 9 秒的坑；自检 --brawl-test（先 --check-only）；线上 `af6e5a1`；**12-08 炼气飞不出去修了（天窗附近抬升限）**
+- [Celestial icons](celestial-icons.md) — **12-03 用户做的 celestial 立体彩色图标**换进主城入口 7 颗（**12-08 入口七颗已被 hub-entry-icons 取代**）+ 法诀修饰 23 条；MetaKit.COLOR_ICONS / fj_page._mod_tex；法诀入口、返回、法术、心法、残谱还缺新图
+- [Break anywhere + reel](break-anywhere-reel.md) — **12-03 渡劫突破改版**：第一次瓶颈送筑基丹、底部「渡劫突破」按钮 + 材料行、就地起劫、打坐 + 空间波动（12-03 晚用户否了彩带旋涡，突破特效只要空间波动）、定阶转轮 / 越级（3%，多升一层）；文件、取舍、坑、自检 --break-test；线上 `3277c44`
+- [Weapon system](weapon-system.md) — **12-03 不再选英雄：一个主角 + 拳 / 剑 / 法诀三把武器**（「换」点按下一把、长按轮盘、桌面 1 2 3）、霜华删了、剑 Lv5 法诀 Lv6、传承爆发 / 觉醒中锁换手；自检 --weapon-test；飞剑对波别动
+- [Toon VFX share skill](toon-vfx-share-skill.md) — **12-03 漫画风特效打包成外发 skill「toon-vfx」**（_tasks/skill_share/，独立 kit + zip，给同事）；规矩更新时外发版是独立副本
+- [Qi FX = space wave only](qi-fx-space-wave-only.md) — 聚气 / 突破 / 觉醒只用空间波动，不要彩带旋涡 / 彩丝 / 细环射线（用户两次否过，12-03 晚第二次）
+- [Load veil](load-veil.md) — **12-03 通用载入页** scripts/load_veil.gd（图鉴同款星空 + 进度线）：法诀 / 启灵已接，新的 3D 页先盖它再分帧搭；线上 `8a593e6`
+- [Back blur, no DoF](back-blur-no-dof.md) — **12-04 起全局不开镜头景深**（半透明东西会跟着天空一起糊）；场景外远景由 back_blur.gd 按世界坐标虚化，关卡用 scene_bounds() 定范围
+- [Kill xp, no pills](kill-xp-no-pills.md) — **12-04 丹药改版**：修为丹 / 回春丹 / 打坐全删，杀怪当场涨修为（KILL_BASE 18、陨落不丢）、离线保留、只剩破境丹；老存档丹折灵石、pill 图标已删、自检 --raid-econ；**同日杀怪修为改成 2D 卡通飘字飞进身体（xp_pop.gd）+ 左上角修为条**，自检 --xp-pop-test；**第三轮撤离结算页卡通化（raid_result_fx.gd，--result-test）**
+- [Sword dao float](sword-dao-float.md) — **12-04 剑武器 = Dao08 时空裂隙刀**：流光五档按境界、悬浮右后肩慢半拍跟随、出手飞过去扫；斩击换娜露梅刀光（narmaya_slash.gd）；jackue4/-kk 网页 404（仓库疑似变私有）
+- [Inherit 雷神宙斯](inherit-leishen-zeus.md) — **12-07 帝阶传承**：画面照三张参考图做电影感白炽雷光、**不走动漫硬边风**（用户点名）；参考图 / 设计 / 美术方向 / 排队脚本在 `_tasks/inherit/leishen_zeus/`；**12-08 网页版 instance uniform 会串位（常驻光效画不出），改用材质参数版 lzn_light_m**；**12-09 大招改成丢矛（人留空中）+ 一路空间长裂缝 + 落点四角星黑洞吸方块 / 对手（lz_rift.gd、Destruct 引力井），线上 `db12526`**
+- [Tutorial level](tutorial-level.md) — **12-08 新手教学场**（scripts/tutor/）：新号开机直进白场 + 木桩、法诀 / 传承开放时主城问；**教学卡是明亮卡通 + 立体按钮的样板（_bevel），以后整体换界面照它**；场景用试剑台的灯光 / 网格地面；「主城与星球」页是自由机位录的介绍片 planets.ogv（tutor_film.gd 重录）；每个动手步骤右边有教学场实录示范小视频（tutor_clip.gd，rec.py clips，视频上不叠字）；自检 --tutorial --tutor-test；线上 `592c167`；飞行 = 起飞→四环→降落；学完后主城引导去木兰（tutor_guide.gd）；教学的对波 = 剑蓄力刀光对冲（不是万剑连发 / 拳劲对拼）
+- [Vivid comic UI](vivid-comic-ui.md) — **12-08 全游戏界面换成「晴空漫画」风**（二游明亮高饱和、斜切色块 + 墨描边 + 得意黑），规范 `_tasks/vivid/STYLE.md`、套件 scripts/vivid/；启灵 / 图鉴 / 传承卡没换；**传承养成嫌花 → 左轮盘 + 右栏小页签**；**嫌直角 / 假投影 → 圆角 + 软影（vk_soft.gd）**；SkewBox 属性要 @export
+- [HUD target HP tag](hud-target-hp-tag.md) — 12-08 用户：血条挂在被打的目标身边（target_tag.gd）、顶部探索时间牌子删、小地图无底框、拾取卡白底黑字硬边、进图不弹关卡选择页、播报贴顶部、修为飘字保持原样别换皮
+- [Hub entry icons](hub-entry-icons.md) — **12-08 主城七颗入口 = 用户的漫画徽章（第二版，等级从总图切）**：魔法→法诀 / 技能→传承 / 图鉴 / 抽卡→启灵 / 备战 / 商店→坊市 / 等级→境界；assets/ui/hub_icons/、vk_meta.DOCK_ART、按徽章大小排 + 窄屏整排缩小
+- [Cel render test](cel-render-test.md) — **12-08 三渲二**（scripts/cel/）**电脑端默认开全套**（用户：以后起游戏都默认这个风格；自检默认关）、F8 四档、**F9 调参面板（用户自己调，存 user://cel_tune.json）**、`--cel-shot` 对照、饱和度只加给有色方块；照参考图亮光照 + 角色怪三渲二描边、地形不描；法线-粗糙度缓冲 a 通道不打包、rim 重名的坑；主城亮度三调定在比原画面亮 2.5%；试玩 `-- --cel --max-lv`（测试存档直接大乘 99）；**12-09 全局换成涩谷那套（线性减主光、灰蓝暗部、场景描线、硬边云、斗法场 / 试剑台也接管）**
+- [Art request list](art-request-list.md) — **12-08 给美术的换图需求单**（先做 55 / 接着 12 / 传承技能键 232）：清单 + 接入点在 `_tasks/art_requests/`，网页给美术；等用户定游戏名、触屏按钮交法；**12-09 下午美术全量交付已接入上线 1ddb4dd**（--art-test）
+- [Tokyo recreation](tokyo-recreation.md) — **12-09 涩谷全向十字路口新关卡**（scripts/city/，网格体素、楼可拆可塌，city_test.tscn 启动）；画面**完全对照 MIGHTREYA 录像**；广告图占位、用户后出；**同晚改成两段式赛璐璐（嫌天过曝、三渲二弱）**；**同晚接成主城第 5 颗星球「涩谷」、元婴可进、飞过 360 米回主城**；**同晚外圈改版（只留核心 244 米真实数据、方格路网 + 公园带 + 地标塔、楼顶镂空修了、碎块 1 秒消失），核心照认可版 approved_1209**；**同晚改成 1920 米循环世界（无边界、邻格复制体、wrapped 信号），线上 fb63b67**
+- [Notify feed top-right](notify-feed-top-right.md) — **12-09 大世界 HUD**：击败 / 获得 = 右上角富文本 + 图标队列；**手机**小地图 + 背包 / 法诀去左上、玩家牌成底部正中状态条（血蓝拼一根、无黑底、和经验条有间距）；--note-test；斗法场 / 教学场也已接上（1ddb4dd）；**12-10 电脑端也一样、所有关卡左上小地图（level_minimap.gd），角色牌只在主城（50f9e3e）**
+- [Comic SFX BUMP](comic-sfx-bump.md) — **12-09 游戏定调「异次元学院战斗风」**；蓄力矛落地漫画拟声字 BUMP!（comic_sfx.gd）照参考图画，**屏幕层大字被否 → 场景里的 3D 公告板、屏宽 15%~28%**；拟声字以后都走 ComicSfx.pop
+- [Superpower academy pivot](project-superpower-academy.md) — **12-09 用户：不再是修仙游戏，是「超能学院」二次元风格**；新场景 / 美术 / 文案别往修仙靠，老修仙记忆只当现有系统记录
+- [Team docs](team-docs.md) — **12-09 给同事的项目文档**：CLAUDE.md + docs/00~09 + skill xiuxian-dev / vivid-ui；做完专项要回写 docs（同事 agent 看不到 memory）
+- [World terrain data](world-terrain-data.md) — **12-09 因特拉肯 + 旧金山两窗口的 3456 米高度图在 `_tasks/worlds/`**（用于大场景 boss / 搜打撤备选）；海拔编码按区写在 meta、游戏内还原未开始
+- [City boss Shibuya](city-boss-shibuya.md) — **12-09 涩谷 Boss 战「晶渊巨像」**（scripts/city_boss/）：不做弹反 / 不加按键 / 镜头拉远；同晚被打回「浮空、没拆城」→ 各阶站地上 + 拆城；**第二轮：通用部分抽成 boss_kit（新 Boss 读 _tasks/boss_kit/README.md）、波改成读得出圆柱**；**12-10 修了真浮空 6 米（包围盒底≠真脚底，自检自洽地错；现在量蒙皮，--cb-test=ground）**；**同日锁定镜头只转左右、俯仰归玩家（lock_pitch_free，--cb-test=cam）**；试玩 boss_test.tscn -- --max-lv，自检 --cb-test，特效小样 fx_lab.gd

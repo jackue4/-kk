@@ -327,7 +327,7 @@ func _build_page() -> void:
 	_center(panel)
 	get_tree().process_frame.connect(_center.bind(panel), CONNECT_ONE_SHOT)
 	VKFx.wipe(panel, VK.LIME, 0.0, 0.36)
-	Sfx.play("ascend" if big else "perfect", -8.0, 0.9)
+	Sfx.play("ui_unlock" if big else "ui_popup", -5.0 if big else -8.0)
 
 
 func _center(panel: Control) -> void:
@@ -376,7 +376,7 @@ func _kind_label(e: Dictionary, touch_ui: bool) -> String:
 	return k
 
 
-## 名字：技能写英雄那一招的名字（「崩山」），别的写开放项的名字
+## 名字：技能写英雄那一招的名字（「热视线」），别的写开放项的名字
 func _short_title(e: Dictionary, hid: String) -> String:
 	var t := Unl.title_of(e, hid)
 	return t.get_slice(" · ", 1) if str(e.get("kind", "")) == "skill" and t.contains(" · ") else str(e["title"])
@@ -495,7 +495,7 @@ func _unseal(g_v: Variant) -> void:
 	if not is_instance_valid(g_v):
 		return      # 卡片已经收了（点得快）
 	var g := g_v as Glyph
-	Sfx.play("perfect", -14.0, 1.3)
+	Sfx.play("ui_confirm", -12.0, 1.15)
 	VKFx.tween(g).tween_method(g.set_open, 0.0, 1.0, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	VKFx.pop(g, 1.32, 0.34)
 	var c := g.size * 0.5
@@ -542,7 +542,22 @@ func _pause(on: bool) -> void:
 # 第一次用的引导
 # ====================================================================
 
+## PF-14f：引导挑哪一条（_pick_tip 扫开放表 + 一串条件）不是即时反馈，10 Hz 挑一次；中间的帧只做
+## 「显示时长累计」（同一条 id，口径不变）和对白框上下浮动（每帧，动画不变）。`--pf52d-baseline` / `--pf14f-baseline` 走改前逻辑
+const PF14F_TIP_MS := 100
+var _pf14f_base := OS.get_cmdline_user_args().has("--pf52d-baseline") or OS.get_cmdline_user_args().has("--pf14f-baseline")
+var _tip_next_ms := 0
+
+
 func _tick_tip(p: Player, dt: float) -> void:
+	var now_ms := Time.get_ticks_msec()
+	if not _pf14f_base and now_ms < _tip_next_ms:
+		if _tip_id != "":
+			Unl.tip_tick(_tip_id, dt)
+		if _bar.visible:
+			_tip_bob()
+		return
+	_tip_next_ms = now_ms + PF14F_TIP_MS
 	var m := _main()
 	var tc: Variant = m.get("touch") if m != null else null
 	# 2026-12-08 新手教学场（scripts/tutor/tutor_level.gd）：圈哪颗按钮由教学场说了算（顶上的目标条它自己画，这里的横条不出）
@@ -580,15 +595,20 @@ func _tick_tip(p: Player, dt: float) -> void:
 		_bar.call("set_text", txt)
 		# 摆在顶上一排 HUD（左上玩家牌、右上禁地信息牌 + 小地图，到 y≈215）的下面、略偏左：
 		# 12-08 换风格后右上的禁地牌变宽了，老位置（正中、y=92）会被它压住半截；偏左是让开进图时右边那块大字地名牌
-		var vs := hud.get_viewport().get_visible_rect().size
-		var bob := 4.0 * sin(Time.get_ticks_msec() * 0.004)
-		var bx := clampf(vs.x * 0.4 - _bar.size.x * 0.5, 20.0, maxf(vs.x - _bar.size.x - 20.0, 20.0))
-		_bar.position = Vector2(roundf(bx), 228.0 + bob)
+		_tip_bob()
 		if fresh:
 			_bar.pivot_offset = Vector2(_bar.size.x * 0.5, _bar.size.y)
 			VKFx.pop(_bar, 1.16, 0.3)
 			_bar.pivot_offset = Vector2(_bar.size.x * 0.5, _bar.size.y)      # pop 把轴心摆在正中；对白框从小三角那头弹出来
 	_tip_id = id
+
+
+## 对白框的位置 + 上下浮动（每帧）
+func _tip_bob() -> void:
+	var vs := hud.get_viewport().get_visible_rect().size
+	var bob := 4.0 * sin(Time.get_ticks_msec() * 0.004)
+	var bx := clampf(vs.x * 0.4 - _bar.size.x * 0.5, 20.0, maxf(vs.x - _bar.size.x - 20.0, 20.0))
+	_bar.position = Vector2(roundf(bx), 228.0 + bob)
 
 
 func _pick_tip(p: Player, tc: Variant) -> Dictionary:

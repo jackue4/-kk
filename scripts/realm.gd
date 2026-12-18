@@ -16,7 +16,7 @@ enum Mode { SWORD, WIND, LIGHT }  # 御剑 / 御器御风 / 自身遁光
 ## art 法相档位：0 炼气/筑基共用的低阶表现；1~6 对应结丹~大乘，每档的法术、飞剑阵型/出剑轨迹/剑光、连发队形都换一套（见 ARTS）
 const LIST := [
 	{
-		"name": "炼气", "flight": "飞剑 · 飞行法器", "mode": Mode.SWORD, "swords": 3,
+		"name": "觉醒者", "flight": "超能飞行 · 气流", "mode": Mode.SWORD, "swords": 3,
 		"speed": 12.0, "boost": 1.3, "rise": 2.0, "ceiling": 25.0, "fx": 0.08,
 		"col_a": Color(0.8, 0.92, 1.0), "col_b": Color(0.35, 0.6, 1.0),
 		"lines": [Color(0.35, 0.62, 1.0)],
@@ -24,7 +24,7 @@ const LIST := [
 		"atk_cd": 0.55, "range": 14.0, "dmg": 8.0, "chain": 0, "mp": 60.0, "volley": 6.0, "art": 0,
 	},
 	{
-		"name": "筑基", "flight": "御器飞行 · 腾空御风", "mode": Mode.WIND, "swords": 5,
+		"name": "掌控者", "flight": "超能飞行 · 点燃", "mode": Mode.WIND, "swords": 5,
 		"speed": 20.0, "boost": 1.35, "rise": 3.0, "ceiling": 80.0, "fx": 0.16,
 		"col_a": Color(0.85, 1.0, 0.9), "col_b": Color(0.3, 0.9, 0.6),
 		"lines": [Color(0.28, 0.9, 0.6)],
@@ -32,7 +32,7 @@ const LIST := [
 		"atk_cd": 0.42, "range": 17.0, "dmg": 12.0, "chain": 0, "mp": 80.0, "volley": 8.0, "art": 0,
 	},
 	{
-		"name": "结丹", "flight": "自身遁光 · 法宝飞行", "mode": Mode.LIGHT, "swords": 7,
+		"name": "共鸣者", "flight": "超能飞行 · 燃烧 · 可撞穿建筑", "mode": Mode.LIGHT, "swords": 7,
 		"speed": 45.0, "boost": 1.5, "rise": 7.0, "ceiling": 0.0, "fx": 0.35,
 		"col_a": Color(0.7, 1.0, 1.0), "col_b": Color(0.1, 0.7, 1.0),
 		"lines": [Color(0.1, 0.72, 1.0)],
@@ -40,7 +40,7 @@ const LIST := [
 		"atk_cd": 0.32, "range": 21.0, "dmg": 18.0, "chain": 0, "mp": 100.0, "volley": 12.0, "art": 1,
 	},
 	{
-		"name": "元婴", "flight": "遁光 · 高级遁术 · 瞬移", "mode": Mode.LIGHT, "swords": 9,
+		"name": "超限者", "flight": "超能飞行 · 烈焰 · 可撞穿建筑", "mode": Mode.LIGHT, "swords": 9,
 		"speed": 65.0, "boost": 1.5, "rise": 9.0, "ceiling": 0.0, "fx": 0.5,
 		"col_a": Color(0.92, 0.8, 1.0), "col_b": Color(0.55, 0.2, 1.0),
 		"lines": [Color(0.6, 0.26, 1.0), Color(0.86, 0.5, 1.0)],
@@ -48,7 +48,7 @@ const LIST := [
 		"atk_cd": 0.25, "range": 25.0, "dmg": 26.0, "chain": 1, "mp": 130.0, "volley": 24.0, "art": 2,
 	},
 	{
-		"name": "化神", "flight": "遁光 · 借天地元气飞遁", "mode": Mode.LIGHT, "swords": 12,
+		"name": "领域者", "flight": "超能飞行 · 金焰 · 可撞穿建筑", "mode": Mode.LIGHT, "swords": 12,
 		"speed": 90.0, "boost": 1.5, "rise": 11.0, "ceiling": 0.0, "fx": 0.62,
 		"col_a": Color(1.0, 0.96, 0.75), "col_b": Color(1.0, 0.6, 0.1),
 		"lines": [Color(1.0, 0.6, 0.1), Color(1.0, 0.84, 0.3), Color(1.0, 0.36, 0.1)],
@@ -56,7 +56,7 @@ const LIST := [
 		"atk_cd": 0.19, "range": 29.0, "dmg": 38.0, "chain": 1, "mp": 160.0, "volley": 40.0, "art": 3,
 	},
 	{
-		"name": "炼虚", "flight": "遁光 · 五行及特殊遁术", "mode": Mode.LIGHT, "swords": 15,
+		"name": "支配者", "flight": "超能飞行 · 蓝焰 · 可撞穿建筑", "mode": Mode.LIGHT, "swords": 15,
 		"speed": 120.0, "boost": 1.5, "rise": 13.0, "ceiling": 0.0, "fx": 0.74,
 		"col_a": Color(1.0, 1.0, 1.0), "col_b": Color(0.4, 1.0, 0.6),
 		"lines": [Color(0.3, 1.0, 0.55), Color(1.0, 0.86, 0.4), Color(0.3, 0.6, 1.0)],
@@ -64,7 +64,7 @@ const LIST := [
 		"atk_cd": 0.15, "range": 33.0, "dmg": 52.0, "chain": 2, "mp": 200.0, "volley": 60.0, "art": 4,
 	},
 	{
-		"name": "合体", "flight": "高速遁光 · 部分空间神通", "mode": Mode.LIGHT, "swords": 18,
+		"name": "规则者", "flight": "超能飞行 · 蓝紫焰 · 可撞穿建筑", "mode": Mode.LIGHT, "swords": 18,
 		"speed": 160.0, "boost": 1.5, "rise": 15.0, "ceiling": 0.0, "fx": 0.87,
 		"col_a": Color(1.0, 0.88, 0.65), "col_b": Color(1.0, 0.15, 0.2),
 		"lines": [Color(1.0, 0.16, 0.22), Color(1.0, 0.55, 0.3), Color(0.8, 0.1, 0.35)],
@@ -72,12 +72,22 @@ const LIST := [
 		"atk_cd": 0.11, "range": 38.0, "dmg": 75.0, "chain": 2, "mp": 240.0, "volley": 80.0, "art": 5,
 	},
 	{
-		"name": "大乘", "flight": "高速遁光 · 空间移动神通", "mode": Mode.LIGHT, "swords": 24,
+		"name": "超越者", "flight": "超能飞行 · 紫白焰 · 可撞穿建筑", "mode": Mode.LIGHT, "swords": 24,
 		"speed": 210.0, "boost": 1.5, "rise": 18.0, "ceiling": 0.0, "fx": 1.0,
 		"col_a": Color(1.0, 1.0, 1.0), "col_b": Color(0.75, 0.85, 1.0),
 		"lines": [Color(0.5, 0.78, 1.0), Color(1.0, 0.5, 0.8), Color(1.0, 0.85, 0.4)],
 		"style": 4, "width": 0.16, "life": 0.5, "motes": 4, "blink": 8.0, "blink_spd": 110.0,
 		"atk_cd": 0.08, "range": 45.0, "dmg": 110.0, "chain": 3, "mp": 300.0, "volley": 100.0, "art": 6,
+	},
+	# 2026-12-10 LV-90 新加的第 9 段位（81 ~ 90 级）。法相 / 飞剑阵型沿用超越者那一档（art 6），剑数 / 连发不再往上加（手机档每多一柄剑都是开销），
+	# 只把配色换成白金、遁速 / 范围 / 伤害往上走一档；美术要单独的表现再改这里
+	{
+		"name": "神格者", "flight": "超能飞行 · 白金焰 · 可撞穿建筑", "mode": Mode.LIGHT, "swords": 24,
+		"speed": 250.0, "boost": 1.5, "rise": 20.0, "ceiling": 0.0, "fx": 1.0,
+		"col_a": Color(1.0, 0.98, 0.9), "col_b": Color(1.0, 0.8, 0.3),
+		"lines": [Color(1.0, 0.8, 0.28), Color(1.0, 0.97, 0.85), Color(0.55, 0.82, 1.0)],
+		"style": 4, "width": 0.17, "life": 0.52, "motes": 4, "blink": 8.0, "blink_spd": 120.0,
+		"atk_cd": 0.07, "range": 50.0, "dmg": 160.0, "chain": 3, "mp": 360.0, "volley": 100.0, "art": 6,
 	},
 ]
 
@@ -133,6 +143,8 @@ const COMBAT := [
 	 "clash_n": 53.0, "clash_lite": 21.0, "clash_sz": 2.6, "clash_wide": 1.7, "clash_core": 1.45},      # 合体
 	{"fx": 1.8, "burst": 2.2, "kb": 1.72, "stop": 1.36, "shake": 1.6,
 	 "clash_n": 62.0, "clash_lite": 22.0, "clash_sz": 2.85, "clash_wide": 1.95, "clash_core": 1.6},    # 大乘
+	{"fx": 1.98, "burst": 2.45, "kb": 1.88, "stop": 1.42, "shake": 1.7,
+	 "clash_n": 66.0, "clash_lite": 22.0, "clash_sz": 3.05, "clash_wide": 2.15, "clash_core": 1.72},   # 神格者（2026-12-10 新加，手机档剑数不加）
 ]
 
 

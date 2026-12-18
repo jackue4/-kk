@@ -13,6 +13,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Poses := preload("res://scripts/combat_poses.gd")
 const Arc := preload("res://scripts/slash_arc.gd")
+const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
 enum S { IDLE, CHASE, STANCE, ATTACK, GUARD, HURT, DEFLECTED, BROKEN, EXECUTED, DEAD, AIR, DOWNED }
 enum A { SWEEP, THRUST, HEAVY, RISE }
@@ -471,10 +472,11 @@ func receive_hit(_attacker: Node3D, info: Dictionary) -> int:
 
 
 func _take_damage(info: Dictionary) -> void:
-	hp = maxf(hp - float(info["dmg"]), 0.0)
+	var d := Crit.hit(float(info["dmg"]))      # 2026-12-14 通用暴击
+	hp = maxf(hp - d, 0.0)
 	_flash = 1.0
 	_shake = float(info.get("stop", 0.08)) + 0.03
-	Vfx.damage_number(center() + Vector3(0, 0.5, 0), EnemyDummy.shown_dmg(self, float(info["dmg"])), Color(1.0, 0.5, 0.4))      # 2026-11-23 只改显示口径
+	Vfx.damage_number(center() + Vector3(0, 0.5, 0), EnemyDummy.shown_dmg(self, d), Color(1.0, 0.5, 0.4), {"crit": Crit.take()})      # 2026-11-23 只改显示口径
 	_add_posture(float(info["pst"]))
 
 

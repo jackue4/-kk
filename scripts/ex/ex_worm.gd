@@ -26,7 +26,7 @@ var tail_r := 0.8
 var depth := 7.0                 # 钻在地下时头的深度（米）
 var floor_fn := Callable()       # func(x, z) -> 地面高度；没有就用 floor_y
 var floor_y := 0.0
-var flash := 0.0                 # 受击闪白（外部每帧写，0~1）
+var flash := 0.0                 # 受击（外部每帧写，0~1；2026-12-16 起只暖一点橙红，不闪白）
 var glow := 0.0                  # 常亮的自发光强度（嗜血时泛红光，ex_boss 写）
 var glow_col := Color(1.0, 0.35, 0.15)
 var auto_area := Rect2()         # 用法 B：非空就自己在这个 XZ 矩形里钻来钻去
@@ -228,8 +228,9 @@ func _process(dt: float) -> void:
 			var at := Vector3(head.x, g0 + 0.15, head.z)
 			Vfx.dust(at, 18, 6.5, 1.8)
 			Vfx.debris(at, Vector3.UP, [COLS[0], COLS[1], COLS[2]], 12, 8.0, 1.6)
-	_mat.emission_energy_multiplier = flash * 1.3 + glow
-	_mat.emission = Color(1.0, 0.95, 0.85) if flash > 0.05 else glow_col
+	# 2026-12-16 受击不再整条闪白：只往橙红里暖一点
+	_mat.emission_energy_multiplier = maxf(flash * 0.28, glow)
+	_mat.emission = Color(1.0, 0.42, 0.14) if flash * 0.28 > glow else glow_col
 
 
 func _trim_trail() -> void:

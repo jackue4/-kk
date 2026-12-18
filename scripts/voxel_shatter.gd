@@ -2,7 +2,7 @@ extends MultiMeshInstance3D
 ## 死亡碎裂 + 消融：把角色按当前姿势拆成一块块小方块（体素角色直接取体素格，2x2x2 合成一块；
 ## 木人桩这类基本体网格按体积采样），先从命中点向外扫一道"裂纹光"，扫到哪块哪块就崩开、受重力落地弹跳，
 ## 随后逐块消融——方块被噪声边缘一点点吃掉，边缘烧成亮色，残块褪成灰烬并微微上飘，最后整堆消失。
-## CPU 逐块模拟（几百块），用真实时间推进（同 voxel_debris.gd）。
+## CPU 逐块模拟，用真实时间推进（同 voxel_debris.gd），活跃块共用分档预算。
 ## 故意不写 class_name：用 preload 引用。
 
 const SHADER := preload("res://shaders/voxel_dissolve.gdshader")
@@ -11,8 +11,20 @@ const GRAV := 20.0
 const MAX_DT := 1.0 / 30.0
 const WAVE := 0.11          # 裂纹波每米的延迟（秒）
 
+# 低档与地形碎块池取同级数量；桌面留出连续群杀余量，单个碎裂初始最多用四分之一。
+const MAX_CUBES_DESKTOP := 384
+const MAX_CUBES_LITE := 96
+const MIN_CUBES_DESKTOP := 4
+const MIN_CUBES_LITE := 2
+const IDLE_PER_SIZE := 4
+const MAX_EDGE_MATERIALS := 16
+
 static var _mesh: BoxMesh
-static var _active := 0     # 同时存在的碎裂数：太多时调用方用更粗的块
+static var _active := 0     # 调用方仍按同时存在的碎裂节点数合块
+static var _active_cubes := 0
+static var _running: Array[Callable] = []
+static var _idle_meshes: Dictionary[int, Array] = {}
+static var _edge_materials: Dictionary[Color, ShaderMaterial] = {}
 
 var floor_y := 0.0
 var edge := Color(1.0, 0.45, 0.2)
@@ -50,14 +62,44 @@ static func cube_mesh() -> BoxMesh:
 func _init() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-2000.0, -50.0, -2000.0), Vector3(4000.0, 200.0, 4000.0))
-	multimesh = MultiMesh.new()
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.use_colors = true
-	multimesh.use_custom_data = true
-	multimesh.mesh = cube_mesh()
-	var m := ShaderMaterial.new()
-	m.shader = SHADER
-	material_override = m
+
+
+static func _take_mesh(count: int) -> MultiMesh:
+	# 容量按二次幂分桶，复用时只改可见区，避免实例数小幅变化就重分配缓冲。
+	var capacity := 1
+	while capacity < count:
+		capacity *= 2
+	var idle: Array = _idle_meshes.get(capacity, [])
+	if not idle.is_empty():
+		return idle.pop_back() as MultiMesh
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = cube_mesh()
+	mm.instance_count = capacity
+	mm.visible_instance_count = 0
+	return mm
+
+
+func _release_mesh() -> void:
+	var mm := multimesh
+	if mm == null:
+		return
+	_active_cubes -= mm.visible_instance_count
+	_running.erase(_retire)
+	# 先从旧实例摘下再回池，避免同帧重用时旧节点也绘制新一批方块。
+	multimesh = null
+	mm.visible_instance_count = 0
+	var idle: Array = _idle_meshes.get(mm.instance_count, [])
+	if idle.size() < IDLE_PER_SIZE:
+		idle.append(mm)
+		_idle_meshes[mm.instance_count] = idle
+
+
+func _retire() -> void:
+	_release_mesh()
+	queue_free()
 
 
 func _enter_tree() -> void:
@@ -66,6 +108,17 @@ func _enter_tree() -> void:
 
 func _exit_tree() -> void:
 	_active -= 1
+	_release_mesh()
+
+
+static func cube_budget() -> int:
+	return MAX_CUBES_LITE if Vfx.lite else MAX_CUBES_DESKTOP
+
+
+static func _allowance() -> int:
+	# 随剩余额度按比例收粗，给之后的死亡预留空间；满额时给新碎裂保留少量反馈。
+	var minimum := MIN_CUBES_LITE if Vfx.lite else MIN_CUBES_DESKTOP
+	return maxi(minimum, floori(float(cube_budget() - _active_cubes) * 0.25))
 
 
 func add_cube(xf: Transform3D, size: float, color: Color) -> void:
@@ -109,15 +162,41 @@ func collect_volume(mi: MeshInstance3D, color: Color, cell: float) -> void:
 		return
 	var box := mesh.get_aabb()
 	var xf := mi.global_transform
-	var nx := maxi(int(ceil(box.size.x / cell)), 1)
-	var ny := maxi(int(ceil(box.size.y / cell)), 1)
-	var nz := maxi(int(ceil(box.size.z / cell)), 1)
-	for ix in nx:
-		for iy in ny:
-			for iz in nz:
-				var p := box.position + Vector3(ix + 0.5, iy + 0.5, iz + 0.5) * cell
+	# 包围盒可能远比模型大，先限制三重循环的候选格。低档保留最多两倍候选，入场时再合半。
+	var limit := _allowance() * (2 if Vfx.lite else 1)
+	cell = maxf(cell, 0.01)
+	var coarse_cell := _capped_cell(box.size, cell, limit)
+	var grid := _grid_size(box.size, coarse_cell)
+	var spacing := Vector3.ONE * cell if coarse_cell == cell else box.size / Vector3(grid)
+	var before := _rest.size()
+	for ix in grid.x:
+		for iy in grid.y:
+			for iz in grid.z:
+				var p := box.position + Vector3(ix + 0.5, iy + 0.5, iz + 0.5) * spacing
 				if _inside(mesh, p):
-					add_cube(Transform3D(xf.basis, xf * p), cell * 0.92, color)
+					add_cube(Transform3D(xf.basis, xf * p), coarse_cell * 0.92, color)
+	if _rest.size() == before:
+		# 粗格有时完全错过细圆环，至少留一块；圆环中心是空的，取环身中径。
+		var p := box.get_center()
+		if mesh is TorusMesh:
+			var torus := mesh as TorusMesh
+			p.x += (torus.inner_radius + torus.outer_radius) * 0.5
+		add_cube(Transform3D(xf.basis, xf * p), coarse_cell * 0.92, color)
+
+
+static func _grid_size(span: Vector3, cell: float) -> Vector3i:
+	return Vector3i((span / cell).ceil().max(Vector3.ONE))
+
+
+static func _capped_cell(span: Vector3, cell: float, limit: int) -> float:
+	var dims := (span / cell).ceil().max(Vector3.ONE)
+	var count := dims.x * dims.y * dims.z
+	while count > float(limit):
+		# 细长包围盒的取整误差比立方体大，至少增长一成以免在同样格数上反复试。
+		cell *= maxf(1.1, pow(count / float(limit), 1.0 / 3.0))
+		dims = (span / cell).ceil().max(Vector3.ONE)
+		count = dims.x * dims.y * dims.z
+	return cell
 
 
 static func _inside(mesh: Mesh, p: Vector3) -> bool:
@@ -141,10 +220,51 @@ static func _inside(mesh: Mesh, p: Vector3) -> bool:
 	return true
 
 
+func _merge_cubes(limit: int) -> void:
+	if _rest.size() <= limit:
+		return
+	# 多个部件和额外方块也要合算。按空间邻近合块，保留原色与姿势，并按体积加权确定中心。
+	var low := _rest[0].origin
+	var high := low
+	for xf: Transform3D in _rest:
+		low = low.min(xf.origin)
+		high = high.max(xf.origin)
+	var span := high - low
+	var cell := _capped_cell(span, maxf(span.length() / float(limit), 0.01), limit)
+	var last := _grid_size(span, cell) - Vector3i.ONE
+	var cells := {}
+	for i in _rest.size():
+		var xf := _rest[i]
+		var key := Vector3i(((xf.origin - low) / cell).floor()).clamp(Vector3i.ZERO, last)
+		if not cells.has(key):
+			cells[key] = [xf.basis, _col[i], Vector3.ZERO, 0.0]
+		var entry: Array = cells[key]
+		var volume := maxf(_s[i] * _s[i] * _s[i], 1e-9)
+		entry[2] += xf.origin * volume
+		entry[3] += volume
+	_rest.clear()
+	_s.clear()
+	_col.clear()
+	for entry: Array in cells.values():
+		add_cube(Transform3D(entry[0], entry[2] / entry[3]), pow(entry[3], 1.0 / 3.0), entry[1])
+
+
 ## 开始碎裂：hit 为命中点（裂纹波从这里扫开），dir 为冲击方向，power 冲击强度
 func start(hit: Vector3, dir: Vector3, power := 1.0) -> void:
+	if _rest.is_empty():
+		queue_free()
+		return
+	var limit := _allowance()
+	if Vfx.lite:
+		limit = mini(limit, maxi(1, floori(float(_rest.size()) * 0.5)))
+	_merge_cubes(limit)
 	var n := _rest.size()
-	multimesh.instance_count = n
+	# 满额时提前结束最早的一批，立即归还额度，让当前死亡仍然可见。
+	while _active_cubes + n > cube_budget():
+		_running[0].call()
+	multimesh = _take_mesh(n)
+	_active_cubes += n
+	_running.append(_retire)
 	_p.resize(n)
 	_v.resize(n)
 	_w.resize(n)
@@ -180,15 +300,27 @@ func start(hit: Vector3, dir: Vector3, power := 1.0) -> void:
 		_landed[i] = 0
 		multimesh.set_instance_color(i, MeshLib.vcol(_col[i]))
 	mat_edge(edge)
+	multimesh.visible_instance_count = n
 	_step(0.0)
 
 
 func mat_edge(c: Color) -> void:
-	(material_override as ShaderMaterial).set_shader_parameter("edge_color", c)
+	# 消融进度、裂纹和种子走实例数据；边色相同即可共享材质，避免互相染色。
+	var m: ShaderMaterial = _edge_materials.get(c)
+	if m == null:
+		if _edge_materials.size() >= MAX_EDGE_MATERIALS:
+			_edge_materials.erase(_edge_materials.keys()[0])
+		m = ShaderMaterial.new()
+		m.shader = SHADER
+		m.set_shader_parameter("edge_color", c)
+		_edge_materials[c] = m
+	material_override = m
 
 
 func _process(dt: float) -> void:
-	_step(minf(dt, MAX_DT))
+	# 已交还容量的碎裂可能还在等帧末删除，不能再写其他节点借出的缓冲。
+	if multimesh != null:
+		_step(minf(dt, MAX_DT))
 
 
 func _step(dt: float) -> void:

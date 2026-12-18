@@ -10,7 +10,7 @@ extends RefCounted
 ##     隔着七到二十几米先放一道剑气；身边怪多 / 打精英、首领时隔一阵放一次范围的剑轮
 ##   · 会受伤、会撤（RETREAT）：血到三四成就脱战拉开、服丹回一口再回来；被打空了血「重伤遁走」，十来秒后回到队友身边（DOWN）
 ##   · 跟队但不贴身（REGROUP）：离队友超过各自的牵引距离、或队友御剑飞远了才追，追到十几米内就散开各忙各的
-##   · 看场合：队友渡劫时退到二十米外看着（WATCH），队友读条撤离时过来一起走（EXTRACT）
+##   · 看场合：队友结婴演出时退到二十米外看着（WATCH；2026-12-10 原来是渡劫时），队友读条撤离时过来一起走（EXTRACT）
 ##   · 三种性子（kind，按第几个道友轮着来）：0 冲锋（感知远、敢打精英、血很低才撤）1 稳健（离队近、早撤）2 探路（走得远、爱去探搜点）
 ##   · 头顶偶尔冒一句话（SAY），十几秒最多一句
 ## 「队友」是谁：ally_team.gd 把同队的真人（本机主角 + 别人的木偶）轮着分给各个 AI 道友当 anchor。
@@ -24,11 +24,11 @@ const Data := preload("res://scripts/raid_data.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 
 enum M { SCOUT, FIGHT, REGROUP, RETREAT, WATCH, EXTRACT, DOWN }
-const M_NAMES := ["探路", "交战", "归队", "撤退回气", "观劫", "同撤", "重伤离场"]
+const M_NAMES := ["探路", "交战", "归队", "撤退回气", "观礼", "同撤", "重伤离场"]
 const KIND_NAMES := ["冲锋", "稳健", "探路"]
 ## 头顶冒的话（联机时只同步下标）
 const SAY := ["我去前面探探", "这边有怪，我先上", "这只精英交给我", "顶住，我来了", "我先撤一步，缓口气", "等等我", "这边有处可搜的地方",
-		"回来了", "这只归我", "当心，它要出招了", "一起撤", "道友安心渡劫，我替你看着", "首领！一起上"]
+		"回来了", "这只归我", "当心，它要出招了", "一起撤", "道友安心结婴，我替你看着", "首领！一起上"]
 const LEASH := [50.0, 40.0, 62.0]        # 离队友多远就该往回赶（队友在赶路时收到六成，见 _leash）
 const SENSE := [48.0, 36.0, 32.0]        # 多远的怪会去打（探路的只打身边的，其余时间去探）
 const FLEE_AT := [0.26, 0.42, 0.34]      # 血剩几成就撤
@@ -208,14 +208,14 @@ func _decide() -> void:
 	var me := f.global_position
 	var ap := _apos()
 	var da := _hd(me, ap)
-	if bool(rd.get("_in_trib")):
-		if mode != M.WATCH and not _told.has("trib"):
-			_told["trib"] = true
+	if bool(rd.get("_cine_hold")):
+		if mode != M.WATCH and not _told.has("cine"):
+			_told["cine"] = true
 			say(11)
 		target = null
 		_set_mode(M.WATCH)
 		return
-	_told.erase("trib")
+	_told.erase("cine")
 	if float(rd.get("extract_k")) > 0.02:
 		if mode != M.EXTRACT:
 			say(10)
@@ -590,7 +590,7 @@ func _do_retreat(dt: float, yaw: float) -> float:
 	return _heading(yaw)
 
 
-## 队友渡劫：退到二十米外悬着看
+## 队友结婴演出：退到二十米外悬着看
 func _do_watch(dt: float, yaw: float) -> float:
 	var ap := _apos()
 	if _way == Vector3.INF:

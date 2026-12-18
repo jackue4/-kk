@@ -258,7 +258,7 @@ func on_fruit_begin() -> void:
 	_look = Look.attach_half(player.hero, _look_aw())
 	player.air.kit_move("cm4_eat", null, false, false)
 	Vfx.cast_charge(player.center(), Color.WHITE.lerp(Def.BASE, 0.4), 0.28)
-	Sfx.play("swing", -8.0, 0.6)
+	Sfx.play("elem_water_cast", -8.0, 0.88)
 
 
 func on_fruit_end() -> void:
@@ -408,7 +408,7 @@ func _layer_fx(tag: String, phase: String, id: String, _data: Dictionary) -> voi
 				CmFx.surge(player.center(), back, aw, tag == "r")
 				HeroFx.send(player, FX_SURGE, player.center(), back, (1.0 if tag == "r" else 0.0) + (1000.0 if aw else 0.0))
 				_flare(1.0)
-				Sfx.play("swing", -6.0, 0.5)
+				Sfx.play("elem_water_cast", -6.0, 0.85)
 			"ar":
 				_fin_start()
 		return
@@ -420,7 +420,7 @@ func _layer_fx(tag: String, phase: String, id: String, _data: Dictionary) -> voi
 			CmFx.eat_burst(c, aw)
 			HeroFx.send(player, FX_EAT, c, Vector3.UP, 1000.0 if aw else 0.0)
 			player.cam.add_trauma(0.15)
-			Sfx.play("swing_heavy", -6.0, 0.7)
+			Sfx.play("elem_water_cast", -6.0, 0.91)
 		"awk":
 			_awk_hit()
 		"e":
@@ -511,7 +511,7 @@ func _waves_tick() -> void:
 				HeroFx.send(player, FX_WAVE, o, f, reach + (0.0 if push else 100.0) + (1000.0 if aw else 0.0))
 			player.cam.fov_punch(4.0)
 			player.cam.add_trauma(0.12)
-			Sfx.play("swing_heavy", -5.0, 0.7 if push else 0.55)
+			Sfx.play("inh_canghai_mingzhu_sig", -1.0)
 		var front := el * float(w["spd"])
 		var hm: Dictionary = w["hit"]
 		var cos_h := cos(deg_to_rad(float(w["half"])))
@@ -573,7 +573,7 @@ func _z_hit() -> void:
 	if b != null:
 		b.call("hide_orb", Z_ORB_HIDE)
 	player.cam.add_trauma(0.12)
-	Sfx.play("whoosh_fist", -6.0, 1.2)
+	Sfx.play("elem_water_cast", -6.0, 1.06)
 	_st_add("z")
 
 
@@ -600,7 +600,7 @@ func _az_tick() -> void:
 			d = (Proj.aim_of(tg) - from).normalized()      # 每颗出手时从出手点重新瞄（人在动 / 出手点高 0.4）
 		d = d.rotated(Vector3.UP, float(q.get("ang", 0.0)))
 		_pearl_go(from, d * Z_SPD * 0.9, 0.6, AZ_U, true, "az", 3, Z_LIFE, 0.45)
-		Sfx.play("whoosh_fist", -10.0, 1.4)
+		Sfx.play("elem_water_cast", -10.0, 1.12)
 
 
 func _pearl_go(from: Vector3, vel: Vector3, r: float, u: float, aw: bool, kind: String, bounces: int, life: float, size: float, homing: Node3D = null, grav := GRAV) -> void:
@@ -755,7 +755,7 @@ func _bubble_begin(aw_m: bool) -> void:
 	_st_add("bubble")
 	player.air.rig.play("cm4_float")
 	player.cam.add_trauma(0.12)
-	Sfx.play("swing_heavy", -6.0, 0.6)
+	Sfx.play("elem_water_cast", -6.0, 0.88)
 
 
 func _bubble_end(popped: bool) -> void:
@@ -907,7 +907,7 @@ func _r_hit() -> void:
 		HeroFx.send(player, FX_VORTEX, g, Vector3.UP, R_VORTEX_R + (1000.0 if aw else 0.0))
 		player.cam.add_trauma(0.3)
 		_st_add("r_vortex")
-	Sfx.play("quake", -6.0, 1.2)
+	Sfx.play("elem_water_hit", -6.0, 1.06)
 
 
 ## 漩涡：每拍圈里的人往里拉一下（0.2 / 终结 0.15），最后中心一道水柱（挑空）
@@ -942,7 +942,7 @@ func _vortex_tick() -> void:
 		CmFx.vortex_beat(g, r, aw)
 		HeroFx.send(player, FX_VORTEX, g, Vector3.UP, r + 100.0 * float(beats + 1) + (1000.0 if aw else 0.0))
 		player.cam.add_trauma(0.12)
-		Sfx.play("swing", -8.0, 0.5)
+		Sfx.play("elem_water_cast", -8.0, 0.85)
 	if not bool(_vortex["fin"]) and not bool(_vortex["spout"]) and el >= float(_vortex["spout_t"]):
 		_vortex["spout"] = true
 		var n := 0
@@ -961,7 +961,7 @@ func _vortex_tick() -> void:
 		blast(g, 1.6, 0.5)
 		player.cam.add_trauma(0.3)
 		Combat.hitstop(0.05)
-		Sfx.play("quake", -4.0, 0.9)
+		Sfx.play("elem_water_hit", -4.0, 0.97)
 	if el > float(_vortex["spout_t"]) + 0.5:
 		_vortex = {}
 
@@ -1005,7 +1005,7 @@ func _fin_start() -> void:
 	if b != null:
 		b.call("hide_orb", FIN_HIT_T + 1.0)
 	player.cam.add_trauma(0.25)
-	Sfx.play("ult", -4.0, 0.9)
+	Sfx.fin("canghai_mingzhu", FIN_HIT_T)
 
 
 func _fin_tick(dt: float) -> void:
@@ -1080,7 +1080,7 @@ func _fin_land(g: Vector3) -> void:
 	cam.add_trauma(0.8)
 	cam.impact(0.42)
 	Combat.hitstop(0.12)
-	Sfx.play("quake", 2.0, 0.55)
+	Sfx.play("elem_water_hit", 2.0, 0.86)
 	Sfx.play("fist_boom", 0.0, 0.6)
 
 

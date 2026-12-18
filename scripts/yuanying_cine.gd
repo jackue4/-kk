@@ -1,5 +1,5 @@
 extends Node3D
-## 结婴演出：突破到元婴时的一段过场（player.gd 的 _start_yuan_cine 调起；走雷劫的话等雷劫收尾、人落地之后再播。约 17 秒，镜头、天色都由这里接管）。
+## 结婴演出：突破到元婴时的一段过场（player.gd 的 _start_yuan_cine 调起；2026-12-10 起修为满了自动突破直接播。约 17 秒，镜头、天色都由这里接管）。
 ## 分镜照着用户给的六张参考图（_refs/yuanying_advance）排：
 ##   一 天地异象（0 → 2.4s）   主角身后低机位：人缓缓腾空十五米（悬在树梢以上，后面的机位都跟着抬高，不会被树挡住），镜头仰起来，天色压暗、褐金色的乌云翻涌、云里闷雷
 ##   二 剑气冲天（2.4 → 3.4s）  四十多米外的低机位：一道圆弧顶的巨大青色刀光从主角身上拔空而起、越飞越快，拖着摇曳的光柱，所过之处空间扭曲、荡开一圈圈气浪
@@ -377,7 +377,7 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(player) or not is_instance_valid(cam):
 		queue_free()
 		return
-	# 演出期间人钉在原地，不吃移动（雷劫收尾会把处理模式交还，这里每帧再按住）
+	# 演出期间人钉在原地，不吃移动（每帧再按住）
 	player.velocity = Vector3.ZERO
 	player.process_mode = Node.PROCESS_MODE_DISABLED
 	var dt := minf(delta / maxf(Engine.time_scale, 0.05), 0.05)

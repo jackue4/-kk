@@ -221,7 +221,7 @@ func on_fruit_begin() -> void:
 	_look = Look.attach_half(player.hero, _look_aw())
 	player.air.kit_move("by2_eat", null, false, false)
 	Vfx.cast_charge(player.center(), Color.WHITE.lerp(ByFx.PAL["accent"], 0.4), 0.28)
-	Sfx.play("swing", -6.0, 0.6)
+	Sfx.play("elem_wind_cast", -6.0, 0.88)
 
 
 func on_fruit_end() -> void:
@@ -333,7 +333,7 @@ func _layer_fx(tag: String, phase: String, _id: String, _data: Dictionary) -> vo
 				_e = {"t0": _clock, "aw": tag == "ae", "gusts": 0, "hit": {}, "rise_until": -1.0, "rise_v": 0.0, "gen": _gen}
 				QiFx.wave(player.center(), 3.0, ByFx.pal(_look_aw())["main"], 0.22, true, 0.035)
 				_flare(0.8)
-				Sfx.play("swing", -6.0, 0.7)
+				Sfx.play("elem_wind_cast", -6.0, 0.91)
 			"z":
 				_dive_start()
 			"r":
@@ -364,7 +364,7 @@ func _eat_hit() -> void:
 	ByFx.eat_burst(c, aw)
 	HeroFx.send(player, FX_EAT, c, Vector3.UP, 1000.0 if aw else 0.0)
 	player.cam.add_trauma(0.18)
-	Sfx.play("swing_heavy", -6.0, 0.8)
+	Sfx.play("elem_wind_cast", -6.0, 0.94)
 
 
 func _awk_hit() -> void:
@@ -377,7 +377,7 @@ func _awk_hit() -> void:
 	player.cam.fov_punch(8.0)
 	Combat.hitstop(0.05)
 	Sfx.play("awaken", -5.0, 0.9)
-	Sfx.play("swing_heavy", -4.0, 0.5)
+	Sfx.play("elem_wind_cast", -4.0, 0.85)
 
 
 # ---------- E 风翼 / 觉醒 风暴翼 ----------
@@ -495,7 +495,7 @@ func _z_cast() -> bool:
 		if b != null:
 			b.call("set_form", true)
 		_st_add("hunt")
-		Sfx.play("swing", -8.0, 0.5)
+		Sfx.play("elem_wind_cast", -8.0, 0.85)
 		return true
 	return air.kit_move("by2_z", t, false, false)
 
@@ -551,7 +551,7 @@ func _dive_start() -> void:
 	if b != null:
 		b.call("set_form", true)
 	_flare(1.0)
-	Sfx.play("swing", -4.0, 1.3)       # 枭鸣代替：一声尖锐的风切
+	Sfx.play("inh_baixiao_yufeng_sig", 0.0)       # 枭鸣代替：一声尖锐的风切
 
 
 func _dive_drive(dt: float) -> void:
@@ -587,7 +587,7 @@ func _dive_drive(dt: float) -> void:
 		HeroFx.send(player, FX_DIVE, player.center(), land - player.center(), roundf((Z_HIT - Z_WIND) * 100.0) + (50000.0 if bool(_dive["aw"]) else 0.0))
 		player.cam.fov_punch(6.0)
 		player.cam.kick_rush(0.6)
-		Sfx.play("whoosh_fist", -4.0, 0.7)
+		Sfx.play("elem_wing", -4.0, 0.91)
 	if t < Z_HIT:
 		var u := clampf((t + dt - Z_WIND) / (Z_HIT - Z_WIND), 0.0, 1.0)
 		var ctrl: Vector3 = _dive["ctrl"]
@@ -684,7 +684,7 @@ func _q_cast(aw: bool) -> bool:
 	_st_add("column")
 	HeroFx.send(player, FX_COLUMN, g, Vector3(r, h, dur), 1000.0 if _look_aw() else 0.0)
 	player.cam.add_trauma(0.15)
-	Sfx.play("swing_heavy", -4.0, 0.5)
+	Sfx.play("elem_wind_cast", -4.0, 0.85)
 	return true
 
 
@@ -746,7 +746,7 @@ func _spiral_begin(col: Dictionary) -> void:
 	stat["spiral_y0"] = p.y
 	stat["spiral_t0"] = _clock
 	_st_add("spiral")
-	Sfx.play("swing", -6.0, 0.5)
+	Sfx.play("elem_wind_cast", -6.0, 0.85)
 
 
 func _spiral_end(out := Vector3.ZERO) -> void:
@@ -853,7 +853,7 @@ func _r_start() -> void:
 		b.call("set_form", true)
 	_flare(1.0)
 	player.cam.add_trauma(0.15)
-	Sfx.play("swing_heavy", -5.0, 0.45)
+	Sfx.play("elem_wind_cast", -5.0, 0.83)
 
 
 func _r_drive(dt: float) -> void:
@@ -886,7 +886,7 @@ func _r_drive(dt: float) -> void:
 		HeroFx.send(player, FX_DIVE, player.center(), land - player.center(), roundf(R_DIVE * 100.0) + R_OWL * 1000.0 + (50000.0 if bool(_r["aw"]) else 0.0))
 		player.cam.fov_punch(8.0)
 		player.cam.kick_rush(0.8)
-		Sfx.play("whoosh_fist", -3.0, 0.55)
+		Sfx.play("elem_wing", -3.0, 0.86)
 	var hit_t := eye + R_DIVE
 	if t < hit_t:
 		var u2 := clampf((t + dt - eye) / R_DIVE, 0.0, 1.0)
@@ -983,7 +983,7 @@ func _az_hit() -> void:
 			"node": null, "done": false, "shown": false})
 	_st_add("az_cast")
 	player.cam.add_trauma(0.2)
-	Sfx.play("swing_heavy", -4.0, 1.1)
+	Sfx.play("elem_wind_cast", -4.0, 1.03)
 
 
 func _owls_tick() -> void:
@@ -1088,8 +1088,8 @@ func _fin_start() -> void:
 	player.air.rig.play("by2_rise")
 	player.cam.add_trauma(0.3)
 	player.cam.fov_punch(10.0)
-	Sfx.play("ult", -4.0, 1.0)
-	Sfx.play("swing_heavy", -3.0, 0.45)
+	Sfx.fin("baixiao_yufeng", FIN_RISE + FIN_LOCK + FIN_DIVE)
+	Sfx.play("elem_wind_cast", -3.0, 0.83)
 
 
 func _fin_tick(dt: float) -> void:
@@ -1128,7 +1128,7 @@ func _fin_tick(dt: float) -> void:
 			ByFx.eye_mark(Proj.aim_of(tn) + Vector3.UP * 1.9, FIN_LOCK + FIN_DIVE, true, tn)
 			HeroFx.send(player, FX_EYE, Proj.aim_of(tn) + Vector3.UP * 1.9, Vector3.UP, roundf((FIN_LOCK + FIN_DIVE) * 100.0) + 1000.0)
 		air.rig.play("by2_hover")
-		Sfx.play("swing", -3.0, 0.4)
+		Sfx.play("elem_wind_cast", -3.0, 0.82)
 	var g2: Vector3 = _fin["g"]
 	if t < FIN_RISE + FIN_LOCK:
 		if moving:
@@ -1143,7 +1143,7 @@ func _fin_tick(dt: float) -> void:
 			air.rig.play("by2_dive")
 			HeroFx.send(player, FX_DIVE, player.center(), g2 - player.center(), roundf(FIN_DIVE * 100.0) + FIN_OWL * 1000.0 + 50000.0)
 			player.cam.kick_rush(1.0)
-			Sfx.play("whoosh_fist", 0.0, 0.45)
+			Sfx.play("elem_wing", 0.0, 0.83)
 		if moving:
 			var rem := maxf(FIN_RISE + FIN_LOCK + FIN_DIVE - t, pdt)
 			air.drive_vel = (g2 + Vector3.UP * 0.8 - player.global_position) / rem

@@ -1,6 +1,6 @@
 extends "res://scripts/xiu_map_selftest.gd"
 ## 杀怪修为飘字 + 左上角修为条的自检（2026-12-04）：`-- --xp-pop-test [--touch]`（main.gd 的探针表 load 这个脚本），打印 [xiu] 各项，
-## 截图 _shots/preview/xpp_*.jpg。正常开机到主城 → 进木兰草原（测试存档，结丹）→ 清掉怪，在主角身边直接记杀怪（mgr.add_insight，真流程：光点 → 飘字 → 飞进身体）：
+## 截图 _shots/preview/xpp_*.jpg。正常开机到主城 → 进涩谷（测试存档，结丹）→ 清掉怪，在主角身边直接记杀怪（mgr.add_insight，真流程：光点 → 飘字 → 飞进身体）：
 ##   1 普通怪一只：飘字逐段截图（弹出 / 悬停 / 吸入 / 到了），飘字档 0；飞进去之前修为条不涨、飞进去以后追平
 ##   2 精英 / 大块 / 首领各一只：档 1 / 2 / 3，四档同屏截一张
 ##   3 一口气杀 6 只：并成一两条（不刷一排），全部飞进去以后信息牌、修为条都和真数对上
@@ -13,7 +13,7 @@ func _run() -> void:
 	await wait(1.5)
 	player = m.get("player")
 	cam = m.get("cam")
-	arg = "mulan"
+	arg = "city"
 	say("修为飘字 / 修为条自检：测试存档 %s" % Profile.test_mode())
 	if await enter(2):
 		await _steps()

@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## 搜打撤的界面：右上角（背包圆按钮贴角、左边小地图、再左边一张小纸条写所在区域 / 禁地倒计时）、中上方区域与 Boss 横幅、
-## 修为等级和进度在左上角的玩家牌上（player_plate.gd，hud.gd 建的；进图时把 mgr 交给它），
+## 修为等级和进度在底部正中的玩家状态条上（player_plate.gd，hud.gd 建的；进图时把 mgr 交给它），
 ## 右侧拾取提示、Boss 血条、撤离 / 搜点 / 开箱读条、储物袋面板、结算面板。
 ## 储物袋面板（2026-11-20 改；同日晚按手机横屏重排，见 _build_panel）：左边背包格子（灵材占 2 格）+ 一排储物戒，右边一列佩戴的法宝（3 件）；
 ##   点一件 → 底下说明 + 能做的事（服用 / 使用 / 佩戴 / 收进储物戒 / 丢弃；法宝取下；储物戒取回），不再「一点就丢」。
@@ -11,12 +11,13 @@ extends CanvasLayer
 ##   · Boss 血条夹在玩家牌和右上角纸条之间，放不下就缩短
 ## 2026-12-08「晴空漫画」全游戏界面换风格（_tasks/vivid/STYLE.md；用户：「改为这种二游，漫画风，轻松明亮，简约，高饱和，有设计感……要有丰富的动效表现」）：
 ##   · 压在 3D 画面上的（信息牌、拾取卡、提示、播报、读条、Boss 条、「修为 +N」）= 暗：深色斜切片 + 细白边 + 白字，样式走 ink_style.gd / hud_kit_raid*.gd；
-##     信息牌的禁地倒计时是粗斜体大数字 + 10 格分段条（最后三分钟变粉、最后 10 秒每秒跳一下）；Boss 条 / 读条是 vk_bar.gd（斜切、墨边、白色掉血残影、黄绿前沿）
+##     信息牌的禁地倒计时是粗斜体大数字 + 10 格分段条（最后三分钟变粉、最后 10 秒每秒跳一下）；读条是 slim_bar.gd（2026-12-17 圆润描边细条，老的顶上 Boss 条删了）
 ##   · 全屏打开的储物袋、身死结算 = 亮：场景压暗一层 + 白卡片面板（左蓝粉双色条、右上切角、硬投影）+ 淡彩品阶卡（item_view → vk_meta 的 Tile）+ 右侧详情栏，
 ##     按钮是 vk_button.gd；身死那页大字逐个砸进来（VKFx.kinetic）+ 斜块擦入
 ##   · 动效：拾取卡一张张从右边滑进来、获得提示从右边滑进来再往右上斜着收走、提示条从侧面滑进来、播报大字一个个砸下来、储物袋弹出 + 格子依次冒出来
 ## 故意不写 class_name：用 preload 引用。
 
+const SfxLib := preload("res://scripts/sfx.gd")
 const Data := preload("res://scripts/raid_data.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
@@ -24,11 +25,13 @@ const UiStyle := preload("res://scripts/ink_style.gd")           # 暗：压在�
 const VStyle := preload("res://scripts/vivid/vk_style.gd")        # 亮：储物袋面板 / 身死结算（接口同 ui_style.gd，字是墨色）
 const VK := preload("res://scripts/vivid/vk.gd")
 const VKFx := preload("res://scripts/vivid/vk_fx.gd")
-const VKBar := preload("res://scripts/vivid/vk_bar.gd")
+const SlimBar := preload("res://scripts/vivid/slim_bar.gd")
 const VKButton := preload("res://scripts/vivid/vk_button.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
 const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
 const HKN := preload("res://scripts/vivid/hud_kit_raid_nodes.gd")
+const AreaToast := preload("res://scripts/vivid/area_toast.gd")      # 2026-12-16 地名提示
+const BossTitle := preload("res://scripts/vivid/boss_title.gd")      # 2026-12-17 遇到首领：屏幕正中的立体大字
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")      # 2026-11-26 上古传承：材料名 / 碎片名 / 传承名
 const ItemView := preload("res://scripts/item_view.gd")
 const Minimap := preload("res://scripts/minimap.gd")
@@ -48,38 +51,34 @@ const LOOT_TOP_TOUCH := 270.0  # 触屏：卡片从这儿往下排（上面是�
 ## 2026-11-23 用户说手机上看不清：格子改成「大图标 + 一行名字」的方格（item_view.gd 的 tile），字号整体加大
 const BAG_SLOT := Vector2(150, 122)    # 背包方格：6 列 2 行
 const RING_SLOT := Vector2(118, 104)   # 储物戒：最多 4 格，排在背包格子下面
-const GEAR_W := 150.0                  # 佩戴的法宝：中间一列 3 件，高度凑到和左边一样
+const GEAR_W := 150.0                  # 穿着的装备：中间一列 5 件（2026-12-10 起；原来 3 件法宝），高度凑到和左边一样
 const DETAIL_W := 344.0                # 2026-12-08 右侧详情栏（大图标 + 名字 + 品阶 / 种类签 + 说明 + 价值 + 能做的事）
 const PANEL_PAD := Vector2(24, 18)     # 面板离画面边缘至少留这么多（放不下就整块缩小）
 ## 2026-12-08 晚用户：「关卡内的探索时间那行顶部的 ui 提示可以去掉了，不需要，这样也不会遮挡其它有用的 ui」——
 ## 右上角信息牌（在哪 / 禁地倒计时 / 深度 / 本局修为 / 阵轮转 / 功法 / 天道压制）整块不显示；节点和 _info 的字照旧每帧算好，留给自检 / 以后要放回来
 const SHOW_INFO := false
-## 同晚用户：血条不放屏幕上，「做成 3d 的，显示在当前命中的这个怪物或敌对玩家身边」（跟着目标走的目标牌另有人做，scripts/vivid/target_tag.gd）——
-## 顶上的 Boss / 精英血条（名字签 + 等级签 + 粉色分段条）收起来；节点 / boss 属性留着
-const SHOW_BOSS_BAR := false
-const ACT_NAMES := {"use": "使用", "equip": "佩戴", "ring": "收进储物戒", "drop": "丢弃", "unequip": "取下", "unring": "取回背包"}
+## 同晚用户：血条不放屏幕上，「做成 3d 的，显示在当前命中的这个怪物或敌对玩家身边」（scripts/vivid/target_tag.gd）——
+## 顶上那条老 Boss / 精英血条 2026-12-17 连代码一起删了（Boss / 精英的顶条现在是 boss_kit/bk_hud.gd）；boss 属性留着给自检和调用方
+const ACT_NAMES := {"use": "使用", "equip": "穿上", "ring": "收进储物戒", "drop": "丢弃", "unequip": "取下", "unring": "取回背包"}
 const ACT_ICONS := {"use": "check", "equip": "shield", "ring": "lock", "drop": "close", "unequip": "up", "unring": "bag"}
 
 var font: Font
 var mgr: Node3D
 var touch := false
-const LEFT_MAP := true         # 2026-12-10 用户：关卡里左上角一律是小地图（电脑 / 手机一样），玩家牌在底部正中（hud.plate_bottom）
+## 2026-12-10 用户：关卡里左上角一律是小地图（电脑 / 手机一样），玩家牌在底部正中（hud.plate_bottom）；原来的 LEFT_MAP 开关和右上角布局删了
 var boss: Node3D = null
-var chest_k := 0.0
 
 var _root: Control
 var _info: Label               # 信息牌的字（2026-12-08 起信息牌整块自己画：这个 Label 不显示，只留着同样的字备查）
 var _bag_btn: Button
 var _banner: Control           # 屏幕中上方的播报大字（hud_kit_raid_nodes.BandTitle）
 var _toasts: VBoxContainer
-var _boss_name: Label          # Boss 名字：黑底斜签
-var _boss_lv: Label            # Boss 等级：粉色小签
-var _boss_bg: Control          # Boss 血条（vk_bar.gd）
-var _prog_bg: Control          # 读条（vk_bar.gd）：撤离 / 搜点 / 开箱
-var _prog_lab: Label
+var _prog_bg: Control          # 读条（slim_bar.gd）：撤离 / 搜点 / 开箱
+var _prog_lab: Label           # 读条上面左边：在做什么（白字墨描边，没有底签）
+var _prog_pct: Label           # 读条上面右边：百分比
 var _panel: PanelContainer
 var _dim: ColorRect            # 面板开着时压在后面的一层墨：把场景和别的界面压暗，点它 = 关闭
-var _plate: Control            # 左上角的玩家牌（hud.gd 建的），摆 Boss 血条时要让开它
+var _plate: Control            # 底部正中的玩家状态条（hud.gd 建的）
 var _grid: GridContainer
 var _gear_row: BoxContainer
 var _ring_row: HBoxContainer
@@ -99,7 +98,12 @@ var _result: PanelContainer
 var _rfx: CanvasLayer        # 2026-12-04 撤离成功的结算页（raid_result_fx.gd）
 var _sig := ""
 var _sel := {}                 # 选中的那件：{src: bag / gear / ring, i}
-var _title_fx: Control         # 进入区域时的题名（hud_kit_raid_nodes.AreaTitle，接口同 realm_banner.gd）
+var _title_fx: Control         # 地名提示（vivid/area_toast.gd）：屏幕顶部正中，圆润富文本、没有底板
+var _boss_fx: Control          # 遇到首领的立体大字（vivid/boss_title.gd）
+var _title_wait := false       # 载入画面还盖着：地名先记着，揭开再放
+var _title_low := false        # 地名起的时候顶上有播报 / 没空：播报走了就滑回顶上
+var _toast_push := 0.0         # 提示条给地名让开多少
+var _ban_under := 0.0          # 播报起的时候地名还亮着：这一条排到地名下面（整条放完前不变，免得半路往上跳）
 var _info_bg: Control          # 右上角信息牌（hud_kit_raid_nodes.InfoCard）
 var minimap: Control
 var _loot_wrap: VBoxContainer   # 拾取卡片那一列（滚动容器 + 底下一行提示）
@@ -121,25 +125,6 @@ func _mk_ink(text: String, size: int, col := VStyle.TEXT_INK) -> Label:
 	return l
 
 
-## 压在场景上的字：白字 + 墨描边
-func _mk(text: String, size: int, col := UiStyle.TEXT) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_outline_color", HK.OUT)
-	l.add_theme_constant_override("outline_size", 5)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return l
-
-
-## 压在场景上的得意黑字（斜体粗：名字 / 数字），白字 + 墨描边
-func _mk_t(text: String, size: int, col := VK.WHITE) -> Label:
-	var l := _mk(text, size, col)
-	l.add_theme_font_override("font", VK.title())
-	return l
-
-
 ## 一枚签（Label 套斜切样式盒）：bg 底色、fg 字色；dark = 局内深色片（细白边 + 左色条 bg）
 func _tag_label(text: String, size: int, bg: Color, fg := VK.WHITE, dark := false) -> Label:
 	var l := Label.new()
@@ -154,21 +139,25 @@ func _tag_label(text: String, size: int, bg: Color, fg := VK.WHITE, dark := fals
 	return l
 
 
+## 细条上面的一行字：白字墨描边、没有底签（2026-12-17 同 Boss 条 / 底部状态条）
+func _bar_label(f: Font, size: int) -> Label:
+	var l := Label.new()
+	l.add_theme_font_override("font", f)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", VK.WHITE)
+	l.add_theme_color_override("font_outline_color", VK.INK)
+	l.add_theme_constant_override("outline_size", 6)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.visible = false
+	return l
+
+
 ## 签的样式盒（VK.sbox 按参数缓存，同色的签共用一个）
 static func _tag_sb(bg: Color, dark := false) -> StyleBox:
 	if dark:
 		return VK.sbox({"fill": VK.GLASS, "skew": HK.K, "line": Color(1, 1, 1, 0.2), "line_w": 1.5, "stripe": bg, "stripe_w": 6.0,
 				"margin_h": 18.0, "margin_v": 4.0, "shadow": Color(0, 0, 0, 0.3), "shadow_off": Vector2(4, 5)})
 	return VK.sbox({"fill": bg, "skew": VK.SKEW, "margin_h": 16.0, "margin_v": 3.0, "shadow": Color(0, 0, 0, 0.35), "shadow_off": Vector2(3, 4)})
-
-
-func _rect(parent: Control, col: Color, size: Vector2) -> ColorRect:
-	var r := ColorRect.new()
-	r.color = col
-	r.size = size
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(r)
-	return r
 
 
 func _ready() -> void:
@@ -185,7 +174,7 @@ func _ready() -> void:
 	add_child(_root)
 
 	# 右上角（位置每帧按画面宽度摆，见 _process）：背包圆按钮贴角，左边小地图，再左边一张小纸条（所在区域 / 禁地倒计时，墨字）。
-	# 左上角是玩家牌（hud.gd 建的）：把 mgr 交给它，修为等级 / 进度 / 战力就按局内的算
+	# 玩家状态条（hud.gd 建的）：把 mgr 交给它，修为等级 / 进度就按局内的算
 	_plate = get_tree().get_first_node_in_group("player_plate") as Control
 	if _plate != null:
 		_plate.set("raid", mgr)
@@ -241,7 +230,7 @@ func _ready() -> void:
 			ev.physical_keycode = a[1]
 			InputMap.action_add_event(str(a[0]), ev)
 
-	# 屏幕顶部正中的播报（Boss 现身 / 击败 / 禁制……）：墨色斜带擦进来、大字一个个砸下来
+	# 屏幕顶部正中的播报（击败 / 禁制……；首领现身 2026-12-17 起走 boss_card）：墨色斜带擦进来、大字一个个砸下来
 	# 2026-12-08 用户：「boss出现的toast没有放在顶部的位置」——原来在画面三分之一高处，和进区域的题名挤在一起；
 	# 现在贴屏幕顶部，夹在左上玩家牌和右上小地图之间（每帧 _place_banner 给位置），顶部「获得」提示让到它下面
 	_banner = HKN.BandTitle.new()
@@ -263,40 +252,77 @@ func _ready() -> void:
 	_note.cap = NOTE_CAP_TOUCH if touch else NOTE_CAP
 	_root.add_child(_note)
 
-	# Boss：黑底斜签名字 + 粉色等级小签，下面一条粉色斜切血条（分 10 格、白色掉血残影、黄绿前沿）
-	_boss_name = _tag_label("", 26 if touch else 24, VK.INK)
-	_root.add_child(_boss_name)
-	_boss_lv = _tag_label("", 19 if touch else 17, VK.PINK)
-	_root.add_child(_boss_lv)
-	var bb: Control = VKBar.new()
-	bb.set("col", VK.PINK)
-	bb.set("segs", 10)
-	bb.size = Vector2(560, 26 if touch else 24)
-	bb.visible = false
-	_root.add_child(bb)
-	_boss_bg = bb
-
-	# 读条（撤离 / 搜点 / 开箱）：深色签写在做什么，下面一条分 12 格的斜切条，右头写百分比
-	var pb: Control = VKBar.new()
-	pb.set("segs", 12)
-	pb.size = Vector2(400, 26 if touch else 24)
+	# 读条（撤离 / 搜点 / 开箱）：上面一行字写在做什么，下面一根圆润描边细条（2026-12-17 同底部状态条），百分比压条正中
+	var pb: Control = SlimBar.new()
+	pb.set("tips", false)
+	pb.size = Vector2(400, 10)
 	pb.visible = false
 	_root.add_child(pb)
 	_prog_bg = pb
-	_prog_lab = _tag_label("", 22 if touch else 20, VK.TEAL, VK.WHITE, true)
-	_prog_lab.visible = false
+	_prog_lab = _bar_label(SlimBar.name_font(), 22 if touch else 20)
 	_root.add_child(_prog_lab)
+	_prog_pct = _bar_label(SlimBar.num_font(), 18 if touch else 16)
+	_root.add_child(_prog_pct)
 
 	_build_panel()
-	_title_fx = HKN.AreaTitle.new()
-	_title_fx.set("x_frac", 0.68)
-	_title_fx.set("size_k", 0.9)
+	_title_fx = AreaToast.new()
 	_root.add_child(_title_fx)
+	# 遇到巢穴首领 / 野外精英：和大 Boss 登场同一种立体大字，小一档、停得短（这时人已经在打了）
+	_boss_fx = BossTitle.new()
+	_boss_fx.set("size_k", 0.66 if touch else 0.76)
+	_boss_fx.set("hold", 1.2)
+	_root.add_child(_boss_fx)
+	_boss_fx.call("prepare", "王")      # 载入画面底下先把字体读进来、着色器编好
 
 
-## 进入区域：色带擦进来 + 地名大字一个个砸下来 + 副标题签 + 粉色印签（hud_kit_raid_nodes.AreaTitle）
-func title(text: String, sub: String, col: Color, seal := "境") -> void:
-	_title_fx.call("show_realm", text, col, sub, seal)
+## 地名提示（进关卡 / 走到新地方）：屏幕顶部正中一行地名 + 一行小字，弹进来、停两秒多、往上飘散（vivid/area_toast.gd）。
+## text / sub 都能带 [color=#rrggbb]…[/color]；col = 分隔点「·」的颜色。顶上正有播报大字 / Boss 血条时排到它们下面
+func title(text: String, sub: String, col: Color) -> void:
+	if _covered():
+		_title_fx.call("prime", text, sub, col)
+		_title_wait = true
+		return
+	_title_wait = false
+	var top := -1.0
+	_title_low = bool(_banner.call("busy"))
+	if _title_low:
+		top = float(_banner.call("bottom")) + 12.0
+	for n: Node in get_tree().get_nodes_in_group("boss_top_bar"):
+		var by := float(n.call("bar_bottom"))
+		if by > 0.0:
+			top = maxf(top, by + 14.0)
+	_title_fx.call("show_place", text, sub, col, top)
+
+
+## 载入 / 转场画面还盖着（main 的 _switching：揭完才放下来）
+func _covered() -> bool:
+	var lv: Variant = mgr.get("level") if mgr != null else null
+	if not (lv is Node) or (lv as Node).get_parent() == null:
+		return false
+	return (lv as Node).get_parent().get("_switching") == true
+
+
+## 每帧：补放载入时记下的地名；播报走了就把地名滑回顶上；长提示条（右边那一列）够到地名时让到它下面，地名走了再滑回去。
+## ty = 提示条原来的上沿，返回让过以后的
+func _tick_title(dt: float, vs: Vector2, ty: float) -> float:
+	var on := bool(_title_fx.call("busy"))
+	if _title_wait and (on or not _covered()):      # on：太空跃迁落地时已经自己重放了
+		_title_wait = false
+		if not on:
+			_title_fx.call("replay")
+			on = true
+	if _title_low and not bool(_banner.call("busy")):
+		_title_low = false
+		_title_fx.call("slide_to", -1.0)
+	var want := 0.0
+	if on:
+		var w := 0.0
+		for c: Node in _toasts.get_children():
+			w = maxf(w, (c as Control).size.x)
+		if w > 0.0 and _toasts.position.x + _toasts.size.x - w < vs.x * 0.5 + float(_title_fx.call("half_w")) + 16.0:
+			want = maxf(float(_title_fx.call("bottom")) + 12.0 - ty, 0.0)
+	_toast_push = want if want > _toast_push else move_toward(_toast_push, want, 420.0 * dt)
+	return ty + _toast_push
 
 
 ## 储物袋 / 结算里的按钮：vk_button.gd（斜切立体色块，按下去卡面下沉）；primary = 粉色主按钮，否则白底墨边
@@ -388,11 +414,11 @@ func _build_panel() -> void:
 	var mid := VBoxContainer.new()
 	mid.add_theme_constant_override("separation", 8)
 	body.add_child(mid)
-	var gl := _tag_label("佩戴法宝", 20, VK.BLUE)
+	var gl := _tag_label("穿着的装备", 20, VK.BLUE)
 	gl.custom_minimum_size = Vector2(GEAR_W, 0)
 	mid.add_child(gl)
 	_gear_row = VBoxContainer.new()
-	_gear_row.add_theme_constant_override("separation", 10)
+	_gear_row.add_theme_constant_override("separation", 6)
 	mid.add_child(_gear_row)
 	body.add_child(_build_detail())
 
@@ -504,7 +530,6 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 # ---------- 2026-12-02 局内开法诀页 ----------
-const META_KIT := "res://scripts/ex/meta_kit.gd"
 const FJ_PAGE := "res://scripts/fajue/fj_page.gd"
 const FJ_BTN_D := 72.0
 var _fj_btn: Button = null
@@ -648,11 +673,12 @@ func _rebuild_grid() -> void:
 		_grid.add_child(e)
 		tiles.append(e)
 	var gear: Array = mgr.gear
-	# 中间一列法宝：三件的总高度 = 左边（背包格子 + 储物戒那一排）减掉「佩戴法宝」那枚签
-	var gear_h := floorf((BAG_SLOT.y * 2.0 + 10.0 + 10.0 + RING_SLOT.y - 36.0 - 8.0 - 20.0) / float(Profile.GEAR_SLOTS))
+	# 中间一列装备：五件的总高度 = 左边（背包格子 + 储物戒那一排）减掉「穿着的装备」那枚签；格子矮，只画图标 + 品质签（名字在右边详情里）
+	var gear_h := floorf((BAG_SLOT.y * 2.0 + 10.0 + 10.0 + RING_SLOT.y - 36.0 - 8.0 - 6.0 * float(Profile.GEAR_SLOTS - 1)) / float(Profile.GEAR_SLOTS))
 	for i in Profile.GEAR_SLOTS:
 		var it: Dictionary = gear[i] if i < gear.size() else {}
 		var b := ItemView.tile(it, Vector2(GEAR_W, gear_h), _is_sel("gear", i), "", "", "空")
+		b.set("show_name", false)
 		if not it.is_empty():
 			b.pressed.connect(_select.bind("gear", i))
 		_gear_row.add_child(b)
@@ -687,7 +713,7 @@ func _rebuild_grid() -> void:
 				acts = mgr.bag_actions(i)
 			elif src == "gear":
 				acts = ["unequip"]
-				where_tag = "佩戴中"
+				where_tag = "穿着"
 			else:
 				acts = ["unring"]
 				where_tag = "储物戒"
@@ -699,7 +725,7 @@ func _rebuild_grid() -> void:
 	if it_sel.is_empty():
 		_det_name.text = "未选中"
 		_det_name.add_theme_color_override("font_color", Color(VK.INK, 0.3))
-		_detail.text = "点一件看看能做什么。佩戴的法宝和背包陨落即失，储物戒里的保得住。"
+		_detail.text = "点一件看看能做什么。未鉴定的装备陨落会丢。"
 		_detail.add_theme_color_override("font_color", VK.SOFT)
 		_det_val.text = ""
 	else:
@@ -749,7 +775,7 @@ func _rebuild_grid() -> void:
 
 ## 背包 / 法宝 / 储物戒 / 选中 有变化才重建
 func _signature() -> String:
-	var parts: Array = [str(_sel), str(_my_realm())]      # 境界变了（局内渡劫）也重建：哪些丹能服跟着变
+	var parts: Array = [str(_sel), str(_my_realm())]      # 境界变了（局内突破）也重建
 	for list: Array in [mgr.bag, mgr.gear, mgr.ring]:
 		var names: Array = []
 		for it: Dictionary in list:
@@ -758,14 +784,21 @@ func _signature() -> String:
 	return "|".join(parts)
 
 
-## 屏幕中上方的大字播报（Boss 现身 / 突破……）：墨色斜带擦进来、大字一个个砸下来（实色硬投影 = col）、下面一枚副标题签
+## 遇到首领：nm 名字（屏幕正中的立体大字）、sub 一行小字、col 本色（染字的侧面）
+func boss_card(nm: String, sub: String, col: Color) -> void:
+	_boss_fx.call("show_realm", nm, col, sub)
+
+
+## 屏幕顶部的大字播报（击败 / 禁制……）：墨色斜带擦进来、大字一个个砸下来（实色硬投影 = col）、下面一枚副标题签
 func banner(text: String, sub: String, col: Color) -> void:
+	_ban_under = maxf(float(_title_fx.call("bottom")), 0.0)
 	_banner.call("play", text, col, sub, "")
 
 
 ## 一条提示：深色斜条 + 左边一道 col 色条 + 白字，从侧面滑进来（桌面在右边、触屏在左边玩家牌下面），3 秒后滑走
 func toast(text: String, col: Color) -> void:
 	_push_strip(text, col, null)
+	SfxLib.play("ui_toast", -13.0)
 
 
 func _push_strip(text: String, col: Color, tex: Texture2D) -> void:
@@ -855,23 +888,25 @@ func note(bb: String, icon: Variant = "chest", col := VK.YELLOW) -> void:
 	_note.call("push", "", func(_k: int) -> String: return bb, 1, icon, [col, VK.INK])
 
 
-## 左上角那块占到哪：[右沿 x, 下沿 y]。桌面 = 玩家牌；手机（2026-12-09 玩家牌挪到底部）= 小地图
+## 左上角那块占到哪：[右沿 x, 下沿 y] = 小地图 + 右边那列背包 / 法诀按钮（2026-12-10 起电脑 / 手机一样，玩家牌在底部正中）
 func _tl_block() -> Vector2:
-	if LEFT_MAP:
-		return Vector2(_bag_btn.position.x + UiStyle.CORNER_BTN, minimap.position.y + minimap.size.y)      # 手机：小地图 + 右边那列背包 / 法诀按钮
-	if is_instance_valid(_plate) and _plate.is_visible_in_tree():
-		return Vector2(_plate.position.x + _plate.size.x * _plate.scale.x, _plate.position.y + _plate.size.y * _plate.scale.y)
-	return Vector2(0.0, 0.0)
+	return Vector2(_bag_btn.position.x + UiStyle.CORNER_BTN, minimap.position.y + minimap.size.y)
 
 
 ## 顶部播报的位置：上沿贴屏幕顶（有首领血条就排在血条下面），左右不压玩家牌 / 心得签 / 小地图；
 ## 两块中间放不下（窄屏 + 长副标题）就整块挪到玩家牌下面、画面正中
 func _place_banner(vs: Vector2) -> void:
+	if bool(_title_fx.call("busy")):      # 地名提示始终居中：左右留出小地图那块的宽度，放不下它自己缩
+		_title_fx.set("max_w", vs.x - 2.0 * (_tl_block().x + 18.0))
 	if not bool(_banner.call("busy")):
 		return
 	var top := 16.0
-	if _boss_bg != null and _boss_bg.visible:
-		top = _boss_bg.position.y + _boss_bg.size.y + 12.0
+	for n: Node in get_tree().get_nodes_in_group("boss_top_bar"):      # 野外精英 / Boss 的顶部血条亮着：排到它下面
+		var by := float(n.call("bar_bottom"))
+		if by > 0.0:
+			top = maxf(top, by + 12.0)
+	if _ban_under > 0.0:
+		top = maxf(top, _ban_under + 12.0)
 	var tl := _tl_block()
 	var lo := tl.x + 18.0 if tl.x > 0.0 else 12.0
 	var pb := tl.y
@@ -936,24 +971,28 @@ static func _inh_parts(mats: Variant, shards: Variant) -> Array:
 
 
 ## 结算页上的正文字号：手机上至少 21（STYLE.md 第 5 节）
-## 顶上一排（「获得」提示 / Boss 条）右边能用到哪：信息牌显示时是它的左边，不显示时是小地图的左边
+## 顶上一排（「获得」提示 / Boss 条）右边能用到哪：小地图在左上角，右上是空的（手机让开「飞 / 阵」那列按钮）
 func _top_right_edge(vs: Vector2) -> float:
 	if touch:
 		return vs.x - NOTE_RIGHT_TOUCH + 14.0      # 手机：小地图挪到了左上角，右上只有背包按钮和下面那列「飞 / 阵」按钮
-	if LEFT_MAP:
-		return vs.x - 16.0
-	if _info_bg != null and _info_bg.visible:
-		return _info_bg.position.x
-	if minimap != null:
-		return minimap.position.x
-	return vs.x
+	return vs.x - 16.0
 
 
 func _fs(desk: int) -> int:
 	return maxi(desk, 21) if touch else desk
 
 
-## 结算。extra：{res: Profile.end_raid 的返回, lost_gear: 带进去的法宝, ring: 储物戒}
+## 2026-12-10 装备：陨落结算页上「穿着的装备都在」那一行的名字
+func gear_kept_names(_extra: Dictionary) -> Array:
+	var out: Array = []
+	if mgr != null:
+		for it: Variant in mgr.gear:
+			if it is Dictionary:
+				out.append(str((it as Dictionary).get("name", "")))
+	return out
+
+
+## 结算。extra：{res: Profile.end_raid 的返回, lost_gear: 恒空（2026-12-10 起穿着的装备不丢）, ring: 储物戒}
 ## 撤离成功 → raid_result_fx.gd 那一页；身死 → 下面这页（2026-12-08「晴空漫画」亮面：浅底 + 斜色块擦进来 + 白卡 + 黑题签上的大字一个个砸下来）
 func show_result(success: bool, items: Array, value: int, kills: int, stash: int, extra := {}) -> void:
 	_panel.visible = false
@@ -1013,7 +1052,15 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 		var names: Array = []
 		for it: Dictionary in lost:
 			names.append(str(it["name"]))
-		v.add_child(_mk_ink("佩戴的法宝也丢了：%s" % "、".join(names), _fs(20), VK.PINK_D))
+		v.add_child(_mk_ink("穿着的装备也丢了：%s" % "、".join(names), _fs(20), VK.PINK_D))
+	# 2026-12-10 装备：鉴定过的不丢、未鉴定的丢
+	var rs: Dictionary = extra.get("res", {})
+	if int(rs.get("lost_unid", 0)) > 0:
+		v.add_child(_mk_ink("其中 %d 件未鉴定的装备丢了" % int(rs.get("lost_unid", 0)), _fs(20), VK.PINK_D))
+	if int(rs.get("kept", 0)) > 0:
+		v.add_child(_mk_ink("%d 件鉴定过的装备已退回仓库" % int(rs.get("kept", 0)), _fs(20), VStyle.JADE))
+	if not gear_kept_names(extra).is_empty():
+		v.add_child(_mk_ink("穿着的装备都在：%s" % "、".join(gear_kept_names(extra)), _fs(20), VStyle.JADE))
 	if not ring.is_empty():
 		var rn: Array = []
 		for it: Dictionary in ring:
@@ -1066,6 +1113,8 @@ func _show_result_fx(items: Array, extra: Dictionary) -> void:
 	fx.set("realm", _my_realm())
 	fx.set("res", result_res(items, extra.get("inh", {}), extra.get("fj", {})))
 	fx.set("lite", touch)
+	if extra.get("pre_img") is Image:
+		fx.set("pre_img", extra["pre_img"])      # 2026-12-14 撤离演出把场景消融掉了：用演出开头拍的那一帧当背景
 	_result_inh(fx, extra.get("inh", {}))
 	_rfx = fx
 	var host: Node = get_parent() if get_parent() != null else self
@@ -1156,13 +1205,6 @@ static func result_res(items: Array, inh: Variant, fj: Variant) -> Array:
 	return out
 
 
-## 存档里瓶颈那一级之外已经结转了多少修为（本境界的单位；结算时心得已经写进存档）
-func _carry_now() -> float:
-	var realm := Profile.realm()
-	var cu: Array = Profile.cult(realm)
-	return Prog.carry_over(int(cu[0]), float(cu[1]), realm)      # 按下一境界的单位
-
-
 ## 脚下的妖兽是哪个境界档（raid_manager 维护 here_tag；老的 / 假的管理器没有就按区域 + 当地等级现算）
 func _here_tag() -> int:
 	var t: Variant = mgr.get("here_tag")
@@ -1213,10 +1255,14 @@ func _tick_ins_chip(dt: float) -> void:
 		_ins_chip.visible = false
 		_ins_chip_v = 0.0
 		_ins_chip_t = 0.0
+		_ins_chip_txt_v = -1.0
 		return
 	_ins_chip_t -= dt
 	_ins_chip.visible = true
-	_ins_chip.text = "修为 +%s" % Prog.short_num(maxf(_ins_chip_v, 1.0))      # 2026-11-23：一万以下整数、往上短写，都走 short_num（最少写 1）
+	# PF-14e：值变了当帧改字（即时），没变不重拼
+	if _pf14e_base or _ins_chip_v != _ins_chip_txt_v:
+		_ins_chip_txt_v = _ins_chip_v
+		_pf14e_txt(_ins_chip, "修为 +%s" % Prog.short_num(maxf(_ins_chip_v, 1.0)))      # 2026-11-23：一万以下整数、往上短写，都走 short_num（最少写 1）
 	var age := 1.1 - _ins_chip_t
 	var sz := _ins_chip.get_minimum_size()
 	_ins_chip.size = sz
@@ -1225,21 +1271,37 @@ func _tick_ins_chip(dt: float) -> void:
 	_ins_chip.scale = Vector2.ONE * (1.0 + 0.32 * _ins_chip_pop * _ins_chip_pop)
 	if _info_bg.visible:
 		_ins_chip.position = Vector2(_info_bg.position.x + _info_bg.size.x - sz.x - 10.0, _info_bg.position.y + _info_bg.size.y + 6.0 - 10.0 * HK.out_back(age / 0.25))
-	elif LEFT_MAP:
-		# 手机：小地图在左上角 → 贴在它右边
-		_ins_chip.position = Vector2(roundf(_bag_btn.position.x + UiStyle.CORNER_BTN + 16.0), roundf(minimap.position.y + 14.0 - 10.0 * HK.out_back(age / 0.25)))
 	else:
-		# 信息牌不显示了：贴在小地图左边、和小地图顶齐（原来信息牌那块空出来的地方）
-		_ins_chip.position = Vector2(roundf(minimap.position.x - 16.0 - sz.x), roundf(minimap.position.y + 14.0 - 10.0 * HK.out_back(age / 0.25)))
+		# 小地图在左上角 → 贴在它右边那列背包 / 法诀按钮的右边
+		_ins_chip.position = Vector2(roundf(_bag_btn.position.x + UiStyle.CORNER_BTN + 16.0), roundf(minimap.position.y + 14.0 - 10.0 * HK.out_back(age / 0.25)))
 	_ins_chip.modulate.a = clampf(_ins_chip_t / 0.35, 0.0, 1.0)
 
 
-func _process(dt: float) -> void:
-	var vs := get_viewport().get_visible_rect().size
+## PF-14e（R-21）：信息牌的字（在哪 / 妖兽几期 / 深度 / 本局修为 / 禁地倒计时 / 阵轮转 / 功法 / 天道压制 / 房间人数）不是战斗即时数值——
+## 按 10 Hz 拼一次（信息牌显示着、最后 10 秒倒计时在跳时每帧，保住 InfoCard 的跳秒动画）；字没变不重设 text。
+## 「修为 +N」小签、Boss 名字 / 等级、读条、拾取卡片、背包角标照旧每帧跟（值变了当帧改字，字没变不重设）。
+## `--pf14e-baseline` 走改前逻辑（每帧拼、每帧赋值），给 _tasks/perf/pf14e_ui_cost.gd 对照。
+const PF14E_TXT_MS := 100
+var _pf14e_base := OS.get_cmdline_user_args().has("--pf14e-baseline")
+var _txt_next_ms := 0
+var _ins_chip_txt_v := -1.0    # 「修为 +N」上次写进字里的值（-1 = 下次一定重写）
+var pf14e_us := 0              # 探针读：_process 累计耗时（微秒）
+var pf14e_sets := 0            # 探针读：经 _pf14e_txt 实际赋值 text 的次数
+
+
+## 改字：字没变就不赋值（对照档照旧每次赋值），顺手记次数
+func _pf14e_txt(l: Label, s: String) -> void:
+	if _pf14e_base or l.text != s:
+		l.text = s
+		pf14e_sets += 1
+
+
+## 信息牌的字（原来在 _process 里每帧拼，PF-14e 挪出来按 10 Hz 调）
+func _refresh_info_text(tleft: float) -> void:
 	# 右上角的区域纸条
 	# 2026-11-25 W2a：地名问管理器（大世界 = 区域名；新两关 = 图名·层名，见 raid_manager.where_name / geo）
 	var rname: String = str(mgr.call("where_name")) if mgr.has_method("where_name") else str(Data.REGIONS[int(mgr.region)]["name"])
-	var left := int(ceilf(float(mgr.time_left())))
+	var left := int(ceilf(tleft))
 	# 传送阵的方向和距离看小地图（贴边的青色圈 + 地图下面那行字），信息牌里不再重复
 	var net_txt := ""
 	if mgr.net_on():
@@ -1248,7 +1310,45 @@ func _process(dt: float) -> void:
 	# 修为等级 / 进度在左上角的玩家牌上，背包格数在背包按钮的纸签上，这里写「在哪、多凶、本局斩妖修为、还剩多久」
 	## 2026-11-20 数值框架：怪的等级 / 深度按主角所在处（不再有随时间涨的难度名）；本局修为 当前 / 上限（2026-12-04 起杀怪当场进修为）；天道压制时多一行
 	var cap: float = mgr.insight_cap()
+	var ins: float = _ins_disp
+	## 2026-11-23 数值重构：怪按「区域境界档」走（高一档就是 ×5），信息牌写「妖兽 X期」而不是等级；高过自己的境界就整块朱砂
+	var tag := _here_tag()
+	var danger := tag > _my_realm()
+	var where := "%s · 妖兽 %s级 · 深度 %d%%" % [rname, Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"],
+			roundi(float(mgr.here_depth) * 100.0)]
+	var ins_txt := ("本局修为已满 %s" % Prog.short_num(cap)) if ins >= cap - 0.5 else ("本局修为 %s / %s" % [Prog.short_num(ins), Prog.short_num(cap)])
+	var sup_txt := ""
+	if int(mgr.sup_gap) > 0:
+		sup_txt = "　天道压制 修为×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0)      # 2026-11-23：不再压伤害，只剩杀怪修为打折
+	# 2026-11-20 七点之三：传送阵按房间时间轮换，写一下离下次轮换还有多久
+	var rot := int(ceilf(float(mgr.rotation_left())))
+	# 三行，每行都不长（一长纸条就顶到中上方的 Boss 血条和左边的玩家牌）：在哪 / 心得 + 禁地倒计时 / 阵轮转 + 天道压制
+	# 2026-12-01 法诀：身上背着的功法（没入库，死了就掉）跟在第三行后面
+	var fj_n := FjStore.bag_size()
+	var fj_txt := ("　功法 %d" % fj_n) if fj_n > 0 else ""
+	_pf14e_txt(_info, "%s\n%s · 禁地 %02d:%02d\n阵轮转 %d:%02d%s%s%s" % [where, ins_txt, left / 60, left % 60, rot / 60, rot % 60, fj_txt, sup_txt, net_txt])
+	# 2026-12-08 信息牌（hud_kit_raid_nodes.InfoCard）：字 / 秒数变了才重排重画；最后 10 秒倒计时在跳才每帧画
+	var extras: Array = []
+	if fj_n > 0:
+		extras.append("功法 %d" % fj_n)
+	if int(mgr.sup_gap) > 0:
+		extras.append("天道压制 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0))
+	if mgr.net_on():
+		extras.append("房间 %d 人 · 本队 %d/%d" % [mgr.net.in_world_count(), mgr.net.team_count(), int(mgr.net.team_size)])
+	_info_bg.set("total", maxf(_t_total, 60.0))
+	if SHOW_INFO:
+		_info_bg.call("set_data", rname,
+				"妖兽 %s级" % str(Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"]),
+				danger,
+				"深度 %d%%" % roundi(float(mgr.here_depth) * 100.0),
+				tleft, "阵轮转 %d:%02d" % [rot / 60, rot % 60], ins_txt, "　".join(extras))
+
+
+func _process(dt: float) -> void:
+	var pf_t0 := Time.get_ticks_usec()
+	var vs := get_viewport().get_visible_rect().size
 	# 2026-11-20 夜：修为光点（insight_fx.gd）——显示的是飞到身上的那部分（insight_shown），再滚着追上去；涨了就在纸条下面冒一个「修为 +N」
+	# （PF-14e：这段驱动「修为 +N」小签的出场和滚数，照旧每帧）
 	var shown: float = mgr.insight_shown
 	if shown < _ins_seen - 0.5:
 		_ins_seen = shown      # 新的一局 / 结算清零
@@ -1263,116 +1363,40 @@ func _process(dt: float) -> void:
 		_ins_disp = minf(shown, _ins_disp + maxf((shown - _ins_disp) * minf(dt * 9.0, 1.0), 1.0))      # 滚着追上去（约 0.3 秒）
 	else:
 		_ins_disp = shown
-	var ins: float = _ins_disp
-	## 2026-11-23 数值重构：怪按「区域境界档」走（高一档就是 ×5），信息牌写「妖兽 X期」而不是等级；高过自己的境界就整块朱砂
-	var tag := _here_tag()
-	var danger := tag > _my_realm()
-	var where := "无涯海" if mgr.at_sea else ("%s · 妖兽 %s期 · 深度 %d%%" % [rname, Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"],
-			roundi(float(mgr.here_depth) * 100.0)])
-	var ins_txt := ("本局修为已满 %s" % Prog.short_num(cap)) if ins >= cap - 0.5 else ("本局修为 %s / %s" % [Prog.short_num(ins), Prog.short_num(cap)])
-	var sup_txt := ""
-	if int(mgr.sup_gap) > 0:
-		sup_txt = "　天道压制 修为×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0)      # 2026-11-23：不再压伤害，只剩杀怪修为打折
-	# 2026-11-20 七点之三：传送阵按房间时间轮换，写一下离下次轮换还有多久
-	var rot := int(ceilf(float(mgr.rotation_left())))
-	# 三行，每行都不长（一长纸条就顶到中上方的 Boss 血条和左边的玩家牌）：在哪 / 心得 + 禁地倒计时 / 阵轮转 + 天道压制
-	# 2026-12-01 法诀：身上背着的功法（没入库，死了就掉）跟在第三行后面
-	var fj_n := FjStore.bag_size()
-	var fj_txt := ("　功法 %d" % fj_n) if fj_n > 0 else ""
-	_info.text = "%s\n%s · 禁地 %02d:%02d\n阵轮转 %d:%02d%s%s%s" % [where, ins_txt, left / 60, left % 60, rot / 60, rot % 60, fj_txt, sup_txt, net_txt]
-	# 2026-12-08 信息牌（hud_kit_raid_nodes.InfoCard）：字 / 秒数变了才重排重画；最后 10 秒倒计时在跳才每帧画
-	var extras: Array = []
-	if fj_n > 0:
-		extras.append("功法 %d" % fj_n)
-	if int(mgr.sup_gap) > 0:
-		extras.append("天道压制 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0))
-	if mgr.net_on():
-		extras.append("房间 %d 人 · 本队 %d/%d" % [mgr.net.in_world_count(), mgr.net.team_count(), int(mgr.net.team_size)])
 	var tleft := float(mgr.time_left())
 	_t_total = maxf(_t_total, tleft)
-	_info_bg.set("total", maxf(_t_total, 60.0))
-	if SHOW_INFO:
-		_info_bg.call("set_data", "无涯海" if mgr.at_sea else rname,
-				"" if mgr.at_sea else "妖兽 %s期" % str(Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"]),
-				danger and not mgr.at_sea,
-				"" if mgr.at_sea else "深度 %d%%" % roundi(float(mgr.here_depth) * 100.0),
-				tleft, "阵轮转 %d:%02d" % [rot / 60, rot % 60], ins_txt, "　".join(extras))
-	# 右上角三件从右往左排：背包按钮贴角、小地图、信息牌
-	_bag_btn.position = UiStyle.corner_pos(vs)
-	if LEFT_MAP:
-		# 2026-12-09 手机：小地图挪到左上角（玩家牌挪到底部正中，hud.gd）；背包 / 法诀两颗圆按钮也跟过去，竖着排在小地图右边
-		# 2026-12-10 电脑端也一样（用户：「pc 端也是一样的，都要一样」）
-		minimap.position = Vector2(16.0, 12.0)
-		_bag_btn.position = Vector2(minimap.position.x + Minimap.SIZE + 14.0, 8.0)
+	# PF-14e：信息牌的字 10 Hz；信息牌显示着且最后 10 秒倒计时在跳时每帧（SHOW_INFO 现在是 false，这条不生效）
+	var now_ms := Time.get_ticks_msec()
+	if _pf14e_base or now_ms >= _txt_next_ms or (SHOW_INFO and tleft <= 10.5):
+		_txt_next_ms = now_ms + PF14E_TXT_MS
+		_refresh_info_text(tleft)
+	# 2026-12-09 手机：小地图挪到左上角（玩家牌挪到底部正中，hud.gd）；背包 / 法诀两颗圆按钮也跟过去，竖着排在小地图右边
+	# 2026-12-10 电脑端也一样（用户：「pc 端也是一样的，都要一样」）
+	minimap.position = Vector2(16.0, 12.0)
+	_bag_btn.position = Vector2(minimap.position.x + Minimap.SIZE + 14.0, 8.0)
 	if _fj_btn != null:
 		_fj_btn.visible = _fj_ok()
 		_fj_btn.position = _bag_btn.position + Vector2((UiStyle.CORNER_BTN - FJ_BTN_D) * 0.5, UiStyle.CORNER_BTN + 6.0)
-	if not LEFT_MAP:
-		minimap.position = Vector2(_bag_btn.position.x - 12.0 - Minimap.SIZE, 12.0)
 	_info_bg.position = Vector2(roundf(minimap.position.x - 14.0 - _info_bg.size.x), 12.0)
 	_tick_ins_chip(dt)
 	_place_banner(vs)
-	# 右上角提示队列：桌面整列右对齐贴在小地图右沿、排在小地图 / 信息牌下面
-	var nb := minimap.position.y + maxf(minimap.size.y, Minimap.SIZE)      # 含小地图底下那行「传送阵 …m」
-	if _info_bg.visible:
-		nb = maxf(nb, _info_bg.position.y + _info_bg.size.y)
+	# 右上角提示队列（小地图去了左上，右上角空出来了）
 	if touch:
-		# 手机：右上角让出来了（小地图去了左上），整列贴在「阵 / 飞」那列按钮和背包按钮的左边、从顶上排下来
-		_note.set("anchor", Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH), 14.0))
-	elif LEFT_MAP:
-		_note.set("anchor", Vector2(roundf(vs.x - 28.0), 24.0))      # 电脑：右上角空出来了，贴右沿从顶上排
+		# 手机：整列贴在「阵 / 飞」那列按钮和背包按钮的左边、从顶上排下来
+		_note.set("anchor", Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH), 14.0 + float(get_meta("top_right_push", 0.0))))      # 2026-12-17 手机系统的性能卡展开时往下让（scripts/phone/ph_ctl.gd）
 	else:
-		_note.set("anchor", Vector2(minimap.position.x + Minimap.SIZE, nb + 12.0))
+		_note.set("anchor", Vector2(roundf(vs.x - 28.0), 24.0 + float(get_meta("top_right_push", 0.0))))      # 电脑：贴右沿从顶上排；右上角的手机钮 / 性能卡往下让（scripts/phone/ph_ctl.gd）
 	# 拾取提示（深色斜条，HKN.Strip）
 	_toasts.size = Vector2(620, 180)
 	if touch:
 		# 手机（2026-12-09）：右边让出来了，提示条也放右上，接在提示队列下面、右沿和它对齐
 		var ne2: Rect2 = _note.call("extent")
 		var ty := 14.0 if ne2.size.y <= 0.0 else ne2.end.y + 10.0
-		_toasts.position = Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH - _toasts.size.x), roundf(ty))
-	elif LEFT_MAP:
-		var ne3: Rect2 = _note.call("extent")
-		_toasts.position = Vector2(roundf(vs.x - 28.0 - _toasts.size.x), roundf(24.0 if ne3.size.y <= 0.0 else ne3.end.y + 10.0))
+		_toasts.position = Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH - _toasts.size.x), roundf(_tick_title(dt, vs, ty)))
 	else:
-		_toasts.position = Vector2(vs.x - 640, vs.y * 0.3)
-	# Boss：黑底斜签名字 + 粉色等级小签，下面一条粉色斜切血条（右头写百分比，三成以下整条呼吸）
-	var bon := SHOW_BOSS_BAR and boss != null and is_instance_valid(boss)
-	var was_boss := _boss_bg.visible
-	_boss_name.visible = bon
-	_boss_lv.visible = bon
-	_boss_bg.visible = bon
-	if bon:
-		# 夹在左上角玩家牌和右上角信息牌之间：尽量居中，空当不够 560 就缩短；实在太窄（竖一点的屏）就放到信息牌下面
-		var gl := 16.0
-		if _tl_block().x > 0.0:
-			gl = _tl_block().x + 16.0
-		var gr := _top_right_edge(vs) - 16.0
-		var bw := clampf(gr - gl, 320.0, 560.0)
-		var by := 20.0
-		var bcx := vs.x * 0.5
-		if gr - gl >= 320.0:
-			bcx = clampf(bcx, gl + bw * 0.5, gr - bw * 0.5)
-		else:
-			by = _info_bg.position.y + _info_bg.size.y + 10.0
-		_boss_name.text = str(boss.get("display_name"))
-		_boss_lv.text = "Lv.%d" % int(boss.get("lv"))
-		var ns := _boss_name.get_minimum_size()
-		var lsz := _boss_lv.get_minimum_size()
-		_boss_name.size = ns
-		_boss_lv.size = lsz
-		var bx := roundf(bcx - bw * 0.5)
-		_boss_name.position = Vector2(bx + 4.0, by)
-		_boss_lv.position = Vector2(bx + 4.0 + ns.x + 8.0, roundf(by + (ns.y - lsz.y) * 0.5))
-		_boss_bg.size = Vector2(bw, 26.0 if touch else 24.0)
-		_boss_bg.position = Vector2(bx, by + ns.y + 6.0)
-		var hr := clampf(float(boss.hp_ratio()), 0.0, 1.0)
-		if was_boss:
-			_boss_bg.call("set_value", hr)
-		else:
-			_boss_bg.call("snap", hr)
-		_boss_bg.set("text_r", "%d%%" % ceili(hr * 100.0))
-		_boss_bg.set("pulse", 1.0 if hr < 0.3 else 0.0)
-	# 读条：撤离优先，其次搜点，再其次开箱。颜色：撤离青（好消息）、花钱 / 破界符黄、裂隙紫、搜点蓝、开箱黄
+		var ne3: Rect2 = _note.call("extent")
+		_toasts.position = Vector2(roundf(vs.x - 28.0 - _toasts.size.x), roundf(_tick_title(dt, vs, 24.0 if ne3.size.y <= 0.0 else ne3.end.y + 10.0)))
+	# 读条：撤离优先，其次搜点。颜色：撤离青（好消息）、花钱 / 破界符黄、裂隙紫、搜点蓝
 	var k: float = mgr.extract_k
 	var lab := ""
 	var bar_col := VK.TEAL
@@ -1395,33 +1419,31 @@ func _process(dt: float) -> void:
 		k = mgr.search_k
 		lab = str(mgr.search.verb())
 		bar_col = VK.BLUE
-	elif chest_k > 0.0:
-		k = chest_k
-		lab = "开启中…"
-		bar_col = VK.YELLOW
 	var was_prog := _prog_bg.visible
 	_prog_bg.visible = k > 0.0
 	_prog_lab.visible = k > 0.0
+	_prog_pct.visible = k > 0.0
 	if k > 0.0:
 		var pw := 380.0 if touch else 400.0
 		var px := vs.x * 0.5 - pw * 0.5
 		if _loot_wrap.visible:
 			px = minf(px, _loot_wrap.position.x - 24.0 - pw)      # 别压到右边的拾取卡片
-		_prog_bg.size = Vector2(pw, 26.0 if touch else 24.0)
+		_prog_bg.size = Vector2(pw, 12.0 if touch else 10.0)
 		_prog_bg.position = Vector2(roundf(maxf(px, 16.0)), roundf(vs.y * 0.62))
 		_prog_bg.set("col", bar_col)
-		_prog_bg.set("text_r", "%d%%" % floori(clampf(k, 0.0, 1.0) * 100.0))
+		_prog_bg.set("col2", bar_col.lightened(0.35))
+		_pf14e_txt(_prog_pct, "%d%%" % floori(clampf(k, 0.0, 1.0) * 100.0))
 		if was_prog:
 			_prog_bg.call("set_value", clampf(k, 0.0, 1.0), false)
 		else:
 			_prog_bg.call("snap", clampf(k, 0.0, 1.0))
-		if _prog_lab.text != lab or not _prog_lab.has_meta("col") or _prog_lab.get_meta("col") != bar_col:
-			_prog_lab.text = lab
-			_prog_lab.set_meta("col", bar_col)
-			_prog_lab.add_theme_stylebox_override("normal", _tag_sb(bar_col, true))
+		_pf14e_txt(_prog_lab, lab)
 		var ps := _prog_lab.get_minimum_size()
 		_prog_lab.size = ps
-		_prog_lab.position = Vector2(roundf(_prog_bg.position.x + pw * 0.5 - ps.x * 0.5), _prog_bg.position.y - ps.y - 8.0)
+		_prog_lab.position = Vector2(roundf(_prog_bg.position.x + 2.0), _prog_bg.position.y - ps.y - 2.0)
+		var qs := _prog_pct.get_minimum_size()
+		_prog_pct.size = qs
+		_prog_pct.position = Vector2(roundf(_prog_bg.position.x + pw - qs.x - 2.0), _prog_bg.position.y - qs.y - 2.0)
 	# 拾取卡片：附近有掉落物才出现，屏幕右侧偏里（触屏：右下角那簇战斗按钮的左边，不压按钮）
 	var loot_on: bool = not (mgr.near_loot as Array).is_empty() and not _panel.visible and bool(mgr.running)
 	_loot_wrap.visible = loot_on
@@ -1455,10 +1477,11 @@ func _process(dt: float) -> void:
 		if sig != _sig:
 			_sig = sig
 			_rebuild_grid()
-		_panel_title.text = "%d / %d 格　共 %d 灵石" % [int(mgr.bag_used()), Data.BAG_SIZE, mgr.bag_value()]
+		_pf14e_txt(_panel_title, "%d / %d 格　共 %d 灵石" % [int(mgr.bag_used()), Data.BAG_SIZE, mgr.bag_value()])      # PF-14e：字没变不重设（背包开着时才走）
 		if _open_t >= 0.0:
 			_open_t += clampf(dt, 0.0, 0.05)
 			if _open_t > 0.45:
 				_open_t = -1.0      # 弹完了：之后按静止的样子摆
 		_place_panel(vs)
 	_dim.visible = _panel.visible
+	pf14e_us += Time.get_ticks_usec() - pf_t0

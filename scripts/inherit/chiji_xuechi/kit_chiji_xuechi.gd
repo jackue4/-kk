@@ -276,7 +276,7 @@ static func _eat_fx(c: Vector3, g: Vector3, aw: bool) -> void:
 	CxFx.spike_row(pts, times, 1.6, 0.25, aw)
 	QiFx.wave(c, 3.5, CxFx.glow(aw), 0.3, false, 0.05)
 	CxFx.ring(g + Vector3.UP * 0.1, Vector3.UP, 0.6, 3.5, 0.4, aw)
-	CxFx.sfx("rock_break", -8.0, 0.8)
+	CxFx.sfx("elem_wood_grow", -8.0, 0.94)
 
 
 func intro_cine(_cine: Node) -> void:
@@ -351,7 +351,7 @@ func _e(aw: bool) -> void:
 					CxFx.hit_ring(Proj.aim_of(n), Vector3.UP, la)
 					stat["e_hit_ms"] = Time.get_ticks_msec())
 	_cam(0.15, 3.0, 0.0)
-	Sfx.play("rock_break", -6.0, 0.9)
+	Sfx.play("inh_chiji_xuechi_sig", 0.0)
 	_st("e_cast", 1)
 
 
@@ -370,7 +370,7 @@ func _z(aw: bool) -> void:
 		HeroFx.send(player, FX_WHIP, from, dv, Z_LEN * 10.0 + (1000.0 if la else 0.0))
 		var d2 := dv
 		_after(travel, func() -> void: _whip_hit(from, d2, ww, aw, any, n))
-	Sfx.play("swing_heavy", -7.0, 0.7)
+	Sfx.play("elem_wood_grow", -7.0, 0.91)
 	_st("z_cast", 1)
 
 
@@ -523,6 +523,7 @@ func _r_crush(g: Vector3) -> void:
 # ---------- 终结 血月荆冠 ----------
 
 func _fin_cast() -> void:
+	Sfx.fin("chiji_xuechi", F_GROW + F_DROP)
 	var c := player.center()
 	var t := _nearest_foe(c, F_RANGE)
 	var at: Vector3

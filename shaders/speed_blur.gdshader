@@ -16,11 +16,28 @@ const float SHATTER_R = 0.4;      // 平时（打斗）实际画多大，见 fra
 uniform vec2 warp_c = vec2(0.5, 0.5);
 uniform float warp_k = 0.0;
 uniform float warp_r = 0.2;
+// 开车（2026-12-17 VS-01，vh_cam.gd 写）：0 = 平时；越大拖影从越靠里起、拖得越长，另加往外流的速度丝。不开车是 0，下面整段跳过
+uniform float drive = 0.0;
 
 const int SAMPLES = 12;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// 开车的速度丝（2026-12-17 VS-01）：按方向分成一圈细道，其中一部分道上有一截「头亮尾淡」的丝从里往外流；越快越密、越长
+float drive_streak(vec2 q, float r, float k) {
+	float a = atan(q.y, q.x) * 0.15915494 + 0.5;
+	float lanes = 170.0;
+	float id = floor(a * lanes);
+	float f = fract(a * lanes);
+	float h = hash(vec2(id, 7.13));
+	float on = step(0.62 - 0.30 * clamp(k, 0.0, 1.0), hash(vec2(id, 3.71)));
+	float w = 1.0 - smoothstep(0.03, 0.10 + 0.08 * h, abs(f - 0.5));
+	float len = 0.16 + 0.30 * h + 0.18 * k;
+	float ph = fract(r * (0.9 + 0.8 * h) - TIME * (1.4 + 2.4 * h) * (0.6 + 0.7 * k) + h * 17.0);
+	float dash = smoothstep(0.0, len, ph) * (1.0 - smoothstep(len - 0.03, len, ph));
+	return w * dash * on * smoothstep(0.26, 0.80, r);
 }
 
 float vnoise(vec2 p) {
@@ -48,8 +65,9 @@ void fragment() {
 	vec2 d = uv - center;
 	vec2 da = d * vec2(aspect, 1.0);
 	float r = length(da);
-	float mask = smoothstep(0.32, 0.95, r);
-	float amt = strength * mask * 0.07;
+	float dk = clamp(drive, 0.0, 1.3);
+	float mask = smoothstep(mix(0.32, 0.16, min(dk, 1.0)), 0.95, r);
+	float amt = strength * mask * (0.07 + 0.075 * dk);
 	// 交错梯度噪声做逐像素抖动，避免高亮物体被复制成离散重影
 	float jit = fract(52.9829189 * fract(dot(FRAGCOORD.xy + fract(TIME * 7.0) * 17.0, vec2(0.06711056, 0.00583715))));
 	vec2 ca = d * amt * 0.08 + wsplit;
@@ -68,7 +86,10 @@ void fragment() {
 	float ln = vnoise(q * 46.0 + floor(TIME * 24.0) * 3.7);
 	float lines = smoothstep(0.88, 1.0, ln) * smoothstep(0.5, 1.0, r) * clamp(strength - 0.25, 0.0, 1.0);
 	col += tint.rgb * lines * 0.14;
-	col *= 1.0 - strength * 0.22 * smoothstep(0.5, 1.1, r);
+	col *= 1.0 - strength * (0.22 + 0.10 * dk) * smoothstep(0.5, 1.1, r);
+	if (dk > 0.001) {
+		col += mix(vec3(1.0), tint.rgb, 0.25) * drive_streak(q, r, dk) * 0.30 * min(dk, 1.0);
+	}
 	if (rush > 0.001) {
 		float rl = vnoise(q * 70.0 + floor(TIME * 30.0) * 5.3);
 		float rlines = smoothstep(0.8, 1.0, rl) * smoothstep(0.22, 0.75, r) * rush;

@@ -333,7 +333,7 @@ func _unroot(why: String) -> void:
 	KhFx.leaves(player.center(), _look_aw(), 6, 3.0)
 	Vfx.dust(g + Vector3.UP * 0.1, 6, 3.0, 0.8)
 	HeroFx.send(player, FX_ROOT, g, KhFx.facing_of(player), 0.0)
-	Sfx.play("rock_break", -10.0, 1.3)
+	Sfx.play("elem_wood_grow", -10.0, 1.09)
 	_st("unroot")
 	_st("unroot_" + why)
 
@@ -489,7 +489,7 @@ func btn_text(id: String) -> String:
 func _vine_cast(aw: bool) -> void:
 	var g := _target_point(RET_MAX if rooted() else E_RANGE)
 	_vine_at(g, E_R, E_WARN, E_U, 0.0, _next_cid(), aw, "e")
-	Sfx.play("rock_break", -12.0, 1.6)
+	Sfx.play("elem_wood_grow", -12.0, 1.18)
 
 
 ## 一丛藤：warn 秒的裂纹预警 → 钻出来，r 米内的人挨 u（cap > 0 = 同一批每人封顶）
@@ -541,7 +541,7 @@ func _vines_line() -> void:
 		g = _gpos(g)
 		var kk := k
 		_later_add(0.07 * float(kk), func() -> void: _vine_at(g, AE_R, 0.3, AE_U, AE_CAP, cid, true, "ae"))
-	Sfx.play("rock_break", -8.0, 1.2)
+	Sfx.play("elem_wood_grow", -8.0, 1.06)
 
 
 # ---------- Z 回春 / 觉醒 Z 万木回春 ----------
@@ -644,7 +644,7 @@ func _ar_begin() -> void:
 	_ar = {"t": 0.0, "k": 0, "c": c, "gen": _gen, "cid": _next_cid()}
 	if not _root.is_empty():
 		_root["max"] = maxf(float(_root["max"]), AR_CHARGE + AR_GAP * float(AR_WAVES) + 0.5)
-	Sfx.play("ult", -5.0, 1.1)
+	Sfx.fin("kumu_huichunyin", AR_CHARGE)
 	_st("ar")
 
 

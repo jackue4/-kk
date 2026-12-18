@@ -17,13 +17,17 @@ signal died(mob: Node3D)
 const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Data := preload("res://scripts/raid_data.gd")
+const Gear := preload("res://scripts/gear/gear.gd")      # 2026-12-10 装备：暴击飘字（Gear.crit_flag）、铁拳重击（Gear.hit_heavy）
 const Models := preload("res://scripts/creature_model.gd")
 const OVERLAY := preload("res://shaders/creature_overlay.gdshader")
+const BOSS_OVERLAY := preload("res://shaders/boss_kit/bk_overlay.gdshader")
+const BkHit := preload("res://scripts/boss_kit/bk_hit.gd")
 const RING := preload("res://shaders/mob_ring.gdshader")
-const DEAD := preload("res://shaders/creature_dead.gdshader")      # 2026-11-30 尸身压暗（_leave_corpse）
+const GlitchDeath := preload("res://scripts/glitch_death.gd")      # 2026-12-15 死亡：彩色闪烁 + 电子分解消融（_leave_corpse）
 const DmgPop := preload("res://scripts/dmg_pop.gd")
+const Turns := preload("res://scripts/raid_kit/rk_turns.gd")      # 2026-12-16 轮流出手：同时追 / 同时出手的名额
 ## 2026-11-30 受击反馈（用户：「攻击野怪时增加一些明显的受击反馈，比如颜色，特效」）：
-##   颜色 = 叠加层先白后红（creature_overlay 的 flash / hit_col，FLASH_DECAY 秒数约 0.25）；
+##   颜色 = 叠加层先白后红（creature_overlay 的 flash / hit_col，FLASH_DECAY 秒数约 0.25）；首领不闪白，打中哪儿哪儿裂（bk_overlay + bk_hit，2026-12-16）；
 ##   形变 = 身子被打得一扁、往受力方向一晃再弹回（_punch，走战斗时间：顿帧那几帧正好停在最扁的时候）；
 ##   特效 = 打中处迸几块这只怪颜色的碎块 + 一圈细环（攻击方自己的命中特效之外，技能 / 法术打中也有）。
 const FLASH_DECAY := 4.0
@@ -99,13 +103,18 @@ var _cd := 1.0
 var _wander := Vector3.ZERO
 var _wander_t := 0.0
 var _hit_done := false
+var _rules: Array = []         # rk_turns.gd 按等级的那一档（首领不用）
+var _tkey := 0                 # 报到在谁的名单里（被追的人的 instance id）
+var _turn := false             # 轮到我出手
+var _turn_ms := 0
+var _side := 1.0               # 没轮到时往哪边绕
+var _side_t := 0.0
 var _flash := 0.0
 var _size := 1.0
 var _float := false
 var _ranged := false
 var _spd := 7.0
 var _bolts: Array = []
-var _bar: MeshInstance3D
 var _tag: Label3D
 var _slam_cd := 6.0
 var _slam_pos := Vector3.ZERO
@@ -115,6 +124,7 @@ var _model := {}               # creature_model.place() 的返回（空 = 用方
 var _anim: AnimationPlayer
 var _clips := {}
 var _overlay: ShaderMaterial
+var _hit: BkHit = null         # 首领才有：打中哪儿哪儿裂，不整身闪白（2026-12-16）
 var _overlay_on := false
 var _edge := 0.0                # 叠加层上现在的轮廓光强度
 var _edge_col := Color(0, 0, 0)
@@ -249,23 +259,7 @@ func _build() -> void:
 		_build_blocks()
 	_fit_body()
 	_build_aura()
-	# 血条（挨过打或是 Boss 才显示）+ 名牌（只有 Boss）
-	_bar = MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.2 * maxf(_size, 1.0), 0.09 * maxf(_size, 1.0))
-	_bar.mesh = qm
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.albedo_color = Color(0.95, 0.3, 0.25)
-	bm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bm.billboard_keep_scale = true
-	bm.no_depth_test = true
-	_bar.material_override = bm
-	_bar.position.y = top_y() + 0.35
-	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_bar.visible = boss or elite
-	_bar.layers = 0      # 2026-12-08 用户：血条挂在当前命中的目标身边（scripts/vivid/target_tag.gd），头顶红条不画
-	add_child(_bar)
+	# 头顶红条原本就在空渲染层，血量由 target_tag.gd 显示，省掉每只怪的隐藏节点和资源。
 	if (boss or elite) and Vfx.font != null:
 		_tag = Label3D.new()
 		_tag.text = tag_text if tag_text != "" else "%s  Lv.%d" % [display_name, lv]
@@ -302,7 +296,7 @@ func _build_model(key: String) -> bool:
 	_anim = _model["anim"]
 	_clips = _model["clips"]
 	_overlay = ShaderMaterial.new()
-	_overlay.shader = OVERLAY
+	_overlay.shader = BOSS_OVERLAY if boss else OVERLAY
 	_overlay.set_shader_parameter("tint", (def["cols"] as Array)[2])
 	_overlay.set_shader_parameter("rim", 0.6 if boss else (0.5 if elite else 0.0))
 	_set_overlay(boss or elite)
@@ -338,10 +332,26 @@ func _build_aura() -> void:
 
 
 ## 按当前状态放动画：闲逛走 / 追击跑 / 蓄势到出手放一遍攻击 / 硬直和被打飞放受击；spd = 实际移动速度
+# 2026-12-11 PK-01：怪的动画省帧（手机 / 网页）—— 镜头背后的不动、24 米外的一秒动 20 次。
+# 骨骼每动一次要重算一遍再传给显卡，二十只怪一起动，网页上光这个就 2 毫秒多
+const ANIM_LOD := 24.0
+var _anim_us := 0
+
 func _drive_anim(spd: float) -> void:
 	if _anim == null:
 		return
 	var near := player == null or global_position.distance_squared_to(player.global_position) < ANIM_RANGE * ANIM_RANGE
+	var manual := false
+	if near and Vfx.lite and not boss and player != null and player.cam != null:
+		var c3: Camera3D = player.cam.cam
+		var cv := global_position - c3.global_position
+		var cd2 := cv.length_squared()
+		if cd2 > 100.0 and cv.dot(c3.global_basis.z) > 2.0:
+			near = false
+		manual = cd2 > ANIM_LOD * ANIM_LOD
+	if near and (_anim.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL) != manual:
+		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if manual else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		_anim_us = Time.get_ticks_usec()
 	if _anim.active != near:
 		_anim.active = near
 	if not near:
@@ -389,16 +399,23 @@ func _drive_anim(spd: float) -> void:
 	_anim_state = state
 	_anim_role = role
 	_anim_dirty = false
+	if manual:
+		var now := Time.get_ticks_usec()
+		if now - _anim_us > 48000:
+			_anim.advance(minf(float(now - _anim_us) * 1.0e-6, 0.12))
+			_anim_us = now
 
 
-## 死了：模型留在原地倒下、马上压暗成灰，随即往地里一塌散掉（本体照常马上删掉，掉落 / 结算不等它）。
-## 2026-11-30 用户：「死亡的怪物，死亡动画不要太长了，让人以为还没死」—— 以前死亡动画原速放满（最长 2 秒）再停 0.4 秒、0.35 秒缩没，
-## 尸身颜色和活着一样，共 2.5 秒多。现在：死亡动画 1.8 倍速只放前 0.45 秒（首领 0.8 秒）；挨最后一下的白 → 红闪接着褪成墨灰（creature_dead 乘法叠加层）；
-## 然后 0.2 秒往下一塌（压扁 + 下沉）+ 一小股灰尘散掉。普通怪从死到没约 0.7 秒。
+## 死了：身体留在原地（有死亡动画的接着倒下），整身变成彩色闪烁的纯色剪影、被电子干扰一块块分解掉
+## （本体照常马上删掉，掉落 / 结算不等它）。返回 false = 没放（不在场景里 / 特效全关），调用方退回老的爆点。
+## 2026-12-15 负责人给了参考录屏：「彩色闪烁，电子分解消融的死亡表现」—— 效果在 scripts/glitch_death.gd + shaders/glitch_death.gdshader，
+## 普通怪 0.62 秒、首领 0.78 秒尸身没了；方块造型的怪（没有模型 / 没有死亡动画）也走这一套。
+## 以前（2026-11-30）是：乘法压暗成墨灰（creature_dead）→ 0.2 秒往地里一塌 + 一小股灰尘，另有像素爆点 + 方块碎屑。
+## 仍然守着那次的要求：「死亡动画不要太长了，让人以为还没死」—— 挨最后一下的当帧就变色，动画 1.8 倍速。
 const CORPSE_SPEED := 1.8
-func _leave_corpse() -> void:
-	if _anim == null or not _clips.has("death") or not is_inside_tree():
-		return
+func _leave_corpse() -> bool:
+	if not is_inside_tree() or Vfx.mute >= 2:
+		return false
 	var holder := Node3D.new()
 	get_parent().add_child(holder)
 	holder.global_transform = global_transform
@@ -406,47 +423,24 @@ func _leave_corpse() -> void:
 	_body.position = Vector3.ZERO
 	_body.scale = Vector3.ONE * _size
 	_body.reparent(holder, true)
-	# 叠加层：乘法压暗（dead 0 → 1）+ 下一遍接着受击闪光（最后一下的白 → 红褪掉）
-	var dm := ShaderMaterial.new()
-	dm.shader = DEAD
-	dm.set_shader_parameter("dead", 0.0)
-	if _overlay != null:
-		_overlay.set_shader_parameter("rim", 0.0)
-		_overlay.set_shader_parameter("edge", 0.0)
-		_overlay.set_shader_parameter("flash", 1.0)
-		dm.next_pass = _overlay
-	for mi: MeshInstance3D in _model["meshes"]:
-		mi.material_overlay = dm
 	_overlay_on = false
-	var clip := str(_clips["death"])
-	_anim.active = true
-	_anim.speed_scale = CORPSE_SPEED
-	_anim.play(clip, 0.05)
-	_anim.seek(0.0, true)
-	var hold := minf(_anim.get_animation(clip).length / CORPSE_SPEED, 0.8 if boss else 0.45)
+	if _anim != null and _clips.has("death"):
+		var clip := str(_clips["death"])
+		_anim.active = true
+		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		_anim.speed_scale = CORPSE_SPEED
+		_anim.play(clip, 0.05)
+		_anim.seek(0.0, true)
 	var p := holder.global_position
 	var gy := minf(p.y, _ground(p.x, p.z))
-	var tw := holder.create_tween()
-	tw.set_parallel(true)
-	if not _float:
-		tw.tween_property(holder, "global_position:y", gy, 0.15)
-	else:
-		tw.tween_property(holder, "global_position:y", gy, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_method(func(v: float) -> void: dm.set_shader_parameter("dead", v), 0.0, 1.0, 0.22).set_delay(0.06)
-	if _overlay != null:
-		var ov := _overlay
-		tw.tween_method(func(v: float) -> void: ov.set_shader_parameter("flash", v), 1.0, 0.0, 0.28)
-	tw.chain().tween_interval(maxf(hold - 0.28, 0.05))
-	# 往地里一塌：压扁、略摊开、下沉；同时冒一小股灰尘
-	var sz := _size
-	var pc := Vector3(p.x, gy, p.z)
-	var big := boss
-	tw.chain().tween_callback(func() -> void:
-		if Vfx.mute < 2:
-			Vfx.dust(pc + Vector3.UP * 0.1, 10 if big else 6, 2.6 * maxf(sz, 1.0), 0.9 * maxf(sz, 1.0)))
-	tw.tween_property(_body, "scale", Vector3(1.18, 0.04, 1.18) * sz, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(holder, "global_position:y", gy - 0.25 * sz, 0.2)
-	tw.chain().tween_callback(holder.queue_free)
+	if p.y - gy > 0.01:
+		var tw := holder.create_tween()
+		if not _float:
+			tw.tween_property(holder, "global_position:y", gy, 0.15)
+		else:
+			tw.tween_property(holder, "global_position:y", gy, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	GlitchDeath.play(holder, _body, {"size": _size, "height": _top, "big": boss})
+	return true
 
 
 func _build_blocks() -> void:
@@ -679,11 +673,81 @@ func _ground(x: float, z: float) -> float:
 	return float(floor_fn.call(x, z)) if floor_fn.is_valid() else 0.0
 
 
+## 叫声按模型分九个家族（assets/audio/sfx/mob_<家族>_alert / attack / die）。没写的按体型兜底
+const VOICE := {"crystal_imp": "crystal", "rune_imp": "crystal", "crystal_golem": "giant", "void_apostle": "void", "eye_small": "void", "phantom_swift": "void",
+		"mech_claw": "mech", "mech_gunner": "mech", "mech_hunter": "mech", "mech_welder": "mech", "raptor_mech": "mech", "wolf_grey": "beast", "wolf_sand": "beast",
+		"wolf_void": "beast", "fox_void": "beast", "panther_void": "beast", "black_dragon": "beast", "bull_king": "beast", "bat": "bat", "bat_void": "bat",
+		"bee": "bat", "firefly": "bat", "scorpion": "shell", "crystal_scorpion": "shell", "stone_giant": "giant", "ice_guard": "giant", "lava_giant": "giant",
+		"sand_guard": "giant", "void_merc": "human", "butcher": "human", "sand_raider": "human", "zombie": "human", "scarecrow": "human", "gel_mutant": "gel"}
+static var _alert_ms := 0      # 一群怪同时发现主角：隔开一点叫，别糊成一片
+var _voice := ""
+
+
+## 放一声自己家族的叫声（kind = alert / attack / shot / die）：离镜头越远越小
+func _cry(kind: String, db := 0.0) -> void:
+	if _voice == "":
+		var key := str(def.get("elite_model", "")) if elite else ""
+		if key == "":
+			key = model_key if model_key != "" else str(def.get("model", ""))
+		_voice = str(VOICE.get(key, "giant" if bool(def.get("big", false)) else ("beast" if str(def.get("shape", "")) == "beast" else "human")))
+	var nm := "mob_%s_%s" % [_voice, kind]
+	if kind == "shot" and not Sfx.has(nm):
+		nm = "mob_%s_attack" % _voice
+	Sfx.play_at(nm, center(), db, 1.0 if not elite else 0.9, 16.0, 90.0)
+
+
 func _enter(s: S, dur := 0.0) -> void:
+	if s == S.CHASE and state == S.IDLE and not boss:
+		var now := Time.get_ticks_msec()
+		if now - _alert_ms > 350:
+			_alert_ms = now
+			_cry("alert", -9.0)
+		if elite:
+			Sfx.play_at("mob_elite_spawn", center(), -8.0, 1.0, 20.0, 80.0)
+	if _turn and s != S.WIND and s != S.STRIKE:
+		_yield_turn(float(_rules[3]))      # 打完了 / 被打断：让给下一只
 	state = s
 	_t = 0.0
 	_dur = dur
 	_anim_dirty = true
+
+
+## 让出出手机会。rest = 下一只至少再等多久
+func _yield_turn(rest: float) -> void:
+	_turn = false
+	Turns.give(self, _tkey, rest)
+
+
+## 现在追的是谁（名单的键）
+func _prey_id() -> int:
+	return decoy.get_instance_id() if _target_valid() else player.get_instance_id()
+
+
+## 轮到我出手没有：到了出手间隔、离得不太远，就去要一次机会
+func _my_turn(dist: float) -> bool:
+	if boss:
+		return true
+	if _turn:
+		if Time.get_ticks_msec() - _turn_ms > Turns.HOLD:
+			_yield_turn(0.0)      # 追了半天够不着：让别人来
+			_cd = 1.0
+		return _turn
+	if _cd <= 0.0 and dist < (26.0 if _ranged else 14.0) and Turns.take(self, _tkey, lv):
+		_turn = true
+		_turn_ms = Time.get_ticks_msec()
+	return _turn
+
+
+## 没轮到：停在外圈，面朝着人慢慢绕，和同伙拉开
+func _circle(fdir: Vector3, gap: float, cdt: float) -> Vector3:
+	_side_t -= cdt
+	if _side_t <= 0.0:
+		_side_t = randf_range(1.8, 4.0)
+		_side = 1.0 if randf() < 0.5 else -1.0
+	var ring: float = Turns.RING_FAR if _ranged else Turns.RING
+	var back := clampf((gap - ring) / 2.0, -0.45 if _cd > 0.0 else 0.0, 1.0)      # 刚打完的退回外圈；别的站住不退，人走过来照样打得着
+	var side := Vector3(-fdir.z, 0.0, fdir.x) * _side * 0.22 * clampf(1.5 - absf(back), 0.0, 1.0)
+	return (fdir * back + side + Turns.apart(self, _tkey, 3.2) * 0.5).limit_length(1.0) * _spd
 
 
 # ---------- 受击 ----------
@@ -706,7 +770,6 @@ func net_push(pos: Vector3, yaw: float, hp_r: float, st: int) -> void:
 	_net_stale = 0.0
 	hp = hp_r * hp_max
 	state = st as S
-	_bar.visible = boss or elite or hp_r < 0.999
 
 
 ## 联机：主人说它死了
@@ -715,10 +778,13 @@ func net_die() -> void:
 		return
 	state = S.DEAD
 	var cols: Array = def["cols"]
-	Vfx.death_burst(center(), cols[2])
-	Vfx.debris(center(), Vector3.UP, chip_colors(), (26 if boss else 12) / (2 if _anim != null else 1), 7.0, 1.6 * _size)
-	Sfx.play("execute" if boss else "hit_heavy", -5.0, 0.9)
-	_leave_corpse()
+	if not _leave_corpse():
+		Vfx.death_burst(center(), cols[2])
+		Vfx.debris(center(), Vector3.UP, chip_colors(), (26 if boss else 12) / (2 if _anim != null else 1), 7.0, 1.6 * _size)
+	if boss:
+		Sfx.play_at("boss_sf_die", center(), 0.0, 1.0, 40.0, 300.0)
+	else:
+		_cry("die", -5.0)
 	queue_free()
 
 
@@ -763,7 +829,6 @@ func _tick_puppet(dt: float) -> void:
 	_apply_punch(dt)
 	_tick_flash(dt)
 	_drive_anim(spd)
-	_bar.scale.x = maxf(hp / hp_max, 0.001)
 
 
 ## 区域的轮廓光：暗的区域里、离主角不远的怪都勾上（强度 / 颜色变了才改着色器参数）
@@ -784,17 +849,21 @@ func _tick_edge() -> void:
 
 func _tick_flash(dt: float) -> void:
 	_tick_edge()
+	if _hit != null:
+		_hit.tick(dt, [_overlay] if _overlay != null else [])
+		if _overlay != null:
+			_overlay.set_shader_parameter("flash", _hit.glow)
 	if _flash <= 0.0:
 		return
 	_flash = maxf(_flash - dt * FLASH_DECAY, 0.0)
-	if _overlay != null:
+	if _overlay != null and not boss:
 		_set_overlay(_flash > 0.0 or boss or elite or _edge > 0.0)
 		_overlay.set_shader_parameter("flash", _flash)
 	for m in _mats:
 		if not bool(m.get_meta("glow")):
 			# 方块造型：同样先白后红
-			m.emission = HIT_COL.lerp(Color.WHITE, smoothstep(0.62, 1.0, _flash))
-			m.emission_energy_multiplier = _flash * 1.3
+			m.emission = HIT_COL if boss else HIT_COL.lerp(Color.WHITE, smoothstep(0.62, 1.0, _flash))
+			m.emission_energy_multiplier = _flash * (0.3 if boss else 1.3)
 
 
 ## 马上盯上主角（导演刷出来的怪不用等主角走近）
@@ -830,15 +899,21 @@ func sim_damage(dmg: float, dir: Vector3, from: Node3D) -> void:
 		_vel = Vector3(dir.x, 0.0, dir.z) * 2.0
 
 
-func _take(dmg: float, dir: Vector3, heavy: bool) -> void:
+## arena_free：不问首领大脑「主角站在战斗区外打的不算」那一条（2026-12-15 苍鸿 R 无量剑海：飞远了放也要打得到首领，info 带 arena_free）
+func _take(dmg: float, dir: Vector3, heavy: bool, arena_free := false) -> void:
 	decoy = null
-	if brain != null and player != null and brain.has_method("accept_hit") and not bool(brain.call("accept_hit", player.global_position)):
+	if not arena_free and brain != null and player != null and brain.has_method("accept_hit") and not bool(brain.call("accept_hit", player.global_position)):
 		return
-	_take_raw(float(dmg_in.call(dmg)) if dmg_in.is_valid() else dmg, dir, heavy, "me")
+	Gear.crit_flag = false
+	Gear.hit_heavy = heavy
+	var v := float(dmg_in.call(dmg)) if dmg_in.is_valid() else dmg
+	var crit := Gear.crit_flag      # 2026-12-10 装备：raid_manager.player_dmg_vs 掷出了暴击
+	Gear.crit_flag = false
+	_take_raw(v, dir, heavy, "me", crit)
 
 
 ## src：谁打的（"me" 主角 / "ally" AI 道友、对手修士、联机别人 / "" 摔地这类）——定飘字的档位和颜色
-func _take_raw(dmg: float, dir: Vector3, heavy: bool, src := "") -> void:
+func _take_raw(dmg: float, dir: Vector3, heavy: bool, src := "", crit := false) -> void:
 	if brain != null and brain.has_method("filter_damage"):
 		dmg = float(brain.call("filter_damage", dmg))
 		if dmg <= 0.0:
@@ -846,13 +921,17 @@ func _take_raw(dmg: float, dir: Vector3, heavy: bool, src := "") -> void:
 	var frac := dmg / maxf(hp_max, 1e-3)
 	hp = maxf(hp - dmg, 0.0)
 	_last_src = src
-	_bar.visible = true
+	if boss and src == "me":
+		set_meta("my_hit", true)      # 2026-12-15 首领遗藏每人一份：主角打过它（raid_manager._xb_joined）
 	var o := {"heavy": heavy, "src": src, "kill": hp <= 0.0 and src == "me", "frac": frac if not boss else 0.0, "key": get_instance_id()}
 	if src == "me" and player != null:
 		if player.ult != null and player.ult.active:
 			o["ult"] = true          # R 大罡剑阵
 		elif player.air != null and player.air.awake_t > 0.0:
 			o["heavy"] = true        # 觉醒中：拳脚至少按重击档（觉醒招本身由 kit_base 标成大招）
+	# 2026-12-14：暴击只管告诉飘字（o.crit）——档位（至少高伤档）、专用的黄橙色和数字上那枚「暴击」签都在 dmg_pop.gd 里定；
+	# 以前这里自己升档 + 在头上另飘一行小字「暴击」（和数字不是一体，用户：「没有特殊的标记」）
+	o["crit"] = crit and src == "me"
 	var tier := DmgPop.tier_for(dmg, o)
 	o["tier"] = tier
 	Vfx.damage_number(center() + Vector3(0, 0.6 * _size, 0), dmg, Color(1.0, 0.85, 0.5) if heavy else Color.WHITE, o)
@@ -871,6 +950,12 @@ func hit_kick(dir: Vector3, tier := 0) -> void:
 	_punch = maxf(_punch, k)
 	var fd := Vector3(dir.x, 0.0, dir.z)
 	_punch_dir = fd.normalized() if fd.length_squared() > 1e-4 else Vector3.ZERO
+	if boss and is_inside_tree():
+		if _hit == null:
+			_hit = BkHit.new()
+		var to := -_punch_dir if _punch_dir != Vector3.ZERO else Vector3.BACK
+		var hr := clampf(1.1 * _size, 1.0, 4.0)
+		_hit.add(self, center() + Vector3(randf_range(-0.3, 0.3), randf_range(-0.3, 0.4), randf_range(-0.3, 0.3)) * hr, to, hr, clampf(0.3 + 0.25 * float(tier), 0.2, 1.0), tier >= 0)
 	if Vfx.mute >= 1 or tier < 0 or not is_inside_tree():
 		return
 	if Vfx.lite and Engine.get_process_frames() == _kick_frame:
@@ -929,7 +1014,7 @@ func air_hit(_attacker: Node3D, info: Dictionary) -> int:
 	var dir: Vector3 = info.get("dir", Vector3.FORWARD)
 	var heavy: bool = info.get("heavy", false)
 	var launch: String = info.get("launch", "")
-	_take(float(info.get("dmg", 10.0)), dir, heavy)
+	_take(float(info.get("dmg", 10.0)), dir, heavy, bool(info.get("arena_free", false)))
 	if state == S.DEAD:
 		return 0
 	if boss:
@@ -950,14 +1035,21 @@ func _die(dir: Vector3) -> void:
 	var cols: Array = def["cols"]
 	if _last_src == "me" and not boss:
 		Combat.hitstop(0.05)      # 2026-11-30 击杀顿一下（首领另有慢动作）
-	Vfx.death_burst(center(), cols[2])
-	Vfx.debris(center(), dir + Vector3.UP * 0.4, chip_colors(), (26 if boss else 12) / (2 if _anim != null else 1), 7.0, 1.6 * _size)
-	Sfx.play("execute" if boss else "hit_heavy", -3.0, 0.9)
+	var mid := center()
+	var glitched := _leave_corpse()
+	if not glitched:
+		Vfx.death_burst(mid, cols[2])
+		Vfx.debris(mid, dir + Vector3.UP * 0.4, chip_colors(), (26 if boss else 12) / (2 if _anim != null else 1), 7.0, 1.6 * _size)
 	if boss:
-		Vfx.shockwave(center(), Vector3.UP, cols[2], 3.0)
+		Sfx.play_at("boss_sf_die", mid, 1.0, 1.0, 40.0, 300.0)
+	else:
+		_cry("die", -4.0)
+	if _last_src == "me":
+		Sfx.play("kill", -5.0)      # 击败确认：只给主角自己打死的
+	if boss:
+		Vfx.shockwave(mid, Vector3.UP, cols[2], 3.0)
 		Combat.slowmo(0.25, 0.25, 0.4)
 	died.emit(self)
-	_leave_corpse()
 	queue_free()
 
 
@@ -994,7 +1086,7 @@ func _fire(n: int) -> void:
 		var mi := Vfx.persistent_sprite(cols[2], 2)
 		_bolts.append([mi, from, d.rotated(Vector3.UP, a) * (26.0 + 2.0 * float(region)), 2.4])
 	Vfx.cast_flash(from, cols[2], 0.6 * _size)
-	Sfx.play("swing", -9.0, 1.4)
+	_cry("shot", -7.0)
 
 
 func _tick_bolts(dt: float) -> void:
@@ -1024,7 +1116,16 @@ func _tick_bolts(dt: float) -> void:
 
 # ---------- 每帧 ----------
 
+var _idle_acc := 0.0
+
 func _process(dt: float) -> void:
+	# 2026-12-11 PK-01：30 米外闲逛的怪三帧想一次（错开；攒着的时间一起算，走得一样快）
+	if state == S.IDLE and not puppet and brain == null and player != null and _bolts.is_empty():
+		_idle_acc += dt
+		if (Engine.get_process_frames() + get_instance_id()) % 3 != 0 and global_position.distance_squared_to(player.global_position) > 900.0:
+			return
+		dt = _idle_acc
+	_idle_acc = 0.0
 	var cdt := Combat.cdt(dt)
 	_t += cdt
 	_cd -= cdt
@@ -1045,8 +1146,6 @@ func _process(dt: float) -> void:
 			rotation.y = _facing
 			_tick_flash(dt)
 			_drive_anim(_vel.length())
-			if _bar.visible:
-				_bar.scale.x = maxf(hp / hp_max, 0.001)
 			return
 	var lured := _target_valid()
 	var pc: Vector3 = (decoy.call("center") as Vector3) if lured else player.center()
@@ -1068,7 +1167,9 @@ func _process(dt: float) -> void:
 	match (state if bmode == 0 else -1):
 		S.IDLE:
 			# 刷怪点的怪离点太远（追丢了正往回走）：先回到拴绳六成以内再认人，回去的路上走快一点
-			var homing := anchor.is_finite() and Vector2(p.x - anchor.x, p.z - anchor.z).length() > LEASH * (2.0 if boss else 1.0) * 0.6
+			if _rules.is_empty():
+				_rules = Turns.tier(lv)
+			var homing := anchor.is_finite() and Vector2(p.x - anchor.x, p.z - anchor.z).length() > (LEASH * 2.0 if boss else float(_rules[5])) * 0.6
 			_wander_t -= cdt
 			if _wander_t <= 0.0:
 				_wander_t = randf_range(2.0, 5.0)
@@ -1079,15 +1180,35 @@ func _process(dt: float) -> void:
 			_vel = w.limit_length(1.0) * _spd * (0.6 if homing else 0.25)
 			if w.length() > 0.5:
 				_facing = lerp_angle(_facing, atan2(-w.x, -w.z), 1.0 - exp(-4.0 * cdt))
-			if not homing and (lured or (dist < AGGRO * (1.6 if boss else 1.0) and not player.dun_active)):
-				_enter(S.CHASE)
-				Vfx.glint(center() + Vector3.UP * _size, cols[2], 1.0 * _size)
+			if not homing and (lured or (dist < (AGGRO * 1.6 if boss else float(_rules[4])) and not player.dun_active)):
+				if boss or Turns.may_join(_prey_id(), lv):
+					_enter(S.CHASE)
+					if not boss:
+						_tkey = _prey_id()
+						Turns.enter(self, _tkey, 0)
+						_cd = maxf(_cd, 0.6)
+					Vfx.glint(center() + Vector3.UP * _size, cols[2], 1.0 * _size)
+				else:
+					# 追的已经够多了：站在原地盯着，等有空位
+					_vel = _vel.move_toward(Vector3.ZERO, 20.0 * cdt)
+					_facing = lerp_angle(_facing, atan2(-fdir.x, -fdir.z), 1.0 - exp(-5.0 * cdt))
 		S.CHASE:
 			_facing = lerp_angle(_facing, atan2(-fdir.x, -fdir.z), 1.0 - exp(-8.0 * cdt))
 			if roaming:
 				home = p
-			if p.distance_to(home) > LEASH * (2.0 if boss else 1.0) or dist > 90.0:
+			if not boss:
+				if _rules.is_empty():
+					_rules = Turns.tier(lv)
+				var pk := _prey_id()
+				if pk != _tkey:
+					_turn = false
+					Turns.enter(self, pk, _tkey)
+					_tkey = pk
+				elif _t < cdt * 1.5:
+					Turns.enter(self, pk, 0)      # 被打醒的（没走名额那一关）
+			if p.distance_to(home) > (LEASH * 2.0 if boss else float(_rules[5])) or dist > 90.0:
 				_enter(S.IDLE)
+				Turns.leave(self, _tkey)
 				home = p if not anchor.is_finite() else anchor      # 刷怪点的怪：走回点上
 				if anchor.is_finite():
 					_wander_t = 0.0
@@ -1097,6 +1218,9 @@ func _process(dt: float) -> void:
 				if not _ranged or boss:
 					# 近战的：身体表面停在离对方 KEEP_SURF 米的地方（两个条件取近的那个不再往前拱）
 					want = fdir * _spd * clampf(minf(dist - keep, sdist - KEEP_SURF) / 2.0, -0.6, 1.0)
+				var mine := _my_turn(dist)
+				if not mine:
+					want = _circle(fdir, dist if _ranged else sdist, cdt)
 				_vel = _vel.move_toward(want, 40.0 * cdt)
 				if _float:
 					hover = clampf(pc.y - 0.9, gy + 1.5, gy + 60.0)
@@ -1106,9 +1230,9 @@ func _process(dt: float) -> void:
 					_slam_pos = Vector3(p.x, gy, p.z)
 					_vel = Vector3.ZERO
 					Vfx.cast_charge(_slam_pos + Vector3.UP * 0.2, Color(1.0, 0.3, 0.2), 1.0)
-					Sfx.play("swing_heavy", -6.0, 0.6)
-				elif _cd <= 0.0 and ((_ranged and dist < 26.0) or dist < 2.6 * _size + 0.8 or in_front):
-					_enter(S.WIND, (0.55 if not boss else 0.7) * (Combat.SUP_WIND if Combat.sup_left(self) > 0.0 else 1.0))      # 神识压制：前摇变长
+					_cry("attack", -3.0)
+				elif mine and _cd <= 0.0 and ((_ranged and dist < 26.0) or dist < 2.6 * _size + 0.8 or in_front):
+					_enter(S.WIND, (0.55 * float(_rules[6]) if not boss else 0.7) * (Combat.SUP_WIND if Combat.sup_left(self) > 0.0 else 1.0))      # 神识压制：前摇变长
 					Vfx.glint(center() + fdir * 0.6 * _size, Color(1.0, 0.9, 0.8), 0.9 * _size)
 		S.WIND:
 			_vel = _vel.move_toward(-fdir * 1.5, 30.0 * cdt)
@@ -1125,7 +1249,7 @@ func _process(dt: float) -> void:
 					_vel = fdir * clampf(minf(dist - 1.0, sdist - 0.8), 0.0, 6.0 * _size) / 0.12
 					if _float or lured or player.st != Player.St.GROUND:
 						_vel.y = clampf(to.y, -6.0, 8.0) / 0.12
-					Sfx.play("swing_heavy" if boss else "swing", -7.0, 0.85)
+					_cry("attack", -6.0 if not boss else -2.0)
 		S.STRIKE:
 			if not _hit_done and _t >= 0.12:
 				_hit_done = true
@@ -1133,6 +1257,8 @@ func _process(dt: float) -> void:
 					var res := _hit_player(atk * (1.5 if boss else 1.0), boss, to.normalized(), false)
 					if res == 2:
 						_enter(S.STUN, 1.0)
+					elif res == 0 and _turn:
+						_yield_turn(float(_rules[3]) + Turns.HIT_REST)      # 刚挨了一下：让人喘口气
 			if _t >= 0.12:
 				_vel = _vel.move_toward(Vector3.ZERO, 90.0 * cdt)
 			if _t >= _dur and state == S.STRIKE:
@@ -1218,5 +1344,3 @@ func _process(dt: float) -> void:
 		_body.rotation.x = lerp_angle(_body.rotation.x, (-0.35 if _anim == null else -0.1) if state == S.STRIKE else 0.0, 1.0 - exp(-12.0 * cdt))
 	_tick_flash(dt)
 	_drive_anim(_vel.length())
-	if _bar.visible:
-		_bar.scale.x = maxf(hp / hp_max, 0.001)

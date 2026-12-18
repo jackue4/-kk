@@ -1,6 +1,6 @@
 extends "res://scripts/xiu_map_selftest.gd"
 ## 开箱爆出 / 拾取光圈 / 顶部获得提示的自检（2026-11-30）：`-- --loot-test [--touch]`（main.gd 的探针表 load 这个脚本），打印 [xiu] 各项。
-## 正常开机到主城 → 进木兰草原（测试存档）：
+## 正常开机到主城 → 进涩谷（测试存档）：
 ##   1 站在一只藏物陶罐边读条 → 东西一件件炸出来（截图爆开那一下 / 半空 / 落地），量都落稳了没有、落点离罐子多远
 ##   2 一件件点拾取 → 光圈先让开再飞进身体（截图半路）→ 顶部弹「获得」（截图）；近处起飞的光圈让开多远、飞到了几个、背包进了几件
 ##   3 摆一个本机的储物袋，走到跟前 → 自己炸开散一地
@@ -11,7 +11,7 @@ func _run() -> void:
 	await wait(1.5)
 	player = m.get("player")
 	cam = m.get("cam")
-	arg = "mulan"
+	arg = "city"
 	say("开箱 / 拾取表现自检：测试存档 %s" % Profile.test_mode())
 	if await enter(2):
 		await _loot_steps()
@@ -24,7 +24,7 @@ func _fy(x: float, z: float, hint: float) -> float:
 	return float(mgr.call("_floor", x, z, hint))
 
 
-## 木兰草原的关卡没有 floor_at（新图才有）：落脚用管理器的 _floor
+## 落脚用管理器的 _floor（老木兰草原没有 floor_at 时留下的写法，涩谷照样能用）
 func put(p: Vector3) -> void:
 	player.force_ground()
 	player.global_position = Vector3(p.x, _fy(p.x, p.z, p.y + 1.0) + 0.05, p.z)
@@ -222,4 +222,26 @@ func _loot_steps() -> void:
 			herb_ok = absf(q1.y - _fy(q1.x, q1.z, q1.y + 1.0)) < 0.3 and Vector2(q1.x - dp.x, q1.z - dp.z).length() > 0.5
 	check("单件掉落也弹出来落地、传承材料自己吸过来", flying == 2 and herb_ok and int(orb.get("n_arrived")) - a1 >= 1,
 			"刚掉时在飞 %d / 2，灵草落稳在旁边 %s，吸过来的光圈 %d" % [flying, str(herb_ok), int(orb.get("n_arrived")) - a1])
+
+	# ---- 5 品阶光柱（2026-12-14 重做，scripts/loot_beam.gd）：稀有 / 史诗 / 传说各掉一件 + 一只箱子，落稳后光柱都立起来；拍一张（远近 / 两档渲染器的样子看 _tasks/loot_beam/lab.tscn）----
+	var bp := player.global_position + Vector3(0.0, 0.0, -7.0)
+	for bt in 3:
+		mgr.call("_drop_item", bp + Vector3(float(bt - 1) * 3.2, 0.0, 0.0), Items.gear(bt + 2, bt), 0.5)
+	var bcp := bp + Vector3(6.4, 0.0, -1.0)
+	bcp.y = float(_fy(bcp.x, bcp.z, bcp.y + 1.0))
+	mgr.call("_drop_chest", bcp, [Items.gear(4, 0)], "精英的遗物", "", false)
+	_aim_at(bp)
+	await wait(2.6)
+	await _shot("5_beam_near")
+	var beams := 0
+	for pk7: Variant in mgr.get("_pickups"):
+		if not is_instance_valid(pk7) or bool(pk7.get("_air")):
+			continue
+		for c7: Node in (pk7 as Node).get_children():
+			var mi7 := c7 as MeshInstance3D
+			if mi7 != null and mi7.visible and mi7.material_override is ShaderMaterial \
+					and (mi7.material_override as ShaderMaterial).shader.resource_path.ends_with("loot_beam.gdshader") \
+					and absf(mi7.scale.x - 1.0) < 0.05:
+				beams += 1
+	check("法宝阶以上 / 箱子落稳后立起光柱", beams >= 4, "立着的光柱 %d 根（应 ≥ 4）" % beams)
 	keep = false

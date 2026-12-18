@@ -529,7 +529,7 @@ static func lob(from: Vector3, to: Vector3, dur: float, aw: bool, shadow_r := 4.
 		var fw := v if v.length_squared() > 0.01 else (to - from)
 		s.global_transform = Transform3D(_look(fw).rotated(_look(fw).x, sin(u * 18.0) * 0.25).scaled(Vector3.ONE * 0.62), p), 0.0, 1.0, maxf(dur, 0.05))
 	_expire(sk, dur + 1.0)
-	sfx("whoosh_fist", -8.0, 0.7)
+	sfx("elem_ghost_cast", -8.0, 0.91)
 	return sk
 
 
@@ -582,7 +582,7 @@ static func burst(c: Vector3, r: float, aw: bool, big := false) -> void:
 	Vfx.space_ring(c, minf(r * 0.5, 3.0), g, 0.38, 0.045)
 	if big:
 		DragonBreath.needles_p(c, Vector3.UP, 1, puff_pal(aw), r * 0.9, 0.36, 0.09, 18)
-	sfx("frost_wave", -6.0, 0.6)
+	sfx("inh_youzhang_shihun_sig", -2.0, 1.0)
 
 
 # ---------------------------------------------------------------- Z 鬼爪
@@ -743,7 +743,7 @@ static func fin_stream(from: Vector3, to: Vector3, dur: float, aw: bool) -> void
 		node.set_meta("acc", acc)
 		return true, 90)
 	QiFx.wave(top, 9.0, glow(aw), dur, true, 0.06)
-	sfx("portal", -6.0, 0.6)
+	sfx("elem_ghost_cast", -6.0, 0.88)
 
 
 ## 终结大骷髅：在 to 上空现形长大（grow 秒），张嘴。返回节点

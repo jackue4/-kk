@@ -51,6 +51,10 @@ static var time_offset := 0.0
 static var _scenes := {}        # 模型键 → PackedScene（或 null）
 static var _boxes := {}         # 模型键 → 模型本身的包围盒（模型根的本地坐标）
 static var _cs_ref: Array = []  # 校验过的那份 cells（同一个数组就不再逐格查类型）
+# 渲染每帧只读确认缓存，账号版本或连接变化时才复制一次 96 格。
+static var _remote_data: Dictionary = {}
+static var _remote_view_revision := -1
+static var _remote_view_owner := 0
 
 var font: Font
 var mobile := false
@@ -67,6 +71,8 @@ var _label_t := 0.0
 var _save_t := -1.0             # >0：这么多秒后存档（连种时不每格都写一次）
 var _hold_sow := false
 var _hold_t := 0.0
+var _remote_actions: Variant
+var _remote_gesture: Dictionary = {}
 var _fields: Array = []         # 每块地：{root, label, lock, ripe(MeshInstance3D), ripe_sig, ripe_n}
 var _groups := {}               # 模型键 → {mmis: [MultiMeshInstance3D], parts: [Transform3D], cells: [格]}
 var _cell_xf: Array = []        # 每格：这一株的摆放（不含模型里各部件自己的变换）；空格 = null
@@ -80,7 +86,7 @@ var _cursor: MeshInstance3D     # 播种时下一格的位置
 var _ui: CanvasLayer
 var _th: Theme
 var _shade: ColorRect           # 灵种背包（整屏一层，点暗处关）
-var _tab := 0                   # 0 灵草 / 1 灵果
+var _tab := 0                   # 0 异植 / 1 灵果
 var _pick := ""                 # 背包里点中的那一种（点「选择」才拿到手上）
 var _chip: Button               # 手里拿着的灵种（点它也能打开背包）
 var _chip_id := "?"
@@ -89,7 +95,8 @@ var _mouse_was_captured := false
 
 
 static func now() -> float:
-	return Time.get_unix_time_from_system() + time_offset
+	# 联机用服务端锚点与单调时钟，本机日期和自检偏移只服务离线玩法。
+	return float(Profile.remote_farm_now_ms()) / 1000.0 if Profile.is_remote() else Time.get_unix_time_from_system() + time_offset
 
 
 func _ready() -> void:
@@ -126,6 +133,20 @@ static func cell_local(c: int) -> Vector3:
 
 
 static func data() -> Dictionary:
+	if Profile.is_remote():
+		var actions := Profile.remote_actions()
+		var owner := actions.get_instance_id() if actions != null else 0
+		var revision: int = actions.view_revision() if actions != null else 0
+		if _remote_data.is_empty() or revision != _remote_view_revision or owner != _remote_view_owner:
+			_remote_view_revision = revision
+			_remote_view_owner = owner
+			_remote_data = Profile.remote_farm()
+			if _remote_data.is_empty():
+				var empty_cells: Array = []
+				for c in cell_count():
+					empty_cells.append({})
+				_remote_data = {"seed": "", "cells": empty_cells}
+		return _remote_data
 	var d := Profile.data()
 	if not (d.get("farm") is Dictionary):
 		d["farm"] = {}
@@ -175,7 +196,7 @@ static func field_unlocked(f: int) -> bool:
 static func lock_text(f: int) -> String:
 	if not Unl.has("farm"):
 		return "灵田 · %s" % Unl.lock_text("farm")
-	return "这块灵田要到%s期才能开垦" % str(Realm.LIST[int(FarmData.FIELD_REALM[f])]["name"])
+	return "这块灵田要到%s才能开垦" % str(Realm.LIST[int(FarmData.FIELD_REALM[f])]["name"])
 
 
 ## 有几株熟了可以收（进农场时提示）
@@ -198,7 +219,12 @@ static func status(c: int) -> Dictionary:
 	if p.is_empty():
 		return {}
 	var dur := float(p["grow"])
-	var el := now() - float(st.get("t0", now()))
+	var el: float
+	if Profile.is_remote():
+		# 服务端时间先按整数毫秒做差，避免成熟边界因大 Unix 秒浮点相减漂移。
+		el = float(Profile.remote_farm_now_ms() - int(st.get("planted_at_ms", 0))) / 1000.0
+	else:
+		el = now() - float(st.get("t0", now()))
 	return {"plant": p, "p": clampf(el / dur, 0.0, 1.0), "left": maxf(dur - el, 0.0)}
 
 
@@ -206,6 +232,10 @@ static func status(c: int) -> Dictionary:
 
 ## 种下一格（灵石当场扣）：返回 "" 或者为什么种不了
 func sow(c: int, id: String, free := false) -> String:
+	if Profile.is_remote():
+		if free or not _send_farm({"op": "sow", "cell": c, "seed": id, "count": 1}):
+			return "请等待灵田确认后再播种"
+		return ""
 	var p := FarmData.plant(id)
 	if p.is_empty() or c < 0 or c >= cell_count():
 		return "没有这种灵种"
@@ -214,7 +244,7 @@ func sow(c: int, id: String, free := false) -> String:
 	if not cell_state(c).is_empty():
 		return "这一格已经种着东西"
 	if Profile.realm() < int(p["realm"]):
-		return "%s要%s期才种得活" % [p["name"], str(Realm.LIST[int(p["realm"])]["name"])]
+		return "%s要%s才种得活" % [p["name"], str(Realm.LIST[int(p["realm"])]["name"])]
 	if not free:
 		if Profile.lingshi() < int(p["price"]):
 			return "灵石不够（%s的灵种一颗 %d）" % [p["name"], int(p["price"])]
@@ -251,13 +281,17 @@ func _sow_next() -> bool:
 	if err != "":
 		_say(err)
 		return false
-	Sfx.play("ui_click", -10.0, 0.9 + _rng.randf() * 0.25)
+	Sfx.play("farm_plant", -9.0, 0.9 + _rng.randf() * 0.25)
 	return true
 
 
 ## 收：这块地熟了的全收进仓库。返回 {got: {物品名: 个数}, cells: 收了几株, left: 熟了但仓库放不下、留在地里的几株}
 func harvest_field(f: int) -> Dictionary:
 	var out := {"got": {}, "cells": 0, "left": 0}
+	if Profile.is_remote():
+		if not _send_farm({"op": "harvest", "field": f}):
+			_say("请等待灵田确认后再收获")
+		return out
 	if f < 0 or not field_unlocked(f):
 		return out
 	var ripe: Array = []
@@ -290,7 +324,7 @@ func harvest_field(f: int) -> Dictionary:
 	refresh_all()
 	for i in gone.size():
 		_leave(int(gone[i][0]), str(gone[i][1]), gone[i][2], float(i) * 0.035)
-	Sfx.play("pickup", -6.0, 1.1)
+	Sfx.play("farm_harvest", -5.0)
 	_show_gain(got, int(out["left"]))
 	return out
 
@@ -346,6 +380,9 @@ func press(can_hold := true) -> void:
 		"harvest":
 			harvest_field(cur_field)
 		"sow":
+			if Profile.is_remote():
+				_start_remote_sow(can_hold)
+				return
 			if _sow_next():
 				_hold_sow = can_hold
 				_hold_t = HOLD_FIRST
@@ -380,6 +417,7 @@ func _input(e: InputEvent) -> void:
 func set_on(v: bool) -> void:
 	on = v
 	_hold_sow = false
+	_remote_gesture.clear()
 	_was_field = -2
 	var t := _touch()
 	if t != null:
@@ -394,6 +432,7 @@ func set_on(v: bool) -> void:
 			_save_t = -1.0
 			Profile.save()
 	else:
+		_connect_remote_farm()
 		refresh_all()
 
 
@@ -409,6 +448,168 @@ func _say(text: String, hold := 1.8) -> void:
 		say.call(text, hold)
 
 
+# ---------- 联机播收 ----------
+
+func _connect_remote_farm() -> void:
+	var actions := Profile.remote_actions()
+	if actions == _remote_actions:
+		return
+	if _remote_actions != null:
+		if _remote_actions.farm_finished.is_connected(_remote_farm_finished):
+			_remote_actions.farm_finished.disconnect(_remote_farm_finished)
+		if _remote_actions.refreshed.is_connected(_remote_farm_refreshed):
+			_remote_actions.refreshed.disconnect(_remote_farm_refreshed)
+	_remote_actions = actions
+	_remote_gesture.clear()
+	if actions != null:
+		actions.farm_finished.connect(_remote_farm_finished)
+		actions.refreshed.connect(_remote_farm_refreshed)
+
+
+func _send_farm(action: Dictionary) -> bool:
+	_connect_remote_farm()
+	return _remote_actions != null and _remote_actions.farm_action(action)
+
+
+func _farm_button_held() -> bool:
+	return Input.is_action_pressed("attack") or Input.is_action_pressed("hub_use")
+
+
+func _start_remote_sow(can_hold: bool) -> void:
+	_connect_remote_farm()
+	if not _remote_gesture.is_empty():
+		_say("正在等待本次播种")
+		return
+	var cell := next_empty(cur_field)
+	var id := seed_id()
+	if cell < 0 or id.is_empty():
+		return
+	if not can_hold or not _farm_button_held():
+		var err := sow(cell, id)
+		if err != "":
+			_say(err)
+		return
+	# 按下只取服务端凭据。松开前只累计请求格数，不提前扣款或画出作物。
+	var limit := 0
+	var cs := cells()
+	for i in GRID * GRID:
+		if (cs[cur_field * GRID * GRID + i] as Dictionary).is_empty():
+			limit += 1
+	_remote_gesture = {"cell": cell, "field": cur_field, "seed": id, "count": 1,
+		"limit": maxi(1, limit), "timer": HOLD_FIRST, "released": false, "hold": ""}
+	if not _send_farm({"op": "hold", "cell": cell, "seed": id}):
+		_remote_gesture.clear()
+		_say("请等待灵田确认后再播种")
+
+
+func _valid_remote_gesture() -> bool:
+	return on and not blocked and not bag_open() and cur_field == int(_remote_gesture.field) and seed_id() == str(_remote_gesture.seed)
+
+
+func _finish_remote_sow() -> void:
+	if _remote_gesture.is_empty() or not bool(_remote_gesture.released) or str(_remote_gesture.hold).is_empty():
+		return
+	if not _valid_remote_gesture():
+		_remote_gesture.clear()
+		return
+	var action := {"op": "sow", "cell": int(_remote_gesture.cell), "seed": str(_remote_gesture.seed),
+		"count": int(_remote_gesture.count), "holdId": str(_remote_gesture.hold)}
+	_remote_gesture.clear()
+	if not _send_farm(action):
+		_say("请等待灵田确认后再播种")
+
+
+func _tick_remote_sow(dt: float) -> void:
+	if _remote_gesture.is_empty():
+		return
+	if not _valid_remote_gesture():
+		_remote_gesture.clear()
+		return
+	if not _farm_button_held():
+		_remote_gesture.released = true
+	elif not bool(_remote_gesture.released):
+		_remote_gesture.timer = float(_remote_gesture.timer) - dt
+		while float(_remote_gesture.timer) <= 0.0 and int(_remote_gesture.count) < int(_remote_gesture.limit):
+			_remote_gesture.timer = float(_remote_gesture.timer) + HOLD_EVERY
+			_remote_gesture.count = int(_remote_gesture.count) + 1
+	if int(_remote_gesture.count) >= int(_remote_gesture.limit):
+		_remote_gesture.released = true
+	_finish_remote_sow()
+
+
+func _remote_farm_refreshed() -> void:
+	if on:
+		refresh_all()
+
+
+func _remote_farm_finished(result: Dictionary) -> void:
+	if not bool(result.get("ok", false)):
+		_remote_gesture.clear()
+		if not on:
+			return
+		match str(result.get("code", "")):
+			"FARM_FIELD_RANGE", "FARM_CELL_NOT_NEAREST":
+				_say("请站在灵田旁，等待服务器确认位置")
+			"INSUFFICIENT_LINGSHI":
+				_say("灵石不足")
+			"RATE_LIMITED", "BUSY":
+				_say("操作太快，请稍后再试")
+			"ACCOUNT_REFRESHED":
+				_say("灵田已同步，请核对地格")
+			_:
+				_say("灵田操作未确认，请重试")
+		return
+	match str(result.get("op", "")):
+		"hold":
+			if not _remote_gesture.is_empty():
+				_remote_gesture.hold = str(result.get("requestId", ""))
+				_finish_remote_sow()
+		"choose":
+			if on:
+				close_bag()
+				_say("手里拿着 %s 的灵种" % FarmData.plant(str(result.get("seed", ""))).get("name", ""))
+		"sow":
+			if not on:
+				return
+			var planted: Array = result.get("cells", [])
+			for c: Variant in planted:
+				var cell := int(c)
+				if cell >= 0 and cell < cell_count():
+					_pop[cell] = 0.0
+			refresh_all()
+			var reason := str(result.get("limited", ""))
+			var suffix := "，灵石不足" if reason == "funds" else ("，空格已种满" if reason == "full" else "")
+			_say("已播种 %d 格%s" % [planted.size(), suffix])
+			Sfx.play("ui_click", -10.0, 1.0)
+		"harvest":
+			if on:
+				_show_remote_harvest(result)
+
+
+func _show_remote_harvest(result: Dictionary) -> void:
+	# 收获飘字和动画都取匹配私有版本的服务端回执，不能用客户端计算的产量。
+	var got := {}
+	var gathered: Dictionary = result.get("got", {})
+	for id: String in gathered:
+		var crop := FarmData.plant(id)
+		if not crop.is_empty():
+			got[FarmData.out_name(crop)] = int(gathered[id])
+	var left := int(result.get("left", 0))
+	if got.is_empty():
+		_say("仓库满了，熟株留在地里" if left > 0 else "这里还没有成熟的植株")
+		return
+	var gone: Array = []
+	for c: Variant in result.get("cells", []):
+		var cell := int(c)
+		if cell >= 0 and cell < _cell_grp.size() and _cell_grp[cell] != null and _cell_xf[cell] is Transform3D:
+			gone.append([cell, str(_cell_grp[cell][0]), _cell_xf[cell]])
+	refresh_all()
+	for i in gone.size():
+		_leave(int(gone[i][0]), str(gone[i][1]), gone[i][2], float(i) * 0.035)
+	Sfx.play("pickup", -6.0, 1.1)
+	_show_gain(got, left)
+
+
 # ---------- 每帧 ----------
 
 func tick(dt: float) -> void:
@@ -422,8 +623,10 @@ func tick(dt: float) -> void:
 		if _save_t <= 0.0:
 			_save_t = -1.0
 			Profile.save()
-	# 按住「播种」连种
-	if _hold_sow:
+	# 联机只合并请求格数，离线才逐格直接写入本机存档。
+	if Profile.is_remote():
+		_tick_remote_sow(dt)
+	elif _hold_sow:
 		var held := Input.is_action_pressed("attack") or Input.is_action_pressed("hub_use")
 		if not held or blocked or bag_open():
 			_hold_sow = false
@@ -788,7 +991,7 @@ func _make_field(f: int) -> Dictionary:
 	ll.modulate = Color(0.22, 0.14, 0.08)
 	ll.outline_size = 0
 	ll.double_sided = false
-	ll.text = "%s期开垦" % str(Realm.LIST[maxi(int(FarmData.FIELD_REALM[f]), 1)]["name"])      # 2026-12-02：灵田筑基开放，第一块也写筑基
+	ll.text = "%s开垦" % str(Realm.LIST[maxi(int(FarmData.FIELD_REALM[f]), 1)]["name"])      # 2026-12-02：灵田筑基开放，第一块也写筑基
 	ll.position = Vector3(0.0, 1.15, sz + 0.13)
 	lock.add_child(ll)
 	# 头顶一行字（长势）
@@ -902,7 +1105,7 @@ func open_bag() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_bag_anim = "open"
 	_build_bag()
-	Sfx.play("ui_click", -6.0)
+	Sfx.play("ui_page_open", -9.0)
 
 
 func close_bag() -> void:
@@ -926,7 +1129,11 @@ func choose(id: String) -> String:
 	if p.is_empty():
 		return "没有这种灵种"
 	if Profile.realm() < int(p["realm"]):
-		return "%s要%s期才种得活" % [p["name"], str(Realm.LIST[int(p["realm"])]["name"])]
+		return "%s要%s才种得活" % [p["name"], str(Realm.LIST[int(p["realm"])]["name"])]
+	if Profile.is_remote():
+		if not _send_farm({"op": "choose", "seed": id}):
+			return "请等待灵田确认后再选种"
+		return ""
 	data()["seed"] = id
 	_save_t = 0.05
 	close_bag()
@@ -1028,7 +1235,7 @@ func _build_bag() -> void:
 		if (str(p["out"]) == "herb") == (_tab == 0):
 			n_here += 1
 	for ti in 2:
-		var tb := _button(["灵 草", "灵 果"][ti], 168.0, "white")
+		var tb := _button(["异 植", "灵 果"][ti], 168.0, "white")
 		tb.set("selected", ti == _tab)
 		tb.set("icon_name", "seed" if ti == 0 else "pill")
 		var tv := ti
@@ -1039,7 +1246,7 @@ func _build_bag() -> void:
 	var gap2 := Control.new()
 	gap2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_child(gap2)
-	tabs.add_child(_lbl("%s %d 种" % [["灵草", "灵果"][_tab], n_here], 21, VK.SOFT))
+	tabs.add_child(_lbl("%s %d 种" % [["异植", "灵果"][_tab], n_here], 21, VK.SOFT))
 	# 格子
 	var grid := GridContainer.new()
 	grid.columns = 4
@@ -1065,7 +1272,7 @@ func _build_bag() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(hint)
-	var go := _button(("需%s期" % str(Realm.LIST[int(sel["realm"])]["name"])) if locked else "选 择", 236.0, "pink", 70.0)
+	var go := _button(("需%s" % str(Realm.LIST[int(sel["realm"])]["name"])) if locked else "选 择", 236.0, "pink", 70.0)
 	go.set("arrow", not locked)
 	go.set("shine", not locked)
 	go.disabled = locked or sel.is_empty()
@@ -1146,7 +1353,7 @@ func _build_detail(sel: Dictionary, locked: bool) -> Control:
 	var rlm := str(Realm.LIST[int(sel["realm"])]["name"])
 	var rows := [["灵种", "%d 灵石 / 株" % int(sel["price"])], ["收获", "%s ×%s / 株" % [FarmData.out_name(sel), ns]],
 			["卖出", "每个 %d 灵石" % val], ["周期", FarmData.dur_text(float(sel["grow"]))],
-			["境界", ("%s期起可种" % rlm) if not locked else ("要%s期才种得活" % rlm)]]
+			["境界", ("%s起可种" % rlm) if not locked else ("要%s才种得活" % rlm)]]
 	for r: Array in rows:
 		var rb := PanelContainer.new()
 		rb.add_theme_stylebox_override("panel", VK.sbox({"fill": VK.BG, "skew": 0.1, "margin_h": 16.0, "margin_v": 5.0}))
@@ -1282,7 +1489,7 @@ func _draw_card(b: Button, p: Dictionary, tex: Texture2D, selected: bool, locked
 	var body := VK.body()
 	VK.text(b, body, nm, r.position.x + r.size.x * 0.5, r.position.y + 171.0, VK.fit_fs(body, nm, 21, r.size.x - 14.0, 18), VK.SOFT if locked else VK.INK, 1)
 	# 底下一枚斜胶囊：成熟要多久（没开放的：粉底「需X期」）
-	var pt := ("需%s期" % str(Realm.LIST[int(p["realm"])]["name"])) if locked else FarmData.dur_text(float(p["grow"]))
+	var pt := ("需%s" % str(Realm.LIST[int(p["realm"])]["name"])) if locked else FarmData.dur_text(float(p["grow"]))
 	var pfs := 20
 	var ptw := VK.text_w(body, pt, pfs) + (0.0 if locked else 26.0)
 	var pill := Rect2(Vector2(r.position.x + (r.size.x - ptw - 30.0) * 0.5, r.position.y + 187.0), Vector2(ptw + 30.0, 29.0))

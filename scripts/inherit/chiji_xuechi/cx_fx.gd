@@ -630,7 +630,7 @@ static func cage_crush(center: Vector3, aw: bool) -> void:
 	CgFx.needles(center + Vector3.UP * 1.0, Vector3.UP, 1, g, false, 3.5, 0.3, 0.08, 18)
 	Vfx.shockwave(center + Vector3.UP * 0.6, Vector3.UP, g, 1.4)
 	sfx("punch_heavy", -4.0, 0.7)
-	sfx("rock_break", -6.0, 0.9)
+	sfx("elem_wood_grow", -6.0, 0.97)
 
 
 # ---------------------------------------------------------------- 觉醒 / 终结

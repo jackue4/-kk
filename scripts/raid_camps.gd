@@ -5,9 +5,8 @@ const Data := preload("res://scripts/raid_data.gd")
 ##
 ## 以前（导演 _director / spawn_wave）是围着「我」这个人刷：点数随时间攒、一拨拨刷在我身边 28 ~ 90 米、离我 150 米就收掉。
 ## 飞到别处落地要等导演重新攒点、一拨拨补，联机里每个人各刷各的。现在：
-##   · 刷怪点是世界的一部分：32 米一格的网格（3456 / 32 = 108，循环世界首尾正好接上），每格按固定种子抖一个点、按区域的
-##     概率决定有没有（各区域能站的地多少不一样：概率按「站在陆地上时身边百来米内的怪数」大致拉齐）；水上 / 海外 / 巢穴 / 撤离点 / 主城 / 搜点旁边不放；所有人、每一局都一样（跟搜点一样可以记图）。
-##   · 每个点几只什么怪也是定死的（同 spawn_wave：小怪 3 ~ 5 只一群、巨汉 1 ~ 2 只；一成的点是精英带两只随从），
+##   · 刷怪点是世界的一部分：关卡点表给的（geo.camp_points，见 use_points），所有人、每一局都一样（跟搜点一样可以记图）。
+##   · 每个点几只什么怪也是定死的（按图名 + 点下标的固定种子排），
 ##     只有「哪几只死了、什么时候死的」是状态；死了的按世界时钟（联机 = 房间时钟，大家一样）过 RESPAWN 秒复活。
 ##   · 「加载」只是这台机器的事：点离我 MAT_R 米以内、我没在急飞（御剑水平速度 > TRAVEL_V），才把还活着的那几只建出来；
 ##     离我 FREE_R 米以外、怪都闲着就收回去（死活照记）。急飞的时候不建、把身后闲着的收掉，省下来的给地形流式加载。
@@ -16,12 +15,9 @@ const Data := preload("res://scripts/raid_data.gd")
 ##     撞车了（两人同时建）编号大的那个悄悄收掉自己那份。怪死了把「第几个点第几只」编进 send_mob_dead 的 lair 字段
 ##     （负数，-2 - 编码；巢穴只认 >= 0，所以不用改 net.gd），所有人都记上这只死了。
 ## 全图同屏上限（mob_cap）、怪的数值、心得 / 掉落规则都没动；导演的游荡首领、搜点守卫、对手修士的「喂怪」照旧。
-## 自检：raid_pace_test.gd 的 --pace-spawn（落地多久看得见 / 够得着）、--raid-pace（杀怪节奏，--spawn-old 是改之前的导演）。
+## 2026-12-10：老导演（spawn_wave）和 --spawn-old / --camps 开关随木兰草原删了，刷怪点恒开；木兰草原那套 32 米网格布局（camp / _layout）也删了，
+## 现在的图（涩谷 / 旧金山）都走点表（use_points）。
 
-const CELL := 32.0
-const N := 108                      # LOOP / CELL
-const SALT := 20261121
-const P := [0.36, 0.52, 0.36, 0.34, 0.36]        # 各区域一格里有刷怪点的概率
 const RESPAWN := [75.0, 75.0, 75.0, 75.0, 75.0]  # 一只死了多少秒（世界时钟）复活；按 --raid-pace 杀怪节奏和老导演对齐
 const ELITE_P := 0.10               # 精英点（精英 + 两只随从）的比例；精英那只复活要两倍时间
 const MAT_R := 100.0                # 点中心离我这么近就建（手机档也一样：联机时大家按同一个半径推「谁来建」；手机的同屏上限本来就低两只）
@@ -35,12 +31,11 @@ const RIVAL_BACK := 12.0            # 对手修士（单机 AI，总在人附近
                                     # （实测站 50 秒：三个对手修士把身边 16 只吃掉 13 只；老导演是马上补）
 
 var mgr: Node                       # raid_manager.gd
-var on := true                      # 关掉 = 老导演（--spawn-old）
 var traveling := false
 var speed := 0.0
 var built := 0                      # 自检：建过几只
 var debug := false                  # 自检：打印交接 / 撞车
-var _cache := {}                    # 点编号 -> 点（Dictionary）或 null（这格没有点）
+var _cache := {}                    # 点编号（= 点表下标）-> 点（Dictionary）
 var _live := {}                     # 点编号 -> [{slot, node}]（我建着的）
 var _dead := {}                     # 点编号 -> {slot: 死的时刻（世界时钟）}
 var _seen := {}                     # 点编号 -> [别人的编号, 世界时钟]：别人名下有这个点的怪
@@ -50,10 +45,10 @@ var _born := {}                     # 点编号 -> 我开始建它的时刻（�
 var _last := {}                     # 「第几个点第几只」-> [位置, 血量比例, 状态, 毫秒]：别人名下最后一次发来的样子（交接时接着用）
 var _prev := Vector3.INF
 var _prev_t := 0.0
-## 2026-11-25 主干解耦（W2a）：点表模式——新两关（沙海古墟 / 天工秘所）的刷怪点是关卡点表 points("camp") 给的（照 extract_manager 的内部类 Camps），
-## 不走 32 米网格；状态机（建 / 收 / 75 秒复活 / 联机谁建 / 撞车让出 / 交接）一行不改。点里存 y（洞窟 / 楼区按层落脚），离人高差 40 米以上不建
-var list_mode := false
-var _list_ids: Array = []           # 点表模式：所有点的编号（= 点表下标）
+## 2026-11-25 主干解耦（W2a）：点表模式——刷怪点是关卡点表给的（照 extract_manager 的内部类 Camps）；
+## 状态机（建 / 收 / 75 秒复活 / 联机谁建 / 撞车让出 / 交接）。点里存 y（洞窟 / 楼区按层落脚），离人高差 40 米以上不建
+var _list_ids: Array = []           # 所有点的编号（= 点表下标）
+var _bases := PackedVector2Array()  # 各点的水平位置（下标 = 编号）：每一跳先拿它粗筛远近，点上千个也不贵（2026-12-16 涩谷扩到城外，一千七百多个点）
 
 
 func _init(m: Node) -> void:
@@ -63,9 +58,9 @@ func _init(m: Node) -> void:
 ## 点表模式：pts = ex_level.points("camp")（{pos, kinds[ex_mobs id], n, r, layer, elite}），种子 = hash(图) + 7919 × i + 104729（同 extract_manager），
 ## 所有人、每一局同一个点刷一样的怪。defs 存统一编号（raid_data.mob_def：ex_mobs 的下标 + EX_BASE），区域档按点所在的层（geo.region_of）
 func use_points(pts: Array, map_id: String) -> void:
-	list_mode = true
 	_cache.clear()
 	_list_ids.clear()
+	_bases.resize(pts.size())
 	for i in pts.size():
 		var c: Dictionary = pts[i]
 		var r := RandomNumberGenerator.new()
@@ -95,105 +90,23 @@ func use_points(pts: Array, map_id: String) -> void:
 		var offs: Array = []
 		var rad := maxf(float(c.get("r", 8.0)), 3.0)
 		for k in defs.size():
-			var a := r.randf() * TAU
-			offs.append(Vector2.from_angle(a) * r.randf_range(1.5, rad))
+			# 2026-12-16 负责人：「怪物的投放可以分散点」：试 14 个位置，挑离同伴最远的（以前随手一撒，最近的两只只隔一米多）
+			var best := Vector2.ZERO
+			var far := -1.0
+			for tr in 14:
+				var o := Vector2.from_angle(r.randf() * TAU) * rad * sqrt(r.randf_range(0.04, 1.0))
+				var d := rad * 4.0
+				for q: Vector2 in offs:
+					d = minf(d, o.distance_to(q))
+				if d > far:
+					far = d
+					best = o
+			offs.append(best)
 		var p: Vector3 = c["pos"]
 		_cache[i] = {"id": i, "name": str(c.get("id", "c%d" % i)), "base": Vector2(p.x, p.z), "y": p.y,
 				"layer": str(c.get("layer", "surface")), "ri": int(mgr.geo.region_of(p)), "defs": defs, "elite": el, "offs": offs}
 		_list_ids.append(i)
-
-
-# ---------- 布局（纯函数：同样的格子算出来永远一样） ----------
-
-static func _h(a: int, b: int, c: int) -> float:
-	var x := (a * 73856093) ^ (b * 19349663) ^ (c * 83492791) ^ SALT
-	x &= 0xffffffff
-	x = ((x ^ (x >> 15)) * 2246822519) & 0xffffffff
-	x = ((x ^ (x >> 13)) * 3266489917) & 0xffffffff
-	x ^= x >> 16
-	return float(x & 0xffffff) / 16777216.0
-
-
-static func _wrapi(k: int) -> int:
-	return posmod(k + N / 2, N) - N / 2
-
-
-static func id_of(cxw: int, czw: int) -> int:
-	return (cxw + N / 2) * N + (czw + N / 2)
-
-
-## 格子 (cxw, czw)（已折回基本区）的刷怪点；没有返回 null
-func camp(cxw: int, czw: int) -> Variant:
-	var id := id_of(cxw, czw)
-	if _cache.has(id):
-		return _cache[id]
-	var c: Variant = _layout(cxw, czw, id)
-	_cache[id] = c
-	return c
-
-
-func _layout(cxw: int, czw: int, id: int) -> Variant:
-	var base := Vector2((float(cxw) + 0.5 + (_h(cxw, czw, 11) - 0.5) * 0.8) * CELL, (float(czw) + 0.5 + (_h(cxw, czw, 12) - 0.5) * 0.8) * CELL)
-	if Data.land_r(base.x, base.y) > Data.PLAY_R - 70.0:
-		return null
-	var ri := Data.region_at(base.x, base.y)
-	if _h(cxw, czw, 1) >= float(P[ri]):
-		return null
-	# 地标：主城 75 米（城墙 64 米，墙外就能有点：开局出生在城外 110 ~ 300 米那一圈，不能是一片空地）、巢穴 110 米（打首领的空场 + 柱阵 + 城墙）、撤离点 60 米
-	for poi: Dictionary in Data.pois():
-		var lim := 75.0 if poi["kind"] == "spawn" else (110.0 if poi["kind"] == "boss" else 60.0)
-		if base.distance_to(poi["pos"]) < lim:
-			return null
-		if poi["kind"] == "boss" and int(poi["region"]) in [1, 3]:
-			var pad: Vector2 = (poi["pos"] as Vector2) + (poi["pos"] as Vector2).normalized() * 133.0      # 黄枫谷 / 云梦山 的宗门高台
-			if base.distance_to(pad) < 60.0:
-				return null
-	if is_instance_valid(mgr.search):
-		for s: Dictionary in mgr.search.sites:
-			if base.distance_to(s["base"]) < 30.0:
-				return null
-	# 地面：草原 / 黄枫谷 / 血色禁地要在陆地上（不算挖过的坑：联机里各人挖的不一样，布局要一样）、别骑在断崖上；
-	# 云梦山 / 坠魔谷大半是云海，云上也能站（老导演就是随处刷），只排除海
-	var w: Variant = mgr.level.world if mgr.level != null else null
-	if ri <= 2:
-		# 中心在陆地上；周围 6 米的四个点最多一个落水；高低差不超过一层台地（12 米一层，怪走上走下是贴地插值的）
-		var hs: Array[float] = []
-		var wet := 0
-		for k in 5:
-			var q := base if k == 0 else base + Vector2.from_angle(float(k) * TAU / 4.0 + 0.4) * 6.0
-			var hy: float = float(w._shaped(q.x, q.y)) if w != null else float(mgr._ground(q.x, q.y))
-			if hy < 0.5:
-				if k == 0:
-					return null
-				wet += 1
-			else:
-				hs.append(hy)
-		if wet > 1 or hs.max() - hs.min() > 13.0:
-			return null
-	var pool: Array = Data.REGIONS[ri]["mobs"]
-	var idx: int = pool[mini(int(_h(cxw, czw, 2) * float(pool.size())), pool.size() - 1)]
-	var big := str(Data.MOBS[idx]["shape"]) == "brute"
-	var n := (1 + int(_h(cxw, czw, 3) < 0.5)) if big else (3 + mini(int(_h(cxw, czw, 3) * 3.0), 2))
-	var small: Array = pool.filter(func(j: int) -> bool: return str(Data.MOBS[j]["shape"]) != "brute")
-	var elite := _h(cxw, czw, 4) < ELITE_P
-	var defs: Array = []
-	var el: Array = []
-	if elite:
-		defs.append(idx)
-		el.append(true)
-		for k in 2:
-			defs.append(small[int(_h(cxw, czw, 20 + k) * float(small.size())) % small.size()] if not small.is_empty() else idx)
-			el.append(false)
-	else:
-		for k in n:
-			defs.append(idx)
-			el.append(false)
-	var offs: Array = []
-	for k in defs.size():
-		var a := _h(cxw, czw, 30 + k) * TAU
-		var r := 2.0 + _h(cxw, czw, 40 + k) * (2.0 + 1.2 * float(defs.size()))
-		offs.append(Vector2.from_angle(a) * r)
-	return {"id": id, "base": base, "ri": ri, "defs": defs, "elite": el, "offs": offs}
+		_bases[i] = Vector2(p.x, p.z)
 
 
 # ---------- 状态 ----------
@@ -267,8 +180,6 @@ func _owned_by_other(id: int) -> bool:
 
 func tick(p: Vector3, blocked: bool) -> void:
 	_track(p)
-	if not on:
-		return
 	# 别处收掉 / 释放了的节点从表里拿掉（死了的 on_dead 已经拿掉）
 	for id: int in _live.keys():
 		var L: Array = _live[id]
@@ -291,55 +202,35 @@ func tick(p: Vector3, blocked: bool) -> void:
 	out.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
 	for k in mini(out.size(), 2 if traveling else 99):
 		_unload(int(out[k][1]))
-	if traveling or blocked or (not list_mode and Data.land_r(p.x, p.z) > Data.PLAY_R):
+	if traveling or blocked:
 		_queue.clear()
 		return
 	# 建：MAT_R 内、还没人建着的点，近的先
 	var r := MAT_R
 	var want: Array = []
-	if list_mode:
-		# 点表模式（新图）：遍历所有点；离人高差 40 米以上的（洞窟 / 地面隔着一层）不建
-		for id: int in _list_ids:
-			var c: Dictionary = _cache[id]
-			var cp: Vector2 = c["base"]
-			var d := cp.distance_to(Vector2(p.x, p.z))
-			if d > r or absf(float(c["y"]) - p.y) > 40.0:
+	# 遍历所有点；离人高差 40 米以上的（洞窟 / 地面隔着一层）不建
+	var p2 := Vector2(p.x, p.z)
+	var r2 := r * r
+	for id: int in _list_ids:
+		if _bases[id].distance_squared_to(p2) > r2:
+			continue
+		var c: Dictionary = _cache[id]
+		var cp: Vector2 = c["base"]
+		var d := cp.distance_to(Vector2(p.x, p.z))
+		if d > r or absf(float(c["y"]) - p.y) > 40.0:
+			continue
+		if float(mgr.run_t) < 6.0 and d < 32.0:
+			_hold[id] = true      # 刚进图：出生点正好落在点上，先别在脸前冒一群，等人走开 40 米再建
+		if _hold.has(id):
+			if d < 40.0:
 				continue
-			if float(mgr.run_t) < 6.0 and d < 32.0:
-				_hold[id] = true
-			if _hold.has(id):
-				if d < 40.0:
-					continue
-				_hold.erase(id)
-			if _owned_by_other(id) or _lower_peer_near(cp, r):
-				continue
-			want.append([_score(p, cp, d), c])
-	var cx0 := floori((p.x - r) / CELL)
-	var cx1 := floori((p.x + r) / CELL)
-	var cz0 := floori((p.z - r) / CELL)
-	var cz1 := floori((p.z + r) / CELL)
-	for cx in (range(0) if list_mode else range(cx0, cx1 + 1)):
-		for cz in range(cz0, cz1 + 1):
-			var c: Variant = camp(_wrapi(cx), _wrapi(cz))
-			if c == null:
-				continue
-			var id: int = c["id"]
-			var cp := Data.near2(c["base"], Vector2(p.x, p.z))
-			var d := cp.distance_to(Vector2(p.x, p.z))
-			if d > r:
-				continue
-			if float(mgr.run_t) < 6.0 and d < 32.0:
-				_hold[id] = true      # 刚进图：出生点正好落在点上，先别在脸前冒一群，等人走开 40 米再建
-			if _hold.has(id):
-				if d < 40.0:
-					continue
-				_hold.erase(id)
-			if _owned_by_other(id) or _lower_peer_near(cp, r):
-				continue
-			want.append([_score(p, cp, d), c])
+			_hold.erase(id)
+		if _owned_by_other(id) or _lower_peer_near(cp, r):
+			continue
+		want.append([_score(p, cp, d), c])
 	want.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
 	# 名额：整片地方一共一个人的量（联机里身边别人建着的点的木偶也算进来；mob_cap() 按人头分是给老导演的）
-	var base: int = int(mgr.cap_override) if int(mgr.cap_override) > 0 else (int(mgr.MOB_CAP_MOBILE) if bool(mgr.mobile) else int(mgr.MOB_CAP))
+	var base: int = int(mgr.MOB_CAP_MOBILE) if bool(mgr.mobile) else int(mgr.MOB_CAP)
 	var room: int = base - _my_count() - _camp_puppets_near(p, FREE_R)
 	if room <= 0 and not want.is_empty():
 		_evict(p, r)
@@ -432,7 +323,7 @@ func _lower_peer_near(cp: Vector2, r: float) -> bool:
 		if id >= me:
 			continue
 		var rp: Variant = mgr.net.remotes[id]
-		if not is_instance_valid(rp) or not rp.is_alive() or (int(rp.flags) & 4) != 0:
+		if not is_instance_valid(rp) or not rp.is_alive():
 			continue
 		var q: Vector3 = rp.global_position
 		if Vector2(q.x, q.z).distance_to(cp) > r:
@@ -545,17 +436,16 @@ func _build(c: Dictionary, slot: int, revived: bool, p: Vector3) -> void:
 		st = int(_last[cd][2])
 		took = true
 	_last.erase(cd)
-	# 点表模式：按点自带的高度落脚（洞窟 / 楼区）；大世界照旧贴地形
-	pos.y = float(mgr._floor(pos.x, pos.z, float(c["y"]) + 0.5)) if list_mode else float(mgr._ground(pos.x, pos.z))
-	if list_mode:
-		# 2026-11-25 T_maps：点周围的散布偏到隧道外的岩体里（洞窟里脚下离洞顶不到 3 米）、或者被抬上了比点高 6 米以上的墙头：就站在点中心
-		var wd: Variant = mgr.level.get("world")
-		if wd != null and (float(wd.call("ceil_at", pos.x, pos.z)) - pos.y < 3.0 or pos.y - float(c["y"]) > 6.0):
-			pos = Vector3(cp.x, float(mgr._floor(cp.x, cp.y, float(c["y"]) + 0.5)), cp.y)
+	# 按点自带的高度落脚（洞窟 / 楼区）
+	pos.y = float(mgr._floor(pos.x, pos.z, float(c["y"]) + 0.5))
+	# 2026-11-25 T_maps：点周围的散布偏到隧道外的岩体里（洞窟里脚下离洞顶不到 3 米）、或者被抬上了比点高 6 米以上的墙头：就站在点中心
+	var wd: Variant = mgr.level.get("world")
+	if wd != null and (float(wd.call("ceil_at", pos.x, pos.z)) - pos.y < 3.0 or pos.y - float(c["y"]) > 6.0):
+		pos = Vector3(cp.x, float(mgr._floor(cp.x, cp.y, float(c["y"]) + 0.5)), cp.y)
 	var ri: int = c["ri"]
 	var el: bool = (c["elite"] as Array)[slot]
 	var m: Node3D = mgr._spawn_mob(int((c["defs"] as Array)[slot]), ri, pos, el)
-	var centre := Vector3(cp.x, float(mgr._floor(cp.x, cp.y, float(c["y"]) + 0.5)) if list_mode else float(mgr._ground(cp.x, cp.y)), cp.y)
+	var centre := Vector3(cp.x, float(mgr._floor(cp.x, cp.y, float(c["y"]) + 0.5)), cp.y)
 	m.home = centre
 	m.anchor = centre
 	m.set_meta("camp", cd)

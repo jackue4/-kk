@@ -1,6 +1,6 @@
 ---
 name: xiuxian-dev
-description: 在修仙游戏（D:\GodotProjects\修仙游戏，Godot 4.7）里做任何功能、修 bug、调数值、改关卡 / 系统时的标准流程：先读哪些 docs、怎么避开同时在改的其它 agent、怎么语法检查 / 跑自检 / 隐藏截图、两档渲染器验收、怎么交付汇报。接到这个项目的任何开发任务（「加个功能」「修这个 bug」「改一下 xx 系统」「新关卡」「新怪」「调手感」）时先用它；做传承用 inherit-forge，做界面另配 vivid-ui。
+description: 在修仙游戏（magnolia_games 仓库 `xiuxian-RPG/游戏源码`，Godot 4.7）里做任何功能、修 bug、调数值、改关卡 / 系统时的标准流程：先读哪些 docs、怎么避开同时在改的其它 agent、怎么语法检查 / 跑自检 / 隐藏截图、两档渲染器验收、怎么交付汇报。接到这个项目的任何开发任务（「加个功能」「修这个 bug」「改一下 xx 系统」「新关卡」「新怪」「调手感」）时先用它；做传承用 inherit-forge，做界面另配 vivid-ui。
 ---
 
 # 修仙游戏开发流程（xiuxian-dev）
@@ -9,7 +9,7 @@ description: 在修仙游戏（D:\GodotProjects\修仙游戏，Godot 4.7）里�
 
 ## 1. 开工前（5 分钟）
 
-1. 看位置：`git branch --show-current`（应为 `raid-block-world`）、`git status --short`、`git worktree list`。工作区里一大片 M / ?? 是别的会话的，**不要动、不要一起提交**。
+1. 看位置：`git branch --show-current`（应为 `develop`；仓库根是 magnolia_games，修仙在 `xiuxian-RPG/`）、`git status --short`、`git worktree list`。工作区里一大片 M / ?? 是别的会话的，**不要动、不要一起提交**。
 2. 按任务读文档（不用全读）：
 
 | 任务 | 读 |
@@ -21,7 +21,10 @@ description: 在修仙游戏（D:\GodotProjects\修仙游戏，Godot 4.7）里�
 | 做 / 改技能（武器招式、英雄 kit、传承、法诀） | `docs/04_技能设计规范.md`；传承另用 skill `inherit-forge` |
 | 任何画面：界面、场景、模型、特效、音效 | `docs/05_美术规范.md`；界面另用 skill `vivid-ui` |
 | 自检开关、截图、双开联机 | `docs/06_测试自检与调试.md` |
-| 打包、网页、性能 | `docs/07_构建部署与性能.md` |
+| 打包、网页、性能 | `docs/07_构建部署与性能.md`（先看 §0 第 8 条现行出包规则） |
+| 任何会影响帧时、内存、加载的功能（新地图 / 关卡 / 特效 / 着色器 / 大资源） | 根目录 `../docs/项目开发规范/性能开发规范.md`（客户端优化专项规则）；做地图另读 `../docs/项目开发规范/地图制作性能要求.md` |
+| 联机、存档、匹配、改数据或改收益 | 根目录 `../docs/项目开发规范/联机开发规则.md`（服务端改造专项规则）；改收益的先在任务卡标「需人工确认」 |
+| 优化 / 改造类任务 | 根目录 `../docs/任务计划/客户端优化专项任务计划.md` 或 `服务端改造专项任务计划.md`，按对应专项规则做 |
 | 遇到怪现象 | 先搜 `docs/09_踩坑清单.md` |
 
 3. 找有没有现成的专项目录 `_tasks/<专项>/`（DESIGN / PLAN / 量具）。有就先读，在它基础上做。

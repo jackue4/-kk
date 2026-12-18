@@ -16,7 +16,7 @@ const FjDefs := preload("res://scripts/fajue/fj_defs.gd")
 const FjArts := preload("res://scripts/fajue/fj_arts.gd")
 
 ## 心法位数：下标 = 境界
-const SLOTS := [1, 1, 2, 2, 3, 3, 3, 3]
+const SLOTS := [1, 1, 2, 2, 3, 3, 3, 3, 3]      # 2026-12-10 LV-90 加神格者
 
 const XINFA := {
 	"chain": {"name": "连环", "glyph": "连", "tip": "一轮里每放一发，后面的伤害 +12%；回气清零", "col": Color(1.0, 0.8, 0.42)},

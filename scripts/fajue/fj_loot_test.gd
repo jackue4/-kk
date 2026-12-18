@@ -1,9 +1,9 @@
 extends "res://scripts/xiu_map_selftest.gd"
 ## 法诀 · 大世界掉落自检（2026-12-01）：`-- --fj-loot [--touch]`（main.gd 的探针表 load 这个脚本），打印 [xiu] 各项，测试存档。
 ##   0 存档：清掉测试档里的法诀 → 见面礼（飞剑 ×2 …）、心法一条没有、诀链按枚数修
-##   1 进木兰草原：脚边掉四件功法（修饰 / 心法 / 残谱 / 天阶修饰）→ 图标公告板 + 名字（截图）→ 走过去自己吸过来 → 顶部「获得」+ 左边功法卡（截图）
+##   1 进涩谷：脚边掉四件功法（修饰 / 心法 / 残谱 / 天阶修饰）→ 图标公告板 + 名字（截图）→ 走过去自己吸过来 → 顶部「获得」+ 左边功法卡（截图）
 ##   2 开一个「禁制宝库」（site_loot）：机缘必出功法，炸出来是图标
-##   3 身死：身上的功法从身上炸出来掉在原地（截图），背包清空、存档里一枚没加
+##   3 身死：身上的功法从身上炸出来掉在原地（截图），背包清空、存档里一枚没加；常驻世界不出图，原地附近再起
 ##   4 再进图捡两件 → 撤离（直接结算）→ 入库、结算页写「功法入库」（截图）
 ##   5 主城开「法诀」：托盘上的枚数、没有的放不上去（截图）
 ## 截图 _shots/preview/fj_loot_*.jpg。故意不写 class_name。
@@ -17,7 +17,7 @@ func _run() -> void:
 	await wait(1.5)
 	player = m.get("player")
 	cam = m.get("cam")
-	arg = "mulan"
+	arg = "city"
 	say("法诀掉落自检：测试存档 %s" % Profile.test_mode())
 	_step_store()
 	if await enter(2):
@@ -144,7 +144,7 @@ func _step_cache() -> void:
 	var p := player.global_position + Vector3(6.0, 0.0, 6.0)
 	p.y = _fy(p.x, p.z, player.global_position.y + 1.0)
 	var n0 := _fj_pickups(p, 9.0).size()
-	mgr.call("site_loot", [], p, "禁制宝库")
+	mgr.call("site_loot", [], p, "禁制宝库", "vault")
 	await wait(0.2)
 	var n1 := _fj_pickups(p, 9.0).size()
 	check("禁制宝库（机缘）必出功法", n1 - n0 >= 1, "炸出功法 %d 件" % (n1 - n0))
@@ -177,8 +177,18 @@ func _step_death() -> void:
 			"身上 %d 件 → 地上 %d 件，背包剩 %d，双发入库 %d" % [carried, dropped, FjStore.bag_size(), FjStore.own_count("twin")])
 	await wait(1.0)
 	await _shot("3_death_result")
+	# 2026-12-10 常驻世界（涩谷）：陨落不出图，停 RESPAWN_T 秒在出生点满状态再起；自检这边再自己回主城，好接着测撤离
+	var tr := 0.0
+	while (bool(mgr.get("_dying")) or bool(player.get("dead"))) and tr < 10.0:
+		await get_tree().process_frame
+		tr += get_process_delta_time()
+	check("身死后原地附近再起（不出图）", m.get("level") != null and not bool(mgr.get("_dying")) and not bool(player.get("dead")) and player.melee.hp > 1.0,
+			"等了 %.1f 秒，气血 %.0f" % [tr, player.melee.hp])
+	keep = true
+	m.call("_return_to_hall")
 	var back := await wait_hub()
-	check("身死后回主城", back, "")
+	keep = false
+	check("走传送阵回主城", back, "")
 
 
 # ---------- 4 撤离入库 ----------

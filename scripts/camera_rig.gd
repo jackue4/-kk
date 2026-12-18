@@ -77,6 +77,9 @@ var _rq_piv := Vector3.INF           # lag 慢跟的取景中心
 ## 砸地那一帧镜头立刻前推、收窄视野、往下一沉再弹回（_thump），配合全屏顿帧
 const DIVE_LAG := 2.6
 var _dive_k := 0.0
+## 2026-12-14 FL-02 起飞蹬地（scripts/flight/fl_impact.gd）：人先蹿上去，镜头竖直方向慢半拍再追（最多落后 RISE_LAG 米），转入飞行后追平
+const RISE_LAG := 2.4
+var _rise_k := 0.0
 var _thump := -1.0      # 砸地后已过时间，-1 = 无
 var _thump_a := 0.0
 ## 空战疾行（法术空战长按 Shift，见 Player._air_boost_tick）：前冲时镜头稍微拉远；左右平移也拉远，并往反方向落后一点；
@@ -91,6 +94,9 @@ const BOOST_FOV := 6.0
 var air_boost := Vector2.ZERO   # Player 每帧给：x 左右平移（-1~1，右为正），y 前冲（0~1）；不在疾行为零
 var _boost_u := 0.0
 var _boost_dir := Vector2.ZERO
+## 2026-12-14 超能飞行（scripts/flight/fl_ctl.gd 每帧给）：烧起来以后镜头再往后拉多少（占基础距离的倍数，0 = 不拉）。
+## 用户：「等级越高，镜头可以拉的更远，方便看清特效，这样速度感也会更强」—— 段位越高、烧得越旺拉得越远（fl_tune.gd 的 TIERS.cam）
+var fly_pull := 0.0
 ## Boss 空战锁定（见 boss_arena.gd）：lock 有效时镜头拉远到 lock_zoom 以上、视野放宽，
 ## 鼠标停手 LOCK_IDLE 秒后自动把镜头转回 lock 的瞄准点（玩家照样可以随时用鼠标甩开）
 const LOCK_IDLE := 0.45
@@ -147,6 +153,7 @@ const FRAME_V := 0.18         # 按住期间：对手上下偏出这么多（弧
 const FRAME_K := 6.0          # 按住期间为了不让人出画推着转：偏航按超出的部分 × FRAME_K，俯仰按 × 2 FRAME_K 指数跟
 const WARP_MAX := 4.0         # 瞬移时取景中心最多落后这么远（米）：再远就先跳过去一截，免得主角一下子出了画面
 var _hold := 0.0              # 换位按住还剩多久
+var _free_t := 0.0            # 这么久内不自动转向对手（duel_free）
 var _calm := 0.0              # 已经多久没换位了
 var _yaw_v := 0.0             # 自动转向的角速度
 var _swing := 0.0             # 大角度回正定下的方向（+1 / -1，0 = 没定）
@@ -239,6 +246,8 @@ var floor_fn := Callable()
 ## 主角被崖壁挡住；主城背靠楼时镜头进到楼体里。现在沿「取景中心 → 机位」这条线采样，被挡就把镜头拉到挡住的地方之前（当帧拉近，不挡了慢慢退回）。
 ## occl_fn：func(x, z) -> 这一格挡镜头的最高处（地形 + 建筑实心格，主城 hub_hall.gd 给）；空 = 用 floor_fn（方块地形本身就是高度表）
 var occl_fn := Callable()
+## PF-98（2026-12-11）：遮挡采样步长（米）。方块世界 1 米一格要 0.25；涩谷手机档的楼是大块多边形，city_level 设 0.5（采样点减半，每点要查楼高）
+var occl_step := 0.25
 const OCCL_MARGIN := 0.35     # 线上的点要高出这一格的顶这么多才算没挡
 const OCCL_HEAD := 0.35       # 从取景中心再往上这么多（约头顶）起算：脚边一两格的台阶不算挡
 const OCCL_MIN := 0.9         # 被挡时镜头最近拉到离取景中心这么远
@@ -426,6 +435,12 @@ func duel_hold(sec: float) -> void:
 	_calm = 0.0
 
 
+## 近身斗法：接下来 sec 秒镜头不自动转向对手（御风突进自由飞的时候，air_melee.gd 每帧续）—— 往哪儿飞跟着镜头，
+## 镜头一直被拽向对手的话推前就成了追人；取景（两人都照顾、离多远）照旧，松开冲刺再平稳转回去
+func duel_free(sec: float) -> void:
+	_free_t = maxf(_free_t, sec)
+
+
 ## 空战飞扑（见 FLY_LAG_RATE 那段说明）：dir = 飞的方向（世界），sec = 还要飞多久，power 0~1 侧倾 / 让位的力度
 func fly_follow(dir: Vector3, sec: float, power := 1.0) -> void:
 	if fly_legacy or sec <= 0.0:
@@ -514,6 +529,10 @@ func _req_tick(dt: float) -> void:
 	req_follow_k = move_toward(lerpf(req_follow_k, 1.0 if gv else 0.0, w), 1.0 if gv else 0.0, dt * 0.05)
 
 
+# 对照只回退第二轮的同帧去重，保留 PF-98 的遮挡采样步长。
+static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+
+
 func _process(dt: float) -> void:
 	if target == null:
 		return
@@ -540,7 +559,7 @@ func _process(dt: float) -> void:
 		_vz = maxf(_vz - dt * (0.35 + 1.5 * _vz), 0.0)
 	_vk = lerpf(_vk, VZ_KEEP * clampf(_k, 0.0, 1.2) * _von, 1.0 - exp(-2.2 * dt))
 	var fov_t := minf(BASE_FOV + (6.0 + 44.0 * _fx) * k * (1.0 - 0.3 * _von) + LOCK_FOV * lk * (1.0 - 0.7 * _duel_k), MAX_FOV)
-	var dist_t := zoom * (1.0 + (0.25 + 1.75 * _fx) * k)
+	var dist_t := zoom * (1.0 + (0.25 + 1.75 * _fx) * k + fly_pull * (1.0 - 0.9 * _duel_k))
 	dist_t = lerpf(dist_t, maxf(dist_t, lock_zoom), lk)
 	blur_strength = clampf(k * (0.12 + 0.88 * _fx), 0.0, 1.3)
 
@@ -563,9 +582,14 @@ func _process(dt: float) -> void:
 	_trauma = maxf(_trauma - dt * 1.7, 0.0)
 	_nt += dt * 28.0
 	var shake := _trauma * _trauma + blur_strength * 0.06
-	var sx := _noise.get_noise_2d(_nt, 0.0) * shake * 0.035
-	var sy := _noise.get_noise_2d(0.0, _nt) * shake * 0.035
-	var sz := _noise.get_noise_2d(_nt, _nt) * shake * 0.02
+	# 无镜头抖动时三个轴都是零，仍推噪声相位，下一次震动从原时刻续播。
+	var sx: float = 0.0
+	var sy: float = 0.0
+	var sz: float = 0.0
+	if _pf98b_base or shake != 0.0:
+		sx = _noise.get_noise_2d(_nt, 0.0) * shake * 0.035
+		sy = _noise.get_noise_2d(0.0, _nt) * shake * 0.035
+		sz = _noise.get_noise_2d(_nt, _nt) * shake * 0.02
 
 	_mouse_idle += dt
 	_push = lerpf(_push, 0.0, 1.0 - exp(-9.0 * dt))
@@ -578,6 +602,7 @@ func _process(dt: float) -> void:
 	_warp_off = _warp_off.lerp(Vector3.ZERO, 1.0 - exp(-lerpf(11.0, 18.0 if legacy_duel else 12.0, _duel_k) * dt))
 	var pivot := target.global_position + Vector3(0.0, 1.45 + 0.35 * _air_k, 0.0)
 	_dive_k = 1.0 if target.st == Player.St.DIVE else move_toward(_dive_k, 0.0, dt * 2.5)
+	_rise_k = 1.0 if target.st == Player.St.TAKEOFF else move_toward(_rise_k, 0.0, dt * 3.0)
 	if melee_on:
 		_py = lerpf(_py, pivot.y, 1.0 - exp(-10.0 * dt))
 		pivot.y = _py
@@ -585,6 +610,10 @@ func _process(dt: float) -> void:
 		# 俯冲：竖直滞后跟随，落地后再追上去
 		_py = lerpf(_py, pivot.y, 1.0 - exp(-lerpf(30.0, 8.0, _dive_k) * dt))
 		_py = clampf(_py, pivot.y - 0.3, pivot.y + DIVE_LAG)
+		pivot.y = _py
+	elif _rise_k > 0.0:
+		_py = lerpf(_py, pivot.y, 1.0 - exp(-lerpf(30.0, 6.0, _rise_k) * dt))
+		_py = clampf(_py, pivot.y - RISE_LAG, pivot.y + 0.3)
 		pivot.y = _py
 	else:
 		_py = pivot.y
@@ -738,7 +767,9 @@ func _process(dt: float) -> void:
 	if fe > 0.0005 or ak > 0.001:
 		b = b * Basis(Vector3.RIGHT, FLY_LOOK_UP * fe + AIR_LOOK_UP * ak)      # 空战飞扑 / 空战取景：略仰
 	# 遁光变焦：在算好的视野上再放宽 vdeg 度，镜头距离按 tan(视野 / 2) 的比例收回来（主体大小不变）
-	var fov_now := clampf(_fov + _punch + BOOST_FOV * be * minf(_boost_dir.length(), 1.0) + float(req["fov"]) + FLY_FOV * fe + AIR_FOV * ak, 30.0, 122.0)
+	# 视野和速度线用同一个疾行幅度，省掉同帧第二次求长度。
+	var boost_len: float = minf(_boost_dir.length(), 1.0)
+	var fov_now := clampf(_fov + _punch + BOOST_FOV * be * boost_len + float(req["fov"]) + FLY_FOV * fe + AIR_FOV * ak, 30.0, 122.0)
 	var vdist := 1.0
 	var vdeg := clampf(_vz + _vk, 0.0, 1.2) * (14.0 + 24.0 * _fx)
 	if vdeg > 0.05 and fov_now < VZ_FOV_MAX:
@@ -756,7 +787,9 @@ func _process(dt: float) -> void:
 	fly_roll = FLY_ROLL * _fly_s * fe
 	cam.rotation = Vector3(sx, sy, sz + float(req["roll"]) - fly_roll)      # roll：2026-12-02 凡阶 3C（滑翔压坡 / 冲浪压弯 / 旋风轻摆）；空战飞扑往飞的那一侧压
 	cam.fov = fov_now
-	blur_strength = maxf(blur_strength, 0.22 * be * minf(_boost_dir.length(), 1.0))
+	if _pf98b_base:
+		boost_len = minf(_boost_dir.length(), 1.0)
+	blur_strength = maxf(blur_strength, 0.22 * be * boost_len)
 	rush_view = rush_k * lerpf(1.0, DUEL_RUSH, _duel_k)
 	blur_strength = maxf(blur_strength, 0.75 * rush_view)
 	if cine_k > 0.001:
@@ -781,12 +814,20 @@ func _occlude(from: Vector3, to: Vector3, dt: float) -> Vector3:
 	var own_solid := own > from.y
 	var start := from + Vector3(0.0, OCCL_HEAD, 0.0)
 	var soff := to - start
-	var n := clampi(int(full / 0.25), 8, 64)     # 每 0.25 米采一个点（方块 1 米一格，交角处不漏）
+	var n := clampi(int(full / occl_step), 8, int(16.0 / occl_step))     # 每 occl_step 米采一个点（方块 1 米一格时 0.25，交角处不漏）
 	var allow := full
 	for i in range(1, n + 1):
 		var t := float(i) / float(n)
 		var q := start + soff * t
-		if _occ_hit(fn, q, OCCL_MARGIN, from, own, own_solid):
+		# 遮挡采样循环通常要跑几十次，直接在循环里判同一条规则，省去逐点的脚本调用。
+		var hit: bool
+		if _pf98b_base:
+			hit = _occ_hit(fn, q, OCCL_MARGIN, from, own, own_solid)
+		else:
+			var h: float = float(fn.call(q.x, q.z))
+			hit = not (own_solid and absf(h - own) < 0.01 and Vector2(q.x - from.x, q.z - from.z).length() < 2.0) \
+					and h > q.y - OCCL_MARGIN
+		if hit:
 			allow = maxf(full * float(i - 1) / float(n) - 0.25, OCCL_MIN)
 			# 贴墙 / 窄缝里：机位落在地面高度函数比它还高的格子上时，下面「不低于地面」会把镜头一帧顶上崖顶 —— 继续往里收到不会被顶的地方。
 			# 只按 floor_fn 判：主城的楼不在 floor_fn 里（不会被顶），它的实心格又比楼的实际墙面大一圈，按 occl_fn 判会把镜头收进主角身体里
@@ -879,8 +920,9 @@ func _track_swaps(opp: Node3D, dt: float) -> void:
 ## 近身斗法的自动转向（见 DUEL_HOLD 那段说明）：按住期间只保证对手不出画面；缓下来后有死区、有角速度上限地绕回主角身后
 func _duel_turn(pivot: Vector3, lk: float, dt: float) -> void:
 	var w := clampf((_mouse_idle - 0.25) / 0.2, 0.0, 1.0) * lk if lock_turn else 0.0
-	if w <= 0.0:
-		# 玩家自己在拖镜头（或演示固定机位）：不抢
+	_free_t = maxf(_free_t - dt, 0.0)
+	if w <= 0.0 or _free_t > 0.0:
+		# 玩家自己在拖镜头（或演示固定机位、正在御风突进）：不抢
 		_yaw_v = 0.0
 		_swing = 0.0
 		return

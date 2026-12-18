@@ -57,8 +57,6 @@ const ART := {
 	"power": ["res://assets/ui/currency/power.png", ""],
 	"cat_tool": ["res://assets/ui/shop/tool.png", "fajue"],
 	"cat_gear": ["res://assets/ui/shop/gear.png", "sword"],
-	"cat_key": ["res://assets/ui/shop/key.png", "pill"],
-	"cat_alchemy": ["res://assets/ui/shop/alchemy.png", "flame"],
 	"cat_ring": ["res://assets/ui/shop/ring.png", "wave"],
 	"cat_sell": ["res://assets/ui/shop/sell.png", "lingshi"],
 }

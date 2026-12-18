@@ -25,6 +25,7 @@ extends Node3D
 signal died(foe: Node3D)
 
 const VoxelHero := preload("res://scripts/voxel_hero.gd")
+const SlimBar3D := preload("res://scripts/vivid/slim_bar_3d.gd")      # 2026-12-17 头顶小血条：圆润描边细条
 const HeroSkin := preload("res://scripts/hero_skin.gd")
 const Rig := preload("res://scripts/fighter_rig.gd")
 const Combat := preload("res://scripts/combat.gd")
@@ -33,6 +34,7 @@ const Poses := preload("res://scripts/combat_poses.gd")
 const Proj := preload("res://scripts/spell_projectile.gd")
 const Moves := preload("res://scripts/air_moves.gd")
 const CS := preload("res://scripts/combat_stats.gd")      # 2026-11-23：主城飘字按大世界的口径显示（只改显示）
+const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
 enum S { IDLE, CHASE, WINDUP, STRIKE, RECOVER, SHOOT, GUARD, STUN, BLOWN, DOWN, RISE, DEAD, VOLLEY, CLASH, JUGGLE, CRUSH, GRABBED, GRAB, BRAWL }
 
@@ -222,31 +224,13 @@ func _ready() -> void:
 	rig.w_up_target = 1.0
 	rig.w_leg_target = 1.0
 
-	_bar = MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.1, 0.08)
-	_bar.mesh = qm
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.albedo_color = Color(0.3, 0.75, 0.6) if ally else Color(0.95, 0.3, 0.25)
-	bm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bm.billboard_keep_scale = true
-	bm.no_depth_test = true
-	_bar.material_override = bm
+	_bar = SlimBar3D.make(1.1, 0.085, Color("39c27a"), Color("9be36b"))
 	_bar.position.y = 2.3
-	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bar.layers = 1 if ally else 0      # 2026-12-08 敌人的血改挂目标牌（scripts/vivid/target_tag.gd），头顶红条不画；队友的照旧
 	add_child(_bar)
-	# 护体值：血条下面一条细的金色，削掉了才显示
-	_gbar = MeshInstance3D.new()
-	var gq := QuadMesh.new()
-	gq.size = Vector2(1.1, 0.045)
-	_gbar.mesh = gq
-	var gm := bm.duplicate() as StandardMaterial3D
-	gm.albedo_color = Color(1.0, 0.82, 0.35)
-	_gbar.material_override = gm
-	_gbar.position.y = 2.22
-	_gbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 护体值：血条下面一条缩进的细金条，削掉了才显示
+	_gbar = SlimBar3D.make(0.95, 0.045, Color(1.0, 0.82, 0.35))
+	_gbar.position.y = 2.2
 	_gbar.visible = false
 	_gbar.layers = 1 if ally else 0
 	add_child(_gbar)
@@ -637,8 +621,16 @@ func mob_hit(dmg: float, _dir: Vector3, _mob: Node3D = null, _heavy := false) ->
 func _take(dmg: float, dir: Vector3, heavy: bool, real := false) -> void:
 	dmg *= 1.0 - armor
 	_since_hit = 0.0
-	if dmg_in.is_valid() and not real:
-		dmg = float(dmg_in.call(dmg))
+	# 2026-12-14 通用暴击（scripts/crit.gd）：局内走 dmg_in（raid_manager.player_dmg_vs 里掷），主城陪练 / 擂台陪练没有 dmg_in 的在这里掷；
+	# 暴没暴都带给飘字——以前只有 raid_mob 取，打修士暴击了没有任何标记
+	var crit := false
+	if not real:
+		Crit.take()
+		if dmg_in.is_valid():
+			dmg = float(dmg_in.call(dmg))
+		else:
+			dmg = Crit.hit(dmg)
+		crit = Crit.take()
 	if roam and not hostile and not ally:
 		hostile = true
 		_refresh_tag()
@@ -647,7 +639,7 @@ func _take(dmg: float, dir: Vector3, heavy: bool, real := false) -> void:
 	_flash = 1.0
 	_shake = 0.1
 	_death_dir = dir
-	Vfx.damage_number(center() + Vector3(0, 0.9, 0), _shown_dmg(dmg), Color(1.0, 0.85, 0.5) if heavy else Color.WHITE)
+	Vfx.damage_number(center() + Vector3(0, 0.9, 0), _shown_dmg(dmg), Color(1.0, 0.85, 0.5) if heavy else Color.WHITE, {"crit": crit})
 
 
 ## 飘字的数。2026-11-23：主城（斗法台陪练、试剑台的木人 / 魔修 / 陪练，raid = false）扣的是原始数（招式倍率 × 境界基数，血也按它配），
@@ -919,6 +911,8 @@ func receive_hit(_attacker: Node3D, info: Dictionary) -> int:
 ## 瞬身到主角背后，紧接着起手两下。落点先过合法性检查（和主角同一套，见 air_melee.gd 的 safe_spot）；
 ## 找不到合法落点就不闪，返回 false
 func _vanish_behind() -> bool:
+	if has_meta("inh_pvp_cap"):
+		return _vanish_stay()
 	var pc := player.center()
 	var away := pc - center()
 	away.y = 0.0
@@ -946,6 +940,28 @@ func _vanish_behind() -> bool:
 	_ci = 0
 	_blocked_n = 0
 	_begin_windup(0.24, false)
+	return true
+
+
+## 2026-12-11 擂台的陪练顶替真人：和真人斗法一个规矩，瞬身只是躲开这一下，人不挪位置；贴着的话接着起手反打
+func _vanish_stay() -> bool:
+	_vanish_cd = randf_range(5.0, 8.0) * lerpf(1.3, 0.8, skill)
+	mp -= VANISH_MP
+	_vanish_war += 1
+	_vanish_war_t = 3.0
+	_dashing = false
+	_iframe = maxf(_iframe, 0.4)
+	_vel = Vector3.ZERO
+	Vfx.perfect_dodge(center(), player.center(), qi)
+	Sfx.play("perfect", -6.0, 1.1)
+	if player.melee != null:
+		player.melee.combat_event.emit("foe_vanish", {"pos": center()})
+	_face_player()
+	if player.center().distance_to(center()) < 4.5:
+		_string = 2
+		_ci = 0
+		_blocked_n = 0
+		_begin_windup(0.24, false)
 	return true
 
 
@@ -1608,10 +1624,10 @@ func _process(dt: float) -> void:
 		visual.position = Vector3(randf_range(-0.05, 0.05), 0.0, randf_range(-0.05, 0.05))
 	else:
 		visual.position = Vector3.ZERO
-	_bar.scale.x = maxf(hp / hp_max, 0.001)
+	SlimBar3D.set_k(_bar, hp / hp_max)
 	var gr := guard_ratio()
 	_gbar.visible = _bar.visible and (gr < 0.999 or state == S.GUARD)
-	_gbar.scale.x = maxf(gr, 0.001)
+	SlimBar3D.set_k(_gbar, gr)
 	_trail.time_scale = Combat.time_scale()
 
 
@@ -1926,6 +1942,9 @@ func _resolve_strike(dist: float) -> void:
 ## 瞬身追击：出现在被击飞的主角上方，一记下砸把人砸向地面
 func _chase_strike() -> void:
 	if player == null or state == S.DEAD or is_launched() or state == S.STUN or state == S.CRUSH or not player.air.is_blown():
+		return
+	if has_meta("inh_pvp_cap"):
+		_dash_cd = minf(_dash_cd, 0.0)      # 2026-12-11 擂台的陪练：不瞬移，自己御风突进追上来
 		return
 	var pc := player.center()
 	# 落点过合法性检查：头顶不行就换到侧上方，都不行这次就不追

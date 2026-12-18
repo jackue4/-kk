@@ -2,7 +2,18 @@
 // 白纸、黑线稿（亮度的边缘）、暗部涂黑、中间调打网点，再压一圈朝焦点收拢的集中线；invert = 1 时整张反白（黑底白线）。
 // 只在觉醒演出的那零点几秒里开（平时这一层不画）；不现算噪声贴图，一个像素五次取样 + 几次哈希。
 // 用户原话（2026-11-25）：「觉醒的时候……没有视觉冲击感很强的黑白漫画风画面」。普通出招 / 命中不用它（那边的规矩还是不闪屏）。
+// PF-09a（2026-12-10，R-20）：Forward+（桌面档）以外的渲染器（网页 / 手机，兼容渲染器）线稿改用 3 次读屏（见 MANGA_LITE）；
+// 各档上下黑边里都不再读屏（原来就涂成纯黑，输出不变）。探针 --pf09a-baseline 注入 PF09A_BASELINE 走改前算法。
 shader_type canvas_item;
+
+#ifdef PF09A_BASELINE
+#define MANGA_SKIP_BARS false
+#else
+#define MANGA_SKIP_BARS true
+#if CURRENT_RENDERER != RENDERER_FORWARD_PLUS
+#define MANGA_LITE
+#endif
+#endif
 
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
 uniform float k = 0.0;            // 0 原画面 … 1 整屏漫画帧
@@ -33,14 +44,25 @@ float hash1(float n) {
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 px = SCREEN_PIXEL_SIZE;
-	vec3 src = texture(screen_tex, uv).rgb;
+	// 上下黑边里原来也是整块涂成纯黑（见末尾），先判出来，这些像素不读屏
+	bool in_bar = MANGA_SKIP_BARS && bars > 0.001 && (uv.y <= bars || uv.y >= 1.0 - bars);
+	vec3 src = vec3(0.0);
+	if (!in_bar) {
+		src = texture(screen_tex, uv).rgb;
+	}
 	vec3 col = src;
-	if (k > 0.001) {
+	if (k > 0.001 && !in_bar) {
 		float l0 = lum(src);
 		// 线稿：左右 / 上下的亮度差
 		float w = 1.6;
+#ifdef MANGA_LITE
+		// 手机档：右 / 下各取一点、跨度 2w 的前向差分（3 次读屏，原来 5 次）。跨度和中心差分一样，线的粗细、浓淡不变，只是整体错开 w（约 1.6 像素）
+		float lx = lum(texture(screen_tex, uv + vec2(px.x * w * 2.0, 0.0)).rgb) - l0;
+		float ly = lum(texture(screen_tex, uv + vec2(0.0, px.y * w * 2.0)).rgb) - l0;
+#else
 		float lx = lum(texture(screen_tex, uv + vec2(px.x * w, 0.0)).rgb) - lum(texture(screen_tex, uv - vec2(px.x * w, 0.0)).rgb);
 		float ly = lum(texture(screen_tex, uv + vec2(0.0, px.y * w)).rgb) - lum(texture(screen_tex, uv - vec2(0.0, px.y * w)).rgb);
+#endif
 		float edge = smoothstep(0.05, 0.14, length(vec2(lx, ly)));
 		// 暗部涂黑
 		float ink = smoothstep(0.26, 0.18, l0);

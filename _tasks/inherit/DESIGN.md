@@ -234,7 +234,7 @@ scripts/inherit/inherit_store.gd  (静态，读写 Profile.data()["inherit"]，�
 - 吸取按水平距离：`raid_manager._update_pickups` 用 `player.center()`，水平 < `INH_MAGNET_R` 4.2 且人比掉落高不超过 `INH_MAGNET_UP` 10 米 / 低不超过 `INH_MAGNET_DOWN` 3 米（空战悬空、化龙飞着打都吸得到）。
 - 图标掉落：两片公告板带 `shenshi_ghost` 元数据（神识不给它们挂影子网格）；远处放大从底边往上长（着色器 `lift`），光晕贴地那截按世界高度淡掉（`ground_off`）；
   图标浅描边外再一道细墨线（`ink_col` / `ink_px`，沙地上也分得开）；光晕按稀有度（兽骨只柔光、灵晶淡光芒、古魂 / 碎片按品阶，`ray_amt`）；
-  脚下圈换成 `shaders/inherit_drop_ring.gdshader`（= mob_ring + fog_disabled），材料整圈 / 碎片断 8 段；被吸走时圈和光柱 0.1 秒缩没、只飞图标。
+  脚下圈换成 `shaders/inherit_drop_ring.gdshader`（= mob_ring + fog_disabled；12-16 已删，现在走 `loot_beam.gd` 的 `ring()`），材料整圈 / 碎片断 8 段；被吸走时圈和光柱 0.1 秒缩没、只飞图标。
 - 界面：桌面第 5 格传承中 / 虚弱期右下角小「×N」（`hud._fr_cnt`，吃下那一下放大闪朱砂）；触屏角标传承中收起（只在吃下那 0.45 秒露）；
   0 份卡 `EMPTY_DIM` 0.42 + 品阶火焰压到 `EMPTY_FX` 0.4；卡角「×」用正文字体画；最后一份的确认改成「「X」正装配着，只剩这一份了\n（平时会留一份备用）\n仍要…？」，全部分解「…全部分解？\n可得…碎片 ×N」；
   启灵单抽觉醒那行带「+1 份」；炼化揭晓名字底下「灵丹 共 N 份」，未开放的不盖「未启」章（卡角小锁 + 那行写「传承未启 · 技能参悟中」，同启灵页）。

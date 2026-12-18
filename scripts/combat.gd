@@ -2,7 +2,7 @@ extends RefCounted
 ## 战斗公共：顿帧（hit-stop）、慢动作与战斗时钟。
 ## 顿帧只作用于"战斗相关对象"——主角近战、刀客、手中剑的剑光，它们都用 cdt() 推进；
 ## 世界其它部分（相机、飞剑环绕、遁光丝线、木人桩）照常走，所以不会像整机掉帧。
-## 慢动作（完美闪避）则是整个画面一起变慢：直接改 Engine.time_scale，先骤降、停一拍、再加速回到 1。
+## 慢动作只在旧开发场景改变全局时标；联机时保留反馈曲线，预测和网络采样继续使用正常时钟。
 ## 顿帧与慢动作的计时都按真实时间走，慢动作里顿帧不会被拉长。
 ## 故意不写 class_name：用 preload 引用（同 voxel_model.gd），命令行运行不依赖全局类缓存。
 
@@ -26,6 +26,26 @@ static var _slow_t := -1.0   # 慢动作已过的真实时间，-1 = 不在慢�
 static var _slow_low := 0.15
 static var _slow_hold := 0.4
 static var _slow_ramp := 0.45
+static var _room_clock := false
+static var _room_visual_scale := 1.0
+
+
+# 联机角色的俯冲落地也会调用慢动作。切换主场景时清掉上一轮曲线，不能把局部演出带入下一张图的时钟。
+static func set_room_clock(enabled: bool) -> void:
+	if enabled == _room_clock:
+		return
+	_room_clock = enabled
+	_room_visual_scale = 1.0
+	_slow_t = -1.0
+	if enabled and Engine.time_scale != 1.0:
+		Engine.time_scale = 1.0
+
+
+static func _slow_scale(value: float) -> void:
+	if _room_clock:
+		_room_visual_scale = value
+	else:
+		Engine.time_scale = value
 
 
 ## sec: 真实时间秒；scale: 顿帧期间的时间流速（0.0 完全冻结）
@@ -40,20 +60,20 @@ static func clear_hitstop() -> void:
 	_stop = 0.0
 
 
-## 慢动作：time_scale 当帧降到 low，保持 hold 秒，再在 ramp 秒内加速（先慢后快）回到 1。都是真实时间
+## 慢动作强度当帧降到 low，保持 hold 秒，再在 ramp 秒内加速回到 1。联机只让表现读取。
 static func slowmo(low := 0.15, hold_sec := 0.4, ramp := 0.45) -> void:
 	_slow_low = low
 	_slow_hold = hold_sec
 	_slow_ramp = ramp
 	_slow_t = 0.0
-	Engine.time_scale = low
+	_slow_scale(low)
 
 
 ## 提前结束慢动作的"停"：直接进入加速段，并在 ramp 秒内回到 1（闪避反击出手时用）
 static func slowmo_release(ramp := 0.14) -> void:
 	if _slow_t < 0.0:
 		return
-	var cur := Engine.time_scale
+	var cur := _room_visual_scale if _room_clock else Engine.time_scale
 	_slow_low = cur
 	_slow_hold = 0.0
 	_slow_ramp = ramp
@@ -64,7 +84,8 @@ static func slowmo_release(ramp := 0.14) -> void:
 static func slowmo_k() -> float:
 	if _slow_t < 0.0:
 		return 0.0
-	return clampf((1.0 - Engine.time_scale) / maxf(1.0 - minf(_slow_low, 0.95), 0.05), 0.0, 1.0)
+	var scale := _room_visual_scale if _room_clock else Engine.time_scale
+	return clampf((1.0 - scale) / maxf(1.0 - minf(_slow_low, 0.95), 0.05), 0.0, 1.0)
 
 
 ## 每帧调一次（main._process）；dt 参数仅作兜底，实际用真实时间
@@ -78,10 +99,10 @@ static func tick(_dt: float) -> void:
 	if _slow_t >= 0.0:
 		_slow_t += minf(real_dt, MAX_DT)
 		var u := clampf((_slow_t - _slow_hold) / maxf(_slow_ramp, 1e-3), 0.0, 1.0)
-		Engine.time_scale = lerpf(_slow_low, 1.0, u * u)
+		_slow_scale(lerpf(_slow_low, 1.0, u * u))
 		if u >= 1.0:
 			_slow_t = -1.0
-			Engine.time_scale = 1.0
+			_slow_scale(1.0)
 	if hold:
 		return
 	_stop = maxf(_stop - minf(real_dt, MAX_DT), 0.0)

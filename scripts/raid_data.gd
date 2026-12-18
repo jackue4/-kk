@@ -46,7 +46,8 @@ static func land_r(x: float, z: float) -> float:
 ## water_h：云面基准高度 | sky_top / sky_hor：天顶 / 天际 | sky_cloud：天上云的多少 | fog / fog_d：雾色和浓度 | amb / amb_e：环境光 | sun / sun_e：主光
 ## light：灯火 / 晶体的发光色 | mote：空中飘浮物的颜色 | dir：扇区方向（草原无）| mobs / boss：怪物种类下标
 const REGIONS := [
-	{"name": "木兰草原", "sub": "滨水台地 · 天南城", "realm": 0, "lv": 1,
+	## 2026-12-10 LV-90：五个槽位改成五个等级带（老大世界五张图删了），名字 / 段位 / 起始等级跟着换；画面参数（天色 / 方块色）没用上，照旧留着
+	{"name": "觉醒区", "sub": "觉醒者 ~ 掌控者 · 1~20 级", "realm": 0, "lv": 1,
 	 # 2026-11-23 画面专项：环境光从近白、0.85 改成淡紫蓝、0.6（原来环境光和日光差不多强，受光面和影子拉不开，草在暖光下发荧光黄绿，
 	 # 铺地的石头是近白的灰）；草略深一点、石头换成暖色；天顶更蓝一点。黄枫谷 / 云梦山的环境光同样降了一档（见各自那行）
 	 "top": Color(0.44, 0.61, 0.27), "top2": Color(0.58, 0.70, 0.31), "dirt": Color(0.86, 0.52, 0.22), "stone": Color(0.71, 0.64, 0.58),
@@ -56,8 +57,7 @@ const REGIONS := [
 	 "sun_alt": 34.0, "sun_size": 1.0, "sun_az": Vector2(0.69, 0.72),
 	 "light": Color(1.0, 0.68, 0.3), "mote": Color(1.0, 0.8, 0.92),
 	 "dir": Vector2.ZERO, "mobs": [0, 1], "boss": 10},
-	# 2026-11-20 数值框架：黄枫谷基础等级 6 → 7（和模拟器 sim2.js 一致，结丹的起点）
-	{"name": "黄枫谷", "sub": "金枫石台 · 黄枫宗门", "realm": 2, "lv": 7,
+	{"name": "共鸣区", "sub": "共鸣者 · 21~30 级", "realm": 2, "lv": 21,
 	 "top": Color(0.52, 0.56, 0.22), "top2": Color(0.74, 0.62, 0.20), "dirt": Color(0.70, 0.44, 0.22), "stone": Color(0.58, 0.56, 0.57),
 	 "water": Color(0.24, 0.64, 0.70), "water_e": 0.06, "water_h": 0.0,
 	 "sky_top": Color(0.46, 0.36, 0.64), "sky_hor": Color(1.0, 0.66, 0.36), "fog": Color(1.0, 0.74, 0.54), "fog_d": 0.0011,
@@ -65,7 +65,7 @@ const REGIONS := [
 	 "sun_alt": 17.0, "sun_size": 2.6, "sun_az": Vector2(-0.64, -0.77),
 	 "light": Color(1.0, 0.62, 0.24), "mote": Color(1.0, 0.58, 0.18),
 	 "dir": Vector2(0, -1), "mobs": [2, 3], "boss": 11},
-	{"name": "血色禁地", "sub": "赤红荒原 · 上古禁制", "realm": 3, "lv": 10,
+	{"name": "超限区", "sub": "超限者 · 31~40 级", "realm": 3, "lv": 31,
 	 "top": Color(0.46, 0.12, 0.14), "top2": Color(0.60, 0.17, 0.16), "dirt": Color(0.40, 0.16, 0.15), "stone": Color(0.39, 0.36, 0.40),
 	 "water": Color(0.92, 0.20, 0.09), "water_e": 0.8, "water_h": 0.0,
 	 "sky_top": Color(0.22, 0.08, 0.20), "sky_hor": Color(0.98, 0.38, 0.19), "fog": Color(0.64, 0.28, 0.27), "fog_d": 0.0010,
@@ -73,7 +73,7 @@ const REGIONS := [
 	 "sun_alt": 15.0, "sun_size": 4.0, "sun_az": Vector2(0.97, 0.24),
 	 "light": Color(1.0, 0.42, 0.14), "mote": Color(1.0, 0.3, 0.2),
 	 "dir": Vector2(1, 0), "mobs": [4, 5], "boss": 12},
-	{"name": "云梦山", "sub": "云海石峰 · 落云宗", "realm": 4, "lv": 13,
+	{"name": "领域区", "sub": "领域者 · 41~50 级", "realm": 4, "lv": 41,
 	 "top": Color(0.24, 0.50, 0.22), "top2": Color(0.38, 0.60, 0.26), "dirt": Color(0.58, 0.42, 0.24), "stone": Color(0.70, 0.70, 0.72),
 	 "water": Color(0.97, 0.98, 1.0), "water_e": 0.14, "water_h": 0.0,
 	 "sky_top": Color(0.30, 0.50, 0.90), "sky_hor": Color(0.99, 0.90, 0.86), "fog": Color(0.86, 0.90, 0.98), "fog_d": 0.0009,
@@ -81,7 +81,7 @@ const REGIONS := [
 	 "sun_alt": 27.0, "sun_size": 1.6, "sun_az": Vector2(-0.5, 0.87),
 	 "light": Color(1.0, 0.80, 0.40), "mote": Color(1.0, 0.95, 0.9),
 	 "dir": Vector2(0, 1), "mobs": [6, 7], "boss": 13},
-	{"name": "坠魔谷", "sub": "紫雾裂谷 · 镇魔古殿", "realm": 5, "lv": 16,
+	{"name": "支配区", "sub": "支配者 ~ 神格者 · 51~90 级", "realm": 5, "lv": 51,
 	 "top": Color(0.33, 0.30, 0.45), "top2": Color(0.50, 0.17, 0.23), "dirt": Color(0.27, 0.24, 0.38), "stone": Color(0.33, 0.30, 0.44),
 	 "water": Color(0.35, 0.29, 0.53), "water_e": 0.16, "water_h": 0.0,
 	 "sky_top": Color(0.10, 0.07, 0.21), "sky_hor": Color(0.44, 0.30, 0.66), "fog": Color(0.36, 0.28, 0.56), "fog_d": 0.0013,
@@ -127,7 +127,7 @@ static func storm_k(x: float, z: float) -> float:
 const DIFF_S := 2.0              # 难度参数（细雨 1 / 暴雨 2 / 季风 3），取暴雨
 const PLAYER_HP := 110.0
 const PLAYER_DMG := 12.0
-const LV_PER_REALM := 3          # 每 3 级突破一个大境界
+const LV_PER_REALM := 10         # 每 10 级进一个段位（2026-12-10 LV-90；原来 3 级一境，= Prog.LV_PER_REALM）
 const ELITE_COST := 6.0
 const ELITE_HP := 2.5            # 2026-11-20 收了两档：原来 4.0 → 3.0；晚上加密度时又收到 2.5（怪多了，精英别成肉山）
 const ELITE_DMG := 1.5
@@ -278,8 +278,8 @@ const MOBS := [
 	 "cols": [Color(0.2, 0.1, 0.3), Color(0.08, 0.04, 0.12), Color(1.0, 0.3, 0.8)]},
 ]
 
-## 品阶：凡品 / 灵器 / 法宝 / 古宝 / 通天灵宝
-const TIER_NAMES := ["凡品", "灵器", "法宝", "古宝", "通天灵宝"]
+## 品质：普通 / 精良 / 稀有 / 史诗 / 传说（2026-12-10 装备系统起改名，原「凡品 / 灵器 / 法宝 / 古宝 / 通天灵宝」；下标不变）
+const TIER_NAMES := ["普通", "精良", "稀有", "史诗", "传说"]
 const TIER_COLORS: Array[Color] = [Color(0.78, 0.8, 0.84), Color(0.4, 0.9, 0.5), Color(0.35, 0.65, 1.0),
 		Color(0.75, 0.45, 1.0), Color(1.0, 0.8, 0.3)]
 const TIER_VALUE := [30, 120, 480, 1800, 7500]
@@ -291,10 +291,9 @@ const GEAR := [
 	["血魔剑", "八灵尺", "虚天鼎残片", "养魂木"],
 	["玄天斩灵剑", "元磁神山", "虚天鼎", "掌天瓶"],
 ]
-const MATS := ["妖狼内丹", "枫木灵芯", "蛟血晶", "阴冥石", "古魔残骨"]
-const BAG_SIZE := 12             # 背包的格数（灵材占 2 格，见 raid_items.gd 的 size_of）
+const BAG_SIZE := 12             # 背包的格数（能晶占 2 格，见 raid_items.gd 的 size_of；名字表在 raid_items.gd 的 MATS）
 ## 各境界主角的伤害基准（同 Realm.LIST 的 dmg）：怪的血量按区域建议修为的伤害来定
-const REALM_DMG := [8.0, 12.0, 18.0, 26.0, 38.0, 52.0, 75.0, 110.0]
+const REALM_DMG := [8.0, 12.0, 18.0, 26.0, 38.0, 52.0, 75.0, 110.0, 160.0]
 const AI_NAMES := ["散修·韩立", "黄枫谷·陈巧倩", "灵兽山·钟吾", "掩月宗·南宫", "鬼灵门·王蝉", "化刀坞·封岳", "天阙堡·宋蒙", "乱星海·曲魂",
 		"巨剑门·厉飞", "清虚门·浮云", "灵兽山·菡云", "散修·墨大夫", "御灵宗·柳眉", "魔焰门·孙火", "合欢宗·云露", "千竹教·林师兄"]
 
@@ -394,10 +393,10 @@ static func roll_tier(level: int, rng: RandomNumberGenerator, bonus := 0.0) -> i
 	return 0
 
 
-## 一次掉落：n 件，法宝 / 灵材 / 灵草 / 符箓 / 偶尔破境丹（raid_items.gd 的 roll；2026-12-04 起不掉修为丹 / 回春丹）
+## 一次掉落：n 件，法宝 / 能晶 / 异植 / 符箓（raid_items.gd 的 roll；2026-12-04 起不掉修为丹 / 回春丹，2026-12-10 起不掉破境丹）
 ## 2026-11-20 数值框架：depth = 掉落处在区域里的深度（Prog.depth_at，0 边缘 → 1 巢穴一带），越深品阶越好
-static func roll_loot(level: int, n: int, rng: RandomNumberGenerator, bonus := 0.0, depth := 0.0) -> Array:
-	return _items().roll(level, n, rng, bonus, depth)
+static func roll_loot(level: int, n: int, rng: RandomNumberGenerator, bonus := 0.0, depth := 0.0, up := 0.0) -> Array:
+	return _items().roll(level, n, rng, bonus, depth, up)
 
 
 ## 往 SurfaceTool 里加一个顶点色方块（点缀物、小怪的合并网格都用它）

@@ -6,17 +6,42 @@ extends Node3D
 ## 扬尘：一张 MultiMesh 公告板（CPU 算：越长越大、慢慢升、减速、淡掉），满了顶掉最老的。
 ## 故意不写 class_name：用 preload 引用。
 
-const CAP := 1600
-const CAP_LITE := 420
+## PF-52c（PD-02，2026-12-10 用户同意）：碎块池收到规范口径 240 / 手机 96（规范 §2.7，原来 1600 / 420）。
+## 超额策略：环形槽照旧顶掉最老的一块（O(1)，不扫池、不报错）；另外
+##   · 一炸最多发半池（桌面 120 / 手机 48，原来 170 / 60），连着几炸时前一炸的碎块不会被同一帧全部顶光；
+##   · 一帧里发出的碎块累计到一整池就不再生成（再发也只会在同一帧里互相顶掉，白算一遍抛物线和朝向）。
+## 碎块只是表现（不进碰撞、不改楼体状态），各档拆楼几何不变（PF-51 的 R-35）。--pf52c-baseline 回到旧口径对照。
+const CAP := 240
+const CAP_LITE := 96
+const CAP_OLD := 1600
+const CAP_LITE_OLD := 420
 const GRAV := 24.0
 const LIFE := 1.0
 const FADE := 0.3
 const DUST_CAP := 900
+const Cel := preload("res://scripts/city/city_cel.gd")
+const Quality := preload("res://scripts/quality.gd")
+## PF-92 debris（用户 2026-12-10 确认的手机档观感项，PC 档不变）：碎块池 96 → 48、扬尘池 260 → 130，
+## 离镜头 PF92_FAR_M 以外不出碎块和扬尘。--pf92-baseline / --pf92-baseline-debris 关掉。
+## 2026-12-12 删老体素破坏：楼的碎块 / 扬尘走 DK（dk_debris.gd）；这里只剩街景（广告牌 / 灯杆 / 树 / 车，city_props.on_blast）的碎块和预热样本。
+const PF92_CAP := 48
+const PF92_DUST_CAP := 130
+const PF92_FAR_M := 150.0
+var pf92_on := false
+var pf92_culled := 0                # 读数：因离镜头太远没出的碎块 / 尘
+var _cam_ok := false
+var _cam_local := Vector3.ZERO
 
 var world: Node3D
 var mobile := false
 var live := 0
 var spawned := 0
+## PF-52c 读数（探针用）：活跃峰值、因「一帧满一池」没生成的块数、被环形槽顶掉的还活着的块数
+var live_peak := 0
+var skipped := 0
+var evicted := 0
+var _old_caps := false
+var _frame_spawned := 0
 
 var _mmi: MultiMeshInstance3D
 var _mm: MultiMesh
@@ -31,6 +56,12 @@ var _t := PackedFloat32Array()      # 还剩几秒
 var _fy := PackedFloat32Array()
 var _next := 0
 var _frame := 0
+# 模拟继续按环形槽覆盖最老碎块，绘制时独立压实，避免过期空槽仍占用 GPU 实例。
+var _draw_source := PackedInt32Array()
+var _piece_color := PackedColorArray()
+var _piece_custom := PackedColorArray()
+var _piece_dirty := PackedByteArray()
+var _full_draw := false
 var _dust: MultiMeshInstance3D
 var _dmm: MultiMesh
 var _dcap := DUST_CAP
@@ -42,6 +73,8 @@ var _dl := PackedFloat32Array()     # 寿命（0 = 空）
 var _dc := PackedColorArray()
 var _dnext := 0
 var dust_live := 0
+var _span := 0              # 从 _next 往回数多少格以内可能有活的
+var _dspan := 0
 var _rng := RandomNumberGenerator.new()
 
 const DEBRIS_SHADER := """
@@ -83,7 +116,21 @@ void fragment() {
 
 func _ready() -> void:
 	_rng.randomize()
-	_cap = CAP_LITE if mobile else CAP
+	var args := OS.get_cmdline_user_args()
+	_old_caps = args.has("--pf52c-baseline")
+	pf92_on = mobile and not Quality.debris_source_baseline
+	# 旧卡对照仍按建场平台取值；预设只影响纯表现池，不能改城市的 mobile。
+	var use_quality: bool = not _old_caps and not Quality.debris_source_baseline
+	var visual_mobile: bool = bool(Quality.value("mobile", mobile)) if use_quality else mobile
+	if use_quality:
+		pf92_on = bool(Quality.value("debris_lite", pf92_on))
+	if _old_caps:
+		_cap = CAP_LITE_OLD if mobile else CAP_OLD
+	else:
+		_cap = CAP_LITE if visual_mobile else CAP
+	if pf92_on:
+		_cap = mini(_cap, PF92_CAP)
+	_full_draw = args.has("--pf52a-baseline") or args.has("--pf52a-no-debris")
 	_mm = MultiMesh.new()
 	_mm.transform_format = MultiMesh.TRANSFORM_3D
 	_mm.use_colors = true
@@ -95,10 +142,18 @@ func _ready() -> void:
 	_mm.visible_instance_count = 0
 	_mmi = MultiMeshInstance3D.new()
 	_mmi.multimesh = _mm
-	var sh := Shader.new()
-	sh.code = DEBRIS_SHADER
-	var m := ShaderMaterial.new()
-	m.shader = sh
+	# 短命碎块仍保留受光，省去整池实例额外写入日光阴影图的开销。
+	_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m: ShaderMaterial
+	if Cel.baseline():
+		var sh := Shader.new()
+		sh.code = DEBRIS_SHADER
+		m = ShaderMaterial.new()
+		m.shader = sh
+	else:
+		# PF-55i：并进 city_cel 的合并着色器的碎块分支（原 DEBRIS_SHADER 留作 --pf55i-baseline 对照）
+		m = Cel.unified_mat()
+		m.set_shader_parameter("debris", true)
 	_mmi.material_override = m
 	_mmi.custom_aabb = AABB(Vector3(-1200, -100, -1200), Vector3(2400, 600, 2400))
 	add_child(_mmi)
@@ -110,15 +165,27 @@ func _ready() -> void:
 	_q.resize(_cap)
 	_t.resize(_cap)
 	_fy.resize(_cap)
+	if _full_draw:
+		_mm.visible_instance_count = _cap
+	else:
+		_draw_source.resize(_cap)
+		_draw_source.fill(-1)
+		_piece_color.resize(_cap)
+		_piece_custom.resize(_cap)
+		_piece_dirty.resize(_cap)
 	for i in _cap:
 		_q[i] = Basis()
-		_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
-	_mm.visible_instance_count = _cap
-	_build_dust()
+		if _full_draw:
+			_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+	_build_dust(visual_mobile, use_quality)
 
 
-func _build_dust() -> void:
-	_dcap = 260 if mobile else DUST_CAP
+func _build_dust(visual_mobile: bool, use_quality: bool) -> void:
+	_dcap = 260 if visual_mobile else DUST_CAP
+	if use_quality:
+		_dcap = int(Quality.value("dust_cap", _dcap))
+	if pf92_on:
+		_dcap = PF92_DUST_CAP
 	_dmm = MultiMesh.new()
 	_dmm.transform_format = MultiMesh.TRANSFORM_3D
 	_dmm.use_colors = true
@@ -169,8 +236,11 @@ func _puff_tex() -> ImageTexture:
 func dust(p: Vector3, v: Vector3, size: float, life: float) -> void:
 	if _dmm == null:
 		return
+	if pf92_on and _pf92_far(p):
+		return
 	var i := _dnext
 	_dnext = (_dnext + 1) % _dcap
+	_dspan += 1
 	if _dl[i] <= 0.0:
 		dust_live += 1
 	_dp[i] = p
@@ -184,7 +254,11 @@ func dust(p: Vector3, v: Vector3, size: float, life: float) -> void:
 func _tick_dust(dt: float) -> void:
 	if dust_live <= 0:
 		return
-	for i in _dcap:
+	_dspan = mini(_dspan, _dcap)
+	while _dspan > 0 and _dl[(_dnext - _dspan + _dcap) % _dcap] <= 0.0:
+		_dspan -= 1
+	for j in _dspan:
+		var i := (_dnext - _dspan + _dcap + j) % _dcap
 		var l := _dl[i]
 		if l <= 0.0:
 			continue
@@ -206,18 +280,35 @@ func _tick_dust(dt: float) -> void:
 		_dmm.set_instance_color(i, c)
 
 
+## PF-92：离镜头（上一帧位置）超过 PF92_FAR_M。还没拿到镜头位置时不剔。
+func _pf92_far(p: Vector3) -> bool:
+	if _cam_ok and p.distance_squared_to(_cam_local) > PF92_FAR_M * PF92_FAR_M:
+		pf92_culled += 1
+		return true
+	return false
+
+
 ## 环形分配：按顺序发下一格（发出去的顺序就是新旧顺序，下一格总是最老的那块），满了直接顶掉 —— O(1)，
 ## 原来满了以后每块都扫一遍整个池子，一炸 170 块要 15 毫秒
 func _slot() -> int:
 	var i := _next
 	_next = (_next + 1) % _cap
+	_span += 1
 	if _st[i] != 0:
 		live -= 1
+		evicted += 1
 	return i
 
 
 ## 一块碎块
 func piece(p: Vector3, v: Vector3, size: Vector3, col: Color, glass := false, glow := 0.0) -> void:
+	if pf92_on and _pf92_far(p):
+		return
+	# 本帧已发满一整池：再发只会在同一帧里把刚发的顶掉，直接不生成
+	if not _old_caps and _frame_spawned >= _cap:
+		skipped += 1
+		return
+	_frame_spawned += 1
 	var i := _slot()
 	_st[i] = 1
 	_p[i] = p
@@ -227,58 +318,44 @@ func piece(p: Vector3, v: Vector3, size: Vector3, col: Color, glass := false, gl
 	_q[i] = Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU))
 	_t[i] = LIFE * _rng.randf_range(0.9, 1.0)
 	_fy[i] = -1.0e9
-	_mm.set_instance_color(i, col)
-	_mm.set_instance_custom_data(i, Color(1.0 if glass else 0.0, glow, 0, 0))
+	var custom := Color(1.0 if glass else 0.0, glow, 0, 0)
+	if _full_draw:
+		_mm.set_instance_color(i, col)
+		_mm.set_instance_custom_data(i, custom)
+	else:
+		_piece_color[i] = col
+		_piece_custom[i] = custom
+		_piece_dirty[i] = 1
 	live += 1
 	spawned += 1
-
-
-## 打掉的体素 → 碎块：抽样（预算），大小 0.4~1.4 米，玻璃楼的外墙多出一把玻璃碴
-func from_voxels(removed: Array, c: Vector3, dir: Vector3, power: float, d: Object) -> void:
-	var n := removed.size()
-	if n == 0:
-		return
-	var budget := clampi(n / 3, 6, (60 if mobile else 170))
-	var step := maxf(float(n) / float(budget), 1.0)
-	var cols: PackedColorArray = d.get("b_col")
-	var styles: PackedByteArray = d.get("b_style")
-	var f := 0.0
-	while f < float(n):
-		var e: Array = removed[int(f)]
-		f += step * _rng.randf_range(0.7, 1.3)
-		var p: Vector3 = e[0]
-		var v := int(e[1])
-		var b := int(e[2])
-		var out := p - c
-		var ln := out.length()
-		var dn := out / ln if ln > 0.01 else Vector3.UP
-		var spd := _rng.randf_range(5.0, 15.0) * clampf(power, 0.5, 2.0)
-		var vel := dn * spd + dir * 7.0 * power + Vector3(0.0, _rng.randf_range(1.5, 6.0), 0.0)
-		var bc: Color = cols[b] if b > 0 and b < cols.size() else Color(0.6, 0.6, 0.6)
-		var st := int(styles[b]) if b > 0 and b < styles.size() else 1
-		var concrete := Color(0.64, 0.62, 0.58).darkened(_rng.randf_range(0.0, 0.25))
-		if v == 1 and (st == 0 or st == 2 or st == 4) and _rng.randf() < 0.6:
-			var s := _rng.randf_range(0.3, 1.0)
-			piece(p, vel * 1.15, Vector3(s * 1.3, 0.05, s), Color(0.5, 0.66, 0.78), true)
-		else:
-			var s2 := _rng.randf_range(0.35, 1.3)
-			var col := bc.darkened(_rng.randf_range(0.0, 0.2)) if v == 1 else concrete
-			piece(p, vel, Vector3(s2, s2 * _rng.randf_range(0.5, 1.0), s2 * _rng.randf_range(0.6, 1.1)), col)
-	# 爆点的尘
-	var nd := clampi(n / 60, 2, 10)
-	for i in nd:
-		var off := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-0.5, 1), _rng.randf_range(-1, 1)) * 2.0
-		dust(c + off, (off + dir * 2.0) * 1.2 + Vector3(0, 0.6, 0), _rng.randf_range(3.0, 6.0), 4.0)
+	live_peak = maxi(live_peak, live)
 
 
 func _process(dt: float) -> void:
+	_tick(dt)
+
+
+func _tick(dt: float) -> void:
 	dt = minf(dt, 1.0 / 30.0)
 	_frame += 1
+	_frame_spawned = 0
+	if pf92_on:
+		var cam := get_viewport().get_camera_3d()
+		_cam_ok = cam != null
+		if _cam_ok:
+			_cam_local = to_local(cam.global_position)
 	_tick_dust(dt)
 	if live <= 0:
 		return
 	var w: Node3D = world
-	for i in _cap:
+	var draw_count := 0
+	# 2026-12-11 PK-01：环形池，活着的都挤在「最后发出去的那一段」里 —— 只扫那一段（原来每帧把整池扫一遍，只剩一两块也一样贵）
+	# 合并：和 PF-52a 的绘制压实一起用（按发出先后压进 draw_count 槽，换槽才重传颜色）
+	_span = mini(_span, _cap)
+	while _span > 0 and _st[(_next - _span + _cap) % _cap] == 0:
+		_span -= 1
+	for j in _span:
+		var i := (_next - _span + _cap + j) % _cap
 		var s := _st[i]
 		if s == 0:
 			continue
@@ -286,7 +363,8 @@ func _process(dt: float) -> void:
 		if _t[i] <= 0.0:
 			_st[i] = 0
 			live -= 1
-			_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			if _full_draw:
+				_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
 			continue
 		var p := _p[i]
 		if s == 1:
@@ -314,4 +392,14 @@ func _process(dt: float) -> void:
 				_q[i] = (Basis(wv.normalized(), wv.length() * dt) * _q[i]).orthonormalized()
 			_p[i] = p
 		var k := clampf(_t[i] / FADE, 0.0, 1.0)
-		_mm.set_instance_transform(i, Transform3D(_q[i].scaled_local(_sz[i] * k), p))
+		var draw_slot := i if _full_draw else draw_count
+		_mm.set_instance_transform(draw_slot, Transform3D(_q[i].scaled_local(_sz[i] * k), p))
+		if not _full_draw and (_draw_source[draw_slot] != i or _piece_dirty[i] != 0):
+			# 只有换槽或环形池覆盖了原碎块才重传颜色和玻璃参数。
+			_mm.set_instance_color(draw_slot, _piece_color[i])
+			_mm.set_instance_custom_data(draw_slot, _piece_custom[i])
+			_draw_source[draw_slot] = i
+			_piece_dirty[i] = 0
+		draw_count += 1
+	if not _full_draw and _mm.visible_instance_count != draw_count:
+		_mm.visible_instance_count = draw_count

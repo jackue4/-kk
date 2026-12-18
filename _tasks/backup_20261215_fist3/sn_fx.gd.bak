@@ -1,0 +1,682 @@
+extends "res://scripts/heroes/sn_art.gd"
+## 拳（日曜）各招的画面（2026-12-15，_tasks/fist_skills/DESIGN.md）。每次放一招建一个节点，本机和别人机器上调同一个静态函数。
+##   punch   一拳打出去的锥形激波（M1 第四下 / 觉醒每一拳 / 蓄力 / 冲撞 / 各招收尾的那一拳，按 size 缩放）
+##   heat    热视线 / 日冕射线：两道从眼睛里出来的光束，一直开着，技能脚本每帧给 aim()，stop() 才收；日冕射线跟着 pw（0 ~ 1）越来越粗越来越亮
+##   breath  极寒吐息：同样一直开着，每帧 blow()；吹到哪，哪的地上拱冰棱
+##   别人机器上：remote_hold() 每 0.1 秒收一次方向，自己补间
+##   strike  超速连打的一下     flurry  光速乱拳那一大片     clap  雷霆拍掌     boom  音爆冲撞     sun_up  觉醒起手
+## 这里只画：判定、破坏、镜头在 kit_zhenyue.gd。故意不写 class_name。
+
+const ICE_SH := preload("res://shaders/sn_ice.gdshader")
+
+# ---- 按住持续的光束 / 寒气（热视线、日冕射线、极寒吐息）：一直开着，技能脚本每帧给位置，stop() 才收 ----
+const HOLD := 1.0e9
+var _on := false             # 还开着
+var _heat := false
+var _aw := false
+var _auto := false           # 别人放的：照收到的方向自己补间，断了半秒没消息就自己收
+var _eye := Vector3.ZERO
+var _dir := Vector3.FORWARD
+var _hit_at := Vector3.ZERO
+var _len := 22.0
+var _pw := 0.0               # 日冕射线攒到几成力（0 ~ 1）：越粗、越亮、火墙越高
+var _stage := 0
+var _feed_t := 0.0
+var _feed := [Vector3.ZERO, Vector3.ZERO, 0.0]      # 别人那边最后发来的 [眼睛, 到打中处的向量, 几成力]
+var _beams: Array = []       # [丝, 左右哪只眼（0 = 正中）, 起初多宽, 第几层]
+var _halo: Array = []
+var _spark: CPUParticles3D
+var _flare: Dictionary = {}
+var _lick_t := 0.0           # 打中处下一簇往回溅的火舌
+var _last_burn := Vector3.INF
+var _wall_t := 0.0           # 下一簇火墙什么时候冒
+var _pulse_t := 0.0          # 下一圈脉冲
+var _jet_t := 0.0
+var _fan: Array = []         # 寒气的丝：[丝, 横偏, 竖偏]
+var _snow: Array = []        # 寒气的粒子
+var floor_fn := Callable()
+# ---- 冰 ----
+const ICE_T := 1.5           # 一根冰棱立多久
+var _ice: MultiMeshInstance3D
+var _ice_x: Array = []       # [位置, 倒向, 高, 出来的时刻, 碎过没有]
+var _ice_i := 0
+var _ice_t := 0.0
+var _frost_t := -10.0
+var _frost_at := Vector3.INF
+static var _cone: CylinderMesh = null
+
+
+static func _new(pos: Vector3, dir: Vector3, floor_y := -1.0e9) -> Node3D:
+	if not HeroFx.ok():
+		return null
+	var n: Node3D = (load("res://scripts/heroes/sn_fx.gd") as GDScript).new()
+	n.call("_set_fwd", dir)
+	n.set("ground", floor_y if floor_y > -1.0e8 else pos.y)
+	Vfx.root.add_child(n)
+	return n
+
+
+# ---------- 一拳的锥形激波 ----------
+
+static func punch(pos: Vector3, dir: Vector3, size: float, pal := SUN) -> void:
+	var n := _new(pos, dir)
+	if n != null:
+		n.call("_punch", pos, dir.normalized(), size, pal)
+
+
+func _punch(pos: Vector3, d: Vector3, size: float, pal: Dictionary) -> void:
+	var lite := Vfx.lite
+	var ax := _perp(d)
+	var x: Vector3 = ax[0]
+	var y: Vector3 = ax[1]
+	# 一圈圈立着的气环顺着拳头推出去，越远越大
+	var rings := 2 if size < 1.0 else 3
+	for i in rings:
+		var f := float(i)
+		_glow({"sh": "arc", "pos": pos + d * f * 0.8 * size, "vel": d * (9.0 + 5.0 * f) * size, "s0": 0.7 * size, "s1": (2.6 + 1.5 * f) * size, "t0": t + 0.03 * f,
+				"grow": 0.16, "hold": 0.0, "fade": 0.16, "basis": Basis(x, y, d), "pal": pal, "a": 0.85 - 0.15 * f, "prio": 2, "p": {"arc": 1.0, "radius": 0.86, "thick": 0.08}})
+	# 锥形的一束尖芒
+	var ns := (3 if lite else 5) if size < 1.0 else (5 if lite else 8)
+	for i in ns:
+		var a := TAU * (float(i) + randf() * 0.7) / float(ns)
+		var out := x * cos(a) + y * sin(a)
+		var ln := randf_range(2.6, 4.6) * size
+		_wavefx({"base": pos - d * 0.2 * size, "dir": d + out * randf_range(0.18, 0.62), "len": ln, "wid": ln * 0.3, "open": 0.03, "over": 0.5, "rise": 0.05, "hold": 0.02,
+				"fade": 0.16, "prio": 1, "pal": pal, "p": {"w0": 0.75, "w1": 0.0, "curve": 0.75, "flow": 9.0, "jag": 0.5}})
+	_glow({"pos": pos, "s0": 1.2 * size, "s1": 4.4 * size, "grow": 0.06, "hold": 0.02, "fade": 0.14, "star": 1.0, "soft": 6.0, "pal": pal, "prio": 3})
+	_embers(pos, {"n": 14.0 + 16.0 * size, "life": 0.5, "shot": true, "dir": d, "spread": 38.0, "v0": 7.0 * size, "v1": 20.0 * size, "g": -6.0, "size": 0.45 + 0.35 * size, "pal": pal})
+	if size >= 1.0:
+		Vfx.space_ring(pos + d * size, 2.0 * size, pal["out"], 0.35, 0.05)
+
+
+# ---------- 超速连打的一下 ----------
+
+static func strike(pos: Vector3, dir: Vector3, size: float) -> void:
+	var n := _new(pos, dir)
+	if n != null:
+		n.call("_strike", pos, dir.normalized(), size)
+
+
+func _strike(pos: Vector3, d: Vector3, size: float) -> void:
+	var ax := _perp(d)
+	# 一道穿过去的光：人从这一头闪到那一头
+	_wavefx({"base": pos - d * 3.2 * size, "dir": d, "len": 5.4 * size, "wid": 0.9 * size, "open": 0.02, "rise": 0.04, "hold": 0.02, "fade": 0.14, "prio": 1,
+			"p": {"w0": 0.05, "w1": 0.6, "curve": 1.2, "flow": 12.0, "jag": 0.25, "white": 0.2, "sway": 0.0}})
+	_glow({"sh": "arc", "pos": pos, "vel": d * 8.0, "s0": 0.5 * size, "s1": 2.3 * size, "grow": 0.11, "fade": 0.1, "basis": Basis(ax[0], ax[1], d), "a": 0.8, "prio": 2,
+			"p": {"arc": 1.0, "radius": 0.86, "thick": 0.09}})
+	_glow({"pos": pos, "s0": 0.8 * size, "s1": 2.4 * size, "grow": 0.04, "hold": 0.01, "fade": 0.1, "star": 1.0, "soft": 6.0, "prio": 3})
+	_embers(pos, {"n": 10, "life": 0.35, "shot": true, "dir": d, "spread": 50.0, "v0": 5.0, "v1": 15.0, "g": -6.0, "size": 0.55})
+
+
+# ---------- 光速乱拳 ----------
+
+## pos = 人的中心，dur = 打多久；最后那一大拳另外由 punch 画
+static func flurry(pos: Vector3, dir: Vector3, dur: float) -> Node3D:
+	var n := _new(pos, dir)
+	if n != null:
+		n.call("_flurry", pos, dir.normalized(), dur)
+	return n
+
+
+func _flurry(c: Vector3, d: Vector3, dur: float) -> void:
+	var ax := _perp(d)
+	var x: Vector3 = ax[0]
+	var y: Vector3 = ax[1]
+	var gap := 0.05 if Vfx.lite else 0.028
+	var n := int(dur / gap)
+	for i in n:
+		_cue(t + gap * float(i), func() -> void:
+			var off := x * randf_range(-4.8, 4.8) + y * randf_range(-1.6, 3.8)
+			var from := c + d * 0.4 + off * 0.28
+			var to := c + d * randf_range(6.0, 11.0) + off
+			var dd := (to - from).normalized()
+			var ln := from.distance_to(to)
+			_wavefx({"base": from, "dir": dd, "len": ln, "wid": randf_range(1.3, 2.6), "open": 0.02, "rise": 0.05, "hold": 0.02, "fade": 0.16, "prio": 1,
+					"p": {"w0": 0.05, "w1": 0.7, "curve": 1.3, "flow": 13.0, "jag": 0.3, "white": 0.15, "sway": 0.0}})
+			if randf() < 0.6:
+				_glow({"sh": "arc", "pos": to, "vel": dd * 7.0, "s0": 0.6, "s1": randf_range(2.4, 4.4), "t0": t + 0.03, "grow": 0.12, "fade": 0.1, "basis": Basis(x, y, d), "a": 0.75,
+						"prio": 2, "p": {"arc": 1.0, "radius": 0.86, "thick": 0.08}}))
+	for i in int(dur / 0.22):
+		_cue(t + 0.22 * float(i), func() -> void:
+			_glow({"sh": "arc", "pos": c + d * 2.0, "vel": d * 16.0, "s0": 1.5, "s1": 12.0, "grow": 0.26, "fade": 0.14, "basis": Basis(x, y, d), "a": 0.7, "prio": 2,
+					"p": {"arc": 1.0, "radius": 0.9, "thick": 0.05}})
+			_embers(c + d * 5.0, {"n": 26, "life": 0.45, "shot": true, "dir": d, "spread": 60.0, "v0": 8.0, "v1": 24.0, "g": -5.0, "r": 2.6, "size": 0.9}))
+
+
+# ---------- 热视线 / 日冕射线 ----------
+
+static func heat(eye: Vector3, dir: Vector3, aw: bool, reach: float, auto := false) -> Node3D:
+	var n := _new(eye, dir)
+	if n != null:
+		n.call("_heat_begin", eye, dir.normalized(), aw, reach, auto)
+	return n
+
+
+func _heat_begin(eye: Vector3, d: Vector3, aw: bool, reach: float, auto: bool) -> void:
+	_on = true
+	_heat = true
+	_aw = aw
+	_auto = auto
+	_eye = eye
+	_dir = d
+	_len = reach
+	life = HOLD
+	var k := 1.7 if aw else 1.3
+	for s: float in [-1.0, 1.0]:
+		# 外面一层红的、里面一道白热的
+		var wo := (1.4 if aw else 0.8) * k
+		var wi := (0.46 if aw else 0.2) * k
+		_beams.append([_wavefx({"base": eye, "dir": d, "len": reach, "wid": wo, "open": 0.04, "over": 0.5, "rise": 0.06, "hold": HOLD, "fade": 0.14, "prio": 1, "pal": HEAT,
+				"p": {"w0": 0.34, "w1": 0.5, "curve": 1.0, "flow": 16.0, "jag": 0.34, "sway": 0.0, "tip": 0.97}}), s, wo, 0])
+		_beams.append([_wavefx({"base": eye, "dir": d, "len": reach, "wid": wi, "open": 0.04, "over": 0.4, "rise": 0.05, "hold": HOLD, "fade": 0.1, "prio": 2, "pal": HEAT,
+				"p": {"w0": 0.4, "w1": 0.55, "curve": 1.0, "flow": 22.0, "jag": 0.2, "white": 0.5, "sway": 0.0, "tip": 0.98}}), s, wi, 1])
+		# 眼里那一点星
+		_halo.append([_glow({"pos": eye, "s0": 0.5 * k, "s1": 1.7 * k, "grow": 0.05, "hold": HOLD, "fade": 0.12, "star": 1.0, "soft": 6.0, "pal": HEAT, "prio": 4}), s, 1.7 * k])
+	# 裹着两道光的那层热：一线柔光
+	_halo.append([_glow({"beam_a": eye, "beam_b": eye + d * reach, "wid": 2.4 * k, "grow": 0.06, "hold": HOLD, "fade": 0.2, "c_in": Color(1.0, 0.42, 0.2), "pal": HEAT, "a": 0.42, "prio": 0}), 0.0, 2.4 * k])
+	if aw:
+		# 两道光并成的主光柱：刚放时细细一条，越攒越粗（_pw），攒满了盖过眼里那两道
+		for q: Array in [[2.6, 0.5, 14.0, 0.4, 0.0, 1], [1.0, 0.62, 20.0, 0.22, 0.6, 2]]:
+			_beams.append([_wavefx({"base": eye, "dir": d, "len": reach, "wid": float(q[0]), "open": 0.1, "over": 0.3, "rise": 0.08, "hold": HOLD, "fade": 0.2, "prio": int(q[5]), "pal": HEAT,
+					"p": {"w0": 0.2, "w1": float(q[1]), "curve": 0.45, "flow": float(q[2]), "jag": float(q[3]), "white": float(q[4]), "sway": 0.0, "tip": 0.98}}), 0.0, float(q[0]), 3])
+		_coil(1 if Vfx.lite else 2)
+	_flare = _glow({"pos": eye + d * reach, "s0": 1.6 * k, "s1": 4.8 * k, "grow": 0.06, "hold": HOLD, "fade": 0.16, "rays": 0.8, "star": 0.8, "soft": 3.0, "pal": HEAT, "prio": 3})
+	_spark = _embers(eye + d * reach, {"n": 70.0 * k, "life": 0.5, "dir": -d + Vector3.UP * 0.8, "spread": 62.0, "v0": 5.0, "v1": 18.0 * sqrt(k), "g": -12.0, "r": 0.3 * k, "size": 0.8 * sqrt(k),
+			"pal": HEAT, "until": HOLD})
+	_feed = [eye, d * reach, 0.0]
+	aim(eye, d, eye + d * reach, 0.0)
+
+
+## 日冕：几条丝缠着光束往前淌（每上一级多缠几条）
+func _coil(n: int) -> void:
+	for i in n:
+		_beams.append([_silk({"base": _eye, "dir": _dir, "len": _len * 0.8, "wid": 7.0, "open": 0.12, "rise": 0.12, "hold": HOLD, "fade": 0.25, "prio": 0, "pal": SUN,
+				"p": {"base_w": 0.02, "spread": 0.5, "curve": 0.7, "flow": 6.0 + 1.5 * float(_stage), "tip": 0.5, "alpha": 0.6}}), 0.0, 7.0, 2])
+
+
+## 技能脚本每帧给：眼睛在哪、光束朝哪、这会儿烧在哪、攒到几成力
+func aim(eye: Vector3, d: Vector3, hit_at: Vector3, pw := 0.0) -> void:
+	if not _on:
+		return
+	_eye = eye
+	_dir = d
+	_hit_at = hit_at
+	_pw = clampf(pw, 0.0, 1.0)
+	var far := eye.distance_to(hit_at)
+	var gap := 0.24 if _aw else 0.17      # 两只眼睛隔多开：两道光一路分着、到头并成一点
+	var sd := d.cross(Vector3.UP)
+	sd = sd.normalized() if sd.length_squared() > 1e-5 else _side
+	var flick := 1.0 + (0.05 + 0.07 * _pw) * sin(t * 47.0)
+	var wk := lerpf(1.0, 1.9, _pw) * flick
+	for b: Array in _beams:
+		var s: Dictionary = b[0]
+		var side := float(b[1])
+		var e := eye + sd * gap * side
+		var to := hit_at + sd * gap * 0.35 * side - e
+		s["b"] = e
+		s["d"] = to.normalized()
+		if int(b[3]) == 2:
+			s["l"] = minf(_len * 0.8, far + 5.0)
+			s["w"] = float(b[2]) * lerpf(0.8, 1.7, _pw)
+		elif int(b[3]) == 3:
+			s["b"] = eye + d * 1.6
+			s["l"] = maxf(far - 1.2, 1.0)
+			s["w"] = float(b[2]) * lerpf(0.35, 5.2, _pw * sqrt(_pw)) * flick
+			var mm: ShaderMaterial = s["m"]
+			mm.set_shader_parameter("c_body", (HEAT["body"] as Color).lerp(SUN["body"], _pw))
+			mm.set_shader_parameter("c_hot", (HEAT["hot"] as Color).lerp(SUN["hot"], _pw))
+		else:
+			s["l"] = maxf(to.length(), 1.0)
+			s["w"] = float(b[2]) * wk
+			if _aw:
+				# 越攒越热：红 → 金
+				var m: ShaderMaterial = s["m"]
+				m.set_shader_parameter("c_body", (HEAT["body"] as Color).lerp(SUN["body"], _pw * 0.85))
+				m.set_shader_parameter("c_hot", (HEAT["hot"] as Color).lerp(SUN["hot"], _pw))
+	for h: Array in _halo:
+		var g: Dictionary = h[0]
+		if g.has("beam_a"):
+			g["beam_a"] = eye
+			g["beam_b"] = hit_at
+			g["wid"] = float(h[2]) * lerpf(1.0, 2.2, _pw)
+		else:
+			g["pos"] = eye + sd * gap * float(h[1]) + d * 0.05
+			g["s1"] = float(h[2]) * lerpf(1.0, 1.9, _pw) * flick
+	if not _flare.is_empty():
+		_flare["pos"] = hit_at - d * 0.3
+		_flare["s1"] = (8.2 if _aw else 4.8) * lerpf(1.0, 2.1, _pw) * flick
+	if is_instance_valid(_spark):
+		_spark.global_position = hit_at - d * 0.2
+		_spark.direction = (-d + Vector3.UP * 0.8).normalized()
+		if _aw:
+			_spark.initial_velocity_max = lerpf(20.0, 42.0, _pw)
+			_spark.scale_amount_max = lerpf(1.1, 2.2, _pw)
+	# 打中处往回溅的火舌
+	if t >= _lick_t and far < _len - 0.5:
+		_lick_t = t + (lerpf(0.09, 0.04, _pw) if _aw else 0.09) * (2.0 if Vfx.lite else 1.0)
+		var lx := _perp(d)
+		var la := randf() * TAU
+		var lo := ((lx[0] as Vector3) * cos(la) + (lx[1] as Vector3) * absf(sin(la)))
+		var ll := randf_range(1.6, 3.0) * (lerpf(1.1, 3.4, _pw) if _aw else 0.8)
+		_wavefx({"base": hit_at - d * 0.3, "dir": lo + Vector3.UP * 0.35 - d * randf_range(0.1, 0.7), "len": ll, "wid": ll * 0.34, "open": 0.03, "over": 0.4, "rise": 0.06, "hold": 0.03, "fade": 0.2, "prio": 2,
+				"pal": HEAT if _pw < 0.4 else SUN, "p": {"w0": 0.75, "w1": 0.0, "curve": 0.75, "flow": 9.0, "jag": 0.5}})
+	# 一圈圈脉冲顺着光束推出去：越攒越密、越大
+	if t >= _pulse_t:
+		_pulse_t = t + (lerpf(0.26, 0.1, _pw) if _aw else 0.22) * (1.7 if Vfx.lite else 1.0)
+		var ax := _perp(d)
+		var sz := lerpf(2.4, 6.5, _pw) if _aw else 1.5
+		_glow({"sh": "arc", "pos": eye + d * 1.2, "vel": d * 62.0, "s0": 0.5, "s1": sz, "grow": 0.2, "hold": 0.02, "fade": 0.14, "basis": Basis(ax[0], ax[1], d), "pal": HEAT if _pw < 0.5 else SUN, "a": 0.7,
+				"prio": 2, "p": {"arc": 1.0, "radius": 0.88, "thick": 0.07}})
+	if _aw:
+		var st := int(_pw * 2.999)
+		if st > _stage:
+			_stage = st
+			_stage_up(eye, d)
+		if t >= _wall_t and eye.y - ground < 9.0:
+			_wall_t = t + lerpf(0.14, 0.045, _pw) * (2.0 if Vfx.lite else 1.0)
+			_fire_wall(d, far)
+
+
+## 又上了一级：眼前荡开一圈、多缠几条丝、多喷一把火星
+func _stage_up(eye: Vector3, d: Vector3) -> void:
+	var ax := _perp(d)
+	var f := float(_stage)
+	for i in 2:
+		_glow({"sh": "arc", "pos": eye + d * (0.8 + 1.4 * float(i)), "vel": d * 12.0, "s0": 0.8, "s1": 6.0 + 2.5 * f - 1.5 * float(i), "t0": t + 0.05 * float(i), "grow": 0.2, "hold": 0.0, "fade": 0.2,
+				"basis": Basis(ax[0], ax[1], d), "a": 0.9, "prio": 3, "p": {"arc": 1.0, "radius": 0.88, "thick": 0.07}})
+	_coil(1 if Vfx.lite else 2)
+	_embers(eye + d * 1.5, {"n": 30.0 + 20.0 * f, "life": 0.5, "shot": true, "dir": d, "spread": 50.0, "v0": 10.0, "v1": 30.0, "g": -4.0, "size": 0.9})
+	Vfx.space_ring(eye + d * 1.5, 3.0 + 1.5 * f, SUN["out"], 0.4, 0.06 + 0.02 * f)
+
+
+## 日冕射线底下的火墙：光照到哪，哪一线的地上就窜起一排火舌（从人身前一直排到打中的地方，越远越高、越攒越高）
+func _fire_wall(d: Vector3, far: float) -> void:
+	var f := Vector3(d.x, 0.0, d.z)
+	if f.length() < 0.2 or far < 7.0:
+		return
+	f = f.normalized()
+	for i in (1 if _pw < 0.35 else 2):
+		var s := randf_range(6.0, minf(far, 42.0))
+		var y := _eye.y + d.y * s
+		var p := Vector3(_eye.x, 0.0, _eye.z) + f * s
+		p.y = float(floor_fn.call(p)) if floor_fn.is_valid() else ground
+		if y - p.y > 9.0:
+			continue
+		var h := lerpf(2.6, 7.0, clampf((s - 6.0) / 26.0, 0.0, 1.0)) * randf_range(0.75, 1.25) * lerpf(0.6, 1.5, _pw)
+		_wavefx({"base": p - Vector3.UP * 0.3, "dir": Vector3.UP + f * 0.35 + Vector3(randf_range(-0.2, 0.2), 0.0, randf_range(-0.2, 0.2)), "len": h, "wid": h * 0.46, "open": 0.05, "over": 0.35, "rise": 0.1,
+				"hold": 0.1, "fade": 0.42, "prio": 0, "p": {"w0": 0.72, "w1": 0.0, "curve": 0.7, "flow": 6.0, "jag": 0.6}})
+
+
+## 光束扫过的地方留下一道烧红的印子（pos = 地上 / 墙上的点，n = 那个面的朝向）
+func burn(pos: Vector3, n: Vector3) -> void:
+	if not _on or (_last_burn != Vector3.INF and _last_burn.distance_to(pos) < (1.1 if not _aw else 1.8)):
+		return
+	_last_burn = pos
+	var ax := _perp(n)
+	var k := lerpf(1.6, 2.8, _pw) if _aw else 1.0
+	_glow({"pos": pos + n * 0.1, "s0": 1.0 * k, "s1": 2.4 * k, "grow": 0.06, "hold": 0.35, "fade": 0.7, "soft": 1.5, "wave": 0.5, "basis": Basis(ax[0], ax[1], n), "c_in": Color(1.0, 0.7, 0.35), "pal": HEAT,
+			"a": 0.85, "prio": -2})
+
+
+## 松手 / 到时长 / 被打断：光束、寒气当场收掉（零碎的接着放完）
+func stop() -> void:
+	if not _on:
+		return
+	_on = false
+	life = t + 4.0
+	for b: Array in _beams:
+		_let_go(b[0])
+	for f: Array in _fan:
+		_let_go(f[0])
+	for h: Array in _halo:
+		_let_go_g(h[0])
+	if not _flare.is_empty():
+		_let_go_g(_flare)
+	for pr: Array in _parts:
+		pr[1] = minf(float(pr[1]), t)
+
+
+func _let_go(s: Dictionary) -> void:
+	s["h"] = maxf(t - float(s["t0"]) - maxf(float(s["o"]), float(s["r"])), 0.0)
+
+
+func _let_go_g(g: Dictionary) -> void:
+	g["hold"] = maxf(t - float(g["t0"]) - maxf(float(g.get("grow", 0.1)), 0.01), 0.0)
+
+
+# ---- 别人放的 ----
+
+static var _rem: Array = []      # [节点, "heat" / "ray" / "breath", 最后的位置, 收了没有, 到几时（毫秒）忘掉]
+
+## 别人那边每 0.1 秒来一次：at = 眼睛 / 嘴，v = 到打中处的向量（寒气：朝向 × 距离），k = 几成力 / 离地多高；over = 收了。
+## 消息会丢：丢了开头照样能从中间接上，丢了结尾半秒后自己收；收了之后迟到的不再开一道新的
+static func remote_hold(what: String, at: Vector3, v: Vector3, k: float, over: bool) -> void:
+	var now := Time.get_ticks_msec()
+	var cur: Array = []
+	for i in range(_rem.size() - 1, -1, -1):
+		var r: Array = _rem[i]
+		if now > int(r[4]) or (not bool(r[3]) and not is_instance_valid(r[0])):
+			_rem.remove_at(i)
+		elif str(r[1]) == what and (r[2] as Vector3).distance_to(at) < 12.0:
+			cur = r
+	if over:
+		if not cur.is_empty():
+			if is_instance_valid(cur[0]):
+				(cur[0] as Node).call("stop")
+			cur[3] = true
+			cur[4] = now + 600
+		return
+	if cur.is_empty():
+		var d := v.normalized()
+		var n: Node3D = breath(at, d, v.length(), at.y - 1.45 - maxf(k, 0.0), true) if what == "breath" else heat(at, d, what == "ray", v.length(), true)
+		if n == null:
+			return
+		if what != "breath":
+			n.set("ground", at.y - 1.6)
+		cur = [n, what, at, false, 0]
+		_rem.append(cur)
+	elif bool(cur[3]):
+		return
+	cur[2] = at
+	cur[4] = now + 1500
+	if is_instance_valid(cur[0]):
+		(cur[0] as Node).call("feed", at, v, k)
+
+
+func feed(at: Vector3, v: Vector3, k: float) -> void:
+	_feed = [at, v, k]
+	_feed_t = t
+
+
+func _auto_step(dt: float) -> void:
+	if t - _feed_t > 0.5:
+		stop()
+		return
+	var w := 1.0 - exp(-16.0 * dt)
+	var e := _eye.lerp(_feed[0], w)
+	var v: Vector3 = _feed[1]
+	var d := _dir.slerp(v.normalized(), w).normalized() if _dir.dot(v.normalized()) > -0.99 else v.normalized()
+	if _heat:
+		var at := e + d * lerpf(_eye.distance_to(_hit_at), v.length(), w)
+		aim(e, d, at, lerpf(_pw, float(_feed[2]), w))
+		if v.length() < _len - 2.0:
+			burn(at, Vector3.UP if d.y < -0.05 else -d)
+	else:
+		blow(e, d)
+
+
+## 日冕射线扫过去之后，那一道上接连炸开的一处
+static func eruption(pos: Vector3, size: float) -> void:
+	var n := _new(pos, Vector3.FORWARD)
+	if n != null:
+		n.call("_erupt", pos, size)
+
+
+func _erupt(p: Vector3, size: float) -> void:
+	for i in (2 if Vfx.lite else 4):
+		var a := randf() * TAU
+		var out := fwd * cos(a) + _side * sin(a)
+		var h := randf_range(6.0, 12.0) * size
+		_wavefx({"base": p - Vector3.UP * 0.4, "dir": Vector3.UP + out * randf_range(0.05, 0.6), "len": h, "wid": h * 0.34, "open": 0.03, "over": 0.6, "rise": 0.07, "hold": 0.06, "fade": 0.28, "prio": 1,
+				"p": {"w0": 0.7, "w1": 0.0, "curve": 0.7, "flow": 8.0, "jag": 0.5}})
+	_glow({"pos": p + Vector3.UP * 0.6, "s0": 1.6 * size, "s1": 7.5 * size, "grow": 0.08, "hold": 0.03, "fade": 0.22, "soft": 1.8, "rays": 1.0, "star": 0.7, "a": 0.9, "prio": 2})
+	_embers(p + Vector3.UP * 0.3, {"n": 26, "life": 0.8, "shot": true, "dir": Vector3.UP, "spread": 52.0, "v0": 7.0, "v1": 22.0, "g": -9.0, "size": 1.0})
+	_embers(p, {"rock": true, "n": 8, "life": 0.9, "shot": true, "dir": Vector3.UP, "spread": 48.0, "v0": 7.0, "v1": 17.0, "g": -20.0, "size": 0.4})
+
+
+# ---------- 极寒吐息 ----------
+
+static func breath(mouth: Vector3, dir: Vector3, reach: float, floor_y: float, auto := false) -> Node3D:
+	var n := _new(mouth, dir, floor_y)
+	if n != null:
+		n.call("_breath_begin", mouth, dir.normalized(), reach, auto)
+	return n
+
+
+func _breath_begin(m: Vector3, d: Vector3, reach: float, auto: bool) -> void:
+	_on = true
+	_auto = auto
+	_eye = m
+	_dir = d
+	_len = reach
+	life = HOLD
+	var lite := Vfx.lite
+	# 一束往外散开的寒气：外面几条丝一直淌着，里面的急流 blow() 里一道接一道地喷
+	for i in (3 if lite else 6):
+		var a := TAU * float(i) / (3.0 if lite else 6.0) + randf() * 0.5
+		_fan.append([_silk({"base": m, "dir": d, "len": reach * randf_range(0.9, 1.1), "wid": 11.0, "t0": t + 0.02 * float(i), "open": 0.16, "rise": 0.22, "hold": HOLD, "fade": 0.4, "prio": 0, "pal": FROST,
+				"p": {"base_w": 0.012, "spread": 0.8, "curve": 0.95, "flow": 5.5, "tip": 0.45, "alpha": 0.6, "white": 0.25}}), cos(a) * 0.17, sin(a) * 0.1])
+	_halo.append([_glow({"pos": m + d * 0.3, "s0": 0.6, "s1": 2.0, "grow": 0.06, "hold": HOLD, "fade": 0.16, "soft": 2.4, "rays": 0.6, "pal": FROST, "a": 0.8, "prio": 3}), 0.0, 2.0])
+	_snow.append(_embers(m + d * 0.6, {"n": 190, "life": 0.7, "dir": d, "spread": 15.0, "v0": 26.0, "v1": 50.0, "g": -1.0, "damp": 9.0, "r": 0.25, "size": 0.8, "pal": FROST, "until": HOLD}))
+	_snow.append(_embers(m + d * 0.6, {"rock": true, "n": 40, "life": 0.75, "dir": d, "spread": 13.0, "v0": 24.0, "v1": 44.0, "g": -6.0, "r": 0.2, "size": 0.14, "c_rock": Color(0.82, 0.95, 1.0), "until": HOLD}))
+	_ice = MultiMeshInstance3D.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _ice_mesh()
+	mm.instance_count = 30 if lite else 64
+	mm.visible_instance_count = 0
+	_ice.multimesh = mm
+	_ice.extra_cull_margin = reach * 2.0
+	add_child(_ice)
+	_feed = [m, d * reach, 0.0]
+	blow(m, d)
+
+
+## 技能脚本每帧给：嘴在哪、朝哪吹
+func blow(m: Vector3, d: Vector3) -> void:
+	if not _on:
+		return
+	_eye = m
+	_dir = d
+	_set_fwd(d)
+	var lite := Vfx.lite
+	var ax := _perp(d)
+	var x: Vector3 = ax[0]
+	var y: Vector3 = ax[1]
+	for f: Array in _fan:
+		var s: Dictionary = f[0]
+		s["b"] = m
+		s["d"] = (d + x * (float(f[1]) + 0.03 * sin(t * 5.0 + float(f[2]) * 40.0)) + y * float(f[2])).normalized()
+	for h: Array in _halo:
+		(h[0] as Dictionary)["pos"] = m + d * 0.3
+	for ps: Variant in _snow:
+		if is_instance_valid(ps):
+			(ps as CPUParticles3D).global_position = m + d * 0.6
+			(ps as CPUParticles3D).direction = d
+	if t >= _jet_t:
+		_jet_t = t + (0.1 if lite else 0.045)
+		var a := randf() * TAU
+		var out := (x * cos(a) + y * sin(a) * 0.6) * randf_range(0.0, 0.3)
+		_wavefx({"base": m, "dir": d + out, "len": _len * randf_range(0.7, 1.05), "wid": 3.0, "open": 0.05, "rise": 0.14, "hold": 0.1, "fade": 0.22, "prio": 1, "pal": FROST,
+				"p": {"w0": 0.03, "w1": 0.85, "curve": 1.0, "flow": 13.0, "jag": 0.6, "tip": 0.6, "alpha": 0.75}})
+	if t >= _pulse_t:
+		_pulse_t = t + (0.3 if lite else 0.17)
+		_glow({"sh": "arc", "pos": m + d * 0.8, "vel": d * 46.0, "s0": 0.6, "s1": 13.0, "grow": 0.42, "hold": 0.0, "fade": 0.1, "basis": Basis(x, y, d), "pal": FROST, "a": 0.55,
+				"prio": 2, "p": {"arc": 1.0, "radius": 0.9, "thick": 0.05}})
+	# 地上结霜，冰棱顺着吹到的地方一路拱出来
+	while t >= _ice_t:
+		_ice_t = maxf(_ice_t, t - 0.1) + (0.07 if lite else 0.028)
+		var s2 := _len * sqrt(randf_range(0.02, 1.0))
+		var yaw := randf_range(-0.36, 0.36)
+		var o := d.rotated(Vector3.UP, yaw)
+		var p := m + o * s2
+		var g := float(floor_fn.call(p)) if floor_fn.is_valid() else ground
+		if p.y - g > 1.0 + s2 * 0.4 or p.y - g < -2.5:
+			continue
+		var of := fwd.rotated(Vector3.UP, yaw)
+		_ice_add(Vector3(p.x, g, p.z), (Vector3.UP + of * randf_range(0.25, 0.7) + _side * randf_range(-0.25, 0.25)).normalized(), randf_range(0.7, 1.5) + 1.5 * s2 / _len)
+	var mid := m + d * _len * 0.5
+	var mg := float(floor_fn.call(mid)) if floor_fn.is_valid() else ground
+	if mid.y - mg < 1.0 + _len * 0.2 and (t - _frost_t > 1.1 or _frost_at.distance_to(mid) > 6.0) and t - _frost_t > 0.15:
+		_frost_t = t
+		_frost_at = mid
+		_scar(Vector3(mid.x, mg + 0.1, mid.z), _len * 0.5, {"pal": FROST, "glow": 0.45, "grow": 0.4, "hold": 0.9, "fade": 0.7, "a": 0.65})
+
+
+func _ice_add(p: Vector3, up: Vector3, h: float) -> void:
+	var n := _ice.multimesh.instance_count
+	var e: Array = [p, up, h, t, false]
+	if _ice_x.size() < n:
+		_ice_x.append(e)
+	else:
+		_ice_x[_ice_i] = e
+		_ice_i = (_ice_i + 1) % n
+
+
+## 一根冰棱：五棱的尖锥，通透的淡蓝
+static func _ice_mesh() -> CylinderMesh:
+	if _cone == null:
+		var m := ShaderMaterial.new()
+		m.shader = ICE_SH
+		_cone = CylinderMesh.new()
+		_cone.top_radius = 0.0
+		_cone.bottom_radius = 0.2
+		_cone.height = 1.0
+		_cone.radial_segments = 5
+		_cone.rings = 1
+		_cone.material = m
+	return _cone
+
+
+func _ice_step() -> void:
+	var live := false
+	var ab := 1.0 - clampf((t - _ab_t) / 0.2, 0.0, 1.0) if _ab_t >= 0.0 else 1.0
+	_ice.multimesh.visible_instance_count = _ice_x.size()
+	for i in _ice_x.size():
+		var e: Array = _ice_x[i]
+		var u := t - float(e[3])
+		var k := (1.0 - pow(1.0 - clampf(u / 0.12, 0.0, 1.0), 3.0)) * (1.0 - clampf((u - ICE_T) / 0.14, 0.0, 1.0)) * ab
+		if u < ICE_T + 0.14:
+			live = true
+		if u >= ICE_T and not bool(e[4]):
+			e[4] = true
+			if i % 5 == 0 and _ok():
+				_embers((e[0] as Vector3) + Vector3.UP * 0.6, {"rock": true, "n": 7, "life": 0.6, "shot": true, "dir": Vector3.UP, "spread": 60.0, "v0": 2.0, "v1": 7.0, "g": -16.0,
+						"size": 0.16, "c_rock": Color(0.8, 0.94, 1.0)})
+				if i % 10 == 0:
+					Sfx.play("ice_shatter", -12.0, 1.1)
+		var h := float(e[2]) * maxf(k, 0.001)
+		var up: Vector3 = e[1]
+		var ax := _perp(up)
+		var w := maxf(k, 0.001) * (0.8 + 0.3 * float(e[2]))
+		_ice.multimesh.set_instance_transform(i, Transform3D(Basis((ax[0] as Vector3) * w, up * h, (ax[1] as Vector3) * w), (e[0] as Vector3) + up * (h * 0.5 - 0.1)))
+	if not _on and (not live or ab <= 0.0):
+		_ice.queue_free()
+		_ice = null
+
+
+# ---------- 雷霆拍掌 ----------
+
+## p = 两掌合上的地方，g = 脚下的地面，low = 离地近（地会裂）
+static func clap(p: Vector3, dir: Vector3, g: Vector3, low: bool) -> void:
+	var n := _new(p, dir, g.y)
+	if n != null:
+		n.call("_clap", p, g, low)
+
+
+func _clap(p: Vector3, g: Vector3, low: bool) -> void:
+	var lite := Vfx.lite
+	var flat := Basis(fwd, _side, Vector3.UP)
+	# 掌心一点星，一层层空气被拍出去：立着的、斜着的、平着的环
+	_glow({"pos": p, "s0": 2.0, "s1": 11.0, "grow": 0.07, "hold": 0.04, "fade": 0.2, "star": 1.0, "soft": 6.0, "prio": 4})
+	_glow({"pos": p, "s0": 1.5, "s1": 8.0, "grow": 0.1, "hold": 0.0, "fade": 0.18, "soft": 1.7, "rays": 1.0, "a": 0.75, "prio": 2})
+	for i in 3:
+		var tilt := [0.0, 0.5, -0.5][i] as float
+		var b := Basis(fwd.rotated(_side, tilt), _side, Vector3.UP.rotated(_side, tilt))
+		_glow({"sh": "arc", "pos": p - Vector3.UP * 0.3, "s0": 1.5, "s1": 21.0 - 3.0 * float(i), "t0": t + 0.04 * float(i), "grow": 0.3, "hold": 0.0, "fade": 0.2, "basis": b, "pal": AIR if i > 0 else SUN, "a": 0.95,
+				"prio": 2, "p": {"arc": 1.0, "radius": 0.9, "thick": 0.06}})
+	_glow({"sh": "arc", "pos": p, "s0": 1.0, "s1": 15.0, "grow": 0.26, "hold": 0.0, "fade": 0.18, "a": 0.8, "prio": 2, "pal": AIR, "p": {"arc": 1.0, "radius": 0.88, "thick": 0.05}})
+	var ns := 9 if lite else 18
+	var cam := Vfx.root.get_viewport().get_camera_3d()
+	var to_cam := (cam.global_position - p) if cam != null else Vector3.ZERO
+	to_cam.y = 0.0
+	for i in ns:
+		var a := TAU * (float(i) + randf() * 0.6) / float(ns)
+		var out := fwd * cos(a) + _side * sin(a)
+		if to_cam.length() < 14.0 and out.dot(to_cam.normalized()) > 0.3:
+			continue      # 朝着镜头来的那几根会糊住整个画面
+		var ln := randf_range(3.6, 6.6)
+		_wavefx({"base": (g if low else p - Vector3.UP) + out * randf_range(0.8, 2.2), "dir": out + Vector3.UP * randf_range(0.15, 0.8), "len": ln, "wid": ln * 0.2, "t0": t + randf() * 0.05, "open": 0.03, "over": 0.6, "rise": 0.07,
+				"hold": 0.05, "fade": 0.24, "prio": 1, "p": {"w0": 0.75, "w1": 0.0, "curve": 0.75, "flow": 9.0, "jag": 0.5}})
+	_embers(p, {"n": 110, "life": 0.7, "shot": true, "dir": Vector3.UP, "spread": 88.0, "v0": 10.0, "v1": 30.0, "g": -7.0, "size": 1.0})
+	Vfx.space_ring(p, 9.0, SUN["out"], 0.5, 0.1)
+	if low:
+		_scar(g + Vector3.UP * 0.1, 9.0, {"grow": 0.35, "hold": 0.45, "fade": 0.8, "glow": 0.8})
+		_glow({"sh": "arc", "pos": g + Vector3.UP * 0.35, "s0": 3.0, "s1": 30.0, "grow": 0.36, "hold": 0.0, "fade": 0.2, "basis": flat, "a": 0.9, "prio": 2, "p": {"arc": 1.0, "radius": 0.92, "thick": 0.05}})
+		_embers(g, {"rock": true, "n": 26, "life": 1.1, "shot": true, "dir": Vector3.UP, "spread": 42.0, "v0": 9.0, "v1": 24.0, "g": -22.0, "r": 3.6, "size": 0.45})
+		Vfx.dust(g, 10 if lite else 18, 10.0, 1.8)
+
+
+# ---------- 音爆冲撞 ----------
+
+## from 起点，dir 方向，dist 冲多远，sec 冲多久
+static func boom(from: Vector3, dir: Vector3, dist: float, sec: float) -> void:
+	var n := _new(from, dir)
+	if n != null:
+		n.call("_boom", from, dir.normalized(), dist, sec)
+
+
+func _boom(c: Vector3, d: Vector3, dist: float, sec: float) -> void:
+	var ax := _perp(d)
+	var bs := Basis(ax[0], ax[1], d)
+	# 破空：起步一圈大的，沿途每隔几米一圈，离起点越远越大
+	var n := maxi(int(dist / 4.5), 2)
+	for i in n:
+		var f := float(i) / float(n)
+		_glow({"sh": "arc", "pos": c + d * dist * f, "s0": 0.8, "s1": 5.5 + 4.0 * f, "t0": t + sec * f, "grow": 0.22, "hold": 0.0, "fade": 0.22, "basis": bs, "pal": AIR, "a": 0.9, "prio": 2,
+				"p": {"arc": 1.0, "radius": 0.88, "thick": 0.07}})
+	# 身后拖着的一道金红的光
+	_wavefx({"base": c - d * 1.0, "dir": d, "len": dist + 1.5, "wid": 5.5, "open": 0.04, "rise": sec, "hold": 0.1, "fade": 0.34, "prio": 0, "p": {"w0": 0.04, "w1": 0.7, "curve": 1.2, "flow": 14.0, "jag": 0.5, "sway": 0.0, "tip": 0.95}})
+	_wavefx({"base": c - d * 1.0, "dir": d, "len": dist + 1.0, "wid": 1.8, "open": 0.04, "rise": sec, "hold": 0.04, "fade": 0.24, "prio": 1, "p": {"w0": 0.05, "w1": 0.7, "curve": 1.2, "flow": 18.0, "jag": 0.2, "white": 0.7, "sway": 0.0, "tip": 0.96}})
+	for i in (2 if Vfx.lite else 4):
+		var a := TAU * float(i) / 4.0 + randf()
+		var out := (ax[0] as Vector3) * cos(a) + (ax[1] as Vector3) * sin(a)
+		_silk({"base": c + d * dist, "dir": -d + out * 0.16, "len": dist * 0.9, "wid": 5.0, "t0": t + sec, "open": 0.08, "rise": 0.1, "hold": 0.08, "fade": 0.4, "prio": -1,
+				"p": {"base_w": 0.04, "spread": 0.7, "curve": 0.8, "flow": 4.0, "tip": 0.4, "alpha": 0.8}})
+	_glow({"pos": c, "s0": 1.5, "s1": 8.0, "grow": 0.07, "hold": 0.02, "fade": 0.18, "star": 1.0, "soft": 6.0, "prio": 3})
+	Vfx.space_ring(c, 5.0, SUN["out"], 0.4, 0.1)
+	_cue(t + sec, func() -> void: _punch(c + d * dist, d, 2.5, SUN))
+
+
+# ---------- 觉醒起手 ----------
+
+## 阳光落到身上：只有几线细光和空间波动（负责人定的：觉醒不要聚气的大团）
+static func sun_up(c: Vector3, dir: Vector3) -> void:
+	var n := _new(c, dir)
+	if n != null:
+		n.call("_sun_up", c)
+
+
+func _sun_up(c: Vector3) -> void:
+	for i in 5:
+		var a := TAU * float(i) / 5.0 + 0.4
+		var out := (fwd * cos(a) + _side * sin(a)) * 9.0
+		_glow({"beam_a": c, "beam_b": c + Vector3.UP * 46.0 + out, "wid": 0.9, "t0": t + 0.05 * float(i), "grow": 0.16, "hold": 0.2, "fade": 0.35, "c_in": Color(1.0, 0.95, 0.8), "a": 0.6, "prio": 0})
+	_glow({"pos": c + Vector3.UP * 0.2, "s0": 1.0, "s1": 8.0, "t0": t + 0.26, "grow": 0.07, "hold": 0.05, "fade": 0.25, "star": 1.0, "soft": 7.0, "prio": 3})
+	_cue(t + 0.28, func() -> void:
+		Vfx.space_ring(c, 4.0, SUN["out"], 0.45, 0.12)
+		Vfx.space_ring(c, 8.0, SUN["out"], 0.7, 0.08))
+
+
+# ---------- 走钟 ----------
+
+func _step(dt: float) -> void:
+	if _on and _auto:
+		_auto_step(dt)
+	if _ice != null:
+		_ice_step()
+
+
+func abort() -> void:
+	stop()
+	super.abort()
+
+
+func _idle() -> bool:
+	return _ice == null and not _on
+
+
+static func warm_nodes() -> Array:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _ice_mesh()
+	return [mi]

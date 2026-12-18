@@ -65,6 +65,9 @@ static func force(chain: Array, slots := -1) -> void:
 
 
 static func _node() -> Dictionary:
+	# 远端读取副本，首档礼和存量兼容均由服务端处理，本机不得因此建档或补发。
+	if Profile.is_remote():
+		return Profile.remote_fajue()
 	var d := Profile.data()
 	if not (d.get("fajue") is Dictionary):
 		d["fajue"] = {}
@@ -108,6 +111,8 @@ static func set_own_all(on: bool) -> void:
 
 
 static func own_all() -> bool:
+	if Profile.is_remote():
+		return false
 	_read_args()
 	return _own_all
 
@@ -116,6 +121,8 @@ static func own_all() -> bool:
 
 ## 入了库的有几枚
 static func own_count(id: String) -> int:
+	if Profile.is_remote():
+		return Profile.remote_fajue_mark("own", id)
 	_read_args()
 	if not (FjDefs.is_spell(id) or FjDefs.is_mod(id)):
 		return 0
@@ -135,7 +142,8 @@ static func used_in(c: Array, id: String) -> int:
 
 ## 入库一枚。返回 {"n": 入库后几枚, "new": 头一回有, "full": 已经满 COUNT_MAX 了（没加上）}
 static func grant_item(id: String, do_save := true) -> Dictionary:
-	if not (FjDefs.is_spell(id) or FjDefs.is_mod(id)):
+	# 远端只有服务器的撤离事务能入库，旧版场景奖励入口不能改变私人视图。
+	if Profile.is_remote() or not (FjDefs.is_spell(id) or FjDefs.is_mod(id)):
 		return {"n": 0, "new": false, "full": false}
 	var own: Dictionary = _node()["own"]
 	var n := int(own.get(id, 0))
@@ -167,11 +175,11 @@ static func fit(c: Array) -> Array:
 # ------------------------------------------------------------------ 这一趟背着的（没入库）
 
 static func bag() -> Array:
-	return _bag.duplicate(true)
+	return [] if Profile.is_remote() else _bag.duplicate(true)
 
 
 static func bag_size() -> int:
-	return _bag.size()
+	return 0 if Profile.is_remote() else _bag.size()
 
 
 ## 进图：清空（上一趟没结算干净的不带过来）
@@ -181,6 +189,9 @@ static func bag_reset() -> void:
 
 ## 捡到一件
 static func bag_add(it: Dictionary) -> void:
+	# 客户端的过渡玩法背包只服务本地路径，联机掉落由服务器保管。
+	if Profile.is_remote():
+		return
 	_bag.append({"k": str(it.get("k", "item")), "id": str(it.get("id", ""))})
 
 
@@ -193,6 +204,8 @@ static func bag_drop_all() -> Array:
 
 ## 撤离成功：背包里的全部入库。返回每件的结果 [{k, id, new, full, n}]
 static func bank_bag(do_save := true) -> Array:
+	if Profile.is_remote():
+		return []
 	var out: Array = []
 	for it: Dictionary in bag():
 		var r := bank(it, false)
@@ -207,6 +220,8 @@ static func bank_bag(do_save := true) -> Array:
 
 ## 一件入库
 static func bank(it: Dictionary, do_save := true) -> Dictionary:
+	if Profile.is_remote():
+		return {"new": false, "full": false, "n": 0}
 	var id := str(it.get("id", ""))
 	var r := {"new": false, "full": false, "n": 1}
 	match str(it.get("k", "item")):
@@ -241,6 +256,8 @@ static func _bag_has(k: String, id: String) -> bool:
 
 ## 现在有几个诀位（realm_idx < 0 = 按存档境界）
 static func slots(realm_idx := -1) -> int:
+	if Profile.is_remote():
+		return FjDefs.slots_of(Profile.realm())
 	_read_args()
 	if _forced_slots > 0:
 		return _forced_slots
@@ -251,6 +268,16 @@ static func slots(realm_idx := -1) -> int:
 static func chain(realm_idx := -1) -> Array:
 	_read_args()
 	var n := slots(realm_idx)
+	if Profile.is_remote():
+		# 未收到本人确认档时只显示空位，临时调试配置也不能变成联机施法装配。
+		var confirmed := _node()
+		var equipped: Array = confirmed.get("chain", [])
+		if equipped.is_empty() and not confirmed.is_empty():
+			equipped = FjDefs.default_chain(n)
+		var result: Array = []
+		for i in n:
+			result.append(equipped[i] if i < equipped.size() else "")
+		return fit(result)
 	var src: Array = _forced
 	if src.is_empty():
 		var h := _node()
@@ -268,6 +295,8 @@ static func chain(realm_idx := -1) -> Array:
 
 ## 存一条诀链（只覆盖前 n 个诀位，后面原来存着的不动）
 static func set_chain(new_chain: Array, do_save := true) -> void:
+	if Profile.is_remote():
+		return
 	_read_args()
 	if not _forced.is_empty():
 		_forced = new_chain.duplicate()
@@ -289,7 +318,13 @@ static func set_chain(new_chain: Array, do_save := true) -> void:
 # ------------------------------------------------------------------ 心法
 
 static func xinfa_slots(realm_idx := -1) -> int:
-	return FjRules.slots_of(Profile.realm() if realm_idx < 0 else realm_idx)
+	return FjRules.slots_of(Profile.realm() if Profile.is_remote() or realm_idx < 0 else realm_idx)
+
+
+static func submit_configuration(new_chain: Array, new_xinfa: Array) -> bool:
+	# 远端页的两组槽位必须共用一次提交，以同一确认版本更新装配和神通。
+	var actions := Profile.remote_actions()
+	return Profile.is_remote() and actions != null and actions.configure_fajue(new_chain, new_xinfa)
 
 
 ## 自检里临时换心法（不写存档）
@@ -302,7 +337,7 @@ static func force_xinfa(list: Array) -> void:
 ## 手里有哪些心法（按名录顺序）
 static func xinfa_owned() -> Array:
 	_read_args()
-	if XINFA_ALL or _own_all:
+	if not Profile.is_remote() and (XINFA_ALL or _own_all):
 		return FjRules.ORDER.duplicate()
 	var out: Array = []
 	var own: Variant = _node().get("xinfa_owned")
@@ -313,7 +348,7 @@ static func xinfa_owned() -> Array:
 
 
 static func grant_xinfa(id: String, do_save := true) -> bool:
-	if not FjRules.XINFA.has(id):
+	if Profile.is_remote() or not FjRules.XINFA.has(id):
 		return false
 	var h := _node()
 	if not (h.get("xinfa_owned") is Array):
@@ -330,6 +365,9 @@ static func grant_xinfa(id: String, do_save := true) -> bool:
 static func xinfa(realm_idx := -1) -> Array:
 	_read_args()
 	var n := xinfa_slots(realm_idx)
+	if Profile.is_remote():
+		var equipped: Array = _node().get("xinfa", [])
+		return equipped.slice(0, n)
 	var src: Array = _forced_xinfa
 	if not _has_forced_xinfa:
 		var raw: Variant = _node().get("xinfa")
@@ -344,6 +382,8 @@ static func xinfa(realm_idx := -1) -> Array:
 
 
 static func set_xinfa(list: Array, do_save := true) -> void:
+	if Profile.is_remote():
+		return
 	_read_args()
 	if _has_forced_xinfa:
 		_forced_xinfa = list.duplicate()
@@ -356,6 +396,8 @@ static func set_xinfa(list: Array, do_save := true) -> void:
 # ------------------------------------------------------------------ 神通
 
 static func knows(id: String) -> bool:
+	if Profile.is_remote():
+		return Profile.remote_fajue_mark("arts", id) > 0
 	_read_args()
 	if _know_all:
 		return true
@@ -365,7 +407,7 @@ static func knows(id: String) -> bool:
 
 ## 悟得一道神通。返回 true = 这是头一回
 static func learn(id: String, do_save := true) -> bool:
-	if not FjArts.has(id) or knows(id):
+	if Profile.is_remote() or not FjArts.has(id) or knows(id):
 		return false
 	var h := _node()
 	if not (h.get("arts") is Dictionary):
@@ -378,6 +420,8 @@ static func learn(id: String, do_save := true) -> bool:
 
 ## 有没有这道神通的残谱（配方露一半）
 static func has_hint(id: String) -> bool:
+	if Profile.is_remote():
+		return (FjArts.STARTER_HINTS.has(id) and Profile.has_remote_fajue()) or Profile.remote_fajue_mark("hints", id) > 0
 	_read_args()
 	if FjArts.STARTER_HINTS.has(id) or _own_all:
 		return true
@@ -387,7 +431,7 @@ static func has_hint(id: String) -> bool:
 
 ## 得一张残谱（大世界掉落接这里）。返回 true = 新的
 static func grant_hint(id: String, do_save := true) -> bool:
-	if not FjArts.has(id) or has_hint(id) or knows(id):
+	if Profile.is_remote() or not FjArts.has(id) or has_hint(id) or knows(id):
 		return false
 	var h := _node()
 	if not (h.get("hints") is Dictionary):

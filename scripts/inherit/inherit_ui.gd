@@ -124,6 +124,8 @@ var _snd_i := 0
 static var _snd_cache := {}
 var _tab_sz := TAB
 var _dock_h := DOCK_H
+# 网络等待与可跳过的演出分开，避免等待时返回或重复操作。
+var _waiting_inherit := false
 var _busy := false               # 页在演出（启灵 / 炼化）：返回钮锁着、页签不让点
 var _was_ts := 1.0
 var _vig: TextureRect
@@ -178,6 +180,7 @@ static func open_codex(host: Node, pause := true, arg := "") -> Control:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group("inherit_ui")      # 音频导演认它换抽卡 / 图鉴的曲子（audio_director.gd）
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_NONE
@@ -960,7 +963,46 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 ## Esc / 返回钮先问页（弹窗开着 = 关弹窗；演出中 = 直接看结果）：页处理了返回 true，壳就不关
+func request_inherit(action: Dictionary) -> Dictionary:
+	# 消费未确认时遮住操作区。重连或提交未知只刷新账本，不自动重发抽取消费。
+	if _waiting_inherit or _closing:
+		return {"ok": false}
+	_waiting_inherit = true
+	set_busy(true)
+	var shield := Control.new()
+	shield.mouse_filter = Control.MOUSE_FILTER_STOP
+	_ui.add_child(shield)
+	shield.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	toast("正在确认传承…")
+	var reply: Dictionary = await Store.request_remote(action)
+	if not is_inside_tree():
+		return {"ok": false}
+	shield.queue_free()
+	_waiting_inherit = false
+	set_busy(false)
+	_toast.visible = false
+	if not reply.get("ok", false):
+		var reason := str(reply.get("code", ""))
+		var msg := "暂时无法操作，请确认已回到主城并解锁传承"
+		match reason:
+			"INSUFFICIENT_COPIES", "INSUFFICIENT_SHARDS", "INSUFFICIENT_INHERIT_MATS":
+				msg = "材料或份数不足，请核对库存"
+			"CONFIRM_REPLACE", "BINDING_CHANGED", "ACCOUNT_REFRESHED":
+				msg = "传承记录已更新，请核对当前本命和库存"
+			"COMMIT_UNKNOWN", "SAVE_UNCONFIRMED", "LEASE_LOST":
+				msg = "尚未确认结果，请重连核对库存，勿重复操作"
+			"BUSY", "RATE_LIMITED":
+				msg = "操作太快，请稍后再试"
+		refresh_top(false)
+		if is_instance_valid(page) and page.has_method("refresh"):
+			page.call("refresh")
+		warn(msg)
+	return reply
+
+
 func _page_back() -> bool:
+	if _waiting_inherit:
+		return true
 	if is_instance_valid(page) and page.has_method("on_back"):
 		return bool(page.call("on_back"))
 	return _busy
@@ -1199,7 +1241,7 @@ func ok(text: String) -> void:
 
 func warn(text: String) -> void:
 	toast(text, BAD)
-	sfx("block", -12.0)
+	Sfx.play("ui_deny", -9.0)
 
 
 ## 二次确认：正中一张厚卡片，text 一句话，yes 按钮上的字，点了调 on_yes
@@ -1211,6 +1253,7 @@ func confirm(text: String, yes: String, on_yes: Callable) -> void:
 	_modal.size = us
 	_modal.mouse_filter = Control.MOUSE_FILTER_STOP
 	_ui.add_child(_modal)
+	Sfx.play("ui_popup", -9.0)
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.02, 0.025, 0.66)
 	dim.size = us
@@ -1264,6 +1307,10 @@ func modal_open() -> bool:
 
 ## 音效：先找 assets/audio/inherit/<name>.ogg（这套界面生成的），没有再找 sfx.gd 的库（ui_click / pickup / block …）。
 ## 树暂停时 sfx.gd 的播放池不走，这里自己开五个播放器轮着用
+## 2026-12-15 换的新素材和老的响度差（补回原来的听感）
+const OWN_GAIN := {"button": -4.0, "card_flip": -4.0, "reveal_4": 3.5, "reveal_3": 1.5, "awaken": 2.8, "fuse": 1.3, "reel_tick": -9.0}
+
+
 func sfx(snd: String, db := 0.0, pitch := 1.0) -> void:
 	var st: AudioStream = _snd_cache.get(snd)
 	if st == null:
@@ -1277,7 +1324,7 @@ func sfx(snd: String, db := 0.0, pitch := 1.0) -> void:
 	pl.stream = st
 	# 这套界面自己的音效（assets/audio/inherit/）不吃 sfx.gd 的增益表：那张表是按全局同名音效配的（awaken 会被压 −5 dB）
 	var own := st.resource_path.begins_with(SND_DIR)
-	pl.volume_db = -5.0 + db + (0.0 if own else float(Sfx.GAIN.get(snd, 0.0)))
+	pl.volume_db = -5.0 + db + (float(OWN_GAIN.get(snd, 0.0)) if own else float(Sfx.GAIN.get(snd, 0.0)))
 	pl.pitch_scale = pitch
 	pl.play()
 

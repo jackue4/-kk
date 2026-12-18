@@ -1,6 +1,6 @@
 extends RefCounted
 ## 「晴空漫画」亮色版的换皮库，接口和 ui_style.gd（宣纸纸片）一一对应：原来用宣纸样式、字是墨色的界面（raid_hud 背包 / 储物袋、
-## item_view 格子、灵田种子袋、渡劫、定阶转轮……），把顶上的 const UiStyle := preload("res://scripts/ui_style.gd")
+## item_view 格子、灵田种子袋……），把顶上的 const UiStyle := preload("res://scripts/ui_style.gd")
 ## 换成 preload("res://scripts/vivid/vk_style.gd") 就整身换成白卡片 + 斜切 + 蓝粉黄绿，字照旧是深色（TEXT_INK = 墨）。
 ## 局内暗色版是 scripts/ink_style.gd（字是白的）。别把两边的常量混着用：字色跟着底走。
 ## 故意不写 class_name。

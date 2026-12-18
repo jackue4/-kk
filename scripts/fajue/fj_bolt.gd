@@ -235,7 +235,7 @@ func _impact() -> void:
 	Vfx.dust(at, 6 if not Vfx.lite else 3, 3.0, 0.8)
 	if ctx == null:
 		return
-	ctx.call("sfx", "thunder", -4.0, _rng.randf_range(0.92, 1.08))
+	ctx.call("sfx", "mag_thunder", -3.0, _rng.randf_range(0.92, 1.08))
 	ctx.call("trauma", 0.24)
 	ctx.call("punch", 1.5)
 	if bool(ctx.get("ghost")) or dmg_u <= 0.0:

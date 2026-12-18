@@ -1,5 +1,5 @@
 // 神识一扫的地形光波（scripts/shen_shi.gd，2026-11-23）：一道光波从主角脚下贴着地形往外扫过去。
-// 地表（block_world.gdshader）和垫底的水面 / 云面（block_sea.gdshader）都 include 这一份，脚本每帧把波前半径等参数设进这两个材质。
+// 地表（block_world.gdshader，三渲二档 cel/block_world_cel.gdshader）include 这一份，脚本每帧把波前半径等参数设进材质（原来垫底水面的 block_sea.gdshader 2026-12-10 跟着大世界删了）。
 // 没在扫的时候 ss_look.x = 0：调用方用 uniform 的 if 整段跳过，平时一点不多花（手机档也一样）。
 // 画的东西都加在自发光上；颜色按 sRGB 给、返回值也是 sRGB，调用方按渲染器自己换算（见 block_world.gdshader 里的说明）：
 //   · 波前：一道细亮的白芯 + 两侧一层带七彩的晕；境界高的白芯沿圆周抖成电弧

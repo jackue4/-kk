@@ -46,7 +46,7 @@
   `.text` 照常可读写（自检按字找按钮），按下有厚度下沉。
 - `vk_icons.gd`：`VKIcons.draw(ci, name, rect, 主色, 点缀色)`，两色扁平图标：bag prep shop realm inherit draw codex fajue back arrow close plus check settings mail lingshi power heart drop sword shield lock star map exit skull clock chest user flag eye trophy gift fist flame wave list up pill seed。
   **物品本身的图标照旧用 assets/ui/icon_*.png**（UiStyle.icon / MetaKit.icon），界面功能图标用 vk_icons。
-- `vk_bar.gd`：斜切进度条（墨描边、白色掉血残影、黄绿前沿、分段、扫光、`mirror` 右往左、`text_l / text_r`），`set_value(v)` 头一次直接到位。
+- `slim_bar.gd`：圆润描边细条（2026-12-17 起全游戏的进度条 / 血条都用它，老的斜切 `vk_bar.gd` 删了）：`set_value(v)` / `snap(v)`、`col` / `col2` 渐变、`mirror` 右往左、`centered` 中间往两边、`notches` 竖刻度、`text` 压条正中；别的画布里画同款用 `SlimBar.paint(pen, 矩形, 选项)`。头顶 3D 小血条用 `slim_bar_3d.gd`。
 - `vk_tabs.gd`：页签，`style = "line"`（粉下划线滑动 + 斜杠分隔）/ `"chip"`（斜块，选中墨底 + 黄绿角 + 蓝影），信号 `changed(i)`。
 - `vk_bg.gd`：局外页底（网格慢漂、十字、`block` 蓝色斜块 + 水印大字、`code` 右上英文、`dim` 压暗）。
 - `vk_fx.gd`（全部补间都是暂停时照走）：`tween / pop / slide_in（带回弹）/ fade_in / cascade / stretch_in / roll（数字滚）/ stamp（大字砸下 + 描边残影）/

@@ -1,0 +1,33 @@
+{
+	"id": "map_tokyo_tower",
+	"version": "dev",
+	"kind": "mixed",
+	"deps": [],
+	"required": [
+		"data/bldg_mesh.bin.gz",
+		"data/coll.bin.gz",
+		"data/core_cls.bin.gz",
+		"data/core_h.bin.gz",
+		"data/core_mesh.bin.gz",
+		"data/detail_mesh.bin.gz",
+		"data/dk_city.bin.gz",
+		"data/far_cls.bin.gz",
+		"data/far_h.bin.gz",
+		"data/far_mesh.bin.gz",
+		"data/filler_mesh.bin.gz",
+		"data/glow.bin.gz",
+		"data/lamps.bin",
+		"data/meta.json",
+		"data/neon_mesh.bin.gz",
+		"data/neon_slides.png.bin",
+		"data/neon_text.png.bin",
+		"data/neon_ticker.png.bin",
+		"data/paint.bin.gz",
+		"data/points.json",
+		"data/tower_mesh.bin.gz",
+		"data/trees.bin"
+	],
+	"owner": "东京铁塔",
+	"note": "关卡同步读取地形、碰撞及夜景，进场前需全部就绪。",
+	"map_version": "bc693b2b4c19f63c"
+}

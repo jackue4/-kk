@@ -34,8 +34,8 @@ const LINE := Color("d3d9e5")
 ## 段位色（旧段位徽记用）：亮色底上压得住的六档
 const TIER_COL := [Color("98a1b4"), Color("ff962a"), Color("3a86ff"), Color("ffb31a"), Color("9a5cff"), Color("ff3d8e")]
 const COLOR_ICONS := ["meta_icon_hero", "meta_icon_prep", "meta_icon_shop", "meta_icon_rank", "meta_icon_inherit", "meta_icon_codex", "meta_icon_draw"]
-## 境界徽记正中那一个字
-const REALM_GLYPH := ["炼", "筑", "丹", "婴", "神", "虚", "合", "乘"]
+## 段位徽记正中那一个字（2026-12-10 LV-90：九个段位，换掉修仙的炼 / 筑 / 丹……）
+const REALM_GLYPH := ["觉", "控", "鸣", "限", "域", "配", "律", "越", "神"]
 ## 老图标名 → 程序化图标名（vk_icons.gd）
 const ICON_MAP := {"meta_icon_hero": "user", "meta_icon_prep": "prep", "meta_icon_shop": "shop", "meta_icon_rank": "realm",
 		"meta_icon_inherit": "inherit", "meta_icon_codex": "codex", "meta_icon_draw": "draw", "meta_icon_back": "back",
@@ -686,6 +686,24 @@ class Tile:
 			var tr := Rect2(Vector2(size.x - cut - tw + 6.0, 5.0), Vector2(tw, 22.0))
 			VKs.call("fill", self, VKs.call("para", tr), Color(cbg, a))
 			VKs.call("text", self, tf, cn, tr.get_center().x, tr.get_center().y, cs, Color(1, 1, 1, a), 1)
+		# 2026-12-10 装备：左上角 未鉴定「?」/ 强化等级「+N」，锁住的左下角一枚小锁签
+		if str(item.get("kind", "")) == "gear":
+			var lt := ""
+			var lbg := ink
+			if bool(item.get("unid", false)):
+				lt = "?"
+				lbg = Color("ff3d8e")
+			elif int(item.get("lv", 0)) > 0:
+				lt = "+%d" % int(item.get("lv", 0))
+			if lt != "":
+				var lw: float = VKs.call("text_w", tf, lt, 16) + 14.0
+				var lr := Rect2(Vector2(5.0, 5.0), Vector2(lw, 22.0))
+				VKs.call("fill", self, VKs.call("para", lr), Color(lbg, a))
+				VKs.call("text", self, tf, lt, lr.get_center().x, lr.get_center().y, 16, Color(1, 1, 1, a), 1)
+			if bool(item.get("lk", false)):
+				var kr := Rect2(Vector2(5.0, size.y - bar_h - 24.0), Vector2(22.0, 20.0))
+				VKs.call("fill", self, VKs.call("para", kr), Color(ink, 0.85 * a))
+				VKs.call("text", self, f, "锁", kr.get_center().x, kr.get_center().y, 13, Color(1, 1, 1, a), 1)
 		# 扫光（古宝 / 通天灵宝）
 		if tier >= 3 and not faded:
 			var ph := fmod(_t, 3.2) / 0.7

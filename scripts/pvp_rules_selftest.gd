@@ -261,10 +261,15 @@ static func _fight(hub, role: String, pup: Node3D, scen: String, secs: float, le
 		cue_was = cue
 		# 出手
 		if attack and (is_a or now - t0 > 3.0):      # 会防守的一方开头 3 秒先不出手：让乱按的先手打一套
-			var far: bool = pup.global_position.distance_to(p.global_position) > 30.0
+			var far: bool = pup.global_position.distance_to(p.global_position) > 4.5      # 2026-12-11 点「攻」不再冲过去了：离得远就自己冲
 			air.demo_dash = far and is_a
+			if air.demo_dash:
+				# 御风突进是往镜头看的方向冲（不追人）：自己把镜头转向对手
+				var av := pup.global_position - p.global_position
+				p.cam.yaw = atan2(-av.x, -av.z)
+				p.cam.pitch = clampf(atan2(av.y, maxf(Vector2(av.x, av.z).length(), 2.5)) - 0.08, -1.2, 0.95)
 			press_t -= dt
-			if press_t <= 0.0:
+			if press_t <= 0.0 and (not far or not is_a):
 				press_t = 0.11
 				air.press_attack()
 		if defend:

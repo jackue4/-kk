@@ -18,6 +18,7 @@ extends "res://scripts/combat/combatant.gd"
 const SELF_PATH := "res://scripts/heroes/dragon_summon.gd"
 const CR := preload("res://scripts/combat/combat_registry.gd")
 const Proj := preload("res://scripts/spell_projectile.gd")
+const SlimBar3D := preload("res://scripts/vivid/slim_bar_3d.gd")      # 2026-12-17 头顶小血条：圆润描边细条
 const CS := preload("res://scripts/combat_stats.gd")
 const DragonBody := preload("res://scripts/heroes/dragon_body.gd")
 const DragonFx := preload("res://scripts/heroes/dragon_fx.gd")
@@ -26,6 +27,7 @@ const CgFx := preload("res://scripts/heroes/cg_fx.gd")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Combat := preload("res://scripts/combat.gd")
+const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
 const LEN := 15.0             # 飞龙多长（米）：小于驭龙的 22 米
 const GHOST := 0.4            # 灵体程度（龙魂同一套外观）
@@ -126,8 +128,7 @@ var _end_fade := 0.3
 var _bank := 0.0
 var _glow_tw: Tween = null
 var _bar_t := 0.0
-var _bar: Node3D = null
-var _bar_fg: MeshInstance3D = null
+var _bar: MeshInstance3D = null      # slim_bar_3d（朝镜头的胶囊细条）
 var _len_k := 1.0
 var _near_c := Vector3.ZERO
 var _near_f := -1
@@ -386,6 +387,10 @@ func _take(info: Dictionary, from: Node) -> int:
 	if not is_alive() or not _foe:
 		return -1      # 自己 / 队友的龙打不到
 	var raw := float(info.get("dmg", 0.0))
+	var crit := false
+	if from != null and from == _local():      # 2026-12-14 通用暴击：本机主角打的才掷（后面照样过单下封顶 HIT_CAP_U）
+		raw = Crit.hit(raw)
+		crit = Crit.take()
 	var u := _raw_to_u(raw, from)
 	var dir: Vector3 = info.get("dir", Vector3.FORWARD)
 	var heavy := bool(info.get("heavy", false))
@@ -393,7 +398,7 @@ func _take(info: Dictionary, from: Node) -> int:
 	_hurt_fx(c, dir, heavy)
 	var lp := _local()
 	if lp != null and from == lp:
-		Vfx.damage_number(c + Vector3.UP * 0.8, EnemyDummy.shown_dmg(self, raw), Color(1.0, 0.85, 0.5) if heavy else Color.WHITE)
+		Vfx.damage_number(c + Vector3.UP * 0.8, EnemyDummy.shown_dmg(self, raw), Color(1.0, 0.85, 0.5) if heavy else Color.WHITE, {"crit": crit})
 	if puppet:
 		# 别人的龙：本机先扣着画（血条 / 闪），发给召唤者结算
 		_pred_hp = maxf((minf(hp, _pred_hp) if _pred_hp >= 0.0 else hp) - minf(u, HIT_CAP_U), 0.0)
@@ -1033,30 +1038,10 @@ func alive_or_coming() -> bool:
 # ---------- 血条（受击后 3 秒）----------
 
 func _bar_build() -> void:
-	_bar = Node3D.new()
+	_bar = SlimBar3D.make(BAR_W, 0.15, Color(1.0, 0.62, 0.22) if aw else Color(0.35, 0.72, 1.0), Color(1.0, 0.85, 0.4) if aw else Color(0.6, 0.92, 1.0))
 	_bar.name = "SumBar"
 	_bar.top_level = true
 	add_child(_bar)
-	for k in 2:
-		var mi := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(BAR_W + (0.12 if k == 0 else 0.0), 0.2 if k == 0 else 0.12)
-		if k == 1:
-			qm.center_offset = Vector3(BAR_W * 0.5, 0.0, 0.0)
-		mi.mesh = qm
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = Color(0.05, 0.07, 0.12, 0.8) if k == 0 else (Color(1.0, 0.62, 0.22) if aw else Color(0.45, 0.85, 1.0))
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if k == 0 else BaseMaterial3D.TRANSPARENCY_DISABLED
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		m.billboard_keep_scale = true
-		m.no_depth_test = true
-		m.render_priority = 3 + k
-		mi.material_override = m
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_bar.add_child(mi)
-		if k == 1:
-			_bar_fg = mi
 	_bar.visible = false
 
 
@@ -1072,13 +1057,8 @@ func _bar_tick(dt: float) -> void:
 	if not show:
 		return
 	var top: Vector3 = serp.call("head_top") if serp.has_method("head_top") else _head
-	var cam := get_viewport().get_camera_3d()
-	var right := cam.global_basis.x if cam != null else Vector3.RIGHT
-	var pos := top + Vector3.UP * 1.3
-	_bar.global_position = pos
-	if _bar_fg != null:
-		_bar_fg.global_position = pos - right * BAR_W * 0.5
-		_bar_fg.scale = Vector3(maxf(hp_ratio(), 0.001), 1.0, 1.0)
+	_bar.global_position = top + Vector3.UP * 1.3
+	SlimBar3D.set_k(_bar, hp_ratio())
 
 
 # ---------- 联机：召唤者发状态 ----------

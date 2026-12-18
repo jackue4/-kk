@@ -292,7 +292,7 @@ func _tick_hole(cdt: float) -> void:
 					f.call("drop_well", _well)
 					eaten = int(f.get("eaten")) - _eat0
 				_well = -1
-				Sfx.play("whoosh_fist", -4.0, 0.5)
+				Sfx.play("elem_bolt_cast", -4.0, 0.85)
 			var v := clampf((c - shut_at) / SHUT, 0.0, 1.0)
 			open *= 1.0 - v * v * (3.0 - 2.0 * v)
 			cross = 1.0 - v

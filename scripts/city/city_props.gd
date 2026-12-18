@@ -9,6 +9,12 @@ extends Node3D
 const SH_BOARD := preload("res://shaders/city/city_board.gdshader")
 const Cel := preload("res://scripts/city/city_cel.gd")
 const ADS := "res://assets/city/shibuya/ads/"
+## PF-55m：广告图集离线烘好（_tasks/perf/pf55m_bake_atlas.py：40 张广告图原样拼，和下面 _build_atlas 逐像素相同），
+## 放涩谷内容包、导入成 Basis Universal + mipmap。显存 2048² RGBA8 + mip ≈ 21.3 MB → BC7 / ASTC 约 5.3 MB（BC1 / ETC1 约 2.7 MB）。
+## 网页版运行时 Image.compress 不可用（官方导出模板不带 etcpak / astcenc / basisu 编码器，只带 Basis 转码器），所以只能离线烘。
+## 包里没有烘好的图（还没烘、或包没就绪）照旧现拼；--pf55m-baseline 强制现拼（截图 / 显存对照）。
+const ATLAS_PACK := "map_shibuya"
+const ATLAS_BAKED := "textures/boards_atlas.png"
 
 const PROP_SHADER := """
 shader_type spatial;
@@ -17,6 +23,17 @@ shader_type spatial;
 #define CEL_SOFT 0.22
 #include "res://shaders/cel/cel_light.gdshaderinc"
 uniform bool srgb_in = true;
+// PF-52c：Web / 手机档的远树用这一份着色器的另一个材质（只改 uniform，不新增着色器变体）：
+// 实例离镜头超过 lod_far - lod_fade 开始往树根缩，到 lod_far 缩没（逐棵缩，不整格跳）。lod_far = 0（默认、桌面档）整段跳过。
+// 远树不投影，只走主画面，镜头位置直接取 INV_VIEW_MATRIX；MODEL_MATRIX 已含 MultiMesh 实例和镜像偏移。
+uniform float lod_far = 0.0;
+uniform float lod_fade = 1.0;
+void vertex() {
+	if (lod_far > 0.0) {
+		float dist = distance(MODEL_MATRIX[3].xyz, INV_VIEW_MATRIX[3].xyz);
+		VERTEX *= clamp((lod_far - dist) / max(lod_fade, 0.001), 0.0, 1.0);
+	}
+}
 void fragment() {
 	vec3 c = srgb_in ? pow(COLOR.rgb, vec3(2.2)) : COLOR.rgb;
 	ALBEDO = c;
@@ -28,8 +45,10 @@ void fragment() {
 """
 
 var world: Node3D
+var extra: Object = null           # CL-01 街边小件 / 车流 / 行人（city_life/cl_life.gd 建好后挂上）：炸到、楼塌、复原时跟着走
 var board_mat: ShaderMaterial
-var atlas: ImageTexture
+## PF-55m：烘好的是 CompressedTexture2D（Basis），现拼的是 ImageTexture
+var atlas: Texture2D
 
 var _boards: MultiMesh
 var _board_info: Array = []        # [楼号, 世界变换, custom, 在不在]
@@ -37,8 +56,16 @@ var _frames: MultiMesh
 var _kinds := {}                   # 名字 → {mm, pts: [位置], alive: PackedByteArray}
 var _cars: MultiMesh
 var _car_st: Array = []            # [{p, v, w, q, fly, yaw}]
+## PF-52d：有没有正在飞的车。原来每帧把所有车的字典都翻一遍（绝大多数时候一辆都没飞）；没飞的车本来就跳过，画面不变。
+## --pf52d-baseline 照旧每帧遍历（探针对照）。
+var _cars_flying := false
+var _cars_scan_base := OS.get_cmdline_user_args().has("--pf52d-baseline")
 var _roof: MultiMesh
 var _roof_info: Array = []         # [楼号, 位置]
+## 2026-12-11 PK-01（origin/develop 合并进来）：按楼归组，塌一栋只碰这栋的牌子 / 框 / 屋顶机组（原来每次扫全城）。建完一次（_build_bld_index）
+var _board_of := {}                # 楼号 → [牌子下标]
+var _frame_of := {}                # 楼号 → [框下标]
+var _roof_of := {}                 # 楼号 → [屋顶机组下标]
 var _rng := RandomNumberGenerator.new()
 var _prop_mat: ShaderMaterial
 ## 12-09 晚循环世界：街景铺满一格（1920 米）后，一种道具一整张 MultiMesh 盖全图、永远剔不掉 → 建完按 CELL 米切成格子
@@ -48,32 +75,100 @@ const CELL := 240.0
 var _cells := {}                   # 主表 MultiMesh → {g: [[格子的 MultiMesh（近 / 远低模）]], ci: 实例在第几格, li: 格子里第几个}
 
 
-func build() -> void:
+# 黑场仍要给渲染和遮罩留时间；按小批次查钟，避免每个实例都读墙钟。
+const BUILD_SLICE_US := 40_000
+const BUILD_CHECK_EVERY := 128
+
+
+class _BuildSlices:
+	var tree: SceneTree
+	var started := Time.get_ticks_usec()
+	var wait_us := 0
+	var max_work_us := 0
+	var batches := 1
+
+	func over_budget() -> bool:
+		return tree != null and Time.get_ticks_usec() - started >= BUILD_SLICE_US
+
+	func mark_work() -> int:
+		var now := Time.get_ticks_usec()
+		max_work_us = maxi(max_work_us, now - started)
+		return now
+
+	func next_frame() -> void:
+		# 等帧时间单独累计，PF-55 的道具工作耗时才能继续和历史读数对比。
+		var before := mark_work()
+		await tree.process_frame
+		started = Time.get_ticks_usec()
+		wait_us += started - before
+		batches += 1
+
+
+func build(tree: SceneTree = null) -> int:
+	var slices := _BuildSlices.new()
+	# 单独关闭道具分帧，用同一分层地图包和 PF-55 的其余阶段做黑场对照。
+	if tree != null and not OS.get_cmdline_user_args().has("--pf55b-baseline"):
+		slices.tree = tree
+		# 全部格子就绪后一起显示，避免黑场内反复绘制半成品。
+		hide()
+		set_process(false)
 	_rng.seed = 909
-	var sh := Shader.new()
-	sh.code = PROP_SHADER
-	_prop_mat = ShaderMaterial.new()
-	_prop_mat.shader = sh
-	_prop_mat.set_shader_parameter("srgb_in", not Cel.compat())
-	var pr: Dictionary = world.get("d").call("props")
-	_build_atlas()
-	_build_boards(pr.get("boards", []))
-	_build_markings(pr.get("stripes", []), pr.get("dashes", []))
-	_build_kind("lamp", _lamp_mesh(), pr.get("lamps", []), true)
-	_build_kind("signal", _signal_mesh(), pr.get("signals", []), true)
-	_build_kind("pole", _pole_mesh(), pr.get("poles", []), true)
-	_build_trees(pr.get("trees", []))
-	_build_hedges(pr.get("hedges", []))
-	_build_wires(pr.get("poles", []))
-	_build_roof(pr.get("roof", []))
-	_build_cars(pr.get("dashes", []))
-	_cellize_all()
+	if Cel.baseline():
+		var sh := Shader.new()
+		sh.code = PROP_SHADER
+		_prop_mat = ShaderMaterial.new()
+		_prop_mat.shader = sh
+		_prop_mat.set_shader_parameter("srgb_in", not Cel.compat())
+	else:
+		# PF-55i：并进 city_cel 的合并着色器（原 PROP_SHADER 留作 --pf55i-baseline 对照）：
+		# 顶点色 × 1、自发光 ×12、交界网点 0.22，与原着色器同一套公式；远树 lod_far 照旧只改 uniform
+		_prop_mat = Cel.unified_mat()
+		_prop_mat.set_shader_parameter("use_vcol", true)
+		_prop_mat.set_shader_parameter("glow_k", 12.0)
+		_prop_mat.set_shader_parameter("cel_soft", 0.22)
+	var data: Object = world.get("d")
+	var pr: Dictionary = data.call("props")
+	# 串行等待各类，保留广告、树、屋顶和车原来的随机数消费顺序。
+	await _build_atlas(slices)
+	await _build_boards(pr.get("boards", []), slices)
+	# PF-52b：包里有烘好的路面漆就画进地面着色器，不再建 4.6 万个贴地实例；旧包 / 对照开关照旧建
+	if not await _bind_road_paint(slices):
+		# 精简表没有完整标线；只有贴图失败才补读，旧实例仍用原始行和顺序。
+		var markings: Dictionary = data.call("marking_props")
+		await _build_markings(markings.get("stripes", []), markings.get("dashes", []), slices)
+	await _build_kind("lamp", _lamp_mesh(), pr.get("lamps", []), true, slices)
+	await _build_kind("signal", _signal_mesh(), pr.get("signals", []), true, slices)
+	await _build_kind("pole", _pole_mesh(), pr.get("poles", []), true, slices)
+	await _build_trees(pr.get("trees", []), slices)
+	await _build_hedges(pr.get("hedges", []), slices)
+	await _build_wires(pr.get("poles", []), slices)
+	await _build_roof(pr.get("roof", []), slices)
+	# 烘焙仅排除 360 米以外肯定不用的行，保留原顺序和运行时筛选，车的位置与随机数不变。
+	await _build_cars(pr.get("car_dashes", pr.get("dashes", [])), slices)
+	await _cellize_all(slices)
+	_build_blast_index()
+	_build_bld_index()
+	if slices.tree != null:
+		if slices.over_budget():
+			await slices.next_frame()
+		show()
+		set_process(true)
+		slices.mark_work()
+		print("[city] 道具分帧：%d 批，工作最长=%.2f ms" % [slices.batches, slices.max_work_us / 1000.0])
+	return slices.wait_us
 
 
 ## 藏掉主表 mm 的第 i 个实例（切了格子的话格子里那个也藏）
 func _hide(mm: MultiMesh, i: int) -> void:
 	var z := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+	var t0 := mm.get_instance_transform(i)
+	if t0.basis.get_scale().length_squared() > 1.0e-6:      # 藏之前的样子记下来，restore() 放回去（已经藏着的不记）
+		if not _hidden.has(mm):
+			_hidden[mm] = {}
+		(_hidden[mm] as Dictionary)[i] = t0
 	mm.set_instance_transform(i, z)
+	if mm == _tree_master:
+		_tree_dirty = true      # PF-52c：近处整模表里可能有这棵，下一帧重排
 	var c: Variant = _cells.get(mm)
 	if c != null:
 		var li: int = (c["li"] as PackedInt32Array)[i]
@@ -81,35 +176,141 @@ func _hide(mm: MultiMesh, i: int) -> void:
 			cm.set_instance_transform(li, z)
 
 
+## 2026-12-15 场景复原（首领打完，boss_kit/bk_restore.gd）：打掉的牌子 / 灯杆 / 树 / 屋顶机组放回原处，掀飞的车回原位。没坏过 = 空操作
+var _hidden := {}                  # 主表 MultiMesh → {第几个: 藏之前的变换}
+
+func restore() -> int:
+	var n := 0
+	if extra != null:
+		n += int(extra.call("restore"))
+	for mm: MultiMesh in _hidden:
+		var rows: Dictionary = _hidden[mm]
+		var c: Variant = _cells.get(mm)
+		for i: int in rows:
+			var t: Transform3D = rows[i]
+			mm.set_instance_transform(i, t)
+			if c != null:
+				# 格子的节点放在格子中心：实例变换要减掉（同 _cellize）
+				var ctr := Vector3((floorf(t.origin.x / CELL) + 0.5) * CELL, 0.0, (floorf(t.origin.z / CELL) + 0.5) * CELL)
+				for cm: MultiMesh in (c["g"] as Array)[(c["ci"] as PackedInt32Array)[i]]:
+					cm.set_instance_transform((c["li"] as PackedInt32Array)[i], Transform3D(t.basis, t.origin - ctr))
+			n += 1
+	_hidden.clear()
+	for e: Array in _board_info:
+		e[3] = true
+	for name: String in _kinds:
+		var alive: PackedByteArray = _kinds[name]["alive"]
+		alive.fill(1)
+		_kinds[name]["alive"] = alive
+	if _tree_master != null:
+		# PF-52c 近处整模：上面把低模格全放回来了，近处那批清空、下一帧重挑（会再把它们在低模格里藏掉）
+		_tree_near_set = {}
+		_tree_dirty = true
+	for i in _car_st.size():
+		var cs: Dictionary = _car_st[i]
+		if not cs.has("p0"):
+			continue
+		cs["p"] = cs["p0"]
+		cs["q"] = cs["q0"]
+		cs["v"] = Vector3.ZERO
+		cs["w"] = Vector3.ZERO
+		cs["fly"] = false
+		cs.erase("p0")
+		cs.erase("q0")
+		_cars.set_instance_transform(i, Transform3D(cs["q"], cs["p"]))
+		n += 1
+	return n
+
+
 ## 各种道具多远不画（米）：手机近一点。树：TREE_NEAR 以内整模、以外低模（远到 TREE_FAR 不画）
 const TREE_NEAR := 420.0
 const TREE_FAR := 1500.0
 
-func _cellize_all() -> void:
-	if OS.get_cmdline_user_args().has("--city-nocell"):      # 对照开关：不切格子（一种道具一整张）
+## PF-52c（多边形方案 4.6，2026-12-10 用户同意）：Web / 手机档（world.mobile，和 Vfx.lite 同一档）树 120 米外换低模、400 米外不画。
+## 桌面档仍是上面的 420 / 1500。为什么不直接把格子的可见距离改成 120：引擎按格子包围盒中心算距离，240 米格的中心
+## 离镜头 120 米时，格子里最近的树可能就在脚边。所以 lite 档改成：
+##   · 格子只放低模（名字不带 _lo，PF-55 探针照旧数到 3271 棵），远端按 TREE_FAR_LITE 加半条格子对角线整格剔除，
+##     格内再由 PROP_SHADER 的 lod_far 逐棵在最后 TREE_FAR_FADE 米缩没；
+##   · 镜头 TREE_NEAR_LITE 米内的树由一张「近处整模」MultiMesh 画（逐棵按真实距离挑，带滞回），这些树在低模格里同时藏掉。
+##     挑选按镜头每移动 TREE_TICK_MOVE 米、最多每 TREE_TICK_US 一次，只查镜头周围 TREE_GRID 米的格子（约百棵）。
+const TREE_NEAR_LITE := 120.0
+const TREE_FAR_LITE := 400.0
+const TREE_FAR_FADE := 40.0
+const TREE_HYST := 12.0           # 进 120 米换整模，出 132 米才换回低模，镜头在边上晃时不来回跳
+const TREE_NEAR_CAP := 192        # 近处整模最多几棵，超出的继续画低模（不报错、不扩容）
+const TREE_GRID := 60.0
+const TREE_TICK_MOVE := 4.0
+const TREE_TICK_US := 100_000
+
+var tree_lod := false             # 探针读：lite 档近整模 / 远低模分档在不在用
+var _tree_master: MultiMesh
+var _tree_far_mat: ShaderMaterial
+var _tree_near: MultiMeshInstance3D
+var _tree_xf: Array[Transform3D] = []
+var _tree_grid := {}              # 格（Vector2i）→ PackedInt32Array 主表编号
+var _tree_grid_n := 0             # 循环世界一圈几格（0 = 不循环）
+var _tree_grid_size := TREE_GRID
+var _tree_period := 0.0
+var _tree_near_set := {}          # 主表编号 → 偏移（循环世界里取离镜头最近的那份）
+var _tree_cam := Vector3.INF
+var _tree_tick_at := 0
+var _tree_dirty := false
+
+
+func _cellize_all(slices: _BuildSlices) -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.has("--city-nocell"):      # 对照开关：不切格子（一种道具一整张）
 		return
-	var k := 0.7 if bool(world.get("mobile")) else 1.0
+	var mobile := bool(world.get("mobile"))
+	var k := 0.7 if mobile else 1.0
+	var lite_trees := mobile and not args.has("--pf52c-baseline")
+	# PF-96：手机档按实测减批次和小道具投影，同一参数回退这两项以便在相同机位对照。
+	# PF-96：主控 2026-12-11 改为默认关（真机证明华为涩谷卡在 CPU，减绘制不提帧率；关小道具投影是画面取舍，用户未确认）。
+	# --pf96-on 打开（留给 iPhone / 画质档位）；--pf96-baseline 照旧强制关
+	var pf96 := mobile and args.has("--pf96-on") and not args.has("--pf96-baseline")
 	var plan := {"lamp": 650.0, "signal": 650.0, "pole": 500.0, "hedge": 450.0, "Wires": 350.0, "RoofUnits": 900.0,
 			"Markings": 600.0, "BoardFrames": 900.0, "Boards": 1300.0}
 	for ch: Node in get_children():
 		if not (ch is MultiMeshInstance3D):
 			continue
 		var nm := String(ch.name)
-		if nm == "tree":
-			_cellize(ch as MultiMeshInstance3D, 0.0, _tree_mesh_lo(), TREE_NEAR * k, TREE_FAR * k)
+		if nm == "tree" and lite_trees:
+			_tree_far_mat = _prop_mat.duplicate() as ShaderMaterial
+			_tree_far_mat.set_shader_parameter("lod_far", TREE_FAR_LITE)
+			_tree_far_mat.set_shader_parameter("lod_fade", TREE_FAR_FADE)
+			var tmi := ch as MultiMeshInstance3D
+			var tmm := tmi.multimesh          # _cellize 末尾会释放 tmi，主表先拿在手里
+			var hi_mesh := tmm.mesh
+			var shadow := tmi.cast_shadow
+			await _cellize(tmi, TREE_FAR_LITE + CELL * 0.7072, slices, null, 0.0, 0.0, _tree_mesh_lo(), _tree_far_mat)
+			await _build_tree_near(tmm, hi_mesh, shadow, slices)
+		elif nm == "tree":
+			await _cellize(ch as MultiMeshInstance3D, 0.0, slices, _tree_mesh_lo(), TREE_NEAR * k, TREE_FAR * k)
 		elif plan.has(nm):
-			_cellize(ch as MultiMeshInstance3D, float(plan[nm]) * k)
+			var mi := ch as MultiMeshInstance3D
+			# 这几类投影在近景重复提交整格实例；关闭源节点投影，格子和循环镜像会继承。
+			if pf96 and nm in ["lamp", "signal", "pole", "hedge", "BoardFrames", "RoofUnits"]:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# 广告面、框和屋顶设备每实例图元少，合邻格省提交；密集道具继续用细格保留剔除粒度。
+			var cell_size := CELL * 2.0 if pf96 and nm in ["Boards", "BoardFrames", "RoofUnits"] else CELL
+			await _cellize(mi, float(plan[nm]) * k, slices, null, 0.0, 0.0, null, null, cell_size)
 
 
-func _cellize(mi: MultiMeshInstance3D, vis_end: float, lo_mesh: Mesh = null, lo_at := 0.0, lo_end := 0.0) -> void:
+## mesh_only / mat_only（PF-52c，lite 档的树）：格子只放这一种网格、用这一个材质，按远处低模处理（不投影）
+func _cellize(mi: MultiMeshInstance3D, vis_end: float, slices: _BuildSlices, lo_mesh: Mesh = null, lo_at := 0.0, lo_end := 0.0,
+		mesh_only: Mesh = null, mat_only: Material = null, cell_size := CELL) -> void:
 	var mm := mi.multimesh
 	var n := mm.instance_count
 	if n == 0:
 		return
 	var buckets := {}
+	# 路面漆主表有数万项，分桶扫描本身也要让帧。
 	for i in n:
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		var o := mm.get_instance_transform(i).origin
-		var key := Vector2i(floori(o.x / CELL), floori(o.z / CELL))
+		# 分桶和格心使用同一网格尺度，主表编号仍映射回对应格内实例。
+		var key := Vector2i(floori(o.x / cell_size), floori(o.z / cell_size))
 		if not buckets.has(key):
 			buckets[key] = []
 		(buckets[key] as Array).append(i)
@@ -119,9 +320,14 @@ func _cellize(mi: MultiMeshInstance3D, vis_end: float, lo_mesh: Mesh = null, lo_
 	li.resize(n)
 	var groups: Array = []
 	var meshes: Array = [mm.mesh] if lo_mesh == null else [mm.mesh, lo_mesh]
+	if mesh_only != null:
+		meshes = [mesh_only]
+	# 仍按首次遇到的格子和原实例顺序写索引，破坏按主表编号就能找到同一实例。
 	for key: Vector2i in buckets:
+		if slices.over_budget():
+			await slices.next_frame()
 		var idx: Array = buckets[key]
-		var ctr := Vector3((float(key.x) + 0.5) * CELL, 0.0, (float(key.y) + 0.5) * CELL)
+		var ctr := Vector3((float(key.x) + 0.5) * cell_size, 0.0, (float(key.y) + 0.5) * cell_size)
 		var g: Array = []
 		for lv in meshes.size():
 			var cm := MultiMesh.new()
@@ -130,7 +336,10 @@ func _cellize(mi: MultiMeshInstance3D, vis_end: float, lo_mesh: Mesh = null, lo_
 			cm.use_custom_data = mm.use_custom_data
 			cm.mesh = meshes[lv]
 			cm.instance_count = idx.size()
+			# 密集格也要检查预算；格子节点等整张 MultiMesh 写齐后再挂树。
 			for j in idx.size():
+				if j % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+					await slices.next_frame()
 				var i: int = idx[j]
 				var t := mm.get_instance_transform(i)
 				cm.set_instance_transform(j, Transform3D(t.basis, t.origin - ctr))
@@ -143,8 +352,8 @@ func _cellize(mi: MultiMeshInstance3D, vis_end: float, lo_mesh: Mesh = null, lo_
 					li[i] = j
 			var cmi := MultiMeshInstance3D.new()
 			cmi.multimesh = cm
-			cmi.material_override = mi.material_override
-			cmi.cast_shadow = mi.cast_shadow
+			cmi.material_override = mi.material_override if mat_only == null else mat_only
+			cmi.cast_shadow = mi.cast_shadow if mesh_only == null else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			cmi.position = ctr
 			cmi.name = "%s_%d_%d%s" % [mi.name, key.x, key.y, "_lo" if lv == 1 else ""]
 			if lo_mesh == null:
@@ -163,26 +372,194 @@ func _cellize(mi: MultiMeshInstance3D, vis_end: float, lo_mesh: Mesh = null, lo_
 	mi.queue_free()
 
 
+## PF-52c：lite 档的近处整模树。容器、主表变换缓存、查找格都在黑场里建好（照 PF-55 的 40 ms 一批让帧），
+## 运行时只改这张小表（≤ TREE_NEAR_CAP 个实例）的前缀，不新建节点、不新建材质。
+func _build_tree_near(mm: MultiMesh, hi_mesh: Mesh, shadow: GeometryInstance3D.ShadowCastingSetting, slices: _BuildSlices) -> void:
+	if not _cells.has(mm) or not _kinds.has("tree"):
+		return
+	var pts: PackedVector3Array = (_kinds["tree"] as Dictionary)["pts"]
+	var d: Object = world.get("d")
+	_tree_period = float(d.get("period")) if d != null else 0.0
+	if _tree_period > 0.0:
+		_tree_grid_n = maxi(1, roundi(_tree_period / TREE_GRID))
+		_tree_grid_size = _tree_period / float(_tree_grid_n)
+	_tree_xf.resize(pts.size())
+	for i in pts.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
+		_tree_xf[i] = mm.get_instance_transform(i)
+		var key := _tree_key(pts[i].x, pts[i].z)
+		var ids: PackedInt32Array = _tree_grid.get(key, PackedInt32Array())
+		ids.append(i)
+		_tree_grid[key] = ids
+	# 挂在普通 Node3D 下面：镜像只索引道具的直接子几何体，PF-55 探针也只数直接子节点，近处整模不会被复制或多数一遍。
+	var holder := Node3D.new()
+	holder.name = "TreeNearRoot"
+	add_child(holder)
+	var nm := MultiMesh.new()
+	nm.transform_format = MultiMesh.TRANSFORM_3D
+	nm.mesh = hi_mesh
+	nm.instance_count = TREE_NEAR_CAP
+	nm.visible_instance_count = 0
+	_tree_near = MultiMeshInstance3D.new()
+	_tree_near.name = "TreeNear"
+	_tree_near.multimesh = nm
+	_tree_near.material_override = _prop_mat
+	_tree_near.cast_shadow = shadow
+	holder.add_child(_tree_near)
+	_tree_master = mm
+	tree_lod = true
+	_tree_dirty = true
+
+
+func _tree_key(x: float, z: float) -> Vector2i:
+	if _tree_grid_n <= 0:
+		return Vector2i(floori(x / _tree_grid_size), floori(z / _tree_grid_size))
+	var h := _tree_period * 0.5
+	return Vector2i(posmod(floori((x + h) / _tree_grid_size), _tree_grid_n), posmod(floori((z + h) / _tree_grid_size), _tree_grid_n))
+
+
+## 低模格里第 i 棵的变换：主表变换平移到格子中心（和 _cellize 同一算法）
+func _tree_cell_xf(i: int) -> Transform3D:
+	var t := _tree_xf[i]
+	var ctr := Vector3((floorf(t.origin.x / CELL) + 0.5) * CELL, 0.0, (floorf(t.origin.z / CELL) + 0.5) * CELL)
+	return Transform3D(t.basis, t.origin - ctr)
+
+
+func _tick_tree_lod() -> void:
+	if not tree_lod or not is_instance_valid(_tree_near):
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var cp := to_local(cam.global_position)
+	var now := Time.get_ticks_usec()
+	if not _tree_dirty and (cp.distance_squared_to(_tree_cam) < TREE_TICK_MOVE * TREE_TICK_MOVE or now - _tree_tick_at < TREE_TICK_US):
+		return
+	_tree_dirty = false
+	_tree_cam = cp
+	_tree_tick_at = now
+	var kd: Dictionary = _kinds["tree"]
+	var pts: PackedVector3Array = kd["pts"]
+	var alive: PackedByteArray = kd["alive"]
+	var cells: Dictionary = _cells[_tree_master]
+	var groups: Array = cells["g"]
+	var ci: PackedInt32Array = cells["ci"]
+	var li: PackedInt32Array = cells["li"]
+	# 镜头折回本格后查周围几格；循环世界里每棵取离镜头最近的那份（偏移整周期）
+	var reach := TREE_NEAR_LITE + TREE_HYST
+	var want := {}
+	var lo := _tree_key(cp.x - reach, cp.z - reach)
+	var span := ceili(reach * 2.0 / _tree_grid_size) + 1
+	for gx in span:
+		for gz in span:
+			var key := Vector2i(lo.x + gx, lo.y + gz)
+			if _tree_grid_n > 0:
+				key = Vector2i(posmod(key.x, _tree_grid_n), posmod(key.y, _tree_grid_n))
+			var ids: Variant = _tree_grid.get(key)
+			if ids == null:
+				continue
+			for i: int in ids as PackedInt32Array:
+				if alive[i] == 0 or want.has(i) or want.size() >= TREE_NEAR_CAP:
+					continue
+				var p := pts[i]
+				var off := Vector3.ZERO
+				if _tree_period > 0.0:
+					off.x = roundf((cp.x - p.x) / _tree_period) * _tree_period
+					off.z = roundf((cp.z - p.z) / _tree_period) * _tree_period
+				var lim := TREE_NEAR_LITE + (TREE_HYST if _tree_near_set.has(i) else 0.0)
+				if (p + off).distance_squared_to(cp) < lim * lim:
+					want[i] = off
+	# 离开近处的还给低模格（被打掉的保持藏着），新进来的在低模格里藏掉
+	var zero := Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)
+	for i: int in _tree_near_set:
+		if not want.has(i) and alive[i] != 0:
+			(groups[ci[i]][0] as MultiMesh).set_instance_transform(li[i], _tree_cell_xf(i))
+	for i: int in want:
+		if not _tree_near_set.has(i):
+			(groups[ci[i]][0] as MultiMesh).set_instance_transform(li[i], zero)
+	_tree_near_set = want
+	var nm := _tree_near.multimesh
+	var j := 0
+	var box := AABB()
+	for i: int in want:
+		var t := _tree_xf[i]
+		t.origin += want[i] as Vector3
+		nm.set_instance_transform(j, t)
+		box = AABB(t.origin, Vector3.ZERO) if j == 0 else box.expand(t.origin)
+		j += 1
+	nm.visible_instance_count = j
+	# 树高约 7 米、冠宽约 5 米；包围盒跟着这批树走，剔除才有效
+	_tree_near.custom_aabb = box.grow(8.0) if j > 0 else AABB(cp, Vector3.ONE)
+
+
 # ---------- 广告 ----------
 
-func _build_atlas() -> void:
+func _build_atlas(slices: _BuildSlices) -> void:
+	# PF-55m：先取涩谷内容包里烘好的 Basis 图集（自带 mipmap），取不到才现拼
+	if not OS.get_cmdline_user_args().has("--pf55m-baseline"):
+		var baked := _baked_atlas()
+		if baked != null:
+			atlas = baked
+			board_mat = ShaderMaterial.new()
+			board_mat.shader = SH_BOARD
+			board_mat.set_shader_parameter("atlas", atlas)
+			return
 	var img := Image.create_empty(2048, 2048, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.1, 0.1, 0.12))
+	# 每张图拼完后可让帧，保留原图集布局和纹理采样方式。
 	for i in 24:
+		if slices.over_budget():
+			await slices.next_frame()
 		var src := _load_img(ADS + "wide_%02d.png" % i)
 		if src != null:
 			src.resize(512, 256, Image.INTERPOLATE_BILINEAR)
 			img.blit_rect(src, Rect2i(0, 0, 512, 256), Vector2i((i % 4) * 512, (i / 4) * 256))
 	for i in 16:
+		if slices.over_budget():
+			await slices.next_frame()
 		var src := _load_img(ADS + "tall_%02d.png" % i)
 		if src != null:
 			src.resize(128, 512, Image.INTERPOLATE_BILINEAR)
 			img.blit_rect(src, Rect2i(0, 0, 128, 512), Vector2i(i * 128, 1536))
+	# mipmap 与纹理上传都是整张图的引擎调用，各自占一个黑场批次。
+	if slices.tree != null:
+		await slices.next_frame()
 	img.generate_mipmaps()
+	if slices.tree != null:
+		await slices.next_frame()
 	atlas = ImageTexture.create_from_image(img)
 	board_mat = ShaderMaterial.new()
 	board_mat.shader = SH_BOARD
 	board_mat.set_shader_parameter("atlas", atlas)
+
+
+## PF-62b：进场已持有内容包，图集直接取用；下载失败时留给调用方现拼，避免建场时重复请求。
+## 经自动加载节点 /root/Content 调用，供 --check-only 和 -s 自检脚本共用。
+func _baked_atlas() -> Texture2D:
+	var tree: SceneTree = get_tree() if is_inside_tree() else Engine.get_main_loop() as SceneTree
+	var content: Node = tree.root.get_node_or_null("Content") if tree != null else null
+	if content == null:
+		return null
+	var legacy: bool = OS.get_cmdline_user_args().has("--pf62b-baseline")
+	if legacy:
+		# 对照旧的检查顺序，保留没有挂载资源时直接现拼的行为。
+		var path: String = String(content.call("path", ATLAS_PACK, ATLAS_BAKED))
+		if path.is_empty() or not ResourceLoader.exists(path):
+			return null
+		if not bool(content.call("ensure", ATLAS_PACK)):
+			content.call("release", ATLAS_PACK)
+			return null
+	elif not bool(content.call("is_ready", ATLAS_PACK)):
+		return null
+	var t: Texture2D = content.call("load_res", ATLAS_PACK, ATLAS_BAKED, "Texture2D") as Texture2D
+	if legacy:
+		content.call("release", ATLAS_PACK)
+	# 尺寸不对（换了图集布局没重烘）就不用，免得 cell_uv 对不上
+	if t != null and (t.get_width() != 2048 or t.get_height() != 2048):
+		push_warning("[city] 烘好的广告图集尺寸 %dx%d 不是 2048²，改为现拼" % [t.get_width(), t.get_height()])
+		return null
+	return t
 
 
 func _load_img(path: String) -> Image:
@@ -206,11 +583,15 @@ func _load_img(path: String) -> Image:
 	return im
 
 
-func _build_boards(list: Array) -> void:
+func _build_boards(list: Array, slices: _BuildSlices) -> void:
 	var xs: Array[Transform3D] = []
 	var cs: Array[Color] = []
 	var fr: Array[Transform3D] = []
-	for e: Array in list:
+	# 竖牌的两面与框必须按原摆点顺序生成，楼体掉牌按这个顺序查找。
+	for i in list.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
+		var e: Array = list[i]
 		var b := int(e[0])
 		var p := Vector3(float(e[1]), float(e[2]), float(e[3]))
 		var nrm := Vector3(float(e[4]), 0.0, float(e[5])).normalized()
@@ -249,6 +630,8 @@ func _build_boards(list: Array) -> void:
 	_boards.mesh = q
 	_boards.instance_count = xs.size()
 	for i in xs.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		_boards.set_instance_transform(i, xs[i])
 		_boards.set_instance_custom_data(i, cs[i])
 	var mi := MultiMeshInstance3D.new()
@@ -263,6 +646,8 @@ func _build_boards(list: Array) -> void:
 	_frames.mesh = bm
 	_frames.instance_count = fr.size()
 	for i in fr.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		_frames.set_instance_transform(i, fr[i])
 	var fm := MultiMeshInstance3D.new()
 	fm.multimesh = _frames
@@ -274,9 +659,9 @@ func _build_boards(list: Array) -> void:
 ## 楼塌了：断口以上的广告交给坍塌体（返回一张 MultiMesh，变换是世界坐标）。主表里藏掉
 func take_boards(b: int, cut_y: float, _pivot: Vector3) -> MultiMesh:
 	var got: Array = []
-	for i in _board_info.size():
+	for i: int in _board_of.get(b, []):
 		var e: Array = _board_info[i]
-		if int(e[0]) == b and bool(e[3]) and (e[1] as Transform3D).origin.y > cut_y:
+		if bool(e[3]) and (e[1] as Transform3D).origin.y > cut_y:
 			e[3] = false
 			got.append(e)
 			_hide(_boards, i)
@@ -300,76 +685,214 @@ func _hide_frames_of(b: int, cut_y: float) -> void:
 	# 框和牌子是同一个顺序建的（竖招牌两块牌子一个框）：按位置找最近的牌子的楼
 	if _frames == null:
 		return
-	for i in _frames.instance_count:
+	for i: int in _frame_of.get(b, []):
 		var t := _frames.get_instance_transform(i)
-		if t.basis.get_scale().length() < 0.001:
-			continue
-		if t.origin.y > cut_y and world.get("d").call("bid_at", t.origin.x - t.basis.z.normalized().x * 0.6, t.origin.z - t.basis.z.normalized().z * 0.6) == b:
+		if t.origin.y > cut_y and t.basis.get_scale().length() >= 0.001:
 			_hide(_frames, i)
 
 
 func on_cut(b: int, cut_y: float) -> void:
-	for i in _roof_info.size():
+	if extra != null:
+		extra.call("on_cut", b, cut_y)
+	for i: int in _roof_of.get(b, []):
 		var e: Array = _roof_info[i]
-		if int(e[0]) == b and (e[1] as Vector3).y > cut_y - 0.5:
+		if (e[1] as Vector3).y > cut_y - 0.5:
 			_hide(_roof, i)
+
+
+## PK-01（origin/develop）：牌子 / 框 / 屋顶机组按楼归组。框的楼号和原来 _hide_frames_of 的判法一样（框朝里退 0.6 米查楼号），建完时框都还在，结果相同。
+## origin/develop 同时把 on_blast 改成 DkProps 空间索引；本地 PF-53d 已经有同目的的 XZ 网格索引（保 _rng 顺序、带对照开关），合并时保留 PF-53d、不建 DkProps
+func _build_bld_index() -> void:
+	_board_of = {}
+	_frame_of = {}
+	_roof_of = {}
+	for i in _board_info.size():
+		var bb := int((_board_info[i] as Array)[0])
+		if not _board_of.has(bb):
+			_board_of[bb] = []
+		(_board_of[bb] as Array).append(i)
+	if _frames != null:
+		var d: Object = world.get("d")
+		for i in _frames.instance_count:
+			var ft := _frames.get_instance_transform(i)
+			var fb := int(d.call("bid_at", ft.origin.x - ft.basis.z.normalized().x * 0.6, ft.origin.z - ft.basis.z.normalized().z * 0.6))
+			if not _frame_of.has(fb):
+				_frame_of[fb] = []
+			(_frame_of[fb] as Array).append(i)
+	for i in _roof_info.size():
+		var rb := int((_roof_info[i] as Array)[0])
+		if not _roof_of.has(rb):
+			_roof_of[rb] = []
+		(_roof_of[rb] as Array).append(i)
+
+
+## PF-53d：爆炸查询的 XZ 网格索引。招牌按变换原点、道具按点位各落一格；只在建道具时建一次，
+## 之后被炸只改 e[3] / alive，不改网格。查询取爆炸球外接框盖到的格子，候选编号排序后按旧顺序判定，
+## 判定式、_rng 调用顺序和碎片完全不变。--pf53d-baseline（或探针改 blast_scan_base）走旧的全量扫描对照。
+const BLAST_CELL := 32.0
+var blast_scan_base := OS.get_cmdline_user_args().has("--pf53d-baseline")
+var _blast_ready := false
+var _blast_board_grid := {}        # 格（Vector2i）→ PackedInt32Array 招牌编号（升序）
+var _blast_board_reach := 0.0      # 招牌判定半径里超出 r 的最大部分（maxf(half.x, half.y) * 0.7）
+var _blast_kind_grid := {}         # 种类名 → {格（Vector2i）→ PackedInt32Array 点位编号（升序）}
+
+
+func _blast_key(x: float, z: float) -> Vector2i:
+	return Vector2i(floori(x / BLAST_CELL), floori(z / BLAST_CELL))
+
+
+func _blast_put(grid: Dictionary, key: Vector2i, i: int) -> void:
+	var list: PackedInt32Array = grid.get(key, PackedInt32Array())
+	list.append(i)
+	grid[key] = list
+
+
+func _build_blast_index() -> void:
+	_blast_board_grid = {}
+	_blast_board_reach = 0.0
+	for i in _board_info.size():
+		var t: Transform3D = (_board_info[i] as Array)[1]
+		var half := t.basis.get_scale() * 0.5
+		_blast_board_reach = maxf(_blast_board_reach, maxf(half.x, half.y) * 0.7)
+		_blast_put(_blast_board_grid, _blast_key(t.origin.x, t.origin.z), i)
+	_blast_kind_grid = {}
+	for name: String in _kinds:
+		var pts: PackedVector3Array = (_kinds[name] as Dictionary)["pts"]
+		var grid := {}
+		for i in pts.size():
+			_blast_put(grid, _blast_key(pts[i].x, pts[i].z), i)
+		_blast_kind_grid[name] = grid
+	_blast_ready = true
+
+
+## 外接框 [c - reach, c + reach] 盖到的格子里的编号，升序（和全量扫描同一顺序）
+func _blast_cands(grid: Dictionary, c: Vector3, reach: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	# 非有限的爆点 / 负半径：旧判定一个也打不中；r 无穷大：旧判定全中
+	if not c.is_finite() or is_nan(reach) or reach < 0.0:
+		return out
+	# 判定用 32 位浮点（Vector2 / Vector3），外接框多放 1 厘米，候选只多不少，判定结果不受影响
+	reach += 0.01
+	var span := ceilf(2.0 * reach / BLAST_CELL) + 2.0
+	if is_inf(reach) or span * span > float(grid.size()):
+		# 爆炸比整张图的格子还多：直接把所有格子倒出来，结果一样
+		for key: Vector2i in grid:
+			out.append_array(grid[key] as PackedInt32Array)
+	else:
+		var lo := _blast_key(c.x - reach, c.z - reach)
+		var hi := _blast_key(c.x + reach, c.z + reach)
+		for gx in range(lo.x, hi.x + 1):
+			for gz in range(lo.y, hi.y + 1):
+				var list: Variant = grid.get(Vector2i(gx, gz))
+				if list != null:
+					out.append_array(list as PackedInt32Array)
+	out.sort()
+	return out
+
+
+## 招牌被炸：判定之后的效果（全量扫描和索引两条路共用，_rng 消费顺序不变）
+func _blast_board_hit(i: int, e: Array, t: Transform3D, half: Vector3, c: Vector3, dir: Vector3, deb: Node) -> void:
+	e[3] = false
+	_hide(_boards, i)
+	var ad_c := Color.from_hsv(_rng.randf(), 0.6, 1.0)
+	var n := int(clampf(half.x * half.y * 1.5, 4.0, 22.0))
+	for k in n:
+		var p := t.origin + t.basis.x.normalized() * _rng.randf_range(-half.x, half.x) + Vector3.UP * _rng.randf_range(-half.y, half.y)
+		var v := (p - c).normalized() * _rng.randf_range(4.0, 12.0) + dir * 4.0 + Vector3(0, _rng.randf_range(1, 5), 0)
+		var s := _rng.randf_range(0.5, 1.4)
+		deb.call("piece", p, v, Vector3(s, s * 0.6, 0.08), ad_c.lerp(Color(0.1, 0.1, 0.1), _rng.randf() * 0.6), false, 0.8 if int((e[2] as Color).g) == 0 else 0.0)
+
+
+## 道具点被炸：判定之后的效果（两条路共用）
+func _blast_prop_hit(name: String, mm: MultiMesh, i: int, p2: Vector3, c: Vector3, deb: Node) -> void:
+	_hide(mm, i)
+	var green := name == "tree" or name == "hedge"
+	var col := Color(0.28, 0.52, 0.2) if green else Color(0.6, 0.62, 0.64)
+	for k in 6:
+		var pp := p2 + Vector3(0, _rng.randf_range(0.5, 6.0), 0)
+		deb.call("piece", pp, (pp - c).normalized() * _rng.randf_range(5, 12) + Vector3(0, 3, 0), Vector3(0.3, _rng.randf_range(0.8, 2.2), 0.3) if not green else Vector3.ONE * _rng.randf_range(0.6, 1.3), col)
 
 
 ## 爆点附近：广告牌碎成发光的碎片、灯杆 / 树 / 红绿灯打掉（碎块）、车掀飞
 func on_blast(c: Vector3, r: float, dir: Vector3, power: float) -> void:
+	if extra != null:
+		extra.call("on_blast", c, r, dir, power)
 	var deb: Node = world.get("debris")
-	for i in _board_info.size():
-		var e: Array = _board_info[i]
-		if not bool(e[3]):
-			continue
-		var t: Transform3D = e[1]
-		var half := t.basis.get_scale() * 0.5
-		if t.origin.distance_to(c) < r + maxf(half.x, half.y) * 0.7:
-			e[3] = false
-			_hide(_boards, i)
-			var ad_c := Color.from_hsv(_rng.randf(), 0.6, 1.0)
-			var n := int(clampf(half.x * half.y * 1.5, 4.0, 22.0))
-			for k in n:
-				var p := t.origin + t.basis.x.normalized() * _rng.randf_range(-half.x, half.x) + Vector3.UP * _rng.randf_range(-half.y, half.y)
-				var v := (p - c).normalized() * _rng.randf_range(4.0, 12.0) + dir * 4.0 + Vector3(0, _rng.randf_range(1, 5), 0)
-				var s := _rng.randf_range(0.5, 1.4)
-				deb.call("piece", p, v, Vector3(s, s * 0.6, 0.08), ad_c.lerp(Color(0.1, 0.1, 0.1), _rng.randf() * 0.6), false, 0.8 if int((e[2] as Color).g) == 0 else 0.0)
-	for name: String in _kinds:
-		var kd: Dictionary = _kinds[name]
-		var pts: PackedVector3Array = kd["pts"]
-		var alive: PackedByteArray = kd["alive"]
-		var mm: MultiMesh = kd["mm"]
-		for i in pts.size():
-			if alive[i] == 0:
+	if not _blast_ready and not blast_scan_base:
+		_build_blast_index()
+	if blast_scan_base:
+		# 旧路径：所有招牌、所有道具点全量扫描（判定式与下面索引路径逐字相同）
+		for i in _board_info.size():
+			var e: Array = _board_info[i]
+			if not bool(e[3]):
 				continue
-			var p2 := pts[i]
-			if Vector2(p2.x - c.x, p2.z - c.z).length() < r + 0.8 and c.y - p2.y < r + 6.0 and p2.y - c.y < r:
-				alive[i] = 0
-				_hide(mm, i)
-				var green := name == "tree" or name == "hedge"
-				var col := Color(0.28, 0.52, 0.2) if green else Color(0.6, 0.62, 0.64)
-				for k in 6:
-					var pp := p2 + Vector3(0, _rng.randf_range(0.5, 6.0), 0)
-					deb.call("piece", pp, (pp - c).normalized() * _rng.randf_range(5, 12) + Vector3(0, 3, 0), Vector3(0.3, _rng.randf_range(0.8, 2.2), 0.3) if not green else Vector3.ONE * _rng.randf_range(0.6, 1.3), col)
-		kd["alive"] = alive
+			var t: Transform3D = e[1]
+			var half := t.basis.get_scale() * 0.5
+			if t.origin.distance_to(c) < r + maxf(half.x, half.y) * 0.7:
+				_blast_board_hit(i, e, t, half, c, dir, deb)
+		for name: String in _kinds:
+			var kd: Dictionary = _kinds[name]
+			var pts: PackedVector3Array = kd["pts"]
+			var alive: PackedByteArray = kd["alive"]
+			var mm: MultiMesh = kd["mm"]
+			for i in pts.size():
+				if alive[i] == 0:
+					continue
+				var p2 := pts[i]
+				if Vector2(p2.x - c.x, p2.z - c.z).length() < r + 0.8 and c.y - p2.y < r + 6.0 and p2.y - c.y < r:
+					alive[i] = 0
+					_blast_prop_hit(name, mm, i, p2, c, deb)
+			kd["alive"] = alive
+	else:
+		for i: int in _blast_cands(_blast_board_grid, c, r + _blast_board_reach):
+			var e: Array = _board_info[i]
+			if not bool(e[3]):
+				continue
+			var t: Transform3D = e[1]
+			var half := t.basis.get_scale() * 0.5
+			if t.origin.distance_to(c) < r + maxf(half.x, half.y) * 0.7:
+				_blast_board_hit(i, e, t, half, c, dir, deb)
+		for name: String in _kinds:
+			var kd: Dictionary = _kinds[name]
+			var grid: Dictionary = _blast_kind_grid.get(name, {})
+			var pts: PackedVector3Array = kd["pts"]
+			var alive: PackedByteArray = kd["alive"]
+			var mm: MultiMesh = kd["mm"]
+			for i: int in _blast_cands(grid, c, r + 0.8):
+				if alive[i] == 0:
+					continue
+				var p2 := pts[i]
+				if Vector2(p2.x - c.x, p2.z - c.z).length() < r + 0.8 and c.y - p2.y < r + 6.0 and p2.y - c.y < r:
+					alive[i] = 0
+					_blast_prop_hit(name, mm, i, p2, c, deb)
+			kd["alive"] = alive
 	for i in _car_st.size():
 		var cs: Dictionary = _car_st[i]
 		var cp: Vector3 = cs["p"]
 		var dd := cp.distance_to(c)
 		if dd < r + 3.0:
+			if not cs.has("p0"):      # 原来停在哪：restore() 用
+				cs["p0"] = cs["p"]
+				cs["q0"] = cs["q"]
 			var k2 := clampf(1.0 - dd / (r + 3.0), 0.2, 1.0) * clampf(power, 0.5, 2.0)
 			var v2 := ((cp - c).normalized() + Vector3(0, 0.9, 0)).normalized() * 18.0 * k2 + dir * 6.0
 			cs["v"] = (cs["v"] as Vector3) + v2
 			cs["w"] = Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * 5.0 * k2
 			cs["fly"] = true
+			_cars_flying = true
 
 
 func _process(dt: float) -> void:
+	_tick_tree_lod()
+	if not _cars_flying and not _cars_scan_base:
+		return
 	dt = minf(dt, 1.0 / 30.0)
+	var any_fly := false
 	for i in _car_st.size():
 		var cs: Dictionary = _car_st[i]
 		if not bool(cs["fly"]):
 			continue
+		any_fly = true
 		var v: Vector3 = cs["v"]
 		v.y -= 24.0 * dt
 		var p: Vector3 = (cs["p"] as Vector3) + v * dt
@@ -394,11 +917,63 @@ func _process(dt: float) -> void:
 		cs["p"] = p
 		cs["q"] = q
 		_cars.set_instance_transform(i, Transform3D(q, p))
+	# 这一帧落定的车下一帧才确认全停，多扫一帧无妨
+	_cars_flying = any_fly
 
 
 # ---------- 斑马线 / 车道线 ----------
 
-func _build_markings(stripes: Array, dashes: Array) -> void:
+## PF-52b：true = 路面漆走地面着色器（探针读它）
+var road_paint := false
+
+
+## 把 road_paint.bin 绑到地面材质（world.mat_ground，地面格和循环镜像共用这一个材质，绑一次全城生效）。
+## 不建 Markings 是为了同时省掉道具阶段最大的一类（46,386 个实例的变换、按 240 米切格复制、两份 MultiMesh 缓冲）和绘制。
+## --pf52b-baseline（本卡对照）、--pf55-baseline（PF-55 旧包对照要还原改前全貌）或旧包没有烘焙文件时返回 false，调用方照旧建实例。
+func _bind_road_paint(slices: _BuildSlices) -> bool:
+	var args := OS.get_cmdline_user_args()
+	if args.has("--pf52b-baseline") or args.has("--pf55-baseline"):
+		return false
+	var mat := world.get("mat_ground") as ShaderMaterial
+	if mat == null:
+		return false
+	if slices.over_budget():
+		await slices.next_frame()
+	var paint: Dictionary = world.get("d").call("load_road_paint")
+	if paint.is_empty():
+		return false
+	# 两张图上传各是一次引擎调用（约 2.3 MB），和读盘解压分开批次
+	if slices.over_budget():
+		await slices.next_frame()
+	var sizes: PackedVector2Array = paint["sizes"]
+	var packed: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+	for i in sizes.size():
+		var v := packed[i / 2]
+		if i % 2 == 0:
+			v.x = sizes[i].x
+			v.y = sizes[i].y
+		else:
+			v.z = sizes[i].x
+			v.w = sizes[i].y
+		packed[i / 2] = v
+	mat.set_shader_parameter("paint_idx", ImageTexture.create_from_image(paint["index"]))
+	mat.set_shader_parameter("paint_data", ImageTexture.create_from_image(paint["data"]))
+	mat.set_shader_parameter("paint_cell", float(paint["cell"]))
+	mat.set_shader_parameter("paint_span", float(paint["span"]))
+	mat.set_shader_parameter("paint_grid", int(paint["grid"]))
+	mat.set_shader_parameter("paint_w", int(paint["data_w"]))
+	for i in 4:
+		mat.set_shader_parameter("paint_sz%d" % i, packed[i])
+	# 可见距离沿用原 Markings 的 600 米（手机 ×0.7，见 _cellize_all）
+	mat.set_shader_parameter("paint_far", 600.0 * (0.7 if bool(world.get("mobile")) else 1.0))
+	mat.set_shader_parameter("paint_on", true)
+	road_paint = true
+	print("[city] 路面漆走烘焙贴图：%d 项 / 索引 %d² / 单格最多 %d 条 / 文件 %d 字节（不建 Markings 实例）" % [
+		int(paint["entries"]), int(paint["grid"]), int(paint["max_count"]), int(paint["file_bytes"])])
+	return true
+
+
+func _build_markings(stripes: Array, dashes: Array, slices: _BuildSlices) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	# 漆是贴地的一张面（不要盒子：路面按 2 米网格起伏，盒子的侧面会露出来像一块块白砖）
@@ -408,20 +983,17 @@ func _build_markings(stripes: Array, dashes: Array) -> void:
 	mm.instance_count = stripes.size() + dashes.size()
 	var i := 0
 	var d: Object = world.get("d")
-	for e: Array in stripes:
-		var x := float(e[0])
-		var z := float(e[2])
-		var y := float(d.call("height", x, z))
-		var bs := Basis(Vector3.UP, float(e[3])).scaled_local(Vector3(float(e[5]), 1.0, float(e[4])))
-		mm.set_instance_transform(i, Transform3D(bs, Vector3(x, y + 0.03, z)))
-		i += 1
-	for e: Array in dashes:
-		var x := float(e[0])
-		var z := float(e[2])
-		var y := float(d.call("height", x, z))
-		var bs := Basis(Vector3.UP, float(e[3])).scaled_local(Vector3(float(e[5]), 1.0, float(e[4])))
-		mm.set_instance_transform(i, Transform3D(bs, Vector3(x, y + 0.03, z)))
-		i += 1
+	# 两类路面漆共用递增编号，续帧时仍从同一个实例位置接着写。
+	for rows: Array in [stripes, dashes]:
+		for e: Array in rows:
+			if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+				await slices.next_frame()
+			var x := float(e[0])
+			var z := float(e[2])
+			var y := float(d.call("height", x, z))
+			var bs := Basis(Vector3.UP, float(e[3])).scaled_local(Vector3(float(e[5]), 1.0, float(e[4])))
+			mm.set_instance_transform(i, Transform3D(bs, Vector3(x, y + 0.03, z)))
+			i += 1
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	var sh := Shader.new()
@@ -464,7 +1036,7 @@ void fragment() {
 
 # ---------- 灯杆 / 红绿灯 / 电线杆 / 树 ----------
 
-func _build_kind(name: String, mesh: ArrayMesh, list: Array, align_yaw: bool) -> void:
+func _build_kind(name: String, mesh: ArrayMesh, list: Array, align_yaw: bool, slices: _BuildSlices) -> void:
 	if list.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -473,7 +1045,10 @@ func _build_kind(name: String, mesh: ArrayMesh, list: Array, align_yaw: bool) ->
 	mm.instance_count = list.size()
 	var pts := PackedVector3Array()
 	var d: Object = world.get("d")
+	# 树等高数量道具也按原下标续建，让点位和破坏记录一一对应。
 	for i in list.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		var e: Array = list[i]
 		var x := float(e[0])
 		var z := float(e[2])
@@ -493,36 +1068,45 @@ func _build_kind(name: String, mesh: ArrayMesh, list: Array, align_yaw: bool) ->
 
 
 ## 树：一张主表，建完由 _cellize_all 切格子（近处整模、远处低模）
-func _build_trees(list: Array) -> void:
+func _build_trees(list: Array, slices: _BuildSlices) -> void:
 	if list.is_empty():
 		return
-	_build_kind("tree", _tree_mesh(), list, false)
+	await _build_kind("tree", _tree_mesh(), list, false, slices)
 	var kd: Dictionary = _kinds["tree"]
 	var mm: MultiMesh = kd["mm"]
+	# 保留从主表取回变换后再缩放的次序，使格内复制读到相同的变换。
 	for i in list.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		var t := mm.get_instance_transform(i)
 		var sc := float((list[i] as Array)[3])
 		mm.set_instance_transform(i, Transform3D(t.basis.scaled(Vector3.ONE * sc), t.origin))
 
 
 ## 绿篱：矮花坛（灰色水泥沿）+ 齐腰高的圆鼓鼓的绿篱，沿路摆，长度按烘的
-func _build_hedges(list: Array) -> void:
+func _build_hedges(list: Array, slices: _BuildSlices) -> void:
 	if list.is_empty():
 		return
-	_build_kind("hedge", _hedge_mesh(), list, true)
+	await _build_kind("hedge", _hedge_mesh(), list, true, slices)
 	var kd: Dictionary = _kinds["hedge"]
 	var mm: MultiMesh = kd["mm"]
+	# 主表写完后再按原局部轴拉长，和旧版取回变换的精度一致。
 	for i in list.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		var t := mm.get_instance_transform(i)
 		var ln := float((list[i] as Array)[4])
 		mm.set_instance_transform(i, Transform3D(t.basis.scaled_local(Vector3(1.0, 1.0, ln)), t.origin))
 
 
 ## 电线：同一条路上相邻两根电线杆（30 米内）之间拉三根，带下垂
-func _build_wires(list: Array) -> void:
+func _build_wires(list: Array, slices: _BuildSlices) -> void:
 	var xs: Array[Transform3D] = []
 	var d: Object = world.get("d")
+	# 每对相邻杆的线段连续生成，续帧不打断同一对的线段顺序。
 	for i in range(1, list.size()):
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		var a: Array = list[i - 1]
 		var b: Array = list[i]
 		var pa := Vector3(float(a[0]), 0, float(a[2]))
@@ -554,6 +1138,8 @@ func _build_wires(list: Array) -> void:
 	mm.mesh = bm
 	mm.instance_count = xs.size()
 	for i in xs.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		mm.set_instance_transform(i, xs[i])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
@@ -563,7 +1149,7 @@ func _build_wires(list: Array) -> void:
 	add_child(mi)
 
 
-func _build_roof(list: Array) -> void:
+func _build_roof(list: Array, slices: _BuildSlices) -> void:
 	var cols := [Color(0.82, 0.82, 0.8), Color(0.74, 0.7, 0.62), Color(0.55, 0.56, 0.57)]
 	_roof = MultiMesh.new()
 	_roof.transform_format = MultiMesh.TRANSFORM_3D
@@ -572,7 +1158,10 @@ func _build_roof(list: Array) -> void:
 	bm.size = Vector3.ONE
 	_roof.mesh = bm
 	_roof.instance_count = list.size()
+	# 屋顶设备按原顺序取颜色随机数，楼号索引也随实例一同写入。
 	for i in list.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		var e: Array = list[i]
 		var p := Vector3(float(e[1]), float(e[2]) + float(e[5]) * 0.5, float(e[3]))
 		_roof.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(float(e[4]), float(e[5]), float(e[6]))), p))
@@ -586,9 +1175,13 @@ func _build_roof(list: Array) -> void:
 
 
 ## 停着的车：沿主路车道线（路口 360 米内）隔一段摆一辆，偏到车道里
-func _build_cars(dashes: Array) -> void:
+func _build_cars(dashes: Array, slices: _BuildSlices) -> void:
 	var picks: Array = []
-	for e: Array in dashes:
+	# 先按原顺序筛完车位，再随机朝向和颜色，保持两轮随机数的顺序。
+	for i in dashes.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
+		var e: Array = dashes[i]
 		var x := float(e[0])
 		var z := float(e[2])
 		# 路口一圈是空的（录像里怪兽来了、路口疏散了，车都停在外面的路上）
@@ -607,6 +1200,8 @@ func _build_cars(dashes: Array) -> void:
 	var paint := [Color(0.05, 0.05, 0.06), Color(0.93, 0.93, 0.92), Color(0.92, 0.75, 0.15), Color(0.15, 0.45, 0.3), Color(0.6, 0.62, 0.66), Color(0.55, 0.08, 0.1), Color(0.2, 0.3, 0.55)]
 	var d: Object = world.get("d")
 	for i in picks.size():
+		if i % BUILD_CHECK_EVERY == 0 and slices.over_budget():
+			await slices.next_frame()
 		var e: Array = picks[i]
 		var yaw := float(e[3]) + (PI if _rng.randf() < 0.5 else 0.0)
 		var side := Basis(Vector3.UP, yaw).x
@@ -795,9 +1390,13 @@ func _car_mesh() -> ArrayMesh:
 		k.box(Vector3(0.36, 0.12, 0.05), Vector3(sx, 0.78, 2.16), Color(1, 0.97, 0.88))
 		k.box(Vector3(0.34, 0.12, 0.05), Vector3(sx, 0.8, -2.16), Color(0.85, 0.08, 0.08))
 		k.box(Vector3(0.12, 0.1, 0.16), Vector3(sx * 1.45, 1.0, 0.75), white)
-	# 轮子（横着的圆柱）+ 轮毂
+	# 轮子（横着的圆柱）+ 轮毂。手机 / 网页档：8 边、不要轮毂（七百辆车一共少画 16 万个三角形，隔着几米看不出来，2026-12-11 PK-01）
+	var lite := bool(world.get("mobile"))
 	for sx: float in [-0.80, 0.80]:
 		for sz: float in [-1.38, 1.38]:
+			if lite:
+				k.cylr(0.33, 0.24, Vector3(sx, 0.33, sz), Basis(Vector3.BACK, PI * 0.5), Color(0.09, 0.09, 0.09), 8)
+				continue
 			k.cylr(0.33, 0.24, Vector3(sx, 0.33, sz), Basis(Vector3.BACK, PI * 0.5), Color(0.06, 0.06, 0.06), 12)
 			k.cylr(0.18, 0.25, Vector3(sx, 0.33, sz), Basis(Vector3.BACK, PI * 0.5), Color(0.55, 0.56, 0.58), 8)
 	return k.mesh()

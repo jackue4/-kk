@@ -593,7 +593,7 @@ static func seal_drop(ground: Vector3, r: float, dur: float, aw: bool, big := fa
 				Vfx.place_streak(s, y + Vector3.UP * 2.5, Vector3.DOWN, 5.0, 0.22), 0.0, 1.0, dur)
 		t2.tween_callback(s.queue_free)
 	later(dur, func() -> void: seal_land(ground, r, aw, big))
-	sfx("blade_draw", -6.0, 0.8)
+	sfx("elem_light_cast", -6.0, 0.94)
 
 
 static func seal_land(ground: Vector3, r: float, aw: bool, big := false) -> void:
@@ -654,7 +654,7 @@ static func fin_sun(point: Vector3, pre: float, aw: bool) -> Node3D:
 		var n := (cam.global_position - point).normalized() if cam != null else Vector3.BACK
 		CgFx.ring_warp(point, n, 7.0, glow(aw), pre * 0.7, 0.07))
 	QiFx.wave(point, 12.0, glow(aw), pre, true, 0.06)
-	sfx("ascend", -4.0, 0.7)
+	sfx("elem_light_cast", -4.0, 0.91)
 	return mi
 
 

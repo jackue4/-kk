@@ -673,9 +673,7 @@ func _make_node(feet: Vector3, yaw: float, aw_on: bool, life: float) -> Variant:
 	var t0 := Time.get_ticks_usec()
 	var src: Variant = player.get("visual")
 	var live := true
-	var mv: Variant = player.get("_morph")
-	var morphed := (mv is float or mv is int) and float(mv) > 0.3      # 化光中：交真人过去，lz_shade 自己改立光柱
-	if _use_tpl() and not morphed:
+	if _use_tpl():
 		var tp: Variant = _tpl_next()
 		if tp != null:
 			live = false
@@ -796,9 +794,6 @@ func _bake_pose() -> Array:
 		return none
 	var src := sv as Node3D
 	if not src.is_inside_tree() or not src.is_visible_in_tree():
-		return none
-	var mv: Variant = player.get("_morph")
-	if (mv is float or mv is int) and float(mv) > 0.3:
 		return none
 	var br: Node3D = null
 	var brv: Variant = player.get("body_root")

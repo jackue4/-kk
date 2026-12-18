@@ -48,7 +48,9 @@ const ORDER_ALL := ["final", "m1", "charge", "skills", "blink", "sky", "anchor"]
 const SCRIPTS := {
 	"vfx": "lz_vfx.gd", "post": "lz_post.gd", "spear": "lz_spear.gd", "shade": "lz_shade.gd", "tear": "lz_tear.gd", "rod": "lz_rod.gd",
 	"look": "look_leishen_zeus.gd", "pal": "lz_pal.gd", "cine": "lz_cine.gd", "ledger": "lz_ledger.gd",
-	"m1": "lz_m1.gd", "charge": "lz_charge.gd", "blink": "lz_blink.gd", "anchor": "lz_anchor.gd", "skills": "lz_skills.gd", "sky": "lz_sky.gd", "final": "lz_final.gd",
+	# 2026-12-14 全远程重构（DESIGN_v3_ranged.md）：m1 / skills 换成新模块。改回 v2 = 这两项指回 "lz_m1.gd" / "lz_skills.gd"（老文件留着没删）
+	"m1": "lz_m1r.gd", "charge": "lz_charge.gd", "blink": "lz_blink.gd", "anchor": "lz_anchor.gd", "skills": "lz_skr.gd", "sky": "lz_sky.gd", "final": "lz_final.gd",
+	"rfx": "lz_rfx.gd", "shots": "lz_shots.gd", "host": "lz_host.gd", "grand": "lz_grand.gd",
 }
 ## 开机预热（HeroFx.warm → kit.warm_nodes）读哪些脚本的 warm_nodes，节点由 HeroFx 摆到镜头前编一遍着色器
 const WARM_BOOT := ["vfx", "post", "spear", "shade", "rod", "look", "m1", "charge", "blink", "anchor", "skills", "sky"]
@@ -84,6 +86,10 @@ const MOVE_OWNER := {
 	"lz48_chg": "charge", "lz48_chg2": "charge",
 	"lz48_e": "skills", "lz48_z": "skills", "lz48_q": "skills", "lz48_r": "skills",
 	"lz48_ae": "skills", "lz48_az": "skills", "lz48_aq": "skills", "lz48_ar": "final",
+	# 2026-12-14 全远程重构的新招（普攻二~五段 + 新四招 + 觉醒 E Z Q）
+	"lz48_n2": "m1", "lz48_n3": "m1", "lz48_n4": "m1", "lz48_n5": "m1",
+	"lz48_re": "skills", "lz48_rz": "skills", "lz48_rq": "skills", "lz48_rr": "skills",
+	"lz48_rae": "skills", "lz48_raz": "skills", "lz48_raq": "skills",
 }
 ## 姿势序列名（poses_leishen_zeus.gd，名字定死；不是招式的那几条要 rig.play 显式切）
 const SEQ_CHG_FIRE := "lz48_chg_fire"
@@ -192,7 +198,7 @@ const FX_OWNER := {
 	7: ["charge"], 8: ["charge"], 9: ["anchor"], 10: ["skills"], 11: ["skills"], 12: ["skills"], 13: ["skills"],
 	14: ["skills"], 15: ["skills"], 16: ["skills"], 17: ["skills"], 18: ["skills"], 19: ["sky"],
 	20: ["final"], 21: ["final"], 22: ["final"], 23: ["final"], 24: ["final"], 25: ["sky"], 26: ["skills"],
-	27: [], 28: [], 29: [],
+	27: ["m1"], 28: ["skills"], 29: [],
 }
 ## 远端常驻物件自带的寿命上限（秒）：包丢了也不会留在场上
 const REMOTE_ROD_LIFE := 6.5
@@ -925,3 +931,248 @@ static func peek(name: String) -> GDScript:
 ## 存下来的敌人 / 节点还能不能用（大世界小怪死了当帧释放）
 static func ok(o: Variant) -> bool:
 	return o != null and is_instance_valid(o) and not (o is Node and (o as Node).is_queued_for_deletion())
+
+
+# ================================================================ 十六、全远程重构（2026-12-14，_tasks/inherit/leishen_zeus/DESIGN_v3_ranged.md）
+# lz_m1r（普攻「雷矢五连」）· lz_skr（新四招）· lz_shots（雷矢的飞行和判定）· lz_rfx（画面）用。模块作者加的，上面的一个没动。
+## 普攻五段的招式 id。第一段沿用 lz48_m1a：lz_charge.start() 只认它的出手前可以转蓄力
+const MV_N := ["lz48_m1a", "lz48_n2", "lz48_n3", "lz48_n4", "lz48_n5"]
+## 新四招 [平时, 觉醒]（觉醒 R 还是 lz48_ar 终结，归 lz_final）
+const MVR := [["lz48_re", "lz48_rae"], ["lz48_rz", "lz48_raz"], ["lz48_rq", "lz48_raq"], ["lz48_rr", "lz48_ar"]]
+
+# ---- 普攻五连（时刻都是 air._t）
+const RN_T := [[0.13], [0.14, 0.25], [0.16], [0.20], [0.34]]      # 每段第几秒出手（第二段左右手各一次）
+const RN_SIDE := [2, 1, 0, 0, 4]   # 每次出手旁边还跟着几支陪射的小矛（2026-12-15；绕着主矢打转飞过去）
+const RN_SHOTS := 29               # 整套五连一共多少支：3 + 2×2 + 7 + 10 + 5
+const RN_WIND := [0.07, 0.07, 0.09, 0.11, 0.18]                   # 还按着：停在这儿等松手 / 按满转蓄力
+const RN_CANCEL := [0.24, 0.34, 0.36, 0.42, 0.64]                 # 可以接下一段
+const RN_END := [0.40, 0.50, 0.52, 0.60, 0.84]
+const RN_KEEP := 0.55              # 能接下一段之后这么久（真实秒）没按 = 回到第一段
+const RN_RANGE := 34.0             # 自动索敌 / 雷矢射程
+const RN_SPEED := 130.0            # 雷矢速度（打怪）
+const RN_SPEED_REAL := 85.0        # 附近有真人
+const RN_TURN := 300.0             # 每秒最多拐多少度（打怪）
+const RN_TURN_REAL := 70.0         # 附近有真人：每秒最多拐多少度（够它从张开的角度收回来）
+const RN_TURN_MAX_REAL := 4.0      # 附近有真人：一支雷矢从出手到命中一共只能多拐这么多度（故意张开的那个角度另算）。2026-12-14 双开实测：光限每秒的度数，横着走一支都躲不掉；
+                                  # 加了总量：朝你冲过来 / 站着 / 被打飘的照中，十来米外横着走的让得开单支的（扇雷、落雷雨、爆开的那一圈照吃）—— 和天羽翎射的直飞弹一个口径
+const RN_R := 0.75                 # 判定半径
+const RN_R_REAL := 0.5
+const RN_FOV := [1.2, 1.0, 1.8, 1.5, 5.0]      # 出手那一下视野弹多少度
+const RN_FAN_DEG := 9.5            # 第三段：七支，相邻两支张开这么多度
+const RN_FAN_N := 7
+const RN_FAN_CAP := 3              # 同一个目标一次最多吃几支
+const RN_RAIN_N := 10               # 第四段：落几道
+const RN_RAIN_R := 3.4             # 落在目标周围这么大一圈里
+const RN_RAIN_HIT_R := 1.7         # 每道的判定半径
+const RN_RAIN_CAP := 4
+const RN_RAIN_UP := 9.0           # 从多高落下来
+const RN_RAIN_GAP := 0.05          # 一道接一道隔多久
+const RN_RAIN_LEAD := 0.14         # 掷出去多久第一道落地
+const RN_RAIN_AHEAD := 12.0        # 没有目标：落在身前这么远的地面
+const RN_HEAVY_SPEED := 150.0      # 第五段的大雷枪
+const RN_HEAVY_SPEED_REAL := 95.0
+const RN_HEAVY_R := 1.0
+const RN_HEAVY_R_REAL := 0.7
+const RN_BURST_R := 3.6            # 大雷枪第一个命中点爆开多大
+const RN_BURST_STOP := 0.07        # 爆开那一下顿帧
+const RN_BURST_TRAUMA := 0.3
+const RN_LIGHT_STOP := 0.016       # 普通雷矢命中的一点点顿帧
+
+# ---- 四招的冷却（def.skills 引用；和 v2 的 E_CD Z_CD Q_CD R_CD 同数）
+# ---- E 雷门 · 连珠
+const RE_HIT := 0.14               # 招式的判定点：雷门弹开
+const RE_CANCEL := 0.26
+const RE_END := 0.44
+const RE_N := 12                    # 连射几支（最后一支是重矢）
+const RE_FIRST := 0.22             # 雷门弹开后多久射第一支
+const RE_GAP := 0.07
+const RE_SIZE := 4.2               # 雷门多大（对角线，米）
+const RE_BACK := 0.5               # 雷门开在身后多远
+const RE_UP := 2.9                 # ……比身体中心高多少（整道门在头顶上方，别挡在镜头和人中间）
+const RE_SIDE := 2.6               # 单枚雷门开在左肩外多远（镜头在右后方：门在画面左上，雷矢横着穿过画面射向目标）
+const RE_LAST_R := 2.6             # 重矢命中处爆开多大
+const RE_RANGE := 40.0
+const RAE_GATES := 5               # 觉醒：五枚（平时三枚 = HX_GATES）
+const RAE_N := 20
+const RAE_GAP := 0.05
+const RAE_SIDE := 3.2              # 两侧的雷门往两边摆多远
+# ---- Z 雷遁 · 散华
+const RZ_HIT := 0.10               # 脚下那一圈炸开 + 开始往后翻
+const RZ_THROW := 0.30             # 半空横臂甩出
+const RZ_CANCEL := 0.48
+const RZ_END := 0.66
+const RZ_NOVA_R := 4.5
+const RZ_BACK := 3.6               # 往后翻多远（镜头这一下钉着不跟：别翻出画面，见 lz_skr 的 cam）
+const RZ_UP := 1.1                 # 翻的最高点比起点高多少
+const RZ_FLIP_T := 0.26            # 翻这么久到位（从 RZ_HIT 起算）
+const RZ_N := 7
+const RZ_ARC_R := 5.2              # 七支落在原位置前面、以原位置为心这么大的弧上
+const RZ_ARC_DEG := 132.0          # 弧张多开
+const RZ_HIT_R := 2.0
+const RZ_CAP := 2
+const RZ_FLY := 0.18               # 甩出去到落地
+const RZ_FLY_REAL := 0.40          # 附近有真人：落得慢，落点先亮小星（出手到判定 ≥ 0.4 秒，往前 / 往后走开、闪现都来得及；被那一圈震住的照吃）
+const RZ_STEP := 0.012             # 一支接一支隔多久
+const RAZ_NOVA_R := 6.0
+const RAZ_N := 9
+const RAZ_ECHO := 0.25             # 觉醒：每个落点这么久之后再炸一次
+const RAZ_CAP := 3
+# ---- Q 天雷阵
+const RQ_HIT := 0.22               # 抬手指天到位：雷圈亮
+const RQ_CANCEL := 0.42
+const RQ_END := 0.62
+const RQ_R := 6.0
+const RQ_LEAD := 0.45              # 雷圈亮多久之后开始落
+const RQ_N := 10
+const RQ_GAP := 0.12
+const RQ_HIT_R := 2.2
+const RQ_CAP := 4
+const RQ_MARK := 0.22              # 每道落下前地上先亮这么久
+const RQ_LAST_R := 3.6             # 收尾那一道
+const RQ_LAST_WAIT := 0.22         # 最后一道小雷之后多久收尾
+const RQ_RANGE := 36.0
+const RQ_SEAL_UP := 12.0           # 天上的雷印挂多高
+const RQ_SEAL_SIZE := 6.5
+const RQ_ROD_MAX := 3              # 最多引几根雷桩
+const RAQ_R := 8.0
+const RAQ_N := 18
+const RAQ_GAP := 0.08
+const RAQ_LAST := 3                # 觉醒：收尾三道
+const RAQ_CAP := 6
+# ---- R 万矛 · 神罚
+const RR_HIT := 0.44               # 矛翼展完、开始齐射
+const RR_CANCEL := 0.86
+const RR_END := 1.10
+const RR_N := 14
+const RR_WING_T := 0.30            # 十支一支支凝出来用多久（从按下起）
+const RR_WING_R := 2.3             # 矛翼半径
+const RR_GAP := 0.028              # 一支接一支射出去
+const RR_FLY := 0.40               # 每支飞多久
+const RR_ZONE := 5.0               # 落在多大一圈里
+const RR_HIT_R := 2.0
+const RR_CAP := 6
+const RR_SPEAR_AT := 0.20          # 最后一支射出去之后多久巨矛出现
+const RR_SPEAR_T := 0.24           # 巨矛从天上到地面（之前先悬 HX_R_HANG 秒）
+const RR_SPEAR_UP := 14.0
+const RR_SPEAR_R := 6.0
+const RR_CRATER := 4.2
+const RR_STOP := 0.10
+const RR_TRAUMA := 0.55
+const RR_RANGE := 34.0
+const RR_ROD_LIFE := 6.0
+const RR_RING_LIFE := 0.66         # 打怪：巨矛出现那一刻落点亮预告圈；附近有真人：目标区在第一支矛出手时就定死（不再跟人）、圈从那会儿亮到巨矛落地
+# ---- 镜头（只拉远一点看清范围；rate 小 = 慢慢拉，不晃）
+## 远程架势机位（lz_m1r.cam）：出过手 / 放过招之后的 RN_CAM_KEEP 秒里，镜头稳稳地往右肩外偏一点、抬高一点 ——
+## 人在画面左下、目标在正中，雷矢飞过去的那条线看得见（参考视频一的站位）。只是换个站位：不跟招式位移、不转向、不推拉。
+## 蓄力 / 四招自己的机位压在它上面（取大的），所以点按转长按不会先缩回去再推出来。不要这个机位：改成 {}
+const RN_CAM := {"side": 1.2, "height": 0.7, "dist": 1.12, "rate": 2.5}
+const RN_CAM_KEEP := 2.5
+const RQ_CAM := {"dist": 1.3, "height": 1.3, "side": 0.9, "pitch": -0.1, "rate": 3.5}      # 天雷阵：抬高一点俯着看，地上的圈看得全
+const RR_CAM := {"dist": 1.3, "height": 0.9, "side": 0.9, "rate": 3.5}
+const RR_LOOK := {"dist": 1.5, "height": -0.7, "side": 0.9, "pitch": 0.3, "rate": 5.0}      # 巨矛悬在天上聚能：镜头压低抬头看
+const RZ_CAM := {"rate": 30.0}      # 雷遁那一翻：取景钉在起翻的位置（lz_skr 往里加 follow），不推不拉
+
+# ---- 命中属性（kit.hit 的 info；键同第十三组 HIT）
+const RHIT := {
+	"n1": {"u": 0.22, "heavy": false, "ranged": true, "kb": 1.5, "stun": 0.35},
+	"n2": {"u": 0.17, "heavy": false, "ranged": true, "kb": 1.0, "stun": 0.3},
+	"n3": {"u": 0.16, "heavy": false, "ranged": true, "kb": 1.0, "stun": 0.3},
+	"n4": {"u": 0.15, "heavy": false, "ranged": true, "kb": 0.5, "stun": 0.3},
+	"n_side": {"u": 0.05, "heavy": false, "ranged": true, "kb": 0.3, "stun": 0.25},
+	"n5": {"u": 0.6, "heavy": true, "ranged": true, "kb": 15.0, "launch": "fwd"},
+	"n5_burst": {"u": 0.5, "heavy": false, "ranged": true, "kb": 6.0},
+	"e": {"u": 0.1, "heavy": false, "ranged": true, "kb": 0.5, "stun": 0.3},
+	"e_last": {"u": 0.2, "heavy": true, "ranged": true, "kb": 10.0},
+	"ae": {"u": 0.1, "heavy": false, "ranged": true, "kb": 0.5, "stun": 0.3},
+	"ae_last": {"u": 0.2, "heavy": true, "ranged": true, "kb": 9.0},
+	"z_nova": {"u": 0.4, "heavy": true, "kb": 13.0},
+	"z_dart": {"u": 0.3, "heavy": false, "ranged": true, "kb": 3.0},
+	"az_echo": {"u": 0.15, "heavy": false, "kb": 1.0, "stun": 0.3},
+	"q": {"u": 0.22, "heavy": false, "kb": 0.5, "stun": 0.45},
+	"q_last": {"u": 0.6, "heavy": true, "kb": 12.0, "launch": "up", "para": [0.6, 0.4]},
+	"r_rain": {"u": 0.12, "heavy": false, "ranged": true, "kb": 0.5, "stun": 0.4},
+	"r_spear": {"u": 1.1, "heavy": true, "kb": 18.0, "launch": "up"},
+	# ---- 千矛联动（第十七组）
+	"hx_sync": {"u": 0.05, "heavy": false, "ranged": true, "kb": 0.3, "stun": 0.25},
+	"hx_res": {"u": 0.06, "heavy": false, "kb": 0.5, "stun": 0.3},
+	"hx_cond": {"u": 0.05, "heavy": false, "kb": 0.3, "stun": 0.3},
+	"hx_call": {"u": 0.07, "heavy": false, "ranged": true, "kb": 0.4, "stun": 0.35},
+	"hx_burst": {"u": 0.3, "heavy": true, "kb": 11.0, "launch": "up"},
+	"hx_cannon": {"u": 0.1, "heavy": false, "ranged": true, "kb": 1.0, "stun": 0.35},
+	"hx_cannon_end": {"u": 0.35, "heavy": true, "ranged": true, "kb": 16.0, "launch": "fwd"},
+	"hx_grove": {"u": 0.12, "heavy": false, "kb": 2.0, "stun": 0.4},
+}
+## 整套普攻打在一个目标上的底数（走查对这个数）：0.22 + 0.17×2 + 0.05×8（陪射）+ 0.16×3 + 0.15×4（落雷雨十道、同一个目标最多吃四）+ 0.6 + 0.5；
+## 第五段爆开之后场上的矛共振另加（每支 0.06、最多四下）
+const RN_COMBO_U := 3.14
+## 四招单体上限 [平时, 觉醒]（走查对这个数；觉醒 R = 终结，不在这）
+## E 只算连珠（再按一次的神罚炮另有 0.1×6 + 0.35）；Z 含归矛（七支 ×0.07 + 收尾 0.3）；Q 不含导电（最多 +0.2）；R 不含吸矛（最多 +0.4）和矛林（最多 +0.24）
+const RSK_U := [[1.5, 2.5], [1.79, 2.31], [1.48, 3.12], [1.82, 0.0]]
+
+# ---- 联机画面号在这一版里的含义（号还是第二组的那些；只有 lz_m1r / lz_skr 收发，画法在 lz_rfx.draw）
+#   FX_THROW 子类型 6~9：雷矢 / 重矢 / 落矢（值 = 判定半径 ×10）/ 弧线矢（值 = 飞行秒 ×50）；前两种值 = 速度 ÷ 2
+#   FX_RUSH：炸膛（子类型 = 大小档 0~2）        FX_MELEE：命中 / 范围爆（子类型 RB_*，值 = 大小 ×10）
+#   FX_E_MARK：雷门（值 = 撑多久 ×10）          FX_Z_HOP：雷遁那一圈（值 = 半径 ×10）
+#   FX_Q_STANCE：雷圈 + 天上的雷印（值 = 半径 ×10，子类型 = 持续秒 ÷ 0.5）   FX_Q_SELF：一道天雷（dir = 雷印 − 落点；子类型 0 小 1 收尾 2 预告的小星；值 = 半径 ×10）
+#   FX_R_THROW：矛翼（dir = 朝向，值 = 几支）   FX_R_IMPACT：子类型 0 巨矛落下（dir = 落点 − 起点，值 = 飞行秒 ×50）1 砸地（值 = 半径 ×10）2 落点的预告圈（值 = 亮多久 ×10）
+#   FX_Q_SELF 子类型 2 的值 = 小星亮多久 ×10（0 = RQ_MARK；雷遁对真人的落点预告也用它）
+const THROW_DART := 6
+const THROW_HEAVY := 7
+const THROW_FALL := 8
+const THROW_ARC2 := 9
+const RB_HIT := 0                  # 雷矢命中：一朵小爆花
+const RB_HIT_HEAVY := 1            # 重矢命中
+const RB_STRIKE := 2               # 小范围落点爆（不带雷印）
+const RB_LAND := 3                 # 大的落点爆（带菱形雷印 / 墨池）
+const RB_NOVA := 4                 # 身周一圈
+const RB_FIZZLE := 5               # 飞到头没打中
+
+# ================================================================ 十七、千矛联动（2026-12-15，DESIGN_v3_ranged.md 第九节）
+# 负责人：「没有气派的感觉……技能丢出去的效果也不爽，都是按一下就没有了，没有联动」。lz_host（矛阵）· lz_grand（画面件）用。
+## 打出去的雷矢插在场上，后面的招拿它们共振 / 导电 / 拔起追射 / 吸上天
+const HX_MAX := 24                 # 场上最多几支
+const HX_FULL := 14                # 攒到这么多 = 背后的矛轮全亮、转快
+const HX_LIFE := 10.0              # 插着留多久
+const HX_RES_R := 1.9              # 共振 / 导电：每支炸多大一圈
+const HX_RES_CAP := 4              # 一轮共振同一个人最多吃几下
+const HX_RES_MAX := 12
+const HX_RES_LEAD := 0.12          # 大雷枪爆开之后多久第一支响
+const HX_RES_GAP := 0.045
+const HX_RES_RANGE := 11.0         # 爆点多远以内的矛跟着响
+const HX_COND_RANGE := 11.0
+const HX_COND_CAP := 4
+const HX_CALL_HANG := 0.16         # 归矛：悬在半空停多久再射（拔起 0.34 秒 + 这个 = 出手到判定 ≥ 0.5 秒）
+const HX_CALL_GAP := 0.035
+const HX_CALL_SPD := 95.0
+const HX_CALL_CAP := 8             # 同一个人最多吃几支
+const HX_CALL_CAP_REAL := 4        # 附近有真人：只吃四支
+const HX_CALL_KEEP_REAL := 5.0     # 真人已经离开落矢圈这么远（闪掉了）：归矛不再去找他，原地收尾
+const HX_CALL_R := 5.2             # 悬成多大一圈
+const HX_CALL_UP := 4.6
+const HX_CALL_BURST_R := 4.0
+const HX_CALL_AT := 0.34           # 雷遁的七支落地之后多久拔矛
+# ---- 雷门常驻（E）+ 再按一次 E = 神罚炮
+const HX_GATE_LIFE := 5.0          # 连珠射完门不散，跟着人；这期间普攻每一段门都跟着射
+const HX_GATES := 3                # 平时几道门（觉醒 5）
+const HX_GATES_AW := 5
+const HX_E2_AFTER := 0.5           # 开门这么久以后再按 E 才算二段
+const HX_E2_UP := 4.2              # 神罚炮的炮口悬在身体中心上方多高
+const HX_E2_CHARGE := 0.42         # 三道雷印叠成炮口、蓄多久
+const HX_E2_T := 0.72              # 炮打多久
+const HX_E2_TICK := 0.12
+const HX_E2_R := 1.7               # 炮柱判定半径
+const HX_E2_LEN := 34.0
+const HX_E2_END_R := 4.6           # 收尾在尽头 / 目标处炸多大
+# ---- 万矛 · 神罚：吸矛 + 矛林
+const HX_R_U := 0.04               # 每吸一支矛，巨矛多这么多伤害
+const HX_R_N := 10                 # 最多算几支
+const HX_R_HANG := 0.42            # 巨矛在天上悬住聚能多久再砸
+const HX_GROVE := [[3.4, 6], [6.2, 8], [9.0, 10]]      # 砸地后一圈圈往外刺出的矛林：[半径, 几支]
+const HX_GROVE_GAP := 0.13
+const HX_GROVE_R := 1.8
+const HX_GROVE_CAP := 2
+# ---- 联机画面号 FX_SPARE1（子类型）：矛阵；FX_SPARE2：神罚炮（子类型 0 炮口 1 开炮 2 尽头炸）+ 矛林一圈（3，值 = 半径 ×10）
+const HXF_RES := 1
+const HXF_CALL := 2
+const HXF_CALL_END := 3
+const HXF_RISE := 4

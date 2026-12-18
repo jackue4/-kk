@@ -4,7 +4,7 @@ extends RefCounted
 ## 两边都以「第一次看见对方」为零点对表，按同一条时间线走：
 ##   主城互见（站定、名牌）→ a 挪位置 / 走一段，b 那边的木偶跟不跟 → a 进灵田（b 这边应消失）→ b 也进灵田（又互见）→ 都回主城
 ##   → 两人上同一座擂台配上对决（对手只画一个：擂台那条连接的木偶，在场的那个不画）→ a 打倒 b，收场后又互见
-##   → a 点「开始匹配」进木兰草原开房；b 在入境页看到「局域网道友」那一行，再匹配进同一间房，两边在副本里互见
+##   → （--lan-raid）a 进涩谷（常驻世界，main._enter_level）；b 等 a 进了图打印局域网名单，再进同一张图，两边在图里互见
 ##   → b 退出，a 这边应看到人数归零
 ## 打印以 [lan] 开头；截图存 _shots/lan/*.jpg。故意不写 class_name。
 
@@ -121,7 +121,7 @@ static func run(hub, role: String) -> void:
 		hub.call("_through", hub.get("_portal_town"), "farm")
 	await _at(hub, 14.5)
 	o = _other(pres)
-	_say(role, "a 进了灵田：我在%s，对方记为在%s；对方的木偶看得见=%s（b 这边应为 false）；入境页那一行：%s" % [str(pres.WHERE_NAMES[pres.my_where()]),
+	_say(role, "a 进了灵田：我在%s，对方记为在%s；对方的木偶看得见=%s（b 这边应为 false）；局域网名单：%s" % [str(pres.WHERE_NAMES[pres.my_where()]),
 			str(pres.WHERE_NAMES[int(o.get("where", 0))]), pres.shown(nm), pres.roster_text().replace("\n", " / ")])
 	if not is_a:
 		hub.call("_through", hub.get("_portal_town"), "farm")
@@ -159,32 +159,23 @@ static func run(hub, role: String) -> void:
 	await _until(hub, func() -> bool: return duel.phase == duel.Ph.IDLE, 60.0)
 	await _wait(hub, 1.0)
 	_say(role, "对决收场（结果 %s）：在场的木偶又看得见=%s（应为 true）" % [duel.last_result, pres.shown(nm)])
-	# 5) 副本：a 先匹配进木兰草原（开房）；b 在入境页看那一行，再匹配进同一间。
+	# 5) 副本：a 先进涩谷（常驻世界）；b 等 a 进了图再进同一张图。
 	# 这一段走的是正式的副本联机端口：局域网里要是有人正开着房间，自检的窗口会进到他们的房间里——默认不跑，加 --lan-raid 才跑
 	if not OS.get_cmdline_user_args().has("--lan-raid"):
 		await _wait(hub, 3.0 if is_a else 1.0)
 		_say(role, "结束（副本那一段没跑：要跑加 --lan-raid）")
 		return
-	var ui: Node = main.get("level_ui")
 	var net: Node = main.get("net")
 	if is_a:
 		_put(hub, Vector3(0.0, 0.1, 60.0))
 		await _wait(hub, 0.5)
-		main.call("_open_level_select")
-		await _wait(hub, 0.8)
-		ui.call("pick", 0)
-		await _wait(hub, 0.8)
-		var note: Variant = pres.get("_note")
-		_say(role, "入境页那一行：「%s」" % (str(note.text).replace("\n", " / ") if is_instance_valid(note) else "（没加上）"))
-		await _shot(hub, "a_4_enter_page")
-		ui.set("mode", "match")
-		ui.call("_go")
+		main.call("_enter_level", "city")      # 2026-12-10 老的择境 / 入境页删了：直接连涩谷的常驻世界
 		var tl := await _until(hub, func() -> bool: return main.get("level") != null and p.process_mode != Node.PROCESS_MODE_DISABLED, 120.0)
-		_say(role, "匹配进了木兰草原（%.1f 秒）：联机开着=%s 我是房主=%s 房间 %d 人" % [tl, net.active, net.is_host, (net.players as Dictionary).size()])
+		_say(role, "进了涩谷（%.1f 秒）：联机开着=%s 我是房主=%s 房间 %d 人" % [tl, net.active, net.is_host, (net.players as Dictionary).size()])
 		var tj := await _until(hub, func() -> bool: return (net.players as Dictionary).size() >= 2 and (net.remotes as Dictionary).size() >= 1, 150.0)
 		await _wait(hub, 2.0)
 		_say(role, "b 进来了（%.1f 秒）：房间 %d 人，副本里看得见的别人 %d 个；在场记录里对方在%s" % [tj, (net.players as Dictionary).size(), (net.remotes as Dictionary).size(),
-				str(pres.WHERE_NAMES[int(_other(pres).get("where", 0))])])
+				str(pres.where_name(_other(pres)))])
 		var tg := await _until(hub, func() -> bool: return pres.online() == 0, 60.0)
 		_say(role, "b 退出后 %.1f 秒：局域网在线人数归零=%s，房间剩 %d 人" % [tg, pres.online() == 0, (net.players as Dictionary).size()])
 	else:
@@ -195,18 +186,11 @@ static func run(hub, role: String) -> void:
 		_say(role, "a 进了副本（等了 %.1f 秒）：主城里他的木偶看得见=%s（应为 false）；左上角「%s」" % [tw, pres.shown(nm), str(pres.get("_lab").text)])
 		_put(hub, Vector3(0.0, 0.1, 60.0))
 		await _wait(hub, 0.5)
-		main.call("_open_level_select")
-		await _wait(hub, 0.8)
-		ui.call("pick", 0)
-		await _wait(hub, 1.0)
-		var note2: Variant = pres.get("_note")
-		_say(role, "入境页那一行：「%s」" % (str(note2.text).replace("\n", " / ") if is_instance_valid(note2) else "（没加上）"))
-		await _shot(hub, "b_4_enter_page")
-		ui.set("mode", "match")
-		ui.call("_go")
+		_say(role, "进图前的局域网名单：「%s」" % pres.roster_text().replace("\n", " / "))
+		main.call("_enter_level", "city")
 		var tl2 := await _until(hub, func() -> bool: return main.get("level") != null and p.process_mode != Node.PROCESS_MODE_DISABLED, 120.0)
 		await _wait(hub, 3.0)
-		_say(role, "匹配进了木兰草原（%.1f 秒）：联机开着=%s 我是房主=%s 房间 %d 人，副本里看得见的别人 %d 个" % [tl2, net.active, net.is_host,
+		_say(role, "进了涩谷（%.1f 秒）：联机开着=%s 我是房主=%s 房间 %d 人，副本里看得见的别人 %d 个" % [tl2, net.active, net.is_host,
 				(net.players as Dictionary).size(), (net.remotes as Dictionary).size()])
 		await _shot(hub, "b_5_in_level")
 		await _wait(hub, 3.0)

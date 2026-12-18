@@ -471,8 +471,8 @@ func _m1_hit(id: String, aw: bool, data: Dictionary) -> void:
 ## 雷闪终：第六刀开始时整个人化一道雷穿到对手身后（再回身交叉一斩：对手往原来那边飞）
 func _thunder_flash(aw: bool) -> void:
 	var t: Node3D = player.air.target
-	if t == null or not Proj.alive(t):
-		return
+	if t == null or not Proj.alive(t) or bool(player.air._duel(t)):
+		return      # 2026-12-11 真人斗法里普攻不瞬移：第六刀当面斩
 	var tc := Proj.aim_of(t)
 	var c0 := player.center()
 	var d := Vector3(tc.x - c0.x, 0.0, tc.z - c0.z)
@@ -646,8 +646,7 @@ func _dash_begin(dir: Vector3, u: float, aw: bool, is_back: bool) -> void:
 		"hit": [], "u": u, "aw": aw, "back": is_back}
 	Vfx.space_ring(c0, 1.2, ZsFx.main(aw), 0.25, 0.05)
 	Vfx.glint(c0, Color.WHITE, 1.0)
-	Sfx.play("thunder", -10.0, 1.7)
-	Sfx.play("dodge", -6.0, 1.2)
+	Sfx.play("inh_zidian_shuangzhan_sig", -1.0)
 
 
 ## 冲刺按位置走（起点 + 方向 × 已冲距离，起手时射线量好了撞墙前停的长度）：卡帧时物理补步不会冲过头；顿帧时 cdt ≈ 0 = 原地定格
@@ -748,7 +747,7 @@ func _z(aw: bool) -> void:
 	HeroFx.send(player, FX_CROSS, from, dir, Z_REACH + (1000.0 if aw else 0.0))
 	_xws.append({"from": from, "dir": dir, "t": 0.0, "hit": [], "u": Z_U + Z_PER * float(spend), "aw": aw, "first": Vector3.INF})
 	Sfx.play("cut_burst", -5.0, 1.1)
-	Sfx.play("swing_heavy", -8.0, 0.9)
+	Sfx.play("elem_bolt_cast", -8.0, 0.97)
 	_cam(0.14, 3.0, 0.0)
 	stat["z_spend"] = spend
 	_st("z_cast", 1)
@@ -1035,7 +1034,7 @@ func _fin_go() -> void:
 	Vfx.body_ghost(player.visual, ZsFx.main(true), 0.7, 0.35)
 	_hide(true)
 	HeroFx.send(player, FX_FIN_STORM, g, Vector3.UP, F_STORM)
-	Sfx.play("thunder", -2.0, 0.85)
+	Sfx.fin("zidian_shuangzhan", F_STORM)
 	_cam(0.2, 0.0, 0.0)
 	_st("fin_cast", 1)
 
@@ -1240,6 +1239,7 @@ func _tick(dt: float) -> void:
 	_flash_t = maxf(_flash_t - dt, 0.0)
 	if _aura_t > 0.0:
 		_aura_t = maxf(_aura_t - cdt, 0.0)
+		Sfx.loop("zs_aura", "elem_bolt_loop", -11.0)
 		if _aura_t <= 0.0:
 			_aura_aw = false
 			var b := _body()

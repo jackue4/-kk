@@ -1,0 +1,9 @@
+{
+	"id": "level_brawl",
+	"version": "dev",
+	"kind": "pck",
+	"deps": [],
+	"required": ["textures/minimap.png"],
+	"owner": "万仙斗法场",
+	"note": "PF-14h 先建的最小声明：目前只有小地图静态底图 textures/minimap.png（_tasks/minimap/bake_level_minimap.gd 烘焙，scripts/vivid/level_minimap.gd 经 Content 取用，取不到退回实拍）。斗法场其余专属资源仍在主包，PF-67 归类时补全本文件"
+}

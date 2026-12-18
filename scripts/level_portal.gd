@@ -5,7 +5,7 @@ extends Node3D
 ## 周围慢慢绕着一圈碎石；正下方地上一圈阵台，一道淡淡的光柱接到门上。
 ##   · 不再把真实关卡渲染进门里（用户原话：「外表做成宇宙空间，不用看到实际关卡」）。原来门心是一个 SubViewport，
 ##     镜头离门 110 米内就多渲染半个屏幕的一整个预览世界，外加一层读屏幕的扭曲，手机上很贵——现在整扇门是两三次绘制调用。
-##     preview_* 这几个属性留着只是为了调用方（main.gd / meadow_level.gd）不用改，已经不起作用。
+##     原来留着给调用方的 preview_* 几个空属性 2026-12-10 删了（main.gd 不再写、meadow_level.gd 跟着草原删了）。
 ##   · 进门：走到门正下方的阵台上，或者直接飞进门里（一个从地面通到门顶的圆柱形触发区，只认主角所在的第 2 层）。
 ##     发过一次 entered 之后，主角离开门的正下方 REARM 米以外才会再发。
 ## 故意不复用 space_gate / tornado_portal：那套旋涡门只给 R 大罡剑阵用。
@@ -23,10 +23,6 @@ const REARM := 10.0
 const NEAR := 36.0                     # 主角走到这么近，门亮一点
 const K := RADIUS / 5.0                # 碎石、题字这些跟着门一起放大的倍数（按半径 5 米时调的尺寸）
 
-var preview_builder: Callable          # 不再使用（见文件头）
-var preview_eye := Transform3D.IDENTITY # 不再使用
-var preview_floor: Callable            # 不再使用
-var preview_on := true                 # 不再使用
 var title := ""
 var subtitle := ""
 var font: Font

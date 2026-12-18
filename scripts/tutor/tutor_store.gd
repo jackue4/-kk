@@ -19,6 +19,9 @@ const CH_NAME := {"basic": "基础修行", "fajue": "法诀", "inherit": "上古
 
 
 static func _st() -> Dictionary:
+	# 联机缺档时不运行本地的新老号判定，也不落盘。
+	if Profile.is_remote():
+		return Profile.remote_tutorial()
 	var d: Dictionary = Profile.data()
 	var u: Variant = d.get("tutor")
 	if not (u is Dictionary):
@@ -38,6 +41,9 @@ static func state(ch: String) -> int:
 
 
 static func set_state(ch: String, v: int) -> void:
+	# 本地教学仍记录表现进度；真正联机完课要由房内的教学阶段证明。
+	if Profile.is_remote():
+		return
 	var u := _st()
 	u[ch] = maxi(int(u.get(ch, 0)), v)
 	Profile.save()
@@ -56,6 +62,8 @@ static func cmd_chapter() -> String:
 
 ## 开机要不要直接进基础教学：正式游玩（或 --new-player）的新号、还没学过
 static func need_basic() -> bool:
+	if Profile.is_remote():
+		return false
 	if Profile.test_mode() and not OS.get_cmdline_user_args().has("--new-player"):
 		return false
 	return state("basic") == 0
@@ -63,6 +71,8 @@ static func need_basic() -> bool:
 
 ## 主城里该问一句的章节（"" = 没有）：基础学完了、那一项开放了、还没问过
 static func offer_due() -> String:
+	if Profile.is_remote():
+		return ""
 	if Profile.test_mode() and not OS.get_cmdline_user_args().has("--new-player") and not OS.get_cmdline_user_args().has("--tutor-offer"):
 		return ""
 	if state("basic") < 2:
@@ -76,6 +86,8 @@ static func offer_due() -> String:
 ## 基础章学完后第一次在主城：引着去第一颗星球（tutor_guide.gd）。存档 guide：0 不引（老存档）/ 1 该引 / 2 引完（进过木兰）
 ## 自检 / 演示不弹，除非带 --new-player / --hub-guide
 static func guide_due() -> bool:
+	if Profile.is_remote():
+		return Profile.remote_tutorial_settings().get("guide") == false
 	var args := OS.get_cmdline_user_args()
 	if Profile.test_mode() and not args.has("--new-player") and not args.has("--hub-guide"):
 		return false

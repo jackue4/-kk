@@ -387,7 +387,7 @@ func _build_boss_arena() -> void:
 		add_child(dash)
 		t += 14.0
 	var warn := Label3D.new()
-	warn.text = "踏入赤线即开战\n血河剑魔 · 元婴初期"
+	warn.text = "踏入赤线即开战\n血河剑魔 · 超限者"
 	warn.font = font
 	warn.font_size = 96
 	warn.pixel_size = 0.035

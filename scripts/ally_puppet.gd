@@ -8,6 +8,7 @@ extends Node3D
 ## 故意不写 class_name：用 preload 引用。
 
 const VoxelHero := preload("res://scripts/voxel_hero.gd")
+const SlimBar3D := preload("res://scripts/vivid/slim_bar_3d.gd")      # 2026-12-17 头顶小血条：圆润描边细条
 const HeroSkin := preload("res://scripts/hero_skin.gd")
 const Rig := preload("res://scripts/fighter_rig.gd")
 const Poses := preload("res://scripts/combat_poses.gd")
@@ -56,19 +57,8 @@ func _ready() -> void:
 	rig.w_leg = 1.0
 	rig.w_up_target = 1.0
 	rig.w_leg_target = 1.0
-	_bar = MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.1, 0.08)
-	_bar.mesh = qm
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.albedo_color = Color(0.3, 0.75, 0.6)
-	bm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bm.billboard_keep_scale = true
-	bm.no_depth_test = true
-	_bar.material_override = bm
+	_bar = SlimBar3D.make(1.1, 0.085, Color("39c27a"), Color("9be36b"))
 	_bar.position.y = 2.3
-	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_bar)
 	_tag = Label3D.new()
 	_tag.font = Vfx.font
@@ -143,7 +133,7 @@ func _process(dt: float) -> void:
 	hero.animate(dt, 0.0, 0.0, false, true)
 	rig.update(dt)
 	rig.apply(dt)
-	_bar.scale.x = maxf(hp_r, 0.001)
+	SlimBar3D.set_k(_bar, hp_r)
 	_bar.visible = hp_r < 0.999
 
 

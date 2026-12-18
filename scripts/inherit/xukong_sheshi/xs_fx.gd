@@ -382,7 +382,7 @@ static func rip_warn(c: Vector3, ground: Vector3, r: float, dur: float, aw: bool
 	QiFx.wave(c, r, glow(aw), dur, true, 0.05)
 	Vfx.ground_break(ground, 0.7, 1.2)
 	ring(ground + Vector3.UP * 0.08, Vector3.UP, r, r * 0.6, dur, aw, "white")
-	sfx("rock_break", -10.0, 0.7)
+	sfx("elem_earth_rise", -10.0, 0.91)
 
 
 ## 一个坑里飞出一颗紫晶，沿弧线飞到 to_fn() 那儿（dur 秒）
@@ -510,7 +510,7 @@ static func singularity(c: Vector3, n: int, dur: float, aw: bool) -> Node3D:
 		_later(0.27 * float(k) + 0.02, func() -> void:
 			QiFx.wave(c, 5.5, glow(aw), 0.25, true, 0.05)
 			CgFx.ring_warp(c, Vector3.UP, 4.0, glow(aw), 0.25, 0.04))
-	sfx("portal", -5.0, 0.6)
+	sfx("elem_void_cast", -5.0, 0.88)
 	return h
 
 
@@ -583,7 +583,7 @@ static func big_rift(c: Vector3, r: float, grow: float, aw: bool, normal := Vect
 			n.scale = Vector3(maxf(r * k * k, 0.02), r * (0.7 + 0.3 * k), 1.0), 0.0, 1.0, grow).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_expire(h, grow + 3.0)
 	CgFx.ring_warp(c, normal, r * 1.4, glow(aw), grow, 0.06)
-	sfx("portal", -2.0, 0.45)
+	sfx("elem_void_cast", -2.0, 0.83)
 	return h
 
 
@@ -726,7 +726,7 @@ static func fin_land(ground: Vector3, r: float, aw: bool) -> void:
 		HeroFx.block_ring(ground, r * 1.35, [p["lo"], Color(0.35, 0.35, 0.37)], 12 if not Vfx.lite else 6, 0.7, 1.2, 0.45))
 	tear(ground + Vector3.UP * 1.5, Vector3.UP, r * 0.6, r * 1.5, 0.55, aw)
 	Vfx.shockwave(ground + Vector3.UP * 0.6, Vector3.UP, g, 2.2)
-	sfx("rock_break", -2.0, 0.7)
+	sfx("elem_earth_rise", -2.0, 0.91)
 	sfx("quake", -3.0, 0.8)
 
 

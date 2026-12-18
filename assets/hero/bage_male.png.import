@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cxodpqs48mvau"
+uid="uid://chaam3eok18hy"
 path="res://.godot/imported/bage_male.png-fd65d513e8a340b0bb2d74c6e26ce0aa.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "d2a70550489de356a2cd6bfc40711204"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

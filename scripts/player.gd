@@ -1,20 +1,23 @@
 class_name Player
 extends CharacterBody3D
 ## 角色控制：地面移动/跳跃、境界切换、飞行状态机。
-## 炼气/筑基：御剑（脚踏飞剑）；结丹起：化作遁光——先冲天而起，再向前破空。
-## 遁光期间（dun_active）主角化作一柄光剑：身形先收细、染光（_morph 0→1），光剑从剑心长出，
-## 随后人形隐去，画面上只留光剑 + 1~3 条细丝线 + 少量伴飞的微型剑影；飞剑本体随之隐藏。收遁/落地时反向现形。
+## 【2026-12-17 用户】F 超能飞行不再是人人都有的通用能力：键盘 F / 触屏「飞」/ 低段位二段跳起飞这几个入口都注释掉了，
+## 以后挂到某个技能系统下面再接（接的时候调 toggle_flight()）。下面飞行相关的说明和代码原样保留。
+## 空战不受影响：空格 / 「攻」腾空空战、Shift 长按冲刺（速度随段位，见 _ground / _air / air_melee 的 DASH）、短按闪避（人形残影，见 blink）。
+## 【2026-12-14 超能飞行（FL-01，设计 _tasks/flight/DESIGN.md）】主题改成超能学院后，飞行不再是御剑 / 遁光：
+## 哪个段位都是人自己飞（超人式：举拳冲天起飞，整身朝飞行方向趴平，拐弯侧倾），有惯性、长按「闪」加力、要耗蓝，
+## 飞快了身周烧起「冲破大气层」的激波罩（段位越高、越快越旺），共鸣者起高速能撞穿建筑 —— 都在 scripts/flight/fl_ctl.gd。
+## 这里只留状态机和接线：toggle_flight / _takeoff / _fly / _air_to_fly / flight_drop。dun_active 是「高速机动中」的玩法标志
+## （怪不索敌、打不中、飞剑收起）。
+## 【2026-12-14 FL-03】老的「化作光剑冲刺」整套删了（光剑本体 / 丝线 / 伴飞剑影 / 脚下飞剑 / 人形 ↔ 光剑过渡 / 沿途残影）：
+## 哪个段位、地面还是空中，闪现都是人形音爆突进（fl_ctl.gd 的 dash_burst / dash_trail）。
 ## 飞行方向完全跟随镜头：W 朝镜头所看方向飞，低头下降、抬头上升，没有单独的升降键。
-## Shift：短按闪现、长按疾行 / 疾遁。闪现沿移动方向冲过境界的闪现距离，地面与空中都可用：
-## 炼气/筑基人形冲刺、沿途留角色残影；结丹起化作光剑冲刺。
-## 空战中长按 Shift 疾行（空战本就要结丹起）：化作遁光光剑（同光遁飞行的光剑 + 丝线 + 剑影），速度仍是 AIR_SPEED × AIR_SPRINT，
-## 镜头按曲线拉远（见 _air_boost_tick）；施法中不化光，保持人形压低侧倾、双臂后掠、留淡残影和细风丝。
-## 空战（结丹起）：地面按空格直接腾空（光遁悬停时按空格也能切入），人形可见、跟随镜头飞，
-## 攻击键是近身拳脚 + 飞剑随击、长按蓄力重击击飞、击飞后再按瞬身追击（见 air_melee.gd）；
-## 飞剑 / 法术改成技能键：E 飞剑点射 / 长按连发，Z X C 三式剑诀（air_caster.gd）；飞到地面 / 平台上即落地，回到地面状态。
-## R 大罡剑阵（大乘专属，见 gate_array.gd）：演出期间原地定身、不接受移动 / 攻击 / 闪现 / 起飞输入。
-## 遁光落地（光遁飞行中按 F）：DIVE 状态——空中一顿蓄势，光剑剑尖朝下急坠（越落越快），砸地那一下全屏顿帧、
-## 镜头压近下沉再弹回（CameraRig.slam），地面炸开冲击环 / 尘土（Vfx.dun_slam），人形蹲伏现身、片刻后才能走。
+## Shift（「闪」）：短按闪现、长按加力 / 疾行。闪现沿移动方向冲过段位表里的闪现距离，地面（闪避，短、全程无敌）与空中都可用。
+## 空战：地面按空格直接腾空（飞行悬停时按空格也能切入），跟随镜头飞，
+## 攻击键是近身拳脚 + 飞剑随击、长按蓄力重击击飞、击飞后再按追身（见 air_melee.gd）；
+## 飞剑 / 法术是技能键（air_caster.gd）；飞到地面 / 平台上即落地，回到地面状态。
+## R 大罡剑阵（见 gate_array.gd）：演出期间原地定身、不接受移动 / 攻击 / 闪现 / 起飞输入。
+## 俯冲砸地（飞行中按 F）：DIVE 状态——空中一顿蓄势，头朝下急坠（越落越快），砸地的手感 / 画面 / 伤害在 fl_impact.gd。
 ## 移动放在 _process 里做，和相机/拖尾同帧更新，高速下不抖。
 
 signal realm_changed(idx: int)
@@ -37,6 +40,8 @@ const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")   # 2026-11-24 英雄表（搜打撤 PvP）
 const Unl := preload("res://scripts/unlocks.gd")   # 2026-12-03 武器按等级开放
+const FlCtl := preload("res://scripts/flight/fl_ctl.gd")   # 2026-12-14 超能飞行：手感 / 耗蓝 / 撞穿 / 燃烧（FL-01）
+const FlTune := preload("res://scripts/flight/fl_tune.gd")
 ## E / Z / Q / R 四个技能键（英雄档下交给 kit 脚本；老规矩下各归各：点射 / 剑诀 / 飞剑阵 / 大罡剑阵）
 const SKILL_ACTIONS := ["air_shot", "skill_next", "summon", "ult"]
 const DOWN_SPEED := 0.35   # 重伤倒地：移速倍率
@@ -49,11 +54,9 @@ const DASH_MAX := 2.0
 const DASH_REGEN := 2.2
 const AIR_SPEED := 11.0    # 空战巡航速度
 const AIR_SPRINT := 1.8    # 空战中长按 Shift 的加速倍率
-const BOOST_GHOST := 0.07  # 空战疾行：每隔这么久留一道淡残影
 const AIR_ACC := 40.0
 const AIR_RISE := 0.5      # 空格腾空：这段时间内向上托起（约 3.7m）
 const AIR_RISE_V := 15.0
-const GHOST_STEP := 0.9    # 低境界闪现每冲过这么远留一道残影
 ## 地面闪避：比飞行闪现短得多，只是一个侧身滑步；全程无敌，判定帧落在闪避开始后 PERFECT_WIN 内即为完美闪避
 const DODGE_DIST := 3.0
 const DODGE_SPD := 30.0
@@ -62,15 +65,14 @@ const PERFECT_WIN := 0.3
 const ASCEND_BURST := 0.45  # 升阶：聚气多久后破境（与 Vfx.realm_ascend 对齐）
 const ASCEND_DUR := 1.5
 const DODGE_CD := 0.12           # 地面闪避收尾后的冷却：短，方便与攻击穿插
+## 2026-12-17 短按闪避的残影（地面 / 空中都是）：每冲过 GHOST_STEP 米留一道；空中闪得远，间距放大到沿途最多 GHOST_MAX 道（每道 = 一份身体网格的绘制）
+const GHOST_STEP := 1.0
+const GHOST_MAX := 4.0
 const GRAVITY := 24.0
 const BOUND := 1150.0   # 试剑大厅的活动范围
-const MORPH_IN := 0.16    # 化作光剑
-const MORPH_OUT := 0.22   # 由光剑现形
-const MORPH_DASH := 0.05  # 闪现时几乎瞬间化剑
-const LSWORD_LEN := 2.4   # 光剑全长（米），远镜头下另有像素下限
 const SPIN_Y := 0.95      # 整身翻转的轴心高度（身体中心）
 ## 遁光砸地
-const DIVE_WIND := 0.08   # 下坠前在空中一顿（微微上提蓄势）
+const DIVE_WIND := 0.12   # 下坠前在空中一顿（微微上提蓄势；2026-12-14 FL-02：0.08 → 0.12，看得清这一顿）
 const DIVE_V0 := 24.0
 const DIVE_ACC := 340.0
 const DIVE_VMAX := 95.0
@@ -81,21 +83,18 @@ const SLAM_RECOVER := 0.5 # 蹲伏回弹到站直的总时长
 const SCRAPE_H := 3.6     # 遁光贴地：身体中心离地不到这么高，地皮才会被犁开
 const SCRAPE_STEP := 2.6  # 每飞出这么远落一个点（飞得快时按时间再放稀）
 const SCRAPE_SPD := 10.0  # 慢于这个速度不犁
-const FIVE: Array[Color] = [
-	Color(1.0, 0.86, 0.4), Color(0.25, 1.0, 0.45), Color(0.25, 0.55, 1.0),
-	Color(1.0, 0.28, 0.15), Color(0.85, 0.62, 0.3),
-]
 
 var realm_idx := 0
 var realm: Dictionary = Realm.LIST[0]
 var st := St.GROUND
 var cam: CameraRig
 var vfx_root: Node3D
-var dun_active := false  # 遁光中：人与剑都不可见
+var dun_active := false  # 高速机动中（飞行有速度 / 起飞 / 俯冲 / 闪现 / 空战疾行）：怪不索敌、打不中、飞剑收起
+var flight: FlCtl        # 超能飞行（见 scripts/flight/fl_ctl.gd）：St.FLY 的速度、耗蓝、撞穿建筑、燃烧表现
 var melee: PlayerMelee   # 地面近战（见 player_melee.gd）
 var melee_k := 0.0       # 近战投入程度 0~1：飞剑阵据此收拢到背后
 var caster: AirCaster    # 空战剑诀 / 飞剑连发（见 air_caster.gd）
-var air: AirMelee        # 空战拳脚：连击 / 重击击飞 / 瞬身追击 / 护体（见 air_melee.gd）
+var air: AirMelee        # 空战拳脚：连击 / 重击击飞 / 追身 / 护体（见 air_melee.gd）
 var ult: GateArray       # R 大罡剑阵（大乘专属，见 gate_array.gd）
 var mp := 0.0            # 灵力（蓝量）：空战长按连发飞剑、Q 飞剑阵开着时消耗，上限见境界表 mp
 ## 最近打中过我的敌人 → 时刻（Combat.now）。索敌优先找它们，见 spell_projectile.gd 的 pick_target
@@ -104,6 +103,36 @@ var mp_busy := false     # 有持续耗灵力的技能开着（Q 飞剑阵）：
 ## 陨落了（气血归零的那一下置位，见 air_melee.gd 的 _die / player_melee.gd 的 _on_hurt）：不能操作、不再受击，
 ## 直到有人调 revive() —— 大厅里是 main.gd 把人送回出生点，搜打撤是结算完回大厅
 var dead := false
+# 房间受击期间位移只跟随本人权威坐标，触屏直调也不能在下一帧叠加起跳或冲刺。
+var room_forced := false
+# 正式空战不能把护体写入本机状态机，否则它会按单机时钟转入聚气、自行加蓝。这里只影响预测速度。
+var room_focus := ""
+# 正式房里传承给的空战移动倍率，与单机 air.move_mul 里的 move_k 同义。
+var room_pace := 1.0
+# 只有正式战斗席接管闪键追身；离场解绑后继续由原空战控制器处理。
+var room_flash := Callable()
+# 虚空蛇噬站在入口旁按闪，先问房间能不能穿门。房间没认才照常闪。
+var room_rift := Callable()
+# 只记同一颗短按。提示早到时若服务器未接上，仍由普通闪现逻辑核验冷却和空战姿态。
+var room_flash_tap := false
+
+
+func room_flash_missed() -> void:
+	if room_forced or dead or _downed or st != St.AIR or not room_flash.is_valid():
+		return
+	if _shift_t >= 0.0:
+		_shift_used = false
+	elif room_flash_tap and not ult.active:
+		room_flash_tap = false
+		request_blink()
+
+
+
+# 正式房只预演当前目标的突进曲线，接敌资格、付款及速度许可归房间计算。
+var room_wind := Vector3.INF
+var room_gap := 0.0
+var _wind_t := 0.0
+var _wind_v := Vector3.ZERO
 var bound := BOUND       # 当前关卡的活动范围（开放世界关卡会放大，见 meadow_level.gd）
 var ground_ref := 0.0    # 境界飞行高度上限（ceiling）的起算高度：大厅为 0，木兰草原每帧给脚下地面高度
 ## ---- 2026-11-24 英雄系统（搜打撤 PvP，规格 _tasks/extraction_refactor/SPEC.md 第 6 节）----
@@ -130,30 +159,22 @@ var _invuln_until := -1.0      # 无敌到什么时候（真实时间秒；出�
 var _downed := false
 var _down_k := 0.0             # 趴下的程度 0~1（画面）
 
-var _takeoff_t := 0.0
-var _takeoff_dur := 0.55
-var _burst_hold := 0.0
 var _blink_cd := 0.0
 var dash_n := DASH_MAX
 var _facing := 0.0
-var _spin := 0.0
 var _bob := 0.0
-var _dun_dir := Vector3.UP
-var _mote_ang := 0.0
 var _shake := 0.0
-var _morph := 0.0          # 0 人形 ~ 1 光剑
-var _lsword_tail := Vector3.ZERO
 var _dash_left := 0.0      # 闪现剩余距离（米）
 var _dash_dir := Vector3.FORWARD
 var _dash_spd := 0.0
 var _shift_t := -1.0       # Shift 已按住的时长，-1 = 没按
 var _shift_used := false   # 这次按下已经触发过闪现（动作中按下即闪），松手不再闪
 var _blink_buf := 0.0      # 闪现输入缓冲剩余时间
+var _ghost_d := 0.0        # 闪避：离上一道残影冲过了多远
+var _ghost_step := GHOST_STEP
 var _air_t := 0.0          # 进入空战后的时长
 var _boost := Vector2.ZERO # 空战疾行姿态用：x 左右平移、y 前冲，平滑过的（见 _air_boost_tick）
 var _boost_on := false
-var _boost_ghost := 0.0
-var _ghost_d := 0.0        # 低境界闪现：距上一道残影冲过的距离
 var _dodge_age := INF      # 本次地面闪避开始后经过的游戏时间（INF = 不在闪避）
 var _dodge_from := Vector3.ZERO
 var _dodge_perfect := false
@@ -166,36 +187,15 @@ var _dive_dir := Vector3.DOWN
 var _slam_t := -1.0        # 砸地后已过的时间，-1 = 不在砸地恢复中
 var _scrape_acc := 0.0     # 贴地遁光：离上一个落点飞了多远
 var _scar: GroundScar      # 贴地遁光留下的地裂和碎石（挂在特效根下，第一次用到才建）
-## 起飞后的三段冲刺（_surge_fire / _fly）：速度不是一下到顶，而是分三段各蹿一下——每段起步时炸一圈音爆、画面一扭、镜头一顿再追上；
-## 结丹起带空间扭曲，元婴起再叠希区柯克变焦（CameraRig.vertigo_pulse）。强度都按境界的 fx 系数放大，越往后的段越猛。
-## 遁光是起飞到顶自动打出第一段，按住方向才接后两段（松手就停在半路，和以前一样减速悬停）；御剑 / 御风是第一次给方向时起第一段
-const SURGE_CAP: Array[float] = [0.42, 0.7, 1.0]   # 每一段把速度推到遁速的几成
-const SURGE_KICK := 1.15                          # 起步那一下略冲过头，再落回这一段的速度
-const SURGE_GAP := 0.55                           # 段与段之间隔多久
-const SURGE_TAIL := 0.7                           # 第三段之后多久算冲刺结束
-const BOOM_DUR := 0.42                            # 一次音爆的空间扭曲持续多久
-var _surge := -1            # 现在第几段；-1 不在冲刺序列里，-2 等第一次给方向（御剑 / 御风）
-var _surge_t := 0.0
-var _surge_dir := Vector3.FORWARD
-var _boom_t := INF          # 距上一次音爆多久
-var _boom_k := 0.0          # 这次音爆的扭曲强度
-var surge_log: Array = []   # 自检看：[第几段, 当时速度, 扭曲强度]
+## 2026-12-14 超能飞行：原来起飞后的三段冲刺撤掉了，音爆改成「烧起来 / 烧成一团」那两下（fl_ctl.gd 的 _boom），照样记在这里
+var surge_log: Array = []   # 自检看：[第几下（0 点燃 / 2 烧成一团）, 当时速度, 扭曲强度]
 
 var visual: Node3D
 var body_root: Node3D
 var spin: Node3D           # 身体中心处的翻转节点：空战的俯冲、回旋踢、空翻、被击飞翻滚都转它
 var hero: VoxelHero
-var foot_sword: Node3D
-var _glow: OmniLight3D
 var _wind: GPUParticles3D
 var _boost_wind: GPUParticles3D  # 空战疾行：身周向后掠的细风丝
-var _fila: GPUParticles3D
-var _tip: MeshInstance3D   # 光剑外沿的针形光晕
-var _lsword: Node3D
-var _trails: Array[Trail3D] = []
-var _motes: Array[MeshInstance3D] = []
-var _mote_trails: Array[Trail3D] = []
-var _mote_pos := PackedVector3Array()
 
 
 func _ready() -> void:
@@ -211,7 +211,6 @@ func _ready() -> void:
 	cs.position.y = 0.85
 	add_child(cs)
 	_build_body()
-	_build_dun_fx()
 	melee = PlayerMelee.new()
 	melee.player = self
 	add_child(melee)
@@ -226,7 +225,10 @@ func _ready() -> void:
 	ult = GateArray.new()
 	ult.player = self
 	add_child(ult)
-	fruit = (load("res://scripts/fruit_layer.gd") as GDScript).new()
+	flight = FlCtl.new()
+	flight.player = self
+	add_child(flight)
+	fruit =(load("res://scripts/fruit_layer.gd") as GDScript).new()
 	fruit.set("player", self)
 	add_child(fruit)
 	if ResourceLoader.exists("res://scripts/fajue/fj_caster.gd"):
@@ -291,11 +293,6 @@ func speed() -> float:
 	return velocity.length()
 
 
-## 化剑程度：0 人形 ~ 1 光剑
-func morph_k() -> float:
-	return _morph
-
-
 func is_dashing() -> bool:
 	return _dash_left > 0.0
 
@@ -323,17 +320,17 @@ func state_text() -> String:
 		St.TAKEOFF:
 			return "起飞"
 		St.DIVE:
-			return "遁光落地"
+			return "俯冲砸地"
 		St.FLY:
-			if is_light_mode():
-				return "遁光飞行" if dun_active else "凌空悬停"
-			return "御剑飞行"
+			if flight.burn:
+				return "超能飞行 · 加力"
+			return "超能飞行" if dun_active else "凌空悬停"
 		St.AIR:
 			if caster.busy():
 				return "空战 · " + caster.stage_name()
 			if air.busy():
 				return "空战 · " + air.state_name()
-			return "空战 · 遁光疾行" if dun_active else "空战"
+			return "空战 · 疾行" if dun_active else "空战"
 	var s := "地面" if is_on_floor() else "腾空"
 	if melee != null and melee.engaged():
 		s += " · " + melee.state_name()
@@ -359,14 +356,6 @@ func _build_body() -> void:
 	hero = VoxelHero.new({}, true, false, realm_idx, HeroSkin.player_key())
 	holder.add_child(hero)
 
-	# 脚下飞剑（御剑时显示）
-	foot_sword = MeshLib.make_sword(Color(0.4, 0.7, 1.0))
-	foot_sword.rotation.x = -PI * 0.5
-	foot_sword.scale = Vector3.ONE * 2.2
-	foot_sword.position = Vector3(0, 0.02, -0.25)
-	foot_sword.visible = false
-	visual.add_child(foot_sword)
-
 	# 筑基御风：身周向后掠过的细风丝
 	_wind = Vfx.wind_stream(Color.WHITE)
 	if _wind != null:
@@ -376,31 +365,6 @@ func _build_body() -> void:
 	if _boost_wind != null:
 		_boost_wind.position.y = 0.9
 		add_child(_boost_wind)
-
-
-func _build_dun_fx() -> void:
-	# 遁光本体：主角化成的光剑，外沿一层针形光晕
-	_lsword = MeshLib.make_light_sword(Color.WHITE)
-	_lsword.top_level = true
-	_lsword.visible = false
-	add_child(_lsword)
-	_tip = Vfx.persistent_sprite(Color.WHITE, 2)
-	_tip.visible = false
-
-	# 只给近处地面一点染色，不承担"发光"的观感
-	_glow = OmniLight3D.new()
-	_glow.omni_range = 5.0
-	_glow.light_energy = 0.0
-	_glow.shadow_enabled = false
-	_glow.position.y = 0.95
-	_glow.visible = Vfx.lights      # 手机档不要动态点光（见 main.gd 的 _apply_mobile_tier）
-	add_child(_glow)
-
-	# 轨迹旁零星剥落的细剑光（GPU 粒子 Trails）
-	_fila = Vfx.ribbon_stream(Color.WHITE, 8)
-	if _fila != null:
-		_fila.position.y = 0.95
-		add_child(_fila)
 
 
 # ---------- 境界 ----------
@@ -417,7 +381,10 @@ func set_realm(idx: int, with_fx := true) -> void:
 	if st == St.AIR and not is_light_mode():
 		# 法术空战要结丹起：空中跌回低境界就改成御器飞行，不在半空掉状态
 		caster.cancel()
-		st = St.FLY
+		# 2026-12-17：通用飞行入口注释掉了，不再转进 St.FLY（转进去就没有键能出来），直接落回地面状态往下掉
+		#st = St.FLY
+		st = St.GROUND
+		motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	_realm_fx()
 	var hold_banner := false
 	if with_fx:
@@ -433,23 +400,15 @@ func set_realm(idx: int, with_fx := true) -> void:
 		realm_ascended.emit(realm_idx)
 
 
-## 境界 / 英雄换了之后：光剑、丝线、风丝、伴飞剑影的颜色和数量跟着换（原来写在 set_realm 里，英雄档也要用）
+## 境界 / 英雄换了之后：风丝的颜色跟着换（原来写在 set_realm 里，英雄档也要用）
 func _realm_fx() -> void:
 	var lc := Realm.line_color(realm)
-	_glow.light_color = lc
 	if _wind != null:
 		var wc := Color.WHITE.lerp(lc, 0.7)
 		(_wind.process_material as ParticleProcessMaterial).color = Color(wc.r, wc.g, wc.b, 0.75)
 	if _boost_wind != null:
 		var bc := Color.WHITE.lerp(lc, 0.5)
 		(_boost_wind.process_material as ParticleProcessMaterial).color = Color(bc.r, bc.g, bc.b, 0.7)
-	(_tip.material_override as ShaderMaterial).set_shader_parameter("color", lc)
-	MeshLib.set_light_sword_color(_lsword.get_meta("blade_mat") as StandardMaterial3D, lc)
-	if _fila != null:
-		(_fila.process_material as ParticleProcessMaterial).color = Color.WHITE.lerp(lc, 0.75)
-	(foot_sword.get_meta("blade_mat") as StandardMaterial3D).emission = lc
-	_build_trails()
-	_build_motes()
 
 
 # ---------- 英雄（2026-11-24 搜打撤 PvP）----------
@@ -616,11 +575,11 @@ func _weapon_fx() -> void:
 	Vfx.space_ring(at, 0.9, lc, 0.22, 0.05)
 	match weapon:
 		"sword":
-			Sfx.play("blade_draw", -4.0, 1.1)
+			Sfx.play("swap_sword", -5.0)
 		"fajue":
-			Sfx.play("warp", -8.0, 1.4)
+			Sfx.play("swap_magic", -6.0)
 		_:
-			Sfx.play("whoosh_fist", -4.0, 1.2)
+			Sfx.play("swap_fist", -5.0)
 
 
 ## 英雄档的伤害基数（招式单位 × 它 = 原始伤害）：2026-11-25 起英雄 / 老角色同一口径 = 当前境界的 dmg（= CS.base(realm_idx)）
@@ -653,6 +612,8 @@ func hero_on() -> bool:
 func _apply_skin(key: String) -> void:
 	if hero == null or key == "":
 		return
+	if HeroSkin.gm_skin != "":
+		key = HeroSkin.gm_skin      # 2026-12-15 GM 换了角色模型：换武器 / 换场都还是它
 	if hero.set_skin(key):
 		melee.rig.refit()
 
@@ -811,6 +772,8 @@ func die_now() -> void:
 	melee.rig.play("down")
 	Combat.slowmo(0.2, 0.3, 0.5)
 	melee.combat_event.emit("player_dead", {"pos": center(), "air": false, "forced": true})
+	if dead and Vfx.glitch_death(visual):      # 2026-12-15 死亡换成彩色闪烁 + 电子分解（revive 里显回来）
+		visual.visible = false
 
 
 ## 自己的战斗事件，最先收到（_ready 里第一个接上）：地面那条陨落（player_melee.gd 不归这边改）在别人收到之前撤回成重伤倒地
@@ -836,15 +799,13 @@ func _on_own_event(kind: String, info: Dictionary) -> void:
 
 ## 升阶突破：聚气（身形渐亮、微微离地）→ ASCEND_BURST 时破境（各境界专属特效见 Vfx.realm_ascend）→ 光芒褪去落回。
 ## 元婴单独走结婴异象（yuanying_cine.gd）：压暗、剑气撕云、白日元婴特写再拉远。
-## 雷劫还没结束时先不播——等 tribulation.gd 把人放回地面再调 _start_yuan_cine。
+## 2026-12-10 渡劫删了（修为满了自动突破）：原来要等雷劫把人放回地面再播，现在直接播。
 func _ascend_start() -> bool:
 	_ascend = 0.0
 	if realm_idx == 3 and cam != null and _yuan_cine_ok():
 		_ascend = -1.0
 		_yuan_hold_banner = true
-		var tb = load("res://scripts/tribulation.gd")
-		if tb == null or not tb.running:
-			_start_yuan_cine()
+		_start_yuan_cine()
 		return true
 	Vfx.realm_ascend(visual, realm_idx, Realm.lines(realm), float(realm["fx"]))
 	Sfx.play("ascend", -3.0, 1.0 + 0.04 * realm_idx)
@@ -905,89 +866,16 @@ func _update_ascend(dt: float, grounded: bool) -> void:
 		_ascend = -1.0
 		env = 0.0
 	if not dun_active:
-		var e := _morph * _morph * (3.0 - 2.0 * _morph)
-		hero.set_glow(maxf(env * 0.7, minf(e * 1.6, 1.0)), Realm.line_color(realm))
+		hero.set_glow(env * 0.7, Realm.line_color(realm))
 		if grounded:
 			body_root.position.y += 0.2 * env
-
-
-func _new_trail(w: float, life: float, px: float, style: int, col: Color, fn: Callable) -> Trail3D:
-	var t := Trail3D.new()
-	t.width = w
-	t.lifetime = life
-	t.min_px = px
-	t.point_fn = fn
-	t.material_override = MeshLib.trail_material(Color.WHITE.lerp(col, 0.4), col, style)
-	vfx_root.add_child(t)
-	return t
-
-
-## 主线 1 条 + 绕主线的副线 0~2 条，都是细带
-func _build_trails() -> void:
-	for t in _trails:
-		t.queue_free()
-	_trails.clear()
-	var cols := Realm.lines(realm)
-	var style: int = realm["style"]
-	var w: float = realm["width"]
-	var life: float = realm["life"]
-	_trails.append(_new_trail(w, life, 4.0, style, cols[0] as Color, _main_point))
-	var n := cols.size() - 1
-	for i in n:
-		_trails.append(_new_trail(w * 0.5, life * 0.85, 2.4, style, cols[i + 1] as Color, _ribbon_point.bind(i, n)))
-
-
-## 伴飞的微型剑影：只是点缀，数量由境界表的 motes 决定（≤4）
-func _build_motes() -> void:
-	for m in _motes:
-		m.queue_free()
-	for t in _mote_trails:
-		t.queue_free()
-	_motes.clear()
-	_mote_trails.clear()
-	var n: int = realm["motes"]
-	_mote_pos.resize(n)
-	var cols := Realm.lines(realm)
-	var five := int(realm["style"]) == 3
-	for i in n:
-		var c: Color = FIVE[(i + 3) % 5] if five else (cols[i % cols.size()] as Color)
-		var m := Vfx.persistent_sprite(c, 3)
-		m.visible = dun_active
-		_motes.append(m)
-		_mote_pos[i] = center()
-		_mote_trails.append(_new_trail(0.03, 0.07, 1.6, 0, c, _mote_point.bind(i)))
-
-
-func _main_point() -> Vector3:
-	if is_light_mode():
-		# 遁光：主线从光剑的剑首拖出
-		return _lsword_tail if _lsword.visible else center()
-	# 御剑：剑光从脚下飞剑的剑尾拖出
-	return visual.global_transform * Vector3(0.0, 0.06, 0.9)
-
-
-func _dun_side() -> Vector3:
-	var r := _dun_dir.cross(Vector3.UP)
-	return r.normalized() if r.length_squared() > 1e-4 else Vector3.RIGHT
-
-
-func _ribbon_point(i: int, n: int) -> Vector3:
-	var f := _dun_dir
-	var r := _dun_side()
-	var u := r.cross(f)
-	var ang := _spin + TAU * float(i) / float(n)
-	var rad := 0.26 + 0.03 * realm_idx
-	return center() + (r * cos(ang) + u * sin(ang)) * rad
-
-
-func _mote_point(i: int) -> Vector3:
-	return _mote_pos[i] if i < _mote_pos.size() else center()
 
 
 # ---------- 输入 ----------
 
 func _unhandled_input(e: InputEvent) -> void:
-	if dead or _downed:
+	# 正在回拉时不把方向键与起飞意图带到解除后的第一帧。
+	if room_forced or dead or _downed:
 		if e.is_action_released("sprint"):
 			_shift_t = -1.0
 		return      # 陨落了 / 重伤倒地：什么都按不出来
@@ -1025,18 +913,23 @@ func _unhandled_input(e: InputEvent) -> void:
 		if hero_id == "":
 			ult.try_cast()
 	elif e.is_action_released("sprint"):
+		room_flash_tap = room_flash.is_valid() and _shift_used and _shift_t >= 0.0 and _shift_t < SHIFT_TAP
 		if _shift_t >= 0.0 and _shift_t < SHIFT_TAP and not _shift_used and not ult.active:
 			request_blink()
 		_shift_t = -1.0
 	elif ult.active:
 		return  # 大罡剑阵演出中：不起飞、不闪现
-	elif e.is_action_pressed("fly"):
-		toggle_flight()
+	# 2026-12-17 用户：F 超能飞行不再做成人人都有的通用能力，入口先注释掉，以后挂到某个技能系统下面再接。
+	# 飞行状态机（toggle_flight / St.FLY / fl_ctl.gd）原样留着；空格腾空空战、Shift 长按冲刺 / 短按闪避不受影响。
+	# F 键本身还留给「走到车旁 F 上车 / 开车时 F 下车」（ph_ctl.gd / vh_ctl.gd / va_ctl.gd）。
+	#elif e.is_action_pressed("fly"):
+	#	toggle_flight()
 	elif e.is_action_pressed("sprint"):
+		room_flash_tap = false
 		_shift_t = 0.0
 		_shift_used = false
 		# 空战里按下的这一刻：对手的攻击马上到 = 瞬身；有被打飞的对手 = 追身（见 air_melee.gd）。这一下就不再当闪现用
-		if st == St.AIR and _dash_left <= 0.0 and (air.try_vanish_press() or air.try_homing()):
+		if st == St.AIR and _dash_left <= 0.0 and (bool(room_flash.call()) if room_flash.is_valid() else air.try_vanish_press() or air.try_homing()):
 			_shift_used = true
 		# 闪现优先级最高：出招 / 受击 / 格挡 / 施法 / 起飞 / 闪现途中按下 Shift，不等松手立刻闪（不可用就进缓冲）
 		elif _acting():
@@ -1046,8 +939,8 @@ func _unhandled_input(e: InputEvent) -> void:
 
 ## 正在做动作（按下 Shift 应立刻闪现而不是等着判断长按疾行）
 func _acting() -> bool:
-	if _dash_left > 0.0 or st == St.TAKEOFF:
-		return true
+	if _dash_left > 0.0:
+		return true      # 2026-12-14 FL-03：起飞中按住「闪」不再当场闪现（蹬地只有 0.45 秒，按住 = 一飞起来就加力；点一下 = 蹬出去后闪）
 	if st == St.AIR:
 		return caster.busy() or air.busy()
 	return st == St.GROUND and melee.engaged()
@@ -1055,6 +948,11 @@ func _acting() -> bool:
 
 ## 请求闪现：能闪就立刻闪，不能（冷却 / 正在冲刺）就记进缓冲，BLINK_BUF 内一可用就闪
 func request_blink() -> void:
+	# 与键盘同一受击门，触屏不能留下未校验的延迟瞬身。
+	if room_forced:
+		return
+	if room_rift.is_valid() and bool(room_rift.call()):
+		return
 	_blink_buf = BLINK_BUF
 	if blink():
 		_blink_buf = 0.0
@@ -1062,6 +960,9 @@ func request_blink() -> void:
 
 ## F：地面 → 起飞（御剑 / 光遁）；空战 → 光遁赶路；飞行中 → 落下（光遁：俯冲砸地，见 _start_dive）
 func toggle_flight() -> void:
+	# 触屏可直接调用此入口，仍须服从本人受击位移。
+	if room_forced:
+		return
 	if st == St.DIVE or dead or _downed:
 		return
 	if st == St.AIR and air.riding():
@@ -1070,31 +971,38 @@ func toggle_flight() -> void:
 		return      # 2026-11-30 化龙三期 §五：被别人的神龙叼在嘴里，走不了
 	if air.sup_t > 0.0:
 		return      # 2026-12-01 神识压制（佛掌 R）：转不了光遁、起不了飞
+	if st != St.FLY and st != St.TAKEOFF and not flight.can_takeoff():
+		return      # 2026-12-14 飞行耗蓝：蓝不够起飞（提示在 fl_ctl.gd）
 	_dash_left = 0.0
 	if st == St.AIR:
+		flight.pay_takeoff()
 		_air_to_fly()
 		return
 	if st == St.GROUND:
+		flight.pay_takeoff()
 		st = St.TAKEOFF
 		motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-		_takeoff_t = 0.0
-		_takeoff_dur = 0.55 if is_light_mode() else 0.5
-		velocity = Vector3.ZERO
-		var fx: float = realm["fx"]
-		if is_light_mode():
-			# 起飞的一瞬间人和剑就隐去，不等任何过渡
-			_dun_dir = Vector3.UP
-			_set_dun(true)
-		Vfx.takeoff_burst(global_position, Realm.line_color(realm), 0.6 + fx * 1.8)
-		cam.start_dolly(_takeoff_dur, fx)
-		cam.add_trauma(0.15 + fx * 0.5)
-	elif is_light_mode() and _height_above_ground() > DIVE_MIN_H:
-		_start_dive()
+		flight.takeoff_begin()      # 2026-12-14 FL-02：下蹲蓄力 → 蹬地爆发（scripts/flight/fl_impact.gd）
+	elif _height_above_ground() > DIVE_MIN_H:
+		_start_dive()      # 2026-12-14 FL-02：哪个段位都是俯冲砸地（原来低段位只是掉下去）
 	else:
 		st = St.GROUND
 		motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 		velocity = velocity.limit_length(18.0)
 		_set_dun(false)
+		flight.drop()
+
+
+## 飞行中脱力（蓝耗尽，见 fl_ctl.gd 的 _stall）：不俯冲砸地，收了力直接掉下去
+func flight_drop() -> void:
+	if st != St.FLY:
+		return
+	_dash_left = 0.0
+	st = St.GROUND
+	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
+	velocity = velocity.limit_length(18.0)
+	_set_dun(false)
+	flight.drop()
 
 
 ## 脚下到地面 / 平台顶面的高度（往下打射线，最多看 400 米）
@@ -1117,15 +1025,11 @@ func _start_dive() -> void:
 	var h := _height_above_ground()
 	_dive_vmax = maxf(DIVE_VMAX, h / DIVE_TMAX)
 	# 主要向下，带一点原来的水平冲势，斜着扎下去
-	var hv := Vector3(velocity.x, 0.0, velocity.z) / maxf(float(realm["speed"]), 1.0)
+	var hv := Vector3(velocity.x, 0.0, velocity.z) / maxf(flight_speed(), 1.0)
 	_dive_dir = (Vector3.DOWN + hv.limit_length(1.0) * 0.35).normalized()
-	_dun_dir = _dive_dir
 	velocity = Vector3.ZERO
 	_set_dun(true)
-	var fx: float = realm["fx"]
-	Sfx.play("swing_heavy", -5.0, 0.6)
-	cam.fov_punch(8.0 + 10.0 * fx)
-	cam.add_trauma(0.06)
+	flight.dive_begin()
 
 
 func _dive(dt: float) -> void:
@@ -1137,6 +1041,16 @@ func _dive(dt: float) -> void:
 		return
 	_dive_v = minf(_dive_v + DIVE_ACC * dt, _dive_vmax)
 	velocity = _dive_dir * _dive_v
+	# 东京铁塔用跟随角色的地板模拟高度。高速斜落后继续滑行会冲出楼沿，
+	# 让角色在空中提前切成地面态，因此在该图按地图真实接触点停下。
+	var level := ex_level()
+	if level != null and level.has_method("dive_contact"):
+		var dest := global_position + velocity * dt
+		var contact: Vector4 = level.call("dive_contact", global_position, dest)
+		global_position = Vector3(contact.x, contact.y, contact.z)
+		if contact.w > 0.0 or _dive_t > DIVE_WIND + 2.5:
+			_slam()
+		return
 	move_and_slide()
 	if global_position.y < 0.0:
 		global_position.y = 0.0
@@ -1152,14 +1066,7 @@ func _slam() -> void:
 	velocity = Vector3.ZERO
 	_set_dun(false)
 	_slam_t = 0.0
-	var power := clampf(0.6 + impact / 100.0, 0.8, 1.5)
-	var lc := Realm.line_color(realm)
-	Vfx.dun_slam(global_position, lc, power)
-	Vfx.quake(global_position, 3.0 + 1.6 * power)
-	Sfx.play("slam", -2.0, 0.85)
-	Sfx.play("thud", -4.0, 0.7)
-	Combat.slowmo(0.04, 0.07, 0.16)  # 顿帧：整个画面停一拍再加速回来
-	cam.slam(power)
+	flight.slam(impact)      # 2026-12-14 FL-02：冲击环 / 尘浪 / 坑 / 顿帧 / 镜头下砸 / 三点落地都在 scripts/flight/fl_impact.gd
 
 
 ## 立刻回到地面状态（回出生点等）
@@ -1182,6 +1089,9 @@ func is_air_combat() -> bool:
 
 ## 空格腾空进入空战（结丹起）。近战出招 / 受击中不行
 func take_air() -> bool:
+	# 触屏可直接调用此入口，仍须服从本人受击位移。
+	if room_forced:
+		return false
 	if st != St.GROUND or not is_light_mode() or _dash_left > 0.0 or dead or _downed:
 		return false
 	if air.sup_t > 0.0:
@@ -1230,34 +1140,7 @@ func _fly_to_air() -> void:
 func _air_to_fly() -> void:
 	caster.cancel()
 	st = St.FLY
-	_burst_hold = SURGE_GAP + 0.08
-	_surge_fire(0, cam.flat_forward())
-
-
-## 三段冲刺的第 stage 段（0~2）起步：朝 dir 蹿出去 + 音爆 + 镜头
-func _surge_fire(stage: int, dir: Vector3) -> void:
-	var fx: float = realm["fx"]
-	var d := dir.normalized() if dir.length_squared() > 0.01 else _surge_dir
-	_surge = stage
-	_surge_t = 0.0
-	_surge_dir = d
-	velocity = d * float(realm["speed"]) * SURGE_CAP[stage] * SURGE_KICK
-	var sk := 1.0 + 0.3 * float(stage)
-	Vfx.sonic_boom(center(), d, Realm.line_color(realm), fx, stage, self)
-	cam.add_trauma(0.1 + 0.3 * fx + 0.06 * float(stage))
-	cam.fov_punch(3.0 + 8.0 * fx + 1.5 * float(stage))
-	cam.kick_rush((0.25 + 0.55 * fx) * sk * 0.8)
-	cam.warp_follow(-d * (0.5 + 2.5 * fx) * sk)      # 人先蹿出去，镜头慢半拍再追上
-	_boom_k = 0.0
-	if is_light_mode():
-		# 结丹起：以自己为心的空间扭曲（一圈圈往外荡），零点几秒内退掉
-		_boom_t = 0.0
-		_boom_k = (0.007 + 0.027 * fx) * (0.7 + 0.25 * float(stage))
-		if realm_idx >= 3:
-			cam.vertigo_pulse(0.5 + 0.25 * float(stage))
-	Sfx.play("slam", -17.0 + 9.0 * fx + 2.0 * float(stage), 1.75 - 0.55 * fx + 0.12 * float(stage))
-	Sfx.play("dodge", -9.0 + 4.0 * fx, 0.85 + 0.14 * float(stage))
-	surge_log.append([stage, velocity.length(), _boom_k])
+	flight.launch(cam.flat_forward())
 
 
 ## 空战中碰到地面 / 平台顶面：落地，回到地面状态
@@ -1273,11 +1156,14 @@ func _land() -> void:
 
 
 ## 闪现：沿移动方向（没有方向输入时沿镜头朝向）以 blink_spd 冲过 blink 米。
-## 炼气/筑基人形冲刺、沿途留残影；结丹起化作光剑。飞行 / 空战中方向含镜头俯仰；地面上只取水平方向。
+## 闪现：人形音爆突进（画面在 fl_ctl.gd 的 dash_burst / dash_trail）。飞行 / 空战中方向含镜头俯仰；地面上只取水平方向。
 ## 地面上是"闪避"：距离短（DODGE_DIST）、全程无敌。闪现优先级最高：出招任何阶段、格挡、弹开、受击、
 ## 架势崩溃都能直接打断（只有倒地、处决出刀前不行，见 PlayerMelee.can_dodge）；空战法术三段 / 连发、起飞上升也都能打断。
-## 闪避后的下一次攻击会瞬移到敌人身边出手（见 PlayerMelee 的 warp）。返回是否闪出去了
+## 闪避后的下一次攻击会一步冲到敌人身前出手（见 PlayerMelee 的 _try_warp，打怪才有）。返回是否闪出去了
 func blink() -> bool:
+	# 触屏可直接调用此入口，仍须服从本人受击位移。
+	if room_forced:
+		return false
 	var dist: float = realm["blink"]
 	if dist <= 0.0 or _blink_cd > 0.0 or _dash_left > 0.0 or ult.active or st == St.DIVE or dead or _downed:
 		return false
@@ -1288,6 +1174,8 @@ func blink() -> bool:
 		return false      # 12-01 神识压制：地上 / 空中都闪不了
 	if st == St.AIR and not air.can_blink():
 		return false
+	if st == St.TAKEOFF and not flight.takeoff_can_blink():
+		return false      # 起飞下蹲蓄力那 0.16 秒：还没蹬出去（进缓冲，蹬出去后接着闪）
 	if _kit_hook("blink_press") and bool(kit.call("blink_press")):
 		return true      # 2026-12-02 凡阶 3C：这次闪现归传承 kit（逐影瞬移到飞星 / 枯木拔根 / 飞花回神）；次数 / 冷却 kit 自己扣
 	if hero_id != "" and st == St.AIR and air.state != air.A.BLOWN:
@@ -1317,22 +1205,16 @@ func blink() -> bool:
 	_dash_left = dist
 	_blink_cd = dist / _dash_spd + (DODGE_CD if ground else BLINK_CD_AIR)
 	velocity = _dash_dir * _dash_spd
-	var lc := Realm.line_color(realm)
 	if is_light_mode():
-		_dun_dir = _dash_dir
 		_set_dun(true)
-		var fx: float = realm["fx"]
-		Vfx.dash_start(center(), _dash_dir, lc, fx * (0.5 if ground else 1.0))
-		cam.fov_punch((3.0 + 4.0 * fx) if ground else (6.0 + 12.0 * fx))
-		cam.add_trauma((0.06 + 0.06 * fx) if ground else (0.15 + 0.2 * fx))
-	else:
-		_ghost_d = 0.0
-		Vfx.body_ghost(visual, _ghost_color(), 0.55, 0.3)
-		Vfx.blink_start(global_position, _dash_dir, lc)
-		cam.fov_punch(3.5 if ground else 5.0)
-		cam.add_trauma(0.06 if ground else 0.08)
-	if ground:
-		Sfx.play("dodge", -7.0, 1.0)
+	# 2026-12-17 用户：短按闪避不复用冲刺（长按）的破空环 / 速度线 / 燃烧，改回人形残影：起点一道，沿途每 _ghost_step 米一道（_dash）
+	#flight.dash_burst(_dash_dir, ground)      # 身后一圈破空环 + 贴身速度线；空中身前顶起气浪 / 火
+	_ghost_d = 0.0
+	_ghost_step = maxf(GHOST_STEP, dist / GHOST_MAX) * (2.0 if Vfx.lite else 1.0)
+	Vfx.body_ghost(visual, _ghost_color(), 0.55, 0.3)
+	cam.fov_punch(3.5 if ground else 5.0)
+	cam.add_trauma(0.06 if ground else 0.08)
+	Sfx.play("dodge", -7.0, 1.0)
 	return true
 
 
@@ -1353,7 +1235,7 @@ func dodge_origin() -> Vector3:
 	return _dodge_from
 
 
-## 完美闪避（由刀客在判定帧调用）：画面骤慢再加速；原地留一道残影；1s 内的下一次攻击瞬移到它身边
+## 完美闪避（由刀客在判定帧调用）：画面骤慢再加速；原地留一道残影；1s 内的下一次攻击冲到它身前
 func perfect_dodge(src: Node3D) -> void:
 	_dodge_perfect = true
 	var lc := Realm.line_color(realm)
@@ -1367,7 +1249,7 @@ func perfect_dodge(src: Node3D) -> void:
 	melee.arm_warp(src, true)
 
 
-## 立刻结束闪避（闪避中按攻击：直接接瞬移斩）
+## 立刻结束闪避（闪避中按攻击：直接接冲刺斩）
 func stop_dash() -> void:
 	if _dash_left <= 0.0:
 		return
@@ -1377,7 +1259,7 @@ func stop_dash() -> void:
 		_set_dun(false)
 
 
-## 瞬移到 pos（地面闪避反击）：原地留残影，沿途一道细光，落点一圈收拢的细环；镜头平滑追上去
+## 瞬移到 pos（打怪时的瞬身、招架反斩；真人斗法不走这里）：原地留残影，沿途一道细光，落点一圈收拢的细环；镜头平滑追上去
 func warp_to(pos: Vector3, yaw: float) -> void:
 	var lc := Realm.line_color(realm)
 	var from := center()
@@ -1406,47 +1288,33 @@ func _dash(dt: float) -> void:
 		global_position.y = 0.0
 	var moved := (global_position - from).dot(_dash_dir)
 	_dash_left -= maxf(moved, 0.0)
-	if not is_light_mode():
-		_ghost_d += maxf(moved, 0.0)
-		if _ghost_d >= GHOST_STEP:
-			_ghost_d = fmod(_ghost_d, GHOST_STEP)
-			Vfx.body_ghost(visual, _ghost_color(), 0.45, 0.26)
+	#flight.dash_trail(maxf(moved, 0.0))      # 沿途甩几道贴身的速度线（2026-12-17 改成闪避残影，见 blink）
+	_ghost_d += maxf(moved, 0.0)
+	if _ghost_d >= _ghost_step:
+		_ghost_d = fmod(_ghost_d, _ghost_step)
+		Vfx.body_ghost(visual, _ghost_color(), 0.45, 0.26)
 	if _dash_left <= 0.01 or moved < want * 0.3:
 		_end_dash()
 
 
 func _end_dash() -> void:
 	_dash_left = 0.0
-	if is_light_mode():
-		var fx: float = realm["fx"]
-		Vfx.dash_end(center() + _dash_dir * 0.6, _dash_dir, Realm.line_color(realm), fx)
 	if Vector2(_dash_dir.x, _dash_dir.z).length() > 0.1:
 		face_now(atan2(-_dash_dir.x, -_dash_dir.z))
 	if st == St.FLY:
-		# 空中：带着遁速继续飞，不在半空急停
-		velocity = _dash_dir * float(realm["speed"])
-		_burst_hold = 0.3
+		# 空中：带着巡航速度继续飞，不在半空急停（下一帧 fl_ctl.gd 的 tick 接过这个速度）
+		velocity = _dash_dir * flight_speed()
 	elif st == St.AIR:
 		velocity = _dash_dir * AIR_SPEED * 0.6
 	else:
 		velocity = Vector3(_dash_dir.x, 0.0, _dash_dir.z) * 6.0
 
 
-## 遁光开关：切换光剑形态（过渡见 _update_morph），并通知飞剑阵同步隐藏
+## 高速机动开关（玩法）：通知飞剑阵同步收起
 func _set_dun(on: bool) -> void:
 	if dun_active == on:
 		return
 	dun_active = on
-	for m in _motes:
-		m.visible = on
-	if on:
-		for t in _trails:
-			t.clear()
-		for t in _mote_trails:
-			t.clear()
-		_update_dun_fx(0.0, speed())  # 当帧就把剑芒/剑影摆到位，不留一帧错位
-	else:
-		Vfx.reappear(center(), Realm.line_color(realm))
 	dun_changed.emit(on)
 
 
@@ -1474,6 +1342,10 @@ func _kit_jump() -> bool:
 	return _kit_hook("jump_press") and bool(kit.call("jump_press"))
 
 
+# 主角的帧更新只省重复的变换访问，基线保留原来的写入顺序。
+static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+
+
 func _process(dt: float) -> void:
 	kit_drv = false
 	_blink_cd -= dt
@@ -1484,6 +1356,11 @@ func _process(dt: float) -> void:
 			_dodge_age = INF
 	if _shift_t >= 0.0:
 		_shift_t += dt
+	# 受击前的瞬身余程与按下缓冲都不能跨过房间回拉。冷却、角色和技能时钟照常推进。
+	if room_forced:
+		stop_dash()
+		_blink_buf = 0.0
+		_shift_t = -1.0
 	if _blink_buf > 0.0:
 		_blink_buf -= dt
 		if blink():
@@ -1499,7 +1376,12 @@ func _process(dt: float) -> void:
 	if _downed:
 		melee.rig.w_up_target = 1.0      # 趴着：上身、腿都交给倒地姿势（player_melee 的 tick 按它自己的状态写过一遍）
 		melee.rig.w_leg_target = 1.0
-	if ult.active:
+	# 本人位置已由同步帧校正，再执行本地移动会把输入速度叠到受击推力上。
+	if room_forced:
+		velocity = Vector3.ZERO
+		if st == St.AIR:
+			_air_t += dt
+	elif ult.active:
 		velocity = Vector3.ZERO  # 大罡剑阵：原地定身
 	elif _dash_left > 0.0:
 		_dash(dt)
@@ -1519,28 +1401,24 @@ func _process(dt: float) -> void:
 		_slam_t += dt
 		if _slam_t >= SLAM_RECOVER or st != St.GROUND:
 			_slam_t = -1.0
-	global_position.x = clampf(global_position.x, -bound, bound)
-	global_position.z = clampf(global_position.z, -bound, bound)
+	# 常态在边界内，避开两次世界变换写入。触边仍按原顺序夹 X、Z。
+	var pos: Vector3 = global_position
+	if _pf98b_base or pos.x < -bound or pos.x > bound or pos.z < -bound or pos.z > bound:
+		global_position.x = clampf(global_position.x, -bound, bound)
+		global_position.z = clampf(global_position.z, -bound, bound)
 	var fx: float = realm["fx"]
 	var ratio := 0.0
 	if st == St.FLY:
-		ratio = speed() / float(realm["speed"])
+		ratio = speed() / flight_speed()
 	cam.set_speed(ratio, fx)
 	cam.vertigo_on = st == St.FLY and dun_active and realm_idx >= 3
-	if st != St.FLY and _surge != -1:
-		_surge = -1
-	if _boom_t < BOOM_DUR:
-		_boom_t += dt
-		if _boom_k > 0.0 and st == St.FLY:
-			var be := 1.0 - _boom_t / BOOM_DUR
-			Vfx.warp_pos = center()
-			Vfx.warp_k = maxf(Vfx.warp_k, _boom_k * be * be)
 	_air_boost_tick(dt)
+	flight.visual_tick(dt)      # 燃烧热度 / 音爆 / 飞行姿势的程度（在 _update_visuals 之前：姿势这一帧就用）
 	_update_visuals(dt)
 
 
 ## 空战疾行（长按 Shift 加速，且有方向输入）：前冲 / 左右平移分量交给镜头（CameraRig.air_boost）和身体姿态（_boost_pose）；
-## 刚按住时迸一圈破空细环；化作遁光后由光剑丝线出效果，人形（施法中）时隔 BOOST_GHOST 秒留一道淡残影、身后拖一束细风丝
+## 刚按住时迸一圈破空细环；疾行中身前是气流罩（fl_ctl.visual_tick）、身后拖一束细风丝
 func _air_boost_tick(dt: float) -> void:
 	var want := Vector2.ZERO
 	var iv := Vector2.ZERO
@@ -1553,19 +1431,12 @@ func _air_boost_tick(dt: float) -> void:
 	if on and not _boost_on:
 		var d := _fly_basis() * Vector3(iv.x, 0.0, iv.y)
 		d = d.normalized() if d.length_squared() > 1e-4 else _fly_basis() * Vector3.FORWARD
-		_dun_dir = d  # 起步时速度还小，光剑先朝输入方向摆好
 		Vfx.dash_start(center(), d, Realm.line_color(realm), 0.4)
 		Sfx.play("swing", -10.0, 0.7)
 		cam.fov_punch(3.0)
 		cam.add_trauma(0.05)
-		_boost_ghost = 0.0
 	_boost_on = on
-	var fast := on and not dun_active and speed() > AIR_SPEED * 1.15
-	if fast:
-		_boost_ghost -= dt
-		if _boost_ghost <= 0.0:
-			_boost_ghost = BOOST_GHOST
-			Vfx.body_ghost(visual, _ghost_color(), 0.3, 0.22)
+	var fast := on and speed() > AIR_SPEED * 1.15
 	if _boost_wind != null:
 		_boost_wind.emitting = fast
 		if fast:
@@ -1641,8 +1512,10 @@ func _ground(dt: float) -> void:
 		# 2026-11-20：低境界（炼气 / 筑基，没有腾空空战）跳起来之后再按一下跳 = 御剑起飞。
 		# 手机上就是连点两下「跳」（原来只有长按 0.4 秒这一种，很多人不知道炼气也能飞）；键盘是空格两下，F 照旧
 		if Input.is_action_just_pressed("jump") and not is_light_mode() and not slam_lock and not melee.busy() and not dead:
-			if not _kit_jump():
-				toggle_flight()
+			_kit_jump()
+			# 2026-12-17：通用飞行入口注释掉（见 _unhandled_input），二段跳不再起飞
+			#if not _kit_jump():
+			#	toggle_flight()
 			return
 		velocity.y -= GRAVITY * mdt * melee.grav_mul
 	if melee.engaged() and Combat.frozen():
@@ -1659,10 +1532,14 @@ func _ground(dt: float) -> void:
 
 ## 地面起跳
 func jump() -> bool:
+	# 触屏可直接调用此入口，仍须服从本人受击位移。
+	if room_forced:
+		return false
 	if st != St.GROUND or not is_on_floor() or not melee.can_jump() or _downed:
 		return false
 	velocity.y = 8.5 + realm_idx * 1.2
 	melee.on_jump()
+	Sfx.play("jump", -13.0)
 	return true
 
 
@@ -1672,22 +1549,8 @@ func hit_shake(sec: float) -> void:
 
 
 func _takeoff(dt: float) -> void:
-	_takeoff_t += dt
-	var u := clampf(_takeoff_t / _takeoff_dur, 0.0, 1.0)
-	var h: float = realm["rise"]
-	# 线性减速上冲，总位移 = rise，到顶时速度归零
-	velocity = Vector3.UP * (2.0 * h / _takeoff_dur) * (1.0 - u)
-	move_and_slide()
-	if u >= 1.0:
-		st = St.FLY
-		if is_light_mode():
-			# 到顶后向镜头前方破空而出：三段冲刺的第一段
-			_burst_hold = SURGE_GAP + 0.08
-			_surge_fire(0, cam.flat_forward())
-		elif realm_idx >= 1:
-			_surge = -2
-		else:
-			_surge = -1      # 2026-11-21：炼气御剑不放三段冲刺的音爆，起飞后直接按遁速平稳加速（用户要求）
+	# 2026-12-14 FL-02：下蹲蓄力一拍 → 蹬地爆发上冲（先猛后缓）→ 不等停稳直接转入飞行，都在 scripts/flight/fl_impact.gd
+	flight.takeoff_tick(dt)
 
 
 ## 镜头俯仰 → 飞行俯仰：默认俯视角对应平飞，低头/抬头到镜头极限时接近垂直下降/上升
@@ -1701,54 +1564,28 @@ func _fly_basis() -> Basis:
 	return Basis.from_euler(Vector3(_fly_pitch(), cam.yaw, 0.0))
 
 
+func flight_speed() -> float:
+	# 巡航、冲刺和特效统一读取境界速度，避免它们采用不同档位。
+	return float(realm["speed"])
+
+
 func _fly(dt: float) -> void:
 	if is_light_mode() and Input.is_action_just_pressed("jump"):
 		_fly_to_air()
 		return
-	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	# 飞行方向完全跟随镜头：前后沿镜头视线（含俯仰），左右水平平移
-	var dir := _fly_basis() * Vector3(iv.x, 0.0, iv.y)
-	if dir.length() > 1.0:
-		dir = dir.normalized()
-	var base: float = realm["speed"]
-	var has_input := dir.length() > 0.05
-	if has_input:
-		_burst_hold = 0.0
-	_burst_hold -= dt
-	# 三段冲刺：每段限一个速度上限，到点接下一段；松手（也过了起飞那一下的惯性）就不接了
-	var cap := 1.0
-	if _surge == -2 and has_input:
-		_surge_fire(0, dir)
-	elif _surge >= 0:
-		_surge_t += dt
-		if not has_input and _burst_hold <= 0.0:
-			_surge = -1
-		elif _surge < 2 and _surge_t >= SURGE_GAP:
-			_surge_fire(_surge + 1, dir if has_input else _surge_dir)
-		elif _surge == 2 and _surge_t >= SURGE_TAIL:
-			_surge = -1
-	if _surge >= 0:
-		cap = SURGE_CAP[_surge]
-	var top := base * cap * (float(realm["boost"]) if sprinting() else 1.0)
-	if has_input or _burst_hold <= 0.0:
-		var acc := base * (3.0 if has_input else 1.6)
-		velocity = velocity.move_toward(dir * top, acc * dt)
-	var ceil_h: float = realm["ceiling"]
-	if ceil_h > 0.0:
-		ceil_h += ground_ref
-	if ceil_h > 0.0 and global_position.y > ceil_h - 3.0:
-		# 飞行高度上限（炼气 / 筑基）：快到了就不再往上升。2026-11-21 改：已经在上限之上（脚下突然空了——断崖、海、云海、炸出来的坑，
-		# 上限跟着地面一起掉下去）时只是不许再升，不往下拽；原来按 (上限 - 高度) × 2 往下拉，飞过深坑会被拽进坑里
-		velocity.y = minf(velocity.y, maxf((ceil_h - global_position.y) * 2.0, 0.0))
-	move_and_slide()
-	if global_position.y < 0.0:
-		global_position.y = 0.0
+	# 2026-12-14 超能飞行：惯性加速 / 拐弯 / 加力 / 升限 / 耗蓝 / 撞穿建筑都在 fl_ctl.gd（方向仍然完全跟随镜头）
+	flight.tick(dt)
 
 
 ## 空战：人形悬空，移动方向跟随镜头（低头下降、抬头上升），没有输入时就地悬停；
 ## 刚腾空的 AIR_RISE 秒内向上托起。往下飞碰到地面 / 平台顶面即落地
 func _air(dt: float) -> void:
 	_air_t += dt
+	# 对齐 _tick_gather 的原地接管。若先读移动键，上一帧的停步会被本机加速度覆盖。
+	# 正式房的蓄重也要停步，不能在原地读招期间把玩家移动余额留到下一步。
+	if room_focus == "gather" or room_focus == "charge":
+		velocity = Vector3.ZERO
+		return
 	if Input.is_action_just_pressed("jump"):
 		_kit_jump()      # 2026-12-02 凡阶 3C：空战里按跳归传承 kit（踏云 / 荡丝）；kit 没写 = 和原来一样（空战按跳本来不做事）
 	if air.drives():
@@ -1764,6 +1601,10 @@ func _air(dt: float) -> void:
 	if dir.length() > 1.0:
 		dir = dir.normalized()
 	var want := dir * AIR_SPEED * (AIR_SPRINT if sprinting() else 1.0) * air.move_mul()
+	# 与 air_melee.move_mul 顺序相同，只减主动速度，原有托举和余速不截断。
+	if room_focus == "guard":
+		want *= 0.35
+	want *= room_pace
 	var rising := _air_t < AIR_RISE
 	if rising:
 		want.y = maxf(want.y, AIR_RISE_V * (1.0 - _air_t / AIR_RISE))
@@ -1777,8 +1618,24 @@ func _air(dt: float) -> void:
 		if global_position.y < 0.0:
 			global_position.y = 0.0
 		return
-	velocity = velocity.move_toward(want, AIR_ACC * (3.0 if rising else 1.0) * dt)
-	var ceil_h: float = realm["ceiling"]
+	# air_melee._tick_dash 的初速、转向与近身阻挡，仍走原来的天花板和碰撞。
+	var pushing := room_wind.is_finite() and room_focus == "" and sprinting() and iv.length() > 0.3
+	if pushing:
+		var axis := dir.normalized()
+		if _wind_t == 0.0:
+			_wind_v = axis * maxf(velocity.dot(axis), air.DASH_SPD * 0.4)
+		_wind_t += dt
+		_wind_v = _wind_v.lerp(axis * air.DASH_SPD * clampf(_wind_t / air.DASH_ACC, 0.5, 1.0), 1.0 - exp(-air.DASH_TURN * dt))
+		var delta_to := room_wind - center()
+		var n := delta_to.normalized()
+		var into := _wind_v.dot(n)
+		velocity = _wind_v - n * maxf(0.0, into - maxf(0.0, delta_to.length() - room_gap) * 10.0)
+	else:
+		if _wind_t > 0.0:
+			velocity = velocity.limit_length(AIR_SPEED * 1.6)
+			_wind_t = 0.0
+		velocity = velocity.move_toward(want, AIR_ACC * (3.0 if rising else 1.0) * dt)
+	var ceil_h := float(realm["ceiling"])
 	if ceil_h > 0.0:
 		ceil_h += ground_ref
 	if ceil_h > 0.0 and global_position.y > ceil_h - 3.0:
@@ -1804,21 +1661,20 @@ func _touching_floor() -> bool:
 
 func _update_visuals(dt: float) -> void:
 	var spd := speed()
-	var base: float = realm["speed"]
+	var base := flight_speed()
 	var flying := st != St.GROUND
 	var light := is_light_mode()
 
-	# 遁光判定：闪现全程 + 起飞全程 + 飞行中有速度时。进/出用不同阈值，悬停附近不闪；
-	# 空战中平时保持人形，长按 Shift 疾行时化作遁光（施法中除外：要现身出手）
+	# 高速机动（dun_active）判定：闪现全程 + 起飞全程 + 飞行中有速度时。进/出用不同阈值，悬停附近不闪；
+	# 空战中长按 Shift 疾行时也算（施法 / 出招中除外）
 	var want := false
 	if light and (st == St.TAKEOFF or st == St.FLY or _dash_left > 0.0):
 		want = _dash_left > 0.0 or st == St.TAKEOFF or spd > base * (0.08 if dun_active else 0.2)
 	elif st == St.AIR and _boost_on and not caster.busy() and not ult.active and not air.busy():
 		want = true
 	if st == St.DIVE:
-		want = true  # 俯冲全程是光剑
+		want = true  # 俯冲全程
 	_set_dun(want)
-	_update_morph(dt)
 
 	var hspd := Vector2(velocity.x, velocity.z).length()
 	if ult.active:
@@ -1846,41 +1702,48 @@ func _update_visuals(dt: float) -> void:
 		lean = -clampf(hspd / AIR_SPEED, 0.0, 1.5) * 0.15 - 0.35 * _boost.y
 		if air.busy():
 			lean = 0.0  # 拳脚出招：前倾交给招式姿势（spin 节点）
-	elif flying and not light:
-		lean = -clampf(hspd / base, 0.0, 1.2) * 0.3
 	elif not flying:
 		lean = -clampf(hspd / 12.0, 0.0, 1.0) * 0.12
-	var sq := _slam_squash()
-	body_root.rotation.x = lerpf(body_root.rotation.x, lean, 1.0 - exp(-8.0 * dt))
-	body_root.rotation.z = lerpf(body_root.rotation.z, -0.42 * _boost.x, 1.0 - exp(-8.0 * dt))  # 疾行侧移：向移动方向侧倾
+	var sq := flight.squash(_slam_squash())      # 砸地蹲伏 + 起飞下蹲 / 蹬出去拉长 / 落地屈膝（fl_impact.gd）
+	# 两个轴用同一条跟随曲线，共用系数而保留原来的欧拉角写入顺序。
+	var lean_k: float = 1.0 - exp(-8.0 * dt)
+	body_root.rotation.x = lerpf(body_root.rotation.x, lean, lean_k)
+	body_root.rotation.z = lerpf(body_root.rotation.z, -0.42 * _boost.x, 1.0 - exp(-8.0 * dt) if _pf98b_base else lean_k)  # 疾行侧移：向移动方向侧倾
 	if sq > 0.0:
 		body_root.rotation.x = -0.32 * sq  # 砸地蹲伏：上身前压
-	# 化剑收细（_morph）× 砸地蹲伏压扁（脚底是原点，压扁不会陷进地里）
-	var me := _morph * _morph * (3.0 - 2.0 * _morph)
-	body_root.scale = Vector3((1.0 - 0.9 * me) * (1.0 + 0.4 * sq), (1.0 + 0.3 * me) * (1.0 - 0.34 * sq),
-			(1.0 - 0.9 * me) * (1.0 + 0.4 * sq))
-	body_root.position.y = absf(sin(_bob)) * 0.05 if grounded else 0.0
+	# 砸地蹲伏压扁 / 蹬出去拉长（脚底是原点，压扁不会陷进地里）
+	body_root.scale = Vector3(1.0 + 0.4 * sq, 1.0 - 0.34 * sq, 1.0 + 0.4 * sq)
+	# 摆位各分量先落进同一个 Vector3，保留分量精度和随机取样顺序，只提交最终位置。
+	var body_pos: Vector3 = Vector3(0.0, absf(sin(_bob)) * 0.05 if grounded else 0.0, 0.0)
+	if _pf98b_base:
+		body_root.position.y = body_pos.y
 	if flying:
-		body_root.position.y = 0.12 + sin(Time.get_ticks_msec() * 0.003) * 0.04
-		body_root.position.y -= 0.72 * air.lie_k()  # 被砸到地面：躺平贴地
+		body_pos.y = 0.12 + sin(Time.get_ticks_msec() * 0.003) * 0.04
+		if _pf98b_base:
+			body_root.position.y = body_pos.y
+		body_pos.y -= 0.72 * air.lie_k()  # 被砸到地面：躺平贴地
+		if _pf98b_base:
+			body_root.position.y = body_pos.y
 	if _shake > 0.0:
 		_shake -= minf(dt, Combat.MAX_DT)
 		var a := 0.035 * clampf(_shake / 0.1, 0.0, 1.0)
-		body_root.position.x = randf_range(-a, a)
-		body_root.position.z = randf_range(-a, a)
+		body_pos.x = randf_range(-a, a)
+		body_pos.z = randf_range(-a, a)
+	if _pf98b_base:
+		body_root.position.x = body_pos.x
+		body_root.position.z = body_pos.z
 	else:
-		body_root.position.x = 0.0
-		body_root.position.z = 0.0
+		body_root.position = body_pos
 	_update_ascend(dt, grounded)
-	if not dun_active:
-		var move := clampf(hspd / 7.0, 0.0, 1.0) if grounded and not melee.busy() else 0.0
-		var adt := Combat.cdt(dt) if melee.engaged() or air.busy() else dt
-		hero.animate(adt, _bob, move, not flying and not grounded, flying)
-		melee.post_animate(adt)
-		spin.rotation = air.spin_euler() if st == St.AIR else Vector3.ZERO
-		_boost_pose()  # 放在施法姿势之前：边疾行边施法时手臂听施法的
-		caster.apply_pose(hero)
-		ult.apply_pose(hero)
+	var move := clampf(hspd / 7.0, 0.0, 1.0) if grounded and not melee.busy() else 0.0
+	var adt := Combat.cdt(dt) if melee.engaged() or air.busy() else dt
+	hero.animate(adt, _bob, move, not flying and not grounded, flying)
+	melee.post_animate(adt)
+	spin.rotation = air.spin_euler() if st == St.AIR else Vector3.ZERO
+	_boost_pose()  # 放在施法姿势之前：边疾行边施法时手臂听施法的
+	caster.apply_pose(hero)
+	ult.apply_pose(hero)
+	flight.pose(dt)      # 超人式飞行姿势：整身朝飞行方向趴平、拐弯侧倾（起飞举拳上升、俯冲头朝下）
 	# 2026-11-24 重伤倒地：整身往前趴下（脚底为轴），胸口垫高一点别扎进地里
 	_down_k = move_toward(_down_k, 1.0 if _downed else 0.0, dt * 4.0)
 	if _down_k > 0.0:
@@ -1889,15 +1752,13 @@ func _update_visuals(dt: float) -> void:
 		body_root.position.y += 0.28 * dk
 		if _downed and melee.rig.last_name != "hd_down" and melee.rig.time() > 0.35:
 			melee.rig.play("hd_down")
-	# 2026-11-24 持剑的英雄（苍鸿）：剑一直在手上（化作遁光 / 陨落时跟人一起不见）
+	# 2026-11-24 持剑的英雄（苍鸿）：剑一直在手上（陨落时跟人一起不见）
 	if blade_always() and melee.sword != null:
-		melee.sword.visible = visual.visible and not dun_active and _morph < 0.5
+		melee.sword.visible = visual.visible
 		if melee.sword.scale.x != 1.0:
 			melee.sword.scale = Vector3.ONE
 	melee_k = lerpf(melee_k, 1.0 if melee.engaged() else 0.0, 1.0 - exp(-6.0 * dt))
 
-	var riding := flying and not light
-	foot_sword.visible = riding
 	if _wind != null:
 		var wind_on := flying and int(realm["mode"]) == Realm.Mode.WIND and spd > 3.0
 		_wind.emitting = wind_on
@@ -1906,37 +1767,11 @@ func _update_visuals(dt: float) -> void:
 			var wf := velocity / spd
 			_wind.global_basis = Basis.looking_at(wf, Vector3.UP if absf(wf.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
 
-	_update_dun_fx(dt, spd)
-
-	_spin += dt * (6.0 + spd * 0.12)
-	for i in _trails.size():
-		if light:
-			_trails[i].emitting = dun_active
-		else:
-			_trails[i].emitting = riding and spd > 3.0 and i == 0
-	for t in _mote_trails:
-		t.emitting = dun_active
-
-
-## 人形 ↔ 光剑的过渡：身形收细拉长、整身染成遁光色，光剑从剑心长出并由竖直转向飞行方向；
-## 完全化剑后人形隐去。反向时光剑缩回、人形由光色褪回原色
-func _update_morph(dt: float) -> void:
-	var goal := 1.0 if dun_active else 0.0
-	if _morph == goal:
-		return
-	# 闪现、俯冲、砸地现身都几乎瞬间完成
-	var quick := _dash_left > 0.0 or st == St.DIVE or _slam_t >= 0.0
-	var dur := MORPH_DASH if quick else (MORPH_IN if dun_active else MORPH_OUT)
-	var was := _morph
-	_morph = move_toward(_morph, goal, dt / dur)
-	var lc := Realm.line_color(realm)
-	if was < 1.0 and _morph >= 1.0:
-		Vfx.sword_form(center(), lc)
-	var e := _morph * _morph * (3.0 - 2.0 * _morph)
-	visual.visible = _morph < 1.0 and not (dead and st == St.AIR)    # 空战里陨落：身形已经溃散
-	hero.set_glow(minf(e * 1.6, 1.0), lc)
-	_lsword.visible = _morph > 0.0
-	_tip.visible = _morph > 0.0
+	# 贴地犁地：高速机动（飞行 / 闪现 / 空战疾行）贴着地面时都有
+	if dun_active:
+		_dun_scrape(dt, spd)
+	else:
+		_scrape_cut()
 
 
 ## 遁光贴着地面飞：锋芒把地皮犁开，沿途留下一道地裂、两侧翻起碎石、溅起小碎块（ground_scar.gd）。不用觉醒，哪个境界都有。
@@ -1988,65 +1823,3 @@ func _slam_squash() -> float:
 		return _slam_t / 0.04
 	var u := clampf((_slam_t - 0.04) / (SLAM_RECOVER - 0.04), 0.0, 1.0)
 	return 1.0 - u * u * (3.0 - 2.0 * u)
-
-
-## 光剑摆位：剑心在身体中心，剑尖朝飞行方向，剑面朝向镜头；长度有像素下限，远镜头下仍读得出剑形
-func _place_light_sword() -> void:
-	var e := _morph * _morph * (3.0 - 2.0 * _morph)
-	var c := center()
-	var length := maxf(LSWORD_LEN, Vfx.px_size(c) * 64.0) * lerpf(0.35, 1.0, e)
-	var f := Vector3.UP.lerp(_dun_dir, e)
-	f = f.normalized() if f.length_squared() > 1e-4 else _dun_dir
-	_lsword_tail = c - f * length * 0.5
-	var to_cam := Vector3.BACK
-	var vc := get_viewport().get_camera_3d()
-	if vc != null:
-		to_cam = (vc.global_position - c).normalized()
-	var x := f.cross(to_cam)
-	if x.length_squared() < 1e-5:
-		x = f.cross(Vector3.FORWARD if absf(f.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT)
-	x = x.normalized()
-	# 光剑网格从剑首 y≈-0.52 到剑尖 y=0.72，全长 1.24、中点 y=0.1
-	var s := length / 1.24
-	_lsword.global_transform = Transform3D(Basis(x * s, f * s, x.cross(f) * s), c - f * (0.1 * s))
-	(_tip.material_override as ShaderMaterial).set_shader_parameter("alpha", e)
-	Vfx.place_streak(_tip, c + f * length * 0.05, f, length * 1.35, length * 0.2)
-
-
-## 光剑、伴飞剑影、剥落细丝的摆位
-func _update_dun_fx(dt: float, spd: float) -> void:
-	if st == St.DIVE:
-		_dun_dir = _dive_dir  # 蓄势上提那一拍剑尖也朝下
-	elif spd > 0.5:
-		_dun_dir = velocity / spd
-	_glow.light_energy = lerpf(_glow.light_energy, 0.5 if dun_active else 0.0, 1.0 - exp(-10.0 * dt))
-	if _fila != null and _fila.emitting != dun_active:
-		_fila.emitting = dun_active
-	if dun_active or _morph > 0.0:
-		_place_light_sword()
-	if not dun_active:
-		_scrape_cut()
-		return
-	_dun_scrape(dt, spd)
-	var c := center()
-	var f := _dun_dir
-	var px := Vfx.px_size(c)
-
-	if _fila != null:
-		var up := Vector3.UP if absf(f.dot(Vector3.UP)) < 0.98 else Vector3.BACK
-		_fila.global_basis = Basis.looking_at(f, up)
-
-	# 微型剑影：错落跟在头部后方、绕轨迹缓慢转动，剑尖朝前
-	_mote_ang += dt * 1.6
-	var r := _dun_side()
-	var u := r.cross(f)
-	var k := clampf(px * 110.0, 1.0, 2.4)
-	var mlen := clampf(px * 30.0, 0.5, 2.6)
-	var n := _motes.size()
-	for i in n:
-		var ang := _mote_ang + TAU * float(i) / float(n) + 0.6
-		var rad := (0.7 + 0.2 * float(i % 2)) * k
-		var back := (1.0 + 1.1 * float(i)) * k
-		var p := c - f * back + (r * cos(ang) + u * sin(ang)) * rad
-		Vfx.place_streak(_motes[i], p, f, mlen, mlen * 0.24)
-		_mote_pos[i] = p - f * mlen * 0.5

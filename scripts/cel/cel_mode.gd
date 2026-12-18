@@ -4,23 +4,22 @@ extends Node
 ## 2026-12-08 晚用户：「我非常喜欢这个三渲二完整体的风格，以后起游戏都默认用这个风格」→ 电脑上正常开游戏默认 3 档（全套）；
 ##   自检 / 录像（带 `--` 参数、走测试存档的那些）照旧默认 0 档，免得别的自检截图变样，要开加 `--cel`；试玩用的 `--max-lv` 算正常开游戏（默认开）。
 ##   `--cel=0` / `--no-cel` 强制关。
-## 档位（运行中 F8 轮换；启动参数 `--cel` = 3 档，`--cel=0~3` 指定）：
+## 档位（运行中在 F10 GM 面板「画面」页改；启动参数 `--cel` = 3 档，`--cel=0~3` 指定）：
 ##   0 关（原画面）
 ##   1 光照 + 调色 + 地形（大世界和主城，地表都是 block_world.gdshader）：环境光换成一块纯色的浅蓝紫（= 暗部颜色）、主光 = 受光色 − 暗部色、硬阴影、线性色调映射、
 ##     去掉 SSAO / 调色表 / 高度雾，远景改成按距离的淡雾；方块地表换三渲二着色器（两段明暗、平涂、提亮加饱和）
 ##   2 + 角色和怪：主角 / 道友皮肤、方块人、怪的模型换三渲二材质（两段明暗 + 交界网点 + 受光侧硬边缘光）
-##   3 + 描边：全屏一遍，只给角色和怪描线（场景不描，参考图的场景没有线）；F7 切「场景也描」做对照
+##   3 + 描边：全屏一遍，只给角色和怪描线（场景不描，参考图的场景没有线）；GM 面板「画面」页切「场景也描」做对照
 ## 做法：
 ##   · 地形 / 皮肤 / 方块人是代码搭的 ShaderMaterial，共用几个着色器资源 → 直接把资源的代码换成 shaders/cel/ 下的版本（所有材质一起变，关掉换回）
 ##   · 怪的模型是 StandardMaterial3D → 按原材质转一份 shaders/cel/creature_cel.gdshader，用表面覆盖材质挂上；之后新出生的怪（node_added）也挂
 ##   · 环境 / 主光每帧在 raid_manager 的区域渐变之后覆盖（process_priority 高），关掉时按快照还原
-## 调参（12-08 晚用户：「做一个工具，把一些能调的参数给我，我自己来调」）：游戏里 F9 开关面板（cel_tuner.gd），参数表和存档在 cel_tune.gd。
-## 怎么拍对照：`-- --raid-shot --cel-shot [区域序号…]`（scripts/cel/cel_shot.gd）。
+## 调参（12-08 晚用户：「做一个工具，把一些能调的参数给我，我自己来调」）：游戏里 F10 GM 面板「画风」页（cel_tuner.gd），参数表和存档在 cel_tune.gd。
+## 怎么拍对照：`-- --hub-shot --cel-hub [--cel-scenes]`（scripts/cel/cel_shot.gd；老的 `--raid-shot --cel-shot` 区域对照 2026-12-10 删了）。
 ## 故意不写 class_name：用 load / preload 引用。
 
 const SWAPS := [
 	["res://shaders/block_world.gdshader", "res://shaders/cel/block_world_cel.gdshader", 1],
-	["res://shaders/block_sky.gdshader", "res://shaders/cel/block_sky_cel.gdshader", 1],
 	["res://shaders/hero_skin.gdshader", "res://shaders/cel/hero_skin_cel.gdshader", 2],
 	["res://shaders/block.gdshader", "res://shaders/cel/block_cel.gdshader", 2],
 ]
@@ -28,11 +27,10 @@ const SWAPS := [
 ##   · 暗部往灰拉（SHADOW_SAT，各区配色表里的 ssat）：原来的暗部是很饱和的蓝紫，涩谷定下的是灰蓝
 ##   · 主光 = 受光色 − 暗部色，在线性空间里减（原来在屏幕色里直接减，受光面偏粉灰；减对了受光面才是配色表里那个暖白）
 ##   · 场景也描轮廓线（LINES：各场景的浓度 / 淡没距离），F7 关 / 开
-##   · 天空 block_sky 换三渲二版：云边硬切 + 三档平涂、太阳亮晕收小（涩谷那边用户嫌「天空过曝」）
 ##   · 斗法场 / 试剑台 / 教学场也接管：地面着色器运行时插进 cel_light（INJECT），环境 / 主光按各自配色（BRAWL / TEST）
 const SHADOW_SAT := 0.72
 ## 各场景的场景描线：[浓度, 淡没距离（米）, 深度阈值倍数（方块地形大一点：小台阶不描，只描树 / 房子 / 山崖这种明显的前后关系）]
-const LINES := {"raid": [0.7, 260.0, 2.0], "hub": [0.7, 220.0, 2.0], "ex": [0.7, 240.0, 2.0], "brawl": [0.6, 170.0, 1.0], "test": [0.6, 170.0, 1.0]}
+const LINES := {"raid": [0.7, 260.0, 2.0], "ex": [0.7, 240.0, 2.0], "brawl": [0.6, 170.0, 1.0], "test": [0.6, 170.0, 1.0]}
 ## 试剑台 / 教学场：灰色白场，暗部是中性偏冷的浅灰、受光是白
 const TEST := {"shadow": Color(0.64, 0.66, 0.74), "lit": Color(1.02, 1.0, 0.96)}
 ## 试剑台（老大厅）原来的环境曝光高，同一套 TEST 配色在这里整体暗两成（对照截图量的）：单独一份、亮 1.25 倍
@@ -57,10 +55,6 @@ const PAL := [
 	{"shadow": Color(0.53, 0.61, 0.93), "lit": Color(1.01, 0.97, 0.91), "top": Color(0.15, 0.48, 0.98), "hor": Color(0.78, 0.91, 1.0), "haze": Color(0.82, 0.91, 1.0), "haze_k": 0.45, "ssat": 0.72},
 	{"shadow": Color(0.44, 0.40, 0.72), "lit": Color(0.93, 0.87, 0.97), "top": Color(0.22, 0.18, 0.48), "hor": Color(0.66, 0.54, 0.90), "haze": Color(0.60, 0.52, 0.86), "haze_k": 0.48, "ssat": 0.9},
 ]
-## 主城的三渲二配色：粉紫晚霞的全景天空不动，雾是晚霞的粉。亮度 12-08 调了三回：不改光照时整片发白（用户「太亮」）→ 收到比原画面暗 4%（用户「又太暗」）
-## → 现在比原画面亮 5% 上下（_tasks/cel 量的画面平均亮度）
-## 12-08 晚饱和度那一轮：暗部亮度不动、只把颜色调蓝一点（.2126R + .7152G + .0722B 和原来一样是 0.594）
-const HUB := {"shadow": Color(0.58, 0.57, 0.88), "lit": Color(0.93, 0.86, 0.86), "ssat": 0.85, "haze": Color(0.95, 0.83, 0.90), "haze_k": 0.4, "sky_expo": 0.94}
 ## 沙海古墟 / 天工秘所（ex_level.gd，新两关）：自己有昼夜循环（白天 600 秒 / 黑夜 600 秒）、沙暴、地下洞窟三套天色，雾和天空它自己每帧在调。
 ## 三渲二在这两张图只接管明暗（暗部 = 环境光、受光 = 主光）：按它的 night_k / 洞窟 / 沙暴在这几档之间渐变；雾照它的，天空白天加一点蓝
 ## （12-08 晚：一开始当成大世界按坐标取配色，沙子被染成橘粉、天工石地偏粉紫；天工的灰石地暗部太蓝也会显得粉紫，所以它的暗部偏中性）
@@ -84,13 +78,12 @@ const ENV_KEYS := ["ambient_light_source", "ambient_light_color", "ambient_light
 		"adjustment_enabled", "adjustment_saturation", "adjustment_contrast", "adjustment_brightness", "adjustment_color_correction",
 		"glow_enabled", "glow_intensity", "glow_bloom", "glow_hdr_threshold", "glow_blend_mode"]
 const SUN_KEYS := ["light_color", "light_energy", "shadow_blur", "shadow_opacity", "light_angular_distance"]
-const SKY_KEYS := ["top_col", "hor_col", "low_col"]
 
 static var level := 0
 
 var main: Node
 var world_lines := 0.0            # 场景也描线的浓度（cel_shot 对照用；和调参面板的「场景也描线」、场景默认 LINES 取大的）
-var lines_user := -1.0            # F7 切出来的场景描线浓度（-1 = 跟场景默认）
+var lines_user := -1.0            # GM 面板切出来的场景描线浓度（-1 = 跟场景默认）
 var scene_lines := 0.0            # 关卡要场景也描线（12-09 涩谷 city_level 每帧设、离场归 0）：同样取大的；scene_far = 场景线淡没的距离
 var scene_far := 120.0
 var _tuner: CanvasLayer
@@ -100,7 +93,6 @@ var _env: Environment
 var _sun: DirectionalLight3D
 var _snap_env := {}
 var _snap_sun := {}
-var _snap_sky := {}
 var _cmat := {}                   # 原材质 → 三渲二材质
 var _dressed: Array[WeakRef] = []
 var _ink: MeshInstance3D
@@ -135,27 +127,11 @@ func _exit_tree() -> void:
 	set_level(0)
 
 
-func _unhandled_input(e: InputEvent) -> void:
-	var k := e as InputEventKey
-	if k == null or not k.pressed or k.echo:
-		return
-	if k.keycode == KEY_F8:
-		set_level((level + 1) % 4)
-		_toast()
-	elif k.keycode == KEY_F7 and level >= 3:
-		lines_user = 0.0 if _lines_now()[0] > 0.0 else 0.6
-		world_lines = 0.0
-		_toast()
-	elif k.keycode == KEY_F9:
-		toggle_tuner()
-		get_viewport().set_input_as_handled()
-
-
 func cur_level() -> int:
 	return level
 
 
-## 调参面板（F9）：第一次打开才建
+## 单独弹出调参面板（只剩 cel_shot.gd 的自检用；平时在 F10 GM 面板「画风」页）：第一次打开才建
 func toggle_tuner() -> void:
 	if _tuner == null or not is_instance_valid(_tuner):
 		_tuner = (load(TUNER) as GDScript).new()
@@ -362,9 +338,7 @@ func _process(dt: float) -> void:
 			_ink_mat.set_shader_parameter(k, Tune.val(k))
 	if level < 1:
 		return
-	# 光照 / 环境只在地表用方块世界着色器的地方改：大世界（配色表按区域）和主城（12-08 用户：「大厅这个场景光照太亮了」——
-	# 主城的地面 / 建筑也是 block_world.gdshader，换了三渲二代码却还在原来那套亮环境光 + 电影感色调映射 + 粉雾下面，整片发白）。
-	# 斗法场的地面是自己的着色器，没换，光照照原样
+	# 光照 / 环境按场景改（_scene）：学院大厅的光照归它自己的昼夜管，不在这里改（老主城那套 2026-12-12 删了）
 	var mode := _scene()
 	if mode == "":
 		if _env != null:
@@ -377,7 +351,7 @@ func _process(dt: float) -> void:
 		_grab(env, sun)
 	if _env == null:
 		return
-	var p: Dictionary = HUB
+	var p: Dictionary = {}
 	match mode:
 		"raid":
 			p = _pal()
@@ -389,7 +363,7 @@ func _process(dt: float) -> void:
 			p = TEST if main.get("level") != null else HALL
 	# 暗部往灰拉（12-09 涩谷那套）：大世界按区域配色表的 ssat，新两关只在白天拉（夜里 / 洞窟的蓝留着）
 	var ssat := SHADOW_SAT
-	if mode == "raid" or mode == "hub":
+	if mode == "raid":
 		ssat = float(p.get("ssat", SHADOW_SAT))
 	elif mode == "ex":
 		ssat = lerpf(1.0, SHADOW_SAT, float(p.get("day_k", 0.0)))
@@ -412,7 +386,7 @@ func _process(dt: float) -> void:
 	# 远景：按距离淡进一层天色（参考图远处的楼微微发白）。大世界不要高度雾（谷底、柱脚一片白）；主城留着（岛下面的云海靠它）
 	# 新两关的雾照它自己的（夜里 / 洞窟 / 沙暴的雾是玩法的一部分）
 	# 斗法场 / 试剑台 / 教学场的雾也照它们自己的（星界地平线 / 灰场）
-	if mode == "raid" or mode == "hub":
+	if mode == "raid":
 		_fog(e, p, mode)
 	e.adjustment_enabled = true
 	e.adjustment_color_correction = null
@@ -420,7 +394,7 @@ func _process(dt: float) -> void:
 	e.adjustment_contrast = Tune.val("env_contrast")
 	e.adjustment_brightness = Tune.val("env_bright")
 	e.glow_enabled = true
-	e.glow_intensity = (0.25 if mode == "hub" else 0.35) * Tune.val("glow_k")
+	e.glow_intensity = 0.35 * Tune.val("glow_k")
 	e.glow_bloom = 0.0
 	e.glow_hdr_threshold = 1.08
 	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
@@ -440,20 +414,6 @@ func _process(dt: float) -> void:
 		var dl := d[0] as DirectionalLight3D
 		if is_instance_valid(dl):
 			dl.light_energy = 0.0
-	var sm := _sky_mat()
-	if sm != null and mode == "ex":
-		if _sky_kind == "block" and p.has("top"):
-			var dk := float(p["day_k"])
-			sm.set_shader_parameter("top_col", (sm.get_shader_parameter("top_col") as Color).lerp(p["top"], dk))
-			sm.set_shader_parameter("hor_col", (sm.get_shader_parameter("hor_col") as Color).lerp(p["hor"], dk))
-	elif sm != null:
-		if _sky_kind == "block":
-			sm.set_shader_parameter("top_col", p["top"])
-			sm.set_shader_parameter("hor_col", p["hor"])
-			sm.set_shader_parameter("low_col", (p["haze"] as Color).lerp(p["hor"], 0.5))
-		elif _sky_kind == "pano":
-			# 全景天空图：原来经电影感色调映射压过一道，换成线性以后会亮一截，压回去
-			sm.set_shader_parameter("exposure", float(p.get("sky_expo", 1.0)))
 
 
 ## k = 1 原色；0 = 同亮度的灰；> 1 色相不变、离灰更远
@@ -521,11 +481,15 @@ func _hub() -> Node:
 func _scene() -> String:
 	if _raid() != null:
 		var lv: Variant = main.get("level")
+		# 关卡写了 cel_own = true：光照 / 环境它自己每帧按时辰配（12-16 涩谷）。不放过它的话，挂着搜打撤就被当成老大世界，
+		# 主光和环境光每帧盖回白天的 PAL —— 天黑了，地面和楼还是大白天
+		if (lv as Node).get("cel_own") == true:
+			return ""
 		if (lv as Node).get("map_id") != null and (lv as Node).has_method("night_k"):
 			return "ex"
 		return "raid"
 	if _hub() != null:
-		return "hub"
+		return ""          # 2026-12-11 超能学院大厅：光照 / 环境归它自己的昼夜管（scripts/academy/ac_daynight.gd）；老主城那套 2026-12-12 删了
 	var lv: Variant = main.get("level") if main != null else null
 	if lv != null and is_instance_valid(lv):
 		var sc: Script = (lv as Node).get_script()
@@ -584,11 +548,6 @@ func _cur_env() -> Environment:
 	var rd := _raid()
 	if rd != null and rd.get("_env") != null:
 		return rd.get("_env")
-	var hub := _hub()
-	if hub != null:
-		var we: Variant = hub.get("_env")
-		if we != null and is_instance_valid(we):
-			return (we as WorldEnvironment).environment
 	var root := _scene_root()
 	if root != null:
 		for n: Node in root.find_children("*", "WorldEnvironment", true, false):
@@ -602,32 +561,11 @@ func _cur_sun() -> DirectionalLight3D:
 	var rd := _raid()
 	if rd != null and rd.get("_sun") != null:
 		return rd.get("_sun")
-	var hub := _hub()
-	if hub != null and hub.get("_sun") != null:
-		return hub.get("_sun")
 	# 斗法场 / 试剑台 / 教学场：带影子的那盏是主光
 	for n: Node in _scene_lights():
 		if (n as DirectionalLight3D).shadow_enabled and (n as Node3D).is_visible_in_tree():
 			return n
 	return null
-
-
-var _sky_kind := ""
-
-func _sky_mat() -> ShaderMaterial:
-	if _env == null or _env.sky == null:
-		return null
-	var sm := _env.sky.sky_material as ShaderMaterial
-	if sm == null or sm.shader == null:
-		return null
-	var path := str(sm.shader.resource_path)
-	if path.ends_with("block_sky.gdshader"):
-		_sky_kind = "block"
-	elif path.ends_with("pano_sky.gdshader"):
-		_sky_kind = "pano"
-	else:
-		return null
-	return sm
 
 
 func _pal() -> Dictionary:
@@ -652,14 +590,9 @@ func _grab(env: Environment, sun: DirectionalLight3D) -> void:
 	_sun = sun
 	_snap_env.clear()
 	_snap_sun.clear()
-	_snap_sky.clear()
 	if _env != null:
 		for k: String in ENV_KEYS:
 			_snap_env[k] = _env.get(k)
-		var sm := _sky_mat()
-		if sm != null:
-			for k: String in (SKY_KEYS if _sky_kind == "block" else ["exposure"]):
-				_snap_sky[k] = sm.get_shader_parameter(k)
 	if _sun != null:
 		for k: String in SUN_KEYS:
 			_snap_sun[k] = _sun.get(k)
@@ -674,10 +607,6 @@ func _release() -> void:
 	if _env != null:
 		for k: String in _snap_env:
 			_env.set(k, _snap_env[k])
-		var sm := _sky_mat()
-		if sm != null:
-			for k: String in _snap_sky:
-				sm.set_shader_parameter(k, _snap_sky[k])
 	if _sun != null and is_instance_valid(_sun):
 		for k: String in _snap_sun:
 			_sun.set(k, _snap_sun[k])
@@ -689,7 +618,6 @@ func _release() -> void:
 	_sun = null
 	_snap_env.clear()
 	_snap_sun.clear()
-	_snap_sky.clear()
 
 
 # ---------- 切档提示 ----------

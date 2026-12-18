@@ -7,16 +7,29 @@ extends Node3D
 ## 故意不写 class_name：用 preload 引用。
 
 const VoxelHero := preload("res://scripts/voxel_hero.gd")
+const SlimBar3D := preload("res://scripts/vivid/slim_bar_3d.gd")      # 2026-12-17 头顶小血条：圆润描边细条（同屏幕上的 slim_bar）
 const HeroSkin := preload("res://scripts/hero_skin.gd")
 const Rig := preload("res://scripts/fighter_rig.gd")
 const Poses := preload("res://scripts/combat_poses.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const AwakenFx := preload("res://scripts/awaken_fx.gd")
+const FlTune := preload("res://scripts/flight/fl_tune.gd")      # 2026-12-14 超能飞行（FL-01）：别人飞起来也趴平、烧起来
+const FlFx := preload("res://scripts/flight/fl_fx.gd")
+const FlImpactFx := preload("res://scripts/flight/fl_impact_fx.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")      # 2026-11-24 英雄系统：按对方的英雄建模型和兵器
 
+const Truce := preload("res://scripts/boss_aid/ba_truce.gd")      # 2026-12-15 BA-01 Boss 战里玩家之间休战
 const BODY_Y := 0.95
 
+# 和斗法场用同样的分档。用距离平方判断，省去每个木偶每帧开方。
+const LITE_POSE_DIST_SQ := [144.0, 900.0, 4225.0]          # 12 / 30 / 65 米
+const LITE_POSE_EVERY := [1, 2, 4, 8]
+const DESKTOP_POSE_DIST_SQ := [4900.0, 25600.0, 102400.0]   # 70 / 160 / 320 米
+const DESKTOP_POSE_EVERY := [1, 1, 2, 3]
+
 var net: Node
+# SDK 复用外观与骨架，禁止加入旧联机目标组，不能触发抓取或伤害回调。
+var room_mirror := false
 var peer_id := 0
 var player: Player            # 本机的主角
 var display_name := "道友"
@@ -25,7 +38,7 @@ var hp := 100.0
 var lv := 1
 var realm_idx := 0
 var st := 0
-var flags := 0                # 位 0 正在连发飞剑 · 位 1 对波相持中 · 位 2 渡劫中
+var flags := 0                # 位 0 正在连发飞剑 · 位 1 对波相持中 · 位 2 空着（原来是渡劫中，2026-12-10 删了）
 var qi := Color(0.9, 0.95, 1.0)   # 气劲颜色（= 他那个境界的丝线色），对波特效用
 var clash_their := 0.0        # 对波：对方累计顶了多少（他那边发来的）
 var _push_t := 0.0
@@ -56,6 +69,9 @@ var _st_a := 1.0              # 现在木偶画多实（1 = 原样）
 var _st_far := false          # 隐身中而且在 STEALTH_R 外
 const RIDE_LEN := 22.0
 const FIN_LEN := 16.0         # = kit_dragon.SL_LEN
+## 2026-12-17 VH-01 载具：第 19 位 = 开着车（20~26 位 = 哪辆 / 涂装 / 氮气 / 漂移，vehicle/vh_ctl.gd 的 BIT）
+const VEH_BIT := 1 << 19
+var _veh: Node3D = null
 var _dr_bits := 0             # 上一包的 64 / 128 / 32 / 下标 / 觉醒配色 / 驭龙那几位（边沿检测）
 var _dr_serp: Node3D = null
 var _dr_shrink := false       # 神龙正在缩回人形（缩完再放出人身）
@@ -74,6 +90,9 @@ var _got := false
 var _pose_n := -1
 var _flash := 0.0
 var _phase := 0.0
+var _pose_lod_phase := -1    # 斗法场 AI 自己初始化并由导演分档，保留 -1 以免再降一次。
+var _pose_dt := 0.0
+var _rig_dt := 0.0
 var _stale := 0.0
 var _awake_fx: AwakenFx
 ## 2026-11-21 PvP 锁定描边：本机主角当前锁定的是我（别队的真人、活着、在场）时，身上一圈红色轮廓（VoxelHero.set_lock_outline）。
@@ -89,7 +108,10 @@ static var _lk_node: Node3D = null
 
 
 func _ready() -> void:
-	add_to_group("remote_players")      # 2026-12-01 法诀斗法：飞来的法术画面按最近的木偶分敌友（fj_cast.ghost_team）
+	# 散列实例 ID 后取各档周期的公倍数，避免成批建木偶时相近的 ID 挤在同一帧。
+	_pose_lod_phase = posmod(hash(get_instance_id()), 24)
+	if not room_mirror:
+		add_to_group("remote_players")      # 2026-12-01 法诀斗法：飞来的法术画面按最近的木偶分敌友（fj_cast.ghost_team）
 	visual = Node3D.new()
 	add_child(visual)
 	# 2026-11-24：按对方的英雄建模型（握手时报过，net.players[对方]["hero"]）；没报的（老包 / 英雄系统关着）还是主角默认那个
@@ -103,19 +125,12 @@ func _ready() -> void:
 	visual.add_child(hero)
 	rig = Rig.new(hero, Node3D.new(), 1.0, 0.0, 0.5)
 	rig.cur = Poses.get_pose("f_idle")
+	# 联机木偶由同步层更新，没有旧网络身份，省去重复的换装、血条和字体初始化。
+	if room_mirror:
+		return
 	_apply_hero(hid)
-	_bar = MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.1, 0.08)
-	_bar.mesh = qm
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bm.billboard_keep_scale = true
-	bm.no_depth_test = true
-	_bar.material_override = bm
+	_bar = SlimBar3D.make(1.1, 0.085, Color("39c27a"), Color("9be36b"))
 	_bar.position.y = 2.3
-	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_bar)
 	_tag = Label3D.new()
 	_tag.font = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")      # 2026-12-08 晴空漫画风：得意黑 + 粗墨边
@@ -161,12 +176,32 @@ func set_info(info: Dictionary, is_mate: bool) -> void:
 	mate = is_mate
 	if hero != null:
 		_apply_hero(str(info.get("hero", "")))
-	for g: String in ["air_foes", "swordsmen"]:
-		if mate and is_in_group(g):
-			remove_from_group(g)
-		elif not mate and not is_in_group(g):
-			add_to_group(g)
+	_foe_groups()
 	_refresh()
+
+
+## 在不在「能打的目标」那两个组里：同队的、正在休战的（2026-12-15 BA-01：Boss 战里 / 打完 10 秒内）都不在 —— 招不会锁到他、也不会被他挡走
+var _truce := false
+var _truce_t := 0.0
+
+func _foe_groups() -> void:
+	var off := mate or _truce
+	for g: String in ["air_foes", "swordsmen"]:
+		if off and is_in_group(g):
+			remove_from_group(g)
+		elif not off and not is_in_group(g):
+			add_to_group(g)
+
+
+func _tick_truce(dt: float) -> void:
+	_truce_t -= dt
+	if _truce_t > 0.0 or peer_id == 0:
+		return
+	_truce_t = 0.2
+	var on := Truce.blocks(peer_id)
+	if on != _truce:
+		_truce = on
+		_foe_groups()
 
 
 ## 2026-11-24 英雄系统：换成对方英雄的模型、兵器（持剑的英雄手里一直拿着剑）
@@ -345,10 +380,10 @@ func notify_parried() -> void:
 ## 「元婴期 第2层」：境界 + 这个境界里的第几层（修为等级 lv 减去前面境界的 LV_PER_REALM 级；lan_presence 的名单也用）
 static func realm_tag(realm: int, level: int) -> String:
 	var r := clampi(realm, 0, Realm.count() - 1)
-	return "%s期 第%d层" % [Realm.LIST[r]["name"], maxi(level - r * LV_PER_REALM, 1)]
+	return "%s %d 级" % [Realm.LIST[r]["name"], maxi(level - r * LV_PER_REALM, 1)]
 
 
-const LV_PER_REALM := 3      # = progression.gd / raid_data.gd 的 LV_PER_REALM（不 preload，免得木偶脚本拖上数值表）
+const LV_PER_REALM := 10     # 2026-12-10 LV-90：3 → 10；= progression.gd / raid_data.gd 的 LV_PER_REALM（不 preload，免得木偶脚本拖上数值表）
 
 
 func _refresh() -> void:
@@ -358,7 +393,6 @@ func _refresh() -> void:
 	var who := display_name if hero_id == "" else "%s · %s" % [display_name, HeroDefs.hero_name(hero_id)]
 	_tag.text = "%s%s · %s" % ["【队友】" if mate else "", who, realm_tag(realm_idx, lv)]
 	_tag.modulate = UiStyle.JADE.lightened(0.2) if mate else Color(1.0, 0.45, 0.4)
-	(_bar.material_override as StandardMaterial3D).albedo_color = UiStyle.JADE if mate else Color(0.95, 0.3, 0.25)
 	_bar.layers = 1 if mate else 0      # 2026-12-08 敌对玩家的血改挂目标牌（scripts/vivid/target_tag.gd），头顶红条不画；队友的照旧
 
 
@@ -388,16 +422,75 @@ func push_state(pos: Vector3, yaw: float, state: int, realm: int, hp_v: float, p
 		_pose_n = pose_n
 		if pose != "" and Poses.has_seq(pose):
 			rig.play(pose)
+			# 先前隔帧攒的时间属于上一招，新收到的动作从这一包开始计时。
+			_rig_dt = 0.0
 			rig.w_up = 1.0
 			rig.w_leg = 1.0
 			rig.w_up_target = 1.0
 			rig.w_leg_target = 1.0
 
 
+## 2026-12-14 超能飞行（FL-01，本机那套见 scripts/flight/fl_ctl.gd）：别人在飞（st == 2）而且有速度 → 超人式趴平、一拳在前；
+## 速度够了身前烧起来（同一个 fl_fx.gd，热度按他的段位和同步来的速度现算，不另发包）
+var _fl_k := 0.0
+var _fl_heat := 0.0
+var _fl_dir := Vector3.FORWARD
+var _fl_fx: Node3D
+var _fl_st := -1      # 上一帧他的状态（-1 = 还没看过）：起飞蹬地 / 砸地 / 落地那一下的画面按状态变化放（2026-12-14 FL-02，不另发包）
+
+
+func _fly_show(dt: float) -> void:
+	var spd := _vel.length()
+	if st != _fl_st:
+		if _fl_st >= 0 and visible and visual.visible:
+			if _fl_st == 0 and (st == 1 or st == 2):
+				FlImpactFx.takeoff(global_position, realm_idx, true)
+			elif _fl_st == 4 and st == 0:
+				FlImpactFx.slam(global_position, realm_idx, FlTune.punch(realm_idx))
+			elif _fl_st == 2 and st == 0:
+				FlImpactFx.land(global_position, realm_idx, 0.4)
+		_fl_st = st
+	var on := (st == 2 or st == 4) and visible and hero.visible and _down_k <= 0.0
+	if spd > 4.0:
+		_fl_dir = _fl_dir.slerp(_vel / spd, 1.0 - exp(-10.0 * dt)).normalized()
+	_fl_k = move_toward(_fl_k, 1.0 if on and spd > 6.0 else 0.0, dt * 3.2)
+	var want := 0.0
+	if on:
+		var r: Dictionary = Realm.LIST[clampi(realm_idx, 0, Realm.count() - 1)]
+		want = FlTune.heat_for(realm_idx, spd / maxf(float(r["speed"]), 28.0), float(r["boost"]))
+		if st == 4:
+			want = float(FlTune.tier(realm_idx)["heat"]) * 0.7      # 俯冲砸地：烧着下去（同本机）
+	_fl_heat = move_toward(_fl_heat, want, (FlTune.HEAT_UP if want > _fl_heat else FlTune.HEAT_DOWN) * dt)
+	if _fl_k > 0.0 and _down_k <= 0.0:
+		var k := _fl_k * _fl_k * (3.0 - 2.0 * _fl_k)
+		hero.rotation.x = -(PI * 0.5 - asin(clampf(_fl_dir.y, -1.0, 1.0))) * 0.94 * k
+		hero.position.y += 0.45 * k
+		hero.arm_r.rotation.x = lerpf(hero.arm_r.rotation.x, 3.0, k)
+		hero.arm_l.rotation.x = lerpf(hero.arm_l.rotation.x, -0.3, k)
+		hero.leg_l.rotation.x = lerpf(hero.leg_l.rotation.x, -0.06, k)
+		hero.leg_r.rotation.x = lerpf(hero.leg_r.rotation.x, -0.2, k)
+		hero.head.rotation.x = lerpf(hero.head.rotation.x, 0.9, k)
+	if _fl_heat > 0.02 and _fl_fx == null:
+		_fl_fx = FlFx.new()
+		add_child(_fl_fx)
+	if _fl_fx != null:
+		_fl_fx.call("drive", dt, center(), _fl_dir, _fl_heat, realm_idx, spd, on)
+	if hero.has_method("set_fly_outline"):
+		hero.set_fly_outline(_fl_k, (FlTune.pal(realm_idx)[2] as Color).lerp(FlTune.pal(realm_idx)[1] as Color, 0.25), 0.026)      # FL-04：细亮边（同 fl_ctl.gd）
+
+
 func _process(dt: float) -> void:
+	# 同步层已经算好本帧位移，动画只消费累计路程，不重复预测或写入角色坐标。
+	if room_mirror:
+		if is_visible_in_tree() and _stride_time > 0.0:
+			_room_pose(_stride_time, _stride_length)
+			_stride_time = 0.0
+			_stride_length = 0.0
+		return
 	if not _got:
 		return
 	_stale += dt
+	_tick_truce(dt)
 	visible = _stale < 3.0   # 三秒没消息（掉线前的空档）：先藏起来
 	_tick_stealth(dt)
 	# 朝同步来的位置追，带一点速度外推，动作不发涩
@@ -410,28 +503,15 @@ func _process(dt: float) -> void:
 		global_position = global_position.lerp(want, 1.0 - exp(-14.0 * dt)) if global_position.distance_to(want) < 30.0 else want
 	visual.rotation.y = lerp_angle(visual.rotation.y, _yaw, 1.0 - exp(-12.0 * dt))
 	var flat := Vector2(_vel.x, _vel.z).length()
-	var grounded := st == 0
-	var flying := st == 2 or st == 3 or st == 1
+	# 步态相位随实际速度积分；只跳过摆姿势，不能连位置、朝向和战斗反馈也跳过。
 	_phase += dt * flat * 1.4
-	var downed := (flags & 16) != 0
-	if grounded and rig.time() > 0.6 and not downed:
-		# 地面上没在出招：收回站姿，让走路循环接管
-		rig.w_up_target = 0.0
-		rig.w_leg_target = 0.0
-	if downed:
-		rig.w_up_target = 1.0      # 重伤倒地：趴着（姿势 hd_down 由状态包的姿势名带过来）
-		rig.w_leg_target = 1.0
-	hero.animate(dt, _phase, clampf(flat / 6.0, 0.0, 1.0), false, flying)
-	rig.update(dt)
-	rig.apply(dt)
-	_down_k = move_toward(_down_k, 1.0 if downed else 0.0, dt * 4.0)
-	if _down_k > 0.0:
-		# 重伤趴下（叠在 rig.apply 摆好的姿势上：它刚写过 hero.position = 跳跃抬高 / 跨步下沉，这里只加不覆盖）
-		var dk := _down_k * _down_k * (3.0 - 2.0 * _down_k)
-		hero.rotation.x = -1.42 * dk
-		hero.position.y += 0.28 * dk
-	elif hero.rotation.x != 0.0:
-		hero.rotation.x = 0.0      # 刚起身：趴下的转角归零（之后这里不再碰 hero 的变换 —— 2026-11-24 修复核 combat-10：不倒地时别覆盖姿势的抬高 / 下沉）
+	_pose_dt += dt
+	_rig_dt += dt
+	var every := _pose_every()
+	if every == 1 or (Engine.get_process_frames() + _pose_lod_phase) % every == 0:
+		_apply_pose(_pose_dt, _rig_dt, flat)
+		_pose_dt = 0.0
+		_rig_dt = 0.0
 	if _sword != null:
 		var bm := _sword.get_meta("blade_mat") as StandardMaterial3D
 		bm.emission_energy_multiplier = 4.0 if (flags & 32) != 0 else 0.9      # 觉醒（剑心通明）：剑身发光
@@ -441,7 +521,7 @@ func _process(dt: float) -> void:
 		_open_cued = true
 		if not mate and _open_hit - _clk() > -0.1:
 			Vfx.glint(center() + Basis(Vector3.UP, visual.rotation.y) * Vector3(0.25, 0.25, -0.7), Color.WHITE.lerp(qi, 0.4), 1.1)
-	_bar.scale.x = maxf(hp / 100.0, 0.001)
+	SlimBar3D.set_k(_bar, hp / 100.0)      # 斗法场 AI（brawl_fighter）不挂头顶条：_bar 为空，set_k 自己判空
 	if _dr_serp != null and is_instance_valid(_dr_serp) and _dr_serp.has_method("drive"):
 		# 神龙（终结技 / 驭龙）：龙头跟着他飞，身子沿走过的轨迹（朝向 / 俯仰自然跟速度走）；
 		# 2026-11-27：龙头往速度方向领先一点（网络包之间插值时头不发涩），转弯时按偏航速度往弯里侧倾（同本机的驭龙）
@@ -461,7 +541,49 @@ func _process(dt: float) -> void:
 		# 三期 §五：我（本机主角）正被他叼着 —— 他的龙这一帧刚摆好，同一帧把我贴到龙嘴上（不然俯冲那段快，差一帧就是好几米）
 		if player != null and is_instance_valid(player) and player.air != null and player.air.has_method("dragon_held_by") 				and bool(player.air.call("dragon_held_by", self)):
 			player.air.call("grab_hold", dragon_mouth())
+	if (flags & VEH_BIT) != 0 or _veh != null:
+		_veh = (load("res://scripts/vehicle/vh_ghost.gd") as GDScript).call("tick", self, _veh, dt)
 	_tick_lock(dt)
+
+
+func _pose_every() -> int:
+	if _pose_lod_phase < 0:
+		return 1
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return 1
+	var d2 := camera.global_position.distance_squared_to(global_position)
+	var edges := LITE_POSE_DIST_SQ if Vfx.lite else DESKTOP_POSE_DIST_SQ
+	var intervals := LITE_POSE_EVERY if Vfx.lite else DESKTOP_POSE_EVERY
+	for i in edges.size():
+		if d2 < edges[i]:
+			return intervals[i]
+	return intervals[3]
+
+
+func _apply_pose(dt: float, rig_dt: float, flat: float) -> void:
+	var grounded := st == 0
+	var flying := st == 2 or st == 3 or st == 1
+	var downed := (flags & 16) != 0
+	if grounded and rig.time() > 0.6 and not downed:
+		# 地面上没在出招：收回站姿，让走路循环接管
+		rig.w_up_target = 0.0
+		rig.w_leg_target = 0.0
+	if downed:
+		rig.w_up_target = 1.0      # 重伤倒地：趴着（姿势 hd_down 由状态包的姿势名带过来）
+		rig.w_leg_target = 1.0
+	hero.animate(dt, _phase, clampf(flat / 6.0, 0.0, 1.0), false, flying)
+	rig.update(rig_dt)
+	rig.apply(rig_dt)
+	_down_k = move_toward(_down_k, 1.0 if downed else 0.0, dt * 4.0)
+	if _down_k > 0.0:
+		# 重伤趴下（叠在 rig.apply 摆好的姿势上：它刚写过 hero.position = 跳跃抬高 / 跨步下沉，这里只加不覆盖）
+		var dk := _down_k * _down_k * (3.0 - 2.0 * _down_k)
+		hero.rotation.x = -1.42 * dk
+		hero.position.y += 0.28 * dk
+	elif hero.rotation.x != 0.0 and _fl_k <= 0.0:
+		hero.rotation.x = 0.0      # 刚起身：趴下的转角归零（之后这里不再碰 hero 的变换 —— 2026-11-24 修复核 combat-10：不倒地时别覆盖姿势的抬高 / 下沉）
+	_fly_show(dt)
 
 
 # ---------- 隐身（第 18 位，2026-12-02 凡阶 3C）----------
@@ -486,7 +608,8 @@ func _tick_stealth(dt: float) -> void:
 	_st_a = move_toward(_st_a, want, dt * 4.0)
 	visual.visible = _st_a > 0.01
 	_tag.visible = _st_a >= 0.999 or mate
-	_bar.visible = _st_a >= 0.999 or mate
+	if _bar != null:
+		_bar.visible = _st_a >= 0.999 or mate
 	if visual.visible:
 		_ghost_alpha(visual, _st_a)      # 每帧重刷：隐身中才挂上来的外形件也跟着淡
 
@@ -624,7 +747,7 @@ func is_alive() -> bool:
 
 
 func is_hostile() -> bool:
-	return not mate
+	return not mate and not _truce
 
 
 func is_broken() -> bool:
@@ -694,7 +817,7 @@ func deathblow_hit(_dir: Vector3) -> void:
 
 
 func _send(info: Dictionary) -> int:
-	if mate or not is_alive() or net == null or net.raid == null:
+	if mate or not is_alive() or net == null or net.raid == null or Truce.blocks(peer_id):
 		return -1
 	if protected():
 		return -1       # 真人对打：他在起身 / 受身 / 脱身后的保护里，打不到（air_melee.gd 那边算打空）
@@ -763,21 +886,15 @@ func net_protect(sec: float) -> void:
 		_launch_until = 0.0
 
 
-## 他朝我近身出手了：lead 秒后判定，pos = 他动身 / 现身的位置。缩地过来的木偶立刻挪到位（不等位置同步慢慢滑过去），
-## 判定前拳上闪一下（_process）；主角的瞬身窗口、「御」按钮的提示圈照 time_to_hit 走
-func net_opener(lead: float, pos: Vector3) -> void:
+## 他朝我近身出手了：lead 秒后判定。判定前拳上闪一下（_process）；主角的瞬身窗口、「御」按钮的提示圈照 time_to_hit 走。
+## 2026-12-11 真人斗法没有瞬移了，木偶不再硬挪到 _pos（他动身时的位置），照位置同步走
+func net_opener(lead: float, _pos: Vector3) -> void:
 	if _clk() < _open_mute:
 		return
 	_open_hit = _clk() + lead
 	_open_cued = false
 	if player != null and not mate:
 		player.air.note_threat(self)      # 主角进入交战（架势、镜头、触屏按钮的提示都看这个）
-	if _got and global_position.distance_to(pos) > 6.0:
-		Vfx.vanish(center(), qi)
-		global_position = pos
-		_to = pos
-		_vel = Vector3.ZERO
-		Vfx.vanish(center(), qi)
 
 
 ## 本机主角刚瞬身躲开了他这一下（air_melee.gd 的 _vanish_counter 调）：这一下的提示到此为止，别让「御」的圈还亮着、再按又瞬一次
@@ -795,3 +912,36 @@ func time_to_hit() -> float:
 	if left < -0.08 or left > 1.5 or center().distance_to(player.center()) > 14.0:
 		return INF
 	return maxf(left, 0.0)
+
+
+var _stride_time := 0.0
+var _stride_length := 0.0
+
+
+# 只消费镜像位移以驱动步态，远处沿用现成的姿势分档。
+## 正式房的隐身。是否隐身由房间公布，淡多少只看离本机主角多远，和 _tick_stealth 同一组数。
+func room_veil(on: bool, distance: float, delta: float) -> void:
+	if not on and _st_a >= 1.0:
+		_st_far = false
+		return
+	_st_far = on and distance > STEALTH_R
+	_st_a = move_toward(_st_a, (0.0 if _st_far else STEALTH_NEAR_A) if on else 1.0, delta * 4.0)
+	visual.visible = _st_a > 0.01
+	if visual.visible:
+		_ghost_alpha(visual, _st_a)
+
+
+func room_stride(delta: float, distance: float) -> void:
+	if not room_mirror or rig == null:
+		return
+	_stride_time += delta
+	_stride_length += distance
+
+
+func _room_pose(delta: float, distance: float) -> void:
+	_phase += distance * 1.4
+	_pose_dt += delta
+	var every := _pose_every()
+	if every == 1 or (Engine.get_process_frames() + _pose_lod_phase) % every == 0:
+		_apply_pose(_pose_dt, _pose_dt, distance / maxf(delta, 0.001))
+		_pose_dt = 0.0

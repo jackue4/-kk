@@ -1,0 +1,357 @@
+{
+ "area": "美国 纽约 曼哈顿中城",
+ "size_px": 3456,
+ "meters_per_pixel": 1,
+ "orientation": "北在上（UTM 18N 网格北），x 向东，y 向南",
+ "center_latlon": [
+  40.754,
+  -73.984
+ ],
+ "bbox_south_west_north_east": [
+  40.73824695680159,
+  -74.00470838968448,
+  40.769736239950966,
+  -73.96329958626373
+ ],
+ "terrain_height_16bit.png": "海拔米 = -13 + 像素值 / 65535 × 42（该区海拔范围 -13～29 米）",
+ "terrain_height.r16": "同上，小端 uint16 裸数据 3456×3456，给游戏读",
+ "building_height_16bit.png": "离地楼高米 = 像素值 / 10，0 = 没有楼；building_height.r16 是同样编码的裸数据",
+ "landuse.png": "0 空地 1 水 2 绿地 3 道路 4 铁路 5 桥 6 建筑 7 树林 8 沙滩",
+ "terrain_range_m": [
+  -12.5,
+  28.9
+ ],
+ "terrain_percentile_1_50_99_m": [
+  -3.0,
+  11.3,
+  24.6
+ ],
+ "slope_share": {
+  "<3°": 0.718,
+  "3~8°": 0.196,
+  "8~20°": 0.068,
+  ">20°": 0.017
+ },
+ "landuse_share": {
+  "空地": 0.17,
+  "水": 0.097,
+  "绿地": 0.048,
+  "道路": 0.216,
+  "铁路": 0.002,
+  "桥": 0.006,
+  "建筑": 0.46,
+  "树林": 0.001,
+  "沙滩": 0.0
+ },
+ "open_flat_circles": {
+  "说明": "坡度<6°且没有楼 / 水 / 树 / 铁路的空地里，能放下的最大圆（互不重叠）",
+  "圆": [
+   {
+    "x": 873,
+    "y": 182,
+    "diameter_m": 119
+   },
+   {
+    "x": 1429,
+    "y": 3057,
+    "diameter_m": 108
+   },
+   {
+    "x": 3195,
+    "y": 2023,
+    "diameter_m": 107
+   },
+   {
+    "x": 2304,
+    "y": 0,
+    "diameter_m": 106
+   }
+  ]
+ },
+ "open_ignoring_slope_circles": {
+  "说明": "不看坡度，只避开楼 / 水 / 树 / 铁路",
+  "圆": [
+   {
+    "x": 2155,
+    "y": 171,
+    "diameter_m": 268
+   },
+   {
+    "x": 2408,
+    "y": 0,
+    "diameter_m": 180
+   },
+   {
+    "x": 2735,
+    "y": 0,
+    "diameter_m": 171
+   }
+  ]
+ },
+ "buildings": 17460,
+ "building_count_by_source": {
+  "dsm": 16742,
+  "height": 591,
+  "levels": 35,
+  "guess": 92
+ },
+ "tree_cover_share": null,
+ "tree_height_median_p90_m": null,
+ "landmarks": {
+  "Bryant Park": {
+   "osm_name": "Bryant Park",
+   "x": 1775,
+   "y": 1750,
+   "height_m": 0.0
+  },
+  "Madison Square Garden": {
+   "osm_name": "Madison Square Garden",
+   "x": 935,
+   "y": 2124,
+   "height_m": 44.4
+  },
+  "Times Square": {
+   "osm_name": "Times Square",
+   "x": 1753,
+   "y": 1154,
+   "height_m": 158.5
+  },
+  "Hudson Yards": {
+   "osm_name": "Hudson Yards",
+   "x": 277,
+   "y": 1815,
+   "height_m": 385.6
+  },
+  "Empire State Building": {
+   "osm_name": "Empire State Building",
+   "x": 1563,
+   "y": 2337,
+   "height_m": 377.6
+  },
+  "Chrysler Building": {
+   "osm_name": "Chrysler Building",
+   "x": 2464,
+   "y": 1995,
+   "height_m": 288.6
+  },
+  "United Nations Headquarters": {
+   "osm_name": "United Nations Headquarters",
+   "x": 3109,
+   "y": 2194,
+   "height_m": 156.3
+  },
+  "Bank of America Tower": {
+   "osm_name": "Bank of America Tower",
+   "x": 1649,
+   "y": 1548,
+   "height_m": 270.6
+  },
+  "432 Park Avenue": {
+   "osm_name": "432 Park Avenue",
+   "x": 2737,
+   "y": 859,
+   "height_m": 425.5
+  },
+  "Central Park Tower": {
+   "osm_name": "Central Park Tower",
+   "x": 1972,
+   "y": 344,
+   "height_m": 472.4
+  },
+  "Flatiron Building": {
+   "osm_name": "Flatiron Building",
+   "x": 1269,
+   "y": 3175,
+   "height_m": 91.5
+  },
+  "One Vanderbilt": {
+   "osm_name": "One Vanderbilt",
+   "x": 2190,
+   "y": 1841,
+   "height_m": 427.0
+  },
+  "Grand Central Terminal": {
+   "osm_name": "Grand Central Terminal",
+   "x": 2455,
+   "y": 1628,
+   "height_m": 186.7
+  },
+  "Jacob K. Javits Convention Center": {
+   "osm_name": "Jacob K. Javits Convention Center",
+   "x": 231,
+   "y": 1300,
+   "height_m": 53.6
+  },
+  "30 Rockefeller Plaza": {
+   "osm_name": "30 Rockefeller Plaza",
+   "x": 2089,
+   "y": 1151,
+   "height_m": 254.4
+  },
+  "Vessel": {
+   "osm_name": "Vessel",
+   "x": 195,
+   "y": 1766,
+   "height_m": 47.2
+  },
+  "Queensboro Bridge": {
+   "osm_name": "Queensboro Bridge Approach",
+   "x": 3389,
+   "y": 1114,
+   "height_m": 144.8
+  },
+  "最高的楼": {
+   "x": 1952,
+   "y": 304,
+   "height_m": 472.4
+  }
+ },
+ "named_buildings_top": [
+  {
+   "name": "One Vanderbilt",
+   "x": 2190,
+   "y": 1835,
+   "source": "dsm",
+   "height_m": 350.0
+  },
+  {
+   "name": "Mapo Asian Restaurant & Bar",
+   "x": 1384,
+   "y": 1149,
+   "source": "dsm",
+   "height_m": 325.1
+  },
+  {
+   "name": "Playwright Celtic Pub",
+   "x": 1389,
+   "y": 1139,
+   "source": "dsm",
+   "height_m": 325.1
+  },
+  {
+   "name": "The Torch",
+   "x": 1410,
+   "y": 1142,
+   "source": "height",
+   "height_m": 325.1
+  },
+  {
+   "name": "425 Park Avenue",
+   "x": 2813,
+   "y": 999,
+   "source": "dsm",
+   "height_m": 262.2
+  },
+  {
+   "name": "262 Fifth Avenue",
+   "x": 1465,
+   "y": 2698,
+   "source": "height",
+   "height_m": 262.1
+  },
+  {
+   "name": "The Yale Club of New York City",
+   "x": 2275,
+   "y": 1718,
+   "source": "dsm",
+   "height_m": 257.0
+  },
+  {
+   "name": "343 Madison Avenue",
+   "x": 2252,
+   "y": 1689,
+   "source": "height",
+   "height_m": 257.0
+  },
+  {
+   "name": "Empire State Building",
+   "x": 1595,
+   "y": 2345,
+   "source": "dsm",
+   "height_m": 250.0
+  },
+  {
+   "name": "Chrysler Building",
+   "x": 2460,
+   "y": 1982,
+   "source": "dsm",
+   "height_m": 250.0
+  },
+  {
+   "name": "4 Times Square",
+   "x": 1576,
+   "y": 1504,
+   "source": "dsm",
+   "height_m": 250.0
+  },
+  {
+   "name": "Bank of America Tower",
+   "x": 1665,
+   "y": 1554,
+   "source": "dsm",
+   "height_m": 250.0
+  },
+  {
+   "name": "Trump World Tower",
+   "x": 3107,
+   "y": 1872,
+   "source": "dsm",
+   "height_m": 250.0
+  },
+  {
+   "name": "Citigroup Center",
+   "x": 2909,
+   "y": 1230,
+   "source": "dsm",
+   "height_m": 250.0
+  },
+  {
+   "name": "880 Third Avenue",
+   "x": 2941,
+   "y": 1266,
+   "source": "dsm",
+   "height_m": 250.0
+  }
+ ],
+ "attribution": [
+  "地形: USGS 3D Elevation Program (3DEP)，美国政府公有领域数据",
+  "楼高: NYC Open Data（City of New York）",
+  "楼房/道路/水系: © OpenStreetMap contributors (ODbL)"
+ ],
+ "terrain_source": "USGS 3DEP 1 米裸地 DEM，服务器按 UTM 18N 直接出 1 米网格；空洞占比 0.000；水面（高程<=0.3 米且没被楼 / 路 / 桥盖住）压平成 -3.0 米",
+ "city_buildings": {
+  "来源": "NYC Open Data「BUILDING」5zhs-2jue 的 height_roof（屋顶高，英尺换米；不含尖顶天线）",
+  "条目": 9632,
+  "没高度或已拆": 23,
+  "画上的面": 9471,
+  "楼高分位_50_90_99_最大": [
+   46.4,
+   153.9,
+   308.2,
+   472.4
+  ]
+ },
+ "building_area_share": {
+  "市政实测": 0.946,
+  "只有 OSM（标注或估算）": 0.054
+ },
+ "osm_towers": [
+  {
+   "name": null,
+   "height_m": 50.0
+  },
+  {
+   "name": null,
+   "height_m": 60.0
+  },
+  {
+   "name": "James Gordon Bennett Monument",
+   "height_m": 12.1
+  },
+  {
+   "name": "Christopher Columbus Monument",
+   "height_m": 25.0
+  }
+ ],
+ "sea_share": 0.095
+}

@@ -9,6 +9,7 @@ extends Node3D
 ## 故意不写 class_name。
 
 const CM := preload("res://scripts/creature_model.gd")
+const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
 const KINDS := [
 	{"key": "wolf_sand", "name": "沙狼", "h": 1.35, "walk": 3.2, "run": 10.0, "hp": 26.0, "fly": false, "herd": [5, 8], "w": 3.0},
@@ -355,7 +356,7 @@ func _tick_mob(m: Mob, dt: float) -> void:
 			l = i
 			break
 	m.lod = l
-	var vis := d < _vis_far
+	var vis := d < _vis_far and m.state != 4
 	if m.visible != vis:
 		m.visible = vis
 	var k: Dictionary = m.kind
@@ -497,10 +498,15 @@ func player_hit(m: Mob, a: Node3D, info: Dictionary) -> int:
 	if not m.is_alive():
 		return -1
 	var base := maxf(player.hero_base(), 1.0) if player != null else 1.0
-	var units := float(info.get("dmg", 8.0)) / base
+	var raw := float(info.get("dmg", 8.0))
+	var crit := false
+	if Crit.mine(a):      # 2026-12-14 通用暴击：本机主角打的才掷
+		raw = Crit.hit(raw)
+		crit = Crit.take()
+	var units := raw / base
 	var dir: Vector3 = info.get("dir", Vector3.FORWARD)
-	Vfx.damage_number(m.center() + Vector3(0.0, 0.6, 0.0), EnemyDummy.shown_dmg(m, float(info.get("dmg", 8.0))),
-			Color(1.0, 0.85, 0.5) if bool(info.get("heavy", false)) else Color.WHITE)
+	Vfx.damage_number(m.center() + Vector3(0.0, 0.6, 0.0), EnemyDummy.shown_dmg(m, raw),
+			Color(1.0, 0.85, 0.5) if bool(info.get("heavy", false)) else Color.WHITE, {"crit": crit})
 	hurt(m, units * 14.0, dir, a)
 	return 0
 
@@ -539,7 +545,11 @@ func _kill(m: Mob, dir: Vector3, src: Node3D) -> void:
 	_play(m, "death")
 	stat["kills"] = int(stat["kills"]) + 1
 	if m.global_position.distance_to(_cam_pos) < 90.0:
-		Vfx.ribbon_burst(m.center(), Vector3.UP, Color(0.75, 0.9, 1.0), 6, 5.0, 120.0, 0.35)
+		# 2026-12-15 死亡换成彩色闪烁 + 电子分解：拍替身放，本体藏着走完原来的 2 秒再回池（_lod 不会把死的重新显出来）
+		if Vfx.glitch_death(m):
+			m.visible = false
+		else:
+			Vfx.ribbon_burst(m.center(), Vector3.UP, Color(0.75, 0.9, 1.0), 6, 5.0, 120.0, 0.35)
 	if src == player:
 		if level != null and level.has_method("on_player_kill"):
 			level.call("on_player_kill", "mob", m)

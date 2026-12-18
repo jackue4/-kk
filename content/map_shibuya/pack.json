@@ -1,0 +1,25 @@
+{
+	"id": "map_shibuya",
+	"version": "dev",
+	"map_version": "b5ce1b6886b8cdd1",
+	"kind": "data",
+	"deps": [],
+	"required": [
+		"data/grid_layers.bin",
+		"data/ground_mesh.bin",
+		"data/bldg.bin",
+		"data/mesh.bin.gz",
+		"data/meta.json",
+		"data/meta_props_compact.json",
+		"data/road_paint.bin",
+		"data/ground_dig.bin",
+		"data/coast.bin",
+		"data/machi.bin",
+		"data/cu_sites.bin",
+		"data/life.bin",
+		"data/hero.bin",
+		"data/points.json"
+	],
+	"owner": "涩谷城市战",
+	"note": "PF-63：进图队列要同步读取这些 A 类文件，required data/ 会先校验，再由 Content.file_path 提供可定位的路径。PF-67 继续整理专属资源与包声明。"
+}

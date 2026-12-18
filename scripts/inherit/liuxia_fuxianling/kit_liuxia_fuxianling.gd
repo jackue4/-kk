@@ -147,7 +147,7 @@ func _layer_fx(tag: String, phase: String, id: String, _data: Dictionary) -> voi
 		_r_aim = f
 		LfFx.dance_windup(player.center(), f, R_WIND, false)
 		HeroFx.send(player, FX_RWIND, player.center(), f, R_WIND)
-		Sfx.play("swing", -7.0, 0.7)
+		Sfx.play("elem_thread_cast", -7.0, 0.91)
 		return
 	if phase != "hit":
 		return
@@ -414,7 +414,7 @@ func _is_dragged(e: Node3D) -> bool:
 func _fx_eat(aw: bool) -> void:
 	LfFx.eat_burst(player.center(), aw)
 	HeroFx.send(player, FX_EAT, player.center(), Vector3.UP, 1000.0 if aw else 0.0)
-	Sfx.play("swing_heavy", -7.0, 1.1)
+	Sfx.play("elem_thread_cast", -7.0, 1.03)
 
 
 func intro_cine(_cine: Node) -> void:
@@ -445,7 +445,7 @@ func _lash(ang: float, sway: float, aw: bool, key: String) -> void:
 	CgFx.ring_warp(from + d * E_LEN, d, 1.6, LfFx.main(aw), 0.32, 0.05)
 	HeroFx.send(player, FX_LASH, from, d * E_LEN, sway + 1.0 + (1000.0 if aw else 0.0))
 	player.cam.add_trauma(0.08 if n == 0 else 0.14)
-	Sfx.play("whoosh_fist", -6.0, 1.3)
+	Sfx.play("inh_liuxia_fuxianling_sig", -2.0)
 	_st("lash_hit" if n > 0 else "lash_miss")
 
 
@@ -459,7 +459,7 @@ func _rope_cast(aw: bool) -> void:
 	var vis := LfRibbon.rope(player, from, from + d * Z_RANGE, Z_SPD, aw, false)
 	HeroFx.send(player, FX_ROPE, from, d * Z_RANGE, 4.0 + (1000.0 if aw else 0.0))
 	_rope = {"from": from, "d": d, "s": 0.0, "aw": aw, "key": _new_cast("az" if aw else "z"), "gen": _gen, "ring": 0.0, "vis": vis}
-	Sfx.play("whoosh_fist", -5.0, 0.9)
+	Sfx.play("elem_thread_cast", -5.0, 0.97)
 	_st("z")
 
 
@@ -599,7 +599,7 @@ func _spin_begin(aw: bool) -> void:
 	LfRibbon.whirl(player, player.center(), r, dur, aw)
 	HeroFx.send(player, FX_WHIRL, player.center(), Vector3.UP, roundf(dur * 10.0) + 100.0 * roundf(r) + (1000.0 if aw else 0.0))
 	QiFx.wave(_gpos(player.global_position) + Vector3.UP * 0.1, r, LfFx.main(aw), 0.4, aw, 0.05)
-	Sfx.play("swing_heavy", -5.0, 0.9)
+	Sfx.play("elem_thread_cast", -5.0, 0.97)
 	_st("q")
 
 
@@ -638,7 +638,7 @@ func _tick_spin(dt: float) -> void:
 				if aw and _draggable(e):
 					var to := e.global_position - _flat(d).normalized() * minf(_flat(d).length() * 0.5, 2.0)
 					_drag(e, Vector3(to.x, e.global_position.y, to.z), 0.25)
-		Sfx.play("swing", -9.0, 1.2)
+		Sfx.play("elem_thread_cast", -9.0, 1.06)
 	if aw and not bool(_spin["end"]) and t >= float(_spin["dur"]):
 		_spin["end"] = true
 		for e2 in Proj.targets(player.get_tree()):
@@ -699,7 +699,7 @@ func _dance_begin() -> void:
 	HeroFx.send(player, FX_DANCE, from, to - from, R_T)
 	player.cam.fov_punch(6.0)
 	player.cam.kick_rush(0.5)
-	Sfx.play("swing_heavy", -4.0, 1.0)
+	Sfx.play("elem_thread_cast", -4.0, 1.00)
 	_st("r")
 
 
@@ -791,7 +791,7 @@ func _sky_begin() -> void:
 	LfRibbon.hang(c, AR_H + 4.0, AR_R, 9, AR_CHARGE + AR_PULL, true)
 	LfFx.warn_ring(c, AR_R, AR_CHARGE + AR_PULL, true)
 	HeroFx.send(player, FX_SKY, c, Vector3.UP, AR_CHARGE)
-	Sfx.play("ult", -5.0, 1.1)
+	Sfx.fin("liuxia_fuxianling", AR_CHARGE + AR_PULL)
 	player.cam.add_trauma(0.2)
 	_st("ar")
 
@@ -827,7 +827,7 @@ func _tick_sky(dt: float) -> void:
 				# 带一点伤害（12-02 PvP 实测：擂台 / 联机把 0 伤害的命中包丢掉，真人根本没被拉进圈）；蓄力 1 秒的预警圈就是破法：先跑出 9 米
 				_hit_one(e, {"dmg": units(AR_PULL_U), "kb": _pull_kb(e, _flat(e.global_position - c).length() - 1.5), "stun": 0.4, "pstun": 0.4, "ranged": true,
 						"dir": (_flat(c - e.global_position).normalized() + Vector3.UP * 0.1).normalized()})
-		Sfx.play("whoosh_fist", -3.0, 0.7)
+		Sfx.play("elem_thread_cast", -3.0, 0.91)
 	elif int(_sky["ph"]) == 1 and t >= AR_CHARGE + AR_PULL:
 		_sky = {}
 		var hits := 0
@@ -919,7 +919,7 @@ func _glide_on(want: Vector3) -> void:
 	if b != null:
 		b.call("set_glide", true)
 	_pose_t = 0.0
-	Sfx.play("swing", -8.0, 0.7)
+	Sfx.play("elem_thread_cast", -8.0, 0.91)
 	_st("glide_on")
 
 

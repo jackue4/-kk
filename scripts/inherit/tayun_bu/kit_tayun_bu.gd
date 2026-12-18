@@ -296,7 +296,7 @@ func _step(free: bool) -> void:
 	var b := _body()
 	if b != null:
 		b.call("spin")
-	Sfx.play("dodge", -8.0, 1.35)
+	Sfx.play("elem_wind_cast", -8.0, 1.10)
 	step_at = _now()
 	_trail_until = step_at + 0.32
 	_st("step")
@@ -561,7 +561,7 @@ func _fx_eat(aw: bool) -> void:
 	if b != null:
 		b.call("burst")
 	HeroFx.send(player, FX_EAT, feet, Vector3.UP, 1000.0 if aw else 0.0)
-	Sfx.play("dodge", -6.0, 0.9)
+	Sfx.play("elem_wind_cast", -6.0, 0.97)
 
 
 ## 觉醒开场：原地一踏，身下炸开一朵 4 米大云把人托起来
@@ -602,7 +602,7 @@ func _kick() -> void:
 	var hits := _hits(c, 1.9, info)
 	TbFx.kick_fx(from, c, false)
 	HeroFx.send(player, FX_KICK, from, c - from, (1.0 if not hits.is_empty() else 0.0))
-	Sfx.play("whoosh_fist", -6.0, 1.3)
+	Sfx.play("inh_tayun_bu_sig", -2.0)
 	_act_end()
 	if hits.is_empty():
 		_st("kick_miss")
@@ -730,7 +730,7 @@ func _stair() -> void:
 	TbFx.burst(cc, aw, 1.5, 9, 0.1)
 	QiFx.wave(feet, Q_R * 1.2, TbFx.PAL["rim"], 0.4, false, 0.04)
 	HeroFx.send(player, FX_EAT, feet, Vector3.UP, 0.0)
-	Sfx.play("dodge", -5.0, 1.0)
+	Sfx.play("elem_wind_cast", -5.0, 1.00)
 	_st("stair")
 	_st("stair_hit", hits.size())
 
@@ -744,7 +744,7 @@ func _sea_begin() -> void:
 	HeroFx.send(player, FX_SEA, c, Vector3.UP, AQ_R + 100.0 * AQ_LIFE)
 	_refill_steps()
 	player.cam.add_trauma(0.15)
-	Sfx.play("dodge", -4.0, 0.7)
+	Sfx.play("elem_wind_cast", -4.0, 0.91)
 	_st("sea")
 
 
@@ -811,8 +811,9 @@ func _leap_go() -> void:
 	Vfx.dust(from, 12, 5.0, 1.2)
 	player.cam.fov_punch(6.0)
 	player.cam.add_trauma(0.2)
-	Sfx.play("whoosh_fist", -5.0, 0.8)
-	Sfx.play("dodge", -6.0, 0.9)
+	Sfx.play("elem_wind_cast", -5.0, 0.94)
+	if aw:
+		Sfx.fin("tayun_bu", total)
 	if aw:
 		var f := _flat(land - from)
 		# 新月立在落点那一侧的前方（从身后的跟随镜头看是人背衬着一轮月；正后方会糊满屏，手册第八节）
@@ -872,7 +873,7 @@ func _tick_leap(dt: float) -> void:
 				_act["stage"] = "fall"
 				_act["st"] = 0.0
 				_act["last"] = p
-				Sfx.play("whoosh_fist", -4.0, 0.7)
+				Sfx.play("elem_wind_cast", -4.0, 0.91)
 		"fall":
 			var land: Vector3 = _act["land"]
 			var to := land - p

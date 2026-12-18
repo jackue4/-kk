@@ -125,7 +125,7 @@ static func fire(ctx: RefCounted, spec: Dictionary, origin: Vector3, aim: Vector
 		if art != "" and not bool(spec.get("x_echo", false)):
 			# 神通：盘口一面金线大阵 + 题字（不切镜头、不闪屏）
 			FjFx.art_cast(origin, aim, spell)
-			ctx.call("sfx", "sword_array" if spell == "sword" else "frost_wave", -3.0, 0.85)
+			ctx.call("sfx", "mag_art", 0.0, 1.0)
 			ctx.call("punch", 2.5)
 			if not bool(ctx.get("ghost")) and ctx.get("stage") == null:      # 试诀台上不冒（界面上已经写着名字）
 				CombatWord.pop(FjArts.name_of(art), origin + Vector3(0.0, 2.7, 0.0), FjArts.GOLD, 0.8)      # 题在头顶上方，不挡前面的目标
@@ -135,9 +135,9 @@ static func fire(ctx: RefCounted, spec: Dictionary, origin: Vector3, aim: Vector
 static func _cast_sfx(ctx: RefCounted, spec: Dictionary) -> void:
 	var giant := int(spec["giant"]) > 0
 	if str(spec["spell"]) == "ice":
-		ctx.call("sfx", "ice_form" if giant else "ice_spike", -5.0 if giant else -8.0, 0.82 if giant else randf_range(1.05, 1.2))
+		ctx.call("sfx", "mag_cast_giant" if giant else "ice_spike", -3.0 if giant else -8.0, 0.95 if giant else randf_range(1.05, 1.2))
 	else:
-		ctx.call("sfx", "swing_heavy" if giant else "skill_sword", -4.0 if giant else -8.0, 0.85 if giant else randf_range(1.08, 1.25))
+		ctx.call("sfx", "mag_cast_giant" if giant else "mag_cast", -3.0 if giant else -7.0, 1.0 if giant else randf_range(0.95, 1.1))
 	if int(spec["swift"]) > 0:
 		ctx.call("sfx", "dodge", -9.0, 1.3)
 

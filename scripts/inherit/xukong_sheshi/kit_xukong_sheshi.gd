@@ -230,7 +230,7 @@ static func _eat_fx(c: Vector3, g: Vector3, aw: bool, to: Node3D) -> void:
 		var p := g + Vector3(cos(a), 0.0, sin(a)) * 2.5
 		XsFx.crater_fx(p, aw)
 		XsFx.rip_fly(p, to, 0.35 + 0.05 * float(k), aw)
-	XsFx.sfx("portal", -6.0, 1.2)
+	XsFx.sfx("elem_void_cast", -6.0, 1.06)
 
 
 func intro_cine(_cine: Node) -> void:
@@ -539,7 +539,7 @@ func _do_pass(pair: Dictionary) -> void:
 	if Vfx.warp_k < 0.02:
 		Vfx.warp_pos = new_c
 		Vfx.warp_k = 0.02
-	XsFx.sfx("warp", -4.0, 0.8)
+	XsFx.sfx("elem_void_cast", -4.0, 0.94)
 	var dv := rout.global_position - rin.global_position
 	HeroFx.send(player, FX_PASS, rin.global_position, dv.normalized() if dv.length_squared() > 0.01 else on, minf(dv.length(), 400.0))
 	if aw:
@@ -621,7 +621,7 @@ func _q(aw: bool) -> void:
 		else:
 			_st("q_blocked", 1)
 	_cam(0.25, 3.0, 0.15)
-	Sfx.play("rock_break", -6.0, 0.8)
+	Sfx.play("elem_earth_rise", -6.0, 0.94)
 	_st("q_cast", 1)
 
 
@@ -701,6 +701,7 @@ func _fin_cast() -> void:
 	HeroFx.send(player, FX_FIN_RIFT, rc, Vector3.DOWN, F_RIFT_S)      # 远端按他自己的镜头摆（big_rift_fit / normal）
 	rc = XsFx.big_rift_fit(rc, F_RIFT_S)
 	var rn := XsFx.big_rift_normal(rc)
+	Sfx.fin("xukong_sheshi", F_FALL_AT + F_DROP)
 	var rift := XsFx.big_rift(rc, F_RIFT_S, 0.4, true, rn)
 	XsFx.warn(g + Vector3.UP * 0.1, F_R, F_FALL_AT + F_DROP, true, "white")
 	# 周围地里扯出 12 块大石：一圈坑（错开 0.6 秒炸），石头飞进大裂隙

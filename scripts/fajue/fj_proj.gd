@@ -519,7 +519,7 @@ func _begin_sky() -> void:
 		if _duel_sky:
 			ring_r = maxf(gr * 0.9, 2.5 * sqrt(_scale)) + (1.0 if count > 1 else 0.0)
 		FjFx.sky_gate(land + Vector3(0.0, h, 0.0) - flat * h * 0.16, land, gr, _spell, _lead + 0.2, _has_ground or _air_burst, warn, ring_r)
-		ctx.call("sfx", "portal", -9.0 if not warn else -4.0, 1.25 if not warn else 0.9)
+		ctx.call("sfx", "mag_sky", -9.0 if not warn else -4.0, 1.25 if not warn else 0.9)
 	_t = 0.0
 
 
@@ -599,7 +599,7 @@ func _land(at: Vector3) -> void:
 	global_position = at
 	var r := 2.5 * sqrt(_scale) * pow(1.3, float(int(spec.get("extend", 0))))
 	FjFx.splash(at, r, _spell)
-	ctx.call("sfx", "slam" if int(spec["giant"]) > 0 else ("ice_spike" if _spell == "ice" else "hit_heavy"), -6.0, 1.1)
+	ctx.call("sfx", "slam" if int(spec["giant"]) > 0 else ("ice_spike" if _spell == "ice" else "mag_hit"), -6.0, 1.1)
 	ctx.call("trauma", 0.12 + 0.2 * float(int(spec["giant"])))
 	_area(at, r, SPLASH_DMG, null)
 	if int(spec["giant"]) > 0:
@@ -1180,7 +1180,7 @@ func _burst(at: Vector3, skip: Node3D) -> void:
 	FjFx.fragments(at, _spell, (6 if lite else 9) + 2 * (lv - 1), r * 4.2, 0.36 if _spell == "sword" else 0.3, Vector3.ZERO, 0.42, true)
 	if FjFx.ok():
 		Vfx.space_ring(at, r * 0.55, FjFx.pal(_spell)["col"] as Color, 0.32, 0.045)
-	ctx.call("sfx", "cut_burst" if _spell == "sword" else "ice_shatter", -8.0, 1.15)
+	ctx.call("sfx", "mag_burst" if _spell == "sword" else "ice_shatter", -6.0, 1.05)
 	_area(at, r, 0.5 + 0.25 * float(lv - 1), skip)
 
 
@@ -1262,6 +1262,7 @@ func _elements(e: Node3D, cp: Vector3, dmg_raw: float, k: float) -> void:
 	if vn > 0:
 		FjElem.add_poison(ctx, e, maxi(int(round(2.0 * float(vn) * k)), 1))
 		if FjFx.ok():
+			ctx.call("sfx", "mag_venom", -8.0, 1.0)
 			var pp := FjElem.pal("poison")
 			CgFx.needles(cp, Vector3.UP, 1, pp[3] as Color, false, 1.3, 0.3, 0.06, 7)
 			Vfx.glint(cp, pp[2] as Color, 0.6)
@@ -1270,6 +1271,7 @@ func _elements(e: Node3D, cp: Vector3, dmg_raw: float, k: float) -> void:
 		if base > 0.0:
 			FjElem.ignite(ctx, e, dmg_raw / base * k, float(fl))
 		if FjFx.ok():
+			ctx.call("sfx", "mag_flame", -8.0, 1.0)
 			var fp := FjElem.pal("burn")
 			CgFx.needles(cp, Vector3.UP, 0, fp[3] as Color, false, 1.6, 0.32, 0.08, 9)
 			Vfx.flash_light(cp, fp[3] as Color, 1.2, 6.0, 0.15)

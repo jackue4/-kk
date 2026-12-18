@@ -108,7 +108,7 @@ func try_cast() -> void:
 	var cost := player.mp_max() * COST
 	if player.mp < cost:
 		Vfx.cast_flash(player.center(), Color(0.55, 0.6, 0.7), 0.6)
-		Sfx.play("block", -10.0, 0.7)
+		Sfx.play("ui_deny", -9.0)
 		return
 	player.mp -= cost
 	_begin()

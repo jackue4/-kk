@@ -589,7 +589,14 @@ func _update_btn() -> void:
 func synth() -> void:
 	if _busy:
 		return
-	var r := Store.synth(_id)
+	var r: Dictionary
+	if Store.is_remote():
+		# 扣料和产出必须一起入账，只有本人的确认回执才能触发演出。
+		r = await shell.request_inherit({"op": "synth", "id": _id})
+		if not is_inside_tree() or not r.get("ok", false):
+			return
+	else:
+		r = Store.synth(_id)
 	if not bool(r.get("ok", false)):
 		if shell != null:
 			var t0 := Defs.tier_of(_id)

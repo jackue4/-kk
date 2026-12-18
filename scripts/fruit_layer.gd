@@ -18,6 +18,7 @@ extends Node
 
 const Defs := preload("res://scripts/inherit/inherit_defs.gd")
 const Store := preload("res://scripts/inherit/inherit_store.gd")
+const Profile := preload("res://scripts/raid_profile.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const AwakenCineS := preload("res://scripts/awaken_cine.gd")
 const InheritCine := preload("res://scripts/inherit/inherit_cine.gd")      # 三期 §一（工作者 P）：传承登场演出（通用）
@@ -48,7 +49,8 @@ var _dur_full := 15.0
 var _cd_full := 35.0
 var _grace := 0.0
 ## 2026-12-07 测试开关 --inherit-forever：传承不倒计时；结束（终结 / 倒地等）后不留虚弱和冷却，马上能再吃。正式游玩没有这个参数，不受影响
-var _forever := OS.get_cmdline_user_args().has("--inherit-forever") or Defs.web_default()      # 网页版正式页面默认永久（inherit_defs.web_default）
+# JC-069：无限时只供离线显式自检，线上不能因网页启动方式跳过传承冷却。
+var _forever := Defs.cmd_args().has("--inherit-forever")
 var _eq_id := ""            # 本命传承（每 0.25 秒问一次存档：按钮每帧都要问）
 var _eq_t := 0.0
 var awake_joined := false   # 自检用：最近这一回是不是在英雄觉醒中吃的（§五：直接进传承的觉醒状态）
@@ -275,7 +277,7 @@ func take_exp() -> Dictionary:
 ## 现在能不能吃：英雄档、装配了能用的、活着、没倒地、冷却到了、没开大罡剑阵、状态允许（同觉醒的状态表）。
 ## 2026-11-30 化龙三期 §五（工作者 G）：英雄觉醒中也能吃 —— 直接进传承的觉醒状态（化龙 = 驭龙，eat 里 on_awake_join）；
 ## 只有英雄自己的觉醒演出（AwakenCine）还在放的那一秒多不让吃（两段演出别抢镜头 / 界面）
-func can_eat() -> bool:
+func can_eat(confirmed_trial := false) -> bool:
 	if not enabled or active or not _air_ok():
 		return false
 	if player.hero_id == "" or player.kit == null or player.dead or player.is_downed() or player.ult.active:
@@ -286,7 +288,7 @@ func can_eat() -> bool:
 		return false
 	if equipped_id() == "":
 		return false      # §十四：要有能用的本命传承
-	if lv_block() != "":
+	if not confirmed_trial and lv_block() != "":
 		return false      # 2026-12-02 按等级开放
 	var st: int = player.st
 	if st == Player.St.DIVE:
@@ -336,6 +338,26 @@ func eat() -> bool:
 		elif enabled and not active and player != null and str(player.hero_id) != "" and lv_block() != "":
 			_lv_pop(lv_block())
 		return false
+	if Profile.is_remote() and not Unl.has("inherit"):
+		# 点击不能播放旧本地演出。只有当前轮专属回执和已消费的本人状态同时存在才进入表现。
+		var actions := Profile.remote_actions()
+		if actions != null and actions.tutorial_action({"op": "trial"}):
+			actions.tutorial_finished.connect(_remote_trial_result.bind(actions.pending_request_id()), CONNECT_ONE_SHOT)
+		return false
+	return _begin_eat(false)
+
+
+func _remote_trial_result(result: Dictionary, request_id: String) -> void:
+	if not bool(result.get("ok")) or result.get("op") != "trial" or result.get("requestId") != request_id:
+		return
+	if not is_inside_tree() or not Profile.remote_ready() or Unl.has("inherit") \
+			or equipped_id(true) != Unl.TRIAL_ID or not bool(Profile.remote_tutorial().get("trial", false)) \
+			or not can_eat(true):
+		return
+	_begin_eat(true)
+
+
+func _begin_eat(confirmed_trial: bool) -> bool:
 	var id := equipped_id(true)
 	var d := Defs.get_def(id)
 	if id == "" or d.is_empty():
@@ -365,15 +387,17 @@ func eat() -> bool:
 	k.set("_fin_pending", false)
 	player.kit = k
 	player.air._layer_moves = d.get("moves", {})
-	trial_on = not Unl.has("inherit")
+	trial_on = confirmed_trial or not Unl.has("inherit")
 	if trial_on:
-		Unl.use_trial()      # 2026-12-02 新号的化龙试用：这一回用掉（之后「果」键藏起来，炼气三层开放上古传承再回来）
+		if not Profile.is_remote():
+			Unl.use_trial()      # 2026-12-02 新号的化龙试用：这一回用掉（之后「果」键藏起来，炼气三层开放上古传承再回来）
 	else:
 		Unl.mark_used("inherit")
 	# §十四：本命传承化龙不花任何东西（能力已经绑定），只看冷却
 	active = true
 	full_dragon = false
-	fruit_t = _dur_full
+	fruit_t = _dur_full + (3.0 if player != null and bool(player.get_meta("gear_sym4", false)) else 0.0)      # 2026-12-10 装备：共生 4 件变身 +3 秒
+	set_meta("sym_add", 0.0)      # 共生 4 件：这一回击败敌人续了几秒（raid_manager._sym_kill）
 	_grace = 0.0
 	weak_t = 0.0
 	eat_n += 1
@@ -383,6 +407,7 @@ func eat() -> bool:
 	awake_joined = join
 	if "awake_join" in k:
 		k.set("awake_join", join)
+	Sfx.play("inh_eat", 0.0)
 	if k.has_method("on_fruit_begin"):
 		k.call("on_fruit_begin")
 	if join and k.has_method("on_awake_join"):
@@ -407,6 +432,7 @@ func end(reason := "") -> void:
 		a._layer_moves = {}
 	full_dragon = false
 	if inh_kit != null and is_instance_valid(inh_kit):
+		Sfx.play("inh_end", -4.0)
 		if inh_kit.has_method("on_fruit_end"):
 			inh_kit.call("on_fruit_end")
 		inh_kit.set("_buf_i", -1)
@@ -422,7 +448,7 @@ func end(reason := "") -> void:
 		cur_id = ""
 	else:
 		weak_t = float(def.get("weak", 1.5))
-		cd_t = _cd_full
+		cd_t = _cd_full / (1.0 + (float(player.get_meta("gear_morph", 0.0)) if player != null else 0.0))      # 2026-12-10 装备：变身充能
 	if player != null and is_instance_valid(player):
 		player.melee.combat_event.emit("fruit_end", {"reason": reason, "pos": player.center(), "id": id0})
 		if trial_on:
@@ -437,7 +463,7 @@ func _lv_pop(text: String, life := 1.2) -> void:
 	if now - _pop_t < 0.8 or player == null or Vfx.root == null or not is_instance_valid(Vfx.root):
 		return
 	_pop_t = now
-	Sfx.play("block", -12.0, 0.7)
+	Sfx.play("ui_deny", -10.0)
 	var l := Label3D.new()
 	l.text = text
 	l.font = Vfx.font

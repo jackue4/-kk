@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>内存读数 · PF-80</title>
+<!-- PF-80 读数页（2026-12-10）：读 mem_hud.js 写进 localStorage 的读数（同一个服务地址才看得到），画曲线、导出 JSON。
+     由 _tasks/web_mem/make_mem_page.py 复制进导出目录；只读 localStorage，不加载引擎。 -->
+<style>
+:root{--bg:#eef1f7;--paper:#fbfcff;--ink:#161a26;--soft:#5a6378;--mute:#98a1b4;--line:#d3d9e5;--blue:#2f5bff;--blue-l:#dde6ff;
+--pink:#ff3d8e;--lime:#d4f53c;--red:#ff3a4f;--teal:#17d7b6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);background-image:linear-gradient(rgba(43,61,115,.075) 1px,transparent 1px),linear-gradient(90deg,rgba(43,61,115,.075) 1px,transparent 1px);
+background-size:24px 24px;color:var(--ink);font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:12px}
+h1{margin:0 0 2px;font-size:20px;font-style:italic;letter-spacing:.5px}
+h1 small{font-size:11px;color:var(--mute);font-style:normal;margin-left:6px}
+h2{font-size:15px;margin:0 0 8px;display:inline-block;background:var(--ink);color:#fff;padding:1px 10px;transform:skewX(-12deg)}
+h2 span{display:inline-block;transform:skewX(12deg)}
+.card{background:var(--paper);border-radius:8px;padding:12px;margin:10px 0;box-shadow:0 1px 0 var(--line)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+button{border:0;border-radius:6px;padding:8px 12px;font:bold 14px sans-serif;background:var(--blue-l);color:#1c3bc2;cursor:pointer}
+button.pri{background:var(--blue);color:#fff}button.warn{background:#ffe1ef;color:#cf1f69}
+.sess{display:flex;flex-direction:column;gap:6px}
+.sess div{padding:8px 10px;border:2px solid var(--line);border-radius:6px;cursor:pointer;background:#fff}
+.sess div.on{border-color:var(--blue)}
+.tag{display:inline-block;font-size:12px;font-weight:bold;border-radius:4px;padding:0 6px;margin-left:4px}
+.t-ok{background:#d8f7ef;color:#0b8f78}.t-bad{background:#ffe0e3;color:#c4162a}.t-lost{background:var(--red);color:#fff}.t-run{background:var(--lime);color:#3d4a00}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 12px}
+.kv div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kv b{font-size:16px}
+.mute{color:var(--mute);font-size:12px}
+canvas{width:100%;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;margin-top:4px}
+.legend i{display:inline-block;width:12px;height:4px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;font-size:12px;white-space:nowrap}
+th,td{padding:2px 6px;border-bottom:1px solid var(--line);text-align:right}
+th{color:var(--soft)}tr.lost td{background:#ffe0e3}
+textarea{width:100%;height:160px;font:11px monospace}
+pre{margin:4px 0;font:11px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:#f3f5fa;padding:6px;border-radius:4px}
+.lg-E{color:#c4162a}.lg-W{color:#a86400}.lg-L{color:#161a26}
+.ev{padding:4px 0;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<h1>内存读数<small>PF-80 · MEMORY LOG // <span id="origin"></span></small></h1>
+<div class="mute">读数来自带钩子的入口页（*_mem.html / *_memhud.html），每 2 秒一条；同一个服务地址（协议 + IP + 端口）才看得到。</div>
+
+<div class="card">
+	<h2><span>会话</span></h2>
+	<div id="sessions" class="sess"></div>
+	<div class="btns">
+		<button class="pri" id="b-copy">复制本次 JSON</button>
+		<button id="b-copy-all">复制全部 JSON</button>
+		<button id="b-dl">下载 JSON</button>
+		<button id="b-refresh">刷新</button>
+		<button class="warn" id="b-clear">清空记录</button>
+	</div>
+	<textarea id="copybox" style="display:none" readonly></textarea>
+	<div id="msg" class="mute"></div>
+</div>
+
+<div id="detail"></div>
+
+<script>
+(function () {
+	'use strict';
+	var PREFIX = 'xxmem1.';
+	var IDX_KEY = PREFIX + 'index';
+	var DEFAULT_COLS = ['t', 'wasm', 'fs', 'jsu', 'jst', 'prog', 'link', 'cw', 'ch',
+		'st', 'vr', 'tx', 'bf', 'nd', 'ob', 'usr', 'gc', 'lv', 'sc', 'fr', 'raf'];
+	var NAMES = { wasm: 'wasm 堆', fs: '内存文件系统', jsu: 'JS 堆（已用）', jst: 'JS 堆（总）', prog: 'GL 程序', link: '链接次数',
+		st: '静态内存', vr: '显存（估）', tx: '贴图', bf: '缓冲', nd: '节点', ob: '对象', usr: 'user://', gc: '游戏侧读数耗时 ms', fr: '引擎出帧计数', raf: '引擎 rAF 次数' };
+	var COLORS = { wasm: '#2f5bff', fs: '#98a1b4', st: '#ff3d8e', vr: '#9ebf12', tx: '#ff962a', bf: '#4fa8ff', jsu: '#17d7b6',
+		usr: '#9a5cff', prog: '#2f5bff', link: '#ff3d8e', nd: '#2f5bff', ob: '#ff962a' };
+	var index = null;
+	var cols = DEFAULT_COLS;
+	var selId = null;
+
+	function $(id) { return document.getElementById(id); }
+	function esc(s) {
+		return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+		});
+	}
+	function load(key, dflt) {
+		try { var s = localStorage.getItem(key); return s ? JSON.parse(s) : dflt; } catch (e) { return dflt; }
+	}
+	function rowsOf(id) { return load(PREFIX + 's.' + id, []) || []; }
+	function printsOf(id) { return load(PREFIX + 'p.' + id, []) || []; }
+	function ci(name) { return cols.indexOf(name); }
+	function when(ms) {
+		var d = new Date(ms);
+		function p(n) { return (n < 10 ? '0' : '') + n; }
+		return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+	}
+	function dur(s) {
+		s = Math.round(s);
+		return Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒';
+	}
+	function f1(v) { return v === null || v === undefined ? '—' : (Math.round(v * 10) / 10).toString(); }
+	function status(s) {
+		var tags = [];
+		var running = !s.ended && Date.now() - s.last < 8000;
+		if (running) {
+			tags.push('<span class="tag t-run">运行中</span>');
+		} else if (s.ended) {
+			tags.push('<span class="tag t-ok">正常关闭</span>');
+		} else {
+			tags.push('<span class="tag t-bad">异常结束</span>');
+		}
+		if (s.lost && s.lost.length) {
+			tags.push('<span class="tag t-lost">上下文丢失 ×' + s.lost.length + '</span>');
+		}
+		if (s.aborts && s.aborts.length) {
+			tags.push('<span class="tag t-lost">引擎中止</span>');
+		}
+		if (s.stalls && s.stalls.length) {
+			tags.push('<span class="tag t-lost">主循环停摆 ×' + s.stalls.length + '</span>');
+		}
+		if (s.growFail) {
+			tags.push('<span class="tag t-lost">扩容失败 ×' + s.growFail + '</span>');
+		}
+		if (s.errors && s.errors.length) {
+			tags.push('<span class="tag t-bad">报错 ' + s.errors.length + '</span>');
+		}
+		return tags.join('');
+	}
+
+	function render() {
+		index = load(IDX_KEY, null);
+		$('origin').textContent = location.host;
+		if (!index || !index.sessions || !index.sessions.length) {
+			$('sessions').innerHTML = '<div class="mute">还没有读数。先用带钩子的入口页（例如 hub_mem.html）玩一会儿再来。</div>';
+			$('detail').innerHTML = '';
+			return;
+		}
+		cols = index.cols || DEFAULT_COLS;
+		var list = index.sessions.slice().reverse();
+		if (!selId || !index.sessions.some(function (s) { return s.id === selId; })) {
+			selId = list[0].id;
+		}
+		$('sessions').innerHTML = list.map(function (s) {
+			var secs = (s.last - s.start) / 1000;
+			return '<div data-id="' + esc(s.id) + '" class="' + (s.id === selId ? 'on' : '') + '"><b>' + when(s.start) + '</b> ' +
+				esc(s.page) + ' · ' + dur(secs) + ' · ' + (s.n || 0) + ' 条' + status(s) + '</div>';
+		}).join('');
+		Array.prototype.forEach.call($('sessions').children, function (d) {
+			d.addEventListener('click', function () { selId = d.getAttribute('data-id'); render(); });
+		});
+		renderDetail(index.sessions.filter(function (s) { return s.id === selId; })[0]);
+	}
+
+	function peak(rows, name) {
+		var i = ci(name);
+		var hi = null;
+		rows.forEach(function (r) { if (r[i] !== null && r[i] !== undefined && (hi === null || r[i] > hi)) { hi = r[i]; } });
+		return hi;
+	}
+
+	function renderDetail(s) {
+		var rows = rowsOf(s.id);
+		var last = rows.length ? rows[rows.length - 1] : null;
+		var v = function (name) { return last ? last[ci(name)] : null; };
+		var cost = s.cost && s.cost.n ? (s.cost.sum / s.cost.n).toFixed(3) + ' / ' + s.cost.max.toFixed(3) : '—';
+		var html = '<div class="card"><h2><span>概况</span></h2><div class="kv">' +
+			'<div>开始 <b>' + when(s.start) + '</b></div>' +
+			'<div>最后读数 <b>' + when(s.last) + '</b></div>' +
+			'<div>wasm 堆 <b>' + f1(v('wasm')) + '</b> MB（峰 ' + f1(peak(rows, 'wasm')) + '）</div>' +
+			'<div>内存文件系统 <b>' + f1(v('fs')) + '</b> MB</div>' +
+			'<div>静态内存 <b>' + f1(v('st')) + '</b> MB（峰 ' + f1(peak(rows, 'st')) + '）</div>' +
+			'<div>显存（估） <b>' + f1(v('vr')) + '</b> MB（峰 ' + f1(peak(rows, 'vr')) + '）</div>' +
+			'<div>贴图 / 缓冲 <b>' + f1(v('tx')) + ' / ' + f1(v('bf')) + '</b> MB</div>' +
+			'<div>user:// <b>' + f1(v('usr')) + '</b> MB</div>' +
+			'<div>JS 堆 <b>' + f1(v('jsu')) + '</b> MB</div>' +
+			'<div>GL 程序 <b>' + f1(v('prog')) + '</b>（链接 ' + f1(v('link')) + '）</div>' +
+			'<div>节点 / 对象 <b>' + f1(v('nd')) + ' / ' + f1(v('ob')) + '</b></div>' +
+			'<div>画布 <b>' + f1(v('cw')) + '×' + f1(v('ch')) + '</b> · dpr ' + esc(s.dpr) + '</div>' +
+			'<div>关卡 <b>' + esc(v('lv') || '—') + '</b> ' + esc(v('sc') || '') + '</div>' +
+			'<div>钩子耗时 均 / 最大 <b>' + cost + '</b> ms</div>' +
+			'<div>游戏侧耗时 <b>' + f1(v('gc')) + '</b> ms</div>' +
+			'</div><div class="mute" style="margin-top:6px">' + esc(s.ua) + ' · 屏幕 ' + esc(s.scr) + '</div>' +
+			'<div class="mute">静态 / 显存 / 节点 / user:// 由游戏侧提供（入口页带 --mem-hud 或 --mem-hud=feed、且包里有 PF-80 的面板脚本才有），没有时显示「—」。</div></div>';
+		html += chartCard('c-mb', '内存（MB）', ['wasm', 'fs', 'st', 'vr', 'tx', 'jsu', 'usr']);
+		html += chartCard('c-gl', 'GL 程序', ['prog', 'link']);
+		html += chartCard('c-nd', '节点 / 对象', ['nd', 'ob']);
+		if (s.lost && s.lost.length) {
+			html += '<div class="card"><h2><span>上下文丢失</span></h2>' + s.lost.map(function (l) {
+				var r = l.row;
+				return '<div><b>' + when(l.at) + '</b>（第 ' + f1(l.t) + ' 秒）' + (r ? ' wasm ' + f1(r[ci('wasm')]) + ' MB · 文件 ' + f1(r[ci('fs')]) +
+					' MB · 静态 ' + f1(r[ci('st')]) + ' MB · 显存 ' + f1(r[ci('vr')]) + ' MB · GL 程序 ' + f1(r[ci('prog')]) +
+					' · 关卡 ' + esc(r[ci('lv')] || '—') : '（没读到）') + '</div>';
+			}).join('') + (s.restored ? '<div class="mute">之后恢复 ' + s.restored + ' 次</div>' : '') + '</div>';
+		}
+		if (s.aborts && s.aborts.length) {
+			html += '<div class="card"><h2><span>引擎中止（abort）</span></h2>' + s.aborts.map(function (a) {
+				return '<div class="ev"><b>' + when(a.at) + '</b>（第 ' + f1(a.t) + ' 秒，来源 ' + esc(a.src) + '）<pre>' + esc(a.what) + '</pre></div>';
+			}).join('') + '</div>';
+		}
+		if (s.stalls && s.stalls.length) {
+			html += '<div class="card"><h2><span>主循环停摆</span></h2>' + s.stalls.map(function (x) {
+				return '<div class="ev"><b>' + when(x.at) + '</b>（第 ' + f1(x.t) + ' 秒发现，最后出帧在第 ' + f1(x.lastFrameT) + ' 秒）' +
+					' 发现前 2 秒：页面心跳 ' + x.beats + ' 次，引擎 rAF ' + x.engineRaf + ' 次' +
+					(x.engineRaf === 0 ? '（引擎 rAF 也停了，多半是 wasm 中止）' : '（引擎 rAF 还在跑，但没出帧）') +
+					(x.resumeT ? ' · 第 ' + f1(x.resumeT) + ' 秒恢复' : ' · 没恢复') + '</div>';
+			}).join('') + '<div class="mute">判断：本页自己的 rAF 心跳在跳（页面可见、主线程没卡死），而引擎 3 秒以上没调过 gl.clear。</div></div>';
+		}
+		if (s.grows && s.grows.length) {
+			html += '<div class="card"><h2><span>wasm 扩容（' + s.grows.length + ' 次，失败 ' + (s.growFail || 0) + '）</span></h2><div class="tbl"><table>' +
+				'<tr><th>时刻</th><th>秒</th><th>前 MB</th><th>后 MB</th><th>结果</th><th>来源</th><th>异常 / 输出</th></tr>' +
+				s.grows.map(function (gw) {
+					return '<tr' + (gw.ok ? '' : ' class="lost"') + '><td>' + when(gw.at) + '</td><td>' + f1(gw.t) + '</td><td>' + f1(gw.from) +
+						'</td><td>' + f1(gw.to) + '</td><td>' + (gw.ok ? '成功' : '失败') + '</td><td>' + esc(gw.src) +
+						'</td><td style="text-align:left;white-space:normal">' + esc(gw.msg || '') + '</td></tr>';
+				}).join('') + '</table></div><div class="mute">「后 MB」在失败时是请求的大小；来源 grow = Memory.grow，heap-max = 超过上限没去 grow，summary = emscripten 的失败总结（不重复计数）。</div></div>';
+		}
+		if (s.errors && s.errors.length) {
+			html += '<div class="card"><h2><span>JS 报错</span></h2>' + s.errors.map(function (e) {
+				var where = e.file ? esc(e.file) + ':' + (e.line || '?') + ':' + (e.col || '?') : '';
+				return '<div class="ev"><b>' + when(e.at) + '</b>' + (e.t !== undefined ? '（第 ' + f1(e.t) + ' 秒）' : '') +
+					' <span class="tag t-bad">' + esc(e.kind || 'error') + '</span>' + (e.n > 1 ? ' ×' + e.n : '') + ' ' +
+					esc(e.name ? e.name + ': ' : '') + esc(e.msg) + (where ? '<div class="mute">' + where + '</div>' : '') +
+					(e.stack ? '<pre>' + esc(e.stack) + '</pre>' : '') + '</div>';
+			}).join('') + '<div class="mute">raf = 引擎每帧回调里抛出的原始异常（Safari 的 onerror 只给「Script error.」时看这条）；res = 资源加载失败。</div></div>';
+		}
+		var prints = printsOf(s.id);
+		if (prints.length) {
+			html += '<div class="card"><h2><span>引擎输出（最后 ' + prints.length + ' 行）</span></h2><pre>' + prints.map(function (p) {
+				return '<span class="lg-' + esc(p[1]) + '">[' + f1(p[0]) + '] ' + esc(p[1]) + ' ' + esc(p[2]) + '</span>';
+			}).join('\n') + '</pre></div>';
+		}
+		html += '<div class="card"><h2><span>最近 40 条</span></h2><div class="tbl">' + table(rows.slice(-40).reverse(), s) + '</div></div>';
+		$('detail').innerHTML = html;
+		drawChart('c-mb', rows, ['wasm', 'fs', 'st', 'vr', 'tx', 'jsu', 'usr'], s);
+		drawChart('c-gl', rows, ['prog', 'link'], s);
+		drawChart('c-nd', rows, ['nd', 'ob'], s);
+	}
+
+	function chartCard(id, title, names) {
+		return '<div class="card"><h2><span>' + title + '</span></h2><canvas id="' + id + '" height="200"></canvas><div class="legend">' +
+			names.map(function (n) { return '<span><i style="background:' + COLORS[n] + '"></i>' + NAMES[n] + '</span>'; }).join('') +
+			'<span><i style="background:#ff3a4f"></i>上下文丢失</span><span><i style="background:#ff962a"></i>最后出帧（停摆）</span>' +
+			'<span><i style="background:#161a26"></i>中止 / 换关卡（虚线）</span><span><i style="background:#9a5cff"></i>扩容失败</span></div></div>';
+	}
+
+	function drawChart(id, rows, names, s) {
+		var cv = $(id);
+		if (!cv) {
+			return;
+		}
+		var dpr = window.devicePixelRatio || 1;
+		var W = cv.clientWidth || 320;
+		var Hh = 200;
+		cv.width = Math.round(W * dpr);
+		cv.height = Math.round(Hh * dpr);
+		cv.style.height = Hh + 'px';
+		var g = cv.getContext('2d');
+		g.scale(dpr, dpr);
+		var L = 44, R = 8, T = 8, B = 22;
+		var ti = ci('t');
+		if (!rows.length) {
+			g.fillStyle = '#98a1b4';
+			g.fillText('没有读数', W / 2 - 20, Hh / 2);
+			return;
+		}
+		var t0 = rows[0][ti], t1 = Math.max(rows[rows.length - 1][ti], t0 + 1);
+		var hi = 0;
+		names.forEach(function (n) {
+			var i = ci(n);
+			rows.forEach(function (r) { if (r[i] !== null && r[i] > hi) { hi = r[i]; } });
+		});
+		hi = niceMax(hi);
+		var X = function (t) { return L + (t - t0) / (t1 - t0) * (W - L - R); };
+		var Y = function (v) { return T + (1 - v / hi) * (Hh - T - B); };
+		g.font = '11px sans-serif';
+		g.strokeStyle = '#d3d9e5';
+		g.fillStyle = '#5a6378';
+		g.lineWidth = 1;
+		for (var k = 0; k <= 4; k++) {
+			var yv = hi * k / 4;
+			var y = Y(yv);
+			g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
+			g.fillText(String(Math.round(yv)), 2, y + 4);
+		}
+		g.fillText(Math.round(t0) + ' s', L, Hh - 6);
+		g.fillText(Math.round(t1) + ' s', W - R - 40, Hh - 6);
+		// 换关卡（lv / sc 变了）
+		var li = ci('lv'), si = ci('sc');
+		g.setLineDash([3, 3]);
+		g.strokeStyle = '#161a26';
+		g.fillStyle = '#161a26';
+		for (var j = 1; j < rows.length; j++) {
+			var a = rows[j - 1], b = rows[j];
+			if (b[li] !== null && (a[li] !== b[li] || a[si] !== b[si])) {
+				var x = X(b[ti]);
+				g.beginPath(); g.moveTo(x, T); g.lineTo(x, Hh - B); g.stroke();
+				g.fillText(String(b[li] || b[si] || ''), x + 2, T + 10);
+			}
+		}
+		g.setLineDash([]);
+		// 上下文丢失（红）、停摆（橙）、中止（黑）、扩容失败（紫）
+		var mark = function (t, col) {
+			if (t === undefined || t === null) { return; }
+			var x = X(t);
+			g.strokeStyle = col;
+			g.lineWidth = 2;
+			g.beginPath(); g.moveTo(x, T); g.lineTo(x, Hh - B); g.stroke();
+		};
+		(s.lost || []).forEach(function (l) { mark(l.t, '#ff3a4f'); });
+		(s.stalls || []).forEach(function (x) { mark(x.lastFrameT, '#ff962a'); });
+		(s.aborts || []).forEach(function (a) { mark(a.t, '#161a26'); });
+		(s.grows || []).forEach(function (gw) { if (!gw.ok) { mark(gw.t, '#9a5cff'); } });
+		names.forEach(function (n) {
+			var i = ci(n);
+			g.strokeStyle = COLORS[n];
+			g.lineWidth = 2;
+			g.beginPath();
+			var pen = false;
+			rows.forEach(function (r) {
+				if (r[i] === null || r[i] === undefined) { pen = false; return; }
+				var px = X(r[ti]), py = Y(r[i]);
+				if (pen) { g.lineTo(px, py); } else { g.moveTo(px, py); pen = true; }
+			});
+			g.stroke();
+		});
+	}
+	function niceMax(v) {
+		if (v <= 0) { return 1; }
+		var p = Math.pow(10, Math.floor(Math.log10(v)));
+		var m = [1, 2, 2.5, 5, 10].filter(function (k) { return k * p >= v; })[0];
+		return m * p;
+	}
+
+	function table(rows, s) {
+		var show = ['t', 'wasm', 'fs', 'st', 'vr', 'tx', 'bf', 'usr', 'jsu', 'prog', 'link', 'nd', 'ob', 'fr', 'raf', 'cw', 'ch', 'gc', 'lv', 'sc'];
+		var head = { t: '秒', cw: '画布宽', ch: '画布高', lv: '关卡', sc: '场景' };
+		var lostT = (s.lost || []).map(function (l) { return l.t; });
+		return '<table><tr>' + show.map(function (n) { return '<th>' + esc(head[n] || NAMES[n] || n) + '</th>'; }).join('') + '</tr>' +
+			rows.map(function (r) {
+				var cls = lostT.indexOf(r[ci('t')]) >= 0 ? ' class="lost"' : '';
+				return '<tr' + cls + '>' + show.map(function (n) {
+					var x = r[ci(n)];
+					return '<td>' + esc(typeof x === 'number' ? f1(x) : (x === null || x === undefined ? '—' : x)) + '</td>';
+				}).join('') + '</tr>';
+			}).join('') + '</table>';
+	}
+
+	// ---------------------------------------------------------------- 导出
+	function dump(all) {
+		var idx = load(IDX_KEY, { sessions: [] });
+		var list = all ? idx.sessions : idx.sessions.filter(function (s) { return s.id === selId; });
+		return JSON.stringify({ kind: 'xxmem', v: 1, host: location.host, exported: new Date().toISOString(), cols: idx.cols || DEFAULT_COLS,
+			sessions: list.map(function (s) { return { meta: s, rows: rowsOf(s.id), prints: printsOf(s.id) }; }) });
+	}
+	function say(t) { $('msg').textContent = t; }
+	function copy(text) {
+		var box = $('copybox');
+		var fallback = function () {
+			box.style.display = 'block';
+			box.value = text;
+			box.focus();
+			box.select();
+			box.setSelectionRange(0, text.length);
+			var ok = false;
+			try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+			say(ok ? '已复制（' + text.length + ' 字）' : '自动复制失败：下面框里是全文，长按全选复制');
+		};
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(text).then(function () {
+				box.style.display = 'none';
+				say('已复制（' + text.length + ' 字）');
+			}, fallback);
+		} else {
+			fallback();
+		}
+	}
+	$('b-copy').addEventListener('click', function () { copy(dump(false)); });
+	$('b-copy-all').addEventListener('click', function () { copy(dump(true)); });
+	$('b-dl').addEventListener('click', function () {
+		var blob = new Blob([dump(true)], { type: 'application/json' });
+		var a = document.createElement('a');
+		a.href = URL.createObjectURL(blob);
+		a.download = 'xxmem_' + location.port + '_' + Date.now() + '.json';
+		document.body.appendChild(a);
+		a.click();
+		setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+	});
+	$('b-refresh').addEventListener('click', render);
+	$('b-clear').addEventListener('click', function () {
+		if (!confirm('清空本地址下所有内存读数？清空后不能恢复。')) {
+			return;
+		}
+		var keys = [];
+		for (var i = 0; i < localStorage.length; i++) {
+			var k = localStorage.key(i);
+			if (k && k.indexOf(PREFIX) === 0) { keys.push(k); }
+		}
+		keys.forEach(function (k) { localStorage.removeItem(k); });
+		selId = null;
+		say('已清空 ' + keys.length + ' 项');
+		render();
+	});
+	// 游戏在另一个标签页里跑着时，读数变了就跟着刷新
+	window.addEventListener('storage', function (e) {
+		if (e.key && e.key.indexOf(PREFIX) === 0) { render(); }
+	});
+	window.addEventListener('resize', render);
+	render();
+}());
+</script>
+</body>
+</html>

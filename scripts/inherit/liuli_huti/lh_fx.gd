@@ -369,7 +369,7 @@ static func split_fx(p: Vector3, dir: Vector3, n: int, aw: bool) -> void:
 	for i in 4:
 		Vfx.glint(p + Vector3(randf_range(-0.4, 0.4), randf_range(-0.4, 0.4), randf_range(-0.4, 0.4)), prism(aw, i), 0.6)
 	CgFx.needles(p, dir, 0, main(aw), false, 1.8, 0.26, 0.06, 10 + n)
-	Sfx.play("perfect", -9.0, 1.9)
+	Sfx.play("elem_light_cast", -9.0, 1.20)
 
 
 ## 光打中 / 盾挡下 / 镜子挡下：一圈彩光波纹 + 几片晶屑

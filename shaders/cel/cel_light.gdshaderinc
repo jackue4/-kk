@@ -25,6 +25,11 @@
 #ifndef CEL_CAST
 #define CEL_CAST 1.0
 #endif
+// CEL_BAND（CU-01 涩谷高楼用，2026-12-17）：受光面按朝向再分一档深浅（mix(0.72, 1.04, N·L)，照樱丘 mc_surf），楼才有体积；
+// 由 uniform cel_band 0~1 控制（默认 0 = 和原来一样），没定义 CEL_BAND 的着色器一点不变
+#ifdef CEL_BAND
+uniform float cel_band = 0.0;
+#endif
 
 float cel_dots(vec2 frag, float vp_h) {
 	float pitch = max(3.0, 5.0 * vp_h / 720.0);
@@ -56,6 +61,9 @@ void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	if (LIGHT_IS_DIRECTIONAL) {
 		float lit = cel_lit(ndl, ATTENUATION, FRAGCOORD.xy, VIEWPORT_SIZE.y);
+#ifdef CEL_BAND
+		lit *= mix(1.0, mix(0.72, 1.04, clamp(ndl, 0.0, 1.0)), cel_band);
+#endif
 		DIFFUSE_LIGHT += lc * lit;
 		if (CEL_RIM > 0.0) {
 			float fres = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);

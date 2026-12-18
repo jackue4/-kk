@@ -1,6 +1,6 @@
 extends "res://scripts/xiu_map_selftest.gd"
 ## 右上角提示队列（击败 / 获得，scripts/vivid/notify_feed.gd）的自检（2026-12-09）：`-- --note-test [--touch]`。
-## 进木兰草原（测试存档）→ 连着推几条「击败」「获得」→ 截图（排成一列、右对齐在小地图下面、没底图）→
+## 进涩谷（测试存档）→ 连着推几条「击败」「获得」→ 截图（排成一列、右对齐在小地图下面、没底图）→
 ## 查：同名合并成 ×N、条数封顶、最老的先走且一条一条走（相邻离场间隔 ≥ GAP_OUT）、走完清空；真杀一只怪看有没有「击败」。
 ## 截图 _shots/preview/note_*.jpg。故意不写 class_name。
 
@@ -12,7 +12,7 @@ func _run() -> void:
 	await wait(1.5)
 	player = m.get("player")
 	cam = m.get("cam")
-	arg = "mulan"
+	arg = "city"
 	say("右上角提示队列自检：测试存档 %s" % Profile.test_mode())
 	if await enter(2):
 		await _steps()
@@ -36,7 +36,7 @@ func _steps() -> void:
 	var c0 := int(nt.get("n_pushed"))
 	hud.call("kill_note", "赤焰狼", 0)
 	await wait(0.25)
-	hud.call("feed", Items.frag(1), 1)
+	hud.call("feed", Items.herb(1), 1)
 	await wait(0.25)
 	hud.call("kill_note", "赤焰狼", 0)
 	await frames(1)

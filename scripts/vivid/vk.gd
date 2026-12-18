@@ -5,7 +5,7 @@ extends RefCounted
 ## 和远光 84 的界面动效（荧光色块擦入、菱形大转场、大字逐个砸进来带描边残影、人物身后同心圆扩散）。
 ##
 ## 这一层只放「静的」东西：配色、字体、几何（平行四边形 / 切角）、画字、装饰（斜杠 / 十字 / 网点 / 三色块）、样式盒工厂。
-## 会动的在 vk_fx.gd，按钮 vk_button.gd，图标 vk_icons.gd，进度条 vk_bar.gd，页签 vk_tabs.gd，页面底 vk_bg.gd；
+## 会动的在 vk_fx.gd，按钮 vk_button.gd，图标 vk_icons.gd，进度条 slim_bar.gd（12-17 起，老的斜切 vk_bar.gd 删了），页签 vk_tabs.gd，页面底 vk_bg.gd；
 ## 老界面整身换皮用 vk_style.gd（亮，接口同 ui_style.gd）/ scripts/ink_style.gd（暗，原地换成新风格）/ vk_meta.gd（亮，接口同 ex/meta_kit.gd）。规范见 _tasks/vivid/STYLE.md。
 ## 规矩：
 ##   · 局外（菜单 / 全屏页）= 亮：白卡片 + 浅灰网格底 + 蓝块；字墨色。局内 HUD = 暗：深色斜切片 + 高饱和点色；字白。
@@ -47,9 +47,9 @@ const GLASS_HI := Color(0.13, 0.15, 0.22, 0.92)
 
 const SKEW := 0.21                      # 斜切：每往上 1 像素往右错 0.21 像素（约 12°）
 
-## 物品品阶（0 凡品 … 4 通天灵宝）：本色（描边 / 字）和淡色（卡底的渐变）
+## 物品品质（0 普通 … 4 传说；2026-12-10 装备系统起改名，原凡品 … 通天灵宝）：本色（描边 / 字）和淡色（卡底的渐变）
 const Q_COL: Array[Color] = [Color("8f9ab0"), Color("22c57a"), Color("3a86ff"), Color("9a5cff"), Color("ff962a")]
-const Q_NAME := ["凡品", "灵器", "法宝", "古宝", "通天灵宝"]
+const Q_NAME := ["普通", "精良", "稀有", "史诗", "传说"]
 
 # ---------------------------------------------------------------- 字体
 const TITLE_FILE := "res://assets/fonts/SmileySans-Oblique.subset.ttf"
@@ -62,6 +62,7 @@ static var _sb := {}
 static func title() -> Font:
 	if _title != null:
 		return _title
+	_pf10d_hook()
 	var f: FontFile = null
 	if ResourceLoader.exists(TITLE_FILE):
 		f = load(TITLE_FILE) as FontFile
@@ -85,6 +86,7 @@ static func title() -> Font:
 static func body() -> Font:
 	if _body != null:
 		return _body
+	_pf10d_hook()
 	if UiStyle.system_fonts():
 		var sf := SystemFont.new()
 		sf.font_names = PackedStringArray(["Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "SimHei"])
@@ -97,6 +99,143 @@ static func body() -> Font:
 		fv.variation_embolden = 0.45
 		_body = fv
 	return _body
+
+
+# ---------------------------------------------------------------- 字库（PF-10d：MSDF）
+## PF-10d（2026-12-10，总表 M-06）：位图字体按「字号 × 描边 × 缩放倍率」各占一套字库贴图（字号 ≥ 65 一套 1024²，显存和内存各一份约 4 MB）。
+## Label3D 和 ≥ BIG_FS 号的大字换成同一款字体的 MSDF 孪生体：一款字体只存一套 MSDF_SIZE 号的距离场，任意字号、任意描边都从它画。
+## 小字（< BIG_FS 的 2D 界面字）不动：MSDF 没有 hinting，小字会发虚。字体文件和 .import 都不改。
+##   · 孪生体和原字体共用同一份字体数据，后备链逐个换成孪生体；FontVariation（加粗等）照抄参数，字形、字宽、排版不变。
+##   · 描边：2D 由引擎自己换算（位图描边半径 = outline_size / 4 像素，MSDF 按字号折到距离场里），最多 MSDF_RANGE / 2 − 1 个源像素。
+##     Label3D 的 MSDF 描边不换算（outline_size 直接当距离场里的像素），挂上时按 outline_size × MSDF_SIZE / 4 / font_size 折回去（取整，误差 ≤ 0.5 源像素）。
+##   · 接入：body() 第一次被调用时挂 SceneTree.node_added——新进树的 Label3D 当场换；Label 下一帧看字号，≥ BIG_FS 才换。
+##     代码里直接画的大字走 text()（≥ BIG_FS 自动换）；dmg_pop.gd 大档飘字在它的 _style 里换。
+##   · 命令行 --pf10d-baseline：全部不换，走原来的位图字库（对照用，_tasks/perf/pf10d_fonts.gd）。
+const MSDF_SIZE := 48
+const MSDF_RANGE := 16
+const BIG_FS := 48               # 性能开发规范 §2.4：大字号（≥ 48）和 Label3D 用 MSDF
+static var _msdf := {}           # 原字体 → 孪生体
+static var _msdf_twins := {}     # 孪生体（以及本来就是 MSDF 的字体）→ true
+static var _pf10d_on := -1       # -1 还没读命令行；0 关（--pf10d-baseline）；1 开
+static var _pf10d_hooked := false
+static var n_msdf_l3d := 0       # 换过的 Label3D 个数（探针读）
+static var n_msdf_l2d := 0       # 换过的大字 Label 个数
+
+
+static func pf10d_enabled() -> bool:
+	if _pf10d_on < 0:
+		_pf10d_on = 0 if OS.get_cmdline_user_args().has("--pf10d-baseline") else 1
+	return _pf10d_on == 1
+
+
+## f 的 MSDF 孪生体（同一字体数据、同样的加粗 / 后备链）。f 为空、本来就是 MSDF、或 --pf10d-baseline 时原样返回
+static func msdf(f: Font) -> Font:
+	if f == null or not pf10d_enabled() or _msdf_twins.has(f):
+		return f
+	var hit: Variant = _msdf.get(f)
+	if hit != null:
+		return hit as Font
+	var t: Font = f
+	if f is FontFile:
+		var s := f as FontFile
+		if not s.multichannel_signed_distance_field and not s.data.is_empty():
+			var n := FontFile.new()
+			n.data = s.data
+			n.antialiasing = s.antialiasing
+			n.disable_embedded_bitmaps = s.disable_embedded_bitmaps
+			n.force_autohinter = s.force_autohinter
+			n.hinting = s.hinting
+			n.subpixel_positioning = s.subpixel_positioning
+			n.keep_rounding_remainders = s.keep_rounding_remainders
+			n.allow_system_fallback = s.allow_system_fallback
+			n.modulate_color_glyphs = s.modulate_color_glyphs
+			n.opentype_feature_overrides = s.opentype_feature_overrides
+			n.multichannel_signed_distance_field = true
+			n.msdf_pixel_range = MSDF_RANGE
+			n.msdf_size = MSDF_SIZE
+			t = n
+	elif f is SystemFont:
+		var s := f as SystemFont
+		if not s.multichannel_signed_distance_field:
+			var n := SystemFont.new()
+			n.font_names = s.font_names
+			n.font_weight = s.font_weight
+			n.font_stretch = s.font_stretch
+			n.font_italic = s.font_italic
+			n.antialiasing = s.antialiasing
+			n.disable_embedded_bitmaps = s.disable_embedded_bitmaps
+			n.force_autohinter = s.force_autohinter
+			n.hinting = s.hinting
+			n.subpixel_positioning = s.subpixel_positioning
+			n.keep_rounding_remainders = s.keep_rounding_remainders
+			n.allow_system_fallback = s.allow_system_fallback
+			n.modulate_color_glyphs = s.modulate_color_glyphs
+			n.multichannel_signed_distance_field = true
+			n.msdf_pixel_range = MSDF_RANGE
+			n.msdf_size = MSDF_SIZE
+			t = n
+	elif f is FontVariation:
+		var s := f as FontVariation
+		var n := FontVariation.new()
+		n.variation_opentype = s.variation_opentype
+		n.variation_face_index = s.variation_face_index
+		n.variation_embolden = s.variation_embolden
+		n.variation_transform = s.variation_transform
+		n.opentype_features = s.opentype_features
+		n.baseline_offset = s.baseline_offset
+		for k: int in [TextServer.SPACING_GLYPH, TextServer.SPACING_SPACE, TextServer.SPACING_TOP, TextServer.SPACING_BOTTOM]:
+			n.set_spacing(k as TextServer.SpacingType, s.get_spacing(k as TextServer.SpacingType))
+		t = n
+	_msdf[f] = t
+	_msdf_twins[t] = true
+	if t != f:
+		if f is FontVariation:
+			(t as FontVariation).base_font = msdf((f as FontVariation).base_font)
+		var chain: Array[Font] = []
+		for fb: Font in f.fallbacks:
+			chain.append(msdf(fb))
+		t.fallbacks = chain
+	return t
+
+
+static func _pf10d_hook() -> void:
+	if _pf10d_hooked or not pf10d_enabled():
+		return
+	_pf10d_hooked = true
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and not tree.node_added.is_connected(_pf10d_node_added):
+		tree.node_added.connect(_pf10d_node_added)
+
+
+static func _pf10d_node_added(n: Node) -> void:
+	if n is Label3D:
+		var l := n as Label3D
+		if l.font == null or l.has_meta(&"pf10d"):
+			return
+		var t := msdf(l.font)
+		if t == l.font:
+			return
+		l.set_meta(&"pf10d", true)
+		if l.outline_size > 0 and l.font_size > 0:
+			l.outline_size = maxi(1, roundi(float(l.outline_size) * float(MSDF_SIZE) / 4.0 / float(l.font_size)))
+		l.font = t
+		n_msdf_l3d += 1
+	elif n is Label:
+		_pf10d_label2d.call_deferred(n)
+
+
+static func _pf10d_label2d(n: Variant) -> void:
+	if not is_instance_valid(n):
+		return
+	var l := n as Label
+	if l == null or not l.is_inside_tree() or l.has_meta(&"pf10d") or l.get_theme_font_size(&"font_size") < BIG_FS:
+		return
+	var f := l.get_theme_font(&"font")
+	var t := msdf(f)
+	l.set_meta(&"pf10d", true)
+	if t != f:
+		l.add_theme_font_override(&"font", t)
+		n_msdf_l2d += 1
 
 
 # ---------------------------------------------------------------- 颜色小工具
@@ -263,6 +402,8 @@ static func fill_hgrad(ci: CanvasItem, pts: PackedVector2Array, a: Color, b: Col
 static func text(ci: CanvasItem, f: Font, s: String, x: float, y_mid: float, fs: int, col: Color, align := 0, ow := 0, oc := INK) -> float:
 	if s == "" or f == null:
 		return 0.0
+	if fs >= BIG_FS:
+		f = msdf(f)      # PF-10d：大字走 MSDF 孪生体（见「字库」一节）
 	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var px := x
 	if align == 1:

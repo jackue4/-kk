@@ -1,0 +1,11 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 582.53 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce GTX 1050 Ti
+
+[dk] 接上：栅格 1024×1024、完整楼块 103、邻格 0、档 1、65 ms
+[tb-dk] 东京铁塔接上 DK：环形楼 22 栋 + 城里 360 栋、栅格 1024×1024（x -512 z -512）、完整楼网格 103 块、共 270 ms（其中 DK 世界 212 ms）
+[tokyo] 载入 1388 ms（读数据 43）：楼 404 栋、远城 4142 栋、树 0、路灯 768、碎片 136、三角形 907459
+[tokyo] 已进入 | 东京 · 东京铁塔：楼 404 栋 · 远城 4142 栋 · 三角形 907459 · 载入 1388 ms · 最长帧 137.5 ms · FPS 2 | 位置 (405, 7, 128) 核心区
+[warm] hall：预热 19661 ms（着色器文件 10 个）｜音效 395 · 着色器 277 · 藏着的部件 549 · 特效 324 · 文字 525 · 怪和掉落 0 · 英雄招式 14806 · 环视 1302
+[dk-bench] 等开机预热做完 1200 ms（正式开机是黑幕后面做的，不算进压测）
+[dk-bench] {"backlog_at_stop":0,"backlog_max":0,"blasts_hit":0,"blasts_per_s":0.0,"blasts_try":0,"chip_cap":1500,"chips_spawned":0,"collapse_anim":0,"collapse_frame_us_max":64,"collapses":0,"cut_us_max":0,"dk_ms":{"avg":0.05,"max":0.22,"p50":0.05,"p95":0.07,"p99":0.14},"drain_all_s":0.0,"drain_near_s":0.0,"draw_calls_max":0,"dust_us_avg":0.0,"dust_us_max":0,"fall_us_max":0,"falls_us_max":54,"flush_us_avg":3.0,"flush_us_max":137,"fps_avg":61.3,"frame_ms":{"avg":16.31,"max":252.17,"p50":15.95,"p95":31.14,"p99":50.29},"frames":1226,"frames_over_16_7":22.02,"frames_over_20":8.73,"frames_over_33":3.59,"gpu_ms":{"avg":15.37,"max":237.37,"p50":15.95,"p95":30.04,"p99":48.44},"grid_us_avg":0.0,"grid_us_max":0,"integ_us_max":0,"mem_static_mb":393.1,"meshed":0,"near144_at_stop":0,"near144_backlog_avg":0.0,"near144_backlog_max":0,"paused_frames":0,"physics_ms":{"avg":0.38,"max":0.92,"p50":0.31,"p95":0.79,"p99":0.92},"players":100,"prep_us_max":0,"prims_max":0,"process_ms":{"avg":38.42,"max":251.71,"p50":29.97,"p95":66.3,"p99":251.71},"processed":0,"quads":0,"regions":0,"render_cpu_ms":{"avg":2.93,"max":7.09,"p50":2.95,"p95":4.01,"p99":4.69},"render_stats":{"cat_us":0,"grow":0,"grow_max_us":0,"grow_us":0,"img_us":0,"pool_ms":21.397,"quads":0,"regions":0,"tex_max_us":0,"tex_us":0,"upload_us":0,"uploads":0,"vis_us":0},"renderer":"gl_compatibility","res":"1950x900","sched_us_avg":10.0,"sched_us_max":63,"secs":20.0,"shown":0,"skipped":0,"struct_us_max":0,"sync_us_avg":0.0,"sync_us_max":0,"tag":"a","tex_us_avg":1.0,"tex_us_max":4,"tier":1}
+[shot] dk_bench_a

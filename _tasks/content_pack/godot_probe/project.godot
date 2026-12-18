@@ -1,0 +1,21 @@
+; PF-60 资源分包实测：最小 Godot Web 探针工程（不是游戏的一部分）。
+; 外层目录 _tasks/content_pack/ 有 .gdignore，主工程不会扫描、导入、导出这里的任何文件。
+; 导出、运行步骤见 docs/性能优化/2026-12-10-资源分包实测.md 第 4 节。
+config_version=5
+
+[application]
+
+config/name="pf60_probe"
+run/main_scene="res://probe.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method.web="gl_compatibility"

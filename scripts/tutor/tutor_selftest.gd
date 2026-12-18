@@ -214,7 +214,8 @@ func _do_task(lv: Node, p: Player, chk: String) -> void:
 				_act(dir, false)
 				await _wait(1.4)
 		"clash":
-			# 剑蓄力刀光对冲：拿着剑腾空、离木桩十来米，按住攻蓄力、松手（木桩会还一道一样强的）
+			# 剑蓄力刀光对冲：拿着剑腾空、到木桩 12 米内，按住攻蓄力、松手（木桩会还一道一样强的）。
+			# 实际是贴脸放的：腾空那一下点攻、离得近时按攻都会先吸到木桩跟前（玩家从上一步过来也多半这样）；离十来米放的 2026-12-17 另验过也能对上
 			var Cl: GDScript = load("res://scripts/heroes/cg_clash.gd")
 			var n0 := int(Cl.get("played"))
 			for attempt in 4:
@@ -291,6 +292,37 @@ func _do_task(lv: Node, p: Player, chk: String) -> void:
 			await _tap("fly", 0.12)
 			var ld := await _until(func() -> bool: return bool(lv.get("_landed")), 6.0)
 			print("[tutor-test] 降落 %s 状态 %d" % [str(ld), p.st])
+		"ram":
+			# 2026-12-14 超能飞行：照卡上教的 —— 起飞 → 对准那栋房子 → 按住「闪」加力 → 烧着撞穿 → 落地
+			var hs: Vector3 = (lv.get_script() as GDScript).get_script_constant_map()["HOUSE_AT"]
+			var house: Node = lv.get("_house")
+			var cells0 := int(house.get("left")) if house != null else -1
+			await _tap("fly", 0.12)
+			await _until(func() -> bool: return p.st == Player.St.FLY, 3.0)
+			_act("move_forward", true)
+			_act("sprint", true)
+			var tr := 0.0
+			var heat_max := 0.0
+			var shot_burn := false
+			while int(lv.get("_n")) < 2 and tr < 12.0:
+				aim_fly(cam, p.center(), hs + Vector3(0.0, 3.5, 0.0))
+				heat_max = maxf(heat_max, float(p.flight.heat))
+				if not shot_burn and p.flight.burn and float(p.flight.heat) > 0.6:
+					shot_burn = true
+					await _shot("ram_burn")
+				await get_tree().process_frame
+				tr += get_process_delta_time()
+			await _wait(0.15)
+			await _shot("ram_hit")
+			_act("sprint", false)
+			_act("move_forward", false)
+			print("[tutor-test] 撞穿建筑：进度 %d / 2，房子 %d → %d 格，最高热度 %.2f，蓝 %.0f / %.0f（%.1fs）" % [int(lv.get("_n")), cells0,
+					int(house.get("left")) if house != null and is_instance_valid(house) else -1, heat_max, p.mp, p.mp_max(), tr])
+			cam.pitch = CameraRig.PITCH_DEFAULT
+			await _wait(0.4)
+			if p.st == Player.St.FLY:
+				await _tap("fly", 0.12)
+			await _until(func() -> bool: return p.st == Player.St.GROUND and p.is_on_floor(), 6.0)
 		"dash":
 			for i in 2:
 				_act("move_left", true)
@@ -340,7 +372,7 @@ func _do_task(lv: Node, p: Player, chk: String) -> void:
 			await _wait(0.6)
 			var txt := _card_text(lv)
 			var want := str(preload("res://scripts/hero_defs.gd").skill("canghong", 0).get("name", "?"))
-			_ok("剑招重看：拿着拳也显示剑招名", txt.contains(want) and not txt.contains("崩山"), "want=%s" % want)
+			_ok("剑招重看：拿着拳也显示剑招名", txt.contains(want) and not txt.contains("热视线"), "want=%s" % want)
 			await _press_card(lv, "resume")
 			await _wait(0.3)
 			_ok("继续练习换回剑", p.weapon == "sword", p.weapon)
@@ -437,7 +469,7 @@ func _hub_guide() -> void:
 		t += get_process_delta_time()
 	_act("move_forward", false)
 	print("[tutor-test] 主城引导：穿了 %d / %d 个环，用时 %.1fs" % [int(g.get("ring_i")) if is_instance_valid(g) else -1, pts.size(), t])
-	var inn := await _until(func() -> bool: return main.get("level") != null and String(main.get("_level_id")) == "mulan", 40.0)
-	_ok("照引导飞进了木兰", inn)
+	var inn := await _until(func() -> bool: return main.get("level") != null and String(main.get("_level_id")) == "city", 40.0)      # 2026-12-10 第一颗星换成涩谷
+	_ok("照引导飞进了涩谷", inn)
 	var done := await _until(func() -> bool: return Store.state("guide") == 2 and not is_instance_valid(g), 10.0)
-	_ok("进了木兰引导收掉、存档记引完", done, "guide=%d" % Store.state("guide"))
+	_ok("进了涩谷引导收掉、存档记引完", done, "guide=%d" % Store.state("guide"))

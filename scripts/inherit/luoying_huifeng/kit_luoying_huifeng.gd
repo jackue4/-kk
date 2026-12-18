@@ -343,7 +343,7 @@ func _tick_darts(_dt: float) -> void:
 		match ev:
 			"turn":
 				d.call("go_back", E_BACK_T)
-				Sfx.play("swing", -12.0, 1.6)
+				Sfx.play("elem_petal_cast", -12.0, 1.18)
 			"orbit_done":
 				# 千英回旋：飞向最近的三个人（两片一个人；没人就往前飞）
 				var near: Array = []
@@ -648,8 +648,11 @@ func _rewind_begin(aw: bool) -> bool:
 	QiFx.wave(_gpos(dst) if dst.y - floor_y(dst) < 3.0 else dst, 3.2, LhFx.pal(aw)["wind"], T, true, 0.045)
 	CgFx.ring_warp(dst + _coff(), (dst - player.global_position).normalized() if dst.distance_to(player.global_position) > 0.3 else Vector3.UP, 1.8, LhFx.pal(aw)["body"], T + 0.1, 0.05)
 	HeroFx.send(player, FX_REWIND, player.center(), (path.back() as Vector3) - player.global_position, secs + (1000.0 if aw else 0.0))
-	Sfx.play("dodge", -3.0, 0.55)
-	Sfx.play("swing", -6.0, 0.6)
+	if aw:
+		Sfx.fin("luoying_huifeng", 0.1)
+	else:
+		Sfx.play("elem_petal_cast", -2.0, 0.9)
+	Sfx.play("elem_petal_cast", -6.0, 0.88)
 	_st("rewind")
 	return true
 

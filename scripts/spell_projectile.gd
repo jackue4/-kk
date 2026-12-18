@@ -189,17 +189,99 @@ static func body_r(n: Node3D) -> float:
 	return 0.0
 
 
-static func targets(tree: SceneTree) -> Array[Node3D]:
-	var out: Array[Node3D] = []
-	# 2026-11-30 化龙三期：combat_foes = 和本机主角敌对的通用战斗体（别人召的飞龙、以后的灵宠；scripts/combat/combatant.gd）——
-	# 进了这里，空战拳脚 / 技能 hit_area / hit_line / 飞剑 / 法术 / 刀光……所有按 targets 找人的攻击都打得到它
-	for g in ["enemies", "swordsmen", "air_foes", "combat_foes"]:
-		for n in tree.get_nodes_in_group(g):
-			var e := n as Node3D
-			if e != null and alive(e) and not out.has(e):   # 搜打撤的怪同时在两个组里：别算两次
-				out.append(e)
-	return out
+# 分组仍由 Godot 管理，每个帧阶段只取一次有序快照，避免每柄剑重复取组和去重。
+class GroupFrameCache extends RefCounted:
+	signal scene_cleared
 
+	var members: Array[Array] = []
+	var _tree_id := 0
+	var _scene_id := -1
+	var _frame := 0
+
+	func update(tree: SceneTree, groups: Array) -> bool:
+		# 物理步用负数，空闲帧用非负数；同一渲染帧里的多个物理步也各有自己的快照。
+		var frame := -1 - Engine.get_physics_frames() if Engine.is_in_physics_frame() else Engine.get_process_frames()
+		var tree_id := tree.get_instance_id()
+		var scene := tree.current_scene
+		var scene_id := scene.get_instance_id() if is_instance_valid(scene) else 0
+		# 同一阶段沿用首次查询的顺序和组员。中途入组、移组或重排最多等一帧，免去每次读的组员核验。
+		if _tree_id == tree_id and _scene_id == scene_id and _frame == frame:
+			return false
+		if _tree_id != tree_id:
+			var previous := instance_from_id(_tree_id) as SceneTree
+			if previous != null:
+				previous.scene_changed.disconnect(_on_scene_changed)
+			tree.scene_changed.connect(_on_scene_changed)
+		_tree_id = tree_id
+		_scene_id = scene_id
+		_frame = frame
+		members.clear()
+		for group: StringName in groups:
+			members.append(tree.get_nodes_in_group(group))
+		return true
+
+	func _on_scene_changed() -> void:
+		# 下一次查询必须重建，即使场景在发出信号前就已成为当前场景。
+		_scene_id = -1
+		members.clear()
+		scene_cleared.emit()
+
+
+# combat_foes 收录敌对召唤物，沿用原组序保证索敌平局结果一致。
+const TARGET_GROUPS := [&"enemies", &"swordsmen", &"air_foes", &"combat_foes"]
+static var _target_groups := GroupFrameCache.new()
+static var _target_candidates: Array[Node3D] = []
+static var _target_alive := PackedByteArray()
+static var _live_targets: Array[Node3D] = []
+
+
+static func _static_init() -> void:
+	_target_groups.scene_cleared.connect(_clear_target_snapshots)
+
+
+static func _clear_target_snapshots() -> void:
+	# 换场后即使没有新的索敌查询，也不用再保留上一关的组员。
+	_target_candidates = []
+	_target_alive.clear()
+	_live_targets = []
+
+
+## 返回只读快照，调用方可能还在遍历上一次查询的数组。
+static func targets(tree: SceneTree) -> Array[Node3D]:
+	if _target_groups.update(tree, TARGET_GROUPS):
+		var candidates: Array[Node3D] = []
+		var seen := {}
+		for nodes: Array in _target_groups.members:
+			for n: Node in nodes:
+				var e := n as Node3D
+				if e == null:
+					continue
+				var id := e.get_instance_id()
+				if not seen.has(id):
+					seen[id] = true
+					candidates.append(e)
+		candidates.make_read_only()
+		_target_candidates = candidates
+		_target_alive.resize(candidates.size())
+		_target_alive.fill(1)
+		_live_targets = candidates
+
+	# 上一柄剑可能已击杀目标，退树也可能先于下次刷新。逐次判活，只有过滤结果变化才重新组装只读列表。
+	var changed := false
+	for i in _target_candidates.size():
+		var e: Variant = _target_candidates[i]
+		var live := 1 if alive(e) and (e as Node3D).is_inside_tree() else 0
+		if _target_alive[i] != live:
+			_target_alive[i] = live
+			changed = true
+	if changed:
+		var out: Array[Node3D] = []
+		for i in _target_candidates.size():
+			if _target_alive[i] != 0:
+				out.append(_target_candidates[i])
+		out.make_read_only()
+		_live_targets = out
+	return _live_targets
 
 ## 法术命中：木桩直接扣血；刀客走它自己的受击结算（可能格挡）。返回 0 命中 / 1 格挡 / 2 弹开 / -1 无效
 static func hurt(p: Player, n: Node3D, amount: float, dir: Vector3, col: Color, heavy: bool) -> int:
@@ -536,7 +618,7 @@ func _process(dt: float) -> void:
 			for t in _xtrails:
 				t.emitting = true
 			if sfx:
-				Sfx.play("swing", -9.0, 1.6 if size < 2.0 else 0.8)
+				Sfx.play("mag_cast", -8.0, 1.0 if size < 2.0 else 0.88)
 		return
 	if to_end and global_position.distance_to(end_pt) <= _spd() * dt + 0.6:
 		global_position = end_pt
@@ -728,7 +810,7 @@ func _impact(normal := Vector3.ZERO) -> void:
 			Vfx.fire_explode(pos, dir, false)
 			Vfx.art_hit(pos, dir, color, 3, false)
 			_shards(pos, dir)
-			Sfx.play("hit_heavy", -4.0, 1.1)
+			Sfx.play("elem_fire_hit", -3.0, 1.0)
 			player.cam.add_trauma(0.18)
 	_finish()
 
@@ -791,7 +873,7 @@ func _impact_fire(pos: Vector3, dir: Vector3) -> void:
 			Vfx.heaven_strike(pos, [FIRE_COLOR, Color(1.0, 0.85, 0.4), Color(1.0, 0.35, 0.1)], 1.3)
 		_:
 			_fireball_impact(pos, dir)
-	Sfx.play("slam" if big else "hit_heavy", -2.0 if big else -4.0, 1.0 if big else 1.2)
+	Sfx.play("mag_burst" if big else "elem_fire_hit", -2.0 if big else -4.0, 1.0 if big else 1.2)
 	var near := clampf(1.0 - pos.distance_to(player.center()) / 40.0, 0.2, 1.0)
 	var k := 1.6 if fx == "sun" else 1.0
 	player.cam.add_trauma((0.4 if big else 0.16) * near * k)
@@ -815,13 +897,13 @@ func _impact_orb(pos: Vector3, dir: Vector3) -> void:
 				Vfx.art_hit(ap, ap - from, color, 2, true)
 				hurt(player, e, dmg * 0.6, (ap - from).normalized(), color, false)
 				from = ap
-			Sfx.play("hit_heavy", -3.0, 1.4)
+			Sfx.play("mag_thunder", -2.0, 1.0)
 			player.cam.add_trauma(0.2)
 		"rift":
 			Vfx.rift_collapse(pos, color, rad)
 			hurt_area(player, pos, rad, dmg * 0.4, dir, color, false)
 			_rift_ticks(player, pos, rad, dmg, color)
-			Sfx.play("hit_heavy", -5.0, 0.7)
+			Sfx.play("elem_void_cast", -5.0, 1.0)
 			player.cam.add_trauma(0.14)
 		_:
 			hurt_area(player, pos, rad, dmg, dir, color, false)

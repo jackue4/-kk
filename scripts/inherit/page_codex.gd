@@ -970,13 +970,23 @@ func equip() -> void:
 			var left := Store.cnt(id) - cost
 			shell.confirm("%s「%s」\n吃下「%s」%s\n要换回「%s」得再花它一份灵丹" % [Defs.BIND_HINT, Defs.name_of(old), Defs.name_of(id),
 					("（永久传承，不花灵丹）" if cost == 0 else "花一份灵丹（剩 ×%d）" % left), Defs.name_of(old)], "吃下替换",
-					func() -> void: _do_bind(id, true))
+					func() -> void: _do_bind(id, true, old))
 			return
 	_do_bind(id, false)
 
 
-func _do_bind(id: String, force: bool) -> void:
-	var err := Store.bind(id, force)
+func _do_bind(id: String, force: bool, previous := "") -> void:
+	var err := ""
+	if Store.is_remote():
+		# 确认弹窗针对特定旧本命，不能让迟到的确认替换另一枚。
+		var intent := {"op": "bind", "id": id}
+		if force:
+			intent["replace"] = previous
+		var reply: Dictionary = await shell.request_inherit(intent)
+		if not is_inside_tree() or not reply.get("ok", false):
+			return
+	else:
+		err = Store.bind(id, force)
 	if err != "":
 		if shell != null:
 			shell.warn(err)

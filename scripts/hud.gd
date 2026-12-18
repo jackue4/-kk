@@ -1,6 +1,6 @@
 class_name Hud
 extends CanvasLayer
-## 主界面：左上角玩家牌（头像 + 气血 / 灵力 + 境界 / 战力，player_plate.gd）、右上角的圆按钮（大厅里是洞府；大世界的背包按钮在 raid_hud.gd，同一个位置）、
+## 主界面：底部正中玩家状态条（等级章 / 气血 / 灵力 / 武器经验，player_plate.gd → vivid/status_strip.gd；2026-12-17 起主城和关卡一样）、右上角的圆按钮（大厅里是洞府；大世界的背包按钮在 raid_hud.gd，同一个位置）、
 ## 打起来才出现的目标面板 / 架势条 / 技能栏 / 连击数；F1 打开的调试信息（境界条、飞行方式、飞剑阵状态、速度、操作说明）。
 ## 升阶时右侧的毛笔题字见 realm_banner.gd。
 
@@ -8,18 +8,19 @@ const HeroDefs := preload("res://scripts/hero_defs.gd")      # 2026-12-03 武器
 const RealmBanner := preload("res://scripts/realm_banner.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
 const Plate := preload("res://scripts/player_plate.gd")
+const SlimBar := preload("res://scripts/vivid/slim_bar.gd")
 const CS := preload("res://scripts/combat_stats.gd")      # 战斗数值中枢（2026-11-20 夜）
-const Tribulation := preload("res://scripts/tribulation.gd")
 const YuanCine := preload("res://scripts/yuanying_cine.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")      # 2026-11-23 大数短写
 ## 条的颜色（条框是纸底墨线，见 ui_style.gd 的 bar_frame）：纸面上要用压得住的重色
-const LAG_COL := Color(1.0, 1.0, 1.0, 0.9)         # 掉血后慢慢收的那一截：白（2026-12-08 晴空漫画风，同 vk_bar.gd）
 const VK := preload("res://scripts/vivid/vk.gd")
-const VKBar := preload("res://scripts/vivid/vk_bar.gd")
 const TargetTag := preload("res://scripts/vivid/target_tag.gd")      # 2026-12-08 目标血条挂在目标身边（取代右上目标面板）
 const POSTURE_COL := Color("ffc23c")                # 架势 / 蓄力：亮黄（2026-12-08 晴空漫画风，原赭黄）
 
 var font: Font
+# 正式房不能运行本地技能脚本来伪造冷却，只把显示源换成同轮本人快照。
+const RoomMeter := preload("res://scripts/net_v2/inherit_view.gd")
+var room_meter: RoomMeter
 var compact := false  # 正式关卡（搜打撤）：收起键位说明、境界条、调试信息，见 set_compact
 var lobby := false    # 主城（hub_hall.gd）：也是收起的，但右上角的洞府按钮留着
 var _hints: Array[Control] = []
@@ -42,31 +43,27 @@ func _unhandled_input(e: InputEvent) -> void:
 		show_hints = not show_hints
 		set_compact(compact)
 	elif _bag_btn != null and _bag_btn.visible and InputMap.has_action("bag") and e.is_action_pressed("bag"):
-		_open_abode()      # 大厅里按 B = 点右上角的洞府按钮（大世界里 B 是 raid_hud.gd 的背包）
+		_gate("prep")      # 大厅里按 B = 点右上角的洞府按钮（大世界里 B 是 raid_hud.gd 的背包）；2026-12-14 和点按钮一样走通用进场
 var _realm_fx: Control
 var _strip: Array[Label] = []
 var _title: Label
 var _info: Label
 var _speed: Label
+# 性能读数挂在共用 HUD，方便用同一口径比较大厅和不同关卡。
+var _perf_readout: Label
+var _perf_next_update_ms := 0
 
 # 近战：玩家架势（底部；气血 / 灵力在左上角的玩家牌上），当前目标生命/架势（右上）；"弹反""破防""斩"等短提示改成 3D 字（combat_word.gd）
-var plate: Control       # 左上角玩家牌（player_plate.gd）
+var plate: Control       # 底部正中玩家状态条（player_plate.gd）
 var _bag_btn: Button     # 右上角圆按钮：大厅里开洞府
-var _hero_btn: Button    # 2026-11-24：盖在左上角头像上的透明按钮，主城里点头像 = 开英雄选择界面
 var _combat: Control
-var _p_pst: ColorRect
+var _p_pst: Control             # slim_bar（从正中往两边涨）
 var _p_pst_lab: Label
-var _tgt: Control
-var _t_name: Label
-var _t_hp: ColorRect
-var _t_hp_lag: ColorRect
-var _t_pst: ColorRect
-var _t_state: Label
-var _hint: Label
 # 法术空战准星：锁定到目标时变暖色、收紧
 var _cross: Control
 var _cross_lock := 0.0
 var _cross_col := Color.WHITE
+var _cross_drawn := false        # PF-14f：准星至少按当前锁定程度画过一次
 ## 空战斗法：技能栏（E Z X C）、连击数、蓄力条
 var _sk_root: Control
 var _wpn_lab: Label      # 2026-12-03 桌面：技能框上面一行「兵器」（手里那把 + 1 2 3 / Tab）
@@ -86,14 +83,10 @@ var _combo_lab: Label
 var _combo_sub: Label
 var _combo_n := 0
 var _combo_pop := 0.0
-var _chg: ColorRect
+var _chg: Control
 var _clash_lab: Label
 var _awk_lab: Label
-var _awk_bg: ColorRect
-var _awk_fill: ColorRect
-var _t_vb: Control                  # 2026-12-08 目标血条换成 vk_bar.gd 斜切分段条（_t_hp / _t_hp_lag 照旧算，不显示）
-var _t_last: Object
-var _awk_vb: Control                 # 2026-12-08 觉醒条换成 vk_bar.gd 斜切分段条（_awk_bg / _awk_fill 留着给自检读数，不显示）
+var _awk_vb: Control                 # 觉醒条（slim_bar.gd 圆润描边细条，2026-12-17 起；原 vk_bar 斜切分段条）
 
 
 func _ready() -> void:
@@ -105,6 +98,8 @@ func _ready() -> void:
 		root.add_theme_constant_override("margin_" + side, 22)
 	if not trailer:
 		root.add_theme_constant_override("margin_top", 128)    # 左上角让给玩家牌：F1 的调试信息从它下面排起
+		root.add_theme_constant_override("margin_bottom", 42)  # 调出 F1 说明时给左下角的性能读数留一行。
+		_build_perf_readout()
 	var th := Theme.new()
 	th.default_font = font
 	th.default_font_size = 18
@@ -112,27 +107,14 @@ func _ready() -> void:
 	add_child(root)
 	plate = Plate.new()
 	plate.font = font
-	plate.position = Vector2(14, 12)
-	if touch:
-		plate.scale = Vector2(1.15, 1.15)     # 手机上字小：整块放大一点（再大就顶到中上方的 Boss 血条了）
 	add_child(plate)
 	# 2026-11-24 界面重做：右上角原来一颗「洞府」，现在是一排四个独立入口 英雄 / 备战 / 坊市 / 境界（_build_dock；2026-11-25 段位改成境界）。
 	# _bag_btn 还是这个变量（B 键、别处的显隐判断都认它），现在是「备战」那一颗
-	_bag_btn = _dock_button("meta_icon_prep", "备战", "pouch")
+	_bag_btn = _dock_button("meta_icon_prep", "备战")
 	_bag_btn.visible = false
-	_bag_btn.pressed.connect(_open_abode)
+	_bag_btn.pressed.connect(_gate.bind("prep"))      # 2026-12-14 七颗入口都走通用进场（_gate）
 	_bag_btn.add_to_group("touch_ui")      # 触屏操作层不把按在它上面的手指当成转镜头（touch_controls.gd）
 	add_child(_bag_btn)
-	_hero_btn = Button.new()
-	_hero_btn.focus_mode = Control.FOCUS_NONE
-	_hero_btn.visible = false
-	for sk: String in ["normal", "hover", "pressed", "disabled", "focus"]:
-		_hero_btn.add_theme_stylebox_override(sk, StyleBoxEmpty.new())
-	_hero_btn.size = Vector2(Plate.AV_R, Plate.AV_R) * 2.0
-	_hero_btn.draw.connect(_draw_hero_btn)
-	_hero_btn.pressed.connect(_open_heroes)
-	_hero_btn.add_to_group("touch_ui")
-	add_child(_hero_btn)
 	_build_dock()
 
 	var col := VBoxContainer.new()
@@ -187,23 +169,61 @@ func _ready() -> void:
 	_build_air()
 
 
+## 底部边距把读数放在默认触屏摇杆下方，鼠标和触摸仍可操作游戏。
+func _build_perf_readout() -> void:
+	_perf_readout = Label.new()
+	_perf_readout.name = "PerformanceReadout"
+	_perf_readout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_perf_readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_perf_readout.add_theme_font_size_override("font_size", 14)
+	_perf_readout.add_theme_color_override("font_color", Color(0.92, 0.95, 1.0))
+	var background := StyleBoxFlat.new()
+	background.bg_color = Color(0.04, 0.05, 0.07, 0.78)
+	background.set_corner_radius_all(3)
+	background.content_margin_left = 7.0
+	background.content_margin_right = 7.0
+	_perf_readout.add_theme_stylebox_override("normal", background)
+	add_child(_perf_readout)
+	_perf_readout.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_perf_readout.offset_left = 12.0
+	_perf_readout.offset_right = 192.0
+	_perf_readout.offset_top = -33.0
+	_perf_readout.offset_bottom = -9.0
+	_refresh_perf_readout()
+
+
+## 性能读数每秒采样五次，按真实时间间隔刷新，减小慢动作和频繁改字对测量的影响。
+func _refresh_perf_readout() -> void:
+	if _perf_readout == null or not visible or not _perf_readout.is_visible_in_tree():
+		return
+	var now := Time.get_ticks_msec()
+	if now < _perf_next_update_ms:
+		return
+	_perf_next_update_ms = now + 200
+	var fps := Engine.get_frames_per_second()
+	var draws := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var reading := "FPS %d   Draw Calls %d" % [fps, draws]
+	if _perf_readout.text != reading:
+		_perf_readout.text = reading
+
+
 ## F1 操作说明（老模式：境界 / 飞剑阵那一套，原文不动）
-const LEGACY_HELP := ("WASD 移动　鼠标 视角（飞行时低头下降、抬头上升）　滚轮 镜头距离　空格 跳跃 / 腾空空战(结丹起)　"
+const LEGACY_HELP := ("WASD 移动　鼠标 视角（飞行时低头下降、抬头上升）　滚轮 镜头距离　空格 跳跃 / 腾空空战(共鸣者起)　"
 		+ "Shift 短按闪现 · 长按疾行/疾遁（出招/受击/施法中按下即闪，可打断任何动作）\n"
 		+ "Q 飞剑阵（起手耗 12% 灵力、开着每秒耗 3.5%，持续 20s，再按收起）　F 起飞/降落（空战中 F 转光遁）　E 万剑齐发(需先 Q 召剑)　G 自动出剑开关\n"
-		+ "R 大罡剑阵（大乘专属，耗 50% 灵力，地面 / 空战可放）　1-8 或 [ ] 切换境界　Backspace 回出生点　Esc 释放鼠标")
-const LEGACY_CHELP := ("地面近战：J / 左键 三段连招　K / 右键 点按弹反 · 按住格挡　敌人破防后 J 处决　炼气/筑基：空格跳起 → J 空中斩（最多两段）
+		+ "R 大罡剑阵（超越者专属，耗 50% 灵力，地面 / 空战可放）　1-8 或 [ ] 切换境界　Backspace 回出生点　Esc 释放鼠标")
+const LEGACY_CHELP := ("地面近战：J / 左键 三段连招　K / 右键 点按弹反 · 按住格挡　敌人破防后 J 处决　觉醒者/掌控者：空格跳起 → J 空中斩（最多两段）
 "
-		+ "结丹起空战：点按 J / 左键 五段连击，第二段起带方向 = 派生（W 挑月 · S 坠星 · A/D 绕身击）· 长按蓄力重击（W/空格 挑飞 · S 陨落；蓄过半破防）
+		+ "共鸣者起空战：点按 J / 左键 五段连击，第二段起带方向 = 派生（W 挑月 · S 坠星 · A/D 绕身击）· 长按蓄力重击（W/空格 挑飞 · S 陨落；蓄过半破防）
 "
-		+ "击飞后：J = 瞬身追击 → 再点三下空中连击 → 终结重击（长按直接终结）· Shift = 追身　有目标时按住 Shift = 御风突进，途中 J = 冲刺攻击
+		+ "击飞后：J / Shift = 追身（和人斗法：第一下得自己冲过去打中） → 再点三下空中连击 → 终结重击（长按直接终结）　按住 Shift + 方向 = 御风突进（往哪推往哪冲），途中 J = 冲刺攻击
 "
 		+ "K / 右键 护体（挡不住红光重击）　对手出手前一瞬间按 K 或 Shift = 瞬身，随后 J = 瞬身反击　挨打时 K = 挣脱（耗罡气）· 被打飞时 Shift = 受身
 "
 		+ "E 飞剑点射 · 长按连发　Z 剑诀（三式按顺序轮放）　长按 K 聚气　往下飞碰到地面即落地")
 
 
-## 大厅里右上角的圆按钮：打开洞府（储物 / 坊市 / 丹房，abode_ui.gd）。和择境门的菜单一样，开着的时候游戏暂停、放开鼠标。
+## 大厅里右上角的圆按钮：打开洞府（储物 / 坊市，abode_ui.gd）。和择境门的菜单一样，开着的时候游戏暂停、放开鼠标。
 func _open_abode() -> void:
 	if _cine_busy():
 		return
@@ -234,8 +254,8 @@ var _hub_q_chk := 0.0
 ## 新号第一次进主城的三句引导（2026-11-25 主干解耦改成修仙版；一个号只说一次，记在 raid_profile 的 stats.intro）
 ## 2026-12-02 按等级开放：老的三句还写着「门 0 / 门 2 门 3、元婴才放行」，关卡早改成了头顶的星球（沙海结丹、天工元婴），改成现在的样子
 const INTRO_LINES := [
-	["往天上飞，飞进木兰草原那颗星球：斩妖当场涨修为，捡到的东西要走进亮着的传送阵撤出才带得回来", 5.0],
-	["修为满了凑齐破境丹和灵石，点底部「渡劫突破」；下线也会慢慢涨一点修为", 4.5],
+	["穿过广场，走进正前方粉色的涩谷传送门：打怪当场涨修为，捡到的东西要走进亮着的传送阵才带得回来", 5.0],      # 2026-12-10 木兰草原摘掉了
+	["修为满了自动突破进下一境界；下线也会慢慢涨一点修为", 4.5],
 	["每升一层都会开放新的神通和去处，右上角「境界」里看下一层开放什么", 4.5],
 ]
 const Profile := preload("res://scripts/raid_profile.gd")
@@ -288,7 +308,7 @@ func _hub_notes() -> void:
 		_hub_q_t = float(e2[1]) + 0.7
 
 
-## 主城那一行字现在空着：hub 没有攒着要飘的（_later：开机离线闭关结算、渡劫结果），上一句也淡完了。
+## 主城那一行字现在空着：hub 没有攒着要飘的（_later：开机离线闭关结算、突破结果），上一句也淡完了。
 ## 2026-11-25 T_hub：读档通知（上局中途离线还回来的东西）和离线闭关结算常常同一次开机出现，以前共用一行字、后说的把先说的盖掉
 func _hub_toast_idle(hub: Object) -> bool:
 	if str(hub.get("_later_txt")) != "":
@@ -314,7 +334,7 @@ func _build_help(p: Player) -> void:
 		set_compact(compact)
 		return
 	var d: Dictionary = p.hero_def
-	_help_lab.text = ("WASD 移动　鼠标 视角　滚轮 镜头距离　空格 跳跃 / 腾空　F 起飞 / 降落　Shift 短按闪现（两次，自己回）· 长按朝目标突进　Esc 释放鼠标\n"
+	_help_lab.text = ("WASD 移动　鼠标 视角　滚轮 镜头距离　空格 跳跃 / 腾空　Shift 短按闪现（两次，自己回）· 长按朝目标突进　Esc 释放鼠标\n"
 			+ "J / 左键 攻（四段连打，第二段起带方向 = 上挑 / 下砸 / 绕身，长按蓄力；拿着法诀 = 放诀链）　K / 右键 护体；对手出手前一瞬按 K 或 Shift = 瞬身反打　E Z Q R 四个技能　V 觉醒（槽满时）　X 上古传承（吃下短暂爆发，期间换不了兵器）　1 拳 2 剑 3 法诀 / Tab 换兵器\n"
 			+ "大世界 / 禁地里：T 拾取最近的　B 背包（用符、收进储物戒都在里面点）　站在搜点旁自动读条　点小地图 = 神识一扫　走进亮着的传送阵撤离")
 	var rows: Array = ["兵器 · %s" % HeroDefs.weapon_name(p.weapon)]
@@ -336,9 +356,9 @@ func _build_help(p: Player) -> void:
 	set_compact(compact)
 
 
-## 2026-11-20 修：雷劫 / 结婴演出在播时洞府按钮藏起来、B 键也不开（以前渡劫中途能开洞府把破境丹卖掉、还会把雷劫停在半截）
+## 2026-11-20 修：结婴演出在播时洞府按钮藏起来、B 键也不开（2026-12-10 雷劫删了，只剩结婴演出）
 func _cine_busy() -> bool:
-	return Tribulation.running or YuanCine.playing != null
+	return YuanCine.playing != null
 
 
 ## 主城擂台对决进行中（入场倒数 / 对决 / 结算，hub_hall.gd 的 duel_busy）。
@@ -351,7 +371,7 @@ func _in_duel() -> bool:
 
 ## 升阶：屏幕右侧竖排毛笔题字"××期"
 func realm_up(r: Dictionary) -> void:
-	_realm_fx.show_realm("%s期" % r["name"], Realm.line_color(r))
+	_realm_fx.show_realm("%s" % r["name"], Realm.line_color(r))
 
 
 func _draw_cross() -> void:
@@ -373,7 +393,12 @@ func _refresh_cross(p: Player) -> void:
 	if not _cross.visible:
 		return
 	var locked := p.caster.aim_target() != null or (p.air.target != null and is_instance_valid(p.air.target))
-	_cross_lock = move_toward(_cross_lock, 1.0 if locked else 0.0, get_process_delta_time() * 8.0)
+	var lk := move_toward(_cross_lock, 1.0 if locked else 0.0, get_process_delta_time() * 8.0)
+	# PF-14f：准星画面只取决于锁定程度（尺寸变了引擎自己会重画）：没变就不重画
+	if not _pf14f_base and lk == _cross_lock and _cross_drawn:
+		return
+	_cross_drawn = true
+	_cross_lock = lk
 	_cross_col = Color(1, 1, 1, 0.9).lerp(VK.PINK, _cross_lock)
 	_cross.queue_redraw()
 
@@ -387,91 +412,27 @@ func _build_combat() -> void:
 	th.default_font = font
 	_combat.theme = th
 
-	# 玩家：气血 / 灵力在左上角的玩家牌上；底部居中只留一条从中间向两边涨的架势（地面近战才有）
-	_p_pst = _bar(_combat, Vector2.ZERO, Vector2(420, 8), POSTURE_COL, true)
+	# 玩家：气血 / 灵力在底部状态条上；状态条上方再一条从中间向两边涨的架势（地面近战才有）
+	_p_pst = _bar(_combat, Vector2.ZERO, Vector2(420, 7), POSTURE_COL, true)
 	_p_pst_lab = _mk("架势", 15)
 	_combat.add_child(_p_pst_lab)
 
-	# 目标：右上
-	_tgt = Control.new()
-	_tgt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_combat.add_child(_tgt)
-	# 2026-12-08 晴空漫画风：目标面板垫一张局内深色斜切卡（左边一道粉 = 敌方），名字得意黑，血条换斜切分段条
-	var card := Panel.new()
-	card.add_theme_stylebox_override("panel", VK.sbox({"fill": VK.GLASS, "skew": 0.12, "stripe": VK.PINK, "stripe_w": 7.0,
-			"shadow": Color(0, 0, 0, 0.28), "shadow_off": Vector2(5, 6)}))
-	card.position = Vector2(-56.0, -8.0)
-	card.size = Vector2(440.0, 98.0)
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tgt.add_child(card)
-	_t_name = _mk("", 24)
-	_t_name.add_theme_font_override("font", VK.title())
-	_t_name.add_theme_color_override("font_color", Color.WHITE)
-	_tgt.add_child(_t_name)
-	_t_state = _mk("", 15)
-	_t_state.position = Vector2(0, 30)
-	_tgt.add_child(_t_state)
-	_t_hp_lag = _bar(_tgt, Vector2(0, 56), Vector2(360, 9), LAG_COL)
-	_t_hp = _bar(_t_hp_lag.get_parent() as Control, Vector2.ZERO, Vector2(360, 9), UiStyle.CINNABAR, false, false)
-	_t_pst = _bar(_tgt, Vector2(0, 76), Vector2(360, 8), POSTURE_COL, true)
-	(_t_hp_lag.get_parent() as Control).visible = false
-	_t_vb = VKBar.new()
-	_t_vb.set("col", VK.PINK)
-	_t_vb.set("segs", 8)
-	_t_vb.set("edge_w", 2.5)
-	_t_vb.position = Vector2(0, 50)
-	_t_vb.size = Vector2(360, 18)
-	_tgt.add_child(_t_vb)
-	var lab := _mk("生命", 13)
-	lab.position = Vector2(-40, 50)
-	_tgt.add_child(lab)
-	var lab2 := _mk("架势", 13)
-	lab2.position = Vector2(-40, 70)
-	_tgt.add_child(lab2)
-	_hint = _mk("", 20)
-	_hint.position = Vector2(0, 96)
-	_hint.add_theme_font_override("font", VK.title())
-	_hint.add_theme_color_override("font_color", VK.LIME)
-	_hint.add_theme_color_override("font_outline_color", VK.INK)
-	_hint.add_theme_constant_override("outline_size", 7)
-	_tgt.add_child(_hint)
+
+## 一根圆润描边细条（2026-12-17 起全游戏统一 slim_bar，老的纸底墨线框 + ColorRect 填充删了）；centered=true 时从中间向两边涨（只狼式架势条）
+func _bar(parent: Control, pos: Vector2, size: Vector2, fill: Color, centered := false) -> Control:
+	var b := SlimBar.new()
+	b.position = pos
+	b.size = size
+	b.set("col", fill)
+	b.set("tips", false)
+	b.set("centered", centered)
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(b)
+	return b
 
 
-
-## 底条 + 填充条；centered=true 时填充从中间向两边涨（只狼式架势条）
-## make_bg=false 时直接在 parent 里放填充（用来叠在"滞后条"上）
-func _bar(parent: Control, pos: Vector2, size: Vector2, fill: Color, centered := false, make_bg := true) -> ColorRect:
-	var host := parent
-	if make_bg:
-		var bg := Panel.new()   # 条框：纸底细墨线
-		bg.add_theme_stylebox_override("panel", UiStyle.bar_frame())
-		bg.position = pos
-		bg.size = size
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		parent.add_child(bg)
-		host = bg
-		if centered:
-			var notch := ColorRect.new()
-			notch.color = Color(UiStyle.LINE, 0.7)
-			notch.position = Vector2(size.x * 0.5 - 1.0, -2.0)
-			notch.size = Vector2(2.0, size.y + 4.0)
-			notch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			bg.add_child(notch)
-	var f := ColorRect.new()
-	f.color = fill
-	f.size = size
-	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	f.set_meta("w", size.x)
-	f.set_meta("centered", centered)
-	host.add_child(f)
-	return f
-
-
-func _set_bar(f: ColorRect, ratio: float) -> void:
-	var w: float = f.get_meta("w")
-	f.size.x = w * clampf(ratio, 0.0, 1.0)
-	if f.get_meta("centered"):
-		f.position.x = (w - f.size.x) * 0.5
+func _set_bar(f: Control, ratio: float) -> void:
+	f.call("snap", ratio)
 
 
 static func _posture_col(r: float) -> Color:
@@ -485,15 +446,15 @@ func _refresh_combat(p: Player) -> void:
 	var vis := (p.st == Player.St.GROUND and m.engaged()) or air_on
 	_combat.visible = vis
 	var pst_on := vis and not air_on
-	(_p_pst.get_parent() as Control).visible = pst_on
+	_p_pst.visible = pst_on
 	_p_pst_lab.visible = pst_on
 	if pst_on:
 		var x := vs.x * 0.5 - 210.0
 		var y := vs.y - 150.0
-		(_p_pst.get_parent() as Control).position = Vector2(x, y)
+		_p_pst.position = Vector2(x, y)
 		_p_pst_lab.position = Vector2(x + 430.0, y - 9.0)
 		_set_bar(_p_pst, m.posture_ratio())
-		_p_pst.color = _posture_col(m.posture_ratio())
+		_p_pst.set("col", _posture_col(m.posture_ratio()))
 
 	var tv: Variant = p.air.target if air_on else m.target
 	var t: Node3D = null
@@ -501,27 +462,9 @@ func _refresh_combat(p: Player) -> void:
 		t = tv   # 木桩 / Boss 没有这套面板；已释放的目标（搜打撤的怪）不取
 	# 2026-11-24 用户：擂台对决时右上角这块和顶上的对决血条重复，不要了（对手的架势 / 破绽本来也用不上：陪练和真人都不会破绽）
 	# 2026-12-08 用户：「血条不要做在屏幕上了，做成 3d 的，显示在当前命中的这个怪物或敌对玩家身边」→ 右上这块不再显示，
-	# 锁着打的目标交给目标牌（scripts/vivid/target_tag.gd）一直挂着；下面照旧算数（_t_hp 等留给自检读）
+	# 锁着打的目标交给目标牌（scripts/vivid/target_tag.gd）一直挂着（右上角那块老目标面板删了）
 	if vis and t != null and is_instance_valid(t) and not _in_duel():
 		TargetTag.hold(t)
-	_tgt.visible = false
-	if vis and t != null and is_instance_valid(t):
-		# 大世界里右上角是背包 + 小地图 + 区域纸条（raid_hud.gd）：目标面板让到它们左下、Boss 血条下面
-		_tgt.position = Vector2(vs.x - 310.0 - 360.0, 150.0) if compact else Vector2(vs.x - 22.0 - 360.0, 150.0)
-		_t_name.text = str(t.get("display_name"))
-		_t_state.text = t.state_name()
-		_set_bar(_t_hp, t.hp_ratio())
-		if t != _t_last:
-			_t_last = t
-			_t_vb.call("snap", t.hp_ratio())       # 换了目标：直接到位，不留掉血残影
-		else:
-			_t_vb.call("set_value", t.hp_ratio())
-		var lag := _t_hp_lag.size.x / 360.0
-		_set_bar(_t_hp_lag, lerpf(lag, t.hp_ratio(), 0.04) if lag > t.hp_ratio() else t.hp_ratio())
-		_set_bar(_t_pst, t.posture_ratio())
-		_t_pst.color = _posture_col(t.posture_ratio())
-		_hint.text = "破绽！按 J / 左键 处决" if t.is_broken() else ""
-		(_t_pst.get_parent() as Control).visible = not air_on
 
 
 ## 技能格里的名字 + 说明（2026-12-08）：每行不折，最宽的一行放不下就把字缩小（14 → 最小 11），文字没变就不重算
@@ -563,52 +506,146 @@ func _mk(text: String, size: int) -> Label:
 	return l
 
 
+## PF-14e（R-21）：F1 调试信息（_info 飞行 / 飞剑参数、_speed 速度高度）和宣传片档的境界名（_title）都不是战斗即时数值——
+## 藏着时不拼字；显示时 _info / _speed 按 10 Hz 刷新（刚显示出来的那一帧立即刷新），字没变不重设 text。
+## 气血 / 灵力 / 架势 / 技能冷却 / 觉醒条在 _refresh_combat / plate.refresh / _refresh_air 里，照旧每帧。
+## `--pf14e-baseline` 走改前逻辑（每帧拼、每帧赋值），给 _tasks/perf/pf14e_ui_cost.gd 对照。
+const PF14E_HINT_MS := 100
+var _pf14e_base := OS.get_cmdline_user_args().has("--pf14e-baseline")
+var _hint_next_ms := 0
+var _hint_on_prev := false
+var pf14e_us := 0              # 探针读：refresh 累计耗时（微秒）
+var pf14e_sets := 0            # 探针读：经 _pf14e_txt 实际赋值 text 的次数
+
+## PF-14f（R-21 延续）：refresh 里非即时的部分不再每帧硬算硬写——
+## · 境界条 / 境界名的 modulate 只在境界变了时写；速度读数的透明度、头像按钮显隐值没变不写；
+## · 玩家牌摆放、洞府按钮位置、小地图挂接只在视口尺寸 / 档位（底部条、触屏、关卡）变了时重算；
+## · 右上入口排布（含按等级开放的显隐 / 锁）在「洞府按钮显隐、视口、玩家牌宽」变了时立即重排，否则 10 Hz 复查（等级变化最多晚 100 ms）；
+## · F1 说明只在英雄 / 武器变了时比对；准星只在锁定程度变了时重画。
+## 气血 / 灵力 / 架势 / 技能冷却 / 觉醒条 / 连击（_refresh_combat、plate.refresh、_refresh_air）照旧每帧。
+## `--pf52d-baseline` 或 `--pf14f-baseline` 走改前逻辑；pf14f_parts = true 时按子项累计耗时到 pf14f_us（探针打开，平时关）。
+const PF14F_SLOW_MS := 100
+var _pf14f_base := OS.get_cmdline_user_args().has("--pf52d-baseline") or OS.get_cmdline_user_args().has("--pf14f-baseline")
+var pf14f_parts := false       # 探针开：按子项计时
+var pf14f_us := {}             # 探针读：子项名 → 累计微秒
+var _pf14f_t := 0
+var _pf14f_ridx := -1          # 境界条 / 境界名上次按哪一境着色
+var _pf14f_spd_a := -1.0       # 速度读数上次的透明度
+var _pf14f_hid := "\u0001"     # F1 说明上次比对时的英雄 / 武器
+var _pf14f_wpn := "\u0001"
+var _pf14f_bag_vs := Vector2(-1, -1)
+var _pf14f_pp_key := Vector3(-1, -1, -1)      # 玩家牌摆放：(视口宽, 视口高, 档位位：底部条 1 + 触屏 2)
+var _pf14f_lm_lv: Variant = null              # 小地图挂接：上次看到的关卡和 want
+var _pf14f_lm_want := false
+var _pf14f_lm_init := false
+var _dk_on := false            # 右上入口：上次排布时的输入
+var _dk_vs := Vector2(-1, -1)
+var _dk_left := -1.0
+var _dk_next := 0
+
+
+## 子项计时：记下从上一个点到这里的耗时（只在 pf14f_parts 打开时调用）
+func _pf14f_lap(k: String) -> void:
+	var t := Time.get_ticks_usec()
+	pf14f_us[k] = int(pf14f_us.get(k, 0)) + t - _pf14f_t
+	_pf14f_t = t
+
+
+## 改字：字没变就不赋值（对照档照旧每次赋值），顺手记次数
+func _pf14e_txt(l: Label, s: String) -> void:
+	if _pf14e_base or l.text != s:
+		l.text = s
+		pf14e_sets += 1
+
+
 func refresh(p: Player, sm: SwordManager) -> void:
+	var pf_t0 := Time.get_ticks_usec()
+	var parts := pf14f_parts
+	if parts:
+		_pf14f_t = pf_t0
+	# 沿用主界面的刷新路径，让性能读数在切图后继续采样。
+	_refresh_perf_readout()
+	if parts:
+		_pf14f_lap("perf")
 	var r := p.realm
 	var cb: Color = r["col_b"]
-	for i in _strip.size():
-		_strip[i].modulate = Color.WHITE.lerp(cb, 0.6) if i == p.realm_idx else Color(1, 1, 1, 0.45)
-	_title.text = "%s期" % r["name"]
-	_title.modulate = Color.WHITE.lerp(cb, 0.45)
-	var blink_txt := "%dm · %dm/s" % [int(r["blink"]), int(r["blink_spd"])] if float(r["blink"]) > 0.0 else "未掌握"
-	var sw_txt := "未召出（Q）"
-	if sm.is_ready():
-		sw_txt = "%d 柄 · 剩 %ds" % [sm.swords.size(), int(ceil(sm.time_left()))]
-	elif sm.active:
-		sw_txt = "召剑中 %d/%d" % [sm.swords.size(), int(r["swords"])]
-	var art := Realm.art_info(r)
-	var spell_txt := "空战斗法：结丹起"
-	if Realm.art(r) > 0:
-		spell_txt = "空战剑诀 Z/X/C：%s　E 长按连发：%s %d 柄/秒" % [" · ".join(PackedStringArray(art["stages"])), art["volley"], int(r["volley"])]
-	_info.text = "飞行方式：%s\n飞剑阵：%s　阵型 %s · %s　出剑间隔 %.2fs　连斩 %d　索敌 %dm　自动出剑：%s\n%s\n遁速上限：%d m/s　闪现：%s　状态：%s" % [
-		r["flight"], sw_txt, art["form"], art["strike"], float(r["atk_cd"]), int(r["chain"]), int(r["range"]),
-		"开" if sm.auto_attack else "关", spell_txt, int(r["speed"]), blink_txt, p.state_text()]
-	_speed.text = "%d m/s　高度 %dm" % [int(round(p.speed())), int(round(p.global_position.y))]
-	_speed.modulate.a = 1.0 if p.st != Player.St.GROUND else 0.0
+	if _pf14f_base or p.realm_idx != _pf14f_ridx:      # PF-14f：境界色只随境界变
+		_pf14f_ridx = p.realm_idx
+		for i in _strip.size():
+			_strip[i].modulate = Color.WHITE.lerp(cb, 0.6) if i == p.realm_idx else Color(1, 1, 1, 0.45)
+		_title.modulate = Color.WHITE.lerp(cb, 0.45)
+	if _pf14e_base or _title.is_visible_in_tree():
+		_pf14e_txt(_title, "%s" % r["name"])
+	# 2026-12-12 合并：develop 的 PK-01 也按「藏着不拼」做了一遍（条件含 _speed），这里并进来：_info 或 _speed 显示着才拼
+	var hint_on := _info.is_visible_in_tree() or _speed.is_visible_in_tree()
+	var now_ms := Time.get_ticks_msec()
+	if _pf14e_base or (hint_on and (not _hint_on_prev or now_ms >= _hint_next_ms)):
+		_hint_next_ms = now_ms + PF14E_HINT_MS
+		var blink_txt := "%dm · %dm/s" % [int(r["blink"]), int(r["blink_spd"])] if float(r["blink"]) > 0.0 else "未掌握"
+		var sw_txt := "未召出（Q）"
+		if sm.is_ready():
+			sw_txt = "%d 柄 · 剩 %ds" % [sm.swords.size(), int(ceil(sm.time_left()))]
+		elif sm.active:
+			sw_txt = "召剑中 %d/%d" % [sm.swords.size(), int(r["swords"])]
+		var art := Realm.art_info(r)
+		var spell_txt := "空战斗法：共鸣者起"
+		if Realm.art(r) > 0:
+			spell_txt = "空战剑诀 Z/X/C：%s　E 长按连发：%s %d 柄/秒" % [" · ".join(PackedStringArray(art["stages"])), art["volley"], int(r["volley"])]
+		_pf14e_txt(_info, "飞行方式：%s\n飞剑阵：%s　阵型 %s · %s　出剑间隔 %.2fs　连斩 %d　索敌 %dm　自动出剑：%s\n%s\n遁速上限：%d m/s　闪现：%s　状态：%s" % [
+			r["flight"], sw_txt, art["form"], art["strike"], float(r["atk_cd"]), int(r["chain"]), int(r["range"]),
+			"开" if sm.auto_attack else "关", spell_txt, int(r["speed"]), blink_txt, p.state_text()])
+		_pf14e_txt(_speed, "%d m/s　高度 %dm" % [int(round(p.speed())), int(round(p.global_position.y))])
+	_hint_on_prev = hint_on
+	var spd_a := 1.0 if p.st != Player.St.GROUND else 0.0
+	if _pf14f_base or spd_a != _pf14f_spd_a:
+		_pf14f_spd_a = spd_a
+		_speed.modulate.a = spd_a
+	if parts:
+		_pf14f_lap("text")
 	_refresh_combat(p)
+	if parts:
+		_pf14f_lap("combat")
 	_refresh_cross(p)
-	_place_plate()
+	if parts:
+		_pf14f_lap("cross")
+	var vs := get_viewport().get_visible_rect().size
+	_place_plate(vs)
 	_tick_level_map()
+	if parts:
+		_pf14f_lap("place")
 	plate.refresh(p)
+	if parts:
+		_pf14f_lap("plate")
 	if _unl == null:
 		_unl = UnlockUI.new()
 		_unl.set("hud", self)
 		add_child(_unl)
 	_unl.call("tick", p)      # 开放演出（主城里）/ 第一次用的引导（关卡里）
+	if parts:
+		_pf14f_lap("unl")
 	_hub_notes()
-	if _help_key(p) != _help_for:
-		_build_help(p)
-	# 右上角的洞府按钮：只在大厅（大世界里那个位置是 raid_hud.gd 的背包按钮）
+	if _pf14f_base:
+		if _help_key(p) != _help_for:
+			_build_help(p)
+	elif p.hero_id != _pf14f_hid or p.weapon != _pf14f_wpn:      # PF-14f：英雄 / 武器没变就不拼说明键
+		_pf14f_hid = p.hero_id
+		_pf14f_wpn = p.weapon
+		if _help_key(p) != _help_for:
+			_build_help(p)
+	if parts:
+		_pf14f_lap("hub_help")
+	# 右上角的洞府按钮：只在大厅（大世界里那个位置是 raid_hud.gd 的背包按钮）。显隐每帧判（点得到点不到要即时），位置只随视口变
 	_bag_btn.visible = (not compact or lobby) and not trailer and get_parent().get("level") == null and not _cine_busy()
-	if _bag_btn.visible:
-		_bag_btn.position = UiStyle.corner_pos(get_viewport().get_visible_rect().size)
+	if _bag_btn.visible and (_pf14f_base or vs != _pf14f_bag_vs):
+		_pf14f_bag_vs = vs
+		_bag_btn.position = UiStyle.corner_pos(vs)
 	_layout_dock()
-	# 头像上的「换英雄」：和洞府按钮同进同出（只在主城）
-	_hero_btn.visible = false      # 2026-12-03 不再选英雄：点头像不再开英雄页（hero_select_ui.gd 已删）
-	if _hero_btn.visible:
-		_hero_btn.scale = plate.scale
-		_hero_btn.position = plate.position + (Plate.AV_C - Vector2(Plate.AV_R, Plate.AV_R)) * plate.scale
+	if parts:
+		_pf14f_lap("dock")
 	_refresh_air(p)
+	if parts:
+		_pf14f_lap("air")
+	pf14e_us += Time.get_ticks_usec() - pf_t0
 
 
 # ---------- 空战斗法：技能栏 / 连击数 / 蓄力条 ----------
@@ -710,19 +747,10 @@ func _build_air() -> void:
 	_awk_lab = _mk("", 20)
 	_awk_lab.add_theme_font_override("font", VK.title())
 	_sk_root.add_child(_awk_lab)
-	# 2026-11-25 觉醒槽画成一根条（原来只有一行「觉醒 N%」的字）：底 + 填充，满了发金光
-	_awk_bg = ColorRect.new()
-	_awk_bg.color = Color(0.05, 0.06, 0.08, 0.55)
-	_awk_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sk_root.add_child(_awk_bg)
-	_awk_fill = ColorRect.new()
-	_awk_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sk_root.add_child(_awk_fill)
-	_awk_bg.self_modulate.a = 0.0
-	_awk_fill.self_modulate.a = 0.0
-	_awk_vb = VKBar.new()
+	# 2026-11-25 觉醒槽画成一根条（原来只有一行「觉醒 N%」的字），满了发金光
+	_awk_vb = SlimBar.new()      # 2026-12-17 换成圆润描边细条（和底部状态条同款）
 	_awk_vb.set("segs", 10)
-	_awk_vb.set("edge_w", 2.5)
+	_awk_vb.set("edge_w", 1.6)
 	_awk_vb.set("sheen", true)
 	_sk_root.add_child(_awk_vb)
 	if touch:
@@ -763,6 +791,14 @@ const HERO_KEYS := ["E", "Z", "Q", "R"]
 
 ## 键字 / 技能名字色只在变了的时候改（每帧 add_theme_color_override 会让 Label 重排）
 func _ink_key(i: int, key: String, name_col: Color) -> void:
+	if not _pf14g_base:      # PF-14g：和上次写的比（不再每帧读 text、查主题色）
+		if key != _g_key[i]:
+			_g_key[i] = key
+			_sk_key[i].text = key
+		if name_col != _g_nc[i]:
+			_g_nc[i] = name_col
+			_sk_name[i].add_theme_color_override("font_color", name_col)
+		return
 	if _sk_key[i].text != key:
 		_sk_key[i].text = key
 	if _sk_name[i].get_theme_color("font_color") != name_col:
@@ -771,90 +807,187 @@ func _ink_key(i: int, key: String, name_col: Color) -> void:
 
 ## 2026-12-03 桌面的「兵器」一行（手机上是右下的「换」）：手里那把 + 开放了的几把的键位；拿着法诀时技能框收起，这行写「J 放法诀」
 func _refresh_weapon_lab(p: Player, hero_ui: bool, x0: float, y0: float) -> void:
+	var g := not _pf14g_base
 	var opened: Array = p.weapons_open() if hero_ui else []
-	_wpn_lab.visible = hero_ui and not touch and not trailer and (opened.size() >= 2 or p.fajue_mode())
-	if not _wpn_lab.visible:
+	var wv := hero_ui and not touch and not trailer and (opened.size() >= 2 or p.fajue_mode())
+	if not g or int(wv) != _g_wl_vis:
+		_g_wl_vis = int(wv)
+		_wpn_lab.visible = wv
+	if not wv:
 		return
-	var parts: PackedStringArray = []
-	for w: String in opened:
-		var d: Dictionary = HeroDefs.weapon(w)
-		var nm := str(d.get("name", w))
-		parts.append(("【%s %s】" if w == p.weapon else "%s %s") % [str(d.get("key", "")), nm])
-	var t := "兵器　" + "　".join(parts)
-	if opened.size() >= 2:
-		t += "　· Tab 换"
-	if p.fajue_mode():
-		t += "　　J / 左键 放法诀"
+	var fj := p.fajue_mode()
 	var why := p.swap_block()
-	if why.length() > 4:
-		t += "　（%s）" % why
-	_wpn_lab.text = t
-	_wpn_lab.position = Vector2(x0, y0 - 34.0)
+	# PF-14g：开放的兵器、手里那把、法诀态、不能换的原因都没变就不拼串
+	if not g or p.weapon != _g_wl_cur or fj != _g_wl_fj or why != _g_wl_why or opened != _g_wl_open:
+		_g_wl_cur = p.weapon
+		_g_wl_fj = fj
+		_g_wl_why = why
+		_g_wl_open = opened.duplicate()
+		var parts: PackedStringArray = []
+		for w: String in opened:
+			var d: Dictionary = HeroDefs.weapon(w)
+			var nm := str(d.get("name", w))
+			parts.append(("【%s %s】" if w == p.weapon else "%s %s") % [str(d.get("key", "")), nm])
+		var t := "兵器　" + "　".join(parts)
+		if opened.size() >= 2:
+			t += "　· Tab 换"
+		if fj:
+			t += "　　J / 左键 放法诀"
+		if why.length() > 4:
+			t += "　（%s）" % why
+		_wpn_lab.text = t
+	var wp := Vector2(x0, y0 - 34.0)
+	if not g or wp != _g_wl_pos:
+		_g_wl_pos = wp
+		_wpn_lab.position = wp
 
 
 ## 2026-11-24 搜打撤 PvP 重构：英雄档（player.hero_id != ""）的桌面技能框 —— E / Z / Q / R 四格，每格读技能脚本的
 ## skill_info(i)（{key, name, desc, cd, mp, cd_ratio, ready, awake_name?, awake_only?}，kit_yujian.gd / kit_canghong.gd）：
 ## 名字（苍鸿觉醒后换成 瞬狱 / 剑域 / 天斩 / 万剑归宗，字转朱色）、灵力、冷却从上往下盖。
 ## 御剑的 R（大罡剑阵）只在 kit.btn_visible(3)（觉醒中）露出来；御剑的 Z 照老框写下一式的名字和灵力（三式轮放）。手机不画（冷却画在触屏键上）
-func _refresh_hero_skills(p: Player, kit: Node, x0: float, y0: float, lc: Color) -> void:
+# 只调用读取界面所需的方法。传承视图没有单机动作和输入入口。
+func _refresh_hero_skills(p: Player, kit: Object, x0: float, y0: float, lc: Color) -> void:
 	var a := p.air
 	var aw := a.awake_t > 0.0
+	var g := not _pf14g_base
+	# PF-14g：has_method 只在换了技能脚本实例时查；法诀态一帧内不变，提到循环外
+	var k_bv: bool
+	var k_tt: bool
+	var k_ch: bool
+	if g:
+		var kid := kit.get_instance_id()
+		if kid != _g_kit_id:
+			_g_kit_id = kid
+			_g_k_bv = kit.has_method("btn_visible")
+			_g_k_tt = kit.has_method("touch_text")
+			_g_k_ch = kit.has_method("skill_charges")
+		k_bv = _g_k_bv
+		k_tt = _g_k_tt
+		k_ch = _g_k_ch
+	var remote := kit == room_meter
+	var fj := not remote and p.fajue_mode()
+	var cd_col := Color(lc.r, lc.g, lc.b, 0.45)
 	for i in 4:
 		var box := _sk_box[i]
-		box.visible = not touch and not p.fajue_mode() and (not kit.has_method("btn_visible") or bool(kit.call("btn_visible", i)))      # 2026-12-03 拿着法诀：四格收起
-		if not box.visible:
-			continue
-		box.position = Vector2(x0 + 124.0 * float(i), y0)
+		if not g:
+			box.visible = not touch and not fj and (not kit.has_method("btn_visible") or bool(kit.call("btn_visible", i)))      # 2026-12-03 拿着法诀：四格收起
+			if not box.visible:
+				continue
+			box.position = Vector2(x0 + 124.0 * float(i), y0)
+		else:
+			var bv := not touch and not fj and (not k_bv or bool(kit.call("btn_visible", i)))
+			if int(bv) != _g_bvis[i]:
+				_g_bvis[i] = int(bv)
+				box.visible = bv
+			if not bv:
+				continue
+			var bp := Vector2(x0 + 124.0 * float(i), y0)
+			if bp != _g_bpos[i]:
+				_g_bpos[i] = bp
+				box.position = bp
 		var v: Variant = kit.call("skill_info", i)
 		var info: Dictionary = v if v is Dictionary else {}
 		var nm := str(info.get("name", ""))
 		var mp := float(info.get("mp", 0.0))
-		if i == 1 and p.hero_id == "yujian":
+		# 御剑的三式轮放不能覆盖当前本命 Z。
+		if not remote and i == 1 and p.hero_id == "yujian":
 			var k: int = a.next_skill()
 			nm = a.skill_name(k)
 			mp = a.skill_cost(k)
-		var sub := "灵力 %d" % int(roundf(CS.mp_shown(p.realm_idx, mp))) if mp > 0.0 else ""
-		if kit.has_method("touch_text") and str(kit.call("touch_text", i)) == "收":
-			sub = "再按收起"      # 御剑飞剑阵开着
 		var locked := bool(info.get("locked", false))
-		if locked:
-			sub = "Lv%d 解锁" % int(info.get("unlock_lv", 1))      # 2026-11-26 上古传承：熟练没到的技能
-		if kit.has_method("skill_charges") and not locked:
-			var chg: Vector2i = kit.call("skill_charges", i)      # 2026-12-01 佛掌第三版：段数制的技能（佛光掌三段）写「剩几 / 共几」
-			if chg.y > 1:
-				sub = "%d/%d" % [chg.x, chg.y]
 		var fuel := float(info.get("fuel", -1.0))      # 2026-11-27 化龙二期：按住喷火中，这一格写剩余火量（秒）、底下一条火量
-		if fuel >= 0.0:
-			sub = "火 %.1fs" % maxf(float(info.get("fuel_s", 0.0)), 0.0)
-		_set_name(_sk_name[i], nm + ("\n" + sub if sub != "" else ""))
+		if not g:
+			var sub := "灵力 %d" % int(roundf(CS.mp_shown(p.realm_idx, mp))) if mp > 0.0 else ""
+			if kit.has_method("touch_text") and str(kit.call("touch_text", i)) == "收":
+				sub = "再按收起"      # 御剑飞剑阵开着
+			if locked:
+				sub = "Lv%d 解锁" % int(info.get("unlock_lv", 1))      # 2026-11-26 上古传承：熟练没到的技能
+			if kit.has_method("skill_charges") and not locked:
+				var chg: Vector2i = kit.call("skill_charges", i)      # 2026-12-01 佛掌第三版：段数制的技能（佛光掌三段）写「剩几 / 共几」
+				if chg.y > 1:
+					sub = "%d/%d" % [chg.x, chg.y]
+			if fuel >= 0.0:
+				sub = "火 %.1fs" % maxf(float(info.get("fuel_s", 0.0)), 0.0)
+			_set_name(_sk_name[i], nm + ("\n" + sub if sub != "" else ""))
+		else:
+			# PF-14g：说明行先按显示精度记成 (种类, 数, 数)——整数灵力、Lv、段数；变了（或名字变了）才拼串。火量带一位小数，喷火时每帧拼
+			var sk := Vector3i(0, int(roundf(CS.mp_shown(p.realm_idx, mp))), 0) if mp > 0.0 else Vector3i(5, 0, 0)
+			if k_tt and str(kit.call("touch_text", i)) == "收":
+				sk = Vector3i(1, 0, 0)
+			if locked:
+				sk = Vector3i(2, int(info.get("unlock_lv", 1)), 0)
+			if k_ch and not locked:
+				var chg2: Vector2i = kit.call("skill_charges", i)
+				if chg2.y > 1:
+					sk = Vector3i(3, chg2.x, chg2.y)
+			if fuel >= 0.0:
+				sk = Vector3i(4, 0, 0)
+			if sk.x == 4 or sk != _g_sub[i] or nm != _g_nm[i]:
+				_g_sub[i] = sk
+				_g_nm[i] = nm
+				var sub2 := ""
+				match sk.x:
+					0:
+						sub2 = "灵力 %d" % sk.y
+					1:
+						sub2 = "再按收起"
+					2:
+						sub2 = "Lv%d 解锁" % sk.y
+					3:
+						sub2 = "%d/%d" % [sk.y, sk.z]
+					4:
+						sub2 = "火 %.1fs" % maxf(float(info.get("fuel_s", 0.0)), 0.0)
+				_set_name(_sk_name[i], nm + ("\n" + sub2 if sub2 != "" else ""))
 		var changed := bool(info.get("aw", aw and (info.has("awake_name") or bool(info.get("awake_only", false)))))
 		var kc := UiStyle.CINNABAR
 		if bool(info.get("dragon", false)):
 			# 2026-11-26 化龙中：四格键字换龙色；晚上起按槽觉醒（这一格用的是觉醒版才转金赤），颜色读传承的 def.palette
 			kc = _layer_ui_col(p, changed)
-		if _sk_key[i].get_theme_color("font_color") != kc:
+		if g:
+			if kc != _g_kc[i]:
+				_g_kc[i] = kc
+				_sk_key[i].add_theme_color_override("font_color", kc)
+		elif _sk_key[i].get_theme_color("font_color") != kc:
 			_sk_key[i].add_theme_color_override("font_color", kc)
 		_ink_key(i, HERO_KEYS[i], UiStyle.CINNABAR if changed else UiStyle.TEXT_INK)
-		_sk_cd[i].size.y = 46.0 * clampf(float(info.get("cd_ratio", 0.0)), 0.0, 1.0)
-		_sk_cd[i].color = Color(lc.r, lc.g, lc.b, 0.45)
+		# 冷却遮罩：先算出这一帧最终的高和色（冷却 → 火量 → 锁着，后者覆盖前者，和改前一样），值变了才写
+		var cdh := 46.0 * clampf(float(info.get("cd_ratio", 0.0)), 0.0, 1.0)
+		var cdc := cd_col
 		if fuel >= 0.0:
 			# 用掉的火量从上往下盖一层传承色（剩得越少盖得越多；停火后才换回冷却）
-			_sk_cd[i].size.y = 46.0 * clampf(1.0 - fuel, 0.0, 1.0)
+			cdh = 46.0 * clampf(1.0 - fuel, 0.0, 1.0)
 			var fc := _layer_ui_col(p, changed)
-			_sk_cd[i].color = Color(fc.r, fc.g, fc.b, 0.5)
+			cdc = Color(fc.r, fc.g, fc.b, 0.5)
+		if locked:
+			cdh = 46.0
+			cdc = Color(0.1, 0.1, 0.12, 0.38)      # 锁着：整格压一层暗
+		if not g or cdh != _g_cdh[i]:
+			_g_cdh[i] = cdh
+			_sk_cd[i].size.y = cdh
+		if not g or cdc != _g_cdc[i]:
+			_g_cdc[i] = cdc
+			_sk_cd[i].color = cdc
 		# 2026-11-30 化龙三期：能量制的技能（龙息：松手不进冷却、喷光才进）格子底下一条能量，冷却中是空的、转完回满
 		var en := float(info.get("energy", -1.0))
-		_sk_en[i].visible = en >= 0.0 and not locked
+		var env := en >= 0.0 and not locked
+		if not g or int(env) != _g_env[i]:
+			_g_env[i] = int(env)
+			_sk_en[i].visible = env
 		if en >= 0.0:
-			_sk_en[i].size.x = 114.0 * clampf(en, 0.0, 1.0)
+			var enw := 114.0 * clampf(en, 0.0, 1.0)
+			if not g or enw != _g_enw[i]:
+				_g_enw[i] = enw
+				_sk_en[i].size.x = enw
 			var ec := _layer_ui_col(p, changed).lightened(0.3)
-			_sk_en[i].color = Color(ec.r, ec.g, ec.b, 0.95)
-		if locked:
-			_sk_cd[i].size.y = 46.0
-			_sk_cd[i].color = Color(0.1, 0.1, 0.12, 0.38)      # 锁着：整格压一层暗
-			box.modulate = Color(0.8, 0.8, 0.84, 0.82)
-		else:
-			box.modulate = Color(1, 1, 1, 1.0) if bool(info.get("ready", true)) else Color(0.82, 0.82, 0.84, 0.7)
+			var enc := Color(ec.r, ec.g, ec.b, 0.95)
+			if not g or enc != _g_enc[i]:
+				_g_enc[i] = enc
+				_sk_en[i].color = enc
+		var bm := Color(0.8, 0.8, 0.84, 0.82) if locked else (Color(1, 1, 1, 1.0) if bool(info.get("ready", true)) else Color(0.82, 0.82, 0.84, 0.7))
+		if not g or bm != _g_mod[i]:
+			_g_mod[i] = bm
+			box.modulate = bm
 	_refresh_fruit(p, x0 - 124.0, y0)
 
 
@@ -870,34 +1003,80 @@ func _layer_ui_col(p: Player, aw: bool) -> Color:
 func _refresh_fruit(p: Player, x: float, y: float) -> void:
 	if _fr_box == null:
 		return
-	var fr: Node = p.fruit
-	_fr_box.visible = not touch and fr != null and bool(fr.call("has_equip"))
-	if not _fr_box.visible:
+	# 冷却和虚弱即使已经退回兵器也要保留，直到本人新包清空。
+	var remote := room_meter != null and room_meter.id != ""
+	var fr: Object = p.fruit
+	if remote:
+		fr = room_meter
+	var g := not _pf14g_base
+	var fv := not touch and fr != null and (remote or bool(fr.call("has_equip")))
+	if not g or int(fv) != _g_fr_vis:
+		_g_fr_vis = int(fv)
+		_fr_box.visible = fv
+	if not fv:
 		return
-	_fr_box.position = Vector2(x, y)
+	var fp := Vector2(x, y)
+	if not g or fp != _g_fr_pos:
+		_g_fr_pos = fp
+		_fr_box.position = fp
 	var aw := p.air.awake_t > 0.0
 	var nm := str(fr.call("display_name"))
-	var kcol := _layer_ui_col(p, false).lightened(0.62 if bool(fr.get("active")) else 0.0)      # 传承中底色是深的传承色：键字提亮
-	if _fr_key.get_theme_color("font_color") != kcol:
+	var act := bool(fr.get("active"))
+	var kcol := _layer_ui_col(p, false).lightened(0.62 if act else 0.0)      # 传承中底色是深的传承色：键字提亮
+	if g:
+		if kcol != _g_fr_kc:      # PF-14g：和上次写的比，不再每帧查主题色
+			_g_fr_kc = kcol
+			_fr_key.add_theme_color_override("font_color", kcol)
+	elif _fr_key.get_theme_color("font_color") != kcol:
 		_fr_key.add_theme_color_override("font_color", kcol)
-	if bool(fr.get("active")):
+	var col: Color
+	var cdh: float
+	var cdc: Color
+	var mod: Color
+	if act:
 		var t := int(ceilf(float(fr.get("fruit_t"))))
 		var aw_look := aw and bool(fr.call("any_awakened"))
-		var txt := "%s %ds" % [nm, t] + ("\n觉醒中" if aw else "")
-		_set_name(_fr_name, txt)
-		_fr_box.color = Color(_layer_ui_col(p, aw_look).darkened(0.38), 0.94)      # 深色底（界面是墨玉调，浅底上白字看不清）
-		_fr_cd.size.y = 46.0 * (1.0 - float(fr.call("ratio")))
-		_fr_cd.color = Color(0.05, 0.08, 0.12, 0.18)
-		_fr_box.modulate = Color.WHITE
+		# 骑乘攻键独立火池用第二行显示，不能混入 E 口的剩余秒数。
+		var flame := room_meter.attack_ticks if remote else -1
+		var tk := Vector3i(0, t, 2 * (flame + 1) + int(aw))      # PF-14g：按显示精度（整秒）比较，变了才拼串
+		if not g or tk != _g_fr_tk or nm != _g_fr_nm:
+			_g_fr_tk = tk
+			_g_fr_nm = nm
+			var txt := "%s %ds" % [nm, t] + ("\n觉醒中" if aw else "")
+			if flame >= 0:
+				txt = "%s %ds\n攻火 %.1fs" % [nm, t, float(flame) * RoomMeter.STEP]
+			_set_name(_fr_name, txt)
+		col = Color(_layer_ui_col(p, aw_look).darkened(0.38), 0.94)      # 深色底（界面是墨玉调，浅底上白字看不清）
+		cdh = 46.0 * (1.0 - float(fr.call("ratio")))
+		cdc = Color(0.05, 0.08, 0.12, 0.18)
+		mod = Color.WHITE
 	else:
 		var weak := float(fr.get("weak_t")) > 0.0
 		var cd := float(fr.get("cd_t"))
-		var txt2 := "虚弱" if weak else (("%s %ds" % [nm, int(ceilf(cd))]) if cd > 0.0 else nm)
-		_set_name(_fr_name, txt2)
-		_fr_box.color = Color(UiStyle.SURF, 0.86)
-		_fr_cd.size.y = 46.0 * float(fr.call("cd_ratio"))
-		_fr_cd.color = Color(0.3, 0.6, 0.9, 0.42)
-		_fr_box.modulate = Color.WHITE if bool(fr.call("can_eat")) else Color(0.82, 0.82, 0.84, 0.7)
+		var cds := int(ceilf(cd))
+		var tk2 := Vector3i(1, 0, 0) if weak else (Vector3i(2, cds, 0) if cd > 0.0 else Vector3i(3, 0, 0))
+		if not g or tk2 != _g_fr_tk or nm != _g_fr_nm:
+			_g_fr_tk = tk2
+			_g_fr_nm = nm
+			var txt2 := "虚弱" if weak else (("%s %ds" % [nm, cds]) if cd > 0.0 else nm)
+			_set_name(_fr_name, txt2)
+		col = Color(UiStyle.SURF, 0.86)
+		cdh = 46.0 * float(fr.call("cd_ratio"))
+		cdc = Color(0.3, 0.6, 0.9, 0.42)
+		# 此处只影响灰度，重吃的实际条件继续由服务端检查。
+		mod = Color.WHITE if not remote and bool(fr.call("can_eat")) else Color(0.82, 0.82, 0.84, 0.7)
+	if not g or col != _g_fr_col:
+		_g_fr_col = col
+		_fr_box.color = col
+	if not g or cdh != _g_fr_cdh:
+		_g_fr_cdh = cdh
+		_fr_cd.size.y = cdh
+	if not g or cdc != _g_fr_cdc:
+		_g_fr_cdc = cdc
+		_fr_cd.color = cdc
+	if not g or mod != _g_fr_mod:
+		_g_fr_mod = mod
+		_fr_box.modulate = mod
 
 
 ## 英雄档的技能框 / 觉醒槽落地也留着的场合：任何关卡里（2026-11-25 主干解耦：英雄到处都用，原来只在新图）；主城看 GROUND_SKILLS_IN_HUB
@@ -910,14 +1089,141 @@ func _ground_skills() -> bool:
 	return GROUND_SKILLS_IN_HUB
 
 
+## PF-14g：技能栏 / 冷却 / 连击 / 对波 / 蓄力条 / 觉醒条「值没变就不写」。每帧照常算（skill_info、冷却比例、连击、觉醒值），
+## 算出来的值和上次写进控件的不一样才写，变了当帧就写，没有任何延迟；文字先按显示精度（整数秒、整数灵力、整百分比、连击数）
+## 比较，变了才拼串。缓存只记这一段自己写过的值：这些控件全工程只有 _refresh_air 这一串函数写（grep 过），
+## 以后别处要写，就同步调 _pf14g_reset()。英雄档 / 老模式切换时整体清缓存（老模式那段照旧直接写）。
+## `--pf52d-baseline` 或 `--pf14g-baseline` 走改前逻辑（每帧照写）。
+var _pf14g_base := OS.get_cmdline_user_args().has("--pf52d-baseline") or OS.get_cmdline_user_args().has("--pf14g-baseline")
+const _G_NOC := Color(-1, -1, -1, -1)      # 缓存里「没写过」的颜色
+const _G_NOV2 := Vector2(-99999, -99999)
+var _g_init := false
+var _g_hero := false            # 上次是英雄档还是老模式
+var _g_on := -1                 # _sk_root.visible（-1 = 没写过，下同）
+var _g_kit_id := 0              # 技能脚本实例：换了才重查 has_method
+var _g_k_bv := false
+var _g_k_tt := false
+var _g_k_ch := false
+var _g_bvis: Array[int] = []    # 四格：显隐 / 位置 / 名字输入 / 键字 / 键字色 / 名字色 / 冷却遮罩高和色 / 能量条显隐宽色 / 整格 modulate
+var _g_bpos: Array[Vector2] = []
+var _g_nm: Array[String] = []
+var _g_sub: Array[Vector3i] = []
+var _g_key: Array[String] = []
+var _g_kc: Array[Color] = []
+var _g_nc: Array[Color] = []
+var _g_cdh: Array[float] = []
+var _g_cdc: Array[Color] = []
+var _g_env: Array[int] = []
+var _g_enw: Array[float] = []
+var _g_enc: Array[Color] = []
+var _g_mod: Array[Color] = []
+var _g_fr_vis := -1             # 第 5 格（传承）
+var _g_fr_pos := _G_NOV2
+var _g_fr_kc := _G_NOC
+var _g_fr_nm := "\u0001"
+var _g_fr_tk := Vector3i(-1, -1, -1)
+var _g_fr_col := _G_NOC
+var _g_fr_cdh := -1.0
+var _g_fr_cdc := _G_NOC
+var _g_fr_mod := _G_NOC
+var _g_wl_vis := -1             # 兵器行
+var _g_wl_open: Array = []
+var _g_wl_cur := "\u0001"
+var _g_wl_fj := false
+var _g_wl_why := "\u0001"
+var _g_wl_pos := _G_NOV2
+var _g_cb_vis := -1             # 连击数 + 连击伤害
+var _g_cb_n := -1
+var _g_cb_pk := Vector3(-1, -1, -1)
+var _g_cb_dmg := -1.0
+var _g_cl_vis := -1             # 对波提示
+var _g_cl_mode := 0
+var _g_cl_vs := _G_NOV2
+var _g_ck_vis := -1             # 蓄力条
+var _g_ck_vs := _G_NOV2
+var _g_ck := -1.0
+var _g_ck_col := _G_NOC
+var _g_awk_on := -1             # 觉醒条
+var _g_awk_lk := Vector4(-1, -1, -1, -1)
+var _g_awk_aa := -1.0
+var _g_awk_v := -1.0
+var _g_awk_col := _G_NOC
+var _g_awk_pulse := -1.0
+var _g_awk_tk := Vector3i(-1, -1, -1)
+var _g_awk_lm := _G_NOC
+
+
+## 清掉 PF-14g 的写入缓存：下一帧全部重写一遍
+func _pf14g_reset() -> void:
+	_g_on = -1
+	_g_kit_id = 0
+	_g_bvis = [-1, -1, -1, -1]
+	_g_bpos = [_G_NOV2, _G_NOV2, _G_NOV2, _G_NOV2]
+	_g_nm = ["\u0001", "\u0001", "\u0001", "\u0001"]
+	_g_sub = [Vector3i(-1, -1, -1), Vector3i(-1, -1, -1), Vector3i(-1, -1, -1), Vector3i(-1, -1, -1)]
+	_g_key = ["\u0001", "\u0001", "\u0001", "\u0001"]
+	_g_kc = [_G_NOC, _G_NOC, _G_NOC, _G_NOC]
+	_g_nc = [_G_NOC, _G_NOC, _G_NOC, _G_NOC]
+	_g_cdh = [-1.0, -1.0, -1.0, -1.0]
+	_g_cdc = [_G_NOC, _G_NOC, _G_NOC, _G_NOC]
+	_g_env = [-1, -1, -1, -1]
+	_g_enw = [-1.0, -1.0, -1.0, -1.0]
+	_g_enc = [_G_NOC, _G_NOC, _G_NOC, _G_NOC]
+	_g_mod = [_G_NOC, _G_NOC, _G_NOC, _G_NOC]
+	_g_fr_vis = -1
+	_g_fr_pos = _G_NOV2
+	_g_fr_kc = _G_NOC
+	_g_fr_nm = "\u0001"
+	_g_fr_tk = Vector3i(-1, -1, -1)
+	_g_fr_col = _G_NOC
+	_g_fr_cdh = -1.0
+	_g_fr_cdc = _G_NOC
+	_g_fr_mod = _G_NOC
+	_g_wl_vis = -1
+	_g_wl_open = []
+	_g_wl_cur = "\u0001"
+	_g_wl_why = "\u0001"
+	_g_wl_pos = _G_NOV2
+	_g_cb_vis = -1
+	_g_cb_n = -1
+	_g_cb_pk = Vector3(-1, -1, -1)
+	_g_cb_dmg = -1.0
+	_g_cl_vis = -1
+	_g_cl_mode = 0
+	_g_cl_vs = _G_NOV2
+	_g_ck_vis = -1
+	_g_ck_vs = _G_NOV2
+	_g_ck = -1.0
+	_g_ck_col = _G_NOC
+	_g_awk_on = -1
+	_g_awk_lk = Vector4(-1, -1, -1, -1)
+	_g_awk_aa = -1.0
+	_g_awk_v = -1.0
+	_g_awk_col = _G_NOC
+	_g_awk_pulse = -1.0
+	_g_awk_tk = Vector3i(-1, -1, -1)
+	_g_awk_lm = _G_NOC
+
+
 func _refresh_air(p: Player) -> void:
+	var g := not _pf14g_base
+	var parts := pf14f_parts      # PF-14f / 14g 探针：air 细分子项计时
 	var air := p.st == Player.St.AIR
-	var kit: Node = p.kit if p.hero_id != "" else null
+	# 持法诀时也能进入本命，不能让兵器显隐开关吞掉四槽。
+	var kit: Object = p.kit if p.hero_id != "" else null
+	if room_meter != null and room_meter.active:
+		kit = room_meter
 	var hero_ui := kit != null and is_instance_valid(kit) and kit.has_method("skill_info")
+	if not _g_init or hero_ui != _g_hero:      # PF-14g：英雄档 / 老模式切换（老模式那段直接写控件）时清缓存
+		_g_init = true
+		_g_hero = hero_ui
+		_pf14g_reset()
 	# 2026-11-24 F_ui（gap-skills-hidden-ground）：新图里英雄档在地上也露技能框（桌面）和觉醒槽：出生、走路、开箱、打地面的怪都是站着的，
 	# 以前得先被打飞 / 腾空才知道有 E Z Q R 和觉醒。地上只露这两样，连击数 / 对波 / 蓄力条照旧只在空中
 	var on := (air or (hero_ui and _ground_skills())) and not trailer
-	_sk_root.visible = on
+	if not g or int(on) != _g_on:
+		_g_on = int(on)
+		_sk_root.visible = on
 	if not on:
 		_combo_n = 0
 		return
@@ -926,18 +1232,36 @@ func _refresh_air(p: Player) -> void:
 	var x0 := vs.x - 4.0 * 124.0 - 18.0
 	var y0 := vs.y - 250.0
 	var lc := Realm.line_color(p.realm)
+	if parts:
+		_pf14f_lap("air_head")
 	if hero_ui:
 		_refresh_hero_skills(p, kit, x0, y0, lc)      # 2026-11-24 英雄档：E Z Q R 四格，读技能脚本
-	elif _fr_box != null:
+	elif _fr_box != null and (not g or _g_fr_vis != 0):
+		_g_fr_vis = 0
 		_fr_box.visible = false
+	if parts:
+		_pf14f_lap("air_skills")
 	_refresh_weapon_lab(p, hero_ui, x0, y0)
+	if parts:
+		_pf14f_lap("air_wpn")
 	if not air:
 		_combo_n = 0
-		_combo_lab.visible = false
-		_combo_sub.visible = false
-		_clash_lab.visible = false
-		(_chg.get_parent() as Control).visible = false
+		if not g or _g_cb_vis != 0:
+			_g_cb_vis = 0
+			_combo_lab.visible = false
+			_combo_sub.visible = false
+		if not g or _g_cl_vis != 0:
+			_g_cl_vis = 0
+			_clash_lab.visible = false
+		_g_cl_mode = 0
+		if not g or _g_ck_vis != 0:
+			_g_ck_vis = 0
+			_chg.visible = false
+		if parts:
+			_pf14f_lap("air_combo")
 		_awk_update(vs, a, lc, false)
+		if parts:
+			_pf14f_lap("air_awk")
 		return
 	x0 = vs.x - 2.0 * 124.0 - 18.0
 	for i in (0 if hero_ui else 4):      # 老模式（hero_id == ""，门 0 木兰草原 / 老演示）：下面原样
@@ -961,6 +1285,8 @@ func _refresh_air(p: Player) -> void:
 		_sk_cd[i].size.y = 46.0 * clampf(frac, 0.0, 1.0)
 		_sk_cd[i].color = Color(lc.r, lc.g, lc.b, 0.45)
 		box.modulate = Color(1, 1, 1, 1.0) if ready else Color(0.82, 0.82, 0.84, 0.7)
+	if parts:
+		_pf14f_lap("air_legacy")
 	# 连击数：数字变化时弹一下
 	if a.combo != _combo_n:
 		if a.combo > _combo_n:
@@ -968,72 +1294,79 @@ func _refresh_air(p: Player) -> void:
 		_combo_n = a.combo
 	_combo_pop = maxf(_combo_pop - get_process_delta_time() * 6.0, 0.0)
 	var show := a.combo >= 2
-	_combo_lab.visible = show
-	_combo_sub.visible = show
+	if not g or int(show) != _g_cb_vis:
+		_g_cb_vis = int(show)
+		_combo_lab.visible = show
+		_combo_sub.visible = show
 	if show:
-		_combo_lab.text = "%d 连击" % a.combo
-		_combo_lab.position = Vector2(vs.x - 330.0, vs.y * 0.36 - 10.0 * _combo_pop)
-		_combo_lab.scale = Vector2.ONE * (1.0 + 0.25 * _combo_pop)
-		_combo_lab.modulate = Color.WHITE.lerp(Color(1.0, 0.5, 0.3), clampf(float(a.combo) / 30.0, 0.0, 1.0))
-		_combo_sub.text = "伤害 %s" % NumFmt.fmt(float(a.combo_dmg) * _combo_ratio())
-		_combo_sub.position = Vector2(vs.x - 322.0, vs.y * 0.36 + 68.0)
+		if not g or a.combo != _g_cb_n:      # PF-14g：连击数变了才拼字、换色
+			_g_cb_n = a.combo
+			_combo_lab.text = "%d 连击" % a.combo
+			_combo_lab.modulate = Color.WHITE.lerp(Color(1.0, 0.5, 0.3), clampf(float(a.combo) / 30.0, 0.0, 1.0))
+		var cpk := Vector3(vs.x, vs.y, _combo_pop)      # 弹跳走完（_combo_pop = 0）后位置、缩放不再写
+		if not g or cpk != _g_cb_pk:
+			_g_cb_pk = cpk
+			_combo_lab.position = Vector2(vs.x - 330.0, vs.y * 0.36 - 10.0 * _combo_pop)
+			_combo_lab.scale = Vector2.ONE * (1.0 + 0.25 * _combo_pop)
+			_combo_sub.position = Vector2(vs.x - 322.0, vs.y * 0.36 + 68.0)
+		var cdmg := float(a.combo_dmg) * _combo_ratio()
+		if not g or cdmg != _g_cb_dmg:      # 伤害数变了才格式化
+			_g_cb_dmg = cdmg
+			_combo_sub.text = "伤害 %s" % NumFmt.full(cdmg)      # 2026-12-14 战斗里的数不带万 / 亿，写全（同伤害飘字）
+	if parts:
+		_pf14f_lap("air_combo")
 	# 觉醒槽：底部居中一行字
 	_awk_update(vs, a, lc, true)
+	if parts:
+		_pf14f_lap("air_awk")
 	# 对波：屏幕中上方提示 + 相持条（借蓄力条）
 	var wk: float = a.warn_k()
-	_clash_lab.visible = a.in_clash() or wk > 0.0
-	if a.in_clash():
-		_clash_lab.text = "飞剑对波！连点「攻击」"
-		_clash_lab.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
-		_clash_lab.position = Vector2(vs.x * 0.5 - 240.0, vs.y * 0.2)
+	var in_cl: bool = a.in_clash()
+	var cl_vis := in_cl or wk > 0.0
+	if not g or int(cl_vis) != _g_cl_vis:
+		_g_cl_vis = int(cl_vis)
+		_clash_lab.visible = cl_vis
+	# PF-14g：提示字 / 字色 / 位置只在「对波 ↔ 预警 ↔ 没有」切换或视口变了时写（字色每帧覆盖会让 Label 重排）；缩放照旧每帧跳动
+	var cl_mode := 0
+	if in_cl:
+		cl_mode = 1
+	elif wk > 0.0:
+		cl_mode = 3 if touch else 2
+	var cl_new := not g or cl_mode != _g_cl_mode or vs != _g_cl_vs
+	_g_cl_mode = cl_mode
+	_g_cl_vs = vs
+	if in_cl:
+		if cl_new:
+			_clash_lab.text = "飞剑对波！连点「攻击」"
+			_clash_lab.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
+			_clash_lab.position = Vector2(vs.x * 0.5 - 240.0, vs.y * 0.2)
 		_clash_lab.scale = Vector2.ONE * (1.0 + 0.06 * sin(Time.get_ticks_msec() * 0.03))
 	elif wk > 0.0:
 		# 预警：对手的飞剑要来了，点「剑」接下来对波（下面的条是剩余时间）
-		_clash_lab.text = "飞剑来袭！点「剑」对波" if touch else "飞剑来袭！按 E 对波"
-		_clash_lab.add_theme_color_override("font_color", Color(1.0, 0.4, 0.3))
-		_clash_lab.position = Vector2(vs.x * 0.5 - 250.0, vs.y * 0.2)
+		if cl_new:
+			_clash_lab.text = "飞剑来袭！点「剑」对波" if touch else "飞剑来袭！按 E 对波"
+			_clash_lab.add_theme_color_override("font_color", Color(1.0, 0.4, 0.3))
+			_clash_lab.position = Vector2(vs.x * 0.5 - 250.0, vs.y * 0.2)
 		_clash_lab.scale = Vector2.ONE * (1.1 + 0.1 * sin(Time.get_ticks_msec() * 0.04))
 	# 蓄力条：准星下方（对波时是交汇点位置，预警时是剩余时间）
-	var ck := a.clash_u() if a.in_clash() else (wk if wk > 0.0 else a.charge_k())
-	(_chg.get_parent() as Control).visible = ck > 0.0
-	if ck > 0.0:
-		(_chg.get_parent() as Control).position = Vector2(vs.x * 0.5 - 100.0, vs.y * 0.5 + 60.0)
-		_set_bar(_chg, ck)
-		_chg.color = POSTURE_COL if ck < 1.0 else UiStyle.CINNABAR.lerp(lc, 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.03))
-
-
-# ---------- 英雄选择（2026-11-24 界面专项）----------
-
-const HERO_UI := "res://scripts/ex/hero_select_ui.gd"
-
-
-## 头像左下角一枚小纸片写「换」：告诉人头像能点（右下角那枚朱印是段位）
-func _draw_hero_btn() -> void:
-	if not _dock.is_empty():
-		return          # 右上角已经有单独的「英雄」入口：头像还能点，但不再多画一枚「换」
-	var mode := _hero_btn.get_draw_mode()
-	var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
-	var c := Vector2(Plate.AV_R, Plate.AV_R) + Vector2(-37.0, 38.0)
-	_hero_btn.draw_circle(c, 15.5, UiStyle.CINNABAR if hot else UiStyle.LINE, true, -1.0, true)
-	_hero_btn.draw_circle(c, 13.5, UiStyle.PAPER, true, -1.0, true)
-	var f: Font = font if font != null else ThemeDB.fallback_font
-	var ts := f.get_string_size("换", HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
-	_hero_btn.draw_string(f, c + Vector2(-ts.x * 0.5, f.get_ascent(16) - f.get_height(16) * 0.5), "换", HORIZONTAL_ALIGNMENT_LEFT, -1, 16,
-			UiStyle.CINNABAR if hot else UiStyle.TEXT_INK)
-
-
-## 主城里点左上角头像：开全屏的英雄选择界面（scripts/ex/hero_select_ui.gd，它自己暂停树、放鼠标，关掉时恢复）。
-## 能不能开的条件和 _open_abode 一样：演出中 / 已经暂停 / 开着选关 / 切场景途中 / 人在关卡里都不开
-func _open_heroes() -> void:
-	if _cine_busy():
-		return
-	var m := get_parent()
-	var ui: Variant = m.get("level_ui") if m != null else null
-	if not is_instance_valid(ui) or get_tree().paused or bool(ui.is_open()):
-		return
-	if bool(m.get("_switching")) or m.get("level") != null or not ResourceLoader.exists(HERO_UI):
-		return
-	(load(HERO_UI) as GDScript).call("open", ui, true)
+	var ck := a.clash_u() if in_cl else (wk if wk > 0.0 else a.charge_k())
+	var ck_vis := ck > 0.0
+	if not g or int(ck_vis) != _g_ck_vis:
+		_g_ck_vis = int(ck_vis)
+		_chg.visible = ck_vis
+	if ck_vis:
+		if not g or vs != _g_ck_vs:
+			_g_ck_vs = vs
+			_chg.position = Vector2(vs.x * 0.5 - 100.0, vs.y * 0.5 + 60.0)
+		if not g or ck != _g_ck:
+			_g_ck = ck
+			_set_bar(_chg, ck)
+		var ckc := POSTURE_COL if ck < 1.0 else UiStyle.CINNABAR.lerp(lc, 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.03))
+		if not g or ckc != _g_ck_col:
+			_g_ck_col = ckc
+			_chg.set("col", ckc)
+	if parts:
+		_pf14f_lap("air_clash")
 
 
 # ---------- 主城右上角的四个入口（2026-11-24 界面重做）----------
@@ -1065,58 +1398,51 @@ const FJ_PAGE := "res://scripts/fajue/fj_page.gd"
 var _fj_btn: Button
 
 
-## 一颗入口圆片。新样式库不在（老分支）时退回原来的纸片圆按钮
-func _dock_button(icon_name: String, text: String, old_icon: String) -> Button:
-	var b: Button = null
-	if ResourceLoader.exists(META_KIT):
-		b = (load(META_KIT) as GDScript).call("dock_tile", icon_name, DOCK_D, text)
-	if b == null:
-		b = UiStyle.round_icon_button(old_icon)
-		b.set_meta("badge", text)
+## 一颗入口方块（vk_meta.dock_tile）
+func _dock_button(icon_name: String, text: String) -> Button:
+	var b: Button = (load(META_KIT) as GDScript).call("dock_tile", icon_name, DOCK_D, text)
 	return b
 
 
 func _build_dock() -> void:
-	if not ResourceLoader.exists(META_KIT):
-		return
 	# 2026-12-03 不再选英雄（一个主角 + 三把武器）：「英雄」入口去掉，_dock = [坊市, 境界]
-	for e: Array in [["meta_icon_shop", "坊市", _open_meta.bind("shop")], ["meta_icon_rank", "境界", _open_meta.bind("rank")]]:
-		var b := _dock_button(str(e[0]), str(e[1]), "pouch")
+	for e: Array in [["meta_icon_shop", "坊市", _gate.bind("shop")], ["meta_icon_rank", "境界", _gate.bind("rank")]]:
+		var b := _dock_button(str(e[0]), str(e[1]))
 		b.visible = false
 		b.set_meta("unl", str(Unl.DOCK.get(str(e[1]), "")))
 		b.pressed.connect(_dock_press.bind(b, e[2] as Callable))
 		b.add_to_group("touch_ui")
 		add_child(b)
 		_dock.append(b)
-	if ResourceLoader.exists(INHERIT_UI):
-		_inh_btn = _dock_button("meta_icon_inherit", "传承", "pouch")
-		_inh_btn.visible = false
-		_inh_btn.set_meta("unl", "inherit")
-		_inh_btn.pressed.connect(_dock_press.bind(_inh_btn, _open_inherit))
-		_inh_btn.add_to_group("touch_ui")
-		add_child(_inh_btn)
-		_draw_btn = _dock_button("meta_icon_draw", "启灵", "pouch")
-		_draw_btn.visible = false
-		_draw_btn.set_meta("unl", "inherit")
-		_draw_btn.pressed.connect(_dock_press.bind(_draw_btn, _open_inherit.bind(true)))
-		_draw_btn.draw.connect(_draw_draw_dot)
-		_draw_btn.add_to_group("touch_ui")
-		add_child(_draw_btn)
-		_codex_btn = _dock_button("meta_icon_codex", "图鉴", "pouch")
-		_codex_btn.visible = false
-		_codex_btn.set_meta("unl", "inherit")
-		_codex_btn.pressed.connect(_dock_press.bind(_codex_btn, _open_inherit.bind(false, true)))
-		_codex_btn.draw.connect(_draw_inh_dot)
-		_codex_btn.add_to_group("touch_ui")
-		add_child(_codex_btn)
-		_inh_prime()
-	if ResourceLoader.exists(FJ_PAGE):
-		_fj_btn = _dock_button("meta_icon_fajue", "法诀", "pouch")
-		_fj_btn.visible = false
-		_fj_btn.set_meta("unl", "fajue")
-		_fj_btn.pressed.connect(_dock_press.bind(_fj_btn, _open_fajue))
-		_fj_btn.add_to_group("touch_ui")
-		add_child(_fj_btn)
+	# 2026-12-14 通用进场的脚本（连着载入页、预读清单）先读好、载入页要用的大字先排一遍：第一次点入口那一帧不现读现排
+	(load("res://scripts/entry_gate.gd") as GDScript).call("prime", self)
+	_inh_btn = _dock_button("meta_icon_inherit", "传承")
+	_inh_btn.visible = false
+	_inh_btn.set_meta("unl", "inherit")
+	_inh_btn.pressed.connect(_dock_press.bind(_inh_btn, _gate.bind("inherit")))
+	_inh_btn.add_to_group("touch_ui")
+	add_child(_inh_btn)
+	_draw_btn = _dock_button("meta_icon_draw", "启灵")
+	_draw_btn.visible = false
+	_draw_btn.set_meta("unl", "inherit")
+	_draw_btn.pressed.connect(_dock_press.bind(_draw_btn, _gate.bind("draw")))
+	_draw_btn.draw.connect(_draw_draw_dot)
+	_draw_btn.add_to_group("touch_ui")
+	add_child(_draw_btn)
+	_codex_btn = _dock_button("meta_icon_codex", "图鉴")
+	_codex_btn.visible = false
+	_codex_btn.set_meta("unl", "inherit")
+	_codex_btn.pressed.connect(_dock_press.bind(_codex_btn, _gate.bind("codex")))
+	_codex_btn.draw.connect(_draw_inh_dot)
+	_codex_btn.add_to_group("touch_ui")
+	add_child(_codex_btn)
+	_inh_prime()
+	_fj_btn = _dock_button("meta_icon_fajue", "法诀")
+	_fj_btn.visible = false
+	_fj_btn.set_meta("unl", "fajue")
+	_fj_btn.pressed.connect(_dock_press.bind(_fj_btn, _gate.bind("fajue")))
+	_fj_btn.add_to_group("touch_ui")
+	add_child(_fj_btn)
 
 
 ## 七颗排在右上角：图鉴 启灵 传承 英雄 备战 坊市 境界（靠右对齐；后六颗的位置和加图鉴之前一样）
@@ -1124,6 +1450,23 @@ func _layout_dock() -> void:
 	if _dock.is_empty():
 		return
 	var on := _bag_btn.visible
+	# PF-14f：洞府按钮显隐、视口、玩家牌右边界任一变了当帧重排；都没变就 10 Hz 复查（按等级开放 / 锁的变化最多晚 100 ms）
+	var vs := get_viewport().get_visible_rect().size
+	var left := 12.0      # 2026-12-17 玩家条挪到底部正中了，左上角不用再让它
+	var now := Time.get_ticks_msec()
+	if _pf14f_base or on != _dk_on or vs != _dk_vs or left != _dk_left or now >= _dk_next:
+		_dk_on = on
+		_dk_vs = vs
+		_dk_left = left
+		_dk_next = now + PF14F_SLOW_MS
+		_layout_dock_apply(on, vs, left)
+	if not on:
+		return
+	_dock_dots()
+
+
+## 右上入口排布本体（原 _layout_dock 前半段，PF-14f 拆出来按需调用）
+func _layout_dock_apply(on: bool, vs: Vector2, left: float) -> void:
 	# 2026-12-02 按等级开放：没开放的入口藏起来；离开放只差下一档的那几颗压暗露着、带一把小锁（点了说几层开放），算预告
 	var order: Array[Button] = [_fj_btn, _codex_btn, _draw_btn, _inh_btn, _bag_btn, _dock[0], _dock[1]]
 	var cur := Unl.lv()
@@ -1146,16 +1489,12 @@ func _layout_dock() -> void:
 			shown.append(b)
 	if not on:
 		return
-	var vs := get_viewport().get_visible_rect().size
 	# 2026-12-08 入口换成用户的徽章（vk_meta.dock_tile 按徽章定按钮大小，存在 meta base_size）：靠右对齐、从右往左按各颗实际宽度排，藏掉的不占位；
 	# 一排放不下（窄屏 / 七颗全开时会压到左上角玩家牌）就整排等比缩小（改按钮 size，不动 scale），最小 0.7
 	var want := 0.0
 	for i in shown.size():
 		var bs0: Vector2 = shown[i].get_meta("base_size", shown[i].size)
 		want += bs0.x + (0.0 if i == 0 else (DOCK_GAP_ART if shown[i].has_meta("art") else DOCK_GAP))
-	var left := 12.0
-	if plate != null and is_instance_valid(plate) and plate.visible:
-		left = plate.position.x + plate.size.x * plate.scale.x + 20.0
 	var k := clampf((vs.x - 18.0 - left) / maxf(want, 1.0), 0.7, 1.0)
 	var x := vs.x - 18.0
 	for i in range(shown.size() - 1, -1, -1):
@@ -1169,6 +1508,10 @@ func _layout_dock() -> void:
 		x -= b.size.x
 		b.position = Vector2(roundf(x), 10.0)
 		x -= (DOCK_GAP_ART if b.has_meta("art") else DOCK_GAP) * k
+
+
+## 入口红点（每帧：存档 600 ms 问一次，亮着时每帧重画让它跳）
+func _dock_dots() -> void:
 	# 传承的小红点：隔一会儿问一次存档；亮着时每帧重画（红点会跳）
 	if _inh_btn != null:
 		var now := Time.get_ticks_msec()
@@ -1232,7 +1575,22 @@ func _draw_dock_lock(b: Button) -> void:
 	(load("res://scripts/vivid/vk_icons.gd") as GDScript).call("draw", b, "lock", Rect2(c - Vector2(r, r) * 0.75, Vector2(r, r) * 1.5), Color.WHITE, Color("d4f53c"))
 
 
-## 点「传承」：开上古传承的全屏页（它自己暂停树、放鼠标，关掉时恢复）。能不能开的条件同 _open_heroes。
+## 2026-12-14 右上七颗入口 / 大厅里的 B 键统一走「通用进场」（scripts/entry_gate.gd，key = fajue / codex / draw / inherit / prep / shop / rank）：
+## 先盖通用载入页、要现读的资源交给后台线程，盖严了才调下面的 _open_xxx 真开页 —— 点下去那一帧不再卡在读脚本 / 读贴图 / 搭页上。
+## _open_xxx 照旧是当场开页的（自检、hub_hall 直接调它们，不经过进场）；能不能开的条件和它们一样，这里先问一遍（不能开就不盖载入页）。
+func _gate(key: String) -> void:
+	if _cine_busy():
+		return
+	var m := get_parent()
+	var ui: Variant = m.get("level_ui") if m != null else null
+	if not is_instance_valid(ui) or get_tree().paused or bool(ui.is_open()):
+		return
+	if bool(m.get("_switching")) or m.get("level") != null:
+		return
+	(load("res://scripts/entry_gate.gd") as GDScript).call("open", self, ui, key)
+
+
+## 点「传承」：开上古传承的全屏页（它自己暂停树、放鼠标，关掉时恢复）。能不能开的条件同 _open_abode。
 ## draw_only = 点的是「启灵」：只开启灵那一页（没有顶栏 / 页签）
 func _open_inherit(draw_only := false, codex_only := false) -> void:
 	if _cine_busy():
@@ -1303,6 +1661,13 @@ func _tick_level_map() -> void:
 	var m := get_parent()
 	var lv: Variant = m.get("level") if m != null else null
 	var want := not lobby and lv != null and is_instance_valid(lv) and not is_instance_valid((lv as Node).get("raid"))
+	# PF-14f：关卡和 want 都没变、小地图还在，就不再查 host / 重挂（want 仍每帧判，进出关卡当帧生效）
+	if not _pf14f_base and _pf14f_lm_init and want == _pf14f_lm_want and is_same(lv, _pf14f_lm_lv) \
+			and (not want or (_lvmap != null and is_instance_valid(_lvmap))):
+		return
+	_pf14f_lm_init = true
+	_pf14f_lm_want = want
+	_pf14f_lm_lv = lv
 	if want and (_lvmap == null or not is_instance_valid(_lvmap) or _lvmap.get("host") != lv):
 		if _lvmap != null and is_instance_valid(_lvmap):
 			_lvmap.queue_free()
@@ -1320,28 +1685,21 @@ func _tick_level_map() -> void:
 var _awk_a := 0.0                     # 底部状态条模式下觉醒条的显隐（0 ~ 1，跟着有没有蓄力慢慢出 / 收）
 
 
-## 2026-12-10 用户：「左上角不要玩家牌，要做成地图，所有大世界的关卡都一样，只有大厅才用角色牌，pc 端也是一样的」
-##   → 关卡里（手机 / 电脑一样）玩家牌一律是底部正中状态条，左上角给小地图；只有主城 / 大厅用左上角的角色牌
+## 2026-12-10 关卡里玩家牌摆到底部正中、左上角给小地图；2026-12-17 负责人：「主城的ui也改为跟游戏内一样的，统一样式，把老的代码删掉」
+##   → 主城也一样（老的左上角角色牌删了），这里恒为真（留着这个名字：觉醒条等按它摆）
 func plate_bottom() -> bool:
-	if plate == null:
-		return false
-	if is_instance_valid(plate.get("raid")):
-		return true
-	var m := get_parent()      # 万仙斗法场 / 新手教学场这类不建搜打撤管理器的关卡：在关卡里就一样摆到底部（12-09 用户：最新改动要用到所有关卡）
-	return m != null and m.get("level") != null and not lobby
+	return plate != null
 
 
-func _place_plate() -> void:
-	var bot := plate_bottom()
-	plate.call("set_bottom", bot)
-	if bot:
-		var vs := get_viewport().get_visible_rect().size
-		var bs: Vector2 = Plate.BOT_SIZE * PLATE_BOT_K
-		plate.scale = Vector2.ONE * PLATE_BOT_K
-		plate.position = Vector2(roundf(vs.x * 0.5 - bs.x * 0.5), roundf(vs.y - bs.y - 6.0))
-	else:
-		plate.scale = Vector2(1.15, 1.15) if touch else Vector2.ONE
-		plate.position = Vector2(14, 12)
+func _place_plate(vs: Vector2) -> void:
+	# PF-14f：视口没变就不重摆
+	var key := Vector3(vs.x, vs.y, 0.0)
+	if not _pf14f_base and key == _pf14f_pp_key:
+		return
+	_pf14f_pp_key = key
+	var bs: Vector2 = Plate.BOT_SIZE * PLATE_BOT_K
+	plate.scale = Vector2.ONE * PLATE_BOT_K
+	plate.position = Vector2(roundf(vs.x * 0.5 - bs.x * 0.5), roundf(vs.y - bs.y - 6.0))
 
 
 ## 2026-11-25 觉醒槽：底部居中一根细条 + 一行字。英雄档满了提示「点『觉』/ 按 V」直接觉醒（不用再按住聚气），觉醒中条随剩余时间缩短。
@@ -1358,18 +1716,16 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 		w = ar.size.x * plate.scale.x
 		x0 = plate.position.x + ar.position.x * plate.scale.x + 4.0
 		y0 = plate.position.y + ar.position.y * plate.scale.y + 6.0
-	_awk_lab.position = Vector2(x0 + w + 12.0, y0 - 10.0)      # 字放在条的右边：条上面那一行是锁定目标的血条 / 状态，叠在一起看不清
-	_awk_bg.position = Vector2(x0 - 2.0, y0 - 2.0)
-	_awk_bg.size = Vector2(w + 4.0, 10.0)
-	_awk_fill.position = Vector2(x0, y0)
-	_awk_vb.position = Vector2(x0 - 4.0, y0 - 6.0)
-	_awk_vb.size = Vector2(w + 8.0, 16.0)
 	var hero: bool = a.player.hero_id != ""
 	# 2026-12-02 按等级开放：觉醒元婴一层开放，之前这条整个藏起来
 	var awk_on: bool = not hero or Unl.has("awaken") or a.awake_t > 0.0
+	if not _pf14g_base:
+		_awk_update_g(a, lc, air, w, x0, y0, bot, hero, awk_on)
+		return
+	_awk_lab.position = Vector2(x0 + w + 12.0, y0 - 10.0)      # 字放在条的右边：条上面那一行是锁定目标的血条 / 状态，叠在一起看不清
+	_awk_vb.position = Vector2(x0 - 4.0, y0 - 6.0)
+	_awk_vb.size = Vector2(w + 8.0, 16.0)
 	_awk_lab.visible = awk_on
-	_awk_bg.visible = awk_on
-	_awk_fill.visible = awk_on
 	_awk_vb.visible = awk_on
 	if not awk_on:
 		return
@@ -1383,8 +1739,6 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 	_awk_lab.position.y += 8.0 * (1.0 - aa)
 	if a.awake_t > 0.0:
 		var full := float(a.get("_awake_dur")) if a.get("_awake_dur") != null else 14.0
-		_awk_fill.size = Vector2(w * clampf(a.awake_t / maxf(full, 0.1), 0.0, 1.0), 6.0)
-		_awk_fill.color = Color.WHITE.lerp(lc, 0.55)
 		_awk_vb.call("set_value", clampf(a.awake_t / maxf(full, 0.1), 0.0, 1.0), false)
 		_awk_vb.set("col", VK.PINK)
 		_awk_vb.set("pulse", 0.0)
@@ -1392,10 +1746,7 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 		_awk_lab.modulate = Color.WHITE.lerp(lc, 0.6)
 		return
 	var k := clampf(a.awaken / 100.0, 0.0, 1.0)
-	_awk_fill.size = Vector2(w * k, 6.0)
 	if k >= 1.0:
-		var p := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)
-		_awk_fill.color = Color(1.0, 0.8 + 0.12 * p, 0.35 + 0.25 * p)
 		_awk_vb.call("set_value", 1.0, false)
 		_awk_vb.set("col", VK.YELLOW)
 		_awk_vb.set("pulse", 1.0)
@@ -1403,9 +1754,85 @@ func _awk_update(vs: Vector2, a: Node, lc: Color, air: bool) -> void:
 		_awk_lab.text = "觉醒已满　" + ("" if air else "腾空后") + how
 		_awk_lab.modulate = Color(1.0, 0.86, 0.45)
 	else:
-		_awk_fill.color = Color(lc.r, lc.g, lc.b, 0.9)
 		_awk_vb.call("set_value", k, false)
 		_awk_vb.set("col", Color(lc.r, lc.g, lc.b).lerp(VK.SKY, 0.3))
 		_awk_vb.set("pulse", 0.0)
 		_awk_lab.text = "觉醒 %d%%" % int(a.awaken)
 		_awk_lab.modulate = Color(1, 1, 1, 0.7)
+
+
+## PF-14g：觉醒条「值没变就不写」版（数值、时机和上面的改前逻辑一致）。布局按 (x0, y0, 宽, 浮出程度) 比较；
+## 觉醒条的 set_value / col / pulse 值没变不调（跳过同值 set_value 不影响画面）；
+## 字按显示精度（整秒 / 整百分比 / 满条提示的三种开关）比较后才拼串
+func _awk_update_g(a: Node, lc: Color, air: bool, w: float, x0: float, y0: float, bot: bool, hero: bool, awk_on: bool) -> void:
+	var aa := 1.0
+	if awk_on:
+		# 底部状态条模式：动态显示——攒了觉醒（或正在觉醒）才浮出来，空槽时收掉；出来时从下面顶上来一点
+		var want := 1.0 if (not bot or a.awake_t > 0.0 or a.awaken > 0.5) else 0.0
+		_awk_a = move_toward(_awk_a, want, get_process_delta_time() * 4.0)
+		aa = _awk_a if bot else 1.0
+	var lk := Vector4(x0, y0, w, aa)
+	if lk != _g_awk_lk:
+		_g_awk_lk = lk
+		var dy := 8.0 * (1.0 - aa)
+		_awk_lab.position = Vector2(x0 + w + 12.0, y0 - 10.0 + dy)      # 字放在条的右边：条上面那一行是锁定目标的血条 / 状态，叠在一起看不清
+		_awk_vb.position = Vector2(x0 - 4.0, y0 - 1.0 + dy)
+		_awk_vb.size = Vector2(w + 8.0, 6.0)
+	if int(awk_on) != _g_awk_on:
+		_g_awk_on = int(awk_on)
+		_awk_lab.visible = awk_on
+		_awk_vb.visible = awk_on
+	if not awk_on:
+		return
+	if aa != _g_awk_aa:
+		_g_awk_aa = aa
+		_awk_vb.modulate.a = aa
+		_awk_lab.self_modulate.a = aa
+	var bv: float
+	var bcol: Color
+	var bpulse: float
+	var tk: Vector3i
+	var lm: Color
+	if a.awake_t > 0.0:
+		var full := float(a.get("_awake_dur")) if a.get("_awake_dur") != null else 14.0
+		bv = clampf(a.awake_t / maxf(full, 0.1), 0.0, 1.0)
+		bcol = VK.PINK
+		bpulse = 0.0
+		tk = Vector3i(0, int(ceil(a.awake_t)), 0)
+		lm = Color.WHITE.lerp(lc, 0.6)
+	else:
+		var k := clampf(a.awaken / 100.0, 0.0, 1.0)
+		if k >= 1.0:
+			bv = 1.0
+			bcol = VK.YELLOW
+			bpulse = 1.0
+			tk = Vector3i(1, 0, int(touch) + 2 * int(hero) + 4 * int(air))
+			lm = Color(1.0, 0.86, 0.45)
+		else:
+			bv = k
+			bcol = Color(lc.r, lc.g, lc.b).lerp(VK.SKY, 0.3)
+			bpulse = 0.0
+			tk = Vector3i(2, int(a.awaken), 0)
+			lm = Color(1, 1, 1, 0.7)
+	if bv != _g_awk_v:
+		_g_awk_v = bv
+		_awk_vb.call("set_value", bv, false)
+	if bcol != _g_awk_col:
+		_g_awk_col = bcol
+		_awk_vb.set("col", bcol)
+	if bpulse != _g_awk_pulse:
+		_g_awk_pulse = bpulse
+		_awk_vb.set("pulse", bpulse)
+	if tk != _g_awk_tk:
+		_g_awk_tk = tk
+		match tk.x:
+			0:
+				_awk_lab.text = "觉醒中 %ds" % tk.y
+			1:
+				var how := ("点「觉」觉醒" if touch else "按 V 觉醒") if hero else ("按住「御」聚气觉醒" if touch else "按住 V 聚气觉醒")
+				_awk_lab.text = "觉醒已满　" + ("" if air else "腾空后") + how
+			2:
+				_awk_lab.text = "觉醒 %d%%" % tk.y
+	if lm != _g_awk_lm:
+		_g_awk_lm = lm
+		_awk_lab.modulate = lm

@@ -312,12 +312,12 @@ func _crossed(i: int, first: bool) -> void:
 		return
 	# 咔哒：快的时候限流（一秒最多二十来下），慢下来换成更沉的一声
 	if sp < 2.6 and _snd_slow.stream != null:
-		_snd_slow.volume_db = -9.0
+		_snd_slow.volume_db = -9.5
 		_snd_slow.pitch_scale = _rng.randf_range(0.95, 1.05)
 		_snd_slow.play()
 		_tick_cd = 0.04
 	elif _tick_cd <= 0.0 and _snd.stream != null:
-		_snd.volume_db = -11.0
+		_snd.volume_db = -20.0
 		_snd.pitch_scale = _rng.randf_range(0.94, 1.08)
 		_snd.play()
 		_tick_cd = 0.042

@@ -177,6 +177,8 @@ func _process(dt: float) -> void:
 		_rmat.set_shader_parameter("spin", _t * 0.9)
 		_rmat.set_shader_parameter("spin_in", -_t * 2.2)
 		_rmat.set_shader_parameter("flare", maxf(float(_rmat.get_shader_parameter("flare")) - dt * 3.0, 0.0))
+	if not bool(ctx.get("quiet")):
+		Sfx.loop_at("fj_field", "mag_field_loop", global_position, -10.0, 1.0, 10.0, 60.0)
 	_tick_swords()
 	_tick -= dt
 	if _tick <= 0.0:

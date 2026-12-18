@@ -1,128 +1,11 @@
 extends RefCounted
-## 三渲二渲染测试的对照截图（scripts/cel/cel_mode.gd）：`-- --raid-shot --cel-shot [区域序号…]`（不给序号拍 3 云梦山、0 木兰草原）。
-## 每个区域一个地面机位（日头在镜头侧后方，受光面朝镜头、侧面有影子），面前摆几只小怪 + 一只首领，同一机位按 0~3 档各拍一张：
-##   cel_<区>_<档>：0 原画面 / 1 光照 + 地形 / 2 + 角色和怪 / 3 + 描边
-##   cel_<区>_3w：全套 + 场景也描线（对照）
-##   cel_<区>_far<档>：抬高镜头看远景（0 和 3 两档）
-## 截图在 _shots/preview/，拼图另由 _tasks/cel/sheet.py 出。
-
-const RaidData := preload("res://scripts/raid_data.gd")
-
-
-static func run(m: Node) -> void:
-	var cm: Node = m.get_node_or_null("CelMode")
-	if cm == null:
-		print("[cel] 没有 CelMode（不是电脑 Forward+？），不拍")
-		return
-	var rd = m.level.raid
-	rd._credits = -100000.0      # 导演不再刷怪
-	var regs: Array = []
-	for a: String in OS.get_cmdline_user_args():
-		if a.is_valid_int():
-			regs.append(int(a))
-	if regs.is_empty():
-		regs = [3, 0]
-	m._raid_immortal()
-	for ri: int in regs:
-		var d: Vector2 = RaidData.REGIONS[ri]["dir"] if ri > 0 else Vector2(0.6, 0.8)
-		var side2 := Vector2(-d.y, d.x)
-		var sun: Vector3 = RaidData.sun_to(ri)
-		var sun_yaw := atan2(-sun.x, -sun.z)
-		var base := 780.0 if ri > 0 else 150.0
-		var at := d * (base - 110.0) + side2 * (16.0 if ri > 0 else -14.0)      # 草原那个点左边贴着一棵树，换到路另一侧
-		var yaw := sun_yaw + PI * 0.78
-		cm.set_level(0)
-		m.player.set_realm(4, false)
-		await m._raid_goto(at, yaw)
-		for mob: Variant in rd._mobs.duplicate():
-			if is_instance_valid(mob):
-				mob.queue_free()
-		rd._mobs.clear()
-		await m._wait(0.3)
-		var p: Vector3 = m.player.global_position
-		var fwd := Basis(Vector3.UP, yaw) * Vector3.FORWARD
-		var rt := Basis(Vector3.UP, yaw) * Vector3.RIGHT
-		var defs: Array = RaidData.REGIONS[ri]["mobs"]
-		var lv: int = rd.enemy_level(ri)
-		var made: Array = []
-		var slots := [[0, -6.0, 9.0, false], [1, -2.5, 7.5, false], [0, 3.0, 10.0, false], [1, 6.5, 8.5, true], [0, -3.5, 17.0, false]]
-		for sl: Array in slots:
-			var q := p + rt * float(sl[1]) + fwd * float(sl[2])
-			q.y = m.level.ground(q.x, q.z)
-			var mob: Node3D = rd._spawn_mob(int(defs[int(sl[0])]), ri, q, bool(sl[3]), lv)
-			made.append(mob)
-		# 首领：右后方一只大的（参考图里那只大机甲的位置）
-		var bq := p + rt * 9.0 + fwd * 19.0
-		bq.y = m.level.ground(bq.x, bq.z)
-		var boss: Node3D = rd._spawn_mob(int(RaidData.REGIONS[ri]["boss"]), ri, bq, false, lv)
-		made.append(boss)
-		for mob: Variant in made:
-			if mob == null or not is_instance_valid(mob):
-				continue
-			mob.set_process(false)
-			mob.rotation.y = yaw + PI * 0.85
-			if mob.get("_float"):
-				mob.global_position.y += 1.6
-		m.cam.snap(yaw, -0.16, 8.5)
-		await m._wait(2.4)
-		for mob: Variant in made:
-			if mob != null and is_instance_valid(mob) and mob.has_method("_tick_edge"):
-				mob.call("_tick_edge")
-		for lvl in 4:
-			cm.set_level(lvl)
-			await m._wait(1.4)
-			await m._shot("cel_%d_%d" % [ri, lvl])
-		cm.set("world_lines", 0.6)
-		await m._wait(0.3)
-		await m._shot("cel_%d_3w" % ri)
-		cm.set("world_lines", 0.0)
-		# 近景：镜头贴近主角，看皮肤 / 怪的明暗交界、描线粗细
-		m.cam.snap(yaw + 0.35, -0.1, 4.2)
-		for lvl: int in [0, 3]:
-			cm.set_level(lvl)
-			await m._wait(1.4)
-			await m._shot("cel_%d_near%d" % [ri, lvl])
-		# 出招：普攻三连，第二下出手时拍（看特效压在描线上面、动漫硬边特效和三渲二搭不搭）
-		m.cam.snap(yaw, -0.14, 7.0)
-		for lvl: int in [0, 3]:
-			cm.set_level(lvl)
-			await m._wait(1.2)
-			m._hx_tap("attack", 3, 0.3)
-			await m._wait(0.62)
-			await m._shot("cel_%d_act%d" % [ri, lvl])
-			await m._wait(1.6)
-		# 远景：镜头拉远抬高
-		m.cam.snap(yaw, -0.3, 22.0)
-		for lvl: int in [0, 3]:
-			cm.set_level(lvl)
-			await m._wait(1.4)
-			await m._shot("cel_%d_far%d" % [ri, lvl])
-		# `--cel-gpu`：远景机位上量 0 / 3 档的显卡耗时（各 120 帧平均）
-		if OS.get_cmdline_user_args().has("--cel-gpu"):
-			var vr: RID = m.get_viewport().get_viewport_rid()
-			RenderingServer.viewport_set_measure_render_time(vr, true)
-			var res: Array = []
-			for lvl: int in [0, 3, 0, 3]:
-				cm.set_level(lvl)
-				await m._wait(1.0)
-				var g := 0.0
-				for _i in 120:
-					await m.get_tree().process_frame
-					g += RenderingServer.viewport_get_measured_render_time_gpu(vr)
-				res.append("%d档 %.2f ms" % [lvl, g / 120.0])
-			print("[cel-gpu] 区域 %d 远景：%s" % [ri, " / ".join(res)])
-		for mob: Variant in made:
-			if mob != null and is_instance_valid(mob):
-				mob.queue_free()
-		if not is_instance_valid(rd):
-			break          # --cel-gpu 量得久，这一局可能已经结算了
-		rd._mobs.clear()
-	cm.set_level(0)
-	print("[cel] 拍完")
+## 三渲二渲染测试的对照截图（scripts/cel/cel_mode.gd）：主城四档（run_hub）、调参面板（run_tuner_test）、其它场景（run_scenes），
+## 都从 `-- --hub-shot --cel-hub` 进来。截图在 _shots/preview/，拼图另由 _tasks/cel/sheet.py 出。
+## （2026-12-10 木兰草原那套 `--raid-shot --cel-shot` 区域对照 run() 删了：开关早就没人接、要的 main._raid_goto 也没了）
 
 
 ## 主城（12-08 用户：「大厅这个场景光照太亮了吧」）：`-- --hub-shot --cel-hub`（hub_hall.selftest 里转过来）。
-## 出生点朝择境门 / 斗法场的宇宙之门（用户截图那个机位）和侧面各一个机位，0~3 档各拍一张：cel_hub_<机位>_<档>
+## 出生点朝斗法场的宇宙之门（用户截图那个机位）和侧面各一个机位，0~3 档各拍一张：cel_hub_<机位>_<档>
 static func run_hub(hub: Node) -> void:
 	var cm: Node = hub.get_tree().root.find_child("CelMode", true, false)
 	if cm == null:
@@ -210,8 +93,9 @@ static func _snap(n: Node, tag: String) -> void:
 
 
 ## 其它场景（12-08 晚用户：「以后起游戏都默认用这个风格」——地形 / 皮肤 / 方块人的着色器是全局换的，主城和大世界以外的图也跟着变）：
-## `-- --hub-shot --cel-hub --cel-scenes`：主城拍完接着进教学场、斗法场、沙海、天工、试剑台，每张图两个机位 × 0 / 3 档：cel_sc_<图>_<机位><档>
-const SCENES := ["tutor_basic", "brawl", "desert", "lab", "test_hall"]
+## `-- --hub-shot --cel-hub --cel-scenes`：主城拍完接着进教学场、斗法场、试剑台，每张图两个机位 × 0 / 3 档：cel_sc_<图>_<机位><档>
+## （2026-12-10 沙海 desert、天工 lab 两关下线，从表里去掉，连带它们的入夜对照）
+const SCENES := ["tutor_basic", "brawl", "test_hall"]
 
 static func run_scenes(m: Node, cm: Node) -> void:
 	if m == null:
@@ -231,7 +115,7 @@ static func run_scenes(m: Node, cm: Node) -> void:
 			while (m.get("_switching") or m.get("level") == null) and t < 40.0:
 				await m._wait(0.25)
 				t += 0.25
-		await m._wait(12.0 if id in ["desert", "lab"] else 4.0)
+		await m._wait(4.0)
 		var c3 := m.get_viewport().get_camera_3d()
 		print("[cel] %s：场景判定=%s 镜头=%s 主角=%s 镜头位置=%s" % [id, cm.call("_scene"), c3.get_path() if c3 != null else "无", m.player.global_position, c3.global_position if c3 != null else Vector3.ZERO])
 		# 教学卡挡着画面：这一轮只看场景，界面层先藏起来
@@ -246,18 +130,6 @@ static func run_scenes(m: Node, cm: Node) -> void:
 				m.cam.snap(float(v[1]), float(v[2]), float(v[3]))
 				await m._wait(0.15)
 				await m._shot("cel_sc_%s_%s%d" % [id, v[0], lvl])
-		# 新两关再拍夜里：房间时钟往后拨到入夜（clock_off，ex_level 自检用的那个），等天色渐变过去
-		if id in ["desert", "lab"] and m.get("level") != null:
-			var lv: Node = m.level
-			lv.set("clock_off", float(lv.get("clock_off")) + 600.0 - float(lv.call("day_phase")) + 20.0)
-			await m._wait(4.0)
-			print("[cel] %s 夜里 night_k=%.2f" % [id, float(lv.call("night_k"))])
-			for lvl: int in [0, 3]:
-				cm.call("set_level", lvl)
-				await m._wait(1.3)
-				m.cam.snap(yaw0 + 2.4, -0.5, 24.0)
-				await m._wait(0.15)
-				await m._shot("cel_sc_%s_n%d" % [id, lvl])
 		cm.call("set_level", 0)
 		if id == "test_hall":
 			await m._goto_hub()

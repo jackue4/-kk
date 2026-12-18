@@ -13,7 +13,6 @@ TESTS = [
     ("rally", ["--resolution", "1280x720", "--", "--raid-shot", "--raid-ally"]),
     ("rai", ["--resolution", "1280x720", "--", "--raid-shot", "--raid-ai"]),
     ("insight", ["--resolution", "1280x720", "--", "--raid-shot", "--raid-pace", "--pace-insight"]),
-    ("combat", ["--resolution", "1280x720", "--", "--combat-shot"]),
     ("spark", ["--resolution", "1280x720", "--", "--duel-shot", "--spark"]),
 ]
 KEY = re.compile(r"PASS|FAIL|应为|应涨|失败|\[econ\].*(结算|渡劫)|\[hub\].*(打坐|渡劫|瓶颈)|\[insight\].*小结|\[raid\].*(服丹|战力|压制)|\[ally\].*击杀")

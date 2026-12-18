@@ -462,7 +462,7 @@ static func boom(c: Vector3, r: float, aw: bool, hot := false) -> void:
 	if c.y - gy < 3.0:
 		ring(Vector3(c.x, gy + 0.08, c.z), Vector3.UP, r * 0.4, r * 1.25, 0.32, aw, 0.4)
 		Vfx.dust(Vector3(c.x, gy + 0.2, c.z), 6 if not Vfx.lite else 3, 4.0, 1.0)
-	sfx("fist_boom", -5.0, 1.15 if r < 2.0 else 0.85)
+	sfx("elem_fire_hit", -5.0, lerpf(1.0, 1.15 if r < 2.0 else 0.85, 0.3))
 
 
 # ---------------------------------------------------------------- 喷火的附属

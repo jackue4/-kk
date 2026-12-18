@@ -6,16 +6,16 @@ extends Control
 ## 2026-11-25 主干解耦：数据全走 raid_profile.gd（老洞府 abode_ui.gd 那套）。
 ## 2026-12-08 全游戏界面换「晴空漫画」风格（规范 _tasks/vivid/STYLE.md），亮底白卡、重新排版：
 ##   左：壳在亮色网格底上铺一大块斜切皇家蓝（shell.set_backdrop，水印「LOADOUT」），出战的英雄（3D 小像）压在上面；
-##       左列 3 格 = 佩戴法宝（陨落即失），下面一枚圆形「本命」印槽；右列 4 格 = 随身破境丹 / 符箓，顺着蓝块的斜边一格格往左错（跟着斜切走）；
-##       格子是白卡切角，空格 = 虚线 + 淡字（法宝 / 破境 / 符箓）；人物脚下：境界 · 第几层（白字墨边）+ 斜切修为条 + 墨底「战力」大卡（黄绿大号斜体数字），
-##       佩戴 / 取下法宝时数字滚动、弹一下、旁边一枚「+N / -N」带箭头往上飘，人身后一圈圈环扩散。局内（洞府锁着）或修为到了瓶颈时左上角一枚粉色斜签，平时不写
-##   中：「仓库 15/60」「储物戒 0/1」两个大字页签（粉色下划线滑动）+ 一排筛选斜签（全部 / 法宝 / 破境 / 灵草 / 灵材 / 符箓 / 传承）+ 淡彩品阶卡网格（仓库里一样的东西叠成一格）；
+##       左列 3 格 = 佩戴法宝（陨落即失），下面一枚圆形「本命」印槽；右列 4 格 = 随身符箓（2026-12-10 破境丹删了），顺着蓝块的斜边一格格往左错（跟着斜切走）；
+##       格子是白卡切角，空格 = 虚线 + 淡字（法宝 / 符箓）；人物脚下：境界 · 第几层（白字墨边）+ 斜切修为条 + 墨底「战力」大卡（黄绿大号斜体数字），
+##       佩戴 / 取下法宝时数字滚动、弹一下、旁边一枚「+N / -N」带箭头往上飘，人身后一圈圈环扩散。局内（洞府锁着）时左上角一枚粉色斜签，平时不写（2026-12-10 没有瓶颈了）
+##   中：「仓库 15/60」「储物戒 0/1」两个大字页签（粉色下划线滑动）+ 一排筛选斜签（全部 / 法宝 / 异植 / 能晶 / 符箓 / 传承）+ 淡彩品阶卡网格（仓库里一样的东西叠成一格）；
 ##       仓库底下「领取散修行囊」（穷到没法宝时才有），储物戒底下「扩到 N 格」
 ##   右：白卡详情栏 —— 蓝色斜块托着大图标、黑底斜角题签写名字、品阶 / 种类实心斜签、属性行、佩戴 / 取下后战力变多少、得意黑大号「VALUE」价值，最底下的按钮：
 ##       （大图的高度按剩下的地方定：内容少大图就大、地方还宽裕就在属性前加一枚「属性 //」小标题，矮屏塞不下时说明少一行、价值换成一行小字 —— _fit_detail）
 ##       粉色主按钮（佩戴 / 随身带上 / 吃下 / 养成）、蓝色（取下 / 放回仓库 / 取回仓库）、白色次按钮（收进储物戒 / 卖出 / 卖出这一摞）
 ## 一进来 / 换一边 / 做完一件事都自动选中一件（右边不会空着）；一件都没有时右边那块收起来。
-## 点空的法宝格 = 筛出法宝、点空的随身格 = 筛出破境丹（最后一格筛符箓）。穿戴 / 挪动时图标飞过去、到了冒漫画放射线、人亮个相。
+## 点空的法宝格 = 筛出法宝、点空的随身格 = 筛出符箓。穿戴 / 挪动时图标飞过去、到了冒漫画放射线、人亮个相。
 ## 2026-11-30 上古传承（用户：「玩家获取的传承，应该在背包内可见，有个槽位方便玩家装卸」「传承是消耗的，用了一次后，会永久获得传承的能力，
 ## 用了新的传承后，会替代之前的传承技能，养成新的传承」）：
 ##   左：法宝列下面一枚圆形「本命」印槽 = 现在的本命传承（图标 + Lv）；空着写淡淡的「传承」，点了筛出传承。
@@ -26,16 +26,20 @@ extends Control
 ##       没有「卸下」：吃下去就是永久的能力，槽位只会被新吃的那枚替换。历练中整排灰掉（LOCK_EQUIP）。
 ## 自检用的接口：goto / set_filter / select / select_inh / press_action / action_texts / detail_name / power_shown / list_key / foot_text / press_foot /
 ## inh_slot_id / inh_grid_ids；节点 _detail / _pw_num / _rl / _entry / _doll / _tiles / _filter 照旧。按钮字（佩戴 / 取下 / 卖出…）别改。故意不写 class_name。
+## 2026-12-10 装备系统（参考原神圣遗物，scripts/gear/）：左列 5 格 = 徽章 / 手套 / 腕表 / 核心 / 护目镜（格子按部位固定，"gear:<部位序号>"），
+##   本命印槽挪到右列随身格下面；详情栏写品质 / 部位 / 套装 / 装备等级、主词条、副词条、套装 2 / 4 件；按钮：鉴定 / 佩戴 / 强化（一键吃材料到下一个
+##   副词条成长点）/ 上锁；仓库底下的那颗：没装备时领新手补给，有未鉴定的时「一键鉴定」。
 
 const MetaKit := preload("res://scripts/vivid/vk_meta.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
 const VKFx := preload("res://scripts/vivid/vk_fx.gd")
 const VKButton := preload("res://scripts/vivid/vk_button.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
-const VKBar := preload("res://scripts/vivid/vk_bar.gd")
+const SlimBar := preload("res://scripts/vivid/slim_bar.gd")      # 2026-12-17 全游戏进度条统一成圆润描边细条（老的斜切 vk_bar 删了）
 const PK := preload("res://scripts/vivid/meta_pages_kit.gd")
 const HeroDoll := preload("res://scripts/ex/hero_doll.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
+const GearUI := preload("res://scripts/net_v2/gear_ui.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Prog := preload("res://scripts/progression.gd")
 const Abode := preload("res://scripts/abode_ui.gd")
@@ -44,6 +48,7 @@ const NumFmt := preload("res://scripts/num_fmt.gd")
 const Store := preload("res://scripts/inherit/inherit_store.gd")
 const Defs := preload("res://scripts/inherit/inherit_defs.gd")
 const INHERIT_UI := "res://scripts/inherit/inherit_ui.gd"
+const Gear := preload("res://scripts/gear/gear.gd")
 
 const BAR_H := 96.0
 const MARGIN := 28.0
@@ -51,7 +56,7 @@ const SLOT := Vector2(98.0, 98.0)
 const GAP := 10.0
 const COLS := 5
 const POWER_H := 156.0
-const FILTERS := [["all", "全部"], ["gear", "法宝"], ["break", "破境"], ["herb", "灵草"], ["mat", "灵材"], ["tool", "符箓"], ["inh", "传承"]]
+const FILTERS := [["all", "全部"], ["gear", "装备"], ["herb", "异植"], ["mat", "能晶"], ["tool", "符箓"], ["inh", "传承"]]
 const FILTER_SEP := 6.0
 const FILTER_H := 58.0
 const TABS_H := 66.0
@@ -82,7 +87,7 @@ var _pw_box: Control             # 境界 + 修为条 + 战力卡
 var _pw_num: Label
 var _pw_delta: Label
 var _rl: Label                   # 「元婴期 · 第 2 层」
-var _xb: Control                 # 修为条（vk_bar）
+var _xb: Control                 # 修为条（slim_bar）
 var _xb_k := 0.0
 var _xb_cap := false
 var _entry: Label
@@ -111,7 +116,12 @@ var _price_line := ""
 var _blk := Rect2()              # 壳的蓝块（页坐标）
 
 
+# 旧页只读本人确认档。页面退场时由适配器解绑，不在客户端提前结算。
+var _remote: GearUI
+
+
 func _ready() -> void:
+	_remote = GearUI.new(self, shell)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if start == "ring":
 		_list = "ring"
@@ -146,12 +156,10 @@ func _build_left() -> void:
 	_rl = VK.outlined(VK.label("", 27, VK.WHITE, true), 7, VK.INK)
 	_rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_pw_box.add_child(_rl)
-	var bar := VKBar.new()
-	bar.col = VK.LIME
-	bar.track = Color(VK.INK, 0.6)
-	bar.tip = VK.WHITE
-	bar.edge_w = 2.5
-	bar.segs = 10
+	var bar := SlimBar.new()
+	bar.col = Color("7fb80e")
+	bar.col2 = Color("c4e335")
+	bar.tips = false
 	_xb = bar
 	_pw_box.add_child(_xb)
 	_pw_num = VK.label("", 58, VK.LIME, true)
@@ -173,7 +181,7 @@ func _build_left() -> void:
 		VKIcons.draw(arrow, "up", Rect2(Vector2(-11, -11), Vector2(22, 22)), c, c))
 	_pw_delta.add_child(arrow)
 	_pw_box.add_child(_pw_delta)
-	# 局内锁着 / 瓶颈：左上角一枚粉色斜签（Label 自己的底框）
+	# 局内锁着：左上角一枚粉色斜签（Label 自己的底框）
 	_entry = VK.label("", 21, VK.WHITE, true)
 	_entry.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.PINK, "skew": VK.SKEW * 0.5, "shadow": VK.INK, "shadow_off": Vector2(4, 4), "margin_h": 16.0, "margin_v": 5.0}))
 	_entry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -304,22 +312,27 @@ func layout(us: Vector2) -> void:
 	var lx := MARGIN
 	var gtop := top + 40.0
 	var carry_l := INF
+	var carry_end := gtop
+	# 2026-12-10 装备 5 格：格间距按战力卡上面剩下的高度定（4 ~ 14）
+	var ggap := clampf((bottom - POWER_H - 14.0 - gtop - float(Profile.GEAR_SLOTS) * SLOT.y) / float(maxi(Profile.GEAR_SLOTS - 1, 1)), 4.0, 14.0)
 	for k: String in _slots:
 		var t := _slots[k] as Control
 		var parts := k.split(":")
 		var idx := int(parts[1])
 		if parts[0] == "gear":
-			t.position = Vector2(lx, gtop + float(idx) * (SLOT.y + 14.0))
+			t.position = Vector2(lx, gtop + float(idx) * (SLOT.y + ggap))
 		else:
 			# 右列顺着蓝块的斜边一格格往左错
 			var y := gtop + float(idx) * (SLOT.y + 12.0)
 			var x := _edge_x(y + SLOT.y) - 18.0 - SLOT.x
 			t.position = Vector2(x, y)
 			carry_l = minf(carry_l, x)
+			carry_end = maxf(carry_end, y + SLOT.y)
 	if carry_l == INF:
 		carry_l = _edge_x(top) - 18.0 - SLOT.x
-	# 本命传承印槽：法宝列下面（圆的，和方格子一眼分得开）
-	_seal.position = Vector2(lx, gtop + float(Profile.GEAR_SLOTS) * (SLOT.y + 14.0) + 16.0)
+	# 本命传承印槽（圆的，和方格子一眼分得开）：2026-12-10 左列放满 5 件装备了，挪到右列随身格下面
+	var sy := carry_end + 14.0
+	_seal.position = Vector2(_edge_x(sy + SEAL) - 18.0 - SEAL, sy)
 	# 人：两列之间，脚停在境界那行字上面
 	var d0 := lx + SLOT.x + 8.0
 	var d1 := carry_l - 8.0
@@ -335,7 +348,7 @@ func layout(us: Vector2) -> void:
 	_rl.size = Vector2(pw, _rl.get_minimum_size().y)
 	var bw := minf(pw - 16.0, 360.0)
 	_xb.position = Vector2(4.0, 40.0)
-	_xb.size = Vector2(bw, 16.0)
+	_xb.size = Vector2(bw, 10.0)
 	_pw_num.size = Vector2(pw - 150.0, _pw_num.get_minimum_size().y)
 	_pw_num.position = Vector2(110.0, POWER_H - 46.0 - _pw_num.size.y * 0.5)
 	_pw_num.pivot_offset = Vector2(_pw_num.size.x, _pw_num.size.y * 0.5)
@@ -354,7 +367,7 @@ func _draw_slot_heads() -> void:
 	var tf := VK.title()
 	var g0 := _slots.get("gear:0") as Control
 	if g0 != null and not _entry.visible:
-		VK.text(_slot_box, tf, "ARTIFACT ×%d" % Profile.GEAR_SLOTS, g0.position.x, g0.position.y - 16.0, 15, Color(1, 1, 1, 0.75))
+		VK.text(_slot_box, tf, "GEAR ×%d" % Profile.GEAR_SLOTS, g0.position.x, g0.position.y - 16.0, 15, Color(1, 1, 1, 0.75))
 	var c0 := _slots.get("carry:0") as Control
 	if c0 != null and not _entry.visible:
 		VK.text(_slot_box, tf, "CARRY ×%d" % Profile.CARRY_SLOTS, c0.position.x + c0.size.x, c0.position.y - 16.0, 15, Color(1, 1, 1, 0.75), 2)
@@ -421,8 +434,6 @@ static func _match(it: Dictionary, f: String) -> bool:
 	match f:
 		"all":
 			return true
-		"break":
-			return kind == "key" or kind == "frag"
 	return kind == f
 
 
@@ -437,6 +448,12 @@ func _sel_item() -> Dictionary:
 ## 仓库里选中那一叠有几件（不是仓库 = 1）
 func _sel_count() -> int:
 	if str(_sel.get("src", "")) != "stash":
+		return 1
+	# 超过九十九件时只出售点中的这一摞，另一摞留在仓库。
+	if Profile.is_remote():
+		for row: Array in Abode._stacks(Profile.stash()):
+			if int(row[0]) == int(_sel.i):
+				return int(row[1])
 		return 1
 	var key := str(_sel.get("key", ""))
 	var n := 0
@@ -461,8 +478,12 @@ func _power_change(it: Dictionary) -> Variant:
 	if src == "gear":
 		g.remove_at(int(_sel["i"]))
 		return _power_of(g) - now
-	if src != "stash" or g.size() >= Profile.GEAR_SLOTS:
+	if src != "stash" or Gear.unid(it) or Profile.lv() < Gear.ilv(it):
 		return null
+	# 2026-12-10：同部位的那件换下来
+	var j := Profile.worn_index(Gear.slot_of(it))
+	if j >= 0:
+		g.remove_at(j)
 	g.append(it)
 	return _power_of(g) - now
 
@@ -472,6 +493,20 @@ func _power_change(it: Dictionary) -> Variant:
 # ====================================================================
 
 ## 整页按存档重画（做完一件事之后；英雄换了也走这里）
+func _gear_redraw(op: String, args: Array) -> void:
+	# 仓库排序可能改变。成功后按实例找回目标，其他页面造成的改动不复用旧索引。
+	if op in ["identify", "set_lock", "enhance", "equip", "unequip"]:
+		var key := "gear" if op == "equip" or (op in ["set_lock", "enhance"] and _sel.get("src") == "gear") else "stash"
+		_select_uid(key, str(args[0]))
+	elif op == "submit_inherit":
+		_sel = {"src": "inh", "id": Store.bound_id()}
+	elif _sel.get("src") == "stash":
+		_reselect(str(_sel.get("key", "")))
+	elif _sel.get("src") != "inh":
+		_sel = {}
+	refresh()
+
+
 func refresh() -> void:
 	_doll.set_hero(Profile.hero())
 	_rebuild_slots()
@@ -494,19 +529,22 @@ func _rebuild_slots() -> void:
 		(_slots[k] as Node).queue_free()
 	_slots.clear()
 	var defs: Array = []
-	var gear := Profile.gear()
+	# 2026-12-10 装备：左列按部位固定 5 格（徽章 / 手套 / 腕表 / 核心 / 护目镜）
 	for s in Profile.GEAR_SLOTS:
-		defs.append(["gear", s, gear[s] if s < gear.size() else {}, "法宝"])
+		var sl: String = Gear.D.SLOTS[s]
+		defs.append(["gear", s, Profile.worn(sl), Gear.slot_name(sl)])
 	var carry := Profile.carry()
 	for s in Profile.CARRY_SLOTS:
-		defs.append(["carry", s, carry[s] if s < carry.size() else {}, "符箓" if s == Profile.CARRY_SLOTS - 1 else "破境"])
+		defs.append(["carry", s, carry[s] if s < carry.size() else {}, "符箓"])
 	for e: Array in defs:
 		var slot := str(e[0])
 		var idx := int(e[1])
 		var it: Dictionary = e[2]
-		var t := MetaKit.tile(it, SLOT, str(_sel.get("src", "")) == slot and int(_sel.get("i", -1)) == idx)
+		var li := _slot_list_i(slot, idx)
+		var t := MetaKit.tile(it, SLOT, str(_sel.get("src", "")) == slot and li >= 0 and int(_sel.get("i", -1)) == li)
 		t.empty_text = str(e[3])
-		t.empty_icon = _slot_art({"法宝": "gear", "符箓": "tool", "破境": "break"}.get(str(e[3]), ""))      # 2026-12-09 美术的空槽剪影（有图就不写字）
+		# 2026-12-09 美术的空槽剪影（有图就不写字）；装备按部位找 assets/ui/gear/slot_<部位>.png
+		t.empty_icon = Gear.slot_art(Gear.D.SLOTS[idx]) if slot == "gear" else _slot_art("tool")
 		t.show_name = false
 		t.pressed.connect(_on_slot.bind(slot, idx))
 		_slot_box.add_child(t)
@@ -516,15 +554,23 @@ func _rebuild_slots() -> void:
 	_seal.set_selected(str(_sel.get("src", "")) == "inh" and str(_sel.get("id", "")) == _seal.id and _seal.id != "")
 
 
-## 境界 / 修为条、战力（变了就滚过去、弹一下、冒出带箭头的差值）和左上角那枚签（局内锁着 / 修为到了瓶颈才有）
+## 左右两列第 idx 格对应存档列表里的第几件（装备格按部位找；没有 = -1）
+func _slot_list_i(slot: String, idx: int) -> int:
+	if slot == "gear":
+		return Profile.worn_index(Gear.D.SLOTS[clampi(idx, 0, Gear.D.SLOTS.size() - 1)])
+	return idx if idx < _src_list(slot).size() else -1
+
+
+## 境界 / 修为条、战力（变了就滚过去、弹一下、冒出带箭头的差值）和左上角那枚签（局内锁着才有）
 func _rebuild_status() -> void:
 	var r := Profile.realm()
 	var cu := Profile.cult(r)
 	var lv := int(cu[0])
-	_rl.text = "%s期 · 第 %d 层" % [str(Realm.LIST[r]["name"]), lv - r * Prog.LV_PER_REALM]
-	_xb_cap = Prog.profile_at_cap()
+	_rl.text = "%s · %d 级" % [str(Realm.LIST[r]["name"]), lv - r * Prog.LV_PER_REALM]
+	_xb_cap = lv >= Prog.MAX_LV      # 2026-12-10 没有瓶颈了：只有满级时条是满的粉色
 	_xb_k = 1.0 if _xb_cap else clampf(float(cu[1]) / maxf(Prog.xp_need(lv), 1.0), 0.0, 1.0)
-	_xb.set("col", VK.PINK if _xb_cap else VK.LIME)
+	_xb.set("col", VK.PINK if _xb_cap else Color("7fb80e"))
+	_xb.set("col2", VK.PINK.lightened(0.3) if _xb_cap else Color("c4e335"))
 	_xb.set("pulse", 1.0 if _xb_cap else 0.0)
 	_xb.call("set_value", _xb_k)
 	var v := _power_of(Profile.gear())
@@ -566,8 +612,6 @@ func _rebuild_status() -> void:
 	var err := ""
 	if Profile.in_raid():
 		err = Profile.RAID_LOCK
-	elif _xb_cap and r < Prog.REALMS - 1:
-		err = "修为已至瓶颈 · 备好%s，回主城点底部「渡劫突破」" % str(Items.KEYS[r + 1])
 	_entry.visible = err != ""
 	_entry.text = err
 	_entry.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.RED if Profile.in_raid() else VK.PINK, "skew": VK.SKEW * 0.5, "shadow": VK.INK,
@@ -634,13 +678,17 @@ func _rebuild_grid(animate: bool) -> void:
 	_grid.columns = COLS
 	# 底下一颗：仓库 = 领散修行囊（穷到没法宝时才有）；储物戒 = 扩格
 	if _list == "stash":
-		_grow.visible = Profile.kit_ok()
+		# 2026-12-10 装备：没装备时领新手补给；有未鉴定的装备时「一键鉴定」
+		# 远端档未下发装备随机底价，鉴定费直接读取本人视图。
+		var ac := GearUI.identify_cost()
+		var kit := GearUI.kit_ok()
+		_grow.visible = kit or int(ac[0]) > 0
 		_grow.disabled = false
-		_grow.text = "领取散修行囊"
+		_grow.text = "领取新手补给" if kit else "一键鉴定 %d 件　%s" % [int(ac[0]), NumFmt.fmt(float(ac[1]))]
 		_grow.set("kind", "pink")
-		_grow.set("icon_name", "gift")
+		_grow.set("icon_name", "gift" if kit else "eye")
 	else:
-		var price := Profile.ring_next_price()
+		var price := GearUI.ring_price()
 		_grow.visible = true
 		_grow.disabled = price <= 0
 		_grow.text = ("扩到 %d 格　%s 灵石" % [Profile.ring_cap() + 1, NumFmt.fmt(float(price))]) if price > 0 else "储物戒已是最大"
@@ -737,7 +785,7 @@ func _fit_detail() -> void:
 		_desc_lab.max_lines_visible = 2
 		left = PK.fit_hero(_d_box, _hero, room, 140.0, 280.0, 9.0)
 	if left < 0.0 and _price_node != null and is_instance_valid(_price_node):
-		# 还塞不下（破境丹一摞 + 瓶颈提示 + 三颗按钮，矮屏）：大数字换成一行
+		# 还塞不下（一摞 + 三颗按钮，矮屏）：大数字换成一行
 		var at := _price_node.get_index()
 		_price_node.visible = false
 		_price_node.queue_free()
@@ -769,6 +817,9 @@ func _detail_body() -> void:
 	var src := str(_sel["src"])
 	var i := int(_sel["i"])
 	var kind := str(it.get("kind", ""))
+	if kind == "gear":
+		_gear_detail(it, src, i)      # 2026-12-10 装备系统
+		return
 	var val := int(it.get("value", 0))
 	var tags: Array = []
 	var tw := Items.tier_word(it)
@@ -778,7 +829,7 @@ func _detail_body() -> void:
 	var where := {"gear": "佩戴中", "carry": "随身", "ring": "储物戒"}
 	if where.has(src):
 		tags.append(MetaKit.tag(str(where[src]), VK.BLUE, 19))
-	var en := {"gear": "ARTIFACT", "key": "ELIXIR", "frag": "FRAGMENT", "herb": "HERB", "mat": "MATERIAL", "tool": "TALISMAN"}
+	var en := {"gear": "ARTIFACT", "herb": "HERB", "mat": "MATERIAL", "tool": "TALISMAN"}
 	var mark := str(en.get(kind, "ITEM"))
 	_detail_head(MetaKit.icon(it), qc if int(it.get("tier", 0)) > 0 else VK.LIME, tw, mark, "%s // %s" % [src.to_upper(), mark],
 			str(it.get("name", "")) + (("  ×%d" % n) if n > 1 else ""), tags)
@@ -790,11 +841,6 @@ func _detail_body() -> void:
 		l.max_lines_visible = 3
 		_d_box.add_child(l)
 		_desc_lab = l
-	# 通往下一境的破境丹：修为到了瓶颈时多一行
-	var r := Profile.realm()
-	if kind == "key" and int(it.get("to", 0)) == r + 1 and Prog.profile_at_cap():
-		var hint := VK.para_label("修为已至瓶颈 · 主城底部点「渡劫突破」（另需 %s 灵石）" % NumFmt.fmt(float(Prog.break_cost(r + 1))), 21, w, VK.TEAL.darkened(0.25))
-		_d_box.add_child(hint)
 	# 佩戴 / 取下之后战力变多少
 	var pc: Variant = _power_change(it)
 	if pc != null:
@@ -825,14 +871,164 @@ func _detail_body() -> void:
 			return
 	if kind == "gear":
 		_act("佩戴", "pink", _do_move.bind("stash", i, "gear"), w, true)
-	elif ["key", "tool"].has(kind):
+	elif kind == "tool":
 		_act("随身带上", "pink", _do_move.bind("stash", i, "carry"), w, true)
 	var half := floorf((w - 12.0) * 0.5)
 	_act("收进储物戒", "white", _do_move.bind("stash", i, "ring"), half)
 	if val > 0:
 		_act("卖出　%s" % NumFmt.fmt(float(val)), "white", _do_sell.bind(i, 1), half)
 		if n > 1:
-			_act("卖出这一摞　%s" % NumFmt.fmt(float(val * n)), "white", _do_sell.bind(i, -1), w)
+			_act("卖出这一摞　%s" % NumFmt.fmt(float(GearUI.sell_price(Profile.stash(), i, n))), "white", _do_sell.bind(i, -1), w)
+
+
+## 2026-12-10 装备的详情：品质 / 部位 / 套装 / 装备等级签、主词条（蓝字）、副词条、套装 2 / 4 件（凑齐的亮）、穿上后战力，按钮
+func _gear_detail(it: Dictionary, src: String, i: int) -> void:
+	var w := _dw - 44.0
+	var q := Gear.q_of(it)
+	var qc := MetaKit.item_col(it)
+	var st := Gear.set_of(it)
+	var need := Gear.ilv(it)
+	var lv_ok := Profile.lv() >= need
+	var tags: Array = [MetaKit.tag(Gear.q_name(q), qc, 19), MetaKit.tag(Gear.slot_name(Gear.slot_of(it)), VK.INK, 19)]
+	if st != "":
+		tags.append(MetaKit.tag(Gear.set_label(st), Gear.set_col(st), 19))
+	tags.append(MetaKit.tag("Lv.%d" % need, VK.INK if lv_ok else VK.RED, 19))
+	var lvs := ("  +%d" % Gear.lv(it)) if Gear.lv(it) > 0 else ""
+	_detail_head(MetaKit.icon(it), qc if q > 0 else VK.LIME, Gear.q_name(q), "GEAR", "%s // %s" % [src.to_upper(), str(Gear.D.SLOT_EN.get(Gear.slot_of(it), ""))],
+			str(it.get("name", "")) + lvs, tags)
+	_fit_head = ["词条", "STATS //"]
+	if Gear.unid(it):
+		var l := VK.para_label("未鉴定：鉴定后显示主词条、副词条", 21, w, VK.SOFT)
+		l.max_lines_visible = 3
+		_d_box.add_child(l)
+		_desc_lab = l
+	else:
+		var ml: Array = Gear.main_line(it)
+		_d_box.add_child(PK.attr(str(ml[0]), str(ml[1]), str(ml[2]), VK.BLUE))
+		for sl: Array in Gear.sub_lines(it):
+			var a := PK.attr(str(sl[0]), str(sl[1]), str(sl[2]), VK.INK)
+			a.custom_minimum_size = Vector2(0, 34)
+			a.set("fs", 22)
+			_d_box.add_child(a)
+		if Gear.lv(it) < Gear.max_lv(it):
+			var nx := VK.para_label("+%d / +%d · 强化到 +%d 时副词条成长一次" % [Gear.lv(it), Gear.max_lv(it), Gear.next_mark(it)], 18, w, VK.MUTE)
+			_d_box.add_child(nx)
+	for row: Array in Gear.set_lines(it, Profile.gear()):
+		var on := bool(row[2])
+		_d_box.add_child(VK.para_label("%d 件：%s" % [int(row[0]), str(row[1])], 19, w, Gear.set_col(st).darkened(0.2) if on else VK.MUTE))
+	var pc: Variant = _power_change(it)
+	if pc != null:
+		var d := int(pc)
+		_d_box.add_child(PK.attr("power", "佩戴后战力" if src == "stash" else "取下后战力", ("+" if d > 0 else ("-" if d < 0 else "")) + MetaKit.fmt_int(absi(d)),
+				VK.TEAL.darkened(0.2) if d > 0 else (VK.RED if d < 0 else VK.SOFT)))
+	_spacer()
+	VKFx.fade_in(_d_box, 0.0, 0.16)
+	var half := floorf((w - 12.0) * 0.5)
+	var val := int(it.get("value", 0))
+	match src:
+		"gear":
+			_act("取下", "blue", _do_move.bind("gear", i, "stash"), w, true)
+			_act("强化", "pink", _do_enhance.bind("gear", i), half)
+			_act("解锁" if Gear.locked(it) else "上锁", "white", _do_lock.bind("gear", i), half)
+			return
+		"ring":
+			_act("取回仓库", "blue", _do_move.bind("ring", i, "stash"), w, true)
+			return
+	if Gear.unid(it):
+		var c := int(it.ident_cost) if Profile.is_remote() else Gear.ident_cost(it)
+		_act("鉴定" + ("　%s" % NumFmt.fmt(float(c)) if c > 0 else ""), "pink", _do_identify.bind(i), w, true)
+	elif not lv_ok:
+		_act_off("要 Lv.%d 才能佩戴" % need)
+	else:
+		_act("佩戴", "pink", _do_move.bind("stash", i, "gear"), w, true)
+	# 装备鉴定过就永远不丢、未鉴定的放在仓库里也不会丢：不用「收进储物戒」，省一排按钮
+	var third := floorf((w - 24.0) / 3.0)
+	var sell_w := third if not Gear.unid(it) else w
+	if not Gear.unid(it):
+		_act("强化", "blue", _do_enhance.bind("stash", i), third)
+		_act("解锁" if Gear.locked(it) else "上锁", "white", _do_lock.bind("stash", i), third)
+	if val > 0 and not Gear.locked(it):
+		_act("卖出　%s" % NumFmt.fmt(float(val)), "white", _do_sell.bind(i, 1), sell_w)
+	elif not Gear.unid(it):
+		_act_small_off("卖不掉", third)
+
+
+## 选中存档里 key 列 uid 那件（做完鉴定 / 强化 / 上锁后接着选它）
+func _select_uid(key: String, uid: String) -> void:
+	var j := Profile.find_uid(key, uid)
+	_sel = {"src": key, "i": j, "key": Abode._stack_key(_src_list(key)[j]) if key == "stash" else ""} if j >= 0 else {}
+
+
+func _do_identify(i: int) -> void:
+	var it := _sel_item()
+	var uid := str(it.get("uid", ""))
+	# 只发选中实例，鉴定词条由确认后的视图重绘。
+	if Profile.is_remote():
+		_remote.request("identify", [uid])
+		return
+	if _fail(Profile.identify(i)):
+		return
+	var j := Profile.find_uid("stash", uid)
+	var got: Dictionary = Profile.stash()[j] if j >= 0 else {}
+	_select_uid("stash", uid)
+	refresh()
+	shell.call("sfx", "ui_confirm", -6.0, 1.1)
+	if not got.is_empty():
+		var ml: Array = Gear.main_line(got)
+		shell.call("ok", "鉴定出 %s %s · %d 条副词条" % [str(ml[1]), str(ml[2]), (got.get("subs", []) as Array).size()])
+	if _hero != null and is_instance_valid(_hero):
+		PK.burst_at(self, PK.to_local(self, _center(_hero)), VK.YELLOW, 1.0)
+
+
+func _do_lock(key: String, i: int) -> void:
+	var it: Dictionary = _src_list(key)[i]
+	var on := not Gear.locked(it)
+	if Profile.is_remote():
+		_remote.request("set_lock", [str(it.uid), on])
+		return
+	if _fail(Profile.set_lock(key, i, on)):
+		return
+	_select_uid(key, str(it.get("uid", "")))
+	refresh()
+	shell.call("click", 1.1)
+	shell.call("ok", "上锁了：不会被当成强化材料，也卖不掉" if on else "解锁了")
+
+
+## 强化：一键挑仓库里的材料（稀有及以下、没上锁的），吃到下一个副词条成长点；先问一句
+func _do_enhance(key: String, i: int) -> void:
+	var it: Dictionary = _src_list(key)[i]
+	var uid := str(it.get("uid", ""))
+	if Gear.lv(it) >= Gear.max_lv(it):
+		_fail("已经强化满了")
+		return
+	var feed := Profile.enhance_auto(key, i)
+	if feed.is_empty():
+		_fail("仓库里没有能当材料的装备（稀有及以下、没上锁的）")
+		return
+	var pv := Profile.enhance_preview(key, i, feed)
+	var go := func() -> void:
+		var r := Profile.enhance(key, Profile.find_uid(key, uid), feed)
+		if _fail(str(r["err"])):
+			return
+		_select_uid(key, uid)
+		refresh()
+		var tg := _sel_item()
+		var parts: Array = ["强化到 +%d" % int(r["to"])]
+		for ev: Dictionary in r["evs"]:
+			parts.append(Gear.ev_text(tg, ev))
+		shell.call("sfx", "ui_enhance", -5.0, 1.0)
+		shell.call("ok", "　".join(parts))
+		if _hero != null and is_instance_valid(_hero):
+			PK.burst_at(self, PK.to_local(self, _center(_hero)), VK.LIME, 1.0)
+	if Profile.is_remote():
+		# 预览仍沿用原规则。弹窗确认绑定这一版选中的材料实例，不发送预览经验或结果。
+		var ids: Array = []
+		var inventory := Profile.stash()
+		for index: int in feed:
+			ids.append(str(inventory[index].uid))
+		go = _remote.guard(_remote.request.bind("enhance", [uid, ids]))
+	shell.call("confirm", "吃掉仓库里 %d 件装备当材料\n经验 +%s，+%d → +%d\n花费 %s" % [feed.size(), NumFmt.fmt(float(pv["exp"])), Gear.lv(it), int(pv["to"]),
+			NumFmt.fmt(float(pv["cost"]))], "强化", go)
 
 
 func _act(text: String, kind: String, fn: Callable, w: float, primary := false) -> Button:
@@ -841,9 +1037,16 @@ func _act(text: String, kind: String, fn: Callable, w: float, primary := false) 
 		b.set("arrow", true)
 		b.set("shine", kind == "pink")
 	PK.fit_button(b, 28 if primary else 22)
-	b.pressed.connect(fn)
+	# 淡出时旧按钮可能还留到帧末，不能对新选择发送上一格的操作。
+	b.pressed.connect(_remote.guard(fn) if Profile.is_remote() else fn)
 	_acts.add_child(b)
 	return b
+
+
+## 一颗灰着的小按钮（上锁的装备那一格「卖出」）
+func _act_small_off(text: String, w: float) -> void:
+	var b := _act(text, "white", func() -> void: pass, w)
+	b.disabled = true
 
 
 func _act_off(text: String) -> void:
@@ -899,12 +1102,13 @@ func _inh_detail() -> void:
 	var ll := VK.label("Lv %d" % lv, 28, VK.BLUE, true)
 	ll.custom_minimum_size = Vector2(70, 0)
 	row.add_child(ll)
-	var bar := VKBar.new()
-	bar.col = VK.BLUE
+	var bar := SlimBar.new()      # 亮底页：浅槽 + 淡描边
+	bar.col = Color("3f8cff")
+	bar.col2 = Color("74c6ff")
 	bar.track = Color("e4e8f0")
-	bar.edge_w = 2.5
-	bar.sheen = false
-	bar.custom_minimum_size = Vector2(0, 20)
+	bar.edge = Color(VK.INK, 0.28)
+	bar.tips = false
+	bar.custom_minimum_size = Vector2(0, 12)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(bar)
@@ -970,6 +1174,7 @@ func _skill_row(id: String, i: int, w: float) -> Control:
 
 ## 选中一枚传承（格子 / 印槽点的都走这里）
 func select_inh(id: String) -> void:
+	_remote.changed()
 	_sel = {"src": "inh", "id": id}
 	shell.call("click")
 	_sync_selected()
@@ -978,6 +1183,7 @@ func select_inh(id: String) -> void:
 
 ## 点本命印槽：有本命 = 选中它；空的 = 仓库里筛出传承（一枚灵丹都没有就提示一句）
 func _on_seal() -> void:
+	_remote.changed()
 	if _seal.id != "":
 		if _list != "stash" or not _inh_tiles.has(_seal.id):
 			_list = "stash"
@@ -1005,6 +1211,19 @@ func _on_seal() -> void:
 
 ## 吃下：花一份灵丹绑成本命（InheritStore.bind）；要替换别的本命时先问（文案同图鉴）
 func _do_bind(id: String, force := false) -> void:
+	if Profile.is_remote():
+		# 旧备战也必须确认原本命。不能把替换弹窗里的旧选择套到新账本。
+		var previous := Store.bound_id_raw()
+		var intent := {"op": "bind", "id": id}
+		if previous.is_empty():
+			_remote.request("submit_inherit", [intent])
+		else:
+			intent["replace"] = previous
+			var price := "永久传承，不花灵丹" if Store.bind_cost(id) == 0 else "花一份灵丹"
+			shell.call("confirm", "%s「%s」\n吃下「%s」%s\n要换回「%s」得再花它一份灵丹" % [
+					Defs.BIND_HINT, Defs.name_of(previous), Defs.name_of(id), price, Defs.name_of(previous)],
+					"吃下替换", _remote.guard(_remote.request.bind("submit_inherit", [intent])))
+		return
 	var from: Control = _inh_tiles.get(id)
 	var p0 := _center(from) if from != null else _center(_detail)
 	var err := Store.bind(id, force)
@@ -1070,6 +1289,7 @@ func goto(which: String) -> void:
 		_tab_bag.button_pressed = _list == "stash"
 		_tab_stash.button_pressed = _list == "ring"
 		return
+	_remote.changed()
 	_list = which
 	_sel = {}
 	if _list == "ring" and _filter == "inh":      # 储物戒里没有传承
@@ -1084,6 +1304,7 @@ func goto(which: String) -> void:
 
 
 func set_filter(f: String) -> void:
+	_remote.changed()
 	_filter = f
 	if f == "inh":
 		_list = "stash"
@@ -1102,6 +1323,7 @@ func set_filter(f: String) -> void:
 
 ## 选中一件。src：stash / ring / gear / carry（第三个参数留着兼容老调用，不用）
 func select(src: String, i: int, _slot := "") -> void:
+	_remote.changed()
 	var l := _src_list(src)
 	_sel = {"src": src, "i": i, "key": Abode._stack_key(l[i]) if src == "stash" and i >= 0 and i < l.size() else ""}
 	shell.call("click")
@@ -1119,26 +1341,27 @@ func _sync_selected() -> void:
 		(e[1] as MetaKit.Tile).set_selected(on)
 	for k: String in _slots:
 		var parts := k.split(":")
-		(_slots[k] as MetaKit.Tile).set_selected(src == parts[0] and int(_sel.get("i", -1)) == int(parts[1]))
+		var li := _slot_list_i(parts[0], int(parts[1]))
+		(_slots[k] as MetaKit.Tile).set_selected(src == parts[0] and li >= 0 and int(_sel.get("i", -1)) == li)
 	var sid := str(_sel.get("id", "")) if src == "inh" else ""
 	for id: String in _inh_tiles:
 		(_inh_tiles[id] as InhTile).set_selected(id == sid)
 	_seal.set_selected(sid != "" and sid == _seal.id)
 
 
-## 点左右两列：有东西 = 选中它；空的 = 仓库里筛出能放进这一格的（法宝 / 破境丹；随身最后一格是符箓）
+## 点左右两列：有东西 = 选中它；空的 = 仓库里筛出能放进这一格的（法宝 / 符箓）
 func _on_slot(slot: String, idx: int) -> void:
-	if idx < _src_list(slot).size():
-		select(slot, idx)
+	var li := _slot_list_i(slot, idx)
+	if li >= 0:
+		select(slot, li)
 		return
-	var want := "gear" if slot == "gear" else ("tool" if idx == Profile.CARRY_SLOTS - 1 else "break")
+	var want := "gear" if slot == "gear" else "tool"
 	var has := false
 	for it: Dictionary in Profile.stash():
-		var k := str(it.get("kind", ""))
-		if k == want or (slot == "carry" and (k == "key" or k == "tool")):
+		if str(it.get("kind", "")) == want:
 			has = true
 	if not has:
-		shell.call("toast", "仓库里还没有%s" % ("法宝" if slot == "gear" else "破境丹 / 符箓"))
+		shell.call("toast", "仓库里还没有%s" % ("装备" if slot == "gear" else "符箓"))
 		return
 	_list = "stash"
 	_sel = {}
@@ -1186,8 +1409,12 @@ func _reselect(key: String) -> void:
 ## 挪一件：stash → gear 佩戴 / carry 随身带上 / ring 收进储物戒；gear / carry / ring → stash 取下 / 放回 / 取回
 func _do_move(src: String, i: int, dst: String) -> void:
 	var it := _sel_item()
+	if Profile.is_remote():
+		# 仅提交移动方向和位置，账号门面补齐版本或实例编号。
+		_remote.move(src, i, dst, it)
+		return
 	var key := str(_sel.get("key", ""))
-	var from: Control = _tile_at(i) if src == "stash" or src == "ring" else _slots.get("%s:%d" % [src, i])
+	var from: Control = _tile_at(i) if src == "stash" or src == "ring" else _slots.get("%s:%d" % [src, Gear.slot_index(it) if src == "gear" else i])
 	var p0 := _center(from) if from != null else Vector2.ZERO
 	var e := "动不了"
 	match src + ">" + dst:
@@ -1210,7 +1437,7 @@ func _do_move(src: String, i: int, dst: String) -> void:
 	var to: Control = null
 	match dst:
 		"gear":
-			to = _slots.get("gear:%d" % (Profile.gear().size() - 1))
+			to = _slots.get("gear:%d" % Gear.slot_index(it))      # 2026-12-10：装备格按部位
 			_doll.flourish(WEAR_POSE.get(Profile.hero(), []))
 			VKFx.rings(self, _doll_c, Color(1, 1, 1, 0.9), 40.0, minf(_doll.size.x, 340.0), 3, 0.16, 0.9, 5.0)
 		"carry":
@@ -1221,7 +1448,7 @@ func _do_move(src: String, i: int, dst: String) -> void:
 			to = _tab_bag
 			if src == "gear":
 				_doll.flourish()
-	shell.call("click", 0.9)
+	shell.call("sfx", "ui_equip" if dst == "gear" else ("ui_unequip" if src == "gear" else "ui_slot_in"), -7.0, 1.0)
 	if to != null and from != null:
 		shell.call("fly", MetaKit.icon(it), p0, _center(to), func() -> void:
 			if is_instance_valid(to):
@@ -1229,7 +1456,7 @@ func _do_move(src: String, i: int, dst: String) -> void:
 				PK.burst_at(self, PK.to_local(self, _center(to)), VK.YELLOW, 0.8))
 
 
-## 卖出仓库第 i 件那一叠里的 cnt 件（-1 = 整叠）：古宝以上 / 破境丹先问一句
+## 卖出仓库第 i 件那一叠里的 cnt 件（-1 = 整叠）：古宝以上先问一句
 func _do_sell(i: int, cnt: int) -> void:
 	var it := _sel_item()
 	if it.is_empty():
@@ -1237,9 +1464,12 @@ func _do_sell(i: int, cnt: int) -> void:
 	if Profile.in_raid():
 		_fail(Profile.RAID_LOCK)
 		return
+	if Gear.is_gear(it) and Gear.locked(it):
+		_fail("上锁的装备卖不掉，先解锁")
+		return
 	var key := str(_sel.get("key", ""))
 	var n := _sel_count() if cnt < 0 else 1
-	var gain := int(it.get("value", 0)) * n
+	var gain := GearUI.sell_price(Profile.stash(), i, n)
 	var go := func() -> void:
 		var from := _tile_at(i)
 		var p0 := _center(from) if from != null else _center(_detail)
@@ -1258,9 +1488,12 @@ func _do_sell(i: int, cnt: int) -> void:
 		_reselect(key)
 		refresh()
 		_fly_coin(p0)
-		shell.call("sfx", "pickup", -8.0, 1.3)
+		shell.call("sfx", "ui_buy", -7.0, 1.08)
 		shell.call("ok", "+%s 灵石" % NumFmt.fmt(float(got)))
-	if int(it.get("tier", 0)) >= 3 or str(it.get("kind", "")) == "key":
+	if Profile.is_remote():
+		# 整摞一次提交，不能在旧闭包中连续扣除多件。
+		go = _remote.guard(_remote.request.bind("sell", [i, n]))
+	if int(it.get("tier", 0)) >= 3:
 		shell.call("confirm", "%s%s 卖出得 %s 灵石\n确定卖掉吗？" % [str(it.get("name", "")), (" ×%d" % n) if n > 1 else "", NumFmt.fmt(float(gain))], "卖出", go)
 	else:
 		go.call()
@@ -1280,13 +1513,18 @@ func _fly_coin(p0: Vector2) -> void:
 
 ## 底下那一颗：仓库 = 领散修行囊；储物戒 = 扩格
 func _do_foot() -> void:
-	var e := Profile.take_kit() if _list == "stash" else Profile.upgrade_ring()
+	var kit := _list == "stash" and GearUI.kit_ok()
+	var ident := _list == "stash" and not kit
+	if Profile.is_remote():
+		_remote.request("take_kit" if kit else ("identify_all" if ident else "upgrade_ring"))
+		return
+	var e := Profile.take_kit() if kit else (Profile.identify_all() if ident else Profile.upgrade_ring())
 	if e == "":
 		shell.call("sfx", "pickup", -8.0, 0.9)
 		var tb: Control = _tab_stash if _list == "ring" else _tab_bag
 		VKFx.pop(tb, 1.1)
 		PK.burst_at(self, PK.to_local(self, _center(tb)), VK.LIME, 0.8)
-		shell.call("ok", "领了一份散修行囊" if _list == "stash" else "储物戒扩到 %d 格" % Profile.ring_cap())
+		shell.call("ok", "领了一份新手补给：徽章、手套" if kit else ("仓库里的装备都鉴定好了" if ident else "储物戒扩到 %d 格" % Profile.ring_cap()))
 	else:
 		shell.call("warn", e)
 	_sel = {}

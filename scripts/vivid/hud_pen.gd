@@ -109,6 +109,11 @@ class Pen extends RefCounted:
 			tri[i] = p[idx[i]]
 		_put_feathered(tri, p, _offset(p, FEATHER), col, true)
 
+	## 一块四边形（不抗锯齿；ab 边用 c0、cd 边用 c1 → 竖直渐变）：条 / 刻度这类贴边的小块用，比 poly 便宜
+	func quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, c0: Color, c1: Color) -> void:
+		_pts.append_array(PackedVector2Array([a, b, c, a, c, d]))
+		_cols.append_array(PackedColorArray([c0, c0, c1, c0, c1, c1]))
+
 	## 同 VK.fill（填一块多边形，边上抗锯齿）
 	func fill(p: PackedVector2Array, col: Color) -> void:
 		poly(p, col)

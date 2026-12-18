@@ -153,6 +153,7 @@ func _build() -> void:
 	_scene = Stage.new()
 	_scene.shell = shell
 	_scene.lite = _lite
+	_scene.hold_build = 0.7      # 2026-12-14：载入页斜条扫入的那半秒先别搭（盖严了就放行，见下面 covered）
 	_root.add_child(_scene)
 	_scene.landed.connect(_on_landed)
 	_scene.launched.connect(_on_launched)
@@ -281,6 +282,11 @@ func enter() -> void:
 		_ui.visible = false
 		_ui_on = false
 		_loading = LoadVeil.make(self, "启 灵", "引 星 入 界")
+		if bool(_loading.call("is_covered")):
+			_scene.hold_build = 0.0      # 从主城入口进来的：载入页是入口盖的（entry_gate.gd），早就盖严了，不用再等
+		_loading.connect("covered", func() -> void:
+			if is_instance_valid(_scene):
+				_scene.hold_build = 0.0)
 		_scene.built_done.connect(func() -> void:
 			if is_instance_valid(_loading):
 				_loading.call("finish")
@@ -649,7 +655,15 @@ func go(n := 1, _b := -1, fast := false) -> void:
 		_state = "idle"
 		fast = true
 	var b := mini(Store.mat(Defs.BOOST_MAT), n)
-	var res := Store.draw(n, b)
+	var res: Array
+	if Store.is_remote():
+		# 服务端确认扣料和逐抽保底前，不开演出、不产生本地随机结果。
+		var reply: Dictionary = await shell.request_inherit({"op": "draw", "n": n, "boost": b})
+		if not is_inside_tree() or not reply.get("ok", false):
+			return
+		res = reply.items
+	else:
+		res = Store.draw(n, b)
 	if res.is_empty():
 		_click()
 		shell.warn(Store.last_err if Store.last_err != "" else "启灵失败")

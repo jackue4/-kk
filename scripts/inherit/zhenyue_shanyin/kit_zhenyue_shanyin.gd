@@ -381,7 +381,7 @@ static func _eat_fx(g: Vector3, aw: bool) -> void:
 		return
 	SyFx.quake(g, 3.5, aw, true)
 	SyFx.stamp(g, 0.0, 2.4, 0.5, aw)
-	Sfx.play("rock_break", -4.0, 0.8)
+	Sfx.play("elem_earth_rise", -4.0, 0.94)
 
 
 func intro_cine(_cine: Node) -> void:
@@ -412,7 +412,7 @@ static func _awk_fx(g: Vector3, r: float) -> void:
 	SyFx.quake(g, r, true, true)
 	HeroFx.block_ring(g, r * 0.85, [SyFx.rock(true), SyFx.PAL_AW["lo"], SyFx.CINNABAR_AW], 14 if not Vfx.lite else 8, 0.7, 1.1, 0.5)
 	HeroFx.block_ring(g, r * 0.5, [SyFx.rock(true), SyFx.PAL_AW["lo"]], 10 if not Vfx.lite else 6, 0.5, 0.8, 0.4)
-	Sfx.play("rock_break", -2.0, 0.7)
+	Sfx.play("elem_earth_rise", -2.0, 0.91)
 
 
 # ---------- 山峰 ----------
@@ -537,7 +537,7 @@ func _z(aw: bool) -> void:
 	var length := AZ_LEN if aw else Z_LEN
 	_fis.append({"from": from, "dir": f, "len": length, "d": 0.0, "w": AZ_W if aw else Z_W, "aw": aw, "hit": [], "top": [], "last_fx": 0.0, "last_tr": 0.0})
 	HeroFx.send(player, FX_FISSURE, from, f, length + (1000.0 if aw else 0.0))
-	Sfx.play("rock_break", -3.0, 0.9)
+	Sfx.play("inh_zhenyue_shanyin_sig", 1.0)
 	Sfx.play("quake", -6.0, 1.0)
 	_cam(0.15, 0.0, 0.0)
 	_st("z_cast", 1)
@@ -796,7 +796,7 @@ func _fin_go() -> void:
 	var mt := _fin_mount(g, F_DROP_T, true)
 	HeroFx.send(player, FX_FIN_MOUNT, g, Vector3.UP, F_DROP_T)
 	_fin = {"g": g, "t": 0.0, "node": weakref(mt) if mt != null else null}
-	Sfx.play("quake", 0.0, 0.5)
+	Sfx.fin("zhenyue_shanyin", F_DROP_T)
 	_cam(0.2, 0.0, 0.0)
 	_st("fin_cast", 1)
 

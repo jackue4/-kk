@@ -525,7 +525,7 @@ func _z_cast() -> void:
 	_dash = {"dir": dir, "left": dist, "t": 0.0, "gen": _gen, "from": player.center(), "feet": player.global_position, "dist": dist}
 	FdFx.dash(player.center(), player.center() + dir * dist, aw)
 	HeroFx.send(player, FX_DASH, player.center(), dir * dist, 0.0)
-	Sfx.play("dodge", -6.0, 1.0)
+	Sfx.play("elem_petal_cast", -6.0, 1.00)
 	_st("dash")
 
 
@@ -636,7 +636,7 @@ func _q_cast(aw: bool) -> void:
 		Look.set_form(player.hero, true, _look_aw())
 	FdFx.burst(player.center(), 24, aw, 4.0, 0.6)
 	FdFx.stream(player.center(), c.call("center"), aw, 2.0, 2.0)
-	Sfx.play("dodge", -6.0, 0.8)
+	Sfx.play("elem_petal_cast", -6.0, 0.94)
 	_st("poss")
 
 
@@ -795,7 +795,7 @@ func _r_cast(_aw: bool) -> void:
 	if not line.is_empty():
 		HeroFx.send(player, FX_LINE, line[0], (line[1] as Vector3) - (line[0] as Vector3), R_WARN)
 	_rains.append([R_WARN, centers, line, aw, _gen])
-	Sfx.play("swing", -10.0, 0.7)
+	Sfx.play("elem_petal_cast", -10.0, 0.91)
 	_st("rain")
 
 
@@ -907,7 +907,7 @@ func _fin_begin() -> void:
 		FdFx.rain_warn(p2, 0.9, AR_SET, true)
 		HeroFx.send(player, FX_RAIN, p2, Vector3.UP, rain_roll(0.9, AR_SET, true))
 	_fin = {"t": 0.0, "c": c, "pts": pts, "cls": cls, "k": 0, "tomb": false, "done": false, "gen": _gen, "tgt": weakref(t) if t != null else null}
-	Sfx.play("ult", -8.0, 1.1)
+	Sfx.fin("feihua_dunying", AR_SET + AR_GAP * float(AR_N) + AR_GATHER)
 	_st("fin")
 
 
@@ -947,7 +947,7 @@ func _tick_fin(dt: float) -> void:
 			if cl != null and is_instance_valid(cl):
 				(cl as Node).call("cast_flash")
 		player.cam.add_trauma(0.15)
-		Sfx.play("swing_heavy", -6.0, 1.3)
+		Sfx.play("elem_petal_cast", -6.0, 1.09)
 		_fin["k"] = k + 1
 		_st("fin_cut")
 	if k >= AR_N and not bool(_fin["tomb"]) and t >= AR_SET + AR_GAP * float(AR_N) + 0.05:

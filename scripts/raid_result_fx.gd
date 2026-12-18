@@ -30,6 +30,8 @@ const VKFx := preload("res://scripts/vivid/vk_fx.gd")
 const VKButton := preload("res://scripts/vivid/vk_button.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
 const OKit := preload("res://scripts/vivid/overlay_kit.gd")
+const SlimBar := preload("res://scripts/vivid/slim_bar.gd")
+const HudPen := preload("res://scripts/vivid/hud_pen.gd")
 
 const T_PAGE := 0.44         # 菱形盖满、换成结算页
 const T_TITLE := 0.64
@@ -64,6 +66,7 @@ var inh_x1 := 0.0
 var inh_max := 30
 var inh_unl: Array = []      # 这一局新解锁的招式名
 var lite := false            # 手机档：粒子少一点、正文字号再大一点
+var pre_img: Image           # 2026-12-14 撤离演出（extract_cine.gd）开头拍好的一帧；有它就不现拍
 ## 自检用
 var t := -1.0                # 背景拍好以后开始走；< 0 = 还在拍
 var done_t := 0.0            # 动画放完的时刻
@@ -178,7 +181,7 @@ func _plan() -> void:
 	_x0 = maxf(_x0, 0.0)
 	_ups = lv1 - _lv0
 	_roll_d = clampf(1.15 + 0.32 * float(_ups), 1.15, 2.6) if ins > 0.5 else 0.5
-	_stuck = Prog.at_cap(lv1, xp1, realm)
+	_stuck = lv1 >= Prog.MAX_LV      # 2026-12-10 没有瓶颈了：只有满级才算到头
 	bar_lv = _lv0
 	_inh_last = inh_lv0
 	inh_bar_lv = inh_lv0
@@ -407,7 +410,9 @@ func _capture() -> void:
 	if not is_inside_tree():
 		return
 	var img: Image = null
-	if DisplayServer.get_name() != "headless" and vp != null:
+	if pre_img != null and not pre_img.is_empty():
+		img = pre_img.duplicate() as Image      # 2026-12-14 撤离演出开头拍的（此刻场景已消融成虚空）
+	elif DisplayServer.get_name() != "headless" and vp != null:
 		img = vp.get_texture().get_image()
 	if img != null and not img.is_empty():
 		img.convert(Image.FORMAT_RGB8)
@@ -419,7 +424,7 @@ func _capture() -> void:
 	visible = true
 	t = 0.0
 	_last_us = Time.get_ticks_usec()
-	Sfx.play("dodge", -8.0, 0.8)
+	Sfx.play("result_win", -4.0)
 
 
 func _restore_layers() -> void:
@@ -470,7 +475,7 @@ func close() -> void:
 	_close_t = 0.0
 	if _btn.visible:
 		VKFx.pop(_btn, 0.9, 0.18)
-	Sfx.play("ui_click", -8.0)
+	Sfx.play("ui_back", -8.0)
 
 
 func _card_t0(i: int) -> float:
@@ -624,12 +629,12 @@ func _tick_bar(dt: float) -> void:
 		_badge_bump = 0.0
 		_lvup_t = t
 		_fx.chips(_badge_r.get_center(), 4 if lite else 9, 0.8 * _k)
-		Sfx.play("perfect", -10.0, 1.5 + 0.06 * float(mini(lvups_shown, 6)))
+		Sfx.play("ui_step_done", -11.0, 1.0 + 0.03 * float(mini(lvups_shown, 6)))
 	bar_lv = lv
 	bar_k = kk
 	_bar_gold = p >= 1.0 and _stuck
 	_bar_moving = p > 0.0 and p < 1.0
-	_bar_txt = ("修为已满 · 回主城渡劫突破" if _bar_gold else "%s / %s" % [Prog.short_num(roundf(kk * Prog.xp_need(lv))), Prog.short_num(Prog.xp_need(lv))])
+	_bar_txt = ("修为已满 · 等级到顶" if _bar_gold else "%s / %s" % [Prog.short_num(roundf(kk * Prog.xp_need(lv))), Prog.short_num(Prog.xp_need(lv))])
 	# 条头冲的时候带一串小星
 	if _bar_moving:
 		_edge_t += dt
@@ -665,7 +670,7 @@ func _tick_inh(dt: float) -> void:
 		_ibar_flash = 0.0
 		_iicon_bump = 0.0
 		_fx.chips(_ii_r.get_center(), 3 if lite else 7, 0.7 * _k, [VK.VIOLET, VK.PINK, VK.LIME])
-		Sfx.play("perfect", -11.0, 1.35 + 0.05 * float(mini(inh_lvups, 6)))
+		Sfx.play("ui_step_done", -12.0, 1.1 + 0.03 * float(mini(inh_lvups, 6)))
 	inh_bar_lv = lv
 	_ibar_k = float(st[1])
 	_ibar_moving = p > 0.0 and p < 1.0
@@ -681,7 +686,7 @@ func _tick_inh(dt: float) -> void:
 		_iunl_t = t
 		unl_shown = true
 		_fx.chips(Vector2(_ib_r.end.x - 90.0 * _k, _ib_r.position.y - 20.0 * _k), 4 if lite else 8, 0.8 * _k)
-		Sfx.play("perfect", -9.0, 1.7)
+		Sfx.play("ui_unlock", -9.0)
 
 
 func _tick_cards(dt: float) -> void:
@@ -700,7 +705,7 @@ func _tick_cards(dt: float) -> void:
 			c.visible = true
 			if lt < 0.2:
 				_fx.chips(c.position, 2 if lite else 5, 0.55 * _k, [VK.q_col(c.tier), VK.BLUE, VK.PINK, VK.LIME])
-				Sfx.play("perfect", -16.0, 1.2 + 0.035 * float(mini(i, 12)))
+				Sfx.play("ui_count", -15.0, 1.0 + 0.03 * float(mini(i, 12)))
 		c.lt = lt
 		c.tick(dt)
 	cards_shown = n_on
@@ -920,46 +925,22 @@ func _draw_inh(ci: CanvasItem) -> void:
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## 斜切分段条（格斗游戏血条那种）：粗墨边 + 深槽 + 上亮下暗两段填充 + 高光 + 黄绿前沿 + 分格；跨级时这一条闪白（只闪条，不闪屏）
+## 圆润描边细条（2026-12-17 全游戏统一 slim_bar；原来的斜切分段条删了）：条在给的框里竖直居中、变细，数字压在条正中（白字墨描边）；
+## 跨级时这一条闪白（只闪条，不闪屏）。segs > 1 时刻几道竖线；moving 只是老参数，细条不扫光
 func _bar_draw(ci: CanvasItem, r: Rect2, kk: float, col: Color, flash: float, moving: bool, txt: String, fs: int, segs: int) -> void:
 	var k := _k
-	var outer := VK.para(r)
-	VK.fill(ci, VK.shift(outer, Vector2(4.0, 5.0) * k), Color(VK.INK, 0.16))
-	VK.fill(ci, outer, VK.INK)
-	var ew := maxf(3.0 * k, 2.0)
-	var ir := r.grow(-ew)
-	ir.position.x += ew * VK.SKEW * 0.5
-	var inner := VK.para(ir)
-	VK.fill(ci, inner, Color("2a3150"), false)
-	kk = clampf(kk, 0.0, 1.0)
-	if kk > 0.002:
-		var fp := _span(ir, 0.0, kk)
-		VK.fill(ci, fp, col, false)
-		VK.fill_clip(ci, VK.para(Rect2(ir.position - Vector2(ir.size.y * VK.SKEW * 0.5, 0.0), Vector2(ir.size.x + ir.size.y, ir.size.y * 0.48))), fp, col.lightened(0.3))
-		VK.fill_clip(ci, VK.para(Rect2(ir.position + Vector2(0.0, ir.size.y * 0.14), Vector2(ir.size.x + ir.size.y, maxf(ir.size.y * 0.12, 1.5)))), fp, Color(1, 1, 1, 0.45))
-		var sx := fmod(_shine * (1.3 if moving else 0.45), 1.7) * (ir.size.x + 80.0) - 40.0 + ir.position.x
-		var g := PackedVector2Array([Vector2(sx, ir.end.y), Vector2(sx + ir.size.y * 0.8, ir.position.y), Vector2(sx + ir.size.y * 0.8 + 14.0 * k, ir.position.y), Vector2(sx + 14.0 * k, ir.end.y)])
-		VK.fill_clip(ci, g, fp, Color(1, 1, 1, 0.24))
-		if kk < 0.998:
-			var tw := clampf(ir.size.y * 0.3, 2.0, 6.0) / maxf(ir.size.x, 1.0)
-			VK.fill(ci, _span(ir, maxf(kk - tw, 0.0), kk), VK.LIME, false)
+	var h := maxf(roundf(r.size.y * 0.42), 8.0)
+	var br := Rect2(r.position.x + h * 0.5, r.get_center().y - h * 0.5, r.size.x - h, h)
+	var notes: Array[float] = []
 	if segs > 1:
 		for i in range(1, segs):
-			var sp := _span(ir, float(i) / float(segs), float(i) / float(segs))
-			ci.draw_line(sp[0], sp[3], Color(VK.INK, 0.55), maxf(2.0 * k, 1.0), true)
-	if flash < 0.3:
-		VK.fill(ci, inner, Color(1, 1, 1, 0.8 * (1.0 - flash / 0.3)), false)
+			notes.append(float(i) / float(segs))
+	var pen := HudPen.Pen.new()
+	SlimBar.paint(pen, br, {"k": clampf(kk, 0.0, 1.0), "col": col, "col2": col.lightened(0.3), "tips": false, "notches": notes,
+		"flash": clampf(1.0 - flash / 0.3, 0.0, 1.0) if flash < 0.3 else 0.0})
 	if txt != "":
-		VK.text(ci, _font, txt, ir.end.x - 10.0 * k, r.get_center().y, fs, VK.WHITE, 2, maxi(int(5.0 * k), 3), VK.INK)
-
-
-## 条里 [a, b] 这一段（0..1），跟着斜边走
-static func _span(r: Rect2, a: float, b: float) -> PackedVector2Array:
-	var d := r.size.y * VK.SKEW
-	var w := r.size.x - d
-	var xa := r.position.x + w * a
-	var xb := r.position.x + w * b
-	return PackedVector2Array([Vector2(xa + d, r.position.y), Vector2(xb + d, r.position.y), Vector2(xb, r.end.y), Vector2(xa, r.end.y)])
+		pen.text(SlimBar.num_font(), txt, br.get_center().x, br.get_center().y, fs, VK.WHITE, 1, maxi(int(fs * 0.3), 4), VK.INK)
+	pen.flush(ci)
 
 
 ## 「本局收获」那一条：黄绿斜块从左扫过来盖住，盖满时题签出现，色块再往右缩走；空手而归写一行

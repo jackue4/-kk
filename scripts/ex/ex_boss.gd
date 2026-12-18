@@ -19,6 +19,7 @@ extends Node3D
 signal event(kind: String, info: Dictionary)   # 给管理器播报用：frenzy / transform / reset / leash / summoned
 
 const Mob := preload("res://scripts/raid_mob.gd")
+const Threat := preload("res://scripts/boss_aid/ba_threat.gd")      # 2026-12-15 BA-01 助战的 AI 照着预警圈躲
 const ExMobs := preload("res://scripts/ex/ex_mobs.gd")
 const ExWorm := preload("res://scripts/ex/ex_worm.gd")
 const Data := preload("res://scripts/raid_data.gd")
@@ -80,10 +81,67 @@ const SKILLS := {
 		{"k": "heal", "cd": 1.0, "first": 1.0, "pct": 0.005, "passive": true},
 		{"k": "aimed", "cd": 2.2, "first": 1.5, "dmg": 8.0, "spd": 18.0, "turn": 0.8, "life": 3.5, "r": 0.7, "col": Color(0.6, 1.0, 0.5)},
 	],
+	# 2026-12-10 LV-90 旧金山的两只巢穴首领（scripts/sf_raid/）：招式照抄电鞭铁卫 / 冰僵铁卫，只换了弹的颜色
+	"sf_warden": [
+		{"k": "aimed", "cd": 1.8, "first": 1.0, "dmg": 8.0, "spd": 30.0, "turn": 0.0, "life": 2.0, "r": 0.55, "needle": true,
+			"col": Color(0.7, 0.85, 1.0)},
+		{"k": "whip", "cd": 7.0, "first": 4.0, "dmg": 14.0, "n": 5, "fan": 1.4, "len": 18.0, "warn": 0.9, "gap": 0.12},
+		{"k": "storm", "cd": 12.0, "first": 8.0, "dmg": 16.0, "n": 6, "r": 2.6, "warn": 1.2},
+	],
+	"sf_colossus": [
+		{"k": "charge", "cd": 9.0, "first": 2.0, "dmg": 18.0, "dist": 20.0, "wind": 0.8, "dur": 0.6, "min": 5.0, "max": 28.0},
+		{"k": "chain", "cd": 11.0, "first": 5.0, "dmg": 8.0, "min": 8.0, "wind": 0.6},
+	],
+	# 2026-12-15 东京的两只巢穴首领（scripts/tokyo_raid/）：招式同上面两只，弹的颜色换成霓虹粉
+	"tk_warden": [
+		{"k": "aimed", "cd": 1.8, "first": 1.0, "dmg": 8.0, "spd": 30.0, "turn": 0.0, "life": 2.0, "r": 0.55, "needle": true,
+			"col": Color(1.0, 0.5, 0.85)},
+		{"k": "whip", "cd": 7.0, "first": 4.0, "dmg": 14.0, "n": 5, "fan": 1.4, "len": 18.0, "warn": 0.9, "gap": 0.12},
+		{"k": "storm", "cd": 12.0, "first": 8.0, "dmg": 16.0, "n": 6, "r": 2.6, "warn": 1.2},
+	],
+	"tk_bull": [
+		{"k": "charge", "cd": 8.0, "first": 2.0, "dmg": 18.0, "dist": 22.0, "wind": 0.8, "dur": 0.6, "min": 5.0, "max": 30.0},
+		{"k": "chain", "cd": 11.0, "first": 5.0, "dmg": 8.0, "min": 8.0, "wind": 0.6},
+	],
+	# 2026-12-16 涩谷城外大世界的两只巢穴首领（scripts/city_raid/city_wild.gd）：招式同雾海巨像 / 镇寺牛魔，出手慢一点（共鸣者档）
+	"city_tide": [
+		{"k": "charge", "cd": 10.0, "first": 3.0, "dmg": 16.0, "dist": 18.0, "wind": 0.9, "dur": 0.6, "min": 5.0, "max": 26.0},
+		{"k": "chain", "cd": 12.0, "first": 6.0, "dmg": 7.0, "min": 8.0, "wind": 0.7},
+	],
+	"city_gale": [
+		{"k": "charge", "cd": 8.5, "first": 2.5, "dmg": 16.0, "dist": 22.0, "wind": 0.9, "dur": 0.6, "min": 5.0, "max": 30.0},
+		{"k": "chain", "cd": 13.0, "first": 7.0, "dmg": 7.0, "min": 8.0, "wind": 0.7},
+	],
+	# 2026-12-16 野外精英（ex_mobs 里 field = true 的）：一只两招，前摇都比首领长
+	"field_crab": [
+		{"k": "bombard", "cd": 7.0, "first": 4.0, "dmg": 11.0, "targets": 1, "n": 4, "spread": 4.0, "r": 2.2, "warn": 1.6},
+		{"k": "charge", "cd": 11.0, "first": 7.0, "dmg": 12.0, "dist": 14.0, "wind": 1.0, "dur": 0.6, "min": 5.0, "max": 20.0},
+	],
+	"field_tricera": [
+		{"k": "charge", "cd": 7.0, "first": 2.5, "dmg": 14.0, "dist": 24.0, "wind": 1.0, "dur": 0.7, "min": 5.0, "max": 32.0},
+	],
+	"field_stego": [
+		{"k": "aimed", "cd": 4.0, "first": 3.0, "dmg": 7.0, "spd": 14.0, "turn": 0.8, "life": 3.5, "r": 0.7, "col": Color(1.0, 0.4, 0.3)},
+		{"k": "charge", "cd": 12.0, "first": 7.0, "dmg": 12.0, "dist": 16.0, "wind": 1.0, "dur": 0.6, "min": 5.0, "max": 24.0},
+	],
+	"field_dilo": [
+		{"k": "aimed", "cd": 3.2, "first": 2.0, "dmg": 7.0, "spd": 16.0, "turn": 1.0, "life": 3.5, "r": 0.7, "col": Color(1.0, 0.45, 0.8)},
+		{"k": "charge", "cd": 10.0, "first": 6.0, "dmg": 12.0, "dist": 18.0, "wind": 0.9, "dur": 0.55, "min": 5.0, "max": 26.0},
+	],
+	"field_trex": [
+		{"k": "aimed", "cd": 3.0, "first": 2.0, "dmg": 7.0, "spd": 24.0, "turn": 0.0, "life": 2.2, "r": 0.55, "needle": true, "col": Color(0.85, 0.5, 1.0)},
+		{"k": "charge", "cd": 9.0, "first": 5.0, "dmg": 14.0, "dist": 20.0, "wind": 1.0, "dur": 0.6, "min": 5.0, "max": 28.0},
+	],
+	"field_yeti": [
+		{"k": "storm", "cd": 10.0, "first": 5.0, "dmg": 12.0, "n": 4, "r": 2.6, "warn": 1.5},
+		{"k": "charge", "cd": 9.0, "first": 3.0, "dmg": 14.0, "dist": 18.0, "wind": 1.0, "dur": 0.6, "min": 5.0, "max": 26.0},
+	],
 }
 ## 走位：static 不动只转身 / kite 背离最近的人逃 10 米 / melee raid_mob 原来的追击扑击震地 / ranged 保持 10 米 / worm 钻地
 const MOVE := {"lingyou": "static", "jiangluo": "kite", "sandworm": "worm", "lingying": "melee", "dianbian": "static",
-		"bingjiang": "melee", "duo_hunter": "melee", "duo_welder": "ranged"}
+		"bingjiang": "melee", "duo_hunter": "melee", "duo_welder": "ranged", "sf_warden": "static", "sf_colossus": "melee",
+		"tk_warden": "static", "tk_bull": "melee", "city_tide": "melee", "city_gale": "melee",
+		"field_crab": "melee", "field_tricera": "melee", "field_stego": "melee", "field_dilo": "melee", "field_trex": "melee", "field_yeti": "melee"}
 ## 首领的改色（albedo 乘一下 + 轮廓光色），实例各自一份材质
 const NIGHT_TINT := Color(0.85, 0.62, 1.0)
 const NIGHT_RIM := Color(0.75, 0.35, 1.0)
@@ -332,28 +390,6 @@ func players_in_arena() -> int:
 	return _arena_targets().size()
 
 
-func drop_table() -> String:
-	var d: Dictionary = ExMobs.def(boss_id)
-	if transformed and d.has("night_drop"):
-		return String(d["night_drop"])
-	return String(d.get("drop", ""))
-
-
-func drop_draws() -> int:
-	return ExMobs.boss_draws(boss_id)
-
-
-## 掉落撒满战斗区：n 个落点（区内均匀随机，离边 2 米，贴地）
-func drop_points(n: int) -> Array:
-	var out: Array = []
-	var r := arena.grow(-2.0) if arena.size.x > 6.0 and arena.size.y > 6.0 else arena
-	for i in n:
-		var x := randf_range(r.position.x, r.end.x)
-		var z := randf_range(r.position.y, r.end.y)
-		out.append(Vector3(x, ground(x, z) + 0.3, z))
-	return out
-
-
 ## 出生点上的 3D 倒计时字（首领死后、召唤冷却中，管理器建 / 更新 / 删）
 static func countdown_label(parent: Node3D, pos: Vector3, font: Font = null) -> Label3D:
 	var l := Label3D.new()
@@ -551,7 +587,7 @@ func _play(kind: String, p: Dictionary, live: bool) -> void:
 			if worm != null:
 				worm.set("glow", 0.55)
 			Vfx.shockwave(mob.center(), Vector3.UP, Color(1.0, 0.3, 0.15), 2.0)
-			Sfx.play("boss_roar", -2.0, 0.8)
+			Sfx.play("boss_sf_spawn", -2.0, 1.1)
 		"worm":
 			if worm != null and not live:
 				worm.call("command", int(p["k"]), p["a"], p["b"], float(p["h"]), float(p["t"]))
@@ -826,7 +862,7 @@ func _tick_act(dt: float) -> void:
 				if not bool(_act.get("go", false)):
 					_act["go"] = true
 					mob._enter(Mob.S.STRIKE, float(_act["dur"]))
-					Sfx.play("swing_heavy", -3.0, 0.6)
+					Sfx.play("whoosh_fist", -5.0, 0.7)
 				var spd := float(_act["dist"]) / float(_act["dur"])
 				var q := mob.global_position + dir * spd * dt
 				if not arena.grow(-1.0).has_point(Vector2(q.x, q.z)):
@@ -919,7 +955,7 @@ func _fx_shot(p: Dictionary, live: bool) -> void:
 	var vs: Array = p["vs"]
 	var peers: Array = p.get("peers", [])
 	Vfx.cast_flash(o, p["col"], 0.8)
-	Sfx.play("swing", -8.0, 1.5)
+	Sfx.play_at("boss_sf_bolt", o, -5.0, 1.0, 25.0, 140.0)
 	for i in vs.size():
 		var tgt: Node3D = _node_of_peer(int(peers[i])) if live and i < peers.size() else null
 		_spawn_bullet(o, vs[i], float(p["r"]), p["col"], 1 if bool(p.get("nd", false)) else 0, float(p["dmg"]), live,
@@ -941,11 +977,12 @@ func _fx_spiral(p: Dictionary, live: bool) -> void:
 	var per := int(ceil(float(n) / float(arms)))
 	var span := float(p["span"])
 	var o: Vector3 = p["o"]
-	Sfx.play("skill_sword", -6.0, 0.7)
 	for i in per:
 		var t := span * float(i) / float(maxi(per, 1))
 		var ang := float(p["a0"]) + t * 2.4
 		_later(t, func() -> void:
+			if i % 2 == 0:
+				Sfx.play_at("boss_sf_bolt", o, -8.0, 1.05, 25.0, 140.0)
 			for a in arms:
 				var th := ang + TAU * float(a) / float(arms)
 				var v := Vector3(sin(th), 0.0, cos(th)) * float(p["spd"])
@@ -978,7 +1015,7 @@ func _fx_bomb(p: Dictionary, live: bool) -> void:
 	var once := {}
 	for q: Variant in p["pts"]:
 		_warn_disc(q, r, w)
-	Sfx.play("horn", -14.0, 1.6)
+	Sfx.play("fj_warn", -9.0)
 	_later(w, func() -> void:
 		var k := 0
 		for q: Variant in p["pts"]:
@@ -1200,7 +1237,7 @@ func _fx_whip(p: Dictionary, live: bool) -> void:
 	var dirs: Array = p["dirs"]
 	for d: Variant in dirs:
 		_warn_line(o, o + (d as Vector3) * ln, 2.0, w + float(p["gap"]) * float(dirs.size()), Color(0.45, 0.8, 1.0))
-	Sfx.play("thunder", -10.0, 1.4)
+	Sfx.play("fj_warn", -9.0, 1.2)
 	for i in dirs.size():
 		var d := dirs[i] as Vector3
 		_later(w + float(p["gap"]) * float(i), func() -> void:
@@ -1208,7 +1245,7 @@ func _fx_whip(p: Dictionary, live: bool) -> void:
 			var b := a + d * ln
 			Vfx.lightning(a, b, Color(0.5, 0.85, 1.0), 0.22, 0.3, 6)
 			Vfx.line_sparks(b, Vector3.UP, Color(0.7, 0.9, 1.0), 6, 8.0)
-			Sfx.play("thunder", -12.0, 1.6)
+			Sfx.play_at("boss_sf_whip", a, -3.0, 1.0, 25.0, 140.0)
 			if live:
 				for t: Variant in _all_targets():
 					var tn := t as Node3D
@@ -1244,6 +1281,8 @@ func _fx_storm(p: Dictionary, live: bool) -> void:
 	for i in pts.size():
 		var c := pts[i] as Vector3
 		_warn_disc(c, r, w + 0.06 * float(i), Color(0.45, 0.75, 1.0))
+		if i % 3 == 0:      # 这条音前 0.4 秒是预警电流，劈下来那一下对准落点
+			_later(maxf(w + 0.06 * float(i) - 0.4, 0.0), func() -> void: Sfx.play_at("boss_sf_storm", c, -3.0, 1.0, 25.0, 140.0))
 		_later(w + 0.06 * float(i), func() -> void:
 			# 一道从天上劈下来的电弧 + 地上一圈（Vfx.thunder 一下二三十个节点，九道一起劈太费）
 			var top := c + Vector3(randf_range(-1.5, 1.5), 11.0, randf_range(-1.5, 1.5))
@@ -1251,7 +1290,6 @@ func _fx_storm(p: Dictionary, live: bool) -> void:
 			_ring_flash(c, r * 1.2, Color(0.55, 0.8, 1.0))
 			if i % 3 == 0:
 				Vfx.line_sparks(c + Vector3.UP * 0.3, Vector3.UP, Color(0.8, 0.92, 1.0), 8, 10.0, 80.0, 0.3)
-				Sfx.play("thunder", -8.0, 1.0 + 0.1 * float(i % 4))
 			if live:
 				_area(c, r, float(p["dmg"]), true, 4.0, once))
 
@@ -1278,7 +1316,7 @@ func _sk_charge(sk: Dictionary, tg: Array) -> bool:
 			"hit": {}}
 	_cast_anim(wind, best.global_position)
 	Vfx.cast_charge(mob.center(), Color(0.6, 0.9, 1.0), wind)
-	Sfx.play("boss_roar", -8.0, 1.1)
+	Sfx.play_at("boss_sf_charge", p, -1.0, 1.0, 30.0, 160.0)
 	_emit("charge", {"a": Vector3(p.x, ground(p.x, p.z), p.z), "b": Vector3(e.x, ground(e.x, e.z), e.z), "w": 1.6, "t": wind + float(sk["dur"])})
 	return true
 
@@ -1311,7 +1349,7 @@ func _sk_chain(sk: Dictionary, tg: Array) -> bool:
 func _fx_chain(p: Dictionary, live: bool) -> void:
 	var who := _node_of_peer(int(p["peer"]))
 	var w := float(p["w"])
-	Sfx.play("block", -4.0, 0.5)
+	Sfx.play_at("boss_sf_chain", mob.center(), -2.0, 1.0, 30.0, 160.0)
 	var n := int(w / 0.1) + 3
 	for i in n:
 		_later(0.1 * float(i), func() -> void:
@@ -1382,7 +1420,7 @@ func _fx_transform(p: Dictionary) -> void:
 		mob.set(f, float(mob.get(f)) * 1.15)
 	Vfx.shockwave(mob.center(), Vector3.UP, (mob.def["cols"] as Array)[2], 2.2)
 	Vfx.glint(mob.center() + Vector3.UP * 1.5, Color.WHITE, 2.5)
-	Sfx.play("boss_roar", -1.0, 0.7)
+	Sfx.play("boss_sf_spawn", 0.0, 0.9)
 	if not remote:
 		event.emit("transform", {"kind": kind, "name": mob.tag_text if mob.tag_text != "" else mob.display_name})
 
@@ -1600,6 +1638,7 @@ func _warn_disc(p: Vector3, r: float, dur: float, col := WARN_COL) -> void:
 	root.top_level = true
 	add_child(root)
 	root.global_position = p + Vector3.UP * 0.14
+	Threat.disc(p, r, dur, root)
 	var outer := _ring_plane(Vector2(r, r) * 2.0 / 0.86, col, 1.0)
 	root.add_child(outer)
 	var inner := _ring_plane(Vector2(r, r) * 2.0 / 0.86, col.lerp(Color.WHITE, 0.25), 1.5)
@@ -1623,6 +1662,7 @@ func _warn_line(a: Vector3, b: Vector3, w: float, dur: float, col := WARN_COL) -
 	var mid := (a + b) * 0.5
 	root.global_position = Vector3(mid.x, maxf(a.y, b.y) + 0.14, mid.z)
 	root.rotation.y = atan2(d.x, d.z)
+	Threat.line(a + Vector3.UP, b + Vector3.UP, w * 0.5, dur, root)
 	var pl := _ring_plane(Vector2(w, ln + w) / 0.86, col, 0.5)
 	root.add_child(pl)
 	var tw := root.create_tween()

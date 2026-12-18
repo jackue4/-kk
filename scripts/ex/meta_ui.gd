@@ -5,8 +5,8 @@ extends Control
 ## 用户定的结构：英雄、备战（原来的「备战」+「仓库」合成一个：左边人物和身上的装备，右边背包 / 仓库）、商店、段位 —— 主城里四个独立入口，
 ## 所以这里没有页签；一次只开一页，返回就回主城。
 ## 老接口照 ex_lobby_ui.gd（level_select.gd 的 open_abode 现在 load 的是这个脚本，hub_hall.open_abode / 各自检照旧能用）：
-##   signal closed / font / _set_tab(t) / _tab / tab_key() / _close()。_set_tab 认老洞府（abode_ui.gd）的编号（0 储物 → 备战页的仓库、1 坊市、2 丹房，见 LEGACY）、
-##   也认页名（prep / stash / ring / shop / alchemy / sell / rank / realm / hero）。暂停树、放鼠标由开它的人管（hud._open_abode）；自己开用 open(host, key)。
+##   signal closed / font / _set_tab(t) / _tab / tab_key() / _close()。_set_tab 认老洞府（abode_ui.gd）的编号（0 储物 → 备战页的仓库、1 坊市、2 原丹房（2026-12-10 删了，落到坊市），见 LEGACY）、
+##   也认页名（prep / stash / ring / shop / sell / rank / realm / hero）。暂停树、放鼠标由开它的人管（hud._open_abode）；自己开用 open(host, key)。
 ## 2026-11-25 主干解耦：数据全走修仙存档 raid_profile.gd（灵石、通知），不再引用 ex_profile / ex_data；老洞府三页 abode_ui.gd 留作 --old-abode 回退。
 ## 2026-12-08 整身换成「晴空漫画」亮色风（scripts/vivid/，规范 _tasks/vivid/STYLE.md）：拍下来的场景垫在最底下，上面一层半透的浅灰蓝网格底（vk_bg.gd，
 ## 主城隐约透出来），顶栏 = 墨色斜切「返回」钮 + 英文装饰小字 + 细长线 + 白底斜切灵石 / 境界牌；进场蓝 / 黄绿两道斜块擦过去再亮出页面。
@@ -28,6 +28,10 @@ const Sfx := preload("res://scripts/sfx.gd")
 const SELF_PATH := "res://scripts/ex/meta_ui.gd"
 const HERO_UI := "res://scripts/ex/hero_select_ui.gd"
 const PAGES := {"prep": "res://scripts/ex/meta_prep.gd", "shop": "res://scripts/ex/meta_shop.gd", "rank": "res://scripts/ex/meta_rank.gd"}
+## 2026-12-10 备战页改版（scripts/gear_bay/bay_page.gd：星空总览 + 装备 / 传承详情，读真存档；12-14 起新页里不再有进老页的「旧版备战」）：
+## 正常开游戏用新页；自检（命令行带 -- 开关的，即 raid_profile.test_mode()）照旧开老页 —— 好几个自检按老页的接口点按钮。
+## --new-prep 强制新页（新页自己的自检 _tasks/gear_bay/bay_test.gd）。换回老页：把 _page_path 里那个 if 去掉
+const NEW_PREP := "res://scripts/gear_bay/bay_page.gd"
 ## 每页的题头：[朱印上的字, 题目, 一句话]。2026-11-24 用户看过第一版：「现在有太多废话文字了，备战标题可以不要，
 ## 穿在身上的...不掉落，这些提示词也不用（商店也是一样）」—— 三页都不写题头了（全空 = 朱印 / 题目 / 那句话都不出），顶栏只剩返回和货币
 const TITLES := {
@@ -35,9 +39,9 @@ const TITLES := {
 	"shop": ["", "", ""],
 	"rank": ["", "", ""],
 }
-## 老洞府 abode_ui.gd 的编号 → [页, 页里翻到哪]（0 储物 → 备战·仓库、1 坊市、2 丹房；3 往后是这套界面自己加的：3 备战·储物戒 4 坊市·出售 5 英雄 6 境界）。
+## 老洞府 abode_ui.gd 的编号 → [页, 页里翻到哪]（0 储物 → 备战·仓库、1 坊市、2 原丹房（删了，落到坊市）；3 往后是这套界面自己加的：3 备战·储物戒 4 坊市·出售 5 英雄 6 境界）。
 ## 主城的仓库（hub_hall.open_abode(0)）/ 商店（open_abode(1)）按这个落到对应的页
-const LEGACY := [["prep", "stash"], ["shop", ""], ["shop", "alchemy"], ["prep", "ring"], ["shop", "sell"], ["hero", ""], ["rank", ""]]
+const LEGACY := [["prep", "stash"], ["shop", ""], ["shop", ""], ["prep", "ring"], ["shop", "sell"], ["hero", ""], ["rank", ""]]
 const BAR_H := 96.0              # 顶栏占多高（页的内容从它下面排起）
 const MARGIN := 28.0
 const BG_H := 216
@@ -390,7 +394,7 @@ func refresh_money(animate := true) -> void:
 	_ls_v = ls
 	var r := Profile.realm()
 	var lv := int(Profile.cult(r)[0])
-	_xy.text = "%s期 · %d 层" % [str(Realm.LIST[r]["name"]), lv - r * 3]
+	_xy.text = "%s · %d 级" % [str(Realm.LIST[r]["name"]), lv - r * 10]      # 2026-12-10 LV-90：一段 10 级
 	_xy.add_theme_color_override("font_color", VK.INK)
 	if _xy_crest != null:
 		_xy_crest.queue_redraw()
@@ -432,10 +436,6 @@ func _set_tab(t: Variant) -> void:
 			"shop", "坊市", "商店":
 				key = "shop"
 				_tab = 1
-			"alchemy", "丹房":
-				key = "shop"
-				sub = "alchemy"
-				_tab = 2
 			"sell", "trader", "出售":
 				key = "shop"
 				sub = "sell"
@@ -496,7 +496,7 @@ func _show_page() -> void:
 		_vbg.set("code", "XIUXIAN // " + str(CODES.get(_key, "MENU")).get_slice(" ", 0))
 		set_backdrop(Rect2())          # 换页先收掉上一页的蓝块（新页在 layout 里自己再铺）
 	_bar.queue_redraw()
-	var scr: GDScript = load(str(PAGES[_key]))
+	var scr: GDScript = load(_page_path(_key))
 	page = scr.new()
 	page.set("shell", self)
 	page.set("start", _sub)
@@ -507,10 +507,18 @@ func _show_page() -> void:
 		page.call("enter")
 
 
+## 这一页用哪个脚本（备战页见 NEW_PREP 的说明）
+func _page_path(key: String) -> String:
+	if key == "prep" and ResourceLoader.exists(NEW_PREP) and (OS.get_cmdline_user_args().has("--new-prep") or not Profile.test_mode()):
+		return NEW_PREP
+	return str(PAGES[key])
+
+
 func _close() -> void:
 	if _closing:
 		return
 	_closing = true
+	sfx("ui_page_close", -8.0)
 	# 退场：整块很快淡掉。淡完才发 closed（开它的人在那时解除暂停）
 	var t := MetaKit.tween(self)
 	t.tween_property(self, "modulate:a", 0.0, 0.12)
@@ -611,6 +619,7 @@ func confirm(text: String, yes: String, on_yes: Callable) -> void:
 	_modal.size = us
 	_modal.mouse_filter = Control.MOUSE_FILTER_STOP
 	_ui.add_child(_modal)
+	sfx("ui_popup", -9.0)
 	var dim := ColorRect.new()
 	dim.color = Color(0.09, 0.1, 0.16, 0.5)
 	dim.size = us
@@ -708,15 +717,9 @@ func fly(tex: Texture2D, from: Vector2, to: Vector2, done := Callable(), s0 := 7
 			done.call())
 
 
-## 界面开着时树是暂停的，音效池（sfx.gd）里的播放器不走：用自己这一个
+## 界面开着时树是暂停的：音效池（sfx.gd）2026-12-15 起暂停时也照放，直接走它
 func sfx(snd: String, db := -8.0, pitch := 1.0) -> void:
-	var st := Sfx.gen_stream(snd)
-	if st == null or _snd == null:
-		return
-	_snd.stream = st
-	_snd.volume_db = db + float(Sfx.GAIN.get(snd, 0.0))
-	_snd.pitch_scale = pitch
-	_snd.play()
+	Sfx.play(snd, db, pitch)
 
 
 func click(pitch := 1.0) -> void:

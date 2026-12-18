@@ -1,7 +1,7 @@
 extends SceneTree
 ## 画面专项（2026-11-23）的探针：以「正常游玩」模式开机（用户参数里放 --qa-look，存档走自检档），
-## 在主城和木兰草原按固定机位拍图（改之前 / 改之后对照），并可把场景里的静态网格导出给 zfight.py 找共面重叠的面。
-## 跑法：python _tasks/trailer/run_hidden.py . <日志前缀> --resolution 1280x720 -s res://_tasks/look_20261123/look_probe.gd -- --qa-look --tag=before [--touch] [--hub] [--meadow] [--dump]
+## 在主城按固定机位拍图（改之前 / 改之后对照），并可把场景里的静态网格导出给 zfight.py 找共面重叠的面（木兰草原那段 2026-12-10 删了）。
+## 跑法：python _tasks/trailer/run_hidden.py . <日志前缀> --resolution 1280x720 -s res://_tasks/look_20261123/look_probe.gd -- --qa-look --tag=before [--touch] [--hub] [--farm] [--perf] [--dump]
 ##   手机档再加引擎参数 --rendering-method gl_compatibility，用户参数 --touch
 ## 图存 _shots/look/<tag>_*.jpg（1100 宽）；网格存 _shots/look/geo_<tag>_<场景>.bin
 
@@ -122,8 +122,8 @@ func frames(sec: float) -> Array:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	var do_hub := args.has("--hub") or not args.has("--meadow")
-	var do_meadow := args.has("--meadow") or not args.has("--hub")
+	# 2026-12-10 木兰草原下线、原来走的老入境页（main._open_level_select）也删了：--meadow 那几段（拍图 / 量帧 / 导网格）跟着删，只剩主城
+	var do_hub := true
 	var ok: bool = await wait_until(func() -> bool:
 		var h: Variant = m.get("hub")
 		return h != null and bool(h.get("active")) and (m.get("player") as Node).process_mode != Node.PROCESS_MODE_DISABLED, 240.0)
@@ -134,14 +134,6 @@ func _run() -> void:
 	var hub: Node = m.get("hub")
 	if args.has("--perf"):
 		await perf_ab(hub, "主城")
-		if args.has("--meadow"):
-			m.call("_open_level_select")
-			await wait(0.8)
-			(m.get("level_ui") as Node).call("pick", 0, true)
-			await wait_until(func() -> bool:
-				return m.get("level") != null and (m.get("player") as Node).process_mode != Node.PROCESS_MODE_DISABLED and float((m.get("level_ui") as Node).get("_fade").color.a) < 0.05, 240.0)
-			await wait(5.0)
-			await perf_ab(m.get("level"), "草原")
 		say("完成")
 		quit()
 		return
@@ -196,34 +188,6 @@ func _run() -> void:
 				int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0)])
 		if args.has("--dump"):
 			dump(hub, "hub")
-	if do_meadow:
-		m.call("_open_level_select")
-		await wait(0.8)
-		var ui: Node = m.get("level_ui")
-		ui.call("pick", 0, true)
-		var in_ok: bool = await wait_until(func() -> bool:
-			var lv: Variant = m.get("level")
-			return lv != null and (m.get("player") as Node).process_mode != Node.PROCESS_MODE_DISABLED and float(ui.get("_fade").color.a) < 0.05, 240.0)
-		say("进木兰草原 %s" % ("成功" if in_ok else "超时"))
-		await wait(4.0)
-		var lv: Node = m.get("level")
-		var p0 := player.global_position
-		for pv2: Array in [["mea_p0_n", 0.0, -0.12], ["mea_p1_e", -PI * 0.5, -0.1], ["mea_p2_s", PI, -0.14], ["mea_p3_w", PI * 0.5, -0.1]]:
-			cam.call("snap", float(pv2[1]), float(pv2[2]), 8.0)
-			await wait(1.0)
-			await shot(str(pv2[0]))
-		var ft2: Array = await frames(4.0)
-		say("草原玩家视角 帧耗时 中位 %.1f 九成 %.1f 最长 %.1f ms｜绘制调用 %d 图元 %dk" % [ft2[0], ft2[1], ft2[2],
-				int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0)])
-		# 高处俯瞰：城垣、港湾方向
-		for cv: Array in [["mea_c0_high", p0 + Vector3(30.0, 46.0, 70.0), p0 + Vector3(0.0, 0.0, -20.0), 60.0], ["mea_c1_town", p0 + Vector3(-50.0, 22.0, 40.0), p0 + Vector3(40.0, 4.0, -30.0), 62.0],
-				["mea_c2_low", p0 + Vector3(14.0, 3.0, 20.0), p0 + Vector3(-30.0, 6.0, -60.0), 66.0]]:
-			cine(cv[1], cv[2], float(cv[3]))
-			await wait(1.2)
-			await shot(str(cv[0]))
-		cine_off()
-		if args.has("--dump"):
-			dump(lv, "meadow")
 	say("完成")
 	quit()
 

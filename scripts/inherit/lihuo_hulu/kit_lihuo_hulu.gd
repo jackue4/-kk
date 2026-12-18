@@ -278,7 +278,7 @@ func _spray_start() -> void:
 	var g := _gourd()
 	if g != null:
 		g.call("set_spray", true)
-	Sfx.play("fist_charge", -10.0, 1.4)
+	Sfx.play("elem_fire_cast", -10.0, 1.12)
 	_st("spray_start", 1)
 
 
@@ -315,6 +315,7 @@ func _tick_spray(cdt: float, dt: float) -> void:
 	if air.state != air.A.ATTACK or air.move_id != "lh13_spray" or player.st != Player.St.AIR:
 		_spray_stop("cut")      # 被打断 / 换了招
 		return
+	Sfx.loop("lh_spray", "elem_fire_loop", -2.0, 1.0, 0.12)
 	# 准星方向；人面朝喷的方向
 	_spray_dir = _aim_dir()
 	air.face_yaw = atan2(-_spray_dir.x, -_spray_dir.z)
@@ -442,7 +443,7 @@ func _on_start(tag: String, id: String, aw: bool) -> void:
 					g.call("swell", 1.0)
 				QiFx.wave(_mouth(), 3.5, LhFx.glow(aw), 0.45, true, 0.06)
 				Vfx.space_ring(_mouth(), 1.4, LhFx.glow(aw), 0.45, 0.04)
-				Sfx.play("fist_charge", -6.0, 0.8)
+				Sfx.play("elem_fire_cast", -6.0, 0.94)
 				stat["r_start_ms"] = Time.get_ticks_msec()
 
 
@@ -460,7 +461,7 @@ static func _eat_fx(m: Vector3, aw: bool) -> void:
 	LhFx.burst(m + Vector3.UP * 0.4, 1.2, aw, false, 12, false)
 	LhFx.ring(m - Vector3.UP * 1.2, Vector3.UP, 0.8, 3.6, 0.4, aw, 0.5)
 	QiFx.wave(m, 3.5, LhFx.glow(aw), 0.35, false, 0.04)
-	LhFx.sfx("fist_charge", -8.0, 1.6)
+	LhFx.sfx("elem_fire_cast", -8.0, 1.18)
 
 
 func intro_cine(_cine: Node) -> void:
@@ -492,7 +493,7 @@ func _pellet() -> void:
 	_shoot_ball(m, d, {"kind": "pellet", "speed": PELLET_SPEED, "range": PELLET_RANGE, "r": PELLET_R, "u": PELLET_U, "boom_r": 0.0, "aw": _look_aw(), "hot": false})
 	LhFx.mouth_flare(m, d, _look_aw(), false)
 	HeroFx.send(player, FX_PELLET, m, d, 1000.0 if _look_aw() else 0.0)
-	Sfx.play("swing", -10.0, 1.6)
+	Sfx.play("elem_fire_cast", -10.0, 1.18)
 	_st("pellets", 1)
 
 
@@ -508,8 +509,7 @@ func _e() -> void:
 	LhFx.mouth_flare(m, d, false, true)
 	HeroFx.send(player, FX_BALL, m, d, 1.0 if ht else 0.0)
 	_cam(0.12, 3.0, 0.0)
-	Sfx.play("fist_boom", -10.0, 1.5)
-	Sfx.play("swing_heavy", -8.0, 0.9)
+	Sfx.play("inh_lihuo_hulu_sig", -1.0)
 	_st("e_cast_hot" if ht else "e_cast", 1)
 
 
@@ -524,7 +524,7 @@ func _ae() -> void:
 			LhFx.mouth_flare(m, d, true, true)
 			HeroFx.send(player, FX_BALL, m, d, 1.0 + 10.0 + 1000.0)
 			_cam(0.1, 2.0, 0.0)
-			Sfx.play("fist_boom", -11.0, 1.6))
+			Sfx.play("inh_lihuo_hulu_sig", -5.0))
 	_heat_add(HEAT_AE)
 	_st("ae_cast", 1)
 
@@ -662,7 +662,7 @@ static func _wall_fx(c: Vector3, al: Vector3, aw: bool) -> void:
 		var at := c + al * (float(k) - 1.0) * 4.0
 		LhFx.needles(at + Vector3.UP * 0.3, Vector3.UP, 0, aw, 3.2, 0.32, 0.08, 10)
 	Vfx.dust(c + Vector3.UP * 0.3, 8 if not Vfx.lite else 4, 4.0, 1.2)
-	LhFx.sfx("fist_boom", -7.0, 0.7)
+	LhFx.sfx("elem_fire_hit", -7.0, 0.91)
 
 
 func _az() -> void:
@@ -804,8 +804,8 @@ func _dash_go(aw: bool, boom: bool, boom_u: float) -> void:
 	_cam(0.15, 0.0, 0.0)
 	if player.cam != null and player.cam.has_method("kick_rush"):
 		player.cam.call("kick_rush", 0.6)
-	Sfx.play("dodge", -4.0, 0.8)
-	Sfx.play("fist_boom", -10.0, 1.3)
+	Sfx.play("elem_fire_cast", -4.0, 0.94)
+	Sfx.play("elem_fire_hit", -10.0, 1.09)
 	stat["dash_from"] = player.global_position
 
 
@@ -851,7 +851,7 @@ func _r() -> void:
 	LhFx.mouth_flare(_mouth(), _spray_dir, aw, true)
 	CgFx.ring_warp(_mouth() + _spray_dir * 2.0, _spray_dir, 2.4, LhFx.glow(aw), 0.4, 0.07)
 	_cam(0.25, 6.0, 0.0)
-	Sfx.play("fist_boom", -4.0, 0.7)
+	Sfx.play("elem_fire_hit", -4.0, 0.91)
 	Sfx.play("quake", -10.0, 1.2)
 	_st("r_cast_hot" if ht else "r_cast", 1)
 
@@ -944,6 +944,7 @@ func _pillar_end() -> void:
 # ---------- 终结 葫芦收天 ----------
 
 func _fin_hit() -> void:
+	Sfx.fin("lihuo_hulu", F_FIRE)
 	var f := _flat_fwd()
 	var gp := player.center() + f * F_AHEAD + Vector3.UP * 1.2
 	var mouth := gp + _fin_axis(f) * 0.37 * F_GOURD_K
@@ -1048,7 +1049,7 @@ static func _fin_gourd(gp: Vector3, f: Vector3, aw: bool) -> Node3D:
 	LhFx.pulse(mi, m, 0.6, 0.3)
 	QiFx.wave(gp, 6.0, LhFx.glow(aw), 0.35, false, 0.05)
 	LhFx.expire(mi, F_FIRE + 1.4)
-	LhFx.sfx("ascend", -6.0, 0.6)
+	LhFx.sfx("elem_void_cast", -6.0, 0.88)
 	return mi
 
 
@@ -1068,7 +1069,7 @@ static func _fin_suck_fx(mouth: Vector3, aw: bool) -> void:
 			nd.call("puff", p, (mouth - p) * 2.6, 0.38, 0.6, 0.25, randf_range(0.4, 0.8), 2.2, 0.0, 0.0)
 		return false)
 	LhFx.needles(mouth, Vector3.UP, 1, aw, 3.0, 0.3, 0.07, 12)
-	LhFx.sfx("warp", -8.0, 0.7)
+	LhFx.sfx("elem_void_cast", -8.0, 0.91)
 
 
 ## 葫芦一翻：升到落点上空、嘴朝下；随后一柱蓝白真火从葫芦嘴压到地上
@@ -1113,7 +1114,7 @@ static func _fin_fire_fx(ground: Vector3, r: float, aw: bool) -> void:
 	LhFx.needles(ground + Vector3.UP * 0.4, Vector3.UP, 0, aw, 6.0, 0.5, 0.12, 28)
 	Vfx.shockwave(ground + Vector3.UP * 0.6, Vector3.UP, g, 2.2)
 	LhFx.sfx("quake", -3.0, 0.8)
-	LhFx.sfx("fist_boom", -2.0, 0.7)
+	LhFx.sfx("elem_fire_hit", -2.0, 0.91)
 
 
 # ---------- 3C ----------

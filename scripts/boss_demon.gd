@@ -1,5 +1,5 @@
 extends EnemyDummy
-## 剑冢 Boss「血河剑魔 · 厉沧溟」（元婴初期）：一头方块搭成的血河魔像（参考 _ref/boss_voxel.jpg）——
+## 剑冢 Boss「血河剑魔 · 厉沧溟」（超限者）：一头方块搭成的血河魔像（参考 _ref/boss_voxel.jpg）——
 ## 深紫、近黑的甲块层层堆出佝偻的巨躯，骨白的双角、獠牙、爪与脚趾，胸口嵌着发光的魔婴核（也是索敌瞄准点），
 ## 赤色裂痕从核心爬满胸腹和四肢，赤目，肩背竖着骨刺，腰间金带回纹扣，身后一条带刺的长尾。
 ## 沉睡时立在剑冢正中（脚踏地面、弓背垂首），开战一蹬升空；悬空时腿、尾照样搭全，只是收腿垂尾。
@@ -31,7 +31,7 @@ const Bullets := preload("res://scripts/boss_bullets.gd")
 
 const NAME := "厉沧溟"
 const TITLE := "血河剑魔"
-const RANK := "元婴初期"
+const RANK := "超限者"
 const HP_MAX := 12000.0
 const PHASE_AT := [0.7, 0.35]
 const PHASE_NAMES := ["血河剑雨", "魔婴出窍", "血海无涯"]
@@ -635,11 +635,25 @@ func take_hit(dmg: float, dir: Vector3, color: Color) -> void:
 	var floor_hp := 0.0
 	if phase < PHASE_AT.size():
 		floor_hp = float(PHASE_AT[phase]) * max_hp  # 一下打穿也要先进下一阶段，不跳阶段
+	dmg = Crit.hit(dmg)      # 2026-12-14 通用暴击（Crit 是 EnemyDummy 里的常量）
 	hp = maxf(hp - dmg, floor_hp)
 	_flash_b = 1.0
 	_wob_v += dir.normalized() * 2.2
 	var jitter := Vector3(randf_range(-2.5, 2.5), randf_range(0.5, 3.5), randf_range(-1.0, 1.0))
-	Vfx.damage_number(aim_point() + jitter, shown_dmg(self, dmg), color)      # 2026-11-23 只改显示口径（扣血照旧，见 EnemyDummy.shown_dmg）
+	Vfx.damage_number(aim_point() + jitter, shown_dmg(self, dmg), color, {"crit": Crit.take()})      # 2026-11-23 只改显示口径（扣血照旧，见 EnemyDummy.shown_dmg）
+	if phase < PHASE_AT.size() and hp <= floor_hp:
+		_begin_shift()
+	elif hp <= 0.0:
+		_begin_death(dir)
+
+
+## 2026-12-15 BA-01 助战的 AI 打的：不走主角的暴击、不跳字，转阶段 / 倒下照旧
+func aid_damage(dmg: float, dir: Vector3) -> void:
+	if not alive or invulnerable():
+		return
+	var floor_hp := float(PHASE_AT[phase]) * max_hp if phase < PHASE_AT.size() else 0.0
+	hp = maxf(hp - dmg, floor_hp)
+	_flash_b = maxf(_flash_b, 0.35)
 	if phase < PHASE_AT.size() and hp <= floor_hp:
 		_begin_shift()
 	elif hp <= 0.0:
@@ -1221,10 +1235,10 @@ func _animate(dt: float) -> void:
 	var sk := lerpf(0.6, 1.0, w) + 0.08 * _cast_k
 	for sp in _spikes:
 		sp.scale = Vector3.ONE * sk
-	# 裂痕、魔婴核、赤目、点光；受击闪白
+	# 裂痕、魔婴核、赤目、点光；受击只把身子微微提亮（2026-12-16 起不整身闪白）
 	_flash_b = maxf(_flash_b - dt * 6.0, 0.0)
-	_m_body.emission_energy_multiplier = _flash_b * 0.8
-	_m_gold.emission_energy_multiplier = 0.12 + _flash_b * 1.0
+	_m_body.emission_energy_multiplier = _flash_b * 0.16
+	_m_gold.emission_energy_multiplier = 0.12 + _flash_b * 0.6
 	if state != S.DYING:
 		var pulse := 0.5 + 0.5 * sin(_t * (2.0 + phase))
 		_m_glow.emission_energy_multiplier = lerpf(0.5 + 0.4 * pulse, 2.0 + 1.0 * pulse + 2.0 * _cast_k, w)

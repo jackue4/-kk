@@ -20,6 +20,7 @@ const Proj := preload("res://scripts/spell_projectile.gd")
 const QiFx := preload("res://scripts/qi_fx.gd")
 const ClashFx := preload("res://scripts/clash_fx.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
 enum M { ENTER, SEEK, CHASE, DUEL, STEP, CAST, HURT, BLOWN, GUARD, DEAD, GONE, CLASH }
 
@@ -97,7 +98,6 @@ var _last_hit_by: Node3D = null
 var _guard_t := 0.0
 var _dodge_cd := 0.0
 var _tag_on := true
-var _bar_on := true
 # ---- 第二轮：英雄 / 传承 / 真实格斗 ----
 var fruit_t := 0.0               # 传承还剩几秒（> 0 才有传承外形、才放传承的招）
 var fruit_cd := 0.0              # 多久之后能再吃
@@ -141,20 +141,7 @@ func _ready() -> void:
 	hero.set_process(false)
 	rig = Rig.new(hero, Node3D.new(), 1.0, 0.0, 0.5)
 	rig.cur = Poses.get_pose("f_idle")
-	_bar = MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.1, 0.08)
-	_bar.mesh = qm
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bm.billboard_keep_scale = true
-	bm.no_depth_test = true
-	_bar.material_override = bm
-	_bar.position.y = 2.3
-	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_bar.layers = 0      # 2026-12-08 血改挂目标牌（scripts/vivid/target_tag.gd），头顶红条不画
-	add_child(_bar)
+	# 头顶不挂血条：血量在目标牌上（scripts/vivid/target_tag.gd；2026-12-17 老的头顶条连代码删了）
 	_tag = Label3D.new()
 	_tag.font = (load("res://scripts/vivid/vk.gd") as GDScript).call("title")      # 2026-12-08 晴空漫画风：得意黑 + 粗墨边
 	_tag.font_size = 36
@@ -185,7 +172,6 @@ func _refresh() -> void:
 	var what := inh_name if (fruit_t > 0.0 or hero_id == "") else HeroDefs.hero_name(hero_id)
 	_tag.text = "%s · %s\n%s" % [display_name, what, realm_tag(realm_idx, lv)]
 	_tag.modulate = team_col.lightened(0.35)
-	(_bar.material_override as StandardMaterial3D).albedo_color = team_col
 
 
 func _exit_tree() -> void:
@@ -252,6 +238,7 @@ func enter(from: Vector3, to: Vector3) -> void:
 	push_state(sp, syaw, _st, realm_idx, hp, _pose, _pn, lv, sv, _fl)
 	global_position = sp
 	visible = true
+	visual.visible = true      # 死的时候可能藏过（_die 的电子分解）
 
 
 ## 一开场就在场上打着（不从场外飞进来）：直接放在 at
@@ -361,10 +348,6 @@ func _show(dt: float) -> void:
 	if show_tag != _tag_on:
 		_tag_on = show_tag
 		_tag.visible = show_tag
-	var show_bar := cam_d < 70.0 and mode != M.DEAD
-	if show_bar != _bar_on:
-		_bar_on = show_bar
-		_bar.visible = show_bar
 
 
 ## 挂在身上的传承外形（各 kit 的 *_body.gd / 飘带 / 风……，联机木偶按状态位自己挂的）：
@@ -1468,7 +1451,10 @@ func _die(src: Node3D, dir: Vector3, kb: float) -> void:
 	_set_mode(M.DEAD)
 	_kv = dir * clampf(kb * 1.6, 10.0, 30.0) + Vector3.UP * 8.0
 	_pose_to("f_blown")
-	if fx_d < 120.0:
+	# 2026-12-15 死亡换成彩色闪烁 + 电子分解：当场拍替身放，本体藏起来（照旧被打飞、1.6 秒后退场，只是看不见）；远处的不放
+	if fx_d < 120.0 and Vfx.glitch_death(visual):
+		visual.visible = false
+	elif fx_d < 120.0:
 		QiFx.burst(center(), qi, 1.0)
 		Vfx.ribbon_burst(center(), Vector3.UP, qi, 10, 9.0, 160.0, 0.5)
 	if src != null and src.has_method("on_kill"):
@@ -1483,12 +1469,12 @@ func _tick_dead(dt: float) -> void:
 	_kv.z = lerpf(_kv.z, 0.0, 1.0 - exp(-1.5 * dt))
 	if sp.y <= _ground_y():
 		sp.y = _ground_y()
-		if _kv.y < -6.0 and fx_d < 100.0:
+		if _kv.y < -6.0 and fx_d < 100.0 and visual.visible:
 			Vfx.dun_slam(Vector3(sp.x, _ground_y(), sp.z), qi, 0.8)
 		_kv = Vector3.ZERO
 	sv = _kv
 	if _mt > 1.6:
-		if fx_d < 120.0:
+		if fx_d < 120.0 and visual.visible:
 			Vfx.ribbon_burst(center(), Vector3.UP, qi.lerp(Color.WHITE, 0.3), 8, 6.0, 120.0, 0.4)
 		_set_mode(M.GONE)
 		_respawn = randf_range(1.5, 3.5)      # 5~9 秒时倒得比回来的快，十几秒后场上只剩一半人
@@ -1509,13 +1495,13 @@ func gain_xp(v: float) -> void:
 	var top := (realm_idx + 1) * LV_PER_REALM
 	if lv < top:
 		lv += 1
-		director.call("pop_text", self, "升层 · 第%d层" % maxi(lv - realm_idx * LV_PER_REALM, 1), Color(0.75, 0.95, 1.0))
+		director.call("pop_text", self, "升级 · %d 级" % maxi(lv - realm_idx * LV_PER_REALM, 1), Color(0.75, 0.95, 1.0))
 	elif realm_idx < Realm.count() - 1:
 		realm_idx += 1
 		lv += 1
 		qi = Realm.line_color(Realm.LIST[realm_idx])
 		hero.set_look(realm_idx)
-		director.call("pop_text", self, "突破 · %s期" % str(Realm.LIST[realm_idx]["name"]), Color(1.0, 0.85, 0.45))
+		director.call("pop_text", self, "突破 · %s" % str(Realm.LIST[realm_idx]["name"]), Color(1.0, 0.85, 0.45))
 		if fx_d < 120.0:
 			QiFx.burst(center(), qi, 1.3)
 			Vfx.shockwave(center(), Vector3.UP, qi, 2.2)
@@ -1546,15 +1532,21 @@ func _from_player(attacker: Node3D, info: Dictionary, ranged: bool) -> int:
 	if not is_alive():
 		return -1
 	var base := maxf(player.hero_base(), 1.0) if player != null else 1.0
-	var units := float(info.get("dmg", 8.0)) / base
+	# 2026-12-14 通用暴击：本机主角打的才掷
+	var raw := float(info.get("dmg", 8.0))
+	var crit := false
+	if player != null and Crit.mine(attacker):
+		raw = Crit.hit(raw)
+		crit = Crit.take()
+	var units := raw / base
 	var rk := clampf(1.0 + 0.12 * float((player.realm_idx if player != null else 0) - realm_idx), 0.55, 1.6)
 	var dir: Vector3 = info.get("dir", Vector3.FORWARD)
 	var lk: Variant = info.get("launch", "")
 	var lift := 1.0 if (lk is String and ["fwd", "up", "down"].has(lk)) else 0.0
 	var pts := units * PTS_PER_UNIT * rk
 	if player != null:
-		Vfx.damage_number(center() + Vector3(0.0, 0.9, 0.0), EnemyDummy.shown_dmg(self, float(info.get("dmg", 8.0))),
-				Color(1.0, 0.85, 0.5) if bool(info.get("heavy", false)) else Color.WHITE)
+		Vfx.damage_number(center() + Vector3(0.0, 0.9, 0.0), EnemyDummy.shown_dmg(self, raw),
+				Color(1.0, 0.85, 0.5) if bool(info.get("heavy", false)) else Color.WHITE, {"crit": crit})
 	var was_guard := mode == M.GUARD
 	_take(attacker, pts, dir, float(info.get("kb", 3.0)) * (0.6 if ranged else 1.0), lift)
 	if attacker == player:

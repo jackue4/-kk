@@ -14,6 +14,7 @@ signal exit_requested
 
 const Steps := preload("res://scripts/tutor/tutor_steps.gd")
 const Store := preload("res://scripts/tutor/tutor_store.gd")
+const Profile := preload("res://scripts/raid_profile.gd")
 const TutorUI := preload("res://scripts/tutor/tutor_ui.gd")
 const Unl := preload("res://scripts/unlocks.gd")
 const Sfx := preload("res://scripts/sfx.gd")
@@ -22,6 +23,7 @@ const HeroDefs := preload("res://scripts/hero_defs.gd")
 const CgWave := preload("res://scripts/heroes/cg_wave.gd")
 const CgClash := preload("res://scripts/heroes/cg_clash.gd")
 const KitCg := preload("res://scripts/heroes/kit_canghong2.gd")
+const BkHouse := preload("res://scripts/breakable/bk_house.gd")      # 2026-12-14 超能飞行：「撞穿建筑」那一步的房子（可破坏建筑通用组件）
 
 const SPAWN := Vector3(0.0, 0.05, 14.0)
 const DUMMY_HOME := Vector3(0.0, 1.25, 6.0)
@@ -31,6 +33,11 @@ const RINGS := [Vector3(-7.0, 0.06, 7.0), Vector3(6.0, 0.06, 4.0)]      # 移动
 const SKY_PATH := [Vector3(0.0, 6.0, 3.0), Vector3(-10.0, 9.0, -6.0), Vector3(0.0, 12.0, -16.0), Vector3(10.0, 9.0, -6.0)]
 const SKY_R := 3.0               # 光环半径（穿环判定再放宽 0.8 米）
 const LAND_AT := Vector3(9.0, 0.06, 4.0)     # 地上「降落」光圈（落在哪儿都算，光圈只是指个地方）
+## 「加力飞行与撞穿建筑」那一步（2026-12-14 FL-01）：出生点正前方远处摆一栋方块房子（门朝远处，正对着的是一整面墙），
+## 起飞、按住「闪」加力、烧着撞穿它。教学场里飞行按 FLY_TIER 这个段位算燃烧 / 撞击（新人自己的段位还撞不穿），耗蓝减半
+const HOUSE_AT := Vector3(0.0, 0.0, -48.0)
+const FLY_TIER := 4
+const FLY_COST := 0.5
 const BOUND := 160.0
 
 var player: Player
@@ -59,6 +66,9 @@ var _sky_i := 0                  # 下一个要穿的光环
 var _fly_last := Vector3.INF     # 上一帧主角的位置（穿环按这一帧走过的线段算，飞得快也漏不掉）
 var _landed := false
 var _fly_on := false
+var _house: Node3D = null        # 「撞穿建筑」那一步的房子（那一步开练才摆出来）
+var _ram0 := 0                   # 开练时已经撞穿过几次（player.flight.stat.rams）
+var _burned := false             # 这一步里加力烧起来过
 var _step: Dictionary = {}
 var _practice := false           # 卡片收起、正在练
 var _n := 0
@@ -102,7 +112,15 @@ func scene_bounds() -> Array:
 	return [Vector3.ZERO, BOUND, 120.0]
 
 
+var _local_training := false
+
+
 func _ready() -> void:
+	# 旧单机场不能替联机开练习物件或强制解锁；防止误实例化绕过正式房间。
+	if Profile.is_remote():
+		set_process(false)
+		return
+	_local_training = true
 	steps = Steps.chapter(chapter)
 	_prev_force = Unl._forced()
 	Unl.force(9999)      # 教学中神通全开
@@ -128,6 +146,9 @@ func _ready() -> void:
 		player.melee.combat_event.connect(_on_evt)
 		player.bound = BOUND
 		player.ground_ref = 0.0
+		if player.flight != null:
+			player.flight.tier_as = FLY_TIER      # 教学中神通全开：燃烧 / 撞穿按高段位给新人看
+			player.flight.cost_k = FLY_COST
 	if cam != null:
 		cam.floor_fn = func(_x: float, _z: float) -> float: return 0.0
 		cam.occl_fn = Callable()
@@ -137,6 +158,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if not _local_training:
+		return
 	Unl.force(_prev_force)
 	clash_arm(false)
 	if player != null and is_instance_valid(player):
@@ -144,6 +167,9 @@ func _exit_tree() -> void:
 			player.melee.combat_event.disconnect(_on_evt)
 		player.bound = Player.BOUND
 		player.ground_ref = 0.0
+		if player.flight != null:
+			player.flight.tier_as = -1
+			player.flight.cost_k = 1.0
 		if player.fruit != null:
 			player.fruit.set("tutor_open", false)
 	if cam != null and is_instance_valid(cam):
@@ -335,6 +361,24 @@ func _ring_label(t: String) -> void:
 			(c as Label3D).visible = not film      # 示范片里不出字（用户：「视频上面不要文字描述」）
 
 
+## 「撞穿建筑」那一步的房子：on = 摆出来（已经在的话复原），off = 收掉
+func house_on(on: bool) -> void:
+	if not on:
+		if _house != null and is_instance_valid(_house):
+			_house.queue_free()
+		_house = null
+		return
+	if _house != null and is_instance_valid(_house):
+		_house.call("restore")
+		return
+	_house = BkHouse.new()
+	_house.call("setup", {"dims": Vector3i(9, 6, 7), "cell": 1.5, "tough": 0.8, "respawn": 7.0})
+	_house.name = "RamHouse"
+	_house.position = HOUSE_AT
+	_house.rotation.y = PI      # 门转到背面：从出生点飞过去正对的是一整面墙
+	add_child(_house)
+
+
 ## 穿环：这一帧走过的线段离环心够近（飞得快一帧几米也漏不掉）；跳着穿了后面的也算
 func _fly_tick() -> void:
 	var c := player.center()
@@ -471,6 +515,12 @@ func _goal_text() -> String:
 		if player.st == Player.St.GROUND:
 			return ("先起飞：按住「%s」" % ("飞" if player.is_light_mode() else "跳")) if touch else "先按 F 起飞"
 		return "抬头往前飞，穿过闪着的光环（%d / %d）" % [_sky_i + 1, SKY_PATH.size()]
+	if str(_step.get("check", "")) == "ram":
+		if player.st == Player.St.GROUND:
+			return ("先起飞：按住「%s」" % ("飞" if player.is_light_mode() else "跳")) if touch else "先按 F 起飞"
+		if not _burned:
+			return "朝前面那栋房子飞，按住「闪」不放：加力" if touch else "朝前面那栋房子飞，按住 Shift 不放：加力"
+		return "烧起来了：对准房子撞过去"
 	if not touch and _step.has("goal_pc"):
 		return str(_step["goal_pc"])
 	return str(_step.get("goal", ""))
@@ -480,7 +530,7 @@ func _complete() -> void:
 	_spar_off()
 	clash_arm(false)
 	ui.call("goal_done")
-	Sfx.play("perfect", -4.0, 1.15)
+	Sfx.play("ui_step_done", -5.0)
 	step_log.append([str(_step.get("id", "")), snappedf(_step_t, 0.1)])
 	print("[tutor] 完成 %s（%.1fs）" % [str(_step.get("id", "")), _step_t])
 	_done_t = 1.1
@@ -493,6 +543,7 @@ func _complete() -> void:
 ## 下一步：弹它的说明卡
 func _next() -> void:
 	idx += 1
+	house_on(false)
 	_practice = false
 	_done_t = -1.0
 	if idx >= steps.size():
@@ -554,6 +605,7 @@ func _on_card(act: String) -> void:
 			_show_hud()
 		"stay":
 			finished = true
+			Sfx.play("ui_lesson_done", -4.0)
 			_mark_done()
 			_practice = false
 			ui.call("hide_goal")
@@ -629,7 +681,7 @@ func _begin_task() -> void:
 	_dash_was = player.is_dashing()
 	_dash_n = 0
 	_want_weapon()
-	# 上一步把木桩打飞到远处了（挑月 / 抡摔 / 崩山）：开练前先让它回到原位，不然这一步打不着
+	# 上一步把木桩打飞到远处了（挑月 / 抡摔 / 拳的技能）：开练前先让它回到原位，不然这一步打不着
 	if dummy != null and is_instance_valid(dummy) and dummy.is_alive() and dummy.global_position.distance_to(DUMMY_HOME) > 3.0:
 		dummy.demo_reset(DUMMY_HOME)
 	var chk := str(_step.get("check", ""))
@@ -645,6 +697,13 @@ func _begin_task() -> void:
 			_place_ring()
 		"fly":
 			fly_marks(true)
+		"ram":
+			house_on(true)
+			_ram0 = int(player.flight.stat["rams"])
+			_burned = false
+			_ring.position = HOUSE_AT + Vector3(0.0, 0.06, 10.0)
+			_ring_label("撞穿这栋房子")
+			_ring.visible = true
 		"awaken", "finisher":
 			player.air.awaken = 100.0
 		"fj_cast":
@@ -684,6 +743,7 @@ func _want_weapon() -> void:
 ## 实战里要两边恰好同时、强度差不超过两成才对得上，教学里放宽成保证对上。对上了 cg_clash.played 加一 = 过。
 const FOE_COL := Color(1.0, 0.5, 0.32)
 const FOE_CHG := 1.3             # 木桩蓄力多久才放
+const FOE_AHEAD := 1.5           # 还的那道至少生在你那道前头这么远（贴脸放的时候）
 
 
 func clash_arm(on: bool) -> void:
@@ -702,11 +762,12 @@ func clash_arm(on: bool) -> void:
 func _on_fx_child(n: Node) -> void:
 	if not _clash_on or n.get_script() != CgWave or float(n.get("clash_k")) < 0.0 or n.get("skip") != player:
 		return
-	_foe_wave.call_deferred(n)
+	# 出手那一刻人在哪（这一帧之后苍鸿会把人往前送 2.5 米，贴脸放的会被送过木桩，所以现在就记下）
+	_foe_wave.call_deferred(n, player.center())
 
 
-## 迎面还一道（pw = 你放的那道；null = 木桩自己蓄满了先放）
-func _foe_wave(pw: Node3D) -> void:
+## 迎面还一道（pw = 你放的那道；null = 木桩自己蓄满了先放；src = 你出手时站的地方）
+func _foe_wave(pw: Node3D, src := Vector3.INF) -> void:
 	if dummy == null or not is_instance_valid(dummy) or not dummy.is_alive():
 		return
 	var c: Vector3 = dummy.center()
@@ -717,21 +778,29 @@ func _foe_wave(pw: Node3D) -> void:
 		if not is_instance_valid(pw) or bool(pw.get("held")):
 			return
 		var pd: Vector3 = pw.get("dir")
-		var to := c - pw.global_position
-		# 你那道没朝着木桩去（背对着放的 / 离得太远）：不还
+		# 你那道没朝着木桩去（背对着放的 / 离得太远）：不还。从你出手时站的地方量 —— 刀光生在人身前 1.6 米，
+		# 贴着木桩放（剑一按攻会先吸上去打一下，接着蓄）那道一出手就在木桩上 / 过了木桩，从刀光量就成了「背对着」（2026-12-17 修）
+		var to := c - (src if src.is_finite() else pw.global_position)
 		if to.length() > 60.0 or to.normalized().dot(pd) < 0.7:
 			return
 		k = float(pw.get("clash_k"))
 		aw = bool(pw.get("aw"))
 		d = -pd
-		# 已经有一道它的刀光迎面飞着：把那道的强度对齐就够了，不再多放
+		# 已经有一道它的刀光迎面飞着、还在你那道前头：把那道的强度对齐就够了，不再多放（已经擦肩过去的不算）
 		for o: Node in get_tree().get_nodes_in_group(CgWave.CLASH_GROUP):
-			if o != pw and is_instance_valid(o) and o.get("skip") == null and bool(o.get("aw")) == aw and not bool(o.get("held")) 					and (o.get("dir") as Vector3).dot(pd) < -0.5:
+			if o != pw and is_instance_valid(o) and o.get("skip") == null and bool(o.get("aw")) == aw and not bool(o.get("held")) \
+					and (o.get("dir") as Vector3).dot(pd) < -0.5 and ((o as Node3D).global_position - pw.global_position).dot(pd) > 0.5:
 				o.set("clash_k", k)
 				return
 	else:
 		d = (player.center() - c).normalized()
 	var from := c + d * 1.6
+	if pw != null:
+		# 贴脸放的：你那道已经到木桩跟前 / 穿过去了，照常从木桩身前放就和它擦肩而过（cg_wave 只认还在前头、迎面来的）——
+		# 挪到你那道正前方一点，一出手就顶上
+		var ahead := (from - pw.global_position).dot(-d)
+		if ahead < FOE_AHEAD:
+			from += -d * (FOE_AHEAD - ahead)
 	var sw: Vector3 = KitCg.cs_swing(d, "fwd")
 	KitCg.cs_fx(from, d, sw, k, aw, FOE_COL)
 	KitCg.cs_wave(from, d, sw, k, aw, FOE_COL, null, Callable())
@@ -860,6 +929,13 @@ func _check(chk: String, dt: float) -> int:
 		"fly":
 			_fly_tick()
 			return _sky_i + (1 if _landed else 0)
+		"ram":
+			# 加力烧起来算一下，撞穿房子再算一下（没加力、靠巡航速度撞穿的也认）
+			var fl := player.flight
+			var rammed := int(fl.stat["rams"]) > _ram0
+			if rammed or (fl.burn and fl.heat >= 0.3):
+				_burned = true
+			return (1 if _burned else 0) + (1 if rammed else 0)
 		"dash":
 			var d := player.is_dashing()
 			if d and not _dash_was:

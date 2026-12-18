@@ -24,27 +24,26 @@ extends RefCounted
 
 const Prog := preload("res://scripts/progression.gd")      # 区域境界档（mob_tag）；progression.gd 不 preload 本文件，不成环
 
-const MAX_REALM := 7
+const MAX_REALM := 8             # 2026-12-10 LV-90：加了第 9 段位「神格者」
 
 # ---------- 量级曲线 G(L) ----------
-const G_LV := 1.374              # 境内每级（= Hammer 1.1^(10/3)）
-const G_REALM := 2.0             # 每过一个境界再 ×2（Hammer 的 realmScale）
-const G_TAIL := 1.04             # 大乘 24 级以后每级（Hammer 照 1.374 长下去，99 级会溢出 int64）
-const G_TOP := 24
+## 2026-12-10 LV-90：每段位 10 级，回到 Hammer 的原样（每级 ×1.1、进新段位那一级再 ×2）；原来三级一境时每级 ×1.374（= 1.1^(10/3)）。
+## 每个段位合计 ×5.19 不变，各段位第 1 级的 G 和原来各境界第 1 级一样（结丹 7 级 → 共鸣者 21 级都是 9.44）；90 级 G ≈ 124 万（攻 12.4 亿）
+const G_LV := 1.1                # 段位内每级
+const G_REALM := 2.0             # 每过一个段位再 ×2（Hammer 的 realmScale）
+const G_TOP := 90
 
 
 static func G(lv: int) -> float:
-	var l := maxi(lv, 1)
-	if l <= G_TOP:
-		return pow(G_LV, float(l - 1)) * pow(G_REALM, float(clampi(int(floorf(float(l - 1) / 3.0)), 0, MAX_REALM)))
-	return G(G_TOP) * pow(G_TAIL, float(l - G_TOP))
+	var l := clampi(lv, 1, G_TOP)
+	return pow(G_LV, float(l - 1)) * pow(G_REALM, float(clampi(int(floorf(float(l - 1) / float(Prog.LV_PER_REALM))), 0, MAX_REALM)))
 
 
 # ---------- 攻击 / 气血 / 防御（主角光身） ----------
 const ATK_K := 1000.0
 const HP_K := 2500.0
 const DEF_K := 500.0
-const GEAR_ATK_CAP := 0.8        # 「攻」法宝加起来最多 +80%（「守」本来就封顶 60%）
+const GEAR_ATK_CAP := 1.2        # 装备「攻击」加起来最多 +120%（2026-12-10 装备系统：原「攻」法宝封顶 80%；「守」封顶 60%）
 
 
 static func base(realm: int) -> float:
@@ -70,15 +69,17 @@ const HP_CONV := 2960.0 / 48.0
 const ATK_CONV := 736.0 / 9.6
 const MOB_DEF_K := 100.0         # Hammer 1 级怪防 100 = 玩家攻的 1/10
 const A_NOM := 736.0             # 算主角防御系数时用的怪「名义攻击」（每 1 量级）；物种 / 精英 / 招式倍率都在公式外面
-const HP_K_MOB := 0.25           # 档内每级多几成血（同以前）
-const ATK_K_MOB := 0.2           # 档内每级多几成攻（同以前）
+## 2026-12-10 LV-90：档内改成每级按比例涨（原来三级一档时按 0.25 / 0.2 线性）。主角档内每级 ×1.1，怪只 ×1.06 / ×1.05：
+## 档首同级 = 主角（「同级兽 4 下死、一下掉 8.7%」照旧），到档尾主角强出约四成（原来是两到四成），越级的乐趣还在
+const HP_K_MOB := 0.06           # 档内每级血 ×1.06
+const ATK_K_MOB := 0.05          # 档内每级攻 / 防 ×1.05
 
 
-## 区域 ri、等级 lv 的怪的量级（k = 档内每级的线性增长）
+## 区域 ri、等级 lv 的怪的量级（k = 档内每级的增长比例）
 static func mob_scale(ri: int, lv: int, k: float) -> float:
 	var t: int = Prog.mob_tag(ri, lv)
-	var l0 := 3 * t + 1
-	return G(l0) * (1.0 + k * float(maxi(lv, 1) - 1)) / (1.0 + k * float(l0 - 1))
+	var l0 := Prog.LV_PER_REALM * t + 1
+	return G(l0) * pow(1.0 + k, float(maxi(lv, 1) - l0))
 
 
 static func mob_s_hp(ri: int, lv: int) -> float:
@@ -129,7 +130,7 @@ static func rel_bar_k(s: float, lv: int) -> float:
 
 
 # ---------- 灵力 ----------
-const MP_UNITS: Array[float] = [90.0, 95.0, 100.0, 106.0, 112.0, 118.0, 124.0, 130.0]   # 灵力池（单位）
+const MP_UNITS: Array[float] = [90.0, 95.0, 100.0, 106.0, 112.0, 118.0, 124.0, 130.0, 136.0]   # 灵力池（单位）；神格者 136
 const MP_REGEN_PER100 := 16.0    # 每 100 单位池子每秒回多少（满池 6.25 秒回满）
 
 
@@ -183,6 +184,7 @@ const SKILL_K := [
 	[1.0, 1.0, 1.0], [1.0, 1.0, 1.0],
 	[1.11, 2.0, 1.07], [1.13, 2.06, 1.14], [1.27, 2.02, 1.13],
 	[0.82, 1.27, 1.0], [1.39, 1.14, 1.57], [1.34, 0.86, 0.93],
+	[1.47, 0.95, 1.02],      # 神格者（2026-12-10 新加）：招式同超越者（打出来的单位一样），skill_g 多 ×1.1 → 倍率 = 超越者 × 1.1；实测后再调
 ]
 
 
@@ -264,7 +266,7 @@ const PVP_SUSTAIN := 25.0        # 之后每秒最多 25 点（高境界连发�
 ##     从满血到倒下，全中也要六秒上下，谁都来得及护体、瞬身、还手
 ##   · AI 陪练（十秒没等到真人时补位）：和玩家同境界同等级，气血 = ARENA_AI_HP 个招式单位（和真人那条 100 点的条差不多耐打），它出手按原样算在 100 点的条上
 const ARENA_UNIT := 2.4
-const ARENA_ADV_LV := 0.012
+const ARENA_ADV_LV := 0.0036       # 2026-12-10 LV-90：一段 10 级，每级 0.012 → 0.0036（一个段位的优势不变，差 33 级封顶）
 const ARENA_ADV_CAP := 0.12
 const ARENA_HIT_CAP := 14.0
 const ARENA_BURST := 26.0
@@ -300,4 +302,8 @@ static func power(realm: int, lv: int, fx: Dictionary) -> float:
 	var base_v := hp(lv) * 10.0 + atk(lv) * 25.0 + def(lv) * 50.0
 	var k := 0.5 + minf(float(fx.get("atk", 0.0)), GEAR_ATK_CAP) + clampf(float(fx.get("guard", 0.0)), 0.0, 0.6) \
 			+ 0.2 * clampf(float(fx.get("vital", 0.0)), 0.0, 1.2) + 0.05 * clampf(float(fx.get("seek", 0.0)), 0.0, 1.2)
+	# 2026-12-10 装备：暴击期望（扣掉人人都有的 5% / 50%）、三把兵器伤害的平均
+	if fx.has("crit_rate"):
+		k += maxf(float(fx["crit_rate"]) * float(fx.get("crit_dmg", 0.5)) - 0.025, 0.0) \
+				+ (float(fx.get("dmg_fist", 0.0)) + float(fx.get("dmg_sword", 0.0)) + float(fx.get("dmg_spell", 0.0))) / 3.0
 	return ceilf(base_v * k)

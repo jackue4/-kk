@@ -308,7 +308,7 @@ static func sfx(name: String, db := 0.0, pitch := 1.0) -> void:
 		return
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
-	p.volume_db = db
+	p.volume_db = db + 3.0      # 2026-12-15 换的新铃声比原来轻 3 dB
 	p.pitch_scale = pitch * randf_range(0.97, 1.03)
 	Vfx.root.add_child(p)
 	p.finished.connect(p.queue_free)

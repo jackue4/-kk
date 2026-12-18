@@ -33,6 +33,23 @@ var _fx: Array[MeshInstance3D] = []
 var _sync: Array = []                   # [源节点, 副本]：会动的东西（水车、主城的紫晶）每帧对一下
 var _drawn := 0                         # 门里画过几帧（自检用）
 var _prime := 0                         # >0：不管看不看得见都先画这么多帧（载入幕布后面把那边的着色器编掉）
+var _parked := false                    # PF-10c（M-12）：主城关着（hub_hall._pf10c_park）：不画、视口缩到最小
+var _hid_t := 0.0                       # PF-84：门连续多久没在画面里（秒）
+
+## PF-84：门不在画面里超过这么久，副本视口缩到 4×4（渲染目标 = 主画面 × scale_k² × 颜色 4 + 深度 4 字节 / 像素，一直占着）；
+## 门所在的场景关着（on = false，比如人在农场时主城这道门）立刻缩。再看到门时 _process 当帧按画面大小长回去、当帧画好，画面不变
+const PF84_IDLE_S := 2.0
+## --pf84-baseline：PF-84 的改动全走旧路（视口看不见也保持原尺寸；低内存档也建实时门）
+static var pf84_base := OS.get_cmdline_user_args().has("--pf84-baseline")
+
+
+## PF-84：低内存档（同 warmup.gd 的 Warm.low_mem：PF-86 做好判定之前用 --low-mem 参数代替）门不建实时视口、改静态流光门面。
+## 这项改画面（门里看不到对面），交用户确认（MO-Q2）；默认档不变
+static func pf84_static() -> bool:
+	if pf84_base:
+		return false
+	var w := load("res://scripts/warmup.gd") as GDScript
+	return w != null and bool(w.get("low_mem"))
 
 
 func _init() -> void:
@@ -71,14 +88,27 @@ func build(sources: Array, env: Environment, sun: DirectionalLight3D, attrs: Cam
 	for n: Variant in sources:
 		if n is Node:
 			_copy(n as Node)
-	# 门洞面片：QuadMesh 朝 +Z，摆在门洞正中
+	_build_face(_vp.get_texture())
+
+
+## PF-84（低内存档）：不建副本视口、不复制对面场景，门洞只画一层流光（farm_portal.gdshader 的 live = 0，参考 HEAD 版 build_static）；
+## 穿门（crossed / xfer）照旧
+func build_static() -> void:
+	_build_face(null)
+
+
+func _build_face(view: Texture2D) -> void:
+	# 门洞面片朝向来路，穿门和显示共用同一个门框坐标系。
 	_quad = MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(width, height)
 	_quad.mesh = qm
 	_mat = ShaderMaterial.new()
 	_mat.shader = SHADER
-	_mat.set_shader_parameter("view", _vp.get_texture())
+	# 农场和斗法场回程门都显示对面的实时画面，直接绑定副本视口。
+	# PF-84：低内存档没有副本视口（view = null），绑一张噪声图占位、live = 0 只画流光
+	_mat.set_shader_parameter("view", view if view != null else NOISE)
+	_mat.set_shader_parameter("live", 1.0 if view != null else 0.0)
 	_mat.set_shader_parameter("noise_tex", NOISE)
 	_mat.set_shader_parameter("size", Vector2(width, height))
 	_mat.set_shader_parameter("rim_a", Vector3(col_a.r, col_a.g, col_a.b))
@@ -185,6 +215,22 @@ func drawn() -> int:
 	return _drawn
 
 
+## PF-10c（M-12）：主城关掉时（进关卡 / 试剑台）停画、副本视口缩到 4×4（渲染目标原来是主画面的 0.45~0.55 倍大，一直占着），门面片藏起来；
+## 回主城放开，下次看得见门时 _process 按画面大小把视口长回去
+func park(on: bool) -> void:
+	_parked = on
+	if not on:
+		return
+	_prime = 0
+	if _vp != null:      # PF-84：低内存档的静态门没有视口，门面片照样藏
+		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_vp.size = Vector2i(4, 4)
+	if _quad != null:
+		_quad.visible = false
+	for f in _fx:
+		f.visible = false
+
+
 ## 自检用：藏起门前的特效（花瓣 / 溢光 / 门脚的光）、藏起门面片
 func set_fx_visible(v: bool) -> void:
 	for f in _fx:
@@ -219,13 +265,35 @@ func _seen(c: Camera3D) -> bool:
 	return false
 
 
-func _process(_dt: float) -> void:
-	if _vp == null:
+## PF-84：门面片（门洞那张，取副本画面的）有没有可能在屏幕上：在正面，且四个角不全在视锥同一个面外（保守：宁可多算看得见）
+func _face_on_screen(c: Camera3D) -> bool:
+	if c == null:
+		return false
+	var lc := frame.affine_inverse() * c.global_position
+	if lc.z <= 0.02:
+		return false                    # 背面：门面片是单面的
+	var corners := [frame * Vector3(-width * 0.5, 0.0, 0.0), frame * Vector3(width * 0.5, 0.0, 0.0),
+			frame * Vector3(-width * 0.5, height, 0.0), frame * Vector3(width * 0.5, height, 0.0)]
+	for pl: Plane in c.get_frustum():
+		var all_out := true
+		for q: Vector3 in corners:
+			if not pl.is_point_over(q):
+				all_out = false
+				break
+		if all_out:
+			return false
+	return true
+
+
+func _process(dt: float) -> void:
+	if _quad == null or _parked:
 		return
-	var c := get_viewport().get_camera_3d()
 	_quad.visible = on and not bool(_quad.get_meta("hold", false))
 	for f in _fx:
 		f.visible = on and not bool(f.get_meta("hold", false))
+	if _vp == null:
+		return                          # PF-84：低内存档的静态门，只跟着场景显隐
+	var c := get_viewport().get_camera_3d()
 	if _prime > 0 and c != null and not (on and _seen(c)):
 		_prime -= 1
 		_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -238,10 +306,24 @@ func _process(_dt: float) -> void:
 		_drawn += 1
 		return
 	var show := on and c != null and _seen(c)
+	if not show and not pf84_base and on and c != null and _vp.size.x <= 4 and _quad.visible and _face_on_screen(c):
+		show = true                     # PF-84：缩过的门又出现在画面里但离得远（不在 _seen 范围）：补画一帧再停，不显示 4×4 的糊色
 	if not show:
 		if _vp.render_target_update_mode != SubViewport.UPDATE_DISABLED:
 			_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		# PF-84：只在门面片确实不在屏幕上时缩（门面片藏着就立刻缩，在背面 / 出了视锥过 PF84_IDLE_S 秒再缩，免得镜头来回扫时反复重建）。
+		# 门在画面里但离得太远（> max_dist）时不缩：那时门里显示的是停画前最后一帧，缩了就会变成一块糊色
+		if not pf84_base and _vp.size.x > 4:
+			if not _quad.visible:
+				_vp.size = Vector2i(4, 4)
+			elif not _face_on_screen(c):
+				_hid_t += dt
+				if _hid_t >= PF84_IDLE_S:
+					_vp.size = Vector2i(4, 4)
+			else:
+				_hid_t = 0.0
 		return
+	_hid_t = 0.0
 	if _prime > 0:
 		_prime -= 1
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS

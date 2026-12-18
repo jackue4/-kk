@@ -898,6 +898,12 @@ func _draw_case(p: String) -> void:
 		check("刚开启灵页：先盖着载入页、按钮还没出", lv != null and is_instance_valid(lv) and not (pg0.get("_ui") as Control).visible)
 		await shot(p)
 	await wait(1.4)
+	# 2026-12-14：载入页换成斜条扫入 → 菱形窗打开（load_veil.gd），最短也要 1.44 秒（原来 0.82）；机器忙的时候（别的会话也在跑隐藏窗口）帧很长，
+	# 固定等几秒不准——改成等到它真撤掉（最多 40 秒），再多等一拍让按钮升上来
+	var tv0 := Time.get_ticks_msec()
+	while p == "drawidle" and is_instance_valid((ui.get("page") as Control).get("_loading")) and Time.get_ticks_msec() - tv0 < 40000:
+		await process_frame
+	await wait(0.8)
 	var pg: Control = ui.get("page")
 	if p == "drawidle":
 		check("星界搭好后载入页撤掉了", not is_instance_valid(pg.get("_loading")))

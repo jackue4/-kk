@@ -5,6 +5,7 @@ extends Node3D
 
 const CS := preload("res://scripts/combat_stats.gd")      # 2026-11-23 飘字换成大世界的口径（只改显示）
 const Profile := preload("res://scripts/raid_profile.gd")
+const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
 var kind := 0
 var max_hp := 400.0
@@ -18,7 +19,6 @@ var _wob_v := Vector3.ZERO
 var _flash := 0.0
 var _model: Node3D
 var _mat: StandardMaterial3D
-var _bar: MeshInstance3D
 var _respawn := 0.0
 ## 空战拳脚的击退（air_melee.gd）：浮空 / 巡游的木桩会被打退、击飞，撞地砸坑，随后自己飘回原位
 var _kv := Vector3.ZERO
@@ -68,21 +68,7 @@ func _ready() -> void:
 		ring.outer_radius = 0.46
 		_add(ring, wood, Vector3(0, 0.45, 0))
 
-	_bar = MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.0, 0.09)
-	_bar.mesh = qm
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.albedo_color = Color(0.95, 0.3, 0.25)
-	bm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bm.billboard_keep_scale = true
-	bm.no_depth_test = true
-	_bar.material_override = bm
-	_bar.position.y = 2.4
-	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_bar.layers = 0      # 2026-12-08 血改挂目标牌（scripts/vivid/target_tag.gd），头顶红条不画
-	add_child(_bar)
+	# 头顶不挂血条：血量在目标牌上（scripts/vivid/target_tag.gd；2026-12-17 老的头顶红条连代码删了）
 
 
 func _add(mesh: Mesh, mat: Material, pos: Vector3, rot_deg := Vector3.ZERO) -> void:
@@ -135,10 +121,11 @@ static func shown_dmg(n: Node, dmg: float) -> float:
 func take_hit(dmg: float, dir: Vector3, color: Color) -> void:
 	if not alive:
 		return
+	dmg = Crit.hit(dmg)      # 2026-12-14 通用暴击：掷一次，暴了已经乘上（scripts/crit.gd）
 	hp -= dmg
 	_flash = 1.0
 	_wob_v += Vector3(dir.x, 0.0, dir.z) * 7.0
-	Vfx.damage_number(aim_point() + Vector3(0, 0.8, 0), shown_dmg(self, dmg), color)
+	Vfx.damage_number(aim_point() + Vector3(0, 0.8, 0), shown_dmg(self, dmg), color, {"crit": Crit.take()})
 	if hp <= 0.0:
 		alive = false
 		_respawn = 2.5
@@ -150,7 +137,6 @@ func take_hit(dmg: float, dir: Vector3, color: Color) -> void:
 		var hit := aim_point() - dir.normalized() * 0.25
 		Vfx.shatter(_model, hit, dir, Color.WHITE.lerp(color, 0.55), 1.1, parts, 0.11)
 		_model.visible = false
-		_bar.visible = false
 		Vfx.ribbon_burst(hit, Vector3.UP, color, 8, 7.0, 160.0, 0.4)
 
 
@@ -169,7 +155,6 @@ func _process(dt: float) -> void:
 			alive = true
 			hp = max_hp
 			_model.visible = true
-			_bar.visible = true
 			_model.scale = Vector3.ONE * 0.01
 			var tw := create_tween()
 			tw.tween_property(_model, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -181,7 +166,6 @@ func _process(dt: float) -> void:
 	_wob += _wob_v * dt
 	_model.rotation.x = clampf(_wob.z * 0.16, -0.6, 0.6)
 	_model.rotation.z = clampf(-_wob.x * 0.16, -0.6, 0.6)
-	_bar.scale.x = maxf(hp / max_hp, 0.001)
 
 
 ## 击退位移：飞出去 → 减速 → 一段时间没再挨打就弹回原位；飞行途中砸到地面则砸坑停下

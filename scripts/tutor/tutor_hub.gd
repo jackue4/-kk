@@ -13,7 +13,7 @@ var ui: CanvasLayer = null
 var _chk := 0.0
 var _asking := ""
 var offers := 0            # 自检：问过几次
-var guide: Node3D = null   # 基础章学完后第一次在主城：去第一颗星球的引导（tutor_guide.gd）
+var guide: Node3D = null   # 基础章学完后第一次在主城：去涩谷传送门的引导（academy/ac_guide.gd）
 
 
 func _ready() -> void:
@@ -107,7 +107,7 @@ func _on_answer(act: String) -> void:
 		main.call("enter_tutorial", ch)
 
 
-## 主城引导：该引（Store.guide_due）、主城开着、主角能动 → 挂到星球组下（主城关 / 进农场跟着藏）
+## 主城引导：该引（Store.guide_due）、主城开着、主角能动 → 挂到大厅根节点下（主城关 / 进农场跟着藏）
 func _guide_tick() -> void:
 	if guide != null and is_instance_valid(guide):
 		return
@@ -117,13 +117,14 @@ func _guide_tick() -> void:
 	var hub: Variant = main.get("hub")
 	if hub == null or not is_instance_valid(hub) or not bool(hub.get("active")):
 		return
-	var pl: Variant = hub.get("planets")
 	var player: Variant = main.get("player")
-	if pl == null or not is_instance_valid(pl) or player == null or (player as Node).process_mode == Node.PROCESS_MODE_DISABLED:
+	if player == null or (player as Node).process_mode == Node.PROCESS_MODE_DISABLED:
 		return
-	guide = (load("res://scripts/tutor/tutor_guide.gd") as GDScript).new()
+	# 2026-12-11 超能学院大厅：引着走到涩谷传送门（scripts/academy/ac_guide.gd）。老主城引着飞星球那套 2026-12-12 随老主城删了
+	guide = (load("res://scripts/academy/ac_guide.gd") as GDScript).new()
 	guide.name = "TutorGuide"
 	guide.set("main", main)
 	guide.set("tutor_hub", self)
 	guide.set("player", player)
-	(pl as Node).add_child(guide)
+	guide.set("hub", hub)
+	((hub as Node).get("_root") as Node).add_child(guide)

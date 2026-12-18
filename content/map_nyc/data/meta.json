@@ -1,0 +1,186 @@
+{
+ "src": "_tasks/worlds/newyork_midtown（USGS 3DEP 1 米 + NYC Open Data BUILDING + OSM）",
+ "grid_deg": 28.078716951368314,
+ "origin_px": [
+  8.0,
+  1982.0396442108718
+ ],
+ "axes": "x = 沿横街往东、z = 沿大道往下城（街网转正，-z 是上城不是真北）",
+ "core": {
+  "x0": -512,
+  "z0": -512,
+  "size": 1024,
+  "res": 1.0,
+  "mesh_step": 2.0
+ },
+ "far": {
+  "x0": -2584,
+  "z0": -2496,
+  "w": 4680,
+  "h": 4680,
+  "res": 4,
+  "nx": 1171,
+  "nz": 1171,
+  "cls_nx": 1170,
+  "cls_nz": 1170,
+  "mesh_step": 8.0
+ },
+ "h_off": 20.0,
+ "sea": 0.0,
+ "classes": "0 空地（人行道 / 广场）1 水 2 绿地 3 道路（含桥）4 铁路 6 建筑 7 树林 8 沙滩 255 数据外",
+ "frame": {
+  "S": [
+   0.8823017668860345,
+   0.47068417452659456
+  ],
+  "D": [
+   -0.47068417452659456,
+   0.8823017668860345
+  ],
+  "O": [
+   1869.5924713178636,
+   1982.0396442108718
+  ],
+  "N": 3456
+ },
+ "buildings": 10071,
+ "roof_rects": 41676,
+ "boxes": 44421,
+ "water_towers": 182,
+ "billboards": 385,
+ "dk": {
+  "x0": -832,
+  "z0": -792,
+  "w": 1648,
+  "h": 1592,
+  "parts": 2141,
+  "blds": 2123
+ },
+ "cars": 517,
+ "landmarks": {
+  "Bryant Park": [
+   -192.0,
+   -160.0
+  ],
+  "Madison Square Garden": [
+   -757.1,
+   565.4
+  ],
+  "Times Square": [
+   -491.9,
+   -675.5
+  ],
+  "Hudson Yards": [
+   -1483.1,
+   602.4
+  ],
+  "Empire State Building": [
+   -102.8,
+   457.7
+  ],
+  "Chrysler Building": [
+   531.2,
+   -268.1
+  ],
+  "United Nations Headquarters": [
+   1194.0,
+   -396.2
+  ],
+  "Bank of America Tower": [
+   -398.2,
+   -278.9
+  ],
+  "432 Park Avenue": [
+   237.4,
+   -1398.9
+  ],
+  "Central Park Tower": [
+   -680.0,
+   -1493.2
+  ],
+  "Flatiron Building": [
+   32.3,
+   1335.4
+  ],
+  "One Vanderbilt": [
+   217.0,
+   -275.0
+  ],
+  "Grand Central Terminal": [
+   350.5,
+   -587.7
+  ],
+  "Jacob K. Javits Convention Center": [
+   -1766.1,
+   169.7
+  ],
+  "30 Rockefeller Plaza": [
+   -196.9,
+   -836.3
+  ],
+  "Vessel": [
+   -1578.5,
+   597.8
+  ],
+  "Queensboro Bridge": [
+   932.7,
+   -1480.8
+  ],
+  "最高的楼": [
+   -716.4,
+   -1519.1
+  ]
+ },
+ "landmark_models": {
+  "Empire State Building": {
+   "x": -80.0,
+   "z": 449.5,
+   "base": 13.84,
+   "data_h": 377.5832824707031,
+   "w": 150,
+   "d": 59,
+   "top": 456.8,
+   "note": "5 层裙楼、6 / 21 / 30 层收进、86 层主屋顶约 320 米、系泊塔到 373 米、天线到 443 米"
+  },
+  "Chrysler Building": {
+   "x": 523.5,
+   "z": -278.5,
+   "base": 7.13,
+   "data_h": 288.6486511230469,
+   "w": 63,
+   "d": 61,
+   "top": 326.1,
+   "note": "白砖塔身、不锈钢冠顶五层收分、尖顶到 319 米"
+  },
+  "One Vanderbilt": {
+   "x": 214.0,
+   "z": -280.0,
+   "base": 18.18,
+   "data_h": 427.0248107910156,
+   "w": 66,
+   "d": 62,
+   "top": 445.2,
+   "note": "四段收分的玻璃塔、屋顶约 397 米、尖顶到 427 米"
+  },
+  "Bank of America Tower": {
+   "x": -380.5,
+   "z": -282.5,
+   "base": 16.77,
+   "data_h": 270.5860595703125,
+   "w": 131,
+   "d": 63,
+   "top": 382.8,
+   "note": "屋顶约 255 米、尖顶到 366 米"
+  }
+ },
+ "spawn": [
+  10.0,
+  23.63536834716797,
+  -120.0
+ ],
+ "attribution": [
+  "地形: USGS 3D Elevation Program (3DEP)，美国政府公有领域数据",
+  "楼高: NYC Open Data（City of New York）",
+  "楼房/道路/水系: © OpenStreetMap contributors (ODbL)"
+ ]
+}

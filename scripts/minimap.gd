@@ -4,8 +4,8 @@ extends Control
 ##   一扫的半径比当前范围大时自动拉到远景，标记消失后回来；左上角一枚「识」字小印：朱红 = 神识可用，纸色 + 朱红弧 = 冷却进度。
 ##   扫的时候地图上画一圈往外扩的光波，扫到的东西按颜色一圈圈闪（出了范围的要紧目标贴边画个小箭头指方向）。
 ##   手机上第二根手指点也认（touch_controls.gd 转来 ui_touch，系统只把第一根手指当成鼠标）。
-## 底图：一张 48×48 的地形色小图（区域配色 + 高度明暗 + 水面 + 被破开的地方发暗），在工作线程里算（block_world.gd 的 map_colors），
-##   主角走出一段才重算一次，平移 / 旋转都在着色器里做，主线程每帧只改几个参数。
+## 底图：关卡载入时烘好的整张图（关卡或几何转接的 map_tex(p)），平移 / 旋转都在着色器里做，主线程每帧只改几个参数。
+##   （老大世界围着主角在工作线程里现算 48×48 小图——block_world.gd 的 map_colors——12-10 随木兰草原删了）
 ## 标记（每帧画，都是几十个小图形）：
 ##   · 主角：正中的白色箭头（指向身体朝向）
 ##   · 小怪红点、精英橙点带圈、Boss 红菱形（在场的会贴到边上指方向）
@@ -15,7 +15,7 @@ extends Control
 ##   · 传送阵：青色双圈（探明可用）/ 灰蓝问号圈（未探明），始终贴边指方向；最近的一座在地图下面写距离
 ##   · 「北」字标在圆环上
 ## 2026-11-24 搜打撤 PvP 新图（scripts/ex/ex_level.gd）：固定底图模式——关卡有 map_tex(p) 就用它载入时烘好的整图（按主角在哪一层换图），
-##   不再围着主角现算；撤离点从关卡的点表画（mgr 没有 _extracts 也行）；点一下 = 神识一扫，按住约半秒打开全屏大地图（关卡的 open_big_map，画法见下面的 BigMap；2026-11-27 改）。
+##   不再围着主角现算；撤离点从关卡的点表画（mgr 没有 _extracts 也行）；点一下 = 神识一扫。（全屏大地图 BigMap 是 ex_level 建的，12-10 随沙海 / 天工两关删了）
 ##   mgr 上的字段（_pickups / _mobs / _puppets / _bosses / _rivals / _allies / pings / _extracts / net_on / ex_col）没有就跳过，老大世界照旧。
 ## 故意不写 class_name：用 preload 引用。
 ## 2026-12-08 晴空漫画换风格（_tasks/vivid/STYLE.md「暗」档）：圆形底图垫一块深色斜切底板（细白边、左边一道粉条、右上黄绿小三角、
@@ -23,7 +23,6 @@ extends Control
 ##   小怪红点、精英橙点、Boss 红菱（都带墨边，压在亮地形上也看得清）；「识」字小印改成斜切小签（粉 = 可用、外面呼吸一圈黄绿；
 ##   深色 + 底边一道粉进度 = 冷却）；最近传送阵 / 撤离点的距离写在地图下面的黑色斜签里。
 ##   底板是单独一个子节点，只在半径变化时重画；标记一律合批（Painter.direct = false：老大世界原来逐个 draw_*，一帧几十次绘制调用）。
-##   全屏大地图（BigMap，搜打撤新图用）没动。
 ## 2026-12-08 晚 用户看了局内截图：「小地图不需要底框背景，简单一点」——斜切底板（连同粉条、黄绿角、「MAP //」「090M」）整块拿掉，
 ##   只剩圆形地图本体：外圈改成白环（着色器的 ring_col）+ 外侧一道墨色细线（压在亮天空 / 亮地形上也看得出边）；
 ##   刻度去掉，「北」留粉色小圆，「东南西」缩小、只描细墨边；「识」签和距离签直接挨着圆盘摆（不再贴在底板上）。
@@ -31,12 +30,10 @@ extends Control
 const SHADER := preload("res://shaders/minimap.gdshader")
 const Data := preload("res://scripts/raid_data.gd")
 const UiStyle := preload("res://scripts/ink_style.gd")      # 2026-11-24 界面重做：换成墨玉样式（接口同 ui_style.gd，见那个文件头）
-const MapDef := preload("res://scripts/ex/map_def.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
 const EDGE := Color(0.02, 0.025, 0.05, 0.9)   # 标记的墨色描边（压在亮的地形色上也分得出来）
 
-const TEX_N := 48
-const TEX_N_LITE := 28         # 没有线程的平台（网页版）：底图在主线程上算，分辨率低一些、不算坡向明暗
+const TEX_N := 8             # 关卡给底图之前垫的那张纯色小图
 const RANGES: Array[float] = [90.0, 260.0]
 const SPAN_K := 3.0            # 小图边长 = 地图半径 × 这个数（留出旋转和走动的余量）
 const SIZE := 178.0
@@ -50,16 +47,6 @@ var _mat: ShaderMaterial
 var _tex: ImageTexture
 var _tex_center := Vector2(1.0e9, 1.0e9)
 var _tex_span := 1.0
-var _task := -1
-var _gen_center := Vector2.ZERO
-var _gen_span := 1.0
-var _gen_bytes := PackedByteArray()
-var _lite := OS.has_feature("nothreads") or OS.get_cmdline_user_args().has("--sliced")
-var _n := TEX_N
-## 没有线程的平台：底图在主线程上分帧算，每帧只算一小段（一口气算完手机上要卡将近十分之一秒）
-const INC_US := 400            # 每帧最多花这么多微秒
-const INC_MIN := 12            # 每帧至少算这么多个像素
-var _inc_at := -1              # 算到第几个像素了（-1 = 没在算）
 var _fixed := false            # 固定底图模式（新图，关卡给整图）
 var _fixed_tex: Texture2D
 
@@ -76,18 +63,11 @@ func _ready() -> void:
 	_mat.shader = SHADER
 	_bg.material = _mat
 	add_child(_bg)
-	_n = TEX_N_LITE if _lite else TEX_N
-	var img := Image.create(_n, _n, false, Image.FORMAT_RGB8)
+	var img := Image.create(TEX_N, TEX_N, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.12, 0.13, 0.14))
 	_tex = ImageTexture.create_from_image(img)
 	_mat.set_shader_parameter("terrain", _tex)
 	_mat.set_shader_parameter("ring_col", Color(0.97, 0.975, 1.0))      # 2026-12-08 晚：外圈白环（没有底板了，圆盘自己就是边），外侧墨线由脚本画
-
-
-func _exit_tree() -> void:
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
 
 
 ## 点按 / 长按：鼠标（含系统把第一根手指当成的鼠标）和 touch_controls 转来的触点两路都收，谁先按下就只认谁那一路的抬起（同一下不会算两次）
@@ -153,21 +133,21 @@ func radius() -> float:
 	return r
 
 
-## 工作线程：算一张底图
-func _gen(world: Node3D, center: Vector2, span: float) -> void:
-	_gen_bytes = world.call("map_colors", center, span, _n, not _lite)
+var _lite := OS.has_feature("web") or OS.has_feature("mobile")
+var _rt := 0.0
 
 
 func _process(dt: float) -> void:
-	if mgr == null or mgr.player == null or mgr.level == null or mgr.level.world == null:
+	if mgr == null or mgr.player == null or mgr.level == null:
 		return
+	# 2026-12-10 LV-90：旧金山关卡（sf_level）没有体素世界 world，底图由几何转接 mgr.geo.map_tex 给
+	var mg0: Variant = mgr.get("geo")
+	if mgr.level.get("world") == null and not (mg0 is Object and (mg0 as Object).has_method("map_tex")):
+		return
+	var pf_t0 := Time.get_ticks_usec()
 	# 长按：切近景 / 远景（按住时就切，手指还没抬也看得到变化）
 	if _down and not _long_done and _now() - _down_t >= LONG_PRESS:
 		_long_done = true
-		if _fixed and mgr.level.has_method("open_big_map"):
-			_down = false      # 大地图盖住小地图，松手事件到不了这里：直接收掉这次按下
-			mgr.level.call("open_big_map")
-			return
 		_range_i = (_range_i + 1) % RANGES.size()
 		_auto_t = 0.0
 	# 神识刚扫了一下（点小地图或键盘 C）：半径比当前范围大就自动拉到远景，标记留多久就拉多久
@@ -177,14 +157,28 @@ func _process(dt: float) -> void:
 		_seen_scans = int(ss.scans)
 		if float(ss.wave_max) > RANGES[_range_i] * 0.95:
 			_auto_t = float(ss.cur["hold"])
+	# 2026-12-11 PK-01：网页 / 手机档一秒转 30 次（底图和标记一起转，不会错开）；每重画一次要新建一套顶点缓冲 + 一串字
+	if _lite:
+		_rt -= dt
+		if _rt > 0.0:
+			return
+		_rt = maxf(_rt + 0.0333, 0.0)
 	var p3: Vector3 = mgr.player.global_position
 	var p := Vector2(p3.x, p3.z)
 	var rng := radius()
 	var span := rng * SPAN_K
-	if (mgr.level as Object).has_method("map_tex"):
+	# 2026-12-10 LV-90：几何转接（mgr.geo）自己有底图的先用它（旧金山的 sf_raid_geo 烘，关卡本体 sf_level 不改）
+	var msrc: Object = mgr.level
+	var mg: Variant = mgr.get("geo")
+	if mg is Object and (mg as Object).has_method("map_tex"):
+		msrc = mg
+	if msrc.has_method("map_tex"):
 		# 固定底图：关卡载入时烘好的整图，按主角在哪一层换
 		_fixed = true
-		var mt: Dictionary = mgr.level.call("map_tex", p3)
+		var mt: Dictionary = msrc.call("map_tex", p3)
+		# 同房返厅时底图可能比标记层先退树，此帧没有可用纹理，不能继续索引已清空的字典。
+		if mt.is_empty():
+			return
 		var tx: Texture2D = mt["tex"]
 		if tx != _fixed_tex:
 			_fixed_tex = tx
@@ -194,42 +188,50 @@ func _process(dt: float) -> void:
 		_mat.set_shader_parameter("offset", (p - _tex_center) / _tex_span)
 		_mat.set_shader_parameter("zoom", rng / _tex_span)
 		_mat.set_shader_parameter("yaw", mgr.cam.yaw)
-		queue_redraw()
+		# PF-14e：标记层按门槛重画（和上面 PK-01 的网页 / 手机 30 Hz 叠着用：转到的那一帧再看标记要不要重画）
+		_redraw_gate(p, rng, ss)
+	# 关卡没给底图就不画（老大世界现算底图那条路 12-10 删了；现存关卡都有 map_tex）
+	pf14e_us += Time.get_ticks_usec() - pf_t0
+
+
+## PF-14e（R-21）：标记层（_draw：怪 / 掉落 / 传送阵 / 方位字 / 主角箭头 / 距离签 / 「识」签）不再每帧重画。
+## 底图（_bg 的着色器：offset / zoom / yaw）照旧每帧跟，标记层按约 18 Hz 重画；下面任一条满足就当帧立即重画，保证跟手：
+##   · 主角挪动折到图上超过 REDRAW_PX 像素（标记和底图最多错开这么多）；
+##   · 镜头转过 REDRAW_YAW（圆盘边上约 1.5 像素）——整张图跟着镜头转，转镜头时基本每帧都画；
+##   · 主角身体朝向（箭头）转过 REDRAW_BODY；
+##   · 看的范围变了（长按切近景 / 远景、神识自动拉远）；
+##   · 神识光波正在扩（wave_on），按帧画，免得光圈一跳一跳。
+## `--pf14e-baseline` 走改前逻辑（每帧 queue_redraw），给 _tasks/perf/pf14e_ui_cost.gd 对照。
+const REDRAW_MS := 55
+const REDRAW_PX := 4.0
+const REDRAW_YAW := 0.02
+const REDRAW_BODY := 0.05
+var _pf14e_base := OS.get_cmdline_user_args().has("--pf14e-baseline")
+var _rd_next_ms := 0
+var _rd_p := Vector2(1.0e9, 1.0e9)
+var _rd_rng := -1.0
+var _rd_yaw := 0.0
+var _rd_body := 0.0
+var pf14e_us := 0              # 探针读：_process + _draw 累计耗时（微秒）
+var pf14e_draws := 0           # 探针读：_draw 实际跑了几次
+
+
+func _redraw_gate(p: Vector2, rng: float, ss: Variant) -> void:
+	var now := Time.get_ticks_msec()
+	var yaw: float = mgr.cam.yaw
+	var vis: Variant = mgr.player.get("visual")
+	var body: float = (vis as Node3D).rotation.y if is_instance_valid(vis) and vis is Node3D else 0.0
+	var wave := ss != null and is_instance_valid(ss) and bool(ss.get("wave_on"))
+	if not _pf14e_base and not wave and now < _rd_next_ms and rng == _rd_rng \
+			and p.distance_to(_rd_p) / rng * (SIZE * 0.5 * 0.86) < REDRAW_PX \
+			and absf(angle_difference(_rd_yaw, yaw)) < REDRAW_YAW \
+			and absf(angle_difference(_rd_body, body)) < REDRAW_BODY:
 		return
-	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
-		if _gen_bytes.size() == _n * _n * 3:
-			_tex.update(Image.create_from_data(_n, _n, false, Image.FORMAT_RGB8, _gen_bytes))
-			_tex_center = _gen_center
-			_tex_span = _gen_span
-	if _inc_at >= 0:
-		var t0 := Time.get_ticks_usec()
-		var total := _n * _n
-		while _inc_at < total:
-			mgr.level.world.map_cells(_gen_center, _gen_span, _n, false, _inc_at, _inc_at + INC_MIN, _gen_bytes)
-			_inc_at += INC_MIN
-			if Time.get_ticks_usec() - t0 > INC_US:
-				break
-		if _inc_at >= total:
-			_inc_at = -1
-			_tex.update(Image.create_from_data(_n, _n, false, Image.FORMAT_RGB8, _gen_bytes))
-			_tex_center = _gen_center
-			_tex_span = _gen_span
-	if _task < 0 and _inc_at < 0 and (absf(span - _tex_span) > 0.5 or p.distance_to(_tex_center) > rng * (0.55 if _lite else 0.3)):
-		# 往前进方向多看一点：飞得快时重算赶得上
-		var v: Vector3 = mgr.player.velocity
-		_gen_center = p + Vector2(v.x, v.z).limit_length(rng * 0.5) * 0.4
-		_gen_span = span
-		if _lite:
-			_gen_bytes = PackedByteArray()
-			_gen_bytes.resize(_n * _n * 3)
-			_inc_at = 0
-		else:
-			_task = WorkerThreadPool.add_task(_gen.bind(mgr.level.world, _gen_center, span))
-	_mat.set_shader_parameter("offset", (p - _tex_center) / _tex_span)
-	_mat.set_shader_parameter("zoom", rng / _tex_span)
-	_mat.set_shader_parameter("yaw", mgr.cam.yaw)
+	_rd_next_ms = now + REDRAW_MS
+	_rd_p = p
+	_rd_rng = rng
+	_rd_yaw = yaw
+	_rd_body = body
 	queue_redraw()
 
 
@@ -247,6 +249,8 @@ func _painter() -> Painter:
 func _draw() -> void:
 	if mgr == null or mgr.player == null:
 		return
+	var pf_t0 := Time.get_ticks_usec()
+	pf14e_draws += 1
 	var pt := _painter()
 	var c := Vector2(SIZE, SIZE) * 0.5
 	var rad := SIZE * 0.5 * 0.86
@@ -306,7 +310,7 @@ func _draw() -> void:
 			continue
 		pt.circle(a2[0], 3.7, EDGE)
 		pt.circle(a2[0], 2.7, VK.RED)
-	# Boss：巢穴里的 + 游荡的
+	# Boss：巢穴里的（level_minimap 当 mgr 时是关卡里的 Boss）；游荡首领随木兰草原的老导演删了（2026-12-10）
 	for b: Variant in _arr("_bosses"):
 		if not (b is Dictionary) or not (b as Dictionary).has("state"):
 			continue
@@ -318,10 +322,10 @@ func _draw() -> void:
 			bp = (b["node"] as Node3D).global_position
 		if Vector2(bp.x, bp.z).distance_to(p) > 520.0:
 			continue
+		if bool((b as Dictionary).get("field", false)):      # 2026-12-16 野外精英：橙色小一号
+			_diamond((at.call(bp) as Array)[0], 5.5 if live else 4.5, Color(1.0, 0.6, 0.16) if live else Color(0.66, 0.42, 0.2))
+			continue
 		_diamond((at.call(bp) as Array)[0], 6.5 if live else 5.0, VK.RED if live else Color(0.55, 0.2, 0.26))
-	for m: Variant in mobs:
-		if is_instance_valid(m) and m.is_alive() and m.boss and m.roaming:
-			_diamond((at.call(m.global_position) as Array)[0], 6.5, VK.RED)
 	# 其他修士（AI）
 	for f: Variant in _arr("_rivals"):
 		if not is_instance_valid(f) or not f.is_alive():
@@ -390,13 +394,12 @@ func _draw() -> void:
 	if fixed_mgr:
 		# 2026-11-25 主干解耦（W2a）：新图跑老循环（raid_manager）——只画 mgr._extracts 里现在亮着的、同一层的那几座
 		# （轮换的古传送阵 / 灵石阵、打掉首领才亮的镇守阵、空间裂隙、破界符阵），不再画常亮的点表撤离点
-		var lay := MapDef.layer_at(p3)
+		# 2026-12-10 清理：原来按 ex/map_def.gd 的 layer_at（天工秘所「x > 600 算洞窟层」）只画同一层的，涩谷 / 旧金山是单层图，
+		#   主角或撤离点一过 x = 600 就被当成另一层藏掉了；现存地图都只有一层，不再按层过滤
 		for e2: Dictionary in mgr.get("_extracts"):
 			if not bool(e2.get("active", true)):
 				continue
 			var ep3: Vector3 = e2["pos"]
-			if MapDef.layer_at(ep3) != lay:
-				continue
 			var q4: Vector2 = (at.call(ep3) as Array)[0]
 			var k2 := str(e2.get("kind", "gate"))
 			var col2: Color = mgr.call("ex_col", k2)
@@ -411,7 +414,7 @@ func _draw() -> void:
 				near_ok = true
 	elif _fixed:
 		# 新图：撤离点随时开放、位置公开（照 DarkArea），直接画关卡点表里的
-		for mk: Array in mgr.level.call("map_marks", MapDef.layer_at(p3)):
+		for mk: Array in mgr.level.call("map_marks", "surface"):
 			if str(mk[1]) != "extract":
 				continue
 			var ep2: Vector3 = mk[0]
@@ -423,27 +426,6 @@ func _draw() -> void:
 			if d2 < near_d:
 				near_d = d2
 				near_ok = true
-	for e: Dictionary in ([] if _fixed else _arr("_extracts")):
-		var known: bool = e["known"]
-		var ok: bool = e["active"]
-		if known and not ok:
-			continue
-		var ep: Vector3 = e["pos"]
-		var q: Vector2 = (at.call(ep) as Array)[0]
-		var kind := str(e.get("kind", "gate"))
-		var col: Color = (mgr.call("ex_col", kind) if mgr.has_method("ex_col") else UiStyle.JADE) if known else Color(0.55, 0.65, 0.8)
-		pt.circle(q, 6.5, Color(0.03, 0.05, 0.08, 0.85))
-		pt.arc(q, 6.0, 0.0, TAU, 16, col, 1.6)
-		if known:
-			pt.circle(q, 2.6, col)
-		elif font != null:
-			pt.text(font, q + Vector2(-4.0, 4.5), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
-		if kind == "rift":
-			pt.arc(q, 8.5 + 2.0 * sin(tnow * 6.0), 0.0, TAU, 18, Color(col, 0.7), 1.4)
-		var d := Vector2(ep.x, ep.z).distance_to(p)
-		if d < near_d:
-			near_d = d
-			near_ok = known
 	# 神识（2026-11-23）：一扫的光波圈 + 扫到的东西一圈圈闪
 	var ss: Variant = mgr.get("shenshi")
 	if ss != null and is_instance_valid(ss):
@@ -532,6 +514,7 @@ func _draw() -> void:
 				pt.poly(VK.para(Rect2(Vector2(br.position.x, br.end.y - 5.0), Vector2(br.size.x * rk, 5.0)), 0.25), VK.PINK)
 			_ctext(pt, VK.title(), br.get_center() - Vector2(0.0, 2.0), "识", roundi(17.0 * tk), Color(1.0, 1.0, 1.0, 0.5))
 	pt.flush()      # 合批时：攒下的图形一次画完，再画字（老大世界逐个画过了，这里什么也不做）
+	pf14e_us += Time.get_ticks_usec() - pf_t0
 
 
 ## mgr 上的一个数组字段（没有就当空的：新图的管理器不一定有老大世界的全部字段）
@@ -578,144 +561,6 @@ func _star(q: Vector2, s: float, col: Color) -> void:
 func _diamond(q: Vector2, s: float, col: Color) -> void:
 	_pt.poly(PackedVector2Array([q + Vector2(0, -s - 1.5), q + Vector2(s + 1.5, 0), q + Vector2(0, s + 1.5), q + Vector2(-s - 1.5, 0)]), Color(0.05, 0.03, 0.03))
 	_pt.poly(PackedVector2Array([q + Vector2(0, -s), q + Vector2(s, 0), q + Vector2(0, s), q + Vector2(-s, 0)]), col)
-
-
-## 2026-11-24 新图的全屏大地图（ex_level.gd 的 open_big_map 建）：宣纸面板上铺这一层的整图，北朝上；
-## 画撤离点（青圈）、钥匙房（朱红方印 + 号，门开着是青框）、Boss（红菱 + 名）、洞口 / 光井（墨色三角）、地名、队友（青点）、自己（白箭头）。
-## 地下有洞窟的图右上角多一个「看洞窟 / 看地表」。点面板外面或「合上」关掉。手机上面板占满短边。
-## 2026-11-24 F_maps（I_int §6：网页档大地图开着时绘制调用 264~277）：标记合成一次绘制（Painter），字统一画在最上面；
-##   面板外的暗底 0.15 秒内由六成压到不透明（cover 0 → 1），盖严之后 ex_level 把 3D 渲染关掉（看不见的就不画），关图时还原。
-class BigMap extends Control:
-	signal closed
-	const COVER_T := 0.15
-	var level: Node3D
-	var font: Font
-	var mobile := false
-	var cover := 0.0              # 面板外暗底盖严了多少（1 = 不透明，ex_level 见了就关 3D）
-	var _ln := "surface"
-	var _panel := Rect2()
-	var _inner := Rect2()
-	var _btn_close: Button
-	var _btn_layer: Button
-	var _pt: Painter
-	var _sb: StyleBox             # 宣纸面板（只建一次，不每帧新建）
-
-	func _ready() -> void:
-		set_anchors_preset(Control.PRESET_FULL_RECT)
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		process_mode = Node.PROCESS_MODE_ALWAYS
-		_ln = str(level.get("layer"))
-		_pt = Painter.new(self)
-		_pt.direct = false
-		_sb = UiStyle.scroll(18.0, false)
-		_btn_close = Button.new()
-		_btn_close.text = "合上"
-		UiStyle.style_button(_btn_close, true)
-		_btn_close.add_theme_font_override("font", font)
-		_btn_close.add_theme_font_size_override("font_size", 26 if mobile else 20)
-		_btn_close.pressed.connect(func() -> void: closed.emit())
-		add_child(_btn_close)
-		_btn_layer = Button.new()
-		UiStyle.style_button(_btn_layer, true)
-		_btn_layer.add_theme_font_override("font", font)
-		_btn_layer.add_theme_font_size_override("font_size", 26 if mobile else 20)
-		_btn_layer.pressed.connect(func() -> void:
-			_ln = "cavern" if _ln == "surface" else "surface"
-			queue_redraw())
-		add_child(_btn_layer)
-
-	func _gui_input(e: InputEvent) -> void:
-		var tap := (e is InputEventMouseButton and (e as InputEventMouseButton).pressed) or (e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed)
-		if tap:
-			var pos: Vector2 = (e as InputEventMouseButton).position if e is InputEventMouseButton else (e as InputEventScreenTouch).position
-			if not _panel.has_point(pos):
-				closed.emit()
-			accept_event()
-
-	func _process(dt: float) -> void:
-		cover = minf(cover + dt / COVER_T, 1.0)
-		var vs := get_viewport_rect().size
-		var side := minf(vs.x - 24.0, vs.y - 24.0)
-		_panel = Rect2((vs - Vector2(side, side)) * 0.5, Vector2(side, side))
-		_inner = _panel.grow(-side * 0.06)
-		var bs := Vector2(118, 56) if mobile else Vector2(96, 42)
-		_btn_close.size = bs
-		_btn_close.position = Vector2(_panel.end.x - bs.x - side * 0.035, _panel.position.y + side * 0.012)
-		_btn_layer.size = Vector2(bs.x * 1.3, bs.y)
-		_btn_layer.position = Vector2(_panel.position.x + side * 0.035, _panel.position.y + side * 0.012)
-		_btn_layer.text = "看地表" if _ln == "cavern" else "看洞窟"
-		queue_redraw()
-
-	func _w2m(w: Vector3, c: Vector2, span: float) -> Vector2:
-		return _inner.position + (Vector2(w.x, w.z) - c + Vector2(span, span) * 0.5) / span * _inner.size
-
-	func _draw() -> void:
-		if level == null:
-			return
-		var pt := _pt
-		var vs := get_viewport_rect().size
-		# 底：贴图类的（暗底 / 宣纸面板 / 整图）先直接画，图形攒到 pt 里最后一次画完，字在最上面
-		draw_rect(Rect2(Vector2.ZERO, vs), Color(0.02, 0.02, 0.03, 0.6).lerp(Color(UiStyle.INK, 1.0), cover))
-		draw_style_box(_sb, _panel)
-		var mt: Dictionary = level.call("map_tex_layer", _ln)
-		var c: Vector2 = mt["center"]
-		var span: float = mt["span"]
-		draw_texture_rect(mt["tex"] as Texture2D, _inner, false)
-		pt.rect(_inner, UiStyle.LINE, false, 2.0)
-		var fs := 22 if mobile else 16
-		var mp: Dictionary = level.get("map")
-		var title := "%s · %s" % [str(mp.get("name", "")), "洞窟" if _ln == "cavern" else "地表"]
-		pt.text(font, Vector2(_panel.position.x, _panel.position.y + _panel.size.y * 0.045), title, HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x, fs + 6, UiStyle.TEXT_INK)
-		var k := _inner.size.x / 600.0
-		for mk: Array in level.call("map_marks", _ln):
-			var q := _w2m(mk[0], c, span)
-			if not _inner.grow(4.0).has_point(q):
-				continue
-			match str(mk[1]):
-				"extract":
-					pt.circle(q, 11.0 * k + 4.0, Color(0.03, 0.05, 0.08, 0.85))
-					pt.arc(q, 10.0 * k + 4.0, 0.0, TAU, 24, UiStyle.JADE, 2.5)
-					pt.circle(q, 4.0 * k + 1.5, UiStyle.JADE)
-					pt.text_outline(font, q + Vector2(10.0 * k + 6.0, 6.0), "撤", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.02, 0.03, 0.03))
-					pt.text(font, q + Vector2(10.0 * k + 6.0, 6.0), "撤", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiStyle.JADE.lightened(0.3))
-				"key", "key_open":
-					var s := 8.0 * k + 4.0
-					pt.rect(Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0), UiStyle.CINNABAR)
-					pt.rect(Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0), UiStyle.JADE if str(mk[1]) == "key_open" else UiStyle.LINE, false, 2.0)
-					pt.text(font, q + Vector2(-s, s * 0.55), str(mk[2]), HORIZONTAL_ALIGNMENT_CENTER, s * 2.0, fs - 4, UiStyle.PAPER)
-				"boss":
-					var s2 := 9.0 * k + 4.0
-					pt.poly(PackedVector2Array([q + Vector2(0, -s2 - 2), q + Vector2(s2 + 2, 0), q + Vector2(0, s2 + 2), q + Vector2(-s2 - 2, 0)]), Color(0.06, 0.02, 0.02))
-					pt.poly(PackedVector2Array([q + Vector2(0, -s2), q + Vector2(s2, 0), q + Vector2(0, s2), q + Vector2(-s2, 0)]), Color(0.92, 0.22, 0.18))
-					pt.text_outline(font, q + Vector2(s2 + 5.0, 6.0), str(mk[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.05, 0.02, 0.02))
-					pt.text(font, q + Vector2(s2 + 5.0, 6.0), str(mk[2]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.78, 0.7))
-				"link":
-					var s3 := 7.0 * k + 3.0
-					pt.poly(PackedVector2Array([q + Vector2(0, s3), q + Vector2(s3, -s3), q + Vector2(-s3, -s3)]), UiStyle.LINE)
-					pt.poly(PackedVector2Array([q + Vector2(0, s3 * 0.5), q + Vector2(s3 * 0.55, -s3 * 0.6), q + Vector2(-s3 * 0.55, -s3 * 0.6)]), UiStyle.GOLD)
-				"poi":
-					pt.text_outline(font, q + Vector2(-60, 6), str(mk[2]), HORIZONTAL_ALIGNMENT_CENTER, 120, fs, 5, Color(0.96, 0.93, 0.86, 0.9))
-					pt.text(font, q + Vector2(-60, 6), str(mk[2]), HORIZONTAL_ALIGNMENT_CENTER, 120, fs, UiStyle.TEXT_INK)
-		for mp2: Vector3 in level.call("mates"):
-			if str(level.call("layer_of", mp2)) == _ln:
-				var qm := _w2m(mp2, c, span)
-				pt.circle(qm, 7.0, Color(0.03, 0.06, 0.05))
-				pt.circle(qm, 5.2, UiStyle.JADE.lightened(0.15))
-		var pl: Node3D = level.get("player")
-		if pl != null and str(level.call("layer_of", pl.global_position)) == _ln:
-			var qp := _w2m(pl.global_position, c, span)
-			var vis: Node3D = pl.get("visual")
-			var yaw := vis.rotation.y if vis != null else 0.0
-			var up := Vector2(-sin(yaw), -cos(yaw))
-			var sd := Vector2(-up.y, up.x)
-			var sz := 13.0 if mobile else 10.0
-			pt.poly(PackedVector2Array([qp + up * sz * 1.3, qp - up * sz * 0.8 + sd * sz * 0.9, qp - up * sz * 0.3, qp - up * sz * 0.8 - sd * sz * 0.9]), Color(0.05, 0.05, 0.06))
-			pt.poly(PackedVector2Array([qp + up * sz, qp - up * sz * 0.6 + sd * sz * 0.65, qp - up * sz * 0.25, qp - up * sz * 0.6 - sd * sz * 0.65]), Color.WHITE)
-		# 图例
-		var ly := _panel.end.y - _panel.size.y * 0.025
-		var legend := "青圈 撤离点　朱印 禁室　红菱 首领　金角 洞口" if _ln == "surface" else "朱印 禁室　红菱 首领　金角 光井（上地表）"
-		pt.text(font, Vector2(_panel.position.x, ly), legend, HORIZONTAL_ALIGNMENT_CENTER, _panel.size.x, fs - 2, UiStyle.TEXT_SOFT)
-		pt.flush()
 
 
 ## 2026-11-24 F_maps（I_int §5 / §6）：标记合批的笔。网页（兼容渲染器）里每个 draw_circle / draw_arc / draw_colored_polygon 都是单独一次

@@ -132,7 +132,7 @@ func ready_k() -> float:
 func scan() -> bool:
 	if mgr == null or mgr.player == null or not bool(mgr.running):
 		return false
-	if mgr.trib_active() or not mgr.player.is_alive():
+	if mgr.cine_hold() or not mgr.player.is_alive():
 		return false
 	if not Unl.has("shenshi"):
 		# 2026-12-02 按等级开放：神识炼气二层开放（被动探明照旧）
@@ -162,7 +162,7 @@ func scan() -> bool:
 	_spawn_aura()
 	_spawn_ribbons()
 	_spawn_wisps()
-	Sfx.play("perfect", -7.0, 0.7 + 0.03 * float(cur_realm))
+	Sfx.play("scan_wave", -5.0, 0.94 + 0.02 * float(cur_realm))
 	Unl.mark_used("shenshi")
 	return true
 

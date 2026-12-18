@@ -162,7 +162,7 @@ func _paint_begin(aw: bool) -> void:
 	var b := _body()
 	if b != null:
 		b.call("set_paint", true)
-	Sfx.play("blade_draw", -10.0, 1.4)
+	Sfx.play("elem_light_cast", -10.0, 1.12)
 	_st("paint_begin", 1)
 	_paint_scan()
 
@@ -250,8 +250,7 @@ func _paint_fire() -> void:
 	JpFx.needles(from0, fwd, 0, aw, 3.4, 0.28, 0.07, 14)
 	CgFx.ring_warp(from0 + fwd * 3.0, fwd, 1.6, JpFx.glow(aw), 0.32, 0.04)
 	_cam(0.12, 3.0, 0.0)
-	Sfx.play("blade_cut", -6.0, 1.3)
-	Sfx.play("swing", -8.0, 1.6)
+	Sfx.play("inh_jinmang_poxie_sig", 0.0)
 	_st("ae_cast" if aw else "e_cast", 1)
 	stat["e_fired"] = n_fired
 
@@ -571,7 +570,7 @@ func _on_start(tag: String, id: String, aw: bool) -> void:
 				JpFx.warn(_r_at, R_R, 0.35 + R_WARN, false)
 				HeroFx.send(player, FX_SEAL_WARN, _r_at, Vector3.UP, R_R + 100.0 * 0.85)
 				stat["r_warn_ms"] = Time.get_ticks_msec()
-				Sfx.play("blade_draw", -6.0, 0.9)
+				Sfx.play("elem_light_cast", -6.0, 0.97)
 
 
 # ---------- 吃下去 / 觉醒开场 ----------
@@ -588,7 +587,7 @@ static func _eat_fx(c: Vector3, aw: bool) -> void:
 	JpFx.ring(c - Vector3.UP * 0.5, Vector3.UP, 0.8, 4.0, 0.4, aw, 0.5)
 	QiFx.wave(c, 4.0, JpFx.glow(aw), 0.35, false, 0.04)
 	JpFx.needles(c + Vector3.UP * 0.3, Vector3.UP, 0, aw, 3.0, 0.4, 0.07, 18)
-	JpFx.sfx("perfect", -8.0, 1.4)
+	JpFx.sfx("elem_light_cast", -8.0, 1.12)
 
 
 func intro_cine(_cine: Node) -> void:
@@ -628,7 +627,7 @@ func _z() -> void:
 	if b != null:
 		b.call("burn", 1)
 	_after(Z_FLY, func() -> void: _z_land(g))
-	Sfx.play("swing_heavy", -7.0, 1.1)
+	Sfx.play("elem_light_cast", -7.0, 1.03)
 	_st("z_cast", 1)
 
 
@@ -780,7 +779,7 @@ func _q(aw: bool) -> void:
 	if b != null:
 		b.call("burn", -1)
 	Sfx.play("block", -8.0, 1.6)
-	Sfx.play("perfect", -10.0, 1.2)
+	Sfx.play("elem_light_cast", -10.0, 1.06)
 	_cam(0.12, 2.0, 0.0)
 	_st("aq_cast" if aw else "q_cast", 1)
 	stat["q_pulled"] = pulled
@@ -845,6 +844,7 @@ func _foes_in_disk(g: Vector3, r: float) -> Array:
 # ---------- 终结 诛邪万芒 ----------
 
 func _fin_hit() -> void:
+	Sfx.fin("jinmang_poxie", F_PRE)
 	_fin_t = F_PRE + F_RAIN_T * 0.6
 	var g := _r_at if _r_at != Vector3.INF else _pick_point(F_RANGE, F_AHEAD)
 	_r_at = Vector3.INF

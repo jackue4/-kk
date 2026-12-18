@@ -1,11 +1,11 @@
 extends Node3D
 ## 搜打撤玩法管理器（挂在关卡 meadow_level.gd 下，场景是方块世界 block_world.gd）。核心循环：
 ##   进图 → 探索各区域、打小怪 / 精英 / Boss / 其他修士（AI）→ 捡装备、丹药、材料塞进背包（有格数上限）
-##   → 杀怪、吃丹药涨等级、突破境界，去更危险的区域搜更值钱的东西 → 找到「还亮着」的传送阵读条撤离，带走背包里的东西；
+##   → 杀怪涨等级、修为满了自动突破境界，去更危险的区域搜更值钱的东西 → 找到「还亮着」的传送阵读条撤离，带走背包里的东西；
 ##   中途陨落则背包清空。
 ## 2026-11-20 搜打撤三档改造（物品表 raid_items.gd、局外存档 raid_profile.gd、搜点 raid_search.gd、洞府界面 abode_ui.gd）：
 ##   · 备战：进图带着洞府里佩戴的法宝（最多 3 件，各有一项被动：攻 / 守 / 识 / 养）和随身丹符；死了法宝、背包全丢，储物戒里的保住
-##   · 大境界突破要破境丹：修为到瓶颈时背包 / 储物戒里有对应的丹、洞府灵石够布阵（起劫时扣）才起雷劫；回洞府修炼场也能突破
+##   · （大境界突破原来要破境丹 + 布阵灵石 + 雷劫；2026-12-10 整套删了：修为满了自动进下一境界，见 _cult_changed / _try_realm_up）
 ##   · 搜：地图上固定的陶罐 / 灵药圃 / 坟冢 / 禁制宝库 / 宗门宝罐，站旁边自动读条
 ##   · 撤：一局 20 分钟（禁地将闭）；古传送阵（每局随机亮 2 座，另有 1 座要献灵石）/ 首领阵（打掉巢穴首领才亮）/
 ##     第 10 分钟的空间裂隙（只开 2 分钟）/ 破界符（原地起阵、会暴露位置）；第 15 分钟起传送阵一座座熄灭，20 分钟困死在里面
@@ -13,13 +13,13 @@ extends Node3D
 ## 区域（raid_data.gd）：草原在中间，北 黄枫谷 / 东 血色禁地 / 南 云梦山 / 西 坠魔谷，越往后区域等级越高。
 ## 数值（2026-11-20 数值框架，数都在 progression.gd）：
 ##   · 局内等级 lv / xp 就是存档里的修为（Profile.cult），主角每级生命 +30%、伤害 +20%；每 3 级突破一个大境界
-##   · 2026-12-04 起不吃丹了（用户：「大世界打怪升级」）：杀怪当场涨修为（每局有上限、天道压制打折），死了也不丢；修为丹 / 回春丹 / 打坐全删，丹药只剩破境丹
+##   · 2026-12-04 起不吃丹了（用户：「大世界打怪升级」）：杀怪当场涨修为（每局有上限、天道压制打折），死了也不丢；修为丹 / 回春丹 / 打坐全删；2026-12-10 破境丹、渡劫也删了
 ##   · 怪的等级、掉落价值看「地点」（区域 + 深度，按刷新点算），不再随局内时间涨；巢穴首领打掉后那座巢穴空十分钟再来新的
 ##   · 刷怪导演：每秒攒点数（主角所在处越深越快），隔几秒在主角周围按点数买一拨怪；点数够多时买精英（点数 ×6、生命 ×4、伤害 ×2）
 ##   · 天道压制：境界高出所在区域时，心得打折（只在本机折算，PvP 不压）。2026-11-23 起不再压伤害（高境界回低区就是割草）
 ## 2026-11-23 数值重构（对标 Hammer，规格 _tasks/numbers_rework_20261123/numbers_spec.md）：怪的血 / 攻 / 防按「区域境界档」的量级（CS.mob_scale），
 ##   伤害走 Hammer 的 攻² / (攻 + 3.5·防)：主角打怪 player_dmg_vs、怪打主角 to_player_from 都要知道目标（_target_scale：区域 + 等级的纯函数，木偶两边算的一样）；
-##   PvP 另一套（CS.pvp_hit：发出去的是条上点数）；心得按怪的区域档放大（kill_exp / add_insight 都带区域 ri）；瓶颈照 Hammer 结转
+##   PvP 另一套（CS.pvp_hit：发出去的是条上点数）；心得按怪的区域档放大（kill_exp / add_insight 都带区域 ri）
 ##   · 每隔两三分钟来一次「天地异动」：一头游荡 Boss 找上门；各区域巢穴里另有镇守的 Boss（远处看得见光柱）
 ## 其他修士（AI，air_foe.gd）：主角周围常驻五六个，自己到处飞、找怪打；红名的见人就动手（同时最多两个围上来），
 ##   白名的各刷各的，被打了才翻脸。击败后掉储物袋。
@@ -27,14 +27,16 @@ extends Node3D
 ## 故意不写 class_name：用 preload 引用。
 
 const Data := preload("res://scripts/raid_data.gd")
+const Aid := preload("res://scripts/boss_aid/ba_aid.gd")      # 2026-12-15 BA-01 巢穴首领的 AI 助战
 const Mob := preload("res://scripts/raid_mob.gd")
+const Gear := preload("res://scripts/gear/gear.gd")      # 2026-12-10 装备系统（暴击 / 兵器伤害 / 套装效果）
+const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 const Pickup := preload("res://scripts/raid_pickup.gd")
 const AirFoe := preload("res://scripts/air_foe.gd")
 const AllyTeam := preload("res://scripts/ally_team.gd")     # AI 道友的大脑、分配和联机同步（2026-11-20 重做）
 const RaidHud := preload("res://scripts/raid_hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Combat := preload("res://scripts/combat.gd")
-const Tribulation := preload("res://scripts/tribulation.gd")
 const YuanyingCine := preload("res://scripts/yuanying_cine.gd")
 const Broadcast := preload("res://scripts/realm_broadcast.gd")
 const Items := preload("res://scripts/raid_items.gd")
@@ -43,6 +45,8 @@ const Search := preload("res://scripts/raid_search.gd")
 const ShenShi := preload("res://scripts/shen_shi.gd")      # 神识：被动探明 + 点小地图主动一扫（2026-11-23）
 const Camps := preload("res://scripts/raid_camps.gd")      # 2026-11-21 固定刷怪点（世界的一部分，不再围着人刷）
 const Prog := preload("res://scripts/progression.gd")
+const WX := preload("res://scripts/weapon_xp/wx.gd")      # 2026-12-17 武器经验
+const WxSk := preload("res://scripts/weapon_xp/wx_skill.gd")      # 2026-12-17 武器等级 → 技能开放 / 成长
 const InsightFx := preload("res://scripts/insight_fx.gd")
 const LootOrb := preload("res://scripts/loot_orb.gd")      # 2026-11-30 拾取光圈（让开一步再飞进身体）
 const CS := preload("res://scripts/combat_stats.gd")      # 战斗数值中枢（2026-11-20 夜）
@@ -53,11 +57,11 @@ const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 const InhStore := preload("res://scripts/inherit/inherit_store.gd")
 const FjWorld := preload("res://scripts/fajue/fj_world.gd")      # 2026-12-01 法诀的功法作为大世界掉落（掷 / 拾 / 结算都在那边）
 const FjStore := preload("res://scripts/fajue/fj_store.gd")
+const WorldClock := preload("res://scripts/world/world_clock.gd")      # 2026-12-10 常驻世界：系统时钟 / 按图的种子 / 哪些图是常驻的
 ## 2026-11-25 主干解耦（W2a，_tasks/decouple/CONTRACT.md 第 4 节）：同一个管理器也挂在新两关（ex_level.gd：沙海古墟 / 天工秘所）上跑修仙玩法。
-##   世界几何的差别收进 geo：大世界 = raid_geo.gd（原样转调 Data / Prog），新图 = ex/ex_geo.gd（点表、分档、深度）。
-##   凡是 `if geo.fixed:` 的分支都是新图专用；大世界走原来的代码（逐字不变）。新图的巢穴首领挂 ExBoss 技能大脑、归属走房主仲裁（net.ex_boss_*），见「新图首领」一节
-const RaidGeo := preload("res://scripts/raid_geo.gd")
-const ExGeo := preload("res://scripts/ex/ex_geo.gd")
+##   世界几何的差别收进 geo（点表、分档、深度）。2026-12-10 木兰草原 / 沙海 / 天工都删了，现在只有涩谷 city_raid/city_geo.gd、旧金山 sf_raid/sf_raid_geo.gd，
+##   都是 fixed（点表）、不循环、天色归关卡（own_atmo）；大世界那套（raid_geo.gd / ex_geo.gd、区域天色、循环换像、老巢穴、老导演）跟着删了。
+##   剩下的 `if geo.fixed:` 判断恒为真。巢穴首领挂 ExBoss 技能大脑、归属走房主仲裁（net.ex_boss_*），见「新图首领」一节
 const ExBoss := preload("res://scripts/ex/ex_boss.gd")
 const ExMobs := preload("res://scripts/ex/ex_mobs.gd")
 const UiStyle_GOLD := Color(0.86, 0.71, 0.40)
@@ -67,9 +71,7 @@ const ALLY_HP_UNITS := 39.6
 const AI_PREY_K := 0.6
 
 const BROADCAST_Y := 0.3       # 全屏播报的横幅中线在屏幕高度的几成处（左上角的信息牌下面、画面正中偏上）
-const EXTRACT_T := 6.0
 const EXTRACT_R := 6.0
-const CHEST_T := 1.2
 ## 撤离方式：读条秒数 / 名字 / 小地图颜色
 const EX_KINDS := {
 	"gate": {"t": 6.0, "name": "古传送阵", "col": Color(0.4, 0.95, 1.0)},
@@ -82,20 +84,17 @@ const EX_KINDS := {
 ## 2026-11-20 七点之二 / 三：拆成两个钟——
 ##   个人时间 run_t（从自己进图算，中途加入的人也有完整的 20 分钟）：只管 RAID_LEN 的倒计时、提示和困死；
 ##   房间时间 world_t()（全房间共用，net.room_t）：传送阵每 ROT_PERIOD 秒轮换一批，空间裂隙每 RIFT_PERIOD 秒在 RIFT_PHASE 处开 RIFT_LEN 秒。
-##   不再有「第 15 分钟起逐个熄阵」（RIFT_AT / DIM_AT / DIM_EVERY 只留着兼容，没人用了）
+##   不再有「第 15 分钟起逐个熄阵」
+##   2026-12-10 常驻世界（_world_map）：没有 RAID_LEN 这个局时长，只剩传送阵轮换 / 空间裂隙
 const RAID_LEN := 1200.0
-const RIFT_AT := 600.0
 const RIFT_LEN := 120.0
-const DIM_AT := 900.0
-const DIM_EVERY := 60.0
 const ROT_PERIOD := 300.0
 const RIFT_PERIOD := 600.0
 const RIFT_PHASE := 420.0
 const ROT_WARN := 30.0
-const GEAR_SLOTS := 3
 
 var level: Node3D            # MeadowLevel（大世界）/ ex_level.gd（新两关）
-var geo: RefCounted = null   # 世界几何转接（_ready 里按关卡建：raid_geo.gd / ex/ex_geo.gd）
+var geo: RefCounted = null   # 世界几何转接（建管理器的关卡转接先塞好：city_raid/city_geo.gd / sf_raid/sf_raid_geo.gd）
 var map_id := ""             # ex_level 设（新图 desert / lab）；大世界为空
 var player: Player
 var cam: CameraRig
@@ -106,7 +105,6 @@ var bag: Array = []
 var kills := 0
 var running := true
 var region := 0
-var at_sea := false           # 人在外海上（循环世界里陆地之外的那片海；这时 region 是 0）
 var _fixed_layer := ""        # 新图：主角在哪一层（换层时题字、重置压制 / 越档提示）
 var _cine_seen: Variant = null   # 已经接上播报的那场结婴演出
 var _bc: Node = null             # 等着亮出来的全屏播报
@@ -114,24 +112,24 @@ var extract_k := 0.0          # 撤离读条 0~1
 var extract_kind := ""        # 正在读条的那座阵是哪种（EX_KINDS）
 var search_k := 0.0           # 搜点读条 0~1
 var stash_total := 0          # 洞府里的灵石（结算界面显示）
-var gear: Array = []          # 佩戴着的法宝（死了全丢）
+var gear: Array = []          # 穿着的装备（2026-12-10 起鉴定过的永远不丢，见 raid_profile.gd）
 var ring: Array = []          # 储物戒（死了也保住）
-var fx := {"atk": 0.0, "guard": 0.0, "seek": 0.0, "vital": 0.0}   # 法宝被动加起来
+var fx: Dictionary = Gear.fx_empty()   # 装备属性加起来（Gear.fx：atk / guard / seek / vital + 暴击 / 兵器伤害 / 套装…）
+var _bulwark_t := 0.0         # 壁垒 4 件：格挡 / 护体成功后还剩几秒减伤
+var _chant_t := 0.0           # 咏唱 4 件：法术回转完后还剩几秒增伤
+var _chant_was := false
+var _ev_hooked := false
 var search: Node3D            # raid_search.gd
 var shenshi: Node3D           # shen_shi.gd（神识）
-var camps: RefCounted         # raid_camps.gd：固定刷怪点；camps.on = false（--spawn-old）是改之前的导演一拨拨围着人刷
+var camps: RefCounted         # raid_camps.gd：固定刷怪点（点表模式，恒开）
 var reveal_t := 0.0           # 寻宝符还亮几秒
 var pings: Array = []         # 小地图上闪的点：[位置, 种类 0 别人撤离 / 1 裂隙 / 2 宝库破禁, 剩余秒数]
-var _need_key := -1           # 卡在瓶颈、缺破境丹时要去的境界
 var _rift_on := false
-var _dim_n := 0               # 已经熄了几座（2026-11-20 起不再熄阵，留着兼容）
 var _solo_t := 0.0            # 单人时的房间时间（联机用 net.room_t）
 var _solo_seed := 0           # 单人时的轮换种子（联机用房主的 net.seed_v）
 var _rot_k := -1              # 现在是第几轮传送阵
 var _warned := {}             # 时间线上已经播过的提示
 var _ex_ping_t := 0.0
-var _loadout_n := 0
-var _float_n := 0               # 飘字错开用的序号
 ## 掉落物不再自动拾取（2026-11-20）：走到 PICK_R 米内，屏幕右侧一件一张小卡片（图标 + 名字，raid_hud.gd），点卡片拾取
 const PICK_R := 3.6
 const INH_MAGNET_R := 4.2       # 2026-11-27 上古传承：地上的传承材料 / 碎片（图标掉落）走到这么近就自己飞过来记账（不占格、不用点拾取）
@@ -141,7 +139,6 @@ var near_loot: Array = []       # 离得够近的掉落物（近的在前，最�
 var lv := 1                   # 局内等级（2026-11-20 起 = 存档里的修为等级，_sync_cult 从 Profile 抄过来）
 var xp := 0.0                 # 当前等级已攒的经验（同上）
 var run_t := 0.0              # 局内时间（秒）：每个人从自己进图算（联机中途加入也有完整的 20 分钟）
-var clears := 0               # 已击败的巢穴首领数（2026-11-20 起只是个计数，不再影响任何数值）
 ## 本局杀怪涨了多少修为（2026-12-04 起杀怪当场进修为，这里只是记账：每局上限 insight_cap、结算界面报数；变量名沿用当年的「心得」）
 var insight := 0.0
 var _insight_full := false    # 「本局修为已满」提示过了
@@ -155,22 +152,13 @@ var here_tag := 0
 var _tag_told := -1           # 进了这一区之后已经按哪一档提示过「境界不足」（换区重置）
 ## 2026-11-23：最近一次 player_dmg_vs 的「实伤 / 原始伤害」（hud.gd 的连击伤害按它折成和飘字同一个口径）
 var dmg_ratio := 1.0
-## 2026-11-23：渡劫失败后 60 秒内不自动再起劫（免得接着杀怪又被扣一次布阵灵石）；到点了还在瓶颈就照常再起
-var _trib_hold := 0.0
-var _trib_lv0 := -1           # 渡劫成功、结转进新境界后，等雷劫收场（_end_trib）再按修为变化走一遍（结转可能连升几级 / 直接灌满新境界）
 var _carry_told := false      # 「同行道友境界高出此地，心得打折」提示过了
 ## 2026-11-20 数值框架：天道压制（境界高出所在区域）；只在本机折算心得（2026-11-23 起不再压伤害），不改怪的等级 / 血量
 var sup_gap := 0
 var _sup_told := 0            # 进了这一区之后已经按几档压制提示过
-## 2026-11-20 数值框架：禁地里渡劫要布阵的灵石（Prog.break_cost）：够不够、GM 渡劫免费
-var _need_ls := -1            # 破境丹有了、灵石不够时要去的境界（-1 = 没有）
-var _trib_free := false       # 这一场是 GM 起的（不收灵石）
-var _cave_trib_told := false  # 新图：「洞中引不来雷劫」提示过了（出洞后重置）
 ## 普通小怪倒下时掉一件东西的几率（2026-11-20 晚：0.55 → 0.2。怪加密以后一局杀得多了一倍，按原来的几率一局要掉上百件，背包才 12 格，
 ## 满地都是捡不完的东西；精英 / 首领的箱子不变）
 const KILL_DROP := 0.2
-const LAIR_BACK := 600.0      # 巢穴打空后多少秒（个人局内时间）来新的镇守
-const LAIR_SPAWN_R := 200.0   # 走到巢穴多近才刷镇守（要比建别人名下怪的木偶的 220 米小：先看见别人那头，免得各刷一头）
 
 var _rng := RandomNumberGenerator.new()
 var _mobs: Array = []            # 里面可能有刚被销毁的，遍历时一律先 is_instance_valid
@@ -192,13 +180,13 @@ var net: Node = null
 var _nid := 0                   # 我名下的怪的编号
 var _puppets := {}              # 主人 id × 100000 + 怪编号 → 别人名下的怪的木偶
 var _drops := {}                # 联机：掉落物编号 → 掉落物节点（全房间共享）。编号的计数在 net.drop_n（整个房间不重来）
-var _spec := {}                 # 联机：别人的雷劫在我这边的旁观版（玩家编号 → 节点）
 var _killer := 0                # 最近打中我的玩家（我要是死了，背包归他）
 var _killer_t := -99.0
-var _in_trib := false           # 雷劫进行中（已释放的节点和 null 比较为真，不能拿 _trib 判空）
-var _trib: Tribulation = null   # 正在渡的雷劫
-var _trib_to := -1              # 经验攒满、等着渡劫要去的境界（-1 = 没有）
-var _credits := 140.0
+## 2026-12-10 不再渡劫：修为跨进了新境界（存档里已经升了）→ 等主角手上没有演出（大招 / 光遁 / 对波）再换境界、放升阶特效
+var _realm_up := -1             # 等着换的境界（-1 = 没有）
+var _realm_pw0 := 0.0           # 换境界前的战力（飘「战力 A → B」用）
+var _cine_hold := false         # 结婴演出在播：怪定住、局内时间停（演出放完 _end_cine_hold）
+var _credits := 140.0          # 只剩自检开关：压到 < -1000（或 _wave_t 拉到 > 900）= 刷怪点不建新怪（cel_shot / city_raid_test / promo 在设）
 ## 修为光点（insight_fx.gd）：杀怪那一刻修为就记上了；信息牌上本局修为显示的是 insight_shown——光点飞到身上才加，跟着一颗颗往上跳
 var insight_shown := 0.0
 var _ins_fx: Node = null
@@ -207,53 +195,22 @@ var n_spilled := 0              # 自检用：开箱爆出来过几件
 ## 2026-11-26 上古传承：本局拿到的启灵材料 {shougu / lingjing / guhun: n} 和各阶碎片（不占背包格，结算时按成败入账）
 var inh_mats := {}
 var inh_shards: Array = [0, 0, 0, 0, 0]      # §十八：局里捡的五阶碎片 [凡, 灵, 玄, 天, 神]
-var inh_exp_total := 0          # 本局记上的熟练经验（显示 / 自检；账在 player.fruit.run_exp，结算时取走）
 var _inh_fl: Array = []         # 头顶「传承熟练 +N」飘字 [{label, t, v}]
 var _inh_warm := 3              # 头几帧把飘字要用的字排一遍
-var _wave_t := 2.5
-var _elite_t := 25.0             # 离下一只精英还有几秒（spawn_wave）
-var _event_t := 120.0
+var _wave_t := 2.5             # 同上（audio_director / promo 在设）；老导演的波次计时，导演删了
 var _rival_t := 1.0
 var _feed_t := 4.0
 var _names: Array = []
 var _allies: Array = []       # AI 队友（匹配不到真人时补位）
 var ally_team: AllyTeam = AllyTeam.new()
-var _sky_top := Color(0.20, 0.44, 0.86)
-var _sky_hor := Color(0.76, 0.87, 0.98)
-var _sky_cloud := 0.5
-var _bolt_t := 2.0            # 魔渊：下一道闪电还有多久
-var _bolt_flash := 0.0
-var _mote := Color(1.0, 0.8, 0.35)
-var _sun_to := Vector3(0.56, 0.59, 0.58)   # 指向日头的方向（跟着区域渐变）
-var _sun_size := 1.0
-# 「看得清」的那组参数当前的值（raid_data.gd 的 LOOK，跟着区域渐变）
-var _lk_shadow := 0.86
-var _lk_fill := Color(0.0, 0.0, 0.0)
-var _lk_hs := Color(1.0, 1.0, 1.0)
-var _lk_hg := Color(0.84, 0.84, 0.88)
-var _lk_expo := 1.05
-var _lk_sat := 1.16
-var _lk_con := 1.1
-var _lk_ao := 1.3
-var _lk_rim := 0.0
-var _lk_rc := Color(1.0, 1.0, 1.0)
-var _lk_vortex := 0.0
-var _vortex_dir := Vector3(-0.8, 0.55, 0.0)
-## 兼容渲染器（网页 / 手机）里带影子的主光是另起一遍、在 sRGB 空间叠加到画面上的：同样的能量，受光面比桌面亮得多
-## （实测一块灰面，环境光 0.5 + 主光 0.5：桌面是 0.50，兼容渲染器是 0.72）。把主光压到这个比例、影子浓度按 _compat_shadow 换算，
-## 受光面和影子里的亮度就和桌面对上了（各种朝向下差一成以内）。-1 = 还没查过渲染器；桌面是 1。
-const COMPAT_SUN_K := 0.11
-var _sun_k := -1.0
 
 
 func _ready() -> void:
 	_rng.randomize()
 	FjStore.bag_reset()      # 2026-12-01 法诀：这一趟的功法背包从空开始
-	if geo == null:
-		geo = ExGeo.new(level, map_id if map_id != "" else str(level.get("map_id"))) if (level as Object).has_method("points") else RaidGeo.new()
-	if geo.fixed:
-		map_id = str(geo.map_id)
-		region = geo.region_of(level.spawn_point())      # 主角这时还没挪到出生点（main 在关卡进树之后才摆），按出生点算
+	# geo 由建管理器的关卡转接先塞好（涩谷 city_raid.gd → city_geo.gd、旧金山 sf_raid.gd → sf_raid_geo.gd；都是 fixed）
+	map_id = str(geo.map_id)
+	region = geo.region_of(level.spawn_point())      # 主角这时还没挪到出生点（main 在关卡进树之后才摆），按出生点算
 	_env = level.env
 	_sun = level.sun
 	_mob_root = Node3D.new()
@@ -277,26 +234,12 @@ func _ready() -> void:
 	add_child(_orb_fx)
 	if player.fruit != null and player.fruit.has_method("take_exp"):
 		player.fruit.call("take_exp")      # 2026-11-26 上古传承：上一局没走到结算（中途关掉 / 断线）攒下的熟练经验不带进这一局
-	_event_t = _rng.randf_range(110.0, 150.0)
 	_solo_seed = _rng.randi() & 0x7fffffff
 	_setup_pois()
 	_update_here(player.global_position)
-	if net_on():
+	if net_on() or (net != null and bool(net.get("migrating"))):      # 2026-12-10 常驻世界：载入时正赶上换人撑联机（net 这会儿断着）也先挂上，换完 net 重新接上
 		net.enter_world(self)
 		## 2026-11-20 数值框架：局内时间各算各的（不再继承房主的 run_t）；巢穴会重生，也不再继承房间里「已打掉」的永久状态（net.cleared）
-		# 中途加入：已经被破开的地形（新图的破坏走 Destruct 自己的同步，这两样只在循环大世界上应用）
-		if geo.loop and not (net.pending_dug as Dictionary).is_empty():
-			level.world.apply_dug(net.pending_dug)
-			net.pending_dug = {}
-		# 2026-11-20 修：房主在主城那段时间别人斗法炸的坑（要按地形算，到这里才炸；和 meadow_level 的 _flush_blasts 同一个坑形）
-		if geo.loop and not (net.pending_blasts as Array).is_empty():
-			var ch := {}
-			for b: Variant in net.pending_blasts:
-				var br := clampf(float((b as Array)[1]), 2.0, 6.0)
-				level.world.crater_changes((b as Array)[0], br, br * 0.55, ch)
-			if not ch.is_empty():
-				level.world.apply_dug(ch)
-			net.pending_blasts = []
 		# 中途加入：地上现有的掉落物
 		for e: Variant in net.pending_drops:
 			net_drop(str(e[0]), e[1], e[2], e[3], str(e[4]))
@@ -307,7 +250,6 @@ func _ready() -> void:
 	ring = lo["ring"]
 	for it: Dictionary in lo["carry"]:
 		bag.append(it)
-	_loadout_n = gear.size() + (lo["carry"] as Array).size()
 	_recalc_fx()
 	stash_total = Profile.lingshi()
 	search = Search.new()
@@ -319,11 +261,8 @@ func _ready() -> void:
 	shenshi.mgr = self
 	add_child(shenshi)
 	camps = Camps.new(self)
-	camps.on = not OS.get_cmdline_user_args().has("--spawn-old") and (not Profile.test_mode() or OS.get_cmdline_user_args().has("--camps"))
-	if geo.fixed:
-		# 新图：刷怪点用关卡的点表（老导演按扇区找怪池，新图上不成立，恒开刷怪点；自检要压住刷怪就照旧把点数压成负的）
-		camps.use_points(geo.camp_points(), map_id)
-		camps.on = true
+	# 刷怪点恒开、用关卡的点表（geo.camp_points）；老导演（spawn_wave）随木兰草原删了。自检要压住刷怪就照旧把点数压成负的（_credits）
+	camps.use_points(geo.camp_points(), map_id)
 	hud = RaidHud.new()
 	hud.font = font
 	hud.mgr = self
@@ -331,32 +270,96 @@ func _ready() -> void:
 	add_child(hud)
 	player.melee.hp = player.melee.HP_MAX
 	_last_hp = player.melee.hp
-	if geo.fixed:
-		var sp0: Vector3 = level.spawn_point()
-		region = geo.region_of(sp0)
-		_fixed_layer = str(geo.layer_of(sp0))
-		hud.title(geo.map_name(), _fixed_sub(sp0), Color(1.0, 0.86, 0.6), "境")
-	else:
-		hud.title("木兰草原", "暮色草海", (Data.REGIONS[0]["light"] as Color).lerp(Color.WHITE, 0.3))
-	if gear.is_empty() and bag.is_empty():
-		hud.toast("空手入境：死了也不亏，找到亮着的传送阵才能带走东西", UiStyle_GOLD)
-	else:
-		var names: Array = []
-		for it: Dictionary in gear:
-			names.append(str(it["name"]))
-		hud.toast("佩戴 %s　随身 %d 件　死了法宝和背包都会丢" % ["、".join(names) if not names.is_empty() else "无", bag.size()], UiStyle_GOLD)
-	hud.toast("禁地 20 分钟后封闭，记得撤离", Color(1.0, 0.75, 0.5))
-	# 带着满格的修为进来（大厅里服丹服到了瓶颈）：身上有破境丹、灵石够布阵就直接起雷劫，不够就提示
-	if _at_cap():
-		_bottleneck(player.realm_idx + 1)
+	var sp0: Vector3 = level.spawn_point()
+	region = geo.region_of(sp0)
+	_fixed_layer = str(geo.layer_of(sp0))
+	hud.title(geo.map_name(), _place_sub(str(geo.layer_name(sp0)), sp0), TITLE_DOT)
+	# 2026-12-17 负责人：进关卡右上角一堆说明（空手入境 / 想待多久待多久 / 禁地几分钟封闭）太繁琐，不要了，只留地名提示
 
 
-## 佩戴的法宝变了：重算被动。announce = 局内换了法宝（2026-11-23 照 Hammer 提示一下战力变化）
+## 穿的装备变了：重算属性。announce = 局内换了装备（2026-11-23 照 Hammer 提示一下战力变化）
 func _recalc_fx(announce := false) -> void:
 	var pw0 := CS.power(player.realm_idx, lv, fx) if announce else 0.0
-	fx = Items.fx_total(gear)
+	fx = Items.fx_total(gear, lv)
+	_gear_meta()
 	if announce:
 		_power_toast(pw0, CS.power(player.realm_idx, lv, fx))
+
+
+## 2026-12-10 装备：别的系统要用的数挂在主角身上（meta，免得改 player.gd）——
+##   gear_mp_k 能量回复倍数（air_caster）、gear_morph 变身充能（fruit_layer 冷却 ÷ 1+它）、gear_sym4 共生 4 件（变身 +3 秒、击败续时）、
+##   gear_chant4 咏唱 4 件（fj_caster 回转 ×0.7）
+func _gear_meta() -> void:
+	if player == null:
+		return
+	player.set_meta("gear_mp_k", 1.0 + float(fx.get("energy", 0.0)))
+	player.set_meta("gear_morph", float(fx.get("morph", 0.0)))
+	player.set_meta("gear_sym4", Gear.has4(fx, "symbiosis"))
+	player.set_meta("gear_chant4", Gear.has4(fx, "chant"))
+	if not _ev_hooked and player.melee != null:
+		_ev_hooked = true
+		player.melee.combat_event.connect(_on_gear_event)
+
+
+## 壁垒 4 件：格挡 / 弹反 / 完美闪避 / 空战护体成功 → 4 秒减伤
+func _on_gear_event(kind: String, _info: Dictionary) -> void:
+	if kind in ["block", "parry", "perfect_dodge", "air_guard", "air_parry"] and Gear.has4(fx, "bulwark"):
+		_bulwark_t = 4.0
+
+
+## 每帧：壁垒 / 咏唱计时
+func _gear_tick(delta: float) -> void:
+	_bulwark_t = maxf(_bulwark_t - delta, 0.0)
+	_chant_t = maxf(_chant_t - delta, 0.0)
+	var fj: Node = player.fajue if player != null else null
+	var rc := fj != null and bool(fj.get("recharging"))
+	if _chant_was and not rc and Gear.has4(fx, "chant"):
+		_chant_t = 3.0      # 回转刚转完
+	_chant_was = rc
+
+
+## 共生 4 件：变身中每击败一个敌人变身 +1 秒（这一回最多 +5）
+func _sym_kill() -> void:
+	if not Gear.has4(fx, "symbiosis") or player.fruit == null or not bool(player.fruit.get("active")):
+		return
+	var add := float(player.fruit.get_meta("sym_add", 0.0))
+	if add >= 5.0:
+		return
+	player.fruit.set("fruit_t", float(player.fruit.get("fruit_t")) + 1.0)
+	player.fruit.set_meta("sym_add", add + 1.0)
+
+
+## 现在手上这把的伤害加成（拳 / 剑 / 法术；变身中 = 变身伤害）
+func _wpn_dmg() -> float:
+	if player == null:
+		return 0.0
+	if player.fruit != null and bool(player.fruit.get("active")):
+		return float(fx.get("dmg_morph", 0.0))
+	match player.weapon:
+		"sword":
+			return float(fx.get("dmg_sword", 0.0))
+		"fajue":
+			return float(fx.get("dmg_spell", 0.0))
+	return float(fx.get("dmg_fist", 0.0))
+
+
+## 打怪的伤害倍数：兵器伤害 + 套装 4 件（突击 / 铁拳 / 咏唱 / 刃舞）+ 暴击。暴击 / 追斩记在 Gear 的静态旗上，raid_mob 取走去飘字
+func _gear_mult(t: Object, d: float) -> float:
+	var k := 1.0 + _wpn_dmg()
+	if Gear.has4(fx, "assault") and t != null and is_instance_valid(t):
+		var hm: Variant = t.get("hp_max")
+		var hv: Variant = t.get("hp")
+		if hm != null and hv != null and float(hm) > 0.0 and float(hv) / float(hm) > 0.7:
+			k += 0.25
+	if Gear.has4(fx, "ironfist") and Gear.hit_heavy and player.weapon == "fist":
+		k += 0.4
+	if Gear.has4(fx, "chant") and _chant_t > 0.0 and player.fajue_mode():
+		k += 0.35
+	if Gear.has4(fx, "bladedance") and player.weapon == "sword" and d > 0.0 and randf() < 0.3:
+		k += 0.5      # 追斩一次（50%）：并进这一下
+	if d > 0.0:
+		k *= Crit.roll(float(fx.get("crit_rate", 0.0)), float(fx.get("crit_dmg", 0.0)))      # 2026-12-14：掷暴击统一走 scripts/crit.gd（暴了它把 Gear.crit_flag 置上）
+	return k
 
 
 ## 2026-11-23 战力变化的提示（Hammer 的战力面板：升级、突破、换法宝都给一句「战力 A → B」）
@@ -370,26 +373,19 @@ func _ground(x: float, z: float) -> float:
 	return level.ground(x, z)
 
 
-func _on_ground(p: Vector2) -> Vector3:
-	return Vector3(p.x, _ground(p.x, p.y), p.y)
-
-
-## 掉落 / 搜点 / 撤离点 / 储物袋的落脚高：大世界 = 地形（同 _ground，y 不用）；新图 = 地形 + 实心盒子的顶面（y 给脚高 +0.5：楼上 / 塔上的别掉到楼下）
+## 掉落 / 搜点 / 撤离点 / 储物袋的落脚高：地形 + 实心盒子的顶面（y 给脚高 +0.5：楼上 / 塔上的别掉到楼下）
 func _floor(x: float, z: float, y := INF) -> float:
-	if geo != null and geo.fixed:
-		return float(geo.floor_y(x, z, y))
-	return _ground(x, z)
+	return float(geo.floor_y(x, z, y))
 
 
-## 怪的脚下多高（raid_mob.floor_fn）：大世界照旧只认地形；新图认关卡的实心盒子（台基 / 断墙 / 金字塔台阶 / 楼板），按怪现在的脚高问
+## 怪的脚下多高（raid_mob.floor_fn）：认关卡的实心盒子（台基 / 断墙 / 楼板），按怪现在的脚高问
 ## （2026-11-25 T_maps：原来只认地形，刷在台基 / 断墙顶上的怪会沉到地形高度、整个埋在盒子里；两格以内的台阶也是穿过去而不是走上去）
 func _mob_floor_fn(m: Node3D) -> Callable:
-	if geo == null or not geo.fixed:
-		return _ground
 	return func(x: float, z: float) -> float:
 		var y := m.global_position.y if m.is_inside_tree() else m.position.y
 		var f := float(level.call("floor_at", x, z, y + 0.5))
-		if f - y > 6.0 and f > float((level.get("world") as Object).call("ceil_at", x, z)) - 1.0:
+		var w: Variant = level.get("world")      # 2026-12-10 LV-90：旧金山关卡没有 world
+		if f - y > 6.0 and w != null and (w as Object).has_method("ceil_at") and f > float((w as Object).call("ceil_at", x, z)) - 1.0:
 			return y      # 洞窟隧道边上被挤进岩体那一格：岩体当墙，别一下站到岩顶（洞顶上面）去
 		return f
 
@@ -406,37 +402,35 @@ func zone_k(pos: Vector3) -> Dictionary:
 
 ## 信息牌 / 播报的地名（raid_hud 读）
 func where_name() -> String:
-	if geo != null and geo.fixed:
-		return str(geo.where_name(region, player.global_position))
-	return str(Data.REGIONS[clampi(region, 0, Data.REGIONS.size() - 1)]["name"])
+	return str(geo.where_name(region, player.global_position))
 
 
-## 新图题字的副标题：这一层的名字 + 这里的怪是哪一档
-func _fixed_sub(p: Vector3) -> String:
-	var ri := int(geo.region_of(p))
-	var tg := Prog.mob_tag(ri, _level_in(ri, p))
-	var ln := str(geo.layer_name(p))
-	var danger := tg > player.realm_idx
-	return "%s · %s此地妖兽%s期" % [ln, "凶险 · " if danger else "", Realm.LIST[clampi(tg, 0, Realm.count() - 1)]["name"]]
+const TITLE_DOT := Color("ffd98a")          # 地名提示里分隔点的颜色
+
+## 这一带的推荐战力（2026-12-16 用户：「补充一下推荐战力，这样比等级更直观」）：和玩家牌上的战力同一个公式，
+## 取「这一圈最低那级、光身」的主角——数值表的基准就是同级光身打得动（段首同级怪 4 下一只）；到了这个数就能进来打
+func rec_power(p: Vector3) -> float:
+	var l := int((geo.zones[int(geo.tier_of(p))]["lv"] as Array)[0])
+	return CS.power(Prog.realm_of(l), l, {})
+
+
+## 地名提示的小字（富文本）：lead（进图时 = 出生的这一层，换地方时 = 图名）+ 推荐战力；自己的战力够 = 淡金，不够 = 红
+func _place_sub(lead: String, p: Vector3) -> String:
+	var need := rec_power(p)
+	var short := CS.power(player.realm_idx, lv, fx) < need
+	return "%s · 推荐战力 [color=%s]%s[/color]" % [lead, "#ff8a7a" if short else "#ffe3a6", NumFmt.fmt(need)]
 
 
 # ---------- 数值 ----------
 
-## 兼容（main.gd 的自检打印在用）：2026-11-20 起不再有随时间涨的难度系数，返回主角所在处的掉落价值倍数
-func coeff() -> float:
-	return Prog.value_mult(here_depth)
-
-
-## 兼容（自检、main.gd 在用）：region 区域「中等深度」处的怪是几级。刷怪一律按刷新点算（level_at / _level_in）
+## 兼容（cel/cel_shot.gd 在用）：region 区域「中等深度」处的怪是几级。刷怪一律按刷新点算（_level_in）
 func enemy_level(ri: int) -> int:
 	return Prog.mob_level(clampi(ri, 0, 4), 0.5)
 
 
 ## 2026-11-20 数值框架：pos 处的深度（0 边缘 → 1 巢穴一带），区域 ri 要和 pos 对得上
 func depth_of(ri: int, pos: Vector3) -> float:
-	if geo != null and geo.fixed:
-		return float(geo.depth_of(ri, pos))
-	return Prog.depth_at(clampi(ri, 0, 4), pos.x, pos.z)
+	return float(geo.depth_of(ri, pos))
 
 
 ## 2026-11-20 数值框架：区域 ri 里 pos 处刷出来的怪是几级（巢穴首领、游荡首领在这上面另加）
@@ -444,38 +438,19 @@ func _level_in(ri: int, pos: Vector3) -> int:
 	return Prog.mob_level(clampi(ri, 0, 4), depth_of(ri, pos))
 
 
-## 2026-11-20 数值框架：pos 处的怪是几级（区域也按 pos 自己算）
-func level_at(pos: Vector3) -> int:
-	return _level_in(geo.region_of(pos) if geo.fixed else Data.region_at(pos.x, pos.z), pos)
-
-
 ## 2026-11-20 数值框架：主角所在处的深度 / 怪的等级 / 天道压制（0.4 秒一次；进了会被压制的区域提示一次）
 func _update_here(p: Vector3) -> void:
-	if at_sea:
-		here_depth = 0.0
-		here_lv = 1
-		here_ri = 0
-		here_tag = 0
-		sup_gap = 0
-		return
 	here_depth = depth_of(region, p)
 	here_lv = Prog.mob_level(region, here_depth)
 	here_ri = region
 	here_tag = Prog.mob_tag(region, here_lv)
 	sup_gap = Prog.suppress_gap(player.realm_idx, region)
-	if sup_gap > _sup_told and hud != null:
-		_sup_told = sup_gap
-		# 2026-11-23：不再压伤害，只剩心得打折
-		hud.toast("天道压制：境界高出此地，修为 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0), Color(0.95, 0.62, 0.45))
+	if sup_gap > _sup_told:
+		_sup_told = sup_gap      # 2026-12-17：「段位压制」那条提示删了（进图就弹，太繁琐）；修为照样打折
 	## 2026-11-23 越档提示：这里的妖兽高出自己的境界（新曲线下高一档 ×5，一下就掉满条），往高一档走一次提示一次，换区重置
 	if here_tag > player.realm_idx and here_tag > _tag_told and hud != null:
 		_tag_told = here_tag
-		hud.toast("此地妖兽已是%s期，境界不足，一击即倒" % Realm.LIST[clampi(here_tag, 0, Realm.count() - 1)]["name"], Color(1.0, 0.42, 0.32))
-
-
-## 天道压制下打怪的伤害倍率：2026-11-23 起停用（Prog.SUPPRESS_DMG 已停用），恒为 1。raid_hud / 自检的老调用还在读
-func sup_dmg_k() -> float:
-	return 1.0
+		hud.toast("此地怪物已是%s级，段位不足，一击即倒" % Realm.LIST[clampi(here_tag, 0, Realm.count() - 1)]["name"], Color(1.0, 0.42, 0.32))
 
 
 ## 2026-11-23 目标的量级（k = 档内每级的线性增长：CS.HP_K_MOB 血、CS.ATK_K_MOB 攻 / 防）：只由（区域, 等级）定的纯函数——
@@ -499,34 +474,34 @@ func _target_scale(t: Object, k: float) -> float:
 ## 主角打出的伤害 → 目标 t 实际扣的血（2026-11-23 Hammer 公式：招式单位 × 攻击 × 法宝攻 × 防御系数，防御按目标的量级）。
 ## 生成时绑定：m.dmg_in = player_dmg_vs.bind(m)。顺手记下实伤 / 原始（dmg_ratio，连击伤害显示用）
 func player_dmg_vs(d: float, t: Object) -> float:
+	Gear.crit_flag = false
 	var r := CS.raid_hit(d, player.realm_idx, lv, float(fx["atk"]), _target_scale(t, CS.ATK_K_MOB))
 	if d > 0.0:
-		dmg_ratio = r / d
-	return r
-
-
-## 老接口（没有目标的调用）：按同级目标算。2026-11-23 起不再有天道压制的伤害折扣；pvp 参数留着兼容（PvP 走 net_deal_hit 的 CS.pvp_hit）
-## 2026-11-20 夜起走 combat_stats.gd（「攻」法宝封顶 +80%）
-func player_dmg(d: float, _pvp := false) -> float:
-	return CS.raid_hit(d, player.realm_idx, lv, float(fx["atk"]))
+		dmg_ratio = r / d * (1.0 + _wpn_dmg())
+	return r * _gear_mult(t, d)      # 2026-12-10 装备：兵器伤害 / 套装 / 暴击
 
 
 ## 怪 t 的原始伤害 → 打在主角 100 点血条上的值（2026-11-23：先过主角的防御系数——怪的攻量级越高减得越少；再按主角气血折条、乘「守」）。
 ## 生成时绑定：m.atk_out = to_player_from.bind(m)
 func to_player_from(d: float, t: Object) -> float:
-	var v := CS.to_bar(d, lv, float(fx["guard"]), _target_scale(t, CS.ATK_K_MOB))
+	var v := CS.to_bar(d, lv, float(fx["guard"]), _target_scale(t, CS.ATK_K_MOB)) * _gear_taken_k()
 	# 2026-11-25 W4（W2b 请求）：新图首领单下封顶（ExBoss 在木偶上也写了 meta hit_cap）——别人名下的首领打我走 net_take_hit 到这里，同 extract_manager
 	if t != null and is_instance_valid(t) and t.has_meta("hit_cap"):
 		v = minf(v, float(t.get_meta("hit_cap")))
 	return v
 
 
-## 老接口（没有来源的调用）：按同级的怪算
-func to_player(d: float) -> float:
-	return CS.to_bar(d, lv, float(fx["guard"]))
+## 2026-12-10 装备：受伤倍数（壁垒 4 件护体后 4 秒 −30%、归途 4 件撤离读条中减半）
+func _gear_taken_k() -> float:
+	var k := 1.0
+	if _bulwark_t > 0.0:
+		k *= 0.7
+	if extract_k > 0.0 and Gear.has4(fx, "homebound"):
+		k *= 0.5
+	return k
 
 
-## 杀一只区域 ri 里 mob_lv 级、经验系数 k 的怪折成的心得（main.gd 的 --raid-trib 自检也在用）。
+## 杀一只区域 ri 里 mob_lv 级、经验系数 k 的怪折成的心得（main.gd 的 --raid-realm 自检也在用）。
 ## 2026-11-23：心得的修为单位跟着怪的区域档放大（Prog.insight 带区域，必填）；天道压制按怪所在的区域算（境界高出那里就 × SUPPRESS_GAIN）
 func kill_exp(mob_lv: int, k: float, ri: int) -> float:
 	return Prog.insight(mob_lv, k, ri) * (Prog.SUPPRESS_GAIN if Prog.suppress_gap(player.realm_idx, ri) > 0 else 1.0)
@@ -554,7 +529,7 @@ func _remote(id: int) -> Node3D:
 	return r as Node3D
 
 
-## 2026-11-20 数值框架：本局心得的上限（按当前境界；局内渡劫成功后跟着涨）
+## 2026-11-20 数值框架：本局心得的上限（按当前境界；局内突破后跟着涨）
 func insight_cap() -> float:
 	return Prog.insight_cap(player.realm_idx)
 
@@ -569,10 +544,18 @@ func add_insight(mob_lv: int, k: float, from: Vector3, kind: int, ri: int, rival
 	if not running:
 		return 0.0      # 已经结算 / 断线了：这一局的心得不再记，也不放光点
 	_inh_gain(inh_k if inh_k >= 0.0 else k, kind == 2 and not rival, ri)
+	# 2026-12-17 武器经验（weapon_xp/wx.gd，【需人工确认】服务端算 / 校验以后补）：手里那把攒，口径同传承熟练
+	if player != null:
+		var wa: Array = WX.award(str(player.weapon), inh_k if inh_k >= 0.0 else k, kind == 2 and not rival,
+				Prog.suppress_gap(player.realm_idx, ri) > 0)
+		if int(wa[0]) > 0:
+			_save_t = maxf(_save_t, 0.01)
+		if int(wa[2]) > int(wa[1]):
+			_wpn_lv_up(str(player.weapon), int(wa[1]), int(wa[2]))      # 2026-12-17 武器升级：解锁新技能 / 属性成长（weapon_xp/wx_skill.gd）
 	var cap := insight_cap()
 	var got := minf(kill_exp(mob_lv, k, ri), maxf(cap - insight, 0.0))
-	## 2026-12-04 杀怪当场进修为（写进存档的修为，Prog.profile_add_xp：到了瓶颈照 Hammer 结转，结转也存满了的才散掉）。
-	## 本局账上记实际涨上的（散掉的不算），光点 / 飘字也按这个数；升级、到瓶颈起雷劫照旧走 _cult_changed（到了上限、一点没涨也走一遍：渡劫失败后再杀一只就再起劫）
+	## 2026-12-04 杀怪当场进修为（写进存档的修为，Prog.profile_add_xp：2026-12-10 起没有瓶颈，满了就升、跨境界也升）。
+	## 本局账上记实际涨上的，光点 / 飘字也按这个数；升级 / 换境界走 _cult_changed
 	var lv0 := lv
 	if got > 0.0:
 		got = float(Prog.profile_add_xp(got)["used"])
@@ -608,19 +591,15 @@ func _sync_shown() -> void:
 		insight_shown = insight
 
 
-func _realm_of(level: int) -> int:
-	return mini(int(floorf(float(level - 1) / float(Data.LV_PER_REALM))), Realm.count() - 1)
-
-
-## 2026-11-20 数值框架：局内的 lv / xp 照抄存档里的修为（杀怪、渡劫、自检都先写存档再抄过来）
+## 2026-11-20 数值框架：局内的 lv / xp 照抄存档里的修为（杀怪、自检都先写存档再抄过来）。
+## 2026-12-10：按存档里的境界读（跨境以后主角要等 _try_realm_up 才换境界，这几帧 player.realm_idx 还是老的）
 func _sync_cult() -> void:
-	var cu := Profile.cult(player.realm_idx)
+	var cu := Profile.cult(Profile.realm())
 	lv = int(cu[0])
 	xp = float(cu[1])
 
 
-## 直接加修为（只给 GM / 自检用：杀怪走 add_insight）。写进存档（Prog.profile_add_xp，到瓶颈为止），
-## 局内 lv / xp 跟着存档走；到瓶颈时照旧检查能不能渡劫
+## 直接加修为（只给 GM / 自检用：杀怪走 add_insight）。写进存档（Prog.profile_add_xp），局内 lv / xp 跟着存档走，跨境界照常换
 func add_exp(v: float) -> void:
 	var lv0 := lv
 	Prog.profile_add_xp(v)
@@ -628,10 +607,24 @@ func add_exp(v: float) -> void:
 	_cult_changed(lv0)
 
 
-## 修为变了（杀怪 / add_exp）：升了级就冒提示、回点血；到了瓶颈就看能不能渡劫
+## 2026-12-17 武器升级（阶段表在 weapon_xp/wx_skill.gd）：每级飘一行「拳 Lv.6　技能伤害 +5%」；
+## 跨了阶段（解锁新技能 / 冷却 / 觉醒）换成金字「拳 Lv.5 · 熟练　解锁技能二「超速连打」」+ 一圈空间波动 + 升级音（新技能键这一刻露出来，第一次用的引导跟着出）
+func _wpn_lv_up(id: String, l0: int, l1: int) -> void:
+	var big := WxSk.is_stage_up(l0, l1) and WxSk.has_skills(id)
+	var col := Color(1.0, 0.84, 0.36) if big else Color(0.72, 0.9, 1.0)
+	hud.toast(WxSk.up_text(id, l0, l1), col)
+	if big:
+		Vfx.breakthrough(player.global_position, col, 0.3)
+		Sfx.play("ascend", -8.0, 1.25)
+
+
+## 修为变了（杀怪 / add_exp）：升了级就冒提示、回点血；跨进了新境界就排上 _realm_up（_process 里等手上空了再换）
 func _cult_changed(lv0: int) -> void:
-	if _at_cap() and not _in_trib and _trib_to < 0:
-		_bottleneck(player.realm_idx + 1)
+	if Profile.realm() > player.realm_idx:
+		if _realm_up < 0:
+			_realm_pw0 = CS.power(player.realm_idx, lv0, fx)
+		_realm_up = Profile.realm()
+		return
 	if lv <= lv0:
 		return
 	# 2026-11-23 照 Hammer：升级时报战力变化（同一境界里，lv0 → lv）
@@ -642,82 +635,53 @@ func _cult_changed(lv0: int) -> void:
 	player.melee.hp = minf(player.melee.hp + 20.0, player.melee.HP_MAX)
 
 
-## 修为到了大境界的瓶颈：身上（背包 / 储物戒）有通往 to 的破境丹、洞府灵石够布阵（Prog.break_cost，起劫时扣）才起雷劫，
-## 不够就卡着、等捡到再说（灵石局内涨不了，不够就只能回洞府修炼场突破）。丹在渡劫成功时才服下（失败不浪费）。
-func _bottleneck(to: int) -> void:
-	var cost := Prog.break_cost(to)
-	## 2026-12-03 第一次到瓶颈送一颗筑基丹（放洞府仓库；筑基丹在仓库里也算数，见 _find_key）
-	if to == 1 and Prog.gift_first_key():
-		hud.toast("初至瓶颈 · 天道降下【筑基丹】一颗（在洞府仓库）", Color(1.0, 0.86, 0.45))
-	if _find_key(to).is_empty():
-		if _need_key != to:
-			_need_key = to
-			var where := "禁地里搜得到，坊市也有卖" if Prog.SHOP_KEY.has(to) else "禁地里找，或回丹房用残片合"
-			hud.toast("修为已至瓶颈：缺【%s】才能渡劫（%s）" % [Items.KEYS[clampi(to, 1, 7)], where], Color(1.0, 0.6, 0.4))
+## 2026-12-10 修为满了自动突破（取代雷劫）：等主角手上没有正在进行的演出（大招 / 光遁 / 空中对波）再换境界。
+## player.set_realm 自带升阶特效（空间波动）和右侧题字；到元婴走结婴演出（yuanying_cine.gd）——演出期间怪定住、局内时间停（_cine_hold），
+## 演出要站在地上，空中先落地（照原来起雷劫的做法）
+func _try_realm_up() -> void:
+	if player.ult.active or player.dun_active or (player.st == Player.St.AIR and player.air.in_clash()):
 		return
-	_need_key = -1
-	if Profile.lingshi() < cost:
-		if _need_ls != to:
-			_need_ls = to
-			# 2026-11-20 修：大数用短写、句子收短（提示栏一行 620 像素，不折行）
-			hud.toast("修为已至瓶颈：渡劫要 %s 灵石（现有 %s），攒够了回主城点「渡劫突破」" % [Prog.short_num(float(cost)), Prog.short_num(float(Profile.lingshi()))], Color(1.0, 0.6, 0.4))
+	var to := _realm_up
+	_realm_up = -1
+	if to <= player.realm_idx:
 		return
-	_need_ls = -1
-	_trib_to = to
-	hud.toast("修为已至瓶颈，%s在身，雷劫将至…（布阵 %s 灵石）" % [Items.KEYS[clampi(to, 1, 7)], Prog.short_num(float(cost))], Color(1.0, 0.86, 0.45))
-
-
-## 背包 / 储物戒里通往 to 的破境丹：{list: 在哪个数组里, i: 下标}；没有为空
-## 2026-12-03：筑基丹（to = 1）放在洞府仓库里也算——新人第一道瓶颈，送的那颗就在仓库里，不用回去拿、当场就能渡劫
-func _find_key(to: int) -> Dictionary:
-	var lists: Array = [bag, ring]
-	if to == 1:
-		lists.append(Profile.stash())
-	for list: Array in lists:
-		for i in list.size():
-			var it: Dictionary = list[i]
-			if str(it.get("kind", "")) == "key" and int(it.get("to", 0)) == to:
-				return {"list": list, "i": i}
-	return {}
-
-
-## 渡劫成功：服下那颗破境丹（GM 直接渡劫时身上没有也照样过）
-func _eat_key(to: int) -> void:
-	var f := _find_key(to)
-	if f.is_empty():
+	var cine := to == 3 and player.realm_idx < 3
+	if cine and geo.fixed and bool(geo.no_cine(player.global_position)):
+		_realm_up = to      # 新图的洞窟 / 地下室：结婴演出会穿洞顶——缓到出洞再突破
 		return
-	(f["list"] as Array).remove_at(int(f["i"]))
+	if cine:
+		if hud.bag_open():
+			hud.toggle_bag()
+		if player.st != Player.St.GROUND:
+			if player.fruit != null:
+				player.fruit.call("end", "respawn")      # 上古传承照常结束（留冷却 / 虚弱），别当关卡复位清零
+			player.force_ground(true)
+			player.global_position.y = _floor(player.global_position.x, player.global_position.z, player.global_position.y + 0.5) + 0.05
+	player.set_realm(to)
+	player.melee.hp = player.melee.HP_MAX
+	_sync_cult()
+	hud.toast("修为圆满 · 突破至%s" % player.realm["name"], Realm.line_color(player.realm))
+	_power_toast(_realm_pw0, CS.power(player.realm_idx, lv, fx), "境界突破　")
+	if cine and YuanyingCine.playing != null:
+		_cine_hold = true
+		_mob_root.process_mode = Node.PROCESS_MODE_DISABLED
+		hud.visible = false
 
 
-## 2026-11-20 修：局内的背包 / 储物戒是拷贝，存档里的储物戒和 live.carry（中途关游戏会还回来的随身物）还记着带进来的那颗丹；
-## 渡劫成功后紧接着 set_cult 存档，要是这时强退，境界升了、丹却还在。这里让存档里通往 to 的丹不多于局内剩下的
-## （只删不加：局内捡到的东西照旧要撤离才算数）
-func _trim_saved_keys(to: int) -> void:
-	var d: Dictionary = Profile.data()
-	if d.get("ring") is Array:
-		_trim_keys(d["ring"] as Array, _count_keys(ring, to), to)
-	var live: Variant = d.get("live")
-	if live is Dictionary and (live as Dictionary).get("carry") is Array:
-		_trim_keys((live as Dictionary)["carry"] as Array, _count_keys(bag, to), to)
+## 结婴演出放完（或房间散了 / 陨落时收场）：怪解冻，接着走
+func _end_cine_hold() -> void:
+	if not _cine_hold:
+		return
+	_cine_hold = false
+	_mob_root.process_mode = Node.PROCESS_MODE_INHERIT
+	hud.visible = true
+	_last_hp = player.melee.hp
+	_calm_hp = player.melee.hp
 
 
-func _count_keys(list: Array, to: int) -> int:
-	var n := 0
-	for it: Variant in list:
-		if it is Dictionary and str((it as Dictionary).get("kind", "")) == "key" and int((it as Dictionary).get("to", 0)) == to:
-			n += 1
-	return n
-
-
-func _trim_keys(list: Array, keep: int, to: int) -> void:
-	var n := _count_keys(list, to)
-	for i in range(list.size() - 1, -1, -1):
-		if n <= keep:
-			return
-		var it: Variant = list[i]
-		if it is Dictionary and str((it as Dictionary).get("kind", "")) == "key" and int((it as Dictionary).get("to", 0)) == to:
-			list.remove_at(i)
-			n -= 1
+## 结婴演出在播（神识等别处读：演出时不出手）
+func cine_hold() -> bool:
+	return _cine_hold
 
 
 # ---------- 联机 ----------
@@ -760,7 +724,7 @@ func net_mob_apply(owner_id: int, batch: Array) -> void:
 			var pos: Vector3 = geo.near(e[5], pp)      # 循环世界：换成离我最近的那个像（新图恒等）
 			if pos.distance_to(pp) > 220.0:
 				continue
-			if camps != null and camps.on and (camps.traveling or fresh >= 3) and not (geo.fixed and xlair >= 0):
+			if camps != null and (camps.traveling or fresh >= 3) and xlair < 0:
 				continue      # 我在急飞：先不建别人的怪；一批最多新建 3 只，剩下的下一批（0.1 秒后）再建，免得一帧卡住（新图首领不限）
 			fresh += 1
 			var m := Mob.new()
@@ -783,16 +747,11 @@ func net_mob_apply(owner_id: int, batch: Array) -> void:
 			_mob_root.add_child(m)
 			_puppets[key] = m
 			p = m
-			## 2026-11-20 修：巢穴会重生以后，别人刷出来的镇守也要认——我这边打空了（2）也认，木偶记上是哪座巢穴（重生时先找它）
+			## 2026-11-20 修：巢穴会重生以后，别人刷出来的镇守也要认——木偶记上是哪座巢穴，挂只播画面的 ExBoss（_xb_puppet）
 			var lair := int(e[9])
-			if lair >= 0 and geo.fixed:
+			if lair >= 0:
 				m.set_meta("lair", lair)
 				_xb_puppet(m, lair)
-			elif lair >= 0:
-				m.set_meta("lair", lair)
-				for b: Dictionary in _bosses:
-					if int(b["lid"]) == lair and int(b["state"]) != 1 and not _lair_alive(b):
-						_adopt_lair(b, m)
 		p.net_push(geo.near(e[5], pp), float(e[6]), float(e[7]), int(e[8]))
 
 
@@ -801,29 +760,26 @@ func _on_puppet_hit(m: Node3D, info: Dictionary) -> void:
 	var d := float(info.get("dmg", 10.0)) if bool(info.get("raw", false)) else player_dmg_vs(float(info.get("dmg", 10.0)), m)
 	var heavy: bool = info.get("heavy", false)
 	var raw := bool(info.get("raw", false))      # AI 队友替我打的
+	var crit := Crit.take() and not raw      # 2026-12-14：打在别人的怪上暴击了也要标（以前只乘了伤害、飘字没标）
 	Vfx.damage_number(m.center() + Vector3(0.0, 0.6, 0.0), d, Color(1.0, 0.85, 0.5) if heavy else Color.WHITE,
-			{"src": "ally" if raw else "me", "key": m.get_instance_id(), "kill": not raw and float(m.hp) - d <= 0.0,
+			{"crit": crit, "src": "ally" if raw else "me", "key": m.get_instance_id(), "kill": not raw and float(m.hp) - d <= 0.0,
 			"frac": 0.0 if bool(m.boss) else d / maxf(float(m.hp_max), 1e-3)})
 	net.send_mob_hit(m.net_owner, m.net_id, d, info.get("dir", Vector3.FORWARD) as Vector3, heavy, str(info.get("launch", "")), float(info.get("kb", 3.0)))
+	if bool(m.boss):
+		_xb_note_hit(int(m.get_meta("lair", -1)))
 
 
 ## 我名下所有的怪（含巢穴 Boss）
 func _my_mobs() -> Array:
-	if geo != null and geo.fixed:
-		# 新图：首领排最前（别人那边一批最多新建 3 个小怪木偶，首领的木偶先到）；双卫有两只
-		var fl: Array = []
-		for b: Dictionary in _bosses:
-			for k: String in ["node", "node2"]:
-				var n: Variant = b.get(k)
-				if n != null and is_instance_valid(n) and not bool(n.get("puppet")):
-					fl.append(n)
-		fl.append_array(_mobs)
-		return fl
-	var list: Array = _mobs.duplicate()
+	# 首领排最前（别人那边一批最多新建 3 个小怪木偶，首领的木偶先到）；双卫有两只
+	var fl: Array = []
 	for b: Dictionary in _bosses:
-		if int(b["state"]) == 1:
-			list.append(b["node"])
-	return list
+		for k: String in ["node", "node2"]:
+			var n: Variant = b.get(k)
+			if n != null and is_instance_valid(n) and not bool(n.get("puppet")):
+				fl.append(n)
+	fl.append_array(_mobs)
+	return fl
 
 
 ## 按（主人, 编号）找怪：我名下的找本体，别人名下的找木偶
@@ -847,8 +803,8 @@ func _retarget_mobs(p: Vector3) -> void:
 		var bd := mp.distance_to(p) - 4.0      # 差不多远就还是追我，免得来回换
 		for id: int in net.remotes.keys():
 			var r: Variant = net.remotes[id]
-			if not is_instance_valid(r) or not r.is_alive() or (int(r.flags) & 4) != 0:
-				continue      # 掉线 / 倒下 / 正在渡劫的不追
+			if not is_instance_valid(r) or not r.is_alive():
+				continue      # 掉线 / 倒下的不追
 			var d: float = r.global_position.distance_to(mp)
 			if d < 45.0 and d < bd:
 				bd = d
@@ -933,50 +889,6 @@ func net_granted(nid: String, mine: bool) -> void:
 	pk.queue_free()
 
 
-## 别人在渡雷劫：在他的木偶头上放一场只有表现的（劫云、化身、每道雷），不接管镜头、不出界面
-func net_trib(from: int, puppet: Variant, ev: int, a: int, b: int) -> void:
-	match ev:
-		0:
-			if puppet == null or not is_instance_valid(puppet):
-				return
-			var t := Tribulation.new()
-			t.spectate = true
-			t.subject = puppet
-			t.player = player
-			t.cam = cam
-			t.realm_to = clampi(a, 1, 7)
-			add_child(t)
-			_spec[from] = t
-		1:
-			var t1: Variant = _spec.get(from)
-			if t1 != null and is_instance_valid(t1):
-				t1.remote_bolt(a, b)
-		2:
-			var t2: Variant = _spec.get(from)
-			if t2 != null and is_instance_valid(t2):
-				t2.remote_finish(a == 1)
-			_spec.erase(from)
-
-
-## 巢穴首领倒了（我打的，或者联机里别人打的）：这座巢穴空 LAIR_BACK 秒（按我自己的局内时间），旁边的镇守阵亮起来。
-## 2026-11-20 数值框架：局部、临时——不再有全局「妖兽更凶」的倍率（clears 只是计数）；到时间 _update_bosses 重建标记、重新可刷
-## remote = 别人打掉的（net_mob_died）：要是我这边认着的镇守还活着（联机里重复刷出来的另一头，倒的那头木偶已经 net_die 过），
-## 就只亮镇守阵、不记空——活着的那头照旧广播、倒了照旧掉巢穴的遗藏和残片（2026-11-20 修）
-## 2026-11-25 W2a：参数是巢穴编号 lid（大世界 lid == 区域下标 0..4，联机包不变；新图另走 _xb_* 那一套）
-func _lair_cleared(ri: int, remote := false) -> void:
-	for b: Dictionary in _bosses:
-		if int(b["lid"]) == ri and int(b["state"]) != 2:
-			if remote and int(b["state"]) == 1 and _lair_alive(b):
-				_light_boss_gate(ri)
-				continue
-			b["state"] = 2
-			b["back"] = run_t + LAIR_BACK
-			if is_instance_valid(b["mark"]):
-				(b["mark"] as Node3D).queue_free()
-			clears += 1
-			_light_boss_gate(ri)
-
-
 ## 别人名下的怪死了：木偶播死亡；是巢穴 Boss 就记清；share = 我补过刀或者它的主人是我队友 → 在附近就分心得（2026-11-20 起不再直接给修为）
 func net_mob_died(owner_id: int, nid: int, pos: Vector3, mob_lv: int, xp_k: float, lair: int, share: bool) -> void:
 	var key := owner_id * 100000 + nid
@@ -987,11 +899,13 @@ func net_mob_died(owner_id: int, nid: int, pos: Vector3, mob_lv: int, xp_k: floa
 		p.net_die()
 	_puppets.erase(key)
 	if ri < 0:
-		ri = geo.region_of(pos) if geo.fixed else Data.region_at(pos.x, pos.z)      # 没建木偶（离得远 / 急飞时没建）：按倒下的地方
-	if lair >= 0 and geo.fixed:
+		ri = int(geo.region_of(pos))      # 没建木偶（离得远 / 急飞时没建）：按倒下的地方
+	if lair >= 0:
 		_xb_gone(lair)
-	elif lair >= 0:
-		_lair_cleared(lair, true)
+		var xb := _xb_by_lair(lair)
+		if not xb.is_empty():
+			xb["die_pos"] = pos      # 遗藏等 net_ex_boss_dead（双卫两只都倒了才发）再爆，爆在最后这只倒下的地方
+			share = share or _xb_joined(xb)      # 2026-12-15 一起打过的都分修为，不再只给补最后一刀的
 	elif lair <= -2 and camps != null:
 		camps.on_dead((-2 - lair) / 8, (-2 - lair) % 8, -1.0, false, true)      # 别人名下刷怪点的怪死了：我这边也记上（复活按房间时钟）
 	if share and pos.distance_to(player.global_position) < 100.0:
@@ -1013,16 +927,18 @@ func net_mob_died(owner_id: int, nid: int, pos: Vector3, mob_lv: int, xp_k: floa
 func net_deal_hit(puppet: Node3D, peer: int, info: Dictionary) -> void:
 	var rv: Variant = puppet.get("realm_idx") if is_instance_valid(puppet) else null
 	var their := int(rv) if rv != null else player.realm_idx
-	var pts := CS.pvp_hit(float(info.get("dmg", 10.0)), player.realm_idx, their, float(fx["atk"]))
+	var pts := CS.pvp_hit(float(info.get("dmg", 10.0)), player.realm_idx, their, float(fx["atk"]) + _wpn_dmg())      # 2026-12-10：兵器伤害也算进 PvP 的 30% 封顶
+	pts = Crit.pvp_fx(pts, fx)      # 2026-12-14 通用暴击：打真人也掷（Crit.PVP 关得掉；受击方照样过单下封顶）
+	var crit := Crit.take()
 	var i := info.duplicate()
 	i["dmg"] = pts
 	net.send_hit(peer, i)
-	Vfx.damage_number(puppet.center() + Vector3(0.0, 0.9, 0.0), CS.pvp_shown(pts, lv), Color(1.0, 0.85, 0.5) if bool(info.get("heavy", false)) else Color.WHITE)
+	Vfx.damage_number(puppet.center() + Vector3(0.0, 0.9, 0.0), CS.pvp_shown(pts, lv), Color(1.0, 0.85, 0.5) if bool(info.get("heavy", false)) else Color.WHITE, {"crit": crit})
 
 
 ## 别的玩家打中了我：按我现在的状态走正常的受击结算（地面能格挡弹反、空战能护体瞬身）
 func net_take_hit(src: Variant, from: int, dmg: float, dir: Vector3, kb: float, heavy: bool, launch: String, ranged: bool) -> void:
-	if _in_trib or not running:
+	if _cine_hold or not running:
 		return
 	if player.st == Player.St.AIR and player.air.warned_by(src):
 		return      # 对波预警窗口里：他的飞剑先不算（对方那边没法像 AI 一样等我反应，这里补上这段时间）
@@ -1072,17 +988,16 @@ func _pvp_clamp(from: int, d: float, k := 1.0) -> float:
 	return v
 
 
-## 被我打死的玩家留下的储物袋
 ## 结婴的全屏播报：演出一开始就把横幅建好（全透明，字形先光栅化），等演出整段放完、界面回来之后才亮出来
-## （用户要求：播报在结束后再显示，不要在渡劫 / 演出期间出），联机时同时通告全房间。
-## 每帧都要查（放在 _process 最前面）：走雷劫的话演出期间 _in_trib 还是真的，后面的逻辑整段跳过
+## （用户要求：播报在结束后再显示，不要在演出期间出），联机时同时通告全房间。
+## 每帧都要查（放在 _process 最前面）：演出期间 _cine_hold 是真的，后面的逻辑整段跳过
 func _watch_cine() -> void:
 	var cine: Variant = YuanyingCine.playing
 	if cine == null or is_same(cine, _cine_seen):
 		return
 	_cine_seen = cine
-	var where: String = "无涯海" if at_sea else where_name()
-	var line := ("%s 于%s凝结元婴 · 天地同贺" % [str(net.my_name), where]) if net_on() else ("%s · 元婴初成 · 天地同贺" % where)
+	var where: String = where_name()
+	var line := ("%s 于%s晋升超限者 · 全场同贺" % [str(net.my_name), where]) if net_on() else ("%s · 晋升超限者 · 全场同贺" % where)
 	_bc = Broadcast.make(self, "结婴功成", line, "贺", BROADCAST_Y)
 	cine.done.connect(_on_yuanying.bind(line), CONNECT_ONE_SHOT)
 
@@ -1126,371 +1041,25 @@ func _net_small(tag: String, line: String) -> void:
 				ping(at, 0)
 
 
-func net_loot(pos: Vector3, items: Array, title: String) -> void:
-	pos = geo.near(pos, player.global_position)
-	_drop_chest(Vector3(pos.x, _floor(pos.x, pos.z, pos.y + 0.5), pos.z), items, title)
-	hud.note("[color=#ffd23c][b]%s[/b][/color] 掉落在地" % title, "bag")
+# ---------- GM ----------
 
-
-# ---------- 雷劫 ----------
-
-## GM 升境界：直接起一场通往 to 境界的雷劫（不用攒经验、不要破境丹、不收灵石）
-func gm_tribulation(to: int) -> void:
-	if _in_trib or _trib_to >= 0 or not running:
+## GM 升境界：直接跳到 to 境界的第一级（存档照写），再走和自然突破一样的 _try_realm_up
+func gm_realm(to: int) -> void:
+	if not running or to <= Profile.realm():
 		return
-	_trib_to = to
-	_trib_free = true
-
-
-func trib_active() -> bool:
-	return _in_trib and is_instance_valid(_trib)
-
-
-## 起雷劫：等主角手上没有正在进行的演出（对波 / 大招 / 光遁）再开始；怪和修士定住
-func _try_start_trib() -> void:
-	if player.ult.active or player.dun_active or (player.st == Player.St.AIR and player.air.in_clash()):
-		return
-	if geo.fixed and bool(geo.no_trib(player.global_position)):
-		# 新图的洞窟 / 地下室：劫云、结婴演出会穿洞顶——缓到出洞再起（破境丹、灵石都还没动）
-		if not _cave_trib_told:
-			_cave_trib_told = true
-			hud.toast("洞中引不来雷劫：出洞之后再渡劫", Color(1.0, 0.8, 0.45))
-		return
-	_cave_trib_told = false
-	## 2026-11-20 数值框架：起劫时扣布阵的灵石（失败不退）；中途花掉了（灵石阵）不够了就不起，回洞府再突破
-	if not _trib_free:
-		if _find_key(_trib_to).is_empty():
-			var to := _trib_to      # 等着起劫的这会儿把破境丹丢了 / 卖了：回到缺丹
-			_trib_to = -1
-			_bottleneck(to)
-			return
-		var cost := Prog.break_cost(_trib_to)
-		if not Profile.spend(cost):
-			_need_ls = _trib_to
-			hud.toast("灵石不够布阵（要 %s，洞府 %s），回洞府再突破" % [Prog.short_num(float(cost)), Prog.short_num(float(Profile.lingshi()))], Color(1.0, 0.5, 0.4))
-			_trib_to = -1
-			return
-		stash_total = Profile.lingshi()
-		hud.toast("布阵耗去 %s 灵石" % Prog.short_num(float(cost)), Color(1.0, 0.85, 0.4))
-	if hud.bag_open():
-		hud.toggle_bag()
-	if player.st != Player.St.GROUND:
-		if player.fruit != null:
-			player.fruit.call("end", "respawn")      # 2026-11-26 上古传承：起劫照常结束传承（留冷却 / 虚弱），别当关卡复位清零
-		player.force_ground(true)
-		player.global_position.y = _floor(player.global_position.x, player.global_position.z, player.global_position.y + 0.5) + 0.05
-	_mob_root.process_mode = Node.PROCESS_MODE_DISABLED
-	_trib = Tribulation.new()
-	_trib.player = player
-	_trib.cam = cam
-	_trib.realm_to = _trib_to
-	_trib.dim_k = 0.3      # 大世界的天色自己会压暗（storm），雷劫那层只再添一点
-	if net_on():
-		_trib.net_cb = net.send_trib      # 把劫云 / 每道雷转发给旁观的人
-	_trib.finished.connect(_on_trib_done)
-	add_child(_trib)
-	_in_trib = true
-	hud.visible = false
-
-
-func _on_trib_done(ok: bool, perfect: int, total: int) -> void:
-	var to := _trib_to
-	_trib_to = -1
-	_trib_free = false
-	if ok:
-		var r0 := player.realm_idx
-		var pw0 := CS.power(r0, lv, fx)
-		## 2026-11-23 照 Hammer 结转：瓶颈那一级之外多攒的修为按 carry_k 换成新境界的单位带过去（GM 直接渡劫、没到瓶颈的是 0）
-		var carry := Prog.carry_over(lv, xp, r0)
-		xp = 0.0
-		## 2026-12-03 越级突破（tribulation.gd 按 LEAP_P 掷的）：多升一层
-		var leap := is_instance_valid(_trib) and bool(_trib.leap)
-		lv = maxi(lv + 1, to * Data.LV_PER_REALM + 1) + (1 if leap else 0)   # GM 直接渡劫时等级跟到新境界的起点
-		player.set_realm(to)     # 自带升阶特效和右侧的毛笔题字
-		player.melee.hp = player.melee.HP_MAX
-		# 完美挡下的越多，额外的修为越多（加上结转的，可能直接连升几级；新境界也灌满了就在雷劫收场后接着走瓶颈）
-		var bonus := Prog.xp_need(lv) * 0.3 * float(perfect) / maxf(float(total), 1.0)
-		_trib_lv0 = lv
-		var res := Prog.add_xp(lv, 0.0, player.realm_idx, carry + bonus)
-		lv = int(res[0])
-		xp = float(res[1])
-		hud.toast(("越级突破 · 直入%s二层　完美 %d / %d" if leap else "渡劫成功 · %s期　完美 %d / %d") % [player.realm["name"], perfect, total],
-				Realm.line_color(player.realm))
-		_power_toast(pw0, CS.power(player.realm_idx, lv, fx), "境界突破　")
-		_eat_key(to)
-		_trim_saved_keys(to)
-		_need_key = -1
-		_need_ls = -1
-		_trib_hold = 0.0
-		# 境界马上记进存档（陨落也不掉境界；中途关游戏也不丢）
-		Profile.data()["realm"] = maxi(Profile.realm(), player.realm_idx)
-		Profile.set_cult(lv, xp)
-	else:
-		## 2026-11-23：失败只扣瓶颈那一级需求的一半（先扣结转的部分，不再直接覆盖成一半、把结转抹掉；不低于 0）；
-		## 60 秒内不自动再起劫（_trib_hold），到点了还在瓶颈就照常再起
-		xp = maxf(xp - Prog.xp_need(lv) * 0.5, 0.0)
-		Profile.set_cult(lv, xp)      # 2026-11-20：局内修为就是存档里的，倒退也马上记下
-		player.melee.hp = maxf(player.melee.hp, 30.0)
-		_trib_hold = 60.0
-		hud.toast("渡劫失败，修为倒退，60 秒内不能再渡（破境丹还在，布阵灵石不退）", Color(1.0, 0.5, 0.4))
-
-
-func _end_trib() -> void:
-	_trib = null
-	_in_trib = false
-	_mob_root.process_mode = Node.PROCESS_MODE_INHERIT
-	hud.visible = true
-	_last_hp = player.melee.hp
-	_calm_hp = player.melee.hp
-	## 2026-11-23：渡劫成功后结转进来的修为可能连升几级、甚至把新境界也灌满了——雷劫收场了再按修为变化走一遍（升级提示 / 新的瓶颈）
-	if _trib_lv0 > 0:
-		var lv0 := _trib_lv0
-		_trib_lv0 = -1
-		if running:
-			_cult_changed(lv0)
+	var lv0 := lv
+	Profile.data()["realm"] = clampi(to, 0, Prog.REALMS - 1)
+	Profile.set_cult(maxi(lv, int(Profile.data()["realm"]) * Prog.LV_PER_REALM + 1), 0.0)
+	_sync_cult()
+	_cult_changed(lv0)
 
 
 func exp_ratio() -> float:
 	return clampf(xp / maxf(Prog.xp_need(lv), 1.0), 0.0, 1.0)
 
 
-# ---------- 区域氛围 ----------
-
-## 雾、环境光、主光、天空、空中飘浮物按主角所在位置的区域权重渐变
-func _blend_atmosphere(dt: float) -> void:
-	var p := player.global_position
-	var w := Data.region_weights(p.x, p.z)
-	var fog := Color(0, 0, 0)
-	var amb := Color(0, 0, 0)
-	var sun := Color(0, 0, 0)
-	var top := Color(0, 0, 0)
-	var hor := Color(0, 0, 0)
-	var mote := Color(0, 0, 0)
-	var fd := 0.0
-	var ae := 0.0
-	var se := 0.0
-	var skc := 0.0
-	var best := 0
-	var sto := Vector3.ZERO
-	var ssz := 0.0
-	var lsh := 0.0
-	var lfill := Color(0, 0, 0)
-	var lhs := Color(0, 0, 0)
-	var lhg := Color(0, 0, 0)
-	var lex := 0.0
-	var lsa := 0.0
-	var lco := 0.0
-	var lao := 0.0
-	var lrim := 0.0
-	var lrc := Color(0, 0, 0)
-	var lvx := 0.0
-	for i in 5:
-		var r: Dictionary = Data.REGIONS[i]
-		var k := w[i]
-		var lk: Dictionary = Data.LOOK[i]
-		lsh += float(lk["shadow"]) * k
-		lfill += (lk["fill"] as Color) * k
-		lhs += (lk["hemi_s"] as Color) * k
-		lhg += (lk["hemi_g"] as Color) * k
-		lex += float(lk["expo"]) * k
-		lsa += float(lk["sat"]) * k
-		lco += float(lk["con"]) * k
-		lao += float(lk["ao"]) * k
-		lrim += float(lk["rim"]) * k
-		lrc += (lk["rim_col"] as Color) * k
-		lvx += float(lk["vortex"]) * k
-		sto += Data.sun_to(i) * k
-		ssz += float(r["sun_size"]) * k
-		fog += (r["fog"] as Color) * k
-		amb += (r["amb"] as Color) * k
-		sun += (r["sun"] as Color) * k
-		top += (r["sky_top"] as Color) * k
-		hor += (r["sky_hor"] as Color) * k
-		mote += (r["mote"] as Color) * k
-		fd += float(r["fog_d"]) * k
-		ae += float(r["amb_e"]) * k
-		se += float(r["sun_e"]) * k
-		skc += float(r["sky_cloud"]) * k
-		if k > w[best]:
-			best = i
-	# 坠魔谷越往深处越暗：云阙的晴空 → 魔渊的乌紫
-	var sk := Data.storm_k(p.x, p.z)
-	if sk > 0.0:
-		var sd: Dictionary = Data.STORM
-		fog = fog.lerp(sd["fog"], sk)
-		amb = amb.lerp(sd["amb"], sk)
-		sun = sun.lerp(sd["sun"], sk)
-		top = top.lerp(sd["sky_top"], sk)
-		hor = hor.lerp(sd["sky_hor"], sk)
-		mote = mote.lerp(sd["mote"], sk)
-		fd = lerpf(fd, float(sd["fog_d"]), sk)
-		ae = lerpf(ae, float(sd["amb_e"]), sk)
-		se = lerpf(se, float(sd["sun_e"]), sk)
-		skc = lerpf(skc, float(sd["sky_cloud"]), sk)
-	# 魔渊里隔几秒一道紫电从云里劈下来（只是景，不伤人）；越往深处越密
-	if sk > 0.3 and not trib_active():
-		_bolt_t -= dt * sk
-		if _bolt_t <= 0.0:
-			_bolt_t = _rng.randf_range(1.6, 4.5)
-			var ang := cam.yaw + _rng.randf_range(-1.1, 1.1)
-			var dist := _rng.randf_range(50.0, 170.0)
-			var hit := p + Vector3(-sin(ang), 0.0, -cos(ang)) * dist
-			hit.y = _ground(hit.x, hit.z)
-			var from := hit + Vector3(_rng.randf_range(-40.0, 40.0), _rng.randf_range(120.0, 170.0), _rng.randf_range(-40.0, 40.0))
-			var bc := Color(0.78, 0.5, 1.0)
-			Vfx.lightning(from, hit, bc, 0.9, 0.32, 11)
-			if _rng.randf() < 0.6:
-				Vfx.lightning(from.lerp(hit, 0.45), hit + Vector3(_rng.randf_range(-30.0, 30.0), 0.0, _rng.randf_range(-30.0, 30.0)), bc, 0.5, 0.26, 7)
-			_bolt_flash = 1.0
-			if dist < 110.0:
-				Sfx.play("slam", -16.0 - dist * 0.08, 0.5)
-	_bolt_flash = maxf(_bolt_flash - dt * 4.0, 0.0)
-	if _bolt_flash > 0.0:
-		# 闪一下：天和雾跟着亮
-		hor = hor.lerp(Color(0.72, 0.56, 0.95), _bolt_flash * 0.55)
-		fog = fog.lerp(Color(0.6, 0.48, 0.82), _bolt_flash * 0.4)
-		ae *= 1.0 + 0.5 * _bolt_flash
-	var a := 1.0 - exp(-2.2 * dt)
-	if _bolt_flash > 0.0:
-		a = 1.0 - exp(-30.0 * dt)
-	if trib_active():
-		# 雷劫：天色压暗、染上劫云的颜色
-		var st: float = _trib.storm
-		var sc: Color = Tribulation.COLS[_trib.realm_to]
-		var dark := Color(sc.r * 0.12, sc.g * 0.12, sc.b * 0.16)
-		fog = fog.lerp(dark, st * 0.85)
-		top = top.lerp(Color(0.01, 0.01, 0.03), st * 0.9)
-		hor = hor.lerp(dark * 1.6, st * 0.8)
-		ae *= 1.0 - 0.45 * st
-		se *= 1.0 - 0.7 * st
-		fd *= 1.0 + 0.6 * st
-		lfill *= 1.0 - 0.5 * st
-		lvx *= 1.0 - st
-		a = 1.0 - exp(-5.0 * dt)
-	# 结婴异象：在区域天色之上再压一层乌云 / 白日金光（正在播的那场写在 dark / gold 上）
-	var omen := 0.0
-	var dawn := 0.0
-	var sky_tear := 0.0
-	var cine = YuanyingCine.playing
-	if cine != null and is_instance_valid(cine):
-		omen = cine.dark
-		dawn = cine.gold
-		sky_tear = cine.tear_k
-	if omen > 0.001 or dawn > 0.001:
-		var storm := omen * (1.0 - dawn)
-		top = top.lerp(Color(0.025, 0.022, 0.02), storm)
-		hor = hor.lerp(Color(0.09, 0.07, 0.05), storm * 0.9)
-		fog = fog.lerp(Color(0.04, 0.035, 0.03), storm * 0.75)
-		ae *= 1.0 - 0.72 * storm
-		se *= 1.0 - 0.88 * storm
-		fd *= 1.0 + 1.5 * storm
-		lfill *= 1.0 - 0.8 * storm
-		lex = lerpf(lex, 1.05, maxf(storm, dawn))
-		lvx *= 1.0 - maxf(storm, dawn)
-		var gold := Color(1.0, 0.76, 0.42)
-		top = top.lerp(Color(0.42, 0.68, 0.95), dawn)
-		hor = hor.lerp(gold.lightened(0.15), dawn * 0.7)
-		sun = sun.lerp(gold, dawn)
-		fog = fog.lerp(Color(0.9, 0.82, 0.62), dawn * 0.45)
-		ae = lerpf(ae, maxf(ae, 0.8), dawn)
-		se = lerpf(se, maxf(se, 1.35), dawn)
-	_env.fog_light_color = _env.fog_light_color.lerp(fog, a)
-	_env.fog_density = lerpf(_env.fog_density, fd * (1.55 if mobile else 1.3), a)   # 远处层层淡进雾里
-	_env.ambient_light_color = _env.ambient_light_color.lerp(amb, a)
-	_env.ambient_light_energy = lerpf(_env.ambient_light_energy, ae, a)
-	if _sun_k < 0.0:
-		_sun_k = COMPAT_SUN_K if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
-		_sun.light_energy *= _sun_k
-	_sun.light_color = _sun.light_color.lerp(sun, a)
-	_sun.light_energy = lerpf(_sun.light_energy, se * _sun_k, a)
-	# 「看得清」的那组参数：影子浓度、曝光 / 饱和 / 对比、地表的补光和半球染色、小怪的轮廓光
-	_lk_shadow = lerpf(_lk_shadow, lsh, a)
-	_lk_fill = _lk_fill.lerp(lfill, a)
-	_lk_hs = _lk_hs.lerp(lhs, a)
-	_lk_hg = _lk_hg.lerp(lhg, a)
-	_lk_expo = lerpf(_lk_expo, lex, a)
-	_lk_sat = lerpf(_lk_sat, lsa, a)
-	_lk_con = lerpf(_lk_con, lco, a)
-	_lk_ao = lerpf(_lk_ao, lao, a)
-	_lk_rim = lerpf(_lk_rim, lrim, a)
-	_lk_rc = _lk_rc.lerp(lrc, a)
-	_lk_vortex = lerpf(_lk_vortex, lvx, a)
-	# 兼容渲染器：影子里剩的那点主光也是在 sRGB 空间加上去的，同样的浓度影子会淡很多，按拟合出来的关系加浓
-	_sun.shadow_opacity = _lk_shadow if _sun_k >= 1.0 else 1.0 - minf(1.46 * pow(1.0 - _lk_shadow, 2.18), 1.0)
-	_env.tonemap_exposure = _lk_expo
-	_env.adjustment_saturation = _lk_sat
-	_env.adjustment_contrast = _lk_con
-	if _env.ssao_enabled:
-		_env.ssao_intensity = _lk_ao
-	Mob.look_rim = _lk_rim
-	Mob.look_rim_col = _lk_rc
-	if level.world != null and level.world.mat != null:
-		var wm: ShaderMaterial = level.world.mat
-		wm.set_shader_parameter("fill_col", Vector3(_lk_fill.r, _lk_fill.g, _lk_fill.b))
-		# 补光从背着日头的那一侧斜上方来：日光照不到的那些面靠它分出明暗
-		wm.set_shader_parameter("fill_dir", Vector3(-_sun_to.x, 0.6, -_sun_to.z).normalized())
-		# 着色器里这两个要线性值（LOOK 表里按屏幕颜色写的，这里转）
-		var hs := _lk_hs.srgb_to_linear()
-		var hg := _lk_hg.srgb_to_linear()
-		wm.set_shader_parameter("hemi_sky", Vector3(hs.r, hs.g, hs.b))
-		wm.set_shader_parameter("hemi_ground", Vector3(hg.r, hg.g, hg.b))
-	# 日头：黄枫谷是低低的夕阳、血色禁地是贴着地平线的落日、云梦山是清晨的斜阳……方位和仰角跟着区域慢慢转
-	if sto.length_squared() > 0.01:
-		_sun_to = _sun_to.lerp(sto.normalized(), a).normalized()
-		_sun.basis = Basis.looking_at(-_sun_to, Vector3.UP)
-	_sun_size = lerpf(_sun_size, ssz, a)
-	_sky_top = _sky_top.lerp(top, a)
-	_sky_hor = _sky_hor.lerp(hor, a)
-	_mote = _mote.lerp(mote, a)
-	var sm := _env.sky.sky_material as ShaderMaterial
-	if sm != null:
-		sm.set_shader_parameter("top_col", _sky_top)
-		sm.set_shader_parameter("hor_col", _sky_hor)
-		sm.set_shader_parameter("glow_col", _sun.light_color)
-		sm.set_shader_parameter("low_col", _env.fog_light_color.lerp(_sky_hor, 0.35))
-		_sky_cloud = lerpf(_sky_cloud, skc, a)
-		sm.set_shader_parameter("clouds", _sky_cloud)
-		sm.set_shader_parameter("sun_size", _sun_size)
-		# 魔气漩涡挂在封印之门上空（坠魔谷的巢穴后面）：从哪儿看都朝着那个方向、仰角三十来度
-		var gate_p := Data.near(Vector3(-1090.0, 0.0, 0.0), p)       # 循环世界：取离主角最近的那座
-		var gate_dir := Vector3(gate_p.x - p.x, 0.0, gate_p.z - p.z)
-		if gate_dir.length() > 40.0:
-			_vortex_dir = (gate_dir.normalized() + Vector3.UP * 0.46).normalized()
-		sm.set_shader_parameter("vortex", _lk_vortex)
-		sm.set_shader_parameter("vortex_dir", _vortex_dir)
-		sm.set_shader_parameter("stars", clampf(1.0 - (_sky_top.r + _sky_top.g + _sky_top.b) * 1.6, 0.0, 1.0))
-		if sm.shader != null and str(sm.shader.resource_path).ends_with("block_sky.gdshader"):
-			sm.set_shader_parameter("omen", omen)
-			sm.set_shader_parameter("tear", sky_tear)
-			sm.set_shader_parameter("dawn", dawn)
-	if level.motes != null:
-		level.motes.color = _mote
-	# 外海（循环世界里陆地之外的那片海，天色和草原的海一样）单独算一处：出海时题「无涯海」，
-	# 不然区域序号会先变成 0，题出来的是「木兰草原」。门槛比区域权重翻过去的地方（海岸外九十米上下）靠里一点，保证先认出是出海了
-	var sea_now := Data.land_r(p.x, p.z) > Data.PLAY_R + 60.0
-	if best != region or sea_now != at_sea:
-		var was_sea := at_sea
-		at_sea = sea_now
-		region = best
-		_sup_told = 0      # 2026-11-20：换了区域，天道压制重新提示一次
-		_tag_told = -1     # 2026-11-23：越档提示也重新来
-		if sea_now:
-			if not was_sea:
-				hud.title("无涯海", "一直向前 · 回到天南的另一头", Color(0.6, 0.92, 0.96), "海")
-				Sfx.play("ascend", -10.0, 1.2)
-		else:
-			var r: Dictionary = Data.REGIONS[best]
-			## 2026-11-23 危险按境界档判断：这里的妖兽高出自己的境界才算凶险（新曲线下高一档就是 ×5，原来按「区域基础等级高出两级」漏报得多）
-			var tg := Prog.mob_tag(best, _level_in(best, p))
-			var danger := tg > player.realm_idx
-			hud.title(r["name"], "凶险 · 此地妖兽%s期" % Realm.LIST[clampi(tg, 0, Realm.count() - 1)]["name"] if danger else str(r["sub"]).split(" · ")[0],
-					Color(1.0, 0.4, 0.3) if danger else (r["light"] as Color).lerp(Color.WHITE, 0.3), "险" if danger else "境")
-			Sfx.play("ascend", -10.0, 0.8 if danger else 1.2)
-
-
-## 新图（geo.own_atmo）：天色归 ex_level，这里只按位置更新所在区域（借用的区域档）；换层 / 换档时题一次字、压制和越档提示重来
+## 天色归关卡（geo.own_atmo），这里只按位置更新所在区域（借用的区域档）；换层 / 换档时题一次字、压制和越档提示重来
 func _fixed_region_tick(p: Vector3) -> void:
-	at_sea = false
 	var ri := int(geo.region_of(p))
 	var ln := str(geo.layer_of(p))
 	if ri == region and ln == _fixed_layer:
@@ -1501,74 +1070,16 @@ func _fixed_region_tick(p: Vector3) -> void:
 	_tag_told = -1
 	if hud == null:
 		return
-	var tg := Prog.mob_tag(ri, _level_in(ri, p))
-	var danger := tg > player.realm_idx
-	hud.title(str(geo.where_name(ri, p)), _fixed_sub(p), Color(1.0, 0.4, 0.3) if danger else Color(1.0, 0.86, 0.6), "险" if danger else "境")
-	Sfx.play("ascend", -10.0, 0.8 if danger else 1.2)
+	var danger := Prog.mob_tag(ri, _level_in(ri, p)) > player.realm_idx
+	hud.title(str(geo.layer_name(p)), _place_sub(geo.map_name(), p), TITLE_DOT)
+	Sfx.play("zone_danger" if danger else "zone_safe", -8.0)
 
 
 # ---------- 地标：Boss 巢穴 / 传送阵 ----------
 
-func _beam(parent: Node3D, col: Color, height: float, width: float) -> Node3D:
-	var root := Node3D.new()
-	parent.add_child(root)
-	for i in 2:
-		var q := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(width, height)
-		q.mesh = qm
-		var lm := StandardMaterial3D.new()
-		lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		lm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		lm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		lm.albedo_color = Color(col.r, col.g, col.b, 0.5)
-		lm.disable_fog = true
-		q.material_override = lm
-		q.position.y = height * 0.5
-		q.rotation.y = PI * 0.5 * float(i)
-		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(q)
-	return root
-
-
+## 地标（点表）：古传送阵 = geo.gates()（按房间时间每 ROT_PERIOD 秒轮换一批，_rotate_gates）；每个 geo.lairs() 一座巢穴（lid = 下标，走近自动刷、挂 ExBoss），
+## 旁边一座镇守阵（首领倒了才亮）。巢穴不搭残柱 / 冲天光柱（场地本身就是地标）
 func _setup_pois() -> void:
-	if geo.fixed:
-		_setup_fixed_pois()
-		return
-	var ex: Array = []
-	for p: Dictionary in Data.pois():
-		var pos := _on_ground(p["pos"])
-		var ri: int = p["region"]
-		match str(p["kind"]):
-			"boss":
-				var mark := Node3D.new()
-				add_child(mark)
-				mark.global_position = pos
-				_build_lair(mark, Data.REGIONS[ri]["light"])
-				# lid = 巢穴编号（联机 meta「lair」）：大世界一区一座，就是区域下标（联机包不变）
-				_bosses.append({"region": ri, "lid": ri, "pos": pos, "node": null, "state": 0, "mark": mark, "back": 0.0})
-			"extract":
-				ex.append(["%s传送阵" % Data.REGIONS[ri]["name"], pos])
-	# 2026-11-20 七点之三：古传送阵不再「每局固定亮两座、后来逐个熄」，改成按房间时间每 ROT_PERIOD 秒轮换一批
-	# （_rotate_gates：每轮亮两座 + 一座灵石阵，其余熄着）。先全建成熄着的，下面立刻按当前这一轮点亮
-	for k in ex.size():
-		_extracts.append({"pos": ex[k][1], "active": false, "known": false, "name": ex[k][0], "base": ex[k][0],
-				"kind": "gate", "node": _build_extract(ex[k][1], false, EX_KINDS["gate"]["col"])})
-	# 镇守阵：每个巢穴边上一座，打掉巢穴首领才亮
-	for b: Dictionary in _bosses:
-		var bp: Vector3 = b["pos"]
-		var to_c := Vector2(-bp.x, -bp.z).normalized() if Vector2(bp.x, bp.z).length() > 1.0 else Vector2(1.0, 0.0)
-		var at := Vector2(bp.x, bp.z) + to_c.rotated(-0.45) * 34.0
-		var pos := _on_ground(at)
-		_extracts.append({"pos": pos, "active": false, "known": false, "name": "%s镇守阵" % Data.REGIONS[int(b["region"])]["name"],
-				"kind": "boss", "region": int(b["region"]), "lair": int(b["lid"]), "node": _build_extract(pos, false, EX_KINDS["boss"]["col"])})
-	_rotate_gates(true)
-
-
-## 新图的地标（点表）：古传送阵 = points("extract")（参与轮换）；每个 points("boss") 一座巢穴（lid = 下标，走近自动刷、挂 ExBoss），
-## 旁边一座镇守阵（首领倒了才亮）。巢穴不搭大世界那圈残柱 / 冲天光柱（洞窟里会穿顶，场地本身就是地标）
-func _setup_fixed_pois() -> void:
 	for g: Dictionary in geo.gates():
 		var gp: Vector3 = g["pos"]
 		_extracts.append({"pos": gp, "active": false, "known": false, "name": g["name"], "base": g["name"],
@@ -1586,7 +1097,10 @@ func _setup_fixed_pois() -> void:
 		b["claim_t"] = -99.0
 		b["killer"] = 0
 		b["dead_n"] = 0
+		b["my_hit_t"] = -1.0e9
 		_bosses.append(b)
+		if bool(b.get("field", false)):
+			continue      # 野外精英（2026-12-16）：没有镇守阵
 		var bg: Vector3 = geo.boss_gate_at(b)
 		_extracts.append({"pos": bg, "active": false, "known": false, "name": "%s镇守阵" % str(b["name"]),
 				"kind": "boss", "region": int(b["region"]), "lair": int(b["lid"]), "node": _build_extract(bg, false, EX_KINDS["boss"]["col"])})
@@ -1598,13 +1112,23 @@ func _setup_fixed_pois() -> void:
 
 # ---------- 房间时间：传送阵轮换、空间裂隙（2026-11-20 七点之三） ----------
 
-## 全房间共用的时间（联机 = 房主建房起算的 net.room_t；单人 = 本局自己的）。渡劫时也照走
+## 全房间共用的时间（联机 = 房主建房起算的 net.room_t；单人 = 本局自己的）。结婴演出时也照走
+## 2026-12-10 常驻世界（涩谷 / 旧金山，world_clock.gd）：单人也用系统时钟、种子按图定——一个人进和联机进，传送阵 / 裂隙一样
 func world_t() -> float:
-	return float(net.room_t) if net_on() else _solo_t
+	if net_on():
+		return float(net.room_t)
+	return WorldClock.now() if _world_map() else _solo_t
 
 
 func _room_seed() -> int:
-	return int(net.seed_v) if net_on() else _solo_seed
+	if net_on():
+		return int(net.seed_v)
+	return WorldClock.map_seed(str(net.get("map_id"))) if _world_map() else _solo_seed
+
+
+## 2026-12-10 是不是常驻世界的图（main 进图前设好 net.map_id）：没有局时长、陨落原地再起
+func _world_map() -> bool:
+	return net != null and WorldClock.WORLD_MAPS.has(str(net.get("map_id")))
 
 
 ## 离下一次传送阵轮换还有几秒
@@ -1680,51 +1204,12 @@ func _set_extract_active(e: Dictionary, on: bool) -> void:
 func _light_boss_gate(ri: int) -> void:
 	for e: Dictionary in _extracts:
 		if str(e.get("kind", "")) == "boss" and int(e.get("lair", -1)) == ri and not bool(e["active"]):
-			if run_t >= RAID_LEN - 1.0:
-				return      # 自己的时间到了：不再亮新的
+			if not _world_map() and run_t >= RAID_LEN - 1.0:
+				return      # 自己的时间到了：不再亮新的（常驻世界没有局时长，不拦）
 			_set_extract_active(e, true)
 			e["known"] = true
 			if hud != null:
 				hud.toast("%s亮了：可以从这里撤离" % e["name"], Color(1.0, 0.6, 0.45))
-
-
-func _active_count() -> int:
-	var n := 0
-	for e: Dictionary in _extracts:
-		if bool(e["active"]) and str(e.get("kind", "")) != "rune":
-			n += 1
-	return n
-
-
-## Boss 巢穴：一圈残柱，柱顶燃着区域色的火，中间一道冲天光柱（Boss 被击败后熄灭）
-func _build_lair(root: Node3D, col: Color) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var fire := SurfaceTool.new()
-	fire.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 8:
-		var a := TAU * float(i) / 8.0
-		var o := Vector3(cos(a), 0.0, sin(a)) * 22.0
-		var h := 9.0 if i % 2 == 0 else 5.5
-		Data.add_box(st, Vector3(3.2, 1.0, 3.2), Transform3D(Basis(Vector3.UP, -a), o + Vector3(0, 0.5, 0)), Color(0.36, 0.35, 0.41))
-		Data.add_box(st, Vector3(2.2, h, 2.2), Transform3D(Basis(Vector3.UP, -a), o + Vector3(0, h * 0.5 + 1.0, 0)), Color(0.44, 0.43, 0.5))
-		Data.add_box(fire, Vector3(1.4, 1.4, 1.4), Transform3D(Basis(Vector3.UP, -a + 0.6), o + Vector3(0, h + 1.9, 0)), col)
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	mi.material_override = m
-	root.add_child(mi)
-	var fi := MeshInstance3D.new()
-	fi.mesh = fire.commit()
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.albedo_color = Color(col.r * 1.7, col.g * 1.7, col.b * 1.7)
-	fi.material_override = fm
-	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(fi)
-	_beam(root, Color(1.0, 0.22, 0.16), 160.0, 2.6)
 
 
 ## lvl <= 0：按刷新点 pos 的区域 ri + 深度定等级（2026-11-20 数值框架，不再随局内时间涨）
@@ -1746,7 +1231,7 @@ func _spawn_mob(def_idx: int, ri: int, pos: Vector3, elite := false, lvl := -1, 
 	## 防御不存在怪身上——出手时按（区域, 等级）现算（_target_scale），木偶两边算出来一样。物种、精英、首领的倍数都在公式外面
 	m.hp_max = hp0 * CS.HP_CONV * CS.mob_s_hp(ri, m.lv) * (Data.ELITE_HP if elite else 1.0) * hp_k
 	m.atk = at0 * Data.MOB_DMG * CS.ATK_CONV * CS.mob_s_atk(ri, m.lv) * (Data.ELITE_DMG if elite else 1.0)
-	m.xp_k = 14.0 if is_boss else float(base[3]) * (3.0 if elite else 1.0)
+	m.xp_k = float(d.get("xp_k", 14.0)) if is_boss else float(base[3]) * (3.0 if elite else 1.0)
 	if geo.fixed:
 		## 新图（第 3 节）：难度倍率按（图, 层）乘在老公式外面；心得倍率在倒下时按位置乘（木偶那边同一个公式）；怪不穿墙
 		var zk: Dictionary = geo.zone_k(pos)
@@ -1767,145 +1252,25 @@ func _spawn_mob(def_idx: int, ri: int, pos: Vector3, elite := false, lvl := -1, 
 	return m
 
 
+## 首领现身：名字大字 + 「在哪 · 推荐战力」（口径同地名提示 rec_power：和它同级、光身的主角）
 func _announce_boss(m: Node3D, sub: String) -> void:
-	hud.banner("%s  Lv.%d" % [m.display_name, m.lv], sub, Color(1.0, 0.35, 0.25))
-	Sfx.play("ascend", -4.0, 0.55)
+	hud.boss_card(str(m.display_name), "%s · 推荐战力 %s" % [sub, NumFmt.fmt(CS.power(Prog.realm_of(m.lv), m.lv, {}))], Color(1.0, 0.35, 0.25))
+	Sfx.play("boss_sf_spawn", -3.0)
 	cam.add_trauma(0.35)
 
 
-## 循环世界（raid_data.gd 的 LOOP）：巢穴、传送阵是固定位置的地标，位置一律换成「离主角最近的那个像」——
-## 节点跟着挪，表里的 pos 也跟着改，所以首领刷新、撤离判定、小地图这些读 pos 的地方都不用管循环的事。
-## 挪的那一下地标离主角有半张图（一千七百多米）远，看不见。
-func _reimage(p: Vector3) -> void:
-	for b: Dictionary in _bosses:
-		var pos: Vector3 = b["pos"]
-		var d := Data.near(pos, p) - pos
-		if d.length_squared() < 1.0:
-			continue
-		b["pos"] = pos + d
-		if is_instance_valid(b["mark"]):
-			(b["mark"] as Node3D).global_position += d
-		var n: Variant = b["node"]
-		if is_instance_valid(n):
-			n.global_position += d
-			n.home += d
-	for e: Dictionary in _extracts:
-		var pos: Vector3 = e["pos"]
-		var d := Data.near(pos, p) - pos
-		if d.length_squared() < 1.0:
-			continue
-		e["pos"] = pos + d
-		if is_instance_valid(e.get("node")):
-			(e["node"] as Node3D).global_position += d
-
-
-## 巢穴 b 由 n（我自己的首领，或别人名下首领的木偶）镇守着：记成「在场」，标记没了就补上（2026-11-20 修）
-func _adopt_lair(b: Dictionary, n: Node3D) -> void:
-	b["state"] = 1
-	b["node"] = n
-	_lair_mark(b)
-
-
-## 巢穴表里记着的那头首领（我的或木偶）还活着
-func _lair_alive(b: Dictionary) -> bool:
-	var n: Variant = b["node"]
-	return is_instance_valid(n) and bool(n.is_alive())
-
-
-## 巢穴的标记（打空时拆掉的）补回来
-func _lair_mark(b: Dictionary) -> void:
-	if is_instance_valid(b["mark"]):
-		return
-	var pos: Vector3 = b["pos"]
-	var mark := Node3D.new()
-	add_child(mark)
-	mark.global_position = pos
-	_build_lair(mark, Data.REGIONS[int(b["region"])]["light"])
-	b["mark"] = mark
-
-
-## 别人名下、镇守巢穴 ri 的首领木偶（活着的）；没有返回 null
-func _lair_puppet(ri: int) -> Node3D:
-	for p: Variant in _puppets.values():
-		if is_instance_valid(p) and int((p as Node3D).get_meta("lair", -1)) == ri and bool(p.is_alive()):
-			return p as Node3D
-	return null
-
-
+## 0.4 秒一次：巢穴首领（_xb_update：冷却到了回到未刷、走近了要刷），近处的那只交给界面（hud.boss）
 func _update_bosses(p: Vector3) -> void:
 	_boss_near = null
-	if geo.fixed:
-		_xb_update(p)
-		return
-	for b: Dictionary in _bosses:
-		var pos: Vector3 = b["pos"]
-		var d := Vector2(p.x - pos.x, p.z - pos.z).length()
-		## 2026-11-20 数值框架：巢穴打空了十分钟（个人局内时间）：来新的镇守——重建标记、回到「没刷」，走近了照常刷
-		if int(b["state"]) == 2 and run_t >= float(b.get("back", 0.0)):
-			if _lair_alive(b):
-				_adopt_lair(b, b["node"])      # 记空的时候其实还有一头活着（联机里重复刷出的那头）：接着认它，不再刷第二头
-			else:
-				b["state"] = 0
-				b["node"] = null
-				_lair_mark(b)
-		## 2026-11-20 修：走到 200 米内才刷（别人名下首领的木偶 220 米内就建好了，先看得见他的那头）；附近已有别人的镇守就认它
-		if int(b["state"]) == 0 and d < LAIR_SPAWN_R:
-			var ri: int = b["region"]
-			var pup := _lair_puppet(int(b["lid"]))
-			if pup != null:
-				_adopt_lair(b, pup)
-				continue
-			# 巢穴首领：比巢穴那里的怪高两级。2026-11-23：先定档（Prog.lair_tag：正好是要它那片残片的境界）、再把等级夹在档里，
-			# 不会 +2 级跨进下一档（草原 3 级、坠魔谷 18 级）；这样首领的档也 = mob_tag(区域, 等级)，木偶两边算的一样
-			var m := _spawn_mob(int(Data.REGIONS[ri]["boss"]), ri, pos, false, Prog.boss_level(Prog.lair_tag(ri), _level_in(ri, pos) + 2))
-			m.set_meta("lair", int(b["lid"]))
-			b["node"] = m
-			b["state"] = 1
-			_announce_boss(m, "%s 的霸主镇守于此" % Data.REGIONS[ri]["name"])
-		elif int(b["state"]) == 1:
-			var n: Variant = b["node"]
-			if not is_instance_valid(n):
-				# 联机：别人刷的那头不见了（他走了）——回到没刷的状态；我自己打空的十分钟还没过就还是空着
-				if run_t < float(b.get("back", 0.0)):
-					b["state"] = 2
-					if is_instance_valid(b["mark"]):
-						(b["mark"] as Node3D).queue_free()
-				else:
-					b["state"] = 0
-			elif n.global_position.distance_to(p) < 150.0:
-				_boss_near = n
-	# 游荡 Boss
-	for m: Variant in _mobs:
-		if is_instance_valid(m) and m.boss and m.global_position.distance_to(p) < 150.0:
-			_boss_near = m
-
-
-## 天地异动：一头游荡 Boss 在主角附近现身（生命只有巢穴 Boss 的六成）
-func boss_event() -> Node3D:
-	var p := player.global_position
-	var a := _rng.randf() * TAU
-	var pos := p + Vector3(cos(a), 0.0, sin(a)) * 42.0
-	pos.y = _ground(pos.x, pos.z)
-	# 2026-11-20 数值框架：区域、等级按现身的地方算，比那里的怪高一级
-	var ri := Data.region_at(pos.x, pos.z)
-	# 2026-11-23：档按当地的怪定，等级 +1 但夹在这一档里（不会跨进高一档 ×5，开局那只不再秒炼气）
-	var here := _level_in(ri, pos)
-	var m := _spawn_mob(int(Data.REGIONS[ri]["boss"]), ri, pos, false, Prog.boss_level(Prog.mob_tag(ri, here), here + 1), 0.6)
-	m.roaming = true
-	m.set_meta("event", true)
-	_mobs.append(m)
-	m.alert()
-	Vfx.dun_slam(pos, (m.def["cols"] as Array)[2], 1.6)
-	_announce_boss(m, "天地异动 · 大妖循着灵气找上门来")
-	return m
+	_xb_update(p)
 
 
 # ---------- 新图首领（2026-11-25 W2a：照 extract_manager 的首领那一节搬过来，数值换成老公式） ----------
 ## 每个 points("boss") 一座巢穴（_bosses 里多几个键：lid / id / key2 / pos2 / arena / yr / respawn / node2 / owner …），走近 XB_SPAWN_R 自动刷；
-## 刷出来是老公式的 raid_mob（区域档 = 巢穴所在层借用的档，等级 = Prog.boss_level(lair_tag, 当地 +2)，× 难度倍率、× 战斗区人数系数），
+## 刷出来是老公式的 raid_mob（区域档 = 巢穴所在层借用的档，等级 = Prog.boss_level(当地怪的档, 当地 +2)，× 难度倍率、× 战斗区人数系数），
 ## 挂 ExBoss 技能大脑（pts_k = 原始攻击 / atk_pts：技能点数等于 atk_pts 时和一下普通扑击一样重；人数缩放用 players 换成相对量，见 _tasks/decouple/W2b_api.md）。
 ## 联机：meta「lair」= lid × 2 + 第几只（双卫两只），归属先问房主（net.ex_boss_claim → net_ex_boss_owner），倒下 net.ex_boss_dead 记冷却（房间时钟）；
-## 技能画面 net.ex_boss_fx → 木偶的 ExBoss.play_remote。掉落走老巢穴首领那套：_loot + 本档破境丹残片 + 霸主精魄（OVERLORD_P），双卫两只都倒了才掉
+## 技能画面 net.ex_boss_fx → 木偶的 ExBoss.play_remote。掉落走老巢穴首领那套：_loot + 传承 + 功法（2026-12-10 破境丹残片删了），双卫两只都倒了才掉
 const XB_SPAWN_R := 110.0
 const XB_NEAR_R := 150.0
 const XB_CLAIM_T := 1.5
@@ -1999,7 +1364,8 @@ func _xb_spawn(b: Dictionary, sub: int) -> Node3D:
 	var arena: Rect2 = b["arena"]
 	var n := _players_in(arena)
 	var ri := int(b["region"])
-	var lvl := Prog.boss_level(Prog.lair_tag(ri), _level_in(ri, spawn) + 2)
+	# 档 = 巢穴那里的怪的档（2026-12-11；原来用 Prog.lair_tag(ri)，51~90 级四个段位共用一个带，61 级以上的图首领会被夹回 60 级）
+	var lvl := _xb_level(b, sub)
 	# 老公式算的是一个人时的血量；按战斗区人数 × players_k(n) / players_k(1)，交给 ExBoss 的 players 换成相对量（之后人数变了它自己按比例改）
 	var m := _spawn_mob(Data.ex_def(id), ri, spawn, false, lvl, ExMobs.players_k(n) / ExMobs.players_k(1))
 	m.set_meta("boss_id", id)
@@ -2067,7 +1433,10 @@ func _xb_go(b: Dictionary, why: String) -> void:
 	b["state"] = 1
 	b["dead_n"] = 0
 	var m: Node3D = b["node"]
-	_announce_boss(m, "%s · %s" % [str(b["title"]), why])
+	if bool(b.get("field", false)):
+		hud.toast("野外精英 %s Lv.%d 在%s出没" % [str(b["name"]), int(m.get("lv")), str(b["title"])], Color(1.0, 0.72, 0.3))
+	else:
+		_announce_boss(m, str(b["title"]))
 	print("[raid] 新图首领 %s（%s）现身：%s Lv.%d 区域档 %d 血 %.0f 攻 %.1f" % [str(b["name"]), str(b["id"]), why, int(m.get("lv")), int(b["region"]),
 			float(m.get("hp_max")), float(m.get("atk"))])
 
@@ -2120,13 +1489,77 @@ func net_ex_boss_dead(_from: int, idx: int, t: float, killer: int) -> void:
 	for b: Dictionary in _bosses:
 		if int(b["lid"]) != idx:
 			continue
-		var was := int(b["state"])
 		b["state"] = 2
 		b["back"] = t + float(b["respawn"])
 		b["killer"] = killer
-		if was != 2:
-			clears += 1
 		_light_boss_gate(idx)
+		if _from > 0 and running:
+			_xb_award(b, b.get("die_pos", b["pos"]))      # 我打过 / 在战斗区里：自己也爆一份
+
+
+## 2026-12-15 用户：「所有 boss 的掉落物，都要是独立的，所有参与的玩家独立获取」。原来只有刷出它的那个人（主人）爆一份，一起打的人什么都没有。
+## 现在首领倒下时每个人在自己这边各掷各的、各爆各的（spill 不进联机共享表，别人看不见也捡不走），参与过的人才有：
+## 3 分钟内打中过它，或者它倒下时人在战斗区里。活动首领（涩谷 / 东京铁塔）同一个意思，由它们的导演判
+const XB_JOIN_T := 180.0
+
+
+func _xb_note_hit(lair: int) -> void:
+	var b := _xb_by_lair(lair)
+	if not b.is_empty():
+		b["my_hit_t"] = run_t
+
+
+func _xb_joined(b: Dictionary) -> bool:
+	if not net_on() or run_t - float(b.get("my_hit_t", -1.0e9)) < XB_JOIN_T:
+		return true
+	var home: Vector3 = b["pos"]
+	var same: Vector3 = geo.near(home, player.global_position)
+	var p: Vector3 = player.global_position + home - same      # 循环地图：换到巢穴那一圈再比
+	return not player.dead and (b["arena"] as Rect2).grow(4.0).has_point(Vector2(p.x, p.z)) and absf(p.y - home.y) < 60.0
+
+
+## 首领那一档的等级（刷它和别人那边掷遗藏用同一个算法）
+func _xb_level(b: Dictionary, sub := 0) -> int:
+	var ri := int(b["region"])
+	var here := _level_in(ri, b["pos2"] if sub == 1 else b["pos"])
+	return Prog.boss_level(Prog.mob_tag(ri, here), here + 2)
+
+
+## 我这份遗藏：_loot + 传承 + 功法，炸在 pos 周围。返回爆了几件（没参与 = 0）
+func _xb_award(b: Dictionary, pos: Vector3) -> int:
+	if not _xb_joined(b):
+		hud.toast("%s 已被击败" % str(b["name"]), Color(1.0, 0.85, 0.4))
+		return 0
+	b["my_hit_t"] = -1.0e9
+	pos = geo.near(pos, player.global_position)
+	pos.y = _floor(pos.x, pos.z, pos.y + 0.5)
+	var ri := int(b["region"])
+	var duo := str(b["key2"]) != ""
+	var dep := depth_of(ri, pos)
+	var zb := float(geo.zone_k(pos)["bonus"])
+	if bool(b.get("field", false)):
+		return _field_award(b, pos, ri, dep, zb)
+	var loot := _loot(ri, 6 if duo else 5, 1.4 if duo else 1.3, dep, zb)
+	loot.append_array(_inh_roll("boss_lair", ri, (1.4 if duo else 1.3) + zb + dep))      # 2026-11-26 上古传承：古魂 ×1 + 碎片 ×2
+	loot.append_array(FjWorld.roll(self, "boss", ri, dep, Prog.mob_tag(ri, _xb_level(b))))      # 2026-12-01 法诀：首领必掉功法
+	_drop_chest(pos, loot, "%s 的遗藏" % str(b["name"]))
+	hud.banner("击败 %s" % str(b["name"]), "遗藏已现%s，速取　约 %d 分钟后会有新的镇守" % ["（每人一份）" if net_on() else "", int(ceilf(float(b["respawn"]) / 60.0))],
+			Color(1.0, 0.85, 0.4))
+	print("[raid] 新图首领 %s：我这份遗藏 %d 件" % [str(b["name"]), loot.size()])
+	return loot.size()
+
+
+## 野外精英的掉落（2026-12-16 用户：「掉落的资源比普通怪更好」）：在精英（2 件、碎片 2 ~ 3）和巢穴首领（5 件、碎片 40、必掉功法）之间。
+## 和首领一样每人一份、各掷各的
+func _field_award(b: Dictionary, pos: Vector3, ri: int, dep: float, zb: float) -> int:
+	var loot := _loot(ri, 4, 0.9, dep, zb)
+	loot.append_array(_inh_roll("field_elite", ri, 0.9 + zb + dep))
+	loot.append_array(FjWorld.roll(self, "field", ri, dep, Prog.mob_tag(ri, _xb_level(b))))
+	_drop_chest(pos, loot, "%s 的遗物" % str(b["name"]))
+	hud.banner("击败 %s" % str(b["name"]), "掉落%s已现　约 %d 分钟后再次出没" % ["（每人一份）" if net_on() else "", int(ceilf(float(b["respawn"]) / 60.0))],
+			Color(1.0, 0.72, 0.3))
+	print("[raid] 野外精英 %s：我这份 %d 件" % [str(b["name"]), loot.size()])
+	return loot.size()
 
 
 ## 别人名下的首领（木偶）死了（net_mob_died 的 lair ≥ 0）：先记上冷却，免得这一跳我这边又刷一只（主人随后还会发 ex_boss_dead 带准确的时刻）
@@ -2144,35 +1577,29 @@ func _xb_gone(lair: int) -> void:
 		_light_boss_gate(int(b["lid"]))
 
 
-## 我名下的首领（或双卫的一只）倒下：两只都倒了才掉老巢穴首领的遗藏（_loot + 残片 + 霸主精魄），记冷却、广播、亮镇守阵
-func _xb_died(m: Node3D, pos: Vector3, dep: float, tag: int, zb: float) -> void:
+## 我名下的首领（或双卫的一只）倒下：两只都倒了才记冷却、广播（别人那边收到各爆各的）、亮镇守阵，再爆我自己这份遗藏（_xb_award）
+func _xb_died(m: Node3D, pos: Vector3) -> void:
 	var lair := int(m.get_meta("lair", -1))
 	var b := _xb_by_lair(lair)
 	if b.is_empty():
 		return
 	b["node2" if lair % 2 == 1 else "node"] = null
+	if m.has_meta("my_hit"):
+		b["my_hit_t"] = run_t
 	var killer := int(m.get_meta("hitter", _my_net_id()))
 	b["dead_n"] = int(b["dead_n"]) + 1
 	if str(b["key2"]) != "" and _xb_alive(b):
 		hud.toast("%s 倒下，另一只还在！" % str(m.get("display_name")), Color(1.0, 0.7, 0.4))
 		return
-	var ri := int(b["region"])
-	var duo := str(b["key2"]) != ""
-	var loot := _loot(ri, 6 if duo else 5, (1.4 if duo else 1.3) + zb, dep)
-	loot.append(Items.frag(Prog.frag_to(ri)))      # 巢穴首领的遗藏里另有一片本档的破境丹残片
-	loot.append_array(_inh_roll("boss_lair", ri, (1.4 if duo else 1.3) + zb + dep))      # 2026-11-26 上古传承：古魂 ×1 + 碎片 ×2
-	loot.append_array(FjWorld.roll(self, "boss", ri, dep, tag))      # 2026-12-01 法诀：首领必掉功法
-	_drop_chest(pos, loot, "%s 的遗藏" % str(b["name"]))
 	var now := world_t()
 	b["state"] = 2
 	b["back"] = now + float(b["respawn"])
 	b["killer"] = killer
-	clears += 1
 	_light_boss_gate(int(b["lid"]))
 	if net_on() and net.has_method("ex_boss_dead"):
 		net.call("ex_boss_dead", int(b["lid"]), now, killer)
-	hud.banner("击败 %s" % str(b["name"]), "遗藏已现，速取　约 %d 分钟后会有新的镇守" % int(ceilf(float(b["respawn"]) / 60.0)), Color(1.0, 0.85, 0.4))
-	print("[raid] 新图首领 %s 倒下：遗藏 %d 件，%d 秒后重生" % [str(b["name"]), loot.size(), int(b["respawn"])])
+	print("[raid] 新图首领 %s 倒下，%d 秒后重生" % [str(b["name"]), int(b["respawn"])])
+	_xb_award(b, pos)
 
 
 ## 0.4 秒一次：冷却到了回到未刷；走近了要刷；主人走了 / 木偶没了回到未刷；近处的交给界面
@@ -2189,9 +1616,11 @@ func _xb_update(p: Vector3) -> void:
 			_xb_request(b, "有人闯入")
 		elif st == 1 and not _xb_alive(b):
 			b["state"] = 0 if now >= float(b["back"]) else 2
-		if _xb_alive(b) and d < XB_NEAR_R:
+		if _xb_alive(b) and d < (80.0 if bool(b.get("field", false)) else XB_NEAR_R):
 			var n0: Variant = b["node"]
 			_boss_near = n0 if n0 != null and is_instance_valid(n0) and bool(n0.is_alive()) else b["node2"]
+			if not bool(b.get("field", false)):
+				Aid.lair_tick(self, b)      # 2026-12-15 BA-01：打起来了就叫人助战
 
 
 # ---------- 刷怪导演 ----------
@@ -2210,11 +1639,8 @@ const MOB_CAP := 22
 const MOB_CAP_MOBILE := 20
 
 
-var cap_override := -1   # 只给节奏探针用（raid_pace_test.gd 的 --pace-cap=N：同一份代码量改前 / 改后的上限）
-
-
 func mob_cap() -> int:
-	var base := cap_override if cap_override > 0 else (MOB_CAP_MOBILE if mobile else MOB_CAP)
+	var base := MOB_CAP_MOBILE if mobile else MOB_CAP
 	if _near_mates <= 0:
 		return base
 	return maxi(roundi(float(base) / (1.0 + float(_near_mates))), 5)
@@ -2250,9 +1676,9 @@ func _trim_far(p: Vector3) -> void:
 		far.queue_free()
 
 
+## 0.4 秒一次：收掉无效的 / 远了还闲着的怪（刷怪点的怪归 raid_camps 收）、联机里各自追最近的人、身边真人多了收上限，再交给刷怪点
 func _director(p: Vector3) -> void:
-	var hold := _credits < -1000.0 or _wave_t > 900.0      # 自检压着导演（点数压成负的 / 波次计时拉满）：下面会改写 _wave_t，先读
-	var cap := mob_cap()
+	var hold := _credits < -1000.0 or _wave_t > 900.0      # 自检压着刷怪（点数压成负的 / 波次计时拉满）：刷怪点不建新的
 	var i := _mobs.size() - 1
 	while i >= 0:
 		var m: Variant = _mobs[i]
@@ -2265,54 +1691,16 @@ func _director(p: Vector3) -> void:
 	if net_on() and not net.remotes.is_empty():
 		_retarget_mobs(p)
 	_near_mates = _count_near_mates(p)
-	cap = mob_cap()
-	if _mobs.size() > cap + 2:
+	if _mobs.size() > mob_cap() + 2:
 		_trim_far(p)
-	# 2026-11-20 数值框架：攒点数的快慢看主角所在处的深度（原来随局内时间涨）；晚上加密度：2.2 → 4.4，存顶 280 → 420
-	_credits = minf(_credits + 4.4 * (1.0 + 0.4 * (1.0 + here_depth)) * 0.4, 420.0)
-	_wave_t -= 0.4
-	_elite_t -= 0.4
-	if _mobs.size() <= cap / 3:
-		_wave_t = minf(_wave_t, 1.0)      # 周围快空了（清完了 / 飞远了）：马上补
-	_event_t -= 0.4
-	if _event_t <= 0.0 and _boss_near == null and not geo.fixed and Data.land_r(p.x, p.z) < Data.PLAY_R:      # 外海上不来游荡首领（新图没有「天地异动」：首领都在巢穴里）
-		_event_t = _rng.randf_range(240.0, 360.0)
-		boss_event()
-	if camps != null and camps.on:
-		# 固定刷怪点（raid_camps.gd）：走近了把点上活着的怪建出来，急飞时不建；自检把点数压成负的 / 波次计时拉满 = 不要刷怪
-		camps.tick(p, hold)
-		return
-	if _wave_t > 0.0 or _mobs.size() >= cap or Data.land_r(p.x, p.z) > Data.PLAY_R:      # 外海上不刷怪
-		return
-	# 没到上限的六成时两三秒一拨、尽快把周围铺起来；之后慢慢补（点数够不够另算）
-	_wave_t = _rng.randf_range(2.0, 3.5) if _mobs.size() < cap * 6 / 10 else _rng.randf_range(4.0, 7.0)
-	spawn_wave(p)
+	# 固定刷怪点（raid_camps.gd）：走近了把点上活着的怪建出来，急飞时不建
+	camps.tick(p, hold)
 
 
-## 搜点的守卫：在 pos 周围 8~14 米刷 n 只该区域的怪（不花导演点数，可以超过同屏上限一点）；alert = 一出来就扑向主角
+## 搜点的守卫：在 pos 周围 6~12 米刷 n 只本图的怪（geo.mob_pool；不花点数，可以超过同屏上限一点；落点问关卡：同一层、不进墙）；alert = 一出来就扑向主角
 func spawn_guards(pos: Vector3, ri: int, n: int, elite: bool, alert: bool) -> void:
 	if _mobs.size() >= mob_cap() + 3:
 		return
-	if geo.fixed:
-		_spawn_guards_fixed(pos, ri, n, elite, alert)
-		return
-	var pool: Array = Data.REGIONS[ri]["mobs"]
-	for i in n:
-		var a := _rng.randf() * TAU
-		var q := pos + Vector3(cos(a), 0.0, sin(a)) * _rng.randf_range(8.0, 14.0)
-		q.y = _ground(q.x, q.z)
-		var m := _spawn_mob(int(pool[_rng.randi() % pool.size()]), ri, q, elite and i == 0)
-		m.home = pos
-		_mobs.append(m)
-		Vfx.takeoff_burst(q, (m.def["cols"] as Array)[2], 1.2 if elite and i == 0 else 0.7)
-		if alert:
-			m.alert()
-	if elite:
-		hud.toast("精英守卫现身", Color(1.0, 0.7, 0.3))
-
-
-## 新图的搜点守卫：本图的怪（ex_mobs 的刷怪池），落点问关卡（同一层、不进墙）
-func _spawn_guards_fixed(pos: Vector3, ri: int, n: int, elite: bool, alert: bool) -> void:
 	var pool: Array = geo.mob_pool(pos)
 	var made := 0
 	for i in n:
@@ -2328,57 +1716,6 @@ func _spawn_guards_fixed(pos: Vector3, ri: int, n: int, elite: bool, alert: bool
 			m.alert()
 	if elite and made > 0:
 		hud.toast("精英守卫现身", Color(1.0, 0.7, 0.3))
-
-
-## 花点数在 p 周围买一拨怪；返回买了几只
-func spawn_wave(p: Vector3) -> int:
-	# 一拨 = 一小群，落在随机方向上的一个点周围。六成在近处（28 ~ 50 米，都在它们发现人的 26 米之外），
-	# 四成在远处（50 ~ 90 米）：放眼望去远近都有，不是只有身边那一圈
-	var a := _rng.randf() * TAU
-	var dist := _rng.randf_range(28.0, 50.0) if _rng.randf() < 0.6 else _rng.randf_range(50.0, 90.0)
-	var centre := p + Vector3(cos(a), 0.0, sin(a)) * dist
-	# 2026-11-20 数值框架：刷哪个区域的怪、几级，按刷新点算（不按主角站的地方：边界上不会刷出隔壁区域的怪）
-	var src := centre if Data.land_r(centre.x, centre.z) < Data.PLAY_R else p      # 刷新点落到海边外面了：还按主角那里算
-	var ri := Data.region_at(src.x, src.z)
-	var pool: Array = Data.REGIONS[ri]["mobs"]
-	var idx: int = pool[_rng.randi() % pool.size()]
-	var cost: float = Data.SHAPE_BASE[str(Data.MOBS[idx]["shape"])][2]
-	# 精英：2026-11-20 晚改成按时间来（40 ~ 70 秒一只，带两只随从）。原来是每拨 22% 的几率、要攒够 6 倍点数，
-	# 怪加密以后点数总被一拨拨小怪花光，实测精英只剩击杀的 1%
-	var elite := _elite_t <= 0.0 and _credits >= cost * 3.0
-	if elite:
-		_elite_t = _rng.randf_range(40.0, 70.0)
-		cost *= 3.0
-	var n := 0
-	# 一拨几只（2026-11-20 晚加密度）：小怪 3 ~ 5 只一群，巨汉 1 ~ 2 只；精英单独一只，身边再跟两只同区域的小怪
-	var big := str(Data.MOBS[idx]["shape"]) == "brute"
-	var want := 1 if elite else (_rng.randi_range(1, 2) if big else _rng.randi_range(3, 5))
-	while _credits >= cost and _mobs.size() < mob_cap() and n < want:
-		var aa := _rng.randf() * TAU
-		var pos := centre + Vector3(cos(aa), 0.0, sin(aa)) * _rng.randf_range(2.0, 4.0 + 1.2 * float(want))
-		pos.y = _ground(pos.x, pos.z)
-		var m := _spawn_mob(idx, ri, pos, elite)
-		_mobs.append(m)
-		_credits -= cost
-		n += 1
-		Vfx.takeoff_burst(pos, (m.def["cols"] as Array)[2], 0.7 if not elite else 1.3)
-		if _rng.randf() < (0.5 if elite else 0.2):
-			m.alert()      # 少数一出来就扑过来，其余的在原地转悠，等人走近
-	if elite and n > 0:
-		# 精英的随从：两只小怪（不扣点数、不超上限太多）
-		var small: Array = (Data.REGIONS[ri]["mobs"] as Array).filter(func(j: int) -> bool: return str(Data.MOBS[j]["shape"]) != "brute")
-		if not small.is_empty():
-			for i in 2:
-				if _mobs.size() >= mob_cap() + 2:
-					break
-				var aa := _rng.randf() * TAU
-				var pos := centre + Vector3(cos(aa), 0.0, sin(aa)) * _rng.randf_range(3.0, 6.0)
-				pos.y = _ground(pos.x, pos.z)
-				var f := _spawn_mob(int(small[_rng.randi() % small.size()]), ri, pos)
-				_mobs.append(f)
-				n += 1
-		hud.toast("精英 %s 出现了" % Data.MOBS[idx]["name"], Color(1.0, 0.7, 0.3))
-	return n
 
 
 func _on_mob_died(m: Node3D) -> void:
@@ -2397,44 +1734,36 @@ func _on_mob_died(m: Node3D) -> void:
 	var mine: bool = not by_rival and (cd < 0 or not net_on() or geo.near(pos, player.global_position).distance_to(player.global_position) < 100.0)
 	if mine:
 		kills += 1
+		_sym_kill()
 		# 2026-12-04：杀怪当场涨修为（add_insight），光点从怪身上飞过来。
 		# 2026-11-23：修为按怪的区域档；带人闸——打过它的别人里境界最高的高出此地、也高出我，修为打折（net_mob_take 记的 hi_realm）
 		var ck := _carry_k(int(m.get_meta("hi_realm", -1)), ri)
 		if geo.fixed:
 			ck *= float(zk["xp"])      # 新图的心得倍率
 		add_insight(m.lv, m.xp_k * ck, m.center(), 2 if m.boss else (1 if m.elite else 0), ri, false, m.xp_k)      # 传承熟练按怪本身的 xp_k
-		hud.kill_note(str(m.display_name), 2 if m.boss else (1 if m.elite else 0))      # 2026-12-09 右上角「击败 X」
+		hud.kill_note(str(m.display_name), 2 if m.boss and not bool(m.def.get("field", false)) else (1 if m.elite or m.boss else 0))      # 2026-12-09 右上角「击败 X」
 	if geo.fixed and bool(m.get_meta("summoned", false)):
 		return      # 首领召唤的小怪：不掉东西
 	var dep := depth_of(ri, pos)       # 掉落按怪倒下的地方的深度
 	var tag := Prog.mob_tag(ri, m.lv)  # 这只怪的境界档（法诀掉落按它定阶；2026-12-04 起不再掉修为丹）
 	if geo.fixed and m.boss and m.has_meta("boss_id"):
-		_xb_died(m, pos, dep, tag, zb)      # 新图巢穴首领（双卫两只都倒了才掉；归属 / 冷却走房主仲裁）
+		_xb_died(m, pos)      # 新图巢穴首领（双卫两只都倒了才掉；归属 / 冷却走房主仲裁）
 		return
 	if m.boss:
-		var lair_ri := -1
-		var lair_id := -1
-		for b: Dictionary in _bosses:
-			if b["node"] == m:
-				lair_ri = int(b["region"])
-				lair_id = int(b["lid"])
-		if lair_ri >= 0:
-			_lair_cleared(lair_id)
-		var loot := _loot(ri, 5 if lair_ri >= 0 else 3, (1.3 if lair_ri >= 0 else 0.8) + zb, dep)
-		if lair_ri >= 0:
-			loot.append(Items.frag(Prog.frag_to(lair_ri)))      # 巢穴首领的遗藏里另有一片本区的破境丹残片
-		# 2026-11-26 上古传承：巢穴首领 古魂 ×1 + 碎片 ×2；游荡首领 古魂 50% + 碎片 50%（另有兽骨 / 灵晶）
-		loot.append_array(_inh_roll("boss_lair" if lair_ri >= 0 else "boss_wander", ri, (1.3 if lair_ri >= 0 else 0.8) + zb + dep))
+		# 不在巢穴里的首领（巢穴首领上面走 _xb_died；这里只剩自检 / 拍片直接 _spawn_mob 出来的）：按游荡首领掉
+		var loot := _loot(ri, 3, 0.8, dep, zb)
+		# 2026-11-26 上古传承：游荡首领 古魂 50% + 碎片 50%（另有兽骨 / 灵晶）
+		loot.append_array(_inh_roll("boss_wander", ri, 0.8 + zb + dep))
 		loot.append_array(FjWorld.roll(self, "boss", ri, dep, tag))      # 2026-12-01 法诀：首领必掉功法（一件，五成再一件，灵阶起）
 		_drop_chest(pos, loot, "%s 的遗藏" % m.display_name)
-		hud.banner("击败 %s" % m.display_name, "遗藏已现，速取" + ("　巢穴已空，约十分钟后会有新的镇守" if lair_ri >= 0 else ""), Color(1.0, 0.85, 0.4))
+		hud.banner("击败 %s" % m.display_name, "遗藏已现，速取", Color(1.0, 0.85, 0.4))
 	elif m.elite:
-		var el := _loot(ri, 2, 0.5 + zb, dep)
+		var el := _loot(ri, 2, 0.5, dep, zb)
 		el.append_array(_inh_roll("elite", ri, 0.5 + zb + dep))      # 2026-11-26 上古传承：兽骨 ×3、灵晶 60%、碎片 15%
 		el.append_array(FjWorld.roll(self, "elite", ri, dep, tag))      # 2026-12-01 法诀：精英三四成掉功法（心法 / 残谱从这里起才有）
 		_drop_chest(pos, el, "精英的遗物")
 	elif _rng.randf() < (0.2 if by_rival else KILL_DROP):
-		for it: Dictionary in _loot(ri, 1, 0.0 + zb, dep):
+		for it: Dictionary in _loot(ri, 1, 0.0, dep, zb):
 			_drop_item(pos + Vector3(_rng.randf_range(-0.8, 0.8), 0.0, _rng.randf_range(-0.8, 0.8)), it, 0.5)
 	if mine and not m.boss and not m.elite:
 		# 2026-11-26 上古传承：普通怪的兽骨 / 灵晶 / 碎片。2026-11-27（DESIGN §十三）改成掉在地上、用界面图标做公告板（raid_pickup._build_inh），
@@ -2466,7 +1795,6 @@ func _inh_roll(src: String, ri: int, _luck: float) -> Array:
 
 
 const INH_MERGE_R := 2.6       # §二十五：普通怪掉的传承材料 / 碎片落点这么近（水平，米）已有同种的一堆就并进去
-var n_inh_merged := 0          # 自检用：并了几次
 
 
 ## 2026-12-08 §二十五（碎片掉率 ×约 10，一片怪打下来地上图标会铺满）：落点附近已经有一堆同种的（同阶碎片 / 同种材料）
@@ -2489,7 +1817,6 @@ func _inh_merge(pos: Vector3, it: Dictionary) -> bool:
 		o["n"] = maxi(int(o.get("n", 1)), 1) + maxi(int(it.get("n", 1)), 1)
 		if pk.has_method("bump"):
 			pk.call("bump")
-		n_inh_merged += 1
 		return true
 	return false
 
@@ -2517,7 +1844,7 @@ func _inh_book(it: Dictionary, quiet := false) -> void:
 	if quiet or hud == null:
 		return
 	hud.feed(it, n)      # 2026-11-30 顶部「获得」提示
-	Sfx.play("perfect", -14.0, 1.45 + (0.1 * float(int(it.get("tier", 0))) if shard else 0.0))
+	Sfx.loot(int(it.get("tier", 0)), -11.0)
 
 
 ## 传承中（或虚弱期内）杀了一只：给传承熟练经验（player.fruit 记在 run_exp），头顶冒「传承熟练 +N」
@@ -2528,7 +1855,6 @@ func _inh_gain(k: float, boss: bool, ri: int) -> void:
 	var v := int(fr.call("gain_exp", k, boss, Prog.suppress_gap(player.realm_idx, ri) > 0))
 	if v <= 0:
 		return
-	inh_exp_total += v
 	_inh_float(v, fr)
 	_inh_lv_watch(fr)
 
@@ -2560,10 +1886,10 @@ func _inh_lv_watch(fr: Node) -> void:
 	var nm := InhDefs.name_of(id)
 	if not unl.is_empty():
 		hud.banner("%s 熟练 Lv%d" % [nm, l], "领悟「%s」· 结算后可用" % "」「".join(unl), col.lerp(Color.WHITE, 0.3))
-		Sfx.play("ascend", -6.0, 1.25)
+		Sfx.play("ui_unlock", -7.0)
 	else:
 		hud.toast_icon("%s 熟练 Lv%d（结算后生效）" % [nm, l], col.lerp(Color.WHITE, 0.25), InhDefs.tex(id))
-		Sfx.play("perfect", -8.0, 1.6)
+		Sfx.play("ui_step_done", -10.0)
 
 
 ## 「传承熟练 +N」：0.3 秒内的合成一行；人头顶偏左一点（正上方是「心得 +N」），往上飘 1.1 秒
@@ -2671,8 +1997,9 @@ func _inh_settle(ok: bool) -> Dictionary:
 
 ## 掉落：2026-11-20 数值框架——品阶运气按出产处的深度（交给 Data.roll_loot），价值 × Prog.value_mult(深度)（不再随局内时间涨）
 ## 2026-12-04：不再掉修为丹 / 霸主精魄 / 回春丹（杀怪直接涨修为）
-func _loot(ri: int, n: int, bonus: float, depth := 0.0) -> Array:
-	var items := Data.roll_loot(ri, n, _rng, bonus, depth)
+## up = 那一圈的回报加成（geo.zone_k 的 bonus）：单独传，别加进 bonus（2026-12-11，见 Gear.roll_drop）
+func _loot(ri: int, n: int, bonus: float, depth := 0.0, up := 0.0) -> Array:
+	var items := Data.roll_loot(ri, n, _rng, bonus, depth, up)
 	var k := Prog.value_mult(depth)
 	for it: Dictionary in items:
 		it["value"] = int(roundf(float(it["value"]) * k))
@@ -2681,25 +2008,29 @@ func _loot(ri: int, n: int, bonus: float, depth := 0.0) -> Array:
 
 ## 搜点搜出来的东西（raid_search.gd，品阶 / 品质已按该点的深度掷过）：价值 × 该点深度的 Prog.value_mult，
 ## 在搜点旁边（朝主角那一侧）放一只「搜得」的箱子，和怪掉的箱子一样走拾取界面（2026-11-20 起不自动进背包）
-func site_loot(items: Array, pos: Vector3, from: String) -> void:
-	var k := Prog.value_mult(depth_of(geo.region_of(pos) if geo.fixed else Data.region_at(pos.x, pos.z), pos))
+## from = 显示用的名字；kind = 搜点种类（raid_search.KINDS 的键）：宝库 / 宝罐那两种才多掷宝箱、必出功法。
+## 2026-12-11 前是看名字里有没有「宝」字，旧金山把宝库改名「要塞军械库」就漏了
+func site_loot(items: Array, pos: Vector3, from: String, kind: String) -> void:
+	var rich := kind == "vault" or kind == "urn"
+	var k := Prog.value_mult(depth_of(int(geo.region_of(pos)), pos))
 	var best := 0
 	for it: Dictionary in items:
 		it["value"] = int(roundf(float(it["value"]) * k))
 		best = maxi(best, int(it["tier"]))
 	# 2026-11-26 上古传承：搜点 兽骨 20% ×2、灵晶 30%；禁制宝库 / 宗门宝罐另掷一次宝箱（灵晶 30%）
-	var sri: int = geo.region_of(pos) if geo.fixed else Data.region_at(pos.x, pos.z)
+	var sri: int = int(geo.region_of(pos))
 	var sdep := depth_of(sri, pos)
 	items.append_array(_inh_roll("site", sri, sdep))
-	if from.contains("宝"):
+	if rich:
 		items.append_array(_inh_roll("chest", sri, sdep))
 	# 2026-12-01 法诀：普通搜点两成多出一件功法；禁制宝库 / 宗门宝罐 = 机缘，必出（灵阶起，心法 / 残谱机会最高）
-	items.append_array(FjWorld.roll(self, "cache" if from.contains("宝") else "site", sri, sdep, Prog.mob_tag(sri, Prog.mob_level(sri, sdep))))
+	items.append_array(FjWorld.roll(self, "cache" if rich else "site", sri, sdep, Prog.mob_tag(sri, Prog.mob_level(sri, sdep))))
 	# 2026-11-30 用户：「开完箱子后，不要自动拾取，所有掉落物从箱子中掉出来，要有爆开，物理掉落到地面上的表现」——
 	# 不再丢一个装着全部东西的储物袋，而是一件件从搜点上方炸出来、抛物线落地弹两下，散在周围自己去捡
 	spill(pos + Vector3.UP * 0.9, items, pos)
 	hud.note("[b]%s[/b]：散落 [color=#ffd23c][b]%d[/b][/color] 件" % [from, items.size()], "chest", Data.TIER_COLORS[best].lightened(0.25))
-	Sfx.play("perfect", -10.0, 1.2 + 0.1 * float(best))
+	if best >= 4:
+		Sfx.play("loot_legend", -9.0)
 
 
 # ---------- 其他修士（AI） ----------
@@ -2739,7 +2070,7 @@ func _prey_for(f: Node3D) -> Node3D:
 
 
 func spawn_rival(pos: Vector3, hostile: bool) -> Node3D:
-	var ri: int = geo.region_of(pos) if geo.fixed else Data.region_at(pos.x, pos.z)
+	var ri: int = int(geo.region_of(pos))
 	var f := AirFoe.new()
 	f.player = player
 	f.display_name = _names[0]
@@ -2800,8 +2131,9 @@ func _update_rivals(p: Vector3) -> void:
 	_rival_t -= 0.4
 	if _rivals.size() < 2:
 		_rival_t = minf(_rival_t, 4.0)
-	if _rivals.size() < rival_cap() and _rival_t <= 0.0 and geo.fixed:
-		# 新图：落点问关卡（同一层、在战区里、不进墙），找不到这一跳就不刷
+	if _rivals.size() < rival_cap() and _rival_t <= 0.0:
+		# 落点问关卡（同一层、在战区里、不进墙），找不到这一跳就不刷。都刷在远处（80 ~ 140 米）；会主动找主角麻烦的只占两成
+		# 2026-11-23 数值重构：修士按刷出来那块地的境界档定强弱、又不拴在原地——越档的会游荡 / 追进低档区一击秒人，所以只在主角所在档以内刷
 		_rival_t = _rng.randf_range(4.0, 8.0) if _rivals.size() < 2 else _rng.randf_range(14.0, 26.0)
 		var fq: Vector3 = geo.spot_near(p, 80.0, 140.0, _rng)
 		if fq.is_finite():
@@ -2809,19 +2141,9 @@ func _update_rivals(p: Vector3) -> void:
 			var fri := int(geo.region_of(fq))
 			if Prog.mob_tag(fri, _level_in(fri, fq)) <= maxi(here_tag, 0):
 				spawn_rival(fq, _rng.randf() < 0.2)
-	elif _rivals.size() < rival_cap() and _rival_t <= 0.0 and Data.land_r(p.x, p.z) < Data.PLAY_R:
-		_rival_t = _rng.randf_range(4.0, 8.0) if _rivals.size() < 2 else _rng.randf_range(14.0, 26.0)
-		var a := _rng.randf() * TAU
-		# 都刷在远处（原来开局头三个刷在 40 ~ 75 米，一进图身边就围着人）；会主动找主角麻烦的只占两成（原来四成）
-		var pos := p + Vector3(cos(a), 0.0, sin(a)) * _rng.randf_range(80.0, 140.0)
-		pos.y = _ground(pos.x, pos.z) + 1.4
-		var rri := Data.region_at(pos.x, pos.z)
-		# 2026-11-23 数值重构：修士按刷出来那块地的境界档定强弱、又不拴在原地——越档的会游荡 / 追进低档区一击秒人，所以只在主角所在档以内刷
-		if Prog.mob_tag(rri, _level_in(rri, pos)) <= maxi(here_tag, 0):
-			spawn_rival(pos, _rng.randf() < 0.2)
 	# 给闲着的修士身边放只怪，让远处也看得到有人在打怪（不花导演点数）
 	_feed_t -= 0.4
-	if idle_far != null and _feed_t <= 0.0 and _mobs.size() < mob_cap() and geo.fixed:
+	if idle_far != null and _feed_t <= 0.0 and _mobs.size() < mob_cap():
 		_feed_t = 5.0
 		var fm: Vector3 = geo.spot_near(idle_far.global_position, 8.0, 14.0, _rng)
 		if fm.is_finite():
@@ -2829,17 +2151,6 @@ func _update_rivals(p: Vector3) -> void:
 			var fmob := _spawn_mob(int(fpool[_rng.randi() % fpool.size()]), int(geo.region_of(fm)), fm)
 			fmob.decoy = idle_far
 			_mobs.append(fmob)
-	elif idle_far != null and _feed_t <= 0.0 and _mobs.size() < mob_cap():
-		_feed_t = 5.0
-		var fp := idle_far.global_position
-		var a2 := _rng.randf() * TAU
-		var mp := fp + Vector3(cos(a2), 0.0, sin(a2)) * 12.0
-		mp.y = _ground(mp.x, mp.z)
-		var ri := Data.region_at(mp.x, mp.z)
-		var pool: Array = Data.REGIONS[ri]["mobs"]
-		var m := _spawn_mob(int(pool[_rng.randi() % pool.size()]), ri, mp)
-		m.decoy = idle_far
-		_mobs.append(m)
 
 
 # ---------- AI 队友（匹配不到真人就由它们补位） ----------
@@ -2852,10 +2163,6 @@ func ally_want() -> int:
 	if not ally_team.is_owner(self):
 		return 0
 	return clampi(int(net.team_size) - (int(net.team_count()) if net_on() else 1), 0, 3)
-
-
-func ally_count() -> int:
-	return _allies.size()
 
 
 ## 队友打谁：主角周围的怪，正追着人的优先，其次离主角近的（Boss 也帮着打）
@@ -2946,7 +2253,7 @@ func _update_allies(p: Vector3) -> void:
 		Vfx.vanish(f.center(), f.qi)
 		hud.toast("真人道友入队，%s 离队" % f.display_name, Color(0.5, 0.95, 0.8))
 		f.queue_free()
-	if _allies.size() < want and not _in_trib:
+	if _allies.size() < want and not _cine_hold:
 		_spawn_ally(p)
 	ally_team.update(self, p)
 	for f: Variant in _allies:
@@ -2972,11 +2279,12 @@ func net_ally_apply(owner_id: int, batch: Array) -> void:
 func _on_rival_died(f: Node3D) -> void:
 	var ri: int = f.get_meta("region")
 	kills += 1
+	_sym_kill()
 	add_insight(f.lv, 5.0, f.center(), 2, ri, true)      # AI 修士也当场涨修为（2026-11-23：按它所在区域的档）
 	var pos := f.global_position
 	pos.y = _floor(pos.x, pos.z, pos.y + 0.5)
 	var zb := float(geo.zone_k(pos)["bonus"]) if geo.fixed else 0.0
-	var bag_l := _loot(ri, _rng.randi_range(3, 4), 0.9 + zb, depth_of(ri, pos))
+	var bag_l := _loot(ri, _rng.randi_range(3, 4), 0.9, depth_of(ri, pos), zb)
 	bag_l.append_array(_inh_roll("rival", ri, 0.9 + zb + depth_of(ri, pos)))      # 2026-11-26 上古传承：灵晶 ×1、古魂 10%、碎片 30%
 	bag_l.append_array(FjWorld.roll(self, "chest", ri, depth_of(ri, pos), Prog.mob_tag(ri, f.lv)))      # 2026-12-01 法诀：修士的储物袋里过半有功法
 	_drop_chest(pos, bag_l, "%s 的储物袋" % f.display_name)
@@ -3041,7 +2349,7 @@ func spill(from: Vector3, items: Array, center := Vector3.INF) -> void:
 	Vfx.shockwave(from, Vector3.UP, col, 0.9)
 	Vfx.debris(from, Vector3.UP, [Color(0.62, 0.46, 0.3), Color(0.85, 0.7, 0.4), col], 10, 6.0, 1.0)
 	Vfx.glint(from, col, 1.2)
-	Sfx.play("hit_heavy", -8.0, 1.25)
+	Sfx.play_at("loot_burst", from, -4.0)
 	if cam != null:
 		cam.add_trauma(0.12)
 
@@ -3087,13 +2395,6 @@ func _drop_chest(pos: Vector3, items: Array, title: String, nid := "", burst := 
 	Vfx.takeoff_burst(pos, Data.TIER_COLORS[pk.tier()], 0.8)
 
 
-## 地形被炸出坑：坑里的掉落物落到新的地面上
-func settle_drops(pos: Vector3, radius: float) -> void:
-	for pk: Node3D in _pickups:
-		if is_instance_valid(pk) and Vector2(pk.global_position.x - pos.x, pk.global_position.z - pos.z).length() < radius + 1.0:
-			pk.global_position.y = _floor(pk.global_position.x, pk.global_position.z, pk.global_position.y + 0.5)
-
-
 func bag_value() -> int:
 	var v := 0
 	for it: Dictionary in bag:
@@ -3110,7 +2411,7 @@ func _fits(it: Dictionary) -> bool:
 	return bag_used() + Items.size_of(it) <= Data.BAG_SIZE
 
 
-## 背包满了：找一件不如 it 值钱（按每格的价值算）、丢了能腾出地方的东西；只换法宝 / 灵材 / 灵草，破境丹、符箓不动
+## 背包满了：找一件不如 it 值钱（按每格的价值算）、丢了能腾出地方的东西；只换法宝 / 能晶 / 异植，符箓不动
 func _swap_out(it: Dictionary) -> int:
 	var need := Items.size_of(it)
 	var dens := float(it["value"]) / float(need)
@@ -3152,9 +2453,7 @@ func _take(it: Dictionary, quiet := false) -> bool:
 	bag.append(it)
 	if not quiet:
 		hud.feed(it, 1)      # 2026-11-30 顶部「获得」提示（原来是右边一行「拾取 X」）
-		Sfx.play("perfect", -12.0, 1.3 + 0.1 * float(it["tier"]))
-	if _need_key >= 0 and str(it["kind"]) == "key" and _trib_to < 0 and not _in_trib:
-		_bottleneck(_need_key)
+		Sfx.loot(int(it["tier"]), -9.0)
 	return true
 
 
@@ -3204,7 +2503,6 @@ func _update_pickups(_dt: float) -> void:
 	near_loot.clear()
 	for e: Array in near.slice(0, 5):
 		near_loot.append(e[1])
-	hud.chest_k = 0.0
 
 
 ## 拾取卡片的列表（raid_hud.gd 一件一张）：[掉落物, 箱子里第几件（单件是 -1）, 物品]，近的在前
@@ -3325,10 +2623,16 @@ func bag_actions(i: int) -> Array:
 		"tool":
 			out.append("use")
 		"gear":
-			out.append("equip")
+			if not Gear.unid(it):
+				out.append("equip")      # 2026-12-10：未鉴定的穿不了（带出去鉴定）
 	out.append("ring")
 	out.append("drop")
 	return out
+
+
+## 2026-12-10 装备：陨落时留在原地的东西 = 背包里除了鉴定过的装备以外的（那些退回仓库，不丢也不给别人）
+func _droppable(items: Array) -> Array:
+	return items.filter(func(x: Variant) -> bool: return not (x is Dictionary and Gear.is_gear(x) and not Gear.unid(x)))
 
 
 ## 储物戒还剩几格
@@ -3351,14 +2655,23 @@ func use_item(i: int, act := "") -> void:
 		"equip":
 			if kind != "gear":
 				return
-			if gear.size() >= GEAR_SLOTS:
-				hud.toast("最多佩戴 %d 件法宝（先在法宝栏里取下一件）" % GEAR_SLOTS, Color(1.0, 0.6, 0.4))
+			if Gear.unid(it):
+				hud.toast("未鉴定的装备穿不了：带出去鉴定", Color(1.0, 0.6, 0.4))
 				return
+			if lv < Gear.ilv(it):
+				hud.toast("等级不够（要 Lv.%d）" % Gear.ilv(it), Color(1.0, 0.6, 0.4))
+				return
+			# 2026-12-10：一个部位一件，同部位的换下来放进背包
 			bag.remove_at(i)
+			for j in range(gear.size() - 1, -1, -1):
+				if Gear.slot_of(gear[j]) == Gear.slot_of(it):
+					bag.insert(i, gear[j])
+					gear.remove_at(j)
 			gear.append(it)
-			hud.toast("佩戴 %s：%s" % [it["name"], Items.fx_line(str(it["fx"]), int(it["amt"]))], Data.TIER_COLORS[int(it["tier"])])
+			gear.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return Gear.slot_index(a) < Gear.slot_index(b))
+			hud.toast("穿上 %s：%s" % [it["name"], Gear.badge(it)], Data.TIER_COLORS[int(it["tier"])])
 			_recalc_fx(true)      # 2026-11-23：报一下战力变化
-			Sfx.play("perfect", -8.0, 1.0)
+			Sfx.play("ui_equip", -6.0)
 		"ring":
 			if Items.size_of(it) > ring_free():
 				hud.toast("储物戒放不下（%d 格，洞府坊市可以扩）" % Profile.ring_cap(), Color(1.0, 0.6, 0.4))
@@ -3370,39 +2683,6 @@ func use_item(i: int, act := "") -> void:
 			bag.remove_at(i)
 			_drop_item(player.global_position + Vector3(0.0, 0.2, 0.0), it, 4.0)
 			hud.toast("丢下 %s" % it["name"], Color(0.8, 0.8, 0.85))
-
-
-## 修为卡在大境界瓶颈（满格、要渡劫；大乘没有瓶颈）。2026-11-23 起瓶颈时杀怪的修为照收（结转），只是要渡劫才能往上走
-func _at_cap() -> bool:
-	return Prog.at_cap(lv, xp, player.realm_idx)
-
-
-## 主角头上飘一行字：从胸口往上升、一秒后淡出；连着飘的几行左右错开、高低错开，不叠在一起
-func _float_text(text: String, col: Color) -> void:
-	var l := Label3D.new()
-	l.text = text
-	l.font = Vfx.font
-	l.font_size = 46
-	l.pixel_size = 0.0075
-	l.outline_size = 12
-	l.modulate = col
-	l.outline_modulate = Color(0.06, 0.06, 0.08, 0.9)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	add_child(l)
-	var k := _float_n % 4
-	_float_n += 1
-	var side := cam.cam.global_basis.x if cam != null and cam.cam != null else Vector3.RIGHT
-	# 匀速上升（1.5 m/s）、每颗隔 EAT_GAP 秒：一串数自然排成一列往上走，左右稍微错开，不会叠在一起
-	l.global_position = player.center() + Vector3.UP * 1.2 + side * ((0.3 if k % 2 == 1 else -0.3) + randf_range(-0.06, 0.06))
-	l.scale = Vector3.ONE * 0.5
-	var tw := l.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(l, "scale", Vector3.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(l, "global_position:y", l.global_position.y + 1.8, 1.2)
-	tw.tween_property(l, "modulate:a", 0.0, 0.4).set_delay(0.8)
-	tw.tween_property(l, "outline_modulate:a", 0.0, 0.4).set_delay(0.8)
-	tw.chain().tween_callback(l.queue_free)
 
 
 ## 法宝栏第 i 件取下来放回背包
@@ -3430,9 +2710,9 @@ func from_ring(i: int) -> void:
 	bag.append(it)
 
 
-## 一键整理：丹药 / 符箓 / 破境丹在前，其余按每格价值从高到低
+## 一键整理：符箓在前，其余按每格价值从高到低
 func sort_bag() -> void:
-	var order := {"key": 0, "frag": 1, "tool": 2, "gear": 4, "herb": 5, "mat": 6}
+	var order := {"tool": 2, "gear": 4, "herb": 5, "mat": 6}
 	bag.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var ka := int(order.get(str(a["kind"]), 9))
 		var kb := int(order.get(str(b["kind"]), 9))
@@ -3453,11 +2733,8 @@ func _use_tool(i: int) -> void:
 			hud.toast("寻宝符燃起：方圆 400 米的搜点都标在小地图上", Color(1.0, 0.9, 0.5))
 			Vfx.breakthrough(player.global_position, Color(1.0, 0.85, 0.4), 0.5)
 		"rune":
-			if geo.fixed and not bool(geo.on_land(player.global_position.x, player.global_position.z)):
+			if not bool(geo.on_land(player.global_position.x, player.global_position.z)):
 				hud.toast("禁制边缘起不了阵", Color(1.0, 0.6, 0.4))
-				return
-			if not geo.fixed and Data.land_r(player.global_position.x, player.global_position.z) > Data.PLAY_R:
-				hud.toast("海上起不了阵", Color(1.0, 0.6, 0.4))
 				return
 			for e: Dictionary in _extracts:
 				if str(e.get("kind", "")) == "rune":
@@ -3469,7 +2746,7 @@ func _use_tool(i: int) -> void:
 			_extracts.append({"pos": pos, "active": true, "known": true, "name": "破界符阵", "kind": "rune",
 					"node": _build_extract(pos, true, EX_KINDS["rune"]["col"])})
 			hud.toast("破界符阵已成：站在阵里读条 14 秒（会暴露位置，挨打就断）", Color(1.0, 0.95, 0.6))
-			Sfx.play("ascend", -6.0, 0.9)
+			Sfx.play("portal", -6.0, 0.9)
 			net_send("§x", "%d,%d" % [int(pos.x), int(pos.z)])
 
 
@@ -3502,39 +2779,10 @@ func _build_extract(pos: Vector3, active: bool, beam_col := Color(0.3, 0.95, 1.0
 		pm.rotation = Vector3(0.0, -a, 0.25 if broken else 0.0)
 		root.add_child(pm)
 	if active:
-		_beam(root, beam_col, 220.0, 3.0)
-		var glow := MeshInstance3D.new()
-		var gm := CylinderMesh.new()
-		gm.top_radius = EXTRACT_R - 1.2
-		gm.bottom_radius = EXTRACT_R - 1.2
-		gm.height = 0.08
-		gm.radial_segments = 16
-		glow.mesh = gm
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = beam_col.darkened(0.35)
-		glow.material_override = m
-		glow.position.y = 0.4
-		root.add_child(glow)
+		# 2026-12-14 重做（负责人：「传送阵的光效也同步优化」）：原来是一根十字纯色加色面片的光柱 + 阵台上一张压暗的纯色圆片，
+		# 现在走 scripts/extract_fx.gd（冲天光柱 + 大法阵阵面 + 一圈矮光幕，和掉落物的光柱 / 法阵圈一套画法）
+		root.add_child((load("res://scripts/extract_fx.gd") as GDScript).call("build", beam_col, EXTRACT_R, 0.36, Vfx.lite))
 	return root
-
-
-## 最近的撤离点：{pos, active, known, name, dist}
-func nearest_extract() -> Dictionary:
-	var p := player.global_position
-	var best := {}
-	var bd := INF
-	for e: Dictionary in _extracts:
-		var d := Vector2(p.x - (e["pos"] as Vector3).x, p.z - (e["pos"] as Vector3).z).length()
-		# 已经探明是废阵的不再指
-		if bool(e["known"]) and not bool(e["active"]):
-			continue
-		if d < bd:
-			bd = d
-			best = e
-	if not best.is_empty():
-		best["dist"] = bd
-	return best
 
 
 ## 某种撤离点在小地图上的颜色
@@ -3556,14 +2804,7 @@ func _update_extract(dt: float) -> void:
 		var pos: Vector3 = e["pos"]
 		var d := Vector2(p.x - pos.x, p.z - pos.z).length()
 		if d < 170.0 and not bool(e["known"]):
-			e["known"] = true
-			var kind := str(e.get("kind", "gate"))
-			if not bool(e["active"]):
-				hud.toast("%s：%s" % [e["name"], "打掉巢穴首领才会亮" if kind == "boss" else "阵法已毁，另寻他处"], Color(1.0, 0.5, 0.4))
-			elif kind == "paid":
-				hud.toast("%s：献 %d 灵石（从洞府扣）即可撤离" % [e["name"], paid_cost()], Color(1.0, 0.85, 0.4))
-			else:
-				hud.toast("%s：阵法完好，可以撤离" % e["name"], Color(0.4, 1.0, 1.0))
+			e["known"] = true      # 2026-12-17：走近传送阵不再弹「打掉巢穴首领才会亮 / 阵法完好」，亮没亮看小地图
 		if bool(e["active"]) and d < EXTRACT_R and absf(p.y - pos.y) < 8.0:
 			inside = e
 	if inside.is_empty() or hurt:
@@ -3584,7 +2825,7 @@ func _update_extract(dt: float) -> void:
 	if _ex_ping_t <= 0.0:
 		_ex_ping_t = 5.0
 		net_send("§x", "%d,%d" % [int(p.x), int(p.z)])
-	var t: float = EX_KINDS[extract_kind]["t"] / (1.0 + float(fx["vital"]) * 0.5)
+	var t: float = EX_KINDS[extract_kind]["t"] * float(fx.get("ext_k", 1.0))      # 2026-12-10：归途 4 件读条 −35%
 	extract_k += dt / t
 	if extract_k >= 1.0:
 		if extract_kind == "paid" and not Profile.spend(paid_cost()):
@@ -3596,13 +2837,14 @@ func _update_extract(dt: float) -> void:
 ## 一局的时间线：第 10 分钟开空间裂隙（2 分钟）、第 15 分钟起传送阵每分钟熄一座（留最后一座）、第 20 分钟禁地封闭
 ## 2026-11-20 七点之二 / 三：个人倒计时（run_t）只管提示和困死；传送阵轮换、空间裂隙按房间时间（world_t）走，全房间一致
 func _timeline() -> void:
-	var left := RAID_LEN - run_t
+	# 2026-12-10 常驻世界（用户：「关卡内不做时间限制，没有困死」）：不倒计时、不封闭，传送阵轮换 / 裂隙照旧是世界里的事
+	var left := INF if _world_map() else RAID_LEN - run_t
 	for w: Array in [[300.0, "你在禁地还能待 5 分钟"], [180.0, "你在禁地还能待 3 分钟"], [60.0, "1 分钟后禁制合拢！还没撤的速去亮着的阵"]]:
 		var key := str(w[0])
 		if left <= float(w[0]) and not _warned.has(key):
 			_warned[key] = true
 			hud.banner("禁制将合", str(w[1]), Color(1.0, 0.45, 0.3))
-			Sfx.play("slam", -8.0, 0.6)
+			Sfx.play("zone_danger", -5.0, 0.9)
 	# 传送阵：轮换前 30 秒提醒一次（正在读条的人好心里有数），到点重排
 	var rl := rotation_left()
 	var rk := "rot%d" % _rot_k
@@ -3623,26 +2865,12 @@ func _timeline() -> void:
 		_finish(false)
 
 
-func _dim_seed() -> int:
-	return int(net.seed_v) if net_on() else 7
-
-
 ## 空间裂隙：在陆地上随机一处裂开，开 RIFT_LEN 秒（种子 = 房间种子 + 第几次开，联机大家看到的是同一处）
 ## 2026-11-20：k = 房间时间里的第几个裂隙周期，secs = 还开几秒（中途赶上的不满两分钟）
 func _open_rift(k := 0, secs := RIFT_LEN) -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = _room_seed() + 911 + 131 * k
-	var pos := Vector3.ZERO
-	if geo.fixed:
-		pos = geo.rift_spot(r)      # 新图：地面层的刷怪点附近按房间种子挑一处（大家一样）
-	else:
-		var at := Vector2.ZERO
-		for i in 60:
-			var c := Vector2.from_angle(r.randf() * TAU) * r.randf_range(160.0, 1150.0)
-			if _ground(c.x, c.y) > 2.0:
-				at = c
-				break
-		pos = Data.near(_on_ground(at), player.global_position)
+	var pos: Vector3 = geo.rift_spot(r)      # 地面层的刷怪点附近按房间种子挑一处（大家一样）
 	_extracts.append({"pos": pos, "active": true, "known": true, "name": "空间裂隙", "kind": "rift",
 			"node": _build_extract(pos, true, EX_KINDS["rift"]["col"])})
 	_rift_on = true
@@ -3668,6 +2896,8 @@ func ping(pos: Vector3, kind: int) -> void:
 
 
 func time_left() -> float:
+	if _world_map():
+		return 0.0      # 2026-12-10 常驻世界：没有局时长（信息牌那行倒计时本来就不显示）
 	return maxf(RAID_LEN - run_t, 0.0)
 
 
@@ -3675,7 +2905,7 @@ func time_left() -> float:
 func room_collapsed() -> void:
 	if not running:
 		return
-	_abort_trib()
+	_end_cine_hold()
 	if hud != null:
 		hud.banner("禁地崩塌", "房间散了，你被送出禁地 · 背包照常结算", Color(0.85, 0.55, 1.0))
 	_finish(true)
@@ -3686,7 +2916,7 @@ func room_collapsed() -> void:
 func room_lost() -> void:
 	if not running:
 		return
-	_abort_trib()
+	_end_cine_hold()
 	running = false
 	_mob_root.process_mode = Node.PROCESS_MODE_DISABLED
 	if _ins_fx != null and is_instance_valid(_ins_fx):
@@ -3707,21 +2937,68 @@ func room_lost() -> void:
 	level.exit_requested.emit()
 
 
-## 2026-11-20 七点之二：房间散了 / 断线时正在渡劫——这一场就地收场作废（布阵灵石已扣不退，破境丹、境界都不动），放出界面再结算。
-## 不收场的话界面一直藏着看不到结算，劫雷落完还会在背包入库之后再吃一次破境丹
-func _abort_trib() -> void:
-	if not _in_trib:
-		return
-	if is_instance_valid(_trib):
-		if _trib.finished.is_connected(_on_trib_done):
-			_trib.finished.disconnect(_on_trib_done)
-		_trib._end()
-	_trib_to = -1
-	_trib_free = false
-	_end_trib()
-
-
 # ---------- 结算 ----------
+
+## 2026-12-10 常驻世界的陨落（用户：「原地附近复活」，带走东西只认「通过传送阵回到大厅」）：
+## 损失和以前陨落一样——背包 + 佩戴的法宝变成储物袋落在原地（单人也落，回去捡得到；联机里谁先开归谁）、身上的功法掉在原地、
+## 传承材料 / 碎片留一半、法宝从洞府里划掉、战绩记一次陨落；区别是不出图、不弹结算页：停 RESPAWN_T 秒，在出生点满状态再起，接着玩。
+## 储物戒照旧保住。再起后洞府照旧锁着（还在图里），手上没有法宝，回主城换。
+const RESPAWN_T := 3.0
+var _dying := false
+
+
+func _die() -> void:
+	if _dying or not running:
+		return
+	_dying = true
+	_end_cine_hold()
+	extract_k = 0.0
+	extract_kind = ""
+	search_k = 0.0
+	var items := bag.duplicate()
+	var lost_gear: Array = []      # 2026-12-10 装备：穿着的不丢；背包里鉴定过的装备退回仓库（Profile.end_raid），只有别的东西 + 未鉴定装备留在原地
+	var dropped := _droppable(items)
+	var dp := player.global_position
+	if not dropped.is_empty():
+		_drop_chest(Vector3(dp.x, _floor(dp.x, dp.z, dp.y + 0.5), dp.z), dropped,
+				("%s 的储物袋" % net.my_name) if net_on() else "你的储物袋")
+	if net_on() and _killer > 0 and run_t - _killer_t < 10.0:
+		net_send("§k", str(_killer))      # 死前 10 秒内被真人打过 → 告诉他记一次击败（同 _finish）
+	if kills > 0:
+		Profile.add_stat("kills", kills)
+		kills = 0
+	_inh_settle(false)
+	var fjr := FjWorld.settle(self, false)
+	Profile.end_raid(false, items, ring, gear, player.realm_idx, -1, 0.0)
+	Profile.data()["live"] = {"gear": gear.duplicate(true), "carry": []}      # 还在图里：洞府接着锁（Profile.in_raid）；穿着的装备照旧穿着
+	Profile.save()
+	bag.clear()
+	_recalc_fx()
+	stash_total = Profile.lingshi()
+	Combat.slowmo(0.15, 0.6, 0.8)
+	Vfx.death_burst(player.center(), Color(1.0, 0.3, 0.25))
+	var lost_n := dropped.size() + (fjr["lost"] as Array).size()
+	hud.banner("陨落", ("%d 件东西留在了倒下的地方" % lost_n if lost_n > 0 else "身上没什么可丢的") + " · %d 秒后在出生点再起" % int(RESPAWN_T),
+			Color(1.0, 0.4, 0.35))
+	print("[raid] 陨落（常驻世界）：原地留下 背包 %d 件（另有 %d 件鉴定过的装备退回仓库）+ 功法 %d 件，%.0f 秒后出生点再起" % [dropped.size(), items.size() - dropped.size(),
+			(fjr["lost"] as Array).size(), RESPAWN_T])
+	await get_tree().create_timer(RESPAWN_T, true, false, true).timeout
+	if not is_inside_tree() or not running:
+		_dying = false
+		return
+	player.force_ground(true)
+	player.revive()
+	player.global_position = level.spawn_point()
+	player.velocity = Vector3.ZERO
+	player.face_now(level.spawn_yaw())
+	cam.snap(level.spawn_yaw(), CameraRig.PITCH_DEFAULT, CameraRig.ZOOM_DEFAULT)
+	player.melee.hp = player.melee.HP_MAX
+	_last_hp = player.melee.hp
+	_calm_hp = player.melee.hp
+	Vfx.reappear(player.center(), Realm.line_color(player.realm))
+	hud.toast("再起 · 东西还在倒下的地方，回去捡；走亮着的传送阵才能带回主城", Color(1.0, 0.86, 0.45))
+	_dying = false
+
 
 func _finish(success: bool) -> void:
 	if not running:
@@ -3730,11 +3007,11 @@ func _finish(success: bool) -> void:
 	_mob_root.process_mode = Node.PROCESS_MODE_DISABLED
 	var value := bag_value()
 	var items := bag.duplicate()
-	var lost_gear := gear.duplicate()
-	if not success and net_on() and not (items + gear).is_empty():
-		# 联机里陨落：背包和法宝变成一只储物袋留在原地，房间里谁先开归谁
+	var lost_gear: Array = []      # 2026-12-10 装备：穿着的不丢
+	if not success and net_on() and not _droppable(items).is_empty():
+		# 联机里陨落：背包（鉴定过的装备除外，退回仓库）变成一只储物袋留在原地，房间里谁先开归谁
 		var dp := player.global_position
-		_drop_chest(Vector3(dp.x, _floor(dp.x, dp.z, dp.y + 0.5), dp.z), items + gear, "%s 的储物袋" % net.my_name)
+		_drop_chest(Vector3(dp.x, _floor(dp.x, dp.z, dp.y + 0.5), dp.z), _droppable(items), "%s 的储物袋" % net.my_name)
 	if not success and net_on() and _killer > 0 and run_t - _killer_t < 10.0:
 		net_send("§k", str(_killer))      # 2026-11-25 W4：死前 10 秒内被真人打过 → 告诉他记一次击败（老版本不认 §k，照旧忽略）
 	if kills > 0:
@@ -3750,28 +3027,37 @@ func _finish(success: bool) -> void:
 	var fjr := FjWorld.settle(self, success)      # 2026-12-01 法诀：功法撤离全部入库；身死全部从身上掉在原地（联机里别人捡得到）
 	var res := Profile.end_raid(success, items, ring, gear, player.realm_idx, -1, 0.0)
 	stash_total = Profile.lingshi()
+	var ex_cine: Node = null
 	if success:
-		Vfx.breakthrough(player.global_position, Color(0.4, 1.0, 1.0), 1.0)
-		Sfx.play("ascend", -2.0, 1.0)
+		# 2026-12-14 撤离演出（scripts/extract_cine.gd）：人和界面没了 → 屏幕闪 → 场景由远及近消融 → 虚空里一粒白点 → 再弹结算页
+		ex_cine = (load("res://scripts/extract_cine.gd") as GDScript).new()
+		add_child(ex_cine)
+		ex_cine.call("play", player, cam, cam.cam if cam != null else null)
+		await ex_cine.done
+		if not is_inside_tree():
+			return
+		ex_cine.call("give_back_layers")
 	else:
 		bag.clear()
-		gear.clear()
 		Combat.slowmo(0.15, 0.6, 0.8)
 		Vfx.death_burst(player.center(), Color(1.0, 0.3, 0.25))
 	hud.show_result(success, items, value, kills, stash_total, {"res": res, "lost_gear": lost_gear, "ring": ring.duplicate(),
-			"ins": ins, "ins_gain": ins, "ins_ups": 0, "ins_lost": 0.0, "lv": lv, "xp": xp, "inh": inh, "fj": fjr})
+			"ins": ins, "ins_gain": ins, "ins_ups": 0, "ins_lost": 0.0, "lv": lv, "xp": xp, "inh": inh, "fj": fjr,
+			"pre_img": ex_cine.get("shot") if ex_cine != null else null})
 	print("[raid] 法诀结算：%s 入库 %d 件 掉落 %d 件" % ["撤离" if success else "陨落", (fjr["got"] as Array).size(), (fjr["lost"] as Array).size()])
 	print("[raid] 传承结算：%s 熟练 +%.0f（%s Lv%d → Lv%d）材料 %s 碎片 %s 丢失材料 %s 碎片 %s" % ["撤离" if success else "陨落", float(inh.get("exp_v", 0.0)),
 			str(inh.get("exp_id", "")), int((inh.get("exp", {}) as Dictionary).get("lv0", 0)), int((inh.get("exp", {}) as Dictionary).get("lv1", 0)),
 			str(inh.get("mats", {})), str(inh.get("shards", [])), str(inh.get("lost_mats", {})), str(inh.get("lost_shards", []))])
-	print("[raid] 结算：%s 带出 %d 件 价值 %d 击杀 %d 洞府灵石 %d 丢失法宝 %d 储物戒 %d 件 本局修为 +%.0f Lv.%d" % [
+	print("[raid] 结算：%s 带出 %d 件 价值 %d 击杀 %d 洞府灵石 %d 自动鉴定 %d 丢失未鉴定装备 %d 退回鉴定装备 %d 储物戒 %d 件 本局修为 +%.0f Lv.%d" % [
 			"撤离成功" if success else "陨落", items.size() if success else 0,
-			value if success else 0, kills, stash_total, 0 if success else lost_gear.size(), ring.size(), ins, lv])
+			value if success else 0, kills, stash_total, int(res.get("ident", 0)), int(res.get("lost_unid", 0)), int(res.get("kept", 0)), ring.size(), ins, lv])
 	# 2026-12-04 撤离成功的结算页有动画：等它放完 / 玩家点掉（raid_hud.wait_result）；别的照旧 4.5 秒
 	if hud != null and hud.has_method("wait_result"):
 		await hud.wait_result()
 	else:
 		await get_tree().create_timer(4.5, true, false, true).timeout
+	if ex_cine != null and is_instance_valid(ex_cine):
+		ex_cine.call("release")      # 人 / 镜头还原、消融面片拆掉
 	player.melee.hp = player.melee.HP_MAX
 	level.exit_requested.emit()
 
@@ -3782,31 +3068,21 @@ func _process(dt: float) -> void:
 		return
 	_sync_shown()
 	_watch_cine()
-	if _in_trib:
-		# 雷劫期间：局内时间、刷怪、拾取、撤离都停住，只管天色（新图的天色归 ex_level 管）
-		if not geo.own_atmo:
-			_blend_atmosphere(dt)
-		# 元婴雷劫后面还接着一段结婴过场：过场放完再解冻怪物、恢复界面
-		if not is_instance_valid(_trib) and YuanyingCine.playing == null:
-			_end_trib()
+	if _dying:
+		return      # 2026-12-10 常驻世界：倒下到再起这几秒，局内的拾取 / 撤离 / 搜点 / 回血都停着（见 _die）
+	if _cine_hold:
+		# 结婴演出期间：局内时间、刷怪、拾取、撤离都停住（天色归关卡管）
+		if YuanyingCine.playing == null:
+			_end_cine_hold()
 		return
-	## 2026-11-23：渡劫失败后 _trib_hold 秒内不起劫。GM 渡劫不等
-	if _trib_hold > 0.0:
-		_trib_hold -= dt
-		if _trib_hold <= 0.0 and _trib_to < 0 and _at_cap():
-			# 2026-11-23：渡劫失败后修为结转还在、照样卡在瓶颈——不自己再起劫（不然隔一分钟就扣一次布阵灵石），等玩家再杀一只时由 _cult_changed 再起
-			hud.toast("心境已稳，再斩一只妖物即可再引雷劫", Color(1.0, 0.86, 0.45))
-	if _trib_to >= 0 and (_trib_free or _trib_hold <= 0.0):
-		_try_start_trib()
-		if _in_trib:
+	if _realm_up >= 0:
+		_try_realm_up()
+		if _cine_hold:
 			return
 	run_t += dt
 	_solo_t += dt
 	_full_t -= dt
-	if geo.own_atmo:
-		_fixed_region_tick(player.global_position)
-	else:
-		_blend_atmosphere(dt)
+	_fixed_region_tick(player.global_position)
 	_update_pickups(dt)
 	if camps != null:
 		camps.frame()
@@ -3817,13 +3093,17 @@ func _process(dt: float) -> void:
 			_save_t = 0.0
 			Profile.save()
 	var hurt_now := player.melee.hp < _last_hp - 0.01
+	_gear_tick(dt)
 	_update_extract(dt)
 	if not running:
 		return
 	# 搜点读条（法宝「识」加快）
 	search_k = search.step(dt, player.global_position, hurt_now, 1.0 + float(fx["seek"])) if is_instance_valid(search) else 0.0
 	if player.melee.hp <= 0.0:
-		_finish(false)
+		if _world_map():
+			_die()      # 2026-12-10 常驻世界：不出图，掉包后原地附近再起
+		else:
+			_finish(false)
 		return
 	# 脱战 5 秒后缓慢回血（法宝「养」加快）
 	if player.melee.hp < _calm_hp - 0.01:
@@ -3834,7 +3114,8 @@ func _process(dt: float) -> void:
 	if _calm_t <= 0.0 and player.melee.hp < player.melee.HP_MAX:
 		# 空战里基础那份由空战自己回（6 / 秒），这里只补「养」法宝的加成
 		var base_regen := 0.0 if player.st == Player.St.AIR else CS.CALM_REGEN
-		player.melee.hp = minf(player.melee.hp + (base_regen + CS.CALM_REGEN * float(fx["vital"]) * 1.5) * dt, player.melee.HP_MAX)
+		# 2026-12-10 装备：归途 2 件 vital 0.5 = 回血 +50%；治疗加成再乘上去
+		player.melee.hp = minf(player.melee.hp + (base_regen + CS.CALM_REGEN * float(fx["vital"])) * (1.0 + float(fx.get("heal", 0.0))) * dt, player.melee.HP_MAX)
 		_calm_hp = player.melee.hp
 		_last_hp = maxf(_last_hp, player.melee.hp)
 	reveal_t = maxf(reveal_t - dt, 0.0)
@@ -3846,8 +3127,6 @@ func _process(dt: float) -> void:
 	if _tick <= 0.0:
 		_tick = 0.4
 		var p := player.global_position
-		if geo.loop:
-			_reimage(p)
 		_update_here(p)
 		if is_instance_valid(search):
 			search.reveal_t = reveal_t
@@ -3860,3 +3139,12 @@ func _process(dt: float) -> void:
 		if not running:
 			return
 	hud.boss = _boss_near if is_instance_valid(_boss_near) else null
+
+
+# 常驻服由结算器决定终局。本机只更新显示，不调用本地收包、复活或计奖。
+static func room_summary(msg: Dictionary, count: int) -> String:
+	if msg.get("result") == "dead":
+		return "已陨落 · 等待再起"
+	if msg.get("result") == "out":
+		return "撤离成功 · 战利品已结算"
+	return "气血 %d   灵力 %d   行囊 %d 件%s" % [ceili(float(msg.hp)), int(msg.mp), count, "   正在撤离" if msg.get("gate") else ""]

@@ -48,6 +48,15 @@ static func fmt(v: float) -> String:
 	return str(int(roundf(v)))
 
 
+## 把整个数一位位写全，不带万 / 亿（2026-12-14 用户：「战斗时的数值单位不要亿，改为大数字，将所有数字展示出来，看的更爽」）。
+## 战斗里的伤害飘字 / 连击伤害用；界面上的气血、战力、修为、灵石照旧走 fmt 短写（地方窄）。
+## 双精度到 9e15 以内每一位都是准的；再大（只有 GM / 自检会到）退回 fmt 的科学计数，免得尾巴上一串不准的数
+static func full(v: float) -> String:
+	if absf(v) >= 9.0e15:
+		return fmt(v)
+	return str(int(roundf(v)))
+
+
 ## 带一位小数的小数（打坐每息这种可能小于 1 的数）：< 100 一位小数，往上同 fmt
 static func fmt1(v: float) -> String:
 	if absf(v) < 100.0:

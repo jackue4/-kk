@@ -2,14 +2,15 @@ extends Node3D
 ## 擂台台面的真破坏（2026-11-25，scripts/destruct.gd 调）：主城的地面是一整张静态网格，挖不了坑 ——
 ## 这里的做法是「把那一格的顶面收掉、底下露出一个现拼的坑」：
 ##   · 台面每一格（2 米见方）的顶面在地面网格里是一个四边形：打碎 = 把这四个顶点就地收成一个点
-##     （RenderingServer.mesh_surface_update_vertex_region，只传 48 个字节，网格不重建）；压在这一格上的金纹方块同样收掉
+##     （RenderingServer.mesh_surface_update_vertex_region，只传 48 个字节，网格不重建）
 ##   · 坑：一张小网格（_liner），只有碎掉的格子的坑底 + 挨着没碎的格子的那几面坑壁，碎的格子变了就重拼（几十个四边形）
 ##   · 落脚：hub_hall.gd 的高度表 _h 里把这一格压低 DEPTH 米（主角 / 陪练 / 镜头都问 hub.ground()）
 ##   · REPAIR_T 秒后自己复原（顶点写回去、高度表写回去）：擂台不会越打越烂，下一场还是平的
 ## 台沿一圈（石栏、石阶口，R_BREAK 以外）不碎。开机时核对一次网格的顶点布局（位置一段连排、每个 12 字节）：
 ## 对不上就整个不启用（Destruct 退回「只叠表现」）；网页版不回读网格（慢），直接按桌面验过的布局用。
-## 由 hub_arena.gd 的 build() 建、挂在主城的 _root 下面（主城藏起来它也跟着藏）。
-## 故意不写 class_name，也不 preload hub_hall.gd / hub_arena.gd（它们 preload 这个文件）：hub 不标类型。
+## 由学院大厅 ac_hall._build_arena_floor 建、挂在主城的 _root 下面（主城藏起来它也跟着藏）。
+## （老主城的台面上还有金纹方块跟着一起收，2026-12-12 老主城删了，这部分一起删了）
+## 故意不写 class_name，也不 preload hub_hall.gd / hub_arena.gd（hub_arena.gd preload 这个文件）：hub 不标类型。
 
 const Destruct := preload("res://scripts/destruct.gd")
 const SHADER := preload("res://shaders/block_world.gdshader")
@@ -22,14 +23,12 @@ var hub
 var h_top := 3.0
 var top_col_fn := Callable()   # func(i, j, x, z) -> 这一格台面的颜色（碎块用）
 var cells := {}                # Vector2i(i, j) → 顶面四边形在地面网格里的第一个顶点
-var inlay := {}                # Vector2i(i, j) → PackedInt32Array：中心落在这一格的金纹方块各自的第一个顶点（点缀网格里）
 var broken := {}               # 格子 → 碎掉的时刻（毫秒）
 var state := 0                 # 0 还没核对 1 能用 -1 对不上（不启用）
 var stat := {"broken": 0, "repaired": 0, "blasts": 0}
 var repair_t := REPAIR_T
 
 var _g_rid := RID()
-var _a_rid := RID()
 var _liner: MeshInstance3D
 var _dirty := false
 var _acc := 0.0
@@ -39,9 +38,8 @@ static func _oct(lx: float, lz: float) -> float:
 	return maxf(maxf(absf(lx), absf(lz)), (absf(lx) + absf(lz)) * 0.70710678)
 
 
-## hub_arena.build() 末尾调：记下两座擂台台面每一格的顶面在哪、金纹方块在哪。
-## r_break = 离台心（八角距离）这么远以内的格子能碎；inlay_ranges = [[起, 止], ...]（点缀网格里金纹那几段顶点，每 20 个一个方块）
-func setup(hub_node, top: float, cx: float, cz: float, r_break: float, inlay_ranges: Array, col_fn: Callable) -> void:
+## ac_hall._build_arena_floor 末尾调：记下两座擂台台面每一格的顶面在哪。r_break = 离台心（八角距离）这么远以内的格子能碎
+func setup(hub_node, top: float, cx: float, cz: float, r_break: float, col_fn: Callable) -> void:
 	hub = hub_node
 	h_top = top
 	top_col_fn = col_fn
@@ -56,20 +54,6 @@ func setup(hub_node, top: float, cx: float, cz: float, r_break: float, inlay_ran
 					and _oct(absf(p.x + 1.0) - cx, p.z + 1.0 - cz) <= r_break:
 				cells[Vector2i(int(hub._ci(p.x + 1.0)), int(hub._ci(p.z + 1.0)))] = q
 		q += 4
-	var av: PackedVector3Array = hub._a[0]
-	for rg: Array in inlay_ranges:
-		var b := int(rg[0])
-		while b + 20 <= int(rg[1]):
-			var c := Vector3.ZERO
-			for k in 20:
-				c += av[b + k]
-			c /= 20.0
-			var key := Vector2i(int(hub._ci(c.x)), int(hub._ci(c.z)))
-			if cells.has(key):
-				var arr: PackedInt32Array = inlay.get(key, PackedInt32Array())
-				arr.append(b)
-				inlay[key] = arr
-			b += 20
 
 
 func _ready() -> void:
@@ -99,7 +83,7 @@ func dx_net() -> Node:
 	return nn as Node if nn != null and is_instance_valid(nn) and bool((nn as Node).get("active")) else null
 
 
-## 找到那两张网格、核对顶点布局。返回能不能用
+## 找到台面那张网格、核对顶点布局。返回能不能用
 func _resolve() -> bool:
 	if state != 0:
 		return state > 0
@@ -107,16 +91,13 @@ func _resolve() -> bool:
 	if hub == null or cells.is_empty():
 		return false
 	var gv: PackedVector3Array = hub._g[0]
-	var av: PackedVector3Array = hub._a[0]
 	for ch: Node in (hub._root as Node).get_children():
 		var mi := ch as MeshInstance3D
 		if mi == null or mi == _liner or not (mi.mesh is ArrayMesh) or mi.mesh.get_surface_count() != 1:
 			continue
-		var cnt := (mi.mesh as ArrayMesh).surface_get_array_len(0)
-		if cnt == gv.size() and not _g_rid.is_valid():
+		if (mi.mesh as ArrayMesh).surface_get_array_len(0) == gv.size():
 			_g_rid = mi.mesh.get_rid()
-		elif cnt == av.size() and not _a_rid.is_valid():
-			_a_rid = mi.mesh.get_rid()
+			break
 	if not _g_rid.is_valid():
 		return false
 	if not OS.has_feature("web"):
@@ -151,12 +132,6 @@ func _cell_pos(k: Vector2i) -> Vector3:
 func _break(k: Vector2i) -> void:
 	var c := _cell_pos(k) - Vector3(0.0, DEPTH + 0.05, 0.0)
 	_write(_g_rid, int(cells[k]), PackedVector3Array([c, c, c, c]))
-	if inlay.has(k) and _a_rid.is_valid():
-		var flat := PackedVector3Array()
-		flat.resize(20)
-		flat.fill(c)
-		for b: int in (inlay[k] as PackedInt32Array):
-			_write(_a_rid, b, flat)
 	hub._h[k.y * int(hub.N) + k.x] = h_top - DEPTH
 	broken[k] = Time.get_ticks_msec()
 	_dirty = true
@@ -167,10 +142,6 @@ func _restore(k: Vector2i) -> void:
 	var gv: PackedVector3Array = hub._g[0]
 	var v0 := int(cells[k])
 	_write(_g_rid, v0, gv.slice(v0, v0 + 4))
-	if inlay.has(k) and _a_rid.is_valid():
-		var av: PackedVector3Array = hub._a[0]
-		for b: int in (inlay[k] as PackedInt32Array):
-			_write(_a_rid, b, av.slice(b, b + 20))
 	hub._h[k.y * int(hub.N) + k.x] = h_top
 	broken.erase(k)
 	_dirty = true

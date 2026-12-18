@@ -206,7 +206,7 @@ static func _eat_fx(c: Vector3, aw: bool) -> void:
 		return
 	YsFx.burst(c, 3.2, aw)
 	YsFx.ring(c - Vector3.UP * 0.3, Vector3.UP, 0.8, 4.0, 0.42, aw, 0.6)
-	YsFx.sfx("frost_wave", -4.0, 0.55)
+	YsFx.sfx("elem_ghost_cast", -4.0, 0.86)
 
 
 ## 登场演出里的特效（def.cine_fx 指名）
@@ -271,7 +271,7 @@ func _lob_one(from: Vector3, to: Vector3, dur: float, aw: bool, _k: int) -> void
 	HeroFx.send(player, FX_LOB, from, (to - from).normalized(), round(dist * 10.0) + (10000.0 if aw else 0.0))
 	_lobs.append({"from": from, "to": to, "arc": YsFx.arc_h(dist), "dur": dur, "t": 0.0, "aw": aw, "wr": weakref(node) if node != null else null,
 			"r": r, "life": AE_LIFE if aw else E_LIFE, "u": AE_U if aw else E_U, "chips": E_CHIPS, "gen": _gen})
-	Sfx.play("swing_heavy", -11.0, 0.8)
+	Sfx.play("elem_ghost_cast", -11.0, 0.94)
 
 
 func _lobs_tick(cdt: float) -> void:
@@ -462,7 +462,7 @@ func _z_start(aw: bool, look_aw: bool) -> void:
 	_claw = {"dir": dir, "len": ln, "from": c, "aw": aw, "gen": _gen, "done": false}
 	YsFx.claw(player, dir, Z_WIND, Z_HIT, look_aw)
 	HeroFx.send(player, FX_CLAW, c, dir, round(ln * 10.0) + (1000.0 if look_aw else 0.0))
-	Sfx.play("swing_heavy", -10.0, 0.7)
+	Sfx.play("elem_ghost_cast", -10.0, 0.91)
 	_st("z_cast", 1)
 
 
@@ -561,7 +561,7 @@ func _q(aw: bool) -> void:
 	else:
 		_spawn_cloud(c, Q_R, Q_LIFE, _look_aw(), false, CHIP_U, Q_CHIPS, true)
 	_cam(0.12, 3.0, 0.0)
-	Sfx.play("swing_heavy", -10.0, 0.55)
+	Sfx.play("elem_ghost_cast", -10.0, 0.86)
 	_st("q_cast", 1)
 
 
@@ -599,8 +599,8 @@ func _r() -> void:
 	QiFx.wave(from, 3.5, YsFx.glow(aw), 0.3, false, 0.05)
 	CgFx.ring_warp(from + base * 0.8, base, 2.2, YsFx.glow(aw), 0.35, 0.05)
 	YsFx.DragonBreath.needles_p(from, base, 3, YsFx.puff_pal(aw), 3.2, 0.3, 0.08, 14)
-	YsFx.sfx("portal", -5.0, 1.3)
-	Sfx.play("swing_heavy", -9.0, 0.7)
+	YsFx.sfx("elem_ghost_cast", -5.0, 1.09)
+	Sfx.play("elem_ghost_cast", -9.0, 0.91)
 	_cam(0.12, 3.0, 0.0)
 	_st("r_cast", 1)
 
@@ -655,6 +655,7 @@ func _heads_tick() -> void:
 # ---------- 终结 百鬼夜噬 ----------
 
 func _fin_cast() -> void:
+	Sfx.fin("youzhang_shihun", F_BITE + F_DROP)
 	var c := player.center()
 	var t := _nearest_foe(c, F_RANGE)
 	var at: Vector3

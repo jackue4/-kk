@@ -137,13 +137,11 @@ func _can() -> bool:
 	return true
 
 
-## 遁光赶路 / 起飞俯冲 / 空间跳跃途中：诀盘收起来、法术放不了（高速时盘跟在身边一卡一卡，用户点名要藏）
+## 遁光赶路 / 起飞俯冲途中：诀盘收起来、法术放不了（高速时盘跟在身边一卡一卡，用户点名要藏）
 func stowed() -> bool:
 	if player.dun_active or player.st == Player.St.FLY or player.st == Player.St.DIVE or player.st == Player.St.TAKEOFF:
 		return true
-	var scene := get_tree().current_scene
-	var j: Node = scene.get_node_or_null("SpaceJump") if scene != null else null
-	return j != null and j.has_method("busy") and bool(j.call("busy"))
+	return false
 
 
 func _ensure_wheel() -> void:
@@ -275,7 +273,7 @@ func _cast() -> void:
 		ptr = 0
 		recharging = true
 		rules.call("cycle_end")
-		cd = maxf(cd, float(comp["recharge"]))
+		cd = maxf(cd, float(comp["recharge"]) * (0.7 if player != null and bool(player.get_meta("gear_chant4", false)) else 1.0))      # 2026-12-10 装备：咏唱 4 件回转快 30%
 		if is_instance_valid(wheel):
 			wheel.call("recharge", cd)
 	cd_full = cd

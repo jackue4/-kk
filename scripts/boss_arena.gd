@@ -14,6 +14,7 @@ const BossHud := preload("res://scripts/boss_hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Combat := preload("res://scripts/combat.gd")
 const CombatWord := preload("res://scripts/combat_word.gd")
+const Aid := preload("res://scripts/boss_aid/ba_aid.gd")      # 2026-12-15 BA-01 AI 助战
 const CS := preload("res://scripts/combat_stats.gd")      # 战斗数值中枢（2026-11-20 夜）
 
 const TRIGGER_R := TestHall.BOSS_R
@@ -142,8 +143,8 @@ func _process(dt: float) -> void:
 	# 受击无敌：人形一明一暗
 	if state == F.ON and _iframe > 0.0 and not player.dun_active:
 		player.visual.visible = fmod(_iframe, 0.12) > 0.05
-	elif player.morph_k() < 1.0 and not (player.dead and player.st == Player.St.AIR):
-		player.visual.visible = true      # （空战里陨落、身形已经溃散的不算）
+	elif not player.dead:
+		player.visual.visible = true      # （陨落、身形已经溃散的不算；2026-12-15 起地面陨落也会电子分解掉，原来只排除空战里陨落）
 
 
 func start() -> void:
@@ -157,7 +158,7 @@ func start() -> void:
 		if _orig_realm < 0:
 			_orig_realm = player.realm_idx
 		player.set_realm(MIN_REALM, false)
-		CombatWord.pop("压境元婴", player.center() + Vector3.UP * 1.6, Realm.line_color(player.realm), 1.0)
+		CombatWord.pop("压境超限者", player.center() + Vector3.UP * 1.6, Realm.line_color(player.realm), 1.0)
 	# 2026-11-20 夜：首领血量按境界的出手（base × 技能成长）配，和元婴比（以前固定 12000，合体 / 大乘不到一管灵力就打完）
 	boss.max_hp = Boss.HP_MAX * CS.boss_k(player.realm_idx)
 	boss.hp = boss.max_hp
@@ -167,6 +168,7 @@ func start() -> void:
 	boss.begin()
 	ui.show_boss()
 	Sfx.play("ascend", -8.0, 0.6)
+	Aid.begin_arena(self)
 
 
 func _can_hit() -> bool:

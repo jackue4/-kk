@@ -7,7 +7,7 @@ extends SceneTree
 const UiStyle := preload("res://scripts/ui_style.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
 const VKButton := preload("res://scripts/vivid/vk_button.gd")
-const VKBar := preload("res://scripts/vivid/vk_bar.gd")
+const SlimBar := preload("res://scripts/vivid/slim_bar.gd")
 const VKTabs := preload("res://scripts/vivid/vk_tabs.gd")
 const VKBg := preload("res://scripts/vivid/vk_bg.gd")
 const VKFx := preload("res://scripts/vivid/vk_fx.gd")
@@ -86,12 +86,10 @@ func _build_a() -> void:
 	var specs := [[VK.BLUE, 0.72, 0, "气血", "8,420"], [VK.PINK, 0.4, 5, "", ""], [VK.TEAL, 0.9, 10, "", ""], [VK.LIME, 0.55, 0, "", ""]]
 	for i in specs.size():
 		var sp: Array = specs[i]
-		var b2 := VKBar.new()
+		var b2 := SlimBar.new()
 		b2.col = sp[0]
-		b2.segs = int(sp[2])
-		b2.text_l = str(sp[3])
-		b2.text_r = str(sp[4])
-		b2.size = Vector2(420.0, 30.0 if i == 0 else 22.0)
+		b2.text = str(sp[4])
+		b2.size = Vector2(420.0, 12.0 if i == 0 else 8.0)
 		b2.position = Vector2(830.0, 520.0 + float(i) * 44.0)
 		base.add_child(b2)
 		b2.set_value(float(sp[1]))
@@ -170,7 +168,7 @@ func _process(_dt: float) -> bool:
 	_n += 1
 	if _n == 6:
 		for b in bars:
-			(b as VKBar).set_value((b as VKBar).k - 0.25)
+			b.call("set_value", float(b.get("k")) - 0.25)
 	var shots := {14: 0, 40: 1} if _page == "a" else {12: 0, 24: 1, 40: 2}
 	if shots.has(_n):
 		var img := root.get_texture().get_image()

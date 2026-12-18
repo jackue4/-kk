@@ -917,8 +917,9 @@ func _aim_ray(off: Vector2) -> Array:
 
 ## 视线打到哪：先碰到的实心 / 地面，没有就 rng 米外
 func _ray_point(o: Vector3, d: Vector3, rng: float) -> Vector3:
-	var prev := o
-	var s := 2.0
+	# 12-17 涩谷的镜头会退到楼里（楼变网点，city_life/cl_wall.gd）：主角身后的墙不算，从主角这么远开始查
+	var s := maxf(2.0, (player.center() - o).dot(d))
+	var prev := o + d * (s - 2.0) if s <= 2.0 else o + d * s
 	while s <= rng:
 		var q := o + d * s
 		var hit_p: Vector3 = player.solid_hit(prev, q, 0.5)

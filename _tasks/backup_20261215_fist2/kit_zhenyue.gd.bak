@@ -1,0 +1,1016 @@
+extends "res://scripts/kit_base.gd"
+## 拳武器（英雄 id "yujian"，文件名沿用老的 zhenyue）的四个技能 —— 2026-12-15 重做成超级英雄式的能力「日曜」（_tasks/fist_skills/DESIGN.md）。
+##   E 热视线 → 觉醒 日冕射线        Z 超速连打 → 光速乱拳
+##   Q 极寒吐息 → 音爆冲撞           R 雷霆拍掌 → 陨日（终结）
+## 招式数据在 def_zhenyue.gd；标 show 的招状态机（air_melee.gd）只管姿势和时钟，判定 / 走位 / 破坏在这里按招式时钟（air._t）一下一下来：
+##   _job = 正在放的那一招，招被打断（状态机已经不在那一招上）就 _job_drop。
+## 画面：heroes/sn_fx.gd（四个技能）、sn_fin.gd（终结）、sn_cine.gd（终结的镜头）。
+## 场景破坏：每一招都接（负责人：「所有技能都要接入破坏系统」），普攻 / 派生 / 空连 / 蓄力也接 —— 拳头前面有墙就打穿（_ram），贴地的重手翻地（_dent）。
+## 镜头：出招期间定住（heroes/cam_lock.gd，和剑同一份）；这里不调 push_in / fov_punch / kick_rush / slam 这些跟着招式走的推镜，只在打实时震一下。
+## 联机：HeroFx.send(kind …) → 别人那边 remote_fx 只画不判（号段 10 ~ 39）。故意不写 class_name。
+
+const Fx := preload("res://scripts/heroes/sn_fx.gd")
+const Fin := preload("res://scripts/heroes/sn_fin.gd")
+const FinCine := preload("res://scripts/heroes/sn_cine.gd")
+const CamLock := preload("res://scripts/heroes/cam_lock.gd")
+const ScreenFx := preload("res://scripts/heroes/cg_screen.gd")
+const AwakenCine := preload("res://scripts/awaken_cine.gd")
+const Bk := preload("res://scripts/breakable/bk.gd")
+
+const GOLD := Color(1.0, 0.74, 0.28)
+
+# ---- E 热视线 / 日冕射线 ----
+const HEAT_AT := 0.2          # = 英雄表 zy_heat 的 hit
+const HEAT_T := 0.45
+const HEAT_R := 22.0
+const HEAT_W := 0.9           # 光束多粗（判定半径）
+const HEAT_N := 5
+const HEAT_TICK := 0.16
+const HEAT_END := 0.5         # 最后一下
+const RAY_AT := 0.4
+const RAY_T := 1.1
+const RAY_R := 46.0
+const RAY_W := 1.7
+const RAY_GAP := 0.1          # 同一个人最快隔这么久挨一下
+const RAY_TICK := 0.2
+const RAY_ALL := 2.6          # 每个被扫到的人一共挨这么多：扫的时候零头，炸开的那一下补齐
+const RAY_POP := 0.3          # 扫过去之后多久炸开
+# ---- Z 超速连打 / 光速乱拳 ----
+const BLZ_R := 6.0
+const BLZ_AT := 0.07
+const BLZ_GAP := 0.085
+const BLZ_WAIT := 0.2         # 卡帧时第一拳最多往后等这么久
+const BLZ_LEAD := 0.14        # 真人斗法、人还没贴上：先直冲这么久再出第一拳
+const BLZ_N := 8
+const BLZ_LAST := 0.86        # 最后一拳
+const BLZ_DMG := 0.13
+const BLZ_END := 0.76
+const BLZ_ANG: Array[float] = [0.0, 2.5, -1.7, 0.9, 3.14, -0.8, 1.7, -2.5]      # 每一拳站在对手的哪一侧（0 = 来的那一侧）
+const BLZ_Y: Array[float] = [0.0, 0.4, 0.1, 0.9, 0.2, 0.7, -0.1, 0.5]
+const FLR_AT := 0.1
+const FLR_GAP := 0.1
+const FLR_N := 10
+const FLR_LAST := 1.2
+const FLR_DMG := 0.14
+const FLR_END := 0.9
+# ---- Q 极寒吐息 / 音爆冲撞 ----
+const BR_AT := 0.22
+const BR_GAP := 0.12
+const BR_N := 3
+const BR_DMG := 0.2
+const BR_R := 11.0
+const BR_COS := 0.86          # 锥形半角约 31 度
+const BOOM_R := 18.0
+# ---- 觉醒 R 陨日 ----
+const SUN_FAR := 40.0         # 落点最远多远
+const SUN_HIT := 1.9          # 砸地的那一拳（Fin.HIT_R 米内）
+const SUN_BURST := 0.6        # 日冕爆发（Fin.AOE_R 米内）
+const SUN_AFTER := 0.06       # 之后接连几下，每下
+const SUN_STOP := 0.13
+const SUN_RUIN_UP := [10.0, 18.0]                                      # 落点上空跟着火柱炸这几层
+const SUN_RUIN_RINGS := [[11.0, 6, 2], [21.0, 10, 2], [30.0, 12, 1]]   # [离落点多远, 炸几处, 几层高（每层 8 米）]
+
+# ---- 联机画面号 ----
+const FX_PUNCH := 10          # 锥形激波：roll = 大小 × 100
+const FX_HEAT := 11           # 热视线：roll 1 = 日冕射线
+const FX_POP := 12            # 日冕射线炸开的一处
+const FX_STRIKE := 13
+const FX_FLURRY := 14
+const FX_BREATH := 15         # roll = 离地多高
+const FX_CLAP := 16           # 同上
+const FX_BOOM := 17           # roll = 冲多远
+const FX_AWK := 18
+const FX_SUN := 19            # dir = 落点 - 起点（不归一）、roll = 冲多高
+
+var _lock := CamLock.new()
+var _job := ""                # 正在放哪一招（招式 id）
+var _n := 0                   # 判到第几下了
+var _blz_lead := 0.0          # 超速连打往后挪多少秒（只有真人斗法要先冲过去时才有）
+var _blz_v := Vector3.ZERO    # 那一段直冲的速度：按下那一刻定死，不拐弯
+var _tgt: Node3D = null
+var _dir := Vector3.FORWARD   # 这一招朝哪
+var _from := Vector3.ZERO
+var _node: Node3D = null      # 这一招的画面
+var _dealt := {}              # 日冕射线：每个人挨了多少 [单位, 上一下的时刻]
+var _wreck_t := 0.0           # 光束：离下一次能炸还有多久
+var _pops: Array = []         # 日冕射线：扫过的、等着炸开的 [位置, 时刻, 炸过没有]
+var _smash_seen := false
+# 陨日
+var _fin: Node3D = null
+var _cine: Node = null
+var _sun_hit := false
+var _apex := Vector3.ZERO
+var _land := Vector3.ZERO
+
+
+func _init() -> void:
+	stat = {"punch": 0, "heat": 0, "ray": 0, "blitz": 0, "flurry": 0, "breath": 0, "boom": 0, "clap": 0, "sun": 0, "hits": 0, "wreck": 0}
+	_lock.steady = true
+
+
+## 电脑上进场没有预热那一屏（warmup.gd 只在手机 / 网页跑）：拿到拳的头几帧把这一套材质缩成看不见的小点画一遍，第一次放招就不卡
+static var _warmed := false
+var _warm_n: Node3D = null
+var _warm_f := 0
+
+func _warm_tick() -> void:
+	if _warm_n != null:
+		_warm_f += 1
+		if _warm_f > 4:
+			_warm_n.queue_free()
+			_warm_n = null
+		return
+	if _warmed or not HeroFx.ok():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	_warmed = true
+	_warm_n = Node3D.new()
+	cam.add_child(_warm_n)
+	_warm_n.position = Vector3(0.0, 0.0, -3.0)
+	var i := 0
+	for n: Variant in warm_nodes():
+		if n is Node3D:
+			_warm_n.add_child(n)
+			(n as Node3D).position = Vector3(0.01 * float(i % 8), 0.01 * float(i / 8), 0.0)
+			(n as Node3D).scale = Vector3.ONE * 0.004
+			i += 1
+
+
+func detach() -> void:
+	if is_instance_valid(_warm_n):
+		_warm_n.queue_free()
+	if is_instance_valid(_fin):
+		_fin.call("abort")
+	if is_instance_valid(_node):
+		_node.call("abort")
+	if is_instance_valid(_cine):
+		_cine.queue_free()
+
+
+func _cast(i: int, aw: bool) -> bool:
+	var air := player.air
+	match i:
+		0:
+			if aw:
+				return air.kit_move("zy_ray", air.pick_target(), false, true)
+			return air.kit_move("zy_heat", near_target(HEAT_R), false, false)
+		1:
+			if aw:
+				return air.kit_move("zy_flr", air.pick_target(), false, true)
+			return air.kit_move("zy_blz", near_target(BLZ_R), false, false)
+		2:
+			if aw:
+				return air.kit_move("zy_zhuang", near_target(BOOM_R), true, false)
+			return air.kit_move("zy_brth", near_target(BR_R), false, false)
+		3:
+			if aw:
+				return air.kit_move("zy_sun", air.pick_target(), false, true)
+			return air.kit_move("zy_clap", null, false, false)
+	return false
+
+
+func on_awake_end() -> void:
+	player.hero.set_glow(0.0, GOLD)
+
+
+func cam_req() -> Dictionary:
+	return _lock.req(player)
+
+
+# ---------- 每帧 ----------
+
+func _tick(dt: float) -> void:
+	var air := player.air
+	var st: int = air.state
+	_wreck_t = maxf(_wreck_t - dt, 0.0)
+	if not _warmed or _warm_n != null:
+		_warm_tick()
+	if _awake() and player.st == Player.St.AIR and not player.dead:
+		# 日曜：身上一层淡淡的暖光，一呼一吸
+		player.hero.set_glow(0.2 + 0.06 * sin(Time.get_ticks_msec() * 0.006), GOLD)
+	if _job != "":
+		if st != air.A.ATTACK or air.move_id != _job or player.dead:
+			_job_drop()
+		else:
+			_job_tick(float(air.get("_t")), dt)
+	# 蓄力重击（拳头那一下由 air_melee 判）：打出去的那一刻补上激波和破坏
+	if st == air.A.SMASH:
+		if bool(air.get("_hit_done")) and not _smash_seen:
+			_smash_seen = true
+			_smash_fx(str(air.get("_smash_kind")), float(air.get("_smash_k")))
+	else:
+		_smash_seen = false
+	_pops_tick()
+	# 镜头：出招期间定住。终结有自己的机位，那一段人冲天俯冲，不归这里
+	if _job == "zy_sun" or is_instance_valid(_cine):
+		_lock.drop()
+	else:
+		_lock.tick(self, player, dt, air.state == air.A.ATTACK or air.state == air.A.SMASH or CamLock.closing(player))
+
+
+func _job_begin(id: String) -> void:
+	_job_drop()
+	_job = id
+	_n = 0
+	_blz_lead = 0.0
+	_blz_v = Vector3.ZERO
+	_tgt = player.air.target
+	_dealt.clear()
+	_from = player.center()
+	_dir = player.air._fwd()
+
+
+func _job_drop() -> void:
+	if (_job == "zy_blz" or _job == "zy_sun") and (player.air.state == player.air.A.IDLE or player.air.state == player.air.A.GUARD):
+		# 这两招的走位一秒一百多米：招一断 / 一完，冲势当场收住，不然人带着这个速度飞出去上百米（被打飞的不归这里，别抢了击退）
+		player.velocity = player.velocity.limit_length(6.0)
+	if _job == "zy_sun" and not _sun_hit:
+		# 还没砸下来就被打断了：太阳当场暗掉，镜头马上还回去
+		if is_instance_valid(_fin):
+			_fin.call("abort")
+		if is_instance_valid(_cine):
+			_cine.call("hold_end")
+	elif (_job == "zy_heat" or _job == "zy_ray" or _job == "zy_flr") and is_instance_valid(_node):
+		_node.call("abort")
+	_node = null
+	_job = ""
+
+
+func _job_tick(t: float, dt: float) -> void:
+	match _job:
+		"zy_heat":
+			_heat_tick(t, dt, false)
+		"zy_ray":
+			_heat_tick(t, dt, true)
+		"zy_blz":
+			_blitz_tick(t)
+		"zy_flr":
+			_flurry_tick(t)
+		"zy_brth":
+			_breath_tick(t)
+		"zy_sun":
+			if is_instance_valid(_fin):
+				_fin.call("set_t", t)
+			if is_instance_valid(_cine):
+				_cine.call("set_t", t)
+			if not _sun_hit and t >= Fin.T_HIT:
+				_sun_strike()
+
+
+func _target_ok() -> bool:
+	return _tgt != null and is_instance_valid(_tgt) and Proj.alive(_tgt)
+
+
+## 招式自己带走位的（英雄表 kdrive）：air_melee._tick_attack 每帧问
+func move_drive(id: String, cdt: float) -> Vector3:
+	var t := float(player.air.get("_t"))
+	if id == "zy_sun" and _job == id:
+		if t >= Fin.T_HIT:
+			return Vector3.ZERO
+		var want: Vector3 = Fin.path(t, _from, _apex, _land)
+		return ((want - player.center()) / maxf(cdt, 1e-3)).limit_length(240.0)
+	if id == "zy_blz" and _job == id:
+		return _blitz_drive(t, cdt)
+	return Vector3.INF
+
+
+## 扫射 / 乱拳 / 陨日：打出去之后也扛得住（判定之前的霸体是英雄表的 armor；能打死的那一下不扛）
+func hurt_hook(_src: Variant, info: Dictionary) -> Dictionary:
+	var air := player.air
+	if air.state != air.A.ATTACK or not bool(air.get("_hit_done")):
+		return {}
+	if not ["zy_ray", "zy_flr", "zy_sun"].has(air.move_id) or player.melee.hp <= float(info.get("dmg", 8.0)) * 0.5 + 0.5:
+		return {}
+	air._armor_hit(info, info.get("dir", Vector3.FORWARD), bool(info.get("heavy", false)))
+	return {"res": 0}
+
+
+# ---------- 打人 ----------
+
+## e 挨一下，u 个单位。o：heavy / launch / brk / kb / stun / pstun / freeze / at / gd / stop / trauma / meter。
+## 重的走 air_melee 那一整套命中反馈（顿帧、漫画星芒、碎块），轻的只记连击、震一点。返回打没打中（被挡住不算）
+func _hit(e: Node3D, u: float, d: Vector3, o := {}) -> bool:
+	var air := player.air
+	var heavy := bool(o.get("heavy", false))
+	var dmg := units(u)
+	var ec := Proj.aim_of(e)
+	var at: Vector3 = o.get("at", ec - d * minf(Proj.body_r(e), 0.8))
+	var info := {"dmg": dmg, "dir": d, "kb": float(o.get("kb", 2.0)), "stun": float(o.get("stun", 0.5)), "launch": str(o.get("launch", "")), "heavy": heavy, "brk": bool(o.get("brk", false)),
+			"ranged": bool(o.get("ranged", false)), "contact": at, "pstun": float(o.get("pstun", 0.36)), "freeze": float(o.get("freeze", 0.0)), "gd": float(o.get("gd", 0.6)), "stop": 0.0, "air": true}
+	var res := _hit_one(e, info)
+	air.stat_hits.append([air.move_id, dmg, res])
+	if air.stat_hits.size() > 96:
+		air.stat_hits.pop_front()
+	if res != 0 and res != 2:
+		return false
+	stat["hits"] = int(stat["hits"]) + 1
+	if heavy:
+		air._fx_hit(e, {"tier": 1, "heavy": true, "limb": "rh", "stop": float(o.get("stop", 0.1)), "trauma": float(o.get("trauma", 0.34)), "push": 0.0}, at, d, dmg, res == 2)
+		if str(o.get("launch", "")) != "" and e.has_method("is_launched") and bool(e.call("is_launched")):
+			air._on_launch(e, str(o["launch"]), at, d, 0.1)
+	else:
+		var before: float = air.awaken
+		air._add_combo(dmg)
+		if air.awake_t <= 0.0:
+			air.awaken = minf(before + float(o.get("meter", 1.6)), 100.0)
+		player.cam.add_trauma(float(o.get("trauma", 0.06)))
+	return true
+
+
+func _foes() -> Array:
+	return Proj.targets(get_tree()).filter(func(e: Node3D) -> bool: return Proj.alive(e))
+
+
+## 圈里的都挨一下，返回打中几个。o 里有 dir = 都朝那边，没有 = 从圈心往外
+func _area(ctr: Vector3, r: float, u: float, o: Dictionary) -> int:
+	var n := 0
+	for e: Node3D in _foes():
+		var off := Proj.aim_of(e) - ctr
+		if off.length() > r + Proj.body_r(e):
+			continue
+		var d := off.normalized() if off.length_squared() > 0.01 else Vector3.UP
+		if o.has("dir"):
+			d = o["dir"]
+		if _hit(e, u, d, o):
+			n += 1
+	return n
+
+
+# ---------- 场景破坏 ----------
+
+## 从 a 朝 d 探 reach 米，碰到能拆的就在那儿炸开（半径 r、力度 pw）。返回碰到的地方（INF = 前面没有）
+func _ram(a: Vector3, d: Vector3, reach: float, r: float, pw: float) -> Vector3:
+	if not Bk.any():
+		return Vector3.INF
+	var h := Bk.probe(a, a + d * reach, 0.5)
+	if h.is_empty():
+		return Vector3.INF
+	var p: Vector3 = h["pos"]
+	stat["wreck"] = int(stat["wreck"]) + 1
+	Bk.smash(h, p + d * r * 0.45, r, pw, d)
+	return p
+
+
+## 一路往前打穿：碰到一处炸一处，最多 n 处
+func _bore(a: Vector3, d: Vector3, reach: float, r: float, pw: float, n: int) -> void:
+	var gone := 0.0
+	for i in n:
+		var p := _ram(a + d * gone, d, reach - gone, r, pw)
+		if p == Vector3.INF:
+			return
+		gone = (p - a).dot(d) + r * 1.5
+		if gone >= reach:
+			return
+
+
+## 地上翻一块（贴着地打的才翻）。deep = 真的砸出坑，不然只翻浅浅一层
+func _dent(p: Vector3, r: float, pw: float, deep := false, max_h := 3.5) -> void:
+	var g := floor_y(p)
+	if p.y - g > max_h:
+		return
+	stat["wreck"] = int(stat["wreck"]) + 1
+	var dx := _destruct()
+	if dx == null or deep:
+		blast(Vector3(p.x, g, p.z), r, pw)
+	else:
+		dx.call("blast", Vector3(p.x, g, p.z), r, pw, Vector3.ZERO, {"depth_k": 0.3})
+
+
+func _punch(pos: Vector3, d: Vector3, size: float) -> void:
+	stat["punch"] = int(stat["punch"]) + 1
+	Fx.punch(pos, d, size)
+	HeroFx.send(player, FX_PUNCH, pos, d, size * 100.0)
+
+
+# ---------- 招式的 起手 / 判定 ----------
+
+func on_move_fx(tag: String, phase: String, id: String, data: Dictionary) -> void:
+	var c := player.center()
+	var fwd: Vector3 = player.air._fwd()
+	var hit := bool(data.get("hit", false))
+	var pos: Vector3 = data.get("pos", c + fwd * 1.6)
+	if phase == "start":
+		match tag:
+			"heat", "ray":
+				_job_begin(id)
+				var big := tag == "ray"
+				Vfx.glint(_eye(fwd), Color(1.0, 0.35, 0.2), 1.8 if big else 1.0)
+				Sfx.play("fist_charge", -1.0 if big else -5.0, 1.1 if big else 1.7)
+				if big:
+					Vfx.space_ring(_eye(fwd), 3.0, Color(1.0, 0.16, 0.06), 0.4, 0.07)
+			"blz":
+				_job_begin(id)
+				_blitz_start()
+				Sfx.play("dodge", -2.0, 1.2)
+			"flr":
+				_job_begin(id)
+				Sfx.play("fist_charge", -3.0, 1.4)
+			"brth":
+				_job_begin(id)
+				Sfx.play("whoosh_fist", -4.0, 0.6)
+			"sun":
+				_sun_begin(id)
+			"zhuang":
+				_boom_begin(c, fwd)
+			"clap":
+				Vfx.space_ring(c + fwd * 0.6, 3.0, GOLD, 0.28, 0.07)
+				Sfx.play("fist_charge", -5.0, 1.5)
+			"awk":
+				Fx.sun_up(c, fwd)
+				HeroFx.send(player, FX_AWK, c, fwd)
+		return
+	if phase != "hit":
+		return
+	match tag:
+		"m":
+			_ram(c, fwd, 2.6, 1.3, 0.6)
+		"m4":
+			_punch(pos if hit else c + fwd * 1.4, fwd, 1.0)
+			_ram(c, fwd, 5.5, 2.4, 1.1)
+			_dent(c + fwd * 2.2, 1.8, 0.8)
+		"am":
+			_punch(pos if hit else c + fwd * 1.5, fwd, 0.85)
+			_ram(c, fwd, 5.0, 2.0, 1.0)
+		"am4":
+			_punch(pos if hit else c + fwd * 1.6, fwd, 1.7)
+			_bore(c, fwd, 11.0, 3.4, 1.5, 2)
+			_dent(c + fwd * 3.0, 2.8, 1.1, true)
+		"hv":
+			var d: Vector3 = data.get("dir", fwd)
+			d = d.normalized() if d.length_squared() > 0.01 else fwd
+			_punch(pos, d, 1.0 if _awake() else 0.75)
+			_ram(c, d if d.y > -0.5 else fwd, 5.0, 2.2, 1.0)
+			if d.y < -0.4:
+				_dent(pos, 2.4, 1.0, true, 6.0)
+		"clap":
+			_clap(c, fwd)
+		"zhuang":
+			_boom_hit(c, fwd, pos, hit)
+		"awk":
+			Sfx.play("clash", -3.0, 0.7)
+			_dent(c, 3.0, 0.9, true, 4.0)
+
+
+func _smash_fx(kind: String, k: float) -> void:
+	var c := player.center()
+	var fwd: Vector3 = player.air._fwd()
+	var aw := 1.3 if _awake() else 1.0
+	var d := fwd
+	if kind == "up":
+		d = (Vector3.UP + fwd * 0.35).normalized()
+	elif kind == "down":
+		d = (Vector3.DOWN + fwd * 0.35).normalized()
+	_punch(c + d * 1.3, d, (1.0 + 1.0 * k) * aw)
+	_bore(c, d if kind != "down" else fwd, (5.0 + 6.0 * k) * aw, (2.2 + 1.6 * k) * aw, (1.0 + 0.8 * k) * aw, 1 + int(k * 1.99))
+	_dent(c + (d * 3.0 if kind == "down" else fwd * 2.4), (2.0 + 1.8 * k) * aw, 1.0 + 0.6 * k, true, 6.0 if kind == "down" else 3.0)
+
+
+# ---------- E 热视线 / 日冕射线 ----------
+
+## 眼睛在哪：头那一块的位置往前一点
+func _eye(d: Vector3) -> Vector3:
+	var h: Node3D = player.hero.head
+	var base := h.global_position if h != null and is_instance_valid(h) and h.is_inside_tree() else player.center() + Vector3.UP * 0.6
+	return base + Vector3.UP * 0.14 + d * 0.2
+
+
+func _aim_from(eye: Vector3) -> Vector3:
+	if _target_ok():
+		var at := Proj.aim_of(_tgt)
+		if _job == "zy_heat" and at.y - floor_y(at) < 2.5:
+			at.y -= 0.45      # 贴着地的对手往腰下瞄一点：光从身上穿过去，接着烧到后面的地上
+		var d := at - eye
+		if d.length_squared() > 0.04:
+			return d.normalized()
+	# 没有目标：离地不高就烧身前十几米的地面，不然平着射
+	var f: Vector3 = player.air._fwd()
+	var g := eye + f * 15.0
+	var gy := floor_y(g)
+	return (Vector3(g.x, gy, g.z) - eye).normalized() if eye.y - gy < 9.0 else f
+
+
+func _heat_tick(t: float, dt: float, aw: bool) -> void:
+	var at := RAY_AT if aw else HEAT_AT
+	var dur := RAY_T if aw else HEAT_T
+	if t < at:
+		return
+	var eye := _eye(_dir)
+	var u := clampf((t - at) / dur, 0.0, 1.0)
+	if _n == 0:
+		_n = 1
+		_dir = _aim_from(eye)
+		_node = Fx.heat(eye, _dir, aw, dur, RAY_R if aw else HEAT_R)
+		if is_instance_valid(_node):
+			_node.set("ground", floor_y(eye))
+		HeroFx.send(player, FX_HEAT, eye, _dir, 1.0 if aw else 0.0)
+		var key := "ray" if aw else "heat"
+		stat[key] = int(stat[key]) + 1
+		Sfx.play("thunder" if aw else "warp", -3.0, 1.3 if aw else 1.5)
+		Sfx.play("cut_burst", -3.0 if aw else -7.0, 1.2)
+	if t > at + dur + 0.05:
+		return
+	# 眼睛跟着对手转（转得不快，横着跑能甩开）
+	var want := _aim_from(eye)
+	var ang := _dir.angle_to(want)
+	if ang > 0.001:
+		_dir = _dir.slerp(want, minf(2.6 * dt / ang, 1.0)).normalized()
+	var d: Vector3 = Fx.heat_dir(_dir, u, aw)
+	var end := _beam_end(eye, d, RAY_R if aw else HEAT_R, aw)
+	if is_instance_valid(_node):
+		_node.call("aim", eye, d, end)
+	player.cam.add_trauma((0.9 if aw else 0.35) * dt)
+	if aw:
+		if _n == 1:
+			_ray_hits(eye, d, t)
+		if u >= 0.9 and _n == 1:
+			_n = 2
+			_ray_finish(eye)
+		return
+	var due := mini(int((t - at) / (HEAT_T / float(HEAT_N))) + 1, HEAT_N)
+	while _n <= due:
+		_beam_hit(eye, d, eye.distance_to(end) + 1.5, HEAT_TICK, {"kb": 1.2, "stun": 0.5, "ranged": true, "pstun": 0.3})
+		_n += 1
+	if u >= 1.0 and _n == HEAT_N + 1:
+		_n += 1
+		_beam_hit(eye, d, eye.distance_to(end) + 1.5, HEAT_END, {"heavy": true, "launch": "fwd", "kb": 26.0, "stun": 0.9, "ranged": true, "gd": 2.0, "stop": 0.08})
+		_punch(end - d * 0.6, d, 1.1)
+		_ram(eye, d, HEAT_R, 2.6, 1.2)
+
+
+## 光束这一刻烧到哪：墙（当场烧穿一个洞，光就接着往里钻）、地面，都没有就到头
+func _beam_end(eye: Vector3, d: Vector3, reach: float, aw: bool) -> Vector3:
+	var end := eye + d * reach
+	var wall := false
+	if Bk.any():
+		var h := Bk.probe(eye, end, 0.2, 0.6)
+		if not h.is_empty():
+			end = h["pos"]
+			wall = true
+			if _wreck_t <= 0.0:
+				_wreck_t = 0.07
+				stat["wreck"] = int(stat["wreck"]) + 1
+				Bk.smash(h, end + d * (1.4 if aw else 0.7), 3.2 if aw else 1.7, 1.9 if aw else 1.0, d)
+				if aw:
+					_pop_at(end)
+	if d.y < -0.01:
+		# 往下斜着的：看是不是先碰到地
+		var ln := eye.distance_to(end)
+		var s := 1.0
+		while s < ln:
+			var p := eye + d * s
+			var g := floor_y(p)
+			if p.y <= g + 0.05:
+				end = Vector3(p.x, g, p.z)
+				if is_instance_valid(_node):
+					_node.call("burn", end, Vector3.UP)
+				if _wreck_t <= 0.0:
+					_wreck_t = 0.09
+					_dent(end, 2.2 if aw else 1.3, 1.3 if aw else 0.8)
+				if aw:
+					_pop_at(end)
+				return end
+			s += 0.7
+	if wall:
+		if is_instance_valid(_node):
+			_node.call("burn", end, -d)
+	elif aw:
+		# 平着扫：光底下的地也跟着裂开
+		var m := eye + d * 15.0
+		var gy := floor_y(m)
+		if m.y - gy < 7.0:
+			_pop_at(Vector3(m.x, gy, m.z))
+	return end
+
+
+func _beam_hit(eye: Vector3, d: Vector3, reach: float, u: float, o: Dictionary) -> void:
+	for e: Node3D in _foes():
+		var off := Proj.aim_of(e) - eye
+		var al := off.dot(d)
+		if al < 0.0 or al > reach + Proj.body_r(e) or (off - d * al).length() > HEAT_W + Proj.body_r(e):
+			continue
+		_hit(e, u, d, o)
+
+
+func _ray_hits(eye: Vector3, d: Vector3, t: float) -> void:
+	for e: Node3D in _foes():
+		var off := Proj.aim_of(e) - eye
+		var al := off.dot(d)
+		if al < 0.0 or al > RAY_R + Proj.body_r(e) or (off - d * al).length() > RAY_W + Proj.body_r(e):
+			continue
+		var rec: Array = _dealt.get(e, [0.0, -1.0])
+		if t - float(rec[1]) < RAY_GAP or float(rec[0]) + RAY_TICK > RAY_ALL - 0.8:
+			continue
+		rec[1] = t
+		if _hit(e, RAY_TICK, d, {"kb": 1.0, "stun": 0.7, "brk": true, "ranged": true, "pstun": 0.5, "trauma": 0.1}):
+			rec[0] = float(rec[0]) + RAY_TICK
+		_dealt[e] = rec
+
+
+## 扫完了：扫过的那一片接连炸开，扫到过的人把剩下的一次补齐、轰飞
+func _ray_finish(eye: Vector3) -> void:
+	for e: Variant in _dealt.keys():
+		if not is_instance_valid(e) or not Proj.alive(e):
+			continue
+		var off := Proj.aim_of(e) - eye
+		var d := off.normalized() if off.length_squared() > 0.01 else _dir
+		_hit(e, maxf(RAY_ALL - float((_dealt[e] as Array)[0]), 0.6), d, {"heavy": true, "launch": "fwd", "kb": 44.0, "stun": 1.1, "brk": true, "ranged": true, "gd": 9.0, "stop": 0.16, "trauma": 0.6})
+	ScreenFx.kick(self, eye + _dir * 14.0, 0.5, false, Color(1.0, 0.4, 0.16))
+	Sfx.play("fist_boom", 2.0, 0.75)
+	Sfx.play("quake", -2.0, 1.0)
+	_bore(eye, _dir, RAY_R, 5.0, 2.0, 4)
+
+
+func _pop_at(p: Vector3) -> void:
+	if _pops.size() >= 14:
+		return
+	for q: Array in _pops:
+		if (q[0] as Vector3).distance_to(p) < 3.2:
+			return
+	_pops.append([p, Combat.now() + RAY_POP, false])
+
+
+func _pops_tick() -> void:
+	if _pops.is_empty():
+		return
+	var now := Combat.now()
+	var left := false
+	for q: Array in _pops:
+		if bool(q[2]):
+			continue
+		if now < float(q[1]):
+			left = true
+			continue
+		q[2] = true
+		var p: Vector3 = q[0]
+		Fx.eruption(p, 1.7)
+		HeroFx.send(player, FX_POP, p, Vector3.UP, 1.0)
+		blast(p + Vector3.UP * 0.5, 4.2, 1.8, Vector3.UP)
+		stat["wreck"] = int(stat["wreck"]) + 1
+		player.cam.add_trauma(0.12)
+		Sfx.play("fist_boom", -6.0, randf_range(0.9, 1.15))
+	# 炸完了再清：同一遍扫射里一个地方只炸一次
+	if not left and _job != "zy_ray":
+		_pops.clear()
+
+
+# ---------- Z 超速连打 ----------
+
+## 真人斗法里没贴上就不许闪过去（air_moves.gd「真人斗法的近身」）：原地打，够得着才算
+func _blitz_free() -> bool:
+	var air := player.air
+	return _target_ok() and (not air._duel(_tgt) or air._stuck(_tgt))
+
+
+## 真人斗法的规矩：不追身。人还没贴上（也没被打进硬直）就照带突进的招那样，朝按下那一刻的方向直冲，最多 BLZ_R 米、不拐弯；冲空了第一拳打空就断
+func _blitz_start() -> void:
+	if not _target_ok() or _blitz_free():
+		return
+	var d := Proj.aim_of(_tgt) - player.center()
+	var far := clampf(d.length() - float(player.air._gap(_tgt)), 0.0, BLZ_R)
+	_blz_lead = BLZ_LEAD
+	_blz_v = d.normalized() * far / (BLZ_AT + BLZ_LEAD)
+
+
+func _blitz_at(i: int) -> Vector3:
+	var gap: float = player.air._gap(_tgt)
+	var tc := Proj.aim_of(_tgt)
+	if i >= BLZ_N:
+		return tc - _dir * gap
+	var p := tc - _dir.rotated(Vector3.UP, BLZ_ANG[i]) * gap + Vector3.UP * BLZ_Y[i]
+	p.y = maxf(p.y, floor_y(p) + 1.0)
+	return p
+
+
+func _blitz_drive(t: float, cdt: float) -> Vector3:
+	if t < BLZ_AT + _blz_lead and _blz_v != Vector3.ZERO:
+		var left := BLZ_AT + _blz_lead - t
+		return _blz_v * clampf(left / maxf(cdt, 1e-3), 0.0, 1.0)
+	if not _blitz_free():
+		return _dir * 10.0 if _tgt == null and t < 0.3 else Vector3.ZERO
+	var air := player.air
+	var to := Proj.aim_of(_tgt) - player.center()
+	if Vector2(to.x, to.z).length_squared() > 0.01:
+		air.face_yaw = atan2(-to.x, -to.z)
+		air.has_face = true
+	if _n > BLZ_N:
+		return Vector3.ZERO      # 最后一拳打完：站住，看着人飞出去
+	return ((_blitz_at(_n) - player.center()) / maxf(cdt, 1e-3)).limit_length(190.0)
+
+
+func _blitz_tick(t: float) -> void:
+	var air := player.air
+	if _n == 0 and _blitz_free() and t >= BLZ_AT + _blz_lead and _blz_lead < BLZ_WAIT \
+			and Proj.aim_of(_tgt).distance_to(player.center()) > float(air._gap(_tgt)) + 2.4:
+		# 这一帧卡了一下（网页 / 手机第一次放）：时钟到了人还没冲到。等人到了再出拳，后面几拳跟着往后挪
+		_blz_lead = t - BLZ_AT + 0.001
+		return
+	while _n < BLZ_N and t >= BLZ_AT + _blz_lead + BLZ_GAP * float(_n):
+		var d := _to_target()
+		Vfx.body_ghost(player.visual, Color(1.0, 0.8, 0.45), 0.55, 0.26)
+		air.rig.play("zy_j1" if _n % 2 == 0 else "zy_j2")
+		var landed := false
+		if _target_ok():
+			if Proj.aim_of(_tgt).distance_to(player.center()) <= float(air._gap(_tgt)) + 2.4:
+				landed = _hit(_tgt, BLZ_DMG, d, {"kb": 0.5, "stun": 0.5, "pstun": 0.45, "trauma": 0.07})
+		else:
+			landed = _area(player.center() + d * 2.0, 2.2, BLZ_DMG, {"dir": d, "kb": 0.5, "stun": 0.5, "pstun": 0.45}) > 0
+		var at := player.center() + d * 1.3
+		Fx.strike(at, d, 1.0)
+		HeroFx.send(player, FX_STRIKE, at, d, 1.0)
+		Sfx.play("punch" if landed else "whoosh_fist", -3.0, randf_range(1.05, 1.3))
+		_ram(player.center(), d, 3.2, 1.5, 0.8)
+		if _n == 0:
+			stat["blitz"] = int(stat["blitz"]) + 1
+			if not landed:
+				air._to_idle()      # 第一拳打空就断
+				_job_drop()
+				return
+		_n += 1
+	if _n == BLZ_N and t >= BLZ_LAST + _blz_lead:
+		_n += 1
+		air.rig.play("zy_end")
+		var c := player.center()
+		var d2 := _to_target()
+		if _target_ok() and Proj.aim_of(_tgt).distance_to(c) <= float(air._gap(_tgt)) + 3.0:
+			_hit(_tgt, BLZ_END, d2, {"heavy": true, "launch": "fwd", "kb": 30.0, "stun": 0.95, "gd": 2.0, "stop": 0.13, "trauma": 0.4})
+		_punch(c + d2 * 1.3, d2, 1.8)
+		Sfx.play("fist_boom", -1.0, 1.0)
+		_bore(c, d2, 9.0, 3.2, 1.4, 2)
+		_dent(c + d2 * 2.5, 2.8, 1.1, true)
+
+
+func _to_target() -> Vector3:
+	if _target_ok():
+		var v := Proj.aim_of(_tgt) - player.center()
+		if v.length_squared() > 0.01:
+			return v.normalized()
+	return _dir
+
+
+# ---------- 觉醒 Z 光速乱拳 ----------
+
+func _flurry_tick(t: float) -> void:
+	var air := player.air
+	var c := player.center()
+	if _n == 0 and t >= FLR_AT:
+		stat["flurry"] = int(stat["flurry"]) + 1
+		_node = Fx.flurry(c, _dir, FLR_GAP * float(FLR_N))
+		HeroFx.send(player, FX_FLURRY, c, _dir)
+	var side := _dir.cross(Vector3.UP).normalized()
+	while _n < FLR_N and t >= FLR_AT + FLR_GAP * float(_n):
+		_area(c + _dir * 3.6, 5.6, FLR_DMG, {"dir": _dir, "kb": 0.4, "stun": 0.55, "pstun": 0.45, "gd": 0.7, "trauma": 0.05})
+		Vfx.body_ghost(player.visual, Color(1.0, 0.8, 0.45), 0.4, 0.18)
+		air.rig.play("zy_j1" if _n % 2 == 0 else "zy_j2")
+		Sfx.play("punch", -3.0, randf_range(1.1, 1.4))
+		# 每一下朝锥形里换一个方向打：墙被一片一片打烂
+		_ram(c, (_dir + side * 0.45 * sin(float(_n) * 2.4) + Vector3.UP * 0.25 * cos(float(_n) * 1.7)).normalized(), 9.0, 2.2, 1.1)
+		if _n % 3 == 1:
+			_dent(c + _dir * (3.0 + float(_n) * 0.5), 2.0, 0.9)
+		_n += 1
+	if _n == FLR_N and t >= FLR_LAST:
+		_n += 1
+		air.rig.play("zy_end")
+		_area(c + _dir * 3.8, 6.4, FLR_END, {"dir": _dir, "heavy": true, "launch": "fwd", "kb": 34.0, "stun": 0.95, "gd": 3.0, "stop": 0.14, "trauma": 0.5})
+		_punch(c + _dir * 1.6, _dir, 3.2)
+		ScreenFx.kick(self, c + _dir * 5.0, 0.45, false, Color(1.0, 0.6, 0.2))
+		Sfx.play("fist_boom", 2.0, 0.8)
+		Sfx.play("quake", -3.0, 1.1)
+		for k: float in [-0.5, 0.0, 0.5]:
+			_bore(c, (_dir + side * k).normalized(), 15.0, 4.2, 1.8, 2)
+		if alt() < 4.0:
+			var g := Vector3(c.x, floor_y(c) + 0.4, c.z)
+			trench(g + _dir * 2.5, g + _dir * 15.0, 5.0, 1.5)
+
+
+# ---------- Q 极寒吐息 ----------
+
+func _breath_tick(t: float) -> void:
+	var fwd: Vector3 = player.air._fwd()
+	var mouth := _eye(fwd) - Vector3.UP * 0.16
+	if _n == 0 and t >= BR_AT and _node == null:
+		stat["breath"] = int(stat["breath"]) + 1
+		_dir = _aim_from(mouth) if _target_ok() else fwd
+		var h := alt()
+		_node = Fx.breath(mouth, _dir, BR_R, floor_y(mouth), h < 4.0)
+		HeroFx.send(player, FX_BREATH, mouth, _dir, h)
+		Sfx.play("frost_wave", 1.0, 0.95)
+		Sfx.play("whoosh_fist", 0.0, 0.5)
+		var side := _dir.cross(Vector3.UP).normalized()
+		for k: float in [-0.36, 0.0, 0.36]:
+			_ram(mouth, (_dir + side * k).normalized(), BR_R, 2.6, 1.1)
+		_dent(player.center() + fwd * 6.0, 3.0, 0.8)
+	while _n < BR_N and t >= BR_AT + 0.04 + BR_GAP * float(_n):
+		var last := _n == BR_N - 1
+		for e: Node3D in _foes():
+			var off := Proj.aim_of(e) - mouth
+			var ln := off.length()
+			if ln > BR_R + Proj.body_r(e) or (ln > 1.5 + Proj.body_r(e) and off.normalized().dot(_dir) < BR_COS):
+				continue
+			if _hit(e, BR_DMG, _dir, {"kb": 3.0, "stun": 1.1, "brk": true, "ranged": true, "pstun": 0.9, "freeze": 0.9 if last else 0.0, "gd": 0.0, "trauma": 0.09, "meter": 3.0}) and last:
+				Sfx.play("ice_form", -2.0, 1.1)
+				Vfx.space_ring(Proj.aim_of(e), 1.8, Color(0.42, 0.78, 1.0), 0.35, 0.05)
+		_n += 1
+
+
+# ---------- 觉醒 Q 音爆冲撞 ----------
+
+func _boom_begin(c: Vector3, fwd: Vector3) -> void:
+	stat["boom"] = int(stat["boom"]) + 1
+	var t: Node3D = player.air.target
+	var d := fwd
+	var dist := 16.0
+	if t != null and is_instance_valid(t) and Proj.alive(t):
+		var v := Proj.aim_of(t) - c
+		d = v.normalized() if v.length_squared() > 0.01 else fwd
+		dist = clampf(v.length(), 4.0, BOOM_R + 4.0)
+	_dir = d
+	_from = c
+	Fx.boom(c, d, dist, 0.17)
+	HeroFx.send(player, FX_BOOM, c, d, dist)
+	Sfx.play("dodge", 0.0, 0.6)
+	Sfx.play("thunder", -5.0, 1.4)
+	# 拦路的墙先撞开，人才过得去
+	_bore(c, d, dist, 3.4, 1.6, 5)
+
+
+func _boom_hit(c: Vector3, fwd: Vector3, pos: Vector3, hit: bool) -> void:
+	var at := pos if hit else c + _dir * 1.5
+	ScreenFx.kick(self, at, 0.4, false, Color(1.0, 0.6, 0.2))
+	Sfx.play("fist_boom", 1.0, 0.85)
+	_bore(c, _dir, 12.0, 4.2, 1.8, 3)
+	_dent(c + fwd * 2.0, 3.8, 1.3, true)
+	if alt() < 4.0 and _from.distance_to(c) > 4.0:
+		trench(Vector3(_from.x, floor_y(_from) + 0.4, _from.z) + _dir * 2.0, Vector3(c.x, floor_y(c) + 0.4, c.z), 3.0, 1.2)
+
+
+# ---------- R 雷霆拍掌 ----------
+
+func _clap(c: Vector3, fwd: Vector3) -> void:
+	stat["clap"] = int(stat["clap"]) + 1
+	var h := alt()
+	var low := h < 5.0
+	var p := c + fwd * 0.75 + Vector3.UP * 0.25
+	var g := Vector3(c.x, floor_y(c), c.z) if low else c - Vector3.UP * 0.95
+	Fx.clap(p, fwd, g, low)
+	HeroFx.send(player, FX_CLAP, p, fwd, h)
+	Sfx.play("thunder", 0.0, 0.9)
+	Sfx.play("quake", 0.0, 1.0)
+	Sfx.play("punch_heavy", 0.0, 0.7)
+	ScreenFx.kick(self, p, 0.35, false, Color(1.0, 0.75, 0.4))
+	player.cam.add_trauma(0.4)
+	# 一圈震波把四周的墙和地一起掀了
+	if low:
+		blast(g, 4.2, 1.2)
+	var side := fwd.cross(Vector3.UP).normalized()
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		var out := fwd * cos(a) + side * sin(a)
+		_ram(c, out, 9.0, 2.8, 1.3)
+		if low and i % 2 == 0:
+			_dent(c + out * 6.0, 2.6, 1.0)
+
+
+# ---------- 觉醒 R 陨日 ----------
+
+func _sun_begin(id: String) -> void:
+	_job_begin(id)
+	stat["sun"] = int(stat["sun"]) + 1
+	_sun_hit = false
+	var c := player.center()
+	var f: Vector3 = player.air._fwd()
+	var aim := c + f * 14.0
+	if _target_ok():
+		aim = Proj.aim_of(_tgt)
+	aim = c + (aim - c).limit_length(SUN_FAR)
+	var g := floor_y(aim)
+	# 目标离地不远就砸在地上，在高空就砸在它身上
+	_land = Vector3(aim.x, g, aim.z) if aim.y - g < 12.0 else aim - Vector3.UP
+	var flat := Vector3(_land.x - c.x, 0.0, _land.z - c.z)
+	_dir = flat.normalized() if flat.length_squared() > 1.0 else Vector3(f.x, 0.0, f.z).normalized()
+	_from = c
+	# 头顶有东西就少冲一点
+	var up := c + Vector3.UP * Fin.APEX_H - _dir * 2.0
+	var roof := player.solid_hit(c, up, 0.6, 0.5, 0.0)
+	_apex = up if roof == Vector3.INF else c + (up - c).normalized() * maxf(c.distance_to(roof) - 2.0, 3.0)
+	if HeroFx.ok():
+		if is_instance_valid(_fin):
+			_fin.call("abort")
+		_fin = Fin.make(c, _apex, _land, _dir, true)
+		_fin.set("floor_fn", Callable(self, "floor_y"))
+		_fin.set("body", Callable(player, "center"))
+		Vfx.root.add_child(_fin)
+	DmgPop.mark_ult(Fin.T_BURST + 1.2)
+	HeroFx.send(player, FX_SUN, c, _land - c, _apex.y - c.y)
+	if AwakenCine.enabled and DisplayServer.get_name() != "headless":
+		if is_instance_valid(_cine):
+			_cine.queue_free()
+		var n: Node = FinCine.new()
+		for kv: Array in [["player", player], ["c", c], ["apex", _apex], ["land", _land], ["fwd", _dir]]:
+			n.set(str(kv[0]), kv[1])
+		_cine = n
+		add_child(n)
+
+
+func _sun_strike() -> void:
+	_sun_hit = true
+	# 判定这一帧画面就要砸到底：画面和镜头的时钟当场对到那一刻（下面的顿帧会把这一帧冻住）
+	for n: Variant in [_fin, _cine]:
+		if is_instance_valid(n):
+			(n as Node).call("set_t", Fin.T_HIT + 0.001)
+			(n as Node).call("_process", 0.0)
+	_area(_land + Vector3.UP, Fin.HIT_R, SUN_HIT, {"heavy": true, "kb": 8.0, "stun": 1.3, "brk": true, "ranged": true, "pstun": 0.9, "gd": 9.0, "stop": 0.0, "trauma": 0.5})
+	blast(_land, 8.0, 2.2)
+	stat["wreck"] = int(stat["wreck"]) + 1
+	Combat.hitstop(SUN_STOP, 0.0)
+	if is_instance_valid(_cine):
+		_cine.call("hit")
+	else:
+		ScreenFx.kick(self, _land + Vector3.UP * 2.0, 1.0, true, Color(1.0, 0.5, 0.16))
+	var tw := create_tween()
+	tw.tween_interval(Fin.T_BURST - Fin.T_HIT)
+	tw.tween_callback(_sun_burst)
+	for i in Fin.AFTER_N:
+		tw.tween_interval(Fin.AFTER_GAP)
+		tw.tween_callback(_sun_after)
+	tw.tween_interval(0.1)
+	tw.tween_callback(_sun_end)
+
+
+## 日冕爆发：一大圈人掀上天；场景从落点往上炸两层，再一圈圈往外炸出去（跟着地上荡出去的冲击环）。
+## 方位跟着砸的方向定、不随机：同一处再放一次，联机的破坏记录里是同一批
+func _sun_burst() -> void:
+	if not is_instance_valid(player) or player.dead:
+		return
+	_area(_land + Vector3.UP, Fin.AOE_R, SUN_BURST, {"heavy": true, "launch": "up", "kb": 36.0, "stun": 1.2, "brk": true, "ranged": true, "pstun": 0.9, "gd": 9.0, "stop": 0.0, "trauma": 0.7})
+	blast(_land + Vector3.UP * 2.0, 8.0, 2.5)
+	var side := _dir.cross(Vector3.UP).normalized()
+	var rt := create_tween()
+	for h: float in SUN_RUIN_UP:
+		rt.tween_callback(blast.bind(_land + Vector3.UP * h, 8.0, 2.2, Vector3.UP))
+	rt.tween_interval(0.04)
+	for ring: Array in SUN_RUIN_RINGS:
+		var n := int(ring[1])
+		for i in n:
+			var a := TAU * (float(i) + 0.5) / float(n)
+			var out := _dir * cos(a) + side * sin(a)
+			for lv in int(ring[2]):
+				rt.tween_callback(blast.bind(_land + out * float(ring[0]) + Vector3.UP * (3.0 + 8.0 * float(lv)), 8.0, 2.0, out))
+			if i % 3 == 2:
+				rt.tween_interval(0.016)
+		rt.tween_interval(0.05)
+
+
+func _sun_after() -> void:
+	if is_instance_valid(player) and not player.dead:
+		_area(_land + Vector3.UP * 3.0, Fin.AOE_R + 4.0, SUN_AFTER, {"dir": Vector3.UP, "kb": 2.0, "stun": 0.6, "ranged": true, "pstun": 0.4, "meter": 0.3})
+
+
+func _sun_end() -> void:
+	if is_instance_valid(player) and not player.dead:
+		player.air.end_awaken()
+
+
+# ---------- 别人那边只画（net.gd → hero_fx.gd 的 remote）----------
+
+static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, _line_col: Color) -> void:
+	if not HeroFx.ok():
+		return
+	var d := dir.normalized() if dir.length_squared() > 1e-6 else Vector3.FORWARD
+	match kind:
+		FX_PUNCH:
+			Fx.punch(pos, d, clampf(roll * 0.01, 0.3, 4.0))
+		FX_HEAT:
+			var aw := roll > 0.5
+			Fx.heat(pos, d, aw, RAY_T if aw else HEAT_T, RAY_R if aw else HEAT_R, true)
+			Sfx.play("thunder" if aw else "warp", -5.0, 1.3 if aw else 1.5)
+		FX_POP:
+			Fx.eruption(pos, 1.7)
+		FX_STRIKE:
+			Fx.strike(pos, d, 1.0)
+		FX_FLURRY:
+			Fx.flurry(pos, d, FLR_GAP * float(FLR_N))
+		FX_BREATH:
+			Fx.breath(pos, d, BR_R, pos.y - 1.45 - maxf(roll, 0.0), roll < 4.0)
+			Sfx.play("frost_wave", -2.0, 0.95)
+		FX_CLAP:
+			Fx.clap(pos, d, pos - Vector3.UP * (1.2 + (maxf(roll, 0.0) if roll < 5.0 else 0.0)), roll < 5.0)
+			Sfx.play("thunder", -3.0, 0.9)
+		FX_BOOM:
+			Fx.boom(pos, d, clampf(roll, 4.0, 24.0), 0.17)
+		FX_AWK:
+			Fx.sun_up(pos, d)
+		FX_SUN:
+			var land := pos + dir.limit_length(SUN_FAR + 30.0)
+			var flat := Vector3(dir.x, 0.0, dir.z)
+			var f := flat.normalized() if flat.length_squared() > 1.0 else Vector3.FORWARD
+			Vfx.root.add_child(Fin.make(pos, pos + Vector3.UP * clampf(roll, 3.0, 30.0) - f * 2.0, land, f, false))
+
+
+## 载入时预热（hero_fx.gd 的 warm 摆到镜头前）
+static func warm_nodes() -> Array:
+	var out: Array = (load("res://scripts/heroes/sn_art.gd") as GDScript).call("warm_nodes")
+	out.append_array(Fx.warm_nodes())
+	out.append_array(Fin.warm_nodes())
+	return out

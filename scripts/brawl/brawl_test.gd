@@ -556,7 +556,7 @@ func _run() -> void:
 				await get_tree().physics_frame
 				ytop = maxf(ytop, player.global_position.y)
 			tops.append(ytop)
-		_check(tops[0] > wc.y + 2.0 and tops[1] < 26.0, "炼气飞得到天窗（窗前升到 %.1f 米，窗心 %.1f；离窗 260 米处升到 %.1f，照旧按 25 米升限）" % [tops[0], wc.y, tops[1]])
+		_check(tops[0] > wc.y + 2.0 and tops[1] < 26.0, "觉醒者飞得到天窗（窗前升到 %.1f 米，窗心 %.1f；离窗 260 米处升到 %.1f，照旧按 25 米升限）" % [tops[0], wc.y, tops[1]])
 		player.set_realm(ri0, false)
 		player.velocity = Vector3.ZERO
 		player.global_position = wc + Vector3(0.0, -6.0, -40.0)

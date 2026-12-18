@@ -22,7 +22,7 @@ const ICON_DIR := "res://assets/fajue/drops/"
 
 ## 区（0 浅 … 4 深）：按这里的怪的境界档（Prog.mob_tag：草原炼气~筑基 / 黄枫谷结丹 / 血色元婴 / 云梦化神 / 坠魔谷炼虚以上；
 ## 沙海古墟地面结丹、地下元婴；天工秘所地面元婴、地下化神）；同一区里最深处（depth ≥ DEEP）再往下挪一区
-const ZONE_OF_TAG := [0, 0, 1, 2, 3, 4, 4, 4]
+const ZONE_OF_TAG := [0, 0, 1, 2, 3, 4, 4, 4, 4]      # 2026-12-10 LV-90 加神格者
 const DEEP := 0.8
 
 ## 各地特产（fj_loot.LOCAL_W 倍）：每块地方偏出一路打法的零件
@@ -115,7 +115,7 @@ static func arrive(mgr: Node, it: Dictionary) -> void:
 	if card != null:
 		card.call("push", it, tex(it), FjStore.bag_size())
 	var t := int(it.get("tier", 0))
-	Sfx.play("pickup", -6.0, 0.8 + 0.08 * float(t))
+	Sfx.loot(int(t), -6.0)
 	if t >= 2 or str(it.get("kind", "")) != PREFIX + "item":
 		Sfx.play("perfect", -10.0, 1.1 + 0.1 * float(t))
 

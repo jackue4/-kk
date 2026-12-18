@@ -2,26 +2,29 @@ extends Node3D
 ## 搜打撤的地面掉落：单件物品或箱子（其他修士 / Boss / 精英掉的、搜点搜出来的，一次给出多件）。
 ## 2026-11-20 起都不自动拾取：走近了界面上列出来，玩家点「拾取」（raid_manager.pick_up / raid_hud.gd 的拾取面板）。
 ## 造型用资源库的模型（creature_model.gd）：Boss 遗藏 = 大宝箱、精英遗物 = 小宝箱、修士的储物袋 = 锦囊；
-##   单件：法器 = 钱袋、丹药 = 一颗按品阶染色的丹丸（破境丹大一圈）、灵材 = 聚宝盆 / 兽骨、灵草 = 各区域的灵草模型、符箓 = 卷轴。
+##   单件：法器 = 钱袋、能晶 = 各区一种结晶、异植 = 各区一种植物、符箓 = 卷轴（2026-12-10 丹药 / 破境丹删了）。
 ##   模型缺失时退回按品阶染色的小方块。
-## 品阶怎么看：底下一圈按品阶染色的法阵光 + 模型轮廓泛光；法宝及以上再立一道细光柱，远处也看得见。
+## 品阶怎么看：底下一圈按品阶染色的法阵光 + 模型轮廓泛光 + 一道品阶色的细光柱（2026-12-14 起每件都立，越高阶越高越讲究；scripts/loot_beam.gd）。
 ## 拾取判定由 raid_manager.gd 统一做（不给每个掉落物挂碰撞体）。
 ## 2026-11-27 上古传承（DESIGN §十三）：单件的传承材料 / 碎片（kind inh_mat / inh_shard）不用模型，用界面图标做朝向镜头的公告板
 ##   （_build_inh：图标 + 浅色描边 + 扫光、背后慢转的光晕、脚下一圈材料色 / 品阶色的法阵光；落地弹一下、悬浮上下浮），
 ##   走近了被吸过去（raid_manager._update_pickups 设 fly_to → 飞到身上调 pick_up，不进背包、直接记账）。宝箱照旧是宝箱。
 ## 2026-12-01 法诀的功法（kind fj_item / fj_xinfa / fj_hint，scripts/fajue/fj_world.gd）也走这一路：图标（先是占位图）+ 下面一行名字。
+## 2026-12-10 装备（EQ-02）：单件装备落在地上 = 它那个部位的模型（assets/creatures/gear_<部位>.glb，miniw_assets 占位：徽章 闪电核心 /
+##   手套 聚物手套 / 腕表 收音机 / 核心 星站能源核心 / 护目镜 氧气面罩），贴图换成按品质染好的那张（gear_<部位>_q<品质>.png，
+##   _tasks/gear/make_gear_drop_tex.py 出），整件是品质色；外面照旧一圈品质色的光、稀有起立细光柱。美术的模型来了换 glb 再重染一遍贴图即可。
 ## 故意不写 class_name：用 preload 引用。
 
+const SfxLib := preload("res://scripts/sfx.gd")
 const Data := preload("res://scripts/raid_data.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Models := preload("res://scripts/creature_model.gd")
 const OVERLAY := preload("res://shaders/creature_overlay.gdshader")
-const RING := preload("res://shaders/mob_ring.gdshader")
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 const FjWorld := preload("res://scripts/fajue/fj_world.gd")
+const LootBeam := preload("res://scripts/loot_beam.gd")
 const INH_ICON := preload("res://shaders/inherit_drop_icon.gdshader")
 const INH_HALO := preload("res://shaders/inherit_drop_halo.gdshader")
-const INH_RING := preload("res://shaders/inherit_drop_ring.gdshader")      # = mob_ring + fog_disabled（兼容渲染器里不出方片）
 const INH_ICON_M := 1.3       # 图标边长（米；图里四周有留白，实物约 1.1 米）：和别的单件掉落差不多大，远处着色器里再放大
 const INH_Y := 0.7            # 图标中心离 _box 的高度（_box 自己再浮 0.5 米上下）
 
@@ -56,8 +59,10 @@ var _hopped := 0
 var land_grace := 0.2         # 落稳以后多久才能拾 / 被吸（_drop_item 把原来给的 grace 传进来：背包满了换下来的那件要晚一点才能再捡）
 var _streak: MeshInstance3D = null
 const MAIN_T := 0.62          # 主弧占整段的比例；后面是两下小跳
-static var _pill_mats := {}   # 品阶 → 丹丸材质
 static var _inh_mats := {}    # "mat:<k>" / "shard:<t>" → [图标材质, 光晕材质]（同一种共用，第一次用到时建）
+## 装备掉落：各部位模型最长边缩到多少米（手套 / 护目镜扁长，给大一点）
+const GEAR_DROP_M := {"badge": 1.3, "glove": 1.2, "watch": 1.1, "core": 0.95, "goggle": 1.25}
+static var _gear_mesh := {}   # "部位|品质" → [染好色的 Mesh…]（按模型里 MeshInstance3D 的顺序；同一部位同一品质共用）
 
 
 ## 单件的传承材料 / 碎片（图标掉落，走近了吸过去）
@@ -97,15 +102,55 @@ func _look() -> Array:
 			return ["pouch", 1.4]
 		return ["chest", 1.5 if title == "精英的遗物" or title.ends_with("搜得") else 2.2]
 	match str(item.get("kind", "")):
-		"key":
-			return ["pearl", 0.95]      # 破境丹：大一圈的丹丸
 		"mat":
-			return ["bone" if int(item.get("region", 0)) % 2 == 0 else "bowl", 1.25]
+			return [str(Items.MAT_MODELS[clampi(int(item.get("region", 0)), 0, 4)]), 1.1]      # 2026-12-10 能晶：每区一种结晶（原来兽骨 / 聚宝盆）
 		"herb":
 			return [str(Items.HERB_MODELS[clampi(int(item.get("region", 0)), 0, 4)]), 1.2]
 		"tool":
 			return ["scroll", 1.05]
+		"gear":
+			var sl := _gear_slot()
+			return ["gear_" + sl, float(GEAR_DROP_M.get(sl, 1.1))]
 	return ["purse", 1.25]
+
+
+## 装备的部位（老档没有部位的当「核心」）
+func _gear_slot() -> String:
+	var sl := str(Items.Gear.slot_of(item))
+	return sl if GEAR_DROP_M.has(sl) else "core"
+
+
+## 装备落地：模型换成按品质染好的贴图。网格复制一份、表面材质换成「原材质 + 染色贴图」（不用表面覆盖材质：
+## 三渲二 cel_mode 只认网格自带的、creature_model 处理过的那种材质，这样电脑端照样换成三渲二材质）
+func _dye_gear(meshes: Array) -> void:
+	var sl := _gear_slot()
+	var q := clampi(tier(), 0, 4)
+	var path := "res://assets/creatures/gear_%s_q%d.png" % [sl, q]
+	if not ResourceLoader.exists(path):
+		return
+	var key := "%s|%d" % [sl, q]
+	var cached: Array = _gear_mesh.get(key, [])
+	if cached.size() != meshes.size():
+		cached = []
+		var tex := load(path) as Texture2D
+		for mi: MeshInstance3D in meshes:
+			var m2: Mesh = null
+			if mi.mesh != null:
+				m2 = mi.mesh.duplicate() as Mesh
+				for si in m2.get_surface_count():
+					var src := m2.surface_get_material(si) as BaseMaterial3D
+					if src == null:
+						continue
+					var dm := src.duplicate() as BaseMaterial3D
+					dm.albedo_texture = tex
+					if dm.emission_enabled and dm.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY:
+						dm.emission_texture = tex
+					m2.surface_set_material(si, dm)
+			cached.append(m2)
+		_gear_mesh[key] = cached
+	for i in meshes.size():
+		if cached[i] != null:
+			(meshes[i] as MeshInstance3D).mesh = cached[i]
 
 
 func _ready() -> void:
@@ -123,70 +168,30 @@ func _ready() -> void:
 		_build_block(col, chest)
 	else:
 		var root: Node3D = info["root"]
+		if str(item.get("kind", "")) == "gear" and not chest:
+			_dye_gear(info["meshes"])
 		var bb: AABB = info["aabb"]
 		var k := float(look[1]) / maxf(maxf(bb.size.x, bb.size.y), maxf(bb.size.z, 0.01))
 		root.scale = Vector3.ONE * k
 		var c := bb.get_center()
 		root.position = Vector3(-c.x * k, -bb.position.y * k, -c.z * k)
-		if str(look[0]) == "pearl":
-			# 丹丸：整颗按品阶染色
-			if not _pill_mats.has(tier()):
-				var pm := StandardMaterial3D.new()
-				pm.albedo_color = col.lerp(Color.WHITE, 0.25)
-				pm.roughness = 0.3
-				pm.emission_enabled = true
-				pm.emission = col
-				pm.emission_energy_multiplier = 0.7
-				_pill_mats[tier()] = pm
-			for mi: MeshInstance3D in info["meshes"]:
-				mi.material_override = _pill_mats[tier()]
-		else:
-			var ov := ShaderMaterial.new()
-			ov.shader = OVERLAY
-			ov.set_shader_parameter("tint", col)
-			ov.set_shader_parameter("rim", 0.45 + 0.15 * float(tier()))
-			for mi: MeshInstance3D in info["meshes"]:
-				mi.material_overlay = ov
+		var ov := ShaderMaterial.new()
+		ov.shader = OVERLAY
+		ov.set_shader_parameter("tint", col)
+		ov.set_shader_parameter("rim", 0.45 + 0.15 * float(tier()))
+		for mi: MeshInstance3D in info["meshes"]:
+			mi.material_overlay = ov
 	# 底下一圈品阶色的法阵光
-	var ring := MeshInstance3D.new()
-	var rp := PlaneMesh.new()
-	var rr := (1.8 if chest else 0.85) + 0.06 * float(tier())
-	rp.size = Vector2(rr * 2.0, rr * 2.0)
-	ring.mesh = rp
-	var rm := ShaderMaterial.new()
-	rm.shader = RING
-	rm.set_shader_parameter("tint", col)
-	rm.set_shader_parameter("power", 0.9 if chest else 0.7)
-	rm.set_shader_parameter("spokes", 6.0 if chest else 0.0)
-	if _inh != "":
-		# 传承碎片：内圈断成 8 段慢慢转；传承材料：整圈（同色系的灵晶 / 玄阶碎片远看也靠圈的形状分开）
-		var shard_ring := _inh == InhDefs.KIND_SHARD
-		rm.shader = INH_RING
-		rm.set_shader_parameter("tint", col)
-		rm.set_shader_parameter("spokes", 8.0 if shard_ring else 0.0)
-		rm.set_shader_parameter("power", (0.8 + 0.06 * float(tier())) if shard_ring else 0.75)
-	ring.material_override = rm
-	ring.position.y = 0.1
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ring)
-	if chest or tier() >= 2:
-		# 细光柱：一片朝天的加色面片（十字两片）
-		for i in 2:
-			var q := MeshInstance3D.new()
-			var qm := QuadMesh.new()
-			qm.size = Vector2(0.22 if not chest else 0.4, 9.0 if not chest else 16.0)
-			q.mesh = qm
-			var lm := StandardMaterial3D.new()
-			lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			lm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-			lm.cull_mode = BaseMaterial3D.CULL_DISABLED
-			lm.albedo_color = Color(col.r, col.g, col.b, 0.35)
-			q.material_override = lm
-			q.position.y = qm.size.y * 0.5
-			q.rotation.y = PI * 0.5 * float(i)
-			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(q)
+	# 2026-12-14 重做（负责人：「脚下的法阵圈也一起优化一下」）：原来是 mob_ring 那种一道粗圈 + 均匀底光，
+	# 现在走 scripts/loot_beam.gd 的 ring()（shaders/loot_ring.gdshader：细外圈 + 刻度 + 阵纹 + 光池 + 涟漪，和光柱一套颜色）。
+	# 内圈：箱子断成 6 段；传承碎片 8 段、传承材料不画（同色系的灵晶 / 玄阶碎片远看也靠圈的形状分开）；别的单件不画
+	var spokes := 6.0 if chest else (8.0 if _inh == InhDefs.KIND_SHARD else 0.0)
+	add_child(LootBeam.ring(col, tier(), chest, spokes, Vfx.lite))
+	# 细光柱（2026-12-14 重做，负责人：「光柱特效不好看……更细腻」）：原来是十字两片纯色加色面片，
+	# 现在一片转向镜头的面片 + shaders/loot_beam.gdshader（细芯 / 流动的内光 / 能量丝 / 上飘的光点 / 顶上散开），见 scripts/loot_beam.gd。
+	# 同一天负责人：「场景中所有的掉落物都要接入光效」—— 原来只有箱子和法宝阶以上才立，现在每件都立；
+	# 品阶靠高矮和讲究程度分（凡品一人多高、素的一根；越往上越高、多丝多光点），不是有和没有
+	add_child(LootBeam.build(col, tier(), chest, Vfx.lite))
 	if chest and Vfx.font != null:
 		var l := Label3D.new()
 		l.text = title
@@ -235,7 +240,7 @@ func launch_to(from: Vector3, to: Vector3, dur := 1.0, apex := 3.0) -> void:
 		if c != _box and c is Node3D:
 			(c as Node3D).visible = false
 	if not Vfx.lite or randf() < 0.5:
-		_streak = Vfx.persistent_sprite(Data.TIER_COLORS[tier()] if _inh == "" else _inh_col(), 2)
+		_streak = LootBeam.streak(_col())      # 2026-12-16：拖尾 / 落地那一圈也换成光柱这一套
 
 
 func _col() -> Color:
@@ -293,7 +298,8 @@ func _tick_air(dt: float) -> void:
 		var sp := vel.length()
 		_streak.visible = u < MAIN_T and sp > 1.0
 		if _streak.visible:
-			Vfx.place_streak(_streak, global_position + Vector3.UP * 0.5 - vel * 0.03, vel / sp, clampf(sp * 0.08, 0.3, 1.3), 0.22)
+			var ln := clampf(sp * 0.1, 0.4, 1.7)
+			Vfx.place_streak(_streak, global_position + Vector3.UP * 0.5 - vel / sp * ln * 0.5, -vel / sp, ln, 0.5)
 	if u >= 1.0:
 		global_position = _to
 		_land(_col())
@@ -303,16 +309,17 @@ func _tick_air(dt: float) -> void:
 func _touch(k: float) -> void:
 	if Vfx.mute >= 1:
 		return
-	if k >= 1.0 and Vfx.mute < 2:
+	if k < 1.0:
+		return      # 第二下很轻：不放（落稳的法阵圈紧接着就长出来了）
+	if Vfx.mute < 2:
 		Vfx.dust(_to + Vector3.UP * 0.05, 4, 1.6, 0.6)
-	var r := Vfx.marker_sprite(Color.WHITE.lerp(_col(), 0.5), 1, 0.25)
-	r.global_position = _to + Vector3.UP * 0.08
-	Vfx._fade(r, Vector3.ONE * (1.3 * k + 0.4), 0.28)
+	LootBeam.burst(_to + Vector3.UP * 0.2, _col(), 1.5, 0.28, false, 0.0, _t)
 
 
 ## 落稳：脚下的圈 / 光柱从小长出来，过一小会儿才能拾取（模型姿势已经在曲线里收好了，这里不再动它）
 func _land(_c: Color) -> void:
 	_air = false
+	SfxLib.play_at("loot_drop", global_position, -9.0, randf_range(0.94, 1.1), 10.0, 45.0)
 	grace = maxf(land_grace, 0.2)
 	base_y = global_position.y
 	if _streak != null and is_instance_valid(_streak):

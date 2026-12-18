@@ -1300,7 +1300,7 @@ func _snd(nm: String, db: float, pitch: float, gap: float) -> void:
 			add_child(pl)
 			_players.append(pl)
 	pl.stream = st
-	pl.volume_db = -5.0 + db
+	pl.volume_db = -5.0 + db - float({"dissolve_form": 3.8, "dissolve_ignite": 2.5}.get(nm, 0.0))
 	pl.pitch_scale = pitch
 	pl.play()
 
@@ -1313,7 +1313,7 @@ func _play_bed() -> void:
 	_snd_at["dissolve_burn"] = Time.get_ticks_msec()
 	snd_count["dissolve_burn"] = int(snd_count.get("dissolve_burn", 0)) + 1
 	_bed.stream = st
-	_bed_db = -5.0 - 4.0 - (6.0 if quiet else 0.0)
+	_bed_db = -5.0 - 4.0 - 10.0 - (6.0 if quiet else 0.0)
 	_bed.volume_db = _bed_db - 14.0
 	_bed.pitch_scale = randf_range(0.96, 1.05) * clampf(sqrt(speed), 1.0, 1.2)
 	_bed.play()

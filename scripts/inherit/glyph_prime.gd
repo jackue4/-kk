@@ -8,6 +8,7 @@ extends Control
 ## 只在用随包字体时排（桌面版用的是系统字体，表对不上，也不缺这点内存）。故意不写 class_name。
 
 const UiStyle := preload("res://scripts/ui_style.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
 const TABLE_PATH := "res://scripts/inherit/glyph_table.gd"
 const DELAY := 2.5
 const CHUNK := 24
@@ -24,6 +25,7 @@ var _wait := DELAY
 var _font: Font
 var _done_n := 0
 var _t0 := 0
+var _pf106_base: bool = OS.get_cmdline_user_args().has("--pf106-baseline")
 
 
 func _ready() -> void:
@@ -68,10 +70,15 @@ func _draw() -> void:
 	var ow := int(r[1])
 	var txt := str(r[2])
 	var seg := txt.substr(_pos, CHUNK)
+	# PF-106（2026-12-11）：≥ VK.BIG_FS 号的字在页面上实际用的是 PF-10d 的 MSDF 孪生体（vk._pf10d_label2d），
+	# 这里也排孪生体：MSDF 一套距离场管所有字号 / 描边，不再给 52 号等大字各排一套位图字库（--pf106-baseline 走旧路）。
+	var f := _font
+	if fs >= VK.BIG_FS and not _pf106_base:
+		f = VK.msdf(_font)
 	if ow > 0:
-		draw_string_outline(_font, Vector2(0, float(fs)), seg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ow, Color(0, 0, 0, 1))
+		draw_string_outline(f, Vector2(0, float(fs)), seg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ow, Color(0, 0, 0, 1))
 	else:
-		draw_string(_font, Vector2(0, float(fs)), seg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 1))
+		draw_string(f, Vector2(0, float(fs)), seg, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 1))
 	_done_n += 1
 	_pos += CHUNK
 	if _pos >= txt.length():

@@ -16,7 +16,7 @@ extends Node3D
 ##                                          # 电往右手汇 gather 秒 → 从手里射出去一道 → 随后消散。射出那一帧 shot(from, to) 信号 + 回调（可收一个参数 = 手的位置）
 ##   sh.fade()                              # 现在就消散（FADE_SEC 秒）；不调的话 life 到了自己散
 ##   读：hand_pos() · center() · feet() · left()（还剩几秒）· pillar（是不是雷柱）  信号：shot(from, to) · gone
-## 拍不了人形的时候（化遁光 _morph > 0.3 / 模型藏着 / headless）改立一道人形高度的光柱，接口一样。body_root 的压扁缩放在拷贝时除掉。
+## 拍不了人形的时候（模型藏着 / headless）改立一道人形高度的光柱，接口一样。body_root 的压扁缩放在拷贝时除掉。
 ## 着色器：身体三种用法 lzn_body；其余的光全是 lz_spear.gd 的公用件（lzn_light）。故意不写 class_name。
 
 const Sp := preload("res://scripts/inherit/leishen_zeus/lz_spear.gd")
@@ -98,11 +98,6 @@ func left() -> float:
 func _bake(src: Node3D) -> void:
 	_seed = randf() * 9.0
 	var ok := src != null and is_instance_valid(src) and src.is_inside_tree() and src.is_visible_in_tree() and DisplayServer.get_name() != "headless"
-	if ok:
-		var own := Sp.base_of(src)
-		var mv: Variant = own.get("_morph")
-		if (mv is float or mv is int) and float(mv) > 0.3:
-			ok = false
 	var n := _copy(src) if ok else 0
 	pillar = n == 0
 	if pillar:

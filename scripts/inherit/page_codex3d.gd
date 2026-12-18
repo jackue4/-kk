@@ -16,6 +16,7 @@ const MetaKit := preload("res://scripts/ex/meta_kit.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const Fest := preload("res://scripts/fest_kit.gd")
 const Book := preload("res://scripts/inherit/codex_book.gd")
+const LoadVeil := preload("res://scripts/load_veil.gd")      # 2026-12-14 载入页换成通用的那张（斜条扫入 → 菱形窗打开）
 const Art := preload("res://scripts/inherit/codex_page_art.gd")
 
 const TAP_PX := 14.0
@@ -34,10 +35,8 @@ var _hit: Control
 var _fx: Control
 var _tab_btns: Array[Button] = []
 var _corner: Array[Button] = []
-var _loading: Label
-var _load: Control               # 载入页：星空上的书名 + 「展卷中」+ 一道进度（书搭好、盖够半秒才撤）
-var _load_title: Label
-var _load_bar: Control
+var _load: Control               # 载入页的壳（一直在，载入页打开完就藏起来；自检按它的 visible 认）
+var _veil: Control               # 通用载入页（scripts/load_veil.gd；打开完自己删）
 var _started := false
 var _title: Label
 var _us := Vector2(1600, 900)
@@ -92,6 +91,7 @@ func _build() -> void:
 	_book = Book.new()
 	_book.set("shell", shell)
 	_book.set("lite", shell != null and bool(shell.get("lite")))
+	_book.set("hold_build", 0.7)      # 2026-12-14：载入页斜条扫入的那半秒先别搭（盖严了就放行）
 	add_child(_book)
 	_book.connect("built_done", _on_built)
 	_book.connect("spread_changed", _on_spread)
@@ -128,17 +128,15 @@ func _build() -> void:
 	_load = Control.new()
 	_load.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_load)
-	_load_title = UI.outlined(UI.label("上古传承录", 92, Color(1.0, 0.9, 0.7), true), 10)
-	_load_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_load.add_child(_load_title)
-	_loading = UI.outlined(UI.label("展 卷 中", 32, Color(0.86, 0.84, 0.95), true), 6)
-	_loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_load.add_child(_loading)
-	_load_bar = Control.new()
-	_load_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_load_bar.draw.connect(_draw_load_bar)
-	_load.add_child(_load_bar)
+	_veil = LoadVeil.make(_load, "上古传承录", "展 卷 中")
+	_veil.connect("gone", _load.hide)
+	if bool(_veil.call("is_covered")):
+		_book.set("hold_build", 0.0)      # 从主城入口进来的：载入页是入口盖的（entry_gate.gd），早就盖严了，不用再等
+	_veil.connect("covered", func() -> void:
+		if is_instance_valid(_book):
+			_book.set("hold_build", 0.0))
 	_build_note()
+	move_child(_load, get_child_count() - 1)      # 载入页盖在最上面（批注笺是后加的）
 	for i in 3:
 		var pl := AudioStreamPlayer.new()
 		pl.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -160,7 +158,7 @@ func _page_sfx(snd: String, db: float, pitch: float) -> void:
 	var pl := _snd[_snd_i % _snd.size()]
 	_snd_i += 1
 	pl.stream = st
-	pl.volume_db = -4.0 + db
+	pl.volume_db = -4.0 + db - float({"page_flip": 11.0, "page_riffle": 9.0}.get(snd, 0.0))      # 2026-12-15 换的新音比原来响
 	pl.pitch_scale = pitch
 	pl.play()
 
@@ -265,12 +263,6 @@ func layout(us: Vector2) -> void:
 	_title.size = Vector2(520.0, 44.0)
 	_title.position = Vector2(UI.MARGIN + (104.0 if _touch else 84.0), 26.0 if not _touch else 24.0)
 	_load.size = us
-	_load_title.size = Vector2(us.x, 120.0)
-	_load_title.position = Vector2(0.0, us.y * 0.5 - 118.0)
-	_loading.size = Vector2(us.x, 48.0)
-	_loading.position = Vector2(0.0, us.y * 0.5 + 20.0)
-	_load_bar.size = Vector2(360.0, 16.0)
-	_load_bar.position = Vector2((us.x - 360.0) * 0.5, us.y * 0.5 + 84.0)
 	# 批注笺：右边一条，上下留一点
 	var top := cr.position.y + (6.0 if _touch else 16.0)
 	var bot := cr.end.y - (2.0 if _touch else 12.0)
@@ -321,13 +313,14 @@ func _on_built() -> void:
 func _start() -> void:
 	if not _entered or not bool(_book.get("built")) or _load == null or _started:
 		return
-	if _t < 0.5:
-		return      # 载入页至少盖半秒（搭得快的机器上别一闪而过）；_process 里到点再来
+	if _t < float(LoadVeil.MIN_S):
+		return      # 载入页的斜条扫完、题名出完再开（搭得快的机器上别一闪而过）；_process 里到点再来
 	_started = true
 	_book.set("shown", true)
-	var lt := MetaKit.tween(_load)
-	lt.tween_property(_load, "modulate:a", 0.0, 0.32)
-	lt.tween_callback(_load.hide)
+	if is_instance_valid(_veil):
+		_veil.call("finish")      # 菱形窗打开，书从窗里露出来（打开完发 gone → _load 藏起来）
+	else:
+		_load.hide()
 	var sp := int(_book.call("spread_of", _want_id)) if _want_id != "" else 0
 	# 有新得的卡还没入册、又没点名要看哪一枚：直接翻到品阶最高的那枚新卡那一页，看它落位
 	if _want_id == "":
@@ -590,8 +583,8 @@ func _process(dt: float) -> void:
 	dt = minf(dt, 0.05)
 	_t += dt
 	if not _started:
-		_loading.modulate.a = 0.55 + 0.45 * sin(_t * 3.4)
-		_load_bar.queue_redraw()
+		if is_instance_valid(_veil):
+			_veil.set("progress", clampf(float(int(_book.get("build_step"))) / float(Book.BUILD_STEPS + 1), 0.0, 1.0))
 		_title.modulate.a = 0.0
 		_start()
 		if not _started:
@@ -627,18 +620,6 @@ func _process(dt: float) -> void:
 	if _tip.visible and k < 0.02 and not ins:
 		_tip.visible = false
 	_fx.queue_redraw()
-
-
-## 载入页的进度：一道细线，两头收尖，走到哪亮到哪
-func _draw_load_bar() -> void:
-	var w := _load_bar.size.x
-	var y := _load_bar.size.y * 0.5
-	var n := float(Book.BUILD_STEPS + 1)
-	var k := clampf(float(int(_book.get("build_step"))) / n, 0.0, 1.0)
-	_load_bar.draw_line(Vector2(0.0, y), Vector2(w, y), Color(1.0, 1.0, 1.0, 0.16), 2.0, true)
-	if k > 0.0:
-		_load_bar.draw_line(Vector2(0.0, y), Vector2(w * k, y), Color(1.0, 0.86, 0.56, 0.95), 3.0, true)
-		_load_bar.draw_circle(Vector2(w * k, y), 4.5, Color(1.0, 0.95, 0.8), true, -1.0, true)
 
 
 ## 书的左右下角各一个小箭头（能翻的那边才画），轻轻地呼吸
@@ -967,13 +948,23 @@ func equip() -> void:
 			var left := Store.cnt(id) - cost
 			shell.confirm("%s「%s」\n吃下「%s」%s\n要换回「%s」得再花它一份灵丹" % [Defs.BIND_HINT, Defs.name_of(old), Defs.name_of(id),
 					("（永久传承，不花灵丹）" if cost == 0 else "花一份灵丹（剩 ×%d）" % left), Defs.name_of(old)], "吃下替换",
-					func() -> void: _do_bind(id, true))
+					func() -> void: _do_bind(id, true, old))
 			return
 	_do_bind(id, false)
 
 
-func _do_bind(id: String, force: bool) -> void:
-	var err := Store.bind(id, force)
+func _do_bind(id: String, force: bool, previous := "") -> void:
+	var err := ""
+	if Store.is_remote():
+		# 确认弹窗针对特定旧本命，不能让迟到的确认替换另一枚。
+		var intent := {"op": "bind", "id": id}
+		if force:
+			intent["replace"] = previous
+		var reply: Dictionary = await shell.request_inherit(intent)
+		if not is_inside_tree() or not reply.get("ok", false):
+			return
+	else:
+		err = Store.bind(id, force)
 	if err != "":
 		if shell != null:
 			shell.warn(err)

@@ -2,17 +2,17 @@ extends Node3D
 ## 主城头顶的四颗星球（2026-11-26 用户定的「星球飞行」）：四张图做成悬在主城上空的星球，
 ## 越往上越远（木兰草原 → 沙海古墟 → 天工秘所 → 试剑台）。玩家御遁光一直往上飞，对准一颗星飞过去。
 ## 第二版（同日，参考无人深空）：主城低处还是原来的粉紫天空，飞高了天空淡成宇宙星空（_sky_by_height）、遁速加快；
-## 进星球 = 空间跳跃（space_jump.gd，用户定稿）：离星球表面 JUMP_D 以内前方撕开黑洞 → 飞入空间隧道（隧道里 main 换图载入）→
-## 闪白到达出生点上空。中途试过的云遮罩 / 七彩速度线 / 雾茧都已删除（2026-11-26 用户：「把之前老的过度代码删掉，用最新的星际穿越」）。
+## 进星球：离星球表面 JUMP_D 以内就进图（main.enter_from_sky），和学院的传送门一样走盖场 + 关卡载入页（scripts/vivid/load_screen.gd）。
+## 2026-12-17 原来的空间跳跃（黑洞 → 空间隧道 → 闪白，space_jump.gd）删了（负责人：「之前的一个星际穿越动画还残留在游戏内，有时候会自动化测试到」）。
 ## 遁程：境界够不着的星球外面有一圈屏障（lock_radius），飞近了被挡回去；主城上空统一高度上限 HUB_CEIL。
-## 挂在 hub_hall.gd 的 _root 下（主城关掉时跟着藏起来）；主城的拱门不再进关，走进去只提示往上飞。
+## 挂在主城的 _root 下（主城关掉时跟着藏起来）。学院大厅用子类 scripts/academy/ac_planets.gd：低处藏起来、天空混成宇宙走学院昼夜（ac_daynight.space_k）。
+## 2026-12-12 老主城删了：按高度混老主城全景天空 / 雾 / 环境光、宇宙星空图按需读（PF-83b / PF-102 / PF-102b）那套随之删了，_sky_by_height 由子类实现。
 
 const Profile := preload("res://scripts/raid_profile.gd")
 const PLANET_SHADER := preload("res://shaders/planet.gdshader")
 const HALO_SHADER := preload("res://shaders/planet_halo.gdshader")
 const NOISE := preload("res://fx/cine/cine_noise.png")
-const SpaceJump := preload("res://scripts/space_jump.gd")
-const JUMP_D := 260.0         # 离星球表面这么近开黑洞
+const JUMP_D := 260.0         # 离星球表面这么近就进图
 
 ## 四颗星：id = main.gd 的关卡 id（试剑台是 "test" = 老大厅）；realm = 能飞到的最低境界（Realm.LIST 下标）
 ## pos 相对主城原点；r 半径（米）。高度依次递增；x / z 都在 Player.BOUND 1150 以内。
@@ -23,23 +23,21 @@ const JUMP_D := 260.0         # 离星球表面这么近开黑洞
 ## 其余三颗按高度递增、分散在主城四周：沙海东北偏东（480 米高）、天工西南偏西（850 米）、试剑台南偏东、在背后（1300 米）。
 ## 从主城中心飞到各星的跃迁圈约 330 / 410 / 680 / 1000 米（宇宙里有遁速加成）。星球压得低了，境界门槛改成「去不了的星外面一圈屏障」（原来按高度卡，炼气只能飞 80 米）。
 ## 农场在正北 760 米（hub_farm ORIGIN），木兰就悬在那个方向的天上：进农场时整组星球藏起来（_process）。
+## 2026-12-10 用户：「将关卡只保留新增的涩谷，旧金山，测试关，教学关，之前的体素方块搭建的关卡都剔除掉」——木兰草原 / 沙海古墟 / 天工秘所三颗摘掉
+## （教学场不是星球：新号开机 / 主城问询卡进）。涩谷是新手关，挪到原来木兰那个「正前方、最低、做视觉引导」的位置当第一颗（tutor_guide 引过去的就是 0 号）；
+## 旧金山挂在原来沙海古墟的位置；试剑台不动。涩谷 / 旧金山是常驻世界（main.WORLD_LEVELS）。
 const PLANETS := [
-	{"id": "mulan", "name": "木兰草原", "realm": 0, "pos": Vector3(0.0, 127.0, -614.0), "r": 119.0,
-		"deep": Color(0.10, 0.30, 0.42), "low": Color(0.36, 0.62, 0.30), "high": Color(0.92, 0.72, 0.38), "atm": Color(1.0, 0.72, 0.5),
-		"glow": Color(1.0, 0.78, 0.4), "glow_amt": 0.6, "sea": 0.42, "band": 0.0},
-	{"id": "desert", "name": "沙海古墟", "realm": 2, "pos": Vector3(611.0, 480.0, -222.0), "r": 140.0,
-		"deep": Color(0.42, 0.22, 0.12), "low": Color(0.80, 0.52, 0.26), "high": Color(1.0, 0.84, 0.56), "atm": Color(1.0, 0.62, 0.32),
-		"glow": Color(1.0, 0.55, 0.2), "glow_amt": 0.35, "sea": 0.3, "band": 1.0},
-	{"id": "lab", "name": "天工秘所", "realm": 3, "pos": Vector3(-658.0, 850.0, 239.0), "r": 160.0,
-		"deep": Color(0.12, 0.11, 0.2), "low": Color(0.36, 0.34, 0.5), "high": Color(0.66, 0.62, 0.8), "atm": Color(0.72, 0.5, 1.0),
-		"glow": Color(0.8, 0.55, 1.0), "glow_amt": 1.0, "sea": 0.38, "band": 0.0},
+	# 涩谷（scripts/city/ + scripts/city_raid/，2026-12-09 入库、12-10 改新手关）：夜景城市的配色（灰蓝陆地、粉紫霓虹的光晕）
+	{"id": "city", "name": "涩谷", "realm": 0, "pos": Vector3(0.0, 127.0, -614.0), "r": 119.0,
+		"deep": Color(0.10, 0.12, 0.26), "low": Color(0.38, 0.44, 0.62), "high": Color(0.92, 0.62, 0.86), "atm": Color(0.62, 0.66, 1.0),
+		"glow": Color(1.0, 0.45, 0.85), "glow_amt": 0.8, "sea": 0.34, "band": 0.0},
+	# 旧金山 · 金门大桥（scripts/sfgate/，2026-12-10）：深蓝海湾、绿的普雷西迪奥、国际橘的桥色当高光和光晕；LV-90 起共鸣者（21 级）可进
+	{"id": "sfgate", "name": "旧金山", "realm": 2, "pos": Vector3(611.0, 480.0, -222.0), "r": 140.0,
+		"deep": Color(0.08, 0.22, 0.42), "low": Color(0.34, 0.56, 0.36), "high": Color(0.96, 0.52, 0.30), "atm": Color(0.62, 0.84, 1.0),
+		"glow": Color(1.0, 0.56, 0.32), "glow_amt": 0.6, "sea": 0.46, "band": 0.0},
 	{"id": "test", "name": "试剑台", "realm": 4, "pos": Vector3(178.0, 1300.0, 489.0), "r": 120.0,
 		"deep": Color(0.30, 0.45, 0.66), "low": Color(0.62, 0.76, 0.92), "high": Color(0.96, 0.98, 1.0), "atm": Color(0.55, 0.82, 1.0),
 		"glow": Color(0.6, 0.9, 1.0), "glow_amt": 0.7, "sea": 0.4, "band": 0.0},
-	# 2026-12-09 第 5 颗：涩谷（scripts/city/，元婴进）。接在最后（自检 / 教学片按 0~3 号认前四颗）；西北方 640 米高，夜景城市的配色（灰蓝陆地、粉紫霓虹的光晕）
-	{"id": "city", "name": "涩谷", "realm": 3, "pos": Vector3(-430.0, 640.0, -520.0), "r": 130.0,
-		"deep": Color(0.10, 0.12, 0.26), "low": Color(0.38, 0.44, 0.62), "high": Color(0.92, 0.62, 0.86), "atm": Color(0.62, 0.66, 1.0),
-		"glow": Color(1.0, 0.45, 0.85), "glow_amt": 0.8, "sea": 0.34, "band": 0.0},
 ]
 const HUB_CEIL := 1200.0      # 主城上空统一的高度上限（谁都一样；够高，飞上去能看到宇宙）
 const LOCK_PAD := 140.0       # 境界不够的星球：离表面这么近就被挡回去（遁程之外）
@@ -47,35 +45,25 @@ const HUB_PITCH := -0.06      # 进主城时镜头俯仰（默认 -0.26 只看�
 const SPACE_Y0 := 90.0        # 镜头高过这里天空开始换成宇宙（11-27 星球拉近后从 150 降下来：飞到第一颗时已经在宇宙里）
 const SPACE_Y1 := 220.0       # 到这里全是宇宙
 const SPACE_BOOST := 1.6      # 进了宇宙遁速额外加快这么多倍（1 + 它 × 宇宙程度），不然飞到最远那颗要半分钟
-const SPACE_FOG := Color(0.30, 0.36, 0.62)
-const SPACE_AMB := Color(0.62, 0.66, 0.98)
 
-var hub: Node = null          # hub_hall.gd
+var hub: Node = null          # 主城（ac_hall.gd）
 var main: Node = null
 var player: Player
 var font: Font
 var mobile := false
-var jump: Node3D = null       # space_jump.gd（挂在 main 下）
+var _entering := false        # 已经叫 main 进图了（回到主城 on_hub_active(true) 时清掉）
 
 var _mis: Array[MeshInstance3D] = []
 var _labels: Array[Label3D] = []
 var _realm_seen := -99
 var _toast_cd := 0.0
-var _space_k := -1.0          # 宇宙程度（0 主城天空 → 1 星空），上次写进天空材质的值
-var _env_keep := {}
+var _space_k := -1.0          # 宇宙程度（0 主城天空 → 1 星空）：子类 _sky_by_height 每帧写
 
 
 func _ready() -> void:
 	process_physics_priority = 50     # 在主角移动之后再夹高度
 	for pd: Dictionary in PLANETS:
 		_build_planet(pd)
-	if main != null:
-		jump = SpaceJump.new()
-		jump.name = "SpaceJump"
-		jump.set("main", main)
-		jump.set("player", player)
-		jump.set("cam", hub.get("cam"))
-		main.add_child.call_deferred(jump)
 
 
 func _build_planet(pd: Dictionary) -> void:
@@ -174,7 +162,7 @@ func _refresh_locks() -> void:
 		var ok := unlocked(i)
 		(_mis[i].material_override as ShaderMaterial).set_shader_parameter("lock", 0.0 if ok else 1.0)
 		var need := str(Realm.LIST[int(pd["realm"])]["name"])
-		_labels[i].text = "%s\n%s" % [pd["name"], ("%s可往" % need) if ok else ("%s期方能飞抵" % need)]
+		_labels[i].text = "%s\n%s" % [pd["name"], ("%s可往" % need) if ok else ("%s方能飞抵" % need)]
 		_labels[i].modulate = Color(1.0, 0.96, 0.86) if ok else Color(0.62, 0.62, 0.68)
 
 
@@ -208,13 +196,13 @@ func _process(dt: float) -> void:
 		if d < best_d:
 			best_d = d
 			best = i
-	if jump != null:
+	if main != null:
 		_jump_tick(best, best_d)
 
 
-## 进了 JUMP_D 就开黑洞、同时让 main 开始进图（main 等主角进了隧道才换图）
+## 进了 JUMP_D 就叫 main 进图（盖场 + 载入页）
 func _jump_tick(best: int, best_d: float) -> void:
-	if best < 0 or best_d > JUMP_D or bool(jump.call("busy")):
+	if best < 0 or best_d > JUMP_D or _entering:
 		return
 	var busy: bool = hub.call("_busy") or bool(hub.get("meditating")) or (hub.has_method("duel_busy") and bool(hub.call("duel_busy")))
 	if busy or player.dead:
@@ -225,42 +213,16 @@ func _jump_tick(best: int, best_d: float) -> void:
 			_toast_cd = 3.0
 			hub.call("say", Profile.RAID_LOCK, 2.4)
 		return
-	jump.call("open", (pd["pos"] as Vector3) - player.global_position, pd["atm"])
-	for lb in _labels:
-		lb.visible = false       # 星球名字会透过黑洞叠在画面正中：跳跃期间藏起来（回主城再显示）
-	var ok := false
-	if main != null and main.has_method("enter_from_sky"):
-		ok = bool(main.call("enter_from_sky", String(pd["id"])))
-	if not ok:
-		jump.call("abort")
-		for lb in _labels:
-			lb.visible = true
+	if bool(main.get("_switching")) or main.get("level") != null:
+		return
+	_entering = bool(main.call("enter_from_sky", String(pd["id"])))
+	if _entering:
+		player.velocity = Vector3.ZERO      # 盖场的那半秒别再往星球里冲
 
 
-## 主城的天空 / 雾 / 环境光按镜头高度在「主城」和「宇宙」之间混；远裁面在高处放大（星球在几千米外）
+## 天空按镜头高度在「主城」和「宇宙」之间混（写 _space_k、远裁面）：学院大厅的子类 ac_planets.gd 实现（推给昼夜 ac_daynight.space_k）
 func _sky_by_height() -> void:
-	var cy: float = cam.cam.global_position.y if cam != null else player.global_position.y
-	var k := clampf((cy - SPACE_Y0) / (SPACE_Y1 - SPACE_Y0), 0.0, 1.0)
-	k = k * k * (3.0 - 2.0 * k)
-	if cam != null:
-		cam.cam.far = 4000.0 if cy < 100.0 else 9000.0
-	# 天空材质的参数一改就要重画天空的环境光照贴图：按 1/40 一档写，过了渐变段就不再写
-	var q := roundf(k * 40.0) / 40.0
-	if absf(q - _space_k) < 0.001:
-		return
-	_space_k = q
-	var sm: ShaderMaterial = hub.get("sky_mat")
-	if sm != null:
-		sm.set_shader_parameter("mix_b", q)
-	var we: WorldEnvironment = hub.get("_env")
-	if we == null or we.environment == null:
-		return
-	var env := we.environment
-	if _env_keep.is_empty():
-		_env_keep = {"fog": env.fog_light_color, "amb": env.ambient_light_color, "ae": env.ambient_light_energy}
-	env.fog_light_color = (_env_keep["fog"] as Color).lerp(SPACE_FOG, q)
-	env.ambient_light_color = (_env_keep["amb"] as Color).lerp(SPACE_AMB, q)
-	env.ambient_light_energy = lerpf(float(_env_keep["ae"]), 0.55, q)
+	pass
 
 
 func space_k() -> float:
@@ -276,8 +238,9 @@ var cam: CameraRig:
 func on_hub_active(on: bool) -> void:
 	_space_k = -1.0
 	if on:
+		_entering = false
 		_frame_sky.call_deferred()
-		visible = true           # 跳跃吞画面时 space_jump 把整组星球藏过
+		visible = true
 		for lb in _labels:
 			lb.visible = true
 	if not on:
@@ -297,8 +260,8 @@ func _frame_sky() -> void:
 func _physics_process(dt: float) -> void:
 	if not _active() or player.dead:
 		return
-	if jump != null and bool(jump.call("busy")):
-		return                   # 跳跃中主角归 space_jump 推
+	if _entering:
+		return
 	# 宇宙里遁速加快：在主角自己移动之后按它的速度再多推一段（宇宙里没有碰撞）
 	var sk := space_k()
 	if sk > 0.0 and player.velocity.length() > 1.0:
@@ -317,7 +280,7 @@ func _physics_process(dt: float) -> void:
 				player.velocity -= n * player.velocity.dot(n) * 1.6      # 撞上去往回弹一点
 			if _toast_cd <= 0.0:
 				_toast_cd = 3.0
-				hub.call("say", "遁程已尽 · %s期方能飞抵%s" % [str(Realm.LIST[int(pd["realm"])]["name"]), str(pd["name"])], 2.4)
+				hub.call("say", "遁程已尽 · %s方能飞抵%s" % [str(Realm.LIST[int(pd["realm"])]["name"]), str(pd["name"])], 2.4)
 	var c := cap()
 	var ceil_h: float = float(player.realm.get("ceiling", 0.0))
 	if ceil_h > 0.0:

@@ -1015,8 +1015,7 @@ func _rush_begin(k: float) -> void:
 	cam.kick_rush(0.8)
 	Combat.hitstop(0.04)
 	_flare(1.0)
-	Sfx.play("whoosh_fist", -3.0, 0.55)
-	Sfx.play("swing_heavy", -4.0, 0.6)
+	Sfx.play("inh_xuantie_benleiquan_sig", 1.0)
 	if full_v:
 		_spend_full()
 
@@ -1432,7 +1431,7 @@ func _r_start() -> void:
 	Vfx.dust(_gpos(c) + Vector3.UP * 0.2, 8, 6.0, 1.1)
 	player.cam.add_trauma(0.2)
 	_flare(1.0)
-	Sfx.play("whoosh_fist", -4.0, 0.5)
+	Sfx.play("elem_bolt_cast", -4.0, 0.85)
 	if full_v:
 		_spend_full()
 
@@ -1561,7 +1560,7 @@ func _fin_start() -> void:
 	HeroFx.send(player, FX_FIN_UP, player.center(), Vector3.UP, top.y - c.y)
 	player.cam.add_trauma(0.35)
 	player.cam.fov_punch(10.0)
-	Sfx.play("ult", -4.0, 0.8)
+	Sfx.fin("xuantie_benleiquan", FIN_RISE + FIN_LOCK + FIN_DIVE)
 	Sfx.play("thunder", -3.0, 0.8)
 
 

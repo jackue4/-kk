@@ -425,12 +425,12 @@ func _crossed(col: Col, i: int) -> void:
 		return
 	if sp < 4.0 and _snd_slow.stream != null:
 		# 慢下来的那列（天 / 神阶在蹭）：更沉的一声，每一格都给
-		_snd_slow.volume_db = -10.0
+		_snd_slow.volume_db = -10.5
 		_snd_slow.pitch_scale = _rng.randf_range(0.95, 1.05)
 		_snd_slow.play()
 		_tick_cd = TICK_GAP
 	elif _snd.stream != null:
-		_snd.volume_db = -14.0
+		_snd.volume_db = -23.0
 		_snd.pitch_scale = _rng.randf_range(0.94, 1.1)
 		_snd.play()
 		_tick_cd = TICK_GAP

@@ -100,7 +100,7 @@ func _ready() -> void:
 		_rims.append(rim)
 		_rim_m.append(m)
 	_apply(0.0)
-	XsFx.sfx("portal", -9.0 if role == "in" else -7.0, 1.4)
+	XsFx.sfx("inh_xukong_sheshi_sig", -4.0, 1.0)
 
 
 func _apply(k: float) -> void:
@@ -143,7 +143,7 @@ func end_now() -> void:
 	_end_t = 0.0
 	if XsFx.ok():
 		QiFx.wave(global_position, 2.6, XsFx.glow(aw), 0.28, true, 0.05)
-		XsFx.sfx("warp", -12.0, 1.5)
+		XsFx.sfx("elem_void_cast", -12.0, 1.15)
 
 
 func _process(dt: float) -> void:

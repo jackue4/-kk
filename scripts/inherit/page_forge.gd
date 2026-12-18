@@ -1234,7 +1234,14 @@ func _after_reveal(card: Control, r: Dictionary, at: Vector2, s: float) -> void:
 func do_synth() -> void:
 	if _busy or _mode != "synth" or _sel == "":
 		return
-	var r := Store.synth(_sel)
+	var r: Dictionary
+	if Store.is_remote():
+		# 扣料和产出必须一起入账，只有本人的确认回执才能触发演出。
+		r = await shell.request_inherit({"op": "synth", "id": _sel})
+		if not is_inside_tree() or not r.get("ok", false):
+			return
+	else:
+		r = Store.synth(_sel)
 	if not bool(r.get("ok", false)):
 		_click()
 		if shell != null:
@@ -1323,7 +1330,14 @@ func do_fuse(_force_arg := false) -> void:
 			shell.warn("需要 %d 份%s传承（还差 %d）" % [_slot_n(), Defs.tier_name(_tier), _slot_n() - _fslots.size()])
 		_shake_btn(_btn_main)
 		return
-	var r := Store.fuse(_fslots.duplicate())
+	var r: Dictionary
+	if Store.is_remote():
+		# 扣料和产出必须一起入账，只有本人的确认回执才能触发演出。
+		r = await shell.request_inherit(Store.fuse_intent(_fslots))
+		if not is_inside_tree() or not r.get("ok", false):
+			return
+	else:
+		r = Store.fuse(_fslots.duplicate())
 	if not bool(r.get("ok", false)):
 		_click()
 		if shell != null:
@@ -1451,7 +1465,20 @@ func do_decomp(all := false, _force_arg := false, confirmed := false) -> void:
 						do_decomp(false, false, true))
 		return
 	var n := Store.spendable(_sel) if all else 1
-	var got := Store.decompose(_sel, maxi(n, 1))
+	var got := 0
+	if Store.is_remote():
+		# 余额触顶时只演示真实增加量，零入账同样刷新已消耗的库存。
+		var reply: Dictionary = await shell.request_inherit({"op": "decompose", "id": _sel, "n": maxi(n, 1)})
+		if not is_inside_tree() or not reply.get("ok", false):
+			return
+		got = int(reply.credited)
+		if got == 0:
+			refresh()
+			shell.refresh_top(false)
+			shell.warn("分解完成，碎片已达上限")
+			return
+	else:
+		got = Store.decompose(_sel, maxi(n, 1))
 	if got <= 0:
 		_click()
 		if shell != null:

@@ -487,59 +487,48 @@ func _lan_test() -> void:
 	udp.close()
 
 
-# ---------- combat-3：新图挡墙（-- --hero-test=wall，单人进天工秘所，无头可跑）----------
-## 新图没有物理碰撞体：瞬移落点（safe_spot / _legal）、近身判定的视线、苍鸿剑气都要问关卡的 solid_at。
-## 主城（老规矩）里 player.ex_level() 应为 null；进天工秘所找一栋楼的外墙：墙外 → 墙里的落点不合法、隔墙近身打不着、剑气撞墙就碎、墙里的木桩不掉血；
-## 对照：同样的剑气在空地上打得到
+# ---------- combat-3：新图挡墙（-- --hero-test=wall，单人进涩谷，无头可跑）----------
+## 体素关卡没有物理碰撞体：瞬移落点（safe_spot / _legal）、近身判定的视线、苍鸿剑气都要问关卡的 solid_at。
+## 主城（老规矩）里 player.ex_level() 应为 null；进涩谷（2026-12-10 天工秘所下线后换这张）找一段楼墙：墙外 → 墙里的落点不合法、隔墙近身打不着、
+## 剑气撞墙就碎、墙里的木桩不掉血；对照：同样的剑气在空地上打得到
 func _wall_test() -> void:
 	await wait(1.5)
 	say("挡墙：主城里 ex_level=%s solid_hit=%s（应为 null / INF）" % [str(player.ex_level()), str(player.solid_hit(player.center(), player.center() + Vector3(0, 0, 30)))])
 	check(player.ex_level() == null, "主城里认成了新图")
 	m.get("level_ui").set("mode", "solo")
-	# 老大世界（门 0 木兰草原）：也不该认成新图（瞬移落点 / 近身判定 / 剑气照旧只看物理碰撞）
-	await m.call("_enter_level", "mulan")
-	while bool(m.get("_switching")):
-		await get_tree().process_frame
-	await wait(1.5)
-	var ml: Node = m.get("level")
-	say("挡墙：木兰草原 关卡=%s ex_level=%s 英雄=%s（应为 null / 空）" % [str(ml.name) if ml != null else "null", str(player.ex_level()), player.hero_id])
-	check(ml != null and player.ex_level() == null, "木兰草原认成了新图")
-	m.call("_return_to_hall")
-	await wait(0.2)
-	while bool(m.get("_switching")) or m.get("level") != null:
-		await get_tree().process_frame
-	await wait(0.8)
-	m.get("level_ui").set("mode", "solo")
-	# 2026-11-25 主干解耦：新图元婴才能进（ex_level 境界守卫），自检里先升到元婴
 	player.set_realm(3, false)
-	await m.call("_enter_level", "lab")
+	await m.call("_enter_level", "city")
 	while bool(m.get("_switching")):
 		await get_tree().process_frame
 	var lv: Node = m.get("level")
 	if lv == null:
-		check(false, "进不了天工秘所")
+		check(false, "进不了涩谷")
 		_end()
 		return
 	await wait(1.5)
 	check(player.ex_level() == lv, "新图没认出来")
-	# 找一段外墙：楼的西墙，墙外 3 米 → 墙里 3 米，齐胸高，中间探得到实心
+	# 找一段楼墙：从出生点往十六个方向齐胸高往外探，墙外 3 米 → 墙里 3 米两头都是空的、中间探得到实心；
+	# 从 12 米起探，墙外身后那 7 米是一路探过来的空地（对照组摆在那里）
 	var wall_seg: Array = []
-	for b: Dictionary in lv.call("points", "building"):
-		var rc: Rect2 = b["rect"]
-		var fy := float(b.get("floor", 50.0)) + 1.2
-		for k in range(1, 10):
-			var z := rc.position.y + rc.size.y * float(k) / 10.0
-			var out_p := Vector3(rc.position.x - 3.0, fy, z)
-			var in_p := Vector3(rc.position.x + 3.0, fy, z)
+	var wall_dv := Vector3.FORWARD
+	var sp: Vector3 = lv.call("spawn_point")
+	for di in 16:
+		var dv := Vector3.FORWARD.rotated(Vector3.UP, TAU * float(di) / 16.0)
+		for k in range(12, 300):
+			var q := sp + dv * float(k)
+			var fy := float(lv.call("floor_at", q.x, q.z)) + 1.2
+			var out_p := Vector3(q.x, fy, q.z)
+			var in_p := out_p + dv * 6.0
 			if bool(lv.call("solid_at", out_p)) or bool(lv.call("solid_at", in_p)):
 				continue
 			if player.solid_hit(out_p, in_p) != Vector3.INF:
-				wall_seg = [out_p, in_p, str(b.get("id", "?"))]
+				wall_seg = [out_p, in_p, "第 %d 个方向 %d 米处" % [di, k]]
+				wall_dv = dv
 				break
 		if not wall_seg.is_empty():
 			break
 	if wall_seg.is_empty():
-		check(false, "天工秘所里找不到一段外墙")
+		check(false, "涩谷里找不到一段楼墙")
 		_end()
 		return
 	var out_c: Vector3 = wall_seg[0]
@@ -547,10 +536,10 @@ func _wall_test() -> void:
 	var a := player.air
 	# 落点的脚抬到离地 1.15 米（空战落点本来就要离地 0.6 米以上），免得被「贴地」那条先判掉、量不出墙的作用
 	var leg_out: bool = a._legal(out_c + Vector3(0.0, 1.0 - 1.05, 0.0), in_c)
-	var leg_open: bool = a._legal(out_c + Vector3(-2.0, 1.0 - 1.05, 0.0), out_c)
+	var leg_open: bool = a._legal(out_c - wall_dv * 2.0 + Vector3(0.0, 1.0 - 1.05, 0.0), out_c)
 	var seen: bool = a._seen(out_c, in_c)
-	var seen_open: bool = a._seen(out_c + Vector3(-2.0, 0.0, 0.0), out_c)
-	say("挡墙：%s 的西墙 %s → %s：隔墙落点合法=%s（应 false）、墙外空地落点合法=%s、隔墙近身看得见=%s（应 false）、空地看得见=%s（应 true）" % [
+	var seen_open: bool = a._seen(out_c - wall_dv * 2.0, out_c)
+	say("挡墙：%s 的墙 %s → %s：隔墙落点合法=%s（应 false）、墙外空地落点合法=%s、隔墙近身看得见=%s（应 false）、空地看得见=%s（应 true）" % [
 			wall_seg[2], str(out_c.snapped(Vector3.ONE * 0.1)), str(in_c.snapped(Vector3.ONE * 0.1)), str(leg_out), str(leg_open), str(seen), str(seen_open)])
 	check(not leg_out and leg_open, "瞬移落点能隔着墙（或空地上的对照落点不合法）")
 	check(not seen and seen_open, "近身判定隔着墙也打得到")
@@ -563,8 +552,8 @@ func _wall_test() -> void:
 	var d_out := EnemyDummy.new()
 	d_out.max_hp = 100000.0
 	d_out.hp = d_out.max_hp
-	var open_from := out_c + Vector3(-1.0, 0.0, 0.0)
-	d_out.position = open_from + Vector3(-6.0, -1.15, 0.0)
+	var open_from := out_c - wall_dv
+	d_out.position = open_from - wall_dv * 6.0 + Vector3(0.0, -1.15, 0.0)
 	lv.add_child(d_out)
 	await wait(0.2)
 	var w1: Node3D = KitC.Wave.new()
@@ -674,7 +663,7 @@ func _realm_test() -> void:
 		player.set_hero("")
 		player.set_realm(r, false)
 		var legacy := player.hero_base()
-		rows_r.append("%s期 base %s（老角色 %.0f）" % [Realm.LIST[r]["name"], str(bases), legacy])
+		rows_r.append("%s base %s（老角色 %.0f）" % [Realm.LIST[r]["name"], str(bases), legacy])
 		for b: float in bases:
 			check(is_equal_approx(b, legacy), "境界 %d 英雄和老角色 base 不一样" % r)
 	say("表：" + " | ".join(rows_r))
@@ -714,21 +703,21 @@ func _realm_test() -> void:
 					first = hp0 - dummy.hp
 					break
 			res["%s%d" % [hid, r]] = first
-			say("实打 %s %s期：M1 头一招 %.2f（base %.0f → %.3f 单位）" % [hid, Realm.LIST[r]["name"], first, player.hero_base(), first / player.hero_base()])
+			say("实打 %s %s：M1 头一招 %.2f（base %.0f → %.3f 单位）" % [hid, Realm.LIST[r]["name"], first, player.hero_base(), first / player.hero_base()])
 			check(first > 0.0, "%s 境界 %d 没打中木桩" % [hid, r])
 			await wait(0.6)
 	for hid: String in ids:
 		var a := float(res.get(hid + "0", 0.0))
 		var b := float(res.get(hid + "5", 0.0))
 		var k := b / a if a > 0.0 else 0.0
-		say("实打 %s 炼虚 ÷ 炼气 = %.3f（应 %.3f）" % [hid, k, CS.base(5) / CS.base(0)])
+		say("实打 %s 支配者 ÷ 觉醒者 = %.3f（应 %.3f）" % [hid, k, CS.base(5) / CS.base(0)])
 		check(absf(k - CS.base(5) / CS.base(0)) < 0.02, hid + " 实打伤害没跟境界放大")
 	player.force_ground()
 	# PvP 境界差
 	var raw := CS.base(5) * 1.0
 	var same := CS.pvp_hit(raw, 5, 5)
 	var up := CS.pvp_hit(raw, 5, 3)
-	say("PvP（heroes_on=%s）：炼虚打炼虚 %.2f、炼虚打元婴 %.2f（×%.4f，应 ×%.4f）；封顶倍数 元婴挨炼虚 %.4f" % [str(CS.heroes_on), same, up, up / same,
+	say("PvP（heroes_on=%s）：支配者打支配者 %.2f、支配者打超限者 %.2f（×%.4f，应 ×%.4f）；封顶倍数 超限者挨支配者 %.4f" % [str(CS.heroes_on), same, up, up / same,
 			pow(CS.PVP_REALM_ADV, 2.0), CS.pvp_cap_k(5, 3)])
 	check(CS.heroes_on and absf(up / same - pow(CS.PVP_REALM_ADV, 2.0)) < 1.0e-4, "PvP 英雄档没看境界差")
 	check(absf(CS.pvp_cap_k(5, 3) - pow(CS.PVP_REALM_ADV, 2.0)) < 1.0e-4, "PvP 封顶没看境界差")
@@ -737,7 +726,7 @@ func _realm_test() -> void:
 	var hero_k := EnemyDummy.shown_dmg(dummy, 26.0)
 	player.set_hero("")
 	var legacy_k := EnemyDummy.shown_dmg(dummy, 26.0)
-	say("木人桩飘字（元婴，原始 26）：英雄档 %.1f / 老规矩 %.1f" % [hero_k, legacy_k])
+	say("木人桩飘字（超限者，原始 26）：英雄档 %.1f / 老规矩 %.1f" % [hero_k, legacy_k])
 	check(is_equal_approx(hero_k, legacy_k), "英雄档飘字和老规矩不一致")
 	player.set_hero(ids[0])
 	if fails.is_empty():
@@ -748,32 +737,28 @@ func _realm_test() -> void:
 	get_tree().quit()
 
 
-## T_heroes 11-25：主城左上角玩家牌 = 境界 + 战力 + 修为（老显示），头像跟英雄皮肤；换境界立刻跟上
+## 主城玩家条（2026-12-17 起和关卡一样是底部正中状态条，老的左上角牌子删了）：换境界后等级章的修为等级立刻跟上存档
 func _plate_check() -> void:
 	var pl: Control = get_tree().get_first_node_in_group("player_plate") as Control
-	check(pl != null, "主城没找到玩家牌")
+	check(pl != null, "主城没找到玩家条")
 	if pl == null:
 		return
+	var st: Control = pl.get("_strip")
+	check(st != null and st.is_visible_in_tree(), "主城玩家条没画出来")
+	var vs := pl.get_viewport_rect().size
+	check(pl.position.y + pl.size.y * pl.scale.y > vs.y - 20.0, "主城玩家条不在底部（%s）" % str(pl.position))
 	var r0 := player.realm_idx
 	var got: Array = []
 	for r: int in [0, 3, 7]:
 		player.set_realm(r, false)
-		await wait(0.2)
-		var rt := str((pl.get("_realm") as Label).text)
-		var pw := str((pl.get("_power") as Label).text) + str((pl.get("_power_u") as Label).text)
-		var lv := int(pl.get("_lv"))
-		got.append("%s 战力 %s 修为 Lv.%d" % [rt, pw, lv])
-		check(rt == "%s期" % Realm.LIST[r]["name"], "玩家牌境界 %s ≠ %s期" % [rt, Realm.LIST[r]["name"]])
-		check(pw != "" and pw != "0", "玩家牌 %s 战力是空的" % rt)
-		check(lv >= 1, "玩家牌修为等级 %d" % lv)
-	for hid: String in HeroDefs.ids():
-		player.set_hero(hid)
-		await wait(0.15)
-		check(str(pl.get("_skin_hero")) == hid, "玩家牌头像没跟英雄 %s 换（%s）" % [hid, str(pl.get("_skin_hero"))])
+		await wait(0.7)
+		var lv := int(st.get("lv"))
+		var want := int((load("res://scripts/raid_profile.gd") as GDScript).call("cult", r)[0])
+		got.append("%s 修为 Lv.%d" % [Realm.LIST[r]["name"], lv])
+		check(lv == want, "玩家条修为等级 %d ≠ 存档 %d（%s）" % [lv, want, Realm.LIST[r]["name"]])
 	player.set_realm(r0, false)
-	player.set_hero(str((load("res://scripts/raid_profile.gd") as GDScript).call("hero")))
 	await wait(0.2)
-	say("主城玩家牌：" + " | ".join(got) + "；头像跟英雄 %s" % str(pl.get("_skin_hero")))
+	say("主城玩家条：" + " | ".join(got))
 
 
 # ---------- 换英雄 / 杂项 ----------

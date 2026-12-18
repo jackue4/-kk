@@ -14,6 +14,7 @@ const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 const HeroSkin := preload("res://scripts/hero_skin.gd")
 const HeroFxS := preload("res://scripts/hero_fx.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
+const Prog := preload("res://scripts/progression.gd")      # 2026-12-10 LV-90：段位内等级数
 const CLIPS := "res://scripts/brawl/brawl_clips.res"
 const STREAK_SHADER := """
 shader_type spatial;
@@ -257,7 +258,7 @@ func _make(team: int, sect: Dictionary, flyer: bool) -> Node3D:
 	f.set("sect", sect["name"])
 	f.set("display_name", ("%s·%s" % [sect["name"], nm]) if str(sect["name"]) != "散修" else nm)
 	f.set("realm_idx", realm)
-	f.set("lv", realm * 3 + _rng.randi_range(1, 3))
+	f.set("lv", realm * Prog.LV_PER_REALM + _rng.randi_range(1, Prog.LV_PER_REALM))
 	f.set("flyer", flyer)
 	# 英雄（招式跟英雄走）：一半人穿这位英雄本来的模型，一半随机（场上不至于全是三张脸）
 	var hid := str(hero_ids[_rng.randi() % hero_ids.size()]) if not hero_ids.is_empty() else ""
@@ -374,7 +375,7 @@ func respawn(f: Node3D) -> void:
 		_assign_inherit(f, _next_inherit())
 		var realm := _roll_realm()
 		f.set("realm_idx", realm)
-		f.set("lv", realm * 3 + _rng.randi_range(1, 3))
+		f.set("lv", realm * Prog.LV_PER_REALM + _rng.randi_range(1, Prog.LV_PER_REALM))
 		f.set("qi", Realm.line_color(Realm.LIST[realm]))
 		(f.get("hero") as Node).call("set_look", realm)
 		f.call("_refresh")

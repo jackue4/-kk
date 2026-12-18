@@ -3,11 +3,12 @@ extends "res://scripts/xiu_map_selftest.gd"
 ## 测试存档（新号：炼气一层），打印 [xiu] 各项，截图 _shots/preview/unl_*.jpg（--headless 时不截）。
 ##   1 主城 · 炼气一层：自动弹「初入仙途」卡（技能一 / 闪身 / 御剑）；右上角只有 英雄 / 备战 / 境界；技能二三四不露、按了放不出；
 ##     护体放不出、觉醒槽不攒；「果」= 化龙试用（能吃）
-##   2 进木兰草原：第一条引导是化龙试用（手机上圈「果」）→ 吃下 / 收掉 → 试用用掉、「果」藏起来 → 引导换成技能一 → 陨落回城
+##   2 进涩谷：第一条引导是化龙试用（手机上圈「果」）→ 吃下 / 收掉 → 试用用掉、「果」藏起来 → 引导换成技能一 → 陨落回城
 ##   3 炼气三层：卡（护体 / 神识 / 上古传承）；传承三颗入口出来；本命化龙是神阶 →「果」锁着写化神；护体能用了
 ##   4 筑基一层：卡；技能二露出来；坊市压暗带锁（预告），点了不开
 ##   5 结丹一层：卡（三层的东西一起，排两列）；境界页写下一个开放
 ##   6 元婴一层：卡；觉醒槽满了能觉醒
+## 2026-12-17 技能二三四改成按武器等级开（weapon_xp/wx_skill.gd）：开放卡里不再有它们；第 4 / 5 步改测存档里拳到 Lv5 / Lv15 时露出来。
 ## 故意不写 class_name。
 
 const Unl := preload("res://scripts/unlocks.gd")
@@ -23,18 +24,19 @@ func _run() -> void:
 	cam = m.get("cam")
 	hud = m.get("hud")
 	ui = hud.get("_unl") if hud != null else null
-	arg = "mulan"
+	arg = "city"
 	say("按等级开放自检：测试存档 %s 等级 %d（%s）英雄 %s" % [Profile.test_mode(), Unl.lv(), Unl.lv_name(Unl.lv()), player.hero_id])
-	check("新号从炼气一层起", Unl.lv() == 1 and ui != null, "lv %d ui %s" % [Unl.lv(), str(ui)])
+	check("新号从觉醒者一层起", Unl.lv() == 1 and ui != null, "lv %d ui %s" % [Unl.lv(), str(ui)])
 	await _step_lv1()
 	await _step_level_tips()
-	await _set_lv(3, 0)
+	# 2026-12-10 LV-90：一段位 10 级，开放点挪到 7 / 11 / 21 / 31 级（unlocks.gd 的 LIST；老版是 3 / 4 / 7 / 10）
+	await _set_lv(7, 0)
 	await _step_lv3()
-	await _set_lv(4, 1)
+	await _set_lv(11, 1)
 	await _step_lv4()
-	await _set_lv(7, 2)
+	await _set_lv(21, 2)
 	await _step_lv7()
-	await _set_lv(10, 3)
+	await _set_lv(31, 3)
 	await _step_lv10()
 	say("总计 失败 %d 项（通过 %d 项，用时 %.0f 秒）" % [fails, passes, float(Time.get_ticks_msec() - _t0) / 1000.0])
 	await wait(0.5)
@@ -45,6 +47,15 @@ func _shot(tag: String) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	await m.call("_shot", "unl_" + tag)
+
+
+## 2026-12-17 改存档里武器 id 的等级（weapon_xp/wx.gd 的 "wxp" 键）
+func _set_wlv(id: String, l: int) -> void:
+	var all: Variant = Profile.data().get("wxp", {})
+	if not (all is Dictionary):
+		all = {}
+	(all as Dictionary)[id] = [l, 0.0]
+	Profile.data()["wxp"] = all
 
 
 ## 改存档里的等级 / 境界（主角境界跟着），等主城自己弹开放卡
@@ -181,19 +192,21 @@ func _step_level_tips() -> void:
 	keep = false
 	player.force_ground()      # 空战里只把气血改成 0 不会判死（空战那边挨打才结算）：先落地
 	await frames(3)
-	player.melee.hp = 0.0      # 同 xiu_map_selftest 的陨落那一步：气血归零，关卡自己结算、送回主城
+	player.melee.hp = 0.0      # 气血归零 → 陨落。2026-12-10 常驻世界（涩谷）：不出图，停几秒原地附近满状态再起
 	var tw := 0.0
-	while bool(mgr.get("running")) and tw < 6.0:
+	while not bool(mgr.get("_dying")) and not player.dead and tw < 6.0:
 		await get_tree().process_frame
 		tw += get_process_delta_time()
-	if bool(mgr.get("running")) and not player.dead:
-		player.die_now()      # 兜底：还没结算就直接判死
-		tw = 0.0
-		while bool(mgr.get("running")) and tw < 8.0:
-			await get_tree().process_frame
-			tw += get_process_delta_time()
+	if not bool(mgr.get("_dying")) and not player.dead:
+		player.die_now()      # 兜底：还没判死就直接判死
+	tw = 0.0
+	while (bool(mgr.get("_dying")) or player.dead) and tw < 10.0:
+		await get_tree().process_frame
+		tw += get_process_delta_time()
+	check("陨落后原地附近再起（不出图）", m.get("level") != null and not player.dead, "等了 %.1f 秒" % tw)
+	m.call("_return_to_hall")      # 走传送阵回主城那条路
 	var back := await wait_hub(40.0)
-	check("陨落回主城", back, "")
+	check("再起后回主城", back, "")
 	await wait(1.0)
 
 
@@ -206,7 +219,7 @@ func _step_lv3() -> void:
 	check("传承三颗入口出来", bool(dv.get("_inh_btn", [false])[0]) and bool(dv.get("_draw_btn", [false])[0]) and bool(dv.get("_codex_btn", [false])[0]), str(dv))
 	var fr: Node = player.fruit
 	var blk := str(fr.call("lv_block"))
-	check("本命化龙（神阶）锁着、写化神", int(fr.call("btn_mode")) == 2 and blk.contains("化神"), "mode %d「%s」" % [int(fr.call("btn_mode")), blk])
+	check("本命化龙（神阶）锁着、写领域者", int(fr.call("btn_mode")) == 2 and blk.contains("领域者"), "mode %d「%s」" % [int(fr.call("btn_mode")), blk])
 	await _air()
 	var a = player.air
 	a.press_guard()
@@ -220,10 +233,12 @@ func _step_lv3() -> void:
 # ---------- 4 筑基一层 ----------
 
 func _step_lv4() -> void:
-	await _card(3, "lv4", ["skill2", "farm", "tier1"])
+	await _card(3, "lv4", ["farm", "tier1"])
 	await frames(3)
 	var kit: Node = player.kit
-	check("技能二露出来、三四还藏着", bool(kit.call("btn_visible", 1)) and not bool(kit.call("btn_visible", 2)), "")
+	check("玩家升到 11 级、拳还是 Lv1：技能二仍藏着", not bool(kit.call("btn_visible", 1)), "")
+	_set_wlv("fist", 5)
+	check("拳 Lv5：技能二露出来、三四还藏着", bool(kit.call("btn_visible", 1)) and not bool(kit.call("btn_visible", 2)), "")
 	var dv := _dock_vis()
 	check("坊市压暗带锁（预告）", bool(dv["dock0"][0]) and bool(dv["dock0"][1]), str(dv["dock0"]))
 	var shop: Button = (hud.get("_dock") as Array)[0]
@@ -236,10 +251,11 @@ func _step_lv4() -> void:
 # ---------- 5 结丹一层 ----------
 
 func _step_lv7() -> void:
-	await _card(4, "lv7", ["charge", "shop", "fajue", "skill3", "skill4", "clash", "desert"])
+	await _card(4, "lv7", ["charge", "shop", "fajue", "clash"])
 	await frames(3)
 	var kit: Node = player.kit
-	check("四个技能都露", bool(kit.call("btn_visible", 2)) and bool(kit.call("btn_visible", 3)), "")
+	_set_wlv("fist", 15)
+	check("拳 Lv15：四个技能都露", bool(kit.call("btn_visible", 2)) and bool(kit.call("btn_visible", 3)), "")
 	var dv := _dock_vis()
 	check("坊市 / 法诀入口打开", bool(dv["dock0"][0]) and not bool(dv["dock0"][1]) and bool(dv.get("_fj_btn", [false])[0]), str(dv))
 	hud.call("_open_meta", "rank")
@@ -254,7 +270,8 @@ func _step_lv7() -> void:
 				break
 		if pg != null:
 			up = str((pg.get("_up") as Label).text)
-	check("境界页写下一个开放", up.contains("结丹二层") and up.contains("擂台"), "「%s」" % up)
+	var nxt := Unl.lv_name(Unl.lv_of("arena"))
+	check("境界页写下一个开放（%s · 擂台）" % nxt, up.contains(nxt) and up.contains("擂台"), "「%s」" % up)
 	await _shot("rank_lv7")
 	if is_instance_valid(ab):
 		ab.call("_close")
@@ -264,7 +281,7 @@ func _step_lv7() -> void:
 # ---------- 6 元婴一层 ----------
 
 func _step_lv10() -> void:
-	await _card(5, "lv10", ["awaken", "lab", "tier3"])
+	await _card(5, "lv10", ["awaken", "tier3"])
 	await _air()
 	var a = player.air
 	a.awaken = 100.0

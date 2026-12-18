@@ -9,6 +9,8 @@ extends "res://scripts/kit_base.gd"
 
 const MarkView := preload("res://scripts/heroes/cg_mark_view.gd")
 const CgFx := preload("res://scripts/heroes/cg_fx.gd")
+const CamGlide := preload("res://scripts/heroes/cam_glide.gd")
+const CgM1 := preload("res://scripts/heroes/cg_m1.gd")      # 2026-12-14 M1 四段的编排器
 const Wave := preload("res://scripts/heroes/cg_wave.gd")
 const UltCine := preload("res://scripts/heroes/cg_ult_cine.gd")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
@@ -97,6 +99,8 @@ const FX_YX2 := 46            # 一线天齐断
 const FX_DOM := 47            # 剑域的圈：pos 圆心
 const FX_WAVE := 48           # 飞光 / 赤霄的一道刀光：pos 起点，dir 方向，roll = 第几式（+10 = 觉醒）
 const FX_HIT := 49            # 剑砍中人的斩线 + 针芒：pos 命中点，dir 挥剑方向，roll = 1 觉醒 + 2 重手
+const FX_M1 := 51             # M1 的一段开演 / FX_M1X 52 = 这一段被打断（都转给 cg_m1.gd 的 remote_fx，号在那边也写了一份）
+const FX_M1X := 52
 
 ## 这个脚本里不放 static var：技能脚本是 load() 进来的 Node 脚本，静态函数里用到的静态变量会让它在退出时释放不掉
 ## （一串「shaders were never freed / RIDs leaked」的报错）。弧光网格缓存在 Vfx.root 的 meta 上，别人打出来的剑痕记在目标节点自己的 meta 上。
@@ -129,11 +133,20 @@ var _blade_saved := false
 var _cine: Node = null
 var _cs_k := 0.0                         # 这一记蓄力蓄了几成
 var _cs_kind := "fwd"
+var _m1: Node = null                     # M1 这一段的编排器（heroes/cg_m1.gd）
+var _m1_list: Array = []                 # 还在放的编排器（上一段的收尾画面和这一段的叠着放）
+var _m1_side := 1.0                      # 二段绕到对手哪一侧（左右轮着来）
+var _glide := CamGlide.new()             # 打的时候镜头稳稳地跟（heroes/cam_glide.gd，2026-12-16；之前是整个定住）
+var _m1_anchor: Node3D:                  # 走查脚本（_tasks/sword_m1/m1_walk.gd）还按老名字读
+	get: return _glide.anchor
+var _m1_goal: Vector3:
+	get: return _glide.goal
 
 
 func _init() -> void:
 	_dbg = OS.get_cmdline_user_args().has("--cg-dbg")
-	stat = {"marks": 0, "det": 0, "det_dmg": 0.0, "parries": 0, "rift": 0, "rift_hits": 0, "yx": 0, "yx_hits": 0, "gj_cut": 0, "waves": 0, "wave_hits": 0, "cs": 0, "cs_hits": 0}
+	stat = {"marks": 0, "det": 0, "det_dmg": 0.0, "parries": 0, "rift": 0, "rift_hits": 0, "yx": 0, "yx_hits": 0, "gj_cut": 0, "waves": 0, "wave_hits": 0, "cs": 0, "cs_hits": 0,
+			"m1_ticks": 0, "m1_dmg": 0.0}
 
 
 func _ready() -> void:
@@ -154,6 +167,10 @@ func detach() -> void:
 		if is_instance_valid(v):
 			(v as MarkView).drop()
 	_views.clear()
+	for r: Variant in _m1_list:
+		if is_instance_valid(r):
+			(r as Node).call("abort", true)
+	_m1_list.clear()
 	player.set_blade_glow(0.0)
 	_blade_tint(false)
 	if is_instance_valid(_cine):
@@ -212,6 +229,8 @@ func _on_event(kind: String, _info: Dictionary) -> void:
 	if kind != "air_hit" or bool(_info.get("dragon", false)):
 		return      # 2026-11-26 化龙果实的龙招打中的：不记剑痕
 	var air := player.air
+	if air.state == air.A.ATTACK and str((air._atk as Dictionary).get("fx", "")) == "m1x":
+		return      # 2026-12-14 M1 四段：剑痕和命中的斩线由编排器（cg_m1.gd）自己放
 	var t: Node3D = air.target
 	if t != null and Proj.alive(t):
 		add_mark(t, int((air._atk as Dictionary).get("marks", 1)) if air.state == air.A.ATTACK else 1)
@@ -399,8 +418,7 @@ func _cs_proj(t: Node3D) -> void:
 	cam.kick_rush(0.7)
 	if aw:
 		cam.impact(0.3)
-	Sfx.play("swing_heavy", -2.0, 0.7 if aw else 0.95)
-	Sfx.play("blade_draw", -4.0, 0.8 if aw else 1.1)
+	Sfx.play("sword_cleave", 1.0, 0.92 if aw else 1.0)
 	if aw:
 		Sfx.play("cut_burst", -5.0, 0.7)
 		# 贴着地放的：沿着血刃飞出去的方向把地犁开一段
@@ -659,6 +677,8 @@ func _wave_hit(e: Node3D, pos: Vector3, k: int, aw: bool, last: bool, d: Vector3
 func _tick(dt: float) -> void:
 	var air := player.air
 	var st: int = air.state
+	if not _m1_list.is_empty() or _glide.busy() or CamGlide.closing(player) or (st == air.A.ATTACK and CamGlide.boss_fight(player)):
+		_m1_tick(dt)
 	if _dbg:
 		var s := "%s/%s hit_done=%s" % [air.state_name(), air.move_id, str(air.get("_hit_done"))]
 		if s != _dbg_last:
@@ -743,8 +763,54 @@ func on_parried(_src: Node3D) -> void:
 	stat["parries"] = int(stat["parries"]) + 1
 
 
+# ---------- M1 四段（2026-12-14 重做；编排器 heroes/cg_m1.gd）----------
+
+## 一段起手：建这一段的编排器（上一段的转成只放画面）；一、二段的第一下（拳脚判定）打完了告诉它
+func _m1_fx(phase: String, id: String, data: Dictionary) -> void:
+	if phase == "start":
+		for r: Variant in _m1_list:
+			if is_instance_valid(r):
+				(r as Node).call("leave")
+		var show: Node = CgM1.new()
+		show.call("setup_local", self, clampi(int(id.substr(2)), 1, 4), id.begins_with("ca"), id)
+		add_child(show)
+		_m1 = show
+		_m1_list.append(show)
+	elif phase == "hit" and is_instance_valid(_m1) and bool(_m1.call("live")):
+		_m1.call("on_hit", data)
+
+
+func _m1_tick(dt: float) -> void:
+	var i := 0
+	while i < _m1_list.size():
+		var r: Variant = _m1_list[i]
+		if not is_instance_valid(r) or (r as Node).is_queued_for_deletion():
+			_m1_list.remove_at(i)
+			continue
+		(r as Node).call("step", dt)
+		i += 1
+	var on := is_instance_valid(_m1) and bool(_m1.call("live"))
+	# 打 Boss 时剑的技能也算：放技能的空当里 camera_rig 会急甩着转去对 Boss
+	_glide.tick(self, player, dt, on or CamGlide.closing(player) or (player.air.state == player.air.A.ATTACK and CamGlide.boss_fight(player)))
+
+
+## air_melee._tick_attack 问：这一招（英雄表 kdrive）这一帧人往哪走。Vector3.INF = 不管，照 air_melee 自己的
+func move_drive(id: String, cdt: float) -> Vector3:
+	if is_instance_valid(_m1) and bool(_m1.call("live")) and str(_m1.get("_move_id")) == id:
+		return _m1.call("drive", cdt)
+	return Vector3.INF
+
+
+## 镜头的软请求（camera_rig._req_tick 每帧问）：M1 期间稳稳地跟，规矩和说明都在 heroes/cam_glide.gd
+func cam_req() -> Dictionary:
+	return _glide.req(player)
+
+
 ## air_melee 的招式到了 起手 / 判定：这一招的画面和归剑的时机
 func on_move_fx(tag: String, phase: String, id: String, _data: Dictionary) -> void:
+	if tag == "m1x":
+		_m1_fx(phase, id, _data)
+		return
 	var air := player.air
 	var c := player.center()
 	var col := _col()
@@ -1283,6 +1349,8 @@ static func _node_near(pos: Vector3, r: float) -> Node3D:
 
 static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, col: Color) -> void:
 	match kind:
+		FX_M1, FX_M1X:
+			CgM1.remote_fx(kind, pos, dir, roll, col)
 		FX_ARC:
 			var tier := int(floorf(roll / 100.0))
 			var rr := roll - 100.0 * tier
@@ -1365,4 +1433,6 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, col: C
 
 ## 载入时预热（hero_fx.warm 调）：刀光 / 针芒两种新材质各摆一个
 static func warm_nodes() -> Array:
-	return CgFx.warm_nodes()
+	var out: Array = CgFx.warm_nodes()
+	out.append_array(CgM1.warm_nodes())      # 飞剑的材质（shaders/cg_sword.gdshader）
+	return out

@@ -9,18 +9,30 @@ extends Node
 ##   · 分队：进图时选 1 / 2 / 4 人队，房主把人塞进同样人数、还有空位的队里，没有就新开一队。
 ##     队友之间打不到（木偶直接不吃伤害），也不会被索敌选中（队友的木偶不进索敌分组）。
 ##   · 表现同步：每放一柄飞剑 / 法术都发给别人，别人那边画一柄不伤人的（每人每秒最多发 40 柄，超出的不画）；
-##     拳脚命中、击飞、砸地、瞬身、格挡这些打击特效按「战斗事件」转发；雷劫的劫云、化身、每道雷也转发给旁观的人。
+##     拳脚命中、击飞、砸地、瞬身、格挡这些打击特效按「战斗事件」转发（2026-12-10 雷劫删了，原来转发给旁观的人的劫云 / 每道雷一起删了）。
 ##   · 怪会追最近的玩家（不管是不是刷出它的人）：打中别人时把伤害发给那个人结算。
 ##   · 掉落物全房间共享：谁掉的都广播出去，拾取要向房主申请，先到先得。
 ##   · 玩家之间的飞剑对波：两边各自累计自己顶了多少、互相发给对方，交汇点 = 0.5 + 我顶的 − 他顶的；由发起的一方判胜负。
-## 没做的：地面飞剑阵（Q）和剑诀里除飞剑以外的附带特效不同步；房主退出则房间解散。
+## 没做的：地面飞剑阵（Q）和剑诀里除飞剑以外的附带特效不同步。
+## 2026-12-10 常驻世界（用户：「所有关卡常驻，没有所谓房主进去的概念，也没有一关存留多久的概念 …… 对局内的玩家随时进入退出游戏，都是在同一个关卡内」）：
+##   常驻图（WORLD_MAPS：涩谷 / 旧金山）的房间不再是「某人开的一局」，而是「这张图在局域网里的世界」：
+##   · 进图 = 连上局域网里同一张图的世界（main._join_world），没人在就自己撑起来；ENet 底下总要有一台当服务器，但谁撑着对玩家没有区别；
+##   · 种子 / 世界时间不归撑着的人定：seed_v = 按图 id 的固定种子、room_t = 系统时钟（scripts/world/world_clock.gd），谁撑都一样；
+##   · 撑着的人走了（回主城 / 关游戏 / 掉线）：房里剩下的人不出图，编号最小的那位接着撑、其他人连过去（_migrate），木偶 / 怪的木偶各自重建；
+##   · 同一张图撑起了两份（两个人前后脚进了空图、换人时没找着）：只有自己一个人的那份并进别人那份（_try_merge），最后总是一份。
+##   不在 WORLD_MAPS 里的（老的木兰草原自检、擂台 arena_net）照旧：房主退出则房间解散。
 ## 故意不写 class_name：用 preload 引用。
 
 signal roster_changed
 signal room_closed(by_host: bool)   # 2026-11-20：by_host = 房主明说关房了（收到 _closing）；false = 没打招呼就断了（多半是自己掉线）
+## 2026-12-10 通用小消息（send_ext 发、各系统自己认 tag；net.gd 不解析）：from_id = 谁发的
+signal ext_msg(from_id: int, tag: String, data: Array)
+## 2026-12-10 常驻世界：换人撑联机 / 并房做完了（人一直在图里；木偶已清空，等别人的状态包重新建）
+signal migrated
 
 const Remote := preload("res://scripts/remote_player.gd")
 const Combat := preload("res://scripts/combat.gd")
+const Truce := preload("res://scripts/boss_aid/ba_truce.gd")      # 2026-12-15 BA-01 Boss 战里玩家之间休战
 const World := preload("res://scripts/block_world.gd")   # 只用它的 CELL / STEP（房主在主城时记别人破开的地形）
 const LOG_BLAST_MAX := 1500   # 房主在主城时最多记这么多个斗法炸坑（挨得近的并成一个）
 
@@ -30,6 +42,9 @@ const DISC_PORT := 24681
 ## 和 arena_net.gd / lan_presence.gd 同一个做法：自动化双开测试不会进到正在玩的人的房间（记忆 lan-presence）。正式游玩 port_off = 0
 const TEST_PORT_OFF := 100
 const NetProfile := preload("res://scripts/raid_profile.gd")
+const RoomAuth := preload("res://scripts/net_v2/auth.gd")
+# 旧链只给普通编辑器和原自检。房间权限来自启动方式和账号绑定，断线或切图不能解锁局域网。
+var _lan_open := false
 var port_off := 0
 const MAX_PLAYERS := 40
 const STATE_HZ := 15.0
@@ -70,11 +85,11 @@ var _proj_budget := 0.0
 var _claimed := {}       # 房主：已经判给别人的掉落物
 var _awake_bits := {}    # 2026-11-24 F_mgr：每个人上一包的「觉醒中」位（看下降沿收觉醒描边）
 var stat := {"proj": 0, "fx": 0, "mobhit": 0}   # 自检用：收到了多少别人的飞剑 / 特效 / 被别人的怪打
-var pending_dug := {}            # 中途加入：房主发来的、已经被破开的地形
+var pending_dug := {}            # 没人读了（2026-12-10 木兰草原删了，raid_manager 不再补地形）；只剩 RPC _welcome 还在写，等改协议时连参数一起删
 var pending_drops: Array = []   # 中途加入：房主发来的、地上现有的掉落物（玩法管理器建好后取走）
-var pending_blasts: Array = []  # 2026-11-20：房主在主城那段时间别人斗法炸的坑 [位置, 半径]（要按地形算，玩法管理器建好后再炸）
+var pending_blasts: Array = []  # 同 pending_dug：没人读了，只剩 _welcome 在写
 ## 2026-11-20 七点之二：房主回了主城、房间还开着时，房间的世界状态（破开的地形、地上的共享掉落）由这份记录接着管——
-## keep_room 时从大世界拍一份，之后收到的破地形 / 掉落 / 判归属照记；中途加入的人和房主自己再入境都从这里拿
+## 原来 keep_room 时从大世界拍一份（2026-12-10 keep_room 删了，_log_on 不再有人置 true），之后收到的破地形 / 掉落 / 判归属照记；中途加入的人和房主自己再入境都从这里拿
 var _log_on := false
 var _log_dug := {}              # 格子 → 高度上限（和 block_world 的破坏表一个格式）
 var _log_blasts: Array = []     # [位置, 半径]
@@ -87,7 +102,16 @@ const Proj := preload("res://scripts/spell_projectile.gd")
 const LoopData := preload("res://scripts/raid_data.gd")
 
 
+static func legacy_allowed() -> bool:
+	return OS.has_feature("editor") and RoomAuth.legacy_development() and not NetProfile.is_remote()
+
+
 func _ready() -> void:
+	# 在注册信号、转发口和玩家引用之前拦截，避免错误实例抢走房间输入。
+	_lan_open = legacy_allowed()
+	if not _lan_open:
+		set_process(false)
+		return
 	process_mode = Node.PROCESS_MODE_ALWAYS   # 选关界面暂停着游戏时也要能发现房间
 	port_off = TEST_PORT_OFF if NetProfile.test_mode() else 0
 	my_name ="%s%02d" % [NICKS[randi() % NICKS.size()], randi() % 100]
@@ -111,6 +135,9 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
+	# 未启用的节点不能接管关闭窗口，也不能复原别的玩家引用。
+	if not _lan_open:
+		return
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_quit_after_close()
 	elif what == NOTIFICATION_EXIT_TREE:
@@ -128,7 +155,8 @@ func _quit_after_close() -> void:
 # ---------- 局域网发现 ----------
 
 func start_discovery() -> void:
-	if _udp_in != null:
+	# 直接调用发现入口也需经过开发模式许可。
+	if not _lan_open or _udp_in != null:
 		return
 	_udp_in = PacketPeerUDP.new()
 	if _udp_in.bind(DISC_PORT + port_off) != OK:
@@ -145,9 +173,25 @@ func stop_discovery() -> void:
 ## 2026-11-25 主干解耦：搜打撤分支（extraction-pvp）的 RPC 表和主干不一样（主干删了 12 条 _ex_*，Godot 按方法名排序编号，混房会错位），
 ## 所以房间广播的标记换成主干自己的，两边的包互相看不见房间。以后再删 / 加 @rpc 方法时把后面的数字加一。
 ## 2026-11-30 化龙三期加了 _dhold（驭龙吞咬叼人）/ _sum_state / _sum_hit（召龙飞龙同步与受击）→ T3。
-const DISC_TAG := "XIUXIAN_T3"
+## 2026-12-10 加了通用小消息 _ext / _ext_u（涩谷 Boss 联机同步，scripts/boss_kit/bk_net.gd）→ T4。
+## 2026-12-10 常驻世界（换人撑联机、固定种子、系统时钟；没增删 @rpc，但老包收到关房会被踢出图，混着连说不清）→ T5。
+## 2026-12-10 渡劫删了：去掉 _trib（雷劫旁观），状态位 4（渡劫中）不再置 → T6。
+const DISC_TAG := "XIUXIAN_T6"
+const WorldClock := preload("res://scripts/world/world_clock.gd")
+## 常驻世界的图（world_clock.gd 那一份）：撑着的人走了不散房，换人接着撑
+const WORLD_MAPS := WorldClock.WORLD_MAPS
+const MIGRATE_WAIT := 5.0      # 换人撑联机：等新的那位把房间撑起来、广播出来最多这么久，等不到就自己撑
+const MERGE_EVERY := 3.0       # 只有自己一个人撑着时，隔这么久听一次局域网里有没有同一张图的另一份世界
+var migrating := false
+var _merge_t := 0.0
+## main 进常驻世界的图时置 true（连世界之前）、回主城时先置 false：这期间撑着的人走了就换人撑（_migrate）——包括人还在载入、关卡没建好的时候
+var world_on := false
+var _world_node: Node3D = null      # 这次进的世界（enter_world 记下；leave_world 不清，换人撑完拿它重新挂上）
 
 func _tick_discovery(dt: float) -> void:
+	# 广播套接字按需创建，不能只在监听端检查。
+	if not _lan_open:
+		return
 	if is_host and active:
 		_cast_t -= dt
 		if _cast_t <= 0.0:
@@ -173,6 +217,9 @@ func _tick_discovery(dt: float) -> void:
 # ---------- 建房 / 加入 / 离开 ----------
 
 func host(size: int) -> bool:
+	# 旧调用者不能以开房替代 SDK 重连。
+	if not _lan_open:
+		return false
 	leave()
 	_peer = ENetMultiplayerPeer.new()
 	if _peer.create_server(PORT + port_off, MAX_PLAYERS - 1) != OK:
@@ -187,6 +234,10 @@ func host(size: int) -> bool:
 	cleared.clear()
 	host_run_t = 0.0      # 2026-11-20：之前加入过别人的房间也不带着旧值
 	room_t = 0.0
+	if WORLD_MAPS.has(map_id):
+		# 2026-12-10 常驻世界：种子按图定、世界时间用系统时钟——谁撑着都一样，换人撑也不跳（world_clock.gd）
+		seed_v = WorldClock.map_seed(map_id)
+		room_t = WorldClock.now()
 	drop_n = 0
 	_claimed.clear()
 	players.clear()
@@ -199,6 +250,9 @@ func host(size: int) -> bool:
 
 ## 连到 ip 上的房间；等房主回话（分队、种子）最多 timeout 秒。成功返回 true
 func join(ip: String, size: int, timeout := 5.0) -> bool:
+	# 未获许可时也不得先执行退房。
+	if not _lan_open:
+		return false
 	await close_room()    # 2026-11-20：自己开着房间、里面还有人的，先打招呼再走
 	_peer = ENetMultiplayerPeer.new()
 	if _peer.create_client(ip, PORT + port_off) != OK:
@@ -292,6 +346,11 @@ func my_team() -> int:
 	return int(players[my_id]["team"]) if players.has(my_id) else 0
 
 
+## 2026-12-15 BA-01：和他打不了 —— 同队，或者两个人里有一个在 Boss 战里 / 打完不到 10 秒（scripts/boss_aid/ba_truce.gd）
+func no_pvp(id: int) -> bool:
+	return is_mate(id) or Truce.blocks(id)
+
+
 func is_mate(id: int) -> bool:
 	return players.has(id) and players.has(my_id) and int(players[id]["team"]) == my_team()
 
@@ -318,11 +377,124 @@ func _on_peer_disconnected(id: int) -> void:
 
 
 func _on_server_gone() -> void:
-	if not active:
+	# SDK 断线由恢复轮处理，不触发旧房间散场或本地结算。
+	if not _lan_open or not active:
 		return      # 收到关房通知时已经处理过了
+	if world_on:
+		print("[world] 撑着的那位断了（%s）：关房通知=%s 关卡已建好=%s" % [map_id, host_closing, raid != null and is_instance_valid(raid)])
+	if world_on and WORLD_MAPS.has(map_id) and not _quitting:
+		_migrate()      # 2026-12-10 常驻世界：撑着的人走了 / 断了——人留在图里，换人接着撑
+		return
 	var by_host := host_closing
 	leave()
 	room_closed.emit(by_host)
+
+
+# ---------- 2026-12-10 常驻世界：换人撑联机、并房 ----------
+
+## 撑着的人（1 号）走了：按名单里剩下的人编号最小的那位接着撑（大家的名单一样，算出来一样），其他人在局域网里找他的房间连过去。
+## 全程人留在图里：raid / 在场节点不动，只是 leave_world 再 enter_world（别人的木偶清掉、按新的状态包重建；怪的木偶 1.5 秒没包自己回收）。
+## 等不到新房间（他也走了 / 局域网广播不通）就自己撑；撑重了由 _try_merge 并回去。
+func _migrate() -> void:
+	# 旧换主会重建整套怪物和战利品，正式房不允许这条路径。
+	if not _lan_open or migrating:
+		return
+	migrating = true
+	var old_me := my_id
+	var old_host := str((players[1] as Dictionary).get("name", "")) if players.has(1) else ""
+	var next := old_me
+	for id: int in players.keys():
+		if id != 1 and id < next:
+			next = id
+	var t0 := Time.get_ticks_msec()
+	leave()
+	var ok := false
+	if next == old_me:
+		ok = await _host_retry(team_size)
+	else:
+		ok = await _join_map(MIGRATE_WAIT, old_host)
+		if not ok:
+			ok = await _host_retry(team_size)
+	_after_move()
+	print("[world] 换人撑联机（%s）：%s，%.1f 秒；现在%s，房里 %d 人" % [map_id, "我接着撑" if next == old_me else "连到下一位",
+			float(Time.get_ticks_msec() - t0) / 1000.0, ("撑着" if is_host else "连着") if active else "单机", players.size()])
+
+
+## 只剩自己撑着时：局域网里有同一张图的另一份世界（人比我多，或同样一人、名字排在我前面）→ 并过去，人留在图里
+func _try_merge() -> void:
+	# 并房会先离开当前房间，必须在挑房前拦截。
+	if not _lan_open:
+		return
+	var ip := _pick_room("", true)
+	if ip == "" or migrating:
+		return
+	migrating = true
+	var into := str((rooms[ip] as Dictionary).get("name", ""))
+	leave()
+	var ok: bool = await join(ip, team_size, 4.0)
+	if not ok:
+		ok = await _host_retry(team_size)
+	_after_move()
+	print("[world] 并房（%s）：并进 %s 的那份=%s，房里 %d 人" % [map_id, into, ok and not is_host, players.size()])
+
+
+func _after_move() -> void:
+	pending_drops = []      # 换房时对方发来的地面掉落：本地早有了，不再应用
+	var r := _world_node
+	if not world_on:
+		_world_node = null
+		if active:
+			leave()      # 换房那几秒里人已经出图了（回主城）：别挂在别人的房间里
+	elif r != null and is_instance_valid(r) and not r.is_queued_for_deletion() and active:
+		enter_world(r)
+	# 关卡还在载入（还没 enter_world 过）：建好时 raid_manager / world_presence 看见联机开着自己会 enter_world
+	migrating = false
+	_merge_t = MERGE_EVERY
+	migrated.emit()
+
+
+## 撑房间；端口一时还被占着（刚走的那位在同一台机器上、还没放）就隔一下再试；实在撑不起来连本机那间
+func _host_retry(size: int) -> bool:
+	for i in 8:
+		if host(size):
+			return true
+		await get_tree().create_timer(0.3, true, false, true).timeout
+	return await join("127.0.0.1", size, 6.0)
+
+
+## 在局域网里找同一张图的房间连进去（skip_name：刚走的那位撑的旧房间，广播还没过期，跳过）；wait 秒内没找着返回 false
+func _join_map(wait: float, skip_name := "") -> bool:
+	# 换主后的重试和初次建连共用同一许可。
+	if not _lan_open:
+		return false
+	start_discovery()
+	var t := 0.0
+	var ip := _pick_room(skip_name, false)
+	while ip == "" and t < wait:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		ip = _pick_room(skip_name, false)
+	if ip == "":
+		return false
+	return await join(ip, team_size, 4.0)
+
+
+## 听到的房间里挑一间同一张图的（人最多的）；merge = 并房口径：对方人比我多，或也只有一人、名字排在我前面（两边算出来只会一边并过去）
+func _pick_room(skip_name: String, merge: bool) -> String:
+	var best := ""
+	var best_n := -1
+	for ip: String in rooms.keys():
+		var info: Dictionary = rooms[ip]
+		var nm := str(info.get("name", ""))
+		var n := int(info.get("count", 0))
+		if str(info.get("map", "")) != map_id or nm == my_name or nm == skip_name or n >= MAX_PLAYERS:
+			continue
+		if merge and not (n > 1 or nm < my_name):
+			continue
+		if n > best_n:
+			best_n = n
+			best = ip
+	return best
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -339,7 +511,7 @@ func _hello(nick: String, size: int, realm: int, map: String, hero: String) -> v
 	# 2026-11-20：第三个参数原来是房主的局内时间，现在发房间时钟（中途加入的人照它算传送阵轮换和裂隙）
 	# 房主回了主城（不在大世界里）：地形和掉落从房间记录里拿
 	var drops: Array = raid.net_drop_list() if raid != null else (_log_drops.values() if _log_on else [])
-	var dug: Dictionary = raid.level.world.dug_table() if raid != null else (_log_dug if _log_on else {})
+	var dug: Dictionary = _world_dug() if raid != null else (_log_dug if _log_on else {})
 	var blasts: Array = _log_blasts if raid == null and _log_on else []
 	_welcome.rpc_id(id, seed_v, cleared, room_t, drops, dug, blasts)
 	_roster.rpc(players)
@@ -405,26 +577,7 @@ func _clock(t: float) -> void:
 		room_t = maxf(t, floorf(room_t / 60.0) * 60.0)
 
 
-## 2026-11-20 七点之二：房主自己这一局结束了，但房间里还有人——房间不散。房主退出大世界（别人那边删掉房主的木偶），
-## 回主城照样当服务器（转发、判掉落归属、广播房间）；再入境回到这间房（main.gd 的 _enter_level）。
-func keep_room() -> void:
-	# 2026-11-20 修：房间的世界状态接着记（中途加入的人、自己再入境都从这里拿）。调这里时大世界刚 queue_free，这一帧还在
-	_log_dug = {}
-	_log_blasts = []
-	_log_drops = {}
-	if raid != null and is_instance_valid(raid):
-		_log_dug = (raid.level.world.dug_table() as Dictionary).duplicate()
-		for e: Variant in raid.net_drop_list():
-			_log_drops[str((e as Array)[0])] = e
-	_log_on = true
-	leave_world()
-	_ex_boss_peer_gone(my_id)      # 2026-11-24 F_mgr：房主的首领跟着他的大世界一起没了，别让别人一直等
-	if active:
-		# 在名单上记一笔「不在场」：不占队里的位置、不算在场的队友（队友那边照常补 AI 道友）
-		if players.has(my_id):
-			(players[my_id] as Dictionary)["away"] = true
-			_roster.rpc(players)
-		_left.rpc()
+## （2026-12-10 房主退出大世界但房间不散的 keep_room 删了：老的开房 / 入房流程删掉后没人调；不是 @rpc，RPC 顺序不变）
 
 
 ## 2026-11-20 修：房主在主城时记下别人破开的地形。飞行通道直接折成破坏表的格子（同 block_world.dig，只是不看原地形多高——
@@ -472,11 +625,10 @@ func _roster(list: Dictionary) -> void:
 
 func enter_world(r: Node3D) -> void:
 	raid = r
+	_world_node = r
 	if _log_on:
 		# 2026-11-20 修：房主回到自己开着的房间——接上回主城这段时间记下的地形和掉落（raid_manager 建好后照中途加入那样取走）
-		pending_dug = _log_dug
 		pending_drops = _log_drops.values()
-		pending_blasts = _log_blasts
 		_log_on = false
 		_log_dug = {}
 		_log_blasts = []
@@ -556,18 +708,29 @@ func _process(dt: float) -> void:
 	if active:
 		# 2026-11-20 修：按真实时间走（顿帧 / 慢动作把 Engine.time_scale 压低时 dt 也跟着缩，各人的房间时钟会差开）
 		room_t += dt / maxf(Engine.time_scale, 0.01)
+		if is_host and WORLD_MAPS.has(map_id):
+			room_t = WorldClock.now()      # 2026-12-10 常驻世界：撑着的人按系统时钟走（每 10 秒照旧校给别人）
 		if is_host and players.size() > 1:
 			_clock_t -= dt
 			if _clock_t <= 0.0:
 				_clock_t = 10.0
 				_clock.rpc(room_t)
+	# 2026-12-10 常驻世界：只有自己一个人撑着这张图时，隔一会儿听一下局域网里有没有另一份，有就并过去（_try_merge）
+	if active and is_host and not migrating and raid != null and WORLD_MAPS.has(map_id) and players.size() <= 1 and not OS.has_feature("web"):
+		_merge_t -= dt
+		if _merge_t <= 0.0:
+			_merge_t = MERGE_EVERY
+			if _udp_in == null:
+				start_discovery()      # 先开耳朵（同一台机器上双开时端口被占、开不起来，就隔一轮再试，不每帧重绑）
+			else:
+				_try_merge()
 	if not active or raid == null or player == null or get_tree().paused:
 		return
 	_state_t -= dt
 	if _state_t <= 0.0:
 		_state_t = 1.0 / STATE_HZ
 		var rig := player.melee.rig
-		var flags := (1 if player.caster.channeling else 0) | (2 if player.air.in_clash() else 0) | (4 if bool(raid.get("_in_trib")) else 0) \
+		var flags := (1 if player.caster.channeling else 0) | (2 if player.air.in_clash() else 0) \
 				| player.air.pvp_flags()      # 2026-11-23 真人对打：位 3 = 正被打飞
 		_state.rpc(player.global_position, player.visual.rotation.y, int(player.st), player.realm_idx,
 				player.melee.hp, rig.last_name, rig.play_n, int(raid.lv), player.velocity, flags)
@@ -724,7 +887,7 @@ func _send_pvp(kind: String, info: Dictionary) -> void:
 	if not is_instance_valid(to) or not (to is Remote) or (to as Remote).net != self:
 		return
 	var id: int = (to as Remote).peer_id
-	if players.has(id):
+	if players.has(id) and not no_pvp(id):
 		_pvp.rpc_id(id, 1, float(info.get("lead", 0.3)), info.get("pos", player.global_position) as Vector3)
 
 
@@ -739,7 +902,7 @@ func _pvp(op: int, v: float, pos: Vector3) -> void:
 		0:
 			(r as Remote).net_protect(clampf(v, 0.0, 2.0))
 		1:
-			if not is_mate(from):
+			if not no_pvp(from):
 				(r as Remote).net_opener(clampf(v, 0.0, 2.0), LoopData.near(pos, player.global_position))
 
 
@@ -757,6 +920,44 @@ func _announce(title: String, line: String) -> void:
 		raid.net_announce(title.substr(0, 12), line.substr(0, 48))
 
 
+## 2026-12-10 通用小消息：发给全房间（to_id = 0）或某一个人。tag 由各系统自己定（涩谷 Boss 用 "bk*"），data 只放基本类型 / 向量。
+## reliable = false 走不保证到达、只保证顺序的通道（每秒几次的状态包用）。房里只有自己时什么都不发
+func send_ext(tag: String, data: Array, reliable := true, to_id := 0) -> void:
+	# 旧擂台和助战自检保留原标签，通用消息不得发往 SDK 房间。
+	if not _lan_open or not active or _peer == null or players.size() <= 1 or to_id == my_id:
+		return
+	if to_id > 0:
+		if reliable:
+			_ext.rpc_id(to_id, tag, data)
+		else:
+			_ext_u.rpc_id(to_id, tag, data)
+	elif reliable:
+		_ext.rpc(tag, data)
+	else:
+		_ext_u.rpc(tag, data)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ext(tag: String, data: Array) -> void:
+	# 特殊休战标签也必须在校验之后分派，避免旧回调写入正式房状态。
+	if not _lan_open:
+		return
+	if tag == "ba_tr":
+		# 2026-12-15 BA-01：他在打 Boss（或刚打完），还要休战几秒
+		if not data.is_empty():
+			Truce.peer_set(multiplayer.get_remote_sender_id(), float(data[0]))
+		return
+	ext_msg.emit(multiplayer.get_remote_sender_id(), tag, data)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _ext_u(tag: String, data: Array) -> void:
+	# 不可靠通道同样不能把未授权消息传给演出。
+	if not _lan_open:
+		return
+	ext_msg.emit(multiplayer.get_remote_sender_id(), tag, data)
+
+
 ## 我破开了一片地形：让别人那边也削掉
 ## bowl = true：斗法炸出来的碗形坑（半径 radius）；false：飞行破开的平底通道（削到 floor_y）
 func send_dig(pos: Vector3, radius: float, floor_y: float, bowl := false) -> void:
@@ -772,8 +973,16 @@ func _dig(pos: Vector3, radius: float, floor_y: float, bowl: bool) -> void:
 		return
 	if bowl:
 		raid.level.remote_blast(pos, clampf(radius, 1.0, 6.0))
-	else:
+	elif raid.level.get("world") != null and (raid.level.get("world") as Object).has_method("dig"):      # 2026-12-10：旧金山关卡没有 world
 		raid.level.world.dig(pos, clampf(radius, 0.5, 8.0), floor_y)
+
+
+## 2026-12-10 修：大世界的破坏表；涩谷这类自己管破坏的关卡（city_world 没有 dug_table）给空表——原来直接调，别人一进涩谷房房主就报错、进不来
+func _world_dug() -> Dictionary:
+	var w: Variant = raid.level.get("world") if raid != null and is_instance_valid(raid) else null
+	if w != null and (w as Object).has_method("dug_table"):
+		return (w as Object).call("dug_table")
+	return {}
 
 
 # ---------- 怪打别的玩家 ----------
@@ -799,7 +1008,7 @@ func _mob_attack(nid: int, dmg: float, heavy: bool, dir: Vector3) -> void:
 func send_clash(to_id: int, op: int, v: float) -> void:
 	if not active or _peer == null:
 		return
-	if not players.has(to_id):
+	if not players.has(to_id) or ((op == 0 or op == 3) and Truce.blocks(to_id)):
 		return
 	if op == 1:
 		_clash_push.rpc_id(to_id, v)
@@ -818,7 +1027,7 @@ func _clash_push(v: float) -> void:
 func _clash(op: int, v: float) -> void:
 	var from := multiplayer.get_remote_sender_id()
 	var r: Variant = remotes.get(from)
-	if raid == null or not is_instance_valid(r) or is_mate(from):
+	if raid == null or not is_instance_valid(r) or is_mate(from) or (op != 2 and Truce.blocks(from)):
 		return
 	match op:
 		0:
@@ -827,21 +1036,6 @@ func _clash(op: int, v: float) -> void:
 			player.air.net_clash_result(v < 0.5)
 		3:
 			player.air.clash_warn(r)
-
-
-# ---------- 雷劫（给旁观的人看） ----------
-
-## ev：0 开始（a = 要突破到的境界）· 1 一道雷（a = 第几道，b = 位 0 挡下 / 位 1 完美 / 位 2 巨雷）· 2 结束（a = 1 成功）
-func send_trib(ev: int, a: int, b: int) -> void:
-	if active and players.size() > 1:
-		_trib.rpc(ev, a, b)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _trib(ev: int, a: int, b: int) -> void:
-	var from := multiplayer.get_remote_sender_id()
-	if raid != null:
-		raid.net_trib(from, remotes.get(from), ev, a, b)
 
 
 # ---------- 掉落物（全房间共享，拾取向房主申请） ----------
@@ -992,7 +1186,7 @@ func _sum_state(st: Array) -> void:
 
 
 func send_sum_hit(to_id: int, sum_id: int, u: float, dir: Vector3, heavy: bool) -> void:
-	if not active or _peer == null or not players.has(to_id):
+	if not active or _peer == null or not players.has(to_id) or Truce.blocks(to_id):
 		return
 	_sum_hit.rpc_id(to_id, sum_id, u, dir, heavy)
 
@@ -1000,7 +1194,7 @@ func send_sum_hit(to_id: int, sum_id: int, u: float, dir: Vector3, heavy: bool) 
 @rpc("any_peer", "call_remote", "reliable")
 func _sum_hit(sum_id: int, u: float, dir: Vector3, heavy: bool) -> void:
 	var from := multiplayer.get_remote_sender_id()
-	if raid == null or is_mate(from):
+	if raid == null or no_pvp(from):
 		return
 	var lib: GDScript = load(SUM_PATH)
 	if lib != null:
@@ -1034,6 +1228,9 @@ static func sup_in(ext: Dictionary) -> float:
 func send_hit(to_id: int, info: Dictionary) -> void:
 	if not active or _peer == null or not players.has(to_id):     # 2026-11-21 QA BUG-06：对方已离开就不发
 		return
+	if Truce.blocks(to_id):
+		Truce.stat["out"] = int(Truce.stat["out"]) + 1
+		return      # 2026-12-15 BA-01：Boss 战里玩家之间打不着
 	# 2026-11-25 多带一个附加表（协议变了）：破防 brk、真人硬直 pstun（秒）、冻结 freeze（秒）—— 英雄技能要的，没有就是空表
 	var ext := {}
 	if bool(info.get("brk", false)):
@@ -1061,6 +1258,9 @@ func send_hit(to_id: int, info: Dictionary) -> void:
 func _hit(dmg: float, dir: Vector3, kb: float, heavy: bool, launch: String, ranged: bool, ext: Dictionary = {}) -> void:
 	var from := multiplayer.get_remote_sender_id()
 	if raid == null or is_mate(from):
+		return
+	if Truce.blocks(from):
+		Truce.stat["in"] = int(Truce.stat["in"]) + 1
 		return
 	var clean := {}
 	if bool(ext.get("brk", false)):
@@ -1106,7 +1306,7 @@ var dhold_stat := {"on": 0, "off": 0, "slam": 0, "refuse_sent": 0, "refuse_got":
 
 
 func send_dragon_hold(to_id: int, op: int, t := 0.0) -> void:
-	if not active or _peer == null or not players.has(to_id) or not is_inside_tree():
+	if not active or _peer == null or not players.has(to_id) or not is_inside_tree() or (op == DHOLD_ON and Truce.blocks(to_id)):
 		return
 	_dhold.rpc_id(to_id, op, t)
 
@@ -1120,7 +1320,7 @@ func _dhold(op: int, t: float) -> void:
 		DHOLD_ON:
 			dhold_stat["on"] = int(dhold_stat["on"]) + 1
 			var r := _remote(from)
-			var ok: bool = r != null and player.air != null and player.air.has_method("dragon_hold") 					and bool(player.air.call("dragon_hold", r, clampf(t, 0.5, 6.0)))
+			var ok: bool = not Truce.blocks(from) and r != null and player.air != null and player.air.has_method("dragon_hold") 					and bool(player.air.call("dragon_hold", r, clampf(t, 0.5, 6.0)))
 			if not ok:
 				dhold_stat["refuse_sent"] = int(dhold_stat["refuse_sent"]) + 1
 				_dhold.rpc_id(from, DHOLD_REFUSE, 0.0)
@@ -1305,8 +1505,9 @@ func _ex_boss_fx(nid: int, kind: String, params: Dictionary) -> void:
 # ---------- 2026-11-25 场景破坏（scripts/destruct.gd）----------
 ## 新图（沙海古墟 / 天工秘所）和擂台的场景破坏不走上面的 send_dig（那是老大世界的破坏表）：按「操作」同步 ——
 ## 谁打坏的谁广播一条（kind 0 爆破：a 位置 b 去向 r 半径；2 爆破（浅坑）；1 犁沟：a 起点 b 终点 r 宽），各机照同一套规则各自算；
-## 房主把这间房的操作记下来（_dx_log，同一处重复的不记：结果是幂等的），中途加入的人进图后来要一次、按顺序重放；
-## 房主回到自己留着的房间也照样重放（dx_local_log）。
+## 房主把这间房的操作记下来（_dx_log，同一处重复的不记：结果是幂等的）。原来中途加入的人进图时来要一次（_dx_sync_req → _dx_sync）、按顺序重放；
+## 2026-12-10 发请求的 dx_sync_req() / 房主自己重放的 dx_local_log() 随新图删了（只有新图进图时调），现在没人发 _dx_sync_req。
+## 两个 RPC 留着没删：删了 RPC 编号会变。
 ## 协议多了三个 RPC（_dx / _dx_sync_req / _dx_sync）：新旧版本不能混着连。
 const DxLib := preload("res://scripts/destruct.gd")
 const DX_LOG_MAX := 800
@@ -1349,11 +1550,6 @@ func _dx(kind: int, a: Vector3, b: Vector3, r: float, power: float) -> void:
 		DxLib.net_apply(kind, a, b, r, power)
 
 
-func dx_sync_req() -> void:
-	if active and _peer != null and not is_host:
-		_dx_sync_req.rpc_id(1)
-
-
 @rpc("any_peer", "call_remote", "reliable")
 func _dx_sync_req() -> void:
 	if not is_host:
@@ -1365,11 +1561,3 @@ func _dx_sync_req() -> void:
 @rpc("authority", "call_remote", "reliable")
 func _dx_sync(list: Array) -> void:
 	DxLib.net_replay(list)
-
-
-## 房主：这间房记着的操作（回到自己留着的房间时重放）
-func dx_local_log() -> Array:
-	if not is_host:
-		return []
-	_dx_tab()
-	return _dx_log

@@ -1,10 +1,9 @@
 extends Control
-## 洞府（2026-11-20 搜打撤三档改造的局外界面）：择境门 → 木兰草原 → 入境页的「洞府 · 备战」打开。三页：
-##   储物：左边仓库（最多 60 件），右边是这次要带进去的 —— 佩戴法宝 3 件（陨落即失）、随身丹符 4 件（进图直接放进背包）、
+## 洞府（2026-11-20 搜打撤三档改造的局外界面）：择境门 → 木兰草原 → 入境页的「洞府 · 备战」打开。两页（2026-12-10 丹房删了）：
+##   储物：左边仓库（最多 60 件），右边是这次要带进去的 —— 佩戴法宝 3 件（陨落即失）、随身符箓 4 件（进图直接放进背包）、
 ##         储物戒（陨落也保得住，坊市里能扩格）；穷到一无所有时可以领一份「散修行囊」
-##   坊市：买丹药、符箓、凡品 / 灵器法宝，扩储物戒；破境丹只卖筑基丹、降尘丹（Prog.SHOP_KEY，2026-11-20 数值框架）；
-##         仓库里的东西点了能卖，另有「一键出售」凡品法宝和灵材
-##   丹房：灵草 + 灵石 → 修为丹（下品）；破境丹残片 × Prog.FRAG_N + 灵石 → 破境丹（2026-11-20 数值框架）
+##   坊市：买符箓、凡品 / 灵器法宝，扩储物戒（2026-12-10 破境丹下架，丹药整个删了）；
+##         仓库里的东西点了能卖，另有「一键出售」凡品法宝和能晶
 ## 点一件 → 底下一行说明和能做的事。存档都走 raid_profile.gd（每次操作立即存盘）。
 ## 宣纸面板、墨字、朱砂只点一两处（见 ui_style.gd）。2026-12-08 起换成「晴空漫画」亮色皮（vivid/vk_style.gd）：白卡 + 斜切按钮 + 网格亮底。
 ## 2026-11-23 按手机重排（用户原话：仓库的界面「展示的信息太多了，导致也有点看不清」）：
@@ -19,19 +18,20 @@ signal closed
 const Data := preload("res://scripts/raid_data.gd")
 const Items := preload("res://scripts/raid_items.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
+const GearUI := preload("res://scripts/net_v2/gear_ui.gd")
 const UiStyle := preload("res://scripts/vivid/vk_style.gd")      # 2026-12-08 全游戏界面换「晴空漫画」风格：换成亮色版换皮库（接口同 ui_style.gd）
 const VKBg := preload("res://scripts/vivid/vk_bg.gd")
 const ItemView := preload("res://scripts/item_view.gd")
 const Prog := preload("res://scripts/progression.gd")
 
-const TABS := ["储物", "坊市", "丹房"]
+const TABS := ["储物", "坊市"]
 ## 2026-11-23 按手机重排的尺寸（1600×900 的界面单位；手机上一个单位不到 0.1 毫米，所以字和格子都往大里放）
 const BODY := Vector2(1500, 590)         # 中间那块
 const GRID_W := 964.0                    # 左边 6 列方格（6×150 + 5×10）加滚动条
 const TILE := Vector2(150, 128)          # 仓库的方格
 const SHOP_TILE := Vector2(150, 150)     # 货架的方格：多一行价钱
 const GEAR_TILE := Vector2(164, 112)     # 佩戴法宝（3 件一排）
-const CARRY_TILE := Vector2(120, 106)    # 随身丹符（4 件一排）、储物戒
+const CARRY_TILE := Vector2(120, 106)    # 随身符箓（4 件一排）、储物戒
 
 var font: Font
 var _tab := 0
@@ -47,7 +47,12 @@ var _acts: HBoxContainer
 var _panel: PanelContainer
 
 
+# 旧页只读本人确认档。页面退场时由适配器解绑，不在客户端提前结算。
+var _remote: GearUI
+
+
 func _ready() -> void:
+	_remote = GearUI.new(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var th := Theme.new()
@@ -167,6 +172,7 @@ func _say(text: String, col := UiStyle.TEXT_SOFT) -> void:
 
 
 func _set_tab(i: int) -> void:
+	_remote.changed()
 	_tab = i
 	_sel = {}
 	for k in _tab_btns.size():
@@ -197,9 +203,22 @@ func _process(_dt: float) -> void:
 
 # ---------- 重建 ----------
 
+func _gear_note(text: String, good: bool) -> void:
+	_say(text, UiStyle.QING if good else UiStyle.CINNABAR)
+	_build_detail()
+
+
+func _gear_redraw(_op: String, _args: Array) -> void:
+	# 个人仓库可能在另一入口重排，货架可保留位置，库存格不沿用旧下标。
+	if _sel.get("src") != "shop":
+		_sel = {}
+	_msg = ""
+	_refresh()
+
+
 func _refresh() -> void:
 	_head_ls.text = "%d 灵石" % Profile.lingshi()
-	_head_realm.text = "　%s期" % Realm.LIST[Profile.realm()]["name"]
+	_head_realm.text = "　%s" % Realm.LIST[Profile.realm()]["name"]
 	for c in _body.get_children():
 		(c as CanvasItem).visible = false      # 这一帧末才真删：先藏起来，免得新旧叠在一起闪一下
 		c.queue_free()
@@ -208,30 +227,14 @@ func _refresh() -> void:
 			_build_store()
 		1:
 			_build_shop()
-		2:
-			_build_alchemy()
 	_build_detail()
 
 
 ## 每一页的一句提示（没选东西、也没有刚做完的事要说时，显示在底下那一行）
-## 2026-11-20 数值框架：坊市的破境丹只剩筑基丹、降尘丹；丹房用残片合破境丹；突破要 修为到瓶颈 + 破境丹 + 灵石
 func _hint() -> String:
-	match _tab:
-		0:
-			return "佩戴的法宝和随身丹符跟着进图；陨落时法宝、背包全失，储物戒里的保得住。"
-		1:
-			return "灵石只在洞府里花（局内「灵石阵」也从这里扣）。破境丹这里只卖%s，再往上要去禁地里找。" % _shop_keys()
-	return "巢穴首领掉的破境丹残片，%d 片加灵石合一颗；修为满了在主城底部点「渡劫突破」，另要灵石。" % Prog.FRAG_N
-
-
-## 坊市卖的几种破境丹的名字（「筑基丹、降尘丹」），跟着 Prog.SHOP_KEY 走
-static func _shop_keys() -> String:
-	var ks: Array = Prog.SHOP_KEY.keys()
-	ks.sort()
-	var names: Array = []
-	for k: Variant in ks:
-		names.append(str(Items.KEYS[clampi(int(k), 1, Items.KEYS.size() - 1)]))
-	return "、".join(names)
+	if _tab == 0:
+		return "佩戴的法宝和随身符箓跟着进图；陨落时法宝、背包全失，储物戒里的保得住。"
+	return "灵石只在洞府里花（局内「灵石阵」也从这里扣）。"
 
 
 func _scroll_grid(cols: int, size: Vector2) -> Array:
@@ -257,6 +260,7 @@ func _is_sel(src: String, i: int) -> bool:
 
 
 func _select(src: String, i: int) -> void:
+	_remote.changed()
 	if _is_sel(src, i):
 		_sel = {}
 	else:
@@ -270,6 +274,8 @@ func _select(src: String, i: int) -> void:
 static func _stack_key(it: Dictionary) -> String:
 	if it.is_empty():
 		return ""
+	if str(it.get("kind", "")) == "gear":
+		return "gear|" + str(it.get("uid", ""))      # 2026-12-10 装备：每件独一份（词条各不相同），不叠
 	return "%s|%s|%d|%s|%d" % [str(it.get("kind", "")), str(it.get("name", "")), int(it.get("tier", 0)), str(it.get("fx", "")), int(it.get("amt", 0))]
 
 
@@ -289,7 +295,7 @@ static func _stacks(list: Array) -> Array:
 	return out
 
 
-## 一排方格（佩戴法宝 / 随身丹符 / 储物戒）
+## 一排方格（佩戴法宝 / 随身符箓 / 储物戒）
 func _tile_row(parent: Control) -> HBoxContainer:
 	var r := HBoxContainer.new()
 	r.add_theme_constant_override("separation", 10)
@@ -340,7 +346,7 @@ func _build_store() -> void:
 		if float(fx[k]) > 0.0:
 			fx_txt.append("%s +%d%%" % [Items.FX_NAMES[k], int(roundf(float(fx[k]) * 100.0))])
 	right.add_child(_ink("　".join(fx_txt) if not fx_txt.is_empty() else "未佩戴法宝：空手入境", 19, UiStyle.TEXT_SOFT))
-	_section(right, "随身丹符")
+	_section(right, "随身符箓")
 	var cg := _tile_row(right)
 	var carry := Profile.carry()
 	for i in Profile.CARRY_SLOTS:
@@ -358,9 +364,13 @@ func _build_store() -> void:
 		rg.add_child(b)
 	for i in maxi(Profile.ring_cap() - Items.slots_used(ring), 0):
 		rg.add_child(ItemView.tile({}, CARRY_TILE, false, "", "", "空"))
-	if Profile.kit_ok():
+	if GearUI.kit_ok():
 		var kit := _btn("领取散修行囊", 300.0, true)
 		kit.pressed.connect(func() -> void:
+			# 不直接在远端视图副本里发放新手物品。
+			if Profile.is_remote():
+				_remote.request("take_kit")
+				return
 			var err := Profile.take_kit()
 			_say("领了一份散修行囊：铁木剑、青钢盾" if err == "" else err, UiStyle.QING if err == "" else UiStyle.CINNABAR)
 			_refresh())
@@ -404,8 +414,11 @@ func _build_shop() -> void:
 	row.add_child(right)
 	_section(right, "出售")
 	_para(right, "仓库里的东西在「储物」页点中就能卖。", rw)
-	var junk := _btn("一键出售：凡品法宝、全部灵材", rw)
+	var junk := _btn("一键出售：凡品法宝、全部能晶", rw)
 	junk.pressed.connect(func() -> void:
+		if Profile.is_remote():
+			_remote.request("sell_junk")
+			return
 		var r := Profile.sell_junk()
 		_say("卖了 %d 件，得 %d 灵石" % [int(r[0]), int(r[1])] if int(r[0]) > 0 else "没有可一键出售的东西", UiStyle.QING)
 		_refresh())
@@ -414,69 +427,18 @@ func _build_shop() -> void:
 	gap.custom_minimum_size = Vector2(0, 14)
 	right.add_child(gap)
 	_section(right, "储物戒")
-	var price := Profile.ring_next_price()
+	var price := GearUI.ring_price()
 	_para(right, "现在 %d 格：放在里面的东西陨落也不会丢" % Profile.ring_cap(), rw)
 	var up := _btn("扩到 %d 格（%d 灵石）" % [Profile.ring_cap() + 1, price] if price > 0 else "储物戒已是最大", rw, price > 0)
 	up.disabled = price < 0
 	up.pressed.connect(func() -> void:
+		if Profile.is_remote():
+			_remote.request("upgrade_ring")
+			return
 		var err := Profile.upgrade_ring()
 		_say("储物戒扩到 %d 格" % Profile.ring_cap() if err == "" else err, UiStyle.QING if err == "" else UiStyle.CINNABAR)
 		_refresh())
 	right.add_child(up)
-
-
-## 丹房页：一行一个丹方 —— 图标 + 丹名 + 要的东西（有几 / 要几）+ 炼制
-func _build_alchemy() -> void:
-	var sc := ScrollContainer.new()
-	sc.custom_minimum_size = BODY
-	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_body.add_child(sc)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 8)
-	sc.add_child(list)
-	var rs := Items.recipes()
-	for i in rs.size():
-		var r: Dictionary = rs[i]
-		var out: Dictionary = r["out"]
-		var box := PanelContainer.new()
-		box.add_theme_stylebox_override("panel", UiStyle.slot(false))
-		box.custom_minimum_size = Vector2(BODY.x - 16.0, 84)
-		list.add_child(box)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 16)
-		box.add_child(row)
-		var ic := TextureRect.new()
-		ic.texture = UiStyle.icon(Items.icon_name(out))
-		if ic.texture == null:
-			ic.texture = UiStyle.icon(str(out.get("kind", "")))
-		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ic.custom_minimum_size = Vector2(64, 64)
-		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(ic)
-		var nm := _ink(str(out.get("name", "")), 24, UiStyle.on_paper(Data.TIER_COLORS[clampi(int(out.get("tier", 0)), 0, Data.TIER_COLORS.size() - 1)]).darkened(0.25))
-		nm.custom_minimum_size = Vector2(230, 0)
-		nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(nm)
-		var need: Dictionary = r["need"]
-		var parts: Array = []
-		for k: String in need.keys():
-			parts.append("%s %d/%d" % [k, Profile.count(k), int(need[k])])
-		parts.append("灵石 %d" % int(r["cost"]))
-		var ok := Profile.can_craft(r)
-		var l := _ink("　".join(parts), 22, UiStyle.TEXT_INK if ok else UiStyle.TEXT_SOFT)
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		l.clip_text = true
-		row.add_child(l)
-		var go := _btn("炼制", 150.0, ok)
-		go.disabled = not ok
-		go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		go.pressed.connect(func() -> void:
-			var err := Profile.craft(r)
-			_say("炼成 %s，已入仓库" % r["out"]["name"] if err == "" else err, UiStyle.QING if err == "" else UiStyle.CINNABAR)
-			_refresh())
-		row.add_child(go)
 
 
 # ---------- 选中 → 说明和按钮 ----------
@@ -500,12 +462,15 @@ func _build_detail() -> void:
 		return
 	var src := str(_sel["src"])
 	var i := int(_sel["i"])
+	if Profile.is_remote():
+		_remote_detail(src, i, it)
+		return
 	match src:
 		"stash":
 			var k := str(it.get("kind", ""))
 			if k == "gear":
 				_act_btn("佩戴", func() -> String: return Profile.equip(i), true)
-			elif ["key", "tool"].has(k):
+			elif k == "tool":
 				_act_btn("随身带上", func() -> String: return Profile.pack(i), true)
 			_act_btn("收进储物戒", func() -> String: return Profile.to_ring(i))
 			var sell := func() -> String:
@@ -527,6 +492,31 @@ func _build_detail() -> void:
 					_say("买下 %s，已入仓库（灵石余 %d）" % [it["name"], Profile.lingshi()], UiStyle.QING)
 				return err
 			_act_btn("买入（%d 灵石）" % int(g["price"]), buy, true)
+
+
+func _remote_detail(src: String, index: int, item: Dictionary) -> void:
+	# 旧洞府的本地按钮会在操作返回后同步删格。远端按钮只投递，统一由本人确认后重绘。
+	match src:
+		"stash":
+			if item.kind == "gear":
+				_remote_button("佩戴", _remote.move.bind(src, index, "gear", item), true)
+			elif item.kind == "tool":
+				_remote_button("随身带上", _remote.move.bind(src, index, "carry", item), true)
+			_remote_button("收进储物戒", _remote.move.bind(src, index, "ring", item))
+			if not item.get("lk", false):
+				_remote_button("卖出 %d" % int(item.value), _remote.request.bind("sell", [index, 1]))
+		"gear", "carry", "ring":
+			var labels := {"gear": "取下", "carry": "放回仓库", "ring": "取回仓库"}
+			_remote_button(str(labels[src]), _remote.move.bind(src, index, "stash", item))
+		"shop":
+			var good: Dictionary = Items.shop()[index]
+			_remote_button("买入（%d 灵石）" % int(good.price), _remote.request.bind("buy", [GearUI.sku(item), 1]), true)
+
+
+func _remote_button(text: String, action: Callable, primary := false) -> void:
+	var button := _btn(text, 170.0, primary)
+	button.pressed.connect(_remote.guard(action))
+	_acts.add_child(button)
 
 
 func _act_btn(text: String, fn: Callable, primary := false) -> void:

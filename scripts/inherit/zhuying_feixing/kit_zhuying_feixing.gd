@@ -234,7 +234,7 @@ func _layer_fx(tag: String, phase: String, id: String, _data: Dictionary) -> voi
 			_fx_awk()
 		"e":
 			_throw(false, E_U, "e", 0)
-			Sfx.play("blade_draw", -7.0, 1.5)
+			Sfx.play("inh_zhuying_feixing_sig", -2.0)
 		"ae":
 			_cast_n += 1
 			_seq = {"kind": "ae", "t": 0.0, "n": 0, "cid": _cast_n, "gen": _gen}
@@ -806,7 +806,7 @@ func _rain(aw: bool, n := -1, r := -1.0, T := -1.0, tag := "") -> void:
 	ZfFx.warn_ring(c, rr, tt, aw)
 	HeroFx.send(player, FX_RAIN, c, from - c, float(nn) + 100.0 * roundf(rr) + (1000.0 if aw else 0.0))
 	QiFx.wave(_gpos(player.center()) if alt() < 4.0 else player.center(), 2.5, ZfFx.pal(aw)["mid"], 0.3, true, 0.03)
-	Sfx.play("blade_draw", -6.0, 1.2)
+	Sfx.play("elem_light_cast", -6.0, 1.06)
 	_st("rain_cast")
 
 
@@ -1020,7 +1020,7 @@ func _rain_begin() -> void:
 	ZfFx.warn_ring(rc, AR_RAIN_R, AR_RAIN_T, true)
 	HeroFx.send(player, FX_SHOWER, rc, sky - rc, AR_RAIN_T)
 	_clear_all(true)
-	Sfx.play("ult", -3.0, 1.1)
+	Sfx.fin("zhuying_feixing", AR_RAIN_T)
 	_st("shower")
 
 

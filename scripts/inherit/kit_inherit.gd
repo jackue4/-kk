@@ -55,6 +55,11 @@ func lv_locked(_i: int) -> bool:
 	return false
 
 
+## 2026-12-17 武器等级的成长（冷却 / 伤害 / 觉醒时长，kit_base.gd）只给拳 / 剑自己的四招：传承有自己的熟练，不吃
+func wpn_grow() -> bool:
+	return false
+
+
 ## 第 i 个技能熟练够不够（没装 Fruit 节点的老场景当全开）
 func slot_locked(i: int) -> bool:
 	var f := _fr()

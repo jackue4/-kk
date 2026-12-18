@@ -12,7 +12,6 @@ OUT = sys.argv[2]
 SHARED = [
     "scripts/main.gd",
     "scripts/hub_hall.gd",
-    "scripts/space_jump.gd",
     "scripts/hero_skin.gd",
     "scripts/voxel_hero.gd",
     "scripts/inherit/feipu_ningshuang/fn_body.gd",

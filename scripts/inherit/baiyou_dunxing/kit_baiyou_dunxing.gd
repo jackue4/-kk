@@ -476,8 +476,7 @@ func _mist(aw: bool) -> void:
 		_st("mist_hit")
 	player.cam.add_trauma(0.12)
 	player.cam.fov_punch(-3.0)
-	Sfx.play("dodge", -4.0, 0.6)
-	Sfx.play("whoosh_fist", -9.0, 0.7)
+	Sfx.play("inh_baiyou_dunxing_sig", -1.0)
 
 
 # ---------- Q 幽步 / 觉醒 Q 鬼影重重 ----------
@@ -538,7 +537,7 @@ func _grab() -> void:
 	BdFx.tendril(hand, Proj.aim_of(t), aw)
 	BdFx.devour(weakref(t), Proj.aim_of(t), weakref(player), R_DUR, aw)
 	HeroFx.send(player, FX_DEVOUR, Proj.aim_of(t), player.center() - Proj.aim_of(t), R_DUR)
-	Sfx.play("dodge", -5.0, 0.5)
+	Sfx.play("elem_ghost_cast", -5.0, 0.85)
 	_st("devour")
 
 
@@ -624,8 +623,8 @@ func _fin_begin() -> void:
 	HeroFx.send(player, FX_MIST, player.center(), Vector3.UP, 3.0 + 1000.0)
 	HeroFx.send(player, FX_VANISH, player.center(), Vector3.UP, AR_VANISH)
 	QiFx.wave(Vector3(c.x, floor_y(c) + 0.1, c.z), 6.0, BdFx.PAL_AW["mid"], AR_VANISH, true, 0.05)
-	Sfx.play("ult", -8.0, 0.8)
-	Sfx.play("dodge", -4.0, 0.45)
+	Sfx.fin("baiyou_dunxing", AR_FIN_AT)
+	Sfx.play("elem_ghost_cast", -4.0, 0.83)
 	_st("fin")
 
 
@@ -665,7 +664,7 @@ func _tick_fin(dt: float) -> void:
 		BdFx.claw(c - dir * 0.3, (-dir).rotated(Vector3.UP, 0.6), true, false, 1.3)
 		HeroFx.send(player, FX_CLAW, c - dir * 0.3, (-dir).rotated(Vector3.UP, 0.6), 1000.0)
 		player.cam.add_trauma(0.2)
-		Sfx.play("swing_heavy", -6.0, 1.2)
+		Sfx.play("elem_ghost_cast", -6.0, 1.06)
 		_fin["k"] = k + 1
 		_st("fin_claw")
 	elif k >= AR_N and not bool(_fin["done"]) and t >= AR_FIN_AT:
@@ -727,6 +726,7 @@ func _tick_hide(dt: float) -> void:
 			BdFx.vanish_into(player.global_position, (player.center() - player.global_position).y * 1.7, _look_aw())
 	var want := 1.0
 	if hid:
+		Sfx.loop("bd_hide", "elem_ghost_loop", -9.0, 1.0, 0.4)
 		want = VANISH_A if _vanish_t > 0.0 else SELF_A
 	var was := _ghost_k
 	_ghost_k = move_toward(_ghost_k, want, dt * 4.0)

@@ -1,0 +1,337 @@
+{
+ "area": "美国 华盛顿 白宫与国家广场",
+ "size_px": 3456,
+ "meters_per_pixel": 1,
+ "orientation": "北在上（UTM 18N 网格北），x 向东，y 向南",
+ "center_latlon": [
+  38.893,
+  -77.031
+ ],
+ "bbox_south_west_north_east": [
+  38.87708636887673,
+  -77.05136871315882,
+  38.90890358615546,
+  -77.01065556962459
+ ],
+ "terrain_height_16bit.png": "海拔米 = -8 + 像素值 / 65535 × 40（该区海拔范围 -8～32 米）",
+ "terrain_height.r16": "同上，小端 uint16 裸数据 3456×3456，给游戏读",
+ "building_height_16bit.png": "离地楼高米 = 像素值 / 10，0 = 没有楼；building_height.r16 是同样编码的裸数据",
+ "landuse.png": "0 空地 1 水 2 绿地 3 道路 4 铁路 5 桥 6 建筑 7 树林 8 沙滩",
+ "terrain_range_m": [
+  -7.0,
+  31.3
+ ],
+ "terrain_percentile_1_50_99_m": [
+  -3.0,
+  7.9,
+  28.1
+ ],
+ "slope_share": {
+  "<3°": 0.791,
+  "3~8°": 0.158,
+  "8~20°": 0.038,
+  ">20°": 0.013
+ },
+ "landuse_share": {
+  "空地": 0.175,
+  "水": 0.103,
+  "绿地": 0.201,
+  "道路": 0.227,
+  "铁路": 0.002,
+  "桥": 0.008,
+  "建筑": 0.279,
+  "树林": 0.005,
+  "沙滩": 0.0
+ },
+ "open_flat_circles": {
+  "说明": "坡度<6°且没有楼 / 水 / 树 / 铁路的空地里，能放下的最大圆（互不重叠）",
+  "圆": [
+   {
+    "x": 1181,
+    "y": 1612,
+    "diameter_m": 300
+   },
+   {
+    "x": 2881,
+    "y": 2107,
+    "diameter_m": 262
+   },
+   {
+    "x": 1093,
+    "y": 2141,
+    "diameter_m": 233
+   },
+   {
+    "x": 1704,
+    "y": 2137,
+    "diameter_m": 230
+   }
+  ]
+ },
+ "open_ignoring_slope_circles": {
+  "说明": "不看坡度，只避开楼 / 水 / 树 / 铁路",
+  "圆": [
+   {
+    "x": 3455,
+    "y": 2102,
+    "diameter_m": 359
+   },
+   {
+    "x": 1255,
+    "y": 1610,
+    "diameter_m": 330
+   },
+   {
+    "x": 1181,
+    "y": 2079,
+    "diameter_m": 330
+   }
+  ]
+ },
+ "buildings": 4261,
+ "building_count_by_source": {
+  "dsm": 3919,
+  "height": 26,
+  "levels": 28,
+  "guess": 288
+ },
+ "tree_cover_share": null,
+ "tree_height_median_p90_m": null,
+ "landmarks": {
+  "Tidal Basin": {
+   "osm_name": "Tidal Basin",
+   "x": 1014,
+   "y": 2693,
+   "height_m": 0.0
+  },
+  "Federal Triangle": {
+   "osm_name": "Federal Triangle",
+   "x": 2093,
+   "y": 1694,
+   "height_m": 42.9
+  },
+  "White House": {
+   "osm_name": "White House",
+   "x": 1259,
+   "y": 1201,
+   "height_m": 21.3
+  },
+  "The Ellipse": {
+   "osm_name": "The Ellipse",
+   "x": 1256,
+   "y": 1592,
+   "height_m": 0.0
+  },
+  "Lincoln Memorial": {
+   "osm_name": "Lincoln Memorial",
+   "x": 47,
+   "y": 2104,
+   "height_m": 33.3
+  },
+  "Vietnam Veterans Memorial": {
+   "osm_name": "Vietnam Veterans Memorial",
+   "x": 236,
+   "y": 1949,
+   "height_m": 0.0
+  },
+  "World War II Memorial": {
+   "osm_name": "World War II Memorial",
+   "x": 924,
+   "y": 2212,
+   "height_m": 0.0
+  },
+  "Washington Monument": {
+   "osm_name": "Washington Monument",
+   "x": 1355,
+   "y": 2110,
+   "height_m": 169.3
+  },
+  "National Museum of Natural History": {
+   "osm_name": "National Museum of Natural History",
+   "x": 2171,
+   "y": 1923,
+   "height_m": 57.1
+  },
+  "National Museum of American History": {
+   "osm_name": "National Museum of American History",
+   "x": 1807,
+   "y": 1925,
+   "height_m": 28.5
+  },
+  "United States Department of the Treasury": {
+   "osm_name": "United States Department of the Treasury",
+   "x": 1449,
+   "y": 1213,
+   "height_m": 4.3
+  },
+  "Eisenhower Executive Office Building": {
+   "osm_name": "Eisenhower Executive Office Building",
+   "x": 1076,
+   "y": 1211,
+   "height_m": 12.0
+  },
+  "Smithsonian Institution Building": {
+   "osm_name": "Smithsonian Institution Building",
+   "x": 2154,
+   "y": 2205,
+   "height_m": 43.3
+  },
+  "Lafayette Square": {
+   "osm_name": "Lafayette Square",
+   "x": 1254,
+   "y": 1025,
+   "height_m": 0.0
+  },
+  "最高的楼": {
+   "x": 1343,
+   "y": 2101,
+   "height_m": 169.3
+  }
+ },
+ "named_buildings_top": [
+  {
+   "name": "Washington Monument",
+   "x": 1351,
+   "y": 2110,
+   "source": "dsm",
+   "height_m": 167.5
+  },
+  {
+   "name": "Waldorf Astoria Washington DC",
+   "x": 2027,
+   "y": 1612,
+   "source": "dsm",
+   "height_m": 94.3
+  },
+  {
+   "name": "Internal Revenue Service Building",
+   "x": 2077,
+   "y": 1712,
+   "source": "dsm",
+   "height_m": 94.3
+  },
+  {
+   "name": "One Franklin Square",
+   "x": 1794,
+   "y": 626,
+   "source": "dsm",
+   "height_m": 65.7
+  },
+  {
+   "name": "Franklin Court",
+   "x": 1734,
+   "y": 570,
+   "source": "dsm",
+   "height_m": 63.9
+  },
+  {
+   "name": "J. Edgar Hoover Building",
+   "x": 2258,
+   "y": 1481,
+   "source": "dsm",
+   "height_m": 60.3
+  },
+  {
+   "name": "500 L'Enfant Plaza",
+   "x": 2347,
+   "y": 2826,
+   "source": "dsm",
+   "height_m": 59.8
+  },
+  {
+   "name": "National Press Building",
+   "x": 1716,
+   "y": 1282,
+   "source": "dsm",
+   "height_m": 58.8
+  },
+  {
+   "name": "Hotel Washington",
+   "x": 1541,
+   "y": 1281,
+   "source": "dsm",
+   "height_m": 57.9
+  },
+  {
+   "name": "National Museum of Natural History",
+   "x": 2160,
+   "y": 1929,
+   "source": "dsm",
+   "height_m": 57.1
+  },
+  {
+   "name": "World Bank (MC Building)",
+   "x": 739,
+   "y": 1045,
+   "source": "dsm",
+   "height_m": 56.7
+  },
+  {
+   "name": "The Portals I",
+   "x": 1837,
+   "y": 2780,
+   "source": "dsm",
+   "height_m": 56.4
+  },
+  {
+   "name": "The Portals II",
+   "x": 1897,
+   "y": 2812,
+   "source": "dsm",
+   "height_m": 56.4
+  },
+  {
+   "name": "Tower Building",
+   "x": 1639,
+   "y": 623,
+   "source": "dsm",
+   "height_m": 55.2
+  },
+  {
+   "name": "The Phoenix",
+   "x": 1574,
+   "y": 226,
+   "source": "dsm",
+   "height_m": 55.0
+  }
+ ],
+ "attribution": [
+  "地形: USGS 3D Elevation Program (3DEP)，美国政府公有领域数据",
+  "楼高: Open Data DC / DC GIS（CC BY 4.0）",
+  "楼房/道路/水系: © OpenStreetMap contributors (ODbL)"
+ ],
+ "terrain_source": "USGS 3DEP 1 米裸地 DEM，服务器按 UTM 18N 直接出 1 米网格；空洞占比 0.000；水面（高程<=0.3 米且没被楼 / 路 / 桥盖住）压平成 -3.0 米",
+ "city_buildings": {
+  "来源": "DC GIS「Buildings - 3D」(图层 2)：激光点建的三维楼，三角面按顶点海拔减楼最低点海拔画进网格（保留坡顶 / 塔楼起伏）",
+  "三维楼条目": 4442,
+  "画上的楼": 3988,
+  "三角面": 323781,
+  "注意": "白宫一带的激光点按特勤局要求抹掉了，那里的楼没有市政三维，用 OSM 标注 / 估算补",
+  "楼高分位_50_90_99_最大": [
+   40.2,
+   51.1,
+   60.3,
+   167.5
+  ]
+ },
+ "building_area_share": {
+  "市政实测": 0.966,
+  "只有 OSM（标注或估算）": 0.034
+ },
+ "osm_towers": [
+  {
+   "name": "DC War Memorial",
+   "height_m": 1.2
+  },
+  {
+   "name": "Washington Monument",
+   "height_m": 169.294
+  },
+  {
+   "name": "White House",
+   "height_m": 21.3,
+   "来源": "公开资料"
+  }
+ ],
+ "sea_share": 0.098
+}

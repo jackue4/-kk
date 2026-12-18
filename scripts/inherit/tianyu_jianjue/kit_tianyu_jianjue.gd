@@ -298,7 +298,7 @@ func _lance(aw: bool, t: Node3D) -> void:
 	HeroFx.send(player, FX_SHOT, from, d, 1.0 + 90.0 + (1000.0 if aw else 0.0))
 	_cam(0.22, 5.0, 0.0)
 	Sfx.play("blade_draw", -6.0, 1.2)
-	Sfx.play("swing_heavy", -7.0, 0.8)
+	Sfx.play("elem_wind_cast", -7.0, 0.94)
 	_st("cs_shots", 1)
 	stat["cs_k"] = _cs_k
 
@@ -521,8 +521,7 @@ static func _fan_fx(from: Vector3, d: Vector3, aw: bool, n: int) -> void:
 		var dist := 6.0 + 6.0 * float(k)
 		var at := from + d * dist
 		TjFx.later(dist / E_SPEED, func() -> void: TjFx.air_split(at, d, 1.8 + 0.6 * float(k), aw, k == 0))
-	TjFx.sfx("swing_heavy", -6.0, 1.25)
-	TjFx.sfx("dodge", -8.0, 0.9)
+	TjFx.sfx("inh_tianyu_jianjue_sig", -1.0, 1.0)
 
 
 # ---------- Z 剑翎钉 / 贯日长翎 ----------
@@ -547,7 +546,7 @@ func _z(aw: bool) -> void:
 	_cam(0.18, 4.0, 0.0)
 	if player.cam != null and player.cam.has_method("kick_rush"):
 		player.cam.call("kick_rush", 0.35)
-	Sfx.play("swing_heavy", -5.0, 0.85)
+	Sfx.play("elem_wind_cast", -5.0, 0.95)
 	Sfx.play("cut_burst", -8.0, 1.2)
 	_st("az_cast" if aw else "z_cast", 1)
 
@@ -725,6 +724,7 @@ func _fin_hit() -> void:
 	if _fin.is_empty():
 		_fin_start()
 	var g: Vector3 = _fin["g"]
+	Sfx.fin("tianyu_jianjue", F_PRE + F_DROP)
 	var gs := TjFx.fin_form(g + Vector3.UP * F_SWORD_H, g, F_R, F_PRE, true)
 	_st("fin_form", 1)
 	if gs != null:
@@ -1141,7 +1141,7 @@ func jump_press() -> bool:
 		w.call("flap", 1.2)
 	TjFx.flap(player.center(), _look_aw())
 	TjFx.gust(player.center(), 1.4, _look_aw())
-	Sfx.play("dodge", -8.0, 1.2)
+	Sfx.play("elem_wing", -8.0, 1.06)
 	_st("rise", 1)
 	return true
 

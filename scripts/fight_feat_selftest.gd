@@ -1,7 +1,7 @@
 extends RefCounted
 ## 2026-11-21 这一轮四项改动的自检：`-- --duel-shot --spark --spark-feat [--touch]`（main.gd 的 _run_spark_demo 调 run，约 2 分钟），打印 [feat]：
 ##   1 远处长按「攻」：结丹 / 炼虚，木人在 22 米外。
-##     点按（按 0.08 秒松手）：按着的时候没动、松手才冲过去（炼虚是缩地），量松手到出发的延迟；
+##     点按（按 0.08 秒松手）：按着的时候没动、松手才冲过去（各境界都是真冲，没有缩地），量松手到出发的延迟；
 ##     长按：按着没冲没瞬移 → 转蓄力 → 松手高速飞过去一记重击：多久打到、最快多少、途中有没有瞬移、打没打中
 ##   2 拳劲对拼的空间裂缝：结丹 → 大乘各开一场（每秒点 9 下），数裂缝道数、帧耗时；截图 feat_crack_<境界下标>
 ##   3 飞剑打走：护体对着高手陪练的剑流，数被拨开打着旋飞走的剑、掌拨了几下、自己掉的血；气弹抽回去打中对手；截图 feat_deflect / feat_swat
@@ -36,6 +36,10 @@ static func run(main: Node) -> void:
 	if OS.get_cmdline_user_args().has("--pvp-outline"):
 		# PvP 锁定描边的自检（scripts/pvp_outline_selftest.gd，网页版也能跑）
 		await (load("res://scripts/pvp_outline_selftest.gd") as GDScript).call("run", main)
+		return
+	if OS.get_cmdline_user_args().has("--dash-pvp"):
+		# 自由冲刺 / 打怪冲刺 / 真人斗法近身规矩（scripts/dash_pvp_selftest.gd）
+		await (load("res://scripts/dash_pvp_selftest.gd") as GDScript).call("run", main)
 		return
 	if OS.get_cmdline_user_args().has("--fly-worth"):
 		await _fly_worth(main)
@@ -360,12 +364,12 @@ static func _fly_worth(main: Node) -> void:
 	var air := player.air
 	(main.foe as AirFoe).ai_enabled = false
 	(main.rival as AirFoe).ai_enabled = false
-	player.set_realm(2, false)      # 结丹：点按是真飞过去（炼虚起是缩地，直接闪到身前，没有飞扑）
+	player.set_realm(2, false)
 	await main._wait(0.3)
 	var sb: AirFoe = main.sandbag
 	sb.hp_max = 99999.0
 	var ok := true
-	print("[fly] 境界 %s、点按近身上限 rush_r=%.1f" % [player.realm["name"], air._rush_r])
+	print("[fly] 境界 %s" % player.realm["name"])
 	# [水平距离, 木人比我高多少, 该不该给]
 	for c: Array in [[6.0, 0.0, false], [12.0, 0.0, false], [18.0, 0.0, false], [12.0, 4.0, false], [20.0, 0.0, false],
 			[28.0, 0.0, true], [12.0, 10.0, true], [16.0, 12.0, true], [20.0, -10.0, true]]:

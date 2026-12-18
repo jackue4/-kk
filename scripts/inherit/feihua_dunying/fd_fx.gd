@@ -199,7 +199,7 @@ static func blade(from: Vector3, dir: Vector3, rng: float, half: float, aw: bool
 			var d := f.rotated(Vector3.UP, a) + Vector3.UP * randf_range(-0.12, 0.2)
 			em.call("emit", from + d * 0.8, d.normalized() * rng / 0.32 * randf_range(0.6, 1.0), randf_range(0.3, 0.5), randf_range(0.35, 0.5), 0.5, 14.0)
 	CgFx.ring_warp(from + f * rng * 0.45, f, rng * 0.3, p["mid"], 0.35, 0.05)
-	Sfx.play("swing", -6.0, 1.35 if not dark else 1.15)
+	Sfx.play("elem_petal_cast", -6.0, lerpf(1.0, 1.35 if not dark else 1.15, 0.3))
 
 
 ## 换位：两头各一团花往里收再往外炸 + 一圈波动，两点之间一道墨色的花瓣流
@@ -213,8 +213,7 @@ static func swap(a: Vector3, b: Vector3, aw: bool) -> void:
 	Vfx.space_ring(a, 1.5, pal(aw)["acc"], 0.4, 0.04)
 	Vfx.space_ring(b, 1.5, pal(aw)["acc"], 0.4, 0.04)
 	stream(a, b, aw, 1.6, 2.0, 0.34, 0.7)
-	Sfx.play("dodge", -5.0, 1.2)
-	Sfx.play("whoosh_fist", -9.0, 1.6)
+	Sfx.play("inh_feihua_dunying_sig", -1.0)
 
 
 ## 冲出去（遁影没花影的那一下）：起点一团花 + 一路花瓣
@@ -265,7 +264,7 @@ static func rain_fall(c: Vector3, r: float, aw: bool) -> void:
 	QiFx.wave(g + Vector3.UP * 0.1, r * 1.2, pal(aw)["mid"], 0.45, false, 0.05)
 	CgFx.ring_warp(g + Vector3.UP * 0.8, Vector3.UP, r * 0.9, pal(aw)["acc"], 0.4, 0.05)
 	Vfx.space_ring(g + Vector3.UP * 1.0, r * 0.45, pal(aw)["hi"], 0.4, 0.04)
-	Sfx.play("swing_heavy", -8.0, 1.4)
+	Sfx.play("elem_petal_cast", -8.0, 1.12)
 
 
 ## 花冢（觉醒 R 的最后一下）：花瓣从四周合拢成一座丘，再炸开

@@ -264,7 +264,7 @@ func _e() -> void:
 	_wave(c, fwd, E_REACH, E_HALF, E_U, false, E_KB, 1)
 	_ring_body(1.0)
 	YlFx.sfx("ring", -3.0, 1.0)
-	Sfx.play("swing_heavy", -12.0, 0.8)
+	Sfx.play("inh_yinhun_ling_sig", -2.0)
 	_cam(0.08, 3.0, 0.0)
 	_st("e_cast", 1)
 
@@ -392,7 +392,7 @@ func _z(aw: bool) -> void:
 		else:
 			_after(travel + 0.06, func() -> void: _z_miss(chw, from + dv * length, dv, aw, lock_ms))
 	_ring_body(1.2)
-	Sfx.play("swing_heavy", -8.0, 0.75)
+	Sfx.play("elem_ghost_cast", -8.0, 0.93)
 	YlFx.sfx("ring", -8.0, 0.75)
 	_st("z_cast", 1)
 
@@ -433,7 +433,7 @@ func _z_hook(wr: WeakRef, chw: WeakRef, from: Vector3, dv: Vector3, length: floa
 		trench(a, b, 0.9, 0.35)
 	Combat.hitstop(0.05)
 	_cam(0.15, 0.0, 0.0)
-	Sfx.play("warp", -6.0, 0.8)
+	Sfx.play("elem_ghost_cast", -6.0, 0.94)
 	_st("z_hook", 1)
 	stat["z_bonus"] = bonus
 	stat["z_pull"] = pull
@@ -493,7 +493,7 @@ func _q(aw: bool) -> void:
 		var last := k == tolls.size() - 1
 		_after(Q_WARN + float(tolls[k]), func() -> void: _q_toll(base, r, aw, last))
 	_ring_body(0.8)
-	Sfx.play("swing_heavy", -10.0, 0.6)
+	Sfx.play("elem_ghost_cast", -10.0, 0.88)
 	stat["q_base"] = base
 	_st("q_cast", 1)
 
@@ -630,6 +630,7 @@ static func _rend_fx(bp: Vector3, c: Vector3, r: float, aw: bool) -> void:
 # ---------- 终结 万魂归铃 ----------
 
 func _fin() -> void:
+	Sfx.fin("yinhun_ling", F_RISE + F_DROP)
 	var c := player.center()
 	var t := _nearest_foe(c, F_RANGE)
 	var center: Vector3

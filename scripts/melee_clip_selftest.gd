@@ -111,7 +111,7 @@ static func run(main: Node) -> void:
 	await main._wait(0.2)
 	var home: Vector3 = player.global_position
 	home.y = 0.0
-	var sum := {"结丹五连": [], "合体连段": [], "怪打主角": [], "地面走近": [], "地面三斩": []}
+	var sum := {"共鸣者五连": [], "规则者连段": [], "怪打主角": [], "地面走近": [], "地面三斩": []}
 	for idx: int in list:
 		var def: Dictionary = RaidData.MOBS[idx]
 		var nm := str(def["name"])
@@ -161,7 +161,7 @@ static func run(main: Node) -> void:
 			worst = maxf(worst, float(tail[0]))
 			var rr := [worst, bad / maxf(frames, 1.0)]
 			res[ri] = [rr, hp0 - float(m.hp), float(m.call("hit_radius")), Player.AirMelee.STICK]
-			(sum["结丹五连" if ri == 2 else "合体连段"] as Array).append(worst)
+			(sum["共鸣者五连" if ri == 2 else "规则者连段"] as Array).append(worst)
 			air.target = null
 			cam.lock = null
 			m.queue_free()

@@ -313,7 +313,7 @@ func _toss() -> void:
 	ZpFx.trail(weakref(b), false)
 	ZpFx.pop(from, false, 0.7)
 	HeroFx.send(player, FX_TOSS, from, to - from, tt)
-	Sfx.play("whoosh_fist", -10.0, 1.5)
+	Sfx.play("inh_zhusha_pilidan_sig", -4.0)
 
 
 func _toss_ae() -> void:
@@ -552,8 +552,8 @@ func _jie_begin() -> void:
 		b.call("gather", top0)
 	QiFx.wave(g, AR_R, pal_col(true), AR_CHARGE * 0.9, true, 0.05)
 	HeroFx.send(player, FX_CHARGE, c, Vector3.UP, AR_CHARGE)
-	Sfx.play("fist_charge", -3.0, 0.7)
-	Sfx.play("ult", -6.0, 1.0)
+	Sfx.play("elem_fire_cast", -3.0, 0.91)
+	Sfx.fin("zhusha_pilidan", AR_CHARGE)
 	player.cam.add_trauma(0.15)
 	_st("jie")
 

@@ -1,6 +1,6 @@
 extends "res://scripts/xiu_map_selftest.gd"
 ## 法诀 · 大世界里开法诀页的自检（2026-12-02）：`-- --fj-wpage [--touch]`（main.gd 的探针表）。
-##   进木兰草原 → 背包下面有「法诀」圆钮（截图）→ 点开：单人局暂停、局内 HUD 收起（截图）→ 换一枚诀位 → 关掉：
+##   进涩谷 → 背包下面有「法诀」圆钮（截图）→ 点开：单人局暂停 / 连着常驻世界不暂停、局内 HUD 收起（截图）→ 换一枚诀位 → 关掉：
 ##   不再暂停、HUD 回来、主角身上的诀链当场换了（下一道法术跟着变）。截图 _shots/preview/fj_wpage_*.jpg。故意不写 class_name。
 
 const FjStore := preload("res://scripts/fajue/fj_store.gd")
@@ -10,7 +10,7 @@ func _run() -> void:
 	await wait(1.5)
 	player = m.get("player")
 	cam = m.get("cam")
-	arg = "mulan"
+	arg = "city"
 	Profile.data()["fajue"] = {}      # 测试档：见面礼（飞剑 ×2、玄冰锥、一化三、穿云、回旋）
 	FjStore.set_chain(["tri", "sword", "ice", "", ""], true)
 	if await enter(3):
@@ -38,8 +38,10 @@ func _steps() -> void:
 	btn.emit_signal("pressed")
 	await wait(1.2)
 	var page: Control = hud.get("_fj_open")
-	check("点开：页开着、单人局暂停、局内 HUD 收起", page != null and get_tree().paused and not bool(hud.get("visible")),
-			"页 %s 暂停 %s HUD 可见 %s" % [str(page != null), str(get_tree().paused), str(hud.get("visible"))])
+	# 2026-12-10 常驻世界：进涩谷就连着世界（net_on），世界照走不暂停（raid_hud.open_fajue 的 no_pause）；连不上的单人局才暂停
+	var want_pause := not bool(mgr.call("net_on"))
+	check("点开：页开着、%s、局内 HUD 收起" % ("单人局暂停" if want_pause else "连着世界不暂停"), page != null and get_tree().paused == want_pause and not bool(hud.get("visible")),
+			"页 %s 暂停 %s（应为 %s）HUD 可见 %s" % [str(page != null), str(get_tree().paused), str(want_pause), str(hud.get("visible"))])
 	await _shot("2_page")
 	await wait(7.0)
 	await _shot("2b_loaded")      # 载入页揭开后的整页（12-04 查「法诀界面变糊」：场景外虚化不许糊到页面自己的台子）

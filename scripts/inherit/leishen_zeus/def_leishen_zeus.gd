@@ -25,16 +25,17 @@ const DEF := {
 	"glyph": "雷",
 	"kit": "res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd", "node": "LeishenZeusKit", "look": "res://scripts/inherit/leishen_zeus/look_leishen_zeus.gd",
 	"palette": {"base": BASE, "aw": AWC, "ui": UI, "ui_aw": UI_AW, "btn": BASE, "btn_aw": AWC},
-	"desc": "雷神宙斯：18 秒里换一整套打法，背后悬着一把雷矛。"
-		+ "普攻变成「雷霆五式」：翻身把雷矛踢出去（插中的敌人会麻痹）→ 再按攻，瞬间冲到他面前 → 拔矛连打五下 → 按攻把他踢飞、自己后撤 → 凝一把新的雷矛追射（按住攻可以多悬一会儿再放）。"
-		+ "矛没踢中会插在地上：点攻冲过去拔，长按攻让它飞回手里。"
-		+ "矛在手时按住攻 = 蓄力凝雷，分三档，松手射出，雷矛贯穿后劈向地面，留下一根雷桩；三档能破护体。"
+	"desc": "雷神宙斯：18 秒里换一整套远程打法，雷矛一直悬在背后，手里掷出去的全是现凝的雷矢。"
+		+ "普攻变成「雷矢五连」：主矛带着陪射的小矛 → 左右手连掷 → 一把七支成扇 → 朝天一掷、目标头顶张开雷印落下一阵矛 → 凝一杆大雷枪掷出去，命中处炸开一大圈。雷矢会追人，出手时还能慢慢挪。"
+		+ "【千矛】打出去的雷矛会插在场上（最多 24 支、10 秒）：大雷枪和蓄力飞矛落地让它们连锁共振；雷遁把它们全拔起来追射；天雷阵顺着它们导电；万矛神罚把它们吸上天喂给巨矛。"
+		+ "任何一段按住攻 = 蓄力凝雷，分三档，松手射出，雷矛贯穿后劈向地面，留下一根雷桩；三档能破护体。"
+		+ "四招全是远程：雷门连珠（再按一次 = 神罚炮）、后翻散华接万矛归宗、天雷阵、万矛神罚。"
 		+ "空中闪现变成雷闪：瞬移 8 米，原地留一道 2 秒的雷影；出招时雷影会跟着掷出影矛，推着摇杆指向雷影再闪 = 闪回去。闪现回充加快。"
 		+ "空战里「飞」键变成跳。结束后虚弱 1.5 秒，冷却 40 秒。",
 	"dur": DUR, "cd": CD, "weak": WEAK,
 	"awake_move": "lz48_awk",
 	"cine_title": "雷神宙斯", "cine_sub": "神王雷霆", "cine_col": BASE, "cine_dur": IDS.INTRO_DUR, "cine_fx": "cine_fx",
-	"touch": ["引", "步", "返", "钧"], "touch_awake": ["罚", "狱", "穹", "裁"],
+	"touch": ["门", "遁", "阵", "矛"], "touch_awake": ["罚", "散", "狱", "裁"],
 	"moves": {
 		# ---------- 登场 / 觉醒起手 ----------
 		"lz48_eat": {"name": "雷神宙斯", "seq": "lz48_eat", "limb": "rh", "tier": 1, "hit": IDS.INTRO_PILLAR_AT, "chain": 99.0, "cancel": 1.8, "end": IDS.INTRO_DUR, "next": "",
@@ -43,9 +44,12 @@ const DEF := {
 		"lz48_awk": {"aw": true, "name": "神王降世", "seq": "lz48_awk", "limb": "rh", "tier": 1, "hit": IDS.AWK_HIT, "chain": 99.0, "cancel": IDS.AWK_END, "end": IDS.AWK_END, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"show": true, "root": true, "armor": true, "noghost": true, "fx": "awk"},
-		# ---------- 普攻「雷霆五式」（lz_m1）----------
+		# ---------- 老普攻「雷霆五式」（lz_m1；2026-12-14 起只有 lz48_m1a 还在用，其余留着备改回）----------
 		# S1 翻踢掷矛：hit = 离脚（"s1" 的 on_proj）；沉身停留 / 转蓄力由 lz_m1 管
-		"lz48_m1a": {"name": "翻踢掷矛", "seq": "lz48_m1a", "limb": "rf", "tier": 1, "hit": IDS.S1_LEAVE, "chain": 99.0, "cancel": IDS.S1_CANCEL, "end": IDS.S1_END, "next": "",
+		# 2026-12-14 全远程重构（DESIGN_v3_ranged.md）：一段换成「掷雷」。id 还叫 lz48_m1a —— 蓄力模块（lz_charge.start）只认这个 id 从预备里转蓄力。
+		# 要改回老的「雷霆五式」：把下面这条换回注释里的老条目，并把 lz_ids.SCRIPTS 的 "m1" / "skills" 指回 lz_m1.gd / lz_skills.gd。
+		#   "lz48_m1a": {"name": "翻踢掷矛", "seq": "lz48_m1a", "limb": "rf", "tier": 1, "hit": IDS.S1_LEAVE, "chain": 99.0, "cancel": IDS.S1_CANCEL, "end": IDS.S1_END, "next": "", …同下… "proj": "s1", "root": true, "noghost": true, "fx": "m1a"},
+		"lz48_m1a": {"name": "掷雷", "seq": "lz48_n1", "limb": "rh", "tier": 1, "hit": IDS.RN_T[0][0], "chain": 99.0, "cancel": IDS.RN_CANCEL[0], "end": IDS.RN_END[0], "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"proj": "s1", "root": true, "noghost": true, "fx": "m1a"},
 		# 追矛：压身 → 冲到矛边拔起（时长按距离，lz_m1 驱动位移、到位后自己接 S1）；全程无霸体无无敌
@@ -68,6 +72,41 @@ const DEF := {
 		"lz48_m1e": {"name": "雷殛弹射", "seq": "lz48_m1e", "limb": "rh", "tier": 1, "hit": IDS.S5_FORM, "chain": 99.0, "cancel": IDS.S5_CANCEL, "end": IDS.S5_END, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"proj": "s5", "root": true, "noghost": true, "fx": "m1e"},
+		# ---------- 普攻「雷矢五连」（lz_m1r；一段 = 上面的 lz48_m1a）：hit = 这一段第一支出手（on_proj），其余几支 lz_m1r 按 IDS.RN_T 自己出 ----------
+		"lz48_n2": {"name": "连掷", "seq": "lz48_n2", "limb": "rh", "tier": 1, "hit": IDS.RN_T[1][0], "chain": 99.0, "cancel": IDS.RN_CANCEL[1], "end": IDS.RN_END[1], "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"proj": "n2", "root": true, "noghost": true, "fx": "n2"},
+		"lz48_n3": {"name": "散华", "seq": "lz48_n3", "limb": "rh", "tier": 1, "hit": IDS.RN_T[2][0], "chain": 99.0, "cancel": IDS.RN_CANCEL[2], "end": IDS.RN_END[2], "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"proj": "n3", "root": true, "noghost": true, "fx": "n3"},
+		"lz48_n4": {"name": "落雷", "seq": "lz48_n4", "limb": "rh", "tier": 1, "hit": IDS.RN_T[3][0], "chain": 99.0, "cancel": IDS.RN_CANCEL[3], "end": IDS.RN_END[3], "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"proj": "n4", "root": true, "noghost": true, "fx": "n4"},
+		"lz48_n5": {"name": "贯雷", "seq": "lz48_n5", "limb": "rh", "tier": 1, "hit": IDS.RN_T[4][0], "chain": 99.0, "cancel": IDS.RN_CANCEL[4], "end": IDS.RN_END[4], "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"proj": "n5", "root": true, "noghost": true, "fx": "n5"},
+		# ---------- 四招（lz_skr）：全是原地出手的空壳招，判定 / 位移 / 画面归 lz_skr（Z 的后翻由它写速度）；觉醒版同一套动作 ----------
+		"lz48_re": {"name": "雷门 · 连珠", "seq": "lz48_re", "limb": "rh", "tier": 1, "hit": IDS.RE_HIT, "chain": 99.0, "cancel": IDS.RE_CANCEL, "end": IDS.RE_END, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"show": true, "root": true, "noghost": true, "fx": "re"},
+		"lz48_rz": {"name": "雷遁 · 散华", "seq": "lz48_rz", "limb": "rh", "tier": 1, "hit": IDS.RZ_HIT, "chain": 99.0, "cancel": IDS.RZ_CANCEL, "end": IDS.RZ_END, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"show": true, "root": true, "noghost": true, "fx": "rz"},
+		"lz48_rq": {"name": "天雷阵", "seq": "lz48_rq", "limb": "rh", "tier": 1, "hit": IDS.RQ_HIT, "chain": 99.0, "cancel": IDS.RQ_CANCEL, "end": IDS.RQ_END, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"show": true, "root": true, "noghost": true, "fx": "rq"},
+		"lz48_rr": {"name": "万矛 · 神罚", "seq": "lz48_rr", "limb": "rh", "tier": 1, "hit": IDS.RR_HIT, "chain": 99.0, "cancel": IDS.RR_CANCEL, "end": IDS.RR_END, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"show": true, "root": true, "noghost": true, "fx": "rr"},
+		"lz48_rae": {"aw": true, "name": "五门 · 天罚", "seq": "lz48_re", "limb": "rh", "tier": 1, "hit": IDS.RE_HIT, "chain": 99.0, "cancel": IDS.RE_CANCEL, "end": IDS.RE_END, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"show": true, "root": true, "noghost": true, "fx": "re"},
+		"lz48_raz": {"aw": true, "name": "千雷 · 散华", "seq": "lz48_rz", "limb": "rh", "tier": 1, "hit": IDS.RZ_HIT, "chain": 99.0, "cancel": IDS.RZ_CANCEL, "end": IDS.RZ_END, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"show": true, "root": true, "noghost": true, "fx": "rz"},
+		"lz48_raq": {"aw": true, "name": "天穹 · 雷狱", "seq": "lz48_rq", "limb": "rh", "tier": 1, "hit": IDS.RQ_HIT, "chain": 99.0, "cancel": IDS.RQ_CANCEL, "end": IDS.RQ_END, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
+			"show": true, "root": true, "noghost": true, "fx": "rq"},
 		# ---------- 蓄力「凝雷 · 贯空」（lz_charge）：一条空壳长招，松手 = 把 air._t 拨到 hit；chg2 = 同一招带霸体（二档起换成它）----------
 		"lz48_chg": {"name": "凝雷 · 贯空", "seq": "lz48_chg", "limb": "rh", "tier": 1, "hit": IDS.CHG_HIT, "chain": 99.0, "cancel": 99.0, "end": IDS.CHG_END, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
@@ -75,7 +114,7 @@ const DEF := {
 		"lz48_chg2": {"name": "凝雷 · 贯空", "seq": "lz48_chg", "limb": "rh", "tier": 1, "hit": IDS.CHG_HIT, "chain": 99.0, "cancel": 99.0, "end": IDS.CHG_END, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"proj": "chg", "root": true, "armor": true, "noghost": true, "fx": "chg"},
-		# ---------- 四招（lz_skills）----------
+		# ---------- 老四招（lz_skills；2026-12-14 起不用了，留着备改回）----------
 		"lz48_e": {"name": "掣电 · 引雷", "seq": "lz48_e", "limb": "rh", "tier": 1, "hit": IDS.E_HIT, "chain": 99.0, "cancel": 0.45, "end": IDS.E_END, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"show": true, "root": true, "noghost": true, "fx": "e"},
@@ -105,20 +144,20 @@ const DEF := {
 			"proj": "fin", "root": true, "armor": true, "noghost": true, "fx": "ar"},
 	},
 	"skills": [
-		{"key": "E", "name": "掣电 · 引雷", "cd": IDS.E_CD, "mp": 0.0,
-			"desc": "对场上每个锚点（插出去的雷矛、每根雷桩）各落一道天雷，先亮 0.5 秒预警圈。没有锚点就劈锁定目标的脚下。主落点 1.2，其余每处 0.6；身上插着矛的敌人多吃 0.3 并继续麻痹。雷矛被劈之后自己飞回手里。",
-			"awake_name": "万钧 · 天罚", "awake_cd": IDS.E_CD,
-			"awake": "每个锚点三连落雷，一圈比一圈大，锚点之间还会拉出雷墙。主落点 1.0 + 0.5 + 0.5，其余每下 0.5，穿过雷墙 0.5。"},
-		{"key": "Z", "name": "神速 · 雷光步", "cd": IDS.Z_CD, "mp": 0.0,
-			"desc": "下沉蓄势 0.2 秒，化成雷光连闪三段（每段约 6 米），到终点一记突刺 0.9。雷矛不在手时先把它召回来再刺（0.7）。起点留一道雷影。",
-			"awake_name": "千雷 · 瞬狱", "awake_cd": IDS.Z_CD,
-			"awake": "先亮出五个落点，再绕着目标连斩五段，每段 0.35，打完回到出发的位置。"},
-		{"key": "Q", "name": "雷返 · 埃癸斯", "cd": IDS.Q_CD, "mp": 0.0,
-			"desc": "摆 0.7 秒架势，引一道天雷劈在自己身周 3 米（0.6）。架势里挨打 = 这一下不算数，瞬间闪到对方身后反击 0.5 并麻痹他。破防的招式能打穿架势。",
-			"awake_name": "天穹 · 雷返", "awake_cd": IDS.Q_CD,
-			"awake": "能反制的时间更长；引来的天雷变成 7 米的三连，每道 0.8。"},
-		{"key": "R", "name": "雷霆万钧", "cd": IDS.R_CD, "mp": 0.0,
-			"desc": "后跃升空，在头顶凝出一把 6 米巨矛掷向落点：地上先亮 5 米预警圈，0.65 秒后砸下，1.6 并把人震飞，砸出大坑。巨矛留在原地成为雷桩 6 秒。升空时没有霸体，会被打断。",
+		{"key": "E", "name": "雷门 · 连珠", "cd": IDS.E_CD, "mp": 0.0,
+			"desc": "在头顶张开三道雷门，十二支雷矢连珠射向目标（会追人），每支 0.1；最后三支是重矢，命中处各炸一圈（0.2）。射完门不散，跟着人 5 秒，普攻每一段门都跟着射一轮（每支 0.05）。门还开着时再按一次 = 神罚炮：雷门收成炮口，蓄 0.42 秒轰出一道粗雷柱（六跳、每跳 0.1），尽头再炸一圈（0.35）。",
+			"awake_name": "五门 · 天罚", "awake_cd": IDS.E_CD,
+			"awake": "五道雷门一起开，二十支雷矢轮着射，每支 0.1；每道门最后一支重矢各炸一圈（0.2）。"},
+		{"key": "Z", "name": "雷遁 · 散华", "cd": IDS.Z_CD, "mp": 0.0,
+			"desc": "脚下炸开一圈雷把贴身的敌人震飞（4.5 米，0.4），同时往后翻出去（推着摇杆 = 往摇杆方向），半空甩出七支成扇的雷矢，各自落点炸一小圈（每支 0.3，同一个人最多吃两支）。落地后场上的雷矛全部拔起、悬成一圈依次追射（每支 0.07，最多吃八支；打真人四支），最后炸一圈（0.3）。",
+			"awake_name": "千雷 · 散华", "awake_cd": IDS.Z_CD,
+			"awake": "震开的圈更大（6 米），甩出九支（同一个人最多三支），每个落点随后再落一道雷（0.15）。"},
+		{"key": "Q", "name": "天雷阵", "cd": IDS.Q_CD, "mp": 0.0,
+			"desc": "在目标脚下铺开 6 米的雷圈、天上亮起雷印，圈里连落十道天雷：追着圈里的人劈，落点先亮一下再劈（每道 0.22，同一个人最多四道），最后圈心一道大的（0.6，震飞并麻痹）。场上的雷桩各引一道，插着的雷矛会跟着导电（每下 0.05，最多四下）。放完就能动。",
+			"awake_name": "天穹 · 雷狱", "awake_cd": IDS.Q_CD,
+			"awake": "雷圈变成 8 米，十八道天雷（同一个人最多六道），收尾连落三道大的。"},
+		{"key": "R", "name": "万矛 · 神罚", "cd": IDS.R_CD, "mp": 0.0,
+			"desc": "身后凝出十四支雷矛展开成翼，齐射成弧线落进目标周围 5 米（每支 0.12，同一个人最多六支）；场上的雷矛全部升天喂给巨矛，巨矛悬住一下再砸下来，6 米内 1.1（每吸一支多 0.04，最多十支）并把人震飞、砸出大坑，再往外刺出三圈矛林（每圈 0.12，最多吃两下），矛林留在场上接着联动。凝矛的 0.44 秒里没有霸体，被打断矛翼就散了。",
 			"awake_name": "神王裁决", "awake_cd": 3.0, "finisher": true,
 			"awake": "终结：升到半空举起 14 米的巨矛，用摇杆移动地上的落点圈（最多 2 秒，再按一次立刻掷出）。矛身 1.4 + 落地冲击 1.6，场上的雷桩和雷影会一起引爆、每个再补 0.3。放完觉醒和传承一起结束。"},
 	],

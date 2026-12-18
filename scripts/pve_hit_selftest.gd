@@ -47,6 +47,7 @@ static func _hold(m: Variant) -> void:
 	if is_instance_valid(m):
 		m.set("_cd", 99.0)
 		m.set("_slam_cd", 99.0)
+		m.set("_spd", 0.0)      # 2026-12-16 没轮到出手的怪会自己绕开、拉开间距：这里要它们原地挤着
 
 
 static func run(main: Node) -> void:
@@ -208,6 +209,7 @@ static func run(main: Node) -> void:
 	for k in 5:
 		var off := Vector3([0.0, -1.5, 1.5, -0.8, 0.8][k], 0.0, [0.0, -0.6, -0.6, -1.9, -1.9][k])
 		pack.append(_spawn(main, [0, 5, 0, 5, 0][k], home + Vector3(0.0, 0.0, -9.0) + off, 5000.0))
+		_hold(pack[k])      # 一出来就定住：不然它们一只只迎上来，队形就散了
 	await main._wait(0.6)
 	for g: Variant in pack:
 		_hold(g)

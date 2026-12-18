@@ -1,7 +1,7 @@
 extends RefCounted
 ## 2026-12-07 镜岳花样档按境界走的自检：`-- --duel-shot --spark --flair-tier`（main.gd 的 _run_spark_demo 调 run，约 1 分钟），打印 [ftier]：
 ##   每个境界（炼气 / 元婴 / 化神 / 炼虚 / 合体 / 大乘）：
-##   1 木人在 22 米外点一下「攻」：flair 档、单帧最大瞬移、0.6 秒后离木人多远、打没打到（炼虚起应当缩地闪到身前；以下 11 米外原地出手）
+##   1 木人在 22 米外点一下「攻」：flair 档、单帧最大瞬移、离木人多远、打没打到（2026-12-11 起各境界都是真冲过去打到，不瞬移）
 ##   2 贴身打一套四段：瞬步换位几次、乱舞几下、木人掉血、有没有放飞剑（镇岳剔掉了飞剑，大乘也不该有剑雨）
 ## 截图 duel_ftier_<境界下标>（只在有窗口时）。故意不写 class_name：用 load 引用。
 
@@ -80,15 +80,14 @@ static func _one(main: Node, r: int) -> int:
 	air.press_attack()
 	await main._wait(0.05)
 	Input.action_release("attack")
-	var w: Array = await _watch(main, 0.6, func() -> bool: return int(air.state) == Player.AirMelee.A.ATTACK and air._hit_done)
+	var w: Array = await _watch(main, 1.2, func() -> bool: return int(air.state) == Player.AirMelee.A.ATTACK and air._hit_done)
 	var gap := player.center().distance_to(sb.center())
 	var hit: bool = int(air.state) == Player.AirMelee.A.ATTACK and air._hit_done
-	var want_step := r >= 5
-	var ok1 := (int(w[0]) >= 1 and hit) if want_step else (int(w[0]) == 0 and gap > 15.0)
+	var ok1 := int(w[0]) == 0 and hit and gap < 6.0
 	if not ok1:
 		bad += 1
-	print("[ftier] %s期 档位 %d｜22 米点攻：瞬移 %d 次（最大 %.1fm）0.6 秒后相距 %.1fm 打到=%s → %s（应%s）" % [rn, fl, w[0], w[1], gap, hit,
-			"对" if ok1 else "不对", "缩地闪到身前" if want_step else "原地出手、不瞬移"])
+	print("[ftier] %s期 档位 %d｜22 米点攻：瞬移 %d 次（最大 %.1fm）之后相距 %.1fm 打到=%s → %s（应%s）" % [rn, fl, w[0], w[1], gap, hit,
+			"对" if ok1 else "不对", "真冲过去打到、不瞬移"])
 	await main._wait(1.2)
 	# 2 贴身四段
 	sb = _place(main, 3.0)

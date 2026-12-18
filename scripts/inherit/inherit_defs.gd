@@ -135,22 +135,12 @@ const SHARD_UNI_TO_FAN := 200.0 / 30.0
 const SHARD_V2_RATE := [200.0 / 20.0, 250.0 / 30.0, 300.0 / 50.0, 400.0 / 80.0, 500.0 / 100.0, 10.0]
 
 # ---------- 网页版默认（2026-12-07 用户：「网页端部署也要常驻雷神，满级，永久时间」）----------
-## 网页版正式页面（没带任何启动参数）开机等于带了 --inherit-grant=雷神:满级:满觉醒:99 份 + --inherit-forever，上古传承各品阶都开放；
-## 带了参数的网页探针页 / 桌面版都不受影响（别的会话的网页自检照旧）。
-const WEB_DEFAULT_ID := "leishen_zeus"
-
-
-static func web_default() -> bool:
-	return OS.has_feature("web") and OS.get_cmdline_user_args().is_empty()
-
-
-## main.gd 交给 inherit_store.apply_cmdline 的参数：网页默认时补上雷神那两条
+## JC-069：页面启动不能给正式账号加库存或重绑本命。只允许离线开发者显式使用自检参数。
 static func cmd_args() -> PackedStringArray:
-	var a := OS.get_cmdline_user_args()
-	if web_default():
-		a.append("--inherit-grant=%s:%d:4:99" % [WEB_DEFAULT_ID, MAX_LV])
-		a.append("--inherit-forever")
-	return a
+	if OS.has_feature("web") or not (OS.has_feature("editor") or OS.is_debug_build()):
+		return PackedStringArray()
+	var args := OS.get_cmdline_user_args()
+	return PackedStringArray() if args.has("--xiuxian-desktop") else args
 
 
 # ---------- 熟练度 ----------
@@ -203,6 +193,7 @@ const MAT_COL := {"shougu": Color(0.98, 0.86, 0.62), "lingjing": Color(0.45, 0.9
 const DROPS := {
 	"mob": {"mats": [["shougu", 0.014, 1, 2], ["lingjing", 0.0035, 1, 1]], "shard": [0.06, 1, 2]},
 	"elite": {"mats": [["shougu", 1.0, 1, 1], ["lingjing", 0.12, 1, 1]], "shard": [1.0, 2, 3]},
+	"field_elite": {"mats": [["shougu", 1.0, 2, 3], ["lingjing", 0.6, 1, 1], ["guhun", 0.06, 1, 1]], "shard": [1.0, 10, 12]},      # 2026-12-16 野外精英
 	"boss_wander": {"mats": [["shougu", 1.0, 4, 4], ["lingjing", 1.0, 2, 2], ["guhun", 0.25, 1, 1]], "shard": [1.0, 30, 30]},
 	"boss_lair": {"mats": [["shougu", 1.0, 5, 5], ["lingjing", 1.0, 3, 3], ["guhun", 0.5, 1, 1]], "shard": [1.0, 40, 40]},
 	"rival": {"mats": [["lingjing", 0.35, 1, 1], ["guhun", 0.03, 1, 1]], "shard": [1.0, 4, 6]},

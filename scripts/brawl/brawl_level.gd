@@ -282,7 +282,8 @@ func _build_exit() -> void:
 	var b := Basis(Vector3.UP, PI)
 	w.set("frame", Transform3D(b, EXIT_C - Vector3(0.0, EXIT_D * 0.5, 0.0)))
 	# 主城那头不转：斗法场里是往南飞进窗，出来在主城南口外上空、掉头朝北 —— 窗里看到的、回来第一眼看到的都是主城（窗口朝南就只有云海）
-	w.set("dest", Transform3D(Basis(), EXIT_HUB - Vector3(0.0, EXIT_D * 0.5, 0.0)))
+	var eh: Vector3 = hub.call("brawl_exit_at") if hub.has_method("brawl_exit_at") else EXIT_HUB      # 2026-12-11 学院大厅自己说出来落哪
+	w.set("dest", Transform3D(Basis(), eh - Vector3(0.0, EXIT_D * 0.5, 0.0)))
 	w.set("width", EXIT_D)
 	w.set("height", EXIT_D)
 	w.set("scale_k", 0.42 if mobile else 0.55)

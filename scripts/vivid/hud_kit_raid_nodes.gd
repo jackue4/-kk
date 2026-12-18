@@ -5,7 +5,6 @@ extends RefCounted
 ##   BandTitle  一行大字播报：墨色斜带从左擦进来（前沿一块黄绿），字一个个从大砸下来（实色硬投影 + 一圈描边残影往外扩），
 ##              下面一枚深色副标题签、右上角一枚粉色印签；停一会儿整块往上飘、色带从左往右收掉
 ##   AreaTitle  进区域 / Boss 登场的题名（BandTitle 换个位置 + 英文小字），接口照 realm_banner.gd：show_realm(字, 色, 副标题, 印) + _text/_col/_sub/_seal
-##              （space_jump.gd 落地后会按这几个字段再放一遍）
 ##   InfoCard   大世界右上角的信息牌：在哪 · 妖兽几期 · 深度 / 禁地倒计时（粗斜体大数字 + 10 格分段条，最后三分钟变粉、最后 10 秒跳）/ 本局修为
 ## 故意不写 class_name：const HKN := preload("res://scripts/vivid/hud_kit_raid_nodes.gd")，HKN.Strip.new() …
 
@@ -254,7 +253,7 @@ class BandTitle:
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## 进区域 / Boss 登场的题名：接口照 realm_banner.gd（show_realm + _text / _col / _sub / _seal），space_jump.gd 落地后会再放一遍
+## 进区域 / Boss 登场的题名：接口照 realm_banner.gd（show_realm + _text / _col / _sub / _seal）
 class AreaTitle:
 	extends BandTitle
 

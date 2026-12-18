@@ -7,11 +7,13 @@ extends Node
 ##   · ground(x, z) -> float                                        这一点的地面（街面）
 ##   floor_at - ground = 这一点上楼有多高。现在只有涩谷（scripts/city/city_level.gd）有；别的关卡要拆，照这三个签名包一层。
 ## · 只有落在楼里的点才排队（hit 的 need_bldg）；Boss 自己的重击点（落点 / 砸地）force 不管有没有楼都炸（街上也要掀东西）；
-## · 同一块地方（6 米一格）COOL 秒内不重复炸；半径 > SPLIT_R 的一炸拆成 8 下小的排队。
+## · 同一块地方（6 米一格）冷却内不重复炸；半径 > SPLIT_R 的一炸拆成 8 下小的排队。
 ## 故意不写 class_name：const BkWreck := preload("res://scripts/boss_kit/bk_wreck.gd")。
 
 const CELL := 6.0
-const COOL := 0.7
+# 服务端每步 50 毫秒，0.7 秒冷却为 14 步，不随客户端处理队列的速度变化。
+const SIM_HZ := 20
+const COOL_TICKS := 14
 const QMAX := 240
 const BLDG_H := 1.5           # 比街面高这么多才算楼
 const SPLIT_R := 9.0          # 比这大的一炸拆成几下小的排队（体素化 / 挖的开销按半径三次方涨，r16 一下 20~40 ms，拆开分到几帧）
@@ -24,6 +26,9 @@ var stats := {"queued": 0, "done": 0, "did": 0, "dropped": 0, "worst_ms": 0.0, "
 var frame_ms := 0.0           # 这一帧炸楼花了多少（自检的长帧记录读）
 var frame_n := 0
 var _cool := {}
+var _sim_tick := 0
+var _local_seconds := 0.0
+var _external := false
 var _ok := false
 var _debt := 0.0              # 超出每帧预算的部分记账：一下炸了 20 ms，后面几帧不炸，平均摊到每帧预算以内
 
@@ -31,6 +36,23 @@ var _debt := 0.0              # 超出每帧预算的部分记账：一下炸了
 func _ready() -> void:
 	_ok = level != null and level.has_method("dx_city_blast") and level.has_method("floor_at") and level.has_method("ground")
 	set_process(_ok)
+	set_physics_process(_ok and not _external)
+
+
+# 本机旧入口随模拟暂停；已接房间时只允许同一时钟单调推进，低帧追赶不按表现帧补扣。
+func _physics_process(delta: float) -> void:
+	if not _external:
+		_local_seconds += delta
+		_sim_tick = floori(_local_seconds * SIM_HZ + 0.000001)
+
+
+func set_simulation_tick(tick: int) -> bool:
+	if tick < _sim_tick or tick > 0xffffffff:
+		return false
+	_external = true
+	set_physics_process(false)
+	_sim_tick = tick
+	return true
 
 
 ## 楼顶高度（没有楼 = 街面）
@@ -73,17 +95,17 @@ func hit(p: Vector3, r: float, power: float, dir: Vector3, quiet := false, need_
 	if need_bldg and not _any_bldg(p, r):
 		return false
 	var key := Vector3i(floori(p.x / CELL), floori(p.y / CELL), floori(p.z / CELL))
-	var now := Time.get_ticks_msec() * 0.001
-	if not force and now - float(_cool.get(key, -99.0)) < COOL:
+	if not force and _sim_tick - int(_cool.get(key, -COOL_TICKS)) < COOL_TICKS:
 		return false
-	_cool[key] = now
-	if _cool.size() > 600:
-		for k: Vector3i in _cool.keys():
-			if now - float(_cool[k]) > COOL:
-				_cool.erase(k)
+	# 队列不足时不扣冷却，重试仍使用原模拟步。先后顺序由入队决定，近处网格优先交给 DK 分桶。
 	if q.size() >= QMAX:
 		stats["dropped"] = int(stats["dropped"]) + 1
 		return false
+	_cool[key] = _sim_tick
+	if _cool.size() > 600:
+		for k: Vector3i in _cool.keys():
+			if _sim_tick - int(_cool[k]) >= COOL_TICKS:
+				_cool.erase(k)
 	q.append([p, r, power, dir, quiet])
 	stats["queued"] = int(stats["queued"]) + 1
 	stats["max_q"] = maxi(int(stats["max_q"]), q.size())
@@ -125,18 +147,15 @@ func body(c: Vector3, rad: float, h: float, fwd: Vector3) -> void:
 func ring(c: Vector3, r: float, y: float, spacing: float, rb: float, power: float) -> void:
 	if not _ok or r < 1.0:
 		return
-	if mobile:
-		# 手机：楼塌的那一下（关卡清体素）在手机上贵得多 —— 圈只拆近处、点隔得更开
-		if r > 55.0:
-			return
-		spacing *= 1.6
 	var n := clampi(int(TAU * r / spacing), 6, 72)
+	# 几何各档一致（规范 §2.7 / R-35，同 cb_wreck 的 PF-51 修法）：手机档不跳点、不拉开点距，只让更多爆点静默（少碎块和扬尘）。
+	var fx_step := 4 if mobile else 2
 	for i in n:
 		var a := TAU * float(i) / float(n)
 		var o := Vector3(sin(a), 0.0, cos(a))
 		var p := Vector3(c.x, y, c.z) + o * r
 		if inside(p):
-			hit(p, rb, power, o, i % 2 == 1, false)
+			hit(p, rb, power, o, i % fx_step != 0, false)
 
 
 ## 一根光柱砸在 p：有楼就从楼顶往下砸两下

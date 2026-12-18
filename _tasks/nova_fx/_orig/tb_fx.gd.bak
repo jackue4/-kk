@@ -1,0 +1,325 @@
+extends RefCounted
+## TB-01 东京铁塔 Boss「烛阴」的火特效库（设计 _tasks/tt_boss/DESIGN.md 第 6 节）。只管看的，不判伤害、不动镜头。
+## 画法走项目的动漫硬边风：色阶硬切 + 墨边、镂空不半透明、烧完是缩没 / 碎掉不是淡出。能复用的都复用：
+## · 火团：化龙传承的龙焰节点（scripts/heroes/dragon_breath.gd 的画面驱动模式）—— 整场战斗共用一个（fire），所有火团一次绘制；
+## · 预警圈 / 圆柱波 / 光柱芯 / 火瓣 / 焦痕 / 星芒：boss_kit 的 BkFx（调色板在 tb_boss.gd 里换成了火色）；
+## · 新写的：火球（tb_orb）、瞄准线（tb_line）、地上烧着的火（tb_burn）、光炮；
+## · 黑洞（tb_hole）、星（tb_star）：这两样不走硬边，负责人点名要柔的光晕 / 流光（2026-12-14）。
+## 节点都挂在 BkFx.root 下（Boss 删掉一起没），按战斗时间走。故意不写 class_name：const TbFx := preload("res://scripts/tt_boss/tb_fx.gd")。
+
+const BkFx := preload("res://scripts/boss_kit/bk_fx.gd")
+const Breath := preload("res://scripts/heroes/dragon_breath.gd")
+const NOISE := preload("res://fx/cine/cine_noise.png")
+const SH_ORB := preload("res://shaders/tt_boss/tb_orb.gdshader")
+const SH_LINE := preload("res://shaders/tt_boss/tb_line.gdshader")
+const SH_BURN := preload("res://shaders/tt_boss/tb_burn.gdshader")
+const SH_HOLE := preload("res://shaders/tt_boss/tb_hole.gdshader")
+const SH_STAR := preload("res://shaders/tt_boss/tb_star.gdshader")
+const HOLE_RH := 0.15            # tb_hole.gdshader 里视界半径占面片半宽的多少
+
+## 龙焰的四色（dragon_breath.gd 的键名）：白芯 / 金 / 赤橙 / 墨酒红
+const PAL := {"core": Color(1.0, 0.97, 0.82), "edge": Color(1.0, 0.74, 0.2), "body": Color(1.0, 0.3, 0.1), "dark": Color(0.3, 0.03, 0.12)}
+
+static var fire: Node3D = null       # 共用的火团节点
+static var lite := false
+static var _on := false
+static var _sphere: SphereMesh = null
+static var _quad: QuadMesh = null
+
+
+static func setup(is_lite: bool) -> void:
+	lite = is_lite
+	_on = true
+	if fire != null and is_instance_valid(fire):
+		return
+	if Vfx.root == null or not is_instance_valid(Vfx.root):
+		return
+	fire = Breath.new()
+	fire.set("pal", PAL.duplicate())
+	fire.set("aw", true)
+	fire.set("cap", 340)             # 手机档节点自己减半
+	fire.set("scorch_cap", 60)
+	fire.set("tick_fn", func(_nd: Variant, _dt: float, _t: float) -> bool: return _on)
+	Vfx.root.add_child(fire)
+
+
+## Boss 没了：火团烧完自己释放
+static func clear() -> void:
+	_on = false
+	fire = null
+
+
+static func ok() -> bool:
+	return fire != null and is_instance_valid(fire) and BkFx.ok()
+
+
+## 一团火：p 起点、v 速度，life 秒，大小 s0 → s1（米），heat 1 白芯 … 0 冷焰，stretch 沿速度拉长，drag 阻尼，buoy 浮力
+static func puff(p: Vector3, v: Vector3, life: float, s0: float, s1: float, heat := 0.6, stretch := 1.0, drag := 0.0, buoy := 0.0) -> void:
+	if fire != null and is_instance_valid(fire):
+		fire.call("puff", p, v, life, s0, s1, heat, stretch, drag, buoy, 1.0)
+
+
+## 地上一块焦痕（1.3 秒淡掉）
+static func char_mark(p: Vector3, size: float) -> void:
+	if fire != null and is_instance_valid(fire):
+		fire.call("scorch", p, size, 1.0)
+
+
+static func sphere() -> SphereMesh:
+	if _sphere == null:
+		_sphere = SphereMesh.new()
+		_sphere.radius = 1.0
+		_sphere.height = 2.0
+		_sphere.radial_segments = 20
+		_sphere.rings = 10
+	return _sphere
+
+
+## 2 × 2 的面片（黑洞 / 星：着色器里自己转成正对镜头）
+static func quad2() -> QuadMesh:
+	if _quad == null:
+		_quad = QuadMesh.new()
+		_quad.size = Vector2(2.0, 2.0)
+	return _quad
+
+
+## 「出现」的缩放曲线（u 0 → 1）：从一个点冲到 1.42 倍 → 缩回 0.86 → 落定 1。黑洞张开 / 星点亮都用它
+static func pop(u: float) -> float:
+	u = clampf(u, 0.0, 1.0)
+	if u < 0.34:
+		var a := u / 0.34
+		return 1.42 * (1.0 - pow(1.0 - a, 3.0))
+	if u < 0.68:
+		var b := (u - 0.34) / 0.34
+		return lerpf(1.42, 0.86, b * b * (3.0 - 2.0 * b))
+	var c := (u - 0.68) / 0.32
+	return lerpf(0.86, 1.0, c * c * (3.0 - 2.0 * c))
+
+
+## 以 d 为 Y 轴的基（圆筒 / 火球拖尾对方向用）
+static func ybasis(d: Vector3) -> Basis:
+	var y := d.normalized() if d.length_squared() > 1e-8 else Vector3.UP
+	var ref := Vector3.RIGHT if absf(y.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
+	var x := ref.cross(y).normalized()
+	return Basis(x, y, x.cross(y))
+
+
+static func orb_mat(hot := 0.0) -> ShaderMaterial:
+	return BkFx.mat(SH_ORB, {"noise_tex": NOISE, "core": PAL["core"], "body": PAL["edge"], "deep": PAL["body"], "ink": PAL["dark"], "seed": randf() * 10.0, "hot": hot})
+
+
+# ---------- 爆 ----------
+
+## 火球炸开（r 米）：一圈往外翻的火团 + 往上窜的几条 + 火瓣 + 空间波动 + 星芒；ground = 落在地上（多一圈焦痕）
+static func burst(pos: Vector3, r: float, ground := true) -> void:
+	if not ok():
+		return
+	var n := 7 if lite else 14
+	for i in n:
+		var a := TAU * float(i) / float(n) + randf() * 0.4
+		var d := Vector3(cos(a), randf_range(0.15, 0.7), sin(a)).normalized()
+		puff(pos + d * r * 0.2, d * r * randf_range(2.2, 3.4), randf_range(0.45, 0.7), r * 0.35, r * randf_range(0.7, 1.0), randf_range(0.6, 1.0), 1.3, 2.6, 3.0)
+	for i in (2 if lite else 5):
+		var o := Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)) * r * 0.35
+		puff(pos + o, Vector3(o.x, r * randf_range(2.5, 4.0), o.z), randf_range(0.5, 0.8), r * 0.3, r * randf_range(0.5, 0.8), 1.0, 2.2, 1.6, 1.0)
+	if ground:
+		BkFx.petals(pos, r * 0.6, 4 if lite else 6)
+		BkFx.scorch(pos, r * 1.05)
+		char_mark(pos, r * 1.5)
+	BkFx.boom(pos + Vector3.UP * r * 0.3, r)
+
+
+## 一小簇往上窜的火（落点 / 楼被点着的地方）
+static func flare(pos: Vector3, size: float, n := 4) -> void:
+	for i in (maxi(n / 2, 1) if lite else n):
+		var o := Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)) * size * 0.5
+		puff(pos + o, Vector3(o.x * 0.6, size * randf_range(2.0, 3.6), o.z * 0.6), randf_range(0.4, 0.7), size * 0.5, size * randf_range(0.9, 1.5), randf_range(0.5, 1.0), 2.2, 1.2, 2.0)
+
+
+## 余烬：一把小火星慢慢往上飘（龙身上掉下来的、烧过的地方冒的）
+static func embers(pos: Vector3, spread: float, n := 6) -> void:
+	for i in (maxi(n / 2, 1) if lite else n):
+		var o := Vector3(randf_range(-1.0, 1.0), randf_range(-0.4, 0.6), randf_range(-1.0, 1.0)) * spread
+		puff(pos + o, Vector3(o.x * 0.3, randf_range(2.0, 5.0), o.z * 0.3), randf_range(0.9, 1.6), 0.5, 0.2, randf_range(0.7, 1.0), 1.0, 0.4, 1.2)
+
+
+# ---------- 火球 ----------
+
+## 一颗火球（球 + 自己掉火尾）：返回节点，位置由出招那边每帧设（global_position）；不自己删
+static func fireball(r: float, pos: Vector3) -> Node3D:
+	var m := orb_mat()
+	var st := {"last": pos, "acc": 0.0}
+	var n := BkFx.run(-1.0, func(nd: Node3D, t: float, dt: float) -> void:
+		m.set_shader_parameter("t", t)
+		var p := nd.global_position
+		var mv := p - (st["last"] as Vector3)
+		st["last"] = p
+		var l := mv.length()
+		if l < 0.05 or dt <= 0.0:
+			return
+		var d := mv / l
+		nd.global_basis = ybasis(d)
+		st["acc"] = float(st["acc"]) + l
+		var step := r * (1.4 if lite else 0.8)
+		while float(st["acc"]) >= step:
+			st["acc"] = float(st["acc"]) - step
+			puff(p - d * r * 0.5 + Vector3(randf_range(-0.3, 0.3), randf_range(-0.3, 0.3), randf_range(-0.3, 0.3)) * r, d * (l / dt) * 0.15,
+					randf_range(0.28, 0.42), r * 1.0, r * 0.35, randf_range(0.5, 0.9), 1.5, 1.0, 1.5), pos)
+	var mi := BkFx.mesh_node(sphere(), m, n)
+	mi.scale = Vector3(r, r * 1.25, r)
+	return n
+
+
+# ---------- 黑洞 / 星 ----------
+
+static func hole_mat(bill := true) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SH_HOLE
+	m.set_shader_parameter("noise_tex", NOISE)
+	m.set_shader_parameter("rh", HOLE_RH)
+	m.set_shader_parameter("bill", 1.0 if bill else 0.0)
+	return m
+
+
+## 黑洞（tb_hole.gdshader：黑视界 + 白炽光环 + 斜着转的吸积盘 + 光晕 + 流光），视界半径 r 米。
+## 张开：1.5 秒先冲大再缩回。返回节点：调用方每帧给 global_position；meta "r" 改视界半径、"power" 改亮度
+static func hole(pos: Vector3, r: float) -> Node3D:
+	var m := hole_mat()
+	var n := BkFx.run(-1.0, func(nd: Node3D, t: float, _dt: float) -> void:
+		m.set_shader_parameter("t", t)
+		m.set_shader_parameter("k", clampf(t / 1.1, 0.0, 1.0))
+		m.set_shader_parameter("wave", t)
+		m.set_shader_parameter("power", float(nd.get_meta("power", 1.0)))
+		nd.scale = Vector3.ONE * (float(nd.get_meta("r", r)) / HOLE_RH * pop(t / 1.5) * (1.0 + 0.025 * sin(t * 2.1))), pos)
+	n.set_meta("r", r)
+	var mi := BkFx.mesh_node(quad2(), m, n)
+	mi.extra_cull_margin = 600.0
+	mi.sorting_offset = 50.0
+	return n
+
+
+## 一颗星（tb_star.gdshader：白芯 + 光晕 + 日冕丝 + 星芒），亮的那一团半径 r 米。cool = 蓝白（黑洞那一路的光），否则金红（日核）。
+## life < 0 一直在（调用方删）；> 0 = 一闪：life 秒里胀大到 r 再暗掉
+static func star(pos: Vector3, r: float, cool := false, life := -1.0) -> Node3D:
+	var m := ShaderMaterial.new()
+	m.shader = SH_STAR
+	m.set_shader_parameter("noise_tex", NOISE)
+	var sd := randf() * 10.0
+	m.set_shader_parameter("seed", sd)
+	if cool:
+		m.set_shader_parameter("c_core", Color(1.0, 1.0, 1.0))
+		m.set_shader_parameter("c_mid", Color(0.66, 0.84, 1.0))
+		m.set_shader_parameter("c_far", Color(0.3, 0.42, 1.0))
+	var n := BkFx.run(life, func(nd: Node3D, t: float, _dt: float) -> void:
+		m.set_shader_parameter("t", t)
+		if life > 0.0:
+			var u := clampf(t / life, 0.0, 1.0)
+			m.set_shader_parameter("power", 2.2 * (1.0 - u) * (1.0 - u))
+			nd.scale = Vector3.ONE * r / 0.3 * (0.25 + 0.75 * (1.0 - pow(1.0 - u, 3.0)))
+		else:
+			m.set_shader_parameter("power", float(nd.get_meta("power", 1.0)))
+			nd.scale = Vector3.ONE * (float(nd.get_meta("r", r)) / 0.3 * pop(t / 0.9) * (1.0 + 0.04 * sin(t * 5.0 + sd))), pos)
+	var mi := BkFx.mesh_node(quad2(), m, n)
+	mi.extra_cull_margin = 200.0
+	return n
+
+
+# ---------- 线 ----------
+
+## 瞄准线：a → b 一条跑着短划的细线，dur 秒里前一半从 a 长到 b、最后 0.12 秒整条亮（= 要打出来了）。返回节点（招被打断可以提前删）
+static func aim_line(a: Vector3, b: Vector3, dur: float, w := 0.35, hold := 0.08) -> Node3D:
+	var d := b - a
+	var l := maxf(d.length(), 0.1)
+	var m := BkFx.mat(SH_LINE, {"col": PAL["body"], "hot": PAL["core"], "dashes": clampf(l / 5.0, 4.0, 60.0), "fill": 0.0})
+	var n := BkFx.run(dur + hold, func(_nd: Node3D, t: float, _dt: float) -> void:
+		m.set_shader_parameter("t", t)
+		m.set_shader_parameter("fill", clampf(t / maxf(dur * 0.45, 0.01), 0.0, 1.0))
+		m.set_shader_parameter("solid", 1.0 if t > dur - 0.12 else 0.0), a)
+	n.global_basis = ybasis(d)
+	var mi := BkFx.mesh_node(BkFx.tube(), m, n)
+	mi.scale = Vector3(w, l, w)
+	mi.extra_cull_margin = l
+	return n
+
+
+# ---------- 地上的火 ----------
+
+static func _burn_mat(cells: float, shape: float, aspect: float) -> ShaderMaterial:
+	return BkFx.mat(SH_BURN, {"noise_tex": NOISE, "core": PAL["core"], "body": PAL["edge"], "deep": PAL["body"], "ink": PAL["dark"],
+			"seed": randf() * 10.0, "cells": cells, "shape": shape, "aspect": aspect, "k": 0.0})
+
+
+## 地上烧着的一块圆（r 米、烧 life 秒）：贴地的火舌图案 + 一直往上冒的火苗
+static func burn_disc(pos: Vector3, r: float, life: float) -> Node3D:
+	var m := _burn_mat(clampf(r / 3.0, 1.5, 8.0), 0.0, 1.0)
+	var st := {"acc": 0.0}
+	var n := BkFx.run(life, func(_nd: Node3D, t: float, dt: float) -> void:
+		var k := clampf(t / 0.25, 0.0, 1.0) * clampf((life - t) / 1.2, 0.0, 1.0)
+		m.set_shader_parameter("t", t)
+		m.set_shader_parameter("k", k)
+		st["acc"] = float(st["acc"]) + dt * r * (0.45 if lite else 1.0) * k
+		while float(st["acc"]) >= 1.0:
+			st["acc"] = float(st["acc"]) - 1.0
+			var a := randf() * TAU
+			var rr := sqrt(randf()) * r * 0.85
+			puff(pos + Vector3(cos(a) * rr, 0.3, sin(a) * rr), Vector3(0.0, randf_range(4.0, 8.0), 0.0), randf_range(0.4, 0.7), 1.0,
+					randf_range(1.6, 2.8), randf_range(0.4, 0.9), 2.2, 0.8, 2.0), pos + Vector3.UP * 0.3)
+	var mi := BkFx.mesh_node(BkFx.plane(), m, n)
+	mi.scale = Vector3(r, 1.0, r)
+	return n
+
+
+## 地上烧着的一长条（a → b、宽 w 米、烧 life 秒）
+static func burn_strip(a: Vector3, b: Vector3, w: float, life: float) -> Node3D:
+	var d := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	var l := maxf(d.length(), 0.5)
+	d /= l
+	var full := l + w
+	var m := _burn_mat(clampf(w / 3.0, 1.5, 6.0), 1.0, full / w)
+	var st := {"acc": 0.0}
+	var n := BkFx.run(life, func(_nd: Node3D, t: float, dt: float) -> void:
+		var k := clampf(t / 0.25, 0.0, 1.0) * clampf((life - t) / 1.2, 0.0, 1.0)
+		m.set_shader_parameter("t", t)
+		m.set_shader_parameter("k", k)
+		st["acc"] = float(st["acc"]) + dt * l * (0.12 if lite else 0.3) * k
+		while float(st["acc"]) >= 1.0:
+			st["acc"] = float(st["acc"]) - 1.0
+			var p := a.lerp(b, randf()) + d.cross(Vector3.UP) * randf_range(-0.4, 0.4) * w
+			puff(p + Vector3.UP * 0.3, Vector3(0.0, randf_range(4.0, 8.0), 0.0), randf_range(0.4, 0.7), 1.0, randf_range(1.6, 2.8) * clampf(w / 6.0, 0.7, 1.6),
+					randf_range(0.4, 0.9), 2.2, 0.8, 2.0), (a + b) * 0.5 + Vector3.UP * 0.3)
+	var mi := BkFx.mesh_node(BkFx.plane(), m, n)
+	mi.rotation.y = atan2(-d.z, d.x)
+	mi.scale = Vector3(full * 0.5, 1.0, w * 0.5)
+	mi.extra_cull_margin = full
+	return n
+
+
+# ---------- 光炮 ----------
+
+## 光炮：每帧问 from_fn() / to_fn()（世界坐标）—— 芯（五档硬切）+ 外圈顺着炮往前冲的速度线，r 粗、life 秒（头 0.1 秒涨粗、尾 0.25 秒收成一根线）。
+## 炮口 / 落点的火团由出招那边自己放（它知道打在什么上）。返回节点（可以提前删）
+static func beam(from_fn: Callable, to_fn: Callable, r: float, life: float) -> Node3D:
+	var cm := BkFx.mat4(BkFx.SH_BEAM, {"bands": 20.0})
+	var sm := BkFx.mat4(BkFx.SH_CYL, {"solid": 0.0, "flow": 1.0, "flare": 0.0, "cols": clampf(TAU * r / 1.6, 12.0, 40.0), "density": 0.5 if lite else 0.7,
+			"streak_w": 0.2, "grow": 1.0})
+	var n := BkFx.run(life, Callable())
+	var core := BkFx.mesh_node(BkFx.tube(), cm, n)
+	var sheath := BkFx.mesh_node(BkFx.tube(), sm, n)
+	n.tick = func(nd: Node3D, t: float, _dt: float) -> void:
+		var a: Vector3 = from_fn.call()
+		var b: Vector3 = to_fn.call()
+		var d := b - a
+		var l := maxf(d.length(), 0.5)
+		nd.global_transform = Transform3D(ybasis(d), a)
+		var k := clampf(t / 0.1, 0.0, 1.0) * clampf((life - t) / 0.25, 0.0, 1.0)
+		cm.set_shader_parameter("t", t)
+		cm.set_shader_parameter("k", k)
+		cm.set_shader_parameter("bands", clampf(l / 6.0, 6.0, 40.0))
+		var w := r * (0.55 + 0.45 * k) * (1.0 + 0.06 * sin(t * 40.0))
+		core.scale = Vector3(w, l, w)
+		sm.set_shader_parameter("t", t * 2.2)
+		sm.set_shader_parameter("life", k)
+		sheath.scale = Vector3(r * 1.5, l, r * 1.5)
+		core.extra_cull_margin = l
+		sheath.extra_cull_margin = l
+	return n

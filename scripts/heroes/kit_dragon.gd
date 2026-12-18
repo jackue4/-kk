@@ -2204,8 +2204,7 @@ func _breath(aw: bool) -> void:
 	cam.fov_punch(4.0 if not aw else 6.5)
 	cam.kick_rush(0.25 if not aw else 0.4)
 	cam.add_trauma(0.18 if not aw else 0.28)
-	Sfx.play("whoosh_fist", -2.0, 0.5)
-	Sfx.play("fist_boom", -9.0, 0.6)
+	Sfx.play("inh_hualong_sig", 1.0)
 
 
 ## 焚天：火流里的火球在落点炸开 —— 连环炸（只炸场景 + 镜头；伤害按火流的跳数算）
@@ -2449,7 +2448,7 @@ func _shenlong(t: Node3D) -> void:
 	var cam := player.cam
 	cam.fov_punch(10.0)
 	cam.add_trauma(0.45)
-	Sfx.play("ult", -2.0, 0.85)
+	Sfx.fin("hualong", SL_COIL + SL_DIVE, 3.0)
 	Sfx.play("boss_roar", -5.0, 0.9)
 
 

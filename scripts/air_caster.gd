@@ -214,7 +214,7 @@ func _tick_mana(dt: float) -> void:
 	if _regen_wait > 0.0:
 		_regen_wait -= dt
 		return
-	player.mp = minf(player.mp + MP_REGEN * CS.mp_regen_k(player.realm_idx) * dt, player.mp_max())      # 回复按池子大小折：每个境界都是 6.25 秒回满
+	player.mp = minf(player.mp + MP_REGEN * CS.mp_regen_k(player.realm_idx) * float(player.get_meta("gear_mp_k", 1.0)) * dt, player.mp_max())      # 2026-12-10 装备：能量回复      # 回复按池子大小折：每个境界都是 6.25 秒回满
 
 
 func _start_channel() -> void:

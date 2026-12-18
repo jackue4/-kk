@@ -33,6 +33,7 @@ HOOK = """
 })();
 """
 
+# 2026-12-09 PF-00w：设环境变量 XIAN_PROBE_HEADED=1 时开有窗口的 Edge（真 GPU、固定窗口尺寸），不设则照旧无界面。无界面 Edge 可能走软件渲染，只能作对照。
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 PORT = 9377
 
@@ -41,7 +42,7 @@ async def main() -> None:
     url, log_path, done_mark = sys.argv[1], sys.argv[2], sys.argv[3]
     timeout = float(sys.argv[4]) if len(sys.argv) > 4 else 420.0
     prof = tempfile.mkdtemp(prefix="xian_probe_")
-    args = [EDGE, "--headless=new", f"--remote-debugging-port={PORT}", f"--user-data-dir={prof}", "--window-size=1280,720",
+    args = [EDGE, *([] if os.environ.get("XIAN_PROBE_HEADED") else ["--headless=new"]), f"--remote-debugging-port={PORT}", f"--user-data-dir={prof}", "--window-size=1280,720",
             "--mute-audio", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
             "--use-angle=d3d11", "--ignore-gpu-blocklist", "--disable-background-timer-throttling",
             "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "about:blank"]

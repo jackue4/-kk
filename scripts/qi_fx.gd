@@ -78,7 +78,7 @@ static func gather_pulse(pos: Vector3, col: Color, radius := 7.0, dur := 0.7) ->
 
 
 ## 觉醒爆开：身上一白 → 气罩从身体里鼓出来胀开 → 脚下、腰上两层空间波动一前一后往外荡
-## flash = false：不要身上那一白（星芒 + 打光），只剩气罩和波动（渡劫突破用：用户只要空间波动）
+## flash = false：不要身上那一白（星芒 + 打光），只剩气罩和波动（突破用：用户只要空间波动）
 static func burst(pos: Vector3, col: Color, power := 1.0, flash := true) -> void:
 	if not ok():
 		return
@@ -108,7 +108,7 @@ static func burst(pos: Vector3, col: Color, power := 1.0, flash := true) -> void
 	wave(pos + Vector3(0.0, 0.3, 0.0), 9.0 * power, qc, 0.7, false, 0.08, 0.12, 0.7)
 
 
-## 渡劫突破用的爆开（2026-12-03 晚，用户只要空间波动）：不要身上那一白；手机档（兼容渲染器）气罩不读屏幕、只画乳白的膜，
+## 突破用的爆开（2026-12-03 晚，用户只要空间波动；Vfx.realm_ascend 调）：不要身上那一白；手机档（兼容渲染器）气罩不读屏幕、只画乳白的膜，
 ## 镜头在罩子里面时等于整屏白蒙一下（像闪屏）—— 手机档只放两层往外荡的波动，桌面档才鼓气罩
 static func swell(pos: Vector3, col: Color, power := 1.0) -> void:
 	if not ok():

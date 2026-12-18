@@ -2,7 +2,7 @@ extends RefCounted
 ## 灵田种植自检（2026-11-23；hub_hall.gd 的 farm_plant_selftest 转过来）：`-- --hub-shot --farm-plant [--touch]`，约 1 分钟，截图存 _shots/plant_*.png（手机档加 m_ 前缀）。
 ## 走一遍：境界开垦 / 灵种门槛 → 不在灵田上按钮是「整备」、按下去右侧开灵种背包 → 选一种 → 站上空灵田按钮变「播种」、点一下种一格、按住连种满 16 格、扣灵石
 ## → 拨时间到成熟、按钮变「收获」、一下收一整块、头顶小条、进仓库 → 化神六块全开、九种混种、各生长阶段同屏（截图 + 帧耗时）
-## → 丹房「灵草 + 灵果」炼中品 → 老存档（十二块单格地）挪进新格子 → 仓库满了收到哪算哪 → 存档字段 → 触屏「攻」的字和农场里收起的按钮 → 出农场复原
+## → 灵草灵果只卖灵石 → 老存档（十二块单格地）挪进新格子 → 仓库满了收到哪算哪 → 存档字段 → 触屏「攻」的字和农场里收起的按钮 → 出农场复原
 ## 故意不写 class_name：hub_hall.gd 运行时 load。
 
 const FarmData := preload("res://scripts/farm_data.gd")
@@ -84,7 +84,7 @@ static func run(hub: Node) -> void:
 	for f in FarmPlots.FIELDS.size():
 		if FarmPlots.field_unlocked(f):
 			n_open += 1
-	res.append("炼气期开垦 %d 块（应 1）、共 %d 块 %d 格；炼气种血灵花：%s；在筑基才开的地上种：%s" % [n_open, FarmPlots.FIELDS.size(), FarmPlots.cell_count(),
+	res.append("觉醒者开垦 %d 块（应 1）、共 %d 块 %d 格；觉醒者种星影果：%s；在掌控者才开的地上种：%s" % [n_open, FarmPlots.FIELDS.size(), FarmPlots.cell_count(),
 			P.sow(0, "bloodflower"), P.sow(16, "ginseng")])
 	# 2 不在灵田上：按钮「整备」，按下去开灵种背包
 	var l0: String = label.call()
@@ -98,7 +98,7 @@ static func run(hub: Node) -> void:
 	P.pick("ginseng")
 	P.set_tab(0)
 	var e_choose: String = P.choose("ginseng")
-	res.append("出生点：按钮「%s」（应 整备）；按下去背包开了=%s；选百年灵参：%s，手里=%s、背包关了=%s" % [l0, bag0, e_choose if e_choose != "" else "成",
+	res.append("出生点：按钮「%s」（应 整备）；按下去背包开了=%s；选荧光菇：%s，手里=%s、背包关了=%s" % [l0, bag0, e_choose if e_choose != "" else "成",
 			FarmPlots.seed_id(), not P.bag_open()])
 	# 3 站上第一块灵田：「播种」，点一下种一格，按住连种
 	var f0: Vector3 = O + FarmPlots.FIELDS[0]
@@ -153,7 +153,7 @@ static func run(hub: Node) -> void:
 	for f in FarmPlots.FIELDS.size():
 		if FarmPlots.field_unlocked(f):
 			n_unlock += 1
-	res.append("化神期开垦 %d 块（应 6）；96 格九种混种出错 %s；熟了的 %d 株（应 24）" % [n_unlock, str(errs), FarmPlots.ripe_count()])
+	res.append("领域者开垦 %d 块（应 6）；96 格九种混种出错 %s；熟了的 %d 株（应 24）" % [n_unlock, str(errs), FarmPlots.ripe_count()])
 	view.call(O + Vector3(34.0, 24.0, 46.0), O + Vector3(34.0, 0.0, 11.0), 52.0)
 	await wait.call(0.8)
 	await shot.call("5_overview")
@@ -172,14 +172,8 @@ static func run(hub: Node) -> void:
 		if not (g["cells"] as Array).is_empty():
 			groups += (g["mmis"] as Array).size()
 	res.append("站在第一块地南边，灵田全空：%s；96 株同屏：%s；合批后植株一共 %d 个 MultiMesh" % [perf_empty, perf_full, groups])
-	# 6 2026-12-04 丹房不再炼修为丹：灵草灵果只卖灵石（丹方里不该有灵草 / 灵果，选种说明写的是卖多少灵石）
-	var herb_in_recipe := false
-	for r: Dictionary in Items.recipes():
-		for nm: String in (r["need"] as Dictionary).keys():
-			if Items.HERBS.has(nm) or not FarmData.fruit(nm).is_empty():
-				herb_in_recipe = true
-	res.append("丹房 %d 条丹方（都是残片合破境丹）里用到灵草 / 灵果：%s（应为 false）；灵参说明「%s」灵莓说明「%s」" % [Items.recipes().size(), str(herb_in_recipe),
-			FarmData.use_line(FarmData.PLANTS[0]), FarmData.use_line(FarmData.PLANTS[1])])
+	# 6 2026-12-04 丹房不再炼修为丹、2026-12-10 丹房整个删了：灵草灵果只卖灵石（选种说明写的是卖多少灵石）
+	res.append("异植 / 灵果只卖灵石：荧光菇说明「%s」灵莓说明「%s」" % [FarmData.use_line(FarmData.PLANTS[0]), FarmData.use_line(FarmData.PLANTS[1])])
 	# 7 老存档：上午那版十二块单格地里种着的挪进前几格
 	var farm_bak: Dictionary = (Profile.data()["farm"] as Dictionary).duplicate(true)
 	var t_old := FarmPlots.now() - 50.0
@@ -207,7 +201,7 @@ static func run(hub: Node) -> void:
 	ripe16.call()
 	var hv: Dictionary = P.harvest_field(0)
 	var herbs_in := Profile.stash().size() - 58
-	res.append("仓库 58 格放着灵材（不叠）、收一整块熟灵参：收了 %d 株（应 16）、%d 件灵参叠成一格、仓库 %d/%d 格（应 59）、留在地里 %d 株（应 0）" % [
+	res.append("仓库 58 格放着能晶（不叠）、收一整块熟荧光菇：收了 %d 株（应 16）、%d 件荧光菇叠成一格、仓库 %d/%d 格（应 59）、留在地里 %d 株（应 0）" % [
 			int(hv["cells"]), herbs_in, Profile.stash_slots(), Profile.STASH_CAP, int(hv["left"])])
 	mats.call(60)
 	ripe16.call()
@@ -216,7 +210,7 @@ static func run(hub: Node) -> void:
 	mats.call(59)
 	for q in Profile.STACK_MAX - 1:
 		Profile.stash().append(Items.herb(0))
-	res.append("59 格灵材 + 98 件灵参（共 %d 格）：再放 1 件灵参=%s（应 true，叠进那一格）、再放 2 件=%s（应 false，要开第 61 格）、放 1 件灵材=%s（应 false）" % [
+	res.append("59 格能晶 + 98 件荧光菇（共 %d 格）：再放 1 件荧光菇=%s（应 true，叠进那一格）、再放 2 件=%s（应 false，要开第 61 格）、放 1 件能晶=%s（应 false）" % [
 			Profile.stash_slots(), Profile.stash_fits(Items.herb(0), 1), Profile.stash_fits(Items.herb(0), 2), Profile.stash_fits(Items.mat(0), 1)])
 	Profile.data()["stash"] = stash_bak
 	for k in 16:

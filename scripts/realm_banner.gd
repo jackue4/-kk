@@ -6,7 +6,7 @@ extends Control
 ##   · 字写完，右边盖一枚粉色斜切小印（印文默认「破」，四字印就写成一行小签），迸一把三色斜片
 ##   · 停一会儿整块往右滑出屏幕（不做半透明淡出）
 ## 时间按真实时间走（不受慢动作影响）；一个节点画全部，只在亮着的这 3.6 秒里每帧重画。
-## 接口不变：show_realm(字, 色, 副标题, 印)、x_frac（>= 0 = 摆在屏幕宽度的这个比例处、居中）、size_k、_text / _col / _sub / _seal（space_jump.gd 会读了重放）。
+## 接口不变：show_realm(字, 色, 副标题, 印)、x_frac（>= 0 = 摆在屏幕宽度的这个比例处、居中）、size_k、_text / _col / _sub / _seal。
 ## _load_font() 留着：combat_word / skill_calligraphy / trailer 借它拿行楷字体（那几处还是 3D 毛笔字，不归这次换风格）。
 ## yuanying_cine.gd 按脚本路径（realm_banner.gd）认这一层：结婴演出时只放回这条题字。故意不写 class_name：用 preload 引用。
 

@@ -1,6 +1,6 @@
 extends "res://scripts/xiu_map_selftest.gd"
 ## 撤离成功结算页的自检（2026-12-04，raid_result_fx.gd）：`-- --result-test [--touch]`（main.gd 的探针表 load 这个脚本），打印 [xiu] 各项，
-## 截图 _shots/preview/rst_*.jpg。正常开机到主城 → 进木兰草原（测试存档，结丹）→ 把修为调到差一点升级 → 杀几只（真流程记修为）→
+## 截图 _shots/preview/rst_*.jpg。正常开机到主城 → 进涩谷（测试存档，结丹）→ 把修为调到差一点升级 → 杀几只（真流程记修为）→
 ## 背包塞几件（有重复的）、记几份传承材料 → 撤离（直接结算 _finish(true)）：
 ##   1 背景拍到了、下面的界面层藏了
 ##   2 逐段截图：标题 / 数字在滚 / 跨级 / 格子一个个出来 / 放完
@@ -17,7 +17,7 @@ func _run() -> void:
 	await wait(1.5)
 	player = m.get("player")
 	cam = m.get("cam")
-	arg = "mulan"
+	arg = "city"
 	say("结算页自检：测试存档 %s" % Profile.test_mode())
 	if await enter(2):
 		await _steps()
@@ -89,13 +89,31 @@ func _steps() -> void:
 	mgr.call("_finish", true)
 	var fx: Node = null
 	t = 0.0
-	while t < 2.0 and fx == null:
+	# 2026-12-14 结算页前多了约 5.3 秒撤离演出（extract_cine.gd）：按演出时钟截几张（闪 / 消融中 / 消完 / 白点），查人藏了、界面藏了
+	var cine: Node = null
+	for c: Node in mgr.get_children():
+		if c.has_signal("done") and c.has_method("give_back_layers"):
+			cine = c
+	check("撤离演出开始了", cine != null)
+	var cshots := [[0.5, "x0_glitch"], [1.2, "x1_glitch"], [2.35, "x2_far"], [2.8, "x3_mid"], [3.25, "x4_near"], [3.9, "x5_void"], [4.9, "x6_dot"]]
+	var ci := 0
+	var gone_ok := false
+	while t < 8.0 and fx == null:
 		await frames(1)
 		t += get_process_delta_time()
+		if cine != null and is_instance_valid(cine) and ci < cshots.size() and float(cine.get("t")) >= float(cshots[ci][0]):
+			if ci == 1:
+				var pl := get_tree().get_first_node_in_group("player_plate") as CanvasItem
+				gone_ok = not player.visible and not (hud as CanvasLayer).visible and (pl == null or not pl.is_visible_in_tree())
+			say("  演出 %s：t=%.2f" % [str(cshots[ci][1]), float(cine.get("t"))])
+			await _shot(str(cshots[ci][1]))
+			ci += 1
 		fx = hud.get("_rfx") as Node if is_instance_valid(hud.get("_rfx")) else null
+	check("演出中人和界面都藏了", gone_ok)
+	check("演出截图都拍到", ci == cshots.size(), "%d / %d" % [ci, cshots.size()])
 	if not check("结算页出来了", fx != null):
 		return
-	while float(fx.get("t")) < 0.0 and t < 4.0:
+	while float(fx.get("t")) < 0.0 and t < 10.0:
 		await frames(1)
 		t += get_process_delta_time()
 	var hidden: Array = fx.get("_hidden")
@@ -165,4 +183,5 @@ func _steps() -> void:
 		if is_instance_valid(cl) and not (cl as CanvasLayer).visible:
 			bad += 1
 	check("藏掉的界面层都还原了", bad == 0 and (plate == null or plate.is_visible_in_tree()), "还藏着 %d 层" % bad)
+	check("回主城后人现身、能动", player.visible and player.process_mode != Node.PROCESS_MODE_DISABLED)
 	keep = false

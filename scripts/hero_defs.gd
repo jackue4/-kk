@@ -38,7 +38,7 @@ const DEFAULT := "yujian"
 const TIER := 2
 
 ## 2026-11-25：一位英雄一个文件（scripts/heroes/def_*.gd 的 DEF），这里只把它们拼成一张表。
-## "yujian" 这个 id 现在是体修「镇岳」（原来的飞剑法修「御剑」重做成纯拳脚了；id 存在存档 / 联机握手里，不改）。
+## "yujian" 这个 id 现在是拳「日曜」（飞剑法修「御剑」→ 体修「镇岳」→ 2026-12-15 超级英雄式的能力，文件名还叫 zhenyue；id 存在存档 / 联机握手里，不改）。
 ## 2026-12-03 一个主角 + 三把武器（用户：「三个角色合并成一个，冰属性那个角色去掉，武器改为一个按钮切换：拳头、剑、法诀」）。
 ## 霜华整个删了；镇岳 / 苍鸿两套招式表留着，变成「拳」「剑」两把武器底下的技能脚本（同一个模型 aladeng，换的只是 kit / 连段 / 手里的兵器）。
 const DefZhenyue := preload("res://scripts/heroes/def_zhenyue.gd")
@@ -117,12 +117,12 @@ static func move_of(id: String, move_id: String) -> Dictionary:
 	return mv.get(move_id, {})
 
 
-## 一整套 M1 打满的单位（自检 / 报告用；随击飞剑按 follow_k 算）
+## 一整套 M1 打满的单位（自检 / 报告用；随击飞剑按 follow_k 算；dmg_more = 这一招里技能脚本自己判的多段合计，见 def_canghong.gd 的 M1）
 static func m1_units(id: String, awake := false) -> float:
 	var d := def_of(id)
 	var chain: Array = d.get("chain_awake", []) if awake and not (d.get("chain_awake", []) as Array).is_empty() else d.get("chain", [])
 	var u := 0.0
 	for m: String in chain:
 		var mv := move_of(id, m)
-		u += float(mv.get("dmg", 0.0)) + float(mv.get("swords", 0)) * float(d.get("follow_k", 0.2))
+		u += float(mv.get("dmg", 0.0)) + float(mv.get("dmg_more", 0.0)) + float(mv.get("swords", 0)) * float(d.get("follow_k", 0.2))
 	return u

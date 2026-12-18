@@ -255,6 +255,10 @@ static var _scenes := {}      # 皮肤名 → 模型场景（一直留着：AI �
 ## 地面移动用不用模型自带的动画。关掉 = 回到全程跟关节的程序步态（`--no-native-run`，对照用；_tasks/hero_skin/native_ab.gd 也拿它做开 / 关对照）
 static var native_on := not OS.get_cmdline_user_args().has("--no-native-run")
 
+## 2026-12-15 GM 换角色（scripts/char_lab/char_lab.gd，只有本机主角认）："" = 不换；gm_scale = 那个皮肤再乘的大小
+static var gm_skin := ""
+static var gm_scale := 1.0
+
 var hero: Node3D              # voxel_hero.gd
 var key := ""
 var _sk: Skeleton3D
@@ -269,6 +273,8 @@ var _gh: Array[Transform3D] = []
 var _gb: Array[Transform3D] = []
 # 飘动的骨骼：骨骼下标 / 静止的本地旋转 / 父骨骼的静止朝向（角色空间）/ 幅度 / 在链上第几节
 var _sway: Array = []
+# 飘动骨骼的静止基底在装配时就已确定，对照时继续在摆骨循环里求逆。
+static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
 var _mats: Array[ShaderMaterial] = []
 var _meshes: Array[MeshInstance3D] = []
 var _face_mat: ShaderMaterial
@@ -424,7 +430,7 @@ static func profile(skin: String) -> Dictionary:
 		if root != null:
 			root.free()
 		return p
-	var k := float(def["scale"])
+	var k := float(def["scale"]) * (gm_scale if skin == gm_skin else 1.0)
 	var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * k), Vector3.ZERO) * _chain(sk, root)
 	var at := func(b: int) -> Vector3:
 		return (xf * sk.get_bone_global_rest(b)).origin
@@ -640,7 +646,7 @@ func attach(h: Node3D, skin: String) -> bool:
 			var pg := (xf * _sk.get_bone_global_rest(par)).basis.orthonormalized() if par >= 0 else Basis.IDENTITY
 			_sway_of[b] = _sway.size()
 			_sway.append([b, _sk.get_bone_rest(b).basis.get_rotation_quaternion(), pg, float(row[2]), j, names.size(),
-					float(row[3]) if row.size() > 3 else 0.03])
+					float(row[3]) if row.size() > 3 else 0.03, Basis.IDENTITY if _pf98b_base else pg.inverse()])
 	# 省算的表：从后往前走一遍（子骨骼排在父骨骼后面），下面有跟随关节的骨骼的，全局变换每帧都要算
 	for b in range(_nb - 1, -1, -1):
 		_still[b] = 1 if _map_of[b] < 0 and _sway_of[b] < 0 else 0
@@ -841,7 +847,8 @@ func sync() -> void:
 			var q := Quaternion(Vector3.RIGHT, back + sin(_t * (4.2 + 0.7 * float(j)) - 0.9 * float(j)) * (0.02 + 0.07 * s) * amp) \
 					* Quaternion(Vector3.BACK, sin(_t * 2.7 + 1.3 * float(j)) * 0.04 * (0.4 + s) * amp)
 			var pg: Basis = e[2]
-			loc = Transform3D(Basis((pg.inverse() * Basis(q) * pg).get_rotation_quaternion() * (e[1] as Quaternion)), _rest[b].origin)
+			var pg_inv: Basis = pg.inverse() if _pf98b_base else e[7]
+			loc = Transform3D(Basis((pg_inv * Basis(q) * pg).get_rotation_quaternion() * (e[1] as Quaternion)), _rest[b].origin)
 		else:
 			loc = _rest[b]
 		if _upper[b] == 1:
@@ -858,7 +865,9 @@ func sync() -> void:
 			loc = loc.interpolate_with(_sample(_clip_run, b, _run_t), _w_leg)
 		if _still[b] == 1:
 			_posed[b] = 1
-		_g[b] = loc if par < 0 else _g[par] * loc
+		# 只有需要反推本地姿势的跟随骨骼会用祖先的全局变换，纯动画分支只提交本地姿势。
+		if _pf98b_base or _need_g[b] == 1:
+			_g[b] = loc if par < 0 else _g[par] * loc
 		_sk.set_bone_pose_position(b, loc.origin)
 		_sk.set_bone_pose_rotation(b, loc.basis.get_rotation_quaternion())
 

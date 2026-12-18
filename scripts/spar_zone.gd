@@ -147,7 +147,7 @@ func _build() -> void:
 	var big := _text("斗 法 台", c + Vector3(0.0, 48.0, 0.0), 0.08, Color.WHITE.lerp(QI, 0.55))
 	big.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	var yaw := atan2(-d.x, -d.z)
-	var tip := _text("腾空靠近陪练即开战（结丹起）\n走到石碑前换档 · 打赢自动升一档", entrance(4.0) + Vector3(0.0, 0.05, 0.0), 0.008,
+	var tip := _text("腾空靠近陪练即开战（共鸣者起）\n走到石碑前换档 · 打赢自动升一档", entrance(4.0) + Vector3(0.0, 0.05, 0.0), 0.008,
 			Color.WHITE.lerp(QI, 0.5))
 	tip.rotation = Vector3(-PI * 0.5, yaw, 0.0)
 	# 择阶碑：朝出生点那一侧一字排开，碑顶的灯亮着的是当前这一档

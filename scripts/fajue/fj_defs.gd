@@ -5,7 +5,7 @@ extends RefCounted
 ## 故意不写 class_name：const FjDefs := preload("res://scripts/fajue/fj_defs.gd")。
 
 ## 诀位数：下标 = 境界（炼气 … 大乘）
-const SLOTS := [3, 4, 5, 6, 7, 8, 9, 10]
+const SLOTS := [3, 4, 5, 6, 7, 8, 9, 10, 10]      # 2026-12-10 LV-90 加神格者（到 SLOT_MAX 封顶）
 const SLOT_MAX := 10
 ## 一轮放完后诀盘回转的时间（秒）
 const RECHARGE := 0.55

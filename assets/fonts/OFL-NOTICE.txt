@@ -24,3 +24,9 @@ MaShanZheng-Regular.subset.ttf      裁剪自 Ma Shan Zheng Regular      Copyrig
 SmileySans-Oblique.subset.ttf       裁剪自得意黑 Smiley Sans Oblique v2.0.1   Copyright 2022--2024 atelier-anchor (https://github.com/atelier-anchor/smiley-sans)
 
 它以 SIL Open Font License, Version 1.1 授权：https://openfontlicense.org
+
+Boss 登场题名的粗黑体（2026-12-17，由 _tasks/vivid/font_boss_title.py 生成，只有 Boss 名字用到的字）：
+
+NotoSansSC-Black.boss.ttf           裁剪自 Noto Sans SC 可变字重版的 900 一档   (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+
+它以 SIL Open Font License, Version 1.1 授权：https://openfontlicense.org

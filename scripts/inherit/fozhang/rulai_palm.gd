@@ -199,7 +199,7 @@ func _ready() -> void:
 	_build_body()
 	_build_mark()
 	_build_dim()
-	Sfx.play("ult", -4.0, 0.7)
+	Sfx.fin("fozhang", T_HIT)
 	Sfx.play("quake", -8.0, 0.6)
 	if not remote:
 		_cine_begin()

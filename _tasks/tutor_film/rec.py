@@ -17,7 +17,7 @@ def ffmpeg():
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-CLIPS = ["fly", "dash", "combo", "derive", "smash", "guard", "clash", "skills", "weapon", "sword", "awaken", "finisher", "fajue", "inherit"]
+CLIPS = ["fly", "ram", "dash", "combo", "derive", "smash", "guard", "clash", "skills", "weapon", "sword", "awaken", "finisher", "fajue", "inherit"]
 
 
 def main():

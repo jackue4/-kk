@@ -55,9 +55,10 @@ func _draw() -> void:
 		cx += gx
 		ix += 1
 	# 蓝块
-	if block.size.x > 1.0:
+	# 解锁演出从零宽展开，斜切超过当前宽度会造成四边形自交。至少保留一像素底边。
+	if block.size.x > 1.0 and block.size.y > 0.0:
 		var b := block
-		var d := b.size.y * 0.12
+		var d := minf(b.size.y * 0.12, b.size.x - 1.0)
 		var pts := PackedVector2Array([b.position, Vector2(b.end.x, b.position.y), Vector2(b.end.x - d, b.end.y), Vector2(b.position.x, b.end.y)])
 		VK.fill_vgrad(self, pts, block_col_b, block_col)
 		# 斜纹

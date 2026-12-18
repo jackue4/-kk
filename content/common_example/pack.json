@@ -1,0 +1,10 @@
+{
+	"id": "common_example",
+	"version": "dev",
+	"kind": "mixed",
+	"deps": [],
+	"required": ["materials/example.tres", "data/example.json"],
+	"warmup": ["materials/example.tres"],
+	"owner": "PF-62a 接口示例（自检 _tasks/perf/pf62a_content_selftest.gd 用），不给玩法用",
+	"note": "最小示例：一个 .tres 材质（B 类，导出时进本包 pck）加一个 json（A 类，data/ 原样外置）"
+}

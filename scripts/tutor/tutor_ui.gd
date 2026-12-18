@@ -20,7 +20,11 @@ const UiStyle := preload("res://scripts/ui_style.gd")
 const Steps := preload("res://scripts/tutor/tutor_steps.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
+const WX := preload("res://scripts/weapon_xp/wx.gd")                # 2026-12-17 武器等级阶梯图（pic wlv）
+const WxSk := preload("res://scripts/weapon_xp/wx_skill.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
+const SlimBar := preload("res://scripts/vivid/slim_bar.gd")
+const HudPen := preload("res://scripts/vivid/hud_pen.gd")
 const VKFx := preload("res://scripts/vivid/vk_fx.gd")
 const VKButton := preload("res://scripts/vivid/vk_button.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
@@ -325,7 +329,7 @@ func show_card(step: Dictionary, idx: int, total: int, buttons: Array, realm := 
 		x -= 24.0
 		var act := str(bd[1])
 		b.pressed.connect(func() -> void:
-			Sfx.play("ui_click", -8.0)
+			Sfx.play("ui_confirm" if main else "ui_back", -8.0)
 			card_done.emit(act))
 		_card.add_child(b)
 		btns.push_front(b)
@@ -791,6 +795,8 @@ func _draw_prev(ci: Control) -> void:
 			_pic_loop(ci, rc)
 		"realms":
 			_pic_realms(ci, rc)
+		"wlv":
+			_pic_wlv(ci, rc)
 		"planets":
 			_pic_planets(ci, rc)
 		"done":
@@ -800,7 +806,7 @@ func _draw_prev(ci: Control) -> void:
 				_pic_phone(ci, rc)
 			else:
 				_pic_keys(ci, rc)
-	VK.text(ci, _tf, "PREVIEW // " + {"loop": "LOOP", "realms": "REALM", "planets": "WORLD", "done": "CLEAR"}.get(_pic, "TOUCH" if touch else "KEYS"),
+	VK.text(ci, _tf, "PREVIEW // " + {"loop": "LOOP", "realms": "REALM", "wlv": "WEAPON", "planets": "WORLD", "done": "CLEAR"}.get(_pic, "TOUCH" if touch else "KEYS"),
 			14.0, 16.0, 14, VK.MUTE)
 
 
@@ -1028,9 +1034,9 @@ func _pic_keys(ci: CanvasItem, rc: Rect2) -> void:
 		ci.draw_circle(mc + Vector2(off, mh * 0.6), 7.0, PINKC, true, -1.0, true)
 
 
-## 玩法循环：主城 → 星球历练 → 修为 → 渡劫突破 → 新神通 → 主城（转着亮：亮的那块粉底白字）
+## 玩法循环：主城 → 星球历练 → 修为 → 自动突破 → 新神通 → 主城（转着亮：亮的那块粉底白字）
 func _pic_loop(ci: CanvasItem, rc: Rect2) -> void:
-	var names := ["主城", "星球历练", "斩妖得修为", "渡劫突破", "开放新神通"]
+	var names := ["主城", "星球历练", "斩妖得修为", "修为满了突破", "开放新神通"]
 	var cols := [VK.BLUE_L, Color("c9f3e8"), Color("fff0b8"), Color("e6dcff"), Color("efffb0")]
 	var c := rc.get_center() + Vector2(0.0, 8.0)
 	var R := minf(rc.size.x, rc.size.y) * 0.35
@@ -1056,7 +1062,7 @@ func _pic_loop(ci: CanvasItem, rc: Rect2) -> void:
 
 ## 境界阶梯：八个境界从左往右升高（各自的境界色斜块），现在的那一级实色、头上一枚粉色「你」签
 func _pic_realms(ci: CanvasItem, rc: Rect2) -> void:
-	var names := ["炼气", "筑基", "结丹", "元婴", "化神", "炼虚", "合体", "大乘"]
+	var names := ["觉醒者", "掌控者", "共鸣者", "超限者", "领域者", "支配者", "规则者", "超越者"]
 	var n := names.size()
 	var sw := (rc.size.x - 44.0) / float(n)
 	var base := rc.position + Vector2(22.0, rc.size.y - 30.0)
@@ -1068,8 +1074,9 @@ func _pic_realms(ci: CanvasItem, rc: Rect2) -> void:
 		var col := rcol if cur else rcol.lerp(WHITE, 0.6)
 		var f := _bevel(ci, r, col, 0.0, 6.0, 0.0, INK, false)
 		var tc := WHITE if cur and rcol.get_luminance() < 0.7 else INK
-		_ttl(ci, f.position + Vector2(f.size.x * 0.5, 22.0), str(names[i]).substr(0, 1), 22, tc, 4 if tc == WHITE else 0)
-		_ttl(ci, f.position + Vector2(f.size.x * 0.5, 48.0), str(names[i]).substr(1, 1), 22, tc, 4 if tc == WHITE else 0)
+		var nm := str(names[i])
+		for j in nm.length():      # 段位名竖排，三个字
+			_ttl(ci, f.position + Vector2(f.size.x * 0.5, 19.0 + 23.0 * float(j)), nm.substr(j, 1), 20, tc, 4 if tc == WHITE else 0)
 		if cur:
 			var bob := 4.0 * sin(_t * 3.0)
 			var tp := f.position + Vector2(f.size.x * 0.5, -26.0 + bob)
@@ -1077,7 +1084,51 @@ func _pic_realms(ci: CanvasItem, rc: Rect2) -> void:
 			VK.fill(ci, VK.shift(VK.para(tr), Vector2(3.0, 4.0)), INK)
 			VK.fill(ci, VK.para(tr), PINKC)
 			_ttl(ci, tp, "你", 20, WHITE)
-	_txt(ci, rc.position + Vector2(rc.size.x * 0.5, 46.0), "每个境界三层 · 修为满了渡劫", 21, SUB)
+	_txt(ci, rc.position + Vector2(rc.size.x * 0.5, 46.0), "每个境界三层 · 修为满了自动突破", 21, SUB)
+
+
+## 武器等级阶梯（2026-12-17，表在 weapon_xp/wx_skill.gd 的 STAGES）：七阶从左往右升高，解锁技能的阶粉色、属性里程碑的阶黄色；
+## 柱子里竖写阶段名 + 底部一枚圆片（技能阶写这把武器触屏键上的字，属性阶写「冷」「觉」），头上「Lv5」，脚下一行这一阶给什么；
+## 手里这把武器到了的阶实色、没到的淡色，现在这一阶头上一枚粉色「你」签（教学场里四招全借你用，这里照存档里的真实等级画）
+func _pic_wlv(ci: CanvasItem, rc: Rect2) -> void:
+	var hid := _wpn_hero if _wpn_hero != "" else (player.hero_id if player != null and player.hero_id != "" else HeroDefs.DEFAULT)
+	var wid := HeroDefs.weapon_of_hero(hid)
+	var glyphs: Array = HeroDefs.def_of(hid).get("touch", [])
+	var cur := WxSk.shown_lv(wid)
+	var st: Array = WxSk.STAGES
+	var n := st.size()
+	var sw := (rc.size.x - 36.0) / float(n)
+	var base := rc.position + Vector2(18.0, rc.size.y - 50.0)
+	for i in n:
+		var e: Dictionary = st[i]
+		var slv := int(e["lv"])
+		var nx := int((st[i + 1] as Dictionary)["lv"]) if i + 1 < n else 9999
+		var got := cur >= slv
+		var skill := e.has("slot")
+		var hgt := 100.0 + float(i) * 120.0 / float(n - 1)
+		var r := Rect2(base + Vector2(sw * float(i) + 3.0, -hgt), Vector2(sw - 6.0, hgt - 4.0))
+		var tone: Color = PINKC if skill else VK.YELLOW
+		var f := _bevel(ci, r, tone if got else tone.lerp(WHITE, 0.62), 0.0, 5.0, 0.0, INK, false)
+		var tc := WHITE if got and skill else INK
+		var nm := str(e["name"])
+		for j in nm.length():      # 阶段名竖排，两个字
+			_ttl(ci, f.position + Vector2(f.size.x * 0.5, 17.0 + 20.0 * float(j)), nm.substr(j, 1), 17, tc, 4 if tc == WHITE else 0)
+		var si := int(e.get("slot", 0))
+		var g := (str(glyphs[si]) if si < glyphs.size() else str(WxSk.NUM[si])) if skill else str(e.get("glyph", ""))
+		var cap := ("技能%s" % str(WxSk.NUM[si])) if skill else str(e.get("short", ""))
+		var cc := f.position + Vector2(f.size.x * 0.5, f.size.y - 21.0)
+		_bevel_circle(ci, cc, 15.0, WHITE, 3.0, 0.0, INK, 2.0)
+		_ttl(ci, cc, g, 17, INK if got else SUB)
+		_txt(ci, Vector2(f.get_center().x, f.position.y - 13.0), "Lv%d" % slv, 16, INK if got else SUB)
+		_txt(ci, Vector2(f.get_center().x, base.y + 17.0), cap, 15, INK if got else SUB)
+		if got and cur < nx:
+			var bob := 3.0 * sin(_t * 3.0)      # 浮在「LvN」上面，别压住它
+			var tp := f.position + Vector2(f.size.x * 0.5, -50.0 + bob)
+			var tr := Rect2(tp - Vector2(20.0, 13.0), Vector2(40.0, 26.0))
+			VK.fill(ci, VK.shift(VK.para(tr), Vector2(3.0, 4.0)), INK)
+			VK.fill(ci, VK.para(tr), PINKC)
+			_ttl(ci, tp, "你", 18, WHITE)
+	_txt(ci, rc.position + Vector2(rc.size.x * 0.5, 46.0), "%s Lv.%d · 每升一级技能伤害 +1%%" % [HeroDefs.weapon_name(wid), cur], 20, SUB)
 
 
 ## 主城和头顶的四颗星球
@@ -1105,10 +1156,10 @@ func _pic_planets(ci: CanvasItem, rc: Rect2) -> void:
 		roof.append(roof[0])
 		ci.draw_polyline(roof, INK, 2.0, true)
 	_txt(ci, isl + Vector2(0.0, 24.0), "主城", 22, INK, 6, WHITE)
-	var pl := [["木兰草原", "炼气", VK.TEAL], ["沙海古墟", "结丹", VK.YELLOW],
-		["天工秘所", "元婴", VK.SKY], ["试剑台", "化神", VK.VIOLET]]
+	# 2026-12-10 星球只剩三颗（hub_planets.gd）
+	var pl := [["涩谷", "觉醒者", PINKC], ["旧金山", "觉醒者", VK.YELLOW], ["试剑台", "领域者", VK.VIOLET]]
 	for i in pl.size():
-		var px := rc.position.x + rc.size.x * (0.14 + 0.24 * float(i))
+		var px := rc.position.x + rc.size.x * (0.2 + 0.3 * float(i))
 		var py := rc.position.y + 70.0 + (18.0 if i % 2 == 1 else 0.0) + 4.0 * sin(_t * 1.6 + float(i))
 		var col: Color = pl[i][2]
 		ci.draw_arc(Vector2(px, py), 42.0, PI * 0.92, PI * 2.08, 24, Color(INK, 0.5), 3.0, true)
@@ -1178,7 +1229,7 @@ func show_skip(on: bool) -> void:
 	_skip.visible = on
 
 
-## 目标条：白色斜切立体条（底座 + 卡面，点它卡面下沉），左边黄色菱形徽记，下面一条分段的斜切进度条（墨边、蓝填充、黄绿前沿）；
+## 目标条：白色斜切立体条（底座 + 卡面，点它卡面下沉），左边黄色菱形徽记，下面一根圆润描边细条（蓝填充，几步就刻几道）；
 ## 完成时整条变青、弹一下、徽记换成对勾
 func _draw_bar() -> void:
 	var b := _bar
@@ -1207,30 +1258,17 @@ func _draw_bar() -> void:
 		VK.text(b, font, txt, tx, ty, fs, INK)
 	if show_cnt:
 		VK.text(b, _tf, cnt, f.end.x - 30.0, ty, 28, WHITE if ok else PINKC, 2, 6 if ok else 0, MINT.darkened(0.45))
-	# 进度：斜切分段条（和 vk_bar 一个画法：墨色外框、里面浅槽、蓝色填充、前沿一截黄绿）
+	# 进度：圆润描边细条（2026-12-17 全游戏统一 slim_bar；原来的斜切分段条删了），几步的就在条上刻几道
 	var k := clampf(float(_bar_n) / float(maxi(_bar_need, 1)), 0.0, 1.0)
-	var track := Rect2(Vector2(tx, f.end.y - 25.0), Vector2(f.end.x - 40.0 - tx, 14.0))
-	var outer := VK.para(track, 0.4)
-	VK.fill(b, outer, INK)
-	var inner_r := track.grow(-2.5)
-	var inner := VK.para(inner_r, 0.4)
-	VK.fill(b, inner, Color(1, 1, 1, 0.5) if ok else VK.BG_DEEP)
-	if k > 0.0:
-		var d := inner_r.size.y * 0.4
-		var fw := (inner_r.size.x - d) * k
-		var fill := PackedVector2Array([inner_r.position + Vector2(d, 0.0), Vector2(inner_r.position.x + d + fw, inner_r.position.y),
-				Vector2(inner_r.position.x + fw, inner_r.end.y), Vector2(inner_r.position.x, inner_r.end.y)])
-		VK.fill(b, fill, WHITE if ok else SKY, false)
-		if not ok and k < 0.999:
-			var tp := PackedVector2Array([Vector2(inner_r.position.x + d + fw - 5.0, inner_r.position.y), Vector2(inner_r.position.x + d + fw, inner_r.position.y),
-					Vector2(inner_r.position.x + fw, inner_r.end.y), Vector2(inner_r.position.x + fw - 5.0, inner_r.end.y)])
-			VK.fill(b, tp, VK.LIME, false)
+	var track := Rect2(Vector2(tx, f.end.y - 23.0), Vector2(f.end.x - 40.0 - tx, 10.0))
+	var notes: Array[float] = []
 	if _bar_need > 1 and _bar_need <= 12:
 		for i in range(1, _bar_need):
-			var u := float(i) / float(_bar_need)
-			var d2 := inner_r.size.y * 0.4
-			var xx := inner_r.position.x + (inner_r.size.x - d2) * u
-			b.draw_line(Vector2(xx + d2, inner_r.position.y), Vector2(xx, inner_r.end.y), INK, 2.0, true)
+			notes.append(float(i) / float(_bar_need))
+	var pen := HudPen.Pen.new()
+	SlimBar.paint(pen, track, {"k": k, "col": WHITE if ok else Color("3f8cff"), "col2": WHITE if ok else Color("74c6ff"), "tips": false,
+		"track": Color(1, 1, 1, 0.5) if ok else VK.BG_DEEP, "edge": Color(INK, 0.55), "notches": notes})
+	pen.flush(b)
 	if not ok:
 		VK.text(b, font, "点这里重看说明", b.size.x * 0.5, b.size.y + 18.0, 21, INK, 1, 6, WHITE)
 

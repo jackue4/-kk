@@ -28,7 +28,113 @@ void fragment() {
 }
 """
 
+## PF-55i（PF-55g 方案 E）：平涂（默认 / 车的 spec + rim）、街景道具（city_props 原 PROP_SHADER）、碎块（city_debris 原 DEBRIS_SHADER）
+## 合成这一份着色器。网页上每份着色器都要整套链接（单个默认颜色程序约 0.84 s），四份合一省掉三份。
+## 区别全改成 uniform：交界网点 / 边缘光 / 高光（cel_light_u.gdshaderinc 的 cel_soft / cel_rim / cel_spec）、tint、顶点色、
+## 自发光倍数 glow_k、远树缩放 lod_far / lod_fade、碎块分支 debris（玻璃色 + INSTANCE_CUSTOM 自亮）。
+## 每个分支和原着色器逐行同一套公式；四份原来都没写 render_mode（默认 cull_back / depth_draw_opaque / 受光），能合。
+## --pf55i-baseline：三处都回到原来各自的着色器（截图对照用）。
+const UNI_BODY := """shader_type spatial;
+#include "res://shaders/cel/cel_light_u.gdshaderinc"
+uniform vec3 tint = vec3(1.0);
+uniform bool use_vcol = false;          // 乘顶点色 / MultiMesh 实例色
+uniform bool srgb_in = true;
+uniform float glow_k = 12.0;            // 顶点色 a < 1 = 自发光：(1 - a) × glow_k
+// 原 PROP_SHADER（PF-52c）：远树的材质设 lod_far > 0，实例离镜头超过 lod_far - lod_fade 开始往树根缩，到 lod_far 缩没
+uniform float lod_far = 0.0;
+uniform float lod_fade = 1.0;
+// 原 DEBRIS_SHADER：INSTANCE_CUSTOM.x = 玻璃，.y = 自亮；颜色恒按 sRGB 转线性（原着色器就不看 srgb_in）
+uniform bool debris = false;
+varying flat vec4 v_c;
+// PF-55k：原高架 ELEV_SHADER（city_world_base.gd）。公式逐行照搬，只把 h21 / vn / wp / wn 加 elev_ / e_ 前缀。
+// 原来是 cull_disabled：_box_quad 的三角形绕序全是「从外面看逆时针」，Godot 当背面，所以要双面才看得见；
+// 而双面（DO_SIDE_CHECK）下从外面看到的都是背面，引擎把光照用的 NORMAL 翻成朝里。现在网格改成从外面看顺时针（单面），
+// 这里手动把 NORMAL 取反，光照和原来逐式相同；e_wn 仍按顶点法线（朝外）算，和原来的 wn 一样。
+uniform bool elev = false;
+varying vec3 e_wp;
+varying vec3 e_wn;
+float elev_h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float elev_vn(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(elev_h21(i), elev_h21(i + vec2(1, 0)), f.x), mix(elev_h21(i + vec2(0, 1)), elev_h21(i + vec2(1, 1)), f.x), f.y);
+}
+void vertex() {
+	if (elev) {
+		e_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		e_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	}
+	if (lod_far > 0.0) {
+		float dist = distance(MODEL_MATRIX[3].xyz, INV_VIEW_MATRIX[3].xyz);
+		VERTEX *= clamp((lod_far - dist) / max(lod_fade, 0.001), 0.0, 1.0);
+	}
+	v_c = INSTANCE_CUSTOM;
+}
+void fragment() {
+	if (debris) {
+		float glass = v_c.x;
+		vec3 c = mix(COLOR.rgb, vec3(0.70, 0.84, 0.97), glass * 0.75);
+		ALBEDO = pow(c, vec3(2.2));
+		EMISSION = pow(COLOR.rgb, vec3(2.2)) * v_c.y * 3.0 + vec3(0.45, 0.66, 0.92) * glass * 0.22;
+	} else if (elev) {
+		vec3 c = COLOR.rgb;
+		if (e_wn.y > 0.5) {
+			// 桥面 / 护墙顶
+			c = c.r > 0.75 ? vec3(0.82, 0.81, 0.78) : vec3(0.30, 0.29, 0.28) * (0.85 + 0.25 * elev_vn(e_wp.xz * 0.7));
+		} else if (e_wn.y < -0.5) {
+			c *= 0.85;
+		} else {
+			float u = abs(e_wn.x) > abs(e_wn.z) ? e_wp.z : e_wp.x;
+			// 伸缩缝：每 11 米一条
+			float j = abs(fract(u / 11.0) - 0.5) * 11.0;
+			c *= 1.0 - 0.35 * (1.0 - smoothstep(0.03, 0.07 + fwidth(u), 5.5 - j));
+			// 竖向雨痕：上面起头、往下淡
+			float streak = elev_vn(vec2(fract(u / 512.0) * 512.0 * 1.7, 0.0)) * elev_vn(vec2(u * 0.37, 3.0));
+			c *= 1.0 - 0.07 * step(0.45, streak);
+			// 混凝土的斑（低频、很淡：三渲二平涂）
+			c *= 0.97 + 0.04 * step(0.5, elev_vn(vec2(u, e_wp.y) * 0.2));
+		}
+		ALBEDO = srgb_in ? pow(c, vec3(2.2)) : c;
+		// 2026-12-10 用户定「修正光照」：原 cull_disabled 下整座高架是背面、法线被翻向内侧，明暗是反的；单面后不再翻转，桥面顶受光、朝阳面亮
+	} else {
+		vec3 c = tint;
+		float e = 0.0;
+		if (use_vcol) {
+			c *= COLOR.rgb;
+			e = 1.0 - COLOR.a;
+		}
+		vec3 lc = srgb_in ? pow(max(c, vec3(0.0)), vec3(2.2)) : c;
+		ALBEDO = lc;
+		EMISSION = lc * e * glow_k;
+	}
+	ROUGHNESS = 1.0;
+	METALLIC = 0.0;
+	SPECULAR = 0.0;
+}
+"""
+
 static var _sh := {}
+static var _uni: Shader
+
+
+## --pf55i-baseline：走合并前的各自着色器
+static func baseline() -> bool:
+	return OS.get_cmdline_user_args().has("--pf55i-baseline")
+
+
+## 合并后的那一份着色器（全进程共用一个 Shader 对象，网页上只链接一套程序）
+static func unified() -> Shader:
+	if _uni == null:
+		_uni = Shader.new()
+		_uni.code = UNI_BODY
+	return _uni
+
+
+## 新建一个合并着色器的材质：srgb_in 按渲染器设好，其余 uniform 用默认（等同原平涂默认那份、无顶点色）
+static func unified_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = unified()
+	m.set_shader_parameter("srgb_in", not compat())
+	return m
 
 
 static func compat() -> bool:
@@ -46,6 +152,15 @@ static func shader(defs: String = "") -> Shader:
 
 ## opts：vcol（乘顶点色 / 实例色）、spec（硬高光强度）、soft（明暗交界的网点带宽，圆的东西用）、rim（受光侧硬边缘光）
 static func flat(col: Color, opts := {}) -> ShaderMaterial:
+	if not baseline():
+		# PF-55i：同一份合并着色器，原来的 #define 改成 uniform（值照旧，spec / soft / rim 不给就是 0 = 原默认）
+		var u := unified_mat()
+		u.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+		u.set_shader_parameter("use_vcol", bool(opts.get("vcol", false)))
+		u.set_shader_parameter("cel_spec", float(opts.get("spec", 0.0)))
+		u.set_shader_parameter("cel_soft", float(opts.get("soft", 0.0)))
+		u.set_shader_parameter("cel_rim", float(opts.get("rim", 0.0)))
+		return u
 	var defs := ""
 	if opts.has("spec"):
 		defs += "#define CEL_SPEC %.3f\n" % float(opts["spec"])

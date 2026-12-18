@@ -9,8 +9,10 @@ var m: Node
 var arg := ""
 var fails := 0
 
-const CASES := [[0, 1165.0], [1, 4380.0], [2, 23400.0], [3, 74610.0]]
-const CW := 520
+## 2026-12-14 数字改成写全（不带万 / 亿）：四档各给一个越来越长的数（四位 → 十位），看长数字挤不挤、出不出框
+## 2026-12-14 加两行暴击（第三项 = 暴击）：普通的一下暴击（至少升到高伤档的字号、黄橙色 +「暴击」签）、高伤档对照着看分不分得开
+const CASES := [[0, 1165.0], [1, 438000.0], [2, 23400000.0], [3, 7461000000.0], [0, 7718.0, true], [2, 23400000.0, true]]
+const CW := 880
 const CH := 200
 
 
@@ -42,7 +44,10 @@ func _run() -> void:
 		fwd.y = 0.0
 		var pos := player.global_position + fwd.normalized() * 3.0 + Vector3(0, 1.4, 0)
 		var n0 := DmgPop.n_spawned
-		DmgPop.spawn(pos, float(cs[1]), {"tier": tier})
+		var is_crit: bool = cs.size() > 2 and bool(cs[2])
+		if is_crit:
+			tier = maxi(tier, 2)
+		DmgPop.spawn(pos, float(cs[1]), {"tier": tier, "crit": is_crit})
 		var life: float = (DmgPop.TIERS[tier] as Array)[2]
 		var ex0 := life * 0.58
 		var want: Array = [0.03, 0.07, 0.11, 0.16, 0.24, 0.36, ex0 + 0.04, ex0 + 0.1, ex0 + 0.17, ex0 + 0.26]

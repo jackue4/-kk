@@ -195,7 +195,7 @@ static func bridge(a: Vector3, b: Vector3, aw: bool) -> void:
 			continue
 		CgFx.ring_warp(p, d / l, 1.5, pal(aw)["mid"], 0.35, 0.05)
 		sprite(p, 0.45, 1, aw, 0.4, Vector3.UP * 1.0)
-	Sfx.play("whoosh_fist", -8.0, 1.1)
+	Sfx.play("elem_thread_cast", -8.0, 1.03)
 
 
 ## 鹊桥落地那一脚
@@ -218,7 +218,7 @@ static func swing(c: Vector3, out: Vector3, aw: bool) -> void:
 	for i in (3 if Vfx.lite else 5):
 		var p := c + f * (3.0 + 4.0 * float(i))
 		CgFx.ring_warp(p, f, 1.8 + 0.2 * float(i), pal(aw)["mid"], 0.35, 0.05)
-	Sfx.play("swing_heavy", -4.0, 0.8)
+	Sfx.play("elem_thread_cast", -4.0, 0.94)
 
 
 ## 线断：两截线头往下飘、一声脆响
@@ -238,7 +238,7 @@ static func pact(c: Vector3, aw: bool) -> void:
 		return
 	sprite(c + Vector3.UP * 0.8, 1.3, 1, aw, 0.5)
 	QiFx.wave(_ground(c) + Vector3.UP * 0.1, 4.0, pal(aw)["mid"], 0.5, true, 0.05)
-	Sfx.play("ult", -10.0, 1.3)
+	Sfx.fin("hongxian_tongxin", 2.5)
 
 
 ## 漫画冲击帧（只本机，觉醒 R）

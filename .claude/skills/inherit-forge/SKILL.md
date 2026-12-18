@@ -1,6 +1,6 @@
 ---
 name: inherit-forge
-description: 在修仙游戏（D:\GodotProjects\修仙游戏，Godot 4.7）里做一枚新的可玩「上古传承」（Blox Fruits 式果实技能：吃下去 15 秒四招换成传承招式、按槽觉醒、觉醒 R 终结）的完整流水线 —— 选名录、写设计、脚手架生成骨架、做招式和特效、走查验收、交付。用户说「做一个传承 / 新传承 / 果实技能 / 水果传承 / 批量生成传承 / 把某某传承做成可玩 / 照化龙 / 佛掌再做几个」时一定要用；改已有传承（化龙、金刚佛掌）的招式、或给传承补特效 / 走查时也用它查约定。
+description: 在修仙游戏（magnolia_games 仓库 `xiuxian-RPG/游戏源码`，Godot 4.7）里做一枚新的可玩「上古传承」（Blox Fruits 式果实技能：吃下去 15 秒四招换成传承招式、按槽觉醒、觉醒 R 终结）的完整流水线 —— 选名录、写设计、脚手架生成骨架、做招式和特效、走查验收、交付。用户说「做一个传承 / 新传承 / 果实技能 / 水果传承 / 批量生成传承 / 把某某传承做成可玩 / 照化龙 / 佛掌再做几个」时一定要用；改已有传承（化龙、金刚佛掌）的招式、或给传承补特效 / 走查时也用它查约定。
 ---
 
 # 上古传承锻造（inherit-forge）
@@ -113,7 +113,7 @@ python -I _tasks/trailer/run_hidden.py . _shots/<tag> --resolution 1280x720 -- -
 
 ### 6. 交付
 
-- 开游戏窗口给用户试（测试存档，不碰正式档）：`Start-Process <godot GUI exe> -ArgumentList '--path','"D:\GodotProjects\修仙游戏"','--','--inherit-grant=<id>:30:4:99'`（满级满觉醒 99 份，装配成本命）。
+- 开游戏窗口给用户试（测试存档，不碰正式档）：`Start-Process <godot GUI exe> -ArgumentList '--path','.','--','--inherit-grant=<id>:30:4:99'`（满级满觉醒 99 份，装配成本命）。
 - 报告：做了哪几招、每招 PvP 怎么破、走查结果、截图里能看的几张、还没做的。
 - **部署 / 提交 / 推送**：都要负责人明确授权才做（见 `docs/07_构建部署与性能.md`、`docs/08_协作约定.md`）。批量并行时各会话**不要自己推** gh-pages，做完通知负责部署的会话（叠包只换自己文件夹的 .gdc + 资源）。
 - 把用户对这一枚的定调写进 `_tasks/inherit/<id>/DESIGN.md`（同事的 agent 看不到你的 memory），踩到的通用坑补进 `references/quality-bar.md`。
@@ -124,7 +124,7 @@ python -I _tasks/trailer/run_hidden.py . _shots/<tag> --resolution 1280x720 -- -
 1. 先在一个会话里把这一批的 DESIGN.md 都写好、给用户挑 / 改（设计是最容易被打回的一步，别并行做完再一起被否）。
 2. 每枚开一个会话，brief 里给：名录 id、它的 DESIGN.md 路径、「按 .claude/skills/inherit-forge 做，只写 scripts/inherit/<id>/ 和 assets/inherit/<id>/，不推 gh-pages、不提交」。
 3. 跑走查用隐藏窗口；同时跑的会话多了机器会慢（计时类断言会抖、显卡可能被重置），抖的那条复跑一遍再判。
-4. 全部回来后由一个会话统一：补字三步 + `--import` + 整包导出 + 网页探针（每枚的走查标签在网页正式包里跑一遍）+ 推 gh-pages。
+4. 全部回来后由一个会话统一：补字三步 + `--import` + 整包导出 + 网页探针（每枚的走查标签在网页正式包里跑一遍）。推 gh-pages 是原修仙仓库的流程，magnolia_games 不部署 gh-pages（07 §5）；网页出包只走 `../网页出包/export_web.py`（出包后再跑同目录 `patch_e06_blit.py`，性能开发规范 §3.11 第 21 条），要发包先问负责人。
 
 ## 参考
 

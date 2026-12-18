@@ -1732,7 +1732,7 @@ func _bench() -> void:
 			for d: EnemyDummy in dummies:
 				all += (d.max_hp - d.hp) / player.hero_base()
 			var row := "| %d %s | %d | %d | %.0f | %.1f | %s%s | **%.2f** | %.2f | %.1f | %d | %d | %.2f |" % [
-					ri, ["炼气", "筑基", "结丹", "元婴", "化神", "炼虚", "合体", "大乘"][ri], slots, xs, player.mp_max(),
+					ri, ["觉醒者", "掌控者", "共鸣者", "超限者", "领域者", "支配者", "规则者", "超越者"][ri], slots, xs, player.mp_max(),
 					16.0 * player.mp_max() / 100.0, str(b[0]), ("（%s）" % "+".join(xin)) if not xin.is_empty() else "",
 					one / T, all / T, burst, int(fj.get("casts")) - c0, int(fj.get("fizzles")) - f0, (one - half) / (T * 0.5)]
 			lines.append(row)

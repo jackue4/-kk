@@ -491,7 +491,7 @@ def preview(area, terrain, height, land, trees=None):
         k = np.clip(trees[tr] / 30.0, 0, 1)[:, None]
         rgb[tr] = np.array([88, 150, 82]) * (1 - k) + np.array([28, 82, 44]) * k
     shade = (0.55 + 0.75 * hillshade(terrain + height + (trees if trees is not None else 0), 1.5 if hi - lo > 100 else 4.0))[..., None]
-    Image.fromarray(np.clip(rgb * shade, 0, 255).astype(np.uint8)).resize((1728, 1728), Image.LANCZOS).save(
+    Image.fromarray(np.clip(rgb * shade, 0, 255).astype(np.uint8)).resize((min(N, 1728),) * 2, Image.LANCZOS).save(
         os.path.join(area.out, "preview_map.jpg"), quality=90)
 
     # 纯地形：海拔色带 + 山体阴影
@@ -500,7 +500,7 @@ def preview(area, terrain, height, land, trees=None):
     tt = np.clip((terrain - lo) / max(hi - lo, 1.0), 0, 1)
     col = np.stack([np.interp(tt, ramp_v, ramp_c[:, i]) for i in range(3)], -1)
     col = col * (0.5 + 0.8 * hillshade(terrain, 2.0 if hi - lo > 100 else 6.0))[..., None]
-    Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)).resize((1152, 1152), Image.LANCZOS).save(
+    Image.fromarray(np.clip(col, 0, 255).astype(np.uint8)).resize((min(N, 1152),) * 2, Image.LANCZOS).save(
         os.path.join(area.out, "preview_terrain.jpg"), quality=90)
 
 
@@ -556,3 +556,53 @@ def write_outputs(area, terrain, height, land, extra_meta, landmarks, named, sou
     with open(os.path.join(area.out, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
     return meta
+
+
+# ---------------------------------------------------------------- 美国 3DEP（各城市共用）
+
+EXPORT_3DEP = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
+
+
+def fetch_3dep(area, epsg):
+    """USGS 3DEP 1 米裸地 DEM，服务器按 UTM 直接出 1 米网格。整块一次请求会 502，分四块各 1728×1728。"""
+    e0, _ = area.e_range()
+    _, n1 = area.n_range()
+    half = N // 2
+    for row in range(2):
+        for col in range(2):
+            be, bn = e0 + col * half, n1 - (row + 1) * half
+            url = (f"{EXPORT_3DEP}?bbox={be},{bn},{be + half},{bn + half}&bboxSR={epsg}&imageSR={epsg}&size={half},{half}"
+                   "&format=tiff&pixelType=F32&interpolation=RSP_BilinearInterpolation&compression=LZ77&f=image")
+            curl_file(url, os.path.join(area.raw, "3dep", f"dem_1m_r{row}c{col}.tif"))
+    folder = os.path.join(area.raw, "3dep")
+    size = sum(os.path.getsize(os.path.join(folder, f)) for f in os.listdir(folder))
+    print(f"3DEP 1 米 DEM: {size / 1e6:.1f} MB", flush=True)
+
+
+def load_3dep(area):
+    half = N // 2
+    a = np.zeros((N, N), dtype=np.float32)
+    for row in range(2):
+        for col in range(2):
+            q, _, _ = read_float_tiff(os.path.join(area.raw, "3dep", f"dem_1m_r{row}c{col}.tif"))
+            assert q.shape == (half, half), f"尺寸不对: {q.shape}"
+            a[row * half:(row + 1) * half, col * half:(col + 1) * half] = q
+    bad = (a < -500) | ~np.isfinite(a)
+    holes = float(bad.mean())
+    return fill_holes(np.where(bad, np.nan, a)).astype(np.float64), holes
+
+
+def stamp_polygons(area, polys, height):
+    """polys: [(GeoJSON 坐标的 Polygon 环列表 [[lon,lat],...], 高度米)]，按最大值画进 height。返回画上的个数。"""
+    count = 0
+    for rings, h in polys:
+        pts = [[area.to_px(lat, lon) for lon, lat in r[:]] for r in rings if len(r) > 2]
+        if not pts:
+            continue
+        m = Rasterizer.mask_of(([pts[0]], pts[1:]))
+        if not m:
+            continue
+        where, mask = m
+        height[where][mask] = np.maximum(height[where][mask], h)
+        count += 1
+    return count

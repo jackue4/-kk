@@ -20,8 +20,8 @@ var _hidden: Array = []
 ## 镜头：duo 侧面框住主角和木桩 / solo 只跟主角（飞行、闪身）/ game 交给游戏自己的镜头（觉醒、终结技有自己的分镜）
 var _mode := "duo"
 var _solo_d := 7.0
-const CLIPS := ["fly", "dash", "combo", "derive", "smash", "guard", "clash", "skills", "weapon", "sword", "awaken", "finisher", "fajue", "inherit"]
-const GROUND := ["fly", "dash"]      # 从地上开拍的
+const CLIPS := ["fly", "ram", "dash", "combo", "derive", "smash", "guard", "clash", "skills", "weapon", "sword", "awaken", "finisher", "fajue", "inherit"]
+const GROUND := ["fly", "ram", "dash"]      # 从地上开拍的
 
 
 func _ready() -> void:
@@ -89,6 +89,8 @@ func _run() -> void:
 			await _skills()
 		"fly":
 			await _fly()
+		"ram":
+			await _ram()
 		"dash":
 			await _dash()
 		"combo":
@@ -153,7 +155,7 @@ func _derive() -> void:
 	await _wait(0.12)
 	_act("move_forward", false)
 	await _wait(0.5)
-	_cap("变", "再点「攻」：瞬身追击", "追上去接空中连击")
+	_cap("变", "再点「攻」：追身", "飞上去接空中连击")
 	for i in 5:
 		await _tap("attack")
 		await _wait(0.3)
@@ -227,6 +229,43 @@ func _fly() -> void:
 	_cam.pitch = CameraRig.PITCH_DEFAULT
 	await _wait(1.2)
 	_lv.call("fly_marks", false)
+
+
+# ---------- 加力飞行：起飞 → 按住「闪」烧起来 → 撞穿前面那栋房子 → 落地（2026-12-14 FL-01） ----------
+func _ram() -> void:
+	_mode = "game"
+	_cam.cine_k = 0.0
+	_cam.yaw = 0.0
+	_cam.pitch = CameraRig.PITCH_DEFAULT
+	var hs: Vector3 = (_lv.get_script() as GDScript).get_script_constant_map()["HOUSE_AT"]
+	(_lv.get("dummy") as Node3D).call("demo_reset", Vector3(-18.0, 1.25, 12.0))      # 木桩挪到一边，别挡在航线上
+	_lv.call("house_on", true)
+	_p.global_position = Vector3(0.0, 0.05, 30.0)
+	_p.velocity = Vector3.ZERO
+	await _wait(0.7)
+	await _tap("fly", 0.12)
+	await _wait(0.75)
+	var f: Node = _p.flight
+	var r0 := int((f.get("stat") as Dictionary)["rams"])
+	_act("move_forward", true)
+	_act("sprint", true)
+	var t := 0.0
+	while int((f.get("stat") as Dictionary)["rams"]) == r0 and t < 6.0:
+		_steer(hs + Vector3.UP * 3.5, get_process_delta_time())
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	await _wait(0.45)      # 穿过去再飞一小段：看得见身后的洞和碎块
+	_act("sprint", false)
+	_act("move_forward", false)
+	_cam.pitch = CameraRig.PITCH_DEFAULT
+	await _wait(1.1)
+	await _tap("fly", 0.12)
+	var t3 := 0.0
+	while not (_p.st == Player.St.GROUND and _p.is_on_floor()) and t3 < 4.0:
+		await get_tree().process_frame
+		t3 += get_process_delta_time()
+	await _wait(1.0)
+	_lv.call("house_on", false)
 
 
 ## 镜头（= 飞行方向）平滑地转向 to
@@ -388,9 +427,9 @@ func _awaken() -> void:
 	await _wait(3.2)
 	_mode = "duo"
 	_eye = Vector3.INF
-	await _setup(4.0)
-	await _tap("air_shot", 0.1)
-	await _wait(2.4)
+	await _setup(9.0)
+	await _tap("air_shot", 4.7)      # 日冕射线持续 4 秒（新号）：按到头，看它越攒越强、最后那一下炸开
+	await _wait(1.6)
 
 
 # ---------- 终结技：觉醒 → 第四招 = 终结（它自己有分镜）----------
@@ -442,27 +481,34 @@ func _inherit() -> void:
 # ---------- 四个技能 ----------
 func _skills() -> void:
 	var rows := [
-		["air_shot", "技能一 · 崩山", "冲上去一拳轰飞"],
-		["skill_next", "技能二 · 连环", "贴身八连拳，双掌推飞"],
-		["summon", "技能三 · 靠山", "一肩撞开，护体挡不住"],
-		["ult", "技能四 · 震岳", "震波把人掀上天"],
+		["air_shot", "技能一 · 热视线", "几秒内随时停、随时接着放"],
+		["skill_next", "技能二 · 超速连打", "化成残影连打，一拳轰飞"],
+		["summon", "技能三 · 极寒吐息", "按住就吹，冻住一片"],
+		["ult", "技能四 · 雷霆拍掌", "双掌一拍，把人掀上天"],
 	]
 	var first := true
 	for r: Array in rows:
 		if not first:
-			await _setup(4.0 if str(r[0]) != "skill_next" else 2.6)
+			await _setup(2.6 if str(r[0]) == "skill_next" else (7.0 if str(r[0]) == "summon" else 4.0))
 		first = false
 		_cap(_glyph(rows.find(r)), str(r[1]), str(r[2]))
 		await _wait(0.25)
-		await _tap(str(r[0]), 0.1)
-		await _wait(2.3)
+		# 2026-12-16 热视线 / 极寒吐息是一段持续时间（新号 3 / 2.5 秒）：放一截、松手停一下、再按接着放到头
+		var held := str(r[0]) == "air_shot" or str(r[0]) == "summon"
+		if held:
+			await _tap(str(r[0]), 1.0)
+			await _wait(0.45)
+			await _tap(str(r[0]), 1.9 if str(r[0]) == "air_shot" else 1.4)
+		else:
+			await _tap(str(r[0]), 0.1)
+		await _wait(1.3 if held else 2.3)
 	await _setup(3.0)
 	_cap("技", "接在连段后面放", "攻、攻、攻，接技能")
 	for i in 3:
 		await _tap("attack")
 		await _wait(0.25)
-	await _tap("air_shot", 0.1)
-	await _wait(2.2)
+	await _tap("air_shot", 1.4)
+	await _wait(1.2)
 
 
 func _glyph(i: int) -> String:

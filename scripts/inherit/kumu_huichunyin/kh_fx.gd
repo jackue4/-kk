@@ -394,7 +394,7 @@ static func vine(g: Vector3, aw: bool, k := 1.0, hy := 1.0) -> void:
 	Vfx.debris(g + Vector3.UP * 0.3, Vector3.UP, [p["hi"], p["lo"], Color(0.35, 0.27, 0.2)], 8 if not Vfx.lite else 5, 5.0, 0.9)
 	Vfx.dust(g + Vector3.UP * 0.1, 5, 3.0, 0.8)
 	Vfx.space_ring(g + Vector3.UP * 1.0, 1.2 * k, p["glow"], 0.3, 0.04)
-	Sfx.play("rock_break", -9.0, 1.4)
+	Sfx.play("elem_wood_grow", -9.0, 1.12)
 
 
 ## 树根扎下去：一圈根须贴地往外长（0.2 秒），停 hold 秒（0 = 马上缩回）；返回节点（扎根中挂着）
@@ -424,7 +424,7 @@ static func plant(g: Vector3, aw: bool) -> void:
 	Vfx.debris(g + Vector3.UP * 0.2, Vector3.UP, [p["hi"], p["lo"], Color(0.35, 0.27, 0.2)], 10 if not Vfx.lite else 6, 6.0, 1.0)
 	Vfx.dust(g + Vector3.UP * 0.1, 8, 4.0, 1.0)
 	QiFx.wave(g, 3.5, p["glow"], 0.4, false, 0.04)
-	Sfx.play("rock_break", -5.0, 0.8)
+	Sfx.play("inh_kumu_huichunyin_sig", -1.0)
 	Sfx.play("thud", -6.0, 0.8)
 
 
@@ -438,7 +438,7 @@ static func heal_ring(c: Vector3, r: float, aw: bool) -> void:
 	QiFx.wave(gg, r * 1.2, p["glow"], 0.5, false, 0.05)
 	Vfx.shockwave(gg + Vector3.UP * 0.3, Vector3.UP, p["glow"], r * 0.45)
 	rising_leaves(c, aw, 8 if not Vfx.lite else 5)
-	Sfx.play("ascend", -8.0, 1.3)
+	Sfx.play("elem_petal_cast", -8.0, 1.09)
 
 
 ## 一圈往上飘的方块叶（回血的样子）
@@ -494,7 +494,7 @@ static func bloom(g: Vector3, r: float, aw: bool) -> void:
 	Vfx.debris(g + Vector3.UP * 0.6, Vector3.UP, [p["flower"], p["glow"], p["gold"]], 14 if not Vfx.lite else 8, 7.0, 0.9)
 	rising_leaves(g + Vector3.UP * 0.8, aw, 6)
 	Sfx.play("fist_boom", -8.0, 1.3)
-	Sfx.play("ascend", -9.0, 1.6)
+	Sfx.play("elem_petal_cast", -9.0, 1.18)
 
 
 ## 灵木：身后长出一棵 8 米的方块大树（0.5 秒），dur 秒后缩回去。返回根节点（kit 抽人时从它甩枝）
@@ -556,7 +556,7 @@ static func whip(from: Vector3, to: Vector3, aw: bool) -> void:
 	Vfx._stroke(to - d.normalized().cross(Vector3.UP) * 1.2, to + d.normalized().cross(Vector3.UP) * 1.2, p["ink"], 0.4, 0.05, 0.15)
 	Vfx._stroke(to - d.normalized().cross(Vector3.UP) * 1.2, to + d.normalized().cross(Vector3.UP) * 1.2, p["glow"], 0.18, 0.05, 0.15)
 	Vfx.debris(to, d.normalized(), [p["leaf"], p["hi"]], 6, 5.0, 0.7)
-	Sfx.play("swing_heavy", -6.0, 0.9)
+	Sfx.play("elem_wood_grow", -6.0, 0.97)
 
 
 ## 落叶 / 落花（常驻外形、扎根、花雨）：几片小方块往下飘

@@ -1,10 +1,10 @@
 // 涩谷 Boss 身上的「晶脉」：叠在模型上的一层（material_overlay 的 next_pass），按模型自己的坐标算沃罗诺伊格子，格子边 = 裂纹。
-// k 0~1：裂纹从细到粗、从核心那头往全身爬（暴走时一半、击败碎裂前铺满）；硬边：纹里白芯、外面品红，纹外什么都不加。
+// k 0~1：裂纹从细到粗、从核心那头往全身爬（暴走时一半、击败碎裂前铺满）；硬边：纹里黄白芯、外面珊瑚（2026-12-15 跟新特效的热色走），纹外什么都不加。
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, cull_back;
 
-uniform vec4 core : source_color = vec4(1.0, 0.85, 0.97, 1.0);
-uniform vec4 vein : source_color = vec4(1.0, 0.16, 0.66, 1.0);
+uniform vec4 core : source_color = vec4(1.0, 0.96, 0.76, 1.0);
+uniform vec4 vein : source_color = vec4(1.0, 0.34, 0.30, 1.0);
 uniform float k = 0.0;
 uniform float scale = 0.035;     // 格子大小（模型自身单位里的；巨像骨骼是厘米级）
 uniform vec3 origin = vec3(0.0, 120.0, 0.0);   // 从哪儿往外爬（核心位置，模型坐标）

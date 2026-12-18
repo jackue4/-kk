@@ -346,7 +346,7 @@ static func reveal(c: Vector3, fwd: Vector3, aw: bool, amb: bool) -> void:
 	eyes(c - Vector3.UP * 0.1, f, aw)
 	if not Vfx.lite:
 		Vfx.space_crack(c + f * 0.6, pal(aw)["acc"], 1.3, 3, 0.35)
-	Sfx.play("dodge", -4.0, 0.5)
+	Sfx.play("elem_ghost_cast", -4.0, 0.85)
 
 
 ## 吞魂伸手：一股雾从手上卷出去裹住人（沿线一串雾，0.15 秒铺过去）
@@ -388,8 +388,8 @@ static func step(from: Vector3, to: Vector3, aw: bool) -> void:
 		puff(to + Vector3(cos(a), randf_range(-0.3, 0.5), sin(a)) * 1.1, 0.45, aw, 0.8, 0.3, 0.85, 0.03)
 	CgFx.ring_warp(to, n, 1.6, pal(aw)["acc"], 0.4, 0.05)
 	Vfx.space_ring(to, 1.2, pal(aw)["acc"], 0.35, 0.035)
-	Sfx.play("dodge", -6.0, 0.7)
-	Sfx.play("whoosh_fist", -10.0, 1.9)
+	Sfx.play("elem_ghost_cast", -6.0, 0.91)
+	Sfx.play("elem_ghost_cast", -10.0, 1.20)
 
 
 # ---------- 爪 / 鬼火 ----------

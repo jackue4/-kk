@@ -501,36 +501,10 @@ static func drive(duel) -> void:
 		tree.quit()
 
 
-## `--gate-walk`：灵田农场那道牌坊门（主城这边 + 农场那边）门洞实际能走的宽度、从不同横向位置能不能走过去；农场石路两边还有没有挡路的东西
+## `--gate-walk`：灵田农场南门（农场那边）门洞实际能走的宽度；农场石路两边还有没有挡路的东西。
+## （主城这边原来量老主城那道牌坊门的门柱，2026-12-12 随老主城删了）
 static func _gate(hub) -> void:
 	var p: Player = hub.player
-	var g: Vector3 = hub.FARM_GATE
-	# 主城这边：沿门的那条线（x = 门所在的 x）每 0.1 米问一次实心高度，量门洞中间连续空着的宽度
-	var free_lo := 0.0
-	var free_hi := 0.0
-	var z := g.z
-	while z > g.z - 8.0 and float(hub.call("_solid_at", g.x, z)) <= 0.0:
-		free_lo = z
-		z -= 0.05
-	z = g.z
-	while z < g.z + 8.0 and float(hub.call("_solid_at", g.x, z)) <= 0.0:
-		free_hi = z
-		z += 0.05
-	print("[gate] 主城这边的门：门洞宽 8 米（两根柱子的石墩各 1.8 米见方，墩与墩之间 7.2 米）；实际能走的宽度 %.2f 米（%.2f ~ %.2f）" % [free_hi - free_lo, free_lo - g.z, free_hi - g.z])
-	for dz: float in [0.0, 2.6, -2.6, 3.3, -3.3, 4.5]:
-		hub.set("area", "town")
-		hub.call("_apply_area")
-		p.force_ground()
-		p.global_position = Vector3(g.x - 7.0, 0.1, g.z + dz)
-		p.velocity = Vector3.ZERO
-		hub.cam.snap(-PI * 0.5, -0.2, 6.5)
-		await _wait(hub, 0.5)
-		Input.action_press("move_forward")
-		await _wait(hub, 2.2)
-		Input.action_release("move_forward")
-		await _wait(hub, 0.3)
-		print("[gate] 主城这边，偏离门洞中线 %+.1f 米往门里走 2.2 秒：%s（现在在%s，位置 %s）" % [dz, "走过去了" if str(hub.get("area")) == "farm" else "被挡住",
-				"灵田" if str(hub.get("area")) == "farm" else "主城", str(p.global_position.snapped(Vector3.ONE * 0.1))])
 	# 农场那边
 	hub.set("area", "farm")
 	hub.call("_apply_area")

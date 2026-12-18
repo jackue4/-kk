@@ -1,11 +1,17 @@
 extends Node
-## 空战斗法（结丹起，空战状态下）：近身拳脚 + 飞剑随击 + 重击击飞 + 瞬身追击，飞剑 / 法术改成技能键。
+## 空战斗法（结丹起，空战状态下）：近身拳脚 + 飞剑随击 + 重击击飞 + 追身，飞剑 / 法术改成技能键。
+##
+## —— 2026-12-11 冲刺 / 近身改过一轮（下面几条写的是改完的样子）——
+##   · 长按「闪」= 御风突进：跟着摇杆（镜头朝向）自由飞，不追目标、不绕人。
+##   · 出手不再瞬移到人身前：缩地、瞬身追击、坠星踏闪到头顶都改成真飞过去。
+##   · 打怪（PvE）：锁着目标点「攻」，远处照样冲过去打，够远就给飞扑运镜；贴身换位（绕背瞬步、瞬身）保留。
+##   · 真人斗法（_duel：联机真人 + 擂台 AI 陪练）：没有任何瞬移 / 追身，自己冲过去；贴到 Moves.PVP_MAG_R 米内出手才吸上去。
 ##
 ## · 攻击（J / 左键）点按：五段追身连击 —— 冲拳 → 摆拳 → 蹬踢 → 回旋踢 → 掣剑横斩（把人斩飞）。
-##   每一段出手都会吸附到目标身前；目标在 RUSH_R 内而不在身边时，先「追身突进」冲过去再打。
+##   打怪：每一段出手都会吸附到目标身前；目标不在身边时，先「追身突进」冲过去再打（锁着的 LOCK_R 米内，没锁的 RUSH_R 米内）。
 ##   每一拳命中后，身后的飞剑紧跟着刺进同一个目标（剑随拳走），连击不断、灵力回涨。
 ## · 攻击长按：蓄力重击。松手时按方向决定去向 —— 默认「崩拳」向前击飞；按住空格「挑飞」向上；按住 S「陨落」向下砸。
-## · 目标被击飞时再按攻击：「瞬身追击」—— 瞬移到它飞行路线的前头再补一记重击（最多 CHASE_MAX 次，每次耗一点灵力），
+## · 目标被击飞时再按攻击（打怪）：「追身」—— 高速飞上去截住，接空中连击、终结重击（最多 CHASE_MAX 次，每次耗一点灵力），
 ##   默认顺序 前 → 上 → 下，最后一记把人砸进地面；从高处砸下时镜头切到落点旁的低机位看它坠地。
 ## · 格挡（K / 右键）按住：护体罡气，正面受击只掉一点血、耗灵力；刚按下的 PERFECT 秒内被打中 = 「瞬身」闪到对手背后，
 ##   画面骤慢，对手露出破绽。
@@ -21,12 +27,11 @@ extends Node
 ##
 ## —— 高速格斗这一层（招式数据和攻防规则都在 air_moves.gd，对手 air_foe.gd 用的是同一份）——
 ## · 方向派生：连段里 摇杆方向 + 点按攻击 —— 前 = 挑月（向上打飞）· 后 = 坠星（向下砸）· 左右 = 绕身击（绕到背后，护体挡不住）。
-## · 御风突进：有目标时按住「闪」（摇杆不往后拉）= 高速冲向锁定的目标，摇杆左右能绕着弧线切到侧面 / 背后，
-##   到身前自动收住；途中点按攻击 = 冲刺攻击「破空蹬」。持续耗灵力。
-## · 击飞追击两种：点按攻击 = 瞬身追击（瞬移到它飞行路线前头，耗灵力，每套最多 CHASE_MAX 次）；
-##   按「闪」= 追身（高速飞过去，便宜一半，同样计次）。追上之后点按 = 空中连击三下，再接终结重击把人再打飞；
-##   追上之后长按 = 直接终结重击。
-## · 瞬身：对手的攻击判定前一瞬间（VANISH_WIN）按下「御」或「闪」= 闪到它侧后方、画面骤慢；随后点按攻击 = 瞬身反击。
+## · 御风突进：附近有对手时按住「闪」+ 推摇杆 = 朝推的方向高速飞（跟镜头，含俯仰），松开就收；途中点按攻击 =
+##   打怪：目标远就冲过去打，近就冲刺攻击「破空蹬」；真人斗法：带着冲势踢出去（对着人冲的，贴上那一刻才踢）。持续耗灵力。
+## · 击飞追击（打怪）：点按攻击 = 追身（高速飞过去，每套最多 CHASE_MAX 次）；按「闪」= 一样的追身，便宜一半。
+##   追上之后点按 = 空中连击三下，再接终结重击把人再打飞；追上之后长按 = 直接终结重击。
+## · 瞬身：对手的攻击判定前一瞬间（VANISH_WIN）按下「御」或「闪」= 躲开这一下、画面骤慢（打怪闪到它侧后方，真人斗法原地躲开）；随后点按攻击 = 瞬身反击。
 ##   耗灵力；短时间内连续瞬身，窗口越来越窄。所有瞬移落点都先过 _safe_spot（不进地形、不穿墙、不出界）。
 ## · 破防：蓄力过半的重击、瞬身反击护体挡不住，直接把对手的护体破开（长硬直）；一直压着打把护体值削光也会破。
 ##   自己护体时被对手的蓄力重击（红光）打中、或灵力见底还硬挡，同样被破防。
@@ -57,8 +62,11 @@ const HOLD_T := 0.24          # 攻击键按住超过这么久转入蓄力
 const CHARGE_FULL := 0.7      # 蓄满用时
 const CHARGE_MAX := 1.2       # 蓄满后最多再攒这么久就自动打出去
 const BUFFER := 0.25
-const RUSH_R := 36.0          # 这么远内按攻击会追身突进
+const RUSH_R := 36.0          # 打怪：这么远内按攻击会追身突进
+const LOCK_R := 60.0          # 　　　镜头锁着的目标放宽到这么远
 const RUSH_SPD := 62.0
+const RUSH_FAR := 14.0        # 　　　隔这么远以上算远距离：冲得更快、起步一圈气浪、到位那一下换成冲刺攻击
+const RUSH_FAR_SPD := 78.0
 const STICK := 1.4            # 出手时与目标中心的间距（另加目标体型半径）
 const GAP_BODY := 0.95        # 打有身体表面的怪：自己的中心离它表面这么远（一臂长）
 const MAGNET := 4.5           # 这么近不必突进，出招时直接吸过去
@@ -67,9 +75,12 @@ const CHASE_MAX := Moves.CHASE_MAX
 const CHASE_MP := 8.0
 const GUARD_MP := 6.0
 const PERFECT := Moves.VANISH_WIN
-const DASH_R := 90.0          # 御风突进：这么远内有目标才冲
-const DASH_SPD := 78.0
+const DASH_R := 45.0          # 御风突进：这么远内有对手，长按「闪」才是它（没有 = 平常的疾行）
+const DASH_SPD := 48.0
 const DASH_ACC := 0.16        # 这么久加到全速
+const DASH_TURN := 11.0       # 转向快慢（每秒，指数）
+const LOCK_DIP := 0.08        # 锁定时镜头比「正对着对手」低看多少（弧度，同 CameraRig._comfort_pitch）：推摇杆往前时补回来
+const DASH_BUF_T := 0.22      # 真人斗法：对着人冲的途中按了攻击，最多等这么久（贴上了就踢出去）
 const DASH_MP := 9.0          # 每秒耗的灵力
 const DASH_MIN_MP := 4.0
 const HOMING_SPD := 150.0     # 追身（追被打飞的目标）的速度
@@ -123,7 +134,6 @@ var _follow_k := 0.2          # 拳脚命中后跟上的飞剑每柄几个单位
 var _hero_flair := -1         # 英雄档的花样档（-1 = 按境界）
 ## 2026-11-25 TSB 式重做（英雄表里的新字段，见 scripts/heroes/def_zhenyue.gd 文件头）
 var _no_swords := false       # 拳脚命中后不带随击飞剑（纯拳脚的英雄）
-var _rush_r := 0.0            # 点「攻」自动冲过去的最远距离（0 = 老规矩：RUSH_R 内都冲）
 var _awake_dur := AWAKE_DUR   # 觉醒多久
 var stat_armor := 0           # 自检用：霸体扛下了几下
 var _last_contact := Vector3.ZERO
@@ -203,7 +213,7 @@ var _open_at := -10.0         # 动身 / 现身的时刻（真实时间）
 var _open_hold := 0.0         # 起手前摇还要按住多久
 var _whiff_pen := 0.0         # 打在保护中的人身上：多罚这么久收招
 var _rooted := false          # 这一招是够不着的原地挥空（没灵力近身 / 对方被打飞了又追不了）：出手时不往目标身上吸
-var pvp_stat := {"combos": 0, "max_hits": 0, "escapes": 0, "protects": 0, "prot_whiffs": 0, "openers": 0, "no_mp": 0}   # 自检用
+var pvp_stat := {"combos": 0, "max_hits": 0, "escapes": 0, "protects": 0, "prot_whiffs": 0, "openers": 0}   # 自检用
 var _flash := 0.0
 var _flash_on := false
 var _combo_t := 0.0
@@ -262,8 +272,18 @@ var _last_id := ""            # 上一招（收招后 LINK 秒内再按，接着
 var _string_n := 0            # 这套连段里拳脚命中了几下（伤害衰减用）
 var _flank := 1.0             # 绕身击往哪边绕
 var _dash_t := 0.0            # 御风突进已冲多久
-var _dash_homing := false     # 这一段是追身（追被打飞的目标）
-var _dash_atk := false        # 途中按过攻击：到位即出冲刺攻击
+var _dash_homing := false     # 这一段是追身（追被打飞的目标）；false = 御风突进（自由方向）
+var _dash_atk := false        # 途中按过攻击：追身到位 / 突进贴上就出手
+var _dash_v := Vector3.ZERO   # 御风突进：现在的速度
+var _dash_at := -10.0         # 　　　　　什么时候起冲的（_now）
+var _dash_buf := 0.0          # 　　　　　按了攻击还没贴上，再等多久
+var _rush_far := false        # 追身突进：这一趟是远距离的
+var _mag_until := -10.0       # 真人斗法：刚打中人，这之前（_clock）吸附放宽
+var _link_until := -10.0      # 真人斗法（拳）：打进连段了，这之前（_clock）对 _link_t 算连携中（air_moves.PVP_LINK_T）
+var _link_t: Node3D = null
+var _sword := false           # 手上是剑（英雄表 blade = sword，苍鸿）：真人斗法的连携放宽先不给剑（apply_hero）
+var _carry_v := Vector3.ZERO  # 真人斗法：没贴上时出招带着的速度（来时的势头，摇杆能带着拐）
+var _lunge_v := Vector3.ZERO  # 真人斗法：带突进的招 / 蓄力重击这一下朝哪儿直冲（定了就不改）
 var _arrive := 0.0            # 刚冲到身前：这段时间里出手不用再突进
 var _press_at := -10.0        # 最近一次按下「御」/「闪」的时刻（_clock）：瞬身看的是这一下离判定有多近
 var _vanish_n := 0            # 短时间内连续瞬身了几次（窗口随之收窄）
@@ -292,6 +312,8 @@ var _otg_done := true         # 这一次坠地已经补过一发了（坠星踏
 var _stomp_ph := 0            # 坠星踏：0 俯冲 · 1 踩实之后的收招
 var _stomp_from := Vector3.ZERO
 var _stomp_to := Vector3.ZERO
+var _stomp_top := Vector3.ZERO    # 跃到多高再砸下去
+var _stomp_up := 0.0              # 跃起用多久
 var _rain_t := -1.0           # 剑雨灌顶已经下了多久；< 0 = 没在下
 var _rain_tgt: Node3D = null
 var _rain_pos := Vector3.ZERO
@@ -373,8 +395,8 @@ func apply_hero(d: Dictionary) -> void:
 	_ctr_id = str(d.get("counter", "ctr"))
 	_dash_id = str(d.get("dash_move", "dash"))
 	_follow_k = float(d.get("follow_k", 0.2))
+	_sword = str(d.get("blade", "")) == "sword"
 	_no_swords = bool(d.get("no_swords", false))
-	_rush_r = float(d.get("rush_r", 0.0))
 	_awake_dur = float(d.get("awake_dur", AWAKE_DUR))
 	_hero_flair = int(d.get("flair", -1)) if not d.is_empty() else -1
 	var sc: Array = d.get("skill_cd", [])
@@ -463,6 +485,8 @@ func charge_k() -> float:
 
 ## 正朝 e 冲过去（对手据此决定要不要护体）
 func rushing_at(e: Node3D) -> bool:
+	if state == A.DASH and not _dash_homing:
+		return _heading(e) > 0.85
 	return target == e and (state == A.RUSH or state == A.DASH or (state == A.SMASH and _sm_dash))
 
 
@@ -503,6 +527,8 @@ func charging_at(e: Node3D) -> bool:
 
 ## 正朝 e 出招 / 冲过去 / 蓄力（对手据此决定这会儿要不要起手）
 func attacking(e: Node3D) -> bool:
+	if state == A.DASH and not _dash_homing:
+		return _heading(e) > 0.85
 	return target == e and (state == A.ATTACK or state == A.SMASH or state == A.RUSH or state == A.DASH or state == A.CHARGE)
 
 
@@ -527,7 +553,7 @@ func throw_ready() -> bool:
 		return false
 	if not _alive(target) or not target.has_method("grab_by") or _is_launched(target) or _stick_dir() != "down":
 		return false
-	return Proj.aim_of(target).distance_to(player.center()) - _gap(target) <= Moves.THROW_R
+	return _gd(target) <= _throw_r(target)
 
 
 ## 有被打飞的目标可以追（触屏按钮据此换字）
@@ -602,7 +628,7 @@ func state_name() -> String:
 		A.CHARGE:
 			return "蓄力 %d%%" % int(charge_k() * 100.0)
 		A.SMASH:
-			return ("瞬身追击·" if _chase else "") + str(SMASH[_smash_kind]["name"])
+			return ("追击·" if _chase else "") + str(SMASH[_smash_kind]["name"])
 		A.GUARD:
 			return "护体罡气"
 		A.HURT:
@@ -675,6 +701,22 @@ func _layer_dk(t: Variant) -> float:
 	return float(player.fruit.call("dmg_k", _pvp(t) or (is_instance_valid(t) and (t as Object).has_meta("inh_pvp_cap"))))      # 擂台 AI 陪练也按斗法封顶
 
 
+## 2026-12-17 武器等级（weapon_xp/wx_skill.gd）：英雄四个技能在招式表里的招打中时 × 1 + 0.01 × (武器 Lv − 1)（kit.move_dk；M1 连段 / 派生 / 追击 = 1，传承的 kit = 1）
+func _kit_dk() -> float:
+	var k: Node = player.kit
+	if k == null or not is_instance_valid(k) or not k.has_method("move_dk"):
+		return 1.0
+	return float(k.call("move_dk", move_id))
+
+
+## 2026-12-17 武器等级：觉醒多几秒（Lv25 +3 秒，kit.awake_bonus）
+func _kit_awake_bonus() -> float:
+	var k: Node = player.kit
+	if k == null or not is_instance_valid(k) or not k.has_method("awake_bonus"):
+		return 0.0
+	return float(k.call("awake_bonus"))
+
+
 static func _now() -> float:
 	return Combat.now()
 
@@ -695,6 +737,74 @@ func _alive(t: Variant) -> bool:
 ## 对方是真人玩家（联机里别人在本机的木偶）：真人对打的规则只对他们生效
 func _pvp(t: Variant) -> bool:
 	return not pvp_legacy and is_instance_valid(t) and (t as Object).has_method("pvp_peer")
+
+
+## 真人斗法的近身规矩（没有瞬移、没有追身，贴近了才吸附；air_moves.gd「真人斗法的近身」）对谁生效：联机真人 + 擂台的 AI 陪练
+func _duel(t: Variant) -> bool:
+	if pvp_legacy or not is_instance_valid(t):
+		return false
+	return (t as Object).has_method("pvp_peer") or (t as Object).has_meta("inh_pvp_cap")
+
+
+## 真人斗法里打进连段了（拳）：刚打中过（PVP_LINK_T 秒内）、被自己打飞还在飞、被自己砸进地里还没补那一脚。
+## 这时候追身 / 冲过去接 / 蓄力飞过去 / 坠星踏都照打怪那套（真飞过去，不瞬移）；起手那一下还是得自己冲过去打中
+func _linked(t: Variant) -> bool:
+	if _sword or not _alive(t):
+		return false
+	if t == _link_t and _clock < _link_until:
+		return true
+	if t == _launched and _is_launched(t):
+		return true
+	return t == _downed and not _otg_done and t.has_method("is_downed") and bool(t.call("is_downed"))
+
+
+## 真人斗法、还没打进连段（起手）：不冲过去、不追身，贴近了才吸。打进连段以后（_linked）照打怪那套连。
+## 瞬移类（_flash_step 换位、瞬身 / 招架闪到身后）不看这个：真人斗法一律不瞬移
+func _neutral(t: Variant) -> bool:
+	return _duel(t) and not _linked(t)
+
+
+## 打中真人（拳）：连携续上
+func _link_hit(t: Variant) -> void:
+	if _duel(t) and not _sword:
+		_link_t = t
+		_link_until = _clock + Moves.PVP_LINK_T
+
+
+## 离出手位置还有多远（米；贴上了 = 0 上下）
+func _gd(t: Node3D) -> float:
+	return Proj.aim_of(t).distance_to(player.center()) - _gap(t)
+
+
+## 吸附：这会儿出招能不能吸到 t 身上。打怪不限（够不着会先冲过去）；真人斗法只在贴近时，刚打中过的放宽一点（连段不脱手）
+func _stuck(t: Variant) -> bool:
+	if not _alive(t):
+		return false
+	if not _neutral(t):
+		return true
+	return _gd(t) <= (Moves.PVP_MAG_KEEP if _clock < _mag_until else Moves.PVP_MAG_R)
+
+
+## 擒拿够多远
+func _throw_r(t: Node3D) -> float:
+	return minf(Moves.THROW_R, Moves.PVP_MAG_R) if _neutral(t) else Moves.THROW_R
+
+
+## 正往 e 那边飞得多正（1 = 正对着，-1 = 背着；飞得慢 = 0）
+func _heading(e: Node3D) -> float:
+	var v := player.velocity
+	if v.length() < 8.0 or not _alive(e):
+		return 0.0
+	var d := Proj.aim_of(e) - player.center()
+	return v.normalized().dot(d.normalized()) if d.length_squared() > 0.01 else 0.0
+
+
+## 真人斗法：没贴上时出招不定身 —— 带着来时的势头滑，摇杆还能带着人挪（spd 米 / 秒）
+func _glide(cdt: float, spd: float = Moves.PVP_GLIDE) -> Vector3:
+	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var want: Vector3 = _push_basis() * Vector3(iv.x, 0.0, iv.y)
+	_carry_v = _carry_v.lerp(want.limit_length(1.0) * spd, 1.0 - exp(-6.0 * cdt))
+	return _carry_v
 
 
 ## 真人对打：有玩家正朝自己近身出手（remote_player.gd 收到起手预告时调）—— 算进入交战：
@@ -736,21 +846,11 @@ func pvp_flags() -> int:
 	# 2026-11-27 觉醒驭龙：变身 / 驭龙中 128 | 第 15 位，缩回人形中 128 | 第 16 位（remote_player 画 22 米神龙、缩回）
 	if rider != null and is_instance_valid(rider):
 		f |= int(rider.call("net_bits"))
+	f |= int(player.get_meta("veh_bits", 0))      # 2026-12-17 VH-01 载具：第 19~26 位（vehicle/vh_ctl.gd）
 	return f
 
 
-## 真人对打：近身的灵力（觉醒中不耗）。不够返回 false
-func _pvp_pay(mp: float) -> bool:
-	if awake_t > 0.0:
-		return true
-	if player.mp < mp:
-		return false
-	player.mp = maxf(player.mp - mp, 0.0)
-	player.caster.hold_regen()
-	return true
-
-
-## 真人对打：从远处近身（动身 / 现身的那一刻记下来），下一招是「起手」
+## 真人对打：从远处近身（动身的那一刻记下来），下一招是「起手」
 func _open_begin() -> void:
 	_opener = true
 	_open_at = _now()
@@ -1078,13 +1178,15 @@ func _consume() -> bool:
 			elif not _m1_kit and _is_launched(_launched) and _reach(_launched):
 				_start_juggle()           # 被打飞的对手就在身前：空中连击（kit 换了 M1 时不接英雄的空中连击，照 kit 的表打）
 			elif _can_chase():
-				_start_chase()            # 被打飞的对手在远处：瞬身追击
+				_start_chase()            # 被打飞的对手在远处：追身
 			else:
 				_begin_combo()
 			return true
 		A.DASH:
-			_dash_atk = true              # 御风突进途中：到位即出冲刺攻击
-			return true
+			if _dash_homing:
+				_dash_atk = true          # 追身途中：到位就出手
+				return true
+			return _dash_strike()         # 御风突进途中
 		A.RUSH:
 			return true
 		A.ATTACK:
@@ -1092,7 +1194,7 @@ func _consume() -> bool:
 				_start_stomp()            # 打下去的人已经砸进地里了：直接俯冲补一脚
 				return true
 			if _hit_done and _atk.has("launch"):
-				# 这一下把人打飞了：再按 = 瞬身追击
+				# 这一下把人打飞了：再按 = 追身（真人斗法没有，自己冲上去接）
 				if _can_chase():
 					_start_chase()
 					return true
@@ -1114,7 +1216,7 @@ func _consume() -> bool:
 				return true
 		A.THROW:
 			if _threw() and _can_chase():
-				_start_chase()        # 甩出去了：再按 = 瞬身追击
+				_start_chase()        # 甩出去了：再按 = 追身
 				return true
 	return false
 
@@ -1190,6 +1292,7 @@ func press_guard() -> void:
 		return
 	_end_blade()
 	state = A.GUARD
+	Sfx.play("shield_up", -10.0)
 	Unl.mark_used("guard")
 	_t = 0.0
 	_guard_at = _clock
@@ -1303,7 +1406,7 @@ func press_skill(i: int) -> bool:
 	if state == A.ATTACK and not _hit_done:
 		return false
 	if not skill_ready(i):
-		Sfx.play("block", -12.0, 0.7)
+		Sfx.play("ui_deny", -10.0)
 		return false
 	player.mp -= skill_cost(i)
 	cd_full = float(skill_cd[i])
@@ -1338,7 +1441,7 @@ func _aim() -> Array:
 
 func _pick_target() -> Node3D:
 	var cam := player.cam
-	if _alive(cam.lock) and Proj.aim_of(cam.lock).distance_to(player.center()) <= RUSH_R + Proj.body_r(cam.lock):
+	if _alive(cam.lock) and Proj.aim_of(cam.lock).distance_to(player.center()) <= (RUSH_R if _duel(cam.lock) else LOCK_R) + Proj.body_r(cam.lock):
 		return cam.lock
 	# 统一索敌：先找正在打我的，再找最近的
 	return Proj.pick_target(player, RUSH_R, target)
@@ -1368,20 +1471,18 @@ func _begin_combo() -> void:
 		has_face = true
 		_start_move(id)
 		return
-	var dist := Proj.aim_of(target).distance_to(player.center()) - _gap(target)
+	var dist := _gd(target)
 	# 摇杆后拉 + 攻（空手起手、目标就在跟前）：投技「擒拿抡摔」，护体挡不住
-	if dist <= Moves.THROW_R and _stick_dir() == "down" and target.has_method("grab_by") and not _is_launched(target):
+	if dist <= _throw_r(target) and _stick_dir() == "down" and target.has_method("grab_by") and not _is_launched(target):
 		_start_throw()
 		return
 	if _m1_kit and _m1_rooted(id):
 		_start_move(id)      # 2026-12-02 kit 换的远程 M1（第一招 proj / root）：远处的目标也原地出手，不冲、不蓄
 		return
+	if _neutral(target):
+		_start_move(id)      # 2026-12-11 真人斗法的起手：不冲过去，当场出手（贴近了 _tick_attack 里会吸上去）；打进连段以后照下面冲过去接
+		return
 	if dist > MAGNET:
-		if _pvp(target) and _is_launched(target):
-			# 真人对打：被打飞的人只能用「追击」去接（耗灵力、一套最多 CHASE_MAX 次）；追不了就够不着，这一下原地挥空
-			_start_move(id)
-			_rooted = true
-			return
 		if Input.is_action_pressed("attack") and not _hold_used and Unl.has("charge"):
 			# 远处的目标、键还按着：先面向它等一等 —— 松手 = 点按，冲过去（tick 里）；按满 HOLD_T = 转蓄力
 			_pend_far = true
@@ -1452,7 +1553,7 @@ func _start_finisher() -> void:
 	_start_smash(kind, 0.6, false)
 
 
-## 瞬身反击：瞬身闪到对手背后之后的那一击（破防、击飞）
+## 瞬身反击：瞬身躲开之后的那一击（破防、击飞）
 func _start_counter() -> void:
 	_counter_until = -10.0
 	Combat.slowmo_release(0.12)
@@ -1463,50 +1564,40 @@ func _start_counter() -> void:
 	player.melee.combat_event.emit("air_counter", {})
 
 
+## 追身突进（打怪）：锁着的目标在远处，点「攻」就冲过去，到了身前接着打。2026-12-11 起各境界都是真冲过去：
+## 炼虚起的「缩地」（直接闪到身前）、英雄档「11 米外原地出手」都删了；远的（RUSH_FAR 以上）起步一圈气浪、冲得更快，
+## 够远 / 要爬高的给飞扑运镜（CameraRig.fly_worth，一路续着），到位那一下是冲刺攻击。真人斗法不走这里
 func _start_rush() -> void:
-	# 炼虚起是缩地（直接闪到身前），不受英雄档「再远就原地出手」的 rush_r 限制：RUSH_R（_pick_target 的索敌半径）内都闪
-	if _rush_r > 0.0 and flair() < 3 and _alive(target) and Proj.aim_of(target).distance_to(player.center()) - _gap(target) > _rush_r:
-		# 2026-11-25 英雄档：太远了不自动冲过去（要靠「闪」/ 技能近身）—— 朝着它原地出手
+	if not _alive(target) or _neutral(target):
 		_start_move(_link_id())
-		_rooted = true
-		return
-	var step := flair() >= 3 and _alive(target)
-	var pv := _pvp(target)
-	if pv:
-		# 真人对打：近身要花灵力（缩地更贵，不够就退成冲过去）；都不够就近不了身，这一下原地挥空
-		if step and _pvp_pay(Moves.PVP_STEP_MP):
-			pass
-		elif _pvp_pay(Moves.PVP_RUSH_MP):
-			step = false
-		else:
-			pvp_stat["no_mp"] = int(pvp_stat["no_mp"]) + 1
-			_start_attack(0)
-			_rooted = true
-			return
-	if step:
-		# 炼虚起：缩地，直接闪到对手身前出手
-		_end_blade()
-		_flash_step(0.0)
-		player.cam.fov_punch(-3.0)
-		if pv:
-			_open_begin()      # 现身的这一刻起算前摇
-		_start_attack(0)
 		return
 	_end_blade()
 	state = A.RUSH
 	_t = 0.0
 	_ghost_t = 0.0
 	rig.play("f_rush")
-	var d := Proj.aim_of(target) - player.center()
-	if pv:
-		_open_begin()
-		_pvp_notice(maxf(Moves.PVP_OPEN_T, d.length() / RUSH_SPD + float(_mv(ATK[0])["hit"])))      # 先按路程估一个，到位出手时再报准的
-	Vfx.dash_start(player.center(), d.normalized(), _col(), 0.6)
-	Sfx.play("dodge", -5.0, 1.15)
-	player.cam.fov_punch(7.0)
-	player.cam.kick_rush(0.9)
-	if CameraRig.fly_worth(player.center(), player.center() + d):
-		_fly_cine(d, d.length() / RUSH_SPD, 0.7)
+	var c := player.center()
+	var to := Proj.aim_of(target)
+	var d := (to - c).normalized()
+	var cam := player.cam
+	_rush_far = _gd(target) > RUSH_FAR
+	_dash_cine = CameraRig.fly_worth(c, to)
+	if _rush_far:
+		Vfx.dash_start(c, d, _col(), 0.9)
+		Vfx.launch_ring(c, d, _col(), 0.8)
+		Sfx.play("dodge", -4.0, 0.9)
+		Sfx.play("swing_heavy", -9.0, 0.6)
+		cam.fov_punch(12.0)
+		cam.kick_rush(1.0)
+		cam.add_trauma(0.14)
+		_warp(c, 0.7)
+	else:
+		Vfx.dash_start(c, d, _col(), 0.6)
+		Sfx.play("dodge", -5.0, 1.15)
+		cam.fov_punch(7.0)
+		cam.kick_rush(0.9)
+	if _dash_cine:
+		_fly_cine(d, 0.2, 0.85)
 
 
 ## 空间扭曲的一下脉冲（main.gd 会很快把它退掉）：k = 相对强度，实际强度还随境界涨
@@ -1518,8 +1609,9 @@ func _warp(pos: Vector3, k: float) -> void:
 
 
 ## 瞬步：原地留一道残影，人闪到「对手 → 自己」方向转过 ang 弧度后的那一侧（0 = 就在身前）
+## 2026-12-11：只用来贴身换位 —— 真人斗法一律不闪，打怪离得远的也不闪（要近身就真冲过去）。英雄技能（苍鸿）调的也走这里
 func _flash_step(ang: float, lift := 0.0) -> void:
-	if not _alive(target):
+	if not _alive(target) or _duel(target) or _gd(target) > MAGNET:
 		return
 	var from := player.global_position
 	var dir := _dir_to(target).rotated(Vector3.UP, ang)
@@ -1620,6 +1712,10 @@ func _start_attack(s: int, chained := false) -> void:
 
 ## 出一招（air_moves.gd 里的招式名）。chained = 从上一招的连招窗口接过来的
 func _start_move(id: String, chained := false) -> void:
+	if not chained:
+		# 真人斗法 / 御风突进里出手：带着来时的势头（_glide）；别的照旧，出手就定住
+		_carry_v = player.velocity if _duel(target) or (state == A.DASH and not _dash_homing) else Vector3.ZERO
+	_lunge_v = Vector3.ZERO
 	state = A.ATTACK
 	move_id = id
 	_atk = _mv(id)
@@ -1702,6 +1798,7 @@ func _start_charge(from_chain := false) -> void:
 	_aura_t = 0.0
 	_auto_release = -1.0
 	_engage = ENGAGE_KEEP
+	_carry_v = player.velocity
 	if target == null or not _alive(target):
 		target = _pick_target()
 	rig.play("f_chg")
@@ -1743,31 +1840,29 @@ func _start_smash(kind: String, k: float, dash: bool) -> void:
 	_smash_k = k
 	_hit_done = false
 	_whiff = false
-	var gap_d := Proj.aim_of(target).distance_to(player.center()) - _gap(target) if _alive(target) else 0.0
+	var gap_d := _gd(target) if _alive(target) else 0.0
+	var duel := _neutral(target)
 	_sm_dash = dash and _alive(target) and gap_d > 0.8
 	_whiff_pen = 0.0
 	_open_hold = 0.0
 	_opener = false
-	if _sm_dash and gap_d > MAGNET and _pvp(target) and not _is_launched(target):
-		# 真人对打：蓄力重击从远处飞过去也要花灵力，不够就原地打出去；飞过去的这一拳算「起手」
-		if _pvp_pay(Moves.PVP_FLY_MP):
-			_open_begin()
-			_pvp_notice(maxf(Moves.PVP_OPEN_T, clampf(gap_d / SMASH_FLY_SPD, 0.0, SMASH_FLY_T) + 0.12 + float(SMASH[kind]["hit"])))
-		else:
-			pvp_stat["no_mp"] = int(pvp_stat["no_mp"]) + 1
-			_sm_dash = false
+	_lunge_v = Vector3.ZERO
 	_ghost_t = 0.0
 	_engage = ENGAGE_KEEP
 	# 冲刺段多久：近处 0.3 秒、每秒 78 米；远处（长按蓄力打远处的对手）提速到最多 SMASH_FLY_SPD，路上不超过 SMASH_FLY_T 秒
 	_sm_fly_max = clampf(gap_d / SMASH_FLY_SPD, 0.0, SMASH_FLY_T) + 0.12
-	_sm_fly_far = gap_d > 10.0
+	_sm_fly_far = gap_d > 10.0 and not duel
+	if _sm_dash and duel:
+		# 2026-12-11 真人斗法：不飞过去。朝松手那一刻的方向往前蹿 PVP_SMASH_R 米（方向定死不追人），贴上了就打在身上
+		_sm_fly_max = 0.12
+		_lunge_v = (Proj.aim_of(target) - player.center()).normalized() * (Moves.PVP_SMASH_R / _sm_fly_max)
 	if _sm_dash:
 		var d := (Proj.aim_of(target) - player.center()).normalized()
 		Vfx.launch_ring(player.center(), d, _col(), 0.6 + k)
 		Sfx.play("swing_heavy", -4.0, 0.8)
 		player.cam.fov_punch(8.0 + 6.0 * k)
 		player.cam.kick_rush(1.0)
-		if CameraRig.fly_worth(player.center(), Proj.aim_of(target)):
+		if not duel and CameraRig.fly_worth(player.center(), Proj.aim_of(target)):
 			_fly_cine(d, _sm_fly_max, 1.0)
 		if _sm_fly_far:
 			# 远距离：破空一声、原地一圈气浪，人化作一道残影直扑过去
@@ -1793,10 +1888,10 @@ func _smash_swing() -> void:
 		has_face = true
 
 
-# ---------- 瞬身追击 ----------
+# ---------- 追身（打怪：追被打飞的目标） ----------
 
 func _can_chase() -> bool:
-	return _is_launched(_launched) and _chase_n < CHASE_MAX and player.mp >= CHASE_MP
+	return _is_launched(_launched) and not _neutral(_launched) and _chase_n < CHASE_MAX and player.mp >= CHASE_MP
 
 
 ## 击飞方向（三维，已归一）：kind 对应 前 / 上 / 下，flat 为水平基准方向
@@ -1817,115 +1912,62 @@ func _pay_chase(mp: float) -> void:
 		player.caster.hold_regen()
 
 
-## 瞬身追击：瞬移到被打飞的对手飞行路线的前头，迎面一脚把它截停在半空（空中连击第一下），
-## 之后点按 = 空中连击，长按 / 打满三下 = 终结重击再把它打飞
+## 击飞后点「攻」：高速飞上去截住被打飞的对手（空中连击第一下），之后点按 = 空中连击，长按 / 打满三下 = 终结重击再把它打飞。
+## 2026-12-11 以前是瞬移到它飞行路线的前头
 func _start_chase() -> void:
-	var t := _launched
 	_pay_chase(CHASE_MP)
-	target = t
-	var tv: Vector3 = t.velocity() if t.has_method("velocity") else Vector3.ZERO
-	var tc := Proj.aim_of(t) + tv * 0.09
-	var flat := _flat(tv)
-	if flat.length() < 2.0:
-		flat = _flat(tc - player.center())
-	flat = flat.normalized() if flat.length_squared() > 1e-4 else _fwd()
-	# 截在飞行路线的前头（竖着飞的就截在它上方 / 下方），让它迎面撞上来
-	var ahead := tv.normalized() if tv.length() > 6.0 else flat
-	var spot := safe_spot(tc, tc + ahead * (_gap(t, tc + ahead * 10.0) + 0.3) - Vector3(0.0, BODY_Y, 0.0))
-	Vfx.vanish(player.center(), _col())
-	_end_blade()
-	if spot != Vector3.INF:
-		var look := _flat(tc - spot)
-		var yaw := atan2(-look.x, -look.z) if look.length_squared() > 0.01 else atan2(flat.x, flat.z)
-		player.warp_to(spot, yaw)
-		_note_swap()
-		face_yaw = yaw
-		has_face = true
-		_warp(spot + Vector3(0.0, BODY_Y, 0.0), 0.8)
 	_chase = true
-	Combat.clear_hitstop()
-	_start_move(JUG[0])
-	player.cam.kick_rush(0.7)
-	player.melee.combat_event.emit("air_chase", {"n": _chase_n, "kind": "vanish"})
+	_start_homing(_launched)
+	_dash_atk = true
+	player.melee.combat_event.emit("air_chase", {"n": _chase_n, "kind": "homing"})
 
 
-## 追身：被打飞的对手还在飞，按「闪」高速飞过去（比瞬身追击省一半灵力，同样计次）。Player.blink 调，追上了返回 true
+## 追身：被打飞的对手还在飞，按「闪」高速飞过去（比点「攻」追省一半灵力，同样计次）。Player.blink 调，追上了返回 true
 func try_homing() -> bool:
 	if player.st != Player.St.AIR or player.ult.active or player.caster.busy() or _fruit_lock():
 		return false
 	if state != A.IDLE and state != A.GUARD and not ((state == A.ATTACK or state == A.SMASH) and _hit_done) and not _threw():
 		return false
-	if not _is_launched(_launched) or _reach(_launched) or _chase_n >= CHASE_MAX or player.mp < CHASE_MP * 0.5:
+	if not _is_launched(_launched) or _neutral(_launched) or _reach(_launched) or _chase_n >= CHASE_MAX or player.mp < CHASE_MP * 0.5:
 		return false
 	_pay_chase(CHASE_MP * 0.5)
 	_chase = true
-	_start_dash(_launched, true)
+	_start_homing(_launched)
 	player.melee.combat_event.emit("air_chase", {"n": _chase_n, "kind": "homing"})
 	return true
 
 
-# ---------- 御风突进 ----------
-
-## 想冲：按住了「闪」（Player.sprinting），摇杆没往后拉、也不是纯横移（那是疾行躲剑流）
-func _dash_wanted() -> bool:
-	if demo_dash:
-		return true
-	if not player.sprinting() or player.mp < DASH_MIN_MP or player.caster.busy() or player.is_dashing():
-		return false
-	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if iv.y > 0.35:
-		return false
-	return not (absf(iv.x) > 0.7 and iv.y > -0.3)
-
-
-## 冲向谁：交战中的目标 / 镜头锁着的；都没有就取镜头前方 45 米内最近的
-func _dash_target() -> Node3D:
-	if _alive(target) and engaged():
-		return target
-	var cam := player.cam
-	if _alive(cam.lock):
-		return cam.lock
-	var t := Proj.pick_target(player, 45.0, null)
-	if t == null:
-		return null
-	var d := (Proj.aim_of(t) - player.center()).normalized()
-	return t if d.dot(-cam.look_basis().z) > 0.6 else null
-
-
-func _start_dash(t: Node3D, homing: bool) -> void:
+## 朝被打飞的目标飞过去（A.DASH，_dash_homing）
+func _start_homing(t: Node3D) -> void:
 	_end_blade()
 	player.hero.set_glow(0.0, _col())
 	target = t
 	state = A.DASH
 	_t = 0.0
 	_dash_t = 0.0
-	_dash_homing = homing
+	_dash_homing = true
 	_dash_atk = false
 	_ghost_t = 0.0
 	_queued = false
 	_engage = ENGAGE_KEEP
-	if not homing and _pvp(t):
-		_open_begin()         # 真人对打：冲到位的那一脚算「起手」（冲得够久就不用再补前摇）
 	Combat.clear_hitstop()
 	rig.play("f_rush")
 	var c := player.center()
 	var d := Proj.aim_of(t) - c
 	d = d.normalized() if d.length_squared() > 1e-4 else _fwd()
 	Vfx.dash_start(c, d, _col(), 0.9)
-	Vfx.launch_ring(c, d, _col(), 1.0 if homing else 0.8)
-	Sfx.play("dodge", -4.0, 1.3 if homing else 0.9)
+	Vfx.launch_ring(c, d, _col(), 1.0)
+	Sfx.play("dodge", -4.0, 1.3)
 	Sfx.play("swing_heavy", -9.0, 0.6)
 	var cam := player.cam
 	cam.fov_punch(12.0)
 	cam.kick_rush(1.0)
 	cam.add_trauma(0.14)
 	_warp(c, 0.7)
-	_dash_cine = not homing and CameraRig.fly_worth(c, Proj.aim_of(t))      # 追身（连段里追被打飞的人）是平常交手，不给
-	if _dash_cine:
-		_fly_cine(d, 0.2, 0.85)
+	_dash_cine = false      # 追身（连段里追被打飞的人）是平常交手，不给飞扑运镜
 
 
-func _tick_dash(cdt: float) -> void:
+func _tick_homing(cdt: float) -> void:
 	if not _alive(target):
 		_dash_stop()
 		return
@@ -1935,55 +1977,213 @@ func _tick_dash(cdt: float) -> void:
 	var to := _stick_point(target, dir) - player.global_position
 	var dl := to.length()
 	var mv := to.normalized() if dl > 1e-3 else dir
-	if not _dash_homing and dl > 7.0:
-		# 摇杆左右：绕着弧线切进去，到位时人在对手的侧面 / 背后
-		var sx := Input.get_axis("move_left", "move_right")
-		if absf(sx) > 0.3:
-			var side := mv.cross(Vector3.UP)
-			if side.length_squared() > 1e-4:
-				mv = (mv + side.normalized() * sx * 0.95 * clampf((dl - 7.0) / 10.0, 0.0, 1.0)).normalized()
-	var spd := (HOMING_SPD if _dash_homing else DASH_SPD) * clampf(_dash_t / DASH_ACC, 0.3, 1.0)
-	drive_vel = mv * minf(spd, dl / maxf(cdt, 1e-3))
+	drive_vel = mv * minf(HOMING_SPD * clampf(_dash_t / DASH_ACC, 0.3, 1.0), dl / maxf(cdt, 1e-3))
 	if _flat(mv).length_squared() > 0.01:
 		face_yaw = atan2(-mv.x, -mv.z)
 		has_face = true
 	_trail_ghosts(cdt, 0.03)
-	if _dash_cine and dl > 3.0:
-		_fly_cine(mv, 0.1, 0.85)      # 冲着就一直续
 	var cam := player.cam
 	cam.kick_rush(0.6)
 	cam.fov_punch(9.0)
-	if not _dash_homing:
-		player.mp = maxf(player.mp - DASH_MP * cdt, 0.0)
-		player.caster.hold_regen()
 	if dl < 1.2:
-		_dash_arrive()
-	elif _dash_t > 3.0 or (not _dash_homing and not _dash_atk and (not _dash_wanted() or player.mp <= 0.0)):
+		_homing_arrive()
+	elif _dash_t > 3.0:
 		_dash_stop()
 
 
-## 冲到身前：收住势头，平滑转入出手 —— 途中按过攻击就接冲刺攻击；追身追上了直接起空中连击；否则摆好架势等出手
-func _dash_arrive() -> void:
-	if _dash_cine:
-		_fly_cine_end()
-	var cam := player.cam
-	cam.fov_punch(-4.0)
+## 追上了：还在飞的直接起空中连击；已经落定的，点「攻」追来的接着打，按「闪」追来的摆好架势等出手
+func _homing_arrive() -> void:
+	player.cam.fov_punch(-4.0)
 	Vfx.shockwave(player.center(), _fwd(), _col(), 0.9)
-	if _dash_atk:
-		_start_move(_dash_id)
-	elif _dash_homing and _is_launched(target):
+	if _is_launched(target) and not _m1_kit:
 		_launched = target
 		_start_move(JUG[0])
+	elif _dash_atk:
+		_start_move(ATK[0] if _m1_kit else _dash_id)
 	else:
 		_to_idle()
 		_face_target()
 
 
+# ---------- 御风突进（自由冲刺）----------
+# 2026-12-11 用户：「现在长按冲刺的时候，也会朝着目标冲刺移动过去，改掉，冲刺应该是自由的，不会朝着目标对象冲刺」。
+# 以前按住「闪」直接锁着目标冲到身前。现在只是飞得快：往哪儿冲全看摇杆（跟镜头，含俯仰），不碰锁定、不往人身上拐；
+# 冲的时候锁定镜头也不自动转（cam.duel_free），自己转镜头就是转方向。身前有人挡着会收住（_body_block），不会从人身上穿过去。
+
+func _dash_stick() -> Vector2:
+	var iv := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if demo_dash and iv.length() < 0.3:
+		return Vector2(0.0, -1.0)
+	return iv
+
+
+## 想冲：按住了「闪」（Player.sprinting）、摇杆推着（哪个方向都行）
+func _dash_wanted() -> bool:
+	if demo_dash:
+		return true
+	if not player.sprinting() or player.mp < DASH_MIN_MP or player.caster.busy() or player.is_dashing() or player.kit_drv:
+		return false
+	return _dash_stick().length() > 0.3
+
+
+## 在不在打架（不在 = 长按「闪」是平常的疾行，不耗灵力）：交战中 / 镜头锁着人 / 近处有真人对手 / 镜头前方 DASH_R 米内有怪
+func _dash_zone() -> bool:
+	if _alive(player.cam.lock) or (_alive(target) and engaged()):
+		return true
+	var t := Proj.pick_target(player, DASH_R, null)
+	if t == null:
+		return false
+	var d := (Proj.aim_of(t) - player.center()).normalized()
+	return _duel(t) or d.dot(-player.cam.look_basis().z) > 0.6
+
+
+## 摇杆推的方向落在世界里是哪边。平常同御空飞行（Player._fly_basis：默认俯视角 = 平飞）；镜头锁着人的时候镜头比默认俯视角平，
+## 照那套算一推前就往上爬十来度、从对手头顶上过去 —— 这时改成直接照镜头看的方向（锁定取景自己低看 LOCK_DIP，补回来）
+func _push_basis() -> Basis:
+	var cam := player.cam
+	if _alive(cam.lock):
+		return Basis.from_euler(Vector3(clampf(cam.pitch + LOCK_DIP, -1.4, 1.4), cam.yaw, 0.0))
+	return player._fly_basis()
+
+
+func _dash_dir() -> Vector3:
+	var iv := _dash_stick()
+	var w: Vector3 = _push_basis() * Vector3(iv.x, 0.0, iv.y)
+	return w.normalized() if w.length_squared() > 1e-4 else Vector3.ZERO
+
+
+func _start_dash() -> void:
+	_end_blade()
+	player.hero.set_glow(0.0, _col())
+	state = A.DASH
+	_t = 0.0
+	_dash_t = 0.0
+	_dash_at = _now()
+	_dash_homing = false
+	_dash_atk = false
+	_dash_cine = false
+	_ghost_t = 0.0
+	_queued = false
+	Combat.clear_hitstop()
+	rig.play("f_rush")
+	var c := player.center()
+	var d := _dash_dir()
+	if d == Vector3.ZERO:
+		d = -player.cam.look_basis().z
+	_dash_v = d * maxf(player.velocity.dot(d), DASH_SPD * 0.4)
+	Vfx.dash_start(c, d, _col(), 0.7)
+	Vfx.launch_ring(c, d, _col(), 0.6)
+	Sfx.play("dodge", -4.0, 0.95)
+	Sfx.play("swing_heavy", -11.0, 0.65)
+	var cam := player.cam
+	cam.fov_punch(8.0)
+	cam.kick_rush(0.7)
+	cam.add_trauma(0.08)
+
+
+func _tick_dash(cdt: float) -> void:
+	if _dash_homing:
+		_tick_homing(cdt)
+		return
+	_drives = true
+	_dash_t += cdt
+	var d := _dash_dir()
+	if d != Vector3.ZERO:
+		_dash_v = _dash_v.lerp(d * DASH_SPD * clampf(_dash_t / DASH_ACC, 0.5, 1.0), 1.0 - exp(-DASH_TURN * cdt))
+	drive_vel = _body_block(_dash_v)
+	var ceil_h: float = player.realm["ceiling"]
+	if ceil_h > 0.0:
+		drive_vel.y = minf(drive_vel.y, maxf((ceil_h + player.ground_ref - player.global_position.y) * 2.0, 0.0))      # 飞行高度上限（同 Player._air）
+	if _flat(_dash_v).length() > 2.0:
+		face_yaw = atan2(-_dash_v.x, -_dash_v.z)
+		has_face = true
+	var cam := player.cam
+	if drive_vel.length() > 12.0:      # 冲到人身前收住了：不出冲刺画面、不推镜头、不扣灵力
+		player.flight.air_dash(drive_vel, cdt)      # 2026-12-14 FL-03：原来这里每 0.04 秒拍一道人形残影（老的残影冲刺），换成超能飞行的突进画面
+		cam.duel_free(0.3)
+		cam.kick_rush(0.4)
+		cam.fov_punch(6.0)
+		player.mp = maxf(player.mp - DASH_MP * cdt, 0.0)
+		player.caster.hold_regen()
+	if _dash_atk:
+		# 真人斗法：对着人冲的途中按了攻击，贴上的这一刻踢出去（等不到也踢）
+		_dash_buf -= cdt
+		if not _alive(target) or _gd(target) <= Moves.PVP_MAG_R or _dash_buf <= 0.0:
+			_dash_kick()
+			drive_vel = _carry_v
+			return
+	if not _dash_wanted() or player.mp <= 0.0:
+		if _dash_atk:
+			_dash_kick()
+			drive_vel = _carry_v
+		else:
+			_dash_stop()
+
+
+## 冲着身前的人过去：到出手的距离收住，不从人身上穿过去（只去掉往人身上撞的那一截，擦身而过不管）
+func _body_block(v: Vector3) -> Vector3:
+	if not _alive(target) or _engage <= 0.0:
+		return v
+	var d := Proj.aim_of(target) - (player.global_position + Vector3(0.0, BODY_Y, 0.0))
+	var dl := d.length()
+	if dl < 0.1:
+		return v
+	var n := d / dl
+	var into := v.dot(n)
+	var g := dl - _gap(target)
+	var room := maxf(g, 0.0) * 10.0
+	if g < Moves.PVP_MAG_R and _duel(target):
+		# 真人斗法：冲着他去的，进了贴身距离就收在他身前（轻轻吸一下），不会从头顶 / 身侧蹭过去冲过头；往别处推的不管
+		var w := _flat(_dash_dir())
+		var fn := _flat(n)
+		if w.length_squared() > 0.01 and (fn.length() < 0.5 or w.normalized().dot(fn.normalized()) > 0.7):
+			return n * minf(room, DASH_SPD)
+	return v - n * (into - room) if into > room else v
+
+
+## 御风突进途中按「攻」。打怪：被打飞的接空中连击 / 追身，远处的冲过去打，近的冲刺攻击；
+## 真人斗法：带着冲势踢出去 —— 正对着人冲、还差几米的先记着（_tick_dash），贴上了再踢
+func _dash_strike() -> bool:
+	var t := _pick_target()
+	var duel := _neutral(t)
+	if not _m1_kit and _is_launched(_launched) and _reach(_launched):
+		_start_juggle()
+		return true
+	if not duel and _can_chase():
+		_start_chase()
+		return true
+	target = t
+	_engage = ENGAGE_KEEP
+	if duel:
+		var g := _gd(t)
+		if g > Moves.PVP_MAG_R and g < Moves.PVP_DASH_BUF and _heading(t) > 0.8:
+			_dash_atk = true
+			_dash_buf = DASH_BUF_T
+		else:
+			_dash_kick()
+		return true
+	if t != null and _gd(t) > MAGNET and not (_m1_kit and _m1_rooted(ATK[0])):
+		_start_rush()
+	else:
+		_dash_kick()
+	return true
+
+
+## 冲刺攻击（传承换了 M1 的打它的第一下）
+func _dash_kick() -> void:
+	_dash_atk = false
+	if target == null:
+		face_yaw = atan2(-_dash_v.x, -_dash_v.z) if _flat(_dash_v).length() > 2.0 else player.cam.yaw
+		has_face = true
+	if _pvp(target):
+		_opener = true         # 真人对打：冲过来的这一脚算「起手」，从起冲到判定不足 PVP_OPEN_T 的补一点前摇
+		_open_at = _dash_at
+	_start_move(ATK[0] if _m1_kit else _dash_id)
+
+
 ## 松开了 / 没灵力了：带着一点余速滑出去
 func _dash_stop() -> void:
-	if _dash_cine:
-		_fly_cine_end()
-	var v := drive_vel
+	var v := drive_vel if drive_vel != Vector3.ZERO else _dash_v
 	_to_idle()
 	player.velocity = v.limit_length(Player.AIR_SPEED * 1.6)
 
@@ -2627,10 +2827,13 @@ func otg_ready() -> bool:
 		return false
 	if not _alive(_downed) or not _downed.has_method("is_downed") or not bool(_downed.call("is_downed")):
 		return false
+	if _neutral(_downed) and _gd(_downed) > Moves.PVP_OTG_R:
+		return false      # 真人斗法：得自己先冲到坑边
 	return state == A.IDLE or state == A.GUARD or ((state == A.ATTACK or state == A.SMASH) and _hit_done)
 
 
-## 坠星踏：闪到它正上方（头顶有东西挡着就矮一点），整个人打直了砸下去，一脚踩进坑里
+## 坠星踏：跃到它正上方（头顶有东西挡着就矮一点），整个人打直了砸下去，一脚踩进坑里。
+## 2026-12-11 起是真跃上去（_stomp_up 秒划一道弧），以前是直接闪到头顶
 func _start_stomp() -> void:
 	var t := _downed
 	_otg_done = true
@@ -2650,21 +2853,19 @@ func _start_stomp() -> void:
 	var top := land + Vector3.UP * h
 	if not _legal(top, tc + Vector3.UP * 0.4):
 		top = land + Vector3.UP * 1.2
-	var old := player.center()
 	var col := _col()
-	Vfx.vanish(old, col)
-	player.warp_to(top, face_yaw)
-	Vfx.warp_line(old, top + Vector3(0.0, BODY_Y, 0.0), Color.WHITE.lerp(col, 0.5))
-	Vfx.dash_start(top + Vector3(0.0, BODY_Y, 0.0), Vector3.DOWN, col, 1.0)
-	_stomp_from = top
+	_stomp_from = player.global_position
+	_stomp_top = top
 	_stomp_to = land
 	_stomp_ph = 0
+	_stomp_up = clampf(_stomp_from.distance_to(top) / 110.0, 0.08, 0.36)
+	Vfx.dash_start(player.center(), (top - _stomp_from).normalized() if top.distance_to(_stomp_from) > 0.1 else Vector3.UP, col, 0.9)
 	state = A.STOMP
 	_t = 0.0
 	_queued = false
 	_buf_at = -10.0
-	_iframe = maxf(_iframe, Moves.OTG_DIVE_T + 0.2)
-	rig.play("f_dk")
+	_iframe = maxf(_iframe, _stomp_up + Moves.OTG_DIVE_T + 0.2)
+	rig.play("f_rush")
 	Sfx.play("dodge", -6.0, 1.3)
 	Sfx.play("swing_heavy", -4.0, 0.75)
 	var cam := player.cam
@@ -2676,8 +2877,18 @@ func _start_stomp() -> void:
 func _tick_stomp(cdt: float) -> void:
 	_drives = true
 	if _stomp_ph == 0:
-		var e := clampf(_t / Moves.OTG_DIVE_T, 0.0, 1.0)
-		player.global_position = _stomp_from.lerp(_stomp_to, e * e)      # 越砸越快
+		var e := clampf((_t - _stomp_up) / Moves.OTG_DIVE_T, 0.0, 1.0)
+		if _t < _stomp_up:
+			# 跃起：先往上再往前，一道弧翻到它头顶
+			var u := _t / _stomp_up
+			u = 1.0 - (1.0 - u) * (1.0 - u)
+			var mid := Vector3(lerpf(_stomp_from.x, _stomp_top.x, 0.3), maxf(_stomp_from.y, _stomp_top.y), lerpf(_stomp_from.z, _stomp_top.z, 0.3))
+			player.global_position = _stomp_from.lerp(mid, u).lerp(mid.lerp(_stomp_top, u), u)
+		else:
+			if rig.last_name != "f_dk":
+				rig.play("f_dk")
+				Vfx.dash_start(player.center(), Vector3.DOWN, _col(), 1.0)
+			player.global_position = _stomp_top.lerp(_stomp_to, e * e)      # 越砸越快
 		player.velocity = Vector3.ZERO
 		_trail_ghosts(cdt, 0.05 if Vfx.lite else 0.03)
 		player.cam.kick_rush(1.0)
@@ -3203,7 +3414,9 @@ func tick(dt: float) -> void:
 		target = null
 	if _launched != null and not _alive(_launched):
 		_launched = null
-	if player.ult.active or player.dun_active:
+	# 2026-12-11 疾行（化作光剑）途中按「攻」：现身出手。以前这一下会被吞掉（刚起手就被收回待机）
+	var break_dun := not player.ult.active and not player.is_dashing() and (state == A.ATTACK or state == A.RUSH)
+	if player.ult.active or (player.dun_active and not break_dun):
 		if state != A.IDLE:
 			_to_idle()
 		_upkeep(dt, cdt)
@@ -3224,16 +3437,14 @@ func tick(dt: float) -> void:
 			_hold_used = true
 			target = _launched
 			_start_finisher()
-		elif state == A.IDLE or state == A.RUSH or state == A.DASH:
+		elif state == A.IDLE or state == A.RUSH or (state == A.DASH and not _dash_homing):
 			_start_charge()
 		elif state == A.ATTACK and _hit_done and str(_atk.get("next", "")) != "":
 			_start_charge(true)
 
-	# 御风突进：有目标时按住「闪」，高速冲到它身前
-	if state == A.IDLE and _dash_wanted() and not player.dun_active:
-		var dt_t := _dash_target()
-		if dt_t != null and Proj.aim_of(dt_t).distance_to(player.center()) - _gap(dt_t) > 3.0:
-			_start_dash(dt_t, false)
+	# 御风突进：打架时按住「闪」+ 推摇杆，往推的方向高速飞
+	if state == A.IDLE and _dash_wanted() and not player.dun_active and _dash_zone():
+		_start_dash()
 
 	# 聚气：长按护体（没人在打自己时）就转入聚气；键盘上 V 仍然可以直接聚
 	var by_guard := _guard_gather()
@@ -3329,7 +3540,9 @@ func _upkeep(dt: float, cdt: float) -> void:
 	# 朝目标的仰俯：突进 / 出手时身体对准斜上斜下的目标
 	var want := 0.0
 	if state == A.STOMP and _stomp_ph == 0:
-		want = -1.35      # 坠星踏：脚朝下直着砸
+		want = -1.35 if _t >= _stomp_up else 0.5      # 坠星踏：跃起，再脚朝下直着砸
+	elif state == A.DASH and not _dash_homing:
+		want = clampf(atan2(_dash_v.y, maxf(_flat(_dash_v).length(), 0.5)), -1.0, 1.0)      # 御风突进：身体顺着飞的方向，不对着目标
 	elif _alive(target) and (state == A.RUSH or state == A.DASH or state == A.ATTACK or state == A.SMASH):
 		var d := Proj.aim_of(target) - (player.global_position + Vector3(0.0, BODY_Y, 0.0))
 		want = clampf(atan2(d.y, maxf(_flat(d).length(), 0.5)), -1.2, 1.2)
@@ -3349,7 +3562,8 @@ func _upkeep_lock() -> void:
 		_lock_node = null   # 别人（剑冢）在锁：不碰
 		return
 	var want: Node3D = null
-	if engaged() and _alive(target) and Proj.aim_of(target).distance_to(player.center()) < 80.0 and not Proj.hidden(target):      # 隐身的远端玩家不锁（2026-12-02 凡阶 3C）
+	var free := state == A.DASH and not _dash_homing and _engage <= 0.0      # 早就没在打了、只是在冲：别再把镜头扯回老目标身上
+	if engaged() and not free and _alive(target) and Proj.aim_of(target).distance_to(player.center()) < 80.0 and not Proj.hidden(target):      # 隐身的远端玩家不锁（2026-12-02 凡阶 3C）
 		want = target
 	if want != null:
 		cam.lock = want
@@ -3386,22 +3600,34 @@ func _face_target() -> void:
 
 
 func _tick_rush(cdt: float) -> void:
-	if not _alive(target):
+	if not _alive(target) or _neutral(target):
 		_to_idle()
 		return
 	_drives = true
 	var dir := _dir_to(target)
-	var spot := _stick_point(target, dir)
-	var to := spot - player.global_position
+	var to := _stick_point(target, dir) - player.global_position
 	var dl := to.length()
+	var mv := to.normalized() if dl > 1e-3 else dir
 	face_yaw = atan2(-dir.x, -dir.z)
 	has_face = true
-	drive_vel = to.normalized() * minf(RUSH_SPD, dl / maxf(cdt, 1e-3))
-	_trail_ghosts(cdt, 0.04)
-	if dl < 1.0 or _t > 1.1:
+	var spd := RUSH_FAR_SPD * clampf(_t / DASH_ACC, 0.5, 1.0) if _rush_far else RUSH_SPD
+	drive_vel = mv * minf(spd, dl / maxf(cdt, 1e-3))
+	_trail_ghosts(cdt, 0.03 if _rush_far else 0.04)
+	var cam := player.cam
+	if _rush_far:
+		cam.kick_rush(0.6)
+		cam.fov_punch(9.0)
+	if _dash_cine and dl > 3.0:
+		_fly_cine(mv, 0.1, 0.85)      # 冲着就一直续
+	if dl < 1.0 or _t > 1.4:
 		_fly_cine_end()
-		player.cam.fov_punch(-3.0)
-		_start_attack(0)
+		cam.fov_punch(-4.0 if _rush_far else -3.0)
+		if _rush_far:
+			Vfx.shockwave(player.center(), _fwd(), _col(), 0.9)
+		if _rush_far and not _m1_kit:
+			_start_move(_dash_id)      # 远处扑过来的头一下：冲刺攻击
+		else:
+			_start_attack(0)
 
 
 ## 突进 / 重击冲刺沿途的残影
@@ -3419,6 +3645,8 @@ func _flurry_hit() -> void:
 	var sgn := -1.0 if _flurry_n % 2 == 0 else 1.0
 	_flash_step(sgn * randf_range(1.7, 2.6), randf_range(-0.8, 1.4))
 	rig.play(["f1", "f2", "f3", "f4"][_flurry_n % 4])
+	if _duel(t) and not _reach(t):
+		return      # 真人斗法：人已经脱开了，这一下打空
 	var c := Proj.aim_of(t)
 	var kd := _dir_to(t)
 	var dmg := _base() * 0.22
@@ -3448,13 +3676,18 @@ func _tick_attack(cdt: float) -> void:
 			var od := _dir_to(target)
 			face_yaw = atan2(-od.x, -od.z)
 			has_face = true
-			drive_vel = ((_stick_point(target, od) - player.global_position) * 12.0).limit_length(40.0)
+			if _stuck(target):
+				drive_vel = ((_stick_point(target, od) - player.global_position) * 12.0).limit_length(40.0)
+			elif not _rooted:
+				drive_vel = _glide(cdt)
 		if _open_hold <= 0.0:
 			rig.play(a["seq"])
 			if a["limb"] == "sw":
 				_blade_on()
 			Sfx.play("swing_heavy" if int(a["tier"]) >= 1 else "swing", -7.0, 1.15)
 		return
+	var duel := _neutral(target)
+	var stuck := _stuck(target)
 	if _flurry_left > 0:
 		# 乱舞进行中：正招的计时先按住
 		_t = 0.0
@@ -3462,6 +3695,8 @@ func _tick_attack(cdt: float) -> void:
 		if not _alive(target):
 			_flurry_left = 0
 		else:
+			if duel and stuck:
+				drive_vel = ((_stick_point(target, _dir_to(target)) - player.global_position) * 8.0).limit_length(22.0)
 			_flurry_cd -= cdt
 			if _flurry_cd <= 0.0:
 				_flurry_cd = 0.075
@@ -3473,25 +3708,48 @@ func _tick_attack(cdt: float) -> void:
 		return
 	if not _alive(target) and not _hit_done and float(a.get("lunge_v", 0.0)) > 0.0 and _t >= float(a.get("dash_at", 0.0)) and not _rooted:
 		drive_vel = _fwd() * float(a["lunge_v"])      # 2026-11-24 一闪这类突进招：没有目标就朝前冲出去斩
-	if _alive(target) and not _rooted:
+	elif not _alive(target) and not _rooted and _carry_v != Vector3.ZERO:
+		drive_vel = _glide(cdt)      # 御风突进里对着空气出手：带着冲势滑出去
+	if duel and not stuck and not _rooted:
+		# 2026-12-11 真人斗法、还没贴上：不追人，带着势头滑、摇杆还能挪；带突进的招朝按下那一刻的方向直冲一段
+		var dd := _dir_to(target)
+		face_yaw = atan2(-dd.x, -dd.z)
+		has_face = true
+		drive_vel = _duel_lunge(a, hit_t, cdt) if bool(a.get("lunge", false)) and not _hit_done else _glide(cdt)
+	elif _alive(target) and not _rooted:
 		var dir := _dir_to(target)
 		face_yaw = atan2(-dir.x, -dir.z)
 		var flying := _is_launched(target)
 		var to := (_intercept_point(target, hit_t - _t) if flying and not _hit_done else _stick_point(target, dir)) - player.global_position
 		if not _hit_done and _t < float(a.get("dash_at", 0.0)):
 			drive_vel = Vector3.ZERO      # 2026-11-25 崩山这类：先原地蓄势，到 dash_at 才冲出去
+		elif not _hit_done and _duel(target) and bool(a.get("rear", false)):
+			# 真人斗法的绕身击：不闪到背后，贴着身子快步绕过去打
+			var od2 := dir.rotated(Vector3.UP, _flank * 1.7 * cdt / maxf(hit_t, 0.05))
+			drive_vel = ((_stick_point(target, od2) - player.global_position) / maxf(cdt, 1e-3)).limit_length(Moves.PVP_MAG_SPD)
 		elif not _hit_done:
 			# 出手前吸到身前：保证判定时刻刚好到位（追还在飞的对手、带着冲势的冲刺攻击要快得多）
-			drive_vel = (to / maxf(hit_t - _t, 0.02)).limit_length(150.0 if flying or move_id == _dash_id or bool(a.get("lunge", false)) else 80.0)
+			var quick: bool = flying or move_id == _dash_id or bool(a.get("lunge", false))
+			var vmax := 150.0 if quick else 80.0
+			if duel:
+				vmax = Moves.PVP_MAG_SPD * (1.5 if quick else 1.0)
+			drive_vel = (to / maxf(hit_t - _t, 0.02)).limit_length(vmax)
 			# 2026-11-24：一帧走的路不超过离出手位置的距离（长帧 —— 头一回放某个特效现编着色器、截图 —— 时一步冲过头，判定那一下就够不着了）
 			drive_vel = drive_vel.limit_length(to.length() / maxf(player.get_process_delta_time(), 0.001))
 		elif not flying or _juggled(target):
 			drive_vel = (to * 8.0).limit_length(22.0)  # 打中后跟着对手被打退的势头贴住（浮空的也贴住）
+		if duel:
+			_carry_v = drive_vel.limit_length(Moves.PVP_GLIDE)      # 人脱开了接着滑，不突然弹一下
 	elif _alive(target) and a.has("proj"):
 		# 放飞行道具的招：人留在原地，只转身朝着目标（剑气 / 飞剑由技能脚本朝目标放）
 		var pd := _dir_to(target)
 		face_yaw = atan2(-pd.x, -pd.z)
 		has_face = true
+	if a.has("kdrive") and player.kit != null and is_instance_valid(player.kit) and player.kit.has_method("move_drive"):
+		# 2026-12-14 招式自己带走位（英雄表 kdrive；苍鸿 M1 的后跃 / 御剑 / 腾空俯冲）：技能脚本给这一帧的速度，Vector3.INF = 照上面算的走
+		var kv: Vector3 = player.kit.call("move_drive", move_id, cdt)
+		if kv != Vector3.INF:
+			drive_vel = kv
 	if not _hit_done and _t >= hit_t:
 		_hit_done = true
 		_resolve(a, _knock_dir(str(a.get("launch", "")), _fwd()) if a.has("launch") else _fwd(), 1.0)
@@ -3519,10 +3777,24 @@ func _tick_attack(cdt: float) -> void:
 		_to_idle()
 
 
+## 真人斗法：带突进的招（英雄表 lunge）—— 到 dash_at 那一刻朝对手当时的位置直冲，最多 PVP_LUNGE_R 米，途中不拐弯
+func _duel_lunge(a: Dictionary, hit_t: float, cdt: float) -> Vector3:
+	if _t < float(a.get("dash_at", 0.0)):
+		return Vector3.ZERO
+	if _lunge_v == Vector3.ZERO:
+		var d := Proj.aim_of(target) - (player.global_position + Vector3(0.0, BODY_Y, 0.0))
+		var far := clampf(d.length() - _gap(target), 0.0, Moves.PVP_LUNGE_R)
+		_lunge_v = d.normalized() * minf(far / maxf(hit_t - _t, 0.05), 110.0)
+		_carry_v = _lunge_v.limit_length(Moves.PVP_GLIDE)
+	return _lunge_v * clampf((hit_t - _t) / maxf(cdt, 1e-3) + 1.0, 0.0, 1.0)
+
+
 func _tick_charge(dt: float) -> void:
 	_drives = true
 	_charge += dt
 	_face_target()
+	if _duel(target):
+		drive_vel = _glide(dt, Moves.PVP_CHARGE_MOVE)      # 真人斗法：蓄着力能慢慢挪
 	var k := charge_k()
 	if k >= Moves.BRK_AT and not _brk_cued:
 		# 蓄到破防线：拳头上金光一闪（这之后松手，对手护体挡不住）
@@ -3569,6 +3841,10 @@ func _tick_smash(cdt: float) -> void:
 		has_face = true
 		var spd := clampf(dl / 0.12, 78.0, SMASH_FLY_SPD) if _sm_fly_far else 78.0
 		drive_vel = to.normalized() * minf(spd, dl / maxf(cdt, 1e-3))
+		if not _stuck(target):
+			# 真人斗法：没贴上就朝松手那一刻的方向直蹿（只蹿完剩下的时间：帧率低时最后一帧不多冲出去）
+			drive_vel = _lunge_v * clampf((_sm_fly_max - _t) / maxf(cdt, 1e-3) + 1.0, 0.0, 1.0)
+			_carry_v = _lunge_v.limit_length(Moves.PVP_GLIDE)
 		_trail_ghosts(cdt, 0.02 if _sm_fly_far else 0.03)
 		if dl < 0.9 or _t > _sm_fly_max:
 			_fly_cine_end()
@@ -3585,7 +3861,8 @@ func _tick_smash(cdt: float) -> void:
 		if _alive(target):
 			face_yaw = atan2(-flat.x, -flat.z)
 			has_face = true
-			drive_vel = ((_stick_point(target, flat) - player.global_position) * 12.0).limit_length(40.0)
+			if _stuck(target):
+				drive_vel = ((_stick_point(target, flat) - player.global_position) * 12.0).limit_length(40.0)
 		if _open_hold <= 0.0:
 			rig.play(sm["seq"])
 			Sfx.play("swing_heavy", -3.0, 0.9)
@@ -3595,7 +3872,10 @@ func _tick_smash(cdt: float) -> void:
 		var s_dir := kd if _chase else flat
 		var spot := Proj.aim_of(target) - s_dir * _gap(target, Proj.aim_of(target) - s_dir * 10.0) - Vector3(0.0, BODY_Y, 0.0)
 		spot.y = maxf(spot.y, 0.0)
-		drive_vel = ((spot - player.global_position) / maxf(hit_t - _t, 0.02)).limit_length(140.0)
+		if _stuck(target):
+			drive_vel = ((spot - player.global_position) / maxf(hit_t - _t, 0.02)).limit_length(Moves.PVP_MAG_SPD * 1.5 if _neutral(target) else 140.0)
+		else:
+			drive_vel = _glide(cdt)
 		face_yaw = atan2(-flat.x, -flat.z)
 	if not _hit_done and _t >= hit_t:
 		_hit_done = true
@@ -3773,7 +4053,7 @@ func _resolve(a: Dictionary, kd: Vector3, mul: float) -> void:
 			var heavy: bool = a.get("heavy", int(a["tier"]) >= 1)
 			var launch: String = a.get("launch", "")
 			# 连段越长伤害越低（只数拳脚命中的下数）
-			var dmg := _base() * float(a["dmg"]) * mul * Moves.dmg_scale(_string_n) * _layer_dk(t)
+			var dmg := _base() * float(a["dmg"]) * mul * Moves.dmg_scale(_string_n) * _layer_dk(t) * _kit_dk()
 			var info := {"dmg": dmg, "dir": kd, "kb": float(a["kb"]) * _kbm(heavy or launch != ""), "stun": a["stun"], "launch": launch, "heavy": heavy,
 					"contact": contact, "stop": a["stop"], "pst": dmg * 0.6, "step": step, "air": true, "swing": kd,
 					"gd": a.get("gd", 1.0), "brk": a.get("brk", false), "pstun": a.get("pstun", 0.0), "freeze": a.get("freeze", 0.0)}
@@ -3787,11 +4067,13 @@ func _resolve(a: Dictionary, kd: Vector3, mul: float) -> void:
 				pvp_stat["prot_whiffs"] = int(pvp_stat["prot_whiffs"]) + 1
 			if res == 1:
 				_fx_blocked(contact, dn)
+				_mag_until = _clock + Moves.PVP_MAG_T
 				hit = true
 			elif res >= 0:
 				_string_n += 1
 				_fx_hit(t, a, contact, kd, dmg, res == 2)
 				hit = true
+				_mag_until = _clock + Moves.PVP_MAG_T      # 真人斗法：打中了，吸附放宽一会儿
 				if t.has_method("body_reach") and not _pvp(t):
 					_cleave(t, a, info, contact, from, kd)      # 2026-11-30 打野怪：挤在旁边的一起挨
 				if launch != "" and _is_launched(t):
@@ -3919,7 +4201,7 @@ func _resolve_area(a: Dictionary, kd: Vector3, mul: float) -> bool:
 		if not _seen(from, ec):
 			continue
 		var contact := ec - dir * minf(br, 0.8)
-		var info := {"dmg": dmg * _layer_dk(e), "dir": dir, "kb": float(a["kb"]) * _kbm(heavy or launch != ""), "stun": a["stun"], "launch": launch, "heavy": heavy,
+		var info := {"dmg": dmg * _layer_dk(e) * _kit_dk(), "dir": dir, "kb": float(a["kb"]) * _kbm(heavy or launch != ""), "stun": a["stun"], "launch": launch, "heavy": heavy,
 				"contact": contact, "stop": a["stop"], "pst": dmg * 0.6, "step": step, "air": true, "swing": dir,
 				"gd": a.get("gd", 1.0), "brk": a.get("brk", false), "pstun": a.get("pstun", 0.0), "freeze": a.get("freeze", 0.0),
 				"inh": _layer_moves.has(move_id)}      # 2026-12-03 传承的招：被打飞砸地 / 撞墙只算 CRASH_INH（见 _crash_ground）
@@ -3958,6 +4240,8 @@ func _seen(from: Vector3, tc: Vector3) -> bool:
 func _hit_target(t: Node3D, info: Dictionary) -> int:
 	if t.has_method("air_hit"):
 		var r: int = t.air_hit(player, info)
+		if r == 0 or r == 2:
+			_link_hit(t)      # 真人斗法（拳）：打进连段了，接下来追身 / 冲过去接照打怪那套（拳脚、技能、坠星踏都算）
 		return r
 	var kd: Vector3 = info["dir"]
 	return Proj.hurt(player, t, float(info["dmg"]), kd, _col(), bool(info["heavy"]))
@@ -4315,7 +4599,7 @@ func _tick_gslide(cdt: float) -> void:
 			Vfx.line_sparks(player.center() - back * 0.3, -back, Color.WHITE.lerp(_col(), 0.5), 3, sp * 0.6, 25.0, 0.22)
 
 
-## 瞬身：闪到对手背后，画面骤慢，对手这一下打空
+## 瞬身：闪到对手背后，画面骤慢，对手这一下打空（2026-12-11 起真人斗法里人不挪位置，只是躲开这一下）
 ## 耗灵力；VANISH_KEEP 秒内连着瞬身，下一次的窗口更窄。落点过 safe_spot：背后不行就换到侧面 / 上方，都不行就原地闪过这一下。
 ## 之后 COUNTER_T 秒内点攻击 = 瞬身反击
 func _vanish_counter(src: Node3D, ranged: bool) -> void:
@@ -4333,12 +4617,18 @@ func _vanish_counter(src: Node3D, ranged: bool) -> void:
 	var away := _flat(sc - from_c)
 	away = away.normalized() if away.length_squared() > 1e-4 else _fwd()
 	var spot := Vector3.INF
-	if ranged:
+	var duel := _duel(src)
+	if duel:
+		pass
+	elif ranged:
 		# 远程剑气：就地侧闪一步
 		spot = safe_spot(from_c, player.global_position + away.cross(Vector3.UP) * 3.0)
 	else:
 		spot = safe_spot(sc, sc + away * (_gap(src, sc + away * 10.0) + 0.3) - Vector3(0.0, BODY_Y, 0.0))
-	Vfx.vanish(from_c, _col())
+	if duel:
+		Vfx.body_ghost(player.visual, Color.WHITE.lerp(_col(), 0.5), 0.6, 0.35)
+	else:
+		Vfx.vanish(from_c, _col())
 	Vfx.perfect_dodge(from_c, sc, _col())
 	if spot != Vector3.INF:
 		var look := _flat(sc - spot)
@@ -4394,7 +4684,7 @@ func _hurt(_src: Node3D, info: Dictionary, dir: Vector3, heavy: bool) -> void:
 	var swing := dir.cross(Vector3.UP)
 	swing = swing.normalized() if swing.length_squared() > 1e-4 else Vector3.RIGHT
 	Combat.hitstop(0.1 if heavy else 0.06)
-	Sfx.play("hit_heavy" if heavy else "hit", 0.0, 0.85)
+	Sfx.play("hurt", 1.0 if heavy else -1.5, 0.9 if heavy else 1.05)
 	_flash = 1.0
 	_flash_on = true
 	player.hit_shake(0.1)
@@ -5113,7 +5403,7 @@ func _tick_gather(dt: float, held: bool) -> void:
 ## 觉醒：气浪震开身边的对手，一段时间内伤害提高、追击不耗灵力、对波更有力
 func _awaken() -> void:
 	awaken = 0.0
-	awake_t = _awake_dur
+	awake_t = _awake_dur + _kit_awake_bonus()      # 2026-12-17 武器 Lv25 起觉醒 +3 秒（weapon_xp/wx_skill.gd）
 	_awake_fx_start()
 	_to_idle()
 	# 2026-11-25 英雄的觉醒演出（scripts/awaken_cine.gd：蓄势特写 → 黑白漫画冲击帧 → 放开）：只有本机主角、英雄表里有起手招（awake_move）时才演。
@@ -5285,7 +5575,7 @@ func _try_parry(src: Node3D, info: Dictionary) -> int:
 	return 2
 
 
-## 招架成功：剑上一声脆响 → 闪到对手身后 → 反斩（击倒）。对手：AI 这一下打空、露破绽；真人那边收到「你被招架了」自己硬直 0.5 秒（net.gd 的 _hit_res）
+## 招架成功：剑上一声脆响 → 闪到对手身后（真人斗法不闪，当场反斩）→ 反斩（击倒）。对手：AI 这一下打空、露破绽；真人那边收到「你被招架了」自己硬直 0.5 秒（net.gd 的 _hit_res）
 func _parry_counter(src: Node3D, info: Dictionary) -> void:
 	var col := _col()
 	var c: Vector3 = info.get("contact", player.center() + _fwd() * 0.6)
@@ -5300,8 +5590,10 @@ func _parry_counter(src: Node3D, info: Dictionary) -> void:
 	var from_c := player.center()
 	var away := _flat(sc - from_c)
 	away = away.normalized() if away.length_squared() > 1e-4 else _fwd()
-	var spot := safe_spot(sc, sc + away * (_gap(src, sc + away * 10.0) + 0.3) - Vector3(0.0, BODY_Y, 0.0))
-	Vfx.vanish(from_c, col)
+	var spot := Vector3.INF
+	if not _duel(src):
+		spot = safe_spot(sc, sc + away * (_gap(src, sc + away * 10.0) + 0.3) - Vector3(0.0, BODY_Y, 0.0))
+		Vfx.vanish(from_c, col)
 	if spot != Vector3.INF:
 		var look := _flat(sc - spot)
 		var yaw := atan2(-look.x, -look.z) if look.length_squared() > 0.01 else face_yaw

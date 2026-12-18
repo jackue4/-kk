@@ -11,7 +11,8 @@ uniform vec2 size = vec2(8.0, 7.0);              // 门洞宽 / 高（米）
 uniform vec3 rim_a = vec3(1.0, 0.66, 0.88);      // 屏幕色（sRGB）
 uniform vec3 rim_b = vec3(1.0, 0.90, 0.62);
 uniform float ripple = 0.006;                    // 靠边的画面荡多大（屏幕比例）
-uniform float live = 1.0;                        // 0 = 那边还没画出来：只显示一层流光，不取画面
+uniform float live = 1.0;                        // PF-84：0 = 低内存档的静态门（没有副本视口）：只显示一层流光，不取画面；实时门恒为 1，画面和原来一样（最多差一点浮点舍入）
+
 
 void fragment() {
 	vec2 m = vec2(UV.x * size.x, (1.0 - UV.y) * size.y);
@@ -32,6 +33,7 @@ void fragment() {
 	sp = smoothstep(0.84, 0.9, sp) * (0.25 + 0.75 * rim_k);
 	// 整面一层很淡的亮带，几秒扫过一次（看得出是一道门，不是一个洞）
 	float sweep = exp(-pow((m.x - mod(t * 3.2, size.x * 3.0) + size.x) * 0.55, 2.0)) * 0.10;
+	// 透视门的底色取自对面视口，流光叠在实时画面上（live = 0 时底色换成一层淡粉金，参考 HEAD 版流光门面）。
 	vec3 base = mix(rim_a * 0.55 + vec3(0.25), v, live);
 	vec3 c = base * (1.0 - glow * 0.45) + rim * glow * 0.95 + vec3(1.0, 0.96, 0.86) * (sp * 0.9 + sweep);
 	c = clamp(c, vec3(0.0), vec3(1.0));

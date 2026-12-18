@@ -509,7 +509,7 @@ static func dipper(c: Vector3, fwd: Vector3, aw: bool, hold := 0.45) -> void:
 			Vfx._stroke(pts[i - 1], pts[i], p["star"], 0.07, hold * 0.8, 0.15)
 		Vfx._stroke(pts[3], pts[6], p["star"], 0.07, hold * 0.8, 0.15))
 	QiFx.wave(Vector3(c.x, floor_at(c.x, c.z), c.z) if c.y - floor_at(c.x, c.z) < 4.0 else c, 4.0, p["mid"], 0.45, false, 0.04)
-	Sfx.play("blade_draw", -6.0, 1.4)
+	Sfx.play("elem_light_cast", -6.0, 1.12)
 
 
 ## 吃下：身边一圈影子炸开 + 星屑（北斗由 dipper 管）

@@ -404,7 +404,7 @@ func _fx_eat(aw: bool) -> void:
 		TyFx.silk_flash(c, c + Vector3(cos(a), -0.35, sin(a)) * 4.0, aw, 0.1)
 	Vfx.space_ring(c, 2.0, TyFx.pal(aw)["core"], 0.4, 0.04)
 	HeroFx.send(player, FX_EAT, c, Vector3.UP, 1000.0 if aw else 0.0)
-	Sfx.play("blade_draw", -8.0, 1.4)
+	Sfx.play("elem_thread_cast", -8.0, 1.12)
 
 
 ## 觉醒开场：网盘张开、四周射出一圈银丝钉在地上（六根绊丝）
@@ -472,7 +472,7 @@ func _shoot(aw: bool) -> void:
 				"cap": AE_CAP if aw else E_CAP, "gen": _gen})
 		HeroFx.send(player, FX_SILK, from, d * E_RANGE * 0.5, 0.0 + 100.0 * 0.0 + (1000.0 if aw else 0.0))
 	Vfx.space_ring(from, 0.8, TyFx.pal(aw)["core"], 0.25, 0.03)
-	Sfx.play("blade_draw", -6.0, 1.6 if aw else 1.4)
+	Sfx.play("inh_tianluo_yinsi_sig", -3.0)
 	_st("shot", n)
 
 
@@ -734,7 +734,7 @@ func _pin() -> void:
 		s.call("set_ends", from, tc)
 		s.call("set_glow", 0.8)
 	TyFx.pin_fx(tc, aw, 1.2)
-	Sfx.play("blade_draw", -5.0, 1.1)
+	Sfx.play("elem_thread_cast", -5.0, 1.03)
 	_st("pin")
 	if aw:
 		# 傀儡丝：钉住 → 往上一挑（0.55）→ 0.3 秒后从头顶抡过去砸到身后（0.55）
@@ -881,7 +881,7 @@ func _throw_net(aw: bool) -> void:
 		_traps.append(trap)
 		_nets.append({"n": trap, "landed": false, "tick": 1.0, "aw": aw, "inside": {}})
 	TyFx.silk_flash(_hand(), c + Vector3.UP * 3.0, aw, 0.15, 0.1, 0.5)
-	Sfx.play("blade_draw", -6.0, 0.9)
+	Sfx.play("elem_thread_cast", -6.0, 0.97)
 	_st("net")
 
 
@@ -930,7 +930,7 @@ func _reel() -> void:
 	if hits > 0:
 		Combat.hitstop(0.05, 0.03)
 		player.cam.impact(0.18)
-	Sfx.play("blade_draw", -4.0, 0.7)
+	Sfx.play("elem_thread_cast", -4.0, 0.91)
 	Sfx.play("punch_heavy", -6.0, 0.8)
 	_st("reel")
 	_st("reel_hit", hits)
@@ -978,7 +978,7 @@ func _cocoon_begin() -> void:
 	_act["a0"] = a0
 	_act["cocoon"] = cn
 	_act["silk"] = s
-	Sfx.play("blade_draw", -3.0, 0.8)
+	Sfx.fin("tianluo_yinsi", AR_COCOON)
 	_st("cocoon")
 
 
@@ -1134,7 +1134,7 @@ func _swing_begin() -> void:
 	sw_vmax = 0.0
 	player.air.rig.play("ty33_swing")
 	HeroFx.send(player, FX_SWING, anc, c - anc, SW_MAX_T)
-	Sfx.play("blade_draw", -6.0, 1.25)
+	Sfx.play("elem_thread_cast", -6.0, 1.07)
 	_st("swing")
 	_st("swing_air" if hit.is_empty() else "swing_pin")
 
@@ -1179,7 +1179,7 @@ func _release() -> void:
 	player.cam.fov_punch(4.0)
 	player.air.rig.play("ty33_fling")
 	HeroFx.send(player, FX_SWING, anc, Vector3.UP, 0.0)
-	Sfx.play("whoosh_fist", -6.0, 1.3)
+	Sfx.play("elem_thread_cast", -6.0, 1.09)
 	_st("release")
 
 

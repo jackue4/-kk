@@ -57,6 +57,8 @@ const SWEEP_T := 0.13            # 一刀扫过去用多久（命中落在正中
 const FLY_MIN := 0.035           # 飞过去最少用多久
 const HOLD_T := 0.05             # 扫完停一下再回
 const RECALL_RATE := 11.0        # 归剑：飞回身边的快慢
+const GUIDE_POS := 60.0          # 被招式领着走（guide）时跟得多紧
+const GUIDE_ROT := 28.0
 
 var tier := 0
 var awake := false
@@ -77,6 +79,10 @@ var _sk_span := 2.6
 var _sk_fly := 0.07
 var _sk_from := Transform3D.IDENTITY
 var _recall_t := 0.0
+var _gd_t := 0.0                 # 招式编排领着刀走（guide）：还剩多久，每帧续
+var _gd_xf := Transform3D.IDENTITY
+var _gd_k := 1.0                 # 领着走时刀放大几倍
+var _k_now := 1.0                # 现在的大小倍数（慢慢追上去 / 落回 1）
 
 
 ## 境界序号 → 品质档
@@ -227,6 +233,25 @@ func strike(point: Vector3, fwd: Vector3, swing: Vector3, span_deg := 150.0, lea
 	_recall_t = 0.0
 
 
+## 领着走（招式编排用，见 heroes/cg_m1.gd：三段御剑、四段人剑合一往下扎）：接下来 sec 秒刀紧跟到 grip（握把的位置）、
+## 刀尖朝 dir、放大 k 倍，刀面尽量朝着镜头。每帧续；不续了自己飞回身边。出手扫刀（strike）时扫刀优先
+func guide(grip: Vector3, dir: Vector3, sec := 0.12, k := 1.0) -> void:
+	if not is_floating():
+		return
+	var y := dir.normalized() if dir.length_squared() > 1e-6 else Vector3.UP
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var z := cam.global_position - grip if cam != null else Vector3.BACK
+	z -= y * z.dot(y)
+	if z.length_squared() < 1e-4:
+		z = Vector3.UP - y * y.y
+		if z.length_squared() < 1e-4:
+			z = Vector3.RIGHT
+	z = z.normalized()
+	_gd_xf = Transform3D(Basis(y.cross(z).normalized(), y, z), grip)
+	_gd_t = maxf(sec, 0.02)
+	_gd_k = clampf(k, 0.5, 3.0)
+
+
 ## 归剑：t 秒内飞回身边（比平时跟得紧）
 func recall(t := 0.3) -> void:
 	_recall_t = maxf(t, 0.15)
@@ -290,9 +315,17 @@ func _tick_float(dt: float) -> void:
 			_sk_t = -1.0
 			direct = false
 			want = _rest_xf()
+	elif _gd_t > 0.0:
+		# 被招式领着走：跟得很紧（人一秒冲几十米，慢了刀就落在后面）
+		_gd_t -= dt
+		want = _gd_xf
+		kp = GUIDE_POS
+		kr = GUIDE_ROT
+		if _gd_t <= 0.0:
+			_recall_t = maxf(_recall_t, 0.25)
 	else:
 		want = _rest_xf()
-	if _recall_t > 0.0 and _sk_t < 0.0:
+	if _recall_t > 0.0 and _sk_t < 0.0 and _gd_t <= 0.0:
 		_recall_t -= dt
 		kp = RECALL_RATE
 		kr = RECALL_RATE
@@ -304,6 +337,7 @@ func _tick_float(dt: float) -> void:
 		var ar := 1.0 - exp(-kr * dt)
 		var q := _fx.basis.get_rotation_quaternion().slerp(want.basis.get_rotation_quaternion(), ar)
 		_fx = Transform3D(Basis(q), _fx.origin.lerp(want.origin, ap))
-	var g := _fx * Transform3D(Basis.from_scale(Vector3.ONE * FLOAT_SCALE), Vector3.ZERO) * Transform3D(Basis.IDENTITY, Vector3(0.0, -Y_GRIP, 0.0)) * _mesh_xf
+	_k_now = lerpf(_k_now, _gd_k if _gd_t > 0.0 and _sk_t < 0.0 else 1.0, 1.0 - exp(-16.0 * dt))
+	var g := _fx * Transform3D(Basis.from_scale(Vector3.ONE * FLOAT_SCALE * _k_now), Vector3.ZERO) * Transform3D(Basis.IDENTITY, Vector3(0.0, -Y_GRIP, 0.0)) * _mesh_xf
 	for mi in _mis:
 		mi.global_transform = g

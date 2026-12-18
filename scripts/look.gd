@@ -8,8 +8,7 @@ extends RefCounted
 ##       高光往下收一点、留出层次（不死白）；暗部染一点冷紫、亮部染一点暖杏（灰石头在日光下是奶白、在影子里是淡紫）；
 ##       不饱和的颜色多补一点鲜活度，本来就很艳又很亮的（门心、符文、水面的荧光色）反而收一点
 ##   · 辉光改成柔的滤色叠加：灯笼、晶体、门心周围一圈软晕，不再把亮处直接加爆
-## 另有主城里飘的花瓣（一张 MultiMesh，位置全在顶点着色器里算，脚本每帧不碰它）。
-## 各场景自己的日光 / 环境光 / 雾在各自的地方调（主城 hub_hall.gd 的 _build_env，大世界 raid_data.gd 的 REGIONS / LOOK）。
+## 各场景自己的日光 / 环境光 / 雾在各自的地方调。（老主城的花瓣、block_world.make_environment 那套 2026-12-12 随老主城删了）
 ## 对照开关：命令行 `-- --no-grade` 不挂调色表（自检 / 截图对比用）。
 
 const LUT_N := 24
@@ -24,7 +23,6 @@ const LIGHT_TINT := Vector3(0.040, 0.014, -0.036)
 const CURVE := [0.0, 0.2, 0.392, 0.572, 0.748, 0.955]
 
 static var _lut: ImageTexture3D
-static var _petal_shader: Shader
 
 
 static func enabled() -> bool:
@@ -78,7 +76,7 @@ static func lut() -> Texture3D:
 	return _lut
 
 
-## 给一个 Environment 挂上调色表、把辉光换成柔的。block_world.gd 的 make_environment 末尾调（主城、大世界共用）
+## 给一个 Environment 挂上调色表、把辉光换成柔的（斗法场 brawl_level.gd 在用）
 static func apply(env: Environment) -> void:
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.glow_intensity = 0.62
@@ -89,63 +87,3 @@ static func apply(env: Environment) -> void:
 		return
 	env.adjustment_enabled = true
 	env.adjustment_color_correction = lut()
-
-
-## 主城里飘的花瓣：n 片粉色的小菱形，绕着镜头循环（镜头走到哪，周围都有），位置和翻转全在顶点着色器里按时间算
-static func petals(n: int) -> MultiMeshInstance3D:
-	if _petal_shader == null:
-		_petal_shader = Shader.new()
-		_petal_shader.code = """shader_type spatial;
-render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
-uniform vec3 box = vec3(56.0, 22.0, 56.0);
-varying vec3 tint;
-void vertex() {
-	vec4 c = INSTANCE_CUSTOM;                       // xyz = 0~1 的随机位置，w = 相位
-	float t = TIME * (0.55 + 0.5 * c.w);
-	vec3 p = c.xyz * box;
-	p.y -= t * 1.5;                                 // 往下落
-	p.x += sin(t * 0.7 + c.w * 40.0) * 2.2 + t * 0.9;   // 被风带着往东飘，左右荡
-	p.z += cos(t * 0.5 + c.w * 23.0) * 1.8;
-	vec3 cam = CAMERA_POSITION_WORLD;
-	p = mod(p - cam, box) - box * 0.5 + cam;        // 绕着镜头循环
-	float a = t * 2.4 + c.w * 60.0;                 // 翻转
-	float b = t * 1.7 + c.w * 31.0;
-	vec3 v = VERTEX;
-	v = vec3(v.x * cos(a) + v.y * sin(a) * 0.4, v.y * cos(b) - v.x * sin(a) * 0.3, v.x * sin(a) * 0.8 + v.y * sin(b));
-	// 离镜头太近的缩没（不糊脸），远处的略大一点（不然看不见）
-	float d = length(p - cam);
-	float s = smoothstep(1.5, 4.0, d) * (1.0 + d * 0.02);
-	POSITION = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(p + v * s, 1.0));
-	tint = mix(vec3(1.0, 0.72, 0.82), vec3(1.0, 0.90, 0.92), fract(c.w * 7.0));
-}
-void fragment() {
-	if (abs(UV.x - 0.5) + abs(UV.y - 0.5) > 0.5) {
-		discard;
-	}
-#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-	ALBEDO = tint;
-#else
-	ALBEDO = pow(tint, vec3(2.2));
-#endif
-}
-"""
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	var q := QuadMesh.new()
-	q.size = Vector2(0.24, 0.3)
-	mm.mesh = q
-	mm.instance_count = n
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5151
-	for i in n:
-		mm.set_instance_transform(i, Transform3D.IDENTITY)
-		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), rng.randf()))
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	var m := ShaderMaterial.new()
-	m.shader = _petal_shader
-	mi.material_override = m
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-4000.0, -200.0, -4000.0), Vector3(8000.0, 600.0, 8000.0))     # 位置在着色器里算，包围盒给大，别被裁掉
-	return mi

@@ -309,7 +309,7 @@ static func dart_cast(pos: Vector3, fwd: Vector3, aw: bool) -> void:
 	var p := pal(aw)
 	CgFx.ring_warp(pos + fwd * 1.2, fwd, 1.4, p["body"], 0.3, 0.045)
 	burst(pos + fwd * 0.6, aw, 6, 4.0, 0.5, 0.25)
-	Sfx.play("swing", -6.0, 1.3)
+	Sfx.play("inh_luoying_huifeng_sig", -2.0)
 
 
 ## 回风斩：冲出去那一道（风线 + 一串花瓣 + 立着的破空圈）；back = 回程（风线倒卷、花瓣往回飞）
@@ -375,7 +375,7 @@ static func storm(c: Vector3, r: float, dur: float, aw: bool) -> Node3D:
 		cl.call("emit", at, Vector3.ZERO, dur * randf_range(0.85, 1.05), randf_range(0.26, 0.4), 6.0, 0.4, 0.0)
 	var fy := floor_at(c.x, c.z)
 	QiFx.wave(Vector3(c.x, fy, c.z) if c.y - fy < 3.0 else c, r * 1.15, p["wind"], 0.45, false, 0.04)
-	Sfx.play("swing", -4.0, 0.7)
+	Sfx.play("elem_petal_cast", -4.0, 0.91)
 	return cl
 
 
@@ -476,7 +476,7 @@ static func wall(pts: Array, aw: bool, dur := 1.0) -> void:
 		if i % 3 == 0:
 			wind_line(a + Vector3.UP * 1.2, b + Vector3.UP * 1.2, aw, 0.8, dur * 0.5)
 			CgFx.ring_warp(b + Vector3.UP * 1.0, (b - a).normalized(), 1.6, p["body"], 0.35, 0.05)
-	Sfx.play("swing_heavy", -3.0, 0.75)
+	Sfx.play("elem_wind_cast", -3.0, 0.93)
 
 
 static func _wall_bloom(at: Vector3, aw: bool, dur: float) -> void:
@@ -533,7 +533,7 @@ static func eat_swirl(c: Vector3, aw: bool, back := true) -> void:
 				(x as Node).call("wither", 0.45))
 	var fy := floor_at(c.x, c.z)
 	QiFx.wave(Vector3(c.x, fy, c.z) if c.y - fy < 3.0 else c, 4.0, pal(aw)["body"], 0.5, false, 0.04)
-	Sfx.play("swing", -6.0, 0.9)
+	Sfx.play("elem_petal_cast", -6.0, 0.97)
 
 
 # ---------- 漫画冲击帧（觉醒 R 终结，只本机）----------
