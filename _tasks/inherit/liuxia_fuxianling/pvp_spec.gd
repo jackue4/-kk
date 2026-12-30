@@ -13,16 +13,12 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# E 霞绫鞭：前摇 0.2 秒，一条 11 米的线：0.5、+1 缚
 	{"name": "e", "do": "skill", "slot": 0, "dist": 8.0, "expect": "hit", "u": 0.5, "stun": 0.15, "fx": [2, 6]},
-	# 护体挡得住（远程轻击：正面单手一拨 = 不掉血），挡住不给缚（a 那边看他木偶在护体姿势）
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 8.0, "b": "fn", "b_fn": "b_guard_hold", "b_at": 0.0, "expect": "any", "max_u": 0.05, "no_bind": true},
 	# 鞭长 11 米：拉开就打不着
 	{"name": "e_far", "do": "skill", "slot": 0, "dist": 13.0, "expect": "miss"},
 	# Z 缚仙索：直射 16 米（40 米/秒）缠住第一个人 0.4、+1 缚
 	{"name": "z", "do": "skill", "slot": 1, "dist": 10.0, "expect": "hit", "u": 0.4, "fx": [3, 6]},
 	# 远处（12 米外）看到绫射出来再闪（0.16 秒）；打空收绫 0.4 秒（attack_locked）
 	{"name": "z_blink", "do": "skill", "slot": 1, "dist": 13.0, "b": "blink", "b_at": 0.16, "expect": "miss", "a_whiff": true},
-	# 已有 1 层缚 + 护体：挡住不拽
-	{"name": "z_guard", "do": "skill", "slot": 1, "dist": 10.0, "binds": 1, "b": "fn", "b_fn": "b_guard_hold", "b_at": 0.0, "expect": "any", "max_u": 0.05, "disp_max": 1.5, "no_pull": true},
 	# 标准：E 抽中（1 缚）→ Z 再缠 = 拽到身前 3 米（+0.3）+ 第二层 = 定身
 	{"name": "z_pull", "do": "seq", "seq": [["skill", 0], ["wait", 0.55], ["skill", 1]], "dist": 9.0, "expect": "hit", "u": 1.2, "lo": 0.5, "hi": 1.4,
 		"pull": true, "pull_m": 3.0, "stun": 0.6, "fx": [2, 3, 6]},
@@ -36,8 +32,6 @@ const STEPS := [
 	{"name": "r_drag", "do": "skill", "slot": 3, "dist": 8.0, "binds": 2, "expect": "hit", "u": 0.95, "lo": 0.5, "hi": 1.5, "disp": 5.0, "fx": [5], "wait": 2.0},
 	# 前摇张绫看得见：闪开 / 侧移出那条线
 	{"name": "r_blink", "do": "skill", "slot": 3, "dist": 8.0, "b": "blink", "b_at": 0.05, "expect": "miss", "wait": 2.0},
-	# 护体正面挡得住（远程轻击一拨；挡住不给缚）
-	{"name": "r_guard", "do": "skill", "slot": 3, "dist": 8.0, "b": "fn", "b_fn": "b_guard_hold", "b_at": 0.0, "expect": "any", "max_u": 0.05, "no_bind": true, "wait": 2.0},
 	# 侧移（记数不判）：绫带 4.4 米宽、0.55 秒冲 18 米，13 米外横走也常吃到（12-02 实测两回都中）—— DESIGN 改成只写闪现 / 护体
 	{"name": "r_move", "do": "skill", "slot": 3, "dist": 13.0, "b": "move", "b_at": 0.05, "expect": "any", "wait": 2.0},
 	# 被缚的人闪现挣掉一层（a 那边按他木偶 0.2 秒挪 ≥ 5.5 米判）
@@ -119,44 +113,10 @@ static func b_side(ctx: Dictionary) -> void:
 	Input.action_press("move_left")
 
 
-## b：按住护体 1.6 秒，每帧把「按下的时刻」钉在 0.25 秒前（比瞬身窗口 0.22 晚 = 挨打算挡下；离松成聚气的 0.7 还差 0.45 秒 ——
-## 机器忙时一帧能有 0.4 秒，harness 的「钉在 0.4 秒前」会被一帧顶过 0.7 松掉，12-03 实测一回护体没挡住绫舞）
-static func b_guard_hold(ctx: Dictionary) -> void:
-	var p: Variant = ctx.get("p")
-	var pup: Variant = ctx.get("pup")
-	if p == null:
-		return
-	var air: Object = (p as Object).get("air")
-	if pup != null and is_instance_valid(pup):
-		H._b_face(ctx["hub"], p, pup as Node3D)
-	Input.action_press("guard")
-	air.call("press_guard")
-	var t1 := H._now() + 1.6
-	while H._now() < t1:
-		if int(air.get("state")) == 0:      # A.IDLE（air_melee.gd 的 enum A 第一个）
-			air.call("press_guard")
-		air.set("_guard_at", float(air.get("_clock")) - 0.25)
-		await ctx["hub"].get_tree().process_frame
-	Input.action_release("guard")
-	air.call("release_guard")
-
-
 static func a_check(_ctx: Dictionary, s: Dictionary, a_res: Dictionary) -> String:
 	var ks: Dictionary = a_res.get("kit_stat", {})
-	if bool(s.get("no_bind", false)) and float(ks.get("bind", 0.0)) > 0.0:
-		return "护体挡住了还给了缚（kit %s）" % str(ks)
-	if bool(s.get("no_pull", false)) and float(ks.get("z_pull", 0.0)) > 0.0:
-		return "护体挡住了还拽（kit %s）" % str(ks)
 	if bool(s.get("need_parry", false)) and float(ks.get("parry", 0.0)) < 1.0:
 		return "旋身没拨开飞来的剑（kit %s · a 掉 %.1f）" % [str(ks), float(a_res.get("a_lost", 0.0))]
 	if bool(s.get("need_slip", false)) and float(ks.get("slip", 0.0)) < 1.0:
 		return "被缚的人闪现没挣掉一层（kit %s）" % str(ks)
-	return ""
-
-
-static func b_check(_ctx: Dictionary, s: Dictionary, b_res: Dictionary) -> String:
-	if s.has("max_u") and float(b_res.get("units", 0.0)) > float(s["max_u"]):
-		return "掉了 %.2f 单位（上限 %.2f）" % [float(b_res.get("units", 0.0)), float(s["max_u"])]
-	if s.has("disp_max") and float(b_res.get("disp", 0.0)) > float(s["disp_max"]):
-		return "被挪了 %.1f 米（上限 %.1f：挡住不该被拽）" % [float(b_res.get("disp", 0.0)), float(s["disp_max"])]
 	return ""

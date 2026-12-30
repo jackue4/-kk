@@ -125,8 +125,8 @@ func _run() -> void:
 			print("[cw-test] 宝地缺东西：", s)
 	_check(full == (Wild.SPOTS as Array).size(), "宝地 %d / %d 处齐全" % [full, (Wild.SPOTS as Array).size()])
 	_check(gates.size() == 14 and (geo.call("lairs") as Array).size() == 2 + Wild.FIELD.size() and int(geo.call("gates_free")) == 5, "传送阵 %d 座（应 14）、巢穴 %d" % [gates.size(), (geo.call("lairs") as Array).size()])
-	var mt: Dictionary = geo.call("map_tex", Vector3.ZERO)
-	_check(float(mt["span"]) > 4000.0, "小地图底图盖到海岸（%.0f 米）" % float(mt["span"]))
+	var sheet: RefCounted = preload("res://scripts/worldmap/map_host.gd").current.sheet
+	_check(sheet.ready and (sheet.rect as Rect2).size.x > 4000.0, "地图底图盖到海岸（%.0f 米）" % (sheet.rect as Rect2).size.x)
 	var marks: Node = cr.get_node_or_null("WildMarks")
 	_check(marks != null and (marks.get("marks") as Array).size() >= 13, "宝地光柱 %d 道" % ((marks.get("marks") as Array).size() if marks != null else 0))
 	if OS.get_cmdline_user_args().has("--field-only"):

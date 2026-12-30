@@ -3,6 +3,7 @@ extends SceneTree
 
 const RaidView := preload("res://scripts/net_v2/raid_view.gd")
 var bad := 0
+var checks := 0
 
 
 func _initialize() -> void:
@@ -10,9 +11,96 @@ func _initialize() -> void:
 
 
 func _check(ok: bool, why: String) -> void:
+	checks += 1
 	if not ok:
 		bad += 1
-		printerr("东京镇守视图错误 ", why)
+		printerr("房间巢穴视图错误 ", why)
+
+
+# 两轮四十席的上限与正式投影一致，包含负坐标，用于检测重连后错误地从起点按弹龄重飞。
+func _guided(count: int) -> String:
+	var data := PackedByteArray()
+	data.resize(count * 12)
+	for i in count:
+		data.encode_s16(i * 12, -550)
+		data.encode_s16(i * 12 + 2, 100)
+		data.encode_s16(i * 12 + 4, 250)
+		data.encode_s16(i * 12 + 6, 1000)
+	return Marshalls.raw_to_base64(data)
+
+
+func _city_case(kind: String, spell: String) -> void:
+	var view := RaidView.new()
+	root.add_child(view)
+	view.rid = 9
+	var disc := spell in ["storm", "bomb"]
+	var row := {"scene": 1, "kind": kind, "id": 56, "incarnation": 123, "hp": 180, "maxHp": 300, "level": 28,
+			"warning": {"name": spell, "start": 90, "until": 112, "shapes": [[3, 2, 8, 2.6]] if disc else [[3, 2, 8, 3, 23, 5.6]]}}
+	var msg := {"tick": 100, "recoveryId": 9, "hp": 200, "mp": 15, "lair": row}
+	# 即使错误包同时夹带另一种通道，每个种类也只能显示自己的弹道。
+	row.shots = [[90, 2000, 300, 800, 0, 0, 1000]]
+	row.guided = [[90, 2000, 300, 800, _guided(1)]]
+	view.receive("game:raid-state", msg)
+	var fx := view._lair
+	var marker := fx._markers[0]
+	var hp := fx._hp
+	_check(hp.visible and hp.value == 180 and view._tip.text.contains("60%"), kind + " 血条")
+	_check(marker.visible and (marker.mesh is CylinderMesh) == disc, kind + " 范围")
+	if kind in ["field_stego", "field_dilo"]:
+		_check(fx._count == 1 and is_equal_approx(fx._buffer[3], 14.5) and is_equal_approx(fx._buffer[11], 10.5), kind + " 转向续飞")
+		fx._process(0.1)
+		_check(is_equal_approx(fx._buffer[3], 15.9 if kind == "field_stego" else 16.1), kind + " 瞬时方向")
+	elif kind == "field_trex":
+		_check(fx._count == 1 and is_equal_approx(fx._buffer[11], 20.0), "暴龙直线针")
+	else:
+		_check(fx._needles == null, kind + " 不应发射")
+	row.hp = 155
+	view.receive("game:raid-state", msg)
+	_check(hp.value == 180 and not fx._hit.visible, kind + " 重复帧")
+	msg.tick = 101
+	view.receive("game:raid-state", msg)
+	_check(hp.value == 155 and fx._hit.visible and fx._hit.text == "−25", kind + " 扣血提示")
+	msg.tick = 102
+	msg.erase("lair")
+	view.receive("game:raid-state", msg)
+	_check(not hp.visible and not marker.visible and not fx.is_processing() and fx._count == 0, kind + " 出视野")
+	row.hp = 99
+	msg.lair = row
+	msg.tick = 103
+	view.receive("game:raid-state", msg)
+	_check(hp.visible and not fx._hit.visible and marker.visible, kind + " 再进场清旧伤害")
+	msg.tick = 104
+	row.incarnation = 124
+	row.hp = 70
+	row.guided = [[90, 2, 3, 4], [105, 2, 3, 4, _guided(1)], [30, 2, 3, 4, _guided(1)]]
+	row.shots = [[90, 2000, 300, 800, 1], [60, 2000, 300, 800, 0, 0, 1000]]
+	view.receive("game:raid-state", msg)
+	_check(not fx._hit.visible and fx._count == 0, kind + " 换代残包")
+	fx._process(0.61)
+	_check(not hp.visible and not marker.visible and not fx.is_processing(), kind + " 断流")
+	msg.recoveryId = 10
+	msg.tick = 105
+	row.guided = [[40, 2000, 300, 800, _guided(40)], [104, 2000, 300, 800, _guided(40)]]
+	view.receive("game:raid-state", msg)
+	_check(not hp.visible, kind + " 跨轮拒绝")
+	# 真正恢复会换 RaidView，不让上一轮弹道及身份参与首帧。
+	view.free()
+	_check(not is_instance_valid(hp) and not is_instance_valid(marker), kind + " 退场")
+	view = RaidView.new()
+	view.rid = 10
+	root.add_child(view)
+	view.receive("game:raid-state", msg)
+	fx = view._lair
+	_check(fx._hp.visible and not fx._hit.visible and fx._markers[0].visible, kind + " 重连中段")
+	if kind == "field_dilo":
+		_check(fx._count == 80 and fx._needles.visible_instance_count == 80, "两轮四十席")
+		fx._process(0.26)
+		_check(fx._needles.visible_instance_count == 40, "只清已过期的上一轮")
+	msg.tick = 106
+	row.hp = 0
+	view.receive("game:raid-state", msg)
+	_check(not fx._hp.visible and fx._count == 0 and not fx._markers[0].visible, kind + " 死亡清理")
+	view.free()
 
 
 func _run() -> void:
@@ -94,5 +182,9 @@ func _run() -> void:
 	view.queue_free()
 	await process_frame
 	_check(not is_instance_valid(marker), "返厅回收")
-	print("PF59 东京镇守视图 errors=", bad)
+	# 按地图正式白名单逐类走同一个接收入口，核对直线、弯曲、范围和各代清理。
+	for kind: String in ["city_gale", "city_tide", "field_crab", "field_tricera", "field_stego", "field_dilo", "field_trex", "field_yeti"]:
+		var spell: String = {"city_tide": "chain", "field_crab": "bomb", "field_yeti": "storm"}.get(kind, "rush")
+		_city_case(kind, spell)
+	print("PF59 SV21 房间巢穴视图 checks=", checks, " errors=", bad)
 	quit(1 if bad else 0)

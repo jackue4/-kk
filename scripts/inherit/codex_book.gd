@@ -1841,7 +1841,7 @@ func _process(dt: float) -> void:
 	_tick_atlas()
 
 
-## 存档变了（吃下 / 新得 / 「新」消掉）：重排内容、重画现在摊开的两面、书签
+## 存档变了（绑定 / 新得 / 「新」消掉）：重排内容、重画现在摊开的两面、书签
 func refresh() -> void:
 	if not built:
 		return

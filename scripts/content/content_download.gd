@@ -7,6 +7,9 @@ const PARALLEL := 2
 const ATTEMPTS := 4
 const TIMEOUT_SEC := 45.0
 const SLICE_BYTES := 128 * 1024
+# 涩谷相邻点位和路面文件合计约 380 KiB。每槽上限 256 KiB，首份已耗时则第二份让到下一帧。
+const WEB_SMALL_BYTES := 256 * 1024
+const WEB_COPY_BUDGET_USEC := 600
 const WEB_FILES := "/tmp/xiuxian-content"
 
 var packs: Dictionary = {}
@@ -19,6 +22,9 @@ var _bridge: JavaScriptObject
 var _root: String
 var _next_handle: int = 0
 var _web_frame: int = -1
+var _web_copy_start_usec: int = 0
+var _web_copy_bytes: int = 0
+var _web_copy_count: int = 0
 var _queued: Array[FileJob] = []
 var _active: Array[FileJob] = []
 var _mounted: Dictionary = {}
@@ -193,7 +199,7 @@ func _use_web_bytes(job: FileJob, record: JavaScriptObject, size: int) -> Dictio
 	if pck or job.spec["load"] == "required":
 		if pck:
 			job.update("mount")
-		if not await _take_web_frame(job):
+		if not await _take_web_frame(job, 0 if pck else size):
 			return {}
 		var target: String = WEB_FILES.path_join(job.key)
 		var reason: String = str(_bridge.copyPack(job.handle, target))
@@ -229,14 +235,25 @@ func _use_web_bytes(job: FileJob, record: JavaScriptObject, size: int) -> Dictio
 	return {"bytes": out.data_array}
 
 
-func _take_web_frame(job: FileJob) -> bool:
-	# 两个下载槽位共用每帧一次桥接拷贝；空闲时没有常驻逐帧回调。
-	while not job.cancelled and _web_frame == Engine.get_process_frames():
+func _take_web_frame(job: FileJob, data_size: int = 0) -> bool:
+	# 大文件、PCK 拷贝与挂载、流式写入仍各占一帧。小文件直接依次拷贝，不拼第二块缓冲。
+	var small: bool = data_size > 0 and data_size <= WEB_SMALL_BYTES
+	while not job.cancelled:
+		var frame: int = Engine.get_process_frames()
+		if _web_frame != frame:
+			_web_frame = frame
+			_web_copy_start_usec = Time.get_ticks_usec() if small else 0
+			_web_copy_bytes = data_size if small else 0
+			_web_copy_count = 1
+			return true
+		if small and _web_copy_bytes > 0 and _web_copy_count < PARALLEL \
+				and _web_copy_bytes + data_size <= 2 * WEB_SMALL_BYTES \
+				and Time.get_ticks_usec() - _web_copy_start_usec < WEB_COPY_BUDGET_USEC:
+			_web_copy_bytes += data_size
+			_web_copy_count += 1
+			return true
 		await get_tree().process_frame
-	if job.cancelled:
-		return false
-	_web_frame = Engine.get_process_frames()
-	return true
+	return false
 
 
 func _native_file(job: FileJob) -> Dictionary:

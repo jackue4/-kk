@@ -40,13 +40,8 @@ uniform float sheen = 0.0;                     // 整张卡闪白（翻出来那
 uniform float fx = 1.0;                        // 品阶效果的强度（小卡可以调低）
 uniform float persp = 1300.0;                  // 透视焦距（按 300 宽的卡算）
 uniform float shadow_a = 1.0;
-uniform float show_plate = 1.0;                // 0 = 不画名牌（融合槽里那种不写名字的小卡）
-uniform float boost = 0.0;                     // 1 = 天灵加持（古魂）的那一抽：右上角一枚紫火章（正反两面都有）+ 卡角一团紫光
+uniform float show_plate = 1.0;                // 0 = 不画名牌（不写名字的小卡）
 uniform float back_icon = 0.0;                 // 1 = 卡背正中印这枚灵丹 + 品阶色描边（启灵单抽的天 / 神：和卷轴上那格一样）
-
-// ---- 卡片消融（2026-11-27，驱动 scripts/inherit/dissolve_fx.gd）：和卡面共用噪声图 ----
-#define DSLV_NOISE noise_tex
-#include "res://shaders/inherit_dissolve.gdshaderinc"
 
 
 float wrap_yaw(float y) {
@@ -61,7 +56,6 @@ float wrap_yaw(float y) {
 
 
 void vertex() {
-	DSLV_VERTEX
 	vec2 c = card_px * 0.5;
 	vec2 p = (VERTEX - c) * zoom;
 	if (UV.x > 3.5) {
@@ -158,44 +152,6 @@ float glints(vec2 uv, float n, float density, float tt) {
 	return on * tw * (core * 1.6 + cx + cy);
 }
 
-// 天灵加持的紫火章（fix2）：p = 相对章心（参考像素，y 朝下）。返回 rgb + 盖多少
-const vec3 BOOST_C = vec3(0.78, 0.46, 1.0);
-float flame_one(vec2 p, float tt, float wob, float hgt) {
-	// 一缕火：p 的原点 = 底下那团圆的圆心（y 朝下），尖在 y = -hgt；越往上被噪声吹得越歪
-	float h = clamp(-p.y / hgt, 0.0, 1.0);
-	float n = textureLod(noise_tex, vec2(p.x * 0.13 + 0.31, p.y * 0.1 + tt * 0.9), 0.0).r - 0.5;
-	p.x += (n * wob + sin(p.y * 3.5 + tt * 8.0) * 0.09) * h * 1.6;
-	float d1 = length(p) - 0.5;
-	float w = 0.5 * pow(1.0 - h, 1.1);
-	float d2 = max(abs(p.x) - w, -hgt - p.y);
-	return p.y > 0.0 ? d1 : d2 * 0.8;
-}
-float flame_d(vec2 p, float tt, float wob) {
-	// 中间一大缕 + 两边各一小缕
-	float d = flame_one(p - vec2(0.0, 0.35), tt, wob, 1.55);
-	d = min(d, flame_one((p - vec2(-0.44, 0.58)) / 0.55, tt * 1.2 + 1.7, wob, 1.3) * 0.55);
-	d = min(d, flame_one((p - vec2(0.44, 0.58)) / 0.55, tt * 1.1 + 4.2, wob, 1.3) * 0.55);
-	return d;
-}
-vec4 boost_mark(vec2 p, float tt, float aaw) {
-	float dr = length(p);
-	float disc = clamp(0.5 - (dr - 25.0) / aaw, 0.0, 1.0);
-	vec3 c = mix(vec3(0.17, 0.05, 0.26), vec3(0.06, 0.02, 0.1), smoothstep(-22.0, 24.0, p.y));
-	float ring = 1.0 - smoothstep(1.5, 1.5 + aaw, abs(dr - 23.3));
-	vec2 fp = p / 14.0 - vec2(0.0, 0.2);
-	float fo = flame_d(fp, tt, 0.6) * 14.0;
-	float fi = flame_one((fp - vec2(0.0, 0.62)) / 0.5, tt * 1.3 + 3.1, 0.4, 1.1) * 7.0;
-	float a_o = clamp(0.5 - fo / aaw, 0.0, 1.0);
-	float a_i = clamp(0.5 - fi / aaw, 0.0, 1.0);
-	float flick = 0.88 + 0.12 * sin(tt * 11.0) * sin(tt * 7.3 + 1.0);
-	c += BOOST_C * exp(-max(fo, 0.0) * 0.22) * 0.45 * (1.0 - a_o);          // 火外面一圈紫光
-	vec3 fc = mix(vec3(0.62, 0.26, 0.95), vec3(0.95, 0.62, 1.0), smoothstep(-16.0, 10.0, p.y)) * flick;
-	c = mix(c, fc, a_o);
-	c = mix(c, vec3(1.0, 0.92, 1.0), a_i);
-	c = mix(c, mix(BOOST_C, vec3(1.0), 0.4), ring);
-	return vec4(c, disc);
-}
-
 
 void fragment() {
 	vec4 vc = COLOR;
@@ -205,7 +161,6 @@ void fragment() {
 			COLOR.a = 0.0;
 		}
 		COLOR.rgb *= 1.0 - dim * 0.62;
-		COLOR = dslv_apply(COLOR, 1.0);
 	} else {
 		float k = card_px.x / 300.0;
 		vec2 hb = card_px * 0.5 / k;                    // 参考半宽高（300 × 450 的卡 = 150, 225）
@@ -213,7 +168,6 @@ void fragment() {
 		bool is_shadow = UV.x > 3.5;
 		vec2 q = UV - (is_shadow ? vec2(4.0) : vec2(2.0));
 		vec2 lp = q * quad - vec2(margin_px);           // 相对卡左上角（本地像素）
-		lp = dslv_warp(lp);
 		vec2 r = (lp - card_px * 0.5) / k;              // 以卡心为原点（参考像素）
 		vec2 cuv = lp / card_px;                         // 卡上的 0..1
 		float aaw = max(fwidth(r.x), 0.3);
@@ -227,7 +181,6 @@ void fragment() {
 			float a2 = (1.0 - smoothstep(-26.0, 40.0 + up * 0.6, s2)) * 0.34;
 			float sa = max(a1, a2) * shadow_a * (1.0 - dim * 0.4);
 			COLOR = vec4(0.0, 0.0, 0.0, sa) * vc;
-			COLOR = dslv_shadow(COLOR);
 		} else {
 			vec3 ca = col_a.rgb;
 			vec3 cb = col_b.rgb;
@@ -284,15 +237,6 @@ void fragment() {
 				float gridk = smoothstep(0.0, 12.0, min(qd.x, qd.y));
 				acc = over(acc, vec4(fc, clamp(fl, 0.0, 1.0) * (1.0 - card_a) * gridk));
 				acc = over(acc, vec4(vec3(1.0, 0.94, 0.72), clamp(mote * fx * (1.0 - dim * 0.6), 0.0, 1.0) * (1.0 - card_a) * gridk));
-			}
-
-			// ---- 天灵加持：右上卡角往外冒一团紫光（正反两面；章本身画在卡面上，见下）----
-			if (boost > 0.5) {
-				vec2 bq = r - vec2(hb.x - 37.0, -hb.y + 37.0);
-				float bfn = texture(noise_tex, vec2(r.x * 0.012, r.y * 0.008 + t * 0.7)).r;
-				float bdd = length(bq * vec2(1.0, 0.75) + vec2(0.0, 12.0));
-				float bga = exp(-bdd / 30.0) * (0.5 + 0.5 * bfn) * (1.0 - dim * 0.8);
-				acc = over(acc, vec4(mix(BOOST_C, vec3(1.0), 0.2), clamp(bga * 1.1, 0.0, 1.0) * (1.0 - card_a) * edge_fade));
 			}
 
 			// 卡面只在卡里面（和贴着卡边的一圈：抗锯齿 + 2×2 像素块别跨进分支）算；外面那一大圈 margin 只有辉光 / 火焰 / 浮出的灵丹
@@ -599,10 +543,6 @@ void fragment() {
 					col += vec3(1.0, 0.9, 0.62) * hl * (frame + il) * 0.9;
 				}
 			}
-			if (boost > 0.5) {
-				vec4 bm = boost_mark(r - vec2(hb.x - 37.0, -hb.y + 37.0), t, aaw);
-				col = mix(col, bm.rgb, bm.a * (1.0 - dim * 0.5));
-			}
 			}
 			acc = over(acc, vec4(col, card_a));
 
@@ -633,7 +573,6 @@ void fragment() {
 
 			acc.rgb = mix(acc.rgb, vec3(1.0), clamp(sheen, 0.0, 1.0) * card_a);
 			acc.rgb = mix(acc.rgb, acc.rgb * 0.32 + vec3(luma(acc.rgb)) * 0.08, clamp(dim, 0.0, 1.0));
-			acc = dslv_apply(acc, card_a);
 			COLOR = acc * vc;
 		}
 	}

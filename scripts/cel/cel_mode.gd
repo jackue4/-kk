@@ -27,20 +27,23 @@ const SWAPS := [
 ##   · 暗部往灰拉（SHADOW_SAT，各区配色表里的 ssat）：原来的暗部是很饱和的蓝紫，涩谷定下的是灰蓝
 ##   · 主光 = 受光色 − 暗部色，在线性空间里减（原来在屏幕色里直接减，受光面偏粉灰；减对了受光面才是配色表里那个暖白）
 ##   · 场景也描轮廓线（LINES：各场景的浓度 / 淡没距离），F7 关 / 开
-##   · 斗法场 / 试剑台 / 教学场也接管：地面着色器运行时插进 cel_light（INJECT），环境 / 主光按各自配色（BRAWL / TEST）
+##   · 斗法场 / 试剑台也接管：地面着色器运行时插进 cel_light（INJECT），环境 / 主光按各自配色（BRAWL / TEST）
 const SHADOW_SAT := 0.72
 ## 各场景的场景描线：[浓度, 淡没距离（米）, 深度阈值倍数（方块地形大一点：小台阶不描，只描树 / 房子 / 山崖这种明显的前后关系）]
 const LINES := {"raid": [0.7, 260.0, 2.0], "ex": [0.7, 240.0, 2.0], "brawl": [0.6, 170.0, 1.0], "test": [0.6, 170.0, 1.0]}
-## 试剑台 / 教学场：灰色白场，暗部是中性偏冷的浅灰、受光是白
+## 试剑台：灰色白场，暗部是中性偏冷的浅灰、受光是白
 const TEST := {"shadow": Color(0.64, 0.66, 0.74), "lit": Color(1.02, 1.0, 0.96)}
-## 试剑台（老大厅）原来的环境曝光高，同一套 TEST 配色在这里整体暗两成（对照截图量的）：单独一份、亮 1.25 倍
-const HALL := {"shadow": Color(0.77, 0.79, 0.89), "lit": Color(1.28, 1.25, 1.2)}
+## 试剑台（老大厅）：SCN-12 改成晴空下的浅蓝白场地，光和 test_hall.gd 的 SHADE / LIT 同一组数，改了要一起改
+const HALL := {"shadow": Color(0.66, 0.75, 0.91), "lit": Color(1.06, 1.04, 1.0)}
 ## 斗法场：星空下的夜场，暗部 = 深蓝夜色、受光 = 冷白月光
 const BRAWL := {"shadow": Color(0.42, 0.47, 0.82), "lit": Color(0.80, 0.92, 1.30)}
 ## 运行时插 cel_light 的场景着色器（不另写一份三渲二版：原着色器以后改了也跟着走）
 const INJECT := [["res://shaders/brawl_ground.gdshader", 1], ["res://shaders/grid.gdshader", 1]]
 const CREATURE_SH := preload("res://shaders/cel/creature_cel.gdshader")
 const INK_SH := preload("res://shaders/cel/cel_ink.gdshader")
+const INK_FAST := preload("res://shaders/cel/cel_ink_fast.gdshader")      # 只描角色，不读整屏画面和法线（PF-185）
+const INK_WORLD := preload("res://shaders/cel/cel_ink_world.gdshader")    # 配着上面那份描场景
+const Quality := preload("res://scripts/quality.gd")
 const Data := preload("res://scripts/raid_data.gd")
 const Tune := preload("res://scripts/cel/cel_tune.gd")
 const TUNER := "res://scripts/cel/cel_tuner.gd"
@@ -97,6 +100,7 @@ var _cmat := {}                   # 原材质 → 三渲二材质
 var _dressed: Array[WeakRef] = []
 var _ink: MeshInstance3D
 var _ink_mat: ShaderMaterial
+var _ink_world: ShaderMaterial
 var _hint: Label
 var _hint_t := 0.0
 var _aa0 := Viewport.SCREEN_SPACE_AA_DISABLED
@@ -331,6 +335,24 @@ func _process(dt: float) -> void:
 	if _ink != null and is_instance_valid(_ink):
 		_ink.visible = get_viewport().get_camera_3d() == _ink.get_parent()
 		var ln := _lines_now()
+		var fast := bool(Quality.value("ink_fast", false))
+		var ink_sh := INK_FAST if fast else INK_SH
+		if _ink_mat.shader != ink_sh:
+			_ink_mat.shader = ink_sh
+		var rest: ShaderMaterial = null
+		if fast and float(ln[0]) > 0.0:
+			if _ink_world == null:
+				_ink_world = ShaderMaterial.new()
+				_ink_world.shader = INK_WORLD
+				_ink_world.render_priority = _ink_mat.render_priority
+			rest = _ink_world
+			for k: String in ["ink_strength", "line_px"]:
+				rest.set_shader_parameter(k, Tune.val(k))
+			rest.set_shader_parameter("world_lines", ln[0])
+			rest.set_shader_parameter("world_far", ln[1])
+			rest.set_shader_parameter("world_sens", ln[2])
+		if _ink_mat.next_pass != rest:
+			_ink_mat.next_pass = rest
 		_ink_mat.set_shader_parameter("world_lines", ln[0])
 		_ink_mat.set_shader_parameter("world_far", ln[1])
 		_ink_mat.set_shader_parameter("world_sens", ln[2])
@@ -385,7 +407,7 @@ func _process(dt: float) -> void:
 	e.volumetric_fog_enabled = false
 	# 远景：按距离淡进一层天色（参考图远处的楼微微发白）。大世界不要高度雾（谷底、柱脚一片白）；主城留着（岛下面的云海靠它）
 	# 新两关的雾照它自己的（夜里 / 洞窟 / 沙暴的雾是玩法的一部分）
-	# 斗法场 / 试剑台 / 教学场的雾也照它们自己的（星界地平线 / 灰场）
+	# 斗法场 / 试剑台的雾也照它们自己的（星界地平线 / 灰场）
 	if mode == "raid":
 		_fog(e, p, mode)
 	e.adjustment_enabled = true
@@ -431,7 +453,7 @@ func _fog(e: Environment, p: Dictionary, mode: String) -> void:
 	e.fog_aerial_perspective = 0.0
 	e.fog_height_density = 0.0 if mode == "raid" else float(_snap_env.get("fog_height_density", 0.0))
 	e.fog_sky_affect = 0.0
-	e.fog_sun_scatter = 0.0
+	e.fog_sun_scatter = .001 if OS.has_feature("web") else 0.0      # 和大厅同一套着色器，见 ac_daynight.gd
 	e.fog_depth_begin = 160.0 if mode == "raid" else 240.0
 	e.fog_depth_end = 1100.0 if mode == "raid" else 1600.0
 	e.fog_depth_curve = 1.3
@@ -496,8 +518,6 @@ func _scene() -> String:
 		var sp := str(sc.resource_path) if sc != null else ""
 		if sp.ends_with("brawl_level.gd"):
 			return "brawl"
-		if sp.contains("/tutor/"):
-			return "test"
 		return ""
 	if _hall() != null:
 		return "test"
@@ -515,7 +535,7 @@ func _hall() -> Node:
 	return hl if hl != null and is_instance_valid(hl) else hr
 
 
-## 斗法场 / 教学场 / 试剑台：关卡根下找环境和平行光
+## 斗法场 / 试剑台：关卡根下找环境和平行光
 func _scene_root() -> Node:
 	var lv: Variant = main.get("level") if main != null else null
 	if lv != null and is_instance_valid(lv):
@@ -561,7 +581,7 @@ func _cur_sun() -> DirectionalLight3D:
 	var rd := _raid()
 	if rd != null and rd.get("_sun") != null:
 		return rd.get("_sun")
-	# 斗法场 / 试剑台 / 教学场：带影子的那盏是主光
+	# 斗法场 / 试剑台：带影子的那盏是主光
 	for n: Node in _scene_lights():
 		if (n as DirectionalLight3D).shadow_enabled and (n as Node3D).is_visible_in_tree():
 			return n

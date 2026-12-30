@@ -13,6 +13,7 @@ sys.path.insert(0, HERE); sys.path.insert(0, os.path.abspath(os.path.join(HERE, 
 from kit import *
 import viaduct as VD
 import bridge as BR
+import flush as FL
 
 X0W, X1W = 976.5, 1075.0                  # 引桥起止（世界）
 XA0, XA1 = X0W - BR.BX, X1W - BR.BX       # 局部（桥的局部坐标：x 减 1225、y 减 6、z 减 -240.5）
@@ -27,6 +28,7 @@ WALL_Z = (13.6, 14.0)                     # 前庭外侧矮护墙 |z|（城边 9
 BS_LIGHT = (1013.0, 1059.0)               # 湾岸线底下：防撞墙顶的护栏灯（高杆放不下：净空只有 5.2 米）
 ORG_S, ORG, CON, CON_W = BR.ORG_S, BR.ORG, BR.CON, BR.CON_W
 BULB = BR.BULB
+JOINTS = (XA0 + 1.0, XABUT + .3)          # 伸缩缝：城边桥头、桥台后墙（都在前庭那一段）
 
 
 # ---------------------------------------------------------------- 地面高（out/hmap.bin：4 米一格）
@@ -80,7 +82,7 @@ def girder_detail(d, xs):
                 a = V(x, y - BR.SLAB - .02, zc + s2 * 2.2); b = V(x, y - GD + .06, zc + s2 * 1.6); o = V(0, 0, s2 * .12)
                 d.slab(a, b, b + o, a + o, FLAT, dim(ORG_S, .72), dim(ORG_S, .5), n=V(-1, 0, 0)); d.slab(b, a, a + o, b + o, FLAT, dim(ORG_S, .9), dim(ORG_S, .62), n=V(1, 0, 0))
     for zc in (-GZ, GZ):
-        BR.loft(d, xs, [(zc + .55, -GD - .01), (zc + .49, -GD - .01)], FLAT, [dim(ORG_S, .4)]); BR.loft(d, xs, [(zc - .49, -GD - .01), (zc - .55, -GD - .01)], FLAT, [dim(ORG_S, .4)])
+        BR.loft(d, xs, [(zc + .55, -GD - .03), (zc + .49, -GD - .03)], FLAT, [dim(ORG_S, .4)]); BR.loft(d, xs, [(zc - .49, -GD - .03), (zc - .55, -GD - .03)], FLAT, [dim(ORG_S, .4)])
     xd = sorted(set([p - BR.BX for p in PIERS] + [(a + b) / 2 - BR.BX for a, b in zip([981.5] + PIERS, PIERS + [1075.0])]))
     for x in xd:                                                                           # 横隔板：两梁之间、翼缘下
         y = yd(x); d.box(V(x, y - 1.75, 0), (.3, .85, 2 * (GZ - 1.9)), 0, FLAT, dim(ORG_S, .7), dim(ORG_S, .85))
@@ -105,7 +107,7 @@ def pier(st, dt, xw, idx):
         z = sz * GZ; gl = ground_lo(xw, BR.BZ + z, 1.5) - BR.BY
         foot = -1.0 - BR.BY if sea else gl - .3; top = yb - .62
         e = G(); y0 = (2.7 - BR.BY) if sea else gl + .5
-        VD.shaft(e, ring, foot, y0 + .05, CONCRETE, dim(CON, .55), dim(CON, .72)); VD.shaft(e, ring, y0, top, CONCRETE, dim(CON, .78), dim(CON, .9))
+        VD.shaft(e, ring, foot, y0, CONCRETE, dim(CON, .55), dim(CON, .72)); VD.shaft(e, ring, y0, top, CONCRETE, dim(CON, .78), dim(CON, .9))
         e.bevel((0, top, 0), (1.9, .42, 2.5), 0, CONCRETE, dim(CON, .95), .08)
         e.box((0, top + .42, 0), (1.2, .12, 1.7), 0, FLAT, C(.13, .13, .16)); e.box((0, top + .54, 0), (1.35, .06, 1.85), 0, FLAT, BR.STEEL_D, BR.STEEL)
         st.add(e, (x, 0, z)); st.solid((x, foot, z), (1.5, top + .42 - foot, 2.1))
@@ -116,12 +118,12 @@ def pier(st, dt, xw, idx):
             f.tube([(.80, top + .1, -.6), (.80, top - .6, -.6), (.80, y0 + .15, -.6)], .07, VD.PIPE, 6)
         dt.add(f, (x, 0, z))
         if not sea:                                                                         # 柱脚花坛（和步道上的棕榈花坛同一种石沿）
-            y = gl + .5 if xw < 1000 else 6.06 - BR.BY
-            st.box(V(x, y - .5, z), (3.4, .5, 3.6), 0, STONEWALL, C(.90, .90, .93), topc=C(.98, .98, .98)); st.flat(V(x - 1.4, y + .01, z - 1.5), V(x + 1.4, y + .01, z - 1.5), V(x + 1.4, y + .01, z + 1.5), V(x - 1.4, y + .01, z + 1.5), UP, GRASS, C(.86, 1, .86))
+            y = gl + .5 if xw < 1000 else 6.06 - BR.BY; t = y if xw < 1000 else y + .06      # 步道上的花坛沿高出铺装 6 厘米（原来和铺装一样平，SCN-11；碰撞不动）；草嵌在石沿里
+            st.box(V(x, y - .5, z), (3.4, .5 + t - y, 3.6), 0, STONEWALL, C(.90, .90, .93)); FL.unlid(st); FL.floor(st, (x - 1.7, z - 1.8, x + 1.7, z + 1.8), t, STONEWALL, C(.98, .98, .98), [(x - 1.4, z - 1.5, x + 1.4, z + 1.5, (GRASS, C(.86, 1, .86)))])
             st.solid((x, y - .5, z), (3.4, .5, 3.6))
     if sea:                                                                                 # 承台（两柱共用，水线以上一截）+ 水线暗带
         y0 = -1.0 - BR.BY; y1 = 2.7 - BR.BY; st.bevel(V(x, y0, 0), (4.2, y1 - y0, 2 * GZ + 3.6), 0, CONCRETE, dim(CON, .78), .12); st.solid((x, y0, 0), (4.2, y1 - y0, 2 * GZ + 3.6))
-        dt.box(V(x, 1.5 - BR.BY, 0), (4.24, .5, 2 * GZ + 3.64), 0, FLAT, dim(CON, .38), dim(CON, .48))
+        dt.box(V(x, 1.5 - BR.BY, 0), (4.28, .5, 2 * GZ + 3.68), 0, FLAT, dim(CON, .38), dim(CON, .48))
 
 
 def abutment(st, dt):
@@ -154,8 +156,8 @@ def forecourt(st, dt):
        到灯柱为止；栏杆在灯柱东侧起头，起头处封一块端板"""
     prof, lay, cols = BR.deck_prof(); k = prof.index((12.0, .22))
     pf = prof[:k] + [(14.0, .22), (14.0, -.62), (14.0, -.76), (14.0, -BR.SLAB), (0, -BR.SLAB)]
-    lf = lay[:k - 1] + [lay[6], lay[13], lay[14], lay[15], lay[16]]; cf = cols[:k - 1] + [cols[6], cols[13], cols[14], cols[15], cols[16]]
-    xs = np.unique(np.r_[np.arange(XA0, RAIL0, 2.0), RAIL0]); BR.loft(st, xs, pf, lf, cf, mirror=True)
+    lf = [None, None] + lay[2:k - 1] + [lay[6], lay[13], lay[14], lay[15], lay[16]]; cf = cols[:k - 1] + [cols[6], cols[13], cols[14], cols[15], cols[16]]
+    xs = np.unique(np.r_[np.arange(XA0, RAIL0, 2.0), RAIL0]); BR.loft(st, xs, pf, lf, cf, mirror=True); BR.carriage(st, xs, JOINTS)
     y = float(BR.deck_y(XA0)); top = [p for p in pf[:pf.index((14.0, .22)) + 1]]
     for zs in (1, -1):                                                                        # 朝城里的端面
         for (z0, y0), (z1, y1) in zip(top[:-1], top[1:]):
@@ -192,10 +194,9 @@ def barrier_lights(d, out):
 def far(xs):
     """远景简模：整段一个闭合断面（桥面 + 檐口 + 两根箱梁）10 米一段、檐口 LED 线；墩 = 柱两个盒；不带碰撞"""
     g = G(); R = BR.SLAB
-    prof = [(-14, .5), (14, .5), (14, -R), (GZ + 2.2, -R), (GZ + 1.6, -GD), (GZ - 1.6, -GD), (GZ - 2.2, -R), (-GZ + 2.2, -R), (-GZ + 1.6, -GD), (-GZ - 1.6, -GD), (-GZ - 2.2, -R), (-14, -R), (-14, .5)]
-    cols = [C(.44, .45, .50), ORG, ORG_S, ORG_S, ORG_S, ORG_S, dim(ORG_S, .7), ORG_S, ORG_S, ORG_S, ORG_S, ORG]
-    BR.loft(g, xs, prof, FLAT, cols)
-    for sz in (-1, 1): BR.loft(g, xs, [(sz * 14.02, -.62), (sz * 14.02, -.76)][::sz], FLAT, [BR.LED])
+    prof = [(-14, .5), (14, .5), (14, -.62), (14, -.76), (14, -R), (GZ + 2.2, -R), (GZ + 1.6, -GD), (GZ - 1.6, -GD), (GZ - 2.2, -R), (-GZ + 2.2, -R), (-GZ + 1.6, -GD), (-GZ - 1.6, -GD), (-GZ - 2.2, -R), (-14, -R), (-14, -.76), (-14, -.62), (-14, .5)]
+    cols = [C(.44, .45, .50), ORG, BR.LED, ORG, ORG_S, ORG_S, ORG_S, ORG_S, dim(ORG_S, .7), ORG_S, ORG_S, ORG_S, ORG_S, ORG, BR.LED, ORG]
+    BR.loft(g, xs, prof, FLAT, cols)      # 檐口 LED 线并在断面里
     for xw in PIERS:
         x = xw - BR.BX; top = float(BR.deck_y(x)) - GD; foot = (-1.0 - BR.BY) if xw > 1060 else ground_lo(xw, BR.BZ, 3) - BR.BY
         for sz in (-1, 1): g.box(V(x, foot, sz * GZ), (1.5, top - foot, 2.1), 0, FLAT, dim(CON, .7), CON)
@@ -205,13 +206,13 @@ def far(xs):
 
 def build(seed=0):
     s = G(); d = G(); lamp = []
-    xd = np.unique(np.r_[RAIL0, np.arange(XA0 + 8.0, XA1, 2.0), XA1]); BR.deck(s, xd); forecourt(s, d)
+    xd = np.unique(np.r_[RAIL0, np.arange(XA0 + 8.5, XA1, 2.0), XA1]); BR.deck(s, xd, ()); forecourt(s, d)
     xg = np.unique(np.r_[np.arange(XABUT, XA1, 2.5), XA1]); girders(s, xg); girder_detail(d, xg)
     for i, xw in enumerate(PIERS): pier(s, d, xw, i + 1)
     abutment(s, d); gateway(s, lamp)
     x = XA1 - 1.0; y = float(BR.deck_y(x)) - GD; top = float(BR.deck_y(-149.0)) - 4.35       # 过渡墩顶上托梁端的垫石
     for sz in (-1, 1): s.bevel(V(x, top, sz * GZ), (2.0, y - top - .1, 3.4), 0, CONCRETE, dim(CON, .85), .06); s.solid((x, top, sz * GZ), (2.0, y - top - .1, 3.4))
-    BR.railing(d, RAIL0, XA1); BR.markings(d, XA0, XA1, joints=(XA0 + 1.0, XABUT + .3)); barrier_lights(d, lamp)
+    BR.railing(d, RAIL0, XA1); BR.joint_teeth(d, JOINTS); barrier_lights(d, lamp)
     for xw, sz in ((979.0, 1), (1003.0, 1), (991.0, -1), (1015.0, -1), (1063.0, -1), (1073.0, 1)):
         if BAYSHORE[0] < xw < BAYSHORE[1]: continue
         BR.lamp_at(d, xw - BR.BX, sz, lamp)

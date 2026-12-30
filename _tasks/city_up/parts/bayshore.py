@@ -6,12 +6,12 @@
        再往外是 86 米的红色主塔（往北开时在左手边）；再 S 弯回到 x = 1120
      → 海上直线往南（从 z ≈ 0、z ≈ 418 两座栈桥上方过）→ R135 右转 90° → 8 米直线 → 南落地 (977, 720) 朝西（z = 720 大路路口）
    曲率在每段弯两头做 30 米滑动平均（近似回旋线缓和段），最小半径 = 135。
-   桥面标高：落地 15.42（城边地面）→ 170 米 smoothstep 升到 20.0（海面 1.8 以上 18.2，步道 6.0 以上 14），南头对称落下。
+   桥面标高：落地 15.42（城边地面）→ 150 米缓坡升到 20.0（海面 1.8 以上 18.2，步道 6.0 以上 14），南头对称落下；跨引桥的那段抬到 21.0（CREST）。
    断面（街道规范 E 级 22~24 米）：两幅各 11.2 米（每幅三车道约 3.1 米 + 路肩；靠左行：西幅北行、东幅南行），幅中线间距 11.4，外缘总宽 22.6，
          中间 0.2 米缝加盖板 + 两道护墙 = 中央分隔带。
-   static = 远看的整条（1100~1600 米内画）：桥面 / 护墙 / 钢箱梁放样（直线 14 米一段、弯道每 2.5° 一段）、外侧 LED 灯带、中央盖板、
+   static = 远看的整条（1100~1600 米内画）：桥面（带车道虚线）/ 护墙 / 钢箱梁放样（直线 14 米一段、弯道每 2.5° 一段）、外侧 LED 灯带、中央盖板、
             桥墩简模（柱 + 盖梁 + 海里的承台）、两头挡墙实心匝道，和**全部碰撞**
-   detail = 近处细节（200~300 米内画，不和 static 重叠）：车道虚线、护墙竖缝 / 反光片、箱梁竖肋 / 挑梁 / 底灯、伸缩缝、
+   detail = 近处细节（200~300 米内画，不和 static 重叠）：护墙竖缝 / 反光片、箱梁竖肋 / 挑梁 / 底灯、伸缩缝、
             中央分隔带双臂路灯（每 30 米一根两盏）、门架标志、墩的支座 / 排水管 / 黄黑带 / 编号牌 / 模板缝
    直接跑：python _tasks/city_up/parts/bayshore.py → 打印三角形、碰撞、灯、中线控制点、桥墩表。样板间截图：_tasks/city_up/bayshore_try.py"""
 import os, sys
@@ -35,6 +35,7 @@ Z_BR = -240.5           # 悬索桥轴线
 EASE = 30.0             # 曲率滑动平均窗（缓和段）
 Y_LAND = 15.42          # 城边地面
 Y_TOP = 20.0            # 海上桥面
+CREST, CR0, CR1 = 1.0, 20.0, 160.0      # 从悬索桥引桥上方跨过的那段再抬 1 米（离桥轴 20 米内全抬，到 160 米处顺回去，最陡 1.1%）：箱梁底离引桥车道原来只有 5.09 米，现在 6 米以上（街道规范 §4；SCN-11）
 RISE = 150.0            # 起坡长度（先陡后缓：落地处 6% 很快抬高，过步道棕榈树顶）
 W = 11.2; OFF = 5.7     # 单幅宽、单幅中线到总中线（街道规范 E 级：高架双向 22~24 米）
 HALF = OFF + W / 2      # 总中线到外侧桥面边 11.3 → 外缘总宽 22.6
@@ -113,7 +114,7 @@ def pick(p, psi, a, b, step=14.0, turn=np.radians(2.5)):
 
 def lines():
     """中线 + 两幅：返回 dict（c / A / B：N×3；R：右向；s；ground；ramp 两头的下标）"""
-    p, s, psi, err = plan(); L = s[-1]; y = profile(s, L)
+    p, s, psi, err = plan(); L = s[-1]; e = np.clip((CR1 - np.abs(p[:, 1] - Z_BR)) / (CR1 - CR0), 0, 1); y = profile(s, L) + CREST * e * e * (3 - 2 * e)
     t = np.stack([np.sin(psi), np.cos(psi)], 1); R = np.stack([-t[:, 1], 0 * t[:, 0], t[:, 0]], 1)
     c = np.stack([p[:, 0], y, p[:, 1]], 1); A = c + R * OFF; B = c - R * OFF
     g = np.maximum(ground(A[:, 0], A[:, 2]), ground(B[:, 0], B[:, 2])); h = y - g
@@ -123,22 +124,31 @@ def lines():
 
 # ---------------------------------------------------------------- 桥面放样（static）
 def road_s(g, P, s, w):
-    b = w / 2 - .30; e = b - .62
-    VD.loft(g, P, [(-b, 0), (-e - .15, 0), (-e, 0), (e, 0), (e + .15, 0), (b, 0)], ASPHALT, [VD.ASPH2, VD.ASPH, VD.PAINT, VD.PAINT, VD.ASPH, VD.ASPH, VD.PAINT, VD.PAINT, VD.ASPH, VD.ASPH2], s)
+    """一幅路面：边白线、三车道分界虚线（6 米实 6 米空）都是路面自己的一条，和沥青一样高（原来虚线压在路面上 1.5 厘米，两百米外就闪，SCN-11）"""
+    b = w / 2 - .30; e = b - .62; h = .075; R, _ = VD.frames(P); s = s - s[0]; L = s[-1]; k_ = 1 / span(ASPHALT)
+    VD.loft(g, P, [(-b, 0), (-e - .15, 0), (-e, 0), (e, 0), (e + .15, 0), (b, 0)], [ASPHALT, ASPHALT, None, ASPHALT, ASPHALT], [VD.ASPH2, VD.ASPH, VD.PAINT, VD.PAINT, VD.ASPH, VD.ASPH, VD.PAINT, VD.PAINT, VD.ASPH, VD.ASPH2], s)
+    def strip(a, c, x0, x1, l, col):      # 中间加的断点都落在相邻两个放样点的连线上，拼缝不张口
+        q = np.unique(np.r_[a, s[(s > a + 1e-3) & (s < c - 1e-3)], c]); p, r = at(P, s, q), at(R, s, q); A, B = p + r * x0, p + r * x1; n = np.tile(UP, (len(q) - 1, 1)); cc = np.tile(np.asarray(col, float), (len(q) - 1, 1)); ua, ub = np.stack([q * k_, 0 * q + (x0 + b) * k_], 1), np.stack([q * k_, 0 * q + (x1 + b) * k_], 1)
+        g.raw([A[:-1], A[1:], B[1:], B[:-1]], [n] * 4, [cc] * 4, l, [ua[:-1], ua[1:], ub[1:], ub[:-1]])
+    cut = [0.0] + [v for a in np.arange(3.0, L - 6, 12.0) for v in (float(a), float(a) + 6)] + [float(L)]
+    for i, (a, c) in enumerate(zip(cut[:-1], cut[1:])):
+        x = [-e] + ([v for o in LANES for v in (o - h, o + h)] if i % 2 else []) + [e]
+        for m, (x0, x1) in enumerate(zip(x[:-1], x[1:])): strip(a, c, x0, x1, FLAT if m % 2 else ASPHALT, VD.PAINT if m % 2 else VD.ASPH)
 
 
 BPTS = lambda h, skirt: [(h - .30, 0), (h - .30, .16), (h - .235, VD.BARH - .06), (h - .205, VD.BARH), (h - .03, VD.BARH), (h, VD.BARH - .05), (h, -skirt), (h - .12, -skirt - .06)]
 CON = VD.CON
 BCOL = [dim(CON, .62), dim(CON, .78), dim(CON, .78), CON, np.clip(dim(CON, 1.08), 0, 1), np.clip(dim(CON, 1.12), 0, 1), np.clip(dim(CON, 1.12), 0, 1), np.clip(dim(CON, 1.12), 0, 1), np.clip(dim(CON, 1.12), 0, 1), CON, CON, dim(CON, .80), dim(CON, .50), dim(CON, .44)]
 BLAY = [CONCRETE] * 2 + [FLAT] * 3 + [CONCRETE, FLAT]
+# 朝外那面：蓝灰色带和 LED 线并在断面里（原来贴在墙外 2 厘米，SCN-11）。[(高, 层, 上端色, 下端色)]，从上往下
+BOUT = [(VD.BARH - .05, CONCRETE, CON, dim(CON, .97)), (.84, FLAT, VD.STL, dim(VD.STL, .9)), (.62, CONCRETE, dim(CON, .94), dim(CON, .81)), (-.36, FLAT, LED, LED)]
 
 
 def barrier_s(g, P, s, w, sg, outer):
-    """护墙放样：外侧整圈（内斜面、压顶、外立面、裙边、底）+ 外立面一条阴影缝、一条蓝灰色带、一条 LED；内侧（中央分隔带）只做朝路的面和顶"""
+    """护墙放样：外侧整圈（内斜面、压顶、外立面带蓝灰色带和底下一条 LED、裙边底）；内侧（中央分隔带）只做朝路的面和顶"""
     h = w / 2; pts = BPTS(h, .42); fl = sg < 0
     if outer:
-        VD.loft(g, P, [(x * sg, y) for x, y in pts], BLAY, BCOL, s, flip=fl)
-        for y, hh, c in ((-.10, .05, dim(CON, .48)), (.62, .22, VD.STL), (-.31, .06, LED)): VD.loft(g, P, [((h + .02) * sg, y + hh), ((h + .02) * sg, y)], FLAT, [c, dim(c, .9) if c is not LED else c], s, flip=fl)
+        pts = pts[:5] + [(h, q[0]) for q in BOUT] + pts[6:]; VD.loft(g, P, [(x * sg, y) for x, y in pts], BLAY[:5] + [q[1] for q in BOUT] + BLAY[6:], BCOL[:10] + [c for q in BOUT for c in q[2:]] + BCOL[12:], s, flip=fl)
     else:
         VD.loft(g, P, [(x * sg, y) for x, y in pts[:6]], BLAY[:5], BCOL[:10], s, flip=fl)
 
@@ -152,14 +162,7 @@ def deck_s(g, P, w, sg_out):
 
 def ramp(P, gy):
     """挡墙实心匝道（VD.ramp_wall）；路面换成本件的三车道画法（ramp_wall 自带的是双车道中线），和桥面对得上"""
-    old = VD.road
-    def road3(g, P_, s_, w, joints=()):
-        road_s(g, P_, s_, w); R_, _ = VD.frames(P_)
-        for o in LANES:
-            for a in np.arange(3.0, s_[-1] - .5, 12.0):
-                b = min(a + 6.0, s_[-1]); k = np.unique(np.concatenate([[a, b], s_[(s_ > a + .01) & (s_ < b - .01)]])); q = np.stack([np.interp(k, s_, P_[:, i]) for i in range(3)], 1)
-                r = np.stack([np.interp(k, s_, R_[:, i]) for i in range(3)], 1); VD.loft(g, q + r * o + UP * .015, [(-.075, 0), (.075, 0)], FLAT, [VD.PAINT, VD.PAINT], k, r)
-    VD.road = road3
+    old = VD.road; VD.road = lambda g, P_, s_, w, joints=(): road_s(g, P_, s_, w)
     try: return VD.ramp_wall(P, W, gy)
     finally: VD.road = old
 
@@ -185,7 +188,7 @@ def pier(h, sea, number):
         VD.shaft(s, ring, y0, y0 + 1.4, CONCRETE, dim(CON, .50), dim(CON, .70)); VD.shaft(s, ring, y0 + 1.4, yc + .05, CONCRETE, dim(CON, .72), dim(CON, .62))
         s.solid((0, 0, 0), (5.0, wl + .8, 4.0))
     else:
-        s.bevel((0, -.45, 0), (3.5, .60, 2.8), 0, CONCRETE, dim(CON, .78), .08); y0 = .15
+        s.bevel((0, -.45, 0), (3.5, .66, 2.8), 0, CONCRETE, dim(CON, .78), .08); y0 = .15
         VD.shaft(s, ring, -.3, 3.2, CONCRETE, dim(CON, .50), dim(CON, .80)); VD.shaft(s, ring, 3.2, yc + .05, CONCRETE, dim(CON, .82), dim(CON, .62))
     be = .10
     for sz in (1, -1):                                                                                    # 盖梁：正背面（上直下斜）、顶面倒角
@@ -242,19 +245,15 @@ def at(P, s, q):
 
 
 def deck_d(g, P, w, sg_out, joints):
-    """一幅的细节：车道虚线（6 米实 6 米空）、护墙竖缝（5 米）、反光片（20 米）、箱梁竖肋 + 挑梁（5 米）、底灯（24 米）、伸缩缝（墩上）"""
+    """一幅的细节：护墙竖缝（5 米）、反光片（20 米）、箱梁竖肋 + 挑梁（5 米）、底灯（24 米）、伸缩缝（墩上）"""
     s = VD.arcs(P); L = s[-1]; R0, T0 = VD.frames(P); h = w / 2; RR = lambda q: (lambda r: r / np.linalg.norm(r))(at(R0, s, q)); TT = lambda q: (lambda t: t / np.linalg.norm(t))(at(T0, s, q))
-    for a in np.arange(3.0, L - 6, 12.0):                                                # 车道分界虚线（三车道：两道）
-        p0, p1 = at(P, s, a), at(P, s, a + 6); R0_, R1_ = RR(a), RR(a + 6); e = UP * .015
-        for o in LANES:
-            q0, q1 = p0 + R0_ * o, p1 + R1_ * o; r0, r1 = R0_ * .075, R1_ * .075; g.slab(q0 - r0 + e, q0 + r0 + e, q1 + r1 + e, q1 - r1 + e, FLAT, VD.PAINT, n=UP)
     for a in np.arange(2.5, L - 1, 5.0):
         p = at(P, s, a); r = RR(a); f = TT(a); f = f / np.linalg.norm(f)
         for sg in (-1, 1):
             rs = r * sg; o = p + rs * (h - .30 + .012) + UP * .03                             # 内侧斜面竖缝（朝车道）
             g.slab(o, o + f * .05, o + f * .05 + rs * .06 + UP * (VD.BARH - .14), o + rs * .06 + UP * (VD.BARH - .14), FLAT, VD.JOINT, n=-rs)
             if sg == sg_out:
-                o = p + rs * (h + .025) - f * .02; g.slab(o - UP * .40, o + f * .04 - UP * .40, o + f * .04 + UP * (VD.BARH - .06), o + UP * (VD.BARH - .06), FLAT, VD.JOINT, dim(VD.JOINT, 1.2), n=rs)
+                o = p + rs * (h + .03) - f * .02; g.slab(o - UP * .40, o + f * .04 - UP * .40, o + f * .04 + UP * (VD.BARH - .06), o + UP * (VD.BARH - .06), FLAT, VD.JOINT, dim(VD.JOINT, 1.2), n=rs)
                 if int(a / 5) % 4 == 0: q = p + rs * (h - .12) + UP * (VD.BARH + .005); g.slab(q - f * .05 - rs * .04, q - f * .05 + rs * .04, q - f * .05 + rs * .04 + UP * .14, q - f * .05 - rs * .04 + UP * .14, FLAT, C(.95, .55, .12, .3), n=-f)
     # 箱梁：竖肋（两侧腹板、朝外一面 + 一个侧面）、挑梁（外侧每 5 米、内侧每 10 米）、底灯
     bx, by, tx, ty = 1.75, -VD.DEPTH, 2.05, -.66
@@ -295,8 +294,8 @@ def gantry(g, c, r, f, deck_side, sign, face):
     for i in range(n):
         y0, y1 = (H, H + .95) if i % 2 else (H + .95, H)
         for z in (-.35, .35): g.beam(c + r * xs[i] + UP * y0 + f * z, c + r * xs[i + 1] + UP * y1 + f * z, .07, .07, FLAT, dim(k, .88))
-    w, hh = 4.8, 2.4; m = c + r * (OFF * deck_side) + f * (.45 * face); u = r * face * -1; u = u / np.linalg.norm(u); nn = f * face
-    o = m - u * w / 2 + UP * (H - .55); g.slab(o - u * .07 - UP * .07 - nn * .02, o + u * (w + .07) - UP * .07 - nn * .02, o + u * (w + .07) + UP * (hh + .07) - nn * .02, o - u * .07 + UP * (hh + .07) - nn * .02, FLAT, C(.90, .91, .92), n=nn)
+    w, hh = 4.8, 2.4; m = c + r * (OFF * deck_side) + f * (.48 * face); u = r * face * -1; u = u / np.linalg.norm(u); nn = f * face
+    o = m - u * w / 2 + UP * (H - .55); g.slab(o - u * .07 - UP * .07 - nn * .04, o + u * (w + .07) - UP * .07 - nn * .04, o + u * (w + .07) + UP * (hh + .07) - nn * .04, o - u * .07 + UP * (hh + .07) - nn * .04, FLAT, C(.90, .91, .92), n=nn)
     atlas.put(g, sign, o, u, nn, w=w, h=hh); g.slab(o + u * (w + .07) - UP * .07 - nn * .06, o - u * .07 - UP * .07 - nn * .06, o - u * .07 + UP * (hh + .07) - nn * .06, o + u * (w + .07) + UP * (hh + .07) - nn * .06, FLAT, C(.50, .53, .58), n=-nn)
 
 
@@ -341,10 +340,9 @@ def far(Ln, sites):
        整幅一个闭合断面（路面 + 护墙 + 翼缘 + 箱梁底）40 米 / 6° 一段，外侧 LED 灯带，墩 = 柱 + 盖梁两个盒；不带碰撞"""
     g = G(); p, c, i0, i1 = Ln["p"], Ln["c"], Ln["i0"], Ln["i1"]; k = pick(p, Ln["psi"], 0, len(p) - 1, step=40.0, turn=np.radians(6)); P = c[k]; s = VD.arcs(P)
     h = HALF; e = h - .30; gx = OFF + 2.05; B = VD.BARH
-    prof = [(-e, 0), (e, 0), (e, B), (h, B), (h, -.6), (gx, -1.95), (-gx, -1.95), (-h, -.6), (-h, B), (-e, B), (-e, 0)]
-    cols = [VD.ASPH, VD.ASPH, dim(CON, .80), CON, np.clip(dim(CON, 1.1), 0, 1), np.clip(dim(CON, 1.1), 0, 1), CON, dim(CON, .80), dim(CON, .55), dim(CON, .45), dim(VD.STLD, .9), dim(VD.STLD, .9), dim(CON, .45), dim(CON, .55), dim(CON, .80), CON, np.clip(dim(CON, 1.1), 0, 1), np.clip(dim(CON, 1.1), 0, 1), CON, dim(CON, .80)]
+    prof = [(-e, 0), (e, 0), (e, B), (h, B), (h, -.36), (h, -.42), (gx, -1.95), (-gx, -1.95), (-h, -.42), (-h, -.36), (-h, B), (-e, B), (-e, 0)]      # -.36~-.42 = 外侧 LED 灯带（和 static 同一个高度）
+    cols = [VD.ASPH, VD.ASPH, dim(CON, .80), CON, np.clip(dim(CON, 1.1), 0, 1), np.clip(dim(CON, 1.1), 0, 1), CON, dim(CON, .80), LED, LED, dim(CON, .55), dim(CON, .45), dim(VD.STLD, .9), dim(VD.STLD, .9), dim(CON, .45), dim(CON, .55), LED, LED, dim(CON, .80), CON, np.clip(dim(CON, 1.1), 0, 1), np.clip(dim(CON, 1.1), 0, 1), CON, dim(CON, .80)]
     VD.loft(g, P, prof, FLAT, cols, s)
-    for sg in (-1, 1): VD.loft(g, P, [((h + .02) * sg, -.25 if sg > 0 else -.31), ((h + .02) * sg, -.31 if sg > 0 else -.25)], FLAT, [LED, LED], s)
     ds = Ln["s"][1] - Ln["s"][0]
     for x in sites:
         q = int(round(x / ds)); X, Z = p[q]; t = Ln["psi"][q]; yaw = float(t); gl = float(ground_lo(X, Z, 3.0)); foot = -1.0 if gl < 2.6 else gl - .05; top = float(Ln["y"][q]) - VD.DEPTH - .30

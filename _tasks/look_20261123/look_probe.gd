@@ -1,7 +1,7 @@
 extends SceneTree
 ## 画面专项（2026-11-23）的探针：以「正常游玩」模式开机（用户参数里放 --qa-look，存档走自检档），
 ## 在主城按固定机位拍图（改之前 / 改之后对照），并可把场景里的静态网格导出给 zfight.py 找共面重叠的面（木兰草原那段 2026-12-10 删了）。
-## 跑法：python _tasks/trailer/run_hidden.py . <日志前缀> --resolution 1280x720 -s res://_tasks/look_20261123/look_probe.gd -- --qa-look --tag=before [--touch] [--hub] [--farm] [--perf] [--dump]
+## 跑法：python _tasks/trailer/run_hidden.py . <日志前缀> --resolution 1280x720 -s res://_tasks/look_20261123/look_probe.gd -- --qa-look --tag=before [--touch] [--hub] [--perf] [--dump]
 ##   手机档再加引擎参数 --rendering-method gl_compatibility，用户参数 --touch
 ## 图存 _shots/look/<tag>_*.jpg（1100 宽）；网格存 _shots/look/geo_<tag>_<场景>.bin
 
@@ -134,24 +134,6 @@ func _run() -> void:
 	var hub: Node = m.get("hub")
 	if args.has("--perf"):
 		await perf_ab(hub, "主城")
-		say("完成")
-		quit()
-		return
-	if args.has("--farm"):
-		# 灵田农场（和主城共用同一套环境 / 调色）：站到主城那道门前、走过去，在农场里拍两张
-		player.global_position = Vector3(54.0, 0.1, 16.0)
-		await wait(0.3)
-		hub.call("_through", hub.get("_portal_town"), "farm")
-		await wait(1.2)
-		var fp := player.global_position
-		for fv: Array in [["farm_p0", 0.0, -0.14], ["farm_p1", PI * 0.5, -0.1], ["farm_p2", -PI * 0.5, -0.1]]:
-			cam.call("snap", float(fv[1]), float(fv[2]), 8.0)
-			await wait(1.0)
-			await shot(str(fv[0]))
-		cine(fp + Vector3(0.0, 46.0, 60.0), fp + Vector3(0.0, 0.0, -30.0), 60.0)
-		await wait(0.8)
-		await shot("farm_c0")
-		cine_off()
 		say("完成")
 		quit()
 		return

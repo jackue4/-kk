@@ -5,7 +5,9 @@ extends Control
 ## 故意不写 class_name：用 preload 引用。
 
 const VK := preload("res://scripts/vivid/vk.gd")
+const FontCache := preload("res://scripts/pf104_font_cache.gd")
 const VKSoft := preload("res://scripts/vivid/vk_soft.gd")
+const HudPen := preload("res://scripts/vivid/hud_pen.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
 const CLOCK := Vector2(236.0, 54.0)
 const CARD := Vector2(640.0, 112.0)
@@ -36,6 +38,9 @@ func _ready() -> void:
 	_card.visible = false
 	_card.draw.connect(_draw_card)
 	add_child(_card)
+	# 时间按十分钟取整，回厅清理后可能很久都不变。重画真实绘制文字的子控件，避免留下整块底色。
+	_clk.add_to_group(FontCache.REDRAW_GROUP)
+	_card.add_to_group(FontCache.REDRAW_GROUP)
 
 
 func _process(dt: float) -> void:
@@ -44,7 +49,6 @@ func _process(dt: float) -> void:
 		return
 	# 左边玩家牌到 430、右边图标从 880 起：时辰牌坐中间这段（按左边钉，窗口多宽都不压）
 	_clk.position = Vector2(16.0, 14.0)      # 2026-12-17 老的左上角玩家牌删了（玩家条在底部正中）：时间牌回到左上角
-	_clk.visible = str(hub.get("area")) == "town"
 	var h := float(dn.get("hour"))
 	var m := int(fposmod(h, 24.0) * 60.0)
 	var hm := "%02d:%02d" % [m / 60, (m % 60) / 10 * 10]
@@ -53,7 +57,7 @@ func _process(dt: float) -> void:
 		_clk.queue_redraw()
 	# 门的信息牌
 	var g := int(hub.get("near_gate"))
-	if bool(hub.get("gate_busy")) or str(hub.get("area")) != "town":
+	if bool(hub.get("gate_busy")):
 		g = -1
 	if g >= 0 and g != _gate:
 		_gate = g
@@ -79,24 +83,26 @@ func _draw_clock() -> void:
 	var h := float(dn.get("hour"))
 	var r := Rect2(Vector2.ZERO, CLOCK)
 	VKSoft.shadow(_clk, r, 27.0, 0.0, 10.0, Color(0.0, 0.0, 0.06, 0.3), Vector2(0, 4))
-	VKSoft.face(_clk, r, 27.0, 0.0, Color(0.13, 0.16, 0.28, 0.9), Color(0.07, 0.085, 0.16, 0.9), 0.08, Color(1, 1, 1, 0.16), 1.5)
+	var pen := HudPen.Pen.new()      # 图形攒在一起一次画完
+	VKSoft.face(pen, r, 27.0, 0.0, Color(0.13, 0.16, 0.28, 0.9), Color(0.07, 0.085, 0.16, 0.9), 0.08, Color(1, 1, 1, 0.16), 1.5)
 	# 天色小窗：日月在弧上走
 	var c := Vector2(38.0, 29.0)
 	var cur: Dictionary = dn.get("cur")
-	_clk.draw_circle(c, 19.0, (cur["m"] as Color), true, -1.0, true)
+	pen.draw_circle(c, 19.0, (cur["m"] as Color), true, -1.0, true)
 	var night := float(dn.get("night")) > 0.5
 	var p := c
 	if night:
-		_clk.draw_circle(p, 9.0, Color("fff3c4"), true, -1.0, true)
-		_clk.draw_circle(p + Vector2(4.5, -3.0), 8.0, cur["m"], true, -1.0, true)
+		pen.draw_circle(p, 9.0, Color("fff3c4"), true, -1.0, true)
+		pen.draw_circle(p + Vector2(4.5, -3.0), 8.0, cur["m"], true, -1.0, true)
 	else:
 		for i in 8:
 			var a := TAU * float(i) / 8.0
-			_clk.draw_line(p + Vector2.from_angle(a) * 10.5, p + Vector2.from_angle(a) * 14.0, Color("ffd84a"), 2.5, true)
-		_clk.draw_circle(p, 8.0, Color("ffd84a"), true, -1.0, true)
-	_clk.draw_arc(c, 19.5, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 1.5, true)
-	VK.text(_clk, VK.title(), _hm, 70.0, 28.0, 30, VK.WHITE)
-	VK.text(_clk, VK.title(), str(dn.call("label")), CLOCK.x - 24.0, 29.0, 22, Color("ffd84a") if not night else Color("a9b8ff"), 2)
+			pen.draw_line(p + Vector2.from_angle(a) * 10.5, p + Vector2.from_angle(a) * 14.0, Color("ffd84a"), 2.5, true)
+		pen.draw_circle(p, 8.0, Color("ffd84a"), true, -1.0, true)
+	pen.draw_arc(c, 19.5, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 1.5, true)
+	VK.text(pen, VK.title(), _hm, 70.0, 28.0, 30, VK.WHITE)
+	VK.text(pen, VK.title(), str(dn.call("label")), CLOCK.x - 24.0, 29.0, 22, Color("ffd84a") if not night else Color("a9b8ff"), 2)
+	pen.flush(_clk)
 
 
 func _draw_card() -> void:

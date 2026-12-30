@@ -21,7 +21,7 @@ const ComicHit := preload("res://scripts/comic_hit.gd")
 
 ## 单独点名要先编译的着色器文件。别把 shaders/ 整个扫一遍：网页版里每个着色器现编要一秒上下（实测 28 个花了 41 秒），
 ## 只列「打起来一定会用到、而下面几轮又画不到」的。
-const SWEEP: Array = ["res://shaders/voxel_dissolve.gdshader", "res://shaders/brush_reveal.gdshader",
+const SWEEP: Array = ["res://shaders/voxel_dissolve.gdshader",
 		"res://shaders/glitch_death.gdshader", "res://shaders/glitch_cube.gdshader",      # 2026-12-15 角色死亡的彩色闪烁 + 电子分解、崩出来的立方体（glitch_death.gd；老的尸身压暗 creature_dead 不用了）
 		"res://shaders/flight/fl_veil.gdshader", "res://shaders/flight/fl_trail.gdshader", "res://shaders/flight/fl_shock.gdshader",
 		"res://shaders/flight/fl_warp.gdshader", "res://shaders/flight/fl_vapor.gdshader",      # 身周的空间扰动 / 音爆的水汽锥      # 2026-12-15 超能飞行：身前的光幕 / 流光拖尾 / 起飞蹬地的冲击波（不预编的话网页档第一次起飞现编，实测卡两秒多）
@@ -56,6 +56,9 @@ const KIT_CANGHONG := "res://scripts/kit_canghong.gd"
 const BOSS_BULLET := "res://shaders/boss_bullet.gdshader"
 const SPACE_GATE := "res://scripts/space_gate.gd"
 const EX_PER_BATCH := 5      # 新图的怪一批摆几只
+# NET-01：东京、旧金山的关卡没有 map_id，按关卡编号去 ex_mobs 里找自己的怪。纽约不刷怪
+const LEVEL_MOBS: Dictionary[String, String] = {"tokyo_tower": "tokyo", "sfgate": "sf"}
+const Models := preload("res://scripts/creature_model.gd")
 ## 新图档先编的两个着色器文件：怪 / 首领脚下的法阵光（mob_ring，raid_mob 和 ExBoss 都用）、掉落的轮廓泛光（creature_overlay）
 const EX_SHADERS: Array = ["res://shaders/mob_ring.gdshader", "res://shaders/creature_overlay.gdshader",
 		"res://shaders/loot_orb.gdshader", "res://shaders/loot_trail.gdshader", "res://shaders/extract_veil.gdshader"]      # 2026-12-14 拾取光团 / 拖尾、传送阵光幕（光柱 / 法阵圈由下面摆的掉落物带着编）
@@ -63,14 +66,61 @@ const EX_SHADERS: Array = ["res://shaders/mob_ring.gdshader", "res://shaders/cre
 ## 涩谷导演在本关遮罩内预热通用 Boss 着色器和巨像晶脉，避免大厅提前加载或首招才编译。
 ## PF-51b：补齐 bk_fx.gd 预载的全部 11 个（加 cb_veins 共 12 个）。bk_gring（地面波贴地圈）、bk_warn（预警筒）、bk_sweep（刀幕）
 ## 全档都用；bk_hull 是晶体墨描边（crystal_mat 的 next_pass），只有桌面档挂，手机 / 网页档导演跳过不画。
-const CITY_BOSS_SHADERS: Array[String] = [
+# PF-68：通用 Boss 程序继续随主包。晶脉和楼体必须等本图内容就绪，再按本图清单取用。
+const CITY_PACK := "map_shibuya"
+const CityPackDesc := preload("res://scripts/content/content_pack.gd")
+const SHARED_BOSS_SHADERS: Array[String] = [
 	"res://shaders/boss_kit/bk_tele.gdshader", "res://shaders/boss_kit/bk_cyl.gdshader",
 	"res://shaders/boss_kit/bk_beam.gdshader", "res://shaders/boss_kit/bk_crack.gdshader",
 	"res://shaders/boss_kit/bk_crystal.gdshader", "res://shaders/boss_kit/bk_rift.gdshader",
-	"res://shaders/boss_kit/bk_petal.gdshader", "res://shaders/city_boss/cb_veins.gdshader",
+	"res://shaders/boss_kit/bk_petal.gdshader",
 	"res://shaders/boss_kit/bk_gring.gdshader", "res://shaders/boss_kit/bk_warn.gdshader",
 	"res://shaders/boss_kit/bk_sweep.gdshader", "res://shaders/boss_kit/bk_hull.gdshader",
 ]
+# 保留旧导演 / 探针共用的接口和分批次顺序。楼体由 CityWorld 和 CityDk 按真实网格预热。
+static var CITY_BOSS_SHADERS: Array[String]:
+	get:
+		var paths: Array[String] = SHARED_BOSS_SHADERS.duplicate()
+		for path: String in city_warmup_paths():
+			if path.get_file() == "cb_veins.gdshader":
+				paths.insert(7, path)
+		return paths
+
+
+static func city_warmup_paths() -> PackedStringArray:
+	var tree := Engine.get_main_loop() as SceneTree
+	var content := tree.root.get_node_or_null("Content") if tree != null else null
+	if content != null and bool(content.call("is_ready", CITY_PACK)):
+		return content.call("warmup_paths", CITY_PACK)
+	# 单独打开的本机预览与着色器自检没有场景门，仍读取同一份声明。远端不得绕过内容校验。
+	var paths := PackedStringArray()
+	if OS.has_feature("web") or (content != null and bool(content.get("_remote"))):
+		return paths
+	var parsed := CityPackDesc.load_desc(CITY_PACK)
+	if parsed["ok"]:
+		for rel: String in parsed["desc"]["warmup"]:
+			paths.append(CityPackDesc.pack_dir(CITY_PACK).path_join(rel))
+	return paths
+
+
+# PF-182：弱显卡档在这里换成精简版，楼、破坏四边形和预热拿到的是同一份。
+const CityLite := preload("res://scripts/city/city_lite.gd")
+
+
+static func city_shader(file: String) -> Shader:
+	# 已挂载的程序通过内容票复用，避免静态 Shader 引用跨回城继续占用内存。
+	for path: String in city_warmup_paths():
+		if path.get_file() != file:
+			continue
+		var tree := Engine.get_main_loop() as SceneTree
+		var content := tree.root.get_node_or_null("Content") if tree != null else null
+		if content != null and bool(content.call("is_ready", CITY_PACK)):
+			return CityLite.pick(content.call("load_res", CITY_PACK, "shaders/" + file, "Shader") as Shader)
+		return CityLite.pick(load(path) as Shader)
+	push_error("涩谷着色器未就绪或缺少预热声明 " + file)
+	return null
+
+
 ## PF-51b：Boss 战调用的通用特效里，涩谷通用预热不保证画到的三种（aura_warp 只在境界 ≥ 2 时随 AWAKE 编；comic_sfx 没人预热；
 ## comic_hit 已由 _spawn_world_combat 画过，这里再调一次只是兜底，命中缓存不花编译）。导演调实战函数本身各放一个，材质设置和实战一致。
 const CITY_BOSS_SHARED_FX: Array[String] = [
@@ -84,11 +134,12 @@ const CITY_BOSS_SHARED_FX: Array[String] = [
 ## 这张表只在对照开关 --pf55h-baseline / --pf55h-baseline-d 下用来拼旧的 CITY_FAR 源码。
 const CITY_BUILDING_LITE_VARIANTS: Array[String] = ["CITY_FAR"]
 ## PF-55f：涩谷环境里不编的着色器文件（网页冷缓存进涩谷黑场 58 s 的一部分）。使用方都按源码核对过：
-##   brush_reveal 没有任何运行时脚本 / 场景引用；creature_dead 只有 raid_mob 的尸身；mob_ring 只有 raid_mob / ex_boss（掉落 / 搜点 2026-12-16 起全走 loot_beam / loot_ring）。
+##   旧毛笔遮罩仅保留在对照档。掉落和搜点已改用独立光束，不能再把它们算在怪物圈的预热里。
 ## 涩谷没有小怪、掉落和搜点（Boss 走 boss_kit，只用 creature_overlay，照编）。涩谷单独记环境（见 run() 的 env_key），裁掉的不会算到沙海头上。
 const CITY_SKIP_SHADERS: Array[String] = ["res://shaders/brush_reveal.gdshader", "res://shaders/creature_dead.gdshader",
 		"res://shaders/mob_ring.gdshader"]
 const CITY_LEVEL_PATH := "res://scripts/city/city_level.gd"
+const CITY_ROOM_PATH := "res://scripts/net_v2/city_view.gd"      # PF-134：联机涩谷，环境和单机同一套
 ## PF-55f：着色器文件每批几个。桌面照旧 8 个；网页 / 手机档（Vfx.lite）每个首编 0.3–1.5 s，8 个挤一帧就是好几秒的单帧，改成一个一批。
 ## 总编译量不变，只是摊到多帧（每批多两帧，60 帧下约 30 ms）。
 const SHADER_BATCH := 8
@@ -111,16 +162,28 @@ static var scene_sweep := true
 ##   H3 低内存档（low_mem）不做主城停手后的后台补建（_hero_idle_warm）：其余技能脚本不在主城编、不常驻；进关卡的黑幕照旧按关卡需要建
 ## 分段读数：`--pf82-stages` 时每段打一行 `PF82 STAGE`（网页上另带 wasm 堆、活着的 GL 程序数 / 累计链接数，要 PF-80 或 web_probe 的页面钩子）；
 ## 探针 _tasks/perf/pf82_boot_mem.gd 改设 pf82_hook 收读数。两样都没开时每段只多一次判断。
-static var pf82_base := OS.get_cmdline_user_args().has("--pf82-baseline")
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+const FxBatch := preload("res://scripts/nova_fx/fx_batch.gd")
+# 总开关与单项对照需共用PF-82 的取值。
+static var pf82_base := PerfFlags.baseline("PF-82")
 static var pf82_trace := OS.get_cmdline_user_args().has("--pf82-stages")
 static var pf82_hook := Callable()
 ## 低内存档：PF-86 的档位判定做好之前先用 `--low-mem` 参数代替（`--no-low-mem` 强制关）；PF-86 开机时直接写这个静态变量即可
 static var low_mem := OS.get_cmdline_user_args().has("--low-mem") and not OS.get_cmdline_user_args().has("--no-low-mem")
-## H1：SWEEP 里主城画不到的。brush_reveal 没有任何运行时脚本 / 场景引用（PF-55f 核对，涩谷已裁）；
-## creature_dead 只有 raid_mob 的尸身用，主城、擂台、斗法场都不刷 raid_mob（斗法场的野兽是 brawl_mobs，没有尸身压暗）
-const HALL_SKIP_SHADERS: Array[String] = ["res://shaders/brush_reveal.gdshader", "res://shaders/creature_dead.gdshader"]
-## H2：娜露梅刀光只有剑武器（苍鸿的招式脚本）用
-const PF82_SWORD_KIT := "res://scripts/heroes/kit_canghong2.gd"
+# 学院独有的空间和界面材质需要在黑幕内真正绘制。天空由昼夜环境直接绘制，不能套到预热面片上。
+const ACADEMY_SKY := "res://shaders/academy/ac_sky.gdshader"
+const ACADEMY_SHADERS: Array[String] = [
+	"res://shaders/academy/ac_arena.gdshader", "res://shaders/academy/ac_build.gdshader",
+	"res://shaders/academy/ac_glow.gdshader", "res://shaders/academy/ac_motes.gdshader",
+	"res://shaders/academy/ac_npc.gdshader", "res://shaders/academy/ac_portal.gdshader",
+	"res://shaders/academy/ac_screen.gdshader", "res://shaders/academy/ac_sign.gdshader",
+	"res://shaders/academy/ac_warp.gdshader", "res://shaders/academy/ac_ring.gdshader",
+	"res://shaders/academy/ac_meteor.gdshader", ACADEMY_SKY,
+]
+
+## H1：旧毛笔遮罩只在对照档插入，普通大厅不再需要单独过滤它。
+const HALL_SKIP_SHADERS: Array[String] = ["res://shaders/creature_dead.gdshader"]
 ## 网页读数：wasm 堆（web_probe / PF-60 / PF-80 页面钩子抓到的 Memory）、活着的 GL 程序数、累计 linkProgram 次数（只有 PF-80 钩子有）
 const PF82_JS := "(function(){try{var c=null,h=window.__xxmem;try{if(window.__mem&&window.__mem.wasm)c=window.__mem.wasm.buffer;}catch(e){}try{if(!c&&window.__pf60h&&window.__pf60h.wasm)c=window.__pf60h.wasm.buffer;}catch(e){}try{if(!c&&h&&h.wasm)c=h.wasm.buffer;}catch(e){}return (c?c.byteLength/1048576:-1).toFixed(2)+','+(h?h.prog:-1)+','+(h?h.link:-1);}catch(e){return '-1,-1,-1';}})()"
 
@@ -175,7 +238,10 @@ static func _pf82_units(env: String, tag: String, plan: Dictionary, seen: Array,
 ## PF-82 H2：主城开机要不要读娜露梅刀光。判断不了主角配装（_own_hero_kits 返回空）时照旧读
 static func _pf82_hall_sword(player: Player) -> bool:
 	var own := _own_hero_kits(player, false)
-	return own.is_empty() or own.has(PF82_SWORD_KIT)
+	# 苍鸿换用三代脚本后仍继承原来的斩击。按武器表查当前入口，避免有剑时漏掉首刀预热。
+	var heroes := preload("res://scripts/hero_defs.gd")
+	var sword := str(heroes.def_of(heroes.weapon_hero("sword")).get("kit", ""))
+	return own.is_empty() or sword.is_empty() or own.has(sword)
 
 
 static func _frames(tree: SceneTree, n: int) -> void:
@@ -195,11 +261,187 @@ static func _is_city(host: Node) -> bool:
 	if lv == null or not is_instance_valid(lv):
 		return false
 	var scr := (lv as Node).get_script() as Script
-	return scr != null and scr.resource_path == CITY_LEVEL_PATH
+	return scr != null and scr.resource_path in [CITY_LEVEL_PATH, CITY_ROOM_PATH]
+
+
+# PF-156：扩城使用主包脚本预载的着色器和分片挂载后才绑定的纹理。只取已建的模块，
+# 不按包名猜是否启用，也不查找整个关卡。看不见的气泡、看穿车、雨丝等同样需要首绘。
+static func _city_variant(groups: Dictionary, src: GeometryInstance3D, mat: Material) -> void:
+	var m := mat as ShaderMaterial
+	if m == null or m.shader == null:
+		return
+	var flags := int(src.cast_shadow) << 3
+	if src is MultiMeshInstance3D:
+		var mm := (src as MultiMeshInstance3D).multimesh
+		if mm == null:
+			return
+		flags |= 1 | (2 if mm.use_colors else 0) | (4 if mm.use_custom_data else 0)
+	if not groups.has(m.shader):
+		groups[m.shader] = {}
+	# 同一程序的实例通道和投影路径可能不同。参数、贴图仍借实材质，不往关卡写入样本值。
+	var variants: Dictionary = groups[m.shader]
+	if not variants.has(flags):
+		variants[flags] = m
+
+
+static func _city_materials(groups: Dictionary, src: GeometryInstance3D, module: Node, field: String) -> void:
+	var mat := src.material_override
+	if mat != null:
+		_city_variant(groups, src, mat)
+		# 受损与看穿在第一次破坏或挡人时才替换，静态收集会漏掉。借用同一个绘制路径。
+		if field == "hero_view" and mat == module.get("mat"):
+			_city_variant(groups, src, module.get("mat_dk"))
+		elif field == "life" and src is MultiMeshInstance3D and mat is ShaderMaterial:
+			var sh := (mat as ShaderMaterial).shader
+			if CityLite.file_of(sh) == "cl_prop.gdshader":
+				_city_variant(groups, src, module.get("mat_car_see"))
+		return
+	# 外圈分区把材质写在网格表面，没有覆盖材质。
+	if src is MeshInstance3D:
+		var mi := src as MeshInstance3D
+		if mi.mesh != null:
+			for i in mi.mesh.get_surface_count():
+				_city_variant(groups, src, mi.get_active_material(i))
+	elif src is MultiMeshInstance3D:
+		var mm := (src as MultiMeshInstance3D).multimesh
+		if mm != null and mm.mesh != null:
+			for i in mm.mesh.get_surface_count():
+				_city_variant(groups, src, mm.mesh.surface_get_material(i))
+
+
+# 一个三角形提供扩城公用顶点通道。楼号、骨号和动画帧都用合法的第零项。
+# 不能借整张实景 MultiMesh 改可见数，也不能让空闲时零实例的批次漏编。
+static func _city_probe_mesh() -> ArrayMesh:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-0.08, -0.08, 0), Vector3(0, 0.08, 0), Vector3(0.08, -0.08, 0)])
+	a[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	a[Mesh.ARRAY_COLOR] = PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE])
+	a[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.UP, Vector2.RIGHT])
+	a[Mesh.ARRAY_TEX_UV2] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return mesh
+
+
+static func _city_sample(mesh: Mesh, mat: ShaderMaterial, flags: int) -> GeometryInstance3D:
+	var sample: GeometryInstance3D
+	if flags & 1:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = bool(flags & 2)
+		mm.use_custom_data = bool(flags & 4)
+		mm.mesh = mesh
+		mm.instance_count = 1
+		mm.set_instance_transform(0, Transform3D.IDENTITY)
+		if mm.use_colors:
+			mm.set_instance_color(0, Color.WHITE)
+		if mm.use_custom_data:
+			mm.set_instance_custom_data(0, Color(0, 0, 0, 1))
+		var inst := MultiMeshInstance3D.new()
+		inst.multimesh = mm
+		sample = inst
+	else:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		sample = mi
+	sample.cast_shadow = flags >> 3
+	sample.material_override = mat
+	return sample
+
+
+# 样本只属于本次装入的关卡。断线或交出相机就停止，不能挪动后来启用的镜头。
+static func _city_active(level: Node, c3: Camera3D, cover: Callable) -> bool:
+	return is_instance_valid(level) and level.is_inside_tree() and not level.is_queued_for_deletion() \
+			and is_instance_valid(c3) and c3.is_inside_tree() and c3.is_current() \
+			and (cover.is_null() or (cover.is_valid() and bool(cover.call())))
+
+
+static func warm_city_views(level: Node, c3: Camera3D, room_cover := Callable()) -> int:
+	if not is_instance_valid(level) or PerfFlags.baseline("PF-156", OS.get_cmdline_user_args()):
+		return 0
+	var total := 0
+	var mesh: ArrayMesh
+	for field: String in ["ext", "coast_view", "machi_view", "up", "life", "hero_view"]:
+		var module := level.get(field) as Node
+		if not is_instance_valid(module) or not module.is_inside_tree() or module.is_queued_for_deletion():
+			continue
+		if not _city_active(level, c3, room_cover):
+			return -1
+		var tree := level.get_tree()
+		var t0 := Time.get_ticks_usec()
+		var started := t0
+		var cpu := 0
+		var groups := {}
+		var sources := module.find_children("*", "GeometryInstance3D", true, false)
+		for i in sources.size():
+			if is_instance_valid(sources[i]):
+				_city_materials(groups, sources[i] as GeometryInstance3D, module, field)
+			# 只在装入时遍历当前模块。特别大的海岸和街区每 64 件检查一次建样预算。
+			if (i & 63) == 63 and Time.get_ticks_usec() - started >= 2000:
+				cpu += Time.get_ticks_usec() - started
+				await tree.process_frame
+				if not _city_active(level, c3, room_cover) or not is_instance_valid(module) or not module.is_inside_tree():
+					return -1
+				started = Time.get_ticks_usec()
+		cpu += Time.get_ticks_usec() - started
+		if groups.is_empty():
+			continue
+		if mesh == null:
+			mesh = _city_probe_mesh()
+		var variants := []
+		for shader: Shader in groups:
+			for flags: int in groups[shader]:
+				variants.append([groups[shader][flags], flags])
+		if trace:
+			print("[warm-trace] city ", field, " nodes=", sources.size(), " variants=", variants.size(), " collect_us=", cpu)
+		# 按实际光照分无光与点光两轮。独立样本根随关卡退树，不向外缓存任何材质或内容票。
+		# 和主清单共用首绘批量，遵守地图制作性能要求 MS-48 手机档每批一个程序。
+		var limit := SHADER_BATCH_LITE if Vfx.lite else SHADER_BATCH
+		for base in range(0, variants.size(), limit):
+			var holder := Node3D.new()
+			level.add_child(holder)
+			holder.global_transform = c3.global_transform.translated_local(Vector3(0, 0, -5))
+			var light: OmniLight3D
+			if Vfx.lights:
+				light = OmniLight3D.new()
+				light.omni_range = 90.0
+				light.light_energy = 0.002
+				light.visible = false
+				holder.add_child(light)
+				light.position = Vector3(0, 0, 5)
+			for i in range(base, mini(variants.size(), base + limit)):
+				var g := _city_sample(mesh, variants[i][0], variants[i][1])
+				holder.add_child(g)
+				g.position.x = float(i - base) * 0.2 - 0.5
+			# 房间低档同一材质要画两帧，但第二帧可以和下一件首绘共用。每帧只新增一个程序，
+			# 保留末件的完整等待，让清场、换光和取消仍在本批内完成。
+			var overlap := (light == null and limit == 1 and base + limit < variants.size()
+					and OS.has_feature("web") and room_cover.is_valid())
+			for frame in (1 if overlap else (4 if light != null else 2)):
+				if frame == 2:
+					light.visible = true
+				await tree.process_frame
+				if not _city_active(level, c3, room_cover) or not is_instance_valid(holder) \
+						or not is_instance_valid(module) or not module.is_inside_tree() or module.is_queued_for_deletion():
+					if is_instance_valid(holder):
+						holder.queue_free()
+					return -1
+			if overlap:
+				# 结束时只回收这一件，场景提前销毁则由节点自行断开监听。
+				tree.process_frame.connect(holder.queue_free, CONNECT_ONE_SHOT)
+			else:
+				holder.queue_free()
+		total += variants.size()
+		if trace:
+			_trace("city", field + " 试画完成", int(t0 / 1000))
+	return total
 
 
 ## PF-55f：联机开着没有（开着就可能有别的玩家：皮肤、剑气、披风都可能出现，不裁）
 static func _net_on(host: Node) -> bool:
+	if bool(host.get("_server_room")):
+		return true      # 正式房间不用老的 net 节点，它一直是没连上的样子
 	var net := host.get("net") as Node
 	if not is_instance_valid(net):
 		return false
@@ -211,9 +453,15 @@ static func _net_on(host: Node) -> bool:
 ## 而载入时镜头只朝着一个方向 —— 不做这一步，玩家进场后头一回转镜头就卡（网页版实测：一圈现编十几个，最长的一帧好几秒）。
 ## 做法：临时放一台广角相机在镜头原位，朝六个水平方向、再朝上朝下各画两帧；跟随相机自己的朝向 / 视野一点不动。
 ## 只编得到「站在出生点看得见」的东西：远裁面之外的、之后才生成的，还是要等第一次看见。
-static func _sweep(tree: SceneTree, holder: Node3D, c3: Camera3D) -> void:
+static func _sweep(tree: SceneTree, holder: Node3D, c3: Camera3D, room_cover: Callable) -> bool:
+	# PF-148：样本挂在主场景，断线回厅后仍会走到这里。旧轮次不能再借镜头，也不能顶替后来启用的相机。
+	var room := not room_cover.is_null()
+	if room and (not room_cover.is_valid() or not room_cover.call()):
+		return false
 	var vp := holder.get_viewport()
 	var prev := vp.get_camera_3d() if vp != null else null
+	if room and (not is_instance_valid(c3) or prev != c3):
+		return false
 	var eye := Camera3D.new()
 	eye.fov = 110.0      # 竖直视野；横屏时水平约 137°，竖屏（9:16）也有 78°，六个方向都盖得满一圈
 	eye.near = c3.near
@@ -226,12 +474,24 @@ static func _sweep(tree: SceneTree, holder: Node3D, c3: Camera3D) -> void:
 	views.append(Basis(Vector3.RIGHT, 1.45))
 	views.append(Basis(Vector3.RIGHT, -1.45))
 	eye.make_current()
+	var complete := true
 	for b in views:
 		eye.global_transform = Transform3D(b, c3.global_position)
-		await _frames(tree, 2)
-	if is_instance_valid(prev):
-		prev.make_current()
-	eye.queue_free()
+		# 环视中也可能断线，不能等一个方向的两帧都结束才检查。正常仍是八向各两帧。
+		for frame in 2:
+			await tree.process_frame
+			if room and (not room_cover.is_valid() or not room_cover.call()
+					or not is_instance_valid(c3) or not is_instance_valid(eye) or not eye.is_current()):
+				complete = false
+				break
+		if not complete:
+			break
+	# 只有临时镜头仍占用视口时才交回原相机，其他场景已经接管时只释放自己的节点。
+	if is_instance_valid(eye):
+		if eye.is_current() and is_instance_valid(prev) and prev.is_inside_tree() and not prev.is_queued_for_deletion():
+			prev.make_current()
+		eye.queue_free()
+	return complete
 
 
 ## 放一批东西出来：新冒出来的节点当场定住（不让它自己播完消失），无光画两帧、有光画两帧，然后清掉
@@ -263,6 +523,51 @@ static func _batch(tree: SceneTree, roots: Array, lights: Node3D, spawn: Callabl
 	for c in made:
 		if is_instance_valid(c):
 			c.queue_free()
+
+
+# 涩谷光晕在放行导航后才更新。加色材质即使与默认画布的程序源码指纹相同，也会在
+# 第一次画贴图和星芒时分别链接。只借用真实材质和贴图，不挪动光晕，也不触发遮挡检测。
+class _RoomFlareSample extends Node2D:
+	var glow: Texture2D
+
+	func _draw() -> void:
+		draw_texture_rect(glow, Rect2(0, 0, 4, 4), false)
+		draw_colored_polygon(PackedVector2Array([Vector2(4, 0), Vector2(8, 0), Vector2(6, 4)]), Color.WHITE)
+
+
+# PF-148：只隐藏城市几何的父节点，遮幕掀开、离树都会自行恢复。返回借用的城市节点，条件不满足时返回空。
+static func _pause_room_city(view: Node, room_cover: Callable) -> Node3D:
+	if not is_instance_valid(view) or not room_cover.is_valid() or not room_cover.call():
+		return null
+	var geometry := view.get("world") as Node3D
+	if is_instance_valid(geometry):
+		geometry.call("pause_room_draws", room_cover)
+	return geometry
+
+
+static func _room_flare_sample(host: Node, view: Node, epoch: int, layer: CanvasLayer) -> void:
+	# 序列帧和音效会跨帧等待，旧轮次此时可能已取消。只在本轮原有的全黑画面里试画一次。
+	if pf82_base or not is_instance_valid(view) or view.is_queued_for_deletion() or not view.is_inside_tree() \
+			or host.get("level") != view or host.get("_room_round") != epoch or host.get("_room_state") != "ready" \
+			or not host.get("_room_warming") or not host.get("_switching"):
+		return
+	var ui := host.get("level_ui") as Node
+	var veil := ui.get("_fade") as ColorRect if is_instance_valid(ui) else null
+	if not is_instance_valid(veil) or not veil.is_visible_in_tree() or veil.color.a < 0.999:
+		return
+	var flare := view.get("_flare") as Control
+	if not is_instance_valid(flare) or not flare.is_inside_tree() or flare.is_queued_for_deletion():
+		return
+	var blend := flare.material as CanvasItemMaterial
+	var glow := flare.get("_glow") as Texture2D
+	if blend == null or blend.blend_mode != CanvasItemMaterial.BLEND_MODE_ADD or glow == null:
+		return
+	var sample := _RoomFlareSample.new()
+	sample.material = blend
+	sample.glow = glow
+	layer.add_child(sample)
+	# 不加入批次等待。正常下一帧释放，取消时也由原有遮幕样本容器兜底回收。
+	layer.get_tree().process_frame.connect(sample.queue_free, CONNECT_ONE_SHOT)
 
 
 ## 一个着色器套到一个能画出来的东西上：空间着色器 → 小面片；粒子着色器 → 小粒子系统；界面着色器 → 小色块
@@ -381,6 +686,42 @@ static func _ex_mob_list(map_id: String) -> Array:
 				seen[f[0]] = true
 				out.append([id, f[1]])
 	return out
+
+
+## 东京 / 旧金山这一关要预热的怪和巢穴首领，同 _ex_mob_list 的格式。模型包还没到手的不算
+static func _level_mobs(host: Node) -> Array:
+	var map: String = LEVEL_MOBS.get(str(host.get("_level_id")), "")
+	var content := host.get_node_or_null("/root/Content")
+	return _ex_mob_list(map).filter(func(f: Array) -> bool:
+		var key := _mob_model(f)
+		return not Models.MODEL_PACK.has(key) or (content != null and bool(content.call("is_ready", Models.MODEL_PACK[key]))))
+
+
+static func _mob_model(f: Array) -> String:
+	var d: Dictionary = (load(EX_MOBS) as GDScript).get_script_constant_map()["MOBS"][f[0]]
+	return str(d.get("elite_model", d["model"]) if bool(f[1]) else d["model"])
+
+
+## 趁黑幕一帧读一种，顺带在镜头前画一帧把贴图传上去。模型随地图归还，再进来 _envs 还记着「热过」不会重摆，所以每次进图都读
+static func _read_mobs(host: Node, c3: Camera3D, mobs: Array) -> void:
+	await _read_models(host, c3, mobs.map(_mob_model))
+
+
+## 搜点摆的保险柜、电脑、纸箱这些，走近才摆，头一次会现读
+const SITE_PROPS: Array[String] = ["cprop_trash", "cprop_crate", "cprop_fridge", "cprop_medkit", "cprop_safe", "cprop_pc", "cprop_safe_big", "cprop_cone", "cprop_cargo"]
+
+
+static func _read_models(host: Node, c3: Camera3D, keys: Array) -> void:
+	var level := host.get("level") as Node
+	for key: String in keys:
+		var box := Node3D.new()
+		level.add_child(box)
+		box.global_position = c3.global_position - c3.global_basis.z * 12.0
+		Models.place(key, box)
+		await host.get_tree().process_frame
+		if not is_instance_valid(level) or host.get("level") != level:
+			return
+		box.queue_free()
 
 
 ## 摆一只新图的怪（只为画一遍）：new 一只 raid_mob、ex_mobs.setup 填表（数值无所谓，只要造型），挂受击闪光层；_batch 会定住、清掉
@@ -542,6 +883,10 @@ static func _ex_fx(host: Node, holder: Node3D, at: Vector3, right: Vector3, up: 
 static func _solo_hero_kits(host: Node, player: Player, tag: String, raid: Variant) -> Dictionary:
 	if tag not in ["raid", "meadow", "ex"]:
 		return {}
+	if bool(host.get("_server_room")):
+		# 房间里别人可能用任何一套招式，全量预热要编三十多个脚本，手机黑幕等不起。只保证自己出招不卡，别人的首招照旧现编。
+		# 已有但没绑定的传承也不预热：满级号十几套全编，黑鲨 4S 进涩谷从 21 秒涨到 33 秒
+		return _own_hero_kits(player, false)
 	var net := host.get("net") as Node
 	if not is_instance_valid(net):
 		return {}
@@ -608,6 +953,304 @@ static func _own_hero_kits(player: Player, with_owned: bool) -> Dictionary:
 	return only
 
 
+# PF-123：已有全量缓存的环境无需监听。裁剪过的关卡重进时即使本次黑幕提前返回，也要重新跟随新关卡。
+static func _watch_unlocks(host: Node, player: Player, tag: String, warmed: Dictionary) -> void:
+	if warmed.is_empty() or player.hero_id.is_empty():
+		return
+	# 主城只追踪本次真实解锁的剑，不能把登录后下发的已有武器当作新解锁，亦不补建大厅全表。
+	var hall := tag == "hall"
+	if hall and (PerfFlags.baseline("PF-158", OS.get_cmdline_user_args()) or warmed.has(_UnlockWarm.SWORD)):
+		return
+	var level := host if hall else host.get("level") as Node
+	var key := "HallSwordWarm" if hall else "UnlockWarm"
+	if not is_instance_valid(level) or level.has_node(key):
+		return
+	var watch := _UnlockWarm.new()
+	watch.name = key
+	watch.host = host
+	watch.player = player
+	watch.hall = hall
+	watch.warmed = {} if hall else warmed
+	if hall:
+		# 大厅本身会被隐藏、停调度。挂在主场景才能在切图时及时清理分帧样本和借用脚本。
+		watch.process_mode = Node.PROCESS_MODE_ALWAYS
+	level.add_child(watch)
+
+
+# 升阶信号不覆盖同境界内的 14 / 17 级，绑定也可能等服务端稍后确认。按果键相同的低频检查，
+# 只认当前已开放的武器和已确认可用的本命；不调用吃下、装备、战斗或写档接口。
+class _UnlockWarm extends Node:
+	const SWORD := "res://scripts/heroes/kit_canghong3.gd"
+	var hall := false
+	var saw_locked := false
+	const Unl := preload("res://scripts/unlocks.gd")
+	const Profile := preload("res://scripts/raid_profile.gd")
+	const Store := preload("res://scripts/inherit/inherit_store.gd")
+	const Defs := preload("res://scripts/inherit/inherit_defs.gd")
+	const Heroes := preload("res://scripts/hero_defs.gd")
+	var host: Node
+	var player: Player
+	var warmed: Dictionary
+	var done := {}
+	var work := ""
+	var plan := {}
+	var fx: GDScript
+	var vp: SubViewport
+	var holder: Node3D
+	var light: OmniLight3D
+	# 一次 warm_nodes 可能交出几十种不同渲染变体。暂存在树外，逐帧只挂一个，避免首次绘制集中编译。
+	var pending: Node3D
+	var wait_frames := 0
+	var trace := OS.get_cmdline_user_args().has("--pf123-trace")
+	var poll := 0.0
+	var idle_since := 0
+	var camera_pose := Transform3D.IDENTITY
+	var worst_us := 0
+	var steps := 0
+
+	# 每次只续做当前技能或选首个候选，避免反复构造整张表再复制键列表清除已完成项。
+	func _prefer(first: String, path: String) -> String:
+		if path.is_empty() or (not first.is_empty() and path != work):
+			return first
+		return first if warmed.has(path) or done.has(path) else path
+
+	func _next_needed() -> String:
+		if hall:
+			return SWORD if saw_locked and not done.has(SWORD) and player.weapon_open("sword") else ""
+		var first := ""
+		# 与 Player.weapons_open 同序遍历原表，省去每步的映射和筛选数组。完成项不再查等级，候选仍由玩家判断开放。
+		for entry: Dictionary in Heroes.WEAPONS:
+			var weapon := str(entry["id"])
+			var kit := str(Heroes.def_of(str(entry.get("hero", "yujian"))).get("kit", ""))
+			var candidate := _prefer(first, kit)
+			if weapon == "fajue":
+				candidate = _prefer(candidate, "res://scripts/fajue/fj_cast.gd")
+			if candidate != first and player.weapon_open(weapon):
+				first = candidate
+				# 在办项可能排在新武器之后，命中才可提前结束；空闲时首项已足够，不必再读本命账本。
+				if work.is_empty() or first == work:
+					return first
+		if is_instance_valid(player.fruit) and bool(player.fruit.get("enabled")) and Unl.has("inherit"):
+			var id := ""
+			if Profile.is_remote():
+				if Profile.has_remote_inherit():
+					id = Store.bound_id()
+			else:
+				# 本地 Store.data 初次读取可能发见面礼和存盘，预热只看现有的本人账本。
+				var book: Variant = Profile.data().get("inherit")
+				if book is Dictionary:
+					var bound := str(book.get("bound", ""))
+					var owned: Variant = book.get("owned")
+					if owned is Dictionary and owned.get(bound) is Dictionary and Defs.has(bound):
+						id = bound
+			if id != "" and Unl.tier_open(Defs.tier_of(id)):
+				var path := str(Defs.get_def(id).get("kit", ""))
+				first = _prefer(first, path)
+		return first
+
+	# 只有本席可操作后的同一段大厅停留才能判定锁转开。切图、掉线和补包重新采基线。
+	func _hall_ready() -> bool:
+		if host.get("level") != null or not is_instance_valid(host.get("hub")) or host.get("_switching"):
+			return false
+		if host.get("_server_room") and (host.get("_room_state") != "ready" or not Profile.remote_ready()):
+			return false
+		var ui := host.get("level_ui") as Node
+		var fade := ui.get("_fade") as ColorRect if ui != null else null
+		return fade != null and fade.color.a < 0.01
+
+
+	func _sword_panel() -> bool:
+		# 只借已确认的剑解锁提示自身暂停，不穿过其他遮罩、暂停菜单或主动切图。
+		var hud := host.get("hud") as Node
+		var panel := hud.get("_unl") as Node if is_instance_valid(hud) else null
+		return is_instance_valid(panel) and panel.get("_paused_by_me") and panel.get("_layer") != null \
+				and "w_sword" in panel.get("last_items")
+
+
+	func _process(dt: float) -> void:
+		if trace and has_meta("pf123_action"):
+			remove_meta("pf123_action")
+		# 没有候选时不逐帧查询档案或场景；节点随关卡离树销毁。
+		poll -= dt
+		if work.is_empty() and poll > 0.0:
+			return
+		if not is_instance_valid(host) or not is_instance_valid(player) or (not hall and host.get("level") != get_parent()) or get_parent().is_queued_for_deletion():
+			queue_free()
+			return
+		var panel := false
+		if hall:
+			if not _hall_ready():
+				saw_locked = false
+				if work != "":
+					_cancel()
+				poll = 0.25
+				return
+			# 当帧已经换剑时不再补画，避免首招期间重复装入并保留一份样本。
+			if player.weapon == "sword":
+				_cancel()
+				queue_free()
+				return
+			panel = get_tree().paused and _sword_panel()
+			if not saw_locked and player.can_process() and not player.hero_id.is_empty():
+				saw_locked = not player.weapon_open("sword")
+				if not saw_locked:
+					queue_free()
+					return
+			# 主脚本本身的编译仍可能超过两百毫秒。只有剑解锁卡自己暂停时才做，
+			# 卡片一关就撤销，不能在玩家恢复操作后靠原战斗观察器的空闲条件重启。
+			if not panel:
+				if work != "":
+					_cancel()
+					queue_free()
+				poll = 0.25
+				return
+		if bool(host.get("_switching")) or (not panel and not player.can_process()) or player.hero_id.is_empty() or not is_instance_valid(Vfx.root):
+			if work != "":
+				_cancel()
+			poll = 0.25
+			return
+		# 同一帧轮询和空闲步骤之间没有让出点，沿用本帧结果，跨帧仍复查换绑和归属。
+		var polled := poll <= 0.0
+		if polled:
+			poll = 0.25
+			var wanted := _next_needed()
+			if work != "" and wanted != work:
+				_cancel()
+			if work.is_empty() and not wanted.is_empty():
+				work = wanted
+				idle_since = Time.get_ticks_msec()
+		if work.is_empty():
+			return
+		# 不接管输入。移动、触屏转镜头或正在操作时暂停，已经画过的样本及时清掉。
+		var camera := host.get_viewport().get_camera_3d()
+		var moved := false
+		if camera != null:
+			var pose := camera.global_transform
+			moved = pose.origin.distance_squared_to(camera_pose.origin) > 0.0004 or pose.basis.z.dot(camera_pose.basis.z) < 0.99995
+			camera_pose = pose
+		var now := Time.get_ticks_msec()
+		# 连段和演出可能在手指离开后继续播放，不能把这段时间当成停手。
+		var casting := (player.melee != null and player.melee.engaged()) or (player.ult != null and player.ult.active)
+		casting = casting or (player.air != null and player.air.busy()) or (player.caster != null and player.caster.busy())
+		if casting or moved or Input.is_anything_pressed() or Vector2(player.velocity.x, player.velocity.z).length_squared() > 0.25:
+			idle_since = now
+		if wait_frames > 0:
+			wait_frames -= 1
+			if wait_frames > 0:
+				light.visible = Vfx.lights
+				vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+				if trace:
+					set_meta("pf123_action", "light")
+					set_meta("pf123_us", 0)
+				return
+			holder.queue_free()
+			holder = null
+		# 开放卡暂停了角色，沿用同一套离屏样本和每帧一步；按键时仍须让出本帧。
+		if (not panel and now - idle_since < HERO_BG_IDLE_MS) or (panel and Input.is_anything_pressed()):
+			if vp != null:
+				vp.queue_free()
+				vp = null
+			return
+		# 还在候选列表才能动下一步，防止换绑之后加载旧技能；一个空闲帧最多执行一个不可拆的子步骤。
+		if not polled and _next_needed() != work:
+			_cancel()
+			return
+		var start := Time.get_ticks_usec()
+		var action := "plan"
+		if plan.is_empty():
+			# 观察器持有的入口脚本随关卡释放，后续解锁无需再按路径查找。
+			if fx == null:
+				fx = load("res://scripts/hero_fx.gd")
+			plan = fx.call("unlock_plan", work)
+			if plan.is_empty():
+				done[work] = false
+				_cancel()
+		elif pending != null and pending.get_child_count() > 0:
+			# 所有样本均需真画。离树构建和首次可见提交分开，保留原材质、实例格式与桌面点光变体。
+			var sample := pending.get_child(0) as Node3D
+			pending.remove_child(sample)
+			_stage(camera)
+			holder.add_child(sample)
+			sample.position = Vector3.UP * 1.2
+			wait_frames = 2 if Vfx.lights else 1
+			if trace:
+				action = "draw/" + sample.get_class()
+				if sample is GeometryInstance3D:
+					var mat := (sample as GeometryInstance3D).material_override as ShaderMaterial
+					if mat != null and mat.shader != null:
+						action += "/" + mat.shader.resource_path.get_file()
+		elif bool(fx.call("warm_done", plan)):
+			action = "complete"
+			# 只做过安全子集的化龙、佛掌仍留给下次黑幕完整预热，不能提前标为全部完成。
+			done[work] = true
+			if (plan["skipped"] as Array).is_empty():
+				warmed[work] = true
+			_cancel()
+			if hall:
+				queue_free()  # 不把脚本或离屏视口常驻大厅，也不向其他环境冒报已完成。
+		else:
+			action = str(plan["queue"][0]["k"])
+			if action in ["nodes", "part"] and pending == null:
+				pending = Node3D.new()
+				pending.process_mode = Node.PROCESS_MODE_DISABLED
+			fx.call("warm_next", plan, pending, Vector3.ZERO, Vector3.RIGHT)
+			steps += 1
+		var spent := Time.get_ticks_usec() - start
+		worst_us = maxi(worst_us, spent)
+		if trace:
+			set_meta("pf123_action", action)
+			set_meta("pf123_us", spent)
+
+	func _stage(camera: Camera3D) -> void:
+		# 临时视口独立世界，沿用主镜头环境但不把样本挂到角色或共享特效根，避免打扰真实施放。
+		if vp == null:
+			vp = SubViewport.new()
+			vp.size = Vector2i(128, 128)
+			vp.own_world_3d = true
+			vp.msaa_3d = host.get_viewport().msaa_3d
+			vp.screen_space_aa = host.get_viewport().screen_space_aa
+			vp.gui_disable_input = true
+			add_child(vp)
+			var eye := Camera3D.new()
+			eye.position = Vector3(0, 1.2, 7)
+			eye.environment = camera.environment if camera != null and camera.environment != null else player.get_world_3d().environment
+			vp.add_child(eye)
+			eye.current = true
+			light = OmniLight3D.new()
+			light.position = eye.position
+			light.omni_range = 90.0
+			light.light_energy = 0.002
+			vp.add_child(light)
+		light.visible = false
+		holder = Node3D.new()
+		holder.process_mode = Node.PROCESS_MODE_DISABLED
+		vp.add_child(holder)
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+	func _exit_tree() -> void:
+		# 待画容器不在树内，关卡在中途被替换时也必须释放其中尚未提交的样本。
+		_clear_pending()
+		# 观察器即使被暂时摘下也不能再持有跨帧脚本，树内的视口由父子关系销毁。
+		plan = {}
+		work = ""
+
+	func _clear_pending() -> void:
+		if pending != null:
+			pending.free()
+			pending = null
+
+	func _cancel() -> void:
+		_clear_pending()
+		if vp != null:
+			vp.queue_free()
+			vp = null
+		holder = null
+		light = null
+		work = ""
+		plan = {}
+		wait_frames = 0
+
+
 ## PF-11d：英雄招式分帧建样的单批预算（规范 §2.5：分帧批 ≤ 40 ms）
 const HERO_SLICE_US := 40000
 ## PF-11d：最近一次英雄招式批次的统计（探针 pf11d_hero_warm_frames.gd 读）：env / mode / batches / worst_build_ms / ms
@@ -642,6 +1285,15 @@ static func _hero_sliced(tree: SceneTree, roots: Array, lights: Node3D, step: Ca
 	var lit := false
 	var aborted := false
 	while more or not live.is_empty():
+		# 跨帧后根节点可能已随场景销毁，必须先检查 Variant，不能直接把失效节点传给类型化循环或回调。
+		if gate.is_valid():
+			for r: Variant in roots:
+				if not _hero_live(r):
+					aborted = true
+					break
+			if aborted or not _hero_live(lights):
+				aborted = true
+				break
 		var g := 1 if not gate.is_valid() else int(gate.call())
 		if g < 0:
 			aborted = true
@@ -695,6 +1347,11 @@ static func _hero_sliced(tree: SceneTree, roots: Array, lights: Node3D, step: Ca
 	return {"batches": batches, "worst_us": worst_us, "aborted": aborted}
 
 
+# 退树、排队删除和已经释放都不能继续绘制。类型化 Node 形参会在函数体运行前拒绝已释放实例。
+static func _hero_live(value: Variant) -> bool:
+	return is_instance_valid(value) and (value as Node).is_inside_tree() and not (value as Node).is_queued_for_deletion()
+
+
 ## PF-11d 第 2 轮：主城开机黑幕只建本机主角用得到的几项后，其余技能在主城可玩之后的空闲帧里补完。
 ## - 什么时候做：主角解冻、黑幕揭开、没有关卡、不在切场，且玩家停手（没按键 / 没触屏、主角没在移动）满 HERO_BG_IDLE_MS；
 ##   一有操作就停，进关卡就暂停（关卡自己的黑幕预热会照常建它需要的全部招式，脚本读过的直接命中缓存）。
@@ -709,7 +1366,9 @@ static func _hero_idle_warm(host: Node, player: Player, rest: Dictionary, cache_
 	# 等主城可玩：主角解冻、黑幕揭开
 	while true:
 		await tree.process_frame
-		if not is_instance_valid(host) or not is_instance_valid(player):
+		# 尚未建样就换主场景时同样报告中止，避免旧协程访问下一场景的特效根。
+		if not _hero_live(host) or not _hero_live(player) or not _hero_live(Vfx.root):
+			hero_bg_stats = {"done": false, "aborted": true}
 			return
 		if player.process_mode != Node.PROCESS_MODE_DISABLED and not _hero_bg_busy(host):
 			break
@@ -758,44 +1417,59 @@ static func _hero_idle_warm(host: Node, player: Player, rest: Dictionary, cache_
 	# 主控（2026-12-10 审查）：鼠标 / 触屏转视角不算「按着」，Input.is_anything_pressed 抓不到，
 	# 桌面上站着转镜头会撞上后台 0.4–0.55 s 的建样帧；镜头位姿有变化也算在操作
 	var last_cam := [Transform3D()]
+	# Lambda 会先还原捕获的值，再执行函数体；等进了函数才检查已释放的节点已经太迟。这里只捕获弱引用。
+	var host_ref: WeakRef = weakref(host)
+	var player_ref: WeakRef = weakref(player)
+	var view_ref: WeakRef = weakref(sv)
+	var holder_ref: WeakRef = weakref(holder)
 	var gate := func() -> int:
-		if not is_instance_valid(host) or not is_instance_valid(player) or not is_instance_valid(sv):
+		var scene := host_ref.get_ref() as Node
+		var avatar := player_ref.get_ref() as Player
+		var view := view_ref.get_ref() as SubViewport
+		if not _hero_live(scene) or not _hero_live(avatar) or not _hero_live(view):
 			return -1
 		var now := Time.get_ticks_msec()
-		var v: Variant = player.get("velocity")
+		var v: Variant = avatar.get("velocity")
 		# 只看水平速度：站在地上时竖直方向可能一直带着贴地速度
 		var moving := v is Vector3 and Vector2((v as Vector3).x, (v as Vector3).z).length() > 0.5
-		var cam := host.get_viewport().get_camera_3d()
+		var cam := scene.get_viewport().get_camera_3d()
 		var cam_moved := false
 		if cam != null:
 			var ct := cam.global_transform
 			var lt: Transform3D = last_cam[0]
 			cam_moved = not ct.origin.is_equal_approx(lt.origin) and ct.origin.distance_squared_to(lt.origin) > 0.0004 					or ct.basis.z.dot(lt.basis.z) < 0.99995
 			last_cam[0] = ct
-		if _hero_bg_busy(host) or player.process_mode == Node.PROCESS_MODE_DISABLED or moving or cam_moved or Input.is_anything_pressed():
+		if _hero_bg_busy(scene) or avatar.process_mode == Node.PROCESS_MODE_DISABLED or moving or cam_moved or Input.is_anything_pressed():
 			last_active[0] = now
 		var ok := now - int(last_active[0]) >= HERO_BG_IDLE_MS
 		# 不建的时候视口也不画（进了关卡、玩家在操作时零开销）；在画的样本照旧按帧数到期清掉
-		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS if ok else SubViewport.UPDATE_DISABLED
+		view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if ok else SubViewport.UPDATE_DISABLED
 		return 1 if ok else 0
 	var pf82_seen := [0]
 	var step := func() -> int:
+		var scene := host_ref.get_ref() as Node
+		var samples := holder_ref.get_ref() as Node3D
+		if not _hero_live(scene) or not _hero_live(samples):
+			return 0
 		# PF-83：主城后台建样只为编着色器，序列帧缺图给替身，不在主城读真图
 		var pf83_hold := PixelSheet.hold_stub
 		PixelSheet.hold_stub = true
-		hero_gd.call("warm_next", plan, holder, anchor, right)
+		hero_gd.call("warm_next", plan, samples, anchor, right)
 		PixelSheet.hold_stub = pf83_hold
-		_pf82_units("hall-bg", "后台", plan, pf82_seen, false, host)
+		_pf82_units("hall-bg", "后台", plan, pf82_seen, false, scene)
 		return 0 if bool(hero_gd.call("warm_done", plan)) else 1
 	var st: Dictionary = await _hero_sliced(tree, [Vfx.root, holder], lights, step, func() -> void: pass,
 			gate, anchor, 60.0)
+	# 最后一批节点可能恰好在最后一次 await 时退树。先核对原持有者，再清场，已销毁的场景不能交给统计接口。
+	var remaining_host := host_ref.get_ref() as Node
+	var active := _hero_live(remaining_host) and _hero_live(player) and _hero_live(sv) and _hero_live(holder)
 	if is_instance_valid(sv):
 		sv.queue_free()
 	if is_instance_valid(holder):
 		holder.queue_free()
-	if bool(st["aborted"]) or not bool(hero_gd.call("warm_done", plan)):
+	if not active or bool(st["aborted"]) or not bool(hero_gd.call("warm_done", plan)):
 		hero_bg_stats = {"done": false, "aborted": true}
-		_pf82_stage("hall-bg", "后台中止", host)
+		_pf82_stage("hall-bg", "后台中止", remaining_host if _hero_live(remaining_host) else null)
 		return
 	var result: Dictionary = hero_gd.call("warm_result", plan)
 	var skipped: Array = plan["skipped"]
@@ -811,7 +1485,7 @@ static func _hero_idle_warm(host: Node, player: Player, rest: Dictionary, cache_
 	print("[warm] hero_fx 后台：%s｜%s" % [cache_key.trim_prefix("hero_fx:"), result["log"]])
 	print("[warm] hero_fx 后台分帧：可玩后 %d ms 做完｜%d 批，单批建样最长 %.1f ms｜%s" % [ms, int(st["batches"]),
 		float(st["worst_us"]) * 0.001, hero_gd.call("warm_split_log", plan)])
-	_pf82_stage("hall-bg", "后台完成", host)
+	_pf82_stage("hall-bg", "后台完成", remaining_host)
 
 
 ## 主城后台预热要暂停的状态：进了关卡、在切场、黑幕没揭开
@@ -836,11 +1510,15 @@ static func _hero_bg_busy(host: Node) -> bool:
 ## 2026-11-25 W2b（主干解耦）：新图的管理器换成老 raid_manager。认新图：tag 是 "ex"，或 tag 是 "raid" 且关卡（host.level）带非空 map_id
 ##   （木兰草原的关卡没有 map_id → 照旧走 "raid"）。新图不刷老区域表的怪（那些怪不会出现），改摆本图 ex_mobs 的怪；
 ##   老管理器的掉落物 / 储物袋、神识的着色器和影子网格照 "raid" 档一样预热（新图上 raid_manager 一样会画）
-static func run(host: Node, player: Player, cam: CameraRig, tag: String, note := Callable(), raid: Variant = null, extra: Array = []) -> void:
+static func run(host: Node, player: Player, cam: CameraRig, tag: String, note := Callable(), raid: Variant = null, extra: Array = [], room_cover := Callable()) -> void:
 	if Vfx.root == null:
 		return
 	# PF-83：序列帧贴图在进关卡的黑幕里读齐（一帧一张；回主城随关卡节点离树放掉）。放在下面的「只补英雄」提前返回之前：
 	# 第二次进同类关卡时环境已预热过、可能直接返回，但上次回城已放掉了贴图，这里照样要读
+	# 仅联机涩谷会在遮幕里借用本轮控件，跨等待前先固定视图和轮次，不能借到重连后的新图。
+	var room_city := tag == "ex" and bool(host.get("_server_room")) and bool(host.get("_room_warming")) and _is_city(host)
+	var flare_view := host.get("level") as Node if room_city else null
+	var flare_epoch := int(host.get("_room_round")) if room_city else 0
 	_pf82_stage(tag, "开始", host)
 	if tag != "hall":
 		await PixelSheet.ensure(host.get_tree(), host.get("level") as Node)
@@ -856,12 +1534,41 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 		tag = "ex"
 	# 老管理器（raid_manager）在场：有 _spawn_mob / _drop_item（extract_manager 那边也有 region，但主干不再挂它）
 	var xiu: bool = raid != null and is_instance_valid(raid) and raid.has_method("_drop_item") and raid.has_method("_spawn_mob")
+	# NET-01：要放在下面几处提前返回之前，再进图时也得读
+	if is_ex and xiu:
+		# 涩谷的搜点换成了自己那套（city_geo.gd 的 site_props）
+		await _read_models(host, cam.cam, SITE_PROPS.map(func(k: String) -> String: return "map_shibuya/hb_stock_" + k.trim_prefix("cprop_")) if _is_city(host) else SITE_PROPS)
+	var level_mobs: Array = _level_mobs(host) if is_ex and xiu else []
+	if not level_mobs.is_empty():
+		var t_mobs := Time.get_ticks_msec()
+		await _read_mobs(host, cam.cam, level_mobs)
+		print("[warm] 本图的怪：%d 种，读模型 %d ms" % [level_mobs.size(), Time.get_ticks_msec() - t_mobs])
 	# PF-55f：涩谷单独记环境（雾 / 天空 / 日光和沙海、天工不同，兼容渲染器按环境特化），并只在涩谷裁掉用不到的样本。
 	# 不记成 "ex" 档：否则先进涩谷、再进沙海时，沙海会以为 mob_ring 这些都编过了（游玩中途现编）。反过来先沙海再涩谷，涩谷也按自己的环境重画一遍。
 	var city := _is_city(host)
+	# PF-156：核心环境和英雄缓存不能代表新挂载的分片。重进读新材质，未挂模块的房间直接跳过。
+	if city:
+		var view := host.get("level") as Node
+		var count := await warm_city_views(view, cam.cam, room_cover)
+		if count < 0 or not is_instance_valid(view) or host.get("level") != view:
+			return
+		# 后续可能仅补英雄或命中缓存提前返回，新增程序必须在揭幕前等编译完成。
+		if count > 0:
+			await (load("res://scripts/perf_kit/pk_gl.gd") as GDScript).call("settle", host.get_tree())
+			if not _city_active(view, cam.cam, room_cover):
+				return
 	var city_solo := city and not _net_on(host)      # 单机涩谷：没有别的玩家（皮肤、剑气），不画那几样
-	var env_key := "city" if city else tag
-	var part_key := ("ex:%s:%s" % [("city" if city else ex_map), player.hero_id]) if is_ex else ""
+	# 学院的天空和光照与通用大厅不同，单独缓存环境；英雄批次仍按大厅共享。
+	var hall := host.get("hub") as Node if tag == "hall" else null
+	var academy := hall != null and hall.get("campus") != null
+	var env_key := "academy" if academy else ("city" if city else tag)
+	if bool(host.get("_server_room")) and is_ex and not city:
+		# 三张图的雾、天空、日光级联各不相同，共用一个环境名的话，第二张图会被当成已经预热过
+		env_key = "room:" + str(host.get("_level_id"))
+	# PF-113c：东京塔单机与其他观光图曾共用 ex，先去别图会跳过夜景预热。房间保留自己的环境键。
+	if is_ex and not bool(host.get("_server_room")) and str(host.get("_level_id")) == "tokyo_tower":
+		env_key = "tokyo_tower"
+	var part_key := ("ex:%s:%s" % [("city" if city else (ex_map if ex_map != "" else env_key)), player.hero_id]) if is_ex else ""
 	var base_new := not _envs.has(env_key)
 	var part_new := part_key != "" and not _envs.has(part_key)
 	# 环境缓存仍按旧规则复用；只追踪被裁剪过的英雄批次，避免后续联机或换了配装重进时漏掉钩子。
@@ -876,6 +1583,7 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 		for path: String in warmed:
 			only.erase(path)
 		if only.is_empty():
+			_watch_unlocks(host, player, tag, warmed)
 			return
 	var hero_key := ("city:hero:" if city else "ex:hero:") + player.hero_id
 	var hidden_new := base_new or (is_ex and not _envs.has(hero_key))
@@ -935,7 +1643,8 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 	# 两条入口共用同一批次：配装变化或联机重进只补英雄钩子，避免再建地图样本。
 	# PF-11d：英雄招式改成逐项分帧建样（HeroFx.warm_begin / warm_next，按 HERO_SLICE_US 一批），进度条按「通用样本 + 每枚技能」推进；
 	# `--pf11d-baseline` 走旧的一次建完（_batch + HeroFx.warm），供探针对照。
-	var hero_base := OS.get_cmdline_user_args().has("--pf11d-baseline")
+	# 总开关与单项对照需共用PF-11d 的取值。
+	var hero_base := PerfFlags.baseline("PF-11d")
 	var hero_gd: GDScript = load("res://scripts/hero_fx.gd")
 	# PF-11d 第 2 轮：主城开机（全量、对手不确定）黑幕里只建本机主角用得到的几项（_own_hero_kits），
 	# 其余技能在主城可玩后的空闲帧补（_hero_idle_warm）。原因：每枚 kit_*.gd 首次编译 0.4–0.65 s 拆不开，
@@ -948,7 +1657,9 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 				if not core.has(str(k[2])):
 					hero_rest[str(k[2])] = true
 			only = core
-	var hero_plan: Dictionary = hero_gd.call("warm_begin", only) if hero_fx and not hero_base else {}
+	# 只在出战黑幕分摊已选中剑的冷编译。开机、大厅后台与未解锁武器保持原路径。
+	var sword_entry := is_ex and not only.is_empty() and not PerfFlags.baseline("PF-158", OS.get_cmdline_user_args())
+	var hero_plan: Dictionary = hero_gd.call("warm_begin", only, {"sword_entry": sword_entry}) if hero_fx and not hero_base else {}
 	var hero_units := 0
 	if hero_fx:
 		hero_units = 1 if hero_base else int(hero_plan["units"])
@@ -1007,12 +1718,15 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 		else:
 			warmed.merge(only)
 			_envs[hero_cache_key] = warmed
+			_watch_unlocks(host, player, tag, warmed)
 		if not hero_rest.is_empty():
 			# 不 await：后台协程自己等主城可玩、玩家停手再动，跑完更新 _envs[hero_cache_key] 和 hero_bg_stats
 			# PF-93（2026-12-11，用户确认）：网页 / 手机档也默认不在主城后台补建（PF-91b 真机：主城 p99 351 → 50 ms、23 → 29 帧），
 			# --pf93-baseline 或 --pf93-bg-warm 恢复
+			# PF-182：原生安卓和 iOS 同属手机档，原先漏了。每枚招式脚本首编零点几秒且拆不开，站着不动就一直掉帧
 			var pf93_args := OS.get_cmdline_user_args()
-			var pf93_web := (OS.has_feature("web") or pf93_args.has("--web-tier")) and not pf93_args.has("--pf93-baseline") 					and not pf93_args.has("--pf93-bg-warm")
+			# 总开关与单项对照需共用PF-93 的取值。
+			var pf93_web := (OS.has_feature("web") or OS.has_feature("android") or OS.has_feature("ios") or pf93_args.has("--web-tier")) and not PerfFlags.baseline("PF-93", pf93_args) 					and not pf93_args.has("--pf93-bg-warm")
 			if (low_mem or pf93_web) and not pf82_base:
 				# PF-82 H3：低内存档不在主城补建其余技能（每枚 kit 脚本编完就常驻到退出，主城里多半用不到）；进关卡的黑幕照旧按关卡需要建
 				hero_bg_stats = {"done": false, "skipped": true, "rest": hero_rest.size()}
@@ -1046,8 +1760,18 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 	if tag != "hall" or pf82_base or _pf82_hall_sword(player):
 		(load("res://scripts/narmaya_slash.gd") as GDScript).call("warm")      # 刀光的数据 / 网格 / 贴图先读进来
 	if base_new:
-		for f: String in SWEEP:
-			files.append(f)
+		if academy:
+			# 天空在场景环视和每批预热时已由真实环境覆盖，备战页的星空不在学院加载。
+			for f: String in ACADEMY_SHADERS:
+				# 传送门已改用 transit_scene，普通开机无需编旧隧道。保留完整目录清单和原对照批次。
+				if f != ACADEMY_SKY and (pf82_base or f != "res://shaders/academy/ac_warp.gdshader"):
+					files.append(f)
+		# 境界题字已由控件直接绘制，普通关卡不再为旧毛笔遮罩单独建样。
+		# 对照档仍按原顺序放在通用名单第二位，避免学院前缀改变旧批次。
+		var sweep_start := files.size()
+		files.append_array(SWEEP)
+		if pf82_base:
+			files.insert(sweep_start + 1, "res://shaders/brush_reveal.gdshader")
 		if AwakenFx.primed:
 			for f: String in AWAKE:
 				files.append(f)
@@ -1065,6 +1789,9 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 	var layer := CanvasLayer.new()
 	layer.layer = -50
 	holder.add_child(layer)
+	# 复用首次环境预热的着色器批次，重进补英雄技能时不重复试画。
+	if room_city and base_new and city and is_instance_valid(flare_view):
+		_room_flare_sample(host, flare_view, flare_epoch, layer)
 	var quad := QuadMesh.new()
 	var n_sh := 0
 	var cine_on: bool = tag == "raid" and (player.realm_idx < 3 or OS.get_cmdline_user_args().has("--warm-cine"))      # 后一个是自检用的开关
@@ -1073,17 +1800,35 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 	# 英雄档的主城（hall）也摆一遍苍鸿的剑气 / 剑域（擂台上对手可能是苍鸿）
 	var solo: bool = raid != null and is_instance_valid(raid) and raid.has_method("net_on") and bool(raid.net_on()) == false
 	var legacy_mobs: bool = not is_ex and xiu and solo
-	var raid_drops: bool = legacy_mobs or (is_ex and xiu and solo and base_new)
+	# NET-01：联机野外的怪和掉落也在本机（net_v2/room_raid.gd），一样要摆，不然打架打到一半才现读模型、现编着色器
+	var field_raid: bool = xiu and raid.has_method("xp_pending")
+	var raid_drops: bool = legacy_mobs or (is_ex and xiu and (solo or field_raid) and base_new)
 	var ex_list: Array = []
 	if is_ex and part_new:
-		ex_list = _ex_mob_list(ex_map)
+		ex_list = _ex_mob_list(ex_map) if level_mobs.is_empty() else level_mobs
+		if city and ex_map == "":
+			# NET-01：涩谷的关卡没有 map_id，这张表一直是空的，精英头一次出场才现读模型（黑鲨停 0.45 秒）。首领在城外，不在这里摆
+			var defs: Dictionary = (load(EX_MOBS) as GDScript).get_script_constant_map()["MOBS"]
+			ex_list = _ex_mob_list("city").filter(func(f: Array) -> bool: return not bool((defs[f[0]] as Dictionary).get("boss", false)))
+			if (load("res://scripts/city_raid/wild_pack.gd") as GDScript).call("ready_now", tree):
+				for id: String in ["sf_scorp", "sf_panther", "sf_fox", "sf_bat", "sf_wisp", "sf_claw", "sf_hunter", "sf_giant"]:
+					var d: Dictionary = defs[id]
+					ex_list.append([id, bool(d.get("elite_only", false))])
 	# 按大世界和新图的环境批次补画，主城预热不承担关卡里的日光特化编译。
 	var world_combat_new := (tag == "raid" and base_new) or (is_ex and part_new)
 	# 第 2 步三批：藏着的部件（换了英雄要再做）+ 兵刃 / 法术弹（和图、英雄都无关）；第 3 步特效五批、第 4 步文字一批：只在 base_new
 	prog[1] = int(ceil(float(files.size()) / float(sh_batch))) + (1 if hidden_new else 0) + (8 if base_new else 0) + (5 if legacy_mobs else 0) \
 			+ (1 if raid_drops else 0) + (1 if cine_on else 0) + (1 if scene_sweep else 0) + hero_units \
 			+ (1 if world_combat_new else 0) + int(ceil(float(ex_list.size()) / float(EX_PER_BATCH)))
+	var pf182 := not PerfFlags.baseline("PF-182", OS.get_cmdline_user_args())
+	var pause_city: bool = (room_city and base_new and scene_sweep and OS.has_feature("web")
+			and not PerfFlags.baseline("PF-148", OS.get_cmdline_user_args()))
+	var room_geometry: Node3D
 	for i0 in range(0, files.size(), sh_batch):
+		# PF-182：楼体、碎块和破坏样本要的四帧，音效两帧加前两批就够了。后面每批只需画自己的样本，不再陪画整座城。
+		# 城市自己的程序照旧在前几帧开编，并由末尾的环视完整画一圈，没有挪到揭幕之后。
+		if pf182 and pause_city and room_geometry == null and i0 >= sh_batch * 2:
+			room_geometry = _pause_room_city(flare_view, room_cover)
 		await _batch(tree, roots, lights, func() -> void:
 			for i in range(i0, mini(i0 + sh_batch, files.size())):
 				_spawn_shader(str(files[i]), holder, layer, quad, at + right * (float(i % 8) - 3.5) * 0.5 + up * (float(i / 8 % 5) - 2.0) * 0.5))
@@ -1102,11 +1847,22 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 		_pf82_stage(env_key, "结婴演出", host)
 		tm = Time.get_ticks_msec()
 
+	# PF-148：音效两帧和着色器批次已给楼体、碎块和破坏样本留出至少四帧。
+	# 之后的样本挂在主场景、主角和特效根上，保持相机、天空和光照，只省掉重复的整城绘制。
+	if pause_city and room_geometry == null:
+		room_geometry = _pause_room_city(flare_view, room_cover)
+
 	# ---- 2 主角身上藏着的部件 ----
 	say.call("温养法器")
 	if hidden_new:      # 2026-11-24 F_ui：换了英雄（新图档）才再做；老环境照旧每档一次
 		await _batch(tree, roots, lights, func() -> void:
 			_spawn_hidden(player, holder, at - up * 1.2, right, fwd)
+			# PF-127：隐藏部件遍历不含飞行星点的 CPU 粒子。只给学院主角补样，随本批画完两帧就释放。
+			if academy and is_instance_valid(player.flight) and is_instance_valid(player.flight.fx):
+				player.flight.fx.call("warm_embers", holder, at)
+				# 飞行描边不受觉醒境界限制。开机未编觉醒组时，只补当前皮肤实际用的描边。
+				if not AwakenFx.primed and is_instance_valid(player.hero) and is_instance_valid(player.hero.skin):
+					_spawn_shader(AwakenFx.LINE_C.resource_path, holder, layer, quad, at + right)
 			for ex: Variant in extra:
 				if is_instance_valid(ex):
 					_spawn_hidden(ex, holder, at - up * 1.8, right, fwd)
@@ -1172,6 +1928,26 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 		_pf82_stage(env_key, "披风和星芒", host)
 		tm = Time.get_ticks_msec()
 
+	# PF-182：爆炸那套合批特效平时要等首领来了才第一次建。弱显卡手机上拼着色器加头一次绘制要卡一百多毫秒，挪到黑幕里先炸一次
+	var nova: GDScript = load("res://scripts/nova_fx/nv.gd")
+	if room_city and FxBatch.on() and not bool(nova.call("ok")):
+		await _batch(tree, roots, lights, func() -> void:
+			nova.call("setup", holder, true)
+			nova.call("explosion", at + fwd * 2.0, 0.6), true, 2)
+		tick.call()
+		marks.append("爆炸 %d" % (Time.get_ticks_msec() - tm))
+		_pf82_stage(env_key, "爆炸", host)
+		tm = Time.get_ticks_msec()
+	# 黑鲨 4S 一轮：刀光、飞剑、光带、火星这些合批的池子也各画一次。英雄样本画的是逐个节点的版本，和合批的不是同一个程序；
+	# 别人的招也走这些池子，所以不看本机开了哪把武器。--bs-no-fx-warm 关掉（对照用）
+	if is_ex and FxBatch.on() and not OS.get_cmdline_user_args().has("--bs-no-fx-warm"):
+		for pools: String in ["fx_blade", "fx_ember", "fx_piece"]:
+			await _batch(tree, roots, lights, func() -> void:
+				(load("res://scripts/nova_fx/%s.gd" % pools) as GDScript).call("warm", at + fwd * 2.0))
+		marks.append("合批的池子 %d" % (Time.get_ticks_msec() - tm))
+		_pf82_stage(env_key, "合批的池子", host)
+		tm = Time.get_ticks_msec()
+
 	# ---- 3 特效 ----
 	say.call("推演招式")
 	var d := fwd
@@ -1187,7 +1963,8 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 			Vfx.takeoff_burst(at, col, 1.0)
 			# PF-102：正常起飞至少有一条拖尾，但开机时它挂在 Vfx.root 下且还没有曲面，「藏着的部件」批次画不到。
 			# 沿用实战材质和曲面格式并在这批画两帧，兼顾低境界还没进 AWAKE 清单的情况。
-			if tag == "hall" and Vfx.lite and not OS.get_cmdline_user_args().has("--pf102-baseline"):
+			# 总开关与单项对照需共用PF-102 的取值。
+			if tag == "hall" and Vfx.lite and not PerfFlags.baseline("PF-102"):
 				var trail: Trail3D = Trail3D.new()
 				trail.width = 0.4
 				trail.material_override = MeshLib.trail_material(Color.WHITE, col, 0)
@@ -1223,7 +2000,10 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 		func() -> void:
 			Vfx.death_burst(at, col)
 			Vfx.death_implode(at, col)
-			Vfx.body_ghost(body, col)
+			# 大厅开机时主角暂停，上一批已按同一皮肤、材质和灯光画过残影。避免再次复制可见网格及整副骨架。
+			# 关卡、非暂停入口和旧烘焙对照仍按原批次取样，保留其姿势和缓存时序。
+			if tag != "hall" or pf82_base or player.process_mode != Node.PROCESS_MODE_DISABLED or not Vfx.ghost_skin:
+				Vfx.body_ghost(body, col)
 			Vfx.perfect_dodge(at, at + d * 2.0, col)
 			Vfx.warp_line(at, at + d * 3.0, col)
 			Vfx.cast_flash(at, col)
@@ -1327,10 +2107,9 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 			for t in 5:
 				var q := at + right * (float(t) - 2.0) * 1.2 - up * 1.5 + fwd * 12.0
 				raid._drop_item(q, RaidData.make_gear(t, rng) if t % 3 == 0 else (RaidData.make_herb(t) if t % 3 == 1 else RaidData.make_mat(t)), 999.0)
-			# 2026-11-27 上古传承：地上的传承材料 / 碎片是图标公告板 + 光晕（两个新着色器，raid_pickup._build_inh）
+			# 地上的传承是图标公告板 + 光晕（两个着色器，raid_pickup 里建）
 			var inh_d: GDScript = load("res://scripts/inherit/inherit_defs.gd")
-			raid._drop_item(at + right * 3.0 - up * 1.5 + fwd * 10.0, inh_d.call("mat_item", "lingjing", 1), 999.0)
-			raid._drop_item(at - right * 3.0 - up * 1.5 + fwd * 10.0, inh_d.call("shard_item", 3, 1), 999.0)
+			raid._drop_item(at + right * 3.0 - up * 1.5 + fwd * 10.0, inh_d.call("copy_item", "hualong"), 999.0)
 			raid._drop_chest(at + right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_herb(1)], "精英的遗物", "", false)      # 只摆箱子（2026-11-30 起本机箱子默认当场炸开）
 			raid._drop_chest(at - right * 4.0 - up * 1.5 + fwd * 12.0, [RaidData.make_herb(1)], "预热 的储物袋", "", false)
 			# 摆出来只为画一遍：定住、不让捡
@@ -1342,6 +2121,9 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 			var pk: Variant = raid._pickups.pop_back()
 			if is_instance_valid(pk):
 				pk.queue_free()
+		await (load("res://scripts/raid_pickup.gd") as GDScript).call("stock", holder)
+	elif is_ex and xiu and base_new:
+		await (load("res://scripts/raid_pickup.gd") as GDScript).call("stock", holder)      # 局域网开着时真摆会同步给别人，只读模型
 	marks.append("怪和掉落 %d" % (Time.get_ticks_msec() - tm))
 	if legacy_mobs or raid_drops:
 		_pf82_stage(env_key, "怪和掉落", host)
@@ -1371,22 +2153,36 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 		marks.append("英雄招式 %d" % (Time.get_ticks_msec() - tm))
 		tm = Time.get_ticks_msec()
 
+	# PF-148：环视的第一个方向就要画到整座城市，不能等揭幕后才补编环境变体。
+	if is_instance_valid(room_geometry):
+		room_geometry.call("resume_room_draws")
+
+	# PF-182：收尾的静置是等最后一批样本晚冒出来的碎块播完，环视不再放新样本，手机档从这里就开始计时。
+	# 总长取 60 帧机器原来的环视加静置，慢机环视本身已超过它，不用再对着整座城空等。
+	var t_settle := Time.get_ticks_msec()
+	var settle_ms := 1700
+
 	# ---- 6 场景：把四周画一遍 ----
 	if scene_sweep:
 		say.call("环顾四方")
 		lights.visible = false      # 场景平时的样子：身边没有点光
-		await _sweep(tree, holder, c3)
-		tick.call()
-		marks.append("环视 %d" % (Time.get_ticks_msec() - tm))
-		_pf82_stage(env_key, "环视", host)
+		if await _sweep(tree, holder, c3, room_cover):
+			tick.call()
+			marks.append("环视 %d" % (Time.get_ticks_msec() - tm))
+			_pf82_stage(env_key, "环视", host)
+		else:
+			# PF-148：中断的环境不能算热完。重连后重做环视，本轮仍走下方样本清理和静音复原。
+			_envs.erase(env_key)
 
 	holder.queue_free()
 	await _frames(tree, 2)
 	# 2026-11-30（星球飞行会话）：有些特效的碎块 / 地面环 / 粒子是晚几帧才冒出来的，躲过了上面 _batch 的清理，
 	# 伤害飘字（dmg_pop.gd，挂在根节点下的屏幕层）也不在 roots 里——载入黑幕 / 跳跃隧道一撤，它们会在主城 / 关卡里露出来。
 	# 多等一会儿让它们自己播完，伤害飘字直接收掉（按真实时间等：网页上一帧可能很久）
-	var t_settle := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t_settle < 1400:
+	if not pf182 or not Vfx.lite:
+		t_settle = Time.get_ticks_msec()
+		settle_ms = 1400
+	while Time.get_ticks_msec() - t_settle < settle_ms:
 		await _frames(tree, 1)
 	await (load("res://scripts/perf_kit/pk_gl.gd") as GDScript).call("settle", tree)      # 2026-12-11 PK-01：网页版着色器在后台编，编完再算热好
 	var dp: Node = tree.root.get_node_or_null("DmgPop")
@@ -1399,3 +2195,5 @@ static func run(host: Node, player: Player, cam: CameraRig, tag: String, note :=
 	done = true
 	last_ms = Time.get_ticks_msec() - t0
 	print("[warm] %s：预热 %d ms（着色器文件 %d 个）｜%s" % [tag if base_new or part_key == "" else part_key, last_ms, n_sh, " · ".join(marks)])
+	if tag == "hall":
+		(load("res://scripts/perf_kit/pk_gl.gd") as GDScript).call("idle", tree, "city")      # PF-182：电脑浏览器趁站在大厅先编涩谷的

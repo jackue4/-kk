@@ -39,6 +39,7 @@ func _check() -> void:
 			for path: String in generated:
 				_compare_file(path, generated[path])
 
+		_check_required(generated)
 		open_fixtures()
 		for path: String in GOLDEN:
 			tested += _replay(path, generated[path])
@@ -50,6 +51,33 @@ func _check() -> void:
 	var passed := not generated.is_empty() and errors.is_empty()
 	print("PF44 RESULT pass=%s data_version=%s" % ["true" if passed else "false", version])
 	quit(0 if passed else 1)
+
+
+# 自检不能只与同一份导出逻辑比字节。固定现役地图数量、最低来源集合及精英身份，漏区或漏种直接失败。
+func _check_required(generated: Dictionary) -> void:
+	var sources: Dictionary = JSON.parse_string(generated["sources.json"].get_string_from_utf8())["sha256"]
+	for path: String in ["city_ext/ce_zones.gd", "city_raid/city_wild.gd", "city_coast/co_data.gd",
+			"weapon_xp/wx.gd", "weapon_xp/wx_skill.gd", "heroes/kit_canghong2.gd", "heroes/kit_canghong3.gd", "economy/econ_rules.gd"]:
+		if not sources.has("scripts/" + path):
+			errors.append("遗漏共享规则来源：" + path)
+	var raid: Dictionary = JSON.parse_string(generated["raid.json"].get_string_from_utf8())["maps"]
+	var mobs: Dictionary = JSON.parse_string(generated["monsters.json"].get_string_from_utf8())
+	for id: String in ["city", "sfgate"]:
+		var count := 13 if id == "city" else 3
+		if raid[id]["zones"].size() != count or mobs["maps"][id].size() != count:
+			errors.append("现役分区数不符：" + id)
+	var kinds: Array = raid["city"]["lairKinds"]
+	if kinds.size() != 14 or kinds.slice(0, 2) != ["city_tide", "city_gale"]:
+		errors.append("两处巢穴与十二处野外精英编号不符")
+	for id: String in ["crab", "tricera", "stego", "dilo", "trex", "yeti"]:
+		var key := "field_" + id
+		var row: Dictionary = mobs["rows"].get("ex:" + key, {})
+		if kinds.count(key) != 2 or not row.get("boss", false) or not row.get("field", false) or row.get("xp_k") != 9 or row.get("respawn") != 240:
+			errors.append("野外精英规则不符：" + key)
+	var wx: Dictionary = JSON.parse_string(generated["unlocks.json"].get_string_from_utf8()).get("WX", {})
+	# JSON 解码的数字是浮点数，逐项按数值核对以免数组元素类型不同误报，不截断小数。
+	if wx.get("MAX_LV") != 30 or wx.get("UNLOCK") != [1.0, 5.0, 10.0, 15.0]:
+		errors.append("武器等级与开招门槛缺失或变化")
 
 
 func _paths(dir: String, prefix := "") -> PackedStringArray:

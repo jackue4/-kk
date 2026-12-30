@@ -14,7 +14,7 @@ extends Node
 
 const CineTitle := preload("res://scripts/vivid/cine_title.gd")
 const SHADER := preload("res://shaders/manga_frame.gdshader")
-const Gate := preload("res://scripts/heroes/cg_gate.gd")
+const Gate := preload("res://scripts/heroes/cg_oath.gd")
 const ScreenFx := preload("res://scripts/heroes/cg_screen.gd")
 
 const BAR := 0.08
@@ -108,7 +108,7 @@ func hit(at: Vector3) -> void:
 	_hit_at = at
 	_shk = 1.6
 	if is_instance_valid(_scr):
-		_scr.call("impact", at, 0.85, false)      # 第六版：水墨帧挪到地爆天星前面那一下
+		_scr.call("impact", at, 0.85, false)
 
 
 ## 这一场到此为止：开始混回跟随机位
@@ -240,28 +240,26 @@ func _apply(dt: float) -> void:
 		var surge := 0.0
 		var grade := 0.0
 		var amp := 0.1          # 震一下镜头挪多远（米）：近景小、远景大
-		# 一段一段的震（第五版，负责人：「镜头也有震动，整体手感要强」）：蓄力三段、两次喷射各一下，一下比一下重。
-		# [时刻, 震多重, 屏幕波动多强, 带不带水墨帧]（点燃和二段喷射前各闪一下水墨帧，照视频一）
-		# 第六版：长光波冲上天一下；劈完一静之后，地爆天星前闪水墨帧、炸开的那一下最重
+		# 一段一段的震（负责人：「镜头也有震动，整体手感要强」）：剑身三次收紧各一下，一下比一下重；火柱冲天那一下最重，柱子里再炸一次补一下。
+		# [时刻, 震多重, 屏幕波动多强, 波动中心]。12-28 换成绯誓以后不再闪黑白帧
 		var tb := Gate.T_BURST
 		var ctr := (_hit_at - Vector3.UP * 2.0) if _hit_at != Vector3.INF else _c + _fwd * Gate.AOE_AT
 		var near := _c + Vector3.UP * 1.3
 		var high := _c + Vector3.UP * 6.0
-		var beats: Array = [[Gate.T_S1, 0.4, 0.3, false, near], [Gate.T_S2, 0.6, 0.42, false, near], [Gate.T_IGN, 0.9, 0.6, true, near], [tj, 1.1, 0.6, false, high],
-				[Gate.T_JET2 - 0.05, 1.5, 0.85, true, high], [Gate.T_BEAT, 0.7, 0.45, false, _c + Vector3.UP * 12.0], [tb - 0.1, 0.3, 1.0, true, ctr + Vector3.UP * 4.0],
-				[tb, 2.6, 0.0, false, ctr]]
+		var beats: Array = [[Gate.T_S1, 0.4, 0.3, near], [Gate.T_IGN, 0.9, 0.6, near], [tj, 1.1, 0.6, high], [Gate.T_JET2, 1.5, 0.85, high],
+				[Gate.T_BEAT, 0.7, 0.45, _c + Vector3.UP * 12.0], [tb, 2.6, 1.0, ctr + Vector3.UP * 4.0], [Gate.T_AGAIN, 1.1, 0.5, ctr + Vector3.UP * 4.0]]
 		while _beat_i < beats.size() and t >= float(beats[_beat_i][0]) and _end_at < 0.0:
 			var bt: Array = beats[_beat_i]
 			_beat_i += 1
 			_shk = maxf(_shk, float(bt[1]))
 			if is_instance_valid(_scr) and float(bt[2]) > 0.0:
-				_scr.call("impact", bt[4], float(bt[2]), bool(bt[3]))
+				_scr.call("impact", bt[3], float(bt[2]), false)
 		# 喷着的时候一直抖
 		if t >= tj and t < Gate.T_FORMED and _end_at < 0.0:
 			_shk = maxf(_shk, 0.3 if t < Gate.T_JET2 else 0.45)
 		if t < cut:
 			# 蓄：正面的低机位。不是匀速推 —— 每过一段往里顶一截、压低一截
-			var st := _ease((t - Gate.T_S1) / 0.12) + _ease((t - Gate.T_S2) / 0.12) + _ease((t - Gate.T_IGN) / 0.12)
+			var st := _ease((t - Gate.T_S1) / 0.2) + 2.0 * _ease((t - Gate.T_IGN) / 0.12)
 			eye = _c + _fwd * (9.6 - 0.9 * st) + _right * (3.8 - 0.5 * st) * _side_k + Vector3.UP * (1.3 - 0.4 * st)
 			look = _c + Vector3.UP * (1.1 + 0.35 * st)
 			fov = 46.0 + 3.0 * st

@@ -16,7 +16,6 @@ const FjWheel := preload("res://scripts/fajue/fj_wheel.gd")
 const FjRules := preload("res://scripts/fajue/fj_rules.gd")
 const CombatWord := preload("res://scripts/combat_word.gd")
 const FjPeers := preload("res://scripts/fajue/fj_peers.gd")
-const FjGuard := preload("res://scripts/fajue/fj_guard.gd")
 const Proj := preload("res://scripts/spell_projectile.gd")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const Combat := preload("res://scripts/combat.gd")
@@ -38,7 +37,6 @@ var cd_full := 0.0
 var recharging := false
 var wheel: Node3D
 var rules: RefCounted         # 规则引擎：神通 + 心法（fj_rules.gd）
-var guard: Node               # 破法：挡 / 弹反对面飞来的法术（fj_guard.gd）
 var casts := 0              # 自检用：一共放了几个单元
 var fizzles := 0
 
@@ -49,7 +47,8 @@ var _echo: Array = []         # 心法「回响」：等着再放一遍的那一
 var _echo_t := 0.0
 var _echo_spells: Array = []
 var _state_t := 0.0          # 读诀：多久没把诀盘状态发给别人了
-var _state_last := -1
+var _state_off: int = FjPeers.encode_state("", 0, 0, false, false, 1.0)      # 「诀盘收着」
+var _state_last := _state_off
 
 
 func _ready() -> void:
@@ -60,9 +59,6 @@ func _ready() -> void:
 	ctx = FjCtx.for_player(player)
 	rules = FjRules.new()
 	ctx.set("rules", rules)
-	if not OS.get_cmdline_user_args().has("--no-fajue"):
-		guard = FjGuard.for_player(player, ctx)
-		add_child(guard)
 	_off = OS.get_cmdline_user_args().has("--no-fajue")
 	player.realm_changed.connect(func(_i: int) -> void: reload())
 	reload()
@@ -83,8 +79,21 @@ func reload() -> void:
 	_sync_wheel()
 
 
+var _unl_ms := 0             # 开放过了：半秒内不再查等级表
+
+
+func _open() -> bool:
+	var now := Time.get_ticks_msec()
+	if now < _unl_ms:
+		return true
+	if not Unl.has("fajue"):
+		return false
+	_unl_ms = now + 500
+	return true
+
+
 func has_units() -> bool:
-	return not _off and not units.is_empty() and Unl.has("fajue")      # 2026-12-02 按等级开放：没开放时诀盘、诀键都不露
+	return not _off and not units.is_empty() and _open()      # 2026-12-02 按等级开放：没开放时诀盘、诀键都不露
 
 
 ## 下一个出手单元里打头的那道法术（"" = 没有）
@@ -171,11 +180,20 @@ func next_art() -> String:
 	return str((units[ptr % units.size()] as Dictionary).get("art", ""))
 
 
+## 诀盘现在露不露：拿着别的武器、赶路、倒下都收着，本机和别人看到的一样
+func _wheel_on() -> bool:
+	return held() and not stowed() and has_units() and player.visible and not player.dead
+
+
 ## 读诀：把诀盘状态发给别人（变了马上发，没变每秒一次）
 func _send_state(changed: bool) -> void:
 	if player == null or _off:
 		return
-	var code: int = FjPeers.encode_state(next_spell(), units.size() - ptr, units.size(), recharging, next_art() != "",
+	var on := _wheel_on()
+	# 诀盘收着：只告诉别人一次「没有了」，之后不再发；这一包丢了，对面三秒收不到新的也会自己收掉
+	if not on and _state_last == _state_off:
+		return
+	var code: int = _state_off if not on else FjPeers.encode_state(next_spell(), units.size() - ptr, units.size(), recharging, next_art() != "",
 			float(rules.call("mult_now")) if rules != null else 1.0)
 	if not changed and code == _state_last and _state_t < 1.0:
 		return
@@ -210,7 +228,7 @@ func _process(dt: float) -> void:
 	var rdt := minf(dt, 0.05)
 	rules.call("tick", rdt)
 	_state_t += rdt
-	if _state_t >= 1.0:
+	if _state_t >= 1.0 or _wheel_on() != (_state_last != _state_off):
 		_send_state(false)
 	if not _echo.is_empty():
 		_echo_t -= rdt
@@ -233,7 +251,7 @@ func _process(dt: float) -> void:
 			_cast()
 	if is_instance_valid(wheel):
 		wheel.visible = player.visible and not player.dead
-		wheel.set("show_to", 1.0 if (has_units() and not stowed() and held()) else 0.0)
+		wheel.set("show_to", 1.0 if (held() and not stowed() and has_units()) else 0.0)
 		wheel.call("set_mult", float(rules.call("mult_now")))
 
 

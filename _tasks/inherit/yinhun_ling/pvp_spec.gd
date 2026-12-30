@@ -8,7 +8,6 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# E 震魂铃：锥形声浪，0.24 秒前摇 + 30 米/秒推过去；护体挡、侧闪出锥就空
 	{"name": "e", "do": "skill", "slot": 0, "dist": 9.0, "expect": "hit", "u": 0.7, "stun": 0.15, "fx": [2, 10]},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 9.0, "b": "guard", "expect": "block", "u": 0.7},
 	{"name": "e_blink", "do": "skill", "slot": 0, "dist": 9.0, "b": "blink", "b_at": 0.03, "expect": "miss"},
 	# 记数不判：看到出手 0.13 秒才闪（真人反应）—— 对面那一端的木偶落后 0.1~0.2 秒，这一档躲不躲得开看运气（2026-12-02 实测两回一躲一中）
 	{"name": "e_blink_late", "do": "skill", "slot": 0, "dist": 9.0, "b": "blink", "b_at": 0.13, "expect": "any", "pre_wait": 6.5},

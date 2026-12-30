@@ -4,10 +4,11 @@ extends CanvasLayer
 ##     车放在转台上慢慢摆、可以拖着转；换车时旧车往右滑走、新车从左边滑进来，脚下扫过一圈亮。
 ## 2D：左边「车辆」列表（页签带下拉选类型，卡片 = 渲好的车图 + 类型签 + 极速 + 车名，选中白底粉框，能滚）；
 ##     右边「性能」（最大车速 / 百公里加速 / 操控，「详情」展开五项能力条）、「涂装」色块、「车牌号」；
-##     底部正中：拥有状态 / 价格 + 「返回」「使用」两颗胶囊钮；右上角 ×。
+##     底部正中：拥有状态 / 价格 + 「返回」「召唤 / 购买」两颗胶囊钮；右上角 ×，旁边是信用点余额。
 ## 进场：转场圆孔张开后，左右两块和底栏从三边滑进来，卡片依次落位。
 ## 建场分帧（build_step），转场盖着的时候一帧建一样；全部建好 ready() 才放圆孔开。
-## 只有表现：拥有 / 价格这版只是界面（ph_cars.gd 头注释），「使用」交给 ph_ctl.gd 放车。故意不写 class_name。
+## 只有表现：拥有 / 价格 / 买车都在 vh_own.gd，「召唤」交给 ph_ctl.gd 放车。
+## 联机（room）：能看能买，召唤不开放。买车发出请求后等账号确认，确认了才放解锁动画，等的时候不能再点。故意不写 class_name。
 
 const S := preload("res://scripts/phone/ph_style.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
@@ -15,13 +16,18 @@ const Cars := preload("res://scripts/phone/ph_cars.gd")
 const Car := preload("res://scripts/vehicle/vh_car.gd")
 const Air := preload("res://scripts/vehicle/vh_air.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const UiStyle := preload("res://scripts/ui_style.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
+const FontCache := preload("res://scripts/pf104_font_cache.gd")
+const FONT_GROUP := FontCache.REDRAW_GROUP      # 回大厅清字形以后，不是每帧重画的层要跟着重画一次
 const SH_FLOOR := preload("res://shaders/phone/ph_floor.gdshader")
 const SH_TEXT := preload("res://shaders/phone/ph_text3d.gdshader")
 const SH_LOCK := preload("res://shaders/phone/ph_lock.gdshader")
 const UNL_T := 2.7               # 解锁动画全长（秒）
 
 const MARQUEE := "AUTO GARAGE  /  DRIVE  /  "
+const NO_DRIVE := "联机场景暂时还不能驾驶载具"
+const RED := Color("ff5a6b")
 const CARD_H := 150.0
 const CARD_GAP := 12.0
 const FIT_REF := 3.3             # 包围盒对角线这么长的车，镜头放在默认距离
@@ -29,9 +35,11 @@ const FIT_REF := 3.3             # 包围盒对角线这么长的车，镜头放
 var ctl: Node
 var mobile := false
 var touch := false
+var room := false                # 联机：买车要等账号确认
+var drive := true                # 能召唤
 var ids: Array = []
 var sel := 0                     # 选中的在 ids 里的下标
-var cur_id := ""                 # 正在用的车
+var cur_id := ""                 # 正在用的车（联机开不了车，空着）
 var skins := {}                  # id → 涂装档
 var kind_f := ""                 # 类型筛选（"" = 全部）
 var built := false
@@ -77,12 +85,16 @@ var _lock_mat: ShaderMaterial    # 没解锁的车：剪影罩（ph_lock.gdshade
 var _car_top := 1.4              # 转台上这辆车最高点（米）
 var _buy := 0.0                  # 购买确认框展开度
 var _buy_to := 0
+var _wait := {}                  # 联机：正在等账号确认的那一笔 {id 请求号, car 车}，空 = 没在等
 var _unl_t := -1.0               # 解锁动画时钟（< 0 = 没在放）
 var _unl_id := ""
 var _new := {}                   # 这次刚解锁的车：卡片挂 NEW
 var _shards: Array = []          # 锁碎开的碎片：[方向, 速度, 长度, 粗细, 颜色]
 var _msg := ""
 var _msg_t := 0.0
+var _coin := UiStyle.icon("lingshi")      # 直接画的图要自己留着引用，不然画完就被放掉，只剩白块
+var _lock_ui: Control            # 车顶那把锁，一直在浮，单独一层
+var _seen := {}                  # PF-184：各层上次画的时候用到的东西（_repaint）
 
 
 func _ready() -> void:
@@ -91,11 +103,16 @@ func _ready() -> void:
 	_ft = VK.title()
 	_fb = VK.body()
 	ids = Cars.ids()
-	cur_id = Cars.current()
+	cur_id = "" if room and not Cars.Own.ride_ready() else Cars.current()
 	for id: String in ids:
 		skins[id] = Cars.skin_of(id)
 	sel = maxi(ids.find(cur_id), 0)
 	_filter()
+	var actions := Profile.remote_actions()
+	if room and actions != null:
+		actions.action_confirmed.connect(_confirmed)
+		actions.failed.connect(_failed)
+		actions.refreshed.connect(_refreshed)
 
 
 ## 分帧建场：转场盖着的时候每帧调一次，返回 true = 建完
@@ -109,6 +126,8 @@ func build_step() -> bool:
 			_build_marquee()
 		2:
 			_show_car(str(ids[sel]), false)
+			# 盖幕中先画出包含首车的完整场景，保留材质首编与第一张可用图。后续逐张建缩略图时场景还没动画。
+			_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		_:
 			# 3 起：每帧渲一张车图，渲完建界面（车数跟着 vh_tune.ORDER 走）
 			var i := _step - 3
@@ -116,6 +135,8 @@ func build_step() -> bool:
 				_thumb(str(ids[i]))
 			else:
 				_build_ui()
+				# 圆孔可能在本帧张开，须在第一帧动画前恢复连续绘制，不能等界面完全揭开。
+				_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 				built = true
 	_step += 1
 	return built
@@ -141,7 +162,8 @@ func _build_world() -> void:
 	_vp.own_world_3d = true
 	_vp.size = Vector2i((vs * (0.75 if mobile else 1.0)).round())
 	_vp.msaa_3d = Viewport.MSAA_DISABLED if mobile else Viewport.MSAA_4X
-	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# 转场遮住空展台，主预览等车和布景齐备后再试画，避免每个建场步骤都重画大视口。
+	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_vp.positional_shadow_atlas_size = 0
 	add_child(_vp)
 	var env := Environment.new()
@@ -255,6 +277,8 @@ func _show_car(id: String, anim: bool) -> void:
 	if _car != null and is_instance_valid(_car):
 		if anim:
 			if _old != null and is_instance_valid(_old):
+				# 连点时上一轮退场车型已无动画位，立即隐掉，避免排队删除前与本轮两车叠画。
+				_old.hide()
 				_old.queue_free()
 			_old = _car
 		else:
@@ -381,17 +405,27 @@ func _tick3d(dt: float) -> void:
 
 func _build_ui() -> void:
 	_ui = Control.new()
+	_ui.add_to_group(FONT_GROUP)
 	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ui.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS      # 货币图标缩得很小，不出锯齿
 	_ui.mouse_filter = Control.MOUSE_FILTER_STOP
 	_ui.draw.connect(_draw_ui)
 	_ui.gui_input.connect(_on_input)
 	add_child(_ui)
+	_lock_ui = Control.new()
+	_lock_ui.add_to_group(FONT_GROUP)
+	_lock_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_lock_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lock_ui.draw.connect(func() -> void: _draw_car_lock(_lock_ui))
+	_ui.add_child(_lock_ui)
 	_list = Control.new()
+	_list.add_to_group(FONT_GROUP)
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_list.clip_contents = true
 	_list.draw.connect(_draw_list)
 	_ui.add_child(_list)
 	_over = Control.new()
+	_over.add_to_group(FONT_GROUP)
 	_over.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_over.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_over.draw.connect(_draw_over)
@@ -417,9 +451,40 @@ func _process(dt: float) -> void:
 	_buy = move_toward(_buy, float(_buy_to), dt * 5.0)
 	_msg_t = maxf(_msg_t - dt, 0.0)
 	_roll_t = minf(_roll_t + dt / 0.4, 1.0)
-	_ui.queue_redraw()
-	_list.queue_redraw()
-	_over.queue_redraw()
+	_repaint()
+
+
+## PF-184：左右面板、车辆列表原来每帧重画，GTX 1050 Ti 那台机器上占掉这一页大半的脚本时间。现在用到的东西变了才重画。
+## 加新画面时，用到的会变的量要写进下面对应的那一行
+func _repaint() -> void:
+	var cid := str(ids[sel])
+	var own: Array = []
+	for id: String in _cards:
+		own.append(Cars.owned(id))
+	var unl := [_unl_t, _unl_id] if _unl_t >= 0.0 else []
+	var all := [_ui.size, _shown, _hover, _press, sel, cur_id, unl]
+	if not Cars.owned(cid) or _unl_t >= 0.0 or not _seen.has(_lock_ui):
+		_seen[_lock_ui] = 0
+		_lock_ui.queue_redraw()
+	elif int(_seen[_lock_ui]) == 0:      # 换到有的车：把锁擦掉
+		_seen[_lock_ui] = 1
+		_lock_ui.queue_redraw()
+	var ui := _touch(_ui, [all, minf(_t, 1.0), _drop, _drop_to, kind_f, snappedf(_scroll, 0.01), _cards.size(), _roll_t, _detail, _detail_to, skins,
+			Cars.owned(cid), Cars.why_not(cid), Profile.lingshi()])
+	_touch(_list, [all, minf(_t, 0.6 + 0.06 * float(_cards.size())), snappedf(_scroll, 0.01), _list.size, _cards, own, _new, _thumbs.size()])
+	# _draw_ui 会清空点击区，下拉和确认框的点击区是上层画的时候补进去的，所以跟着一起画
+	if ui:
+		_seen.erase(_over)
+	_touch(_over, [all, _drop, _drop_to, kind_f, _buy, _buy_to, _wait.size(), _msg, minf(_msg_t, 0.34), Cars.why_not(cid), Profile.lingshi()])
+
+
+func _touch(c: Control, now: Array) -> bool:
+	var h := hash(now)
+	if _seen.has(c) and int(_seen[c]) == h:
+		return false
+	_seen[c] = h
+	c.queue_redraw()
+	return true
 
 
 func _layout(vs: Vector2) -> Dictionary:
@@ -452,7 +517,6 @@ func _draw_ui() -> void:
 		PackedColorArray([Color(0, 0, 0, 0.5 * ga), Color(0, 0, 0, 0.5 * ga), Color(0, 0, 0, 0), Color(0, 0, 0, 0)]))
 	ci.draw_polygon(PackedVector2Array([Vector2(0, vs.y * 0.78), Vector2(vs.x, vs.y * 0.78), Vector2(vs.x, vs.y), Vector2(0, vs.y)]),
 		PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0.55 * ga), Color(0, 0, 0, 0.55 * ga)]))
-	_draw_car_lock(ci)
 	# 左上：标题
 	var ta := _in(0.05)
 	var tx := m + (1.0 - ta) * -30.0 * u
@@ -466,6 +530,13 @@ func _draw_ui() -> void:
 	S.ring(ci, xc, 24.0 * u, 1.4, Color(1, 1, 1, 0.2 * xa))
 	S.icon(ci, "close", xc, 22.0 * u, Color(1, 1, 1, xa))
 	_hits["x"] = Rect2(xc - Vector2(30, 30) * u, Vector2(60, 60) * u)
+	# 余额：× 左边一颗深色胶囊
+	var ms := VK.fmt_int(Profile.lingshi())
+	var mw := VK.text_w(_ft, ms, int(24.0 * u)) + 66.0 * u
+	var mr := Rect2(Vector2(xc.x - 40.0 * u - mw, xc.y - 22.0 * u), Vector2(mw, 44.0 * u))
+	S.fill(ci, mr, 22.0 * u, Color(0.1, 0.105, 0.12, 0.85 * xa))
+	_credit(ci, Vector2(mr.position.x + 25.0 * u, xc.y), 30.0 * u, xa)
+	VK.text(ci, _ft, ms, mr.end.x - 18.0 * u, xc.y, int(24.0 * u), Color(1, 1, 1, xa), 2)
 	# ---- 左：车辆 ----
 	var la := _in(0.0)
 	var lx := (1.0 - la) * -(L.end.x + 20.0)
@@ -561,14 +632,14 @@ func _draw_ui() -> void:
 		S.fill(ci, pr.grow(3.0 * u), 9.0 * u, Color(0.6, 0.62, 0.66, ra))
 		S.fill(ci, pr, 7.0 * u, Color(0.97, 0.97, 0.98, ra), Color(0.86, 0.87, 0.9, ra))
 		S.edge(ci, pr.grow(-4.0 * u), 5.0 * u, Color(S.INK, 0.8 * ra), 1.5)
-		VK.text(ci, _fb, "修仙 · 涩谷", pr.position.x + 12.0 * u, pr.position.y + 14.0 * u, int(11.0 * u), Color(S.INK, 0.55 * ra), 0)
+		VK.text(ci, _fb, "超能学院 · 涩谷", pr.position.x + 12.0 * u, pr.position.y + 14.0 * u, int(11.0 * u), Color(S.INK, 0.55 * ra), 0)
 		VK.text(ci, _ft, _plate(), pr.get_center().x, pr.position.y + 44.0 * u, int(34.0 * u), Color(S.INK, ra), 1)
 	# ---- 底部：拥有 / 价格 + 返回 / 使用 ----
 	var ba := _in(0.12)
 	var cx := (L.end.x + R.position.x) * 0.5
 	var by := vs.y - 70.0 * u + (1.0 - ba) * 120.0 * u
 	var own := _shown_owned(cid)
-	var st_y := by - 46.0 * u
+	var st_y := by - 50.0 * u
 	# 解锁动画里「购买 → 召唤」那一下弹
 	var pop := 0.0
 	if _unl_t >= 0.0 and cid == _unl_id:
@@ -577,27 +648,40 @@ func _draw_ui() -> void:
 	if own:
 		var s1 := "当前座驾" if cid == cur_id else "已拥有"
 		var sw1 := VK.text_w(_fb, s1, int(18.0 * u))
+		_plate_bg(ci, cx - 8.0 * u, st_y, sw1 + 56.0 * u, ba)
 		S.dot(ci, Vector2(cx - sw1 * 0.5 - 16.0 * u, st_y), 10.0 * u, Color(S.LIME, ba))
 		S.icon(ci, "check", Vector2(cx - sw1 * 0.5 - 16.0 * u, st_y), 13.0 * u, Color(S.INK, ba))
 		VK.text(ci, _fb, s1, cx - sw1 * 0.5, st_y, int(18.0 * u), Color(1, 1, 1, 0.92 * ba), 0, 4, Color(0, 0, 0, 0.5 * ba))
 	else:
-		# 没拥有：锁 + 「未拥有」 + 灵石价格
+		# 没拥有：锁 + 「未拥有」 + 价格，买不起时后面红字写还差多少
 		var ps := VK.fmt_int(int(d["price"]))
 		var s0 := "未拥有"
 		var fs0 := int(17.0 * u)
 		var w0 := VK.text_w(_fb, s0, fs0)
 		var pw2 := VK.text_w(_ft, ps, int(26.0 * u))
-		var x0 := cx - (20.0 * u + w0 + 30.0 * u + 28.0 * u + pw2) * 0.5
+		var lack := Cars.why_not(cid) if Cars.short(cid) > 0 else ""
+		var w3 := VK.text_w(_fb, lack, fs0) + 20.0 * u if lack != "" else 0.0
+		var x0 := cx - (20.0 * u + w0 + 30.0 * u + 28.0 * u + pw2 + w3) * 0.5
+		_plate_bg(ci, cx, st_y, (cx - x0) * 2.0 + 36.0 * u, ba)
 		S.icon(ci, "lock", Vector2(x0 + 8.0 * u, st_y), 17.0 * u, Color(1, 1, 1, 0.7 * ba))
 		VK.text(ci, _fb, s0, x0 + 20.0 * u, st_y, fs0, Color(1, 1, 1, 0.7 * ba), 0, 4, Color(0, 0, 0, 0.5 * ba))
 		var px := x0 + 20.0 * u + w0 + 30.0 * u
-		S.icon(ci, "coin", Vector2(px + 11.0 * u, st_y), 23.0 * u, Color(1, 1, 1, ba))
-		var why := Cars.why_not(cid)
-		VK.text(ci, _ft, ps, px + 28.0 * u, st_y, int(26.0 * u), Color(Color("ff5a6b") if why == "灵石不足" else Color.WHITE, ba), 0, 4, Color(0, 0, 0, 0.5 * ba))
+		_credit(ci, Vector2(px + 11.0 * u, st_y), 27.0 * u, ba)
+		VK.text(ci, _ft, ps, px + 28.0 * u, st_y, int(26.0 * u), Color(RED if lack != "" else Color.WHITE, ba), 0, 4, Color(0, 0, 0, 0.5 * ba))
+		VK.text(ci, _fb, lack, px + 48.0 * u + pw2, st_y, fs0, Color(RED, ba), 0, 4, Color(0, 0, 0, 0.5 * ba))
+	# 联机：买之前就写明白现在开不了
+	if not drive:
+		var nfs := int(17.0 * u)
+		var nw := VK.text_w(_fb, NO_DRIVE, nfs) + 40.0 * u
+		_plate_bg(ci, cx, by - 94.0 * u, nw, ba)
+		VK.text(ci, _fb, NO_DRIVE, cx, by - 94.0 * u, nfs, Color(1, 1, 1, 0.92 * ba), 1)
 	var b1 := Rect2(Vector2(cx - 206.0 * u, by - 24.0 * u), Vector2(190.0 * u, 50.0 * u))
 	var b2 := Rect2(Vector2(cx + 16.0 * u, by - 24.0 * u), Vector2(190.0 * u, 50.0 * u))
 	_pill(ci, b1, "返回", "back", ba, false)
-	_pill(ci, b2.grow(pop * 6.0 * u), "召唤" if own else "购买", "use", ba, true)
+	if own and not drive:
+		_pill(ci, b2.grow(pop * 6.0 * u), "暂不能召唤", "use", ba * 0.55, false)
+	else:
+		_pill(ci, b2.grow(pop * 6.0 * u), "召唤" if own else "购买", "use", ba, true)
 	# 左下：拖动旋转
 	var ha := _in(0.3) * 0.7
 	S.icon(ci, "rotate", Vector2(L.end.x + 34.0 * u, vs.y - 64.0 * u), 26.0 * u, Color(1, 1, 1, ha))
@@ -615,7 +699,7 @@ func _draw_over() -> void:
 		var na := clampf(_msg_t * 3.0, 0.0, 1.0)
 		var fs := int(17.0 * u)
 		var tw := VK.text_w(_fb, _msg, fs) + 40.0 * u
-		var nr := Rect2(Vector2((vs.x - tw) * 0.5, vs.y - 190.0 * u), Vector2(tw, 40.0 * u))
+		var nr := Rect2(Vector2((vs.x - tw) * 0.5, vs.y - 236.0 * u), Vector2(tw, 40.0 * u))
 		S.fill(ci, nr, 20.0 * u, Color(0.05, 0.05, 0.06, 0.9 * na))
 		VK.text(ci, _fb, _msg, nr.get_center().x, nr.get_center().y, fs, Color(1, 1, 1, na), 1)
 
@@ -761,8 +845,8 @@ func _draw_banner() -> void:
 		var nc := nr.get_center()
 		nr = Rect2(nc - nr.size * 0.5 * nk, nr.size * nk)
 		S.fill(ci, nr, 5.0 * u, Color(S.PINK, a))
-		VK.text(ci, _ft, "NEW", nc.x, nc.y, int(17.0 * u * nk), Color(1, 1, 1, a), 1)
-	VK.text(ci, _fb, "%s · %s 已入库，可以召唤了" % [str(d["name"]), str(d["kind"])], tx, y + bh * 0.76, int(16.0 * u), Color(1, 1, 1, 0.72 * a), 0)
+		VK.text(ci, _ft, "NEW", nc.x, nc.y, maxi(int(17.0 * u * nk), 1), Color(1, 1, 1, a), 1)
+	VK.text(ci, _fb, "%s · %s 已入库%s" % [str(d["name"]), str(d["kind"]), "" if not drive else "，可以召唤了"], tx, y + bh * 0.76, int(16.0 * u), Color(1, 1, 1, 0.72 * a), 0)
 
 
 ## 购买确认框（压暗整屏，框从下面弹上来）
@@ -777,7 +861,7 @@ func _draw_buy() -> void:
 	var id := str(ids[sel])
 	var d := Cars.of(id)
 	var pw := 520.0 * u
-	var ph := 330.0 * u
+	var ph := (330.0 if drive else 370.0) * u
 	var pr := Rect2(Vector2((vs.x - pw) * 0.5, (vs.y - ph) * 0.5 + (1.0 - k) * 60.0 * u), Vector2(pw, ph))
 	S.fill(ci, Rect2(pr.position + Vector2(0, 8.0 * u), pr.size), 14.0 * u, Color(0, 0, 0, 0.4 * a))
 	S.fill(ci, pr, 14.0 * u, Color(0.14, 0.145, 0.165, 0.98 * a), Color(0.09, 0.095, 0.11, 0.98 * a))
@@ -805,17 +889,30 @@ func _draw_buy() -> void:
 	var ps := VK.fmt_int(int(d["price"]))
 	var pw2 := VK.text_w(_ft, ps, int(28.0 * u))
 	VK.text(ci, _ft, ps, pr.end.x - 42.0 * u, yy, int(28.0 * u), Color(1, 1, 1, a), 2)
-	S.icon(ci, "coin", Vector2(pr.end.x - 42.0 * u - pw2 - 16.0 * u, yy), 24.0 * u, Color(1, 1, 1, a))
-	# 持有灵石；买不了的原因写红字
-	var why := Cars.why_not(id)
-	var have := "持有灵石 %s" % VK.fmt_int(Profile.lingshi())
+	_credit(ci, Vector2(pr.end.x - 42.0 * u - pw2 - 18.0 * u, yy), 30.0 * u, a)
+	# 余额；买不了的原因写红字
+	var waiting := not _wait.is_empty()
+	var why := "" if waiting else Cars.why_not(id)
+	var have := "持有 %s 信用点" % VK.fmt_int(Profile.lingshi())
 	VK.text(ci, _fb, have, x + 14.0 * u, yy + 36.0 * u, int(14.0 * u), Color(1, 1, 1, 0.55 * a), 0)
 	if why != "":
-		VK.text(ci, _fb, why, pr.end.x - 42.0 * u, yy + 36.0 * u, int(15.0 * u), Color(Color("ff5a6b"), a), 2)
+		VK.text(ci, _fb, why, pr.end.x - 42.0 * u, yy + 36.0 * u, int(15.0 * u), Color(RED, a), 2)
+	if not drive:
+		VK.text(ci, _fb, NO_DRIVE + "，买下后先收在车库里", x + 14.0 * u, yy + 66.0 * u, int(16.0 * u), Color(1, 1, 1, 0.9 * a), 0)
 	var b1 := Rect2(Vector2(pr.get_center().x - 196.0 * u, pr.end.y - 70.0 * u), Vector2(180.0 * u, 48.0 * u))
 	var b2 := Rect2(Vector2(pr.get_center().x + 16.0 * u, pr.end.y - 70.0 * u), Vector2(180.0 * u, 48.0 * u))
-	_pill(ci, b1, "取消", "buy_no", a, false)
-	_pill(ci, b2, "确认购买", "buy_ok", a * (1.0 if why == "" else 0.45), true)
+	_pill(ci, b1, "取消", "buy_no", a * (0.45 if waiting else 1.0), false)
+	_pill(ci, b2, "购买中" if waiting else "确认购买", "buy_ok", a * (1.0 if why == "" and not waiting else 0.45), true)
+
+
+## 一行字的深色胶囊底：展台地面很亮，直接压字看不清
+func _plate_bg(ci: CanvasItem, cx: float, cy: float, w: float, a: float) -> void:
+	S.fill(ci, Rect2(Vector2(cx - w * 0.5, cy - 18.0 * u), Vector2(w, 36.0 * u)), 18.0 * u, Color(0.05, 0.05, 0.06, 0.72 * a))
+
+
+## 信用点图标：c = 中心，s = 边长
+func _credit(ci: CanvasItem, c: Vector2, s: float, a: float) -> void:
+	ci.draw_texture_rect(_coin, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), false, Color(1, 1, 1, a))
 
 
 ## 品质小签（史诗紫 / 传说橙 / 神话红 / 至臻白金）。align 0 = 从 p 往右画，2 = 往左；返回另一头的 x
@@ -918,20 +1015,20 @@ func _draw_list() -> void:
 		# 左上：使用中 / NEW（这次刚解锁的）
 		if id == cur_id:
 			S.dot(ci, r.position + Vector2(16.0 * u, 18.0 * u), 5.0 * u, Color(S.PINK, a))
-			VK.text(ci, _fb, "使用中", r.position.x + 26.0 * u, r.position.y + 18.0 * u, int(13.0 * u), Color(S.PINK if on else Color(1, 0.6, 0.78), a), 0)
+			VK.text(ci, _fb, "使用中", r.position.x + 26.0 * u, r.position.y + 18.0 * u, int(13.0 * u), Color(S.PINK if on else Color(0.62, 0.79, 1), a), 0)
 		elif _new.has(id):
 			var nk := S.out_back(S.seg(_unl_t, 1.0, 0.35), 2.2) if (_unl_t >= 0.0 and id == _unl_id) else 1.0
 			if nk > 0.0:
 				var nr := Rect2(r.position + Vector2(8.0 * u, 8.0 * u), Vector2(42.0 * u, 20.0 * u) * nk)
 				S.fill(ci, nr, 4.0 * u, Color(S.PINK, a))
-				VK.text(ci, _ft, "NEW", nr.get_center().x, nr.get_center().y, int(14.0 * u * nk), Color(1, 1, 1, a), 1)
+				VK.text(ci, _ft, "NEW", nr.get_center().x, nr.get_center().y, maxi(int(14.0 * u * nk), 1), Color(1, 1, 1, a), 1)
 		# 左下：极速（没拥有的写价格）；右下：车名
 		if ok >= 1.0:
 			VK.text(ci, _fb, "极速", r.position.x + 12.0 * u, r.end.y - 38.0 * u, int(12.0 * u), Color(fg, 0.55 * a), 0)
 			VK.text(ci, _ft, "%d km/h" % int(d["top"]), r.position.x + 12.0 * u, r.end.y - 18.0 * u, int(16.0 * u), Color(fg, 0.9 * a), 0)
 		else:
 			VK.text(ci, _fb, "未拥有", r.position.x + 12.0 * u, r.end.y - 38.0 * u, int(12.0 * u), Color(fg, 0.55 * a * (1.0 - ok)), 0)
-			S.icon(ci, "coin", Vector2(r.position.x + 20.0 * u, r.end.y - 18.0 * u), 15.0 * u, Color(1, 1, 1, a * (1.0 - ok)))
+			_credit(ci, Vector2(r.position.x + 20.0 * u, r.end.y - 18.0 * u), 19.0 * u, a * (1.0 - ok))
 			VK.text(ci, _ft, VK.fmt_int(int(d["price"])), r.position.x + 31.0 * u, r.end.y - 18.0 * u, int(16.0 * u), Color(fg, 0.9 * a * (1.0 - ok)), 0)
 		VK.text(ci, _ft, str(d["name"]), r.end.x - 12.0 * u, r.end.y - 22.0 * u, int(26.0 * u), Color(fg, a), 2)
 		if on:
@@ -939,7 +1036,7 @@ func _draw_list() -> void:
 
 
 func _plate() -> String:
-	var nm := str(ctl.call("player_name")) if ctl != null and is_instance_valid(ctl) else "道友"
+	var nm := str(ctl.call("player_name")) if ctl != null and is_instance_valid(ctl) else "同学"
 	var h := absi(hash(nm)) % 10000
 	return "%s·%04d" % [str(Cars.of(str(ids[sel]))["tag"]).left(1), h]
 
@@ -1001,6 +1098,9 @@ func use() -> void:
 		_hover = ""
 		Sfx.play("ui_popup", -8.0)
 		return
+	if not drive:      # 按钮上方一直写着为什么
+		Sfx.play("ui_deny", -8.0)
+		return
 	_closing = true
 	Sfx.play("ui_equip", -4.0)
 	cur_id = id
@@ -1008,18 +1108,68 @@ func use() -> void:
 	ctl.call("use_car", id, int(skins.get(id, 0)))
 
 
-## 确认购买：结算只在 ph_ctl.buy_car()（以后换成服务端）；成功才放解锁动画
+## 确认购买：结算只在 vh_own.buy()。单机当场买到；联机只是把请求发出去，等 _confirmed 才算买到
 func confirm_buy() -> void:
-	if _buy_to != 1:
+	if _buy_to != 1 or not _wait.is_empty():
 		return
 	var id := str(ids[sel])
-	var why := Cars.why_not(id)
-	if why == "":
-		why = str(ctl.call("buy_car", id)) if ctl != null and is_instance_valid(ctl) else "买不了"
+	var why := str(ctl.call("buy_car", id)) if ctl != null and is_instance_valid(ctl) else "买不了"
 	if why != "":
 		_say(why)
 		Sfx.play("ui_deny", -8.0)
 		return
+	if room:
+		_wait = {"id": Profile.remote_actions().pending_request_id(), "car": id}
+		_msg_t = 0.0
+		Sfx.play("ui_click", -6.0)
+		return
+	_unlock(id)
+
+
+## 只认自己发出的那一笔，而且账号里真的有了这辆车才放解锁动画
+func _confirmed(request_id: String) -> void:
+	if _wait.is_empty() or request_id != str(_wait.id):
+		return
+	var id := str(_wait.car)
+	_wait = {}
+	if Cars.owned(id):
+		_unlock(id)
+
+
+func _failed(code: String) -> void:
+	if _wait.is_empty():
+		return
+	_wait = {}
+	var why := "没买成，请稍后再试"
+	match code:
+		"COMMIT_UNKNOWN", "LEASE_LOST", "SAVE_UNCONFIRMED", "NOT_READY":
+			why = "结果还没确认，再点一次核对账号"
+		"INSUFFICIENT_LINGSHI":
+			why = "信用点不足"
+		"OWNED":
+			why = "已经拥有"
+		"IN_RAID":
+			why = "回主城才能买载具"
+		"BUSY", "RATE_LIMITED":
+			why = "操作太快，请稍后再试"
+	_say(why)
+	Sfx.play("ui_deny", -8.0)
+
+
+## 账号整份更新（断线恢复、主动核对）：不冒充购买成功，只把锁和确认框对齐到最新的拥有情况
+func _refreshed() -> void:
+	var actions := Profile.remote_actions()
+	if not _wait.is_empty() and (actions == null or actions.pending_request_id() != str(_wait.id)):
+		_wait = {}
+	var id := str(ids[sel])
+	if not Cars.owned(id) or _unl_t >= 0.0:
+		return
+	_buy_to = 0
+	if _car != null:
+		_set_lock(_car, false)
+
+
+func _unlock(id: String) -> void:
 	_buy_to = 0
 	_msg_t = 0.0
 	_unl_id = id
@@ -1167,6 +1317,8 @@ func tap(h: String) -> void:
 			"buy_ok":
 				confirm_buy()
 			"buy_no", "buy_bg":
+				if not _wait.is_empty():      # 请求已经发出去了，收不回来，等结果
+					return
 				_buy_to = 0
 				Sfx.play("ui_back", -10.0)
 			"x":
@@ -1193,7 +1345,7 @@ func _input(e: InputEvent) -> void:
 			return
 		if _buy_to == 1:
 			if kc == KEY_ESCAPE:
-				_buy_to = 0
+				tap("buy_no")
 			elif kc == KEY_ENTER or kc == KEY_KP_ENTER or kc == KEY_SPACE:
 				confirm_buy()
 			return

@@ -12,8 +12,8 @@ extends SceneTree
 ## 故意不写 class_name。
 
 const REPEAT := 5
+# 天空和界面已下线的四张旧图会把加载失败混入耗时，两批只抽仍在使用的资源。
 const PATHS: Array[String] = [
-	"res://assets/inherit/draw_scene.jpg",
 	"res://assets/inherit/card_back.png",
 	"res://assets/inherit/icons_hd/hualong.png",
 	"res://assets/inherit/icons_hd/leishen_zeus.png",
@@ -24,20 +24,13 @@ const PATHS: Array[String] = [
 	"res://fx/pixelfx/fireball.png",
 	"res://fx/pixelfx/parry.png",
 	"res://fx/pixelfx/hit_spark.png",
-	"res://assets/sky/hub_pano.jpg",
-	"res://assets/sky/space_pano.jpg",
 ]
 # 第二批单独抽样，避免把第一批 Basis 转码混进 WebP 对照；带上入口和单色卡背作无损对照。
 const PATHS_BATCH2: Array[String] = [
 	"res://assets/inherit/icons/hualong.png",
 	"res://assets/inherit/icons/leishen_zeus.png",
-	"res://assets/ui/meta_icon_draw.png",
 	"res://assets/ui/paper.png",
-	"res://assets/ui/level_mulan.png",
-	"res://assets/ui/icon_ex_jade.png",
-	"res://assets/inherit/mats/shard_5.png",
-	"res://assets/inherit/reel_icons.png",
-	"res://assets/ui/hub_icons/hub_draw.png",
+	"res://assets/ui/hub_glyph/dock_glyphs.png",
 	"res://assets/inherit/card_back_mono.png",
 ]
 

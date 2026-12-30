@@ -19,11 +19,12 @@ const LANES := 8
 const ORANGE := Color(0.86, 0.29, 0.19)
 const ORANGE_D := Color(0.66, 0.21, 0.15)       # 桥面底板 / 桁架里侧
 const CONCRETE := Color(0.80, 0.78, 0.74)
-const ROAD := Color(0.36, 0.37, 0.40)
-const WALK := Color(0.72, 0.71, 0.69)
-const LINE := Color(0.95, 0.95, 0.92)
+const ROAD := Color(0.459, 0.467, 0.49)       # SCN-12：和 sf_ground 的沥青、sf_props / sf_boss/se_deck 的 ROAD 同色
+const WALK := Color(0.76, 0.75, 0.725)
+const LINE := Color(0.88, 0.88, 0.87)
 const LINE_Y := Color(0.96, 0.80, 0.26)
 
+var _staged := false             # 仅分帧路径省去桥面平涂不读的通道，保留原版对照。
 var data                         # SfData（不标类型：动态调它的方法）
 var br: Dictionary
 var deck: Array = []             # [Vector3(x, deck_y, z), kind]
@@ -38,7 +39,9 @@ var wreck: Node3D                # 战损布景（sf_wreck.gd）
 var _cs := PackedFloat32Array()  # 两座塔 / 两头锚碇的弧长 [s_tn, s_ts, s_an, s_as]
 
 
-func build(d) -> void:
+# 分帧时先跑桥线和战损布局。吊索断点影响后续随机数，必须在第一件残骸之前算完。
+func build(d, staged := false) -> void:
+	_staged = staged
 	data = d
 	br = d.meta["bridge"]
 	deck_w = float(br["deck_w"]) + WIDEN
@@ -51,36 +54,79 @@ func build(d) -> void:
 		if i > 0:
 			s += _p(i).distance_to(_p(i - 1))
 		deck_s.append(s)
-	var mat := CityCel.flat(Color.WHITE, {"vcol": true})
-	# 桥面按 ~240 米切块（远处整块剔掉）；塔、缆各一块
-	var g := SfGeo.new()
-	var s0 := 0.0
-	for i in deck.size() - 1:
-		_deck_seg(g, i)
-		if deck_s[i + 1] - s0 > 240.0 or i == deck.size() - 2:
-			_emit(g, mat, "Deck")
-			g = SfGeo.new()
-			s0 = deck_s[i + 1]
-	_truss_all(mat)
-	for tw: String in ["tower_n", "tower_s"]:
-		var tg := SfGeo.new()
-		# 南塔桥面上头最矮的那道横梁被打断了：中间那截掉在桥面上（SfWreck 摆）
-		_tower(tg, Vector2(br[tw][0], br[tw][1]), tw == "tower_s")
-		_emit(tg, mat, "Tower")
-	var cg := SfGeo.new()
-	_cables(cg)
-	_emit(cg, mat, "Cables")
-	var ag := SfGeo.new()
-	for an: String in ["anchor_n", "anchor_s"]:
-		# 南锚碇西侧那座塔墩的上半截塌了（倒在桥面上的那几段也是 SfWreck 摆）
-		_anchor(ag, Vector2(br[an][0], br[an][1]), 1.0 if an == "anchor_s" else 0.0)
-	_piers(ag)
-	_emit(ag, mat, "Piers")
+	if staged:
+		_cables(null)
+		_add_wreck(true)
+		return
+	_build_structure()
+
+
+func _build_structure() -> void:
+	for job in visual_jobs():
+		job.call()
+	_add_wreck(false)
+
+
+func _add_wreck(staged: bool) -> void:
 	wreck = SfWreck.new()
 	wreck.name = "Wreck"
 	add_child(wreck)
-	wreck.call("build", self, d, mobile)
+	wreck.call("build", self, data, mobile, staged)
 	tris += int(wreck.get("tris"))
+
+
+# 按原来的切块位置划分任务，桁架跨块的最后一对端点留给下一段，避免接缝缺梁。
+func visual_jobs() -> Array[Callable]:
+	var jobs: Array[Callable] = []
+	var mat := CityCel.flat(Color.WHITE, {"vcol": true})
+	var first := 0
+	for i in deck.size() - 1:
+		if deck_s[i + 1] - deck_s[first] > 240.0 or i == deck.size() - 2:
+			jobs.append(_deck_part.bind(mat, first, i + 1))
+			first = i + 1
+	var cursor := {"s": 0.0, "prev": []}
+	var s := 0.0
+	var start := 0.0
+	while s <= deck_s[-1]:
+		if s - start > 240.0:
+			jobs.append(_truss_all.bind(mat, cursor))
+			start = s
+		s += 7.6
+	jobs.append(_truss_all.bind(mat, cursor))
+	for tw: String in ["tower_n", "tower_s"]:
+		jobs.append(_tower_part.bind(mat, tw))
+	jobs.append(_cable_part.bind(mat))
+	jobs.append(_pier_part.bind(mat))
+	return jobs
+
+
+func _deck_part(mat: Material, begin: int, end: int) -> void:
+	var g := SfGeo.new()
+	for i in range(begin, end):
+		_deck_seg(g, i)
+	_emit(g, mat, "Deck")
+
+
+func _tower_part(mat: Material, tw: String) -> void:
+	var g := SfGeo.new()
+	_tower(g, Vector2(br[tw][0], br[tw][1]), tw == "tower_s")
+	_emit(g, mat, "Tower")
+
+
+func _cable_part(mat: Material) -> void:
+	# 同步布局已用过一遍断点，显示阶段重新填充，避免重复登记。
+	cut_hangers.clear()
+	var g := SfGeo.new()
+	_cables(g)
+	_emit(g, mat, "Cables")
+
+
+func _pier_part(mat: Material) -> void:
+	var g := SfGeo.new()
+	for an: String in ["anchor_n", "anchor_s"]:
+		_anchor(g, Vector2(br[an][0], br[an][1]), 1.0 if an == "anchor_s" else 0.0)
+	_piers(g)
+	_emit(g, mat, "Piers")
 
 
 ## 路面半宽（车道部分）
@@ -101,7 +147,8 @@ func _emit(g: Object, mat: Material, nm: String) -> void:
 		return
 	var mi := MeshInstance3D.new()
 	mi.name = nm
-	mi.mesh = g.mesh()
+	# 桥面有贴地标线，主缆、桥墩跨度大，保留位置精度；短桁架和塔身可局部量化。
+	mi.mesh = g.mesh(_staged, _staged and nm in ["Truss", "Tower"], _staged)
 	mi.material_override = mat
 	add_child(mi)
 	tris += g.idx.size() / 3
@@ -273,15 +320,15 @@ static func _covered(iv: Array, u: float, m: float) -> bool:
 
 
 ## 两侧加劲桁架：上弦 / 下弦沿全长，竖杆每 7.6 米、斜杆 N 字
-func _truss_all(mat: Material) -> void:
+func _truss_all(mat: Material, cursor: Dictionary) -> void:
 	var td := float(br["truss_d"])
 	var hw := deck_w * 0.5 - 0.4
 	var total := deck_s[deck_s.size() - 1]
 	var g := SfGeo.new()
-	var s := 0.0
+	var s: float = cursor.s
 	var step := 7.6
-	var prev: Array = []
-	var seg0 := 0.0
+	var prev: Array = cursor.prev
+	var seg0 := s - step if s > 0.0 else 0.0
 	while s <= total:
 		var q := at_s(s)
 		var c: Vector3 = q[0]
@@ -307,8 +354,9 @@ func _truss_all(mat: Material) -> void:
 		prev = cur
 		if s - seg0 > 240.0:
 			_emit(g, mat, "Truss")
-			g = SfGeo.new()
-			seg0 = s
+			cursor.s = s + step
+			cursor.prev = prev
+			return
 		s += step
 	_emit(g, mat, "Truss")
 
@@ -436,14 +484,15 @@ func _cables(g: Object) -> void:
 	for sd: float in [-1.0, 1.0]:
 		var pts := PackedVector3Array()
 		var s := s_an
-		while s <= s_as + 0.01:
+		while g != null and s <= s_as + 0.01:
 			var q := at_s(s)
 			var c: Vector3 = q[0]
 			var d: Vector2 = q[1]
 			var off := Vector3(-d.y, 0, d.x) * sd * gap
 			pts.append(Vector3(c.x, _cable_y(s, s_tn, s_ts, s_an, s_as), c.z) + off)
 			s += 6.0
-		g.tube(pts, 0.6, 8, ORANGE)
+		if g != null:
+			g.tube(pts, 0.6, 8, ORANGE)
 		# 吊索：主跨 + 边跨，每 15.24 米一根，从主缆到桥面边
 		var sh := s_an + hstep
 		while sh < s_as - hstep * 0.5:
@@ -455,7 +504,7 @@ func _cables(g: Object) -> void:
 				var cy := _cable_y(sh, s_tn, s_ts, s_an, s_as)
 				if SfWreck.hanger_cut(sh, sd):
 					cut_hangers.append([sh, sd, cy])
-				elif cy - c2.y > 1.5:
+				elif g != null and cy - c2.y > 1.5:
 					g.vbox(c2.x + off2.x, c2.z + off2.z, d2, 0.14, 0.14, c2.y - 0.9, cy, ORANGE_D)
 			sh += hstep
 

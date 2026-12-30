@@ -6,7 +6,13 @@ extends Node3D
 ## 只在镜头附近一圈里有人，走远的换到别处出现。路网和活动点在 life.bin（_tasks/city_life/bake_life.py、spots.py），角色是迷你资源库里的原创角色，
 ## 骨骼动画烘成贴图在显卡上算（cl_folk.gdshader）。只是气氛：打不到、不挡人、不联网、不产生收益。故意不写 class_name。
 
+# 手机和桌面沿用各自原半径，远端使用内外两个阈值避免来回跳变。
+const FAR_HIDE := 0.82
+const FAR_RETURN := 0.72
+
 # 动作编号 = _tasks/city_life/folk.py 的 MAN
+const Trails := preload("res://scripts/city_harbor/trails.gd")
+
 const IDLE := 0
 const LOOK := 1
 const WALK := 2
@@ -68,13 +74,28 @@ const MB_WHO := ["boy", "girl", "peter", "lola", "avery", "street", "holiday", "
 
 class Kind:
 	var nm := ""
-	var clips: Array = []
+	# 每人每帧都要查动作表，赋值时拆成三条定型数组，省得反复从 Variant 里转
+	var clips: Array = []:
+		set(v):
+			clips = v
+			c0.clear()
+			cn.clear()
+			fps.clear()
+			for e: Array in v:
+				c0.append(int(e[0]))
+				cn.append(int(e[1]))
+				fps.append(float(e[2]))
+	var c0 := PackedInt32Array()       # 起始帧
+	var cn := PackedInt32Array()       # 帧数
+	var fps := PackedFloat64Array()
 	var h := 1.5
 	var where := ""
 	var pet := false
 	var mm: Array[MultiMesh] = []
 	var mi: Array[MultiMeshInstance3D] = []
 	var n := PackedInt32Array([0, 0, 0])
+	var was := PackedInt32Array([-1, -1, -1])  # 上一帧画了几个，没变就不写
+	var boxed := PackedInt32Array([0, 0, 0])   # 用的第几版包围盒
 	var live := 0
 
 class Folk:
@@ -84,6 +105,13 @@ class Folk:
 	var yaw := 0.0
 	var a := -1                    # 从哪个点
 	var b := -1                    # 到哪个点
+	var narrow := false
+	var side_room := 1.15
+	var previous := Vector3.ZERO
+	var behind := Vector3.ZERO
+	var trail := Vector3.ZERO
+	var step_out := Vector3.INF
+	var single_file := 0
 	var ek := 0                    # 这段是不是过街
 	var u := 0.0
 	var len := 1.0
@@ -108,12 +136,29 @@ class Folk:
 	var bad := Vector3.ZERO        # 躲着哪里跑
 	var wary := 0.0                # 刚受过惊，这段时间不再反应
 	var hi := 0.0                  # 隔多久才会再跟玩家打招呼
+	var generation := 0           # 角色池复用时，同一引用已是别处另一个人
+	var leader_generation := -1
 	var boss: Folk = null          # 跟着谁（狗、结伴的）
 	var act: Act = null
 	var slot := 0
+	var spot := Vector3.ZERO       # 这一拨里站哪，_place 算好存着
+	var spot_n := -1               # 按几个人算的，人数变了才重算
 	var bright := 1.0
 	var see := 0.0                 # 变成网点几成（cl_see.gd）
 	var live := false
+	# PF-156：只记录远端绘制的滞回状态。不要据此停止寻路、活动、过街或对话计时。
+	var far_hidden := false
+	var has_company := false  # 两人和遛狗队形不能只剩跟随者
+	# PF-182 手机档隔帧：主角身边的人每帧都算，记住自己在实例表的第几格，歇的那帧原地改
+	var close := false
+	var lod := 0
+	var put := -1
+	var put_foot := -1
+	# 手机：画面外的人三帧算一次，欠的时间记着，轮到时一次补上
+	var owe := 0.0                 # 走路欠的
+	var lag := 0.0                 # 动作欠的
+	var go := Vector3.ZERO         # 上一次走的快慢和方向，歇的那帧顺着滑
+	var rate := 0.0                # 动作一秒走几格
 
 ## 一拨人在一个点上做的事
 class Act:
@@ -123,6 +168,8 @@ class Act:
 	var yaw := 0.0
 	var who: Array[Folk] = []
 	var cap := 2
+	var pivot := false
+	var spread := 1.0
 	var crew := 0                  # 舞台上几个人
 	var t := 30.0
 	var bye := 0.0
@@ -137,8 +184,26 @@ class Act:
 var life: Node3D
 var level: Node3D
 var _up: Object = null               # CU-01 新场地（cu_sites.gd）：行人在岛上的脚下高
+var _deck := {}                       # 栈道 / 桥头平台的台面高（半米格），见 trails.gd decks
 var _up_next := 0                    # 下次找新场地的时间（毫秒）：没开 / 还没建好时别每次都问
-var _see: Node3D
+const See := preload("res://scripts/city_life/cl_see.gd")
+var _see: See
+var _see_at := Vector3.ZERO            # 主角胸口、多近才可能挡镜头（平方）：每帧从 _see 抄一次
+var _see_r2 := -1.0
+var _lean := false                     # 隔帧算（PF-182 手机档，PF-185 电脑「流畅」档）
+var _lite := false                     # 手机 / 网页触屏：画面外的人少算几次
+var _deck_box := Rect2()               # 栈道那片的范围，外面的不用查台面
+var _edge := 5.0                       # 画面外多留几米再裁：电脑上有长影子，留得多
+var _owed := 0.0                       # 歇掉的那几帧欠的时间
+var _high := false                     # 镜头离人都有 80 米以上：四帧算一次
+var _close: Array[Folk] = []
+var _mid: Array[Folk] = []             # 手机帧长时：画面里、不在跟前的，歇的那帧只滑一小步，不算路
+var _roomy := false                    # 上一回画的时候四周多留了一圈
+var _box := AABB()                     # 所有角色共用的包围盒，镜头挪 8 米才换一版
+var _box_at := Vector3(1.0e6, 0.0, 0.0)
+var _box_rev := 0
+# 使用模块固有半径作为上限，切档不更改生成和回收半径。
+var _far_budget := false
 var radius := 130.0
 var near_r := 34.0
 var crossing := PackedVector3Array()   # 正在过马路的人在哪（车要让）
@@ -151,15 +216,22 @@ var _z := PackedByteArray()
 var _s := PackedInt32Array()
 var _to := PackedInt32Array()
 var _ek := PackedByteArray()
+var _groups := PackedByteArray()   # 活动点的横向空间和进出路径
+var _space := PackedByteArray()    # 每条边可横移的厘米数
+var _seats := PackedByteArray()    # 路口节点到候灯区的索引
+var _stand := PackedByteArray()    # 每个街角六个靠人行道的偏移
 var _sp := PackedFloat32Array()        # 活动点 [x, 坐面, z, 朝向, 种类, 地段, 路网点]
 var _used := {}                        # 活动点 → Act
 var _near := {}                        # 路网点 → 旁边的活动点
 var _grid := {}
 var _sgrid := {}                       # 种类 × 10^8 + 格子 → 活动点
-var _cells := {}
+var _cells := {}                       # 3 米一格 → 这格第一个人（下标）；同一格的下一个在 _cell_next，−1 = 没了，folk.size() = 玩家
+var _cell_next := PackedInt32Array()
 var _busy := {}                        # 路网点 → 有几个人正往那走 / 等在那
 var _rng := RandomNumberGenerator.new()
 var _seeded := false
+const Sight := preload("res://scripts/city_harbor/sight.gd")
+var _sight: Sight
 var _last := Vector3(1.0e6, 0.0, 0.0)
 var _tick := 0
 var _hi_cd := 0.0
@@ -167,7 +239,13 @@ var _says: Array = []                  # [人, 第几格, 还剩几秒, 总几�
 var _say_mm: MultiMesh
 var _say_mi: MultiMeshInstance3D
 var _say_max := 10
+var _feet_view: MultiMeshInstance3D
+var _feet: MultiMesh
+var _feet_count := 0
+var _feet_rev := -1
 var _balls: Array[MeshInstance3D] = []
+var _ball_on := false
+var _act_owed := 0.0                   # 活动的钟欠的时间
 
 
 func setup(l: Node3D) -> void:
@@ -178,6 +256,10 @@ func setup(l: Node3D) -> void:
 	set_process(false)
 	_rng.seed = 21
 	var mobile: bool = l.get("mobile")
+	_sight = _see._sight
+	_edge = 5.0 if mobile else 14.0
+	_lean = _see.lean
+	_lite = _lean and mobile
 	radius = 55.0 if mobile else 100.0
 	near_r = 14.0 if mobile else 36.0
 	_p = _blk("nav.p").to_vector2_array()
@@ -186,10 +268,16 @@ func setup(l: Node3D) -> void:
 	_to = _blk("nav.to").to_int32_array()
 	_ek = _blk("nav.kind")
 	_sp = _blk("spots").to_float32_array()
+	if l.get("_extra_roads") != null:
+		_deck = Trails.decks(get_tree().root.get_node_or_null("Content"))
+		_deck_box = _bound(_deck)
+		Trails.apply(get_tree().root.get_node_or_null("Content"), _p, _s, _to, _ek, _z, _sp, _space, _seats, _stand, _groups)
 	for i in _p.size():
 		if _s[i + 1] > _s[i]:
 			_put(_grid, Vector2i(int(floorf(_p[i].x / 32.0)), int(floorf(_p[i].y / 32.0))), i)
 	for i in _sp.size() / 7:
+		if i<_groups.size() and _groups[i]==4:
+			continue
 		_put(_sgrid, Vector3i(int(floorf(_sp[i * 7] / 32.0)), int(_sp[i * 7 + 4]), int(floorf(_sp[i * 7 + 2] / 32.0))), i)
 		_put(_near, int(_sp[i * 7 + 6]), i)
 	await l.call("step")
@@ -235,6 +323,9 @@ func setup(l: Node3D) -> void:
 			mi.material_override = m
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q == 0 and not mobile else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
+			# 节点自己有盒子，不投影的不用引擎每次改动再逐个算一遍
+			if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+				mm.custom_aabb = AABB(-Vector3.ONE, Vector3.ONE * 2.0)
 			k.mm.append(mm)
 			k.mi.append(mi)
 		_see_kind(k, m)
@@ -245,8 +336,13 @@ func setup(l: Node3D) -> void:
 	_pool["a"] = _k.filter(func(k: Kind) -> bool: return k.pet and k.nm != "gull")
 	_pool["cat"] = _k.filter(func(k: Kind) -> bool: return k.nm == "cat" or k.nm == "black")
 	_setup_says(mobile)
+	_feet_view = preload("res://scripts/city_harbor/contact.gd").batch(self, n, mobile, true)
+	if _feet_view != null:
+		_feet = _feet_view.multimesh
 	for i in n:
 		folk.append(Folk.new())
+	if _sight:
+		_see.join_sight()
 	set_process(true)
 
 
@@ -308,15 +404,27 @@ static func _put(g: Dictionary, c: Variant, i: int) -> void:
 	g[c] = a
 
 
+## 台面格子占的那一块（半米格）
+static func _bound(deck: Dictionary) -> Rect2:
+	var lo := Vector2.INF
+	var hi := -Vector2.INF
+	for c: Vector2i in deck:
+		lo = lo.min(Vector2(c))
+		hi = hi.max(Vector2(c) + Vector2.ONE)
+	return Rect2(lo * 0.5, (hi - lo) * 0.5).grow(0.5) if not deck.is_empty() else Rect2()
+
+
 func _y(x: float, z: float) -> float:
-	var h := float(level.call("ground", x, z))
+	var h := float(level.ground(x, z))
 	if _up == null and (x > 960.0 or z > 960.0 or z < -960.0) and Time.get_ticks_msec() >= _up_next:      # 新场地在生活之后才建：用到时再找（最多每秒一次）
 		_up_next = Time.get_ticks_msec() + 1000
 		var cu: Variant = level.get("up")
 		if cu != null:
 			_up = (cu as Object).get("sites")
 	if _up != null:
-		h = float(_up.call("walk_y", x, z, h))      # CU-01 海湾新城：岛面是实心盒铺的，地形查不到
+		h = float(_up.walk_y(x, z, h))      # CU-01 海湾新城：岛面是实心盒铺的，地形查不到
+	if _deck_box.has_point(Vector2(x, z)):
+		h = maxf(h, float(_deck.get(Vector2i(int(floorf(x * 2.0)), int(floorf(z * 2.0))), h)))
 	return h + 0.03
 
 
@@ -349,7 +457,7 @@ func _say(w: Folk, what: String, sec := 2.4) -> void:
 
 
 func _draw_says(dt: float) -> void:
-	if _say_mm == null:
+	if _say_mm == null or (_says.is_empty() and not _say_mi.visible):
 		return
 	var n := 0
 	for i in range(_says.size() - 1, -1, -1):
@@ -358,6 +466,9 @@ func _draw_says(dt: float) -> void:
 		s[2] = float(s[2]) - dt
 		if float(s[2]) <= 0.0 or not w.live:
 			_says.remove_at(i)
+			continue
+		# 远端行人不提交时也不留下悬空气泡，剩余秒数仍正常推进。
+		if w.far_hidden:
 			continue
 		var age := float(s[3]) - float(s[2])
 		var h := w.k.h + 0.34
@@ -370,6 +481,8 @@ func _draw_says(dt: float) -> void:
 		n += 1
 	_say_mm.visible_instance_count = n
 	_say_mi.visible = n > 0
+	if n == 0:
+		return
 	_say_mi.custom_aabb = AABB(_last - Vector3(40, 40, 40), Vector3(80, 80, 80))
 
 
@@ -417,6 +530,15 @@ func _cast(pool: Array, not_in: Array[Folk] = []) -> Kind:
 
 
 func _born(w: Folk, k: Kind, nd: int) -> void:
+	w.generation += 1
+	# 复用格不能继承上一位行人的隐藏状态。
+	w.far_hidden = false
+	w.has_company = false
+	w.close = false
+	w.put = -1
+	w.owe = 0.0
+	w.lag = 0.0
+	w.go = Vector3.ZERO
 	w.k = k
 	w.a = nd
 	w.b = -1
@@ -440,6 +562,14 @@ func _born(w: Folk, k: Kind, nd: int) -> void:
 	w.spd = _rng.randf_range(0.86, 1.22) * k.h / 1.5
 	w.yaw = _rng.randf() * TAU
 	w.pos = Vector3(_p[nd].x, _y(_p[nd].x, _p[nd].y), _p[nd].y)
+	w.narrow = false
+	w.side_room = 1.15
+	w.slot = 0
+	w.previous = w.pos
+	w.behind = w.pos
+	w.trail = w.pos
+	w.step_out = Vector3.INF
+	w.single_file = 0
 	w.live = true
 
 
@@ -498,7 +628,7 @@ func _open_act(free: Array[Folk], cp: Vector3, r0: float) -> bool:
 		if pool.is_empty():
 			return false
 		var a := _act(s)
-		var n := mini(_rng.randi_range(int(MIX[kind][1]), int(MIX[kind][2])), free.size())
+		var n := mini(_rng.randi_range(int(MIX[kind][1]), a.cap), free.size())
 		if kind == STAGE:
 			a.crew = clampi(int(float(n) * 0.5), 2, 5)
 		a.cat = kind == CHAT and _rng.randf() < 0.14 and not (_pool["cat"] as Array).is_empty()
@@ -518,6 +648,13 @@ func _act(s: int) -> Act:
 	a.pos = Vector3(_sp[s * 7], _y(_sp[s * 7], _sp[s * 7 + 2]), _sp[s * 7 + 2])
 	var m: Array = MIX[a.kind]
 	a.cap = int(m[2])
+	if s<_groups.size():
+		var rule := int(_groups[s])
+		a.pivot = rule==1 or rule>4
+		if rule==2:
+			a.cap = 1
+		elif rule>4:
+			a.spread = rule*.01
 	a.t = _rng.randf_range(float(m[3]), float(m[4]))
 	a.turn = _rng.randf_range(0.2, 2.0)
 	a.clip = DANCE1 + _rng.randi() % 3
@@ -528,6 +665,7 @@ func _act(s: int) -> Act:
 
 func _join(a: Act, w: Folk, there := false) -> void:
 	w.act = a
+	w.spot_n = -1
 	w.slot = 0
 	var taken := {}
 	for o in a.who:
@@ -537,6 +675,7 @@ func _join(a: Act, w: Folk, there := false) -> void:
 	a.who.append(w)
 	w.ek = 0
 	w.st = S_AT if there else S_GO
+	w.step_out = a.pos if a.pivot and not there else Vector3.INF
 	if there:
 		w.pos = _place(a, w)
 		w.yaw = _face(a, w)
@@ -559,6 +698,15 @@ func _settle(a: Act, w: Folk) -> void:
 			if a.cat and w.slot > 0 and not w.k.pet:
 				w.clip = SQUAT if w.slot == 1 or _rng.randf() < 0.5 else IDLE
 				_say(w, "cat")
+
+
+## 站着聊天的每帧都要问一遍自己该站哪，只有圈子里人数变了才会变。只用水平位置，脚下高度另查
+func _spot(a: Act, w: Folk) -> Vector3:
+	var n := a.who.size()
+	if w.spot_n != n:
+		w.spot_n = n
+		w.spot = _place(a, w)
+	return w.spot
 
 
 ## 第 slot 个人站哪
@@ -598,6 +746,8 @@ func _place(a: Act, w: Folk) -> Vector3:
 		_:
 			if i > 0:
 				p += r * 0.95 * (1.0 if a.s % 2 == 0 else -1.0)
+	if a.spread < 1.0:
+		p = a.pos.lerp(p,a.spread)
 	p.y = _y(p.x, p.z)
 	return p
 
@@ -645,6 +795,21 @@ func _leave(w: Folk) -> void:
 		return
 	a.who.erase(w)
 	w.a = int(_sp[a.s * 7 + 6])
+	if a.pivot and (w.st==S_AT or not w.step_out.is_finite()):
+		w.step_out = a.pos
+	else:
+		w.step_out = Vector3.INF
+	if a.kind==SEAT and w.st==S_AT:
+		# 咖啡桌两座相对，先沿着座椅侧面起身。长椅并排，沿面朝方向起身。
+		var mate := _mate_seat(a.s)
+		var axis := _fwd(_face(a,w))
+		var dest := Vector3(_p[w.a].x,w.pos.y,_p[w.a].y)
+		if mate>=0 and _fwd(_sp[mate*7+3]).dot(_fwd(a.yaw))<-.61:
+			axis = Vector3(axis.z,0,-axis.x)
+			if axis.dot(dest-w.pos)<0.:
+				axis = -axis
+		w.step_out = w.pos+axis*.686
+		w.pos += axis*.206
 	w.b = -1
 	w.st = S_BACK
 	w.clip = WALK
@@ -707,11 +872,14 @@ func _spawn_walker(free: Array[Folk], cp: Vector3, r0: float) -> bool:
 		var pet := r > 0.86 and not dog.is_empty()
 		_born(o, _cast(dog if pet else pool, [w] as Array[Folk]), nd)
 		o.st = S_PET if pet else S_WITH
+		# 结伴领队保留整次出场，避免跟随者留在画面里而领队消失。
+		w.has_company = true
 		o.boss = w
+		o.leader_generation = w.generation
 		o.off = 0.82 if w.off < 0.0 else -0.82
 		w.off *= 0.5
 		w.spd *= 0.92
-		o.pos = w.pos + Vector3(0.6, 0, 0.6)
+		o.pos = w.pos if w.narrow else w.pos + Vector3(0.6, 0, 0.6)
 	return true
 
 
@@ -727,7 +895,7 @@ func _next(w: Folk) -> void:
 		var s := d.normalized().dot(h) + _rng.randf() * 0.9 - 0.45 * float(_busy.get(to, 0))
 		if to == w.b:
 			s -= 2.0
-		if _ek[e] > 0:
+		if (_ek[e] & 127) > 0:
 			s += 0.2 if w.run <= 0.0 else -5.0
 			if w.k.pet or w.jog:
 				s -= 9.0
@@ -740,7 +908,9 @@ func _next(w: Folk) -> void:
 		_drop(w)
 		return
 	w.b = _to[best]
-	w.ek = _ek[best]
+	w.narrow = (_ek[best] & Trails.NARROW) != 0
+	w.side_room = _space[best]*.01 if best<_space.size() else (Trails.CLEARANCE if w.narrow else 1.15)
+	w.ek = _ek[best] & 127
 	w.u = 0.0
 	w.len = maxf(_p[w.a].distance_to(_p[w.b]), 0.5)
 	w.st = S_WALK
@@ -824,12 +994,20 @@ func _step(w: Folk, dt: float) -> void:
 			w.clip = 0 if fmod(w.u * 2.0 + w.off, 5.0) < 3.2 else 1
 		S_GO:
 			w.clip = WALK
-			if _toward(w, _place(w.act, w), w.spd, dt):
+			if w.step_out.is_finite():
+				if _toward(w,w.step_out,w.spd,dt):
+					w.step_out = Vector3.INF
+				return
+			if _toward(w, _spot(w.act, w), w.spd, dt):
 				_settle(w.act, w)
 		S_AT:
 			_at_spot(w, dt)
 		S_BACK:
 			w.clip = RUN if w.run > 0.0 else WALK
+			if w.step_out.is_finite():
+				if _toward(w,w.step_out,w.spd,dt):
+					w.step_out = Vector3.INF
+				return
 			if _toward(w, Vector3(_p[w.a].x, 0, _p[w.a].y), 3.5 if w.run > 0.0 else w.spd, dt):
 				w.off = _rng.randf_range(-0.55, 0.55)
 				_next(w)
@@ -841,9 +1019,12 @@ func _step(w: Folk, dt: float) -> void:
 
 func _at_spot(w: Folk, dt: float) -> void:
 	var a := w.act
+	if a.bye > 0.0:
+		w.clip = IDLE
+		return
 	if a.kind == CHAT or a.kind == BIG:
 		# 有人加进来 / 走了，圈子跟着松一松
-		var to := _place(a, w)
+		var to := _spot(a, w)
 		var d := Vector2(to.x - w.pos.x, to.z - w.pos.z)
 		if d.length_squared() > 0.01:
 			var s := minf(1.0, dt * 1.6)
@@ -898,21 +1079,48 @@ func _at_spot(w: Folk, dt: float) -> void:
 ## 结伴的 / 狗：跟在旁边；前面那个停下来，他也停下来陪着
 func _follow(w: Folk, dt: float) -> void:
 	var o := w.boss
+	if o!=null and o.generation!=w.leader_generation:
+		o = null
+	if w.st==S_PET and (o==null or not o.live):
+		_drop(w)
+		return
 	if o == null or not o.live or o.act != null or o.st == S_GO:
 		if w.st == S_PET and o != null and o.live:
 			pass
 		else:
-			# 各走各的了：从最近的路网点接着走
-			if o != null and o.live:
-				w.a = o.a
+			# 同行结束后在刚刚走过的那条边上接着走，避免直穿整条街回出生点。
 			w.boss = null
-			w.st = S_BACK
+			w.st = S_WALK if w.b>=0 else S_BACK
+			if w.st==S_WALK:
+				var delta := Vector2(w.pos.x,w.pos.z)-_p[w.a]
+				var heading := (_p[w.b]-_p[w.a]).normalized()
+				w.u = clampf(delta.dot(heading),0.,w.len)
 			w.clip = WALK
 			return
+	if o.b>=0 and (o.st==S_WALK or o.st==S_WAIT):
+		w.a = o.a
+		w.b = o.b
+		w.ek = o.ek
+		w.len = o.len
+		w.side_room = o.side_room
+		w.narrow = o.narrow
 	var pet := w.st == S_PET
 	var f := _fwd(o.yaw)
 	var r := Vector3(f.z, 0, -f.x)
 	var bk := o.pos + r * w.off * (1.1 if pet else 1.0) + f * (0.7 if pet else 0.0)
+	# 窄段依次走过转角，避免同行者平移进灯杆和配电柜。只跟随的那个人记录采样。
+	if w.previous.distance_squared_to(o.pos)>.079:
+		w.trail = w.behind
+		w.behind = w.previous
+		w.previous = o.pos
+		w.single_file = maxi(0,w.single_file-1)
+	if o.narrow or o.act!=null:
+		w.single_file = 4
+	if o.st==S_WAIT and not _seats.is_empty():
+		var pos := _waiting(o.a,w.slot,_p[o.a])
+		bk = Vector3(pos.x,o.pos.y,pos.y)
+	elif w.single_file>0:
+		bk = w.trail
 	var d := Vector2(bk.x - w.pos.x, bk.z - w.pos.z)
 	var m := d.length()
 	if m > 9.0 and pet:
@@ -941,24 +1149,54 @@ func _follow(w: Folk, dt: float) -> void:
 		_say(w if _rng.randf() < 0.5 else o, "talk")
 
 
+func _waiting(node: int, place: int, fallback: Vector2) -> Vector2:
+	if node<0 or node*2+2>_seats.size():
+		return fallback
+	var entry := _seats.decode_u16(node*2)-1
+	var i := (entry*Trails.WAIT_COUNT+posmod(place,Trails.WAIT_COUNT))*2
+	if i<0 or i+2>_stand.size():
+		return fallback
+	return _p[node]+Vector2(_stand.decode_s8(i),_stand.decode_s8(i+1))*.125
+
+
 func _walk(w: Folk, dt: float) -> void:
-	var cars: Variant = life.get("cars")
+	var cars: Variant = life.get("cars") if w.ek > 0 or w.st == S_WAIT else null      # 只有过街的要看灯
 	var sp := w.spd
 	if w.ek > 0:
 		sp = _cross_v(w)
-		if w.u <= 0.0 and w.run <= 0.0 and w.st == S_WALK and cars != null and float((cars as Object).call("walk_left", w.ek)) < w.len / sp * 0.85:
+		if w.u <= 0.0 and w.run <= 0.0 and w.st == S_WALK and cars != null and float(cars.walk_left(w.ek)) < w.len / sp * 0.85:
 			w.st = S_WAIT
 			w.t = _rng.randf_range(1.0, 5.0)
-			# 沿路沿站开，别挤成一堆
-			var n := 0
+			# 有人已经先走时，空着的可能是前排的位置。同行者也单独占一个位。
+			var taken := 0
+			var mate: Folk = null
 			for o in folk:
-				if o.live and o != w and o.st == S_WAIT and o.a == w.a:
-					n += 1
-			w.slot = n
+				if not o.live or o==w:
+					continue
+				if o.st==S_WAIT and o.a==w.a:
+					taken |= 1<<o.slot
+				elif (o.st==S_WITH or o.st==S_PET) and o.boss!=null and o.leader_generation==o.boss.generation:
+					if o.boss==w:
+						mate = o
+					elif o.boss.st==S_WAIT and o.boss.a==w.a:
+						taken |= 1<<o.slot
+			w.slot = 0
+			while w.slot<62 and (taken & (1<<w.slot))!=0:
+				w.slot += 1
+			if mate!=null:
+				mate.slot = w.slot+1
+				while mate.slot<63 and (taken & (1<<mate.slot))!=0:
+					mate.slot += 1
 	if w.st == S_WAIT:
 		var d2 := (_p[w.b] - _p[w.a]) / w.len
 		var side := (1.0 if w.slot % 2 == 1 else -1.0) * float((w.slot + 1) / 2) * 0.95
-		var to := _p[w.a] + Vector2(d2.y, -d2.x) * side - d2 * (0.75 if w.slot % 2 == 1 else 0.0)
+		if w.narrow:
+			side = clampf(side, -Trails.CLEARANCE, Trails.CLEARANCE)
+		var queue := (0.75 if w.slot % 2 == 1 else 0.0)
+		if w.narrow:
+			queue = minf(3.3, .83 * float(w.slot))
+		var to := _p[w.a] + Vector2(d2.y, -d2.x) * side - d2 * queue
+		to = _waiting(w.a,w.slot,to)
 		var there := _toward(w, Vector3(to.x, 0, to.y), w.spd, dt)
 		w.clip = IDLE if there else WALK
 		if there:
@@ -970,7 +1208,7 @@ func _walk(w: Folk, dt: float) -> void:
 			if w.t <= 0.0:
 				w.t = _rng.randf_range(5.0, 11.0)
 				_play(w, [LOOK, PHONE, KICK, THINK][_rng.randi() % 4])
-		if cars == null or float((cars as Object).call("walk_left", w.ek)) > w.len / sp * 0.85 + float(w.slot % 4) * 0.25:
+		if cars == null or float(cars.walk_left(w.ek)) > w.len / sp * 0.85 + float(w.slot % 4) * 0.25:
 			w.st = S_WALK
 			w.one = -1
 		return
@@ -998,16 +1236,26 @@ func _walk(w: Folk, dt: float) -> void:
 		_next(w)
 		if not w.live:
 			return
-	var d3 := (_p[w.b] - _p[w.a]) / w.len
-	var lat := clampf(w.off + w.dodge, -1.15, 1.15)
-	var at := _p[w.a] + d3 * w.u + Vector2(d3.y, -d3.x) * lat
-	var g := minf(1.0, dt * 3.2)
-	var nx := lerpf(w.pos.x, at.x, g)
-	var nz := lerpf(w.pos.z, at.y, g)
-	var mv := Vector2(nx - w.pos.x, nz - w.pos.z)
+	var pa := _p[w.a]
+	var d3 := (_p[w.b] - pa) / w.len
+	var limit := w.side_room
+	var lat := clampf(w.off + w.dodge, -limit, limit)
+	var at := pa + d3 * w.u + Vector2(d3.y, -d3.x) * lat
+	var g := minf(1.0, dt * (6.2 if limit<.44 else 3.2))
+	var old := w.pos
+	var nx := lerpf(old.x, at.x, g)
+	var nz := lerpf(old.z, at.y, g)
+	var mv := Vector2(nx - old.x, nz - old.z)
 	if mv.length_squared() > 1.0e-6 and w.look <= 0.0:
 		w.yaw = lerp_angle(w.yaw, atan2(mv.x, mv.y), minf(1.0, dt * 6.0))
 	w.pos = Vector3(nx, _y(nx, nz), nz)
+
+
+const CELL_ROW := 8192
+
+
+static func _cell(p: Vector3) -> int:
+	return (int(floorf(p.x / 3.0)) + 4096) * CELL_ROW + int(floorf(p.z / 3.0)) + 4096
 
 
 ## 前面有人就侧身让一点；同方向贴得太近就放慢
@@ -1020,18 +1268,18 @@ func _avoid(i: int, pp: Vector3) -> void:
 	var f := _fwd(w.yaw)
 	var push := 0.0
 	var slow := 1.0
-	var cx := int(floorf(w.pos.x / 3.0))
-	var cz := int(floorf(w.pos.z / 3.0))
-	for x in range(cx - 1, cx + 2):
-		for z in range(cz - 1, cz + 2):
-			var ls: Variant = _cells.get(Vector2i(x, z))
-			if ls == null:
-				continue
-			for j: int in (ls as PackedInt32Array):
-				var o: Folk = folk[j] if j >= 0 else null
+	var me := w.pos
+	var c := _cell(me)
+	var crowd := folk.size()
+	for x in range(c - CELL_ROW, c + CELL_ROW + 1, CELL_ROW):
+		for z in range(x - 1, x + 2):
+			var at: int = _cells.get(z, -1)
+			while at >= 0:
+				var o: Folk = folk[at] if at < crowd else null
+				at = _cell_next[at]
 				if o == w or (o != null and (o.boss == w or w.boss == o)):
 					continue
-				var q := (o.pos if o != null else pp) - w.pos
+				var q := (o.pos if o != null else pp) - me
 				var along := q.x * f.x + q.z * f.z
 				var side := q.x * f.z - q.z * f.x
 				if along < -0.3 or along > 2.6 or absf(side) > 1.0:
@@ -1051,6 +1299,21 @@ func _run_act(a: Act, dt: float) -> void:
 	if a.bye > 0.0:
 		a.bye -= dt
 		if a.bye <= 0.0:
+			# 散场时走得最近的人先回步道。同一场演出的十个人不能同时挤进一个路口。
+			# 轮到各人时才结束活动，受惊与离场回收仍立即生效。
+			if a.who.size() > 1 and (a.kind == STAGE or a.kind == BIG or a.kind == VOLLEY):
+				var exit_point := _p[int(_sp[a.s * 7 + 6])]
+				var leaving: Folk = a.who.back()
+				var soonest := INF
+				for o: Folk in a.who:
+					var delta := Vector2(o.pos.x, o.pos.z) - exit_point
+					var eta := delta.length() / maxf(.25, o.spd)
+					if eta < soonest:
+						soonest = eta
+						leaving = o
+				_leave(leaving)
+				a.bye = 1.52 if a.kind == STAGE else 1.21
+				return
 			for w: Folk in a.who.duplicate():
 				_leave(w)
 		return
@@ -1132,6 +1395,7 @@ func _draw_balls() -> void:
 		_balls[n].global_position = p.lerp(q, a.ball) + Vector3(0, 1.75 + 2.6 * 4.0 * a.ball * (1.0 - a.ball), 0)
 		_balls[n].visible = true
 		n += 1
+	_ball_on = n > 0
 	for i in range(n, _balls.size()):
 		_balls[i].visible = false
 
@@ -1143,58 +1407,251 @@ func _process(dt: float) -> void:
 	var c3 := get_viewport().get_camera_3d()
 	if c3 == null or _k.is_empty():
 		return
+	_see_at = _see.chest
+	_see_r2 = _see.gate2
+	if _lean and _see.may_rest(c3, dt, 0, 3 if _high else 1, _roomy) and _seeded:
+		_rest(dt)
+		return
+	_whole(c3, dt)
+
+
+## 真算的那帧。和歇的分成两个函数，歇的那帧短
+func _whole(c3: Camera3D, dt: float) -> void:
+	# 主角身边的人歇的那帧也走了，只补这一帧；其余的把欠的一起补上
+	var own := dt
+	var half := _owed > 0.0
+	dt = minf(dt + _owed, 0.1)
+	_owed = 0.0
 	_tick += 1
 	var cp := c3.global_position
+	if _sight:
+		_sight = _see.sight(c3)
 	var fw := -c3.global_basis.z
 	if cp.distance_squared_to(_last) > 60.0 * 60.0:
 		reseed()      # 传送了：马上重新铺
 	_last = cp
 	var pl: Node3D = level.get("player")
 	var pp := pl.global_position if pl != null else Vector3(1e6, 0, 0)
-	_recount(pp)
-	if not _seeded or _tick % 3 == 0:
+	# 隔帧时 _tick 只在真算的那帧加一，几帧一次的事按减半的间隔排，实际快慢不变
+	_recount(pp, 3 if half else 6)
+	if not _seeded or _tick % (2 if half else 3) == 0:
 		_populate(cp)
 	for i in range(acts.size() - 1, -1, -1):
 		if i < acts.size():
-			_run_act(acts[i], dt)
+			_run_act(acts[i], own + _act_owed)
+	_act_owed = 0.0
 	_greet(pp, dt)
 	crossing.clear()
+	_feet_count = 0
 	for k in _k:
 		k.n.fill(0)
+	var turn := 2 if half else 4
+	# 帧率越低，歇一帧跳得越明显，每帧都算的那一圈就放大些
+	var brisk := _see.brisk(own)
+	var ring := (14.0 * 14.0 if brisk and not _see.wide else 28.0 * 28.0) if _lean else -1.0
+	# 手机帧长时不放大那一圈（越慢越贵），外面看得清的改成歇的那帧滑一步
+	var slide := _lite and not brisk
+	if slide:
+		ring = 16.0 * 16.0
+	_mid.clear()
+	_roomy = _lite and _see.loose
+	var edge := 14.0 if _roomy else _edge
+	var low := 1.0e6
+	var side: Array[Plane] = _sight.planes if _lite else ([] as Array[Plane])
+	var cut := side.size() == 6
+	var side_l := side[2] if cut else Plane()
+	var side_t := side[3] if cut else Plane()
+	var side_r := side[4] if cut else Plane()
+	var side_b := side[5] if cut else Plane()
+	_close.clear()
 	for i in folk.size():
 		var w := folk[i]
 		if not w.live:
 			continue
-		if (i + _tick) % 4 == 0:
-			_avoid(i, pp)
-		var q := w.pos - cp
+		if _lite:
+			# 画面外（多留 _edge 米）的看不见，三帧算一次，时间照实补。镜头猛转时视锥是空的，全都照算
+			var here := w.pos
+			var out := cut and (side_l.distance_to(here) > edge or side_r.distance_to(here) > edge or side_b.distance_to(here) > edge or side_t.distance_to(here) > edge)
+			var wait := own if w.close else dt
+			w.owe += wait
+			w.lag += wait
+			w.close = false
+			w.put = -1
+			low = minf(low, absf(here.y - cp.y))
+			if out and (i + _tick) % 3 != 0:
+				if w.ek > 0 and w.st == S_WALK:
+					crossing.append(here)
+				continue
+			_pass(w, i, cp, fw, pp, ring, turn, out, slide)
+			continue
+		if (i + _tick) % turn == 0:
+			if w.st == S_WALK:
+				_avoid(i, pp)
+			else:
+				w.dodge = 0.0
+				w.slow = 1.0
+		var at := w.pos
+		var q := at - cp
 		var d2 := q.x * q.x + q.z * q.z
 		var ahead := q.dot(fw)
-		if d2 < 55.0 * 55.0 and (ahead > -2.0 or d2 < 400.0):
-			_step(w, dt)
+		var due := own if _lean and w.close else dt
+		var seen := d2 < 55.0 * 55.0 and (ahead > -2.0 or d2 < 400.0)
+		if seen:
+			_step(w, due)
 		elif (i + _tick) % 3 == 0:
 			_step(w, dt * 3.0)         # 远的、镜头背后的：三帧算一次
 		if not w.live:
 			continue
 		if w.ek > 0 and w.st == S_WALK:
 			crossing.append(w.pos)
-		_draw(w, dt, d2, ahead)
+		_draw(w, due, d2, ahead)
+		if _lean:
+			# 没画出来的（画面外）歇的那帧不用单独走，下次一起补
+			w.close = seen and w.put >= 0 and at.distance_squared_to(pp) < ring
+			if w.close:
+				_close.append(w)
+			low = minf(low, absf(q.y))
 	_seeded = true
-	var box := AABB(cp - Vector3(radius + 30, 80, radius + 30), Vector3(radius * 2 + 60, 160, radius * 2 + 60))
+	_high = low > 80.0 and low < 1.0e6 and _see.brisk(own)
 	if int(_see.get("warm")) > 0 and _k[0].n[2] == 0:      # 进图头几帧先画一个缩没了的，网页上着色器在这时候编译
 		_k[0].mm[2].set_instance_transform(0, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), cp + fw * 5.0))
 		_k[0].mm[2].set_instance_custom_data(0, Color(0, 0, 0, 41))
 		_k[0].n[2] = 1
+	# 镜头一直在盒子中间，盒子只管「永远画」。放大 8 米、挪 8 米才换，省得几十个节点每帧在引擎里重挂一次
+	if cp.distance_squared_to(_box_at) > 64.0:
+		_box_at = cp
+		_box_rev += 1
+		_box = AABB(cp - Vector3(radius + 30, 80, radius + 30), Vector3(radius * 2 + 60, 160, radius * 2 + 60)).grow(8.0)
 	for k in _k:
 		for q in 3:
-			k.mm[q].visible_instance_count = k.n[q]
-			k.mi[q].visible = k.n[q] > 0
-			k.mi[q].custom_aabb = box
+			var n := k.n[q]
+			if n != k.was[q]:
+				k.was[q] = n
+				k.mm[q].visible_instance_count = n
+				k.mi[q].visible = n > 0
+			if n > 0 and k.boxed[q] != _box_rev:
+				k.boxed[q] = _box_rev
+				k.mi[q].custom_aabb = _box
+	if _feet != null:
+		if _feet.visible_instance_count != _feet_count:
+			_feet.visible_instance_count = _feet_count
+		_feet_view.visible = _feet_count > 0
+		if _feet_count > 0 and _feet_rev != _box_rev:
+			_feet_rev = _box_rev
+			_feet_view.custom_aabb = _box
+	_draw_says(own)
+	_draw_balls()
+
+
+## 手机上轮到算的那个人：走一步、画出来。out = 在画面外
+func _pass(w: Folk, i: int, cp: Vector3, fw: Vector3, pp: Vector3, ring: float, turn: int, out: bool, slide := false) -> void:
+	var at := w.pos
+	var q := at - cp
+	var d2 := q.x * q.x + q.z * q.z
+	var ahead := q.dot(fw)
+	var shown := not out and (ahead >= -2.0 or d2 <= 400.0)
+	var go := (shown and d2 < 55.0 * 55.0) or (i + _tick) % 3 == 0 or w.owe > 0.25
+	if (go if not shown else (i + _tick) % turn == 0):
+		if w.st == S_WALK:
+			_avoid(i, pp)
+		else:
+			w.dodge = 0.0
+			w.slow = 1.0
+	if go:
+		var due := w.owe
+		w.owe = 0.0
+		_step(w, due)
+		if not w.live:
+			return
+		w.go = (w.pos - at) / maxf(due, 0.001)
+	if w.ek > 0 and w.st == S_WALK:
+		crossing.append(w.pos)
+	if not shown and not go:
+		return
+	var late := w.lag
+	w.lag = 0.0
+	_draw(w, late, d2, ahead, false, (1 if _roomy else 0) if shown else 2)
+	if w.put >= 0:
+		if d2 < 55.0 * 55.0 and at.distance_squared_to(pp) < ring:
+			w.close = true
+			_close.append(w)
+		elif slide and w.lod != 2:
+			_mid.append(w)
+			if w.owe > 0.0:
+				_slide(w, 0.0)      # 远处这回没轮到走的，也先滑到位
+
+
+## 手机档歇的那帧：别人停在上一帧的样子，只有主角身边的照走，改的是自己那一格，实例表不重排
+func _rest(dt: float) -> void:
+	_owed += dt
+	if _lite and _close.is_empty() and not _ball_on:
+		_act_owed += dt      # 近处没人、没在打沙排：活动的钟下一帧一起走
+	else:
+		for i in range(acts.size() - 1, -1, -1):
+			if i < acts.size():
+				_run_act(acts[i], dt)
+	for w in _mid:
+		if w.live and w.put >= 0:
+			_slide(w, _owed)
+	for w in _close:
+		if w.live:
+			_step(w, dt)
+		if w.live:
+			_draw(w, dt, 0.0, 0.0, true)
+		elif w.put >= 0:
+			_blank(w)
 	_draw_says(dt)
 	_draw_balls()
 
 
-func _draw(w: Folk, dt: float, d2: float, ahead: float) -> void:
+## 歇的那帧：照上一次的快慢往前滑一步、动作接着放，只写实例表，不改他自己的账，下一帧照常从原处补算
+func _slide(w: Folk, late: float) -> void:
+	var k := w.k
+	var mm := k.mm[w.lod]
+	if w.st == S_GULL or w.go.length_squared() < 20.0:      # 换位置的那一下不算走路；海鸥本来就飞这么快
+		mm.set_instance_transform(w.put, Transform3D(Basis(Vector3.UP, w.yaw), w.pos + w.go * (w.owe + late)))
+	if w.mix > 0.0:
+		return
+	var c := w.cur
+	var cn := k.cn[c]
+	var f := w.f + w.rate * late
+	var fi := int(f)
+	var fr := f - float(fi)
+	if (c == CHEER or c == DANCE3 or c == LAUGH) and fi % cn == cn - 1:
+		fr = 0.0
+	mm.set_instance_custom_data(w.put, Color(float(k.c0[c] + fi % cn), float(k.c0[c] + (fi + 1) % cn), fr, w.bright))
+
+
+## 这一帧刚散掉的人：表先不重排，把他那格缩没
+func _blank(w: Folk) -> void:
+	var none := Transform3D(Basis.from_scale(Vector3.ZERO), w.pos)
+	w.k.mm[w.lod].set_instance_transform(w.put, none)
+	if w.put_foot >= 0:
+		_feet.set_instance_transform(w.put_foot, none)
+	w.put = -1
+
+
+func set_far_budget(on: bool) -> void:
+	_far_budget = on
+	if not on:
+		for w in folk:
+			w.far_hidden = false
+
+
+# 仅裁最远一圈闲逛者。过街、活动（含沙排）、同行、受惊和挡住主角时保留原画法。
+# 走出半径的 82% 才收，回到 72% 就放回，避免在边界反复出现。
+func _hide_far(w: Folk, d2: float) -> bool:
+	if not _far_budget or w.st != S_WALK or w.has_company or w.act != null or w.ek > 0 or w.run > 0.0 or w.see > 0.03:
+		w.far_hidden = false
+	else:
+		var limit := radius * (FAR_RETURN if w.far_hidden else FAR_HIDE)
+		w.far_hidden = d2 > limit * limit
+	return w.far_hidden
+
+
+## again = 手机档歇的那帧原地改：不重新挑网格、不占新格子。view = 在不在画面里：0 还没查，1 在，2 不在
+func _draw(w: Folk, dt: float, d2: float, ahead: float, again := false, view := 0) -> void:
+	var k := w.k
 	var c := w.clip
 	if w.one >= 0:
 		w.one_t -= dt
@@ -1202,41 +1659,77 @@ func _draw(w: Folk, dt: float, d2: float, ahead: float) -> void:
 			w.one = -1
 		else:
 			c = w.one
-	c = mini(c, w.k.clips.size() - 1)
-	var cl: Array = w.k.clips[c]
-	var cn := int(cl[1])
+	c = mini(c, k.cn.size() - 1)
+	var cn := k.cn[c]
+	var fps := k.fps[c]
 	if c != w.cur:
 		if w.cur >= 0:
-			var o: Array = w.k.clips[w.cur]
-			w.from = float(int(o[0]) + int(w.f) % int(o[1]))
+			w.from = float(k.c0[w.cur] + int(w.f) % k.cn[w.cur])
 			w.mix = 0.18
 			w.f = 0.0
 		w.cur = c
 	var rate := 1.0
-	if not w.k.pet:
+	if not k.pet:
 		if c == WALK:
-			rate = maxf(0.5, w.v) / (0.52 * w.k.h) * 0.6
+			rate = maxf(0.5, w.v) / (0.52 * k.h) * 0.6
 		elif c == RUN:
-			rate = maxf(1.5, w.v) / (0.85 * w.k.h) * 0.4
-	if w.act != null and w.act.kind == STAGE and w.slot < w.act.crew and w.st == S_AT and w.one < 0:
-		w.f = w.act.f * float(cl[2])      # 一起跳：同一拍
+			rate = maxf(1.5, w.v) / (0.85 * k.h) * 0.4
+	w.rate = fps * rate
+	var act := w.act
+	if act != null and act.kind == STAGE and w.slot < act.crew and w.st == S_AT and w.one < 0:
+		w.f = act.f * fps      # 一起跳：同一拍
+		w.rate = fps
 	else:
-		w.f += dt * float(cl[2]) * rate
-	w.mix = maxf(0.0, w.mix - dt)
-	if d2 > 400.0 and ahead < -2.0:
-		return                       # 在镜头背后
-	w.see = _see.call("ease", w.see, _see.call("man", w.pos, w.k.h), dt)
-	var lod := 0 if d2 < near_r * near_r else 1
-	if w.see > 0.03 and w.k.n[2] < w.k.mm[2].instance_count:
-		lod = 2
-		_see.call("note")
-	var n := w.k.n[lod]
-	if n >= w.k.mm[lod].instance_count:
+		w.f += dt * fps * rate
+	if w.mix > 0.0:
+		w.mix = maxf(0.0, w.mix - dt)
+	var p := w.pos
+	if not again:
+		if _lean:
+			w.put = -1
+		if view == 2 or d2 > 400.0 and ahead < -2.0:
+			return                       # 在镜头背后
+		if _sight:
+			# 只筛低档的出图，活动和过街让行仍采样全部行人。高空按真实视距选网格。
+			if view == 0 and not _sight.covers(p, _edge):
+				return
+			d2=p.distance_squared_to(_last)
+	elif w.put < 0:
 		return
-	w.k.n[lod] = n + 1
+	# 离主角太远的不可能挡镜头，原来就是一层看穿都没有的，直接跳过
+	var sx := p.x - _see_at.x
+	var sz := p.z - _see_at.z
+	var see := w.see
+	if see > 0.0 or sx * sx + sz * sz <= _see_r2:
+		see = See.ease(see, _see.man(p, k.h), dt)
+		w.see = see
+	var lod := 0
+	var n := 0
+	if again:
+		lod = w.lod
+		n = w.put
+		d2 = p.distance_squared_to(_last)
+		if lod == 2:
+			_see.note()
+	else:
+		lod = 0 if d2 < near_r * near_r else 1
+		if see > 0.03 and k.n[2] < k.mm[2].instance_count:
+			lod = 2
+			_see.note()
+		# 动画与看穿判定已经完成，预算只省去远端实例的提交，不改生命期和交通过街列表。
+		if _far_budget and _hide_far(w, d2):
+			return
+		n = k.n[lod]
+		if n >= k.mm[lod].instance_count:
+			return
+		k.n[lod] = n + 1
+		if _lean:
+			w.lod = lod
+			w.put = n
+			w.put_foot = -1
 	var fi := int(w.f)
-	var f0 := float(int(cl[0]) + fi % cn)
-	var f1 := float(int(cl[0]) + (fi + 1) % cn)
+	var f0 := float(k.c0[c] + fi % cn)
+	var f1 := float(k.c0[c] + (fi + 1) % cn)
 	var fr := w.f - float(fi)
 	if w.mix > 0.0:
 		f1 = f0
@@ -1244,24 +1737,46 @@ func _draw(w: Folk, dt: float, d2: float, ahead: float) -> void:
 		fr = 1.0 - w.mix / 0.18
 	elif (c == CHEER or c == DANCE3 or c == LAUGH) and fi % cn == cn - 1:
 		fr = 0.0                       # 首尾接不上的动作别插值
-	w.k.mm[lod].set_instance_transform(n, Transform3D(Basis(Vector3.UP, w.yaw), w.pos))
-	w.k.mm[lod].set_instance_custom_data(n, Color(f0, f1, fr, w.bright + (2.0 * floorf(w.see * 20.0 + 0.5) if lod == 2 else 0.0)))
+	var facing := Basis(Vector3.UP, w.yaw)
+	var mm := k.mm[lod]
+	mm.set_instance_transform(n, Transform3D(facing, p))
+	# 沿用行人刚查过的地高和朝向。不描飞行、坐椅、躺椅、镜头看穿的人。
+	if _feet != null and lod != 2 and d2 < 34.0 * 34.0 and w.st != S_GULL and (not again or w.put_foot >= 0):
+		if w.st != S_AT or act == null or (act.kind != SEAT and act.kind != LYING):
+			var wide := clampf(k.h * .97, .59, 1.60)
+			var scale := Vector3(wide, 1.0, wide * (1.31 if k.pet else .78))
+			var spot := w.put_foot if again else _feet_count
+			if not again:
+				_feet_count += 1
+				if _lean:
+					w.put_foot = spot
+			_feet.set_instance_transform(spot, Transform3D(facing.scaled_local(scale), p + Vector3.UP*.006))
+	mm.set_instance_custom_data(n, Color(f0, f1, fr, w.bright + (2.0 * floorf(see * 20.0 + 0.5) if lod == 2 else 0.0)))
 
 
 ## 每 6 帧重记一次：谁在哪一格、哪个路口人多
-func _recount(pp: Vector3) -> void:
-	if _tick % 6 != 0:
+func _recount(pp: Vector3, every := 6) -> void:
+	if _tick % every != 0:
 		return
 	_cells.clear()
 	_busy.clear()
-	for i in folk.size():
+	# 同一格的人串成一条链，不给每格建数组。倒着串，取出来还是下标从小到大、玩家排最后
+	var crowd := folk.size()
+	_cell_next.resize(crowd + 1)
+	_cell_next[crowd] = -1
+	_cells[_cell(pp)] = crowd
+	for i in range(crowd - 1, -1, -1):
 		var w := folk[i]
 		if not w.live or w.st == S_GULL:
 			continue
-		_put(_cells, Vector2i(int(floorf(w.pos.x / 3.0)), int(floorf(w.pos.z / 3.0))), i)
+		var c := _cell(w.pos)
+		_cell_next[i] = _cells.get(c, -1)
+		_cells[c] = i
 		if w.st == S_WALK or w.st == S_WAIT:
-			_busy[w.b] = int(_busy.get(w.b, 0)) + 1
-	_put(_cells, Vector2i(int(floorf(pp.x / 3.0)), int(floorf(pp.z / 3.0))), -1)
+			var node := w.a if w.st == S_WAIT else w.b
+			_busy[node] = int(_busy.get(node, 0)) + 1
+		elif w.boss!=null and w.boss.live and w.boss.st==S_WAIT and w.leader_generation==w.boss.generation:
+			_busy[w.boss.a] = int(_busy.get(w.boss.a,0))+1
 
 
 ## 走远了的收回来，换到别处出现：一半多一点的人在干事情，其余在走路
@@ -1319,17 +1834,35 @@ func _greet(pp: Vector3, dt: float) -> void:
 		return
 
 
+# 活动名单和行人互持会在整图销毁后留住同伴及整套网格。只在终销毁或重置时断环，
+# 临时退树再挂回仍要保留正在进行的活动、过街和跟随关系。
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_release_groups()
+
+
+func _release_groups() -> void:
+	for a in acts:
+		a.who.clear()
+	for w in folk:
+		w.act = null
+		w.boss = null
+		w.has_company = false
+
+
 func reseed() -> void:
 	_seeded = false
+	_release_groups()
 	for w in folk:
 		w.live = false
-		w.act = null
 	for k in _k:
 		k.live = 0
 	acts.clear()
 	_used.clear()
 	_busy.clear()
 	_says.clear()
+	_close.clear()
+	_mid.clear()
 
 
 ## 附近开打：挨得近的抱头跑开，远一点的停下来看热闹，再远的不管

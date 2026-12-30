@@ -16,7 +16,6 @@ const STEPS := [
 	{"name": "e_blink", "do": "skill", "slot": 0, "dist": 8.0, "b": "blink", "b_at": 0.05, "expect": "miss"},
 	# Z 血鞭：0.7 + 拽 4 米；护体挡下 = 不被拽；出手 0.05 秒横闪 = 打空
 	{"name": "z", "shot_at": 0.55, "do": "skill", "slot": 1, "dist": 9.0, "expect": "hit", "u": 0.7, "pull": true, "pull_m": 2.5, "fx": [3, 4]},
-	{"name": "z_guard", "do": "skill", "slot": 1, "dist": 9.0, "b": "guard", "expect": "block", "u": 0.7},
 	{"name": "z_blink", "do": "skill", "slot": 1, "dist": 9.0, "b": "blink", "b_at": 0.05, "expect": "miss", "a_whiff": true},
 	# Q 血池：b 站在池里 6 秒 —— 池刺每秒一根（≤5 × 0.12）；b 那边建了池（+5）
 	{"name": "q", "shot_at": 1.20, "do": "skill", "slot": 2, "dist": 3.0, "expect": "hit", "u": 0.6, "lo": 0.4, "hi": 1.4, "wait": 6.2, "fx": [5, 6]},

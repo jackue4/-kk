@@ -7,12 +7,12 @@ extends Node3D
 ##
 ## 为什么要这一层：东京铁塔原来是只逛的图（main.TOUR_LEVELS），没有搜打撤管理器 raid_manager，也就没有背包、拾取面板和撤离。
 ## 掷什么照全项目活动首领的同一套规则 raid_kit/rk_loot.event_boss（涩谷晶渊巨像用的）：本节点扮成它要的那个「管理器」
-##（geo / _loot / _inh_roll / _rng / spill / add_insight …），规则改了这里跟着变。
+##（geo / _loot / _rng / spill / add_insight …），规则改了这里跟着变。
 ##
 ## 等级：段位 = 主角段位夹在领域者 ~ 规则者（和首领的血量 tb_boss.setup_hp 同一个夹法），等级 = 主角等级夹进那个段位的 10 级 → Lv41 ~ 70。
-## 件数：event_boss 在这个段位 = 装备 11 + 杂项 9 + 传承两次 + 功法两次，修为 40 只同级怪；
-##   这场三个阶段还带大招，比涩谷那场难，再加一份「龙皇珍藏」：史诗起的首领装备 1 件 + 传承一次，修为再 +40 只（见 EXTRA_*）。
-## 入库：这关没有撤离，打赢那一刻就全部记进存档（仓库满了折灵石，规则同 raid_profile.end_raid），地上的是表现：
+## 件数：event_boss 在这个段位 = 装备 11 + 杂项 9 + 功法两次，修为 40 只同级怪；
+##   这场三个阶段还带大招，比涩谷那场难，再加一份「龙皇珍藏」：史诗起的首领装备 1 件，修为再 +40 只（见 EXTRA_*）。
+## 入库：这关没有撤离，打赢那一刻就全部记进存档（仓库满了折信用点，规则同 raid_profile.end_raid），地上的是表现：
 ##   走近了自己吸过来、右上角报「获得」。没捡就走 / 掉线也不会丢。
 ## 联机：每个参与的人在自己这边各爆一份（同涩谷）。故意不写 class_name。
 
@@ -25,8 +25,6 @@ const Rules := preload("res://scripts/raid_kit/rk_rules.gd")
 const Loot := preload("res://scripts/raid_kit/rk_loot.gd")
 const Pickup := preload("res://scripts/raid_pickup.gd")
 const LootOrb := preload("res://scripts/loot_orb.gd")
-const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
-const InhStore := preload("res://scripts/inherit/inherit_store.gd")
 const FjWorld := preload("res://scripts/fajue/fj_world.gd")
 const FjStore := preload("res://scripts/fajue/fj_store.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
@@ -75,7 +73,7 @@ var mobile := false
 
 var lv := 0                      # 按几级给的
 var items_all: Array = []        # 爆了哪些（自检）
-var booked := {"stash": 0, "sold": 0, "sold_value": 0, "inh": 0, "fj": 0}      # 入库的账（自检）
+var booked := {"stash": 0, "sold": 0, "sold_value": 0, "fj": 0}      # 入库的账（自检）
 var xp_got := 0.0
 var n_picked := 0
 var _pk: Array = []
@@ -111,12 +109,12 @@ func drop(pos: Vector3, boss_name: String) -> int:
 	var base := pos
 	base.y = float(level.call("ground", pos.x, pos.z))
 	Loot.event_boss(self, level, base, base, boss_name, _rng)
-	_treasure(base, g.ri, g.dep)
+	_treasure(base, g.ri)
 	add_insight(lv, EXTRA_XP, base, 2, g.ri)
 	_book()
 	_title_t = TITLE_AT
-	print("[ttb-loot] %s 遗藏 %d 件（Lv%d）：仓库 %d、折灵石 %d 件（%d）、传承 %d 堆、功法 %d；修为 +%s" % [boss_name, items_all.size(), lv,
-			int(booked["stash"]), int(booked["sold"]), int(booked["sold_value"]), int(booked["inh"]), int(booked["fj"]), NumFmt.fmt(xp_got)])
+	print("[ttb-loot] %s 遗藏 %d 件（Lv%d）：仓库 %d、折信用点 %d 件（%d）、功法 %d；修为 +%s" % [boss_name, items_all.size(), lv,
+			int(booked["stash"]), int(booked["sold"]), int(booked["sold_value"]), int(booked["fj"]), NumFmt.fmt(xp_got)])
 	return items_all.size()
 
 
@@ -125,7 +123,7 @@ func _drop_raid(pos: Vector3, boss_name: String, g: OneLevel) -> int:
 	var base := pos
 	base.y = float(level.call("ground", pos.x, pos.z))
 	Loot.event_boss(self, level, base, base, boss_name, _rng)
-	_treasure(base, g.ri, g.dep)
+	_treasure(base, g.ri)
 	add_insight(lv, EXTRA_XP, base + Vector3.UP * 8.0, 2, g.ri, false, 14.0)
 	raid.set("kills", int(raid.get("kills")) + kills)
 	var h: Variant = raid.get("hud")
@@ -136,16 +134,13 @@ func _drop_raid(pos: Vector3, boss_name: String, g: OneLevel) -> int:
 	return items_all.size()
 
 
-## 龙皇珍藏：一件史诗起的首领装备 + 传承一次，落在倒下的正中间
-func _treasure(base: Vector3, ri: int, dep: float) -> void:
+## 龙皇珍藏：一件史诗起的首领装备，落在倒下的正中间
+func _treasure(base: Vector3, ri: int) -> void:
 	var q := maxi(Gear.roll_q("boss", Gear.band_of(lv), _rng), EXTRA_Q)
 	var pool: Array = Gear.D.REGION_SETS[clampi(ri, 0, Gear.D.REGION_SETS.size() - 1)]
 	var st: String = str(pool[_rng.randi() % pool.size()]) if not pool.is_empty() else ""      # 空的 = Gear.make 在八套里随机
 	var it: Dictionary = Gear.make(q, "", st, lv, true, _rng)
-	it["value"] = int(roundf(float(it["value"]) * Prog.value_mult(dep)))
-	var list: Array = [it]
-	list.append_array(_inh_roll("boss_lair", ri, 0.0))
-	spill(base + Vector3.UP * 2.2, list, base)
+	spill(base + Vector3.UP * 2.2, [it], base)
 
 
 # ====================================================================
@@ -153,25 +148,7 @@ func _treasure(base: Vector3, ri: int, dep: float) -> void:
 # ====================================================================
 
 func _loot(ri: int, n: int, bonus: float, depth := 0.0) -> Array:
-	var out := Data.roll_loot(ri, n, _rng, bonus, depth)
-	var k := Prog.value_mult(depth)
-	for it: Dictionary in out:
-		it["value"] = int(roundf(float(it["value"]) * k))
-	return out
-
-
-func _inh_roll(src: String, ri: int, _luck: float) -> Array:
-	var out: Array = []
-	var d := InhDefs.roll_drop(src, _rng, clampi(ri, 0, 4))
-	for mk: Array in InhDefs.MATS:
-		var n := int(d.get(mk[0], 0))
-		if n > 0:
-			out.append(InhDefs.mat_item(str(mk[0]), n))
-	var sa: Array = d.get("shards", [])
-	for t in sa.size():
-		if int(sa[t]) > 0:
-			out.append(InhDefs.shard_item(t, int(sa[t])))
-	return out
+	return Data.roll_loot(ri, n, _rng, bonus, depth)
 
 
 ## 一口修为：当场进存档。段位不够的人按 XP_CAP 封顶（原先按每局上限封，共鸣者一场就涨本段位的 74%）；段位太高的照天道压制打折
@@ -241,18 +218,10 @@ func _book() -> void:
 	var d := Profile.data()
 	var stash: Array = d["stash"]
 	var order := items_all.duplicate()
-	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:      # 仓库快满时先装品质高的（同品质先装装备），剩下的才折灵石
+	order.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:      # 仓库快满时先装品质高的（同品质先装装备），剩下的才折信用点
 		return int(a.get("tier", 0)) * 2 + int(str(a.get("kind", "")) == "gear") > int(b.get("tier", 0)) * 2 + int(str(b.get("kind", "")) == "gear"))
 	for src: Dictionary in order:
-		var kind := str(src.get("kind", ""))
-		var n := maxi(int(src.get("n", 1)), 1)
-		if kind == InhDefs.KIND_SHARD:
-			InhStore.add_shards(clampi(int(src.get("tier", 0)), 0, 4), n, false)
-			booked["inh"] = int(booked["inh"]) + 1
-		elif kind == InhDefs.KIND_MAT:
-			InhStore.add_mats({str(src.get("id", "")): n}, false)
-			booked["inh"] = int(booked["inh"]) + 1
-		elif FjWorld.is_fj(src):
+		if FjWorld.is_fj(src):
 			FjStore.bank(FjWorld.fj_of(src), false)
 			booked["fj"] = int(booked["fj"]) + 1
 		elif Profile.stash_fits(src, 1, stash):
@@ -287,7 +256,7 @@ func _process(dt: float) -> void:
 		var to := _realm_to
 		_realm_to = -1
 		player.set_realm(to, not (to >= 3 and player.realm_idx < 3))      # 跨过超限者那一步带全屏演出，这关不放
-		_line("修为圆满 · 突破至[b]%s[/b]" % str(Realm.LIST[to]["name"]), "chest", VK.YELLOW)
+		_line("升段位了：[b]%s[/b]" % str(Realm.LIST[to]["name"]), "chest", VK.YELLOW)
 	if player.dead or _pk.is_empty():
 		return
 	_gap -= dt
@@ -316,21 +285,11 @@ func _process(dt: float) -> void:
 func _take(pk: Node3D) -> void:
 	var it: Dictionary = pk.get("item")
 	n_picked += 1
-	_orbs.call("launch", pk.global_position + Vector3.UP * 0.6, _col(it), it, clampi(int(it.get("tier", 0)), 0, 4))
+	_orbs.call("launch", pk.global_position + Vector3.UP * 0.6, Data.TIER_COLORS[clampi(int(it.get("tier", 0)), 0, 4)], it, clampi(int(it.get("tier", 0)), 0, 4))
 	pk.set_process(false)
 	var tw := pk.create_tween()
 	tw.tween_property(pk, "scale", Vector3.ONE * 0.05, 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 	tw.tween_callback(pk.queue_free)
-
-
-static func _col(it: Dictionary) -> Color:
-	var t := clampi(int(it.get("tier", 0)), 0, 4)
-	match str(it.get("kind", "")):
-		InhDefs.KIND_SHARD:
-			return InhDefs.shard_col(t)
-		InhDefs.KIND_MAT:
-			return InhDefs.mat_col(str(it.get("id", "")))
-	return Data.TIER_COLORS[t]
 
 
 # ====================================================================
@@ -360,34 +319,29 @@ func _build_ui() -> void:
 func _say_title() -> void:
 	_band.call("play", "龙皇遗藏", Color(1.0, 0.84, 0.36), "%d 件散落一地 · 已全部入库，走近即可拾取" % items_all.size(), "")
 	if xp_got > 0.0:
-		_line("修为 [color=%s][b]+%s[/b][/color]" % [_hex(VK.YELLOW), NumFmt.fmt(xp_got)], "chest", VK.LIME)
+		_line("经验 [color=%s][b]+%s[/b][/color]" % [_hex(VK.YELLOW), NumFmt.fmt(xp_got)], "chest", VK.LIME)
 	if int(booked["sold"]) > 0:
-		_line("仓库满了：%d 件折成 [color=%s][b]%d[/b][/color] 灵石" % [int(booked["sold"]), _hex(VK.YELLOW), int(booked["sold_value"])], "chest", VK.PINK)
+		_line("背包满了：%d 件折成 [color=%s][b]%d[/b][/color] 信用点" % [int(booked["sold"]), _hex(VK.YELLOW), int(booked["sold_value"])], "chest", VK.ORANGE)
 
 
 func _line(bb: String, icon: Variant, col: Color) -> void:
 	_note.call("push", "", func(_k: int) -> String: return bb, 1, icon, [col, VK.INK])
 
 
-## 光圈飞到身上：「获得 名字 ×N」（写法同 raid_hud.feed）。一次四十多件，按类并行：装备按品质并、碎片五阶并、功法并，
+## 光圈飞到身上：「获得 名字 ×N」（写法同 raid_hud.feed）。一次四十多件，按类并行：装备按品质并、功法并，
 ## 别的按名字——右边最多十来条，不然铺到底（手机上压住技能键）
 func _on_orb(it: Dictionary) -> void:
 	var nm := str(it.get("name", ""))
 	var tier := clampi(int(it.get("tier", 0)), 0, 4)
 	var key := "%s|%d" % [nm, tier]
-	var col := _col(it)
-	var kind := str(it.get("kind", ""))
-	if kind == "gear":
+	var col: Color = Data.TIER_COLORS[tier]
+	if str(it.get("kind", "")) == "gear":
 		nm = "%s装备" % str(Data.TIER_NAMES[tier])
 		key = "gear|%d" % tier
-	elif kind == InhDefs.KIND_SHARD:
-		nm = InhDefs.shard_name()
-		key = "shard"
-		col = InhDefs.shard_col(3)
 	elif FjWorld.is_fj(it):
 		nm = "功法"
 		key = "fj"
-	var ncol := _hex(VK.WHITE if tier < 1 and kind != InhDefs.KIND_SHARD else HK.vivid(col))
+	var ncol := _hex(VK.WHITE if tier < 1 else HK.vivid(col))
 	_note.call("push", key, func(k: int) -> String:
 		return "[color=%s]获得[/color] [b][color=%s]%s[/color][/b] [color=%s][b]×%d[/b][/color]" % [_hex(VK.LIME), ncol, nm, _hex(VK.YELLOW), k],
 		maxi(int(it.get("n", 1)), 1), UiStyle.icon(Items.icon_name(it)))

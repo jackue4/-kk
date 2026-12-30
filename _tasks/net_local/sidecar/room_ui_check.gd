@@ -4,6 +4,15 @@ extends SceneTree
 const Auth := preload("res://scripts/net_v2/auth.gd")
 
 
+## 顶替整屏页：断线层盖上来时，按着的要先放掉
+class Page:
+	extends Node
+	var dropped := 0
+
+	func drop() -> void:
+		dropped += 1
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -55,6 +64,16 @@ func _check_recovery(panel: Auth, manual: bool) -> void:
 	login.connection_state("reconnecting")
 	login.connection_state("closed")
 	assert(not login.blocking())
+	# 头一次没连上：提示在大厅右上那排入口（最低到 130）底下，按钮够手指按，字没出屏。
+	login.connection_error("room ended (4409)")
+	login.connection_error("Error: room ended (4409)")
+	await process_frame
+	await process_frame
+	var bar := login._placement.get_global_rect()
+	var again := login._retry.get_global_rect()
+	assert(login._status.text == "上一局还没退干净，过几分钟再试" and login._retry.is_visible_in_tree())
+	assert(bar.position.y >= 130.0 and root.get_visible_rect().encloses(bar) and bar.encloses(again))
+	assert(again.size.x >= 120.0 and again.size.y >= 58.0)
 	login.queue_free()
 	panel.connection_state("synchronizing")
 	assert(not panel.blocking() and panel._shade == null)
@@ -68,7 +87,12 @@ func _check_recovery(panel: Auth, manual: bool) -> void:
 	panel.exit_requested.connect(func(): calls[2] += 1)
 	panel.transition_notice("过期提示", true)
 	Input.action_press("ui_right")
+	var page := Page.new()
+	root.add_child(page)
+	page.add_to_group(&"drop_press")
 	panel.connection_state("reconnecting")
+	assert(page.dropped == 1)
+	page.free()
 	var shade := panel._shade
 	await process_frame
 	assert(not Input.is_action_pressed("ui_right") and not behind.has_focus())
@@ -126,7 +150,11 @@ func _check_recovery(panel: Auth, manual: bool) -> void:
 	panel.connection_error("room ended (4408)")
 	assert(panel._message.text == "房间同步超时，请重新连接")
 	panel.connection_error("room ended (4409)")
-	assert(panel._message.text == "原席位已失效，请重新连接" and panel._rejoin.has_focus())
+	var held := "上一局还没退干净，过几分钟再试"
+	assert(panel._message.text == held and panel._rejoin.has_focus())
+	# 传输层随后把同一个原因再报一遍，前面多一截，不能把说清楚的话改回网络问题。
+	panel.connection_error("Error: room ended (4409)")
+	assert(panel._message.text == held)
 	await _measure_overlay(panel, "expired")
 	await create_timer(2.8, true, false, true).timeout
 	assert(panel._choices.is_visible_in_tree())

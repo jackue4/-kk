@@ -152,7 +152,6 @@ kit_inherit.gd 的小工具：`stick() -> Vector2`（摇杆原始输入）· `st
 | `m1_chain() -> Array` | `air_melee._m1_sync()`：每帧一次 + 每次出 M1 前（`_consume`） | 招式 id 表（**def.moves 里的**，fruit_layer 已经塞进 `_layer_moves`）：非空 = 顶替英雄的 M1 连段；返回 `[]` = 用英雄的（传承结束 / 状态变了自动回到英雄表，觉醒中 = 英雄觉醒表） | 觉醒版 / 状态版（沧海「珠中」）就返回另一张；表里的招照常走拳脚判定（`dmg` / `aoe` / `launch` / `armor`……，熟练倍率 `_layer_dk` 照乘、连段衰减照算），或 `show` / `proj` 交给 kit；**第一招带 `proj` 或 `root` = 远程 M1**：远处的目标也原地出手、不冲过去、不转「远处按住蓄力」；用 kit 表时**不接**英雄的空中连击 j1~j3 和摇杆派生（顺着 kit 招式的 `next` 走） |
 | `m1_press() -> bool` | `air_melee.press_attack`：对波 / 拳劲对拼 / 被擒的连点、接波、弹气弹这些场合**之后**、出连段之前 | `true` = kit 自己做了（不出连段、不进缓冲、**按住也不转蓄力**）；`false` = 照常 | 只想记按键时刻（节拍判定）就返回 false；瞬身反击 / 坠地追击 / 追击这些想留给英雄的，在 kit 里看 `player.air.counter_ready()` 等返回 false |
 | `m1_release()` | `air_melee._unhandled_input`：松开「攻」 | — | kit 有这个方法就每次都调（不管上一下是不是 kit 接的） |
-| `on_charge_release(k, kind) -> bool`（老接口） | 长按蓄力松手 | `true` = 换掉英雄的蓄力重击 | `kit_inherit` 缺省转给英雄 kit；子类覆盖就是自己的（天羽「剑翎贯日」） |
 | `m1_held() -> bool` | kit 自己调（`kit_inherit` 小工具） | 「攻」这会儿是不是按着 | 按住喷火这类在 `_tick` 里轮询 |
 | `combat_event "air_hit"` 的 `t / id / dmg` | `air_melee._fx_hit`：每次拳脚打中 | `info.t` 目标、`info.id` 招式、`info.dmg`、`info.layer`（false = 英雄的招） | **没换 M1 的传承**想知道英雄 M1 打中了谁（攒资源 / 吸血）就连这个信号 |
 | `air.m1_override() -> bool` | 界面 / 自检 | 现在的 M1 是不是 kit 换过的 | — |

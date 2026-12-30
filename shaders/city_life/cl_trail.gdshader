@@ -1,6 +1,7 @@
 // 涩谷城市生活（CL-02）· 飞机拖的白线 / 彩烟：一条朝着镜头的带子，沿飞机走的大圆往回弯，越往后越宽越淡、边上一团一团的
 shader_type spatial;
 render_mode unshaded, world_vertex_coords, depth_draw_never, shadows_disabled, cull_disabled, fog_disabled;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 uniform vec3 c = vec3(0.0);
 uniform float r = 100.0;
 uniform float a = 0.0;             // 飞机现在的角度
@@ -34,4 +35,5 @@ void fragment() {
 	vec3 k = (srgb_in ? col.rgb : pow(col.rgb, vec3(0.4545))) * lum;
 	ALBEDO = k;
 	ALPHA = m * dense * smoothstep(0.0, 0.03, v_q.y) * pow(max(1.0 - v_q.y, 0.0), 1.4);
+	HB_CAP_GLOW
 }

@@ -24,6 +24,8 @@ extends Node
 ## 读数写在 main 的 meta「pf100_screen_buf」里，给探针看。
 ## 故意不写 class_name。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 static var enabled := true        # 2026-12-11 主控实测后默认开：开机放 12.9 MB 贴图显存，首次重用读屏只多 0.3 ms（PF-100 审查记录）
 static var free_2d := true        # 放 2D 读屏缓冲（主视口尺寸 +1 再还原；同时会重配 3D）
 static var free_3d := true        # 只放 3D 的时候走 mipmap_bias 原值重设
@@ -36,7 +38,8 @@ var _n := 0
 
 static func want() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if args.has("--pf100-baseline"):
+	# 总开关与单项对照需共用PF-100 的取值。
+	if PerfFlags.baseline("PF-100", args):
 		return false
 	if args.has("--pf100-screenbuf"):
 		return true
@@ -45,7 +48,8 @@ static func want() -> bool:
 
 ## 涩谷自己的 prewarm 之后还会跑 Warm.run。等进场加载条收起再放，通用预热才不会把缓冲重建回来。
 static func arm_level_release(level: Node) -> void:
-	if not want() or OS.get_cmdline_user_args().has("--pf101-baseline") \
+	# 总开关与单项对照需共用PF-101 的取值。
+	if not want() or PerfFlags.baseline("PF-101") \
 			or RenderingServer.get_current_rendering_method() != "gl_compatibility" or DisplayServer.get_name() == "headless":
 		return
 	var host: Node = level.get_parent()

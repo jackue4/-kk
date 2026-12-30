@@ -4,7 +4,7 @@ extends SceneTree
 ## 用法：python -I _tasks/trailer/run_hidden.py . _shots/ttb_view -s res://_tasks/tt_boss/model_view.gd
 ## 输出：_shots/preview/ttb_model_*.jpg
 
-const PATH := "res://assets/tt_boss/fire_dragon.glb"
+const PATH := "res://content/map_tokyo_tower/models/tt_boss/fire_dragon.glb"
 
 
 func _initialize() -> void:

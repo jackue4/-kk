@@ -15,13 +15,18 @@ const Threat := preload("res://scripts/boss_aid/ba_threat.gd")
 const Truce := preload("res://scripts/boss_aid/ba_truce.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 
+static var _lean: bool = OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
+
 const N_PC := Vector2i(10, 13)      # 来几个：每场在这里头掷（负责人定的下限 10；别每次都是整 12 个）
 const N_MOBILE := Vector2i(10, 10)
+## NET-01（2026-12-30）：联机和手机上十个助战合用 KINDS 枚传承。原来十枚各不相同，手机要在预警那一分钟里现编十来套
+## 招式脚本，停二十多次。按「哪只首领、哪一天」掷，每台机器掷出来都一样，天天换一批；单机电脑照旧十枚不重样。
+const KINDS := 5
 const AID_TTK := 240.0           # 全队不靠主角打死一只 Boss 要多少秒
 const POOL_SECS := 6.0           # 输出额度最多攒几秒
 const UNIT := 1.0 / 2100.0       # 一个招式单位打掉 Boss 总血的几分之几（额度够的时候）
 const SEND_HZ := 10.0
-const POSES := ["f_idle", "f_rush", "f_guard", "f_blown", "f_hurt", "f_hurt2", "f_gather"]
+const POSES := ["f_idle", "f_rush", "f_blown", "f_hurt", "f_hurt2", "f_rest"]
 ## 网名：看着像同服的真人玩家
 const NAMES := ["橘子味汽水", "阿泽zz", "今晚不加班", "打不过就跑", "北巷听风", "小熊软糖", "llll77", "摸鱼大队长", "Echo丶", "三分糖",
 		"老王不姓王", "我真没挂", "凌晨四点半", "柚子茶", "星野", "咸鱼翻身中", "Kaze", "一拳一个小Boss", "雾岛", "番茄炒蛋", "别抢我怪",
@@ -198,14 +203,32 @@ func _build() -> void:
 	await _make_all()
 
 
+static func order_of(boss: String, ids: Array) -> Array:
+	var out := ids.duplicate()
+	out.sort()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s|%d" % [boss, int(Time.get_unix_time_from_system() / 86400.0)])
+	for i in range(out.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t: Variant = out[i]
+		out[i] = out[j]
+		out[j] = t
+	return out
+
+
 ## 掷名单：[名字, 传承, 段位, 等级, 英雄, 皮肤, 打法]。传承不重样（主角绑定的那枚也让开）
 func _roll_roster() -> void:
 	_roster.clear()
 	var bag: Array = lib_ids.duplicate()
 	bag.shuffle()
+	var few := str(spec.get("few", ""))
+	if few != "":
+		bag = order_of(few, lib_ids)      # 手机 / 网页已经照着这个顺序读好了
 	var mine := str((load("res://scripts/inherit/inherit_store.gd") as GDScript).call("bound_id"))
 	if bag.has(mine) and bag.size() > count():
 		bag.erase(mine)
+	if few != "":
+		bag = bag.slice(0, KINDS)
 	var names: Array = NAMES.duplicate()
 	names.shuffle()
 	var styles := [0, 1, 0, 2, 3, 1, 0, 2, 1, 0, 3, 1]
@@ -221,8 +244,17 @@ func _roll_roster() -> void:
 				hid, skin, styles[i % styles.size()]])
 
 
+## 备料的那位（ba_aid.Stock；电脑端没有）
+func _stock() -> Node:
+	var v: Variant = spec.get("stock")
+	return v as Node if v != null and is_instance_valid(v) else null
+
+
 func _make_all() -> void:
 	_building = true
+	var st := _stock()
+	if st != null:
+		st.call("want", _roster)
 	var t0 := Time.get_ticks_usec()
 	_arrive_at.clear()
 	var fly := 3.4                  # 路上大概飞多久
@@ -239,6 +271,9 @@ func _make_all() -> void:
 			at += _rng.randf_range(0.15, 0.7)
 		left -= 1
 		_arrive_at.append(at)
+	await get_tree().process_frame      # Boss 建身子、开演出已经占满这一帧
+	if not is_inside_tree():
+		return
 	for i in _roster.size():
 		var us := Time.get_ticks_usec()
 		_make_one(i, _roster[i])
@@ -360,10 +395,20 @@ static func _c(n: Node3D) -> Vector3:
 
 ## 部位朝着 from 那一侧的表面
 func surface(n: Node3D, from: Vector3) -> Vector3:
+	if _tc_f == Engine.get_process_frames():
+		var e: Variant = _tc.get(n)
+		if e != null:
+			var c0: Vector3 = (e as Array)[0]
+			return c0 + (from - c0).normalized() * float((e as Array)[1])
 	var c := _c(n)
 	var d := from - c
 	# 巨像 / 龙的部位是方块身子，球面要比半径再大一圈才不陷进去
 	return c + d.normalized() * part_r(n) * (1.12 if n.get("body_r") is float else 0.9)
+
+
+## 部位这一帧的中心 / 表面半径 / 顶开半径：_tick_targets 算一次，紧跟着处理的十来个人都用它（各问一遍要重算一遍骨骼位置）
+var _tc := {}
+var _tc_f := -1
 
 
 func foe_vel(n: Node3D) -> Vector3:
@@ -392,11 +437,16 @@ func _tick_targets(dt: float) -> void:
 		if _open and not _open_was and not fighters.is_empty():
 			_shout("open")
 		_open_was = _open
+	_tc.clear()
+	_tc_f = Engine.get_process_frames()
 	for n: Variant in _targets:
 		if not is_instance_valid(n):
 			continue
 		var id := (n as Node3D).get_instance_id()
 		var p := _c(n)
+		var r := part_r(n)
+		var box: bool = (n as Node3D).get("body_r") is float
+		_tc[n] = [p, r * (1.12 if box else 0.9), r * (1.08 if box else 0.75)]
 		var e: Variant = _vel.get(id)
 		if e == null:
 			_vel[id] = [p, Vector3.ZERO]
@@ -440,10 +490,27 @@ func pick_foe(f: Node3D) -> Node3D:
 
 
 ## 别陷进楼里：人在实心里就往上顶；也别钻进 Boss 身子正中
-func unstick(p: Vector3, dt: float) -> Vector3:
-	var sc: Callable = spec.get("solid", Callable())
-	if sc.is_valid() and bool(sc.call(p + Vector3(0.0, 1.0, 0.0))):
-		p.y += 45.0 * dt
+func unstick(p: Vector3, dt: float, f: Node3D = null) -> Vector3:
+	# 手机：没陷进去的三帧查一次，陷着的每次都往上顶
+	var fr := Engine.get_process_frames()
+	if not _lean or f == null or bool(f.get("in_wall")) or fr - int(f.get("wall_f")) >= 3:
+		var sc: Callable = spec.get("solid", Callable())
+		var hit := sc.is_valid() and bool(sc.call(p + Vector3(0.0, 1.0, 0.0)))
+		if hit:
+			p.y += 45.0 * dt
+		if f != null:
+			f.set("in_wall", hit)
+			f.set("wall_f", fr)
+	if _tc_f == Engine.get_process_frames():
+		var up := Vector3(0.0, 1.0, 0.0)
+		for e: Array in _tc.values():
+			var rr: float = e[2]
+			var dd := p + up - (e[0] as Vector3)
+			var ll := dd.length_squared()
+			if ll < rr * rr:
+				var l := sqrt(ll)
+				p += (dd / l if l > 0.05 else Vector3.UP) * minf(rr - l, 40.0 * dt)
+		return p
 	for v: Variant in _targets:
 		if not is_instance_valid(v):
 			continue
@@ -607,6 +674,12 @@ func _process(dt: float) -> void:
 	if hq:
 		for f: Node3D in fighters:
 			f.set("fx_d", float(f.get("cam_d")) / 1.7)      # 基类除 3.5（乱斗场几十米外也全细节）：这里隔着 Boss 几十米，外形细节按近一点算
+	elif _lean:
+		for f: Node3D in fighters:
+			var off := HeroSkin.off_view(f, 5.0)
+			f.set("off_view", off)
+			if off and int(f.get("lod")) < 2:
+				f.set("lod", 2)      # 整个人在画面外：姿势三帧摆一次，转进画面当帧恢复
 	_tick_says(dt)
 	_tick_tags(dt)
 	_tr_t -= dt

@@ -56,7 +56,9 @@ static func hanger_cut(s: float, sd: float) -> bool:
 	return false
 
 
-func build(b: Node3D, d: Object, mob: bool) -> void:
+func build(b: Node3D, d: Object, mob: bool, staged := false) -> void:
+	# 只推迟几何，布局、占位、随机数和登记盒子的顺序必须和整桥同步生成一致。
+	_recording = staged
 	var t0 := Time.get_ticks_usec()
 	bridge = b
 	data = d
@@ -85,6 +87,10 @@ func build(b: Node3D, d: Object, mob: bool) -> void:
 	_north_side()
 	_lamps()
 	_clutter()
+	if staged:
+		_recording = false
+		_prepare_materials()
+		return
 	emit_all()
 	_build_smoke()
 	print("[sf-wreck] 战损布景 %.0f ms：实心盒子 %d、三角形 %d、烟 / 火 %d 处、刷怪点空场 %d 处" % [
@@ -228,7 +234,15 @@ func _dress_hangers() -> void:
 				if absf(q.y) > hw - 0.8 or in_hole(q.x, q.y, 0.6):
 					break
 			if pts.size() >= 3:
-				_g.tube(pts, 0.14, 5, ORANGE_D)
+				# 断索与钢梁共用块，按生成顺序排队，避免同步展开管面。
+				if _recording:
+					_record(_hanger_tube.bind(pts))
+				else:
+					_hanger_tube(pts)
+
+
+func _hanger_tube(pts: PackedVector3Array) -> void:
+	_g.tube(pts, 0.14, 5, ORANGE_D)
 
 
 # ---------- 小帮手 ----------

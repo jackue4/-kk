@@ -1,10 +1,8 @@
 extends RefCounted
 ## 2026-11-21 这一轮四项改动的自检：`-- --duel-shot --spark --spark-feat [--touch]`（main.gd 的 _run_spark_demo 调 run，约 2 分钟），打印 [feat]：
-##   1 远处长按「攻」：结丹 / 炼虚，木人在 22 米外。
-##     点按（按 0.08 秒松手）：按着的时候没动、松手才冲过去（各境界都是真冲，没有缩地），量松手到出发的延迟；
-##     长按：按着没冲没瞬移 → 转蓄力 → 松手高速飞过去一记重击：多久打到、最快多少、途中有没有瞬移、打没打中
+##   1 远处点「攻」：结丹 / 炼虚，木人在 22 米外：按 0.08 秒松手，量出发的延迟、打没打到
 ##   2 拳劲对拼的空间裂缝：结丹 → 大乘各开一场（每秒点 9 下），数裂缝道数、帧耗时；截图 feat_crack_<境界下标>
-##   3 飞剑打走：护体对着高手陪练的剑流，数被拨开打着旋飞走的剑、掌拨了几下、自己掉的血；气弹抽回去打中对手；截图 feat_deflect / feat_swat
+##   3 气弹抽回：气弹快打到时按「攻」抽回去打中对手；截图 feat_swat
 ##   4 对波中途别的操作：放剑诀（应被拦下、对波照常）；硬切出对波状态（模拟开大 / 瞬身这类别的路径）→ 镜头多久交还、
 ##     主角往外飞时还在不在画面里、对手退没退出相持；按 F 转光遁离开对波；最后用改之前的做法（不收尾）再切一次做对照
 ## 故意不写 class_name：用 load 引用（写坏了不连累 main.gd 编译）。
@@ -65,7 +63,7 @@ static func run(main: Node) -> void:
 	print("[feat] 完")
 
 
-# ---------- 1 远处长按 ----------
+# ---------- 1 远处点按 ----------
 
 static func _place_far(main: Node) -> AirFoe:
 	var sb: AirFoe = main.sandbag
@@ -102,52 +100,6 @@ static func _far(main: Node, realm: int) -> void:
 	var hit_tap: bool = await main._wait_until(func() -> bool: return int(air.state) == Player.AirMelee.A.ATTACK and air._hit_done, 1.5)
 	print("[feat] 1 远处点按（%s，22 米）：按着 0.08 秒时挪了 %.2fm、状态「%s」；松手后出发=%s 延迟 %dms 状态「%s」打到=%s" % [rn, held_mv, held_st, went, lag, st_go, hit_tap])
 	await main._wait(1.4)
-	# 长按
-	sb = _place_far(main)
-	await main._wait(0.6)
-	p0 = player.global_position
-	var hp0 := sb.hp
-	Input.action_press("attack")
-	air.press_attack()
-	await main._wait(0.15)
-	var mv1 := player.global_position.distance_to(p0)
-	var st1: String = air.state_name()
-	var chg: bool = await main._wait_until(func() -> bool: return int(air.state) == Player.AirMelee.A.CHARGE, 1.0)
-	var mv2 := player.global_position.distance_to(p0)
-	await main._wait(0.6)
-	var d0 := player.center().distance_to(sb.center())
-	Input.action_release("attack")
-	var tr := Time.get_ticks_msec()
-	var vmax := 0.0
-	var jmp := 0.0
-	var prev := player.global_position
-	var hit := false
-	var shot_done := false
-	var skip := 0
-	var tt := 0.0
-	while tt < 1.5:
-		await tree.process_frame
-		var dt := main.get_process_delta_time()
-		tt += dt
-		vmax = maxf(vmax, player.velocity.length())
-		var step := player.global_position.distance_to(prev)
-		if not Combat.hold and skip <= 0:
-			jmp = maxf(jmp, step - player.velocity.length() * dt)
-		skip -= 1
-		prev = player.global_position
-		if not shot_done and tt > 0.07 and realm == 5:
-			shot_done = true
-			await _shot(main, DUEL + "feat_fly_%d" % realm)
-			prev = player.global_position
-			skip = 2      # 存截图那一帧很长（零点几秒），下一帧按速度一步走得特别远：不算瞬移
-		if int(air.state) == Player.AirMelee.A.SMASH and air._hit_done:
-			hit = true
-			break
-	var t_hit := Time.get_ticks_msec() - tr
-	await main._wait(0.15)
-	print("[feat] 1 远处长按（%s，22 米）：按着 0.15 秒挪了 %.2fm 状态「%s」；转蓄力=%s（蓄力前共挪 %.2fm）；松手时相距 %.1fm → 打到=%s 用时 %dms（含截图）最快 %.0f m/s 单帧最大瞬移 %.2fm 木人掉血 %d 被打飞=%s" % [
-			rn, mv1, st1, chg, mv2, d0, hit, t_hit, vmax, jmp, int(hp0 - sb.hp), sb.is_launched()])
-	await main._wait(1.6)
 
 
 # ---------- 2 拳劲对拼的空间裂缝 ----------
@@ -204,7 +156,7 @@ static func _cracks(main: Node) -> void:
 	rival.no_react = false
 
 
-# ---------- 3 飞剑打走 ----------
+# ---------- 3 气弹抽回 ----------
 
 static func _deflect(main: Node) -> void:
 	var player: Player = main.player
@@ -222,26 +174,6 @@ static func _deflect(main: Node) -> void:
 	rival._vanish_cd = 99.0
 	main._spark_setup(rival, 18.0, 9.0)
 	await main._wait(0.5)
-	var hp0: float = player.melee.hp
-	var d0: int = Proj._deflect_n
-	var s0: int = air._swat_n
-	rival._start_volley(0.45)
-	await main._wait(0.5)
-	air.press_guard()
-	var tt := 0.0
-	var shot := false
-	while rival.state == AirFoe.S.VOLLEY and tt < 4.0:
-		await main.get_tree().process_frame
-		tt += main.get_process_delta_time()
-		player.mp = player.mp_max()
-		if not shot and tt > 0.7:
-			shot = true
-			await _shot(main, DUEL + "feat_deflect")
-	print("[feat] 3 护体挡剑流（化神，%.1f 秒）：被拨开打着旋飞走的剑 %d 柄、掌拨 %d 下、主角状态「%s」掉血 %d" % [tt, Proj._deflect_n - d0, air._swat_n - s0,
-			air.state_name(), int(hp0 - player.melee.hp)])
-	air.release_guard()
-	rival.ai_enabled = false
-	await main._wait(1.2)
 	# 气弹抽回去
 	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -14.0))
 	main._spark_setup(rival, 14.0, 9.0)
@@ -357,7 +289,7 @@ static func _clash_cut(main: Node) -> void:
 
 # ---------- 2026-12-08 飞扑运镜只给远处 / 往高处爬的那一趟（CameraRig.fly_worth）----------
 ## `-- --duel-shot --spark --spark-feat --fly-worth [--touch]`：木人摆在不同的水平距离 / 高度，点按「攻」突进过去，
-## 看飞扑运镜（cam.fly_n 加没加）给没给；另外长按蓄力从远处飞扑一次。打印 [fly]，headless 也能跑
+## 看飞扑运镜（cam.fly_n 加没加）给没给；打印 [fly]，headless 也能跑
 static func _fly_worth(main: Node) -> void:
 	var player: Player = main.player
 	var cam: CameraRig = main.cam
@@ -386,23 +318,5 @@ static func _fly_worth(main: Node) -> void:
 		var good := got == bool(c[2])
 		ok = ok and good
 		print("[fly] 突进 水平 %.0fm 高差 %+.0fm（直线 %.1fm）：飞扑运镜=%s 期望=%s %s" % [c[0], c[1], d, got, c[2], "过" if good else "FAIL"])
-		await main._wait(0.6)
-	# 长按蓄力飞扑：近处（14 米）不给、远处（30 米）给
-	for c: Array in [[14.0, false], [30.0, true]]:
-		sb.demo_reset(Vector3(-9.0, 20.0, -13.0))
-		main._spark_setup(sb, float(c[0]), 8.0)
-		cam.lock_turn = true
-		await main._wait(0.5)
-		var n0: int = cam.fly_n
-		Input.action_press("attack")
-		air.press_attack()
-		await main._wait_until(func() -> bool: return int(air.state) == Player.AirMelee.A.CHARGE, 1.0)
-		await main._wait(0.5)
-		Input.action_release("attack")
-		await main._wait(1.2)
-		var got := cam.fly_n > n0
-		var good := got == bool(c[1])
-		ok = ok and good
-		print("[fly] 蓄力飞扑 %.0fm：飞扑运镜=%s 期望=%s %s" % [c[0], got, c[1], "过" if good else "FAIL"])
 		await main._wait(0.6)
 	print("[fly] %s" % ("全过" if ok else "有 FAIL"))

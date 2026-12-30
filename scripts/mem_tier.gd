@@ -15,10 +15,13 @@ extends Node
 ## 单项对照开关：--pf86-no-auto（不自动判定）· --pf86-no-lost（不挂丢失兜底、不认丢失标记）· --pf86-glow-on（低内存档也留辉光）
 ##   · --dpr-cap=N（PF-84 原有，覆盖 DPR 封顶）· --pf84-shadow=N（PF-84 原有，覆盖阴影图集）
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const LS_LOST := "xx.lowmem.lost"
 
 static var _args := OS.get_cmdline_user_args()
-static var baseline := _args.has("--pf86-baseline")
+# 总开关与单项对照需共用PF-86 的取值。
+static var baseline := PerfFlags.baseline("PF-86", _args)
 ## 统一的低内存档判定结果（decide() 之前先按命令行给个值，和 warmup.gd 原来的初值一样）
 static var low_mem := _args.has("--low-mem") and not _args.has("--no-low-mem")
 ## 判定来源：baseline / url / cmdline / lost / auto / default
@@ -86,6 +89,18 @@ static func decide() -> bool:
 	return low_mem
 
 
+# PF-153：桌面 UA 的 iPad 和部分宿主缺少引擎手机标记。画质与内存共用同一份设备观测，
+# 不从触摸能力或显卡厂牌单独推断手机，也不把“移动端”直接等同于“低内存”。
+static func mobile_family(o: Dictionary) -> String:
+	var ua := str(o.get("ua", ""))
+	if (ua.contains("iPhone") or ua.contains("iPod") or ua.contains("iPad")
+			or (str(o.get("platform", "")) == "MacIntel" and int(o.get("touch", 0)) > 1)):
+		return "ios"
+	if ua.contains("Android") or ua.contains("HarmonyOS") or ua.contains("OpenHarmony"):
+		return "android"
+	return "mobile" if ua.contains("Mobile") else ""
+
+
 ## 自动判定规则（保守：只认手机；桌面浏览器 / 原生桌面一律 false）。info 字段同 _read_web()。探针拿样本表直接测这一个函数
 ## 判低端（任一条成立）：
 ##   · navigator.deviceMemory ≤ 4（Chromium 把内存按 2 的幂取整、上限 8，6 GB 的机器多半报 4）
@@ -96,10 +111,11 @@ static func decide() -> bool:
 ##     PowerVR / IMG；软件渲染（SwiftShader / llvmpipe）
 static func classify(o: Dictionary) -> Dictionary:
 	var ua := str(o.get("ua", ""))
-	var ios := ua.contains("iPhone") or ua.contains("iPod") or ua.contains("iPad") \
-			or (str(o.get("platform", "")) == "MacIntel" and int(o.get("touch", 0)) > 1)
-	var android := ua.contains("Android") or ua.contains("HarmonyOS") or ua.contains("OpenHarmony")
-	var mobile := ios or android or ua.contains("Mobile")
+	# 识别为移动端只决定能否应用后续规则，低内存门槛沿用 PF-86。
+	var family := mobile_family(o)
+	var ios := family == "ios"
+	var android := family == "android"
+	var mobile := not family.is_empty()
 	var why := PackedStringArray()
 	var low := false
 	var gpu := str(o.get("gpu", ""))
@@ -158,14 +174,21 @@ static func gpu_low(gpu: String) -> String:
 	return ""
 
 
+## 因为显卡弱才进低内存档的手机（多数安卓中低端）。iPhone 读不到型号，只按内存判低的不算。
+## 辉光和 DPR 封顶在这类手机上放开了：K20 实测辉光一帧 1.4 毫秒、画布 2 倍多占约 10 MB，稳 30 帧里放得下（PF-182，用户 2026-12-23 定）
+static func weak_gpu() -> bool:
+	return low_mem and not baseline and not PerfFlags.baseline("PF-182", _args) and gpu_low(str(info.get("gpu", ""))) != "" \
+			and not mobile_family(info).is_empty()
+
+
 ## 辉光关：低内存档且没被 --pf86-glow-on / --pf86-baseline 豁免。city_level_env.gd 建环境时读；主城 / 其余关卡靠守卫节点
 static func glow_off() -> bool:
-	return low_mem and not baseline and not _args.has("--pf86-glow-on")
+	return low_mem and not baseline and not weak_gpu() and not _args.has("--pf86-glow-on")
 
 
-## 网页设备像素比封顶的缺省值：低内存档 1.5（MO-Q2），其余 2（PF-09a 原值）。--dpr-cap=N 仍在 main 里覆盖
+## 网页设备像素比封顶的缺省值：低内存档 1.5（MO-Q2），弱显卡手机和其余 2。--dpr-cap=N 仍在 main 里覆盖
 static func dpr_cap_default() -> float:
-	return 1.5 if low_mem and not baseline else 2.0
+	return 1.5 if low_mem and not baseline and not weak_gpu() else 2.0
 
 
 ## 开机挂上：辉光守卫（低内存档时）和网页上下文丢失兜底（网页一律挂）。main._ready 在 decide() 之后调
@@ -248,11 +271,12 @@ const LOST_JS := """(function(){try{if(window.__xxLowMemHook)return;window.__xxL
 window.addEventListener('webglcontextlost',function(ev){
 try{localStorage.setItem(K,JSON.stringify({at:Date.now(),page:location.pathname}));}catch(e){}
 try{console.warn('[PF86] WebGL 上下文丢失：已写 '+K+'，下次打开自动用低内存档');}catch(e){}
+var again=function(){try{sessionStorage.setItem('xiuxian:room-intro:'+location.pathname,String(Date.now()+30000));}catch(e){}location.reload();};
 var hud=!!window.__xxmem;if(!hud){try{ev.preventDefault();ev.stopImmediatePropagation();}catch(e){}}
 var show=function(){if(!document.body||document.getElementById('xx-lowmem-lost'))return;
 var d=document.createElement('div');d.id='xx-lowmem-lost';
 d.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483647;max-width:86vw;padding:18px 22px;border-radius:14px;background:#fff;color:#161a26;font:16px/1.5 sans-serif;box-shadow:0 6px 28px rgba(0,0,0,.35);text-align:center';
 d.innerHTML='<b style="font-size:18px">画面资源不足，正在用低画质重新进入</b><p style="margin:8px 0 12px">手机内存不够，浏览器收回了画面。以后打开也会自动用低画质（省内存）档；网址加 ?lowmem=0 可切回。</p><button type="button" style="font:16px sans-serif;padding:6px 18px;border-radius:8px;border:0;background:#ff7a3d;color:#fff">立即重新进入</button>';
-d.querySelector('button').addEventListener('click',function(){location.reload();});document.body.appendChild(d);};
-if(!hud){setTimeout(show,0);setTimeout(function(){location.reload();},3000);}
+d.querySelector('button').addEventListener('click',again);document.body.appendChild(d);};
+if(!hud){setTimeout(show,0);setTimeout(again,3000);}
 },true);}catch(e){}})()"""

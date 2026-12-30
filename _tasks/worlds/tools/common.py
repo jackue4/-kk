@@ -24,6 +24,10 @@ N = 3456
 # 地类编号（landuse.png 的像素值）
 GROUND, WATER, GREEN, ROAD, RAIL, BRIDGE, BUILDING, FOREST, SAND = range(9)
 LAND_NAMES = ["空地", "水", "绿地", "道路", "铁路", "桥", "建筑", "树林", "沙滩"]
+# 路画多宽（米）；画面用的路边线 road_edge.py 也按这张表
+ROAD_WIDTH = {"motorway": 16, "trunk": 20, "primary": 16, "secondary": 14, "tertiary": 11,
+              "unclassified": 8, "residential": 7, "living_street": 5, "service": 4, "track": 4,
+              "pedestrian": 8, "footway": 2, "path": 2, "steps": 2, "cycleway": 3}
 
 
 # ---------------------------------------------------------------- 坐标
@@ -300,9 +304,6 @@ def rasterize(area, elements, terrain, building_default=9.0, ndsm=None, stats=No
             if len(pts) > 1:
                 draw.line(pts, fill=WATER, width=w, joint="curve")
 
-    widths = {"motorway": 16, "trunk": 20, "primary": 16, "secondary": 14, "tertiary": 11,
-              "unclassified": 8, "residential": 7, "living_street": 5, "service": 4, "track": 4,
-              "pedestrian": 8, "footway": 2, "path": 2, "steps": 2, "cycleway": 3}
     for bridge_pass in (False, True):
         for el in elements:
             t = el.get("tags", {})
@@ -311,7 +312,7 @@ def rasterize(area, elements, terrain, building_default=9.0, ndsm=None, stats=No
             if (t.get("bridge") not in (None, "no")) != bridge_pass:
                 continue
             if "highway" in t:
-                width = widths.get(t["highway"].replace("_link", ""), 4)
+                width = ROAD_WIDTH.get(t["highway"].replace("_link", ""), 4)
                 value = BRIDGE if bridge_pass else ROAD
             elif t.get("railway") in ("rail", "light_rail", "narrow_gauge", "tram"):
                 width, value = 5, BRIDGE if bridge_pass else RAIL

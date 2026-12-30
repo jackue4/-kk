@@ -160,7 +160,7 @@ func _input(e: InputEvent) -> void:
 		if hits != null:
 			hits.call("honk")
 	else:
-		for a: String in ["attack", "guard", "burst", "summon", "skill_next", "gather", "fruit", "fajue", "toggle_auto", "ult", "weapon_next", "weapon_1", "weapon_2", "weapon_3", "realm_prev", "realm_next"]:
+		for a: String in ["attack", "descend", "burst", "summon", "skill_next", "awaken", "fruit", "fajue", "toggle_auto", "ult", "weapon_next", "weapon_1", "weapon_2", "weapon_3", "realm_prev", "realm_next"]:
 			if e.is_action(a):
 				get_viewport().set_input_as_handled()
 				return
@@ -168,7 +168,7 @@ func _input(e: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-const MOUSE_EAT := ["attack", "guard", "burst", "fajue", "air_shot"]
+const MOUSE_EAT := ["attack", "descend", "burst", "fajue", "air_shot"]
 
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -549,19 +549,19 @@ func _sync_level(p: Vector3) -> void:
 # ====================================================================
 
 func touch_on(id: String) -> bool:
-	return id == "attack" or id == "guard" or id == "dash" or id == "move"
+	return id == "attack" or id == "down" or id == "dash" or id == "move"
 
 
 func touch_text(id: String) -> String:
 	if _flying():
 		return str(air.call("touch_text", id))
-	return str({"attack": "漂", "guard": "刹", "dash": "氮", "move": "下"}.get(id, ""))
+	return str({"attack": "漂", "down": "刹", "dash": "氮", "move": "下"}.get(id, ""))
 
 
 func touch_act(id: String) -> String:
 	if _flying():
 		return str(air.call("touch_act", id))
-	return str({"attack": "jump", "guard": "move_back", "dash": "sprint", "move": "vehicle"}.get(id, ""))
+	return str({"attack": "jump", "down": "move_back", "dash": "sprint", "move": "vehicle"}.get(id, ""))
 
 
 ## 键外面那圈量条：氮气键画蓝氮，漂移键画黄氮
@@ -622,7 +622,7 @@ func _prewarm() -> void:
 	if _warm_car == null:
 		_warm_car = Car.new()
 		level.add_child(_warm_car)
-		_warm_car.call("build", car_id, 0, not bool(main.get("_mobile")))
+		_warm_car.call("build", Own.DEFAULT if _is_air() else car_id, 0, not bool(main.get("_mobile")))
 		_warm_car.scale = Vector3.ONE * 0.02
 		_warm_f = 0
 	_warm_f += 1
@@ -738,7 +738,7 @@ func _read_input() -> void:
 		var stick: Vector2 = tc.get("_stick_vec") if bool(tc.get("_stick_on")) else Vector2.ZERO
 		var btn := false
 		for i: int in (tc.get("_down") as Dictionary):
-			btn = btn or str(((tc.get("BUTTONS") as Array)[i] as Dictionary)["id"]) == "guard"
+			btn = btn or str(((tc.get("BUTTONS") as Array)[i] as Dictionary)["id"]) == "down"
 		dn = 1.0 if btn or stick.y > 0.85 else 0.0
 		up = 0.0 if dn > 0.0 else 1.0
 		st = Pad.shape(clampf(-stick.x * 1.15, -1.0, 1.0), 0.10, 1.25)      # 中间细、两头够：轻推微调，推到底满舵

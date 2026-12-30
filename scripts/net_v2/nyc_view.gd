@@ -11,4 +11,6 @@ static func create_view(content: Node, level_path: String) -> Node3D:
 	var view: Node3D = script.new()
 	view.set("data", prepared)
 	view.set("room_candidate", true)
+	# 视觉只借用当前联机地形的环境，取消候选或退场时随图释放。
+	preload("res://scripts/net_v2/room_edge.gd").install(view, "nyc")
 	return view

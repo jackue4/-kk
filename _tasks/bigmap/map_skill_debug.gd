@@ -335,7 +335,7 @@ func _is_regular_combat(event: InputEvent) -> bool:
 	for action: String in Player.SKILL_ACTIONS:
 		if event.is_action_pressed(action):
 			return true
-	for action: StringName in [&"attack", &"fruit", &"gather", &"weapon_next", &"weapon_1", &"weapon_2", &"weapon_3"]:
+	for action: StringName in [&"attack", &"fruit", &"awaken", &"weapon_next", &"weapon_1", &"weapon_2", &"weapon_3"]:
 		if event.is_action_pressed(action):
 			return true
 	return false

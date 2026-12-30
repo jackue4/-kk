@@ -3,6 +3,7 @@
 // 像素贴图：最近点采样（和原版一样，不糊）。双面画，背面翻法线。粗糙度写描边记号。
 shader_type spatial;
 render_mode cull_disabled;
+stencil_mode write, compare_always, 37;      // PF-185：cel_ink_fast 靠它认角色
 
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_enable, hint_default_white;

@@ -81,6 +81,17 @@ func loot_entries() -> Array:
 	return out
 
 
+func loot_stacks() -> Array:
+	var out: Array = []
+	for j in _loot.size():
+		out.append({"key": str(j), "item": _loot[j], "n": 1, "worth": int((_loot[j] as Dictionary).get("value", 0)), "parts": [[near_loot[0], j]]})
+	return out
+
+
+func pick_stack(_parts: Array) -> void:
+	pass
+
+
 func pick_up(_pk: Variant, _idx := -1) -> void:
 	pass
 

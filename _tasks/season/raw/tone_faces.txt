@@ -1,0 +1,10 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference pictures are already attached to this conversation. Hand them to the tool with num_last_images_to_include = 1. Never use file paths for them.
+
+Landscape image, 1536x1024, solid pure black background, split into two equal halves with a clear black gap in the middle. The reference shows two pigeon mascots; keep their designs exactly.
+LEFT half: an extreme close-up of the head of the LEFT pigeon, the plain courier with the peaked cap: cap, half-closed bored eyes, small beak, a bit of the neck collar. Turned slightly to the left, tilted about ten degrees.
+RIGHT half: an extreme close-up of the head of the RIGHT pigeon, the deluxe one with round flight goggles pushed up on the forehead and a scarf around the neck, turned slightly to the left, tilted about ten degrees, looking smug.
+Each head fills its own half almost completely and is fully inside the half. Light grey is the brightest tone, used for the big face areas; middle and dark greys for the rest.
+STYLE: a tone-on-tone screen print. Only flat neutral greys on pure black, three or four hard-edged tones, no colour at all, no outline glow, no gradient, no soft shading, no photo texture. Bold manga shape design by a senior illustrator, large clear shapes, confident ink lines left as black gaps between the grey shapes.
+ABSOLUTELY NO text, letters, numbers, logos, signatures, watermarks, borders or frames.

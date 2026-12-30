@@ -18,7 +18,8 @@
 		"data/filler_mesh.bin.gz",
 		"data/meta.json",
 		"data/skirt_mesh.bin.gz",
-		"data/water_dist.bin.gz"
+		"data/water_dist.bin.gz",
+		"data/wm_nyc.json"
 	],
 	"owner": "纽约",
 	"note": "关卡同步读取地形、实心盒子及楼网格，进场前需全部就绪。",

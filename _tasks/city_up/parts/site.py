@@ -7,8 +7,9 @@
 import os, sys, math
 import numpy as np
 _ME = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.abspath(_ME + "/../../city_machi"))
+sys.path[:0] = [_ME, os.path.abspath(_ME + "/../../city_machi")]
 from kit import *
+import flush as FL
 import atlas
 pi = math.pi
 X, Z = V(1, 0, 0), V(0, 0, 1)
@@ -73,21 +74,22 @@ def rope(g, a, b, w=.05, c=None):
 
 
 # ================================================================ 围挡（仮囲い）：白板 + 上绿带 + 下黄黑踢脚 + 卡通画
-def hoard_run(st, dt, a, b, n, rng, mural=()):
+def hoard_run(st, dt, a, b, n, rng, mural=(), brace=True):
     a, b, n = (np.asarray(v, float) for v in (a, b, n)); L = float(np.linalg.norm(b - a)); u = (b - a) / L; o = a + n * .05
     st.face(o, u, L, HH, n, FLAT, dim(HWH, .80), HWH)
-    st.face(o + n * .025, u, L, .28, n, HAZARD, C(1, 1, 1))
-    st.face(o + n * .025 + UP * 1.98, u, L, .32, n, FLAT, dim(BAND, .95), BAND)
+    st.face(o + n * .03, u, L, .28, n, HAZARD, C(1, 1, 1))
+    st.face(o + n * .03 + UP * 1.98, u, L, .32, n, FLAT, dim(BAND, .95), BAND)
     st.face(a - n * .05, u - 0, L, HH, -n, FLAT, dim(HIN, .62), HIN)
     st.box(a + u * L / 2 + UP * HH, (L + .1, .1, .18), yawof(u), FLAT, C(.70, .72, .74))
-    st.solid(a + u * L / 2, (L, HH, .5), yawof(u))
+    if brace: st.solid(a + u * L / 2, (L, HH, .5), yawof(u))
     # 板缝（每 1.8 米）、画区里不画缝
     for i in range(1, int(L / 1.8) + 1):
         s = i * 1.8
         if s > L - .2 or any(m0 - .1 < s < m1 + .1 for m0, m1 in mural): continue
-        dt.face(o + u * (s - .02) + n * .02 + UP * .28, u, .04, 1.70, n, FLAT, C(.62, .64, .66))
+        dt.face(o + u * (s - .02) + n * .03 + UP * .28, u, .04, 1.70, n, FLAT, C(.62, .64, .66))
     # 里侧单管斜撑 + 两道横管
     for s in np.arange(1.0, L - .5, 3.6):
+        if not brace: break
         p = a + u * s - n * .1; dt.beam(p + UP * 2.0, p - n * 1.6 + UP * .02, .05, .05, FLAT, PIPE)
         dt.box(p - n * 1.6, (.3, .12, .3), yawof(u), FLAT, C(.55, .55, .56))
     for y in (.9, 2.0): dt.beam(a - n * .12 + UP * y, b - n * .12 + UP * y, .05, .05, FLAT, PIPED)
@@ -95,7 +97,7 @@ def hoard_run(st, dt, a, b, n, rng, mural=()):
     for s in np.arange(2.0, L - 1, 7.2):
         p = a + u * s + n * .1 + UP * (HH - .3); dt.box(p, (.2, .2, .1), yawof(u), FLAT, C(.25, .25, .27)); disc(dt, p + n * .06 + UP * .1, u, n, .085, REDL, 8)
     st.face(o + n * .04 + UP * (HH - .07), u, L, .05, n, FLAT, C(.80, .95, 1.0, .7))
-    dt.face(o + n * .09 + UP * 2.10, u, L, .035, n, FLAT, C(.35, .78, 1.0, .9))      # 绿带上的蓝色 LED 灯条（夜里一圈亮线）
+    dt.face(o + n * .06 + UP * 2.10, u, L, .035, n, FLAT, C(.35, .78, 1.0, .9))      # 绿带上的蓝色 LED 灯条（夜里一圈亮线）
     for m0, m1 in mural: mural_sec(st, dt, a, u, n, m0, m1, rng)
 
 
@@ -104,34 +106,50 @@ def mural_sec(st, dt, a, u, n, s0, s1, rng):
     o = a + n * .05; L = s1 - s0
     st.face(o + n * .03 + u * s0 + UP * .28, u, L, 1.70, n, FLAT, C(.86, .94, .98), C(.56, .78, .94))
     ss = np.linspace(s0, s1, max(3, int(L / .7)) + 1); ph = rng.uniform(0, 6, 2)
-    for k, (base, amp, fr, col, off) in enumerate(((.95, .28, .55, C(.55, .80, .46), .055), (.62, .16, .95, C(.32, .66, .36), .08))):
+    for k, (base, amp, fr, col, off) in enumerate(((.95, .28, .55, C(.55, .80, .46), .065), (.62, .16, .95, C(.32, .66, .36), .10))):
         top = base + amp * np.sin(ss * fr + ph[k]) + amp * .45 * np.sin(ss * fr * 2.3 + ph[k] * 2)
         for i in range(len(ss) - 1):
             p0 = o + n * off + u * ss[i] + UP * .28; p1 = o + n * off + u * ss[i + 1] + UP * .28
             st.slab(p0, p1, p1 + UP * (top[i + 1] - .28), p0 + UP * (top[i] - .28), FLAT, dim(col, .9), col, n=n)
-    if L > 9: disc(st, o + n * .055 + u * (s0 + L * rng.uniform(.15, .85)) + UP * 1.62, u, n, .26, C(.99, .82, .25, .1), 12)
+    if L > 9: disc(st, o + n * .065 + u * (s0 + L * rng.uniform(.15, .85)) + UP * 1.62, u, n, .26, C(.99, .82, .25, .1), 12)
     for s in np.arange(s0 + rng.uniform(1, 3), s1 - 1, rng.uniform(5, 7)):
-        p = o + n * .055 + u * s + UP * rng.uniform(1.45, 1.7)
+        p = o + n * .065 + u * s + UP * rng.uniform(1.45, 1.7)
         for dx, r in ((-.32, .17), (0, .25), (.3, .18)): disc(st, p + u * dx, u, n, r, C(.98, .98, .97), 10, .8)
     for s in np.arange(s0 + rng.uniform(.8, 2.0), s1 - .6, rng.uniform(2.2, 3.4)):
-        p = o + n * .105 + u * s + UP * .35
+        p = o + n * .135 + u * s + UP * .35
         if rng.random() < .25:     # 小房子
             w = rng.uniform(.7, 1.0); cc = [C(.97, .62, .52), C(.98, .86, .50), C(.70, .80, .96)][int(rng.integers(3))]; rc = [C(.84, .30, .26), C(.30, .46, .78), C(.40, .30, .28)][int(rng.integers(3))]
             st.face(p - u * w / 2, u, w, .55, n, FLAT, cc); st.slab(p - u * (w / 2 + .12) + UP * .55, p + u * (w / 2 + .12) + UP * .55, p + UP * .95, p + UP * .95, FLAT, rc, n=n)
-            dt.face(p - u * .12 + n * .02, u, .22, .34, n, FLAT, C(.45, .32, .26)); dt.face(p + u * (w / 2 - .3) + n * .02 + UP * .28, u, .16, .14, n, FLAT, C(.98, .92, .62))
+            dt.face(p - u * .12 + n * .03, u, .22, .34, n, FLAT, C(.45, .32, .26)); dt.face(p + u * (w / 2 - .3) + n * .03 + UP * .28, u, .16, .14, n, FLAT, C(.98, .92, .62))
         else:                      # 圆树
             h = rng.uniform(.35, .6); r = rng.uniform(.26, .4); gc = [C(.20, .58, .32), C(.42, .72, .30), C(.18, .50, .42), C(.95, .62, .70)][int(rng.integers(4))]
-            st.face(p - u * .04, u, .08, h, n, FLAT, C(.55, .36, .24)); disc(st, p + n * .02 + UP * (h + r * .8), u, n, r, gc, 10)
+            st.face(p - u * .04, u, .08, h, n, FLAT, C(.55, .36, .24)); disc(st, p + n * .03 + UP * (h + r * .8), u, n, r, gc, 10)
+
+
+def east_side(st, dt, rng):
+    """东边（SCN-11）：场地推平以后人行道比场地高 1.2 ~ 4.8 米。下面是混凝土挡土墙，围挡站在墙顶，跟着街道分级抬高；墙顶往外多出一截，盖住坎和人行道之间的缝"""
+    street = lambda z: float(np.interp(z, (-29.0, 3.0, 35.0), (1.35, 3.25, 4.75)))      # 世界 x 222、z −332 / −300 / −268 的人行道高 − 场地 0.85
+    n = 14; zs = np.linspace(HZ, -HZ, n + 1); top = [max(street(a), street(b)) + .03 for a, b in zip(zs, zs[1:])]
+    for i, (a, b, y) in enumerate(zip(zs, zs[1:], top)):
+        cube(st, HX - .15, 0, b, HX + .55, y, a, CONC, "WET", FLAT, .7, CONCD)
+        for k in range(1, int(y / 1.2) + 1): cube(dt, HX - .18, k * 1.2 - .03, b, HX - .15, k * 1.2, a, CONCD, "W")      # 模板缝
+        hoard_run(st, dt, (HX, y, a), (HX, y, b), X, rng, mural=((.5, a - b - .5),) if i % 4 in (1, 2) else (), brace=False)
+        st.solid((HX + .1, 0, (a + b) / 2), (a - b, y + HH, .7), pi / 2)
+    for i, z in enumerate(zs):
+        lo, hi = min(top[max(i - 1, 0)], top[min(i, n - 1)]), max(top[max(i - 1, 0)], top[min(i, n - 1)])
+        st.box((HX, lo - .02, z), (.3, hi - lo + HH + .17, .3), 0, FLAT, C(.82, .83, .84))
+        if hi - lo > .01: cube(st, HX - .15, lo, z - .01, HX + .55, hi, z + .01, CONC, "SN")      # 墙顶分级的小立面
+    cube(st, HX - .15, 0, -HZ - .02, HX + .55, top[-1], -HZ, CONC, "N"); cube(st, HX - .15, 0, HZ, HX + .55, top[0], HZ + .02, CONC, "S")
 
 
 def hoarding(st, dt, rng):
     fz, bz = HZ, -HZ
     hoard_run(st, dt, (-HX, 0, fz), (GX0 - .2, 0, fz), Z, rng, mural=((1.0, 22.0), (25.0, 39.4)))
     hoard_run(st, dt, (GX1 + .2, 0, fz), (HX, 0, fz), Z, rng, mural=((6.0, 32.0),))
-    hoard_run(st, dt, (HX, 0, fz), (HX, 0, bz), X, rng, mural=((4.0, 30.0),))
+    east_side(st, dt, rng)
     hoard_run(st, dt, (HX, 0, bz), (-HX, 0, bz), -Z, rng)
     hoard_run(st, dt, (-HX, 0, bz), (-HX, 0, fz), -X, rng, mural=((40.0, 66.0),))
-    for x in (-HX, HX):
+    for x in (-HX,):
         for z in (-HZ, HZ): st.box((x, 0, z), (.3, HH + .15, .3), 0, FLAT, C(.82, .83, .84))
 
 
@@ -157,8 +175,8 @@ def gate(st, dt, lamps):
     # 公告板（施工公告）：门左边、围挡外面
     bx0, bx1 = GX0 - 6.6, GX0 - .9; zz = z + .08
     st.box(((bx0 + bx1) / 2, .6, zz + .03), (bx1 - bx0, 1.62, .06), 0, FLAT, C(.95, .95, .94))
-    dt.face((bx0 + .05, 1.98, zz + .065), X, bx1 - bx0 - .1, .2, Z, FLAT, BLUEB)
-    for i in range(4): atlas.put(dt, "notice_%d" % i, (bx0 + .2 + i * 1.0, .78, zz + .07), X, Z, h=1.1, e=.04)
+    dt.face((bx0 + .05, 1.98, zz + .09), X, bx1 - bx0 - .1, .2, Z, FLAT, BLUEB)
+    for i in range(4): atlas.put(dt, "notice_%d" % i, (bx0 + .2 + i * 1.0, .78, zz + .09), X, Z, h=1.1, e=.04)
     # 门右边：法定的工事看板一组（建築計画のお知らせ + 許可票 ×4），贴在围挡上
     zb = z + .1
     text_board(st, dt, (GX1 + .5, .95, zb), 1.9, 1.35, BLUEB, rows=6)
@@ -166,7 +184,7 @@ def gate(st, dt, lamps):
         text_board(st, dt, (GX1 + 2.55 + (i % 2) * .95, 1.0 + (1 - i // 2) * .66, zb), .88, .58, hc, rows=3)
     text_board(st, dt, (GX1 + 4.6, .95, zb), 1.2, 1.35, C(.10, .55, .32), rows=5)
     # 安全第一 绿十字牌
-    gx = bx1 - .95; dt.face((gx, .8, zz + .07), X, .8, 1.1, Z, FLAT, C(.96, .96, .95)); dt.face((gx + .3, 1.12, zz + .09), X, .2, .62, Z, FLAT, C(.10, .62, .32)); dt.face((gx + .09, 1.33, zz + .09), X, .62, .2, Z, FLAT, C(.10, .62, .32))
+    gx = bx1 - .95; dt.face((gx, .8, zz + .09), X, .8, 1.1, Z, FLAT, C(.96, .96, .95)); dt.face((gx + .3, 1.12, zz + .12), X, .2, .62, Z, FLAT, C(.10, .62, .32)); dt.face((gx + .09, 1.33, zz + .12), X, .62, .2, Z, FLAT, C(.10, .62, .32))
     for x in (bx0 + .1, bx1 - .1): dt.box((x, 0, zz + .1), (.08, .6, .08), 0, FLAT, PIPE)
 
 
@@ -178,8 +196,8 @@ def panel_gate(st, dt, x, z, sg, n=5, pw=.95, ph=2.3):
         for f in (1, -1):
             o = a + nn * .03 * f
             st.slab(o, o + u, o + u + UP * ph, o + UP * ph, FLAT, dim(HWH, .82), HWH, n=nn * f)
-            dt.slab(o + nn * .02 * f, o + u + nn * .02 * f, o + u + nn * .02 * f + UP * .3, o + nn * .02 * f + UP * .3, HAZARD, C(1, 1, 1), n=nn * f)
-            dt.slab(o + nn * .02 * f + UP * 1.92, o + u + nn * .02 * f + UP * 1.92, o + u + nn * .02 * f + UP * 2.2, o + nn * .02 * f + UP * 2.2, FLAT, dim(BAND, .95), BAND, n=nn * f)
+            dt.slab(o + nn * .03 * f, o + u + nn * .03 * f, o + u + nn * .03 * f + UP * .3, o + nn * .03 * f + UP * .3, HAZARD, C(1, 1, 1), n=nn * f)
+            dt.slab(o + nn * .03 * f + UP * 1.92, o + u + nn * .03 * f + UP * 1.92, o + u + nn * .03 * f + UP * 2.2, o + nn * .03 * f + UP * 2.2, FLAT, dim(BAND, .95), BAND, n=nn * f)
         st.beam(a, a + UP * ph, .06, .07, FLAT, C(.70, .72, .75))
         dt.tube([a + V(0, -.1, -.05), a + V(0, -.1, .05)], .07, C(.2, .2, .22), k=6)
     st.beam(V(xs[-1], .1, zs[-1]), V(xs[-1], .1 + ph, zs[-1]), .06, .07, FLAT, C(.70, .72, .75))
@@ -189,11 +207,11 @@ def panel_gate(st, dt, x, z, sg, n=5, pw=.95, ph=2.3):
 def text_board(st, dt, o, w, h, head, rows=4, ink=C(.38, .40, .44), frame=C(.80, .82, .84), legs=0.0):
     """工事看板（朝 +z）：白底、色条标题、几行灰条代替文字、细边框；legs > 0 时下面两根腿"""
     o = np.asarray(o, float); st.box(o + V(w / 2, 0, -.02), (w + .06, h + .06, .04), 0, FLAT, frame)
-    dt.face(o + V(.03, .03, .022), X, w - .06, h - .06, Z, FLAT, C(.95, .95, .94)); hh = min(.22, h * .2)
-    dt.face(o + V(.03, h - .03 - hh, .03), X, w - .06, hh, Z, FLAT, head); dt.face(o + V(w * .2, h - .03 - hh * .65, .036), X, w * .6, hh * .3, Z, FLAT, C(.97, .97, .97))
+    dt.face(o + V(.03, .03, .03), X, w - .06, h - .06, Z, FLAT, C(.95, .95, .94)); hh = min(.22, h * .2)
+    dt.face(o + V(.03, h - .03 - hh, .06), X, w - .06, hh, Z, FLAT, head); dt.face(o + V(w * .2, h - .03 - hh * .65, .09), X, w * .6, hh * .3, Z, FLAT, C(.97, .97, .97))
     lh = (h - hh - .14) / (rows * 1.6)
     for r in range(rows):
-        y = h - .1 - hh - (r + 1) * lh * 1.6; dt.face(o + V(.1, y, .03), X, w * .28, lh, Z, FLAT, dim(ink, .8)); dt.face(o + V(.14 + w * .3, y, .03), X, (w - .28 - w * .3) * (.55 + .45 * ((r * 7) % 5) / 4), lh, Z, FLAT, ink)
+        y = h - .1 - hh - (r + 1) * lh * 1.6; dt.face(o + V(.1, y, .06), X, w * .28, lh, Z, FLAT, dim(ink, .8)); dt.face(o + V(.14 + w * .3, y, .06), X, (w - .28 - w * .3) * (.55 + .45 * ((r * 7) % 5) / 4), lh, Z, FLAT, ink)
     if legs > 0:
         for dx in (.15, w - .15): st.box(o + V(dx, -legs, -.06), (.06, legs, .06), 0, FLAT, PIPE)
 
@@ -312,10 +330,10 @@ def scaffold(st, dt):
                 st.face(o + UP * y0 - n * .02, u, w, y1 - y0, -n, FLAT, dim(NETD, .8), NETD)
         st.solid(a3 + u * L / 2 + n * .1, (L, net, .5), yawof(u))
         # 透出来的架子影子：每步一道横、每根立杆一道竖（画在网上）
-        for j in range(1, 13): dt.face(a3 + n * .155 + UP * (j * lift - .05), u, L, .1, n, FLAT, dim(NETG2, .72))
-        for k in range(m + 1): dt.face(a3 + n * .155 + u * (min(k * 1.8, L) - .05), u, .1, net, n, FLAT, dim(NETG2, .72))
-        for f in range(1, NSLAB + 1): dt.face(a3 + n * .135 + UP * (f * FH - .64), u, L, .64, n, FLAT, dim(NETG2, .62), dim(NETG2, .8))
-        for k in range(m): dt.face(a3 + n * .165 + u * (k * 1.8 + .1) + UP * (net - .12), u, min(1.6, L - k * 1.8 - .2), .08, n, FLAT, C(.90, .92, .90))
+        for j in range(1, 13): dt.face(a3 + n * .18 + UP * (j * lift - .05), u, L, .1, n, FLAT, dim(NETG2, .72))
+        for k in range(m + 1): dt.face(a3 + n * .18 + u * (min(k * 1.8, L) - .05), u, .1, net, n, FLAT, dim(NETG2, .72))
+        for f in range(1, NSLAB + 1): dt.face(a3 + n * .15 + UP * (f * FH - .64), u, L, .64, n, FLAT, dim(NETG2, .62), dim(NETG2, .8))
+        for k in range(m): dt.face(a3 + n * .21 + u * (k * 1.8 + .1) + UP * (net - .12), u, min(1.6, L - k * 1.8 - .2), .08, n, FLAT, C(.90, .92, .90))
         # 立杆（只到网顶以上露出来的那段要看清；里面的也画，从楼里看得见）
         for k in range(m + 1):
             s = min(k * 1.8, L)
@@ -336,18 +354,18 @@ def scaffold(st, dt):
         st.face(V(XN + .04, y0, zo + .14), -Z, zo - zi + .14, y1 - y0, X, LATTICE, dim(c, .78), dim(c, .94)); st.face(V(XN + .02, y0, zi), Z, zo - zi + .12, y1 - y0, -X, FLAT, dim(NETD, .8), NETD)
     for j in range(1, 13): dt.face(V(XN + .075, j * lift - .05, zo + .14), -Z, zo - zi + .14, .1, X, FLAT, dim(NETG2, .72))
     # 网上的横幅：白底绿十字（安全第一）、蓝色竖幅
-    o = V(-29.4, 9.5, zo + .17); dt.face(o, X, 4.2, 5.6, Z, FLAT, C(.95, .95, .94)); dt.face(o + V(1.65, 1.5, .02), X, .9, 3.0, Z, FLAT, C(.10, .60, .32)); dt.face(o + V(.6, 2.55, .02), X, 3.0, .9, Z, FLAT, C(.10, .60, .32))
+    o = V(-29.4, 9.5, zo + .24); dt.face(o, X, 4.2, 5.6, Z, FLAT, C(.95, .95, .94)); dt.face(o + V(1.65, 1.5, .03), X, .9, 3.0, Z, FLAT, C(.10, .60, .32)); dt.face(o + V(.6, 2.55, .03), X, 3.0, .9, Z, FLAT, C(.10, .60, .32))
     # 完成予想図（大看板）：白框、天蓝渐变、做好的楼（浅灰 + 蓝玻璃窗格）、树、上沿蓝条
-    o = V(-40.4, 6.0, zo + .17); W_, H_ = 9.0, 7.0; f = lambda x, y, d: o + V(x, y, d)
-    st.face(o, X, W_, H_, Z, FLAT, C(.95, .95, .94)); dt.face(f(.25, .25, .02), X, W_ - .5, H_ - 1.3, Z, FLAT, C(.86, .93, .98), C(.52, .75, .94))
-    dt.face(f(0, H_ - .9, .02), X, W_, .9, Z, FLAT, BLUEB); dt.face(f(.4, H_ - .62, .04), X, 3.2, .34, Z, FLAT, C(.95, .95, .95))
+    o = V(-40.4, 6.0, zo + .24); W_, H_ = 9.0, 7.0; f = lambda x, y, d: o + V(x, y, d)
+    st.face(o, X, W_, H_, Z, FLAT, C(.95, .95, .94)); dt.face(f(.25, .25, .03), X, W_ - .5, H_ - 1.3, Z, FLAT, C(.86, .93, .98), C(.52, .75, .94))
+    dt.face(f(0, H_ - .9, .03), X, W_, .9, Z, FLAT, BLUEB); dt.face(f(.4, H_ - .62, .06), X, 3.2, .34, Z, FLAT, C(.95, .95, .95))
     bx, bw, bh = 2.6, 3.6, 5.2
-    dt.face(f(bx, .25, .04), X, bw, bh, Z, FLAT, C(.80, .82, .85), C(.94, .94, .94)); dt.face(f(bx + bw, .25, .04), X, .6, bh - .5, Z, FLAT, C(.62, .66, .72))
+    dt.face(f(bx, .25, .06), X, bw, bh, Z, FLAT, C(.80, .82, .85), C(.94, .94, .94)); dt.face(f(bx + bw, .25, .06), X, .6, bh - .5, Z, FLAT, C(.62, .66, .72))
     for r in range(8):
-        for q in range(4): dt.face(f(bx + .25 + q * .85, .7 + r * .58, .06), X, .65, .38, Z, FLAT, C(.30, .52, .78), C(.56, .74, .92))
-    dt.face(f(bx - .1, .25 + bh, .06), X, bw + .2, .16, Z, FLAT, C(.70, .72, .75))
-    for x, r in ((1.0, .55), (1.8, .45), (7.4, .6), (8.1, .42)): disc(dt, f(x, .25 + r * 1.3, .08), X, Z, r, C(.30, .64, .36), 10); dt.face(f(x - .05, .25, .07), X, .1, r * .8, Z, FLAT, C(.5, .34, .24))
-    dt.face(f(.25, .25, .07), X, W_ - .5, .35, Z, FLAT, C(.62, .64, .66))
+        for q in range(4): dt.face(f(bx + .25 + q * .85, .7 + r * .58, .09), X, .65, .38, Z, FLAT, C(.30, .52, .78), C(.56, .74, .92))
+    dt.face(f(bx - .1, .25 + bh, .09), X, bw + .2, .16, Z, FLAT, C(.70, .72, .75))
+    for x, r in ((1.0, .55), (1.8, .45), (7.4, .6), (8.1, .42)): disc(dt, f(x, .25 + r * 1.3, .15), X, Z, r, C(.30, .64, .36), 10); dt.face(f(x - .05, .25, .09), X, .1, r * .8, Z, FLAT, C(.5, .34, .24))
+    dt.face(f(.25, .25, .12), X, W_ - .5, .35, Z, FLAT, C(.62, .64, .66))
     # 楼梯塔（东南角外）：每步一跑斜梁
     sx = xe + .9
     for j in range(nl):
@@ -431,7 +449,7 @@ def crane_top():
         for y in (1.8, 2.3): g.beam((-1.2, y, zc), (cl + .9, y, zc), .04, .04, FLAT, YEL)
     g.beam(ap - V(0, .3, 0), (cl + 1.5, 1.6, 0), .07, .07, FLAT, C(.55, .55, .58))
     # 平衡臂侧面的看板（蓝底白条，不写字）
-    for sg in (1, -1): g.face((-4.8 if sg > 0 else -11.8, 2.0, 1.36 * sg), X * sg, 7.0, 1.6, Z * sg, FLAT, BLUEB); g.face((-4.6 if sg > 0 else -11.6, 2.5, 1.38 * sg), X * sg, 6.6, .3, Z * sg, FLAT, C(.95, .95, .95))
+    for sg in (1, -1): g.face((-4.8 if sg > 0 else -11.8, 2.0, 1.38 * sg), X * sg, 7.0, 1.6, Z * sg, FLAT, BLUEB); g.face((-4.6 if sg > 0 else -11.6, 2.5, 1.41 * sg), X * sg, 6.6, .3, Z * sg, FLAT, C(.95, .95, .95))
     g.prism((cl + .3, 2.2, 0), 8, .2, .1, .3, FLAT, REDL)
     cube(g, 4.0, yb - .55, -.35, 4.8, yb - .05, .35, C(.3, .32, .35), "SNEWT"); g.flat((4.05, yb - .56, -.3), (4.75, yb - .56, -.3), (4.75, yb - .56, .3), (4.05, yb - .56, .3), -UP, FLAT, C(1., .96, .85, .95))
     return g
@@ -440,7 +458,6 @@ def crane_top():
 # ================================================================ 施工区：挡土墙圈 + 泥地 + 土堆 + H 钢桩 + 护栏
 def pit(st, dt, rng):
     x0, x1, z0, z1 = PX0, PX1, PZ0, PZ1; t = .3; hw = 1.2
-    hz(st, x0 + t / 2, z0 + t / 2, x1 - t / 2, z1 - t / 2, .045, MUD, ASPHALT)
     segs = [((x0, z0), (x1, z0)), ((x1, z0), (x1, z1)), ((x1, z1), (PGX1, z1)), ((PGX0, z1), (x0, z1)), ((x0, z1), (x0, z0))]
     for (ax, az), (bx, bz) in segs:
         a = V(ax, 0, az); b = V(bx, 0, bz); L = float(np.linalg.norm(b - a)); u = (b - a) / L; c = a + u * L / 2
@@ -453,11 +470,10 @@ def pit(st, dt, rng):
     for x in np.arange(x0 + 1.2, x1 - .5, 2.4):
         for zz in (z0 + .35,): dt.box((x, 0, zz), (.3, hw + .25, .3), 0, FLAT, C(.36, .38, .42))
     for z in np.arange(z0 + 1.2, z1 - .5, 2.4): dt.box((x1 - .35, 0, z), (.3, hw + .25, .3), 0, FLAT, C(.36, .38, .42))
-    # 土堆（低多边形圆锥）、水洼
+    # 土堆（低多边形圆锥；水洼在 floor_spec 里）
     for (x, z, r, h) in ((36.0, -24.0, 4.2, 2.4), (30.0, -27.0, 2.6, 1.4), (20.0, -25.0, 3.0, 1.2)):
         st.prism((x, .04, z), 9, r, r * .25, h, SOIL, C(.70, .60, .56), C(.82, .72, .66), rot=rng.uniform(0, 1))
         st.solid((x, 0, z), (r * 1.1, h * .8, r * 1.1))
-    for (x, z, w, d) in ((22.0, -14.0, 3.2, 2.0), (34.0, -10.0, 2.0, 1.4)): hz(dt, x, z, x + w, z + d, .065, C(.30, .34, .40))
     # 沉砂槽、敷鉄板
     for k in range(4): plate(st, (PGX0 + 3.0, .06, z1 - 2.0 - k * 3.1), 0)
 
@@ -486,14 +502,14 @@ def offices(st, dt, rng, lamps):
             # 框：四角柱 + 上下梁（蓝灰）
             for xx in (x0 + .06, x1 - .06):
                 dt.box((xx, y, z1 + .02), (.14, UH, .1), 0, FLAT, FRAME)
-            dt.box(((x0 + x1) / 2, y, z1 + .02), (UL, .16, .1), 0, FLAT, FRAME); dt.box(((x0 + x1) / 2, y + UH - .18, z1 + .02), (UL, .18, .1), 0, FLAT, FRAME)
+            dt.box(((x0 + x1) / 2, y, z1 + .02), (UL, .16, .1), 0, FLAT, FRAME); dt.box(((x0 + x1) / 2, y + UH - .21, z1 + .02), (UL, .18, .1), 0, FLAT, FRAME)
         st.solid((OX0 + 1.5 * UL, y, OZ), (3 * UL, UH, UD))
     # 底下垫的混凝土块（集装箱不落地，架在 0.25 米的块上）+ 东端墙上一扇小窗、一块所名牌
     for x in np.linspace(OX0 + .3, OX0 + 3 * UL - .3, 7):
         for z in (z0 + .3, z1 - .3): st.box((x, 0, z), (.45, .25, .45), 0, CONCRETE, C(.66, .66, .64), C(.78, .78, .76))
     xe_ = OX0 + 3 * UL
     for lv in range(2):
-        y = lv * UH + .25; o = V(xe_ + .02, y + 1.1, OZ + .5); atlas.put(dt, "win_frost", o, -Z, X, w=1.0, h=.9, e=.3)
+        y = lv * UH + .25; o = V(xe_ + .03, y + 1.1, OZ + .5); atlas.put(dt, "win_frost", o, -Z, X, w=1.0, h=.9, e=.3)
         dt.box((xe_ + .03, y + 1.05, OZ), (.06, .05, 1.1), 0, FLAT, C(.75, .77, .80))
     # 南面空调外机
     for k, (x, y) in enumerate(((OX0 + .9, 0), (OX0 + UL + 2.4, 0), (OX0 + 2 * UL + 1.0, 0))): ac(dt, (x, .0, z1 + .4))
@@ -512,7 +528,6 @@ def offices(st, dt, rng, lamps):
         y = wy * (i + 1) / nst; zz = za + (zb - za) * (i + .5) / nst
         dt.box(((sx0 + sx1) / 2, y - .05, zz), (sx1 - sx0, .05, (zb - za) / nst + .04), 0, FLAT, C(.58, .60, .63))
     for x in (sx0, sx1): dt.beam((x, 0, za), (x, wy, zb), .06, .22, FLAT, FRAME); dt.beam((x, .9, za), (x, wy + .9, zb), .04, .04, FLAT, FRAME)
-    hz(dt, sx0, za - .6, sx1, za, .04, C(.6, .6, .62))
     st.solid(((sx0 + sx1) / 2, 0, (za + zb) / 2), (zb - za, .05, sx1 - sx0), -pi / 2, h2=wy)
     dt.box((sx1 + .25, 0, zb), (.1, wy + 1.1, .1), 0, FLAT, FRAME)
     # 门灯、标志
@@ -522,7 +537,7 @@ def offices(st, dt, rng, lamps):
     # 仮設トイレ ×2 + 洗手台
     for k in range(2):
         x = OX0 + 3 * UL + 3.0 + k * 1.15; cube(st, x, 0, z1 - 1.2, x + 1.05, 2.35, z1, C(.25, .50, .82), "SNEWT", lo=.8, top=C(.92, .92, .92))
-        dt.face((x + .12, .1, z1 + .02), X, .8, 1.95, Z, FLAT, C(.92, .93, .94)); dt.face((x + .55, 1.0, z1 + .04), X, .12, .08, Z, FLAT, C(.85, .2, .2))
+        dt.face((x + .12, .1, z1 + .03), X, .8, 1.95, Z, FLAT, C(.92, .93, .94)); dt.face((x + .55, 1.0, z1 + .06), X, .12, .08, Z, FLAT, C(.85, .2, .2))
     st.solid((OX0 + 3 * UL + 4.1, 0, z1 - .6), (2.3, 2.35, 1.2))
 
 
@@ -542,15 +557,14 @@ def excavator(rng, swing=.5):
     cube(g, -.75, .45, -1.0, .75, .85, 1.0, C(.25, .25, .27), "SNEWT"); g.prism((0, .85, 0), 12, .85, .85, .2, FLAT, C(.3, .3, .32))
     u = G()
     cube(u, -1.2, 1.05, -1.6, 1.2, 1.85, 1.2, EXC, "SNEWT", lo=.85)
-    u.tube([(-1.2, 1.55, -1.6), (1.2, 1.55, -1.6)], .5, dim(EXC, .9), k=10)
+    u.tube([(-1.14, 1.55, -1.6), (1.14, 1.55, -1.6)], .5, dim(EXC, .9), k=10)
     cube(u, .05, 1.85, -1.7, 1.2, 2.25, -.2, dim(EXC, .95), "SNEWT"); cube(u, .2, 2.25, -1.1, .4, 2.6, -.9, C(.25, .25, .27), "SNEWT")
     for xx in (-1.15, .9): u.beam((xx, 2.25, -1.5), (xx, 2.25, -.3), .04, .04, FLAT, YEL)
     # 驾驶室（左前）
     cx0, cx1, cz0, cz1 = -1.15, -.15, -.5, 1.15
     cube(u, cx0, 1.85, cz0, cx1, 3.35, cz1, C(.30, .32, .34), "NT", lo=.9)
     for (o, uu, w, n) in (((cx0, 1.85, cz1), X, cx1 - cx0, Z), ((cx0, 1.85, cz0), Z, cz1 - cz0, -X), ((cx1, 1.85, cz1), -Z, cz1 - cz0, X)):
-        o = V(*o); u.face(o, uu, w, 1.5, n, FLAT, EXC, EXC); u.face(o + n * .02 + uu * .08 + UP * .35, uu, w - .16, 1.05, n, FLAT, GLASS, C(.30, .40, .50))
-    u.face((cx0, 1.85, cz1), X, cx1 - cx0, .35, Z, FLAT, dim(EXC, .9))
+        o = V(*o); u.face(o, uu, w, 1.5, n, FLAT, EXC, EXC); u.face(o + n * .03 + uu * .08 + UP * .35, uu, w - .16, 1.05, n, FLAT, GLASS, C(.30, .40, .50))
     # 大臂 + 小臂 + 铲斗 + 油缸
     b0 = V(.35, 1.7, 1.0); b1 = V(.35, 4.6, 3.6); b2 = V(.35, 1.6, 5.9)
     u.beam(b0, b1, .42, .55, FLAT, EXC, dim(EXC, 1.04)); u.beam(b1, b2, .32, .42, FLAT, EXC)
@@ -571,11 +585,11 @@ def dump_truck(rng):
     g.flat((-1.0, 2.55, 1.5), (1.0, 2.55, 1.5), (1.0, 2.55, 2.55), (-1.0, 2.55, 2.55), UP, FLAT, wc)
     g.slab((-1.0, 2.55, 2.55), (1.0, 2.55, 2.55), (1.0, 1.65, 3.0), (-1.0, 1.65, 3.0), FLAT, GLASS, C(.34, .44, .56), n=V(0, .4, 1))
     g.face((-1.0, .75, 3.0), X, 2.0, .9, Z, FLAT, dim(wc, .85), wc)
-    for sx in (-1, 1): g.face((sx * 1.01, 1.6, 2.4 if sx > 0 else 1.7), -Z * sx, .7, .75, X * sx, FLAT, GLASS, C(.34, .44, .56))
-    for sx in (-1, 1): g.face((sx * 1.015, 1.1, 3.0 if sx > 0 else 1.5), -Z * sx, 1.5, .14, X * sx, FLAT, C(.20, .48, .30))
-    g.face((-1.0, 1.1, 3.02), X, 2.0, .14, Z, FLAT, C(.20, .48, .30)); g.face((-.6, .95, 3.03), X, 1.2, .12, Z, FLAT, C(.3, .3, .32))
+    for sx in (-1, 1): g.face((sx * 1.03, 1.6, 2.4 if sx > 0 else 1.7), -Z * sx, .7, .75, X * sx, FLAT, GLASS, C(.34, .44, .56))
+    for sx in (-1, 1): g.face((sx * 1.03, 1.1, 3.0 if sx > 0 else 1.5), -Z * sx, 1.5, .14, X * sx, FLAT, C(.20, .48, .30))
+    g.face((-1.0, 1.1, 3.03), X, 2.0, .14, Z, FLAT, C(.20, .48, .30)); g.face((-.6, .95, 3.06), X, 1.2, .12, Z, FLAT, C(.3, .3, .32))
     cube(g, -1.05, .45, 2.9, 1.05, .75, 3.15, C(.55, .57, .6), "SEWT")
-    for sx in (-.82, .82): g.face((sx - .13, .9, 3.03), X, .26, .14, Z, FLAT, E(C(.98, .96, .86), .5))
+    for sx in (-.82, .82): g.face((sx - .13, .9, 3.06), X, .26, .14, Z, FLAT, E(C(.98, .96, .86), .5))
     # 荷台 + 土
     bz0, bz1 = -3.2, 1.35; by = 1.05
     cube(g, -1.05, by, bz0, 1.05, by + .12, bz1, C(.35, .37, .40), "SNEWTB")
@@ -655,7 +669,7 @@ def hoist(st, dt, lamps):
     for f in range(1, 7): dt.beam((x - .4, f * FH, z), (BX1 + .35, f * FH, z), .1, .1, FLAT, PIPE)
     cy = FH * 2; cx0 = x + .5
     cube(st, cx0, cy, z - 1.4, cx0 + 1.7, cy + 2.3, z + 1.4, C(.92, .78, .18), "SNEWT", lo=.85)
-    dt.face((cx0 + 1.72, cy + 1.0, z + 1.2), -Z, 2.4, 1.0, X, FLAT, C(.30, .32, .34)); dt.face((cx0 + 1.74, cy + .1, z + 1.3), -Z, 2.6, .35, X, HAZARD, C(1, 1, 1))
+    dt.face((cx0 + 1.73, cy + 1.0, z + 1.2), -Z, 2.4, 1.0, X, FLAT, C(.30, .32, .34)); dt.face((cx0 + 1.76, cy + .1, z + 1.3), -Z, 2.6, .35, X, HAZARD, C(1, 1, 1))
     cube(st, x - 1.2, 0, z - 1.6, x + 2.6, .25, z + 1.6, C(.6, .6, .62), "SNEWT")
     dt.prism((x, top, z), 8, .1, .06, .2, FLAT, REDL)
 
@@ -664,11 +678,11 @@ def mixer(rng):
     """生コン車（ミキサー車）：白车头、斜置的搅拌罐（白 + 橙色螺旋带）"""
     g = G(); wc = C(.93, .93, .91)
     cube(g, -.45, .55, -3.4, .45, .8, 2.6, C(.18, .18, .2), "SNEWT")
-    cube(g, -1.05, .75, 1.4, 1.05, 2.6, 3.0, wc, "NEWT", lo=.82)
+    cube(g, -1.05, .75, 1.4, 1.05, 2.6, 3.0, wc, "NEW", lo=.82)
     g.face((-1.05, .75, 3.0), X, 2.1, .95, Z, FLAT, dim(wc, .85), wc); g.slab((-1.05, 1.7, 3.0), (1.05, 1.7, 3.0), (1.05, 2.6, 2.6), (-1.05, 2.6, 2.6), FLAT, GLASS, C(.34, .44, .56), n=V(0, .4, 1))
     g.flat((-1.05, 2.6, 1.4), (1.05, 2.6, 1.4), (1.05, 2.6, 2.6), (-1.05, 2.6, 2.6), UP, FLAT, wc)
-    for sx in (-1, 1): g.face((sx * 1.06, 1.65, 2.6 if sx > 0 else 1.8), -Z * sx, .8, .7, X * sx, FLAT, GLASS, C(.34, .44, .56)); g.face((sx * 1.065, 1.15, 3.0 if sx > 0 else 1.4), -Z * sx, 1.6, .16, X * sx, FLAT, ORANGE)
-    for sx in (-.82, .82): g.face((sx - .13, .95, 3.02), X, .26, .14, Z, FLAT, E(C(.98, .96, .86), .5))
+    for sx in (-1, 1): g.face((sx * 1.08, 1.65, 2.6 if sx > 0 else 1.8), -Z * sx, .8, .7, X * sx, FLAT, GLASS, C(.34, .44, .56)); g.face((sx * 1.08, 1.15, 3.0 if sx > 0 else 1.4), -Z * sx, 1.6, .16, X * sx, FLAT, ORANGE)
+    for sx in (-.82, .82): g.face((sx - .13, .95, 3.03), X, .26, .14, Z, FLAT, E(C(.98, .96, .86), .5))
     P = [V(0, 1.75, -3.3), V(0, 1.95, -2.4), V(0, 2.25, -.6), V(0, 2.45, .6), V(0, 2.55, 1.1)]; R = [.45, 1.05, 1.2, .9, .4]
     g.tube(P, R, wc, k=12)
     for t in np.linspace(.1, .85, 6): q = P[0] + (P[3] - P[0]) * t; g.tube([q + V(0, 0, -.12), q + V(0, 0, .12)], float(np.interp(t, [0, .25, .7, .9], [.5, 1.08, 1.22, .95])), ORANGE, k=12)
@@ -696,7 +710,7 @@ def shed(st, dt, p, w=10.0, d=6.0, hf=3.7, hb=3.2):
     p = np.asarray(p, float); x0, x1, z0, z1 = p[0] - w / 2, p[0] + w / 2, p[2] - d / 2, p[2] + d / 2; rc = C(.66, .75, .84)
     for x in (x0 + .15, p[0], x1 - .15):
         for z, h in ((z0 + .15, hb), (z1 - .15, hf)): st.box((x, 0, z), (.2, h, .2), 0, FLAT, C(.42, .46, .52), C(.50, .54, .60))
-    for z, h in ((z0 + .15, hb), (z1 - .15, hf)): st.box((p[0], h - .3, z), (w, .3, .2), 0, FLAT, C(.42, .46, .52))
+    for z, h in ((z0 + .15, hb), (z1 - .15, hf)): st.box((p[0], h - .3, z), (w, .3, .3), 0, FLAT, C(.42, .46, .52))
     a, b, c_, e = V(x0 - .3, hb + .05, z0 - .4), V(x1 + .3, hb + .05, z0 - .4), V(x1 + .3, hf + .05, z1 + .4), V(x0 - .3, hf + .05, z1 + .4)
     st.slab(e, c_, b, a, CORRUG, dim(rc, .9), rc, n=UP); st.slab(a, b, c_, e, FLAT, C(.40, .44, .50), n=-UP)
     st.slab(e, c_, c_ - V(0, .25, 0), e - V(0, .25, 0), FLAT, C(.94, .94, .93), n=Z); st.slab(a, b, b - V(0, .2, 0), a - V(0, .2, 0), FLAT, C(.80, .82, .84), n=-Z)
@@ -710,7 +724,7 @@ def shed(st, dt, p, w=10.0, d=6.0, hf=3.7, hb=3.2):
         for b in range(6): dt.beam((x - 1.8, .9, p[2] + .05 + b * .1), (x + 1.8, .9, p[2] + .05 + b * .1), .04, .04, FLAT, RUST)
     cube(dt, p[0] - .6, 0, p[2] - 1.9, p[0] + .6, .9, p[2] - 1.1, C(.20, .52, .36), "SNEWT", lo=.8); dt.prism((p[0], .9, p[2] - 1.5), 8, .3, .3, .06, FLAT, C(.6, .62, .65))
     for k in range(5): dt.tube([(x0 + 1.0 + k * .12, .05, z0 + 1.0), (x0 + 1.0 + k * .12, .05, z0 + 1.6), (x0 + 1.6 + k * .12, .05, z0 + 1.6)], .03, RUST, k=4)
-    dt.box((x1 - 1.2, 2.3, z1 - .15), (1.8, .6, .04), 0, FLAT, C(.95, .95, .94)); dt.face((x1 - 2.05, 2.4, z1 - .12), X, .5, .4, Z, FLAT, C(.10, .60, .32))
+    dt.box((x1 - 1.2, 2.3, z1 - .15), (1.8, .6, .04), 0, FLAT, C(.95, .95, .94)); dt.face((x1 - 2.05, 2.4, z1 - .10), X, .5, .4, Z, FLAT, C(.10, .60, .32))
     for x in (x0 + 2.5, x1 - 2.5): dt.box((x, hf - .45, z1 - .6), (1.4, .08, .16), 0, FLAT, C(1., .97, .88, .9))
 
 
@@ -767,16 +781,21 @@ def hsteel_pile(dt, p, yaw, n=6, L=8.0):
 
 
 # ================================================================ 场地地面：碎石压实地 + 敷鉄板车道
+def floor_spec():
+    """场地这张地：(矩形, 高, 层号, 颜色, 嵌在里面的色块)。碎石地、压实的车道、车轮印、泥地、水洼拼成一张面，不再一层压一层隔 1.5 / 2.5 厘米（SCN-11）。
+       bake_up 按高度图把埋在坡下的那部分挖掉再画"""
+    t = .15; h = lambda q, c: (*q, (ASPHALT, c)); lane = C(.66, .64, .61); rut = C(.56, .55, .53)
+    return ((-HX + .1, -HZ + .1, HX - .1, HZ - .1), .08, ASPHALT, SITE, [
+        h((GX0 - 2.6, 1.0, GX1 + 2.6, HZ - .4), lane), h((GX1 + 2.6, 2.6, 30.0, 6.6), lane), h((-40.0, -9.5, -8.0, 7.5), C(.72, .67, .60)), h((-2.0, -14.0, 14.0, -1.5), C(.70, .67, .63)),      # 压实的车道（比场地深一点、偏冷）、材料区的砂石地
+        *[h((x - .3, -6, x + .3, HZ - 1), rut) for x in (GX0 - 1.2, GX1 + 1.2)],                                                                                   # 车轮印
+        h((PX0 + t, PZ0 + t, PX1 - t, PZ1 - t), MUD), *[(x, z, x + w, z + d, (FLAT, C(.30, .34, .40))) for x, z, w, d in ((22.0, -14.0, 3.2, 2.0), (34.0, -10.0, 2.0, 1.4))],      # 施工区泥地、水洼
+        (OX0 + 3 * UL + .2, OZ - UD / 2 - 5.2, OX0 + 3 * UL + 1.2, OZ - UD / 2 - 4.6, (FLAT, C(.6, .6, .62)))])                                                    # 办公室外楼梯脚下的垫板
+
+
 def ground(st, dt, rng):
-    hz(st, -HX + .1, -HZ + .1, HX - .1, HZ - .1, .03, SITE, ASPHALT)
-    for k in range(10): plate(st, ((GX0 + GX1) / 2, .05, HZ - 1.6 - k * 3.05), 0)
-    for k in range(6): plate(st, (GX1 + 2.0 + k * 3.05, .05, 4.6), pi / 2)
-    # 车轮印 + 白线（停车位）
-    for x in (GX0 - 1.2, GX1 + 1.2): hz(dt, x - .3, -6, x + .3, HZ - 1, .07, C(.56, .55, .53), ASPHALT)
-    # 压实的车道（比场地深一点、偏冷）、材料区的砂石地
-    for (x0, z0, x1, z1, c) in ((GX0 - 2.6, 1.0, GX1 + 2.6, HZ - .4, C(.66, .64, .61)), (GX1 + 2.6, 2.6, 30.0, 6.6, C(.66, .64, .61)),
-                                (-40.0, -9.5, -8.0, 7.5, C(.72, .67, .60)), (-2.0, -14.0, 14.0, -1.5, C(.70, .67, .63))):
-        hz(st, x0, z0, x1, z1, .045, c, ASPHALT)
+    st.solid((0, 0, 0), (2 * HX - .2, .08, 2 * HZ - .2))      # 场地面比地形高 8 厘米（不然两张面咬着闪），脚踩在场地面上
+    for k in range(10): plate(st, ((GX0 + GX1) / 2, .10, HZ - 1.6 - k * 3.05), 0)
+    for k in range(6): plate(st, (GX1 + 2.0 + k * 3.05, .10, 4.6), pi / 2)
 
 
 def build(seed=0):
@@ -800,7 +819,7 @@ def build(seed=0):
     hsteel_pile(dt, (20.0, .03, 27.0), 0.0)
     arrowboard(dt, (GX1 + 8.0, 0, HZ + 2.4), 0.0, flip=True)
     top = crane_top()
-    return {"size": (90.0, 70.0), "static": st, "detail": dt,
+    return {"size": (90.0, 70.0), "static": st, "detail": dt, "floor": floor_spec(),
             "anim": [{"type": "spin", "g": top, "pivot": (CRX, CRY, CRZ), "axis": (0.0, 1.0, 0.0), "rpm": 0.3}],
             "lamps": lamps}
 
@@ -830,7 +849,7 @@ CAMS = {
 if __name__ == "__main__":
     from lab import shoot
     import time
-    t = time.time(); d = build(); print("build %.1fs" % (time.time() - t))
+    t = time.time(); d = build(); q, y, l, c, m = d["floor"]; FL.floor(d["static"], q, y, l, c, m); print("build %.1fs" % (time.time() - t))
     top = d["anim"][0]["g"]
     print("tris static %d detail %d top %d  solids %d/%d lamps %d" % (tris(d["static"]), tris(d["detail"]), tris(top), len(d["static"].solids), len(d["detail"].solids), len(d["lamps"])))
     args = sys.argv[1:]; night = 0.0; gl = False; yaw = .9; tag = ""; sun = (.52, .70, .40); ex = ()

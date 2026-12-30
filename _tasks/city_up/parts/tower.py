@@ -187,7 +187,7 @@ def _mast(g):
     # 航空灯：针尖（比针粗一圈，远处也看得见）+ 两层平台四角 + 桅杆根部
     g.prism(V(0, Y0 + TIP - .9, 0), 8, .42, .42, .9, FLAT, RED, RED, cap=True)
     for yy, rr in ((Yb + 11.0, 3.1), (Yb + 26.5, 2.0), (Yb + 3.2, 3.15)):
-        for q in range(4): a = q * TAU / 4; g.box(V(np.cos(a), 0, np.sin(a)) * rr + UP * yy, (.5, .5, .5), a, FLAT, RED, RED)
+        for q in range(4): a = q * TAU / 4; g.box(V(np.cos(a), 0, np.sin(a)) * rr + UP * yy, (.5, .5, .62), a, FLAT, RED, RED)
 
 
 # ================================================================ 台座、大厅、广场（static 的低处部分）
@@ -210,7 +210,7 @@ def _podium(g):
     # 前后大台阶（10 级 × 0.16，踏步 0.35）
     for sg in (1, -1):
         for j in range(10):
-            dd = (10 - j) * .35; z = sg * (A_POD + dd / 2); g.box((0, 0, z), (24, (j + 1) * .16, dd), 0 if sg > 0 else np.pi, FLAT, C(.70, .70, .71), C(.80, .80, .80), top=FLAT, topc=C(.90, .89, .87), sides=13)
+            dd = (10 - j) * .35; z = sg * (A_POD + dd / 2); g.box((0, 0, z), (24, (j + 1) * .16, dd), 0 if sg > 0 else np.pi, FLAT, C(.70, .70, .71), C(.80, .80, .80), top=FLAT, topc=C(.90, .89, .87), sides=1)      # 两头贴着挡墙，侧面不画（SCN-11）
         # 台阶两侧的挡墙（台座里伸出来）
         for x in (-12.6, 12.6): g.bevel((x, 0, sg * (A_POD + 1.75)), (1.2, Y0 + .1, 3.5), 0, CONCRETE, C(.78, .78, .80), .05)
 
@@ -249,7 +249,7 @@ def _hall(g):
     g.slab(P[3], P[2], P[2] + UP * .45, P[3] + UP * .45, FLAT, C(.86, .88, .90), n=V(0, 0, 1))
     g.slab(P[3] + V(0, .12, .02), P[2] + V(0, .12, .02), P[2] + V(0, .3, .02), P[3] + V(0, .3, .02), FLAT, CYAN, n=V(0, 0, 1))                       # 前沿灯带
     for xx in (-2.5, 0, 2.5):                                                                                                                  # 雨棚底灯条
-        g.slab(V(xx - .12, ya - .02, z0 + 1), V(xx + .12, ya - .02, z0 + 1), V(xx + .12, yb - .02 - .02, z1 - .8), V(xx - .12, yb - .04, z1 - .8), FLAT, LINE, n=-UP)
+        a, b = (ya + (yb - ya) * (z - z0) / (z1 - z0) - .035 for z in (z0 + 1, z1 - .8)); g.slab(V(xx - .12, a, z0 + 1), V(xx + .12, a, z0 + 1), V(xx + .12, b, z1 - .8), V(xx - .12, b, z1 - .8), FLAT, LINE, n=-UP)      # 顺着雨棚的坡，处处离底面 3.5 厘米
     for zz in (22.0, 30.4):
         for sx in (-1, 1): yt = ya + (yb - ya) * (zz - z0) / (z1 - z0); g.beam(V(sx * (w / 2 - .5), y if zz < 30 else y - .0, zz), V(sx * (w / 2 - .5), yt, zz), .26, .26, FLAT, C(.82, .84, .88))
 
@@ -268,13 +268,12 @@ def _rsub(r, cut):
 
 
 def _plaza(g):
-    """120×120 广场铺装：小方石底 + 10 米见方的浅色大石板棋盘（大面有尺度、不像停车格）+ 中轴深色石板带 + 喷泉外圈花岗岩环 + 外沿路缘"""
-    y = .03
-    g.flat(V(-60, y, -60), V(60, y, -60), V(60, y, 60), V(-60, y, 60), UP, PAVE_S, PAVE_C)
+    """120×120 广场铺装：小方石底（就是岛面的 PLAZA，这里不再叠一张，SCN-11）+ 10 米见方的浅色大石板棋盘（大面有尺度、不像停车格）+ 中轴深色石板带 + 喷泉外圈花岗岩环 + 外沿路缘"""
+    y = 0.0
     axes = ((-7, A_POD + 3.5, 7, 60), (-7, -60, 7, -A_POD - 3.5), (-60, -4, -A_POD, 4), (A_POD, -4, 60, 4))
     for x0, z0, x1, z1 in axes:
         g.flat(V(x0, y + .06, z0), V(x1, y + .06, z0), V(x1, y + .06, z1), V(x0, y + .06, z1), UP, SLAB, C(.62, .63, .66))
-    _ring(g, (0, 0, 46), 11.5, 13.5, 0, .16, 32, GRANITE_D, ct=C(.50, .51, .55), inner=True)
+    _ring(g, (0, 0, 46), 11.0, 12.4, 0, .16, 32, GRANITE_D, ct=C(.50, .51, .55), inner=True)      # 外沿离台阶最下一级（z 33.5，也是 .16 高）10 厘米，不压在一起（SCN-11）
     cuts = list(axes) + [(-14, 32, 14, 60), (-36, -34, 36, 34)]
     for ix in range(12):
         for iz in range(12):
@@ -326,7 +325,7 @@ def _bed(g, D, x0, z0, x1, z1, rng, flow=0, trees=0, h=.45):
 
 def _bench(D, p, yaw):
     s = G(); s.box((0, .40, 0), (1.9, .08, .52), 0, WOOD, WOODC, np.clip(dim(WOODC, 1.1), 0, 1), sides=15); s.box((0, .52, -.25), (1.9, .40, .06), 0, WOOD, WOODC, dim(WOODC, 1.05), sides=3)
-    for x in (-.8, .8): s.box((x, 0, -.02), (.08, .40, .50), 0, FLAT, DARKM, METAL, sides=12); s.box((x, .40, -.25), (.07, .52, .06), 0, FLAT, DARKM, METAL, sides=3)
+    for x in (-.8, .8): s.box((x, 0, -.02), (.08, .40, .50), 0, FLAT, DARKM, METAL, sides=12); s.box((x, .40, -.29), (.07, .52, .06), 0, FLAT, DARKM, METAL, sides=3)
     D.add(s, p, yaw)
 
 

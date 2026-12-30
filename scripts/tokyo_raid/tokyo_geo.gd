@@ -25,7 +25,6 @@ const ROOF_N := 30                 # 楼顶刷怪点
 const ROOF_H := [9.0, 48.0]
 const ROOF_FLAT := 5.0             # 点周围这么远的楼顶都得一样平
 const ROOF_GAP := 62.0
-const MAP_PX := 4.0
 ## 小地图 / 信息牌上的地名：[名字, x, z, 半径]，从上往下第一个对上的算
 const PLACES := [["铁塔脚下", 81.0, -1.0, 112.0], ["增上寺", 300.0, 115.0, 95.0], ["东麻布擂台", -215.0, 235.0, 62.0],
 		["麻布台之丘", -300.0, -310.0, 130.0], ["王子饭店", 320.0, -40.0, 75.0], ["芝公园", 225.0, 440.0, 130.0],
@@ -138,41 +137,3 @@ static func _flat_roof(d: TtData, x: float, z: float, top: float) -> bool:
 			if absf(d.solid_top(q.x, q.y) - top) > 0.15 or d.slab_at(q.x, q.y).x < 1.0e8:
 				return false
 	return true
-
-
-# ---------- 小地图底图（俯视：楼按高矮深靛、路浅灰蓝、三圈带底色 + 圈线、铁塔和首都高橙色）----------
-
-func map_tex(_p: Vector3) -> Dictionary:
-	var k := map_id + "|map"
-	if not _pts_cache.has(k):
-		var d: TtData = level.get("data")
-		var n := int(1024.0 / MAP_PX)
-		var buf := PackedByteArray()
-		buf.resize(n * n * 3)
-		var f := focus()
-		var o := 0
-		for j in n:
-			var z := -512.0 + (float(j) + 0.5) * MAP_PX
-			for i in n:
-				var x := -512.0 + (float(i) + 0.5) * MAP_PX
-				var top := d.solid_top(x, z)
-				var t := zone_at(x, z)
-				var c: Color
-				if d.slab_at(x, z).x < 1.0e8:
-					c = Color(1.0, 0.5, 0.3)
-				elif top > -INF:
-					c = Color(0.25, 0.27, 0.42).lerp(Color(0.5, 0.53, 0.74), clampf((top - d.terrain(x, z)) / 90.0, 0.0, 1.0))
-				else:
-					c = Color(0.72, 0.75, 0.84).lerp(TINTS[t], 0.2)
-				var dd := Vector2(x, z).distance_to(f)
-				if absf(dd - R_IN) < MAP_PX * 0.6:
-					c = c.lerp(TINTS[2], 0.85)
-				elif absf(dd - R_MID) < MAP_PX * 0.6:
-					c = c.lerp(TINTS[1], 0.85)
-				buf[o] = int(c.r * 255.0)
-				buf[o + 1] = int(c.g * 255.0)
-				buf[o + 2] = int(c.b * 255.0)
-				o += 3
-		_pts_cache[k] = {"tex": ImageTexture.create_from_image(Image.create_from_data(n, n, false, Image.FORMAT_RGB8, buf)),
-				"center": Vector2.ZERO, "span": 1024.0, "layer": "surface"}
-	return _pts_cache[k]

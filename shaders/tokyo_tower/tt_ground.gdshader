@@ -1,11 +1,10 @@
 shader_type spatial;
-// TT-01 东京铁塔一带的地面（夜，雨后）：按烘好的地类图上色，走游戏的两段式三渲二光照（cel_light），夜里的光靠两样：
+// TT-01 东京铁塔一带的地面（晴夜，SCN-12 起干爽干净：不倒影、不打补丁）：按烘好的地类图上色，走游戏的两段式三渲二光照（cel_light），夜里的光靠两样：
 // · 环境光 = 暗部的紫（tt_level 的 _cel_env），月光从左上来
-// · 烘好的「地面光」贴图 glow（路灯光斑、店面 / 霓虹溢光、铁塔脚下的橙光）：当自发光加，颜色乘一点地面固有色；
-//   沥青是湿的：顺着视线往远处再采几下 glow = 远处的霓虹倒在路面上的影子（硬边），水洼里再映一点粉天
+// · 烘好的「地面光」贴图 glow（路灯光斑、店面 / 霓虹溢光、铁塔脚下的橙光）：当自发光加，颜色乘一点地面固有色
 // 核心 1 米 RGBA：R 地类（0 空地 1 水 3 道路 4 铁路 5 桥 6 建筑 8 沙滩；12-11 草地清空，2 / 7 没有了）、
-//   G 路的距离场（128 = 路边、路里更大、±8 米）、B 石板广场的距离场、A 车行路范围（园路没有路缘 / 盲道 / 边线）
-// paint_tex 0.5 米一格：路面标线的距离场（±1 米）。线、路缘、盲道都从距离场算，近看是锐利的
+//   G 到路边的距离（128 = 路边、路里更大、±4 米；和 paint_tex 一起由 _tasks/worlds/tools/road_edge.py 算）、B 石板广场的距离场、A 车行路范围（园路没有路缘 / 边线）
+// paint_tex 0.5 米一格：路面标线的距离场（±1 米）。线、路缘都从距离场算，近看是锐利的
 // 外圈 16 米 L8：0 城区、1 东京湾
 render_mode cull_back;
 #include "res://shaders/cel/cel_light.gdshaderinc"
@@ -18,7 +17,6 @@ uniform vec2 size_m = vec2(1024.0);
 uniform bool core = true;
 uniform bool srgb_in = true;
 uniform float glow_k = 1.0;
-uniform float wet_k = 1.0;            // 湿路面的倒影
 uniform vec3 arena = vec3(-215.0, 235.0, 44.0);      // 中央擂台：x、z、半径
 uniform vec4 boss = vec4(81.0, -1.4, 88.0, -0.97);      // 铁塔 Boss 场：x、z、半径、铁塔的朝向（弧度）
 uniform vec2 tower_dir = vec2(0.78, -0.62);          // 擂台 → 铁塔（正对铁塔的大街）
@@ -28,7 +26,9 @@ varying vec3 v_wp;
 varying vec3 v_n;
 
 void vertex() {
-	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// 内外圈网格都已烘成世界坐标，分块及合批不再平移。省去逐顶点重复变换，投影仍由引擎处理。
+	// 若以后改用格内坐标或移动地表，须恢复模型变换。pf113c_verify 会检查两条建场路径的全局变换。
+	v_wp = VERTEX;
 	v_n = NORMAL;
 }
 
@@ -54,6 +54,23 @@ float joints(vec2 p, vec2 s, float w, float px) {
 	return (1.0 - smoothstep(w, w + px, e)) * clamp(1.6 - px * 5.0 / min(s.x, s.y), 0.0, 1.0);
 }
 
+// 标线图的三次 B 样条取样：线性过滤取四下。road_edge.py 的 dash() 就是照这个取法解的每格的值，两边要一起改
+float smooth_tap(vec2 uv) {
+	vec2 n = size_m * 2.0;
+	vec2 q = uv * n - 0.5;
+	vec2 i = floor(q);
+	vec2 a = q - i;
+	vec2 b = 1.0 - a;
+	vec2 w1 = (4.0 + a * a * (3.0 * a - 6.0)) / 6.0;
+	vec2 w3 = a * a * a / 6.0;
+	vec2 g0 = b * b * b / 6.0 + w1;
+	vec2 g1 = 1.0 - g0;
+	vec2 p0 = (i - 0.5 + w1 / g0) / n;
+	vec2 p1 = (i + 1.5 + w3 / g1) / n;
+	return g0.y * (g0.x * textureLod(paint_tex, p0, 0.0).r + g1.x * textureLod(paint_tex, vec2(p1.x, p0.y), 0.0).r)
+			+ g1.y * (g0.x * textureLod(paint_tex, vec2(p0.x, p1.y), 0.0).r + g1.x * textureLod(paint_tex, p1, 0.0).r);
+}
+
 float aastep(float e, float x, float px) {
 	return smoothstep(e - px * 0.5, e + px * 0.5, x);
 }
@@ -72,93 +89,81 @@ void fragment() {
 	float slope = 1.0 - clamp(normalize(v_n).y, 0.0, 1.0);
 	vec3 col;
 	vec3 emit = vec3(0.0);
-	float wet = 0.0;
-	float calm = 0.0;                      // 1 = Boss 场里：地面要素净（水洼、倒影收着），别跟招式的预警圈抢
-	float n_big = fbm(p * 0.42);           // 约 70 米一大团
-	float n_mid = fbm(p * 1.9 + 3.7);
-	float n_fine = fbm(p * 11.0 + 1.3);
 
 	if (core) {
+		// G 是照路的中心线算好的准确距离，线性取一次就是一条直线
 		vec4 g = texture(cls_l, uv);
-		float rd = (g.g * 255.0 - 128.0) / 127.0 * 8.0;       // 离路边几米（路里为正）
-		float pz = (g.b * 255.0 - 128.0) / 127.0 * 8.0;
 		float car = smoothstep(0.4, 0.6, g.a);
+		float rd = (g.g * 255.0 - 128.0) / 127.0 * 4.0;       // 离路边几米（路里为正）
+		float pz = (g.b * 255.0 - 128.0) / 127.0 * 8.0 + 1.6;      // 广场往外放 1.6 米：旧园路在图上占的窄槽填平，路盖在上面
 		float near_k = clamp(1.5 - px * 14.0, 0.0, 1.0);      // 近看才有的碎细节
 
-		// ---- 人行道 / 空地：0.6×0.3 的错缝砖 + 3 米一道分格缝，每块砖明暗差一点
+		// ---- 人行道 / 空地：0.6×0.3 的错缝砖 + 3 米一道分格缝，每块砖明暗只差一丝
 		vec2 bp = p;
 		float row = floor(bp.y / 0.3);
 		bp.x += mod(row, 2.0) * 0.3;
-		vec3 walk = vec3(0.47, 0.44, 0.56);
-		walk *= 1.0 + (h2(bp / vec2(0.6, 0.3)) - 0.5) * 0.16 * near_k;
-		walk *= 1.0 + (h2(p / 3.0) - 0.5) * 0.07;
-		walk *= 0.97 + 0.05 * step(0.55, n_mid);
-		walk *= 1.0 - 0.18 * joints(bp, vec2(0.6, 0.3), 0.008, px);
-		walk *= 1.0 - 0.22 * joints(p, vec2(3.0), 0.025, px);
+		vec3 walk = vec3(0.53, 0.52, 0.67);
+		walk *= 1.0 + (h2(bp / vec2(0.6, 0.3)) - 0.5) * 0.04 * near_k;
+		walk *= 1.0 + (h2(p / 3.0) - 0.5) * 0.03;
+		walk *= 1.0 - 0.10 * joints(bp, vec2(0.6, 0.3), 0.008, px);
+		walk *= 1.0 - 0.16 * joints(p, vec2(3.0), 0.025, px);
 
 		// ---- 石板广场（原来的草地）：2.4 米大板，斜着拼两种灰，隔四块一道深色嵌条
 		vec2 q = mat2(vec2(0.7071, 0.7071), vec2(-0.7071, 0.7071)) * p;
 		vec2 cq = floor(q / 2.4);
 		float chk = mod(cq.x + cq.y, 2.0);
-		vec3 slab = mix(vec3(0.40, 0.37, 0.51), vec3(0.45, 0.42, 0.55), chk);
-		slab *= 1.0 + (h2(q / 2.4) - 0.5) * 0.12;
-		slab *= 0.96 + 0.06 * step(0.5, n_mid);
-		slab *= 1.0 - 0.28 * joints(q, vec2(2.4), 0.02, px);
-		slab *= 1.0 - 0.10 * joints(q + 0.6, vec2(1.2), 0.008, px) * step(0.72, h2(q / 2.4 + 91.0));
+		vec3 slab = mix(vec3(0.46, 0.45, 0.60), vec3(0.50, 0.49, 0.64), chk);
+		slab *= 1.0 + (h2(q / 2.4) - 0.5) * 0.03;
+		slab *= 1.0 - 0.16 * joints(q, vec2(2.4), 0.02, px);
 		float inl = joints(q, vec2(19.2), 0.16, px);
-		slab = mix(slab, vec3(0.26, 0.24, 0.37), inl);
-		// 广场收边：一圈深色石条 + 一道浅线
-		slab = mix(slab, vec3(0.27, 0.25, 0.38), band(0.0, 0.9, pz, px));
-		slab = mix(slab, vec3(0.60, 0.57, 0.70), band(0.9, 1.05, pz, px));
+		slab = mix(slab, vec3(0.36, 0.35, 0.50), inl);
 
 		col = mix(walk, slab, aastep(0.0, pz, px));
 		if (cls == 4) col = vec3(0.34, 0.30, 0.36);
 		else if (cls == 8) col = vec3(0.62, 0.56, 0.52);
-
-		// ---- 沥青：细骨料、补过的块、裂缝、井盖、路边石和白边线
-		vec3 asph = vec3(0.235, 0.222, 0.335) * (0.96 + 0.07 * step(0.52, n_big));
-		asph *= 1.0 + (n_fine - 0.5) * 0.55 * near_k;
-		vec2 pc = p / vec2(7.0, 4.5);
-		float patch = step(0.86, h2(pc)) * band(0.12, 0.88, fract(pc.x), px / 7.0) * band(0.15, 0.85, fract(pc.y), px / 4.5);
-		asph *= 1.0 - 0.16 * patch;
-		float crack = (1.0 - smoothstep(0.006, 0.016, abs(fbm(p * 1.3 + 9.0) - 0.5))) * step(0.55, n_big) * near_k;
-		asph *= 1.0 - 0.38 * crack;
-		vec2 mc = floor(p / 21.0);
-		vec2 mo = (mc + 0.25 + 0.5 * vec2(h2(mc + 5.0), h2(mc + 17.0))) * 21.0;
-		float mr = length(p - mo);
-		float man = step(0.45, h2(mc + 31.0)) * car;
-		vec3 mcol = vec3(0.30, 0.28, 0.38) * (0.8 + 0.3 * step(0.5, fract(mr * 9.0)));
-		asph = mix(asph, mcol, man * (1.0 - aastep(0.42, mr, px)));
-		asph = mix(asph, vec3(0.12, 0.11, 0.18), man * band(0.42, 0.47, mr, px));
-		// 园路（不走车的）：浅一点的小方石铺的，不是沥青
-		vec3 path = vec3(0.33, 0.31, 0.43) * (1.0 + (h2(p / 0.9) - 0.5) * 0.14 * near_k) * (1.0 - 0.22 * joints(p, vec2(0.9), 0.015, px));
-		asph = mix(path, asph, car);
-		// 靠边的水沟、白边线；中线（漆磨花了一点）
-		vec3 road = mix(asph, vec3(0.36, 0.34, 0.44), band(0.0, 0.38, rd, px) * car);
-		float worn = 0.72 + 0.28 * step(0.34, fbm(p * 7.0));
-		vec3 white = vec3(0.80, 0.78, 0.88);
-		road = mix(road, white * worn, band(0.75, 0.90, rd, px) * car);
-		float pt = (texture(paint_tex, uv).r * 255.0 - 128.0) / 127.0;
-		road = mix(road, white * worn, aastep(0.0, pt, px));
-		float on_road = aastep(0.0, rd, px);
-		if (cls != 1) {
-			// 路缘石 + 盲道（黄条，路缘往里 1.2 米，凸点）
-			float curb = band(-0.28, 0.0, rd, px) * mix(0.22, 1.0, car);
-			col = mix(col, vec3(0.64, 0.61, 0.72), curb);
-			col = mix(col, col * 0.55, band(-0.34, -0.28, rd, px) * car);
-			float tac = band(-1.75, -1.35, rd, px) * smoothstep(0.5, 0.8, g.a) * step(pz, 0.2);
-			vec2 dt = fract(p / 0.1) - 0.5;
-			col = mix(col, vec3(0.64, 0.53, 0.30) * (1.0 - 0.18 * step(0.30, length(dt)) * near_k), tac);
-			col = mix(col, road, on_road);
-			wet = on_road * mix(0.55, 1.0, car);
-		}
-		if (cls == 1) {
-			// 水面：品红的天光反射 + 一条条硬边的碎光
+		else if (cls == 1) {
+			// 水面：品红的天光反射 + 一条条硬边的碎光（先画，路和路缘盖在上面，岸线就是路缘那条顺的线）
 			float rip = fbm(p * vec2(0.9, 2.6) + vec2(TIME * 0.35, 3.0));
 			col = mix(vec3(0.13, 0.15, 0.34), vec3(0.62, 0.30, 0.62), 0.35);
-			emit += vec3(1.0, 0.55, 0.80) * step(0.62, rip) * 0.25;
-			wet = 0.6;
+			emit += vec3(1.0, 0.55, 0.80) * step(0.62, rip) * step(rd, -0.34) * 0.14;
 		}
+
+		// 路面混色权重为零的像素不需要求井盖与园路砖缝。保留所有隐式导数采样，
+		// 路缘在车道外仍可见，继续沿用原覆盖率，不能跟着省略。
+		float on_road = aastep(0.0, rd, px);
+		vec3 road = vec3(0.0);
+		if (on_road > 0.0) {
+			// ---- 沥青：平涂一色 + 井盖、路边石和白边线（SCN-12：骨料噪点、补丁、裂缝都去掉）
+			vec3 asph = vec3(0.30, 0.30, 0.43);
+			vec2 mc = floor(p / 21.0);
+			vec2 mo = (mc + 0.25 + 0.5 * vec2(h2(mc + 5.0), h2(mc + 17.0))) * 21.0;
+			float mr = length(p - mo);
+			float man = step(0.70, h2(mc + 31.0)) * car;
+			vec3 mcol = vec3(0.35, 0.34, 0.47) * (0.94 + 0.10 * step(0.5, fract(mr * 9.0)));
+			// 井盖和外沿共用同一道抗锯齿边界，只求一次，仍按原顺序混色。
+			float rim = aastep(0.42, mr, px);
+			asph = mix(asph, mcol, man * (1.0 - rim));
+			asph = mix(asph, vec3(0.23, 0.22, 0.34), man * (rim * (1.0 - aastep(0.47, mr, px))));
+			// 园路（不走车的）：浅一点的小方石铺的，不是沥青
+			vec3 path = vec3(0.42, 0.41, 0.55) * (1.0 + (h2(p / 0.9) - 0.5) * 0.04 * near_k) * (1.0 - 0.14 * joints(p, vec2(0.9), 0.015, px));
+			asph = mix(path, asph, car);
+			// 靠边的水沟、白边线、中线
+			// 水沟、路缘与沥青的零米边界完全重合，共用原来的道路覆盖率。
+			road = mix(asph, vec3(0.40, 0.40, 0.53), on_road * (1.0 - aastep(0.38, rd, px)) * car);
+			vec3 white = vec3(0.86, 0.86, 0.94);
+			road = mix(road, white, band(0.75, 0.90, rd, px) * car);
+			// 车道线：0.4 米宽，贴图 0.5 米一格，每格的值是按 smooth_tap 的取样解出来的，边才是直的（贴图没有 mipmap，分支里直接取第 0 层）。
+			// 距离场只存到 ±1 米：远处的像素宽度要封顶，不然整条路都蒙一层白，封顶以后按比例淡掉
+			float line = (smooth_tap(uv) * 255.0 - 128.0) / 127.0;
+			float lpx = min(px, 1.2);
+			road = mix(road, white, aastep(0.0, line, lpx) * lpx / px);
+		}
+		// 路缘石（SCN-12：沿路缘那道黄盲道去掉，它和路缘并排像两条波浪线）
+		float edge = aastep(-0.28, rd, px);
+		float curb = edge * (1.0 - on_road) * mix(0.22, 1.0, car);
+		col = mix(col, vec3(0.74, 0.73, 0.85), curb);
+		col = mix(col, col * 0.78, aastep(-0.34, rd, px) * (1.0 - edge) * car);
+		col = mix(col, road, on_road);
 
 		// ---- 中央擂台：同心石环 + 嵌在地里的光带（慢慢呼吸），正对铁塔
 		vec2 ap = p - arena.xy;
@@ -169,13 +174,11 @@ void fragment() {
 			float ring_i = floor(ar / 4.0);
 			float segs = max(ring_i * 6.0, 6.0);
 			float a1 = fract(an * segs + ring_i * 0.5);
-			vec3 st = mix(vec3(0.28, 0.25, 0.38), vec3(0.33, 0.30, 0.44), step(0.5, h2(vec2(ring_i, floor(an * segs + ring_i * 0.5) + 60.0))));
+			vec3 st = mix(vec3(0.36, 0.35, 0.50), vec3(0.40, 0.39, 0.54), step(0.5, h2(vec2(ring_i, floor(an * segs + ring_i * 0.5) + 60.0))));
 			float arc = ar * TAU / segs;                 // 一块的弧长
-			st *= 1.0 - 0.35 * (1.0 - smoothstep(0.02, 0.02 + px, min(a1, 1.0 - a1) * arc));
-			st *= 1.0 - 0.35 * (1.0 - smoothstep(0.02, 0.02 + px, abs(fract(ar / 4.0 + 0.5) - 0.5) * 4.0));
-			st *= 0.96 + 0.06 * step(0.5, n_mid);
+			st *= 1.0 - 0.22 * (1.0 - smoothstep(0.02, 0.02 + px, min(a1, 1.0 - a1) * arc));
+			st *= 1.0 - 0.22 * (1.0 - smoothstep(0.02, 0.02 + px, abs(fract(ar / 4.0 + 0.5) - 0.5) * 4.0));
 			col = mix(col, st, inside);
-			wet = mix(wet, 0.8, inside);
 			float pulse = 0.75 + 0.25 * sin(TIME * 1.6 - ar * 0.18);
 			vec3 pk = vec3(1.0, 0.28, 0.60);
 			vec3 cy = vec3(0.30, 0.88, 1.0);
@@ -192,7 +195,7 @@ void fragment() {
 			col = mix(col, vec3(0.9), clamp(l1 + l2 + l3 + l4 + l5, 0.0, 1.0) * 0.5);
 		}
 
-		// ---- 铁塔 Boss 场：塔脚之间一块顺着塔身的深色大石板（正中一座八角阵），外面一圈圈弧形石条；光带慢慢呼吸、往塔心流
+		// ---- 铁塔 Boss 场：塔脚之间一块顺着塔身的深一档大石板（正中一座八角阵；地面素净，不跟招式的预警圈抢），外面一圈圈弧形石条；光带慢慢呼吸、往塔心流
 		vec2 tp = p - boss.xy;
 		float tr = length(tp);
 		if (tr < boss.z + 1.5) {
@@ -209,19 +212,15 @@ void fragment() {
 			float ri = floor(tr / 6.0);
 			float sg = max(ri * 6.0, 6.0);
 			float ta1 = fract(tan_ * sg + ri * 0.5);
-			vec3 so = mix(vec3(0.35, 0.32, 0.46), vec3(0.40, 0.37, 0.52), step(0.5, h2(vec2(ri + 200.0, floor(tan_ * sg + ri * 0.5) + 90.0))));
-			so *= 1.0 - 0.32 * (1.0 - smoothstep(0.025, 0.025 + px, min(ta1, 1.0 - ta1) * tr * TAU / sg));
-			so *= 1.0 - 0.32 * (1.0 - smoothstep(0.025, 0.025 + px, abs(fract(tr / 6.0 + 0.5) - 0.5) * 6.0));
+			vec3 so = mix(vec3(0.40, 0.39, 0.54), vec3(0.43, 0.42, 0.57), step(0.5, h2(vec2(ri + 200.0, floor(tan_ * sg + ri * 0.5) + 90.0))));
+			so *= 1.0 - 0.20 * (1.0 - smoothstep(0.025, 0.025 + px, min(ta1, 1.0 - ta1) * tr * TAU / sg));
+			so *= 1.0 - 0.20 * (1.0 - smoothstep(0.025, 0.025 + px, abs(fract(tr / 6.0 + 0.5) - 0.5) * 6.0));
 			// 塔脚之间：3 米方石板，深一档
-			vec3 si = vec3(0.315, 0.28, 0.41) * (1.0 + (h2(tq / 3.0 + 40.0) - 0.5) * 0.16);
-			si *= 1.0 - 0.34 * joints(tq, vec2(3.0), 0.02, px);
-			si *= 1.0 - 0.14 * joints(tq + 0.75, vec2(1.5), 0.008, px) * step(0.8, h2(tq / 3.0 + 7.0));
+			vec3 si = vec3(0.35, 0.34, 0.48) * (1.0 + (h2(tq / 3.0 + 40.0) - 0.5) * 0.04);
+			si *= 1.0 - 0.22 * joints(tq, vec2(3.0), 0.02, px);
 			vec3 tst = mix(so, si, 1.0 - aastep(36.0, sq, px));
-			tst = mix(tst, vec3(0.16, 0.14, 0.23), band(35.0, 36.6, sq, px));
-			tst *= 0.96 + 0.06 * step(0.5, n_mid);
+			tst = mix(tst, vec3(0.24, 0.23, 0.36), band(35.0, 36.6, sq, px));
 			col = mix(col, tst, tin);
-			wet = mix(wet, 0.40, tin);
-			calm = tin;
 			vec3 rd_c = vec3(1.0, 0.20, 0.26);
 			vec3 am_c = vec3(1.0, 0.56, 0.20);
 			vec3 pl_c = vec3(1.0, 0.86, 0.84);
@@ -250,7 +249,7 @@ void fragment() {
 		// ---- 大街两边嵌在地里的光带：一段段往铁塔那头流
 		float al = dot(ap, tower_dir);
 		float lat = abs(dot(ap, vec2(-tower_dir.y, tower_dir.x)));
-		if (al > arena.z && al < 196.0 && lat < 16.0 && rd > 0.6) {
+		if (al > arena.z && al < 196.0 && lat < 16.0 && rd > 0.2) {
 			float run = fract(al / 9.0 - TIME * 0.55);
 			float seg = step(0.10, run) * step(run, 0.62);
 			float hl = band(12.35, 12.60, lat, px) * seg;
@@ -263,45 +262,21 @@ void fragment() {
 		float li = max(gl.r, max(gl.g, gl.b));
 		float bd = smoothstep(0.10, 0.13, li) * 0.36 + smoothstep(0.30, 0.33, li) * 0.22 + smoothstep(0.62, 0.66, li) * 0.14;
 		vec3 hue = gl / max(li, 0.001);
-		emit += hue * bd * (0.24 + col * 0.60) * glow_k;
-
-		// ---- 雨后：沥青上的霓虹倒影 + 水洼
-		vec3 vw = v_wp - CAMERA_POSITION_WORLD;
-		float vl = length(vw);
-		vec2 vd = normalize(vw.xz + vec2(1e-4));
-		float graze = 1.0 - clamp(-vw.y / max(vl, 0.01), 0.0, 1.0);      // 越平看越亮
-		float fres = graze * graze * graze;
-		float pud = smoothstep(0.645, 0.66, fbm(p * 0.95 + 21.0)) * (1.0 - smoothstep(0.02, 0.06, slope)) * (1.0 - calm);
-		float w = wet * mix(0.62, 1.15, pud) * fres * wet_k * clamp(1.4 - vl / 260.0, 0.0, 1.0);
-		if (w > 0.01) {
-			vec2 jig = (vec2(n_fine, n_mid) - 0.5) * mix(2.2, 0.5, pud);
-			vec3 r = texture(glow_tex, uv + (vd * 4.0 + jig) / size_m).rgb * 0.45;
-			r += texture(glow_tex, uv + (vd * 9.0 + jig * 1.5) / size_m).rgb * 0.40;
-			r += texture(glow_tex, uv + (vd * 16.0 + jig * 2.0) / size_m).rgb * 0.36;
-			r += texture(glow_tex, uv + (vd * 26.0 + jig * 2.4) / size_m).rgb * 0.30;
-			float rl = max(r.r, max(r.g, r.b));
-			// 颜色提纯（几下采样平均完会发灰发浑），竖着拉出一道道亮纹
-			r = max(mix(vec3(dot(r, vec3(0.33))), r, 1.75), vec3(0.0));
-			float streak = 0.82 + 0.18 * step(0.5, fbm(vec2(dot(p, vec2(-vd.y, vd.x)) * 2.2, dot(p, vd) * 0.30)));
-			r *= smoothstep(0.05, 0.11, rl) * (0.50 + 0.30 * smoothstep(0.22, 0.26, rl) + 0.25 * smoothstep(0.48, 0.52, rl)) * streak;
-			emit += r * w * 0.9;
-			// 水洼映天：粉紫，边上一圈细亮线
-			col = mix(col, vec3(0.36, 0.22, 0.46), pud * wet * fres * 0.5);
-		}
+		emit += hue * bd * (0.24 + col * 0.46) * glow_k;       // 地面提亮了，乘色那份跟着收，光斑亮度不变
 	} else {
 		// 外圈：城区底 + 东京湾
 		if (cls == 1) {
-			col = vec3(0.12, 0.135, 0.31);
+			col = vec3(0.12, 0.15, 0.37);
 		} else {
 			vec2 bk = abs(fract(p / vec2(64.0, 64.0)) - 0.5);
 			float grid = step(0.42, max(bk.x, bk.y));
-			col = mix(vec3(0.34, 0.31, 0.44), vec3(0.21, 0.20, 0.31), grid);
+			col = mix(vec3(0.40, 0.39, 0.54), vec3(0.28, 0.28, 0.41), grid);
 			emit += vec3(1.0, 0.72, 0.45) * grid * 0.10;
 		}
 	}
-	// 陡坡（坎、坡道边）：灰岩
+	// 陡坡（坎、坡道边）：一色的石墙
 	float rk = smoothstep(0.42, 0.48, slope);
-	col = mix(col, vec3(0.40, 0.37, 0.46) * (0.92 + 0.12 * step(0.5, fbm(vec2(p.x + p.y, v_wp.y * 3.0)))), rk * (cls == 3 ? 0.0 : 1.0));
+	col = mix(col, vec3(0.48, 0.47, 0.61), rk * (cls == 3 ? 0.0 : 1.0));
 	ALBEDO = srgb_in ? pow(max(col, vec3(0.0)), vec3(2.2)) : col;
 	EMISSION = srgb_in ? pow(max(emit, vec3(0.0)), vec3(2.2)) : emit;
 	ROUGHNESS = 1.0;

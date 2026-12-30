@@ -480,8 +480,8 @@ func _process(_dt: float) -> void:
 			continue
 		_flat.erase(b)
 		var base := float((ring[b - 1] as Dictionary)["base"])
-		# DK 没有「指定楼现在塌」的接口：直接往它等着塌的那张表里记一笔（断口 = 楼脚），下一帧起它照平时的流程做
-		dk._col_pend[b] = minf(float(dk._col_pend.get(b, 1.0e9)), base)
+		# 固定容量队列必须同时维护顺序和最低断面，绕过公共入口会丢掉这次推楼。
+		dk.queue_cut(b, base)
 
 
 ## 全部复原（Boss 重打）：楼网格的材质换回去、霓虹牌亮回来、DkWorld 整个换新的。没打坏过东西时什么都不做

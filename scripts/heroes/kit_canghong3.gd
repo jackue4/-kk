@@ -10,15 +10,19 @@ extends "res://scripts/heroes/kit_canghong2.gd"
 ##       有首领就全落在首领身上，否则随机落在场上的敌人 / 生灵身上；钉在身上或地上，一秒后消融。
 ##   觉醒 R 一剑开天门（终结）：天幕被划开，一柄四十多米的巨剑从口子里现形，后仰蓄势、抡圆了劈到底；放完觉醒结束。
 ##
-## 画面件：heroes/cg_swarm.gd（飞剑群，一个 MultiMesh）· heroes/cg_gate.gd（天门 + 巨剑）· heroes/cg_cine3.gd（两招大招的镜头）。
+## 画面件：heroes/cg_swarm.gd（飞剑群，一个 MultiMesh）· heroes/cg_oath.gd（觉醒终结，本体在 fx/crimson_oath）· heroes/cg_cine3.gd（两招大招的镜头）。
 ## 故意不写 class_name。
 
 const K2 := preload("res://scripts/heroes/kit_canghong2.gd")
 const Swarm := preload("res://scripts/heroes/cg_swarm.gd")
-const Gate := preload("res://scripts/heroes/cg_gate.gd")
+const Gate := preload("res://scripts/heroes/cg_oath.gd")
+const YinFx := preload("res://scripts/heroes/cg_yin.gd")      # 觉醒的蓄力「阴魔斩」，这里只管预热，放在 kit_canghong2.gd
 const Cine3 := preload("res://scripts/heroes/cg_cine3.gd")
 const M1Fx := preload("res://scripts/heroes/cg_m1_fx.gd")
 const QiFx := preload("res://scripts/heroes/cg_qi_fx.gd")
+const Look := preload("res://scripts/weapon_skin/ws.gd")            # 剑光外观：配色和买到哪几套
+const ChargeWarm := preload("res://scripts/weapon_skin/charge_fx.gd")   # 蓄力气旋，预热按这个名字找
+const SkinFx := preload("res://scripts/weapon_skin/ws_stage.gd")     # 剑光外观：画面
 const ScreenFx := preload("res://scripts/heroes/cg_screen.gd")
 
 # ---- R 无量剑海 ----
@@ -214,7 +218,7 @@ func suspend() -> void:
 # ---------- 等级 ----------
 
 ## 成长进度 0 ~ 1：2026-12-17 起跟剑自己的武器等级走（weapon_xp/wx_skill.gd：Lv1 = 0，Lv30 = 1；原来跟玩家总等级 1 ~ 90；
-## 教学场 / 练功房全开时当满级）。自检 --cg3-lv=N / _lv_dbg 还是老口径：当成玩家 N 级（1 ~ 90）
+## 练功房全开时当满级）。自检 --cg3-lv=N / _lv_dbg 还是老口径：当成玩家 N 级（1 ~ 90）
 func lvk() -> float:
 	if _lv_dbg > 0:
 		return clampf(float(clampi(_lv_dbg, 1, 90) - 1) / 89.0, 0.0, 1.0)
@@ -845,8 +849,8 @@ func _qi_open(aw: bool) -> void:
 	player.set_blade_glow(1.0)
 	var c := player.center()
 	var col := _col()
-	var mc := CgFx.main_col(col, aw)
-	var p: Array = M1Fx.pal4(col, aw, 0.25)
+	var mc := Look.col(Look.own_index())
+	var p := Look.pal4(Look.own_index())
 	if is_instance_valid(_qi_ring):
 		_qi_ring.queue_free()
 	_qi_ring = null
@@ -884,7 +888,7 @@ func _qi_aura(dt: float) -> void:
 	if _qi_wisp > 0.0 or not HeroFx.ok():
 		return
 	_qi_wisp = 0.16 if Vfx.lite else 0.085
-	var p: Array = M1Fx.pal4(_col(), _qi_aw, 0.25)
+	var p := Look.pal4(Look.own_index())
 	var a := randf() * TAU
 	var r := randf_range(0.7, 1.5)
 	var foot := player.global_position + Vector3(cos(a) * r, randf_range(0.0, 0.6), sin(a) * r)
@@ -923,38 +927,40 @@ static func qi_radius(aw: bool, big: bool) -> float:
 
 
 ## 一道剑气 —— 第三版（2026-12-14 晚，负责人：「剑气的效果还是不好看，你看一下蓄力剑光怎么做的，我要这种效果」）。
-## 整套换成蓄力剑光那一套（kit_canghong2.cs_fx / cs_wave → cg_wave.gd）：出手一弯大弧 + 立在世界里的一圈破空波动 + 一把针；
+## 整套换成光刀那一套（cg_wave.gd；当时参照的蓄力剑光 2026-12-23 随长按蓄力去掉了）：出手一弯大弧 + 立在世界里的一圈破空波动 + 一把针；
 ## 飞出去的是那道新月光刃（身后拖一线光，沿途一圈圈破空）；觉醒 = 血刃（外面裹暗红的影，大的那一道带黑红的气浪）。
 ## who / cb：放的人和打中回调（别人机器上不给：只画）；cross = 收势交叉的那两道
-static func qi_fx(from: Vector3, d: Vector3, ang: float, aw: bool, big: bool, col: Color, who: Node3D = null, cb := Callable(), cross := false, quiet := false) -> void:
+static func qi_fx(from: Vector3, d: Vector3, ang: float, aw: bool, big: bool, _col: Color, who: Node3D = null, cb := Callable(), cross := false, quiet := false, skin := 0, mine := false) -> void:
 	if not HeroFx.ok():
 		return
 	var sw := qi_swing(d, ang)
 	var r := qi_radius(aw, big) * (1.25 if cross else 1.0)
 	var heavy := big or cross
+	# 觉醒只比平时大一圈、亮一截，颜色跟着剑光外观走
+	var tint := Look.col(skin)
 	# 出手那一下
-	CgFx.slash(from - d * 1.2, d, sw, r * (1.15 if heavy else 1.0), 160, col, aw, 0.3 if heavy else 0.24)
 	if heavy and not quiet:
-		CgFx.air_split(from, d, r * 0.7, col, aw, aw)
+		CgFx.air_split(from, d, r * 0.7, tint, false, false)
 	if not quiet and (heavy or not Vfx.lite):
-		CgFx.needles(from, d, 3, col, aw, r * 1.2, 0.35, 0.09, 14 if heavy else 8)
+		CgFx.needles(from, d, 3, tint, false, r * 1.1, 0.3, 0.07, 10 if heavy else 6)
 	# 飞出去的那一道
 	var w: Node3D = Wave.new()
 	w.set("dir", d)
 	w.set("swing", sw)
-	w.set("aw", aw)
+	w.set("aw", false)
 	w.set("big", heavy)
-	w.set("col", col)
+	w.set("col", tint)
+	w.set("skin", skin)
+	w.set("mine", mine)
 	w.set("pierce", true)
 	w.set("quiet", quiet)
 	w.set("radius", r)
 	w.set("hit_r", r * 0.9)
 	w.set("speed", QI_SPEED * (0.9 if cross else 1.0))
 	w.set("reach", (QI_REACH_AW if aw else QI_REACH) + (4.0 if cross else 0.0))
-	w.set("split", 2 if (aw and heavy) else 1)
+	w.set("split", 1)      # 不要墨黑暗红的气浪圈，会盖住剑光的颜色
 	w.set("ring_gap", QI_RING_GAP * (0.5 if heavy else 1.0))
 	w.set("ring_r", r * (0.9 if aw else 0.8))
-	w.set("smoke", aw)
 	w.set("skim", true)
 	w.set("grow_far", 1.3 if aw else 1.12)
 	w.set("skip", who)
@@ -973,12 +979,13 @@ func _qi_wave(t: Node3D) -> void:
 	var col := _col()
 	var sw := qi_swing(d, ang)
 	stat["qi_waves"] = int(stat["qi_waves"]) + 1
-	qi_fx(from, d, ang, aw, big, col, player, _qi_on_hit.bind(d, sw, aw, big))
+	var skin := Look.own_index()
+	qi_fx(from, d, ang, aw, big, col, player, _qi_on_hit.bind(d, sw, aw, big), false, false, skin, true)
 	_qi_wreck_add(from, d, aw, big)
 	var sword := player.melee.sword
 	if sword != null and is_instance_valid(sword) and sword.has_method("strike"):
 		sword.call("strike", c + d * 1.6, d, sw, 150.0, 0.0)
-	HeroFx.send(player, FX_QI, from, d, roundf(ang * 100.0) + 1000.0 + (10000.0 if aw else 0.0) + (100000.0 if big else 0.0))
+	HeroFx.send(player, FX_QI, from, d, roundf(ang * 100.0) + 1000.0 + (10000.0 if aw else 0.0) + (100000.0 if big else 0.0) + Look.pack(skin, false))
 	Vfx.glint(_blade_tip(), Color.WHITE, 1.1 if big else 0.7)
 	player.cam.fov_punch(3.6 if big else 1.8)
 	if big:
@@ -1107,7 +1114,7 @@ func _qi_hit(e: Node3D, ec: Vector3, d: Vector3, sw: Vector3, aw: bool, big: boo
 		add_mark(e, 1)
 	# 画面：贯穿的斩线 + 针是 cg_wave.gd 自己出的（CgFx.hit_fx）；大的那一道在人身上再炸开一下（蓄力剑光打中人的那一套）
 	if big:
-		CgFx.wave_hit(contact, d, sw, _col(), aw, false)
+		CgFx.wave_hit(contact, d, sw, Look.col(Look.own_index()), false, false)
 	# 顿帧：一道剑气贯穿好几个人时只顿一下（每个人都顿的话，人一多出手就被拖慢了）
 	var now := Time.get_ticks_msec()
 	if ec.distance_to(player.center()) < 45.0 and now - _qi_stop_ms > 80:
@@ -1119,12 +1126,12 @@ func _qi_hit(e: Node3D, ec: Vector3, d: Vector3, sw: Vector3, aw: bool, big: boo
 		Sfx.play("cut_burst", -6.0, randf_range(1.1, 1.3))
 
 
-static func qi_cross_fx(from: Vector3, d: Vector3, aw: bool, col: Color, who: Node3D = null) -> void:
+static func qi_cross_fx(from: Vector3, d: Vector3, aw: bool, col: Color, who: Node3D = null, skin := 0, mine := false) -> void:
 	if not HeroFx.ok():
 		return
-	qi_fx(from, d, 0.72, aw, true, col, who, Callable(), true)
-	qi_fx(from, d, PI - 0.72, aw, true, col, who, Callable(), true, true)
-	Vfx.space_ring(from + d * 1.5, 3.0, CgFx.main_col(col, aw), 0.4, 0.07)
+	qi_fx(from, d, 0.72, aw, true, col, who, Callable(), true, false, skin, mine)
+	qi_fx(from, d, PI - 0.72, aw, true, col, who, Callable(), true, true, skin, mine)
+	Vfx.space_ring(from + d * 1.5, 3.0, Look.col(skin), 0.4, 0.07)
 
 
 ## 收势：交叉的两道大剑气（一条线上的都挨一下）
@@ -1134,8 +1141,9 @@ func _qi_cross(t: Node3D) -> void:
 	var d := aim_dir(t)
 	var col := _col()
 	var from := c + d * 1.6
-	qi_cross_fx(from, d, aw, col, player)
-	HeroFx.send(player, FX_QIX, from, d, 1.0 if aw else 0.0)
+	var skin := Look.own_index()
+	qi_cross_fx(from, d, aw, col, player, skin, true)
+	HeroFx.send(player, FX_QIX, from, d, (1.0 if aw else 0.0) + Look.pack(skin, false))
 	var reach := (QI_REACH_AW if aw else QI_REACH) + 4.0
 	_qi_wreck_cross(c, d, aw, reach)
 	var dmg := sk_units(QI_END_AW if aw else QI_END)
@@ -1157,7 +1165,7 @@ func _qi_cross(t: Node3D) -> void:
 		stat["qi_hits"] = int(stat["qi_hits"]) + 1
 		player.air._add_combo(dmg)
 		add_mark(e, 1)
-		CgFx.wave_hit(ec, d, qi_swing(d, 0.72), col, aw, true)
+		CgFx.wave_hit(ec, d, qi_swing(d, 0.72), Look.col(skin), false, true)
 		if aw and e.has_method("is_launched") and bool(e.call("is_launched")):
 			player.air._on_launch(e, "fwd", ec, d, 0.1)
 	player.cam.add_trauma(0.4)
@@ -1293,11 +1301,12 @@ static func drop_fx(base: Vector3, aw: bool, col: Color, land: Callable) -> void
 	var bk := 3.4 if aw else 2.8
 	sw.slot(n, Vector3(0.0, DROP_H + 2.5 + Swarm.LEN * bk, 0.0), Vector3.DOWN, 0.1, 0.0, bk, false)
 	# 预告：圈多大，落下来的范围就多大
-	var ring := Vfx._sprite(base + Vector3(0.0, 0.25, 0.0), Color.WHITE.lerp(mc, 0.4), 1, r * 2.9)
-	var tr := ring.create_tween()
-	tr.tween_property(ring, "scale", Vector3.ONE * r * 2.1, LK_DELAY).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tr.tween_property(ring.material_override, "shader_parameter/alpha", 0.0, 0.12)
-	tr.tween_callback(ring.queue_free)
+	if not Vfx._reticle(base + Vector3(0.0, 0.25, 0.0), Color.WHITE.lerp(mc, 0.4), r * 2.9, r * 2.1, LK_DELAY, 0.12, true):
+		var ring := Vfx._sprite(base + Vector3(0.0, 0.25, 0.0), Color.WHITE.lerp(mc, 0.4), 1, r * 2.9)
+		var tr := ring.create_tween()
+		tr.tween_property(ring, "scale", Vector3.ONE * r * 2.1, LK_DELAY).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tr.tween_property(ring.material_override, "shader_parameter/alpha", 0.0, 0.12)
+		tr.tween_callback(ring.queue_free)
 	Vfx.space_ring(base + Vector3(0.0, 0.3, 0.0), r * 0.9, mc, LK_DELAY, 0.05)
 	Vfx.glint(base + Vector3(0.0, DROP_H + 2.0, 0.0), Color.WHITE.lerp(mc, 0.3), 1.4)
 	var tw := sw.create_tween()
@@ -1431,7 +1440,6 @@ func _gate_begin() -> void:
 	stat["gate"] = int(stat["gate"]) + 1
 	if HeroFx.ok():
 		_gate = Gate.make(c, fwd, ground, true)
-		_gate.set("floor_fn", Callable(self, "floor_y"))
 		Vfx.root.add_child(_gate)
 	_cine3("gate", "一剑开天门", 9.0, Vector3.INF)
 	DmgPop.mark_ult(Gate.T_BURST + 1.5)
@@ -1502,7 +1510,7 @@ func _gate_hit() -> void:
 		_cine.call("hit", ctr + Vector3(0.0, 2.0, 0.0))
 	else:
 		ScreenFx.kick(self, ctr + Vector3(0.0, 2.0, 0.0), 1.0, true)
-	# 劈完一静，然后地爆天星：那一大片接连炸几下（画面在 cg_gate.gd 里，这里只管判定）+ 收势引爆剑痕
+	# 劈完一静，然后地爆天星：那一大片接连炸几下（画面在 cg_oath.gd 里，这里只管判定）+ 收势引爆剑痕
 	var tw := create_tween()
 	tw.tween_interval(Gate.T_BURST - Gate.T_HIT)
 	tw.tween_callback(_gate_burst.bind(ctr))
@@ -1596,10 +1604,13 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, col: C
 				tw.tween_interval(gap * float(batch))
 				j += batch
 		FX_QI:
-			var aw := fmod(roll, 100000.0) >= 10000.0
-			qi_fx(pos, dir, (fmod(roll, 10000.0) - 1000.0) * 0.01, aw, roll >= 100000.0, col)
+			var look := Look.unpack(roll)
+			var r: float = look[2]
+			var aw := fmod(r, 100000.0) >= 10000.0
+			qi_fx(pos, dir, (fmod(r, 10000.0) - 1000.0) * 0.01, aw, r >= 100000.0, col, null, Callable(), false, false, look[0], look[1])
 		FX_QIX:
-			qi_cross_fx(pos, dir, roll > 0.5, col)
+			var lx := Look.unpack(roll)
+			qi_cross_fx(pos, dir, float(lx[2]) > 0.5, col, null, lx[0], lx[1])
 		FX_SH:
 			var saw := roll > 0.5
 			var sn := SH_N_AW if saw else SH_N
@@ -1614,7 +1625,8 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, col: C
 		FX_DROP:
 			drop_fx(pos, roll > 0.5, col, Callable())
 		FX_GATE:
-			Vfx.root.add_child(Gate.make(pos, dir, pos.y - roll))
+			# 房间模式里自己放的那一下多加 1000：照单机的满档画（压暗四周、点灯），旁人看到的还是减量版
+			Vfx.root.add_child(Gate.make(pos, dir, pos.y - fmod(roll, 1000.0), roll >= 1000.0))
 
 
 static func _remote_sea_launch(sw: Swarm, order: PackedInt32Array, a: int, b: int, at: Vector3) -> void:
@@ -1631,5 +1643,8 @@ static func warm_nodes() -> Array:
 	out.append_array(Swarm.warm_nodes())
 	out.append_array(QiFx.warm_nodes())
 	out.append_array(Gate.warm_nodes())
+	out.append_array(YinFx.warm_nodes())
+	out.append_array(SkinFx.warm_nodes())
+	out.append_array(ChargeWarm.warm_nodes())
 	out.append(ScreenFx.warm_node())
 	return out

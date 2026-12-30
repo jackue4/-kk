@@ -32,7 +32,7 @@ const NOC := Color(-1.0, 0.0, 0.0)          # 「不另给颜色」
 
 const CONC := Color(0.80, 0.78, 0.74)
 const CONC_D := Color(0.60, 0.58, 0.55)
-const ROAD := Color(0.36, 0.37, 0.40)
+const ROAD := Color(0.459, 0.467, 0.49)      # 和 sf_bridge 的 ROAD 同色
 const STONE := Color(0.70, 0.66, 0.60)
 const STONE_D := Color(0.52, 0.49, 0.46)
 const CHAR := Color(0.17, 0.16, 0.17)
@@ -52,7 +52,7 @@ const ORANGE := Color(0.86, 0.29, 0.19)
 const ORANGE_D := Color(0.66, 0.21, 0.15)
 const SCORCH := Color(0.19, 0.19, 0.21)
 const SCORCH_L := Color(0.28, 0.28, 0.31)
-const WHITE := Color(0.95, 0.95, 0.93)
+const WHITE := Color(0.89, 0.89, 0.87)
 const RED := Color(0.82, 0.18, 0.16)
 const BLUE := Color(0.20, 0.40, 0.74)
 const YELLOW := Color(0.96, 0.78, 0.18)
@@ -97,6 +97,12 @@ var use_models := true
 var mtris := 0
 var mcount := {}                  # 模型名 → 摆了几个
 var mskip: PackedStringArray = [] # 位置被占、没摆成的模型（调布局时看）
+# 布局阶段只记纯绘制参数，保持 _pb / _pe 和随机数在原调用栈同步执行。
+var visual_failed := false
+var _recording := false
+var _draws := {}
+var _models_by_tile := [{}, {}]
+var _uses := {}
 var _mbig := {}                   # 块号 → SurfaceTool
 var _msmall := {}
 var _cur_s := 0.0
@@ -194,6 +200,12 @@ func keep(s: float, u: float, r: float) -> void:
 
 # ---------- 基本体 ----------
 
+func _record(draw: Callable) -> void:
+	if not _draws.has(_g):
+		_draws[_g] = []
+	_draws[_g].append([_g.ky, draw])
+
+
 func _face(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, cen: Vector3, c: Color) -> void:
 	var n := (p1 - p0).cross(p3 - p0)
 	if n.length_squared() < 1.0e-9:
@@ -208,6 +220,9 @@ func _face(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, cen: Vector3, c: 
 
 ## 八个角的盒子（底面四角 b、顶面四角 t，同一顺序绕一圈）；怎么歪着放都行（法线按离中心的方向定）
 func hx(b: Array, t: Array, c: Color, tc := NOC, bc := NOC) -> void:
+	if _recording:
+		_record(hx.bind(b, t, c, tc, bc))
+		return
 	var cen := Vector3.ZERO
 	for k in 4:
 		cen += (b[k] as Vector3) + (t[k] as Vector3)
@@ -221,6 +236,9 @@ func hx(b: Array, t: Array, c: Color, tc := NOC, bc := NOC) -> void:
 
 ## 盒子：xf 局部坐标里中心 at、三边 size
 func ob(xf: Transform3D, size: Vector3, at: Vector3, c: Color, tc := NOC) -> void:
+	if _recording:
+		_record(ob.bind(xf, size, at, c, tc))
+		return
 	var o := xf * at
 	var ax := xf.basis.x * (size.x * 0.5)
 	var ay := xf.basis.y * (size.y * 0.5)
@@ -231,6 +249,9 @@ func ob(xf: Transform3D, size: Vector3, at: Vector3, c: Color, tc := NOC) -> voi
 
 ## 棱台：底面中心 at、bx × bz，顶面抬高 h、tx × tz（off = 顶面再平移，做歪的 / 楔形）
 func fr(xf: Transform3D, at: Vector3, bx: float, bz: float, tx: float, tz: float, h: float, c: Color, tc := NOC, off := Vector3.ZERO) -> void:
+	if _recording:
+		_record(fr.bind(xf, at, bx, bz, tx, tz, h, c, tc, off))
+		return
 	var o := xf * at
 	var ex := xf.basis.x
 	var ez := xf.basis.z
@@ -241,6 +262,9 @@ func fr(xf: Transform3D, at: Vector3, bx: float, bz: float, tx: float, tz: float
 
 ## 棱柱（轮子 / 油罐 / 岩柱 / 炮管）：中心 at，轴 axis（0 = x、1 = y、2 = z）长 ln，两头半径 r0 / r1，sides 条边
 func cyl(xf: Transform3D, at: Vector3, axis: int, r0: float, r1: float, ln: float, sides: int, c: Color, cap := NOC) -> void:
+	if _recording:
+		_record(cyl.bind(xf, at, axis, r0, r1, ln, sides, c, cap))
+		return
 	var o := xf * at
 	var bs := xf.basis
 	var ad: Vector3 = [bs.x, bs.y, bs.z][axis]
@@ -269,6 +293,9 @@ func cyl(xf: Transform3D, at: Vector3, axis: int, r0: float, r1: float, ln: floa
 
 ## 两点之间的方条（钢筋 / 梁 / 桅杆），世界坐标
 func bar(a: Vector3, b: Vector3, w: float, c: Color, h := -1.0) -> void:
+	if _recording:
+		_record(bar.bind(a, b, w, c, h))
+		return
 	_g.beam(a, b, w, c, h)
 
 
@@ -387,6 +414,17 @@ func has_model(n: String) -> bool:
 ## 放一个模型：xf = 模型脚底中心的坐标系（可以带缩放）；tint 见上面的 BURNT / WRECK；small_tier = 进「小件」（近处才画、不投影）。
 ## 进哪一块按当前的 s（frame / big / small 刚切到的那里）。
 func model(n: String, xf: Transform3D, tint := Color.WHITE, small_tier := false) -> void:
+	if _recording:
+		if not SfModels.has(n):
+			return
+		var tiles: Dictionary = _models_by_tile[1 if small_tier else 0]
+		var tile := int(floorf(_cur_s / (MCHUNK_SMALL if small_tier else MCHUNK)))
+		if not tiles.has(tile):
+			tiles[tile] = []
+		tiles[tile].append([n, xf, tint, _pid, _cur_s])
+		var key := "%s|%s" % [n, tint.to_html()]
+		_uses[key] = int(_uses.get(key, 0)) + 1
+		return
 	var m := SfModels.mesh(n, tint)
 	if m == null:
 		return
@@ -1339,6 +1377,9 @@ func rubble(s: float, u: float, r: float, n: int, c := CONC_D) -> void:
 
 ## 一片贴地的多边形（按桥面坐标给点），落在洞上的三角形不要
 func _patch(pts: Array, dy: float, c: Color) -> void:
+	if _recording:
+		_record(_patch.bind(pts, dy, c))
+		return
 	var cs := Vector2.ZERO
 	for p: Vector2 in pts:
 		cs += p
@@ -1370,6 +1411,14 @@ func scorch(s: float, u: float, r: float) -> void:
 		_patch(pts, 0.05 + 0.012 * float(ring), SCORCH_L if ring == 0 else SCORCH)
 
 
+# 焦痕、裂纹和刹车印在同一层，保持原来的面序，避免深度相等时变色。
+func _mark(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, color: Color) -> void:
+	if _recording:
+		_record(_mark.bind(a, b, c, d, n, color))
+		return
+	_g.quad(a, b, c, d, n, color)
+
+
 ## 裂纹：从 (s, u) 往外放射 n 道折线
 func cracks(s: float, u: float, r: float, n: int) -> void:
 	small(s)
@@ -1385,7 +1434,7 @@ func cracks(s: float, u: float, r: float, n: int) -> void:
 			var w2 := w * 0.55
 			var n2 := Vector2(-sin(an), cos(an)) * w2
 			if absf(q.y) < rw - 0.3 and absf(p.y) < rw - 0.3 and not in_hole(p.x, p.y, 0.1) and not in_hole(q.x, q.y, 0.1):
-				_g.quad(pt(p.x, p.y - nn.y, 0.075) - _sdir(p.x) * nn.x, pt(p.x, p.y + nn.y, 0.075) + _sdir(p.x) * nn.x,
+				_mark(pt(p.x, p.y - nn.y, 0.075) - _sdir(p.x) * nn.x, pt(p.x, p.y + nn.y, 0.075) + _sdir(p.x) * nn.x,
 						pt(q.x, q.y + n2.y, 0.075) + _sdir(q.x) * n2.x, pt(q.x, q.y - n2.y, 0.075) - _sdir(q.x) * n2.x, Vector3.UP, SCORCH)
 			p = q
 			w = w2
@@ -1408,7 +1457,7 @@ func skid(s: float, u: float, yaw: float, ln: float, bend := 0.0) -> void:
 			var q := p + Vector2(cos(an), sin(an)) * (ln / float(n))
 			var nn := Vector2(-sin(an), cos(an)) * 0.14
 			if absf(q.y) < rw - 0.3 and absf(p.y) < rw - 0.3 and not in_hole(p.x, p.y, 0.1) and not in_hole(q.x, q.y, 0.1):
-				_g.quad(pt(p.x, p.y - nn.y, 0.06) - _sdir(p.x) * nn.x, pt(p.x, p.y + nn.y, 0.06) + _sdir(p.x) * nn.x,
+				_mark(pt(p.x, p.y - nn.y, 0.06) - _sdir(p.x) * nn.x, pt(p.x, p.y + nn.y, 0.06) + _sdir(p.x) * nn.x,
 						pt(q.x, q.y + nn.y, 0.06) + _sdir(q.x) * nn.x, pt(q.x, q.y - nn.y, 0.06) - _sdir(q.x) * nn.x, Vector3.UP, SCORCH)
 			p = q
 			an += bend / float(n)
@@ -1503,51 +1552,153 @@ func burn(pos: Vector3, size: float, fire := true) -> void:
 
 # ---------- 出网格 ----------
 
-func emit_all() -> void:
+# 道具遮罩可能随进图首包到达，所以先交出两份最终材质，网格随后复用。
+func _prepare_materials() -> void:
 	var mat := CityCel.flat(Color.WHITE, {"vcol": true})
-	# DK-04：同一段平涂正文的「认道具号」版（UV2.y = 道具号，打碎的整件顶点收掉）；dkb_on 由 DkBreak.bind 打开
 	mat.shader = DkBreak.cel_shader(CityCel)
 	brk_mats.append(mat)
+	if not _uses.is_empty() or not _mbig.is_empty() or not _msmall.is_empty():
+		brk_mats.append(SfModels.material())
+
+
+func emit_all() -> void:
+	_prepare_materials()
 	for tier in 2:
 		var dict: Dictionary = _big if tier == 0 else _small
 		for k: int in dict:
-			var g: Object = dict[k]
-			if g.count() == 0:
-				continue
-			var mi := MeshInstance3D.new()
-			mi.name = "%s_%d" % ["Big" if tier == 0 else "Small", k]
-			mi.mesh = g.mesh()
-			mi.material_override = mat
-			if tier == 0:
-				mi.visibility_range_end = 1100.0 if mobile else 1600.0
-			else:
-				mi.visibility_range_end = 300.0 if mobile else 420.0
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mi)
-			tris += g.idx.size() / 3
-	# 模型道具：每块一张合并好的网格，全都用图集那一份材质
-	if _mbig.is_empty() and _msmall.is_empty():
-		return
-	var mm := SfModels.material()
-	brk_mats.append(mm)
+			_emit_geo(dict, tier, k)
 	for tier in 2:
 		var md: Dictionary = _mbig if tier == 0 else _msmall
 		for k: int in md:
-			var mi := MeshInstance3D.new()
-			mi.name = "%s_%d" % ["Model" if tier == 0 else "ModelSmall", k]
-			mi.mesh = _model_mesh(md[k] as SurfaceTool, ("b%d" if tier == 0 else "s%d") % k)
-			mi.material_override = mm
-			if tier == 0:
-				mi.visibility_range_end = 900.0 if mobile else 1400.0
-			else:
-				mi.visibility_range_end = 300.0 if mobile else 420.0
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mi)
+			_emit_model(md, tier, k)
 	tris += mtris
 	_mbig.clear()
 	_msmall.clear()
 	_mpid.clear()
 	SfModels.release()
+
+
+func _emit_geo(dict: Dictionary, tier: int, k: int, staged := false) -> void:
+	var g: Object = dict[k]
+	if g.count() == 0:
+		return
+	var mi := MeshInstance3D.new()
+	mi.name = "%s_%d" % ["Big" if tier == 0 else "Small", k]
+	# UV2.y 为精确道具号，保留浮点属性，平涂省去不采样的 UV。
+	mi.mesh = g.mesh(staged)
+	mi.material_override = brk_mats[0]
+	if tier == 0:
+		mi.visibility_range_end = 1100.0 if mobile else 1600.0
+	else:
+		mi.visibility_range_end = 300.0 if mobile else 420.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	tris += g.idx.size() / 3
+
+
+func _emit_model(md: Dictionary, tier: int, k: int) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = "%s_%d" % ["Model" if tier == 0 else "ModelSmall", k]
+	mi.mesh = _model_mesh(md[k] as SurfaceTool, ("b%d" if tier == 0 else "s%d") % k)
+	mi.material_override = brk_mats[1]
+	if tier == 0:
+		mi.visibility_range_end = 900.0 if mobile else 1400.0
+	else:
+		mi.visibility_range_end = 300.0 if mobile else 420.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+# 每个任务最多一个网格。合并源也算一次提交，按颜色去重，避免首个合并块隐含多次上传。
+func visual_jobs() -> Array[Callable]:
+	var jobs: Array[Callable] = []
+	for tier in 2:
+		var dict: Dictionary = _big if tier == 0 else _small
+		for k: int in dict:
+			var draws: Array = _draws.get(dict[k], [])
+			# 反向保存后从末尾按原序取出，避免每帧复制剩余的整块参数。
+			draws.reverse()
+			jobs.append(_draw_tile.bind(tier, k, draws))
+	_draws.clear()
+	for tier in 2:
+		var tiles: Dictionary = _models_by_tile[tier]
+		for k: int in tiles:
+			var batch := []
+			var count := 0
+			for item: Array in tiles[k]:
+				var vertices := SfModels.vertex_count(item[0])
+				if count + vertices > 65535 and not batch.is_empty():
+					jobs.append(_merge_tile.bind(batch, tier, k))
+					batch = []
+					count = 0
+				count += vertices
+				batch.append(item)
+			if not batch.is_empty():
+				jobs.append(_merge_tile.bind(batch, tier, k))
+		tiles.clear()
+	return jobs
+
+
+func _draw_tile(tier: int, k: int, draws: Array) -> bool:
+	var dict: Dictionary = _big if tier == 0 else _small
+	_g = dict[k]
+	# 每次只展开一小段，留足单个棱柱的顶点空间。达到上限则先提交这一段，再接着画。
+	var end_us := Time.get_ticks_usec() + 5000
+	var i := 0
+	while not draws.is_empty() and _g.count() < 64000:
+		var entry: Array = draws.pop_back()
+		_g.ky = entry[0]
+		(entry[1] as Callable).call()
+		i += 1
+		if i % 32 == 0 and Time.get_ticks_usec() >= end_us:
+			break
+	if not draws.is_empty():
+		if _g.count() >= 64000:
+			_emit_geo(dict, tier, k, true)
+			dict[k] = SfGeo.new()
+		_g = null
+		return true
+	_emit_geo(dict, tier, k, true)
+	dict.erase(k)
+	_g = null
+	return false
+
+
+func _merge_tile(batch: Array, tier: int, k: int) -> bool:
+	for item: Array in batch:
+		if not SfModels.cached(item[0], item[2]):
+			# 若重连时包已不可用，让上层终止建场，不能无限重试同一个模型。
+			if SfModels.mesh(item[0], item[2]) == null:
+				visual_failed = true
+				return false
+			SfModels.drop_arrays()
+			return true
+	for item: Array in batch:
+		_pid = item[3]
+		_cur_s = item[4]
+		model(item[0], item[1], item[2], tier == 1)
+	_pid = 0
+	var md: Dictionary = _mbig if tier == 0 else _msmall
+	_emit_model(md, tier, k)
+	md.erase(k)
+	_mpid.clear()
+	for item: Array in batch:
+		var key := "%s|%s" % [item[0], (item[2] as Color).to_html()]
+		_uses[key] -= 1
+		if _uses[key] == 0:
+			SfModels.drop_source(key)
+	return false
+
+
+func release_visuals() -> void:
+	# 取消时也要断开绘制参数和源网格，已经登记的盒子由房间持有到退树。
+	_g = null
+	_draws.clear()
+	_big.clear()
+	_small.clear()
+	_uses.clear()
+	_models_by_tile.clear()
+	SfModels.release(true)
 
 
 ## 模型合并块出网格：每个顶点的道具号写进 UV2.y（DK-04）。顶点数对不上（不该发生）就照原样出、这块打不碎

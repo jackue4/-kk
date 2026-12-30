@@ -23,6 +23,7 @@ const FinCine := preload("res://scripts/heroes/sn_cine.gd")
 const ScreenFx := preload("res://scripts/heroes/cg_screen.gd")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
 const Bk := preload("res://scripts/breakable/bk.gd")
+const ChargeFx := preload("res://scripts/weapon_skin/charge_fx.gd")      # 蓄力时脚下的气旋
 const QiFx := preload("res://scripts/heroes/cg_qi_fx.gd")      # 脚下的持续时间光圈，和剑的 E 同一个
 const M1Fx := preload("res://scripts/heroes/cg_m1_fx.gd")
 
@@ -138,6 +139,7 @@ var _hold_t0 := -1.0          # 几时开始放的（招式时钟）
 var _hold_end := -1.0         # 几时收的
 var _hold_min := 0.3
 var _hold_rec := 0.2          # 这回收了之后多久能动
+var _chg: Node3D = null       # 正按着的蓄力气旋
 var _clk := 0.0               # 技能脚本自己的时钟：隔多久挨一下按它算（招式时钟每接一次就从头走）
 var _w_on := [false, false, false, false]      # 这一槽的持续时间开着没有
 var _w_t := [0.0, 0.0, 0.0, 0.0]               # 还剩多久
@@ -741,6 +743,7 @@ func _tick(dt: float) -> void:
 	var air := player.air
 	var st: int = air.state
 	_clk += dt
+	_chg = ChargeFx.step(_chg, player, ChargeFx.Kind.FIST, st == air.A.CHARGE, air.charge_k(), ChargeFx.lost(st, air.A))
 	_wreck_t = maxf(_wreck_t - dt, 0.0)
 	_shoulder_t = SHOULDER_KEEP if (_job == "zy_heat" or _job == "zy_ray") and _hold_end < 0.0 else maxf(_shoulder_t - dt, 0.0)
 	if not _warmed or _warm_n != null:
@@ -756,7 +759,7 @@ func _tick(dt: float) -> void:
 	_w_tick(dt)
 	_boss_cam_tick(dt)
 	_glide.settle(player, dt, st != air.A.IDLE)
-	# 蓄力重击（拳头那一下由 air_melee 判）：打出去的那一刻补上激波和破坏
+	# 终结重击和蓄力重拳（拳头那一下由 air_melee 判）：打出去的那一刻补上激波和破坏
 	if st == air.A.SMASH:
 		if bool(air.get("_hit_done")) and not _smash_seen:
 			_smash_seen = true
@@ -782,7 +785,7 @@ func _job_begin(id: String) -> void:
 
 
 func _job_drop() -> void:
-	if (_job == "zy_blz" or _job == "zy_sun") and (player.air.state == player.air.A.IDLE or player.air.state == player.air.A.GUARD):
+	if (_job == "zy_blz" or _job == "zy_sun") and (player.air.state == player.air.A.IDLE or player.air.state == player.air.A.PARRY):
 		# 这两招的走位一秒一百多米：招一断 / 一完，冲势当场收住，不然人带着这个速度飞出去上百米（被打飞的不归这里，别抢了击退）
 		player.velocity = player.velocity.limit_length(6.0)
 	if _job == "zy_sun" and not _sun_hit:
@@ -1069,6 +1072,11 @@ func on_move_fx(tag: String, phase: String, id: String, data: Dictionary) -> voi
 		"awk":
 			Sfx.play("clash", -3.0, 0.7)
 			_dent(c, 3.0, 0.9, true, 4.0)
+
+
+## 接了这个才能按住攻击蓄力。返回假 = 走 air_melee 的重拳：飞到目标身前打出去
+func on_charge_release(_k: float, _kind: String) -> bool:
+	return false
 
 
 func _smash_fx(kind: String, k: float) -> void:
@@ -1720,4 +1728,5 @@ static func warm_nodes() -> Array:
 	out.append_array(Fx.warm_nodes())
 	out.append_array(Fin.warm_nodes())
 	out.append_array(QiFx.warm_nodes())
+	out.append_array(ChargeFx.warm_nodes([ChargeFx.Kind.FIST]))
 	return out

@@ -64,7 +64,7 @@ Godot --headless --path . -s res://scripts/raid_kit/rk_audit_run.gd -- --level=<
 
 - 怪的模型和招式（`ex/ex_mobs.gd`、`ex/ex_boss.gd`）。
 - 活动首领的血量（每个首领自己定）。
-- 51~90 级还共用一种材料、一档传承碎片，八套装备都掉。
+- 51~90 级还共用一种材料，八套装备都掉。
 
 ## 文件
 

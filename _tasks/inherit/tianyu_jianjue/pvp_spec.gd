@@ -9,8 +9,6 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# M1 翎射：12 米外连按三下（远程三段 1.8），木偶放的是 tj0_m1* 姿势、收到 FX_SHOT
 	{"name": "m1", "do": "m1", "n": 3, "gap": 0.27, "dist": 12.0, "expect": "hit", "u": 1.8, "lo": 0.55, "hi": 1.3, "fx": [2], "pose": "tj0_m1"},
-	# 护体（正面）单手拨开远程翎：不掉血（走 swat，不报 air_guard，所以按 miss 判）
-	{"name": "m1_guard", "do": "m1", "n": 1, "dist": 12.0, "b": "guard", "expect": "miss"},
 	# E 剑羽风暴：8 米站着挨（8 根扇面，一人最多 5 根）
 	{"name": "e", "do": "skill", "slot": 0, "dist": 8.0, "expect": "hit", "u": 0.8, "lo": 0.45, "hi": 1.15, "fx": [3]},
 	# E 远了扇缝大：20 米、一出手就横移 → 最多吃一两根

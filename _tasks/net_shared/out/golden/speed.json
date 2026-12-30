@@ -145,6 +145,6 @@
     {"expected":{"baseMps":250.000000000,"capMps":262.500000000,"ceilingM":0.000000000},"input":{"hero":true,"realm":8,"sprint":true,"surgeStage":1}},
     {"expected":{"baseMps":250.000000000,"capMps":375.000000000,"ceilingM":0.000000000},"input":{"hero":true,"realm":8,"sprint":true,"surgeStage":2}}
   ],
-  "dataVersion":"50274ac66586a559",
+  "dataVersion":"fc6e0aa9ab395db5",
   "schemaVersion":2
 }

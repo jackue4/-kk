@@ -83,6 +83,7 @@ var _gd_t := 0.0                 # 招式编排领着刀走（guide）：还剩�
 var _gd_xf := Transform3D.IDENTITY
 var _gd_k := 1.0                 # 领着走时刀放大几倍
 var _k_now := 1.0                # 现在的大小倍数（慢慢追上去 / 落回 1）
+var _bst := -1.0                 # 上次写进材质的亮度，没变就不重传
 
 
 ## 境界序号 → 品质档
@@ -191,8 +192,10 @@ func _process(dt: float) -> void:
 		_snap = true
 		return
 	var bst := maxf(_proxy.emission_energy_multiplier / BASE_E, 0.5)
-	for m in _mats:
-		m.set_shader_parameter("boost", bst)
+	if bst != _bst:
+		_bst = bst
+		for m in _mats:
+			m.set_shader_parameter("boost", bst)
 	if _floating:
 		_tick_float(dt)
 

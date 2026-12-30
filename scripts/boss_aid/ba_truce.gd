@@ -5,10 +5,12 @@ extends RefCounted
 ## · blocks(对方 id) = 两个人里有一个在休战 → 打不着：net.gd 的发送 / 接收两头都问它，remote_player 靠它退出索敌分组（招不会被人挡走、锁不到人）。
 ## 时间按真实时间走（慢动作不拉长）。故意不写 class_name。
 
-## 房间服（RaidProfile.is_remote）里休战由服务端按真实参战状态裁定：这边不计时、不自报、不信别的客户端报来的，
+## 野外图（RoomMode.on，NET-01）首领在本机打：照单机计时和自报，再和服务端下发的取长的那个。
+## 旧的服务端模拟里休战由服务端按真实参战状态裁定：这边不计时、不自报、不信别的客户端报来的，
 ## 只记 net_v2/raid_view.gd 从本人状态里读到的剩余秒数。对方是否休战见 net_v2/room_actors.gd 的 truced()。
 
 const Profile := preload("res://scripts/raid_profile.gd")
+const RoomMode := preload("res://scripts/net_v2/room_mode.gd")
 
 const HOLD := 10.0
 
@@ -26,13 +28,18 @@ static func room_set(sec: float) -> void:
 	_room = _ms() + int(clampf(sec, 0.0, HOLD) * 1000.0) if sec > 0.0 and is_finite(sec) else 0
 
 
+## 休战只听服务端的
+static func _ruled() -> bool:
+	return Profile.is_remote() and not RoomMode.on
+
+
 static func _ms() -> int:
 	return Time.get_ticks_msec()
 
 
 ## 还在打：每帧调
 static func hold(key: String) -> void:
-	if Profile.is_remote():
+	if _ruled():
 		return
 	_live[key] = _ms()
 	_until[key] = _ms() + int(HOLD * 1000.0)
@@ -40,7 +47,7 @@ static func hold(key: String) -> void:
 
 ## 打完 / 脱战：从现在起数 HOLD 秒（没打过的 key 不理）
 static func release(key: String) -> void:
-	if not Profile.is_remote() and _live.has(key):
+	if not _ruled() and _live.has(key):
 		_live.erase(key)
 		_until[key] = _ms() + int(HOLD * 1000.0)
 
@@ -56,10 +63,10 @@ static func fighting() -> bool:
 
 ## 还要多少秒才能打人（正在打 Boss 时恒为 HOLD）
 static func left() -> float:
-	if Profile.is_remote():
-		return float(maxi(_room - _ms(), 0)) * 0.001
-	var best := 0
 	var n := _ms()
+	var best := maxi(_room - n, 0)
+	if _ruled():
+		return float(best) * 0.001
 	for k: String in _until.keys():
 		var d := int(_until[k]) - n
 		if d <= 0:
@@ -74,7 +81,7 @@ static func active() -> bool:
 
 ## 别人报来的：他还要休战多少秒（0 = 没有）
 static func peer_set(id: int, sec: float) -> void:
-	if Profile.is_remote():
+	if _ruled():
 		return
 	_peers[id] = _ms() + int(clampf(sec, 0.0, HOLD) * 1000.0)
 

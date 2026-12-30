@@ -9,7 +9,7 @@ extends Node
 ##   `-- --sf-wreck [--tag=名]` SF-02 战损大桥：先跑战损那几项检查（[sf-wreck]：刷怪点空场、桥面不跳不飞南北走得通、破洞能掉下去也能飞上来、
 ##                              加宽后的桥边能站），再沿桥每个段落拍一张平视 + 每 150 米一张俯视（_shots/preview/sfw_<名>_*.jpg），退出
 ##   `-- --sf-wreck-check`      只跑上面的检查（可以 --headless）
-##   `-- --dk-shot [--tag=名]`  DK-02 场景破坏画面自检：Letterman 园区打洞 + 打塌一栋楼，拍 _shots/preview/dk_<名>_*.jpg，退出（scripts/destruct_kit/dk_bench.gd）
+##   `-- --dk-shot [--tag=名]`  DK-02 场景破坏画面自检：Letterman 园区打洞 + 打塌一栋楼，拍 _shots/preview/dk_<名>_*.jpg，退出（_tasks/perf/dk_bench.gd）
 ##   `-- --dk-bench [--dk-players=100 --dk-secs=30]`  百人同场破坏压测，打印 [dk-bench] 一行 JSON，退出
 ##   `-- --brk-shot [--tag=名]`  DK-04 桥上整件道具打碎自检：车（碰撞 / 连锁）、相邻路障、叠着的集装箱，打印 [brk-check]、拍 brk_<名>_*.jpg，退出
 
@@ -19,7 +19,8 @@ const STREET := Vector2(892.0, 2928.0)        # 城区街景机位：Richmond �
 const STREET_D := Vector2(0.0, -1.0)
 const LEVEL := "res://scripts/sfgate/sf_level.gd"
 const LevelPack := preload("res://scripts/content/level_pack.gd")
-const DkBench := preload("res://scripts/destruct_kit/dk_bench.gd")
+# 压测只由开发场景触发，随自检脚本移出正式包。
+const DkBench := preload("res://_tasks/perf/dk_bench.gd")
 
 
 func _ready() -> void:

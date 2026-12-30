@@ -23,8 +23,6 @@ var heat := 0.0            # 燃烧程度 0 ~ 1（fl_fx.gd 照它画；Player �
 var bank := 0.0            # 侧倾（弧度，正 = 往左倾）
 var pose_k := 0.0          # 飞行姿势的程度 0 站姿 ~ 1 超人式
 var burn := false          # 加力中
-var cost_k := 1.0          # 耗蓝倍率（关卡可以调：教学场减半；0 = 不耗）
-var tier_as := -1          # ≥ 0 = 燃烧 / 撞击按这个段位算（教学场「神通全开」借给新人看）；-1 = 按自己的段位
 var fx: Node3D             # fl_fx.gd
 var imp: FlImp             # fl_impact.gd：起飞蹬地 / 落地砸地的手感（2026-12-14 FL-02）
 ## 自检看
@@ -69,7 +67,7 @@ func _ready() -> void:
 
 ## 现在按哪个段位算燃烧 / 撞击
 func tier_idx() -> int:
-	return tier_as if tier_as >= 0 else player.realm_idx
+	return player.realm_idx
 
 
 func speed() -> float:
@@ -85,7 +83,7 @@ func ram_ready() -> bool:
 
 ## 能不能起飞（蓝够不够）；不够时提示一句
 func can_takeoff() -> bool:
-	if cost_k <= 0.0 or player.mp >= player.mp_max() * T.MP_NEED:
+	if player.mp >= player.mp_max() * T.MP_NEED:
 		return true
 	say("能量不足，飞不起来")
 	Sfx.play("ui_deny", -9.0)
@@ -239,7 +237,7 @@ func tick(dt: float) -> void:
 	_hard_t -= dt
 	var has_in := wl > 0.05 and _stun <= 0.0
 	var mm := p.mp_max()
-	burn = has_in and p.sprinting() and (cost_k <= 0.0 or p.mp > mm * (0.0 if burn else T.MP_BURN_NEED))
+	burn = has_in and p.sprinting() and p.mp > mm * (0.0 if burn else T.MP_BURN_NEED)
 	# 加力踩下去那一下：先蹿一截、镜头顶一下、腰上甩一小圈水汽（2026-12-15：原来只是推力慢慢顶上去，手上没有「踩下去了」的感觉）
 	_kick_cd -= dt
 	if burn and not _burn_was and _kick_cd <= 0.0 and _spd > base * 0.45:
@@ -320,13 +318,12 @@ func tick(dt: float) -> void:
 		rate = T.MP_BURN if burn else lerpf(T.MP_HOVER, T.MP_CRUISE, wl)
 	_spend(rate * dt)
 	p.caster.hold_regen()
-	if cost_k > 0.0:
-		if p.mp <= 0.0:
-			_stall()
-			return
-		if not _warned and p.mp < mm * T.MP_WARN:
-			_warned = true
-			say("能量快耗尽了")
+	if p.mp <= 0.0:
+		_stall()
+		return
+	if not _warned and p.mp < mm * T.MP_WARN:
+		_warned = true
+		say("能量快耗尽了")
 	# 侧倾：按拐弯的快慢往弯里倾；悬停档按左右平移倾一点
 	if _spd > 1.0 and Vector2(_dir.x, _dir.z).length() > 0.2:
 		var yaw := atan2(-_dir.x, -_dir.z)
@@ -354,10 +351,10 @@ func _toward(a: Vector3, b: Vector3, t: float) -> Vector3:
 
 
 func _spend(frac: float) -> void:
-	if cost_k <= 0.0 or frac <= 0.0:
+	if frac <= 0.0:
 		return
 	var p := player
-	var use := p.mp_max() * frac * cost_k
+	var use := p.mp_max() * frac
 	p.mp = maxf(p.mp - use, 0.0)
 	stat["spent"] = float(stat["spent"]) + use
 
@@ -440,6 +437,9 @@ func _stall() -> void:
 
 # ---------- 每帧（任何状态）：热度、音爆、姿势、特效 ----------
 
+var _rest_t := 0.0
+
+
 func visual_tick(dt: float) -> void:
 	var p := player
 	var ti := tier_idx()
@@ -452,6 +452,19 @@ func visual_tick(dt: float) -> void:
 	var dir := _fx_dir
 	imp.tick(dt)
 	_air_dash = maxf(_air_dash - dt, 0.0)
+	# PF-182：站在地上、身上的光和尾迹都收干净两秒以后，下面算出来全是零，不必每帧重算
+	if p.st == Player.St.GROUND and heat <= 0.0 and _line_k <= 0.0 and _air_dash <= 0.0 and p._dash_left <= 0.0 \
+			and _boom_t >= 0.42 and pose_k < 0.0005 and absf(bank) < 0.0005:
+		_rest_t += dt
+		if _rest_t > 2.0:
+			pose_k = 0.0
+			bank = 0.0
+			_ignited = false
+			_blazing = false
+			_say_t -= dt
+			return
+	else:
+		_rest_t = 0.0
 	match p.st:
 		Player.St.TAKEOFF:
 			# 蹬地冲上去那一段：身前顶着气浪（够段位的是火），朝上

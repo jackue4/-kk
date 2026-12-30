@@ -16,7 +16,6 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# ---- E 熔岩崩拳 ----
 	{"name": "e", "do": "skill", "slot": 0, "dist": 9.0, "expect": "hit", "u": 1.0, "hi": 1.9, "stun": 0.3, "fx": [4, 5, 2]},
-	{"name": "e_guard", "pre_wait": 1.2, "do": "skill", "slot": 0, "dist": 9.0, "b": "guard", "expect": "block", "u": 1.0, "wait": 1.2},
 	{"name": "e_blink", "pre_wait": 1.2, "do": "skill", "slot": 0, "dist": 9.0, "b": "blink", "b_at": 0.08, "expect": "miss", "wait": 1.6},
 	# ---- Z 地脉崩 ----
 	{"name": "z", "pre_wait": 1.2, "do": "skill", "slot": 1, "dist": 8.0, "expect": "hit", "u": 0.9, "hi": 1.9, "stun": 0.4, "fx": [6, 3]},

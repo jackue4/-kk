@@ -16,6 +16,8 @@ extends Node3D
 ## 联机这边：对 net.gd 来说这个节点就是「大世界」（它只认下面「给 net.gd 用的接口」那几个函数和 lv / level 两个量；2026-12-10 渡劫删了，_in_trib / net_trib 一起去掉）。
 ## 故意不写 class_name、不 preload hub_hall.gd（它 preload 这个文件）：hub 不标类型。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 signal duel_started(kind: String)        # "ai" / "pvp"
 signal duel_ended(result: String)        # "win" / "lose" / "draw"
 
@@ -33,6 +35,8 @@ const VK := preload("res://scripts/vivid/vk.gd")
 const VKFx := preload("res://scripts/vivid/vk_fx.gd")
 const SlimBar := preload("res://scripts/vivid/slim_bar.gd")      # 2026-12-17 负责人参考图：对决条换圆润描边细条（同底部状态条 / Boss 条）
 const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
+const Cap := preload("res://scripts/vivid/cap.gd")      # 2026-12-22 圆润胶囊界面：对决顶条的字和倒计时
+const CapTimer := preload("res://scripts/vivid/cap_timer.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Shatter := preload("res://scripts/voxel_shatter.gd")
 const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
@@ -110,7 +114,7 @@ var _my_tag: Label              # 名签旁边的境界 / 等级（或英雄）�
 var _foe_tag: Label
 var _my_fill: Control           # slim_bar：我（左，蓝）
 var _foe_fill: Control          # slim_bar：对手（右，红 → 橙，从右往左填 = 镜像）
-var _clock: Label
+var _clock: CapTimer
 var _big: Label
 var _sub: Label
 var _fxh: Control               # 大字身后的同心环 / 放射线挂在这
@@ -144,7 +148,8 @@ func _ready() -> void:
 	if player != null and player.melee != null:
 		player.melee.combat_event.connect(_on_combat_event)
 	# 网页版没有 UDP / ENet：不建联机节点，十秒后直接 AI 陪练
-	if not OS.has_feature("web"):
+	# 联机大厅同网页：对手只有陪练，局域网那套不开（NET-01）
+	if not OS.has_feature("web") and not hub.has_meta("server_room"):
 		_net = ANet.new()
 		_net.name = "ArenaNet"
 		_net.player = player
@@ -190,6 +195,14 @@ func _log(s: String) -> void:
 func _process(dt: float) -> void:
 	if hub == null or player == null or not bool(hub.get("active")):
 		return
+	if hub.has_meta("server_room") and not bool(main.get("_room_navigation")):
+		# 联机断线时主角被定住，陪练不能接着打他：这一场作废，不算胜负
+		if phase != Ph.IDLE:
+			abort()
+			player.force_ground()
+			player.revive()
+		_refresh_ui()      # 血条和「寻找对手」一起收掉
+		return
 	match phase:
 		Ph.IDLE:
 			_tick_idle(dt)
@@ -208,7 +221,7 @@ func _process(dt: float) -> void:
 
 ## 现在站在哪座擂台的台面上（-1 = 不在 / 现在不能匹配）
 func _on_arena() -> int:
-	if str(hub.get("area")) != "town" or bool(hub.call("_busy")) or bool(hub.get("meditating")) or player.dead:
+	if bool(hub.call("_busy")) or bool(hub.get("meditating")) or player.dead:
 		return -1
 	if main != null and (main.get("level") != null or bool(main.get("_switching"))):
 		return -1
@@ -243,7 +256,8 @@ func _tick_idle(dt: float) -> void:
 func _queue_begin(s: int) -> void:
 	side = s
 	phase = Ph.QUEUE
-	if not OS.get_cmdline_user_args().has("--pf101-baseline"): Vfx.pixel_prefetch()      # PF-101：借匹配和倒数分帧读图，免得开打第一招现读。
+	# 总开关与单项对照需共用PF-101 的取值。
+	if not PerfFlags.baseline("PF-101"): Vfx.pixel_prefetch()      # PF-101：借匹配和倒数分帧读图，免得开打第一招现读。
 	_t = 0.0
 	_stand = 0.0
 	_joining = false
@@ -737,7 +751,7 @@ func net_take_hit(src: Variant, _from: int, dmg: float, dir: Vector3, kb: float,
 		return
 	var s: Node3D = src if src != null and is_instance_valid(src) else player
 	if player.st == Player.St.GROUND:
-		player.melee.receive_attack(s, {"dmg": d, "heavy": heavy, "block_pst": 14.0, "hit_pst": 10.0, "dir": dir})
+		player.melee.receive_attack(s, {"dmg": d, "heavy": heavy, "hit_pst": 10.0, "dir": dir})
 	elif player.st == Player.St.AIR:
 		player.air.receive_attack(s, {"dmg": d, "heavy": heavy or launch != "", "kb": kb, "dir": dir,
 				"contact": player.center(), "ranged": ranged, "launch": launch})
@@ -746,7 +760,7 @@ func net_take_hit(src: Variant, _from: int, dmg: float, dir: Vector3, kb: float,
 		Vfx.hit(player.center(), dir, Color(1.0, 0.5, 0.4), 1.0)
 		if player.melee.hp <= 0.0 and not player.dead:
 			player.force_ground()
-			player.melee.receive_attack(s, {"dmg": 0.0, "heavy": true, "block_pst": 0.0, "hit_pst": 0.0, "dir": dir})
+			player.melee.receive_attack(s, {"dmg": 0.0, "heavy": true, "hit_pst": 0.0, "dir": dir})
 
 
 func net_mob_batch() -> Array:
@@ -856,10 +870,8 @@ func _build_ui() -> void:
 	_vs.add_child(_my_tag)
 	_foe_tag = _tag(18, Color(1.0, 0.72, 0.62))
 	_vs.add_child(_foe_tag)
-	_clock = _label(34, VK.WHITE)
-	_clock.add_theme_font_override("font", SlimBar.num_font())
-	_clock.add_theme_color_override("font_outline_color", VK.INK)
-	_clock.add_theme_constant_override("outline_size", 8)
+	_clock = CapTimer.new()
+	_clock.fit(34.0)
 	_vs.add_child(_clock)
 	# 正中的大字（倒数 / 战 / 胜负）：得意黑大号斜体 + 粗墨边 + 墨色硬投影；下面一枚深色斜签写一行
 	_big = Label.new()
@@ -884,10 +896,11 @@ func _build_ui() -> void:
 	_ui.add_child(_big)
 	_sub = Label.new()
 	_sub.theme = th
+	_sub.add_theme_font_override("font", Cap.font())
 	_sub.add_theme_font_size_override("font_size", 24)
 	_sub.add_theme_color_override("font_color", VK.WHITE)
 	var sb := StyleBoxFlat.new()      # 2026-12-17：深色圆角胶囊（同 Boss 大招倒计时那枚），不要斜切 + 色条
-	sb.bg_color = Color(0.07, 0.075, 0.11, 0.72)
+	sb.bg_color = Color(Cap.PLATE, 0.86)
 	sb.set_corner_radius_all(999)
 	sb.border_color = Color(1, 1, 1, 0.14)
 	sb.set_border_width_all(1)
@@ -920,12 +933,12 @@ func _label(size: int, col: Color) -> Label:
 	return l
 
 
-## 对决条上的字（2026-12-17 起没有斜切底签）：名字 = 粗斜体白字墨描边（同 Boss 条），旁边小字同字体、淡蓝 / 淡橙
+## 对决条上的字（2026-12-17 起没有斜切底签）：名字 = 圆润粗体微斜、白字深描边（同 Boss 条），旁边小字同字体、淡蓝 / 淡橙
 func _tag(size: int, col: Color) -> Label:
 	var l := _label(size, col)
-	l.add_theme_font_override("font", SlimBar.name_font())
-	l.add_theme_color_override("font_outline_color", VK.INK)
-	l.add_theme_constant_override("outline_size", 6 if size >= 20 else 4)
+	l.add_theme_font_override("font", Cap.slant())
+	l.add_theme_color_override("font_outline_color", Cap.EDGE)
+	l.add_theme_constant_override("outline_size", Cap.ow(size))
 	return l
 
 
@@ -957,10 +970,7 @@ func _layout_vs() -> void:
 	_foe_tag.size = ft
 	_foe_tag.position = Vector2(_foe_name.position.x - ft.x - 6.0, _foe_name.position.y + (fs.y - ft.y) * 0.5)
 	_foe_tag.visible = _foe_tag.text != ""
-	var cs := _clock.get_minimum_size()
-	_clock.size = cs
-	_clock.pivot_offset = cs * 0.5
-	_clock.position = Vector2(roundf(cx - cs.x * 0.5), by + bh + 8.0)
+	_clock.position = Vector2(roundf(cx - _clock.size.x * 0.5), by + bh + 14.0)
 
 
 ## 中间的「VS」：只有字（2026-12-17 起不要墨色斜块 / 硬投影）——粗斜体白字墨描边，对决条刚出来时从 2 倍砸下来
@@ -971,7 +981,7 @@ func _draw_vs() -> void:
 	var s := lerpf(2.0, 1.0, HK.out_back(e, 2.2))
 	var a := clampf(e * 4.0, 0.0, 1.0)
 	_vs.draw_set_transform(c, 0.0, Vector2(s, s))
-	VK.text(_vs, SlimBar.num_font(), "VS", 0.0, 0.0, 44, Color(1, 1, 1, a), 1, 8, Color(VK.INK, a))
+	VK.text(_vs, Cap.slant(), "VS", 0.0, 0.0, 40, Color(1, 1, 1, a), 1, Cap.ow(40), Color(Cap.EDGE, a))
 	_vs.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -986,10 +996,10 @@ func _pop_big(text: String, col: Color, hold := 0.7) -> void:
 	elif col.is_equal_approx(UiStyle.TEXT):
 		c = VK.WHITE
 	elif text == "负":
-		c = VK.PINK
+		c = VK.RED
 	_big.add_theme_color_override("font_color", c)
 	_big.visible = true
-	VKFx.stamp(_big, 0.0, 2.2, VK.LIME if text != "负" else VK.PINK)
+	VKFx.stamp(_big, 0.0, 2.2, VK.LIME if text != "负" else VK.RED)
 	_big_tw = VKFx.tween(_big)
 	_big_tw.tween_interval(maxf(hold - 0.24, 0.1))
 	_big_tw.tween_property(_big, "modulate:a", 0.0, 0.24)
@@ -1051,11 +1061,7 @@ func _refresh_ui() -> void:
 		_foe_fill.call("set_value", rival_ratio())
 		var left := FIGHT_T if phase == Ph.READY else (maxf(FIGHT_T - _t, 0.0) if phase == Ph.FIGHT else -1.0)
 		if left >= 0.0:
-			_clock.text = str(int(ceilf(left)))
-			# 最后 10 秒：粉色、每过一秒跳一下
-			var last10 := left <= 10.0 and phase == Ph.FIGHT
-			_clock.add_theme_color_override("font_color", VK.PINK if last10 else VK.WHITE)
-			_clock.scale = Vector2.ONE * ((1.0 + 0.4 * pow(left - floorf(left), 6.0)) if last10 else 1.0)
+			_clock.set_left(left)      # 最后 10 秒变红、每过一秒跳一下（cap_timer 自己管）
 		_layout_vs()
 		if _vs_t >= 0.0:
 			var us := Time.get_ticks_usec()

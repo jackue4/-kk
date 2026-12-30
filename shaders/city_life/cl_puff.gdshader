@@ -1,6 +1,7 @@
 // 涩谷城市生活（CL-02）· 轮胎烟的小团：朝着镜头的一小团云，两块明暗、边上被噪声啃掉，越散越薄
 shader_type spatial;
 render_mode unshaded, depth_draw_never, shadows_disabled, cull_disabled;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 uniform bool srgb_in = true;
 varying vec2 v_k;
 void vertex() {
@@ -18,4 +19,5 @@ void fragment() {
 	vec3 c = mix(vec3(0.80, 0.84, 0.93), vec3(0.98, 0.98, 1.0), lit);
 	ALBEDO = srgb_in ? pow(c, vec3(2.2)) : c;
 	ALPHA = m * (1.0 - v_k.x) * 0.55;
+	HB_CAP_GLOW
 }

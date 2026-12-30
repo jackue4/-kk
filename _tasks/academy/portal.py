@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""六座传送门里的画：python _tasks/academy/portal.py → assets/academy/portal.webp.bin（3×2，每张 512）
+"""六座传送门里的画：python _tasks/academy/portal.py → assets/academy/portal.webp（3×2，每张 512）
 底片是 stills.sh 拍的各关实景（_shots/preview/acs_*.jpg 等），试炼模拟舱那张是画的。"""
 import io
 import math
@@ -87,7 +87,11 @@ def main():
         A.paste(PIC[d['key']](), ((i % 3) * N, (i // 3) * N))
     b = io.BytesIO()
     A.save(b, 'WEBP', quality=86, method=6)
-    open(os.path.join(ROOT, 'assets', 'academy', 'portal.webp.bin'), 'wb').write(b.getvalue())
+    # 正式图要交给导入器压缩，对照组同步保留相同字节，避免重烘后两组画面来自不同底图。
+    path = os.path.join(ROOT, 'assets', 'academy', 'portal.webp')
+    for target in (path, path + '.bin'):
+        with open(target, 'wb') as out:
+            out.write(b.getvalue())
     A.resize((960, 640), Image.LANCZOS).save(os.path.join(PV, 'ac_portal_pics.jpg'), quality=88)
     print('portal', A.size, len(b.getvalue()) // 1024, 'KB')
 

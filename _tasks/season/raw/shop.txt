@@ -1,0 +1,13 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference picture is already attached to this conversation. Hand it to the tool with num_last_images_to_include = 1. Never use a file path for it.
+
+Landscape image, 1536x1024, no transparency, full-bleed illustration.
+The attached picture is a finished cover illustration: a cream-blond hero boy with one fist forward and a jetpack pigeon beside him. Repaint it with exactly the same two characters, the same poses, the same framing, the same line work and the same empty areas. Change ONLY the flat shapes behind them, so the cover looks like a bold two-colour screen print:
+- keep the one huge plain royal-blue circle (#2F6BFF);
+- add one second circle of the same size in flat flame orange (#FF6B14) exactly behind it, shifted down and to the left by about eight percent of the picture width, so only a clean crescent of orange shows along the lower left rim, like a slightly misaligned second ink;
+- a narrow band of round halftone dots in golden yellow (#FFE01B) runs along the outer edge of the crescent, large dots near the rim, getting smaller outwards;
+- behind both circles a flat empty deep-navy wall (#070E2B).
+COMPOSITION: the figures and the circles sit in the left 58 percent. The right 40 percent stays completely empty flat navy, because cards are placed there later. The lowest 16 percent on the left fades into the same navy for a caption. The orange crescent covers at most eight percent of the picture and never touches the faces.
+STYLE: identical to the attached picture: confident dark navy ink outlines, cel shading in two or three hard-edged steps, large calm shapes, crisp warm-white highlights. The figures are lit a little brighter than in the attached picture.
+ABSOLUTELY NO text, letters, numbers, logos, signatures or watermarks. No sparkles, no glow, no haze, no lens flare, no neon cyberpunk.

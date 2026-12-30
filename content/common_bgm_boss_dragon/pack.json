@@ -1,0 +1,9 @@
+{
+	"id": "common_bgm_boss_dragon",
+	"version": "dev",
+	"kind": "pck",
+	"deps": [],
+	"required": [],
+	"owner": "场景音乐",
+	"note": "只在选中本曲时取用，不阻塞关卡加载。"
+}

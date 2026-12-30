@@ -217,7 +217,7 @@ func _set_text(n: Dictionary) -> void:
 	var r: RichTextLabel = n["rtl"]
 	var fx: HopFx = n["fx"]
 	var num := "+" + _num(float(n["shown"]))
-	var tag := "修为"
+	var tag := "经验"
 	fx.n = tag.length() + 1 + num.length()
 	fx.tag_n = tag.length()
 	r.text = "[center][xphop][font_size=%d]%s[/font_size] %s[/xphop][/center]" % [int(round(float(fs) * TAG_K)), tag, num]
@@ -340,6 +340,8 @@ func _process(_dt: float) -> void:
 	var us := Time.get_ticks_usec()
 	var dt := clampf(float(us - _last_us) * 1e-6, 0.0, 0.1) if _last_us > 0 else 0.0
 	_last_us = us
+	if _live.is_empty() and _warm <= 0 and _fx.parts.is_empty():
+		return
 	if _warm > 0:
 		_do_warm()
 	var c := _chest()
@@ -398,7 +400,7 @@ func _do_warm() -> void:
 	var bb := ""
 	for tier in 4:
 		var fs: int = TIERS[tier][0]
-		bb += "[font_size=%d]修为[/font_size][font_size=%d] +0123456789.万亿[/font_size]\n" % [int(round(float(fs) * TAG_K)), fs]
+		bb += "[font_size=%d]经验[/font_size][font_size=%d] +0123456789.万亿[/font_size]\n" % [int(round(float(fs) * TAG_K)), fs]
 	r.text = bb
 	r.size = Vector2(900, 400)
 	h.position = Vector2(-2000, -2000)

@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## PF-80 内存曲线面板 + 给页面钩子喂读数（2026-12-10，仅开发：在 _tasks/ 下，正式导出包里没有）。
-## 由 main.gd 的探针表按命令行挂上（main 会先设好 m、arg）：
+## 旧入口由 main.gd 的探针表挂上，联机内存包由 build_mem_sim.py 注册，以免联机提前返回漏掉采集。
 ##   `--mem-hud`       屏幕上方一块可收起的小面板：wasm 堆 / 静态内存 / 显存三条曲线（最近 KEEP 条，2 s 一条 ≈ 10 分钟）+ 当前读数；
 ##   `--mem-hud=feed`  不出面板，只喂数据。
 ## 两种都在网页上每 2 s 经 JavaScriptBridge 写 window.__xxmem_game（静态 / 显存 / 贴图 / 缓冲 / 节点 / 对象 / user:// / 关卡），
@@ -26,6 +26,9 @@ var m: Node = null          # main（探针表设置）
 var arg := ""               # "feed" = 只喂数据
 var _rows: Array = []       # [{t, wasm, static, vram}]
 var _last: Dictionary = {}
+# 目录遍历只公布已完成的总量。分帧的最慢一次也计入页面成本，避免只把耗时挪出采样。
+var _scanning := false
+var _scan_peak_us := 0
 var _usr := -1.0
 var _tick_n := 0
 var _cost_ms := 0.0
@@ -37,8 +40,22 @@ var _touch_ms := -1000
 
 
 func _ready() -> void:
+	# 联机模拟包的主场景会在旧探针表之前返回。专用包自动加载此节点，
+	# 仅测量页等主场景就绪后采集，普通页不创建计时器、界面或存储记录。
+	if m == null and OS.has_feature("pf69_sim"):
+		var args := OS.get_cmdline_user_args()
+		if not args.has("--mem-hud") and not args.has("--mem-hud=feed"):
+			return
+		arg = "feed" if args.has("--mem-hud=feed") else ""
+		await get_tree().process_frame
+		m = get_tree().current_scene
+		if m == null:
+			push_error("内存测量未找到当前主场景")
+			return
 	layer = 110
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# 首条记录也使用已完成的统计，等待期间只延迟面板，不阻塞进场。
+	await _scan_user_files()
 	var t := Timer.new()
 	t.wait_time = PERIOD
 	t.autostart = true
@@ -63,8 +80,8 @@ func _ready() -> void:
 func _tick() -> void:
 	var t0 := Time.get_ticks_usec()
 	var d := Mem.read()
-	if _tick_n % USER_EVERY == 0:
-		_usr = _user_mb()
+	if _tick_n > 0 and _tick_n % USER_EVERY == 0 and not _scanning:
+		_scan_user_files()
 	_tick_n += 1
 	var sc := "主城"
 	_lv = "hub"
@@ -81,37 +98,56 @@ func _tick() -> void:
 	_rows.append({"t": float(Time.get_ticks_msec()) / 1000.0, "wasm": d["wasm"], "static": d["static"], "vram": d["vram"]})
 	if _rows.size() > KEEP:
 		_rows.pop_front()
+	# gc 反映上次采集和两次采集间各扫描片段中的最大值，覆盖 user:// 的工作。
+	var peak := maxf(_cost_ms, float(_scan_peak_us) / 1000.0)
+	_scan_peak_us = 0
 	if OS.has_feature("web"):
 		var g := {"st": d["static"], "vr": d["vram"], "tx": d["tex"], "bf": d["buf"], "nd": d["nodes"], "ob": d["objects"],
-				"usr": _usr, "gc": _cost_ms, "lv": _lv, "sc": sc}
+				"usr": _usr, "gc": peak, "lv": _lv, "sc": sc}
 		JavaScriptBridge.eval("window.__xxmem_game=%s;window.__xxmem_game.at=Date.now();" % JSON.stringify(g), true)
 	_cost_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	if _view != null:
 		_view.queue_redraw()
 
 
-## user:// 下文件字节合计（MB）；最多数 USER_MAX_FILES 个
-func _user_mb() -> float:
+## 逐个读取目录项，避免两个排序列表与所有文件打开操作挤在同一帧。
+func _scan_user_files() -> void:
+	_scanning = true
 	var total := 0
 	var files := 0
 	var stack: Array[String] = ["user://"]
-	while not stack.is_empty() and files < USER_MAX_FILES:
-		var dir: String = stack.pop_back()
-		var da := DirAccess.open(dir)
-		if da == null:
-			continue
-		da.include_hidden = true
-		for f: String in da.get_files():
-			var fa := FileAccess.open(dir.path_join(f), FileAccess.READ)
-			if fa != null:
-				total += fa.get_length()
-				fa.close()
-			files += 1
-			if files >= USER_MAX_FILES:
-				break
-		for sd: String in da.get_directories():
-			stack.append(dir.path_join(sd))
-	return float(total) / MIB
+	var da: DirAccess
+	var dir := ""
+	while (da != null or not stack.is_empty()) and files < USER_MAX_FILES:
+		await get_tree().process_frame
+		var start := Time.get_ticks_usec()
+		while Time.get_ticks_usec() - start < 300 and files < USER_MAX_FILES:
+			if da == null:
+				if stack.is_empty():
+					break
+				dir = stack.pop_back()
+				da = DirAccess.open(dir)
+				if da != null:
+					da.include_hidden = true
+					if da.list_dir_begin() != OK:
+						da = null
+				continue
+			var entry := da.get_next()
+			if entry.is_empty():
+				da.list_dir_end()
+				da = null
+			elif da.current_is_dir():
+				if entry != "." and entry != ".." and not da.is_link(entry):
+					stack.append(dir.path_join(entry))
+			else:
+				var fa := FileAccess.open(dir.path_join(entry), FileAccess.READ)
+				if fa != null:
+					total += fa.get_length()
+					fa.close()
+				files += 1
+		_scan_peak_us = maxi(_scan_peak_us, Time.get_ticks_usec() - start)
+	_usr = float(total) / MIB
+	_scanning = false
 
 
 func _place() -> void:

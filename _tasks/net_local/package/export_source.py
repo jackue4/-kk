@@ -36,7 +36,10 @@ subprocess.run([godot, "--headless", "--path", snapshot, "--import", "--log-file
 subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", root / "网页出包/export_web.py",
                 "--engine", "patched", "--release", "--no-sync", "--project", snapshot,
                 "--godot", godot, "--out", web], env=env, check=True)
-for flags in ([], ["--check"]):
-    subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", root / "网页出包/patch_e06_blit.py",
-                    web / "index.js", *flags], check=True)
+# 和模拟测试包（_tasks/sim_test/build_sim.py）打同一套补丁、同一个顺序，两边要一起改。PF-182 的四个 2026-12-28 由负责人确认接入。
+# 每打一个就核对一个，有一个不过就中止，不会印出最后那行成品目录。
+for name, target in (("patch_e06_blit.py", web / "index.js"), ("patch_wasm_memory.py", web),
+                     ("patch_astc_array.py", web), ("patch_audio_batch.py", web), ("patch_gl_keep.py", web)):
+    for flags in ([], ["--check"]):
+        subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", root / "网页出包" / name, target, *flags], check=True)
 print("PF42A5 WEB", web)

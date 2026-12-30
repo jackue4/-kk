@@ -7,6 +7,7 @@ extends RefCounted
 ## 故意不写 class_name：用 preload 引用。
 
 const MeshLib := preload("res://scripts/mesh_lib.gd")
+const FxBatch := preload("res://scripts/nova_fx/fx_batch.gd")
 
 const KITS := [
 	[10, 39, "res://scripts/heroes/kit_zhenyue.gd"],
@@ -17,9 +18,13 @@ const KITS := [
 ]
 
 ## KITS + 按约定放在 scripts/inherit/<id>/ 的传承技能脚本（号段 = inherit_defs.fx_range；inherit_registry.gd，2026-12-02 批量做传承）
+static func _extra_kits() -> Array:
+	return (load("res://scripts/inherit/inherit_registry.gd") as GDScript).call("kits")
+
+
 static func _all_kits() -> Array:
 	var out: Array = KITS.duplicate()
-	out.append_array((load("res://scripts/inherit/inherit_registry.gd") as GDScript).call("kits"))
+	out.append_array(_extra_kits())
 	return out
 
 ## 网格缓存放在 Vfx.root 的 meta 上，不用 static var：这类 load() / preload 进来的脚本里静态变量攥着网格 / 材质，
@@ -53,7 +58,9 @@ static func remote(kind: int, pos: Vector3, dir: Vector3, roll: float, col: Colo
 		return
 	if gate.is_valid() and not bool(gate.call(kind, pos, dir, roll, col)):
 		return
+	FxBatch.whose = FxBatch.OTHER
 	play(kind, pos, dir, roll, col)
+	FxBatch.whose = FxBatch.UNKNOWN
 
 
 ## 技能特效的预算闸（2026-12-11 PK-01，scripts/perf_kit/pk_level.gd）：(画面号, 位置, 方向, 滚转, 颜色) -> true 现在就放 / false 它接管了（排到后面几帧或不放）。
@@ -74,16 +81,25 @@ static func _kit_of(kind: int) -> GDScript:
 		Vfx.root.set_meta("hfx_kits", tab)
 	if tab.has(kind):
 		return tab[kind] as GDScript
+	# 首次播放化龙等手写号段时，原表的前半段已经命中，不必再逐个检查所有自动登记的传承文件。
+	# 按原先先手写后自动的顺序取首项，文件缺失也不改派；仍只缓存实际播放过的画面号。
+	var path := _fx_path(KITS, kind)
+	if path.is_empty():
+		path = _fx_path(_extra_kits(), kind)
 	var ks: GDScript = null
-	for k: Array in _all_kits():
-		if kind >= int(k[0]) and kind <= int(k[1]):
-			if ResourceLoader.exists(str(k[2])):
-				var s: GDScript = load(str(k[2]))
-				if s != null and s.has_method("remote_fx"):
-					ks = s
-			break
+	if not path.is_empty() and ResourceLoader.exists(path):
+		var s: GDScript = load(path)
+		if s != null and s.has_method("remote_fx"):
+			ks = s
 	tab[kind] = ks
 	return ks
+
+
+static func _fx_path(kits: Array, kind: int) -> String:
+	for k: Array in kits:
+		if kind >= int(k[0]) and kind <= int(k[1]):
+			return str(k[2])
+	return ""
 
 
 ## 把这一下画面发给别人（没联网 / 单机时什么都不做）
@@ -95,7 +111,11 @@ static func send(player: Node, kind: int, pos: Vector3, dir: Vector3, roll := 0.
 
 # ---------- 体块 ----------
 
-## 不受光的半透明体块材质（按颜色缓存；每个节点自己 duplicate 一份去做淡出）
+# 调用者可以直接补间本体或描边。公开入口必须返回独立材质，不能按颜色跨技能共用。
+static var _ring_share := not OS.get_cmdline_user_args().has("--pf166-baseline")
+
+
+## 不受光的半透明体块材质，每次调用返回新实例。
 static func block_mat(color: Color, alpha := 0.8, add := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -189,14 +209,34 @@ static func fist_mesh() -> ArrayMesh:
 
 ## 一个体块节点（挂在 Vfx.root 下）：mesh 朝 dir（-Z 对准 dir）
 static func block(mesh: Mesh, pos: Vector3, dir: Vector3, color: Color, size: float, alpha := 0.8, add := false, line := Color(0, 0, 0, 0)) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
 	var bm := block_mat(color, alpha, add)
 	if line.a > 0.0:
 		bm.next_pass = outline_mat(line, line.a)
+	return _place_block(Vfx.root, mesh, pos, dir, size, bm)
+
+
+# 同一圈石头只做升降，材质既不淡出也不挂描边。只在这次施法内部按原色序复用，
+# 没有空闲池，不会带入别的计时器、透明度或下一遍绘制。独立节点和补间仍逐个创建和释放。
+static func _ring_block(root: Node3D, mesh: Mesh, pos: Vector3, dir: Vector3, colors: Array, i: int,
+		slots: Array[StandardMaterial3D], size: float) -> MeshInstance3D:
+	var index := i % colors.size()
+	var bm: StandardMaterial3D
+	if index < slots.size():
+		bm = slots[index]
+	else:
+		bm = block_mat(colors[index], 1.0)
+		if _ring_share:
+			slots.append(bm)
+	return _place_block(root, mesh, pos, dir, size, bm)
+
+
+# 共用原物件挂载路径，避免石环和普通体块在朝向、缩放与阴影配置上分叉。
+static func _place_block(root: Node3D, mesh: Mesh, pos: Vector3, dir: Vector3, size: float, bm: StandardMaterial3D) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
 	mi.material_override = bm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	Vfx.root.add_child(mi)
+	root.add_child(mi)
 	var d := dir.normalized() if dir.length_squared() > 1e-6 else Vector3.FORWARD
 	var up := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.97 else Vector3.BACK
 	mi.global_transform = Transform3D(Basis.looking_at(d, up).scaled(Vector3.ONE * size), pos)
@@ -244,12 +284,14 @@ static func block_ring(pos: Vector3, r: float, colors: Array, n: int, size := 0.
 	if Vfx.lite:
 		n = int(ceil(float(n) * 0.6))
 	var a0 := randf() * TAU
+	# 临时色表只借到本圈最后一块生成。保留原随机顺序和每一块自己的落地时刻。
+	var slots: Array[StandardMaterial3D] = []
 	for i in n:
 		var a := a0 + TAU * float(i) / float(n) + randf_range(-0.12, 0.12)
 		var o := Vector3(cos(a), 0.0, sin(a)) * r * randf_range(0.9, 1.08)
 		var s := size * randf_range(0.7, 1.35)
-		var col: Color = colors[i % colors.size()]
-		var mi := block(cube_mesh(), pos + o + Vector3(0.0, -s, 0.0), Vector3(cos(a + 0.6), 0.0, sin(a + 0.6)), col, s, 1.0)
+		var mi := _ring_block(Vfx.root, cube_mesh(), pos + o + Vector3(0.0, -s, 0.0),
+				Vector3(cos(a + 0.6), 0.0, sin(a + 0.6)), colors, i, slots, s)
 		mi.rotation.x = randf_range(-0.5, 0.5)
 		mi.rotation.z = randf_range(-0.5, 0.5)
 		var top := pos + o + Vector3(0.0, rise * randf_range(0.55, 1.0) - s * 0.3, 0.0)
@@ -402,7 +444,9 @@ static func _warm_place(ns: Variant, holder: Node3D, at: Vector3, right: Vector3
 		if n is Node3D:
 			if (n as Node3D).get_parent() == null:
 				holder.add_child(n)
-			(n as Node3D).global_position = at + right * (float(wi % 8) - 3.5) * 0.5 + Vector3.UP * (0.6 + 0.4 * float(wi / 8))
+			# 局内单技能样本先留在树外，等轮到绘制才摆到视口中央，不能对离树节点写全局变换。
+			if holder.is_inside_tree():
+				(n as Node3D).global_position = at + right * (float(wi % 8) - 3.5) * 0.5 + Vector3.UP * (0.6 + 0.4 * float(wi / 8))
 			(n as Node3D).scale = Vector3.ONE * 0.25
 			wi += 1
 	return wi
@@ -429,6 +473,88 @@ static func _warm_place(ns: Variant, holder: Node3D, at: Vector3, right: Vector3
 static var warm_split_deps := false
 ## 单步超过这么久记进分帧日志（规范 §2.5：分帧批 ≤ 40 ms）
 const WARM_STEP_LONG_US := 40000
+# 苍鸿三冷读会同时编译父类和天门。只拆这两条独立大分支，不在单线程导出里扫描整套依赖。
+const SWORD_KIT := "res://scripts/heroes/kit_canghong3.gd"
+
+
+# 单线程导出不能靠线程池卸载编译；get_dependencies 也未列出真实的脚本 preload 链（剑只排到自身一次 559 ms）。
+# 这里只保存短名，解锁且停手后逐帧加载，未解锁的技能不会提前进入缓存。更新方式见 _tasks/perf/pf123_dependencies.py。
+# 武器升级后剑招、拳法与化龙的依赖发生变化，按当前预载顺序同步，避免解锁时漏读或加载已删除的脚本。
+const UNLOCK_FILES := {
+	"fj_cast": "fj_mesh /heroes/cg_fx fj_fx fj_chill fj_clash fj_field fj_bolt /vivid/hud_kit_raid /dmg_pop fj_elem fj_array fj_proj fj_ctx fj_link",
+	"kit_canghong3": "cg_mark_view cg_fx cam_glide cg_m1_fx cg_m1 cg_wave cg_yin cg_ult_cine /narmaya_slash kit_canghong2 cg_swarm cg_oath cg_screen cg_cine3 cg_qi_fx",
+	"kit_dragon": "def_dragon cg_fx dragon_serpent dragon_body dragon_breath dragon_fx dragon_cine dragon_rider /inherit/inherit_cine /combat/combat_registry /vivid/slim_bar_3d /crit dragon_summon",
+	"kit_zhenyue": "cam_glide sn_fx sn_hit cg_ruin sn_fin cg_screen sn_cine cg_fx cg_m1_fx cg_qi_fx",
+	"kit_baixiao_yufeng": "def_baixiao_yufeng /heroes/cg_fx by_fx by_body look_baixiao_yufeng by_trail",
+	"kit_baiyou_dunxing": "def_baiyou_dunxing /heroes/cg_fx bd_drv bd_fx bd_body look_baiyou_dunxing bd_decoy",
+	"kit_canghai_mingzhu": "def_canghai_mingzhu /heroes/cg_fx /inherit/feipu_ningshuang/fn_spray /fajue/fj_mesh /fajue/fj_fx /inherit/feipu_ningshuang/fn_fx cm_fx cm_body cm_bubble look_canghai_mingzhu cm_shot",
+	"kit_chiji_xuechi": "def_chiji_xuechi /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx cx_fx cx_body look_chiji_xuechi cx_pool cx_pulse",
+	"kit_feihua_dunying": "def_feihua_dunying fd_petals /heroes/cg_fx fd_fx fd_body look_feihua_dunying fd_clone",
+	"kit_feipu_ningshuang": "def_feipu_ningshuang /heroes/cg_fx fn_spray /fajue/fj_mesh /fajue/fj_fx fn_fx fn_body look_feipu_ningshuang fn_lane fn_mark fn_wall",
+	"kit_fozhang": "def_fozhang faxiang /inherit/inherit_cine /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx fz_fx fz_body fz_palm fz_arm fz_mandorla fz_faxiang fz_sup fz_field",
+	"kit_hongxian_tongxin": "def_hongxian_tongxin /heroes/cg_fx ht_fx ht_body look_hongxian_tongxin ht_thread",
+	"kit_jinmang_poxie": "def_jinmang_poxie /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx jp_fx jp_body look_jinmang_poxie jp_dart jp_lock",
+	"kit_kumu_huichunyin": "def_kumu_huichunyin /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx kh_fx kh_body look_kumu_huichunyin kh_reticle",
+	"kit_leishen_zeus": "lz_ids",
+	"kit_lihuo_hulu": "def_lihuo_hulu /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx /heroes/dragon_breath lh_fx lh_gourd look_lihuo_hulu lh_ball lh_field",
+	"kit_liuli_huti": "def_liuli_huti /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx lh_fx lh_shield look_liuli_huti lh_pane",
+	"kit_liuxia_fuxianling": "def_liuxia_fuxianling /heroes/cg_fx lf_ribbon lf_body look_liuxia_fuxianling lf_mark lf_fx",
+	"kit_luoying_huifeng": "def_luoying_huifeng /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx lh_fx lh_body look_luoying_huifeng lh_dart",
+	"kit_rongyan_bengquan": "def_rongyan_bengquan /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx /heroes/dragon_breath /heroes/dragon_fx rb_fx rb_body look_rongyan_bengquan rb_pool rb_rock rb_volcano /inherit/inherit_cine",
+	"kit_tayun_bu": "def_tayun_bu /heroes/cg_fx tb_fx tb_body look_tayun_bu tb_cloud",
+	"kit_tianluo_yinsi": "def_tianluo_yinsi /heroes/cg_fx ty_fx ty_body look_tianluo_yinsi ty_silk ty_trap ty_wrap ty_trail",
+	"kit_tianyu_jianjue": "def_tianyu_jianjue /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx tj_fx tj_wings look_tianyu_jianjue tj_dart tj_aim",
+	"kit_xuanfeng_pogang": "def_xuanfeng_pogang xp_wind xp_body look_xuanfeng_pogang /heroes/cg_fx xp_fx xp_badge",
+	"kit_xuantie_benleiquan": "def_xuantie_benleiquan /heroes/cg_fx xb_bolt xb_fx xb_body look_xuantie_benleiquan xb_rush",
+	"kit_xukong_sheshi": "def_xukong_sheshi /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx xs_fx xs_body look_xukong_sheshi xs_rift xs_stone",
+	"kit_yinhun_ling": "def_yinhun_ling /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx yl_fx yl_body look_yinhun_ling",
+	"kit_youzhang_shihun": "def_youzhang_shihun /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx /heroes/dragon_breath ys_fx ys_body look_youzhang_shihun ys_veil ys_cloud ys_head",
+	"kit_zhenyue_shanyin": "def_zhenyue_shanyin /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx sy_fx sy_seal look_zhenyue_shanyin sy_peak",
+	"kit_zhusha_pilidan": "def_zhusha_pilidan /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx /heroes/dragon_breath zp_fx zp_body look_zhusha_pilidan zp_pellet",
+	"kit_zhuying_feixing": "def_zhuying_feixing /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx /heroes/dragon_breath /heroes/dragon_fx zf_fx zf_body look_zhuying_feixing zf_star",
+	"kit_zidian_shuangzhan": "def_zidian_shuangzhan /heroes/dragon_serpent /heroes/dragon_body /heroes/cg_fx zs_fx zs_blades look_zidian_shuangzhan zs_beat"
+}
+
+
+## PF-123：局内没有黑幕，未知技能不能像入场一样退回全量，也不能调会挂主角、抢镜头或发声的整段 warm。
+static func unlock_plan(path: String) -> Dictionary:
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return {}
+	var plan := warm_begin({path: true}, {"common": false, "skip_warm": true, "split_deps": true})
+	if plan["order"] != [path]:
+		return {}
+	# 先读被依赖的模块，计划内保留引用直到目标技能本身和样本都已完成，避免逐帧装完立即丢缓存。
+	var files := str(UNLOCK_FILES.get(path.get_file().get_basename(), ""))
+	var jobs := []
+	if not files.is_empty() and not ResourceLoader.has_cached(path):
+		for stem: String in files.split(" ", false):
+			var script := ("res://scripts" + stem if stem.begins_with("/") else path.get_base_dir().path_join(stem)) + ".gd"
+			if not ResourceLoader.has_cached(script):
+				jobs.append({"k": "res", "path": script, "owner": path})
+		jobs.append({"k": "res", "path": path, "owner": path})
+	plan["hold"] = []
+	plan["queue"] = jobs + plan["queue"]
+	return plan
+
+
+# 剑的 warm_nodes 原本在一个空闲帧内合建五组样本。只拆已确认解锁的这一枚，沿用它已装载的模块，
+# 不再读一次技能、不重复建样。若以后入口变更，任一钩子缺失就由调用方退回整套，不能预热半套。
+static func _unlock_sword_nodes(kit: GDScript, path: String) -> Array:
+	var modules := kit.get_script_constant_map()
+	var jobs := []
+	for key: String in ["K2", "Swarm", "QiFx", "Gate", "YinFx", "SkinFx", "ChargeWarm", "ScreenFx"]:
+		var source := modules.get(key) as GDScript
+		var hook := "warm_node" if key == "ScreenFx" else "warm_nodes"
+		if source == null or not source.has_method(hook):
+			return []
+		# 开天门和阴魔斩的样本多，沿用模块自己的分组入口，不复制材质制作代码。
+		if key in ["Gate", "YinFx"] and source.has_method("warm_group"):
+			for group in 3:
+				jobs.append({"k": "nodes", "owner": path, "path": source.resource_path, "module": source,
+					"hook": "warm_group", "group": group})
+		else:
+			jobs.append({"k": "nodes", "owner": path, "path": source.resource_path, "module": source, "hook": hook})
+	return jobs
 
 
 ## 建一份分帧预热计划。units：进度条按「通用样本 + 每枚技能」计几格
@@ -440,17 +566,32 @@ static func warm_begin(only: Dictionary = {}, opts: Dictionary = {}) -> Dictiona
 	var kits := _all_kits()
 	var selected := _warm_select(kits, only)
 	var common := bool(opts.get("common", true))
+	# 后台只拆自己的依赖，不能切换全局开关影响同时存在的黑幕计划。
+	var split := bool(opts.get("split_deps", warm_split_deps))
+	# 旧的解锁计划不传黑幕参数，显式用关闭值，避免把空值强转为布尔。
+	var sword_entry := bool(opts.get("sword_entry", false)) and not split and selected.size() < kits.size()
 	var queue: Array = [{"k": "common", "owner": "", "unit": true}] if common else []
 	var order: Array = []
 	for k: Array in selected:
 		var path := str(k[2])
 		order.append(path)
-		if warm_split_deps:
+		var job := {"k": "kit", "path": path, "owner": path, "unit": true}
+		if split:
 			queue.append({"k": "deps", "path": path, "owner": path})
-		queue.append({"k": "kit", "path": path, "owner": path, "unit": true})
+		elif sword_entry and path == SWORD_KIT and not ResourceLoader.has_cached(path):
+			# 临时引用随主脚本步骤出队。失效、退场或计划取消时一并丢弃，不能借大厅常驻换进图速度。
+			var pins := []
+			for name: String in ["kit_canghong2.gd", "cg_oath.gd"]:
+				var branch := path.get_base_dir().path_join(name)
+				if not ResourceLoader.has_cached(branch):
+					queue.append({"k": "res", "path": branch, "owner": path, "solo": true, "pins": pins})
+			job["pins"] = pins
+			job["solo"] = true
+		queue.append(job)
 	return {"queue": queue, "order": order, "kits_n": kits.size(), "us": {}, "wi": {}, "seen": {},
 		"units": (1 if common else 0) + selected.size(), "units_done": 0, "steps": 0, "long": [], "kind_us": {},
-		"skip_warm": bool(opts.get("skip_warm", false)), "skipped": []}
+		"skip_warm": bool(opts.get("skip_warm", false)), "skipped": [], "split_deps": split,
+		"sword_entry": sword_entry}
 
 
 static func warm_done(state: Dictionary) -> bool:
@@ -481,15 +622,25 @@ static func warm_next(state: Dictionary, holder: Node3D, at: Vector3, right: Vec
 		"res":
 			var p := str(step["path"])
 			if not ResourceLoader.has_cached(p) and ResourceLoader.exists(p):
-				load(p)
+				var resource := load(p)
+				if state.has("hold"):
+					(state["hold"] as Array).append(resource)
+				elif step.has("pins"):
+					(step["pins"] as Array).append(resource)  # 跨帧等主脚本接手，避免提前释放后重读。
 		"kit":
 			follow = _warm_kit_steps(state, owner)
+			# 单独载入的一步不和后面的整套实例化挤在同一帧；主脚本只借给这次实际建样。
+			if step.has("pins") and not follow.is_empty():
+				follow[0]["solo"] = true
 		"warm":
 			var ks: GDScript = load(owner)
 			ks.call("warm", holder, at, right)
 		"nodes":
-			var ks2: GDScript = load(owner)
-			state["wi"][owner] = _warm_place(ks2.call("warm_nodes"), holder, at, right, int(state["wi"].get(owner, 0)))
+			# 单技能拆出的屏幕样本返回一个节点，包装成数组仍走相同的摆放、逐件绘制和离场清理。
+			var ks2: GDScript = step["module"] if step.has("module") else load(owner)
+			var hook := str(step.get("hook", "warm_nodes"))
+			var ns: Variant = ks2.call(hook, step["group"]) if step.has("group") else ks2.call(hook)
+			state["wi"][owner] = _warm_place([ns] if hook == "warm_node" else ns, holder, at, right, int(state["wi"].get(owner, 0)))
 		"part":
 			var ids: GDScript = step["ids"]
 			state["wi"][owner] = _warm_place(ids.call("soft", str(step["name"]), "warm_nodes", []), holder, at, right,
@@ -538,7 +689,7 @@ static func warm_split_log(state: Dictionary) -> String:
 	for i in mini(12, long.size()):
 		top.append("%s %.1f ms" % [long[i][0], float(long[i][1]) * 0.001])
 	var skipped: Array = state.get("skipped", [])
-	return "%d 步（拆依赖 %s）｜%s｜超 40 ms 的单步 %d 个：%s%s" % [int(state["steps"]), "开" if warm_split_deps else "关",
+	return "%d 步（拆依赖 %s）｜%s｜超 40 ms 的单步 %d 个：%s%s" % [int(state["steps"]), "开" if bool(state.get("split_deps", warm_split_deps)) else "关",
 		" · ".join(kinds), long.size(), " · ".join(top) if not top.is_empty() else "无",
 		("｜跳过整段建样：" + "、".join(PackedStringArray(skipped))) if not skipped.is_empty() else ""]
 
@@ -592,16 +743,23 @@ static func _warm_kit_steps(state: Dictionary, path: String) -> Array:
 		else:
 			follow.append({"k": "warm", "owner": path, "solo": true})
 	if ks.has_method("warm_nodes"):
+		# 只有 unlock_plan 才持有 hold，黑幕和大厅的批次预算、挂载坐标及整套预热都不变。
+		if state.has("hold") and path == SWORD_KIT:
+			var sword := _unlock_sword_nodes(ks, path)
+			if not sword.is_empty():
+				follow.append_array(sword)
+				return follow
 		var ids := _warm_parts_ids(ks)
 		if ids == null:
-			follow.append({"k": "nodes", "owner": path})
+			# 脚本无静态持有时可能在让帧后退出缓存，建样步骤直接沿用装载结果。
+			follow.append({"k": "nodes", "owner": path, "module": ks} if path == SWORD_KIT and state.get("sword_entry", false) else {"k": "nodes", "owner": path})
 		else:
 			var cm := ids.get_script_constant_map()
 			var dir := str(cm.get("DIR", ""))
 			var files: Dictionary = cm.get("SCRIPTS", {}) if cm.get("SCRIPTS", {}) is Dictionary else {}
 			for n: Variant in cm["WARM_BOOT"]:
 				# 子模块脚本也先拆 preload 链再建样（IDS.soft 里 load 时就直接命中缓存）
-				if warm_split_deps and dir != "" and files.has(n):
+				if bool(state.get("split_deps", warm_split_deps)) and dir != "" and files.has(n):
 					follow.append({"k": "deps", "path": dir + str(files[n]), "owner": path})
 				follow.append({"k": "part", "owner": path, "ids": ids, "name": str(n)})
 	return follow
@@ -624,6 +782,8 @@ static func _warm_kit_name(path: String) -> String:
 	match path.get_file().get_basename():
 		"kit_zhenyue": return "镇岳"
 		"kit_canghong2": return "苍鸿"
+		# 三代剑术不在传承名录里，单独标出才能在冷载和建样日志里找到对应的长帧。
+		"kit_canghong3": return "苍鸿三"
 		"kit_dragon": return "化龙"
 		"kit_fozhang": return "金刚佛掌"
 		"fj_cast": return "法诀"

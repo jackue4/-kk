@@ -33,15 +33,9 @@ UI_ILLUSTRATIONS = (
     "icon_key_3", "icon_key_4", "icon_key_5", "icon_key_6", "icon_key_7",
     "icon_lingshi", "icon_mat", "icon_pouch", "icon_ring", "icon_seek", "icon_vital",
 )
-MATERIALS = (
-    "guhun", "lingjing", "shard", "shard_0", "shard_1", "shard_2",
-    "shard_3", "shard_4", "shard_5", "shougu",
-)
 SOURCES = (
     *(f"assets/inherit/icons/{name}.png" for name in PORTRAITS),
     *(f"assets/ui/{name}.png" for name in UI_ILLUSTRATIONS),
-    *(f"assets/inherit/mats/{name}.png" for name in MATERIALS),
-    "assets/inherit/reel_icons.png",
 )
 
 # 本批入选文件原值一致，回退可直接恢复这两个值，重导入后的其他字段不需要从旧备份覆盖。

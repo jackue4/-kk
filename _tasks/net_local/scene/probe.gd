@@ -63,6 +63,9 @@ func _packet(kind: String, message: Dictionary, positions: PackedFloat32Array) -
 		_apply(positions)
 		if not _seen.has(_self) or _net.applied(_round - 1):
 			_fail("基线不完整或接受了旧轮次")
+			return
+		# 探针与正式消费者都在本人坐标实际写入之后才通知场景门。
+		_gate.baseline_applied(_round)
 	elif kind == "frame":
 		_apply(positions)
 		for item in message.get("events", []):
@@ -91,7 +94,7 @@ func _build(target: String, pack: String) -> Node:
 	view.set_meta("map", target)
 	if target == "city":
 		# 实际打开 PCK 注册的贴图与外置地图文件，内容拿不到时不申请房内切图。
-		var texture := Content.load_res(pack, "textures/minimap.png", "Texture2D") as Texture2D
+		var texture := Content.load_res(pack, "textures/wm_city_00.webp", "Texture2D") as Texture2D
 		if texture == null or Content.file_path(pack, "data/bldg.bin").is_empty():
 			view.free()
 			return null

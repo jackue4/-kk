@@ -19,7 +19,7 @@ static func _pts(r: Rect2, arr: Array) -> PackedVector2Array:
 	return o
 
 
-static func _poly(ci: CanvasItem, r: Rect2, arr: Array, col: Color) -> void:
+static func _poly(ci: Object, r: Rect2, arr: Array, col: Color) -> void:
 	var pts := _pts(r, arr)
 	ci.draw_colored_polygon(pts, col)
 	var lp := pts.duplicate()
@@ -27,19 +27,19 @@ static func _poly(ci: CanvasItem, r: Rect2, arr: Array, col: Color) -> void:
 	ci.draw_polyline(lp, col, 1.0, true)
 
 
-static func _circ(ci: CanvasItem, r: Rect2, x: float, y: float, rad: float, col: Color) -> void:
+static func _circ(ci: Object, r: Rect2, x: float, y: float, rad: float, col: Color) -> void:
 	ci.draw_circle(_p(r, x, y), rad * r.size.x, col, true, -1.0, true)
 
 
-static func _ring(ci: CanvasItem, r: Rect2, x: float, y: float, rad: float, w: float, col: Color, a0 := 0.0, a1 := TAU) -> void:
+static func _ring(ci: Object, r: Rect2, x: float, y: float, rad: float, w: float, col: Color, a0 := 0.0, a1 := TAU) -> void:
 	ci.draw_arc(_p(r, x, y), rad * r.size.x, a0, a1, 40, col, w * r.size.x, true)
 
 
-static func _line(ci: CanvasItem, r: Rect2, x0: float, y0: float, x1: float, y1: float, w: float, col: Color) -> void:
+static func _line(ci: Object, r: Rect2, x0: float, y0: float, x1: float, y1: float, w: float, col: Color) -> void:
 	ci.draw_line(_p(r, x0, y0), _p(r, x1, y1), col, w * r.size.x, true)
 
 
-static func _star(ci: CanvasItem, r: Rect2, cx: float, cy: float, ro: float, ri: float, n: int, col: Color, rot := -PI * 0.5) -> void:
+static func _star(ci: Object, r: Rect2, cx: float, cy: float, ro: float, ri: float, n: int, col: Color, rot := -PI * 0.5) -> void:
 	var pts := PackedVector2Array()
 	for i in n * 2:
 		var rad := ro if i % 2 == 0 else ri
@@ -53,7 +53,9 @@ static func _star(ci: CanvasItem, r: Rect2, cx: float, cy: float, ro: float, ri:
 ## 在 r（正方形最好）里画一个图标
 ## 2026-12-09 美术交的彩色图标：名字 → [图, 没图时退回哪个程序画的图标]。有图就画图（不染色），没图照旧程序画
 const ART := {
-	"lingshi": ["res://assets/ui/currency/lingshi.png", ""],
+	"lingshi": ["res://assets/ui/currency/credits.png", ""],
+	"star_diamond": ["res://assets/ui/currency/star_diamond.png", ""],
+	"awaken_shard": ["res://assets/ui/icon_mat_4.png", ""],
 	"power": ["res://assets/ui/currency/power.png", ""],
 	"cat_tool": ["res://assets/ui/shop/tool.png", "fajue"],
 	"cat_gear": ["res://assets/ui/shop/gear.png", "sword"],
@@ -73,7 +75,7 @@ static func art(name: String) -> Texture2D:
 	return _art[name]
 
 
-static func draw(ci: CanvasItem, name: String, r: Rect2, a: Color, b: Color) -> void:
+static func draw(ci: Object, name: String, r: Rect2, a: Color, b: Color) -> void:
 	if ART.has(name):
 		var t := art(name)
 		if t != null:

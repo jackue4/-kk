@@ -322,18 +322,6 @@ func _m1() -> void:
 			str(kit.call("btn_text", "attack"))])
 	kit.call("tj_set_ammo", 12.0)
 	await s.call("wait", 0.2)
-	# 长按：剑翎贯日（蓄力松手走 kit）
-	if not await _prep(14.0):
-		return
-	var cs0 := int(_st("cs_shots"))
-	kit.call("on_charge_release", 0.8, "fwd")
-	await s.call("wait", 0.3)
-	await s.call("snap", "tj0_m1_lance")
-	await s.call("wait", 0.6)
-	var gl := _got(1)
-	var wl := (Kit.CS_U0 + Kit.CS_UK * 0.8) * dk
-	_say("tj0_m1 剑翎贯日 %s：放了 %d 次 · 中间木桩 %.2f（应 %.2f）· 翎 −3（剩 %.1f）· 钉上 %s" % [_pf(int(_st("cs_shots")) == cs0 + 1 and _near(gl, wl, 0.15)),
-			int(_st("cs_shots")) - cs0, gl, wl, float(kit.get("ammo")), str(float(_st("pin_t")) > 0.0)])
 	s.call("flush")
 
 

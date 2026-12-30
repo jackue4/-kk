@@ -10,13 +10,15 @@ extends Node
 ##   `-- --city-loop`  循环世界（12-09 晚）：查接缝两边的地形 / 楼 / 路对得上，地上走、空中飞、斜穿角各过一次接缝，
 ##       数折回次数 / 撞墙 / 位置跳变 / 高度跳变，拍几张接缝的画面（_shots/preview/loop_*.jpg），打印 [city-loop] 后退出
 ##   `-- --city-perf --perf-at=x,y,z,yaw,pitch`  在指定机位量（y > 0 = 悬空）
-##   `-- --city-entry [--max-lv] [--touch]`（正常主场景启动，main.gd 自检表接到这里；网页探针页同样参数）  走正式入口（2026-12-09 接进游戏：主城头顶第 5 颗星球、元婴进）：不带 --max-lv 查境界锁（应进不去），
-##       带 --max-lv 把人放到涩谷星球边上等空间跳跃进图，拍到达画面，再飞到 EXIT_Y 以上看回没回主城；打印 [city-entry] 各项后退出
+##   --city-entry 由主场景挂 city_entry_test.gd 执行，避免再跑旧的元婴门槛和离场断言。
 ##   `-- --city-web-perf [--max-lv] [--cwp-…]`（PF-50，main.gd 自检表接到这里）  网页测量模式：正式入口进图，三机位 / 连打塌楼 / Boss 各段
 ##       打印 `PFCITY <段名> {json}` 并写 window.__pfCity，跑完**不退出**（桌面加 --cwp-quit 退出）；参数见文件末尾那一节
 
+# 编辑器入口才用拍照和百人压测，网页专用包仅复制轻量排空条件。
+const DkIdle := preload("res://_tasks/perf/pf117b_idle.gd")
 var m: Node
 
+const LevelPack := preload("res://scripts/content/level_pack.gd")
 const LEVEL := "res://scripts/city/city_level.gd"
 
 
@@ -60,7 +62,12 @@ func _run() -> void:
 		if t > 1.2 and not bool(m.get("_switching")) and m.get("level") == null and m.get("player") != null and m.get("level_ui") != null:
 			break
 	if args.has("--city-entry") and not args.has("--city-go"):      # 加 `--city-go`：借主场景自检表的入口直接进涩谷、往下跑别的自检（网页版压测用）
-		await _entry_test()
+		# 正式流程只保留子类那份，防止主场景接表变动后悄悄跑旧规则。
+		if not has_method("_entry_test"):
+			push_error("[city] --city-entry 需要主场景的 city_entry_test.gd")
+			get_tree().quit(1)
+			return
+		await call("_entry_test")
 		get_tree().quit()
 		return
 	var lv: Node = await _enter(scr)
@@ -81,13 +88,13 @@ func _run() -> void:
 		await _top(lv)
 		get_tree().quit()
 	elif args.has("--city-debris"):       # 碎块 1 秒消失、瓦砾堆不留、断口封顶（city_dk_test.gd）
-		await (load("res://scripts/city/city_dk_test.gd") as GDScript).call("debris", lv, m, _place)
+		await (load("res://_tasks/perf/city_dk_test.gd") as GDScript).call("debris", lv, m, _place)
 		get_tree().quit()
 	elif args.has("--dk-shot"):            # DK-01 画面自检（city_dk_test.gd 文件头）
-		await (load("res://scripts/city/city_dk_test.gd") as GDScript).call("shot", lv, m)
+		await (load("res://_tasks/perf/city_dk_test.gd") as GDScript).call("shot", lv, m)
 		get_tree().quit()
 	elif args.has("--dk-bench"):
-		await (load("res://scripts/city/city_dk_test.gd") as GDScript).call("bench", lv, m)
+		await (load("res://_tasks/perf/city_dk_test.gd") as GDScript).call("bench", lv, m)
 		get_tree().quit()
 	elif args.has("--city-loop"):
 		await _loop_test(lv)
@@ -105,10 +112,10 @@ func _run() -> void:
 		await (load("res://_tasks/city_tod/tod_boot.gd") as GDScript).call("run", lv, m, _place)
 		get_tree().quit()
 	elif args.has("--dk-line"):           # 下落副本四边形跨楼边界的复现 / 回归（网格拉长线那个 bug）
-		await (load("res://scripts/city/city_dk_test.gd") as GDScript).call("line", lv, m)
+		await (load("res://_tasks/perf/city_dk_test.gd") as GDScript).call("line", lv, m)
 		get_tree().quit()
 	elif args.has("--pk-audit"):          # PK-01 画面开销审计：压测同一个机位，逐项开关量 GPU（scripts/perf_kit/pk_audit.gd）
-		await (load("res://scripts/city/city_dk_test.gd") as GDScript).call("audit", lv, m)
+		await (load("res://_tasks/perf/city_dk_test.gd") as GDScript).call("audit", lv, m)
 		get_tree().quit()
 
 
@@ -241,12 +248,23 @@ func _top(lv: Node) -> void:
 
 func _enter(scr: GDScript) -> Node:
 	m.set("_switching", true)
-	m.set("_level_id", "city")
 	var ui: Node = m.get("level_ui")
 	var player: Node3D = m.get("player")
 	var cam: Node = m.get("cam")
 	var hud: Node = m.get("hud")
 	await ui.call("fade", 1.0, 0.45)
+	# 独立场景绕过主场景进图，必须先持有地图和依赖包，防止广告临时拼图、怪物资源缺失。
+	var release_pack: Callable = await LevelPack.acquire(get_tree(), "map_shibuya", "涩谷", Callable(ui, "set_loading"), "")
+	var lv: Node = scr.new() if release_pack.is_valid() else null
+	if lv == null:
+		if release_pack.is_valid():
+			release_pack.call()
+		await ui.call("fade", 0.0, 0.5)
+		m.set("_switching", false)
+		return null
+	# 由关卡退树统一归还，避免直接退出自检或手动回城时漏放、双放。
+	lv.tree_exited.connect(release_pack, CONNECT_ONE_SHOT)
+	m.set("_level_id", "city")
 	ui.call("set_loading", "涩谷 · 载入中")
 	player.call("force_ground")
 	var sw: Variant = m.get("swords")
@@ -260,7 +278,6 @@ func _enter(scr: GDScript) -> Node:
 		if hud != null:
 			hud.set("lobby", false)
 	m.call("_apply_combat_mode", "ex")
-	var lv: Node = scr.new()
 	lv.name = "City"
 	lv.set("debug_keys", true)
 	lv.set("player", player)
@@ -573,10 +590,9 @@ func _perf(lv: Node) -> void:
 	# 打完以后：等塌完、DK 积压做完，再静止量一次（打烂的楼换成体素以后的帧）
 	await _secs(7.0)
 	# DK 积压清空、没有在塌的楼了再量（积压多时 7 秒不一定做得完，量到的是半成品）
-	var dkt: GDScript = load("res://scripts/city/city_dk_test.gd")
 	var tq := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - tq < 40000:
-		if bool(dkt.call("idle", lv)):
+		if DkIdle.idle(lv):
 			break
 		await get_tree().process_frame
 	print("[city-perf] 打完等 DK 积压排空：%.1f 秒" % ((Time.get_ticks_msec() - tq) / 1000.0))
@@ -613,76 +629,6 @@ func _perf(lv: Node) -> void:
 			_place(lv, Vector3(0, 25, 70), 0.0, -0.3, 10.0, true)
 			await _secs(1.0)
 			await m.call("_shot", "perf_%s_near" % tag)
-
-
-# ---------- 正式入口自检（--city-entry） ----------
-
-func _entry_test() -> void:
-	var player: Node3D = m.get("player")
-	var hub: Node = m.get("hub")
-	var P: GDScript = load("res://scripts/hub_planets.gd")
-	var idx := -1
-	for i in P.PLANETS.size():
-		if String(P.PLANETS[i]["id"]) == "city":
-			idx = i
-	var realm := int((load("res://scripts/raid_profile.gd") as GDScript).call("realm"))
-	var lock := str(m.call("hard_level_lock", "city"))
-	print("[city-entry] 星球表第 %d 颗是涩谷 · 存档境界 %d · 锁=「%s」" % [idx, realm, lock])
-	if realm < 3:
-		var ok := bool(m.call("enter_from_sky", "city"))
-		print("[city-entry] %s 境界不够进不去：enter_from_sky=%s（应 false）、锁提示非空=%s" % ["OK " if not ok and lock != "" else "BAD", ok, lock != ""])
-		return
-	if idx < 0 or hub == null:
-		print("[city-entry] BAD 没有涩谷星球 / 主城")
-		return
-	await _secs(1.0)
-	var pd: Dictionary = P.PLANETS[idx]
-	var c: Vector3 = pd["pos"]
-	var r := float(pd["r"])
-	# 放在星球正下方、离表面 60 米：星球那边的跳跃检测（JUMP_D 以内）该接手
-	player.set("velocity", Vector3.ZERO)
-	player.global_position = c - Vector3(0.0, r + 60.0, 0.0)
-	var t := 0.0
-	var jumped := false
-	while t < 25.0:
-		await get_tree().process_frame
-		t += get_process_delta_time()
-		player.global_position = player.global_position.move_toward(c, get_process_delta_time() * 25.0) if not jumped else player.global_position
-		if bool(m.get("_switching")):
-			jumped = true
-		var lv0: Variant = m.get("level")
-		if lv0 != null and is_instance_valid(lv0) and str((lv0 as Node).name) == "City" and not bool(m.get("_switching")):
-			break
-	var lv: Variant = m.get("level")
-	var inside: bool = lv != null and is_instance_valid(lv) and str((lv as Node).name) == "City"
-	print("[city-entry] %s 飞近涩谷星球 → 空间跳跃进图：跳了=%s 进了=%s 用时 %.1fs" % ["OK " if inside else "BAD", jumped, inside, t])
-	if not inside:
-		return
-	await _secs(2.5)
-	await _snap("city_entry_arrive")
-	await _secs(4.0)
-	print("[city-entry] 落地：主角 %s · 关卡 %s" % [player.global_position, str((lv as Node).call("stats_text")).replace("
-", " | ")])
-	await _snap("city_entry_ground")
-	# 网页版没法单独起 city_test.tscn：探针参数加 --city-loop 就在正式入口进来以后顺便跑循环世界那套
-	if OS.get_cmdline_user_args().has("--city-loop"):
-		await _loop_test(lv as Node)
-	# 回主城：飞到 EXIT_Y 以上
-	var ey := float((lv as Node).get("EXIT_Y")) if (lv as Node).get("EXIT_Y") != null else 360.0
-	player.global_position = Vector3(player.global_position.x, ey - 40.0, player.global_position.z)
-	await _secs(0.6)
-	await _snap("city_entry_exit_hint")
-	player.global_position = Vector3(player.global_position.x, ey + 8.0, player.global_position.z)
-	t = 0.0
-	while t < 20.0:
-		await get_tree().process_frame
-		t += get_process_delta_time()
-		if m.get("level") == null and not bool(m.get("_switching")):
-			break
-	var back: bool = m.get("level") == null and hub != null and bool(hub.get("active"))
-	print("[city-entry] %s 飞到 %.0f 米以上回主城：回到了=%s 用时 %.1fs 主角 %s" % ["OK " if back else "BAD", ey, back, t, player.global_position])
-	await _secs(1.5)
-	await _snap("city_entry_back")
 
 
 func _snap(tag: String) -> void:
@@ -850,6 +796,21 @@ func _web_perf() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	# 4) 远 / 中 / 近三机位
+	await _wp_views(lv)
+
+	# 5) 连打 20 下、塌两栋
+	_wp_emit("destruct", await _wp_destruct(lv))
+
+	# 6) Boss（可选）
+	if args.has("--cwp-no-boss"):
+		_wp_emit("boss", {"ok": false, "skipped": true})
+	else:
+		_wp_emit("boss", await _wp_boss(lv))
+	_wp_finish(true, "")
+
+
+## 网页房间和桌面同用三档机位与采样字段。房间只替换摆镜头的动作，避免移动真实玩家。
+func _wp_views(lv: Node) -> void:
 	_wp_vp = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(_wp_vp, true)
 	var secs := _wp_argf("--cwp-secs=", 4.0)
@@ -866,17 +827,6 @@ func _web_perf() -> void:
 		d["fly"] = v[5]
 		_wp_emit(String(v[0]), d)
 	RenderingServer.viewport_set_measure_render_time(_wp_vp, false)
-
-	# 5) 连打 20 下、塌两栋
-	_wp_emit("destruct", await _wp_destruct(lv))
-
-	# 6) Boss（可选）
-	if args.has("--cwp-no-boss"):
-		_wp_emit("boss", {"ok": false, "skipped": true})
-	else:
-		_wp_emit("boss", await _wp_boss(lv))
-	_wp_finish(true, "")
-
 
 func _wp_finish(ok: bool, reason: String) -> void:
 	_wp_emit("done", {"ok": ok, "reason": reason, "segs": _wp_names.duplicate(), "total_ms": _wp_r(float(Time.get_ticks_usec() - _wp_t0_us) / 1000.0),
@@ -999,8 +949,6 @@ func _wp_destruct(lv: Node) -> Dictionary:
 	var dk: Node = lv.get("dk")
 	if dk == null or d == null:
 		return {"ok": false, "reason": "没有 DK / data"}
-	var dkt: GDScript = load("res://scripts/city/city_dk_test.gd")
-	var Dx: GDScript = load("res://scripts/destruct.gd")
 	# 镜头放在原 PF-53a 基准的机位附近，斜俯看打点和两栋要塌的楼
 	var eye := Vector3(-120, 110, 170)
 	var at := Vector3(-12, 15, -29)
@@ -1020,7 +968,7 @@ func _wp_destruct(lv: Node) -> Dictionary:
 		if b > 0 and b < tops.size() and bool(d.call("is_core", b)):
 			y = tops[b] - 2.0
 		var ts := Time.get_ticks_usec()
-		Dx.call("blast", Vector3(pt.x + 0.5, y, pt.y + 0.5), 4.0 + float(i % 5), 1.0, Vector3.FORWARD)
+		_wp_blast(lv, Vector3(pt.x + 0.5, y, pt.y + 0.5), 4.0 + float(i % 5), 1.0, Vector3.FORWARD)
 		submit_max = maxf(submit_max, float(Time.get_ticks_usec() - ts) / 1000.0)
 		await _wp_wait(0.2)
 	var n_hit := _wp_ft.size()
@@ -1034,13 +982,13 @@ func _wp_destruct(lv: Node) -> Dictionary:
 		if b <= 0 or not bool(d.call("is_core", b)) or float(dk.call("cut_of", b)) < 1.0e5:
 			continue
 		fell.append(b)
-		_wp_ring_blast(d, Dx, b)
+		_wp_ring_blast(lv, d, b)
 	var t_fall := Time.get_ticks_usec()
 	var idle := false
 	var dl := Time.get_ticks_msec() + 25000
 	while Time.get_ticks_msec() < dl:
 		await get_tree().process_frame
-		if bool(dkt.call("idle", lv)):
+		if DkIdle.idle(lv):
 			idle = true
 			break
 	var settle_ms := float(Time.get_ticks_usec() - t_fall) / 1000.0
@@ -1070,7 +1018,12 @@ func _wp_destruct(lv: Node) -> Dictionary:
 	return out
 
 
-func _wp_ring_blast(d: Object, Dx: GDScript, b: int) -> void:
+## 桌面保留原本地入口。专用房间夹具覆写此处，避免把测试打点交给联机角色的战斗逻辑。
+func _wp_blast(_lv: Node, point: Vector3, radius: float, power: float, direction: Vector3) -> void:
+	preload("res://scripts/destruct.gd").blast(point, radius, power, direction)
+
+
+func _wp_ring_blast(lv: Node, d: Object, b: int) -> void:
 	var box: PackedInt32Array = d.get("b_box")
 	var half: int = d.get("half")
 	var x0 := float(box[b * 4] - half)
@@ -1082,7 +1035,7 @@ func _wp_ring_blast(d: Object, Dx: GDScript, b: int) -> void:
 	for i in 8:
 		var a := float(i) / 8.0 * TAU
 		var p := ctr + Vector3(cos(a) * (x1 - x0) * 0.42, base + 3.0 + float(i % 2) * 4.0, sin(a) * (z1 - z0) * 0.42)
-		Dx.call("blast", p, 8.0, 1.6, (p - ctr).normalized())
+		_wp_blast(lv, p, 8.0, 1.6, (p - ctr).normalized())
 
 
 func _wp_boss(lv: Node) -> Dictionary:

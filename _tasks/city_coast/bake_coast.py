@@ -1,7 +1,7 @@
 """CO-01 涩谷海岸 · 总烘焙。用法（在 游戏源码 目录）：python _tasks/city_coast/bake_coast.py
    输入：_tasks/worlds/atami_coast（热海真实高程）、涩谷现有栅格（grid.py 读 grid_layers.bin）
    输出：content/map_shibuya/data/coast.bin（CST1：高程、隧道盖、路线、实心盒、网格）
-         content/map_shibuya/textures/co_land.png（沙 / 岩 / 铺装 / 噪声）、co_shore.png（离岸距离）、co_map.webp（小地图底图）、co_signs.webp"""
+         content/map_shibuya/textures/co_land.png（沙 / 岩 / 铺装 / 噪声）、co_shore.png（离岸距离）、co_signs.webp"""
 import sys, json, gzip, struct, time, os, pickle
 import numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,8 +16,9 @@ def put(name, a, t): raw = np.ascontiguousarray(np.asarray(a).astype(t)).tobytes
 
 
 def put_mesh(name, A):
-    P, Nn, U, La, Cc, I = A; put(name + ".pos", P, "<f4"); put(name + ".nrm", np.round(Nn * 64) / 64, "<f4"); put(name + ".uv", np.round(U * 256) / 256, "<f4")
-    put(name + ".lay", np.stack([La, 0 * La], 1), "<f4"); put(name + ".col", np.clip(np.round(Cc * 255), 0, 255) / 255, "<f4"); put(name + ".idx", I, "<i4")
+    # ov = 贴面级别（geo.G.over）→ UV2.y = -级别
+    P, Nn, U, La, Cc, I = A; ov = np.floor((La + 500) / 1000); La = La - 1000 * ov; put(name + ".pos", P, "<f4"); put(name + ".nrm", np.round(Nn * 64) / 64, "<f4"); put(name + ".uv", np.round(U * 256) / 256, "<f4")
+    put(name + ".lay", np.stack([La, -ov], 1), "<f4"); put(name + ".col", np.clip(np.round(Cc * 255), 0, 255) / 255, "<f4"); put(name + ".idx", I, "<i4")
 
 
 def split(A, size):
@@ -30,9 +31,20 @@ def split(A, size):
     return [np.concatenate(o) for o in out], T
 
 
+def under_paving(T, H):
+    """铺装底下的地形往下让一点（SCN-11）：环城大道、镇子的巷子、滨水步道原来只比地形高 2~7 厘米，地形网自己的误差就有 11~40 厘米，
+       草地会从铺装里戳出来、远看闪。只动铺装盖住的格点，往边上渐变到 0，不露缝。返回（新高程, 这些地方的精度权重 0~1）"""
+    d = np.zeros((N, N), np.float32); w = np.zeros((N, N), np.float32); b = np.maximum(np.abs(XX), np.abs(ZZ)); d = np.where((b >= 959) & (b < 977), np.interp(b, [968, 976], [.12, 0]), 0).astype(np.float32); w[(b > 973) & (b < 984)] = 1
+    for x0, z0, x1, z1 in T["pave2"] + T.get("under", []):
+        if min(x1 - x0, z1 - z0) < 4.5: continue      # 巷口倒圆的小方块
+        i0, j0, i1, j1 = [int(round((v + HALF) / CELL)) for v in (x0 - 2, z0 - 2, x1 + 2, z1 + 2)]; X, Z = XX[j0:j1 + 1, i0:i1 + 1], ZZ[j0:j1 + 1, i0:i1 + 1]; e = np.minimum(np.minimum(X - x0, x1 - X), np.minimum(Z - z0, z1 - Z))
+        d[j0:j1 + 1, i0:i1 + 1] = np.maximum(d[j0:j1 + 1, i0:i1 + 1], np.interp(e, [.6, 2.6], [0, .12])); w[j0:j1 + 1, i0:i1 + 1] = 1
+    return np.where(T["lidT"] < -50, H - np.where(T["rdist"] < .4, 0, d), H), w
+
+
 def land_mesh(T, thr, mw, grid=0):
-    H = T["vis"].copy(); road = T["rdist"] < .4; H = np.where(road & (T["lidT"] < -50), H - .22, H); H = np.where(H < .4, np.maximum(H, -3), H)
-    near = np.clip(1 - T["rdist"] / 30, 0, 1); W = np.where(H < -.5, .15, 1 + mw * near).astype(np.float32); F = np.zeros((N, N), bool); e = int((960 + HALF) / CELL); o = int((HALF - 960) / CELL)
+    H = T["vis"].copy(); road = T["rdist"] < .4; H = np.where(T["lidT"] < -50, H - np.maximum(.22 * road, np.interp(T["raild"], [0, 3.2, 4.6, 6.0], [.62, .62, .16, 0])), H); H = np.where(H < .4, np.maximum(H, -3), H)
+    H, tight = under_paving(T, H); near = np.maximum(np.clip(1 - T["rdist"] / 30, 0, 1), tight); W = np.where(H < -.5, .15, 1 + mw * near).astype(np.float32); F = np.zeros((N, N), bool); e = int((960 + HALF) / CELL); o = int((HALF - 960) / CELL)
     for q in range(o, e + 1, 16): F[q, o] = F[q, e] = F[o, q] = F[e, q] = True
     if grid: F[::grid, ::grid] = True
     inn = (np.abs(XX) < 960) & (np.abs(ZZ) < 960); W[inn] = 0; E = rtin.errors(H.astype(np.float32), W, F); t = rtin.extract(E, thr); v = t.reshape(-1, 3, 2); y = H[v[..., 0], v[..., 1]]; x = v[..., 1] * CELL - HALF; z = v[..., 0] * CELL - HALF
@@ -64,7 +76,8 @@ def vista(T):
 
 
 def textures(T, E):
-    g4 = lambda F, n=1024: cv2.resize(F.astype(np.float32)[:2048, :2048], (n, n), interpolation=cv2.INTER_AREA); V_ = T["vis"]; gy, gx = np.gradient(cv2.GaussianBlur(V_.astype(np.float32), (0, 0), .8), CELL); sl = np.hypot(gx, gy)
+    g4 = lambda F: cv2.sepFilter2D(F.astype(np.float32), -1, np.float32([.25, .5, .25]), np.float32([.25, .5, .25]))[1:2049:2, 1:2049:2]      # 像素中心正好落在单数节点上（原来取两节点平均，整张图偏 1 米，SCN-11）
+    V_ = T["vis"]; gy, gx = np.gradient(cv2.GaussianBlur(V_.astype(np.float32), (0, 0), .8), CELL); sl = np.hypot(gx, gy)
     beach = np.clip((46 - T["sd"]) / 6, 0, 1) * (T["rock"] < .4) * (T["quay"] < .4) * (V_ < 4.9); south = np.clip((ZZ - 1119.5) / 1.5, 0, 1) * np.clip((ZZ + XX * 0 - 1100), 0, 1) * (XX > -1010) * (XX < 1010) * (V_ < 6.9) * (T["quay"] < .4) * (T["rock"] < .4); beach = np.maximum(beach, south)      # 海滨大道的防浪堤外面直接就是沙滩
     beach = np.where(T["isle"], np.clip((3.6 - V_) / .6, 0, 1), beach)
     rn = np.random.default_rng(21); rz = sum(cv2.GaussianBlur(rn.normal(size=(N, N)).astype(np.float32), (0, 0), q) * q for q in (3, 8, 18)); rock = np.clip((sl + rz / rz.std() * .22 - 1.5) / .2, 0, 1) * (1 - beach); rock = np.maximum(rock, np.clip((8 - T["sd"]) / 4, 0, 1) * ((T["rock"] > .4) | (np.asarray(T["isle"]) & (V_ > 3.2)))); pave = T["pave"].astype(np.float32).copy()
@@ -74,15 +87,6 @@ def textures(T, E):
     # 离岸距离：0.5 = 水线，±200 米，带符号平方根拉伸（岸边精度高）
     wet = (T["H"] < SEA).astype(np.uint8); wet[(np.abs(XX) < 1000) & (np.abs(ZZ) < 1000)] = 0; d = (cv2.distanceTransform(wet, cv2.DIST_L2, 5) - cv2.distanceTransform(1 - wet, cv2.DIST_L2, 5)) * CELL
     d = cv2.GaussianBlur(d, (0, 0), 1.0); q = np.sign(d) * np.sqrt(np.clip(np.abs(d) / 200, 0, 1)) * .5 + .5; cv2.imencode(".png", (g4(q) * 255).round().astype(np.uint8))[1].tofile(TEX + "co_shore.png"); signs.main(TEX + "co_signs.webp")
-    # 小地图
-    sh = np.clip((.55 * gx + .55 * gy + .63) / np.sqrt(gx * gx + gy * gy + 1), 0, 1) * .5 + .6; c = np.zeros((N, N, 3), np.float32); c[:] = (120, 186, 128); mix = lambda c, col, k: c + (np.array(col, np.float32) - c) * k[..., None]
-    c = mix(mix(c, (228, 214, 172), beach), (150, 156, 168), rock * .7) * sh[..., None]; dd = np.clip(d / 160, 0, 1)[..., None]; sea = np.array((92, 196, 214)) * (1 - dd) + np.array((46, 120, 186)) * dd; c = np.where((V_ < SEA)[..., None], sea, c); c = mix(c, (206, 212, 222), (pave > .5) * 1.0); c = np.ascontiguousarray(c.astype(np.float32)); px = lambda p: np.round((p + HALF) / CELL).astype(np.int32)
-    for r in L.ALL: rail = r["name"] == "rail"; cv2.polylines(c, [px(r["p"])], False, (70, 96, 84) if rail else (238, 242, 250), 3 if rail else 6, cv2.LINE_AA)
-    for e in E.values():
-        if "ground" in e: continue
-        q = px(e["p"])
-        for i in range(0, len(q) - 12, 24): cv2.line(c, tuple(map(int, q[i])), tuple(map(int, q[i + 12])), (255, 206, 120), 3, cv2.LINE_AA)
-    m = cv2.resize(np.clip(c, 0, 255).astype(np.uint8)[:2048, :2048], (1024, 1024), interpolation=cv2.INTER_AREA); cv2.imencode(".webp", m[..., ::-1], [cv2.IMWRITE_WEBP_QUALITY, 90])[1].tofile(TEX + "co_map.webp"); cv2.imencode(".jpg", m[..., ::-1])[1].tofile(L.ROOT + "/_shots/preview/_co_map.jpg")
 
 
 def main():
@@ -90,7 +94,7 @@ def main():
     if fast: L.build_roads(); L.build_rails()
     T, E = pickle.load(open(L.ROOT + "/_shots/_coast.pkl", "rb")) if fast else (terrain.build(), None); T["pave2"] = []; E = E or sky.build(T); sky.carve(T, E); print("地形 + 天空线", round(time.time() - t0), "秒", flush=True)
     S = scene.Scene(T, E); S.coast = np.asarray(L.coastline())
-    for f in (scene.roads, scene.rails, scene.crossings, scene.stations, places.town, places.east, places.island, places.summit, places.landmarks, places.forest): f(S)
+    for f in (scene.roads, scene.rails, scene.crossings, scene.stations, places.town, places.east, places.island, places.summit, places.landmarks, places.stops, places.forest): f(S)
     put("height", np.clip(np.round((T["H"] + 20) * 100), 0, 65535), "<u2"); tun = []      # 高程：厘米 + 2000
     for r in L.ALL:
         for a, b, *_ in r["tunnels"]:

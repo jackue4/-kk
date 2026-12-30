@@ -7,7 +7,9 @@ extends Node3D
 ## 老主城的摆门 / 回城落点（hub_entry / hub_return）一起删了；学院的子类 ac_brawl_gate.gd 只剩个空壳，也删了。
 ## 故意不写 class_name：用 preload 引用。
 
-const PREBUILD_IDLE := 3.0       # 进了主城、闲着这么久才开始后台建斗法场（--pf10c-baseline 的旧路；--brawl-test 也走这条）
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+const PREBUILD_IDLE := 3.0       # 进了主城、闲着这么久才开始后台建斗法场（--pf10c-baseline 的旧路）
 const PREBUILD_R := 60.0         # PF-10c（M-01）：主角离本节点（水平）这么近才开始后台建
 const PREBUILD_NEAR_T := 1.0     # PF-10c：在这圈里待这么久才建（路过一下不算）
 
@@ -15,7 +17,8 @@ var hub: Node
 var main: Node
 var player: Player
 var _idle := 0.0
-var _pf10c_old := OS.get_cmdline_user_args().has("--pf10c-baseline") or OS.get_cmdline_user_args().has("--brawl-test")      # 旧的「闲着就建」
+# 总开关与单项对照需共用PF-10c 的取值。
+var _pf10c_old := PerfFlags.baseline("PF-10c")      # 自检也要走真实门位，只有显式旧版对照才闲置预建
 
 
 func _process(dt: float) -> void:
@@ -40,10 +43,10 @@ func _tick_prebuild(dt: float) -> void:
 		_idle = 0.0
 		return
 	if not _pf10c_old:
-		# PF-10c：靠近才建；先判距离再问 brawl_prebuild_ok（它第一次调就在后台读脚本和片段库，远着的时候也别读）
+		# PF-10c：邻门也在圈里，先判距离和最近的门再问 brawl_prebuild_ok（它第一次调就在后台读脚本和片段库，远着的时候也别读）
 		var pp := player.global_position if player != null and is_instance_valid(player) else Vector3(1e9, 0.0, 0.0)
 		var flat := Vector2(pp.x - global_position.x, pp.z - global_position.z).length()
-		if str(hub.get("area")) != "town" or flat > PREBUILD_R:
+		if flat > PREBUILD_R or not bool(hub.call("nearest_is_brawl", pp)):
 			_idle = 0.0
 			return
 	if not bool(main.call("brawl_prebuild_ok")):

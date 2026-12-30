@@ -10,6 +10,9 @@ CN = {"sc": (-5, -2), "w109": (-108, -4), "koen": (24, -103), "meiji": (165, -12
 CR = [("w109", "R", [(-150, 9), (-200, 24), (-246, 38)], 6.5), ("sc", "w109", [(-40, -4), (-72, -4)], 8.5), ("w109", "R", [(-140, -22), (-174, -45), (-205, -60), (-240, -74)], 6.5), ("sc", "koen", [(5, -30), (14, -68)], 7.0), ("koen", "R", [(25, -140), (25, -190), (25, -246)], 7.0),
       ("koen", "R", [(-20, -112), (-72, -124), (-135, -138), (-170, -150), (-196, -166)], 6.0), ("sc", "meiji", [(40, 3), (80, 1), (120, -4)], 8.0), ("meiji", "R", [(200, -14), (248, -25)], 8.0), ("meiji", "R", [(164, -60), (158, -130), (156, -206)], 11.0), ("meiji", "R", [(178, 20), (196, 62), (214, 104), (222, 124)], 11.0)]
 
+# 每条路两头的车道离路口中心多远收住（米）：停在斑马线外 1.3 米。量自 city_hero/street_lines.py 的过街口（SCN-11：原来一律 15 米，109、公园通、明治通路口的车正好停在斑马线上）
+CUT = [(20.1, 5), (19, 18.8), (15, 5), (19, 15.1), (21.8, 5), (19.1, 5), (19, 25.7), (27.5, 5), (15, 5), (23.8, 5)]
+
 
 def rs(p, step):
     p = np.asarray(p, float); d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; n = max(2, int(round(d[-1] / step)) + 1); t = np.linspace(0, d[-1], n); return np.stack([np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])], 1)
@@ -65,10 +68,10 @@ def build():
                 k = j if di else i; cr = lambda n: HW(n[0] if di else n[1]) + 5.0; road(a, b, p, HW(k), 2 if di else 1, 2 if di else 1, (cr(a), cr(b)))
     # 中心区
     rim = []
-    for a, b, via, w in CR:
+    for (a, b, via, w), cut in zip(CR, CUT):
         p = [CN[a]] + via + ([CN[b]] if b != "R" else []); e = b if b != "R" else ("R", len(rim)); q = smooth(snap(p, w)); d0 = q[3] - q[0]; d1 = q[-1] - q[-4]; ax = lambda d, n: (2 if abs(d[0]) > abs(d[1]) else 1) + (2 if n == "sc" else 0)
         if b == "R": rim.append((e, q[-1]))
-        road(a, e, q, w, ax(d0, a), 0 if b == "R" else ax(d1, b), (15 if a != "sc" else 19, 5 if b == "R" else (15 if b != "sc" else 19)), 9.0)
+        road(a, e, q, w, ax(d0, a), 0 if b == "R" else ax(d1, b), cut, 9.0)
     for q, (x, z) in (((0, -3), (0, -258)), ((3, 0), (258, 0)), ((-3, 0), (-258, 0))):      # 四条大路接环路
         e = ("R", len(rim)); d = np.array([x, z]) / 258.0; rim.append((e, d * 272)); road(q, e, np.array([np.array(q) * 120.0, d * 272]), 13.0, 1 if x == 0 else 2, 0, (13 + 5, 2))
     # MC-01 樱丘坡道：(0, 480) 路口 → 环路，窄路一来一回

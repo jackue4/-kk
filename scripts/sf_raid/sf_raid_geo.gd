@@ -46,15 +46,9 @@ const GATE_D := [900.0, 3200.0]
 const SPAWN_N := 10
 const SPAWN_D := [2560.0, 3300.0]          # 离南锚碇这么远 = 21~25 级
 const SPAWN_GAP := 260.0
-const MAP_PX := 8.0                       # 小地图底图一个像素几米
-const MAP_CENTER := Vector2(396.0, 84.0)
-const MAP_SPAN := 5800.0                  # 底图边长（南北 5.8 公里：北岸最高点到南边街区）
 
 var data: SfData
 var deck: SfDeck                          # 桥面投放（没有战损布景时 ok() = false，走老的每 110 米随机编组）
-var _map := {}
-var _map_bytes := PackedByteArray()       # 工作线程烘好的底图像素（sf_raid 等线程结束后 finish_map 转贴图）
-var _map_n := 0
 
 
 func _init(lv: Node3D) -> void:
@@ -248,99 +242,13 @@ func extra_sites(out: Array, _cells_: Array, taken: Dictionary) -> void:
 			out.append(_site("urn", p))
 
 
-# ---------- 小地图底图（minimap.gd 先问 geo.map_tex，再问关卡） ----------
+# ---------- 地图上的分圈线 ----------
 
-## 底图还没烘好（工作线程在烘）时给一张 1 像素的海色图，minimap.gd 换贴图时会跟着换
-func map_tex(_p: Vector3) -> Dictionary:
-	if _map.is_empty():
-		var img := Image.create(1, 1, false, Image.FORMAT_RGB8)
-		img.fill(Color(0.2, 0.42, 0.72))
-		return {"tex": ImageTexture.create_from_image(img), "center": MAP_CENTER, "span": MAP_SPAN, "layer": "surface"}
-	return _map
-
-
-func map_tex_layer(_ln: String) -> Dictionary:
-	return map_tex(Vector3.ZERO)
-
-
-## 主线程一口气烘完（自检 / 量时用）。返回毫秒
-func bake_map() -> float:
-	var ms := bake_bytes()
-	finish_map()
-	return ms
-
-
-## 工作线程烘完的像素转成贴图（主线程调）
-func finish_map() -> void:
-	if _map_n > 0 and _map.is_empty():
-		var img := Image.create_from_data(_map_n, _map_n, false, Image.FORMAT_RGB8, _map_bytes)
-		_map = {"tex": ImageTexture.create_from_image(img), "center": MAP_CENTER, "span": MAP_SPAN, "layer": "surface"}
-		_map_bytes = PackedByteArray()
-
-
-## 俯视图像素（只读 SfData 的地形 / 楼 / 桥，不碰节点，可以放工作线程）：一个像素 MAP_PX 米。海 = 深蓝，陆地按高度（低处草绿 → 高处浅黄），
-## 楼 = 深靛，桥面 = 国际橘，两条圈线（中圈 / 内圈的边，以南锚碇为心），能玩的范围外压暗。返回毫秒
-func bake_bytes() -> float:
-	var t0 := Time.get_ticks_usec()
-	var n := int(MAP_SPAN / MAP_PX)
-	var buf := PackedByteArray()
-	buf.resize(n * n * 3)
-	var x0 := MAP_CENTER.x - MAP_SPAN * 0.5
-	var z0 := MAP_CENTER.y - MAP_SPAN * 0.5
-	var sea_c := Color(0.2, 0.42, 0.72)
-	var lo_c := Color(0.5, 0.7, 0.46)
-	var hi_c := Color(0.86, 0.84, 0.62)
-	var ring_in := Color(1.0, 0.48, 0.62)
-	var ring_mid := Color(1.0, 0.8, 0.45)
-	var lw := MAP_PX * 0.9
-	for j in n:
-		var z := z0 + (float(j) + 0.5) * MAP_PX
-		for i in n:
-			var x := x0 + (float(i) + 0.5) * MAP_PX
-			var h: float = data.terrain(x, z)
-			var c: Color
-			if h < data.sea + 0.6:
-				c = sea_c
-			else:
-				c = lo_c.lerp(hi_c, clampf(h / 220.0, 0.0, 1.0))
-				var d := Vector2(x, z).distance_to(A_S)
-				if z > BRIDGE_Z:
-					if absf(d - R_IN) < lw:
-						c = c.lerp(ring_in, 0.85)
-					elif absf(d - R_MID) < lw:
-						c = c.lerp(ring_mid, 0.85)
-			var inside := (x > float(SOUTH[0]) and x < float(SOUTH[2]) and z > float(SOUTH[1]) and z < float(SOUTH[3])) \
-					or (x > float(NORTH[0]) and x < float(NORTH[2]) and z > float(NORTH[1]) and z < float(NORTH[3]))
-			if not inside and h >= data.sea + 0.6:
-				c = c.darkened(0.35)
-			var o := (j * n + i) * 3
-			buf[o] = int(c.r * 255.0)
-			buf[o + 1] = int(c.g * 255.0)
-			buf[o + 2] = int(c.b * 255.0)
-	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGB8, buf)      # 下面画楼 / 桥用 set_pixel（Image 不是节点，线程里能用）
-	# 楼：meta 里的每栋按外接框画深靛（楼不大，外接框够用）
-	var bl0 := Color(0.25, 0.27, 0.42)
-	for b: Dictionary in data.meta.get("buildings", []):
-		var hw := maxf(float(b.get("w", 8.0)), float(b.get("d", 8.0))) * 0.5
-		var bx := float(b.get("x", 0.0))
-		var bz := float(b.get("z", 0.0))
-		var i0 := int((bx - hw - x0) / MAP_PX)
-		var i1 := int((bx + hw - x0) / MAP_PX)
-		var j0 := int((bz - hw - z0) / MAP_PX)
-		var j1 := int((bz + hw - z0) / MAP_PX)
-		for jj in range(maxi(j0, 0), mini(j1, n - 1) + 1):
-			for ii in range(maxi(i0, 0), mini(i1, n - 1) + 1):
-				img.set_pixel(ii, jj, bl0)
-	# 桥面
-	var deck: Array = (data.meta.get("bridge", {}) as Dictionary).get("deck", [])
-	var orange := Color(1.0, 0.45, 0.18)
-	for e: Array in deck:
-		var ii2 := int((float(e[0]) - x0) / MAP_PX)
-		var jj2 := int((float(e[1]) - z0) / MAP_PX)
-		for dj in range(-2, 3):
-			for di in range(-2, 3):
-				if ii2 + di >= 0 and ii2 + di < n and jj2 + dj >= 0 and jj2 + dj < n:
-					img.set_pixel(ii2 + di, jj2 + dj, orange)
-	_map_bytes = img.get_data()
-	_map_n = n
-	return float(Time.get_ticks_usec() - t0) / 1000.0
+## 两条圈线只在桥以南有意义；过了桥头（BRIDGE_Z 以北）整片都是内圈
+func map_rings() -> Array:
+	var out: Array = []
+	for q: Array in [[R_MID, 0.0], [R_IN, 1.0]]:
+		var r := float(q[0])
+		var a := asin(clampf((BRIDGE_Z - A_S.y) / r, -1.0, 1.0))
+		out.append([ring_arc(A_S, r, a, PI - a), q[1]])
+	return out

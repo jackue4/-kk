@@ -61,7 +61,7 @@ static func ids() -> Array:
 const WEAPONS := [
 	{"id": "fist", "hero": "yujian", "name": "拳", "glyph": "拳", "unl": "", "key": "1"},
 	{"id": "sword", "hero": "canghong", "name": "剑", "glyph": "剑", "unl": "w_sword", "key": "2"},
-	{"id": "fajue", "hero": "yujian", "name": "法诀", "glyph": "诀", "unl": "fajue", "key": "3"},
+	{"id": "fajue", "hero": "yujian", "name": "魔法", "glyph": "魔", "unl": "fajue", "key": "3"},
 ]
 const WEAPON_DEFAULT := "fist"
 

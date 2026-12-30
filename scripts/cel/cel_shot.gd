@@ -93,9 +93,9 @@ static func _snap(n: Node, tag: String) -> void:
 
 
 ## 其它场景（12-08 晚用户：「以后起游戏都默认用这个风格」——地形 / 皮肤 / 方块人的着色器是全局换的，主城和大世界以外的图也跟着变）：
-## `-- --hub-shot --cel-hub --cel-scenes`：主城拍完接着进教学场、斗法场、试剑台，每张图两个机位 × 0 / 3 档：cel_sc_<图>_<机位><档>
+## `-- --hub-shot --cel-hub --cel-scenes`：主城拍完接着进斗法场、试剑台，每张图两个机位 × 0 / 3 档：cel_sc_<图>_<机位><档>
 ## （2026-12-10 沙海 desert、天工 lab 两关下线，从表里去掉，连带它们的入夜对照）
-const SCENES := ["tutor_basic", "brawl", "test_hall"]
+const SCENES := ["brawl", "test_hall"]
 
 static func run_scenes(m: Node, cm: Node) -> void:
 	if m == null:
@@ -118,10 +118,6 @@ static func run_scenes(m: Node, cm: Node) -> void:
 		await m._wait(4.0)
 		var c3 := m.get_viewport().get_camera_3d()
 		print("[cel] %s：场景判定=%s 镜头=%s 主角=%s 镜头位置=%s" % [id, cm.call("_scene"), c3.get_path() if c3 != null else "无", m.player.global_position, c3.global_position if c3 != null else Vector3.ZERO])
-		# 教学卡挡着画面：这一轮只看场景，界面层先藏起来
-		if id.begins_with("tutor_") and m.get("level") != null:
-			for cl: Node in (m.level as Node).find_children("*", "CanvasLayer", true, false):
-				(cl as CanvasLayer).visible = false
 		var yaw0: float = m.cam.get("yaw")
 		for v: Array in [["a", yaw0, -0.42, 16.0], ["b", yaw0 + 2.4, -0.5, 24.0]]:
 			for lvl: int in [0, 3]:

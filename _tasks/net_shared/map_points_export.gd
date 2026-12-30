@@ -35,8 +35,9 @@ func _run() -> void:
 	var path := Lib.out_path(_id)
 	var old := FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else ""
 	# 旧金山新表在 Windows 工作区按 CRLF 写入，Git 检出可为 LF，校验只消除这一种平台差异。
-	if _id == "sfgate":
-		text = text.replace("\n", "\r\n")
+	# 涩谷原表与内容包同样允许 Git 按 LF 检出，输出仍写统一的 CRLF。
+	if _id in ["sfgate", "city"]:
+		text = text.replace("\r\n", "\n").replace("\n", "\r\n")
 		old = old.replace("\r\n", "\n").replace("\n", "\r\n")
 	var head: Dictionary = JSON.parse_string(text)
 	print("PF56H %s %s tier=%s pointsHash=%s bytes=%d sha256=%s" % [_id, Lib.counts(res["raw"]), str(head.get("tier", "any")),

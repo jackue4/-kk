@@ -82,7 +82,7 @@ func _freeze_all() -> void:
 			continue
 		var ft := FjChill.freeze_t(e)
 		var info := {"dmg": 0.0, "dir": Vector3.UP, "kb": 0.0, "stun": ft, "freeze": ft,
-				"pstun": ft, "heavy": false, "contact": ec, "col": col, "fj": true}
+				"pstun": ft, "heavy": false, "contact": ec, "col": col}
 		if FjChill.force_freeze(e):
 			ctx.call("hit", e, info)
 

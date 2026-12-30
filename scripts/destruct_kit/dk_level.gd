@@ -11,6 +11,7 @@ extends RefCounted
 ##   grid*         填好的 DkGrid
 ##   quad_shader*  体素四边形的着色器（#define DK_QUAD + 关卡自己的上色，照 shaders/city/city_dk.gdshader）   quad_params  它的参数（srgb_in 会自动补）
 ##   intact        [MeshInstance3D]，完整楼的网格      intact_mat  它们的 DK 变体材质（挨打的那块才换上）
+##   split         手机：挨过打的楼由分身单独画，整块网格留着平时的材质。两份材质的着色器都要接 dk_split.gdshaderinc，而且没有邻格复制体
 ##   mobile        关卡的 mobile（决定档位：电脑 0 / 手机原生 1 / 网页 2；`--dk-tier=` 能压）
 ##   floor*        (x, z, y) -> 脚下多高               ground*     (x, z) -> 地面多高（便宜的那种）          solid*  (Vector3) -> bool
 ##   color         (部件号) -> Color 碎块颜色（a < 0.5 = 玻璃片）；不给 = 灰
@@ -40,6 +41,7 @@ static func attach(level: Node3D, o: Dictionary) -> Node3D:
 	w.solid_fn = o["solid"]
 	w.color_fn = o.get("color", Callable())
 	w.tier = tier_of(bool(o.get("mobile", false)))
+	w.split = bool(o.get("split", false)) and float(o.get("period", 0.0)) <= 0.0
 	if o.has("dust"):
 		w.dust_col = o["dust"]
 	if o.has("chip_life"):
@@ -77,7 +79,8 @@ static func attach(level: Node3D, o: Dictionary) -> Node3D:
 static func blast(dk: Node3D, pos: Vector3, r: float, power: float, dir: Vector3, opts: Dictionary) -> bool:
 	if dk == null:
 		return false
-	return (dk as DkWorld).blast(pos, clampf(r, 0.8, 18.0), power, dir, bool(opts.get("quiet", false)))
+	# 只把可选种子传给碎块表现。第六参是权威重放的挖孔种子，本地事件必须保留 -1。
+	return (dk as DkWorld).blast(pos, clampf(r, 0.8, 18.0), power, dir, bool(opts.get("quiet", false)), -1, int(opts.get("debris_seed", -1)))
 
 
 static func trench(dk: Node3D, a: Vector3, b: Vector3, width: float, power: float) -> void:

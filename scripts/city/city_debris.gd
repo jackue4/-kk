@@ -11,6 +11,8 @@ extends Node3D
 ##   · 一炸最多发半池（桌面 120 / 手机 48，原来 170 / 60），连着几炸时前一炸的碎块不会被同一帧全部顶光；
 ##   · 一帧里发出的碎块累计到一整池就不再生成（再发也只会在同一帧里互相顶掉，白算一遍抛物线和朝向）。
 ## 碎块只是表现（不进碰撞、不改楼体状态），各档拆楼几何不变（PF-51 的 R-35）。--pf52c-baseline 回到旧口径对照。
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const CAP := 240
 const CAP_LITE := 96
 const CAP_OLD := 1600
@@ -31,6 +33,7 @@ var pf92_on := false
 var pf92_culled := 0                # 读数：因离镜头太远没出的碎块 / 尘
 var _cam_ok := false
 var _cam_local := Vector3.ZERO
+var _cam_at := -1                   # 镜头位置是第几帧取的。没东西可出的帧不取
 
 var world: Node3D
 var mobile := false
@@ -117,7 +120,8 @@ void fragment() {
 func _ready() -> void:
 	_rng.randomize()
 	var args := OS.get_cmdline_user_args()
-	_old_caps = args.has("--pf52c-baseline")
+	# 总开关与单项对照需共用PF-52c 的取值。
+	_old_caps = PerfFlags.baseline("PF-52c", args)
 	pf92_on = mobile and not Quality.debris_source_baseline
 	# 旧卡对照仍按建场平台取值；预设只影响纯表现池，不能改城市的 mobile。
 	var use_quality: bool = not _old_caps and not Quality.debris_source_baseline
@@ -130,7 +134,8 @@ func _ready() -> void:
 		_cap = CAP_LITE if visual_mobile else CAP
 	if pf92_on:
 		_cap = mini(_cap, PF92_CAP)
-	_full_draw = args.has("--pf52a-baseline") or args.has("--pf52a-no-debris")
+	# 总开关与单项对照需共用PF-52a 的取值。
+	_full_draw = PerfFlags.baseline("PF-52a", args) or args.has("--pf52a-no-debris")
 	_mm = MultiMesh.new()
 	_mm.transform_format = MultiMesh.TRANSFORM_3D
 	_mm.use_colors = true
@@ -152,8 +157,7 @@ func _ready() -> void:
 		m.shader = sh
 	else:
 		# PF-55i：并进 city_cel 的合并着色器的碎块分支（原 DEBRIS_SHADER 留作 --pf55i-baseline 对照）
-		m = Cel.unified_mat()
-		m.set_shader_parameter("debris", true)
+		m = Cel.unified_mat("debris")
 	_mmi.material_override = m
 	_mmi.custom_aabb = AABB(Vector3(-1200, -100, -1200), Vector3(2400, 600, 2400))
 	add_child(_mmi)
@@ -280,8 +284,15 @@ func _tick_dust(dt: float) -> void:
 		_dmm.set_instance_color(i, c)
 
 
-## PF-92：离镜头（上一帧位置）超过 PF92_FAR_M。还没拿到镜头位置时不剔。
+## PF-92：离镜头超过 PF92_FAR_M。拿不到镜头位置时不剔。
 func _pf92_far(p: Vector3) -> bool:
+	var frame := Engine.get_process_frames()
+	if _cam_at != frame:
+		_cam_at = frame
+		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+		_cam_ok = cam != null
+		if _cam_ok:
+			_cam_local = to_local(cam.global_position)
 	if _cam_ok and p.distance_squared_to(_cam_local) > PF92_FAR_M * PF92_FAR_M:
 		pf92_culled += 1
 		return true
@@ -339,11 +350,6 @@ func _tick(dt: float) -> void:
 	dt = minf(dt, 1.0 / 30.0)
 	_frame += 1
 	_frame_spawned = 0
-	if pf92_on:
-		var cam := get_viewport().get_camera_3d()
-		_cam_ok = cam != null
-		if _cam_ok:
-			_cam_local = to_local(cam.global_position)
 	_tick_dust(dt)
 	if live <= 0:
 		return
@@ -393,6 +399,10 @@ func _tick(dt: float) -> void:
 			_p[i] = p
 		var k := clampf(_t[i] / FADE, 0.0, 1.0)
 		var draw_slot := i if _full_draw else draw_count
+		# 停稳了、还没开始缩、槽位也没换：上一帧写的就是这个样子
+		if s == 2 and k >= 1.0 and not _full_draw and _draw_source[draw_slot] == i and _piece_dirty[i] == 0:
+			draw_count += 1
+			continue
 		_mm.set_instance_transform(draw_slot, Transform3D(_q[i].scaled_local(_sz[i] * k), p))
 		if not _full_draw and (_draw_source[draw_slot] != i or _piece_dirty[i] != 0):
 			# 只有换槽或环形池覆盖了原碎块才重传颜色和玻璃参数。

@@ -100,7 +100,7 @@ static func _draw_banner(b: Button, fs: int) -> void:
 	elif hot:
 		col = col.lerp(Color.WHITE, 0.35) if kind == "red" else RED
 	var ts := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	# 2026-12-08：字太长（如图鉴「合成 1234/500」，传承碎片 §二十五 起是三四位数）就缩字号塞进横幅里，别压到两头的云纹外面
+	# 2026-12-08：字太长就缩字号塞进横幅里，别压到两头的云纹外面
 	while ts.x > sz.x * 0.84 and fs > 12:
 		fs -= 1
 		ts = f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)

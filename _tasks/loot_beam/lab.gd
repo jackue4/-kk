@@ -1,7 +1,7 @@
 extends Node3D
 ## 2026-12-14 掉落物光柱 / 法阵圈 / 撤离传送阵的光效小样。
-## 后排：一排真实的地面掉落（raid_pickup.gd）—— 稀有 / 史诗 / 传说的单件、传承碎片、储物袋、Boss 遗藏，
-##   最左边立一根「老光柱 + 老法阵圈」（改之前的样子）对照。前排：不立光柱的（普通 / 精良 / 传承材料），只看法阵圈。
+## 后排：一排真实的地面掉落（raid_pickup.gd）—— 稀有 / 史诗 / 传说的单件、一份传承、储物袋、Boss 遗藏，
+##   最左边立一根「老光柱 + 老法阵圈」（改之前的样子）对照。前排：不立光柱的（普通 / 精良 / 凡阶传承），只看法阵圈。
 ## 右边 70 米外：两座传送阵（raid_manager._build_extract 的阵台 + 石柱照搭），左老右新（scripts/extract_fx.gd）。
 ## 机位：near mid close foot top far dark（光柱）· ring ring_low（法阵圈）· gate gate_in gate_top gate_far（传送阵）。--only=gate 只拍名字以它开头的。
 ## 左边 70 米外：拾取光效（scripts/loot_orb.gd）—— 一根柱子当主角，五个品阶各从几米外飞进去，慢放连拍 12 张 orb_0 … orb_11。
@@ -87,7 +87,7 @@ func _run() -> void:
 		["稀有", Items.gear(2, 0), [], ""],
 		["史诗", Items.gear(3, 1), [], ""],
 		["传说", Items.gear(4, 2), [], ""],
-		["地阶碎片", InhDefs.shard_item(3, 1), [], ""],
+		["传承", InhDefs.copy_item(InhDefs.released_ids(3)[0]), [], ""],
 		["储物袋", {}, [Items.gear(2, 1)], "韩立的储物袋"],
 		["Boss 遗藏", {}, [Items.gear(4, 0)], "Boss 遗藏"],
 	]
@@ -96,7 +96,7 @@ func _run() -> void:
 	_old_ring(Data.TIER_COLORS[4], Vector3(x0 - SP, 0.1, 0.0))
 	_label("老光柱 / 老圈", Vector3(x0 - SP, 0.25, 1.6))
 	# 前排：不立光柱的，只看圈
-	var low: Array = [["普通", Items.gear(0, 0)], ["精良", Items.gear(1, 1)], ["灵晶", InhDefs.mat_item("lingjing", 1)], ["兽骨", InhDefs.mat_item("shougu", 1)]]
+	var low: Array = [["普通", Items.gear(0, 0)], ["精良", Items.gear(1, 1)], ["凡阶传承", InhDefs.copy_item(InhDefs.released_ids(0)[0])]]
 	for i in low.size():
 		var lr: Array = low[i]
 		var lp := Pickup.new()

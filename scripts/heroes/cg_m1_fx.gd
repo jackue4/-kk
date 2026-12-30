@@ -17,6 +17,7 @@ const TRAIL := preload("res://shaders/cg_trail.gdshader")
 const PETAL := preload("res://shaders/cg_petal.gdshader")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const CgFx := preload("res://scripts/heroes/cg_fx.gd")
+const Blade := preload("res://scripts/nova_fx/fx_blade.gd")      # 手机合批：放一个只写一格，不建节点
 
 const HOT := Color(1.0, 0.97, 0.9)
 const GOLD := Color(1.0, 0.6, 0.16)
@@ -157,6 +158,8 @@ static func _face_cam(b: Basis, center: Vector3, k: float) -> Basis:
 
 ## 画一条（主弧 / 副弧都是它）。o：thick threads halo sweep linger sym alpha tilt spin grow move delay
 static func _arc(b: Basis, center: Vector3, radius: float, span: int, p: Array, dur: float, o: Dictionary) -> void:
+	if Blade.arc(b, center, radius, span, p, dur, o, (o.get("move", Vector3.ZERO) as Vector3).length()):
+		return
 	var m := ShaderMaterial.new()
 	m.shader = TRAIL
 	m.set_shader_parameter("col_hot", p[0])
@@ -343,6 +346,12 @@ static func sword_place(mi: MeshInstance3D, hilt: Vector3, dir: Vector3, k := 1.
 	mi.global_transform = Transform3D(Basis(x * SWORD_HW * k, y * SWORD_LEN * k, z), hilt)
 
 
+## 飞剑往 dir 指时剑柄在 hilt：合批那边要的摆法（dir 单位长、剑长、半宽），和 sword_place 是同一个样子
+static func cell_place(cell: int, hilt: Vector3, dir: Vector3, k: float, hot: float, tail: float) -> void:
+	var y := dir.normalized() if dir.length_squared() > 1e-8 else Vector3.UP
+	Blade.sword_pose(cell, hilt, y, SWORD_LEN * k, SWORD_HW * k, hot, tail)
+
+
 ## 一道光带 a → b（飞剑射过去留在路上的那一道、四段冲上天的剑光）：朝着镜头的一条面片，用刀光拖尾的着色器画（mirror）——
 ## 光头从 a 冲到 b，中线一根白热的芯、两边是剑色 → 深色的流丝，尾巴从 a 那头追上来收成一根针。cols = [芯, 剑色, 深色]，w = 老的三笔里剑色那一笔的宽
 static func beam(a: Vector3, b: Vector3, cols: Array, w: float, hold: float, fade: float) -> void:
@@ -358,6 +367,8 @@ static func beam(a: Vector3, b: Vector3, cols: Array, w: float, hold: float, fad
 	var mid := (a + b) * 0.5
 	var side := axis.cross(cam.global_position - mid)
 	side = side.normalized() if side.length_squared() > 1e-6 else axis.cross(Vector3.UP).normalized()
+	if Blade.beam(mid, axis, l, side, w * 1.7, cols, hold + fade + 0.08):
+		return
 	var m := ShaderMaterial.new()
 	m.shader = TRAIL
 	m.set_shader_parameter("col_hot", cols[0])
@@ -417,6 +428,8 @@ static func star(pos: Vector3, col: Color, size: float, streak := 0.0) -> void:
 static func reticle(pos: Vector3, col: Color, r: float, dur := 0.3) -> void:
 	if not HeroFx.ok() or Vfx.mute >= 1:
 		return
+	if Vfx._reticle(pos, col, r * 3.4, r * 2.0, dur * 0.5, dur * 0.5):
+		return
 	var ring := Vfx._sprite(pos, col, 1, r * 3.4)
 	var tw := ring.create_tween()
 	tw.tween_property(ring, "scale", Vector3.ONE * r * 2.0, dur * 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -440,9 +453,7 @@ static func stab_fx(pos: Vector3, dir: Vector3, col: Color, aw: bool, k := 1.0) 
 static func land_fx(pos: Vector3, col: Color, aw: bool, k: float, ground: bool, light := true) -> void:
 	if not HeroFx.ok() or Vfx.mute >= 1:
 		return
-	var ring := Vfx._sprite(pos + Vector3(0.0, 0.06, 0.0), Color.WHITE.lerp(col, 0.6), 1, 0.3, false)
-	ring.rotation.x = -PI * 0.5
-	Vfx._fade(ring, Vector3.ONE * 2.8 * k, 0.26)
+	Vfx._floor_ring(pos + Vector3(0.0, 0.06, 0.0), Color.WHITE.lerp(col, 0.6), 0.3, 2.8 * k, 0.26)
 	CgFx.needles(pos, Vector3.UP, 0, col, aw, 2.3 * k, 0.3, 0.07, 10)
 	if light:
 		Vfx.flash_light(pos + Vector3.UP * 0.4, col, 1.3 * k, 5.0, 0.16)
@@ -469,8 +480,9 @@ static func big_cut(pos: Vector3, dir: Vector3, fwd: Vector3, col: Color, aw: bo
 	if not HeroFx.ok() or Vfx.mute >= 1:
 		return
 	var d := dir.normalized() if dir.length_squared() > 1e-6 else Vector3.RIGHT
-	CgFx.cut(pos, d, 15.0 * k, col, aw, 0.09, 2.6 * k)
+	# 靠里的那道先画：手机合批按先后叠，不按远近排，反过来它的深底会盖住外面这道的白芯
 	CgFx.cut(pos + fwd * 0.3, d, 9.0 * k, Color.WHITE, aw, 0.05, 1.1 * k)
+	CgFx.cut(pos, d, 15.0 * k, col, aw, 0.09, 2.6 * k)
 	trail(pos - fwd * 0.6, fwd, d, 3.8 * k, 170, pal4(col, aw), 0.4, {"thick": 1.0, "petals": 14})
 	CgFx.needles(pos, d, 3, col, aw, 4.6 * k, 0.34, 0.1, 12)
 	CgFx.needles(pos, -d, 3, col, aw, 4.6 * k, 0.34, 0.1, 12)

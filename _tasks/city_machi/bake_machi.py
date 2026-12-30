@@ -104,6 +104,13 @@ def cat_arrays(LA):
     return tuple(np.concatenate(v) for v in out)
 
 
+# 门口在地块临街边上的位置（本地 x、宽）；坡街上地坪高出步道一级以上的门口由 Site.doorsteps 做台阶（SCN-11）。apart_stair 几户共一个院子，挑离步道最近的一处
+ENTRY = {"home_white": [(1.92, 1.5)], "home_timber": [(-1.85, 1.1)], "home_yellow": [(1.64, 1.1)], "home_blue": [(1.42, 1.0)], "home_tile": [(-.37, 1.1)], "home_modern": [(.73, 1.2)], "home_longhouse": [(-5.28, 1.4), (5.28, 1.4)], "home_old": [(2.7, 1.6)],
+         "apart_brick": [(-5.12, 1.4)], "apart_stair": [(-2.44, 1.3), (.46, 1.3)], "apart_white": [(5.18, 1.5)], "shop_ramen": [(2.15, 1.4)], "shop_cafe": [(.12, 1.7)], "shop_bakery": [(2.32, 1.1)], "shop_florist": [(.5, 2.0)], "shop_books": [(1.98, 1.3)],
+         "shop_izakaya": [(2.1, 1.5)], "shop_barber": [(1.48, 1.4)], "shop_laundry": [(1.2, 2.0)], "shop_sweets": [(.4, 2.4)], "shop_record": [(1.34, 1.4)], "biz_mixed": [(2.23, 1.2)], "biz_glass": [(3.7, 1.9)]}
+WARES = {"shop_ramen": (2.66,), "shop_cafe": (1.06, 1.71, 2.36, 2.96), "shop_bakery": (.5, -1.94), "shop_florist": (-2.44, -.93), "shop_books": (-1.78, 1.98), "shop_barber": (-2.02, .69), "shop_laundry": (-1.04,), "shop_record": (-1.7, -.74, 2.04), "biz_mixed": (-.79,), "biz_glass": (-3.84,)}      # 店前摆的牌子 / 花盆（都立在地块高上）的位置
+
+
 class Site:
     """把一块地做成网格 + 碰撞 + 栅格。"""
     def __init__(s, zn, gr, lots_, stairs, park=None, bands=(), plazas=(), walks=()):
@@ -117,9 +124,9 @@ class Site:
         m = np.ones(np.shape(x), bool)
         for a, b in zip(q, np.roll(q, -1, 0)): m &= ((np.asarray(x) - a[0]) * (b - a)[1] - (np.asarray(z) - a[1]) * (b - a)[0]) <= 1e-6
         return m
-    def h(s, x, z):
-        """任意点的地面高（碰撞和画面都按它）"""
-        x, z = np.asarray(x, float), np.asarray(z, float); F = lambda A: bil(A, x, z, s.z.box[0], s.z.box[1], S); r = F(s.z.true); y = np.where(r < 0, s.g.street(x, z), s.g.walk(x, z))
+    def h(s, x, z, road=None):
+        """任意点的地面高。画面按 z.true；碰撞栅格传 z.walked"""
+        x, z = np.asarray(x, float), np.asarray(z, float); F = lambda A: bil(A, x, z, s.z.box[0], s.z.box[1], S); r = F(s.z.true if road is None else road); y = np.where(r < 0, s.g.street(x, z), s.g.walk(x, z))
         if s.parkf is not None: y = np.where(F(s.parkf) < 0, PARK_Y(x, z), y)
         for q, l in zip(s.rects, s.lots): y = np.where(s.inside(q, x, z), l["y"], y)
         for t in s.stairs: v, m = stair_y(t, x, z); y = np.where(m, v, y)
@@ -146,7 +153,7 @@ class Site:
         for n, i, p, t in P:
             if n in ("stair", "gut", "curb"): continue
             x, z = p[:, 0], p[:, 1]
-            if n == "pad": l = s.lots[i]; emit(g, p, t, np.full(len(p), l["y"]), CONCRETE, C(.66, .66, .67), pet(x, z) * .5); continue
+            if n == "pad": l = s.lots[i]; emit(g, p, t, np.full(len(p), l["y"] - (.04 if l["b"] == "konbini" else 0)), CONCRETE, C(.66, .66, .67), pet(x, z) * .5); continue
             y = st(x, z) + .035 * np.clip(1 + bil(zn.own, x, z, zn.box[0], zn.box[1], S) / 3.5, 0, 1) if n in ("road", "yel", "white", "red") else (PARK_Y(x, z) if n in ("park", "ppath") else wk(x, z)); la, co = LAY[n]; emit(g, p, t, y, la, co, pet(x, z, n))
         s.curbs(); s.edges()
     # ---- 花瓣密度：按离樱花树的远近（树的位置由 dress 先给）
@@ -161,22 +168,23 @@ class Site:
             p = densify(r, 2.4); q = np.roll(p, -1, 0); e = q - p; L = np.hypot(e[:, 0], e[:, 1]); e /= L[:, None] + 1e-9; n0 = np.stack([e[:, 1], -e[:, 0]], 1); m = n0 + np.roll(n0, 1, 0); m /= np.hypot(m[:, 0], m[:, 1])[:, None]; m /= np.maximum((m * n0).sum(1), .6)[:, None]; sgn = np.sign(F(zn.true, p + n0 * .4) - F(zn.true, p - n0 * .4)); sg = 1 if np.median(sgn) > 0 else -1; m = m * sg; a = np.r_[0, np.cumsum(L)]; N = len(p)
             own = F(zn.own, p); y0 = s.g.street(p[:, 0], p[:, 1]); ci = s.g.curb(p[:, 0] + m[:, 0] * .2, p[:, 1] + m[:, 1] * .2); keep = np.array([own[i] < .35 and own[(i + 1) % N] < .35 for i in range(N)]); inside = np.array([own[i] < -.3 and own[(i + 1) % N] < -.3 for i in range(N)])
             skip = np.zeros(N, bool)
-            for t in s.rects + s.sq + (s.park_rings if s.parkf is not None and 0 else []): skip |= s.inside(ccw(t), p[:, 0], p[:, 1])
-            prof = [(-.43, 0, 0), (-.0, -.012, 0), (.0, 1, 1), (.175, 1, 1)]
-            qi = p - m * .43; yi = s.g.street(qi[:, 0], qi[:, 1]) + .035 * np.clip(1 + F(zn.own, qi) / 3.5, 0, 1); qo = p + m * .175; yo_ = np.maximum(s.g.walk(qo[:, 0], qo[:, 1]), y0 + ci - .02); HY = [yi, y0 - .012, y0 + ci, yo_]      # 四条边各按自己脚下的高，接缝才不裂
-            def V(k, i): o = prof[k][0]; i = i % N; return np.array([p[i, 0] + m[i, 0] * o, HY[k][i], p[i, 1] + m[i, 1] * o])
+            for t in s.rects + s.sq + (s.park_rings if s.parkf is not None and 0 else []):      # 整段（侧沟里沿到路沿外沿、两头）都在地块里才省掉；只压到一角的照画，不然缺一块、漏天（SCN-12）
+                c = np.logical_and.reduce([s.inside(ccw(t), p[:, 0] + m[:, 0] * o, p[:, 1] + m[:, 1] * o) for o in (-.43, 0, .19)]); skip |= c & np.roll(c, -1)
+            off = [-.43, 0, 0, .175, .19, -.445]      # 侧沟里沿、立面底、立面顶、路沿外沿，再加外沿和里沿各一道往下折的小斜边
+            qi = p - m * .43; yi = s.g.street(qi[:, 0], qi[:, 1]) + .035 * np.clip(1 + F(zn.own, qi) / 3.5, 0, 1); qo = p + m * .175; yo_ = np.maximum(s.g.walk(qo[:, 0], qo[:, 1]), y0 + ci - .02); HY = [yi + .004, y0 - .012, y0 + ci, yo_ + .008, yo_ - .05, yi - .05]      # 四条边各按自己脚下的高。里外两条边略高出旁边的面，再折下去插进面里：原来是低 1.2 厘米、只搭 5 毫米，斜着看从缝里漏天，一道蓝点（SCN-12）
+            def V(k, i): o = off[k]; i = i % N; return np.array([p[i, 0] + m[i, 0] * o, HY[k][i], p[i, 1] + m[i, 1] * o])
             idx = np.nonzero(keep & ~skip)[0]
-            for k, la, co, uvw in ((0, GUTTER, C(.80, .80, .82), .43), (1, CURB, CURBC, .15), (2, CURB, np.clip(dim(CURBC, 1.08), 0, 1), .17)):
+            for k, k1, la, co, uvw in ((0, 1, GUTTER, C(.80, .80, .82), .43), (1, 2, CURB, CURBC, .15), (2, 3, CURB, np.clip(dim(CURBC, 1.08), 0, 1), .17), (3, 4, CURB, np.clip(dim(CURBC, 1.08), 0, 1), .02), (5, 0, GUTTER, C(.80, .80, .82), .02)):
                 pts = []; tr = []; uv = []; nn = []
                 for i in idx:
-                    if k == 0 and not inside[i]: continue
-                    A, B, B1, A1 = V(k, i), V(k, i + 1), V(k + 1, i + 1), V(k + 1, i)
+                    if la == GUTTER and not inside[i]: continue
+                    A, B, B1, A1 = V(k, i), V(k, i + 1), V(k1, i + 1), V(k1, i)
                     if k == 1 and not inside[i]: A = A - [0, .2, 0]; B = B - [0, .2, 0]
                     o = len(pts); pts += [A, B, B1, A1]; sp = span(la); u0, u1 = a[i] / sp, (a[i] + L[i]) / sp; uv += [(0, u0), (0, u1), (uvw / sp, u1), (uvw / sp, u0)] if la == GUTTER else [(u0, .3 if k == 2 else .95), (u1, .3 if k == 2 else .95), (u1, 0), (u0, 0)]; tr += [(o, o + 1, o + 2), (o, o + 2, o + 3)]
                 if not tr: continue
                 P = np.array(pts); t = np.array(tr); nv = np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]]); nv /= np.linalg.norm(nv, axis=1)[:, None] + 1e-9; want = np.repeat(np.array([[0, 1, 0]] * len(idx)) if k != 1 else -np.stack([m[idx, 0], 0 * idx, m[idx, 1]], 1), 2, 0)
-                if k == 0: want = np.tile([[0, 1, 0]], (len(t), 1))
-                f = (nv * want[:len(t)]).sum(1) < 0; t[f] = t[f][:, ::-1]; nv[f] *= -1; cc = np.tile(np.asarray(co, float)[:4], (len(P), 1)); cc[:, 3] = 1 - s.petal(P[:, 0], P[:, 2], "edge") * (1.3 if k == 0 else .4); U = np.array(uv, float); U = U[:, ::-1] if la == GUTTER and 0 else U; g.soup.append((P, nv, U, la, cc, t))
+                if la == GUTTER: want = np.tile([[0, 1, 0]], (len(t), 1))
+                f = (nv * want[:len(t)]).sum(1) < 0; t[f] = t[f][:, ::-1]; nv[f] *= -1; nv = np.tile([0., 1, 0], (len(t), 1)) if k in (3, 5) else nv; cc = np.tile(np.asarray(co, float)[:4], (len(P), 1)); cc[:, 3] = 1 - s.petal(P[:, 0], P[:, 2], "edge") * (1.3 if la == GUTTER else .4); U = np.array(uv, float); U = U[:, ::-1] if la == GUTTER and 0 else U; g.soup.append((P, nv, U, la, cc, t))
     def face(s, line, yi, yo, out, layer, c, cap=None, lip=0.0, batter=0.0):
         """一圈 / 一条挡墙：line 点列，yi 里面高、yo 外面高，out 朝外单位向量；只画露出来的那截"""
         g = s.wall
@@ -184,10 +192,9 @@ class Site:
             a, b = line[i], line[i + 1]; L = np.hypot(*(b - a))
             if L < .02: continue
             hi = np.array([yi[i], yi[i + 1]]); lo = np.array([yo[i], yo[i + 1]])
-            if (hi - lo).max() < .03: 
-                if (lo - hi).max() > .03:      # 外面高：朝里露一截
-                    A = V(a[0], hi[0] - .1, a[1]); B = V(b[0], hi[1] - .1, b[1]); nn = V(-out[i][0], 0, -out[i][1]); s._quad(A, B, V(b[0], max(lo[1], hi[1] - .1), b[1]), V(a[0], max(lo[0], hi[0] - .1), a[1]), nn, layer, dim(c, .7), c)
-                continue
+            if (lo - hi).max() > .03:      # 外面高：朝里露一截（一头高一头低的那段两面都要）
+                A = V(a[0], hi[0] - .1, a[1]); B = V(b[0], hi[1] - .1, b[1]); nn = V(-out[i][0], 0, -out[i][1]); s._quad(A, B, V(b[0], max(lo[1], hi[1] - .1), b[1]), V(a[0], max(lo[0], hi[0] - .1), a[1]), nn, layer, dim(c, .7), c)
+            if (hi - lo).max() < .03: continue
             o0 = out[i] * batter * max(hi[0] - lo[0], 0); o1 = out[i] * batter * max(hi[1] - lo[1], 0); nn = V(out[i][0], 0, out[i][1]); A = V(a[0] + o0[0], lo[0] - .25, a[1] + o0[1]); B = V(b[0] + o1[0], lo[1] - .25, b[1] + o1[1]); s._quad(A, B, V(b[0], max(hi[1], lo[1] - .25) + lip, b[1]), V(a[0], max(hi[0], lo[0] - .25) + lip, a[1]), nn, layer, dim(c, .66), c)
     def _quad(s, A, B, C1, D, nn, layer, lo, hi):
         sp = span(layer); u = B - A; L = np.hypot(u[0], u[2]); o = A if abs(u[0]) > abs(u[2]) else A; h = (A[0] if abs(nn[2]) >= abs(nn[0]) else A[2]) ; uv = lambda p, k: ((h + k * L) / sp, -p[1] / sp); f = 1.0
@@ -200,15 +207,36 @@ class Site:
         for l, q in zip(s.lots, s.rects):
             for a, b in zip(q, np.roll(q, -1, 0)):
                 n = max(1, int(np.ceil(np.hypot(*(b - a)) / 2.0))); t = np.linspace(0, 1, n + 1)[:, None]; ln = a + (b - a) * t; e = (b - a) / np.hypot(*(b - a)); o = np.array([e[1], -e[0]]); yo = s.h(ln[:, 0] + o[0] * .12, ln[:, 1] + o[1] * .12); s.face(ln, np.full(n + 1, l["y"]), yo, [o] * n, CONCRETE, C(.70, .70, .70))
+        s.doorsteps()
         if s.parkf is not None: s.park_wall()
         for t in s.stairs: s.steps(t)
-        for r in contour(s.z.own, s.z.box[0], s.z.box[1], S):      # 地界边上的裙边：新旧地面高低对不齐时不漏天
+        for r in contour(s.z.own, s.z.box[0], s.z.box[1], S):      # 地界边上的裙边：新旧地面高低对不齐时不漏天。整片退到边线里 4 厘米：边线上已经有路沿石立面，同面会抢深度（SCN-11）
             if abs(area(r)) < 4: continue
-            p = densify(simplify(r, .02), 2.0); p = np.vstack([p, p[:1]]); e = np.diff(p, axis=0); L = np.hypot(*e.T); o = np.stack([e[:, 1], -e[:, 0]], 1) / (L[:, None] + 1e-9); mid = (p[:-1] + p[1:]) / 2 + o * .4; sg = 1 if np.median(bil(s.z.own, mid[:, 0], mid[:, 1], s.z.box[0], s.z.box[1], S)) > 0 else -1; q = p - np.vstack([o, o[-1:]]) * sg * .03; y = s.h(q[:, 0], q[:, 1]); yo = np.array([float(bil(nat(), *v)) for v in p])
+            p = densify(simplify(r, .02), 2.0); p = np.vstack([p, p[:1]]); e = np.diff(p, axis=0); L = np.hypot(*e.T); o = np.stack([e[:, 1], -e[:, 0]], 1) / (L[:, None] + 1e-9); mid = (p[:-1] + p[1:]) / 2 + o * .4; sg = 1 if np.median(bil(s.z.own, mid[:, 0], mid[:, 1], s.z.box[0], s.z.box[1], S)) > 0 else -1; q = p - np.vstack([o, o[-1:]]) * sg * .04; y = s.h(q[:, 0], q[:, 1]); yo = np.array([float(bil(nat(), *v)) for v in p])
             for i in range(len(L)):
                 if L[i] < .02: continue
-                A, B = V(p[i, 0], y[i], p[i, 1]), V(p[i + 1, 0], y[i + 1], p[i + 1, 1]); nn = V(o[i, 0] * sg, 0, o[i, 1] * sg); D = V(0, 1.5, 0); s._quad(A - D, B - D, B, A, nn, CONCRETE, C(.5, .5, .52), C(.66, .66, .67))
-                if max(yo[i] - y[i], yo[i + 1] - y[i + 1]) > .02: s._quad(A - D, B - D, V(p[i + 1, 0], max(yo[i + 1], y[i + 1]) + .06, p[i + 1, 1]), V(p[i, 0], max(yo[i], y[i]) + .06, p[i, 1]), -nn, CONCRETE, C(.5, .5, .52), C(.66, .66, .67))
+                A, B = V(q[i, 0], y[i], q[i, 1]), V(q[i + 1, 0], y[i + 1], q[i + 1, 1]); nn = V(o[i, 0] * sg, 0, o[i, 1] * sg); D = V(0, 1.5, 0); s._quad(A - D, B - D, B, A, nn, CONCRETE, C(.5, .5, .52), C(.66, .66, .67))
+                if max(yo[i] - y[i], yo[i + 1] - y[i + 1]) > .02: s._quad(A - D, B - D, V(q[i + 1, 0], max(yo[i + 1], y[i + 1]) + .06, q[i + 1, 1]), V(q[i, 0], max(yo[i], y[i]) + .06, q[i, 1]), -nn, CONCRETE, C(.5, .5, .52), C(.66, .66, .67))
+    def doorsteps(s):
+        """坡街上的门口（SCN-11）：住宅门前步道只有 0.8 米宽，两级以上顺着墙走、只占 0.42 米，不加碰撞；店前先铺一条 0.6 米宽的平台（店前的牌子花盆立在上面，不悬空），再往步道下台阶，带碰撞"""
+        g = s.wall; s.stoops = []; R1 = .2; lo_, hi_, top_ = C(.52, .52, .53), C(.70, .70, .70), C(.80, .79, .77)
+        for l in s.lots:
+            if l["b"] not in ENTRY: continue
+            shop = l["b"][:4] in ("shop", "biz_"); c, sn = np.cos(l["yaw"]), np.sin(l["yaw"]); P = lambda u, v, y: (l["x"] + c * u + sn * v, y, l["z"] - sn * u + c * v); walk = lambda u, v: float(s.g.walk(np.array([l["x"] + c * u + sn * v]), np.array([l["z"] - sn * u + c * v]))[0]); y0 = l["y"] + (.12 if shop else .04); v0 = .04
+            def blk(u0, u1, v1, bot, top, sides, v=.04, kind="s"): s.stoops.append((*P((u0 + u1) / 2, (v + v1) / 2, 0)[::2], l["yaw"], (u1 - u0) / 2, (v1 - v) / 2, kind)); g.box(P((u0 + u1) / 2, (v + v1) / 2, bot), (u1 - u0, top - bot, v1 - v), l["yaw"], CONCRETE, lo_, hi_, top=SLAB, topc=top_, sides=sides)
+            if shop and any(l["y"] - walk(u, .32) > .14 for u in WARES.get(l["b"], ())):
+                us = np.linspace(-l["w"] / 2 + .08, l["w"] / 2 - .08, 41); d = np.array([l["y"] - max(walk(u, .06), walk(u, .64)) for u in us]); k = us[d > .05]; bot = l["y"] - max(l["y"] - walk(u, .64) for u in us) - .25; blk(k[0], k[-1], .64, bot, l["y"], 13, kind="t"); g.solid(P((k[0] + k[-1]) / 2, .34, bot), (k[-1] - k[0], l["y"] - bot, .6), l["yaw"]); v0, y0 = .64, l["y"]
+            E = ENTRY[l["b"]]; E = [min(E, key=lambda e: y0 - walk(e[0], .3))] if l["b"] == "apart_stair" else E
+            for u, w in E:
+                g0 = walk(u, v0 + .3); H = y0 - g0; n = int(np.ceil(H / R1)) - 1
+                if H < .24: continue
+                if shop or n == 1:
+                    t = .3 if shop else .34; bot = min(walk(u - w / 2, v0 + .3), walk(u + w / 2, v0 + .3)) - .2
+                    for i in range(1, n + 1): b = bot if i == 1 else g0 + H * (i - 1) / (n + 1); blk(u - w / 2, u + w / 2, v0 + t * (n - i + 1), b, g0 + H * i / (n + 1), 13, v0)
+                    if shop: q = t * n; g.solid(P(u, v0 + q / 2, bot), (q, y0 - H / (n + 1) * .5 - bot, w), float(np.arctan2(-c, sn)), g0 + H / (n + 1) * .5 - bot)      # 长轴朝步道：墙根那头高、外头低
+                else:
+                    sg = 1.0 if walk(u + 1, .3) > walk(u - 1, .3) else -1.0; g0 = walk(u - sg * (.4 + .34 * (n - 1.5)), .3); H = y0 - g0; bot = g0 - .2      # 从坡下那头往坡上走
+                    for i in range(1, n + 1): a = u - sg * (.4 + .34 * (n - i)); b = u + sg * .4 if i == n else a + sg * .34; blk(min(a, b), max(a, b), .46, bot, g0 + H * i / (n + 1), 1 | (8 if sg > 0 else 4) | ((4 if sg > 0 else 8) if i == n else 0))
     def park_wall(s):
         for r in s.park_rings:
             p = densify(r, 2.0); p = np.concatenate([p, p[:1]]); e = np.diff(p, axis=0); L = np.hypot(e[:, 0], e[:, 1]); e /= L[:, None] + 1e-9; o = np.stack([e[:, 1], -e[:, 0]], 1); yi = PARK_Y(p[:, 0], p[:, 1]); oo = np.concatenate([o, o[-1:]]); yo = s.h(p[:, 0] + oo[:, 0] * .3, p[:, 1] + oo[:, 1] * .3); s.face(p, yi, yo, o, STONEWALL, STONE, lip=.02)
@@ -223,7 +251,7 @@ class Site:
         for k in range(n):
             x = (k + .5) / n; c = a + (b - a) * x; y = t["ya"] + H * (k + (1 if H > 0 else 0)) / n; dn = -u if H > 0 else u; r = V(-u[1], 0, u[0]); d = L / n
             p0, p1 = a + (b - a) * k / n, a + (b - a) * (k + 1) / n; q = lambda p, sd, yy: V(p[0], yy, p[1]) + r * sd * w / 2; y -= abs(H) / n * .5
-            g.flat(q(p0, -1, y), q(p1, -1, y), q(p1, 1, y), q(p0, 1, y), UP, SLAB, C(.86, .85, .83)); f = p0 if H > 0 else p1; nn = V(dn[0], 0, dn[1]); g.slab(q(f, -1, y - abs(H) / n), q(f, 1, y - abs(H) / n), q(f, 1, y), q(f, -1, y), CONCRETE, C(.60, .60, .62), n=nn); nose = C(.95, .94, .92); e = V(dn[0], 0, dn[1]) * .004; g.slab(q(f, -1, y - .035) + e, q(f, 1, y - .035) + e, q(f, 1, y) + e, q(f, -1, y) + e, FLAT, nose, n=nn)
+            g.flat(q(p0, -1, y), q(p1, -1, y), q(p1, 1, y), q(p0, 1, y), UP, SLAB, C(.86, .85, .83)); f = p0 if H > 0 else p1; nn = V(dn[0], 0, dn[1]); g.slab(q(f, -1, y - abs(H) / n), q(f, 1, y - abs(H) / n), q(f, 1, y), q(f, -1, y), CONCRETE, C(.52, .52, .54), C(.86, .85, .83), n=nn)      # 台阶沿靠顶点色提亮；原来另贴一条白边只离立面 4 毫米，远看会闪（SCN-11）
         for sd in ((-1, 1) if t.get("rail", 1) else ()):      # 扶手
             r = V(-u[1], 0, u[0]) * sd * (w / 2 - .12); A, B = V(a[0], t["ya"] + .92, a[1]) + r, V(b[0], t["yb"] + .92, b[1]) + r; g.beam(A, B, .07, .07, FLAT, C(.55, .57, .6)); m = max(1, int(L / 1.8))
             for k in range(m + 1): q = A + (B - A) * k / m; g.beam(q - V(0, .95, 0), q, .05, .05, FLAT, C(.50, .52, .56))
@@ -263,8 +291,8 @@ def build_sites(size):
     pk = park_field(A); sites = []
     for zn, ls in ((A, LA), (D, LD)):
         g = Ground(zn, prof); g.jumps(); st = []
-        for l in ls:      # 地块高 = 临街边线上人行道的最高处
-            q = rect(l); e = q[0] + (q[1] - q[0]) * np.linspace(0, 1, 9)[:, None]; c, s_ = np.cos(l["yaw"]), np.sin(l["yaw"]); e = e + np.array([s_, c]) * .3; l["y"] = float(np.round(g.walk(e[:, 0], e[:, 1]).max() + .015, 3))
+        for l in ls:      # 地块高 = 临街边线上人行道的最高处；坡街上再落一点（住宅 ≤ 7、店铺 ≤ 15 厘米，店里地面还高 12），坡下那头的门口少悬一截（SCN-11）
+            q = rect(l); e = q[0] + (q[1] - q[0]) * np.linspace(0, 1, 9)[:, None]; c, s_ = np.cos(l["yaw"]), np.sin(l["yaw"]); e = e + np.array([s_, c]) * .3; h = g.walk(e[:, 0], e[:, 1]); l["y"] = float(np.round(h.max() + .015 - (0 if l["b"] == "konbini" else min(.15 if l["b"][:4] in ("shop", "biz_") else .07, .25 * float(np.ptp(h)))), 3))
         if zn is A:
             for t in stairs_for(prof):
                 a, u = t["a"], t["u"]; t["ya"] = float(g.walk(a[0], a[1])); ln = 4.0
@@ -286,12 +314,11 @@ def paint(sites, prof):
     B.append(("white", band(m, s1, s1 + .4, -L1 + .05, -.35, 1) + band(m, s0 - .4, s0, .35, L1 - .05, 1))); B.append(("yel", band(m, s0, s1, -.225, -.075) + band(m, s0, s1, .075, .225))); B.append(("white", band(m, s0, s1, L1, L2) + band(m, s0, s1, -L2, -L1))); B.append(("red", band(m, s0, s1, L2, L2 + MBIKE) + band(m, s0, s1, -L2 - MBIKE, -L2))); sites[0].bands = B; BD = []
     for k, st in STREETS.items():
         if k == "main": continue
-        p, hw = st["p"], st["hw"]; L = arclen(p)[-1]; o = hw - .62; q = []; n = int(L / 2.0)
-        for i in range(n):
-            x0, x1 = L * i / n, L * (i + 1) / n; c = np.array([np.interp((x0 + x1) / 2, arclen(p), p[:, 0]), np.interp((x0 + x1) / 2, arclen(p), p[:, 1])]); ok = True
-            for j, t in STREETS.items():      # 路口里不画
-                if j != k and seg_dist(c[:1], c[1:], t["p"])[0][0] < t["hw"] + hw + 1.6: ok = False
-            if ok: q += band(p, x0, x1, o, o + .13, 4) + band(p, x0, x1, -o - .13, -o, 4)
+        # SCN-12：白边线只画在路沿真的贴着它走的地方（离设计路沿 0.55 米）；路口喇叭口、并进环路的那头路沿拐走了，线就停
+        p, hw = st["p"], st["hw"]; L = float(arclen(p)[-1]); z = sites[k[0] == "d"].z; q = []
+        for o0, o1 in ((hw - .62, hw - .49), (.49 - hw, .62 - hw)):
+            c = np.array([f.mean(0) for f in band(p, 0, L, o0, o1, .5)]); on = np.abs(bil(z.true, c[:, 0], c[:, 1], z.box[0], z.box[1], S) + .555) < .10; e = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0])) * L / len(c)
+            for x0, x1 in zip(e[::2], e[1::2]): q += band(p, x0, x1, o0, o1, 4) if x1 - x0 > 3 else []
         (BD if k[0] == "d" else B).append(("white", q))
     sites[1].bands = BD
 
@@ -300,7 +327,7 @@ def raster(sites):
     """1 米栅格补丁：高度、地类 RGBA、要挖的老地面（格点）"""
     X0, Z0, X1, Z1 = -120, 244, 120, 600; w, h = X1 - X0, Z1 - Z0; N = grid.terr(); Gd = grid.ground().copy(); bx = slice(Z0 + 1024, Z1 + 1024), slice(X0 + 1024, X1 + 1024); T_ = N[bx].copy(); Q = Gd[bx].copy(); x, z = np.meshgrid(np.arange(X0, X1) + .5, np.arange(Z0, Z1) + .5); own = np.zeros((h, w), bool); life = np.zeros((h, w), np.uint8); node = np.zeros((h + 1, w + 1), np.uint8); nx, nz = np.meshgrid(np.arange(X0, X1 + 1.0), np.arange(Z0, Z1 + 1.0))
     for s in sites:
-        b = s.z.box; m = (x > b[0] + .6) & (x < b[2] - .6) & (z > b[1] + .6) & (z < b[3] - .6); o = np.zeros_like(own); o[m] = bil(s.z.own, x[m], z[m], b[0], b[1], S) < 0; T_[o] = s.h(x[o], z[o]); own |= o; road = np.zeros_like(own); road[o] = bil(s.z.true, x[o], z[o], b[0], b[1], S) < 0
+        b = s.z.box; m = (x > b[0] + .6) & (x < b[2] - .6) & (z > b[1] + .6) & (z < b[3] - .6); o = np.zeros_like(own); o[m] = bil(s.z.own, x[m], z[m], b[0], b[1], S) < 0; T_[o] = s.h(x[o], z[o], s.z.walked); own |= o; road = np.zeros_like(own); road[o] = bil(s.z.walked, x[o], z[o], b[0], b[1], S) < 0
         park = np.zeros_like(own)
         if s.parkf is not None: park[o] = bil(s.parkf, x[o], z[o], b[0], b[1], S) < 0
         Q[..., 0] = np.where(o, np.where(road, 1, np.where(park, 0, 2)), Q[..., 0]); Q[..., 1] = np.where(o, np.where(road, 255, 0), Q[..., 1]); al = np.full((h, w), 99.0)
@@ -318,6 +345,49 @@ def raster(sites):
     Bd = grid.bid()[bx].copy(); tb = open(ROOT + '/content/map_shibuya/data/bldg.bin', 'rb').read(); kill = [b for b in np.unique(Bd[own]).tolist() if b and not tb[4 + 32 * b + 16]]; return (X0, Z0, w, h), T_, Q, own, node, kill, life
 
 
+def settle(sites, r, T_, own, S9):
+    """1 米地形格在垂直高差处是一段斜坡，脚会离开画出来的铺面 0.3~1.1 米（SCN-11）。两步：
+    1. 地块边、台阶边上高差 ≥ 0.25 米、两侧都没被实心盒盖住的，高的那侧贴边放一条 1 米宽（步道上 0.8 米）、和铺面齐平的实心；
+    2. 地形格重解：没被盖住的地方按 0.25 米取样，让双线性插值尽量贴着铺面，盒子和房子底下的格子随它走。"""
+    X0, Z0, w, h = r; K = 4; q = np.arange(K) / K + .5 / K; sx = (X0 + np.arange(w)[:, None] + q).ravel(); sz = (Z0 + np.arange(h)[:, None] + q).ravel(); X, Z = np.meshgrid(sx, sz); Y = np.full(X.shape, np.nan); cov = np.zeros(X.shape, bool)
+    def cover(S):
+        for x, z, ux, uz, hl, hw, *_ in S:
+            ex, ez = abs(ux) * hl + abs(uz) * hw, abs(uz) * hl + abs(ux) * hw; i0, i1 = np.searchsorted(sx, (x - ex, x + ex)); j0, j1 = np.searchsorted(sz, (z - ez, z + ez))
+            if i1 <= i0 or j1 <= j0: continue
+            dx, dz = X[j0:j1, i0:i1] - x, Z[j0:j1, i0:i1] - z; cov[j0:j1, i0:i1] |= (np.abs(dx * ux + dz * uz) <= hl + .01) & (np.abs(dz * ux - dx * uz) <= hw + .01)
+    at = lambda A, x, z: A[np.clip(((np.asarray(z) - Z0) * K).astype(int), 0, h * K - 1), np.clip(((np.asarray(x) - X0) * K).astype(int), 0, w * K - 1)]
+    cover(S9); new = []
+    for s in sites: b = s.z.box; m = (X > b[0] + .6) & (X < b[2] - .6) & (Z > b[1] + .6) & (Z < b[3] - .6); m[m] = bil(s.z.own, X[m], Z[m], b[0], b[1], S) < -.05; Y[m] = s.h(X[m], Z[m], s.z.walked)
+    dead = np.zeros(X.shape, bool)
+    for x, z, ux, uz, hl, hw, k0, k1, _ in S9:       # 离高过一步的实心 0.35 米以内身子挤不进去（房子和挡墙之间的窄边）：不取样，地形让给另一侧
+        ex, ez = abs(ux) * hl + abs(uz) * hw + .35, abs(uz) * hl + abs(ux) * hw + .35; i0, i1 = np.searchsorted(sx, (x - ex, x + ex)); j0, j1 = np.searchsorted(sz, (z - ez, z + ez))
+        if i1 <= i0 or j1 <= j0: continue
+        dx, dz = X[j0:j1, i0:i1] - x, Z[j0:j1, i0:i1] - z; dead[j0:j1, i0:i1] |= (np.abs(dx * ux + dz * uz) <= hl + .35) & (np.abs(dz * ux - dx * uz) <= hw + .35) & (min(k0, k1) > np.nan_to_num(Y[j0:j1, i0:i1], nan=1e9) + 1.2)
+    for s in sites:
+        b = s.z.box
+        E = [(a, c) for q4 in s.rects + s.sq + (s.park_rings if s.parkf is not None else []) for a, c in zip(q4, np.roll(q4, -1, 0)) if np.hypot(*(c - a)) > .5]
+        for a, c in E:
+            L = np.hypot(*(c - a)); u = (c - a) / L; o = np.array([u[1], -u[0]]); n = max(3, int(round(L / .5)) + 1); t = np.linspace(.06, L - .06, n); p = a + u * t[:, None]
+            yi, yo = (s.h(p[:, 0] + o[0] * d, p[:, 1] + o[1] * d, s.z.walked) for d in (-.12, .12)); inn = bil(s.z.own, p[:, 0], p[:, 1], b[0], b[1], S) < -.6
+            shut = lambda g: at(cov | dead, p[:, 0] + o[0] * g * .13, p[:, 1] + o[1] * g * .13) & at(cov, p[:, 0] + o[0] * g * .3, p[:, 1] + o[1] * g * .3) & at(cov, p[:, 0] + o[0] * g * .75, p[:, 1] + o[1] * g * .75); free = ~(shut(-1) | shut(1)); ok = inn & free & (np.abs(yi - yo) > .25); sg = np.sign(yi - yo); i = 0
+            while i < n:
+                if not ok[i]: i += 1; continue
+                j = i; Yh = np.maximum(yi, yo)
+                while j + 1 < n and ok[j + 1] and sg[j + 1] == sg[i] and np.abs(Yh[i:j + 2] - np.interp(t[i:j + 2], (t[i], t[j + 1]), (Yh[i], Yh[j + 1]))).max() < .05: j += 1
+                t0, t1 = max(t[i] - .25, 0), min(t[j] + .25, L); k0, k1 = (Yh[i], Yh[j]) if j == i else (np.interp(v, t[i:j + 1], Yh[i:j + 1]) for v in (t0, t1)); hw = .5 if sg[i] > 0 else .4; ce = a + u * (t0 + t1) / 2 - o * sg[i] * hw; bot = float(min(yi[i:j + 1].min(), yo[i:j + 1].min())) - .5
+                if t1 - t0 > .4: new.append([float(ce[0]), float(ce[1]), float(u[0]), float(u[1]), (t1 - t0) / 2, hw, float(k0), float(k1), bot])
+                i = j + 1
+    cover(new)
+    use = ~np.isnan(Y) & ~cov & ~dead; gx = (X - .5 - X0); gz = (Z - .5 - Z0); i = np.clip(np.floor(gx).astype(int), 0, w - 2); j = np.clip(np.floor(gz).astype(int), 0, h - 2); a = np.clip(gx - i, 0, 1); c = np.clip(gz - j, 0, 1)
+    I = np.stack([j * w + i, j * w + i + 1, (j + 1) * w + i, (j + 1) * w + i + 1])[:, use]; W = np.stack([(1 - a) * (1 - c), a * (1 - c), (1 - a) * c, a * c])[:, use]; y = Y[use]; T = T_.ravel().astype(float).copy(); e0 = y - (W * T[I]).sum(0); bad = np.abs(e0) > .12; mv = np.zeros(w * h, bool)
+    for k in range(4): mv[I[k][bad & (W[k] > .02)]] = True
+    mv &= own.ravel(); sel = mv[I].any(0); I, W, y = I[:, sel], W[:, sel], y[sel]; den = np.zeros(w * h); [np.add.at(den, I[k], W[k]) for k in range(4)]
+    for _ in range(400):
+        e = y - (W * T[I]).sum(0); up = np.zeros(w * h); [np.add.at(up, I[k], W[k] * e) for k in range(4)]; T[mv] += (up / np.maximum(den, 1e-6))[mv] * .95
+    e1 = y - (W * T[I]).sum(0); say("脚下和铺面差 >0.12 / >0.3 米的取样点 %d / %d → %d / %d，贴边实心 %d 条、改地形 %d 格" % (bad.sum(), (np.abs(e0) > .3).sum(), (np.abs(e1) > .12).sum(), (np.abs(e1) > .3).sum(), len(new), mv.sum()))
+    return T.reshape(h, w), new
+
+
 def main():
     cat = catalog(); box = "--box" in sys.argv
     def size(n):
@@ -326,9 +396,9 @@ def main():
     prof, sites = build_sites(size); paint(sites, prof); import dress; D = dress.Dress(sites, prof, cat, size); sites[0].walks = D.park_walks(); sites[0].plazas, sites[1].plazas = D.plazas()
     for s in sites: s.trees = D.tree_spots(s)
     for s in sites: s.build(); say("网格", sum(len(q[5]) for q in s.soil.soup))
-    D.run(); pk = Pack(); A = weld(norms(cat_arrays([x.arrays() for s in sites for x in (s.soil, s.wall)] + ([D.st.arrays()] if D.st.n else [])))); A, T = split(A, 48.0); pk.mesh("st", A); pk.head["st"] = T; say("静态：顶点 %d 三角 %d 块 %d" % (len(A[0]), len(A[5]) // 3, len(T)))
-    D.pack(pk); S9 = [to_solid(b) for s in sites for b in s.wall.solids] + [to_solid(b) for b in D.solids]; g, cs, ci = index_solids(S9); pk.head["grid"] = g; pk.put("solids", S9, "<f4"); pk.put("cell_start", cs, "<i4"); pk.put("cell_idx", ci, "<i4"); say("实心盒", len(S9))
-    r, Th, Q, own, node, kill, life = raster(sites); pk.put("life", life, "u1"); pk.head["cross"] = CROSSW; pk.head["rect"] = list(r); pk.head["kill"] = kill; pk.put("terr", np.round((Th + 50) * 100), "<u2"); pk.put("ground", Q, "u1"); pk.put("own", own, "u1"); pk.put("node", node, "u1"); say("清楼", kill)
+    D.run(); pk = Pack(); A = weld(norms(cat_arrays([x.arrays() for s in sites for x in (s.soil, s.wall)] + ([D.st.arrays()] if D.st.n else [])))); A, T = split(A, 48.0); A, pk.head["wires"] = layer_last(A, T, WIRE); pk.mesh("st", A); pk.head["st"] = T; say("静态：顶点 %d 三角 %d 块 %d" % (len(A[0]), len(A[5]) // 3, len(T)))
+    D.pack(pk); S9 = [to_solid(b) for s in sites for b in s.wall.solids] + [to_solid(b) for b in D.solids]; r, Th, Q, own, node, kill, life = raster(sites); Th, lip = settle(sites, r, Th, own, S9); S9 += lip; g, cs, ci = index_solids(S9); pk.head["grid"] = g; pk.put("solids", S9, "<f4"); pk.put("cell_start", cs, "<i4"); pk.put("cell_idx", ci, "<i4"); say("实心盒", len(S9))
+    pk.put("life", life, "u1"); pk.head["cross"] = CROSSW; pk.head["rect"] = list(r); pk.head["kill"] = kill; pk.put("terr", np.round((Th + 50) * 100), "<u2"); pk.put("ground", Q, "u1"); pk.put("own", own, "u1"); pk.put("node", node, "u1"); say("清楼", kill)
     pk.head["lamps"] = D.lamps; pk.head["marks"] = D.marks; say("写盘 %.2f MB" % (pk.save(OUT) / 1e6)); D.report()
 
 

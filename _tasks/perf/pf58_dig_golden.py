@@ -3,7 +3,7 @@
   默认把黄金值写到 _tasks/perf/pf58_dig_golden.json；--check 只重算并与磁盘上的文件逐字节比较（不写）。
 
 口径：docs/性能优化/涩谷地面爆破方案.md §3.2～3.5、§5.1、§7.3～7.4；数据格式见 PF-72 报告（CGD1）。
-这一份与 scripts/city/city_ground_dig.gd 是同一套规则的两份独立实现（G6 的 TS 照着两者移植）：
+这一份与 _tasks/perf/pf117a_ground_dig.gd（原 city_ground_dig.gd，无运行依赖故移到自检目录） 是同一套规则的两份独立实现（G6 的 TS 照着两者移植）：
   - 全部整数（厘米），除法和取模只用 fdiv / posmod（向下取整）；Python 的 // 和 % 本来就是向下取整；
   - 没有随机数、没有浮点；事件参数（含爆心高 cy）由「服务端」定好后写进黄金文件，GDScript 只按参数复算。
 事件里的 cy 由本脚本按「服务端」口径求：cy = max(原始 cy, ground_cm(cx, cz))（含坑的整数地面，§4.1 第 1 步），

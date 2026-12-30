@@ -44,7 +44,7 @@ func _steps() -> void:
 	await wait(0.2)
 	hud.call("kill_note", "精英·铁背熊", 1)
 	await wait(0.25)
-	hud.call("feed", InhDefs.shard_item(1, 2), 1)
+	hud.call("feed", InhDefs.copy_item(InhDefs.released_ids(1)[0]), 1)
 	await wait(0.25)
 	hud.call("kill_note", "张三", 3, "掉落储物袋")
 	hud.call("toast", "背包已满（打开背包丢弃、使用，或放进储物戒）", Color(1.0, 0.5, 0.4))      # 杂项提示条：手机上接在队列下面

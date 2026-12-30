@@ -10,7 +10,11 @@ const MARK := "user://.migrated_from_old_name"
 
 
 func _init() -> void:
-	if OS.has_feature("web") or FileAccess.file_exists(MARK):
+	if OS.has_feature("web"):
+		# PF-182：这里是网页版最早能跑脚本的地方，后面主线程要连着编译几十秒脚本，显卡线程正好空着编大厅的着色器
+		(load("res://scripts/perf_kit/pk_gl.gd") as GDScript).call("warm", "hub", 999)
+		return
+	if FileAccess.file_exists(MARK):
 		return
 	var new_dir := OS.get_user_data_dir()
 	var parent := new_dir.get_base_dir()

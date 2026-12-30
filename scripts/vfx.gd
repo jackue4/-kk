@@ -10,6 +10,8 @@ const HALO_SHADER := preload("res://shaders/halo.gdshader")
 const DEBRIS := preload("res://scripts/voxel_debris.gd")
 const AURA_WARP := preload("res://shaders/aura_warp.gdshader")
 const PIXEL := preload("res://scripts/pixel_sheet.gd")
+const BATCH := preload("res://scripts/nova_fx/fx_batch.gd")
+const BLADE := preload("res://scripts/nova_fx/fx_blade.gd")
 const SHATTER := preload("res://scripts/voxel_shatter.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")    # 2026-11-23 伤害飘字上了万 / 亿：统一短写
 const DMG_POP := preload("res://scripts/dmg_pop.gd")    # 2026-11-30 伤害飘字改屏幕层富文本
@@ -23,6 +25,12 @@ static var root: Node3D:
 		# 同一个场景树里可能把 Vfx 切去另一关再切回来，旧根的空闲面片当场退役。
 		if is_instance_valid(_sprite_pool) and _sprite_pool.get_parent() != value:
 			_retire_sprite_pool()
+		if value != root:
+			for b: Variant in [_lines, _needles]:
+				if is_instance_valid(b):
+					(b as Node).queue_free()
+			_lines = null
+			_needles = null
 		root = value
 		_pf83_root_changed(value)      # PF-83：序列帧贴图跟着特效根读 / 放（见 pixel_prefetch 下面）
 static var font: Font
@@ -280,6 +288,103 @@ static func _sprite_done(mi: MeshInstance3D, tw: Tween) -> Callable:
 	return slot.recycle.bind(tw.get_instance_id())
 
 
+# PF-182 弱显卡手机：线条和火星各一次绘制（nova_fx/fx_batch.gd），一根一格，不建节点也不建补间。
+# 只收放出去就不再动的；要返回节点、要跟着人走的照旧。其余设备 BATCH.on() 不成立，下面几个入口都走原来的画法。
+static var _lines: BATCH
+static var _needles: BATCH
+
+
+static func _line_batch() -> BATCH:
+	if not BATCH.on():
+		return null
+	if not is_instance_valid(_lines):
+		var sh := BATCH.line_shader(SPRITE_SHADER)
+		if sh == null or not is_instance_valid(root) or not root.is_inside_tree() or root.is_queued_for_deletion():
+			return null
+		if _quad == null:
+			_quad = QuadMesh.new()
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		# 百人放技能估计每秒六十招、一招十来根、一根活三分之一秒，在场两百来根
+		_lines = BATCH.make(root, _quad, m, 768, 160, BATCH.TWEEN, BATCH.LAST + 1.0) as BATCH
+	return _lines
+
+
+static func _needle_batch() -> BATCH:
+	if not BATCH.on():
+		return null
+	if not is_instance_valid(_needles):
+		if not is_instance_valid(root) or not root.is_inside_tree() or root.is_queued_for_deletion():
+			return null
+		var m := ShaderMaterial.new()
+		m.shader = BATCH.spark_shader()
+		_needles = BATCH.make(root, BATCH.kites(), m, 96, 32, BATCH.TWEEN, BATCH.LAST + 2.0) as BATCH
+	return _needles
+
+
+## 这一下放几成（见 fx_batch.gd 的 level）。不合批的设备永远满放
+static func _lean(pos: Vector3) -> int:
+	return BATCH.level(root, pos) if BATCH.on() else 0
+
+
+## 命中要不要只留最简的一层：合批以后一层只是一格，按全场预算算；其余设备照旧数 100 毫秒内的名次
+static func _thin_hit(pos: Vector3, full: int) -> bool:
+	return BATCH.level(root, pos) > 0 if BATCH.on() else _hit_rank() >= full
+
+
+## 朝镜头的一颗星（mode 0）或一圈环（mode 1）：从 from 米变到 to 米，边变边淡
+static func _pop(pos: Vector3, color: Color, mode: int, from: float, to: float, dur: float, delay := 0.0) -> void:
+	var b := _line_batch()
+	if b != null:
+		b.put(pos, Basis(Vector3.ZERO, Vector3(from, to, 0.0), Vector3(0.0, 0.0, b.now)), Color(color, float(mode)), Color(dur, delay, 0.0, 0.0), dur + delay)
+		return
+	_fade(_transient_sprite(pos, color, mode, from), Vector3.ONE * to, dur, delay)
+
+
+## 朝镜头的一圈瞄准环：hold 秒里从 from 米收到 to 米（冲过头一点再回来；late = 越收越快），再用 fade 秒淡掉。false = 不合批，调用方自己画
+static func _reticle(pos: Vector3, color: Color, from: float, to: float, hold: float, fade: float, late := false) -> bool:
+	var b := _line_batch()
+	if b == null:
+		return false
+	b.put(pos, Basis(Vector3.ZERO, Vector3(from, to, 0.0), Vector3(0.0, 0.0, b.now)), Color(color, BATCH.RETICLE), Color(fade, hold, 1.0 if late else 0.0, 0.0), hold + fade)
+	return true
+
+
+## 跟在飞行物身后的一线光：每秒 speed 米飞 reach 米，最多拖 tail 米（画成 stretch 倍长），落后 back 米，飞到头用 fade 秒淡掉。false = 不合批
+static func _comet(from: Vector3, dir: Vector3, color: Color, speed: float, reach: float, tail: float, stretch: float, back: float, width: float, fade: float) -> bool:
+	var b := _line_batch()
+	if b == null:
+		return false
+	b.put(from, Basis(dir, Vector3(speed, reach, tail), Vector3(width, back, b.now)), Color(color, BATCH.COMET), Color(fade, reach / speed, stretch, 0.0), reach / speed + fade)
+	return true
+
+
+## 贴地的一圈环
+static func _floor_ring(pos: Vector3, color: Color, from: float, to: float, dur: float, delay := 0.0) -> void:
+	if _hoop_batch(pos, Vector3.UP, color, from, to, dur, delay):
+		return
+	var ring := _transient_sprite(pos, color, 1, from, false)
+	ring.rotation.x = -PI * 0.5
+	_fade(ring, Vector3.ONE * to, dur, delay)
+
+
+## 盘面正对 dir 的一圈环
+static func _hoop(pos: Vector3, dir: Vector3, up: Vector3, color: Color, from: float, to: float, dur: float, delay := 0.0) -> void:
+	if _hoop_batch(pos, dir, color, from, to, dur, delay):
+		return
+	var ring := _transient_sprite(pos, color, 1, from, false)
+	ring.global_transform = Transform3D(Basis.looking_at(dir, up) * Basis.from_scale(Vector3.ONE * from), pos)
+	_fade(ring, Vector3.ONE * to, dur, delay)
+
+
+static func _hoop_batch(pos: Vector3, normal: Vector3, color: Color, from: float, to: float, dur: float, delay: float) -> bool:
+	var b := _line_batch()
+	if b == null:
+		return false
+	b.put(pos, Basis(normal, Vector3(from, to, 0.0), Vector3(0.0, 0.0, b.now)), Color(color, BATCH.HOOP), Color(dur, delay, 0.0, 0.0), dur + delay)
+	return true
+
+
 ## 常驻面片（遁光头部剑芒、伴飞剑影）：由调用方每帧 place_streak 摆位，自己负责释放
 static func persistent_sprite(color: Color, mode: int) -> MeshInstance3D:
 	return _sprite(Vector3.ZERO, color, mode, 1.0, false)
@@ -327,6 +432,10 @@ static func _transient_streak(pos: Vector3, dir: Vector3, color: Color, length: 
 
 ## 针形剑芒：拉长、收细、淡出
 static func _slash(pos: Vector3, dir: Vector3, color: Color, length: float, width: float, dur: float) -> void:
+	var b := _line_batch()
+	if b != null:
+		b.put(pos, Basis(dir.normalized(), Vector3(length, length * 1.5, 0.0), Vector3(width, width * 0.15, b.now)), Color(color, BATCH.NEEDLE), Color(dur, 0.0, 0.0, 0.0), dur)
+		return
 	var s := _transient_streak(pos, dir, color, length, width)
 	var tw := s.create_tween()
 	tw.set_parallel(true)
@@ -335,10 +444,30 @@ static func _slash(pos: Vector3, dir: Vector3, color: Color, length: float, widt
 	tw.chain().tween_callback(_sprite_done(s, tw))
 
 
+static var _spark_seed := 0.0
+static var _streak_env := 0
+
+
 ## CPU 针形火星：保留命中的默认手感，细丝降级可传入原效果的重力、初速下限和阻尼上限。
 static func line_sparks(pos: Vector3, dir: Vector3, color: Color, amount: int, speed: float,
 		spread := 40.0, life := 0.35, gravity := Vector3(0, -9.0, 0),
 		min_speed_ratio := 0.4, max_damping_ratio := 1.2) -> void:
+	var b := _needle_batch()
+	if b != null:
+		# 没给方向时粒子节点是朝 +Z 散，照旧
+		var look := Basis(dir.normalized() if dir != Vector3.ZERO else Vector3.BACK, Vector3(speed, min_speed_ratio, deg_to_rad(spread)), Vector3(life, max_damping_ratio, b.now))
+		for left in range(amount, 0, -BATCH.SPARKS):
+			# 小数部分是这一簇的种子。自己递增，不去动全局随机数
+			_spark_seed = fmod(_spark_seed + 0.618, 0.95)
+			b.put(pos, look, color, Color(float(mini(left, BATCH.SPARKS)) + _spark_seed, gravity.x, gravity.y, gravity.z), life)
+		# 觉醒的常驻细针（aura_stream）和法诀还用老材质，兼容渲染器换一套环境（雾、天光）又要另编一份。
+		# 换了环境的头一簇照老样子也放一份：每张图的预热都在黑幕里先放火星，老材质才跟着编好，不会留到觉醒时现编
+		var world: World3D = root.get_world_3d() if root.is_inside_tree() else null
+		var air: Environment = world.environment if world != null else null
+		var key := air.get_instance_id() if air != null else 0
+		if key == _streak_env:
+			return
+		_streak_env = key
 	var p := CPUParticles3D.new()
 	p.one_shot = true
 	p.explosiveness = 1.0
@@ -365,7 +494,7 @@ static func line_sparks(pos: Vector3, dir: Vector3, color: Color, amount: int, s
 
 
 ## 常驻的上扬细针（手机档用）：一个 CPU 粒子发射器，沿 +Y 往上喷，默认不发射，调用方自己挂、自己开关。
-## 聚气 / 蓄力 / 觉醒这类要连着喷好几秒的，手机档别每隔零点一秒 ribbon_burst 一次 —— 那样每次都新建一套 GPU 粒子，
+## 觉醒这类要连着喷好几秒的，手机档别每隔零点一秒 ribbon_burst 一次 —— 那样每次都新建一套 GPU 粒子，
 ## 网页版实测觉醒期间每帧因此多出约 8 毫秒（2026-11-20，见 main.gd 的 --spark-perf）
 static func aura_stream(color: Color) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
@@ -494,6 +623,12 @@ static func flash_light(pos: Vector3, color: Color, energy: float, rng: float, d
 	tw.tween_callback(l.queue_free)
 
 
+## 放完就不管的序列帧：弱显卡手机合批，其余设备建节点
+static func _px(id: String, pos: Vector3, opts: Dictionary) -> void:
+	if not PIXEL.batch(root, id, pos, opts):
+		PIXEL.play(root, id, pos, opts)
+
+
 ## 像素序列帧特效（见 pixel_sheet.gd 的 SHEETS / play 参数）
 static func pixel(id: String, pos: Vector3, opts := {}) -> Node3D:
 	return PIXEL.play(root, id, pos, opts)
@@ -526,9 +661,9 @@ static func _pf83_root_changed(value: Node3D) -> void:
 static func hit(pos: Vector3, dir: Vector3, color: Color, power := 1.0) -> void:
 	_slash(pos, dir, color, 2.6 * power, 0.24, 0.16)
 	# 飞剑命中沿用原手机档名次，桌面也给密集命中设上限。
-	if _hit_rank() >= (3 if lite else DESKTOP_HIT_FULL):
+	if _thin_hit(pos, 3 if lite else DESKTOP_HIT_FULL):
 		return
-	pixel("hit_spark", pos, {"px": 0.03 * power, "tint": color, "recolor": 0.85, "dir": dir})
+	_px("hit_spark", pos, {"px": 0.03 * power, "tint": color, "recolor": 0.85, "dir": dir})
 	line_sparks(pos, dir, color, 4, 12.0, 38.0, 0.3)
 	flash_light(pos, color, 0.8, 4.0, 0.12)
 
@@ -552,9 +687,7 @@ static func damage_text(pos: Vector3, text: String, color: Color, tier := 0) -> 
 
 ## 起飞：贴地一圈细线环 + 几缕向上的细丝（不再有光柱）
 static func takeoff_burst(pos: Vector3, color: Color, power: float) -> void:
-	var ring := _transient_sprite(pos + Vector3(0, 0.06, 0), color, 1, 0.6, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * (3.0 + 2.2 * power), 0.45)
+	_floor_ring(pos + Vector3(0, 0.06, 0), color, 0.6, 3.0 + 2.2 * power, 0.45)
 	ribbon_burst(pos + Vector3(0, 0.15, 0), Vector3.UP, color, int(5 + 5 * power), 9.0 + 7.0 * power, 24.0, 0.5)
 	flash_light(pos + Vector3(0, 1, 0), color, 0.7 + 0.3 * power, 6.0, 0.3)
 
@@ -565,9 +698,7 @@ static func launch_ring(pos: Vector3, dir: Vector3, color: Color, power: float) 
 	var k := sqrt(maxf(power, 0.1))
 	for i in 2:
 		var at := pos + dir * (1.2 * i)
-		var ring := _transient_sprite(at, color, 1, 0.5, false)
-		ring.global_transform = Transform3D(Basis.looking_at(dir, up) * Basis.from_scale(Vector3.ONE * 0.5), at)
-		_fade(ring, Vector3.ONE * (2.4 + 1.6 * i) * k, 0.35 + 0.1 * i, 0.05 * i)
+		_hoop(at, dir, up, color, 0.5, (2.4 + 1.6 * i) * k, 0.35 + 0.1 * i, 0.05 * i)
 	ribbon_burst(pos, -dir, color, int(4 + 3 * power), 10.0 + 6.0 * power, 28.0, 0.4, Vector3.ZERO)
 	flash_light(pos, color, 0.9, 8.0, 0.25)
 
@@ -640,11 +771,8 @@ static func _sprite_in(parent: Node3D, color: Color, mode: int, billboard: bool)
 ## 闪现起点：垂直于冲刺方向的一圈细环 + 细星 + 向后甩出的细丝
 static func dash_start(pos: Vector3, dir: Vector3, color: Color, power: float) -> void:
 	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
-	var ring := _transient_sprite(pos, color, 1, 0.4, false)
-	ring.global_transform = Transform3D(Basis.looking_at(dir, up) * Basis.from_scale(Vector3.ONE * 0.4), pos)
-	_fade(ring, Vector3.ONE * (1.8 + 1.2 * power), 0.3)
-	var f := _transient_sprite(pos, color, 0, 0.8)
-	_fade(f, Vector3.ONE * 1.8, 0.18)
+	_hoop(pos, dir, up, color, 0.4, 1.8 + 1.2 * power, 0.3)
+	_pop(pos, color, 0, 0.8, 1.8, 0.18)
 	ribbon_burst(pos, -dir, color, int(5 + 4 * power), 8.0 + 6.0 * power, 30.0, 0.35, Vector3.ZERO)
 	flash_light(pos, color, 0.8, 5.0, 0.18)
 
@@ -652,28 +780,22 @@ static func dash_start(pos: Vector3, dir: Vector3, color: Color, power: float) -
 ## 闪现终点：剑尖前一圈收拢的细环 + 顺冲刺方向散开的少量细丝
 static func dash_end(pos: Vector3, dir: Vector3, color: Color, power: float) -> void:
 	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
-	var ring := _transient_sprite(pos, color, 1, 1.6 + power, false)
-	ring.global_transform = Transform3D(Basis.looking_at(dir, up) * Basis.from_scale(Vector3.ONE * (1.6 + power)), pos)
-	_fade(ring, Vector3.ONE * 0.3, 0.22)
+	_hoop(pos, dir, up, color, 1.6 + power, 0.3, 0.22)
 	ribbon_burst(pos, dir, color, int(4 + 3 * power), 6.0 + 4.0 * power, 50.0, 0.3, Vector3.ZERO)
 	flash_light(pos, color, 0.7, 5.0, 0.2)
 
 
 ## 境界切换：贴地细环 + 胸口细星 + 上扬细丝
 static func breakthrough(pos: Vector3, color: Color, power: float) -> void:
-	var ring := _transient_sprite(pos + Vector3(0, 0.08, 0), color, 1, 0.5, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * (4.0 + 5.0 * power), 0.6)
-	var f := _transient_sprite(pos + Vector3(0, 1.0, 0), color, 0, 1.0)
-	_fade(f, Vector3.ONE * (2.0 + 1.5 * power), 0.35)
+	_floor_ring(pos + Vector3(0, 0.08, 0), color, 0.5, 4.0 + 5.0 * power, 0.6)
+	_pop(pos + Vector3(0, 1.0, 0), color, 0, 1.0, 2.0 + 1.5 * power, 0.35)
 	ribbon_burst(pos + Vector3(0, 0.6, 0), Vector3.UP, color, int(8 + 10 * power), 7.0 + 3.0 * power, 75.0, 0.6, Vector3(0, -5.0, 0))
 	flash_light(pos + Vector3(0, 1.2, 0), color, 1.0, 7.0, 0.35)
 
 
 ## 收起遁光、现出身形时的一圈细环
 static func reappear(pos: Vector3, color: Color) -> void:
-	var r := _transient_sprite(pos, color, 1, 0.3)
-	_fade(r, Vector3.ONE * 1.8, 0.22)
+	_pop(pos, color, 1, 0.3, 1.8, 0.22)
 
 
 ## ---------- 近战 ----------
@@ -684,8 +806,7 @@ static func blade_hit(pos: Vector3, swing_dir: Vector3, color: Color, power := 1
 	_slash(pos, d, Color.WHITE.lerp(color, 0.35), 1.5 * power, 0.12, 0.14)
 	if not lite:
 		_slash(pos - d * 0.1, d.rotated(Vector3.UP, 0.35), color, 0.9 * power, 0.06, 0.12)
-	var f := _transient_sprite(pos, Color.WHITE.lerp(color, 0.5), 0, 0.36 * power)
-	_fade(f, Vector3.ONE * 0.8 * power, 0.12)
+	_pop(pos, Color.WHITE.lerp(color, 0.5), 0, 0.36 * power, 0.8 * power, 0.12)
 	line_sparks(pos, d, Color(1.0, 0.84, 0.6), int(5 + 4 * power), 8.0 + 3.0 * power, 50.0, 0.28)
 	if not lite:
 		line_sparks(pos, -d, Color(0.9, 0.25, 0.2), int(2 + 2 * power), 5.0, 70.0, 0.3)
@@ -696,33 +817,33 @@ static func blade_hit(pos: Vector3, swing_dir: Vector3, color: Color, power := 1
 static func blade_clash(pos: Vector3, normal: Vector3, power := 1.0) -> void:
 	var gold := Color(1.0, 0.76, 0.36)
 	var n := normal if normal.length_squared() > 1e-6 else Vector3.BACK
-	var f := _transient_sprite(pos, Color(1.0, 0.92, 0.75), 0, 0.5 * power)
-	_fade(f, Vector3.ONE * 1.0 * power, 0.16)
+	_pop(pos, Color(1.0, 0.92, 0.75), 0, 0.5 * power, 1.0 * power, 0.16)
 	var side := n.cross(Vector3.UP)
 	side = side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT
 	_slash(pos, side + Vector3.UP * 0.9, gold, 0.8 * power, 0.07, 0.13)
 	_slash(pos, side - Vector3.UP * 0.9, gold, 0.8 * power, 0.07, 0.13)
-	var r := _transient_sprite(pos, gold, 1, 0.16)
-	_fade(r, Vector3.ONE * 0.85 * power, 0.2)
+	_pop(pos, gold, 1, 0.16, 0.85 * power, 0.2)
 	line_sparks(pos, n + Vector3.UP * 0.4, gold, int(9 + 6 * power), 10.0 * power, 70.0, 0.42)
 	if not lite:
 		line_sparks(pos, -n + Vector3.UP * 0.3, gold, int(3 + 3 * power), 6.0 * power, 60.0, 0.32)
 	if power >= 0.9:
 		# 弹反级别的对刃：再炸一朵金色像素格挡花（素材本色就是金）；跳过开头两帧实心星，从细十字芒 + 光环起
-		pixel("parry", pos, {"px": 0.026 * power, "dir": n, "from": 2})
+		_px("parry", pos, {"px": 0.026 * power, "dir": n, "from": 2})
 	flash_light(pos, gold, 1.0 * power, 4.0, 0.12)
 
 
 ## 重劈落地：贴地细环 + 几根向上弹起的细火星
 static func ground_slam(pos: Vector3, color: Color) -> void:
-	var ring := _transient_sprite(pos + Vector3(0, 0.05, 0), color, 1, 0.3, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * 2.6, 0.32)
+	_floor_ring(pos + Vector3(0, 0.05, 0), color, 0.3, 2.6, 0.32)
 	line_sparks(pos + Vector3(0, 0.08, 0), Vector3.UP, Color(0.95, 0.9, 0.82), 7, 5.0, 65.0, 0.32)
 
 
 ## 出招前的刃光（敌人读招用）：在刃尖一闪而过的细十字星
 static func glint(pos: Vector3, color: Color, size := 0.75) -> void:
+	var b := _line_batch()
+	if b != null:
+		b.put(pos, Basis(Vector3.ZERO, Vector3(size, 0.0, 0.0), Vector3(0.0, 0.0, b.now)), Color(color, BATCH.GLINT), Color(BATCH.GLINT_S, 0.0, 0.0, 0.0), BATCH.GLINT_S)
+		return
 	var f := _transient_sprite(pos, color, 0, 0.05)
 	var tw := f.create_tween()
 	tw.tween_property(f, "scale", Vector3.ONE * size, 0.07).set_ease(Tween.EASE_OUT)
@@ -733,9 +854,7 @@ static func glint(pos: Vector3, color: Color, size := 0.75) -> void:
 
 ## 脚下一圈细环（踏步突进）
 static func step_ring(pos: Vector3, color: Color) -> void:
-	var ring := _transient_sprite(pos + Vector3(0, 0.04, 0), color, 1, 0.2, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * 1.3, 0.25)
+	_floor_ring(pos + Vector3(0, 0.04, 0), color, 0.2, 1.3, 0.25)
 
 
 ## 处决：一道贯穿的长细芒 + 暗红针形火星 + 细环
@@ -743,8 +862,7 @@ static func deathblow(pos: Vector3, dir: Vector3) -> void:
 	var red := Color(0.95, 0.18, 0.15)
 	_slash(pos, dir, Color(1.0, 0.85, 0.8), 3.0, 0.14, 0.22)
 	_slash(pos + Vector3.UP * 0.05, dir.rotated(Vector3.UP, 1.3) + Vector3.UP * 0.5, red, 1.6, 0.08, 0.2)
-	var r := _transient_sprite(pos, red, 1, 0.3)
-	_fade(r, Vector3.ONE * 1.8, 0.35)
+	_pop(pos, red, 1, 0.3, 1.8, 0.35)
 	line_sparks(pos, dir, red, 14, 12.0, 45.0, 0.45)
 	line_sparks(pos, Vector3.UP, Color(1.0, 0.8, 0.6), 6, 7.0, 80.0, 0.35)
 	flash_light(pos, red, 1.2, 5.0, 0.2)
@@ -755,6 +873,10 @@ static func deathblow(pos: Vector3, dir: Vector3) -> void:
 ## 从 pos 沿 dir 射出的一根短针：边飞边收细淡出（冲击线）
 static func _ray(pos: Vector3, dir: Vector3, color: Color, length: float, width: float, travel: float, dur: float) -> void:
 	var d := dir.normalized()
+	var b := _line_batch()
+	if b != null:
+		b.put(pos + d * length * 0.5, Basis(d, Vector3(length, length * 0.45, travel), Vector3(width, width * 0.25, b.now)), Color(color, BATCH.NEEDLE), Color(dur, 0.0, 0.0, 0.0), dur)
+		return
 	var s := _transient_streak(pos + d * length * 0.5, d, color, length, width)
 	var tw := s.create_tween()
 	tw.set_parallel(true)
@@ -791,22 +913,21 @@ static func impact(pos: Vector3, swing_dir: Vector3, color: Color, tier: int, sc
 	# scale：出手那位的境界档位（Realm.combat 的 fx），同一招境界越高冲击圈和刀光越大
 	var k: float = [1.0, 1.35, 1.2, 1.6, 1.5][clampi(tier, 0, 4)] * scale
 	var edge := Color.WHITE.lerp(color, 0.3)
-	if _hit_rank() >= (2 if lite else DESKTOP_HIT_FULL):
+	if _thin_hit(pos, 2 if lite else DESKTOP_HIT_FULL):
 		# 给连招叠加留帧预算：手机第 3 个、桌面第 8 个起只留刀光和像素迸溅。
 		var d0 := swing_dir if swing_dir.length_squared() > 1e-6 else Vector3.RIGHT
 		_slash(pos, d0, Color.WHITE.lerp(color, 0.35), 1.5 * k, 0.12, 0.14)
-		pixel("hit_spark" if tier == 0 else "crit_hit", pos, {"px": 0.024 if tier == 0 else 0.016 * k, "tint": color, "recolor": 0.6,
+		_px("hit_spark" if tier == 0 else "crit_hit", pos, {"px": 0.024 if tier == 0 else 0.016 * k, "tint": color, "recolor": 0.6,
 				"dir": swing_dir, "from": 0 if tier == 0 else 2})
 		return
 	blade_hit(pos, swing_dir, color, k)
 	if tier == 0:
-		pixel("hit_spark", pos, {"px": 0.024, "tint": color, "recolor": 0.6, "dir": swing_dir})
+		_px("hit_spark", pos, {"px": 0.024, "tint": color, "recolor": 0.6, "dir": swing_dir})
 	else:
 		# 跳过开头两帧的实心白星，直接从带十字芒和光环的第 2 帧起
-		pixel("crit_hit", pos, {"px": 0.016 * k, "tint": color, "recolor": 0.55 if tier != 3 else 0.8,
+		_px("crit_hit", pos, {"px": 0.016 * k, "tint": color, "recolor": 0.55 if tier != 3 else 0.8,
 			"dir": swing_dir, "from": 2})
-	var r := _transient_sprite(pos, edge, 1, 0.1 * k)
-	_fade(r, Vector3.ONE * (0.7 + 0.28 * float(tier)) * k, 0.15 + 0.03 * float(tier))
+	_pop(pos, edge, 1, 0.1 * k, (0.7 + 0.28 * float(tier)) * k, 0.15 + 0.03 * float(tier))
 	_burst_lines(pos, 3 + tier, edge, 0.32 * k, 0.05, 0.42 * k, 0.12 + 0.02 * float(tier))
 
 
@@ -860,21 +981,15 @@ static func launch_lines(pos: Vector3, color: Color) -> void:
 	for i in 4:
 		var off := Vector3(randf_range(-0.35, 0.35), randf_range(-0.3, 0.2), randf_range(-0.35, 0.35))
 		_ray(pos + off, Vector3.UP, edge, randf_range(0.6, 1.0), 0.05, randf_range(0.9, 1.4), 0.22)
-	var ring := _transient_sprite(Vector3(pos.x, 0.05, pos.z), color, 1, 0.2, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * 1.6, 0.25)
+	_floor_ring(Vector3(pos.x, 0.05, pos.z), color, 0.2, 1.6, 0.25)
 
 
 ## 下砸落地：两圈贴地细环 + 贴地放射的冲击线 + 方块尘土 + 少量向上弹的火星
 static func slam_impact(pos: Vector3, color: Color, power := 1.0) -> void:
 	var g := Vector3(pos.x, 0.05, pos.z)
 	var edge := Color.WHITE.lerp(color, 0.3)
-	var ring := _transient_sprite(g, edge, 1, 0.3, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * 3.4 * power, 0.32)
-	var ring2 := _transient_sprite(g + Vector3(0, 0.02, 0), color, 1, 0.2, false)
-	ring2.rotation.x = -PI * 0.5
-	_fade(ring2, Vector3.ONE * 2.0 * power, 0.42, 0.04)
+	_floor_ring(g, edge, 0.3, 3.4 * power, 0.32)
+	_floor_ring(g + Vector3(0, 0.02, 0), color, 0.2, 2.0 * power, 0.42, 0.04)
 	var a0 := randf() * TAU
 	for i in 9:
 		var a := a0 + TAU * float(i) / 9.0
@@ -893,9 +1008,7 @@ static func dun_slam(pos: Vector3, color: Color, power := 1.0) -> void:
 	var edge := Color.WHITE.lerp(color, 0.3)
 	_slash(g + Vector3.UP * 1.8 * power, Vector3.UP, edge, 4.2 * power, 0.32 * power, 0.16)
 	for i in 3:
-		var ring := _transient_sprite(g + Vector3(0, 0.02 * i, 0), edge if i == 0 else color, 1, 0.3, false)
-		ring.rotation.x = -PI * 0.5
-		_fade(ring, Vector3.ONE * (3.2 + 2.4 * i) * power, 0.24 + 0.1 * i, 0.03 * i)
+		_floor_ring(g + Vector3(0, 0.02 * i, 0), edge if i == 0 else color, 0.3, (3.2 + 2.4 * i) * power, 0.24 + 0.1 * i, 0.03 * i)
 	var a0 := randf() * TAU
 	for i in 12:
 		var a := a0 + TAU * float(i) / 12.0
@@ -936,9 +1049,8 @@ static func marker_sprite(color: Color, mode: int, size: float) -> MeshInstance3
 
 ## 当场击碎：直接从像素内爆的"炸开"那一帧播起 + 细环 + 四散的细丝
 static func death_burst(pos: Vector3, color: Color) -> void:
-	pixel("implosion", pos, {"px": 0.024, "tint": color, "recolor": 0.85, "from": PIXEL.IMPLOSION_POP})
-	var r := _transient_sprite(pos, color, 1, 0.5)
-	_fade(r, Vector3.ONE * 3.2, 0.4)
+	_px("implosion", pos, {"px": 0.024, "tint": color, "recolor": 0.85, "from": PIXEL.IMPLOSION_POP})
+	_pop(pos, color, 1, 0.5, 3.2, 0.4)
 	ribbon_burst(pos, Vector3.UP, color, 12, 9.0, 180.0, 0.5)
 
 
@@ -977,8 +1089,7 @@ static func shatter(src: Node3D, hit: Vector3, dir: Vector3, edge: Color, power 
 		s.add_cube(e[0] as Transform3D, float(e[1]), e[2] as Color)
 	s.start(hit, dir, power)
 	# 碎开那一下：命中点一圈细环 + 向外的冲击线 + 方块尘土
-	var r := _transient_sprite(hit, Color.WHITE.lerp(edge, 0.4), 1, 0.2)
-	_fade(r, Vector3.ONE * 2.4 * power, 0.3)
+	_pop(hit, Color.WHITE.lerp(edge, 0.4), 1, 0.2, 2.4 * power, 0.3)
 	_burst_lines(hit, 6, Color.WHITE.lerp(edge, 0.3), 0.5, 0.06, 0.9, 0.18)
 	flash_light(hit, edge, 1.2, 5.0, 0.25)
 
@@ -1152,13 +1263,11 @@ static func _ascend_burst(body: Node3D, idx: int, colors: Array, power: float) -
 static func _core(p: Vector3) -> void:
 	var gold := Color(1.0, 0.82, 0.4)
 	for i in 3:
-		var r := _transient_sprite(p, gold, 1, 1.4 - 0.25 * i)
-		_fade(r, Vector3.ONE * 0.12, 0.3, 0.09 * i)
+		_pop(p, gold, 1, 1.4 - 0.25 * i, 0.12, 0.3, 0.09 * i)
 	glint(p, gold, 1.3)
 	root.get_tree().create_timer(0.45).timeout.connect(func() -> void:
 		glint(p, Color(1.0, 0.95, 0.75), 1.0)
-		var r := _transient_sprite(p, gold, 1, 0.15)
-		_fade(r, Vector3.ONE * 1.6, 0.35))
+		_pop(p, gold, 1, 0.15, 1.6, 0.35))
 
 
 ## 元婴：一个缩小的发光身形从胸口离体，向上升起后淡去
@@ -1197,9 +1306,7 @@ static func _five_rays(pos: Vector3) -> void:
 		for j in 3:
 			var d := Vector3(cos(a + (j - 1) * 0.12), 0.25 + 0.15 * j, sin(a + (j - 1) * 0.12)).normalized()
 			_ray(pos + Vector3(0.0, 1.0, 0.0) + d * 0.4, d, col, 1.1, 0.06, 4.0, 0.45)
-		var r := _transient_sprite(pos + Vector3(0.0, 0.07 + 0.01 * i, 0.0), col, 1, 0.3, false)
-		r.rotation.x = -PI * 0.5
-		_fade(r, Vector3.ONE * (2.4 + 0.9 * i), 0.5, 0.05 * i)
+		_floor_ring(pos + Vector3(0.0, 0.07 + 0.01 * i, 0.0), col, 0.3, 2.4 + 0.9 * i, 0.5, 0.05 * i)
 
 
 ## 合体：左右两道分身从两侧滑回本体，合一的一刻一闪
@@ -1216,17 +1323,14 @@ static func _merge_ghosts(body: Node3D, colors: Array) -> void:
 		tw.tween_callback(g.queue_free)
 	root.get_tree().create_timer(0.32).timeout.connect(func() -> void:
 		glint(pos + Vector3(0.0, 1.0, 0.0), Color.WHITE, 1.6)
-		var r := _transient_sprite(pos + Vector3(0.0, 1.0, 0.0), colors[0], 1, 0.3)
-		_fade(r, Vector3.ONE * 3.0, 0.3))
+		_pop(pos + Vector3(0.0, 1.0, 0.0), colors[0], 1, 0.3, 3.0, 0.3))
 
 
 ## 完美闪避：身边一圈先收后放的细环 + 细星，敌人刃口处再一闪（"躲开的就是这一刀"）
 static func perfect_dodge(pos: Vector3, enemy_pos: Vector3, color: Color) -> void:
 	var c := Color.WHITE.lerp(color, 0.3)
-	var r := _transient_sprite(pos, c, 1, 2.6)
-	_fade(r, Vector3.ONE * 0.4, 0.35)
-	var r2 := _transient_sprite(pos, color, 1, 0.3)
-	_fade(r2, Vector3.ONE * 3.4, 0.55, 0.08)
+	_pop(pos, c, 1, 2.6, 0.4, 0.35)
+	_pop(pos, color, 1, 0.3, 3.4, 0.55, 0.08)
 	glint(pos, c, 1.6)
 	glint(enemy_pos, Color(1.0, 0.85, 0.6), 1.1)
 	_burst_lines(pos, 8, c, 0.55, 0.05, 1.1, 0.3)
@@ -1243,24 +1347,20 @@ static func warp_line(from: Vector3, to: Vector3, color: Color) -> void:
 	_slash(from + d * 0.5, d, c, l * 1.05, 0.22, 0.2)
 	_slash(from + d * 0.5 + Vector3.UP * 0.12, d, color, l * 0.9, 0.08, 0.26)
 	ribbon_burst(to, -d / l, color, 6, 7.0, 35.0, 0.3, Vector3.ZERO)
-	var ring := _transient_sprite(to, c, 1, 1.6)
-	_fade(ring, Vector3.ONE * 0.25, 0.18)
+	_pop(to, c, 1, 1.6, 0.25, 0.18)
 	flash_light(to, color, 0.9, 5.0, 0.18)
 
 
 ## 施法手势：掌心 / 剑指处一点细十字星 + 一圈收拢的细环
 static func cast_flash(pos: Vector3, color: Color, power := 1.0) -> void:
 	glint(pos, Color.WHITE.lerp(color, 0.4), 0.8 * power)
-	var r := _transient_sprite(pos, color, 1, 0.9 * power)
-	_fade(r, Vector3.ONE * 0.15, 0.16)
+	_pop(pos, color, 1, 0.9 * power, 0.15, 0.16)
 
 
 ## 三段蓄势：身前两圈先后收拢的细环
 static func cast_charge(pos: Vector3, color: Color, dur: float) -> void:
-	var r := _transient_sprite(pos, color, 1, 1.8)
-	_fade(r, Vector3.ONE * 0.2, dur)
-	var r2 := _transient_sprite(pos, Color.WHITE.lerp(color, 0.4), 1, 1.2)
-	_fade(r2, Vector3.ONE * 0.1, dur * 0.8, dur * 0.15)
+	_pop(pos, color, 1, 1.8, 0.2, dur)
+	_pop(pos, Color.WHITE.lerp(color, 0.4), 1, 1.2, 0.1, dur * 0.8, dur * 0.15)
 
 
 ## 火球爆炸：像素火爆（锚点在爆心正下方，往下挪一点让火团中心对准命中点）+ 细冲击环 + 火星 + 暖色点光。
@@ -1270,13 +1370,14 @@ const FIRE_K := 0.74
 static func fire_explode(pos: Vector3, dir: Vector3, big := false) -> void:
 	var px := (0.03 if big else 0.02) * FIRE_K
 	var fire := Color(1.0, 0.5, 0.15)
-	pixel("fire_burst", pos - Vector3.UP * px * 55.0, {"px": px, "lum_cut": 0.5})
-	var r := _transient_sprite(pos, Color(1.0, 0.75, 0.4), 1, 0.3 * FIRE_K)
-	_fade(r, Vector3.ONE * (4.2 if big else 2.4) * FIRE_K, 0.25)
-	line_sparks(pos, -dir, Color(1.0, 0.7, 0.3), 10 if big else 6, 9.0 * FIRE_K, 80.0, 0.4)
+	var lean := _lean(pos)
+	_px("fire_burst", pos - Vector3.UP * px * 55.0, {"px": px, "lum_cut": 0.5})
+	_pop(pos, Color(1.0, 0.75, 0.4), 1, 0.3 * FIRE_K, (4.2 if big else 2.4) * FIRE_K, 0.25)
+	if lean < 2:
+		line_sparks(pos, -dir, Color(1.0, 0.7, 0.3), 10 if big else 6, 9.0 * FIRE_K, 80.0, 0.4)
 	flash_light(pos, fire, 2.0 if big else 1.2, (9.0 if big else 6.0) * FIRE_K, 0.3 if big else 0.2)
-	if big:
-		pixel("plasma", pos, {"px": 0.034 * FIRE_K, "tint": fire, "recolor": 0.9, "to": 24})
+	if big and lean == 0:
+		_px("plasma", pos, {"px": 0.034 * FIRE_K, "tint": fire, "recolor": 0.9, "to": 24})
 		_burst_lines(pos, 10, Color(1.0, 0.8, 0.5), 0.6 * FIRE_K, 0.07, 1.2 * FIRE_K, 0.2)
 
 
@@ -1287,6 +1388,10 @@ static func _stroke(a: Vector3, b: Vector3, color: Color, width: float, hold: fl
 	var seg := b - a
 	var l := seg.length()
 	if l < 1e-3:
+		return
+	var bt := _line_batch()
+	if bt != null:
+		bt.put((a + b) * 0.5, Basis(seg / l, Vector3(l * 1.2, 0.0, 0.0), Vector3(width, 0.0, bt.now)), Color(color, BATCH.FLICKER if flicker else BATCH.STROKE), Color(fade, hold, 0.0, 0.0), hold + fade)
 		return
 	var s := _transient_streak((a + b) * 0.5, seg, color, l * 1.2, width)
 	var m := s.material_override
@@ -1307,6 +1412,10 @@ static func lightning(from: Vector3, to: Vector3, color: Color, width := 0.14, d
 	var l := d.length()
 	if l < 0.05:
 		return
+	# 预算紧时先去掉白芯，再把折线放粗
+	var lean := _lean(to)
+	if lean == 2:
+		segs = mini(segs, 3)
 	var cam := root.get_viewport().get_camera_3d()
 	var view := Vector3.BACK
 	if cam != null:
@@ -1327,20 +1436,21 @@ static func lightning(from: Vector3, to: Vector3, color: Color, width := 0.14, d
 	var core := Color.WHITE.lerp(color, 0.2)
 	for i in pts.size() - 1:
 		_stroke(pts[i], pts[i + 1], color, width, dur * 0.45, dur * 0.55, true)
-		_stroke(pts[i], pts[i + 1], core, width * 0.38, dur * 0.45, dur * 0.4, true)
+		if lean == 0:
+			_stroke(pts[i], pts[i + 1], core, width * 0.38, dur * 0.45, dur * 0.4, true)
 
 
 ## 天雷劈落（元婴）：高空两道电弧劈到 pos，落点细环 + 放射冲击线 + 电火花
 static func thunder(pos: Vector3, color: Color, power := 1.0) -> void:
 	var top := pos + Vector3(randf_range(-1.5, 1.5), 9.0 + 3.0 * power, randf_range(-1.5, 1.5))
 	lightning(top, pos, color, 0.22 * power, 0.32, 9)
+	if _lean(pos) > 0:
+		_pop(pos, Color.WHITE.lerp(color, 0.3), 1, 0.2, 2.8 * power, 0.26)
+		return
 	lightning(top + Vector3(randf_range(-2.0, 2.0), 1.0, randf_range(-2.0, 2.0)), pos, Color.WHITE.lerp(color, 0.5), 0.09 * power, 0.26, 7)
 	var edge := Color.WHITE.lerp(color, 0.3)
-	var r := _transient_sprite(pos, edge, 1, 0.2)
-	_fade(r, Vector3.ONE * 2.8 * power, 0.26)
-	var g := _transient_sprite(pos + Vector3(0, -0.9, 0), color, 1, 0.3, false)
-	g.rotation.x = -PI * 0.5
-	_fade(g, Vector3.ONE * 3.6 * power, 0.35)
+	_pop(pos, edge, 1, 0.2, 2.8 * power, 0.26)
+	_floor_ring(pos + Vector3(0, -0.9, 0), color, 0.3, 3.6 * power, 0.35)
 	_burst_lines(pos, 7, edge, 0.6 * power, 0.06, 1.3 * power, 0.18)
 	line_sparks(pos, Vector3.UP, Color.WHITE.lerp(color, 0.5), 9, 11.0, 85.0, 0.3)
 	flash_light(pos + Vector3.UP, color, 2.2 * power, 9.0, 0.22)
@@ -1401,16 +1511,14 @@ static func space_crack(pos: Vector3, color: Color, size: float, branches: int, 
 			p = q
 	glint(c, glow, 0.5 + 0.25 * size)
 	# 撞击点一圈幽暗的环往外一荡：空间在这儿被打穿了一下
-	var hole := _transient_sprite(c, void_c, 1, 0.3 * size, true)
-	_fade(hole, Vector3.ONE * 1.1 * size, dur * 0.7)
+	_pop(c, void_c, 1, 0.3 * size, 1.1 * size, dur * 0.7)
 
 
 ## 裂隙坍缩（合体·空间裂隙命中）：内爆像素从收拢段播起 + 一圈向内收的细环 + 向内汇聚的冲击线
 static func rift_collapse(pos: Vector3, color: Color, radius: float) -> void:
-	pixel("implosion", pos, {"px": 0.03, "tint": color, "recolor": 0.9, "from": 16})
+	_px("implosion", pos, {"px": 0.03, "tint": color, "recolor": 0.9, "from": 16})
 	for i in 2:
-		var r := _transient_sprite(pos, Color.WHITE.lerp(color, 0.3 * i), 1, radius * (2.2 - 0.6 * i))
-		_fade(r, Vector3.ONE * 0.2, 0.5, 0.08 * i)
+		_pop(pos, Color.WHITE.lerp(color, 0.3 * i), 1, radius * (2.2 - 0.6 * i), 0.2, 0.5, 0.08 * i)
 	var cam := root.get_viewport().get_camera_3d()
 	var rx := cam.global_basis.x if cam != null else Vector3.RIGHT
 	var uy := cam.global_basis.y if cam != null else Vector3.UP
@@ -1435,9 +1543,7 @@ static func pentagram(c: Vector3, n: Vector3, radius: float, dur := 0.55) -> voi
 	for i in 5:
 		_stroke(pts[i], pts[(i + 2) % 5], FIVE_ELEM[i], 0.07 + 0.025 * radius, dur * 0.5, dur * 0.5)
 		glint(pts[i], FIVE_ELEM[i], 0.35 + 0.15 * radius)
-	var ring := _transient_sprite(c, Color.WHITE.lerp(FIVE_ELEM[0], 0.4), 1, 1.0, false)
-	ring.global_transform = Transform3D(Basis.looking_at(nn, ref) * Basis.from_scale(Vector3.ONE * radius * 2.15), c)
-	_fade(ring, Vector3.ONE * radius * 2.4, dur)
+	_hoop(c, nn, ref, Color.WHITE.lerp(FIVE_ELEM[0], 0.4), radius * 2.15, radius * 2.4, dur)
 
 
 ## 三昧火莲（化神）：爆心一朵大火爆，八瓣火线贴着平面向外绽开，瓣尖错开一点再各炸一小团火
@@ -1450,11 +1556,9 @@ static func fire_lotus(pos: Vector3, power := 1.0) -> void:
 		_ray(pos + d * 0.3, d, Color(1.0, 0.62, 0.22), 1.5 * power, 0.13, 3.4 * power, 0.38)
 		if i % 2 == 0:
 			# 瓣尖的小火团也小一号；位置不动（那一圈对应的是伤害范围）
-			pixel("fire_burst", pos + d * 3.6 * power - Vector3.UP * 0.015 * 55.0,
+			_px("fire_burst", pos + d * 3.6 * power - Vector3.UP * 0.015 * 55.0,
 					{"px": 0.015, "lum_cut": 0.5, "delay": 0.1 + 0.03 * i})
-	var ring := _transient_sprite(pos, Color(1.0, 0.7, 0.3), 1, 0.4, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * 8.0 * power, 0.45)
+	_floor_ring(pos, Color(1.0, 0.7, 0.3), 0.4, 8.0 * power, 0.45)
 
 
 ## 法相光环面片（halo.gdshader：主环 + 刻度环 + 三段弧 + 符文环 + 放射细辐，多层反向旋转）。
@@ -1514,9 +1618,7 @@ static func _halo_once(pos: Vector3, facing: Vector3, color: Color, radius: floa
 ## 天环（大乘 / 炼虚天降 / 金乌）：高处一面水平法相光环由内向外展开，外沿再扩开一圈细环（radius 为主环半径）
 static func sky_ring(pos: Vector3, color: Color, radius: float, dur := 0.8, rainbow := 0.0) -> void:
 	_halo_once(pos, Vector3.UP, color, radius, dur, rainbow)
-	var r := _transient_sprite(pos + Vector3.UP * 0.05, Color.WHITE.lerp(color, 0.3), 1, radius * 2.0, false)
-	r.rotation.x = -PI * 0.5
-	_fade(r, Vector3.ONE * radius * 2.9, dur * 0.6)
+	_floor_ring(pos + Vector3.UP * 0.05, Color.WHITE.lerp(color, 0.3), radius * 2.0, radius * 2.9, dur * 0.6)
 	glint(pos, Color.WHITE.lerp(color, 0.4), 1.2)
 
 
@@ -1557,9 +1659,7 @@ static func heaven_strike(pos: Vector3, colors: Array, power := 1.0) -> void:
 	var c0: Color = colors[0]
 	var edge := Color.WHITE.lerp(c0, 0.3)
 	for i in 3:
-		var ring := _transient_sprite(pos + Vector3(0, 0.05 + 0.02 * i, 0), colors[i % n], 1, 0.3, false)
-		ring.rotation.x = -PI * 0.5
-		_fade(ring, Vector3.ONE * (3.0 + 2.4 * i) * power, 0.35 + 0.08 * i, 0.05 * i)
+		_floor_ring(pos + Vector3(0, 0.05 + 0.02 * i, 0), colors[i % n], 0.3, (3.0 + 2.4 * i) * power, 0.35 + 0.08 * i, 0.05 * i)
 	_slash(pos + Vector3.UP * 3.0 * power, Vector3.UP, edge, 7.0 * power, 0.45 * power, 0.28)
 	_burst_lines(pos, 10, edge, 0.8 * power, 0.07, 1.8 * power, 0.24)
 	ribbon_burst(pos, Vector3.UP, c0, int(8 + 8 * power), 12.0, 70.0, 0.55, Vector3(0, -6.0, 0))
@@ -1586,22 +1686,19 @@ static func art_hit(pos: Vector3, dir: Vector3, color: Color, art: int, lite := 
 				var j := Vector3(randf_range(-1.0, 1.0), randf_range(-0.6, 1.0), randf_range(-1.0, 1.0)).normalized()
 				lightning(pos, pos + j * randf_range(1.2, 2.2), color, 0.06, 0.16, 3)
 		3:
-			var r := _transient_sprite(pos, Color(1.0, 0.62, 0.22), 1, 0.2)
-			_fade(r, Vector3.ONE * (1.3 if lite else 2.4), 0.24)
+			_pop(pos, Color(1.0, 0.62, 0.22), 1, 0.2, 1.3 if lite else 2.4, 0.24)
 			if not lite:
-				pixel("fire_burst", pos - Vector3.UP * 0.012 * 55.0, {"px": 0.012, "lum_cut": 0.5})
+				_px("fire_burst", pos - Vector3.UP * 0.012 * 55.0, {"px": 0.012, "lum_cut": 0.5})
 				line_sparks(pos, -d, Color(1.0, 0.7, 0.3), 6, 8.0, 80.0, 0.35)
 		4:
-			var r := _transient_sprite(pos, color, 1, 0.2)
-			_fade(r, Vector3.ONE * (1.2 if lite else 2.2), 0.26)
+			_pop(pos, color, 1, 0.2, 1.2 if lite else 2.2, 0.26)
 			if not lite:
 				pentagram(pos, -d, 1.0, 0.4)
 		5:
 			rift(pos, d, color, 0.55 if lite else 1.0, 0.22 if lite else 0.32)
 		6:
 			if lite:
-				var r := _transient_sprite(pos, Color.WHITE.lerp(color, 0.3), 1, 0.2)
-				_fade(r, Vector3.ONE * 1.6, 0.22)
+				_pop(pos, Color.WHITE.lerp(color, 0.3), 1, 0.2, 1.6, 0.22)
 			else:
 				heaven_strike(pos, [color], 0.6)
 
@@ -1618,10 +1715,9 @@ static func shockwave(pos: Vector3, dir: Vector3, color: Color, power := 1.0) ->
 		n -= 1
 	for i in n:
 		var at := pos + d * (0.5 * float(i))
-		var ring := _transient_sprite(at, edge if i == 0 else color, 1, 0.3, false)
-		ring.global_transform = Transform3D(Basis.looking_at(d, up) * Basis.from_scale(Vector3.ONE * 0.3), at)
-		_fade(ring, Vector3.ONE * (2.2 + 1.3 * float(i)) * power, 0.2 + 0.07 * float(i), 0.03 * float(i))
-	_burst_lines(pos, 5 + int(3.0 * power), edge, 0.5 * power, 0.055, 1.0 * power, 0.16)
+		_hoop(at, d, up, edge if i == 0 else color, 0.3, (2.2 + 1.3 * float(i)) * power, 0.2 + 0.07 * float(i), 0.03 * float(i))
+	if _lean(pos) == 0:
+		_burst_lines(pos, 5 + int(3.0 * power), edge, 0.5 * power, 0.055, 1.0 * power, 0.16)
 	flash_light(pos, color, 0.9 * power, 6.0, 0.14)
 
 
@@ -1642,6 +1738,10 @@ static func space_ring(pos: Vector3, radius: float, color: Color, dur := 0.5, st
 	var cam := root.get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	if BATCH.on():
+		var face := cam.global_basis.orthonormalized()
+		if BLADE.warp(false, pos, face.x, face.y, radius, color, dur):
+			return
 	if _quad == null:
 		_quad = QuadMesh.new()
 	var m := ShaderMaterial.new()
@@ -1669,8 +1769,7 @@ static func space_ring(pos: Vector3, radius: float, color: Color, dur := 0.5, st
 ## 瞬身：原地一圈收拢的细环 + 几根向内收的短线（人已经不在这儿了）
 static func vanish(pos: Vector3, color: Color) -> void:
 	var c := Color.WHITE.lerp(color, 0.4)
-	var r := _transient_sprite(pos, c, 1, 1.9)
-	_fade(r, Vector3.ONE * 0.15, 0.16)
+	_pop(pos, c, 1, 1.9, 0.15, 0.16)
 	glint(pos, c, 0.9)
 	_burst_lines(pos, 5, c, 0.4, 0.045, 0.5, 0.14)
 
@@ -1690,9 +1789,7 @@ static func crater(pos: Vector3, power := 1.0) -> void:
 		var a := a0 + TAU * float(i) / 6.0
 		var o := Vector3(cos(a), 0.0, sin(a)) * 1.6 * power
 		debris(pos + o + Vector3(0.0, 0.2, 0.0), o.normalized() + Vector3.UP * 1.6, rock, 2 if lite else 4, 6.0 * power, 1.5)
-	var ring := _transient_sprite(pos + Vector3(0.0, 0.07, 0.0), Color(1.0, 0.97, 0.9), 1, 0.5, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * 6.5 * power, 0.55)
+	_floor_ring(pos + Vector3(0.0, 0.07, 0.0), Color(1.0, 0.97, 0.9), 0.5, 6.5 * power, 0.55)
 	line_sparks(pos + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color(0.9, 0.88, 0.8), 16, 13.0 * power, 50.0, 0.5)
 	# 地形真的被砸出坑时，不再贴假的裂纹和半埋的石块（会悬在坑上面）
 	if not quake(pos, 2.6 + 1.8 * power):
@@ -1707,9 +1804,7 @@ static func crater_hit(pos: Vector3, power := 1.0) -> void:
 	d.floor_y = pos.y
 	root.add_child(d)
 	d.burst(pos + Vector3(0.0, 0.3, 0.0), Vector3.UP, rock, int((10.0 if lite else 20.0) * power), 9.0 * power, 1.9)
-	var ring := _transient_sprite(pos + Vector3(0.0, 0.07, 0.0), Color(1.0, 0.97, 0.9), 1, 0.5, false)
-	ring.rotation.x = -PI * 0.5
-	_fade(ring, Vector3.ONE * 6.0 * power, 0.5)
+	_floor_ring(pos + Vector3(0.0, 0.07, 0.0), Color(1.0, 0.97, 0.9), 0.5, 6.0 * power, 0.5)
 	dust(pos, int((8.0 if lite else 14.0) * power), 6.0 * power, 1.5)
 	quake(pos, 2.2 + 1.4 * power)
 
@@ -1718,9 +1813,7 @@ static func crater_hit(pos: Vector3, power := 1.0) -> void:
 static func wall_crash(pos: Vector3, normal: Vector3, power := 1.0) -> void:
 	var n := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.BACK
 	var up := Vector3.UP if absf(n.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
-	var ring := _transient_sprite(pos + n * 0.06, Color(0.85, 0.86, 0.9), 1, 0.4, false)
-	ring.global_transform = Transform3D(Basis.looking_at(n, up) * Basis.from_scale(Vector3.ONE * 0.4), pos + n * 0.06)
-	_fade(ring, Vector3.ONE * 5.0 * power, 0.4)
+	_hoop(pos + n * 0.06, n, up, Color(0.85, 0.86, 0.9), 0.4, 5.0 * power, 0.4)
 	var rock: Array = [Color(0.42, 0.43, 0.47), Color(0.32, 0.33, 0.37), Color(0.55, 0.55, 0.58)]
 	debris(pos + n * 0.3, n + Vector3.UP * 0.4, rock, int(18.0 * power), 8.0 * power, 1.6)
 	line_sparks(pos + n * 0.2, n, Color(0.9, 0.88, 0.8), 12, 11.0 * power, 60.0, 0.4)

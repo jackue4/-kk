@@ -207,6 +207,10 @@ func _warm() -> void:
 				n.queue_free()
 		if not is_inside_tree():
 			return
+	# PF-182：弱机上爆炸的四层是运行时拼的合批着色器，目录里没有，上面画不到。缩到看不见放一次
+	if Nv.ok() and Nv.Batch.on():
+		var eye := cam.cam.global_transform
+		Nv.explosion(eye.origin - eye.basis.z * 2.0, 0.002, true)
 	print("[sg] 预热 %d 个着色器，%d ms" % [paths.size(), Time.get_ticks_msec() - t0])
 
 

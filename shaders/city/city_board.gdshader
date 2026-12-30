@@ -1,10 +1,13 @@
 shader_type spatial;
 // 涩谷关卡的广告：一张 MultiMesh（每块一个实例），INSTANCE_CUSTOM = (广告号, 种类, 相位, 亮度)。
 // 种类 0 = LED 大屏（自发光、隔几秒换一张、近看有像素点）1 = 静态广告牌（吃光照 + 一点自发光）2 = 竖招牌
-// 图集 atlas：上面 4 列 × 6 行横图（512×256），最下面一条 16 张竖图（128×512），见 city_props.gd 的 build_atlas
+// hb_channel 每层一幅印刷稿。24 张横版、8 对竖版、16 张实录。降级图集见 city_props。
 render_mode cull_back;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 // 12-09 晚起两段式三渲二光照（见 city_bldg）。色调映射换成线性以后自发光 = 屏幕上的颜色，大屏亮度收到 1 出头（再高就洗白了）
-#include "res://shaders/cel/cel_light.gdshaderinc"
+#include "res://shaders/city/hb_sun.gdshaderinc"
+uniform sampler2DArray channel : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform bool on_air = false;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic;
 uniform float screen_glow = 1.05;
@@ -36,16 +39,33 @@ vec2 cell_uv(int idx, int kind, vec2 uv) {
 	return vec2((float(i % 4) + uv.x) / 4.0, (float(i / 4) + uv.y) * 256.0 / 2048.0);
 }
 
+vec3 printed(int idx,int kind,vec2 q) {
+	if(!on_air){return texture(atlas,cell_uv(idx,kind,q)).rgb;}
+	if(kind==2){
+		int j=idx%16;
+		vec2 turned=vec2(q.y,(float(j%2)+1.-clamp(q.x,.012,.988))*.5);
+		return texture(channel,vec3(turned,float(24+j/2))).rgb;
+	}
+	return texture(channel,vec3(q,float(idx%24))).rgb;
+}
 float cu_hh(float n) { return fract(sin(n * 78.233) * 43758.5453); }
 
 vec3 cu_frame(int i, vec2 uv, float t) {
 	i = i % cu_scr_n;
 	float h = cu_hh(float(i) * 1.7 + 0.3);
 	// 推拉：放大 1.00 → 1.12，往一个随机方向慢慢移
-	float z = mix(1.0, 0.89, t);
+	float z = mix(1.0, on_air ? 0.943 : 0.89, t);
 	vec2 o = (vec2(cu_hh(float(i) + 4.1), cu_hh(float(i) + 7.9)) - 0.5) * (1.0 - z);
 	vec2 q = (uv - 0.5) * z + 0.5 + o * mix(-1.0, 1.0, step(0.5, h));
 	q = clamp(q, vec2(0.002), vec2(0.998));
+	if(on_air){
+		// 每四处实录插播一幅当季活动广告。
+		int slot=i/5;
+		int pick=i%5;
+		int poster=slot==0 ? 0 : (slot==1 ? 7 : (slot==2 ? 9 : 18));
+		float layer=float(pick==4 ? poster : 32+slot*4+pick);
+		return texture(channel,vec3(q,layer)).rgb;
+	}
 	float rows = float((cu_scr_n + 3) / 4);
 	return texture(cu_scr, vec2((float(i % 4) + q.x) / 4.0, (float(i / 4) + q.y) / rows)).rgb;
 }
@@ -100,10 +120,10 @@ void fragment() {
 		int a = idx + int(floor(ph));
 		float wipe = smoothstep(0.92, 1.0, k);
 		if (cu_scr_on > 0.5) {
-			c = cu_screen(idx, uv, TIME / 6.0 + v_c.z * 9.0);
+			c = cu_screen(idx, uv, TIME / 6.0 + v_c.z * (on_air ? .79 : 9.0));
 		} else {
-			vec3 c0 = texture(atlas, cell_uv(a, 0, uv)).rgb;
-			vec3 c1 = texture(atlas, cell_uv(a + 1, 0, uv)).rgb;
+			vec3 c0 = printed(a,0,uv);
+			vec3 c1 = printed(a+1,0,uv);
 			c = mix(c0, c1, step(uv.x, wipe));
 		}
 		// LED 像素点：近看才看得出（按屏幕导数淡掉）
@@ -113,15 +133,21 @@ void fragment() {
 		float fade = clamp(1.0 - max(fwidth(px.x), fwidth(px.y)) * 1.6, 0.0, 1.0);
 		c *= mix(1.0, 0.55 + 0.6 * dotm, fade * 0.8);
 		c = night_tone(c);
-		ALBEDO = c * 0.05;
+		// LED 防护层：薄高光随视角滑动，远景靠自身发光。
+		float glass=smoothstep(.61,.9,1.-clamp(dot(NORMAL,VIEW),.0,1.));
+		ALBEDO = c * .043 + glass * vec3(.022,.045,.073);
 		EMISSION = c * screen_glow * v_c.w;
-		ROUGHNESS = 1.0;
-		SPECULAR = 0.0;
+		ROUGHNESS = .4;
+		SPECULAR = .09;
 	} else {
-		c = night_tone(texture(atlas, cell_uv(idx, kind, uv)).rgb);
+		c = night_tone(printed(idx,kind,uv));
+		vec2 edge=min(uv,vec2(1.)-uv);
+		float falloff=min(edge.x*(kind==2?.25:2.),edge.y);
+		c*=mix(.765,1.,smoothstep(.0,.032,falloff));
 		ALBEDO = c;
 		EMISSION = c * board_glow * v_c.w * (kind == 2 ? 1.6 : 1.0);
-		ROUGHNESS = 1.0;
-		SPECULAR = 0.0;
+		ROUGHNESS = kind==2?.485:.711;
+		SPECULAR = .14;
 	}
+	HB_CAP
 }

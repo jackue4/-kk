@@ -13,14 +13,10 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# E 风刃：0.14 秒出手 + 40 米/秒；每道 0.3、同一人封顶 0.6，每中一道 +1 破罡
 	{"name": "e", "do": "skill", "slot": 0, "dist": 8.0, "expect": "hit", "u": 0.6, "stun": 0.15, "fx": [2, 4]},
-	# 护体挡得住（飞来的风刃是远程轻击：护体正面单手一拨 = 不掉血，不报「护体挡下」事件，所以按掉血判），挡住也 +1 层（a 那边看不出挡没挡，照样加）
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 8.0, "b": "guard", "expect": "any", "max_u": 0.05},
 	# 12 米外看到风刃飞出来再闪（0.16 秒）：出手到打到 0.14 + 0.3 = 0.44 秒，来得及（闪得比出手还早 = 风刃朝闪完的位置放，照样中）
 	{"name": "e_blink", "do": "skill", "slot": 0, "dist": 12.0, "b": "blink", "b_at": 0.16, "expect": "miss"},
 	# 侧移（不闪）出扇：记数不判 —— 扇面越远越宽，看横走来不来得及（结果写回 DESIGN）
 	{"name": "e_move", "do": "skill", "slot": 0, "dist": 14.0, "b": "move", "b_at": 0.05, "expect": "any"},
-	# 3 层破罡 + 护体：第一道罡碎（破防 +0.2），第二道又被挡（12 米：护体按下 0.4 秒后才到 —— 0.22 秒内挨打算瞬身，瞬身连破防也躲得掉）
-	{"name": "e_brk", "do": "skill", "slot": 0, "dist": 12.0, "b": "guard", "stacks": 3, "expect": "hit", "u": 0.5, "lo": 0.5, "hi": 1.7, "fx": [4]},
 	# Z 卷风柱：0.16 出手 + 0.5 预警圈（半径 3）→ 卷上去（真人 = 往上掀 + 硬直 0.5，不击飞）
 	{"name": "z", "do": "skill", "slot": 1, "dist": 10.0, "expect": "hit", "u": 0.6, "stun": 0.4, "disp": 1.0, "fx": [8, 3]},
 	# 预警圈里走出去（一直横移）
@@ -40,9 +36,6 @@ const STEPS := [
 	# R 破罡龙卷枪：0.3 秒蓄势 + 0.4 秒钻 14 米；必定破防
 	# （画面号走不可靠的 rpc：机器很忙时偶尔丢一个 —— 蓄势 +9 在后面几步 R 里再看）
 	{"name": "r", "do": "skill", "slot": 3, "dist": 8.0, "expect": "hit", "u": 0.66, "stun": 0.4, "disp": 2.0, "fx": [5], "wait": 2.4},
-	# 护体挡不住（破防：真人对打里护体被破 = 掉六成 + 长硬直）
-	# （按下护体 0.22 秒内挨打 = 瞬身闪开，连破防也躲得掉 —— 机器忙时 b 慢半拍就会落进这个窗口，也算护体没「挡住」）
-	{"name": "r_guard", "do": "skill", "slot": 3, "dist": 8.0, "b": "guard", "expect": "any", "guard_brk": true, "wait": 2.4},
 	# 前摇 0.3 秒：方向在蓄势开始就定了 —— 闪开 / 侧移出那条线
 	{"name": "r_blink", "do": "skill", "slot": 3, "dist": 8.0, "b": "blink", "b_at": 0.05, "expect": "miss", "fx": [9], "wait": 2.4},
 	{"name": "r_move", "do": "skill", "slot": 3, "dist": 8.0, "b": "move", "b_at": 0.05, "expect": "miss", "wait": 2.4},
@@ -194,10 +187,6 @@ static func a_check(_ctx: Dictionary, s: Dictionary, a_res: Dictionary) -> Strin
 
 
 static func b_check(_ctx: Dictionary, s: Dictionary, b_res: Dictionary) -> String:
-	if bool(s.get("guard_brk", false)):
-		var ev: Dictionary = b_res.get("ev", {})
-		if float(b_res.get("stun", 0.0)) < 0.5 and int(ev.get("air_vanish", 0)) < 1:
-			return "护体挡住了破罡龙卷枪（硬直 %.2f、瞬身 %d）" % [float(b_res.get("stun", 0.0)), int(ev.get("air_vanish", 0))]
 	if s.has("max_u") and float(b_res.get("units", 0.0)) > float(s["max_u"]):
 		return "掉了 %.2f 单位（上限 %.2f）" % [float(b_res.get("units", 0.0)), float(s["max_u"])]
 	return ""

@@ -311,15 +311,6 @@ static func _duel(main: Node) -> void:
 	Input.action_release("move_forward")
 	_ok("真人 冲到身前收住", not behind and gd < 3.0, "差 %.1f 米 冲过头=%s" % [gd, behind])
 	await main._wait(0.8)
-	# 6 远处蓄力松手：只往前蹿一小段
-	sb = await _place(main, 22.0, true)
-	p0 = player.global_position
-	hp0 = sb.hp
-	air._start_smash("fwd", 1.0, true)
-	await main._wait(0.9)
-	mv = player.global_position.distance_to(p0)
-	_ok("真人 远处蓄力重击", mv < Moves.PVP_SMASH_R + 2.0 and sb.hp == hp0 and _spy.n == 0, "往前 %.1f 米 打到=%s 瞬移 %d 次" % [mv, sb.hp < hp0, _spy.n])
-	await main._wait(1.2)
 
 
 ## 贴着打一套，把它打飞出去（stick = 第三下带的方向：空 = 顺着连段打到最后一下打飞，move_forward = 挑月，move_back = 坠星）

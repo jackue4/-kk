@@ -7,6 +7,7 @@ const SH := preload("res://shaders/city/city_lamp_pool.gdshader")
 const R_CITY := 8.5
 const R_EXT := 6.5
 const R_COAST := 10.0
+const SLICE_US := 6000
 const R_MACHI := {"streetlamp": 6.5, "roadlamp": 8.5, "shop": 5.0, "lantern_string": 0.0}
 
 var level: Node3D
@@ -14,9 +15,29 @@ var mat: ShaderMaterial
 var _props: Node
 var _alive := PackedByteArray()
 var _city: Array[Transform3D] = []
+var _tree: SceneTree      # 给了就分帧算
+var _due := 0
 
 
+## 两千多处光斑要查一万多次地面高度，手机上一口气算完停半秒。建场时先分帧算好（city_view.gd），接入那一帧直接挂。
+func ahead(lv: Node3D, tree: SceneTree) -> void:
+	_tree = tree
+	_due = Time.get_ticks_usec() + SLICE_US
+	await setup(lv)
+	_tree = null
+
+
+# 算到点了就让一帧。退图时视图已经离树，调用方会放掉这个节点
+func _breathe() -> void:
+	if _tree != null and Time.get_ticks_usec() > _due:
+		await _tree.process_frame
+		_due = Time.get_ticks_usec() + SLICE_US
+
+
+## 已经分帧算好的不再算第二遍
 func setup(lv: Node3D) -> void:
+	if multimesh != null and level == lv:
+		return
 	level = lv
 	name = "CityLamps"
 	mat = ShaderMaterial.new()
@@ -31,6 +52,10 @@ func setup(lv: Node3D) -> void:
 		for i in mm.instance_count:
 			var t := mm.get_instance_transform(i)
 			_city.append(_pool(t * Vector3(0.0, 0.0, 1.9), R_CITY))
+			if _tree != null and i % 32 == 31:
+				await _breathe()
+				if not is_instance_valid(level):
+					return
 		_alive = (kd["alive"] as PackedByteArray).duplicate()
 		xs.append_array(_city)
 	var ext: Variant = lv.get("ext")
@@ -38,6 +63,10 @@ func setup(lv: Node3D) -> void:
 	if kit != null:
 		for p: Vector3 in (kit as Object).get("lamps"):
 			xs.append(_pool(p, R_EXT))
+	if _tree != null:
+		await _breathe()
+		if not is_instance_valid(level):
+			return
 	var coast: Variant = lv.get("coast_view")
 	var proto: Variant = ((coast as Object).get("protos") as Dictionary).get("lamp") if coast != null else null
 	if proto != null:
@@ -47,6 +76,10 @@ func setup(lv: Node3D) -> void:
 				var head := _head(cm.mesh)
 				for i in cm.instance_count:
 					xs.append(_pool((ch as Node3D).transform * (cm.get_instance_transform(i) * head), R_COAST))
+				if _tree != null:
+					await _breathe()
+					if not is_instance_valid(level):
+						return
 	var mc: Variant = lv.get("machi")      # MC-01 樱丘街区：路灯、门灯、店面照到门前的光
 	if mc != null:
 		for l: Array in ((mc as Object).get("head") as Dictionary).get("lamps", []):
@@ -56,6 +89,10 @@ func setup(lv: Node3D) -> void:
 				continue
 			var t := _pool(p, r)
 			xs.append(t if t.basis.y.normalized().y > 0.94 else _pool(p, r * 0.4))      # 贴着挡墙的缩小，不然光斑斜着插进墙里
+			if _tree != null and xs.size() % 32 == 31:
+				await _breathe()
+				if not is_instance_valid(level):
+					return
 	var up: Variant = lv.get("up")      # CU-01 新场地（海湾新城、工地、沙排）：灯头正下方的平地上
 	var us: Variant = (up as Object).get("sites") if up != null else null
 	if us != null:

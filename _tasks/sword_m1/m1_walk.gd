@@ -36,6 +36,7 @@ var slow := false
 
 func run(s: Node) -> void:
 	show = s
+	(load("res://_tasks/weapon_skin/use.gd") as GDScript).call("from_args")
 	var args := OS.get_cmdline_user_args()
 	var only: Array = s.get("_only")
 	fast = args.has("--m1x-fast")

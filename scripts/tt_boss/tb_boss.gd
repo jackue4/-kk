@@ -912,7 +912,7 @@ func _a_breath() -> void:
 	var sp := _spd()
 	var d := _flat(tgt_pos() - global_position)
 	var aim := atan2(-d.x, -d.z)
-	var side := 1.0 if randf() < 0.5 else -1.0
+	var side := 1.0 if _dice() < 0.5 else -1.0
 	var a0 := aim + side * 0.9
 	var a1 := aim - side * 1.0
 	f_face = 2
@@ -1297,20 +1297,33 @@ func _a_strafe() -> void:
 	_strafe_run(2, false)
 
 
+## 从左还是右切进来，挑离 p0 近的那一侧。两侧本来就对称，单机等于看末位误差；联机要两边挑成一样，room_dragon.gd 另写
+func _near_side(tp: Vector3, p0: Vector3, d: Vector3, ang: float) -> Vector3:
+	var da := d.rotated(Vector3.UP, ang)
+	var db := d.rotated(Vector3.UP, -ang)
+	return da if (tp - da * 100.0).distance_to(p0) < (tp - db * 100.0).distance_to(p0) else db
+
+
+## 从 p0 看目标的水平方向。单机就是照位置算；联机贴脸打时两边差几米方向就全变，room_dragon.gd 用真身报的
+func _bearing(tp: Vector3, p0: Vector3) -> Vector3:
+	return _flat(tp - p0)
+
+
+## 决定往哪边扫、从哪边出来的随机数（0 ~ 1）。单机就是 randf；联机两边要掷出同一个数，room_dragon.gd 另写
+func _dice(_k := 0) -> float:
+	return randf()
+
+
 func _strafe_run(left: int, cross: bool) -> void:
 	var tp := tgt_pos() + _flat(tgt_vel()) * minf(tgt_vel().length(), 12.0) * 0.5
 	var p0 := global_position
-	var d := _flat(tp - p0)
+	var d := _bearing(tp, p0)
 	if cross:
 		# 第二趟：不原路折回去，斜 65° 切过来
-		var da2 := d.rotated(Vector3.UP, 1.13)
-		var db2 := d.rotated(Vector3.UP, -1.13)
-		d = da2 if (tp - da2 * 100.0).distance_to(p0) < (tp - db2 * 100.0).distance_to(p0) else db2
+		d = _near_side(tp, p0, d, 1.13)
 	elif _hd(tp, p0) < 80.0:
 		# 离得太近：兜个弯再进来（挑离现在位置近的那一侧）
-		var da := d.rotated(Vector3.UP, 1.3)
-		var db := d.rotated(Vector3.UP, -1.3)
-		d = da if (tp - da * 100.0).distance_to(p0) < (tp - db * 100.0).distance_to(p0) else db
+		d = _near_side(tp, p0, d, 1.3)
 	var low := 15.0
 	var p_in := over(tp.x - d.x * 105.0, tp.z - d.z * 105.0, low)
 	var p_out := over(tp.x + d.x * 110.0, tp.z + d.z * 110.0, low)
@@ -1697,7 +1710,7 @@ func _swoop_run(left: int, t_go: float) -> void:
 		var tc := tgt_center() + tgt_vel() * 0.25
 		var T := Vector3(tc.x, maxf(tc.y - 9.0, _gy(tc.x, tc.z) + 0.6), tc.z)       # 原点从这过 = 爪子从主角身上过
 		var p0 := global_position
-		var d := _flat(T - p0)
+		var d := _bearing(T, p0)
 		var p2 := T + d * 95.0 + Vector3.UP * 55.0
 		var c := T * 2.0 - (p0 + p2) * 0.5
 		var dur := clampf((p0.distance_to(T) + T.distance_to(p2)) / 78.0, 1.5, 2.8)
@@ -1748,7 +1761,8 @@ func _a_ring() -> void:
 	var tp := tgt_pos()
 	var C := Vector3(tp.x, _gy(tp.x, tp.z), tp.z)
 	var p0 := global_position
-	var a0 := atan2(p0.z - C.z, p0.x - C.x)
+	var back := -_bearing(C, p0)
+	var a0 := atan2(back.z, back.x)
 	var sgn := _orb_dir
 	var p_in := Vector3(C.x + cos(a0) * R, C.y + low, C.z + sin(a0) * R)
 	var tan := Vector3(-sin(a0), 0.0, cos(a0)) * sgn
@@ -1906,7 +1920,7 @@ func _rend_vanish() -> void:
 
 func _rend_appear(i: int, tag: String) -> void:
 	var tc := tgt_center()
-	var a := randf() * TAU
+	var a := _dice(i) * TAU
 	var from_dir := Vector3(cos(a), 0.0, sin(a))
 	for _k in 6:
 		if _hd(tc + from_dir * 42.0, tower) > 50.0:
@@ -1960,7 +1974,7 @@ func _a_ray() -> void:
 	var o := global_position
 	var D := clampf(_hd(tp, o), 34.0, 115.0)
 	var air := tp.y - _gy(tp.x, tp.z) > 8.0
-	var side := 1.0 if randf() < 0.5 else -1.0
+	var side := 1.0 if _dice() < 0.5 else -1.0
 	var charge := 1.25
 	var dur := 1.7
 	var gpt := func(u: float) -> Vector3:
@@ -2466,7 +2480,8 @@ func _shift_sky() -> void:
 		_loop_play(A_HOVER, 1.0, 0.4)
 		Sfx.play("boss_td_roar", 2.0))
 	_at(t_fire + SKY_BEAM + 0.5, func() -> void:
-		state = S.IDLE
+		if state == S.SHIFT:      # 跟演的一边慢半拍时，下一招可能已经开了
+			state = S.IDLE
 		_sky_t = 2.0
 		_gap = 0.5)
 
@@ -2573,7 +2588,8 @@ func _shift_sun() -> void:
 		f_face = 1
 		fly_to(tower + Vector3.UP * (cut_y + 52.0), 50.0, 40.0))
 	_at(t_back + 3.4, func() -> void:
-		state = S.IDLE
+		if state == S.SHIFT:      # 跟演的一边慢半拍时，下一招可能已经开了
+			state = S.IDLE
 		_gap = 0.3
 		if not puppet and not ult_done:
 			attack("ult"))

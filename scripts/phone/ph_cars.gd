@@ -1,7 +1,6 @@
 extends RefCounted
 ## PH-01 手机系统 · 车库用的车表（展示用的几项；操控数据还是 scripts/vehicle/vh_tune.gd 那一份）。
-## 拥有 / 价格 / 品质 / 买车：全听 scripts/vehicle/vh_own.gd（载具解锁与定价那边做的；负责人 2026-12-17 已确认过渡期本机扣灵石，
-##   买车只走 vh_own.buy()，服务端接管时只换那一处）。这里只转调，不自己记价格、不自己记拥有。
+## 拥有 / 价格 / 品质 / 买车：全听 scripts/vehicle/vh_own.gd。这里只转调，不自己记价格、不自己记拥有。
 ## 「当前座驾」和每辆车选的涂装只是外观偏好，存在本机 user://phone.cfg。故意不写 class_name。
 
 const Tune := preload("res://scripts/vehicle/vh_tune.gd")
@@ -72,9 +71,14 @@ static func owned_count() -> int:
 	return Own.owned_count(true)
 
 
-## 买不了的原因（"" = 能买）：灵石不足 / 已经拥有 / 没有这辆车
+## 买不了的原因（"" = 能买）：还差多少信用点 / 已经拥有 / 没有这辆车
 static func why_not(id: String) -> String:
 	return Own.why_not(id)
+
+
+## 还差多少信用点（0 = 够了）
+static func short(id: String) -> int:
+	return Own.short(id)
 
 
 ## 第 k 档涂装的转色相（车和飞行器都是 vh_body 材质的 hue）
@@ -99,6 +103,8 @@ static func _cfg() -> ConfigFile:
 
 
 static func current() -> String:
+	if Own.ride_ready():
+		return Own.ride_car()
 	var id := str(_cfg().get_value("car", "id", ""))
 	if Tune.CARS.has(id) and owned(id):
 		return id
@@ -109,12 +115,19 @@ static func current() -> String:
 
 
 static func skin_of(id: String) -> int:
+	if Own.ride_ready():
+		return Own.ride_skin(id)
 	return int(_cfg().get_value("car", "skin_" + id, 0))
 
 
+## id = 当前座驾，"" = 只存涂装、不动座驾
 static func save(id: String, skins: Dictionary) -> void:
+	if Own.ride_ready():
+		Own.save_ride(id, skins)
+		return
 	var c := _cfg()
-	c.set_value("car", "id", id)
+	if id != "":
+		c.set_value("car", "id", id)
 	for k: String in skins:
 		c.set_value("car", "skin_" + k, int(skins[k]))
 	c.save(CFG)

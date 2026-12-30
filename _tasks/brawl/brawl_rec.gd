@@ -27,17 +27,14 @@ const ACTS := [
 	["fin", "skill", 3, true, true, 8.0, 8.0],
 ]
 
-## 2026-12-03 第二轮：英雄本身的招也录（用户：「所有角色的技能也要用起来，近身格斗攻击，蓄力飞剑光刃，英雄技能，这些都要触发」）。
+## 2026-12-03 第二轮：英雄本身的招也录（用户：「所有角色的技能也要用起来，近身格斗攻击，蓄力飞剑光刃，英雄技能，这些都要触发」）。蓄力三式 2026-12-23 去掉。
 ## --rec-heroes=yujian,canghong,shuanghua：每位英雄录一套，片段 id = "hero:<英雄id>"
 const HERO_ACTS := [
-	# [名字, 动作, 参数（m1 按几下 / 蓄力方向 / 技能槽 / 飞剑连发几柄）, 觉醒, 终结, 站位距离, 最长录多久]
+	# [名字, 动作, 参数（m1 按几下 / 技能槽 / 飞剑连发几柄）, 觉醒, 终结, 站位距离, 最长录多久]
 	["m1a", "m1", 2, false, false, 3.0, 1.9],
 	["m1b", "m1", 3, false, false, 3.0, 2.5],
 	["m1c", "m1", 6, false, false, 3.0, 3.6],
 	["m1r", "m1", 4, false, false, 12.0, 3.4],      # 远处起手：冲过去接连段
-	["hv_fwd", "heavy", "fwd", false, false, 7.0, 2.8],
-	["hv_up", "heavy", "up", false, false, 6.0, 2.8],
-	["hv_down", "heavy", "down", false, false, 7.0, 2.8],
 	["shot", "shot", 5, false, false, 15.0, 2.6],
 	["e", "skill", 0, false, false, 7.0, 3.6],
 	["z", "skill", 1, false, false, 7.0, 3.6],
@@ -47,7 +44,6 @@ const HERO_ACTS := [
 	["az", "skill", 1, true, false, 7.0, 3.6],
 	["aq", "skill", 2, true, false, 7.0, 3.6],
 	["am1", "m1", 6, true, false, 3.0, 3.6],
-	["ahv", "heavy", "fwd", true, false, 7.0, 2.8],
 	["ashot", "shot", 6, true, false, 15.0, 2.6],
 	["fin", "skill", 3, true, true, 8.0, 8.0],
 ]
@@ -514,18 +510,6 @@ func _record_act(id: String, a: Array) -> Dictionary:
 			await get_tree().process_frame
 			_sample()
 			if presses >= want_n and _now() - _t0 > min_t and player.air.state == player.air.A.IDLE and _now() - _t0 - _last_evt > 0.4:
-				break
-	elif how == "heavy":
-		player.air.target = dummy
-		player.air.demo_heavy(str(a[2]), 0.55)
-		var idle_t := 0.0
-		while _now() - _t0 < max_t:
-			_keep()
-			await get_tree().process_frame
-			_sample()
-			var idle: bool = player.air.state == player.air.A.IDLE
-			idle_t = idle_t + get_process_delta_time() if idle else 0.0
-			if _now() - _t0 > 1.0 and idle_t > 0.3 and _now() - _t0 - _last_evt > 0.5:
 				break
 	else:
 		var slot := int(a[2])

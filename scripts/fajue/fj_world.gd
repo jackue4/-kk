@@ -57,15 +57,24 @@ static func tex(it: Dictionary) -> Texture2D:
 	var id := str(it.get("id", ""))
 	var k := str(it.get("kind", "fj_item")).trim_prefix(PREFIX)
 	var key := k + ":" + id
-	if _tex.has(key):
-		return _tex[key]
+	# 物品材质与结算图标各自持有贴图。这里只借用仍在使用的资源，不能长期留住每种历史掉落。
+	var ref := _tex.get(key) as WeakRef
+	if ref != null:
+		var live := ref.get_ref() as Texture2D
+		if live != null:
+			return live
+		_tex.erase(key)
 	var t: Texture2D = null
 	for p: String in [ICON_DIR + id + ".png", ICON_DIR + "kind_" + k + ".png", PLACEHOLDER]:
 		if ResourceLoader.exists(p):
 			t = load(p) as Texture2D
 			if t != null:
 				break
-	_tex[key] = t
+	if t != null:
+		# 当前全套掉落图 45 张。额外限制未知物品的回退键，淘汰弱索引不影响仍持图的拾取或结算页。
+		if _tex.size() >= 64:
+			_tex.erase(_tex.keys()[0])
+		_tex[key] = weakref(t)
 	return t
 
 
@@ -169,7 +178,7 @@ static func result_lines(hud: Node, v: VBoxContainer, fj: Dictionary, success: b
 		if newn > 0:
 			t += "（新得 %d 种）" % newn
 		v.add_child(hud.call("_mk_ink", t, 19, UiStyle.QING) as Control)
-		v.add_child(hud.call("_mk_ink", "回主城「法诀」里排上诀链", 17, UiStyle.TEXT_SOFT) as Control)
+		v.add_child(hud.call("_mk_ink", "回学院，在「魔法」里装上", 17, UiStyle.TEXT_SOFT) as Control)
 	elif not success and not lost.is_empty():
 		var parts2: Array = []
 		for e: Dictionary in _merge(lost):

@@ -5,6 +5,11 @@ const Pack := preload("res://scripts/content/content_pack.gd")
 const FILE := "content_manifest.json"
 const MAX_BYTES := 2 * 1024 * 1024
 const MAX_PCK_BYTES := 16 * 1024 * 1024
+# 表现片各有独立内容版本。清单缺片或拼入旧版时，必须在发起下载前拒绝，允许下次重读清单。
+const SHIBUYA_GROUP := ["map_shibuya", "map_shibuya_ext", "map_shibuya_life", "map_shibuya_hero",
+	"map_shibuya_kit", "map_shibuya_bay", "map_shibuya_port"]
+# 带外置数据的分片和它必须有的一份文件，其余分片只有 PCK。
+const SHIBUYA_DATA := {"map_shibuya_life": "data/life.bin", "map_shibuya_hero": "data/walk.bin", "map_shibuya_bay": "data/hb_city.bin"}
 
 
 static func parse(bytes: PackedByteArray) -> Dictionary:
@@ -16,6 +21,8 @@ static func parse(bytes: PackedByteArray) -> Dictionary:
 	if raw.get("format") != 1 or not raw.get("packs") is Dictionary or not root is String or root.is_empty():
 		return {"error": "内容清单格式、根地址或包列表无效"}
 	var packs: Dictionary = {}
+	# PF-182：只有测量时带这个参数才放行超限的包，用来测拆包前的基准。正常运行始终按上限拦。
+	var pck_limit: int = 512 * 1024 * 1024 if OS.get_cmdline_user_args().has("--pf182-big-pack") else MAX_PCK_BYTES
 	var entries: Dictionary = raw["packs"]
 	for id: String in entries:
 		if not Pack.name_ok(id) or not entries[id] is Dictionary or entries[id].get("id") != id:
@@ -44,7 +51,7 @@ static func parse(bytes: PackedByteArray) -> Dictionary:
 			if (not spec.get("path") is String or files.has(rel) or not file_path_ok(rel, pck)
 					or not _size_ok(size) or not sha is String or not _hex(sha, 64)
 					or mode not in ["required", "stream"]
-					or (pck and (mode != "required" or size <= 0 or size > MAX_PCK_BYTES))):
+					or (pck and (mode != "required" or size <= 0 or size > pck_limit))):
 				return {"error": "清单里的文件路径、大小、哈希或加载模式无效：%s/%s" % [id, rel]}
 			# 保留加载方式，网页只为进场必需的数据文件准备可 seek 路径。
 			files[rel] = {"path": rel, "bytes": int(size), "sha256": sha, "pck": pck, "load": mode}
@@ -61,6 +68,22 @@ static func parse(bytes: PackedByteArray) -> Dictionary:
 		desc["files"] = files
 		desc["required"] = required
 		packs[id] = desc
+
+	# 核心自身也可能丢失，不能以它存在为前提，否则会错把孤立表现片当作有效站点。
+	if raw.has("shibuya_versions") or packs.keys().any(func(pid: String) -> bool: return pid in SHIBUYA_GROUP):
+		var versions: Variant = raw.get("shibuya_versions")
+		if not versions is Dictionary or versions.size() != SHIBUYA_GROUP.size():
+			return {"error": "涩谷分片版本表不完整"}
+		for pid: String in SHIBUYA_GROUP:
+			var part: Dictionary = packs.get(pid, {})
+			if part.is_empty() or versions.get(pid) != part["version"]:
+				return {"error": "涩谷缺少分片或版本不一致：%s" % pid}
+			if pid == "map_shibuya":
+				continue
+			var data := str(SHIBUYA_DATA.get(pid, ""))
+			if (not part["deps"].is_empty() or part["kind"] != ("pck" if data.is_empty() else "mixed")
+					or (not data.is_empty() and not part["required"].has(data))):
+				return {"error": "涩谷分片类型、依赖或必取文件不符：%s" % pid}
 
 	# 先查完整依赖图，因为两个并行准备任务互相等待时不能再用同一调用栈查环。
 	var marks: Dictionary = {}

@@ -13,6 +13,8 @@ var _splash: MultiMeshInstance3D
 var _rain_mat: ShaderMaterial
 var _splash_mat: ShaderMaterial
 var _tg := 0.0
+var _cover := preload("res://scripts/city_harbor/rain_grid.gd").new()
+var _where := Vector3.INF
 
 
 func setup(lv: Node3D) -> void:
@@ -22,6 +24,7 @@ func setup(lv: Node3D) -> void:
 	_rain_mat.shader = SH_RAIN
 	_splash_mat = ShaderMaterial.new()
 	_splash_mat.shader = SH_SPLASH
+	_cover.setup(_rain_mat,_splash_mat,mobile)
 	_rain = _mm("Rain", 1100 if mobile else 3200, _rain_mat)
 	_splash = _mm("Splash", 120 if mobile else 360, _splash_mat)
 	if bool(lv.get("mobile")):
@@ -62,6 +65,7 @@ func set_k(v: float) -> void:
 		_splash.visible = false      # 打开由 _process 按镜头离地高度定（别每次刷雨量都把它强行打开）
 	elif not _rain_was:
 		_tg = 0.0
+		_cover.restart()
 	_rain_was = on
 	_rain_mat.set_shader_parameter("amount", k)
 	_splash_mat.set_shader_parameter("amount", k)
@@ -70,18 +74,19 @@ func set_k(v: float) -> void:
 func _process(dt: float) -> void:
 	if k <= 0.01 or level == null:
 		return
-	_tg -= dt
-	if _tg > 0.0:
-		return
-	_tg = 0.25
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
 	var p := cam.global_position
 	var w: Object = level.get("world")
-	var gy := p.y - 1000.0
-	if w != null:
-		gy = float(w.call("floor_at", p.x, p.z, p.y + 0.5))
-	# 镜头离地太高（飞起来了）就不画溅点：只按镜头正下方一处的高度摆，离远了会飘在空中
+	if w == null:
+		return
+	_cover.update(w,p,dt)
+	_tg -= dt
+	if _tg > 0.0 and p.distance_squared_to(_where)<16.0:
+		return
+	_tg = 0.25
+	_where=p
+	var gy := float(w.call("floor_at", p.x, p.z, p.y + 0.5))
+	# 飞高后，地面的水圈小到不足一个像素。
 	_splash.visible = p.y - gy < 30.0
-	_splash_mat.set_shader_parameter("ground_y", gy)

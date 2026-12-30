@@ -1,0 +1,42 @@
+{
+ "sources": {
+  "bldg.bin": "eee7807c1d4a8d22332bfe367d9d26566a557636c0f8a6e61d0f014cb44f80c1",
+  "grid_layers.bin": "6df43b5960c9a16f50a8ebec54e970cc66524c5993ce42f02e4a6f1c5338ea11",
+  "mesh.bin.gz": "6f0679cd682cfd711cc8d2d8ca87c494750cb83dec4ff9b450c720abe953e99a",
+  "meta.json": "f96283cd8c3ddc4fcd6dcec02f52e60a6acea676f271be3cc88ca8105d37dfe9",
+  "meta_props_compact.json": "e2c0bcce71ed73eab8f54cb0217fdac932b849aaa18502712de038db07977230",
+  "ground_mesh.bin": "e9eed47e555002511f3644d4d506cf1e5fa8f1324ed4dfb3b7b1423657f15edb",
+  "coast.bin": "28445e1ed047900a6ed8cdbb2adeca53387cf49384db184f1595f376e6e5de52",
+  "machi.bin": "7297e9cf7f8d6717e52534ecccfc31091c02c80cc528042af00587d781b1ecc8",
+  "hero.bin": "e055ef3c6fd4cfd24d429700e2c54d85bb96ef33aaaefd8ae04b203a55c50f5f",
+  "hb_lod.bin": "73ce6d0f8eac2507ee8fe2983fd1864dfb036b2c0ca6b68973700db5dea63e8b",
+  "hb_grade.bin": "2c497fdb005697d39d2cdb6de534de583018055dce2bd161a1b64d7efffdc6f1",
+  "scripts/city/city_effective.gd": "f3e11bce45aa8d1822a330ca5ce520060b5ec80dacd9778766b07a98f86e1d00",
+  "scripts/city_ext/ce_zones.gd": "ea14a7fafe6592ff7e6dc1e25e793df5c5835a06fdce5fe549ff9aabfe3a42fb",
+  "scripts/city_ext/ce_patch.gd": "4ca7b27fccce7b59daf2fcd985f686283f08c6fa51fc5ae8130e19f9ec67166f",
+  "scripts/city_machi/mc_patch.gd": "76aaec0f094196047e2f4261efcbd78a6078232f1fb5990553f95cade3fe97d9",
+  "scripts/city_hero/hr_patch.gd": "c75cd12c294ac424527b0c6adfd34ff309dbf4ce4dc25153f6f0612daaf5d6fe",
+  "scripts/city_ext/ce_mesh.gd": "74ec885788c150425090f5fe1fb6467569f6a18af6e709c7040b73e4f9204cb1",
+  "scripts/city_ext/ce_geom.gd": "3d393866155ed13a8ac2ecd033b11b4932d85e3ffae88ec179a9dc9344601d53",
+  "scripts/city_ext/ce_kit.gd": "5678a8844c99ffebbce83aba005dd3f16b124553e30f582a733bd9c34fe77bcc",
+  "scripts/city_ext/ce_house.gd": "e757f0f51c58245077cde28c68e81d196fecea624d2270f94a89d7012f5c8043",
+  "scripts/city_ext/ce_shrine.gd": "1cb9e76b8c3939d867280d2128ad0344ed38997ab3636f5af58af0052b45349c",
+  "scripts/city_ext/ce_take.gd": "8c9dc566ee6fb5b8bc93a0f2f62cc7acd7912764c33b9026466436d4e65d8304",
+  "scripts/city_ext/ce_front.gd": "5ce5bd3ae07f42262ecbb05001990b813a41849019aa38e4fe5b9900f8cc3fa9",
+  "scripts/city_ext/ce_dogen.gd": "34e953ea118bb833809cdc156d1f21229be75ff2535c07aec2ed2774744c3c48",
+  "scripts/city_ext/ce_pocket.gd": "d5e69623c9d3d5ca212bfc6dfc8dcbc6cd75c6a360e3f15ca9f0a327b7d1eb78",
+  "scripts/city_ext/ce_far.gd": "66e1edf1adc3ad699617bb8beb6875fb1e8d300de18d143a87869021daf6e5ee",
+  "scripts/city_harbor/distance_mesh.gd": "6e250ba4aa4d6aaaae1dc0585619983fefb8bc227da8e8993ea3ace8a2db5f2a",
+  "scripts/city_ext/ce_build.gd#_cut_ground": "b619c8b55bb42b2e5449d5417cbf01e567bd85e426dad630fe4a2ff11f4ec283",
+  "scripts/city_machi/mc_build.gd#_cut_ground": "615cf0bc66b8ed3fcaa23e2d140f10a518555a290b2b4cb31924f2ae5f40b95b",
+  "scripts/city/city_world_scene.gd#_street_far": "0f11b8b04ae19ce80c13b1ceec6e2ee090a8249cc6026ddf4db002393a876b7d",
+  "scripts/city/city_world_scene.gd#_add_ground_tile": "fb2d785b59dc70980bb369c5b53bea62374bed1459f70bfb29f9abf49b6bfb73",
+  "scripts/city_coast/co_build.gd#_roof_spots": "048f3fc2fe9b63a61d2cec9bc12d9715c28fc418c0d137a120add25a607658eb",
+  "scripts/city_coast/co_build.gd#_grass_zone": "486a6a86e059e20cee8d1c34cdef56851a5bc876ae02d9a6027810d97e01c55b",
+  "scripts/city_coast/co_build.gd#_noise": "6476694dd42c13e37d61f3d9ebd3b1083c6660816b8643515e9f4845b9ff02f5"
+ },
+ "products": {
+  "room_city.bin": "48d16aff1685de79dea6e648821ffe6fe6b1d9d076117191176825ec92d89bec",
+  "room_mesh.bin": "956a0c50effa9a545b8ab5f5295fa519e740e1563e804c8070db25ec5bbea40d"
+ }
+}

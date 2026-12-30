@@ -22,11 +22,15 @@ def client_geometry(row=None, sf=None):
             return value["mapVersion"], value["entry"]["geometryVersion"]
         text = (SRC / "shared" / f"map_{name}.ts").read_text("utf8")
         return tuple(re.search(fr'{key}: "([0-9a-f]{{16}})"', text).group(1) for key in ("mapVersion", "geometryVersion"))
+    # 同一次生成还要更新涩谷破坏握手，防止两端正文已换但客户端仍持有旧常量。
+    city, city_geo = version("shibuya", None)
     tower, tower_geo = version("tokyo_tower", row)
     gate, gate_geo = version("sfgate", sf)
     return f"""extends RefCounted
 ## 由 map_package.py 生成，避免东京把点表换版误认为几何不兼容，或误收另一张图的战损。
 
+const CITY_MAP := "{city}"
+const CITY_GEOMETRY := "{city_geo}"
 const TOKYO_MAP := "{tower}"
 const TOKYO_GEOMETRY := "{tower_geo}"
 const SFGATE_MAP := "{gate}"
@@ -88,12 +92,13 @@ def map_points(name, data, entry):
         return None, None
     raw = (data / "points.json").read_bytes()
     # 旧金山新表在 Windows 写 CRLF，仓库检出可能是 LF，统一后再算包版本，避免相同点表分裂成两版。
-    if name == "sfgate":
+    if name in ("sfgate", "city"):
+        # 涩谷正式包按 LF 计算正文摘要，候选四图要使用同一内容，避免 CRLF 正本误判为不同版本。
         raw = raw.replace(b"\r\n", b"\n")
     body = json.loads(raw)
     if name == "city":
         path = Path(__file__).with_name("map_points") / name / (entry["mapVersion"] + ".json")
-        geo["require"](path.read_bytes() == raw, "涩谷客户端点表与离线正本不同")
+        geo["require"](path.read_bytes().replace(b"\r\n", b"\n") == raw, "涩谷客户端点表与离线正本不同")
         return geo["sha"](raw), None
     # 来源文件在构建时校验，运行时只查整表摘要，不需要访问工作区或读取美术资产。
     sources = body.get("sources")
@@ -105,6 +110,10 @@ def map_points(name, data, entry):
                    and isinstance(sources, dict) and set(sources) == SOURCES[name], f"{name} 点表来源、版本或档位异常")
     for file, desc in sources.items():
         source = (data / file).read_bytes()
+        # 东京点表记录的是 Windows 导出原件，Git 检出时可能仅将换行改成 LF。
+        # 只还原这份纯 LF 元数据，再核对原始长度和摘要；混合换行、改值及二进制都不能放行。
+        if name == "tokyo_tower" and file == "meta.json" and b"\r" not in source and isinstance(desc, dict) and len(source) != desc.get("bytes"):
+            source = source.replace(b"\n", b"\r\n")
         geo["require"](desc == {"bytes": len(source), "sha256": geo["sha"](source)}, f"{name} 点表来源不符 {file}")
     return geo["sha"](raw), compressed_table(raw)
 
@@ -171,6 +180,13 @@ def sf_obstacles(source, *, deck=False):
     raw = file[len(prefix):file.index(b',"checks":')]
     geo["require"](file.startswith(prefix) and geo["sha"](raw) == digest and json.loads(raw) == doc["data"],
                    "H-17 战损正文有变，请按手机档重新导出")
+    return sf_body(raw, deck=deck)
+
+
+def sf_body(raw, *, deck=False):
+    # 常规起服从内嵌表解出正文，正式导出从手机档实图取正文，两条路径共用脚本列表及压缩参数。
+    digest = geo["sha"](raw)
+    data = json.loads(raw)
     # 即使图号与点表不变，修改建桥或破坏脚本仍须重导 H-17，并通知客户端更新兼容清单。
     scripts = ("sfgate/sf_level.gd", "sfgate/sf_bridge.gd", "sfgate/sf_data.gd", "sfgate/sf_wreck.gd",
                "sfgate/sf_props.gd", "destruct_kit/dk_break.gd", "destruct_kit/dk_props.gd")
@@ -178,15 +194,20 @@ def sf_obstacles(source, *, deck=False):
     if deck:
         scripts += ("sf_boss/se_deck.gd",)
     sources = {p: geo["sha"]((GAME / "scripts" / p).read_bytes().replace(b"\r\n", b"\n")) for p in scripts}
-    geo["require"](sources == doc["data"]["sources"], "H-17 脚本摘要或清单不符，请按手机档重新导出")
+    geo["require"](sources == data["sources"], "H-17 脚本摘要或清单不符，请按手机档重新导出")
     lines = "\n".join(p + "\t" + sources[p] for p in sorted(sources))
     return digest, geo["sha"](lines.encode()), compressed_table(raw)
 
 
 def build_nyc_sfgate(source):
     # 先取两份同批验收文件。旧目录只有战损表时直接中止，避免写出缺桥面数据的正式包。
-    digest, scripts, obstacles = sf_obstacles(source)
-    deck_digest, deck_scripts, deck = sf_obstacles(source.with_name("sf_deck.json"), deck=True)
+    return build_west(sf_obstacles(source), sf_obstacles(source.with_name("sf_deck.json"), deck=True))
+
+
+def build_west(obstacle_table, deck_table):
+    # 分开取样和组包，避免本机缺少历史验收文件就跳过纽约和金门两张图的重建。
+    digest, scripts, obstacles = obstacle_table
+    deck_digest, deck_scripts, deck = deck_table
     paths = geo["source_paths"]()
     rows = {name: world_map(name, paths[name]) for name in ("nyc", "sfgate")}
     # 独立从现役迁包输入复算。校验全部数据后才可写模块，避免引用工作区中的旧候选或实验烘焙。
@@ -282,10 +303,13 @@ if __name__ == "__main__":
     for path, text in outputs.items():
         expected = text.replace("\n", "\r\n").encode("utf8")
         if args.check:
-            if path.read_bytes() != expected:
+            # 仓库按 LF 检出，生成器按 CRLF 写入。只接受两种完整结果，混合换行和正文差异仍须报错。
+            actual = path.read_bytes()
+            if actual != expected and actual != text.encode("utf8"):
                 parser.error(f"版本或数据不一致 {path}")
         # 一次会校验多图和双端清单。只写真正变化的文件，避免重触发客户端导入或其他图的构建。
         elif not path.is_file() or path.read_bytes() != expected:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(expected)
-        print(path.name, len(expected))
+        # 只读核对时按磁盘字节数报告，避免 LF 检出被计成 Windows 生成文件的大小。
+        print(path.name, len(actual) if args.check else len(expected))

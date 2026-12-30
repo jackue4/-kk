@@ -1,6 +1,7 @@
 // 涩谷城市生活（CL-01）· 行人头顶的小气泡：永远朝镜头的小牌子，一次画完。INSTANCE_CUSTOM = (第几格, 放大几成, 透明度, 0)
 shader_type spatial;
 render_mode unshaded, shadows_disabled, depth_draw_never, cull_disabled, fog_disabled;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 uniform sampler2D atlas : filter_linear;
 uniform bool srgb_in = true;
 uniform float lum = 1.0;
@@ -21,4 +22,5 @@ void fragment() {
 	vec3 c = srgb_in ? pow(t.rgb, vec3(2.2)) : t.rgb;
 	ALBEDO = c * lum;
 	ALPHA = t.a * v_a;
+	HB_CAP_GLOW
 }

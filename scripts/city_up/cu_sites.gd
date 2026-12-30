@@ -6,6 +6,7 @@ extends Node3D
 ## - 会动的件：转盘、摩天轮（吊舱始终竖直）、跳楼机、过山车。
 ## `-- --city-up=off` 整个不建。故意不写 class_name。
 
+const CityArt := preload("res://scripts/city_harbor/palette.gd")
 const McData := preload("res://scripts/city_machi/mc_data.gd")
 const McKit := preload("res://scripts/city_machi/mc_kit.gd")
 const FILE := "cu_sites.bin"
@@ -27,12 +28,37 @@ var _own_kit := false
 var _isl := Rect2()                # 岛面（行人高度用）
 var _isl_y := 6.15
 var _ts := 0.0
+var _planned_at := Vector2.INF
 var _tsync := 0.0
+const FairData := preload("res://scripts/city_harbor/hb_data.gd")
+var _fair: FairData
+var _retained := {}
+var _pruned := {}
+var _inside_island := false
+var _tower_mesh: MeshInstance3D
+var _centres := {}
+var _cell_keys := {}
+var _tw_params := PackedStringArray()
+# PF-185 电脑原生端：读盘、解压、逐顶点换格式、拼网格放后台线程，主线程只挂节点。一格最多一万多个顶点，在主线程做一次十来毫秒，飞快了就是一次卡顿
+var _bg := false
+var _job := -1                     # 后台那一单的任务号，-1 = 没有
+var _job_in: Array = []            # 这一单要做的：[[键, 块名, 是不是乐园的, 要不要换索引], …]
+var _job_out: Array = []           # 做好的网格，和上面一一对应
+var _ready_q: Array = []           # 做好了还没挂的：[键, 网格]
+var _bg_data: RefCounted = null    # 后台线程自己的读口
+var _bg_fair: RefCounted = null
+var _was_at := Vector2.INF
+var _go := Vector2.ZERO            # 镜头水平速度（米/秒，抹平过），排队时按它往前看
+const JOB_MAX := 3                 # 一单最多几格
+const AHEAD_S := 1.2               # 往前看几秒的路
+const AHEAD_M := 220.0             # 最多往前看多少米
+
 
 
 func setup(lv: Node3D) -> bool:
 	level = lv
 	mobile = bool(lv.get("mobile"))
+	_bg = not mobile and not OS.has_feature("web") and OS.get_processor_count() > 3
 	var world: Object = lv.get("world")
 	var d: McData = null
 	if world != null and world.get("up_sites") is McData:
@@ -54,6 +80,13 @@ func setup(lv: Node3D) -> bool:
 		kit = McKit.new(mobile)
 		_own_kit = true
 		await kit.load_all(lv.get_node_or_null("/root/Content"))
+	# 岛面独立于樱丘。无乐园装饰时仍可用原岛面的材质。
+	var content := get_node_or_null("/root/Content")
+	if content != null and kit != null and kit.surf != null:
+		var stone: TextureLayered = CityArt.fetch(content, "textures/hb_isle.png", "TextureLayered")
+		if stone != null and stone.get_layers() == 3:
+			kit.surf.set_shader_parameter("hb_isle",stone)
+			kit.surf.set_shader_parameter("hb_isle_on",true)
 	# 远近分档（米）：st 轮廓件、lf 树叶、dt / lfd 细节、fr 高架远景简模（近处让给细节件）、lo 远景 / 手机简模（接在 st 后面）
 	var far := 350.0 if mobile else 1600.0
 	_far = far
@@ -71,10 +104,72 @@ func setup(lv: Node3D) -> bool:
 		# [表名, 格, 远界, 材质, 近界, 格边长, 按块存]
 		_tables[nm] = [nm, tb, float(r[1]), kit.leaf if nm.begins_with("lf") else kit.surf, float(r[0]), float(d.head.get(nm + "_c", 64.0)), int(d.head.get(nm + "_pc", 0)) == 1]
 		stats["chunks"] += tb.size()
+	for label: String in _tables:
+		_index_table(label)
 	_towers(world)
 	_build_anims()
+	# 不论镜头出生在哪，先按场地坐标摆好所有吊舱、车厢和跳楼机。其后才按距离跳过。
+	_tick_anims(0.0, true)
 	print("[city-up] 新场地：%d 格网格、%d 栋塔楼、%d 件会动、实心盒 %d（%.1f ms）" % [stats["chunks"], (d.head.get("tw_rows", []) as Array).size(), _anims.size(), d._s.size() / 9, d.load_ms])
 	return true
+
+
+## 乐园与主岛共用建块队列和每帧预算。单件按中心分块，靠近才解压网格。
+func attach_fair(source: FairData, stone: ShaderMaterial, flowers: ShaderMaterial) -> bool:
+	if data == null or _fair != null or stone == null or int(source.head.get("version",0)) != 1:
+		return false
+	# Check the paired CU header before replacing any component of the original tree mesh.
+	if data._f == null or data._f.get_length() != int(source.head.get("cu_size",-1)):
+		push_warning("[city-up] 场地文件有变化，海岛装饰待重烘焙")
+		return false
+	var avenue: Node = level.get("boulevard")
+	var has_trees := avenue != null and avenue.get("_street_leaf") != null and (avenue.get("trees") as Array).size() >= 2
+	var filters: Dictionary = source.head["filters"] if has_trees else {}
+	for key: String in filters:
+		var rec: Array = filters[key]
+		var table: Array = data.head[key.get_slice("@",0)]
+		var idx := int(key.get_slice("@",1))
+		if idx < 0 or idx >= table.size() or int(table[idx][3]) != int(rec[0]) or int(table[idx][5]) != int(rec[1]):
+			return false
+		if int(rec[2]) > 0 and not source.has_block("keep."+key):
+			return false
+	_settle()      # 后台正做的那几格用的是换树之前的表，作废重排
+	_fair = source
+	_retained = filters
+	for key: String in filters:
+		var slot := key.replace("@","|")
+		if int(filters[key][2]) == 0:
+			_pruned[slot] = true
+		if _live.has(slot):
+			(_live[slot] as MeshInstance3D).queue_free()
+			_live.erase(slot)
+	_towers(level.get("world"), source.head["towers"])
+	var reach := {"fair":214. if mobile else 380., "ft":97. if mobile else 175., "fair_trim":95., "sprigs":68. if mobile else 119.,
+			"tops":293. if mobile else 664., "arcade":142. if mobile else 302., "roof_trim":126.}
+	var sizes: Dictionary = source.head["sizes"]
+	var layers: Dictionary = source.head["layers"]
+	var count := 0
+	for name_key: String in layers:
+		if (mobile and name_key.ends_with("_trim")) or (name_key == "sprigs" and flowers == null):
+			continue
+		var tb: Array = layers[name_key]
+		var size := float(sizes[name_key])
+		var fog_range := float(reach[name_key]) + size * .70711
+		_tables[name_key] = [name_key, tb, fog_range, flowers if name_key=="sprigs" else stone, 0., size, true, true]
+		_index_table(name_key)
+		count += tb.size()
+	stats["chunks"] += count
+	_ts = 0.
+	print("[city-up] 乐园 %d 批，实心盒 %d，导航最小净距 %.2f m" % [count, source.head["solid_count"], source.head["gap"]])
+	return true
+
+
+func _exit_tree() -> void:
+	_settle()
+	_bg_data = null
+	_bg_fair = null
+	if _fair != null:
+		_fair.close()
 
 
 ## 自己载的贴图层材质（没开樱丘街区时）跟着夜色走；city_mood 经 cu_skin.set_night 调
@@ -101,11 +196,12 @@ func lamp_list() -> Array:
 
 # ---------- 塔楼 ----------
 
-func _towers(world: Object) -> void:
-	var rows: Array = data.head.get("tw_rows", [])
+func _towers(world: Object, fit: Array = []) -> void:
+	var rows: Array = data.head.get("tw_rows", []) if fit.is_empty() else fit
 	if rows.is_empty() or world == null or world.get("mat_bldg") == null:
 		return
-	var img := Image.create_empty(256, int(ceil(float(rows.size()) / 256.0)) * 3, false, Image.FORMAT_RGBAF)
+	var img := Image.create_empty(256, int(ceil(float(rows.size()) / 256.0)) * 4, false, Image.FORMAT_RGBAF)
+	var lower_rows := int(ceil(float(rows.size())/256.))*3
 	for i in rows.size():
 		var r: Array = rows[i]
 		var x := i % 256
@@ -113,21 +209,37 @@ func _towers(world: Object) -> void:
 		img.set_pixel(x, y, Color(float(r[0]), float(r[1]), float(r[2]), float(r[3])))
 		img.set_pixel(x, y + 1, Color(float(r[4]), float(r[5]), float(r[6]), float(r[7]) / 255.0))
 		img.set_pixel(x, y + 2, Color(0.0, 0.0, 0.0, 0.0))
+		if not fit.is_empty():
+			img.set_pixel(x, lower_rows+i/256, Color(float(r[8]),float(r[9]),float(r[10]),float(r[11])))
 	var tex := ImageTexture.create_from_image(img)
 	if img.get_format() != Image.FORMAT_RGBAF:      # 见 city_world_scene._build_materials：iOS 上会被原地转成半精度
 		tex = ImageTexture.create_from_image(img)
 	_tw_src = world.get("mat_bldg")
-	_tw_mat = _tw_src.duplicate() as ShaderMaterial
+	if _tw_mat == null:
+		_tw_mat = _tw_src.duplicate() as ShaderMaterial
+		for uniform_info: Dictionary in _tw_src.shader.get_shader_uniform_list():
+			var key: String = uniform_info["name"]
+			if key != "bdata":
+				_tw_params.append(key)
 	_tw_mat.set_shader_parameter("bdata", tex)
 	var a: Array = []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = _v3(data.block("tw.pos").to_float32_array())
 	a[Mesh.ARRAY_NORMAL] = _v3(data.block("tw.nrm").to_float32_array())
-	a[Mesh.ARRAY_TEX_UV2] = _v2(data.block("tw.uv2").to_float32_array())
+	var address := _v2(data.block("tw.uv2").to_float32_array())
+	if not fit.is_empty():
+		# Five quads per slab. The five pairs of sister towers have separate spans.
+		for vertex in address.size():
+			address[vertex] = Vector2(float(vertex/20),0.)
+	a[Mesh.ARRAY_TEX_UV2] = address
 	a[Mesh.ARRAY_INDEX] = data.block("tw.idx").to_int32_array()
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	if _tower_mesh != null:
+		_tower_mesh.mesh = m
+		return
 	var mi := MeshInstance3D.new()
+	_tower_mesh = mi
 	mi.name = "Towers"
 	mi.mesh = m
 	mi.material_override = _tw_mat
@@ -155,10 +267,7 @@ static func _v2(f: PackedFloat32Array) -> PackedVector2Array:
 func _sync_tower_mat() -> void:
 	if _tw_mat == null or _tw_src == null:
 		return
-	for u: Dictionary in _tw_src.shader.get_shader_uniform_list():
-		var n: String = u["name"]
-		if n == "bdata":
-			continue
+	for n: String in _tw_params:
 		var v: Variant = _tw_src.get_shader_parameter(n)
 		if v != null and v != _tw_mat.get_shader_parameter(n):
 			_tw_mat.set_shader_parameter(n, v)
@@ -175,9 +284,22 @@ func _process(dt: float) -> void:
 	if data == null:
 		return
 	_ts -= dt
-	if _ts <= 0.0:
-		_ts = 0.35
-		_plan()
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		var eye := cam.global_position
+		var at := Vector2(eye.x,eye.z)
+		if _bg and dt > 0.0:
+			var v := (at - _was_at) / dt if _was_at != Vector2.INF else Vector2.ZERO
+			_was_at = at
+			_go = _go.lerp(v, minf(1.0, dt * 4.0)) if v.length() < 400.0 else Vector2.ZERO      # 传送那一下不算速度
+		# 传送时废弃旧队列。走路仍按 0.35 秒的间隔更新，保留每帧建块预算。
+		if _ts <= 0.0 or at.distance_squared_to(_planned_at) > 40.0 * 40.0:
+			_ts = 0.35
+			_planned_at = at
+			_plan(at, (_go * AHEAD_S).limit_length(AHEAD_M))
+	if _bg:
+		_haul()
+		return
 	# 按时间分批建：每帧最多 4 毫秒（手机 2 毫秒），近的先建
 	var t0 := Time.get_ticks_usec()
 	var cap := 2000 if mobile else 4000
@@ -191,27 +313,54 @@ func _process(dt: float) -> void:
 var _todo: Array = []              # [key, 表名, 块序号, 距离]，按距离从远到近排（从尾巴取）
 
 
+# 只在读入表时换算格心和分配键。高速移动时避免每 0.35 秒重建全表字符串。
+func _index_table(label: String) -> void:
+	var t: Array = _tables[label]
+	var table: Array = t[1]
+	var size := float(t[5])
+	var centres := PackedVector2Array()
+	var keys := PackedStringArray()
+	for i in table.size():
+		var cell: Array = table[i]
+		centres.append(Vector2(float(cell[0])+.5,float(cell[1])+.5)*size)
+		keys.append("%s|%d" % [label,i])
+	_centres[label] = centres
+	_cell_keys[label] = keys
+
+
 ## 看一圈：该建的排进队、太远的放掉
-func _plan() -> void:
-	var cam := get_viewport().get_camera_3d()
-	if cam == null:
-		return
-	var p := Vector2(cam.global_position.x, cam.global_position.z)
+## lead = 往前多看的一段：路过的格子提前排进队，近的和要去的先做。放掉只按现在的位置算
+func _plan(p: Vector2, lead := Vector2.ZERO) -> void:
 	var want: Array = []
+	var island_near := _fair != null and _isl.grow(878. if not mobile else 524.).has_point(p)
+	# Beyond the island skip *all* the extra tables. Sweep once more to release
+	# live cells on departure, including after a long teleport.
+	var visit := island_near or _inside_island
+	_inside_island = island_near
 	for tn: String in _tables:
 		var t: Array = _tables[tn]
-		var tb: Array = t[1]
+		if t.size()>7 and not visit:
+			continue
+		var centres: PackedVector2Array = _centres[tn]
+		var keys: PackedStringArray = _cell_keys[tn]
 		var r: float = t[2]
 		var r0: float = t[4]
-		for i in tb.size():
-			var e: Array = tb[i]
-			var cs := float(t[5])
-			# 可见距离按块中心算（_chunk 给每块设了整格的 custom_aabb），这里同口径：中心距离
-			var dc := Vector2((float(e[0]) + 0.5) * cs, (float(e[1]) + 0.5) * cs).distance_to(p)
-			var key := "%s|%d" % [tn, i]
-			if dc < r + 40.0 and dc > r0 - 60.0:
+		for i in centres.size():
+			var dc := centres[i].distance_to(p)
+			var de := dc if lead == Vector2.ZERO else minf(dc, centres[i].distance_to(p + lead))
+			var key := keys[i]
+			if _pruned.has(key):
+				continue
+			if t.size()>7 and not island_near:
+				dc=r+300.
+				de=dc
+			if de < r + 40.0 and dc > r0 - 60.0:
 				if not _live.has(key):
-					want.append([key, tn, i, dc])
+					# st 含岛面和岸墙，格边长比装饰件大。先取脚下和近邻，再按距离取其它表。
+					var priority := de
+					if tn == "st" and dc < float(t[5]) * 1.15:
+						priority -= 2.0 * float(t[5])
+					want.append([key, tn, i, priority])
 			elif (dc > r + 260.0 or dc < r0 - 200.0) and _live.has(key):
 				(_live[key] as Node).queue_free()
 				_live.erase(key)
@@ -219,15 +368,89 @@ func _plan() -> void:
 	_todo = want
 
 
+# ---------- 后台建格（电脑原生端） ----------
+
+## 每帧：收后台做好的，一帧挂一格；后台空了就把队尾（最近的）几格交过去
+func _haul() -> void:
+	if _job >= 0 and WorkerThreadPool.is_task_completed(_job):
+		WorkerThreadPool.wait_for_task_completion(_job)
+		_job = -1
+		for k in _job_in.size():
+			_ready_q.append([_job_in[k], _job_out[k]])
+	if not _ready_q.is_empty():
+		var got: Array = _ready_q.pop_front()
+		var it: Array = got[0]
+		if not _live.has(it[0]) and _tables.has(it[1]):
+			_live[it[0]] = _chunk(_tables[it[1]], int(it[2]), got[1])
+	if _job >= 0 or not _ready_q.is_empty() or _todo.is_empty():
+		return
+	if _bg_data == null:
+		_bg_data = data.twin()
+	if _bg_fair == null and _fair != null:
+		_bg_fair = _fair.twin()
+	var list: Array = []
+	while not _todo.is_empty() and list.size() < JOB_MAX:
+		var it: Array = _todo.pop_back()
+		var t: Array = _tables[it[1]]
+		if _live.has(it[0]):
+			continue
+		if t.size() <= 7 and not bool(t[6]):
+			_live[it[0]] = _chunk(t, int(it[2]))      # 老格式整表一块，照旧在这里切
+			break
+		# [键, 表名, 序号, 块名, 是不是乐园的, 换不换索引]
+		var fair := t.size() > 7
+		var label := str(((t[1] as Array)[int(it[2])] as Array)[2]) if fair else "%s@%d" % [t[0], int(it[2])]
+		list.append([it[0], it[1], int(it[2]), label, fair, not fair and _retained.has(label)])
+	if list.is_empty():
+		return
+	_job_in = list
+	_job_out = []
+	_job_out.resize(list.size())
+	_job = WorkerThreadPool.add_task(_cook.bind(list, _job_out, _bg_data, _bg_fair), false, "cu_sites")
+
+
+## 后台线程里跑：只碰传进来的读口和这一单的数组，不碰节点
+static func _cook(list: Array, out: Array, src: RefCounted, fair: RefCounted) -> void:
+	for k in list.size():
+		var it: Array = list[k]
+		if bool(it[4]):
+			out[k] = fair.call("mesh_of", it[3])
+			continue
+		var table: Array = src.call("mesh_tables", it[3])
+		if bool(it[5]):
+			table[5] = (fair.call("block", "keep." + str(it[3])) as PackedByteArray).to_int32_array()
+		out[k] = McData.to_mesh(table)
+
+
+## 等后台那一单做完并作废（换表、离场）。做好没挂的一起丢，下次排队会重做
+func _settle() -> void:
+	if _job >= 0:
+		WorkerThreadPool.wait_for_task_completion(_job)
+		_job = -1
+	_job_in = []
+	_job_out = []
+	_ready_q.clear()
+
+
 var _blocks := {}                  # 老格式（整表一块）才用：表名 → 解好的整表
 
 
-func _chunk(t: Array, i: int) -> MeshInstance3D:
+func _chunk(t: Array, i: int, cooked: ArrayMesh = null) -> MeshInstance3D:
 	var nm: String = t[0]
 	var e: Array = (t[1] as Array)[i]
 	var mi := MeshInstance3D.new()
-	if bool(t[6]):
-		mi.mesh = McData.to_mesh(data.mesh_tables("%s@%d" % [nm, i]))      # 一块一块存：只解这一块
+	var extra := t.size() > 7
+	if extra:
+		mi.name = "Arcadia_" + str(e[2]).replace("@","_")
+		mi.mesh = cooked if cooked != null else _fair.mesh_of(str(e[2]))
+	elif cooked != null:
+		mi.mesh = cooked
+	elif bool(t[6]):
+		var label := "%s@%d" % [nm,i]
+		var table := data.mesh_tables(label)
+		if _retained.has(label):
+			table[5] = _fair.block("keep."+label).to_int32_array()
+		mi.mesh = McData.to_mesh(table)
 	else:
 		if not _blocks.has(nm):
 			_blocks[nm] = data.mesh_tables(nm)
@@ -238,11 +461,15 @@ func _chunk(t: Array, i: int) -> MeshInstance3D:
 			(b[3] as PackedVector2Array).slice(v0, v1), (b[4] as PackedColorArray).slice(v0, v1), (b[5] as PackedInt32Array).slice(int(e[4]), int(e[4]) + int(e[5]))])
 	# 整格当包围盒：远近两张表同一格的块中心一样，可见距离一刀切开，不重叠也不留缝（高度取全场最高的塔）
 	var cs := float(t[5])
-	mi.custom_aabb = AABB(Vector3(float(e[0]) * cs, -30.0, float(e[1]) * cs), Vector3(cs, 370.0, cs))
+	if extra:
+		# 主岛原有整格的垂直中心在 155 米，低矮的花台直接取真实包围盒。
+		mi.visibility_range_end_margin = 12.
+	else:
+		mi.custom_aabb = AABB(Vector3(float(e[0]) * cs, -30.0, float(e[1]) * cs), Vector3(cs, 370.0, cs))
 	mi.material_override = t[3]
 	mi.visibility_range_end = float(t[2])
 	mi.visibility_range_begin = float(t[4])
-	var big := nm == "st"
+	var big := nm == "st" or nm == "fair" or nm == "arcade"
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if big and not mobile else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	stats["built"] += 1
@@ -388,13 +615,13 @@ static func _frames(p: PackedVector3Array) -> Array:
 	return ups
 
 
-func _tick_anims(dt: float) -> void:
+func _tick_anims(dt: float, place_all := false) -> void:
 	var now := float(Time.get_ticks_msec()) / 1000.0
 	var cam := get_viewport().get_camera_3d()
 	var cp := cam.global_position if cam != null else Vector3.ZERO
 	for ai in _anims.size():
 		var a: Array = _anims[ai]
-		if ai < _apos.size() and cp.distance_to(_apos[ai]) > _arng[ai]:
+		if not place_all and ai < _apos.size() and cp.distance_to(_apos[ai]) > _arng[ai]:
 			if str(a[0]) == "train":
 				var sl0: PackedFloat32Array = a[4]
 				a[5] = fposmod(float(a[5]) + float(a[6]) * dt, sl0[sl0.size() - 1])

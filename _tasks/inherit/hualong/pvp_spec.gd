@@ -26,8 +26,6 @@ const STEPS := [
 	# 同样 12 米：他在地上 / 我比他高 3 米 —— 都中
 	{"name": "e_ground", "do": "skill", "slot": 0, "hold": 3.0, "dist": 12.0, "b_h": 0.6, "expect": "hit", "u": 1.5, "lo": 0.3, "hi": 1.5, "wait": 3.4},
 	{"name": "e_above", "do": "skill", "slot": 0, "hold": 3.0, "dist": 12.0, "a_dy": 3.0, "expect": "hit", "u": 1.5, "lo": 0.3, "hi": 1.5, "wait": 3.4},
-	# 护体：龙息是远程（ranged、不重），护体正面一拨就崩飞（air_swat，花灵力）—— 工具只数 air_guard / air_vanish，这里自己数 air_swat
-	{"name": "e_guard", "do": "skill", "slot": 0, "hold": 2.0, "dist": 12.0, "b_h": 0.6, "b": "guard", "expect": "miss", "swat_need": true, "wait": 2.6},
 	# 喷火可操控：a 朝偏开 b 35° 的方向开喷（吸附只管 ±8°），b 站着 —— 不转 = 一直喷在旁边；用技能摇杆往他那边拖（±75°、120° / 秒）= 扫过去烧上
 	# （第三轮先试了「b 横移、a 追」：龙息一烧上每 0.2 秒一跳、每跳硬直 0.5 秒，b 根本走不掉，转不转都一样 1.43 —— 量不出操控，改成这样）
 	{"name": "e_fixed", "do": "fn", "fn": "a_breath_fixed", "dist": 12.0, "b_h": 0.6, "expect": "miss", "wait": 0.6},
@@ -35,7 +33,6 @@ const STEPS := [
 		"wait": 0.6, "more_than": "e_fixed"},
 	# ---- Z 龙爪：瞬身突进 12 米，三道爪痕（0.6）+ 上撩掀飞（0.7）----
 	{"name": "z", "do": "skill", "slot": 1, "dist": 9.0, "expect": "hit", "u": 1.3, "stun": 0.5, "dfx": [103]},
-	{"name": "z_guard", "do": "skill", "slot": 1, "dist": 9.0, "b": "guard", "expect": "block", "u": 1.3},
 	{"name": "z_blink", "do": "skill", "slot": 1, "dist": 9.0, "b": "blink", "b_at": 0.03, "expect": "any"},
 	# ---- Q 神龙摆尾：原地一圈（判定 7.8 米，1.0），把人扫开 ----
 	{"name": "q", "do": "skill", "slot": 2, "dist": 4.5, "expect": "hit", "u": 1.0, "stun": 0.3, "dfx": [104]},
@@ -227,18 +224,6 @@ static func a_check(ctx: Dictionary, s: Dictionary, a_res: Dictionary) -> String
 ## b 这边多判：化龙自己的画面号（绝对号）、驭龙 / 神龙 / 缩回的状态位；e_steer 要比 e_fixed 多挨
 static func b_check(ctx: Dictionary, s: Dictionary, bres: Dictionary) -> String:
 	var why: Array = []
-	# 护体拨开远程（air_swat）自己数：第一次进来时挂上，之后每步看增量
-	var cnt: Dictionary = ctx.get("_swat", {"n": 0})
-	if not ctx.has("_swat"):
-		ctx["_swat"] = cnt
-		var pl: Node = ctx["p"]
-		pl.get("melee").combat_event.connect(func(k: String, _i: Dictionary) -> void:
-			if k == "air_swat":
-				cnt["n"] = int(cnt["n"]) + 1)
-	var swat_d := int(cnt["n"]) - int(ctx.get("_swat_last", 0))
-	ctx["_swat_last"] = int(cnt["n"])
-	if bool(s.get("swat_need", false)) and swat_d < 1:
-		why.append("护体没拨开龙息（air_swat %d）" % swat_d)
 	var got: Array = []
 	for kk: Variant in HeroFx.recv_log.keys():
 		if int(kk) >= 100 and int(kk) <= 129:
@@ -265,6 +250,6 @@ static func b_check(ctx: Dictionary, s: Dictionary, bres: Dictionary) -> String:
 		var other := float(zl.get(str(s["more_than"]), -1.0))
 		if other >= 0.0 and float(bres.get("units", 0.0)) <= other + 0.05:
 			why.append("追着转的龙息（%.2f）没比不转的（%.2f）多" % [float(bres.get("units", 0.0)), other])
-	print("[inhpvp] b 化龙 %s：画面号 %s · 拨开 %d · 状态位 %d（神龙 %s / 驭龙 %s / 缩回 %s）· 最近离 a %.1f 米" % [nm, str(got), swat_d, bits,
+	print("[inhpvp] b 化龙 %s：画面号 %s · 状态位 %d（神龙 %s / 驭龙 %s / 缩回 %s）· 最近离 a %.1f 米" % [nm, str(got), bits,
 			str((bits & 128) != 0), str((bits & RIDE_BIT) != 0), str((bits & SHRINK_BIT) != 0), float(bres.get("d_a_min", 0.0))])
 	return "；".join(why)

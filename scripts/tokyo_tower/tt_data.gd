@@ -8,6 +8,8 @@ extends RefCounted
 ## 故意不写 class_name：用 preload 引用。
 
 const PACK := "map_tokyo_tower"
+# PF-113c：霓虹已迁到同包 PCK，预备与挂材质共用路径和尺寸，不能只校验外置数据就放行缺图的房间。
+const NEON := [["text_tex", "neon_text", 2048, 2048], ["slide_tex", "neon_slides", 2048, 1152], ["tick_tex", "neon_ticker", 4096, 256]]
 const N := 1024
 const HALF := 512.0
 
@@ -37,6 +39,24 @@ static func file_path(path: String) -> String:
 	return str(content.call("file_path", PACK, "data/" + path)) if content != null else ""
 
 
+# 正式包从已挂载的缓存读取。只有不经场景门的本地独立预览才从导入资源路径直接取图。
+static func neon_texture(content: Node, it: Array) -> Texture2D:
+	if content == null:
+		return null
+	var rel := "textures/%s.png" % it[1]
+	var tex: Texture2D
+	if bool(content.call("is_ready", PACK)):
+		tex = content.call("load_res", PACK, rel, "Texture2D") as Texture2D
+	elif not OS.has_feature("web"):
+		var path := str(content.call("path", PACK, rel))
+		if ResourceLoader.exists(path, "Texture2D"):
+			tex = ResourceLoader.load(path, "Texture2D") as Texture2D
+	if tex == null or tex.get_width() != int(it[2]) or tex.get_height() != int(it[3]):
+		push_error("[tokyo] 霓虹图未就绪或尺寸不符：" + rel)
+		return null
+	return tex
+
+
 func load_all() -> bool:
 	var t0 := Time.get_ticks_usec()
 	# 本地内容包也可能缺文件，切场前拒绝不完整的烘焙结果。
@@ -55,25 +75,32 @@ func load_all() -> bool:
 	f_x0 = float(far["x0"])
 	f_res = float(far["res"])
 	f_n = int(far["n"])
-	c_h = _gz("core_h.bin.gz")
-	f_h = _gz("far_h.bin.gz")
+	c_h = _gz("core_h.bin.gz", c_n * c_n * 2)
+	f_h = _gz("far_h.bin.gz", f_n * f_n * 2)
 	if c_h.size() != c_n * c_n * 2 or f_h.size() != f_n * f_n * 2:
 		push_error("[tokyo] 高度数据大小不对 %d / %d" % [c_h.size(), f_h.size()])
 		return false
-	var c := _gz("coll.bin.gz")
 	var one := N * N * 2
+	var c := _gz("coll.bin.gz", one * 3)
 	if c.size() != one * 3:
 		push_error("[tokyo] 碰撞数据大小不对 %d" % c.size())
 		return false
-	col_s = c.slice(0, one)
+	# 三层按柱顶、板底、板顶连续存放。先取后两层再缩短解压数组，避免额外切出一份柱顶。
 	col_b = c.slice(one, one * 2)
 	col_t = c.slice(one * 2, one * 3)
+	if c.resize(one) != OK:
+		return false
+	col_s = c
 	load_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	return true
 
 
-func _gz(path: String) -> PackedByteArray:
-	return FileAccess.get_file_as_bytes(file_path(path)).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+# 栅格尺寸已知，先核对单条 gzip 的原始长度再定长解压，避免动态扩容和收尾拷贝。
+func _gz(path: String, size: int) -> PackedByteArray:
+	var compressed := FileAccess.get_file_as_bytes(file_path(path))
+	if size <= 0 or compressed.size() < 18 or compressed.decode_u32(compressed.size() - 4) != size:
+		return PackedByteArray()
+	return compressed.decompress(size, FileAccess.COMPRESSION_GZIP)
 
 
 # ---------- 地形 ----------

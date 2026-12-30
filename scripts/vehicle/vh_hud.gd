@@ -137,7 +137,7 @@ func _dash(vs: Vector2) -> void:
 		"v": _v,
 		"hot": on or gold, "hot_col": GOLD if gold else BLUE,
 		"badge": "R" if g < 0 else ("N" if g == 0 else str(g)),
-		"badge_col": Color(VK.PINK, 1.0) if rpm > 0.86 else Color(1, 1, 1, 0.0),      # 过红线：挡位方块变粉，提示换挡
+		"badge_col": Color(VK.RED, 1.0) if rpm > 0.86 else Color(1, 1, 1, 0.0),      # 过红线：挡位方块变粉，提示换挡
 		"meter": rpm, "meter_lbl": "RPM",
 		"bar": float(_s.get("nitro")) if _s != null else 0.0, "bar_lbl": "NITRO", "bar_col": BLUE, "deny": _deny,
 		"chips": float(_s.get("burst")) if _s != null else 0.0, "chip_n": 3, "pulse": _pulse, "pulse_i": _pulse_i,

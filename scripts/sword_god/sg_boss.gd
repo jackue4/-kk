@@ -389,13 +389,22 @@ func _a_full() -> void:
 	rig.call("play", "mn_full", 0.82 / lead, 0.12)
 	_tele(false, 1.4, lead)
 	_live(Nv.gather(aim_point(), 9.0, lead - 0.05, pal()["c_hot"], true))
-	_live(Nv.ring(global_position + Vector3.UP * 1.1, 13.0, 3.7, 0.9, 1.2, 0.6))
+	# 光环的高度蓄到 LOCK 秒时按人的高度定下（只在它脚到头之间），提示圈这时亮在这个高度：看见圈再换高度就躲得开。
+	# 不在起手就定：空战里人本来就上下飘，起手定的话不用躲也打不中。
+	# 2026-12-22 修：原来从胸口往下 0.7 米出，SC 放大后离地约三米，站在同一高度的人永远打不到
+	var lock := 0.45
+	var st := {"oy": 0.95}
+	_at(lock, func() -> void:
+		if _n != n:
+			return
+		st["oy"] = clampf(tgt_center().y - global_position.y, 0.95, 1.9 * SC)
+		SgFx.hoop(global_position + Vector3.UP * float(st["oy"]), Vector3.UP, 13.0, 3.7, lead - lock, pal()))
 	_snd("sword_gate_gather", -2.0, 1.3)
 	for i in 1 if phase == 0 else 2:
 		_at(lead + 0.62 * float(i), func() -> void:
 			if _n != n:
 				return
-			var c := aim_point() + Vector3.DOWN * 0.7
+			var c := global_position + Vector3.UP * float(st["oy"])
 			if i == 1:
 				c.y = clampf(tgt_center().y, c.y - 6.0, c.y + 6.0)
 				rig.call("play", "mn_back", 1.1, 0.06)
@@ -582,7 +591,7 @@ func _got_back(p: Vector3, k: float, n: int) -> void:
 		_stagger(2.6)
 
 
-## 主角卡准了一次防御 / 瞬移：它也亏一点架势
+## 主角卡准了一次瞬移：它也亏一点架势
 func _just_seen() -> void:
 	_poise_t = _t
 	_poise += 0.5

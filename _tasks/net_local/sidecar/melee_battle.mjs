@@ -17,9 +17,9 @@ export async function verifyMelee(ctx) {
     if (sent) reported += count;
     return sent;
   };
-  const inputs = [], events = [], charged = new Set(), seen = [];
+  const inputs = [], events = [], seen = [];
   let previous, rejected = 0, old = 0;
-  Object.assign(ctx, { w, me, id, status, inputs, events, charged, seen });
+  Object.assign(ctx, { w, me, id, status, inputs, events, seen });
   combat.input = function(stream, tick, seq, cmd) {
     const ok = original.input.call(this, stream, tick, seq, cmd);
     if (stream === me.combat) {
@@ -46,12 +46,11 @@ export async function verifyMelee(ctx) {
   combat.step = function(tick) {
     original.step.call(this, tick);
     const state = status();
-    if (state?.m1?.seq) charged.add(state.m1.seq);
     const f = state?.forced;
-    const sample = [f?.active, f?.grab, f?.toss, state?.pursuit?.seq, state?.m1?.seq];
+    const sample = [f?.active, f?.grab, f?.toss, state?.pursuit?.seq];
     const key = JSON.stringify(sample);
     if (key !== previous) {
-      const row = { tick, sample, hp: state?.hp, burst: state?.burst, pos: [w.x[id], w.y[id], w.z[id]] };
+      const row = { tick, sample, hp: state?.hp, pos: [w.x[id], w.y[id], w.z[id]] };
       console.info("PF59B17 STATE", JSON.stringify(row));
       seen.push(row);
       previous = key;
@@ -102,11 +101,8 @@ export async function verifyMelee(ctx) {
   }
 }
 
-async function keys({ act, wait, swordAwake, inputs, events, charged, measure, id }) {
+async function keys({ act, wait, swordAwake, inputs, events, measure, id }) {
   const first = swordAwake ? 267 : 259;
-  const branch = (e, seq) => e.source === id && e.id === id && !e.ok && e.claimSeq === 0 && e.castSeq === seq;
-  // 短按复现故障时保留失败断言，仍单独核对三种真实蓄重，避免上一段遮住其余复测结果。
-  let checkTap;
   await measure("tap", async () => {
     const presses = [], receipts = [];
     assert.equal((await act("B", "track-peer", "tracking")).peer, id);
@@ -116,41 +112,19 @@ async function keys({ act, wait, swordAwake, inputs, events, charged, measure, i
       const sample = await act("A", "combo-j", "combo");
       presses.push(...sample.presses);
       receipts.push(...sample.strikes);
-      // 四段收招以后再开始下一组，末组也等到自动蓄重上限过去，防止漏掉迟发。
+      // 四段收招以后再开始下一组，末组也多等一会，防止漏掉迟发。
       await wait(950);
     }
     const peer = await act("B", "stop-peer", "peer-sample");
-    // 同帧抬键早于发送位可直接发普通拳剑。只有实际进入按住通道的号才需要匹配松手。
     const down = inputs.filter(r => r.kind === "cast");
-    const held = down.filter(r => r.skill === (swordAwake ? 347 : 342));
-    const released = new Set(inputs.filter(r => r.kind === "release").map(r => r.castSeq));
-    const heavy = events.filter(e => [107, 109, 111].includes(e.hitIndex & 255) && branch(e, e.castSeq));
-    console.info("PF59B17 N29", JSON.stringify({ first, presses: presses.length, down: down.length,
-      held: held.length, released: held.filter(r => released.has(r.seq)).length, receipts: receipts.length, charged: [...charged], heavy }));
-    const accidental = [...charged];
-    checkTap = () => {
-      assert.ok(peer.frames.n && peer.changes > 0 && !peer.missing);
-      assert.equal(presses.length, 20);
-      assert.equal(down.length, 20);
-      assert.ok(held.length && held.every(r => released.has(r.seq)));
-      assert.ok(down.every(r => r.ok && (r.skill === first || held.includes(r))));
-      assert.deepEqual(accidental, [], "短按误入蓄力");
-      assert.equal(heavy.length, 0);
-      assert.deepEqual(receipts.map(e => e.ok && e.skill), presses.map((_, i) => first + i % 4));
-      assert.deepEqual(receipts.map(e => e.castSeq), down.map(i => i.seq));
-    };
+    console.info("PF59B17 N29", JSON.stringify({ first, presses: presses.length, down: down.length, receipts: receipts.length }));
+    assert.ok(peer.frames.n && peer.changes > 0 && !peer.missing);
+    assert.equal(presses.length, 20);
+    assert.equal(down.length, 20);
+    assert.ok(down.every(r => r.ok && r.skill === first));
+    assert.deepEqual(receipts.map(e => e.ok && e.skill), presses.map((_, i) => first + i % 4));
+    assert.deepEqual(receipts.map(e => e.castSeq), down.map(i => i.seq));
   });
-  for (const [key, tag] of [["charge-j", 111], ["charge-up", 109], ["charge-down", 107]]) {
-    await measure(key, async () => {
-      const { full_seq: seq, receipt } = await act("A", key, "cast", first + 3);
-      await wait(1800);
-      assert.ok(seq > 0 && seq === receipt.castSeq && charged.has(seq));
-      assert.ok(inputs.some(r => r.kind === "release" && r.castSeq === seq && r.ok));
-      assert.equal(events.filter(e => branch(e, seq) && (e.hitIndex & 255) === tag).length, 1);
-      console.info("PF59B17 HEAVY", key, seq, tag);
-    });
-  }
-  checkTap();
 }
 
 // 满级测试号一拳就能打死修士，没法看后续段。只在隔离房把这名修士的气血上限调高，伤害和判定不变。
@@ -278,33 +252,26 @@ async function rival(ctx) {
 // 以与原修士相同的慢起手安排一次反擒。看到本人受控下行才发按键，不靠服务端读到的起步号抢按。
 async function escape({ w, npc, own, act, command, rows, status, inputs, wait, until }) {
   const probes = rows.length;
-  for (const paid of [false, true]) {
+  {
     const hp = status().hp, offset = rows.length, i = inputs.length;
     npc.target = own();
     npc.attack.start(npc, w.tick, 0.34, 1, false);
     npc.attack.grasp = true;
     const active = await until("擒拿本人受控", () => rows.slice(offset).find(r =>
       r.client === "A" && r.event === "forced" && r.controlled && r.active), 2000);
-    const burst = status().burst;
     assert.equal(status().forced?.grab, 0);
-    if (paid) {
-      await act("A", "guard-down", "focus-key");
-      await act("A", "guard-up", "focus-key");
-    } else {
-      // 普通出招探针会等受控结束。复用对拼的单次 J，未显示对拼时它不会追加按键。
-      for (let n = 0; n < 4; ++n) {
-        command("A", "brawl-j");
-        await wait(90);
-      }
+    // 普通出招探针会等受控结束。复用对拼的单次 J，未显示对拼时它不会追加按键。
+    for (let n = 0; n < 4; ++n) {
+      command("A", "brawl-j");
+      await wait(90);
     }
     const end = await until("反擒结束", () => rows.slice(offset).find(r =>
       r.client === "A" && r.event === "forced" && r.start === active.start && !r.active), 1800);
-    const accepted = inputs.slice(i).filter(r => r.ok && r.kind === "cast" && r.skill === (paid ? 279 : 259));
-    console.info("PF59B17 ESCAPE", JSON.stringify({ paid, accepted: accepted.length, start: active.start, end,
-      hp, now: status().hp, burst, left: status().burst }));
-    assert.equal(accepted.length, paid ? 1 : 4);
+    const accepted = inputs.slice(i).filter(r => r.ok && r.kind === "cast" && r.skill === 259);
+    console.info("PF59B17 ESCAPE", JSON.stringify({ accepted: accepted.length, start: active.start, end,
+      hp, now: status().hp }));
+    assert.equal(accepted.length, 4);
     assert.ok(!end.controlled && !npc.holding && end.step < active.start + 13 && status().hp === hp);
-    assert.ok(paid ? status().burst < burst - 0.8 : status().burst >= burst);
     npc.readyAt = w.tick + 200;
     await wait(1250);
   }
@@ -354,30 +321,21 @@ async function impact({ w, npc, own, id, me, place, room, rows, wait, until, act
   }
 }
 
-// 现有探针只在蓄重末尾按后退。先按御占用按住槽，再在后退帧单独点攻，必须收到真实后拉起手和完整投技三段。
+// 连按两下以后按住后退再点一下攻，必须收到真实后拉起手和完整投技三段。
 async function toss({ w, npc, status, rows, until, act, wait, command, inputs, seen, place }) {
   const offset = rows.length;
-  // 御中按攻本身也能打出首拳，先让对手在选敌范围外，避免这一下提前击杀投技目标。
-  place([0, 0.1, 45]);
-  await act("A", "guard-down", "focus-key");
-  await until("护体生效", () => status()?.focus === "guard", 1000);
-  command("A", "charge-down");
-  await until("按住阶段", () => rows.slice(offset).some(r => r.event === "key-state" && r.down), 1000);
-  await wait(350);
-  await act("A", "guard-up", "focus-key");
-  await wait(750);
   place([-1.5, 0.1, -1.3]);
   await wait(640);
   const hp = npc.current.hp, before = inputs.length;
-  npc.guardUntil = w.tick + 20;
-  command("A", "jab");
-  await wait(310);
+  npc.guardUntil = w.tick + 40;
+  command("A", "branch-down");
+  await wait(1000);
   place(undefined);
   await wait(1450);
   const phases = seen.map(r => r.sample[2]).filter(Number.isInteger);
   const end = rows.slice(offset).find(r => r.event === "forced" && !r.active);
   console.info("PF59B17 TOSS", JSON.stringify({ phases, hp, left: npc.current.hp, end, immune: npc.ungrab }));
-  assert.ok(inputs.slice(before).some(i => i.ok && i.kind === "cast" && [281, 344].includes(i.skill)));
+  assert.ok(inputs.slice(before).some(i => i.ok && i.kind === "cast" && i.skill === 281));
   assert.deepEqual(phases, [0, 1, 2]);
   assert.ok(end && !end.controlled && !npc.captive && npc.current.hp < hp);
 }

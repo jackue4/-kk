@@ -4,6 +4,7 @@
 // · 不要自带的底光（floor_glow）：暗部由环境光那块浅蓝紫托住，再加底光就灰了
 // · 粗糙度写描边记号：cel_ink 只给角色和怪描线
 shader_type spatial;
+stencil_mode write, compare_always, 37;      // PF-185：cel_ink_fast 靠它认角色
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float rough : hint_range(0.0, 1.0) = 0.8;

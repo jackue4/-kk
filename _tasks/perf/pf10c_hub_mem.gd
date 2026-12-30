@@ -12,7 +12,7 @@ extends SceneTree
 ##   B 试剑台四样逐项建（新路径：主城里直接调 main.pf10c_hall_step，建好停着）→ 释放；旧路径开机就建了，跳过
 ##   C 斗法场：主角站到入口 20 米处等后台建开始 → 建完 → 释放（旧路径不释放：旧路就是一直留着）
 ##   R 「主城 → 斗法场 → 主城 → 试剑台 → 主城」往返 N 次，每次回城后读一次
-##   D（--pf10c-city）进涩谷读一次 + 列主城残留（透视门视口、隧道视口），回城再读一次
+##   D（--pf10c-city）进涩谷读一次 + 列主城残留（隧道视口），回城再读一次
 ## PF-10e（M-05）加的：带任一 `--pf10e*` 参数时，每次 READ 后再出 PF10E CACHE / RL / KEEP / FONT 几行（回城的读数加 PF10E LEFT 清单），
 ##   见 _tasks/perf/pf10e_census.gd。
 ##   --pf10e              只开普查（游戏照新路：回主城清关卡缓存）
@@ -330,14 +330,9 @@ func _to_spawn() -> void:
 		_place_at(hub.call("spawn_point"))
 
 
-## 主城留在树上的大件：两道透视门的副本视口、空间隧道视口（尺寸 / 更新模式）（老主城全景天空那两张图 2026-12-12 随老主城删了，不再列）
+## 主城留在树上的大件：空间隧道视口（尺寸 / 更新模式）（老主城全景天空那两张图 2026-12-12 随老主城删了，不再列）
 func _hub_left() -> String:
-	var hub: Node = m.get("hub")
 	var parts: PackedStringArray = []
-	for nm: String in ["FarmGatePortal", "FarmBackPortal"]:
-		var p: Node = hub.get_node_or_null(nm) if hub != null else null
-		var vp: SubViewport = p.get_node_or_null("PortalView") as SubViewport if p != null else null
-		parts.append("%s=%s" % [nm, ("%dx%d/upd%d" % [vp.size.x, vp.size.y, vp.render_target_update_mode]) if vp != null else "无"])
 	var j: Node = m.get_node_or_null("SpaceJump")
 	var sub: Variant = j.get("_sub") if j != null else null
 	parts.append("SpaceJump=%s" % (("%dx%d/upd%d" % [(sub as SubViewport).size.x, (sub as SubViewport).size.y, (sub as SubViewport).render_target_update_mode])

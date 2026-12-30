@@ -7,7 +7,7 @@ extends SceneTree
 ##   · 贴图缩到表里给的边长，全部拼进一张图集（WebP）；UV 改写到图集上；
 ##   · 脚底对齐 y = 0、水平居中，按表里的 k / len / h 定大小；
 ##   · 顶点吸附到 2 毫米、法线 1/64、UV 1/4096 再 gzip（照样是 float32，运行时一行原生解出来，不用脚本循环）。
-## 输出（旧金山内容包）：content/map_sfgate/data/props.json（模型表）、props_geo.bin.gz（几何）、props_atlas.bin（图集，WebP 字节）。
+## 输出（旧金山内容包）：content/map_sfgate/data/props.json（模型表）、props_geo.bin.gz（几何）、textures/props_atlas.webp（图集，导入后随 PCK 挂载）。
 ## 运行时：scripts/sfgate/sf_models.gd 读。
 ##
 ## 用法（要真渲染器取贴图，别 --headless）：
@@ -151,7 +151,10 @@ func _run() -> void:
 	var f := FileAccess.open(out_dir + "props_geo.bin.gz", FileAccess.WRITE)
 	f.store_buffer(gz)
 	f.close()
-	f = FileAccess.open(out_dir + "props_atlas.bin", FileAccess.WRITE)
+	# PF-155：图集要走普通纹理导入才能离线压缩并生成多级纹理，不能再按原始数据外置一份。
+	var texture_dir := ContentPack.pack_dir("map_sfgate").path_join("textures/")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(texture_dir))
+	f = FileAccess.open(texture_dir + "props_atlas.webp", FileAccess.WRITE)
 	f.store_buffer(webp)
 	f.close()
 	f = FileAccess.open(out_dir + "props.json", FileAccess.WRITE)

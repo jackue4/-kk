@@ -5,6 +5,8 @@ extends Node3D
 ## 起飞：希区柯克变焦（FOV 加宽的同时推近，主体大小不变、背景被"拉走"），结束后镜头弹开拉远。
 ## 所有强度都乘以境界的 fx 系数，境界越高越夸张。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const BASE_FOV := 62.0
 const MAX_FOV := 118.0
 const SENS := 0.0025
@@ -66,7 +68,10 @@ var cine_fov := BASE_FOV
 ##   yaw（2026-12-08：只绕取景中心转视角，弧度，+ = 机位绕到右边、往左看；yaw 本身不动 —— 瞄准要按这个量扣回去，见 unyaw_ray）
 ##   focus（Node3D：双人取景，取景中心往两人中点挪、按距离拉远、快出画时轻轻转过去）· follow（Node3D：取景中心换成它）· rate（过渡快慢，缺省 4）
 const REQ_ZERO := {"dist": 1.0, "height": 0.0, "side": 0.0, "fov": 0.0, "roll": 0.0, "pitch": 0.0, "lag": 0.0, "yaw": 0.0}
+# 空闲时每帧都要问镜头请求，缺省值只读，避免反复分配空字典。
+const NO_CAM_REQ := {}
 var req := REQ_ZERO.duplicate()      # 平滑后正在生效的量（自检读它）
+var _req_home := true                # req 是否全回到缺省值。只有 _req_tick 会改 req，改完那一帧重判，平时不必每帧比整个字典（PF-182）
 var req_focus_k := 0.0               # 双人取景的权重（0~1）
 var req_follow_k := 0.0              # 取景中心交给 follow 节点的程度（0~1）
 var _req_piv := Vector3.ZERO         # 上一帧的取景中心（unyaw_ray 绕它转回去）
@@ -253,6 +258,19 @@ const OCCL_HEAD := 0.35       # 从取景中心再往上这么多（约头顶）
 const OCCL_MIN := 0.9         # 被挡时镜头最近拉到离取景中心这么远
 const OCCL_OUT := 3.5         # 不挡了以后按这个速率（1/秒，指数）退回原来的距离
 var _occ_d := -1.0            # 现在允许的镜头距离（-1 = 不限制）
+## PF-182：occl_fn 所属的对象可以另给两个加速入口，没给就照旧逐点问，结果一样。
+##   occl_march(start, soff, n, margin, from, own, own_solid) -> int  整条线一次走完，返回第一个挡住的是第几个点（从 1 数），没挡 = 0
+##   occl_rev(from, to) -> int  这条线附近会挡镜头的东西的版本号，变了就重算；-1 = 正在变（列车经过、墙刚打开），这一帧不能复用
+const OCC_SAME := 1.0e-5      # 机位、取景中心、主角各挪不到 3 毫米（平方）算没动。和算结果那一帧比，不会越攒越多
+var _occ_fn := Callable()     # 下面两个入口是按哪个 occl_fn 找的
+var _occ_march := Callable()
+var _occ_ask := Callable()
+var _occ_free := Callable()   # 看穿层接管时关卡给的快查：这条线肯定没挡（city_level.gd 的 occl_clear）
+var _occ_rev := -1            # 存着的结果是哪个版本的（-1 = 没有）
+var _occ_at: Array[Vector3] = [Vector3.INF, Vector3.INF, Vector3.INF]      # 当时的取景中心、机位、主角
+var _occ_step := 0.0
+var _occ_allow := -1.0        # 当时允许的距离（-1 = 没挡）
+var _occ_off := false         # 回退对照：每帧逐点重算。镜头跨关卡常驻，换关卡（occl_fn 变了）时重读开关
 ## 2026-11-21 手机滑屏转镜头的平滑（用户：「手机端滑动屏幕的时候有点卡顿，没有插值过渡」）。
 ## 以前触屏拖动当帧把 yaw / pitch 直接加到位：手指的采样和画面帧对不齐（手机常见 120 帧画面配 60 Hz 触摸、掉到 40 多帧时一帧收两次、
 ## 网页里慢慢滑一次只挪一两个整像素），于是画面这一帧不动、下一帧跳两格，看着一格一格的。
@@ -410,6 +428,8 @@ func snap(new_yaw: float, new_pitch: float, new_zoom: float) -> void:
 	_fly_piv = Vector3.INF
 	_fly_left = 0.0
 	_fly_u = 0.0
+	req_follow_k = 0.0      # 招式请的「跟着这一点」是老地方的，换了地方还慢慢放开就会从那儿一路飞过来
+	req_focus_k = 0.0
 
 
 func add_trauma(v: float) -> void:
@@ -503,19 +523,22 @@ func slam(power: float) -> void:
 
 ## 2026-12-02 凡阶 3C：问传承 kit 要软镜头请求，各量平滑过去（见 REQ_ZERO 那段说明）
 func _req_tick(dt: float) -> void:
-	var rq: Dictionary = {}
+	var rq: Dictionary = NO_CAM_REQ
 	var kt: Node = target.kit
-	if kt != null and is_instance_valid(kt) and kt.has_method("cam_req"):
+	# 主角停着时（断线、载入）招式不走了，它那份请求停在老地方，不能听
+	if kt != null and is_instance_valid(kt) and target.process_mode != Node.PROCESS_MODE_DISABLED and kt.has_method("cam_req"):
 		var r: Variant = kt.call("cam_req")
 		if r is Dictionary:
 			rq = r
-	if rq.is_empty() and req_focus_k <= 0.0 and req_follow_k <= 0.0 and req == REQ_ZERO:
+	if rq.is_empty() and req_focus_k <= 0.0 and req_follow_k <= 0.0 and _req_home:
 		return      # 没人请求、也都回位了：什么都不算（结果和没有这个接口时一模一样）
 	var w := 1.0 - exp(-maxf(float(rq.get("rate", 4.0)), 0.1) * dt)
-	for key: String in REQ_ZERO.keys():
+	# 只改 req，常量键的顺序不变，过渡时不必每帧复制一份键数组。
+	for key: String in REQ_ZERO:
 		var tv := float(rq.get(key, REQ_ZERO[key]))
 		var v := lerpf(float(req[key]), tv, w)
 		req[key] = tv if absf(v - tv) < 0.0005 else v
+	_req_home = req == REQ_ZERO
 	var fn: Variant = rq.get("focus")
 	var fv := is_instance_valid(fn) and fn is Node3D and (fn as Node3D).is_inside_tree()      # 先判有效：kit 交来的节点可能已经释放（对它用 is 会报错，网页版整页崩）
 	if fv:
@@ -530,7 +553,8 @@ func _req_tick(dt: float) -> void:
 
 
 # 对照只回退第二轮的同帧去重，保留 PF-98 的遮挡采样步长。
-static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+# 总开关与单项对照需共用PF-98b 的取值。
+static var _pf98b_base: bool = PerfFlags.baseline("PF-98b")
 
 
 func _process(dt: float) -> void:
@@ -779,14 +803,17 @@ func _process(dt: float) -> void:
 	var pos := pivot + b * Vector3(1.25 * _shoulder - be * BOOST_LAG_S * _boost_dir.x + float(req["side"]) - (FLY_SIDE * fe + FLY_SIDE_K * fly_lag) * _fly_s + AIR_SIDE * ak, 0.3 + 0.25 * _shoulder - FLY_DROP * fe - AIR_DROP * ak,
 			_dist * (1.0 - _push) * (1.0 + 0.12 * _air_k) * (1.0 + pull) * vdist * rq_dist * (1.0 + _air_sep))
 	pos = _occlude(pivot, pos, dt)
-	pos.y = maxf(pos.y, 0.25)
-	if floor_fn.is_valid():
-		pos.y = maxf(pos.y, float(floor_fn.call(pos.x, pos.z)) + FLOOR_GAP)
-	global_transform = Transform3D(b, pos)
+	# 站着不动时机位、转角、视野都没变，不重写：写一次就要通知整棵子树和渲染那边
+	var xf := Transform3D(b, pos)
+	if global_transform != xf:
+		global_transform = xf
 	_eye = pos
 	fly_roll = FLY_ROLL * _fly_s * fe
-	cam.rotation = Vector3(sx, sy, sz + float(req["roll"]) - fly_roll)      # roll：2026-12-02 凡阶 3C（滑翔压坡 / 冲浪压弯 / 旋风轻摆）；空战飞扑往飞的那一侧压
-	cam.fov = fov_now
+	var tilt := Vector3(sx, sy, sz + float(req["roll"]) - fly_roll)
+	if cam.rotation != tilt:
+		cam.rotation = tilt      # roll：2026-12-02 凡阶 3C（滑翔压坡 / 冲浪压弯 / 旋风轻摆）；空战飞扑往飞的那一侧压
+	if absf(cam.fov - fov_now) > 0.0001:
+		cam.fov = fov_now
 	if _pf98b_base:
 		boost_len = minf(_boost_dir.length(), 1.0)
 	blur_strength = maxf(blur_strength, 0.22 * be * boost_len)
@@ -808,36 +835,25 @@ func _occlude(from: Vector3, to: Vector3, dt: float) -> Vector3:
 	var full := off.length()
 	if not fn.is_valid() or full < 0.01 or cine_k >= 0.999:
 		_occ_d = -1.0
-		return to
-	# 主城的实心格是 2 米一格、比楼的实际墙面大一圈，主角贴墙站时自己脚下那格也可能被记成实心：那一格当可通行
-	var own := float(fn.call(from.x, from.z))
-	var own_solid := own > from.y
-	var start := from + Vector3(0.0, OCCL_HEAD, 0.0)
-	var soff := to - start
-	var n := clampi(int(full / occl_step), 8, int(16.0 / occl_step))     # 每 occl_step 米采一个点（方块 1 米一格时 0.25，交角处不漏）
+		# 演出、短视线等跳过遮挡的分支仍要做最终地面限高。
+		return _limit_floor(to)
+	var rev := _occ_version(from, to)
+	var me := target.global_position if target != null else from
+	# 贴墙回缩和最终校验共用同一条视线，避免在窄缝里每退一步都重复除法。
+	var dir := off / full
 	var allow := full
-	for i in range(1, n + 1):
-		var t := float(i) / float(n)
-		var q := start + soff * t
-		# 遮挡采样循环通常要跑几十次，直接在循环里判同一条规则，省去逐点的脚本调用。
-		var hit: bool
-		if _pf98b_base:
-			hit = _occ_hit(fn, q, OCCL_MARGIN, from, own, own_solid)
-		else:
-			var h: float = float(fn.call(q.x, q.z))
-			hit = not (own_solid and absf(h - own) < 0.01 and Vector2(q.x - from.x, q.z - from.z).length() < 2.0) \
-					and h > q.y - OCCL_MARGIN
-		if hit:
-			allow = maxf(full * float(i - 1) / float(n) - 0.25, OCCL_MIN)
-			# 贴墙 / 窄缝里：机位落在地面高度函数比它还高的格子上时，下面「不低于地面」会把镜头一帧顶上崖顶 —— 继续往里收到不会被顶的地方。
-			# 只按 floor_fn 判：主城的楼不在 floor_fn 里（不会被顶），它的实心格又比楼的实际墙面大一圈，按 occl_fn 判会把镜头收进主角身体里
-			var ff := floor_fn if floor_fn.is_valid() else fn
-			while allow > 0.3:
-				var c := from + off / full * allow
-				if float(ff.call(c.x, c.z)) + FLOOR_GAP <= c.y:
-					break
-				allow -= 0.2
-			break
+	if rev >= 0 and rev == _occ_rev and occl_step == _occ_step and from.distance_squared_to(_occ_at[0]) < OCC_SAME \
+			and to.distance_squared_to(_occ_at[1]) < OCC_SAME and me.distance_squared_to(_occ_at[2]) < OCC_SAME:
+		if _occ_allow >= 0.0:
+			allow = _occ_allow
+	else:
+		allow = _occ_scan(fn, from, to, full, dir)
+		_occ_rev = rev
+		_occ_step = occl_step
+		_occ_at[0] = from
+		_occ_at[1] = to
+		_occ_at[2] = me
+		_occ_allow = allow if allow != full else -1.0
 	var k := 1.0 - exp(-OCCL_OUT * dt)
 	if allow < full - 0.01:
 		_occ_d = allow if (_occ_d < 0.0 or allow < _occ_d) else lerpf(_occ_d, allow, k)
@@ -851,17 +867,105 @@ func _occlude(from: Vector3, to: Vector3, dt: float) -> Vector3:
 	var ff2 := floor_fn if floor_fn.is_valid() else fn
 	var d_now := full if _occ_d < 0.0 else minf(_occ_d, full)
 	var moved := false
+	# 末次复核常落在最终机位，保留本次查询即可，跨帧或更换地块后必须重算。
+	var c2 := Vector3.INF
+	var floor_y := 0.0
 	while d_now > 0.3:
-		var c2 := from + off / full * d_now
-		if float(ff2.call(c2.x, c2.z)) + FLOOR_GAP <= c2.y + 1.0:
+		c2 = from + dir * d_now
+		floor_y = float(ff2.call(c2.x, c2.z)) + FLOOR_GAP
+		if floor_y <= c2.y + 1.0:
 			break
 		d_now -= 0.2
 		moved = true
 	if moved:
 		_occ_d = maxf(d_now, 0.3)
-	if _occ_d < 0.0 or _occ_d >= full - 0.01:
-		return to
-	return from + off / full * _occ_d
+	var pos := to if _occ_d < 0.0 or _occ_d >= full - 0.01 else from + dir * _occ_d
+	return _limit_floor(pos, c2, floor_y)
+
+
+## 场景版本。关卡没给 occl_rev 时一直是 -1，等于每帧都重算
+func _occ_version(from: Vector3, to: Vector3) -> int:
+	if occl_fn != _occ_fn:
+		_occ_fn = occl_fn
+		_occ_rev = -1
+		_occ_off = PerfFlags.baseline("PF-182", OS.get_cmdline_user_args())
+		var who := occl_fn.get_object() if occl_fn.is_valid() and not _occ_off else null
+		_occ_march = Callable(who, &"occl_march") if who != null and who.has_method(&"occl_march") else Callable()
+		# 城里的看穿层（cl_wall.gd）接管 occl_fn 后只认地形、瓦砾和山体，自己没有版本号：问它那一关要。关卡的版本管得更宽，不会漏
+		var by := who
+		if who != null and not who.has_method(&"occl_rev"):
+			var lv: Variant = who.get(&"level")
+			by = lv as Object if is_instance_valid(lv) else null
+		_occ_ask = Callable(by, &"occl_rev") if by != null and by.has_method(&"occl_rev") else Callable()
+		_occ_free = Callable(by, &"occl_clear") if by != null and by != who and occl_fn.get_method() == &"_cam_h" and by.has_method(&"occl_clear") else Callable()
+	return int(_occ_ask.call(from, to)) if _occ_ask.is_valid() else -1
+
+
+## 沿「取景中心 → 机位」采样，返回镜头能退到多远（没挡 = full）
+func _occ_scan(fn: Callable, from: Vector3, to: Vector3, full: float, dir: Vector3) -> float:
+	var start := from + Vector3(0.0, OCCL_HEAD, 0.0)
+	var soff := to - start
+	var n := clampi(int(full / occl_step), 8, int(16.0 / occl_step))     # 每 occl_step 米采一个点（方块 1 米一格时 0.25，交角处不漏）
+	var first := 1
+	if _occ_march.is_valid():
+		# 脚下那格只会把挡住改判成不挡。先不管它走一遍，一个点都没挡就不用再问脚下
+		first = int(_occ_march.call(start, soff, n, OCCL_MARGIN, from, 0.0, false))
+		if first <= 0:
+			return full
+	elif not _pf98b_base:
+		if _occ_free.is_valid() and bool(_occ_free.call(start, to, OCCL_MARGIN)):
+			return full
+		# 没有整条线的入口也一样：先逐点找第一个挡住的，一路通就不用问脚下、也不用进下面那圈
+		while first <= n:
+			var q0 := start + soff * (float(first) / float(n))
+			if float(fn.call(q0.x, q0.z)) > q0.y - OCCL_MARGIN:
+				break
+			first += 1
+		if first > n:
+			return full
+	# 主城的实心格是 2 米一格、比楼的实际墙面大一圈，主角贴墙站时自己脚下那格也可能被记成实心：那一格当可通行
+	var own := float(fn.call(from.x, from.z))
+	var own_solid := own > from.y
+	var allow := full
+	if own_solid and _occ_march.is_valid():
+		first = int(_occ_march.call(start, soff, n, OCCL_MARGIN, from, own, true))
+		if first <= 0:
+			return full
+	for i in range(first, n + 1):
+		var t := float(i) / float(n)
+		var q := start + soff * t
+		# 遮挡采样循环通常要跑几十次，直接在循环里判同一条规则，省去逐点的脚本调用。
+		var hit: bool
+		if _occ_march.is_valid():
+			hit = true      # 整条线已经走过，第一个点就是挡住的那个
+		elif _pf98b_base:
+			hit = _occ_hit(fn, q, OCCL_MARGIN, from, own, own_solid)
+		else:
+			var h: float = float(fn.call(q.x, q.z))
+			hit = not (own_solid and absf(h - own) < 0.01 and Vector2(q.x - from.x, q.z - from.z).length() < 2.0) \
+					and h > q.y - OCCL_MARGIN
+		if hit:
+			allow = maxf(full * float(i - 1) / float(n) - 0.25, OCCL_MIN)
+			# 贴墙 / 窄缝里：机位落在地面高度函数比它还高的格子上时，下面「不低于地面」会把镜头一帧顶上崖顶 —— 继续往里收到不会被顶的地方。
+			# 只按 floor_fn 判：主城的楼不在 floor_fn 里（不会被顶），它的实心格又比楼的实际墙面大一圈，按 occl_fn 判会把镜头收进主角身体里
+			var ff := floor_fn if floor_fn.is_valid() else fn
+			while allow > 0.3:
+				var c := from + dir * allow
+				if float(ff.call(c.x, c.z)) + FLOOR_GAP <= c.y:
+					break
+				allow -= 0.2
+			break
+	return allow
+
+
+# 只复用完全相同的水平坐标。距离还原有浮点误差，窄缝触底时也可能已退到另一个点。
+func _limit_floor(pos: Vector3, sample := Vector3.INF, floor_y := 0.0) -> Vector3:
+	pos.y = maxf(pos.y, 0.25)
+	if floor_fn.is_valid():
+		if _pf98b_base or pos.x != sample.x or pos.z != sample.z:
+			floor_y = float(floor_fn.call(pos.x, pos.z)) + FLOOR_GAP
+		pos.y = maxf(pos.y, floor_y)
+	return pos
 
 
 

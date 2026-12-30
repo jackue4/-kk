@@ -175,15 +175,6 @@ func _run() -> void:
 		dummies.append(d)
 	await wait(0.4)
 	say("英雄 %s（%s），基数 %.0f" % [hid, HeroDefs.hero_name(hid), player.hero_base()])
-	if _only.has("gather"):
-		await _gather()
-	for ck: String in ["cs", "csu", "csd"]:
-		if _only.has(ck):
-			await _charge(ck, false)
-	if _only.has("clash"):
-		await _clash("clash", false, 1.0)
-	if _only.has("clashw"):
-		await _clash("clashw", false, 0.3)      # 对面那道只蓄了三成：不对冲，被我这道劈碎
 	if _want("m1"):
 		await _m1("m1", false)
 	if _only.has("m1burst"):
@@ -201,14 +192,10 @@ func _run() -> void:
 	for i in 4:
 		if _want(keys[i]):
 			await _skill(i, keys[i], false)
-	if _want("awk") or _want("ae") or _want("az") or _want("aq") or _want("ar") or _want("am1") or _only.has("acs") or _only.has("aclash"):
+	if _want("awk") or _want("ae") or _want("az") or _want("aq") or _want("ar") or _want("am1"):
 		await _awaken()
 		if _want("am1"):
 			await _m1("am1", true)
-		if _only.has("acs"):
-			await _charge("acs", true)
-		if _only.has("aclash"):
-			await _clash("aclash", true, 1.0)
 		for i in 4:
 			if _want("a" + keys[i]):
 				_keep_awake()
@@ -422,102 +409,6 @@ func _chain_press() -> void:
 				player.kit.call("press", 0)
 
 
-## 蓄力（--tsb-only=cs / csu / csd / acs 才跑）：蓄满松手，连拍。cs 平、csu 上挑、csd 下劈，acs = 觉醒中的
-func _charge(tag: String, aw: bool) -> void:
-	_reset()
-	_park(12.0)
-	await wait(0.5)
-	if aw:
-		_keep_awake()
-	var air := player.air
-	air.demo_heavy("up" if tag == "csu" else ("down" if tag == "csd" else "fwd"), 0.75)
-	await wait(0.45)
-	await snap(tag + "_chg")
-	var g := 0
-	while air.state == air.A.CHARGE and g < 240:
-		g += 1
-		await get_tree().process_frame
-	say("%s 松手：招 %s，状态 %s" % [tag, air.move_id, air.state_name()])
-	g = 0
-	while not bool(air.get("_hit_done")) and air.state == air.A.ATTACK and g < 240:
-		g += 1
-		await get_tree().process_frame
-	var th := Time.get_ticks_msec()
-	var marks: Array = [0.02, 0.08, 0.16, 0.26, 0.38, 0.52, 0.7, 0.9, 1.15, 1.4]
-	var k := 0
-	while k < marks.size():
-		if (Time.get_ticks_msec() - th) * 0.001 >= float(marks[k]):
-			k += 1
-			await snap("%s_%d" % [tag, k])
-		else:
-			await get_tree().process_frame
-	await wait(0.6)
-	say("%s：打掉 %s 单位（左 / 中 / 右），连击 %d" % [tag, _dealt(), air.combo])
-	flush()
-	await wait(0.4)
-
-
-## 蓄力刀光对冲（--tsb-only=clash / clashw / aclash 才跑）：我蓄满放一道，同时在前面 22 米处迎面放一道「别人的」（只画的那种，
-## 就是联机里对面放的那道在我这边的样子，蓄力 foe_k），连拍相持 → 黑白 → 炸开
-func _clash(tag: String, aw: bool, foe_k: float) -> void:
-	_reset()
-	_park(16.0)
-	await wait(0.5)
-	if aw:
-		_keep_awake()
-	var air := player.air
-	var kit: Node = player.kit
-	var Cl: GDScript = load("res://scripts/heroes/cg_clash.gd")
-	var n0 := int(Cl.get("played"))
-	air.demo_heavy("fwd", 0.75)
-	var g := 0
-	while air.state == air.A.CHARGE and g < 240:
-		g += 1
-		await get_tree().process_frame
-	g = 0
-	while not bool(air.get("_hit_done")) and air.state == air.A.ATTACK and g < 240:
-		g += 1
-		await get_tree().process_frame
-	var d: Vector3 = kit.call("aim_dir", air.target)
-	# 平时那道不贯穿、会打在木桩上：放在木桩靠我这一侧（木桩在 16 米）；觉醒的贯穿，放远一点
-	var from: Vector3 = player.center() + d * (22.0 if aw else 13.0)
-	var sw: Vector3 = kit.call("cs_swing", -d, "fwd")
-	kit.call("cs_wave", from, -d, sw, foe_k, aw, Realm.line_color(player.realm), null, Callable())
-	var th := Time.get_ticks_msec()
-	var marks: Array = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95, 1.02, 1.1, 1.2, 1.35, 1.55, 1.8]
-	var k := 0
-	while k < marks.size():
-		if (Time.get_ticks_msec() - th) * 0.001 >= float(marks[k]):
-			k += 1
-			await snap("%s_%02d" % [tag, k])
-		else:
-			await get_tree().process_frame
-	await wait(0.6)
-	say("%s：对冲了 %d 回（带镜头累计 %d），打掉 %s 单位，镜头接管 %.2f" % [tag, int(Cl.get("played")) - n0, int(Cl.get("cine_n")), _dealt(), player.cam.cine_k])
-	flush()
-	await wait(0.4)
-
-
-## 攒气（--tsb-only=gather 才跑）：按住聚气 1.9 秒，每 0.1 秒拍一张（看灵气一圈圈往身上收）
-func _gather() -> void:
-	_reset()
-	_park(5.0)
-	await wait(0.5)
-	player.air.awaken = 0.0
-	player.air.demo_gather = true
-	var t0 := Time.get_ticks_msec()
-	var n := 0
-	while Time.get_ticks_msec() - t0 < 1900 and n < 20:
-		if Time.get_ticks_msec() - t0 >= n * 100:
-			await snap("gather_%02d" % n)
-			n += 1
-		else:
-			await get_tree().process_frame
-	say("攒气：状态 %s，觉醒槽 %.0f" % [player.air.state_name(), player.air.awaken])
-	player.air.demo_gather = false
-	await wait(0.5)
-
-
 func _awaken() -> void:
 	_reset()
 	_park(5.0)
@@ -525,10 +416,10 @@ func _awaken() -> void:
 	player.air.awaken = 100.0
 	var ok := false
 	if _use_input:
-		_fire("gather", true)
+		_fire("awaken", true)
 		await get_tree().process_frame
 		await get_tree().process_frame
-		_fire("gather", false)
+		_fire("awaken", false)
 		ok = player.air.awake_t > 0.0
 	else:
 		ok = player.air.press_awaken()
@@ -549,7 +440,7 @@ func _awaken() -> void:
 	await wait(0.4)
 
 
-## 真人打过来的那一下附带的东西（破防 / 硬直 / 冻结）在受击方生不生效：不起联机，直接照 net.gd 的 _hit 那样写 Combat.net_ext 再调受击。
+## 真人打过来的那一下附带的东西（硬直 / 冻结）在受击方生不生效：不起联机，直接照 net.gd 的 _hit 那样写 Combat.net_ext 再调受击。
 ## --tsb-only=net 才跑
 func _net_ext_check() -> void:
 	const Combat := preload("res://scripts/combat.gd")
@@ -562,44 +453,25 @@ func _net_ext_check() -> void:
 	var ev := {}
 	player.melee.combat_event.connect(func(k: String, _i: Dictionary) -> void:
 		ev[k] = int(ev.get(k, 0)) + 1)
-	# 1 护体中挨一下普通的：挡下
-	Input.action_press("guard")
-	air.press_guard()
-	await wait(0.4)      # 过了瞬身的窗口
-	var r1: int = air.receive_attack(src, {"dmg": 5.0, "dir": -fwd, "kb": 4.0, "heavy": false, "contact": player.center() + fwd * 0.6})
-	var st1: String = air.state_name()
-	await wait(0.5)
-	# 2 护体中挨一下带破防的（过网的附加表）：护体被破开
-	if air.state != air.A.GUARD:
-		air.press_guard()
-		await wait(0.4)
-	Combat.net_ext = {"brk": true}
-	var r2: int = air.receive_attack(src, {"dmg": 5.0, "dir": -fwd, "kb": 4.0, "heavy": false, "contact": player.center() + fwd * 0.6})
-	Combat.net_ext = {}
-	var st2: String = air.state_name()
-	Input.action_release("guard")
-	air.release_guard()
-	await wait(1.6)
-	# 3 带硬直的一下：受击要定够 0.9 秒左右
+	# 1 带硬直的一下：受击要定够 0.9 秒左右
 	Combat.net_ext = {"pstun": 0.9}
 	air.receive_attack(src, {"dmg": 3.0, "dir": -fwd, "kb": 2.0, "heavy": false, "contact": player.center()})
 	Combat.net_ext = {}
 	var d3: float = await _hurt_secs(3.0)
 	await wait(1.2)
-	# 4 带冻结的一下：定 1.2 秒、不被推走
+	# 2 带冻结的一下：定 1.2 秒、不被推走
 	var p4 := player.global_position
 	Combat.net_ext = {"freeze": 1.2}
 	air.receive_attack(src, {"dmg": 3.0, "dir": -fwd, "kb": 9.0, "heavy": false, "contact": player.center()})
 	Combat.net_ext = {}
 	var d4: float = await _hurt_secs(4.0)
 	var moved := player.global_position.distance_to(p4)
-	# 5 不带附加的一下：还是原来的 0.34 秒左右
+	# 3 不带附加的一下：还是原来的 0.34 秒左右
 	await wait(1.2)
 	air.receive_attack(src, {"dmg": 3.0, "dir": -fwd, "kb": 2.0, "heavy": false, "contact": player.center()})
 	var d5: float = await _hurt_secs(3.0)
-	say("过网附加：护体挡普通的=%d（%s）· 带破防=%d（%s）· 硬直 0.9 → 实际 %.2f 秒 · 冻结 1.2 → 实际 %.2f 秒（挪了 %.2f 米）· 不带 → %.2f 秒；事件 %s" % [r1, st1, r2, st2,
-			d3, d4, moved, d5, str(ev)])
-	var ok := r1 == 1 and st2 != st1 and int(ev.get("air_crushed", 0)) >= 1 and d3 > 0.6 and d4 > 0.9 and moved < 1.0 and d5 < 0.6
+	say("过网附加：硬直 0.9 → 实际 %.2f 秒 · 冻结 1.2 → 实际 %.2f 秒（挪了 %.2f 米）· 不带 → %.2f 秒；事件 %s" % [d3, d4, moved, d5, str(ev)])
+	var ok := d3 > 0.6 and d4 > 0.9 and moved < 1.0 and d5 < 0.6
 	say("过网附加 " + ("PASS" if ok else "FAIL"))
 
 
@@ -614,7 +486,7 @@ func _hurt_secs(limit: float) -> float:
 
 # ---------- 2026-11-26 化龙果实的走查（全部 opt-in：--tsb-only=fruit,fe,fz,fq,fr,fawk,fae,faz,faq,far,fend）----------
 
-const FRUIT_TAGS := ["fruit", "fintro", "fbr", "fe", "fz", "fq", "fr", "fawk", "fae", "faz", "faq", "far", "fend", "flock", "faw2", "faw0", "fdmg", "fraid", "fcnt", "fdrop", "frider",
+const FRUIT_TAGS := ["fruit", "fintro", "fbr", "fe", "fz", "fq", "fr", "fawk", "fae", "faz", "faq", "far", "fend", "flock", "faw2", "faw0", "fdmg", "fraid", "fcnt", "frider",
 		"fawake2", "fgulp", "fsum", "fcine", "fen",
 		"fz_e", "fz_z", "fz_q", "fz_r", "fz_combo", "fz_aw", "fz_net", "fz_efly", "fz_look"]      # 2026-11-30 上古传承「金刚佛掌」（scripts/inherit/fozhang/fz_walk.gd；fz_net = 第二版的联机画面）
 
@@ -628,7 +500,6 @@ func _inh_set(lv_to: int, aw_to: int, xp_to := 0.0, cnt_to := 99) -> void:
 	e["xp"] = xp_to
 	e["aw"] = clampi(aw_to, 0, 4)
 	e["cnt"] = maxi(cnt_to, 0)
-	e["perm"] = false
 	InhStore.data()["bound"] = INH_ID
 	InhStore.data()["eq"] = INH_ID
 	var fr: Node = player.fruit
@@ -769,8 +640,6 @@ func _fruit_takes(keys: Array) -> void:
 		await _fruit_dmg_check()
 	if _only.has("fcnt"):
 		await _fruit_cnt_check()
-	if _only.has("fdrop"):
-		await _fruit_drops()
 	if _only.has("fraid"):
 		await _fruit_raid()      # 最后跑：结算完会回主城（之后的走查没有木桩 / 关卡了）
 
@@ -823,10 +692,10 @@ func _fruit_awaken() -> void:
 	var f0 := float(fr.get("fruit_t"))
 	var ok := false
 	if _use_input:
-		_fire("gather", true)
+		_fire("awaken", true)
 		await get_tree().process_frame
 		await get_tree().process_frame
-		_fire("gather", false)
+		_fire("awaken", false)
 		ok = player.air.awake_t > 0.0
 	else:
 		ok = player.air.press_awaken()
@@ -1645,263 +1514,14 @@ func _fruit_cnt_check() -> void:
 	await wait(0.4)
 
 
-## fdrop（要 --tsb-level=mulan；2026-11-27 上古传承 DESIGN §十三）：大世界地上的传承材料 / 碎片不用模型、用界面图标做公告板——
-## 三种材料 + 五阶碎片排一排拍近景（fdrop_near）/ 退远 40 米拍远景（fdrop_far：远处放大还认得出）；落地弹一下（fdrop_pop）；
-## 走近了自己吸过来记账（fdrop_fly，不占格、不用点拾取）；再杀一圈普通怪，掉在地上的传承物应是图标掉落（fdrop_mobs）
-func _fruit_drops() -> void:
-	var RaidData: GDScript = load("res://scripts/raid_data.gd")
-	var lvl: Variant = m.get("level")
-	var mgr: Variant = lvl.get("raid") if lvl != null else null
-	if mgr == null or not bool(mgr.get("running")):
-		say("fdrop FAIL：没有在跑的 raid_manager（要配 --tsb-level=mulan）")
-		return
-	await _inh_clean()
-	mgr.set("_credits", -1.0e9)
-	mgr.set("_rival_t", 1.0e9)
-	for mb: Variant in (mgr.get("_mobs") as Array).duplicate():
-		if is_instance_valid(mb):
-			(mgr.get("_mobs") as Array).erase(mb)
-			(mb as Node).queue_free()
-	for pk0: Variant in (mgr.get("_pickups") as Array).duplicate():
-		if is_instance_valid(pk0):
-			(pk0 as Node).queue_free()
-	(mgr.get("_pickups") as Array).clear()
-	player.set_realm(0, false)
-	var ri := int(mgr.get("region"))
-	var fwd: Vector3 = player.cam.flat_forward()
-	var o: Vector3 = player.global_position
-	# 2026-11-27 复核：远景要真看得见那一排（上一版远景整屏是一根树干）——四个方向里挑一个从 40 米外、抬高 6 米看过去不被挡的
-	var space := player.get_world_3d().direct_space_state
-	var dir_k := -1
-	for k in 4:
-		var dk := fwd.rotated(Vector3.UP, PI * 0.5 * float(k))
-		var row_c := o + dk * 7.5
-		row_c.y = float(mgr.call("_ground", row_c.x, row_c.z)) + 1.2
-		var eye := o - dk * 40.0
-		eye.y = float(mgr.call("_ground", eye.x, eye.z)) + 7.5
-		var rq := PhysicsRayQueryParameters3D.create(eye, row_c)
-		rq.exclude = [player.get_rid()]
-		if space.intersect_ray(rq).is_empty():
-			fwd = dk
-			dir_k = k
-			break
-	var side := fwd.cross(Vector3.UP).normalized()
-	var yaw := atan2(-fwd.x, -fwd.z)
-	var items: Array = []
-	for mk: Array in InhDefs.MATS:
-		items.append(InhDefs.mat_item(str(mk[0]), 1))
-	for t in 5:
-		items.append(InhDefs.shard_item(t, 1))
-	var made: Array = []
-	for i in items.size():
-		var q: Vector3 = o + fwd * 7.5 + side * (float(i) - 3.5) * 1.75
-		q.y = float(mgr.call("_ground", q.x, q.z))
-		mgr.call("_drop_item", q, items[i], 999.0)
-		made.append((mgr.get("_pickups") as Array).back())
-	var icon_ok := 0
-	for pk: Variant in made:
-		var has_icon := false
-		var has_model := false
-		for n: Node in (pk as Node).find_children("*", "MeshInstance3D", true, false):
-			var mo: Material = (n as MeshInstance3D).material_override
-			if mo is ShaderMaterial and (mo as ShaderMaterial).shader != null and (mo as ShaderMaterial).shader.resource_path.ends_with("inherit_drop_icon.gdshader"):
-				has_icon = true
-			elif not (mo is ShaderMaterial) and not ((n as MeshInstance3D).mesh is QuadMesh):
-				has_model = true
-		if has_icon and not has_model and bool(pk.call("is_inh")):
-			icon_ok += 1
-	player.cam.snap(yaw, player.cam.PITCH_DEFAULT, player.cam.zoom)
-	await wait(1.0)
-	await snap("fdrop_near")
-	# 远景：退 40 米、抬高 6 米往下看（远处放大从底边往上长：图标下半截不该再被地面切平）
-	var back: Vector3 = o - fwd * 40.0
-	back.y = float(mgr.call("_ground", back.x, back.z)) + 6.0
-	player.global_position = back
-	player.velocity = Vector3.ZERO
-	player.cam.snap(yaw, -0.2, player.cam.zoom)
-	var g_far := 0.0
-	while g_far < 1.0:
-		player.global_position = back      # 炼气在空中会往下掉：拍之前一直按在这个高度
-		player.velocity = Vector3.ZERO
-		await wait(0.1)
-		g_far += 0.1
-	await snap("fdrop_far")
-	say("fdrop 远景方向 %d（-1 = 四个方向都有遮挡，用原来的）" % dir_k)
-	player.global_position = o
-	player.velocity = Vector3.ZERO
-	player.cam.snap(yaw, player.cam.PITCH_DEFAULT, player.cam.zoom)
-	await wait(0.5)
-	# 落地弹一下（正常掉落的 grace 0.45：人离得远，不会被吸）
-	var pq: Vector3 = o + fwd * 4.0 + side * 8.0
-	pq.y = float(mgr.call("_ground", pq.x, pq.z))
-	mgr.call("_drop_item", pq, InhDefs.shard_item(3, 1), 0.45)
-	await wait(0.12)
-	await snap("fdrop_pop")
-	# 走近吸过来：前三件（三种材料）放开 grace，人站到第二件旁边 2.5 米
-	var m0 := (mgr.get("inh_mats") as Dictionary).duplicate()
-	for i in 3:
-		(made[i] as Node).set("grace", 0.0)
-	var near_q: Vector3 = (made[1] as Node3D).global_position - fwd * 2.5
-	near_q.y = float(mgr.call("_ground", near_q.x, near_q.z)) + 0.3
-	player.global_position = near_q
-	player.velocity = Vector3.ZERO
-	await wait(0.22)
-	await snap("fdrop_fly")
-	await wait(1.4)
-	var m1: Dictionary = mgr.get("inh_mats")
-	var got_all := true
-	for mk2: Array in InhDefs.MATS:
-		if int(m1.get(mk2[0], 0)) != int(m0.get(mk2[0], 0)) + 1:
-			got_all = false
-	var gone := 0
-	for i in 3:
-		if not is_instance_valid(made[i]) or (made[i] as Node).is_queued_for_deletion():
-			gone += 1
-	var listed := 0
-	for pk2: Variant in (mgr.get("near_loot") as Array):
-		if is_instance_valid(pk2) and bool(pk2.call("is_inh")):
-			listed += 1
-	await snap("fdrop_got")
-	# 2026-11-27 复核 ①：神识一扫扫过地上剩下的五片碎片——影子网格不该挂到图标 / 光晕那两片公告板上（它的影子不朝镜头，会画成斜着的大方片）
-	var ss_ghosts := -1
-	var ss: Variant = mgr.get("shenshi")
-	if ss != null:
-		player.global_position = o
-		player.velocity = Vector3.ZERO
-		player.cam.snap(yaw, player.cam.PITCH_DEFAULT, player.cam.zoom)
-		(ss as Node).set("cd_left", 0.0)
-		(ss as Node).call("scan")
-		await wait(0.8)
-		ss_ghosts = 0
-		for pk5: Variant in (mgr.get("_pickups") as Array):
-			if is_instance_valid(pk5) and bool(pk5.call("is_inh")):
-				for n5: Node in (pk5 as Node).find_children("*", "MeshInstance3D", true, false):
-					var mo5: Material = (n5 as MeshInstance3D).material_override
-					var own := mo5 is ShaderMaterial and (mo5 as ShaderMaterial).shader != null and (mo5 as ShaderMaterial).shader.resource_path.contains("inherit_drop_")
-					if n5.has_meta("shenshi_ghost") and not own:
-						ss_ghosts += 1
-		await snap("fdrop_ss")
-	# 复核 ②：空战悬在半空（脚离地 ~3.7 米、水平 3 米）也吸得到（以前按脚底的三维距离 4.2 米，悬空打怪的掉落都吸不到）
-	var hover_ok := false
-	var hq: Vector3 = o - side * 8.0
-	hq.y = float(mgr.call("_ground", hq.x, hq.z))
-	var lj0 := int((mgr.get("inh_mats") as Dictionary).get("lingjing", 0))
-	mgr.call("_drop_item", hq, InhDefs.mat_item("lingjing", 1), 0.0)
-	var r_keep := int(player.realm_idx)
-	var r_h := 0
-	while r_h < 9 and not player.is_light_mode():
-		r_h += 1
-		player.set_realm(r_h, false)
-	var air_in := bool(player.enter_air_combat())
-	var hp_pos := hq - fwd * 3.0 + Vector3.UP * 3.7
-	var g_h := 0.0
-	while g_h < 1.6:
-		player.global_position = hp_pos
-		player.velocity = Vector3.ZERO
-		await wait(0.1)
-		g_h += 0.1
-		if g_h > 0.25 and g_h < 0.36:
-			await snap("fdrop_hover")
-	var lj1 := int((mgr.get("inh_mats") as Dictionary).get("lingjing", 0))
-	hover_ok = air_in and lj1 == lj0 + 1
-	say("fdrop 神识扫过：挂到传承图标上的影子网格 %d 个（应 0）· 悬空吸取 %s：空战=%s 灵晶 %d → %d（脚离地 3.7 米、水平 3 米）" % [
-			ss_ghosts, "PASS" if hover_ok else "FAIL", str(air_in), lj0, lj1])
-	player.force_ground()
-	player.set_realm(r_keep, false)
-	# §十八：碎片分五阶记账——每阶记一堆（t + 1 个），局内账 inh_shards 的那一阶正好加这么多、别的阶不动
-	var sb0: Array = (mgr.get("inh_shards") as Array).duplicate()
-	for t3 in 5:
-		mgr.call("_take", InhDefs.shard_item(t3, t3 + 1), true)
-	var sb1: Array = mgr.get("inh_shards")
-	var tier_ok := sb1.size() == 5
-	for t3 in 5:
-		tier_ok = tier_ok and int(sb1[t3]) == int(sb0[t3]) + t3 + 1
-	say("fdrop 五阶碎片分账 %s：%s → %s（每阶 +1 / +2 / +3 / +4 / +5）· 名字 %s" % ["PASS" if tier_ok else "FAIL", str(sb0), str(sb1), InhDefs.shard_item(4, 1)["name"]])
-	# §二十五（12-08 碎片掉率 ×约 10）：① 顶部「获得」——接连捡到几阶碎片并成一条滚数「传承碎片 +7（灵 ×2 · 凡 ×5）」，只有一阶照旧「玄阶碎片 ×2」；
-	# ② 普通怪掉的同种碎片落在旁边已有的一堆附近（2.6 米内）就并进那一堆
-	var hud2: Variant = mgr.get("hud")
-	var feed_ok := false
-	var feed_s := "-"
-	if hud2 != null:
-		await wait(3.2)      # 前面的「获得」条都淡掉
-		var nf0 := int(hud2.get("n_feed"))
-		hud2.call("feed", InhDefs.shard_item(0, 3), 1)
-		await wait(0.3)
-		hud2.call("feed", InhDefs.shard_item(1, 2), 1)
-		await wait(0.3)
-		hud2.call("feed", InhDefs.shard_item(0, 2), 1)
-		await wait(0.25)
-		var nt: Node = hud2.get("_note")
-		var all0 := str(nt.call("text_of", "inh_shard"))      # 2026-12-09 右上角提示队列：「获得 传承碎片 +7 （灵 ×2 · 凡 ×5）」
-		await snap("fdrop_feed")
-		var one_row := int(hud2.get("n_feed")) == nf0 + 1
-		await wait(3.2)
-		hud2.call("feed", InhDefs.shard_item(2, 2), 1)
-		await wait(0.2)
-		var all1 := str(nt.call("text_of", "inh_shard"))
-		var single := all1.contains("玄阶碎片 ×2") and not all1.contains("（")
-		feed_ok = one_row and all0.contains("传承碎片 +7") and all0.contains("（灵 ×2 · 凡 ×5）") and single
-		var nm_t := all0
-		var cn_t := ""
-		var dt_t := ""
-		feed_s = "%s %s %s（一条=%s，单阶「%s」）" % [nm_t, cn_t, dt_t, str(one_row), all1]
-	var mq: Vector3 = o + side * 10.0 + fwd * 14.0
-	mq.y = float(mgr.call("_ground", mq.x, mq.z))
-	mgr.call("_drop_item", mq, InhDefs.shard_item(1, 1), 0.45)
-	var mpk: Node3D = (mgr.get("_pickups") as Array).back()
-	await wait(1.0)
-	var at: Vector3 = mpk.global_position
-	var mg_same := bool(mgr.call("_inh_merge", at + Vector3(0.8, 0.0, 0.6), InhDefs.shard_item(1, 2)))
-	var mg_other := bool(mgr.call("_inh_merge", at, InhDefs.shard_item(2, 1)))
-	var mg_far := bool(mgr.call("_inh_merge", at + Vector3(8.0, 0.0, 0.0), InhDefs.shard_item(1, 1)))
-	var merge_ok := mg_same and not mg_other and not mg_far and int((mpk.get("item") as Dictionary).get("n", 0)) == 3
-	say("fdrop §二十五 %s：获得条 %s · 地上并堆 同阶旁边=%s 别阶=%s 远处=%s → 那一堆 ×%d（应 3）" % ["PASS" if feed_ok and merge_ok else "FAIL", feed_s,
-			str(mg_same), str(mg_other), str(mg_far), int((mpk.get("item") as Dictionary).get("n", 0))])
-	# 杀一圈普通怪：掉在地上的传承物是图标掉落
-	player.global_position = o
-	player.velocity = Vector3.ZERO
-	for pk3: Variant in (mgr.get("_pickups") as Array).duplicate():
-		if is_instance_valid(pk3):
-			(pk3 as Node).queue_free()
-	(mgr.get("_pickups") as Array).clear()
-	var mobs := _raid_ring(mgr, RaidData, ri, 30, 0, 11.0)
-	await wait(0.5)
-	_raid_kill(mobs)
-	await wait(1.0)
-	var inh_n := 0
-	var other_n := 0
-	for pk4: Variant in (mgr.get("_pickups") as Array):
-		if is_instance_valid(pk4):
-			if bool(pk4.call("is_inh")):
-				inh_n += 1
-			elif not bool(pk4.call("is_chest")):
-				other_n += 1
-	player.cam.snap(yaw, -0.5, player.cam.zoom * 1.6)
-	await wait(0.6)
-	await snap("fdrop_mobs")
-	# §十四 掉率压低以后（普通怪一只约 2.5% 掉一件传承物）30 只的期望不到 1 件：期望 ≥ 3 件才要求至少见到一件
-	var p_none := 1.0
-	var md: Dictionary = InhDefs.DROPS["mob"]
-	for mm: Array in md.get("mats", []):
-		p_none *= 1.0 - float(mm[1])
-	p_none *= 1.0 - float((md.get("shard", [0.0, 0]) as Array)[0])
-	var exp_n := float(mobs.size()) * (1.0 - p_none)
-	say("fdrop 杀 %d 只普通怪：期望地上传承物 %.1f 件，实得 %d 件" % [mobs.size(), exp_n, inh_n])
-	var ok := icon_ok == items.size() and got_all and gone == 3 and listed == 0 and (inh_n >= 1 or exp_n < 3.0) and ss_ghosts == 0 and hover_ok and tier_ok and feed_ok and merge_ok
-	say("fdrop %s：图标掉落 %d/%d（无模型）· 走近吸走 %d/3、材料各 +1=%s、拾取卡片里列了 %d 件传承物 · 杀 %d 只普通怪：地上传承图标 %d 件、别的单件 %d 件 · 本局材料 %s 碎片 %s" % [
-			"PASS" if ok else "FAIL", icon_ok, items.size(), gone, str(got_all), listed, mobs.size(), inh_n, other_n, str(mgr.get("inh_mats")), str(mgr.get("inh_shards"))])
-	flush()
-	await wait(0.4)
-
-
-## fraid（要 --tsb-level=mulan）：大世界里化龙杀怪 → 熟练经验（传承中 / 虚弱期内才给、被境界压制 ×0.25）、头顶「传承熟练 +N」、
-## 精英的遗物里有兽骨（开箱直接记账、不进背包，提示带图标）→ 结算（--tsb-fraid-dead = 身死：材料 / 碎片留一半）→ 存档里化龙升级、材料入账
+## fraid（要 --tsb-level=有搜打撤的图）：化龙杀怪 → 熟练经验（传承中 / 虚弱期内才给、被境界压制 ×0.25）、头顶「传承熟练 +N」
+## → 结算（--tsb-fraid-dead = 身死，熟练照样全收）→ 存档里化龙升级
 func _fruit_raid() -> void:
 	var RaidData: GDScript = load("res://scripts/raid_data.gd")
 	var lvl: Variant = m.get("level")
 	var mgr: Variant = lvl.get("raid") if lvl != null else null
 	if mgr == null or not bool(mgr.get("running")):
-		say("fraid FAIL：没有在跑的 raid_manager（要配 --tsb-level=mulan）")
+		say("fraid FAIL：没有在跑的 raid_manager（要配 --tsb-level）")
 		return
 	var fr: Node = player.fruit
 	var dead := OS.get_cmdline_user_args().has("--tsb-fraid-dead")
@@ -1918,10 +1538,6 @@ func _fruit_raid() -> void:
 	_inh_set(1, 0, 285.0)           # Lv1 差 15 点到 Lv2
 	var lv0 := InhStore.lv(INH_ID)
 	var xp0 := InhStore.xp(INH_ID)
-	var m0 := {}
-	for mk: Array in InhDefs.MATS:
-		m0[mk[0]] = InhStore.mat(str(mk[0]))
-	var s0 := InhStore.shard_arr()      # §十八 五阶碎片
 	var ok_eat: bool = await _inh_eat()
 	var x_start := float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0))
 	# 一、化龙中：一圈 6 只普通 + 1 只精英
@@ -1932,11 +1548,6 @@ func _fruit_raid() -> void:
 		want += InhDefs.kill_exp(float(mb.get("xp_k")))
 	player.kit.call("press", 0)
 	await wait(0.3)
-	var pk_before: Array = (mgr.get("_pickups") as Array).duplicate()
-	var sg_pre := int((mgr.get("inh_mats") as Dictionary).get("shougu", 0))
-	var sh_pre := 0
-	for v0: Variant in (mgr.get("inh_shards") as Array):
-		sh_pre += int(v0)
 	_raid_kill(mobs)
 	var float_seen := false
 	var t0 := Time.get_ticks_msec()
@@ -1951,42 +1562,6 @@ func _fruit_raid() -> void:
 		else:
 			await get_tree().process_frame
 	var got1 := float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0)) - x_start
-	# 精英的遗物：兽骨 ×3 一定有；开箱 → 记账，不进背包
-	var chest: Node3D = null
-	for pk: Variant in (mgr.get("_pickups") as Array):
-		if is_instance_valid(pk) and str(pk.get("title")) == "精英的遗物":
-			chest = pk
-	var chest_inh := 0
-	if chest != null:
-		for it: Dictionary in (chest.get("items") as Array):
-			if str(it.get("kind", "")).begins_with("inh_"):
-				chest_inh += 1
-	# 2026-11-30 起本机的箱子掉出来那一刻就炸开（raid_manager.spill）、没有「精英的遗物」箱子了：认这一圈新落地的传承物（12-08 §二十五 补的）
-	var spilled := _new_inh_drops(mgr, pk_before) if chest == null else []
-	chest_inh += spilled.size()
-	var bag_n0 := (mgr.get("bag") as Array).size()
-	var sg0 := int((mgr.get("inh_mats") as Dictionary).get("shougu", 0))
-	if chest == null:
-		# 炸开的东西落在人旁边（4.2 米内）的已经自己吸过来记了账：从杀之前的数算起
-		var sh_now := 0
-		for v1: Variant in (mgr.get("inh_shards") as Array):
-			sh_now += int(v1)
-		chest_inh += (1 if sg0 > sg_pre else 0) + (1 if sh_now > sh_pre else 0)
-		sg0 = sg_pre
-	if chest != null:
-		player.global_position = chest.global_position + Vector3(1.2, 0.6, 0.0)
-		await wait(0.7)
-		mgr.call("pick_up", chest, -1)
-	for sp: Node3D in spilled:
-		if is_instance_valid(sp):
-			mgr.call("pick_up", sp, -1)
-	await wait(0.3)
-	await snap("fraid_chest")
-	var sg1 := int((mgr.get("inh_mats") as Dictionary).get("shougu", 0))
-	var bag_inh := 0
-	for it2: Dictionary in (mgr.get("bag") as Array):
-		if str(it2.get("kind", "")).begins_with("inh_"):
-			bag_inh += 1
 	# 二、虚弱期内也算；虚弱过了不算
 	fr.call("end", "time")
 	var mw := _raid_ring(mgr, RaidData, ri, 1, 0, 6.0)
@@ -2014,7 +1589,7 @@ func _fruit_raid() -> void:
 	await wait(0.2)
 	var got_s := float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0)) - xc
 	player.set_realm(0, false)
-	# 四、游荡首领：熟练 280；遗藏里兽骨 ×4、灵晶 ×3（古魂 / 碎片各 50%）
+	# 四、游荡首领：熟练 280
 	var bq: Vector3 = player.global_position + player.cam.flat_forward() * 8.0
 	bq.y = float(mgr.call("_ground", bq.x, bq.z))
 	var boss: Node3D = mgr.call("_spawn_mob", int((RaidData.get("REGIONS") as Array)[ri]["boss"]), ri, bq, false)
@@ -2022,49 +1597,18 @@ func _fruit_raid() -> void:
 	await wait(0.4)
 	var xd := float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0))
 	var is_boss := bool(boss.get("boss"))
-	var pk_b0: Array = (mgr.get("_pickups") as Array).duplicate()
 	_raid_kill([boss])
 	await wait(0.4)
 	var got_b := float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0)) - xd
-	var bchest: Node3D = null
-	for pk2: Variant in (mgr.get("_pickups") as Array):
-		if is_instance_valid(pk2) and str(pk2.get("title")).ends_with("的遗藏"):
-			bchest = pk2
-	var b_inh: Array = []
-	if bchest != null:
-		for it3: Dictionary in (bchest.get("items") as Array):
-			if str(it3.get("kind", "")).begins_with("inh_"):
-				b_inh.append("%s×%d" % [str(it3.get("name", "")), int(it3.get("n", 1))])
-		player.global_position = bchest.global_position + Vector3(1.2, 0.6, 0.0)
-		await wait(0.7)
-		mgr.call("pick_up", bchest, -1)
-		await wait(0.35)
-		await snap("fraid_boss")
-	else:
-		# 2026-11-30 起遗藏掉出来就炸开（spill）：认首领倒下后新落地的传承物，一件件拾取（12-08 §二十五 补的）
-		var bsp := _new_inh_drops(mgr, pk_b0)
-		for sp2: Node3D in bsp:
-			var it4: Dictionary = sp2.get("item")
-			b_inh.append("%s×%d" % [str(it4.get("name", "")), int(it4.get("n", 1))])
-		await wait(0.9)
-		await snap("fraid_boss")
-		for sp2: Node3D in bsp:
-			if is_instance_valid(sp2):
-				mgr.call("pick_up", sp2, -1)
-		await wait(0.35)
-	var bw: Array = (InhDefs.DROPS["boss_wander"] as Dictionary)["mats"]
-	var bj := "、".join(b_inh)
-	var boss_ok := is_boss and absf(got_b - 280.0) < 0.5 and b_inh.size() >= 2 and bj.contains("兽骨×%d" % int(bw[0][2])) and bj.contains("灵晶×%d" % int(bw[1][2]))      # 照 DROPS 表（§十四 改过数）
-	say("fraid 游荡首领 %s：熟练 +%.0f（应 +280）遗藏里传承物 %s" % ["PASS" if boss_ok else "FAIL", got_b, "、".join(b_inh)])
-	var run_v :=float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0))
+	await snap("fraid_boss")
+	var boss_ok := is_boss and absf(got_b - 280.0) < 0.5
+	say("fraid 游荡首领 %s：熟练 +%.0f（应 +280）" % ["PASS" if boss_ok else "FAIL", got_b])
+	var run_v := float((fr.get("run_exp") as Dictionary).get(INH_ID, 0.0))
 	var proj := int((mgr.get("_inh_proj") as Dictionary).get(INH_ID, 0))      # 局内提示过的等级（攒够了升 Lv2）
-	var bag_m: Dictionary = (mgr.get("inh_mats") as Dictionary).duplicate()
-	var bag_s: Array = (mgr.get("inh_shards") as Array).duplicate()
-	say("fraid 局内：杀 %d 只 熟练 +%.0f（应 +%d）飘字 %s · 精英遗物里传承物 %d 件、开箱兽骨 %d → %d、背包里传承物 %d 件（背包 %d → %d 件）· 虚弱期内 +%.0f、虚弱过了 +%.0f · 压制 +%.0f（应 +%d）· 本局材料 %s 碎片 %s · 熟练合计 %.0f" % [
-			mobs.size(), got1, want, str(float_seen), chest_inh, sg0, sg1, bag_inh, bag_n0, (mgr.get("bag") as Array).size(), got_weak, got_after, got_s, want_s,
-			str(bag_m), str(bag_s), run_v])
+	say("fraid 局内：杀 %d 只 熟练 +%.0f（应 +%d）飘字 %s · 虚弱期内 +%.0f、虚弱过了 +%.0f · 压制 +%.0f（应 +%d）· 熟练合计 %.0f" % [
+			mobs.size(), got1, want, str(float_seen), got_weak, got_after, got_s, want_s, run_v])
 	flush()
-	# 四、结算
+	# 五、结算
 	mgr.call("_finish", not dead)
 	await wait(0.9)
 	await snap("fraid_result")
@@ -2078,24 +1622,6 @@ func _fruit_raid() -> void:
 	var xp1 := InhStore.xp(INH_ID)
 	var tot0 := float(InhDefs.xp_total(lv0)) + xp0
 	var tot1 := float(InhDefs.xp_total(lv1)) + xp1
-	var mats_ok := true
-	var mline: Array = []
-	for mk2: Array in InhDefs.MATS:
-		var kk := str(mk2[0])
-		var n := int(bag_m.get(kk, 0))
-		var want_n := n if not dead else InhDefs.death_keep_mat(kk, n)
-		var have := InhStore.mat(kk) - int(m0[kk])
-		mline.append("%s +%d（局内 %d，应 +%d）" % [mk2[1], have, n, want_n])
-		if have != want_n:
-			mats_ok = false
-	for t2 in InhDefs.TIERS.size():      # §十八：每阶各自对账（身死：凡 / 灵 / 玄留一半向下取整，天 / 神向上取整）
-		var bn := int(bag_s[t2]) if t2 < bag_s.size() else 0
-		var want2 := bn if not dead else InhDefs.death_keep_shard(t2, bn)
-		var got2 := InhStore.shards(t2) - int(s0[t2])
-		if bn > 0 or got2 != 0:
-			mline.append("%s +%d（局内 %d，应 +%d）" % [InhDefs.shard_name(t2), got2, bn, want2])
-		if got2 != want2:
-			mats_ok = false
 	# 盘上的存档也写了（自检档）
 	var disk_ok := false
 	var disk_s := ""
@@ -2106,25 +1632,15 @@ func _fruit_raid() -> void:
 			var ih: Dictionary = js["inherit"]
 			var own: Dictionary = ih.get("owned", {})
 			var hl: Dictionary = own.get(INH_ID, {})
-			disk_s = "盘上 化龙 Lv%d xp %.0f 材料 %s" % [int(hl.get("lv", 0)), float(hl.get("xp", 0.0)), str(ih.get("mats", {}))]
-			disk_ok = int(hl.get("lv", 0)) == lv1 and absf(float(hl.get("xp", 0.0)) - xp1) < 0.5 and int((ih.get("mats", {}) as Dictionary).get("shougu", -1)) == InhStore.mat("shougu")
-	var el_sg := int(((InhDefs.DROPS["elite"] as Dictionary)["mats"] as Array)[0][2])      # 精英的兽骨（§十四：3 → 1）
-	var ok: bool = ok_eat and absf(got1 - float(want)) < 0.5 and float_seen and chest_inh >= 1 and sg1 >= sg0 + el_sg and bag_inh == 0 and got_weak > 0.5 and got_after < 0.5 \
-			and absf(got_s - float(want_s)) < 0.5 and absf(tot1 - tot0 - run_v) < 0.5 and lv1 == want_lv and proj == want_lv and want_lv >= 2 and boss_ok and mats_ok and disk_ok \
+			disk_s = "盘上 化龙 Lv%d xp %.0f" % [int(hl.get("lv", 0)), float(hl.get("xp", 0.0))]
+			disk_ok = int(hl.get("lv", 0)) == lv1 and absf(float(hl.get("xp", 0.0)) - xp1) < 0.5
+	var ok: bool = ok_eat and absf(got1 - float(want)) < 0.5 and float_seen and got_weak > 0.5 and got_after < 0.5 \
+			and absf(got_s - float(want_s)) < 0.5 and absf(tot1 - tot0 - run_v) < 0.5 and lv1 == want_lv and proj == want_lv and want_lv >= 2 and boss_ok and disk_ok \
 			and int(fr.call("take_exp").size()) == 0
-	say("fraid %s（%s）：熟练 Lv%d %.0f → Lv%d %.0f（累计 +%.0f，应 +%.0f；局内提示到 Lv%d）· %s · %s" % ["PASS" if ok else "FAIL", "身死" if dead else "撤离",
-			lv0, xp0, lv1, xp1, tot1 - tot0, run_v, proj, "　".join(mline), disk_s])
+	say("fraid %s（%s）：熟练 Lv%d %.0f → Lv%d %.0f（累计 +%.0f，应 +%.0f；局内提示到 Lv%d）· %s" % ["PASS" if ok else "FAIL", "身死" if dead else "撤离",
+			lv0, xp0, lv1, xp1, tot1 - tot0, run_v, proj, disk_s])
 	flush()
 	await wait(4.6)      # 结算页之后回主城
-
-
-## before 之后新落地的单件传承物（inh_mat / inh_shard 的图标掉落；箱子炸开 / 普通怪掉的都算）
-func _new_inh_drops(mgr: Variant, before: Array) -> Array:
-	var out: Array = []
-	for pk: Variant in (mgr.get("_pickups") as Array):
-		if is_instance_valid(pk) and not before.has(pk) and not bool(pk.call("is_chest")) and str((pk.get("item") as Dictionary).get("kind", "")).begins_with("inh_"):
-			out.append(pk)
-	return out
 
 
 func _raid_ring(mgr: Variant, RaidData: GDScript, ri: int, n: int, elite_n: int, r: float) -> Array:
@@ -2444,7 +1960,7 @@ func _fruit_rider() -> void:
 		say("frider 技能 %d「%s」%s：出 %s（应 %s）· 木桩 %s · 冷却 %.2f · 驭龙 %s" % [i, str(player.kit.call("skill_name", i)), "PASS" if one else "FAIL", got, want[i],
 				_dealt(), float(player.kit.call("cd_ratio", i)), str(player.air.riding())])
 		flush()
-	# ---- 受击：伤害减半、不硬直不击飞；擒拿 / 对拳进不来 ----
+	# ---- 受击：伤害减半、不硬直不击飞；对拳进不来 ----
 	player.set("_invuln_until", -1.0)
 	player.air.set("_iframe", 0.0)
 	player.air.set("_prot", 0.0)
@@ -2452,12 +1968,11 @@ func _fruit_rider() -> void:
 	var res := int(player.air.receive_attack(dummies[1], {"dmg": 20.0, "heavy": true, "kb": 30.0, "launch": "up", "dir": Vector3.FORWARD, "contact": player.center()}))
 	var lost := 100.0 - player.melee.hp
 	var st_after := str(player.air.state_name())
-	var grab := bool(player.air.grabbed_by(dummies[1]))
 	var brawl := bool(player.air.can_brawl())
 	var blink := bool(player.air.can_blink())
-	var hurt_ok := res == 0 and absf(lost - 10.0) < 0.05 and player.air.state == player.air.A.IDLE and player.air.riding() and not grab and not brawl and not blink
-	say("frider 受击 %s：结果 %d 掉血 %.1f（打 20，应掉 10）· 状态 %s · 擒拿 %s 对拳 %s 闪现 %s · 还在驭龙 %s" % ["PASS" if hurt_ok else "FAIL", res, lost, st_after,
-			str(grab), str(brawl), str(blink), str(player.air.riding())])
+	var hurt_ok := res == 0 and absf(lost - 10.0) < 0.05 and player.air.state == player.air.A.IDLE and player.air.riding() and not brawl and not blink
+	say("frider 受击 %s：结果 %d 掉血 %.1f（打 20，应掉 10）· 状态 %s · 对拳 %s 闪现 %s · 还在驭龙 %s" % ["PASS" if hurt_ok else "FAIL", res, lost, st_after,
+			str(brawl), str(blink), str(player.air.riding())])
 	# ---- 觉醒结束：盘着缩回人形 ----
 	player.air.awake_t = 0.5
 	var shrink_seen := false

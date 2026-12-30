@@ -2,6 +2,7 @@
 // 不是反射、也不是真的灯：一张 MultiMesh 一次画完，白天 lum = 0 时在顶点里收成一个点，不出像素（着色器在进图黑幕里就编好了）。
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, cull_disabled, fog_disabled;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 uniform float lum = 0.0;
 uniform float far = 600.0;
 uniform bool srgb_in = true;
@@ -21,4 +22,5 @@ void fragment() {
 	float a = max(1.0 - r2, 0.0);
 	a = a * a * (0.55 + 0.45 * a);
 	ALBEDO = warm * a * v_k * (srgb_in ? 0.20 : 0.30);
+	HB_CAP_GLOW
 }

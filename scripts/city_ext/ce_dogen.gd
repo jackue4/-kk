@@ -1,11 +1,12 @@
 extends RefCounted
 ## 道玄坂·圆山町（CE-01 第二版）· 外观：一条向上的坡，坡顶广场立着圆筒形屏幕塔（地标，一路都看得见）；夜景、暖窗、霓虹招牌。
-## 半坡北侧 Live House + 门前小广场，坡脚南侧露天停车场；坡的三面是石挡土墙。楼在 ce_house（主题 night）；
+## 半坡北侧 Live House + 门前小广场，坡脚南侧露天停车场；坡的三面是挡土墙，朝街的样子在 ce_front。楼在 ce_house（主题 night）；
 ## 地形 / 碰撞 / 摆位在 ce_patch.gd「道玄坂」一段。霓虹只用细条，不做大块发白的灯箱。故意不写 class_name。
 
 const M := preload("res://scripts/city_ext/ce_mesh.gd")
 const Patch := preload("res://scripts/city_ext/ce_patch.gd")
 const Zones := preload("res://scripts/city_ext/ce_zones.gd")
+const Front := preload("res://scripts/city_ext/ce_front.gd")
 
 const WHITE := Color(0.92, 0.92, 0.96)
 const DARK := Color(0.16, 0.17, 0.26)
@@ -27,14 +28,23 @@ static func build(root: Node3D, kit: RefCounted, z: Dictionary, info: Dictionary
 	_gate(t, kit.at(-613.0, Patch.DZ))
 	kit.node(root, t, "DogenLandmark", GLOW)
 	await kit.step("道玄坂地标")
-	_dress(root, kit, info, Zones.site(z))
+	_dress(root, kit, info)
+	await kit.step("道玄坂小件")
+	var f := M.new()
+	Front.build(f, kit, info)
+	kit.node(root, f, "DogenFront", GLOW)
 
 
 static func _ground(root: Node3D, kit: RefCounted, r: Rect2) -> void:
 	var dz0 := Patch.DZ
 	var g := M.new()
 	var walk := Color(0.82, 0.82, 0.90)
-	g.ground(r, 2.0, 0.06, kit.h_fn, func(x: float, zz: float) -> Array:
+	# 西墙外 3 米人行道跟街面走；坡上那片从墙里起，边上的高度往里取 1.5 米（墙外低十几米，不然墙内那一圈会斜着沉下去，SCN-11）
+	g.ground(Rect2(r.position, Vector2(3.0, r.size.y)), 8.0, 0.06, kit.h_fn, func(_x: float, _z: float) -> Array: return [M.PAVER, Color(0.88, 0.87, 0.90)], 0.5)
+	var hill := Rect2(r.position + Vector2(4.0, 0.0), r.size - Vector2(4.0, 0.0))
+	g.ground(hill, 2.0, 0.06, kit.h_fn, func(x: float, zz: float) -> Array:
+		if absf(x - Patch.STAIR.x) < 4.0 and absf(zz - dz0) > 94.0:
+			return []                       # 南北两条石阶和种植槽自己画
 		var dz := absf(zz - dz0)
 		# 坡顶广场：圆形铺装
 		if x < -744.0 and dz < 30.0:
@@ -57,7 +67,7 @@ static func _ground(root: Node3D, kit: RefCounted, r: Rect2) -> void:
 		# 停车场
 		if x > -642.0 and zz > 609.0 and zz < 652.0:
 			return [M.ASPHALT, Color(0.80, 0.80, 0.92)]
-		return [M.CONCRETE, Color(0.74, 0.74, 0.84)])
+		return [M.CONCRETE, Color(0.74, 0.74, 0.84)], 1.5)
 	# 路面线：中线虚线、两条横街口的斑马线、停车位
 	var x := -618.0
 	while x > -742.0:
@@ -71,9 +81,9 @@ static func _ground(root: Node3D, kit: RefCounted, r: Rect2) -> void:
 		for k in 6:
 			g.decal(Rect2(-641.0 + 6.4 * float(k) - 0.1, zb, 0.2, 6.0), 0.10, kit.h_fn, M.FLAT, WHITE, 2.0)
 	# 坡顶广场：屏幕塔脚下两圈细灯带
-	var c: Vector3 = kit.at(Patch.DRUM.x + 12.0, Patch.DRUM.y, 0.11) - Vector3(12.0, 0, 0)
-	g.ring(c, 12.0, 12.25, M.FLAT, N_CYAN, 48)
-	g.ring(c, 18.0, 18.2, M.FLAT, N_VIO, 60)
+	var c := Vector3(Patch.DRUM.x, 0.11, Patch.DRUM.y)      # 每个角贴地形：平放时西边悬起 0.44 米（SCN-11）
+	g.ring(c, 12.0, 12.25, M.FLAT, N_CYAN, 48, 0.0, TAU, kit.h_fn)
+	g.ring(c, 18.0, 18.2, M.FLAT, N_VIO, 60, 0.0, TAU, kit.h_fn)
 	kit.node(root, g, "DogenGround", GLOW, false)
 
 
@@ -193,7 +203,7 @@ static func _gate(g: RefCounted, p: Vector3) -> void:
 		for e: float in [-0.48, 0.48]:
 			g.beam(p + Vector3(e, 1.6, s * 8.5), p + Vector3(e, 9.8, s * 8.5), 0.1, 0.1, M.FLAT, N_WARM)
 	g.box(p + Vector3(0, 8.3, 0), Vector3(0.9, 4.2, 15.8), 0.0, M.FLAT, DARK)
-	g.box(p + Vector3(0, 12.4, 0), Vector3(2.0, 0.45, 20.4), 0.0, M.FLAT, Color(0.50, 0.16, 0.22), Color(0.72, 0.22, 0.26))
+	g.box(p + Vector3(0, 12.4, 0), Vector3(1.9, 0.45, 20.4), 0.0, M.FLAT, Color(0.50, 0.16, 0.22), Color(0.72, 0.22, 0.26))
 	for s: float in [-1.0, 1.0]:
 		var n := Vector3(s, 0, 0)
 		var u := (-n).cross(Vector3.UP)
@@ -201,21 +211,10 @@ static func _gate(g: RefCounted, p: Vector3) -> void:
 		_frame(g, p + n * 0.56 - u * 7.7 + Vector3(0, 8.4, 0), u, 15.4, 4.0, N_PINK)
 
 
-static func _dress(root: Node3D, kit: RefCounted, info: Dictionary, r: Rect2) -> void:
+static func _dress(root: Node3D, kit: RefCounted, info: Dictionary) -> void:
 	var o := M.new()
 	var dz0 := Patch.DZ
-	# 挡土墙：北 / 南 / 西三面，8 米一段跟着坡走，顶上一道栏杆
-	for s: float in [-1.0, 1.0]:
-		var zz := r.position.y + 0.5 if s < 0.0 else r.end.y - 0.5
-		var x := r.position.x
-		while x < -624.0:
-			_wall(o, kit, Vector2(x, zz), Vector2(x + 8.0, zz), Vector2(0, s))
-			x += 8.0
-	var z2 := r.position.y
-	while z2 < r.end.y - 0.1:
-		_wall(o, kit, Vector2(r.position.x + 0.5, z2), Vector2(r.position.x + 0.5, z2 + 8.0), Vector2(-1, 0))
-		z2 += 8.0
-	# 主路两侧：电线杆 + 电线、灯笼串、贩卖机
+	# 主路两侧：电线杆 + 电线、灯笼串
 	var prev := {}
 	for k in 6:
 		var px := -630.0 - 21.0 * float(k)
@@ -230,7 +229,16 @@ static func _dress(root: Node3D, kit: RefCounted, info: Dictionary, r: Rect2) ->
 				prev[s] = p
 			else:
 				_lamp(o, p, -s)
-				kit.vending(o, kit.at(px - 3.0, dz0 + s * 8.5, 0.06), 0.0 if s < 0.0 else PI, [Color(0.72, 0.18, 0.24), Color(0.22, 0.34, 0.66), WHITE][k % 3])
+	# 贩卖机、立牌、花箱：摆位和碰撞在 ce_patch（SCN-11：主路两边太空，加到 18 件，全在墙根 1 米内）
+	for e: Array in info["street"]:
+		var sp: Vector2 = e[1]
+		var yaw := 0.0 if float(e[2]) < 0.0 else PI
+		match int(e[0]):
+			0: kit.vending(o, kit.at(sp.x, sp.y), yaw, [Color(0.72, 0.18, 0.24), Color(0.22, 0.34, 0.66), WHITE][int(e[3]) % 3])
+			1: kit.board(o, kit.at(sp.x, sp.y), yaw, e[3])
+			_:
+				for h: float in [-1.0, 1.0]:
+					kit.flowers(o, kit.at(sp.x + h, sp.y, 0.05), WHITE, int(e[3]) + int(h), 2.0, 0.3)
 	var hang := func(gg: RefCounted, q: Vector3, i: int, _d: Vector3) -> void:
 		kit.lantern(gg, q - Vector3(0, 0.4, 0), Color(1.0, 0.36, 0.22, 0.15) if i % 2 == 0 else Color(1.0, 0.80, 0.52, 0.15), 0.3)
 	for k in 5:
@@ -247,10 +255,15 @@ static func _dress(root: Node3D, kit: RefCounted, info: Dictionary, r: Rect2) ->
 	var cc: Array[Color] = [Color(0.80, 0.24, 0.28), Color(0.88, 0.88, 0.92), Color(0.24, 0.40, 0.70), Color(0.94, 0.72, 0.26), Color(0.34, 0.36, 0.46), Color(0.50, 0.72, 0.70)]
 	for e: Array in info["cars"]:
 		var cp: Vector2 = e[0]
-		_car(o, kit.at(cp.x, cp.y, 0.06), cc[int(e[1]) % 6])
+		var position:Vector3=kit.at(cp.x, cp.y, 0.06)
+		var color:=cc[int(e[1])%6]
+		if kit.get("canopy"):
+			kit.get("court_cars").append([position,color])
+		else:
+			_car(o,position,color)
 	for tr: Array in info["trees"]:
 		var tp: Vector2 = tr[0]
-		kit.planter(o, kit.at(tp.x, tp.y), 3.0, GREY)
+		kit.planter(o, kit.at(tp.x, tp.y), 2.0, GREY)
 		kit.tree(o, kit.at(tp.x, tp.y), int(tr[1]), float(tr[2]), 0.92)
 	# 坡顶广场：屋台两辆 + 长椅；小广场：屋台一辆
 	kit.stall(o, kit.at(-764.0, 620.0, 0.05), PI, Color(0.80, 0.22, 0.24), 9, 1.0)
@@ -261,32 +274,6 @@ static func _dress(root: Node3D, kit: RefCounted, info: Dictionary, r: Rect2) ->
 	for e: Array in [[-748.0, 610.0], [-748.0, 590.0], [-790.0, 626.0], [-790.0, 574.0]]:
 		_lamp(o, kit.at(e[0], e[1]), 0.6)
 	kit.node(root, o, "DogenDress", GLOW)
-
-
-static func _wall(g: RefCounted, kit: RefCounted, a: Vector2, b: Vector2, out: Vector2) -> void:
-	var inn := -out * 1.2
-	var ya: float = kit.h_fn.call(a.x + inn.x, clampf(a.y + inn.y, 497.6, 702.4))
-	var yb: float = kit.h_fn.call(b.x + inn.x, clampf(b.y + inn.y, 497.6, 702.4))
-	var lo: float = minf(float(kit.h_fn.call(a.x + out.x * 2.0, a.y + out.y * 2.0)), float(kit.h_fn.call(b.x + out.x * 2.0, b.y + out.y * 2.0))) - 0.5
-	var n := Vector3(out.x, 0, out.y)
-	var t := maxf(ya, yb) + 0.5
-	if t - lo < 1.0:
-		return
-	var pa := Vector3(a.x, lo, a.y) + n * 0.5
-	var pb := Vector3(b.x, lo, b.y) + n * 0.5
-	var u := (-n).cross(Vector3.UP)
-	var o := pa if (pb - pa).dot(u) > 0.0 else pb
-	g.face(o, u, pa.distance_to(pb), t - lo, n, M.STONE, Color(0.60, 0.60, 0.70), Color(0.82, 0.82, 0.90))
-	g.face(o + u * pa.distance_to(pb) - n, -u, pa.distance_to(pb), t - lo, -n, M.CONCRETE, Color(0.72, 0.72, 0.82))
-	var cc := Vector3((a.x + b.x) * 0.5, t, (a.y + b.y) * 0.5)
-	g.box(cc, Vector3(absf(b.x - a.x) + 1.2, 0.25, absf(b.y - a.y) + 1.2), 0.0, M.CONCRETE, WHITE)
-	var ra := Vector3(a.x, t + 1.1, a.y)
-	var rb := Vector3(b.x, t + 1.1, b.y)
-	g.beam(ra, rb, 0.1, 0.1, M.FLAT, GREY)
-	g.beam(ra - Vector3(0, 0.5, 0), rb - Vector3(0, 0.5, 0), 0.07, 0.07, M.FLAT, GREY)
-	for k in 4:
-		var q := ra.lerp(rb, float(k) / 4.0)
-		g.beam(q - Vector3(0, 1.0, 0), q, 0.08, 0.08, M.FLAT, GREY)
 
 
 static func _lamp(g: RefCounted, p: Vector3, s: float) -> void:

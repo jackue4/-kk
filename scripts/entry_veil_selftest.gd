@@ -1,14 +1,14 @@
 extends Node
-## 主城右上七颗入口的「载入页 + 首次进入卡不卡」自检（2026-12-14）：`-- --entry-veil-test[=fajue,codex,draw,inherit,prep,shop,rank] --max-lv`。
-## 在主城里照真人那样点入口（调 hud 的 _open_xxx），每颗连开两次（第一次 = 冷的，第二次 = 热的）：
+## 六张整屏页的「载入页 + 首次进入卡不卡」自检（2026-12-14）：`-- --entry-veil-test[=fajue,codex,draw,prep,shop,rank] --max-lv`。
+## 在主城里照真人那样点入口（hud._gate），每页连开两次（第一次 = 冷的，第二次 = 热的。备战 / 商店 / 等级热了以后不该再出载入页）：
 ##   · 量从点下去到载入页撤掉这一段每一帧的耗时，报最长的一帧、超过 50 毫秒的帧各在哪一段（扫入 / 等 / 打开 / 撤掉后一秒）。
 ##     每帧拆成两个数：整帧间隔（机器忙、别的会话抢盘抢显卡时会虚高）和「自家耗时」= 这一帧所有脚本 + 画（判定只认这个）
 ##   · 载入页盖严时、撤掉后各截一张 _shots/preview/entry_<入口>_<n>.jpg（看页里的东西在不在）
-## 末行「总计 失败 N 项」。失败 = 没出通用载入页 / 40 秒没撤 / 点的那一下、扫入、打开、撤掉后这几段里有自家耗时超过 HITCH_MS 的帧
+## 末行「总计 失败 N 项」。失败 = 该出载入页没出（或者热了还出）/ 40 秒没撤 / 点的那一下、扫入、打开、撤掉后这几段里有自家耗时超过 HITCH_MS 的帧
 ## （「等」那一段页在载入页后面搭，卡是该卡在这儿的，只报不判）。加 --ev-trace 卡帧当场打印（配 --verbose 看那一帧在读什么）。故意不写 class_name。
 
 const VEIL_PATH := "res://scripts/load_veil.gd"
-const ALL := ["fajue", "codex", "draw", "inherit", "prep", "shop", "rank"]
+const ALL := ["fajue", "codex", "draw", "prep", "shop", "rank"]
 const HITCH_MS := 50.0
 
 var m: Node
@@ -135,6 +135,8 @@ func _one(key: String, round_i: int) -> void:
 	var tag := "%s_%s" % [key, "冷" if round_i == 0 else "热"]
 	_frames.clear()
 	_phase = "点"
+	var pages: Dictionary = m.get("level_ui").get("PAGES")
+	var hot := pages.has(key) and ResourceLoader.has_cached(str(pages[key]))
 	if OS.get_cmdline_user_args().has("--ev-trace"):
 		print("[entry-veil] >>> 点 %s" % tag)      # 在开始计时之前说：print 本身慢（盘忙时一句能卡一秒）
 	await get_tree().process_frame
@@ -173,7 +175,7 @@ func _one(key: String, round_i: int) -> void:
 	await wait(1.0)
 	_rec = false
 	ok(had_page, "%s：页开出来了" % tag)
-	ok(seen, "%s：出了通用载入页" % tag)
+	ok(seen, "%s：%s走了公用转场" % [tag, "资源热着，照样" if hot else ""])
 	if seen:
 		ok(t_gone >= 0.0, "%s：载入页撤掉了（%.0f 毫秒）" % [tag, t_gone])
 	await _shot("%s_%d_b" % [key, round_i])

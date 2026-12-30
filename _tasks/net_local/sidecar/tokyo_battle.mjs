@@ -91,7 +91,8 @@ export async function verifyLairs({ room, load, until, act, accounts, wait, reco
       const loot = clients.map(fresh);
       for (const list of loot) {
         assert.equal(list.flatMap(e => e.items).length, 5);
-        assert.equal(list.flatMap(e => e.extras ?? []).reduce((n, e) => n + (e.kind === "shard" ? e.n : 0), 0), 40);
+        // 传承份数只在涩谷掉。
+        assert.ok(list.flatMap(e => e.extras ?? []).every(e => e.kind !== "copy"));
       }
       assert(!loot[0].some(a => loot[1].some(b => a.id === b.id)));
       for (const c of clients) await inspect(c, v => !v.caption.includes(title) && v.gates.includes("gate:" + gate));

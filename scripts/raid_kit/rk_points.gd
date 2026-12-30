@@ -122,10 +122,11 @@ static func decode(text: String, geo: RefCounted, deep: bool) -> Dictionary:
 		var lp := _v3(l["pos"])
 		var ar: Array = l["arena"]
 		var yr: Array = l["yr"]
-		# 名字和重生时间是怪物表的内容，不进点表，和 rk_geo.lairs() 一样现查
+		# 野外精英标记与名字、重生时间同属怪物定义，跟扫描路径同源还原，避免读表时丢字段或信任点表自报的身份。
 		lairs.append({"lid": int(l["lid"]), "id": lid, "key2": "", "name": ExMobs.boss_name(lid), "title": str(l["title"]),
 				"pos": lp, "pos2": lp, "arena": Rect2(float(ar[0]), float(ar[1]), float(ar[2]), float(ar[3])), "yr": Vector2(float(yr[0]), float(yr[1])),
-				"ri": int(l["ri"]), "respawn": ExMobs.boss_respawn(lid), "layer": "surface"})
+				"ri": int(l["ri"]), "respawn": ExMobs.boss_respawn(lid), "layer": "surface",
+				"field": bool(ExMobs.def(lid).get("field", false))})
 	var sites: Array = []
 	for s: Dictionary in j["sites"]:
 		var sp := _v3(s["pos"])
@@ -183,9 +184,23 @@ static func _stale_v2(j: Dictionary, geo: RefCounted, id: String) -> String:
 		var src: Dictionary = j["sources"][rel]
 		var path := data_path(id, rel)
 		var f: FileAccess = null if path.is_empty() else FileAccess.open(path, FileAccess.READ)
-		if f == null or f.get_length() != int(src["bytes"]) or (OS.has_feature("editor") and FileAccess.get_sha256(path) != str(src["sha256"])):
+		if f == null or not _same_file(f, path, src):
 			return "地图数据 %s 换过，点表要重导" % rel
 	return ""
+
+
+## 换行符不算换过：东京的 meta.json 导表时是 CRLF，入库后是 LF，照原样比每次都会退回运行时扫描
+static func _same_file(f: FileAccess, path: String, src: Dictionary) -> bool:
+	var deep := OS.has_feature("editor")
+	if f.get_length() == int(src["bytes"]):
+		return not deep or FileAccess.get_sha256(path) == str(src["sha256"])
+	if not path.ends_with(".json"):
+		return false
+	var text := f.get_as_text()
+	if text.contains("\r"):
+		return false
+	text = text.replace("\n", "\r\n")
+	return text.to_utf8_buffer().size() == int(src["bytes"]) and (not deep or text.sha256_text() == str(src["sha256"]))
 
 
 # ---------- 规范行（顺序 = 点表下标；服务端 maps/point_table.ts 用同一格式重算）----------

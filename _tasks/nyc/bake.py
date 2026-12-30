@@ -872,7 +872,7 @@ def main():
     nt, nv_b, ntri_b, sz_b = tiles.write(os.path.join(OUT, "bldg_mesh.bin.gz"))
     print(f"楼网格 {nt} 块 {nv_b} 顶点 {ntri_b} 三角 {sz_b / 1e6:.1f} MB(未压)")
 
-    # ---- 地类（核心 1 米 RGBA / 外圈 4 米 L8）----
+    # ---- 地类（核心 1 米 RGBA / 外圈 4 米 RG）----
     ci0, cj0 = -HALF - X0, -HALF - Z0
     Lc = Lw[cj0:cj0 + CORE, ci0:ci0 + CORE].copy()
     Lc[Lc == 5] = 3                                  # 桥（公园大道高架）按路画
@@ -888,22 +888,18 @@ def main():
     near_iv = cv2.dilate(inter.astype(np.uint8), k_v).astype(bool) & ~cv2.dilate(inter.astype(np.uint8), np.ones((3, 1), np.uint8)).astype(bool)
     near_ih = cv2.dilate(inter.astype(np.uint8), k_h).astype(bool) & ~cv2.dilate(inter.astype(np.uint8), np.ones((1, 3), np.uint8)).astype(bool)
     cw = np.zeros(road.shape, np.uint8)
-    cw[road & ~inter & near_iv & (vr >= 30)] = 128          # 大道上的斑马线：条纹沿 x 交替
-    cw[road & ~inter & near_ih & (hr >= 30)] = 255          # 横街上的：沿 z 交替
-
-    def smooth(mask):
-        p = np.pad(mask.astype(np.float32), 1, mode="edge")
-        h_, w_ = mask.shape
-        s = sum(p[1 + dy:1 + dy + h_, 1 + dx:1 + dx + w_] for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9.0
-        return (s * 255).astype(np.uint8)
-    gz("core_cls.bin.gz", np.stack([Lc, smooth(road), smooth((Lc == 2) | (Lc == 7)), cw], axis=2).astype(np.uint8).tobytes())
+    cw[road & ~inter & near_iv & (vr >= 30)] = 128          # 路口边上的格子：停车让开（画的斑马线在 road_edge.crosswalks）
+    cw[road & ~inter & near_ih & (hr >= 30)] = 255
+    # SCN-12：G（到路边的距离）、B（草坪）、A（斑马线）先空着，main 末尾由 worlds/tools/road_edge.py 照 OSM 的中心线和多边形填；外圈的 G 也是
+    none = np.zeros_like(Lc)
+    gz("core_cls.bin.gz", np.stack([Lc, none, none, none], axis=2).astype(np.uint8).tobytes())
     FW, FH = W // FAR_Q, H // FAR_Q
     Lf = box_mode(np.where(Lw == 255, 0, Lw), FAR_Q)
     Lf[Lf == 5] = 3
     out_f = box_all(Lw == 255, FAR_Q)
     Lf[out_f] = 255
     Lf[box_mode(bmask.astype(np.uint8), FAR_Q, 2) == 1] = 6
-    gz("far_cls.bin.gz", Lf.astype(np.uint8).tobytes())
+    gz("far_cls.bin.gz", np.stack([Lf, np.zeros_like(Lf)], axis=2).astype(np.uint8).tobytes())
 
     # ---- 地形 ----
     # 核心：格点 -512..512（1025²）1 米
@@ -1136,6 +1132,8 @@ def main():
     }
     with open(os.path.join(OUT, "meta.json"), "w", encoding="utf8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
+    import road_edge                                 # SCN-12：路边线、斑马线（要读刚写好的 meta.json）
+    road_edge.nyc(OUT)
     for nm_, tl, sz in (("核心", core_tiles, sz_core), ("远景", far_tiles, sz_far)):
         print(f"{nm_}地形 {len(tl)} 块 {sum(t_['nv'] for t_ in tl)} 顶点 {sum(t_['ni'] for t_ in tl) // 3} 三角 {sz/1e6:.1f} MB(未压)")
     tot = 0

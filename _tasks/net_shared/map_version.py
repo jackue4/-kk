@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import runpy
 import struct
 import zlib
 
@@ -119,13 +120,32 @@ def version_from_inputs(inputs):
     return digest.hexdigest()[:16]
 
 
+def effective_inputs(data):
+    # 常规构建不运行 Godot。只消费随源码交付的差量，补丁输入一旦变化必须回到导出工具重算。
+    loader = runpy.run_path(str(Path(__file__).with_name("city_effective.py")))
+    meta, inputs = loader["effective_inputs"](data)
+    # 原城周期仍用于构造城内低精度层，联网身份另纳入有限海岸、桥板、隧道和轨道的有效数据。
+    coast = runpy.run_path(str(Path(__file__).with_name("city_coast.py")))
+    inputs.update(coast["inputs"](data, loader["blocks"]))
+    # 静态旋转盒和原网格独立换版。保留原来的 8 米桶和排列，避免只看楼号漏掉新桥。
+    for key, name in (("mc", "machi.bin"), ("cu", "cu_sites.bin")):
+        head, parts = loader["blocks"](data, name, ("solids", "cell_start", "cell_idx"))
+        inputs[key + "/grid"] = json.dumps(head["grid"], allow_nan=False, separators=(",", ":")).encode()
+        for field, raw in parts.items():
+            inputs[key + "/" + field] = raw
+    return meta, inputs
+
+
 def map_info(data):
-    meta, inputs = geometry_inputs(data)
-    return version_from_inputs(inputs), meta["period"]
+    meta, inputs = effective_inputs(data)
+    # 破坏帧需独立验证 GEO1 正文。取有效图本身的编码，禁止在客户端或破坏协议中手抄摘要。
+    geo = runpy.run_path(str(Path(__file__).with_name("geometry.py")))
+    raw = geo["_city"](meta, inputs, effective=True).encode()
+    return version_from_inputs(inputs), 0, hashlib.sha256(raw).hexdigest()[:16]
 
 
 def export(data, server, *, check=False):
-    version, wrap = map_info(data)
+    version, wrap, geometry = map_info(data)
     pack = data.parent / "pack.json"
     text = pack.read_bytes().decode("utf-8")
     desc = json.loads(text)
@@ -143,11 +163,18 @@ export const MAP_SHIBUYA = {{
   mapId: "city",
   packageId: "{PACKAGE}",
   mapVersion: "{version}",
+  geometryVersion: "{geometry}",
   wrap: {wrap},
 }} as const;
 """.replace("\n", "\r\n")
-    pending = [(p, raw) for p, raw in ((pack, updated.encode("utf-8")), (server, shared.encode("utf-8")))
-               if not p.exists() or p.read_bytes() != raw]
+    # Windows 的生成件保留 CRLF。仓库可检出完整 LF，混合或单独回车仍应阻断。
+    pending = []
+    for path, body in ((pack, updated), (server, shared)):
+        lf = body.replace("\r\n", "\n").encode("utf8")
+        require(b"\r" not in lf, "地图声明换行损坏")
+        crlf = lf.replace(b"\n", b"\r\n")
+        if not path.exists() or path.read_bytes() not in ((lf, crlf) if check else (crlf,)):
+            pending.append((path, crlf))
     if check:
         require(not pending, "地图版本缺失或已过期，请重导 " + ", ".join(p.name for p, _ in pending))
     else:

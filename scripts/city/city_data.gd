@@ -3,6 +3,8 @@ extends RefCounted
 ## 只读；破坏后的状态在 city_world.gd。坐标：原点 = 涩谷全向十字路口，x 东 z 南，1 单位 = 1 米。
 ## 故意不写 class_name：用 preload 引用。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const PACK := "map_shibuya"
 # 旧栅格仍留在原目录，PF-55 的本机对照需要它。
 const PF55_LEGACY_DIR := "res://assets/city/shibuya/"
@@ -27,9 +29,12 @@ var pf89b_skipped_rows := 0
 
 var terr := PackedByteArray()      # u16：海拔厘米 + 5000（相对路口）
 var bid := PackedByteArray()       # u16：楼号，0 = 没楼
-var ground := PackedByteArray()    # RGBA8：地类 / 路面覆盖率 / 离楼距离 / 离路距离（PF-89 地面建完后压成 RG8，见 compact_ground）
-## PF-89：ground 每像素几个字节。4 = 原 RGBA8；2 = 地面贴图已上传、压成 RG8（只留 CPU 还要查的地类 / 路面覆盖率）
+# PF-114：默认读出 RGBA8 就分成 CPU 的 RG 和待上传的 GB。普通进图用静态点表，不常驻第三通道。
+var ground := PackedByteArray()
 var ground_stride := 4
+var _ground_gb: Image
+var _ground_b := PackedByteArray()
+var _ground_b_failed := false
 ## PF-89：release_bulk_props 放掉摆点表以后记下各类原来的条数（读数、路面漆条数核对用）；空 = 没放
 var prop_counts := {}
 
@@ -51,6 +56,8 @@ var load_ms := 0.0
 
 
 
+# 回收操作绑定到本轮内容票，异步退场后不再触碰同名新文件。
+var _discard_file: Callable
 var package_dir: String
 var layered_grid := false
 var _grid: FileAccess
@@ -108,6 +115,7 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 		profile = LoadTimings.new()
 	# 对照包可独立指定路径，避免为了取基线覆盖正在用的工程数据。
 	var args := OS.get_cmdline_user_args()
+	_discard_file = Callable()
 	package_dir = ""
 	for a: String in args:
 		if a.begins_with("--city-dir="):
@@ -118,6 +126,14 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 		# 入口持有已就绪的包，独立本地入口可直接解析路径。用自动加载节点兼容 -s 和 --check-only。
 		var scene_tree: SceneTree = tree if tree != null else Engine.get_main_loop() as SceneTree
 		var content: Node = scene_tree.root.get_node_or_null("Content") if scene_tree != null else null
+		# 重连或预备重试可能沿用原票，缺失项必须先走原下载器校验和恢复，不能误退到旧格式。
+		if OS.has_feature("web") and content != null:
+			var serial: int = await content.call("prepare_city_data", get_instance_id())
+			# RefCounted 实例号可带符号位，只有约定的 -1 表示补取失败，0 表示本地资源。
+			if serial == -1:
+				return false
+			if serial != 0 and not baseline and not PerfFlags.baseline("PF-147", args):
+				_discard_file = Callable(content, "discard_city_file").bind(serial, get_instance_id())
 		var meta_path: String = content.call("file_path", PACK, "data/" + META_FILE) if content != null else ""
 		if meta_path.is_empty():
 			push_error("[city] 涩谷内容包的 meta.json 未就绪")
@@ -141,6 +157,9 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 		push_error("[city] meta.json 读不到")
 		return false
 	meta = parsed
+	# 精简副本只在这里解析一次。完整表要保留到路面漆成功或标线回退完毕。
+	if _discard_file.is_valid() and pf89b_compact_meta:
+		_discard_file.call("data/" + PF89B_META_FILE)
 	pf89b_skipped_rows = prop_count("stripes") + prop_count("dashes") - (props()["car_dashes"] as Array).size() if pf89b_compact_meta else 0
 	n = int(meta["N"])
 	half = n / 2
@@ -152,6 +171,11 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 	if sliced:
 		await tree.process_frame
 	t = Time.get_ticks_usec()
+	# 同一数据对象重载时，上一版的上传缓存和距离层不能混到新地图中。
+	ground_stride = 4
+	_ground_gb = null
+	_ground_b = PackedByteArray()
+	_ground_b_failed = false
 	var legacy: String = package_dir + "grid.bin.gz"
 	if baseline and default_dir and package_dir.begins_with("res://"):
 		legacy = PF55_LEGACY_DIR + "grid.bin.gz"
@@ -160,7 +184,8 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 	layered_grid = FileAccess.file_exists(package_dir + "grid_layers.bin") and (not baseline or not FileAccess.file_exists(legacy))
 	if layered_grid:
 		# PF-63 只对照同一 CSG2 的整文件读取，PF-55 的旧栅格和同步建图另用原开关。
-		if not _open_grid(args.has("--pf63-baseline")):
+		# 总开关与单项对照需共用PF-63 的取值。
+		if not _open_grid(PerfFlags.baseline("PF-63", args)):
 			return false
 		profile.mark("分层栅格索引", t)
 		# 单独解压到查询使用的数组，避免 32 MiB 暂存与三份切层同驻。
@@ -175,7 +200,14 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 				0: terr = layer
 				1: bid = layer
 				2: ground = layer
-			profile.mark(["解压地形", "解压楼号", "解压地表"][i], t)
+			t = profile.mark(["解压地形", "解压楼号", "解压地表"][i], t)
+			# CE-01 会在建城前改 G/B，RGBA 对照需要原图；其余分层包先断开临时引用，免得移位时复制整层。
+			# 总开关与单项对照需共用PF-55n 的取值。
+			if i == 2 and not PerfFlags.baseline("PF-55n", args) and not _patches_ground():
+				layer = PackedByteArray()
+				_ground_gb = take_ground_gb()
+				if _ground_gb != null:
+					profile.mark("地表栅格压缩", t)
 			if sliced:
 				await tree.process_frame
 	else:
@@ -189,6 +221,9 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 		push_error("[city] bldg.bin 大小不对")
 		return false
 	_load_table(table)
+	# 楼表与楼体切块已转入自己的查询数组，后续破坏按内存里的楼号访问。
+	if _discard_file.is_valid():
+		_discard_file.call("data/bldg.bin")
 	profile.mark("楼表", t)
 	if sliced:
 		await tree.process_frame
@@ -197,6 +232,8 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 	t = profile.mark("解压楼体数据", t)
 	if not _load_mesh(mesh):
 		return false
+	if _discard_file.is_valid():
+		_discard_file.call("data/mesh.bin.gz")
 	profile.mark("拆读楼体数组", t)
 	load_ms = profile.work_ms() - previous_work
 	return true
@@ -204,8 +241,9 @@ func load_all(profile: LoadTimings = null, tree: SceneTree = null, baseline := f
 
 func _pf89b_try_compact(args: PackedStringArray) -> bool:
 	# 保留旧基线和全表探针的读法；已知要建 Markings 时直接读取一次完整表。
-	if args.has("--pf89b-baseline") or pf89_base("props") or args.has("--pf89-keep-props") \
-			or args.has("--pf52b-baseline") or args.has("--pf55-baseline") \
+	# 总开关与单项对照需共用PF-89b、PF-52b、PF-55 的取值。
+	if PerfFlags.baseline("PF-89b", args) or pf89_base("props") or args.has("--pf89-keep-props") \
+			or PerfFlags.baseline("PF-52b", args) or PerfFlags.baseline("PF-55", args) \
 			or " ".join(OS.get_cmdline_args()).contains("pf55_city_load_check"):
 		return false
 	return FileAccess.file_exists(package_dir + PAINT_FILE) and FileAccess.file_exists(package_dir + PF89B_META_FILE)
@@ -417,15 +455,18 @@ func height(x: float, z: float) -> float:
 	z = wrap1(z)
 	var fx := x + float(half) - 0.5
 	var fz := z + float(half) - 0.5
-	var i := clampi(int(floor(fx)), 0, n - 2)
-	var j := clampi(int(floor(fz)), 0, n - 2)
+	var i := clampi(floori(fx), 0, n - 2)
+	var j := clampi(floori(fz), 0, n - 2)
 	var ax := clampf(fx - float(i), 0.0, 1.0)
 	var az := clampf(fz - float(j), 0.0, 1.0)
 	var k := (j * n + i) * 2
-	var h00 := float(terr.decode_u16(k))
-	var h10 := float(terr.decode_u16(k + 2))
-	var h01 := float(terr.decode_u16(k + n * 2))
-	var h11 := float(terr.decode_u16(k + n * 2 + 2))
+	# 两列已夹在同一行内。按小端一次读相邻两个厘米值，减少街景摆放逐点解码，不改变插值顺序。
+	var top := terr.decode_u32(k)
+	var bottom := terr.decode_u32(k + n * 2)
+	var h00 := float(top & 0xffff)
+	var h10 := float(top >> 16)
+	var h01 := float(bottom & 0xffff)
+	var h11 := float(bottom >> 16)
 	return (lerpf(lerpf(h00, h10, ax), lerpf(h01, h11, ax), az) - 5000.0) * 0.01
 
 
@@ -467,7 +508,8 @@ func props() -> Dictionary:
 ## --pf89-baseline 关掉 PF-89 全部改动；--pf89-baseline-<项> 只关一项（gmap / ground / props / mirror / trim）
 static func pf89_base(item: String) -> bool:
 	var args := OS.get_cmdline_user_args()
-	return args.has("--pf89-baseline") or args.has("--pf89-baseline-" + item)
+	# 总开关与单项对照需共用PF-89 的取值。
+	return PerfFlags.baseline("PF-89", args) or args.has("--pf89-baseline-" + item)
 
 
 ## 某类摆点原来有几条（放掉以后从 prop_counts 取）
@@ -497,22 +539,75 @@ func release_bulk_props() -> bool:
 	if (pr as Dictionary).has("elevated"):
 		keep["elevated"] = pr["elevated"]
 	meta["props"] = keep
+	# 道具完成后路漆与标线回退均已结束，之后仅按保留的高架表和计数查询。
+	if _discard_file.is_valid():
+		_discard_file.call("data/" + PAINT_FILE)
+		_discard_file.call("data/" + META_FILE)
 	return true
 
 
-## 地面贴图（gmap / gcls）上传完以后调（city_world.setup）：CPU 这份地面栅格只剩 land_at（R）/ road_cov（G）在查，
-## 离楼 / 离路距离（B、A）只给贴图用。RGBA8 → RG8 用 Image.convert 的原生逐字节拷贝（只取前两个通道，不经浮点），
-## 查询结果逐字节不变：2048² 16 MB → 8 MB。转换时 +8 MB、随后放掉 16 MB。
+## PF-114：分区在内存里修改过的距离不能从包中还原，只有这类图和无分层源的旧包需要额外保存实际 B。
+func _patches_ground() -> bool:
+	return preload("res://scripts/city_ext/ce_zones.gd").enabled()
+
+
+func _can_restore_ground() -> bool:
+	return layered_grid and _grid_sizes.size() == 4 and not _patches_ground()
+
+
+## 输入是已经不再使用的四通道缓冲。向前移动后用原生格式转换提取 B，末尾只补被丢弃的通道。
+func _extract_ground_b(bytes: PackedByteArray, shift: int) -> void:
+	for _k in shift:
+		bytes.remove_at(0)
+		bytes.append(0)
+	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, bytes)
+	img.convert(Image.FORMAT_R8)
+	_ground_b = img.get_data()
+
+
+## 只有点表不可用、主动重扫或离线出表才会问距离。尚未上传时直接读 GB，否则按需只重读地面层一次。
+func ground_clear_byte(index: int) -> int:
+	if ground_stride == 4:
+		return ground[index * 4 + 2]
+	if _ground_gb != null:
+		return _ground_gb.get_data()[index * 2 + 1]
+	if _ground_b.is_empty():
+		if _ground_b_failed:
+			return -1
+		# 贴图上传后文件一般已关闭。若仍在加载，沿用现有分层文件，不能抢先关闭后续地类层。
+		var reopen := _grid == null and _grid_whole.is_empty()
+		if reopen and not _open_grid(false):
+			_ground_b_failed = true
+			return -1
+		var rgba := _read_layer(2)
+		if reopen:
+			_grid = null
+		if rgba.is_empty():
+			_ground_b_failed = true
+			return -1
+		_extract_ground_b(rgba, 2)
+	return _ground_b[index]
+
+
+## 旧包和贴图对照上传完再压，保留地类、覆盖率和不可从磁盘还原的离楼距离。
 ## 不压：--pf89-baseline(-ground)、--city-look（city_boot 的取景工具按 4 字节步长直接读 ground）。
 func compact_ground() -> bool:
+	# CityWorld.setup 在整张地面网格读取成功、局部文件句柄释放后才走这里。
+	# 分区关闭时仍可能重开第 2 层以恢复距离，只有地类已上传且距离副本实际存在才回收分层源。
+	if _discard_file.is_valid() and layered_grid and _grid == null and _grid_whole.is_empty():
+		_discard_file.call("data/ground_mesh.bin")
+		if _ground_b.size() == n * n:
+			_discard_file.call("data/grid_layers.bin")
 	if ground_stride != 4 or ground.size() != n * n * 4 or pf89_base("ground") or OS.get_cmdline_user_args().has("--city-look"):
 		return false
-	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, ground)
-	ground = PackedByteArray()        # 让 Image 成为唯一持有者，convert 换缓冲时旧的 16 MB 立即释放
+	var rgba := ground
+	ground = PackedByteArray()
+	var img := Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, rgba)
 	img.convert(Image.FORMAT_RG8)
 	ground = img.get_data()
-	img = null
 	ground_stride = 2
+	if not _can_restore_ground():
+		_extract_ground_b(rgba, 2)
 	return true
 
 
@@ -524,6 +619,11 @@ func compact_ground() -> bool:
 ## 这里不另拷：先转出 CPU 用的 8 MB，再在原缓冲上原地移位（引用计数为 1，remove_at 原地搬移、append 不超容量），
 ## 峰值约 16 + 8 + 8 = 32 MB，常驻 ground 直接是 8 MB。返回 RG8 的 Image（gmap 用）；条件不满足返回 null，调用方走原写法。
 func take_ground_gb() -> Image:
+	# 压缩提前后，第一次上传只转交引用；不能再次把 RG 当作 RGBA 移位。
+	if _ground_gb != null:
+		var prepared := _ground_gb
+		_ground_gb = null
+		return prepared
 	if ground_stride != 4 or ground.size() != n * n * 4 or pf89_base("gmap") or pf89_base("ground") \
 			or OS.get_cmdline_user_args().has("--city-look"):
 		return null
@@ -537,8 +637,10 @@ func take_ground_gb() -> Image:
 	rgba.remove_at(0)                       # 只有 rgba 持有：原地前移一个字节，不分配
 	rgba.append(0)                          # 还在原容量内，不重分配
 	var gb := Image.create_from_data(n, n, false, Image.FORMAT_RGBA8, rgba)
-	rgba = PackedByteArray()
-	gb.convert(Image.FORMAT_RG8)            # (G, B)：新分配 8 MB，随后放掉 16 MB 的 RGBA
+	gb.convert(Image.FORMAT_RG8)
+	if not _can_restore_ground():
+		# 此时已移动过一字节，再移一字节就是修改后的 B，不能回到未打分区补丁的原图。
+		_extract_ground_b(rgba, 1)
 	return gb
 
 

@@ -13,7 +13,6 @@ const STEPS := [
 	# E 牵丝红线：0.3 + 连上（第 17 位）
 	#   （开头先等 0.4 秒再放：负载高时 b 那端这一步的起点比 a 晚，E 0.3 秒就到，掉血会落在 b 开始量之前 —— 下面几步同理）
 	{"name": "e", "do": "seq", "seq": [["wait", 0.4], ["skill", 0]], "dist": 10.0, "expect": "hit", "u": 0.3, "lo": 0.5, "hi": 1.8, "fx": [2, 3], "form": true},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 10.0, "b": "guard", "expect": "block", "u": 0.3},
 	# 远处（20 米）：b 看到 a 甩手（木偶摆出 ht31_flick）0.15 秒后侧闪 —— 甩手 0.12 + 铃飞 0.36 秒、线只轻轻追 → 打空
 	#   （12-03 改成看甩手：第一版看金铃飞行画面（出手 0.12 秒后才发），负载高时 b 闪的时候 a 这端的木偶还没动，铃已经到了）
 	{"name": "e_blink_far", "do": "skill", "slot": 0, "dist": 20.0, "b": "fn", "b_fn": "b_react", "react_pose": "ht31_flick", "react": 0.15, "react_do": "blink",
@@ -191,9 +190,6 @@ static func a_check(_ctx: Dictionary, s: Dictionary, ar: Dictionary) -> String:
 		"e", "aw_e":
 			if int(ks.get("link", 0)) < 1:
 				return "没连上：%s" % str(ks)
-		"e_guard":
-			if int(ks.get("link", 0)) > 0:
-				return "护体挡住了还连上了：%s" % str(ks)
 		"e_blink_far":
 			if int(ks.get("link", 0)) > 0:
 				return "远处侧闪了还连上了：%s" % str(ks)

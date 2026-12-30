@@ -1,0 +1,9 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference pictures are already attached to this conversation. Hand them to the tool with num_last_images_to_include = 1. Never use file paths for them.
+
+Landscape image, 1536x1024, solid pure black background, two separate motifs with a wide empty black gap between them.
+LEFT motif, inside the left 45 percent: the RIGHT-hand deluxe pigeon from the reference, exactly this design with goggles, scarf, star badge and jetpack, flying fast diagonally up to the right, one wing stretched forward, scarf streaming behind in one long clean curve, a small parcel under the other wing.
+RIGHT motif, inside the right 45 percent: a loose swirl of nine big flying feathers, three four-pointed star gems and two travel tickets with punched edges, all blown diagonally up to the right, large near the outer edge and smaller towards the middle of the picture, a lot of black between them.
+STYLE: a tone-on-tone screen print. Only flat neutral greys on pure black, three or four hard-edged tones, no colour at all, no outline glow, no gradient, no soft shading, no photo texture. Bold manga shape design by a senior illustrator, large clear shapes, confident ink lines left as black gaps between the grey shapes.
+ABSOLUTELY NO text, letters, numbers, logos, signatures, watermarks, borders or frames.

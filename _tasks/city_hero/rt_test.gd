@@ -6,7 +6,8 @@ extends Node
 ##   5. 首领打完复原（city_dk.reset）：材质换回平时版、新的 DK 世界里重新登记了精品楼网格。
 ## 打 [hr-test] ok / FAIL，跑完退出。故意不写 class_name。
 
-const DkBench := preload("res://scripts/destruct_kit/dk_bench.gd")
+# 破坏压测随自检移出了运行目录，精品楼测试也要引用同一份脚本。
+const DkBench := preload("res://_tasks/perf/dk_bench.gd")
 const Destruct := preload("res://scripts/destruct.gd")
 
 var hero: Node3D
@@ -117,7 +118,7 @@ func _run() -> void:
 	var cz := (z0 + z1) * 0.5
 	var hh := top - base
 	(m.get("cam") as Node).set("capture_mouse", false)
-	var hidden: Array = (load("res://scripts/city/city_dk_test.gd") as GDScript).call("_hide_ui", m)
+	var hidden: Array = (load("res://_tasks/perf/city_dk_test.gd") as GDScript).call("_hide_ui", m)
 	var fc := DkBench._cam(lv, Vector3(cx + 40.0 + hh * 0.6, base + hh * 0.6 + 25.0, cz + 70.0 + hh * 0.6), Vector3(cx, base + hh * 0.4, cz))
 	await DkBench._secs(tree, 0.8)
 	await m.call("_shot", tag + "_0before")

@@ -405,14 +405,14 @@ func _tick_shots(dt: float) -> void:
 			_shot_end(s)
 
 
-## 真人（联机木偶）正举着护体、正面朝着这根线：他那边的受击结算会判「挡下」（掉一点血、不硬直），线不连上。
-## 本机这边 remote_player.air_hit 只回 0（结算在对面），所以照他同步过来的姿势名（f_guard / 各英雄的 xx_guard）和朝向自己判，
+## 真人（联机木偶）正摆着招架架势、正面朝着这根线：他那边的受击结算会判「招架住」，线不连上。
+## 本机这边 remote_player.air_hit 只回 0（结算在对面），所以照他同步过来的姿势名（ck_parry / cg_parry）和朝向自己判，
 ## 朝向规则同 air_melee.receive_attack 的 front（_fwd · 来向 < 0.3）
 func _guarding(e: Node3D, dir: Vector3) -> bool:
 	if not is_instance_valid(e) or not e.has_method("pvp_peer"):
 		return false
 	var rg: Variant = e.get("rig")
-	if rg == null or not str((rg as Object).get("last_name")).contains("guard"):
+	if rg == null or not str((rg as Object).get("last_name")).ends_with("_parry"):
 		return false
 	var vis: Variant = e.get("visual")
 	if not (vis is Node3D):

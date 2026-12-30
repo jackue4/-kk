@@ -101,7 +101,7 @@ def build():
     orig = H.copy()
     # ---- 削路基
     lidT = np.full((N, N), -99, np.float32); lidC = np.full((N, N), 99, np.float32); ty = np.zeros((N, N), np.float32); lids = np.zeros((N, N), bool); trench = np.zeros((N, N), bool); portal = np.zeros((N, N), bool)
-    core = np.zeros((N, N), np.float32); cored = np.full((N, N), 1e6, np.float32); pave = np.zeros((N, N), np.float32); rdist = np.full((N, N), 1e6, np.float32)
+    core = np.zeros((N, N), np.float32); cored = np.full((N, N), 1e6, np.float32); pave = np.zeros((N, N), np.float32); rdist = np.full((N, N), 1e6, np.float32); raild = np.full((N, N), 1e6, np.float32)
     for r in L.ALL:
         hw = r["w"] * 0.5 + r["shoulder"]; d, y, s, side = field(r["p"], r["s"], r["y"], 75)
         tun = np.zeros((N, N), bool); skip = np.zeros((N, N), bool)
@@ -120,7 +120,8 @@ def build():
         tw = r["w"] * 0.5 + 2.4; t = tun & (d <= tw)
         if t.any():
             lm = tun & (d <= tw + 5); lids |= lm; lidC[lm] = (y + r["clear"])[lm]; ty = np.where(t, y, ty); trench |= t      # 沟底最后再挖：H 先一直是「地表」，别的路从隧道顶上过时盖子跟着那条路走
-        rdist = np.minimum(rdist, np.where(skip | tun, 1e6, d - r["w"] * 0.5)); pave = np.maximum(pave, np.where(near, sstep(2.2, 0.2, d - r["w"] * 0.5), 0))
+        rdist = np.minimum(rdist, np.where(skip | tun, 1e6, d - r["w"] * 0.5))      # SCN-11：路边、轨边不再往分区图里刷铺装（4 米一个像素，路肩外面全是一块块的灰斑），边线由路肩 / 轨道边的网格给
+        if r["name"] == "rail": raild = np.where(skip | tun, 1e6, d).astype(np.float32)
     for x, z, r, y in L.PADS:          # 平台：观景台、停车场、岛上广场
         d = np.hypot(XX - x, ZZ - z); e = np.maximum(d - r, 0); H = np.where((d < r + 60) & (cored > 1e5), np.clip(H, y - e * 0.9, y + e * 1.1 + (d > r + 0.5) * 3), H)
         pave = np.maximum(pave, sstep(1.5, -1.5, d - r)); rdist = np.minimum(rdist, d - r)
@@ -134,7 +135,7 @@ def build():
             if g_.min() < 1.5: print('    !! 桥下地太高', r['name'], round(a), g_.min().round(1))
         if bad.any(): print('    !! 路面和地表差', r['name'], '里程', r['s'][k][bad][[0, -1]].round(), '最大', np.abs(o).max().round(1), '米，共', bad.sum(), '点')
     vis = np.where(lidT > -50, np.maximum(lidT, lidC + 1.0), H)
-    return dict(H=H, vis=vis, lidT=np.where(lidT > -50, np.maximum(lidT, lidC + 1.0), -99), lidC=lidC, trench=trench, sd=sd, mount=mount, rock=rock, quay=q, pave=pave, rdist=rdist, isle=mi, orig=orig, dc=dc)
+    return dict(H=H, vis=vis, lidT=np.where(lidT > -50, np.maximum(lidT, lidC + 1.0), -99), lidC=lidC, trench=trench, sd=sd, mount=mount, rock=rock, quay=q, pave=pave, rdist=rdist, raild=raild, isle=mi, orig=orig, dc=dc)
 
 
 if __name__ == "__main__":

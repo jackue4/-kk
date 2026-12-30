@@ -91,40 +91,109 @@ const SOURCE: String = """
     return error?.name ? error.name + ": " + error.message : String(error);
   }
 
-  function transaction(mode, action) {
+  // 黑鲨上短时卡顿会触发本模块的六秒看门狗。只有这个定时器能触发一次重试，
+  // 浏览器自己的中止、配额不足和跨页面阻塞仍直接失败，不能把失败的写入当成命中。
+  class StorageTimeout extends Error {}
+
+  async function transaction(job, operation, action) {
+    try {
+      return await storageAttempt(job, operation, action, 1);
+    } catch (error) {
+      if (job.cancelled || !(error instanceof StorageTimeout)) throw error;
+      console.warn("[content] " + error.message + "，重试一次");
+      return storageAttempt(job, operation, action, 2);
+    }
+  }
+
+  // 两槽首次读取也应只开一次库。每个文件独立事务和计时，取消一个请求不能关闭另一槽的连接。
+  let connection = null, opening = null;
+  function retire(db) {
+    if (connection !== db || !db) return;
+    connection = null;
+    db.close();
+  }
+
+  function acquire(ready) {
+    if (connection) { ready(null, connection); return; }
+    if (!opening) {
+      const open = indexedDB.open(dbName, 1);
+      const waiting = opening = new Set();
+      function publish(error, db) {
+        // 均已超时或取消的轮次不可重新发布旧连接，也不能清掉下一轮首次打开的等待者。
+        if (opening !== waiting) { db?.close(); return; }
+        opening = null;
+        if (db) {
+          connection = db;
+          db.onversionchange = () => retire(db);
+          db.onclose = () => { if (connection === db) connection = null; };
+        }
+        for (const listener of waiting) listener(error, db);
+        waiting.clear();
+      }
+      open.onupgradeneeded = () => {
+        // 打开请求不能直接撤销，过期后若仍收到升级事件，不能留下一个没有对象仓的新库。
+        if (opening !== waiting) { open.transaction.abort(); return; }
+        open.result.createObjectStore(storeName);
+      };
+      open.onerror = () => publish(open.error);
+      open.onblocked = () => publish(new Error("打开被其他页面阻塞"));
+      open.onsuccess = () => publish(null, open.result);
+    }
+    opening.add(ready);
+  }
+
+  // 进入浏览器的页面缓存时也要让其他页面能够删库。返回本页后的第一次事务再按需打开。
+  globalThis.addEventListener?.("pagehide", () => retire(connection));
+
+  function storageAttempt(job, operation, action, attempt) {
     return new Promise((resolve, reject) => {
       let db, tx, finished = false;
-      function finish(error, value) {
+      let stage = "open→" + operation;
+      function finish(error, value, abort = false) {
         if (finished) return;
+        // 先封住回调再中止。同步或迟到的 AbortError 都不能抢走超时原因或影响下一次尝试。
         finished = true;
         clearTimeout(timer);
-        if (db) db.close();
-        if (error) reject(error);
-        else resolve(value);
-      }
-      const timer = setTimeout(() => {
-        if (tx) {
+        job.cancelStorage = null;
+        if (abort && tx) {
           try { tx.abort(); } catch {}
         }
-        finish(new Error("IndexedDB 超时或被阻塞"));
+        if (opening?.delete(ready)) {
+          // 双槽共享一次开库。旧请求超时后先断开整组再通知，避免第一次重试重新排到同一旧请求上。
+          if (error instanceof StorageTimeout) {
+            const stalled = opening;
+            opening = null;
+            for (const listener of stalled) listener(error);
+            stalled.clear();
+          } else if (!opening.size) opening = null;
+        }
+        // 仅超时或失效的连接需要退役。事务中止或配额不足按原原因上报，不能整页反复重试。
+        if (error instanceof StorageTimeout || error?.name === "InvalidStateError") retire(db);
+        if (!error) resolve(value);
+        else if (error instanceof StorageTimeout) reject(error);
+        else reject(new Error("IndexedDB " + stage + "（第 " + attempt + " 次）" + errorText(error)));
+      }
+      const timer = setTimeout(() => {
+        finish(new StorageTimeout("IndexedDB 超时或被阻塞（" + stage + "，第 " + attempt + " 次）"), null, true);
       }, storageTimeoutMs);
-      let open;
-      try { open = indexedDB.open(dbName, 1); }
-      catch (error) { finish(error); return; }
-      open.onupgradeneeded = () => open.result.createObjectStore(storeName);
-      open.onerror = () => finish(open.error);
-      open.onblocked = () => finish(new Error("IndexedDB 打开被其他页面阻塞"));
-      open.onsuccess = () => {
-        db = open.result;
-        if (finished) { db.close(); return; }
-        db.onversionchange = () => db.close();
+      job.cancelStorage = () => finish(new Error("内容请求已取消"), null, true);
+      function ready(error, opened) {
+        if (error) { finish(error); return; }
+        db = opened;
+        stage = operation;
         try {
-          tx = db.transaction(storeName, mode);
+          tx = db.transaction(storeName, operation === "get" ? "readonly" : "readwrite");
           const request = action(tx.objectStore(storeName));
-          tx.oncomplete = () => finish(null, request.result);
-          tx.onabort = () => finish(tx.error || request.error || new Error("IndexedDB 事务中止"));
-        } catch (error) { finish(error); }
-      };
+          // 写入是否成功以提交为准。配额错误可能先到请求再到事务，不能让期间的定时器误发重试。
+          request.onerror = () => finish(request.error);
+          tx.oncomplete = () => { if (!finished) finish(null, request.result); };
+          tx.onabort = () => {
+            if (!finished) finish(tx.error || request.error || new Error("事务中止"));
+          };
+        } catch (error) { finish(error, null, true); }
+      }
+      try { acquire(ready); }
+      catch (error) { finish(error); }
     });
   }
 
@@ -143,9 +212,31 @@ const SOURCE: String = """
     if (hashes.length) requestAnimationFrame(runHashes);
   }
 
-  function verify(job, bytes, size, expected) {
+  // 浏览器可能为异步摘要保存输入快照。两槽下载共用一条摘要队列，避免同时复制两份大文件。
+  // 直接传实际视图，既不预先复制整块，也不能把切片前后的其他字节计入摘要。
+  let digestTail = Promise.resolve();
+  async function verify(job, bytes, size, expected) {
     if (!(bytes instanceof Uint8Array) || bytes.length !== size || job.cancelled) return false;
     job.phase = "verify";
+    if (globalThis.isSecureContext) {
+      try {
+        const subtle = globalThis.crypto?.subtle;
+        if (typeof subtle?.digest === "function") {
+          const result = digestTail.then(async () => {
+            if (job.cancelled) return false;
+            const digest = await subtle.digest("SHA-256", bytes);
+            // 原生摘要不能撤销，迟到结果不能发布给已取消或复用句柄的新一轮。
+            return !job.cancelled && Array.from(new Uint8Array(digest),
+              x => x.toString(16).padStart(2, "0")).join("") === expected;
+          });
+          digestTail = result.then(() => {}, () => {});
+          return await result;
+        }
+      } catch {
+        // 宿主可能拒绝访问或执行 Web Crypto。仅能力失败时改用分帧算法，摘要不一致直接拒绝。
+        if (job.cancelled) return false;
+      }
+    }
     return new Promise(resolve => {
       if (!hashes.length) requestAnimationFrame(runHashes);
       hashes.push({job, bytes, expected, resolve, offset: 0, hash: createSha256()});
@@ -235,14 +326,15 @@ const SOURCE: String = """
     },
     startFile(handle, url, key, size, sha) {
       return start(handle, async job => {
-        const get = await transaction("readonly", store => store.get(key));
+        const get = await transaction(job, "get", store => store.get(key));
         if (job.cancelled) return;
         if (get && get.sha256 === sha && get.size === size && await verify(job, get.bytes, size, sha)) {
-          job.bytes = get.bytes;
+          // 校验完成的微任务可能晚于释放，不能重新挂住已清掉的大数组。
+          if (!job.cancelled) job.bytes = get.bytes;
           return;
         }
         if (job.cancelled) return;
-        if (get !== undefined) await transaction("readwrite", store => store.delete(key));
+        if (get !== undefined) await transaction(job, "delete", store => store.delete(key));
         if (job.cancelled) return;
         job.needsDownload = true;
         job.phase = "download";
@@ -251,7 +343,7 @@ const SOURCE: String = """
         if (!await verify(job, result.bytes, size, sha)) throw new Error("SHA-256 与清单不符");
         if (job.cancelled) return;
         // 等事务提交才宣告成功，配额不足时由上层给出失败原因，避免把未落盘的文件记成缓存命中。
-        await transaction("readwrite", store => store.put({sha256: sha, size, bytes: result.bytes}, key));
+        await transaction(job, "put", store => store.put({sha256: sha, size, bytes: result.bytes}, key));
         if (!job.cancelled) job.bytes = result.bytes;
       });
     },
@@ -259,6 +351,8 @@ const SOURCE: String = """
       const job = jobs.get(handle);
       if (!job) return;
       job.cancelled = true;
+      // 释放时连同缓存等待一起结束，避免迟到的打开回调继续发读写或下载。
+      job.cancelStorage?.();
       job.controller?.abort();
       job.bytes = null;
       job.chunk = null;
@@ -282,6 +376,8 @@ const SOURCE: String = """
         const buffer = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
           ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
         instance.copyToFS(path, buffer);
+        // 内存文件已接管内容。挂载还要等待下一帧，此时无需继续持有下载缓冲和切片。
+        job.bytes = job.chunk = null;
         return "";
       } catch (error) { return errorText(error); }
     },

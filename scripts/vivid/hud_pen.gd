@@ -1,7 +1,6 @@
 extends RefCounted
-## 局内操作类控件的画法（2026-12-08「晴空漫画」换风格，规范见 _tasks/vivid/STYLE.md）：触屏圆钮 / 摇杆准星环 / 武器轮盘扇区 /
-## 冷却扇形 / 小块 / 小签。局内 = 暗底：深色半透圆片 + 粗白圈（底下垫一圈墨，亮场景上也压得住）+ 白字墨描边；
-## 点色：粉 = 主操作 / 按下，黄绿 = 可用 / 强调，蓝 = 自己。
+## 局内操作类控件的画法（规范见 docs/10_界面设计规范.md）：触屏圆钮 / 摇杆准星环 / 冷却扇形 / 量条 / 锁。
+## 局内 = 暗底：深色半透圆片 + 白圈 + 白字墨描边；点色：主题蓝 = 主操作 / 按下，亮蓝 = 可用 / 强调。
 ##
 ## 为什么画进一支「笔」（Pen）而不是直接 draw_*：兼容渲染器（网页 / 手机）里每个 draw_colored_polygon / draw_arc / 抗锯齿描边
 ##   都是单独一次绘制调用。触屏层直接画，主城一帧 ~138 次（老的墨韵版 ~35 次）。现在一个画布的全部图形攒成一个三角形数组
@@ -164,6 +163,34 @@ class Pen extends RefCounted:
 		_tpl[key] = e
 		return e
 
+	## 径向渐变的一圈（发光 / 圆片的暗芯）：ri 处 c0 → ro 处 c1
+	func radial(c: Vector2, ri: float, ro: float, c0: Color, c1: Color) -> void:
+		if ro <= ri:
+			return
+		var n := _segs(ro)
+		var key := Vector4i(2, n, roundi(ri * 4.0), roundi(ro * 4.0))
+		var tri: PackedVector2Array
+		if _tpl.has(key):
+			tri = _tpl[key]
+		else:
+			if _tpl.size() > 192:
+				_tpl.clear()
+			var a := PackedVector2Array()
+			var b := PackedVector2Array()
+			a.resize(n)
+			b.resize(n)
+			for i in n:
+				var u := Vector2.from_angle(TAU * float(i) / float(n))
+				a[i] = u * ri
+				b[i] = u * ro
+			tri = _strip(a, b, true)
+			_tpl[key] = tri
+		var cols := PackedColorArray([c0, c0, c1, c0, c1, c1])
+		while cols.size() < tri.size():
+			cols.append_array(cols)
+		cols.resize(tri.size())
+		_put(Transform2D(0.0, c) * tri, cols)
+
 	func _put_tpl(e: Array, c: Vector2, col: Color) -> void:
 		var all: PackedVector2Array = e[0]
 		var ns: int = e[1]
@@ -172,7 +199,7 @@ class Pen extends RefCounted:
 		_cols.append_array(_pat(col, all.size() - ns))
 
 	static func _segs(r: float) -> int:
-		return clampi(int(r * 0.7), 16, 64)
+		return clampi(ceili(6.4 * sqrt(r)), 16, 64)      # 弦高约 0.12 像素，小圆也看不出棱角
 
 	func circle(c: Vector2, r: float, col: Color) -> void:
 		if r <= 0.3 or col.a <= 0.0:
@@ -226,6 +253,57 @@ class Pen extends RefCounted:
 		var t := d.normalized().orthogonal() * (maxf(w, 1.0) * 0.5)
 		poly(PackedVector2Array([a + t, b + t, b - t, a - t]), col)
 
+	# PF-182：下面几个和 CanvasItem 同名同参，VK / VKSoft / VKIcons / 手机样式的画法函数可以直接画到笔上，一次提交。
+	func draw_polyline(p: PackedVector2Array, col: Color, w := 1.0, _aa := false) -> void:
+		var n := p.size()
+		if n > 2 and p[0].is_equal_approx(p[n - 1]):
+			# 一像素的闭合线是给多边形补抗锯齿的，笔画的多边形自带渐隐边
+			if w > 1.0:
+				outline(p.slice(0, n - 1), col, maxf(w - FEATHER, 1.0))      # 渐隐边算在线宽里，和引擎画的一样粗
+			return
+		if n < 2 or col.a <= 0.0:
+			return
+		var hw := maxf(w - FEATHER, 0.5) * 0.5
+		var rows: Array[PackedVector2Array] = [PackedVector2Array(), PackedVector2Array(), PackedVector2Array(), PackedVector2Array()]
+		for i in n:
+			var a := (p[i] - p[maxi(i - 1, 0)]).normalized()
+			var b := (p[mini(i + 1, n - 1)] - p[i]).normalized()
+			var t := (a + b).normalized().orthogonal()
+			var k := 1.0 / maxf(t.dot((a if i > 0 else b).orthogonal()), 0.35)
+			rows[0].append(p[i] - t * (hw + FEATHER) * k)
+			rows[1].append(p[i] - t * hw * k)
+			rows[2].append(p[i] + t * hw * k)
+			rows[3].append(p[i] + t * (hw + FEATHER) * k)
+		var solid := _strip(rows[1], rows[2], false)
+		_put(solid, _solid(col, solid.size()))
+		var f := _strip(rows[1], rows[0], false)
+		f.append_array(_strip(rows[2], rows[3], false))
+		_put(f, _pat(col, f.size()))
+
+	## 逐点颜色的多边形，外沿渐隐
+	func draw_polygon(p: PackedVector2Array, cols: PackedColorArray) -> void:
+		for i in Geometry2D.triangulate_polygon(p):
+			_pts.append(p[i])
+			_cols.append(cols[i])
+		var far := _offset(p, FEATHER)
+		for i in p.size():
+			var j := (i + 1) % p.size()
+			_pts.append_array([p[i], p[j], far[j], p[i], far[j], far[i]])
+			_cols.append_array([cols[i], cols[j], Color(cols[j], 0.0), cols[i], Color(cols[j], 0.0), Color(cols[i], 0.0)])
+
+	## 只有 VKSoft.fill_v 用它给渐变面补抗锯齿边，draw_polygon 已经带了
+	func draw_polyline_colors(_p: PackedVector2Array, _c: PackedColorArray, _w := 1.0, _aa := false) -> void:
+		pass
+
+	func draw_texture_rect(t: Texture2D, r: Rect2, _tile := false, mod := Color.WHITE) -> void:
+		_tex.append([t, r, mod])
+
+	func draw_string(f: Font, at: Vector2, s: String, _align := 0, _w := -1.0, fs := 16, col := Color.WHITE) -> void:
+		_txt.append([0, f, at, s, fs, col, INK])
+
+	func draw_string_outline(f: Font, at: Vector2, s: String, _align := 0, _w := -1.0, fs := 16, ow := 1, col := Color.WHITE) -> void:
+		_txt.append([ow, f, at, s, fs, col, col])
+
 	## 同 VK.outline（闭合描边，线宽 w）
 	func outline(p: PackedVector2Array, col: Color, w := 2.0) -> void:
 		if p.size() < 2 or col.a <= 0.0:
@@ -264,7 +342,8 @@ class Pen extends RefCounted:
 			return
 		_tex.append([t, Rect2(c - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), mod])
 
-	## 画到画布上（在那个画布的 _draw 里调）：图形一次画完，再画贴图，再画字（先全部描边、再全部填字；同描边同字号的挨着画）
+	## 画到画布上（在那个画布的 _draw 里调）：图形一次画完，再画贴图，再画字（先全部描边、再全部填字；同描边同字号的挨着画）。
+	## 斜体大字（VK.big 给的）要占用画布的变换，画完摆回原样：画布自己 draw_set_transform 过的，那几笔里别写斜体大字
 	func flush(ci: CanvasItem) -> void:
 		if not _pts.is_empty():
 			RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), PackedInt32Array(), _pts, _cols)
@@ -286,10 +365,18 @@ class Pen extends RefCounted:
 				if (key.x == 0) != (fill_pass == 1):
 					continue
 				for t: Array in groups[key]:
+					var f: Font = t[1]
+					var at: Vector2 = t[2]
+					var lean: float = f.get_meta(VK.LEAN, 0.0)
+					if lean != 0.0:      # 绕基线左端推斜，和字库里的斜体一个样（见 VK.big）
+						ci.draw_set_transform_matrix(Transform2D(Vector2.RIGHT, Vector2(-lean, 1.0), at))
+						at = Vector2.ZERO
 					if key.x > 0:
-						ci.draw_string_outline(t[1], t[2], t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, t[4], key.x, t[6])
+						ci.draw_string_outline(f, at, t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, t[4], key.x, t[6])
 					else:
-						ci.draw_string(t[1], t[2], t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, t[4], t[5])
+						ci.draw_string(f, at, t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, t[4], t[5])
+					if lean != 0.0:
+						ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 		_txt.clear()
 
 
@@ -312,7 +399,7 @@ static func band(p: Pen, c: Vector2, ri: float, ro: float, a0: float, a1: float,
 	p.band(c, ri, ro, a0, a1, col, slant, seg)
 
 
-## 冷却扇形遮罩：从 12 点钟方向起、顺时针，盖住还没转完的那一份（frac = 冷却比例，1 = 刚放完）；前沿一道黄绿线
+## 冷却扇形遮罩：从 12 点钟方向起、顺时针，盖住还没转完的那一份（frac = 冷却比例，1 = 刚放完）；前沿一道亮蓝线
 static func cd_sector(p: Pen, c: Vector2, r: float, frac: float, col := Color(0.02, 0.025, 0.05, 0.66), edge := VK.LIME) -> void:
 	frac = clampf(frac, 0.0, 1.0)
 	if frac <= 0.002:
@@ -348,34 +435,6 @@ static func glyph(p: Pen, c: Vector2, s: String, fs: int, col: Color, ow := -1, 
 	p.text(VK.title(), s, c.x, c.y, fs, col, 1, w, Color(oc, oc.a * col.a))
 
 
-## 一排斜切小块（闪现次数 / 罡气格 / 段数）：中心在 c，n 个，前 have 个亮
-static func pips(p: Pen, c: Vector2, n: int, have: int, col: Color, w := 17.0, h := 9.0, gap := 5.0) -> void:
-	if n <= 0:
-		return
-	var total := float(n) * w + float(n - 1) * gap
-	var x := c.x - total * 0.5
-	for k in n:
-		var r := Rect2(Vector2(x, c.y - h * 0.5), Vector2(w, h))
-		var pts := VK.para(r, 0.5)
-		p.poly(VK.para(r.grow(2.0), 0.5), INK_EDGE)
-		p.poly(pts, col if k < have else Color(1, 1, 1, 0.14))
-		x += w + gap
-
-
-## 一枚实心小签（中心对齐）：平行四边形底 + 字；stripe = 左边一道色条
-static func tag_c(p: Pen, c: Vector2, s: String, fs: int, bg: Color, fg: Color, stripe := Color(0, 0, 0, 0), h := 0.0) -> Rect2:
-	var f := VK.title()
-	var hh := h if h > 0.0 else float(fs) + 10.0
-	var w := VK.text_w(f, s, fs) + hh * VK.SKEW * 2.0 + 16.0
-	var r := Rect2(c - Vector2(w, hh) * 0.5, Vector2(w, hh))
-	p.poly(VK.shift(VK.para(r), Vector2(2.0, 3.0)), Color(0, 0, 0, 0.35 * bg.a))
-	p.poly(VK.para(r), bg)
-	if stripe.a > 0.0:
-		p.poly(VK.para(Rect2(r.position, Vector2(hh * VK.SKEW + 5.0, hh))), stripe)
-	p.text(f, s, r.get_center().x + (3.0 if stripe.a > 0.0 else 0.0), r.get_center().y, fs, fg, 1)
-	return r
-
-
 ## 锁着的键：一把锁（锁身 + 锁梁 + 锁孔，照 vk_icons 的 lock 摆位）+ 下面一行「LvN」/ 境界名
 static func lock(p: Pen, c: Vector2, r: float, label: String, col: Color) -> void:
 	var s := r * 0.62
@@ -390,15 +449,6 @@ static func lock(p: Pen, c: Vector2, r: float, label: String, col: Color) -> voi
 	if label != "":
 		var fs := maxi(int(r * 0.34), 14)
 		p.text(VK.title(), label, c.x, c.y + r * 0.46, fs, Color(col, 0.85), 1, 3, VK.INK)
-
-
-## 主按钮右下角那枚黄绿小三角（同 VKButton 的 corner）：贴在圆边外，朝外指
-static func corner_tri(p: Pen, c: Vector2, r: float, ang := PI * 0.25, s := 15.0) -> void:
-	var n := Vector2.from_angle(ang)
-	var t := Vector2(-n.y, n.x)
-	var tri := PackedVector2Array([c + n * (r + 1.0) + t * s, c + n * (r + s * 1.05), c + n * (r + 1.0) - t * s])
-	p.poly(Pen._offset(tri, 2.0), VK.INK)
-	p.poly(tri, VK.LIME)
 
 
 ## 摇杆的准星环：深色半透底 + 四段两头斜切的白环（断口在上下左右，断口里一枚朝里指的小三角）。a = 整体不透明度（没在推时淡一点）
@@ -422,7 +472,7 @@ static func reticle(p: Pen, c: Vector2, R: float, a := 1.0) -> void:
 		p.band(c, R * 0.62 - 1.0, R * 0.62 + 1.0, m - 0.16, m + 0.16, Color(1, 1, 1, 0.18 * a), 0.0, 4)
 
 
-## 摇杆推的方向：环外一段黄绿 + 一枚楔形（长度跟推的力度）
+## 摇杆推的方向：环外一段亮蓝 + 一枚楔形（长度跟推的力度）
 static func wedge(p: Pen, c: Vector2, R: float, dir: Vector2, k: float) -> void:
 	if dir.length() < 0.01:
 		return
@@ -450,19 +500,3 @@ static func knob(p: Pen, c: Vector2, r: float, active: bool) -> void:
 		var s := r * 0.2
 		p.draw_line(c - Vector2(s, 0.0), c + Vector2(s, 0.0), Color(1, 1, 1, 0.42), 2.0)
 		p.draw_line(c - Vector2(0.0, s), c + Vector2(0.0, s), Color(1, 1, 1, 0.42), 2.0)
-
-
-## 武器轮盘的一格扇区：c = 轮盘圆心（「换」），a = 这一格的方位（弧度），两条边斜切。返回扇区的外形
-static func wheel_cell(p: Pen, c: Vector2, a: float, ri: float, ro: float, span: float, fill: Color, edge: Color, edge_w := 2.0) -> PackedVector2Array:
-	var n := 10
-	var sl := 0.09
-	var pts := PackedVector2Array()
-	for i in n + 1:
-		pts.append(c + Vector2.from_angle(lerpf(a - span, a + span, float(i) / float(n)) + sl) * ro)
-	for i in range(n, -1, -1):
-		pts.append(c + Vector2.from_angle(lerpf(a - span, a + span, float(i) / float(n)) - sl * 0.4) * ri)
-	p.poly(VK.shift(pts, Vector2(3.0, 4.0)), Color(0, 0, 0, 0.3 * fill.a))
-	p.poly(pts, fill)
-	if edge.a > 0.0:
-		p.outline(pts, edge, edge_w)
-	return pts

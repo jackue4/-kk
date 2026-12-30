@@ -16,7 +16,7 @@ extends Node
 ##   · 受击（air_melee.receive_attack 转来 take_hit）：伤害减半、不硬直不击飞；擒拿 / 对拳在 air_melee（_fruit_lock 认 riding）挡掉
 ##   · 联机：air_melee.pvp_flags 加 net_bits()（128 | RIDE_BIT / SHRINK_BIT：remote_player 画 22 米神龙、缩回）；一次性画面 remote_fx 号段 120 ~ 127
 ## 输入：PC = WASD 游（朝镜头方向，带俯仰）· 空格 升 · 右键 降 · Shift 按住 疾游 · 左键 三段 / 长按龙息 · E Z Q R 技能；
-##       触屏 = 摇杆游 · 「升」（右上角原来的「飞」）· 「降」（御）· 「疾」（闪，按住）· 攻 · 四个技能键。
+##       触屏 = 摇杆游 · 「升」（右上角原来的「飞」）· 「降」· 「疾」（闪，按住）· 攻 · 四个技能键。
 ## 故意不写 class_name：kit_dragon 用 preload 引用。
 
 const DragonFx := preload("res://scripts/heroes/dragon_fx.gd")
@@ -750,7 +750,7 @@ func _flight(dt: float, cdt: float) -> Vector3:
 	var vt := 0.0
 	if Input.is_action_pressed("jump"):
 		vt = RISE_V
-	elif Input.is_action_pressed("guard"):
+	elif Input.is_action_pressed("descend"):
 		vt = -RISE_V
 	vy = move_toward(vy, vt * maxf(mk, 0.4), 50.0 * cdt)
 	var v := _hv() * spd + Vector3.UP * vy

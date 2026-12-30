@@ -83,6 +83,15 @@ func close() -> void:
 	_f = null
 
 
+## 同一份文件再开一个读口，给后台线程用（PF-185）：表共用、只读，文件指针各用各的
+func twin() -> RefCounted:
+	var d: RefCounted = (get_script() as GDScript).new()
+	d.set("_f", FileAccess.open(_f.get_path(), FileAccess.READ) if _f != null else null)
+	d.set("_base", _base)
+	d.set("_blocks", _blocks)
+	return d
+
+
 ## 一块网格的六张表：位置 法线 UV 层号 颜色 索引
 func mesh_tables(nm: String) -> Array:
 	var lay := block(nm + ".lay").to_float32_array()

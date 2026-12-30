@@ -147,8 +147,7 @@ static func _expo(u: float) -> float:
 func _char_c(i: int) -> Vector2:
 	var step := _fs * 0.98
 	var y := _top + step * (float(i) + 0.5)
-	var mid := _top + step * float(text.length()) * 0.5
-	return Vector2(_cx + (mid - y) * 0.12, y)
+	return Vector2(_cx, y)
 
 
 func _draw() -> void:
@@ -205,7 +204,7 @@ func _draw() -> void:
 	var e := _expo(t / 0.16)
 	var h := full_h * e
 	var w := _fs * 1.36
-	var k := 0.12
+	var k := 0.0
 	var mid := _top + step * float(n) * 0.5
 	var xc_top := _cx + (mid - top) * k
 	var xc_bot := _cx + (mid - (top + h)) * k
@@ -216,23 +215,12 @@ func _draw() -> void:
 	if t > t_all and t < t_all + 0.55:
 		_burst(Vector2(_cx, mid), (t - t_all) / 0.55, Color(col if not manga else (ink if not inverted else paper), a))
 	if h > 2.0:
+		var sign_r := VK.rr(Rect2(sign_pts[0], Vector2(w, h)), w * 0.3)
 		if shadow.a > 0.0:
-			VK.fill(self, VK.shift(sign_pts, Vector2(_fs * 0.07, _fs * 0.08)), Color(shadow, shadow.a * a))
-		VK.fill(self, sign_pts, Color(sign_c, 0.94 * a))
-		# 左边一道本色竖条 + 签顶两道粉 / 黄绿斜块
-		var sw := _fs * 0.07
-		VK.fill(self, PackedVector2Array([sign_pts[0], sign_pts[0] + Vector2(sw, 0.0), sign_pts[3] + Vector2(sw, 0.0), sign_pts[3]]), Color(stripe, a))
-		if not manga:
-			var bx := sign_pts[1].x + _fs * 0.06
-			var bh := _fs * 0.42
-			VK.fill(self, VK.para(Rect2(Vector2(bx, top), Vector2(_fs * 0.1 + bh * 0.45, bh)), 0.45), Color(VK.PINK, a))
-			VK.fill(self, VK.para(Rect2(Vector2(bx + _fs * 0.13, top), Vector2(_fs * 0.06 + bh * 0.45, bh)), 0.45), Color(VK.LIME, a))
-			# 签底一片渐大的网点（漫画半调）
-			var hr := Rect2(Vector2(minf(sign_pts[3].x, sign_pts[2].x) + sw, top + h - _fs * 0.9), Vector2(w - sw, _fs * 0.85))
-			if h > full_h * 0.9:
-				VK.halftone(self, hr, maxf(_fs * 0.09, 6.0), Color(1, 1, 1, 0.1 * a), false)
+			VK.fill(self, VK.shift(sign_r, Vector2.ZERO), Color(shadow, 0.9 * a))
+		VK.fill(self, sign_r, Color(sign_c, 0.94 * a))
 	# 英文小字：竖着贴在签的右边
-	if en != "" and e > 0.6:
+	if false and en != "" and e > 0.6:      # 12-22 起不再配英文小字
 		var ef := maxi(int(_fs * 0.12), 13)
 		var ep := sign_pts[1] + Vector2(_fs * 0.08, _fs * 0.62)
 		draw_set_transform(ep + Vector2(0.0, lift), PI * 0.5, Vector2.ONE)
@@ -274,9 +262,6 @@ func _draw() -> void:
 			var sa := clampf(su * 3.0, 0.0, 1.0) * a
 			VK.fill(self, VK.shift(VK.para(r), Vector2(4.0, 5.0)), Color(ink if not (manga and inverted) else paper, 0.8 * sa))
 			VK.fill(self, VK.para(r), Color(tag_bg, sa))
-			if not manga:
-				var br := r.end - Vector2(hh * VK.SKEW, 0.0)
-				VK.fill(self, PackedVector2Array([br, br - Vector2(14.0, 0.0), br + Vector2(VK.SKEW * 14.0, -14.0)]), Color(VK.LIME, sa))
 			VK.text(self, f, sub, 0.0, 0.0, sfs, Color(tag_fg, sa), 1)
 			draw_set_transform(Vector2(0.0, lift), 0.0, Vector2.ONE)
 

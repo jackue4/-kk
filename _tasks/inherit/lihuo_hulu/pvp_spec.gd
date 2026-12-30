@@ -18,7 +18,6 @@ const STEPS := [
 	# E 葫芦炮：站着挨 0.8；0.1 秒横闪 = 躲开（方向按键那一下定死、前摇 0.25 + 飞 0.3 秒）；护体正面拨开
 	{"name": "e", "do": "skill", "slot": 0, "dist": 9.0, "expect": "hit", "u": 0.8, "lo": 0.55, "hi": 1.3, "fx": [4, 5]},
 	{"name": "e_blink", "do": "skill", "slot": 0, "dist": 9.0, "b": "blink", "b_at": 0.1, "expect": "miss"},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 9.0, "b": "guard", "expect": "miss"},
 	# 过热窗口：a 火候设到 100 → 1.5 秒里 M1 / E 放不出来（kit 计数 overheat_denied）
 	{"name": "overheat", "do": "fn", "fn": "a_overheat", "dist": 8.0, "expect": "miss", "wait": 1.2, "a_stat": {"overheat_denied": 2}},
 	# Z 火墙：b 贴地站在墙上（身前 6 米）→ 穿墙 0.35 + 灼烧 4 × 0.05，全程能动；飞过去（离地 3.5 米，墙高 3）= 不碰

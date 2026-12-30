@@ -458,18 +458,17 @@ func _z() -> void:
 	s.call("flush")
 	_say("fz_z ④ 预警期闪现 %s：拍空 %s 木桩 %.2f · ⑤ 预警期挪开 6.5 米 %s：拍空 %s 木桩 %.2f" % [_pf(bool(res4[0][0]) and float(res4[0][1]) < 0.01),
 			str(res4[0][0]), float(res4[0][1]), _pf(bool(res4[1][0]) and float(res4[1][1]) < 0.01), str(res4[1][0]), float(res4[1][1])])
-	# ⑥ 护体挡得住：这招不再是投技（没有 grab / brk），举着护体挨同样参数的一下 = 挡下（结果 1）
+	# ⑥ 招架得住：这招不再是投技（没有 grab / brk），摆着招架架势挨同样参数的一下 = 招架（结果 2）
 	s.call("_reset")
 	await s.call("wait", 0.2)
 	await _wait_hittable(air, 5.0)
-	air.call("press_guard")
-	await s.call("wait", 0.6)
+	air.call("start_parry", 3.0)
+	await s.call("wait", 0.3)
 	var st1 := str(air.call("state_name"))
-	# 12-02 修：方向要从主角正面打过来（-朝向 = 把人往后推）。原来写死世界的 BACK —— 护体只挡正面，主角朝向一变（跑完化龙那几条以后）就成了从背后打、照吃（结果 0）
+	# 方向从主角正面打过来（-朝向 = 把人往后推）
 	var fwd6: Vector3 = air.call("_fwd")
 	var res6 := int(air.call("receive_attack", _d(1), {"dmg": 6.0, "dir": -fwd6, "kb": 24.0, "stun": 1.0, "pstun": 0.9, "heavy": true, "launch": "down"}))
-	air.call("release_guard")
-	_say("fz_z ⑥ 护体挡得住 %s：举护体（%s）正面挨一下裂缝掌 → 结果 %d（1 = 挡下）" % [_pf(res6 == 1), st1, res6])
+	_say("fz_z ⑥ 招架得住 %s：摆架势（%s）正面挨一下裂缝掌 → 结果 %d（2 = 招架）" % [_pf(res6 == 2), st1, res6])
 	await s.call("wait", 1.2)
 	# ⑦ 联机来的投技（觉醒 Z 伏魔金刚还在用：包里没有 grab，只有 pstun 的记号 x.xx7）：金刚身不减击退；普通重手照减
 	await _wait_hittable(air, 5.0)

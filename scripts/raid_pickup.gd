@@ -6,10 +6,11 @@ extends Node3D
 ##   模型缺失时退回按品阶染色的小方块。
 ## 品阶怎么看：底下一圈按品阶染色的法阵光 + 模型轮廓泛光 + 一道品阶色的细光柱（2026-12-14 起每件都立，越高阶越高越讲究；scripts/loot_beam.gd）。
 ## 拾取判定由 raid_manager.gd 统一做（不给每个掉落物挂碰撞体）。
-## 2026-11-27 上古传承（DESIGN §十三）：单件的传承材料 / 碎片（kind inh_mat / inh_shard）不用模型，用界面图标做朝向镜头的公告板
-##   （_build_inh：图标 + 浅色描边 + 扫光、背后慢转的光晕、脚下一圈材料色 / 品阶色的法阵光；落地弹一下、悬浮上下浮），
-##   走近了被吸过去（raid_manager._update_pickups 设 fly_to → 飞到身上调 pick_up，不进背包、直接记账）。宝箱照旧是宝箱。
-## 2026-12-01 法诀的功法（kind fj_item / fj_xinfa / fj_hint，scripts/fajue/fj_world.gd）也走这一路：图标（先是占位图）+ 下面一行名字。
+## 单件的传承份数（kind inh_copy，联机局内由 net_v2/raid_view.gd 摆）不用模型，用那枚传承的图标做朝向镜头的公告板
+##   （_build_inh：图标 + 浅色描边 + 扫光、背后慢转的光晕、下面一行名字、脚下一圈品阶色的法阵光；落地弹一下、悬浮上下浮），
+##   不占背包格。宝箱照旧是宝箱。
+## 2026-12-01 法诀的功法（kind fj_item / fj_xinfa / fj_hint，scripts/fajue/fj_world.gd）也走这一路：图标（先是占位图）+ 下面一行名字，
+##   走近了被吸过去（raid_manager._update_pickups 调 pick_up，不进背包、直接记账）。
 ## 2026-12-10 装备（EQ-02）：单件装备落在地上 = 它那个部位的模型（assets/creatures/gear_<部位>.glb，miniw_assets 占位：徽章 闪电核心 /
 ##   手套 聚物手套 / 腕表 收音机 / 核心 星站能源核心 / 护目镜 氧气面罩），贴图换成按品质染好的那张（gear_<部位>_q<品质>.png，
 ##   _tasks/gear/make_gear_drop_tex.py 出），整件是品质色；外面照旧一圈品质色的光、稀有起立细光柱。美术的模型来了换 glb 再重染一遍贴图即可。
@@ -23,6 +24,7 @@ const OVERLAY := preload("res://shaders/creature_overlay.gdshader")
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 const FjWorld := preload("res://scripts/fajue/fj_world.gd")
 const LootBeam := preload("res://scripts/loot_beam.gd")
+const Quality := preload("res://scripts/quality.gd")
 const INH_ICON := preload("res://shaders/inherit_drop_icon.gdshader")
 const INH_HALO := preload("res://shaders/inherit_drop_halo.gdshader")
 const INH_ICON_M := 1.3       # 图标边长（米；图里四周有留白，实物约 1.1 米）：和别的单件掉落差不多大，远处着色器里再放大
@@ -37,9 +39,9 @@ var base_y := 0.0
 
 var _box: Node3D              # 转动 / 浮动的那个节点（模型或方块挂在它下面）
 var _t := 0.0
-## 2026-11-27 传承材料 / 碎片的图标掉落
+## 2026-11-27 图标掉落（传承份数 / 功法）
 var fly_to: Node3D = null     # 被吸向谁（raid_manager 设；飞到了就调它的 pick_up）
-var _inh := ""                # "inh_mat" / "inh_shard"（单件）；"" = 别的掉落
+var _inh := ""                # 图标掉落的 kind："inh_copy" / "fj_*"（单件）；"" = 别的掉落
 var _pop_t := 0.0             # 落地弹出的计时
 var _fly_t := 0.0
 var _fly_sent := false
@@ -58,31 +60,26 @@ var _tilt := Vector3.ZERO     # 出手时的翻滚角（落地前收到 0）
 var _hopped := 0
 var land_grace := 0.2         # 落稳以后多久才能拾 / 被吸（_drop_item 把原来给的 grace 传进来：背包满了换下来的那件要晚一点才能再捡）
 var _streak: MeshInstance3D = null
+const LEAN_SEE := 120.0       # 电脑「流畅」档：单件掉落的模型和法阵圈画到多远（米），再远只留光柱
 const MAIN_T := 0.62          # 主弧占整段的比例；后面是两下小跳
-static var _inh_mats := {}    # "mat:<k>" / "shard:<t>" → [图标材质, 光晕材质]（同一种共用，第一次用到时建）
+static var _inh_mats := {}    # "<kind>:<id>" → [图标材质, 光晕材质]（同一种共用，第一次用到时建）
 ## 装备掉落：各部位模型最长边缩到多少米（手套 / 护目镜扁长，给大一点）
 const GEAR_DROP_M := {"badge": 1.3, "glove": 1.2, "watch": 1.1, "core": 0.95, "goggle": 1.25}
 static var _gear_mesh := {}   # "部位|品质" → [染好色的 Mesh…]（按模型里 MeshInstance3D 的顺序；同一部位同一品质共用）
 
 
-## 单件的传承材料 / 碎片（图标掉落，走近了吸过去）
+## 单件的图标掉落（走近了吸过去）
 func is_inh() -> bool:
 	return _inh != "" or (not is_chest() and _icon_kind(str(item.get("kind", ""))))
 
 
-## 用图标公告板、走近了吸过来的那几类：上古传承的材料 / 碎片、法诀的功法
+## 用图标公告板、走近了吸过来的那几类：传承份数、法诀的功法
 static func _icon_kind(k: String) -> bool:
-	return k.begins_with("inh_") or k.begins_with(FjWorld.PREFIX)
+	return k == InhDefs.KIND_COPY or k.begins_with(FjWorld.PREFIX)
 
 
 func is_chest() -> bool:
 	return not items.is_empty()
-
-
-## §二十五（2026-12-08）：旁边又掉了同种的、并进这一堆（raid_manager._inh_merge）——图标公告板再小弹一下，告诉玩家「这堆变多了」
-func bump() -> void:
-	if _inh != "" and not _air and fly_to == null:
-		_pop_t = minf(_pop_t, 0.16)
 
 
 func tier() -> int:
@@ -120,14 +117,54 @@ func _gear_slot() -> String:
 	return sl if GEAR_DROP_M.has(sl) else "core"
 
 
+## 会掉在地上的每一种模型先备好（黑幕下由 warmup.gd 调，一帧一种）：头一次掉落才去读模型，正好卡在打架的时候。
+## 装备连五档染色一起备，复制网格要等显卡读回，单次十几毫秒
+static func stock(host: Node) -> void:
+	var box := Node3D.new()
+	box.visible = false
+	host.add_child(box)
+	var keys: Array = ["chest", "pouch", "purse", "scroll"] + Items.MAT_MODELS + Items.HERB_MODELS
+	for sl: String in GEAR_DROP_M:
+		keys.append("gear_" + sl)
+	# 拾取卡上的图标跟着模型带：走近一堆掉落时几张图一起现解，界面要停一下。装备的一帧两张（九种套装 × 五个部位）
+	var icons: Array = []
+	for i in 5:
+		icons.append_array(["herb_%d" % i, "mat_%d" % i])
+	for key: String in keys:
+		if not icons.is_empty():
+			Items.UiStyle.icon(icons.pop_back())
+		if not is_instance_valid(box) or not box.is_inside_tree():
+			return
+		var info: Dictionary = Models.place(key, box)
+		if key.begins_with("gear_") and not info.is_empty():
+			var sets: Array = [""] + Items.Gear.D.SETS.keys()
+			for q in 5:
+				for st: String in sets.slice(q * 2, q * 2 + 2):
+					Items.Gear.icon_name({"set": st, "slot": key.trim_prefix("gear_")})
+				dyed(key.trim_prefix("gear_"), q, info["meshes"])
+				await box.get_tree().process_frame
+				if not is_instance_valid(box) or not box.is_inside_tree():
+					return
+		else:
+			await box.get_tree().process_frame
+	if is_instance_valid(box):
+		box.queue_free()
+
+
 ## 装备落地：模型换成按品质染好的贴图。网格复制一份、表面材质换成「原材质 + 染色贴图」（不用表面覆盖材质：
 ## 三渲二 cel_mode 只认网格自带的、creature_model 处理过的那种材质，这样电脑端照样换成三渲二材质）
 func _dye_gear(meshes: Array) -> void:
-	var sl := _gear_slot()
-	var q := clampi(tier(), 0, 4)
+	var cached := dyed(_gear_slot(), clampi(tier(), 0, 4), meshes)
+	for i in cached.size():
+		if cached[i] != null:
+			(meshes[i] as MeshInstance3D).mesh = cached[i]
+
+
+## 这个部位、这个品质染好的网格（没有这张染色贴图返回空）。复制网格要等显卡把顶点读回来，十几毫秒，电脑端换场时先备好（pc_keep.gd）
+static func dyed(sl: String, q: int, meshes: Array) -> Array:
 	var path := "res://assets/creatures/gear_%s_q%d.png" % [sl, q]
 	if not ResourceLoader.exists(path):
-		return
+		return []
 	var key := "%s|%d" % [sl, q]
 	var cached: Array = _gear_mesh.get(key, [])
 	if cached.size() != meshes.size():
@@ -148,9 +185,7 @@ func _dye_gear(meshes: Array) -> void:
 					m2.surface_set_material(si, dm)
 			cached.append(m2)
 		_gear_mesh[key] = cached
-	for i in meshes.size():
-		if cached[i] != null:
-			(meshes[i] as MeshInstance3D).mesh = cached[i]
+	return cached
 
 
 func _ready() -> void:
@@ -161,7 +196,7 @@ func _ready() -> void:
 	_box = Node3D.new()
 	add_child(_box)
 	var look := _look()
-	var info: Dictionary = {} if _inh != "" else Models.place(str(look[0]), _box, false)      # 2026-11-27：传承材料 / 碎片不用模型
+	var info: Dictionary = {} if _inh != "" else Models.place(str(look[0]), _box, false)      # 图标掉落不用模型
 	if _inh != "":
 		_build_inh(col)
 	elif info.is_empty():
@@ -184,14 +219,16 @@ func _ready() -> void:
 	# 底下一圈品阶色的法阵光
 	# 2026-12-14 重做（负责人：「脚下的法阵圈也一起优化一下」）：原来是 mob_ring 那种一道粗圈 + 均匀底光，
 	# 现在走 scripts/loot_beam.gd 的 ring()（shaders/loot_ring.gdshader：细外圈 + 刻度 + 阵纹 + 光池 + 涟漪，和光柱一套颜色）。
-	# 内圈：箱子断成 6 段；传承碎片 8 段、传承材料不画（同色系的灵晶 / 玄阶碎片远看也靠圈的形状分开）；别的单件不画
-	var spokes := 6.0 if chest else (8.0 if _inh == InhDefs.KIND_SHARD else 0.0)
+	# 内圈：箱子断成 6 段；传承份数 8 段（远看靠圈的形状和别的掉落分开）；别的单件不画
+	var spokes := 6.0 if chest else (8.0 if _inh == InhDefs.KIND_COPY else 0.0)
 	add_child(LootBeam.ring(col, tier(), chest, spokes, Vfx.lite))
 	# 细光柱（2026-12-14 重做，负责人：「光柱特效不好看……更细腻」）：原来是十字两片纯色加色面片，
 	# 现在一片转向镜头的面片 + shaders/loot_beam.gdshader（细芯 / 流动的内光 / 能量丝 / 上飘的光点 / 顶上散开），见 scripts/loot_beam.gd。
 	# 同一天负责人：「场景中所有的掉落物都要接入光效」—— 原来只有箱子和法宝阶以上才立，现在每件都立；
 	# 品阶靠高矮和讲究程度分（凡品一人多高、素的一根；越往上越高、多丝多光点），不是有和没有
 	add_child(LootBeam.build(col, tier(), chest, Vfx.lite))
+	if not chest and bool(Quality.value("lean_life", false)):
+		_lean()
 	if chest and Vfx.font != null:
 		var l := Label3D.new()
 		l.text = title
@@ -204,6 +241,17 @@ func _ready() -> void:
 		l.no_depth_test = true
 		l.position.y = 2.6
 		add_child(l)
+
+
+## 电脑「流畅」档：地上不捡的单件会越积越多，每件不投影（脚下本来就有一圈光），远了只留光柱。
+## 图标掉落在远处会自己放大，图标照旧一直画
+func _lean() -> void:
+	for g: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		if g.position.y > 1.0 and g.get_parent() == self:
+			continue      # 光柱
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if _inh == "" or g.get_parent() == self:
+			g.visibility_range_end = LEAN_SEE
 
 
 ## 老造型：按品阶染色的小方块（模型缺失时用）
@@ -361,78 +409,42 @@ func _process(dt: float) -> void:
 		_box.position.y = 0.5 + sin(_t * 2.4) * 0.1
 
 
-# ---------- 2026-11-27 上古传承：材料 / 碎片的图标掉落（DESIGN §十三）----------
+# ---------- 2026-11-27 图标掉落：传承份数、法诀的功法 ----------
 
 static var _inh_quad: QuadMesh
 static var _inh_halo_quad: QuadMesh
 
 
-## 材料色（兽骨骨白 / 灵晶冰蓝 / 古魂幽紫）；碎片 = 品阶色
+## 品阶色：传承有自己的五阶名和颜色，功法跟别的掉落一套
 func _inh_col() -> Color:
-	if _inh.begins_with(FjWorld.PREFIX):
-		return Data.TIER_COLORS[clampi(int(item.get("tier", 0)), 0, 4)]
-	if _inh == InhDefs.KIND_SHARD:
-		return InhDefs.tier_col(clampi(int(item.get("tier", 0)), 0, InhDefs.TIERS.size() - 1))
-	return InhDefs.mat_col(str(item.get("id", "")))
+	var t := int(item.get("tier", 0))
+	if _inh == InhDefs.KIND_COPY:
+		return InhDefs.tier_col(clampi(t, 0, InhDefs.TIERS.size() - 1))
+	return Data.TIER_COLORS[clampi(t, 0, 4)]
 
 
-## 图标公告板 + 背后的光晕（材质按材料 / 碎片品阶共用；脚下法阵光、法宝阶以上的光柱照 _ready 后面那段画）
+## 图标公告板 + 背后的光晕 + 下面一行名字（材质按种类共用；脚下法阵光、光柱照 _ready 后面那段画）
 func _build_inh(col: Color) -> void:
-	var shard := _inh == InhDefs.KIND_SHARD
-	var fj := _inh.begins_with(FjWorld.PREFIX)
-	var t := clampi(int(item.get("tier", 0)), 0, InhDefs.TIERS.size() - 1)
-	var key := ("shard:%d" % t) if shard else ("mat:" + str(item.get("id", "")))
-	if fj:
-		key = "fj:%s:%s" % [_inh, str(item.get("id", ""))]
-	if fj and not _inh_mats.has(key):
-		# 功法：图标原色（占位图是一张卷轴）、描边和光晕按品阶；心法 / 残谱的光芒多一些
-		var im2 := ShaderMaterial.new()
-		im2.shader = INH_ICON
-		im2.set_shader_parameter("icon", FjWorld.tex(item))
-		im2.set_shader_parameter("tint", Color.WHITE)
-		im2.set_shader_parameter("rim_col", Color(Color(1.0, 0.97, 0.9).lerp(col, 0.5), 0.95))
-		im2.set_shader_parameter("shine", 0.8 + 0.1 * float(t))
-		im2.set_shader_parameter("lift", INH_ICON_M * 0.5)
-		im2.render_priority = 1
-		var rare := _inh != FjWorld.PREFIX + "item"
-		var hm2 := ShaderMaterial.new()
-		hm2.shader = INH_HALO
-		hm2.set_shader_parameter("tint", col)
-		hm2.set_shader_parameter("power", 0.62 + 0.12 * float(t) + (0.12 if rare else 0.0))
-		hm2.set_shader_parameter("rays", 6.0 if rare else 4.0)
-		hm2.set_shader_parameter("ray_amt", 0.2 + 0.25 * float(t) + (0.3 if rare else 0.0))
-		hm2.set_shader_parameter("lift", INH_ICON_M * 0.5)
-		hm2.set_shader_parameter("ground_off", 0.5 + INH_Y)
-		_inh_mats[key] = [im2, hm2]
+	var copy := _inh == InhDefs.KIND_COPY
+	var t := clampi(int(item.get("tier", 0)), 0, 4)
+	var key := "%s:%s" % [_inh, str(item.get("id", ""))]
 	if not _inh_mats.has(key):
-		var tx: Texture2D = null
-		var tinted := true
-		if shard:
-			var st: Array = InhDefs.shard_tex_tier(t)
-			tx = st[0]
-			tinted = bool(st[1])
-		else:
-			tx = InhDefs.mat_tex(str(item.get("id", "")))
-		if tx == null and ResourceLoader.exists("res://assets/ui/icon_pouch.png"):
-			tx = load("res://assets/ui/icon_pouch.png") as Texture2D      # 图缺了：储物袋图标兜底（同拾取卡片）
+		# 图标原色，描边和光晕按品阶；传承份数、心法、残谱的光芒多一些
 		var im := ShaderMaterial.new()
 		im.shader = INH_ICON
-		im.set_shader_parameter("icon", tx)
-		im.set_shader_parameter("tint", Color.WHITE if tinted else col.lerp(Color.WHITE, 0.15))
-		im.set_shader_parameter("rim_col", Color(Color(1.0, 0.97, 0.9).lerp(col, 0.35), 0.95))
-		im.set_shader_parameter("shine", 0.8 + 0.1 * float(t) if shard else 0.85)
+		im.set_shader_parameter("icon", InhDefs.tex(str(item.get("id", ""))) if copy else FjWorld.tex(item))
+		im.set_shader_parameter("tint", Color.WHITE)
+		im.set_shader_parameter("rim_col", Color(Color(1.0, 0.97, 0.9).lerp(col, 0.5), 0.95))
+		im.set_shader_parameter("shine", 0.8 + 0.1 * float(t))
 		im.set_shader_parameter("lift", INH_ICON_M * 0.5)
 		im.render_priority = 1
-		# 光晕按稀有度（2026-11-27 复核：常见的兽骨别和玄阶碎片一样亮）：兽骨只有一团柔光、灵晶淡淡几道、古魂 / 碎片光芒按品阶加
-		var mk := str(item.get("id", ""))
-		var hp := [0.75 + 0.12 * float(t), 8.0, 0.45 + 0.15 * float(t)] if shard else \
-				([0.5, 6.0, 0.0] if mk == "shougu" else ([0.62, 4.0, 0.35] if mk == "lingjing" else [0.8, 6.0, 1.0]))
+		var rare := copy or _inh != FjWorld.PREFIX + "item"
 		var hm := ShaderMaterial.new()
 		hm.shader = INH_HALO
 		hm.set_shader_parameter("tint", col)
-		hm.set_shader_parameter("power", float(hp[0]))
-		hm.set_shader_parameter("rays", float(hp[1]))
-		hm.set_shader_parameter("ray_amt", float(hp[2]))
+		hm.set_shader_parameter("power", 0.62 + 0.12 * float(t) + (0.12 if rare else 0.0))
+		hm.set_shader_parameter("rays", 8.0 if copy else (6.0 if rare else 4.0))
+		hm.set_shader_parameter("ray_amt", 0.2 + 0.25 * float(t) + (0.3 if rare else 0.0))
 		hm.set_shader_parameter("lift", INH_ICON_M * 0.5)
 		hm.set_shader_parameter("ground_off", 0.5 + INH_Y)
 		_inh_mats[key] = [im, hm]
@@ -452,8 +464,8 @@ func _build_inh(col: Color) -> void:
 		# 神识（shen_shi._sources）别给这两片描透视影子 / 描边：它的影子网格不朝向镜头，扫一下就是一块斜着的大方片
 		mi.set_meta("shenshi_ghost", true)
 		_box.add_child(mi)
-	if fj and Vfx.font != null:
-		# 功法：图标下面一行名字（占位图都是同一张卷轴，远远地靠名字认；以后换成一条一张的卡面也留着）
+	if Vfx.font != null:
+		# 图标下面一行名字：功法的占位图都是同一张卷轴，传承的图远了也难认
 		var nl := Label3D.new()
 		nl.text = str(item.get("name", ""))
 		nl.font = Vfx.font
@@ -464,6 +476,9 @@ func _build_inh(col: Color) -> void:
 		nl.modulate = Color(1.0, 0.97, 0.9).lerp(col, 0.45)
 		nl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		nl.fixed_size = false
+		# 光柱从名字中间穿过去，同是品阶色会把中间的字洗白：名字画在光柱和法阵上面
+		nl.outline_render_priority = 2
+		nl.render_priority = 3
 		nl.position.y = INH_Y - INH_ICON_M * 0.5 - 0.2
 		nl.set_meta("shenshi_ghost", true)
 		_box.add_child(nl)

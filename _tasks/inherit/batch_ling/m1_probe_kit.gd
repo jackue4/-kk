@@ -1,6 +1,6 @@
 extends "res://scripts/inherit/kit_inherit.gd"
 ## 灵阶「换 M1」接口自检用的假传承 kit（2026-12-02，_tasks/inherit/batch_ling/m1_selftest.gd 挂上去）：
-## m1_chain / m1_press / m1_release / on_charge_release 按外面设的开关返回，同时记次数、记画面回调，给自检断言。不进名录、不进包。
+## m1_chain / m1_press / m1_release 按外面设的开关返回，同时记次数、记画面回调，给自检断言。不进名录、不进包。
 
 ## 自检把它塞进 air._layer_moves（真传承由 fruit_layer 从 def.moves 设）。近战两段 + 远程一段（proj，原地）
 const MOVES := {
@@ -17,8 +17,6 @@ var mode := ""              # "" = 不换（m1_chain 返回 []）· "melee" · "
 var take := false           # m1_press 返回什么
 var press_n := 0
 var release_n := 0
-var charge_take := false
-var charge_n := 0
 var fx_log: Array = []      # [phase, id, hit]
 var proj_log: Array = []    # [kind, id, 目标是不是 null]
 
@@ -41,11 +39,6 @@ func m1_press() -> bool:
 
 func m1_release() -> void:
 	release_n += 1
-
-
-func on_charge_release(_k: float, _kind: String) -> bool:
-	charge_n += 1
-	return charge_take
 
 
 func _layer_fx(_tag: String, phase: String, id: String, data: Dictionary) -> void:

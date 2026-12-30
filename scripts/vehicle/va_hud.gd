@@ -115,7 +115,7 @@ func _draw() -> void:
 func _mode() -> Array:
 	var s := _s
 	if bool(s.get("stall")):
-		return ["失速", VK.PINK]
+		return ["失速", VK.RED]
 	if bool(s.get("grounded")):
 		return ["地面" if float(s.call("speed")) < 2.0 else "滑行", Color(0.55, 0.6, 0.7)]
 	if float(s.get("boost_k")) > 0.3:
@@ -189,7 +189,7 @@ func _compass(vs: Vector2) -> void:
 func _alerts(vs: Vector2) -> void:
 	var list: Array = []
 	if _warn > 0.05:
-		list.append(["拉起", VK.PINK, _warn * (0.65 + 0.35 * absf(sin(_clock * 12.0)))])
+		list.append(["拉起", VK.RED, _warn * (0.65 + 0.35 * absf(sin(_clock * 12.0)))])
 	if _stall > 0.05:
 		list.append(["失速 · 推头加速", GOLD, _stall])
 	if _ceil > 0.05:

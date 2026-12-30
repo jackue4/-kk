@@ -11,7 +11,7 @@
 // （Godot 只许在 vertex() / fragment() 里写 varying，所以辅助函数走 out 参数、写 varying 的那步做成宏）
 
 uniform bool dk_on = false;
-uniform sampler2D dk_cols : filter_nearest;
+uniform sampler2DArray dk_cols : filter_nearest;
 uniform sampler2D dk_cut : filter_nearest;
 uniform ivec4 dk_area = ivec4(0);           // 第一列 cx、cz，列数 x、z
 uniform int dk_cymin = 0;
@@ -70,7 +70,9 @@ bool dk_hide_discard(int bld, vec3 wp, vec3 wn, vec3 now, float cutv) {
 	if (ci < 0 || cj < 0 || ci >= dk_area.z || cj >= dk_area.w || L < 0 || L >= 64) {
 		return false;
 	}
-	vec4 t = texelFetch(dk_cols, ivec2(ci * 2 + (L >> 5), cj), 0);
+	// 与 CPU 的 128×64 分页同序，保留每列的 64 位，避免只为一个挖洞上传整座城。
+	int px = (cj * dk_area.z + ci) * 2 + (L >> 5);
+	vec4 t = texelFetch(dk_cols, ivec3(px & 127, (px >> 7) & 63, px >> 13), 0);
 	int byte_i = (L >> 3) & 3;
 	float v = byte_i == 0 ? t.r : (byte_i == 1 ? t.g : (byte_i == 2 ? t.b : t.a));
 	int bits = int(round(v * 255.0));

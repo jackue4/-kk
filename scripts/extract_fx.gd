@@ -5,7 +5,7 @@ extends RefCounted
 ##   · 冲天光柱：掉落物那根的等比例放大版（细芯 + 往上流的内光 + 两股能量丝 + 上飘的光点 + 往上升的亮斑，顶上散进天里）；
 ##   · 阵面：贴在阵台上的大法阵（细亮外圈 + 刻度 + 断成 6 段反着转的内圈 + 六芒阵纹 + 被噪声搅着的光池 + 往外推的涟漪）；
 ##   · 光幕：阵面外圈升起来的一圈矮光幕（shaders/extract_veil.gdshader：往上走的细光丝，贴地亮、两米多高就散掉）。
-## 颜色按撤离方式（raid_manager.EX_KINDS：古传送阵青 / 灵石阵金 / 镇守阵朱 / 空间裂隙紫 / 破界符阵淡金）。
+## 颜色按撤离方式（raid_manager.EX_KINDS：古传送阵青 / 付费阵金 / 镇守阵朱 / 空间裂隙紫 / 破界符阵淡金）。
 ## 不逐帧更新（时间在着色器里），材质按颜色共用。小样：_tasks/loot_beam/lab.tscn 的 gate 机位。故意不写 class_name。
 
 const LootBeam := preload("res://scripts/loot_beam.gd")

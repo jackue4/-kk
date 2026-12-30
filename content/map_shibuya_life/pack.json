@@ -1,0 +1,12 @@
+{
+	"id": "map_shibuya_life",
+	"version": "dev",
+	"kind": "mixed",
+	"deps": [],
+	"required": [
+		"data/life.bin",
+		"data/urban_drive.bin"
+	],
+	"owner": "涩谷城市战",
+	"note": "街景、车流、行人及生活数据。保留 map_shibuya 下的烘焙源和导入路径，由导出器分包，仅在启用本模块时挂载。"
+}

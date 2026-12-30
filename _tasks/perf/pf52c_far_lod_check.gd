@@ -338,7 +338,8 @@ func _sample_debris(span_us: int, shot_after: int, key: String, drain: bool) -> 
 			shot = true
 			shot_ok = await _shot(key)
 			prev = Time.get_ticks_usec()       # 截图读回不算进帧时
-		if drain and shot and now - start > 3_000_000 and bool((load("res://scripts/city/city_dk_test.gd") as GDScript).call("idle", _city)) \
+		# 只读取排空条件，避免在采样中首次载入整套压测依赖。
+		if drain and shot and now - start > 3_000_000 and bool((load("res://_tasks/perf/pf117b_idle.gd") as GDScript).call("idle", _city)) \
 				and int(_debris.get("live")) == 0:
 			break
 	if not shot:

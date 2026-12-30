@@ -23,6 +23,119 @@ func _push(rid: int, tick: int, rev: int, armed: bool, rows: Array, dead := [], 
 		"timeline": {"tick": tick, "mapVersion": _version if version == "" else version, "phase": "OPEN" if armed else "COOL"}}})
 
 
+const Gate := preload("res://scripts/net_v2/sfgate_view.gd")
+const Damage := preload("res://scripts/net_v2/sf_damage.gd")
+const Perf := preload("res://scripts/perf_kit/pk_level.gd")
+const HeroFx := preload("res://scripts/hero_fx.gd")
+const World := preload("res://scripts/destruct_kit/dk_world.gd")
+
+
+func _damage_packet(rid: int, tick: int, generation: int, with_hit: bool) -> Dictionary:
+	# 合成宽域战损仅用于检查接入时序。真实落点与切面由 sf_damage_check 及房间联验负责。
+	var raw := PackedByteArray()
+	if with_hit:
+		raw.resize(22)
+		raw[0] = 1 | 64
+		raw.encode_u32(1, 1)
+		raw.encode_s32(5, 200 * 50)
+		raw.encode_s16(9, 50 * 50)
+		raw.encode_s32(11, 2456 * 50)
+		raw.encode_u16(15, 400)
+		raw.encode_u16(17, 1500)
+		raw.encode_s8(20, -127)
+	return {"recoveryId": rid, "roomSeed": 9, "tick": tick, "base": tick, "previous": 0,
+			"generation": generation, "lastSeq": int(with_hit), "count": 1, "part": 0, "full": true,
+			"mapVersion": _version, "geometryVersion": Damage.Versions.SFGATE_GEOMETRY,
+			"data": Marshalls.raw_to_base64(raw) if with_hit else ""}
+
+
+func _cycle(content: Node, index: int) -> void:
+	# 用真实激活和分帧建场入口，不替测试对象手动挂 Perf。断线发生在桥网格出现以前。
+	var gate := Gate.new()
+	root.add_child(gate)
+	gate.source = load("res://scripts/sfgate/sf_level.gd")
+	var prepared := preload("res://scripts/content/level_pack.gd").prepare(content, "map_sfgate")
+	gate.data = Damage.ground_layer(prepared)
+	var avatar := CharacterBody3D.new()
+	root.add_child(avatar)
+	avatar.set_script(load("res://scripts/player.gd"))
+	var camera := Node3D.new()
+	root.add_child(camera)
+	camera.set_script(load("res://scripts/camera_rig.gd"))
+	camera.add_child(camera.get("cam"))
+	var posts := RenderingServer.frame_post_draw.get_connections().size()
+	var off := OS.get_cmdline_user_args().has("--pk-off")
+	_check(not gate.has_node("PkLevel") and gate._scene == null, "候选提前接管")
+	gate.activate_view(avatar, camera)
+	gate.activate_view(avatar, camera)
+	gate.set_navigation(false)
+	gate.room_raid_reset(7, null)
+	var pk := gate.get_node_or_null("PkLevel") as Perf
+	var scene := gate._scene
+	_view = gate._terrain as View
+	_check((pk == null) == off and scene.get("dk") == null and not scene.has_node("PkLevel"), "房间稳帧入口重复或提前装池")
+	if pk != null:
+		_check(pk.opts.dk == null and pk.opts.sun == gate.sun and pk.opts.env == gate.env and HeroFx.gate == pk._gate
+				and RenderingServer.frame_post_draw.is_connected(pk._post), "稳帧未挂本关")
+		pk._go(1, "延迟楼池前收档")
+	var damage := Damage.new()
+	gate.add_child(damage)
+	_check(damage.reset(7, 1), "本轮战损未就绪")
+	var empty := _damage_packet(7, 1, 0, false)
+	_check(damage.receive(empty, 7) and scene.get("dk") == null, "空基线创建楼池")
+	if index == 1:
+		_push(7, 2, 1, true, [])
+	var live := _damage_packet(7, 2, 0, true)
+	_check(not damage.receive(live, 6) and scene.get("dk") == null, "旧轮先建楼池")
+	_check(damage.receive(live, 7), "首个宽域战损")
+	var pool := scene.get("dk") as World
+	if pool != null:
+		_check(pool.room_authority and pool.room_tick == 2 and not damage.receive(live, 7), "楼池权限、时钟或重放")
+		if pk != null:
+			_check(pk.opts.dk == pool and pool.process_priority == 50 and pool.soft_us == 8000
+					and is_equal_approx(pool.load_k, 0.65), "迟建楼池未继承当前档")
+		else:
+			_check(pool.soft_us == 0, "关闭稳帧却接管楼池")
+	else:
+		_check(false, "首击无楼池")
+	_push(7, 3, 2, true, [{"id": 61, "state": "gone"}])
+	var deck := _view._deck
+	var box := int(deck.cells[61].boxes[0])
+	var count := int(gate.data.call("box_count"))
+	_check(deck.armed and gate.data.get("bhx")[box] < 0, "早开未移走承重")
+	gate._on_build_packet("state", {"state": "reconnecting"}, PackedFloat32Array())
+	gate.room_raid_reset(8, null)
+	_check(damage.reset(8, 4) and not damage.receive(live, 8), "新恢复轮接受旧战损")
+	_check(damage.receive(_damage_packet(8, 4, 0, true), 8) and scene.get("dk") == pool, "同代重复装池")
+	_push(7, 99, 3, false, [])
+	_push(8, 4, 2, true, [{"id": 61, "state": "gone"}])
+	_check(_view._deck == deck and deck.armed and gate.data.call("box_count") == count
+			and gate.get_node_or_null("PkLevel") == pk and gate.data.get("bhx")[box] < 0, "重连重搭实桥或复活断口")
+	if index == 0:
+		# 只跑一轮完整建场，另两轮模拟断线恢复中退出，检查迟到材质不会重装盒子。
+		for step in 4000:
+			if gate.view_ready() or gate.view_failed():
+				break
+			gate._process(1.0 / 60.0)
+		_check(gate.view_ready() and not deck._swap.is_empty() and gate.data.call("box_count") == count, "迟到桥面重建碰撞")
+		for item: Array in deck._swap:
+			_check(item[0].material_override == item[2], "迟到材质未接入断口")
+	_push(8, 5, 3, false, [])
+	_check(not deck.armed and scene.get("dk") == pool and damage._seq == 1, "修桥误清楼况")
+	_check(damage.receive(_damage_packet(8, 6, 1, false), 8), "整图换代")
+	var next := scene.get("dk") as World
+	_check(is_instance_valid(next) and next != pool and next.room_authority and next.room_tick == 6, "换代未接管新池")
+	if pk != null and is_instance_valid(pool):
+		_check(pk.opts.dk == next and next.soft_us == 8000 and pool.soft_us == 0 and is_equal_approx(pool.load_k, 1.0),
+				"旧池仍持有稳帧预算")
+	gate.free()
+	_check(not is_instance_valid(pk) and not is_instance_valid(deck) and not is_instance_valid(next)
+			and not HeroFx.gate.is_valid() and RenderingServer.frame_post_draw.get_connections().size() == posts, "退场残留回调")
+	camera.free()
+	avatar.free()
+	print("SV33 cycle=", index + 1, " off=", off, " errors=", _bad)
+
+
 func _run() -> void:
 	var content := root.get_node("Content")
 	content.call("ensure", "map_sfgate")
@@ -43,6 +156,12 @@ func _run() -> void:
 	scene.set("bridge", bridge)
 	bridge.mobile = true
 	bridge.build(data)
+	# 模拟包的测量必须在独立副本里完成，不能给后续同图实战留下换盒或材质。
+	if OS.get_cmdline_user_args().has("--mr-early-bridge"):
+		var widths: PackedFloat32Array = data.get("bhx").duplicate()
+		var result: Dictionary = await preload("res://_tasks/sim_test/pf157_room.gd").run(scene, self)
+		print("SV33 PROBE ", JSON.stringify(result))
+		_check(result.valid and data.get("bhx") == widths, "隔离桥面探针")
 	_view = View.new()
 	scene.add_child(_view)
 	_view.setup(scene, _version)
@@ -101,7 +220,12 @@ func _run() -> void:
 	_check(data.get("bhx")[box] < 0.0, "权威坠落后仍可站")
 	_push(8, 136, 8, false, [])
 	_check(scene.get("brk") == null and scene.get("dk") == null and scene.get("raid") == null, "意外挂入单机逻辑")
-	print("PF42 SF TERRAIN ", _version, " cell=", cell_id, " prop=", prop, " errors=", _bad)
 	scene.free()
+	# 隔离脚本单跑时不叠加完整建场时间。普通自检固定三轮进退和两种首包顺序。
+	if not OS.get_cmdline_user_args().has("--mr-early-bridge"):
+		for i in 3:
+			_cycle(content, i)
+			await process_frame
+	print("PF42 SF TERRAIN ", _version, " cell=", cell_id, " prop=", prop, " errors=", _bad)
 	content.call("release", "map_sfgate")
 	quit(0 if _bad == 0 else 1)

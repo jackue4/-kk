@@ -40,7 +40,7 @@ static func build(root: Node3D, kit: RefCounted, p: Dictionary) -> void:
 			var a1 := TAU * float(i + 1) / float(seg)
 			var q: Array[Vector3] = []
 			for e: Vector2 in [Vector2(a0, r0), Vector2(a0, r1), Vector2(a1, r1), Vector2(a1, r0)]:
-				q.append(kit.at(c.x + cos(e.x) * e.y, c.y + sin(e.x) * e.y, 0.12))
+				q.append(kit.at(c.x + cos(e.x) * e.y, c.y + sin(e.x) * e.y, 0.08))
 			var n := (q[2] - q[0]).cross(q[3] - q[1]).normalized()
 			if n.length() < 0.5:
 				n = Vector3.UP
@@ -56,10 +56,10 @@ static func build(root: Node3D, kit: RefCounted, p: Dictionary) -> void:
 			var s := Vector2(-d.y, d.x) * (0.34 - 0.04 * float(j))
 			var pts: Array[Vector3] = []
 			for e: Vector2 in [q0 - s, q0 + s, q1 + s, q1 - s]:
-				pts.append(kit.at(e.x, e.y, 0.16))
+				pts.append(kit.at(e.x, e.y, 0.13))
 			g.slab(pts[0], pts[1], pts[2], pts[3], Vector3.UP, M.FLAT, Color(hi.r, hi.g, hi.b, 0.0))
 			q0 = q1
-	g.ring(kit.at(c.x, c.y, 0.17), 11.6, 12.0, M.FLAT, Color(pale.r, pale.g, pale.b, 0.1), 40)
+	g.ring(Vector3(c.x, 0.14, c.y), 11.6, 12.0, M.FLAT, Color(pale.r, pale.g, pale.b, 0.1), 40, 0.0, TAU, kit.h_fn)
 	kit.node(root, g, "PocketGround_" + str(p["id"]), GLOW, false)
 
 	var o := M.new()
@@ -157,20 +157,20 @@ static func _car(hue: Dictionary, lite: bool) -> RefCounted:
 	for s: float in [-1.0, 1.0]:
 		var n := Vector3(s, 0, 0)
 		var u := (-n).cross(Vector3.UP)
-		var o := n * 1.47 - u * 6.5
+		var o := n * 1.485 - u * 6.5      # 色带、车窗、车门、门窗依次各高出 3 厘米多，再近就闪（SCN-11）
 		g.face(o + Vector3(0, 0.75, 0), u, 13.0, 0.32, n, M.FLAT, hi)
 		g.face(o + Vector3(0, 2.7, 0), u, 13.0, 0.22, n, M.FLAT, hi)
 		for k in 4:
 			g.pane(o + n * 0.02 + u * (0.5 + 3.25 * float(k)) + Vector3(0, 1.25, 0), u, 1.6, 1.15, n, M.WIN_OFFICE, Color(pale.r, pale.g, pale.b, 0.15))
 		for k in 3:
-			var d := o + n * 0.02 + u * (2.3 + 3.25 * float(k)) + Vector3(0, 0.2, 0)
+			var d := o + n * 0.035 + u * (2.3 + 3.25 * float(k)) + Vector3(0, 0.2, 0)
 			g.face(d, u, 1.25, 2.4, n, M.FLAT, mid)
-			g.face(d + n * 0.02 + u * 0.12 + Vector3(0, 1.05, 0), u, 0.45, 1.1, n, M.FLAT, Color(pale.r, pale.g, pale.b, 0.2))
-			g.face(d + n * 0.02 + u * 0.68 + Vector3(0, 1.05, 0), u, 0.45, 1.1, n, M.FLAT, Color(pale.r, pale.g, pale.b, 0.2))
+			g.face(d + n * 0.035 + u * 0.12 + Vector3(0, 1.05, 0), u, 0.45, 1.1, n, M.FLAT, Color(pale.r, pale.g, pale.b, 0.2))
+			g.face(d + n * 0.035 + u * 0.68 + Vector3(0, 1.05, 0), u, 0.45, 1.1, n, M.FLAT, Color(pale.r, pale.g, pale.b, 0.2))
 		# 端面
 		var e := Vector3(0, 0, s)
 		var eu := (-e).cross(Vector3.UP)
-		g.face(e * 6.52 - eu * 1.2 + Vector3(0, 1.2, 0), eu, 2.4, 1.3, e, M.FLAT, lo)
+		g.face(e * 6.535 - eu * 1.2 + Vector3(0, 1.2, 0), eu, 2.4, 1.3, e, M.FLAT, lo)
 		for q: float in [-0.95, 0.65]:
 			g.face(e * 6.54 + eu * q + Vector3(0, 0.55, 0), eu, 0.3, 0.24, e, M.FLAT, Color(pale.r, pale.g, pale.b, 0.0))
 	g.box(Vector3(0, 3.0, 0), Vector3(2.5, 0.22, 12.6), 0.0, M.FLAT, mid)

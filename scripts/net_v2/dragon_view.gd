@@ -201,7 +201,8 @@ var _live := {}
 var _seen := -1
 
 
-func _finish() -> void:
+# 本人退座只回收本地幻身和特效并归还镜头，明确标示表现职责，避免与旧结算入口重名。
+func _clear_local_ride_view() -> void:
 	if _self != null:
 		_self.end()
 		_self = null
@@ -211,7 +212,7 @@ func _finish() -> void:
 
 
 func clear() -> void:
-	_finish()
+	_clear_local_ride_view()
 	for state: ImageState in _live.values():
 		state.end()
 	_live.clear()
@@ -258,7 +259,7 @@ func advance(parent: Node3D, sync: Sync, player: Player, camera: CameraRig, node
 			clear()
 		return
 	if sync.ride == "" or not player.room_forced or not sync.known(sync.self_id):
-		_finish()
+		_clear_local_ride_view()
 	else:
 		if _self == null:
 			_self = ImageState.new()

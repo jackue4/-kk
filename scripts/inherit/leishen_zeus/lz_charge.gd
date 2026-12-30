@@ -20,7 +20,7 @@ extends RefCounted
 ##   func active() -> bool                    # 正在凝结 / 定势（还没出膛）
 ##   func busy() -> bool                      # 含出膛后的收招硬直
 ##   func tier() -> int / held() -> float     # 现在第几档（0~3）/ 蓄了多久（真实秒）
-##   kit 分发来的：begin tick m1_press m1_release on_charge_release on_proj cam btn_text btn_ring locked_blink awaken cancel clear ·
+##   kit 分发来的：begin tick m1_press m1_release on_proj cam btn_text btn_ring locked_blink awaken cancel clear ·
 ##     static remote_fx warm_nodes
 ## 四、画面号：FX_FORM（FORM_CHG 起 / FORM_CHG_TIER 换档，值 = 档 / FORM_CHG_OFF 被打断）· FX_FIRE（起点 → 预计的折点，子类型 = 档，值 = 速度 ÷ 2）·
 ##   FX_FIRE2（实际的折点 → 落点；直接打到地上 / 墙上的也发一个短的）。雷桩的 FX_ROD 由 lz_anchor 发。
@@ -159,7 +159,6 @@ func start(_from_s1 := true) -> bool:
 	var pref: Variant = a.target
 	if not bool(a.kit_move(IDS.MV_CHG, null, false, false)):
 		return false
-	a.set("_hold_used", true)      # 这次按住不许再转框架自己的蓄力（松手才清）
 	_pref = weakref(pref) if IDS.ok(pref) else null
 	_st = ST_FORM
 	_held = 0.0
@@ -202,17 +201,6 @@ func start(_from_s1 := true) -> bool:
 	Sfx.play("fist_charge", -9.0, 1.25)
 	stat["start"] = int(stat["start"]) + 1
 	_note("start", null)
-	return true
-
-
-## 框架自己的蓄力松手漏到这里（三层保险的最后一层）：直接放一档
-func on_charge_release(_k: float, _kind: String) -> bool:
-	if _st != ST_OFF:
-		return true
-	if not start(false):
-		return false
-	_held = float(IDS.CHG_TIERS[0])
-	_released = true
 	return true
 
 

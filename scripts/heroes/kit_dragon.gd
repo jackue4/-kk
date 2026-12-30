@@ -1341,7 +1341,7 @@ func _primer_take() -> Node3D:
 	return _serp_new(SL_LEN, true, 0.0)
 
 
-# 转发给英雄 kit（不是龙招的 on_move_fx / on_proj / on_charge_release / on_parried）：kit_inherit.gd
+# 转发给英雄 kit（不是龙招的 on_move_fx / on_proj / on_parried）：kit_inherit.gd
 
 # ---------- 招式画面 ----------
 

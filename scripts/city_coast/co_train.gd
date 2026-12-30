@@ -6,6 +6,8 @@ extends Node3D
 const CoData := preload("res://scripts/city_coast/co_data.gd")
 const Clock := preload("res://scripts/world/world_clock.gd")
 const SH_LIGHT := preload("res://shaders/city_coast/co_skyrail.gdshader")
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+const Beat := preload("res://scripts/perf_kit/pk_beat.gd")
 const PERIOD := 900.0
 const TRAINS := 3
 const DWELL := 18.0
@@ -31,8 +33,122 @@ var ride_s := 0.0                  # 自检：累计被载了多少米
 var freeze_t := NAN                # 自检 / 截图：把时钟定在这一刻
 var _edges := {}
 var _mat_rail: ShaderMaterial
+const TideLine:=preload("res://scripts/city_harbor/tide_line.gd")
+var tide:TideLine
 var _hint: Label
 var _cross_t := {}
+
+
+# 联机碰撞和关卡列车共用轨道拼接及停站规则。跨房时不能沿用上一房的已推进车厢位置。
+var _collision_only := false
+
+# PF-182：查询只有走到列车跟前才要盒子，所以每次采样只写三个外接矩形，位姿和盒子等 co_data 查到那一列再算。
+const REACH := 34.0                # 中间车厢到整列最远盒角：两节 26.4、盒子斜角 6.75，再留一点
+const RAIL_KEYS: Array[StringName] = [&"t0", &"t1", &"t2"]
+var _each_step := false            # 回退对照：同一渲染帧里补的每个物理步都重算
+var _frame := -1                   # 上次采样在哪个渲染帧
+var _rev := PackedInt32Array()     # 每列的位姿换过几次
+var _xf_rev := PackedInt32Array()  # 每列的 xf 是按第几次的位姿算的（只有联机碰撞用）
+var _rail_rev := PackedInt32Array()
+var _lay := -1                     # 哪几列登记了、停没停站（每列两位）
+var _slot := PackedInt32Array()    # co_data 第 k 段是第几列
+var _slot_rev := PackedInt32Array()
+var _lean := false                 # 手机 / 网页：离人和镜头都远的列车隔几步才挪一次
+var _step := 0
+var _rest := PackedInt32Array([0, 0, 0])      # 每列隔几步挪一次，见 _plan_rest
+var _rest_at := Vector3.INF
+var _near := true                  # 有哪列在人或镜头附近
+var _moved := PackedByteArray([1, 1, 1])      # 上一步挪过，was 还不等于 xf
+
+
+func _load_routes() -> bool:
+	if data == null or not routes.is_empty():
+		return false
+	for k: String in data.head["sky"]:
+		var points := data.path("sky." + k)
+		if points.size() < 2:
+			return false
+		_edges[k] = points
+	for r: Array in ROUTES:
+		for key: String in r:
+			if not _edges.has(key):
+				return false
+		routes.append(_make_route(r))
+	return true
+
+
+func setup_collision(coast: CoData) -> bool:
+	# 联机视图只登记实心盒，不造车模，也不能在客户端用 _carry 擅自改玩家位置。
+	if data != null:
+		return false
+	data = coast
+	if not _load_routes():
+		return false
+	for i in TRAINS:
+		var xf: Array = []
+		xf.resize(CARS.size())
+		trains.append({"xf": xf, "stop": false, "st": []})
+	_track_changes()
+	_collision_only = true
+	_lean = (OS.has_feature("web") or OS.has_feature("mobile")) and not _each_step
+	process_physics_priority = -60
+	set_process(false)
+	sample_collision(Clock.now())
+	return true
+
+
+func sample_collision(seconds: float) -> void:
+	# 绝对世界时间允许插值、回溯和重连直接跳到同一圈，不累加帧间隔。
+	if not _collision_only or not is_finite(seconds):
+		return
+	_sample(seconds)
+	# 点名要某一刻的（建场、对照）会直接读 dyn，全部算好。
+	_fill_rest()
+
+
+func _fill_rest() -> void:
+	for k in _slot.size():
+		if data.dyn_old[k]:
+			data.dyn_ready(k)
+
+
+func _exit_tree() -> void:
+	# 城市数据可能比列车活得久，走之前把没算的盒子补齐，后面的查询照旧有结果。
+	if data != null and data.dyn_fill == _fill_solids:
+		_fill_rest()
+
+
+func _sample(seconds: float) -> void:
+	for i in TRAINS:
+		var st := state(i, seconds)
+		var tr: Dictionary = trains[i]
+		var was: Array = tr["st"]
+		# 停站时路程不变，位姿和盒子都不用换
+		if was.is_empty() or was[0] != st[0] or was[1] != st[1] or was[2] != st[2]:
+			tr["st"] = st
+			tr["stop"] = st[2]
+			_rev[i] += 1
+		if data.dyn_pose:
+			_pose_cars(i)
+	_solids(Vector3.ZERO, true)
+
+
+func _track_changes() -> void:
+	_each_step = PerfFlags.baseline("PF-182", OS.get_cmdline_user_args())
+	_rev.resize(TRAINS)
+	_xf_rev.resize(TRAINS)
+	_xf_rev.fill(-1)
+	_rail_rev.resize(TRAINS)
+	_rail_rev.fill(-1)
+
+
+func _pose_cars(i: int) -> void:
+	if _xf_rev[i] == _rev[i]:
+		return
+	_xf_rev[i] = _rev[i]
+	var tr: Dictionary = trains[i]
+	for c in CARS.size():
+		tr["xf"][c] = _car_pose(tr["st"], c)
 
 
 func setup(build: Node3D) -> void:
@@ -40,34 +156,28 @@ func setup(build: Node3D) -> void:
 	level = build.get("level")
 	data = build.get("data")
 	process_physics_priority = -60
-	for k: String in data.head["sky"]:
-		_edges[k] = data.path("sky." + k)
-	for r: Array in ROUTES:
-		routes.append(_make_route(r))
+	# 不允许丢失路线后改用别的站台，避免联网与场景预览选中不同位置。
+	if not _load_routes():
+		return
+	tide=build.get("_tide")
+	var fitted:=tide!=null and tide.mesh!=null
+	if not fitted:
+		push_error("[city-coast] 海岸电车资源未就绪")
 	for i in TRAINS:
 		var cars: Array = []
-		for kind: int in CARS:
-			var nd := Node3D.new()
-			var mi := MeshInstance3D.new()
-			mi.mesh = build.call("proto", "tram%d" % (0 if kind == 3 else kind))
-			mi.material_override = build.get("mat_surf")
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if bool(build.get("mobile")) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			if kind == 3:
-				mi.rotation.y = PI
-			nd.add_child(mi)
-			if kind == 2:
-				var fl := MeshInstance3D.new()
-				fl.mesh = build.call("proto", "carbed")
-				fl.material_override = build.get("mat_tree")
-				fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				fl.extra_cull_margin = 1.0
-				nd.add_child(fl)
+		for kind:int in CARS:
+			var nd:=Node3D.new()
 			add_child(nd)
 			cars.append(nd)
+		if fitted:
+			tide.attach(cars[2],bool(build.get("mobile")))
 		var xf: Array = []
 		xf.resize(CARS.size())
 		xf.fill(Transform3D.IDENTITY)
-		trains.append({"cars": cars, "xf": xf, "s": 0.0, "route": 0, "stop": false})
+		trains.append({"cars": cars, "xf": xf, "was": xf, "s": 0.0, "route": 0, "stop": false})
+	_track_changes()
+	_lean = bool(build.get("mobile")) and not _each_step
+	data.dyn_pose = true               # 联机时碰撞车要把每节位姿交给这套车模
 	_sky_rails()
 	_place_all(true)
 
@@ -142,8 +252,10 @@ static func dist_at(r: Dictionary, t: float) -> Vector2:
 
 
 static func point_at(r: Dictionary, s: float) -> Vector3:
-	var ss: PackedFloat32Array = r["s"]
-	var pp: PackedVector3Array = r["p"]
+	return _on_rail(r["s"], r["p"], s)
+
+
+static func _on_rail(ss: PackedFloat32Array, pp: PackedVector3Array, s: float) -> Vector3:
 	var i := clampi(ss.bsearch(s) - 1, 0, ss.size() - 2)
 	return pp[i].lerp(pp[i + 1], (s - ss[i]) / maxf(ss[i + 1] - ss[i], 0.001))
 
@@ -164,62 +276,170 @@ func state(i: int, t: float) -> Array:
 
 
 func _pose(i: int, t: float, car: int) -> Transform3D:
-	var st := state(i, t)
+	return _car_pose(state(i, t), car)
+
+
+# 同一时刻五节车厢共享停站判定，单机和联机都从状态计算真实姿态。
+func _car_pose(st: Array, car: int) -> Transform3D:
 	var r: Dictionary = routes[int(st[0])]
-	var s := float(st[1]) + (float(CARS.size() - 1) * 0.5 - float(car)) * PITCH
-	var L: float = r["len"]
-	var a := point_at(r, clampf(s + 4.0, 0.1, L - 0.1))
-	var b := point_at(r, clampf(s - 4.0, 0.0, L - 0.2))
+	return _pose_on(r["s"], r["p"], r["len"], float(st[1]), car)
+
+
+# 摆整列时路线只取一次，逐节直接叫这个。
+static func _pose_on(ss: PackedFloat32Array, pp: PackedVector3Array, L: float, mid: float, car: int) -> Transform3D:
+	var s := mid + (float(CARS.size() - 1) * 0.5 - float(car)) * PITCH
+	var a := _on_rail(ss, pp, clampf(s + 4.0, 0.1, L - 0.1))
+	var b := _on_rail(ss, pp, clampf(s - 4.0, 0.0, L - 0.2))
 	# 一圈的头尾：后面的车厢还在上一圈的末段（都从同一条铁轨进来，往后延长就行）
 	if s < 4.0:
-		var d0 := (point_at(r, 6.0) - point_at(r, 0.0)).normalized()
-		b = point_at(r, 0.0) + d0 * (s - 4.0)
+		var d0 := (_on_rail(ss, pp, 6.0) - _on_rail(ss, pp, 0.0)).normalized()
+		b = _on_rail(ss, pp, 0.0) + d0 * (s - 4.0)
 		if s + 4.0 < 0.1:
-			a = point_at(r, 0.0) + d0 * (s + 4.0)
+			a = _on_rail(ss, pp, 0.0) + d0 * (s + 4.0)
 	elif s > L - 4.0:
-		var d1 := (point_at(r, L) - point_at(r, L - 6.0)).normalized()
-		a = point_at(r, L) + d1 * (s + 4.0 - L)
+		var d1 := (_on_rail(ss, pp, L) - _on_rail(ss, pp, L - 6.0)).normalized()
+		a = _on_rail(ss, pp, L) + d1 * (s + 4.0 - L)
 		if s - 4.0 > L:
-			b = point_at(r, L) + d1 * (s - 4.0 - L)
+			b = _on_rail(ss, pp, L) + d1 * (s - 4.0 - L)
 	var f := (a - b).normalized()
 	var x := Vector3.UP.cross(f).normalized()
 	return Transform3D(Basis(x, f.cross(x), f), (a + b) * 0.5)
 
 
-func _place_all(first := false) -> void:
-	var t := now()
+## 手机上每列车隔几步挪一次（按位与的掩码）。160 米内和画面里 260 米内每步都挪，再远一次挪不到一个像素多点。
+## 四步重算一次，人一下子窜出 20 米以上当场重算
+func _plan_rest(me: Vector3) -> void:
+	if (_step & 3) != 0 and me.distance_squared_to(_rest_at) < 400.0:
+		return
+	_rest_at = me
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		_rest.fill(0)
+		_near = true
+		return
+	var eye := cam.global_position
+	var back := cam.global_basis.z
+	_near = false
 	for i in trains.size():
+		var at := ((trains[i]["xf"] as Array)[2] as Transform3D).origin
+		var v := at - eye
+		var d2 := minf(v.length_squared(), at.distance_squared_to(me))
+		var m := 0
+		if d2 >= 25600.0:
+			if v.dot(back) > 40.0:      # 整列都在镜头背后
+				m = 3
+			elif d2 >= 67600.0:
+				m = 1 if d2 < 360000.0 else 3
+		_rest[i] = m
+		_near = _near or m == 0
+
+
+## lean = 照 _plan_rest 排的歇。返回这一步有没有车挪了
+func _place_all(first := false, lean := false) -> bool:
+	_step += 1
+	var t := NAN
+	var any := false
+	for i in trains.size():
+		var idle := lean and ((_step + i) & _rest[i]) != 0
+		if idle and _moved[i] == 0:
+			continue
 		var tr: Dictionary = trains[i]
+		# 正常停站或固定摄影时位姿不动。不重复提交 4 份矩阵和 5 个节点变换。
+		tr["was"] = tr["xf"]
+		_moved[i] = 0
+		if idle:
+			continue
+		if is_nan(t):
+			t = now()
 		var st := state(i, t)
+		if not first and tr["route"]==st[0] and tr["s"]==st[1] and tr["stop"]==st[2]:
+			continue
 		tr["route"] = st[0]
 		tr["s"] = st[1]
 		tr["stop"] = st[2]
+		_rev[i] += 1
+		# 上一步的位姿留在 was 里给 _carry，不能原地改
+		var now_xf: Array = []
+		var r: Dictionary = routes[int(st[0])]
+		var ss: PackedFloat32Array = r["s"]
+		var pp: PackedVector3Array = r["p"]
+		var L: float = r["len"]
+		var mid := float(st[1])
+		var cars: Array = tr["cars"]
 		for c in CARS.size():
-			var xf := _pose(i, t, c)
-			tr["old"] = tr.get("old", [])
-			if first:
-				tr["xf"][c] = xf
-			(tr["cars"][c] as Node3D).transform = xf
+			var xf := _pose_on(ss, pp, L, mid, c)
+			now_xf.append(xf)
+			(cars[c] as Node3D).transform = xf
+		tr["xf"] = now_xf
+		if tide!=null:
+			tide.pose(i,tr["cars"],routes[st[0]]["stops"],float(st[1]),bool(st[2]))
+		_moved[i] = 1
+		any = true
+	return any
+
+
+## PF-182：弱显卡手机上，三列车都离镜头 120 米以外时隔几帧才采一次。车只看时钟，走近后下一步就是准的。
+var _beat := Beat.new(4)
+
+
+func _near_view(pad := 120.0) -> bool:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return true
+	var p := cam.global_position
+	for a: Vector4 in data.dyn_rect:
+		if p.x > a.x - pad and p.x < a.z + pad and p.z > a.y - pad and p.z < a.w + pad:
+			return true
+	return false
 
 
 func _physics_process(_dt: float) -> void:
+	# 车只认真实时钟。掉帧时一个渲染帧补好几个物理步，时钟几乎没走，后面几步算出来是同一个位置。
+	var now_frame := Engine.get_process_frames()
+	var again := now_frame == _frame and not _each_step
+	_frame = now_frame
+	# 联机无单机 level，时钟修正和断线重连仍须在预测前刷新车厢实心盒。
+	if _collision_only:
+		if not again and (_beat.due(0.0) >= 0.0 or _near_view()):
+			_step += 1
+			if _lean and (_step & 1) == 1 and not _near_view(260.0):
+				return
+			_sample(Clock.now())
+		return
 	if level == null:
 		return
-	var old: Array = []
-	for tr: Dictionary in trains:
-		old.append((tr["xf"] as Array).duplicate())
-	_place_all()
-	for tr: Dictionary in trains:
-		for c in CARS.size():
-			tr["xf"][c] = (tr["cars"][c] as Node3D).transform
 	var pl: Node3D = level.get("player")
+	var lean := _lean and pl != null and is_nan(freeze_t)
+	var p := pl.global_position if pl != null else Vector3.ZERO
+	if not again:
+		if lean:
+			_plan_rest(p)
+		var any := _place_all(false, lean)
+		if any and _mat_rail != null:
+			for i in trains.size():
+				if _rail_rev[i] != _rev[i]:
+					_rail_rev[i] = _rev[i]
+					_mat_rail.set_shader_parameter(RAIL_KEYS[i], ((trains[i]["cars"] as Array)[2] as Node3D).position)
 	if pl == null:
 		return
-	_carry(pl, old)
+	# 三列都在 160 米外：带不到人，也没有要登记的实心盒
+	if lean and not _near and _lay == 0:
+		riding = Vector2i(-1, -1)
+		return
+	# 人只在第一步带一次，后面几步车没再动
+	if not again:
+		# 60 米内没有车就不会带人，不用往下算
+		var close := false
+		for tr: Dictionary in trains:
+			close = close or not ((tr["was"] as Array)[2] as Transform3D).origin.distance_squared_to(p) > 3600.0
+		if close:
+			var old: Array = []
+			for tr: Dictionary in trains:
+				old.append(tr["was"])
+			_carry(pl, old)
+		else:
+			riding = Vector2i(-1, -1)
 	_solids(pl.global_position)
-	if _mat_rail != null:
-		for i in trains.size():
-			_mat_rail.set_shader_parameter("t%d" % i, ((trains[i]["cars"] as Array)[2] as Node3D).position)
 
 
 ## 人站在车上（脚底贴着地板 / 车顶）就跟着车走；跳起来还在车上方时也带着（惯性），飞起来就不带
@@ -249,28 +469,89 @@ func _carry(pl: Node3D, old: Array) -> void:
 
 
 ## 只把人附近的列车登记成实心的（离人 70 米外不参与碰撞查询）
-func _solids(p: Vector3) -> void:
-	var out: Array[PackedFloat32Array] = []
-	for tr: Dictionary in trains:
-		if ((tr["xf"] as Array)[2] as Transform3D).origin.distance_squared_to(p) > 4900.0:
+# 单机沿用玩家近邻过滤。联机也要查询其他席位和镜头处的车厢，不能只看本地玩家。
+func _solids(p: Vector3, all_trains := false) -> void:
+	var lay := 0
+	for i in trains.size():
+		var tr: Dictionary = trains[i]
+		if not all_trains and ((tr["xf"] as Array)[2] as Transform3D).origin.distance_squared_to(p) > 4900.0:
 			continue
-		for c in CARS.size():
-			var xf: Transform3D = (tr["xf"] as Array)[c]
-			var fl := Vector2(xf.basis.z.x, xf.basis.z.z)
-			var u := fl.normalized()
-			var sl := xf.basis.z.y / maxf(fl.length(), 0.01)
-			var o := xf.origin
-			if CARS[c] != 2:
-				out.append(PackedFloat32Array([o.x, o.z, u.x, u.y, 6.35, 1.36, o.y + ROOF, o.y + 0.35, sl]))
-				continue
-			out.append(PackedFloat32Array([o.x, o.z, u.x, u.y, 6.6, 1.36, o.y + DECK, o.y + 0.35, sl]))
-			var r := Vector2(-u.y, u.x)
-			for sd: float in [-1.0, 1.0]:
-				# 栏杆：开着的时候中间的口也拦住，停站才放人上下
-				for seg: Array in ([[-3.65, 2.65], [3.65, 2.65]] if bool(tr["stop"]) else [[0.0, 6.3]]):
-					var q := Vector2(o.x, o.z) + r * 1.30 * sd + u * float(seg[0])
-					out.append(PackedFloat32Array([q.x, q.y, u.x, u.y, seg[1], 0.07, o.y + DECK + 1.32 + sl * float(seg[0]), o.y + 0.8 + sl * float(seg[0]), sl]))
-	data.dyn = out
+		lay |= (2 if bool(tr["stop"]) else 1) << (i * 2)
+	if lay != _lay or data.dyn_fill != _fill_solids:
+		_layout(lay)
+	for k in _slot.size():
+		var i := _slot[k]
+		if _slot_rev[k] == _rev[i]:
+			continue
+		_slot_rev[k] = _rev[i]
+		var o: Vector3
+		if _collision_only:
+			var st: Array = trains[i]["st"]
+			o = point_at(routes[int(st[0])], float(st[1]))
+		else:
+			o = ((trains[i]["xf"] as Array)[2] as Transform3D).origin
+		data.dyn_rect[k] = Vector4(o.x - REACH, o.z - REACH, o.x + REACH, o.z + REACH)
+		data.dyn_old[k] = 1
+
+
+## 登记的列车或停站状态变了才重排各列在 dyn 里的位置（停站的观景车栏杆分成两截，盒子多几个）
+func _layout(lay: int) -> void:
+	_lay = lay
+	_slot.clear()
+	_slot_rev.clear()
+	var at := PackedInt32Array([0])
+	var n := 0
+	for i in trains.size():
+		var m := (lay >> (i * 2)) & 3
+		if m == 0:
+			continue
+		for kind: int in CARS:
+			n += (5 if m == 2 else 3) if kind == 2 else 1
+		_slot.append(i)
+		_slot_rev.append(-1)
+		at.append(n)
+	data.dyn_at = at
+	data.dyn_rect.resize(_slot.size())
+	data.dyn_old.resize(_slot.size())
+	data.dyn.resize(n)
+	data.dyn_fill = _fill_solids
+
+
+## 把 co_data 第 k 段那列车的实心盒算出来。顺便把矩形收紧到刚好包住，同一帧后面的查询少进来几次
+func _fill_solids(k: int) -> void:
+	var i := _slot[k]
+	if _collision_only:
+		_pose_cars(i)
+	var tr: Dictionary = trains[i]
+	var out := data.dyn
+	var n := data.dyn_at[k]
+	# 栏杆几截按排位时的停站状态算，盒子数才和留的位置对得上
+	var open := ((_lay >> (i * 2)) & 3) == 2
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for c in CARS.size():
+		var xf: Transform3D = (tr["xf"] as Array)[c]
+		var fl := Vector2(xf.basis.z.x, xf.basis.z.z)
+		var u := fl.normalized()
+		var sl := xf.basis.z.y / maxf(fl.length(), 0.01)
+		var o := xf.origin
+		lo = lo.min(Vector2(o.x, o.z))
+		hi = hi.max(Vector2(o.x, o.z))
+		if CARS[c] != 2:
+			out[n] = PackedFloat32Array([o.x, o.z, u.x, u.y, 6.35, 1.36, o.y + ROOF, o.y + 0.35, sl])
+			n += 1
+			continue
+		out[n] = PackedFloat32Array([o.x, o.z, u.x, u.y, 6.6, 1.36, o.y + DECK, o.y + 0.35, sl])
+		n += 1
+		var r := Vector2(-u.y, u.x)
+		for sd: float in [-1.0, 1.0]:
+			# 栏杆：开着的时候中间的口也拦住，停站才放人上下
+			for seg: Array in ([[-3.65, 2.65], [3.65, 2.65]] if open else [[0.0, 6.3]]):
+				var q := Vector2(o.x, o.z) + r * 1.30 * sd + u * float(seg[0])
+				out[n] = PackedFloat32Array([q.x, q.y, u.x, u.y, seg[1], 0.07, o.y + DECK + 1.32 + sl * float(seg[0]), o.y + 0.8 + sl * float(seg[0]), sl])
+				n += 1
+	# 车厢中心到自己最远的盒角是 6.75 米
+	data.dyn_rect[k] = Vector4(lo.x - 6.8, lo.y - 6.8, hi.x + 6.8, hi.y + 6.8)
 
 
 ## 道口要不要落杆：接下来 9 秒里有车过、或车身正压着
@@ -297,38 +578,12 @@ func near_crossing(p: Vector3) -> bool:
 func _sky_rails() -> void:
 	_mat_rail = ShaderMaterial.new()
 	_mat_rail.shader = SH_LIGHT
-	for k: String in data.head["sky"]:
-		if int((data.head["sky"] as Dictionary)[k]["ground"]) == 1:
-			continue
-		var q: PackedVector3Array = _edges[k]
-		var pos := PackedVector3Array()
-		var uv := PackedVector2Array()
-		var idx := PackedInt32Array()
-		var s := 0.0
-		for i in q.size():
-			var f := (q[mini(i + 1, q.size() - 1)] - q[maxi(i - 1, 0)]).normalized()
-			var r := f.cross(Vector3.UP).normalized()
-			if i > 0:
-				s += q[i].distance_to(q[i - 1])
-			pos.append(q[i] - r * 1.5 + Vector3(0, 0.05, 0))
-			pos.append(q[i] + r * 1.5 + Vector3(0, 0.05, 0))
-			uv.append(Vector2(-1.5, s))
-			uv.append(Vector2(1.5, s))
-			if i > 0:
-				var o := i * 2
-				idx.append_array(PackedInt32Array([o - 2, o - 1, o, o - 1, o + 1, o]))
-		var a: Array = []
-		a.resize(Mesh.ARRAY_MAX)
-		a[Mesh.ARRAY_VERTEX] = pos
-		a[Mesh.ARRAY_TEX_UV] = uv
-		a[Mesh.ARRAY_INDEX] = idx
-		var m := ArrayMesh.new()
-		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-		var mi := MeshInstance3D.new()
-		mi.name = "SkyRail_" + k
-		mi.mesh = m
-		mi.material_override = _mat_rail
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if tide!=null and tide.upper!=null:
+		var mi:=MeshInstance3D.new()
+		mi.name="SkyRail"
+		mi.mesh=tide.upper
+		mi.material_override=_mat_rail
+		mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 
 

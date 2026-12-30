@@ -28,29 +28,8 @@ uniform vec4 c_body : source_color = vec4(1.0, 0.05, 0.16, 1.0);
 uniform vec4 c_edge : source_color = vec4(0.5, 0.0, 0.1, 1.0);
 uniform vec4 c_rim : source_color = vec4(1.0, 0.2, 0.9, 1.0);
 
-uint hash_u(uint x) {
-	x ^= x >> 16u;
-	x *= 0x7feb352du;
-	x ^= x >> 15u;
-	x *= 0x846ca68bu;
-	x ^= x >> 16u;
-	return x;
-}
-
-float hash1(float a, float b) {
-	return float(hash_u(uint(int(a) + 8192) * 1973u + uint(int(b) + 8192) * 9277u + 26699u) & 0xffffu) / 65535.0;
-}
-
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash1(i.x, i.y);
-	float b = hash1(i.x + 1.0, i.y);
-	float c = hash1(i.x, i.y + 1.0);
-	float d = hash1(i.x + 1.0, i.y + 1.0);
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
+// 天门各层共用四角哈希，避免首次绘制反复展开标量运算，同时保持格点与插值顺序一致。
+#include "res://shaders/cg_gate_noise.gdshaderinc"
 
 void fragment() {
 	float x = (UV.x - 0.5) * 2.0;

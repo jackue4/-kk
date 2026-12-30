@@ -111,6 +111,8 @@ const LOOKS := [
 ]
 
 static var _shared: ShaderMaterial
+const BUILT_MAX := 400
+static var _built := {}      # [方块, 关节, 换色表] → [网格, 小格]
 
 var lower: Node3D
 var upper: Node3D
@@ -163,6 +165,22 @@ var palm := PALM
 var shoulder := SHOULDER
 
 
+## 照共用那份单独做一份。不用 duplicate()：它要向渲染器查这个着色器有哪几项，渲染在单独线程上时，
+## 主线程得等它把上一帧整个画完，出来一个人就是一次卡顿（PF-185）。项目照 block.gdshader，加了 uniform 这里也要加
+const MAT_KEYS: Array[String] = ["rough", "flash", "glow", "glow_color"]
+
+static func _own_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shared.shader
+	m.next_pass = _shared.next_pass
+	m.render_priority = _shared.render_priority
+	for k: String in MAT_KEYS:
+		var v: Variant = _shared.get_shader_parameter(k)
+		if v != null:
+			m.set_shader_parameter(k, v)
+	return m
+
+
 ## palette: 颜色替换表（敌人换装用）；own_material: 用独立材质（可单独闪白）；hat: 戴斗笠；
 ## look_i: 主角按境界的装束（0~7，见 LOOKS），-1 = 旧的白衣青边
 ## skin_key: 皮肤模型（hero_skin.gd 的 SKINS；空 = 方块人）。模型用不了时退回方块人
@@ -176,7 +194,7 @@ func _init(palette: Dictionary = {}, own_material := false, hat := false, look_i
 	if _shared == null:
 		_shared = ShaderMaterial.new()
 		_shared.shader = SHADER
-	_mat = (_shared.duplicate() as ShaderMaterial) if own_material else _shared
+	_mat = _own_mat() if own_material else _shared
 
 	# 下躯干（根）→ 双腿三节
 	lower = _mk(_lower_boxes, HIP, self)
@@ -443,6 +461,18 @@ static func _flip(boxes: Array) -> Array:
 
 ## boxes: [[x0, y0, z0, x1, y1, z1, 颜色], ...]（U）；pivot: 这一件的关节位置（U）。返回 [网格（没有方块时为 null）, 碎裂用的小格表]
 func _build(boxes: Array, pivot: Vector3) -> Array:
+	# PF-184：同一套装束的网格只做一次、大家共用（一个人二十来件，打着打着刷出一个修士要做五毫秒）。网格和小格做好就没人改
+	var key := [boxes, pivot, _palette]
+	if _built.has(key):
+		return _built[key]
+	if _built.size() >= BUILT_MAX:
+		_built.clear()
+	var out := _build_new(boxes, pivot)
+	_built[[boxes, pivot, _palette.duplicate()]] = out
+	return out
+
+
+func _build_new(boxes: Array, pivot: Vector3) -> Array:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -885,10 +915,18 @@ func animate(dt: float, phase: float, move: float, airborne: bool, floating: boo
 		skin.mark()      # 皮肤模型：记下基础动作摆完的样子，之后没人再动的关节在地面上改用模型自带的跑步 / 待机
 
 
-## 布料 / 头发的随动放在自己的 _process 里：子节点晚于角色脚本处理，此时四肢姿势（含招式叠加）已经定了
-func _process(dt: float) -> void:
+## 飘动的强弱。单拿出来，别人的镜像停掉自己的 _process 后由摆姿势那一步带着推
+func stream_step(dt: float) -> void:
 	var want := clampf(_move * 0.5 + _ride * 0.55 + _air * 0.4 + stream_add, 0.0, 1.3)
 	_stream = lerpf(_stream, want, 1.0 - exp(-8.0 * dt))
+
+
+## 布料 / 头发的随动放在自己的 _process 里：子节点晚于角色脚本处理，此时四肢姿势（含招式叠加）已经定了
+func _process(dt: float) -> void:
+	stream_step(dt)
+	# 皮肤模型没有裙摆 / 马尾 / 飘带的网格，那几件只在方块人身上看得见；皮肤的头发吃 _stream 就够
+	if _skin_key != "":
+		return
 	var s := _stream
 	# 前摆被抬起的腿顶起来，后摆被向后踢的腿带起来；飞行时整体向后扬
 	var fwd := maxf(maxf(leg_l.rotation.x, leg_r.rotation.x), 0.0)

@@ -53,7 +53,9 @@ def backer(B, M, g, x, y0, y1, w, front, col, k=10):
 
 def screen(B, M, D, g, x, yc, w, h, ad, frame=(.13, .14, .16), out=0.0):
     """LED 大屏：屏面交给 city_props（boards kind 0，屏心在墙外 0.25 米），网格只做背板 + 外框。
-       弧面 / 折面上：背板往里补到墙（wall_gap），侧面看不到缝。out = 整块往外挑（转角屏挂在支架上）"""
+       弧面 / 折面上：背板往里补到墙（wall_gap），侧面看不到缝。out = 整块往外挑（转角屏挂在支架上）；
+       背板比盖住的楼板线再外 7 厘米（SCN-11：原来线条从黑框里戳出来 / 差几毫米闪）"""
+    out = max([out] + [q[2] + .07 - .14 for q in B.bands_in(g, yc - h / 2 - .7, yc + h / 2 + .7)])
     if D: p = g.pt(x, yc, .25 + out); B.screens.append([B.b, p[0], p[1], p[2], g.n2[0], g.n2[1], w, h, 0, ad])
     gap = wall_gap(B, g, x, w + 1.4)
     if gap < .05: box(M, g.pt(x, yc - h / 2 - .7, 0), g.N, w + 1.4, h + 1.4, .14 + out, FLAT, frame, "flrtu")
@@ -82,14 +84,23 @@ def blade(B, M, D, g, x, y0, h=4.0, body=(.95, .95, .95), key=None, want=None, r
     return True
 
 
-def lightbox(B, M, D, g, x, y, kind, w=None, h=None, key=None, out=.2, body=(.15, .15, .17), want=None, neon_col=None, reuse=False):
-    """贴墙灯箱（wide 4:1 / strip 8:1 / big 2:1）：盒子四边 + 正面招牌（正面不画盒面，免得和字打架）"""
+def hidden(B, g, x0, x1, y0, y1):
+    """这块地方是不是已经给大幅广告盖住（auto.extras 先登记 B._big）：盖住的灯箱条 / 窗贴只占格不画，不然和大牌叠在一起、远景档还共面（SCN-11）"""
+    return any(i == g.i and x0 < b and x1 > a and y0 < d and y1 > c for i, a, b, c, d in getattr(B, "_big", ()))
+
+
+def lightbox(B, M, D, g, x, y, kind, w=None, h=None, key=None, out=.2, body=(.15, .15, .17), want=None, neon_col=None, reuse=False, draw=True):
+    """贴墙灯箱（wide 4:1 / strip 8:1 / big 2:1）：盒子四边 + 正面招牌（正面不画盒面，免得和字打架）。
+       跨过楼板线的牌比线条再外 7 厘米（SCN-11：原来牌面和线条只差 1~2 厘米，线条粗的还会从牌里戳出来）"""
     c = B.take(("lb", kind, g.i, round(x, 1), round(y, 1)) if key is None else key, kind, want, reuse)
     if c is None: return False
     r = {"wide": 4.0, "strip": 8.0, "big": 2.0, "sq": 1.0}[kind]
     if w is None: w = h * r
     if h is None: h = w / r
-    dd = out if D else min(out, .12)
+    if not draw or (kind == "strip" and hidden(B, g, x - w / 2, x + w / 2, y, y + h + .1)): return False
+    if kind == "strip" and any(B.lv[k] < y + h and B.lv[k + 1] > y and (B.skin(g, k) or "").startswith("res") for k in range(1, min(B.nf, len(B.lv) - 1))): return False      # 阳台那层只占格不挂：整条缩在栏板后面（SCN-13）
+    B.__dict__.setdefault("_flat", []).append((g.i, x - w / 2 - .05, x + w / 2 + .05, y, y + h + .1))
+    dd = max([out, B.fins_in(g, y, y + h + .1) + .05] + [q[2] + .07 for q in B.bands_in(g, y, y + h + .1)]) if D else min(out, .12)
     if D: box(M, g.pt(x, y, 0), g.N, w + .1, h + .1, dd, FLAT, body, "lrtu")
     sign_face(M, g.pt(x - w / 2, y + .05, dd + .004), g.N, w, h, c, SIGN if kind != "sq" else SIGN_D)
     if D and neon_col is not None:
@@ -103,7 +114,14 @@ def lightbox(B, M, D, g, x, y, kind, w=None, h=None, key=None, out=.2, body=(.15
 
 def decal(B, M, D, g, x, y, sz, o, key, want=None, reuse=False):
     c = B.take(key, "sq", want, reuse)
-    if c is not None: sign_face(M, g.pt(x - sz / 2, y, o), g.N, sz, sz, c, SIGN_D)
+    if c is not None and stuck(B, g, x - sz / 2, x + sz / 2, y, y + sz, o, D): sign_face(M, g.pt(x - sz / 2, y, o), g.N, sz, sz, c, SIGN_D)
+
+
+def stuck(B, g, x0, x1, y0, y1, o, D=True):
+    """贴纸登记：同一面、同一深度（差不到 5 厘米）压着已经贴上的那张就不贴（SCN-11：两张贴纸共面会闪）"""
+    L = B.__dict__.setdefault("_decs", {}).setdefault(D, [])
+    if any(i == g.i and x0 < b and x1 > a and y0 < d and y1 > c and abs(o - q) < .05 for i, a, b, c, d, q in L): return False
+    L.append((g.i, x0, x1, y0, y1, o)); return True
 
 
 def neon(M, g, x0, x1, y, col, o=.08):
@@ -120,13 +138,13 @@ def billboard(B, M, D, g, x, w, kind="big", lift=1.0, back=(.22, .23, .26), key=
     if D:
         n = max(2, int(w / 3.2) + 1)
         for i in range(n):
-            xi = x - w / 2 + i * w / (n - 1)
+            xi = x + (w - .32) * (i / (n - 1) - .5)      # 收进牌宽以内 16 厘米：贴着牌边的立柱在切角楼上正好和邻面女儿墙共面（SCN-11）
             bar(M, g.pt(xi, B.top, o - .3), g.pt(xi, y0 + h, o - .3), g.T, .2, .2, FLAT, st)
             bar(M, g.pt(xi, B.top, o - .3 - legs_d), g.pt(xi, y0 + h * .7, o - .3 - legs_d), g.T, .16, .16, FLAT, st)
             bar(M, g.pt(xi, B.top + .2, o - .3 - legs_d), g.pt(xi, y0 + h * .65, o - .35), g.T, .1, .1, FLAT, st, ends=False)
             if i < n - 1:
-                xj = x - w / 2 + (i + 1) * w / (n - 1)
-                bar(M, g.pt(xi, B.top + .3, o - .3), g.pt(xj, y0 - .2, o - .3), UP, .08, .08, FLAT, st, ends=False)
+                xj = x + (w - .32) * ((i + 1) / (n - 1) - .5)
+                bar(M, g.pt(xi, B.top + .3, o - .335), g.pt(xj, y0 - .2, o - .335), UP, .08, .08, FLAT, st, ends=False)
         bar(M, g.pt(x - w / 2, y0 - .25, o - .3), g.pt(x + w / 2, y0 - .25, o - .3), UP, .16, .16, FLAT, st)
         box(M, g.pt(x, y0 - .45, o), g.N, w, .08, .9, FLAT, (.3, .3, .32), "flrtu")      # 检修走道
         for i in range(int(w / 3) + 1):                                                    # 射灯
@@ -230,6 +248,17 @@ def vneon(M, D, g, x, y0, y1, col, o=.1):
 def wall_ac(B, M, D, g, x, y, sc=1.0):
     """墙上挂的空调外机 + 两根托架"""
     if not D: return
+    for a, b, o in B.bands_in(g, y - .07, y + .6 * sc): y = b + .08 if a < y else y        # 坐在楼板线上面，不插进线条里（SCN-11）
+    fins = B.S.get("fins")
+    if fins or (B.skin(g, max(1, int(np.searchsorted(B.lv, y, side="right")) - 1)) or "").startswith("res"):      # 竖鳍 / 阳台隔板正好切过外机：挪到两道之间（SCN-11）
+        ev = fins.get("every", 1) if fins else 1; xs = g.run.xs - g.rs; ls = [float(p + (q - p) * i / ev) for p, q in zip(xs[:-1], xs[1:]) for i in range(ev)] + [float(xs[-1])]
+        i = int(np.argmin([abs(x - q) for q in ls])); m = .4 * sc + .24
+        if abs(x - ls[i]) < m: x = ls[i] + (m if x >= ls[i] else -m)
+    # 外机不压招牌：挪到最近的空处，没有就不装（SCN-13）
+    no = [(a, b) for i, a, b, c, d in getattr(B, "_flat", []) + getattr(B, "_big", []) if i == g.i and y - .1 < d and y + .6 * sc > c]; hw = .4 * sc + .12
+    free = [q for q in [x] + [a - hw for a, b in no] + [b + hw for a, b in no] if hw < q < g.L - hw and not any(a < q + hw - .01 and b > q - hw + .01 for a, b in no)]
+    if no and not free: return
+    if no: x = min(free, key=lambda q: abs(q - x))
     B.ac(M, g.pt(x, y, 0), g.N, sc)
     for a in (-.3, .3): bar(M, g.pt(x + a * sc, y - .04, 0), g.pt(x + a * sc, y - .04, .34 * sc), UP, .04, .06, FLAT, (.3, .3, .32), ends=False)
 
@@ -252,14 +281,15 @@ def proj_sign(B, M, D, g, x, y, sz=1.1, want=None, key=None, body=(.92, .92, .9)
     return True
 
 
-def blades_row(B, M, D, g, floors, every=2, h=None, x0=None, x1=None, phase=0, reuse=True):
-    """沿 g 每 every 个开间分界挂一块竖招牌（2~6 层那段）：高度跨 1~1.5 层，左右交错高低"""
+def blades_row(B, M, D, g, floors, every=2, h=None, x0=None, x1=None, phase=0, reuse=True, skip=()):
+    """沿 g 每 every 个开间分界挂一块竖招牌（2~6 层那段）：高度跨 1~1.5 层，左右交错高低。skip = 贴墙大广告占的几段 [(a, b)]，只占格不挂（SCN-13）"""
     R = g.run; xs = [x - g.rs for x in R.xs[1:-1] if g.rs + .8 < x < g.rs + g.L - .8]
     if not xs: xs = [g.L / 2]
     xs = xs[phase::every]; y0 = B.lv[min(floors)] + .3; y1 = B.lv[max(floors) + 1] - .3; n = 0
     for i, x in enumerate(xs):
         if x0 is not None and x < x0: continue
         if x1 is not None and x > x1: continue
+        if any(a < x < b for a, b in skip): B.take(("br", g.i, i, round(x, 1)), "blade", None, reuse); continue
         hh = h or min(y1 - y0, (B.fh * (1.6 if i % 2 else 1.25)))
         yy = y0 + (0 if i % 2 else min(B.fh * .6, max(0, y1 - y0 - hh)))
         n += blade(B, M, D, g, x, yy, hh, body=[(.95, .95, .95), (.15, .15, .17), (.85, .2, .2)][i % 3], key=("br", g.i, i, round(x, 1)), reuse=reuse)
@@ -286,7 +316,8 @@ def win_decals(B, M, D, g, floors, prob=.35, sz=.8, o=-.22, seed=0, reuse=True, 
             xa, xb = R.xs[j] - g.rs, R.xs[j + 1] - g.rs
             if xa < -.01 or xb > g.L + .01 or rng.rand() > prob: continue
             y = B.lv[k] + (B.lv[k + 1] - B.lv[k]) * fy; c = B.take(("wd", g.i, k, j), "sq", "#貼り紙|窓貼り|POP|ポスター|チラシ", reuse)
-            if c is not None: sign_face(M, g.pt((xa + xb) / 2 - sz / 2, y, o), g.N, sz, sz, c, SIGN_D)
+            xc = (xa + xb) / 2
+            if c is not None and not hidden(B, g, xc - sz / 2, xc + sz / 2, y, y + sz) and stuck(B, g, xc - sz / 2, xc + sz / 2, y, y + sz, o): sign_face(M, g.pt(xc - sz / 2, y, o), g.N, sz, sz, c, SIGN_D)
 
 
 def pier_posters(B, M, D, g, prob=.7, sz=.56, y=1.15, o=.02, seed=0, reuse=True):
@@ -344,7 +375,7 @@ def s48():
         led_band(B, M, D, F, B.lv[2] - .55, .2, .25, col=(1, .8, .55))
         # 1~2 层咖啡店：通高玻璃 + 一圈顺着弧面的玻璃雨棚 + 店招 + 窗贴 + 方形突出招牌
         for g in F: B.band(M, g, B.lv[1] - .45, B.lv[1] - .33, 1.3, 0, strip=T_CANOPY)
-        lightbox(B, M, D, gc, gc.L / 2, B.lv[2] - 1.45, "wide", w=4.0, out=.25, want="そらまめ", body=(.25, .18, .12), neon_col=(1, .8, .5))
+        lightbox(B, M, D, gc, gc.L / 2, B.lv[2] - 1.7, "wide", w=4.0, out=.25, want="そらまめ", body=(.25, .18, .12), neon_col=(1, .8, .5))
         fi = sorted(F, key=lambda g: g.p0)
         decal(B, M, D, fi[2], fi[2].L / 2, B.lv[1] + 1.5, 1.0, .03, ("48d1",), want="そらまめ珈琲 ロゴ")
         decal(B, M, D, fi[-3], fi[-3].L / 2, B.lv[0] + 1.2, .9, .03, ("48d2",), want="OPEN")
@@ -513,8 +544,8 @@ def s9():
         billboard(B, M, D, g0, 18, 12.0, "big", lift=.5, o=-2.0, want="白桃")
         decal(B, M, D, g11, 2.0, B.lv[0] + 1.3, .9, -.55, ("9a",), want="タクシー")
         decal(B, M, D, g9, 3.0, B.lv[0] + 1.3, .9, -.55, ("9b",), want="コインロッカー")
-        for x in (8, 20, 32): downpipe(M, D, g0, x, B.lv[1], B.top + B.ph)
-        blades_row(B, M, D, g0, [1, 2], every=1, x0=4, x1=g0.L - 4)       # 第三轮：每跨一块
+        for x in (8, 20.4, 32): downpipe(M, D, g0, x, B.lv[1], B.top + B.ph)
+        blades_row(B, M, D, g0, [1, 2], every=1, x0=4, x1=g0.L - 4, skip=[(25.3, 34.7), (13.3, 20.7)])       # 第三轮：每跨一块；两块贴墙大广告前面空出来
         pier_posters(B, M, D, g0, prob=.7); pier_posters(B, M, D, g11, prob=.7, seed=1)
         floor_strips(B, M, D, g11, [1, 2], w=4.4, gap=1.0)
         win_decals(B, M, D, g0, [1, 2], prob=.35, o=-.24)

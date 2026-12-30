@@ -10,7 +10,6 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# E 飞花刃：身前 9 米 60° 扇面 0.5；护体挡
 	{"name": "e", "do": "skill", "slot": 0, "dist": 6.0, "expect": "hit", "u": 0.5, "fx": [3]},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 6.0, "b": "guard", "expect": "block", "u": 0.5},
 	# 串联：Z 留花影冲进去 → E 两处夹击（本体 0.5 + 花影照招 0.3）
 	{"name": "mirror", "do": "seq", "seq": [["skill", 1], ["wait", 0.45], ["skill", 0]], "dist": 8.0, "expect": "hit", "u": 0.8, "lo": 0.55, "hi": 1.5,
 		"fx": [2, 3, 7], "wait": 2.2},

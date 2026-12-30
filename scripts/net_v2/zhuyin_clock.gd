@@ -21,11 +21,11 @@ func room_apply(line: Dictionary) -> bool:
 	# 中途进来只接倒计时，不补播早已过去的大字。
 	if turned and _t < 1.5 and is_instance_valid(_band):
 		if phase == E.WARN:
-			_band.call("play", "%s 来袭" % boss_name, VK.PINK, "%d 秒后降临 · %s" % [int(left()), where], "警")
+			_band.call("play", "%s 来袭" % boss_name, VK.RED, "%d 秒后降临 · %s" % [int(left()), where], "警")
 			Sfx.play(snd_warn, 1.0, 0.6)
 		elif phase == E.OPEN:
 			if not _busy:
-				_band.call("play", "%s 降临" % boss_name, VK.PINK, "%s · 靠近即开战" % where, "临")
+				_band.call("play", "%s 降临" % boss_name, VK.RED, "%s · 靠近即开战" % where, "临")
 			Sfx.play(snd_warn, 2.0, 0.5)
 	return true
 

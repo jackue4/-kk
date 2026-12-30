@@ -290,7 +290,7 @@ func _set_wet(e: Node3D, aw: bool) -> void:
 	_st("wet")
 
 
-## 真人 / 联机木偶正在护体：联机里打真人 _strike 总是返回 0（挡没挡是他那台机器判的），只能看他木偶的姿势（护体 = f_guard）
+## 真人 / 联机木偶正摆着招架架势：联机里打真人 _strike 总是返回 0（挡没挡是他那台机器判的），只能看他木偶的姿势（ck_parry / cg_parry）
 func _guard_pose(e: Node3D) -> bool:
 	if e == null or not is_instance_valid(e) or not e.has_method("pvp_peer"):
 		return false
@@ -298,7 +298,7 @@ func _guard_pose(e: Node3D) -> bool:
 	if rg == null or not is_instance_valid(rg):
 		return false
 	var pn := str((rg as Object).get("last_name"))
-	return pn == "f_guard" or pn.begins_with("f_swat")      # 护体 / 护体一拨（f_swat / _m / _w）
+	return pn.ends_with("_parry") or pn.begins_with("f_swat")      # 招架 / 招架一拨（f_swat / _m / _w）
 
 
 ## 霜打到 e：湿的 + 不在免疫里 = 结霜（预警）→ FRZ_WARN 秒后冻住。direct = 不预警、当场冻（冰墙冻住 / 冰河纪）。护体挡住的不冻

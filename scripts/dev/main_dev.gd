@@ -359,10 +359,10 @@ func _run_raid_demo() -> void:
 
 ## `-- --duel-shot --spark [--touch]`：高速格斗这一层（air_moves.gd 的招式表和攻防规则）的自检，逐项打印 [spark]、截图 duel_sp_*：
 ##   1 轻 → 轻 → 方向派生挑月 → 瞬身追击 → 空中连击三下 → 终结重击（连追三轮，最后一轮砸地）
-##   2 护体：轻击被挡、削护体值 → 绕身击从背后打进去 → 蓄力重击破防 → 破防硬直里五连全中
+##   2 护体：轻击被挡、削护体值 → 绕身击从背后打进去 → 终结重击破防 → 破防硬直里五连全中
 ##   3 御风突进（自由冲刺：往哪推往哪冲、不追人）、途中按攻击冲过去打（专门的自检见 --spark-feat --dash-pvp）
 ##   4 瞬身：按早了不算、窗口里按 = 闪到背后 → 瞬身反击；对手背后贴着墙时落点换到侧面（合法性检查）
-##   5 主角护体吃蓄力重击被破防；挨打硬直中挣脱；对手挣脱 / 受身 / 浮空第四下自动脱身
+##   5 对手挣脱 / 受身 / 浮空第四下自动脱身
 ##   6 一个按规则出手的「假玩家」和真人陪练对打 40 秒：双方用过的招、打出的伤害、最长连续被控时间
 func _run_spark_demo() -> void:
 	var AM := Player.AirMelee
@@ -505,7 +505,7 @@ func _run_spark_demo() -> void:
 	print("[spark] 三轮追击后：砸地=%s 还能再追=%s 拳脚命中 %d 下 连击数 %d 总伤害 %d" % [crashed, air.chase_ready(), air._string_n, air.combo, int(hp0 - sandbag.hp)])
 	await _wait(2.6)
 
-	# ---- 2. 护体 / 绕身击 / 破防 ----
+	# ---- 2. 对手护体 / 绕身击 ----
 	foe.hp_max = 99999.0
 	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -5.0))
 	_spark_setup(foe, 5.0, 6.5)
@@ -529,19 +529,6 @@ func _run_spark_demo() -> void:
 	print("[spark] 左右 + 攻：出招「%s」命中=%s 对手掉血 %d 状态 %s 主角在它身后=%s（朝向点积 %.2f）" % [air.state_name(), fl, int(fhp - foe.hp),
 			foe.state_name(), behind < 0.0, behind])
 	await _wait(1.6)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -5.0))
-	_spark_setup(foe, 5.0, 6.5)
-	await _wait(0.6)
-	foe._enter(AirFoe.S.GUARD, 8.0)
-	foe.rig.play("f_guard")
-	fhp = foe.hp
-	air.demo_heavy("fwd", 0.5)
-	var brk: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH and air._hit_done, 2.5)
-	await _wait(0.04)
-	await _shot(DUEL + "sp_07_guard_break")
-	print("[spark] 蓄力过半的重击打护体：命中=%s 对手状态 %s（应为破防、不被打飞=%s）掉血 %d 护体值 %.1f" % [brk, foe.state_name(), not foe.is_launched(),
-			int(fhp - foe.hp), foe.guard_hp])
-	await _wait(0.6)
 	var landed := 0
 	for i in 5:
 		fhp = foe.hp
@@ -647,33 +634,7 @@ func _run_spark_demo() -> void:
 	wall.queue_free()
 	await _wait(1.5)
 
-	# ---- 5. 被破防 / 挣脱 / 对手的挣脱与受身 ----
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	_spark_setup(foe, 2.6, 6.0)
-	await _wait(0.6)
-	foe.force_attack(true)
-	await _wait_until(func() -> bool: return foe.time_to_hit() <= 0.45, 2.5)
-	air.press_guard()       # 离判定还有 0.45 秒：不在瞬身窗口里，只是普通护体
-	await _wait_until(func() -> bool: return foe.state == AirFoe.S.STRIKE and foe._hit_done, 2.5)
-	await _wait(0.04)
-	await _shot(DUEL + "sp_13_player_crush")
-	print("[spark] 护体硬接红光重击：主角状态「%s」气血 %d" % [air.state_name(), int(player.melee.hp)])
-	air.release_guard()
-	await _wait(1.6)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	_spark_setup(foe, 2.6, 6.0)
-	await _wait(0.6)
-	foe.force_attack(false)
-	await _wait_until(func() -> bool: return _air_state() == AM.A.HURT, 2.5)
-	var b0 := air.burst
-	var can_b: bool = air.can_burst()
-	air.press_guard()
-	air.release_guard()
-	await _wait(0.06)
-	await _shot(DUEL + "sp_14_burst")
-	print("[spark] 挨打硬直中按「御」：可挣脱=%s 罡气 %.1f -> %.1f 主角状态「%s」对手状态 %s 被震开到 %.1fm" % [can_b, b0, air.burst, air.state_name(),
-			foe.state_name(), player.center().distance_to(foe.center())])
-	await _wait(1.5)
+	# ---- 5. 对手的挣脱与受身 ----
 	rival.hp_max = 99999.0
 	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -3.0))
 	rival.ai_enabled = true
@@ -883,7 +844,7 @@ func _spark_tiers() -> void:
 			if not shot_done[0] and air._hit_done and air.state == Player.AirMelee.A.SMASH:
 				shot_done[0] = true
 		get_tree().process_frame.connect(shoot)
-		var hm: Dictionary = await _tier_measure(foe, func() -> void: air._start_smash("fwd", 1.0, false), 0.16)
+		var hm: Dictionary = await _tier_measure(foe, func() -> void: air._start_smash("fwd"), 0.16)
 		await _shot(DUEL + "tr_%d_%s_hit" % [ri, nm])
 		var hm2: Dictionary = await _tier_measure(foe, func() -> void: pass, 1.0)
 		get_tree().process_frame.disconnect(shoot)
@@ -1145,23 +1106,16 @@ func _spark_perf() -> void:
 		await _wait(1.6)
 		_pf_end("剑雨灌顶" + tail)
 		await _wait(1.5)
-		# 6 弹开气弹：护体拨三发 + 抽回一发
+		# 6 弹开气弹：抽回一发
 		foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -13.0))
 		_spark_setup(foe, 13.0, 7.5)
-		await _wait(0.4)
-		air.press_guard()
-		await _wait(0.4)
+		await _wait(0.8)
 		_pf_begin()
-		for i in 3:
-			foe._fire_bolt(player.center())
-			await _wait(0.5)
-		air.release_guard()
-		await _wait(0.2)
 		foe._fire_bolt(player.center())
 		await _wait_until(func() -> bool: return foe.bolt_eta(player.center()) <= 0.2, 1.5)
 		air.press_attack()
 		await _wait(0.9)
-		_pf_end("弹开气弹（拨三发 + 抽回一发）" + tail)
+		_pf_end("弹开气弹（抽回一发）" + tail)
 		await _wait(0.8)
 		# 7 觉醒：结丹（只有描边）和大乘（描边 + 空间波动）
 		for ri: int in [2, 7]:
@@ -1408,8 +1362,6 @@ func _spark_dead() -> void:
 	var st1: String = air.state_name()
 	var r2: int = air.receive_attack(rival, hit)       # 紧跟着的追击：应该打不到
 	air.press_attack()
-	air.press_guard()
-	air.release_guard()
 	player.request_blink()
 	for i in 3:
 		await get_tree().process_frame
@@ -1434,9 +1386,9 @@ func _spark_dead() -> void:
 	_home()
 	await _wait(0.4)
 	player.melee.hp = 3.0
-	var r3: int = player.melee.receive_attack(rival, {"dmg": 10.0, "heavy": false, "block_pst": 14.0, "hit_pst": 10.0})
+	var r3: int = player.melee.receive_attack(rival, {"dmg": 10.0, "heavy": false, "hit_pst": 10.0})
 	var st3: String = player.melee.state_name()
-	var r4: int = player.melee.receive_attack(rival, {"dmg": 10.0, "heavy": false, "block_pst": 14.0, "hit_pst": 10.0})
+	var r4: int = player.melee.receive_attack(rival, {"dmg": 10.0, "heavy": false, "hit_pst": 10.0})
 	print("[spark] 地面上气血归零：返回 %d 状态「%s」陨落=%s；再打返回 %d" % [r3, st3, player.dead, r4])
 	var back2: bool = await _wait_until(func() -> bool: return not player.dead, 8.0)
 	await _wait(1.0)
@@ -1467,8 +1419,7 @@ func _spark_homing(sb_home: Vector3) -> void:
 	await _wait(1.5)
 
 
-## 高速格斗自检的最后一项：一个按规则出手的「假玩家」（冲上去连点、偶尔护体 / 蓄力 / 带方向、看到提示有四成会瞬身、
-## 挨打有四成半会挣脱）和 e 对打 secs 秒，统计双方用过的招、打出的伤害、最长连续被控时间。
+## 高速格斗自检的最后一项：一个按规则出手的「假玩家」（冲上去连点、偶尔带方向、看到提示有三成会瞬身）和 e 对打 secs 秒，统计双方用过的招、打出的伤害、最长连续被控时间。
 func _spark_duel(e: AirFoe, secs: float, tag: String, place := true) -> void:
 	var AM := Player.AirMelee
 	var air := player.air
@@ -1495,7 +1446,6 @@ func _spark_duel(e: AirFoe, secs: float, tag: String, place := true) -> void:
 	var php := 100.0
 	var rhp: float = e.hp
 	var think := 0.0
-	var guard_until := -1.0
 	var dir_until := -1.0
 	var tt := 0.0
 	var shots := 0
@@ -1506,7 +1456,7 @@ func _spark_duel(e: AirFoe, secs: float, tag: String, place := true) -> void:
 		var st := _air_state()
 		p_seen[air.state_name()] = true
 		f_seen[e.state_name()] = true
-		var p_c := st == AM.A.HURT or st == AM.A.BLOWN or st == AM.A.CRUSH or st == AM.A.DOWN
+		var p_c := st == AM.A.HURT or st == AM.A.BLOWN or st == AM.A.DOWN
 		p_ctrl = p_ctrl + dt if p_c else 0.0
 		p_ctrl_max = maxf(p_ctrl_max, p_ctrl)
 		var rs2 := e.state
@@ -1528,9 +1478,6 @@ func _spark_duel(e: AirFoe, secs: float, tag: String, place := true) -> void:
 			var av := e.center() - player.center()
 			cam.yaw = atan2(-av.x, -av.z)
 			cam.pitch = clampf(atan2(av.y, maxf(Vector2(av.x, av.z).length(), 2.5)) - 0.08, -1.2, 0.95)
-		if guard_until > 0.0 and tt >= guard_until:
-			guard_until = -1.0
-			air.release_guard()
 		if dir_until > 0.0 and tt >= dir_until:
 			dir_until = -1.0
 			Input.action_release("move_forward")
@@ -1538,11 +1485,7 @@ func _spark_duel(e: AirFoe, secs: float, tag: String, place := true) -> void:
 		if think <= 0.0:
 			think = 0.12
 			var d := player.center().distance_to(e.center())
-			if air.can_burst():
-				if randf() < 0.25:
-					air.press_guard()
-					air.release_guard()
-			elif air.vanish_cue() and guard_until < 0.0:
+			if air.vanish_cue():
 				if randf() < 0.3:
 					air.try_vanish_press()
 			elif air.counter_ready():
@@ -1558,27 +1501,20 @@ func _spark_duel(e: AirFoe, secs: float, tag: String, place := true) -> void:
 			elif st == AM.A.IDLE or st == AM.A.ATTACK or st == AM.A.SMASH:
 				air.demo_dash = false
 				var r := randf()
-				if st == AM.A.IDLE and r < 0.07 and not e.is_launched():
-					air.press_guard()
-					guard_until = tt + 0.7
-				elif st == AM.A.IDLE and r < 0.15 and not e.is_launched():
-					air.demo_heavy("fwd", 0.45)
-				else:
-					if r > 0.8 and dir_until < 0.0:
-						Input.action_press("move_forward" if r > 0.9 else "move_right")
-						dir_until = tt + 0.25
-					air.press_attack()
+				if r > 0.8 and dir_until < 0.0:
+					Input.action_press("move_forward" if r > 0.9 else "move_right")
+					dir_until = tt + 0.25
+				air.press_attack()
 		if shots < 4 and tt > 6.0 + (secs - 8.0) / 4.0 * float(shots):
 			shots += 1
 			await _shot(DUEL + "sp_%s_%d" % [tag, shots])
 		await get_tree().process_frame
 	air.demo_dash = false
-	air.release_guard()
 	Input.action_release("move_forward")
 	Input.action_release("move_right")
 	e.ai_enabled = false
 	var evs: Array = []
-	for k: String in ["air_hit", "air_blocked", "air_launch", "air_chase", "air_vanish", "air_counter", "air_break", "air_crushed", "air_burst",
+	for k: String in ["air_hit", "air_blocked", "air_launch", "air_chase", "air_vanish", "air_counter", "air_break",
 			"air_repelled", "air_parried", "air_tech", "air_guard", "air_hurt", "air_crash", "foe_burst", "foe_tech", "foe_vanish"]:
 		var n := int(_evc.get(k, 0)) - int(ev0.get(k, 0))
 		if n > 0:
@@ -1650,7 +1586,7 @@ func _run_launchcam_demo() -> void:
 		air._engage = 99.0
 		air.target = sandbag
 		await _wait(0.8)
-		air.demo_heavy(kind, 1.2)
+		air._start_smash(kind)
 		var ok: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH and air._hit_done, 3.0)
 		var t_prev := 0.0
 		for t: float in [0.25, 0.7, 1.4]:
@@ -1760,15 +1696,12 @@ func _run_duel_demo() -> void:
 	print("[duel] 砸地=%s 木人状态 %s 血 %d 位置 %s 连击 %d" % [crashed, sandbag.state_name(), int(sandbag.hp), sandbag.global_position, air.combo])
 	await _wait(1.2)
 
-	# 4. 蓄力重击·崩拳（从 12 米外冲过去）
+	# 4. 重击·崩拳
 	sandbag.demo_reset(Vector3(-9.0, 7.0, -13.0))
-	_duel_place(sandbag, 12.0, 9.0)
+	_duel_place(sandbag, 4.0, 7.0)
 	air.target = sandbag
 	await _wait(0.4)
-	air.demo_heavy("fwd", 0.75)
-	await _wait(0.55)
-	await _shot(DUEL + "07_charge")
-	await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH, 1.0)
+	air._start_smash("fwd")
 	await _wait(0.06)
 	await _shot(DUEL + "08_smash_dash")
 	await _wait_until(func() -> bool: return _air_state() == AM.A.SMASH and air._hit_done, 1.5)
@@ -1790,31 +1723,19 @@ func _run_duel_demo() -> void:
 	print("[duel] 追身突进：到位出手=%s 间距 %.2f" % [arrived, player.center().distance_to(sandbag.center())])
 	await _wait(1.0)
 
-	# 6. 对手出手：瞬身 / 护体 / 挨打
+	# 6. 对手出手：瞬身 / 挨打
 	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
 	air.target = foe
 	cam.snap(PI * 0.5, -0.06, 6.0)
 	await _wait(0.5)
 	foe.force_attack(false)
 	await _wait_until(func() -> bool: return foe.state == AirFoe.S.STRIKE, 2.0)
-	air.press_guard()
+	air.try_vanish_press()
 	await _wait(0.12)
 	await _shot(DUEL + "11_vanish")
-	air.release_guard()
 	print("[duel] 瞬身：对手状态 %s 主角位置在对手背后=%s 气血 %d" % [foe.state_name(),
 			player.global_position.z < foe.global_position.z, int(player.melee.hp)])
 	await _wait(1.5)
-	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	player.face_now(0.0)
-	await _wait(0.4)
-	air.press_guard()
-	await _wait(0.4)
-	foe.force_attack(false)
-	await _wait_until(func() -> bool: return foe.state == AirFoe.S.STRIKE and foe._hit_done, 2.0)
-	await _shot(DUEL + "12_guard")
-	air.release_guard()
-	print("[duel] 护体：气血 %d 灵力 %d" % [int(player.melee.hp), int(player.mp)])
-	await _wait(1.2)
 	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
 	await _wait(0.4)
 	foe.force_attack(true)
@@ -1946,19 +1867,18 @@ func _run_duel_demo() -> void:
 	rival.ai_enabled = false
 	await _wait(1.5)
 
-	# 7a4. 聚气 → 觉醒
-	air.awaken = 96.0
-	air.demo_gather = true
+	# 7a4. 觉醒槽满 → 点觉醒键
+	air.awaken = 100.0
 	await _wait(0.35)
-	await _shot(DUEL + "22_gather")
+	await _shot(DUEL + "22_awaken_key")
+	air.press_awaken()
 	await _wait_until(func() -> bool: return air.awake_t > 0.0, 2.0)
-	air.demo_gather = false
 	await _wait(0.12)
 	await _shot(DUEL + "23_awaken")
 	print("[duel] 觉醒：剩余 %.1fs 伤害基数 %.0f" % [air.awake_t, air._base()])
 	await _wait(1.0)
 
-	# 7b. 对手自由进攻 10 秒：主角悬停不动，看它追上来连打 / 远处放剑气（中途按住护体 3 秒）
+	# 7b. 对手自由进攻 10 秒：主角悬停不动，看它追上来连打 / 远处放剑气
 	var was_air := player.st == Player.St.AIR
 	if not was_air:
 		# 上一步被砸到地面后可能已经落地（落地即脱战，大厅里的对手不打地面上的人）：重新腾空再测
@@ -1972,10 +1892,6 @@ func _run_duel_demo() -> void:
 	var tt := 0.0
 	while tt < 10.0:
 		seen[foe.state_name()] = true
-		if tt > 5.0 and tt < 8.0 and not air.guard_held:
-			air.press_guard()
-		elif tt >= 8.0 and air.guard_held:
-			air.release_guard()
 		if absf(tt - 4.0) < 0.03:
 			await _shot(DUEL + "16_foe_ai")
 		await _wait(0.05)
@@ -2065,7 +1981,7 @@ func _run_flair_demo() -> void:
 			await _shot(DUEL + "f_shatter")
 			cam.impact_k = 0.45
 			await _shot(DUEL + "f_shatter_half")
-			# 「诀」一个键按顺序轮放三式；长按「御」转聚气
+			# 「诀」一个键按顺序轮放三式
 			await _wait(1.5)
 			player.mp = player.mp_max()
 			for k in 3:
@@ -2077,15 +1993,7 @@ func _run_flair_demo() -> void:
 				await _wait(1.4)
 			print("[flair] 「诀」连按四次放出的顺序：%s" % " → ".join(seq))
 			player.threat.clear()
-			player.mp = 20.0
-			air.press_guard()
-			await _wait(0.4)
-			var st_a: String = air.state_name()
-			await _wait(1.0)
 			await _shot(DUEL + "f_buttons")
-			print("[flair] 按住「御」0.4 秒：%s；1.4 秒：%s 灵力 20 -> %d" % [st_a, air.state_name(), int(player.mp)])
-			air.release_guard()
-			await _wait(0.3)
 		await _wait(0.5)
 		await _shot(DUEL + "%s_after" % tag)
 		print("[flair] %s期（档位 %d）：地面按攻击升空=%s 五连打掉木人 %d 血 连击数 %d 木人被击飞=%s 主角仍在空战=%s 高度 %.1f -> %.1f" % [player.realm["name"], air.flair(), entered,
@@ -2223,7 +2131,6 @@ func _spark_clash() -> void:
 
 ## 高速格斗自检 · 投技 / 拳劲对拼 / 瞬身剑诀（`-- --duel-shot --spark --spark-moves [--touch]`），截图 duel_sp_3x_*：
 ##   投技：对护体的对手 摇杆后拉 + 攻 → 擒住、抡、甩飞；紧接着再抓（刚被摔过）应该抓空；对正在出手的对手也抓不住
-##   对手的擒拿：主角举着护体被擒住 → 不点被甩出去；连点四下挣开
 ##   拳劲对拼：两边同时出手自然触发一次；另外直接开两场，不点（输）和每秒点 9 下（赢）
 ##   瞬身剑诀：瞬身之后按「剑」→ 贴脸一轮飞剑把对手轰飞
 func _spark_moves() -> void:
@@ -2279,37 +2186,9 @@ func _spark_moves() -> void:
 	Input.action_release("move_back")
 	print("[spark] 刚被摔过再抓：擒住=%s（应为 false）；对正在出手的对手：擒住=%s（应为 false）主角状态「%s」" % [again, vs_atk, air.state_name()])
 	await _wait(1.8)
-	# ---- 对手的擒拿 ----
-	for taps: int in [0, 4]:
-		rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.8))
-		rival.ai_enabled = true
-		rival._cd = 99.0
-		rival._volley_cd = 99.0
-		rival._shoot_cd = 99.0
-		rival._dash_cd = 99.0
-		rival._vanish_cd = 99.0
-		_spark_setup(rival, 2.8, 7.0)
-		await _wait(0.5)
-		air.press_guard()
-		await _wait(0.3)
-		rival._begin_grab()
-		var php: float = player.melee.hp
-		var caught: bool = await _wait_until(func() -> bool: return _air_state() == AM.A.GRABBED, 2.0)
-		if taps == 0:
-			await _wait(0.2)
-			await _shot(DUEL + "sp_32_grabbed")
-		for i in taps:
-			await _wait(0.08)
-			air.press_attack()
-		await _wait_until(func() -> bool: return _air_state() != AM.A.GRABBED, 2.0)
-		var st_g: String = air.state_name()
-		air.release_guard()
-		await _wait(0.3)
-		print("[spark] 对手擒拿（主角举着护体）连点 %d 下：被擒=%s 之后主角「%s」气血 %d -> %d 对手状态 %s" % [taps, caught, st_g, int(php), int(player.melee.hp), rival.state_name()])
-		await _wait(2.2)
-		if player.st != Player.St.AIR:
-			player.take_air()
-			await _wait(0.9)
+	if player.st != Player.St.AIR:
+		player.take_air()
+		await _wait(0.9)
 	# ---- 拳劲对拼 ----
 	rival.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.8))
 	rival.ai_enabled = true
@@ -2434,7 +2313,7 @@ func _otg_slam(e: AirFoe, dist: float, h: float) -> bool:
 ## 高速格斗自检 · 坠地追击 / 弹开气弹（`-- --duel-shot --spark --spark-otg [--touch]`），截图 duel_sp_5x_*：
 ##   坠星踏：把对手砸进地里 → 「攻」提示变「踏」→ 按下去俯冲踩实；同一次坠地不能补第二发；对手之后照常起身
 ##   剑雨灌顶：再砸一次 → 按「剑」，飞剑从坑上空插下去、最后一波炸开，耗灵力
-##   弹开气弹：举着护体吃三发气弹（不掉血、耗灵力少）；不举护体、气弹快到时按「攻」抽回去打中对手；身边没有气弹时按「攻」照常出拳
+##   弹开气弹：气弹快到时按「攻」抽回去打中对手；身边没有气弹时按「攻」照常出拳
 func _spark_otg() -> void:
 	var air := player.air
 	cam.lock_turn = true          # 和实际游玩一样：镜头自己转向锁定的对手（砸下去之后要能看见坑）
@@ -2484,29 +2363,13 @@ func _spark_otg() -> void:
 	print("[spark] 剑雨灌顶：对手砸进地里=%s 可补=%s；对手掉血 %d；灵力 %d -> %d；主角仍在空中 %.1fm 高" % [down, ready, int(fhp - foe.hp), int(mp0), int(player.mp),
 			player.global_position.y])
 	await _wait(2.4)
-	# ---- 弹开气弹：护体中单手拨开 ----
 	foe.demo_reset(player.global_position + Vector3(0.0, 0.0, -13.0))
 	_spark_setup(foe, 13.0, 7.5)
-	await _wait(0.5)
-	events.clear()
-	var php: float = player.melee.hp
-	mp0 = player.mp
-	air.press_guard()
-	await _wait(0.4)       # 过了「刚按下护体 = 瞬身」的那一小段
-	for i in 3:
-		foe._fire_bolt(player.center())
-		await _wait_until(func() -> bool: return foe._bolts.is_empty(), 1.5)
-		if i == 1:
-			await _shot(DUEL + "sp_55_swat_guard")
-		await _wait(0.12)
-	print("[spark] 护体中吃三发气弹：单手拨开 %d 次，气血 %d -> %d（应不掉），灵力 %d -> %d（一发耗 %d，硬挡是 6）" % [int(events.get("air_swat", 0)), int(php),
-			int(player.melee.hp), int(mp0), int(player.mp), int(Player.AirMelee.Moves.SWAT_MP)])
-	air.release_guard()
 	await _wait(0.5)
 	# ---- 弹开气弹：快打到时按「攻」抽回去 ----
 	events.clear()
 	fhp = foe.hp
-	php = player.melee.hp
+	var php: float = player.melee.hp
 	foe._fire_bolt(player.center())
 	var early: bool = air.swat_cue()
 	await _wait_until(func() -> bool: return foe.bolt_eta(player.center()) <= 0.2, 1.5)

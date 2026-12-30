@@ -259,7 +259,7 @@ func _dot(s: Dictionary, e: Node3D, raw: float, elem: String) -> void:
 	var p: Array = PAL[elem]
 	if FjChill.is_duelist(e):
 		# 斗法（真人 / AI 修士一个规矩，2026-12-01 斗法会话定的）：走射手的 ctx.hit，带 chip = 只扣血、不打断，
-		# 过网到对面的 air_melee._hurt，擂台 / PvP 的余量封顶照样生效。不带 fj：对面按住「御」挡不掉毒 / 火的跳伤
+		# 过网到对面的 air_melee._hurt，擂台 / PvP 的余量封顶照样生效
 		var cw: Variant = s.get("ctx")
 		var c: Variant = (cw as WeakRef).get_ref() if cw is WeakRef else null
 		if c == null:

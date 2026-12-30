@@ -99,7 +99,7 @@ static func stamp(c: Control, delay := 0.0, k := 1.9, ghost_col := VK.PINK) -> v
 		tg.chain().tween_callback(g.queue_free)
 
 
-## 色块擦入：一块 col 色的平行四边形从左扫过 c 的范围，盖满时 c 出现，色块再往右缩走。
+## 色块擦入：一块 col 色的圆头色块从左扫过 c 的范围，盖满时 c 出现，色块再往右缩走。
 ## 盖板挂在 c 的父节点上（top_level，不进容器排版），不用改 c 的结构
 static func wipe(c: Control, col := VK.LIME, delay := 0.0, dur := 0.36) -> void:
 	var host := c.get_parent() as CanvasItem
@@ -139,24 +139,11 @@ class _Wipe:
 		queue_redraw()
 
 	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
-		var k := 0.21
-		var d := r.size.y * k
-		var a := 0.0
-		var b := 0.0
-		if p <= 1.0:
-			b = p
-		else:
-			a = p - 1.0
-			b = 1.0
-		var x0 := lerpf(-d, r.size.x, a)
-		var x1 := lerpf(0.0, r.size.x + d, b)
-		if x1 - x0 < 1.0:
-			return
-		var pts := PackedVector2Array([Vector2(x0 + d, 0.0), Vector2(x1, 0.0), Vector2(x1 - d, r.size.y), Vector2(x0, r.size.y)])
-		draw_colored_polygon(pts, col)
-		var stripe := PackedVector2Array([Vector2(x1 - d * 0.0 - 10.0, 0.0), Vector2(x1, 0.0), Vector2(x1 - d, r.size.y), Vector2(x1 - d - 10.0, r.size.y)])
-		draw_colored_polygon(stripe, col.darkened(0.25))
+		var a := 0.0 if p <= 1.0 else p - 1.0
+		var b := p if p <= 1.0 else 1.0
+		var r := Rect2(Vector2(size.x * a, 0.0), Vector2(size.x * (b - a), size.y))
+		if r.size.x >= 2.0 and r.size.y >= 2.0:
+			VK.fill(self, VK.rr(r, VK.auto_rad(r.size.y)), col)
 
 
 ## 同心圆扩散：在 host 的局部坐标 c 处，一圈圈环往外扩（n 圈，错开 gap 秒）
@@ -273,7 +260,7 @@ static func kinetic(host: Control, s: String, center: Vector2, fs := 96, col := 
 	return box
 
 
-## 全屏菱形转场（远光 84 那种）：一圈圈黄绿 / 墨色菱形从中心炸开盖满屏幕 → on_covered（这时换画面）→ 从中心掏空露出新画面。
+## 全屏圆形转场：一圈圈主题蓝 / 墨色圆从中心炸开盖满屏幕 → on_covered（这时换画面）→ 从中心掏空露出新画面。
 ## parent：挂在哪（一般是当前场景根或 CanvasLayer 里的界面）。返回转场节点
 static func transition(parent: Node, on_covered: Callable, cols: Array = [], dur_in := 0.42, hold := 0.06, dur_out := 0.5) -> CanvasLayer:
 	var layer := CanvasLayer.new()
@@ -281,7 +268,7 @@ static func transition(parent: Node, on_covered: Callable, cols: Array = [], dur
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	parent.add_child(layer)
 	var d := _Diamond.new()
-	d.cols = cols if not cols.is_empty() else [VK.LIME, VK.INK, VK.BLUE]
+	d.cols = cols if not cols.is_empty() else [VK.LIME, VK.INK, VK.ACCENT]
 	d.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	d.mouse_filter = Control.MOUSE_FILTER_STOP
 	layer.add_child(d)
@@ -306,26 +293,19 @@ class _Diamond:
 		mouse_filter = Control.MOUSE_FILTER_STOP if v < 1.6 else Control.MOUSE_FILTER_IGNORE
 		queue_redraw()
 
-	func _diamond(c: Vector2, r: float, sx: float) -> PackedVector2Array:
-		return PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r * sx, 0.0), c + Vector2(0.0, r), c - Vector2(r * sx, 0.0)])
-
-	## 外菱形和内菱形之间的一圈（四块梯形）
-	func _band(c: Vector2, ro: float, ri: float, sx: float, col: Color) -> void:
+	func _band(c: Vector2, ro: float, ri: float, _sx: float, col: Color) -> void:
 		if ro <= 0.5 or col.a <= 0.0:
 			return
-		var o := _diamond(c, ro, sx)
 		if ri <= 0.5:
-			draw_colored_polygon(o, col)
-			return
-		var i := _diamond(c, ri, sx)
-		for k in 4:
-			draw_colored_polygon(PackedVector2Array([o[k], o[(k + 1) % 4], i[(k + 1) % 4], i[k]]), col)
+			draw_circle(c, ro, col, true, -1.0, true)
+		elif ro - ri > 0.5:
+			draw_arc(c, (ro + ri) * 0.5, 0.0, TAU, 96, col, ro - ri, true)
 
 	func _draw() -> void:
 		var s := size
 		var c := s * 0.5
 		var sx := 1.35
-		var full := (s.x * 0.5) / sx + s.y * 0.5 + 40.0       # 菱形半径到多大能盖满屏幕
+		var full := s.length() * 0.5 + 20.0       # 圆的半径到多大能盖满屏幕
 		var n := cols.size()
 		if p <= 1.0:
 			# 盖：一圈圈从中心长出来，外圈先到、内圈追着填满
@@ -339,14 +319,12 @@ class _Diamond:
 				if p >= 0.999:
 					ri = 0.0
 				_band(c, ro, ri, sx, col)
-			# 一圈黄绿描边跟着最外沿
+			# 一圈描边跟着最外沿
 			var e0 := 1.0 - pow(1.0 - clampf(p, 0.0, 1.0), 2.0)
 			if p < 0.999:
-				var o := _diamond(c, e0 * full + 18.0, sx)
-				o.append(o[0])
-				draw_polyline(o, cols[0] as Color, 10.0, true)
+				draw_arc(c, e0 * full + 18.0, 0.0, TAU, 96, cols[0] as Color, 10.0, true)
 		else:
-			# 掏：中心挖出一个菱形洞越来越大，几层颜色错开退走
+			# 掏：中心挖出一个圆洞越来越大，几层颜色错开退走
 			var q := p - 1.0
 			for k in n:
 				var lag := float(n - 1 - k) * 0.12

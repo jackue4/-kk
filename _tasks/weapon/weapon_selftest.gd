@@ -5,7 +5,7 @@ extends Node
 ##   2. 拿法诀：「攻」走法诀（fj_caster.press，诀链冷却 / 放出数变化），四技能键不出招，觉醒不能开；
 ##   3. 吃传承：期间换不了（swap_block 非空），「攻」归传承；传承结束回到法诀；
 ##   4. 觉醒中换不了；
-##   5. 触屏（带 --touch）：点「换」= 下一把，长按拖到轮盘 = 指定那把；
+##   5. 触屏（带 --touch）：点「换」= 下一把，长按出切换盘、滑到哪把用哪把；
 ##   6. 等级：按开放表把剑 / 法诀关掉时 weapons_open 只剩拳。
 ## 打印 [wpn] 行，最后一行结论 PASS / FAIL。
 
@@ -135,7 +135,7 @@ func _run() -> void:
 	if tc != null:
 		await _touch_test(tc)
 	else:
-		say("  不是触屏（加 --touch 测「换」按钮和轮盘）")
+		say("  不是触屏（加 --touch 测「换」按钮和切换盘）")
 
 	# 6. 等级开放
 	var lv_keep: int = Unl.lv()
@@ -161,7 +161,6 @@ func _fj_sig(fj: Node) -> Array:
 
 
 func _touch_test(tc: Node) -> void:
-	tc.set("peace", false)
 	player.set_weapon("fist", true, true)
 	await wait(0.3)
 	var b: Dictionary = tc.call("_wpn_btn")
@@ -179,15 +178,15 @@ func _touch_test(tc: Node) -> void:
 	# 长按 → 拖到法诀
 	_touch(c, true)
 	await wait(0.45)
-	check(bool((tc.get("_wpn") as Dictionary).get("open", false)), "长按出轮盘")
+	check(bool((tc.get("_wpn") as Dictionary).get("open", false)), "长按出切换盘")
 	if DisplayServer.get_name() != "headless":
 		await m.call("_shot", "weapon_wheel")
-	var target: Vector2 = tc.call("_wheel_pos", c, HeroDefs.weapon_ids().find("fajue"))
+	var target: Vector2 = c - ((tc.get("wheel") as Node2D).call("offset_of", "fajue") as Vector2) / 1.35      # 切换盘：往反方向滑
 	_drag(target)
 	await wait(0.1)
 	_touch(target, false)
 	await wait(0.3)
-	check(player.weapon == "fajue", "轮盘挑法诀（%s）" % player.weapon)
+	check(player.weapon == "fajue", "切换盘挑法诀（%s）" % player.weapon)
 	if DisplayServer.get_name() != "headless":
 		await m.call("_shot", "weapon_fajue")
 

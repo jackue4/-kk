@@ -53,7 +53,8 @@
   "name": "金刚佛掌",
   "tier": 3,
   "type": "arms",
-  "icon": "res://assets/inherit/icons/jingang_fozhang.png"
+  "icon": "res://assets/inherit/icons/jingang_fozhang.png",
+  "def": "res://scripts/inherit/fozhang/def_fozhang.gd"
  },
  {
   "file": "03-03_流霞缚仙绫.png",

@@ -13,7 +13,7 @@ const PAGES := [
 	["画风", "res://_tasks/gm/gm_cel.gd"],
 	["Boss", "res://_tasks/gm/gm_boss.gd"],      # 2026-12-18：出现时机 / 阶段 / 血量 / 击杀
 	["成长", "res://_tasks/gm/gm_grow.gd"],      # 2026-12-18：玩家等级 / 武器等级 / 技能（传承）等级
-	["资源", "res://_tasks/gm/gm_res.gd"],       # 2026-12-18：灵石 / 启灵材料 / 碎片 / 传承 / 装备
+	["资源", "res://_tasks/gm/gm_res.gd"],       # 2026-12-18：信用点 / 星钻 / 传承份数 / 装备
 ]
 
 

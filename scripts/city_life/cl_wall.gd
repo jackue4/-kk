@@ -12,10 +12,13 @@ const HOLD := 0.22                 # 最后一次挡到以后再留这么久，�
 const STEP := 0.45                 # 沿视线多少米查一次
 const CELL := 64.0
 ## 哪些着色器的东西会变（没有文件的是 city_cel 那份合并的：高架、路灯、屋顶设备）
-const WANT: Array[String] = ["res://shaders/city/city_bldg.gdshader", "res://shaders/city/city_bldg_dk.gdshader", "res://shaders/city/city_dk.gdshader",
-	"res://shaders/city/city_board.gdshader", "res://shaders/city_ext/ce_surf.gdshader", "res://shaders/city_coast/co_surf.gdshader", "res://shaders/city_machi/mc_surf.gdshader",
-	"res://shaders/city_hero/hr_bldg.gdshader", "res://shaders/city_hero/hr_bldg_dk.gdshader"]
+# 涩谷楼体程序已随地图包移动。靠文件名识别，避免看穿效果漏掉分包后的完整楼和受损楼。
+const WANT: Array[String] = ["city_bldg.gdshader", "city_bldg_dk.gdshader", "city_dk.gdshader",
+	"city_board.gdshader", "ce_surf.gdshader", "co_surf.gdshader", "mc_surf.gdshader",
+	"hr_bldg.gdshader", "hr_bldg_solid.gdshader", "hr_bldg_dk.gdshader"]
 const Cel := preload("res://scripts/city/city_cel.gd")
+const CityLite := preload("res://scripts/city/city_lite.gd")
+const PcKeep := preload("res://scripts/pc/pc_keep.gd")
 
 var life: Node3D
 var level: Node3D
@@ -35,6 +38,7 @@ var _var := {}                     # 原着色器 → 看穿版（null = 拼不�
 var _mats := {}                    # 原材质 → 看穿版材质
 var _t := 0.0
 var _tick := 0
+var _pc := false
 var _warm: Array = []              # 正在预画的：[节点, 画到第几帧]
 var _todo: Array = []
 var _seen := {}
@@ -42,6 +46,16 @@ var _roots := {}
 var _first := {}                   # 还没预画的着色器 → 用它的一块网格
 var index_ms := 0.0
 var _dk: Node
+var _names := {}                   # 着色器 → 它的参数名
+# 视线走线用。4 米格 → 格里静止的东西最高到哪（world._cell_top，有高架、街区的格子是 INF），比它高的点不用再问
+var _tops := {}
+var _tops_from: Array = []
+var _plain := false                # 这一刻能不能用 _tops：附近有列车、世界还没建齐就老实逐点问
+var _live := false                 # 联机：瓦砾按 4 米格给
+var _heaps := {}
+var _piled := false                # 单机：有过瓦砾，逐点查
+var _close_move: Array = []        # 主角跟前的列车：[位置, 逆变换, 盒子]
+var _lap := 0                      # 边上四条线查到第几条
 
 
 func setup(l: Node3D) -> void:
@@ -51,6 +65,7 @@ func setup(l: Node3D) -> void:
 	data = level.get("data")
 	name = "Wall"
 	on = not OS.get_cmdline_user_args().has("--city-wall-see=off")
+	_pc = not bool(l.get("mobile"))
 
 
 # ---------- 看穿版着色器 ----------
@@ -152,11 +167,18 @@ func _see_mat(base: ShaderMaterial) -> ShaderMaterial:
 
 
 ## 氛围、入夜、破坏进度都是往原材质里灌的：换上的时候和用着的时候照抄过来
-static func _copy(a: ShaderMaterial, b: ShaderMaterial) -> void:
-	for u: Dictionary in a.shader.get_shader_uniform_list():
-		var v: Variant = a.get_shader_parameter(u["name"])
-		if v != null:
-			b.set_shader_parameter(u["name"], v)
+func _copy(a: ShaderMaterial, b: ShaderMaterial) -> void:
+	# 参数名单每问一次引擎要现建上百个字典，记住；值没变的不重写（数组可能被原地改过，照写）
+	var names: Variant = _names.get(a.shader)
+	if names == null:
+		names = []
+		for u: Dictionary in a.shader.get_shader_uniform_list():
+			(names as Array).append(StringName(str(u["name"])))
+		_names[a.shader] = names
+	for nm: StringName in names:
+		var v: Variant = a.get_shader_parameter(nm)
+		if v != null and (typeof(v) >= TYPE_DICTIONARY or not is_same(v, b.get_shader_parameter(nm))):
+			b.set_shader_parameter(nm, v)
 
 
 # ---------- 有哪些东西会挡 ----------
@@ -173,7 +195,7 @@ static func _mat_of(g: GeometryInstance3D) -> ShaderMaterial:
 
 
 static func _wants(m: ShaderMaterial) -> bool:
-	return m != null and m.shader != null and (WANT.has(m.shader.resource_path) or m.shader == Cel.unified())
+	return m != null and m.shader != null and (WANT.has(CityLite.file_of(m.shader)) or m.shader.has_meta("unified"))
 
 
 ## 一边载入一边登记，每帧最多 2 毫秒；哪一摊后来又长出新的（街区、分区分帧建），接着登记
@@ -237,8 +259,14 @@ func _warm_one() -> void:
 	if not is_instance_valid(g):
 		return
 	_show(g, _see_mat(_mat_of(g)))
+	# 路口精品楼打坏以后换的是另一份，头一次挡住镜头要现拼现编，停四五十毫秒。手机上不多编这一份
+	var hv: Variant = level.get("hero_view")
+	if is_instance_valid(hv) and sh.resource_path.get_file().begins_with("hr_bldg") and PcKeep.on():
+		var hm := (hv as Object).get("mat_dk") as ShaderMaterial
+		if hm != null and not _mats.has(hm):
+			_show(g, _see_mat(hm))
 	var dkc: Variant = level.get("dk_city")
-	if _dk == null or dkc == null or sh.resource_path != WANT[0]:
+	if _dk == null or dkc == null or sh.resource_path.get_file() != WANT[0]:
 		return
 	var md := (dkc as Object).get("mat_dk") as ShaderMaterial      # 打坏的楼：剩下的墙、体素块各一份
 	if md != null:
@@ -305,22 +333,83 @@ func _ray(a: Vector3, b: Vector3, stop: float) -> void:
 	var ln := d.length()
 	var u := d / maxf(ln, 0.01)
 	var s := 0.0
+	var at := Vector2i(1 << 30, 0)
+	var top := INF
 	while s < ln - stop:
 		var p := a + u * s
 		s += STEP
-		var bx := bool(world.call("solid_box_at", p))
-		if bx:
-			var i := int(data.call("bid_at", p.x, p.z))
-			if i > 0:
-				_last[i] = _t
-		else:
-			for e: Array in _move:
-				var g: GeometryInstance3D = e[0]
-				if g.global_position.distance_squared_to(p) < 220.0 and (e[1] as AABB).has_point(g.global_transform.affine_inverse() * p):
+		if _plain:
+			var c := Vector2i(floori(p.x * 0.25), floori(p.z * 0.25))
+			if c != at:
+				at = c
+				top = _top(c)
+		var bx := false
+		if p.y <= top or (_piled and p.y < float(world.call("rubble_at", p.x, p.z))):
+			bx = bool(world.call("solid_box_at", p))
+			if bx:
+				var i := int(data.call("bid_at", p.x, p.z))
+				if i > 0:
+					_last[i] = _t
+		if not bx:
+			for e: Array in _close_move:
+				if (e[0] as Vector3).distance_squared_to(p) < 220.0 and (e[2] as AABB).has_point((e[1] as Transform3D) * p):
 					bx = true
 					break
 		if bx:
 			_last[-1] = _t
+
+
+func _top(c: Vector2i) -> float:
+	var h: Variant = _tops.get(c)
+	if h == null:
+		h = float(world.call("_cell_top", c))
+		_tops[c] = h
+	return maxf(h, float(_heaps.get(c, -1000.0))) if _live else float(h)
+
+
+## 走线之前叫一次。返回真 = 镜头和主角中间这一带全是空地，几条线都不用走
+func _clear(cam: Vector3, chest: Vector3) -> bool:
+	_close_move.clear()
+	var far := cam.distance_to(chest) + 16.0
+	for e: Array in _move:
+		var g: GeometryInstance3D = e[0]
+		var o := g.global_position
+		if o.distance_squared_to(chest) < far * far:
+			_close_move.append([o, g.global_transform.affine_inverse(), e[1]])
+	var lo := cam.min(chest) - Vector3(0.7, 0.0, 0.7)
+	var hi := cam.max(chest) + Vector3(0.7, 0.0, 0.7)
+	var co: Variant = world.get("coast")
+	_plain = co != null and float(data.get("period")) <= 0.0 and world.has_method("_cell_top") and not bool((co as Object).call("dyn_over", lo.x, lo.z, hi.x, hi.z))
+	_live = world.get("_room_live") == true
+	_piled = false
+	if not _plain:
+		return false
+	# 这几摊是进图途中陆续挂上的，换了就重记
+	var from: Array = [world.get("machi"), world.get("up_sites"), co, (co as Object).get("fair"), (co as Object).get("plaza"), (co as Object).get("harbor"), (co as Object).get("concourse")]
+	if from != _tops_from or _tops.size() > 1024:
+		_tops_from = from
+		_tops.clear()
+	if _live:
+		_heaps = world.get("_room_rubble")
+	else:
+		_piled = world.get("_rb_sparse") != true or not (world.get("_rb_pool") as PackedFloat32Array).is_empty()
+	if _piled or not _close_move.is_empty():
+		return false
+	var low := minf(cam.y - 0.3, chest.y - 0.55)
+	for j in range(floori(lo.z * 0.25), floori(hi.z * 0.25) + 1):
+		for i in range(floori(lo.x * 0.25), floori(hi.x * 0.25) + 1):
+			if low <= _top(Vector2i(i, j)):
+				return false
+	return true
+
+
+## 边上四条线里的第 k 条
+func _side(k: int, cam: Vector3, chest: Vector3, r: Vector3) -> void:
+	match k & 3:
+		0: _ray(cam + r * 0.6, chest + r * 0.25, 0.9)
+		1: _ray(cam - r * 0.6, chest - r * 0.25, 0.9)
+		2: _ray(cam + Vector3(0, 0.5, 0), chest + Vector3(0, 0.75, 0), 0.5)
+		3: _ray(cam - Vector3(0, 0.3, 0), chest - Vector3(0, 0.55, 0), 0.6)
 
 
 func tick(ok: bool, cam: Vector3, chest: Vector3, dt: float) -> void:
@@ -332,15 +421,18 @@ func tick(ok: bool, cam: Vector3, chest: Vector3, dt: float) -> void:
 	if not _warm.is_empty() and _tick > int((_warm[0] as Array)[1]):
 		((_warm.pop_front() as Array)[0] as Node).queue_free()
 	_take_cam()
-	if ok:
-		var d := chest - cam
-		var r := d.cross(Vector3.UP).normalized()
-		_ray(cam, chest, 0.35)
-		match _tick % 4:
-			0: _ray(cam + r * 0.6, chest + r * 0.25, 0.9)
-			1: _ray(cam - r * 0.6, chest - r * 0.25, 0.9)
-			2: _ray(cam + Vector3(0, 0.5, 0), chest + Vector3(0, 0.75, 0), 0.5)
-			3: _ray(cam - Vector3(0, 0.3, 0), chest - Vector3(0, 0.55, 0), 0.6)
+	if ok and not _clear(cam, chest):
+		var r := (chest - cam).cross(Vector3.UP).normalized()
+		# PF-185 电脑端帧率够高时，正中那条和边上几条轮着查：最久八帧查一遍，仍短于 HOLD，不会闪；一帧省 0.3 毫秒
+		if not _pc or dt >= 0.022 or _tick % 2 == 0:
+			_ray(cam, chest, 0.35)
+		if not _pc or dt >= 0.022 or _tick % 2 != 0:
+			_side(_lap, cam, chest, r)
+			_lap += 1
+			# 手机帧长时隔帧查，一次查两条，四条轮一遍仍短于 HOLD
+			if not _pc and dt > 0.045:
+				_side(_lap, cam, chest, r)
+				_lap += 1
 	zone = _go(zone, -1, dt)
 	for i: int in _last:
 		if i > 0 and not ids.has(i):
@@ -380,7 +472,7 @@ func _pick(cam: Vector3, chest: Vector3) -> void:
 	for e: Array in _move:
 		if (e[0] as Node3D).global_position.distance_to(chest) < n + 20.0:
 			near[e[0]] = true
-	if _dk != null and is_instance_valid(_dk):
+	if _dk != null and is_instance_valid(_dk) and _dk.is_inside_tree():      # 全城复原时旧的先离树、过后才删
 		for p: Node in [_dk, _dk.get("render")]:
 			for c: Node in p.get_children():
 				var g := c as GeometryInstance3D

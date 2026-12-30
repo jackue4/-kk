@@ -1,10 +1,7 @@
 extends Control
-## 一位英雄的 3D 小像（备战界面左边那个人）：自己的 World3D，石台上站着当前出战的英雄，手指左右拖能转着看，
-## 点一下发 tapped（备战界面拿它开英雄选择）；flourish() 让他亮个相（换装备时用）。
+## 一位英雄的 3D 小像（备战界面左边那个人）：自己的 World3D，石台上站着当前出战的英雄，手指左右拖能转着看。
 ## 模型 / 兵器 / 配色读 hero_defs.gd，搭法和 hero_select_ui.gd 的展台一样（那边是一排人 + 转盘，这里只有一位）。
 ## 故意不写 class_name：const HeroDoll := preload("res://scripts/ex/hero_doll.gd")。
-
-signal tapped
 
 const HeroDefs := preload("res://scripts/hero_defs.gd")
 const Profile := preload("res://scripts/raid_profile.gd")      # 2026-11-25：小像的装束跟玩家存档境界（只管看）
@@ -18,8 +15,6 @@ const CAM_FOV := 30.0
 const VIEW_H := 3.05                         # 画面竖直方向装得下多少米（人大约占六成）
 const LOOK_Y := 0.98
 const BASE_YAW := 0.32
-const LIFT := 0.3
-const TAP_PX := 12.0
 
 var hero_id := ""
 var col := Color(0.6, 0.8, 1.0)
@@ -36,15 +31,10 @@ var _rig: Rig
 var _blade := false
 var _ring: StandardMaterial3D
 var _rest_q := Quaternion.IDENTITY
-var _queue: Array = []
-var _demo := false
-var _demo_t := 0.0
-var _lift_k := 0.0
 var _pulse := 0.0
 var _t := 0.0
 var _drag := false
 var _drag_x := 0.0
-var _drag_far := 0.0
 var _idle := 0.0                 # 松手多久了
 
 
@@ -207,34 +197,8 @@ func _build(id: String) -> void:
 	var idle := str(_rig.remap.get("f_idle", "f_idle"))
 	if Poses.has_def(idle):
 		_rig.snap(Poses.get_pose(idle))
-	_queue.clear()
-	_demo = false
 	_pulse = 1.0
 	_tick(0.0)
-
-
-## 亮个相：names = combat_poses.gd 的 SEQ 名（没有的跳过）；不给就石台亮一下
-func flourish(names: Array = []) -> void:
-	_pulse = 1.0
-	if _rig == null:
-		return
-	var q: Array = []
-	for n: Variant in names:
-		if Poses.has_seq(str(n)):
-			q.append(str(n))
-	if q.is_empty():
-		return
-	_queue = q
-	_demo = true
-	_next()
-
-
-func _next() -> void:
-	var n := str(_queue.pop_front())
-	_rig.play(n)
-	var keys: Array = Poses.raw_seq(n)
-	var last := float((keys[keys.size() - 1] as Array)[0])
-	_demo_t = maxf(last + 0.14, 0.3) + (0.5 if _queue.is_empty() else 0.0)
 
 
 func _process(dt: float) -> void:
@@ -253,20 +217,11 @@ func _tick(dt: float) -> void:
 	if _hero == null:
 		return
 	_turn.rotation.y = PI + BASE_YAW + yaw + sin(_t * 0.7) * 0.05
-	if _demo:
-		_demo_t -= dt
-		if _demo_t <= 0.0:
-			if _queue.is_empty():
-				_demo = false
-			else:
-				_next()
-	_hero.animate(dt, 0.0, 0.0, false, _demo)
-	_rig.w_up_target = 1.0 if _demo else 0.0
-	_rig.w_leg_target = 1.0 if _demo else 0.0
+	_hero.animate(dt, 0.0, 0.0, false, false)
+	_rig.w_up_target = 0.0
+	_rig.w_leg_target = 0.0
 	_rig.update(dt)
 	_rig.apply(dt)
-	_lift_k = lerpf(_lift_k, 1.0 if _demo else 0.0, 1.0 - exp(-7.0 * dt))
-	_lift.position.y = LIFT * _lift_k + sin(_t * 2.1) * 0.03 * _lift_k
 	if _blade:
 		var want := (_hero.global_basis.orthonormalized() * Basis(_rest_q)).get_rotation_quaternion()
 		var now := _rig.holder.global_basis.orthonormalized().get_rotation_quaternion()
@@ -284,17 +239,13 @@ func _gui_input(e: InputEvent) -> void:
 		if mb.pressed:
 			_drag = true
 			_drag_x = mb.position.x
-			_drag_far = 0.0
 		elif _drag:
 			_drag = false
 			_idle = 0.0
-			if _drag_far < TAP_PX:
-				tapped.emit()
 		accept_event()
 	elif e is InputEventMouseMotion and _drag:
 		var mm := e as InputEventMouseMotion
 		var dx := mm.position.x - _drag_x
 		_drag_x = mm.position.x
-		_drag_far += absf(dx)
 		yaw = wrapf(yaw + dx / maxf(size.x, 1.0) * 5.0, -PI, PI)
 		accept_event()

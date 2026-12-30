@@ -9,6 +9,11 @@ const NS: Array[Vector3] = [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1
 const US: Array[Vector3] = [Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1)]
 
 ## 主题：walls = [层, 颜色]（中性色为主、跳色点缀）；signs_v / signs_h = 招牌号；awn = 雨棚色；lit = 亮窗比例；win_e / sign_e = 自发光份额
+## 对应 hb_bill 的 16 块横招和 hb_parlor 的 12 种陈列。
+const POP_STORE := [9, 3, 7, 4, 0, 11, 5, 9, 10, 1, 7, 6]
+const HILL_STORE := [8, 1, 0, 2, 5, 7, 6, 8, 3, 1, 2, 4]
+const INK := ["007c78","522f31","b6262f","fcdfad","fff1ed","372065","203a64","f9f2dd","172243","eb506c","fbfaf0","ffb72b"]
+const DISPLAY := [0, 3, 6, 0, 7, 10, 1, 8, 8, 1, 2, 2, 9, 3, 11, 4]
 const THEMES := {
 	"pop": {
 		"walls": [[3.0, Color(0.98, 0.97, 0.95)], [11.0, Color(1.0, 0.93, 0.80)], [4.0, Color(0.86, 0.47, 0.40)], [11.0, Color(0.98, 0.80, 0.83)], [3.0, Color(0.80, 0.92, 0.97)],
@@ -27,7 +32,8 @@ const H_BG: Array[Color] = [Color(0.15, 0.27, 0.63), Color(1.0, 0.64, 0.73), Col
 
 
 ## lot = {x0, z0, x1, z1, y（一楼地面）, low（地基底）, h, faces（临街面位掩码：1 北 -z / 2 东 +x / 4 南 +z / 8 西 -x）, seed}
-static func build(g: RefCounted, lot: Dictionary, theme: String, lite: bool) -> void:
+## grade 有效 = 晴湾贴图齐了，换门牌和陈列；sit = 街面高度，每一档都给：坡上的店面按门前街面落地，不悬空（SCN-11）
+static func build(g: RefCounted, lot: Dictionary, theme: String, lite: bool, grade := Callable(), sit := Callable()) -> void:
 	var T: Dictionary = THEMES[theme]
 	var r := RandomNumberGenerator.new()
 	r.seed = int(lot["seed"])
@@ -46,7 +52,7 @@ static func build(g: RefCounted, lot: Dictionary, theme: String, lite: bool) -> 
 		trim = trim.lerp(wall, 0.35)
 	var o: Array[Vector3] = [Vector3(x1, y, z0), Vector3(x1, y, z1), Vector3(x0, y, z1), Vector3(x0, y, z0)]
 	var ws: Array[float] = [x1 - x0, z1 - z0, x1 - x0, z1 - z0]
-	var st := {"g": g, "T": T, "r": r, "wall": wall, "wl": float(wl[0]), "trim": trim, "office": office, "h": h, "lite": lite, "balcony": (not office) and r.randf() < 0.30}
+	var st := {"pop": theme=="pop", "grade": grade, "sit": sit, "dress":grade.is_valid(), "g": g, "T": T, "r": r, "wall": wall, "wl": float(wl[0]), "trim": trim, "office": office, "h": h, "lite": lite, "balcony": (not office) and r.randf() < 0.30}
 	for i in 4:
 		if y - low > 0.05:
 			g.face(o[i] - Vector3(0, y - low, 0), US[i], ws[i], y - low, NS[i], M.STONE, Color(0.82, 0.82, 0.86))
@@ -73,20 +79,34 @@ static func _street(st: Dictionary, o: Vector3, u: Vector3, n: Vector3, w: float
 	var sw := w / float(shops)
 	for s in shops:
 		var a := o + u * (sw * float(s))
+		var first: int = g.pos.size()
 		var hi: int = (T["signs_h"] as Array)[r.randi() % (T["signs_h"] as Array).size()]
 		var bg: Color = H_BG[hi]
+		var showcase := float(DISPLAY[hi] + 1)
+		var grade: Callable = st["grade"]
+		var caption := -1
+		if grade.is_valid():
+			# 门牌按街面坐标固定，不随店铺随机陈设和画质切换。
+			var address := a + u * (sw * .5)
+			var seed_id := posmod(roundi(address.x*4.)*109 + roundi(address.z*4.)*83, 1061)
+			var serial := posmod(floori(address.dot(u)*.235) + roundi(address.dot(n)*2.75),12)
+			if seed_id % 6 != 0 or hi in [2,6,9,10,11]:
+				var brand: int = (POP_STORE if st["pop"] else HILL_STORE)[serial]
+				caption = brand + 12 * ((seed_id / 12) % 10)
+				showcase = float(brand + 1)
+				bg = Color.from_string(INK[brand],bg).darkened(.145)
 		var kind := r.randf()
 		var sc := Color(1, 1, 1, 1.0 - float(T["shop_e"]))
 		var iw := sw - 0.9
 		var ins := a + u * 0.45 + n * 0.05
 		if kind < 0.45:
-			g.pane(ins + Vector3(0, 0.35, 0), u, iw, 2.75, n, M.SHOP, sc, maxf(1.0, roundf(iw / 3.4)))
+			g.pane(ins + Vector3(0, 0.35, 0), u, iw, 2.75, n, M.SHOP, sc, maxf(1.0, roundf(iw / 6.56)), showcase)
 		elif kind < 0.78:
-			g.pane(ins + Vector3(0, 0.1, 0), u, iw, 3.0, n, M.CAFE, sc, maxf(1.0, roundf(iw / 3.4)))
+			g.pane(ins + Vector3(0, 0.1, 0), u, iw, 3.0, n, M.CAFE, sc, maxf(1.0, roundf(iw / 6.56)), showcase)
 		else:
 			var hw := iw * 0.5
 			g.pane(ins + Vector3(0, 0.1, 0), u, hw - 0.15, 3.0, n, M.SHUTTER, Color(0.86, 0.90, 0.94) if r.randf() < 0.5 else M.dim(bg.lerp(Color.WHITE, 0.45), 1.0))
-			g.pane(ins + u * hw + Vector3(0, 0.1, 0), u, hw, 3.0, n, M.CAFE, sc)
+			g.pane(ins + u * hw + Vector3(0, 0.1, 0), u, hw, 3.0, n, M.CAFE, sc, 1.0, showcase)
 		# 台阶沿 + 两侧壁柱
 		_bar(g, a + u * 0.1 + n * 0.0, u, n, sw - 0.2, 0.22, 0.45, M.CONCRETE, Color(0.86, 0.85, 0.84))
 		_bar(g, a, u, n, 0.42, 3.3, 0.28, float(st["wl"]), trim)
@@ -94,7 +114,12 @@ static func _street(st: Dictionary, o: Vector3, u: Vector3, n: Vector3, w: float
 		# 门头：底板 + 招牌
 		_bar(g, a + Vector3(0, 3.2, 0), u, n, sw, 1.05, 0.42, M.FLAT, bg)
 		var sgw := minf(sw - 0.3, 4.0)
-		g.sign_(a + u * ((sw - sgw) * 0.5) + n * 0.45 + Vector3(0, 3.24, 0), u, sgw, 0.97, n, 1, hi, Color(1, 1, 1, 1.0 - float(T["sign_e"])))
+		var tint_sign := Color(1, 1, 1, 1.0 - float(T["sign_e"]))
+		if caption < 0:
+			g.sign_(a + u * ((sw - sgw) * 0.5) + n * 0.45 + Vector3(0, 3.24, 0), u, sgw, 0.97, n, 1, hi, tint_sign)
+		else:
+			var box_width := minf(sw-.26,7.83)
+			g.pane(a + u * ((sw-box_width)*.5) + n*.457 + Vector3.UP*3.223,u,box_width,1.,n,M.SIGN,tint_sign,1.,float(caption+64))
 		if r.randf() < 0.55:
 			var aw: Color = (T["awn"] as Array)[r.randi() % (T["awn"] as Array).size()]
 			var ns := maxi(3, roundi((sw - 0.6) / 0.62))
@@ -105,6 +130,9 @@ static func _street(st: Dictionary, o: Vector3, u: Vector3, n: Vector3, w: float
 				var p := a + u * (0.3 + dw * float(k))
 				g.slab(p + n * 1.55 + Vector3(0, 2.72, 0), p + u * dw + n * 1.55 + Vector3(0, 2.72, 0), p + u * dw + n * 0.3 + Vector3(0, 3.18, 0), p + n * 0.3 + Vector3(0, 3.18, 0), wn, M.FLAT, c)
 				g.face(p + n * 1.55 + Vector3(0, 2.44, 0), u, dw, 0.28, n, M.FLAT, M.dim(c, 0.9))
+		var sit: Callable = st["sit"]
+		if sit.is_valid():
+			g.fit_storefront(first, a, u, n, sw, sit)
 	# 楼上
 	var fl := 3.2
 	var nf := maxi(1, int((h - 4.4) / fl))
@@ -139,13 +167,15 @@ static func _street(st: Dictionary, o: Vector3, u: Vector3, n: Vector3, w: float
 				var wh := minf(fl - 1.5, 1.65)
 				var p2 := o + u * (cx - ww2 * 0.5) + Vector3(0, fy + 0.85, 0)
 				g.pane(p2 + n * 0.04, u, ww2, wh, n, M.WIN_HOME, tint)
+				# 在两档里保持一样的随机取值顺序。手机不画这台外机，但角店的第二面、窗灯和楼顶仍要对齐。
+				var can_place := r.randf()<.22 if (not lite or bool(st["dress"])) else false
 				if not lite:
 					_bar(g, p2 - u * 0.12 + Vector3(0, -0.14, 0), u, n, ww2 + 0.24, 0.14, 0.24, M.FLAT, trim)
 					_bar(g, p2 - u * 0.08 + Vector3(0, wh, 0), u, n, ww2 + 0.16, 0.12, 0.18, M.FLAT, trim)
-					if r.randf() < 0.22 and not bool(st["balcony"]):
+					if can_place and not bool(st["balcony"]):
 						var pa := o + u * (cx + ww2 * 0.5 - 0.75) + Vector3(0, fy + 0.12, 0)
 						_bar(g, pa, u, n, 0.82, 0.56, 0.42, M.FLAT, ac_c)
-						g.face(pa + u * 0.1 + n * 0.43 + Vector3(0, 0.08, 0), u, 0.42, 0.4, n, M.FLAT, Color(0.50, 0.54, 0.62))
+						g.face(pa + u * 0.1 + n * 0.455 + Vector3(0, 0.08, 0), u, 0.42, 0.4, n, M.FLAT, Color(0.50, 0.54, 0.62))
 	# 竖招牌：探出街面、两面有字
 	if w > 5.0 and h > 8.5 and r.randf() < 0.8:
 		var vi: int = (T["signs_v"] as Array)[r.randi() % (T["signs_v"] as Array).size()]
@@ -163,7 +193,7 @@ static func _street(st: Dictionary, o: Vector3, u: Vector3, n: Vector3, w: float
 		var pw := minf(w * 0.5, 5.6)
 		var po := o + u * ((w - pw) * 0.5) + Vector3(0, 5.2, 0)
 		_bar(g, po - u * 0.15 - Vector3(0, 0.15, 0), u, n, pw + 0.3, pw + 0.3, 0.3, M.FLAT, frame)
-		g.sign_(po + n * 0.32, u, pw, pw, n, 2, (r.randi() % 8) + (8 if float(T["lit"]) > 0.0 else 0), Color(1, 1, 1, 1.0 - float(T["sign_e"])))
+		g.sign_(po + n * 0.34, u, pw, pw, n, 2, (r.randi() % 8) + (8 if float(T["lit"]) > 0.0 else 0), Color(1, 1, 1, 1.0 - float(T["sign_e"])))
 
 
 static func _back(st: Dictionary, o: Vector3, u: Vector3, n: Vector3, w: float) -> void:
@@ -200,7 +230,8 @@ static func _roof(st: Dictionary, x0: float, z0: float, x1: float, z1: float, y:
 	var wz := z1 - z0
 	var fc: Color = [Color(0.78, 0.82, 0.84), Color(0.50, 0.74, 0.66), Color(0.86, 0.60, 0.50), Color(0.70, 0.74, 0.84), Color(0.92, 0.84, 0.70)][r.randi() % 5]
 	g.slab(Vector3(x0, y, z0), Vector3(x1, y, z0), Vector3(x1, y, z1), Vector3(x0, y, z1), Vector3.UP, M.CONCRETE, fc)
-	for e: Array in [[Vector3(cx, y - 0.25, z0 + 0.1), Vector3(wx + 0.3, 0.75, 0.3)], [Vector3(cx, y - 0.25, z1 - 0.1), Vector3(wx + 0.3, 0.75, 0.3)],
+	# 压顶两头收在山墙里 3 厘米：伸出去两栋挨着会打架，齐平又和山墙同面（SCN-11）
+	for e: Array in [[Vector3(cx, y - 0.25, z0 + 0.1), Vector3(wx - 0.06, 0.75, 0.3)], [Vector3(cx, y - 0.25, z1 - 0.1), Vector3(wx - 0.06, 0.75, 0.3)],
 			[Vector3(x0 + 0.1, y - 0.25, cz), Vector3(0.3, 0.75, wz - 0.4)], [Vector3(x1 - 0.1, y - 0.25, cz), Vector3(0.3, 0.75, wz - 0.4)]]:
 		g.box(e[0], e[1], 0.0, M.FLAT, trim)
 	if minf(wx, wz) < 7.0:

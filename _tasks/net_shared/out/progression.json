@@ -7,12 +7,10 @@
     9,
     39
   ],
-  "DEPTH_VALUE":0.800000000,
   "KILL_BASE":17.380000000,
   "KILL_CAP_N":800.000000000,
   "KILL_G":1.053600000,
   "LV_PER_REALM":10,
-  "MAT_RANK_G":4.000000000,
   "MAX_LV":90,
   "OFFLINE_CAP_H":8.000000000,
   "OFFLINE_MIN_S":120.000000000,
@@ -89,6 +87,6 @@
     16558800.000000000
   ],
   "XP_STEP":1.100000000,
-  "dataVersion":"50274ac66586a559",
+  "dataVersion":"fc6e0aa9ab395db5",
   "schemaVersion":2
 }

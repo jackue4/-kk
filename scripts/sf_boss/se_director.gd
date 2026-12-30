@@ -151,6 +151,8 @@ func _init() -> void:
 	lock_zoom_high = 20.0
 	intro_len = 14.2
 	selftest_flag = "--sfb"
+	room_id = "eye"
+	room_boss = "res://scripts/boss_kit/room_eye.gd"
 	selftest_path = "res://scripts/sf_boss/se_selftest.gd"
 
 
@@ -1005,7 +1007,7 @@ func _restore(show: bool, loot: bool) -> void:
 func _restored(loot: bool) -> void:
 	restoring = false
 	_hold_raid(false)
-	if not loot or player == null or player.dead:
+	if not loot or player == null or player.dead or bool(bn.call("room")):      # 房间联机：遗藏由服务端发给参与的人
 		return
 	# 宝物落在断口西边的整桥面上
 	var at: Vector3 = deck.call("at", GAP_S, 10.0)

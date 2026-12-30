@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
+<title>$GODOT_PROJECT_NAME</title>
+<!-- 涩谷大屏（UI-BOOT-02）。本文件由 _tasks/boot_intro/build.py 生成，别直接改：
+     页面和流程改 shell_head.html / shell.js，画面改 signal.glsl，绘制线程改 painter.js。 -->
+<style>
+html,body,#canvas{margin:0;padding:0;border:0}
+body{color:#fff;background:#000;overflow:hidden;touch-action:none}
+#canvas{display:block;transform-origin:50% 50%}#canvas:focus{outline:none}
+#boot{position:fixed;inset:0;z-index:50;overflow:hidden;background:#000;user-select:none;-webkit-user-select:none;
+      font:700 16px/1.6 "Boot Round","PingFang SC","Microsoft YaHei UI",sans-serif}
+#boot.leaving{background:none}
+#boot canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* 画面还没到（网慢）或显卡画不了：先给一张字卡，忠告、版权、进度都在 */
+#bootcard{position:absolute;left:50%;top:43.5%;width:min(68vw,122vh);transform:translate(-50%,-50%);opacity:0;pointer-events:none}
+#bootcard svg{display:block;width:100%;height:auto}
+#bootnotice{position:absolute;left:5vw;right:5vw;bottom:max(8.6vh,calc(env(safe-area-inset-bottom) + 18px));text-align:center;opacity:0;pointer-events:none;
+            font-size:clamp(14px,min(1.42vw,2.7vh),25px);color:#f3f8ff}
+#bootnotice p{margin:0}#bootnotice span{display:inline-block}
+#bootnotice small{display:block;margin-top:.8em;font-size:max(11px,.76em);color:#b4bfd6}
+#bootskip{position:absolute;right:max(3vw,calc(env(safe-area-inset-right) + 14px));top:max(4.4vh,calc(env(safe-area-inset-top) + 12px));
+          min-height:44px;padding:0 1.25em;border:2px solid #0006;border-radius:99px;background:#161518c4;color:#fff;cursor:pointer;font:inherit;font-size:clamp(14px,2.2vh,20px)}
+#bootskip:hover{background:#2f6bff}#boot button:focus-visible{outline:3px solid #8cc4ff;outline-offset:3px}
+#bootbar{position:absolute;left:50%;bottom:max(5.2vh,calc(env(safe-area-inset-bottom) + 14px));transform:translateX(-50%);display:flex;align-items:center;gap:.85em;
+         box-sizing:border-box;width:min(88vw,clamp(400px,68vh,640px));height:2.5em;padding:0 1.25em;border-radius:99px;background:#161518d9;box-shadow:0 0 0 3px #00000057;
+         font-size:clamp(14px,2.35vh,21px);line-height:1;white-space:nowrap;opacity:0}
+#bootbar .tip{flex:none;width:6em}#bootbar .track{flex:1;height:.42em;border-radius:9px;background:#ffffff2e;overflow:hidden}
+#bootbar .fill{height:100%;border-radius:9px;background:#2f6bff;transform:translateX(-100%);transition:transform .3s ease-out}
+#bootbar .number{min-width:2.6em;text-align:right;font-variant-numeric:tabular-nums}
+#bootbar.busy .number{visibility:hidden}
+#boot:not(.on) #bootcard,#boot:not(.on) #bootnotice,#boot:not(.on) #bootbar,.poster #bootcard,.poster #bootnotice,.poster #bootbar{animation:bootplain .5s 1.9s linear both}
+.poster #bootcard,.poster #bootnotice,.poster #bootbar{animation-delay:0s}
+#boot:not(.on) #bootnotice,.poster #bootnotice{bottom:calc(max(5.2vh,env(safe-area-inset-bottom) + 14px) + clamp(48px,8.6vh,78px))}
+@keyframes bootplain{0%{opacity:0}100%{opacity:1}}
+#bootnote{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:min(86vw,430px);padding:22px 24px 24px;border-radius:26px;background:#161518f2;
+          box-shadow:0 0 0 3px #00000057;text-align:center;font-size:17px}
+#bootnote p{margin:0 0 16px}#bootnote button{min-width:9em;min-height:48px;border:0;border-radius:99px;background:#2f6bff;color:#fff;font:inherit;cursor:pointer}
+#boot [hidden]{display:none}
+/* 静图版的涩谷（只给没有 WebGL 的浏览器）。.tube 的位置照 早 那张底图量的，重拍底图要重新量。整张底图铺满，字标贴在大屏的位置上。大屏在画面左边三分之一，竖屏时让它居中 */
+#bootroom{--w:max(100vw,241.282vh);position:absolute;top:50%;left:clamp(100vw - var(--w),27vw - var(--w)*.25,0px);width:var(--w);height:calc(var(--w)/2.41282);transform:translateY(-50%);transition:opacity .4s}
+#bootroom>*{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#bootroom .tube{left:17.14%;top:35.01%;width:14.27%;height:17.06%;box-sizing:border-box;padding:1.05% 1% .6%;background:#2154e7;text-align:center;clip-path:polygon(0.0% 9.1%,94.7% 0.0%,100.0% 78.2%,10.5% 100.0%)}
+#bootroom .tube svg{display:block;margin:0 auto 3%;height:56%;transform:skewY(-7deg)}#bootroom .tube svg+svg{height:27%}
+@media(max-aspect-ratio:1/1){#bootnotice{font-size:clamp(14px,3.6vw,20px);bottom:13vh}#bootbar{bottom:max(9vh,calc(env(safe-area-inset-bottom) + 14px))}#bootcard{width:82vw}
+  #bootroom{left:clamp(100vw - var(--w),50vw - var(--w)*.25,0px)}}
+#boot.room{background:linear-gradient(#3f8fe8,#9fd0ff 40%,#5a6170 60%)}
+@media(min-aspect-ratio:19/10) and (max-height:520px){#bootbar{width:min(88vw,clamp(290px,78vh,640px));height:2.05em;bottom:max(6px,2.4vh,env(safe-area-inset-bottom));font-size:clamp(13px,3.4vh,16px)}
+  #bootnotice{bottom:max(5vh,calc(env(safe-area-inset-bottom) + 8px));line-height:1.45}#bootnotice small{margin-top:.4em}}
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas">Your browser does not support the canvas tag.</canvas>
+<div id="boot">
+  <div id="bootcard">%MINIWAN%</div>
+  <canvas id="bootfx" role="img" aria-label="miniwan 出品，超能学院"></canvas>
+  <div id="bootnotice"><p><span>抵制不良游戏，拒绝盗版游戏。</span><span>注意自我保护，谨防受骗上当。</span></p><p><span>适度游戏益脑，沉迷游戏伤身。</span><span>合理安排时间，享受健康生活。</span></p>
+    <small><span>Copyright © miniwan Technology Co., Ltd.</span> <span>(miniwan科技有限公司)</span></small></div>
+  <div id="bootbar" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="tip">正在下载资源</span><div class="track"><div class="fill"></div></div><span class="number">0%</span></div>
+  <button id="bootskip" type="button" hidden>跳过</button>
+  <div id="bootnote" role="alert" hidden><p></p><button type="button">重新加载</button></div>
+</div>
+<style>@font-face{font-family:"Boot Round";src:url(data:font/woff;base64,%FONT%) format("woff");font-weight:700;font-display:swap}</style>
+<script src="$GODOT_URL"></script>
+<script>
+%SCRIPT%
+</script>
+<!-- 浏览器先去请求引擎和主包，再读到这里的贴图。第一份够放开场，第二份是涩谷。 -->
+<script type="application/octet-stream" id="boot-art1">%ART1%</script>
+<script>window.__bootArt&&__bootArt(1)</script>
+<script type="application/octet-stream" id="boot-art2">%ART2%</script>
+<script>window.__bootArt&&__bootArt(2)</script>
+</body>
+</html>

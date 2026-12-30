@@ -594,21 +594,18 @@ func _i(dmg: float, heavy := false, kb := 8.0, launch := "", brk := false) -> Di
 	return {"dmg": dmg, "heavy": heavy, "kb": kb, "launch": launch, "brk": brk}
 
 
-# ---------- 振刀的第二种：快打到的那一下按防御 / 瞬移 → 一小段子弹时间（复用现成的瞬身和完美闪避） ----------
+# ---------- 振刀的第二种：快打到的那一下瞬移 → 一小段子弹时间（复用现成的完美闪避） ----------
 
 const JUST_BLINK := 0.30                         # 瞬移出去这么久内、原来站的地方挨了一下 = 卡准了
-const JUST_GUARD := 0.24                         # 按下防御到挨打差这么多以内 = 卡准了
 var _ghost_p := Vector3.INF                      # 瞬移前站的地方
 var _ghost_t := -9.0
-var _guard_t := -9.0
 var _sprint_t := -9.0
 var _was_dash := false
-var _was_guard := false
 var _last_pc := Vector3.INF
-var n_just := {"blink": 0, "guard": 0}
+var n_just := {"blink": 0}
 
 
-## 每帧看主角是不是刚瞬移、刚按下防御（看状态不看按键：触屏、手柄、脚本都一样）
+## 每帧看主角是不是刚瞬移（看状态不看按键：触屏、手柄、脚本都一样）
 func _watch_player() -> void:
 	if player == null:
 		return
@@ -619,20 +616,14 @@ func _watch_player() -> void:
 	_was_dash = d
 	if Input.is_action_just_pressed("sprint"):
 		_sprint_t = _t
-	var g := bool(player.air.guard_held) or bool(player.melee.guard_held)
-	if g and not _was_guard:
-		_guard_t = _t
-	_was_guard = g
 	_last_pc = player.center()
 
 
-## 主角正按着防御、刚按了防御、刚瞬移出去（卡准的窗口里）：飞来的能弹的东西碰到人时不再「定住等弹反」（sg_volley.GRACE），
-## 当场判 —— 不然这一下被拖出卡准防御 / 卡准瞬移的窗口
+## 主角刚瞬移出去（卡准的窗口里）：飞来的能弹的东西碰到人时不再「定住等弹反」（sg_volley.GRACE），
+## 当场判 —— 不然这一下被拖出卡准瞬移的窗口
 func just_pending() -> bool:
 	if player == null:
 		return false
-	if bool(player.air.guard_held) or bool(player.melee.guard_held) or _t - _guard_t < JUST_GUARD:
-		return true
 	return (player.is_dashing() and _t - _ghost_t < JUST_BLINK) or (_t - _sprint_t < 0.22 and Input.is_action_pressed("sprint"))
 
 
@@ -665,48 +656,7 @@ func _hit(tag: String, info: Dictionary, from: Vector3) -> bool:
 			_hit_tags[tag] = _t
 			_just_blink()
 			return false
-	var fresh := _t - _guard_t < JUST_GUARD
-	if fresh and _just_guard_air(info):
-		_hit_tags[tag] = _t
-		return false
-	var b0 := int(stat["blocked"])
-	var ok := super(tag, info, from)
-	if ok and fresh and int(stat["blocked"]) > b0 and player.st == Player.St.GROUND:
-		# 地面上踩着点格挡 = 振刀：定住一瞬 + 黑白一闪 + 紫色爆闪（sg_zhen），放开后再慢一小段，够接一刀
-		_guard_t = -9.0
-		n_just["guard"] = int(n_just["guard"]) + 1
-		player.melee.arm_warp(parts["core"], true)
-		_just_fx()
-		var pc := player.center()
-		var dd := (aim_point() - pc).normalized()
-		var zh: Node = vol.get("zhen")
-		if zh != null:
-			zh.call("play", player, pc + dd * 0.9 + Vector3.UP * 0.2, dd, true, func() -> void: Combat.slowmo(0.2, 0.24, 0.35))
-		else:
-			Combat.slowmo(0.2, 0.24, 0.35)
-		return false
-	return ok
-
-
-## 空中 / 飞着的时候卡准防御：现成的瞬身（绕到它背后 + 子弹时间 + 反击窗口）
-func _just_guard_air(_info: Dictionary) -> bool:
-	if player.st != Player.St.AIR and player.st != Player.St.FLY:
-		return false
-	if player.ult.active or player.dun_active or player.mp < AirMoves.VANISH_MP or player.is_invuln() or state == S.ULT:
-		return false
-	if player.st == Player.St.FLY and not player.enter_air_combat():
-		return false
-	var am: Node = player.air
-	if float(am.get("_iframe")) > 0.0 or int(am.get("state")) in [am.A.HURT, am.A.BLOWN, am.A.DEAD, am.A.CLASH, am.A.BRAWL, am.A.GRABBED, am.A.DOWN, am.A.CRUSH]:
-		return false
-	_guard_t = -9.0
-	n_just["guard"] = int(n_just["guard"]) + 1
-	var far := aim_point().distance_to(player.center()) > 16.0
-	am.call("_vanish_counter", parts["core"], far)
-	if far:
-		am.set("_counter_until", float(am.get("_clock")) + AirMoves.COUNTER_T)
-	_just_fx()
-	return true
+	return super(tag, info, from)
 
 
 ## 卡准瞬移

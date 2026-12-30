@@ -71,7 +71,8 @@ for (const f of pack.files) {
 }
 const entry = parse(join(geo, "geometry_manifest.json")).maps.find(m => m.mapId === "city");
 assert.equal(entry.mapVersion, pack.map_version);
-assert.equal(entry.geometryVersion, "f3b2f7e7db53ed59");
+// 逐版同源核对战损几何，旧常量无法覆盖后续地图重烘焙。
+assert.equal(entry.geometryVersion, MAP_SHIBUYA.geometryVersion);
 const geometry = decodeGeometry(entry, readFileSync(join(geo, "city.geo.gz")));
 const floor = createCitySolids(geometry);
 // 营地须避开出生保护，并给真实移动留出无遮挡的接近路径，不能靠传送触发战斗。

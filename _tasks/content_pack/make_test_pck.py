@@ -51,6 +51,39 @@ def write_pck(path, files):
         f.write(d)
 
 
+def write_pck_paths(path, files):
+    """备用导出逐文件读写，沿用探针包布局，避免同时保留资源和整份正文。"""
+    import tempfile
+
+    # 旧写法在所有源文件可读后才打开目标。先写同盘临时文件，避免中途读错留下半包或覆盖原包。
+    with tempfile.TemporaryDirectory(dir=Path(path).parent) as tmp:
+        staged = Path(tmp) / "pack.pck"
+        directory = bytearray(struct.pack("<I", len(files)))
+        buf = memoryview(bytearray(256 * 1024))
+        with staged.open("wb") as out:
+            out.write(bytes(HEADER))
+            for name, source in files:
+                out.write(bytes(-out.tell() % ALIGN))
+                start = out.tell()
+                digest = hashlib.md5()
+                with open(source, "rb") as src:
+                    while n := src.readinto(buf):
+                        block = buf[:n]
+                        out.write(block)
+                        digest.update(block)
+                pb = name.encode("utf-8")
+                pb += bytes(-len(pb) % 4)
+                directory += struct.pack("<I", len(pb)) + pb
+                directory += struct.pack("<QQ16sI", start - HEADER, out.tell() - start, digest.digest(), 0)
+            # 空包、零字节项和末尾也沿用正文绝对位置对齐，目录偏移确定后再回填头。
+            out.write(bytes(-out.tell() % ALIGN))
+            diroff = out.tell()
+            out.write(directory)
+            out.seek(0)
+            out.write(struct.pack("<4sIIIIIQQ", b"GDPC", 4, 4, 7, 2, 2, HEADER, diroff))
+        staged.replace(path)
+
+
 def verify(path, files):
     import importlib.util
     sys.dont_write_bytecode = True

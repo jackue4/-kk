@@ -4,7 +4,6 @@ extends RefCounted
 
 const Profile := preload("res://scripts/raid_profile.gd")
 const Prog := preload("res://scripts/progression.gd")
-const InhStore := preload("res://scripts/inherit/inherit_store.gd")
 const TbLoot := preload("res://scripts/tt_boss/tb_loot.gd")
 
 
@@ -19,7 +18,6 @@ func run(t: Node) -> void:
 	var d := Profile.data()
 	var st0 := (d["stash"] as Array).size()
 	var ls0 := Profile.lingshi()
-	var sh0 := InhStore.shard_total()
 	var k0 := int(Profile.stats().get("kills", 0))
 	var x0 := [Profile.lv(), float(d["xp"])]
 	boss.call("_die")
@@ -48,9 +46,8 @@ func run(t: Node) -> void:
 	t.call("_check", gear >= 12 and epic >= 1, "装备 %d 件（≥ 12），史诗起 %d 件（≥ 1）" % [gear, epic])
 	t.call("_check", Profile.realm() != realm or int(loot.get("lv")) >= realm * 10 + 1 and int(loot.get("lv")) <= realm * 10 + 10, "等级 Lv%d 在段位 %d 里" % [int(loot.get("lv")), realm])
 	var st1 := (d["stash"] as Array).size()
-	t.call("_check", st1 - st0 == int(bk["stash"]) and Profile.lingshi() - ls0 == int(bk["sold_value"]), "仓库 +%d，折灵石 %d 件 +%d" % [st1 - st0, int(bk["sold"]), Profile.lingshi() - ls0])
-	t.call("_check", int(bk["stash"]) + int(bk["sold"]) + int(bk["inh"]) + int(bk["fj"]) == all.size(), "一件不漏：共 %d 件 %s" % [all.size(), bk])
-	t.call("_check", InhStore.shard_total() > sh0, "传承碎片 +%d" % (InhStore.shard_total() - sh0))
+	t.call("_check", st1 - st0 == int(bk["stash"]) and Profile.lingshi() - ls0 == int(bk["sold_value"]), "仓库 +%d，折信用点 %d 件 +%d" % [st1 - st0, int(bk["sold"]), Profile.lingshi() - ls0])
+	t.call("_check", int(bk["stash"]) + int(bk["sold"]) + int(bk["fj"]) == all.size(), "一件不漏：共 %d 件 %s" % [all.size(), bk])
 	t.call("_check", float(loot.get("xp_got")) > 0.0 and int(Profile.stats()["kills"]) == k0 + 1, "修为 +%.0f（Lv %s → %d），击杀 +1" % [float(loot.get("xp_got")), x0, Profile.lv()])
 	await t.call("_secs", 1.6)
 	var bad := 0
@@ -80,13 +77,13 @@ func run(t: Node) -> void:
 		await t.call("_secs", 0.1)
 		w2 += 0.1
 	t.call("_check", int(loot.get("n_picked")) == all.size(), "走一圈全捡到 %d / %d" % [int(loot.get("n_picked")), all.size()])
-	# 仓库塞满 + 差一点升段位：多的折灵石，段位当场跟上
+	# 仓库塞满 + 差一点升段位：多的折信用点，段位当场跟上
 	Profile.data()["realm"] = 4
 	Profile.set_cult(50, Prog.xp_need(50) - 10.0)
 	player.set_realm(4, false)
 	var stash: Array = Profile.data()["stash"]
 	stash.clear()
-	for i in Profile.STASH_CAP - 5:
+	for i in Profile.stash_cap() - 5:
 		stash.append(Profile.Gear.make(2, "", "", 45))
 	var ls1 := Profile.lingshi()
 	var l2 := TbLoot.new()
@@ -96,10 +93,10 @@ func run(t: Node) -> void:
 	level.add_child(l2)
 	l2.drop(c, "烛阴")
 	var b2: Dictionary = l2.booked
-	t.call("_check", int(b2["sold"]) > 0 and Profile.stash_slots() <= Profile.STASH_CAP and Profile.lingshi() - ls1 == int(b2["sold_value"]),
-			"仓库满：%d / %d 格，%d 件折 %d 灵石" % [Profile.stash_slots(), Profile.STASH_CAP, int(b2["sold"]), int(b2["sold_value"])])
+	t.call("_check", int(b2["sold"]) > 0 and Profile.stash_slots() <= Profile.stash_cap() and Profile.lingshi() - ls1 == int(b2["sold_value"]),
+			"仓库满：%d / %d 格，%d 件折 %d 信用点" % [Profile.stash_slots(), Profile.stash_cap(), int(b2["sold"]), int(b2["sold_value"])])
 	var kept := 9
-	for i in range(Profile.STASH_CAP - 5, stash.size()):
+	for i in range(Profile.stash_cap() - 5, stash.size()):
 		kept = mini(kept, int((stash[i] as Dictionary).get("tier", 0)))
 	t.call("_check", kept >= 2, "仓库满时留下的是好东西（最低品质 %d）" % kept)
 	await t.call("_secs", 1.0)

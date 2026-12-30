@@ -5,6 +5,8 @@ extends CanvasLayer
 signal open_changed(open: bool)
 
 const SkillDebug := preload("res://_tasks/bigmap/map_skill_debug.gd")
+# 调试面板依赖正式开关，反向预载会让正式包引用开发目录。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const PerfPage := preload("res://_tasks/bigmap/map_perf_page.gd")
 const Tier := preload("res://_tasks/bigmap/map_tier.gd")
 const MemTier := preload("res://scripts/mem_tier.gd")
@@ -35,6 +37,9 @@ var _tabs: TabContainer
 var _skill_page: VBoxContainer
 var _skill_debug: SkillDebug
 var _perf_page: PerfPage
+var _flags_page: VBoxContainer
+var _flags_command: LineEdit
+var _flags_checks := {}
 var _touch_entry: Button
 var _safe: Rect2
 var _layout_theme: Theme
@@ -337,7 +342,13 @@ func _build_ui() -> void:
 	var picture := _page("画面")
 	_build_picture(picture)
 	_build_perf(_page("性能"))
-	# 停在上次看的那一页（换图也记得），没有就第一页
+	# 保持已有页签编号不变，避免调试入口选错默认页。
+	_flags_page = _page("优化开关")
+	_tabs.tab_changed.connect(_open_flags)
+	if _external_entry:
+		# 常驻入口仍先显示画面页，技能名录等玩家切到对应页签再构建。
+		_tabs.current_tab = _tabs.get_tab_idx_from_control(picture.get_parent() as Control)
+	# 首次从常驻按钮进来默认看画面。切图回来时先恢复原页，再记录后续切换，避免默认页覆盖用户选择。
 	show_page(str(_host.get_meta("gm_tab", "")))
 	_tabs.tab_changed.connect(func(i: int) -> void: _host.set_meta("gm_tab", _tabs.get_tab_title(i)))
 	_close_button = Button.new()
@@ -347,6 +358,62 @@ func _build_ui() -> void:
 	_close_button.pressed.connect(close_panel)
 	_screen.add_child(_close_button)
 	_layout_screen()
+
+
+## 只有切到本页才建整张清单，避免给普通调试入口增加几十个控件。
+func _open_flags(index: int) -> void:
+	if index < 0 or _tabs.get_tab_control(index) != _flags_page.get_parent():
+		return
+	if _flags_command == null:
+		_note(_flags_page, "勾选走优化前路径。重启项请复制下方参数，在下次启动的 -- 后使用。")
+		var e01 := "已传入" if OS.get_cmdline_args().has("--e01-on") else "未传入"
+		_note(_flags_page, "引擎 --e01-on %s · 只读 · 需重启补丁版引擎" % e01)
+		var row := HBoxContainer.new()
+		_flags_page.add_child(row)
+		_button(row, "全部勾选", _choose_all.bind(true))
+		_button(row, "全部清除", _choose_all.bind(false))
+		_flags_command = LineEdit.new()
+		_flags_command.editable = false
+		_flags_page.add_child(_flags_command)
+		for id: String in PerfFlags.ITEMS:
+			var check := CheckBox.new()
+			check.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			check.toggled.connect(_choose_flag.bind(id))
+			_flags_page.add_child(check)
+			_flags_checks[id] = check
+	_sync_flags()
+
+
+func _choose_all(on: bool) -> void:
+	for id: String in PerfFlags.ITEMS:
+		PerfFlags.choose(id, on)
+	_stage_flags()
+
+
+func _choose_flag(on: bool, id: String) -> void:
+	PerfFlags.choose(id, on)
+	_stage_flags()
+
+
+func _stage_flags() -> void:
+	# 大厅可能整局不销毁，允许直接准备下一关。图内等待旧关卡退出，面板先被释放也不会丢失设置。
+	if _external_entry and _host.get("level") == null:
+		PerfFlags.apply_level()
+	elif not _level.tree_exited.is_connected(PerfFlags.apply_level):
+		_level.tree_exited.connect(PerfFlags.apply_level, CONNECT_ONE_SHOT)
+	_sync_flags()
+
+
+func _sync_flags() -> void:
+	_flags_command.text = PerfFlags.command()
+	for id: String in _flags_checks:
+		var check: CheckBox = _flags_checks[id]
+		var item: Array = PerfFlags.ITEMS[id]
+		var wanted := PerfFlags.wanted(id)
+		var pending := " · 待切换" if wanted != PerfFlags.baseline(id) else ""
+		# 批量勾选只刷新展示，逐个触发切换会反复重排整页。
+		check.set_pressed_no_signal(wanted)
+		check.text = "%s  %s  [%s%s]" % [id, item[1], item[0], pending]
 
 
 ## 画面开关按关卡现有节点显示，允许还原首次打开面板时的设置。

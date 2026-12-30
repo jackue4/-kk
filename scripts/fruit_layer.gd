@@ -118,11 +118,6 @@ func copies() -> int:
 	return Store.cnt(id) if id != "" else 0
 
 
-func is_perm() -> bool:
-	var id := _sel_id()
-	return id != "" and Store.perm(id)
-
-
 ## §十四：化龙不花份数，永远不会「用尽」
 func out_of_copies() -> bool:
 	return false
@@ -160,12 +155,8 @@ func refresh(id := "") -> void:
 	_cd_full = float(d.get("cd", 35.0)) * Store.cd_mult(i)
 
 
-## 2026-12-08 新手教学场里技能全开（tutor_level.gd 进场置 true、离场还原），不看熟练
-var tutor_open := false
-
-
 func slot_unlocked(i: int) -> bool:
-	return i >= 0 and i < 4 and (tutor_open or lv >= int(_unlock[i]))
+	return i >= 0 and i < 4 and lv >= int(_unlock[i])
 
 
 func slot_awakened(i: int) -> bool:
@@ -297,7 +288,7 @@ func can_eat(confirmed_trial := false) -> bool:
 		return player.is_light_mode()      # 地上 / 光遁中：吃的那一下自己切进空战（同技能键的 kit._air）
 	var a = player.air
 	var s: int = a.state
-	return s == a.A.IDLE or s == a.A.GUARD or s == a.A.GATHER or s == a.A.RUSH or s == a.A.DASH or (s == a.A.ATTACK and bool(a._hit_done))
+	return s == a.A.IDLE or s == a.A.PARRY or s == a.A.RUSH or s == a.A.DASH or (s == a.A.ATTACK and bool(a._hit_done))
 
 
 ## 英雄自己的觉醒演出（awaken_cine.gd，挂在 player 下）还在放

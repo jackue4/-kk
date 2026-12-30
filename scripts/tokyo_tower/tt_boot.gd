@@ -6,7 +6,7 @@ extends Node
 ##   `-- --tt-check`            只跑数值检查（出生点、楼顶、撞墙、铁塔展望台 / 塔底 Boss 场、高架桥面上 / 桥下、走路、出界），打印 [tt-check] 后退出
 ##   `-- --tt-perf`             几个机位各量 3 秒帧时间（平均 / p95 / 最长、绘制调用、图元），打印 [tt-perf] 后退出
 ##   `-- --tt-dk [--tag=名]`    TB-01 Boss 场那圈能拆的楼的破坏自检（scripts/tt_boss/tb_dk_test.gd），打印 [tt-dk] 后退出
-##   `-- --dk-shot [--tag=名] [--dk-at=x,z]`  DK-03 全城破坏画面自检：打洞 + 打塌一栋楼，拍 _shots/preview/dk_<名>_*.jpg，退出（scripts/destruct_kit/dk_bench.gd）
+##   `-- --dk-shot [--tag=名] [--dk-at=x,z]`  DK-03 全城破坏画面自检：打洞 + 打塌一栋楼，拍 _shots/preview/dk_<名>_*.jpg，退出（_tasks/perf/dk_bench.gd）
 ##   `-- --dk-bench [--dk-players=100 --dk-secs=30]`  百人同场破坏压测，打印 [dk-bench] 一行 JSON，退出
 ##   `-- --dk-low [--tag=名]`  寺社式矮房子 / 森 JP 塔能拆的自检（每栋打洞 + 打塌一栋矮房子），打印 [low-check]、拍 dklow_<名>_*.jpg，退出
 ##   `-- --tt-arena`            进图直接站到东麻布中央擂台；`--tt-boss` 站到铁塔底下的 Boss 场
@@ -66,10 +66,11 @@ func _run() -> void:
 		get_tree().quit()
 	elif args.has("--dk-shot"):
 		# DK-03：全城破坏（load()，不 preload）
-		await (load("res://scripts/destruct_kit/dk_bench.gd") as GDScript).call("shot", lv, m)
+		# 压测只由开发场景触发，随自检脚本移出正式包。
+		await (load("res://_tasks/perf/dk_bench.gd") as GDScript).call("shot", lv, m)
 		get_tree().quit()
 	elif args.has("--dk-bench"):
-		await (load("res://scripts/destruct_kit/dk_bench.gd") as GDScript).call("bench", lv, m)
+		await (load("res://_tasks/perf/dk_bench.gd") as GDScript).call("bench", lv, m)
 		get_tree().quit()
 	elif args.has("--dk-low"):
 		# DK-03 第二版：寺社式矮房子 / 森 JP 塔也能拆（load()，不 preload）
@@ -121,6 +122,10 @@ func _enter(scr: GDScript) -> Node:
 	player.call("face_now", yaw)
 	cam.call("snap", yaw, -0.06, 9.0)
 	await lv.call("prewarm")
+	# 预览、自检也不能在数据损坏时误把空场景当成成功。
+	if not lv.call("view_ready"):
+		get_tree().quit(1)
+		return null
 	if hud != null:
 		hud.call("set_compact", false)
 	player.process_mode = Node.PROCESS_MODE_INHERIT

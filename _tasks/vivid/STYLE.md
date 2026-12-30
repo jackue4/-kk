@@ -1,5 +1,8 @@
 # 「晴空漫画」界面规范（2026-12-08 全游戏界面换风格）
 
+> 2026-12-22 起被「圆润胶囊」取代：新做 / 重做的界面照 `docs/10_界面设计规范.md`。本文只用来维护还没换掉的老界面。
+> 同日主题色定为蓝：下文写的亮粉 `PINK`、黄绿 `LIME` 在代码里已经是主题蓝 / 亮蓝，斜切形状也已画成圆角。
+
 用户原话：「现在整体的游戏风格ui都不好看……将现在游戏整体的界面风格改为这种二游，漫画风，轻松明亮，简约，高饱和，有设计感，艺术感的风格……
 发挥 godot 2D 的最大优势，优化整体的 ui 设计，动效，让整体游戏风格一致，GUI 动效流畅，有设计……除了启灵，图鉴，卡片这些 ui 先不改……
 先用 godot 中的资源，自己程序化生产需要的素材，不要调用 mcp 生成资源……要有丰富的动效表现」
@@ -47,7 +50,6 @@
 - `vk_icons.gd`：`VKIcons.draw(ci, name, rect, 主色, 点缀色)`，两色扁平图标：bag prep shop realm inherit draw codex fajue back arrow close plus check settings mail lingshi power heart drop sword shield lock star map exit skull clock chest user flag eye trophy gift fist flame wave list up pill seed。
   **物品本身的图标照旧用 assets/ui/icon_*.png**（UiStyle.icon / MetaKit.icon），界面功能图标用 vk_icons。
 - `slim_bar.gd`：圆润描边细条（2026-12-17 起全游戏的进度条 / 血条都用它，老的斜切 `vk_bar.gd` 删了）：`set_value(v)` / `snap(v)`、`col` / `col2` 渐变、`mirror` 右往左、`centered` 中间往两边、`notches` 竖刻度、`text` 压条正中；别的画布里画同款用 `SlimBar.paint(pen, 矩形, 选项)`。头顶 3D 小血条用 `slim_bar_3d.gd`。
-- `vk_tabs.gd`：页签，`style = "line"`（粉下划线滑动 + 斜杠分隔）/ `"chip"`（斜块，选中墨底 + 黄绿角 + 蓝影），信号 `changed(i)`。
 - `vk_bg.gd`：局外页底（网格慢漂、十字、`block` 蓝色斜块 + 水印大字、`code` 右上英文、`dim` 压暗）。
 - `vk_fx.gd`（全部补间都是暂停时照走）：`tween / pop / slide_in（带回弹）/ fade_in / cascade / stretch_in / roll（数字滚）/ stamp（大字砸下 + 描边残影）/
   wipe（荧光平行四边形擦过）/ rings（同心圆扩散）/ burst（漫画放射）/ kinetic（一行大字逐个砸进来）/ transition（菱形全屏转场，盖满时回调）`。
@@ -78,7 +80,7 @@
   **别直接读 _shots/*.png**，用 PIL 缩成 ≤1200 宽的 JPG 存 `_shots/preview/` 再看。报错看 `<日志前缀>_err.txt`。
 - 画面两档都要看：桌面档 + `--rendering-method gl_compatibility`（网页 / 手机）；手机布局加 `--touch`。
 - 现有自检要照样过（按钮按 .text 找、节点名别改）；改了布局就跑对应的自检。
-- 别起可见的游戏窗口、别杀别人的 Godot 进程（用户开着 `--tutorial` 那个窗口）；挂住的测试按自己的 PID 杀。
+- 别起可见的游戏窗口、别杀别人的 Godot 进程；挂住的测试按自己的 PID 杀。
 - 不提交、不部署、不改记忆文件；字体子集（得意黑 / 网页正文）最后统一重做，你不用跑。
 - 交差时写：改了哪些文件、每个界面改成什么样（布局 / 配色 / 动效逐条）、截图路径、跑了哪些自检和结果、没做完 / 拿不准的地方。
 

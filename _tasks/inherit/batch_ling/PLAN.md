@@ -71,7 +71,6 @@
 | **换 M1** `m1_chain() -> Array` | kit 里写；`air_melee.gd` 的 `_m1_sync`（每帧 + 每次出 M1 前）读 | 返回 def.moves 里的招式 id 表 = 顶替英雄 M1 连段（觉醒版返回另一张；返回 [] = 英雄的）。表里的招照常走拳脚判定 / aoe / launch（熟练倍率照乘），或 `show` / `proj` 交给 kit；**第一招是 `proj` / `root` 的 = 远程 M1：远处也原地出手、不冲过去**；用 kit 表时不接英雄的空中连击 j1~j3 和摇杆派生 | 天羽 · 紫电 · 琉璃 · 山印 · 沧海（珠中） |
 | `m1_press() -> bool` | `air_melee.press_attack`（对波 / 对拼 / 被擒连点、接波、弹气弹之后）先问 | true = kit 自己做了（不出连段、不缓冲、**按住不转蓄力**）；false = 照常（可以只记按键时刻） | 离火（按住喷火）· 紫电（记节拍，返回 false） |
 | `m1_release()` | `air_melee._unhandled_input` 松开「攻」 | kit 有就每次都调 | 离火 · 天羽（蓄射） |
-| `on_charge_release(k, kind) -> bool`（老接口） | 长按蓄力松手 | 子类覆盖 = 换掉英雄的蓄力重击 | 天羽（剑翎贯日） |
 | `m1_held()` | `kit_inherit.gd` 小工具 | 「攻」这会儿是不是按着（键盘 / 触屏都走 attack 动作） | 离火 |
 | `combat_event "air_hit"` 多了 `t / id / dmg` | `air_melee._fx_hit` | 没换 M1 的传承听英雄 M1 打中了谁 | 玄铁（攒雷劲）· 幽瘴（雾里噬魂）· 赤棘（低血吸血） |
 | `m1_override()` | `air_melee` | 现在的 M1 是不是 kit 换过的（界面 / 自检） | 自检 |

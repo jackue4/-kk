@@ -23,7 +23,7 @@ const T_CHAR0 := 0.22     # 第一个字开始砸
 const T_CHAR := 0.09      # 字与字的间隔
 const T_HOLD := 3.2       # 开始滑走
 const T_OUT := 0.42
-const SUB := "境界突破"
+const SUB := "段位提升"
 
 var x_frac := -1.0     # >= 0：题字摆在画面宽度的这个比例处（居中）；默认贴右侧
 var size_k := 1.0
@@ -31,7 +31,7 @@ var _tf: Font
 var _bf: Font
 var _text := ""
 var _sub := SUB
-var _seal := "破"
+var _seal := "升"
 var _col := Color.WHITE
 var _t := -1.0
 var _slams := 0
@@ -66,7 +66,7 @@ static func _load_font() -> Font:
 
 
 ## 题字：text 写出（如"筑基期"），col 为该境界主色；sub 为题签字、seal 为印文
-func show_realm(text: String, col: Color, sub := SUB, seal := "破") -> void:
+func show_realm(text: String, col: Color, sub := SUB, seal := "升") -> void:
 	_text = text
 	_sub = sub
 	_seal = seal
@@ -153,19 +153,14 @@ func _draw() -> void:
 	draw_set_transform(Vector2(dx, 0.0), 0.0, Vector2.ONE)
 	# 色块：墨色硬投影 + 境界色（上浅下深）+ 斜纹 + 上缘一道黄绿
 	var pts := VK.para_side(b, VK.SKEW, true) if right else VK.para(b)
-	VK.fill(self, VK.shift(pts, Vector2(8.0, 10.0) * k), Color(VK.INK, 0.85))
+	VK.fill(self, VK.shift(pts, Vector2(8.0, 10.0) * k), Color(VK.INK, 0.4))
 	VK.fill_vgrad(self, pts, _col.lightened(0.12), _col.darkened(0.12))
-	OKit.stripes(self, pts, b, 30.0 * k, _t * 40.0 * k, Color(1, 1, 1, 0.14), 2.0 * k)
-	VK.halftone(self, Rect2(b.position + Vector2(b.size.x * 0.55, 0.0), Vector2(b.size.x * 0.45, b.size.y)), 14.0 * k, Color(1, 1, 1, 0.16))
 	var d := b.size.y * VK.SKEW
-	VK.fill(self, PackedVector2Array([b.position + Vector2(d, 0.0), Vector2(b.end.x, b.position.y), Vector2(b.end.x, b.position.y + 7.0 * k),
-			b.position + Vector2(d - 7.0 * k * VK.SKEW, 7.0 * k)]), VK.LIME)
 	# 左上题签 + 英文小字（晚一拍滑进来）
 	var tg := clampf((_t - 0.12) / 0.25, 0.0, 1.0)
 	if tg > 0.0:
 		var tp := Vector2(b.position.x + d + 10.0 * k + 40.0 * k * (1.0 - OKit.out_cubic(tg)), b.position.y - 24.0 * k)
-		var hw := VK.head_tab(self, tp, _sub, int(24.0 * k), 44.0 * k)
-		VK.text(self, _tf, "REALM // BREAKTHROUGH", tp.x + hw + 6.0 * k, tp.y + 22.0 * k, int(15.0 * k), VK.WHITE, 0, int(4.0 * k), VK.INK)
+		VK.head_tab(self, tp, _sub, int(24.0 * k), 44.0 * k)
 	# 大字逐个砸下来
 	var lt := _t - T_CHAR0
 	OKit.kinetic_draw(self, _tf, _text, tc, fs, VK.WHITE, VK.INK, int(12.0 * k), lt, T_CHAR, VK.LIME, 2.3, Transform2D(0.0, Vector2(dx, 0.0)))
@@ -176,9 +171,8 @@ func _draw() -> void:
 		var sw := _seal_w() * k
 		var sh := (70.0 if _seal.length() <= 1 else 46.0) * k
 		var sp := Vector2(tc.x + tw * 0.5 + 24.0 * k + sw * 0.5 + dx, tc.y + 6.0 * k)
-		draw_set_transform(sp, -0.08, Vector2(sc, sc))
+		draw_set_transform(sp, 0.0, Vector2(sc, sc))
 		var sr := Rect2(Vector2(-sw * 0.5, -sh * 0.5), Vector2(sw, sh))
 		OKit.plate(self, sr, VK.PINK, VK.INK, Vector2(4.0, 5.0) * k)
-		VK.outline(self, VK.para(sr.grow(-5.0 * k)), Color(1, 1, 1, 0.7), 1.5 * k)
 		VK.text(self, _tf, _seal, 0.0, 0.0, int((40.0 if _seal.length() <= 1 else 24.0) * k), VK.WHITE, 1)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -25,6 +25,7 @@ const RemoteActions := preload("res://scripts/net_v2/account_actions.gd")
 const REMOTE_LOCK := "联机账号暂未开放此操作"
 const Gear := preload("res://scripts/gear/gear.gd")      # gear.gd 不 preload 本文件，不成环
 const Items := preload("res://scripts/raid_items.gd")
+const Econ := preload("res://scripts/economy/econ_rules.gd")   # ECON-V4 价格和上限
 const Prog := preload("res://scripts/progression.gd")   # Prog 只 preload raid_data，这里在运行时被它 load，不成环
 ## 2026-11-25 主干解耦：英雄选择存在这里（全部免费）。hero_defs 只 preload heroes/def_*，def_* 不 preload 别的，不成环
 const HeroDefs := preload("res://scripts/hero_defs.gd")
@@ -33,19 +34,16 @@ const PATH := "user://xiuxian_profile.json"
 const TEST_PATH := "user://xiuxian_profile_selftest.json"
 const OLD_STASH := "user://xiuxian_stash.json"     # 改造前的仓库（只记了带出来的东西和总价）
 const VER := 6      # 2026-12-10 LV-90：6 = 9 段位 × 10 级（老档按 Prog.from_old 换算，见 _migrate_v6）
-const STASH_CAP := 60           # 仓库格数（不是件数：灵草 / 灵果同名同品阶的叠成一格，见 stash_slots）
-## 2026-11-23 灵田改成 4×4 以后一块地收一次就是十几到三十件，仓库按件数算两三下就满（用户选了「灵草在仓库里叠起来」）：
-## 灵草、灵果（kind = herb）同名同品阶的叠成一格，一格最多 STACK_MAX 件；别的东西照旧一件一格。
-## 存档里还是一件一条（炼丹按名字数件数、出售、搬进储物戒都一件一件，不用改），只是「占几格」按叠算；洞府里的显示本来就叠（abode_ui.gd 的 _stacks）
+## 仓库格数是 stash_cap()，从 60 扩到 120。算的是格子不是件数：
+## 异植（kind = herb）同名同品阶的叠成一格，一格最多 STACK_MAX 件；别的东西照旧一件一格。
+## 存档里还是一件一条（炼丹按名字数件数、出售、搬进储物戒都一件一件，不用改），只是「占几格」按叠算；界面上怎么叠见 stacks_of
 const STACK_MAX := 99
 const GEAR_SLOTS := 5            # 2026-12-10：徽章 / 手套 / 腕表 / 核心 / 护目镜各一件（原来 3 件法宝）
 const CARRY_SLOTS := 4
 const RING_START := 1
 const RING_MAX := 4
-const RING_PRICE := [0, 0, 500, 2000, 6000]       # 储物戒扩到 n 格的价钱
-const START_LINGSHI := 300
-const KIT_LINE := 200            # 灵石低于这个、身上和仓库里都没有装备时，可以领一份新手补给
-const RAID_LOCK := "禁地之中，洞府里的东西动不了"   # 2026-11-21 QA BUG-01，见 in_raid()
+const KIT_LINE := 200            # 信用点低于这个、身上和仓库里都没有装备时，可以领一份新手补给
+const RAID_LOCK := "人在外面呢，回学院再收拾"   # 2026-11-21 QA BUG-01，见 in_raid()
 ## 正常游玩时允许出现的命令行参数（其余的都算自检 / 演示）
 const PLAY_ARGS := ["--touch", "--warm", "--sliced", "--keep-profile"]
 
@@ -60,7 +58,8 @@ static var _boot_seen := -1.0    # 2026-11-20 数值框架：读档那一刻文�
 static var path_override := ""
 
 
-static func bind_remote(transport: RefCounted) -> void:
+## field = 怪和招式在本机算、收益由服务端核对的房间。只有它才收发随账号走的进度、才在存档抖动时自动核对账号
+static func bind_remote(transport: RefCounted, field := false) -> void:
 	# 绑定前不读用户文件，重新绑定也不能把旧会话、旧账号或旧的离线时间带进来。
 	unbind_remote()
 	_remote_mode = true
@@ -69,6 +68,7 @@ static func bind_remote(transport: RefCounted) -> void:
 	notice = ""
 	_boot_seen = -1.0
 	_actions = RemoteActions.new(transport)
+	_actions.field_mode = field
 	_actions.refreshed.connect(_refresh_remote_fajue)
 
 
@@ -88,8 +88,23 @@ static func remote_ready() -> bool:
 	return _actions != null and _actions.is_ready()
 
 
+## 能不能动、能不能出招。买卖、换装、升级仍看 remote_ready()
+static func remote_playable() -> bool:
+	return _actions != null and _actions.can_play()
+
+
 static func remote_actions() -> RemoteActions:
 	return _actions
+
+
+## 新手任务、座驾、已读标记的账号副本。没开这项或还没收到时为空
+static func remote_notes() -> Dictionary:
+	return _actions.notes() if _actions != null else {}
+
+
+static func remote_note(what: String, state: Dictionary) -> void:
+	if _actions != null:
+		_actions.put_note(what, state)
 
 
 # 传承页必须等本人视图就绪，缺片不触发本地旧档初始化或发礼。
@@ -110,13 +125,24 @@ static func remote_tutorial_settings() -> Dictionary:
 	return _actions.tutorial_settings() if _actions != null and _actions.is_ready() else {}
 
 
-static func remote_farm() -> Dictionary:
-	# 每次只取灵田副本。界面不得把本机种苗、时间或仓库内容写回权威状态。
-	return _actions.field("farm", {}) if _actions != null else {}
+## 服务端时间（毫秒），没收到时为 0。任务倒计时和换周提示用它，不用本机时间
+static func remote_now_ms() -> int:
+	return _actions.now_ms() if _actions != null else 0
 
 
-static func remote_farm_now_ms() -> int:
-	return _actions.farm_now_ms() if _actions != null else 0
+## 任务进度的确认副本，形状由任务模块（scripts/dailyquest/）定
+static func remote_quest() -> Dictionary:
+	return _actions.field("quest", {}) if _actions != null else {}
+
+
+## 都市计划的确认副本，形状由 scripts/season/sp_data.gd 核对
+static func remote_season() -> Dictionary:
+	return _actions.field("season", {}) if _actions != null else {}
+
+
+# PF-138 武器经验：服务端确认档的副本（{fist, sword, fajue} 各 [等级, 本级已攒]），没收到时为空。
+static func remote_wxp() -> Dictionary:
+	return _actions.field("wxp", {}) if _actions != null else {}
 
 
 static func remote_fajue() -> Dictionary:
@@ -168,12 +194,11 @@ static func _path() -> String:
 
 
 static func _fresh() -> Dictionary:
-	return {"ver": VER, "lingshi": START_LINGSHI, "realm": 0, "lv": 1, "xp": 0.0, "stash": [], "gear": [], "carry": [], "ring": [],
-			"ring_cap": RING_START, "live": null, "stats": _fresh_stats(),
+	return {"ver": VER, "lingshi": int(Econ.ECON.START_CREDITS), "diamonds": int(Econ.ECON.START_DIAMONDS), "shards": 0, "realm": 0, "lv": 1, "xp": 0.0, "stash": [], "gear": [], "carry": [], "ring": [],
+			"ring_cap": RING_START, "stash_cap": int(Econ.ECON.STASH_START), "live": null, "stats": _fresh_stats(),
 			"seen": 0.0,      # 2026-11-20 数值框架：最后在线（unix 秒；2026-12-04 丹毒删了）
-			"farm": {},      # 2026-11-23 灵田：{"plots": [{"id": 灵植, "t0": 种下的 unix 秒} / {} …]}（farm_plots.gd 读写）
 			# 2026-11-26 上古传承（scripts/inherit/inherit_store.gd 读写、就地核对类型）。空的 = 还没发见面礼：
-			#   store.data() 第一次读到时发一次（化龙 Lv1 已装配 + 仙缘材料，记 granted）；老存档没有这个键 → 这里的 {} 留着 → 同样补发一次
+			#   store.data() 第一次读到时发一次（化龙 Lv1 已装配，记 granted）；老存档没有这个键 → 这里的 {} 留着 → 同样补发一次
 			"inherit": {},
 			"hero": HeroDefs.DEFAULT,      # 2026-11-25 主干解耦：选的英雄（hero_defs.gd 的 id）；2026-12-03 起只跟着 weapon 走（weapon 的底层招式表）
 			"weapon": HeroDefs.WEAPON_DEFAULT}      # 2026-12-03 一个主角 + 三把武器：上次手里拿的武器（fist / sword / fajue）
@@ -193,9 +218,9 @@ static func data() -> Dictionary:
 		# 只提供临时显示副本，未加载时余额和等级均为空值标记 0，不创建本地新号。
 		# 传承和法诀的初始化只由服务端执行，空视图也要阻止旧入口重复授予见面礼。
 		var view: Dictionary = _actions.snapshot() if _actions != null else {}  # 整档读取也不能泄漏嵌套物品引用。
-		view.merge({"lv": 0, "xp": 0.0, "realm": 0, "lingshi": 0, "ring_cap": 0,
+		view.merge({"lv": 0, "xp": 0.0, "realm": 0, "lingshi": 0, "diamonds": 0, "shards": 0, "ring_cap": 0, "stash_cap": 0, "garage": [], "blade": ["aurora"], "weekly": [0, 0, 0, 0, 0],
 				"stash": [], "gear": [], "carry": [], "ring": [], "stats": _fresh_stats(),
-				"farm": {}, "inherit": {"granted": true}, "fajue": {"own": {}}})
+				"inherit": {"granted": true}, "fajue": {"own": {}}})
 		return view
 	if _d.is_empty():
 		_load()
@@ -228,26 +253,24 @@ static func _load() -> void:
 		_gm_max()
 		save()
 		return
-	if FileAccess.file_exists(path):
-		var f := FileAccess.open(path, FileAccess.READ)
+	var saved := _read_file(path)
+	if not saved.is_empty() or FileAccess.file_exists(path):
 		var old_ver := VER
-		if f != null:
-			var v: Variant = JSON.parse_string(f.get_as_text())
-			if v is Dictionary:
-				var src: Dictionary = v
-				for k: String in _d.keys():
-					if src.has(k):
-						_d[k] = src[k]
-				# 2026-11-26：这一版不认识的顶层键原样留着、下次存盘照写回去（别的版本 / 分支加的字段，例如老包读新档时的
-				# inherit / 农场数据）——不然老包存一次就把它们丢了，回到新版本时上古传承收藏清空、见面礼重发
-				for k: Variant in src.keys():
-					if k is String and not _d.has(k):
-						_d[k] = src[k]
-				if not src.has("hero"):
-					_d["hero"] = _ex_hero()      # 2026-11-25 主干解耦：搜打撤那几天英雄存在另一个存档里，读一次带过来
-				# 2026-11-20 数值框架：文件里的「最后在线」先记下（下面任何一次 save 都会把它改成现在）
-				_boot_seen = _num(src.get("seen", 0.0))
-				old_ver = int(_num(src.get("ver", 1.0)))
+		if not saved.is_empty():
+			var src: Dictionary = saved
+			for k: String in _d.keys():
+				if src.has(k):
+					_d[k] = src[k]
+			# 2026-11-26：这一版不认识的顶层键原样留着、下次存盘照写回去（别的版本 / 分支加的字段，例如老包读新档时的
+			# inherit）——不然老包存一次就把它们丢了，回到新版本时上古传承收藏清空、见面礼重发
+			for k: Variant in src.keys():
+				if k is String and not _d.has(k):
+					_d[k] = src[k]
+			if not src.has("hero"):
+				_d["hero"] = _ex_hero()      # 2026-11-25 主干解耦：搜打撤那几天英雄存在另一个存档里，读一次带过来
+			# 2026-11-20 数值框架：文件里的「最后在线」先记下（下面任何一次 save 都会把它改成现在）
+			_boot_seen = _num(src.get("seen", 0.0))
+			old_ver = int(_num(src.get("ver", 1.0)))
 		_fix_types()
 		if old_ver < 2:
 			_migrate_v2()
@@ -280,7 +303,10 @@ static func _fix_types() -> void:
 	_d["realm"] = clampi(int(_d.get("realm", 0)), 0, Prog.REALMS - 1)
 	_d["lv"] = int(_d.get("lv", 1))
 	_d["xp"] = float(_d.get("xp", 0.0))
+	_d["diamonds"] = maxi(int(_num(_d.get("diamonds", 0))), 0)
+	_d["shards"] = maxi(int(_num(_d.get("shards", 0))), 0)
 	_d["ring_cap"] = clampi(int(_d.get("ring_cap", RING_START)), RING_START, RING_MAX)
+	_d["stash_cap"] = clampi(int(_num(_d.get("stash_cap", Econ.ECON.STASH_START))) / 10 * 10, int(Econ.ECON.STASH_START), Econ.STASH_MAX)
 	var mig := 0
 	for k: String in ["stash", "gear", "carry", "ring"]:
 		if not (_d.get(k) is Array):
@@ -291,7 +317,8 @@ static func _fix_types() -> void:
 				if str((it as Dictionary).get("kind", "")) == "gear" and int(_num((it as Dictionary).get("gv", 0))) < Gear.GV:
 					mig += 1
 				_fix_item(it)
-		_d[k] = list.filter(func(x: Variant) -> bool: return x is Dictionary)
+		# 灵果随灵田取消，读到就丢
+		_d[k] = list.filter(func(x: Variant) -> bool: return x is Dictionary and not bool((x as Dictionary).get("fruit", false)))
 	_tidy_worn()
 	if mig > 0:
 		var msg := "原来的 %d 件法宝已换成同品质的新装备" % mig
@@ -312,8 +339,7 @@ static func _fix_types() -> void:
 	_d.erase("tox")
 	_d.erase("tox_t")
 	_d["seen"] = _num(_d.get("seen", 0.0))
-	if not (_d.get("farm") is Dictionary):      # 2026-11-23 灵田（farm_plots.gd 自己再逐块核对）
-		_d["farm"] = {}
+	_d.erase("farm")
 	if not (_d.get("inherit") is Dictionary):   # 2026-11-26 上古传承（inherit_store.gd 的 data() 再逐项核对、转 int、补发见面礼）
 		_d["inherit"] = {}
 
@@ -397,7 +423,7 @@ static func _purge_pills() -> void:
 	if n == 0:
 		return
 	_d["lingshi"] = int(_d.get("lingshi", 0)) + v
-	var msg := "丹药取消了（杀怪直接涨修为、修为满了自动突破），身上和仓库里的 %d 颗丹 / 残片折成 %d 灵石" % [n, v]
+	var msg := "丹药取消了（杀怪直接涨修为、修为满了自动突破），身上和背包里的 %d 颗丹 / 残片折成 %d 信用点" % [n, v]
 	notice = msg if notice == "" else notice + "；" + msg
 	save()
 
@@ -501,7 +527,7 @@ static func _migrate_old() -> void:
 	rng.seed = 20261120
 	var n := 0
 	for it: Variant in od.get("items", []):
-		if not (it is Dictionary) or stash_slots(_d["stash"]) >= STASH_CAP:
+		if not (it is Dictionary) or stash_slots(_d["stash"]) >= stash_cap():
 			continue
 		var t := int((it as Dictionary).get("tier", 0))
 		var k := str((it as Dictionary).get("kind", ""))
@@ -512,9 +538,9 @@ static func _migrate_old() -> void:
 		ni["value"] = int((it as Dictionary).get("value", ni["value"]))
 		(_d["stash"] as Array).append(ni)
 		n += 1
-	_d["lingshi"] = START_LINGSHI + int(int(od.get("total", 0)) * 0.1)
+	_d["lingshi"] = int(Econ.ECON.START_CREDITS) + int(int(od.get("total", 0)) * 0.1)
 	if n > 0:
-		notice = "旧仓库的 %d 件已搬进洞府" % n
+		notice = "旧存档里的 %d 件搬进背包了" % n
 
 
 static func save() -> void:
@@ -524,9 +550,49 @@ static func save() -> void:
 	if _d.is_empty():
 		return      # 还没读过档：没有可存的（以前会把空字典写进去，冲掉整份存档）
 	_d["seen"] = Time.get_unix_time_from_system()     # 2026-11-20 数值框架：最后在线，开机算离线闭关
-	var f := FileAccess.open(_path(), FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(_d))
+	_write_file(_path(), JSON.stringify(_d))
+
+
+# 写到一半断电、关页面都不能毁掉存档：先完整写到旁边，再把旧的那份改名留底，最后换上新的。文件内容和以前一样。
+static func _write_file(path: String, text: String) -> bool:
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		push_warning("[profile] 存档写不了：%s" % error_string(FileAccess.get_open_error()))
+		return false
+	var ok := f.store_string(text)
+	f.close()
+	if not ok:
+		# 磁盘满了之类：旧档原样留着，等下次再写
+		push_warning("[profile] 存档没写完整，保留上一份")
+		DirAccess.remove_absolute(tmp)
+		return false
+	if FileAccess.file_exists(path):
+		DirAccess.rename_absolute(path, path + ".bak")
+	var e := DirAccess.rename_absolute(tmp, path)
+	if e != OK:
+		push_warning("[profile] 存档换名失败：%s" % error_string(e))
+	return e == OK
+
+
+## 正式的读不出来就依次看刚写好没换上的、上一份留底。坏掉的另存一份 .bad，不直接盖掉。都没有返回空
+## 正式的不在、旁边也没有写了一半的 = 玩家自己删了档，从头开始，不能拿留底把它变回来
+static func _read_file(path: String) -> Dictionary:
+	var bad := false
+	if not FileAccess.file_exists(path) and not FileAccess.file_exists(path + ".tmp"):
+		return {}
+	for p: String in [path, path + ".tmp", path + ".bak"]:
+		if not FileAccess.file_exists(p):
+			continue
+		var parser := JSON.new()
+		if parser.parse(FileAccess.get_file_as_string(p)) == OK and parser.data is Dictionary and not (parser.data as Dictionary).is_empty():
+			if p != path:
+				push_warning("[profile] 存档%s，改用 %s" % ["读不懂" if bad else "不在了", p.get_file()])
+			return parser.data
+		if p == path:
+			bad = true
+			DirAccess.copy_absolute(p, p + ".bad")
+	return {}
 
 
 ## 2026-11-20 数值框架：开机读档时文件里记的「最后在线」（unix 秒）。只给一次（hub_hall.gd 开机结算离线闭关），之后返回 -1；
@@ -552,6 +618,29 @@ static func _field(key: String, fallback: Variant) -> Variant:
 
 static func lingshi() -> int:
 	return int(_field("lingshi", 0))
+
+
+static func diamonds() -> int:
+	return int(_field("diamonds", 0))
+
+
+## 觉醒碎片
+static func shards() -> int:
+	return int(_field("shards", 0))
+
+
+## 仓库现在有几格
+static func stash_cap() -> int:
+	return int(_field("stash_cap", 0 if _remote_mode else Econ.ECON.STASH_START))
+
+
+## 本周 [周序号, 已撤出的搜点份数, 已撤出的首领份数, 已用定制次数, 局内入账的觉醒碎片]。
+## 页面一直开着跨过周一 04:00（北京时间）时，账号数据还停在上一周，按服务端时间认出来就算从零开始
+static func weekly() -> Array:
+	var row: Array = _field("weekly", [0, 0, 0, 0, 0])
+	var now := remote_now_ms()
+	var week := floori(float(floori(float(now + 4 * 3600000) / 86400000.0) + 3) / 7.0)
+	return [week, 0, 0, 0, 0] if now > 0 and week > int(row[0]) else row
 
 
 static func realm() -> int:
@@ -668,19 +757,34 @@ static func stash() -> Array:
 	return _field("stash", [])
 
 
-## 这件东西在仓库里能不能和同样的叠成一格（灵草 / 灵果；2026-12-04 丹药删了）
+## 这件东西在仓库里能不能和同样的叠成一格（异植；2026-12-04 丹药删了）
 static func stacks(it: Dictionary) -> bool:
 	return str(it.get("kind", "")) == "herb"
 
 
-## 哪些算「同样的」（和 abode_ui.gd 的 _stack_key 一致）
+## 哪些算「同样的」：种类、名字、品阶、被动都一样；价值差几点不管
 static func stack_key(it: Dictionary) -> String:
 	if str(it.get("kind", "")) == "gear":
 		return "gear|" + str(it.get("uid", ""))      # 2026-12-10：每件装备独一份（词条各不相同）
 	return "%s|%s|%d|%s|%d" % [str(it.get("kind", "")), str(it.get("name", "")), int(it.get("tier", 0)), str(it.get("fx", "")), int(it.get("amt", 0))]
 
 
-## 仓库（或给定的一列）占了几格：灵草 / 灵果同样的每 STACK_MAX 件一格，别的一件一格
+## 把一列东西叠起来：[[这一叠第一件的下标, 件数], ...]，按第一次出现的先后排。异植满 STACK_MAX 件另起一叠，和 stash_slots 一致
+static func stacks_of(list: Array) -> Array:
+	var out: Array = []
+	var at := {}
+	for i in list.size():
+		var key := stack_key(list[i])
+		if at.has(key) and not (stacks(list[i]) and int((out[int(at[key])] as Array)[1]) >= STACK_MAX):
+			var st: Array = out[int(at[key])]
+			st[1] = int(st[1]) + 1
+		else:
+			at[key] = out.size()
+			out.append([i, 1])
+	return out
+
+
+## 仓库（或给定的一列）占了几格：异植同样的每 STACK_MAX 件一格，别的一件一格
 static func stash_slots(list: Variant = null) -> int:
 	var l: Array = stash() if list == null else list
 	var n := 0
@@ -702,14 +806,14 @@ static func stash_fits(it: Dictionary, extra := 1, list: Variant = null) -> bool
 	var l: Array = stash() if list == null else list
 	var used := stash_slots(l)
 	if not stacks(it):
-		return used + extra <= STASH_CAP
+		return used + extra <= stash_cap()
 	var k := stack_key(it)
 	var c := 0
 	for o: Variant in l:
 		if o is Dictionary and stacks(o) and stack_key(o) == k:
 			c += 1
 	var need := ceili(float(c + extra) / float(STACK_MAX)) - ceili(float(c) / float(STACK_MAX))
-	return used + need <= STASH_CAP
+	return used + need <= stash_cap()
 
 
 static func gear() -> Array:
@@ -821,7 +925,7 @@ static func end_raid(ok: bool, bag: Array, ring_items: Array, gear_items: Array,
 	return res
 
 
-## 局内花灵石（灵石阵）：够就扣、返回 true
+## 局内花信用点（付费阵）：够就扣、返回 true
 static func spend(n: int) -> bool:
 	# 联机只认账号事务，旧入口不得自行修改资产或回报成功。
 	if _remote_mode:
@@ -836,7 +940,7 @@ static func spend(n: int) -> bool:
 # ---------- 洞府里的操作（成功返回 ""，失败返回原因）----------
 ## 2026-11-21 QA BUG-01：一局还没结束（begin_raid 记下的 live 还在：带进去的法宝 / 随身物正在局里）时，洞府里的东西一律不许动。
 ## 以前载入黑场里能把洞府带进大世界，局内「取下」佩戴的法宝放回仓库 → 结算时局内那份照常写回 → 撤离多出一份、陨落也不丢。
-## 局内合法的存档操作只有 spend（灵石阵撤离），不受影响。
+## 局内合法的存档操作只有 spend（付费阵撤离），不受影响。
 static func in_raid() -> bool:
 	# 远端在房状态不来自本地 live，不为查询状态复制整仓。
 	return not _remote_mode and data().get("live") is Dictionary
@@ -866,7 +970,7 @@ static func equip(i: int) -> String:
 	if Gear.unid(it):
 		return "先鉴定才能穿戴"
 	if lv() < Gear.ilv(it):
-		return "等级不够（要 Lv.%d）" % Gear.ilv(it)
+		return "等级不够（要 %d 级）" % Gear.ilv(it)
 	# 2026-12-10：一个部位一件，同部位的换下来放回仓库原来的位置
 	var j := worn_index(Gear.slot_of(it))
 	s.remove_at(i)
@@ -929,7 +1033,7 @@ static func unequip(i: int) -> String:
 	if i < 0 or i >= gear().size():
 		return "没有这件"
 	if not stash_fits(gear()[i]):
-		return "仓库满了"
+		return "背包满了"
 	_move("gear", i, "stash")
 	return ""
 
@@ -944,7 +1048,7 @@ static func pack(i: int) -> String:
 	if i < 0 or i >= s.size():
 		return "没有这件"
 	if str(s[i].get("kind", "")) != "tool":
-		return "随身只带符箓"
+		return "随身只带道具"
 	if carry().size() >= CARRY_SLOTS:
 		return "随身最多带 %d 件" % CARRY_SLOTS
 	_move("stash", i, "carry")
@@ -960,7 +1064,7 @@ static func unpack(i: int) -> String:
 	if i < 0 or i >= carry().size():
 		return "没有这件"
 	if not stash_fits(carry()[i]):
-		return "仓库满了"
+		return "背包满了"
 	_move("carry", i, "stash")
 	return ""
 
@@ -989,7 +1093,7 @@ static func from_ring(i: int) -> String:
 	if i < 0 or i >= ring().size():
 		return "没有这件"
 	if not stash_fits(ring()[i]):
-		return "仓库满了"
+		return "背包满了"
 	_move("ring", i, "stash")
 	return ""
 
@@ -1010,7 +1114,7 @@ static func sell(i: int) -> int:
 	return v
 
 
-## 一键出售：凡品法宝和所有灵材（灵草灵果另在坊市卖）。返回 [件数, 灵石]
+## 一键出售：普通装备和所有能晶（异植另在商店卖）。返回 [件数, 信用点]
 static func sell_junk() -> Array:
 	# 联机只认账号事务，旧入口不得自行修改资产或回报成功。
 	if _remote_mode:
@@ -1042,9 +1146,9 @@ static func buy(good: Dictionary) -> String:
 		return RAID_LOCK
 	var price := int(good["price"])
 	if lingshi() < price:
-		return "灵石不够（要 %d）" % price
+		return "信用点不够（要 %d）" % price
 	if not stash_fits(good["item"]):
-		return "仓库满了"
+		return "背包满了"
 	data()["lingshi"] = lingshi() - price
 	var nw := (good["item"] as Dictionary).duplicate(true)
 	if Gear.is_gear(nw):
@@ -1056,11 +1160,7 @@ static func buy(good: Dictionary) -> String:
 
 
 static func ring_next_price() -> int:
-	# 联机只认账号事务，旧入口不得自行修改资产或回报成功。
-	if _remote_mode:
-		return -1
-	var c := ring_cap()
-	return RING_PRICE[c + 1] if c < RING_MAX else -1
+	return Econ.ring_price(ring_cap())
 
 
 static func upgrade_ring() -> String:
@@ -1073,9 +1173,26 @@ static func upgrade_ring() -> String:
 	if p < 0:
 		return "储物戒已经最大"
 	if lingshi() < p:
-		return "灵石不够（要 %d）" % p
+		return "信用点不够（要 %d）" % p
 	data()["lingshi"] = lingshi() - p
 	data()["ring_cap"] = ring_cap() + 1
+	save()
+	return ""
+
+
+## 本机存档的仓库扩容，规则和服务端一样
+static func upgrade_stash() -> String:
+	if _remote_mode:
+		return REMOTE_LOCK
+	if in_raid():
+		return RAID_LOCK
+	var p := Econ.stash_price(stash_cap())
+	if p < 0:
+		return "背包已经扩到最大"
+	if lingshi() < p:
+		return "还差 %d 信用点" % (p - lingshi())
+	data()["lingshi"] = lingshi() - p
+	data()["stash_cap"] = stash_cap() + int(Econ.ECON.STASH_STEP)
 	save()
 	return ""
 
@@ -1141,7 +1258,7 @@ static func identify(i: int) -> String:
 		return "这件不用鉴定"
 	var c := Gear.ident_cost(s[i])
 	if lingshi() < c:
-		return "不够（要 %d）" % c
+		return "信用点不够（要 %d）" % c
 	data()["lingshi"] = lingshi() - c
 	Gear.identify(s[i])
 	save()
@@ -1170,7 +1287,7 @@ static func identify_all() -> String:
 	if int(ac[0]) == 0:
 		return "没有要鉴定的"
 	if lingshi() < int(ac[1]):
-		return "不够（要 %d）" % int(ac[1])
+		return "信用点不够（要 %d）" % int(ac[1])
 	data()["lingshi"] = lingshi() - int(ac[1])
 	for it: Variant in stash():
 		if it is Dictionary and Gear.is_gear(it) and Gear.unid(it):
@@ -1215,7 +1332,7 @@ static func enhance_preview(key: String, i: int, feed: Array) -> Dictionary:
 	var probe := tg.duplicate(true)
 	Gear.add_exp(probe, e, RandomNumberGenerator.new())
 	out["exp"] = e
-	out["cost"] = Gear.feed_cost(e)
+	out["cost"] = Gear.feed_cost(e, Gear.ilv(tg))
 	out["to"] = Gear.lv(probe)
 	return out
 
@@ -1246,7 +1363,7 @@ static func enhance(key: String, i: int, feed: Array) -> Dictionary:
 		out["err"] = "先选材料"
 		return out
 	if lingshi() < int(pv["cost"]):
-		out["err"] = "不够（要 %d）" % int(pv["cost"])
+		out["err"] = "信用点不够（要 %d）" % int(pv["cost"])
 		return out
 	var l: Array = data()[key]
 	var tg: Dictionary = l[i]
@@ -1264,7 +1381,7 @@ static func enhance(key: String, i: int, feed: Array) -> Dictionary:
 	for j: int in idx:
 		e += Gear.fodder_exp(stash()[j])
 		stash().remove_at(j)
-	data()["lingshi"] = lingshi() - Gear.feed_cost(e)
+	data()["lingshi"] = lingshi() - Gear.feed_cost(e, Gear.ilv(tg))
 	out["from"] = Gear.lv(tg)
 	out["evs"] = Gear.add_exp(tg, e)
 	out["to"] = Gear.lv(tg)

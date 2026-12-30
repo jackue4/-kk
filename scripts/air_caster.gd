@@ -112,7 +112,7 @@ func cast_skill(i: int) -> void:
 	_start(i)
 
 
-## 刚用过灵力（飞剑点射、瞬身追击、护体）：回复延后一会儿
+## 刚用过灵力（飞剑点射、瞬身追击）：回复延后一会儿
 func hold_regen() -> void:
 	_regen_wait = maxf(_regen_wait, MP_REGEN_DELAY)
 

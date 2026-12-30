@@ -762,8 +762,8 @@ def _slide(i, title, sub, en, col):
     return im.resize((W, H), Image.LANCZOS)
 
 
-def atlases(out_dir):
-    """→ 三张 PNG（扩展名 .png.bin：不走 Godot 导入，关卡里按字节读）"""
+def atlases(out_dir, check=False):
+    """三张 PNG 输出到与数据目录同级的 textures，供 Godot 按原布局导入。"""
     a = np.zeros((2048, 2048, 3), np.uint8)
     for k, t in enumerate(VERT[:32]):
         x, y = (k % 16) * 128, (k // 16) * 512
@@ -782,5 +782,19 @@ def atlases(out_dir):
         row = Image.new("L", (w, 64), 0)
         ImageDraw.Draw(row).text((0, 31), t, font=f, fill=255, anchor="lm")
         tk.paste(row.resize((4096, 64), Image.LANCZOS), (0, k * 64))
+    # PF-113c：霓虹走地图美术包的正式导入，避免进场解码三张原图并在 CPU 生成多级纹理。
+    texture_dir = os.path.join(os.path.dirname(os.path.normpath(out_dir)), "textures")
+    # 复烘检查只在内存编码，连目录也不创建，防止 --check 意外改写已迁移的源图。
+    if not check:
+        os.makedirs(texture_dir, exist_ok=True)
+    encoded = {}
     for im, nm in ((Image.fromarray(a), "neon_text"), (sl, "neon_slides"), (tk, "neon_ticker")):
-        im.save(os.path.join(out_dir, nm + ".png.bin"), format="PNG", optimize=True)
+        if check:
+            import io
+            target = io.BytesIO()
+        else:
+            target = os.path.join(texture_dir, nm + ".png")
+        im.save(target, format="PNG", optimize=True)
+        if check:
+            encoded[nm] = target.getvalue()
+    return encoded

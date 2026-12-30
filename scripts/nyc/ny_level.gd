@@ -45,9 +45,11 @@ var font: Font
 var mobile := false
 var net: Node = null
 var raid: Node = null
+var cel_own := true               # 告诉 cel_mode.gd：这关的主光 / 环境光 / 雾自己管（SCN-12），别拿老大世界的配色盖
 var data: NyData
 var env: Environment
 var sun: DirectionalLight3D
+var quality_shadow_m := Vector2(200.0, 560.0)  # PF-115：声明本图近远距离，避免共用爆破接口的地图互套阴影档。
 var debug_keys := false
 var worst_frame_ms := 0.0
 var wall_bumps := 0
@@ -55,8 +57,9 @@ var ceil_bumps := 0
 var build_ms := 0.0
 var tri_count := 0
 
-var cel := {"shadow": Color(0.60, 0.64, 0.84), "lit": Color(1.05, 1.0, 0.92), "haze": Color(0.80, 0.87, 0.98), "haze_k": 0.40,
-		"glow": 0.45, "sat": 1.08, "con": 1.0, "bri": 1.0}
+# SCN-12：和涩谷白天同一套光（暗部天蓝、阳光干净微暖），金门用的也是这组
+var cel := {"shadow": Color(0.69, 0.75, 0.875), "lit": Color(1.12, 1.09, 1.05), "haze": Color(0.68, 0.85, 0.985), "haze_k": 0.46,
+		"glow": 0.35, "sat": 1.04, "con": 1.0, "bri": 1.0}
 var _cel_sig := ""
 var _cel_node: Node = null
 var scene_lines := 0.7
@@ -114,28 +117,33 @@ func set_navigation(enabled: bool) -> void:
 
 
 func resume_exit() -> void:
-	if room_candidate:
-		_exit_sent = false
+	_exit_sent = false
 
 
 func _build_level() -> void:
 	process_priority = 10
 	process_physics_priority = 50
-	var t0 := Time.get_ticks_usec()
+	_started_us = Time.get_ticks_usec()
 	# 入口已在大厅校验并传入数据，避免切场时重复解压高度层。独立预览仍可自行加载。
 	if data == null:
 		data = NyData.new()
 	if data.meta.is_empty() and not data.load_all():
+		_failed = true
 		push_error("[nyc] 数据载入失败")
 		return
 	_build_env()
-	_build_terrain()
-	_build_water()
-	_build_buildings()
+	# 同包对照仍走整文件、当帧建完的旧路径。普通路径先完成所有同步查询依赖。
+	if data.baseline:
+		_build_terrain()
+		_build_water()
+		_build_buildings()
+	elif not room_candidate:
+		_prepare_dk_material()
 	# 纽约房间没有楼体破坏同步，碰撞始终使用与房间同源的完整楼盒。
 	if not room_candidate:
 		_build_dk()
-	_build_cars()
+	if data.baseline:
+		_build_cars()
 	_pick_spawn()
 	_floor = StaticBody3D.new()
 	var fcs := CollisionShape3D.new()
@@ -163,8 +171,178 @@ func _build_level() -> void:
 	if not room_candidate:
 		Destruct.attach(self)
 	Perf.attach(self, {"sun": sun, "env": env, "dk": dk, "tier": (2 if OS.has_feature("web") else 1) if mobile else 0})
-	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+	_stage_us["sync"] = Time.get_ticks_usec() - _started_us
+	if data.baseline:
+		_finish_build()
+	else:
+		_builder = _Tick.new()
+		_builder.cb = _build_frame
+		add_child(_builder)
+
+
+# PF-113a：导航在揭幕前会被关掉，建场由单独的子节点推进，不能依赖关卡的 _process。
+# 不在全局帧信号上挂长协程，场景门退树即关闭流和丢弃尚未交付的数组。
+const MeshStream := preload("res://scripts/nyc/ny_mesh_stream.gd")
+const STAGES := ["core_cls", "core_mesh", "far_cls", "far_mesh", "skirt_mesh", "water", "bldg_mesh", "filler_mesh", "cars"]
+const SLICE_US := 3500
+var _builder: _Tick
+var _stream: MeshStream
+var _stage := 0
+var _stage_us := {}
+var _previous_stage := "sync"
+var _started_us := 0
+var _ready_for_view := false
+var _failed := false
+var _terrain: Node3D
+var _tile_root: Node3D
+var _tile_mat: ShaderMaterial
+var _ground_noise: Texture2D
+
+
+func view_ready() -> bool:
+	return _ready_for_view
+
+
+func view_failed() -> bool:
+	return _failed
+
+
+func _stop_build() -> void:
+	if _builder != null:
+		_builder.cb = Callable()
+		if _builder.is_inside_tree():
+			_builder.queue_free()
+		_builder = null
+	if _stream != null:
+		_stream.close()
+		_stream = null
+	_terrain = null
+	_tile_root = null
+	_tile_mat = null
+	_ground_noise = null
+
+
+func _build_frame(dt: float) -> void:
+	if is_queued_for_deletion():
+		_stop_build()
+		return
+	var started := Time.get_ticks_usec()
+	var stage: String = STAGES[_stage]
+	var done := true
+	match stage:
+		"core_cls", "far_cls":
+			_prepare_ground(stage == "core_cls")
+		"water":
+			_build_water()
+		"cars":
+			_build_cars()
+		_:
+			done = _advance_tiles(stage, started + SLICE_US)
+	var elapsed := Time.get_ticks_usec() - started
+	_stage_us[stage] = int(_stage_us.get(stage, 0)) + elapsed
+	# 渲染提交耗时到下一帧才能看见，同时报上一段和本帧脚本耗时，便于主控对齐黑场日志。
+	if elapsed >= 50000 or dt >= 0.05:
+		print("[pf113a] frame=%d prev=%s dt_ms=%.1f stage=%s us=%d" % [Engine.get_process_frames(), _previous_stage, dt * 1000.0, stage, elapsed])
+	_previous_stage = stage
+	if _failed:
+		push_error("[nyc] 建场失败：" + stage)
+		_stop_build()
+		return
+	if done:
+		_stage += 1
+		if _stage == STAGES.size():
+			_stop_build()
+			_finish_build()
+
+
+func _finish_build() -> void:
+	build_ms = float(Time.get_ticks_usec() - _started_us) / 1000.0
+	_ready_for_view = true
+	print("[pf113a] baseline=", data.baseline, " stage_us=", _stage_us)
 	print("[nyc] 载入 %.0f ms（读数据 %.0f）：楼 %d 栋、实心盒子 %d、三角形 %d" % [build_ms, data.load_ms, int(data.meta["buildings"]), data.box_count(), tri_count])
+
+
+func _prepare_ground(core: bool) -> void:
+	var info: Dictionary = data.meta["core" if core else "far"]
+	var nx := int(info["size"] if core else info["cls_nx"])
+	var nz := nx if core else int(info["cls_nz"])
+	# 外圈两个字节：地类、到路沿的距离（SCN-12）
+	var bytes := data.layer("core_cls.bin.gz" if core else "far_cls.bin.gz", nx * nz * (4 if core else 2))
+	if bytes.is_empty():
+		_failed = true
+		return
+	var tex := ImageTexture.create_from_image(Image.create_from_data(nx, nz, false, Image.FORMAT_RGBA8 if core else Image.FORMAT_RG8, bytes))
+	if core:
+		_ground_noise = _noise_tex(0.03, 3, 11)
+		_terrain = Node3D.new()
+		_terrain.name = "Terrain"
+		add_child(_terrain)
+	_tile_root = _terrain
+	_tile_mat = _ground_mat(tex, Vector2(info["x0"], info["z0"]), Vector2(nx, nz) * float(info["res"]), core, _ground_noise)
+
+
+func _advance_tiles(stage: String, deadline: int) -> bool:
+	if _stream == null:
+		var path := NyData.file_path(stage + ".bin.gz")
+		if path.is_empty() and stage in ["skirt_mesh", "filler_mesh"]:
+			return true
+		_stream = MeshStream.new()
+		if not _stream.open(path):
+			_failed = true
+			return false
+		_stream.building = stage in ["bldg_mesh", "filler_mesh"]
+		if _stream.building:
+			if stage == "bldg_mesh":
+				_tile_mat = ShaderMaterial.new()
+				_tile_mat.shader = SH_BLDG
+				_tile_mat.set_shader_parameter("srgb_in", _srgb_in())
+			_tile_root = Node3D.new()
+			_tile_root.name = "Buildings" if stage == "bldg_mesh" else "FarCity"
+			add_child(_tile_root)
+	for _i in 2:
+		if Time.get_ticks_usec() >= deadline:
+			return false
+		var arrays := _stream.next_surface(deadline)
+		if arrays.is_empty():
+			_failed = _stream.failed
+			return false
+		_submit_tile(stage, arrays)
+		_stream.submitted()
+		if _stream.tile == _stream.total:
+			_failed = _failed or _stream.failed
+			_stream.close()
+			_stream = null
+			return true
+		if _failed:
+			return false
+	return false
+
+
+func _submit_tile(stage: String, arrays: Array) -> void:
+	# 楼体 UV2.x 是种类、样式与 256 × DK 楼号（最大 543522），量化会串楼；
+	# 衬底楼共用同一着色器，也保留原始通道。地形只有位置和法线，可用引擎压缩。
+	var flags := 0 if _stream.building else Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	if mesh.get_surface_count() != 1:
+		_failed = true
+		return
+	var mi := MeshInstance3D.new()
+	if _stream.building:
+		mi.name = "B_%d_%d" % [_stream.key.x, _stream.key.y]
+		if _stream.part > 0:
+			mi.name = str(mi.name) + "_2"
+	else:
+		mi.name = "%s_%d" % [stage.trim_suffix("_mesh").capitalize(), _stream.tile]
+	mi.mesh = mesh
+	mi.material_override = _tile_mat
+	if stage != "bldg_mesh":
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tile_root.add_child(mi)
+	# 单机 DK 查询已同步就绪，楼块到达后逐一登记，保留原来的挨打换材质路径。
+	if stage == "bldg_mesh" and dk != null:
+		dk.call("add_intact", mi, _mat_bldg_dk)
+	tri_count += (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
 
 
 func _build_env() -> void:
@@ -186,21 +364,31 @@ func _build_env() -> void:
 	fn.seed = 91
 	nt.noise = fn
 	sm.set_shader_parameter("cloud_noise", nt)
-	sm.set_shader_parameter("cloud_cover", 0.46)
+	# SCN-12：和涩谷同一片晴天（天边浅青 → 湛蓝），云只留两三成。Boss 的天色也是改这几个参数、打完还原，别换成涩谷的 hb_clear 那套
+	sm.set_shader_parameter("zenith", Vector3(0.02, 0.29, 0.865))
+	sm.set_shader_parameter("horizon", Vector3(0.76, 0.93, 0.995))
+	sm.set_shader_parameter("haze", Vector3(0.72, 0.89, 0.99))
+	sm.set_shader_parameter("ground_c", Vector3(0.66, 0.84, 0.98))
+	sm.set_shader_parameter("grad_pow", 0.42)
+	sm.set_shader_parameter("cloud_lit", Vector3(1.0, 0.998, 0.99))
+	sm.set_shader_parameter("cloud_mid", Vector3(0.88, 0.94, 0.995))
+	sm.set_shader_parameter("cloud_dark", Vector3(0.70, 0.815, 0.965))
+	sm.set_shader_parameter("cloud_cover", 0.60)
 	var sky := Sky.new()
 	sky.sky_material = sm
-	sky.radiance_size = Sky.RADIANCE_SIZE_128 if mobile else Sky.RADIANCE_SIZE_256
-	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	# 环境光是纯色、反射关着，这张立方体图没人用：最小一档、分帧更新（同学院）
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 380.0
+	env.fog_depth_begin = 500.0
 	env.fog_depth_end = 3600.0
 	env.fog_depth_curve = 1.2
 	env.fog_aerial_perspective = 0.0
 	env.fog_sky_affect = 0.0
-	env.fog_sun_scatter = 0.0
+	env.fog_sun_scatter = .001 if OS.has_feature("web") else 0.0      # 和大厅同一套着色器，见 ac_daynight.gd
 	env.fog_height_density = 0.0
 	env.adjustment_enabled = true
 	env.ssao_enabled = false
@@ -238,7 +426,7 @@ func _build_env() -> void:
 ## 同 city_level._cel_env：环境光 = 暗部色、主光 = 受光色 − 暗部色（线性空间减）、线性色调映射；F9 调参面板的光照几项照样生效
 func _cel_env() -> void:
 	var tk := ["cool_k", "shadow_k", "warm_k", "lit_k", "haze_k", "glow_k", "env_sat", "env_contrast", "env_bright"]
-	var sig := str(cel)
+	var sig := "%s%s" % [cel, sun.shadow_enabled]      # 画质档能中途开关影子，GL 的主光算法跟着换
 	for k: String in tk:
 		sig += ",%.3f" % Tune.val(k)
 	if sig == _cel_sig:
@@ -260,7 +448,7 @@ func _cel_env() -> void:
 	env.glow_intensity = float(cel["glow"]) * Tune.val("glow_k")
 	env.glow_strength = 1.0
 	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.08
+	env.glow_hdr_threshold = 1.30
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.adjustment_saturation = float(cel["sat"]) * Tune.val("env_sat") / Tune.default_of("env_sat")
 	env.adjustment_contrast = float(cel["con"]) * Tune.val("env_contrast")
@@ -268,6 +456,9 @@ func _cel_env() -> void:
 	var ll := lit.srgb_to_linear()
 	var ls := shadow.srgb_to_linear()
 	var sc := Color(maxf(ll.r - ls.r, 0.0), maxf(ll.g - ls.g, 0.0), maxf(ll.b - ls.b, 0.0))
+	if sun.shadow_enabled and not _srgb_in():
+		# SCN-12（同涩谷）：GL 里带影子的主光是单独一遍、直接加在屏幕色上，差值也要在屏幕色里取；1.1 补回显示曲线暗端差的那一点
+		sc = Color(maxf(lit.r - shadow.r, 0.0), maxf(lit.g - shadow.g, 0.0), maxf(lit.b - shadow.b, 0.0)).srgb_to_linear() * (PI * 1.1)
 	var en := maxf(maxf(sc.r, sc.g), maxf(sc.b, 0.001))
 	sun.light_color = Color(sc.r / en, sc.g / en, sc.b / en).linear_to_srgb()
 	sun.light_energy = en
@@ -324,7 +515,7 @@ func _build_terrain() -> void:
 	var nt := _noise_tex(0.03, 3, 11)
 	var cn := int(core["size"])
 	var ct := ImageTexture.create_from_image(Image.create_from_data(cn, cn, false, Image.FORMAT_RGBA8, _bytes("core_cls.bin.gz")))
-	var ft := ImageTexture.create_from_image(Image.create_from_data(int(far["cls_nx"]), int(far["cls_nz"]), false, Image.FORMAT_L8, _bytes("far_cls.bin.gz")))
+	var ft := ImageTexture.create_from_image(Image.create_from_data(int(far["cls_nx"]), int(far["cls_nz"]), false, Image.FORMAT_RG8, _bytes("far_cls.bin.gz")))
 	var mc := _ground_mat(ct, Vector2(float(core["x0"]), float(core["z0"])), Vector2(cn, cn), true, nt)
 	var mf := _ground_mat(ft, Vector2(float(far["x0"]), float(far["z0"])), Vector2(float(far["cls_nx"]) * float(far["res"]), float(far["cls_nz"]) * float(far["res"])), false, nt)
 	var root := Node3D.new()
@@ -381,7 +572,14 @@ func _load_tiles(root: Node3D, b: PackedByteArray, mat: Material, nm: String, sh
 
 func _build_water() -> void:
 	var far: Dictionary = data.meta["far"]
-	var wt := ImageTexture.create_from_image(Image.create_from_data(int(far["cls_nx"]), int(far["cls_nz"]), false, Image.FORMAT_RG8, _bytes("water_dist.bin.gz")))
+	# 水面距离场也按已知尺寸一次解压，上传完不在后续建楼帧保留原始数据。
+	var nx := int(far["cls_nx"])
+	var nz := int(far["cls_nz"])
+	var bytes := data.layer("water_dist.bin.gz", nx * nz * 2)
+	if bytes.is_empty():
+		_failed = true
+		return
+	var wt := ImageTexture.create_from_image(Image.create_from_data(nx, nz, false, Image.FORMAT_RG8, bytes))
 	var m := ShaderMaterial.new()
 	m.shader = SH_WATER
 	m.set_shader_parameter("dist_tex", wt)
@@ -409,13 +607,18 @@ func _build_buildings() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SH_BLDG
 	mat.set_shader_parameter("srgb_in", _srgb_in())
-	_mat_bldg_dk = ShaderMaterial.new()
-	_mat_bldg_dk.shader = SH_BLDG_DK
-	_mat_bldg_dk.set_shader_parameter("srgb_in", _srgb_in())
+	_prepare_dk_material()
 	_build_bldg_file("bldg_mesh.bin.gz", "Buildings", mat, true)
 	# 数据外衬底上的「远处的城」：只给远看，不投影
 	if not NyData.file_path("filler_mesh.bin.gz").is_empty():
 		_build_bldg_file("filler_mesh.bin.gz", "FarCity", mat, false)
+
+
+# 分帧路径在楼体到达前先接好单机破坏世界，材质由每张完整楼网格复用。
+func _prepare_dk_material() -> void:
+	_mat_bldg_dk = ShaderMaterial.new()
+	_mat_bldg_dk.shader = SH_BLDG_DK
+	_mat_bldg_dk.set_shader_parameter("srgb_in", _srgb_in())
 
 
 func _build_bldg_file(file: String, nm: String, mat: ShaderMaterial, shadow: bool) -> void:
@@ -497,10 +700,10 @@ func _build_dk() -> void:
 		"floor": func(x: float, z: float, y: float) -> float: return floor_at(x, z, y), "solid": solid_at, "ground": ground, "color": _dk_color})
 
 
-const _PAL := [Color(0.95, 0.89, 0.76), Color(0.93, 0.80, 0.60), Color(0.82, 0.45, 0.36), Color(0.66, 0.45, 0.38),
-	Color(0.83, 0.84, 0.85), Color(0.96, 0.96, 0.94), Color(0.44, 0.64, 0.88), Color(0.42, 0.76, 0.80),
-	Color(0.40, 0.50, 0.66), Color(0.90, 0.60, 0.44), Color(0.90, 0.86, 0.76), Color(0.86, 0.89, 0.95),
-	Color(0.72, 0.88, 0.80), Color(0.97, 0.80, 0.68)]
+const _PAL := [Color(0.89, 0.84, 0.72), Color(0.89, 0.77, 0.58), Color(0.82, 0.45, 0.36), Color(0.66, 0.45, 0.38),
+	Color(0.83, 0.84, 0.85), Color(0.89, 0.89, 0.87), Color(0.48, 0.68, 0.89), Color(0.50, 0.75, 0.87),
+	Color(0.46, 0.60, 0.78), Color(0.89, 0.60, 0.44), Color(0.87, 0.84, 0.75), Color(0.86, 0.89, 0.93),
+	Color(0.72, 0.88, 0.80), Color(0.89, 0.75, 0.65)]
 
 
 ## 碎块颜色：一半外墙色（玻璃幕墙的出玻璃片，a = 0）、一半混凝土 / 室内
@@ -577,7 +780,7 @@ func _build_ui() -> void:
 	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if mobile:
 		cr.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		cr.position = Vector2(206.0, 8.0)
+		cr.position = Vector2(336.0, 6.0)      # 小地图和它右边那列按钮的右边
 	else:
 		cr.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 		cr.offset_left = 12.0
@@ -611,6 +814,9 @@ func _build_ui() -> void:
 
 
 func _exit_tree() -> void:
+	# 切图和断线都由场景门先退树，再归还内容包。
+	_stop_build()
+	_ready_for_view = false
 	# 未激活的候选不曾接管相机，不能清掉当前关卡的回调。
 	if room_candidate and not _room_active:
 		return
@@ -678,6 +884,11 @@ func near(p: Vector3, _ref: Vector3) -> Vector3:
 
 
 func prewarm(_timeout := 10.0) -> float:
+	# 单机入口与房间揭幕共用完成条件，不能靠固定等待帧数猜测建场是否完成。
+	while not view_ready():
+		if _failed or not is_inside_tree() or is_queued_for_deletion():
+			return 0.0
+		await get_tree().process_frame
 	for _i in 4:
 		await get_tree().process_frame
 	return 0.1 + float(await (load("res://scripts/perf_kit/pk_gl.gd") as GDScript).call("settle", get_tree()))

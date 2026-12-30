@@ -3,9 +3,10 @@ extends RefCounted
 ## 故意不写 class_name：用 preload 引用。
 
 const Grid := preload("res://scripts/destruct_kit/dk_grid.gd")
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 
 
-# 联机在关卡加载期间先按行复制已校验的楼号图，只扫描越过核心边界的非核心楼。
+# 两个入口共用同一张短命的 GPU 上传图，按行复制已校验的楼号，只扫描越过核心边界的非核心楼。
 # 避免第一发爆点同步扫遍 1152² 格。此处不接管碰撞、不换材质，退出加载立即停止。
 static func prepare_room(d: Object, half_m: int, view: Node) -> PackedByteArray:
 	var half: int = d.get("half")
@@ -20,7 +21,11 @@ static func prepare_room(d: Object, half_m: int, view: Node) -> PackedByteArray:
 		return pixels
 	var tree := view.get_tree()
 	var deadline := Time.get_ticks_usec() + 1800
-	for j in width:
+	# PF-182：窗口整块由引擎裁，逐行拷只留给回退对照。
+	var whole := n <= Image.MAX_WIDTH and not PerfFlags.baseline("PF-182", OS.get_cmdline_user_args())
+	if whole:
+		pixels = Image.create_from_data(n, n, false, Image.FORMAT_RG8, bid).get_region(Rect2i(x0, x0, width, width)).get_data()
+	for j in (0 if whole else width):
 		var start := ((j + x0) * n + x0) * 2
 		pixels.append_array(bid.slice(start, start + 2 * width))
 		if j % 192 == 191 or Time.get_ticks_usec() >= deadline:
@@ -49,7 +54,7 @@ static func prepare_room(d: Object, half_m: int, view: Node) -> PackedByteArray:
 
 
 ## 填 g 的栅格 / 部件表 / 楼表。half_m = 管多大（世界 ±half_m 米）
-static func fill(g: Grid, d: Object, half_m: int, prepared := PackedByteArray()) -> void:
+static func fill(g: Grid, d: Object, half_m: int, _prepared := PackedByteArray()) -> void:
 	var t0 := Time.get_ticks_msec()
 	var n: int = d.get("n")
 	var half: int = d.get("half")
@@ -60,31 +65,18 @@ static func fill(g: Grid, d: Object, half_m: int, prepared := PackedByteArray())
 	g.r_z0 = -half_m
 	g.r_w = half_m * 2
 	g.r_h = half_m * 2
-	# 只有联机提供预备表，其余入口保持原有逐格过滤。
-	if prepared.size() == g.r_w * g.r_h * 2:
-		g.raster = prepared
-	else:
-		g.raster.resize(g.r_w * g.r_h * 2)
-		for j in g.r_h:
-			var pj := j + g.r_z0 + half
-			if pj < 0 or pj >= n:
-				continue
-			var row := pj * n
-			var o := j * g.r_w
-			for i in g.r_w:
-				var pi := i + g.r_x0 + half
-				if pi < 0 or pi >= n:
-					continue
-				var b := bid.decode_u16((row + pi) * 2)
-				if b > 0 and b < count and core[b] == 1:
-					g.raster.encode_u16((o + i) << 1, b)
-	g.p_base = (d.get("b_base") as PackedFloat32Array).duplicate()
-	g.p_top = (d.get("b_top") as PackedFloat32Array).duplicate()
-	g.p_floor = (d.get("b_floor") as PackedFloat32Array).duplicate()
+	# 楼号裁剪图仅供上传。CPU 直接从已验证的 bid 取核心窗口，原始楼表也只读共享。
+	g.raster = bid
+	g.raster_offset = (half - half_m) * (n + 1)
+	g.raster_stride = n
+	g.raster_core = core
+	g.p_base = d.get("b_base")
+	g.p_top = d.get("b_top")
+	g.p_floor = d.get("b_floor")
 	g.p_bld.resize(count)
 	for b in count:
 		g.p_bld[b] = b
-	g.b_top = g.p_top.duplicate()
+	g.b_top = g.p_top
 	var box: PackedInt32Array = d.get("b_box")
 	g.b_rect.resize(count * 4)
 	for b in count:

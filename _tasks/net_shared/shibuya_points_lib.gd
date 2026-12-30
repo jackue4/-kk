@@ -1,14 +1,10 @@
 extends RefCounted
 ## PF-56e 涩谷离线点表：导出（shibuya_points_export.gd）和一致性自检（shibuya_points_selftest.gd）共用。
-## 只调用客户端现成的确定性扫描（rk_geo.gd / city_geo.gd），不另写一套选点；关卡用最小替身（只给扫描要问的
-## data / world / floor_at / ground），与 city_level.gd 的同名契约逐行对应，自检再拿真实进图路径的结果逐点比对。
-## 故意不写 class_name：用 preload 引用。
+## 点位和碰撞共用完整加载顺序，避免忽略樱丘、城外地形和新城桥下的实心盒。
 
 const CityGeo := preload("res://scripts/city_raid/city_geo.gd")
-const RkGeo := preload("res://scripts/raid_kit/rk_geo.gd")
 const CityData := preload("res://scripts/city/city_data.gd")
-const CityWorld := preload("res://scripts/city/city_world.gd")
-const CityLevel := preload("res://scripts/city/city_level.gd")
+const Effective := preload("res://_tasks/net_shared/city_effective.gd")
 
 const SCHEMA := 1
 const PACK := "map_shibuya"
@@ -18,43 +14,9 @@ const OUT_DIR := "res://_tasks/net_shared/map_points/city"
 const GENERATOR := "res://_tasks/net_shared/shibuya_points_export.gd"
 
 
-## 最小关卡替身：只实现扫描用到的契约，公式照抄 city_level.gd（ground / floor_at），出处改了自检会报差异
-class PointsLevel extends Node3D:
-	var data: CityData
-	var world: CityWorld
-
-	func ground(x: float, z: float) -> float:
-		return data.height(x, z)
-
-	func floor_at(x: float, z: float, y := INF) -> float:
-		var h := data.height(x, z)
-		var below := (maxf(y, h) + CityLevel.BODY_HEAD) if y < 1.0e8 else 1.0e9
-		return maxf(h, world.solid_h(x, z, below))
-
-	func map_tex(_p: Vector3) -> Dictionary:
-		return {}
-
-
-## 离线建一份「楼都完好」的涩谷查询环境和几何对象。失败返回空字典。
-## 数据走与进图相同的 CityData.load_all（Content 包路径、分层栅格、楼表），地面栅格保留 RGBA8（open_at 要读 B 通道）；
-## 世界只做查询需要的部分：楼表截断高、空瓦砾表、高架索引（与 city_world.setup 中对应几步相同），不建楼体网格。
+## 保留真实关卡对象和数据文件，城外刷点还要读取道路、铁轨与树丛实例。
 static func offline_geo(tree: SceneTree) -> Dictionary:
-	var data := CityData.new()
-	var ok: bool = await data.load_all(null, tree, false)
-	if not ok:
-		return {}
-	var world := CityWorld.new()
-	world.d = data
-	world.cut.resize(data.count)
-	world.cut.fill(1.0e6)
-	world._rb_reset(true)
-	world._build_elevated()
-	var level := PointsLevel.new()
-	level.data = data
-	level.world = world
-	level.add_child(world)
-	var geo := CityGeo.new(level)
-	return {"geo": geo, "level": level}
+	return await Effective.offline_geo(tree)
 
 
 ## 现有涩谷包的 mapVersion（PF-56a 写进 pack.json，服务端 MAP_SHIBUYA 同值）
@@ -162,7 +124,7 @@ static func encode(raw: Dictionary, version: String) -> String:
 	t += "  \"packageId\": %s,\n" % JSON.stringify(PACK)
 	t += "  \"mapVersion\": %s,\n" % JSON.stringify(version)
 	t += "  \"wrap\": %d,\n" % int(raw["wrap"])
-	t += "  \"edge\": %s,\n" % num(CityGeo.EDGE)
+	t += "  \"edge\": %s,\n" % num(2010.0 if int(raw["wrap"]) == 0 else CityGeo.EDGE)
 	t += "  \"seed\": %d,\n" % int(raw["seed"])
 	t += "  \"mapHash\": %d,\n" % map_hash
 	t += "  \"generator\": %s,\n" % JSON.stringify(GENERATOR)
@@ -175,18 +137,23 @@ static func encode(raw: Dictionary, version: String) -> String:
 		var ks := PackedStringArray()
 		for k: Variant in c["kinds"]:
 			ks.append(JSON.stringify(str(k)))
-		rows.append("{\"id\":%s,\"pos\":%s,\"kinds\":[%s],\"n\":%d,\"elite\":%s,\"r\":%s,\"roof\":%s}" % [JSON.stringify(str(c["id"])),
+		rows.append("{\"id\":%s,\"pos\":%s,\"kinds\":[%s],\"n\":%d,\"elite\":%s,\"r\":%s,\"roof\":%s%s}" % [JSON.stringify(str(c["id"])),
 				_vec(c["pos"]), ",".join(ks), int(c["n"]), JSON.stringify(bool(c["elite"])), num(float(c["r"])),
-				JSON.stringify(bool(c.get("roof", false)))])
+				JSON.stringify(bool(c.get("roof", false))), _title(c)])
 	t += _array("camps", rows) + ",\n"
 	rows = PackedStringArray()
 	for s: Dictionary in raw["sites"]:
-		rows.append("{\"kind\":%s,\"ri\":%d,\"pos\":%s,\"depth\":%s}" % [JSON.stringify(str(s["kind"])), int(s["ri"]), _vec(s["pos"]),
-				num(float(s["depth"]))])
+		rows.append("{\"kind\":%s,\"ri\":%d,\"pos\":%s,\"depth\":%s%s}" % [JSON.stringify(str(s["kind"])), int(s["ri"]), _vec(s["pos"]),
+				num(float(s["depth"])), _title(s)])
 	t += _array("sites", rows) + ",\n"
 	rows = PackedStringArray()
 	for l: Dictionary in raw["lairs"]:
-		rows.append("{\"lid\":%d,\"id\":%s,\"pos\":%s,\"ri\":%d}" % [int(l["lid"]), JSON.stringify(str(l["id"])), _vec(l["pos"]), int(l["ri"])])
+		# 城外巢穴不再为空，必须保留实测活动区域和高度，运行时才能无损恢复。
+		var ar: Rect2 = l["arena"]
+		var yr: Vector2 = l["yr"]
+		rows.append("{\"lid\":%d,\"id\":%s,\"pos\":%s,\"ri\":%d,\"title\":%s,\"arena\":[%s,%s,%s,%s],\"yr\":[%s,%s]}" % [int(l["lid"]),
+				JSON.stringify(str(l["id"])), _vec(l["pos"]), int(l["ri"]), JSON.stringify(str(l["title"])), num(ar.position.x),
+				num(ar.position.y), num(ar.size.x), num(ar.size.y), num(yr.x), num(yr.y)])
 	t += _array("lairs", rows) + ",\n"
 	rows = PackedStringArray()
 	for p: Vector3 in raw["spawns"]:
@@ -196,7 +163,13 @@ static func encode(raw: Dictionary, version: String) -> String:
 	for g: Dictionary in raw["gates"]:
 		rows.append("{\"id\":%s,\"name\":%s,\"pos\":%s}" % [JSON.stringify(str(g["id"])), JSON.stringify(str(g["name"])), _vec(g["pos"])])
 	t += _array("gates", rows) + "\n"
-	return t + "}\n"
+	# 正本和内容包保持同一换行，规范行摘要仍按 LF 算。
+	return (t + "}\n").replace("\n", "\r\n")
+
+
+# 城外营地和搜点可带地名，缺失时保留旧城原有字段集合。
+static func _title(e: Dictionary) -> String:
+	return ",\"title\":" + JSON.stringify(str(e["title"])) if e.has("title") else ""
 
 
 static func _array(key: String, rows: PackedStringArray) -> String:
@@ -207,8 +180,8 @@ static func _array(key: String, rows: PackedStringArray) -> String:
 
 ## 两份正文逐行比，返回首个差异（相同返回空串）
 static func first_diff(a: String, b: String) -> String:
-	var la := a.split("\n")
-	var lb := b.split("\n")
+	var la := a.replace("\r\n", "\n").split("\n")
+	var lb := b.replace("\r\n", "\n").split("\n")
 	for i in mini(la.size(), lb.size()):
 		if la[i] != lb[i]:
 			return "第 %d 行\n  期望 %s\n  实际 %s" % [i + 1, la[i].left(240), lb[i].left(240)]

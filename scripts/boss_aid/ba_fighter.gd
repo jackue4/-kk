@@ -18,6 +18,8 @@ const LEAVE := 22
 
 enum Style { RUSH, RANGE, GHOST, GUARD }
 
+static var _lean: bool = OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
+
 var ally := true                 # raid_mob.sim_damage 读：自己人，打死的怪算主角这边的
 var puppet := false
 var style := Style.RUSH
@@ -45,6 +47,16 @@ var _rest_fx := 0.0
 var _ghost_at := -1.0            # 片段里没录到命中的技能：放到一半时算一下
 var _fv := Vector3.ZERO          # 打的那个部位的速度（Boss 在走 / 在飞，跟着它）
 var _bul := Vector3.ZERO         # 弹幕要往哪边让（ba_squad 填）
+var off_view := false            # 整个人在画面外（ba_squad 每帧记，手机 / 网页才用）
+var _owe := 0.0                  # 跳过的那几帧攒下的时间
+var _glide := false
+var _seg := 0.1                  # 这一段位移算了多久、算的那一帧自己占多久
+var _lead := 0.0
+var _from := Vector3.ZERO
+var in_wall := false             # 上次查的时候陷在楼里、是第几帧查的（ba_squad.unstick 记）
+var wall_f := -9
+var _goal_fy := 0.0              # 站位那一点的地面
+var _goal_f := -9                # 上次问那一点是第几帧
 var _arc := 0.0
 var _teched := false
 var _cast_n := 0
@@ -62,7 +74,6 @@ func _ready() -> void:
 	mate = true
 	for g: String in ["air_foes", "swordsmen", "brawl_fighters"]:
 		remove_from_group(g)      # 自己人：主角的招锁不到、打不着
-	_bar.layers = 1
 	_refresh()
 
 
@@ -71,8 +82,7 @@ func _refresh() -> void:
 		return
 	# 和真玩家的名牌一个写法（remote_player._refresh：名字 · 境界）；传承看招式和外形就知道，不写
 	_tag.text = display_name if _tag_far else "%s · %s" % [display_name, realm_tag(realm_idx, lv)]
-	_tag.modulate = UiStyle.JADE.lightened(0.6)
-	(_bar.material_override as StandardMaterial3D).albedo_color = UiStyle.JADE
+	_tag.modulate = UiStyle.JADE.lightened(0.6)      # 头顶条 12-17 删了（见 brawl_fighter._ready），这里不再给它上色
 
 
 func is_hostile() -> bool:
@@ -96,11 +106,11 @@ func on_threat(_src: Node3D, _dur: float, _act := "") -> void:
 
 
 func _foe_ok() -> bool:
-	return foe != null and is_instance_valid(foe) and foe.is_inside_tree() and bool(director.call("ok", foe))
+	return foe != null and is_instance_valid(foe) and foe.is_inside_tree() and bool(director.call(&"ok", foe))
 
 
 func _victim_ok() -> bool:
-	return _cfoe != null and is_instance_valid(_cfoe) and _cfoe.is_inside_tree() and bool(director.call("ok", _cfoe))
+	return _cfoe != null and is_instance_valid(_cfoe) and _cfoe.is_inside_tree() and bool(director.call(&"ok", _cfoe))
 
 
 func _me() -> Vector3:
@@ -112,15 +122,16 @@ var _gy_v := 0.0
 
 func _ground_y() -> float:
 	var fr := Engine.get_process_frames()
-	if fr != _gy_f:
+	# 手机：离地还有八米以上，三帧问一次
+	if fr != _gy_f and not (_lean and _gy_f >= 0 and fr - _gy_f < 3 and sp.y - _gy_v > 8.0):
 		_gy_f = fr
-		_gy_v = float(director.call("floor_y", sp))
+		_gy_v = float(director.call(&"floor_y", sp))
 	return _gy_v
 
 
 ## 打大家伙打的是表皮：朝着我这一侧的身体表面
 func _foe_center() -> Vector3:
-	return director.call("surface", foe, _me()) if _foe_ok() else _me()
+	return director.call(&"surface", foe, _me()) if _foe_ok() else _me()
 
 
 func _say(kind: String) -> void:
@@ -138,6 +149,37 @@ func _air() -> bool:
 # 每帧
 # ====================================================================
 
+## 手机 / 网页：画面外的、三十米外的三帧算一次（姿势本来也是三帧摆一次），攒下的时间一起给。
+## 画面里的中间两帧不停在原地：身子从刚才的位置按时间匀着滑到算好的位置。攒太久会丢时间（基类一次最多认 0.1 秒），到点就提前算
+func _process(dt: float) -> void:
+	_owe += dt
+	if not _lean or not (off_view or lod >= 2):
+		var one := _owe
+		_owe = 0.0
+		_glide = false
+		super(one)
+		return
+	if (Engine.get_process_frames() + bid) % 3 != 0 and _owe < 0.067:
+		if _glide:
+			_slide(minf(_owe + _lead, _seg) / _seg)
+		return
+	_seg = maxf(_owe, 0.001)
+	_lead = dt
+	_owe = 0.0
+	_from = global_position
+	super(_seg)
+	_glide = visible and not off_view and mode != M.GONE and _from.distance_squared_to(sp) < 150.0
+	if _glide:
+		_slide(minf(_lead, _seg) / _seg)
+
+
+func _slide(k: float) -> void:
+	var to := _from.lerp(sp, k)
+	if _streak.visible and _streak.top_level:
+		_streak.global_position += to - global_position
+	global_position = to
+
+
 func _brain(dt: float) -> void:
 	say_cd -= dt
 	if puppet:
@@ -147,7 +189,7 @@ func _brain(dt: float) -> void:
 	if is_alive() and mode != REST:
 		hp = minf(hp + 1.1 * dt, 100.0)
 	if _foe_ok():
-		_fv = director.call("foe_vel", foe)
+		_fv = director.call(&"foe_vel", foe)
 	_sense(dt)
 	var was := int(mode)
 	super(dt)
@@ -173,7 +215,7 @@ func _post(dt: float) -> void:
 		sp.y = fy
 		sv.y = maxf(sv.y, 0.0)
 	if mode != M.DEAD:
-		sp = director.call("unstick", sp, dt)
+		sp = director.call(&"unstick", sp, dt, self)
 	if mode != M.CAST:
 		var fast := sv.length() > 34.0 and (mode == M.CHASE or mode == EVADE or mode == REST)
 		_st = 2 if fast else (3 if sp.y - fy > 0.5 else 0)
@@ -338,6 +380,7 @@ func _tick_seek(dt: float) -> void:
 
 func _to_duel(think: float) -> void:
 	_set_mode(M.DUEL)
+	_goal_f = -9
 	_think = think
 	_goal_t = 0.0
 
@@ -375,6 +418,7 @@ func _tick_chase(dt: float) -> void:
 ## 换一个站位：打法不同站法不同；角度慢慢往一边绕，偶尔反向 / 大幅换边
 func _new_goal() -> void:
 	_goal_t = randf_range(0.45, 1.35)
+	_goal_f = -9
 	var boss_yaw := float(director.call("boss_yaw"))
 	if randf() < 0.25:
 		_orbit = -_orbit
@@ -417,12 +461,16 @@ func _tick_duel(dt: float) -> void:
 	if _goal_t <= 0.0:
 		_new_goal()
 	var c := foe.global_position
-	var r := float(director.call("part_r", foe))
+	var r := float(director.call(&"part_r", foe))
 	_ang += _orbit * dt * 0.35
 	_goal = c + Vector3(cos(_ang), 0.0, sin(_ang)) * (r + _dist)
 	_goal.y = c.y - BODY_Y + clampf(_lift, -r, r + 8.0) + sin(_mt * 2.3 + float(bid)) * 0.8
-	var fy := float(director.call("floor_y", Vector3(_goal.x, maxf(sp.y, _goal.y), _goal.z)))
-	_goal.y = maxf(_goal.y, fy)
+	# 手机：站位是慢慢绕着挪的，那一点的地面四帧问一次
+	var fr := Engine.get_process_frames()
+	if fr - _goal_f >= 4 or not _lean:
+		_goal_f = fr
+		_goal_fy = float(director.call(&"floor_y", Vector3(_goal.x, maxf(sp.y, _goal.y), _goal.z)))
+	_goal.y = maxf(_goal.y, _goal_fy)
 	_goal += _bul
 	var d := _steer(dt, _goal, 30.0, 95.0)
 	_turn_to(c, dt)
@@ -503,13 +551,13 @@ func _make_plan(opener: bool) -> void:
 			2: _plan = [[skl[0], true], ["shot", true], [skl[1], true]]
 		return
 	if opener:
-		_plan.append(["hv_fwd", true] if randf() < 0.6 else ["m1r", true])
+		_plan.append(["m1r", true])
 	match randi() % 5:
-		0: _plan.append_array([["m1a", true], ["m1b", true], ["hv_up", true], [skl[0], true]])
+		0: _plan.append_array([["m1a", true], ["m1b", true], [skl[0], true]])
 		1: _plan.append_array([["m1c", true], [skl[0], true]])
-		2: _plan.append_array([["m1b", true], ["hv_down", true], ["m1a", true]])
+		2: _plan.append_array([["m1b", true], ["m1c", true], ["m1a", true]])
 		3: _plan.append_array([[skl[0], true], ["m1b", true], [skl[1], true]])
-		4: _plan.append_array([["hv_fwd", true], ["m1a", true], ["m1c", true]])
+		4: _plan.append_array([["m1r", true], ["m1a", true], ["m1c", true]])
 	if open:
 		_plan.append_array([[skl[2], true], ["m1c", true]])
 
@@ -706,6 +754,9 @@ func _sense(dt: float) -> void:
 	if _sense_t > 0.0:
 		return
 	_sense_t = randf_range(0.05, 0.1)
+	for k: String in _cd.keys():
+		if float(_cd[k]) <= 0.0:
+			_cd.erase(k)      # 冷却完的拿掉（查不到就当 0），不然每帧都要把放过的招减一遍
 	if mode == M.ENTER or mode == M.DEAD or mode == M.GONE or mode == LEAVE or mode == M.BLOWN or mode == M.HURT or mode == EVADE:
 		return
 	var p := _me()
@@ -743,12 +794,6 @@ func _evade(z: Dictionary, left: float) -> void:
 	if mode == M.CAST:
 		_clip = {}
 		_plan.clear()
-	if d / 95.0 > left + 0.12 and _guard_ok():
-		# 来不及了：架住
-		_set_mode(M.GUARD)
-		_guard_t = maxf(left, 0.0) + randf_range(0.25, 0.45)
-		_pose_to("f_guard")
-		return
 	_ev_to = to
 	_ev_spd = clampf(d / maxf(left - 0.08, 0.12), 42.0, 95.0)
 	_set_mode(EVADE)
@@ -758,10 +803,6 @@ func _evade(z: Dictionary, left: float) -> void:
 		Vfx.glint(_me(), Color.WHITE.lerp(qi, 0.5), 1.1)
 	if left < 0.3:
 		_say("close")
-
-
-func _guard_ok() -> bool:
-	return randf() < 0.75
 
 
 func _tick_evade(dt: float) -> void:
@@ -819,11 +860,6 @@ func _tick_hurt(dt: float) -> void:
 			_tech()      # 受身：半路稳住
 
 
-func _tick_guard(dt: float) -> void:
-	_counter = null
-	super(dt)
-
-
 # ====================================================================
 # 残血：撤出去回一口
 # ====================================================================
@@ -848,8 +884,8 @@ func _tick_rest(dt: float) -> void:
 	if d > 3.0 and _mt < 2.5:
 		syaw = lerp_angle(syaw, _yaw_of(sv), 1.0 - exp(-9.0 * dt))
 		return
-	if _praw != "f_gather":
-		_pose_to("f_gather")
+	if _praw != "f_rest":
+		_pose_to("f_rest")
 	_rest_t -= dt
 	hp = minf(hp + 19.0 * dt, 100.0)
 	_rest_fx -= dt
@@ -959,6 +995,7 @@ func shift(off: Vector3) -> void:
 	_ev_to += off
 	_enter_to += off
 	_np += off
+	_from += off
 	global_position = sp
 
 

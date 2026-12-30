@@ -5,7 +5,6 @@ extends Node3D
 const Stage := preload("res://scripts/net_v2/zhuyin_stage.gd")
 const Body := preload("res://scripts/net_v2/zhuyin_body.gd")
 const Room := preload("res://scripts/net_v2/zhuyin_scene.gd")
-const Director := preload("res://scripts/boss_kit/bk_director.gd")
 const STEP := 0.05
 const STALE := 1.5            # 断流多久隐藏
 
@@ -137,7 +136,8 @@ func receive(packet: Dictionary, actor := Callable()) -> bool:
 	if actor.is_valid() and d.get("target") is Dictionary:
 		prey = actor.call(int(d.target.id))
 	body.room_sync(d, _tick, _now, prey as Node3D)
-	if director == "FIGHT" and stage.state == Director.D.INTRO:
+	# 舞台已继承同一套阶段枚举，镜像无需再直接引用本地战斗导演。
+	if director == "FIGHT" and stage.state == Stage.D.INTRO:
 		stage.call("_begin_fight")
 	if bool(d.towerCut) and not _cut and not _healed:
 		_cut = true

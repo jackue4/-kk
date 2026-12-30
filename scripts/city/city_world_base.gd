@@ -14,7 +14,10 @@ const Quality := preload("res://scripts/quality.gd")
 const Props := preload("res://scripts/city/city_props.gd")
 # 只在涩谷进图时绘制新变体，避免增加主城预热。
 const Warm := preload("res://scripts/warmup.gd")
-const SH_BLDG := preload("res://shaders/city/city_bldg.gdshader")
+# 楼体必须等地图挂载后再读，脚本编译时大厅还没有此包。
+static var SH_BLDG: Shader:
+	get:
+		return Warm.city_shader("city_bldg.gdshader")
 const SH_GROUND := preload("res://shaders/city/city_ground.gdshader")
 const DkWorld := preload("res://scripts/destruct_kit/dk_world.gd")
 
@@ -107,9 +110,6 @@ var _dk_poll_t := 0.0
 ## 稳帧套件（scripts/perf_kit/pk_level.gd）收画面时的一档（origin/develop 的 perf_steps）：邻格复制体只挂离人 MIRROR_NEAR 米以内的象限
 const MIRROR_NEAR := 620.0
 var _mirror_cut := false
-## 合并：涩谷挂搜打撤时为 true（city_level 在 setup 前设）。city_geo / city_raid 载入时要读整张 RGBA8 地面栅格（离楼距离 B 通道、按 4 字节步长），
-## 建城时不做 PF-89 的地面压缩（compact_ground / take_ground_gb），由 city_level 在搜打撤挂好以后再压
-var keep_ground_rgba := false
 
 
 static func _quad_of(x: float, z: float) -> int:

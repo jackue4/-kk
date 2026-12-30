@@ -19,13 +19,12 @@ FONTS = ROOT / "assets" / "fonts"
 TITLE = FONTS / "SourceHanSerifSC-Heavy.subset.ttf"
 PATCH = FONTS / "SourceHanSerifSC-Heavy.patch.ttf"
 DONOR = Path("C:/Windows/Fonts/Source Han Serif SC Heavy (TrueType).ttf")
-FILES = ["scripts/hero_defs.gd", "scripts/heroes/def_zhenyue.gd", "scripts/heroes/def_canghong.gd", "scripts/heroes/def_shuanghua.gd", "scripts/ex/hero_select_ui.gd", "scripts/ex/meta_ui.gd", "scripts/ex/meta_prep.gd",
-         "scripts/ex/meta_shop.gd", "scripts/ex/meta_rank.gd", "scripts/ex/meta_kit.gd",
+FILES = ["scripts/hero_defs.gd", "scripts/heroes/def_zhenyue.gd", "scripts/heroes/def_canghong.gd",
          "scripts/heroes/def_dragon.gd", "scripts/heroes/dragon_cine.gd", "scripts/heroes/kit_dragon.gd", "scripts/heroes/dragon_rider.gd",
-         "scripts/inherit/inherit_ui.gd", "scripts/inherit/inherit_defs.gd", "scripts/inherit/page_draw.gd", "scripts/inherit/page_forge.gd",
-         "scripts/inherit/page_codex.gd", "scripts/inherit/page_grow.gd", "scripts/inherit/reveal_fx.gd",
-         "scripts/inherit/dissolve_fx.gd", "scripts/inherit/inherit_card.gd", "scripts/inherit/inherit_store.gd", "scripts/inherit/kit_inherit.gd",
-         "scripts/inherit/draw_bank.gd", "scripts/inherit/draw_reel.gd", "scripts/inherit/draw_scene.gd", "scripts/inherit/page_draw3d.gd",
+         "scripts/inherit/inherit_ui.gd", "scripts/inherit/inherit_defs.gd",
+         "scripts/inherit/reveal_fx.gd",
+         "scripts/inherit/inherit_card.gd", "scripts/inherit/inherit_store.gd", "scripts/inherit/kit_inherit.gd",
+         "scripts/inherit/page_draw3d.gd",
          "scripts/inherit/jackpot_fx.gd", "scripts/inherit/glyph_prime.gd", "scripts/inherit/glyph_table.gd",
          "scripts/inherit/inherit_cine.gd", "scripts/inherit/draw_stage.gd"]
 # 2026-12-02 批量做传承（.claude/skills/inherit-forge）：scripts/inherit/<id>/ 下各传承的 def / kit / walk 自动带上（技能名、按键字、题字都在里面）

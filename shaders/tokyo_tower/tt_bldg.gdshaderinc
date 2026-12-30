@@ -228,8 +228,12 @@ void fragment() {
 		float lit = step(hr, rate);
 		// 整层都亮（加班的层）
 		lit = max(lit, step(h3(bid, cell.y, 23), 0.07 + 0.1 * bh));
-		vec3 wc = win_col(bid, sty, h3(bid * 7 + gx, cell.y * 3, 5));
 		float ok = step(0.6, m.y) * step(m.y, hh - 1.3);
+		// 窗内灯色只供近窗自发光使用。未开灯或窗高范围外的乘数为零，省去灯色散列和选色。
+		vec3 wc = vec3(0.0);
+		if (lit * ok > 0.0) {
+			wc = win_col(bid, sty, h3(bid * 7 + gx, cell.y * 3, 5));
+		}
 		float winm;           // 1 = 窗洞
 		float frame = 0.0;
 		vec3 glass_c;
@@ -244,11 +248,8 @@ void fragment() {
 		vec3 rf = reflect(vd, v_wn);
 		vec3 sr = sky_refl(rf.y + (hc - 0.5) * 0.10);
 		float fr = pow(1.0 - clamp(abs(dot(vd, v_wn)), 0.0, 1.0), 2.0);
-		// 墙上的脏：一道道往下挂的雨痕 + 墙脚暗一点
-		float strk = h3(bid, int(floor(m.x / 0.55)), 77);
-		float wash = step(0.72, strk) * smoothstep(0.0, 0.5, fract(m.y / 7.0 + strk)) * 0.07;
-		wcol *= 1.0 - wash * dk;
-		wcol *= 0.86 + 0.14 * smoothstep(0.0, 2.4, m.y);
+		// 墙脚只暗一丝（SCN-12：往下挂的雨痕去掉，墙面保持干净）
+		wcol *= 0.94 + 0.06 * smoothstep(0.0, 2.4, m.y);
 		if (glass || sty == 10) {
 			// 幕墙：竖梃 + 层间带（带上半是深的背板玻璃、下沿一道亮的铝条）
 			float mul = step(0.94, f.x);
@@ -271,10 +272,13 @@ void fragment() {
 			in_e *= 1.0 - 0.35 * ivl(0.20, 0.36, f.y) * step(0.55, hc);       // 桌子 / 人的剪影
 		} else if (sty >= 6 && sty <= 8) {
 			// 公寓：瓷砖墙（0.45×0.15 的砖缝）+ 落地窗 / 半窗、窗框、窗帘、空调、落水管
-			vec2 tq = vec2(m.x + mod(floor(m.y / 0.15), 2.0) * 0.225, m.y);
-			wcol *= 1.0 + (h3(int(floor(tq.x / 0.45)), int(floor(tq.y / 0.15)), bid) - 0.5) * 0.05 * dk;
-			float seam = max(ln(fract(tq.x / 0.45) * 0.45, 0.0, 0.02, px), ln(fract(tq.y / 0.15) * 0.15, 0.0, 0.02, px));
-			wcol *= 1.0 - 0.12 * seam * dk;
+			// 瓷砖明暗与砖缝都只乘细节权重，淡出后保留原墙色和后面的窗框。
+			if (dk > 0.0) {
+				vec2 tq = vec2(m.x + mod(floor(m.y / 0.15), 2.0) * 0.225, m.y);
+				wcol *= 1.0 + (h3(int(floor(tq.x / 0.45)), int(floor(tq.y / 0.15)), bid) - 0.5) * 0.05 * dk;
+				float seam = max(ln(fract(tq.x / 0.45) * 0.45, 0.0, 0.02, px), ln(fract(tq.y / 0.15) * 0.15, 0.0, 0.02, px));
+				wcol *= 1.0 - 0.12 * seam * dk;
+			}
 			bool tall = h3(bid, cell.x, 3) < 0.45;
 			vec2 wlo = vec2(0.16, tall ? 0.06 : 0.26);
 			vec2 whi = vec2(0.64, 0.76);
@@ -293,10 +297,13 @@ void fragment() {
 			glass_c = mix(vec3(0.15, 0.17, 0.29), sr, 0.14 + 0.4 * fr);
 			glass_c *= 1.0 - 0.45 * step(whi.y - 0.06, f.y);       // 窗洞上沿的影
 			// 空调外机（一半的开间有）+ 落水管
-			float ac = step(0.5, h3(bid, cell.x * 3, cell.y)) * ivl(0.74, 0.94, f.x) * ivl(0.06, 0.25, f.y);
-			vec2 fan = vec2((f.x - 0.84) * bay, (f.y - 0.155) * fl);
-			vec3 acc = mix(vec3(0.60, 0.58, 0.66), vec3(0.28, 0.27, 0.36), step(length(fan), 0.22) * step(0.10, fract(length(fan) * 11.0)));
-			wcol = mix(wcol, acc, ac * dk);
+			// 外机颜色只在细节有权重时参与混色，落水管仍按原像素宽度计算。
+			if (dk > 0.0) {
+				float ac = step(0.5, h3(bid, cell.x * 3, cell.y)) * ivl(0.74, 0.94, f.x) * ivl(0.06, 0.25, f.y);
+				vec2 fan = vec2((f.x - 0.84) * bay, (f.y - 0.155) * fl);
+				vec3 acc = mix(vec3(0.60, 0.58, 0.66), vec3(0.28, 0.27, 0.36), step(length(fan), 0.22) * step(0.10, fract(length(fan) * 11.0)));
+				wcol = mix(wcol, acc, ac * dk);
+			}
 			float pipe = ln(f.x * bay, 0.14, 0.11, px);
 			wcol = mix(wcol, base * 0.62, pipe * 0.8);
 			// 窗帘：两边拉开一点 / 全拉上（透光）/ 没拉
@@ -335,8 +342,9 @@ void fragment() {
 		col = mix(near_c, far_c, lod);
 		emit = mix(near_e, far_e, lod) * win_k;
 		// 底层店面：一间 6 米。开着的 = 玻璃门脸 + 店里的货架 / 灯；关着的 = 卷帘门
-		if (hh < 120.0 && sty != 10) {
-			float shop = ivl(0.0, 3.6, m.y) * step(3.8, hh);
+		// 店面遮罩由阶跃函数相乘，零权重时混色仍是原外墙。提前跳过高层的货架与门窗计算，保留临界点。
+		float shop = ivl(0.0, 3.6, m.y) * step(3.8, hh);
+		if (hh < 120.0 && sty != 10 && shop > 0.0) {
 			int sx = int(floor(m.x / 6.0));
 			float lx = fract(m.x / 6.0) * 6.0;          // 0..6，0.1~5.1 是门脸，其余是柱子
 			float on = step(h3(bid, sx, 41), 0.60);
@@ -411,25 +419,29 @@ void fragment() {
 		col = mix(col, vec3(0.16, 0.14, 0.22), step(m.y, 0.35));
 		if (m.y < 0.0) col = vec3(0.20, 0.16, 0.22);
 	} else if (kind == 1) {
-		// 屋顶：1.2 米的防水板 + 深浅不一的旧补丁，缝是深的
+		// 屋顶：1.2 米的防水板，缝深一点（SCN-12：旧补丁去掉、整体提亮，从天上看不再是一片灰黑的花斑）
 		float px = max(max(fwidth(m.x), fwidth(m.y)), 0.004);
 		float tone = h3(bid, 5, 1);
-		vec3 rb = tone < 0.5 ? vec3(0.27, 0.26, 0.35) : (tone < 0.8 ? vec3(0.23, 0.28, 0.33) : vec3(0.32, 0.27, 0.33));
-		rb *= 1.0 + (h3(int(floor(m.x / 1.2)), int(floor(m.y / 1.2)), bid) - 0.5) * 0.10;
-		float big = step(0.84, h3(int(floor(m.x / 4.8)), int(floor(m.y / 3.6)), bid + 9));
-		rb *= 1.0 - 0.10 * big;
-		float sm = max(ln(fract(m.x / 1.2) * 1.2, 0.6, 0.03, px), ln(fract(m.y / 1.2) * 1.2, 0.6, 0.03, px));
-		float sm2 = max(ln(fract(m.x / 6.0) * 6.0, 3.0, 0.08, px), ln(fract(m.y / 6.0) * 6.0, 3.0, 0.08, px));
-		col = rb * (1.0 - 0.16 * sm) * (1.0 - 0.20 * sm2);
+		vec3 rb = tone < 0.5 ? vec3(0.36, 0.36, 0.49) : (tone < 0.8 ? vec3(0.32, 0.38, 0.49) : vec3(0.41, 0.37, 0.50));
+		rb *= 1.0 + (h3(int(floor(m.x / 1.2)), int(floor(m.y / 1.2)), bid) - 0.5) * 0.03;
+		// 同宽板缝的明暗只随离缝距离单调衰减。先取较近一轴，再做一次原抗锯齿，交叉处仍取较强值。
+		vec2 seam = abs(fract(m / 1.2) * 1.2 - 0.6);
+		vec2 joint = abs(fract(m / 6.0) * 6.0 - 3.0);
+		float sm = ln(min(seam.x, seam.y), 0.0, 0.03, px);
+		float sm2 = ln(min(joint.x, joint.y), 0.0, 0.08, px);
+		col = rb * (1.0 - 0.10 * sm) * (1.0 - 0.14 * sm2);
 	} else if (kind == 2) {
-		col = vec3(0.30, 0.29, 0.38);
+		col = vec3(0.38, 0.37, 0.50);
+#ifndef DK_QUAD
+	// 体素面的种类已在上方映射成墙、屋顶或素面，首都高、附属件和灯只在完整网格里。
+	// 只从体素程序剔除这段，避免首次编译无用的车流和细节。受损整块网格仍须绘制这些面。
 	} else if (kind == 3) {
 		// 首都高桥面：深沥青、白色车道线、车流的尾灯 / 车头灯（顺着路慢慢流）
 		float lanes = float(max(sty, 1));
 		float acr = m.y + hh * 0.5;                 // 0 .. 桥宽
 		float lw = 3.5;
 		float edge = 1.3;
-		col = vec3(0.17, 0.16, 0.25);
+		col = vec3(0.28, 0.28, 0.41);      // 同地面的沥青（tt_ground），高架和街道一个颜色
 		float li = (acr - edge) / lw;
 		float lane_i = floor(li);
 		float lf = fract(li);
@@ -449,16 +461,16 @@ void fragment() {
 		col = mix(col, vec3(0.30, 0.28, 0.40), body);
 		emit = vec3(1.0, 0.16, 0.14) * rear * 1.8 + vec3(1.0, 0.94, 0.82) * front * 1.4;
 		// 钠灯照下来的橙色
-		emit += col * vec3(1.0, 0.55, 0.25) * 0.35;
+		emit += col * vec3(1.0, 0.55, 0.25) * 0.21;
 	} else if (kind == 4) {
 		if (sty == 0) {
-			col = vec3(0.40, 0.38, 0.52);
+			col = vec3(0.49, 0.48, 0.63);
 			// 桥面板侧面靠上一道橙色（钠灯的反光）
 			emit = vec3(1.0, 0.55, 0.25) * step(0.55, m.y) * step(m.y, 0.85) * 0.35;
 		} else if (sty == 1) {
-			col = vec3(0.36, 0.34, 0.47);
+			col = vec3(0.45, 0.44, 0.58);
 		} else {
-			col = vec3(0.54, 0.52, 0.64);
+			col = vec3(0.58, 0.57, 0.70);
 		}
 	} else if (kind == 5) {
 		// 细节件（detail.py）：UV = 米
@@ -562,6 +574,7 @@ void fragment() {
 	} else if (kind == 7) {
 		col = vec3(1.0, 0.15, 0.12);
 		emit = vec3(1.0, 0.20, 0.16) * 1.5;
+#endif
 	}
 #ifdef DK_QUAD
 	if (dk_kind >= 2) {

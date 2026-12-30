@@ -1,6 +1,6 @@
 extends RefCounted
 ## 「晴空漫画」亮色版的换皮库，接口和 ui_style.gd（宣纸纸片）一一对应：原来用宣纸样式、字是墨色的界面（raid_hud 背包 / 储物袋、
-## item_view 格子、灵田种子袋……），把顶上的 const UiStyle := preload("res://scripts/ui_style.gd")
+## item_view 格子……），把顶上的 const UiStyle := preload("res://scripts/ui_style.gd")
 ## 换成 preload("res://scripts/vivid/vk_style.gd") 就整身换成白卡片 + 斜切 + 蓝粉黄绿，字照旧是深色（TEXT_INK = 墨）。
 ## 局内暗色版是 scripts/ink_style.gd（字是白的）。别把两边的常量混着用：字色跟着底走。
 ## 故意不写 class_name。
@@ -15,21 +15,21 @@ const PAPER := Color("fbfcff")                   # 卡面
 const PAPER_DARK := Color("dfe5ef")
 const GOLD := Color("ffb31a")                    # 原「金」→ 橙黄（白底上要压得住）
 const GOLD_DIM := Color("c98a10")
-const CINNABAR := Color("ff3d8e")                # 原「朱砂」→ 亮粉
+const CINNABAR := VK.ACCENT                      # 原「朱砂」→ 主题蓝
 const JADE := Color("10b99c")                    # 青（白底上压深一点）
-const QING := Color("2f5bff")                    # 白底上的进度：皇家蓝
-const INDIGO := Color("2f5bff")
+const QING := VK.BLUE                    # 白底上的进度：皇家蓝
+const INDIGO := VK.BLUE
 const TEXT := Color(1.0, 1.0, 1.0)               # 直接压在场景上的字（配深色描边）
 const TEXT_INK := Color("161a26")                # 卡片上的字
 const TEXT_SOFT := Color("5a6378")
 const LINE := Color("161a26")
-const SELECT := Color("ff3d8e")
+const SELECT := VK.ACCENT
 
 const TINT_PLAIN := Color(1.0, 1.0, 1.0)
 const TINT_BTN := Color(0.945, 0.92, 0.865)
 const TINT_PRESS := Color(0.87, 0.84, 0.78)
 const TINT_TRACK := Color(0.9, 0.87, 0.8)
-const TINT_CINNABAR := Color("ff3d8e")
+const TINT_CINNABAR := VK.ACCENT
 
 const CORNER_BTN := 100.0
 const UI_DIR := "res://assets/ui/"

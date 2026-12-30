@@ -5,7 +5,8 @@ signal notice(event: Dictionary)
 # 起手包真正送出去了。走位从这一刻算，房间那边的招式时钟也从这一包算。
 signal sent_out(skill: int, direction: Vector3)
 
-const PLAYERS := 40
+# 实体编号按段分：真人席位、场上角色、弹道。必须和服务端 src/shared/constants.ts 的 MAX_PLAYERS 一致，别处都从这里取。
+const PLAYERS := 100
 const ACTORS := PLAYERS + 900
 const BOLTS := 400
 const U32 := 0xffffffff
@@ -37,11 +38,9 @@ const AWAKEN := ATTACK_SWORD + 8
 const SLAM := AWAKEN + 1
 # 第 277 号只有本人上行，不能放进通用出招白名单，也没有公开技能回执。
 const TRANSFORM := SLAM + 1
-# 两种按住都无目标，仅本人状态回报。技能下行仍止于砸地。
-const GATHER_KEY := TRANSFORM + 1
-const GUARD_KEY := GATHER_KEY + 1
 # 只传摇杆方向，不在上行选择第三、四段或判定贴地。
-const FIST_UP := GUARD_KEY + 1
+# 变身后面空两号（老的聚气键、护体键，2026-12-23 去掉）。编号过网，后面的不能往前挪。
+const FIST_UP := TRANSFORM + 3
 const FIST_DOWN := FIST_UP + 1
 const SWORD_UP := FIST_DOWN + 1
 const SWORD_DOWN := SWORD_UP + 1
@@ -99,9 +98,11 @@ var active_inherit := ""
 var inherit_view := preload("res://scripts/net_v2/inherit_view.gd").new()
 # 驭龙只从当前本人回执授权，方向采样与出招共享桥但不占技能时钟。
 const RIDE_KEY := SWORD_RIGHT + 1
-# 旧服无能力位时只发原点按。区分旧键和新键，避免原来的连点或驭龙输入产生自动重击。
+# 长按蓄力，五个摇杆方向各一号，前五号是拳、后五号是剑。编号过网不能挪。
 const M1_HOLD := RIDE_KEY + 54
-const M1_CHANGE := M1_HOLD + 10
+# 甩人方向，蓄力时也用它报换方向。
+const M1_CHANGE := RIDE_KEY + 64
+const M1_DIRS := ["", "up", "down", "left", "right"]
 const M1_FLASH := M1_CHANGE + 3
 const M1_WIND := M1_FLASH + 1
 var wind_id := -1
@@ -110,18 +111,16 @@ var wind_until := -1
 var flash_ready := false
 # 退还只匹配这轮真送出的输入，下一次起手、失焦或强制移动后不能再补闪。
 var flash_seq := 0
-const M1_DIRS := ["", "up", "down", "left", "right"]
-var has_melee_hold := false
-# 只认本人本轮明确的硬直或擒拿回执，其余强制轨道不能借用攻、御。
-var grip_start := -1
-var grip_taps := -1
-var toss_phase := -1
-var burst := 0.0
-var burst_ready := false
+# 房间给了近战能力位才放开追闪和御风，旧服没有。
+var has_melee := false
+# 房间确认本人正在蓄力：起手号和蓄了几成。
 var charging := 0
 var charge_k := 0.0
 var _m1_change := 0
 var _m1_sent := 0
+# 只认本人本轮明确的抡摔回执，其余强制轨道不能借它报甩向。
+var grip_start := -1
+var toss_phase := -1
 # 传承招式正由房间带着本人走。此时仍可出招、转向、按跳和按闪，只是自己不报脚点。
 var kit_drive := false
 # 传承给的主动移动倍率，站桩和架势为 0。只用来让本机手感与房间限速一致。
@@ -136,15 +135,6 @@ var ride_strike: Dictionary = {}
 var ride_flame: Dictionary = {}
 var _steer_tick := -10
 var _steer_pending := 0
-# 空字符串为旧服。空闲和动作结束取同一轮的起手号，不能用迟到状态清掉下一次按住。
-var focus := ""
-var _orphan_focus := 0
-# 应用帧与显示帧之间的首按还没有发送号，另存一次意图，不能冒充已确认的持续技。
-const FOCUS_PENDING := -1
-var _focus_key := 0
-var _focus_birth := 0
-var _focus_form := ""
-var _focus_left := 0.0
 # 本人视向空事件先于同段 CAST，按原号和技能关联，不能让上一次连段影响下一拳。
 # 追身资格仅出自本轮已发出的普通攻击，迟到的同号状态不能覆盖更晚的起手与受击。
 var _swing_seqs: Array[int] = []
@@ -214,7 +204,6 @@ func _finish(reason: String) -> void:
 	_press_deadline = 0
 	_aim_dir = Vector3.ZERO
 	_aim_deadline = 0
-	_focus_key = 0
 	result = reason
 	phase = Phase.IDLE
 	_held_sample = 0
@@ -222,13 +211,13 @@ func _finish(reason: String) -> void:
 	_waiting_since = -1
 
 
-func _clear_charge() -> void:
+func _clear_melee() -> void:
 	flash_seq = 0
 	wind_id = -1
 	wind_until = -1
 	wind_birth = 0
 	flash_ready = false
-	has_melee_hold = false
+	has_melee = false
 	charging = 0
 	charge_k = 0.0
 	_m1_change = 0
@@ -245,10 +234,9 @@ func _end_pursuit() -> void:
 
 
 func cancel() -> void:
-	_clear_charge()
+	_clear_melee()
 	_end_pursuit()
 	_swing_seqs.clear()
-	_focus_key = 0
 	# 同轮切换被拒绝也不能重放切换前的按键，保留递增采样号防止迟到回执撞号。
 	if phase != Phase.IDLE:
 		_finish("cancelled")
@@ -256,7 +244,7 @@ func cancel() -> void:
 
 
 func clear() -> void:
-	_clear_charge()
+	_clear_melee()
 	_end_pursuit()
 	_swing_seqs.clear()
 	_peer_tick = -1
@@ -265,8 +253,6 @@ func clear() -> void:
 	has_transform = false
 	active_inherit = ""
 	_clear_ride()
-	focus = ""
-	_orphan_focus = 0
 	_branch_seq = 0
 	_branch_skill = 0
 	_branch = ""
@@ -288,10 +274,7 @@ func clear() -> void:
 # 同实体槽可在两个显示步内复用。先在移除或死亡时撤销坐骑授权，不能等下一份低频状态。
 func _clear_grip() -> void:
 	grip_start = -1
-	grip_taps = -1
 	toss_phase = -1
-	burst_ready = false
-	burst = 0.0
 
 
 func _clear_ride() -> void:
@@ -403,24 +386,25 @@ func life_state(msg: Dictionary) -> void:
 		return
 	_life_tick = tick
 	# 能力只从同轮、按步前进的本人回执取得。落地、变身到期或换代后不应复用旧按键。
-	var heavy: Variant = msg.get("m1")
+	# 真值 = 能出招，字典 = 正在蓄力。蓄力中不接追闪和御风。
+	var melee: Variant = msg.get("m1")
+	var able: bool = hp > 0 and msg.get("result") == null and not msg.has("forced")
+	has_melee = able and melee is bool and melee
 	charging = 0
 	charge_k = 0.0
-	has_melee_hold = hp > 0 and msg.get("result") == null and not msg.has("forced") and (heavy is Dictionary or heavy is bool and heavy)
-	if has_melee_hold and heavy is Dictionary:
-		var since := _number(heavy.get("start"))
-		var power: Variant = heavy.get("k")
-		var held := _number(heavy.get("seq"))
-		has_melee_hold = held > 0 and since >= 0 and since <= tick and tick - since < 38 \
-				and (power is float or power is int) and is_finite(power) and power >= 0.0 and power <= 1.0
-		if has_melee_hold:
+	if able and melee is Dictionary:
+		var start := _number(melee.get("start"))
+		var power: Variant = melee.get("k")
+		var held := _number(melee.get("seq"))
+		if held > 0 and start >= 0 and start <= tick and tick - start < 38 \
+				and (power is float or power is int) and is_finite(power) and power >= 0.0 and power <= 1.0:
 			charging = held
 			charge_k = float(power)
 	# 本席上一步有合法击飞才截住闪键，其余情况仍是原移动。重连不能继承未用提示。
-	flash_ready = has_melee_hold and charging == 0 and msg.get("flash") == true
+	flash_ready = has_melee and msg.get("flash") == true
 	wind_id = -1
 	var wind: Variant = msg.get("wind")
-	if has_melee_hold and charging == 0 and wind is Dictionary:
+	if has_melee and wind is Dictionary:
 		var since := _number(wind.get("start"))
 		var until := _number(wind.get("until"))
 		var foe := _number(wind.get("id"), ACTORS - 1)
@@ -429,18 +413,6 @@ func life_state(msg: Dictionary) -> void:
 			wind_id = foe
 			wind_birth = birth
 			wind_until = until
-	var action: Variant = msg.get("focus")
-	var seq := _number(msg.get("focusSeq", 0))
-	focus = str(action) if action is String and (action == "idle" or (action in ["guard", "gather"] and seq > 0)) and hp > 0.0 and msg.get("result") == null else ""
-	_orphan_focus = 0
-	if phase in [Phase.SENT, Phase.HELD] and _skill in [GATHER_KEY, GUARD_KEY] and seq == cast_seq:
-		if focus in ["guard", "gather"]:
-			_resume()
-		else:
-			_finish("focus-ended")
-	elif focus in ["guard", "gather"] and phase == Phase.IDLE:
-		# 松手遇到桥忙或积压，等房间确认仍在原动作再补送。不能重发起手。
-		_orphan_focus = seq
 	var current: Variant = msg.get("inherit")
 	has_transform = current is String and (current == "" or current in INHERITS)
 	var id := str(current) if has_transform and hp > 0.0 and msg.get("result") == null else ""
@@ -455,18 +427,14 @@ func life_state(msg: Dictionary) -> void:
 	var rate: Variant = msg.get("pace")
 	pace = clampf(float(rate), 0.0, 3.0) if id != "" and typeof(rate) in [TYPE_FLOAT, TYPE_INT] and is_finite(rate) else 1.0
 	_clear_grip()
-	var units: Variant = msg.get("burst")
-	if hp > 0 and msg.get("result") == null and typeof(units) in [TYPE_FLOAT, TYPE_INT] and is_finite(units) and units >= 0.0 and units <= 2.0:
-		burst = float(units)
-		# 擒拿与对拼、驭龙、追踏互斥。字段冲突时不保留上一包的输入权。
-		if force is Dictionary and force.get("active") == true and force.get("air") == true and not msg.has("ride") and not msg.has("brawl") and not force.has("stomp"):
-			var start := _number(force.get("start"), tick)
-			if start >= 0 and int(force.has("grab")) + int(force.has("toss")) + int(force.has("hurt")) == 1:
-				grip_taps = _number(force.get("grab"), 3) if tick - start < 13 else -1
-				toss_phase = _number(force.get("toss"), 2) if tick - start < 25 else -1
-				if grip_taps >= 0 or toss_phase >= 0 or force.get("hurt") == true:
-					grip_start = start
-					burst_ready = burst >= 1.0 and toss_phase < 0
+	# 擒拿与对拼、驭龙、追踏互斥。字段冲突时不保留上一包的输入权。
+	if hp > 0 and msg.get("result") == null and force is Dictionary and force.get("active") == true and force.get("air") == true \
+			and not msg.has("ride") and not msg.has("brawl") and not force.has("stomp"):
+		var start := _number(force.get("start"), tick)
+		if start >= 0 and force.has("toss"):
+			toss_phase = _number(force.get("toss"), 2) if tick - start < 25 else -1
+			if toss_phase >= 0:
+				grip_start = start
 	if id == "hualong" and row is Dictionary and force is Dictionary and force.get("active") == true and force.get("air") == true \
 			and _number(force.get("start"), tick) >= 0 and row.get("phase") in ["grow", "ready", "shrink"] \
 			and typeof(row.get("yaw")) in [TYPE_FLOAT, TYPE_INT] and typeof(row.get("pitch")) in [TYPE_FLOAT, TYPE_INT] \
@@ -537,9 +505,18 @@ func effect_visible(id: int) -> bool:
 func _rows(header: Dictionary, positions: PackedFloat32Array) -> bool:
 	# 引用仅按首见坐标的相对次序出现，普通移动不再携带代次。损坏片整轮关闭，不使用半套视图。
 	var actors: Variant = header.get("actors")
-	if positions.size() % 4 != 0 or (actors != null and not actors is Array):
+	if positions.size() % 4 != 0:
 		return false
-	var count: int = actors.size() if actors is Array else 0
+	if actors == null:
+		# 普通移动帧没有首见代次，整块直接查本轮出生表，免去每行构造空引用和判字典。
+		for i in range(0, positions.size(), 4):
+			var raw := positions[i]
+			if not is_finite(raw) or raw < 0.0 or raw >= ACTORS or raw != floorf(raw) or not _birth[int(raw)]:
+				return false
+		return true
+	if not actors is Array:
+		return false
+	var count: int = actors.size()
 	var index := 0
 	for i in range(0, positions.size(), 4):
 		# 坐标流已有单精度类型，热路径直接校验整值，不重复装箱再解析为通用消息字段。
@@ -622,12 +599,6 @@ func _sent(sent: Dictionary, tick: int) -> void:
 		if _skill == TRANSFORM:
 			# 侧车只确认送出，不在此切换技能。等待同席下一份局内状态确认。
 			_finish("transform-sent")
-		elif _skill >= M1_HOLD and _skill < M1_CHANGE:
-			# 远目标先等松手或转蓄，没有普通 CAST。松手引用实际发送号，不能等待回执才允许释放。
-			if _swing_seqs.size() >= 64:
-				_swing_seqs.pop_front()
-			_swing_seqs.append(seq)
-			_resume()
 		elif _held_sample == 0 and (_skill in [ATTACK_FIST, ATTACK_SWORD, M1_FLASH] or _skill in DIRECTION_KEYS):
 			# 普攻送出去就算完。那一段什么时候打出来看回执，等着它会漏掉后面连点的几下。
 			# 上行每步至多一包，只保留覆盖三秒追身窗口的最近输入，连点也不会无限增长。
@@ -635,6 +606,12 @@ func _sent(sent: Dictionary, tick: int) -> void:
 				_swing_seqs.pop_front()
 			_swing_seqs.append(seq)
 			_finish("attack-sent")
+		elif _skill >= M1_HOLD and _skill < M1_CHANGE:
+			# 远目标先等松手或转蓄，没有普通回执。松手引用实际发送号，不能等回执才允许释放。
+			if _swing_seqs.size() >= 64:
+				_swing_seqs.pop_front()
+			_swing_seqs.append(seq)
+			_resume()
 		else:
 			phase = Phase.SENT
 	elif phase == Phase.AIMING:
@@ -658,7 +635,7 @@ static func melee_branch(event: Dictionary) -> String:
 	var bits := _number(event.get("hitIndex"), 65535)
 	if skill < ATTACK_FIST or skill >= AWAKEN or bits < 0 \
 			or event.get("kind") != Event.HIT or event.get("ok") != false or event.get("claimSeq") != 0 \
-			or _number(event.get("castSeq")) <= 0 or _number(event.get("id"), 39) < 0 or event.get("id") != event.get("source") \
+			or _number(event.get("castSeq")) <= 0 or _number(event.get("id"), PLAYERS - 1) < 0 or event.get("id") != event.get("source") \
 			or _number(event.get("incarnation"), SAFE_INT) <= 0 or event.get("incarnation") != event.get("sourceIncarnation"):
 		return ""
 	# 同代自指的保留值与服务端 BRANCH_SIGHT 对应。连击只占首三段，方向终结只占第四段。
@@ -744,7 +721,7 @@ func _event(event: Dictionary) -> void:
 		if id == self_id:
 			# 本人死亡先于慢频状态时也要停喷。
 			_clear_ride()
-			_clear_charge()
+			_clear_melee()
 			_swing_seqs.clear()
 			_finish("dead")
 	# 仅向表现层通知已核对的原件，绝不修改玩家气血、掉落或修为。
@@ -790,8 +767,6 @@ func frame(header: Dictionary, positions: PackedFloat32Array) -> bool:
 
 
 func _stage(transport: RefCounted, intent: Dictionary, next: Phase) -> bool:
-	# 一旦其它意图抢先取样，本次首按即作废，避免旧键迟到。
-	_focus_key = 0
 	_out = _skill if next == Phase.STAGING else 0
 	# 桥接成功只表示暂存。序号以后续 sentCombat 为准，失败不在下一帧重报。
 	if _sample >= U32 or transport == null:
@@ -855,7 +830,7 @@ func melee_flash(transport: RefCounted, direction: Vector3, rift := false) -> bo
 	# 传承中闪键先问房间：出窍回神、扎根拔根都不花闪现。房间没认就放开控制，由本机照常闪。
 	if active_inherit not in ["", "hualong"] and (kit_drive or rift) and ride == "" and phase == Phase.IDLE:
 		return _begin_cast(transport, M1_FLASH, direction, false, true)
-	if not flash_ready or not has_melee_hold or active_inherit != "" or ride != "" or phase != Phase.IDLE:
+	if not flash_ready or not has_melee or active_inherit != "" or ride != "" or phase != Phase.IDLE:
 		return false
 	# 服务端提示可能在本地绘制之前到达。只给本轮主动闪键一次短等待，不提交尚未显示的时刻。
 	if not _begin_cast(transport, M1_FLASH, direction, false, true):
@@ -864,11 +839,11 @@ func melee_flash(transport: RefCounted, direction: Vector3, rift := false) -> bo
 	return true
 
 
+# 拳剑的攻键按下：还不知道是点按还是长按，先占一个等松手的发送位。返回采样号，零 = 这一下走普通点按。
 func melee_press(transport: RefCounted, skill: int, direction: Vector3, stick: String) -> int:
-	if not has_melee_hold or active_inherit != "" or ride != "" or skill not in [ATTACK_FIST, ATTACK_SWORD]:
-		return 0
 	var index := M1_DIRS.find(stick)
-	if index < 0 or not _begin_cast(transport, M1_HOLD + (5 if skill == ATTACK_SWORD else 0) + index, direction, true):
+	if not has_melee or active_inherit != "" or ride != "" or index < 0 or skill not in [ATTACK_FIST, ATTACK_SWORD] \
+			or not _begin_cast(transport, M1_HOLD + (5 if skill == ATTACK_SWORD else 0) + index, direction, true):
 		return 0
 	_m1_change = index if index < 3 else 0
 	_m1_sent = _m1_change
@@ -880,14 +855,14 @@ func melee_direction(sample: int, stick: String) -> void:
 		_m1_change = 1 if stick == "up" else 2 if stick == "down" else 0
 
 
-# 握键期间不进入旧的吐息接拳发送位，避免切断另一个按住动作。
 func attack(transport: RefCounted, skill: int, direction: Vector3, stick := "") -> bool:
-	if phase == Phase.HELD and _skill >= M1_HOLD and _skill < M1_CHANGE:
-		return false
 	if skill not in [ATTACK_FIST, ATTACK_SWORD]:
 		return false
-	# 与聚气同版且本轮收到过能力才使用新上行。传承替换攻键、旧服仍只发原第一段。
-	if focus != "" and active_inherit == "":
+	# 蓄力期间不进吐息接拳的发送位，免得切断正按着的这一下。
+	if phase == Phase.HELD and _skill >= M1_HOLD and _skill < M1_CHANGE:
+		return false
+	# 摇杆方向只跟兵器自己的攻键走。传承替换了攻键时仍只发第一段。
+	if active_inherit == "":
 		if stick in ["up", "down"]:
 			skill = (FIST_UP if skill == ATTACK_FIST else SWORD_UP) + (1 if stick == "down" else 0)
 		elif stick in ["left", "right"]:
@@ -912,25 +887,13 @@ func _cast_intent(skill: int, direction: Vector3, tick: int) -> Dictionary:
 	return {"kind": "cast", "skill": skill, "dx": d.x, "dy": d.y, "dz": d.z, "renderTick": tick}
 
 
-# 对拼只允许独立首段，绝不走吐息接拳、握键或空中追身的发送位。
-func grip_press(transport: RefCounted, skill: int, direction: Vector3) -> bool:
-	if grip_start < 0 or render_tick < grip_start or ride != "" or _held_sample != 0:
-		return false
-	if skill == GUARD_KEY and burst_ready or skill in [ATTACK_FIST, ATTACK_SWORD] and grip_taps >= 0:
-		return _begin_cast(transport, skill, direction, false, true)
-	return false
-
-
 # 拳剑松开后仍能控制甩向，方向样本不占用新出招号，也不发送目标或速度。
 func grip_displayed(transport: RefCounted, direction: Vector3, down: bool) -> void:
 	if not _ready or not known(self_id) or grip_start < 0 or ride != "" or _held_sample != 0:
 		cancel()
 		return
 	if phase == Phase.WAIT_DISPLAY:
-		if _skill == GUARD_KEY and burst_ready or _skill in [ATTACK_FIST, ATTACK_SWORD] and grip_taps >= 0:
-			displayed(transport)
-		else:
-			cancel()
+		cancel()
 		return
 	render_tick = _latest
 	if toss_phase not in [0, 1] or phase != Phase.IDLE or _steer_pending > 0 or render_tick < grip_start or render_tick - _steer_tick < 2:
@@ -944,7 +907,7 @@ func grip_displayed(transport: RefCounted, direction: Vector3, down: bool) -> vo
 		_steer_tick = render_tick
 
 
-# 对拼仍然只允许原攻键，不能借擒拿输入发御。
+# 对拼只允许独立首段的原攻键，绝不走吐息接拳或空中追身的发送位。
 func brawl_press(transport: RefCounted, skill: int, direction: Vector3) -> bool:
 	if skill not in [ATTACK_FIST, ATTACK_SWORD] or ride != "" or _held_sample != 0:
 		return false
@@ -980,7 +943,6 @@ func _begin_cast(transport: RefCounted, skill: int, direction: Vector3, held: bo
 	# 150 毫秒往返时，侧车上一轮刚发完包，直接暂存可能再错过一个世界步。
 	# 只有桌面异步桥需要延后首次取样。网页同步桥和已送出的输入完全不改时。
 	if _sample < U32 and (delayed or _wait_display(transport) or _steer_pending > 0):
-		_focus_key = 0
 		_press_dir = direction
 		_waiting_since = render_tick
 		_press_deadline = Time.get_ticks_msec() + 100
@@ -993,38 +955,10 @@ func _wait_display(transport: RefCounted) -> bool:
 	return transport != null and transport.has_method("wait_for_combat_frame") and transport.call("wait_for_combat_frame") == true
 
 
-# 只缓冲显示落后或转空首个移动样本还在等待。握手未完成、桥拒绝、已有起手和换轮都不能靠重试绕过。
-func focus_press(transport: RefCounted, skill: int, direction: Vector3, window: float, entering_air := false) -> int:
-	if skill not in [GATHER_KEY, GUARD_KEY] or _focus_key != 0:
-		return 0
-	if render_tick == _latest and not entering_air:
-		return hold(transport, skill, direction)
-	if not _ready or not known(self_id) or render_tick < 0 or phase != Phase.IDLE or focus != "idle" or active_inherit == "hualong":
-		return 0
-	_focus_key = skill
-	_focus_birth = _birth[self_id]
-	_focus_form = active_inherit
-	_focus_left = window
-	return FOCUS_PENDING
-
-
-func focus_resume(transport: RefCounted, direction: Vector3, dt: float, pressed: bool, entering_air := false) -> int:
-	var key := _focus_key
-	_focus_key = 0
-	_focus_left -= dt
-	if key == 0 or not pressed or _focus_left <= 0.0 or not _ready or not known(self_id) or _birth[self_id] != _focus_birth \
-			or phase != Phase.IDLE or focus != "idle" or active_inherit != _focus_form:
-		return 0
-	return focus_press(transport, key, direction, _focus_left, entering_air)
-
-
 # 返回本轮输入采样号供配对，不能让迟到的抬键释放同一按键的下一次施放。
 func hold(transport: RefCounted, skill: int, direction: Vector3) -> int:
 	# 只在已收到新服本人状态的房间开放。化龙仍走原有 H 和人形技能。
-	if skill in [GATHER_KEY, GUARD_KEY]:
-		if focus != "idle" or active_inherit == "hualong":
-			return 0
-	elif skill not in HOLDS or skill == DRAGON_E + 4 and ride != "ready":
+	if skill not in HOLDS or skill == DRAGON_E + 4 and ride != "ready":
 		return 0
 	if not _begin_cast(transport, skill, direction, true):
 		return 0
@@ -1064,18 +998,10 @@ func _hold_time() -> void:
 
 
 func release_hold(rid: int, sample: int) -> bool:
-	# 还没取样就松手，不产生无主的释放包。
-	if sample == FOCUS_PENDING and rid == round_id and _focus_key != 0:
-		_focus_key = 0
-		return true
 	if rid != round_id or sample <= 0 or sample != _held_sample or _released or not _ready:
 		return false
-	# 护体和聚气在采样前松开不能产生新动作，普通点按的最短施放仍交由服务器处理。
-	if phase == Phase.WAIT_DISPLAY and _skill in [GUARD_KEY, GATHER_KEY]:
-		_finish("cancelled")
-		return true
-	_released = true
 	_hold_time()
+	_released = true
 	return true
 
 
@@ -1110,7 +1036,7 @@ func steer(transport: RefCounted, stick: Vector2, vertical: int, sprint: bool, f
 
 # 御风突进只低频上报镜头朝向，普通空战快档不会自行获得高速许可，也不抢首按与抬键。
 func wind_view(transport: RefCounted, facing: Vector3) -> bool:
-	if not has_melee_hold or not _ready or active_inherit != "" or ride != "" or charging != 0 or phase != Phase.IDLE \
+	if not has_melee or not _ready or active_inherit != "" or ride != "" or phase != Phase.IDLE \
 			or _steer_pending > 0 or _sample >= U32 or render_tick < 0 or render_tick != _latest or render_tick - _steer_tick < 3 \
 			or not facing.is_finite() or facing.is_zero_approx() or transport == null or _wait_display(transport):
 		return false
@@ -1144,7 +1070,7 @@ func displayed(transport: RefCounted, allow_press := true) -> void:
 		elif not _wait_display(transport):
 			_aim_deadline = 0
 			aim(transport, _held_sample, _aim_dir)
-	# 只在方向改变时附加一条无目标按键，复用方向发送位。抬手始终引用最初的发送号。
+	# 蓄力中只在方向改变时附加一条无目标按键。抬手始终引用最初的发送号。
 	if phase == Phase.HELD and _skill >= M1_HOLD and _skill < M1_CHANGE and _m1_sent != _m1_change \
 			and allow_press and _steer_pending == 0 and _sample < U32 and not _wait_display(transport):
 		if transport.call("stage_combat", round_id, _sample + 1, _cast_intent(M1_CHANGE + _m1_change, Vector3.FORWARD, render_tick)):
@@ -1152,16 +1078,11 @@ func displayed(transport: RefCounted, allow_press := true) -> void:
 			_steer_pending = _sample
 			_m1_sent = _m1_change
 	# 正常抬键同样避免错过侧车合包。失焦后可能不再收到显示回调，已有的松手立即送出。
-	if _steer_pending > 0 or allow_press and (_released or _orphan_focus > 0) and _wait_display(transport):
-		return
-	if phase == Phase.IDLE and _orphan_focus > 0:
-		var seq := _orphan_focus
-		_orphan_focus = 0
-		_stage(transport, {"kind": "release", "castSeq": seq, "renderTick": render_tick}, Phase.RELEASING)
+	if _steer_pending > 0 or allow_press and _released and _wait_display(transport):
 		return
 	# 同帧松手也要等真实发送号，避免侧车往返导致额外等待一次服务器起手确认。
 	if _released and cast_seq > 0 and phase in [Phase.SENT, Phase.HELD]:
-		# 画面卡住时松手会压后好几步。短按报真正抬键那一步，免得被当成蓄重；长按仍报当前步。
+		# 画面卡住时松手会压后好几步。短按报真正抬键那一步，免得被当成蓄力；长按仍报当前步。
 		var at := render_tick
 		if _skill >= M1_HOLD and _skill < M1_CHANGE and _hold_ms < 240 and render_tick - _hold_render >= 5:
 			at = mini(at, _hold_render + _hold_ms / 50)

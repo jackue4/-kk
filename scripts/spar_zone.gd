@@ -119,14 +119,14 @@ func _build() -> void:
 	var c := CENTER
 	var d := way()
 	var glow := _glow(QI, 1.3)
-	var block := TestHall._grid_mat(Color(0.7, 0.71, 0.73), Color(0.42, 0.44, 0.48), 0.55)
+	var block := TestHall.grid_of(TestHall.G_BLOCK)
 	# 圆台 + 界线
 	var disc := CylinderMesh.new()
 	disc.top_radius = R
 	disc.bottom_radius = R
 	disc.height = 0.04
 	disc.radial_segments = 96
-	_mesh(disc, TestHall._grid_mat(Color(0.2, 0.26, 0.27), Color(0.35, 0.72, 0.7), 0.6), c + Vector3(0.0, 0.02, 0.0))
+	_mesh(disc, TestHall._grid_mat(Color(0.34, 0.56, 0.64), Color(0.66, 0.90, 0.92), 0.6), c + Vector3(0.0, 0.02, 0.0))
 	for rr: Vector2 in [Vector2(R - 0.6, R), Vector2(12.0, 12.4)]:
 		var tm := TorusMesh.new()
 		tm.inner_radius = rr.x

@@ -2,8 +2,8 @@ extends Node
 ## 局域网「在场」（2026-11-23）。用户原话：「我希望你做成完全联机，大厅，关卡匹配，都可以看到局域网内的玩家」。
 ## 以前只有进了副本房间、或者擂台配上之后才看得见别人；主城是各人一份，互相看不到。现在：
 ##   · 每台电脑从开机起就在局域网里广播自己（UDP 广播，谁也不当服务器、不用连接，开着游戏就互相看得见；有人退了三秒后自己消失）：
-##     名字、境界、等级、人在哪（主城 / 灵田 / 试剑台 / 副本里）、位置朝向动作、状态（擂台排队中 / 对决中 / 闭关中）、所在副本房间的人数
-##   · 主城里：同在主城（或同在灵田）的人直接显示出来（木偶用 remote_player.gd，当成队友——打不到、锁不到），头顶名牌带境界和状态；
+##     名字、境界、等级、人在哪（主城 / 试剑台 / 副本里）、位置朝向动作、状态（擂台排队中 / 对决中 / 闭关中）、所在副本房间的人数
+##   · 主城里：同在主城的人直接显示出来（木偶用 remote_player.gd，当成队友——打不到、锁不到），头顶名牌带境界和状态；
 ##     左上角一行「局域网 · N 位道友在线」；有人上线飘一行字
 ##   · （原来入境页上还有一行「局域网道友」：2026-12-10 老入境页删了，跟着去掉；roster_text() 留给自检打印）
 ##   · 擂台上自己正在和某人对决时，对手由擂台那条连接的木偶来画，这边同名的那个不画（不然一个人两个影子）；别人看这两位则是在场木偶在打
@@ -25,14 +25,14 @@ const HeroDefs := preload("res://scripts/hero_defs.gd")
 const TAG := "XXPRES1"
 const PORTS: Array[int] = [24701, 24702, 24703]
 const TEST_OFF := 100
-const SEND_HZ := 10.0          # 主城 / 灵田每 100 毫秒同步一次，木偶的 150 毫秒外推可覆盖常规包间隔。
+const SEND_HZ := 10.0          # 主城每 100 毫秒同步一次，木偶的 150 毫秒外推可覆盖常规包间隔。
 const SLOW_HZ := 1.0           # 在副本 / 试剑台里：别人只要知道我在哪
 const STALE := 3.0             # 这么久没消息当他下线了
 const NAME_MAX := 12
-enum W { TOWN, FARM, HALL, LEVEL }
-const WHERE_NAMES := ["主城", "灵田", "试剑台", "关卡"]      # 2026-12-10 木兰草原下线：第 4 项改叫「关卡」，具体哪张图看包末尾的地图 id（where_name）
+enum W { TOWN = 0, HALL = 2, LEVEL = 3 }      # 这个数直接写进广播包，1 号空着不能挪作他用
+const WHERE_NAMES := ["主城", "主城", "试剑台", "关卡"]      # 2026-12-10 木兰草原下线：第 4 项改叫「关卡」，具体哪张图看包末尾的地图 id（where_name）
 ## 2026-12-10：包末尾多带一项地图 id（net.map_id，在关卡里才有意义）→ 名单上写「涩谷」「旧金山」这些。老版本收到长包照样只读前 17 项
-const MAP_NAMES := {"city": "涩谷", "sfgate": "旧金山", "tokyo_tower": "东京铁塔", "nyc": "纽约", "brawl": "斗法场", "tutor_basic": "教学场", "tutor_fajue": "教学场", "tutor_inherit": "教学场"}
+const MAP_NAMES := {"city": "涩谷", "sfgate": "旧金山", "tokyo_tower": "东京铁塔", "nyc": "纽约", "brawl": "斗法场"}
 
 var hub
 var main: Node
@@ -116,7 +116,7 @@ func my_name() -> String:
 
 func my_where() -> int:
 	if hub != null and bool(hub.get("active")):
-		return W.FARM if str(hub.get("area")) == "farm" else W.TOWN
+		return W.TOWN
 	if main != null and main.get("level") != null:
 		return W.LEVEL
 	return W.HALL
@@ -149,7 +149,7 @@ func _process(dt: float) -> void:
 	var w := my_where()
 	_send_t -= dt
 	if _send_t <= 0.0:
-		_send_t = 1.0 / (SEND_HZ if w == W.TOWN or w == W.FARM else SLOW_HZ)
+		_send_t = 1.0 / (SEND_HZ if w == W.TOWN else SLOW_HZ)
 		_send(w)
 	_receive()
 	for tk: int in peers.keys():
@@ -270,7 +270,7 @@ func _status(p: Dictionary) -> String:
 
 
 func _update_puppets(w: int) -> void:
-	var here := hub != null and bool(hub.get("active")) and (w == W.TOWN or w == W.FARM)
+	var here := hub != null and bool(hub.get("active")) and w == W.TOWN
 	var rival := _duel_rival() if here else ""
 	# 排名只为显示服务，用最新网络位置比较，暂停的木偶也能重新排进来。
 	var selected: Dictionary = {}

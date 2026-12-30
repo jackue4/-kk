@@ -1,8 +1,9 @@
 extends RefCounted
 ## 只接受已通过场景门的本图下行。复原换代时序号可能已追平旧值，必须等同代完整基线再换图层。
 const Versions := preload("res://scripts/net_v2/map_geometry_versions.gd")
-const MAP_VERSION := "b5ce1b6886b8cdd1"
-const GEOMETRY_VERSION := "f3b2f7e7db53ed59"
+# 海岸切换后旧几何不可复用，跟随同次生成的地图和几何双版本，拒绝跨版破坏。
+const MAP_VERSION := Versions.CITY_MAP
+const GEOMETRY_VERSION := Versions.CITY_GEOMETRY
 const MAX_U32 := 0xffffffff
 const PAGE_BYTES := 864
 const MAX_BUFFER := 16 * 1024 * 1024

@@ -1,11 +1,10 @@
 extends Node
-## 主角近战（手感参考只狼）：三段连招 / 点按弹反 / 按住格挡 / 架势 / 破防处决，外加一套短循环空战。
-## · 地面：J/左键 三段连招（为手机端精简：不再有"按住格挡 + 攻击"上挑、"Ctrl + 攻击"下砸这类组合键）。
-## · 空中（普通跳跃）：J/左键 空中斩，每次离地最多两段；K/右键 空中也能点按弹反（窗口略宽）。
-## · 起飞（御剑、遁光）立即收剑退出——遁光里不挥剑；落地后再按攻击/格挡或靠近刀客重新拔剑。
-## · 攻击一旦挥出即"承诺"：只能在起手很早（early 之前）或收势之后（late 之后）用格挡/弹反取消。
+## 主角近战（手感参考只狼）：三段连招 / 架势 / 破防处决，外加一套短循环空战。主角没有防御键（2026-12-23 用户定），挡不了，靠闪避。
+## · 地面：J/左键 三段连招。
+## · 空中（普通跳跃）：J/左键 空中斩，每次离地最多两段。
+## · 起飞（御剑、遁光）立即收剑退出——遁光里不挥剑；落地后再按攻击或靠近刀客重新拔剑。
 ## · 顿帧只冻结战斗相关对象（Combat.cdt），世界其它部分照常走；输入不冻结——顿帧里按下的攻击照样进缓冲。
-## · 闪避（地面短按 Shift）：出招命中判定之后、起手很早、格挡/弹开后都能闪避取消；闪避全程无敌。
+## · 闪避（地面短按 Shift）：出招命中判定之后、起手很早、被弹开后都能闪避取消；闪避全程无敌。
 ##   闪避后 1s 内的下一次攻击会一步冲到敌人身前出手（2026-12-11 起不再是瞬移；对手是真人 / 擂台陪练时不冲，只是平常的踏步），
 ##   连段段数接着闪避前的往下走（一段→闪→二段→闪→三段）；
 ##   刀客判定帧正好落在闪避开始后的一小段里 = 完美闪避：画面骤慢再加速，下一刀伤害/削架势加成。
@@ -21,18 +20,15 @@ const Poses := preload("res://scripts/combat_poses.gd")
 const Arc := preload("res://scripts/slash_arc.gd")
 const BladeFlow := preload("res://scripts/blade_flow.gd")
 
-enum M { SHEATHED, READY, ATTACK, GUARD, DEFLECT, BLOCKED, RECOIL, HURT, BROKEN, EXECUTE, DOWN }
+enum M { SHEATHED, READY, ATTACK, RECOIL, HURT, BROKEN, EXECUTE, DOWN }
 
 const HP_MAX := 100.0
 const POSTURE_MAX := 100.0
-const PARRY_WIN := 0.2        # 弹反窗口（战斗时间）
 ## 2026-11-21 QA BUG-03：目标在头顶上方时竖直判定多给这么多（举剑上撩）。以前只有 vreach 1.3~1.7 米，噬金虫 / 赤火蝠 / 鬼雾幽魂这类
 ## 悬空小怪平时悬在地面上 2.2 米（追人时至少 1.5 米），炼气 / 筑基贴着它按「攻」一下都打不中
 const UP_REACH := 1.2
-const PARRY_WIN_AIR := 0.24   # 空中弹反窗口略宽
-const PARRY_WIN_SPAM := 0.1   # 0.35s 内连按：窗口减半，防止无脑狂按
 const ENGAGE_R := 8.0         # 刀客进入这个距离自动拔剑
-const LOCK_R := 4.8           # 轻度锁定：出招/格挡时自动转向目标的距离
+const LOCK_R := 4.8           # 轻度锁定：出招时自动转向目标的距离
 const SWORD_SCALE := 1.0      # 近战持剑比上一版（0.85）大一圈；飞剑巡航的剑是另外的节点，不受影响
 const BUFFER := 0.22          # 攻击输入缓冲（真实时间秒）：顿帧中、出招前段按下的攻击都不会丢
 const AIR_SLASH_MAX := 2      # 每次离地最多两段空中斩
@@ -45,34 +41,34 @@ const CARRY_WIN := 1.2        # 闪避取消后，这么久内再出刀接着原
 ## 招式表。时间都是招式内的战斗时间（秒）
 ## kind: ground 地面连招 / air 空中斩 | tier 反馈档位 0 轻 1 重 | next 连段下一招
 ## swing 挥刀声 | hit 判定 | trail 剑光区间 | open 起可预输入下一段 | chain 最早接下一段 | close 过时不候（收招）
-## end 回到戒备 | early/late 允许格挡取消：起手 early 之前、收势 late 之后 | lunge (起, 止, 最大踏步距离)
+## end 回到戒备 | lunge (起, 止, 最大踏步距离)
 ## reach 判定距离 | cone 正前方夹角余弦 | vreach 上下判定高度差 | stop 命中顿帧 | kb 击退 | dmg 伤害 | pst 削架势
 ## trauma/push 镜头
 const AIR_FIRST := 3  # 空中斩在招式表里的起始下标
 const ATK := [
 	{"name": "起手·斜斩", "seq": "a1", "kind": "ground", "tier": 0, "next": 1,
 	 "swing": 0.075, "hit": 0.14, "trail": Vector2(0.075, 0.25),
-	 "open": 0.05, "chain": 0.22, "close": 0.48, "end": 0.6, "early": 0.06, "late": 0.24,
+	 "open": 0.05, "chain": 0.22, "close": 0.48, "end": 0.6,
 	 "lunge": Vector3(0.04, 0.15, 0.95), "reach": 2.4, "cone": 0.25, "vreach": 1.3, "stop": 0.065, "kb": 2.0,
 	 "dmg": 9.0, "pst": 10.0, "trauma": 0.24, "push": 0.04},
 	{"name": "二段·回身横斩", "seq": "a2", "kind": "ground", "tier": 0, "next": 2,
 	 "swing": 0.065, "hit": 0.125, "trail": Vector2(0.065, 0.24),
-	 "open": 0.05, "chain": 0.22, "close": 0.48, "end": 0.64, "early": 0.05, "late": 0.24,
+	 "open": 0.05, "chain": 0.22, "close": 0.48, "end": 0.64,
 	 "lunge": Vector3(0.03, 0.14, 1.0), "reach": 2.45, "cone": 0.25, "vreach": 1.3, "stop": 0.075, "kb": 2.6,
 	 "dmg": 11.0, "pst": 14.0, "trauma": 0.28, "push": 0.05},
 	{"name": "三段·跃斩下劈", "seq": "a3", "kind": "ground", "tier": 1, "next": 0,
 	 "swing": 0.32, "hit": 0.385, "trail": Vector2(0.29, 0.46),
-	 "open": 0.75, "chain": 0.9, "close": 1.1, "end": 1.34, "early": 0.1, "late": 0.62,
+	 "open": 0.75, "chain": 0.9, "close": 1.1, "end": 1.34,
 	 "lunge": Vector3(0.16, 0.39, 1.3), "reach": 2.6, "cone": 0.2, "vreach": 1.3, "stop": 0.12, "kb": 4.5,
 	 "dmg": 17.0, "pst": 24.0, "trauma": 0.42, "push": 0.085},
 	{"name": "空中·横斩", "seq": "r1", "kind": "air", "tier": 0, "next": 4,
 	 "swing": 0.06, "hit": 0.115, "trail": Vector2(0.06, 0.22),
-	 "open": 0.04, "chain": 0.2, "close": 0.42, "end": 0.52, "early": 0.05, "late": 0.22,
+	 "open": 0.04, "chain": 0.2, "close": 0.42, "end": 0.52,
 	 "lunge": Vector3(0.02, 0.12, 0.9), "reach": 2.35, "cone": 0.2, "vreach": 1.7, "stop": 0.07, "kb": 1.4,
 	 "dmg": 8.0, "pst": 9.0, "trauma": 0.22, "push": 0.04},
 	{"name": "空中·回旋斩", "seq": "r2", "kind": "air", "tier": 0, "next": -1,
 	 "swing": 0.06, "hit": 0.12, "trail": Vector2(0.06, 0.23),
-	 "open": 0.04, "chain": 0.2, "close": 0.44, "end": 0.55, "early": 0.05, "late": 0.24,
+	 "open": 0.04, "chain": 0.2, "close": 0.44, "end": 0.55,
 	 "lunge": Vector3(0.02, 0.12, 0.9), "reach": 2.35, "cone": 0.2, "vreach": 1.7, "stop": 0.08, "kb": 1.6,
 	 "dmg": 9.0, "pst": 11.0, "trauma": 0.24, "push": 0.045},
 ]
@@ -90,9 +86,8 @@ var target: Node3D = null      # 当前目标（刀客）
 var drive_vel := Vector3.ZERO  # 出招踏步 / 受击滑退，由 Player 用来覆盖移动
 var has_face := false
 var face_yaw := 0.0
-var guard_held := false
 var step := 0
-## 本帧由招式接管竖直速度（空斩悬停、空中弹反弹起），Player._ground 读取
+## 本帧由招式接管竖直速度（空斩悬停、空中挨打弹起），Player._ground 读取
 var vy_set := false
 var vy := 0.0
 var grav_mul := 1.0
@@ -106,9 +101,6 @@ var _queued := false
 var _landed_hit := false
 var _whiff := false
 var _buf_at := -10.0
-var _parry_at := -10.0
-var _parry_win := PARRY_WIN
-var _last_press := -10.0
 var _pst_at := -10.0
 var _calm := 0.0
 var _state_dur := 0.0
@@ -194,16 +186,14 @@ func engaged() -> bool:
 
 
 func busy() -> bool:
-	return state != M.SHEATHED and state != M.READY and state != M.GUARD
+	return state != M.SHEATHED and state != M.READY
 
 
-## 移动倍率：出招/受击/破防/处决时完全交给 drive_vel；格挡中慢走
+## 移动倍率：出招/受击/破防/处决时完全交给 drive_vel
 func move_mul() -> float:
 	match state:
 		M.SHEATHED, M.READY:
 			return 1.0
-		M.GUARD:
-			return 0.45
 	return 0.0
 
 
@@ -221,7 +211,7 @@ func on_jump() -> void:
 		_to_ready()
 
 
-## 能否闪避：闪避优先级最高——出招任何阶段（起手、判定前、收势）、格挡、弹反 / 被格挡、被弹开、受击、
+## 能否闪避：闪避优先级最高——出招任何阶段（起手、判定前、收势）、被弹开、受击、
 ## 架势崩溃都能立刻闪开。只有倒地，以及处决出刀之前（对方已被锁进处决动作）不行
 func can_dodge() -> bool:
 	match state:
@@ -273,12 +263,6 @@ func state_name() -> String:
 	match state:
 		M.ATTACK:
 			return _atk["name"]
-		M.GUARD:
-			return "格挡"
-		M.DEFLECT:
-			return "弹反"
-		M.BLOCKED:
-			return "格挡"
 		M.RECOIL:
 			return "被弹开"
 		M.HURT:
@@ -335,18 +319,14 @@ func _input_dir() -> Vector3:
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return  # 这一下是用来抓鼠标的
-	if player.ult.active and not e.is_action_released("guard"):
-		return  # R 大罡剑阵演出中不出招（松开格挡照常处理，免得卡在格挡）
+	if player.ult.active:
+		return  # R 大罡剑阵演出中不出招
 	if e.is_action_pressed("attack"):
 		press_attack()
-	elif e.is_action_pressed("guard"):
-		press_guard()
-	elif e.is_action_released("guard"):
-		release_guard()
 
 
 ## 攻击键：先记进缓冲，能出就立刻出；不能出（顿帧中、出招前段）就留给 tick 在缓冲期内再试
-## 结丹起不再用地面这套刀剑近战（它只留给炼气 / 筑基）：在地上按攻击 / 格挡，直接腾空进入空战，这一下按键交给空战处理
+## 结丹起不再用地面这套刀剑近战（它只留给炼气 / 筑基）：在地上按攻击，直接腾空进入空战，这一下按键交给空战处理
 func _to_air_combat() -> bool:
 	if not player.is_light_mode() or (player.st != Player.St.GROUND and player.st != Player.St.FLY):
 		return false
@@ -357,7 +337,7 @@ func press_attack() -> void:
 	if player.fajue_attack():
 		return      # 2026-12-03 拿着法诀：地上点「攻」就地放诀链，不腾空
 	if _to_air_combat():
-		player.air.press_from_ground(true)
+		player.air.press_from_ground()
 		return
 	if not _grounded():
 		return
@@ -370,16 +350,12 @@ func press_attack() -> void:
 
 func _consume_attack() -> bool:
 	match state:
-		M.SHEATHED, M.READY, M.GUARD:
+		M.SHEATHED, M.READY:
 			_begin_attack()
 			return true
 		M.ATTACK:
 			if int(_atk["next"]) >= 0 and _t >= float(_atk["open"]) and _t < float(_atk["close"]):
 				_queued = true
-				return true
-		M.DEFLECT, M.BLOCKED:
-			if _t >= 0.05:
-				_begin_attack()
 				return true
 	return false
 
@@ -444,50 +420,11 @@ func _try_warp() -> bool:
 	return true
 
 
-func press_guard() -> void:
-	if _to_air_combat():
-		player.air.press_from_ground(false)
-		return
-	guard_held = true
-	if not _grounded():
-		return
-	var ok := false
-	match state:
-		M.SHEATHED, M.READY, M.GUARD, M.DEFLECT, M.BLOCKED:
-			ok = true
-		M.ATTACK:
-			ok = _cancelable()
-		M.RECOIL:
-			ok = _t >= 0.2
-	if not ok:
-		return
-	if _clock - _last_press < 0.35:
-		_parry_win = PARRY_WIN_SPAM
-	else:
-		_parry_win = PARRY_WIN_AIR if airborne() else PARRY_WIN
-	_last_press = _clock
-	_parry_at = _clock
-	_engage(false)
-	if state != M.DEFLECT and state != M.BLOCKED:
-		_enter(M.GUARD)
-		rig.play("guard")
-
-
-func release_guard() -> void:
-	guard_held = false
-	if state == M.GUARD:
-		_to_ready()
-
-
-func _cancelable() -> bool:
-	return _t < float(_atk["early"]) or _t >= float(_atk["late"])
-
-
 # ---------- 状态 ----------
 
 func _enter(s: M) -> void:
 	if _warp_dash:
-		_warp_dash = false      # 冲刺斩被打断（挨打、格挡）：冲势收住
+		_warp_dash = false      # 冲刺斩被打断（挨打）：冲势收住
 		player.velocity.x = 0.0
 		player.velocity.z = 0.0
 	state = s
@@ -495,10 +432,6 @@ func _enter(s: M) -> void:
 
 
 func _to_ready() -> void:
-	if guard_held and _grounded():
-		_enter(M.GUARD)
-		rig.play("guard")
-		return
 	_enter(M.READY)
 	rig.play("air_idle" if airborne() else "stance")
 
@@ -532,7 +465,6 @@ func sheathe() -> void:
 	has_face = false
 	drive_vel = Vector3.ZERO
 	_push_v = Vector3.ZERO
-	guard_held = false
 	for t in _trails:
 		t.emitting = false
 		t.clear()
@@ -682,12 +614,6 @@ func tick(dt: float) -> void:
 			_tick_ready(dt)
 		M.ATTACK:
 			_tick_attack()
-		M.GUARD:
-			_face_target(6.0)
-		M.DEFLECT, M.BLOCKED:
-			drive_vel = _push_v
-			if _t >= _state_dur:
-				_to_ready()
 		M.RECOIL, M.HURT:
 			drive_vel = _push_v
 			if _t >= _state_dur:
@@ -704,13 +630,13 @@ func tick(dt: float) -> void:
 			if not player.dead and _t >= 0.3:
 				revive()
 
-	# 架势自然回复：一段时间没有新的架势伤害后开始回落，格挡姿态下回得更快
+	# 架势自然回复：一段时间没有新的架势伤害后开始回落
 	if state != M.BROKEN and state != M.DOWN and _clock - _pst_at > 0.9:
-		posture = maxf(posture - (24.0 if state == M.GUARD else 14.0) * cdt, 0.0)
+		posture = maxf(posture - 14.0 * cdt, 0.0)
 
 	rig.update(cdt)
 	var moving := _flat(player.velocity).length() > 0.8
-	var loose := (state == M.READY or state == M.GUARD) and (moving or airborne())
+	var loose := state == M.READY and (moving or airborne())
 	rig.w_up_target = 1.0 if state != M.SHEATHED else 0.0
 	rig.w_leg_target = 0.0 if state == M.SHEATHED or loose else 1.0
 
@@ -1009,7 +935,7 @@ func _try_execute() -> bool:
 
 # ---------- 受到攻击（由刀客在判定时刻调用） ----------
 
-## 返回 2 弹反 / 1 格挡 / 0 受击 / -1 无效（倒地、处决中、御剑/遁光、闪避无敌中）
+## 返回 0 受击 / -1 无效（倒地、处决中、御剑/遁光、闪避无敌中）
 func receive_attack(src: Node3D, info: Dictionary) -> int:
 	if state == M.DOWN or state == M.EXECUTE or not _grounded():
 		return -1
@@ -1022,18 +948,6 @@ func receive_attack(src: Node3D, info: Dictionary) -> int:
 	_engage(false)
 	var d := _flat(-(info.get("dir", -_forward()) as Vector3)) if src == player else _flat(src.global_position - player.global_position)
 	var dir := d.normalized() if d.length_squared() > 1e-4 else _forward()
-	var front := _forward().dot(dir) > -0.2
-	var can := state != M.HURT and state != M.BROKEN and state != M.RECOIL
-	if state == M.ATTACK and not _cancelable():
-		can = false
-	if can and front and _clock - _parry_at <= _parry_win:
-		_on_parry(src, info, dir)
-		return 2
-	if can and front and guard_held and (state == M.GUARD or state == M.DEFLECT or state == M.BLOCKED):
-		# 2026-11-20 夜：格挡也擦掉一成五（和空战护体一样），不再是挡住就毫发无伤（大世界里对着怪一直举盾 = 无敌）
-		hp = maxf(hp - float(info.get("dmg", 15.0)) * CS.BLOCK_CHIP, minf(hp, 1.0))
-		_on_block(src, info, dir)
-		return 1
 	_on_hurt(src, info, dir)
 	return 0
 
@@ -1048,64 +962,6 @@ func _snap_face(dir: Vector3) -> void:
 	face_yaw = atan2(-dir.x, -dir.z)
 	has_face = true
 	player.face_now(face_yaw)
-
-
-## 对方刃上离我胸口最近的点；太远就拉回到身前，保证两刃在画面里真的磕在一起
-func _clash_point(src: Node3D) -> Vector3:
-	var base_y := player.global_position.y
-	var chest := player.global_position + Vector3(0.0, 1.1, 0.0) + _forward() * 0.3
-	if not _has_blade(src):
-		return chest + _forward() * 0.3       # QA BUG-04：来源没有刃（未知 / 没有刀的东西）：就磕在身前
-	var hand: Vector3 = src.blade_hand()
-	var tip: Vector3 = src.blade_tip()
-	var c := Geometry3D.get_closest_point_to_segment(chest, hand, tip)
-	var off := c - chest
-	if off.length() > 0.7:
-		c = chest + off.normalized() * 0.7
-	c.y = clampf(c.y, base_y + 0.75, base_y + 1.65)
-	return c
-
-
-func _on_parry(src: Node3D, info: Dictionary, dir: Vector3) -> void:
-	_snap_face(dir)
-	var heavy: bool = info.get("heavy", false)
-	var c := _clash_point(src)
-	var p := rig.aim_pose(Poses.get_pose("guard"), c)
-	rig.snap(p, [[0.15, p, 0], [0.36, Poses.get_pose("guard"), 2]])
-	rig.apply(0.0)
-	_enter(M.DEFLECT)
-	_state_dur = 0.36
-	_push_v = -dir * 1.6
-	var air := airborne()
-	if air:
-		# 空中弹反：被磕开的力把自己往上托一下，空斩次数重置，给反击留出时间
-		_pop = 4.0
-		_air_slashes = 0
-	_add_posture(float(info.get("parry_self", 3.0)))
-	Vfx.blade_clash(c, -dir, 1.25 if heavy or air else 1.0)
-	Combat.hitstop(0.12 if heavy or air else 0.1, 0.0)
-	Sfx.play("clash", 0.0, 0.85 if heavy else 1.0)
-	player.cam.add_trauma(0.28)
-	player.cam.push_in(0.06)
-	combat_event.emit("parry", {"heavy": heavy, "contact": c, "air": air})
-
-
-func _on_block(src: Node3D, info: Dictionary, dir: Vector3) -> void:
-	_snap_face(dir)
-	var c := _clash_point(src)
-	var p := rig.aim_pose(Poses.get_pose("guard"), c)
-	p["ln"] = -0.08
-	rig.snap(p, [[0.12, p, 0], [0.26, Poses.get_pose("guard"), 2]])
-	rig.apply(0.0)
-	_enter(M.BLOCKED)
-	_state_dur = 0.24
-	_push_v = -dir * 2.6
-	Vfx.blade_clash(c, -dir, 0.65)
-	Combat.hitstop(0.06)
-	Sfx.play("block", -1.0)
-	player.cam.add_trauma(0.18)
-	combat_event.emit("block", {"contact": c})
-	_add_posture(float(info.get("block_pst", 20.0)))
 
 
 func _on_hurt(src: Node3D, info: Dictionary, dir: Vector3) -> void:

@@ -270,7 +270,7 @@ const RET_HIT_R := 0.8             # 回手路上判定的半径
 const RET_U := 0.4                 # 召矛 / 归矛路上的轻击
 ## 真人确认的证据：木偶姿势名的前缀
 const EVID_YES := ["f_hurt", "f_blown"]
-const EVID_NO := ["f_guard", "f_swat"]
+const EVID_NO := ["ck_parry", "cg_parry", "f_swat"]
 
 # ================================================================ 四、两个时钟 / 输入
 
@@ -279,7 +279,7 @@ const EVID_NO := ["f_guard", "f_swat"]
 ##（0.24 秒的门槛变 0.30），和同一节「24 帧下真实时刻相差 ≤ 0.05 秒」的断言矛盾，所以这里只挡截图存盘那种长帧。
 const RDT_MAX := 0.1
 const BUF := 0.30                  # 按键缓冲（真实秒）
-const HOLD_T := 0.24               # 点按 / 长按的分界（真实秒，= air_melee.HOLD_T）
+const HOLD_T := 0.24               # 点按 / 长按的分界（真实秒）
 const HOLD_HINT := 0.12            # 按到这会儿掌前先冒光屑提示
 const STICK_DEAD := 0.35           # 摇杆死区（S5 换靶）
 const STICK_PUSH := 0.5            # 「推了摇杆」的门槛（回闪 / S4 方向）

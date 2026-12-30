@@ -1,9 +1,34 @@
 {
 	"id": "map_shibuya",
 	"version": "dev",
-	"map_version": "b5ce1b6886b8cdd1",
-	"kind": "data",
-	"deps": [],
+	"map_version": "18b9d3ad1659bda7",
+	"kind": "mixed",
+	"deps": [
+		"mob_city_tokyo",
+		"mob_golem",
+		"mob_raids",
+		"mob_shibuya"
+	],
+	"warmup": [
+		"shaders/city_bldg.gdshader",
+		"shaders/city_bldg_dk.gdshader",
+		"shaders/city_dk.gdshader",
+		"shaders/cb_veins.gdshader",
+		"shaders/hb_city.gdshader",
+		"shaders/hb_paving.gdshader",
+		"shaders/hb_fittings.gdshader",
+		"shaders/hb_skyline.gdshader",
+		"shaders/hb_canopy.gdshader",
+		"shaders/hb_hama.gdshader",
+		"shaders/hb_tide.gdshader",
+		"shaders/hb_detail.gdshader",
+		"shaders/hb_detail_dk.gdshader",
+		"shaders/hb_signal.gdshader",
+		"shaders/hb_ac.gdshader",
+		"shaders/hb_tread.gdshader",
+		"shaders/hb_panes.gdshader",
+		"shaders/hb_platform.gdshader"
+	],
 	"required": [
 		"data/grid_layers.bin",
 		"data/ground_mesh.bin",
@@ -16,9 +41,13 @@
 		"data/coast.bin",
 		"data/machi.bin",
 		"data/cu_sites.bin",
-		"data/life.bin",
 		"data/hero.bin",
-		"data/points.json"
+		"data/points.json",
+		"data/hb_grade.bin",
+		"data/hb_spans.bin",
+		"data/hb_retail.bin",
+		"data/room_city.bin",
+		"data/room_mesh.bin", "data/wm_city.json"
 	],
 	"owner": "涩谷城市战",
 	"note": "PF-63：进图队列要同步读取这些 A 类文件，required data/ 会先校验，再由 Content.file_path 提供可定位的路径。PF-67 继续整理专属资源与包声明。"

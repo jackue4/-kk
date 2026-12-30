@@ -13,8 +13,8 @@ extends "res://scripts/inherit/kit_inherit.gd"
 ##     press(i) / release(i)   → 模块 press(i) -> bool（true = 吞掉这一下：终结操控中再按 R = 提前掷）/ release(i)
 ##     _layer_fx               → on_fx(tag, phase, id, data)（招式归属的模块先收，其余模块也收）
 ##     _layer_proj             → on_proj(kind, id, t) -> bool（归属模块先，true = 接了）
-##     m1_press / m1_release / m1_chain / on_charge_release(k, kind) → 同名（lz_m1 一写上 m1_press，kit 的 m1_press 就一律返回 true、
-##                               m1_chain 兜底 ["lz48_m1a"]、on_charge_release 一律 true；别的模块的 m1_press 返回 true = 吞掉这一下，如终结操控中按攻 = 掷）
+##     m1_press / m1_release / m1_chain → 同名（lz_m1 一写上 m1_press，kit 的 m1_press 就一律返回 true、
+##                               m1_chain 兜底 ["lz48_m1a"]；别的模块的 m1_press 返回 true = 吞掉这一下，如终结操控中按攻 = 掷）
 ##     blink_press / jump_press → 同名 -> bool（第一个 true）
 ##     drive_move(dt, want)    → drive(dt, want) -> Variant（第一个 Vector3）
 ##     cam_req()               → cam() -> Dictionary（final > m1 > charge > skills > blink > sky 第一个非空）
@@ -377,7 +377,7 @@ func _down_now() -> bool:
 		return true
 	var a: Node = player.air
 	var st: int = a.state
-	return st == a.A.HURT or st == a.A.BLOWN or st == a.A.CRUSH or st == a.A.DOWN or st == a.A.GRABBED or st == a.A.DEAD
+	return st == a.A.HURT or st == a.A.BLOWN or st == a.A.DOWN or st == a.A.GRABBED or st == a.A.DEAD
 
 
 ## 闪现回充 ×DASH_REGEN_K（player.gd 每帧 dash_n += dt / DASH_REGEN、封顶 DASH_MAX：这里补差额）；
@@ -1229,7 +1229,7 @@ func _layer_proj(kind: String, move_id: String, t: Node3D) -> void:
 	_any(_owner_first(move_id), "on_proj", [kind, move_id, t])
 
 
-# ---- 换 M1（三层保险：m1_press 一律 true、m1_chain 兜底表、on_charge_release 一律 true）
+# ---- 换 M1（两层保险：m1_press 一律 true、m1_chain 兜底表）
 
 func m1_press() -> bool:
 	if not _fruit_on() or _locked():
@@ -1252,13 +1252,6 @@ func m1_chain() -> Array:
 		if r is Array and not (r as Array).is_empty():
 			return r
 	return [IDS.MV_S1]
-
-
-func on_charge_release(k: float, kind: String) -> bool:
-	if not _fruit_on() or not _m1_has:
-		return super.on_charge_release(k, kind)
-	_any(IDS.ORDER_INPUT, "on_charge_release", [k, kind])
-	return true
 
 
 # ---- 锁 / 受击

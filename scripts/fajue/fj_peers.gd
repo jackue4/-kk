@@ -94,6 +94,8 @@ func _update(who: Node3D, dir: Vector3, st: Dictionary) -> void:
 	var id := who.get_instance_id()
 	var e: Dictionary = _w.get(id, {})
 	if e.is_empty() or not is_instance_valid(e.get("wheel")):
+		if int(st["total"]) <= 0:
+			return      # 他的诀盘收着，本来也没画
 		var w: Node3D = FjWheel.new()
 		w.set("who", who)
 		w.set("center_fn", Callable(who, "center"))

@@ -2,7 +2,7 @@ extends RefCounted
 ## 局域网在场（lan_presence.gd）的双开自检（2026-11-23）。同一台电脑开两个窗口：
 ##   `-- --hub-shot --lan-test=a` 和 `-- --hub-shot --lan-test=b`（hub_hall.gd 的 selftest 开头分流过来）
 ## 两边都以「第一次看见对方」为零点对表，按同一条时间线走：
-##   主城互见（站定、名牌）→ a 挪位置 / 走一段，b 那边的木偶跟不跟 → a 进灵田（b 这边应消失）→ b 也进灵田（又互见）→ 都回主城
+##   主城互见（站定、名牌）→ a 挪位置 / 走一段，b 那边的木偶跟不跟
 ##   → 两人上同一座擂台配上对决（对手只画一个：擂台那条连接的木偶，在场的那个不画）→ a 打倒 b，收场后又互见
 ##   → （--lan-raid）a 进涩谷（常驻世界，main._enter_level）；b 等 a 进了图打印局域网名单，再进同一张图，两边在图里互见
 ##   → b 退出，a 这边应看到人数归零
@@ -115,29 +115,12 @@ static func run(hub, role: String) -> void:
 		await _at(hub, 11.0)
 		pu = pres.puppet_of(nm)
 		_say(role, "a 往北走了两秒：木偶现在在 %s（和 a 自己打印的位置对一下）" % (str(pu.global_position.snapped(Vector3.ONE * 0.1)) if pu != null else "-"))
-	# 3) 灵田：a 先进（b 这边应消失），b 再进（又互见），再都回主城
-	if is_a:
-		await _at(hub, 12.0)
-		hub.call("_through", hub.get("_portal_town"), "farm")
-	await _at(hub, 14.5)
-	o = _other(pres)
-	_say(role, "a 进了灵田：我在%s，对方记为在%s；对方的木偶看得见=%s（b 这边应为 false）；局域网名单：%s" % [str(pres.WHERE_NAMES[pres.my_where()]),
-			str(pres.WHERE_NAMES[int(o.get("where", 0))]), pres.shown(nm), pres.roster_text().replace("\n", " / ")])
-	if not is_a:
-		hub.call("_through", hub.get("_portal_town"), "farm")
-	await _at(hub, 16.5 if not is_a else 17.0)
-	_say(role, "两人都在灵田：对方的木偶看得见=%s（应为 true）" % pres.shown(nm))
-	await _shot(hub, "%s_2_farm" % role)
-	await _at(hub, 17.6)
-	hub.call("_through", hub.get("_portal_farm"), "town")
-	await _at(hub, 19.5)
-	_say(role, "都回到主城：对方的木偶看得见=%s（应为 true）" % pres.shown(nm))
-	# 4) 擂台：两人上同一座，配上对决
+	# 3) 擂台：两人上同一座，配上对决
 	# a 先上台（b 这时还在台下看：a 的名牌应带「寻找对手」），b 晚两秒再上
-	await _at(hub, 20.0)
+	await _at(hub, 12.0)
 	_put(hub, Arena.center(0) + (Vector3(-3.0, 0.1, 5.0) if is_a else Vector3(Arena.R + 12.0, -Arena.H + 0.1, 7.0)))
 	hub.cam.snap(PI * 0.5 if is_a else PI * 0.5, -0.2, 9.0)
-	await _at(hub, 21.8)
+	await _at(hub, 13.8)
 	o = _other(pres)
 	pu = pres.puppet_of(nm)
 	_say(role, "a 先站上白虎擂：对方的木偶看得见=%s，名牌「%s」（b 这边看到的应带「寻找对手」）" % [pres.shown(nm), str((pu.get("_tag") as Label3D).text) if pu != null else ""])
@@ -159,7 +142,7 @@ static func run(hub, role: String) -> void:
 	await _until(hub, func() -> bool: return duel.phase == duel.Ph.IDLE, 60.0)
 	await _wait(hub, 1.0)
 	_say(role, "对决收场（结果 %s）：在场的木偶又看得见=%s（应为 true）" % [duel.last_result, pres.shown(nm)])
-	# 5) 副本：a 先进涩谷（常驻世界）；b 等 a 进了图再进同一张图。
+	# 4) 副本：a 先进涩谷（常驻世界）；b 等 a 进了图再进同一张图。
 	# 这一段走的是正式的副本联机端口：局域网里要是有人正开着房间，自检的窗口会进到他们的房间里——默认不跑，加 --lan-raid 才跑
 	if not OS.get_cmdline_user_args().has("--lan-raid"):
 		await _wait(hub, 3.0 if is_a else 1.0)

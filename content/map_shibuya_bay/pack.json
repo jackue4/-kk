@@ -1,0 +1,31 @@
+{
+	"id": "map_shibuya_bay",
+	"version": "dev",
+	"kind": "mixed",
+	"deps": [],
+	"required": [
+		"data/haru_dress.bin",
+		"data/haru_finish.bin",
+		"data/hb_boulevard.bin",
+		"data/hb_caps.bin",
+		"data/hb_center.bin",
+		"data/hb_city.bin",
+		"data/hb_fair.bin",
+		"data/hb_festival.bin",
+		"data/hb_field.bin",
+		"data/hb_girder.bin",
+		"data/hb_hama.bin",
+		"data/hb_hills.bin",
+		"data/hb_incline.bin",
+		"data/hb_kerb.bin",
+		"data/hb_lod.bin",
+		"data/hb_platform.bin",
+		"data/hb_plaza.bin",
+		"data/hb_rim.bin",
+		"data/hb_summit.bin",
+		"data/hb_tide.bin",
+		"data/hb_trails.bin"
+	],
+	"owner": "涩谷城市战",
+	"note": "晴湾、春日樱丘的数据和贴图。联机核心房不取。保留 map_shibuya 下的烘焙源和导入路径，由导出器分包。"
+}

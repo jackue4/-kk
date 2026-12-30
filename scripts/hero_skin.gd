@@ -25,6 +25,8 @@ extends Node3D
 ## （法线磨平的影子网格，开着才有）、挨打溅的碎块颜色、眨眼、头发和腰间挂饰随速度往后飘。
 ## 故意不写 class_name：用 preload 引用。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const BODY_SH := preload("res://shaders/hero_skin.gdshader")
 const LINE_SH := preload("res://shaders/hero_skin_outline.gdshader")
 
@@ -247,6 +249,7 @@ const SKINS := {
 const RUN_RATE_MIN := 0.62    # 原生跑步的播放速度：慢走时放到这么慢，跑满速（voxel_hero 的 _move = 1）时原速
 const FADE_IN := 9.0          # 原生动画淡入 / 淡出的快慢（每秒）：让位给招式要快
 const FADE_OUT := 20.0
+const CUT_W := 0.999999       # 原生动画的份额到了这么多就当占满（和真正的 1 差的不到骨骼本身的浮点误差），走 _play_cut 直接提交
 
 static var _prof := {}        # 皮肤名 → 量好的比例（空表 = 这个皮肤用不了）
 static var _smooth := {}      # 网格 → 法线磨平的副本（描边用）
@@ -264,17 +267,20 @@ var key := ""
 var _sk: Skeleton3D
 var _inv := Transform3D.IDENTITY      # 角色空间 → 骨架空间
 # 跟着关节走的骨骼（父在前）：骨骼下标 / 关节节点 / 对齐后的静止朝向 / 上一级在表里的下标；
-# 每帧算出来的：关节相对角色根的变换 / 关节要这根骨骼到的位置（骨架空间）
+# 每帧算出来的：关节的变换（骨架空间）/ 关节要这根骨骼到的位置（骨架空间）
 var _mb := PackedInt32Array()
 var _mn: Array[Node3D] = []
-var _ma: Array[Basis] = []
 var _mp := PackedInt32Array()
+var _mt: Array[Transform3D] = []      # 对齐后的静止朝向
 var _gh: Array[Transform3D] = []
 var _gb: Array[Transform3D] = []
-# 飘动的骨骼：骨骼下标 / 静止的本地旋转 / 父骨骼的静止朝向（角色空间）/ 幅度 / 在链上第几节
+# 飘动的骨骼：骨骼下标 / 静止的本地旋转 / 父骨骼的静止朝向（角色空间）/ 幅度 / 在链上第几节 / 链长 / 平时后扬 / 父骨骼朝向的四元数和它的逆 / 朝向乘上静止旋转
 var _sway: Array = []
 # 飘动骨骼的静止基底在装配时就已确定，对照时继续在摆骨循环里求逆。
-static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+# 总开关与单项对照需共用PF-98b 的取值。
+static var _pf98b_base: bool = PerfFlags.baseline("PF-98b")
+# PF-182：原生动画占满的那半身不再逐根绕矩阵。对照时全程走 sync 里的老写法
+static var _pf182_base: bool = PerfFlags.baseline("PF-182", OS.get_cmdline_user_args())
 var _mats: Array[ShaderMaterial] = []
 var _meshes: Array[MeshInstance3D] = []
 var _face_mat: ShaderMaterial
@@ -309,6 +315,18 @@ var _snap_frame := -1
 var _need_g := PackedByteArray()
 var _still := PackedByteArray()
 var _posed := PackedByteArray()
+var _posed_any := false       # 上一次有没有把没人管的骨骼摆成原生动画的样子（有就得整副再走一遍摆回去）
+var _ids := PackedInt32Array()        # 全部骨骼
+var _ids_act := PackedInt32Array()    # 没播原生动画时真要摆的那些
+var _ids_far := PackedInt32Array()    # 远处的人：头发和挂饰也停住，只跟关节
+# PF-182 直接提交（见 sync 开头）。_cut_*：这半身的定值骨骼现在摆成了哪段片段的样子（0 = 没走直通 / 1 = 待机 / 2 = 跑步），只要哪一帧走了老写法就归 0
+var _cut_up := 0
+var _cut_leg := 0
+var _ids_low := PackedInt32Array()    # 下半身的骨骼（父在前）
+var _mi_all := PackedInt32Array()     # 跟随表的下标：全部 / 下半身的 / 上半身的
+var _mi_low := PackedInt32Array()
+var _mi_up := PackedInt32Array()
+var _snap_ok := false         # 这一帧 animate() 之后有没有记转角（人在空中时原生动画没份，不用记）
 var _lod_dt := 0.0            # 离镜头远、隔几帧才摆一次骨骼时攒下的时间
 var _lod_id := 0
 
@@ -417,7 +435,9 @@ static func profile(skin: String) -> Dictionary:
 	var def: Dictionary = SKINS[skin]
 	var ps := _scene(skin)
 	if ps == null:
-		push_warning("hero_skin: 没有模型 " + str(def["scene"]))
+		# 网页有意排除实验角色，指定该皮肤时按空配置回退，其他模型缺失仍要告警。
+		if skin != "sunbringer" or not OS.has_feature("web"):
+			push_warning("hero_skin: 没有模型 " + str(def["scene"]))
 		return p
 	var root: Node3D = null
 	if ps != null:
@@ -618,6 +638,14 @@ func attach(h: Node3D, skin: String) -> bool:
 		_sway_of[b] = -1
 	for i in _mb.size():
 		_map_of[int(_mb[i])] = i
+		_mi_all.append(i)
+		if _upper[int(_mb[i])] == 1:
+			_mi_up.append(i)
+		else:
+			_mi_low.append(i)
+	for clip: Array in [_clip_idle, _clip_run]:
+		if clip.size() == 3:      # 同一个皮肤的几个人共用一张片段表，第一个人算好就都有了
+			clip.append([_cut(clip, 0), _cut(clip, 1)])
 
 	# 陨落碎裂用的小格（Vfx.shatter 按关节上的 vox_cells 拆块）
 	var cubes: Dictionary = def.get("cubes", {})
@@ -646,12 +674,21 @@ func attach(h: Node3D, skin: String) -> bool:
 			var pg := (xf * _sk.get_bone_global_rest(par)).basis.orthonormalized() if par >= 0 else Basis.IDENTITY
 			_sway_of[b] = _sway.size()
 			_sway.append([b, _sk.get_bone_rest(b).basis.get_rotation_quaternion(), pg, float(row[2]), j, names.size(),
-					float(row[3]) if row.size() > 3 else 0.03, Basis.IDENTITY if _pf98b_base else pg.inverse()])
+					float(row[3]) if row.size() > 3 else 0.03, pg.get_rotation_quaternion(), pg.get_rotation_quaternion().inverse(),
+					pg.get_rotation_quaternion() * _sk.get_bone_rest(b).basis.get_rotation_quaternion()])
 	# 省算的表：从后往前走一遍（子骨骼排在父骨骼后面），下面有跟随关节的骨骼的，全局变换每帧都要算
 	for b in range(_nb - 1, -1, -1):
 		_still[b] = 1 if _map_of[b] < 0 and _sway_of[b] < 0 else 0
 		if (_map_of[b] >= 0 or _need_g[b] == 1) and _par[b] >= 0:
 			_need_g[int(_par[b])] = 1
+	for b in _nb:
+		_ids.append(b)
+		if _upper[b] == 0:
+			_ids_low.append(b)
+		if _still[b] == 0 or _need_g[b] == 1:
+			_ids_act.append(b)
+		if _map_of[b] >= 0 or _need_g[b] == 1:
+			_ids_far.append(b)
 	_lod_id = randi() % 4
 
 	# 材质：同一张贴图一份，都是这个人自己的（受击闪白 / 化光各管各的）
@@ -704,7 +741,7 @@ func _bind(b: int, node: Node3D, parent_i: int, xf: Transform3D, rest_dir: Vecto
 			align = Basis(axis.normalized(), rest_dir.angle_to(Vector3.DOWN))
 	_mb.append(b)
 	_mn.append(node)
-	_ma.append(align * rest)
+	_mt.append(Transform3D(align * rest, Vector3.ZERO))
 	_mp.append(parent_i)
 	return _mb.size() - 1
 
@@ -714,10 +751,52 @@ func _bind(b: int, node: Node3D, parent_i: int, xf: Transform3D, rest_dir: Vecto
 var manual := false
 
 
-## manual 时由外面调：攒下的时间一起推（不再看镜头远近，远近分档由调用方定）
-func tick(dt: float) -> void:
+## manual 时由外面调：攒下的时间一起推（不再看镜头远近，远近分档由调用方定）。far = 远得看不清头发和挂饰，只跟关节
+func tick(dt: float, far := false) -> void:
 	_lod_dt = 0.0
-	_body_tick(dt)
+	_body_tick(dt, far)
+
+
+## 投不投影子（手机档别人的镜像不投，见 remote_player）。描边那一份本来就不投
+func set_cast(on: bool) -> void:
+	for mi in _meshes:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+# 镜头这一帧的取景，全场共用一份。手机 / 网页上画面外的人和怪隔几帧才摆一次姿势，转进画面当帧就摆
+static var _v_frame := -1
+static var _v_vp: Viewport = null
+static var _v_at := Vector3.ZERO
+static var _v_back := Vector3.BACK
+static var _v_right := Vector3.RIGHT
+static var _v_tan := 1.0
+# 只给手机 / 网页：电脑选了低 / 中 / 高档时 Vfx.lite 也开着，那边照旧
+static var _lean: bool = OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
+
+
+## n 离镜头 10 米外，而且整个在画面左右两侧或背后（往外多让 pad 米）。不在主画面里的（界面里的小人）一律不算
+static func off_view(n: Node3D, pad: float) -> bool:
+	var f := Engine.get_process_frames()
+	if f != _v_frame:
+		_v_frame = f
+		_v_vp = n.get_tree().root
+		var cam := _v_vp.get_camera_3d()
+		if cam == null or cam.projection != Camera3D.PROJECTION_PERSPECTIVE:
+			_v_vp = null
+		else:
+			var b := cam.global_basis
+			_v_at = cam.global_position
+			_v_back = b.z
+			_v_right = b.x
+			var sz := _v_vp.get_visible_rect().size
+			_v_tan = tan(deg_to_rad(cam.fov * 0.5)) * maxf(sz.x / maxf(sz.y, 1.0), 1.0) * 1.1
+	if _v_vp == null:
+		return false
+	var d := n.global_position - _v_at
+	if d.length_squared() < 100.0:
+		return false
+	var ahead := -d.dot(_v_back)
+	return (ahead < -pad or absf(d.dot(_v_right)) > maxf(ahead, 0.0) * _v_tan + pad) and n.get_viewport() == _v_vp
 
 
 func _process(dt: float) -> void:
@@ -728,14 +807,34 @@ func _process(dt: float) -> void:
 	var cam3 := get_viewport().get_camera_3d()
 	if cam3 != null:
 		var d2 := cam3.global_position.distance_squared_to(global_position)
-		if d2 > 2025.0 and (Engine.get_process_frames() + _lod_id) % (2 if d2 < 10000.0 else 4) != 0:
+		var every := 1 if d2 <= 2025.0 else (2 if d2 < 10000.0 else 4)
+		if every < 4 and d2 > 100.0 and _lean and Vfx.lite and off_view(self, 4.0):
+			every = 4
+		if every > 1 and (Engine.get_process_frames() + _lod_id) % every != 0:
 			return
 	dt = _lod_dt
 	_lod_dt = 0.0
 	_body_tick(dt)
 
 
-func _body_tick(dt: float) -> void:
+# 只由同房复用的标准镜像调用。上一人的动作混合和骨骼分档余量必须在首个可见帧前清零。
+func reset_room_pose() -> void:
+	_t = 0.0
+	_flow = 0.0
+	_idle_t = 0.0
+	_run_t = 0.0
+	_hero_t = 0.0
+	_w_up = 0.0
+	_w_leg = 0.0
+	_run_k = 0.0
+	_lod_dt = 0.0
+	if _blink_tex != null:
+		_face_mat.set_shader_parameter("albedo_tex", _face_tex)
+		_blink = 2.2
+	sync()
+
+
+func _body_tick(dt: float, far := false) -> void:
 	_t += dt
 	if _blink_tex != null:
 		_blink -= dt
@@ -747,21 +846,26 @@ func _body_tick(dt: float) -> void:
 	if hero != null:
 		_flow = lerpf(_flow, clampf(float(hero.get("_stream")), 0.0, 1.3), 1.0 - exp(-10.0 * dt))
 		_tick_native(dt)
-	sync()
+	sync(far)
 
 
 ## voxel_hero.animate() 摆完基础动作（走 / 站 / 腾空 / 御空）后调：记下各关节此刻的转角。
 ## 这一帧后面要是有别的脚本再动关节（招式、施法、打坐……），sync 时一对就知道，那一组关节就不让原生动画插手
 func mark() -> void:
+	_snap_frame = Engine.get_process_frames()
+	# 没有原生片段，或人在空中（_tick_native 里 ground 算出来必是 0），记了也用不上
+	_snap_ok = not (_clip_run.is_empty() and _clip_idle.is_empty()) \
+			and (1.0 - float(hero.get("_air"))) * (1.0 - float(hero.get("_ride"))) > 0.45
+	if not _snap_ok:
+		return
 	for i in _mn.size():
 		_snap[i] = _mn[i].rotation
-	_snap_frame = Engine.get_process_frames()
 
 
 ## 这一组关节（上半身 / 下半身）在 animate() 之后被别人动过没有
 func _touched(upper: bool) -> bool:
-	for i in _mn.size():
-		if (_upper[int(_mb[i])] == 1) == upper and not _mn[i].rotation.is_equal_approx(_snap[i]):
+	for i in (_mi_up if upper else _mi_low):
+		if not _mn[i].rotation.is_equal_approx(_snap[i]):
 			return true
 	return false
 
@@ -778,10 +882,11 @@ func _tick_native(dt: float) -> void:
 		ground = smoothstep(0.45, 0.95, ground)
 		var move := clampf(float(hero.get("_move")), 0.0, 1.0)
 		mv = smoothstep(0.03, 0.3, move) if not _clip_run.is_empty() else 0.0
-		if not _touched(true) and (mv > 0.0 or not _clip_idle.is_empty()):
-			tu = ground
-		if not _touched(false):
-			tl = ground * mv
+		if _snap_ok and ground > 0.0:
+			if (mv > 0.0 or not _clip_idle.is_empty()) and not _touched(true):
+				tu = ground
+			if mv > 0.0 and not _touched(false):
+				tl = ground * mv
 		# 片段各走各的钟，用的是角色自己的时间（顿帧 / 慢动作时跟着慢）
 		var ht := float(hero.get("_t"))
 		var d := clampf(ht - _hero_t, 0.0, 0.1)
@@ -805,27 +910,135 @@ func _sample(clip: Array, b: int, time: float) -> Transform3D:
 			a.position_track_interpolate(pt, time) if pt >= 0 else rest.origin)
 
 
+## 一段片段里某半身（0 = 下 / 1 = 上）的骨骼分成三摞：每帧要采样的旋转、每帧要采样的位移、整段不动的定值。
+## 定值 = 没有轨道（就是静止值）或者各个关键帧一模一样，只在切到这段片段时摆一次
+func _cut(clip: Array, half: int) -> Array:
+	var a := clip[0] as Animation
+	var pos: PackedInt32Array = clip[1]
+	var rot: PackedInt32Array = clip[2]
+	var rb := PackedInt32Array()
+	var rt := PackedInt32Array()
+	var pb := PackedInt32Array()
+	var pt := PackedInt32Array()
+	var sq: Array = []      # [骨骼, 旋转]
+	var sp: Array = []      # [骨骼, 位置]
+	for b in _nb:
+		if int(_upper[b]) != half:
+			continue
+		if rot[b] < 0:
+			sq.append([b, _rest[b].basis.get_rotation_quaternion()])
+		elif _track_const(a, rot[b]):
+			sq.append([b, a.rotation_track_interpolate(rot[b], 0.0)])
+		else:
+			rb.append(b)
+			rt.append(rot[b])
+		if pos[b] < 0:
+			sp.append([b, _rest[b].origin])
+		elif _track_const(a, pos[b]):
+			sp.append([b, a.position_track_interpolate(pos[b], 0.0)])
+		else:
+			pb.append(b)
+			pt.append(pos[b])
+	return [rb, rt, pb, pt, sq, sp]
+
+
+static func _track_const(a: Animation, t: int) -> bool:
+	var n := a.track_get_key_count(t)
+	if n == 0:
+		return false
+	var v: Variant = a.track_get_key_value(t, 0)
+	for i in range(1, n):
+		if a.track_get_key_value(t, i) != v:
+			return false
+	return true
+
+
+## 原生动画占满的那半身：片段里采到的本地姿势原样交给骨架。老写法是先算一遍跟关节的姿势、再按份额 1 把它整个盖掉，
+## 中间的求逆、插值、四元数和矩阵来回转都白做。fresh = 刚切到这段片段，定值的那些要摆一次
+func _play_cut(clip: Array, half: int, time: float, fresh: bool) -> void:
+	var a := clip[0] as Animation
+	var c: Array = (clip[3] as Array)[half]
+	var rb: PackedInt32Array = c[0]
+	var rt: PackedInt32Array = c[1]
+	for i in rb.size():
+		_sk.set_bone_pose_rotation(rb[i], a.rotation_track_interpolate(rt[i], time))
+	var pb: PackedInt32Array = c[2]
+	var pt: PackedInt32Array = c[3]
+	for i in pb.size():
+		_sk.set_bone_pose_position(pb[i], a.position_track_interpolate(pt[i], time))
+	if not fresh:
+		return
+	for e: Array in c[4]:
+		_sk.set_bone_pose_rotation(int(e[0]), e[1])
+	for e: Array in c[5]:
+		_sk.set_bone_pose_position(int(e[0]), e[1])
+	for b in _nb:
+		if int(_upper[b]) == half and _still[b] == 1:
+			_posed[b] = 1      # 和老写法一样记上，退出原生动画时好摆回静止值
+
+
 ## 把骨骼摆好。每帧在所有摆姿势的脚本之后做一次（process_priority）。
 ## 整副骨骼从根往下走一遍：跟随关节的骨骼先算出「关节要它在哪」，飘动的骨骼算出飘动，其余是静止值；
 ## 再按这一组（上 / 下半身）原生动画占的份额往片段的姿势上靠。原生份额是 0 的时候（出招、腾空、御空）就是纯粹跟关节。
-func sync() -> void:
+## far（只给手机档远处的镜像用）：头发和挂饰停住，没人管的骨骼也不跟原生动画。
+func sync(far := false) -> void:
 	if _sk == null:
 		return
-	for i in _mb.size():
-		var p := int(_mp[i])
-		var th: Transform3D = _mn[i].transform if p < 0 else _gh[p] * _mn[i].transform
+	# PF-182：站着（上半身待机占满）和跑起来（全身跑步占满）是最常见的两种，这半身直接提交片段的姿势。
+	# 两段片段正在互相淡、份额没到顶、远处的人、对照档都照老写法。上半身没占满时下半身也不走（脊柱挂在髋上，要它的全局变换）
+	var mi_ids := _mi_all
+	var low_only := false
+	var role := 0
+	if _w_up > CUT_W and not far and not _pf182_base:
+		if _clip_idle.is_empty() or _run_k >= 0.998:
+			role = 2
+		elif _clip_run.is_empty() or _run_k <= 0.002:
+			role = 1
+	if role > 0:
+		_sway_rest = false
+		var clip := _clip_run if role == 2 else _clip_idle
+		_play_cut(clip, 1, _run_t if role == 2 else _idle_t, _cut_up != role)
+		_cut_up = role
+		if _w_leg > CUT_W:
+			_play_cut(_clip_run, 0, _run_t, _cut_leg != 2)
+			_cut_leg = 2
+			_posed_any = true
+			return
+		_cut_leg = 0
+		low_only = true
+		mi_ids = _mi_low
+	else:
+		_cut_up = 0
+		_cut_leg = 0
+	# 关节的变换从头就带着「角色空间 → 骨架空间」往下乘，每根少转两道
+	for i in mi_ids:
+		var p := _mp[i]
+		var th: Transform3D = (_inv if p < 0 else _gh[p]) * _mn[i].transform
 		_gh[i] = th
-		_gb[i] = _inv * Transform3D(th.basis * _ma[i], th.origin)
+		_gb[i] = th * _mt[i]
 	var s := _flow
 	var up_idle := not _clip_idle.is_empty() and _run_k < 0.998
 	var up_run := not _clip_run.is_empty() and _run_k > 0.002
 	var nat_up := _w_up > 0.002
 	var nat_leg := _w_leg > 0.002
-	for b in _nb:
+	var still_up := nat_up and not far
+	var still_leg := nat_leg and not far
+	var ids := _ids
+	if not (_posed_any or still_up or still_leg):
+		ids = _ids_far if far else _ids_act
+	if low_only:
+		ids = _ids_low
+	elif not (_posed_any or nat_up or nat_leg or _pf98b_base):
+		# 出招、腾空、御空、远处的人：原生动画一点份都没有，没人管的骨骼也都在静止值上
+		_sync_joints(ids, s, far)
+		return
+	_sway_rest = false
+	_posed_any = still_up or still_leg
+	for b in ids:
 		var par := int(_par[b])
 		var m := int(_map_of[b])
 		var loc: Transform3D
-		if _still[b] == 1 and not (nat_up if _upper[b] == 1 else nat_leg):
+		if _still[b] == 1 and not (still_up if _upper[b] == 1 else still_leg):
 			# 没人管的骨骼（锁骨、脖子、牛角……），这会儿也没播原生动画：就是静止值，不用每帧去摆。
 			# 刚才被原生动画摆过的摆回去一次；下面有跟随关节的骨骼的，全局变换照算
 			if _posed[b] == 1:
@@ -846,9 +1059,17 @@ func sync() -> void:
 			var back := -(float(e[6]) + s * 0.85) * amp / float(n) * (1.0 + 0.35 * float(j))
 			var q := Quaternion(Vector3.RIGHT, back + sin(_t * (4.2 + 0.7 * float(j)) - 0.9 * float(j)) * (0.02 + 0.07 * s) * amp) \
 					* Quaternion(Vector3.BACK, sin(_t * 2.7 + 1.3 * float(j)) * 0.04 * (0.4 + s) * amp)
-			var pg: Basis = e[2]
-			var pg_inv: Basis = pg.inverse() if _pf98b_base else e[7]
-			loc = Transform3D(Basis((pg_inv * Basis(q) * pg).get_rotation_quaternion() * (e[1] as Quaternion)), _rest[b].origin)
+			if _pf98b_base:
+				var pg: Basis = e[2]
+				loc = Transform3D(Basis((pg.inverse() * Basis(q) * pg).get_rotation_quaternion() * (e[1] as Quaternion)), _rest[b].origin)
+			else:
+				# 同一个转法用四元数算；没有原生动画要掺、下面也没挂跟随骨骼时直接交上去，不绕矩阵
+				var rot: Quaternion = (e[8] as Quaternion) * q * (e[7] as Quaternion) * (e[1] as Quaternion)
+				if _need_g[b] == 0 and not (nat_up if _upper[b] == 1 else nat_leg):
+					_sk.set_bone_pose_position(b, _rest[b].origin)
+					_sk.set_bone_pose_rotation(b, rot)
+					continue
+				loc = Transform3D(Basis(rot), _rest[b].origin)
 		else:
 			loc = _rest[b]
 		if _upper[b] == 1:
@@ -867,9 +1088,52 @@ func sync() -> void:
 			_posed[b] = 1
 		# 只有需要反推本地姿势的跟随骨骼会用祖先的全局变换，纯动画分支只提交本地姿势。
 		if _pf98b_base or _need_g[b] == 1:
-			_g[b] = loc if par < 0 else _g[par] * loc
+			if m >= 0 and not (nat_up if _upper[b] == 1 else nat_leg):
+				_g[b] = _gb[m]      # 纯跟关节的：全局变换就是关节要它到的位置，不用反推完再乘回来
+			else:
+				_g[b] = loc if par < 0 else _g[par] * loc
 		_sk.set_bone_pose_position(b, loc.origin)
 		_sk.set_bone_pose_rotation(b, loc.basis.get_rotation_quaternion())
+
+
+var _sway_rest := false       # 飘动骨骼的位移已经是静止值（上一次也走的这条路）
+
+## sync 里纯粹跟关节那种情况单走一遍，结果和下面那条通用的循环一样，少了一串逐骨骼的判断
+func _sync_joints(ids: PackedInt32Array, s: float, far: bool) -> void:
+	var sk := _sk
+	var fresh := not _sway_rest
+	for b in ids:
+		var par := _par[b]
+		var m := _map_of[b]
+		if m >= 0:
+			var gb := _gb[m]
+			if _need_g[b] == 1:
+				_g[b] = gb
+			if par >= 0:
+				gb = _g[par].affine_inverse() * gb
+			sk.set_bone_pose_position(b, gb.origin)
+			sk.set_bone_pose_rotation(b, gb.basis.get_rotation_quaternion())
+		elif _still[b] == 1:
+			if _need_g[b] == 1:
+				_g[b] = _rest[b] if par < 0 else _g[par] * _rest[b]
+		else:
+			var e: Array = _sway[_sway_of[b]]
+			var amp: float = e[3]
+			var j := float(int(e[4]))
+			var back := -(float(e[6]) + s * 0.85) * amp / float(int(e[5])) * (1.0 + 0.35 * j)
+			var q := Quaternion(Vector3.RIGHT, back + sin(_t * (4.2 + 0.7 * j) - 0.9 * j) * (0.02 + 0.07 * s) * amp) \
+					* Quaternion(Vector3.BACK, sin(_t * 2.7 + 1.3 * j) * 0.04 * (0.4 + s) * amp)
+			var rot: Quaternion = (e[8] as Quaternion) * q * (e[9] as Quaternion)
+			if _need_g[b] == 1:
+				var loc := Transform3D(Basis(rot), _rest[b].origin)
+				_g[b] = loc if par < 0 else _g[par] * loc
+				rot = loc.basis.get_rotation_quaternion()
+			if fresh:
+				sk.set_bone_pose_position(b, _rest[b].origin)
+			sk.set_bone_pose_rotation(b, rot)
+	# 远处的人不碰头发和挂饰，不能说它们已经在静止位上
+	if not far:
+		_sway_rest = true
 
 
 # ---------- 和方块人对应的几个接口（voxel_hero.gd 转过来） ----------
@@ -927,8 +1191,13 @@ func chip_colors() -> Array:
 ## 法线磨平的网格副本（同 shen_shi.gd 的 smooth_mesh）：同一位置上的几个顶点法线取平均，撑出去的壳是连着的；骨骼权重原样带着
 static func _smooth_mesh(src: Mesh) -> Mesh:
 	var id := src.get_instance_id()
-	if _smooth.has(id):
-		return _smooth[id]
+	if not _smooth.has(id):
+		_smooth[id] = smooth_make(src)
+	return _smooth[id]
+
+
+## 现算一份（一万多个顶点，二十几毫秒）。不碰上面那张表，pc_keep.gd 在后台线程里先算好、回主线程再放进表
+static func smooth_make(src: Mesh) -> Mesh:
 	var am := ArrayMesh.new()
 	for si in src.get_surface_count():
 		var arr: Array = src.surface_get_arrays(si)
@@ -949,5 +1218,10 @@ static func _smooth_mesh(src: Mesh) -> Mesh:
 		if src is ArrayMesh:
 			flags = (src as ArrayMesh).surface_get_format(si) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, flags)
-	_smooth[id] = am
 	return am
+
+
+## 后台算好的交回来（主线程里调）。已经现算过的留原来那份
+static func smooth_put(src: Mesh, am: Mesh) -> void:
+	if not _smooth.has(src.get_instance_id()):
+		_smooth[src.get_instance_id()] = am

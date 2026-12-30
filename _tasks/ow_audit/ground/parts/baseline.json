@@ -1,0 +1,158 @@
+{
+ "shell": {
+  "defects": 507,
+  "major": 507,
+  "size": 52719.0,
+  "worst": 3.0
+ },
+ "sill_std": {
+  "defects": 2367,
+  "major": 1639,
+  "size": 85080.0,
+  "worst": 10.437
+ },
+ "sill_hero": {
+  "defects": 60,
+  "major": 21,
+  "size": 199.4,
+  "worst": 1.273
+ },
+ "sill_harbor": {
+  "defects": 1560,
+  "major": 0,
+  "size": 16783.6,
+  "worst": 0.85
+ },
+ "sill_ce": {
+  "defects": 383,
+  "major": 112,
+  "size": 2291.7,
+  "worst": 2.587
+ },
+ "lots_hama": {
+  "defects": 8,
+  "major": 0,
+  "size": 71.6,
+  "worst": 3.015
+ },
+ "sag_machi": {
+  "defects": 4,
+  "major": 3,
+  "size": 131.7,
+  "worst": 1.125
+ },
+ "edge_machi": {
+  "defects": 108,
+  "major": 17,
+  "size": 342.6,
+  "worst": 1.136
+ },
+ "floor_shrine": {
+  "defects": 41,
+  "major": 3,
+  "size": 1397.7,
+  "worst": 1.794
+ },
+ "floor_dogen": {
+  "defects": 9,
+  "major": 1,
+  "size": 281.1,
+  "worst": 2.05
+ },
+ "floor_take": {
+  "defects": 11,
+  "major": 0,
+  "size": 81.8,
+  "worst": 0.449
+ },
+ "floor_pocket": {
+  "defects": 3,
+  "major": 0,
+  "size": 8226.0,
+  "worst": 0.122
+ },
+ "ring_walk": {
+  "defects": 4,
+  "major": 0,
+  "size": 7479.0,
+  "worst": 0.18
+ },
+ "land_mesh": {
+  "defects": 35,
+  "major": 0,
+  "size": 6472.0,
+  "worst": 0.444
+ },
+ "floor_island": {
+  "defects": 53,
+  "major": 4,
+  "size": 10358.0,
+  "worst": 1.075
+ },
+ "floor_core": {
+  "defects": 13,
+  "major": 0,
+  "size": 149.0,
+  "worst": 1.023
+ },
+ "floor_harbor": {
+  "defects": 14,
+  "major": 0,
+  "size": 34.0,
+  "worst": 0.449
+ },
+ "ghost_shrine": {
+  "defects": 5,
+  "major": 5,
+  "size": 294.5,
+  "worst": 133.5
+ },
+ "gap_shrine": {
+  "defects": 5,
+  "major": 5,
+  "size": 129.9,
+  "worst": 2.024
+ },
+ "invisible_hero": {
+  "defects": 34,
+  "major": 0,
+  "size": 178.0,
+  "worst": 2.867
+ },
+ "nav_deck": {
+  "defects": 10,
+  "major": 10,
+  "size": 239.5,
+  "worst": 2.445
+ },
+ "nav_shell": {
+  "defects": 369,
+  "major": 277,
+  "size": 7294.5,
+  "worst": 220.0
+ },
+ "spot_deck": {
+  "defects": 29,
+  "major": 0,
+  "size": 29.0,
+  "worst": 0.974
+ },
+ "ballast": {
+  "defects": 69,
+  "major": 41,
+  "size": 3614.0,
+  "worst": 0.147
+ },
+ "road_poke": {
+  "defects": 3,
+  "major": 3,
+  "size": 6.0,
+  "worst": 0.299
+ },
+ "crossing": {
+  "defects": 8,
+  "major": 8,
+  "size": 73.0,
+  "worst": 4.218
+ }
+}

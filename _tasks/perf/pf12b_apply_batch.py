@@ -40,8 +40,7 @@ HD = ["hualong", "chiya_longshi", "chaohuang_fenhai", "shenxiang_hanyue", "zhout
 BATCHES = {
     # 第一批 A：传承最大的几张 2D 立绘 → 有损 WebP 0.90（降包体，显存不变）
     # 第一批 B：常驻的 3D 像素特效序列帧 + 两张全景天空 → Basis Universal（降显存，包体待实测）
-    "1": [("assets/inherit/draw_scene.jpg", LOSSY_090),
-          ("assets/inherit/card_back.png", LOSSY_090)]
+    "1": [("assets/inherit/card_back.png", LOSSY_090)]
          + [("assets/inherit/icons_hd/%s.png" % n, LOSSY_090) for n in HD]
          + [("fx/pixelfx/%s.png" % n, BASIS_PIXEL) for n in
             ("fire_burst", "plasma_explosion", "implosion", "crit_hit", "fireball", "parry", "hit_spark")]

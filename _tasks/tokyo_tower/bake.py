@@ -38,6 +38,7 @@ sys.path.insert(0, PREV)
 import common as C  # noqa: E402
 import detail as DE  # noqa: E402
 import relayout as RL  # noqa: E402
+import road_edge  # noqa: E402
 
 C.N = 1024
 N = 1024
@@ -1438,14 +1439,14 @@ def main():
     ntri_far = write_tiles("far_mesh.bin.gz", far_tiles)
     gz("far_h.bin.gz", u16(T.far).tobytes())
 
-    # ---- 地类（核心 1 米 RGBA：R 地类、G 路的距离场（128 = 路边、±8 米）、B 石板广场的距离场、A 车行路范围）
+    # ---- 地类（核心 1 米 RGBA：R 地类、G 到路边的距离（128 = 路边、±4 米）、B 石板广场的距离场（±8 米）、A 车行路范围）
+    # SCN-12：G 先空着，和车道虚线（paint.bin.gz）一起在 meta.json 写好以后由 worlds/tools/road_edge.py 照路的中心线填
     road = (lu == 3) | (lu == 5)
     # 车行路（≥ 6 米宽）和园路分开：开运算留下来的 = 车行路，往外扩 4 米（路缘、盲道也认它）
     k7 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     car = cv2.morphologyEx(road.astype(np.uint8), cv2.MORPH_OPEN, k7)
     car = cv2.dilate(car, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
-    cls = np.stack([lu.astype(np.uint8), sdf8(road), sdf8(RLO["plaza"]), (cv2.GaussianBlur(car.astype(np.float32), (0, 0), 1.0) * 255).astype(np.uint8)], -1)
-    gz("paint.bin.gz", RLO["paint"].tobytes())
+    cls = np.stack([lu.astype(np.uint8), np.zeros((N, N), np.uint8), sdf8(RLO["plaza"]), (cv2.GaussianBlur(car.astype(np.float32), (0, 0), 1.0) * 255).astype(np.uint8)], -1)
     gz("core_cls.bin.gz", np.ascontiguousarray(cls).tobytes())
     # 外圈 16 米格的地类：0 城、1 水
     far_cls = np.zeros((fn - 1, fn - 1), np.uint8)
@@ -1548,6 +1549,7 @@ def main():
     # 各平台统一输出行尾，避免相同元数据在打包时出现不同的文件摘要。
     with open(os.path.join(OUT, "meta.json"), "w", encoding="utf-8", newline="\r\n") as f:
         json.dump(meta, f, ensure_ascii=False, indent=1)
+    road_edge.tokyo_tower(OUT)
     print("核心地形 %d 三角形、外圈 %d；楼 %d 块 %d 顶点 %d 三角形；铁塔 %d 三角形；远城 %d 栋 %d 三角形；树 %d、路灯 %d" % (
         ntri_core, ntri_far, nt_b, nv_b, ntri_b, ntri_t, n_fill, ntri_f, len(trees), len(lamps)), flush=True)
     print("出生点 (%.1f, %.1f)" % best)

@@ -14,8 +14,6 @@ const STEPS := [
 	{"name": "e_blink", "do": "skill", "slot": 0, "tide": 0, "tide_in": 0.6, "dist": 12.0, "b": "blink", "b_at": 0.1, "expect": "miss"},
 	# 拉：排在同为 12 米的 e_blink 后面 —— a 不用换位，b 那一端量「拉近」的起点才准（a 的木偶从 9 米滑到 12 米的半路上量，会少算 3 米）
 	{"name": "e_pull", "do": "skill", "slot": 0, "tide": 1, "tide_in": 0.6, "dist": 12.0, "expect": "hit", "u": 0.8, "pull": true, "pull_m": 3.0, "fx": [3]},
-	# 护体：浪是远程轻击 → 底层的「单手一拨」（swat，不掉血、不记 air_guard）；判 b 掉的 ≤ 0.25（b_check）
-	{"name": "e_guard", "do": "skill", "slot": 0, "tide": 0, "tide_in": 0.6, "dist": 9.0, "b": "guard", "expect": "any"},
 	# 潮转双浪：落潮尾巴上放（先拉 0.8 再推 0.2）—— 潮相在出手那一刻拨（a_turn），别让摆位的那一两秒把潮转窗口错过去
 	{"name": "e_turn", "do": "seq", "seq": [["fn", "a_turn"], ["skill", 0]], "dist": 9.0, "expect": "hit", "u": 1.0, "lo": 0.5, "wait": 2.4, "fx": [3]},
 	# Z 明珠弹：涨潮大珠；落潮近处三珠
@@ -100,13 +98,10 @@ static func a_steer(ctx: Dictionary) -> void:
 		await hub.get_tree().process_frame
 
 
-## b 这边：漩涡拍子之间闪出圈 —— 只吃到头一拍（< 两拍）；护体挡浪 —— 几乎不掉
+## b 这边：漩涡拍子之间闪出圈 —— 只吃到头一拍（< 两拍）
 static func b_check(_ctx: Dictionary, s: Dictionary, r: Dictionary) -> String:
 	match str(s.get("name", "")):
 		"r_vortex_out":
 			if float(r["units"]) > 0.2 * 1.3 * 2.0:
 				return "闪出漩涡还掉了 %.2f 单位（应 ≤ 一拍 %.2f）" % [float(r["units"]), 0.2 * 1.3]
-		"e_guard":
-			if float(r["units"]) > 0.25:
-				return "护体正面挡浪还掉了 %.2f 单位（应 ≤ 0.25）" % float(r["units"])
 	return ""

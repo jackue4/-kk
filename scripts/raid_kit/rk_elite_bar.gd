@@ -52,6 +52,7 @@ func _ready() -> void:
 	_px = Proxy.new()
 	add_child(_px)
 	_hud = BkHud.new()
+	_hud.set("_primed", true)      # 这条血条从不出大字题名，别让它一亮就去拆「Lv.29 某某」的字形：一个字五六毫秒，连着卡五六帧（PF-185）
 	add_child(_hud)
 
 

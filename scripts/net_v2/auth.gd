@@ -9,6 +9,7 @@ signal cancel_requested
 
 const Web := preload("res://scripts/net_v2/transport.gd")
 const Desktop := preload("res://scripts/net_v2/desktop.gd")
+const Cap := preload("res://scripts/vivid/cap.gd")
 
 var _status: Label
 var _retry: Button
@@ -29,7 +30,8 @@ var _rejoin: Button
 var _quit: Button
 var _focus: WeakRef
 var _mouse_mode := Input.MOUSE_MODE_VISIBLE
-var _placement: MarginContainer
+var _placement: PanelContainer
+var _down_on := {}      # 哪根手指（真鼠标写 "mouse"）按在哪颗按钮上
 
 
 func blocking() -> bool:
@@ -42,6 +44,7 @@ func _build_recovery() -> void:
 	_shade.color = Color(0.025, 0.045, 0.09, 0.72)
 	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	_shade.theme = _look()
 	add_child(_shade)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -68,6 +71,14 @@ func _build_recovery() -> void:
 	stack.add_child(_choices)
 	_rejoin = _choice("重新连接", true)
 	_quit = _choice("退出游戏", false)
+
+
+func _look() -> Theme:
+	# 网页版的默认字体没有中文，提示和按钮会显示成方框，要用随包字体。
+	var look := Theme.new()
+	look.default_font = Cap.font()
+	look.default_font_size = 26
+	return look
 
 
 func _choice(title: String, retry: bool) -> Button:
@@ -104,10 +115,14 @@ func _present(next: Recovery) -> void:
 			owner.release_focus()
 		_mouse_mode = Input.mouse_mode
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		set_process(true)
 		# 场景门可能比提示层更晚创建。先拦事件，避免之前的界面收到点击或快捷键。
 		get_parent().move_child(self, -1)
 		set_process_input(true)
 		_clear_pressed()
+		# 从这儿起松手也传不到底下：整屏页上按着的、拖着的先放掉，不然按住的加号会一直加（metro/mt_finger.gd）
+		get_tree().call_group(&"drop_press", &"drop")
+		_down_on.clear()
 		_placement.hide()
 		_shade.show()
 		show()
@@ -140,10 +155,12 @@ func connection_state(state: String) -> void:
 
 func connection_error(reason: String) -> void:
 	# SDK 先发 closed 再送具体原因。只识别正式房约定的退场通知，既不公开底层报错也不猜测断网原因。
+	# 同一个原因会来两遍，第二遍是 String(error)，前面多一截 "Error: "，不去掉就会被改写成网络问题。
 	var note := "连接失败，请检查网络"
-	match reason:
+	match reason.trim_prefix("Error: "):
 		"room ended (4409)", "LEASE_LOST", "LEASE_BUSY":
-			note = "原席位已失效，请重新连接"
+			# 上一局的座位还占着，最多几分钟才放出来，这时候连点重试没有用。
+			note = "上一局还没退干净，过几分钟再试"
 		"room ended (4408)":
 			note = "房间同步超时，请重新连接"
 	if _recovery == Recovery.FAILED:
@@ -157,6 +174,7 @@ func finish_recovery(in_lobby: bool) -> void:
 		return
 	_recovery = Recovery.OFF
 	set_process_input(false)
+	set_process(false)
 	_clear_pressed()
 	_progress.indeterminate = false
 	_shade.hide()
@@ -183,15 +201,43 @@ func _input(event: InputEvent) -> void:
 	if not blocking():
 		return
 	if _recovery == Recovery.FAILED:
-		# 仅向挡板自身的两个按钮放行指针，键盘和手柄由这里处理，避免焦点移到底层。
-		if event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag:
-			if _rejoin.get_global_rect().has_point(event.position) or _quit.get_global_rect().has_point(event.position):
-				return
+		# 两个按钮的点击在这里直接认，不放给界面处理：底下的整屏页会先把指针收走，按钮就点不动了。
+		# 手指认真手指：引擎只照第一根补假鼠标，左手拇指搭着屏幕时右手就点不动。
+		if event is InputEventScreenTouch and event.device != InputEvent.DEVICE_ID_EMULATION:
+			var t := event as InputEventScreenTouch
+			_point(t.index, t.position, t.pressed, t.canceled)
+		elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			var c := event as InputEventMouseButton
+			_point("mouse", c.position, c.pressed, c.canceled)
 		elif event.is_action_pressed("ui_left") or event.is_action_pressed("ui_right") or event.is_action_pressed("ui_focus_next"):
 			(_quit if _rejoin.has_focus() else _rejoin).grab_focus()
 		elif event.is_action_pressed("ui_accept"):
 			_choose(not _quit.has_focus())
 	get_viewport().set_input_as_handled()
+
+
+func _point(who: Variant, at: Vector2, down: bool, broken: bool) -> void:
+	var on: Button = null
+	for b: Button in [_rejoin, _quit]:
+		if b.get_global_rect().has_point(at):
+			on = b
+	if down:
+		_down_on[who] = on
+		if on != null:
+			on.grab_focus()
+		return
+	var was: Button = _down_on.get(who)
+	_down_on.erase(who)
+	if on != null and on == was and not broken:
+		_down_on.clear()
+		_choose(on == _rejoin)
+
+
+func _process(_dt: float) -> void:
+	# 断线时底下的页收尾会把鼠标抓回去，先替它记着，接上了再还
+	if Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		_mouse_mode = Input.mouse_mode
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 static func server_room() -> bool:
@@ -215,45 +261,60 @@ func _ready() -> void:
 	# 就绪时由大厅传送门和地图自身负责进退，不让空容器遮挡游戏输入。
 	hide()
 	set_process_input(false)
+	set_process(false)
 	# 高于加载和结算层，断线时才能阻止操作穿透。
 	layer = 127
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var placement := MarginContainer.new()
-	_placement = placement
-	placement.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	placement.offset_left = -270
-	placement.offset_top = 12
-	placement.offset_right = -12
-	add_child(placement)
+	# 大厅右上那排入口最低到 130（hud.gd 的 _layout_dock_apply），排在它下面，往左长。
+	_placement = PanelContainer.new()
+	_placement.theme = _look()
+	_placement.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_placement.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_placement.offset_left = -18
+	_placement.offset_right = -18
+	_placement.offset_top = 144
+	var plate := _capsule(Color(Cap.PLATE, 0.92), 38, 8)
+	plate.content_margin_left = 28
+	_placement.add_theme_stylebox_override("panel", plate)
+	add_child(_placement)
 	var line := HBoxContainer.new()
-	placement.add_child(line)
+	line.add_theme_constant_override("separation", 20)
+	_placement.add_child(line)
 	_status = Label.new()
-	_status.add_theme_color_override("font_shadow_color", Color.BLACK)
-	_status.add_theme_constant_override("shadow_offset_x", 2)
-	_status.add_theme_constant_override("shadow_offset_y", 2)
 	line.add_child(_status)
-	_retry = Button.new()
-	_retry.text = "重试"
-	_retry.hide()
+	_retry = _line_button("重试")
 	_retry.pressed.connect(func(): retry_requested.emit())
 	line.add_child(_retry)
 	# 仅桌面手动回归需要快速反复进退图，普通启动和网页都不创建该菜单。
 	if OS.has_feature("editor") and not OS.has_feature("web") and OS.get_cmdline_user_args().has("--room-shortcuts"):
-		_back = Button.new()
-		_back.text = "返回大厅"
-		_back.hide()
+		_back = _line_button("返回大厅")
 		_back.pressed.connect(func(): return_requested.emit())
 		line.add_child(_back)
-		_enter = Button.new()
-		_enter.text = "进入东京铁塔" if desktop_tower() else "进入涩谷"
-		_enter.hide()
+		_enter = _line_button("进入东京铁塔" if desktop_tower() else "进入涩谷")
 		_enter.pressed.connect(func(): enter_requested.emit())
 		line.add_child(_enter)
-	_cancel = Button.new()
-	_cancel.text = "取消加载"
-	_cancel.hide()
+	_cancel = _line_button("取消加载")
 	_cancel.pressed.connect(func(): cancel_requested.emit())
 	line.add_child(_cancel)
+
+
+static func _capsule(col: Color, radius: int, pad: int) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = col
+	box.set_corner_radius_all(radius)
+	box.set_content_margin_all(pad)
+	return box
+
+
+## 提示条上的按钮，手机上也点得准
+func _line_button(title: String) -> Button:
+	var button := Button.new()
+	button.text = title
+	button.custom_minimum_size = Vector2(150, 64)
+	for state: String in ["normal", "hover", "pressed"]:
+		button.add_theme_stylebox_override(state, _capsule(Cap.ACCENT_D if state == "pressed" else Cap.ACCENT, 32, 14))
+	button.hide()
+	return button
 
 
 func update_status(text: String, retry := false, allow_cancel := false) -> void:
@@ -267,6 +328,8 @@ func update_status(text: String, retry := false, allow_cancel := false) -> void:
 	_status.visible = not text.is_empty()
 	_retry.visible = retry
 	_cancel.visible = allow_cancel
+	# 什么都不说的时候别留一条空的
+	_placement.visible = retry or allow_cancel or not text.is_empty()
 	if _enter != null:
 		_enter.hide()
 		_back.hide()
@@ -286,6 +349,7 @@ func room_ready(in_lobby: bool) -> void:
 		_cancel.hide()
 		_enter.visible = in_lobby
 		_back.visible = not in_lobby
+		_placement.show()
 		show()
 
 

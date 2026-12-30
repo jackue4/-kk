@@ -9,8 +9,8 @@ render_mode cull_back;
 #endif
 
 uniform bool srgb_in = true;
-uniform vec3 glass = vec3(0.24, 0.31, 0.42);
-uniform vec3 frame = vec3(0.98, 0.97, 0.93);
+uniform vec3 glass = vec3(0.36, 0.49, 0.65);
+uniform vec3 frame = vec3(0.89, 0.885, 0.86);
 
 varying vec2 v_k;
 
@@ -45,7 +45,7 @@ void fragment() {
 		float ok = step(0.0, fl) * step(fl, v_k.y - 0.6);
 		col = mix(col, frame, fx * fy * ok);
 		// 玻璃：上半格反一点天光（平涂两档）
-		vec3 gl = mix(glass, glass * 1.5 + vec3(0.05, 0.08, 0.12), step(0.56, by));
+		vec3 gl = mix(glass, glass * 1.3 + vec3(0.06, 0.08, 0.10), step(0.56, by));
 		col = mix(col, gl, wx * wy * ok);
 	} else if (k < 1.5) {
 		// 瓦顶：沿一个方向的瓦楞（深浅相间的细条）

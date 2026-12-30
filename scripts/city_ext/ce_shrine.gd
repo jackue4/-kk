@@ -22,7 +22,7 @@ static func build(root: Node3D, kit: RefCounted, z: Dictionary, info: Dictionary
 	var base: float = info["base"]
 	_ground(root, kit, Zones.site(z), base)
 	await kit.step("神宫地面")
-	_terrace(root, kit, base)
+	_terrace(root, kit, info, base)
 	await kit.step("神宫石台")
 	var cx := Patch.SX
 	var ty := base + Patch.TERRACE_H
@@ -45,11 +45,20 @@ static func _ground(root: Node3D, kit: RefCounted, r: Rect2, base: float) -> voi
 	var pond: Vector2 = Patch.POND
 	var pr: Vector2 = Patch.POND_R
 	var g := M.new()
-	g.ground(r, 2.0, 0.06, kit.h_fn, func(x: float, zz: float) -> Array:
+	var ter := Rect2(-802.0, -828.0, 164.0, 62.0)          # 石台单独铺：里外差两米多，合在一张格子上边沿会斜着拉下去
+	var col := func(x: float, zz: float) -> Array:
 		var dx := absf(x - cx)
 		var q := Vector2((x - pond.x) / pr.x, (zz - pond.y) / pr.y).length()
-		if absf(zz - pond.y) < 2.0 and absf(x - pond.x) < pr.x + 3.0:
-			return []                       # 拱桥自己画
+		if minf(minf(x - r.position.x, r.end.x - x), minf(zz - r.position.y, r.end.y - zz)) < 4.0:
+			# 玉垣外面 3 米的人行道；参道口 28 米宽是石阶。石台北墙脚、东西四个口子的门槛另铺（下面）
+			var gap := (x < -828.0 and x > -830.0 or x > -612.0 and x < -610.0) and (absf(zz + 757.0) < 13.0 or absf(zz + 652.0) < 12.0)
+			return [] if dx < 14.0 and zz > -614.0 or gap or zz < -828.0 and zz > -830.0 and dx < 82.0 else [M.PAVER, Color(0.88, 0.87, 0.87)]
+		if dx < 14.0 and zz > -614.0:
+			return []
+		if absf(zz - pond.y) < 4.0 and absf(x - pond.x) < pr.x + 3.0:
+			return []                       # 拱桥自己画，桥底下另铺一条池底
+		if zz < -760.0 and zz > -766.0 and dx < 82.0:
+			return [] if dx < 24.0 else [M.PAVER, Color(0.97, 0.96, 0.94)]
 		if q < 0.96:
 			return [M.GRAVEL, Color(0.42, 0.62, 0.66)]
 		if q < 1.12:
@@ -63,8 +72,8 @@ static func _ground(root: Node3D, kit: RefCounted, r: Rect2, base: float) -> voi
 				return [M.GRAVEL, Color(1.0, 1.0, 0.99)]
 		elif zz > -760.0 and dx < 56.0:
 			return [M.PAVER, Color(0.82, 0.81, 0.82)] if (dx > 54.0 or zz > -692.0 or zz < -758.0) else [M.PAVER, Color(0.99, 0.98, 0.96)]
-		elif zz <= -760.0 and zz > -828.0 and x > -802.0 and x < -638.0:
-			return [M.GRAVEL, WHITE] if dx > 24.0 and zz < -770.0 else [M.PAVER, Color(0.97, 0.96, 0.94)]
+		elif ter.has_point(Vector2(x, zz)):
+			return []
 		# 东草坪：千本鸟居底下的小路；西草坪：通三重塔的小路 + 塔院
 		if absf(x - Patch.SENBON.x) < 2.0 and zz > -694.0 and zz < -612.0:
 			return [M.PAVER, Color(0.92, 0.90, 0.90)]
@@ -76,7 +85,22 @@ static func _ground(root: Node3D, kit: RefCounted, r: Rect2, base: float) -> voi
 			return [M.PAVER, Color(0.92, 0.90, 0.90)]
 		if x > -664.0 and x < -618.0 and zz > -750.0 and zz < -694.0:
 			return [M.GRAVEL, WHITE]
-		return [M.GRASS, Color(1, 1, 1)], 0.7)
+		return [M.GRASS, Color(1, 1, 1)]
+	g.ground(r, 2.0, 0.06, kit.h_fn, col, 0.7)
+	# 石台北墙脚：地形从墙那一格起往上抬，2 米的格子会斜着铺上去，铺到墙面为止。四个口子：街面在墙那一格格心拐弯，沿折线分两条（SCN-11）
+	var pave := func(_x: float, _z: float) -> Array: return [M.PAVER, Color(0.88, 0.87, 0.87)]
+	g.ground(Rect2(-802.0, -830.0, 164.0, 1.0), 2.0, 0.06, func(x: float, zz: float) -> float: return kit.h_fn.call(x, minf(zz, -829.5)), pave)
+	for zg: Vector2 in [Vector2(-770.0, 26.0), Vector2(-664.0, 24.0)]:
+		for xg: Vector2 in [Vector2(-830.0, 1.5), Vector2(-828.5, 0.5), Vector2(-612.0, 0.5), Vector2(-611.5, 1.5)]:
+			g.ground(Rect2(xg.x, zg.x, xg.y, zg.y), 2.0, 0.06, kit.h_fn, pave)
+	g.ground(ter, 2.0, 0.06, kit.h_fn, func(x: float, zz: float) -> Array:
+		if absf(x - cx) < 24.0 and zz > -768.0:
+			return []
+		return [M.GRAVEL, WHITE] if absf(x - cx) > 24.0 and zz < -770.0 else [M.PAVER, Color(0.97, 0.96, 0.94)], 1.5)
+	g.ground(Rect2(pond.x - pr.x - 3.0, pond.y - 4.0, pr.x * 2.0 + 6.0, 8.0), 2.0, 0.06, func(x: float, zz: float) -> float: return base + Patch.pond_h(x, zz), func(x: float, zz: float) -> Array:
+		var q := Vector2((x - pond.x) / pr.x, (zz - pond.y) / pr.y).length()
+		return [M.GRAVEL, Color(0.42, 0.62, 0.66)] if q < 0.96 else [M.PAVER, Color(0.80, 0.81, 0.83)])
+	_entry(g, kit, base)
 	# 广场正中的图案：两圈深石 + 八道放射
 	var c: Vector3 = kit.at(cx, -725.0, 0.09)
 	var dk := Color(0.66, 0.66, 0.72)
@@ -88,16 +112,18 @@ static func _ground(root: Node3D, kit: RefCounted, r: Rect2, base: float) -> voi
 		var d := Vector3(cos(a), 0, sin(a))
 		var s := Vector3(-d.z, 0, d.x) * 0.4
 		g.slab(c + d * 8.8 - s, c + d * 15.0 - s, c + d * 15.0 + s, c + d * 8.8 + s, Vector3.UP, M.PAVER, dk)
-	# 水面：三层平色（中间深、边上浅），不做反射
-	var wy := base - 0.22
-	for e: Array in [[0.985, Color(0.46, 0.80, 0.86)], [0.80, Color(0.34, 0.70, 0.82)], [0.5, Color(0.26, 0.60, 0.78)]]:
+	# 水面：三圈平色（中间深、边上浅）拼在同一高度，不做反射。叠着铺只差 2 厘米，远看会一条条地闪（SCN-11）
+	var wy := base - 0.17
+	for e: Array in [[0.80, 0.985, Color(0.46, 0.80, 0.86)], [0.5, 0.80, Color(0.34, 0.70, 0.82)], [0.0, 0.5, Color(0.26, 0.60, 0.78)]]:
 		var k0: float = e[0]
-		wy += 0.02
+		var k1: float = e[1]
 		var o := Vector3(pond.x, wy, pond.y)
 		for i in 36:
 			var a0 := TAU * float(i) / 36.0
 			var a1 := TAU * float(i + 1) / 36.0
-			g.slab(o, o + Vector3(cos(a0) * pr.x, 0, sin(a0) * pr.y) * k0, o + Vector3(cos(a1) * pr.x, 0, sin(a1) * pr.y) * k0, o, Vector3.UP, M.FLAT, e[1])
+			var d0 := Vector3(cos(a0) * pr.x, 0, sin(a0) * pr.y)
+			var d1 := Vector3(cos(a1) * pr.x, 0, sin(a1) * pr.y)
+			g.slab(o + d0 * k0, o + d0 * k1, o + d1 * k1, o + d1 * k0, Vector3.UP, M.FLAT, e[2])
 	for i in 9:       # 荷叶
 		var a := float(i) * 2.4
 		var lp := Vector3(pond.x + cos(a) * pr.x * (0.35 + 0.06 * float(i)), wy + 0.04, pond.y + sin(a) * pr.y * (0.35 + 0.05 * float(i)))
@@ -109,22 +135,70 @@ static func _ground(root: Node3D, kit: RefCounted, r: Rect2, base: float) -> voi
 	kit.node(root, g, "ShrineGround", GLOW, false)
 
 
-## 石台：挡土墙 + 台阶 + 守护兽
-static func _terrace(root: Node3D, kit: RefCounted, base: float) -> void:
+## 参道口：街面西高东低，石阶越往东级数越多，每级都是平的（扇形），画的和脚下的直坡差不过 7 厘米（SCN-11）
+static func _entry(g: RefCounted, kit: RefCounted, base: float) -> void:
+	var cx := Patch.SX
+	var z0 := Patch.ENTRY.x
+	var run := Patch.ENTRY.x - Patch.ENTRY.y
+	var rise := 0.14
+	var cut := 8
+	var c := Color(0.97, 0.96, 0.94)
+	# 一条等高线（比 base 低 dn 米）在第 i 条竖线上的 z；落到街面以下就贴着下沿
+	var xs := PackedFloat32Array()
+	var drop := PackedFloat32Array()
+	for i in cut + 1:
+		xs.append(cx - 14.0 + 28.0 * float(i) / float(cut))
+		drop.append(maxf(base - float(kit.h_fn.call(xs[i], z0)), 0.01))
+	var line := func(dn: float, i: int) -> float: return z0 - run * clampf(1.0 - dn / drop[i], 0.0, 1.0)
+	g.slab(Vector3(cx - 14.0, base + 0.06, -614.0), Vector3(cx + 14.0, base + 0.06, -614.0), Vector3(cx + 14.0, base + 0.06, z0 - run), Vector3(cx - 14.0, base + 0.06, z0 - run), Vector3.UP, M.PAVER, c)
+	for k in 24:
+		var y := base + 0.06 - rise * float(k)
+		var up := maxf(rise * (float(k) - 0.5), 0.0)
+		var dn := rise * (float(k) + 0.5)
+		for i in cut:
+			var a0: float = line.call(up, i)
+			var a1: float = line.call(up, i + 1)
+			var b0: float = line.call(dn, i)
+			var b1: float = line.call(dn, i + 1)
+			if a0 >= z0 and a1 >= z0:
+				continue
+			# 最西一两条的街面比参道还高，那里没有台阶，铺面贴着路面走，不然脚下悬空二十多厘米
+			var on := func(j: int, z: float) -> Vector3: return Vector3(xs[j], y if drop[j] > 0.01 else maxf(y, float(kit.h_fn.call(xs[j], z)) + 0.03), z)
+			g.slab(on.call(i, a0), on.call(i + 1, a1), on.call(i + 1, b1), on.call(i, b0), Vector3.UP, M.PAVER, c)
+			var f := Vector3(b0 - b1, 0.0, xs[i + 1] - xs[i]).normalized()
+			g.slab(Vector3(xs[i], y - rise - 0.02, b0), Vector3(xs[i + 1], y - rise - 0.02, b1), Vector3(xs[i + 1], y, b1), Vector3(xs[i], y, b0), f, M.PAVER, Color(0.72, 0.71, 0.74))
+	g.decal(Rect2(cx - 14.0, z0, 28.0, 0.5), 0.05, kit.h_fn, M.PAVER, Color(0.88, 0.87, 0.87), 7.0)
+	# 只有东边（落差 3 米）有垂带石；西边和街面齐平，放一条会孤零零躺在人行道上
+	g.beam(kit.at(cx + 14.2, z0 + 0.1, 0.12), Vector3(cx + 14.2, base + 0.12, -614.2), 0.4, 0.5, M.STONE, Color(0.94, 0.94, 0.96))
+
+
+## 石台：挡土墙 + 台阶 + 守护兽。墙的位置、墙脚和墙顶都用 ce_patch 的 rim（和碰撞同一份）
+static func _terrace(root: Node3D, kit: RefCounted, info: Dictionary, base: float) -> void:
 	var cx := Patch.SX
 	var t := M.new()
-	var hh := Patch.TERRACE_H + 0.05
-	for w: Array in [[-801.5, -767.0, -742.0, -766.0], [-698.0, -767.0, -638.5, -766.0], [-802.0, -828.0, -801.0, -766.0], [-639.0, -828.0, -638.0, -766.0], [-802.0, -828.6, -638.0, -827.6]]:
-		var p := Vector3((float(w[0]) + float(w[2])) * 0.5, base - 0.4, (float(w[1]) + float(w[3])) * 0.5)
-		var sz := Vector3(float(w[2]) - float(w[0]), hh + 0.4, float(w[3]) - float(w[1]))
-		t.box(p, sz, 0.0, M.STONE, Color(0.86, 0.87, 0.90), Color(0.97, 0.97, 0.98))
-		t.box(p + Vector3(0, hh + 0.4, 0), Vector3(sz.x + 0.4, 0.28, sz.z + 0.4), 0.0, M.CONCRETE, WHITE)
-	for k in 8:
-		var y := base + Patch.TERRACE_H * smoothstep(0.0, 1.0, (float(k) + 1.0) / 8.0)
-		t.box(Vector3(cx, base - 0.3, -760.5 - float(k)), Vector3(44.0, y - base + 0.33, 1.0), 0.0, M.PAVER, Color(0.78, 0.78, 0.80), Color(0.90, 0.90, 0.91), M.PAVER, STONE)
+	var ty := base + Patch.TERRACE_H
+	for w: Array in info["rim"]:
+		var p := Vector3((float(w[0]) + float(w[2])) * 0.5, w[4], (float(w[1]) + float(w[3])) * 0.5)
+		var sz := Vector3(float(w[2]) - float(w[0]), float(w[5]) - float(w[4]), float(w[3]) - float(w[1]))
+		if sz.y > 1.2:
+			t.box(p, sz - Vector3(0, 0.24, 0), 0.0, M.STONE, Color(0.86, 0.87, 0.90), Color(0.97, 0.97, 0.98))
+			t.box(p + Vector3(0, sz.y - 0.26, 0), Vector3(sz.x + 0.2, 0.26, sz.z + 0.2), 0.0, M.CONCRETE, WHITE)
+		else:
+			t.box(p, sz, 0.0, M.CONCRETE, Color(0.90, 0.90, 0.92), WHITE)
+	# 20 级石阶，中线就是脚下那条直坡
+	var x0 := cx - 22.0
+	for k in 20:
+		var y := base + 0.03 + 0.12 * float(k + 1)
+		var z := -760.0 - 0.375 * float(k)
+		t.face(Vector3(x0, y - 0.13, z), Vector3(1, 0, 0), 44.0, 0.13, Vector3(0, 0, 1), M.PAVER, Color(0.72, 0.72, 0.75))
+		t.slab(Vector3(x0, y, z), Vector3(x0 + 44.0, y, z), Vector3(x0 + 44.0, y, z - 0.375), Vector3(x0, y, z - 0.375), Vector3.UP, M.PAVER, STONE)
+	t.slab(Vector3(x0, ty + 0.06, -767.5), Vector3(x0 + 44.0, ty + 0.06, -767.5), Vector3(x0 + 44.0, ty + 0.06, -768.0), Vector3(x0, ty + 0.06, -768.0), Vector3.UP, M.PAVER, STONE)
+	# 社殿正面四级石阶（1 米深一级，和碰撞同）
+	for k in 4:
+		t.box(Vector3(cx, ty, -798.5 + float(k)), Vector3(18.0, 1.5 - 0.375 * float(k), 1.0), 0.0, M.PAVER, Color(0.80, 0.80, 0.84), Color(0.90, 0.90, 0.92), M.PAVER, STONE)
 	for s: float in [-1.0, 1.0]:
-		t.box(Vector3(cx + s * 22.5, base - 0.3, -764.0), Vector3(1.0, hh + 0.9, 9.0), 0.0, M.STONE, Color(0.86, 0.87, 0.90), WHITE)
-		_rail(t, Vector3(cx + s * 8.0, base, -760.0), Vector3(cx + s * 8.0, base + Patch.TERRACE_H, -768.5))
+		t.box(Vector3(cx + s * 23.0, base - 0.3, -764.0), Vector3(2.0, Patch.TERRACE_H + 1.2, 8.0), 0.0, M.STONE, Color(0.86, 0.87, 0.90), WHITE, M.CONCRETE, WHITE)
+		_rail(t, Vector3(cx + s * 8.0, base, -760.0), Vector3(cx + s * 8.0, ty, -767.5))
 		_guardian(t, Vector3(cx + s * 25.5, base, -757.0), s)
 	kit.node(root, t, "ShrineTerrace", GLOW)
 
@@ -134,7 +208,7 @@ static func _dress(root: Node3D, kit: RefCounted, info: Dictionary, base: float)
 	var cx := Patch.SX
 	var ty := base + Patch.TERRACE_H
 	var o := M.new()
-	torii(o, Vector3(cx, base, -616.0), 10.0, 18.0)
+	torii(o, Vector3(cx, base, -616.0), 10.0, 18.0, 0.3)
 	torii(o, Vector3(cx, base, -696.0), 7.6, 11.0)
 	for k in 7:
 		for s: float in [-1.0, 1.0]:
@@ -202,11 +276,12 @@ static func _dress(root: Node3D, kit: RefCounted, info: Dictionary, base: float)
 	kit.node(root, o, "ShrineDress", GLOW)
 
 
-static func torii(g: RefCounted, p: Vector3, hw: float, h: float) -> void:
+## sink = 柱脚的黑石墩往地下多埋几米
+static func torii(g: RefCounted, p: Vector3, hw: float, h: float, sink := 0.0) -> void:
 	var k := h / 18.0
 	for s: float in [-1.0, 1.0]:
 		var a := p + Vector3(s * hw, 0, 0)
-		g.prism(a, 14, 1.55 * k, 1.5 * k, 1.8 * k, M.FLAT, INK, INK, true, true)
+		g.prism(a - Vector3(0, sink, 0), 14, 1.55 * k, 1.5 * k, 1.8 * k + sink, M.FLAT, INK, INK, true, true)
 		g.prism(a + Vector3(0, 1.8 * k, 0), 14, 1.15 * k, 0.95 * k, h - 3.2 * k, M.FLAT, RED, RED, false, true)
 		g.prism(a + Vector3(0, h - 2.0 * k, 0), 14, 1.3 * k, 1.3 * k, 0.5 * k, M.FLAT, INK, INK, true, true)
 	g.beam(p + Vector3(-hw * 1.22, h * 0.72, 0), p + Vector3(hw * 1.22, h * 0.72, 0), 0.9 * k, 1.5 * k, M.FLAT, RED)
@@ -281,8 +356,9 @@ static func _pagoda(g: RefCounted, kit: RefCounted, p: Vector3) -> void:
 			for n: Vector3 in [Vector3(0, 0, s), Vector3(s, 0, 0)]:
 				var u := (-n).cross(Vector3.UP)
 				g.pane(p + n * (w * 0.5 + 0.05) - u * 1.1 + Vector3(0, y + 0.3, 0), u, 2.2, hh - 1.2, n, M.SHOJI, Color(1, 1, 1, 0.4))
-				for e: float in [-1.0, 1.0]:
-					g.beam(p + n * (w * 0.5) + u * (e * w * 0.5) + Vector3(0, y, 0), p + n * (w * 0.5) + u * (e * w * 0.5) + Vector3(0, y + hh, 0), 0.4, 0.4, M.FLAT, RED)
+				# 角柱：四根，只在前后两面画（四面都画会叠成两份）；柱顶比墙顶低 10 厘米，不同面
+				for e: float in ([-1.0, 1.0] if n.x == 0.0 else []):
+					g.beam(p + n * (w * 0.5) + u * (e * w * 0.5) + Vector3(0, y, 0), p + n * (w * 0.5) + u * (e * w * 0.5) + Vector3(0, y + hh - 0.1, 0), 0.4, 0.4, M.FLAT, RED)
 				g.beam(p + n * (w * 0.5 + 0.1) - u * w * 0.5 + Vector3(0, y + hh - 0.5, 0), p + n * (w * 0.5 + 0.1) + u * w * 0.5 + Vector3(0, y + hh - 0.5, 0), 0.4, 0.5, M.FLAT, RED)
 				if k > 0:
 					g.beam(p + n * (w * 0.5 + 0.7) - u * (w * 0.5 + 0.7) + Vector3(0, y + 0.8, 0), p + n * (w * 0.5 + 0.7) + u * (w * 0.5 + 0.7) + Vector3(0, y + 0.8, 0), 0.14, 0.14, M.FLAT, RED)
@@ -320,10 +396,8 @@ static func _pagoda(g: RefCounted, kit: RefCounted, p: Vector3) -> void:
 
 
 static func _hall(g: RefCounted, kit: RefCounted, p: Vector3) -> void:
-	# 石基 36 × 18，高 1.4；殿身 28 × 11
-	g.box(p, Vector3(36.0, 1.4, 18.0), 0.0, M.STONE, Color(0.90, 0.90, 0.93), WHITE, M.PAVER, STONE)
-	for k in 4:
-		g.box(p + Vector3(0, 0, 9.4 + float(3 - k) * 0.8), Vector3(14.0, 0.35 * float(k + 1), 0.8), 0.0, M.PAVER, STONE)
+	# 石基 36 × 18，高 1.4，往下再埋 1.6（后沿已经在接坡上）；殿身 28 × 11
+	g.box(p - Vector3(0, 1.6, 0), Vector3(36.0, 3.0, 18.0), 0.0, M.STONE, Color(0.90, 0.90, 0.93), WHITE, M.PAVER, STONE)
 	var y := p + Vector3(0, 1.4, 0)
 	var n := Vector3(0, 0, 1)
 	g.box(y + Vector3(0, 0, -1.0), Vector3(28.0, 5.6, 11.0), 0.0, M.STUCCO, WHITE)
@@ -340,7 +414,7 @@ static func _hall(g: RefCounted, kit: RefCounted, p: Vector3) -> void:
 		g.prism(y + Vector3(x, 0, 7.6), 10, 0.42, 0.40, 5.6, M.FLAT, RED, RED, false, true)
 		g.prism(y + Vector3(x, 0, 7.6), 10, 0.55, 0.5, 0.5, M.FLAT, GOLD, GOLD, true, true)
 		g.box(y + Vector3(x, 5.3, 7.6), Vector3(1.5, 0.45, 1.5), 0.0, M.FLAT, RED_D, GOLD)
-		if i < 7 and i != 3:
+		if i < 7 and (i < 2 or i > 4):          # 石阶正对的三间不设栏杆，石阶在 _terrace 里画
 			for hy: float in [0.45, 0.95]:
 				g.beam(y + Vector3(x, hy, 8.2), y + Vector3(x + 4.4, hy, 8.2), 0.16, 0.16, M.FLAT, RED)
 	for zz: float in [7.6, 4.6]:

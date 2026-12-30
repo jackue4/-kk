@@ -540,7 +540,7 @@ class SignPool:
 class Seg:
     def __init__(s, a, b, i):
         s.a = np.asarray(a, float); s.b = np.asarray(b, float); s.i = i; d = s.b - s.a; s.L = float(np.hypot(*d)); s.t2 = d / s.L; s.n2 = np.array([-s.t2[1], s.t2[0]])
-        s.T = V(s.t2[0], 0, s.t2[1]); s.N = V(s.n2[0], 0, s.n2[1]); s.open = True; s.run = None; s.rs = 0.0; s.p0 = 0.0; s.g = 0.0; s.gmin = 0.0; s.gmax = 0.0
+        s.T = V(s.t2[0], 0, s.t2[1]); s.N = V(s.n2[0], 0, s.n2[1]); s.open = True; s.run = None; s.rs = 0.0; s.p0 = 0.0; s.g = 0.0; s.gmin = 0.0; s.gmax = 0.0; s.gd = 0.0
 
     def pt(s, x, y, o=0.0): return V(s.a[0], y, s.a[1]) + s.T * x + s.N * o
     def mid(s): return (s.a + s.b) / 2
@@ -594,7 +594,21 @@ class Bld:
         s.levels()
 
     # ---- 边、段、临街判断、地面高
-    def make_segs(s, P, bw=None):
+    def split_party(s, P, shut):
+        """shut = 按贴墙算的边。邻楼其实只挡住一部分、露出来的一段 ≥ 6 米的长边：在邻楼尽头断开，露的那段单独成一条边、照常出立面。
+        原来整条按贴墙算，低模里邻楼顶以下不出墙，露的那段是个洞（114 号楼东面 z 95~104，SCN-11）。返回 (新的一圈, 断点序号)"""
+        out, cut = [], set(); n = len(P)
+        for i in range(n):
+            a, b = P[i], P[(i + 1) % n]; L = float(np.hypot(*(b - a))); out.append(a)
+            if L < 9 or i not in shut: continue
+            k = int(L * 4); q = a + (b - a) * ((np.arange(k) + .5) / k)[:, None]; n2 = np.array([a[1] - b[1], b[0] - a[0]]) / L; ids = np.array([s.city.bid_at(*(q + n2 * o).T) for o in (1.5, 3.0)]); hit = (ids != 0) & (ids != s.b)
+            d = np.diff(np.r_[0, (~hit.any(0)).astype(int), 0]); free = [(p, e) for p, e in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)) if (e - p) * L / k >= 3]
+            if hit.mean() < .5 or max(((e - p) * L / k for p, e in free), default=0) < 6: continue
+            m = k / L      # 断点往邻楼里伸 1 米：邻楼画出来的墙比栅格缩进一点，正好在栅格边上断会留一条缝
+            for c in sorted(c for p, e in free for c, inner in ((p - m, p > 0), (e + m, e < k)) if inner): cut.add(len(out)); out.append(a + (b - a) * c / k)
+        return np.array(out), cut
+
+    def make_segs(s, P, bw=None, cut=()):
         n = len(P); segs = [Seg(P[i], P[(i + 1) % n], i) for i in range(n)]; per = 0.0
         for g in segs:
             g.p0 = per; per += g.L; k = max(3, int(g.L / 1.0)); w = (np.arange(k) + .5) / k
@@ -604,9 +618,9 @@ class Bld:
                 qq = q + g.n2 * o; bb = s.city.bid_at(qq[:, 0], qq[:, 1]); oth = (bb != 0) & (bb != s.b); blocked += np.sum(oth)
                 if oth.any(): g.nb_top = max(g.nb_top, float(s.city.R["top"][bb[oth]].max()))
             qq = q + g.n2 * 1.6; gs = s.city.t(qq[:, 0], qq[:, 1])
-            g.open = blocked / (2 * k) < .5 and g.L > 1.2; g.g = float(np.median(gs)); g.gmin = float(gs.min()); g.gmax = float(gs.max()); g.gs = gs
+            g.open = blocked / (2 * k) < .5 and g.L > 1.2; g.g = float(np.median(gs)); g.gmin = float(gs.min()); g.gmax = float(gs.max()); qq = q + g.n2 * 1.0; g.gs = s.city.t(qq[:, 0], qq[:, 1]); g.gd = min(g.gmin, float(g.gs.min()))      # 门槛按离墙 1 米处的地面定：横坡大的地方，1.6 米外和门口能差半米（SCN-11）
         # 分段：转角 > 25° 断开
-        brk = [i for i in range(n) if segs[i - 1].t2 @ segs[i].t2 < math.cos(math.radians(25))]
+        brk = [i for i in range(n) if i in cut or segs[i - 1].t2 @ segs[i].t2 < math.cos(math.radians(25))]
         runs = []
         if not brk: runs = [Run(segs)]
         else:
@@ -621,6 +635,9 @@ class Bld:
                 for g in R.segs: xs += list(g.rs + bay_split(g.L, bw, pat)[1:])
                 R.set_bays(xs)
             else: R.set_bays(bay_split(R.L, bw, pat))
+        if not cut:
+            Q, cut = s.split_party(P, {g.i for g in segs if not g.open})
+            if cut: s.poly = Q; return s.make_segs(Q, bw, cut)
         return segs, runs
 
     def levels(s):
@@ -718,9 +735,15 @@ class Bld:
             for g in s.segs: g.open = True
             for R in s.runs: R.open = True
 
-    def gnd(s, g, x0, x1):
-        """这一段墙外人行道的最低处（店面从这里起）"""
-        k = len(g.gs); i0 = int(np.clip(np.floor(x0 / g.L * k), 0, k - 1)); i1 = int(np.clip(np.ceil(x1 / g.L * k), i0 + 1, k)); return float(g.gs[i0:i1].min())
+    def gnd(s, g, x0, x1, hi=False):
+        """这一段墙外人行道的最低处（店面从这里起）；hi = 最高处（店面地坪跟着它）"""
+        k = len(g.gs); i0 = int(np.clip(np.floor(x0 / g.L * k), 0, k - 1)); i1 = int(np.clip(np.ceil(x1 / g.L * k), i0 + 1, k)); return float(g.gs[i0:i1].max() if hi else g.gs[i0:i1].min())
+
+    def sills(s, g, a0, a1):
+        """一跨店面的地坪沿坡分 1~3 级：[(左, 右, 墙外最低, 地坪)]。地坪跟每级外面人行道的最高处走：按最低处定，坡上那头的玻璃会埋进人行道（SCN-11）"""
+        lo, hi = s.gnd(g, a0, a1), s.gnd(g, a0, a1, True); n = int(np.clip(math.ceil((hi - lo) / .25 - .05), 1, min(3, max(1, int((a1 - a0) / 1.1))))); xs = np.linspace(a0, a1, n + 1); out = []
+        for u, v in zip(xs[:-1], xs[1:]): l = s.gnd(g, u, v); out.append((float(u), float(v), l, max(l + .12, s.gnd(g, u, v, True) - .03)))
+        return out
 
     def facades(s, M, D, k0=0, k1=None, ytop=None):
         S = s.S; top = s.top if ytop is None else ytop; k1 = s.nf if k1 is None else k1
@@ -731,12 +754,16 @@ class Bld:
                 kv = next((k for k in range(max(1, k0), k1) if s.lv[k] >= g.nb_top + .3), k1)
                 yc = top + s.ph if kv >= k1 else s.lv[kv]
                 s.tq(M, g, 0, g.L, s.base if k0 == 0 else s.lv[k0], yc, 0, lay, col)
+                g.wall_top = top + s.ph if kv >= k1 or not S.get("party_skin", True) else 0.0     # 这面实墙已经砌到女儿墙顶：parapet() 不再画同一张外皮（两张完全重合会闪，SCN-11）
                 if kv < k1 and S.get("party_skin", True):
                     for k in range(kv, k1):
                         sk = s.skin(g, k); fn = getattr(s, "sk_" + sk.split(":")[0]); fn(M, g, k, s.lv[k], s.lv[k + 1], D, sk)
                 elif kv < k1: s.tq(M, g, 0, g.L, yc, top + s.ph, 0, lay, col)
                 continue
-            if k0 == 0: s.tq(M, g, 0, g.L, s.base, g.gmin + .02, 0, S.get("plinth", (STONE,))[0], (.75, .74, .72))
+            if k0 == 0:
+                # 墙脚只砌到首层皮肤起画的地方：店面从 gd − .05 起、落地玻璃自己带踢脚；再高就和店面台阶 / 墙垛同一张面互相闪（SCN-11）
+                gk = s.skin(g, 0).split(":")[0]; yp = g.gd - .05 if gk == "shop" else s.base if gk == "glaz" else s.lv[0]
+                if yp > s.base + .01: s.tq(M, g, 0, g.L, s.base, yp, 0, S.get("plinth", (STONE,))[0], (.75, .74, .72))
             for k in range(k0, k1):
                 sk = s.skin(g, k); fn = getattr(s, "sk_" + sk.split(":")[0])
                 fn(M, g, k, s.lv[k], s.lv[k + 1], D, sk)
@@ -756,40 +783,44 @@ class Bld:
         else: s.tq(M, g, 0, g.L, yg, y1, 0, fl, fc)
         for j in range(nb):
             rng = s.rnd(1, g.i, j); rr = rng.rand(4)
-            x0, x1 = j * bw, (j + 1) * bw; gb = s.gnd(g, x0, x1); yb = gb - .05; gl = gb + .12
-            if bw < 1.6:   # 太窄：一块墙
+            x0, x1 = j * bw, (j + 1) * bw; gb = s.gnd(g, x0, x1); yb = max(g.gd - .05, gb - .35); a0, a1 = x0 + .28, x1 - .28; Q = s.sills(g, a0, a1) if bw >= 1.6 else [(a0, a1, gb, gb + .12)]; gl, gh = min(q[3] for q in Q), max(q[3] for q in Q)
+            if bw < 1.6 or yg - gh < 1.9:   # 太窄、坡太陡门不够高：一块墙
                 s.ao_split(M, g, x0, x1, yb, yg, 0, wl, wc); continue
             s.shop_pre(g, j, (x0 + x1) / 2, (gb + yg) / 2)          # 先定店招（店种）→ 这一跨的店面室内贴图层
             if D:
-                a0, a1 = x0 + .28, x1 - .28
                 s.ao_split(M, g, x0, a0, yb, yg, 0, wl, wc); s.ao_split(M, g, a1, x1, yb, yg, 0, wl, wc)
                 # 门洞四周：侧壁、顶、台阶
-                for xa, nn in ((a0, g.T), (a1, -g.T)):
-                    p0, p1 = g.pt(xa, gl, 0), g.pt(xa, gl, -dep)
-                    M.face([p0, p1, p1 + UP * (yg - gl), p0 + UP * (yg - gl)], [[0, 0]] * 4, wl if wl == FLAT else FLAT, tuple(np.array(wc) * .82), (1, .7, .7, 1), n=nn)
+                for xa, nn, yf in ((a0, g.T, Q[0][3]), (a1, -g.T, Q[-1][3])):
+                    p0, p1 = g.pt(xa, yf, 0), g.pt(xa, yf, -dep)
+                    M.face([p0, p1, p1 + UP * (yg - yf), p0 + UP * (yg - yf)], [[0, 0]] * 4, wl if wl == FLAT else FLAT, tuple(np.array(wc) * .82), (1, .7, .7, 1), n=nn)
                 M.face([g.pt(a0, yg, 0), g.pt(a1, yg, 0), g.pt(a1, yg, -dep), g.pt(a0, yg, -dep)], [[0, 0]] * 4, FLAT, (.30, .30, .32), (.9, .9, .6, .6), n=-UP)
-                M.face([g.pt(a0, gl, 0), g.pt(a1, gl, 0), g.pt(a1, gl, -dep), g.pt(a0, gl, -dep)], [[0, strip_v(T_STEP, False)], [a1 - a0, strip_v(T_STEP, False)], [a1 - a0, strip_v(T_STEP, True)], [0, strip_v(T_STEP, True)]], TRIM, WHITE, (1, 1, .8, .8), n=UP)
-                M.face([g.pt(a0, yb, 0), g.pt(a1, yb, 0), g.pt(a1, gl, 0), g.pt(a0, gl, 0)], [[0, strip_v(T_STEP, False)], [a1 - a0, strip_v(T_STEP, False)], [a1 - a0, strip_v(T_STEP, True)], [0, strip_v(T_STEP, True)]], TRIM, (.85, .85, .85), (.8, .8, 1, 1), n=g.N)
-                # 玻璃（退进去）
-                M.face([g.pt(a0, gl, -dep), g.pt(a1, gl, -dep), g.pt(a1, yg, -dep), g.pt(a0, yg, -dep)], [[0, cell_v(0, 0)], [1, cell_v(0, 0)], [1, cell_v(0, 1)], [0, cell_v(0, 1)]], SHOP, sh.get("glass_col", WHITE), (.85, .85, .9, .9), n=g.N)
+                for i, (u, v, l, y) in enumerate(Q):
+                    t0, t1 = strip_v(T_STEP, False), strip_v(T_STEP, True); f0, f1 = cell_v(0, (y - gl) / (yg - gl)), cell_v(0, 1); w = v - u
+                    M.face([g.pt(u, y, 0), g.pt(v, y, 0), g.pt(v, y, -dep), g.pt(u, y, -dep)], [[0, t0], [w, t0], [w, t1], [0, t1]], TRIM, WHITE, (1, 1, .8, .8), n=UP)
+                    M.face([g.pt(u, l - .05, 0), g.pt(v, l - .05, 0), g.pt(v, y, 0), g.pt(u, y, 0)], [[0, t0], [w, t0], [w, t1], [0, t1]], TRIM, (.85, .85, .85), (.8, .8, 1, 1), n=g.N)
+                    # 玻璃（退进去）：几级地坪共用一张画，高的那级只裁掉脚下
+                    M.face([g.pt(u, y, -dep), g.pt(v, y, -dep), g.pt(v, yg, -dep), g.pt(u, yg, -dep)], [[(u - a0) / (a1 - a0), f0], [(v - a0) / (a1 - a0), f0], [(v - a0) / (a1 - a0), f1], [(u - a0) / (a1 - a0), f1]], SHOP, sh.get("glass_col", WHITE), (.85, .85, .9, .9), n=g.N)
+                    if i and abs(y - Q[i - 1][3]) > .004:      # 两级之间的踏面侧边
+                        y0_, y1_ = sorted((y, Q[i - 1][3])); M.face([g.pt(u, y0_, 0), g.pt(u, y0_, -dep), g.pt(u, y1_, -dep), g.pt(u, y1_, 0)], [[0, t0], [dep, t0], [dep, t1], [0, t1]], TRIM, (.85, .85, .85), (.8, .8, 1, 1), n=-g.T if y > Q[i - 1][3] else g.T)
                 # 门框（黑 / 金）
                 fs = sh.get("frame", T_ALU); o = -dep + .05; c2 = (a0 + a1) / 2
-                for xa in (a0 + .04, a1 - .04): bar(M, g.pt(xa, gl, o), g.pt(xa, yg, o), g.T, .08, .08, TRIM, WHITE, fs)
+                for xa, yf in ((a0 + .04, Q[0][3]), (a1 - .04, Q[-1][3])): bar(M, g.pt(xa, yf, o), g.pt(xa, yg, o), g.T, .08, .08, TRIM, WHITE, fs)
                 bar(M, g.pt(a0, yg - .04, o), g.pt(a1, yg - .04, o), UP, .08, .08, TRIM, WHITE, fs, ends=False)
-                if a1 - a0 > 2.4:
-                    bar(M, g.pt(c2, gl, o), g.pt(c2, yg - .08, o), g.T, .06, .06, TRIM, WHITE, fs, ends=False)
-                    if yg - gl > 2.9: bar(M, g.pt(a0, gl + 2.3, o), g.pt(a1, gl + 2.3, o), UP, .06, .06, TRIM, WHITE, fs, ends=False)
+                for xa, yf in ([(q[0], min(q[3], p[3])) for p, q in zip(Q[:-1], Q[1:])] or ([(c2, gl)] if a1 - a0 > 2.4 else [])): bar(M, g.pt(xa, yf, o), g.pt(xa, yg - .08, o), g.T, .06, .06, TRIM, WHITE, fs, ends=False)
+                if a1 - a0 > 2.4 and yg - gh > 2.9: bar(M, g.pt(a0, gh + 2.3, o), g.pt(a1, gh + 2.3, o), UP, .06, .06, TRIM, WHITE, fs, ends=False)
                 # 雨棚
                 if rr[0] < sh.get("canopy", .35):
                     box(M, g.pt(c2, yg - .22, 0), g.N, a1 - a0 + .3, .12, sh.get("canopy_d", 1.2), TRIM, WHITE, "flrtu", "strip", strip=T_CANOPY)
             else:
-                s.tq(M, g, x0, x1, yb, gl, 0, STONE, (.7, .7, .7))
-                M.face([g.pt(x0, gl, 0), g.pt(x1, gl, 0), g.pt(x1, yg, 0), g.pt(x0, yg, 0)], [[0, cell_v(0, 0)], [1, cell_v(0, 0)], [1, cell_v(0, 1)], [0, cell_v(0, 1)]], SHOP, sh.get("glass_col", WHITE), (.85, .85, .9, .9), n=g.N)
+                for i, (u, v, l, y) in enumerate(Q):
+                    u, v = u if i else x0, v if i < len(Q) - 1 else x1; f0, f1 = cell_v(0, (y - gl) / (yg - gl)), cell_v(0, 1); w0, w1 = (u - x0) / bw, (v - x0) / bw
+                    s.tq(M, g, u, v, yb, y, 0, STONE, (.7, .7, .7))
+                    M.face([g.pt(u, y, 0), g.pt(v, y, 0), g.pt(v, yg, 0), g.pt(u, yg, 0)], [[w0, f0], [w1, f0], [w1, f1], [w0, f1]], SHOP, sh.get("glass_col", WHITE), (.85, .85, .9, .9), n=g.N)
             # 店招
             s.shop_sign(M, g, (x0 + x1) / 2, bw, yg, fasc, D, rr, j)
             if rr[2] < sh.get("decal", .25) and bw > 2.6:
                 c = s.take(("decal", g.i, j), "sq")
-                if c is not None: sign_face(M, g.pt(x0 + .55, gb + 1.0, -dep + .03 if D else .03), g.N, .7, .7, c, SIGN_D)
+                if c is not None: sign_face(M, g.pt(x0 + .55, Q[0][3] + .88, -dep + .032 if D else .032), g.N, .7, .7, c, SIGN_D)
 
     def shop_nb(s, g):
         """店面开间数：开间不超过 shop.bay（再大也不超 4.5 米，店面贴图按 4 米画，宽了就横向拉伸）"""
@@ -799,8 +830,13 @@ class Bld:
         """通高落地玻璃（咖啡店 / 旗舰店 1~2 层）："glaz" 这一层是店面玻璃（层 10，第 k 层格），层间不画楼板线，
            底下 0.3 米石材踢脚，D 档加横档和顶上一条细门头框。开间跟着本段（折面一面一跨）"""
         S = s.S; gb = g.gmin if k == 0 else y0; ya = gb + .3 if k == 0 else y0
-        if k == 0: s.tq(M, g, 0, g.L, s.base if s.base < gb - .05 else gb - .05, ya, 0, STONE, (.72, .71, .69), ao=(.7, .7, 1, 1))
-        s.cq(M, g, 0, g.L, ya, y1, 0, SHOP if k == 0 else CW, k, 0.0 if k else .06, 1.0, S.get("shop", {}).get("glass_col", WHITE) if k == 0 else S.get("glass_col", WHITE), ao=(.9, .9, 1, 1) if k == 0 else 1.0)
+        gc = S.get("shop", {}).get("glass_col", WHITE) if k == 0 else S.get("glass_col", WHITE); Q = [(0, g.L, ya)]
+        if k == 0:
+            if g.gmax - gb > .25:      # 坡上的落地玻璃：踢脚一跨一级，跟着人行道升（不然坡上那头的玻璃埋进地里，SCN-11）
+                xs = [0.0] + [float(x) - g.rs for x in g.run.xs[1:-1] if .3 < x - g.rs < g.L - .3] + [g.L]
+                Q = [(u, v, max(s.gnd(g, u, v) + .3, s.gnd(g, u, v, True) + .05)) for u, v in zip(xs[:-1], xs[1:])]
+            for u, v, y in Q: s.tq(M, g, u, v, s.base if s.base < gb - .05 else gb - .05, y, 0, STONE, (.72, .71, .69), ao=(.7, .7, 1, 1))
+        for u, v, y in Q: s.cq(M, g, u, v, y, y1, 0, SHOP if k == 0 else CW, k, 0.0 if k else .06 + .94 * (y - ya) / (y1 - ya), 1.0, gc, ao=(.9, .9, 1, 1) if k == 0 else 1.0)
         if D:
             fs = S.get("shop", {}).get("frame", T_DOOR)
             bar(M, g.pt(0, y0 + (y1 - y0) * (.0 if k else 1.0) + (.0 if k else -.04), .05), g.pt(g.L, y0 + (y1 - y0) * (.0 if k else 1.0) + (.0 if k else -.04), .05), UP, .07, .08, TRIM, WHITE, fs, ends=False)
@@ -905,7 +941,7 @@ class Bld:
             gc = S.get("glass_col", WHITE)
             if layer == PUNCH: s.cq(M, g, a0, a1, ya, yb, -dep, PUNCH, k, fy[0], fy[1], gc, ao=(.85, .85, .8, .8))
             else: s.cq(M, g, a0, a1, ya, yb, -dep, layer, k, fy[0], fy[1], gc, ao=(.85, .85, .8, .8))
-            if S.get("sills", True): bar(M, g.pt(a0 - .06, ya - .04, .03), g.pt(a1 + .06, ya - .04, .03), UP, .08, .1, TRIM, WHITE, T_STEP)
+            if S.get("sills", True): bar(M, g.pt(a0 - .06, ya - .04, .045), g.pt(a1 + .06, ya - .04, .045), UP, .08, .09, TRIM, WHITE, T_STEP)     # 窗台条贴墙外（原来伸进洞口 2 厘米，和窗洞底面同高）
         s.tq(M, g, prev, g.L, ya, yb, 0, wl, wc)
 
     def sk_slit(s, M, g, k, y0, y1, D, sk):
@@ -916,7 +952,8 @@ class Bld:
         S = s.S; s.cq(M, g, 0, g.L, y0, y1, 0, RES, k)
         if not D or k < 1 or len(g.run.segs) > 1 or g.L < 3: return
         dp = S.get("balc", 1.0); x0, x1 = .25, g.L - .25; rng = np.random.RandomState(s.b * 13 + g.i * 31 + k)
-        box(M, g.pt((x0 + x1) / 2, y0 - .02, 0), g.N, x1 - x0, .18, dp, CONC, (.86, .86, .85), "flrtu", ao=1.0)
+        q = s.band_at(g, k); bo = q[2] if q else 0.0        # 阳台板从楼板线外沿接出去（SCN-11：原来从墙面起，两张底面只差 2 厘米）
+        box(M, g.pt((x0 + x1) / 2, y0 - .02, bo), g.N, x1 - x0, .18, dp - bo, CONC, (.86, .86, .85), "flrtu", ao=1.0)
         rh = 1.1; yr = y0 + .16; R = g.run
         # 栏杆两面：正面 + 背面（从楼里往外看也有）
         for o, nn in ((dp - .04, g.N), (dp - .06, -g.N)):
@@ -931,7 +968,7 @@ class Bld:
                 xa = R.xs[j]
                 for sg in (1, -1): p0, p1 = g.pt(xa, yr, .02), g.pt(xa, yr, dp - .1); M.face([p0, p1, p1 + UP * (y1 - y0 - .3), p0 + UP * (y1 - y0 - .3)], [[0, strip_v(T_CANOPY, False)], [dp, strip_v(T_CANOPY, False)], [dp, strip_v(T_CANOPY, True)], [0, strip_v(T_CANOPY, True)]], TRIM, WHITE, 1.0, n=g.T * sg)
         for j in range(R.nb):
-            if rng.rand() < S.get("ac", .45): s.ac(M, g.pt(R.xs[j] + (.3 + .4 * rng.rand()) * (R.xs[j + 1] - R.xs[j]), yr, .05), g.N)
+            if rng.rand() < S.get("ac", .45): s.ac(M, g.pt(R.xs[j] + (.3 + .4 * rng.rand()) * (R.xs[j + 1] - R.xs[j]), yr, max(.05, bo + .03)), g.N)
 
     def ac(s, M, p, n, sc=1.0):
         """空调外机 0.8 × 0.6 × 0.3：正面风扇格栅（13 层左上格），其余浅灰"""
@@ -954,14 +991,31 @@ class Bld:
     def sk_none(s, M, g, k, y0, y1, D, sk): pass
 
     # ---- 楼层线、竖框、转角柱（只有 d）
+    def band_at(s, g, k):
+        """第 k 层底下那条楼板线：(下沿, 上沿, 挑出多少米)，没有 = None。挂在墙上的东西都照它让开（SCN-11：招牌面、阳台板、空调正好落在线条的面上会闪）"""
+        S = s.S
+        if s.nf < 2 or k < 1 or k >= s.nf: return None
+        if k == 1: return (s.lv[1] - .05, s.lv[1] + .32, S.get("shop_band_out", .35)) if g.open and s.skin(g, 0) != "glaz" else None
+        B = S.get("bands", {"cw", "punch", "res", "slit", "wall"})
+        return (s.lv[k] - .04, s.lv[k] + .26, S.get("band_out", .22)) if s.skin(g, k - 1).split(":")[0] in B or s.skin(g, k).split(":")[0] in B else None
+
+    def bands_in(s, g, y0, y1):
+        """高度 [y0, y1] 碰到的楼板线"""
+        q = [s.band_at(g, k) for k in range(1, s.nf)]; return [r for r in q if r is not None and r[0] < y1 and r[1] > y0]
+
+    def fins_in(s, g, y0, y1):
+        """高度 [y0, y1] 那几层的竖框挑出多少米，没有 = 0：贴墙的牌要装在竖框外面（SCN-13：原来竖框从海报里穿出来）"""
+        f = s.S.get("fins")
+        if not f or not g.open or not any(s.lv[k] < y1 and s.lv[k + 1] > y0 and s.skin(g, k).split(":")[0] in f.get("on", {"cw"}) for k in range(1, s.nf)): return 0.0
+        return f.get("d", .3) * (f.get("major_d", 2.2) if f.get("major", 0) else 1.0)
+
     def lines(s, M, k0=0, k1=None):
-        S = s.S; bands = S.get("bands", {"cw", "punch", "res", "slit", "wall"}); bo = S.get("band_out", .22); fins = S.get("fins"); k1 = s.nf if k1 is None else k1
+        S = s.S; fins = S.get("fins"); k1 = s.nf if k1 is None else k1
         if s.nf < 2: return
         for g in s.segs:
-            if k0 == 0 and g.open and s.skin(g, 0) != "glaz": s.band(M, g, s.lv[1] - .05, s.lv[1] + .32, S.get("shop_band_out", .35), strip=S.get("shop_band", T_SLAB))
-            for k in range(max(2, k0 + 1), k1):
-                a, b = s.skin(g, k - 1).split(":")[0], s.skin(g, k).split(":")[0]
-                if a in bands or b in bands: s.band(M, g, s.lv[k] - .04, s.lv[k] + .26, bo, strip=S.get("band_strip", T_SLAB))
+            for k in range(1 if k0 == 0 else k0 + 1, max(k1, 2 if k0 == 0 else 0)):
+                q = s.band_at(g, k)
+                if q is not None: s.band(M, g, *q, strip=S.get("shop_band", T_SLAB) if k == 1 else S.get("band_strip", T_SLAB))
         if fins:
             for R in s.runs:
                 if not R.open: continue
@@ -1000,7 +1054,7 @@ class Bld:
     def parapet(s, M, D):
         S = s.S; pl, pc = S.get("parapet_mat", s.wall); top = s.top; ph = s.ph
         for g in s.segs:
-            if g.open or (g.nb_top + .3 < top and s.S.get("party_skin", True)): s.mq(M, g, top, top + ph, 0, pl, pc)
+            if (g.open or (g.nb_top + .3 < top and s.S.get("party_skin", True))) and getattr(g, "wall_top", 0.0) < top + ph - .02: s.mq(M, g, top, top + ph, 0, pl, pc)
             s.hq(M, g, top + ph, .06, -.3, TRIM, WHITE, True, T_COPING)
             if D: s.mq(M, g, top + ph - .1, top + ph, .06, TRIM, WHITE, "strip", k=T_COPING)
             s.mq(M, g, top, top + ph, -.3, CONC, (.66, .66, .66), ao=(.75, .75, 1, 1), inward=True)

@@ -5,6 +5,8 @@ extends Node3D
 ## 动画不让引擎自己走：按离镜头多远隔几帧推一次，画面外的不推（手机上骨骼动画贵）。
 ## 故意不写 class_name：用 preload 引用。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
 const SH := preload("res://shaders/academy/ac_npc.gdshader")
 const DIR := "res://assets/academy/npc/"
@@ -49,8 +51,29 @@ func _ready() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = SH
 	mat.set_shader_parameter("tex", load(DIR + "npc.png"))
+	_tag = Label3D.new()
+	_tag.font = VK.title()
+	_tag.font_size = 44
+	_tag.pixel_size = 0.0072
+	_tag.outline_size = 16
+	_tag.outline_modulate = Color("1b2a63")
+	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_tag.no_depth_test = true
+	_tag.modulate.a = 0.0
+	_tag.visible = false
+	add_child(_tag)
+	# 学生不挡路。先备好对话节点，等校园解压缓冲释放再读模型，避免两个峰值叠在一起。
+	# 总开关与单项对照需共用PF-109b 的取值。
+	var sliced := not PerfFlags.baseline("PF-109b")
+	if sliced:
+		var campus: Node = hub.get("campus")
+		if not campus.get("visuals_built"):
+			await campus.visuals_ready
 	var packs := {}
 	for i in (mini(ROSTER.size(), ROSTER_M) if _mobile else ROSTER.size()):
+		# 保持出生点附近的学生优先；重复模型复用同一份场景，实例化也按帧错开。
+		if sliced:
+			await get_tree().process_frame
 		var d: Dictionary = ROSTER[i]
 		var m := str(d["m"])
 		if not packs.has(m):
@@ -100,17 +123,6 @@ func _ready() -> void:
 		holder.position = q["pos"]
 		holder.rotation.y = float(q["yaw"])
 		_ps.append(q)
-	_tag = Label3D.new()
-	_tag.font = VK.title()
-	_tag.font_size = 44
-	_tag.pixel_size = 0.0072
-	_tag.outline_size = 16
-	_tag.outline_modulate = Color("1b2a63")
-	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_tag.no_depth_test = true
-	_tag.modulate.a = 0.0
-	_tag.visible = false
-	add_child(_tag)
 
 
 func _play(q: Dictionary, an: String) -> void:
@@ -126,7 +138,7 @@ func _gp(x: float, z: float) -> Vector3:
 
 
 func _process(dt: float) -> void:
-	if hub == null or not bool(hub.get("active")) or str(hub.get("area")) != "town":
+	if hub == null or not bool(hub.get("active")):
 		return
 	_t += dt
 	var pl: Node3D = hub.get("player")

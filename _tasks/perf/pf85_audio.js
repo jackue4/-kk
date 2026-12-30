@@ -17,6 +17,12 @@
 	const musicNames = ["hub", "explore", "battle"];
 	let read = null;
 
+	// 分包歌曲也走音乐总线，不能混入超出一兆的短音效统计。
+	function isMusic(row) {
+		const path = row.path || "";
+		return path.startsWith("res://assets/audio/bgm/") || path.startsWith("res://content/common_bgm_");
+	}
+
 	function snapshot(stage) {
 		const state = read && read();
 		if (!state || !state[0] || !state[1]) {
@@ -45,9 +51,9 @@
 			sample_rate: context.sampleRate, count: registry.size, bytes, mib: bytes / 1048576,
 			unreadable: registry.size - rows.length, unlabelled: rows.filter(row => !row.path).length,
 			level: game && (game.lv ?? game.level_id ?? null),
-			bgm: rows.filter(row => (row.path || "").startsWith("res://assets/audio/bgm/")),
+			bgm: rows.filter(row => isMusic(row)),
 			over_1_mib_sfx: rows.filter(row => row.bytes > 1048576 &&
-				!(row.path || "").startsWith("res://assets/audio/bgm/")),
+				!isMusic(row)),
 			top20: rows.slice(0, 20),
 		};
 	}
@@ -87,7 +93,10 @@
 		attach(reader) { read = reader; },
 		label(id, path) { labels.set(id, path); },
 		music(name, id, stream) {
-			labels.set(id, "res://assets/audio/bgm/" + name + ".mp3");
+			// 两首大厅曲留在主包，其余与音乐调度器共用按曲名分包的路径。
+			const dir = name === "hub" || name === "hub_night"
+				? "res://assets/audio/bgm/" : "res://content/common_bgm_" + name + "/audio/";
+			labels.set(id, dir + name + ".mp3");
 			const state = read && read();
 			const previous = tracks.get(name);
 			const registered = !!state?.[0]?.has(id);

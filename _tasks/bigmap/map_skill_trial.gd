@@ -17,6 +17,9 @@ class TrialFruit extends "res://scripts/fruit_layer.gd":
 		# 预览本命与正式存档分离，按钮不需要消耗或者先取得灵丹。
 		return cur_id
 
+	func slot_unlocked(i: int) -> bool:
+		return i >= 0 and i < 4      # 试招四招全开，不看熟练
+
 	func gain_exp(_xp_k: float, _boss := false, _suppressed := false) -> int:
 		return 0
 
@@ -275,7 +278,6 @@ func _start_melee() -> bool:
 		_fruit.cur_id = str(entry["source"])
 		_fruit.def = data
 		_fruit.active = true
-		_fruit.tutor_open = true
 		_fruit.lv = 1
 		_fruit.aw_n = 4 if awake else 0
 		_fruit.fruit_t = PREVIEW_WINDOW
@@ -337,7 +339,7 @@ func _restore_melee() -> void:
 			_melee_cd = maxf(_melee_cd, float(_kit.call("_cd_left", int(entry["slot"]), bool(entry["awake"]))))
 			air.parry_t = 0.0
 			air._parry_dom = false
-			if air.state == air.A.ATTACK or (air.state == air.A.GUARD and not air.guard_held):
+			if air.state == air.A.ATTACK or air.state == air.A.PARRY:
 				air._to_idle()
 			if air.awake_t > 0.0:
 				_kit.call("on_awake_end")

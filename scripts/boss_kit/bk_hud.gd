@@ -3,7 +3,7 @@ extends CanvasLayer
 ## · 顶部居中 Boss 血条（2026-12-17 负责人参考图重做，和底部状态条同款 slim_bar：胶囊、深色细描边、红 → 橙渐变、浅色掉血残影）：
 ##   条上方居中「Lv.N 名字」（白字墨描边，没有等级的大 Boss 只写名字）+ 名字右边几颗小圆点 = 弱点（碎了变空心）；
 ##   条上竖刻度 = 转阶段的血线（boss.phase_at）；下面缩进一根白色细条 = 这一阶段还剩多少（没有阶段的不显示）；
-## · 大招时条下面一枚深色圆角胶囊：钟表图标 + 倒计时「00:07」+ 小签（boss.hud_info() 的 countdown / counter）；
+## · 大招时条下面一枚统一倒计时（vivid/cap_timer.gd，2026-12-22 用户参考图：黑胶囊 00'07"18）+ 右边小字（boss.hud_info() 的 countdown / counter）；
 ## · 登场题名：屏幕正中的立体大字（vivid/boss_title.gd，2026-12-17 负责人给的参考图；Boss 一建出来就先备好网格）；
 ## · 色带大字（hud_kit_raid_nodes）：阶段名、破绽 / 空门 / 弱点碎裂、胜负 —— 字由 boss.hud_text(事件) 给。
 ## 对 Boss 的要求（接口）：boss_name / phase_at 两个属性（eng_tag 的英文小字 2026-12-17 起不显示了） + hp_ratio() / hud_info() / hud_text(ev, arg)（bk_boss.gd 都有默认实现）。
@@ -14,6 +14,8 @@ const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
 const HKN := preload("res://scripts/vivid/hud_kit_raid_nodes.gd")
 const SlimBar := preload("res://scripts/vivid/slim_bar.gd")
 const HudPen := preload("res://scripts/vivid/hud_pen.gd")
+const Cap := preload("res://scripts/vivid/cap.gd")
+const CapTimer := preload("res://scripts/vivid/cap_timer.gd")
 const BAR_A := Color("e8323c")      # 血条左端红
 const BAR_B := Color("ff8f2e")      # 右端橙
 const BossTitle := preload("res://scripts/vivid/boss_title.gd")
@@ -26,6 +28,7 @@ var _c: Control
 var _bar: Control
 var _bar2: Control           # 本阶段剩余（白色细条）
 var _lv := 0                 # Boss 等级（没有 = 0，只写名字）
+var _timer: CapTimer         # 大招倒计时
 var _banner: Control
 var _phase_fx: Control
 var _ev_fx: Control
@@ -45,13 +48,13 @@ var _sig_ult := false
 var _sig_alive := false
 var _sig_phase := 0
 var _sig_pips := 0
-var _sig_cd := 0
+var _sig_cd := false         # 有没有倒计时（数字自己在 _timer 里走，不牵连整条重画）
 var _sig_counter: Variant = null
 var _pct := -1               # 条右边百分比上次写进去的整数（没变就不再格式化字符串）
 var _intro_done := false
 var _primed := false         # 登场题名的网格备过了
 var _name := ""
-var _col := Color(1.0, 0.24, 0.66)
+var _col := Color(1.0, 0.26, 0.22)
 var _notches: Array[float] = []
 var _texts := {}             # 退场后还要播的字（boss 已经删了）：attach 时先存一份
 
@@ -80,6 +83,10 @@ func _ready() -> void:
 	_c.draw.connect(_draw)
 	_c.visible = false
 	add_child(_c)
+	_timer = CapTimer.new()
+	_timer.warn = 5.0
+	_timer.visible = false
+	add_child(_timer)
 	_banner = BossTitle.new()
 	if mobile:
 		_banner.set("size_k", BossTitle.TOUCH_K)
@@ -121,6 +128,12 @@ func attach(b: Node3D) -> void:
 	_texts.clear()
 	for ev: String in ["won", "lost", "flee"]:
 		_texts[ev] = b.call("hud_text", ev, null)
+
+
+## 题名先备好（导演在进图黑幕里调）：一个字的轮廓要十几毫秒，等 Boss 现身再拆，登场那几帧就会顿
+func prime(nm: String) -> void:
+	_primed = true
+	_banner.call("prepare", nm)
 
 
 func detach(why: String) -> void:
@@ -226,6 +239,8 @@ func _process(delta: float) -> void:
 	_c.visible = vis
 	_bar.visible = vis
 	_bar2.visible = vis and not _notches.is_empty()
+	if not vis:
+		_timer.visible = false
 	if not _primed:      # 有的导演 attach 和 intro 同一刻才调：看到它建出 Boss 就先备题名，起字那一帧不卡
 		var b: Variant = boss if boss != null else get_parent().get("boss")
 		if b != null and is_instance_valid(b):
@@ -268,7 +283,13 @@ func _process(delta: float) -> void:
 		var hi: Dictionary = boss.call("hud_info")
 		var ph := int(hi["phase"])
 		var pl := int(hi["pips_left"])
-		var cd := int(ceil(float(hi["countdown"])))
+		var cd := _ult and float(hi["countdown"]) >= 0.0
+		_timer.visible = cd
+		if cd:
+			_timer.fit(maxf(roundf(38.0 * k), 28.0))
+			_timer.position = Vector2(roundf((vs.x - _timer.size.x) * 0.5), roundf(bar_bottom() + 16.0 * k))
+			_timer.modulate.a = _alpha
+			_timer.set_left(float(hi["countdown"]))
 		var ctr: Variant = hi["counter"]
 		if ph != _sig_phase or pl != _sig_pips or cd != _sig_cd or typeof(ctr) != typeof(_sig_counter) or ctr != _sig_counter:
 			dirty = true
@@ -276,6 +297,8 @@ func _process(delta: float) -> void:
 		_sig_pips = pl
 		_sig_cd = cd
 		_sig_counter = ctr
+	else:
+		_timer.visible = false
 	if dirty:
 		_c.queue_redraw()
 
@@ -288,12 +311,11 @@ func _draw() -> void:
 	var k := vs.y / 900.0
 	var r := Rect2(_bar.position, _bar.size)
 	var pen := HudPen.Pen.new()
-	var f := VK.title()
-	# 「Lv.N 名字」：条上方居中，白字墨描边（得意黑本身是斜体）
+	# 「Lv.N 名字」：条上方居中，圆润粗体微斜、白字深描边
 	var fs := maxi(int(27.0 * k), 19)
 	var nm := ("Lv.%d  %s" % [_lv, _name]) if _lv > 0 else _name
 	var ny := r.position.y - float(fs) * 0.62 - 6.0 * k
-	var nw := pen.text(SlimBar.name_font(), nm, vs.x * 0.5, ny, fs, Color(1, 1, 1, a), 1, maxi(int(6.0 * k), 4), Color(VK.INK, a))
+	var nw := Cap.text(pen, nm, vs.x * 0.5, ny, fs, Color(1, 1, 1, a), 1, Cap.slant())
 	var alive := boss != null and is_instance_valid(boss)
 	var hi: Dictionary = boss.call("hud_info") if alive else {}
 	if alive:
@@ -306,29 +328,9 @@ func _draw() -> void:
 			pen.circle(c, pr, Color(_col.lightened(0.25), a) if i < left else Color(0.1, 0.1, 0.14, 0.7 * a))
 			if i >= left:
 				pen.band(c, pr - 1.4, pr, 0.0, TAU, Color(1, 1, 1, 0.6 * a))
-	# 大招：深色圆角胶囊 + 钟表图标 + 倒计时 + 小签
-	if _ult and alive and float(hi["countdown"]) >= 0.0:
-		var left_s := maxi(int(ceil(maxf(float(hi["countdown"]), 0.0))), 0)
-		var hot := left_s < 5
-		var ph := 38.0 * k
-		var pw := 178.0 * k
-		var top := bar_bottom() + 18.0 * k
-		var pill := Rect2(vs.x * 0.5 - pw * 0.5, top, pw, ph)
-		pen.poly(SlimBar.capsule(pill.grow(1.5)), Color(1, 1, 1, 0.14 * a))
-		pen.poly(SlimBar.capsule(pill), Color(0.07, 0.075, 0.11, 0.72 * a))
-		var cc := Vector2(pill.position.x + ph * 0.95, pill.get_center().y)
-		var cr := ph * 0.26
-		var ic := Color(VK.YELLOW if hot else Color.WHITE, a)
-		pen.band(cc, cr - 1.8 * k, cr, 0.0, TAU, ic)
-		pen.draw_line(cc, cc + Vector2(0.0, -cr * 0.62), ic, 1.8 * k)
-		pen.draw_line(cc, cc + Vector2(cr * 0.5, 0.0), ic, 1.8 * k)
-		for j in 3:      # 钟表左边三道速度线
-			var yy := cc.y + (float(j) - 1.0) * cr * 0.55
-			var ll := cr * (0.9 - 0.25 * absf(float(j) - 1.0))
-			pen.draw_line(Vector2(cc.x - cr - 4.0 * k - ll, yy), Vector2(cc.x - cr - 4.0 * k, yy), ic, 1.6 * k)
-		pen.text(f, "%02d:%02d" % [left_s / 60, left_s % 60], pill.position.x + pw * 0.6, pill.get_center().y, maxi(int(26.0 * k), 18),
-				ic, 1, maxi(int(4.0 * k), 3), Color(VK.INK, a))
+	# 大招倒计时右边的小字（倒计时本身是 _timer 节点）
+	if _timer.visible:
 		var lab := str(hi["counter"])
 		if lab != "":
-			pen.text(f, lab, pill.end.x + 12.0 * k, pill.get_center().y, maxi(int(18.0 * k), 14), Color(VK.PINK.lightened(0.3), a), 0, 4, Color(VK.INK, a))
+			Cap.text(pen, lab, _timer.position.x + _timer.size.x + 14.0 * k, _timer.position.y + _timer.size.y * 0.5, maxi(int(20.0 * k), 15), Color(1, 1, 1, a))
 	pen.flush(_c)

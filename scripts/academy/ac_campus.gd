@@ -4,9 +4,102 @@ extends Node3D
 ## 还管一份高度表 / 实心格（grid.bin.gz）：ground() / solid() 给 ac_hall.gd 走路用。
 ## 不依赖主城脚本：自检看图可以单独挂（_tasks/academy/view.gd）。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const DIR := "res://assets/academy/"
 const SH := preload("res://shaders/academy/ac_build.gdshader")
 const VOID := -999.0
+
+# 主脚本在大厅入树当帧就放玩家，不能等纯表现的分帧任务。
+signal terrain_ready
+signal visuals_ready
+var visuals_built := false
+# 总开关与单项对照需共用PF-109b 的取值。
+var _baseline := PerfFlags.baseline("PF-109b")
+
+# 烘焙器按构件连续写入。离线取各区的顶点、索引结束位置（不含），省去网页逐三角形分桶。
+# 主楼按台基、西东侧、后沿、正楼、两翼塔、钟塔分；地面按底面、北南西东围沿、广场分。
+# 只在整三角形之间切，且两侧不共用顶点。重烘后须用探针复核分界和精度。
+const CAMPUS_CRC := 0xacd90a2b
+const REGIONS := {
+	"main": [Vector2i(282, 432), Vector2i(6909, 18564), Vector2i(13536, 36696),
+			Vector2i(20048, 54792), Vector2i(32605, 74727), Vector2i(44913, 96219),
+			Vector2i(57221, 117711), Vector2i(66497, 139113)],
+	"ground": [Vector2i(338, 984), Vector2i(24422, 37110), Vector2i(48490, 73212),
+			Vector2i(70658, 106464), Vector2i(92826, 139716), Vector2i(96228, 148092)],
+}
+# 着色器用取整后的窗格参数做亮灯哈希，量化会换色；台基、铺地和擂台长缝也要保留原精度。
+const FULL_PRECISION := ["main", "main_4", "main_5", "main_6", "wings", "gate1", "gate2",
+		"ground", "ground_5", "arena"]
+const CHANNELS := [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV,
+		Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_COLOR, Mesh.ARRAY_INDEX]
+const STRIDES := [12, 12, 8, 8, 16, 4]
+const SLICE_US := 3500
+
+# 单条压缩流不能跳读。只给解压器喂一小段，跨通道的剩余输出保留在环形缓冲内。
+class MeshStream:
+	var file: FileAccess
+	var gzip := StreamPeerGZIP.new()
+	var pending := PackedByteArray()
+	var offset := 0
+	var tree: SceneTree
+	var submitted := 0
+	var slice := SLICE_US
+	var most := 2
+	var deadline := Time.get_ticks_usec() + SLICE_US
+
+	# 解压、索引平移和上传共用一份时间片，超时后从当前通道续做。
+	func checkpoint() -> void:
+		if tree != null and (submitted >= most or Time.get_ticks_usec() >= deadline):
+			await tree.process_frame
+			submitted = 0
+			deadline = Time.get_ticks_usec() + slice
+
+	func read_bytes(count: int) -> PackedByteArray:
+		var out := PackedByteArray()
+		while out.size() < count:
+			await checkpoint()
+			if gzip.get_available_bytes() == 0:
+				if pending.is_empty():
+					pending = file.get_buffer(32768)
+				if pending.is_empty():
+					break
+				var sent := gzip.put_partial_data(pending)
+				if sent[0] != OK or (sent[1] == 0 and gzip.get_available_bytes() == 0):
+					break
+				pending = pending.slice(int(sent[1]))
+			var n := mini(count - out.size(), gzip.get_available_bytes())
+			if n > 0:
+				out.append_array(gzip.get_data(n)[1])
+		offset += out.size()
+		return out
+
+	func read_channel(arr: Array, ch: int, start: Vector2i, end: Vector2i) -> bool:
+		var slot: int = CHANNELS[ch]
+		var size := end - start
+		var count: int = (size.y if slot == Mesh.ARRAY_INDEX else size.x) * STRIDES[ch]
+		var bytes := await read_bytes(count)
+		if bytes.size() != count:
+			return false
+		match slot:
+			Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL:
+				arr[slot] = bytes.to_vector3_array()
+			Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2:
+				arr[slot] = bytes.to_vector2_array()
+			Mesh.ARRAY_COLOR:
+				arr[slot] = bytes.to_color_array()
+			Mesh.ARRAY_INDEX:
+				# 引擎入口收 32 位数组，提交时按局部顶点数自动选 16 位。
+				var idx := bytes.to_int32_array()
+				bytes = PackedByteArray()
+				if start.x > 0:
+					for base in range(0, idx.size(), 2048):
+						await checkpoint()
+						for j in range(base, mini(base + 2048, idx.size())):
+							idx[j] -= start.x
+				arr[slot] = idx
+		return true
+
 
 var mobile := false
 var data: Dictionary = {}
@@ -20,6 +113,7 @@ var night := 0.0
 var hour := 10.0
 
 var _meshes: Dictionary = {}
+var _stream: MeshStream
 var _noise: NoiseTexture2D
 var _hb := PackedByteArray()      # 高度（int16 厘米）
 var _sb := PackedByteArray()      # 实心顶
@@ -40,7 +134,8 @@ var _hand_h: Array[Node3D] = []
 var _hand_m: Array[Node3D] = []
 
 
-func setup(is_mobile: bool) -> void:
+# 独立看图脚本按同步接口使用；大厅只等栅格，网格留给黑场逐帧提交。
+func setup(is_mobile: bool, sliced := false) -> void:
 	mobile = is_mobile
 	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(DIR + "campus.json"))
 	if typeof(js) != TYPE_DICTIONARY:
@@ -55,9 +150,17 @@ func setup(is_mobile: bool) -> void:
 	_gs = float(gd["s"])
 	_gw = int(gd["w"])
 	_gh = int(gd["h"])
-	var gb := FileAccess.get_file_as_bytes(DIR + "grid.bin.gz").decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+	# 高度和实心各占两个字节，按已知大小解压，切完就释放临时副本。
+	var packed := FileAccess.get_file_as_bytes(DIR + "grid.bin.gz")
+	var gb := packed.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP) if _baseline else packed.decompress(_gw * _gh * 4, FileAccess.COMPRESSION_GZIP)
+	if gb.size() != _gw * _gh * 4:
+		push_error("[学院] 高度与实心栅格长度错误")
+		return
 	_hb = gb.slice(0, _gw * _gh * 2)
 	_sb = gb.slice(_gw * _gh * 2)
+	if not _baseline:
+		gb = PackedByteArray()
+	terrain_ready.emit()
 	_noise = NoiseTexture2D.new()
 	_noise.width = 256
 	_noise.height = 256
@@ -72,22 +175,122 @@ func setup(is_mobile: bool) -> void:
 	mat = _mk_mat()
 	mat_tree = _mk_mat()
 	mat_tree.set_shader_parameter("sway", 1.0)
-	var raw := FileAccess.get_file_as_bytes(DIR + "campus.bin.gz").decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
 	var gs: Dictionary = data["groups"]
-	for nm: String in gs:
-		_meshes[nm] = _mk_mesh(raw, gs[nm]["o"])
+	var raw := PackedByteArray()
+	var stream := MeshStream.new()
+	_stream = stream
+	var regions := {}
+	if _baseline:
+		raw = FileAccess.get_file_as_bytes(DIR + "campus.bin.gz").decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+		for nm: String in gs:
+			_meshes[nm] = _mk_mesh(raw, gs[nm]["o"])
+	else:
+		stream.file = FileAccess.open(DIR + "campus.bin.gz", FileAccess.READ)
+		if stream.file == null or stream.gzip.start_decompression(false, 131072) != OK:
+			push_error("[学院] 无法读取校园网格")
+			return
+		# 用文件尾的校验码识别烘焙版本，避免重烘后套用旧切点导致索引越界。
+		stream.file.seek_end(-8)
+		if stream.file.get_32() == CAMPUS_CRC:
+			regions = REGIONS
+		else:
+			push_warning("[学院] 网格已重烘，请更新分区表；本次按原组保真加载")
+		stream.file.seek(0)
+		# 门饰和飞艇当帧就要引用节点；保留同一网格资源，稍后填入表面。
+		for nm: String in gs:
+			_meshes[nm] = ArrayMesh.new()
 	for nm: String in ["ground", "hull", "main", "wings", "south", "west", "east", "core", "props", "arena"]:
-		var mi := _put(nm)
-		if nm == "hull" or nm == "ground" or (mobile and nm == "props"):      # 手机：路灯长椅这些小东西不投影
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var parts: Array = regions.get(nm, [])
+		for i in maxi(1, parts.size()):
+			var key := _part_name(nm, i)
+			if i > 0:
+				_meshes[key] = ArrayMesh.new()
+			var mi := _put(key)
+			if nm == "hull" or nm == "ground" or (mobile and nm == "props"):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_build_gates()
 	_build_core()
 	_build_halo()
-	_build_clock()
-	_build_trees()
-	_build_far()
+	var clock_jobs := _build_clock()
+	if _baseline:
+		_build_trees()
+	_build_islets()
+	if _baseline:
+		_build_clouds()
 	_build_flyers()
 	set_night(0.0)
+	if _baseline:
+		_finish_visuals()
+	else:
+		_fill_meshes(stream, regions, clock_jobs, sliced)
+
+
+## PF-182：画面整个被开机页盖着时调，每帧多建一些。K20 上按平时的小份要拖十几秒
+func hurry() -> void:
+	if _stream != null and not visuals_built:
+		_stream.slice = 40000
+		_stream.most = 99
+
+
+func _part_name(nm: String, i: int) -> String:
+	return nm if i == 0 else "%s_%d" % [nm, i]
+
+
+func _finish_visuals() -> void:
+	visuals_built = true
+	_stream = null
+	visuals_ready.emit()
+
+
+func _fill_meshes(stream: MeshStream, regions: Dictionary, clock_jobs: Array[Callable], sliced: bool) -> void:
+	var gs: Dictionary = data["groups"]
+	var names := gs.keys()
+	# JSON 对象的键顺序不作保证，流式读取必须按文件偏移走。
+	names.sort_custom(func(a: String, b: String) -> bool: return gs[a]["o"][0][0] < gs[b]["o"][0][0])
+	if sliced:
+		stream.tree = get_tree()
+		# 避开同帧的装饰、主角和界面初始化。
+		await get_tree().process_frame
+		stream.deadline = Time.get_ticks_usec() + SLICE_US
+	for nm: String in names:
+		var g: Dictionary = gs[nm]
+		var ends: Array = regions.get(nm, [Vector2i(int(g["n"]), int(g["t"]) * 3)])
+		var arrays: Array[Array] = []
+		for i in ends.size():
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arrays.append(arr)
+		# 各通道依次到达，按分区直接转最终数组；读到末尾的索引即交网格，不留整组字节。
+		for ch in CHANNELS.size():
+			if stream.offset != int(g["o"][ch][0]):
+				push_error("[学院] 网格偏移错误：" + nm)
+				return
+			var start := Vector2i.ZERO
+			for i in ends.size():
+				var end: Vector2i = ends[i]
+				if not await stream.read_channel(arrays[i], ch, start, end):
+					push_error("[学院] 网格通道不完整：" + nm)
+					return
+				if CHANNELS[ch] == Mesh.ARRAY_INDEX:
+					await stream.checkpoint()
+					var key := _part_name(nm, i)
+					var flags := 0 if regions.is_empty() or key in FULL_PRECISION else Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
+					mesh(key).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays[i], [], {}, flags)
+					arrays[i].clear()
+					stream.submitted += 1
+				start = end
+	stream.gzip.clear()
+	stream.file.close()
+	# 多实例的包围盒依赖网格，等树和云有表面再创建。
+	await stream.checkpoint()
+	_build_trees()
+	await stream.checkpoint()
+	_build_clouds()
+	for job in clock_jobs:
+		await stream.checkpoint()
+		job.call()
+		stream.submitted += 1
+	_finish_visuals()
 
 
 func noise_tex() -> Texture2D:
@@ -175,7 +378,10 @@ func _build_halo() -> void:
 
 
 # ---- 钟塔四面的钟：走的是大厅自己的时辰 ----
-func _build_clock() -> void:
+func _build_clock() -> Array[Callable]:
+	# 四面钟只差节点变换，共用盘面和两根指针，避免同帧提交十二次。
+	var jobs: Array[Callable] = []
+	var parts: Array[ArrayMesh] = []
 	var c: Dictionary = info["clock"]
 	var r := float(c["r"])
 	for k in 4:
@@ -184,28 +390,14 @@ func _build_clock() -> void:
 		f.position = Vector3(float(c["x"]) + sin(a) * float(c["off"]), float(c["y"]), float(c["z"]) + cos(a) * float(c["off"]))
 		f.rotation.y = a
 		add_child(f)
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_clk_disc(st, r, 0.0, Color("2747a8"), 0.0)
-		_clk_disc(st, r * 0.93, 0.06, Color("f4f8ff"), 4.0, 1.0)
-		for i in 12:
-			var big := i % 3 == 0
-			_clk_bar(st, TAU * float(i) / 12.0, r * (0.66 if big else 0.74), r * 0.86, r * (0.055 if big else 0.028), 0.13, Color("2747a8") if big else Color("7c97d8"))
 		var dial := MeshInstance3D.new()
-		dial.mesh = st.commit()
+		dial.mesh = _clock_part(r, 0, parts, jobs)
 		dial.material_override = mat
 		dial.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		f.add_child(dial)
 		for hm in 2:
-			var s2 := SurfaceTool.new()
-			s2.begin(Mesh.PRIMITIVE_TRIANGLES)
-			if hm == 0:
-				_clk_bar(s2, 0.0, -r * 0.12, r * 0.50, r * 0.06, 0.0, Color("1b2a63"))
-			else:
-				_clk_bar(s2, 0.0, -r * 0.16, r * 0.76, r * 0.036, 0.0, Color("ff4fa3"))
-				_clk_disc(s2, r * 0.07, 0.04, Color("ff4fa3"), 0.0)
 			var hd := MeshInstance3D.new()
-			hd.mesh = s2.commit()
+			hd.mesh = _clock_part(r, hm + 1, parts, jobs)
 			hd.material_override = mat
 			hd.position.z = 0.20 + 0.08 * float(hm)
 			hd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -214,6 +406,31 @@ func _build_clock() -> void:
 				_hand_h.append(hd)
 			else:
 				_hand_m.append(hd)
+	return jobs
+
+
+func _clock_part(r: float, i: int, parts: Array[ArrayMesh], jobs: Array[Callable]) -> ArrayMesh:
+	if not _baseline and i < parts.size():
+		return parts[i]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if i == 0:
+		_clk_disc(st, r, 0.0, Color("2747a8"), 0.0)
+		_clk_disc(st, r * 0.93, 0.06, Color("f4f8ff"), 4.0, 1.0)
+		for tick in 12:
+			var big := tick % 3 == 0
+			_clk_bar(st, TAU * float(tick) / 12.0, r * (0.66 if big else 0.74), r * 0.86, r * (0.055 if big else 0.028), 0.13, Color("2747a8") if big else Color("7c97d8"))
+	elif i == 1:
+		_clk_bar(st, 0.0, -r * 0.12, r * 0.50, r * 0.06, 0.0, Color("1b2a63"))
+	else:
+		_clk_bar(st, 0.0, -r * 0.16, r * 0.76, r * 0.036, 0.0, Color("ff4fa3"))
+		_clk_disc(st, r * 0.07, 0.04, Color("ff4fa3"), 0.0)
+	if _baseline:
+		return st.commit()
+	var target := ArrayMesh.new()
+	parts.append(target)
+	jobs.append(func() -> void: st.commit(target))
+	return target
 
 
 func _clk_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, col: Color, kind: float, prm := 0.0) -> void:
@@ -270,9 +487,7 @@ func _build_trees() -> void:
 
 
 # ---- 远处：浮岛、云（2026-12-11 用户：「远处的房子干掉，太密密麻麻」——原来一圈一百多栋的天际线拆了，浮岛 8 → 4）----
-func _build_far() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 77
+func _build_islets() -> void:
 	var isl: Array = [[-330.0, 4.0, -300.0, 1.5], [350.0, 26.0, -330.0, 1.9], [-380.0, -34.0, 120.0, 1.6], [370.0, -22.0, 180.0, 1.4]]
 	for p: Array in isl:
 		var mi := _put("islet")
@@ -280,6 +495,11 @@ func _build_far() -> void:
 		mi.rotation.y = float(p[0]) * 0.7
 		mi.scale = Vector3.ONE * float(p[3])
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _build_clouds() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
 	# 云：岛底下一圈、远处一圈，各自慢慢转
 	for ring in 2:
 		for v in 2:

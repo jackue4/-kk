@@ -1,6 +1,6 @@
 extends RefCounted
 ## 通用投放（2026-12-11，RK-01）· 活动首领（随机降临那种，不是巢穴首领）的遗藏：按那里的等级自动配，涩谷的晶渊巨像用它。
-## 装备（等级 = 那里的怪等级，品质按首领档、稀有起，套装按等级带）+ 杂项 + 传承材料两次 + 功法两次，分三堆炸在朝主角那侧；再记一次击杀和一大口修为。
+## 装备（等级 = 那里的怪等级，品质按首领档、稀有起，套装按等级带）+ 杂项 + 功法两次，分三堆炸在朝主角那侧；再记一次击杀和一大口修为。
 ## 件数和修为见 rk_rules.boss_chest。巢穴首领的遗藏走 raid_manager._xb_died，不在这里。故意不写 class_name。
 
 const Data := preload("res://scripts/raid_data.gd")
@@ -22,18 +22,14 @@ static func event_boss(raid: Node, level: Node, pos: Vector3, at: Vector3, name:
 	var lv: int = Prog.mob_level(ri, dep)
 	var rank: int = Prog.mob_tag(ri, lv)
 	var rule := Rules.boss_chest(rank)
-	var vk := Prog.value_mult(dep)
 	var pool: Array = Gear.D.REGION_SETS[clampi(ri, 0, Gear.D.REGION_SETS.size() - 1)]
 	var items: Array = []
 	for i in int(rule["gear"]):
 		var q := maxi(Gear.roll_q("boss", Gear.band_of(lv), rng), 2)
 		var st: String = str(pool[rng.randi() % pool.size()]) if q >= Gear.D.SET_MIN_Q and not pool.is_empty() else ""
-		var g: Dictionary = Gear.make(q, "", st, lv, true, rng)
-		g["value"] = int(roundf(float(g["value"]) * vk))
-		items.append(g)
+		items.append(Gear.make(q, "", st, lv, true, rng))
 	items.append_array(raid.call("_loot", ri, int(rule["mix"]), BONUS, dep))
 	for k in 2:
-		items.append_array(raid.call("_inh_roll", "boss_lair", ri, BONUS + dep))
 		items.append_array(FjWorld.roll(raid, "boss", ri, dep, rank))
 	items.shuffle()
 	var p: Node3D = level.get("player")

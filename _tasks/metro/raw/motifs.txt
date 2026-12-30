@@ -1,0 +1,9 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference picture is already attached to this conversation. Hand it to the tool with num_last_images_to_include = 1. Never use file paths for it.
+
+Landscape image, 1536x1024, solid pure black background. An icon sheet: exactly twelve flat symbols in pure white, four columns and three rows, all the same optical size, each centred in its own equal cell, wide empty black space around every symbol, nothing touching. The attached sheet shows the house style: a few big geometric pieces separated by even black gaps, razor-sharp vector edges, no outline, no grey, no gradient. Same style, twelve NEW symbols.
+Row 1: an armoured knuckle gauntlet from the side; a round casting disc with a four-pointed star cut out and one orbit ring; a shield-shaped academy badge with a lightning cut; a wrist radio watch with a short antenna.
+Row 2: an energy core cube seen from a corner; a headset with goggles; a square school backpack from the front with two straps; a shopping bag with a smile-shaped handle.
+Row 3: a price tag with a hole on a short string; a vending machine from the front with a grid of slots and a tray; a curled dragon head in profile made of four or five big pieces; an open hang-tag toy package with a round ball in it.
+ABSOLUTELY NO text, letters, numbers, signatures, watermarks, borders, frames or grid lines.

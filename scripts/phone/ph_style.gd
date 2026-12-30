@@ -8,7 +8,7 @@ const VKSoft := preload("res://scripts/vivid/vk_soft.gd")
 
 const LIME := Color("d4ec34")            # 等级条（参考图那条荧光黄绿）
 const LIME_D := Color("b9d21f")
-const PINK := Color("ff3d8e")            # 车库：选中描边、页签竖条
+const PINK := Color("2f6bff")            # 车库：选中描边、页签竖条
 const BADGE := Color("e3263f")           # 红点
 const INK := Color("101216")
 const BODY := Color("17191d")            # 手机外壳
@@ -23,7 +23,7 @@ const TXT2 := Color(1, 1, 1, 0.58)
 
 
 ## 动画里会变形的多边形（擦出来的条、扫过的斜光）：压扁 / 自相交的那几帧直接不画（不然引擎报 triangulation failed）
-static func poly(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
+static func poly(ci: Object, pts: PackedVector2Array, col: Color) -> void:
 	if col.a <= 0.0 or Geometry2D.triangulate_polygon(pts).is_empty():
 		return
 	VK.fill(ci, pts, col)
@@ -35,7 +35,7 @@ static func rr(r: Rect2, rad: float) -> PackedVector2Array:
 	return VKSoft.rr(r, maxf(minf(rad, minf(r.size.x, r.size.y) * 0.5 - 0.1), 0.0))
 
 
-static func fill(ci: CanvasItem, r: Rect2, rad: float, top: Color, bot := Color(0, 0, 0, -1.0)) -> PackedVector2Array:
+static func fill(ci: Object, r: Rect2, rad: float, top: Color, bot := Color(0, 0, 0, -1.0)) -> PackedVector2Array:
 	if r.size.x < 1.0 or r.size.y < 1.0:
 		return PackedVector2Array()
 	var pts := rr(r, rad)
@@ -48,21 +48,21 @@ static func fill(ci: CanvasItem, r: Rect2, rad: float, top: Color, bot := Color(
 	return pts
 
 
-static func edge(ci: CanvasItem, r: Rect2, rad: float, col: Color, w := 1.5) -> void:
+static func edge(ci: Object, r: Rect2, rad: float, col: Color, w := 1.5) -> void:
 	VK.outline(ci, rr(r, rad), col, w)
 
 
 ## 圆（抗锯齿）
-static func dot(ci: CanvasItem, c: Vector2, r: float, col: Color) -> void:
+static func dot(ci: Object, c: Vector2, r: float, col: Color) -> void:
 	ci.draw_circle(c, r, col, true, -1.0, true)
 
 
-static func ring(ci: CanvasItem, c: Vector2, r: float, w: float, col: Color, a0 := 0.0, a1 := TAU) -> void:
+static func ring(ci: Object, c: Vector2, r: float, w: float, col: Color, a0 := 0.0, a1 := TAU) -> void:
 	ci.draw_arc(c, r, a0, a1, maxi(int(r * (a1 - a0) / 6.0), 16), col, w, true)
 
 
 ## 红点（带白色感叹号）
-static func badge(ci: CanvasItem, c: Vector2, r: float, a := 1.0) -> void:
+static func badge(ci: Object, c: Vector2, r: float, a := 1.0) -> void:
 	dot(ci, c, r + 1.5, Color(0.08, 0.08, 0.1, 0.6 * a))
 	dot(ci, c, r, Color(BADGE, a))
 	ci.draw_line(c + Vector2(0, -r * 0.5), c + Vector2(0, r * 0.12), Color(1, 1, 1, a), maxf(r * 0.28, 1.5), true)
@@ -70,7 +70,7 @@ static func badge(ci: CanvasItem, c: Vector2, r: float, a := 1.0) -> void:
 
 
 ## 程序画的白色线框 / 剪影图标：c = 中心，s = 图标边长
-static func icon(ci: CanvasItem, nm: String, c: Vector2, s: float, col: Color) -> void:
+static func icon(ci: Object, nm: String, c: Vector2, s: float, col: Color) -> void:
 	var u := s / 24.0      # 按 24×24 的格子画
 	var o := c - Vector2(12.0, 12.0) * u
 	var w := maxf(2.0 * u, 1.4)
@@ -103,6 +103,25 @@ static func icon(ci: CanvasItem, nm: String, c: Vector2, s: float, col: Color) -
 			VK.fill(ci, pts, col)
 			dot(ci, c, 4.2 * u, Color(ICON_B, col.a))
 			dot(ci, c, 2.4 * u, col)
+		"quest":
+			# 任务单：圆角纸 + 夹子，两行打勾
+			fill(ci, Rect2(o + Vector2(4.0, 3.5) * u, Vector2(16.0, 18.5) * u), 3.0 * u, col)
+			fill(ci, Rect2(o + Vector2(8.2, 1.6) * u, Vector2(7.6, 4.6) * u), 1.8 * u, Color(ICON_B, col.a))
+			fill(ci, Rect2(o + Vector2(9.2, 1.0) * u, Vector2(5.6, 4.0) * u), 1.5 * u, col)
+			for i in 2:
+				var qy := 11.0 + 5.4 * float(i)
+				ci.draw_polyline(PackedVector2Array([o + Vector2(6.6, qy) * u, o + Vector2(8.2, qy + 1.6) * u, o + Vector2(10.8, qy - 1.6) * u]), Color(ICON_B, col.a), w * 0.75, true)
+				ci.draw_line(o + Vector2(13.0, qy) * u, o + Vector2(17.4, qy) * u, Color(ICON_B, col.a), w * 0.75, true)
+		"season":
+			# 都市计划：三栋高低楼，镂几道窗，脚下一道街面，右上一颗星
+			for e: Array in [[2.6, 11.0, 4.6, 8.6], [8.6, 3.0, 6.2, 16.6], [16.6, 12.6, 4.8, 7.0]]:
+				fill(ci, Rect2(o + Vector2(e[0], e[1]) * u, Vector2(e[2], e[3]) * u), 1.4 * u, col)
+			for y: float in [7.0, 10.6, 14.2]:
+				ci.draw_line(o + Vector2(10.3, y) * u, o + Vector2(13.1, y) * u, Color(ICON_B, col.a), w * 0.7, true)
+			for x: float in [4.9, 19.0]:
+				ci.draw_line(o + Vector2(x, 14.6) * u, o + Vector2(x, 16.8) * u, Color(ICON_B, col.a), w * 0.7, true)
+			ci.draw_line(o + Vector2(2.0, 21.8) * u, o + Vector2(22.0, 21.8) * u, col, w, true)
+			_star(ci, o + Vector2(19.0, 6.2) * u, 4.4 * u, 1.6 * u, col)
 		"power":
 			ring(ci, c, 8.0 * u, w * 1.1, col, -PI * 0.5 + 0.75, PI * 1.5 - 0.75)
 			ci.draw_line(c + Vector2(0, -10.5) * u, c + Vector2(0, -2.0) * u, col, w * 1.1, true)
@@ -130,10 +149,6 @@ static func icon(ci: CanvasItem, nm: String, c: Vector2, s: float, col: Color) -
 			ci.draw_line(c + Vector2(-5.0, -3.0) * u, c + Vector2(-5.0, 1.0) * u, col, w * 1.2, true)
 			ci.draw_line(c + Vector2(5.0, -3.0) * u, c + Vector2(5.0, 1.0) * u, col, w * 1.2, true)
 			fill(ci, Rect2(c + Vector2(-8.0, 0.0) * u, Vector2(16.0, 11.0) * u), 2.0 * u, col)
-		"coin":
-			dot(ci, c, 10.0 * u, Color("ffcf3a", col.a))
-			ring(ci, c, 7.2 * u, 1.6 * u, Color("ffefa8", col.a))
-			_star(ci, c, 4.6 * u, 2.0 * u, Color("c98a12", col.a))
 		"phone":
 			var pr := Rect2(o + Vector2(6.0, 1.5) * u, Vector2(12.0, 21.0) * u)
 			edge(ci, pr, 2.6 * u, col, w)
@@ -145,7 +160,7 @@ static func icon(ci: CanvasItem, nm: String, c: Vector2, s: float, col: Color) -
 			VK.fill(ci, PackedVector2Array([tip + Vector2(-3.5, -3.0) * u, tip + Vector2(3.8, -1.0) * u, tip + Vector2(-0.5, 4.0) * u]), col)
 
 
-static func _star(ci: CanvasItem, c: Vector2, ro: float, ri: float, col: Color) -> void:
+static func _star(ci: Object, c: Vector2, ro: float, ri: float, col: Color) -> void:
 	var pts := PackedVector2Array()
 	for i in 8:
 		var a := -PI * 0.5 + TAU * float(i) / 8.0

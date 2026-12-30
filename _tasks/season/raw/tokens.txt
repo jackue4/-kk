@@ -1,0 +1,12 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+Landscape image, 1536x1024. A clean sheet of six separate game item icons in a strict grid of three columns and two rows, equal size, evenly spaced, each one fully inside its own cell with generous empty space around it, chunky toy-like proportions, slightly tilted.
+1 top left: a thick round commuter-pass token in royal blue and white with a raised white pigeon feather in the middle and a small yellow star notch on the rim.
+2 top middle: a hand-held toy radar shaped like a magnifying glass, teal lens with one simple sweep line and one yellow dot.
+3 top right: an emergency exit flare: a stubby orange-and-white signal stick with small white wings and one short solid cartoon flame.
+4 bottom left: a big admission ticket with punched round notches, sky-blue and white, one simple four-point star printed in the centre.
+5 bottom middle: the same kind of ticket but violet with silver foil edge, star in the centre with two small wings.
+6 bottom right: the same kind of ticket but gold with a red ribbon tail, star in the centre with a small crown above it.
+Genuinely transparent background: set transparent_background to true. No ground, no cast shadow, no backdrop shape.
+STYLE: hand-drawn illustration for a bright shonen-manga academy action game. Confident dark navy ink outlines (#14182B), outer contour about twice as thick as inner lines, varied line weight. Cel shading in two or three hard-edged steps, light from the upper left, pale blue-violet shadows, crisp warm-white highlights, plus a light layer of halftone dots and dry-brush marks like a premium screen-printed sticker. Finished at the level of a published poster by a senior illustrator, strong silhouettes, confident shape design.
+ABSOLUTELY NO text, letters, numbers, logos, signatures, watermarks, borders or frames. No airbrushed look, no soft haze, no random glowing particles, no lens flare, no neon cyberpunk, no wet mirror-like ground, no ink-wash or antique Chinese styling.

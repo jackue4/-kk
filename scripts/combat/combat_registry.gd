@@ -67,7 +67,7 @@ class Ref extends RefCounted:
 			if p.st == Player.St.AIR:
 				return p.air.receive_attack(s, info)
 			return p.melee.receive_attack(s, {"dmg": float(info.get("dmg", 0.0)), "heavy": bool(info.get("heavy", false)),
-					"block_pst": 14.0, "hit_pst": 10.0, "dir": info.get("dir", Vector3.FORWARD)})
+					"hit_pst": 10.0, "dir": info.get("dir", Vector3.FORWARD)})
 		if n.has_method("air_hit"):
 			return int(n.call("air_hit", src, info))
 		if n.has_method("receive_hit"):

@@ -136,7 +136,8 @@ func advance(dt: float, tags: Dictionary, targets: Dictionary, sync: RefCounted,
 """)
 # 模型和骨骼可能同帧执行多次，聚合到同一个浏览器帧中，空闲帧不额外往返。
 for name, signature, call in [
-    (actors, "_process(_delta: float)", "_process(_delta)"),
+    # SV-23 的复用池需要实际帧间隔。隔离包的计时外壳也必须逐帧透传，不能跳过池回收。
+    (actors, "_process(delta: float)", "_process(delta)"),
     (snapshot / "scripts/remote_player.gd", "_room_pose(delta: float, distance: float)", "_room_pose(delta, distance)"),
 ]:
     source = name.read_text("utf-8")

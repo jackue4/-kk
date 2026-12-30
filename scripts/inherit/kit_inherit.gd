@@ -195,7 +195,7 @@ func press(i: int) -> void:
 		_buf_t = BUFFER
 
 
-## 按到没解锁的技能：灰闪 + 闷响 + 头顶一行「熟练 LvN 解锁」（0.7 秒内只冒一次）
+## 按到没解锁的技能：灰闪 + 闷响 + 头顶一行「熟练 N 级解锁」（0.7 秒内只冒一次）
 func _deny_locked(i: int) -> void:
 	locked_presses += 1
 	_deny()
@@ -203,7 +203,7 @@ func _deny_locked(i: int) -> void:
 	if now - _lock_t < 0.7:
 		return
 	_lock_t = now
-	_lock_pop("熟练 Lv%d 解锁" % unlock_lv(i))
+	_lock_pop("熟练 %d 级解锁" % unlock_lv(i))
 
 
 ## 头顶冒一行灰字（和 raid_manager._float_text 一套字号 / 描边：字形缓存共用）
@@ -297,12 +297,6 @@ func on_proj(kind: String, move_id: String, t: Node3D) -> void:
 			hero_kit.call("on_proj", kind, move_id, t)
 		return
 	_layer_proj(kind, move_id, t)
-
-
-func on_charge_release(k: float, kind: String) -> bool:
-	if _hero_ok() and hero_kit.has_method("on_charge_release"):
-		return bool(hero_kit.call("on_charge_release", k, kind))
-	return false
 
 
 func on_parried(src: Node3D) -> void:
@@ -399,9 +393,8 @@ static func ghost_alpha(root: Node, a: float) -> void:
 # ---------- 换 M1（2026-12-02 灵阶批量；接口说明 framework.md 第十二节）----------
 # 子类可选写的（都不写 = M1 还是英雄的，和原来一模一样）：
 #   m1_chain() -> Array      招式 id（def.moves 里的）：顶替英雄的 M1 连段；觉醒 / 状态不同就返回另一张；返回 [] = 用英雄的
-#   m1_press() -> bool       按下「攻」：true = 我自己做了（喷火 / 射击……，不出连段、不缓冲、按住不转蓄力）；false = 照常
+#   m1_press() -> bool       按下「攻」：true = 我自己做了（喷火 / 射击……，不出连段、不缓冲）；false = 照常
 #   m1_release()             松开「攻」
-#   on_charge_release(k, kind) -> bool   长按蓄力松手（本类缺省转给英雄 kit；子类覆盖 = 换掉蓄力重击）
 # 没换 M1 的传承想知道英雄的 M1 打中了谁：连 player.melee.combat_event，"air_hit" 的 info 里有 t（目标）/ id（招式）/ dmg / layer（false = 英雄的招）
 
 ## 「攻」这会儿是不是按着（键盘 / 触屏都走 attack 动作；按住喷火、蓄射这类自己轮询）

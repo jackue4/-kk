@@ -872,6 +872,7 @@ func _a_hurl() -> void:
 	var n: int = [4, 4, 6][phase]
 	for i in n:
 		var c: Dictionary = cs[randi() % cs.size()]
+		deck().call("_ensure_mesh", c)      # 桥面格子用到才建网格，没被踩过的这时还是空的
 		var nd0 := Node3D.new()
 		for mk: String in ["rim", "top"]:
 			var mi := MeshInstance3D.new()

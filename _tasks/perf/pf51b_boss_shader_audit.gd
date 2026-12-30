@@ -66,7 +66,13 @@ func _initialize() -> void:
 		elif not warm_src.contains("Vfx.%s(" % fn):
 			vfx_unwarmed.append(fn)
 
+	# 晶脉不再落在主包的两处目录。独立加入实战全集，不能拿预热名单反推而漏检。
+	full["res://content/map_shibuya/shaders/cb_veins.gdshader"] = "晶石巨像"
 	var warm: Dictionary = {}
+	# 导演已单列本关特效的预热，按程序路径匹配，额外实例样本仍由导演实画。
+	var own: Array = (load(DIRECTOR) as GDScript).get_script_constant_map()["OWN_SHADERS"]
+	for path: String in own:
+		warm[path.get_slice("#", 0)] = "OWN_SHADERS"
 	for p: String in Warm.CITY_BOSS_SHADERS:
 		warm[p] = "CITY_BOSS_SHADERS"
 	for p: String in Warm.CITY_BOSS_SHARED_FX:

@@ -480,7 +480,7 @@ func on_input(e: InputEvent) -> void:
 		_dodge_alt = -_dodge_alt
 		_dodge(d)
 	else:
-		for a: String in ["attack", "guard", "skill_next", "gather", "fruit", "fajue", "toggle_auto", "ult", "weapon_next", "weapon_1", "weapon_2", "weapon_3", "realm_prev", "realm_next"]:
+		for a: String in ["attack", "descend", "skill_next", "awaken", "fruit", "fajue", "toggle_auto", "ult", "weapon_next", "weapon_1", "weapon_2", "weapon_3", "realm_prev", "realm_next"]:
 			if e.is_action(a):
 				get_viewport().set_input_as_handled()
 				return
@@ -524,7 +524,7 @@ func _read_input(dt: float) -> void:
 		var stick: Vector2 = tc.get("_stick_vec") if bool(tc.get("_stick_on")) else Vector2.ZERO
 		var brk := false
 		for i: int in (tc.get("_down") as Dictionary):
-			brk = brk or str(((tc.get("BUTTONS") as Array)[i] as Dictionary)["id"]) == "guard"
+			brk = brk or str(((tc.get("BUTTONS") as Array)[i] as Dictionary)["id"]) == "down"
 		if bool(tc.get("_stick_on")) or brk or up > 0.0:
 			dn = 1.0 if brk else dn
 			up = 0.0 if brk else maxf(up, 0.85)
@@ -559,11 +559,11 @@ static func _ramp(x: float, to: float, dt: float, rate: float) -> float:
 
 # 触屏
 func touch_text(b: String) -> String:
-	return str({"attack": "滚", "guard": "刹", "dash": "推", "move": "下"}.get(b, ""))
+	return str({"attack": "滚", "down": "刹", "dash": "推", "move": "下"}.get(b, ""))
 
 
 func touch_act(b: String) -> String:
-	return str({"attack": "va_dodge", "guard": "move_back", "dash": "sprint", "move": "vehicle"}.get(b, ""))
+	return str({"attack": "va_dodge", "down": "move_back", "dash": "sprint", "move": "vehicle"}.get(b, ""))
 
 
 func touch_ring(b: String) -> Array:

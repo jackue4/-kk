@@ -66,7 +66,7 @@ def main():
     with open(os.path.join(OUT, 'grid.bin.gz'), 'wb') as f:
         f.write(gzip.compress(hh.tobytes() + ss.tobytes(), 6, mtime=0))
     js = dict(groups=meta, size=len(raw), grid=dict(x0=GX0, z0=GZ0, w=gw, h=gh, s=GS), gates=L.GATES,
-              gate=dict(y=L.GATE_Y, c=L.GATE_C, ro=L.GATE_RO, ri=L.GATE_RI), spawn=list(L.SPAWN), farm=list(L.FARM), nz=L.NZ, sz=L.SZ, py=PY, ty=TY, sunk=SUNK,
+              gate=dict(y=L.GATE_Y, c=L.GATE_C, ro=L.GATE_RO, ri=L.GATE_RI), spawn=list(L.SPAWN), nz=L.NZ, sz=L.SZ, py=PY, ty=TY, sunk=SUNK,
               trees=m_misc.TREES, info=INFO)
     with open(os.path.join(OUT, 'campus.json'), 'w', encoding='utf-8', newline='\n') as f:
         json.dump(js, f, ensure_ascii=False, separators=(',', ':'))

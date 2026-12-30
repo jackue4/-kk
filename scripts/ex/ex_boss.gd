@@ -505,7 +505,7 @@ func _hit(t: Node3D, dmg: float, heavy: bool, dir: Vector3, ranged := false) -> 
 			d = minf(float(mob.atk_out.call(raw)), HIT_CAP)
 		var res := -1
 		if p.st == Player.St.GROUND:
-			res = p.melee.receive_attack(mob, {"dmg": d, "heavy": heavy, "block_pst": 14.0, "hit_pst": 10.0, "dir": dir})
+			res = p.melee.receive_attack(mob, {"dmg": d, "heavy": heavy, "hit_pst": 10.0, "dir": dir})
 		elif p.st == Player.St.AIR:
 			res = p.air.receive_attack(mob, {"dmg": d, "heavy": heavy, "kb": 22.0 if heavy else 6.0, "dir": dir,
 					"contact": p.center(), "ranged": ranged})

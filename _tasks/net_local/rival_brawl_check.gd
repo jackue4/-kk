@@ -29,10 +29,10 @@ func _run() -> void:
 	root.add_child(view)
 	var sync := Sync.new()
 	sync.round_id = 4
-	sync._birth[41] = 103
+	sync._birth[Sync.PLAYERS + 1] = 103
 	var msg := {"hp": 78, "mp": 23, "tick": 34, "recoveryId": 3,
 			"forced": {"active": true, "start": 32, "air": true, "x": 4, "y": 7, "z": 10},
-			"brawl": {"id": 41, "incarnation": 103, "u": 0.632}}
+			"brawl": {"id": Sync.PLAYERS + 1, "incarnation": 103, "u": 0.632}}
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_J
 	key.pressed = true
@@ -68,7 +68,7 @@ func _run() -> void:
 	sync.displayed(bridge)
 	_check(bridge.sent.size() == 1, "受控结束或遮挡后不补交")
 	sync.flash_ready = true
-	sync.has_melee_hold = true
+	sync.has_melee = true
 	sync._latest = 37
 	_check(sync.melee_flash(bridge, Vector3.RIGHT), "闪键恰好早一帧")
 	sync.displayed(bridge)
@@ -89,12 +89,12 @@ func _run() -> void:
 	tap.pressed = false
 	_check(not view.brawl_input(tap, 4, sync, 32, true, false), "松开")
 	tap.pressed = true
-	tap.action = &"room_guard"
+	tap.action = &"room_descend"
 	_check(not view.brawl_input(tap, 4, sync, 32, true, false), "其余触控不放行")
 	tap.action = &"room_attack"
-	sync._birth[41] = 104
+	sync._birth[Sync.PLAYERS + 1] = 104
 	_check(not view.brawl_input(tap, 4, sync, 32, true, false), "修士换代")
-	sync._birth[41] = 103
+	sync._birth[Sync.PLAYERS + 1] = 103
 	msg.tick = 35
 	msg.ride = {"phase": "ready"}
 	view.receive("game:raid-state", msg)

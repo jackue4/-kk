@@ -6,14 +6,16 @@ extends Node
 ##   2. 第一次用的引导：关卡里挑一条开放了但还没用过的（Unl.tip_now），手机上那颗按钮外面一圈呼吸金光 + 旁边小纸条（touch_controls.gd 画），
 ##      按钮不在屏幕上（小地图神识）或桌面上：屏幕上方一枚对白框。用过一次（各处 Unl.mark_used）或累计显示够 Unl.TIP_MAX 秒就不再出现。
 ## 2026-12-08 全游戏界面换「晴空漫画」风格（规范 _tasks/vivid/STYLE.md）：墨玉卡 / 金线 / 毛笔字整套换掉——
-##   开放卡：亮网格底（半透，主城隐约透出来）+ 左边一大块皇家蓝斜块（水印 UNLOCK，从左边拉出来）；中间一张白卡（墨色粗边 + 墨色硬投影，像贴纸），
-##     进场是黄绿斜块擦过；黑底斜角题签「修为精进 // LEVEL UP · LV.04」+ 右上页码；
+##   开放卡：亮网格底（半透，主城隐约透出来）+ 左边一大块皇家蓝斜块（从左边拉出来）；中间一张白卡（墨色粗边 + 墨色硬投影，像贴纸），
+##     进场是黄绿斜块擦过；黑底斜角题签「又升一级」+ 右上页码；
 ##     黄绿斜带拉出来，境界名大字一个字一个字砸进来（白字墨边 + 粉色描边残影），落定那一下身后同心圆 + 漫画放射线；
 ##     「新神通」大卡（白卡 + 左边一道种类色条：技能粉 / 兵器橙 / 身法蓝 / 玩法紫）一张张弹出来，圆章先锁着（淡灰 + 虚线圈 + 锁），
 ##     再一个接一个开封（锁飘走、填上种类色、弹一下 + 一圈环 + 小放射线）；「也开放了」一行一条淡底斜条；底下「NEXT //」下一层预告 + 粉色主按钮「知道了 →」。
 ##   引导：白卡 + 墨色粗边 + 底下指向小三角的对白框（左边粉色实心签「新神通」），轻轻上下浮（meta_pages_kit.TipBubble）。
 ## hud.gd 建（add_child），每帧由 hud.refresh 调 tick(p)。故意不写 class_name。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const Unl := preload("res://scripts/unlocks.gd")
 const MetaKit := preload("res://scripts/vivid/vk_meta.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
@@ -70,8 +72,7 @@ func _process(dt: float) -> void:
 		_open_t += dt
 
 
-func tick(p: Player) -> void:
-	var dt := get_process_delta_time()
+func tick(p: Player, dt: float) -> void:
 	if _layer != null:
 		return
 	_tick_tip(p, dt)
@@ -132,8 +133,6 @@ func show_items(items: Array, at_lv: int) -> void:
 	var bg := VKBg.new()
 	bg.size = _root.size
 	bg.base_a = 0.86
-	bg.watermark = "UNLOCK"
-	bg.code = "XIUXIAN // NEW ABILITY"
 	_root.add_child(bg)
 	VKFx.fade_in(bg, 0.0, 0.22)
 	var bw := _root.size.x * 0.34
@@ -144,7 +143,9 @@ func show_items(items: Array, at_lv: int) -> void:
 	catcher.size = _root.size
 	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
 	catcher.gui_input.connect(func(e: InputEvent) -> void:
-		if _open_t > 1.2 and ((e is InputEventMouseButton and (e as InputEventMouseButton).pressed) or (e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed)):
+		# 松开才算，也只认鼠标（手指那一下引擎会补一份）：按下就收的话，补的那份先收了页、恢复了游戏，手指自己那份会按到底下的战斗键
+		var b := e as InputEventMouseButton
+		if _open_t > 1.2 and b != null and b.button_index == MOUSE_BUTTON_LEFT and not b.pressed and not b.canceled:
 			_next_page())
 	_root.add_child(catcher)
 	_build_page()
@@ -219,9 +220,8 @@ func _build_page() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	v.add_child(top)
-	var head := "初入仙途" if at_lv <= 1 else ("突破 · 新的境界" if big else "修为精进")
-	var en := "WELCOME" if at_lv <= 1 else ("BREAKTHROUGH" if big else "LEVEL UP")
-	top.add_child(PK.head(head, "%s · LV.%02d" % [en, at_lv], 24, 42.0))
+	var head := "第一天报到" if at_lv <= 1 else ("升段位了" if big else "又升一级")
+	top.add_child(PK.head(head, 24, 42.0))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sp)
@@ -237,7 +237,6 @@ func _build_page() -> void:
 	var band := TitleBand.new()
 	band.custom_minimum_size = Vector2(0, TITLE_H)
 	band.lv = at_lv
-	band.en = en
 	v.add_child(band)
 	VKFx.tween(band).tween_method(band.set_k, 0.0, 1.0, 0.34).set_delay(0.16).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 	var nm := Unl.lv_name(at_lv)
@@ -254,7 +253,7 @@ func _build_page() -> void:
 	# 新神通：大卡，一行最多三张，宽度一样、居中
 	var glyphs: Array = []
 	if not cards.is_empty():
-		var hd := PK.head("新神通" if at_lv > 1 else "先学会这几样", "NEW SKILL //", 22, 38.0)
+		var hd := PK.head("新招数" if at_lv > 1 else "先学会这几样", 22, 38.0)
 		v.add_child(hd)
 		VKFx.wipe(hd, VK.LIME, 0.42, 0.3)
 		var cw := floorf((inner - GAP * 2.0) / 3.0)
@@ -276,7 +275,7 @@ func _build_page() -> void:
 
 	# 也开放了：淡底斜条，一行一个
 	if not chips.is_empty():
-		var hd2 := PK.head("也开放了" if not cards.is_empty() else "开放了", "ALSO //", 22, 38.0)
+		var hd2 := PK.head("也开放了" if not cards.is_empty() else "开放了", 22, 38.0)
 		v.add_child(hd2)
 		VKFx.wipe(hd2, VK.LIME, 0.62, 0.3)
 		var made2: Array = []
@@ -545,7 +544,8 @@ func _pause(on: bool) -> void:
 ## PF-14f：引导挑哪一条（_pick_tip 扫开放表 + 一串条件）不是即时反馈，10 Hz 挑一次；中间的帧只做
 ## 「显示时长累计」（同一条 id，口径不变）和对白框上下浮动（每帧，动画不变）。`--pf52d-baseline` / `--pf14f-baseline` 走改前逻辑
 const PF14F_TIP_MS := 100
-var _pf14f_base := OS.get_cmdline_user_args().has("--pf52d-baseline") or OS.get_cmdline_user_args().has("--pf14f-baseline")
+# 总开关与单项对照需共用PF-52d、PF-14f 的取值。
+var _pf14f_base := PerfFlags.baseline("PF-52d") or PerfFlags.baseline("PF-14f")
 var _tip_next_ms := 0
 
 
@@ -560,10 +560,10 @@ func _tick_tip(p: Player, dt: float) -> void:
 	_tip_next_ms = now_ms + PF14F_TIP_MS
 	var m := _main()
 	var tc: Variant = m.get("touch") if m != null else null
-	# 2026-12-08 新手教学场（scripts/tutor/tutor_level.gd）：圈哪颗按钮由教学场说了算（顶上的目标条它自己画，这里的横条不出）
-	var lv_t: Variant = m.get("level") if m != null else null
-	if lv_t != null and is_instance_valid(lv_t) and (lv_t as Object).has_method("tutor_tip"):
-		var o: Dictionary = lv_t.call("tutor_tip")
+	# NQ-01 新手任务（scripts/quest/qs_ctl.gd）：任务期间在涩谷里圈哪颗按钮由任务说了算（要做什么追踪条上有，这里的横条不出）
+	var nq := get_tree().get_first_node_in_group("newbie_quest")
+	if nq != null and bool(nq.call("tip_on")):
+		var o: Dictionary = nq.call("quest_tip")
 		var tb := str(o.get("btn", ""))
 		if tc != null and is_instance_valid(tc) and bool(hud.get("touch")):
 			var rg := tb != "" and bool(tc.call("tip_visible", tb))
@@ -585,7 +585,7 @@ func _tick_tip(p: Player, dt: float) -> void:
 	if id != "":
 		Unl.tip_tick(id, dt)
 		last_tip = id
-	# 对白框：桌面上都用它；手机上只给圈不到按钮的（小地图神识）
+	# 对白框：桌面上都用它；手机上只给圈不到按钮的（小地图旁的扫描键）
 	var bar := id != "" and not ring
 	var was := _bar.visible
 	_bar.visible = bar
@@ -641,12 +641,11 @@ func _pick_tip(p: Player, tc: Variant) -> Dictionary:
 # 画出来的小件
 # ====================================================================
 
-## 境界名底下那条黄绿斜带（k = 拉出来多少）：墨色硬投影、斜纹；拉满后左上一枚墨签「LV.07」、右下英文小字、右端三道斜杠
+## 境界名底下那条黄绿斜带（k = 拉出来多少）：墨色硬投影、斜纹；拉满后左上一枚墨签「7 级」、右端三道斜杠
 class TitleBand:
 	extends Control
 	var k := 0.0
 	var lv := 1
-	var en := ""
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -676,9 +675,7 @@ class TitleBand:
 			x += st
 		var a := clampf((k - 0.7) / 0.3, 0.0, 1.0)
 		if a > 0.0:
-			VK.tag(self, Vector2(x0 - 14.0, y0 - 16.0), "LV.%02d" % lv, Color(VK.INK, a), Color(VK.LIME, a), 18, 30.0)
-			if en != "":
-				VK.text(self, VK.title(), en + " //", x0 + full - bh * VK.SKEW - 6.0, y0 + bh + 14.0, 15, Color(VK.MUTE, a), 2)
+			VK.tag(self, Vector2(x0 - 14.0, y0 - 16.0), "%d 级" % lv, Color(VK.INK, a), Color(VK.LIME, a), 18, 30.0)
 			VK.slashes(self, Vector2(x0 + full + 10.0, y0 + 8.0), bh - 16.0, 3, [Color(VK.PINK, a), Color(VK.BLUE, a), Color(VK.PINK, a)])
 
 

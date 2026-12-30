@@ -153,7 +153,7 @@ func _steps() -> void:
 			"信息牌 %.1f / %.1f　条 %.4f 存档 %.4f" % [shown, ins, float(plate.get("_d_k")), float(cu[1]) / need])
 	# ---------- 4 差一点升级时杀首领 ----------
 	var r := int(player.realm_idx)
-	var lv_a := r * 3 + 1
+	var lv_a := int(cu[0])      # 就从现在这一级升，段位里有几级以后还会改
 	var est := float(mgr.call("kill_exp", Prog.REALM_MOB_LV[r], 14.0, int(mgr.get("here_ri"))))
 	Profile.set_cult(lv_a, maxf(Prog.xp_need(lv_a) - est * 0.5, 0.0))      # 首领一只就能跨级
 	mgr.call("_sync_cult")

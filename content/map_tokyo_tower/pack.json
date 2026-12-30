@@ -2,7 +2,12 @@
 	"id": "map_tokyo_tower",
 	"version": "dev",
 	"kind": "mixed",
-	"deps": [],
+	"deps": [
+		"mob_city_tokyo",
+		"mob_raids",
+		"mob_sf_tokyo",
+		"mob_tokyo"
+	],
 	"required": [
 		"data/bldg_mesh.bin.gz",
 		"data/coll.bin.gz",
@@ -19,15 +24,13 @@
 		"data/lamps.bin",
 		"data/meta.json",
 		"data/neon_mesh.bin.gz",
-		"data/neon_slides.png.bin",
-		"data/neon_text.png.bin",
-		"data/neon_ticker.png.bin",
 		"data/paint.bin.gz",
 		"data/points.json",
 		"data/tower_mesh.bin.gz",
-		"data/trees.bin"
+		"data/trees.bin",
+		"data/wm_tokyo_tower.json"
 	],
 	"owner": "东京铁塔",
-	"note": "关卡同步读取地形、碰撞及夜景，进场前需全部就绪。",
+	"note": "关卡同步读取地形、碰撞及夜景，烛阴专属模型和贴图随图挂载，进场前需全部就绪。",
 	"map_version": "bc693b2b4c19f63c"
 }

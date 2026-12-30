@@ -29,7 +29,7 @@ static func run(hub: Node3D) -> void:
 	var only := _arg("ac-shot", "")
 	# 站位：[名字, 站哪 (x, z), 朝向 yaw, 俯仰]
 	var views: Array = [["spawn", Vector2(0, 71), 0.0, -0.10], ["plaza", Vector2(0, 32), 0.0, -0.06], ["shop", Vector2(-50, 30), 0.95, -0.08],
-			["rank", Vector2(48, 25), -1.1, -0.04], ["hall", Vector2(0, -98), 0.0, 0.10], ["back", Vector2(0, 50), PI, -0.1], ["farm", Vector2(60, 51), -0.85 + PI, -0.1],
+			["rank", Vector2(48, 25), -1.1, -0.04], ["hall", Vector2(0, -98), 0.0, 0.10], ["back", Vector2(0, 50), PI, -0.1], ["garden", Vector2(60, 51), -0.85 + PI, -0.1],
 			["stairs", Vector2(1.0, 53.0), PI, -0.5], ["stairs2", Vector2(1.0, -63.0), 0.0, -0.4],
 			["arena", Vector2(-90, -20), PI * 0.5, -0.1], ["npc1", Vector2(-3.0, 61.0), 0.55, -0.05], ["npc2", Vector2(-38.6, 12.4), 1.15, -0.02],
 			["npc3", Vector2(-1.6, -34.4), 0.15, -0.02], ["npc4", Vector2(38.4, 13.6), -1.2, -0.02], ["npc5", Vector2(-45.5, 24.2), 1.2, -0.02], ["board2", Vector2(32.0, 24.0), -1.05, 0.14]]
@@ -134,9 +134,7 @@ static func _use_spots(hub: Node3D, wait: Callable, shot: Callable) -> void:
 		if bool(hub.call("page_open")):
 			(hub.get("page") as Node).call("close")
 		elif bool(hub.call("_abode_open")):
-			var ab: Node = hub.call("_abode_node")
-			if ab.has_method("_close"):
-				ab.call("_close")
+			(hub.call("_abode_node") as Node).call("close")
 		await wait.call(0.5)
 		print("[hub-ac] 落点 %s：按钮=%s「%s」 打开=%s 开着时暂停=%s 关掉后恢复=%s" % [k, seen, txt, opened, paused, not tree.paused])
 

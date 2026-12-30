@@ -8,24 +8,22 @@ extends RefCounted
 ##   herb 异植（原「灵草」）：region。卖灵石（2026-12-04 起丹房不再炼修为丹 / 回春丹）
 ##   mat  能晶（原「妖兽灵材」）：region。能量不稳，占 2 格；卖灵石
 ##   （2026-12-10 超能学院换皮：灵草 / 灵材的名字、模型、图标都换成异次元植物 / 能量结晶，kind 和数值不变；老存档按 RENAMED 改名）
-##   tool 符箓：use = rune（破界符：原地起阵撤离）/ reveal（寻宝符：小地图标出附近的搜点）
+##   tool 道具（原「符箓」）：use = rune（破界符：原地起阵撤离）/ reveal（寻宝符：小地图标出附近的搜点）
 ## 价格单位是灵石（局外的钱，存在 raid_profile.gd）。
 ## 故意不写 class_name：用 preload 引用。
 
 const Data := preload("res://scripts/raid_data.gd")
 ## 2026-11-20 数值框架：丹药药力 / 品质、破境丹概率、坊市、丹方的数都从这里取（progression.gd 只 preload raid_data.gd，不会成环）
 const Prog := preload("res://scripts/progression.gd")
+const Econ := preload("res://scripts/economy/econ_rules.gd")      # ECON-V4 价格表
 
-const KIND_NAMES := {"gear": "装备", "herb": "异植", "mat": "能晶", "tool": "符箓",
-		"inh_mat": "传承材料", "inh_shard": "传承碎片"}
-## 2026-11-26 上古传承：局内掉的启灵材料（兽骨 / 灵晶 / 古魂，kind inh_mat）和传承碎片（kind inh_shard，按品阶）——
-## 不占背包格（raid_manager._take 提前分支直接记账，结算时 InheritStore.settle），图标在 assets/inherit/mats/（不在 assets/ui/，见 icon_name）
+const KIND_NAMES := {"gear": "装备", "herb": "异植", "mat": "能晶", "tool": "道具", "inh_copy": "传承份数"}
+## ECON-V4：局内捡到的一份传承（kind inh_copy，InhDefs.copy_item）不占背包格，掉什么、带没带出来都由服务端定
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
-const UiStyle := preload("res://scripts/ui_style.gd")      # 只用它的图缓存（inh_icon）；ui_style 只 preload ui_paper_box，不成环
+const UiStyle := preload("res://scripts/ui_style.gd")      # 只用它的图缓存（inh_icon / tool_icon）；ui_style 只 preload ui_paper_box，不成环
 const Gear := preload("res://scripts/gear/gear.gd")      # 2026-12-10 装备系统；gear.gd 不 preload 本文件，不成环
 
 # ---------- 法宝 ----------
-const FX_NAMES := {"atk": "攻", "guard": "守", "seek": "识", "vital": "养"}
 ## 各品阶的数值（百分数）
 const FX_AMT := {"atk": [6, 12, 20, 30, 45], "guard": [6, 11, 17, 24, 32], "seek": [25, 40, 60, 85, 120], "vital": [25, 40, 60, 85, 120]}
 ## [名字, 被动]：每个品阶四件，各管一种
@@ -57,8 +55,8 @@ static func rename_old(it: Dictionary) -> bool:
 		return true
 	return false
 
-# ---------- 符箓 ----------
-const TOOLS := {"rune": ["破界符", 1, 220], "reveal": ["寻宝符", 0, 70]}      # [名字, 品阶, 价值]
+# ---------- 道具 ----------
+const TOOLS := {"rune": ["破界符", 1, 220], "reveal": ["寻宝符", 0, 70]}      # [名字, 品阶, 卖出价]
 
 
 static func size_of(it: Dictionary) -> int:
@@ -97,19 +95,21 @@ static func rand_gear(tier: int, rng: RandomNumberGenerator, item_lv := 1) -> Di
 ## 界面上跟在名字后面的品阶字（凡品 / 灵器……）
 static func tier_word(it: Dictionary) -> String:
 	if str(it.get("kind", "")).begins_with("inh_"):
-		return ""      # 传承材料没有品阶；碎片的名字里已经带了「凡阶」…
+		return InhDefs.tier_name(int(it.get("tier", 0)))      # 传承有自己的品阶名
 	return str(Data.TIER_NAMES[clampi(int(it.get("tier", 0)), 0, Data.TIER_NAMES.size() - 1)])
 
 
-## k = 价值倍数（Prog.mat_k：51 级以上共用第五种，价值按段位拉开）
-static func herb(region: int, k := 1.0) -> Dictionary:
+## rank = 产地第几档（Prog.zone_rank），只管售价；不给就按这一带最浅处算
+static func herb(region: int, rank := 0) -> Dictionary:
 	var r := clampi(region, 0, 4)
-	return {"kind": "herb", "name": str(HERBS[r]), "tier": r, "region": r, "value": int(tier_value(r) * 0.35 * k)}
+	return {"kind": "herb", "name": str(HERBS[r]), "tier": r, "region": r,
+			"value": Econ.plant_price(rank if rank > 0 else Prog.zone_rank(r, 0.0))}
 
 
-static func mat(region: int, k := 1.0) -> Dictionary:
+static func mat(region: int, rank := 0) -> Dictionary:
 	var r := clampi(region, 0, 4)
-	return {"kind": "mat", "name": str(MATS[r]), "tier": r, "region": r, "value": int(tier_value(r) * 0.6 * k)}
+	return {"kind": "mat", "name": str(MATS[r]), "tier": r, "region": r,
+			"value": Econ.crystal_price(rank if rank > 0 else Prog.zone_rank(r, 0.0))}
 
 
 static func tool(use: String) -> Dictionary:
@@ -125,7 +125,7 @@ static func tool(use: String) -> Dictionary:
 static func roll(level: int, n: int, rng: RandomNumberGenerator, bonus := 0.0, depth := 0.0, up := 0.0) -> Array:
 	var out: Array = []
 	var dep := clampf(depth, 0.0, 1.0)
-	var mk := Prog.mat_k(level, dep)
+	var rank := Prog.zone_rank(level, dep)
 	for i in n:
 		var k := rng.randf()
 		if k < 0.07:
@@ -133,9 +133,9 @@ static func roll(level: int, n: int, rng: RandomNumberGenerator, bonus := 0.0, d
 		elif k < 0.51:
 			out.append(Gear.roll_drop(level, dep, bonus, rng, up))      # 2026-12-10 装备：品质按怪物等级 + 来源（bonus）查表，套装按区域
 		elif k < 0.76:
-			out.append(mat(level, mk))
+			out.append(mat(level, rank))
 		else:
-			out.append(herb(level, mk))
+			out.append(herb(level, rank))
 	return out
 
 
@@ -148,38 +148,21 @@ static func fx_total(gear_list: Array, plv := -1) -> Dictionary:
 	return Gear.fx(gear_list, plv)
 
 
-static func fx_line(fx: String, amt: int) -> String:
-	match fx:
-		"atk":
-			return "伤害 +%d%%" % amt
-		"guard":
-			return "受到的伤害 -%d%%" % amt
-		"seek":
-			return "搜索、开箱快 %d%%，小地图探得更远" % amt
-		"vital":
-			return "脱战回血、撤离读条快 %d%%" % amt
-	return ""
-
-
-## 一句话说明（背包 / 洞府里点中物品时显示）
+## 一句话说明（背包 / 备战里点中物品时显示）
 static func desc(it: Dictionary) -> String:
 	match str(it.get("kind", "")):
 		"gear":
 			return Gear.desc(it)
 		"herb":
-			if bool(it.get("fruit", false)):
-				return "灵田种出的灵果，可在坊市卖灵石"
-			return "异次元侵蚀长出的异植，可在坊市卖灵石"
+			return "异次元侵蚀长出的异植，带回去在备战里卖"
 		"mat":
-			return "异次元能量凝成的结晶，可在坊市卖灵石；能量不稳，占 2 格"
+			return "异次元能量凝成的结晶，带回去在备战里卖；能量不稳，占 2 格"
 		"tool":
 			if str(it.get("use", "")) == "rune":
-				return "使用：原地起阵撤离（读条 14 秒，会暴露位置）"
+				return "使用：读条 14 秒，原地撤离，谁都看得见"
 			return "使用：小地图标出方圆 400 米的搜点"
-		"inh_mat":
-			return "上古传承的启灵材料，不占背包格；回主城「传承」放入启灵"
-		"inh_shard":
-			return "传承碎片，不占背包格；回主城「传承 · 炼化」合成同阶的传承"
+		"inh_copy":
+			return "一份传承，不占背包格。活着撤离才归你，倒下就没了"
 	return ""
 
 
@@ -188,9 +171,9 @@ static func badge(it: Dictionary) -> String:
 	match str(it.get("kind", "")):
 		"gear":
 			return Gear.badge(it)
-		"inh_mat", "inh_shard":
-			return "×%d" % maxi(int(it.get("n", 1)), 1)
-	return "%d 灵石" % int(it.get("value", 0))
+		"inh_copy":
+			return "传承"
+	return "%d 信用点" % int(it.get("value", 0))
 
 
 ## 图标名（assets/ui/icon_*.png）；图不在的话 item_view.gd 会退回去用种类的通用图标。
@@ -199,10 +182,12 @@ static func icon_name(it: Dictionary) -> String:
 	var k := str(it.get("kind", ""))
 	if k == "gear":
 		return Gear.icon_name(it)
-	if k == "inh_mat" or k == "inh_shard":
+	if k == "inh_copy":
 		return inh_icon(it)
-	# 2026-12-10 异植 / 能晶每种一张（icon_herb_<区> / icon_mat_<区>）；灵田的灵果还用通用的 icon_herb
-	if (k == "herb" and not bool(it.get("fruit", false))) or k == "mat":
+	if k == "tool":
+		return tool_icon(str(it["use"]))
+	# 2026-12-10 异植 / 能晶每种一张（icon_herb_<区> / icon_mat_<区>）
+	if k == "herb" or k == "mat":
 		return "%s_%d" % [k, clampi(int(it.get("region", it.get("tier", 0))), 0, 4)]
 	if k.begins_with("fj_"):
 		# 2026-12-01 法诀的功法：图在 assets/fajue/drops/（没有就是占位卷轴），fj_world 塞进 UiStyle 的图缓存。
@@ -211,25 +196,22 @@ static func icon_name(it: Dictionary) -> String:
 	return k
 
 
-## 2026-11-26 上古传承：材料 / 碎片的图标名。图在 assets/inherit/mats/（素材那边做的），UiStyle.tex 只认 assets/ui/ ——
-## 第一次用到时把那张图塞进 UiStyle 的图缓存（键 icon_inh_*），拾取卡片 / 背包 / 结算界面照常 UiStyle.icon(icon_name) 就拿得到。没有图就退回储物袋
+## 传承份数的图标：直接用那枚传承的图。UiStyle.tex 只认 assets/ui/，所以第一次用到时把图塞进它的缓存（键 icon_inh_<id>）
 static func inh_icon(it: Dictionary) -> String:
-	var k := str(it.get("kind", ""))
-	var nm := ""
-	var path := ""
-	if k == "inh_mat":
-		var mid := str(it.get("id", ""))
-		nm = "inh_" + mid
-		path = str(InhDefs.MAT_ICON.get(mid, ""))
-	else:
-		var t := clampi(int(it.get("tier", 0)), 0, 4)
-		nm = "inh_shard_%d" % t
-		path = "res://assets/inherit/mats/shard_%d.png" % t
-		if not ResourceLoader.exists(path):
-			path = InhDefs.SHARD_ICON
-	var key := "icon_" + nm
-	if not UiStyle._tex.has(key):
-		UiStyle._tex[key] = load(path) as Texture2D if path != "" and ResourceLoader.exists(path) else UiStyle.tex("icon_pouch")
+	var id := str(it.get("id", ""))
+	var nm := "inh_" + id
+	if not UiStyle._tex.has("icon_" + nm):
+		var tex := InhDefs.tex(id)
+		UiStyle._tex["icon_" + nm] = tex if tex != null else UiStyle.tex("icon_pouch")
+	return nm
+
+
+## 道具的图标：和商店、备战同一张小图（雷达 / 信号棒），买到什么样捡到就什么样。也是塞进 UiStyle 的图缓存（键 icon_tool_<use>）。
+## 运行时 load：本文件是服务端导出的规则来源，不能一加载就把界面套件带进来
+static func tool_icon(use: String) -> String:
+	var nm := "tool_" + use
+	if not UiStyle._tex.has("icon_" + nm):
+		UiStyle._tex["icon_" + nm] = (load("res://scripts/metro/mt_art.gd") as GDScript).call("prop", use)
 	return nm
 
 
@@ -238,12 +220,13 @@ static func inh_icon(it: Dictionary) -> String:
 ## 坊市的货：{item: 买到的物品, price: 灵石}（2026-12-04 回春丹 / 修为丹下架；2026-12-10 破境丹下架、丹房整个删了）
 static func shop() -> Array:
 	var out: Array = []
-	out.append({"item": tool("reveal"), "price": 160})
-	out.append({"item": tool("rune"), "price": 520})
+	# ECON-V4：都按玩家档位乘，价格表见 economy/econ_rules.gd
+	var plv := maxi(int((load("res://scripts/raid_profile.gd") as GDScript).call("lv")), 1)
+	for use: String in ["reveal", "rune"]:
+		out.append({"item": tool(use), "price": Econ.tool_price(use, plv)})
 	# 2026-12-10 装备：普通 / 精良各五个部位的散件（未鉴定，买下时鉴定；装备等级 = 人物等级）
-	var plv := int((load("res://scripts/raid_profile.gd") as GDScript).call("data").get("lv", 1))
 	for i in 5:
-		out.append({"item": gear(0, i, tier_value(0), plv), "price": 180})
+		out.append({"item": gear(0, i, Gear.Econ.gear_base(0, plv), plv), "price": Econ.shop_gear_price(0, plv)})
 	for i in 5:
-		out.append({"item": gear(1, i, tier_value(1), plv), "price": 900})
+		out.append({"item": gear(1, i, Gear.Econ.gear_base(1, plv), plv), "price": Econ.shop_gear_price(1, plv)})
 	return out

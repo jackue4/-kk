@@ -106,7 +106,7 @@ func tick(host: Node, player: Player, dt: float, on: bool) -> void:
 		return
 	var air := player.air
 	var st: int = air.state
-	var hurt := st == air.A.HURT or st == air.A.BLOWN or st == air.A.CRUSH or st == air.A.DOWN or st == air.A.DEAD or st == air.A.GRABBED
+	var hurt := st == air.A.HURT or st == air.A.BLOWN or st == air.A.DOWN or st == air.A.DEAD or st == air.A.GRABBED
 	if hurt or player.st != Player.St.AIR or player.is_dashing():
 		drop()
 		return

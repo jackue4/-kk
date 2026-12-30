@@ -559,8 +559,8 @@ def flagpole_sakura():
 
 
 def lantern_string():
-    """8 米一串 6 盏粉白灯笼，两端 (±4, 4.2)"""
-    g = K(); L = 4.0; y = lambda x: 4.2 - .42 * (1 - (x / L) ** 2); g.pipe([(x, y(x), 0) for x in np.linspace(-L, L, 9)], .012, DK, 3); cs = C(.97, .70, .80, .18), C(.96, .93, .92, .18); nm = "lantern_sakura" if has("lantern_sakura") else None; W = C(.22, .15, .15)
+    """8 米一串 6 盏粉白灯笼，两端 (±4, 4.2) 各拴在一根细木杆上（SCN-13：原来两头没有东西，整串悬空）；杆脚多埋 0.6 米，坡街上不露空"""
+    g = K(); L = 4.0; y = lambda x: 4.2 - .42 * (1 - (x / L) ** 2); g.pipe([(x, y(x), 0) for x in np.linspace(-L, L, 9)], .012, DK, 3); [g.lathe((e, 0, 0), [(.055, -.6), (.05, 4.3), (0, 4.36)], 6, C(.46, .33, .25), crease=45) for e in (-L, L)]; cs = C(.97, .70, .80, .18), C(.96, .93, .92, .18); nm = "lantern_sakura" if has("lantern_sakura") else None; W = C(.22, .15, .15)
     for i, x in enumerate(np.linspace(-3.3, 3.3, 6)):
         c = C(1, 1, 1, .18) if nm else cs[i % 2]; o = V(x, y(x) - .04, 0); g.lathe(o, [(.07, -.47), (.17, -.37), (.17, -.14), (.07, -.04)], 8, c, caps=(False, False), crease=80, name=nm, rot=i * .8); g.mesh(oval(o + V(0, -.475, 0), X_, Z_, .075, .075, 6), [list(range(6))], W, ref=o); g.lathe(o, [(.08, -.055), (0, .0)], 5, W, caps=(False, False)); g.lamps.append((x, y(x) - .28, 0))
     return fin(g, 0)

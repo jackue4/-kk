@@ -66,23 +66,16 @@ var back_tint := Color(0, 0, 0, 0):   # 启灵：卡背按品阶染色（a = 染
 		back_tint = v
 		if _mat != null:
 			_mat.set_shader_parameter("back_tint", v)
-var boosted := false:              # 启灵：天灵加持（古魂）的那一抽：右上角紫火章 + 卡角紫光（正反两面）
-	set(v):
-		boosted = v
-		if _mat != null:
-			_mat.set_shader_parameter("boost", 1.0 if v else 0.0)
 var back_icon := false:            # 启灵单抽的天 / 神：卡背正中印这枚灵丹（和卷轴上那格一样；要先 set_card(id)）
 	set(v):
 		back_icon = v
 		if _mat != null:
 			_mat.set_shader_parameter("back_icon", 1.0 if v else 0.0)
-var hd := false                    # 大卡（图鉴正中 / 养成 / 单抽结果 / 炼化揭晓）：天 / 神阶用 384² 的图标（Defs.tex_hd），小格子照旧 192
-var sealed := false                # 启灵结果：这枚传承还没开放 → 画窗右下角一把淡淡的小锁（代替以前的「未启」印章）
+var hd := false                    # 大卡（养成 / 单抽结果）：天 / 神阶用 384² 的图标（Defs.tex_hd），小格子照旧 192
 ## 2026-11-27 消耗品（DESIGN §十三）：画窗右下角「×N」份数角标。sync_store 从存档读；set_card(id, false) / 启灵结果那种不按存档的卡 = -1（不画）。
-## 0 份（非永久）：数字发灰、整张卡略压暗（EMPTY_DIM），熟练 / 觉醒照常显示；份数变了角标跳一下（同一枚）
+## 0 份：数字发灰、整张卡略压暗（EMPTY_DIM），熟练 / 觉醒照常显示；份数变了角标跳一下（同一枚）
 var show_cnt := true
 var cnt := -1
-var perm_cnt := false              # 永久传承（吃了不扣份）：角标写「永」
 const EMPTY_DIM := 0.42             # 2026-11-27 复核：0.3 几乎看不出来（×0 和 ×3 一个样）；压暗本身带去色
 const EMPTY_FX := 0.4               # 0 份：品阶火焰 / 灵光压到这么多（神阶的火别照旧烧得旺）
 
@@ -175,14 +168,13 @@ func set_card(nid: String, sync := true) -> void:
 	if sync:
 		sync_store()
 	else:
-		cnt = -1          # 不按存档的卡（启灵结果 / 融合槽）不画份数角标
-		perm_cnt = false
+		cnt = -1          # 不按存档的卡（启灵结果）不画份数角标
 		_cnt_id = nid
 	_push_static()
 	queue_redraw()
 
 
-## 照存档刷新 拥有 / 觉醒 / 新 / 装配 / 圆满 / 份数（养成、装配、合成之后调）
+## 照存档刷新 拥有 / 觉醒 / 新 / 装配 / 圆满 / 份数（养成、绑定之后调）
 func sync_store() -> void:
 	if id == "":
 		return
@@ -193,17 +185,16 @@ func sync_store() -> void:
 	perfect = Store.perfect(id)
 	var oc := cnt
 	cnt = Store.cnt(id) if not locked else -1
-	perm_cnt = Store.perm(id)
 	if _cnt_id == id and oc >= 0 and cnt >= 0 and cnt != oc:
-		_cnt_kick = 1.0          # 同一枚份数变了（合成 +1 / 分解 −1）：角标跳一下
+		_cnt_kick = 1.0          # 同一枚份数变了：角标跳一下
 	_cnt_id = id
 	_push_static()
 	queue_redraw()
 
 
-## 手里没有灵丹（拥有、非永久、0 份）、又不是本命：整张卡略压暗（吃不了）。§十四：本命那枚能力已绑定，0 份也不压暗
+## 可用份数为 0、又不是本命：整张卡略压暗（绑定不了）。§十四：本命那枚能力已绑定，0 份也不压暗
 func is_empty() -> bool:
-	return cnt == 0 and not perm_cnt and not locked and not equipped
+	return cnt == 0 and not locked and not equipped
 
 
 ## 不按存档、直接指定（启灵结果 / 自检）
@@ -233,7 +224,6 @@ func _push_static() -> void:
 	_mat.set_shader_parameter("soul", 1.0 if _soul else 0.0)
 	_mat.set_shader_parameter("show_back", 1.0 if _back_on else 0.0)
 	_mat.set_shader_parameter("show_plate", 1.0 if show_name else 0.0)
-	_mat.set_shader_parameter("boost", 1.0 if boosted else 0.0)
 	_mat.set_shader_parameter("back_icon", 1.0 if back_icon else 0.0)
 
 
@@ -259,13 +249,13 @@ func flip_to(nid := "", dur := 0.42, sync := true) -> void:
 			_flip_anim(dur, func() -> void: set_card(nid, sync), false)
 			return
 	if not _back_on:
-		# 已经是正面的同一张（炼化页点品阶片 / 点格子时台上已换好）：原地翻一圈、停在正面——以前会翻到卡背停住（11-27 部署探针发现）
+		# 已经是正面的同一张：原地翻一圈、停在正面——以前会翻到卡背停住（11-27 部署探针发现）
 		_flip_anim(dur, Callable(), false)
 		return
 	_flip_anim(dur, Callable(), true)
 
 
-## 原地翻一下、翻到一半按存档刷新（碎片合成到手 / 觉醒之后：剪影翻成真身）
+## 原地翻一下、翻到一半按存档刷新（剪影翻成真身）
 func reveal(dur := 0.5) -> void:
 	_flip_anim(dur, func() -> void: sync_store(), false)
 
@@ -479,8 +469,6 @@ func _draw_text() -> void:
 	# 未得：剪影正中一个淡淡的问号（线条画的：120 像素的字形一枚就要开一整页 1024² 的字库贴图）
 	if locked:
 		_draw_qmark(c + Vector2(0.0, -40.0 * k), k, Color(tc.lightened(0.35), 0.6))
-	elif sealed:
-		_draw_lock(c + Vector2(104.0, 84.0) * k, k)
 	if not show_badges or locked:
 		return
 	if show_cnt and cnt >= 0:
@@ -510,30 +498,17 @@ func _draw_qmark(qc: Vector2, k: float, col: Color) -> void:
 		draw_circle(dot, (9.0 if pass_i == 0 else 6.5) * k, cc, true, -1.0, true)
 
 
-## 未开放的传承（启灵结果）：画窗右下角一把淡淡的小锁（暗底圆片 + 锁身 + 锁梁），别抢灵丹的戏
-func _draw_lock(p: Vector2, k: float) -> void:
-	var r := 21.0 * k
-	draw_circle(p + Vector2(0, 2.0 * k), r + 1.5 * k, Color(0, 0, 0, 0.4), true, -1.0, true)
-	draw_circle(p, r, Color(0.08, 0.075, 0.1, 0.82), true, -1.0, true)
-	draw_arc(p, r - 2.0 * k, 0.0, TAU, 32, Color(0.75, 0.73, 0.8, 0.45), maxf(1.5 * k, 1.0), true)
-	var lc := Color(0.82, 0.8, 0.86, 0.85)
-	var body := Rect2(p + Vector2(-8.5, -1.5) * k, Vector2(17.0, 12.5) * k)
-	draw_arc(p + Vector2(0, -2.5) * k, 5.5 * k, PI, TAU, 16, lc, maxf(2.6 * k, 1.5), true)
-	draw_rect(body, lc, true)
-	draw_circle(p + Vector2(0, 4.0) * k, 1.8 * k, Color(0.08, 0.075, 0.1), true, -1.0, true)
-
-
-## 份数角标（2026-11-27 消耗品）：画窗右下角一颗墨色圆角小牌「×N」（金字、品阶色描边；0 份灰字灰边；永久写「永」）。
+## 份数角标（2026-11-27 消耗品）：画窗右下角一颗墨色圆角小牌「×N」（金字、品阶色描边；0 份灰字灰边）。
 ## 份数变了（_cnt_kick）：往上跳一下 + 背后一圈金光扩开。都是本地坐标里的几何（不用 draw_set_transform，原因见 _badge）
 func _cnt_badge(c: Vector2, k: float) -> void:
 	var bf := UiStyle.brush()
 	var fs := 28 if k >= 0.85 else (22 if k >= 0.68 else 18)      # 只用这几档字号（每种字号另开一页字库贴图；大卡都是 300 宽、靠 scale 缩放）
-	var txt := "永" if perm_cnt else str(cnt)
+	var txt := str(cnt)
 	var empty := is_empty()
 	# 2026-11-27 复核：「×」用正文楷体画（毛笔字库里没有这个字，退回的字体里像个拉丁「X」），数字照旧毛笔
 	var xf := UiStyle.kai()
-	var xs := 0 if perm_cnt else (22 if fs >= 28 else 18)      # 字号也只用那几档（网页上正文 / 题字是同一款随包字体，别多开字库页）
-	var xw := 0.0 if perm_cnt else xf.get_string_size("×", HORIZONTAL_ALIGNMENT_LEFT, -1, xs).x + 1.0 * k
+	var xs := 22 if fs >= 28 else 18      # 字号也只用那几档（网页上正文 / 题字是同一款随包字体，别多开字库页）
+	var xw := xf.get_string_size("×", HORIZONTAL_ALIGNMENT_LEFT, -1, xs).x + 1.0 * k
 	var ts := bf.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs) + Vector2(xw, 0.0)
 	var h := 38.0 * k
 	var w := maxf(ts.x + 26.0 * k, h + 6.0 * k)
@@ -550,9 +525,8 @@ func _cnt_badge(c: Vector2, k: float) -> void:
 	_pill(r, Color(0.13, 0.125, 0.15, 0.94) if empty else Color(0.05, 0.04, 0.06, 0.93))
 	var col := Color(0.6, 0.58, 0.62) if empty else gold.lerp(Color.WHITE, 0.25 + 0.5 * kk)
 	var p := Vector2(r.get_center().x - ts.x * 0.5, r.get_center().y + bf.get_ascent(fs) - bf.get_height(fs) * 0.5)
-	if xs > 0:
-		draw_string(xf, Vector2(p.x, r.get_center().y + xf.get_ascent(xs) - xf.get_height(xs) * 0.5), "×", HORIZONTAL_ALIGNMENT_LEFT, -1, xs, col)
-		p.x += xw
+	draw_string(xf, Vector2(p.x, r.get_center().y + xf.get_ascent(xs) - xf.get_height(xs) * 0.5), "×", HORIZONTAL_ALIGNMENT_LEFT, -1, xs, col)
+	p.x += xw
 	draw_string(bf, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 

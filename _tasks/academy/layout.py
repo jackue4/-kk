@@ -49,7 +49,8 @@ def local(x, z, yaw, lx, lz):
     return (x + lx * c + lz * s, z - lx * s + lz * c)
 
 
-FARM = (74.0, 61.0, math.atan2(-74.0, -52.0))     # 灵田传送拱门：x, z, 朝向
+GARDEN_SE = (74.0, 61.0)            # 东南小花园：圆坪的中心
+GARDEN_SE_BACK = (81.02, 65.94, 6.6)      # 花园围墙后面那片灌木地：x, z, 半径（不撒花）
 POND = (-74.0, 61.0)
 
 # 校园的外轮廓（岛边）；两侧的擂台那两块另外拼

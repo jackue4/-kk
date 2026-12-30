@@ -10,7 +10,6 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# ---- 普攻「雷矢五连」：站在 12 米外连点五下，整套 2.94；姿势是这一套自己的（lz48_ 打头）
 	{"name": "m1", "do": "m1", "n": 5, "gap": 0.42, "dist": 12.0, "expect": "hit", "u": 2.94, "lo": 0.45, "hi": 1.3, "wait": 3.2, "fx": [2, 4, 5], "pose": "lz48_"},
-	{"name": "m1_guard", "do": "m1", "n": 3, "gap": 0.42, "dist": 12.0, "b": "guard", "expect": "miss", "wait": 2.4},      # 前三段全是轻的远程：护体单手拨飞（air_melee._swat，不掉血、不发 air_guard 事件），所以看「没掉血」
 	# 横移：附近有真人时雷矢 85 米 / 秒、一支一共只能多拐 4°（RN_TURN_MAX_REAL）—— 十来米外横着走，前两段单支的让得开；第三段扇雷抓得住，抓住之后硬直里的照吃。
 	# b 先横着走 0.6 秒（已经在全速）、a 再连点五下。上限 0.86 倍 = 至少让开了第一支（全中是 1.0 倍）
 	{"name": "m1_move", "do": "seq", "seq": [["wait", 0.6], ["m1", 5, 0.42]], "dist": 14.0, "b": "move", "b_at": 0.0, "expect": "hit", "u": 2.94, "lo": 0.2, "hi": 0.86, "wait": 3.8},
@@ -21,7 +20,6 @@ const STEPS := [
 	{"name": "chg", "do": "m1_hold", "hold": 1.5, "dist": 14.0, "expect": "any", "wait": 2.6, "fx": [6, 7]},
 	# ---- E 雷门 · 连珠：8 支每支现瞄；护体全挡；闪现只躲得开已经在路上的那一两支（记数）
 	{"name": "e", "do": "skill", "slot": 0, "dist": 12.0, "expect": "hit", "u": 1.5, "lo": 0.5, "hi": 1.3, "wait": 2.6, "fx": [10, 2]},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 12.0, "b": "guard", "expect": "block", "u": 1.5, "wait": 2.6, "pre_wait": 6.0},
 	{"name": "e_blink", "do": "skill", "slot": 0, "dist": 12.0, "b": "blink", "b_at": 0.3, "expect": "any", "wait": 2.6, "pre_wait": 6.0},
 	# 横移：门里出来的雷矢对真人带提前量（lz_shots 的 lead）—— 横着走躲不开连珠，要护体 / 闪现
 	{"name": "e_move", "do": "skill", "slot": 0, "dist": 14.0, "b": "move", "b_at": 0.0, "expect": "hit", "u": 1.5, "lo": 0.6, "hi": 1.3, "wait": 2.6, "pre_wait": 6.0},
@@ -36,7 +34,6 @@ const STEPS := [
 	# ---- Q 天雷阵：雷圈先亮 0.45 秒 + 每道 0.22 秒预告；站着吃满 1.48；0.15 秒闪出圈（记数：圈边那一道会不会蹭到）
 	{"name": "q", "do": "skill", "slot": 2, "dist": 12.0, "expect": "hit", "u": 1.48, "lo": 0.45, "hi": 1.3, "wait": 3.4, "fx": [14, 15]},
 	{"name": "q_dodge", "do": "skill", "slot": 2, "dist": 12.0, "b": "blink", "b_at": 0.15, "expect": "any", "wait": 3.4, "pre_wait": 9.0},
-	{"name": "q_guard", "do": "skill", "slot": 2, "dist": 12.0, "b": "guard", "expect": "any", "wait": 3.4, "pre_wait": 9.0},
 	# ---- R 万矛 · 神罚：十支矛雨 + 巨矛，站着吃满 1.82。对真人：目标区在第一支矛出手那一刻（按下 0.44 秒）定死、地上亮圈到巨矛落地（1.41 秒）
 	{"name": "r", "do": "skill", "slot": 3, "dist": 12.0, "expect": "hit", "u": 1.82, "lo": 0.45, "hi": 1.3, "wait": 3.6, "fx": [17, 18]},
 	# 看到圈亮了 0.6 秒闪出去 = 矛雨和巨矛都落空

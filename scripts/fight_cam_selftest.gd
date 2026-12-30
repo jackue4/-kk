@@ -1,15 +1,14 @@
 extends RefCounted
-## 打斗镜头 / 护体受击的自检（2026-11-20）：`-- --duel-shot --spark --spark-cam [--touch] [--cam-quick]`（main.gd 的 _run_spark_demo 调 run，约 3 分钟）。
-## 新旧对照：每一项先用改之前的镜头 / 护体（CameraRig.legacy_duel、air_melee.gd 的 legacy_guard）跑一遍，再用现在的跑一遍，剧本相同，打印 [cam]：
+## 打斗镜头的自检（2026-11-20）：`-- --duel-shot --spark --spark-cam [--touch] [--cam-quick]`（main.gd 的 _run_spark_demo 调 run，约 3 分钟）。
+## 新旧对照：每一项先用改之前的镜头（CameraRig.legacy_duel）跑一遍，再用现在的跑一遍，剧本相同，打印 [cam]：
 ##   A 大乘连段：五段（几乎每一下都瞬步换位）+ 乱舞 + 瞬身追击两轮（空中连击 + 终结重击）
 ##   B 对手瞬身绕背：慢的三次（隔 1.4 秒）+ 快的四次（隔 0.45 秒，前后来回换）
-##   C 护体连续受击：轻击四下 + 一记不破防的重手 —— 每一下滑退多远、状态、两人间距，累计后退；这一段的帧耗时
 ##   D 大乘「假玩家」和高手陪练对打（main.gd 的 _spark_duel：有瞬身、绕身、追击、互殴…）
 ##   E 化神 / 结丹对打各一段（只跑现在的）：低境界的镜头没被改坏
 ## 镜头的量（采的是跟随机位本身，不含镜头震动）：偏航累计转了多少度、最快每秒多少度、
 ## 「来回」次数（一段 ≥ 12° 的转动之后 1.5 秒内又反方向转 ≥ 12°）、≥ 60° 的大转次数、单帧镜头位置跳变（扣掉主角自己速度能走的）、
 ## 两个人都在画面里的帧占比、判到的换位次数。截图 cam_*。
-## `--cam-quick` 只跑 A、B、C。故意不写 class_name：用 load 引用（写坏了不连累 main.gd 编译）。
+## `--cam-quick` 只跑 A、B。故意不写 class_name：用 load 引用（写坏了不连累 main.gd 编译）。
 
 const DUEL := "duel_"
 const Combat := preload("res://scripts/combat.gd")
@@ -180,9 +179,7 @@ static func _sample(main: Node, pr: Probe) -> void:
 
 static func _legacy(main: Node, on: bool) -> void:
 	var cam: CameraRig = main.cam
-	var player: Player = main.player
 	cam.legacy_duel = on
-	player.air.legacy_guard = on
 
 
 static func run(main: Node) -> void:
@@ -190,7 +187,7 @@ static func run(main: Node) -> void:
 	var cam: CameraRig = main.cam
 	var quick := OS.get_cmdline_user_args().has("--cam-quick")
 	var touch := OS.get_cmdline_user_args().has("--touch")
-	print("[cam] 打斗镜头 / 护体受击自检（%s）" % ["触屏 / 手机画质档" if touch else "键鼠"])
+	print("[cam] 打斗镜头自检（%s）" % ["触屏 / 手机画质档" if touch else "键鼠"])
 	cam.lock_turn = true
 	var foe: AirFoe = main.foe
 	var rival: AirFoe = main.rival
@@ -207,10 +204,7 @@ static func run(main: Node) -> void:
 		var pb: Probe = await _swaps(main, legacy)
 		print("[cam] B 对手瞬身绕背（%s）%s" % [tag, pb.report("")])
 		await main._wait(1.0)
-		await _guard_chain(main, legacy)
-		await main._wait(1.0)
 	_legacy(main, false)
-	await _fx_cost(main)
 	if not quick:
 		for legacy: bool in [true, false]:
 			_legacy(main, legacy)
@@ -296,56 +290,6 @@ static func _swaps(main: Node, legacy: bool) -> Probe:
 	return pr
 
 
-## C：护体连续受击 —— 轻击四下 + 一记不破防的重手（侧面机位看滑退）
-static func _guard_chain(main: Node, legacy: bool) -> void:
-	var player: Player = main.player
-	var cam: CameraRig = main.cam
-	var air := player.air
-	var e: AirFoe = main.foe
-	var tag := "旧" if legacy else "新"
-	e.hp_max = 99999.0
-	e.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	main._spark_setup(e, 2.6, 7.5)
-	cam.lock_turn = false
-	cam.snap(PI * 0.5, -0.12, 8.0)
-	await main._wait(0.6)
-	air.press_guard()
-	await main._wait(0.35)
-	var pr := Probe.new(cam, player, e)
-	_sample(main, pr)
-	var p_start := player.global_position
-	var sep_max := 0.0
-	for i in 5:
-		var heavy := i == 4
-		player.melee.hp = 100.0
-		player.mp = player.mp_max()
-		e.set("_string", 1)
-		e.call("_begin_windup", 0.3, heavy, false)
-		var ok: bool = await main._wait_until(func() -> bool: return e.state == AirFoe.S.STRIKE and bool(e.get("_hit_done")), 2.0)
-		var p0 := player.global_position
-		var dir := player.center() - e.center()
-		dir.y = 0.0
-		dir = dir.normalized() if dir.length_squared() > 1e-4 else Vector3.BACK
-		if heavy:
-			await main._wait(0.07)
-			await _shot(main, DUEL + "cam_c_guard_%s" % ("old" if legacy else "new"))
-		var tt := 0.0
-		var peak := 0.0
-		while tt < 0.4:
-			await main.get_tree().process_frame
-			tt += main.get_process_delta_time()
-			peak = maxf(peak, (player.global_position - p0).dot(dir))
-			sep_max = maxf(sep_max, player.center().distance_to(e.center()))
-		print("[cam] C 护体受击（%s）第 %d 下%s：判定=%s 结果 %d（1 = 挡下）滑退 %.2fm 状态「%s」两人相距 %.1fm" % [tag, i + 1, "（重手）" if heavy else "",
-				ok, int(e.get("_last_res")), peak, air.state_name(), player.center().distance_to(e.center())])
-	var back := player.global_position - p_start
-	back.y = 0.0
-	pr.stop = true
-	print("[cam] C 护体受击（%s）五下累计后退 %.2fm，最远相距 %.1fm；%s" % [tag, back.length(), sep_max, pr.frame_ms()])
-	air.release_guard()
-	cam.lock_turn = true
-
-
 ## D / E：假玩家和 e 对打 secs 秒（main.gd 的 _spark_duel），同时采镜头
 static func _duel(main: Node, e: AirFoe, secs: float, tag: String) -> Probe:
 	var player: Player = main.player
@@ -356,61 +300,3 @@ static func _duel(main: Node, e: AirFoe, secs: float, tag: String) -> Probe:
 	pr.stop = true
 	e.ai_enabled = false
 	return pr
-
-
-## C2：护体受击特效的开销 —— 同一个进程里新旧轮流放（各两轮、每轮 2.5 秒、每 0.25 秒挡一下），比帧耗时。
-## 跨进程 / 隔一段时间比不可信（这台机器的显卡常被别的窗口占着），所以交替测
-static func _fx_cost(main: Node) -> void:
-	var player: Player = main.player
-	var cam: CameraRig = main.cam
-	var air := player.air
-	var e: AirFoe = main.foe
-	e.demo_reset(player.global_position + Vector3(0.0, 0.0, -2.6))
-	main._spark_setup(e, 2.6, 7.5)
-	cam.lock_turn = false
-	cam.snap(PI * 0.5, -0.12, 8.0)
-	await main._wait(0.5)
-	air.press_guard()
-	await main._wait(0.3)
-	var home := player.global_position
-	var res := {"old": [], "new": []}
-	for round_i in 3:
-		for mode: String in ["new", "old"]:
-			air.legacy_guard = mode == "old"
-			player.global_position = home
-			player.velocity = Vector3.ZERO
-			var tree: SceneTree = main.get_tree()
-			var t := 0.0
-			var next := 0.0
-			var us := Time.get_ticks_usec()
-			var n := 0
-			while t < 2.5:
-				if t >= next:
-					next += 0.25
-					player.mp = player.mp_max()
-					player.melee.hp = 100.0
-					var heavy := n % 4 == 3
-					n += 1
-					var dir := player.center() - e.center()
-					dir.y = 0.0
-					dir = dir.normalized() if dir.length_squared() > 1e-4 else Vector3.BACK
-					air.receive_attack(e, {"dmg": 6.0, "heavy": heavy, "brk": false, "kb": 6.0, "dir": dir, "contact": e.center() + dir * 0.9})
-				await tree.process_frame
-				var now := Time.get_ticks_usec()
-				t += main.get_process_delta_time()
-				if round_i > 0:      # 第一轮只当预热（头一次放的特效要现编着色器）
-					(res[mode] as Array).append(float(now - us) * 0.001)
-				us = now
-	air.legacy_guard = false
-	air.release_guard()
-	for mode: String in ["old", "new"]:
-		var a: Array = res[mode]
-		a.sort()
-		var tot := 0.0
-		for v: float in a:
-			tot += v
-		var nn := maxi(a.size(), 1)
-		print("[cam] C2 护体受击特效开销（%s，每 0.25 秒挡一下、每四下一记重手，交替两轮）：帧耗时 平均 %.1fms 中位 %.1fms 九成 %.1fms 最长 %.1fms（%d 帧）" % [
-				"旧" if mode == "old" else "新", tot / float(nn), float(a[a.size() / 2]) if a.size() > 0 else 0.0,
-				float(a[int(a.size() * 0.9)]) if a.size() > 0 else 0.0, float(a[a.size() - 1]) if a.size() > 0 else 0.0, a.size()])
-	cam.lock_turn = true

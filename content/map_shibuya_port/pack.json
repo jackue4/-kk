@@ -1,0 +1,9 @@
+{
+	"id": "map_shibuya_port",
+	"version": "dev",
+	"kind": "pck",
+	"deps": [],
+	"required": [],
+	"owner": "涩谷城市战",
+	"note": "晴湾海滨、高架和天际线的贴图。只为压住单包大小从 bay 拆出，和 bay 一起取。保留 map_shibuya 下的烘焙源和导入路径，由导出器分包。"
+}

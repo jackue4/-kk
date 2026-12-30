@@ -2,7 +2,8 @@ extends SceneTree
 ## 直接运行原巨像的模型装配、脚底标定与挂点计算。设计文档的近似缩放不能用作碰撞证据。
 
 const Boss := preload("res://scripts/city_boss/cb_boss.gd")
-const MODEL := "res://assets/creatures/crystal_golem.glb"
+# 晶石巨像由涩谷和旧金山共用，仍从原始 GLB 取摘要以验证标定输入没有发生变化。
+const MODEL := "res://content/mob_golem/models/crystal_golem.glb"
 const OUTPUT := "../服务端/xiuxian-server/src/server/ai/crystal_samples.ts"
 const CLIPS := ["100100", "100101", "100105", "100106", "100107", "100109", "110316", "110390"]
 const KEYS := ["body", "core", "crown_l", "crown_r", "foot_l", "foot_r", "hand_l", "hand_r"]

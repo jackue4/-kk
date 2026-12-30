@@ -1,0 +1,10 @@
+{
+  "COPIES":{"BOSS_HITS":10,"BOSS_T1":{"crystal":["xuantie_benleiquan","xukong_sheshi","zhenyue_shanyin","liuli_huti"],"yuantong":["canghai_mingzhu","baixiao_yufeng","yinhun_ling","youzhang_shihun"],"zhuyin":["lihuo_hulu","chiji_xuechi","tianyu_jianjue","zidian_shuangzhan","jinmang_poxie"]},"LEVEL":7,"MAPS":["city"],"SOURCES":{"field_elite":{"p":0.050000000,"tiers":[75,25,0,0]},"lair":{"p":0.250000000,"tiers":[75,25,0,0]},"rich":{"p":0.100000000,"tiers":[60,35,5,0]},"site":{"p":0.030000000,"tiers":[75,25,0,0]},"world_boss":{"p":1,"tiers":[0,60,30,10]}},"WEEK_BOSS":2,"WEEK_FOUND":5},
+  "ECON":{"CRYSTAL_K":2.400000000,"CRYSTAL_ROUND":10,"ENHANCE_PER_XP":0.100000000,"GEAR_K":[0.400000000,1,2.200000000,4.500000000,10],"GEAR_ROLL":[0.800000000,1.300000000],"GEAR_XP_RESALE":0.050000000,"IDENTIFY":[0,0,50,180,750],"LIVE_RANK_MAX":7,"ORDER":{"legendary":0.150000000,"level":21,"price":6000,"weekly":3},"PAID_EXIT":150,"PLANT_BASE":130,"PLANT_STEP":40,"PULL_PRICE":100,"RECAL":{"level":31,"maxK":3,"minTier":3,"price":500,"step":0.200000000},"RING_PRICE":[2000,10000,40000],"SHOP_GEAR":[180,900],"START_CREDITS":300,"START_DIAMONDS":1000,"STASH_PRICE":[15000,40000,90000,150000,220000,300000],"STASH_START":60,"STASH_STEP":10,"TOOL_PRICE":{"reveal":160,"rune":520},"TOOL_RESALE":{"reveal":70,"rune":220}},
+  "SHARDS":{"LEVEL":7,"SOURCES":{"brute":{"n":[1,1],"p":0.025000000},"elite":{"n":[1,2],"p":0.080000000},"field_elite":{"n":[2,3],"p":1},"lair":{"n":[3,5],"p":1},"mob":{"n":[1,1],"p":0.008000000},"rich":{"n":[2,3],"p":1},"rival":{"n":[1,2],"p":0.500000000},"site":{"n":[1,2],"p":0.200000000},"world_boss":{"n":[5,8],"p":1}},"WEEK_FULL":240},
+  "SWORD_SKINS":{"blaze":108800,"gold":28800,"ice":28800,"neon":188800,"nocturne":108800,"thunder":58800,"verdant":58800},
+  "VALID_EXIT":{"kills":15,"minutes":5,"sites":2},
+  "VEHICLES":{"bamboo":128800,"duck":328800,"jet":258800,"kite":488800,"meteor":38800,"pioneer":88800,"pump":328800,"sword":258800,"twist":38800,"wild":328800,"wolf":88800},
+  "dataVersion":"fc6e0aa9ab395db5",
+  "schemaVersion":2
+}

@@ -227,7 +227,7 @@ class RealSourceTest(unittest.TestCase):
         self.assertEqual(entries, second_entries)
         self.assertEqual([(p.stat().st_mtime_ns, p.read_bytes()) for p in refs], before)
         self.assertEqual({e["mapId"]: e["wrap"] for e in entries},
-                         {"city": 1920, "nyc": 0, "sfgate": 0, "tokyo_tower": 0})
+                         {"city": 0, "nyc": 0, "sfgate": 0, "tokyo_tower": 0})
 
         results = {}
         for e in entries:
@@ -248,7 +248,14 @@ class RealSourceTest(unittest.TestCase):
             self.assertEqual(consumed, len(body))
 
         city, _ = results["city"]
-        self.assertEqual(city["sourceMapVersion"], "b5ce1b6886b8cdd1")
+        # 整图按海岸硬边验收，旧城的周期仅用于核烘焙底图，不能再充当房间版本。
+        pack = json.loads((sources["city"].parent / "pack.json").read_bytes())
+        self.assertEqual(city["sourceMapVersion"], pack["map_version"])
+        self.assertEqual(city["coast"]["limit"], 2010)
+        self.assertEqual(city["sections"]["coast_height"]["dimensions"], [2049, 2049])
+        self.assertEqual(city["coverage"]["sites"], "MCH1")
+        self.assertEqual(city["coverage"]["coast"], "CST1")
+        self.assertEqual(city["sections"]["terrain_1m"]["dimensions"], [2048, 2048])
         self.assertEqual(city["sections"]["terrain_2m"]["dimensions"], [960, 960])
         for layer in ("dk_support_2m", "dig_piers", "elevated", "static_clearance_1m"):
             self.assertGreater(city["sections"][layer]["bytes"], 0)

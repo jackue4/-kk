@@ -6,7 +6,7 @@ extends Node3D
 ##   erupt(ctr) 地爆天星：落点四周一圈圈石板往外翻（越靠里越大越陡），一批大块被掀上天、悬在火柱四周，另一批往外飞；地上一大圈龟裂的焦痕
 ## 石块一张 MultiMesh 一次画完，动作全在顶点着色器里（shaders/cg_ruin.gdshader），CPU 只在放出来的那一下写一次；焦痕是地上一张面片
 ## （shaders/cg_ruin_scar.gdshader）。演出散了以后再留一秒多，整片沉回地里（破坏的碎块不常驻 —— 负责人 2026-11-25 的话，见 destruct_fx.gd）。
-## 自己挂在特效根下、自己计时、自己释放：巨剑那边（cg_gate.gd）提前收掉也不影响它收尾。
+## 自己挂在特效根下、自己计时、自己释放：大招那边（cg_oath.gd）提前收掉也不影响它收尾。
 ## 故意不写 class_name：用 preload 引用。
 
 const ROCK_SH := preload("res://shaders/cg_ruin.gdshader")

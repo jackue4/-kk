@@ -2,7 +2,7 @@ extends RefCounted
 ## 搜打撤三档改造的自检：`-- --raid-shot --raid-econ [--touch]`（要渲染：run_hidden 起，约 3 分钟；截图 _shots/preview/raid_e*.jpg）。
 ## 用的是自检专用存档（raid_profile.gd 的 TEST_PATH，每次开机清空），不碰玩家的档。按顺序：
 ##   1 坊市 / 储物的存档操作      2 洞府两页截图
-##   2b 老存档：丹 / 破境丹 / 残片折灵石；卡在老瓶颈、攒着结转修为的档读进来按新规则升上去
+##   2b 老存档：丹 / 破境丹 / 残片折信用点；卡在老瓶颈、攒着结转修为的档读进来按新规则升上去
 ## 2026-12-10 木兰草原下线：原来的 3~8（进图搜点、自动突破、时间线、破界符撤离、困死）都在木兰草原里跑，跟着删了；
 ## 涩谷里的搜打撤（常驻世界：不限时、没有困死，陨落原地附近再起）见 --world-test / --city-raid-test
 ## 故意不写 class_name：用 preload 引用。
@@ -33,20 +33,9 @@ static func _names(list: Array) -> String:
 	return "、".join(out)
 
 
-## 右边 32%（详情栏）+ 左边 22%（装备格）各存一张清楚点的 jpg（_shots/preview，原尺寸不缩）
-static func _crop(m: Node, tag: String) -> void:
-	await RenderingServer.frame_post_draw
-	var img: Image = m.get_viewport().get_texture().get_image()
-	var w := img.get_width()
-	var h := img.get_height()
-	img.get_region(Rect2i(int(w * 0.68), 0, w - int(w * 0.68), h)).save_jpg("res://_shots/preview/%s_detail.jpg" % tag, 0.88)
-	img.get_region(Rect2i(0, 0, int(w * 0.3), h)).save_jpg("res://_shots/preview/%s_slots.jpg" % tag, 0.88)
-	print("[shot] ", tag)
-
-
 static func run(m: Node) -> void:
 	m.player.set_realm(0, false)
-	print("[econ] 自检存档=%s 开局灵石 %d 境界 %d" % [Profile.test_mode(), Profile.lingshi(), Profile.realm()])
+	print("[econ] 自检存档=%s 开局信用点 %d 境界 %d" % [Profile.test_mode(), Profile.lingshi(), Profile.realm()])
 	# ---------- 1 存档操作 ----------
 	Profile.data()["lingshi"] = 20000
 	var errs: Array = []
@@ -99,47 +88,22 @@ static func run(m: Node) -> void:
 	Profile.stash().append(Items.gear(0, 0))
 	Profile.stash().append(Items.mat(1))
 	var junk := Profile.sell_junk()
-	print("[econ] 一键出售 %d 件得 %d 灵石；操作失败：%s" % [int(junk[0]), int(junk[1]), errs])
-	print("[econ] 穿着：%s　随身：%s　储物戒：%s　仓库 %d 件　灵石 %d" % [_names(Profile.gear()), _names(Profile.carry()),
+	print("[econ] 一键出售 %d 件得 %d 信用点；操作失败：%s" % [int(junk[0]), int(junk[1]), errs])
+	print("[econ] 穿着：%s　随身：%s　储物戒：%s　仓库 %d 件　信用点 %d" % [_names(Profile.gear()), _names(Profile.carry()),
 			_names(Profile.ring()), Profile.stash().size(), Profile.lingshi()])
 	# 给截图放几件有词条的：一件传说突击护目镜（满级）、一件史诗未鉴定核心
 	var lg := Items.Gear.make_identified(4, "goggle", "assault", 1)
 	Items.Gear.add_exp(lg, 999999)
 	Profile.stash().insert(0, lg)
 	Profile.stash().insert(1, Items.Gear.make(3, "core", "chant", 1))
-	# ---------- 2 洞府界面（2026-12-10 老的入境页删了，原来先拍的那张 raid_e00_entry 跟着去掉）----------
-	m.level_ui.open_abode()
-	await m._wait(0.5)
-	var ab: Variant = m.level_ui._abode
-	for t in 2:
-		ab._set_tab(t)
-		if t == 0:
-			# 2026-11-25 W4：open_abode 默认开 meta_ui（备战页 select），--old-abode 时还是老洞府的 _select
-			var pg: Variant = ab.get("page")
-			if pg != null and is_instance_valid(pg) and (pg as Object).has_method("select"):
-				pg.call("select", "stash", 0)
-			elif (ab as Object).has_method("_select"):
-				ab._select("stash", 0)
-		await m._wait(0.4)
-		await m._shot("raid_e0%d_abode" % (t + 1))
-		if t == 0:
-			# 2026-12-10 装备：传说护目镜（满级）/ 未鉴定的史诗核心 / 身上的手套，各拍一张详情栏的放大
-			var pg2: Variant = ab.get("page")
-			if pg2 != null and is_instance_valid(pg2) and (pg2 as Object).has_method("select"):
-				await _crop(m, "raid_e10_gear_legend")
-				print("[econ] 详情按钮（传说）：%s" % str(pg2.call("action_texts")))
-				pg2.call("select", "stash", 1)
-				await m._wait(0.4)
-				await _crop(m, "raid_e11_gear_unid")
-				print("[econ] 详情按钮（未鉴定）：%s" % str(pg2.call("action_texts")))
-				pg2.call("select", "gear", 1)
-				await m._wait(0.4)
-				await _crop(m, "raid_e12_gear_worn")
-				print("[econ] 详情按钮（身上）：%s　战力 %d" % [str(pg2.call("action_texts")), int(pg2.call("power_shown"))])
-				await m._shot("raid_e13_prep_full")
-	ab._close()
-	await m._wait(0.3)
-	# ---------- 2b 2026-12-04 丹药改版：老存档里的丹折成灵石（2026-12-10 起破境丹 key / 残片 frag 同样）----------
+	# ---------- 2 备战（背包、装备、总览）和商店 ----------
+	for row: Array in [["stash", "raid_e01_abode"], ["gear", "raid_e10_gear"], ["prep", "raid_e13_prep_full"], ["shop", "raid_e02_abode"]]:
+		m.level_ui.open_abode(row[0])
+		await m._wait(1.6)
+		await m._shot(row[1])
+		m.level_ui._abode.close()
+		await m._wait(0.6)
+	# ---------- 2b 2026-12-04 丹药改版：老存档里的丹折成信用点（2026-12-10 起破境丹 key / 残片 frag 同样）----------
 	var old_pills := [{"kind": "pill", "name": "下品黄龙丹", "tier": 0, "value": 40, "realm": 0, "grade": 0},
 			{"kind": "pill", "name": "回春丹", "tier": 0, "value": 25, "heal": 25},
 			{"kind": "key", "name": "筑基丹", "tier": 1, "value": 300, "to": 1},
@@ -153,7 +117,7 @@ static func run(m: Node) -> void:
 		for it: Dictionary in (Profile.data()[k] as Array):
 			if str(it.get("kind", "")) in Profile.GONE_KINDS:
 				left_p += 1
-	print("[econ] 老存档的丹 / 破境丹 / 残片：折了 %d 灵石（应为 525）　剩下 %d 颗（应为 0）　提示「%s」" % [Profile.lingshi() - ls_p0, left_p, Profile.notice])
+	print("[econ] 老存档的丹 / 破境丹 / 残片：折了 %d 信用点（应为 525）　剩下 %d 颗（应为 0）　提示「%s」" % [Profile.lingshi() - ls_p0, left_p, Profile.notice])
 	Profile.notice = ""
 	# 2026-12-10 老存档卡在觉醒者瓶颈（本段位最后一级、修为攒过了这一级 50 点）：读档时 _settle_cult 直接升进掌控者第一级，多出来的按 carry_k 换算
 	# （LV-90 起一段位 10 级：瓶颈是 Lv.10，升进 Lv.11）

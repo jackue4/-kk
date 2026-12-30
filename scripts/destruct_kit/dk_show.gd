@@ -51,6 +51,9 @@ func _on_end(b: int, cut: float) -> void:
 	if bool(o.get("wave", true)):
 		var ext: Vector2 = s["ext"]
 		var n := maxi(4, int(clampf((ext.x + ext.y) * 0.5, 8.0, 40.0) * dk.load_k) / (1 if dk.tier == 0 else 2))
+		# 低档落地这一圈每团都有十来米，太多会在镜头前叠好几层。
+		if dk.ledger and dk.compact:
+			n = mini(n, 10)
 		var gy := cut
 		var gf: Callable = o.get("ground", Callable())
 		if gf.is_valid():

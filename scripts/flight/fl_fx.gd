@@ -63,6 +63,10 @@ var _light: OmniLight3D
 var _line_t := 0.0
 var _pal_i := -1
 var _hot := -1.0
+# 蹬地至转飞通常保持同一热度，三份材质只需在输入改变时重写。不能借用星点的阈值缓存，细微变化也要生效。
+var _mat_heat := -1.0
+var _mat_tier := -1
+var _mat_lite := false
 var _keep := 0.3
 var _max_len := 12.0
 var _width := TRAIL_W
@@ -96,6 +100,9 @@ func _ready() -> void:
 	_m_cap = _cap.material_override as ShaderMaterial
 	_m_shell.set_shader_parameter("near_k", 0.25)
 	_m_shell.set_shader_parameter("tip", 0.0)
+	# 身体遮罩半径固定，随本角色材质设置一次即可。
+	_m_cap.set_shader_parameter("body_r", 0.8)
+	_m_shell.set_shader_parameter("body_r", 0.95)
 	_m_cap.set_shader_parameter("near_k", 0.5)
 	_m_cap.set_shader_parameter("reach", 1.0)
 	_m_cap.set_shader_parameter("rays", 0.0)
@@ -177,6 +184,26 @@ func _mk_embers() -> CPUParticles3D:
 	return e
 
 
+## PF-127：预热批次会暂停新节点，复制未发射的星点可能一颗也画不到。用实战网格和材质画一个静态实例，
+## 保留粒子的颜色和自定义通道，避免普通面片漏掉实例化变体，也不推进真粒子或消耗随机数。
+func warm_embers(holder: Node3D, at: Vector3) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = _embers.mesh
+	mm.instance_count = 1
+	mm.set_instance_transform(0, Transform3D.IDENTITY)
+	mm.set_instance_color(0, Color.WHITE)
+	mm.set_instance_custom_data(0, Color(0.0, 0.0, 0.0, 0.0))
+	var sample := MultiMeshInstance3D.new()
+	sample.multimesh = mm
+	sample.material_override = _embers.material_override
+	sample.cast_shadow = _embers.cast_shadow
+	holder.add_child(sample)
+	sample.global_position = at
+
+
 ## 抛物面壳：鼻尖在原点、沿 +Z 往后张开，长 1、尾口半径 1（用的时候按 半径 / 半径 / 长度 缩放，-Z 对准飞行方向）
 static func shell_mesh() -> ArrayMesh:
 	if _shell_mesh == null:
@@ -256,7 +283,7 @@ func drive(dt: float, c: Vector3, dir: Vector3, heat: float, tier: int, spd: flo
 	var cam3 := get_viewport().get_camera_3d()
 	if cam3 != null:
 		_cam_d = cam3.global_position.distance_to(c)
-		size *= lerpf(1.0, clampf(cam3.global_position.distance_to(c) / 9.0, 1.0, 4.0), 0.6)
+		size *= lerpf(1.0, clampf(_cam_d / 9.0, 1.0, 4.0), 0.6)
 	size = minf(size, 5.0)      # 高段位镜头拉到三十多米、视野也更宽：补偿要跟得上，不然段位越高光在屏幕上反而越小
 	# hot：点燃的程度 0 ~ 1（没到 IGNITE 是 0：只有白色气流）
 	var hot := clampf((heat - T.IGNITE) / (1.0 - T.IGNITE), 0.0, 1.0)
@@ -264,14 +291,16 @@ func drive(dt: float, c: Vector3, dir: Vector3, heat: float, tier: int, spd: flo
 	stage = 1 if heat < T.IGNITE else (2 if heat < T.BLAZE else 3)
 	var air: Array = T.PALS[0]
 	var pal: Array = T.pal(tier)
-	var cols: Array[Color] = []
-	for i in 4:
-		cols.append((air[i] as Color).lerp(pal[i] as Color, lit))
-	# 四档光色：芯上一丝近白 / 亮 / 段位色 / 深一档（PALS 的墨边只给描边用，光里没有黑）
-	var c_core := cols[0]
-	var c_hot := cols[0].lerp(cols[1], 0.55)
-	var c_body := cols[1].lerp(cols[2], 0.4)
-	var c_deep := cols[2]
+	# 光幕只取前三色，第四种墨边不参与混色，省去每帧临时数组。保留原插值顺序供星点和水汽共用。
+	var c_core := (air[0] as Color).lerp(pal[0] as Color, lit)
+	var flame := (air[1] as Color).lerp(pal[1] as Color, lit)
+	var c_deep := (air[2] as Color).lerp(pal[2] as Color, lit)
+	var c_hot := c_core.lerp(flame, 0.55)
+	var c_body := flame.lerp(c_deep, 0.4)
+	var refresh := heat != _mat_heat or tier != _mat_tier or Vfx.lite != _mat_lite
+	_mat_heat = heat
+	_mat_tier = tier
+	_mat_lite = Vfx.lite
 	var up := Vector3.UP if absf(d.dot(Vector3.UP)) < 0.98 else Vector3.BACK
 	var bs := Basis.looking_at(d, up)      # 本地 -Z = 飞行方向，+Z = 身后
 	var vap := clampf(heat / T.IGNITE, 0.0, 1.0)
@@ -282,16 +311,17 @@ func drive(dt: float, c: Vector3, dir: Vector3, heat: float, tier: int, spd: flo
 	var cl := lerpf(0.85 + 0.2 * vap, 1.2 + 0.7 * hot, lit) * size
 	_cap.visible = true
 	_cap.global_transform = Transform3D(bs * Basis.from_scale(Vector3(cr, cr, cl)), nose)
-	_paint(_m_cap, c_core, c_hot, c_body, c_deep)
 	_m_cap.set_shader_parameter("dims", Vector2(cr, cl))
-	_m_cap.set_shader_parameter("arc", lerpf(0.55 + 0.25 * vap, 0.9 + 0.3 * hot, lit))
-	_m_cap.set_shader_parameter("veil", lerpf(0.35, 0.6 + 0.3 * hot, lit))
-	_m_cap.set_shader_parameter("tip", lit * (0.45 + 0.75 * hot))
-	_m_cap.set_shader_parameter("silk", lerpf(0.25 * vap, 0.7 + 0.5 * hot, lit))
-	_m_cap.set_shader_parameter("flow", 2.6 + 2.6 * heat)
-	_m_cap.set_shader_parameter("alpha", show_k)
+	# 尺寸、机位、位置与行程仍逐帧跟随，只有依赖热度、段位和精简档的参数可以复用。
+	if refresh:
+		_paint(_m_cap, c_core, c_hot, c_body, c_deep)
+		_m_cap.set_shader_parameter("arc", lerpf(0.55 + 0.25 * vap, 0.9 + 0.3 * hot, lit))
+		_m_cap.set_shader_parameter("veil", lerpf(0.35, 0.6 + 0.3 * hot, lit))
+		_m_cap.set_shader_parameter("tip", lit * (0.45 + 0.75 * hot))
+		_m_cap.set_shader_parameter("silk", lerpf(0.25 * vap, 0.7 + 0.5 * hot, lit))
+		_m_cap.set_shader_parameter("flow", 2.6 + 2.6 * heat)
+		_m_cap.set_shader_parameter("alpha", show_k)
 	_m_cap.set_shader_parameter("body_pos", c)
-	_m_cap.set_shader_parameter("body_r", 0.8)
 	# 贴身的彗星形鞘：丝 / 光线 / 激波环从鼻尖绕过身体，在身后收拢到拖尾上；越热越长、线越多；气流档只有几根白线
 	# （细长的一枚：半径只有前面那口碗的一半。做得和碗一样粗的话，镜头拉远、整体放大以后是罩在人身上的一个大泡）
 	var rad := cr * lerpf(0.5, 0.55 + 0.08 * hot, lit)
@@ -299,24 +329,24 @@ func drive(dt: float, c: Vector3, dir: Vector3, heat: float, tier: int, spd: flo
 	ln = minf(ln, maxf(4.0, _cam_d * 0.85))      # 追在身后看时尾巴是冲着镜头的：别伸过镜头
 	_shell.visible = true
 	_shell.global_transform = Transform3D(bs * Basis.from_scale(Vector3(rad, rad, ln)), nose - d * (0.08 * cr))
-	_paint(_m_shell, c_core, c_hot, c_body, c_deep)
 	_m_shell.set_shader_parameter("dims", Vector2(rad, ln))
 	# 鞘上不画轮廓线、几乎不画幕：只留顺着它流的丝、光线和小环 —— 画了轮廓就成了罩在人身上的一枚蛋壳
-	_m_shell.set_shader_parameter("arc", 0.0)
-	_m_shell.set_shader_parameter("veil", lerpf(0.015, 0.025 + 0.02 * hot, lit))
+	if refresh:
+		_paint(_m_shell, c_core, c_hot, c_body, c_deep)
+		_m_shell.set_shader_parameter("arc", 0.0)
+		_m_shell.set_shader_parameter("veil", lerpf(0.015, 0.025 + 0.02 * hot, lit))
+		_m_shell.set_shader_parameter("silk", lerpf(0.3 * vap, 0.8 + 0.5 * hot, lit))
+		_m_shell.set_shader_parameter("rings", 0.0 if Vfx.lite else roundf(lerpf(2.0, 3.0 + 4.0 * hot, lit)))
+		_m_shell.set_shader_parameter("rays", roundf(lerpf(4.0 + 2.0 * vap, 5.0 + 5.0 * hot, lit) * (0.6 if Vfx.lite else 1.0)))
+		_m_shell.set_shader_parameter("ray_k", lerpf(0.6, 0.85 + 0.25 * hot, lit))
+		_m_shell.set_shader_parameter("motes", 0.0)      # 星点交给身后的粒子：贴在壳上的离远了只剩一片颗粒
+		_m_shell.set_shader_parameter("reach", lerpf(0.7 + 0.1 * vap, 0.86 + 0.1 * hot, lit))
+		_m_shell.set_shader_parameter("flow", 2.8 + 3.2 * heat)
+		_m_shell.set_shader_parameter("alpha", show_k)
 	# 追在身后看时尾巴冲着镜头：按镜头离人多远慢慢淡掉，不是到跟前一刀切
 	_m_shell.set_shader_parameter("near_a", maxf(4.0, _cam_d * 0.3))
 	_m_shell.set_shader_parameter("near_b", maxf(12.0, _cam_d * 0.8))
-	_m_shell.set_shader_parameter("silk", lerpf(0.3 * vap, 0.8 + 0.5 * hot, lit))
-	_m_shell.set_shader_parameter("rings", 0.0 if Vfx.lite else roundf(lerpf(2.0, 3.0 + 4.0 * hot, lit)))
-	_m_shell.set_shader_parameter("rays", roundf(lerpf(4.0 + 2.0 * vap, 5.0 + 5.0 * hot, lit) * (0.6 if Vfx.lite else 1.0)))
-	_m_shell.set_shader_parameter("ray_k", lerpf(0.6, 0.85 + 0.25 * hot, lit))
-	_m_shell.set_shader_parameter("motes", 0.0)      # 星点交给身后的粒子：贴在壳上的离远了只剩一片颗粒
-	_m_shell.set_shader_parameter("reach", lerpf(0.7 + 0.1 * vap, 0.86 + 0.1 * hot, lit))
-	_m_shell.set_shader_parameter("flow", 2.8 + 3.2 * heat)
-	_m_shell.set_shader_parameter("alpha", show_k)
 	_m_shell.set_shader_parameter("body_pos", c)
-	_m_shell.set_shader_parameter("body_r", 0.95)
 	_size = size
 	_col = c_body
 	# 空间扰动：最外面一口大的。激波面上把背后的画面往外挤一下，一圈圈波往后荡（手机档不画）
@@ -384,13 +414,14 @@ func drive(dt: float, c: Vector3, dir: Vector3, heat: float, tier: int, spd: flo
 	_width = TRAIL_W * thick
 	_keep = lerpf(0.3, 0.42 + 0.28 * hot, lit)
 	_max_len = lerpf(5.0, 8.0 + 9.0 * hot, lit) * lerpf(1.0, size, 0.7)
-	_paint(_m_tail, c_core, c_hot, c_body, c_deep)
 	_m_tail.set_shader_parameter("width", _width)
 	_m_tail.set_shader_parameter("len", _max_len)
 	_m_tail.set_shader_parameter("thick", thick)
-	_m_tail.set_shader_parameter("power", show_k * lerpf(0.75, 1.0, lit))
-	_m_tail.set_shader_parameter("strands", lerpf(1.0, float(STRANDS[clampi(tier, 0, STRANDS.size() - 1)]), lit) if not Vfx.lite else 1.0)
-	_m_tail.set_shader_parameter("motes", lit * (0.6 + 0.6 * hot))
+	if refresh:
+		_paint(_m_tail, c_core, c_hot, c_body, c_deep)
+		_m_tail.set_shader_parameter("power", show_k * lerpf(0.75, 1.0, lit))
+		_m_tail.set_shader_parameter("strands", lerpf(1.0, float(STRANDS[clampi(tier, 0, STRANDS.size() - 1)]), lit) if not Vfx.lite else 1.0)
+		_m_tail.set_shader_parameter("motes", lit * (0.6 + 0.6 * hot))
 	var tail_at := c - d * 0.75
 	if _last.x != INF:
 		_travel = fposmod(_travel + minf(_last.distance_to(tail_at), 20.0), TRAVEL_WRAP)
@@ -498,24 +529,28 @@ func _age_tail(dt: float) -> void:
 
 ## 拖尾的带子（朝镜头、等宽；粗细 / 收尖都在着色器里。head = 这一帧的头，INF = 不再落新点、只把剩下的画完）
 func _build_tail(head: Vector3) -> void:
-	_im.clear_surfaces()
-	var pts := _pts.duplicate()
-	var ages := _ages.duplicate()
-	if head.x != INF and (pts.is_empty() or pts[pts.size() - 1].distance_to(head) > 0.02):
-		pts.append(head)
-		ages.append(0.0)
-	var n := pts.size()
+	# 带头可能还没到落点间距。只把它当本帧最后一个点，免得每次绘制都复制整条轨迹和年龄。
+	var kept := _pts.size()
+	var extra := head.x != INF and (kept == 0 or _pts[kept - 1].distance_to(head) > 0.02)
+	var n := kept + int(extra)
 	if n < 2:
+		# 刚退到一个点时仍须撤下上一帧的带子，之后待机不再清空网格。
+		if _im.get_surface_count() > 0:
+			_im.clear_surfaces()
 		return
+	_im.clear_surfaces()
+	var last := head if extra else _pts[kept - 1]
 	var cam := get_viewport().get_camera_3d()
-	var eye := cam.global_position if cam != null else pts[n - 1] + Vector3(0.0, 2.0, 6.0)
-	var lo := pts[0]
-	var hi := pts[0]
+	var eye := cam.global_position if cam != null else last + Vector3(0.0, 2.0, 6.0)
+	var lo := _pts[0]
+	var hi := _pts[0]
 	var from_head := PackedFloat32Array()
 	from_head.resize(n)
 	from_head[n - 1] = 0.0
+	var next := last
 	for i in range(n - 2, -1, -1):
-		from_head[i] = from_head[i + 1] + pts[i].distance_to(pts[i + 1])
+		from_head[i] = from_head[i + 1] + _pts[i].distance_to(next)
+		next = _pts[i]
 	var hw := _width * 0.5
 	var side := Vector3.ZERO
 	# 朝镜头来的那一段淡掉（按镜头离人多远算：追在身后看时尾巴是冲着镜头的，不收会在屏幕下半边摊成一大片）
@@ -523,15 +558,16 @@ func _build_tail(head: Vector3) -> void:
 	var fade := maxf(NEAR_FADE, _cam_d * 0.45)
 	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _m_tail)
 	for i in n:
-		var p := pts[i]
-		var tg := pts[mini(i + 1, n - 1)] - pts[maxi(i - 1, 0)]
+		var p := last if i == n - 1 else _pts[i]
+		var tg := (last if i >= n - 2 else _pts[i + 1]) - _pts[maxi(i - 1, 0)]
 		var sd := tg.cross(eye - p)
 		if sd.length_squared() > 1e-8:
 			side = sd.normalized() * hw
 		elif side == Vector3.ZERO:
 			side = Vector3.UP * hw
 		var nk := clampf((p.distance_to(eye) - cut) / fade, 0.0, 1.0)
-		var u := maxf(clampf(ages[i] / maxf(_keep, 0.01), 0.0, 1.0), clampf(from_head[i] / _max_len, 0.0, 1.0))
+		var age := _ages[i] if i < kept else 0.0
+		var u := maxf(clampf(age / maxf(_keep, 0.01), 0.0, 1.0), clampf(from_head[i] / _max_len, 0.0, 1.0))
 		var vc := Color(1.0, 1.0, 1.0, nk * nk)
 		_im.surface_set_color(vc)
 		_im.surface_set_uv(Vector2(u, 0.0))

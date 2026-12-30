@@ -16,8 +16,6 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# E 瘴弹：弧线 0.6 秒到、直接砸中 0.6，落地炸雾 —— b 那边建了雾（+3）、b 自己的屏幕被遮眼；站着吃两下瘴蚀
 	{"name": "e", "shot_at": 1.70, "do": "skill", "slot": 0, "dist": 12.0, "expect": "hit", "u": 0.6, "lo": 0.6, "hi": 1.6, "wait": 2.6, "fx": [2, 3], "veil": true},
-	# 护体正面拨开（远程）；雾照样炸在身上，瘴蚀被护体挡
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 12.0, "b": "guard", "expect": "block", "u": 0.6, "wait": 1.6},
 	# 横移躲：弧线飞 0.6 秒 —— 出手 0.05 秒就横着走，弹没砸中、瘴蚀一下没吃；雾炸在原地、b 擦着雾边走出去，
 	#   遮眼只有走出去那一小会儿（≤ 1.6 秒；站在雾里是整整 5 秒）
 	{"name": "e_move", "do": "skill", "slot": 0, "dist": 16.0, "b": "move", "b_at": 0.05, "expect": "miss", "wait": 2.4, "veil_max": 1.6},

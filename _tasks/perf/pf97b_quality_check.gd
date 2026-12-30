@@ -77,8 +77,8 @@ func _run() -> void:
 			_expect("触屏主场景拒绝极高档", Quality.select_preset(host, "ultra"), false)
 			host.touch = null
 			touch.free()
-			for id: String in ["low", "mid", "high", "ultra"]:
-				if id == "ultra" and not Quality.ultra_visible(host):
+			for id: String in ["low", "mid", "high", "smooth", "ultra"]:
+				if id in Quality.PC_ONLY and not Quality.ultra_visible(host):
 					continue
 				_expect("接受档位 " + id, Quality.select_preset(host, id), true)
 				for mobile: bool in [true, false]:
@@ -97,20 +97,22 @@ func _run() -> void:
 
 
 func _check_case(host: Host, camera: Camera3D, id: String, mobile: bool) -> void:
+	# 雾的起止 12-27 随 SCN-12 往外推：近处不蒙灰，雾止仍在视距以内。
+	# 旧体素系统已下线，删掉无人读取的两格，避免日志把占位数当作生效上限。
 	var expected: Array = [
-		Vector3(700, 150, 650) if mobile else Vector3(2600, 220, 1500),
+		Vector3(700, 240, 690) if mobile else Vector3(2600, 220, 1500),
 		48 if mobile else 240, 130 if mobile else 900, 300.0 if mobile else 0.0,
-		Vector2(150, 20), 2000, 12, Vector2i(2, 4) if mobile else Vector2i(1, 2), 8 if mobile else 16,
+		12, Vector2i(2, 4) if mobile else Vector2i(1, 2), 8 if mobile else 16,
 	]
 	match id:
 		"low":
-			expected = [Vector3(500, 150, 450), 48, 130, 300.0, Vector2(150, 20), 2000, 12, Vector2i(2, 4), 8]
+			expected = [Vector3(500, 190, 490), 48, 130, 300.0, 12, Vector2i(2, 4), 8]
 		"mid":
-			expected = [Vector3(700, 150, 650), 48, 130, 300.0, Vector2(150, 20), 2000, 12, Vector2i(2, 4), 8]
+			expected = [Vector3(700, 240, 690), 48, 130, 300.0, 12, Vector2i(2, 4), 8]
 		"high":
-			expected = [Vector3(1200, 220, 1150), 96, 900, 0.0, Vector2(150, 20), 2000, 12, Vector2i(1, 2), 16]
-		"ultra":
-			expected = [Vector3(2600, 220, 1500), 240, 900, 0.0, Vector2(150, 20), 2000, 12, Vector2i(1, 2), 16]
+			expected = [Vector3(1200, 300, 1180), 96, 900, 0.0, 12, Vector2i(1, 2), 16]
+		"ultra", "smooth":
+			expected = [Vector3(2600, 220, 1500), 240, 900, 0.0, 12, Vector2i(1, 2), 16]
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if args.has("--pf93-baseline"):
 		expected[0] = Vector3(2600, 220, 1500)
@@ -118,9 +120,6 @@ func _check_case(host: Host, camera: Camera3D, id: String, mobile: bool) -> void
 		expected[1] = 420 if mobile else 1600
 	if args.has("--pf92-baseline-debris"):
 		expected[2] = 260 if mobile else 900
-	if args.has("--pf54-baseline"):
-		expected[4] = Vector2(150, 20)
-		expected[5] = 2000
 	var tag: String = "%s mobile=%s " % [id if not id.is_empty() else "default", mobile]
 	host._mobile = mobile
 	Vfx.lite = mobile
@@ -157,19 +156,17 @@ func _check_case(host: Host, camera: Camera3D, id: String, mobile: bool) -> void
 	_expect(tag + "窗户淡出", far_window, 0.0 if args.has("--pf52c-baseline") else expected[3])
 	if world._bldg_lod:
 		_expect(tag + "窗户材质", world.mat_bldg.get_shader_parameter("far_win"), Vector2(far_window - 24.0, far_window))
-	# 2026-12-12 删涩谷老体素破坏：粗模滞回 / 体素回收上限 / 破坏原始预算 / 元气弹边缘（PF-54 / 53e / 92 老路径）几项随老系统删掉，
-	# expected[4] / [5] 只剩打印对照
 	world.free()
 
-	_expect(tag + "木偶名额", _puppet_limit(host), expected[6])
-	_expect(tag + "披风求解间隔", Cape._quality_steps(), expected[7])
+	_expect(tag + "木偶名额", _puppet_limit(host), expected[4])
+	_expect(tag + "披风求解间隔", Cape._quality_steps(), expected[5])
 	var cape: Cape = Cape.new()
 	host.add_child(cape)
 	cape._refresh_budget(camera, Engine.get_process_frames())
-	_expect(tag + "披风名额", cape._budget.limit, expected[8])
+	_expect(tag + "披风名额", cape._budget.limit, expected[6])
 	cape.free()
-	print("PF97B CASE %s view=%s debris=%s dust=%s win=%s vox=%s cap=%s puppets=%s cape=%s/%s" % [
-			tag, fog, expected[1], expected[2], far_window, expected[4], expected[5], expected[6], expected[7], expected[8]])
+	print("PF97B CASE %s view=%s debris=%s dust=%s win=%s puppets=%s cape=%s/%s" % [
+			tag, fog, expected[1], expected[2], far_window, expected[4], expected[5], expected[6]])
 
 
 func _puppet_limit(host: Host) -> int:

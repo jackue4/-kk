@@ -5,8 +5,14 @@ extends RefCounted
 ## 实心盒子：楼的屋顶矩形 / 设备间 / 水塔 / 尖顶 / 车，全是轴对齐盒子（x0 z0 x1 z1 y0 y1），16 米哈希格（偏移表 + 编号表）烘焙时就排好。
 ## 故意不写 class_name：用 preload 引用。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+# 同包对照保留旧解压路径，普通进图按高度层和盒子列分别读取，避免重复扩容。
+const NyStream := preload("res://scripts/nyc/ny_stream.gd")
 const PACK := "map_nyc"
 
+# 总开关与单项对照需共用PF-113a 的取值。
+var baseline := PerfFlags.baseline("PF-113a")
 var meta: Dictionary = {}
 var sea := 0.0
 var h_off := 20.0
@@ -76,15 +82,51 @@ func load_all() -> bool:
 	_s = Vector2(float(fm["S"][0]), float(fm["S"][1]))
 	_d = Vector2(float(fm["D"][0]), float(fm["D"][1]))
 	_n = float(fm["N"])
-	c_h = _gz("core_h.bin.gz")
-	f_h = _gz("far_h.bin.gz")
+	c_h = layer("core_h.bin.gz", c_n * c_n * 2)
+	f_h = layer("far_h.bin.gz", f_nx * f_nz * 2)
 	if c_h.size() != c_n * c_n * 2 or f_h.size() != f_nx * f_nz * 2:
 		push_error("[nyc] 高度数据大小不对 %d / %d" % [c_h.size(), f_h.size()])
 		return false
-	var b := _gz("boxes.bin.gz")
+	# 盒子流在读取部件编号前关闭，跨文件只保留碰撞查询所需的最终数组。
+	var old_boxes := _gz("boxes.bin.gz") if baseline else PackedByteArray()
+	var nb := _baseline_boxes(old_boxes) if baseline else _read_boxes()
+	if nb <= 0:
+		push_error("[nyc] 实心盒子数据不完整")
+		return false
+	if not file_path("box_part.bin.gz").is_empty():
+		bpart = layer("box_part.bin.gz", nb * 4).to_int32_array()
+		if bpart.size() != nb:
+			push_error("[nyc] box_part 个数对不上 %d / %d" % [bpart.size(), nb])
+			bpart = PackedInt32Array()
+	load_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+	return true
+
+
+func _read_boxes() -> int:
+	var stream := NyStream.new()
+	if not stream.open(file_path("boxes.bin.gz"), 2097152):
+		return 0
+	var header := stream.read(24)
+	if header.is_empty():
+		stream.close()
+		return 0
+	var nb := header.decode_u32(0)
+	_hx = header.decode_u32(4)
+	_hz = header.decode_u32(8)
+	_hx0 = header.decode_float(12)
+	_hz0 = header.decode_float(16)
+	_hc = header.decode_float(20)
+	bxd = stream.read(nb * 24).to_float32_array()
+	_hoff = stream.read((_hx * _hz + 1) * 4).to_int32_array()
+	_hids = stream.read(stream.remaining).to_int32_array()
+	stream.close()
+	return 0 if stream.failed or _hoff[-1] != _hids.size() else nb
+
+
+func _baseline_boxes(b: PackedByteArray) -> int:
 	if b.size() < 24:
 		push_error("[nyc] 实心盒子数据读不到")
-		return false
+		return 0
 	var nb := b.decode_u32(0)
 	_hx = b.decode_u32(4)
 	_hz = b.decode_u32(8)
@@ -97,13 +139,17 @@ func load_all() -> bool:
 	_hoff = b.slice(o, o + (_hx * _hz + 1) * 4).to_int32_array()
 	o += (_hx * _hz + 1) * 4
 	_hids = b.slice(o).to_int32_array()
-	if not file_path("box_part.bin.gz").is_empty():
-		bpart = _gz("box_part.bin.gz").to_int32_array()
-		if bpart.size() != nb:
-			push_error("[nyc] box_part 个数对不上 %d / %d" % [bpart.size(), nb])
-			bpart = PackedInt32Array()
-	load_ms = float(Time.get_ticks_usec() - t0) / 1000.0
-	return true
+	return nb
+
+
+# 高度和地类每文件正好一层，直接解到已知尺寸的最终数组，免去动态解压的扩容和收尾拷贝。
+func layer(path: String, size: int) -> PackedByteArray:
+	if baseline:
+		return _gz(path)
+	var compressed := FileAccess.get_file_as_bytes(file_path(path))
+	if compressed.size() < 18 or compressed.decode_u32(compressed.size() - 4) != size:
+		return PackedByteArray()
+	return compressed.decompress(size, FileAccess.COMPRESSION_GZIP)
 
 
 func _gz(path: String) -> PackedByteArray:

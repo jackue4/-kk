@@ -2,10 +2,15 @@ shader_type spatial;
 // 涩谷关卡的地面：按烘好的地面图（city_data.gd 的 gmap）分沥青路 / 人行道砖 / 广场石板 / 草地 / 道砟，
 // 路沿石按路面覆盖率（4 倍超采样烘的，线性插值后边缘是平滑的）画，楼脚按离楼距离压暗一圈。
 render_mode cull_back;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 // 12-09 晚起走游戏的两段式三渲二光照（同 city_bldg）：楼的投影是一整块干净的蓝紫，颜色是平涂的，所以细碎的噪声都收小了
-#include "res://shaders/cel/cel_light.gdshaderinc"
+#define HB_REACH
+#include "res://shaders/city/hb_sun.gdshaderinc"
+#include "res://shaders/city/hb_page.gdshaderinc"
 
-uniform sampler2D gmap : filter_linear, repeat_disable;
+uniform sampler2DArray street_data : filter_linear, repeat_disable;
+uniform bool fitted = false;
+// 非分区地面也用 street_data 的第 0 层，避免 WebGL 给未选中的分支另占采样槽。
 // PF-55n：gmap 现在是 RG8（R = 路面覆盖率，G = 离楼距离；原 RGBA8 的 G、B）。--pf55n-baseline 对照时传原 RGBA8，置 true 读 .gb
 uniform bool gmap_rgba = false;
 uniform sampler2D gcls : filter_nearest, repeat_disable;
@@ -15,13 +20,8 @@ uniform bool srgb_in = true;            // 同 city_bldg：手写颜色是 sRGB�
 // 12-09 晚循环世界：世界按 period 米首尾相接（0 = 不循环）。邻格的复制体（city_world._build_mirrors）节点在 ±period 外，
 // 按节点位置（每块地面一个常数）折回那一格再查地面图 / 算花纹，接缝两边对得上；离镜头多远还是按真实位置 v_wp 算
 uniform float period = 0.0;
-// CO-01 清爽路面：1 = 去掉沥青的补丁 / 油渍 / 裂缝和掉漆，沥青偏蓝灰、人行道换成浅色小砖；0 = 原来的旧街
-uniform float clean_k = 0.0;
-uniform float pave_dim = 0.0;           // 夜里浅色的地砖 / 石板压几成（沥青不压）：大广场不再是一整片亮蓝
+uniform float pave_dim = 0.0;           // 夜里地面压几成，沥青再多压七成：大广场不再是一整片亮蓝，路面保持深色
 uniform float spill = 0.0;              // 夜里店面照到门前地上的暖光（city_mood 按时辰给，12-16）
-// CL-01 地面贴图（cl_life 灌）：0 沥青 1 人行道砖 2 广场石板 3 草地 4 沙 5 海边步道；gnd_on = 0 时照旧用程序花纹
-uniform sampler2DArray gnd : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform float gnd_on = 0.0;
 // PF-52b：路面漆（斑马线 stripes + 车道线 dashes，4.6 万条）从道具实例改成在这里画。数据是 city_bake.py 烘的
 // road_paint.bin（矢量贴图，见 write_road_paint）：全城按 paint_cell 米切格，paint_idx 每格一个像素 = 「从第几项起（RGB 24 位）、
 // 有几项（A）」，paint_data 每项一个 RGBAH 像素 = 一条漆（中心相对格心的 x / z、长轴单位向量 ×（尺寸类型 + 1））。
@@ -39,47 +39,79 @@ uniform vec4 paint_sz1;
 uniform vec4 paint_sz2;
 uniform vec4 paint_sz3;
 uniform float paint_far = 600.0;        // 原 Markings 的可见距离（手机 ×0.7），最后 10% 淡出
-// HR 路口沥青细节（_tasks/city_hero/street_kit.py --ground 出图，city_world_scene._hr_ground 从内容包绑）：只在路面像素算，只改深浅，不反光。
-// hr_gnd：RGB = 骨料明暗（4 米一张），A = 裂缝 / 灌缝 + 大块深浅（转 30°、12 米一张），0.5 = 不变。
-// hr_wear：路口 448 米见方（hr_wear_rect = 左上 x、z、边长），L = 有符号磨损（0.5 不变，> 0.5 轮迹磨亮，< 0.5 车道正中油迹），A = 补过的路面块（距离场，0.5 = 边，0.5 / 米）
-uniform sampler2D hr_gnd : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D hr_wear : filter_linear_mipmap, repeat_disable;
-uniform float hr_gnd_on = 0.0;
-uniform float hr_wear_on = 0.0;
-uniform vec3 hr_wear_rect = vec3(-229.0, -226.0, 448.0);
+// SCN-01：街区局部距离场，详见 _tasks/city_walk/bake.gd。
+uniform float hb_rain = 0.;
+uniform sampler2D walk_lane : filter_linear, repeat_disable;
+uniform float walk_lane_on = 0.0;
+#include "res://shaders/city/hb_center.gdshaderinc"
+#include "res://shaders/city/hb_projection.gdshaderinc"
+#include "res://shaders/city/hb_tar.gdshaderinc"
+uniform float hb_grain_on = 0.0;
+uniform vec4 walk_rect = vec4(86.0, 6.0, 28.0, 56.0);
 
+uniform float hb_lod = 0.0;
 varying vec3 v_wp;
 varying vec2 v_off;
 
 void vertex() {
 	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_off = vec2(0.0);
+	if (hb_lod > 0.0) {
+		// 近格无 UV，独立远格记 1，过渡区远格存原格中心。移到同一点以剔除整个三角形。
+		bool fine = UV.x < 0.5;
+		vec3 center = fine ? MODEL_MATRIX[3].xyz : vec3(UV.x-2048.0,0.,UV.y);
+		if ((fine || UV.x > 1024.0) && (fine != (distance(center,CAMERA_POSITION_WORLD) < hb_lod))) {
+			VERTEX = vec3(0.0);
+		}
+	}
 	if (period > 0.0) {
 		vec2 np = MODEL_MATRIX[3].xz;
 		v_off = (mod(np + period * 0.5, period) - period * 0.5) - np;
 	}
 }
 
-float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// Use an integer lattice. Fractional sine arguments rounded differently on
+// neighbouring cells can turn smooth, distant grass or asphalt into squares.
+float h21(vec2 p) {
+	highp uvec2 corner=uvec2(ivec2(floor(p)));
+	highp uint seed=corner.x*1664525u + corner.y*1013904223u + 31337u;
+	seed=2246822519u*(seed^(seed>>15u));
+	seed=(seed^(seed>>13u))*3266489917u;
+	return float(seed>>8u)*(1./16777216.);
+}
+// PF-184 电脑原生端（scripts/pc/pc_ground.gd）：GND_PC 只多两层「用不上就不算」的判断，画面不变；GND_NO_* 是这块地上没有的段落，
+// 整段不编进去。GND_GRID：格点上的随机数存成一张 2048² 的图，和下面现算的同一套数，一次取回四个角，顶四次整数散列。
+#ifdef GND_GRID
+uniform sampler2D noise_grid : filter_nearest, repeat_enable;
+float vnoise(vec2 p) {
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	// 不用显卡自带的线性插值：那个只有 1/256 格的精度，草色的边会跳
+	vec4 c = textureGather(noise_grid, (floor(p) + 1.0) * (1.0 / 2048.0) + 0.5);
+	return mix(mix(c.w, c.z, f.x), mix(c.x, c.y, f.x), f.y);
+}
+#else
 float vnoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
 }
+#endif
 float fbm(vec2 p) {
 	return vnoise(p) * 0.5 + vnoise(p * 2.07 + 3.1) * 0.3 + vnoise(p * 4.3 + 7.7) * 0.2;
 }
-float band(float x, float w, float aa) {
-	float d = min(x, 1.0 - x);
-	return 1.0 - smoothstep(w - aa, w + aa, d);
+
+// 留出实测内环、步行区与专门绘制的街区。
+bool boulevard_cell(vec2 cell) {
+	vec2 grid=abs(cell);
+	return dot(cell,cell)>=10. && max(grid.x,grid.y)<=7. && !(grid.x<.5 && cell.y==3.) &&
+		!(cell.x==-6. && cell.y==-6.) && !(cell.x==6. && cell.y==-5.) && !(cell.x==-6. && cell.y==5.) &&
+		!(cell.x==6. && cell.y==2.) && !(cell.x==-2. && cell.y==6.) && !(cell.x==2. && cell.y==-6.);
 }
-// 砖缝（错缝）
-float bricks(vec2 p, vec2 sz, float w) {
-	vec2 t = p / sz;
-	t.x += step(1.0, mod(floor(t.y), 2.0)) * 0.5;
-	vec2 aa = fwidth(t);
-	return max(band(fract(t.x), w / sz.x, aa.x), band(fract(t.y), w / sz.y, aa.y));
+
+vec2 street_widths(vec2 cell) {
+	return vec2(13.)-5.*mod(abs(cell),vec2(2.));
 }
 
 // 一维盒式过滤：像素足迹 f 宽的窗口里，[-h, h] 占多少
@@ -87,7 +119,7 @@ float paint_box(float x, float h, float f) {
 	return clamp((min(x + f * 0.5, h) - max(x - f * 0.5, -h)) / f, 0.0, 1.0);
 }
 // 本格几条漆的覆盖率取最大；dpx / dpy 是 p 的屏幕导数（在 fragment 开头算，循环里不能求导）
-float road_paint(vec2 p, vec2 dpx, vec2 dpy) {
+float road_paint(vec2 p, vec2 dpx, vec2 dpy, bool at_curb) {
 	vec2 q = p + paint_span;
 	if (period > 0.0) {
 		q = mod(q, period);
@@ -100,6 +132,14 @@ float road_paint(vec2 p, vec2 dpx, vec2 dpy) {
 	}
 	int start = head.r + head.g * 256 + head.b * 65536;
 	vec2 rel = q - (vec2(cell) + 0.5) * paint_cell;
+	// 旧的细虚线一直贯穿路口，外城每组斑马线的外边是半幅路宽加 7 米。
+	// SCN-12：离路沿一米内的细线也不要，那条路边线和 kerb_paint 的白线只隔十来厘米，会成双线
+	bool break_lane=at_curb;
+	if(!at_curb && fitted && dot(p,p)>78000.) {
+		vec2 grid=floor(p/120.+.5);
+		vec2 curb=abs(p-grid*120.)-street_widths(grid);
+		break_lane=max(curb.x,curb.y)<8.31 && boulevard_cell(grid);
+	}
 	float cov = 0.0;
 	for (int k = 0; k < cnt; k++) {
 		int e = start + k;
@@ -110,6 +150,7 @@ float road_paint(vec2 p, vec2 dpx, vec2 dpy) {
 		vec2 v = vec2(-u.y, u.x);
 		vec4 pair = t < 2 ? paint_sz0 : (t < 4 ? paint_sz1 : (t < 6 ? paint_sz2 : paint_sz3));
 		vec2 hs = (t % 2 == 0) ? pair.xy : pair.zw;
+		if(break_lane && min(hs.x,hs.y)<.1) {continue;}
 		vec2 d = rel - m.xy;
 		// 足迹按漆的两条轴分别投影（斜看时沿视线方向更宽），封顶 1 米 = 烘焙时格外多收的 0.5 米 × 2
 		float fu = clamp(abs(dot(dpx, u)) + abs(dot(dpy, u)), 0.002, 1.0);
@@ -122,167 +163,470 @@ float road_paint(vec2 p, vec2 dpx, vec2 dpy) {
 	return cov;
 }
 
+// 外城路网由 _tasks/city_life/roads.py 的 120 m 网格生成，半幅宽 13 或 8 m。
+// 只在规则街段标线，内环实测路、樱丘和专用街区各自保留原标记。
+// foot = 一个像素在世界 x / z 方向各盖多宽：顺着路看，横向仍然是锐的
+vec3 boulevard_paint(vec3 base,vec3 asphalt,vec2 p,vec2 foot,float px,float dist) {
+	vec2 cell=floor(p/120.+.5);
+	vec2 center=cell*120.;
+	vec2 local=p-center;
+	vec2 grid=abs(cell);
+	if(!boulevard_cell(cell)) {return base;}
+	vec2 half_w=street_widths(cell);
+	float fw=clamp(px,.009,.192);
+	float amount=1.-smoothstep(90.,192.,dist);
+	// Yellow keep-clear hatching. Avoid the existing zebra crossings and diagonal scramble.
+	vec2 extent=half_w-vec2(2.72);
+	vec2 delta=extent-abs(local);
+	float amber=0.;
+	float white=0.;
+	float inset=min(delta.x,delta.y);
+	if (inset>-.21 && max(half_w.x,half_w.y)>12. && mod(grid.x+grid.y*2.,3.)>.5) {
+		vec2 diag=vec2(local.x+local.y,local.x-local.y);
+		vec2 lines=abs(fract(diag/3.62+.5)-.5)*2.56;
+		float hatch=min(lines.x,lines.y);
+		float boundary=abs(inset);
+		amber=(1.-smoothstep(.073-fw,.073+fw,min(boundary,hatch)))*smoothstep(-.065-fw,-.065+fw,inset)*min(1.,.11/fw);
+	}
+	bool ns=abs(local.x)<abs(local.y);
+	vec2 q=ns ? local : vec2(-local.y,local.x);
+	float side=ns ? half_w.x : half_w.y;
+	float other=ns ? half_w.y : half_w.x;
+	vec2 wide=ns ? foot : foot.yx;
+	float s=abs(q.y)-other;
+	float along=abs(q.x);
+	if (s>7.5 && along<side) {
+		float inside=smoothstep(7.5,7.68,s);
+		float gutter=side-along;
+		if (q.x*q.y<0. && along>.61 && gutter>.97) {
+			white=paint_box(s-8.21,.173,wide.y);
+			// Direction arrows are centred on the incoming lane in left-hand traffic.
+			bool outer=side>12. && along>5.;
+			float offset=along-(outer ? 6.8 : 3.2);
+			float x=abs(offset);
+			float tip=s-12.91;
+			float stem=max(x-.132,abs(tip-2.58)-1.73);
+			float head=max(x-.524*tip,max(-tip,tip-1.57));
+			float arrow=min(stem,head);
+			if(side>12.) {
+				float lateral=offset*(outer?1.:-1.);
+				float bent=tip-2.71+.76*min(.52,lateral);
+				float arm=max(abs(bent)-.149,abs(lateral-.61)-.61);
+				float turn=max(abs(bent)-.623*(1.64-lateral),max(.811-lateral,lateral-1.64));
+				arrow=min(arrow,min(arm,turn));
+			}
+			white=max(white,1.-smoothstep(-fw,fw,arrow));
+			float diamond=abs(x*.99+abs(s-30.)*.43-.76);
+			white=max(white,(1.-smoothstep(.069-fw,.069+fw,diamond))*min(1.,.1/fw));
+		}
+		if (side>12.) {
+			// Remove the former white centre dash under both halves of the new double line.
+			base=mix(base,asphalt,inside*(1.-smoothstep(.22,.39,along))*(1.-smoothstep(126.,192.,dist)));
+			amber=max(amber,paint_box(along-.21,.071,wide.x));
+		}
+		white*=inside;
+		amber*=inside;
+	}
+	base=mix(base,vec3(.885,.89,.885),amount*white);
+	return mix(base,vec3(.93,.745,.27),amount*amber);
+}
+
+// The first 16 rows map the existing 120 m city cells to 126 m distance fields.
+// The atlas follows terrain coordinates, including under the elevated roads.
+uniform sampler2D hb_bloom : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float hb_bloom_on=0.;
+uniform sampler2D hb_gardens : filter_linear, repeat_disable;
+uniform float hb_gardens_on=0.0;
+
+// SCN-12：全城草地同一对深浅
+const vec3 LAWN_LO=vec3(.45,.635,.33);
+const vec3 LAWN_HI=vec3(.555,.722,.385);
+
+float garden_edge(float d,float radius,float aa) {
+	return (1.-smoothstep(radius-aa,radius+aa,abs(d)))*min(1.,1.2*radius/aa);      // 线比像素细时按宽度淡掉
+}
+
+// Station bank, from the last 126 rows of the shared garden lookup.
+// The lane, walk and planting beds use separate signed distances. Their
+// markings stay anchored to the same slope when the view LOD changes.
+vec3 ridge_floor(vec3 base,vec2 p,vec2 deriv_x,vec2 deriv_y) {
+	float t=-p.y;
+	float row=min(p.x-48.,38.)*2.35+max(p.x-86.,0.)*.79;
+	vec2 addr=vec2(t*4.,898.+row);
+	vec4 site=textureLod(hb_gardens,addr/1024.,0.);
+	vec3 shade=vec3(1.)-vec3(.11,.09,.05)*site.b;
+	if(site.a<.001){return base*shade;}
+	float big=fbm(p*.045);
+	float aa=clamp(.48*(length(deriv_x)+length(deriv_y)),.006,.59);
+	float close=1.-smoothstep(.076,.32,aa);
+	float lane=(site.r-.5)*12.;
+	float path=(site.g-.5)*7.;
+	// Lime grass, clover and summer heads of flowers across the bank.
+	vec3 leaf=mix(LAWN_LO,LAWN_HI,smoothstep(.267,.723,big*.67+vnoise(p*.27)*.33));
+	if(path>-.8 && aa<.4 && hb_bloom_on>.5) {
+		vec4 turf=textureGrad(hb_bloom,(fract(p*.359)*251.+2.5)/vec2(1024.,512.),
+				deriv_x*vec2(.088,.176),deriv_y*vec2(.088,.176));
+		leaf*=.97+.05*turf.a+.04*turf.r;
+		float bloom=turf.g*close*smoothstep(.42,.70,big);
+		leaf=mix(leaf,mix(vec3(.999,.946,.775),vec3(.954,.661,.441),turf.b),bloom*.74);
+	}
+	// Machine-cut ashlar, staggered granite border and inset brass strip.
+	vec2 bed=p*vec2(1.023,2.045);
+	bed.x+=.5*mod(floor(bed.y),2.);
+	vec2 grid=fract(bed);
+	float joint=min(min(grid.x,1.-grid.x),min(grid.y,1.-grid.y)*.488);
+	vec3 basalt=mix(vec3(.745,.73,.70),vec3(.775,.765,.74),vnoise(floor(bed)*1.73));
+	basalt*=1.-.18*garden_edge(joint,.009,aa);
+	if(t<24.){basalt=mix(basalt,base,.32);}
+	basalt=mix(basalt,vec3(.46,.54,.56),garden_edge(path,.181,aa));
+	basalt=mix(basalt,vec3(.90,.78,.50),garden_edge(path+.078,.032,aa));
+	vec3 result=mix(basalt,leaf,smoothstep(.17-aa,.19+aa,path));
+	// Two directions of an ochre jogging path. The dashed lines end at the
+	// station apron. At the side exit the stone branch keeps going uphill.
+	float track=abs(lane);
+	if(track<2.53) {
+		vec3 red=mix(vec3(.76,.42,.34),vec3(.84,.51,.41),smoothstep(-.13,.12,lane));
+		float start=smoothstep(17.44,18.21,t)*(1.-smoothstep(215.33,217.44,t));
+		float stripe=garden_edge(track-1.437,.054,aa);
+		float dash=garden_edge(lane,.043,aa)*garden_edge((fract(t*.36)-.5)/.36,.73,aa);
+		float check=garden_edge(abs(t-23.19)-.324,.193,aa)*step(.5,fract(lane*1.36+step(23.19,t)*.5));
+		float mark=max(max(dash,stripe),check);
+		float direction=abs(fract(t*.076)*13.1579-6.58+abs(track-.729)*sign(lane));
+		mark=max(mark,garden_edge(direction,.079,aa)*garden_edge(track-.729,.364,aa));
+		red=mix(red,vec3(.925,.92,.88),mark);
+		result=mix(result,red,start*garden_edge(track,1.588,aa));
+	}
+	if(t>68. && p.x>65.) {
+		// The original railway's thin rails disappear inside the 8 m ground
+		// patches. Keep a bed and ties attached to the sampled train curve.
+		float rail=abs(p.x-67.-7.*textureLod(hb_gardens,vec2(addr.x,898.5)/1024.,0.).r);
+		if(rail<2.59){
+			float gauge=garden_edge(rail-.72,.076,aa);
+			vec3 gravel=vec3(.50,.51,.525);
+			float tie=garden_edge((fract((t-.24)*1.613)-.5)*.62,.118,aa);
+			gravel=mix(gravel,vec3(.57,.50,.44),tie*garden_edge(rail,1.16,aa));
+			gravel=mix(gravel,vec3(.38,.41,.43),garden_edge(rail-.72,.143,aa));
+			gravel=mix(gravel,vec3(.784,.833,.858),gauge);
+			result=mix(result,gravel,garden_edge(rail,1.537,aa+.073)*smoothstep(68.,73.,t));
+		}
+	}
+	return mix(base,result,site.a)*shade;
+}
+
+vec3 garden_floor(vec3 base,vec2 p,vec2 deriv_x,vec2 deriv_y,bool grass) {
+	ivec2 sector=ivec2(floor(p/120.))+ivec2(8);
+	if(any(lessThan(sector,ivec2(0)))||any(greaterThanEqual(sector,ivec2(16)))){return base;}
+	vec4 desc=floor(texelFetch(hb_gardens,sector,0)*255.+.5);
+	if (desc.x<.5) {return base;}
+	vec2 local=p-(vec2(sector)-7.5)*120.;
+	vec2 rel=local-(desc.zw-128.)*.5;
+	vec2 spec=texelFetch(hb_gardens,sector+ivec2(16,0),0).rg*255.;
+	float extent=floor(spec.r+.5)*.5;
+	if(max(abs(rel.x),abs(rel.y))>extent+.1){return base;}
+	float index=desc.x-1.;
+	float theme=desc.y;
+	vec2 cell=vec2(mod(index,8.),floor(index*.125));
+	vec2 read_uv=(cell*126.+vec2(63.,79.)+local)/1024.;
+	vec4 tex=textureLod(hb_gardens,read_uv,0.);
+	float lane=(tex.r-.5)*12.5;
+	float circle=(tex.a-.5)*12.5;
+	float aa=clamp(.51*(length(deriv_x)+length(deriv_y)),.009,.89);
+	float detail=1.-smoothstep(.05,.20,aa);
+	float big=fbm(p*.045);
+	// Filtered cut flowers in the same palette up close.
+	vec2 botany = fract(p*.38);
+	vec4 meadow=vec4(.42,.22,.05,.44);
+	if(aa<.44 && hb_bloom_on>.5) {
+		meadow=textureGrad(hb_bloom,(botany*251.+2.5)/vec2(1024.,512.),
+						deriv_x*vec2(.0932,.1864),deriv_y*vec2(.0932,.1864));
+	}
+	float meadow_tone=big*.79+vnoise(p*.213+12.)*.21;
+	vec3 root=mix(LAWN_LO,LAWN_HI,smoothstep(.255,.745,meadow_tone));
+	// Old cross paving and grass used different source colours. Share the same undergrowth.
+	root*=.975+.06*meadow.a;
+	if(grass){root=mix(root,base,.68);}
+	float petals=tex.g;
+	if(petals>.05) {
+		vec3 bud=theme<.5?vec3(.99,.64,.23):(theme<2.5?vec3(1.,.845,.484):(theme<3.5?vec3(.99,.54,.64):vec3(.76,.65,.94)));
+		vec3 bed=mix(vec3(.34,.52,.28),vec3(.60,.74,.36),meadow.r);
+		bud=mix(bud,vec3(.988,.94,.87),smoothstep(.43,.65,big));
+		bud=mix(bud,vec3(.967,.578,.129),meadow.b);
+		root=mix(root,mix(bed,bud,meadow.g),smoothstep(.05,.75,petals)*.97);
+	}
+	float near_lane=min(abs(rel.x),abs(rel.y));
+	float crossbar=(extent>37.?near_lane-1.92:10.);
+	if(abs(theme-1.)<.45) {
+		// Three lanes either side of the reference line. A timed start gantry spans the outside straight.
+		float width=3.18;
+		float line=abs(fract(lane/1.06+.5)-.5)*1.06;
+		float paint=max(garden_edge(line,.046,aa),garden_edge(abs(lane)-width,.102,aa));
+		float field=smoothstep(-.14,.14,sin(rel.x*.748));
+		if(lane<0.) {root=mix(root,mix(vec3(.46,.68,.34),vec3(.52,.74,.38),field),.59);}
+		float last=garden_edge(circle,.459,aa);
+		float squares=mod(floor(lane*3.2)+floor(circle*3.2),2.);
+		paint=max(paint,last*mix(.52,squares,detail));
+		vec3 track=mix(vec3(.78,.43,.35),vec3(.83,.49,.39),smoothstep(-3.2,3.2,lane));
+		track=mix(track,vec3(.925,.92,.88),paint);
+		root=mix(root,track,garden_edge(lane,width+.16,aa));
+		if(lane<-4.) {
+			float finish=min(abs(near_lane-.14),abs(length(rel)-8.0));
+			float chalk=garden_edge(finish,.064,aa);
+			root=mix(root,vec3(.899,.902,.756),chalk*.67);
+		}
+	} else {
+		// Pavers line the existing accessible cross, the loop and each entry plaza.
+		float curb=min(min(lane,crossbar),circle);
+		curb=max(curb,(tex.b-.94)*12.);
+		float cover=1.-smoothstep(.03-aa,.03+aa,curb);
+		float accent=garden_edge(curb+.24,.097,aa);
+		float seam=garden_edge(curb+.49,.027,aa);
+		vec2 brick=p*vec2(.97,1.89);
+		brick.x+=mod(floor(brick.y),2.)*.5;
+		vec2 gap=abs(fract(brick)-.5);
+		float joint=garden_edge(.5-max(gap.x,gap.y),.018,aa*1.36);
+		float tone=mix(.5,h21(floor(brick)),detail);
+		vec3 stonework=mix(vec3(.745,.73,.70),vec3(.78,.765,.73),tone);
+		vec3 trim=vec3(.44,.35,.281);
+		if(theme<.5){
+			stonework*=vec3(1.04,.97,.88);
+			trim=vec3(.641,.323,.215);
+		} else if(abs(theme-2.)<.5){
+			stonework*=vec3(.88,.96,.99);
+			trim=vec3(.985,.751,.372);
+			float compass=garden_edge(length(rel)-12.2,.177,aa);
+			accent=max(accent,compass);
+		} else if(abs(theme-3.)<.5) {
+			stonework*=vec3(.96,.99,1.02);
+			trim=vec3(.11,.522,.545);
+		} else if(theme<4.5) {
+			trim=vec3(.43,.364,.461);
+		}
+		stonework=mix(stonework,trim,accent);
+		stonework*=1.-.12*seam-.11*joint*detail;
+		root=mix(root,stonework,cover);
+		if(grass){root*=1.-.13*garden_edge(curb-.18,.19,aa);}
+	}
+	// SCN-12：树冠压暗只留一点，树自己有太阳影子，再压就成一团假圆影
+	return root*(1.-vec3(.11,.09,.05)*tex.b);
+}
+
+// SCN-12：路沿只留浅石面、排水沟、一道接缝、路边白线，人行道上一条盲道。
+// dist = 离路沿的米数（正 = 路面），foot = 一个像素在这个方向上盖多宽；线都按盖住的比例上色，远了自己淡掉，不断成虚线
+const float KERB_GUIDE=3.60;      // 盲道中线、砖带外沿离路沿多远。城区距离场（hb_kerb.bin）按这两个数避让道具
+const float KERB_BRICK=4.12;
+vec3 kerb_paint(vec3 base,vec2 p,float dist,vec2 normal2,float foot,float px,bool walk) {
+	float along=abs(normal2.x)>abs(normal2.y)?p.y:p.x;
+	if(abs(dist-.205)<.405+foot) {
+		vec4 half_w=vec4(.10,.15,.018,.06);
+		vec4 line=clamp(min((half_w-abs(dist-vec4(-.10,.15,0.,.55)))/foot+.5,2.*half_w/foot),0.,1.);
+		base=mix(base,vec3(.835,.83,.81),line.x);
+		base=mix(base,vec3(.66,.665,.675),line.y);
+		// 两米一条接缝，只在近处看得见
+		float joint=paint_box((fract(along*.5)-.5)*2.,.009,px)*(1.-smoothstep(.02,.06,px));
+		base*=1.-.24*joint*min(1.,line.x+line.y);
+		base*=1.-.30*line.z;
+		base=mix(base,vec3(.885,.89,.885),line.w);
+	}
+	if(!walk) {return base;}
+	float guide=dist+(fitted?KERB_GUIDE:.445);
+	float cover=paint_box(guide,fitted?.167:.125,foot);
+	if(cover>.001) {
+		float k=1.;
+		float close=1.-smoothstep(.011,.034,px);
+		if(close>0.) {
+			vec2 bump=fract(vec2(along,guide)/.0685+.5)-.5;
+			float bars=smoothstep(.23,.36,abs(fract(along/5.46)-.5));
+			float top=mix(length(bump),abs(bump.y),bars);
+			float crown=(1.-smoothstep(.145,.298,top))*(.05+.36*dot(bump,vec2(-.91,-.55)));
+			k+=close*(crown-.10*paint_box((fract(along/.342)-.5)*.342,.009,px));
+		}
+		base=mix(base,vec3(.93,.745,.27)*k,cover);
+	}
+	return fitted ? mix(base,vec3(.84,.835,.82),paint_box(dist+KERB_BRICK,.103,foot)) : base;
+}
+
 void fragment() {
 	vec2 uv = (v_wp.xz + v_off + half_n) / n_px;
-	vec4 g4 = texture(gmap, uv);
-	vec2 g = gmap_rgba ? g4.gb : g4.rg;   // x = 路面覆盖率，y = 离楼距离
+	vec2 g;
+	if(fitted) {
+		vec2 coord=clamp(v_wp.xz+v_off+960.,vec2(.0),vec2(1920.));
+		vec2 halfmap=step(vec2(960.),coord);
+		g=texture(street_data,vec3((coord-halfmap*960.+2.)/964.,halfmap.x+2.*halfmap.y)).rg;
+	} else {
+		vec4 g4=texture(street_data,vec3(uv,0.0));
+		g=gmap_rgba?g4.gb:g4.rg;
+	}
 	int cls = int(texture(gcls, uv).r * 255.0 + 0.5);
 	vec2 p = v_wp.xz + v_off;
 	// 路面漆的盒式过滤要用 p 的导数；放在所有分支之前求，保证在一致控制流里
 	vec2 p_dx = dFdx(p);
 	vec2 p_dy = dFdy(p);
-	float cov = g.x;
-	float aa = fwidth(cov) * 1.2 + 0.002;
-	float road = smoothstep(0.5 - aa, 0.5 + aa, cov);
-	// 路沿石：覆盖率 0.5 往外一小段
-	float curb = smoothstep(0.5 - aa - 0.16, 0.5 - 0.10, cov) * (1.0 - smoothstep(0.5 - aa, 0.5, cov));
-	float big = fbm(p * 0.045);
+	// 没有街道分区的图只有覆盖率，换算成米只用来画路缘（和精简版同一条）
+	float curb_m=fitted?(g.x*255.-128.)*.04:(g.x-.5)*2.;
+	float curb_x=dFdx(curb_m);
+	float curb_y=dFdy(curb_m);
+	vec2 normal2=vec2(curb_x*p_dy.y-curb_y*p_dx.y,curb_y*p_dx.x-curb_x*p_dy.x);
+	float foot=max(abs(curb_x)+abs(curb_y),.002);
+	float road=clamp(curb_m/foot+.5,0.,1.);
+	// 平地只留二十米级的一层深浅，上下三个百分点
+	float wash=.97+.06*vnoise(p*.045);
+	vec2 market_uv = (vec2(p.x, -p.y) - walk_rect.xy) / walk_rect.zw;
+#ifdef GND_NO_STREET
+	const bool in_street = false;
+#else
+	bool in_street = walk_lane_on > 0.5 && all(greaterThan(market_uv, vec2(0.0))) && all(lessThan(market_uv, vec2(1.0)));
+#endif
+	vec3 zone = in_street ? textureLod(walk_lane, market_uv, 0.0).rgb : vec3(0.0);
+	float edge = (zone.r - 0.5) / 0.32;
+	float px = clamp(0.55 * (length(p_dx) + length(p_dy)), 0.003, 0.21);
+	float lane = smoothstep(-px, px, edge);
+	if(fitted) {
+		if(cls==2 || cls==1 || cls==0 || cls==6 || (cls==3 && dot(p,p)<13600.)) {
+			cls=curb_m> -KERB_BRICK ? 2 : 0;
+		}
+	}
+	road = max(road, lane);
 	vec3 col;
-	float rough = 0.9;
-	if (gnd_on > 0.5 && cls != 4 && cls != 5) {
-		float lay = cls == 3 ? 3.0 : (cls == 2 ? 1.0 : 2.0);
-		float k = cls == 3 ? 0.2 : (cls == 2 ? 1.0 / 2.4 : 1.0 / 4.8);
-		col = textureGrad(gnd, vec3(p * k, lay), p_dx * k, p_dy * k).rgb;
-		// 大块的深浅，远看不显得一格一格重复
-		col *= cls == 3 ? mix(vec3(0.90, 0.96, 0.92), vec3(1.05, 1.02, 0.98), smoothstep(0.42, 0.58, big)) : vec3(0.95 + 0.08 * big);
-	} else if (cls == 3) {
-		col = mix(vec3(0.42, 0.62, 0.26), vec3(0.50, 0.68, 0.30), step(0.55, fbm(p * 0.3))) * (0.95 + 0.06 * vnoise(p * 3.0));
-		rough = 1.0;
-	} else if (cls == 4) {
-		col = mix(vec3(0.52, 0.49, 0.46) * (0.88 + 0.16 * step(0.5, vnoise(p * 4.0))), vec3(0.80, 0.79, 0.79) * (0.975 + 0.025 * step(0.5, vnoise(p * 9.0))), clean_k);
-	} else if (cls == 5) {
+	HbFace finish=hb_face(vec3(p.x,v_wp.y,p.y),NORMAL,mat3(INV_VIEW_MATRIX),length(VERTEX));
+#ifdef GND_PC
+	col = vec3(0.0);
+	if (road < 1.0) {
+#endif
+	if (cls == 5) {
 		col = vec3(0.25, 0.35, 0.42);
-		rough = 0.1;
-	} else if (cls == 2) {
-		// 人行道：录像里路口四角是深的砖红色铺装（一块块错缝），偶尔夹一块偏褐 / 偏灰的，旧的地方暗一点
-		float b = bricks(p, vec2(0.3, 0.15), 0.008);
-		vec2 cell = floor(vec2(p.x / 0.3 + step(1.0, mod(floor(p.y / 0.15), 2.0)) * 0.5, p.y / 0.15));
-		float hv = h21(cell);
-		vec3 red = vec3(0.66, 0.34, 0.29);
-		vec3 brown = vec3(0.62, 0.42, 0.33);
-		vec3 grey = vec3(0.62, 0.60, 0.59);
-		red = mix(red, vec3(0.80, 0.71, 0.66), clean_k);
-		brown = mix(brown, vec3(0.86, 0.78, 0.71), clean_k);
-		grey = mix(grey, vec3(0.76, 0.77, 0.79), clean_k);
-		col = mix(red, brown, step(0.72, hv));
-		col = mix(col, grey, step(0.94, hv) + step(0.80, fbm(p * 0.05 + 4.0)) * 0.5);
-		col *= 0.94 + 0.07 * h21(cell + 7.0);
-		col *= 1.0 - 0.14 * b;
-		col *= 0.96 + 0.05 * big;
 	} else {
-		// 广场 / 步行街：灰石板（八公口那片），石缝明显
-		float b = bricks(p, vec2(0.6, 0.3), 0.008);
-		float hv = h21(floor(p / vec2(0.6, 0.3)));
-		col = mix(vec3(0.60, 0.60, 0.62), vec3(0.75, 0.76, 0.78), clean_k) * (0.94 + 0.07 * hv) * (1.0 - 0.14 * b) * (0.96 + 0.05 * big);
-		// 石板上的污渍 / 口香糖斑（平涂的一小块）
-		col *= 1.0 - 0.07 * (1.0 - clean_k) * step(0.76, fbm(p * 0.6 + 1.7));
+		// 分片设定不同的铺装。路口不在每个小格任意换一张贴图。
+		float ward=h21(floor((p+vec2(81.,66.))/164.));
+		int layer=ward<.32?16:(ward<.60?19:(ward<.84?20:18));
+		if(cls==2){layer=ward<.65?17:58;}
+		if(cls==3){layer=ward<.77?24:55;}
+		if(cls==4){layer=3;}
+		if(in_street && cls!=3) {layer=19;}
+		float pitch_m=cls==3?3.6:(layer==16||layer==17?3.1:3.45);
+		// SCN-12：颜色都画在贴图里，一处地面只取一次，不再叠染色、碎砖和颗粒
+		col=hb_stock?hb_swatch(finish,layer,pitch_m).rgb:(cls==3?vec3(.54,.70,.345):(cls==2?vec3(.796,.62,.541):vec3(.761,.749,.725)));
+		col*=cls==3?mix(vec3(.95,.97,.96),vec3(1.04,1.02,.98),smoothstep(.34,.66,fbm(p*.045))):vec3(wash);
 	}
-	// 盲道：人行道 / 广场贴着路沿一条黄的（凸点），录像里路口转角一圈都是
-	if (cls == 0 || cls == 2) {
-		float tw = smoothstep(0.5 - aa - 0.30, 0.5 - aa - 0.27, cov) * (1.0 - smoothstep(0.5 - aa - 0.17, 0.5 - aa - 0.15, cov));
-		float dots = step(0.3, length(fract(p / 0.075) - 0.5));
-		col = mix(col, vec3(1.0, 0.80, 0.14) * (0.88 + 0.12 * dots), tw);
+	if (in_street && p.y > -13.0 && (cls == 0 || cls == 2)) {
+		// 商店街前沿横向导向砖，门楼中线提示砖用圆点替代凸条。
+		float band = max(abs(p.y + 10.54) - 0.219, abs(p.x - 96.4) - 4.88);
+		float rail = smoothstep(0.26, 0.38, abs(fract(p.y / 0.108) - 0.5));
+		float dots = smoothstep(0.24, 0.36, length(fract(p / 0.075) - 0.5));
+		float rib = mix(rail, dots, 1.0 - step(0.66, abs(p.x - 96.4)));
+		float seam = 1.0 - 0.10 * smoothstep(0.445, 0.5, abs(fract((p.x - 96.4) / 0.44) - 0.5));
+		float raised = mix(seam * (0.94 + 0.08 * rib), 1.0, smoothstep(0.011, 0.034, px));
+		col = mix(col, vec3(.93, .745, .27) * raised, 1.0 - smoothstep(-px, px, band));
 	}
-	// 沥青：细颗粒 + 大块补丁的深浅
-	float old_k = 1.0 - clean_k;
-	vec2 wuv = (p - hr_wear_rect.xy) / hr_wear_rect.z;
-	bool w_in = hr_wear_on > 0.5 && all(greaterThan(wuv, vec2(0.0))) && all(lessThan(wuv, vec2(1.0)));
-	vec3 asph = mix(vec3(0.35, 0.36, 0.39), vec3(0.44, 0.47, 0.52), clean_k) * (0.95 + 0.06 * big) * (0.985 + 0.03 * vnoise(p * 6.0));
-	if (gnd_on > 0.5) {
-		// HR 细节开着时沥青底色只取这层的平均色（最小一级缩略），花纹交给 hr_gnd：这层 4 米一张的色斑远看一格一格重复
-		asph = (hr_gnd_on > 0.5 ? textureLod(gnd, vec3(0.5, 0.5, 0.0), 12.0).rgb : textureGrad(gnd, vec3(p * 0.25, 0.0), p_dx * 0.25, p_dy * 0.25).rgb) * (0.95 + 0.08 * big);
-		// 修补过的路面（车辙图外面才用；里面按 hr_wear 的补丁）：偶尔一块比周围浅一点、偏暖，边上一道深色灌缝线——不压暗，免得像影子
-		if (!w_in) {
-			vec2 pc = floor(p / vec2(7.0, 4.6));
-			vec2 pf = abs(fract(p / vec2(7.0, 4.6)) - 0.5) * vec2(7.0, 4.6);
-			vec2 ph = vec2(0.8, 0.6) + vec2(1.9, 1.2) * vec2(h21(pc + 3.0), h21(pc + 5.0));
-			float pdd = max(pf.x - ph.x, pf.y - ph.y);
-			float pfw = fwidth(p.x) + 0.01;
-			float pon = step(0.90, h21(pc));
-			asph = mix(asph, asph * vec3(1.09, 1.07, 1.03), pon * (1.0 - smoothstep(-pfw, pfw, pdd)));
-			asph *= 1.0 - 0.38 * pon * (1.0 - smoothstep(0.02, 0.02 + pfw, abs(pdd))) * clamp(0.05 / pfw, 0.0, 1.0);
-		}
-		// 靠路沿一条浅色的混凝土排水边沟（约 0.4 米），和沥青交界一道细缝
-		float gut = 1.0 - smoothstep(0.78 - aa, 0.78 + aa, cov);
-		asph = mix(asph, vec3(0.72, 0.73, 0.75) * (0.97 + 0.05 * vnoise(p * 5.0)), gut);
-		asph *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, aa * 1.5 + 0.01, abs(cov - 0.785)));
+#ifdef GND_PC
 	}
-	// HR：路面骨料 / 裂缝 / 中块斑驳 / 车辙 / 油迹 / 补丁（只在路面像素取样：普通档 2 次，车辙图范围里 3 次；第三轮）
-	if (hr_gnd_on > 0.5 && road > 0.001) {
-		float agg = textureGrad(hr_gnd, p * 0.25, p_dx * 0.25, p_dy * 0.25).r;
-		mat2 rot = mat2(vec2(0.866, 0.5), vec2(-0.5, 0.866)) * (1.0 / 12.0);
-		float crk = textureGrad(hr_gnd, rot * p, rot * p_dx, rot * p_dy).a;
-		// 裂缝 / 灌缝（A 低于 0.5 的细线）按 30 米级的噪声只留四成地方，长路上不显 12 米一个重复
-		float crk_d = crk - 0.5;
-		crk_d *= crk_d < 0.0 ? smoothstep(0.50, 0.62, vnoise(p * 0.035 + 11.0)) : 1.0;
-		float wl = 0.0;
-		float pm = 0.0;
-		float seam = 0.0;
-		if (w_in) {
-			// 斜看时按短轴取缩略级（相当于各向异性的短轴）：长轴方向缩略会把补丁的直边糊成一团波浪
-			vec2 wg = (dot(p_dx, p_dx) < dot(p_dy, p_dy) ? p_dx : p_dy) / hr_wear_rect.z;
-			vec4 w = textureGrad(hr_wear, wuv, wg, wg);
-			float fw = fwidth(w.a) + 0.004;        // A 是距离场（0.5 / 米）
-			pm = smoothstep(0.5 - fw, 0.5 + fw, w.a);
-			wl = (w.r - 0.5) * (1.0 - 0.8 * pm);  // 补过的块是新铺的：轮迹 / 油迹淡很多
-			// 灌缝线约 4 厘米宽；远了线变细就按宽度淡掉，不糊成一圈暗边
-			seam = (1.0 - smoothstep(0.0, 0.012 + fw, abs(w.a - 0.5))) * clamp(0.03 / (0.012 + fw), 0.0, 1.0) * (1.0 - smoothstep(0.03, 0.10, fw));
-		}
-		float lw = max(wl, 0.0) * 2.0;             // 轮迹 0~0.45
-		float oil = max(-wl, 0.0) * 2.0;           // 油迹 0~0.75
-		// 骨料：补丁和轮迹上磨得平一点（颗粒对比小）
-		float ak = 0.46 * (1.0 - 0.45 * pm) * (1.0 - 0.5 * lw);
-		asph *= (1.0 - 0.5 * ak + ak * agg) * (1.0 + 0.32 * crk_d * (1.0 - pm));
-		// 中块斑驳（1~3 米）+ 很大块的深浅（百米级）：中远处不再是一整片平灰
-		asph *= 0.94 + 0.12 * (vnoise(p * 0.9 + 23.0) * 0.6 + vnoise(p * 0.37 + 7.0) * 0.4);
-		asph *= 0.95 + 0.10 * vnoise(p * 0.011 + 41.0);
-		// 轮迹浅、车道正中油迹深（中性偏暖的暗，不是影子那种蓝紫）
-		asph *= 1.0 + 0.48 * lw;
-		asph *= mix(vec3(1.0), vec3(0.64, 0.63, 0.62), min(oil * 1.2, 1.0));
-		// 补丁：旧补的块略浅略暖、颗粒细，边上一道深色灌缝线
-		asph = mix(asph, asph * vec3(1.10, 1.08, 1.04), pm);
-		asph *= 1.0 - 0.45 * seam;
+#endif
+	// 沥青：一张干净的贴图，不补丁、不油渍、不裂缝
+	vec3 asph = vec3(0.0);
+#ifdef GND_PC
+	if (road > 0.0) {
+#endif
+	asph = (hb_stock ? hb_asphalt(finish) : vec3(.459, .467, .49)) * wash;
+#ifdef GND_PC
 	}
-	// 大块补丁 + 零星油渍：硬边的平涂色块（不要渐变）
-	asph *= 1.0 - 0.06 * old_k * step(0.66, fbm(p * 0.03 + 17.0));
-	asph *= 1.0 - 0.18 * old_k * step(0.86, fbm(p * 0.9 + 5.0)) * step(0.6, vnoise(p * 0.1));
-	asph *= 1.0 - 0.08 * old_k * step(0.72, fbm(p * 0.12 + 9.0));
-	// 细裂缝：噪声的等值线，画成墨线
-	float cr = abs(fbm(p * 0.35 + 3.3) - 0.5);
-	asph *= 1.0 - 0.22 * old_k * (1.0 - smoothstep(0.0, 0.008 + fwidth(cr), cr)) * step(0.80, vnoise(p * 0.05)) * (1.0 - smoothstep(25.0, 60.0, length(CAMERA_POSITION_WORLD - v_wp)));
-	// 路边的黄线（禁停线）：路面里离路沿十几厘米一条
-	float yl = gnd_on > 0.5 ? smoothstep(0.82, 0.84, cov) * (1.0 - smoothstep(0.91, 0.93, cov)) : smoothstep(0.62, 0.64, cov) * (1.0 - smoothstep(0.71, 0.73, cov));      // 有排水边沟时画在边沟外
-	float wear = mix(0.75, 1.0, clean_k) + 0.25 * old_k * step(0.3, vnoise(p * 2.0));
-	asph = mix(asph, vec3(0.98, 0.80, 0.12) * wear, yl);
+#endif
+#ifndef GND_NO_GARDEN
+	if (hb_gardens_on>.5 && (cls==3 || cls==0) && road<.98) {
+		col=garden_floor(col,p,p_dx,p_dy,cls==3);
+	}
+#endif
+#ifndef GND_NO_RIDGE
+	if(hb_gardens_on>.5 && road<.98 && p.x>50. && p.x<131. && p.y< -6. && p.y> -244.){
+		col=ridge_floor(col,p,p_dx,p_dy);
+	}
+#endif
 	col = mix(col, asph, road);
-	col = mix(col, vec3(0.84, 0.84, 0.83), curb);
-	// 楼脚的一圈暗（离楼 0 ~ 1 米，淡淡的）
+	if(!(fitted && in_street)) {
+		col=kerb_paint(col,p,curb_m,normal2,foot,px,fitted?cls!=3:(cls==0||cls==2));
+	}
+	if (in_street && edge > -0.47) {
+		// 商店街自己的路沿：石面、排水沟、一道缝、白线，和车行道同一套颜色
+		float side = smoothstep(17.54,18.03,-p.y)*smoothstep(-59.83,-59.42,p.y);
+		float guide = max(.24,side);
+		col = mix(col, vec3(.885,.89,.885), garden_edge(edge - .33, .062, px) * side);
+		col = mix(col, vec3(.66, .665, .675), garden_edge(edge - .09, .113, px) * guide);
+		col = mix(col, vec3(.835, .83, .81), garden_edge(edge + .115, .10, px) * guide);
+		col *= 1.0 - 0.30 * guide * garden_edge(edge, .03, px);
+		if (lane > 0.99 && px < 0.12) {
+			vec2 a = p - vec2(95.15, -26.8);
+			vec2 b = p - vec2(100.45, -44.13);
+			vec2 cap = dot(a, a) < dot(b, b) ? a : b;
+			float r = length(cap);
+			float rim = 1.0 - smoothstep(0.011, 0.023 + px, abs(r - 0.347));
+			float hatch = step(0.35, abs(fract((cap.x + cap.y) * 25.0) - 0.5)) * (1.0 - smoothstep(0.01, 0.03, px));
+			vec3 iron = vec3(0.40, 0.41, 0.43) * (1.0 - 0.12 * hatch - 0.25 * rim);
+			col = mix(col, iron, (1.0 - smoothstep(0.372 - px, 0.372 + px, r)) * (1.0 - smoothstep(0.058, 0.12, px)));
+		}
+	}
+	if (in_street && p.y > -18.45 && p.y < -12.52) {
+		// 商店街入口嵌黄铜与青绿马赛克。两侧各留约两米宽的连续石面。
+		vec2 q = p-vec2(96.45,-14.58);
+		float r = length(q);
+		float active_k = 1.-smoothstep(1.743-px,1.743+px,r);
+		float ring = garden_edge(r-1.596,.031,px)+garden_edge(r-1.29,.027,px);
+		float turn = atan(q.y,q.x+.00001);
+		float sector = mod((turn+.785398)*1.27323954,1.)-.5;
+		float tip = (.415+.766*pow(1.-2.*abs(sector),1.9))*(.931+.12*cos(4.*turn));
+		float star = 1.-smoothstep(tip-px,tip+px,r);
+		ring += garden_edge(r-.177,.051,px)+garden_edge(r-tip,.032,px);
+		float stud = 1.-smoothstep(.054-px,.054+px,length(vec2(r-1.444,sector*1.12)));
+		float cuts = mix(.96,1.,h21(floor(q*9.)));
+		vec3 base = mix(vec3(.284,.389,.461),vec3(.953,.758,.539),star);
+		base = mix(base,vec3(.904,.843,.749),min(1.,ring+stud));
+		col = mix(col,base*cuts,.9*active_k);
+	}
+	// 楼脚只留这一圈软影（离楼 0 ~ 1.1 米）
 	float dbl = g.y * 8.0;
-	col *= mix(0.80, 1.0, smoothstep(0.0, 1.0, dbl));
-	// 路面漆：原来是贴地的独立面片，不吃楼脚压暗，所以放在压暗之后；颜色 / 磨损斑沿用原 PAINT_SHADER（city_props.gd）
+	col *= mix(vec3(.80, .84, .91), vec3(1.0), smoothstep(0.0, 1.1, dbl));
+	vec3 before_paint=col;
+	// 路面漆：原来是贴地的独立面片，不吃楼脚压暗，所以放在压暗之后
 	if (paint_on) {
 		float pdist = length(CAMERA_POSITION_WORLD - v_wp);
 		if (pdist < paint_far) {
-			float pc = road_paint(p, p_dx, p_dy) * (1.0 - smoothstep(paint_far * 0.9, paint_far, pdist));
-			if (pc > 0.0) {
-				float w = vnoise(p * 1.3) * 0.6 + vnoise(p * 5.1 + 3.0) * 0.4;
-				vec3 pcol = vec3(0.95, 0.95, 0.94);
-				pcol = mix(pcol, vec3(0.78, 0.78, 0.80), step(0.72, w) * 0.6 * old_k);
-				if (clean_k < 0.5 && vnoise(p * 7.0) > 0.9) {
-					pcol = mix(pcol, vec3(0.42, 0.43, 0.46), 0.4);
-				}
-				col = mix(col, pcol, pc);
-			}
+			float pc = road_paint(p, p_dx, p_dy, curb_m < .99) * (1.0 - smoothstep(paint_far * 0.9, paint_far, pdist));
+			col = mix(col, vec3(.885,.89,.885), pc);
 		}
 	}
-	col *= 1.0 - pave_dim * (1.0 - road);
+
+#ifndef GND_NO_BLVD
+	if (hb_grain_on>.5 && road>.97 && dot(p,p)>78000.) {
+		float street_d=length(CAMERA_POSITION_WORLD-v_wp);
+		if (street_d<192.) { col=boulevard_paint(col,before_paint,p,abs(p_dx)+abs(p_dy),px,street_d); }
+	}
+#endif
+	col *= 1.0 - pave_dim * (1.0 + 0.7 * road);      // SCN-12：沥青白天提亮了，夜里多压一档
+	hb_solar_cut=hb_street_beam(p,v_wp.y,-VERTEX.z);
+	vec3 hb_spill=vec3(0.);
+	if(hb_center_on > .5) {
+		vec4 street=hb_at(p);
+		col*=1.-vec3(.15,.12,.07)*street.g;
+		hb_spill=(vec3(1.,.553,.245)*street.b+vec3(.434,.73,1.)*street.a)*(.012+spill*.41);
+	}
+	float wet=hb_rain*mix(.44,1.,road)*(cls==3?.15:1.);
+	col*=1.-wet*.05;
 	ALBEDO = srgb_in ? pow(max(col, vec3(0.0)), vec3(2.2)) : col;
+	vec3 bounced = vec3(0.0);
 	if (spill > 0.001) {
 		// 离楼越近越亮，七米外没有；一段亮一段暗（不是家家都开着门）
 		float near_b = clamp(1.0 - dbl / 7.0, 0.0, 1.0);
 		float open_k = smoothstep(0.30, 0.62, vnoise(p * 0.11 + 5.0));
-		EMISSION = ALBEDO * vec3(1.0, 0.62, 0.30) * near_b * near_b * open_k * spill;
+		bounced = ALBEDO * vec3(1.0, 0.66, 0.35) * near_b * near_b * open_k * spill;
 	}
-	ROUGHNESS = 1.0;
-	SPECULAR = 0.0;
+	// 只加漫反射染色，地面无镜面项。
+	vec3 shop_light = zone.g * vec3(1.0, 0.42, 0.14) + zone.b * vec3(0.06, 0.75, 1.0);
+	if (in_street && spill > 0.01) {
+		vec2 entrance = (p - vec2(96.4, -15.55)) * vec2(0.15, 0.21);
+		float pool = max(0.0, 1.0 - dot(entrance, entrance));
+		bounced += ALBEDO * vec3(0.76, 0.44, 0.29) * spill * pool * pool;
+	}
+	// 地面调亮以后灯光照地的份额压回来（屏幕色 0.52 倍），夜里不比原来亮
+	EMISSION = (bounced + ALBEDO * hb_spill + ALBEDO * shop_light * (0.20 + 0.89 * spill)) * (srgb_in ? .26 : .52);
+	// SCN-13：下雨的地面只压暗、不反光（负责人不要地面反射），也就不再取倒影贴图、不进屏幕空间反射
+	ROUGHNESS = .92;
+	SPECULAR = .046;
+	HB_CAP
 }

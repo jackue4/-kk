@@ -257,10 +257,17 @@ static func _covered(host: Node3D) -> bool:
 	return false
 
 
+static var _bake_dark := false
+
+
 static func _bake_step() -> void:
 	_bake_frame += 1
+	# PF-182：有字待烘时这里一直挂着，局内等下一次黑幕可能要好几分钟。上次没盖黑就每四帧看一次
+	if not _bake_dark and _bake_frame & 3 != 0:
+		return
 	var host := Vfx.root
 	var covered := is_instance_valid(host) and host.is_inside_tree() and not host.is_queued_for_deletion() and _covered(host)
+	_bake_dark = covered
 	if covered:
 		# 退场到一半就暂停读回；黑场只用现有帧，每帧最多同步一张，不阻塞转场结束。
 		for sh in _pending:

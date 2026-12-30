@@ -2,13 +2,24 @@ extends RefCounted
 ## 涩谷分区的公用件（CE-01 第二版）：材质（一个着色器、按发光倍数分几份）、拼装器 → 节点、树 / 屋顶 / 灯笼 / 电线杆这些几个分区都用的小件。
 ## 故意不写 class_name。
 
+const CityArt := preload("res://scripts/city_harbor/palette.gd")
 const M := preload("res://scripts/city_ext/ce_mesh.gd")
 const SH := preload("res://shaders/city_ext/ce_surf.gdshader")
+const CityLite := preload("res://scripts/city/city_lite.gd")
+const CityArea := preload("res://scripts/city/city_area.gd")
 const PACK := "map_shibuya"
 
+var distance_mesh := preload("res://scripts/city_harbor/distance_mesh.gd").new()
 var mobile := false
 var h_fn: Callable             # (x, z) -> 地面高
-var _arr: Texture2DArray
+var bay := false
+var festival := false
+var _ward_tex := {}
+var canopy := false
+var broadleaf: Array = []
+var court_cars: Array = []
+# 离线数组与缺资源时的小白图只有 TextureLayered 这一公共类型。
+var _arr: TextureLayered
 var _signs: Texture2D
 var _mats := {}
 var st: SceneTree             # 不空 = 分帧建（进图黑幕里），step() 一帧用满 STEP_MS 就让一帧
@@ -18,6 +29,7 @@ var worst_name := ""
 var worst_ms := 0.0          # 两次 step 之间最长的一段活（毫秒）
 
 const STEP_MS := 14.0
+var slice_ms := STEP_MS       # 房间黑幕盖严时 city_view 会放宽，少让几十帧
 const DAY_GLOW := 0.45          # 白天自发光最多这么亮
 const NIGHT_GLOW := 1.05        # 夜里至少这么亮
 
@@ -38,7 +50,7 @@ func step(what := "") -> void:
 		print("[ce-step] %s %.0f ms" % [what, ms])
 	if st == null:
 		_step_t = Time.get_ticks_usec()
-	if st != null and ms >= STEP_MS:
+	if st != null and ms >= slice_ms:
 		await st.process_frame
 		_step_t = Time.get_ticks_usec()
 
@@ -60,47 +72,69 @@ func _tex(rel: String) -> Texture2D:
 	var content := _content()
 	if content == null or not bool(content.call("is_ready", PACK)):
 		return null
-	return content.call("load_res", PACK, rel, "Texture2D") as Texture2D
+	return CityArt.fetch(content, rel, "Texture2D") as Texture2D
 
 
-## 表面图：一张大图切成 20 层（手机档边长减半）。包没下好就用白图顶着（只剩顶点色，不崩）
+## 表面图由导入器预先分层。前 20 层供本区、车站、小件和海岸共用。
 func load_tex() -> void:
 	var content := _content()
 	if content != null:
 		_held = true
 		if not bool(content.call("ensure", PACK)):
 			await content.call("wait_ready", PACK)
-	_signs = _tex("textures/ce_signs.webp")
-	var sheet := _tex("textures/ce_surf.webp")
-	var big: Image = sheet.get_image() if sheet != null else null
-	if big == null:
+	_signs = _tex("textures/hb_bill.webp")
+	if bay:
+		for prefix:String in ["grain.png","center.png","wards.png","inlay.webp","goods.webp"]:
+			var key := "hb_"+prefix.get_basename()
+			var t := _tex("textures/hb_"+prefix)
+			if t != null:
+				_ward_tex[key]=t
+			await step("街区铺装和环境光")
+		if content != null and bool(content.call("is_ready", PACK)):
+			var event_file := str(content.call("file_path",PACK,"data/hb_festival.bin"))
+			festival = event_file != "" and FileAccess.file_exists(event_file)
+			var retail := CityArt.fetch(content, "textures/hb_parlor.png", "TextureLayered") as TextureLayered
+			if retail != null and retail.get_layers() == 24:
+				_ward_tex["hb_parlor"] = retail
+			var show := CityArt.fetch(content, "textures/hb_channel.png", "TextureLayered") as TextureLayered
+			if show != null and show.get_layers() == 48:
+				_ward_tex["hb_channel"] = show
+		if _ward_tex.size()!=7:
+			push_warning("[city-ext] 晴湾街区贴图不全，保留原材质")
+			_ward_tex.clear()
+	_arr = preload("res://scripts/city_harbor/finish.gd").kit(content)
+	if _arr == null:
+		var rel := "textures/ce_surf_s.webp" if mobile else "textures/ce_surf.webp"
+		if content != null and bool(content.call("is_ready", PACK)):
+			_arr = content.call("load_res", PACK, rel, "TextureLayered") as TextureLayered
+	if _arr == null:
+		# 分区仍可用顶点色兜底，不去拉另一档大图。
 		push_warning("[city-ext] 分区贴图没取到，用白图代替")
-		big = Image.create(20, 16, false, Image.FORMAT_RGB8)
-		big.fill(Color.WHITE)
-	if big.is_compressed():
-		big.decompress()
-	big.clear_mipmaps()
-	big.convert(Image.FORMAT_RGB8)
-	var s := big.get_width() / 5
-	var ims: Array[Image] = []
-	for i in 20:
-		var im := big.get_region(Rect2i((i % 5) * s, (i / 5) * s, s, s))
-		if mobile:
-			im.resize(s / 2, s / 2, Image.INTERPOLATE_BILINEAR)
-		im.generate_mipmaps()
-		ims.append(im)
-		await step("表面图")
-	_arr = Texture2DArray.new()
-	_arr.create_from_images(ims)
+		var white := Image.create(1, 1, false, Image.FORMAT_RGB8)
+		white.fill(Color.WHITE)
+		var layers: Array[Image] = []
+		layers.resize(20)
+		layers.fill(white)
+		var fallback := Texture2DArray.new()
+		fallback.create_from_images(layers)
+		_arr = fallback
+	await step("分区材质")
 
 
 ## 发光倍数 glow 一档一份材质
 func mat(glow: float) -> ShaderMaterial:
 	if not _mats.has(glow):
 		var m := ShaderMaterial.new()
-		m.shader = SH
+		m.shader = CityLite.surf(SH)
+		CityLite.join(m)
+		preload("res://scripts/city_harbor/finish.gd").dress(m)
 		m.set_shader_parameter("surf", _arr)
 		m.set_shader_parameter("signs", _signs)
+		if not _ward_tex.is_empty() and not is_equal_approx(glow,1.):
+			for key: String in _ward_tex:
+				m.set_shader_parameter(key,_ward_tex[key])
+			m.set_shader_parameter("hb_center_on",1.)
+			m.set_shader_parameter("cel_band",.8)
 		m.set_shader_parameter("srgb_in", RenderingServer.get_current_rendering_method() != "gl_compatibility")
 		_mats[glow] = m
 		_lit(glow)
@@ -121,16 +155,18 @@ func set_night(n: float) -> void:
 func _lit(glow: float) -> void:
 	var m: ShaderMaterial = _mats[glow]
 	var pocket := is_equal_approx(glow, 1.0)
-	m.set_shader_parameter("glow", glow if pocket else lerpf(minf(glow, DAY_GLOW), maxf(glow, NIGHT_GLOW), night))
+	CityArea.put(m,"ward_night",night)
+	CityArea.put(m, "glow", glow if pocket else lerpf(minf(glow, DAY_GLOW), maxf(glow, NIGHT_GLOW), night))
 	# 兼容渲染器没有高光余量，白天浅色石板会顶到纯白：压一档，天黑了不用压
 	var dim := RenderingServer.get_current_rendering_method() == "gl_compatibility" and not pocket
-	m.set_shader_parameter("alb", lerpf(0.84, 1.0, night) if dim else 1.0)
+	CityArea.put(m, "alb", lerpf(0.84, 1.0, night) if dim else 1.0)
 
 
 func node(root: Node3D, g: RefCounted, nm: String, glow: float, shadow := true, vis_end := 0.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = nm
-	mi.mesh = g.call("to_mesh", mat(glow))
+	var lods := distance_mesh.indices("ext."+nm,g.get("pos"),g.get("idx"))
+	mi.mesh = g.call("to_mesh", mat(glow),lods)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow and not mobile else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_end = vis_end
 	root.add_child(mi)
@@ -150,7 +186,7 @@ func houses(root: Node3D, lots: Array, theme: String, glow: float, nm: String, c
 		var k := (1 if (float(lot["x0"]) + float(lot["x1"])) * 0.5 > c.x else 0) + (2 if (float(lot["z0"]) + float(lot["z1"])) * 0.5 > c.y else 0)
 		if not gs.has(k):
 			gs[k] = M.new()
-		House.call("build", gs[k], lot, theme, mobile)
+		House.call("build", gs[k], lot, theme, mobile, h_fn if not _ward_tex.is_empty() else Callable(), h_fn)
 		await step("楼")
 	for k: int in gs:
 		node(root, gs[k], "%s%d" % [nm, k], glow)
@@ -163,6 +199,11 @@ const LEAF := [[Color(0.93, 0.56, 0.72), Color(1.0, 0.86, 0.91)], [Color(0.90, 0
 
 ## kind：0 樱 / 1 银杏 / 2 松
 func tree(g: RefCounted, p: Vector3, kind: int, k: float, dark := 1.0) -> void:
+	if canopy and kind!=2:
+		# 同一树穴，樱和银杏仍分别选色。松树保留原有分层造型。
+		var angle:=fposmod(p.x*.7543+p.z*.4771,TAU)
+		broadleaf.append([p.x,p.y,p.z,k*1.17,angle,kind,dark])
+		return
 	var r := RandomNumberGenerator.new()
 	r.seed = int(absf(p.x) * 13.0 + absf(p.z) * 7.0)
 	var bark := M.dim(Color(0.46, 0.34, 0.32), dark)
@@ -252,7 +293,8 @@ func irimoya(g: RefCounted, c: Vector3, hx: float, hz: float, h: float, tile: Co
 	if rx > 14.0:
 		for s: float in [-1.0, 1.0]:      # 千木
 			for s2: float in [-1.0, 1.0]:
-				g.beam(c + b * Vector3(s * wx, h - 0.6, -s2 * 0.9), c + b * Vector3(s * wx, h + 3.0, s2 * 1.9), 0.4, 0.4, M.FLAT, under, gold)
+				# 比金色的山墙封边（宽 0.4）两边各宽 6 厘米，侧面不同面
+				g.beam(c + b * Vector3(s * wx, h - 0.6, -s2 * 0.9), c + b * Vector3(s * wx, h + 3.0, s2 * 1.9), 0.52, 0.4, M.FLAT, under, gold)
 		for i in 5:                       # 鰹木
 			var x := lerpf(-wx * 0.72, wx * 0.72, float(i) / 4.0)
 			g.beam(c + b * Vector3(x, h + 0.85, -1.2), c + b * Vector3(x, h + 0.85, 1.2), 0.55, 0.55, M.FLAT, gold)
@@ -290,8 +332,27 @@ func pole(g: RefCounted, p: Vector3, h: float, c: Color) -> void:
 func vending(g: RefCounted, p: Vector3, yaw: float, c: Color) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	g.box(p, Vector3(1.1, 1.95, 0.8), yaw, M.FLAT, c, c)
-	g.pane(p + b * Vector3(-0.45, 0.85, 0.42), b.x, 0.9, 0.95, b.z, M.SHOP, Color(1, 1, 1, 0.2))
-	g.face(p + b * Vector3(-0.45, 0.2, 0.42), b.x, 0.9, 0.35, b.z, M.FLAT, Color(0.2, 0.22, 0.3))
+	g.pane(p + b * Vector3(-0.45, 0.85, 0.432), b.x, 0.9, 0.95, b.z, M.SHOP, Color(1, 1, 1, 0.2), 1.0, 20.0 if c.r > c.b else 21.0)
+	g.face(p + b * Vector3(-0.45, 0.2, 0.432), b.x, 0.9, 0.35, b.z, M.FLAT, Color(0.2, 0.22, 0.3))
+
+
+## 店门口的立牌：木板 + 一张小画，画朝 yaw 那面
+func board(g: RefCounted, p: Vector3, yaw: float, i: int) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	g.box(p, Vector3(0.95, 1.3, 0.12), yaw, M.WOOD, Color(0.70, 0.50, 0.38))
+	g.sign_(p + b * Vector3(-0.4, 0.35, 0.095), b.x, 0.8, 0.8, b.z, 2, i, Color(0.99, 0.98, 0.96))
+
+
+## 长花箱：木箱 + 一排矮花。w 长（顺 x），sink = 坡上往下多埋一截
+func flowers(g: RefCounted, p: Vector3, c: Color, seed_: int, w := 4.0, sink := 0.0) -> void:
+	var white := Color(0.99, 0.98, 0.96)
+	g.box(p - Vector3(0, sink, 0), Vector3(w, 0.42 + sink, 1.0), 0.0, M.WOOD, Color(0.82, 0.62, 0.46), Color(0.92, 0.72, 0.54), M.GRASS, white)
+	var n := roundi(w / 0.52) - 1
+	for k in n:
+		var x := 0.52 * (float(k) - float(n - 1) * 0.5)
+		var f: Color = [Color(1.0, 0.56, 0.68), Color(1.0, 0.80, 0.28), white, Color(0.74, 0.60, 0.96)][(k + seed_) % 4]
+		g.blob(p + Vector3(x, 0.52, 0.22 * sin(float(k) * 2.2)), Vector3(0.34, 0.26, 0.38), Color(0.34, 0.62, 0.40), Color(0.54, 0.78, 0.46), 6, 4)
+		g.blob(p + Vector3(x, 0.74, 0.22 * sin(float(k) * 2.2)), Vector3(0.21, 0.17, 0.21), M.dim(f, 0.9), f.lerp(c, 0.1), 5, 3)
 
 
 func bench(g: RefCounted, p: Vector3, yaw: float) -> void:
@@ -320,7 +381,11 @@ func stall(g: RefCounted, p: Vector3, yaw: float, c: Color, sign_i: int, glow_e:
 		for s: float in [-1.0, 1.0]:
 			g.slab(p + b * Vector3(x0, 2.45, 1.75 * s), p + b * Vector3(x1, 2.45, 1.75 * s), p + b * Vector3(x1, 3.25, 0.0), p + b * Vector3(x0, 3.25, 0.0), (b * Vector3(0, 1.7, 0.8 * s)).normalized(), M.FLAT, cc)
 		g.face(p + b * Vector3(x0, 2.15, 1.76), b.x, 0.7, 0.31, b.z, M.FLAT, M.dim(cc, 0.94))
-	g.sign_(p + b * Vector3(-1.5, 1.5, 1.45), b.x, 3.0, 0.65, b.z, 1, sign_i, Color(1, 1, 1, 1.0 - glow_e * 0.6))
+	if festival:
+		# 晴湾的彩绘招牌在檐口，柜台留出货物的视线。
+		g.face(p + b * Vector3(-1.5, 2.255, 1.799), b.x, 3.0, 0.65, b.z, M.FLAT, c)
+	else:
+		g.sign_(p + b * Vector3(-1.5, 1.5, 1.45), b.x, 3.0, 0.65, b.z, 1, sign_i, Color(1, 1, 1, 1.0 - glow_e * 0.6))
 	if not mobile:
 		for k in 5:
 			lantern(g, p + b * Vector3(-1.6 + 0.8 * float(k), 2.0, 1.9), Color(0.96, 0.34, 0.26, 1.0 - glow_e) if k % 2 == 0 else Color(1.0, 0.95, 0.86, 1.0 - glow_e), 0.2)

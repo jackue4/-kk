@@ -33,7 +33,7 @@ func _run() -> void:
 		await _wait(2.0)
 		var ui := _find_script(m, "inherit_ui.gd")
 		if ui != null:
-			for k: String in ["codex", "grow", "draw", "forge"]:
+			for k: String in ["codex", "grow", "draw"]:
 				ui.call("open_page", k)
 				await _wait(2.5)
 		else:

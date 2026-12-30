@@ -8,7 +8,7 @@ extends Node
 ##         远处的楼淡进粉金色的雾、一半行道树开成樱花、飘几片花瓣
 ##   day   晴天午后：原来的白天 + 一点远景雾 + 樱花
 ##   night 星河夜（12-15 负责人给了一张星河夜空的参考图，「加入一点流星划过的效果，天空环境也细腻一点」）：
-##         冷月光 + 深蓝暗部、六成窗亮灯、霓虹和大屏更亮；天上一条银河 + 星云色 + 四层星 + 四角星 + 小星系 + 一颗主星（都在 city_sky.gdshader，不闪）；
+##         冷月光 + 深蓝暗部、约三成窗亮灯、霓虹和大屏更亮；街面仰视压低星河亮度，保留流星；
 ##         流星是这里另一张加色的 MultiMesh（METEOR_SHADER）：隔两三秒在镜头朝的那片天划过一道，`--city-meteor=倍数` 可以调多少（截图时调大）
 ##   old   12-11 的画面（对照）
 ##   sea   海风晴空（CO-01，接了海岸以后的白天）：高太阳、湛蓝的天、一圈手绘积云、远山淡进水蓝的雾，暗部是干净的蓝紫
@@ -21,7 +21,12 @@ extends Node
 ## 只有 `old` 还是 12-11 原样（玻璃上有画出来的反光），留着对照。
 ## 故意不写 class_name：用 preload / load 引用。
 
-const BLDG_SHADERS: Array[String] = ["res://shaders/city/city_bldg.gdshader", "res://shaders/city/city_bldg_dk.gdshader", "res://shaders/city/city_dk.gdshader"]
+# 三个程序已移入地图包。按本图材质文件名识别，避免遍历楼格时反复读取清单。
+const CityLite := preload("res://scripts/city/city_lite.gd")
+const CityArt := preload("res://scripts/city_harbor/palette.gd")
+const CityArea := preload("res://scripts/city/city_area.gd")
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+const BLDG_SHADERS: Array[String] = ["city_bldg.gdshader", "city_bldg_dk.gdshader", "city_dk.gdshader"]
 
 ## 颜色都是屏幕色（sRGB 原值）。sun = 指向太阳；cel = city_level.cel 那张表（环境光 / 主光 / 雾 / 辉光 / 调色）；
 ## sky / bldg / board = 对应着色器的参数；sakura = 行道树开樱花的比例；petals = 飘的花瓣数；flare = 镜头光晕的颜色；
@@ -29,25 +34,26 @@ const BLDG_SHADERS: Array[String] = ["res://shaders/city/city_bldg.gdshader", "r
 const PRESETS := {
 	"sea": {
 		"sun": Vector3(0.52, 0.66, 0.54),
-		"cel": {"shadow": Color(0.47, 0.53, 0.71), "lit": Color(1.07, 1.02, 0.94), "haze": Color(0.70, 0.87, 0.99), "haze_k": 0.50,
-				"glow": 0.30, "sat": 1.08, "con": 1.02, "bri": 1.0, "glow_th": 1.04, "fog_begin": 260.0, "fog_end": 3000.0, "fog_curve": 0.85,
-				"sun_scatter": 0.06},
-		"sky": {"mood_k": 1.0, "zenith": Vector3(0.09, 0.42, 0.90), "horizon": Vector3(0.60, 0.86, 0.99), "horizon_sun": Vector3(0.70, 0.90, 0.99),
+		# SCN-12：阳光干净偏暖、暗部是透亮的天蓝，远景淡进浅天蓝；街面 160 米内不起雾
+		"cel": {"shadow": Color(0.70, 0.755, 0.87), "lit": Color(1.13, 1.105, 1.065), "haze": Color(0.665, 0.84, 0.985), "haze_k": 0.50,
+				"glow": 0.22, "sat": 1.04, "con": 1.02, "bri": 1.0, "glow_th": 1.30, "fog_begin": 160.0, "fog_end": 2400.0, "fog_curve": 1.05,
+				"sun_scatter": 0.04, "expo": 1.0, "gl_trim": 1.10},
+		"sky": {"mood_k": 1.0, "zenith": Vector3(0.065, 0.31, 0.74), "horizon": Vector3(0.535, 0.785, 0.955), "horizon_sun": Vector3(0.70, 0.875, 0.99),
 				"haze": Vector3(0.74, 0.90, 0.995), "haze_sun": Vector3(0.84, 0.94, 0.99), "ground_c": Vector3(0.60, 0.82, 0.95), "band_k": 0.0,
 				"grad_pow": 0.60, "sun_col": Vector3(1.0, 0.98, 0.90), "sun_energy": 10.0, "sun_size": 0.99960,
 				"halo_col": Vector3(0.26, 0.24, 0.18), "halo_pow": 46.0, "wide_col": Vector3(0.05, 0.05, 0.04), "wide_pow": 6.0,
-				"cloud_cover": 0.80, "cloud_rim": Vector3(0.04, 0.04, 0.03), "trail_k": 0.8, "trail_col": Vector3(1.0, 1.0, 1.0), "cumulus_k": 1.0},
-		"bldg": {"m_glass_flat": Vector4(0.60, 0.78, 0.92, 1.0),
-				"m_grad_lo": Vector3(0.95, 0.96, 1.0), "m_grad_hi": Vector3(1.04, 1.03, 1.01), "m_grad_h": 90.0, "m_sign_glow": 0.34},
+				"cloud_cover": 0.685, "cloud_rim": Vector3(0.03, 0.035, 0.04), "trail_k": 0.35, "trail_col": Vector3(1.0, 1.0, 1.0), "cumulus_k": 0.78},
+		"bldg": {"m_glass_flat": Vector4(0.50, 0.70, 0.89, 1.0),
+				"m_grad_lo": Vector3(0.95, 0.965, 0.99), "m_grad_hi": Vector3(1.01, 1.008, 1.01), "m_grad_h": 34.0, "m_sign_glow": 0.19},
 		"board": {},
-		"sea": {"c_shal": Vector3(0.62, 0.94, 0.88), "c_mid": Vector3(0.20, 0.76, 0.83), "c_deep": Vector3(0.09, 0.50, 0.80), "c_far": Vector3(0.28, 0.64, 0.92), "c_foam": Vector3(0.98, 1.0, 1.0), "haze": Vector3(0.72, 0.89, 0.995)},
-		"sakura": 0.5, "petals": 60, "petal_col": Color(1.0, 0.84, 0.90), "flare": Color(1.0, 0.98, 0.92, 0.35),
+		"sea": {"c_shal": Vector3(0.56, 0.89, 0.84), "c_mid": Vector3(0.19, 0.70, 0.80), "c_deep": Vector3(0.13, 0.50, 0.80), "c_far": Vector3(0.27, 0.58, 0.86), "c_foam": Vector3(0.967, 0.998, 1.0), "haze": Vector3(0.665, 0.84, 0.985)},
+		"sakura": 0.17, "petals": 14, "petal_col": Color(1.0, 0.84, 0.90), "flare": Color(1.0, 0.98, 0.92, 0.28),
 	},
 	"dusk": {
 		"sun": Vector3(-0.84, 0.27, -0.42),
 		"cel": {"shadow": Color(0.51, 0.50, 0.77), "lit": Color(1.18, 0.93, 0.70), "haze": Color(0.99, 0.72, 0.66), "haze_k": 0.50,
 				"glow": 0.42, "sat": 1.08, "con": 1.03, "bri": 1.0, "glow_th": 1.02, "fog_begin": 70.0, "fog_end": 1300.0, "fog_curve": 0.9,
-				"sun_scatter": 0.30},
+				"sun_scatter": 0.30, "expo": 1.12, "gl_trim": 1.4},
 		"sky": {"mood_k": 1.0, "zenith": Vector3(0.19, 0.25, 0.62), "horizon": Vector3(0.80, 0.62, 0.80), "horizon_sun": Vector3(1.0, 0.76, 0.44),
 				"haze": Vector3(0.90, 0.70, 0.82), "haze_sun": Vector3(1.0, 0.84, 0.56), "ground_c": Vector3(0.62, 0.52, 0.66),
 				"band": Vector3(0.82, 0.50, 0.74), "band_sun": Vector3(1.0, 0.56, 0.48), "band_h": 0.17, "band_w": 0.15, "band_k": 0.55,
@@ -67,9 +73,9 @@ const PRESETS := {
 	},
 	"day": {
 		"sun": Vector3(-0.90, 0.42, -0.10),
-		"cel": {"shadow": Color(0.58, 0.62, 0.82), "lit": Color(1.06, 1.0, 0.90), "haze": Color(0.76, 0.86, 0.98), "haze_k": 0.40,
-				"glow": 0.40, "sat": 1.07, "con": 1.02, "bri": 1.0, "glow_th": 1.02, "fog_begin": 150.0, "fog_end": 1500.0, "fog_curve": 1.1,
-				"sun_scatter": 0.12},
+		"cel": {"shadow": Color(0.70, 0.755, 0.87), "lit": Color(1.13, 1.105, 1.065), "haze": Color(0.665, 0.84, 0.985), "haze_k": 0.50,
+				"glow": 0.22, "sat": 1.04, "con": 1.02, "bri": 1.0, "glow_th": 1.30, "fog_begin": 160.0, "fog_end": 2400.0, "fog_curve": 1.05,
+				"sun_scatter": 0.04, "expo": 1.0, "gl_trim": 1.10},
 		"sky": {"mood_k": 1.0, "zenith": Vector3(0.10, 0.36, 0.86), "horizon": Vector3(0.58, 0.78, 0.97), "horizon_sun": Vector3(0.74, 0.86, 0.97),
 				"haze": Vector3(0.72, 0.85, 0.98), "haze_sun": Vector3(0.92, 0.93, 0.95), "band_k": 0.0,
 				"grad_pow": 0.55, "sun_col": Vector3(1.0, 0.96, 0.86), "sun_energy": 12.0, "sun_size": 0.99960,
@@ -78,38 +84,38 @@ const PRESETS := {
 		"bldg": {"m_glass_flat": Vector4(0.62, 0.72, 0.88, 1.0),
 				"m_grad_lo": Vector3(0.93, 0.94, 1.0), "m_grad_hi": Vector3(1.04, 1.02, 1.0), "m_grad_h": 90.0, "m_sign_glow": 0.34},
 		"board": {},
-		"sakura": 0.5, "petals": 70, "petal_col": Color(1.0, 0.84, 0.90), "flare": Color(1.0, 0.95, 0.85, 0.45),
+		"sakura": 0.17, "petals": 14, "petal_col": Color(1.0, 0.84, 0.90), "flare": Color(1.0, 0.95, 0.85, 0.36),
 	},
 	"night": {
 		"sun": Vector3(0.34, 0.80, 0.50),
-		"cel": {"shadow": Color(0.17, 0.21, 0.45), "lit": Color(0.31, 0.39, 0.70), "haze": Color(0.11, 0.12, 0.34), "haze_k": 0.50,
-				"glow": 0.60, "sat": 1.10, "con": 1.06, "bri": 1.0, "glow_th": 0.92, "fog_begin": 60.0, "fog_end": 1200.0, "fog_curve": 0.9,
-				"sun_scatter": 0.0},
-		"sky": {"mood_k": 1.0, "zenith": Vector3(0.035, 0.045, 0.24), "horizon": Vector3(0.23, 0.18, 0.62), "horizon_sun": Vector3(0.17, 0.21, 0.64),
-				"haze": Vector3(0.32, 0.25, 0.70), "haze_sun": Vector3(0.25, 0.28, 0.72), "ground_c": Vector3(0.18, 0.17, 0.40),
-				"band": Vector3(0.10, 0.16, 0.58), "band_sun": Vector3(0.09, 0.19, 0.62), "band_h": 0.30, "band_w": 0.24, "band_k": 0.85,
+		"cel": {"shadow": Color(0.265, 0.327, 0.456), "lit": Color(0.463, 0.544, 0.668), "haze": Color(0.14, 0.21, 0.32), "haze_k": 0.54,
+				"glow": 0.48, "sat": 1.035, "con": 1.025, "bri": 1.0, "glow_th": 0.94, "fog_begin": 60.0, "fog_end": 1200.0, "fog_curve": 0.9,
+				"sun_scatter": 0.0, "expo": 1.17, "gl_trim": 1.9},
+		"sky": {"mood_k": 1.0, "zenith": Vector3(0.018, 0.047, 0.109), "horizon": Vector3(0.137, 0.214, 0.35), "horizon_sun": Vector3(0.15, 0.225, 0.36),
+				"haze": Vector3(0.16, 0.235, 0.34), "haze_sun": Vector3(0.18, 0.26, 0.39), "ground_c": Vector3(0.127, 0.18, 0.29),
+				"band": Vector3(0.075, 0.154, 0.27), "band_sun": Vector3(0.09, 0.17, 0.31), "band_h": 0.30, "band_w": 0.24, "band_k": 0.26,
 				"grad_pow": 0.60, "sun_col": Vector3(0.0, 0.0, 0.0), "sun_energy": 0.0,
 				"halo_col": Vector3(0.0, 0.0, 0.0), "halo_pow": 60.0, "moon_halo": Vector3(0.10, 0.12, 0.22), "wide_col": Vector3(0.0, 0.0, 0.0),
-				"cloud_cover": 0.60, "cloud_lit": Vector3(0.18, 0.26, 0.60), "cloud_mid": Vector3(0.10, 0.14, 0.42),
-				"cloud_dark": Vector3(0.07, 0.09, 0.30), "cloud_rim": Vector3(0.26, 0.36, 0.42),
+				"cloud_cover": 0.45, "cloud_lit": Vector3(0.155, 0.24, 0.365), "cloud_mid": Vector3(0.092, 0.16, 0.27),
+				"cloud_dark": Vector3(0.044, 0.087, 0.166), "cloud_rim": Vector3(0.14, 0.21, 0.30),
 				"star_k": 0.0, "moon_k": 1.0, "moon_dir": Vector3(0.34, 0.80, 0.50), "moon_col": Vector3(1.0, 0.98, 0.94), "trail_k": 0.0,
-				"cosmos_k": 1.0, "mw_k": 0.62,
-				"cumulus_k": 1.0, "cumulus_lit": Vector3(0.16, 0.22, 0.50), "cumulus_mid": Vector3(0.11, 0.15, 0.40), "cumulus_dark": Vector3(0.07, 0.09, 0.28)},
+				"cosmos_k": 0.19, "mw_k": 0.19,
+				"cumulus_k": 0.8, "cumulus_lit": Vector3(0.145, 0.21, 0.34), "cumulus_mid": Vector3(0.086, 0.148, 0.255), "cumulus_dark": Vector3(0.057, 0.096, 0.175)},
 		"meteor": 0.42, "meteor_head": Color(1.0, 0.97, 0.90), "meteor_tail": Color(0.42, 0.66, 1.0),
 		"bldg": {"m_glass_flat": Vector4(0.22, 0.27, 0.48, 1.0),
-				"m_lit_win": 0.24, "m_win_glow": 1.15, "m_win_b": Vector3(0.50, 0.72, 0.95),
+				"m_lit_win": 0.33, "m_win_glow": 1.20, "m_win_b": Vector3(0.62, 0.796, 0.96),
 				"m_grad_lo": Vector3(1.34, 1.10, 1.0), "m_grad_hi": Vector3(0.80, 0.86, 1.06), "m_grad_h": 38.0,
 				"m_sign_glow": 0.72, "shop_glow": 1.05, "ceil_glow": 1.35},
 		"board": {"screen_glow": 0.88, "board_glow": 0.34, "night_k": 1.0}, "night": 1.0, "glint": 0.45,
-		"sakura": 0.5, "petals": 70, "petal_col": Color(0.60, 0.52, 0.84), "flare": Color(0.7, 0.8, 1.0, 0.0),
+		"sakura": 0.17, "petals": 10, "petal_col": Color(0.67, 0.73, 0.84), "flare": Color(0.7, 0.8, 1.0, 0.0),
 	},
 	# CU-01 雨夜（12-17 负责人定：和星河夜隔天轮换、不做任何反射）：阴云压顶、青色低雾、城市灯光把低云染成紫粉，霓虹 / 窗灯 / 大屏加亮；
 	# 雨丝和溅点是 scripts/city_up/cu_rain.gd 画的（rain = 雨多大），路面压暗在 _write 里按 rain 加
 	"rain": {
 		"sun": Vector3(0.34, 0.80, 0.50),
-		"cel": {"shadow": Color(0.15, 0.22, 0.36), "lit": Color(0.26, 0.37, 0.53), "haze": Color(0.08, 0.22, 0.28), "haze_k": 0.64,
-				"glow": 0.72, "sat": 1.08, "con": 1.08, "bri": 1.0, "glow_th": 0.88, "fog_begin": 30.0, "fog_end": 640.0, "fog_curve": 0.8,
-				"sun_scatter": 0.0},
+		"cel": {"shadow": Color(0.216, 0.311, 0.435), "lit": Color(0.383, 0.482, 0.588), "haze": Color(0.131, 0.281, 0.35), "haze_k": 0.64,
+				"glow": 0.70, "sat": 1.05, "con": 1.024, "bri": 1.0, "glow_th": 0.88, "fog_begin": 30.0, "fog_end": 640.0, "fog_curve": 0.8,
+				"sun_scatter": 0.0, "expo": 1.17, "gl_trim": 1.9},
 		"sky": {"mood_k": 1.0, "zenith": Vector3(0.03, 0.06, 0.10), "horizon": Vector3(0.10, 0.25, 0.31), "horizon_sun": Vector3(0.10, 0.25, 0.31),
 				"haze": Vector3(0.13, 0.31, 0.37), "haze_sun": Vector3(0.13, 0.31, 0.37), "ground_c": Vector3(0.10, 0.17, 0.23),
 				"band": Vector3(0.38, 0.18, 0.44), "band_sun": Vector3(0.38, 0.18, 0.44), "band_h": 0.10, "band_w": 0.14, "band_k": 0.55,
@@ -132,7 +138,7 @@ const PRESETS := {
 		"sun": Vector3(0.94, 0.25, -0.24),
 		"cel": {"shadow": Color(0.54, 0.56, 0.80), "lit": Color(1.09, 0.95, 0.90), "haze": Color(0.97, 0.82, 0.82), "haze_k": 0.50,
 				"glow": 0.36, "sat": 1.06, "con": 1.02, "bri": 1.0, "glow_th": 1.02, "fog_begin": 120.0, "fog_end": 2200.0, "fog_curve": 0.9,
-				"sun_scatter": 0.20},
+				"sun_scatter": 0.20, "expo": 1.12, "gl_trim": 1.4},
 		"sky": {"mood_k": 1.0, "zenith": Vector3(0.26, 0.45, 0.86), "horizon": Vector3(0.80, 0.78, 0.92), "horizon_sun": Vector3(1.0, 0.84, 0.64),
 				"haze": Vector3(0.90, 0.80, 0.88), "haze_sun": Vector3(1.0, 0.88, 0.72), "ground_c": Vector3(0.70, 0.68, 0.80),
 				"band": Vector3(0.88, 0.70, 0.84), "band_sun": Vector3(1.0, 0.72, 0.66), "band_h": 0.14, "band_w": 0.13, "band_k": 0.45,
@@ -153,7 +159,7 @@ const PRESETS := {
 		"sun": Vector3(-0.86, 0.40, 0.02),
 		"cel": {"shadow": Color(0.57, 0.60, 0.82), "lit": Color(1.12, 1.0, 0.91), "haze": Color(0.90, 0.84, 0.82), "haze_k": 0.48,
 				"glow": 0.36, "sat": 1.08, "con": 1.02, "bri": 1.0, "glow_th": 1.03, "fog_begin": 180.0, "fog_end": 2500.0, "fog_curve": 0.88,
-				"sun_scatter": 0.18},
+				"sun_scatter": 0.18, "expo": 1.08, "gl_trim": 1.4},
 		"sky": {"mood_k": 1.0, "zenith": Vector3(0.14, 0.38, 0.82), "horizon": Vector3(0.74, 0.80, 0.93), "horizon_sun": Vector3(1.0, 0.90, 0.66),
 				"haze": Vector3(0.86, 0.84, 0.90), "haze_sun": Vector3(1.0, 0.92, 0.74), "ground_c": Vector3(0.68, 0.74, 0.84),
 				"band": Vector3(0.82, 0.76, 0.88), "band_sun": Vector3(1.0, 0.80, 0.62), "band_h": 0.15, "band_w": 0.14, "band_k": 0.25,
@@ -172,7 +178,7 @@ const PRESETS := {
 		"sun": Vector3(-0.94, 0.25, -0.24),
 		"cel": {"shadow": Color(0.25, 0.28, 0.56), "lit": Color(0.40, 0.43, 0.74), "haze": Color(0.27, 0.27, 0.56), "haze_k": 0.50,
 				"glow": 0.52, "sat": 1.09, "con": 1.04, "bri": 1.0, "glow_th": 0.97, "fog_begin": 70.0, "fog_end": 1500.0, "fog_curve": 0.9,
-				"sun_scatter": 0.10},
+				"sun_scatter": 0.10, "expo": 1.17, "gl_trim": 1.9},
 		"sky": {"mood_k": 1.0, "zenith": Vector3(0.05, 0.09, 0.34), "horizon": Vector3(0.22, 0.26, 0.60), "horizon_sun": Vector3(0.50, 0.38, 0.58),
 				"haze": Vector3(0.30, 0.30, 0.62), "haze_sun": Vector3(0.84, 0.52, 0.44), "ground_c": Vector3(0.22, 0.22, 0.44),
 				"band": Vector3(0.19, 0.20, 0.56), "band_sun": Vector3(0.28, 0.24, 0.58), "band_h": 0.20, "band_w": 0.17, "band_k": 0.65,
@@ -195,6 +201,7 @@ const TREE_SHADER := """
 shader_type spatial;
 // 行道树（city_props 的 PROP_SHADER 同款光照）+ 一部分树的树冠换成樱花粉（按树的位置取随机数，12-14 氛围实验）
 #define CEL_SOFT 0.22
+#include "res://shaders/city/hb_cap.gdshaderinc"
 #include "res://shaders/cel/cel_light.gdshaderinc"
 uniform bool srgb_in = true;
 uniform float sakura = 0.5;
@@ -216,12 +223,15 @@ void fragment() {
 	float leaf = step(c.r + 0.05, c.g);
 	if (v_h < sakura) {
 		c = mix(c, mix(pink_lo, pink_hi, smoothstep(0.46, 0.68, c.g)), leaf);
+	} else {
+		c = mix(c, min(c * vec3(1.02, 1.10, 0.94), vec3(0.86)), leaf);      // SCN-12：鲜绿，不再压成青灰
 	}
 	c = srgb_in ? pow(c, vec3(2.2)) : c;
 	ALBEDO = c;
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	SPECULAR = 0.0;
+	HB_CAP
 }
 """
 
@@ -253,13 +263,13 @@ void vertex() {
 	vec3 e = abs(rel) / (box * 0.5);
 	float edge = 1.0 - smoothstep(0.82, 1.0, max(e.x, max(e.y, e.z)));
 	// 太贴脸的不画（会糊一大块在镜头上）
-	edge *= smoothstep(1.2, 2.5, length(rel - vec3(0.0, 2.0, 0.0)));
+	edge *= smoothstep(2.7, 5.0, length(rel + vec3(0.0, 2.0, 0.0)));
 	float ang = t * mix(1.2, 3.2, ph(id + 5.5)) * (ph(id + 9.9) > 0.5 ? 1.0 : -1.0) + id;
 	float flip = cos(t * mix(1.5, 3.5, ph(id + 21.0)) + id * 3.1);
 	vec2 q = VERTEX.xy * vec2(1.0, 0.72);
 	q.x *= mix(0.25, 1.0, abs(flip));
 	q = mat2(vec2(cos(ang), sin(ang)), vec2(-sin(ang), cos(ang))) * q;
-	float sz = size * mix(0.7, 1.4, ph(id + 17.0)) * edge;
+	float sz = size * mix(0.58, 1.08, ph(id + 17.0)) * edge;
 	vec3 wp = cam + rel + (INV_VIEW_MATRIX[0].xyz * q.x + INV_VIEW_MATRIX[1].xyz * q.y) * sz;
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
@@ -365,7 +375,6 @@ var _pocket := {}               # red / blue → 0~1
 var _boss_sky := {}
 var _boss_cel := {}
 var _boss_k := 0.0
-var _has_cumulus := false
 var _tree_mat: ShaderMaterial
 var _tree_old: Material
 var _tree_near_old: Material
@@ -375,9 +384,30 @@ var _petal_mat: ShaderMaterial
 var _compat := false
 
 
-func setup(lv: Node3D) -> void:
+# 房间按模块准入，接管环境时各个已选模块都已建好。保留上一次楼体参数供延迟建 DK。
+var _room_views := false
+var _room_bldg := {}
+
+# PF-182：昼夜过渡时每半秒重写一整套颜色，手机上会顿一下。手机档拆成几步，每帧做一步，做完才算下一轮。
+# 换模式、场景刚建好（deep）和桌面档仍在当帧写完。
+var _slice := false
+var _jobs: Array[Callable] = []
+var _rush := false                 # Boss 压天色、口袋染色正在变：一两秒就变完，不等分帧，照原来的节奏整套写
+# DK 自己建的材质（破坏区域、正在塌的楼）随打随增，每轮现找。给过整套的记在 _dk_known，之后只写变了的几项，没见过的给整套。
+const DK_STEP_US := 400
+var _dk_known := {}
+var _dk_seen := {}
+var _dk_sent := {}                 # 目前为止给出去的整套参数
+var _dk_diff := {}
+var _dk_nodes: Array[Node] = []
+var _dk_at := 0
+
+
+func setup(lv: Node3D, room_views := false) -> void:
+	_room_views = room_views
 	level = lv
 	_compat = RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	_slice = bool(lv.get("mobile")) and not PerfFlags.baseline("PF-182", OS.get_cmdline_user_args())
 	_base_cel = (lv.get("cel") as Dictionary).duplicate(true)
 	_base_sun = (lv.get("sun") as DirectionalLight3D).transform
 	_day_nm = "sea" if lv.get("coast") != null else "day"
@@ -401,6 +431,19 @@ func setup(lv: Node3D) -> void:
 ## 各套预设写的参数不一样多：没写的补成着色器默认，任意两套之间才能逐项混
 func _resolve() -> void:
 	var sm := _sky_mat()
+	var content := level.get_node_or_null("/root/Content")
+	if content != null and content.call("is_ready", "map_shibuya"):
+		var bank := CityArt.fetch(content, "textures/hb_air.png", "Texture2D") as Texture2D
+		_hb_clouds = bank != null
+		if _hb_clouds:
+			sm.set_shader_parameter("hb_air", bank)
+			sm.set_shader_parameter("hb_banks", 1.0)
+			if bool(level.get("mobile")):
+				sm.shader = CityLite.sky(sm.shader)
+			var hills := CityArt.fetch(content, "textures/hb_ridge.png", "Texture2D") as Texture2D
+			if hills != null:
+				sm.set_shader_parameter("hb_ridge", hills)
+				sm.set_shader_parameter("hb_hills", 1.0)
 	var mb := _world_mat("mat_bldg")
 	var props: Variant = (level.get("world") as Object).get("props") if level.get("world") != null else null
 	var board: ShaderMaterial = (props as Object).get("board_mat") as ShaderMaterial if props != null else null
@@ -450,6 +493,18 @@ static func _sea_of(P: Dictionary, cel: Dictionary, sky: Dictionary) -> Dictiona
 		var hz: Vector3 = sky["haze"]
 		m = {"c_shal": Vector3(0.62, 0.92, 0.88) * k, "c_mid": Vector3(0.20, 0.72, 0.82) * k, "c_deep": Vector3(0.10, 0.46, 0.76) * k,
 				"c_far": (Vector3(0.26, 0.58, 0.88) * k).lerp(hz, 0.35), "c_foam": Vector3(0.98, 1.0, 1.0) * k, "haze": hz}
+	# 漫射水色取决于天空和天光。浅滩在暮色中先收青，暗部保留一点蓝，
+	# 不让浪沫、浅底比同位置的沙滩亮一个时段。
+	var twilight := smoothstep(0.1, 1.0, float(P.get("night", 0.0)))
+	if twilight > 0.0:
+		var w := _v3(cel["haze"])
+		var shore_color := Vector3(.075,.169,.257).lerp(w, .21)
+		m["c_shal"] = (m["c_shal"] as Vector3).lerp(shore_color, twilight * .94)
+		m["c_mid"] = (m["c_mid"] as Vector3).lerp(Vector3(.061,.121,.196).lerp(w, .12), twilight)
+		m["c_deep"] = (m["c_deep"] as Vector3).lerp(Vector3(.043,.081,.151), twilight)
+		m["c_foam"] = (m["c_foam"] as Vector3).lerp(Vector3(.413,.49,.64), twilight)
+		m["c_far"] = (m["c_far"] as Vector3).lerp(w * .71, twilight)
+		m["haze"] = (m["haze"] as Vector3).lerp(w, twilight * .85)
 	m["sun_col"] = glint
 	return m
 
@@ -491,9 +546,16 @@ var _lamps: Node = null
 func lamps_ready() -> void:
 	if _lamps != null or level.get("world") == null:
 		return
-	_lamps = (load("res://scripts/city/city_lamps.gd") as GDScript).new()
+	# 进图开始时原树已按时辰染色，街景在后面才加载，给新树再同步一次。
+	var preset: Dictionary = PRESETS.get(_day_nm if mood == "cycle" else mood, {})
+	_trees(float(preset.get("sakura", 0.0)))
+	var made: Variant = level.get("lamps_made")      # 手机联机房建场时分帧算好的
+	_lamps = made if is_instance_valid(made) else (load("res://scripts/city/city_lamps.gd") as GDScript).new()
 	_lamps.call("setup", level)
 	level.add_child(_lamps)
+	var late := CityLite.join_all(level as Node)
+	if late > 0:
+		print("[city] 复制出来的材质补登环境光：%d 份" % late)
 	refresh()
 
 
@@ -506,13 +568,11 @@ func refresh() -> void:
 
 ## 海岸建好以后（city_level 调）：给天空挂上积云图，把海的颜色对上
 var _coast_view: Node = null
+var _hb_clouds := false
 
 
 func coast_ready(view: Node) -> void:
 	_coast_view = view
-	var tex: Texture2D = view.call("_tex", "textures/co_clouds.webp")
-	_sky_mat().set_shader_parameter("cumulus", tex)
-	_has_cumulus = tex != null
 	refresh()
 
 
@@ -520,6 +580,7 @@ func coast_ready(view: Node) -> void:
 func set_pocket(ws: Dictionary) -> void:
 	_pocket = ws.duplicate()
 	_tc = 0.0
+	_rush = true
 
 
 ## Boss 战压暗天色（cb_director.gd 调）：在当前时辰上往 sky / cel 这两张表混 k
@@ -528,6 +589,7 @@ func set_boss(sky: Dictionary, cel: Dictionary, k: float) -> void:
 	_boss_cel = cel
 	_boss_k = k
 	_tc = minf(_tc, 0.05)
+	_rush = true
 
 
 # ---------- 钟点、太阳、月亮 ----------
@@ -614,10 +676,32 @@ func _process(dt: float) -> void:
 			_place_sun()
 	_tb -= dt
 	_tc -= dt
-	if _tc <= 0.0:
+	if not _jobs.is_empty() and not (_rush and _tc <= 0.0):
+		_next_job()
+	elif _tc <= 0.0:
+		_finish_jobs()
+		_rush = false
 		_tc = COLOR_STEP
 		_write(false)
 	_tick_meteors(dt)
+
+
+func _next_job() -> void:
+	var job: Callable = _jobs.pop_front()
+	job.call()
+
+
+func _finish_jobs() -> void:
+	while not _jobs.is_empty():
+		_next_job()
+
+
+func _run(jobs: Array[Callable], deep: bool) -> void:
+	if _slice and not deep:
+		_jobs.append_array(jobs)
+		return
+	for job: Callable in jobs:
+		job.call()
 
 
 # ---------- 往外写 ----------
@@ -661,6 +745,8 @@ func _write(deep: bool) -> void:
 	if sig == _sig:
 		return
 	_sig = sig
+	if deep:
+		_jobs.clear()      # 下面整套重写，上一轮没做完的不用再做
 	var A: Dictionary = _full[sp[0]]
 	var B: Dictionary = _full[sp[1]]
 	var k: float = sp[2]
@@ -668,6 +754,9 @@ func _write(deep: bool) -> void:
 	var cel := _mix_all(A["cel"], B["cel"], k)
 	cel["lit"] = (cel["shadow"] as Color).lerp(cel["lit"], light_k)
 	var sky := _mix_all(A["sky"], B["sky"], k)
+	if _hb_clouds:
+		var sunny := lerpf(1.0 if sp[0] in ["sea","day"] else 0.0, 1.0 if sp[1] in ["sea","day"] else 0.0, k)
+		sky["hb_clear"] = sunny * (1.0 - _boss_k) * light_k
 	for hue: String in _pocket:
 		var w := float(_pocket[hue])
 		for q: String in POCKET_SKY:
@@ -691,11 +780,19 @@ func _write(deep: bool) -> void:
 	var lc: Dictionary = level.get("cel")
 	lc.clear()
 	lc.merge(cel)
+	# 房间基线先清空世界时间，首条名册可能在遮幕中才校到白天。此时导航暂停，
+	# 关卡的十帧刷新不会执行，须让当前试画先拿到时钟对应的散射程序，避免揭幕后集中编译。
+	if _room_views and not level.is_processing():
+		var room_env := level.get("env") as Environment
+		if room_env != null:
+			# 夜里预设是 0，网页上不能真给 0，见 ac_daynight.gd
+			var scatter := float(cel.get("sun_scatter", 0.0))
+			room_env.fog_sun_scatter = maxf(.001, scatter) if OS.has_feature("web") else scatter
 	var sm := _sky_mat()
 	for q: String in sky:
 		if q == "moon_dir" and mood == "cycle":
 			continue
-		sm.set_shader_parameter(q, sky[q] if q != "cumulus_k" or _has_cumulus else 0.0)
+		sm.set_shader_parameter(q, sky[q])
 	var fl: Variant = level.get("_flare")
 	if fl is CanvasItem:
 		var fc: Color = _mix(A["flare"], B["flare"], k)
@@ -708,43 +805,81 @@ func _write(deep: bool) -> void:
 	var cu: Variant = level.get("up")
 	if cu != null:
 		(cu as Object).call("set_rain", rk)
+	var jobs: Array[Callable] = []
 	if _coast_view != null and is_instance_valid(_coast_view):
 		var sea := _mix_all(A["sea"], B["sea"], k)
 		sea["sun_col"] = (sea["sun_col"] as Vector3) * light_k
-		_coast_view.call("apply_mood", sea, (level.get("sun") as DirectionalLight3D).transform.basis.z.normalized())
-		_coast_view.call("set_night", night, cel["lit"], cel["shadow"])
-		if level.get("machi_view") != null:
-			(level.get("machi_view") as Object).call("set_night", night)
-		if cu != null:
-			(cu as Object).call("set_night", night)      # CU-01 新场地（没开樱丘时自己的贴图材质）
-		var land := _coast_view.get("mat_land") as ShaderMaterial
-		if land != null:
-			land.set_shader_parameter("pave_dim", smoothstep(0.45, 1.0, night) * 0.24 + rk * 0.18)
-		# 手机档的远景网格：夜里往雾色收，别往天边那道亮紫收（不然远处的楼比近处还亮）
-		var vista := _coast_view.get("mat_far") as ShaderMaterial
-		if vista != null:
-			vista.set_shader_parameter("haze", (sea["haze"] as Vector3).lerp(_v3(cel["haze"]), smoothstep(0.35, 1.0, night) * 0.85))
-		if level.get("life") != null:
-			(level.get("life") as Object).call("set_night", night)
+		jobs.append(func() -> void:
+			if not is_instance_valid(_coast_view):
+				return
+			var seaside:=level.get("sun") as DirectionalLight3D
+			_coast_view.call("apply_mood",sea,seaside.transform.basis.z.normalized(),seaside.directional_shadow_max_distance if seaside.shadow_enabled else 0.)
+			_coast_view.call("set_night", night, cel["lit"], cel["shadow"], rk,hour)
+			var land := _coast_view.get("mat_land") as ShaderMaterial
+			if land != null:
+				CityArea.put(land, "pave_dim", smoothstep(0.45, 1.0, night) * 0.24 + rk * 0.18)
+			var lane := _coast_view.get("mat_road") as ShaderMaterial
+			if lane != null:
+				CityArea.put(lane, "pave_dim", smoothstep(0.45, 1.0, night) * 0.21 + rk * 0.02)
+			# 手机档的远景网格：夜里往雾色收，别往天边那道亮紫收（不然远处的楼比近处还亮）
+			var vista := _coast_view.get("mat_far") as ShaderMaterial
+			if vista != null:
+				vista.set_shader_parameter("haze", (sea["haze"] as Vector3).lerp(_v3(cel["haze"]), smoothstep(0.35, 1.0, night) * 0.85)))
+		jobs.append(func() -> void:
+			if level.get("machi_view") != null:
+				(level.get("machi_view") as Object).call("set_night", night,Color.WHITE,Color.BLACK,rk)
+			var sites: Variant = level.get("up")
+			if sites != null:
+				(sites as Object).call("set_night", night))      # CU-01 新场地（没开樱丘时自己的贴图材质）
+		jobs.append(func() -> void:
+			if level.get("life") != null:
+				(level.get("life") as Object).call("set_night", night)
+			if level.get("boulevard") != null:
+				(level.get("boulevard") as Object).call("set_night", night))
+		jobs.append(func() -> void:
+			if level.get("harbor_view") != null:
+				(level.get("harbor_view") as Object).call("set_night", night, rk, cel["haze"],hour,cel["lit"],cel["shadow"]))
+	elif _room_views:
+		# 独开街区、场地或行人也要入夜，不要求先挂海岸材质。
+		for key: String in ["machi_view", "up", "life"]:
+			jobs.append(func() -> void:
+				var module := level.get(key) as Node
+				if is_instance_valid(module) and module.is_inside_tree() and not module.is_queued_for_deletion():
+					module.call("set_night", night))
 	# 楼 / 广告屏 / 分区招牌：要挨个材质灌，放慢一点
 	var bsig := "%s|%s|%.3f" % [sp[0], sp[1], k]
 	if bsig == _bsig or (not deep and _tb > 0.0):
 		if bsig != _bsig:
 			_sig = ""      # 这次没轮到楼：下一轮接着写，别停在半路
+		_run(jobs, deep)
 		return
 	_bsig = bsig
 	_tb = BLDG_STEP
-	_push_mats(_mix_all(A["bldg"], B["bldg"], k), _mix_all(A["board"], B["board"], k), deep)
-	var ext: Variant = level.get("ext")
-	var kit: Variant = (ext as Object).get("kit") if ext != null and is_instance_valid(ext) else null
-	if kit != null:
-		(kit as Object).call("set_night", night)
+	var buildings:=_mix_all(A["bldg"], B["bldg"], k)
+	jobs.append(func() -> void:
+		var ext: Variant = level.get("ext")
+		var kit: Variant = (ext as Object).get("kit") if ext != null and is_instance_valid(ext) else null
+		if kit != null:
+			(kit as Object).call("set_night", night))
 	var mg := _world_mat("mat_ground")
 	if mg != null:
-		mg.set_shader_parameter("spill", smoothstep(0.45, 0.95, night) * 0.55)
-		mg.set_shader_parameter("pave_dim", smoothstep(0.45, 1.0, night) * 0.22 + rk * 0.20)      # 雨夜路面湿了压暗（不做反射）
-	if _lamps != null:
-		_lamps.call("set_night", night if mood != "old" else 0.0)
+		var lamp:=level.get("sun") as DirectionalLight3D
+		if is_instance_valid(lamp):
+			var solar:=lamp.global_basis.z.normalized()
+			var radius:=lamp.directional_shadow_max_distance if lamp.shadow_enabled else 0.
+			buildings["hb_beam"]=Vector4(solar.x,solar.y,solar.z,radius)
+			buildings["hb_strength"]=.928*(1.-night)*(.997-.48*rk)*smoothstep(.02,.18,solar.y)
+			mg.set_shader_parameter("hb_beam",buildings["hb_beam"])
+			mg.set_shader_parameter("hb_strength",buildings["hb_strength"])
+		mg.set_shader_parameter("hb_rain",rk)
+		mg.set_shader_parameter("spill", smoothstep(0.45, 0.95, night) * 0.68)
+		mg.set_shader_parameter("pave_dim", smoothstep(0.45, 1.0, night) * 0.21 + rk * 0.02)      # SCN-13：雨夜路面不再反光，少压一点，别黑成一片
+	jobs.append(func() -> void:
+		if _lamps != null:
+			_lamps.call("set_night", night if mood != "old" else 0.0))
+	var boards := _mix_all(A["board"], B["board"], k)
+	jobs.append(func() -> void: _push_mats(buildings, boards, deep))
+	_run(jobs, deep)
 
 
 ## 把这套参数灌给所有用到的材质：记着的几份（完整楼 / 体素 / DK 完整楼 / 广告屏）+ DK 以后新建区域要带的那张表 +
@@ -762,23 +897,106 @@ func _push_mats(bp: Dictionary, bd: Dictionary, deep: bool) -> void:
 	if cu != null:
 		bp.merge((cu as Object).get("skin"), true)      # CU-01 高楼墙面贴图 / 受光分档
 		bd.merge((cu as Object).get("screens"), true)   # CU-01 大屏轮播游戏画面
+	var props: Variant = world.get("props")
+	if props != null:
+		_set_all((props as Object).get("board_mat") as ShaderMaterial, bd)
+		var cap: RefCounted=(props as Object).get("shadow_cap")
+		if cap and not cap.is_connected("mask_changed",_mask_changed):
+			cap.connect("mask_changed",_mask_changed)
+			var limits: Texture2D=cap.get("texture")
+			bp["hb_limits"]=limits
+			bp["hb_cuts"]=limits!=null
+	_building_materials(world,bp,deep)
+
+
+## 时间锁定或静止时也响应第一次破坏和重置。后续伤害原位更新同一张纹理。
+func _mask_changed(limits:Texture2D) -> void:
+	var world:Node=level.get("world")
+	# 排着的那轮带的还是旧裁高图，先做完再换新的。
+	_finish_jobs()
+	if world:
+		_building_materials(world,{"hb_limits":limits,"hb_cuts":limits!=null},false)
+		_finish_jobs()
+		var hero:Node=level.get("hero_view")
+		if hero:
+			hero.call("bind_cut_height",limits)
+
+
+func _building_materials(world:Node,bp:Dictionary,deep:bool) -> void:
 	for nm: String in ["mat_bldg", "_mat_intact", "_mat_far"]:
 		_set_all(world.get(nm) as ShaderMaterial, bp)
-	var dkc: Variant = level.get("dk_city")
-	if dkc != null:
-		_set_all((dkc as Object).get("mat_dk") as ShaderMaterial, bp)
+	if _room_views:
+		_room_bldg = bp
 	var dk: Variant = level.get("dk")
+	_sync_dk_params(dk, bp)
+	if deep:
+		_dk_known.clear()
+		_dk_sent = bp.duplicate()
+		_walk(level, bp)
+	elif dk is Node and is_instance_valid(dk):
+		_dk_push(dk, bp)
+
+
+## DK 那一支：公用的几份和建新材质的表上面刚写过，这之后新建的已经是新颜色，所以先列名单、分几帧写也不会漏。
+func _dk_push(dk: Node, bp: Dictionary) -> void:
+	_dk_diff = {}
+	for k: String in bp:
+		if not _dk_sent.has(k) or not is_same(_dk_sent[k], bp[k]):
+			_dk_diff[k] = bp[k]
+	_dk_sent.merge(bp, true)
+	_dk_nodes = dk.find_children("*", "GeometryInstance3D", true, false)
+	_dk_seen = {}
+	_dk_at = 0
+	if _slice:
+		_jobs.push_front(_dk_step)
+	else:
+		_dk_step()
+
+
+func _dk_step() -> void:
+	var end := Time.get_ticks_usec() + DK_STEP_US
+	while _dk_at < _dk_nodes.size():
+		var n: Variant = _dk_nodes[_dk_at]
+		_dk_at += 1
+		if not is_instance_valid(n):
+			continue
+		var m := (n as GeometryInstance3D).material_override as ShaderMaterial
+		if m == null or m.shader == null:
+			continue
+		var id := m.get_instance_id()
+		if _dk_seen.has(id):
+			continue
+		if _dk_known.has(id):
+			_set_all(m, _dk_diff)
+		elif BLDG_SHADERS.has(CityLite.file_of(m.shader)):
+			_set_all(m, _dk_sent)
+		else:
+			continue
+		_dk_seen[id] = true
+		if _slice and Time.get_ticks_usec() >= end:
+			break
+	if _dk_at < _dk_nodes.size():
+		_jobs.push_front(_dk_step)
+		return
+	_dk_known = _dk_seen
+	_dk_seen = {}
+	_dk_nodes = []
+
+
+# 首击或重连只更新新实例的着色器参数，避免为一个新节点重新递归扫描整座城。
+func room_dk_ready() -> void:
+	if _room_views and not _room_bldg.is_empty() and is_instance_valid(level):
+		_sync_dk_params(level.get("dk"), _room_bldg)
+
+
+func _sync_dk_params(dk: Variant, bp: Dictionary) -> void:
+	var dkc: Variant = level.get("dk_city")
+	if is_instance_valid(dkc):
+		_set_all((dkc as Object).get("mat_dk") as ShaderMaterial, bp)
 	if dk != null and is_instance_valid(dk):
 		var qp: Variant = (dk as Object).get("quad_params")
 		if qp is Dictionary:
 			(qp as Dictionary).merge(bp, true)
-	if deep:
-		_walk(level, bp)
-	elif dk is Node and is_instance_valid(dk):
-		_walk(dk, bp)
-	var props: Variant = world.get("props")
-	if props != null:
-		_set_all((props as Object).get("board_mat") as ShaderMaterial, bd)
 
 
 static func _set_all(m: ShaderMaterial, params: Dictionary) -> void:
@@ -791,7 +1009,7 @@ static func _set_all(m: ShaderMaterial, params: Dictionary) -> void:
 func _walk(n: Node, bp: Dictionary) -> void:
 	if n is GeometryInstance3D:
 		var m := (n as GeometryInstance3D).material_override as ShaderMaterial
-		if m != null and m.shader != null and BLDG_SHADERS.has(m.shader.resource_path):
+		if m != null and m.shader != null and BLDG_SHADERS.has(CityLite.file_of(m.shader)):
 			_set_all(m, bp)
 	for ch: Node in n.get_children():
 		_walk(ch, bp)
@@ -800,15 +1018,26 @@ func _walk(n: Node, bp: Dictionary) -> void:
 # ---------- 行道树 ----------
 
 func _trees(frac: float) -> void:
+	var boulevard: Node = level.get("boulevard")
+	if boulevard != null and boulevard.has_method("set_sakura") and bool(boulevard.call("set_sakura", frac)):
+		return
 	var world: Node = level.get("world")
 	var props: Node = world.get("props") if world != null else null
 	if props == null:
 		return
+	# 海岸和新街区把行道树换成了叶片网格，叶片靠它自己的着色器在顶点段展开。这里再盖一层普通材质，树冠会缩成一点，只剩树干。
+	# 单机有主城大道挡在前面，联机涩谷没有，直接改叶片材质的换色比例。
+	var coast: Variant = level.get("coast_view")
+	if is_instance_valid(coast) and (coast as Object).get("mat_city_tree") is ShaderMaterial:
+		((coast as Object).get("mat_city_tree") as ShaderMaterial).set_shader_parameter("sakura", frac)
+		return
 	if _tree_mat == null:
 		var sh := Shader.new()
-		sh.code = TREE_SHADER
+		sh.code = CityLite.street(TREE_SHADER)
+		CityLite.tag(sh)
 		_tree_mat = ShaderMaterial.new()
 		_tree_mat.shader = sh
+		CityLite.join(_tree_mat)
 		_tree_mat.set_shader_parameter("srgb_in", not _compat)
 	_tree_mat.set_shader_parameter("sakura", frac)
 	var far_mat := _tree_mat
@@ -817,6 +1046,7 @@ func _trees(frac: float) -> void:
 	if lod_mat != null:
 		if _tree_far_mat == null:
 			_tree_far_mat = _tree_mat.duplicate() as ShaderMaterial
+			CityLite.join(_tree_far_mat)
 			for k: String in ["lod_far", "lod_fade"]:
 				_tree_far_mat.set_shader_parameter(k, lod_mat.get_shader_parameter(k))
 		_tree_far_mat.set_shader_parameter("sakura", frac)

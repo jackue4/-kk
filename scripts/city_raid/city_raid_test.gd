@@ -92,8 +92,8 @@ func _run() -> void:
 	var sp0: Vector3 = level.call("spawn_point")
 	var sd := Vector2(sp0.x, sp0.z).length()
 	_check(sd > 650.0 and player.global_position.distance_to(sp0) < 3.0, "出生在外城（离路口 %.0f 米，主角就在出生点）" % sd)
-	var mt: Dictionary = level.call("map_tex", player.global_position)
-	_check(mt.has("tex") and mt["tex"] is Texture2D and float(mt.get("span", 0.0)) >= 1900.0, "小地图固定底图（整城 %s 米）" % str(mt.get("span", "?")))
+	var sheet: RefCounted = preload("res://scripts/worldmap/map_host.gd").current.sheet
+	_check(sheet.ready and (sheet.rect as Rect2).size.x >= 4000.0, "地图底图（%s 米）" % str((sheet.rect as Rect2).size))
 	await m.call("_shot", "cr_spawn")
 	# ---------- 挨个刷怪点：每圈先看两处（等级对不对），再找没见过的怪 ----------
 	var want := ["city_crystal", "city_rune", "city_apostle", "city_gunner", "city_bat", "city_phantom", "city_raptor"]

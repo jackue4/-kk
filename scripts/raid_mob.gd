@@ -25,6 +25,7 @@ const BkHit := preload("res://scripts/boss_kit/bk_hit.gd")
 const RING := preload("res://shaders/mob_ring.gdshader")
 const GlitchDeath := preload("res://scripts/glitch_death.gd")      # 2026-12-15 死亡：彩色闪烁 + 电子分解消融（_leave_corpse）
 const DmgPop := preload("res://scripts/dmg_pop.gd")
+const HeroSkin := preload("res://scripts/hero_skin.gd")      # 只借 off_view：在不在画面外
 const Turns := preload("res://scripts/raid_kit/rk_turns.gd")      # 2026-12-16 轮流出手：同时追 / 同时出手的名额
 ## 2026-11-30 受击反馈（用户：「攻击野怪时增加一些明显的受击反馈，比如颜色，特效」）：
 ##   颜色 = 叠加层先白后红（creature_overlay 的 flash / hit_col，FLASH_DECAY 秒数约 0.25）；首领不闪白，打中哪儿哪儿裂（bk_overlay + bk_hit，2026-12-16）；
@@ -336,24 +337,39 @@ func _build_aura() -> void:
 # 骨骼每动一次要重算一遍再传给显卡，二十只怪一起动，网页上光这个就 2 毫秒多
 const ANIM_LOD := 24.0
 var _anim_us := 0
+var _clip_now := ""            # 正循环着的片段；出招 / 受击时清空
+var _rate_now := -1.0
+var _unseen := false           # 手机档：在画面左右两侧或背后，看不见
+# NET-01 的隔帧省算只给手机 / 网页。Vfx.lite 不够：电脑选了低 / 中 / 高档它也开着，那边照旧每帧算
+static var _lean: bool = OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
 
 func _drive_anim(spd: float) -> void:
 	if _anim == null:
 		return
 	var near := player == null or global_position.distance_squared_to(player.global_position) < ANIM_RANGE * ANIM_RANGE
 	var manual := false
+	var gap_us := 48000
+	_unseen = false
 	if near and Vfx.lite and not boss and player != null and player.cam != null:
 		var c3: Camera3D = player.cam.cam
 		var cv := global_position - c3.global_position
 		var cd2 := cv.length_squared()
-		if cd2 > 100.0 and cv.dot(c3.global_basis.z) > 2.0:
-			near = false
+		if cd2 > 100.0:
+			if cv.dot(c3.global_basis.z) > 2.0:
+				near = false
+			elif _lean and state != S.WIND and state != S.STRIKE and state != S.SLAM and HeroSkin.off_view(self, 4.0):
+				near = false      # 画面两侧外面的也停；正要扑过来的不停
+			_unseen = not near
 		manual = cd2 > ANIM_LOD * ANIM_LOD
+		if _lean and cd2 > 1024.0:
+			gap_us = 64000 if cd2 < 2025.0 else 96000      # 32 米外（十几个像素高）一秒十五次，45 米外一秒十次
+	_gap_now = gap_us if manual and near else 0
 	if near and (_anim.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL) != manual:
 		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if manual else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 		_anim_us = Time.get_ticks_usec()
 	if _anim.active != near:
 		_anim.active = near
+		_anim_us = 0      # 刚转进画面 / 走近：隔帧推的这一帧就推，别先露一下旧姿势
 	if not near:
 		return
 	var role := "idle"
@@ -390,20 +406,33 @@ func _drive_anim(spd: float) -> void:
 				span = 1.3 if state == S.SLAM else (1.1 if boss else 0.95)
 				span = clampf(_anim.get_animation(clip).length / span, 0.6, 2.6)
 			_anim.speed_scale = 1.0
+			_rate_now = 1.0
+			_clip_now = ""
 			_anim.play(clip, 0.08, span)
 			_anim.seek(0.0, true)
 	else:
-		if _anim.current_animation != clip:
-			_anim.play(clip, 0.2)
-		_anim.speed_scale = rate
+		if _clip_now != clip or not _anim.is_playing():
+			_clip_now = clip
+			if _anim.current_animation != clip:
+				_anim.play(clip, 0.2)
+		if absf(rate - _rate_now) > 0.004:
+			_rate_now = rate
+			_anim.speed_scale = rate
 	_anim_state = state
 	_anim_role = role
 	_anim_dirty = false
-	if manual:
-		var now := Time.get_ticks_usec()
-		if now - _anim_us > 48000:
-			_anim.advance(minf(float(now - _anim_us) * 1.0e-6, 0.12))
-			_anim_us = now
+	_step_anim()
+
+
+var _gap_now := 0              # 隔多久推一次（微秒）；0 = 不归自己推
+
+func _step_anim() -> void:
+	if _gap_now <= 0:
+		return
+	var now := Time.get_ticks_usec()
+	if now - _anim_us > _gap_now:
+		_anim.advance(minf(float(now - _anim_us) * 1.0e-6, 0.12))
+		_anim_us = now
 
 
 ## 死了：身体留在原地（有死亡动画的接着倒下），整身变成彩色闪烁的纯色剪影、被电子干扰一块块分解掉
@@ -673,6 +702,56 @@ func _ground(x: float, z: float) -> float:
 	return float(floor_fn.call(x, z)) if floor_fn.is_valid() else 0.0
 
 
+# 手机 / 网页：没怎么挪窝的怪不每帧问脚下多高（一次要查地形 + 楼体格子，很贵）。坡上挪 5 厘米、平地上挪 15 厘米、
+# 离主角 30 米外挪 30 厘米就重问，站着不动的六帧问一次（地面会被炸塌）。离目标 8 米内的、扑击、被打飞和首领照旧每帧问
+var _gy := 0.0
+var _gy_flat := false          # 上两次问到的一样高
+var _gy_at := Vector3.INF
+var _gy_n := 0
+
+func _ground_lazy(p: Vector3, dist: float, far: bool) -> float:
+	# 上一帧迈步前探路（_open_to）问的就是这一点：接着用，不问第二遍
+	if _gy_step:
+		_gy_step = false
+		if p.x == _gy_at.x and p.z == _gy_at.z and absf(p.y - _gy_at.y) < 0.2 and state != S.BLOWN:
+			return _gy
+	if _lean and Vfx.lite and not boss and dist > 8.0 and state != S.STRIKE and state != S.BLOWN:
+		_gy_n -= 1
+		if _gy_n > 0 and absf(p.y - _gy_at.y) < 0.2:
+			var dx := p.x - _gy_at.x
+			var dz := p.z - _gy_at.z
+			if dx * dx + dz * dz < (0.09 if far else (0.0225 if _gy_flat else 0.0025)):
+				return _gy
+	_gy_n = 6
+	_gy_at = p
+	var was := _gy
+	_gy = _ground(p.x, p.z)
+	_gy_flat = absf(_gy - was) < 0.001
+	return _gy
+
+
+# 手机 / 网页：迈步前问落点脚下多高，不高出一截就是走得过去；高了、步子大的才走挡墙那条路细问。
+# 这里问得比挡墙宽（头顶多看半米），它说通就一定通。问到的高度留给下一帧落脚用
+var _gy_step := false
+
+func _open_to(p: Vector3, step: Vector3) -> bool:
+	var l2 := step.x * step.x + step.z * step.z
+	if l2 < 1.0e-4:
+		return true
+	if l2 > 0.25:
+		return false
+	var q := p + step
+	var h := _ground(q.x, q.z)
+	if h - p.y > 1.0:
+		return false
+	_gy_flat = absf(h - _gy) < 0.001
+	_gy = h
+	_gy_at = Vector3(q.x, p.y, q.z)
+	_gy_n = 6
+	_gy_step = true
+	return true
+
+
 ## 叫声按模型分九个家族（assets/audio/sfx/mob_<家族>_alert / attack / die）。没写的按体型兜底
 const VOICE := {"crystal_imp": "crystal", "rune_imp": "crystal", "crystal_golem": "giant", "void_apostle": "void", "eye_small": "void", "phantom_swift": "void",
 		"mech_claw": "mech", "mech_gunner": "mech", "mech_hunter": "mech", "mech_welder": "mech", "raptor_mech": "mech", "wolf_grey": "beast", "wolf_sand": "beast",
@@ -708,6 +787,12 @@ func _enter(s: S, dur := 0.0) -> void:
 		_yield_turn(float(_rules[3]))      # 打完了 / 被打断：让给下一只
 	state = s
 	_t = 0.0
+	if _gl_c > 0.0:      # 跟着走的那几帧还没结的时间：冷却照扣，新状态从零计
+		_cd -= _gl_c
+		_slam_cd -= _gl_c
+		_gl_c = 0.0
+		_gl_dt = 0.0
+	_gl_left = 0
 	_dur = dur
 	_anim_dirty = true
 
@@ -847,12 +932,16 @@ func _tick_edge() -> void:
 		_overlay.set_shader_parameter("edge_col", _edge_col)
 
 
+var _glow_now := -1.0
+
 func _tick_flash(dt: float) -> void:
-	_tick_edge()
+	if look_rim > 0.02 or _edge != 0.0:
+		_tick_edge()
 	if _hit != null:
 		_hit.tick(dt, [_overlay] if _overlay != null else [])
-		if _overlay != null:
-			_overlay.set_shader_parameter("flash", _hit.glow)
+		if _overlay != null and _hit.glow != _glow_now:
+			_glow_now = _hit.glow
+			_overlay.set_shader_parameter("flash", _glow_now)
 	if _flash <= 0.0:
 		return
 	_flash = maxf(_flash - dt * FLASH_DECAY, 0.0)
@@ -1066,7 +1155,7 @@ func _hit_player(dmg: float, heavy: bool, dir: Vector3, ranged: bool) -> int:
 		dmg = float(atk_out.call(dmg))
 	var res := -1
 	if player.st == Player.St.GROUND:
-		res = player.melee.receive_attack(self, {"dmg": dmg, "heavy": heavy, "block_pst": 14.0, "hit_pst": 10.0})
+		res = player.melee.receive_attack(self, {"dmg": dmg, "heavy": heavy, "hit_pst": 10.0})
 	elif player.st == Player.St.AIR:
 		res = player.air.receive_attack(self, {"dmg": dmg, "heavy": heavy, "kb": 22.0 if heavy else 6.0, "dir": dir,
 				"contact": player.center(), "ranged": ranged})
@@ -1117,20 +1206,91 @@ func _tick_bolts(dt: float) -> void:
 # ---------- 每帧 ----------
 
 var _idle_acc := 0.0
+var _idle_c := 0.0
+var _idle_g := 0.0             # 这一轮里已经走掉的时间
+var _idle_far := false         # 离主角 32 米外（只有手机 / 网页用）
+# 手机 / 网页：没轮到出手、5 米外绕着 / 追着的怪，隔一帧（26 米外隔两帧）才想一次事；中间那几帧照探好的路往前走、照样转身，
+# 位置和朝向仍是每帧动。挨打、换状态、顿帧、有闪光的当帧就回到逐帧
+var _gl_left := 0              # 还能走几帧
+var _gl_cap := 0.0             # 探好的路还够走多久
+var _gl_dt := 0.0              # 这几帧攒下的时间，下次想事时补给各个计时
+var _gl_c := 0.0
+var _gl_v := Vector3.ZERO
+var _gl_yaw := 0.0
+var _gl_ask := false           # 近得可以要出手机会了
+var _lane_c := 0.0             # 闲逛：探好的路还够走多久、那时候的速度
+var _lane_v := Vector3.ZERO
+var _lane_yaw := 0.0
+var _yaw_now := INF            # 已经写进节点的朝向
+var _body_busy := true         # 身子上一帧不在原样（蓄势下沉 / 受击一扁 / 浮动），要摆回去
+var _body_tilt := true         # 身子还没转正
+var _size_now := 0.0           # 身子现在按多大体型摆着（首领变身 / 复原会改 _size，要当帧跟上）
 
 func _process(dt: float) -> void:
 	# 2026-12-11 PK-01：30 米外闲逛的怪三帧想一次（错开；攒着的时间一起算，走得一样快）
 	if state == S.IDLE and not puppet and brain == null and player != null and _bolts.is_empty():
 		_idle_acc += dt
-		if (Engine.get_process_frames() + get_instance_id()) % 3 != 0 and global_position.distance_squared_to(player.global_position) > 900.0:
-			return
+		if _lean and Vfx.lite:
+			_idle_c = minf(_idle_c + Combat.cdt(dt), _idle_g + Combat.cdt(1.0))      # 三帧一轮，一轮最多算 1/30 秒：远处闲逛的快慢和原来一样
+		if (Engine.get_process_frames() + get_instance_id()) % 3 != 0:
+			if _idle_far:
+				_step_anim()
+				return
+			if global_position.distance_squared_to(player.global_position) > 900.0:
+				return
+		elif _idle_far:
+			# 手机 / 网页：探好的路没走完就只走这一步，走完（最多三分之一秒）再想事。发现距离最远二十几米，早晚一点不影响它认人
+			var go := _idle_c - _idle_g
+			if go <= _lane_c and not Combat.frozen() and global_position.distance_squared_to(player.global_position) > 900.0:      # 主角飞近了当帧就想事
+				_idle_g += go
+				_lane_c -= go
+				global_position += _lane_v * go
+				if absf(angle_difference(_facing, _lane_yaw)) > 0.01:
+					_facing = lerp_angle(_facing, _lane_yaw, 1.0 - exp(-4.0 * go))
+					_yaw_now = _facing
+					rotation.y = _facing
+				_step_anim()
+				return
+		_idle_far = _lean and Vfx.lite and not boss and _legs.is_empty() and global_position.distance_squared_to(player.global_position) > 1024.0
 		dt = _idle_acc
+	else:
+		_idle_c = 0.0
+		_idle_far = false
 	_idle_acc = 0.0
-	var cdt := Combat.cdt(dt)
+	var mdt := Combat.cdt(dt)      # 这一帧要走的时间
+	if _gl_left > 0:
+		# 出手机会照样每帧问（隔帧问的话总被贴身的那只先抢到，出手会变密）；轮到了当帧就想事
+		if _gl_ask and _cd - _gl_c - mdt <= 0.0 and Turns.take(self, _tkey, lv):
+			_turn = true
+			_turn_ms = Time.get_ticks_msec()
+		if state == S.CHASE and not _turn and mdt <= _gl_cap and mdt > 0.0 and _flash <= 0.0 and _punch <= 0.0 and _bolts.is_empty() and not _target_valid():
+			_gl_left -= 1
+			_gl_cap -= mdt
+			_gl_dt += dt
+			_gl_c += mdt
+			global_position += _gl_v * mdt
+			_facing = lerp_angle(_facing, _gl_yaw, 1.0 - exp(-8.0 * mdt))
+			if _facing != _yaw_now:
+				_yaw_now = _facing
+				rotation.y = _facing
+			_step_anim()
+			return
+		_gl_left = 0
+	var cdt := mdt + _gl_c         # 计时、加减速要走的时间
+	if _idle_c > 0.0:
+		cdt = _idle_c              # 攒了几轮的一起结；当中走过的那几步扣掉
+		mdt = _idle_c - _idle_g
+	_idle_c = 0.0
+	_idle_g = 0.0
+	if _gl_c > 0.0:
+		dt += _gl_dt
+		_gl_c = 0.0
+		_gl_dt = 0.0
 	_t += cdt
 	_cd -= cdt
 	_slam_cd -= cdt
-	_tick_bolts(dt)
+	if not _bolts.is_empty():
+		_tick_bolts(dt)
 	if puppet:
 		_tick_puppet(dt)
 		return
@@ -1144,6 +1304,7 @@ func _process(dt: float) -> void:
 			return
 		if bmode == 2:
 			rotation.y = _facing
+			_yaw_now = _facing
 			_tick_flash(dt)
 			_drive_anim(_vel.length())
 			return
@@ -1152,15 +1313,19 @@ func _process(dt: float) -> void:
 	var to := pc - center()
 	var dist := to.length() - hit_radius()
 	var flat := Vector3(to.x, 0.0, to.z)
-	# 身体表面到对方中心的水平距离：追到多近、扑多远都按它（不然身子长的会把人整个盖住）
-	var sdist := flat.length() - body_reach(pc)
-	# 判中用的：身体表面到对方的距离，带上高度差（只看水平的话，对方在头顶几十米也算「贴身」）
-	var sreach := Vector2(maxf(sdist, 0.0), maxf(absf(to.y) - _mid, 0.0)).length()
-	# 起手用的：水平上已经站到身前（追击就停在这儿，不再往人脚底下钻），高度差还在扑得到的范围里（和原来按中心算的出手距离同一个数）
-	var in_front := sdist < KEEP_SURF + 0.9 and absf(to.y) < 2.6 * _size + 0.8
+	var sdist := 0.0
+	var sreach := 0.0
+	var in_front := false
+	if state == S.CHASE or state == S.WIND or state == S.STRIKE:      # 别的状态用不着
+		# 身体表面到对方中心的水平距离：追到多近、扑多远都按它（不然身子长的会把人整个盖住）
+		sdist = flat.length() - body_reach(pc)
+		# 判中用的：身体表面到对方的距离，带上高度差（只看水平的话，对方在头顶几十米也算「贴身」）
+		sreach = Vector2(maxf(sdist, 0.0), maxf(absf(to.y) - _mid, 0.0)).length()
+		# 起手用的：水平上已经站到身前（追击就停在这儿，不再往人脚底下钻），高度差还在扑得到的范围里（和原来按中心算的出手距离同一个数）
+		in_front = sdist < KEEP_SURF + 0.9 and absf(to.y) < 2.6 * _size + 0.8
 	var fdir := flat.normalized() if flat.length_squared() > 0.01 else Vector3.FORWARD
 	var p := global_position
-	var gy := _ground(p.x, p.z)
+	var gy := _ground_lazy(p, dist, dist > 30.0 and not lured)
 	var hover := gy + (2.2 if _float else 0.0)
 	var cols: Array = def["cols"]
 
@@ -1179,7 +1344,7 @@ func _process(dt: float) -> void:
 			w.y = 0.0
 			_vel = w.limit_length(1.0) * _spd * (0.6 if homing else 0.25)
 			if w.length() > 0.5:
-				_facing = lerp_angle(_facing, atan2(-w.x, -w.z), 1.0 - exp(-4.0 * cdt))
+				_facing = lerp_angle(_facing, atan2(-w.x, -w.z), 1.0 - exp(-4.0 * mdt))
 			if not homing and (lured or (dist < (AGGRO * 1.6 if boss else float(_rules[4])) and not player.dun_active)):
 				if boss or Turns.may_join(_prey_id(), lv):
 					_enter(S.CHASE)
@@ -1193,7 +1358,7 @@ func _process(dt: float) -> void:
 					_vel = _vel.move_toward(Vector3.ZERO, 20.0 * cdt)
 					_facing = lerp_angle(_facing, atan2(-fdir.x, -fdir.z), 1.0 - exp(-5.0 * cdt))
 		S.CHASE:
-			_facing = lerp_angle(_facing, atan2(-fdir.x, -fdir.z), 1.0 - exp(-8.0 * cdt))
+			_facing = lerp_angle(_facing, atan2(-fdir.x, -fdir.z), 1.0 - exp(-8.0 * mdt))
 			if roaming:
 				home = p
 			if not boss:
@@ -1302,45 +1467,108 @@ func _process(dt: float) -> void:
 			elif _t >= _dur:
 				_enter(S.STUN, 0.3)
 
+	var at := global_position
+	var at0 := at
 	if not Combat.frozen():
-		var mv := _vel * cdt
-		if Combat.sup_left(self) > 0.0:
+		var mv := _vel * mdt
+		var sup := Combat.sup_left(self) > 0.0
+		if sup:
 			mv *= Combat.SUP_MOVE      # 2026-12-01 神识压制（佛掌 R）：走得慢
+		var lite := _lean and Vfx.lite and not boss
+		var skip := 0
+		if lite and state == S.CHASE and not _turn and brain == null and not lured and not sup \
+				and dist > (30.0 if _float else 5.0) and _flash <= 0.0 and _punch <= 0.0 and not _body_tilt and _legs.is_empty():
+			# 探路一次最多探半米（和挡墙的取样间隔一样），步子大就少跟一帧
+			var l1 := _vel.length() * mdt
+			skip = 2 if dist > 26.0 and l1 < 0.138 else (1 if l1 < 0.217 else 0)
 		if block_fn.is_valid():
-			mv = _unblocked(mv)
-		global_position += mv
-		_keep_apart(cdt, mv)
+			if skip > 0:
+				if not _open_to(at, _vel * (mdt * (1.0 + 1.3 * skip))):
+					skip = 0      # 前面不通：这一帧老老实实贴着墙走
+					mv = _unblocked(mv)
+			elif lite and state == S.IDLE:
+				# 闲逛是朝一个点直走：一次探到半米外，这一段不再问
+				if _lane_c >= mdt and _vel.is_equal_approx(_lane_v):
+					_lane_c -= mdt
+				else:
+					var ahead := clampf(0.49 / maxf(_vel.length(), 0.01), mdt, mdt + 0.3)
+					if _open_to(at, _vel * ahead):
+						_lane_c = ahead - mdt
+						_lane_v = _vel
+						_lane_yaw = atan2(-_vel.x, -_vel.z) if _vel.length_squared() > 0.04 else _facing
+					else:
+						_lane_c = 0.0
+						mv = _unblocked(mv)
+				if sup:
+					_lane_c = 0.0
+			elif not (lite and state != S.BLOWN and _open_to(at, mv)):
+				mv = _unblocked(mv)
+		if skip > 0:
+			_gl_left = skip
+			_gl_ask = dist < (26.0 if _ranged else 14.0)
+			_gl_cap = mdt * 1.3 * skip
+			_gl_v = Vector3(_vel.x, 0.0, _vel.z)
+			_gl_yaw = atan2(-fdir.x, -fdir.z)
+		at += mv
+		# 主角离得远（超出身体最长那一头 + PERSONAL）就不用问要不要分开
+		var me := player.global_position
+		var rx2 := me.x - at.x
+		var rz2 := me.z - at.z
+		var rmax := maxf(maxf(_half_x, _half_z) + _body_off.length(), 0.3) + PERSONAL + 0.01
+		if rx2 * rx2 + rz2 * rz2 < rmax * rmax:
+			global_position = at
+			_keep_apart(cdt, mv)
+			at = global_position
+			at0 = at
 	if state != S.BLOWN:
 		# 贴地 / 悬浮高度
-		var ty := hover if state != S.STRIKE or _float else maxf(global_position.y, gy)
 		if state == S.STRIKE and not _float:
 			_vel.y -= G * cdt
-			global_position.y = maxf(global_position.y, gy)
-		else:
-			global_position.y = lerpf(global_position.y, ty, 1.0 - exp(-8.0 * cdt))
-		if global_position.y < gy:
+			at.y = maxf(at.y, gy)
+		elif absf(hover - at.y) > 0.0005:
+			at.y = lerpf(at.y, hover, 1.0 - exp(-8.0 * cdt))
+		if at.y < gy:
 			# 往下扑（主角在脚下 / 倒在地上）的余势别把身子带进地里：以前收招那零点几秒会沉下去大半米
-			global_position.y = gy
+			at.y = gy
 			_vel.y = maxf(_vel.y, 0.0)
-	rotation.y = _facing
+	if at != at0:
+		global_position = at      # 位置一帧只写一次：每写一次，整副模型的变换都要重推
+	if _facing != _yaw_now:
+		_yaw_now = _facing
+		rotation.y = _facing
 
 	# 简单的肢体摆动：走动时腿前后摆，蓄势时下沉，浮空的上下浮动
-	_phase += cdt * (4.0 + _vel.length() * 1.2)
-	var sw := sin(_phase) * clampf(_vel.length() / maxf(_spd, 1.0), 0.0, 1.0)
-	for i in _legs.size():
-		if _float:
-			_legs[i].rotation.z = sin(_phase * 2.0) * 0.6 * (1.0 if i == 0 else -1.0)   # 扇翅
-		else:
-			_legs[i].rotation.x = sw * (0.7 if i % 2 == 0 else -0.7)
+	var spd_now := _vel.length()
+	_phase += cdt * (4.0 + spd_now * 1.2)
+	if not _legs.is_empty():
+		var sw := sin(_phase) * clampf(spd_now / maxf(_spd, 1.0), 0.0, 1.0)
+		for i in _legs.size():
+			if _float:
+				_legs[i].rotation.z = sin(_phase * 2.0) * 0.6 * (1.0 if i == 0 else -1.0)   # 扇翅
+			else:
+				_legs[i].rotation.x = sw * (0.7 if i % 2 == 0 else -0.7)
 	var squash := 0.0
 	if state == S.WIND or state == S.SLAM:
 		squash = clampf(_t / maxf(_dur, 0.01), 0.0, 1.0) * (0.22 if _anim == null else 0.08)
-	_body.scale = Vector3(1.0 + squash * 0.5, 1.0 - squash, 1.0 + squash * 0.5) * _size
-	_body.position = Vector3(0.0, sin(_phase * 0.5) * 0.12 if _float else 0.0, 0.0)
-	_apply_punch(cdt)
+	# 身子就是原样、上一帧也是原样：不重写
+	var busy := squash > 0.0 or _punch > 0.0 or (_float and not _unseen)
+	if busy or _body_busy or _size != _size_now:
+		_body_busy = busy
+		_size_now = _size
+		_body.scale = Vector3(1.0 + squash * 0.5, 1.0 - squash, 1.0 + squash * 0.5) * _size
+		_body.position = Vector3(0.0, sin(_phase * 0.5) * 0.12 if _float else 0.0, 0.0)
+		_apply_punch(cdt)
 	if state == S.BLOWN:
 		_body.rotation.x += 9.0 * cdt
-	else:
-		_body.rotation.x = lerp_angle(_body.rotation.x, (-0.35 if _anim == null else -0.1) if state == S.STRIKE else 0.0, 1.0 - exp(-12.0 * cdt))
+		_body_tilt = true
+	elif state == S.STRIKE:
+		_body.rotation.x = lerp_angle(_body.rotation.x, -0.35 if _anim == null else -0.1, 1.0 - exp(-12.0 * cdt))
+		_body_tilt = true
+	elif _body_tilt:
+		var tilt := lerp_angle(_body.rotation.x, 0.0, 1.0 - exp(-12.0 * cdt))
+		if absf(angle_difference(tilt, 0.0)) < 0.0005:
+			tilt = 0.0
+			_body_tilt = false
+		_body.rotation.x = tilt
 	_tick_flash(dt)
-	_drive_anim(_vel.length())
+	_drive_anim(spd_now)

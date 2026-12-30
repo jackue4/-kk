@@ -41,7 +41,8 @@ func _run() -> void:
 	var targets := {}
 	var rows := []
 	# 首包集中进入时要限制建模量，随后插值、断流与移除不得把旧代木偶带回来。
-	for id in range(40, 110):
+	const MOB := Sync.PLAYERS
+	for id in range(MOB, MOB + 70):
 		timeline._birth[id] = id
 		var label := Label3D.new()
 		root.add_child(label)
@@ -53,31 +54,31 @@ func _run() -> void:
 	assert(actors._pending.size() == Actors.MAX_PUPPETS)
 	actors._process(0.016)
 	assert(actors._nodes.size() == 1)
-	var peer: Node3D = actors._nodes[40]
+	var peer: Node3D = actors._nodes[MOB]
 	# 模拟收到新的位置帧，未收包时按缓存目标平滑。
 	actors.heartbeat()
-	targets[40] = Vector3(1999, 2, 0)
+	targets[MOB] = Vector3(1999, 2, 0)
 	actors.advance(0.016, tags, targets, timeline, Vector3.ZERO, 2000)
 	assert(peer.global_position.x < 1 and peer.global_position.x > -1)
 	# 模拟收到新的位置帧，未收包时按缓存目标平滑。
 	actors.heartbeat()
-	targets[40] = Vector3(80, 2, 0)
+	targets[MOB] = Vector3(80, 2, 0)
 	actors.advance(0.016, tags, targets, timeline, Vector3.ZERO, 2000)
 	assert(peer.global_position.x == 80)
 	actors.advance(2.0, tags, targets, timeline, Vector3.ZERO, 2000)
-	assert(not peer.is_visible_in_tree() and not tags[40].visible)
+	assert(not peer.is_visible_in_tree() and not tags[MOB].visible)
 	actors.heartbeat()
 	# 断流后回到近处也应直接定位，不能拖着上一帧的残影移动。
-	targets[40] = Vector3(85, 2, 0)
+	targets[MOB] = Vector3(85, 2, 0)
 	actors.advance(0.016, tags, targets, timeline, Vector3.ZERO, 2000)
 	assert(peer.global_position.x == 85)
-	timeline._dead[40] = 1
+	timeline._dead[MOB] = 1
 	actors.advance(0.016, tags, targets, timeline, Vector3.ZERO, 2000)
-	assert(not tags[40].visible)
-	timeline._birth[40] += 1
+	assert(not tags[MOB].visible)
+	timeline._birth[MOB] += 1
 	actors.advance(0.016, tags, targets, timeline, Vector3.ZERO, 2000)
-	assert(not actors._nodes.has(40) and peer.is_queued_for_deletion())
-	actors.forget(41)
-	assert(not actors._pending.has(41))
+	assert(not actors._nodes.has(MOB) and peer.is_queued_for_deletion())
+	actors.forget(MOB + 1)
+	assert(not actors._pending.has(MOB + 1))
 	print("PF42C2 ACTORS PASS")
 	quit()

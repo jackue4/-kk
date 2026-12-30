@@ -260,15 +260,12 @@ func steer_input(i: int, x: float) -> void:
 		_aim["steer"] = true
 
 
-## 3C 软镜头：布镜时往下歪一点、拉远、广一点（看得见几何）；举盾（护体）收近一点
+## 3C 软镜头：布镜时往下歪一点、拉远、广一点（看得见几何）
 func cam_req() -> Dictionary:
 	if not _aim.is_empty():
 		return {"pitch": -0.18, "dist": 1.15, "fov": 4.0, "rate": 5.0}
 	if not _fin.is_empty() or not _cage.is_empty():
 		return {"dist": 1.25, "height": 0.8, "rate": 3.0}
-	var air := player.air
-	if air.state == air.A.GUARD:
-		return {"dist": 0.9, "rate": 5.0}
 	return {}
 
 
@@ -1132,12 +1129,6 @@ func _tick(dt: float) -> void:
 		_cage_tick(cdt)
 	if not _fin.is_empty():
 		_fin_tick(cdt)
-	# 举盾（护体）：盾举到身前
-	var air := player.air
-	if air.state == air.A.GUARD:
-		var b2 := _body()
-		if b2 != null:
-			b2.call("raise", 1.0)
 	_mini_sync()
 	if not _evs.is_empty():
 		var due2: Array = []

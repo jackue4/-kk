@@ -204,7 +204,7 @@ func _run() -> void:
 	await _secs(0.9)
 	await snap("garage3")
 	# ---- 没解锁的车：购买确认 → 解锁动画（按动画自己的时钟拍）----
-	# 自检存档（测试模式每次开机清空，不碰正式档）：先把灵石清到买不起，看拦不拦；再给够灵石买
+	# 自检存档（测试模式每次开机清空，不碰正式档）：先把信用点清到买不起，看拦不拦；再给够信用点买
 	var C: GDScript = load("res://scripts/phone/ph_cars.gd")
 	var P: GDScript = load("res://scripts/raid_profile.gd")
 	var ids2: Array = g.get("ids")
@@ -223,14 +223,14 @@ func _run() -> void:
 	ok("点购买弹确认框", int(g.get("_buy_to")) == 1)
 	await snap("buy_poor")
 	g.call("tap", "buy_ok")
-	ok("灵石不够买不了", not bool(C.call("owned", lk)) and int(g.get("_buy_to")) == 1)
+	ok("信用点不够买不了", not bool(C.call("owned", lk)) and int(g.get("_buy_to")) == 1)
 	var price := int((C.call("of", lk) as Dictionary)["price"])
 	P.call("add_lingshi", price + 5000)
 	await _secs(0.3)
 	await snap("buy")
 	g.call("tap", "buy_ok")
 	ok("买到了", bool(C.call("owned", lk)))
-	ok("扣了灵石", int(P.call("lingshi")) == 5000, "剩 %d" % int(P.call("lingshi")))
+	ok("扣了信用点", int(P.call("lingshi")) == 5000, "剩 %d" % int(P.call("lingshi")))
 	for at3: float in [0.3, 0.5, 0.75, 1.05, 1.3, 1.8]:
 		while float(g.get("_unl_t")) >= 0.0 and float(g.get("_unl_t")) < at3:
 			await get_tree().process_frame

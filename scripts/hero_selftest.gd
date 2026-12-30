@@ -381,7 +381,7 @@ func _parry_test() -> void:
 	var st6: int = player.air.state
 	var r6 := player.air.receive_attack(dummy, {"dmg": 4.0, "dir": Vector3.FORWARD, "heavy": false, "contact": player.center(), "kb": 3.0})
 	var line2 := "苍鸿 剑域连接：第二下 %d、第三下 %d（2 = 招架反斩）、第三下来时的状态 %d（%d = 架势）、已接 %d / %d 下、剩 %.2f 秒" % [r5, r6, st6,
-			int(player.air.A.GUARD), player.air.parry_n, player.air.parry_max, player.air.parry_t]
+			int(player.air.A.PARRY), player.air.parry_n, player.air.parry_max, player.air.parry_t]
 	say(line2)
 	rows.append(line2)
 	check(r5 == 2 and r6 == 2, "剑域只接得住第一下")
@@ -511,7 +511,14 @@ func _wall_test() -> void:
 	# 从 12 米起探，墙外身后那 7 米是一路探过来的空地（对照组摆在那里）
 	var wall_seg: Array = []
 	var wall_dv := Vector3.FORWARD
-	var sp: Vector3 = lv.call("spawn_point")
+	# 搜打撤会把实际出生点随机移到外城，周围未必有合适的楼墙。沿用当前地图的固定起点，仍现场探墙。
+	var level_script := lv.get_script() as Script
+	var anchor: Variant = level_script.get_script_constant_map().get("SPAWN") if level_script != null else null
+	if not anchor is Vector3 or not anchor.is_finite():
+		check(false, "涩谷固定探墙起点 SPAWN 缺失或无效")
+		_end()
+		return
+	var sp: Vector3 = anchor
 	for di in 16:
 		var dv := Vector3.FORWARD.rotated(Vector3.UP, TAU * float(di) / 16.0)
 		for k in range(12, 300):

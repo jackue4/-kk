@@ -3,7 +3,6 @@ extends SceneTree
 
 const Lib := preload("res://_tasks/net_shared/map_points_lib.gd")
 const PACK := "res://content/map_tokyo_tower/"
-const OUT := "res://../artifacts/merge-66e291062-2245/tokyo_lair_gates.json"
 
 
 func _initialize() -> void:
@@ -32,6 +31,12 @@ func _read(mobile: bool, points: Dictionary) -> Array:
 
 
 func _run() -> void:
+	# 旧脚本覆盖过历史合并夹具，复验时必须指定本轮的新文件，避免误把上轮结果当成本轮证据。
+	var output := Lib.arg("out")
+	if not output.is_absolute_path() or FileAccess.file_exists(output):
+		printerr("用 --out=<未占用的绝对路径> 指定本次导出的 JSON")
+		quit(1)
+		return
 	var content := root.get_node("Content")
 	content.call("ensure", "map_tokyo_tower")
 	if not await content.call("wait_ready", "map_tokyo_tower"):
@@ -57,11 +62,17 @@ func _run() -> void:
 	var data := {"mapVersion": desc.map_version, "pointsHash": points.pointsHash,
 			"geometryVersion": points.geometryVersion, "sources": sources, "gates": mobile}
 	var text := JSON.stringify(data, "", true, true)
-	var out := FileAccess.open(ProjectSettings.globalize_path(OUT).simplify_path(), FileAccess.WRITE)
+	var out := FileAccess.open(output, FileAccess.WRITE)
 	if out == null:
 		quit(1)
 		return
 	out.store_string(text + "\r\n")
+	out.flush()
+	var failed := out.get_error() != OK
 	out.close()
+	if failed or FileAccess.get_file_as_string(output) != text + "\r\n":
+		printerr("写入后复读东京阵门失败")
+		quit(1)
+		return
 	print("PF59C2 TOKYO GATES ", text)
 	quit()

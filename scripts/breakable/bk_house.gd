@@ -309,7 +309,7 @@ func _process(dt: float) -> void:
 		restore()
 
 
-## 立刻复原（教学 / 自检重来一遍时也调）
+## 立刻复原（自检重来一遍时也调）
 func restore() -> void:
 	for i in total:
 		if _gone[i] != 0:

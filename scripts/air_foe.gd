@@ -11,13 +11,13 @@ extends Node3D
 ## 头顶有名牌和血条（血条下面一条细的是护体值）。
 ##
 ## —— 和主角同一套攻防规则（数据在 air_moves.gd）——
-## · 护体值 guard_hp：挡一下轻击 -1、重手更多，削光即「破防」（长硬直）；主角蓄力过半的重击 / 瞬身反击直接破开；
+## · 护体值 guard_hp：挡一下轻击 -1、重手更多，削光即「破防」（长硬直）；主角的终结重击 / 瞬身反击直接破开；
 ##   从侧面、背后打进来的（主角的绕身击）护体不算数。不护体一会儿后慢慢回。
 ## · 被打飞（BLOWN）后再挨轻击 = 被按在半空「浮空」（JUGGLE），主角可以接空中连击和终结重击。
 ## · 防无限连：连着挨打硬直越来越短；连挨 _burst_at 下且有罡气就「挣脱」把主角震开；被打飞一段时间后「受身」
 ##   （一套里被打飞的次数越多越快）；浮空连挨 JUGGLE_MAX 下自动脱身。陪练木人（ai_enabled = false）这些都不会，随便打。
-## · AI（_tick_chase）：看主角在干什么来选应对 —— 冲过来 → 护体 / 迎击 / 等着瞬身；蓄力 → 抢攻打断或躲开（水平低的会硬挡而被破防）；
-##   一直护体 → 蓄力重击（红光）破防；露破绽 → 压上去；远了御风突进贴上来或放剑气；把主角打飞 → 瞬身追击往下砸。
+## · AI（_tick_chase）：看主角在干什么来选应对 —— 冲过来 → 护体 / 迎击 / 等着瞬身；
+##   露破绽 → 压上去；远了御风突进贴上来或放剑气；把主角打飞 → 瞬身追击往下砸。
 ##   每种应对都掷骰子（概率随 skill 涨）、有反应冷却，瞬身 / 追击 / 突进还要耗它自己的灵力 mp，所以不会「读指令必中」。
 ## · time_to_hit()：这一下还有多久打到主角 —— 主角的瞬身窗口看这个；出手前 0.14 秒拳头上会闪一下作提示。
 ## 故意不写 class_name：用 preload 引用。
@@ -36,7 +36,7 @@ const Moves := preload("res://scripts/air_moves.gd")
 const CS := preload("res://scripts/combat_stats.gd")      # 2026-11-23：主城飘字按大世界的口径显示（只改显示）
 const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
-enum S { IDLE, CHASE, WINDUP, STRIKE, RECOVER, SHOOT, GUARD, STUN, BLOWN, DOWN, RISE, DEAD, VOLLEY, CLASH, JUGGLE, CRUSH, GRABBED, GRAB, BRAWL }
+enum S { IDLE, CHASE, WINDUP, STRIKE, RECOVER, SHOOT, GUARD, STUN, BLOWN, DOWN, RISE, DEAD, VOLLEY, CLASH, JUGGLE, CRUSH, GRABBED, BRAWL }
 
 const QI := Color(0.95, 0.22, 0.32)
 const DASH_SPD := 38.0        # 御风突进（远处冲过来）的速度
@@ -176,8 +176,6 @@ var _iframe := 0.0
 var _vanish_war := 0          # 最近互相瞬身了几回（越多越难再闪）
 var _vanish_war_t := 0.0
 var _read_cd := 0.0           # 反应冷却：做过一次判断后这么久内不再判断
-var _p_guard_t := 0.0         # 主角已经连着护体多久
-var _blocked_n := 0           # 这一串被主角挡了几下
 var _dashing := false         # 正在御风突进贴上来
 var _dash_cd := 2.0
 var _cue := false             # 这一下的出手提示闪过了
@@ -191,8 +189,6 @@ var _last_res := -1           # 上一下打主角的结果：0 打中 / 1 被�
 var _fast_open := false       # 刚挣脱 / 弹返 / 受身：下一次起手用快的
 var hit_log := {}             # 自检看：挨主角拳脚时自己处在什么状态（状态名 → 次数）
 var no_react := false         # 自检用：不自己护体 / 瞬身（照剧本直接打它的那几项要结果确定）
-var _grab := false            # 这一下出手是擒拿
-var _grab_yaw := 0.0
 var _ungrab := 0.0            # 刚被摔过：这么久内抓不住第二次
 
 
@@ -464,8 +460,6 @@ func state_name() -> String:
 			return "破防"
 		S.GRABBED:
 			return "被擒"
-		S.GRAB:
-			return "抡摔"
 		S.BRAWL:
 			return "拳劲对拼"
 	if _dashing:
@@ -475,6 +469,10 @@ func state_name() -> String:
 
 func _enter(s: S, dur := 0.0) -> void:
 	state = s
+	if _calm:
+		_calm = false
+		if hero != null and hero.skin != null:
+			hero.skin.manual = false      # 骨骼交还给它自己每帧跟
 	_t = 0.0
 	_dur = dur
 	if s == S.GUARD:
@@ -559,7 +557,6 @@ func _reset_fight() -> void:
 	_juggle_n = 0
 	_iframe = 0.0
 	_vanish_war = 0
-	_blocked_n = 0
 	_pursue_n = 0
 	_dashing = false
 	_string = 0
@@ -567,8 +564,6 @@ func _reset_fight() -> void:
 	_vanish_cd = 2.0
 	_dash_cd = 1.5
 	_read_cd = 0.0
-	_p_guard_t = 0.0
-	_grab = false
 	_ungrab = 0.0
 	_roll_burst_at()
 
@@ -668,11 +663,11 @@ func blast_away(from: Vector3, spd: float) -> void:
 	rig.play("f_hurt")
 
 
-## 主角拳脚 / 重击的结算。info 另有：gd 削多少护体值 | brk 破防 | burst 主角挣脱的气浪（挡不了、躲不了）
+## 主角拳脚 / 重击的结算。info 另有：gd 削多少护体值 | brk 破防 | burst 必中（挡不了、躲不了：对拼 / 对波收尾、坠地追击）
 func air_hit(attacker: Node3D, info: Dictionary) -> int:
 	if ally or state == S.DEAD or state == S.CLASH or _iframe > 0.0:
 		return -1   # 队友打不到；飞剑对波相持中、刚挣脱 / 受身的一瞬间谁也打不进来
-	if state == S.BRAWL or state == S.GRABBED or state == S.GRAB:
+	if state == S.BRAWL or state == S.GRABBED:
 		return -1   # 对拼 / 被擒 / 正抡着人：别的攻击打不进来
 	var dir: Vector3 = info.get("dir", Vector3.FORWARD)
 	var heavy: bool = info.get("heavy", false)
@@ -680,7 +675,7 @@ func air_hit(attacker: Node3D, info: Dictionary) -> int:
 	var kb: float = info.get("kb", 3.0)
 	var forced: bool = info.get("burst", false)
 	# 拳劲对拼：自己这一拳也正打向主角、还没打出去 —— 两边的拳头撞在一起，进入高速互殴（air_melee.gd 的 _start_brawl）
-	if state == S.STRIKE and not _hit_done and not _heavy and not _grab and not forced and not heavy and launch == "" \
+	if state == S.STRIKE and not _hit_done and not _heavy and not forced and not heavy and launch == "" \
 			and not bool(info.get("ranged", false)) and ai_enabled and attacker == player and player.air.can_brawl():
 		player.air.start_brawl(self)
 		return -1
@@ -703,7 +698,7 @@ func air_hit(attacker: Node3D, info: Dictionary) -> int:
 			_vel = dir * 2.5
 			_t = maxf(_t - 0.25, 0.0)  # 被压着打：护体再撑一会儿
 			_guard_n += 1
-			# 弹返：连着挡下两下以上，有机会一把震开主角、马上反打 —— 所以打在护体上要变招（绕身 / 蓄力重击），别一直点
+			# 弹返：连着挡下两下以上，有机会一把震开主角、马上反打 —— 所以打在护体上要变招（绕身 / 投技），别一直点
 			if ai_enabled and _guard_n >= 2 and player != null and attacker == player and randf() < 0.2 + 0.4 * skill:
 				_parry()
 			return 1
@@ -763,7 +758,6 @@ func _parry() -> void:
 	player.air.receive_parry(self)
 	_string = randi_range(2, 3) + int(round(skill))
 	_ci = 0
-	_blocked_n = 0
 	_begin_windup(0.14, false)
 
 
@@ -880,7 +874,7 @@ func _try_vanish(big: bool) -> bool:
 
 ## 飞剑 / 法术打中
 func receive_hit(_attacker: Node3D, info: Dictionary) -> int:
-	if ally or state == S.DEAD or state == S.CLASH or _iframe > 0.0 or state == S.BRAWL or state == S.GRABBED or state == S.GRAB:
+	if ally or state == S.DEAD or state == S.CLASH or _iframe > 0.0 or state == S.BRAWL or state == S.GRABBED:
 		return -1
 	var dir: Vector3 = info.get("dir", Vector3.FORWARD)
 	var heavy: bool = info.get("heavy", false)
@@ -938,7 +932,6 @@ func _vanish_behind() -> bool:
 		player.melee.combat_event.emit("foe_vanish", {"pos": center()})
 	_string = 2
 	_ci = 0
-	_blocked_n = 0
 	_begin_windup(0.24, false)
 	return true
 
@@ -960,7 +953,6 @@ func _vanish_stay() -> bool:
 	if player.center().distance_to(center()) < 4.5:
 		_string = 2
 		_ci = 0
-		_blocked_n = 0
 		_begin_windup(0.24, false)
 	return true
 
@@ -1085,7 +1077,7 @@ func _tick_volley(dt: float) -> void:
 	while _volley_acc >= 1.0:
 		_volley_acc -= 1.0
 		_emit_sword(_volley_aim)
-	# 伤害：主角还在落点附近、又没在疾行 / 闪现，才算被剑流打中（护体能挡、瞬身能躲）
+	# 伤害：主角还在落点附近、又没在疾行 / 闪现，才算被剑流打中（瞬身能躲）
 	_volley_tick -= dt
 	if _volley_tick <= 0.0:
 		_volley_tick = 0.3
@@ -1205,7 +1197,7 @@ func _crash(pos: Vector3, normal: Vector3) -> void:
 ## 护体挡不住（就是用来对付护体的）；自己正在出手时抓不住（拳脚克投技）；刚被摔过、无敌中、已经被打飞 / 倒地的也抓不住；
 ## 悬着没防备时按水平有小概率闪开半步
 func grab_by(_p: Node3D) -> bool:
-	if ally or state == S.DEAD or state == S.CLASH or state == S.BRAWL or state == S.GRAB or state == S.GRABBED or is_launched() \
+	if ally or state == S.DEAD or state == S.CLASH or state == S.BRAWL or state == S.GRABBED or is_launched() \
 			or state == S.DOWN or _iframe > 0.0 or _ungrab > 0.0:
 		return false
 	if state == S.WINDUP or state == S.STRIKE:
@@ -1276,42 +1268,6 @@ func grab_release() -> void:
 		_enter(S.STUN, 0.3)
 
 
-## 擒拿（对手用）：主角一直举着护体时的另一个破法。起手和蓄力重击差不多慢，双臂张开、拳上紫光 ——
-## 主角抢先一拳就能打断，瞬身 / 闪开也躲得掉；被擒住之后连点「攻」能挣开（air_melee.gd 的 _grab_tap）
-func _begin_grab() -> void:
-	_begin_windup(0.34, false)
-	_grab = true
-	_string = 1
-	rig.play_keys([[0.2, Poses.get_pose("f_grab_m"), 2]])
-	Vfx.glint(rig.hand_pos(), Color(0.8, 0.5, 1.0), 1.4)
-	Sfx.play("swing_heavy", -8.0, 1.2)
-
-
-## 擒拿的判定：够得着、主角没在出手 / 冲刺 / 无敌 → 擒住，抡一圈半甩出去；否则抓空，收招很长
-func _resolve_grab(dist: float) -> void:
-	_grab = false
-	_string = 0
-	if player == null or dist > STRIKE_R + 0.8 or not player.air.grabbed_by(self):
-		_enter(S.RECOVER, 0.9)
-		rig.play("f_idle")
-		_cd = randf_range(1.2, 1.8)
-		return
-	_enter(S.GRAB, Moves.GRAB_HOLD)
-	_grab_yaw = _facing
-	_vel = Vector3.ZERO
-	rig.play("f_hold")
-
-
-## 主角挣开了：被震退，露出破绽
-func grab_broken() -> void:
-	if state == S.DEAD:
-		return
-	_enter(S.RECOVER, 0.9)
-	_vel = -(Basis(Vector3.UP, _facing) * Vector3.FORWARD) * 8.0
-	rig.play("f_idle")
-	_cd = randf_range(1.2, 1.8)
-
-
 # ---------- 拳劲对拼（高速互殴，规则见 air_moves.gd，主角那边是 air_melee.gd 的 _tick_brawl）----------
 
 func brawl_begin() -> void:
@@ -1355,11 +1311,50 @@ func brawl_end(player_won: bool) -> void:
 
 # ---------- 每帧 ----------
 
+# NET-01 的隔帧省算只给手机 / 网页。Vfx.lite 不够：电脑选了低 / 中 / 高档它也开着，那边照旧每帧算
+static var _lean: bool = OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
+var _lazy_acc := 0.0          # 远处闲逛时攒着没算的时间
+var _pose_acc := 0.0          # 画面外 / 远处隔帧摆姿势时攒着的时间
+var _pose_at := 0             # 上次摆姿势的帧号
+var _yaw_now := INF           # 已经写进节点的朝向
+var _shaken := true           # 身子上一帧被抖偏了，要摆回去
+
+
+## 这一帧摆不摆姿势。手机 / 网页上按离镜头多远隔几帧摆一次（分档比真人的镜像 remote_player 还松一档），画面外的四帧一次；
+## 出招、挨打、对波、突进这些每帧都摆 —— 拳头在哪、什么时候打到都看它。隔帧摆的时候骨骼跟着姿势那一帧走，不再自己另算
+func _pose_due() -> bool:
+	_calm = _lean and Vfx.lite and _flash <= 0.0 and _shake <= 0.0 and not _dashing and (state == S.IDLE or state == S.CHASE or state == S.RECOVER)
+	_pose_gap = 1
+	if not _calm:
+		return true
+	var d2 := player.cam.cam.global_position.distance_squared_to(global_position) if player != null and player.cam != null else 0.0
+	_pose_gap = 1 if d2 < 225.0 else (2 if d2 < 900.0 else (3 if d2 < 4225.0 else 6))
+	if _pose_gap < 4 and HeroSkin.off_view(self, 4.0):
+		_pose_gap = 4
+	return Engine.get_process_frames() - _pose_at >= _pose_gap
+
+
+var _calm := false             # 隔帧摆姿势的状态（只有手机 / 网页）
+var _pose_gap := 1
+var _skin_dt := 0.0
+
+
 func _process(dt: float) -> void:
 	if skill < 0.0:
 		# 第一帧才定：pro / roam 这些是生成它的人在 add_child 之后才填的
 		skill = roam_skill if roam else (0.8 if pro else 0.35)
 		_roll_burst_at()
+	# 手机 / 网页：离主角 30 米外闲逛的，想事和摆动作三帧一次（和怪同一个办法，攒着的时间一起算）；位置每帧照走，不会一顿一顿
+	var step := dt
+	if _lean and roam and not ally and state == S.IDLE and player != null and _shake <= 0.0 and _flash <= 0.0 and _bolts.is_empty():
+		var far := global_position.distance_squared_to(player.global_position)
+		_lazy_acc += dt
+		if far > 900.0 and (Engine.get_process_frames() + get_instance_id()) % 3 != 0:
+			if not Combat.frozen():
+				global_position += _vel * Combat.cdt(dt) * (Combat.SUP_MOVE if Combat.sup_left(self) > 0.0 else 1.0)
+			return
+		dt = _lazy_acc
+	_lazy_acc = 0.0
 	var cdt := Combat.cdt(dt)
 	_t += cdt
 	_cd -= cdt
@@ -1373,7 +1368,8 @@ func _process(dt: float) -> void:
 		_chase_at -= cdt
 		if _chase_at < 0.0:
 			_chase_strike()
-	_tick_bolts(dt)
+	if not _bolts.is_empty():
+		_tick_bolts(dt)
 	_upkeep_fight(cdt)
 	if state == S.DEAD:
 		if _t >= _dur:
@@ -1447,10 +1443,10 @@ func _process(dt: float) -> void:
 			turn = 10.0
 			_vel = _vel.move_toward(Vector3.ZERO, 40.0 * cdt)
 			if not _cue and _dur - _t <= CUE_T:
-				# 出手提示：拳头上一闪（重击是红的）—— 这一刻起按「御」/「闪」就是瞬身
+				# 出手提示：拳头上一闪（重击是红的）—— 这一刻起按「闪」就是瞬身
 				_cue = true
-				var cue_col := Color(0.8, 0.5, 1.0) if _grab else (Color(1.0, 0.3, 0.22) if _charged else Color(1.0, 0.97, 0.9))
-				Vfx.glint(rig.hand_pos(), cue_col, 2.0 if _charged or _grab else 1.2)
+				var cue_col := Color(1.0, 0.3, 0.22) if _charged else Color(1.0, 0.97, 0.9)
+				Vfx.glint(rig.hand_pos(), cue_col, 2.0 if _charged else 1.2)
 				if _charged:
 					Sfx.play("perfect", -10.0, 0.6)
 			if _t >= _dur:
@@ -1467,11 +1463,7 @@ func _process(dt: float) -> void:
 				if _string > 0 and dist < 7.0:
 					var hv := false
 					var chg := false
-					if _blocked_n >= 2 and randf() < 0.3 + 0.5 * skill:
-						hv = true          # 被挡了两下以上 = 他在龟缩：换蓄力重击破防
-						chg = true
-						_string = 1
-					elif _string == 1 and randf() < 0.4 + 0.5 * skill:
+					if _string == 1 and randf() < 0.4 + 0.5 * skill:
 						hv = true          # 收尾换重击把人打飞：上一下打实了就是连上的，没打实只能蓄力出
 						chg = _last_res != 0
 					_begin_windup(lerpf(0.18, 0.1, skill), hv, chg)
@@ -1501,13 +1493,7 @@ func _process(dt: float) -> void:
 			var leave := _t >= _dur
 			if ai_enabled and player != null and not leave:
 				var pa := player.air
-				if pa.charging_at(self) and _read_cd <= 0.0:
-					# 看见他在蓄力（护体挡不住）：水平高的会松开护体去抢攻 / 躲开
-					_read_cd = lerpf(0.5, 0.2, skill)
-					if randf() < 0.2 + 0.65 * skill:
-						leave = true
-						_cd = 0.0
-				elif _t > 0.45 and not pa.busy():
+				if _t > 0.45 and not pa.busy():
 					leave = true       # 他没在打：不白举着
 					_cd = minf(_cd, 0.3)
 			if leave:
@@ -1527,25 +1513,6 @@ func _process(dt: float) -> void:
 				_enter(S.STUN, 0.3)
 			elif _dragon_held and _t > 6.0:
 				dragon_hold(false)      # 保险：叼太久没下文就自己松开
-		S.GRAB:
-			# 擒住了主角：抡一圈半甩出去；这段时间主角连点「攻」能挣开
-			_vel = Vector3.ZERO
-			if player == null or player.air.state != player.air.A.GRABBED:
-				_enter(S.RECOVER, 0.8)
-				rig.play("f_idle")
-			else:
-				_facing = _grab_yaw - TAU * 1.5 * clampf(_t / Moves.GRAB_HOLD, 0.0, 1.0)
-				var hd := Basis(Vector3.UP, _facing) * Vector3.FORWARD
-				player.air.grab_hold(center() + hd * 1.5 + Vector3.UP * 0.1)
-				if _t >= _dur:
-					var gy := float(floor_fn.call(global_position.x, global_position.z)) if floor_fn.is_valid() else 0.0
-					var td := (hd * 0.4 + Vector3.DOWN).normalized() if global_position.y - gy > 4.0 else (hd + Vector3.UP * 0.2).normalized()
-					player.air.thrown(self, td, 40.0, 16.0 * dmg_mul)
-					Vfx.shockwave(center() + hd, td, qi, 1.8)
-					Sfx.play("swing_heavy", -3.0, 0.8)
-					_enter(S.RECOVER, 0.6)
-					rig.play("f_sm")
-					_cd = randf_range(1.0, 1.6)
 		S.BRAWL:
 			# 拳劲对拼：站位、出拳都由主角那边带着（brawl_place / brawl_punch）；他那边没在对拼了就收手
 			_vel = Vector3.ZERO
@@ -1589,14 +1556,19 @@ func _process(dt: float) -> void:
 				_enter(S.CHASE if ai_enabled and in_air else S.IDLE)
 				_cd = 0.8
 
+	var at0 := global_position
+	var at := at0
 	if not Combat.frozen():
-		global_position += _vel * cdt * (Combat.SUP_MOVE if Combat.sup_left(self) > 0.0 else 1.0)      # 2026-12-01 神识压制（佛掌 R）：走得慢
-	var fy := float(floor_fn.call(global_position.x, global_position.z)) if floor_fn.is_valid() else 0.0
-	if global_position.y < fy and state != S.BLOWN:
-		global_position.y = fy
+		at += _vel * Combat.cdt(step) * (Combat.SUP_MOVE if Combat.sup_left(self) > 0.0 else 1.0)      # 2026-12-01 神识压制（佛掌 R）：走得慢
+	if state != S.BLOWN:
+		at.y = maxf(at.y, float(floor_fn.call(at.x, at.z)) if floor_fn.is_valid() else 0.0)
+	if at != at0:
+		global_position = at
 	if turn > 0.0:
 		_facing = lerp_angle(_facing, want_yaw, 1.0 - exp(-turn * cdt))
-	visual.rotation.y = _facing
+	if _facing != _yaw_now:
+		_yaw_now = _facing
+		visual.rotation.y = _facing
 
 	# 整身姿态：招式里的俯仰 / 自转 + 击飞翻滚 + 倒地平躺
 	if state == S.BLOWN:
@@ -1606,28 +1578,43 @@ func _process(dt: float) -> void:
 	elif state != S.DOWN:
 		_tumble = lerp_angle(_tumble, 0.0, 1.0 - exp(-14.0 * cdt))
 	_pitch = lerpf(_pitch, want_pitch, 1.0 - exp(-16.0 * cdt))
-	var p := rig.cur
-	spin.rotation = Vector3(-float(p["bp"]) + _pitch - _tumble, float(p["by"]), float(p["br"]))
 	if state == S.DOWN:
 		spin.position.y = lerpf(spin.position.y, 0.3, 1.0 - exp(-20.0 * cdt))
-	else:
+	elif absf(spin.position.y - BODY_Y) > 0.0005:
 		spin.position.y = lerpf(spin.position.y, BODY_Y, 1.0 - exp(-10.0 * cdt))
 
-	hero.stream_add = clampf(_vel.length() / 20.0, 0.0, 1.0)
-	hero.animate(cdt, 0.0, 0.0, false, true)
-	rig.update(cdt)
-	rig.apply(cdt)
+	_pose_acc += cdt
+	_skin_dt += dt
+	if _pose_due():
+		var p := rig.cur
+		spin.rotation = Vector3(-float(p["bp"]) + _pitch - _tumble, float(p["by"]), float(p["br"]))
+		hero.stream_add = clampf(_vel.length() / 20.0, 0.0, 1.0)
+		hero.animate(_pose_acc, 0.0, 0.0, false, true)
+		var rdt := _pose_acc if rig.time() > 0.0 else cdt      # 刚换的招式从这一帧起算，先前攒的不算它的
+		rig.update(rdt)
+		rig.apply(_pose_acc)
+		var sk := hero.skin
+		if sk != null and (_calm or sk.manual):
+			sk.manual = _calm
+			if _calm:
+				sk.tick(_skin_dt, _pose_gap >= 6)
+		_skin_dt = 0.0
+		_pose_acc = 0.0
+		_pose_at = Engine.get_process_frames()
 	_flash = maxf(_flash - dt * 7.0, 0.0)
 	hero.set_flash(_flash)
 	if _shake > 0.0:
 		_shake -= minf(dt, Combat.MAX_DT)
 		visual.position = Vector3(randf_range(-0.05, 0.05), 0.0, randf_range(-0.05, 0.05))
-	else:
+		_shaken = true
+	elif _shaken:
+		_shaken = false
 		visual.position = Vector3.ZERO
-	SlimBar3D.set_k(_bar, hp / hp_max)
-	var gr := guard_ratio()
-	_gbar.visible = _bar.visible and (gr < 0.999 or state == S.GUARD)
-	SlimBar3D.set_k(_gbar, gr)
+	if _bar.layers != 0:      # 敌人头顶这两条不画（血在目标牌上），不用推
+		SlimBar3D.set_k(_bar, hp / hp_max)
+		var gr := guard_ratio()
+		_gbar.visible = _bar.visible and (gr < 0.999 or state == S.GUARD)
+		SlimBar3D.set_k(_gbar, gr)
 	_trail.time_scale = Combat.time_scale()
 
 
@@ -1723,7 +1710,6 @@ func _upkeep_fight(cdt: float) -> void:
 		if _vanish_war_t <= 0.0:
 			_vanish_war = 0
 	if player != null and player.air != null:
-		_p_guard_t = _p_guard_t + cdt if player.air.guarding() else 0.0
 		if _pursue_n > 0 and not player.air.is_blown():
 			_pursue_n = 0
 	if _dashing and state != S.CHASE:
@@ -1761,28 +1747,12 @@ func _tick_chase(to: Vector3, dist: float, cdt: float) -> void:
 			_dashing = false
 			_string = 2
 			_ci = 0
-			_blocked_n = 0
 			_begin_windup(0.14, false)
 			return
 		# 其余：没反应过来（或者等他打到跟前再瞬身，见 air_hit 里的 _try_vanish）
 	elif not rushing:
 		_guard_roll = false
-	# —— 主角在蓄力（重击护体挡不住）：抢攻打断，或者横着拉开；水平低的会傻傻地硬挡 ——
-	if duel and _read_cd <= 0.0 and dist < 16.0 and pa.charging_at(self):
-		_read_cd = lerpf(0.6, 0.25, skill)
-		var r2 := randf()
-		if r2 < 0.25 + 0.5 * skill and dist < 6.5:
-			_string = 2
-			_ci = 0
-			_blocked_n = 0
-			_begin_windup(0.12, false)
-			return
-		if r2 > 0.55 + 0.4 * skill:
-			_enter(S.GUARD, 1.0)
-			rig.play("f_guard")
-			return
-		_cd = maxf(_cd, 0.5)
-	# —— 主角露着破绽（被破防 / 聚气 / 打空了在收招）：压上去 ——
+	# —— 主角露着破绽（打空了在收招）：压上去 ——
 	if duel and _read_cd <= 0.0 and pa.is_open():
 		_read_cd = 0.6
 		if randf() < 0.3 + 0.6 * skill:
@@ -1847,26 +1817,15 @@ func _tick_chase(to: Vector3, dist: float, cdt: float) -> void:
 			_cd = 0.25
 			return
 		_ci = 0
-		_blocked_n = 0
 		_last_res = -1
-		var hv := false
-		if duel and _p_guard_t > 0.6 and randf() < 0.3 + 0.55 * skill:
-			if randf() < 0.45:
-				_begin_grab()      # 他一直举着护体：擒拿（另一半时候是蓄力重击）
-				_fast_open = false
-				return
-			hv = true          # 他一直举着护体：直接蓄力重击破防
-			_string = 1
-		else:
-			_string = randi_range(2, 3) + int(round(2.0 * skill))    # 魔修两三下，真人陪练四五下
-		_begin_windup(0.16 if _fast_open else lerpf(0.42, 0.34, skill), hv)
+		_string = randi_range(2, 3) + int(round(2.0 * skill))    # 魔修两三下，真人陪练四五下
+		_begin_windup(0.16 if _fast_open else lerpf(0.42, 0.34, skill), false)
 		_fast_open = false
 
 
-## heavy = 重击（把人打飞）。charged = 蓄力出的：多蓄 0.3 秒、拳上红光、护体挡不住（破防）——
-## 用来对付护体，起手慢，会被轻击打断 / 瞬身躲开；不蓄力的重击只出现在连段里上一下打实之后，是连上的收尾
+## heavy = 重击（把人打飞）。charged = 蓄力出的：多蓄 0.3 秒、拳上红光、招架架势也架不住（破防）——
+## 起手慢，会被轻击打断 / 瞬身躲开；不蓄力的重击只出现在连段里上一下打实之后，是连上的收尾
 func _begin_windup(dur: float, heavy: bool, charged := true) -> void:
-	_grab = false
 	_heavy = heavy
 	_charged = heavy and charged
 	_cue = false
@@ -1888,9 +1847,7 @@ func _start_strike(to: Vector3, dist: float) -> void:
 	_hit_done = false
 	_hit_t = 0.085
 	_alt = not _alt
-	if _grab:
-		_hit_t = 0.1       # 擒拿：探手去抓（姿势在起手时已经摆好）
-	elif _heavy:
+	if _heavy:
 		rig.play("f_sm")
 	else:
 		# 连段：冲拳 → 摆拳 → 蹬踢 → 回旋踢，用的就是主角那套招（招式表 air_moves.gd）
@@ -1907,9 +1864,6 @@ func _start_strike(to: Vector3, dist: float) -> void:
 
 func _resolve_strike(dist: float) -> void:
 	_last_res = -1
-	if _grab:
-		_resolve_grab(dist)
-		return
 	if player == null or dist > STRIKE_R + 0.8:
 		return
 	# 2026-11-24 REG（F_combat 请求 c）：新图里隔着楼墙 / 楼板够得着也打不着，同主角的 air_melee._seen（非新图恒为 true，老规矩不变）
@@ -1924,13 +1878,12 @@ func _resolve_strike(dist: float) -> void:
 	elif _heavy and skill > 0.6:
 		# 重击收尾：前 / 上 两种去向
 		kd = (dir + Vector3.UP * (0.9 if randf() < 0.45 else 0.15)).normalized()
-	# 重击（红光）= 蓄力重击：护体挡不住（brk），只能瞬身 / 闪开 / 抢先一拳打断
+	# 重击（红光）= 蓄力重击：招架架势架不住（brk），只能瞬身 / 闪开 / 抢先一拳打断
 	var res: int = _hit_player({"dmg": 15.0 if _heavy else (5.0 if pro else 7.0), "heavy": _heavy, "brk": _charged,
 			"kb": 26.0 if _heavy else 6.0, "dir": kd, "contact": center() + dir * 0.9})
 	_last_res = res
 	if res == 1:
 		_vel = -dir * 3.0
-		_blocked_n += 1
 	elif res == 0 and _heavy:
 		Vfx.shockwave(center() + dir * 0.9, kd, qi, 1.6)
 		# 把人打飞了：瞬身追上去往下砸（耗灵力；一轮最多追一两次）

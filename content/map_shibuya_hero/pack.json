@@ -1,0 +1,11 @@
+{
+	"id": "map_shibuya_hero",
+	"version": "dev",
+	"kind": "mixed",
+	"deps": [],
+	"required": [
+		"data/walk.bin"
+	],
+	"owner": "涩谷城市战",
+	"note": "精品楼外观。保留 map_shibuya 下的烘焙源和导入路径，由导出器分包，仅在启用本模块时挂载。"
+}

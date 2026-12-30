@@ -2,8 +2,8 @@ extends RefCounted
 ## 局内 HUD 的画法小工具（2026-12-08「晴空漫画」全游戏界面换风格，局内 = 暗底）。
 ## 大世界搜打撤（raid_hud.gd）、物品格 / 拾取卡（item_view.gd）、获得提示（loot_feed_row.gd）、剑冢 Boss（boss_hud.gd）、
 ## 擂台（arena_duel.gd）、斗法场（brawl_level.gd）共用。规范见 _tasks/vivid/STYLE.md：压在 3D 画面上的东西一律
-## 深色斜切片（VK.GLASS）+ 细白边 + 白字、硬投影不糊；场景上直接写的字加墨描边；斜切统一往右倾；
-## 颜色语义：蓝 = 自己 / 结构、粉 = 敌方 / 危险、黄绿 = 强调 / 前沿、黄 = 奖励、青 = 好消息。
+## 黑胶囊 / 圆角卡（VK.GLASS）+ 外面一圈半透深边 + 白字；场景上直接写的字加墨描边；
+## 颜色语义：蓝 = 主题色 / 自己，红 = 敌方 / 危险，黄 = 奖励，青 = 好消息。
 ## 这里只放静态的画法（深色斜卡、黑底名签、品阶小签、缓动）；会动的零件（提示条、题名、播报、名签、信息牌）在 hud_kit_raid_nodes.gd
 ## （GDScript 的内部类调不到外层的静态函数，所以拆成两个文件：那边 preload 这边）。
 ## 故意不写 class_name：const HK := preload("res://scripts/vivid/hud_kit_raid.gd")。
@@ -12,27 +12,26 @@ const VK := preload("res://scripts/vivid/vk.gd")
 
 ## 场景上的字的墨描边
 const OUT := Color(0.06, 0.07, 0.11, 0.95)
-## 局内深色卡的斜度（比局外的 VK.SKEW 小一点：条 / 卡都很扁，斜太多两头尖得难看）
+## 圆头两边的留白系数（留白 = 高 × K）；以前是斜度
 const K := 0.16
 
 
-## 深色斜切卡：硬投影 + GLASS 底 + 左边一道 accent 色条 + 细白边。返回卡的多边形（调用方再往里画东西 / 裁剪高光）
-static func glass(ci: CanvasItem, r: Rect2, accent := VK.BLUE, k := K, a := 1.0, line_a := 0.2, stripe_w := 6.0) -> PackedVector2Array:
+## 深色卡：半透深边 + GLASS 底 + 左边一根 accent 小圆柱。返回卡的多边形（调用方再往里画东西 / 裁剪高光）
+static func glass(ci: CanvasItem, r: Rect2, accent := VK.BLUE, k := K, a := 1.0, _line_a := 0.2, stripe_w := 6.0) -> PackedVector2Array:
 	var pts := VK.para(r, k)
 	VK.fill(ci, VK.shift(pts, Vector2(4.0, 5.0)), Color(0.0, 0.0, 0.0, 0.32 * a))
 	VK.fill(ci, pts, Color(VK.GLASS.r, VK.GLASS.g, VK.GLASS.b, VK.GLASS.a * a))
 	if accent.a > 0.0 and stripe_w > 0.0:
-		VK.fill(ci, band(r, k, 0.0, stripe_w), Color(accent, accent.a * a), false)
-	if line_a > 0.0:
-		VK.outline(ci, pts, Color(1.0, 1.0, 1.0, line_a * a), 1.5)
+		VK.fill(ci, band(r, k, 0.0, stripe_w), Color(accent, accent.a * a))
 	return pts
 
 
-## 贴着左斜边的一条带子：从左缘往里 off 开始、宽 w（跟着斜边走）
-static func band(r: Rect2, k: float, off: float, w: float) -> PackedVector2Array:
-	var d := r.size.y * k
-	return PackedVector2Array([r.position + Vector2(d + off, 0.0), r.position + Vector2(d + off + w, 0.0),
-			Vector2(r.position.x + off + w, r.end.y), Vector2(r.position.x + off, r.end.y)])
+## 贴着左边的一根小圆柱（高的卡片只画在上面一行的高度里）
+static func band(r: Rect2, _k: float, off: float, w: float) -> PackedVector2Array:
+	var q := minf(VK.auto_rad(r.size.y), r.size.y * 0.5)
+	var h := minf(r.size.y * 0.44, 30.0)
+	var y := r.get_center().y if r.size.y <= VK.CAPSULE_H else r.position.y + 14.0 + h * 0.5
+	return VK.rr(Rect2(Vector2(r.position.x + maxf(q * 0.42, 7.0) + off, y - h * 0.5), Vector2(minf(w, 5.0), h)), 2.5)
 
 
 ## 黑底斜签（名字 / 题签）：硬投影 + 墨底 + 细白边 + 得意黑白字。返回占的宽
@@ -43,7 +42,6 @@ static func name_tag(ci: CanvasItem, pos: Vector2, s: String, fs: int, h: float,
 	var pts := VK.para(r)
 	VK.fill(ci, VK.shift(pts, Vector2(3.0, 4.0)), Color(0.0, 0.0, 0.0, 0.35 * a))
 	VK.fill(ci, pts, Color(bg, bg.a * a))
-	VK.outline(ci, pts, Color(1.0, 1.0, 1.0, 0.24 * a), 1.2)
 	VK.text(ci, f, s, r.get_center().x, r.get_center().y, fs, Color(fg, fg.a * a), 1)
 	return w
 

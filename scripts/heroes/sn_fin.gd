@@ -1,5 +1,5 @@
 extends "res://scripts/heroes/sn_art.gd"
-## 拳觉醒终结「陨日」的画面（2026-12-15，_tasks/fist_skills/DESIGN.md）。节奏和画法参考剑的「一剑开天门」（heroes/cg_gate.gd）：
+## 拳觉醒终结「陨日」的画面（2026-12-15，_tasks/fist_skills/DESIGN.md）。节奏和画法参考剑的「一剑开天门」旧版（12-28 已换掉）：
 ##   T_UP     蹬地冲天：脚下一圈激波、地裂，一道金红的光柱跟着人拔上去
 ##   T_APEX   悬在半空：天压成深靛，人背后一轮太阳亮起来
 ##   T_S1~S3  三段蓄力：日冕一次比一次长、光环绕着旋、四面八方的阳光收到拳头上
@@ -60,6 +60,11 @@ static func make(at: Vector3, apex_at: Vector3, land_at: Vector3, dir: Vector3, 
 	n.set("life", T_END)
 	n.call("_set_fwd", dir)
 	return n
+
+
+## 本人的终结跟着技能脚本的时钟走、会被打断；别人的放出去就不管了
+func _free() -> bool:
+	return not local
 
 
 ## 人这一刻该在哪（技能脚本的走位和别人机器上的画面用同一条路线）
@@ -163,12 +168,12 @@ func _up_fx() -> void:
 		g.y = fy if c.y - fy < 5.0 else c.y - 0.95
 	var flat := Basis(fwd, _side, Vector3.UP)
 	for i in 2:
-		_glow({"sh": "arc", "pos": g + Vector3.UP * (0.4 + 1.4 * float(i)), "s0": 2.0, "s1": 22.0 - 8.0 * float(i), "t0": t + 0.05 * float(i), "grow": 0.32, "fade": 0.2, "basis": flat, "pal": AIR, "prio": 2,
+		_puff({"sh": "arc", "pos": g + Vector3.UP * (0.4 + 1.4 * float(i)), "s0": 2.0, "s1": 22.0 - 8.0 * float(i), "t0": t + 0.05 * float(i), "grow": 0.32, "fade": 0.2, "basis": flat, "pal": AIR, "prio": 2,
 				"p": {"arc": 1.0, "radius": 0.9, "thick": 0.06}})
 	# 穿上去的一圈圈音障
 	for i in 5:
 		var f := 0.2 + 0.18 * float(i)
-		_glow({"sh": "arc", "pos": c.lerp(apex, f), "s0": 1.5, "s1": 9.0 + 2.0 * float(i), "t0": t + 0.02 + 0.05 * float(i), "grow": 0.26, "fade": 0.24, "basis": flat, "pal": AIR, "a": 0.85, "prio": 2,
+		_puff({"sh": "arc", "pos": c.lerp(apex, f), "s0": 1.5, "s1": 9.0 + 2.0 * float(i), "t0": t + 0.02 + 0.05 * float(i), "grow": 0.26, "fade": 0.24, "basis": flat, "pal": AIR, "a": 0.85, "prio": 2,
 				"p": {"arc": 1.0, "radius": 0.88, "thick": 0.06}})
 	_rise = [_wavefx({"base": g, "dir": Vector3.UP, "len": 2.0, "wid": 7.0, "open": 0.05, "over": 0.5, "rise": 0.0, "hold": 0.4, "fade": 0.35, "prio": 0, "p": {"w0": 0.6, "w1": 0.1, "curve": 0.6, "flow": 9.0, "jag": 0.5, "tip": 0.95}}),
 			_wavefx({"base": g, "dir": Vector3.UP, "len": 2.0, "wid": 2.4, "open": 0.05, "rise": 0.0, "hold": 0.34, "fade": 0.28, "prio": 1, "p": {"w0": 0.5, "w1": 0.16, "curve": 0.6, "flow": 14.0, "jag": 0.2, "white": 0.7, "tip": 0.95}})]
@@ -203,16 +208,16 @@ func _stage_fx(i: int) -> void:
 		var tilt := randf_range(-0.25, 0.25)
 		var out := (_side * cos(a) + Vector3.UP * sin(a) + fwd * tilt).normalized()
 		var ln := randf_range(8.0, 14.0) * k
-		_wavefx({"base": p - fwd * 3.0 + out * 4.0, "dir": out, "len": ln, "wid": ln * 0.26, "t0": t + randf() * 0.06, "open": 0.05, "over": 0.4, "rise": 0.12, "hold": 0.05, "fade": 0.3, "prio": -4,
+		_gust({"base": p - fwd * 3.0 + out * 4.0, "dir": out, "len": ln, "wid": ln * 0.26, "t0": t + randf() * 0.06, "open": 0.05, "over": 0.4, "rise": 0.12, "hold": 0.05, "fade": 0.3, "prio": -4,
 				"p": {"w0": 0.7, "w1": 0.0, "curve": 0.7, "flow": 6.0, "jag": 0.5, "alpha": 0.9}})
 	var s0 := randf()
-	_glow({"sh": "arc", "pos": p, "s0": 4.0, "s1": 12.0 * k, "grow": 0.3, "fade": 0.22, "spin": [s0, s0 + 1.1], "a": 0.95, "prio": 2, "p": {"arc": 0.45, "radius": 0.74, "thick": 0.28}})
-	_glow({"pos": p + fwd * 0.4, "s0": 2.0, "s1": 9.0 * k, "grow": 0.07, "hold": 0.08, "fade": 0.24, "star": 1.0, "soft": 7.0, "prio": 3})
-	_glow({"sh": "arc", "pos": p, "s0": 26.0 * k, "s1": 1.5, "grow": 0.28, "fade": 0.03, "ein": true, "a": 0.8, "prio": 2, "p": {"arc": 1.0, "radius": 0.9, "thick": 0.04}})
+	_puff({"sh": "arc", "pos": p, "s0": 4.0, "s1": 12.0 * k, "grow": 0.3, "fade": 0.22, "spin": [s0, s0 + 1.1], "a": 0.95, "prio": 2, "p": {"arc": 0.45, "radius": 0.74, "thick": 0.28}})
+	_puff({"pos": p + fwd * 0.4, "s0": 2.0, "s1": 9.0 * k, "grow": 0.07, "hold": 0.08, "fade": 0.24, "star": 1.0, "soft": 7.0, "prio": 3})
+	_puff({"sh": "arc", "pos": p, "s0": 26.0 * k, "s1": 1.5, "grow": 0.28, "fade": 0.03, "ein": true, "a": 0.8, "prio": 2, "p": {"arc": 1.0, "radius": 0.9, "thick": 0.04}})
 	for j in (3 if lite else 6):
 		var a2 := randf() * TAU
 		var o2 := (_side * cos(a2) + Vector3.UP * absf(sin(a2)) * 1.2 - fwd * 0.7).normalized()
-		_glow({"beam_a": p, "beam_b": p + o2 * 60.0, "wid": 1.6 * k, "t0": t + randf() * 0.08, "grow": 0.1, "hold": 0.04, "fade": 0.2, "c_in": Color(1.0, 0.93, 0.72), "a": 0.7, "prio": -3})
+		_puff({"beam_a": p, "beam_b": p + o2 * 60.0, "wid": 1.6 * k, "t0": t + randf() * 0.08, "grow": 0.1, "hold": 0.04, "fade": 0.2, "c_in": Color(1.0, 0.93, 0.72), "a": 0.7, "prio": -3})
 	_embers(p, {"n": 50 + 20 * i, "life": 0.42, "shot": true, "ring": 9.0 * k, "pull": 100.0 * k, "size": 1.1})
 	Vfx.space_ring(p, 5.0 + 2.0 * float(i), SUN["out"], 0.4, 0.08 + 0.02 * float(i))
 	Sfx.play("fist_charge", -8.0 + float(i), 0.95 + 0.1 * float(i))
@@ -235,9 +240,9 @@ func _dive_fx() -> void:
 			_trail.append([_silk({"base": p, "dir": back + o * 0.18, "len": 24.0, "wid": 12.0, "open": 0.06, "rise": 0.08, "hold": hold, "fade": 0.2, "prio": -1,
 					"p": {"base_w": 0.05, "spread": 0.7, "curve": 0.6, "flow": 7.0, "tip": 0.4}}), 1.5])
 	# 拳头前面顶着的一面弓形激波
-	_glow({"sh": "arc", "pos": p, "s0": 2.0, "s1": 17.0, "grow": 0.2, "fade": 0.12, "basis": Basis(ax[0], ax[1], back), "pal": AIR, "prio": 2, "p": {"arc": 1.0, "radius": 0.9, "thick": 0.06}})
+	_puff({"sh": "arc", "pos": p, "s0": 2.0, "s1": 17.0, "grow": 0.2, "fade": 0.12, "basis": Basis(ax[0], ax[1], back), "pal": AIR, "prio": 2, "p": {"arc": 1.0, "radius": 0.9, "thick": 0.06}})
 	for i in 4:
-		_glow({"sh": "arc", "pos": apex.lerp(land, 0.2 + 0.2 * float(i)), "s0": 2.0, "s1": 12.0, "t0": t + 0.05 + 0.045 * float(i), "grow": 0.2, "fade": 0.2, "basis": Basis(ax[0], ax[1], back), "pal": AIR,
+		_puff({"sh": "arc", "pos": apex.lerp(land, 0.2 + 0.2 * float(i)), "s0": 2.0, "s1": 12.0, "t0": t + 0.05 + 0.045 * float(i), "grow": 0.2, "fade": 0.2, "basis": Basis(ax[0], ax[1], back), "pal": AIR,
 				"a": 0.85, "prio": 2, "p": {"arc": 1.0, "radius": 0.88, "thick": 0.07}})
 	Vfx.space_ring(p, 14.0, SUN["out"], 0.4, 0.14)
 	Sfx.play("fist_sun_fall", 4.0)
@@ -256,10 +261,10 @@ func _hit_fx() -> void:
 		var a := TAU * (float(i) + randf() * 0.6) / float(ns)
 		var out := fwd * cos(a) + _side * sin(a)
 		var ln := randf_range(13.0, 22.0)
-		_wavefx({"base": land + out * 1.5 - Vector3.UP * 0.3, "dir": out + Vector3.UP * randf_range(0.12, 0.7), "len": ln, "wid": ln * 0.34, "t0": t + randf() * 0.03, "open": 0.03, "over": 0.6, "rise": 0.06, "hold": 0.04,
+		_gust({"base": land + out * 1.5 - Vector3.UP * 0.3, "dir": out + Vector3.UP * randf_range(0.12, 0.7), "len": ln, "wid": ln * 0.34, "t0": t + randf() * 0.03, "open": 0.03, "over": 0.6, "rise": 0.06, "hold": 0.04,
 				"fade": 0.22, "prio": 1, "p": {"w0": 0.8, "w1": 0.0, "curve": 0.75, "flow": 9.0, "jag": 0.5}})
-	_glow({"sh": "arc", "pos": land + Vector3.UP * 0.5, "s0": 5.0, "s1": 64.0, "grow": 0.26, "fade": 0.18, "basis": Basis(fwd, _side, Vector3.UP), "prio": 2, "p": {"arc": 1.0, "radius": 0.92, "thick": 0.05}})
-	_glow({"pos": land + Vector3.UP * 1.5, "s0": 6.0, "s1": 34.0, "grow": 0.07, "hold": 0.03, "fade": 0.18, "soft": 2.2, "rays": 1.0, "star": 1.0, "prio": 2})
+	_puff({"sh": "arc", "pos": land + Vector3.UP * 0.5, "s0": 5.0, "s1": 64.0, "grow": 0.26, "fade": 0.18, "basis": Basis(fwd, _side, Vector3.UP), "prio": 2, "p": {"arc": 1.0, "radius": 0.92, "thick": 0.05}})
+	_puff({"pos": land + Vector3.UP * 1.5, "s0": 6.0, "s1": 34.0, "grow": 0.07, "hold": 0.03, "fade": 0.18, "soft": 2.2, "rays": 1.0, "star": 1.0, "prio": 2})
 	_scar(land + Vector3.UP * 0.14, AOE_R * 2.4, {"grow": 0.4, "hold": T_BURST - T_HIT + PILLAR_HOLD, "fade": 0.8})
 	_embers(land + Vector3.UP * 0.5, {"n": 130, "life": 0.9, "shot": true, "dir": Vector3.UP, "spread": 78.0, "v0": 16.0, "v1": 50.0, "g": -10.0, "r": 3.0, "size": 1.7})
 	_embers(land, {"rock": true, "n": 26, "life": 1.1, "shot": true, "dir": Vector3.UP, "spread": 52.0, "v0": 12.0, "v1": 34.0, "g": -20.0, "r": 5.0, "size": 0.6})
@@ -274,10 +279,10 @@ func _gather_fx() -> void:
 	var p := land + Vector3.UP * 1.6
 	var dur := T_BURST - t
 	for i in 2:
-		_glow({"sh": "arc", "pos": p, "s0": 80.0 - 28.0 * float(i), "s1": 4.0, "t0": t + 0.08 * float(i), "grow": dur - 0.08 * float(i), "fade": 0.04, "ein": true, "a": 0.9, "prio": 2,
+		_puff({"sh": "arc", "pos": p, "s0": 80.0 - 28.0 * float(i), "s1": 4.0, "t0": t + 0.08 * float(i), "grow": dur - 0.08 * float(i), "fade": 0.04, "ein": true, "a": 0.9, "prio": 2,
 				"p": {"arc": 1.0, "radius": 0.88, "thick": 0.045}})
-	_glow({"pos": p, "s0": 3.0, "s1": 34.0, "grow": dur, "fade": 0.05, "ein": true, "star": 1.0, "soft": 6.0, "prio": 3})
-	_glow({"beam_a": p - _side * 90.0, "beam_b": p + _side * 90.0, "wid": 2.4, "grow": dur, "fade": 0.08, "prio": 2})
+	_puff({"pos": p, "s0": 3.0, "s1": 34.0, "grow": dur, "fade": 0.05, "ein": true, "star": 1.0, "soft": 6.0, "prio": 3})
+	_puff({"beam_a": p - _side * 90.0, "beam_b": p + _side * 90.0, "wid": 2.4, "grow": dur, "fade": 0.08, "prio": 2})
 	_embers(p, {"n": 80, "life": dur, "shot": true, "ring": 24.0, "pull": 480.0, "size": 1.4})
 
 
@@ -288,11 +293,11 @@ func _burst_fx() -> void:
 	var flat := Basis(fwd, _side, Vector3.UP)
 	if is_instance_valid(_ruin):
 		_ruin.call("erupt", land)
-	_silk({"base": land - Vector3.UP * 0.6, "dir": Vector3.UP, "len": 56.0, "wid": 140.0, "open": 0.07, "hold": 0.04, "fade": 0.4, "narrow": 0.2, "prio": 0,
+	_thread({"base": land - Vector3.UP * 0.6, "dir": Vector3.UP, "len": 56.0, "wid": 140.0, "open": 0.07, "hold": 0.04, "fade": 0.4, "narrow": 0.2, "prio": 0,
 			"p": {"base_w": 0.01, "spread": 1.0, "curve": 0.45, "flow": 4.5, "tip": 0.5, "white": 0.1}})
-	_wavefx({"base": land - Vector3.UP * 0.8, "dir": Vector3.UP, "len": 96.0, "wid": 36.0, "open": 0.05, "over": 0.6, "rise": 0.1, "hold": hold, "fade": 0.5, "prio": 1,
+	_gust({"base": land - Vector3.UP * 0.8, "dir": Vector3.UP, "len": 96.0, "wid": 36.0, "open": 0.05, "over": 0.6, "rise": 0.1, "hold": hold, "fade": 0.5, "prio": 1,
 			"p": {"w0": 0.5, "w1": 0.06, "curve": 0.55, "flow": 7.0, "jag": 0.55, "tip": 0.92, "c_core": Color(1.0, 0.8, 0.36), "c_hot": Color(1.0, 0.62, 0.16)}})
-	_wavefx({"base": land - Vector3.UP * 0.8, "dir": Vector3.UP, "len": 104.0, "wid": 15.0, "t0": t + 0.02, "open": 0.05, "over": 0.7, "rise": 0.08, "hold": hold - 0.08, "fade": 0.45, "prio": 2,
+	_gust({"base": land - Vector3.UP * 0.8, "dir": Vector3.UP, "len": 104.0, "wid": 15.0, "t0": t + 0.02, "open": 0.05, "over": 0.7, "rise": 0.08, "hold": hold - 0.08, "fade": 0.45, "prio": 2,
 			"p": {"w0": 0.5, "w1": 0.06, "curve": 0.6, "flow": 10.0, "jag": 0.3, "white": 0.6}})
 	# 日珥：一圈圈斜着往外翻出去的焰。朝镜头来的那几根不画：贴着镜头就是一大块白，把火柱和人全糊住了
 	var cam := get_viewport().get_camera_3d()
@@ -309,18 +314,18 @@ func _burst_fx() -> void:
 				continue
 			var el := randf_range(0.5, 1.1) if ring == 0 else randf_range(0.12, 0.45)
 			var ln := randf_range(24.0, 40.0) * (1.0 if ring == 0 else 0.9)
-			_wavefx({"base": land + rad * randf_range(2.0, 6.0) - Vector3.UP * 0.5, "dir": rad * cos(el) + Vector3.UP * sin(el), "len": ln, "wid": ln * 0.27, "t0": t + 0.07 * float(ring) + randf() * 0.05, "open": 0.03, "over": 0.6,
+			_gust({"base": land + rad * randf_range(2.0, 6.0) - Vector3.UP * 0.5, "dir": rad * cos(el) + Vector3.UP * sin(el), "len": ln, "wid": ln * 0.27, "t0": t + 0.07 * float(ring) + randf() * 0.05, "open": 0.03, "over": 0.6,
 					"rise": 0.08, "hold": 0.08, "fade": 0.32, "prio": 1, "p": {"w0": 0.8, "w1": 0.0, "curve": 0.75, "flow": 9.0, "jag": 0.5, "c_core": Color(1.0, 0.9, 0.6)}})
 	for i in 2:
-		_glow({"sh": "arc", "pos": land + Vector3.UP * (0.6 + 0.5 * float(i)), "s0": 10.0, "s1": 150.0 - 55.0 * float(i), "t0": t + 0.07 * float(i), "grow": 0.42, "fade": 0.25, "basis": flat, "prio": 2,
+		_puff({"sh": "arc", "pos": land + Vector3.UP * (0.6 + 0.5 * float(i)), "s0": 10.0, "s1": 150.0 - 55.0 * float(i), "t0": t + 0.07 * float(i), "grow": 0.42, "fade": 0.25, "basis": flat, "prio": 2,
 				"p": {"arc": 1.0, "radius": 0.9, "thick": 0.055}})
-	_glow({"pos": land + Vector3.UP * 3.0, "s0": 12.0, "s1": 46.0, "grow": 0.12, "hold": 0.03, "fade": 0.28, "soft": 2.2, "rays": 1.0, "star": 1.0, "a": 0.8, "prio": 2, "c_in": Color(1.0, 0.86, 0.55)})
-	_glow({"pos": land + Vector3.UP * 2.0, "s0": 10.0, "s1": 30.0, "t0": t + 0.2, "grow": 0.3, "hold": hold - 0.35, "fade": 0.5, "soft": 1.6, "rays": 0.8, "a": 0.8, "prio": 0, "c_in": Color(1.0, 0.86, 0.5)})
+	_puff({"pos": land + Vector3.UP * 3.0, "s0": 12.0, "s1": 46.0, "grow": 0.12, "hold": 0.03, "fade": 0.28, "soft": 2.2, "rays": 1.0, "star": 1.0, "a": 0.8, "prio": 2, "c_in": Color(1.0, 0.86, 0.55)})
+	_puff({"pos": land + Vector3.UP * 2.0, "s0": 10.0, "s1": 30.0, "t0": t + 0.2, "grow": 0.3, "hold": hold - 0.35, "fade": 0.5, "soft": 1.6, "rays": 0.8, "a": 0.8, "prio": 0, "c_in": Color(1.0, 0.86, 0.5)})
 	for i in 2:
 		var tilt := 0.24 if i == 0 else -0.2
 		var bs := Basis(fwd, _side.rotated(fwd, tilt), Vector3.UP.rotated(fwd, tilt))
 		var s0 := randf()
-		_glow({"sh": "arc", "pos": land + Vector3.UP * (12.0 + 10.0 * float(i)), "s0": 12.0, "s1": 52.0 - 14.0 * float(i), "t0": t + 0.12 + 0.08 * float(i), "grow": 0.4, "hold": hold - 0.4, "fade": 0.4,
+		_puff({"sh": "arc", "pos": land + Vector3.UP * (12.0 + 10.0 * float(i)), "s0": 12.0, "s1": 52.0 - 14.0 * float(i), "t0": t + 0.12 + 0.08 * float(i), "grow": 0.4, "hold": hold - 0.4, "fade": 0.4,
 				"spin": [s0, s0 + 0.7], "basis": bs, "a": 0.95, "prio": 3, "p": {"arc": 0.84, "radius": 0.9, "thick": 0.04}})
 	_embers(land + Vector3.UP * 0.5, {"n": 210, "life": 1.4, "shot": true, "dir": Vector3.UP, "spread": 62.0, "v0": 20.0, "v1": 66.0, "g": -9.0, "r": 5.0, "size": 2.0})
 	_embers(land, {"rock": true, "n": 30, "life": 1.6, "shot": true, "dir": Vector3.UP, "spread": 48.0, "v0": 16.0, "v1": 46.0, "g": -16.0, "r": 7.0, "size": 0.75})
@@ -338,9 +343,9 @@ func _after_fx(i: int) -> void:
 	if floor_fn.is_valid():
 		p.y = float(floor_fn.call(p + Vector3.UP * 2.0))
 	var h := randf_range(22.0, 34.0)
-	_wavefx({"base": p - Vector3.UP * 0.4, "dir": Vector3.UP + (p - land) * 0.02, "len": h, "wid": h * 0.3, "open": 0.03, "over": 0.5, "rise": 0.07, "hold": 0.08, "fade": 0.3, "prio": 1,
+	_gust({"base": p - Vector3.UP * 0.4, "dir": Vector3.UP + (p - land) * 0.02, "len": h, "wid": h * 0.3, "open": 0.03, "over": 0.5, "rise": 0.07, "hold": 0.08, "fade": 0.3, "prio": 1,
 			"p": {"w0": 0.7, "w1": 0.0, "curve": 0.7, "flow": 8.0, "jag": 0.45}})
-	_glow({"pos": p + Vector3.UP * 0.6, "s0": 2.0, "s1": 10.0, "grow": 0.1, "hold": 0.02, "fade": 0.22, "soft": 1.8, "rays": 1.0, "a": 0.9, "prio": 2})
+	_puff({"pos": p + Vector3.UP * 0.6, "s0": 2.0, "s1": 10.0, "grow": 0.1, "hold": 0.02, "fade": 0.22, "soft": 1.8, "rays": 1.0, "a": 0.9, "prio": 2})
 	Sfx.play("fist_boom", -4.0, randf_range(0.8, 1.0))
 
 

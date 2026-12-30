@@ -2,13 +2,13 @@ extends "res://scripts/hub_hall.gd"
 ## 主城大厅 · 超能学院版（2026-12-11，用户：「将我的大厅改造一下，换成超能学院的风格，大厅集结玩家，有商店，公告，排行榜，超能传送门……
 ## 大厅整体风格要有超能学院二次元的感觉，加入一些赛博元素，大厅有早上-夜晚昼夜轮回」）。设计见 _tasks/academy/DESIGN.md。
 ##
-## 接法：继承 hub_hall.gd（老主城的底座，2026-12-12 老主城删了只剩公共部分），对外的接口（set_active / spawn_point / return_point / ground / say / use / area / farm / duel / presence / planets …）全照旧，
-## main.gd、擂台、灵田、局域网在场、教学、星球都不用知道换了大厅。换掉的只有：
+## 接法：继承 hub_hall.gd（老主城的底座，2026-12-12 老主城删了只剩公共部分），对外的接口（set_active / spawn_point / return_point / ground / say / use / duel / presence / planets …）全照旧，
+## main.gd、擂台、局域网在场、星球都不用知道换了大厅。换掉的只有：
 ##   · 样子：ac_campus.gd（整座学院的模型、走路用的高度表）+ ac_deco.gd（门里的光、招牌、路灯光斑）+ ac_daynight.gd（昼夜）
 ##   · 六座超能传送门（layout.GATES）：走进光面就进图（main.enter_from_gate）；斗法场那座接 brawl_entry 的一帧换场；回来落在门前
 ##   · 商店 / 仓库 / 公告 / 排行榜四个落点（campus.json 的 info.spots）；两块大屏（ac_board.gd）、两个界面（ac_notice_ui / ac_rank_ui）
 ##   · NPC 学生（ac_people.gd）、门口的信息牌和右上的时辰（ac_hud.gd）
-## 擂台、灵田（连同门里的实时画面）、站着的地板、实心格这些在 hub_hall.gd。
+## 擂台、站着的地板、实心格这些在 hub_hall.gd。
 ## 故意不写 class_name：用 preload 引用。
 
 const Campus := preload("res://scripts/academy/ac_campus.gd")
@@ -46,12 +46,20 @@ var _spots: Dictionary = {}       # 落点名 → Vector2(x, z)
 var _gate_inv: Array[Transform3D] = []
 var _gate_xf: Array[Transform3D] = []
 var _gate_prev := Vector3.ZERO
+# 退门会直接改写穿门检测的上一位置，门面提示需单独记住上次实际取样的位置。
+var _gate_sample := Vector3.INF
 var _gate_cool := 0.0
 var _ret_gate := -1               # 从哪座门走的：回来落在它前面
 var _lock_txt: Array[String] = []
 var _lock_t := 0.0
 var _arena_mat: ShaderMaterial
 var near_gate := -1               # 现在离得最近（且够近）的门
+
+
+## 建大厅要一秒多，中间让 Windows 开机演出补画几帧（main.gd 的 _bm）
+func _beat(tag: String) -> void:
+	if main != null and main.has_method("_bm"):
+		main.call("_bm", tag)
 
 
 func _ready() -> void:
@@ -66,11 +74,14 @@ func _ready() -> void:
 	campus = Campus.new()
 	campus.name = "Campus"
 	_root.add_child(campus)
-	campus.call("setup", mobile)
+	# 初始落脚与门的挂点当帧就要用，只有显示网格可以分帧填充。
+	campus.call("setup", mobile, true)
+	_beat("学院地形")
 	deco = Deco.new()
 	deco.name = "Deco"
 	campus.add_child(deco)
 	deco.call("setup", campus, mobile)
+	_beat("学院摆件")
 	var sp: Dictionary = campus.info["spots"]
 	for k: String in sp:
 		_spots[k] = Vector2(float(sp[k][0]), float(sp[k][1]))
@@ -96,14 +107,23 @@ func _ready() -> void:
 	planets.set("mobile", mobile)
 	planets.set_meta("no_portal_copy", true)
 	_root.add_child(planets)
+	_beat("星球")
 	brawl_gate = AcBrawl.new()
 	brawl_gate.name = "BrawlEntry"          # main.brawl_swap_out 按这个名字找它
 	brawl_gate.set("hub", self)
 	brawl_gate.set("main", main)
 	brawl_gate.set("player", player)
 	brawl_gate.set_meta("no_portal_copy", true)
+	# 学院的门沿圆弧分布，原点是广场，不能用它当斗法场预建的圆心。联机房间不开放这条路径。
+	var brawl_index := gate_index("brawl")
+	# NET-01：野外图改在本机跑以后，斗法场也只在本机，席位留在大厅。
+	if brawl_index >= 0 and (not has_meta("server_room") or has_meta("room_field")):
+		brawl_gate.transform = _gate_xf[brawl_index]
+	else:
+		brawl_gate.process_mode = Node.PROCESS_MODE_DISABLED
 	_root.add_child(brawl_gate)
 	_build_people()
+	_beat("学院人物")
 	_build_env()
 	_build_ui()
 	_floor = StaticBody3D.new()
@@ -118,15 +138,9 @@ func _ready() -> void:
 		var ev := InputEventKey.new()
 		ev.physical_keycode = KEY_T
 		InputMap.action_add_event("hub_use", ev)
-	# 灵田的两道门在这会儿照一份天光（农场永远是白天）
-	daynight.set("fixed_hour", 10.0)
-	daynight.call("apply_now")
-	# 远程大厅不打开尚未接管的灵田、旧擂台和局域网广播。
-	var local_development := not has_meta("server_room")
-	if local_development:
-		_build_farm()
 	_free_hour()
-	if local_development:
+	# 擂台的陪练只在本机打，联机大厅照样开（NET-01），不找局域网的真人、不记胜场。老的远程大厅和局域网广播不开。
+	if not has_meta("server_room") or has_meta("room_field"):
 		duel = ArenaDuel.new()
 		duel.name = "ArenaDuel"
 		duel.hub = self
@@ -136,6 +150,7 @@ func _ready() -> void:
 		duel.font = font
 		duel.mobile = mobile
 		add_child(duel)
+	if not has_meta("server_room"):
 		presence = LanPresence.new()
 		presence.name = "LanPresence"
 		presence.hub = self
@@ -155,6 +170,13 @@ func _ready() -> void:
 	warp.name = "Warp"
 	warp.set("hub", self)
 	add_child(warp)
+	if mobile and not OS.get_cmdline_user_args().has("--pk-off"):      # NET-01：主城的稳帧，显卡跟不上时只收 3D 分辨率
+		var steady: Node = (load("res://scripts/perf_kit/pk_hall.gd") as GDScript).new()
+		steady.name = "PkHall"
+		steady.set("hub", self)
+		steady.set("main", main)
+		steady.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(steady)
 	set_active(false)
 
 
@@ -162,6 +184,8 @@ func _ready() -> void:
 
 func set_active(on: bool) -> void:
 	super(on)
+	if hud_ac != null:
+		hud_ac.process_mode = _root.process_mode      # 时间牌、门牌跟着主城一起停
 	if daynight != null:
 		daynight.call("set_active", on)
 	if on:
@@ -200,20 +224,7 @@ func _free_hour() -> void:
 	daynight.call("apply_now")
 
 
-func _apply_area() -> void:
-	super()
-	if daynight == null:
-		return
-	if area == "farm":
-		daynight.set("fixed_hour", 10.0)
-		daynight.call("apply_now")
-	else:
-		_free_hour()
-
-
 func spawn_point() -> Vector3:
-	if area == "farm" and farm != null:
-		return farm.spawn_point()
 	var s: Array = campus.data["spawn"]
 	var p := Vector3(float(s[0]), float(s[1]) + 0.1, float(s[2]))
 	if not OS.get_cmdline_user_args().has("--hub-shot"):
@@ -221,7 +232,7 @@ func spawn_point() -> Vector3:
 	return p
 
 
-## 回学院站哪：从哪座门走的就回到哪座门前（-2 = 斗法场）；别的（星球、教学场）= 迎宾台
+## 回学院站哪：从哪座门走的就回到哪座门前（-2 = 斗法场）；别的（星球）= 迎宾台
 func return_point(i: int) -> Vector3:
 	var g := _ret_gate
 	if i == -2:
@@ -256,6 +267,20 @@ func gate_index(id: String) -> int:
 	return -1
 
 
+## 纽约门和斗法门的预建范围重叠，按实际门位选最近的一座。交互用的 near_gate 只有 15 米，不能复用。
+func nearest_is_brawl(world_pos: Vector3) -> bool:
+	var p := _root.to_local(world_pos)
+	var best := -1
+	var dist := INF
+	for i in _gate_xf.size():
+		var delta := _gate_xf[i].origin - p
+		var d := delta.x * delta.x + delta.z * delta.z
+		if d < dist:
+			dist = d
+			best = i
+	return best >= 0 and str(campus.gates[best]["id"]) == "brawl"
+
+
 # ---------- 布局 / 地面 ----------
 
 func _layout() -> void:
@@ -269,16 +294,12 @@ func _layout() -> void:
 	Arena.layout(self)
 
 
-func _campus_side(x: float, z: float) -> bool:
-	return _campus_xz(x, z) and not (area == "farm" and farm != null)
-
-
 func _campus_xz(x: float, z: float) -> bool:
 	return absf(x) < EDGE_X or (z > EDGE_Z and absf(x) < 110.0)
 
 
 func ground(x: float, z: float) -> float:
-	if _campus_side(x, z):
+	if _campus_xz(x, z):
 		if not bool(campus.call("in_grid", x, z)):
 			return -60.0
 		var h := float(campus.call("ground", x, z))
@@ -287,24 +308,29 @@ func ground(x: float, z: float) -> float:
 
 
 func _solid_at(x: float, z: float) -> float:
-	if _campus_side(x, z):
+	if _campus_xz(x, z):
 		return float(campus.call("solid", x, z))
 	var top: float = super(x, z)
-	if area != "farm":
-		# 擂台的玻璃护栏：八角形一圈，朝广场和朝南各留一个 12 米的口
-		var s := 1.0 if x > 0.0 else -1.0
-		var lx := x - s * Arena.CX
-		var lz := z - Arena.CZ
-		var oc := Arena.oct_d(lx, lz)
-		if oc > 38.5 and oc < 39.5:
-			var gap := (absf(lz) < Arena.STAIR_HALF and lx * s < 0.0) or (absf(lx) < Arena.STAIR_HALF and lz > 0.0)
-			if not gap:
-				top = maxf(top, Arena.H + 1.4)
+	# 擂台的玻璃护栏：八角形一圈，朝广场和朝南各留一个 12 米的口
+	var s := 1.0 if x > 0.0 else -1.0
+	var lx := x - s * Arena.CX
+	var lz := z - Arena.CZ
+	var oc := Arena.oct_d(lx, lz)
+	if oc > 38.5 and oc < 39.5:
+		var gap := (absf(lz) < Arena.STAIR_HALF and lx * s < 0.0) or (absf(lx) < Arena.STAIR_HALF and lz > 0.0)
+		if not gap:
+			top = maxf(top, Arena.H + 1.4)
 	return top
 
 
+## PF-182：学院的高度表和实心表读进来就不再变，镜头和人没动时可以沿用上一帧的遮挡结果（camera_rig.gd 按名字找这个入口）。
+## 擂台的台面会碎，那边照旧每帧重算
+func occl_rev(from: Vector3, to: Vector3) -> int:
+	return 1 if _campus_xz(from.x, from.z) and _campus_xz(to.x, to.z) else -1
+
+
 func _walk_h(x: float, z: float, h0: float) -> float:
-	if _campus_side(x, z):
+	if _campus_xz(x, z):
 		return h0                 # 学院的高度表本来就按四角插值，台阶是顺的
 	return super(x, z, h0)
 
@@ -351,50 +377,6 @@ func _build_people() -> void:
 	_root.add_child(people)
 
 
-## 灵田：东南角的灵植温室拱门（门洞 8 × 7 米）
-func _build_farm() -> void:
-	farm = Farm.new()
-	farm.name = "Farm"
-	farm.font = font
-	farm.mobile = mobile
-	add_child(farm)
-	farm.plots.say = say
-	farm.plots.main = main
-	var f: Array = campus.data["farm"]
-	var yaw := float(f[2])
-	var gate := Vector3(float(f[0]), 0.06, float(f[1]))
-	var attrs: CameraAttributes = cam.cam.attributes if cam != null else null
-	var k := 0.45 if mobile else 0.55
-	var c: Dictionary = daynight.get("cur")
-	var sl: Array = DayNight.sun_light(c["lit"], c["sh"], false)
-	var se := float(sl[1])          # 门里的日光不投影子：用不带影子那套的亮度
-	_portal_town = Portal.new()
-	_portal_town.name = "FarmGatePortal"
-	_portal_town.frame = Transform3D(Basis(Vector3.UP, yaw), gate)
-	_portal_town.dest = Farm.gate_in()
-	_portal_town.width = Farm.GATE_W
-	_portal_town.height = Farm.GATE_H
-	_portal_town.scale_k = k
-	_portal_town.max_dist = 42.0
-	_portal_town.sun_energy = se
-	_portal_town.col_a = Color(0.45, 1.0, 0.72)
-	_portal_town.col_b = Color(0.9, 1.0, 0.6)
-	add_child(_portal_town)
-	_portal_town.build([farm.root], _env.environment, _sun, attrs)
-	_portal_farm = Portal.new()
-	_portal_farm.name = "FarmBackPortal"
-	_portal_farm.frame = Transform3D(Basis(Vector3.UP, PI), Farm.gate_in().origin)
-	_portal_farm.dest = Transform3D(Basis(Vector3.UP, yaw + PI), gate)
-	_portal_farm.width = Farm.GATE_W
-	_portal_farm.height = Farm.GATE_H
-	_portal_farm.scale_k = k
-	_portal_farm.sun_energy = se
-	_portal_farm.col_a = Color(0.5, 0.8, 1.0)
-	_portal_farm.col_b = Color(1.0, 0.7, 0.9)
-	add_child(_portal_farm)
-	_portal_farm.build([_root], _env.environment, _sun, attrs)
-
-
 # ---------- 说话（hub_hall 里的几句话换个叫法） ----------
 
 func say(text: String, hold := 1.6) -> void:
@@ -418,17 +400,14 @@ func _zone() -> String:
 func use() -> void:
 	if not active or _abode_open() or _busy() or page_open():
 		return
-	if area == "farm":
-		farm.use(player.global_position)
-		return
 	match _zone():
 		"store":
-			open_abode(0)
+			open_abode("stash")
 		"shop":
 			if not Unl.has("shop"):
 				say("超能商店 · %s" % Unl.lock_text("shop"), 2.2)
 				return
-			open_abode(1)
+			open_abode("shop")
 		"notice":
 			open_page("notice")
 		"rank":
@@ -453,22 +432,10 @@ func open_page(kind: String) -> void:
 
 # ---------- 每帧 ----------
 
-const USE_TXT := {"store": "仓 库", "shop": "超能商店", "notice": "看公告", "rank": "看排行"}
+const USE_TXT := {"store": "背 包", "shop": "超能商店", "notice": "看公告", "rank": "看排行"}
 
 func _process(dt: float) -> void:
 	if player == null:
-		return
-	if farm != null and area == "farm":
-		farm.tick(dt)
-	_check_portals()
-	if area == "farm":
-		var fb := _busy() or _abode_open()
-		farm.plots.blocked = fb
-		var ft := "" if fb else farm.use_text(player.global_position)
-		_use_btn.visible = ft != "" and (main == null or main.get("touch") == null)
-		if ft != "":
-			_use_btn.text = ft
-		_ui.visible = not _busy()
 		return
 	var busy := _busy()
 	_ui.visible = not busy
@@ -512,22 +479,26 @@ func gate_lock(i: int) -> String:
 func _gates_tick(dt: float) -> void:
 	_gate_cool -= dt
 	_lock_t -= dt
-	if _lock_t <= 0.0:
+	var refresh := _lock_t <= 0.0
+	if refresh:
 		_lock_t = 1.0
 		for i in _lock_txt.size():
 			_lock_txt[i] = gate_lock(i)
 	var p := player.global_position
-	var best := -1
-	var bd := GATE_NEAR
-	for i in _gate_xf.size():
-		var o: Vector3 = _gate_xf[i].origin
-		var d := Vector2(p.x - o.x, p.z - o.z).length()
-		var near := d < GATE_NEAR and absf(p.y - 2.0) < 14.0
-		deco.call("set_gate", i, 1.0 if near else 0.0, 1.0 if _lock_txt[i] != "" else 0.0)
-		if near and d < bd:
-			bd = d
-			best = i
-	near_gate = best
+	# 门位固定，停留时只在刷新门锁或返厅时重算六个目标。亮度插值仍由装饰节点逐帧推进。
+	if refresh or p != _gate_sample:
+		_gate_sample = p
+		var best := -1
+		var bd := GATE_NEAR
+		for i in _gate_xf.size():
+			var o: Vector3 = _gate_xf[i].origin
+			var d := Vector2(p.x - o.x, p.z - o.z).length()
+			var near := d < GATE_NEAR and absf(p.y - 2.0) < 14.0
+			deco.call("set_gate", i, 1.0 if near else 0.0, 1.0 if _lock_txt[i] != "" else 0.0)
+			if near and d < bd:
+				bd = d
+				best = i
+		near_gate = best
 	if _gate_prev == Vector3.INF or p.distance_to(_gate_prev) > 12.0:
 		_gate_prev = p
 		return
@@ -561,7 +532,6 @@ func _bounce(i: int, side: float) -> void:
 	player.global_position = q
 	player.velocity = Vector3.ZERO
 	_last_xz = Vector2(q.x, q.z)
-	_prev_p = q
 	_gate_prev = q
 	_gate_cool = 1.2
 
@@ -601,11 +571,17 @@ func enter_gate(i: int, side := 1.0) -> void:
 		_ret_gate = -1
 		_bounce(i, side)
 	await warp.call("reveal", ok)
-	# 入口返回成功仅代表开始下载，异步失败时还要把玩家退到门外才能再次操作。
-	if ok and id in ["tokyo_tower", "nyc", "sfgate"] and main.get("level") == null and not bool(main.get("_switching")):
+	# 涩谷也在大厅等包。失败后本机沿用退门，联机只在场景门已允许原大厅导航时退门，
+	# 角色是否可动仍由主脚本按房间基线决定，不能在这里提前解锁重连中的角色。
+	if ok and id in ["city", "tokyo_tower", "nyc", "sfgate"] and main.get("level") == null and not bool(main.get("_switching")):
 		_ret_gate = -1
-		player.process_mode = Node.PROCESS_MODE_INHERIT
-		_bounce(i, side)
+		if not bool(main.get("_server_room")):
+			player.process_mode = Node.PROCESS_MODE_INHERIT
+			_bounce(i, side)
+		elif bool(main.get("_room_navigation")):
+			var gate := main.get("_room_gate") as Node
+			if is_instance_valid(gate) and bool(gate.call("can_input")):
+				_bounce(i, side)
 	gate_busy = false
 
 
@@ -624,16 +600,14 @@ func online_in(id: String) -> int:
 # ---------- 场景外的虚化：学院不要（天际线是景，糊了就脏） ----------
 
 func scene_bounds() -> Array:
-	if area == "farm":
-		return super()
 	return [Vector3.ZERO, 6000.0, 1000.0]
 
 
 # ---------- 自检 ----------
 
-## `-- --hub-shot [--touch] [--ac-hour=19]`：定妆图 + 走一遍（落点按钮、公告 / 排行、实心、掉落、六座门）。农场 / 星球 / 擂台 / 局域网 / 三渲二那几个分支转给 hub_hall.selftest
+## `-- --hub-shot [--touch] [--ac-hour=19]`：定妆图 + 走一遍（落点按钮、公告 / 排行、实心、掉落、六座门）。星球 / 擂台 / 局域网 / 三渲二那几个分支转给 hub_hall.selftest
 func selftest() -> void:
-	for f: String in ["--farm-shot", "--farm-plant", "--planet-test", "--arena-duel", "--cel-hub"]:
+	for f: String in ["--planet-test", "--arena-duel", "--cel-hub"]:
 		if OS.get_cmdline_user_args().has(f):
 			await super()
 			return

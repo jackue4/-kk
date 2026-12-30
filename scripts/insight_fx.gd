@@ -45,6 +45,8 @@ var arrived := 0
 var timeouts := 0
 var floats_made := 0
 var _last_target := Vector3.INF
+var _ring_on := false            # 有光环还亮着
+var _pop_set := false
 
 
 func _ready() -> void:
@@ -159,9 +161,14 @@ func _process(dt: float) -> void:
 	if not is_instance_valid(player):
 		return
 	var target: Vector3 = player.global_position + Vector3(0.0, 1.15, 0.0)
+	# 没有光点在飞、没有光环在收、也没有要冒的字：只记着主角在哪
+	if _orbs.is_empty() and _pend_t < 0.0 and not _ring_on and _pop_set:
+		_last_target = target
+		return
 	if is_instance_valid(_pop):
 		_pop.player = player
 		_pop.lite = mobile
+		_pop_set = true
 	var tv := Vector3.ZERO
 	var jumped := false
 	if _last_target.is_finite() and dt > 0.0:
@@ -263,9 +270,13 @@ func _ring(rich: bool) -> void:
 		_rings.append({"mi": mi, "t": 0.0})
 	(mi.material_override as ShaderMaterial).set_shader_parameter("color", COL_RICH if rich else COL_MOB)
 	mi.visible = true
+	_ring_on = true
 
 
 func _tick_rings(dt: float) -> void:
+	if not _ring_on:
+		return
+	_ring_on = false
 	var c: Vector3 = player.global_position + Vector3(0.0, 1.15, 0.0)
 	var cam := player.get_viewport().get_camera_3d()
 	if cam != null:
@@ -282,6 +293,8 @@ func _tick_rings(dt: float) -> void:
 		(mi.material_override as ShaderMaterial).set_shader_parameter("alpha", 0.9 * (1.0 - k))
 		if k >= 1.0:
 			mi.visible = false
+		else:
+			_ring_on = true
 
 
 ## 「修为 +N」：交给 xp_pop（2D 卡通飘字，飘一会儿再飞进身体，飞进去才 _credit）；颜色档按「这个境界打一只普通怪」的几倍定

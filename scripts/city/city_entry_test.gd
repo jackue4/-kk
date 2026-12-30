@@ -101,7 +101,7 @@ func _entry_steps() -> void:
 	var gate: Dictionary = {}
 	t = 0.0
 	while t < GATE_WAIT and is_instance_valid(raid) and bool(raid.get("running")):
-		# 传送阵会按世界时间轮换：脚下这座熄了 / 变成灵石阵就换一座
+		# 传送阵会按世界时间轮换：脚下这座熄了 / 变成付费阵就换一座
 		if gate.is_empty() or not bool(gate["active"]) or str(gate["kind"]) != "gate":
 			gate = _lit_gate(raid)
 			if gate.is_empty():

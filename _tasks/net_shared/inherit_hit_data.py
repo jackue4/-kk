@@ -350,11 +350,6 @@ def extra_actions(owner: str, kit: str, moves: dict, params: dict, zeus: dict, f
                 else:
                     require("_m1_hit(" in fx and "_m1_start(" in fx, f"{name} 普攻分派变化")
                     row.update(role="m1", phase="hit", hooks=["_m1_start", "_m1_hit"])
-    if owner == "tianyu_jianjue":
-        require('kit_move("tj0_cshot"' in method(kit, "on_charge_release"), "天羽蓄力路径变化")
-        match_arm(method(kit, "_layer_proj"), "lance", "_lance(")
-        extra["charge"] = ["tj0_cshot"]
-        moves["tj0_cshot"].update(role="charge", phase="proj", hooks=["_lance"])
     if owner == "lihuo_hulu":
         require('kit_move("lh13_spray"' in method(kit, "_spray_start") and 'kit_move("lh13_pellet"' in kit
                 and "_spray_hit(" in method(kit, "_tick_spray"), "离火点按或长按路径变化")

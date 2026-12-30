@@ -84,19 +84,15 @@ const DEF := {
 		"k_vc": {"name": "瞬身反斩", "seq": "ck_sm", "hit": 0.06, "chain": 99.0, "cancel": 0.24, "end": 0.46, "next": "",
 			"dmg": 1.6, "kb": 34.0, "stun": 1.0, "gd": 0.0, "stop": 0.13, "limb": "sw", "tier": 1, "trauma": 0.45, "push": 0.1, "swords": 0,
 			"launch": "fwd", "brk": true, "arc": 5, "fx": "c"},
+		# ---- 按住「攻」蓄力松手（技能脚本 on_charge_release 按方向挑一式）：平时一道光刀，觉醒 = 阴魔斩。前摇 hit 和 cg_yin.gd 的 WIND 对着 ----
+		"cg_cs_f": {"name": "蓄·断空", "seq": "cg_cs", "hit": 0.1, "chain": 99.0, "cancel": 0.34, "end": 0.56, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "sw", "tier": 1, "trauma": 0.3, "push": 0.07, "swords": 0, "proj": "cs", "fx": "w"},
+		"cg_cs_u": {"name": "蓄·挑月", "seq": "cg_w2", "hit": 0.1, "chain": 99.0, "cancel": 0.34, "end": 0.56, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "sw", "tier": 1, "trauma": 0.3, "push": 0.07, "swords": 0, "proj": "cs", "fx": "w"},
+		"cg_cs_d": {"name": "蓄·坠星", "seq": "cg_w3", "hit": 0.13, "chain": 99.0, "cancel": 0.36, "end": 0.58, "next": "",
+			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "sw", "tier": 1, "trauma": 0.3, "push": 0.07, "swords": 0, "proj": "cs", "fx": "w"},
 		"k_dash": {"name": "破风刺", "seq": "ck_th", "hit": 0.09, "chain": 0.22, "cancel": 0.2, "end": 0.5, "next": "cg3",
 			"dmg": 1.1, "kb": 15.0, "stun": 0.8, "gd": 3.0, "stop": 0.1, "limb": "sw", "tier": 1, "trauma": 0.36, "push": 0.08, "swords": 0, "reach": 0.6},
-		# ---- 蓄力（2026-11-25 第五轮，用户：「蓄力的时候是释放一个光刀飞出去，不要复用之前的蓄力重击」）：长按「攻」蓄力，松手原地挥一剑、
-		#      放一道飞出去的光刀（判定和画面在技能脚本 on_proj("cs")）。松手时的方向照旧：不推 = 平斩（击退）· 前 / 跳 = 上挑 · 后 = 下劈 ----
-		"cg_cs_f": {"name": "蓄·断空", "seq": "cg_cs", "hit": 0.1, "chain": 99.0, "cancel": 0.34, "end": 0.56, "next": "",
-			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "sw", "tier": 1, "trauma": 0.3, "push": 0.07, "swords": 0,
-			"proj": "cs", "fx": "w"},
-		"cg_cs_u": {"name": "蓄·挑月", "seq": "cg_w2", "hit": 0.1, "chain": 99.0, "cancel": 0.34, "end": 0.56, "next": "",
-			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "sw", "tier": 1, "trauma": 0.3, "push": 0.07, "swords": 0,
-			"proj": "cs", "fx": "w"},
-		"cg_cs_d": {"name": "蓄·坠星", "seq": "cg_w3", "hit": 0.13, "chain": 99.0, "cancel": 0.36, "end": 0.58, "next": "",
-			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "sw", "tier": 1, "trauma": 0.3, "push": 0.07, "swords": 0,
-			"proj": "cs", "fx": "w"},
 		# ---- E 飞光（2026-11-25 第三轮，用户：「E技能改为释放刀光，远程工作，最多可以连续攻击3下，觉醒后6次」）：
 		#      每按一下挥一剑、放一道飞出去的刀光（判定和画面在技能脚本 on_proj("w")），三下各是一个架势：横 → 逆 → 纵 ----
 		"cg_w1": {"name": "飞光·横", "seq": "cg_w1", "hit": 0.1, "chain": 99.0, "cancel": 0.24, "end": 0.46, "next": "",

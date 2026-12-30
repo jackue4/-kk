@@ -3,6 +3,7 @@ extends RefCounted
 ##   python -I _tasks/trailer/run_hidden.py . _shots/s3 --resolution 1280x720 -- --tsb-show=canghong --tsb-only=s3r,s3e,s3z,s3q,s3ae,s3az,s3aq,s3ax,s3ar
 ##   （s3ax = 开天门起手到一半被打断：核对巨剑收掉、镜头还回来、觉醒不结束）
 ## 每招按游戏时间连拍（_shots/preview/tsb_canghong_<招>_<nn>.jpg），打印打掉多少单位、判了几下、最慢一帧多少毫秒。
+##   s3cs / s3acs = 真的按住「攻」蓄力再松手：平时的光刀 / 觉醒的阴魔斩；顺带查点按不蓄、蓄到一半被打断画面收得掉
 ##   --cg3-lv=N    当成 N 级放（剑海的柄数、剑气的时长随等级；不写 = 练功房里当满级）
 ##   --s3-boss     正中的木桩标成首领（剑海应该全落在它身上）
 ##   --s3-fast     不截图（截图一张要一百多毫秒），只量帧时间
@@ -30,6 +31,7 @@ var side_m := 0.0
 
 func run(s: Node) -> void:
 	show = s
+	(load("res://_tasks/weapon_skin/use.gd") as GDScript).call("from_args")
 	var args := OS.get_cmdline_user_args()
 	var only: Array = s.get("_only")
 	fast = args.has("--s3-fast")
@@ -58,9 +60,14 @@ func run(s: Node) -> void:
 		await _drop("s3q", false)
 	if only.has("s3wk"):
 		await _wreck()
-	if only.has("s3ae") or only.has("s3az") or only.has("s3aq") or only.has("s3ar") or only.has("s3ax"):
+	if only.has("s3cs"):
+		await _charge("s3cs", false)
+	(load("res://_tasks/perf/pf184_pipe.gd") as GDScript).call("attach", Engine.get_main_loop())      # 只有带 --pf184-pipe 才挂
+	if only.has("s3ae") or only.has("s3az") or only.has("s3aq") or only.has("s3ar") or only.has("s3ax") or only.has("s3acs"):
 		await s.call("_awaken")
 		await s.call("wait", 1.2)
+		if only.has("s3acs"):
+			await _charge("s3acs", true)
 		if only.has("s3ae"):
 			await _qi("s3ae", true)
 		if only.has("s3az"):
@@ -316,6 +323,81 @@ func _drop(tag: String, aw: bool) -> void:
 
 
 ## 开天门起手到一半被打断（这里直接把招式收掉）：巨剑当场消融、镜头马上还回来、觉醒照旧
+## 按下 / 松开「攻」绑的那个键（走真的输入事件）
+func _key(down: bool) -> void:
+	for e: InputEvent in InputMap.action_get_events("attack"):
+		if e is InputEventKey:      # 鼠标没被抓住时左键不算出手
+			var ev: InputEvent = e.duplicate()
+			ev.set("pressed", down)
+			Input.parse_input_event(ev)
+			# 走查里 viewport 不往下发按键事件（见 tsb_show），这里替它递一次
+			(show.get("player") as Player).air.call("_unhandled_input", ev)
+			return
+
+
+func _charge(tag: String, aw: bool) -> void:
+	var player := _begin(12.0, aw)
+	await show.call("wait", 0.5)
+	if aw:
+		show.call("_keep_awake")
+	var air: Node = player.air
+	var kit: Node = player.kit
+	var st: Dictionary = kit.get("stat")
+	var n0 := int(st["cs"])
+	var h0 := int(st["cs_hits"])
+	var top := [0.0]
+	var up := [false]
+	var eye := [false]
+	var watch := func(gt: float) -> void:
+		top[0] = maxf(top[0], float(air.call("charge_k")))
+		eye[0] = eye[0] or is_instance_valid(kit.get("_yin"))
+		if gt >= 1.25 and not up[0]:
+			up[0] = true
+			_key(false)
+	_key(true)
+	var times := [0.35, 0.6, 0.9, 1.2, 1.32, 1.38, 1.44, 1.52, 1.6, 1.68, 1.76, 1.84, 1.92, 2.05, 2.2, 2.45, 2.8, 3.3]
+	var r: Array = await _shots(tag, times, 4.4, watch)
+	var u := _units(player)
+	show.call("say", "%s 最慢一帧 %.1f ms（第 %.2f 秒），平均 %.1f ms" % [tag, float(r[0]), float(r[3]), float(r[1])])
+	_check("按住蓄满了", float(top[0]) > 0.99, "%.2f" % float(top[0]))
+	_check("松手放出去一道、打中了", int(st["cs"]) == n0 + 1 and int(st["cs_hits"]) > h0, "放 %d 道，中 %d 个，%s" % [int(st["cs"]) - n0, int(st["cs_hits"]) - h0, _fmt(u)])
+	_check("觉醒才有血瞳", bool(eye[0]) == aw, str(eye[0]))
+	# 点一下：照常出剑，不蓄
+	n0 = int(st["cs"])
+	player = _begin(3.0, aw)
+	await show.call("wait", 0.4)
+	top[0] = 0.0
+	_key(true)
+	var hit := false
+	var path := ""
+	var gt := 0.0
+	while gt < 0.8:
+		await show.get_tree().process_frame
+		gt += show.get_process_delta_time()
+		if gt > 0.1 and Input.is_action_pressed("attack"):
+			_key(false)
+		top[0] = maxf(top[0], float(air.call("charge_k")))
+		hit = hit or air.state == air.A.ATTACK
+		var nm := str(air.call("state_name"))
+		if not path.ends_with(nm + ">"):
+			path += nm + ">"
+	_check("点一下还是平砍", hit and float(top[0]) == 0.0 and int(st["cs"]) == n0, "%s，蓄力 %.2f" % [path, float(top[0])])
+	# 蓄到一半被打断
+	player = _begin(12.0, aw)
+	await show.call("wait", 0.8)
+	if aw:
+		show.call("_keep_awake")
+	_key(true)
+	await show.call("wait", 0.6)
+	var mid := float(air.call("charge_k"))
+	air.set("_hold_used", true)
+	air.call("_to_idle")
+	await show.call("wait", 0.5)
+	_check("蓄到一半被打断：没放出去、画面收了", mid > 0.1 and int(st["cs"]) == n0 and not is_instance_valid(kit.get("_yin")), "蓄了 %.2f" % mid)
+	_key(false)
+	await show.call("wait", 0.5)
+
+
 func _gate_abort() -> void:
 	var player := _begin(10.0, true)
 	await show.call("wait", 0.5)

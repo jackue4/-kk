@@ -65,9 +65,9 @@ static func name_of(it: Dictionary) -> String:
 	var id := str(it.get("id", ""))
 	match str(it.get("k", "")):
 		"xinfa":
-			return "心法 · " + str(FjRules.XINFA[id]["name"]) if FjRules.XINFA.has(id) else id
+			return "被动 · " + str(FjRules.XINFA[id]["name"]) if FjRules.XINFA.has(id) else id
 		"hint":
-			return "残谱 · " + FjArts.name_of(id)
+			return "配方 · " + FjArts.name_of(id)
 	var inf := FjDefs.info(id)
 	return str(inf.get("name", id))
 
@@ -76,10 +76,10 @@ static func name_of(it: Dictionary) -> String:
 static func kind_of(it: Dictionary) -> String:
 	match str(it.get("k", "")):
 		"xinfa":
-			return "心法"
+			return "被动"
 		"hint":
-			return "神通残谱"
-	return "法术" if FjDefs.is_spell(str(it.get("id", ""))) else "修饰"
+			return "半张配方"
+	return "魔法" if FjDefs.is_spell(str(it.get("id", ""))) else "修饰"
 
 
 static func tier_of(it: Dictionary) -> int:
@@ -98,7 +98,7 @@ static func tip_of(it: Dictionary) -> String:
 		"xinfa":
 			return str(FjRules.XINFA[id]["tip"]) if FjRules.XINFA.has(id) else ""
 		"hint":
-			return "神通「%s」的配方露出一半" % FjArts.name_of(id)
+			return "绝招「%s」的配方，看得到一半" % FjArts.name_of(id)
 	return str(FjDefs.info(id).get("tip", ""))
 
 
@@ -108,7 +108,7 @@ static func glyph_of(it: Dictionary) -> String:
 		"xinfa":
 			return str(FjRules.XINFA[id]["glyph"]) if FjRules.XINFA.has(id) else "?"
 		"hint":
-			return "谱"
+			return "配"
 	return str(FjDefs.info(id).get("glyph", "?"))
 
 

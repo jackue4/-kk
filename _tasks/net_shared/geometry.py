@@ -146,8 +146,39 @@ def city_terrain_2m(terrain, n, wrap):
     return little(result)
 
 
+def baked_city(data):
+    # 原图只给离线差异对照，构建和房间不能以这份缺少 CE、MC 和 HR 的底图声明同版。
+    return _city(*VERSION["geometry_inputs"](data), effective=False)
+
+
+def city_sites(geo, source):
+    # 实心盒的中心、朝向和端高保留原始 float32。两个索引均可无损缩为 u16，
+    # 地类和占用掩码只用 3 位，按相邻格打成一字节，减少解压后的常驻开销。
+    geo.header["coverage"]["sites"] = "MCH1"
+    for key in ("mc", "cu"):
+        x, z, nx, nz = json.loads(source[key + "/grid"])
+        boxes = source[key + "/solids"]
+        starts = native("i", source[key + "/cell_start"])
+        ids = native("i", source[key + "/cell_idx"])
+        count = len(boxes) // 36
+        require(len(boxes) == count * 36 and 0 < count <= 65536 and len(starts) == nx * nz + 1 and
+                starts[0] == 0 and starts[-1] == len(ids) <= 65535 and min(ids) >= 0 and max(ids) < count and
+                all(a <= b for a, b in zip(starts, starts[1:])), key + " 实心盒索引越界")
+        geo.add(key + "_boxes", boxes, "f32-coast-box", count=count)
+        geo.add(key + "_start", little(array("H", starts)), "u16-offset", **raster(x, z, nx, nz, 8))
+        geo.add(key + "_index", little(array("H", ids)), "u16-box-index")
+    for name, key, n in (("city_land", "grid_layers.bin/land", 2048), ("coast_occupied", "coast/occupied", 1024)):
+        raw = source[key]
+        require(len(raw) == n*n and max(raw) < 8, name + " 地类或掩码超限")
+        body = bytes(a | b << 4 for a, b in zip(raw[::2], raw[1::2]))
+        geo.add(name, body, "u8-cell-pair", count=len(body), side=n)
+
+
 def city(data):
-    meta, source = VERSION["geometry_inputs"](data)
+    return _city(*VERSION["effective_inputs"](data), effective=True)
+
+
+def _city(meta, source, *, effective):
     n, period = meta["N"], meta["period"]
     half = n // 2
     bid = source["grid_layers.bin/bid"]
@@ -156,6 +187,13 @@ def city(data):
                                   "staticPoints": "pending-PF-114"},
                    sourceMapVersion=VERSION["version_from_inputs"](source),
                    terrainMode="wrapped-bilinear", core=meta["core"], chunk=meta["chunk"])
+    if effective:
+        # 1 米像素中心用于坡面和撞楼，粗地形仍为挖地等已有独立查询保留。
+        geo.header["coverage"]["cityGrid"] = "ce-mc-hr"
+        # 海岸是有限地图，不能沿用烘焙中心的周期作为房间边界。
+        coast = runpy.run_path(str(Path(__file__).with_name("city_coast.py")))
+        coast["append"](geo, source, raster)
+        city_sites(geo, source)
     geo.add("terrain_1m", terrain, "u16", **raster(-half + 0.5, -half + 0.5, n, n, 1),
             scale=0.01, bias=-50)
     geo.add("terrain_2m", city_terrain_2m(terrain, n, period), "u16",

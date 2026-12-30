@@ -55,17 +55,12 @@ RULES = [
     # 3D 材质
     (r"^assets/(creatures|hero|fruit|models)/", "3D", "模型材质（glb 拆出的贴图）", "basis"),
     (r"^assets/inherit/fozhang/", "3D", "模型材质（glb 拆出的贴图）", "basis"),
-    (r"^assets/plants/icons/", "2D", "图标（种子 / 作物）", "keep"),
-    (r"^assets/plants/", "3D", "模型材质（glb 拆出的贴图）", "basis"),
     (r"^assets/city/shibuya/ads/", "3D", "涩谷广告牌（外置分包内容）", "basis"),
     (r"^assets/city/", "3D", "城市贴图（外置分包内容）", "basis"),
     # 2D
     (r"^assets/inherit/icons_hd/", "2D", "传承大卡立绘（384²）", "lossy"),
     (r"^assets/inherit/icons/", "2D", "传承图标立绘", "lossy"),
-    (r"^assets/inherit/draw_scene\.jpg$", "2D", "传承启灵阁背景立绘", "lossy"),
     (r"^assets/inherit/card_back", "2D", "传承卡背", "lossy"),
-    (r"^assets/inherit/reel_icons", "2D", "传承卷轴图集", "lossy"),
-    (r"^assets/inherit/mats/", "2D", "传承材料图标", "lossy"),
     (r"^assets/inherit/", "2D", "传承其他", "lossy"),
     (r"^assets/fajue/", "2D", "法诀掉落图（代码画的玉牌 / 印章，硬边）", "keep"),
     (r"^assets/ui/touch/", "2D", "触屏按钮图标（硬边）", "keep"),

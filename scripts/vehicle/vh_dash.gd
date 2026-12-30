@@ -134,7 +134,7 @@ static func draw(p: HK.Pen, c: Vector2, a: float, st_in: Dictionary) -> void:
 		var u := float(i) / float(SEG - 1)
 		var lit := u <= m + 0.001 and m > 0.02
 		var hh := lerpf(9.0, 26.0, pow(u, 1.25))
-		var col := VK.PINK if u > mred else mcol
+		var col := VK.RED if u > mred else mcol
 		if lit and hot:
 			col = acc
 		var xa := x0 + sw * float(i)

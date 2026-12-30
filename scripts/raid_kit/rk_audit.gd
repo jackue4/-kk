@@ -140,7 +140,7 @@ static func _value(geo: RefCounted, p: Vector3, n: int, bonus: float, up: float,
 	var dep := float(geo.call("depth_of", ri, p))
 	var v := 0.0
 	for it: Dictionary in Items.roll(ri, n, rng, bonus, dep, up):
-		v += float(it["value"]) * Prog.value_mult(dep)
+		v += float(it["value"])
 		if str(it["kind"]) == "gear":
 			q[0] += 1
 			q[1] += 1 if int(it["tier"]) >= 2 else 0

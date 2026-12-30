@@ -14,20 +14,23 @@ signal wrapped(offset: Vector3)
 const CityWorld := preload("res://scripts/city/city_world.gd")
 const CityDk := preload("res://scripts/city/city_dk.gd")
 const Destruct := preload("res://scripts/destruct.gd")
+const Beat := preload("res://scripts/perf_kit/pk_beat.gd")
 const Perf := preload("res://scripts/perf_kit/pk_level.gd")      # 通用稳帧套件（2026-12-11 PK-01）
 const CeZones := preload("res://scripts/city_ext/ce_zones.gd")      # CE-01 外圈分区（默认开，`-- --city-districts=off` 关）
 const CePatch := preload("res://scripts/city_ext/ce_patch.gd")
-const CeBuild := preload("res://scripts/city_ext/ce_build.gd")
+# PF-182：下面五个建模脚本只有真的挂那块视图才用。写成 preload 会让默认联机城进图也把整串脚本编译一遍（K20 上约 5 秒），所以用到才读。
+const CE_BUILD := "res://scripts/city_ext/ce_build.gd"
 const CelMode := preload("res://scripts/cel/cel_mode.gd")
 const CoData := preload("res://scripts/city_coast/co_data.gd")      # CO-01 海岸 / 盘山公路 / 列车（默认开，`-- --city-coast=off` 关 = 原来的循环世界）
-const CoBuild := preload("res://scripts/city_coast/co_build.gd")
+const CO_BUILD := "res://scripts/city_coast/co_build.gd"
 const McData := preload("res://scripts/city_machi/mc_data.gd")      # MC-01 樱丘街区（默认开，`-- --city-machi=off` 关 = 原来的空草坪和外圈楼）
 const McPatch := preload("res://scripts/city_machi/mc_patch.gd")
-const McBuild := preload("res://scripts/city_machi/mc_build.gd")
+const MC_BUILD := "res://scripts/city_machi/mc_build.gd"
 const CuSkin := preload("res://scripts/city_up/cu_skin.gd")          # CU-01 全城升级：高楼墙面贴图（默认开，`-- --city-up=off` 关）
-const CityLife := preload("res://scripts/city_life/cl_life.gd")        # CL-01 店面贴图 / 街边小件 / 车流 / 行人（默认开，`-- --city-life=off` 关）
+const CITY_LIFE := "res://scripts/city_life/cl_life.gd"        # CL-01 店面贴图 / 街边小件 / 车流 / 行人（默认开，`-- --city-life=off` 关）
 const HrPatch := preload("res://scripts/city_hero/hr_patch.gd")       # HR 十字路口精品楼（hero.bin 有就开，`-- --city-hero=off` 关）
-const HrBuild := preload("res://scripts/city_hero/hr_build.gd")
+const HR_BUILD := "res://scripts/city_hero/hr_build.gd"
+const CityBaked := preload("res://scripts/city/city_baked.gd")
 
 const STEP_UP := 1.2            # 平滑地形 + 路沿：1.2 米以内走上去（瓦砾堆也是），再高是墙
 const BODY_HEAD := 1.6
@@ -86,16 +89,19 @@ var _mood: Node = null           # scripts/city/city_mood.gd（氛围预设，12
 var ext: Node3D = null           # scripts/city_ext/ce_build.gd（CE-01 外圈分区视觉）
 var coast: CoData = null         # scripts/city_coast/（CO-01）：城市四边接的海岸；空 = 循环世界
 var coast_view: Node3D = null
+var boulevard: Node3D = null
+var harbor_view: Node3D = null
 var machi: McData = null         # scripts/city_machi/（MC-01）：街区的数据与碰撞；空 = 没开
 var machi_view: Node3D = null
 var up: Node = null                 # scripts/city_up/（CU-01）高楼墙面贴图
-var life: CityLife = null           # scripts/city_life/（CL-01）
+var life: Node = null                # scripts/city_life/（CL-01）
 var hero_view: Node3D = null        # scripts/city_hero/hr_build.gd（HR 十字路口精品楼，挂在 world 下）
 var _shadow_px := 0                 # CO-01 进城临时提过太阳阴影图（离场还原）
 var _edge_t := 0.0               # 走到最远的海面被拦下来时，提示还显示几秒
 # 光晕强度仍逐帧平滑，昂贵的楼体遮挡查询按墙钟最多 10 Hz。
 var _flare_next_usec := 0
 var _flare_occluded := false
+var _flare_put: Array = []       # 光晕上次按什么摆的：[太阳在屏幕哪, 强度, 控件大小]
 var _load_baseline := false
 var _load_ready := false
 ## PF-55c：关卡对象构造的时刻（main._enter_level 里 load(脚本) + new() 之后、add_child 之前）。
@@ -104,6 +110,15 @@ var _load_ready := false
 var created_usec := Time.get_ticks_usec()
 ## PF-55f：预热分段打印开关（见 _warm_trace）
 var _warm_trace_on: bool = OS.get_cmdline_user_args().has("--warm-trace")
+
+
+## PF-182：晴湾数据在网页上归 map_shibuya_bay 分片，不和核心数据同目录。本地烘焙目录有就直接读。
+func _bay_file(file: String) -> String:
+	var here := data.package_dir + file
+	var depot := get_node_or_null("/root/Content")
+	if depot == null or FileAccess.file_exists(here):
+		return here
+	return str(depot.call("file_path", CityData.PACK, "data/" + file))
 
 
 func _ready() -> void:
@@ -118,7 +133,8 @@ func _ready() -> void:
 	# 紧跟加载采样连上：两者同一口径（_ready 起、每帧开头），长帧编号和「最长帧」对得上。
 	_trace_last = load_timings.started
 	get_tree().process_frame.connect(_trace_frame)
-	_load_baseline = OS.get_cmdline_user_args().has("--pf55-baseline")
+	# 总开关与单项对照需共用PF-55 的取值。
+	_load_baseline = PerfFlags.baseline("PF-55")
 	if _load_baseline:
 		await _load_city(false)
 	else:
@@ -126,37 +142,89 @@ func _ready() -> void:
 		_load_sky()
 
 
+var _city_pack_owner: Node
+var _city_art := preload("res://scripts/city_harbor/palette.gd").new()
+
+
+var build_slice_us := 0           # 手机黑幕里建场每帧最多干多久，各模块经 CityBaked.slice_us 读；0 = 照自己的老节奏
+
+
 func _load_city(sliced: bool) -> void:
 	var tree := get_tree()
+	# 关卡直启也需要有引用的内容包，否则直到搜打撤接入前只能拿到原始文件，贴图全部缺失。
+	var depot := tree.root.get_node_or_null("Content")
+	if depot != null and not depot.call("is_ready", CityData.PACK):
+		_city_pack_owner = depot
+		if not depot.call("ensure", CityData.PACK) and not await depot.call("wait_ready", CityData.PACK):
+			push_error("[city] 无法挂载涩谷内容包")
+			return
+		if not is_inside_tree():
+			return
+	if not await _city_art.mount(depot) or not is_inside_tree():
+		return
 	data = CityData.new()
 	if not await data.load_all(load_timings, tree, not sliced):
 		# 让入口按失败状态返回，避免用半读完的地图接管玩家和相机。
 		return
 	# CE-01 外圈分区（默认开，`-- --city-districts=off` 关）：数据载入后、世界搭建前在内存里补丁（挖外圈合成楼 / 加新楼 / 抬坡），scripts/city_ext/
+	# 手机：三层补丁（外圈、樱丘、十字路口）的结果离线算好了就直接贴，逐字节相同；没有、过期或关了分区照旧现算
+	var pasted := {}
+	if mobile and sliced and CityBaked.on() and CeZones.enabled() and CoData.enabled() and McData.enabled() and HrPatch.enabled():
+		build_slice_us = 40_000
+		pasted = await CityBaked.apply(data, tree)
+		if not is_inside_tree():
+			return
+		await CityBaked.fetch_art(data, tree, build_slice_us)
+		if not is_inside_tree():
+			return
 	if CeZones.enabled():
 		var tc := Time.get_ticks_usec()
-		await CePatch.apply(data, tree if sliced else null)
+		if pasted.is_empty():
+			await CePatch.apply(data, tree if sliced else null)
 		if not is_inside_tree():
 			return
 		load_timings.mark("外圈分区补丁（含让帧）", tc)
 	if CoData.enabled():
 		var tk := Time.get_ticks_usec()
-		var co := CoData.new()
-		if co.open(data.package_dir + "coast.bin"):
+		var co: CoData = pasted["coast"] if not pasted.is_empty() else CoData.new()
+		if not pasted.is_empty() or co.open(data.package_dir + "coast.bin"):
 			coast = co
 			data.coast = co
+			var harbor := CoData.Harbor.new()
+			if harbor.attach(_bay_file("hb_city.bin")):
+				co.harbor = harbor
+				var concourse := CoData.Harbor.new()
+				if concourse.open(_bay_file("hb_center.bin")):
+					co.concourse = concourse
+				var plaza := CoData.Harbor.new()
+				if plaza.open(_bay_file("hb_plaza.bin")):
+					co.plaza = plaza
+			else:
+				push_warning("[city] 晴湾地形未能读取")
 		load_timings.mark("海岸数据", tk)
+	# 读完海岸索引就让浏览器并行编译临海地表。预热覆盖静态网格
+	# 和实例两种格式，与主城地面、樱丘和楼体的准备重叠。
+	var warming: Node3D
+	if OS.has_feature("web") and sliced and coast != null and coast.harbor != null:
+		var thb := Time.get_ticks_usec()
+		warming = (load("res://scripts/city_harbor/harbor.gd") as GDScript).new()
+		add_child(warming)
+		await warming.call("prepare",sliced)
+		if not is_inside_tree():
+			return
+		load_timings.mark("晴湾地面预热",thb)
 	if McData.enabled():
 		var tm := Time.get_ticks_usec()
-		var mc := McData.new()
-		if mc.open(data.package_dir + "machi.bin"):
+		var mc: McData = pasted["machi"] if not pasted.is_empty() else McData.new()
+		if not pasted.is_empty() or mc.open(data.package_dir + "machi.bin"):
 			machi = mc
-			await McPatch.apply(data, mc, tree if sliced else null)
+			if pasted.is_empty():
+				await McPatch.apply(data, mc, tree if sliced else null)
 			if not is_inside_tree():
 				return
 		load_timings.mark("樱丘街区补丁（含让帧）", tm)
 	# HR 十字路口精品楼（_tasks/city_hero/DESIGN.md）：格子网格里挖掉要换的楼、换大屏行；没有 hero.bin 就什么都不做
-	if HrPatch.enabled():
+	if HrPatch.enabled() and pasted.is_empty():
 		var th := Time.get_ticks_usec()
 		await HrPatch.apply(data, tree if sliced else null)
 		if not is_inside_tree():
@@ -173,22 +241,29 @@ func _load_city(sliced: bool) -> void:
 	world.name = "City"
 	world.mobile = mobile
 	world.target = player
-	# 合并：搜打撤的空地扫描（city_geo.open_at 读地面层 B 通道）和小地图底图（city_raid._bake_map 按 4 字节步长读）要整张 RGBA8 地面栅格，
-	# 建城时先不做 PF-89 的地面压缩，搜打撤挂好以后再压（_connect_play_area 末尾）
+	# PF-114：空地回退扫描独立取离楼距离，建城不再为搜打撤延后压缩。
+	# 街区碰撞仍要接入同一个世界，地面像素由分层数据接口读取。
 	world.machi = machi
-	world.keep_ground_rgba = not OS.get_cmdline_user_args().has("--city-no-raid")
 	add_child(world)
+	# PF-184：只给 Windows 原生端。随机格点图在后台线程里先算着，场建完再用
+	var pc_ground: GDScript = load("res://scripts/pc/pc_ground.gd") if not mobile and not OS.has_feature("web") else null
+	var noise: Array = pc_ground.call("begin") if pc_ground != null else []
 	if not await world.setup(data, load_timings, sliced):
 		return
 	var td := Time.get_ticks_usec()
 	dk_city = CityDk.new()
 	add_child(dk_city)
-	dk_city.build(self)
+	# DK 裁图和池预建随 PF-55 黑场分批提交；同步对照入口仍可在当前帧完成接线。
+	if sliced:
+		if not await dk_city.build_sliced(self):
+			return
+	else:
+		dk_city.build(self)
 	dk = dk_city.dk
 	load_timings.mark("DK 破坏接线", td)
 	if data.has_meta(HrPatch.META):
 		td = Time.get_ticks_usec()
-		hero_view = HrBuild.new()
+		hero_view = (load(HR_BUILD) as GDScript).new()
 		if not await hero_view.call("setup", self, sliced):
 			hero_view.free()
 			hero_view = null
@@ -205,7 +280,7 @@ func _load_city(sliced: bool) -> void:
 	load_timings.mark("玩家落脚、镜头与界面", t)
 	if CeZones.enabled():
 		t = Time.get_ticks_usec()
-		ext = CeBuild.new()
+		ext = (load(CE_BUILD) as GDScript).new()
 		add_child(ext)
 		await ext.call("setup", self, sliced)
 		if _mood != null:
@@ -213,7 +288,7 @@ func _load_city(sliced: bool) -> void:
 		load_timings.mark("外圈分区建模（含让帧）", t)
 	if coast != null:
 		t = Time.get_ticks_usec()
-		coast_view = CoBuild.new()
+		coast_view = (load(CO_BUILD) as GDScript).new()
 		add_child(coast_view)
 		await coast_view.call("setup", self, sliced)
 		if _mood != null:
@@ -226,9 +301,9 @@ func _load_city(sliced: bool) -> void:
 			_shadow_px = 4096
 			RenderingServer.directional_shadow_atlas_set_size(_shadow_px, true)
 		load_timings.mark("海岸建模（含让帧）", t)
-		if CityLife.enabled():
+		if bool((load(CITY_LIFE) as GDScript).call("enabled")):
 			t = Time.get_ticks_usec()
-			life = CityLife.new()
+			life = (load(CITY_LIFE) as GDScript).new()
 			add_child(life)
 			await life.setup(self, sliced)
 			if _mood != null:
@@ -236,20 +311,64 @@ func _load_city(sliced: bool) -> void:
 			load_timings.mark("城市生活（含让帧）", t)
 	if machi != null:
 		t = Time.get_ticks_usec()
-		machi_view = McBuild.new()
+		machi_view = (load(MC_BUILD) as GDScript).new()
 		add_child(machi_view)
 		await machi_view.call("setup", self, sliced)
+		if not OS.get_cmdline_user_args().has("--haru-off"):
+			var spring: Node = (load("res://scripts/haru/spring.gd") as GDScript).new()
+			spring.name = "Haru"
+			add_child(spring)
+			await spring.call("setup", machi_view, sliced)
+		if mobile:
+			machi_view.call("finish_trees")
 		if _mood != null:
 			_mood.call("refresh")
 		load_timings.mark("樱丘街区建模（含让帧）", t)
+	if coast_view != null and (life != null or (coast != null and coast.harbor != null)):
+		t = Time.get_ticks_usec()
+		boulevard = (load("res://scripts/city_boulevard/boulevard.gd") as GDScript).new()
+		add_child(boulevard)
+		await boulevard.call("setup", self, sliced)
+		if not is_inside_tree():
+			return
+		if _mood != null:
+			_mood.call("refresh")
+		load_timings.mark("主城林荫道（含让帧）", t)
 	if CuSkin.enabled():
 		up = CuSkin.new()
 		add_child(up)
-		up.call("setup", self)
+		await up.call("setup", self)
+		if not is_inside_tree():
+			return
 		if _mood != null:
 			_mood.call("refresh")
+	if coast != null and coast.harbor != null:
+		t = Time.get_ticks_usec()
+		harbor_view=warming
+		if harbor_view == null:
+			harbor_view = (load("res://scripts/city_harbor/harbor.gd") as GDScript).new()
+			add_child(harbor_view)
+		await harbor_view.call("setup", self, sliced)
+		if not is_inside_tree():
+			return
+		if _mood != null:
+			_mood.call("refresh")
+		load_timings.mark("晴湾建筑与街具（含让帧）",t)
+		if mobile and machi_view != null:
+			t = Time.get_ticks_usec()
+			var hill := preload("res://scripts/city_harbor/hill_visibility.gd").new()
+			add_child(hill)
+			await hill.setup(self,sliced)
+			if not is_inside_tree():
+				return
+			load_timings.mark("樱丘远景遮挡表（含让帧）",t)
+	build_slice_us = 0
 	if _mood != null:
 		_mood.call("lamps_ready")      # 路灯照在地上的光：三处的灯都建好了再收
+	if pc_ground != null:
+		t = Time.get_ticks_usec()
+		pc_ground.call("start", world, noise)      # PF-184：地面按地块整理着色器，画面不变
+		load_timings.mark("地面着色器整理", t)
 
 
 func _connect_play_area(adjust_entry_height: bool) -> void:
@@ -266,7 +385,8 @@ func _connect_play_area(adjust_entry_height: bool) -> void:
 	if cam != null:
 		_old_far = cam.cam.far
 		cam.cam.far = 2600.0      # 循环世界：四周 8 个邻格的复制体至少还有一整格（1920 米）远，雾 + 远处小到看不清
-		if mobile and not OS.get_cmdline_user_args().has("--pf98-baseline"):
+		# 总开关与单项对照需共用PF-98 的取值。
+		if mobile and not PerfFlags.baseline("PF-98"):
 			cam.occl_step = 0.5      # PF-98：手机档镜头遮挡采样步长 0.25 → 0.5（每点要查楼高，涩谷的楼是大块多边形）
 		if mobile and not pf93_base:
 			cam.cam.far = PF93_FAR      # PF-93：手机档视距收短（雾在 city_level_env 跟着收），远处楼和邻格复制体都不画
@@ -284,9 +404,6 @@ func _connect_play_area(adjust_entry_height: bool) -> void:
 	_raid_glue.name = "CityRaid"
 	_raid_glue.set("level", self)
 	add_child(_raid_glue)
-	if world.keep_ground_rgba:
-		# PF-89：搜打撤扫完空地、烘完底图，CPU 地面栅格压成 RG8（常驻 −8 MB）
-		data.compact_ground()
 	if player != null:
 		player.bound = 1.0e9
 		var sp := spawn_point()
@@ -311,10 +428,15 @@ func _connect_play_area(adjust_entry_height: bool) -> void:
 	_mood.name = "CityMood"
 	add_child(_mood)
 	_mood.call("setup", self)
-	Perf.attach(self, {"sun": sun, "env": env, "dk": dk, "period": period(), "tier": (2 if OS.has_feature("web") else 1) if mobile else 0, "steps": world.perf_steps()})
+	# 日光由玩家画质设置管理。自动收放特效、分辨率和远景时，不能反复切换级联或关掉整座城市的投影。
+	Perf.attach(self, {"env": env, "dk": dk, "period": period(), "tier": (2 if OS.has_feature("web") else 1) if mobile else 0, "steps": world.perf_steps()})
 
 
 func _exit_tree() -> void:
+	_city_art.unmount()
+	if is_instance_valid(_city_pack_owner):
+		_city_pack_owner.call("release", CityData.PACK)
+		_city_pack_owner = null
 	# 手动中断切场时，先解除加载采样；未接管时不重置别处的镜头或特效钩子。
 	if load_timings != null and get_tree().process_frame.is_connected(load_timings.sample_frame):
 		get_tree().process_frame.disconnect(load_timings.sample_frame)
@@ -504,7 +626,8 @@ func _shift_tree(root: Node, off: Vector3) -> void:
 
 ## 回主城：飞到 EXIT_Y 以上就走；快到了在顶上提示还差多少米。进图头几秒也提示一句怎么回去
 # 高空提示按显示的整米值比较，避免悬停时每帧格式化同一句话。
-static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+# 总开关与单项对照需共用PF-98b 的取值。
+static var _pf98b_base: bool = PerfFlags.baseline("PF-98b")
 var _pf98b_exit_meters: int = -1
 
 
@@ -593,10 +716,14 @@ func prewarm(_timeout := 10.0) -> float:
 		await tree.process_frame
 		_warm_trace("尘土样本画完")
 	var c3 := get_viewport().get_camera_3d()
-	dk_city.warm(c3.global_position - c3.global_basis.z * 6.0 if c3 != null else spawn_point() + Vector3(0, 2, 0))
+	var ahead := c3.global_position - c3.global_basis.z * 6.0 if c3 != null else spawn_point() + Vector3(0, 2, 0)
+	dk_city.warm(ahead)
+	var tidy: Callable = (load("res://scripts/pc/pc_keep.gd") as GDScript).call("pose", player.get("hero") if player != null else null, ahead)
 	t = load_timings.mark("预热样本提交", t)
 	for _i in 4:
 		await tree.process_frame
+	if tidy.is_valid():
+		tidy.call()
 	# 2026-12-11 PK-01：网页上等 GL 的着色器编译排空（pk_gl.settle，最多 10 秒），算进预热等待
 	await (load("res://scripts/perf_kit/pk_gl.gd") as GDScript).call("settle", tree)
 	load_timings.warm_wait_ms = float(Time.get_ticks_usec() - t) / 1000.0
@@ -715,15 +842,6 @@ func layer_of(_p: Vector3) -> String:
 	return "surface"
 
 
-## 小地图固定底图（minimap.gd 有搜打撤管理器时用）：city_raid.gd 载入时烘的俯视图
-func map_tex(p: Vector3) -> Dictionary:
-	return _raid_glue.call("map_tex", p) if _raid_glue != null else {}
-
-
-func map_tex_layer(_ln: String) -> Dictionary:
-	return map_tex(Vector3.ZERO)
-
-
 func points(_kind: String) -> Array:
 	return []
 
@@ -814,10 +932,20 @@ func _process(dt: float) -> void:
 		_stats.text = stats_text()
 		_stats.position = Vector2(18.0, get_viewport().get_visible_rect().size.y - 110.0)
 	_tick_flare(dt)
-	_sun_bias()
-	_cel_env()
-	_cel_lines()
-	_tick_exit(dt)
+	# 手机：这几样只跟着画质档、氛围和高度慢慢变，隔一帧核对一次，时间攒着一起给
+	_slow_t += dt
+	var f := Engine.get_process_frames()
+	var turn := not mobile or _pf182_base or (f & 1) == 0
+	if turn:
+		_sun_bias()
+	# 平时每十帧才比一次（见 _cel_env 开头），不到那一帧不用进去
+	if f % 10 == 0 or _cel_tune_values.is_empty() or _pf98_base or _baseline_cel:
+		_cel_env()
+	if turn:
+		CityLite.air(env)      # PF-182：弱显卡档自己算环境光和雾，房间边界也会改雾，所以一直核对
+		_cel_lines()
+		_tick_exit(_slow_t)
+		_slow_t = 0.0
 	if player != null:
 		_constrain(dt)
 
@@ -832,32 +960,84 @@ func _sun_bias() -> void:
 		sun.shadow_normal_bias = b
 
 
+var _slow_t := 0.0
+
+
 func _tick_flare(dt: float) -> void:
+	# 手机：光晕灭着的时候隔一帧看一眼太阳进没进画面，亮着时照旧每帧
+	if mobile and not _pf182_base and (Engine.get_process_frames() & 1) == 0 and _flare_k == 0.0 and _flare != null \
+			and not _flare.visible and not _baseline_flare and not Beat.slow():
+		return
 	var c3 := get_viewport().get_camera_3d()
 	if c3 == null or _flare == null:
 		return
-	var sdir := sun.global_transform.basis.z.normalized()      # 指向太阳
+	var sdir: Vector3      # 指向太阳
 	if _mood != null:
 		sdir = _mood.get("sky_sun")      # 天上画的太阳：主光黄昏压得没那么低、夜里归月亮用（12-16）
+	else:
+		sdir = sun.global_transform.basis.z.normalized()
 	var vis := 0.0
-	var fwd := -c3.global_transform.basis.z
-	if fwd.dot(sdir) > 0.2 and not c3.is_position_behind(c3.global_position + sdir * 100.0):
-		var sp := c3.unproject_position(c3.global_position + sdir * 1000.0)
+	var fl := _flare as _Flare
+	var cxf := c3.global_transform
+	var eye := cxf.origin
+	# 夹角余弦过了 0.2，一百米外那点必在镜头前面，不用再问 is_position_behind
+	if (-cxf.basis.z).dot(sdir) > 0.2:
+		var sp := c3.unproject_position(eye + sdir * 1000.0)
 		var vr := get_viewport().get_visible_rect().size
-		(_flare as _Flare).sun_px = sp
+		fl.sun_px = sp
 		var inside := clampf(1.0 - maxf(absf(sp.x / vr.x - 0.5), absf(sp.y / vr.y - 0.5)) * 2.0 + 0.15, 0.0, 1.0)
 		var now := Time.get_ticks_usec()
-		if _baseline_flare or now >= _flare_next_usec:
+		if Beat.slow():
+			if inside > 0.0 or _pf182_base:
+				_sun_step(eye, sdir)
+			else:
+				# 太阳在屏幕外（平视时多半如此），挡没挡住都没有光晕，这条光路不用走。
+				# 转回来时先当被挡住，走完一趟（十来帧）再亮，不会隔着楼闪一下
+				_ray_n = -1
+				_flare_occluded = true
+		elif _baseline_flare or (inside > 0.0 and now >= _flare_next_usec):      # 太阳在屏幕外时挡没挡住都没有光晕
 			_flare_next_usec = now + 100_000
-			_flare_occluded = _sun_occluded(c3.global_position, sdir)
+			_flare_occluded = _sun_occluded(eye, sdir)
 		vis = 0.0 if _flare_occluded else inside
-	var was_visible := _flare_k > 0.01
+	if vis == 0.0 and _flare_k == 0.0 and not _baseline_flare and not _flare.visible:
+		return      # 早就灭透、藏好了，下面几样写进去也还是原来的值
 	_flare_k = move_toward(_flare_k, vis, dt * 3.0)
-	(_flare as _Flare).k = _flare_k
+	fl.k = _flare_k
 	if not _baseline_flare:
 		_flare.visible = _flare_k > 0.01      # PK-01（origin/develop）：看不见时整个控件不画
-	if _baseline_flare or was_visible or _flare_k > 0.01:
+	if _baseline_flare:
 		_flare.queue_redraw()
+	elif _flare.visible:
+		# 镜头没动时太阳也在原处，九块控件不用重摆
+		var put: Array = [fl.sun_px, _flare_k, fl.size]
+		if put != _flare_put:
+			_flare_put = put
+			fl.place()
+
+
+## PF-182：弱显卡手机上把同一条光路分到十来帧走完，每帧三个点，省得每十分之一秒顿一下。
+## 只问楼、地形和海岸，高架、瓦砾和打穿的洞不算，光晕早一点晚一点露出来看不出差别。
+var _ray_at := Vector3.ZERO
+var _ray_dir := Vector3.UP
+var _ray_n := -1
+
+
+func _sun_step(from: Vector3, dir: Vector3) -> void:
+	for i in 3:
+		var hit := false
+		if _ray_n >= 0 and _ray_n < 40 and _ray_at.y <= 260.0:
+			hit = world.sight_solid(_ray_at)
+			if not hit:
+				_ray_n += 1
+				_ray_at += _ray_dir * 15.0
+				continue
+		# 走完一趟（撞上了或走出楼顶高度），记下结果，从当前镜头重新出发
+		if _ray_n >= 0:
+			_flare_occluded = hit
+		_ray_n = 0
+		_ray_dir = dir
+		_ray_at = from + dir * 15.0
+		return
 
 
 func _sun_occluded(from: Vector3, dir: Vector3) -> bool:
@@ -884,26 +1064,106 @@ func _is_warp(mv: Vector2, dt: float) -> bool:
 	return true
 
 
+# ---------- PF-182：落脚点的备忘 ----------
+## 同一个落点一帧里要问好几遍：物理步（慢机一帧两三步，步间人不动）问脚下和抹坡，_constrain 再问头顶、脚下、抹坡，
+## 走起来时下一帧又从上一帧的落点问起。每问一遍都要把地形、楼、高架、海岸、街区、扩城几张表翻一遍。
+## 这里只在「坐标一个比特都没变、世界版本也没变」时交还上次算出来的那个数，和现算的完全相同，不影响联机上报。
+## 版本借镜头遮挡用的 occl_rev（city_view 里有覆盖）：楼、瓦砾、截断高一变就换版本；列车正开过、楼被打坏过的那几列、
+## 本机撞墙的临时洞还没确认时给 -1，一律现算。海岸 / 街区 / 扩城的数据是建场途中挂上的，换了也作废。
+static var _pf182_base: bool = PerfFlags.baseline("PF-182", OS.get_cmdline_user_args())
+# 脚下记三处：走起来时物理步先问新落点（一帧可能两步），_clip 再问上一帧的落点，然后又问回新落点，只记一处会来回顶掉
+var _own_rev := PackedInt64Array([-1, -1, -1])
+var _own_at := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+var _own_air := PackedByteArray([0, 0, 0])
+var _own_h := PackedFloat64Array([0.0, 0.0, 0.0])
+var _own_i := 0
+var _walk_rev := -1
+var _walk_at := Vector3.ZERO      # (x, 脚下高度, z)
+var _walk_he := 0.0
+var _cap_rev := PackedInt64Array([-1, -1])      # 头顶记两处：这一帧的落点和上一帧的落点
+var _cap_at := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _cap_h := PackedFloat64Array([0.0, 0.0])
+var _memo_from: Array = []
+
+
+## 从 a 走到 b 这一片（连同抹坡要看的一圈）现在的版本；-1 = 不许用备忘
+func _memo_rev(a: Vector3, b: Vector3) -> int:
+	if _pf182_base or not _load_ready:
+		return -1
+	# 单机的游乐园小岛放人以后才接进海岸数据，也要看一眼
+	var fair: RefCounted = coast.fair if coast != null else null
+	if _memo_from.is_empty() or _memo_from[0] != world.coast or _memo_from[1] != world.machi or _memo_from[2] != world.up_sites or _memo_from[3] != fair:
+		_memo_from = [world.coast, world.machi, world.up_sites, fair]
+		_own_rev.fill(-1)
+		_walk_rev = -1
+		_cap_rev.fill(-1)
+	const PAD := RAMP_MAX + 0.1
+	return occl_rev(Vector3(minf(a.x, b.x) - PAD, 0.0, minf(a.z, b.z) - PAD), Vector3(maxf(a.x, b.x) + PAD, 0.0, maxf(a.z, b.z) + PAD))
+
+
+## = _fl_own(p)；air = 这会儿不是走着也不是俯冲。走着时和 _fl(p.x, p.z, p.y) 是同一个式子
+func _own_memo(p: Vector3, air: bool, rev: int) -> float:
+	if rev < 0:
+		return _fl_own(p) if air else _fl(p.x, p.z, p.y)
+	for i in 3:
+		if _own_rev[i] == rev and _own_at[i] == p and (_own_air[i] == 1) == air:
+			return _own_h[i]
+	var h := _fl_own(p) if air else _fl(p.x, p.z, p.y)
+	_own_i = (_own_i + 1) % 3
+	_own_rev[_own_i] = rev
+	_own_at[_own_i] = p
+	_own_air[_own_i] = 1 if air else 0
+	_own_h[_own_i] = h
+	return h
+
+
+func _walk_memo(x: float, z: float, h0: float, rev: int) -> float:
+	var at := Vector3(x, h0, z)
+	if rev >= 0 and rev == _walk_rev and at == _walk_at:
+		return _walk_he
+	_walk_he = _walk_h(x, z, h0)
+	_walk_rev = rev
+	_walk_at = at
+	return _walk_he
+
+
+func _cap_memo(p: Vector3, rev: int) -> float:
+	if rev >= 0:
+		for i in 2:
+			if _cap_rev[i] == rev and _cap_at[i] == p:
+				return _cap_h[i]
+	var v := y_cap(p)
+	_cap_rev[1] = _cap_rev[0]
+	_cap_at[1] = _cap_at[0]
+	_cap_h[1] = _cap_h[0]
+	_cap_rev[0] = rev
+	_cap_at[0] = p
+	_cap_h[0] = v
+	return v
+
+
 ## 同 ex_level._constrain：头顶夹住、撞墙沿墙滑、地上走贴缓坡、夹进边界
 func _constrain(dt: float) -> void:
 	var p := player.global_position
+	var was := p
 	if _last.x == INF:
 		_last = p
 	var air := player.st != Player.St.GROUND and player.st != Player.St.DIVE
 	var mv := Vector2(p.x - _last.x, p.z - _last.z)
 	if not _is_warp(mv, dt):
+		var rev := _memo_rev(p, _last)
 		# 静止时两个坐标相同，只读一次当前楼体，破坏或移动仍在本帧参与判定。
 		var cap_pos: Vector3 = Vector3(p.x, minf(p.y, _last.y), p.z)
-		var cap: float = y_cap(cap_pos)
+		var cap: float = _cap_memo(cap_pos, rev)
 		if _pf98b_base or cap_pos != _last:
-			cap = minf(cap, y_cap(_last) + 6.0)
+			cap = minf(cap, _cap_memo(_last, rev) + 6.0)
 		if p.y > cap:
 			p.y = cap
 			if player.velocity.y > 0.0:
 				player.velocity.y = 0.0
 			ceil_bumps += 1 if _last.y < cap - 0.01 else 0
 		if mv.length() > 0.0005:
-			var np := _clip(Vector2(_last.x, _last.z), Vector2(p.x, p.z), minf(p.y, maxf(_last.y, p.y - 0.5)), air)
+			var np := _clip(Vector2(_last.x, _last.z), Vector2(p.x, p.z), minf(p.y, maxf(_last.y, p.y - 0.5)), air, rev)
 			if np.distance_to(Vector2(p.x, p.z)) > 0.0005:
 				if absf(np.x - p.x) > 0.0005:
 					player.velocity.x = 0.0
@@ -915,9 +1175,9 @@ func _constrain(dt: float) -> void:
 					wall_bumps += 1
 				_bump_t = 0.5
 		if player.st == Player.St.GROUND:
-			var h := _fl(p.x, p.z, p.y)
+			var h := _own_memo(p, false, rev)
 			if h - p.y <= STEP_UP:
-				var he := _walk_h(p.x, p.z, h)
+				var he := _walk_memo(p.x, p.z, h, rev)
 				var rise := he - p.y
 				if (rise > 0.02 and rise <= STEP_UP and (player.is_on_floor() or rise < 0.6)) \
 						or (rise < -0.02 and rise >= -STEP_UP and player.velocity.y <= 0.01 and (player.is_on_floor() or rise > -0.6)):
@@ -937,8 +1197,13 @@ func _constrain(dt: float) -> void:
 			_edge_t = 1.6
 			var inw := Vector3(-signf(p.x) if absf(p.x) > lim - 40.0 else 0.0, 0.0, -signf(p.z) if absf(p.z) > lim - 40.0 else 0.0)
 			p += inw * clampf(over / 40.0, 0.0, 1.0) * 26.0 * dt
-		player.global_position = Vector3(clampf(p.x, -lim, lim), p.y, clampf(p.z, -lim, lim))
-		_last = player.global_position
+		# 没挪动就不写：写一次整个人连骨骼、兵器都要重算一遍世界变换
+		var to := Vector3(clampf(p.x, -lim, lim), p.y, clampf(p.z, -lim, lim))
+		if to != was or _pf182_base:
+			player.global_position = to
+			_last = player.global_position
+		else:
+			_last = was
 		return
 	var q := Vector3(clampf(p.x, -BOUND, BOUND), p.y, clampf(p.z, -BOUND, BOUND))
 	if q.x != p.x:
@@ -961,11 +1226,19 @@ func _wall_at(q: Vector2, y: float, air: bool) -> bool:
 	return _fl(q.x, q.y, y) - y > STEP_UP
 
 
-func _clip(from: Vector2, to: Vector2, y: float, air: bool) -> Vector2:
+func _clip(from: Vector2, to: Vector2, y: float, air: bool, rev := -1) -> Vector2:
 	var d := to - from
 	if d.length() < 0.0005:
 		return to
-	if _wall_at(from, y, air):
+	# 起点就是上一帧的落点，平地和上坡时脚下高度那会儿问过（_own_memo），式子和 _wall_at 的地面那支一样。
+	# y 是双精度，坐标只存单精度：装进去会变的（极少）不走备忘，免得和现算的差一个尾数
+	var foot := Vector3(from.x, y, from.y)
+	var stuck: bool
+	if rev >= 0 and not air and not _pf98b_base and foot.y == y:
+		stuck = _own_memo(foot, false, rev) - y > STEP_UP
+	else:
+		stuck = _wall_at(from, y, air)
+	if stuck:
 		return to
 	var at := _sweep(from, to, y, air)
 	if at == to:
@@ -1047,9 +1320,10 @@ func _physics_process(dt: float) -> void:
 	if player == null or world == null:
 		return
 	var p := player.global_position
-	var h := _fl_own(p)
-	_bump_t -= dt
 	var air := player.st != Player.St.GROUND and player.st != Player.St.DIVE
+	var rev := _memo_rev(p, p)
+	var h := _own_memo(p, air, rev)
+	_bump_t -= dt
 	var warped := _last_phys.x == INF or Vector2(p.x, p.z).distance_to(_last_phys) > 4.0
 	if air:
 		if h > p.y + 0.02:
@@ -1074,8 +1348,9 @@ func _physics_process(dt: float) -> void:
 			player.global_position.x = np.x
 			player.global_position.z = np.y
 			p = player.global_position
-			h = _fl_own(p)
-		var he := _walk_h(p.x, p.z, h)
+			rev = _memo_rev(p, p)
+			h = _own_memo(p, air, rev)
+		var he := _walk_memo(p.x, p.z, h, rev)
 		var rise := he - p.y
 		if rise > 0.02 and rise <= STEP_UP:
 			if player.is_on_floor() or rise < 0.6:
@@ -1094,8 +1369,10 @@ func _physics_process(dt: float) -> void:
 		player.global_position.y = h
 		if player.velocity.y < 0.0:
 			player.velocity.y = 0.0
-	_last_phys = Vector2(player.global_position.x, player.global_position.z)
-	_floor.global_position = Vector3(_last_phys.x, h - 1.0, _last_phys.y)
+	_last_phys = Vector2(p.x, p.z)      # 上面只可能改了 y
+	var under := Vector3(p.x, h - 1.0, p.z)
+	if _floor.global_position != under or _pf182_base:
+		_floor.global_position = under
 
 
 # ---------- 镜头 ----------
@@ -1107,6 +1384,81 @@ func _cam_floor(x: float, z: float) -> float:
 func _cam_occl(x: float, z: float) -> float:
 	var h := data.height(x, z)
 	return maxf(h, world.solid_h(x, z, player.global_position.y + 2.2))
+
+
+## PF-182：镜头遮挡的两个加速入口，camera_rig.gd 按名字找。版本没变、镜头没动就用上一帧的结果；要重算时整条线一次走完，判定和逐点问 _cam_occl 相同
+func occl_rev(from: Vector3, to: Vector3) -> int:
+	return world.occl_rev(minf(from.x, to.x), minf(from.z, to.z), maxf(from.x, to.x), maxf(from.z, to.z))
+
+
+func occl_march(start: Vector3, soff: Vector3, n: int, margin: float, from: Vector3, own: float, own_solid: bool) -> int:
+	var below := player.global_position.y + 2.2
+	var i := 1
+	var end := start + soff
+	var open: bool = world.sky_open(minf(start.x, end.x), minf(start.z, end.z), maxf(start.x, end.x), maxf(start.z, end.z))
+	while i <= n:
+		var q := start + soff * (float(i) / float(n))
+		var last := i
+		if open:
+			# 这条线在同一个 4 米格里走到第几个点；一路都比格里最高的东西还高，就整格跳过
+			var cx := floori(q.x * 0.25)
+			var cz := floori(q.z * 0.25)
+			var t := 1.0
+			if soff.x > 0.0001:
+				t = (float(cx + 1) * 4.0 - start.x) / soff.x
+			elif soff.x < -0.0001:
+				t = (float(cx) * 4.0 - start.x) / soff.x
+			if soff.z > 0.0001:
+				t = minf(t, (float(cz + 1) * 4.0 - start.z) / soff.z)
+			elif soff.z < -0.0001:
+				t = minf(t, (float(cz) * 4.0 - start.z) / soff.z)
+			last = clampi(int(t * float(n) - 0.01), i, n)
+			if minf(q.y, start.y + soff.y * (float(last) / float(n))) - margin >= world.sky_cap(Vector2i(cx, cz)):
+				i = last + 1
+				continue
+		while true:
+			var h := maxf(data.height(q.x, q.z), world.solid_h(q.x, q.z, below))
+			if h > q.y - margin and not (own_solid and absf(h - own) < 0.01 and Vector2(q.x - from.x, q.z - from.z).length() < 2.0):
+				return i
+			i += 1
+			if i > last:
+				break
+			q = start + soff * (float(i) / float(n))
+	return 0
+
+
+## 镜头只收地面和瓦砾时（cl_wall.gd 的 _cam_h）先问这句：线上最低的一头都高过经过的各个 4 米格里最高的地面，就肯定没挡。
+## 拿不准一律 false，camera_rig.gd 照旧逐点问，所以结果不变
+var _ground_top := {}
+
+
+func occl_clear(a: Vector3, b: Vector3, margin: float) -> bool:
+	var x0 := floori(minf(a.x, b.x) * 0.25)
+	var z0 := floori(minf(a.z, b.z) * 0.25)
+	var x1 := floori(maxf(a.x, b.x) * 0.25)
+	var z1 := floori(maxf(a.z, b.z) * 0.25)
+	if x0 < -237 or z0 < -237 or x1 > 236 or z1 > 236 or (x1 - x0 + 1) * (z1 - z0 + 1) > 20 or data.period > 0.0:
+		return false
+	var live := world._room_live
+	if not live and not (world._rb_sparse and world._rb_pool.is_empty()):
+		return false      # 单机有过瓦砾
+	var low := minf(a.y, b.y) - margin
+	for j in range(z0, z1 + 1):
+		for i in range(x0, x1 + 1):
+			var cell := Vector2i(i, j)
+			var top: Variant = _ground_top.get(cell)
+			if top == null:
+				var peak := 0
+				for v in range(j * 4 + data.half - 1, j * 4 + data.half + 5):
+					for u in range(i * 4 + data.half - 1, i * 4 + data.half + 5):
+						peak = maxi(peak, data.terr.decode_u16((v * data.n + u) * 2))
+				top = float(peak - 5000) * 0.01 + 0.001
+				if _ground_top.size() > 2048:
+					_ground_top.clear()
+				_ground_top[cell] = top
+			if low < float(top) or (live and low < float(world._room_rubble.get(cell, -1000.0))):
+				return false
+	return true
 
 
 # ---------- GM 面板用 ----------
@@ -1166,3 +1518,8 @@ func gm_blast(big: bool) -> void:
 	Destruct.blast(p, 9.0 if big else 4.0, 1.6 if big else 1.0, dir)
 	if big:
 		cam.add_trauma(0.4)
+
+
+## 联机回大厅没成（断线、被拒）：还能再飞一次出口
+func resume_exit() -> void:
+	_exit_sent = false

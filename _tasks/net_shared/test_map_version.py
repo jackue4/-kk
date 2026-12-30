@@ -21,13 +21,18 @@ class MapVersionTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.data = Path(temp.name) / "data"
         self.data.mkdir()
-        for name in ("meta.json", "meta_props_compact.json", "bldg.bin", "grid_layers.bin", "ground_dig.bin"):
+        # 差量依赖完整的变换输入，测试副本也必须保留这些文件才能检出单层失配。
+        for name in runpy.run_path(str(Path(__file__).with_name("city_effective.py")))["FILES"]:
             shutil.copyfile(source / name, self.data / name)
         self.server = self.data.parent / "map_shibuya.ts"
         self.pack = self.data.parent / "pack.json"
         shutil.copyfile(source.parent / "pack.json", self.pack)
         shutil.copyfile(api["SERVER"], self.server)
+        # 运行声明是否过期由 test_current_and_content_manifest 独立拦截。其余用例只对照最新隔离几何。
         self.version = json.loads(self.pack.read_bytes())["map_version"]
+        if self._testMethodName != "test_current_and_content_manifest":
+            export(self.data, self.server)
+            self.version = json.loads(self.pack.read_bytes())["map_version"]
 
     def test_current_and_content_manifest(self):
         self.assertIn("check=OK", export(source, api["SERVER"], check=True))
@@ -70,14 +75,21 @@ class MapVersionTest(unittest.TestCase):
         table[4 + 32 + 4] ^= 1  # 只改第一栋楼的顶高最低有效位，旧版本也必须过期。
         path.write_bytes(table)
         before = self.pack.read_bytes(), self.server.read_bytes()
-        with self.assertRaisesRegex(ValueError, "pack.json.*map_shibuya.ts"):
-            export(self.data, self.server, check=True)
-        self.assertEqual(before, (self.pack.read_bytes(), self.server.read_bytes()))
-        self.assertIn("updated=2", export(self.data, self.server))
-        new = json.loads(self.pack.read_bytes())["map_version"]
-        self.assertNotEqual(new, self.version)
-        self.assertIn(f'mapVersion: "{new}"', self.server.read_text(encoding="utf-8"))
-        self.assertIn("updated=0", export(self.data, self.server))
+        # 基底失配必须先重导差量，普通发布命令也不得把旧墙线配给新楼表。
+        for check in (True, False):
+            with self.assertRaisesRegex(ValueError, "基底过期 楼表"):
+                export(self.data, self.server, check=check)
+            self.assertEqual(before, (self.pack.read_bytes(), self.server.read_bytes()))
+
+    def test_effective_patch_must_match_inputs(self):
+        # 即使声明没变，MC/HR 任一层换过，构建也应指出过期文件且不写回。
+        for name in ("hero.bin", "machi.bin", "coast.bin", "cu_sites.bin"):
+            path = self.data / name
+            body = path.read_bytes()
+            path.write_bytes(body[:-1])
+            with self.assertRaisesRegex(ValueError, "来源过期 " + name):
+                export(self.data, self.server, check=True)
+            path.write_bytes(body)
 
     def test_art_does_not_invalidate_geometry(self):
         path = self.data / "bldg.bin"
@@ -102,10 +114,12 @@ class MapVersionTest(unittest.TestCase):
             blocks[layer] = gzip.compress(entry, compresslevel=1, mtime=0)
             path.write_bytes(grid.pack(b"CSG2", *map(len, blocks)) + b"".join(blocks))
 
-        change(2, 0)
-        self.assertIn("check=OK", export(self.data, self.server, check=True))
-        change(2, 2)
-        self.assertNotEqual(api["map_info"](self.data)[0], self.version)
+        # MC 会覆盖地类和离楼距离，两个通道的旧基底都必须先拦住。
+        for channel in (0, 2):
+            change(2, channel)
+            with self.assertRaisesRegex(ValueError, "基底过期 地表"):
+                api["map_info"](self.data)
+            change(2, channel)
         change(0, 0)
         with self.assertRaisesRegex(ValueError, "来源不一致"):
             export(self.data, self.server)

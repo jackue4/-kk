@@ -90,34 +90,51 @@ export async function verifySeaBattle({ room, load, until, act, accounts, wait, 
     };
     if (process.argv.includes("--sf-giant")) {
       // 两台客户端先看同一名巨卫，再由战斗辅助席击杀。伤害、击杀归属与活动钟不能由探针指定。
-      const camp = sea.raid.table.camps.find(c => c.kinds.length === 1 && c.kinds[0] === "sf_giant");
+      // 地图上还有多处同种精英混营。锁定断桥南头，不能拿远处先刷新的低编号怪当目标。
+      const camp = sea.raid.table.camps.find(c => c.id === "deck1180");
+      assert.deepEqual(camp?.kinds, ["sf_giant"]);
       const timeline = snapshot().timeline;
       assert.equal(timeline.phase, "IDLE");
       const p = party[0];
       let target, castAt = 0;
       const find = () => {
         const id = w.kind.findIndex((_, i) => i >= 40 && w.scene[i] === SceneId.SFGATE &&
+          Math.hypot(w.x[i] - camp.pos.x, w.y[i] - camp.pos.y, w.z[i] - camp.pos.z) <= 45 &&
           raid.model({ id: i, incarnation: w.incarnation[i] })?.kind === "sf_giant");
         return id >= 0 && { id, incarnation: w.incarnation[id] };
       };
       w.step = function(tick) {
-        // 巨卫会走动，单发可能擦边打空。每两秒补一手，直到正式末击。
-        if (castAt && w.tick >= castAt && (w.tick - castAt) % 40 === 0) {
+        // 第四槽冷却 14 秒，原来每两秒只按这一个槽，擦空后整段只剩冷却拒绝。
+        // 沿用同场首领的轮换和节奏，仍由一名辅助席发意图，最终必须拿到这名巨卫的真实末击。
+        if (castAt && w.tick >= castAt && (w.tick - castAt) % 8 === 0 && p.ready && status(p)?.hp > 0) {
+          const skill = rotation[((w.tick - castAt) / 8) % rotation.length];
           seq[0] = Math.max(seq[0], p.lastReceivedInputSeq) + 1;
-          combat.input(p.combat, tick, seq[0], { kind: "cast", skill: rotation[0], dx: 1, dy: 0, dz: 0, renderTick: w.tick });
+          combat.input(p.combat, tick, seq[0], { kind: "cast", skill, dx: 1, dy: 0, dz: 0, renderTick: w.tick });
         }
         step.call(w, tick);
         const { x, y, z } = camp.pos;
         for (const [i, client] of clients.entries()) put(human(client), [x + 31 + i * 2, y + 18, z]);
-        put(p, target ? [w.x[target.id], w.y[target.id] + 0.2, w.z[target.id]] : [x + 41, y, z]);
+        // 与巨卫保持两米、朝正前方出招，避免起点和目标重合令方向判定退化。
+        put(p, target ? [w.x[target.id] - 2, w.y[target.id] + 0.2, w.z[target.id]] : [x + 41, y, z]);
       };
       try {
         target = await until("真实寒雾巨卫入场", find, 4500);
-        await wait(1200);
-        for (const client of clients) {
-          const view = await act(client, "inspect-eye", "eye");
-          assert(view.nearby.includes(target.id) && !view.visible);
-        }
+        // 空闲端还没有移动末样，镜头可能仍在出生地。两席各用一次真实步行同步校正，再等同代木偶入场。
+        await Promise.all(clients.map(c => act(c, "step-eye", "eye-step")));
+        await Promise.all(clients.map(async client => {
+          const start = performance.now();
+          for (;;) {
+            const view = await act(client, "inspect-eye", "eye");
+            assert(!view.visible && w.incarnation[target.id] === target.incarnation, "巨卫换代或提前出现渊瞳");
+            const distance = Math.hypot(view.pos[0] - camp.pos.x, view.pos[2] - camp.pos.z);
+            if (distance < 60 && view.nearby.includes(target.id)) {
+              console.info("PF59D3 巨卫同屏", client, target.id, Math.round(distance), Math.round(performance.now() - start));
+              break;
+            }
+            assert(performance.now() - start < 4500, client + " 未到断桥营地或未接到同一巨卫");
+            await wait(120);
+          }
+        }));
         castAt = w.tick + 3;
         const death = await until("巨卫正式末击", () => raid.deathOf(target), 15000);
         assert.equal(death.userId, p.userId);
@@ -128,6 +145,7 @@ export async function verifySeaBattle({ room, load, until, act, accounts, wait, 
         assert.ok(!now.eye);
         console.info("PF59D3 GIANT PASS", target.id, death.tick, now.timeline.endsAt);
       } finally {
+        console.info("PF59D3 巨卫回执", JSON.stringify({ receipts, hp: status(p)?.hp, ticks: castAt ? w.tick - castAt : 0 }));
         w.step = step;
       }
     }
@@ -292,7 +310,10 @@ export async function verifySeaBattle({ room, load, until, act, accounts, wait, 
       positions.delete("A");
       const low = Math.min(...samples.map(x => x[2]));
       const high = Math.max(...samples.slice(samples.findIndex(x => x[2] === low)).map(x => x[2]));
-      console.info("PF37 GAP", JSON.stringify({ p, low, high, moves, rejects, samples }));
+      console.info("PF37 GAP", JSON.stringify({ p, low, high, moves, rejects, gap, samples }));
+      // 正式已禁用通用飞行入口，单独核对未误开放和预留入口经过落地、受控、能量门后实际启动。
+      assert.equal(gap.keyBlocked, true, "通用飞行键不应在断桥处解锁");
+      assert.equal(gap.started, true, "预留飞行入口未启动");
       assert(Math.hypot(gap.start[0] - p.x, gap.start[2] - p.z) < 3 && Math.abs(gap.start[1] - p.y) < 0.6 && gap.grounded);
       assert(low < p.y - 1 && gap.low < p.y - 1, "桥洞仍有悬空支撑");
       assert(high > p.y + 5 && gap.high > p.y + 5, "断桥后未能重新起飞");
@@ -306,7 +327,8 @@ export async function verifySeaBattle({ room, load, until, act, accounts, wait, 
     const entries = clients.map(fresh);
     for (const list of entries) {
       assert.equal(list.flatMap(e => e.items).length, 20);
-      assert.equal(list.flatMap(e => e.extras ?? []).reduce((n, e) => n + (e.kind === "shard" ? e.n : 0), 0), 80);
+      // 传承份数只在涩谷掉。
+      assert.ok(list.flatMap(e => e.extras ?? []).every(e => e.kind !== "copy"));
     }
     assert(!entries[0].some(a => entries[1].some(b => a.id === b.id)));
     await wait(480);

@@ -103,8 +103,9 @@ var down_left := 0.0
 var dmg_taken := 0.0
 var stat := {"hits": 0, "blocked": 0}    # 自检：每招放了几次、打中主角几次
 var parts := {}
-# 涩谷提供接入城市统一预算的拆场适配，其他场景沿用通用实现。
-var wreck_script: Script = BkWreck
+# 直接用脚本常量作初值会让工具版额外持有它，按涩谷预读顺序退出时出现资源残留。
+# 实例初始化时取同一份预载脚本，保留子类覆盖入口，不在战斗中重新加载。
+var wreck_script: Script = _default_wreck_script()
 var wreck: Node = null
 
 var _m: Node3D
@@ -155,6 +156,10 @@ var _plant := 0.0                        # 贴地修正（米）
 var _loop := ""
 var _rise_k := 1.0
 var _cur_clip := ""
+
+
+func _default_wreck_script() -> Script:
+	return BkWreck
 
 
 # ====================================================================
@@ -275,13 +280,43 @@ func hud_text(ev: String, arg: Variant = null) -> Array:
 
 func _ready() -> void:
 	BkFx.setup(self, fx_palette, mobile)
-	_m = Node3D.new()
-	_m.name = "Model"
-	add_child(_m)
-	var r := Models.place(model_id, _m, not mobile)
+	var r := _body(self)
 	if r.is_empty():
 		push_error("bk_boss: 没有模型 " + model_id)
 		return
+	var box: AABB = r["aabb"]
+	_ov = ShaderMaterial.new()
+	_ov.shader = OVERLAY
+	_ov.set_shader_parameter("tint", col_main)
+	_ov.set_shader_parameter("rim", 0.55)
+	_ov.set_shader_parameter("bh_col", hit_tone)
+	if veins_shader != null:
+		_veins = ShaderMaterial.new()
+		_veins.shader = veins_shader
+		_ov.next_pass = _veins
+	for mi: MeshInstance3D in _meshes:
+		mi.material_overlay = _ov
+		mi.extra_cull_margin = height * 1.2
+	wreck = wreck_script.new()
+	wreck.name = "Wreck"
+	wreck.set("level", level)
+	wreck.set("mobile", mobile)
+	add_child(wreck)
+	_feet(box)
+	_calib_feet()
+	_build()
+	visible = false
+	set_physics_process(false)
+
+
+## 摆模型：挂到 on 下面，按身高放大，认骨架和动画。返回 creature_model.gd 的那份（没有模型是空的）
+func _body(on: Node3D) -> Dictionary:
+	_m = Node3D.new()
+	_m.name = "Model"
+	on.add_child(_m)
+	var r := Models.place(model_id, _m, not mobile)
+	if r.is_empty():
+		return r
 	_anim = r["anim"]
 	var box: AABB = r["aabb"]
 	s = height / maxf(box.size.y, 0.5)
@@ -294,25 +329,12 @@ func _ready() -> void:
 		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		for n: String in _anim.get_animation_list():
 			_clips[n.get_slice("_", n.get_slice_count("_") - 1)] = n
-	_ov = ShaderMaterial.new()
-	_ov.shader = OVERLAY
-	_ov.set_shader_parameter("tint", col_main)
-	_ov.set_shader_parameter("rim", 0.55)
-	_ov.set_shader_parameter("bh_col", hit_tone)
-	if veins_shader != null:
-		_veins = ShaderMaterial.new()
-		_veins.shader = veins_shader
-		_ov.next_pass = _veins
 	_meshes = r["meshes"]
-	for mi: MeshInstance3D in _meshes:
-		mi.material_overlay = _ov
-		mi.extra_cull_margin = height * 1.2
-	wreck = wreck_script.new()
-	wreck.name = "Wreck"
-	wreck.set("level", level)
-	wreck.set("mobile", mobile)
-	add_child(wreck)
-	# 脚底高度：之后每帧按它把着地的那只脚按到地面（_tick_plant）
+	return r
+
+
+## 脚底高度：之后每帧按它把着地的那只脚按到地面（_tick_plant）
+func _feet(box: AABB) -> void:
 	var inv := _m.global_transform.affine_inverse() * _sk.global_transform
 	var lo := INF
 	for bn: String in feet:
@@ -323,10 +345,18 @@ func _ready() -> void:
 	_sole_h = (lo - box.position.y) if lo < INF else 0.0
 	for i in _feet_i.size():
 		_sole_hs.append(_sole_h)
-	_calib_feet()
-	_build()
-	visible = false
-	set_physics_process(false)
+
+
+## PF-184：脚底标定要等显卡把顶点读回来，开打那一帧停二三十毫秒。Windows 原生客户端在城里的黑幕下拿一只不进场的先量好存着
+## （cb_director._prewarm_entry 调，holder = 临时挂模型的节点），真开打时直接取。存的是模型自己的尺寸，和站在哪无关
+func calib_ahead(holder: Node3D) -> void:
+	calib_cache_on = true
+	var r := _body(holder)
+	_m.visible = false
+	if not r.is_empty():
+		_feet(r["aabb"])
+		_calib_feet()
+	_m.queue_free()
 
 
 ## 挂一个骨骼点：key 跟着 bone 走，skel_off = 待机姿势里相对骨骼的偏移（骨架空间，模型单位）
@@ -479,6 +509,7 @@ func _calib_feet() -> void:
 	var first := calib_log.is_empty()
 	var key := "%s|%s|%s|%s" % [model_id, mobile, ",".join(PackedStringArray(feet)), str(anim.get("idle", ""))]
 	var cached := false
+	_idle_pose()
 	if calib_cache_on and _calib_cache.has(key) and _sk != null and not _feet_i.is_empty():
 		var hit: Dictionary = _calib_cache[key]
 		var hs: Array[float] = []
@@ -499,15 +530,21 @@ func _calib_feet() -> void:
 	print("[boss] %s 脚底标定计时 %.2f ms · %s%s" % [boss_name, ms, "首次开打" if first else "再开打", " · 缓存命中" if cached else ""])
 
 
-## 原标定本体（PF-51b 只抽成函数、返回模型空间脚底最低点，算法不变；没标出来返回 INF）
-func _calib_feet_run() -> float:
+## 摆成待机第一帧。取缓存的时候也要摆：开场镜头和血条是按这个姿势找部位的
+func _idle_pose() -> void:
 	if _feet_i.is_empty() or _sk == null:
-		return INF
+		return
 	if _anim != null and _clips.has(str(anim.get("idle", ""))):
 		_anim.play(str(_clips[str(anim["idle"])]), 0.0)
 		_anim.seek(0.0, true)
 		_anim.advance(0.0)
 	_sk.force_update_all_bone_transforms()
+
+
+## 原标定本体（PF-51b 只抽成函数、返回模型空间脚底最低点，算法不变；没标出来返回 INF）
+func _calib_feet_run() -> float:
+	if _feet_i.is_empty() or _sk == null:
+		return INF
 	# 骨骼 → 第几只脚（脚骨和它所有的子骨）
 	var foot_of := {}
 	for fi in _feet_i.size():
@@ -1272,6 +1309,8 @@ func _tick_lean(dt: float) -> void:
 		_lean = Vector2.ZERO
 		_lean_v = Vector2.ZERO
 		return
+	if _lean.length_squared() < 1e-12:
+		return      # 正好摆过正中的那一帧没有倾斜轴
 	_lean_m0 = _m.transform
 	_lean_on = true
 	var ax := global_basis.orthonormalized().inverse() * Vector3(_lean.y, 0.0, -_lean.x)

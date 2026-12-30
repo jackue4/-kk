@@ -1,5 +1,5 @@
 extends RefCounted
-## 生物 / 掉落物的模型库：assets/creatures 下的带骨骼 GLB（来自资源库「05_生物动画」），按名字取用。
+## 生物 / 掉落物的模型库：大厅等常用模型在主包，图内怪物经地图依赖的内容包按名字取用。
 ## place() 把一个模型放到已经进树的节点下面，返回：
 ##   root   模型根节点（这批模型导进来就是脸朝 -Z，和游戏里其他东西一个朝向）
 ##   anim   AnimationPlayer（没有动画时是 null）
@@ -11,6 +11,34 @@ extends RefCounted
 ## 故意不写 class_name：用 preload 引用。
 
 const DIR := "res://assets/creatures/"
+# PF-68：只按实际出场地图组合分组。不能把大厅后台构造的斗法场野兽或别处的掉落物一起拆走。
+const MODEL_PACK := {
+	"crystal_imp": "mob_shibuya",
+	"rune_imp": "mob_shibuya",
+	"ice_guard": "mob_sfgate",
+	"mech_claw": "mob_sfgate",
+	"wolf_grey": "mob_sfgate",
+	"lava_giant": "mob_tokyo",
+	# 涩谷城外首领与旧金山、东京各共用一种模型，放进两图已有的共享包，避免整包拉入其他地图的专属怪。
+	"crystal_golem": "mob_golem",
+	"stone_giant": "mob_golem",
+	"bull_king": "mob_city_tokyo",
+	"bat_void": "mob_city_tokyo",
+	"phantom_swift": "mob_city_tokyo",
+	"raptor_mech": "mob_city_tokyo",
+	"void_apostle": "mob_city_tokyo",
+	"butcher": "mob_sf_tokyo",
+	"crystal_scorpion": "mob_sf_tokyo",
+	"eye_small": "mob_sf_tokyo",
+	"fox_void": "mob_sf_tokyo",
+	"mech_hunter": "mob_sf_tokyo",
+	"mech_welder": "mob_sf_tokyo",
+	"panther_void": "mob_sf_tokyo",
+	"void_merc": "mob_sf_tokyo",
+	"wolf_void": "mob_sf_tokyo",
+	"mech_gunner": "mob_raids",
+}
+const FIT_KEY := &"_pf68_model_fit"
 
 ## 各动作按顺序找的编号（前面的没有就用后面的）
 const ROLES := {
@@ -32,7 +60,33 @@ static func has(key: String) -> bool:
 	return key != "" and not _entry(key).is_empty()
 
 
+# 图内场景的唯一常驻引用归 Content。最后一张图归还依赖时自动放掉场景，不向全局字典写入命中或缺失。
+static func packed_model(key: String) -> PackedScene:
+	var id: String = MODEL_PACK[key]
+	var rel := "models/" + key + ".glb"
+	var tree := Engine.get_main_loop() as SceneTree
+	var content := tree.root.get_node_or_null("Content") if tree != null else null
+	if content == null:
+		return null
+	if bool(content.call("is_ready", id)):
+		return content.call("load_res", id, rel, "PackedScene") as PackedScene
+	# 桌面单独预览和模型标定不经过场景门。下载模式禁止从开发目录补读，以免掩盖缺包。
+	if not OS.has_feature("web") and not bool(content.get("_remote")):
+		var path := str(content.call("path", id, rel))
+		if ResourceLoader.exists(path):
+			return load(path) as PackedScene
+	return null
+
+
 static func _entry(key: String) -> Dictionary:
+	if MODEL_PACK.has(key):
+		var scene := packed_model(key)
+		if scene == null:
+			push_warning("怪物模型未就绪 " + key)
+			return {}
+		# 动画名和包围盒只在场景存活期间复用，元数据不含场景本身，避免循环引用。
+		var fit: Dictionary = scene.get_meta(FIT_KEY, {})
+		return {"scene": scene, "ready": not fit.is_empty(), "clips": fit.get("clips", {}), "aabb": fit.get("aabb", AABB())}
 	if _cache.has(key):
 		return _cache[key]
 	var e := {}
@@ -90,6 +144,8 @@ static func place(key: String, parent: Node3D, shadows := false) -> Dictionary:
 	if not bool(e["ready"]):
 		e["ready"] = true
 		_prepare(e, root, anim, meshes)
+		if MODEL_PACK.has(key):
+			(e["scene"] as PackedScene).set_meta(FIT_KEY, {"clips": e["clips"], "aabb": e["aabb"]})
 	for mi: MeshInstance3D in meshes:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# 骨骼动画会把顶点带出静态包围盒，给足余量免得在屏幕边上被裁掉
@@ -123,6 +179,8 @@ static func _prepare(e: Dictionary, root: Node3D, anim: AnimationPlayer, meshes:
 			anim.play(str(clips["idle"]))
 			anim.advance(0.0)
 	e["clips"] = clips
+	# 涩谷独立的搜点道具用地图包里的共用面板贴图，保留烤漆、木料、金属本身的反射和明暗。
+	var street_prop := root.scene_file_path.begins_with("res://content/map_shibuya/models/hb_stock_")
 	# 材质：方块世界里用最近点采样（像素贴图不糊）、不要金属高光
 	for mi: MeshInstance3D in meshes:
 		if mi.mesh == null:
@@ -130,6 +188,11 @@ static func _prepare(e: Dictionary, root: Node3D, anim: AnimationPlayer, meshes:
 		for s in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(s) as BaseMaterial3D
 			if m != null:
+				if street_prop:
+					m.vertex_color_use_as_albedo = true
+					m.vertex_color_is_srgb = false   # GLB COLOR_0 存线性漆色和接触阴影
+					m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					continue
 				m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
 				m.metallic = 0.0
 				m.roughness = maxf(m.roughness, 0.8)

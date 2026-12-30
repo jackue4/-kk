@@ -18,8 +18,6 @@ const STEPS := [
 	# ---- E 佛光掌 ----
 	{"name": "e_tap", "do": "skill", "slot": 0, "hold": 0.15, "dist": 9.0, "expect": "hit", "u": 0.55, "stun": 0.2, "fxl": [132]},
 	{"name": "e_full", "pre_wait": 1.2, "do": "skill", "slot": 0, "dist": 9.0, "expect": "hit", "u": 0.85, "wait": 2.4, "fxl": [132]},
-	# 护体：第一轮实测掌印打到护体上 b 一点没掉、但也没记到「护体挡下」事件（挡 0 瞬身 0）—— 改判「没掉血」
-	{"name": "e_guard", "pre_wait": 1.2, "do": "skill", "slot": 0, "hold": 0.15, "dist": 9.0, "b": "guard", "expect": "any", "max_u": 0.2, "wait": 1.6},
 	# 记数不判：DESIGN 说闪现躲，点按从按下到打到只有 ~0.33 秒、推出去那一刻按木偶重新瞄 —— 看实际躲不躲得开
 	{"name": "e_tap_blink", "pre_wait": 1.2, "do": "skill", "slot": 0, "hold": 0.15, "dist": 9.0, "b": "blink", "b_at": 0.05, "expect": "any", "wait": 1.6},
 	# 记数不判：蓄满有 0.8 秒的起手光，按 DESIGN 应该能闪开 —— 但推出那一刻重新瞄准
@@ -30,7 +28,6 @@ const STEPS := [
 	# ---- Z 裂缝飞掌 ----
 	{"name": "z", "pre_wait": 1.2, "do": "skill", "slot": 1, "dist": 12.0, "expect": "hit", "u": 1.2, "stun": 0.4, "fxl": [147, 148]},
 	{"name": "z_blink", "pre_wait": 1.2, "do": "skill", "slot": 1, "dist": 12.0, "b": "blink", "b_at": 0.1, "expect": "miss", "wait": 1.8},
-	{"name": "z_guard", "pre_wait": 1.2, "do": "skill", "slot": 1, "dist": 12.0, "b": "guard", "expect": "block", "u": 1.2, "wait": 1.8},
 	# ---- Q 不动明王 ----
 	{"name": "q_counter", "pre_wait": 1.2, "do": "skill", "slot": 2, "dist": 3.0, "b": "attack", "b_at": 0.15, "b_secs": 1.0, "expect": "hit", "u": 0.5, "lo": 0.5, "hi": 2.6,
 		"stun": 0.3, "wait": 2.0, "fxl": [135, 136]},

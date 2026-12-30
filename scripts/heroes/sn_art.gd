@@ -1,6 +1,6 @@
 extends Node3D
 ## 拳（日曜）的画面底子（2026-12-15，_tasks/fist_skills/DESIGN.md）。负责人：「整体特效风格参考剑武器的大招特效效果」——
-## 画法照「一剑开天门」（heroes/cg_gate.gd）：丝绸一样的光流、一片猛的光、柔光 / 十字星、弧光 / 光环、地上的裂纹赤光、小圆点火星，
+## 画法照「一剑开天门」旧版（12-28 已换掉）：丝绸一样的光流、一片猛的光、柔光 / 十字星、弧光 / 光环、地上的裂纹赤光、小圆点火星，
 ## 用的是同一批着色器（shaders/cg_gate_*.gdshader），颜色换成四套（日金 / 热红 / 冰蓝 / 气浪）。
 ## 一个节点 = 一次技能的画面：自己走钟（或者技能脚本 set_t 对齐），所有画件放完自动收掉；abort() = 0.25 秒内淡掉。
 ## 子类（sn_fx.gd 四个技能、sn_fin.gd 终结）只排「什么时刻出什么」。故意不写 class_name。
@@ -8,12 +8,15 @@ extends Node3D
 const SILK_SH := preload("res://shaders/cg_gate_silk.gdshader")
 const WAVE_SH := preload("res://shaders/cg_gate_wave.gdshader")
 const Plume := preload("res://scripts/nova_fx/nv_plume.gd")
+const Ember := preload("res://scripts/nova_fx/fx_ember.gd")
+const Piece := preload("res://scripts/nova_fx/fx_piece.gd")
 const GLOW_SH := preload("res://shaders/cg_gate_glow.gdshader")
 const ARC_SH := preload("res://shaders/cg_gate_arc.gdshader")
 const GROUND_SH := preload("res://shaders/cg_gate_ground.gdshader")
 const DIM_SH := preload("res://shaders/cg_gate_dim.gdshader")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 
 const WHITE := Color(1.0, 0.99, 0.95)
 ## 一套色：hot 芯边上、body 身子、edge 最外、rim 镶边、deep 暗部、ink 墨
@@ -42,6 +45,23 @@ static var _q: QuadMesh = null
 static var _gq: ArrayMesh = null
 static var _eq: QuadMesh = null
 static var _rk: SphereMesh = null
+
+
+## 画件架：挂在特效根下，收掉的面片藏在这里给下一招接着用。一招十几到几十片，每片现建节点和材质在手机上是一下长帧。
+## 每片还是自己一份材质，画法、绘制数都不变
+class Shelf extends Node3D:
+	var idle := {}        # 着色器 → [[画件, 材质, 上一次单独写过的参数名], …]
+	var cap := 0          # 每种着色器最多留几片，0 = 照旧现建现删（--pf182-baseline）。特效根一直在，对照开关进关时会变，每招重问一次
+
+	func _ready() -> void:
+		top_level = true
+		global_transform = Transform3D.IDENTITY
+
+
+static var _shelf: Shelf = null
+static var _spare: ShaderMaterial = null
+var _owes := false
+var _asked := false
 
 
 func _ready() -> void:
@@ -147,9 +167,10 @@ func _cue(at: float, fn: Callable) -> void:
 func _silk(o: Dictionary) -> Dictionary:
 	var wave := str(o.get("sh", "")) == "wave"
 	var pal: Dictionary = o.get("pal", SUN)
-	var m := ShaderMaterial.new()
-	m.shader = WAVE_SH if wave else SILK_SH
-	m.render_priority = int(o.get("prio", 0))
+	var p: Dictionary = o.get("p", {})
+	# 2026-12-15 负责人：「三角形像刺一样的爆炸特效太丑」—— 画成尖刺的那种用法（梢宽 0、根宽 ≥ 0.6）改走羽状光流（参数同名，调用点不用动）
+	var pc := _take((Plume.SH if Plume.is_spike(p) else WAVE_SH) if wave else SILK_SH, _quad(), int(o.get("prio", 0)), float(o["len"]))
+	var m: ShaderMaterial = pc[1]
 	m.set_shader_parameter("seed", randf())
 	m.set_shader_parameter("open", 0.0)
 	m.set_shader_parameter("rise", 0.0)
@@ -167,15 +188,11 @@ func _silk(o: Dictionary) -> Dictionary:
 		m.set_shader_parameter("c_mag", pal["out"])
 		m.set_shader_parameter("c_vio", pal["rim"])
 		m.set_shader_parameter("c_ink", pal["ink"])
-	var p: Dictionary = o.get("p", {})
-	# 2026-12-15 负责人：「三角形像刺一样的爆炸特效太丑」—— 画成尖刺的那种用法（梢宽 0、根宽 ≥ 0.6）改走羽状光流（参数同名，调用点不用动）
-	if wave and Plume.is_spike(p):
-		m.shader = Plume.SH
 	for key: String in p:
 		m.set_shader_parameter(key, p[key])
-	var mi := _mi(_quad(), m, float(o["len"]))
+	pc[2] = p.keys() + ["spread"]
 	var dir: Vector3 = o["dir"]
-	var s := {"mi": mi, "m": m, "b": o["base"], "d": dir.normalized(), "l": float(o["len"]), "w": float(o["wid"]),
+	var s := {"mi": pc[0], "m": m, "pc": pc, "b": o["base"], "d": dir.normalized(), "l": float(o["len"]), "w": float(o["wid"]),
 			"t0": float(o.get("t0", t)), "o": maxf(float(o.get("open", 0.01)), 0.01), "r": float(o.get("rise", 0.0)), "h": float(o.get("hold", 0.0)),
 			"f": maxf(float(o.get("fade", 0.3)), 0.01), "n": float(o.get("narrow", 1.0)), "sp": float(p.get("spread", 1.0)), "ov": float(o.get("over", 0.0))}
 	_silks.append(s)
@@ -188,15 +205,116 @@ func _wavefx(o: Dictionary) -> Dictionary:
 	return _silk(o)
 
 
-func _mi(mesh: Mesh, m: Material, margin: float) -> MeshInstance3D:
+# 放出去就不再管的画件走下面三个（同 _silk / _wavefx / _glow，没有返回值）：手机上写进全场合用的池子，不建节点、不用每帧算；
+# 要接着改位置、或者中途得掐掉的，还用上面带返回值的
+
+func _thread(o: Dictionary) -> void:
+	if _free():
+		var pal: Dictionary = o.get("pal", SUN)
+		if Piece.flow("silk", o, t, int(o.get("prio", 0)), {"c_red": pal["body"], "c_deep": pal["deep"], "c_pink": pal["hot"], "c_mag": pal["out"], "c_vio": pal["rim"], "c_ink": pal["ink"]}):
+			return
+	_silk(o)
+
+
+func _gust(o: Dictionary) -> void:
+	if _free():
+		var pal: Dictionary = o.get("pal", SUN)
+		if Piece.flow("plume" if Plume.is_spike(o.get("p", {})) else "wave", o, t, int(o.get("prio", 0)),
+				{"c_core": WHITE, "c_hot": pal["hot"], "c_body": pal["body"], "c_edge": pal["edge"], "c_rim": pal["rim"]}):
+			return
+	_wavefx(o)
+
+
+func _puff(o: Dictionary) -> void:
+	if not _free() or not Piece.glow(o, t, int(o.get("prio", 1)), (o.get("pal", SUN) as Dictionary)["out"]):
+		_glow(o)
+
+
+## 子类：画件放出去以后会不会被掐掉、对时钟。会就返回 false，不进合用的池子
+func _free() -> bool:
+	return true
+
+
+func _mi(mesh: Mesh, m: Material, margin: float, under: Node = null) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = margin
 	mi.visible = false
-	add_child(mi)
+	(self if under == null else under).add_child(mi)
 	return mi
+
+
+static func _shelf_at(root: Node3D) -> Shelf:
+	if is_instance_valid(_shelf) and _shelf.get_parent() == root:
+		return _shelf
+	# 斗法场会换上自己的特效根、打完再换回来，先找原来那一架
+	var s := root.get_node_or_null("SnShelf") as Shelf
+	if s == null:
+		s = Shelf.new()
+		s.name = "SnShelf"
+		root.add_child(s)
+	_shelf = s
+	return s
+
+
+## 拿一片：架上有就接着用，没有才现建。返回 [画件, 材质, 上一次单独写过的参数名]
+func _take(sh: Shader, mesh: Mesh, prio: int, margin: float) -> Array:
+	# 不在特效根下的（预览台、单独的视口）不进架子，免得面片画到别的世界里
+	var shelf: Shelf = _shelf_at(Vfx.root) if is_inside_tree() and get_parent() == Vfx.root else null
+	if shelf != null and not _asked:
+		_asked = true
+		shelf.cap = 0 if PerfFlags.baseline("PF-182", OS.get_cmdline_user_args()) else (64 if Vfx.lite else 160)
+	var rack: Array = []
+	if shelf != null and shelf.cap > 0:
+		rack = shelf.idle.get_or_add(sh, [])
+		if not _owes:
+			_owes = true
+			tree_exiting.connect(_give_back)
+	if rack.is_empty():
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.render_priority = prio
+		return [_mi(mesh, m, margin, shelf if _owes else null), m, []]
+	var pc: Array = rack.pop_back()
+	var mi: MeshInstance3D = pc[0]
+	var old: ShaderMaterial = pc[1]
+	mi.mesh = mesh
+	mi.extra_cull_margin = margin
+	old.render_priority = prio
+	for key: String in pc[2]:
+		old.set_shader_parameter(key, null)      # 上一招单独写的参数退回着色器默认值
+	return pc
+
+
+## 收一片。外面可能还握着这张表（光束的环每帧写转角），换成空材质，别写进下一招
+func _drop(d: Dictionary) -> void:
+	var mi: MeshInstance3D = d["mi"]
+	var pc: Array = d.get("pc", [])
+	var shelf := mi.get_parent() as Shelf
+	if pc.is_empty() or shelf == null:
+		mi.queue_free()
+		return
+	if _spare == null:
+		_spare = ShaderMaterial.new()
+	d["m"] = _spare
+	d.erase("pc")
+	var rack: Array = shelf.idle.get_or_add((pc[1] as ShaderMaterial).shader, [])
+	if rack.size() >= shelf.cap:
+		mi.queue_free()
+		return
+	mi.visible = false
+	rack.append(pc)
+
+
+## 整个画面提前没了（换场、被外面删掉）：还没放完的面片也要还
+func _give_back() -> void:
+	for d: Dictionary in _silks + _glows:
+		if d.has("pc") and is_instance_valid(d["mi"]):
+			_drop(d)
+	_silks.clear()
+	_glows.clear()
 
 
 static func _face(mi: MeshInstance3D, base: Vector3, d: Vector3, length: float, width: float, cam_pos: Vector3) -> void:
@@ -223,13 +341,20 @@ func _silks_tick(cam_pos: Vector3) -> void:
 		if _ab_t >= 0.0:
 			fd = maxf(fd, clampf((t - _ab_t) / 0.25, 0.0, 1.0)) if u >= 0.0 else 1.0
 		if fd >= 1.0:
-			mi.queue_free()
+			_drop(s)
 			_silks.remove_at(i)
 			continue
 		var m: ShaderMaterial = s["m"]
-		m.set_shader_parameter("open", op)
-		m.set_shader_parameter("rise", rs)
-		m.set_shader_parameter("fade", fd)
+		# 停着的那一段这几个数不变，不写就不用重传整份参数
+		if op != float(s.get("lo", -1.0)):
+			s["lo"] = op
+			m.set_shader_parameter("open", op)
+		if rs != float(s.get("lr", -1.0)):
+			s["lr"] = rs
+			m.set_shader_parameter("rise", rs)
+		if fd != float(s.get("lf", -1.0)):
+			s["lf"] = fd
+			m.set_shader_parameter("fade", fd)
 		if float(s["n"]) < 1.0:
 			m.set_shader_parameter("spread", float(s["sp"]) * lerpf(1.0, float(s["n"]), _smooth(fd * 1.3)))
 		_face(mi, s["b"], s["d"], float(s["l"]), float(s["w"]), cam_pos)
@@ -240,9 +365,8 @@ func _silks_tick(cam_pos: Vector3) -> void:
 ## 一团柔光 / 十字星 / 一线光（beam_a、beam_b、wid）/ 弧光光环（sh = "arc"）。字段同 cg_gate._glow。返回这一团
 func _glow(o: Dictionary) -> Dictionary:
 	var pal: Dictionary = o.get("pal", SUN)
-	var m := ShaderMaterial.new()
-	m.shader = ARC_SH if str(o.get("sh", "")) == "arc" else GLOW_SH
-	m.render_priority = int(o.get("prio", 1))
+	var pc := _take(ARC_SH if str(o.get("sh", "")) == "arc" else GLOW_SH, _quad(), int(o.get("prio", 1)), 120.0)
+	var m: ShaderMaterial = pc[1]
 	m.set_shader_parameter("seed", randf())
 	m.set_shader_parameter("beam", 1.0 if o.has("beam_a") else 0.0)
 	m.set_shader_parameter("bill", 0.0 if (o.has("beam_a") or o.has("basis")) else 1.0)
@@ -256,11 +380,13 @@ func _glow(o: Dictionary) -> Dictionary:
 	var p: Dictionary = o.get("p", {})
 	for key: String in p:
 		m.set_shader_parameter(key, p[key])
+	pc[2] = p.keys() + ["spin"]
 	var e: Dictionary = o.duplicate()
 	if not e.has("t0"):
 		e["t0"] = t
-	e["mi"] = _mi(_quad(), m, 120.0)
+	e["mi"] = pc[0]
 	e["m"] = m
+	e["pc"] = pc
 	_glows.append(e)
 	return e
 
@@ -281,14 +407,17 @@ func _glows_tick(cam_pos: Vector3) -> void:
 		if _ab_t >= 0.0:
 			fd = maxf(fd, clampf((t - _ab_t) / 0.25, 0.0, 1.0)) if u >= 0.0 else 1.0
 		if fd >= 1.0:
-			mi.queue_free()
+			_drop(g)
 			_glows.remove_at(i)
 			continue
 		var k := 1.0 - pow(1.0 - clampf(u / grow, 0.0, 1.0), 2.0)
 		if g.has("ein"):
 			k = pow(clampf(u / grow, 0.0, 1.0), 2.4)
 		var m: ShaderMaterial = g["m"]
-		m.set_shader_parameter("alpha", float(g.get("a", 1.0)) * clampf(u / 0.04, 0.0, 1.0) * (1.0 - fd))
+		var al := float(g.get("a", 1.0)) * clampf(u / 0.04, 0.0, 1.0) * (1.0 - fd)
+		if al != float(g.get("la", -1.0)):
+			g["la"] = al
+			m.set_shader_parameter("alpha", al)
 		if g.has("spin"):
 			var sp: Array = g["spin"]
 			var su := 1.0 - pow(1.0 - clampf(u / (grow + hold + fdur), 0.0, 1.0), 2.0)
@@ -317,9 +446,10 @@ func _glows_tick(cam_pos: Vector3) -> void:
 ## 地上的一张：圆心 at，半径 r；x 轴朝 fwd。grow / hold / fade 自己走（crack 跟着长开，wave 荡一圈）
 func _scar(at: Vector3, r: float, o := {}) -> void:
 	var pal: Dictionary = o.get("pal", SUN)
-	var m := ShaderMaterial.new()
-	m.shader = GROUND_SH
-	m.render_priority = -8
+	if _free() and Piece.scar(at, r, fwd, o, t, {"c_red": pal["body"], "c_pink": pal["hot"], "c_vein": pal["ink"], "c_fire": pal["out"]}):
+		return
+	var pc := _take(GROUND_SH, _ground_quad(), -8, r)
+	var m: ShaderMaterial = pc[1]
 	m.set_shader_parameter("seed", randf())
 	m.set_shader_parameter("alpha", 0.0)
 	m.set_shader_parameter("c_red", pal["body"])
@@ -332,9 +462,9 @@ func _scar(at: Vector3, r: float, o := {}) -> void:
 	m.set_shader_parameter("line_b", float(o.get("line_b", 1.0)))
 	m.set_shader_parameter("line_w", float(o.get("line_w", 1.0)))
 	m.set_shader_parameter("jag", float(o.get("jag", 0.04)))
-	var mi := _mi(_ground_quad(), m, r)
+	var mi: MeshInstance3D = pc[0]
 	mi.global_transform = Transform3D(Basis(fwd * r, Vector3.UP, _side * r), at)
-	_glows.append({"scar": true, "mi": mi, "m": m, "t0": float(o.get("t0", t)), "grow": float(o.get("grow", 0.4)), "hold": float(o.get("hold", 0.5)),
+	_glows.append({"scar": true, "mi": mi, "m": m, "pc": pc, "t0": float(o.get("t0", t)), "grow": float(o.get("grow", 0.4)), "hold": float(o.get("hold", 0.5)),
 			"fade": float(o.get("fade", 0.7)), "crack": float(o.get("crack", 1.0)), "wave": float(o.get("wave", 1.0)), "a": float(o.get("a", 1.0))})
 
 
@@ -354,7 +484,7 @@ func _scars_tick() -> void:
 		if _ab_t >= 0.0:
 			fd = maxf(fd, clampf((t - _ab_t) / 0.25, 0.0, 1.0)) if u >= 0.0 else 1.0
 		if fd >= 1.0:
-			mi.queue_free()
+			_drop(g)
 			_glows.remove_at(i)
 			continue
 		var m: ShaderMaterial = g["m"]
@@ -367,12 +497,16 @@ func _scars_tick() -> void:
 		i += 1
 
 
-## 一把火星 / 碎石。字段同 cg_gate._embers，另有 pal、c_rock（碎块颜色）
+## 一把火星 / 碎石。字段同 cg_gate._embers，另有 pal、c_rock（碎块颜色）。手机上合批画的返回 null
 func _embers(at: Vector3, o: Dictionary) -> CPUParticles3D:
 	var pal: Dictionary = o.get("pal", SUN)
+	var amount := maxi(int(float(o.get("n", 40)) * (0.5 if Vfx.lite else 1.0)), 4)
+	# 手机：一次放完的写进全场合用的那一池，不建节点（握着返回值不放的都是一直开着的，不走这条）
+	if Ember.burst(at, o, amount, [o.get("c_rock", Color(0.17, 0.12, 0.1))] if bool(o.get("rock", false)) else [pal["hot"], pal["body"], pal["edge"]]):
+		return null
 	var ps := CPUParticles3D.new()
 	ps.mesh = _ember_quad()
-	ps.amount = maxi(int(float(o.get("n", 40)) * (0.5 if Vfx.lite else 1.0)), 4)
+	ps.amount = amount
 	ps.lifetime = float(o.get("life", 0.8))
 	ps.one_shot = bool(o.get("shot", false))
 	ps.explosiveness = 0.92 if ps.one_shot else 0.0

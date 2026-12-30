@@ -11,6 +11,8 @@ extends RefCounted
 ## 命令行 --pf51c-baseline = 回到改前（每次新建、到点删），对照测量用。
 ## 故意不写 class_name：const BkFx := preload("res://scripts/boss_kit/bk_fx.gd")。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Threat := preload("res://scripts/boss_aid/ba_threat.gd")      # 2026-12-15 BA-01 助战的 AI 照着预警圈躲
 const ComicHit := preload("res://scripts/comic_hit.gd")
@@ -53,13 +55,99 @@ static var _shard_m: ShaderMaterial = null   # 碎晶共用材质（参数整段
 static var _bolt_m: Array = []               # 晶矢共用的 [头, 尾] 材质（参数整段不变）；同上
 
 
+# PF-124：普通档和轻量档分别留两倍 / 一倍原碎晶空闲上限。峰值超过槽数时沿用原池，不能抢走尚未消失的画面。
+static var _ring: _ShardRing
+# 总开关与单项对照需共用PF-124 的取值。
+static var _shard_baseline := PerfFlags.baseline("PF-124")
+# 修复会改变贴地圈的高度和退场效果，未确认观感前维持旧版，供同机位对照。
+static var _ground_fix := OS.get_cmdline_user_args().has("--pf124-ground-ring")
+
+
+# 碎晶同材质、同寿命，按出生顺序回收即可。CPU 环形槽无需搬移，GPU 可见段从零连续写入，避免空洞被重复绘制。
+class _ShardRing extends MultiMeshInstance3D:
+	var head := 0
+	var active := 0
+	var high := 0
+	var reused := 0
+	var overflow := 0
+	var emitted := 0
+	var positions := PackedVector3Array()
+	var velocities := PackedVector3Array()
+	var spins := PackedVector3Array()
+	var angles := PackedVector3Array()
+	var sizes := PackedFloat32Array()
+	var ages := PackedFloat64Array()
+
+	func reserve(capacity: int) -> void:
+		positions.resize(capacity)
+		velocities.resize(capacity)
+		spins.resize(capacity)
+		angles.resize(capacity)
+		sizes.resize(capacity)
+		ages.resize(capacity)
+		set_process(false)
+
+	func push_shard(at: Vector3, velocity: Vector3, spin: Vector3, size: float) -> bool:
+		var capacity := sizes.size()
+		if active >= capacity:
+			overflow += 1
+			return false
+		var idx := (head + active) % capacity
+		positions[idx] = at
+		velocities[idx] = velocity
+		spins[idx] = spin
+		angles[idx] = Vector3.ZERO
+		sizes[idx] = size
+		ages[idx] = 0.0
+		# 与原 _go 一致，出生时变换为单位基，第一次战斗步再应用翻滚和缩放。
+		multimesh.set_instance_transform(active, Transform3D(Basis.IDENTITY, at))
+		if active == 0:
+			set_process(true)
+		active += 1
+		high = maxi(active, high)
+		if emitted >= capacity:
+			reused += 1
+		emitted += 1
+		return true
+
+	func _process(dt: float) -> void:
+		# 碎晶随战斗顿帧停止，世界平移则由父特效根统一带走，不能在此再加一遍偏移。
+		var step := Combat.cdt(dt)
+		if step <= 0.0:
+			return
+		var n := 0
+		var cap := sizes.size()
+		for j in active:
+			var idx := (head + j) % cap
+			var age := ages[idx] + step
+			if age >= 1.0:
+				continue
+			ages[idx] = age
+			var v := velocities[idx]
+			v.y -= 30.0 * step
+			velocities[idx] = v
+			positions[idx] += v * step
+			angles[idx] += spins[idx] * step
+			var s := sizes[idx] * clampf((1.0 - age) / 0.4, 0.0, 1.0)
+			var basis3 := Basis.from_euler(angles[idx]).scaled_local(Vector3(s, s * 1.6, s))
+			multimesh.set_instance_transform(n, Transform3D(basis3, positions[idx]))
+			n += 1
+		if n != active:
+			head = (head + active - n) % cap
+			active = n
+			multimesh.visible_instance_count = n
+			if n == 0:
+				set_process(false)
+
+
 ## 一个按战斗时间跑的特效节点：每帧调 tick(node, t, dt)，到 life 秒自己结束（life <= 0 = 不自己结束）。
 ## PF-51c：结束 = 回池（隐藏、停 process、复位变换 / meta / 回调 / Tween，留在特效根下等下次取用）；池满、关了池、
 ## 或者是通用 run() 节点又被出招方挂了自己的子节点（不知道怎么复位）时才 queue_free。出招方自己 queue_free 的照旧直接释放。
 class Fx extends Node3D:
 	static var count := 0        # 自检 / 统计：现在在用的特效节点数（PF-51c 起池里空闲的不算）
 	## PF-51c：池。false = 改前行为（--pf51c-baseline）
-	static var pool_on: bool = not OS.get_cmdline_user_args().has("--pf51c-baseline")
+	# 总开关与单项对照需共用PF-51c 的取值。
+	static var pool_on: bool = not PerfFlags.baseline("PF-51c")
 	static var pools: Dictionary = {}    # 种类 -> 空闲节点数组（不写类型：里面可能有随特效根一起释放掉的）
 	static var home: Node3D = null       # 特效根（setup 时填）
 	const CAP_DEF := 24                  # 每种空闲上限；超出的直接释放（不抢在用的：那会让特效提前消失、改了数量）
@@ -137,7 +225,8 @@ class Fx extends Node3D:
 
 
 static func live() -> int:
-	return Fx.count
+	# 统计仍按画面片数，既有探针的峰值可以直接与单节点版比较。
+	return Fx.count + (_ring.active if is_instance_valid(_ring) else 0)
 
 
 ## PF-51c：池的现状（探针 / 自检用）：在用、空闲（按种类）、累计新建节点 / 材质
@@ -151,7 +240,16 @@ static func pool_stats() -> Dictionary:
 				nk += 1
 		kinds[k] = nk
 		idle += nk
-	return {"on": Fx.pool_on, "active": Fx.count, "idle": idle, "kinds": kinds, "made_nodes": made_nodes, "made_mats": made_mats}
+	# 空闲池口径是特效根下的可复用节点个数，整批碎晶只有一个节点。
+	var shards_info := {}
+	if is_instance_valid(_ring):
+		if _ring.active == 0:
+			idle += 1
+			kinds["shard_ring"] = 1
+		shards_info = {"active": _ring.active, "capacity": _ring.sizes.size(), "high": _ring.high,
+			"reused": _ring.reused, "overflow": _ring.overflow, "emitted": _ring.emitted}
+	return {"on": Fx.pool_on, "active": live(), "idle": idle, "kinds": kinds, "made_nodes": made_nodes, "made_mats": made_mats,
+		"shards": shards_info}
 
 
 ## Boss 建好时调：特效根挂在 parent 下（top_level，世界坐标），换上这个 Boss 的调色板
@@ -160,6 +258,10 @@ static func setup(parent: Node, palette := {}, is_lite := false) -> void:
 	for k: String in palette:
 		pal[k] = palette[k]
 	lite = is_lite
+	# 复用同一根换首领时也不能沿用上场的实例材质或活动槽。
+	if is_instance_valid(_ring):
+		_ring.queue_free()
+	_ring = null
 	# PF-51c：共用材质带着调色板 / 档位，换 Boss 就重建
 	_shard_m = null
 	_bolt_m = []
@@ -181,6 +283,7 @@ static func clear() -> void:
 	# PF-51c：池里的节点挂在特效根下，跟着一起释放；这里只丢引用
 	Fx.home = null
 	Fx.pools = {}
+	_ring = null
 	_shard_m = null
 	_bolt_m = []
 
@@ -505,8 +608,14 @@ static func wave(cen: Vector3, r0: float, v: float, h: float, life: float, opts 
 	var gm: ShaderMaterial = null
 	var kick := bool(opts.get("kick", not air)) and not lite
 	var st := {"kick": 0.0}
-	# PF-51c 注：改前贴地圈的材质 gm 就是在这个匿名函数建好之后才赋值；GDScript 按值捕获局部变量，所以下面 gm 一直是 null，
-	# 贴地圈不跟着收尾、也不反缩放。池化不改外观，先后顺序原样保留（要改另开卡）。
+	# GDScript 的闭包按值捕获局部变量，必须先创建材质再建回调。旧画面保留着色器默认带宽和寿命。
+	if want_ground:
+		var gholder := _hold(n, 1)
+		var gi := _slot(gholder, 0, plane())
+		var ground_mat := _mat_of(gi, SH_GRING, _p4({"teeth": clampf(TAU * r_mid / 5.0, 16.0, 90.0)}))
+		gi.position.y = 0.25
+		if _ground_fix:
+			gm = ground_mat
 	var tk := func(nd: Fx, t: float, _dt: float) -> void:
 		var r := r0 + v * t
 		nd.set_meta("r", r)
@@ -534,11 +643,6 @@ static func wave(cen: Vector3, r0: float, v: float, h: float, life: float, opts 
 	if air:
 		mi.position.y = -0.5
 	mi.extra_cull_margin = 8.0
-	if want_ground:
-		var gholder := _hold(n, 1)
-		var gi := _slot(gholder, 0, plane())
-		gm = _mat_of(gi, SH_GRING, _p4({"teeth": clampf(TAU * r_mid / 5.0, 16.0, 90.0)}))
-		gi.position.y = 0.25
 	Threat.wave(cen, r0, v, h, life, bool(opts.get("air", false)), n)
 	return n
 
@@ -679,16 +783,57 @@ static func spike(pos: Vector3, h: float, r: float, hold: float, dir := Vector3.
 	return n
 
 
+static func shard_instances_enabled() -> bool:
+	return Fx.pool_on and not _shard_baseline
+
+
+# 普通 Mesh 与 MultiMesh 在兼容渲染器编译不同变体，黑幕样本必须与实战使用完全相同的网格和实例布局。
+static func _shard_layout(node: MultiMeshInstance3D, capacity: int, m: ShaderMaterial) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = crystal()
+	mm.instance_count = capacity
+	mm.visible_instance_count = 0
+	node.multimesh = mm
+	node.material_override = m
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.extra_cull_margin = 2.0
+
+
+static func warm_shard_sample(parent: Node3D, slot: Vector3, size := 0.065) -> void:
+	# 黑幕发生在 setup 之前，临时样本不占用战斗环、不碰随机序列，随原有样本父节点回收。
+	var sample := MultiMeshInstance3D.new()
+	made_nodes += 1
+	_shard_layout(sample, 1, crystal_mat(0.4, 0.0))
+	sample.multimesh.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3(size, size * 1.6, size)), slot))
+	sample.multimesh.visible_instance_count = 1
+	parent.add_child(sample)
+
+
 ## 晶体碎块：从 pos 往外迸 cnt 块，带重力翻滚，1 秒内缩没（城里碎块 1 秒消失的规矩）。一次迸的共用一个材质
 ## PF-51c：碎块节点走池；材质参数整段不变，全场共用一份（--pf51c-baseline 时照旧一次迸一份）
 static func shards(pos: Vector3, size: float, cnt: int, up := 1.0) -> void:
 	if not ok():
 		return
 	var m: ShaderMaterial = _shard_mat() if Fx.pool_on else crystal_mat(0.4, 0.0)
+	# 同批出生位置只换算一次；保留每片原来的随机调用顺序，满槽时继续走 PF-51c 旧池。
+	var instanced := shard_instances_enabled() and cnt > 0
+	var at := Vector3.ZERO
+	if instanced:
+		if not is_instance_valid(_ring):
+			var cap := int(Fx.CAP["shard"]) * (1 if lite else 2)
+			_ring = _ShardRing.new()
+			made_nodes += 1
+			_shard_layout(_ring, cap, m)
+			root.add_child(_ring)
+			_ring.reserve(cap)
+		at = root.to_local(pos)
 	for i in cnt:
 		var v := Vector3(randf_range(-1.0, 1.0), randf_range(0.4, 1.2) * up, randf_range(-1.0, 1.0)).normalized() * size * randf_range(5.0, 11.0)
 		var spin := Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0))
 		var s0 := size * randf_range(0.25, 0.6)
+		if instanced and _ring.push_shard(at, v, spin, s0):
+			continue
 		var st := {"v": v}
 		var n := _take("shard")
 		var mi := _slot(n, 0, crystal())
@@ -701,6 +846,8 @@ static func shards(pos: Vector3, size: float, cnt: int, up := 1.0) -> void:
 			nd.rotation += spin * dt
 			var k := clampf((1.0 - t) / 0.4, 0.0, 1.0)
 			nd.scale = Vector3(s0, s0 * 1.6, s0) * k, pos)
+	if instanced:
+		_ring.multimesh.visible_instance_count = _ring.active
 
 
 # ---------- 天上的裂隙 ----------
@@ -735,6 +882,9 @@ static func prewarm(pos: Vector3) -> void:
 	var b := bolt_node()
 	b.global_position = pos + Vector3.UP
 	b.scale = Vector3.ONE * 0.05
+	# 独立使用通用套件时也要画实例变体，借用晶矢的生命周期，不增加常驻样本。
+	if shard_instances_enabled():
+		warm_shard_sample(b, Vector3.RIGHT * 2.0, 1.0)
 	# PF-51c：计时节点到点回池、不再出树（原来接 tree_exiting 删晶矢），改成最后一帧自己删
 	run(0.25, func(_nd: Node3D, t: float, _dt: float) -> void:
 		if t >= 0.25 and is_instance_valid(b):

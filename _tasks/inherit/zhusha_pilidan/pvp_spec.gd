@@ -11,7 +11,6 @@ const STEPS := [
 	{"name": "e_shake", "do": "skill", "slot": 0, "dist": 12.0, "b": "blink", "b_at": 0.9, "expect": "miss", "wait": 2.8, "fx": [4]},
 	# Z 霹雳掌：冲过去一掌，上挑；护体挡得住
 	{"name": "z", "do": "skill", "slot": 1, "dist": 8.0, "expect": "hit", "u": 0.75, "stun": 0.3, "fx": [3]},
-	{"name": "z_guard", "do": "skill", "slot": 1, "dist": 8.0, "b": "guard", "expect": "block", "u": 0.75},
 	# Q 地雷阵：身周一圈雷，冲进来的人吃雷
 	{"name": "q_walkin", "do": "skill", "slot": 2, "dist": 7.0, "b": "approach", "b_at": 0.8, "expect": "hit", "u": 0.3, "lo": 0.5, "hi": 3.2, "wait": 2.6, "fx": [5]},
 	# R 霹雳冲天：落点红圈 0.6 秒，闪出去就空

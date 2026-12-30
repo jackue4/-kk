@@ -24,8 +24,8 @@ const CELL_S := 8.5
 const NU := 5                     # 横着几块（每块 8 米）
 const PX := 8.0                   # 块号贴图：每米几个像素
 const SLAB := 0.9                 # 板厚
-const ROAD := Color(0.36, 0.37, 0.40)
-const WALK := Color(0.72, 0.71, 0.69)
+const ROAD := Color(0.459, 0.467, 0.49)
+const WALK := Color(0.76, 0.75, 0.725)
 const CONC := Color(0.66, 0.64, 0.62)
 const CONC_D := Color(0.46, 0.45, 0.46)
 const STEEL := Color(0.20, 0.17, 0.19)
@@ -44,6 +44,9 @@ var total := 0                    # 一开始有几块
 var build_ms := 0.0
 
 var bridge: Node3D
+# 桥轴线只在建桥时写入。保留原只读数组，开战登记斜条时不必每个高度都跨对象生成方向、标识和临时数组。
+var _axis_s: PackedFloat32Array
+var _axis_rows: Array
 var wr: Node
 var data: Object
 var brk: Node
@@ -84,6 +87,8 @@ func setup(lv: Node, mob: bool) -> void:
 	rw = float(bridge.call("road_hw"))
 	td = float((bridge.get("br") as Dictionary)["truss_d"])
 	var ds: PackedFloat32Array = bridge.get("deck_s")
+	_axis_s = ds
+	_axis_rows = bridge.get("deck")
 	s0 = _near(ds, S_LO)
 	s1 = _near(ds, S_HI)
 	org = _c(s0)
@@ -121,7 +126,12 @@ func _c(s: float) -> Vector3:
 
 
 func deck_y(s: float) -> float:
-	return _c(s).y
+	# 同 sf_bridge.at_s 的夹取、二分和向量插值，保留浮点舍入次序，避免承重盒边界与服务端不一致。
+	s = clampf(s, 0.0, _axis_s[-1])
+	var i := clampi(_axis_s.bsearch(s), 1, _axis_s.size() - 1)
+	var a: Vector3 = _axis_rows[i - 1][0]
+	var b: Vector3 = _axis_rows[i][0]
+	return a.lerp(b, (s - _axis_s[i - 1]) / maxf(_axis_s[i] - _axis_s[i - 1], 0.001)).y
 
 
 ## (沿桥米数 s, 横向 u) → 桥面上的点
@@ -181,14 +191,140 @@ func cell_pos(id: int) -> Vector3:
 
 
 # ====================================================================
-# 搭几何（人走近了一帧建一块；开打时没建完的补完）
+# 搭几何（走近时一帧一块；提前开打只接入静态映射，断口按需显示）
 # ====================================================================
+
+# PF-157：开战必须同帧承接权威段伤。头只含格号图、边界、原洞结果和斜条，
+# 网格为独立的 gzip 成员，首次需要裂纹、落板或邻接断口时才读对应块。
+# 用 _tasks/perf/pf157_early.gd 重烘和逐格核原算法，换版需一起更新头长与摘要。
+const SfData := preload("res://scripts/sfgate/sf_data.gd")
+const HEADER_SIZE := 50130
+const HEADER_SHA := "09a79c14d711e572ecfb2a4c13b85e0d6a534aa1c40229dbfeb079fa12d1cbf3"
+
+
+static func _matches(bytes: PackedByteArray, digest: String) -> bool:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(bytes)
+	return ctx.finish().hex_encode() == digest
+
+
+static func _decode(bytes: PackedByteArray, digest: String) -> Array:
+	# 摘要通过后才能信任单个 gzip 成员尾部的原长。按确切大小解码，集中坠落不反复扩容。
+	if bytes.size() < 18 or not _matches(bytes, digest):
+		return []
+	var size := bytes.decode_u32(bytes.size() - 4)
+	if size < 1 or size > 1024 * 1024:
+		return []
+	var raw := bytes.decompress(size, FileAccess.COMPRESSION_GZIP)
+	if raw.size() != size:
+		return []
+	var value: Variant = bytes_to_var(raw)
+	return value if value is Array else []
+
+
+func _read_cells(path: String) -> bool:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return false
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() < HEADER_SIZE:
+		return false
+	var header := file.get_buffer(HEADER_SIZE)
+	# 必须在解码前核对版本，整组校验通过前不覆盖任何已预警的格和临时图。
+	var table := _decode(header, HEADER_SHA)
+	if table.size() != 3:
+		return false
+	var expected := [1, ns, NU, PX, s0, s1, hw, rw, td, bridge.get("deck"), bridge.get("deck_s"), bridge.get("holes")]
+	var pixels: PackedByteArray = table[1]
+	var rows: Array = table[2]
+	var w := int((s1 - s0) * PX)
+	var h := int(hw * 2.0 * PX)
+	if table[0] != expected or pixels.size() != w * h or rows.size() != ns * NU:
+		return false
+	var end := HEADER_SIZE
+	for row: Array in rows:
+		end += int(row[4])
+	if end != file.get_length():
+		return false
+	var offset := HEADER_SIZE
+	for id in rows.size():
+		var row: Array = rows[id]
+		if id >= _built:
+			var c := _register_cell(id / NU, id % NU, row[0], row[1], row[2])
+			c["strips"] = row[3]
+			if not c["void"]:
+				c["block"] = [offset, row[4], row[5]]
+		offset += int(row[4])
+	# 保留分帧临时图的身份。0 步直接入战才需要新图。
+	if _map_pixels == null:
+		_map_pixels = Image.create_from_data(w, h, false, Image.FORMAT_R8, pixels)
+	else:
+		_map_pixels.set_data(w, h, false, Image.FORMAT_R8, pixels)
+	return true
+
+
+func _open_early(path: String) -> void:
+	var start := Time.get_ticks_usec()
+	if not _read_cells(path):
+		# 开发时旧包或截断头不可用于编号和碰撞。仅恢复逻辑格和掩码，仍不集中造钢筋、桁架。
+		push_warning("[se-deck] 桥面缓存缺失或版本不符，按原桥恢复格号和原洞")
+		for id in range(_built, ns * NU):
+			_build_cell(id / NU, id % NU, false)
+			_paint_cell(id)
+	_built = ns * NU
+	build_ms += float(Time.get_ticks_usec() - start) / 1000.0
+
+
+# 同一批段伤共用一次只读打开，避免几十次路径解析和文件存在性检查。
+# 到本轮空闲即释放句柄，退图或中途复原不跨场持有地图文件。
+var _blocks: FileAccess
+
+
+func _release_blocks() -> void:
+	_blocks = null
+
+
+func _read_mesh(block: Array) -> Array:
+	if _blocks == null:
+		var path := SfData.file_path("deck_cells.bin.gz")
+		if path.is_empty():
+			return []
+		_blocks = FileAccess.open(path, FileAccess.READ)
+		if _blocks == null:
+			return []
+		_release_blocks.call_deferred()
+	if _blocks.get_length() < int(block[0]) + int(block[1]):
+		return []
+	_blocks.seek(block[0])
+	var bytes := _blocks.get_buffer(block[1])
+	return _decode(bytes, block[2])
+
+
+func _ensure_mesh(c: Dictionary) -> void:
+	if c["top"] != null:
+		return
+	if c.has("block"):
+		var surfaces := _read_mesh(c["block"])
+		c.erase("block")
+		if not surfaces.is_empty():
+			var meshes: Array[ArrayMesh] = []
+			for surface: Array in surfaces:
+				var mesh := ArrayMesh.new()
+				mesh.set("_surfaces", surface)
+				meshes.append(mesh)
+			_attach_mesh(c, meshes[0], meshes[1], meshes[2])
+			return
+		# 局部损坏只重做该格，不能影响已生效的段伤、碰撞和邻格。
+		push_warning("[se-deck] 断口块损坏，按原桥重建此格")
+	_build_mesh(c, _clip_parts(c["poly"]))
+
 
 func prep_step() -> void:
 	if ready_ok and _built >= 0:
 		_build_next()
 
 
+# 权威资料导出始终用原算法构造全桥，避免把客户端缓存当作新版本的依据。
 func finish_build() -> void:
 	while ready_ok and _built >= 0:
 		_build_next()
@@ -198,6 +334,8 @@ func _build_next() -> void:
 	var t0 := Time.get_ticks_usec()
 	if _built < ns * NU:
 		_build_cell(_built / NU, _built % NU)
+		# 紧跟本块几何生成，保持原有的分帧次数和碰撞生效时机。
+		_paint_cell(cells.size() - 1)
 		_built += 1
 	else:
 		_build_maps()
@@ -249,12 +387,30 @@ func _edge(a: Vector2i, b: Vector2i) -> PackedVector2Array:
 	return pts
 
 
-func _build_cell(i: int, j: int) -> void:
+func _build_cell(i: int, j: int, visual := true) -> void:
 	var poly := PackedVector2Array()
 	for e: Array in [[Vector2i(i, j), Vector2i(i + 1, j)], [Vector2i(i + 1, j), Vector2i(i + 1, j + 1)], [Vector2i(i + 1, j + 1), Vector2i(i, j + 1)], [Vector2i(i, j + 1), Vector2i(i, j)]]:
 		var pts := _edge(e[0], e[1])
 		for k in pts.size() - 1:
 			poly.append(pts[k])
+	var parts := _clip_parts(poly)
+	var area := 0.0
+	var mid := Vector2.ZERO
+	for q: PackedVector2Array in parts:
+		for tr in range(1, q.size() - 1):
+			var ar := (q[tr] - q[0]).cross(q[tr + 1] - q[0]) * 0.5
+			area += ar
+			mid += (q[0] + q[tr] + q[tr + 1]) / 3.0 * ar
+	var empty := absf(area) < 5.0
+	var c := _register_cell(i, j, poly, poly[0] if empty else mid / area, empty)
+	if not empty:
+		# 条带不依赖开战时的动态状态，随预警本格计算，仍只在开战登记。
+		_strips(c)
+		if visual:
+			_build_mesh(c, parts)
+
+
+func _clip_parts(poly: PackedVector2Array) -> Array:
 	# 扣掉本来就有的破洞
 	var parts: Array = [poly]
 	for h: Array in (bridge.get("holes") as Array):
@@ -269,26 +425,30 @@ func _build_cell(i: int, j: int) -> void:
 				if Geometry2D.is_polygon_clockwise(r) == Geometry2D.is_polygon_clockwise(q):
 					nx.append(r)
 		parts = nx
-	var area := 0.0
-	var mid := Vector2.ZERO
-	for q: PackedVector2Array in parts:
-		for tr in range(1, q.size() - 1):
-			var ar := (q[tr] - q[0]).cross(q[tr + 1] - q[0]) * 0.5
-			area += ar
-			mid += (q[0] + q[tr] + q[tr + 1]) / 3.0 * ar
-	var c := {"poly": poly, "i": i, "j": j, "st": UP, "void": absf(area) < 5.0, "mid": poly[0], "boxes": PackedInt32Array(), "props": PackedInt32Array(),
+	return parts
+
+
+# 网络整桥基线可直接进入已沉没或已浮起状态，因此格号和位姿节点必须先于断口网格。
+func _register_cell(i: int, j: int, poly: PackedVector2Array, mid: Vector2, empty: bool) -> Dictionary:
+	var c := {"poly": poly, "i": i, "j": j, "st": UP, "void": empty, "mid": mid, "boxes": PackedInt32Array(), "props": PackedInt32Array(),
 			"node": null, "rim": null, "top": null, "v": Vector3.ZERO, "w": Vector3.ZERO, "t": 0.0, "len": 1.0, "push": 0.0, "crack": null, "ghosts": [], "fbox": [], "fyaw": 0.0}
 	cells.append(c)
-	if bool(c["void"]):
-		return
-	mid /= area
-	c["mid"] = mid
+	if empty:
+		return c
 	total += 1
 	var n := Node3D.new()
 	_fx_n.add_child(n)
 	n.global_transform = _home(c)
 	n.visible = false
 	c["node"] = n
+	return c
+
+
+# 预警与单块降级共享原网格生成器，保持每一格的随机种子和钢筋朝向。
+func _build_mesh(c: Dictionary, parts: Array) -> void:
+	var mid: Vector2 = c["mid"]
+	var i := int(c["i"])
+	var j := int(c["j"])
 	var gr := SfGeo.new()
 	var gt := SfGeo.new()
 	var rng := RandomNumberGenerator.new()
@@ -315,10 +475,15 @@ func _build_cell(i: int, j: int) -> void:
 	arr[Mesh.ARRAY_TEX_UV2] = cke
 	var cm := ArrayMesh.new()
 	cm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_attach_mesh(c, cm, gr.mesh(), gt.mesh())
+
+
+func _attach_mesh(c: Dictionary, cm: ArrayMesh, rim: ArrayMesh, top: ArrayMesh) -> void:
+	var n: Node3D = c["node"]
 	c["cmesh"] = cm
-	for e2: Array in [["rim", gr], ["top", gt]]:
+	for e2: Array in [["rim", rim], ["top", top]]:
 		var mi := MeshInstance3D.new()
-		mi.mesh = e2[1].mesh()
+		mi.mesh = e2[1]
 		mi.material_override = _mat
 		n.add_child(mi)
 		c[e2[0]] = mi
@@ -352,7 +517,7 @@ func _slab(gr: SfGeo, gt: SfGeo, q: PackedVector2Array, mid: Vector2, rng: Rando
 		var ls := ceilf(s0 / 9.0) * 9.0 - s0
 		while ls < s1 - s0:
 			if absf(ls - mid.x) < 10.0:
-				_fill(gt, q, PackedVector2Array([Vector2(ls, lu - 0.1), Vector2(ls + 3.0, lu - 0.1), Vector2(ls + 3.0, lu + 0.1), Vector2(ls, lu + 0.1)]), mid, 0.03, Color(0.95, 0.95, 0.92))
+				_fill(gt, q, PackedVector2Array([Vector2(ls, lu - 0.1), Vector2(ls + 3.0, lu - 0.1), Vector2(ls + 3.0, lu + 0.1), Vector2(ls, lu + 0.1)]), mid, 0.03, Color(0.88, 0.88, 0.87))
 			ls += 9.0
 	for yu: float in [-0.24, 0.24]:
 		if absf(yu - mid.y) < 8.0:
@@ -445,24 +610,33 @@ static func _spans_y(q: PackedVector2Array, x: float) -> Array[float]:
 
 
 ## 块号贴图（每米 8 个像素，逐列扫多边形）+ 状态表 + 哪些网格要换材质 + 每块上面有哪些车
-func _build_maps() -> void:
+# 预警阶段本就逐块建桥，同一帧顺带画入这一块，避免最后一步集中扫描整座桥。
+# 按原块号顺序覆盖像素；半途开战用同版完整块号图，仍只在完成后上传。
+var _map_pixels: Image
+
+
+func _paint_cell(id: int) -> void:
 	var w := int((s1 - s0) * PX)
-	var h := int(hw * 2.0 * PX)
-	var im := Image.create(w, h, false, Image.FORMAT_R8)
-	for id in cells.size():
-		var c: Dictionary = cells[id]
-		if bool(c["void"]):
-			continue
-		var q: PackedVector2Array = c["poly"]
-		var bb := _bounds(q)
-		var col := Color8(id + 1, 0, 0)
-		for x in range(maxi(int(bb.position.x * PX), 0), mini(int(bb.end.x * PX) + 1, w)):
-			var ys := _spans_y(q, (float(x) + 0.5) / PX)
-			for k in range(0, ys.size() - 1, 2):
-				var y0 := int(roundf((ys[k] + hw) * PX))
-				var y1 := int(roundf((ys[k + 1] + hw) * PX))
-				if y1 > y0:
-					im.fill_rect(Rect2i(x, y0, 1, y1 - y0), col)
+	if _map_pixels == null:
+		_map_pixels = Image.create(w, int(hw * 2.0 * PX), false, Image.FORMAT_R8)
+	var c: Dictionary = cells[id]
+	if bool(c["void"]):
+		return
+	var q: PackedVector2Array = c["poly"]
+	var bb := _bounds(q)
+	var col := Color8(id + 1, 0, 0)
+	for x in range(maxi(int(bb.position.x * PX), 0), mini(int(bb.end.x * PX) + 1, w)):
+		var ys := _spans_y(q, (float(x) + 0.5) / PX)
+		for k in range(0, ys.size() - 1, 2):
+			var y0 := int(roundf((ys[k] + hw) * PX))
+			var y1 := int(roundf((ys[k + 1] + hw) * PX))
+			if y1 > y0:
+				_map_pixels.fill_rect(Rect2i(x, y0, 1, y1 - y0), col)
+
+
+func _build_maps() -> void:
+	var im := _map_pixels
+	_map_pixels = null
 	_map = ImageTexture.create_from_image(im)
 	_st_img = Image.create(256, 1, false, Image.FORMAT_R8)
 	_st_tex = ImageTexture.create_from_image(_st_img)
@@ -593,7 +767,11 @@ func _clip_mat(m0: ShaderMaterial, cut := false) -> ShaderMaterial:
 func arm() -> void:
 	if not ready_ok or armed:
 		return
-	finish_build()
+	# 不等待下一帧，确保同一修订中的段伤能立即命中；余下的表现网格只在使用时挂载。
+	if _built >= 0:
+		if _built < ns * NU:
+			_open_early(SfData.file_path("deck_cells.bin.gz"))
+		_build_next()
 	armed = true
 	fallen = 0
 	# 存一份开打前的样子
@@ -613,8 +791,12 @@ func arm() -> void:
 	var bz: PackedFloat32Array = data.get("bz")
 	var by0: PackedFloat32Array = data.get("by0")
 	var by1: PackedFloat32Array = data.get("by1a")
+	# 只有这段直桥内的旧盒可能被替换。段长加半宽是任一旋转下的保守范围，边上仍按原投影精判。
+	var reach := absf(s1 - s0) + hw + 1.0
 	var gone := 0
 	for i in bx.size():
+		if absf(bx[i] - org.x) > reach or absf(bz[i] - org.z) > reach:
+			continue
 		if (_snap["bhx"] as PackedFloat32Array)[i] <= 0.0:
 			continue
 		var q := su(Vector3(bx[i], 0.0, bz[i]))
@@ -653,7 +835,8 @@ func _add_boxes(c: Dictionary) -> PackedInt32Array:
 		return old
 	for r: Array in list:
 		var sm := s0 + (float(r[0]) + float(r[1])) * 0.5
-		var p := at(sm, (float(r[2]) + float(r[3])) * 0.5)
+		# 盒脚印只取水平坐标，高度留给下方两端采样，省去中点重复求高。
+		var p := org + dir * (sm - s0) + rgt * ((float(r[2]) + float(r[3])) * 0.5)
 		out.append(int(data.call("add_box", Vector2(p.x, p.z), Vector2((float(r[1]) - float(r[0])) * 0.5 + 0.05, (float(r[3]) - float(r[2])) * 0.5 + 0.05), ang,
 				deck_y(sm) - SLAB - 1.2, deck_y(s0 + float(r[0])), deck_y(s0 + float(r[1])))))
 	return out
@@ -699,6 +882,7 @@ func restore() -> void:
 	if not armed:
 		return
 	armed = false
+	_release_blocks()
 	for e: Array in _swap:
 		if is_instance_valid(e[0]):
 			(e[0] as MeshInstance3D).material_override = e[1]
@@ -806,6 +990,8 @@ func break_cells(ids: Array, sec: float, push := 0.0) -> void:
 		c["len"] = maxf(sec, 0.01)
 		c["push"] = push
 		if sec > 0.05 and Fx.ok():
+			# 只有本格需要显示裂纹才取网格，避免批量预警复活整桥的构造开销。
+			_ensure_mesh(c)
 			var m := Fx.mat(SH_CRACK, {"seed": randf() * 10.0})
 			m.render_priority = -1
 			var mi := MeshInstance3D.new()
@@ -892,37 +1078,39 @@ func _fall(id: int) -> void:
 	if Fx.ok():
 		Fx.Nv.embers(_home(c).origin, 4.0, 6, 0.5, 5.0, 1.2, Fx.MAG)
 	Sfx.play("rock_break", -5.0, randf_range(0.55, 0.75))
-	_rims()
+	# 一格坠落只会新增四邻的断口，不必为每个同帧段伤再扫描整座桥。
+	_reveal_edges(c)
 
 
 func _show(c: Dictionary, top: bool) -> void:
+	# 迟到基线可能没有裂纹阶段，浮台和邻格断口也须当帧可见。
+	_ensure_mesh(c)
 	(c["node"] as Node3D).visible = true
 	(c["top"] as MeshInstance3D).visible = top
 
 
 ## 断口：自己还在、旁边有塌了的，就把断面亮出来；范围两头的外侧补一张
 func _rims() -> void:
+	# 房间迟到的整桥基线可能直接标记已沉没，仍需补齐没有经历逐块坠落的断口。
 	for c: Dictionary in cells:
-		var st := int(c["st"])
-		if bool(c["void"]):
+		if not bool(c["void"]) and int(c["st"]) >= FALL:
+			_reveal_edges(c)
+
+
+func _reveal_edges(c: Dictionary) -> void:
+	var i := int(c["i"])
+	var j := int(c["j"])
+	if (i == 0 or i == ns - 1) and not c.has("endrim"):
+		c["endrim"] = true
+		_end_rim(s0 if i == 0 else s1, j, -1.0 if i == 0 else 1.0)
+	for delta: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		var a := i + delta.x
+		var b := j + delta.y
+		if a < 0 or a >= ns or b < 0 or b >= NU:
 			continue
-		var i := int(c["i"])
-		var j := int(c["j"])
-		if st == UP or st == CRACK:
-			if (c["node"] as Node3D).visible:
-				continue
-			for e: Array in [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]]:
-				var a := int(e[0])
-				var b := int(e[1])
-				if a < 0 or a >= ns or b < 0 or b >= NU:
-					continue
-				var o: Dictionary = cells[a * NU + b]
-				if not bool(o["void"]) and int(o["st"]) >= FALL:
-					_show(c, false)
-					break
-		elif (i == 0 or i == ns - 1) and not c.has("endrim"):
-			c["endrim"] = true
-			_end_rim(s0 if i == 0 else s1, j, -1.0 if i == 0 else 1.0)
+		var neighbor: Dictionary = cells[a * NU + b]
+		if not bool(neighbor["void"]) and int(neighbor["st"]) < FALL and not (neighbor["node"] as Node3D).visible:
+			_show(neighbor, false)
 
 
 func _end_rim(s: float, j: int, sgn: float) -> void:

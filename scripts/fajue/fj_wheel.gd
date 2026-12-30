@@ -61,6 +61,12 @@ var _ov: ShaderMaterial = null
 var _ap: AnimationPlayer = null
 var _model_k := 1.0             # 把模型缩到直径 1 米
 var _vel := Vector3.ZERO        # 跟随弹簧的速度
+var _asleep := false            # 收起来了、也没有动作没放完：只跟位置，样子不算
+var _sh_col := Color(-1.0, 0.0, 0.0)      # 着色器里现在的值，没变不重设
+var _sh_lit := -1.0
+var _sh_flare := -1.0
+var _sh_grey := -1.0
+var _sh_boost := -1.0
 
 
 func _ready() -> void:
@@ -210,9 +216,11 @@ func _process(dt: float) -> void:
 			_aim = _aim.normalized()
 			# 不用 slerp：两个方向几乎一样时它内部算出来的转轴有舍入误差，会报「轴没归一化」
 			_aim = _aim.lerp(an, 1.0 - exp(-10.0 * dt)).normalized() if _aim.dot(an) > -0.98 else an
+	var fwd := _flat()
+	var right := fwd.cross(Vector3.UP).normalized()
 	var c: Vector3 = center_fn.call()
 	var bob := 0.11 * sin(_t * 2.1) + 0.03 * sin(_t * 3.7 + 1.0)
-	var want := c + _right() * SIDE + Vector3(0.0, UPY + bob, 0.0) - _flat() * BACK
+	var want := c + right * SIDE + Vector3(0.0, UPY + bob, 0.0) - fwd * BACK
 	# 2026-12-04 跟随走弹簧阻尼（以前贴死在人旁边：12-01 为了遁光时不一卡一卡去掉过滞后；现在用连续的弹簧 + 拴绳，
 	# 不是「落后一截再跳回来」，飞得快时就稳稳拖在 LEASH 那么远）
 	if not _has_pos or _pos.distance_to(want) > SNAP_D:
@@ -225,12 +233,27 @@ func _process(dt: float) -> void:
 		var off := _pos - want
 		if off.length() > LEASH:
 			_pos = want + off.normalized() * LEASH
+	if _asleep:
+		if show_to <= 0.0 and _rc_t <= 0.0 and _kick <= 0.0 and _flare <= 0.0 and _shake <= 0.0 and _mult_pop <= 0.0:
+			if _spin != _spin_to:
+				_spin = lerpf(_spin, _spin_to, 1.0 - exp(-12.0 * dt))
+			if _lit != _lit_to:
+				_lit = lerpf(_lit, _lit_to, 1.0 - exp(-18.0 * dt))
+			if _col != _col_to:
+				_col = _col.lerp(_col_to, 1.0 - exp(-10.0 * dt))
+			if _show > 0.0001:
+				_show = lerpf(_show, 0.0, 1.0 - exp(-20.0 * dt))
+			global_position = _pos
+			return
+		_asleep = false
+		if _ap != null:
+			_ap.active = true
 	_kick = maxf(_kick - dt * 7.0, 0.0)
 	_flare = maxf(_flare - dt * 3.6, 0.0)
 	_shake = maxf(_shake - dt * 4.5, 0.0)
 	var jit := Vector3.ZERO
 	if _shake > 0.0:
-		jit = _right() * sin(_t * 70.0) * 0.07 * _shake
+		jit = right * sin(_t * 70.0) * 0.07 * _shake
 	global_position = _pos - _aim * 0.3 * _kick * _kick + jit
 	# 盘面朝着出手方向（从身后看是整面）
 	var z := -_aim
@@ -238,10 +261,9 @@ func _process(dt: float) -> void:
 	var x := ref.cross(z).normalized()
 	var bs := Basis(x, z.cross(x), z)
 	# 移动时顺着速度仰一点、偏一点（轮子是被拖着走的）
-	var fwd := _flat()
 	var pitch := clampf(_vel.dot(fwd) * 0.045, -0.45, 0.45)
-	var yaw := clampf(-_vel.dot(_right()) * 0.035, -0.35, 0.35)
-	bs = bs.rotated(_right(), -pitch).rotated(Vector3.UP, yaw)
+	var yaw := clampf(-_vel.dot(right) * 0.035, -0.35, 0.35)
+	bs = bs.rotated(right, -pitch).rotated(Vector3.UP, yaw)
 	global_basis = bs
 	_show = lerpf(_show, show_to, 1.0 - exp(-(8.0 if show_to > _show else 20.0) * dt))      # 收得快、出来得缓
 	var s := (1.0 + 0.3 * _flare + 0.12 * _kick) * realm_k * (0.6 + 0.4 * _show)
@@ -265,24 +287,41 @@ func _process(dt: float) -> void:
 	_spin = lerpf(_spin, _spin_to, 1.0 - exp(-12.0 * dt))
 	_col = _col.lerp(_col_to, 1.0 - exp(-10.0 * dt))
 	var glow := _col.lerp(Color(1.0, 0.82, 0.42), 0.55 + 0.2 * sin(_t * 6.0)) if _art else _col
-	glow = glow.lerp(Color(0.3, 0.3, 0.34), _shake * 0.8)
 	if _wheel != null:
 		# 在自己的平面里转（平时慢转 + 出手 / 回转多转的那几格）；火焰动画出手时一下子转快
 		_wheel.rotation = Vector3(0.0, 0.0, -(_spin + _t * SPIN_IDLE))
 		if _ap != null:
 			_ap.speed_scale = 1.0 + 2.5 * _flare + (2.0 if _rc_t > 0.0 else 0.0)
-		_ov.set_shader_parameter("state_col", _col.lerp(Color(1.0, 0.82, 0.42), 0.55 + 0.2 * sin(_t * 6.0)) if _art else _col)
-		_ov.set_shader_parameter("lit", clampf(_lit / 8.0, 0.0, 1.0))
-		_ov.set_shader_parameter("flare", _flare)
-		_ov.set_shader_parameter("grey", _shake)
-		_ov.set_shader_parameter("boost", 1.0 + (0.5 if _art else 0.0) + (0.4 if _rc_t > 0.0 else 0.0))
+		if glow != _sh_col:
+			_sh_col = glow
+			_ov.set_shader_parameter(&"state_col", glow)
+		var lit := clampf(_lit / 8.0, 0.0, 1.0)
+		if lit != _sh_lit:
+			_sh_lit = lit
+			_ov.set_shader_parameter(&"lit", lit)
+		if _flare != _sh_flare:
+			_sh_flare = _flare
+			_ov.set_shader_parameter(&"flare", _flare)
+		if _shake != _sh_grey:
+			_sh_grey = _shake
+			_ov.set_shader_parameter(&"grey", _shake)
+		var boost := 1.0 + (0.5 if _art else 0.0) + (0.4 if _rc_t > 0.0 else 0.0)
+		if boost != _sh_boost:
+			_sh_boost = boost
+			_ov.set_shader_parameter(&"boost", boost)
 	else:
+		glow = glow.lerp(Color(0.3, 0.3, 0.34), _shake * 0.8)
 		_mat.set_shader_parameter("spin", _spin + _t * 0.25)
 		_mat.set_shader_parameter("spin_in", -_spin * 2.0 - _t * 1.1)
 		_mat.set_shader_parameter("flare", _flare)
 		_mat.set_shader_parameter("lit_n", ceilf(_lit - 0.01))
 		_mat.set_shader_parameter("col_glow", glow)
 		_mat.set_shader_parameter("alpha", _show * (0.92 - 0.25 * _shake))
+	# 藏好了、动作也放完了：下一帧起只跟位置
+	if show_to <= 0.0 and _show <= 0.03 and _rc_t <= 0.0 and _kick <= 0.0 and _flare <= 0.0 and _shake <= 0.0 and _mult_pop <= 0.0:
+		_asleep = true
+		if _ap != null:
+			_ap.active = false
 	_mult_pop = maxf(_mult_pop - dt * 3.5, 0.0)
 	_lab.visible = _mult > 1.015 and _show > 0.5
 	if _lab.visible:

@@ -1,30 +1,44 @@
 """CL-02 · 拓宽涩谷中心的商业街（负责人 12-16：「一些商业街道还是有点小拥挤，扩展一下」）：临街的楼往后退，车道、地形、楼高、招牌图都不动。
-   读原始数据包（git 里 BASE 那一版，取到 _base/，不进工程），写回 content/map_shibuya/data/：
+   读 _base/ 里没拓宽过的数据包（city_bake.py 刚烘出来的那四个文件，不进 git），写回 content/map_shibuya/data/：
    grid_layers.bin（楼号、地类、离楼距离）、bldg.bin（外框、面积）、mesh.bin.gz、meta*.json（招牌 / 屋顶设备跟着墙走）、ground_dig.bin。
    做法：街道中线上每一点量到两边楼的距离 d，不到 9 米的按 min(9, d + 3.5) 往两边扫开；楼被削剩的薄片去掉。
-   python _tasks/city_life/widen.py [--check]      --check 只拿原数据重出一遍网格，核对和原包逐字节一致
-   之后要重跑：bake_life.py（店面、小件、行人路网）、minimap（_tasks/city_life/widen_map.py）"""
-import os, sys, json, gzip, math, struct, subprocess, shutil
+   python _tasks/city_life/widen.py [--take-base] [--check]
+      --take-base 刚跑完 city_bake.py 时用：先把 data/ 里的新输出收进 _base/ 再拓宽（data/ 已经拓宽过就不收，免得拓宽两遍）
+      --check     只拿原数据重出一遍网格，核对和原包逐字节一致
+   之后要重跑：bake_life.py（店面、小件、行人路网）、地图底图（_tasks/worldmap/bake_sheets.py city）"""
+import os, sys, json, gzip, math, struct, shutil
 import numpy as np, cv2
-HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/"); ROOT = HERE + "/../.."; DATA = ROOT + "/content/map_shibuya/data"; BASE = "aca8499f5"; B0 = HERE + "/_base"
+HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/"); ROOT = HERE + "/../.."; DATA = ROOT + "/content/map_shibuya/data"; B0 = HERE + "/_base"; FILES = ("grid_layers.bin", "bldg.bin", "mesh.bin.gz", "meta.json")
 os.environ["AREA"] = "shibuya"; sys.path.insert(0, ROOT + "/_tasks/tokyo/tools"); import city_bake as CB
 from pathlib import Path
 N, H = 2048, 1024; REC = np.dtype([("base", "<f4"), ("top", "<f4"), ("fh", "<f4"), ("style", "u1"), ("rgb", "u1", 3), ("core", "u1"), ("seed", "u1"), ("x0", "<u2"), ("z0", "<u2"), ("x1", "<u2"), ("z1", "<u2"), ("pad", "<u2"), ("area", "<u4")])
 WIDE, ADD, MIN_LOT = 9.0, 3.5, 40      # 中线到楼最多退到这么远 / 每边最多退多少 / 剩下不到这么多平米的楼拆掉
 
 
+def stop(msg): sys.exit("!! widen.py 停下：" + msg)
+def widened(d): return bool((np.frombuffer(open(d + "/bldg.bin", "rb").read(), REC, offset=4)["area"][1:] == 0).any())      # 拓宽时拆掉的楼面积记 0；city_bake.py 刚出来的没有这种
+
+
 def base():
-    os.makedirs(B0, exist_ok=True); open(B0 + "/.gdignore", "w").close()
-    for f in ("grid_layers.bin", "bldg.bin", "mesh.bin.gz", "meta.json"):
-        if os.path.exists(B0 + "/" + f): continue
-        b = subprocess.run(["git", "-C", ROOT, "cat-file", "--filters", f"{BASE}:./content/map_shibuya/data/{f}"], capture_output=True); assert b.returncode == 0 and len(b.stdout) > 1000, (f, b.stderr[:200]); open(B0 + "/" + f, "wb").write(b.stdout)
+    """_base/ 只由 --take-base 写：缺了、旧了都停下来说清楚，不自己去别的版本里找"""
+    os.makedirs(B0, exist_ok=True); open(B0 + "/.gdignore", "w").close(); read = lambda d, f: open(d + "/" + f, "rb").read(); fresh = all(os.path.exists(DATA + "/" + f) for f in FILES) and not widened(DATA)
+    if "--take-base" in sys.argv:
+        if not fresh: stop("data/ 里的数据已经拓宽过（或不全），不能当原数据收。先跑 city_bake.py，紧接着再 --take-base")
+        for f in FILES: shutil.copyfile(DATA + "/" + f, B0 + "/" + f)
+        print("收进 _base/：", *FILES)
+    miss = [f for f in FILES if not os.path.exists(B0 + "/" + f)]
+    if miss: stop("_base/ 里缺 " + "、".join(miss) + "（没拓宽过的底图，不进 git）。先跑 python -I -X utf8 _tasks/tokyo/tools/city_bake.py，再 python _tasks/city_life/widen.py --take-base")
+    if widened(B0): stop("_base/ 里是拓宽过的数据，再跑会拓宽两遍。重跑 city_bake.py，再 --take-base")
+    if fresh and "--check" not in sys.argv:
+        old = [f for f in FILES if read(DATA, f) != read(B0, f)]
+        if old: stop("data/ 里是 city_bake.py 新烘的、_base/ 还是旧的（" + "、".join(old) + " 不一样），照旧跑会把新结果盖掉。要新的就加 --take-base")
     p = open(B0 + "/grid_layers.bin", "rb").read(); n = struct.unpack("<4I", p[4:20]); o = 20; L = []
     for k in n[:3]: L.append(gzip.decompress(p[o:o + k])); o += k
     return L[0], np.frombuffer(L[1], "<u2").reshape(N, N).astype(np.int32), np.frombuffer(L[2], "u1").reshape(N, N, 4).copy(), np.frombuffer(open(B0 + "/bldg.bin", "rb").read(), REC, offset=4).copy(), json.load(open(B0 + "/meta.json", encoding="utf-8"))
 
 
 def mesh(bid, T, cen, path):
-    tops, bases, core = T["top"].astype(float), T["base"].astype(float), T["core"] == 1; geo = CB.Geo(); nq = CB.ring_geo(geo, bid, tops, bases, core, 2, (704, True)) + CB.ring_geo(geo, bid, tops, bases, core, 4, (704, False))
+    tops, bases, core = T["top"].astype(float), T["base"].astype(float), T["core"] == 1; geo = CB.Geo(); nq = CB.ring_geo(geo, bid, tops, bases, core)
     for b in np.nonzero(core)[0]:
         x0, z0, x1, z1 = (int(T[b][k]) for k in ("x0", "z0", "x1", "z1")); m = np.zeros((z1 - z0 + 3, x1 - x0 + 3), bool); m[1:-1, 1:-1] = bid[z0:z1 + 1, x0:x1 + 1] == b
         if m.any(): nq += CB.building_geo(geo, int(b), m, x0 - 1, z0 - 1, bases[b], tops[b], ("c", math.floor(cen[b][0] / CB.TILE_CORE), math.floor(cen[b][1] / CB.TILE_CORE)), None)

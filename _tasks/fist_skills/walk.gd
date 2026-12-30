@@ -1,7 +1,7 @@
 extends "res://_tasks/sword_skills/walk.gd"
 ## 拳武器「日曜」（2026-12-15，kit_zhenyue.gd）的走查：tsb_show.gd 在 `--tsb-only=` 里有 f3 开头的条目时调 run(show)。
 ##   python -I _tasks/trailer/run_hidden.py . _shots/f3 --resolution 1280x720 -- --tsb-show=yujian --tsb-only=f3m,f3e,f3z,f3q,f3r,f3cs,f3am,f3ae,f3az,f3aq,f3ax,f3ar
-##   f3m / f3am = M1 四段 · f3cs = 蓄力 · f3ax = 陨日放到一半被打断
+##   f3m / f3am = M1 四段 · f3cs = 向前重击 · f3ch / f3ach = 真按键长按蓄力、点按、按住不放 · f3ax = 陨日放到一半被打断
 ##   f3e / f3q / f3ae = 按住到头（当 30 级）；f3el / f3ql / f3ael = 点按 / 按 0.9 秒 / 1 级和 90 级各能放多久；f3ew / f3qw / f3aew = 持续时间里断断续续地放（停、续、中间出拳、按着闪一下）；f3es / f3qs / f3aes = 按着甩准星（该跟着走）
 ##   f3ef / f3aef = 侧面机位看整条光束（只看画面）；f3eo / f3aeo = 越肩机位、木桩在 26 米外
 ##   --s3-cold = 先退出空战再出招；--s3-trace = 打印每一刻人 / 招 / 镜头朝哪
@@ -58,6 +58,8 @@ func run(s: Node) -> void:
 			await _m1(p + "m", aw)
 		if only.has(p + "cs"):
 			await _smash(p + "cs", aw)
+		if only.has(p + "ch"):
+			await _hold_key(p + "ch", aw)
 		if only.has(p + "e"):
 			await _cast(p + "e", 0, 12.0, aw, 1.2, [0.1, 0.24, 0.32, 0.5, 0.8, 1.2, 1.6, 1.9, 2.3, 2.9, 4.1, 4.2, 4.3, 4.6] if not aw else [0.2, 0.4, 0.6, 0.8, 1.1, 1.4, 1.7, 2.0, 2.3, 2.7, 3.2, 4.0, 5.3, 5.4, 5.5, 5.6, 5.8, 6.4], 4.0 if aw else 1.7, 9.0)
 		for c: Array in [["e", 0, 12.0], ["q", 2, 12.0]]:
@@ -191,13 +193,46 @@ func _smash(tag: String, aw: bool) -> void:
 		await _awk()
 	var d0 := _dx()
 	if OS.get_cmdline_user_args().has("--s3-trace"):
-		print("[f3t] 蓄力前 st %s mv %s 在空战 %s" % [player.air.A.keys()[int(player.air.state)], str(player.air.move_id), str(player.st == Player.St.AIR)])
+		print("[f3t] 重击前 st %s mv %s 在空战 %s" % [player.air.A.keys()[int(player.air.state)], str(player.air.move_id), str(player.st == Player.St.AIR)])
 	if player.st != Player.St.AIR:
-		player.enter_air_combat()      # 歇久了会自己退出空战：那时候蓄力是空的
-	player.air.demo_heavy("fwd", 0.75)
-	await _shots(tag, [0.4, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.8, 2.1], 2.6)
-	show.call("say", "%s 蓄力重击：打掉 %s，破坏 %d 处" % [tag, _fmt(_units(player)), _dx() - d0])
-	_check(tag + " 蓄力打坏场景", _dx() > d0, "%d 处" % (_dx() - d0))
+		player.enter_air_combat()      # 歇久了会自己退出空战：那时候重击是空的
+	player.air._start_smash("fwd")
+	await _shots(tag, [0.08, 0.16, 0.24, 0.34, 0.45, 0.6, 0.8, 1.1, 1.4], 1.9)
+	show.call("say", "%s 向前重击：打掉 %s，破坏 %d 处" % [tag, _fmt(_units(player)), _dx() - d0])
+	_check(tag + " 重击打坏场景", _dx() > d0, "%d 处" % (_dx() - d0))
+
+
+# 真按键长按：蓄满松手飞过去一记重拳；点一下还是平打；一直不放自己打出去。
+func _hold_key(tag: String, aw: bool) -> void:
+	for mode: String in ["hold", "tap", "auto"]:
+		var player := _begin(12.0, aw)
+		await show.call("wait", 0.5)
+		if aw:
+			show.call("_keep_awake")
+		if player.st != Player.St.AIR:
+			player.enter_air_combat()
+		var air: Node = player.air
+		var top := [0.0]
+		var seen := {}
+		var up := [false]
+		var let_go: float = {"hold": 1.25, "tap": 0.08, "auto": 9.0}[mode]
+		var watch := func(gt: float) -> void:
+			top[0] = maxf(top[0], float(air.call("charge_k")))
+			seen[str(air.A.keys()[int(air.state)])] = true
+			if gt >= let_go and not up[0]:
+				up[0] = true
+				_key(false)
+		_key(true)
+		await _shots(tag + "_" + mode, [0.35, 0.8, 1.2, 1.3, 1.36, 1.42, 1.5, 1.6, 1.8, 2.1] if mode == "hold" else [0.3, 2.1, 2.3], 2.6 if mode != "auto" else 3.4, watch)
+		_key(false)
+		var u := _units(player)
+		var hurt := maxf(float(u[0]), maxf(float(u[1]), float(u[2])))
+		var note := "蓄到 %.2f，经过 %s，打掉 %s" % [float(top[0]), str(seen.keys()), _fmt(u)]
+		if mode == "tap":
+			_check(tag + " 点一下还是平打", float(top[0]) == 0.0 and seen.has("ATTACK") and not seen.has("SMASH"), note)
+		else:
+			_check(tag + (" 蓄满松手打出重拳" if mode == "hold" else " 一直不放自己打出去"), float(top[0]) > 0.99 and seen.has("SMASH") and hurt > 0.0, note)
+		await show.call("wait", 0.4)
 
 
 func _cast(tag: String, i: int, dist: float, aw: bool, total: float, times: Array, need: float, hold := 0.0) -> void:

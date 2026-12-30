@@ -4,6 +4,7 @@
 #define CEL_CUT -0.10
 #define CEL_CAST 0.0
 #define CEL_RIM 0.22
+#include "res://shaders/city/hb_cap.gdshaderinc"
 #include "res://shaders/cel/cel_light.gdshaderinc"
 #ifdef SEE
 #include "res://shaders/city_life/cl_see.gdshaderinc"
@@ -53,4 +54,5 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	METALLIC = 0.0;
 	SPECULAR = 0.0;
+	HB_CAP
 }

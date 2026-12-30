@@ -1,16 +1,18 @@
 extends Node3D
-## 透视门（2026-11-21 场景美术专项）：主城东侧通灵田农场的那道牌坊门、农场南门回主城的那道，各是一个这个节点。
+## 透视门（2026-11-21 场景美术专项）。现在只有斗法场的出口天窗在用（brawl/brawl_exit.gd 继承它）。
 ## 门洞里是另一边的实时画面：
 ##   · 一个自己有 World3D 的 SubViewport，里面摆着对面场景的「副本」——同一份网格 / 材质（不多占显存），外加同一套天空 / 日光
 ##   · 副本相机 = 门对门的变换（xfer）× 主镜头：主镜头透过这道门看出去的方向，在对面就是从那边的门往里看 —— 走过去会看到的就是门里画的
-##   · 门洞那张面片（farm_portal.gdshader）按屏幕坐标取这张画面，四周加一圈流光；门前一张叠加的面片画溢光、飘出来的花瓣和光点，门脚一摊柔光
+##   · 门洞那张面片（hub_portal.gdshader）按屏幕坐标取这张画面，四周加一圈流光；门前一张叠加的面片画溢光、飘出来的花瓣和光点，门脚一摊柔光
 ##   · 只在门在画面里、离得不远时才画（SubViewport 其余时候停着），分辨率是主画面的 scale_k 倍
 ## 那边的画面出图时不做色调映射 / 调色 / 辉光（给它一份关掉这些的环境副本），由门面片还原成线性色、交给主画面统一做一次，颜色才和真走过去一致。
-## 穿门（crossed）由 hub_hall.gd 每帧问：主角从门的正面穿过门洞平面就算，然后按 xfer 把主角、镜头整体搬到对面（镜头看到的和门里画的接得上）。
+## 穿门（crossed）由门所在的场景每帧问：主角从门的正面穿过门洞平面就算，然后按 xfer 把主角、镜头整体搬到对面（镜头看到的和门里画的接得上）。
 ## 故意不写 class_name：用 preload 引用。
 
-const SHADER := preload("res://shaders/farm_portal.gdshader")
-const FX_SHADER := preload("res://shaders/farm_portal_fx.gdshader")
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+const SHADER := preload("res://shaders/hub_portal.gdshader")
+const FX_SHADER := preload("res://shaders/hub_portal_fx.gdshader")
 const NOISE := preload("res://fx/cine/cine_noise.png")
 
 var frame := Transform3D.IDENTITY       # 这道门（世界）：原点 = 门洞底边中点，-Z = 往门里走的方向（+Z 是站着看门的那一面）
@@ -20,7 +22,7 @@ var height := 7.0
 var scale_k := 0.55                     # 门里画面的分辨率（主画面的倍数）
 var max_dist := 130.0
 var sun_energy := -1.0                  # 门里那盏日光的亮度（>= 0 时用它）：门里的日光不投影子，兼容渲染器下要换回「不带影子」那套光照的亮度
-var on := false                         # 门所在的场景开着时才画（hub_hall.gd 开关）
+var on := false                         # 门所在的场景开着时才画（场景自己开关）
 var col_a := Color(1.0, 0.64, 0.86)
 var col_b := Color(1.0, 0.88, 0.58)
 
@@ -30,17 +32,16 @@ var _holder: Node3D
 var _quad: MeshInstance3D
 var _mat: ShaderMaterial
 var _fx: Array[MeshInstance3D] = []
-var _sync: Array = []                   # [源节点, 副本]：会动的东西（水车、主城的紫晶）每帧对一下
 var _drawn := 0                         # 门里画过几帧（自检用）
 var _prime := 0                         # >0：不管看不看得见都先画这么多帧（载入幕布后面把那边的着色器编掉）
-var _parked := false                    # PF-10c（M-12）：主城关着（hub_hall._pf10c_park）：不画、视口缩到最小
 var _hid_t := 0.0                       # PF-84：门连续多久没在画面里（秒）
 
 ## PF-84：门不在画面里超过这么久，副本视口缩到 4×4（渲染目标 = 主画面 × scale_k² × 颜色 4 + 深度 4 字节 / 像素，一直占着）；
-## 门所在的场景关着（on = false，比如人在农场时主城这道门）立刻缩。再看到门时 _process 当帧按画面大小长回去、当帧画好，画面不变
+## 门所在的场景关着（on = false）立刻缩。再看到门时 _process 当帧按画面大小长回去、当帧画好，画面不变
 const PF84_IDLE_S := 2.0
 ## --pf84-baseline：PF-84 的改动全走旧路（视口看不见也保持原尺寸；低内存档也建实时门）
-static var pf84_base := OS.get_cmdline_user_args().has("--pf84-baseline")
+# 总开关与单项对照需共用PF-84 的取值。
+static var pf84_base := PerfFlags.baseline("PF-84")
 
 
 ## PF-84：低内存档（同 warmup.gd 的 Warm.low_mem：PF-86 做好判定之前用 --low-mem 参数代替）门不建实时视口、改静态流光门面。
@@ -91,7 +92,7 @@ func build(sources: Array, env: Environment, sun: DirectionalLight3D, attrs: Cam
 	_build_face(_vp.get_texture())
 
 
-## PF-84（低内存档）：不建副本视口、不复制对面场景，门洞只画一层流光（farm_portal.gdshader 的 live = 0，参考 HEAD 版 build_static）；
+## PF-84（低内存档）：不建副本视口、不复制对面场景，门洞只画一层流光（hub_portal.gdshader 的 live = 0）；
 ## 穿门（crossed / xfer）照旧
 func build_static() -> void:
 	_build_face(null)
@@ -105,7 +106,7 @@ func _build_face(view: Texture2D) -> void:
 	_quad.mesh = qm
 	_mat = ShaderMaterial.new()
 	_mat.shader = SHADER
-	# 农场和斗法场回程门都显示对面的实时画面，直接绑定副本视口。
+	# 实时门显示对面的画面，直接绑定副本视口。
 	# PF-84：低内存档没有副本视口（view = null），绑一张噪声图占位、live = 0 只画流光
 	_mat.set_shader_parameter("view", view if view != null else NOISE)
 	_mat.set_shader_parameter("live", 1.0 if view != null else 0.0)
@@ -167,8 +168,6 @@ func _copy(n: Node) -> void:
 			mi.cast_shadow = src.cast_shadow
 			_holder.add_child(mi)
 			mi.global_transform = src.global_transform
-			if src.has_meta("portal_sync"):
-				_sync.append([src, mi])
 	elif n is Label3D:
 		var l := (n as Label3D).duplicate() as Label3D
 		_holder.add_child(l)
@@ -200,11 +199,6 @@ func crossed(a: Vector3, b: Vector3) -> bool:
 	return absf(hit.x) < width * 0.5 - 0.2 and hit.y > -1.5 and hit.y < height
 
 
-## 门前（正面）几米、面朝门外的那个位置（从对面过来的人站这里）
-func front(d: float) -> Vector3:
-	return frame * Vector3(0.0, 0.1, d)
-
-
 ## 载入时先画几帧（不管看不看得见、门所在的场景开没开），把门里那边的着色器在幕布后面编掉：
 ## 这几帧不跟主镜头，用一个固定机位 —— 站在对面那道门后面几米、朝门里看（看得到那边的大部分东西）
 func prime(frames := 3) -> void:
@@ -215,32 +209,11 @@ func drawn() -> int:
 	return _drawn
 
 
-## PF-10c（M-12）：主城关掉时（进关卡 / 试剑台）停画、副本视口缩到 4×4（渲染目标原来是主画面的 0.45~0.55 倍大，一直占着），门面片藏起来；
-## 回主城放开，下次看得见门时 _process 按画面大小把视口长回去
-func park(on: bool) -> void:
-	_parked = on
-	if not on:
-		return
-	_prime = 0
-	if _vp != null:      # PF-84：低内存档的静态门没有视口，门面片照样藏
-		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		_vp.size = Vector2i(4, 4)
-	if _quad != null:
-		_quad.visible = false
-	for f in _fx:
-		f.visible = false
-
-
-## 自检用：藏起门前的特效（花瓣 / 溢光 / 门脚的光）、藏起门面片
+## 藏起门前的特效（花瓣 / 溢光 / 门脚的光）
 func set_fx_visible(v: bool) -> void:
 	for f in _fx:
 		f.set_meta("hold", not v)
 		f.visible = v and on
-
-
-func set_view_visible(v: bool) -> void:
-	_quad.set_meta("hold", not v)
-	_quad.visible = v and on
 
 
 ## 门里世界摆了多少个副本（自检用）
@@ -286,9 +259,9 @@ func _face_on_screen(c: Camera3D) -> bool:
 
 
 func _process(dt: float) -> void:
-	if _quad == null or _parked:
+	if _quad == null:
 		return
-	_quad.visible = on and not bool(_quad.get_meta("hold", false))
+	_quad.visible = on
 	for f in _fx:
 		f.visible = on and not bool(f.get_meta("hold", false))
 	if _vp == null:
@@ -338,9 +311,4 @@ func _process(dt: float) -> void:
 	_pc.h_offset = c.h_offset
 	_pc.v_offset = c.v_offset
 	_pc.global_transform = xfer() * c.global_transform
-	for s: Array in _sync:
-		var src: Node3D = s[0]
-		var dst: Node3D = s[1]
-		if is_instance_valid(src):
-			dst.global_transform = src.global_transform
 	_drawn += 1

@@ -15,7 +15,7 @@ const Poses := preload("res://scripts/combat_poses.gd")
 const Arc := preload("res://scripts/slash_arc.gd")
 const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
-enum S { IDLE, CHASE, STANCE, ATTACK, GUARD, HURT, DEFLECTED, BROKEN, EXECUTED, DEAD, AIR, DOWNED }
+enum S { IDLE, CHASE, STANCE, ATTACK, GUARD, HURT, BROKEN, EXECUTED, DEAD, AIR, DOWNED }
 enum A { SWEEP, THRUST, HEAVY, RISE }
 
 const HP_MAX := 120.0
@@ -33,20 +33,20 @@ const SHATTER_AT := 0.42               # 被处决后多久碎裂（战斗时间
 
 ## glint 刃光 | swing 挥刀声 | hit 判定 | trail 刀光区间 | lunge (起, 止, 最大速度) | reach 判定距离 | cone 夹角余弦
 ## vreach 能打到比自己高多少的主角（默认 1.25：跳起来能躲横斩，但躲不过上撩）
-## dmg 伤害 | hit_pst 打中玩家时玩家涨架势 | block_pst 被格挡时玩家涨架势 | parry_pst 被弹反时自己涨架势 | parry_self 弹反时玩家涨架势
+## dmg 伤害 | hit_pst 打中玩家时玩家涨架势
 const ATK := [
 	{"name": "横斩", "seq": "e_sweep", "glint": 0.4, "swing": 0.58, "hit": 0.645, "trail": Vector2(0.59, 0.8),
 	 "lunge": Vector3(0.55, 0.68, 5.0), "reach": 2.45, "cone": 0.3, "end": 1.3, "heavy": false,
-	 "dmg": 16.0, "hit_pst": 12.0, "block_pst": 20.0, "parry_pst": 30.0, "parry_self": 3.0},
+	 "dmg": 16.0, "hit_pst": 12.0},
 	{"name": "刺击", "seq": "e_thrust", "glint": 0.44, "swing": 0.66, "hit": 0.72, "trail": Vector2(0.66, 0.86),
 	 "lunge": Vector3(0.64, 0.76, 10.0), "reach": 3.2, "cone": 0.5, "end": 1.35, "heavy": false,
-	 "dmg": 18.0, "hit_pst": 12.0, "block_pst": 22.0, "parry_pst": 30.0, "parry_self": 3.0},
+	 "dmg": 18.0, "hit_pst": 12.0},
 	{"name": "延迟重击", "seq": "e_heavy", "glint": 0.9, "swing": 1.02, "hit": 1.095, "trail": Vector2(1.02, 1.22),
 	 "lunge": Vector3(0.98, 1.1, 5.0), "reach": 2.6, "cone": 0.3, "end": 1.8, "heavy": true,
-	 "dmg": 28.0, "hit_pst": 18.0, "block_pst": 34.0, "parry_pst": 42.0, "parry_self": 6.0},
+	 "dmg": 28.0, "hit_pst": 18.0},
 	{"name": "上撩", "seq": "e_rise", "glint": 0.3, "swing": 0.52, "hit": 0.58, "trail": Vector2(0.53, 0.76),
 	 "lunge": Vector3(0.46, 0.58, 4.0), "reach": 2.7, "cone": 0.3, "vreach": 3.4, "end": 1.2, "heavy": false,
-	 "dmg": 15.0, "hit_pst": 12.0, "block_pst": 20.0, "parry_pst": 34.0, "parry_self": 3.0},
+	 "dmg": 15.0, "hit_pst": 12.0},
 ]
 
 var player: Player
@@ -217,8 +217,6 @@ func state_name() -> String:
 			return "格挡"
 		S.HURT:
 			return "受击"
-		S.DEFLECTED:
-			return "被弹开"
 		S.BROKEN:
 			return "破防"
 		S.EXECUTED, S.DEAD:
@@ -369,9 +367,7 @@ func _resolve() -> void:
 	# 主角跳得够高就躲过去了（横斩、刺击、重击）；上撩专门打空中
 	if player.global_position.y - global_position.y > float(_atk.get("vreach", 1.25)):
 		return
-	var res: int = player.melee.receive_attack(self, _atk)
-	if res == 2:
-		_on_parried()
+	player.melee.receive_attack(self, _atk)
 
 
 ## 站在 p 的人会不会被这一刀砍中（slack：放宽的距离，闪避判定宽容一点）
@@ -383,18 +379,6 @@ func _would_hit(p: Vector3, slack: float) -> bool:
 	if dist > 0.3 and _fwd().dot(d / dist) < float(_atk["cone"]) - 0.25:
 		return false
 	return p.y - global_position.y <= float(_atk.get("vreach", 1.25))
-
-
-## 被主角弹反：刀被磕开，架势大涨；顿帧期间停在对刃那一刻，之后才向后弹开
-func _on_parried() -> void:
-	_trail.emitting = false
-	_arc.emitting = false
-	_add_posture(float(_atk["parry_pst"]))
-	if state == S.BROKEN:
-		return
-	_enter(S.DEFLECTED, 0.62)
-	rig.play("e_deflected")
-	_vel = -_fwd() * 2.2
 
 
 # ---------- 挨打 ----------
@@ -699,7 +683,7 @@ func _process(dt: float) -> void:
 					_choose_attack(dist)
 		S.ATTACK:
 			move = _tick_attack(dirp, dist)
-		S.GUARD, S.HURT, S.DEFLECTED:
+		S.GUARD, S.HURT:
 			if state == S.GUARD:
 				_face(dirp, 10.0)
 			if _t >= _dur:

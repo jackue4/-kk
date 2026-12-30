@@ -11,7 +11,13 @@ const MAP_DATA: Dictionary[String, String] = {
 }
 
 
+# 单机大厅和独立试图入口走同一个组合，房间场景门仍只申请当前能建的基础城市。
+static func local_ticket(pack: String) -> String:
+	return ContentNode.CITY_LOCAL if pack == "map_shibuya" else pack
+
+
 static func acquire(tree: SceneTree, pack: String, title: String, set_loading: Callable, resume_text: String) -> Callable:
+	pack = local_ticket(pack)
 	var content: Node = tree.root.get_node_or_null("Content")
 	if content != null:
 		var release_pack: Callable = Callable(content, "release").bind(pack)

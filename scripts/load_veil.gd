@@ -137,7 +137,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_tf = VK.title()
 	_bf = VK.body()
-	_red = VK.RED.lerp(VK.PINK, 0.2)
+	_red = VK.RED
 	_lit = _red.lerp(Color.WHITE, 0.45)
 	if ResourceLoader.exists(LOGO):
 		_logo = load(LOGO)
@@ -384,6 +384,8 @@ func _draw_sticks(ci: CanvasItem, k: float, c: Vector2) -> void:
 			# 小方头（在靠中间的那一头）
 			var hp := pb if side < 0.0 else pa
 			var hs := 12.0 * k * (1.0 - m / 0.35)
+			if hs < 0.5 or pa.distance_squared_to(pb) < 1.0:
+				continue      # 缩没了的方头引擎切不了三角，会报错
 			var dv := (pb - pa).normalized()
 			var nv := Vector2(-dv.y, dv.x)
 			ci.draw_colored_polygon(PackedVector2Array([hp + (dv + nv) * hs, hp + (dv - nv) * hs, hp - (dv + nv) * hs, hp - (dv - nv) * hs]), Color.WHITE)

@@ -119,7 +119,7 @@ bash _tasks/tt_boss/mv.sh slam 12 4 --view=play --tag=nv --dt=0.2
 
 负责人：「游戏内存在很多三角形像刺一样的爆炸特效，太丑……周围爆开的特效可以细腻一点」，点名剑大招结尾爆炸、拳激光眼、觉醒大招。
 
-- 来源：这三处的「刺」都是拿 `shaders/cg_gate_wave.gdshader` 画的根宽梢尖实心三角（`w1 = 0`、`w0 ≥ 0.6`），剑在 `heroes/cg_gate.gd`，拳在 `heroes/sn_fx.gd` / `sn_fin.gd`（底子 `sn_art.gd`）。
+- 来源：这三处的「刺」都是拿 `shaders/cg_gate_wave.gdshader` 画的根宽梢尖实心三角（`w1 = 0`、`w0 ≥ 0.6`），剑在 `heroes/cg_gate.gd`（12-28 下线），拳在 `heroes/sn_fx.gd` / `sn_fin.gd`（底子 `sn_art.gd`）。
 - 新画法 `shaders/nova_fx/nv_plume.gdshader`：一把细丝从根上一点放射出去，每根长短不一、梢上淡掉，越靠梢丝越稀，整蓬微弯，底下垫一层淡光，梢外飞几粒小短划。没有直边、没有尖角。
 - 接法：参数名和 `cg_gate_wave` 完全一样。`scripts/nova_fx/nv_plume.gd` 的 `is_spike(p)` 认出尖刺形状的调用，`cg_gate._silk` / `sn_art._silk` 里选着色器时转过去 —— 十几个调用点一行没动。
 - 对照老画面：`-- --fx-spike-old`。小样：`--fx=plume [--plume-pal=red|sun|blue]`（左老右新）。

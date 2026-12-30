@@ -64,29 +64,25 @@ static func _claw_mesh() -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var seg := 22
 	var half := deg_to_rad(120.0) * 0.5
-	var rows: Array = []
+	# 刃面与两道光幕共用相邻截面。每个截面只建五组位置和纹理坐标，沿用原三角形顺序，不合并顶点。
+	var prev: Array = []
+	st.set_normal(Vector3.UP)
 	for i in seg + 1:
 		var u := float(i) / float(seg)
 		var a := lerpf(-half, half, u)
 		var w := 0.2 * pow(sin(PI * u), 0.8) * (0.35 + 0.65 * u)
-		var h := w * 0.7
 		var dirv := Vector3(sin(a), 0.0, -cos(a))
-		rows.append([dirv, dirv * (1.0 - maxf(w, 0.01)), u, dirv * (1.0 - w * 0.15) + Vector3.UP * h, dirv * (1.0 - w * 0.15) - Vector3.UP * h])
-	for i in seg:
-		var r0: Array = rows[i]
-		var r1: Array = rows[i + 1]
-		var u0 := float(r0[2])
-		var u1 := float(r1[2])
-		var quad: Array = [[r0[0], Vector2(u0, 1.0)], [r1[0], Vector2(u1, 1.0)], [r1[1], Vector2(u1, 0.0)],
-				[r0[0], Vector2(u0, 1.0)], [r1[1], Vector2(u1, 0.0)], [r0[1], Vector2(u0, 0.0)],
-				[r0[0], Vector2(u0, 0.88)], [r1[0], Vector2(u1, 0.88)], [r1[3], Vector2(u1, 0.1)],
-				[r0[0], Vector2(u0, 0.88)], [r1[3], Vector2(u1, 0.1)], [r0[3], Vector2(u0, 0.1)],
-				[r0[0], Vector2(u0, 0.88)], [r1[4], Vector2(u1, 0.1)], [r1[0], Vector2(u1, 0.88)],
-				[r0[0], Vector2(u0, 0.88)], [r0[4], Vector2(u0, 0.1)], [r1[4], Vector2(u1, 0.1)]]
-		for q: Array in quad:
-			st.set_normal(Vector3.UP)
-			st.set_uv(q[1])
-			st.add_vertex(q[0])
+		var mid := dirv * (1.0 - w * 0.15)
+		var rise := Vector3.UP * (w * 0.7)
+		var row := [[dirv, Vector2(u, 1.0)], [dirv * (1.0 - maxf(w, 0.01)), Vector2(u, 0.0)],
+				[dirv, Vector2(u, 0.88)], [mid + rise, Vector2(u, 0.1)], [mid - rise, Vector2(u, 0.1)]]
+		if i > 0:
+			for q: Array in [prev[0], row[0], row[1], prev[0], row[1], prev[1],
+					prev[2], row[2], row[3], prev[2], row[3], prev[3],
+					prev[2], row[4], row[2], prev[2], prev[4], row[4]]:
+				st.set_uv(q[1])
+				st.add_vertex(q[0])
+		prev = row
 	var m := st.commit()
 	Vfx.root.set_meta(key, m)
 	return m

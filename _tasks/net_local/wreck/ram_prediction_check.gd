@@ -47,7 +47,9 @@ func check(ok: bool, why: String) -> void:
 
 func packet(tick: int) -> Dictionary:
 	var row: Array = PACKETS[tick]
-	return {"recoveryId": 7, "mapVersion": "b5ce1b6886b8cdd1", "geometryVersion": "f3b2f7e7db53ed59",
+	# 预测回放必须与当前伤害基线匹配，避免过期常量在撞楼前中止。
+	const Versions := preload("res://scripts/net_v2/map_geometry_versions.gd")
+	return {"recoveryId": 7, "mapVersion": Versions.CITY_MAP, "geometryVersion": Versions.CITY_GEOMETRY,
 		"roomSeed": 1241455715, "base": 0, "tick": tick, "previous": row[0], "full": tick == 0,
 		"part": 0, "count": 1, "lastSeq": row[1], "data": row[2]}
 

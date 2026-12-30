@@ -595,7 +595,7 @@ func move_k() -> float:
 	if _scr.is_empty():
 		return 1.0
 	var air := player.air
-	return Q_MOVE / 0.35 if air.state == air.A.GUARD else Q_MOVE
+	return Q_MOVE / 0.35 if air.state == air.A.PARRY else Q_MOVE
 
 
 # ---------- R 回风（倒流）/ 觉醒 R 风回花落 ----------
@@ -604,9 +604,9 @@ func _rewind_begin(aw: bool) -> bool:
 	var air := player.air
 	if player.dead or player.is_downed():
 		return false
-	if player.st == Player.St.AIR and not (air.state == air.A.IDLE or air.state == air.A.GUARD or air.state == air.A.RUSH or air.state == air.A.DASH):
+	if player.st == Player.St.AIR and not (air.state == air.A.IDLE or air.state == air.A.PARRY or air.state == air.A.RUSH or air.state == air.A.DASH):
 		return false
-	if air.state == air.A.GUARD:
+	if air.state == air.A.PARRY:
 		air._to_idle()
 	var secs := AR_SECS if aw else R_SECS
 	var T := AR_T if aw else R_T

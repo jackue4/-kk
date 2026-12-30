@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 PF62 = runpy.run_path(str(Path(__file__).with_name("pf62_run_native.py")))
 PROJECT = PF62["PROJECT"]
-PACKS = ("map_shibuya", "level_brawl", "level_tutor")
+PACKS = ("map_shibuya", "level_brawl")
 SCRIPT = "res://_tasks/perf/pf62b_entry_selftest.gd"
 
 

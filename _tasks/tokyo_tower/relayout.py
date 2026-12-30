@@ -482,7 +482,7 @@ def infill(bd, region, houses, styles, stats):
 # ================================================================ 入口
 
 def relayout(C, A, T, blds, lu, tower_xz, styles, rnd):
-    """→ dict(blds, lu, plaza, zone, paint, props, stats, streets, arena, boss)；T.core 会就地磨平广场上的陡坎、整平塔底"""
+    """→ dict(blds, lu, plaza, zone, props, stats, streets, arena, boss)；T.core 会就地磨平广场上的陡坎、整平塔底"""
     stats = {"拆掉的小房子": 0, "街道拓宽拆楼": 0, "街道拓宽切楼": 0, "新房子": 0, "外楼梯": 0, "掩体": 0, "塔边拆楼": 0, "塔边新楼": 0}
     tx, tz, t_ang = tower_xz[0], tower_xz[1], tower_xz[2]
     tower_xz = (tx, tz)
@@ -616,50 +616,8 @@ def relayout(C, A, T, blds, lu, tower_xz, styles, rnd):
     w = np.pad(np.clip(w * 1.2, 0, 1), ((0, 1), (0, 1)), mode="edge")
     T.core[:] = T.core * (1 - w) + cv2.GaussianBlur(T.core, (0, 0), 7.0) * w
 
-    # ---- 路面的漆：0.5 米一格的距离场（先按 0.25 米画线，128 = 线边、±1 米）——近看也是锐利的线
-    S = 4
-    real, newp = np.zeros((N * S, N * S), np.uint8), np.zeros((N * S, N * S), np.uint8)
-
-    def px(p):
-        return int(round((p[0] + HALF) * S * 16)), int(round((p[1] + HALF) * S * 16))
-
-    def dashes(img, p, q, on=5.0, off=6.0, s0=0.0):
-        """一段虚线，返回下一段该从哪儿接（折线的虚线不断）"""
-        p, q = np.asarray(p, float), np.asarray(q, float)
-        L = float(np.hypot(*(q - p)))
-        d = (q - p) / max(L, 1e-6)
-        s = s0
-        while s < L:
-            a, b = max(s, 0.0), min(s + on, L)
-            if b > a:
-                cv2.line(img, px(p + d * a), px(p + d * b), 1, 1, cv2.LINE_8, 4)
-            s += on + off
-        return s - L if s - L <= off else s - L
-    for pts, hw in roads:
-        s0 = 0.0
-        for p, q in zip(pts[:-1], pts[1:]):
-            s0 = dashes(real, p, q, s0=s0)
-            if s0 > 6.0:
-                s0 -= 11.0
-    for p, q, wd in lines:
-        dashes(newp, p, q)
-    nb = np.array([-to_t[1], to_t[0]])
-    for s in (-1, 1):
-        o = nb * s * (BOULEVARD_W / 2 - SIDEWALK - 5.5)
-        dashes(newp, O - to_t * 260 + o, O + to_t * 215 + o, 2.5, 3.5)
-    up = lambda m: cv2.resize(m.astype(np.uint8), (N * S, N * S), interpolation=cv2.INTER_NEAREST) > 0
-    # 路口中间不画中线：任意两条新街相交的地方挖掉
-    cross = np.zeros((N, N), np.uint8)
-    for p, q, w in lines:
-        cross += fill([seg_rect(p, q, w / 2 + 1.0)]).astype(np.uint8)
-    big = np.where(up(zone_x), np.where(up((cross >= 2) | disk), 0, newp), real).astype(np.uint8)
-    big[~up((lu == 3) | (lu == 5))] = 0
-    sd = np.where(big > 0, 0.07, 0.0) + np.where(big > 0, cv2.distanceTransform(big, cv2.DIST_L2, 5), -cv2.distanceTransform(1 - big, cv2.DIST_L2, 5)) / S
-    sd = np.clip(sd, -1.0, 1.0).reshape(N * 2, 2, N * 2, 2).mean(axis=(1, 3))
-    paint = np.clip(np.round(128 + sd * 127), 0, 255).astype(np.uint8)
-
     tl = math.dist(ARENA, tower_xz)
-    return {"blds": all_b, "lu": lu, "disk": disk, "asph": asph, "U": U, "V": V, "O": O, "to_t": to_t, "lines": lines, "plaza": plaza, "zone": zone_x, "paint": paint, "props": bd.props, "stairs": bd.stairs, "stats": stats,
+    return {"blds": all_b, "lu": lu, "disk": disk, "asph": asph, "U": U, "V": V, "O": O, "to_t": to_t, "lines": lines, "plaza": plaza, "zone": zone_x, "props": bd.props, "stairs": bd.stairs, "stats": stats,
             "streets": [[float(p[0]), float(p[1]), float(q[0]), float(q[1]), w] for p, q, w in lines],
             "arena": {"x": O[0], "z": O[1], "r": ARENA_R, "tower_dist": tl}, "street_mask": streets,
             "boss": {"x": tx, "z": tz, "y": BOSS_Y, "r": BOSS_R, "clear": BOSS_CLEAR, "flat": BOSS_FLAT, "ang": t_ang, "gates": [g for g, _ in gates], "ring": ring}, "boss_mask": boss_m}

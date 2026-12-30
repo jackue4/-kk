@@ -6,7 +6,7 @@ extends Node
 ##   `-- --ny-check`            只跑数值检查（出生点、楼顶、帝国大厦收分、撞墙、走路、地形交界、河面、出界、车顶），打印 [ny-check] 后退出
 ##   `-- --ny-perf`             几个机位各量 3 秒帧时间（平均 / p95 / 最长、绘制调用、图元），打印 [ny-perf] 后退出
 ##   `-- --ny-stats`            一直显示统计（J 键开关）；K 回出生点、L 去时代广场
-##   `-- --dk-shot [--tag=名]`  DK 破坏画面自检：打洞 + 打塌一栋楼，拍 _shots/preview/dk_<名>_*.jpg，退出（scripts/destruct_kit/dk_bench.gd）
+##   `-- --dk-shot [--tag=名]`  DK 破坏画面自检：打洞 + 打塌一栋楼，拍 _shots/preview/dk_<名>_*.jpg，退出（_tasks/perf/dk_bench.gd）
 ##   `-- --dk-bench [--dk-players=100 --dk-secs=30]`  百人同场破坏压测，打印 [dk-bench] 一行 JSON，退出
 
 var m: Node
@@ -14,7 +14,8 @@ var m: Node
 const NyData := preload("res://scripts/nyc/ny_data.gd")
 const LEVEL := "res://scripts/nyc/ny_level.gd"
 const LevelPack := preload("res://scripts/content/level_pack.gd")
-const DkBench := preload("res://scripts/destruct_kit/dk_bench.gd")
+# 压测只由开发场景触发，随自检脚本移出正式包。
+const DkBench := preload("res://_tasks/perf/dk_bench.gd")
 
 
 func _ready() -> void:

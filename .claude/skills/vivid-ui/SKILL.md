@@ -5,6 +5,8 @@ description: 在修仙游戏（magnolia_games 仓库 `xiuxian-RPG/游戏源码`�
 
 # 照「晴空漫画」做界面（vivid-ui）
 
+**2026-12-22 起新做 / 重做的界面一律照 `docs/10_界面设计规范.md`（圆润胶囊）**：配色、字体、画法用 `scripts/vivid/cap.gd`，倒计时用 `scripts/vivid/cap_timer.gd`，样张 `_tasks/vivid/cap_gallery.gd`。下面的配色、字体、按钮、形状写法只适用于还没换的老界面；做事顺序、手机尺寸、性能和防重叠规矩照旧有效。
+
 总纲在 `docs/05_美术规范.md` 第 2 节，细则在 `_tasks/vivid/STYLE.md`。这里只讲做事顺序，不重复规范全文。
 
 ## 0. 三条先记住
@@ -20,11 +22,12 @@ description: 在修仙游戏（magnolia_games 仓库 `xiuxian-RPG/游戏源码`�
 | 任何界面 | `_tasks/vivid/STYLE.md` 第 1~3、5、7 节；`docs/05_美术规范.md` 2.1~2.7 |
 | 养成 / 详情 / 名册类页 | `_tasks/vivid/ROSTER_PAGES.md`（轮盘 + 小页签版式，一次只给一个页签） |
 | 局内 HUD（大世界、空战） | `docs/05_美术规范.md` 2.8 HUD 位置表；`scripts/raid_hud.gd` 的 `_tl_block()` / `_place_banner`；`scripts/touch_controls.gd` 的 `BUTTONS` |
-| 备战 / 坊市 / 解锁卡这类局外页 | `scripts/vivid/meta_pages_kit.gd` 头注释 |
+| 备战 / 背包 / 养成 / 商店 / 都市计划，和以后新做的整页 | docs/10 第 11 节 + `scripts/metro/`（外壳 `mt_page.gd`、画法 `mt_kit.gd`、弹窗 `mt_deal.gd`），样张看 `scripts/loadout/lo_recal.gd` |
+| 解锁卡 | `scripts/vivid/meta_pages_kit.gd` 头注释 |
 | 结算 / 转轮 / 横幅 / 载入这类演出页 | `scripts/vivid/overlay_kit.gd` 头注释；`scripts/load_veil.gd` |
-| 碰到突破 / 觉醒 / 聚气相关界面 | `docs/05_美术规范.md` 5.3（不许放射线 / 彩屑 / 彩带） |
+| 碰到突破 / 觉醒相关界面 | `docs/05_美术规范.md` 5.3（不许放射线 / 彩屑 / 彩带） |
 
-再看一眼现有样张找感觉（见第 4 节的 gallery 命令），圆润层的实物在传承养成页（`scripts/inherit/page_grow.gd`）和法诀页（`scripts/fajue/fj_page.gd` + `scripts/vivid/fj_skin.gd`）。
+再看一眼现有样张找感觉（见第 4 节的 gallery 命令），整屏页的实物看备战和商店（`scripts/loadout/`、`scripts/shop/`，套件 `scripts/metro/`，写法见 `docs/10_界面设计规范.md` §11）。
 
 ## 2. 选底：亮还是暗
 
@@ -37,17 +40,17 @@ description: 在修仙游戏（magnolia_games 仓库 `xiuxian-RPG/游戏源码`�
 
 | 要的东西 | 用 |
 |---|---|
-| 色板 / 字体 | `scripts/vivid/vk.gd`：`VK.INK / PAPER / BG / BLUE / PINK / LIME / YELLOW / TEAL / RED / GLASS`，品阶 `VK.q_col(t)`，境界 `VK.realm_col(r)`；`VK.title()` 得意黑（标题 / 数字 / 按钮字）、`VK.body()` 正文粗黑体 |
+| 色板 / 字体 | `scripts/vivid/vk.gd`：`VK.INK / PAPER / BG / ACCENT（主题蓝，旧名 PINK）/ LIME（现在是亮蓝，黑底上用）/ YELLOW 奖励 / TEAL 好消息 / RED 危险和敌方 / GLASS`，品阶 `VK.q_col(t)`，境界 `VK.realm_col(r)`；`VK.title()` 圆润粗体（标题 / 数字 / 按钮字）、`VK.body()` 正文粗黑体 |
 | 圆润面板 / 卡 | `VKSoft.shadow()` 先画软影 → `VKSoft.face()` / `panel()` 画面；格子底 `VKSoft.TILE`；地影 `VKSoft.soft()`；圆珠 `orb()` |
-| 按钮 | `VKSoftButton.make("文字", w, h, "pink")`（kind：pink 主操作 / blue / white / ink / lime / glass 局内）；属性 `icon_name / arrow / sub / badge / dot / selected / shine` |
-| 页签 | 圆润：`VKSoft.well()` 凹槽 + 自画粉色胶囊（照 page_grow 的做法）；或 `vk_tabs.gd`（硬边 line / chip） |
+| 按钮 | `VKSoftButton.make("文字", w, h, "pink")`（kind：pink = 主操作，画出来是主题蓝实底 / blue 淡蓝 / white / ink / lime / glass 局内）；属性 `icon_name / arrow / sub / badge / dot / selected / shine` |
+| 页签 | 圆润：`VKSoft.well()` 凹槽 + 自画蓝色胶囊；整屏页的页签由 `metro/mt_page.gd` 管 |
 | 进度条 | `slim_bar.gd`（圆润描边细条，2026-12-17 起全游戏统一；`set_value`、`col / col2`、`mirror`、`centered`、`notches`、`text`；别的画布里 `SlimBar.paint()`）；头顶 3D 小血条 `slim_bar_3d.gd`。老的斜切 `vk_bar.gd` 删了 |
 | 功能图标 | `VKIcons.draw(ci, "bag", rect, 主色, 点色)`；物品本身用 `assets/ui/icon_*.png` |
 | 画字 | `VK.text(ci, font, s, x, y_mid, fs, col, align, ow, oc)`、`VK.fit_fs()` 自动缩字 |
 | 装饰（每屏两三样） | `VK.head_tab / tag / slashes / cross / tri_squares / halftone / dots`，英文小字只当装饰 |
 | 动效 | `scripts/vivid/vk_fx.gd`：`tween / pop / slide_in / fade_in / cascade / roll / stamp / wipe / rings / kinetic / transition` |
 | 物品格 | `scripts/item_view.gd` 的 `tile()`（大图标 + 一行名字）；`vk_meta.gd` 的 `Tile` |
-| 局外页部件 | `meta_pages_kit.gd`：`Hero / NameTag / Attr / Price / RailTab / LineTab / BagChip / Head / TipBubble` |
+| 局外页部件 | `meta_pages_kit.gd`：`Hero / NameTag / Attr / Price / RailTab / BagChip / Head / TipBubble` |
 | 局内 HUD 零件 | `hud_kit_raid.gd`（`glass / name_tag / chip`）、`hud_kit_raid_nodes.gd`（`Strip` 提示条、`BandTitle` 顶部播报、`InfoCard`）、`notify_feed.gd`（右上提示队列）、`target_tag.gd`（敌人身边血条） |
 | 演出页 | `overlay_kit.gd`（`stamp_draw / kinetic_draw / rings_draw / plate / photo / Confetti`）、`cine_title.gd`（竖排演出题字） |
 | 重 3D 页的载入 | `LoadVeil.make(页, "题名", "副字")` → `progress` → `finish()`；页的 `_ready` 里别当帧搭重东西 |
@@ -76,11 +79,11 @@ python _tasks/trailer/run_hidden.py . <日志前缀> --resolution 1701x900 [--re
 | 触屏键 / 摇杆 / 演出题字 | `_tasks/vivid/ctrl_gallery.gd -- [--web-fonts]`（打印触屏层绘制调用数） |
 | 横幅 / 播报 / 载入页 | `_tasks/vivid/overlay_gallery.gd -- <输出目录> [--page=fx|veil|load] [--web-fonts]` |
 | 大世界 HUD 互相压没压 | `_tasks/ui_kit/raid_hud_test.gd -- <输出目录> [前缀] [--desktop] [--web-fonts]` |
-| 备战 / 坊市 / 境界 | `_tasks/ui_kit/meta_ui_test.gd -- --meta-ui-test [--touch --lite --web-fonts]` |
+| 备战 / 商店 / 境界 | `_tasks/ui_kit/meta_game_test.gd -- <输出目录> --qa-metaui [--touch]`；备战、商店各屏 `python -I _tasks/metro/run.py _tasks/metro/<屏>_test.gd`（见 docs/06） |
 | 传承壳 / 养成 | `_tasks/inherit/ui_test.gd -- --inherit-ui-test=grow [--touch] [--web-fonts]` |
 | 法诀页 | 游戏里 `-- --fj-show=page`（含 `ui_boxes / ui_overlaps` 重叠检查） |
 | 局内提示队列 / 底部状态条 | 游戏里 `-- --note-test [--touch]` |
-| 新手教学卡 | 游戏里 `-- --tutorial --tutor-test [--touch]` |
+| 新手任务卡 | `_tasks/newbie/card_shot`（用法见 `_tasks/newbie/DESIGN.md`） |
 
 - 分辨率至少看三档：**1701×900（手机）**、1600×900（桌面）、一个窄屏（1280×720 或 740×360）。
 - 两档渲染器：桌面 + `--rendering-method gl_compatibility`（放在 `-s` 前面）；手机字体加 `--web-fonts`。
@@ -91,11 +94,11 @@ python _tasks/trailer/run_hidden.py . <日志前缀> --resolution 1701x900 [--re
 ## 5. 交付前自查
 
 - [ ] 用的是圆润层（或明确是在老硬边页上小修）；没有尖角 / 错位硬影 / 粗墨边 / 硬边灰椭圆。
-- [ ] 亮 / 暗底选对了，字色跟底；颜色语义对（蓝 = 自己 / 结构，粉 = 主操作 / 敌方，黄绿只小面积）。
+- [ ] 亮 / 暗底选对了，字色跟底；颜色语义对（主题蓝 = 选中 / 主操作，红 = 危险 / 敌方，黄 = 奖励，不要粉色）。
 - [ ] 标题 / 数字 / 按钮字用 `VK.title()`，正文 `VK.body()`；新字已记下要补字（得意黑 `_tasks/vivid/font_smiley_subset.py --write`、正文 `_tasks/ui_kit/font_check.py --patch`，统一做的话交差时说明）。
 - [ ] 少写字：没有可删的说明句 / 空状态提示；详情页一次只显示一个页签。
 - [ ] 局内没有新加常驻条 / 牌子；敌人信息挂在敌人身边；没碰 `xp_pop.gd`。
-- [ ] 突破 / 觉醒 / 聚气相关界面里没有放射线、彩屑、彩带、全屏闪。
+- [ ] 突破 / 觉醒相关界面里没有放射线、彩屑、彩带、全屏闪。
 - [ ] 没改例外页：启灵、图鉴、传承卡片本身、`ex/meta_kit.gd`、`ui_style.gd`（除非任务就是改它们）。
 - [ ] 没改 `scripts/vivid/` 现有文件；没调生图服务。
 - [ ] 1701×900 + 桌面 + 窄屏截过图，两档渲染器都看过；没压住触屏按钮 / 小地图 / 玩家牌。

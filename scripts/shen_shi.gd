@@ -3,12 +3,12 @@ extends Node3D
 ##
 ## 两种用法：
 ##   · 被动神识：一直开着，半径内的搜点自动探明、标上小地图（raid_search.gd 的 tick 读 passive_r()；原来是写死的 70 米）
-##   · 主动「神识一扫」：点小地图（键盘 C）。一道光波从脚下贴着地形扫出去（地表 / 水面着色器里画，见 shaders/shenshi_wave.gdshaderinc），
+##   · 主动「神识一扫」：按小地图旁的扫描键（键盘 C）。一道光波从脚下贴着地形扫出去（地表 / 水面着色器里画，见 shaders/shenshi_wave.gdshaderinc），
 ##     身周荡开几道七彩光环 + 空间波动（shenshi_ring），几条光带顺着山势往外窜（shenshi_ribbon），几缕气丝绕身盘旋。
 ##     波前扫到哪，哪里的东西就被「揭示」：
 ##       - 有模型的目标挂一份「影子网格」（同网格、同骨架，跟着动画走）：头几秒透视（隔山可见，shenshi_xray），之后留一道描边（shenshi_line）
 ##       - 重点目标脚下立一道细光柱、头上一颗菱形光点（shenshi_mark，不做深度测试）：远处、还没建出模型的也知道大致方位
-##       - 小地图上按品阶 / 种类的颜色一圈圈闪（minimap.gd 读 map_marks()）
+##       - 小地图上按品阶 / 种类的颜色一圈圈闪（worldmap/map_feeds.gd 读 map_marks()）
 ## 扫得到什么：搜点（没搜过的）、地上的掉落和箱子、精英 / 首领、其他修士（AI）、别队的真人、亮着的传送阵（顺带探明）。
 ##   修士和真人只看得到境界不比自己高出一档以上的（神识压不过的探不到，结束时提示「有 N 位修士神识在你之上」）。
 ## 境界档位见 TIERS：半径、冷却、透视 / 标记时长之外，光环圈数、光带条数、电弧、七彩、颜色逐档拉开（不是整体乘一个数，见 [[realm-tier-differentiation]]）。
@@ -95,6 +95,8 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_set_world(0.0)
+	# PF-182：磨平的网格副本按原网格的编号存，下一关的网格是新编号，旧的永远查不到又放不掉。还挂着的描边自己拿着网格，不受影响
+	_smooth.clear()
 
 
 func tier_of(realm: int) -> Dictionary:
@@ -137,11 +139,11 @@ func scan() -> bool:
 	if not Unl.has("shenshi"):
 		# 2026-12-02 按等级开放：神识炼气二层开放（被动探明照旧）
 		if mgr.hud != null:
-			mgr.hud.toast("神识 · %s" % Unl.lock_text("shenshi"), Color(0.78, 0.8, 0.86))
+			mgr.hud.toast("扫描 · %s" % Unl.lock_text("shenshi"), Color(0.78, 0.8, 0.86))
 		return false
 	if cd_left > 0.0:
 		if mgr.hud != null:
-			mgr.hud.toast("神识尚未复原（%d 秒）" % ceili(cd_left), Color(0.78, 0.8, 0.86))
+			mgr.hud.toast("扫描还没好，再等 %d 秒" % ceili(cd_left), Color(0.78, 0.8, 0.86))
 		return false
 	cur_realm = clampi(int(mgr.player.realm_idx), 0, TIERS.size() - 1)
 	cur = TIERS[cur_realm]
@@ -353,14 +355,14 @@ func _report() -> void:
 	if mgr == null or mgr.hud == null:
 		return
 	var parts: Array = []
-	var names := [["site", "搜点"], ["drop", "宝物"], ["mob", "妖王精英"], ["rival", "修士"], ["player", "道友"], ["gate", "传送阵"]]
+	var names := [["site", "搜点"], ["drop", "宝物"], ["mob", "首领精英"], ["rival", "对手"], ["player", "玩家"], ["gate", "传送阵"]]
 	for nm: Array in names:
 		var n := int(found.get(nm[0], 0))
 		if n > 0:
 			parts.append("%s %d" % [nm[1], n])
-	var line := ("神识扫过 %d 米：" % int(wave_max)) + ("、".join(parts) if not parts.is_empty() else "四下空空")
+	var line := ("扫了 %d 米：" % int(wave_max)) + ("、".join(parts) if not parts.is_empty() else "附近啥也没有")
 	if hidden > 0:
-		line += "（另有 %d 位修士神识在你之上，探不透）" % hidden
+		line += "（另有 %d 个段位比你高，扫不出来）" % hidden
 	mgr.hud.toast(line, (cur["a"] as Color).lerp(Color.WHITE, 0.2))
 
 

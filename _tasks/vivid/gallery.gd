@@ -8,7 +8,6 @@ const UiStyle := preload("res://scripts/ui_style.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
 const VKButton := preload("res://scripts/vivid/vk_button.gd")
 const SlimBar := preload("res://scripts/vivid/slim_bar.gd")
-const VKTabs := preload("res://scripts/vivid/vk_tabs.gd")
 const VKBg := preload("res://scripts/vivid/vk_bg.gd")
 const VKFx := preload("res://scripts/vivid/vk_fx.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
@@ -68,20 +67,6 @@ func _build_a() -> void:
 		if i == 5:
 			b.set("icon_name", "bag")
 		base.add_child(b)
-	# 页签
-	var t := VKTabs.new()
-	t.items = ["属性", "关系", "故事"]
-	t.current = 0
-	t.position = Vector2(830, 340)
-	base.add_child(t)
-	var t2 := VKTabs.new()
-	t2.items = ["全部", "法宝", "丹药", "材料"]
-	t2.style = "chip"
-	t2.fs = 24
-	t2.item_h = 50.0
-	t2.current = 1
-	t2.position = Vector2(830, 430)
-	base.add_child(t2)
 	# 条
 	var specs := [[VK.BLUE, 0.72, 0, "气血", "8,420"], [VK.PINK, 0.4, 5, "", ""], [VK.TEAL, 0.9, 10, "", ""], [VK.LIME, 0.55, 0, "", ""]]
 	for i in specs.size():

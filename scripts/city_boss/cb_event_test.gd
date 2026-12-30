@@ -26,6 +26,10 @@ func _check(ok: bool, what: String) -> void:
 
 func _run() -> void:
 	var dir: Node = ev.get("dir")
+	# PF-182：bk_event.gd 自带一份导演状态的编号（免得为几个数把整个导演编进联机），两边要一直对得上
+	var mine: Variant = (load("res://scripts/boss_kit/bk_event.gd") as GDScript).get_script_constant_map().get("D")
+	var theirs: Variant = (load("res://scripts/boss_kit/bk_director.gd") as GDScript).get_script_constant_map().get("D")
+	_check(mine is Dictionary and mine == theirs, "活动脚本里的导演状态编号和导演一致")
 	var m: Node = dir.get("main")
 	var player: Node3D = dir.get("player")
 	var t := 0.0

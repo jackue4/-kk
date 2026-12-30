@@ -3,7 +3,8 @@ extends SceneTree
 ##   python -I _tasks/trailer/run_hidden.py . _shots/dk/csc -s res://_tasks/destruct_kit/city_shader_check.gd
 ##   python -I _tasks/trailer/run_hidden.py . _shots/dk/csc2 --rendering-method gl_compatibility -s res://_tasks/destruct_kit/city_shader_check.gd
 
-const SH := ["res://shaders/city/city_bldg.gdshader", "res://shaders/city/city_bldg_dk.gdshader", "res://shaders/city/city_dk.gdshader"]
+# 与生产环境共用地图包内的实际程序，避免继续读到已经移出的主包路径。
+const SH := ["res://content/map_shibuya/shaders/city_bldg.gdshader", "res://content/map_shibuya/shaders/city_bldg_dk.gdshader", "res://content/map_shibuya/shaders/city_dk.gdshader"]
 
 
 func _initialize() -> void:

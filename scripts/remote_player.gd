@@ -18,6 +18,9 @@ const FlFx := preload("res://scripts/flight/fl_fx.gd")
 const FlImpactFx := preload("res://scripts/flight/fl_impact_fx.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")      # 2026-11-24 英雄系统：按对方的英雄建模型和兵器
 
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+const Quality := preload("res://scripts/quality.gd")
+const Beat := preload("res://scripts/perf_kit/pk_beat.gd")
 const Truce := preload("res://scripts/boss_aid/ba_truce.gd")      # 2026-12-15 BA-01 Boss 战里玩家之间休战
 const BODY_Y := 0.95
 
@@ -30,6 +33,8 @@ const DESKTOP_POSE_EVERY := [1, 1, 2, 3]
 var net: Node
 # SDK 复用外观与骨架，禁止加入旧联机目标组，不能触发抓取或伤害回调。
 var room_mirror := false
+# NET-01 房间版联机（net_v2/room_net.gd）建的木偶。和局域网的一样能打，只是插值、休战和死活按房间来的数据走。
+var room_peer := false
 var peer_id := 0
 var player: Player            # 本机的主角
 var display_name := "道友"
@@ -93,6 +98,7 @@ var _phase := 0.0
 var _pose_lod_phase := -1    # 斗法场 AI 自己初始化并由导演分档，保留 -1 以免再降一次。
 var _pose_dt := 0.0
 var _rig_dt := 0.0
+var _blade_e := -1.0         # 已经写进剑身的亮度
 var _stale := 0.0
 var _awake_fx: AwakenFx
 ## 2026-11-21 PvP 锁定描边：本机主角当前锁定的是我（别队的真人、活着、在场）时，身上一圈红色轮廓（VoxelHero.set_lock_outline）。
@@ -127,8 +133,11 @@ func _ready() -> void:
 	rig.cur = Poses.get_pose("f_idle")
 	# 联机木偶由同步层更新，没有旧网络身份，省去重复的换装、血条和字体初始化。
 	if room_mirror:
+		_room_tune()
 		return
 	_apply_hero(hid)
+	if room_peer:
+		_room_tune()
 	_bar = SlimBar3D.make(1.1, 0.085, Color("39c27a"), Color("9be36b"))
 	_bar.position.y = 2.3
 	add_child(_bar)
@@ -176,6 +185,8 @@ func set_info(info: Dictionary, is_mate: bool) -> void:
 	mate = is_mate
 	if hero != null:
 		_apply_hero(str(info.get("hero", "")))
+	if room_peer:
+		_truce = Truce.blocks(peer_id) or bool(net.call("truced", peer_id))      # 刚进场就要对，晚一帧准星就咬上去了
 	_foe_groups()
 	_refresh()
 
@@ -198,7 +209,7 @@ func _tick_truce(dt: float) -> void:
 	if _truce_t > 0.0 or peer_id == 0:
 		return
 	_truce_t = 0.2
-	var on := Truce.blocks(peer_id)
+	var on := Truce.blocks(peer_id) or room_peer and bool(net.call("truced", peer_id))
 	if on != _truce:
 		_truce = on
 		_foe_groups()
@@ -209,11 +220,14 @@ func _apply_hero(id: String) -> void:
 	if id == hero_id and (id != "" or _sword == null):
 		return
 	hero_id = id
+	_blade_e = -1.0
 	var d := HeroDefs.def_of(id)
 	var key := HeroSkin.hero_key(str(d.get("skin", ""))) if not d.is_empty() else HeroSkin.player_key()
 	if hero.set_skin(key):
 		rig.refit()
 		_dr_bits = 0      # 换了皮：半龙外形下一包重新挂
+		if room_peer and _bar != null:
+			_room_tune()      # 皮肤那份换新了，逐帧跟随的开关要重设
 	if bool(d.get("blade_always", false)):
 		if _sword == null:
 			_sword = preload("res://scripts/blade_flow.gd").make(d.get("sword_glow", Color(0.45, 0.85, 1.0)) as Color, realm_idx)      # 2026-12-04 剑 = 时空裂隙刀 + 流光
@@ -400,6 +414,8 @@ func push_state(pos: Vector3, yaw: float, state: int, realm: int, hp_v: float, p
 		flag_bits: int) -> void:
 	flags = flag_bits
 	_dragon_sync()
+	if room_peer:
+		_room_push(pos, state, hp_v, vel)
 	_to = pos
 	_yaw = yaw
 	_vel = vel
@@ -452,7 +468,13 @@ func _fly_show(dt: float) -> void:
 		_fl_st = st
 	var on := (st == 2 or st == 4) and visible and hero.visible and _down_k <= 0.0
 	if spd > 4.0:
-		_fl_dir = _fl_dir.slerp(_vel / spd, 1.0 - exp(-10.0 * dt)).normalized()
+		# 几乎同向或正好反向时求不出转轴，slerp 会一直报错
+		var to := _vel / spd
+		var turn := _fl_dir.dot(to)
+		if turn > 0.9995 or turn < -0.9995:
+			_fl_dir = to
+		else:
+			_fl_dir = _fl_dir.slerp(to, 1.0 - exp(-10.0 * dt)).normalized()
 	_fl_k = move_toward(_fl_k, 1.0 if on and spd > 6.0 else 0.0, dt * 3.2)
 	var want := 0.0
 	if on:
@@ -499,22 +521,36 @@ func _process(dt: float) -> void:
 		want = _pin - Vector3(0.0, BODY_Y, 0.0)      # 三期 §五：被本机的驭龙叼在嘴里（他那边发来的位置先不理）
 		global_position = want
 		_stale = minf(_stale, 1.0)
+	elif room_peer:
+		_room_follow(dt)
 	else:
 		global_position = global_position.lerp(want, 1.0 - exp(-14.0 * dt)) if global_position.distance_to(want) < 30.0 else want
-	visual.rotation.y = lerp_angle(visual.rotation.y, _yaw, 1.0 - exp(-12.0 * dt))
+	var yaw0 := visual.rotation.y
+	if absf(angle_difference(yaw0, _yaw)) > 0.0002:
+		visual.rotation.y = lerp_angle(yaw0, _yaw, 1.0 - exp(-12.0 * dt))
+	if _lod:
+		_tick_lock(dt)
+		return
 	var flat := Vector2(_vel.x, _vel.z).length()
 	# 步态相位随实际速度积分；只跳过摆姿势，不能连位置、朝向和战斗反馈也跳过。
 	_phase += dt * flat * 1.4
 	_pose_dt += dt
 	_rig_dt += dt
 	var every := _pose_every()
+	if _room_lite and every < 4 and _fl_heat <= 0.02 and HeroSkin.off_view(self, 4.0) and Time.get_ticks_msec() >= room_focus_until:
+		every = 4      # 在画面外：四帧摆一次，转进画面马上恢复。身上烧着火的照旧（火尾可能还在画面里）
 	if every == 1 or (Engine.get_process_frames() + _pose_lod_phase) % every == 0:
 		_apply_pose(_pose_dt, _rig_dt, flat)
+		if _room_lite:
+			hero.stream_step(_pose_dt)
+			hero.skin.tick(_pose_dt, every >= 4)
 		_pose_dt = 0.0
 		_rig_dt = 0.0
 	if _sword != null:
-		var bm := _sword.get_meta("blade_mat") as StandardMaterial3D
-		bm.emission_energy_multiplier = 4.0 if (flags & 32) != 0 else 0.9      # 觉醒（剑心通明）：剑身发光
+		var be := 4.0 if (flags & 32) != 0 else 0.9      # 觉醒（剑心通明）：剑身发光
+		if be != _blade_e:
+			_blade_e = be
+			(_sword.get_meta("blade_mat") as StandardMaterial3D).emission_energy_multiplier = be
 	_flash = maxf(_flash - dt * 7.0, 0.0)
 	hero.set_flash(maxf(_flash, 0.2 + 0.14 * sin(_clk() * 24.0)) if protected() else _flash)
 	if not _open_cued and _open_hit - _clk() <= 0.16:
@@ -594,6 +630,8 @@ func stealthed() -> bool:
 
 
 func _tick_stealth(dt: float) -> void:
+	if _gone or _lod:
+		return
 	var on := (flags & STEALTH_BIT) != 0
 	if not on and _st_a >= 1.0:
 		_st_far = false
@@ -819,6 +857,8 @@ func deathblow_hit(_dir: Vector3) -> void:
 func _send(info: Dictionary) -> int:
 	if mate or not is_alive() or net == null or net.raid == null or Truce.blocks(peer_id):
 		return -1
+	if room_peer and bool(net.call("truced", peer_id)):
+		return -1
 	if protected():
 		return -1       # 真人对打：他在起身 / 受身 / 脱身后的保护里，打不到（air_melee.gd 那边算打空）
 	if float(info.get("sup", 0.0)) > 0.0 and float(info.get("dmg", 0.0)) <= 0.0:
@@ -886,7 +926,7 @@ func net_protect(sec: float) -> void:
 		_launch_until = 0.0
 
 
-## 他朝我近身出手了：lead 秒后判定。判定前拳上闪一下（_process）；主角的瞬身窗口、「御」按钮的提示圈照 time_to_hit 走。
+## 他朝我近身出手了：lead 秒后判定。判定前拳上闪一下（_process）；主角的瞬身窗口照 time_to_hit 走。
 ## 2026-12-11 真人斗法没有瞬移了，木偶不再硬挪到 _pos（他动身时的位置），照位置同步走
 func net_opener(lead: float, _pos: Vector3) -> void:
 	if _clk() < _open_mute:
@@ -897,7 +937,7 @@ func net_opener(lead: float, _pos: Vector3) -> void:
 		player.air.note_threat(self)      # 主角进入交战（架势、镜头、触屏按钮的提示都看这个）
 
 
-## 本机主角刚瞬身躲开了他这一下（air_melee.gd 的 _vanish_counter 调）：这一下的提示到此为止，别让「御」的圈还亮着、再按又瞬一次
+## 本机主角刚瞬身躲开了他这一下（air_melee.gd 的 _vanish_counter 调）：这一下到此为止，别再按又瞬一次
 func on_vanished() -> void:
 	_open_hit = -10.0
 	_open_cued = true
@@ -912,6 +952,200 @@ func time_to_hit() -> float:
 	if left < -0.08 or left > 1.5 or center().distance_to(player.center()) > 14.0:
 		return INF
 	return maxf(left, 0.0)
+
+
+# ---------- NET-01 房间版联机 ----------
+
+## 房间里的包近处每秒 15 次、远处 4 次，路上还有抖动。做法：按最后一包的位置和速度往前推，
+## 新包到时把「屏幕上的位置和新推算差多少」记成 _err，再慢慢收到 0。这样包距多长都不会一顿一顿，也不会一直落后。
+const LEAD_MAX := 0.6
+var _err := Vector3.ZERO
+var _since := 0.0          # 最近一次真有新位置到现在多久
+var _gap := 1.0 / 15.0     # 他的包平均隔多久
+var _gone := false         # 他倒下了，身子收着，等复活
+var _lod := false          # 太远：身子由合批低模画，这里只留位置和受击
+
+
+func _room_spot() -> Vector3:
+	var v := _vel
+	if st == 0:
+		v.y = 0.0      # 在地上走，别把台阶那一下外推成飞起来
+	return _to + v * minf(_since, clampf(_gap * 1.6, 0.15, LEAD_MAX))
+
+
+## push_state 换掉 _to / _vel 之前调
+func _room_push(pos: Vector3, state: int, hp_v: float, vel: Vector3) -> void:
+	if not _got:
+		_since = 0.0
+		if hp_v <= 0.0:
+			_room_gone(true, false)
+	else:
+		# 他还没报新位置，房间把上一份又发了一遍：接着往前推，不当新包
+		var again := pos.is_equal_approx(_to) and vel.is_equal_approx(_vel) and vel.length_squared() > 0.25
+		if not again:
+			var shown := global_position
+			_gap = lerpf(_gap, clampf(_since, 0.03, 0.5), 0.25)
+			_since = 0.0
+			_to = pos
+			_vel = vel
+			st = state
+			_err = shown - _room_spot()
+			if _err.length() > maxf(30.0, vel.length() * 0.6) or not visible:
+				_err = Vector3.ZERO      # 传送、复活、断了一阵再出现：直接到位
+		if (hp_v <= 0.0) != _gone:
+			_room_gone(hp_v <= 0.0, true)
+
+
+func _room_follow(dt: float) -> void:
+	_since += dt
+	_err *= exp(-dt / clampf(_gap, 0.07, 0.25))
+	var at := _room_spot() + _err
+	if at.distance_squared_to(global_position) > 1.0e-6:      # 站着不动的不重写
+		global_position = at
+
+
+func _room_gone(on: bool, show_fx: bool) -> void:
+	_gone = on
+	if on:
+		if show_fx and visible and visual.visible and not _lod:
+			Vfx.glitch_death(visual)      # 和本机主角陨落同一套画面
+		visual.visible = false
+	else:
+		visual.visible = not _lod
+		_st_a = 1.0
+		if show_fx and visible and not _lod:
+			Vfx.reappear(_to + Vector3(0.0, BODY_Y, 0.0), qi)
+	if _tag != null:
+		_tag.visible = not on
+	if _bar != null:
+		_bar.visible = not on
+
+
+func room_gone() -> bool:
+	return _gone
+
+
+## 换成远处低模 / 换回来（net_v2/room_crowd.gd）
+func room_lod(on: bool) -> void:
+	if on == _lod:
+		return
+	_lod = on
+	visual.visible = not on and not _gone
+	if on:
+		if _fl_fx != null:
+			_fl_fx.queue_free()
+			_fl_fx = null
+		_fl_heat = 0.0
+		_fl_st = -1
+	else:
+		_pose_dt = 0.0
+		_rig_dt = 0.0
+
+
+func room_tag(on: bool) -> void:
+	if _tag != null and _st_a >= 1.0 and not _gone:
+		_tag.visible = on
+
+
+## 觉醒那一下的画面是会丢的，中途进图的人也没赶上：状态里还写着觉醒中就补上，时间到了还没收就续着
+func room_awake() -> void:
+	if _lod or _gone:
+		return
+	if _awake_fx == null or _awake_fx.left <= 0.0:
+		awaken_fx(3.0)
+	elif _awake_fx.left < 1.0:
+		_awake_fx.left = 1.0
+
+
+# 旧式联机有玩家、装备、飞行、计时器等外部状态。仅复用房间单一皮肤的空手镜像；
+# 红线等画面会跨帧保存对象引用，哪怕效果现在不可见，借出去过的对象也不能变成另一个人。
+var room_fx_borrowed := false
+
+
+func room_park() -> bool:
+	if not room_mirror or room_fx_borrowed or net != null or peer_id != 0 or player != null \
+			or hero_id != "" or _sword != null or _awake_fx != null or _fl_fx != null \
+			or get_child_count() != 1 or visual.get_child_count() != 1 or not hero.visible \
+			or hero.skin == null or hero.skin_key() != HeroSkin.player_key() or hero.look != 0 \
+			or rig.holder.get_child_count() != 1 or rig.weapon.get_child_count() != 0 \
+			or not rig.remap.is_empty() or not get_incoming_connections().is_empty() \
+			or tree_exiting.has_connections() or tree_exited.has_connections():
+		return false
+	# 远处骨骼仍有独立处理，单纯隐藏会让空闲池继续计算姿势。
+	hide()
+	process_mode = Node.PROCESS_MODE_DISABLED
+	return true
+
+
+func room_reuse() -> void:
+	# 每帧至多复用一个。重置放在取出时，避免整批离场的同步步重算所有骨骼。
+	transform = Transform3D.IDENTITY
+	visual.transform = Transform3D.IDENTITY
+	visual.show()
+	if _st_a < 1.0:
+		_ghost_alpha(visual, 1.0)
+	_st_a = 1.0
+	_st_far = false
+	_stride_time = 0.0
+	_stride_length = 0.0
+	_pose_dt = 0.0
+	_phase = 0.0
+	_fl_st = -1
+	rig.last_name = ""
+	rig.play_n = 0
+	rig.w_up_target = 0.0
+	rig.w_leg_target = 0.0
+	rig.w_up = 0.0
+	rig.w_leg = 0.0
+	rig.snap(Poses.get_pose("f_idle"))
+	hero.transform = Transform3D.IDENTITY
+	hero._t = 0.0
+	hero._move = 0.0
+	hero._stream = 0.0
+	hero.animate(0.0, 0.0, 0.0, false, false)
+	hero.skin.reset_room_pose()
+	_pose_at = 0
+	room_focus_until = 0
+	process_mode = Node.PROCESS_MODE_INHERIT
+	show()
+
+
+var _room_lite := false       # 手机档的镜像：骨骼只在关节重摆的那一帧跟一次
+var _pose_near := 1           # 近处、没在跟本人交手的人隔几帧摆一次
+var _pose_at := 0             # 下一次该摆姿势的帧号
+var room_focus_until := 0     # 正在跟本人交手 / 被本人锁定：到这个时刻（毫秒）为止每帧都摆。main 写
+
+
+# 骨骼原来自己每帧走一遍，关节没重摆的帧全是白算。原生包（桌面渲染）照旧，--pf182-baseline 退回原样。
+func _room_tune() -> void:
+	if hero.skin == null or PerfFlags.baseline("PF-182", OS.get_cmdline_user_args()):
+		return
+	if not bool(Quality.value("peer_shadow", not Vfx.lite)):
+		hero.skin.set_cast(false)
+	if not Vfx.lite:
+		return
+	_room_lite = true
+	_pose_near = maxi(int(Quality.value("peer_pose_near", 1)), 1)
+	hero.skin.manual = true
+	hero.skin.set_process(false)
+	hero.set_process(false)
+
+
+# PF-182 这一帧有几个镜像要摆姿势、自己排第几。上一帧的人数定这一帧隔多久摆，座位错开，免得挤在同一帧
+static var _seat_frame := -1
+static var _seat_n := 0
+static var _crowded := 0
+var _seat := 0
+
+
+func _count_seat() -> void:
+	var f := Engine.get_process_frames()
+	if f != _seat_frame:
+		_crowded = _seat_n if f - _seat_frame == 1 else 0
+		_seat_frame = f
+		_seat_n = 0
+	_seat = _seat_n
+	_seat_n += 1
 
 
 var _stride_time := 0.0
@@ -942,6 +1176,31 @@ func _room_pose(delta: float, distance: float) -> void:
 	_phase += distance * 1.4
 	_pose_dt += delta
 	var every := _pose_every()
+	if _room_lite:
+		var slot := _pose_lod_phase
+		if Beat.slow():
+			_count_seat()
+		if Time.get_ticks_msec() < room_focus_until:
+			every = 1
+		else:
+			if every == 1:
+				every = _pose_near
+			# 慢机：身边人一多就轮着摆，一帧摆五个上下。位置照样每帧走，只是手脚换得慢一点；近处最多隔三帧
+			if _crowded > 5:
+				every = mini(every + ceili(_crowded / 5.0) - 1, every * 3)
+				slot = _seat
+			if every < 4 and _fl_heat <= 0.02 and HeroSkin.off_view(self, 4.0):
+				every = 4      # 在画面外：四帧一次，转进画面马上恢复
+		# 远处站着的人隔帧才有步幅，按帧号整除会一直错开、再也摆不到，所以记「下一次到期」
+		var now := Engine.get_process_frames()
+		if every > 1 and now < _pose_at and _pose_at - now <= every:
+			return
+		_pose_at = now + every - (now + slot) % every
+		_apply_pose(_pose_dt, _pose_dt, distance / maxf(delta, 0.001))
+		hero.stream_step(_pose_dt)
+		hero.skin.tick(_pose_dt, every >= 4)
+		_pose_dt = 0.0
+		return
 	if every == 1 or (Engine.get_process_frames() + _pose_lod_phase) % every == 0:
 		_apply_pose(_pose_dt, _pose_dt, distance / maxf(delta, 0.001))
 		_pose_dt = 0.0

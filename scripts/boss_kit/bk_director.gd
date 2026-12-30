@@ -37,6 +37,8 @@ var sky_boss := {}                       # 天空着色器参数 → 打的时�
 var cel_boss := {}                       # 关卡 cel 字典（三渲二明暗）→ 打的时候的颜色
 var selftest_flag := ""                  # 命令行带这个前缀的参数 → 不自动开打、挂上自检
 var selftest_path := ""
+var room_id := ""                         # NET-01 房间联机：服务端叫这只首领什么（golem / zhuyin / eye）、房间版的 Boss 脚本
+var room_boss := ""
 
 # ==================== 运行时 ====================
 var main: Node = null
@@ -113,6 +115,9 @@ class Hitter extends Node3D:
 	func is_player() -> bool:
 		return false
 
+	func center() -> Vector3:      # 追踪弹的瞄准点（spell_projectile.aim_of）
+		return global_position
+
 
 # ====================================================================
 # 子类可以覆盖的钩子
@@ -183,10 +188,20 @@ func _ready() -> void:
 	hud.set("font", font)
 	hud.set("mobile", mobile)
 	add_child(hud)
-	bn = BkNet.new()
+	if boss_script != null and (load("res://scripts/pc/pc_keep.gd") as GDScript).call("on"):
+		var b: Node = (boss_script as GDScript).new()      # 只为问名字，不进树
+		hud.call("prime", str(b.get("boss_name")))
+		b.free()
+	var ln: Variant = level.get("net")
+	if ln is Node and is_instance_valid(ln) and (ln as Node).has_signal("boss_state"):
+		bn = (load("res://scripts/boss_kit/bk_room.gd") as GDScript).new()
+	else:
+		bn = BkNet.new()
 	bn.name = "BossNet"
 	bn.set("dir", self)
 	add_child(bn)
+	if boss_script != null:
+		Aid.stock(self)      # 手机 / 网页：首领战要用的趁黑幕先读好
 	if level.has_signal("wrapped"):
 		level.connect("wrapped", _on_wrapped)
 	if selftest_flag != "":
@@ -219,7 +234,7 @@ func _process(delta: float) -> void:
 	match state:
 		D.WAIT:
 			# 联机时只有权威开打（镜像等权威的 bkst；人在路口边由 bn 报给权威）
-			if auto and _st > wake_delay and not bool(bn.call("mirror")) and _can_start():
+			if auto and _st > wake_delay and not bool(bn.call("mirror")) and bool(bn.call("may_open")) and _can_start():
 				start()
 		D.INTRO:
 			_intro_tick(dt)
@@ -260,7 +275,7 @@ func start(spot := Vector3.INF) -> void:
 	_st = 0.0
 	_fired.clear()
 	var mir := bn != null and bool(bn.call("mirror"))
-	boss = (boss_script as GDScript).new()
+	boss = ((bn.call("boss_script", boss_script) if bn != null else boss_script) as GDScript).new()
 	boss.name = "Boss"
 	boss.set("director", self)
 	boss.set("player", player)
@@ -329,6 +344,8 @@ func net_start(spot: Vector3, max_hp_v: float, late: bool, hp_v: float, phase_v:
 		boss.set("phase", maxi(phase_v, 0))
 		if hp_v > 0.0:
 			boss.set("hp", hp_v)
+		if bn != null and bool(bn.call("room")) and engaged:
+			hud.set("_intro_done", true)      # 题名没演，血条要自己亮出来
 		print("[boss] 中途加入：直接接上（阶段 %d 血 %d）" % [phase_v, int(hp_v)])
 
 
@@ -377,7 +394,7 @@ func _impact(p: Vector3, r: float) -> void:
 func _tick_fight(dt: float) -> void:
 	if boss == null or not is_instance_valid(boss):
 		return
-	if bn != null and bool(bn.call("on")):
+	if bn != null and (bool(bn.call("on")) or not engaged and bool(bn.call("room"))):
 		_tick_fight_net(dt)
 		return
 	if bool(boss.call("alive")):
@@ -552,19 +569,8 @@ func hit_player(info: Dictionary, from: Vector3) -> int:
 				how = "jump"
 				if not bool(inf.get("jump", false)) and player.enter_air_combat():
 					r = player.air.receive_attack(_hitter, inf)
-			elif bool(inf.get("brk", false)):
-				# 红招：格挡 / 弹反都挡不住（只有闪避的无敌躲得开）
-				how = "ground!"
-				var gh: Variant = m.get("guard_held")
-				m.set("guard_held", false)
-				var pa: Variant = m.get("_parry_at")
-				m.set("_parry_at", -1000.0)
-				r = m.receive_attack(_hitter, inf)
-				m.set("guard_held", gh)
-				if pa != null:
-					m.set("_parry_at", pa)
 			else:
-				how = "ground"
+				how = "ground!" if bool(inf.get("brk", false)) else "ground"      # ! = 红招
 				r = m.receive_attack(_hitter, inf)
 	if r >= 0:
 		hud.call("player_hit")

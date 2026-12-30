@@ -58,15 +58,17 @@ static func _ground(root: Node3D, kit: RefCounted, r: Rect2) -> void:
 	# 主街中线：一串浅色圆点指路，广场上一个大圆靶，塔下一圈彩环
 	for k in 10:
 		g.ring(kit.at(tx, -506.0 - 8.0 * float(k), 0.09), 0.0, 1.1, M.FLAT, FLAG[k % 4].lerp(WHITE, 0.25), 18)
-	var c: Vector3 = kit.at(tx, -606.0, 0.09)
+	var c := Vector3(tx, 0.09, -606.0)
 	for e: Array in [[0.0, 3.0, PINK], [4.0, 5.0, WHITE], [6.0, 7.2, YEL], [9.0, 9.8, TEAL]]:
-		g.ring(c, e[0], e[1], M.PAVER, (e[2] as Color).lerp(WHITE, 0.2), 40)
-	var gc: Vector3 = kit.at(Patch.GACHA.x, Patch.GACHA.y, 0.09)
-	for i in 24:
-		g.ring(gc, 10.2, 11.6, M.FLAT, FLAG[i % 4].lerp(WHITE, 0.2), 2, TAU * float(i) / 24.0, TAU * float(i + 1) / 24.0)
-	# 南北两头的斑马线
-	for k in 8:
-		g.decal(Rect2(tx - 7.6 + 2.0 * float(k), -497.0 + 0.2, 1.0, 0.8), 0.1, kit.h_fn, M.FLAT, WHITE)
+		g.ring(c, e[0], e[1], M.PAVER, (e[2] as Color).lerp(WHITE, 0.2), 40, 0.0, TAU, kit.h_fn)      # 广场有坡，平放一边悬起 0.37 米（SCN-11）
+	# 塔下彩环：每个角各自贴地形（整圈平放时地面有坡，一边只高出 1 厘米多，会闪）
+	for i in 48:
+		var a0 := TAU * float(i) / 48.0
+		var a1 := TAU * float(i + 1) / 48.0
+		var q: Array[Vector3] = []
+		for e: Vector2 in [Vector2(a0, 10.2), Vector2(a0, 11.6), Vector2(a1, 11.6), Vector2(a1, 10.2)]:
+			q.append(kit.at(Patch.GACHA.x + cos(e.x) * e.y, Patch.GACHA.y + sin(e.x) * e.y, 0.13))
+		g.slab(q[0], q[1], q[2], q[3], Vector3.UP, M.FLAT, FLAG[(i >> 1) % 4].lerp(WHITE, 0.2))
 	kit.node(root, g, "TakeGround", GLOW, false)
 
 
@@ -81,7 +83,7 @@ static func _gacha(g: RefCounted, p: Vector3) -> void:
 	var ns: Array[Vector3] = [Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
 	for n: Vector3 in ns:
 		var u := (-n).cross(Vector3.UP)
-		var f := p + n * 5.72
+		var f := p + n * 5.74
 		# 面板 + 出货口 + 旋钮 + 招牌
 		g.face(f - u * 4.2 + Vector3(0, 1.4, 0), u, 8.4, 4.2, n, M.FLAT, Color(1.0, 0.95, 0.88))
 		g.face(f - u * 3.4 + n * 0.04 + Vector3(0, 1.9, 0), u, 2.8, 2.4, n, M.FLAT, DARK)
@@ -148,7 +150,7 @@ static func _gacha(g: RefCounted, p: Vector3) -> void:
 static func _arch(g: RefCounted, p: Vector3) -> void:
 	for s: float in [-1.0, 1.0]:
 		var b := p + Vector3(s * 9.0, 0, 0)
-		g.box(b, Vector3(1.8, 0.9, 1.8), 0.0, M.CONCRETE, WHITE)
+		g.box(b, Vector3(1.72, 0.9, 1.72), 0.0, M.CONCRETE, WHITE)
 		for k in 8:
 			g.prism(b + Vector3(0, 0.9 + float(k), 0), 12, 0.62, 0.62, 1.0, M.FLAT, PINK if k % 2 == 0 else WHITE, PINK if k % 2 == 0 else WHITE, true, true)
 	var n := 14
@@ -196,34 +198,27 @@ static func _dress(root: Node3D, kit: RefCounted, info: Dictionary) -> void:
 		kit.bench(o, kit.at(tx + cos(a) * 14.0, -606.0 + sin(a) * 14.0, 0.06), PI * 0.5 - a)
 	var pot: Array[Color] = [WHITE, Color(0.96, 0.70, 0.66), Color(0.66, 0.86, 0.84)]
 	var i := 0
-	for e: Array in [[-60.0, -628.0], [-48.0, -628.0], [48.0, -628.0], [60.0, -628.0], [-60.0, -584.0], [-28.0, -584.0], [28.0, -584.0], [60.0, -584.0]]:
-		_flowers(o, kit.at(tx + float(e[0]), e[1], 0.05), pot[i % 3], i)
+	for e: Array in [[-60.0, -628.5], [-48.0, -628.5], [48.0, -628.5], [60.0, -628.5], [-60.0, -584.5], [-28.0, -584.5], [28.0, -584.5], [60.0, -584.5]]:
+		kit.flowers(o, kit.at(tx + float(e[0]), e[1], 0.05), pot[i % 3], i)
 		i += 1
 	for tr: Array in info["trees"]:
 		var tp: Vector2 = tr[0]
-		kit.planter(o, kit.at(tp.x, tp.y), 3.0, WHITE)
+		kit.planter(o, kit.at(tp.x, tp.y), 2.0, WHITE)
 		kit.tree(o, kit.at(tp.x, tp.y), int(tr[1]), float(tr[2]))
 	for k: Array in info["kiosks"]:
 		var kp: Vector2 = k[0]
 		_kiosk(o, kit, kit.at(kp.x, kp.y), int(k[1]))
-	# 街边小东西：自动贩卖机 / 立牌 / 花盆，贴墙放，不占街心
+	# 街边小东西：自动贩卖机 / 立牌 / 花盆，贴墙放，不占街心；摆位和碰撞在 ce_patch 的 _take_street
 	var r := RandomNumberGenerator.new()
 	r.seed = 77
-	for k in 9:
-		for s: float in [-1.0, 1.0]:
-			var q: Vector3 = kit.at(tx + s * 7.35, -504.0 - 8.4 * float(k) - r.randf() * 2.0, 0.06)
-			var yaw := -s * PI * 0.5
-			match r.randi() % 4:
-				0: kit.vending(o, q, yaw, [RED, WHITE, BLUE][r.randi() % 3])
-				1: _board(o, q - Vector3(s * 0.5, 0, 0), yaw, r.randi() % 8)
-				_: _pot(o, q, r)
-	for k in 6:
-		for s: float in [-1.0, 1.0]:
-			var q2: Vector3 = kit.at(tx + s * 75.4, -506.0 - 14.0 * float(k), 0.06)
-			if k % 2 == 0:
-				kit.vending(o, q2, -s * PI * 0.5, [RED, WHITE, TEAL][k % 3])
-			else:
-				_pot(o, q2, r)
+	for e: Array in info["street"]:
+		var sp: Vector2 = e[1]
+		var side: float = e[2]
+		var v: int = e[3]
+		match int(e[0]):
+			0: kit.vending(o, kit.at(sp.x - side * 0.1, sp.y, 0.02), -side * PI * 0.5, [RED, WHITE, BLUE, TEAL][v % 4])
+			1: kit.board(o, kit.at(sp.x - side * 0.6, sp.y, 0.05), -side * PI * 0.5, v % 8)
+			_: _pot(o, kit.at(sp.x - side * 0.05, sp.y, 0.05), r)
 	# 塔两侧的街和林荫大道的路灯
 	for s: float in [-1.0, 1.0]:
 		for k in 3:
@@ -259,22 +254,6 @@ static func _pot(g: RefCounted, p: Vector3, r: RandomNumberGenerator) -> void:
 			g.blob(p + Vector3(cos(a) * 0.38, 1.1 + 0.1 * float(k), sin(a) * 0.38), Vector3(0.14, 0.14, 0.14), PINK, WHITE, 5, 4)
 
 
-## 长花箱：木箱 + 一排矮花
-static func _flowers(g: RefCounted, p: Vector3, c: Color, seed_: int) -> void:
-	g.box(p, Vector3(5.0, 0.42, 1.1), 0.0, M.WOOD, Color(0.82, 0.62, 0.46), Color(0.92, 0.72, 0.54), M.GRASS, WHITE)
-	for k in 9:
-		var x := -2.1 + 0.52 * float(k)
-		var f: Color = [PINK, YEL, WHITE, Color(0.74, 0.60, 0.96)][(k + seed_) % 4]
-		g.blob(p + Vector3(x, 0.52, 0.22 * sin(float(k) * 2.2)), Vector3(0.34, 0.26, 0.38), Color(0.34, 0.62, 0.40), Color(0.54, 0.78, 0.46), 6, 4)
-		g.blob(p + Vector3(x, 0.74, 0.22 * sin(float(k) * 2.2)), Vector3(0.2, 0.16, 0.2), M.dim(f, 0.9), f.lerp(c, 0.1), 6, 4)
-
-
-static func _board(g: RefCounted, p: Vector3, yaw: float, i: int) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	g.box(p, Vector3(0.95, 1.3, 0.12), yaw, M.WOOD, Color(0.70, 0.50, 0.38))
-	g.sign_(p + b * Vector3(-0.4, 0.35, 0.07), b.x, 0.8, 0.8, b.z, 2, i, WHITE)
-
-
 ## 广场上的两间小亭子：圆角木作 + 条纹大棚 + 顶上一个大可丽饼 / 大汽水杯（10 × 8，碰撞同）
 static func _kiosk(g: RefCounted, kit: RefCounted, p: Vector3, kind: int) -> void:
 	var c: Color = PINK if kind == 0 else TEAL
@@ -283,7 +262,7 @@ static func _kiosk(g: RefCounted, kit: RefCounted, p: Vector3, kind: int) -> voi
 	for n: Vector3 in [Vector3(0, 0, 1), Vector3(0, 0, -1)]:
 		var u := (-n).cross(Vector3.UP)
 		g.pane(p + n * 3.03 - u * 3.4 + Vector3(0, 1.2, 0), u, 6.8, 1.9, n, M.CAFE, Color(1, 1, 1, 0.2), 2.0)
-		g.box(p + n * 3.5 + Vector3(0, 1.0, 0), Vector3(8.6, 0.14, 1.0), 0.0, M.FLAT, WHITE)
+		g.box(p + n * 3.5 + Vector3(0, 1.0, 0), Vector3(8.72, 0.14, 1.0), 0.0, M.FLAT, WHITE)
 	for s: float in [-1.0, 1.0]:
 		for k in 10:
 			var x0 := -5.0 + float(k)

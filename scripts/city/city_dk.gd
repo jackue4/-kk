@@ -14,8 +14,14 @@ const DkGrid := preload("res://scripts/destruct_kit/dk_grid.gd")
 const DkWorld := preload("res://scripts/destruct_kit/dk_world.gd")
 const DkLevel := preload("res://scripts/destruct_kit/dk_level.gd")
 const DkSrcCity := preload("res://scripts/destruct_kit/dk_src_city.gd")
-const SH_QUAD := preload("res://shaders/city/city_dk.gdshader")
-const SH_BLDG_DK := preload("res://shaders/city/city_bldg_dk.gdshader")
+# 预热和实战共用本图的着色器，保留 City.SH_QUAD 的读取接口，不能在主包编译时读取地图文件。
+const CityWarm := preload("res://scripts/warmup.gd")
+static var SH_QUAD: Shader:
+	get:
+		return CityWarm.city_shader("city_dk.gdshader")
+static var SH_BLDG_DK: Shader:
+	get:
+		return CityWarm.city_shader("city_bldg_dk.gdshader")
 const Cel := preload("res://scripts/city/city_cel.gd")
 
 const HALF_M := 576              # DK 管 ±576 米（核心区能拆的楼都在 ±522 米以内）
@@ -34,7 +40,14 @@ var show: Node                   # dk_show.gd：通用坍塌演出
 var g: DkGrid
 var mat_dk: ShaderMaterial       # 完整楼的 DK 变体（换块 / 截断）
 var _opts := {}                  # 给 DkLevel.attach 的那张表（reset() 换新的 DK 世界时再用）
+# 沉没后按容量归还。同一世界复用盒网格并限制缓存尾部，巨型瓦砾仍按实际数量画完。
+var _heap_pool := {}
+var _heap_mesh := BoxMesh.new()
+var _heap_epoch := 0
 var extra_intact: Array = []     # HR 精品楼（scripts/city_hero/hr_build.gd）等外挂的完整楼网格：[MeshInstance3D, DK 材质]，reset() 换新 DK 世界时一起接上
+var _tab_at := -1                # 楼的颜色 / 样式表是第几帧取的
+var _tab_col := PackedColorArray()
+var _tab_sty := PackedByteArray()
 var _live := {}                  # 楼号 → 坍塌演出状态
 var _rng := RandomNumberGenerator.new()
 # 同一楼体基线只绑定一次房间种子，不能把同一批重放当成本机新炸点。
@@ -54,6 +67,25 @@ static func _compat() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 
+# 黑场先完成 GPU 栅格；房间仍可同步提交已准备好的图，不让第一次爆点等待协程。
+func build_sliced(lv: Node3D) -> bool:
+	var pixels := await DkSrcCity.prepare_room(lv.get("data"), HALF_M, self)
+	if pixels.is_empty() or not is_inside_tree() or is_queued_for_deletion():
+		return false
+	await get_tree().process_frame
+	if not is_inside_tree() or is_queued_for_deletion():
+		return false
+	build(lv, false, pixels)
+	pixels.clear()
+	# 普通关卡也共享分批建池，黑场路径在放行角色前完成全部批次。
+	while not dk.pool_ready:
+		await get_tree().process_frame
+		if not is_inside_tree() or is_queued_for_deletion():
+			return false
+		dk.pool_ready = dk.render.prealloc_step(1600)
+	return true
+
+
 ## 建 DK：lv = city_level（要有 world / data / mobile）
 func build(lv: Node3D, from_room := false, prepared := PackedByteArray()) -> void:
 	_authority = from_room
@@ -65,21 +97,54 @@ func build(lv: Node3D, from_room := false, prepared := PackedByteArray()) -> voi
 	g = DkGrid.new()
 	# 联机复用加载阶段已分帧过滤的栅格，第一发只挂表现节点。
 	DkSrcCity.fill(g, d, HALF_M, prepared)
-	var bid_img := Image.create_from_data(g.r_w, g.r_h, false, Image.FORMAT_RG8, g.raster)
+	# 只有同步对照入口未提前裁图；其余入口直接交给 GPU，CPU 不再持有这份裁剪副本。
+	if prepared.is_empty():
+		prepared.resize(g.r_w * g.r_h * 2)
+		for j in g.r_h:
+			for i in g.r_w:
+				prepared.encode_u16((j * g.r_w + i) * 2, g._pixel(i, j))
+	var bid_img := Image.create_from_data(g.r_w, g.r_h, false, Image.FORMAT_RG8, prepared)
 	var bid_tex := ImageTexture.create_from_image(bid_img)
 	var srgb := not _compat()
 	var bdata: Texture2D = world.get("_bdata_tex")
 	var mb: ShaderMaterial = world.get("mat_bldg")
 	var signs: Variant = mb.get_shader_parameter("signs")
 	var qp := {"srgb_in": srgb, "bdata": bdata, "dk_bid": bid_tex, "dk_r0": Vector2i(g.r_x0, g.r_z0), "dk_rsz": Vector2i(g.r_w, g.r_h)}
+	if mb.get_shader_parameter("hb_book") != null:
+		qp["hb_book"] = mb.get_shader_parameter("hb_book")
+		qp["hb_stock"] = true
 	if signs != null:
 		qp["signs"] = signs
 	mat_dk = ShaderMaterial.new()
 	mat_dk.shader = SH_BLDG_DK
+	CityWarm.CityLite.join(mat_dk)
+	preload("res://scripts/city_harbor/finish.gd").dress(mat_dk)
+	var front: Variant = mb.get_shader_parameter("front_t")
+	if front != null:
+		qp["front_t"] = front
+		qp["front_on"] = 1.0
+		mat_dk.set_shader_parameter("front_t",front)
+		mat_dk.set_shader_parameter("front_on",1.0)
+	var echo: Variant = mb.get_shader_parameter("hb_echo")
+	if echo != null:
+		qp["hb_echo"]=echo
+		qp["hb_echo_m"]=.5
+		mat_dk.set_shader_parameter("hb_echo",echo)
+		mat_dk.set_shader_parameter("hb_echo_m",.5)
+	var center: Variant = mb.get_shader_parameter("hb_center")
+	if center != null:
+		qp["hb_center"] = center
+		qp["hb_center_on"] = 1.0
+		mat_dk.set_shader_parameter("hb_center",center)
+		mat_dk.set_shader_parameter("hb_center_on",1.0)
 	mat_dk.set_shader_parameter("bdata", bdata)
 	mat_dk.set_shader_parameter("srgb_in", srgb)
 	if signs != null:
 		mat_dk.set_shader_parameter("signs", signs)
+	# PF-112：破坏换材质时沿用完好楼的窗格距离，否则挖洞瞬间会切回另一套远窗效果。
+	var win: Variant = mb.get_shader_parameter("far_win")
+	qp["far_win"] = win if win is Vector2 else Vector2.ZERO
+	mat_dk.set_shader_parameter("far_win", qp["far_win"])
 	var P := float(d.get("period"))
 	# 完整楼：核心区的格子（外圈格子里没有能拆的楼）登记进去，挨打的那几块才换 DK 材质
 	var ints: Array = []
@@ -88,6 +153,7 @@ func build(lv: Node3D, from_room := false, prepared := PackedByteArray()) -> voi
 	# 通用接线（dk_level.gd）：档位 / 钩子 / 邻格复制体 / 坍塌演出（震镜头、尘浪、倒下去砸邻楼）都在那边；这里只剩涩谷自己的（广告牌、瓦砾堆）
 	_opts = {
 		"grid": g, "quad_shader": SH_QUAD, "quad_params": qp, "intact": ints, "intact_mat": mat_dk, "mobile": bool(lv.get("mobile")),
+		"split": mat_dk.shader.has_meta("lite_of") and not OS.get_cmdline_user_args().has("--bs-dk-split=off"),
 		"floor": func(x: float, z: float, y: float) -> float: return float(lv.call("floor_at", x, z, y)),
 		"solid": func(p: Vector3) -> bool: return bool(world.call("solid_at", p)),
 		"ground": func(x: float, z: float) -> float: return float(d.call("height", x, z)),
@@ -123,6 +189,8 @@ func reset() -> bool:
 	if g.col_dmg.is_empty() and dk.blasts_pending() == 0 and dk.collapses_pending() == 0 and _live.is_empty():
 		return false
 	var t0 := Time.get_ticks_usec()
+	# 上轮沉没回调不应清掉重置后同号楼的新高度。
+	_heap_epoch += 1
 	var old := dk
 	for e: Array in (old.get("_intact") as Array):      # [楼网格, 平时的材质, DK 材质, 包围盒, 换过没]
 		if is_instance_valid(e[0]):
@@ -138,7 +206,7 @@ func reset() -> bool:
 			c.queue_free()
 	world.call("clear_damage")
 	var ng := DkGrid.new()
-	for f: String in ["r_x0", "r_z0", "r_w", "r_h", "raster", "p_base", "p_top", "p_floor", "p_bld", "p_style", "b_top", "b_rect", "cy_min", "cy_max"]:
+	for f: String in ["r_x0", "r_z0", "r_w", "r_h", "raster", "raster_stride", "raster_offset", "raster_core", "p_base", "p_top", "p_floor", "p_bld", "p_style", "b_top", "b_rect", "cy_min", "cy_max"]:
 		ng.set(f, g.get(f))
 	ng.setup()
 	g = ng
@@ -161,8 +229,14 @@ func reset() -> bool:
 
 ## 碎块颜色：一半外墙色（玻璃幕墙出玻璃片，a = 0）、一半混凝土 / 室内
 func _color(part: int) -> Color:
-	var cols: PackedColorArray = d.get("b_col")
-	var sty: PackedByteArray = d.get("b_style")
+	# 一帧要问几十次，两张表一帧只取一回
+	var fr := Engine.get_process_frames()
+	if fr != _tab_at:
+		_tab_at = fr
+		_tab_col = d.get("b_col")
+		_tab_sty = d.get("b_style")
+	var cols := _tab_col
+	var sty := _tab_sty
 	var c := cols[part] if part > 0 and part < cols.size() else Color(0.7, 0.68, 0.64)
 	var st := int(sty[part]) if part > 0 and part < sty.size() else 1
 	return DkLevel.chip_color(c, st == 0 or st == 2 or st == 4)
@@ -238,6 +312,33 @@ func trench(from: Vector3, to: Vector3, width: float, power: float) -> void:
 	dk.trench(a, a + (to - from), width, power)
 
 
+# 联机未建 DK 时只借核心楼体的材质参数。无需挖孔，用一格空楼号代替真实栅格，着色器仍取本地图包中的正式程序。
+static func warm_room_draws(host: Node3D, eye: Camera3D, guard: Callable, geometry: Node3D, mobile: bool) -> Dictionary:
+	var source := geometry.get("mat_bldg") as ShaderMaterial
+	if source == null or eye == null or not guard.is_valid() or not bool(guard.call()):
+		return {}
+	var building := ShaderMaterial.new()
+	building.shader = SH_BLDG_DK
+	CityWarm.CityLite.join(building)
+	var params := {"srgb_in": not _compat(), "bdata": geometry.get("_bdata_tex")}
+	for key: String in ["signs", "far_win"]:
+		var value: Variant = source.get_shader_parameter(key)
+		if value != null:
+			params[key] = value
+	for key: String in params:
+		building.set_shader_parameter(key, params[key])
+	# 楼号为零，截断分支不读任何实战页。仍绑定正确的数组采样器，避免兼容渲染器使用空纹理。
+	var cols := Texture2DArray.new()
+	var layers: Array[Image] = [Image.create(1, 1, false, Image.FORMAT_RGBA8)]
+	if cols.create_from_images(layers) != OK:
+		return {}
+	building.set_shader_parameter("dk_cols", cols)
+	building.set_shader_parameter("dk_cut", ImageTexture.create_from_image(layers[0]))
+	params["dk_bid"] = ImageTexture.create_from_image(Image.create(1, 1, false, Image.FORMAT_RG8))
+	params["dk_rsz"] = Vector2i.ONE
+	return DkWorld.warm_draws(host, eye, guard, building, SH_QUAD, params, not mobile)
+
+
 ## 外挂的完整楼网格（HR 精品楼）：平时材质要已经挂在 material_override 上（DK 复原时换回的就是它）
 func add_extra_intact(mi: MeshInstance3D, mat: ShaderMaterial) -> void:
 	extra_intact.append([mi, mat])
@@ -300,6 +401,8 @@ func _begin(b: int, cut: float, anim: bool) -> void:
 	if cut < cv[b]:
 		cv[b] = cut
 		world.set("cut", cv)
+		# 镜头没动时会沿用上一帧的遮挡结果，截断高变了要让它重算
+		world.set("geo_rev", int(world.get("geo_rev")) + 1)
 	var props: Node = world.get("props")
 	var top := minf(float(g.p_top[b]), float(g.b_cut[b]))
 	var rc := _rect(b)
@@ -311,6 +414,8 @@ func _begin(b: int, cut: float, anim: bool) -> void:
 	if props != null:
 		mm = props.call("take_boards", b, cut, Vector3(ctr.x, cut, ctr.y))
 		props.call("on_cut", b, cut)
+		# 同一层的远处太阳投影不能穿过已经落下的楼顶。
+		props.get("shadow_cap").lower(rc,cut)
 	if anim:
 		if mm != null and mm.instance_count > 0:
 			var bn := MultiMeshInstance3D.new()
@@ -354,7 +459,13 @@ func _end(b: int, cut: float) -> void:
 	# 落地了还没搭完（很少：手机档 + 一次塌好几栋）：这一帧补完
 	if not bool((s["hb"] as Dictionary)["made"]):
 		stats["heap_late"] = int(stats["heap_late"]) + 1
-		_heap_step(b, s, Time.get_ticks_usec() + 1000000000)
+		if _authority and dk.ledger:
+			# PF-182：联机时瓦砾堆只是外观（可踩高度由房间给），搭到哪算哪，不为它停一帧。它只留一秒多
+			var hb: Dictionary = s["hb"]
+			s["heap"] = _make_heap(b, hb["buf"], int(hb["cnt"]), heap_h)
+			hb["made"] = true
+		else:
+			_heap_step(b, s, Time.get_ticks_usec() + 1000000000)
 	world.call("rubble_apply", s["plan"], 1.0)
 	var heap: Variant = s["heap"]
 	if heap != null and is_instance_valid(heap):
@@ -364,10 +475,30 @@ func _end(b: int, cut: float) -> void:
 	tw.tween_interval(HEAP_KEEP)
 	if heap != null and is_instance_valid(heap):
 		tw.tween_property(heap as Node3D, "position:y", -heap_h * 1.15 - 1.0, HEAP_SINK).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func() -> void:
-		world.call("rubble_clear", b)
-		if heap != null and is_instance_valid(heap):
-			(heap as Node).queue_free())
+	# 重置可能发生在堆下沉期间。绑定堆的生命周期，不把已释放的堆捕获到回调里。
+	var heap_id := 0
+	if heap != null and is_instance_valid(heap):
+		heap_id = (heap as Node).get_instance_id()
+		tw.bind_node(heap as Node)
+	tw.tween_callback(_retire_heap.bind(b,heap_id,_heap_epoch))
+
+
+func _retire_heap(b: int, heap_id: int, epoch: int) -> void:
+	if epoch != _heap_epoch:
+		return
+	world.call("rubble_clear", b)
+	if heap_id != 0 and is_instance_id_valid(heap_id):
+		var pile := instance_from_id(heap_id) as MultiMeshInstance3D
+		if pile != null:
+			var mm := pile.multimesh
+			pile.hide()
+			pile.multimesh = null
+			pile.queue_free()
+			if mm != null and mm.instance_count <= 8192:
+				var bucket: Array = _heap_pool.get(mm.instance_count, [])
+				if bucket.size() < (1 if dk.low_memory else 2):
+					bucket.append(mm)
+					_heap_pool[mm.instance_count] = bucket
 
 
 func _process(dt: float) -> void:
@@ -381,14 +512,18 @@ func _process(dt: float) -> void:
 func _tick(dt: float) -> void:
 	# 瓦砾堆分帧搭（所有在塌的楼共用一份预算）
 	var th := Time.get_ticks_usec()
-	var deadline := th + (HEAP_BUDGET_US if dk.tier == 0 else HEAP_BUDGET_US * 3 / 5)
-	for b: int in _live.keys():
-		var s0: Dictionary = _live[b]
-		if bool(s0["anim"]) and not bool((s0["hb"] as Dictionary)["made"]):
-			_heap_step(b, s0, deadline)
-			if Time.get_ticks_usec() >= deadline:
-				break
-	stats["heap_max_us"] = maxi(int(stats["heap_max_us"]), Time.get_ticks_usec() - th)
+	# PF-182：瓦砾和爆破、上传共用整帧预算。返回 0 是这一帧要截断楼，整段让开（瓦砾计划一次至少会做一行）
+	var deadline := dk.deco_until(HEAP_BUDGET_US if dk.tier == 0 else HEAP_BUDGET_US * 3 / 5)
+	if deadline > 0:
+		for b: int in _live.keys():
+			var s0: Dictionary = _live[b]
+			if bool(s0["anim"]) and not bool((s0["hb"] as Dictionary)["made"]):
+				_heap_step(b, s0, deadline)
+				if Time.get_ticks_usec() >= deadline:
+					break
+	var heap_us := Time.get_ticks_usec() - th
+	dk.deco_done(heap_us)
+	stats["heap_max_us"] = maxi(int(stats["heap_max_us"]), heap_us)
 	for b: int in _live.keys():
 		var s: Dictionary = _live[b]
 		if not bool(s["anim"]):
@@ -426,8 +561,11 @@ func _heap_step(b: int, s: Dictionary, deadline: int) -> void:
 	var cz: PackedInt32Array = plan["z"]
 	var n := base.size()
 	var i := int(hb["i"])
+	# 字典里先松手，否则一写就把已经搭好的几十万个数整份复制一遍，每帧一次
 	var buf: PackedFloat32Array = hb["buf"]
+	hb["buf"] = null
 	var cnt := int(hb["cnt"])
+	var o := cnt * 16
 	var keep := float(hb["keep"])
 	var heap_h := float(s["heap_h"])
 	var col: Color = (d.get("b_col") as PackedColorArray)[b]
@@ -456,7 +594,26 @@ func _heap_step(b: int, s: Dictionary, deadline: int) -> void:
 			if r > 0.93:
 				c = Color(0.35, 0.33, 0.3)
 			# MultiMesh 缓冲：每个实例 3×4 变换（按行）+ 颜色 4 个数
-			buf.append_array([bs.x.x, bs.y.x, bs.z.x, px, bs.x.y, bs.y.y, bs.z.y, y, bs.x.z, bs.y.z, bs.z.z, pz, c.r, c.g, c.b, c.a])
+			# 成倍预留、按位写，不为每块拼一个临时数组
+			if o + 16 > buf.size():
+				buf.resize(maxi(buf.size() * 2, 4096))
+			buf[o] = bs.x.x
+			buf[o + 1] = bs.y.x
+			buf[o + 2] = bs.z.x
+			buf[o + 3] = px
+			buf[o + 4] = bs.x.y
+			buf[o + 5] = bs.y.y
+			buf[o + 6] = bs.z.y
+			buf[o + 7] = y
+			buf[o + 8] = bs.x.z
+			buf[o + 9] = bs.y.z
+			buf[o + 10] = bs.z.z
+			buf[o + 11] = pz
+			buf[o + 12] = c.r
+			buf[o + 13] = c.g
+			buf[o + 14] = c.b
+			buf[o + 15] = c.a
+			o += 16
 			cnt += 1
 	hb["i"] = i
 	hb["buf"] = buf
@@ -470,14 +627,22 @@ func _heap_step(b: int, s: Dictionary, deadline: int) -> void:
 func _make_heap(b: int, buf: PackedFloat32Array, cnt: int, heap_h: float) -> Node3D:
 	if cnt == 0:
 		return null
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var bm := BoxMesh.new()
-	bm.size = Vector3.ONE
-	mm.mesh = bm
-	mm.instance_count = cnt
+	# 池按二次幂分档，实例可见数仍等于原计划，尾部填零避免复用上一栋的碎块。
+	var cap := maxi(64, nearest_po2(cnt)) if cnt <= 8192 else cnt
+	var bucket: Array = _heap_pool.get(cap, [])
+	var mm: MultiMesh
+	if bucket.is_empty():
+		mm = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _heap_mesh
+		mm.instance_count = cap
+	else:
+		mm = bucket.pop_back()
+		stats["heap_reused"] = int(stats.get("heap_reused", 0)) + 1
+	buf.resize(cap * 16)
 	mm.buffer = buf
+	mm.visible_instance_count = cnt
 	var heap := MultiMeshInstance3D.new()
 	heap.multimesh = mm
 	heap.material_override = Cel.flat(Color(1.0, 1.0, 1.0), {"vcol": true})

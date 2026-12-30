@@ -299,6 +299,78 @@ def _str_list(raw, key, tag, errors):
     return list(value)
 
 
+# 同一张地图的烘焙器、调试入口和 Godot 导入缓存都依赖原始路径。只改变导出归属，
+# 不复制源资源、不改 UID。各片都是独立根包，依赖表不能把未启用的表现带回核心。
+SHIBUYA = "map_shibuya"
+SHIBUYA_PARTS = ("map_shibuya_ext", "map_shibuya_life", "map_shibuya_hero",
+                 "map_shibuya_kit", "map_shibuya_bay", "map_shibuya_port")
+
+# PF-182：hb_* 贴图和晴湾数据按读取方分片，联机核心房只取第一行。新增 hb_* 必须在这里登记，漏登记直接报错，
+# 否则会默默进核心包，再次把核心包撑过单包上限。名字不带后缀，手机小图 <名字>_s 跟着原图走。
+SHIBUYA_ART = {
+    SHIBUYA: "center crosslight channel parlor swatches roadbed ruts passage grain market",
+    "map_shibuya_hero": "metal neon walk_poster walk_shop walk_sign",
+    "map_shibuya_life": "labels spoke motor cargo",
+    "map_shibuya_kit": "kit botany bill inlay wards goods petals machi cliff south seal strand deciduous field air ridge port bounce_map",
+    "map_shibuya_bay": "arcadia bays folio festival isle park platform gardens bloom coast way zones lanes tidelight terminal",
+    "map_shibuya_port": "girder hama incline iris tide grove spring stock bv_canopy bv_signs",
+}
+SHIBUYA_ART_OWNER = {f"hb_{key}": pid for pid, keys in SHIBUYA_ART.items() for key in keys.split()}
+# 联机核心房也读 hb_retail（门面边界）、hb_spans（远处停车外壳）、hb_grade（地面合批），这三份留在核心。
+SHIBUYA_DATA = {
+    "map_shibuya_life": ["life.bin", "urban_drive.bin"],
+    "map_shibuya_hero": ["walk.bin"],
+    "map_shibuya_bay": ["haru_dress.bin", "haru_finish.bin", "hb_boulevard.bin", "hb_caps.bin", "hb_center.bin", "hb_city.bin",
+                        "hb_fair.bin", "hb_festival.bin", "hb_field.bin", "hb_girder.bin", "hb_hama.bin", "hb_hills.bin",
+                        "hb_incline.bin", "hb_kerb.bin", "hb_lod.bin", "hb_platform.bin", "hb_plaza.bin", "hb_rim.bin",
+                        "hb_summit.bin", "hb_tide.bin", "hb_trails.bin"],
+}
+SHIBUYA_DATA_OWNER = {f"data/{name}": pid for pid, names in SHIBUYA_DATA.items() for name in names}
+
+
+def shibuya_owner(rel):
+    if rel in SHIBUYA_DATA_OWNER:
+        return SHIBUYA_DATA_OWNER[rel]
+    if rel.startswith("textures/hb_"):
+        return SHIBUYA_ART_OWNER.get(Path(rel).stem.removesuffix("_s"), "")
+    if rel.startswith("textures/cl_"):
+        return "map_shibuya_life"
+    if rel.startswith(("textures/hr_trim", "textures/hr_sign", "textures/hr_shop")):
+        return "map_shibuya_hero"
+    if rel.startswith(("textures/ce_", "textures/mc_", "textures/co_", "textures/cu_")):
+        return "map_shibuya_ext"
+    return SHIBUYA
+
+
+def split_shibuya(packs, errors):
+    if SHIBUYA not in packs:
+        return
+    core = packs[SHIBUYA]
+    for pid in SHIBUYA_PARTS:
+        part = packs.get(pid)
+        if not part or part["deps"] or part["files"] != [PACK_FILE]:
+            errors.append(f"{pid}：缺少分片声明，或出现额外依赖、重复的烘焙源")
+            return
+        part["source_dir"] = core["dir"]
+    original = core["files"]
+    core["files"] = []
+    for rel in original:
+        owner = shibuya_owner(rel)
+        if not owner:
+            errors.append(f"map_shibuya/{rel}：没有登记归哪个分片，先补 web_release_check.py 的 SHIBUYA_ART")
+            continue
+        packs[owner]["files"].append(rel)
+    for pid in SHIBUYA_PARTS:
+        part = packs[pid]
+        required = [f"data/{name}" for name in SHIBUYA_DATA.get(pid, [])]
+        if (len(part["files"]) <= 1 or len(part["files"]) > PACK_FILE_LIMIT
+                or sorted(part["required"]) != sorted(required) or not set(required).issubset(part["files"])):
+            errors.append(f"{pid}：分片为空、超限或必取文件不符")
+    stray = sorted(set(core["required"]) & set(SHIBUYA_DATA_OWNER))
+    if stray:
+        errors.append(f"map_shibuya：{', '.join(stray)} 只能由所属分片按需获取")
+
+
 def scan_content(project):
     """扫工程里的 content/<包>/，返回 (packs, errors, warnings)。
     packs[id] = {id, dir, deps, required, warmup, kind, map_version, files}；files 是相对包目录的源文件
@@ -363,13 +435,15 @@ def scan_content(project):
                 errors.append(f"{tag}：{rel} 不在固定子目录（{' / '.join(SUBDIRS)}）里")
                 continue
             files.append(rel)
-        if len(files) > PACK_FILE_LIMIT:
-            errors.append(f"{tag}：源文件 {len(files)} 个，超过单包上限 {PACK_FILE_LIMIT}（按片区拆包，或把区块小文件合并）")
         packs[pid] = {
             "id": pid, "dir": pack_dir, "deps": deps, "required": required, "warmup": warmup,
             "kind": kind, "map_version": map_version, "files": files,
         }
+    split_shibuya(packs, errors)
+    # 涩谷的烘焙源集中在一个目录，上限按拆开后每个包实际带的文件算。
     for pid, pack in packs.items():
+        if len(pack["files"]) > PACK_FILE_LIMIT:
+            errors.append(f"content/{pid}：源文件 {len(pack['files'])} 个，超过单包上限 {PACK_FILE_LIMIT}（按片区拆包，或把区块小文件合并）")
         for dep in pack["deps"]:
             if dep not in packs:
                 errors.append(f"content/{pid}：依赖的内容包 {dep} 不存在")
@@ -699,6 +773,20 @@ def validate_manifest(manifest, export_dir):
                            if p.is_file() and p.relative_to(base).as_posix() not in listed)
             if extra:
                 notes.append(f"{pid}：版本目录里有 {len(extra)} 个清单外的文件（不会被下载）：{', '.join(extra[:3])}")
+    # 单独校验模块目录，避免清单仅有可用核心就把残缺的全量包当成完整站点。
+    # 任一分片或版本表仍在，都要校验核心，避免删掉核心本身后绕过校验。
+    group = {SHIBUYA, *SHIBUYA_PARTS}
+    if group.intersection(packs) or "shibuya_versions" in manifest:
+        versions = manifest.get("shibuya_versions")
+        if not isinstance(versions, dict) or set(versions) != group:
+            problems.append("涩谷分片版本表不完整")
+        else:
+            for pid in sorted(group):
+                part = packs.get(pid)
+                if not isinstance(part, dict) or versions[pid] != part.get("version"):
+                    problems.append(f"{pid}：涩谷分片缺失或版本不一致")
+                elif pid != SHIBUYA and (part.get("deps") or part.get("kind") != ("mixed" if pid in SHIBUYA_DATA else "pck")):
+                    problems.append(f"{pid}：分片不能依赖其他包，类型须匹配")
     cyclic = find_cycles(graph)
     if cyclic:
         problems.append(f"依赖成环：{', '.join(cyclic)}")

@@ -261,7 +261,7 @@ static func _half_meshes(hero: Node3D) -> Dictionary:
 	return out
 
 
-static func _build_meshes(m: Dictionary) -> Dictionary:
+static func _build_meshes(m: Dictionary, horn_only := false) -> Dictionary:
 	var out := {}
 	var hb: AABB = m["head"]
 	var ub: AABB = m["upper"]
@@ -291,6 +291,9 @@ static func _build_meshes(m: Dictionary) -> Dictionary:
 	_prism(st, gem - Vector3(0, 0.05, 0) * hs, gem, 0.01, 0.05 * hs, 0.01, 0.03 * hs, Vector3(0, 0, -1), Vector2(0.8, 1.0), Vector2(0.6, 1.0), 0.0)
 	_prism(st, gem, gem + Vector3(0, 0.05, 0) * hs, 0.05 * hs, 0.01, 0.03 * hs, 0.01, Vector3(0, 0, -1), Vector2(1.0, 0.8), Vector2(1.0, 0.6), 0.0)
 	out["horn"] = st.commit()
+	# 独立预热只把龙角交给材质样本。其余五件会在这里建完立刻丢弃，真实挂件仍按英雄体型建全套。
+	if horn_only:
+		return out
 
 	# ---- 上躯干：肩头三层往外下方叠的龙鳞（宽、尖，根深尖亮）+ 背脊一排往后扬的龙鳍
 	st = _begin()
@@ -374,47 +377,75 @@ static func _prism(st: SurfaceTool, a: Vector3, b: Vector3, wa: float, wb: float
 			up = Vector3.FORWARD - d * d.z
 	up = up.normalized()
 	var side := d.cross(up).normalized()
-	var ca: Array[Vector3] = []
-	var cb: Array[Vector3] = []
-	for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-		ca.append(a + side * q.x * wa * 0.5 + up * q.y * ha * 0.5)
-		cb.append(b + side * q.x * wb * 0.5 + up * q.y * hb * 0.5)
-	# 四个侧面
+	# 六面共用八个角。描边方向由角与所属端的中轴决定，按角求一次，避免每个三角形重复归一化。
+	const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
+	const FACES := [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [3, 2, 1, 0], [4, 5, 6, 7]]
+	var p: Array[Vector3] = []
+	p.resize(8)
+	var tangents: Array[Plane] = []
+	tangents.resize(8)
 	for i in 4:
-		var j := (i + 1) % 4
-		_quad(st, [ca[i], ca[j], cb[j], cb[i]], [a, a, b, b], [shade.x, shade.x, shade.y, shade.y], [glow.x, glow.x, glow.y, glow.y], acc)
-	# 两个端面
-	_quad(st, [ca[3], ca[2], ca[1], ca[0]], [a, a, a, a], [shade.x, shade.x, shade.x, shade.x], [glow.x, glow.x, glow.x, glow.x], acc)
-	_quad(st, [cb[0], cb[1], cb[2], cb[3]], [b, b, b, b], [shade.y, shade.y, shade.y, shade.y], [glow.y, glow.y, glow.y, glow.y], acc)
+		var q: Vector2 = CORNERS[i]
+		p[i] = a + side * q.x * wa * 0.5 + up * q.y * ha * 0.5
+		p[i + 4] = b + side * q.x * wb * 0.5 + up * q.y * hb * 0.5
+		tangents[i] = _outline_tangent(p[i] - a)
+		tangents[i + 4] = _outline_tangent(p[i + 4] - b)
+	var ua := Vector2(shade.x, glow.x)
+	var ub := Vector2(shade.y, glow.y)
+	var uv: Array[Vector2] = [ua, ua, ua, ua, ub, ub, ub, ub]
+	# 轴心参与翻面判定，保留原加法顺序，尤其不能把端面的轴心直接换成端点近似。
+	var mid := (a + a + b + b) * 0.25
+	for i in 4:
+		_face(st, p, FACES[i], mid, tangents, uv, acc)
+	_face(st, p, FACES[4], (a + a + a + a) * 0.25, tangents, uv, acc)
+	_face(st, p, FACES[5], (b + b + b + b) * 0.25, tangents, uv, acc)
 
 
+static func _outline_tangent(out: Vector3) -> Plane:
+	# 尖端可能落在中轴上，此时仍需按各自面法线描边，先以零距离标记，不能复用邻面的法线。
+	if out.length_squared() > 1e-10:
+		return Plane(out.normalized(), 1.0)
+	return Plane()
+
+
+# 赤棘血池等单独提交四边形，仍接受逐角的轴与色阶，沿用锥台同一套绕序与退化面处理。
 static func _quad(st: SurfaceTool, p: Array, axis: Array, sh: Array, gl: Array, acc: float) -> void:
-	var p0: Vector3 = p[0]
-	var p1: Vector3 = p[1]
-	var p2: Vector3 = p[2]
-	var p3: Vector3 = p[3]
+	const FACE := [0, 1, 2, 3]
+	var tangents: Array[Plane] = []
+	var uv: Array[Vector2] = []
+	for i in 4:
+		tangents.append(_outline_tangent(p[i] - axis[i]))
+		uv.append(Vector2(sh[i], gl[i]))
+	var ax: Vector3 = (axis[0] + axis[1] + axis[2] + axis[3]) * 0.25
+	_face(st, p, FACE, ax, tangents, uv, acc)
+
+
+static func _face(st: SurfaceTool, p: Array, face: Array, ax: Vector3, tangents: Array[Plane], uv: Array[Vector2], acc: float) -> void:
+	var p0: Vector3 = p[face[0]]
+	var p1: Vector3 = p[face[1]]
+	var p2: Vector3 = p[face[2]]
+	var p3: Vector3 = p[face[3]]
 	var n: Vector3 = (p1 - p0).cross(p3 - p0)
 	if n.length_squared() < 1e-14:
 		n = (p2 - p1).cross(p0 - p1)
 	# 朝外：法线应背离中轴
 	var ctr: Vector3 = (p0 + p1 + p2 + p3) * 0.25
-	var ax: Vector3 = (axis[0] + axis[1] + axis[2] + axis[3]) * 0.25
 	var flip: bool = n.dot(ctr - ax) < 0.0
 	if flip:
 		n = -n
 	n = n.normalized() if n.length_squared() > 1e-14 else Vector3.UP
-	var order := [0, 1, 2, 0, 2, 3]
-	if not flip:
-		order = [0, 2, 1, 0, 3, 2]
+	# 同一面的两个三角形沿用同一法线与金饰标记。制网器会继承上次设置，只在切面时写一次。
+	const FRONT := [0, 1, 2, 0, 2, 3]
+	const BACK := [0, 2, 1, 0, 3, 2]
+	var order := FRONT if flip else BACK
+	st.set_normal(n)
+	st.set_uv2(Vector2(acc, 0.0))
 	for k: int in order:
-		var v: Vector3 = p[k]
-		var out: Vector3 = v - (axis[k] as Vector3)
-		out = out.normalized() if out.length_squared() > 1e-10 else n
-		st.set_normal(n)
-		st.set_tangent(Plane(out.x, out.y, out.z, 1.0))
-		st.set_uv(Vector2(sh[k], gl[k]))
-		st.set_uv2(Vector2(acc, 0.0))
-		st.add_vertex(v)
+		var i: int = face[k]
+		var tangent := tangents[i]
+		st.set_tangent(tangent if tangent.d != 0.0 else Plane(n, 1.0))
+		st.set_uv(uv[i])
+		st.add_vertex(p[i])
 
 
 # ---------------------------------------------------------------- 预热
@@ -422,11 +453,12 @@ static func _quad(st: SurfaceTool, p: Array, axis: Array, sh: Array, gl: Array, 
 ## 着色器预热：一条实体神龙（带描边）、一条灵体、一套半龙挂件（材质各一个）
 static func warm_nodes() -> Array:
 	var out: Array = []
-	var solid := make_serpent(3.0)
-	out.append(solid)
-	var ghost := make_serpent(3.0)
-	ghost.call("set_look", false, 0.35)
-	out.append(ghost)
+	# 两件样本按原顺序分别提交，彼此不共享可写材质，逐件绘制完就能释放对应的一对。
+	for look in [Serpent.WarmLook.SOLID, Serpent.WarmLook.GHOST]:
+		var sample := Serpent.new(look)
+		sample.name = "ShenLong"
+		sample.length_m = 3.0
+		out.append(sample)
 	var holder := Node3D.new()
 	holder.name = "DragonHalfWarm"
 	var mat := ShaderMaterial.new()
@@ -437,8 +469,9 @@ static func warm_nodes() -> Array:
 	_apply_pal(mat, false)
 	mat.set_shader_parameter("fade", 1.0)
 	line.set_shader_parameter("fade", 1.0)
+	# 沿用同一套头部尺寸和制网逻辑，避免预热与正式龙角的顶点属性不一致。
 	var mm := _build_meshes({"head": AABB(Vector3(-0.3, 0.0, -0.28), Vector3(0.6, 0.62, 0.56)),
-		"upper": AABB(Vector3(-0.24, 0.0, -0.12), Vector3(0.48, 0.32, 0.27)), "hand": 0.09, "sh": Vector3(0.24, 0.26, 0.0)})
+		"upper": AABB(Vector3(-0.24, 0.0, -0.12), Vector3(0.48, 0.32, 0.27)), "hand": 0.09, "sh": Vector3(0.24, 0.26, 0.0)}, true)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mm["horn"]
 	mi.material_override = mat

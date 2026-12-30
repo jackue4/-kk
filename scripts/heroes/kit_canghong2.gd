@@ -12,6 +12,8 @@ const CgFx := preload("res://scripts/heroes/cg_fx.gd")
 const CamGlide := preload("res://scripts/heroes/cam_glide.gd")
 const CgM1 := preload("res://scripts/heroes/cg_m1.gd")      # 2026-12-14 M1 四段的编排器
 const Wave := preload("res://scripts/heroes/cg_wave.gd")
+const ChargeFx := preload("res://scripts/weapon_skin/charge_fx.gd")      # 蓄力时脚下的气旋
+const Yin := preload("res://scripts/heroes/cg_yin.gd")      # 觉醒的蓄力「阴魔斩」
 const UltCine := preload("res://scripts/heroes/cg_ult_cine.gd")
 const AwakenCine := preload("res://scripts/awaken_cine.gd")
 const NSlash := preload("res://scripts/narmaya_slash.gd")
@@ -79,15 +81,15 @@ const E_SWING_AW: Array = [[1.0, 0.0], [1.0, 0.12], [0.7, 0.75], [-0.75, -0.7], 
 const E_WIN := 1.2            # 放完一下之后这么久之内可以接下一下；过了这一串就算完、冷却开始转
 const E_GAP := 0.18           # 两下之间最少隔这么久
 const NUM: Array[String] = ["", "一", "二", "三", "四", "五", "六"]
-## 蓄力放的光刀（2026-11-25 第五轮）：平时一道青白的光刀；觉醒 = 一道巨大的血刃，一路把空气劈开（用户给了两张参考图）。
-## 蓄得越久越大、越疼；蓄过半破防。松手时的方向决定这一刀怎么斜、把人往哪打（照旧：平 / 上挑 / 下劈）
+## 蓄力（按住「攻」，2026-12-28 恢复）：平时一道青白的光刀，打中第一个人炸开；觉醒 = 阴魔斩（cg_yin.gd），一路贯穿、在目标身后炸开。
+## 蓄得越久越大、越疼；蓄过半破防。松手时的方向决定把人往哪打（平 / 上挑 / 下劈）。数和服务端 canghong_hits.ts 的 light 是一对
 const CS_MOVE := {"fwd": "cg_cs_f", "up": "cg_cs_u", "down": "cg_cs_d"}
 const CS_SWING := {"fwd": [1.0, 0.06], "up": [0.25, 1.0], "down": [-0.2, -1.0]}
 const CS_DMG := 1.2           # 平时：1.2 + 1.0 × 蓄力
 const CS_DMG_K := 1.0
-const CS_DMG_AW := 1.6        # 觉醒：1.6 + 1.4 × 蓄力（贯穿）
+const CS_DMG_AW := 1.6        # 觉醒：1.6 + 1.4 × 蓄力
 const CS_DMG_AW_K := 1.4
-const FX_CS := 50             # 蓄力的光刀 / 血刃：pos 起点，dir 方向，roll = 蓄力 0~1 的百分数 + 100 × 方向（0 平 1 上 2 下）+ 1000 × 觉醒
+const FX_CS := 50             # 蓄力放出去的那一道：pos 起点，dir 方向，roll = 蓄力 0~1 的百分数 + 100 × 方向（0 平 1 上 2 下）+ 1000 × 觉醒 + 10000 × 射程（米，觉醒的才有）
 ## 联机画面号
 const FX_ARC := 40            # 一道弧光：roll = 预设序号（+0.5 = 觉醒的大号）+ 100 × 刀的品质档（2026-12-04）
 const FX_RIFT := 41           # 裂空 / 天裂：pos = 裂开的位置，roll 1 = 天裂
@@ -128,11 +130,13 @@ var _e_aw := false                       # 这一串是不是觉醒的
 var _e_win := 0.0
 var _e_gap := 0.0
 var _e_buf := 0.0
+var _cs_k := 0.0                         # 这一记蓄力蓄了几成
+var _cs_kind := "fwd"
+var _chg: Node3D = null                  # 正按着的蓄力气旋
+var _yin: Node3D = null                  # 正按着的阴魔斩
 var _blade_em := Color.WHITE
 var _blade_saved := false
 var _cine: Node = null
-var _cs_k := 0.0                         # 这一记蓄力蓄了几成
-var _cs_kind := "fwd"
 var _m1: Node = null                     # M1 这一段的编排器（heroes/cg_m1.gd）
 var _m1_list: Array = []                 # 还在放的编排器（上一段的收尾画面和这一段的叠着放）
 var _m1_side := 1.0                      # 二段绕到对手哪一侧（左右轮着来）
@@ -376,15 +380,36 @@ func _cast(i: int, aw: bool) -> bool:
 	return false
 
 
-# ---------- 蓄力：放一道飞出去的光刀 / 血刃 ----------
+# ---------- 蓄力：光刀 / 阴魔斩 ----------
 
-## air_melee 松开蓄力时来问（k = 蓄了几成 0~1，kind = fwd / up / down）：接了返回 true，这一下就不走老的冲过去重击
+## air_melee 松开蓄力时来问（k = 蓄了几成 0~1，kind = fwd / up / down）
 func on_charge_release(k: float, kind: String) -> bool:
 	var air := player.air
 	_cs_k = clampf(k, 0.0, 1.0)
 	_cs_kind = kind if CS_MOVE.has(kind) else "fwd"
 	var tv: Variant = air.target      # 可能已经被释放了（怪死了）：先验有效
 	return air.kit_move(str(CS_MOVE[_cs_kind]), (tv as Node3D) if is_instance_valid(tv) else null, false, true)
+
+
+## 按住的时候剑前面聚着的血瞳：蓄着就跟着长，松手收紧，被打断就散
+func _yin_tick() -> void:
+	var air := player.air
+	var on: bool = air.state == air.A.CHARGE
+	var held := on and _awake()
+	_chg = ChargeFx.step(_chg, player, ChargeFx.Kind.SWORD_AW if _awake() else ChargeFx.Kind.SWORD, on, air.charge_k(), ChargeFx.lost(air.state, air.A))
+	if not is_instance_valid(_yin):
+		_yin = null
+	if held:
+		if _yin == null and HeroFx.ok():
+			_yin = Yin.hold(player)
+		if _yin != null:
+			_yin.call("charge", air.charge_k())
+	elif _yin != null:
+		if air.state == air.A.ATTACK and str(air.move_id).begins_with("cg_cs_"):
+			_yin.call("wind")
+		else:
+			_yin.call("abort")
+			_yin = null
 
 
 static func cs_swing(d: Vector3, kind: String) -> Vector3:
@@ -403,86 +428,90 @@ func _cs_proj(t: Node3D) -> void:
 	var kind := _cs_kind
 	var c := player.center()
 	var d := aim_dir(t)
-	var col := _col()
-	var swing := cs_swing(d, kind)
 	stat["cs"] = int(stat["cs"]) + 1
 	var from := c + d * 1.6
-	cs_fx(from, d, swing, k, aw, col)
-	cs_wave(from, d, swing, k, aw, col, player, _cs_hit.bind(k, kind, aw, d))
-	HeroFx.send(player, FX_CS, from, d, roundf(k * 99.0) + 100.0 * float(["fwd", "up", "down"].find(kind)) + (1000.0 if aw else 0.0))
-	Vfx.glint(_blade_tip(), Color.WHITE, 1.2)
-	air._warp(c + d * 2.5, 1.2 + 1.0 * k)
+	var roll := roundf(k * 99.0) + 100.0 * float(["fwd", "up", "down"].find(kind))
 	var cam := player.cam
+	if aw:
+		var dist: float = Yin.reach_of(from, d, t)
+		if HeroFx.ok():
+			if not is_instance_valid(_yin):
+				_yin = Yin.hold(player)
+			_yin.set("on_hit", _cs_hit.bind(k, kind, aw, d))
+			_yin.set("wreck", 1.9 + 0.6 * k)
+			_yin.call("launch", from, d, dist, k)
+			_yin = null
+		roll += 1000.0 + 10000.0 * roundf(dist)
+	else:
+		var col := _col()
+		var swing := cs_swing(d, kind)
+		cs_fx(from, d, swing, k, col)
+		cs_wave(from, d, swing, k, col, player, _cs_hit.bind(k, kind, aw, d))
+		air._warp(c + d * 2.5, 1.2 + 1.0 * k)
+		Sfx.play("sword_cleave", 1.0, 1.0)
+	HeroFx.send(player, FX_CS, from, d, roll)
+	Vfx.glint(_blade_tip(), Color.WHITE, 1.2)
 	cam.fov_punch(7.0 + 6.0 * k)
 	cam.add_trauma((0.4 if aw else 0.28) + 0.2 * k)
 	cam.kick_rush(0.7)
-	if aw:
-		cam.impact(0.3)
-	Sfx.play("sword_cleave", 1.0, 0.92 if aw else 1.0)
-	if aw:
-		Sfx.play("cut_burst", -5.0, 0.7)
-		# 贴着地放的：沿着血刃飞出去的方向把地犁开一段
-		var a := c + d * 3.0
-		var b := c + d * (16.0 + 14.0 * k)
-		if a.y - floor_y(a) < 5.0:
-			trench(Vector3(a.x, minf(a.y, floor_y(a) + 0.5), a.z), Vector3(b.x, minf(b.y, floor_y(b) + 0.5), b.z), 1.4, 1.2)
 
 
-## 出手那一下的画面：身前一道大弧 + 一圈立着的空间波动；血刃再加一圈黑红的气浪
-static func cs_fx(from: Vector3, d: Vector3, swing: Vector3, k: float, aw: bool, col: Color) -> void:
+## 平时的光刀出手那一下：身前一道大弧 + 一圈立着的空间波动
+static func cs_fx(from: Vector3, d: Vector3, swing: Vector3, k: float, col: Color) -> void:
 	if not HeroFx.ok():
 		return
-	var r := (5.0 + 2.5 * k) if aw else (3.2 + 1.0 * k)
-	CgFx.slash(from - d * 1.2, d, swing, r, 160, col, aw, 0.3)
-	CgFx.air_split(from, d, r * 0.7, col, aw, aw)
-	CgFx.needles(from, d, 3, col, aw, r * 1.2, 0.35, 0.09, 14)
+	var r := 3.2 + 1.0 * k
+	CgFx.slash(from - d * 1.2, d, swing, r, 160, col, false, 0.3)
+	CgFx.air_split(from, d, r * 0.7, col, false, false)
+	CgFx.needles(from, d, 3, col, false, r * 1.2, 0.35, 0.09, 14)
 
 
-## 飞出去的那一道。平时：一道青白光刀，飞 50 米，打中第一个人炸开；觉醒：巨大的血刃（半径 5 ~ 7.5 米、外面裹着暗红的影），
-## 飞 75 米、贯穿、越飞越大，每隔几米把空气劈开一圈（cg_fx.air_split）
-static func cs_wave(from: Vector3, d: Vector3, swing: Vector3, k: float, aw: bool, col: Color, who: Node3D, cb: Callable) -> void:
+## 平时的光刀：飞 50 米，打中第一个人炸开。只在打中的地方崩一小块浅坑（用户：「未觉醒的蓄力刀光效果太强了……可以弱化一半」）
+static func cs_wave(from: Vector3, d: Vector3, swing: Vector3, k: float, col: Color, who: Node3D, cb: Callable) -> void:
 	if not HeroFx.ok():
 		return
 	var w: Node3D = Wave.new()
-	var r := (5.0 + 2.5 * k) if aw else (2.8 + 1.2 * k)
+	var r := 2.8 + 1.2 * k
 	w.set("dir", d)
 	w.set("swing", swing)
-	w.set("aw", aw)
 	w.set("big", true)
 	w.set("col", col)
-	w.set("pierce", aw)
 	w.set("radius", r)
-	w.set("hit_r", 1.0 + r * (0.5 if aw else 0.3))
-	w.set("speed", 54.0 if aw else 58.0)
-	w.set("reach", 75.0 if aw else 50.0)
-	w.set("split", 2 if aw else 1)
-	w.set("ring_gap", 4.0 if aw else 6.0)
-	w.set("ring_r", r * (0.9 if aw else 0.8))
-	w.set("smoke", aw)
-	w.set("skim", aw)
-	w.set("grow_far", 1.5 if aw else 1.0)
+	w.set("hit_r", 1.0 + r * 0.3)
+	w.set("speed", 58.0)
+	w.set("reach", 50.0)
+	w.set("split", 1)
+	w.set("ring_gap", 6.0)
+	w.set("ring_r", r * 0.8)
 	w.set("skip", who)
 	w.set("on_hit", cb)
-	w.set("clash_k", k)       # 能和迎面来的另一道蓄力刀光对冲（cg_wave._meet → cg_clash.gd）
-	# 场景破坏：血刃一路把碰到的方块打碎（贴着地犁过去，力度拉满）；平时的光刀只在打中的地方崩一小块浅坑
-	# （第一版平时的也很猛，用户：「未觉醒的蓄力刀光效果太强了……可以弱化一半，觉醒的刀光可以强一点」）
-	w.set("wreck", (1.9 + 0.6 * k) if aw else (0.45 + 0.25 * k))
-	w.set("wreck_rk", 1.0 if aw else 0.5)
-	w.set("wreck_shallow", not aw)
-	w.set("wreck_path", aw)
-	if who != null and who.get("kit") != null and (who.get("kit") as Node).has_method("on_wave_clash"):
-		w.set("on_clash", Callable(who.get("kit"), "on_wave_clash"))
-	if who != null and not aw:
+	w.set("wreck", 0.45 + 0.25 * k)
+	w.set("wreck_rk", 0.5)
+	w.set("wreck_shallow", true)
+	w.set("wreck_path", false)
+	if who != null:
 		w.set("floor_fn", func(p: Vector3) -> float: return HeroFx.floor_y(who, p))
 	w.position = from
 	Vfx.root.add_child(w)
 
 
-## 我放的那一道和对面的一道顶上了（强度一样）：镜头和黑白帧给我
-func on_wave_clash(cl: Node) -> void:
-	stat["cs_clash"] = int(stat.get("cs_clash", 0)) + 1
-	if is_instance_valid(player) and not player.dead and AwakenCine.enabled:
-		cl.call("attach", player)
+## 别人放的 / 联机里自己放的：只画。roll 见 FX_CS；held = 自己手里按着的那颗血瞳，接着它飞出去
+static func cs_show(pos: Vector3, dir: Vector3, roll: float, col: Color, held: Node3D = null) -> void:
+	if not HeroFx.ok():
+		return
+	var ck := clampf(fmod(roll, 100.0) / 99.0, 0.0, 1.0)
+	if fmod(roll, 10000.0) >= 1000.0:
+		var dist := floorf(roll / 10000.0)
+		if dist < 1.0:
+			dist = Yin.REACH0
+		if is_instance_valid(held):
+			held.call("launch", pos, dir, dist, ck)
+		else:
+			Yin.fly(pos, dir, dist, ck)
+		return
+	var csw := cs_swing(dir, ["fwd", "up", "down"][clampi(int(fmod(roll, 1000.0) / 100.0), 0, 2)])
+	cs_fx(pos, dir, csw, ck, col)
+	cs_wave(pos, dir, csw, ck, col, null, Callable())
 
 
 func _cs_hit(e: Node3D, pos: Vector3, k: float, kind: String, aw: bool, d: Vector3) -> void:
@@ -506,8 +535,6 @@ func _cs_hit(e: Node3D, pos: Vector3, k: float, kind: String, aw: bool, d: Vecto
 	if pos.distance_to(player.center()) < 60.0:
 		player.cam.add_trauma(0.4)
 		Combat.hitstop(0.08 + 0.05 * k)
-	if aw:
-		CgFx.wave_hit(pos, d, cs_swing(d, kind), _col(), true, true)
 	if e.has_method("is_launched") and bool(e.call("is_launched")):
 		air._on_launch(e, kind, pos, kd, 0.12)
 
@@ -677,6 +704,7 @@ func _wave_hit(e: Node3D, pos: Vector3, k: int, aw: bool, last: bool, d: Vector3
 func _tick(dt: float) -> void:
 	var air := player.air
 	var st: int = air.state
+	_yin_tick()
 	if not _m1_list.is_empty() or _glide.busy() or CamGlide.closing(player) or (st == air.A.ATTACK and CamGlide.boss_fight(player)):
 		_m1_tick(dt)
 	if _dbg:
@@ -684,7 +712,7 @@ func _tick(dt: float) -> void:
 		if s != _dbg_last:
 			_dbg_last = s
 			print("[cg] %.2f %s t=%.2f gj=%s/%.2f marks=%d det=%d" % [Time.get_ticks_msec() * 0.001, s, float(air.get("_t")), str(_gj_on), _gj_t, int(stat["marks"]), int(stat["det"])])
-	var hurt := st == air.A.HURT or st == air.A.BLOWN or st == air.A.CRUSH or st == air.A.DOWN or st == air.A.DEAD or st == air.A.GRABBED
+	var hurt := st == air.A.HURT or st == air.A.BLOWN or st == air.A.DOWN or st == air.A.DEAD or st == air.A.GRABBED
 	_e_gap = maxf(_e_gap - dt, 0.0)
 	if _e_k > 0:
 		_e_win -= dt
@@ -1020,11 +1048,12 @@ static func rift_fx(pos: Vector3, big: bool, col: Color) -> void:
 	var n := TL_N if big else LK_N
 	# 预告的圈：从外面一点收到正好是会被划到的范围（圈多大，裂开的地方就多大）
 	var mc := CgFx.main_col(col, big)
-	var ring := Vfx._sprite(pos, Color.WHITE.lerp(mc, 0.4), 1, r * 2.9)
-	var tw := ring.create_tween()
-	tw.tween_property(ring, "scale", Vector3.ONE * r * 2.1, LK_DELAY).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(ring.material_override, "shader_parameter/alpha", 0.0, 0.12)
-	tw.tween_callback(ring.queue_free)
+	if not Vfx._reticle(pos, Color.WHITE.lerp(mc, 0.4), r * 2.9, r * 2.1, LK_DELAY, 0.12, true):
+		var ring := Vfx._sprite(pos, Color.WHITE.lerp(mc, 0.4), 1, r * 2.9)
+		var tw := ring.create_tween()
+		tw.tween_property(ring, "scale", Vector3.ONE * r * 2.1, LK_DELAY).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(ring.material_override, "shader_parameter/alpha", 0.0, 0.12)
+		tw.tween_callback(ring.queue_free)
 	Vfx.glint(pos, Color.WHITE.lerp(mc, 0.3), 0.9)
 	var cam := Vfx.root.get_viewport().get_camera_3d()
 	var rx := cam.global_basis.x if cam != null else Vector3.RIGHT
@@ -1409,12 +1438,7 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, col: C
 			if waw and wlast:
 				wave_spawn(pos, dir, e_swing(dir, wk, waw, true), waw, wlast, col, null, Callable(), true)
 		FX_CS:
-			var caw := roll >= 1000.0
-			var ckind: String = ["fwd", "up", "down"][clampi(int(fmod(roll, 1000.0) / 100.0), 0, 2)]
-			var ck := clampf(fmod(roll, 100.0) / 99.0, 0.0, 1.0)
-			var csw := cs_swing(dir, ckind)
-			cs_fx(pos, dir, csw, ck, caw, col)
-			cs_wave(pos, dir, csw, ck, caw, col, null, Callable())
+			cs_show(pos, dir, roll, col)
 		FX_HIT:
 			var hf := dir.cross(Vector3.UP)
 			CgFx.hit_fx(pos, dir, hf.normalized() if hf.length_squared() > 1e-4 else Vector3.FORWARD, col, int(roll) % 2 == 1, int(roll) >= 2)

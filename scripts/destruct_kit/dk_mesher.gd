@@ -22,9 +22,14 @@ const RG_Y := 2
 const RG_Z := 3
 const M_HI7 := 0x00FFFFFFFFFFFFFF      # 右移 8 位后去掉符号扩展
 
+# 同一行的最低连续段只取决于八位行字，跨块复用覆盖掩码和已移位的起点、宽度。
+static var _runs := PackedInt32Array()
 static var _fw := PackedInt64Array()     # 面字暂存：10 组 × 8（+ 断面 / 外露 / 室内 / 封口断面 / 封口室内，- 同）
 static var _nr := PackedInt64Array()     # 邻块边界：[完整?, S, B, I]
-static var _gk := PackedInt32Array()     # 每组的种类和朝向（按族填）
+static var _gk := PackedInt32Array()     # 每族十组，种类和朝向不随块号变化。
+const ORDER := [1, 2, 0]                 # 三族排进结果的先后
+# 刚排完的这块，三族各排到第几个为止，按 ORDER 每族 16 位（一块最多三千来个面）。调用方存着，下次只重排一侧时用
+static var cuts := 0
 
 
 static func creg_of(cx: int, cy: int, cz: int) -> int:
@@ -36,7 +41,18 @@ static func mesh(g: Grid, k: int, shown: Dictionary) -> PackedInt32Array:
 	if _fw.size() != 80:
 		_fw.resize(80)
 		_nr.resize(4)
-		_gk.resize(10)
+		# 每块都会经过三族，固定部分只在初始化时算一次，避免每次重排重写三十个面码。
+		# 每个四边形都要找首段，初始化时把两次尾零查询和固定字段编码合并到一次查表。
+		var ctz := Grid.CTZ8
+		_runs.resize(256)
+		for r in range(1, 256):
+			var u := ctz[r]
+			var width := ctz[(~(r >> u)) & 0xFF]
+			var mask := ((1 << width) - 1) << u
+			_runs[r] = (mask << 16) | (u << 4) | ((width - 1) << 10)
+		_gk.resize(30)
+		for axis in 3:
+			_init_codes(axis)
 	var a: PackedInt64Array = g.mat[k]
 	var out := PackedInt32Array()
 	var cx := Grid.kx(k)
@@ -44,9 +60,52 @@ static func mesh(g: Grid, k: int, shown: Dictionary) -> PackedInt32Array:
 	var cz := Grid.kz(k)
 	var creg := creg_of(cx, cy, cz)
 	_family(g, a, cx, cy, cz, shown, out, creg, 1)
+	var ends := out.size()
 	_family(g, a, cx, cy, cz, shown, out, creg, 2)
+	ends |= out.size() << 16
 	_family(g, a, cx, cy, cz, shown, out, creg, 0)
+	cuts = ends | (out.size() << 32)
 	return out
+
+
+## 这块自己没变、只有邻块变了（PF-182）：一族只看自己和这个方向上的两个邻块，所以只重排变了的方向，其余照抄上次的码，
+## 结果与 mesh() 逐字相同。old、ends 是上次的码和 cuts，axes 按位给要重排的族（第 0 位 ±x、第 1 位 ±y、第 2 位 ±z）
+static func patch(g: Grid, k: int, shown: Dictionary, old: PackedInt32Array, ends: int, axes: int) -> PackedInt32Array:
+	var a: PackedInt64Array = g.mat[k]
+	var out := PackedInt32Array()
+	var cx := Grid.kx(k)
+	var cy := Grid.ky(k)
+	var cz := Grid.kz(k)
+	var creg := creg_of(cx, cy, cz)
+	var from := 0
+	var made := 0
+	for i in 3:
+		var axis: int = ORDER[i]
+		var to := (ends >> (i * 16)) & 0xFFFF
+		if (axes >> axis) & 1:
+			_family(g, a, cx, cy, cz, shown, out, creg, axis)
+		elif to > from:
+			out.append_array(old.slice(from, to))
+		from = to
+		made |= out.size() << (i * 16)
+	cuts = made
+	return out
+
+
+static func _init_codes(axis: int) -> void:
+	var first := axis * 10
+	var d_p := axis * 2
+	var d_m := axis * 2 + 1
+	_gk[first + 0] = (K_BROKEN << 19) | (d_p << 16)
+	_gk[first + 1] = ((K_ROOF if axis == 1 else K_FACADE) << 19) | (d_p << 16)
+	_gk[first + 2] = (K_IN << 19) | (d_p << 16)
+	_gk[first + 3] = (K_BROKEN << 19) | (d_m << 16)        # + 边界的封口朝 -
+	_gk[first + 4] = (K_IN << 19) | (d_m << 16)
+	_gk[first + 5] = (K_BROKEN << 19) | (d_m << 16)
+	_gk[first + 6] = ((K_IN if axis == 1 else K_FACADE) << 19) | (d_m << 16)
+	_gk[first + 7] = (K_IN << 19) | (d_m << 16)
+	_gk[first + 8] = (K_BROKEN << 19) | (d_p << 16)        # - 边界的封口朝 +
+	_gk[first + 9] = (K_IN << 19) | (d_p << 16)
 
 
 ## 一族（axis 0 = ±x 用 T 字 / 1 = ±y / 2 = ±z 用 X 字）的两个朝向
@@ -64,19 +123,8 @@ static func _family(g: Grid, a: PackedInt64Array, cx: int, cy: int, cz: int, sho
 	var ms := nr[1]
 	var mb := nr[2]
 	var mi := nr[3]
-	var d_p := axis * 2
-	var d_m := axis * 2 + 1
 	var gk := _gk
-	gk[0] = (K_BROKEN << 19) | (d_p << 16)
-	gk[1] = ((K_ROOF if axis == 1 else K_FACADE) << 19) | (d_p << 16)
-	gk[2] = (K_IN << 19) | (d_p << 16)
-	gk[3] = (K_BROKEN << 19) | (d_m << 16)        # + 边界的封口朝 -
-	gk[4] = (K_IN << 19) | (d_m << 16)
-	gk[5] = (K_BROKEN << 19) | (d_m << 16)
-	gk[6] = ((K_IN if axis == 1 else K_FACADE) << 19) | (d_m << 16)
-	gk[7] = (K_IN << 19) | (d_m << 16)
-	gk[8] = (K_BROKEN << 19) | (d_p << 16)        # - 边界的封口朝 +
-	gk[9] = (K_IN << 19) | (d_p << 16)
+	var first := axis * 10
 	var orw := 0                                  # 哪些组有面（第 g 位）
 	if axis == 1:
 		# 平面 = 层边界：面字就是平面字（第 y 层的 + 面在平面 y+1、- 面在平面 y）
@@ -131,7 +179,7 @@ static func _family(g: Grid, a: PackedInt64Array, cx: int, cy: int, cz: int, sho
 					orw |= 768
 		for gi in 10:
 			if (orw >> gi) & 1:
-				_emit(out, F, gi * 8, 1 if gi < 5 else 0, gk[gi] | creg)
+				_emit(out, F, gi * 8, 1 if gi < 5 else 0, gk[first + gi] | creg)
 		return
 	# ±z（X 字）/ ±x（T 字）：一层里错一行
 	var wo := Grid.W_SX if axis == 2 else Grid.W_ST
@@ -158,10 +206,12 @@ static func _family(g: Grid, a: PackedInt64Array, cx: int, cy: int, cz: int, sho
 			F[16 + y] = fi
 			orw |= (1 if fb != 0 else 0) | (2 if fe != 0 else 0) | (4 if fi != 0 else 0)
 		if p_int and nrow != 0:
-			var seal := ~s & ii & (nrow << 56)
+			# 正向封口只占第七行，转置后必在第七个平面。直接按层填字节，避免为一行转置整组。
+			var seal := ((~s & ii) >> 56) & nrow
 			if seal != 0:
-				F[24 + y] = seal & b
-				F[32 + y] = seal & ~b
+				var broken := b >> 56
+				F[24 + 7] |= (seal & broken) << sh
+				F[32 + 7] |= (seal & ~broken) << sh
 				orw |= 24
 		# - 面：邻格 = 上一行（左移 8 位），第 0 行的邻格 = 邻块第 7 行
 		var mrow := (ms >> sh) & 0xFF
@@ -180,14 +230,20 @@ static func _family(g: Grid, a: PackedInt64Array, cx: int, cy: int, cz: int, sho
 		if m_int and mrow != 0:
 			var seal2 := ~s & ii & mrow
 			if seal2 != 0:
-				F[64 + y] = seal2 & b
-				F[72 + y] = seal2 & ~b
+				# 负向封口只占第零行，直接写入第零个平面。
+				F[64] |= (seal2 & b) << sh
+				F[72] |= (seal2 & ~b) << sh
 				orw |= 768
 	for gi in 10:
 		if (orw >> gi) & 1 == 0:
 			continue
-		# 8 层 × 8 行的字节矩阵转置：第 row 个平面字的第 y 字节 = 第 y 层的第 row 行
 		var o := gi * 8
+		# 两侧封口已是平面字，仍在各自原组位置提交，保留重排次序。
+		if gi % 5 >= 3:
+			if F[o + (7 if gi < 5 else 0)] != 0:
+				_emit(out, F, o, 1 if gi < 5 else 0, gk[first + gi] | creg)
+			continue
+		# 8 层 × 8 行的字节矩阵转置：第 row 个平面字的第 y 字节 = 第 y 层的第 row 行
 		var w0 := F[o]
 		var w1 := F[o + 1]
 		var w2 := F[o + 2]
@@ -240,34 +296,34 @@ static func _family(g: Grid, a: PackedInt64Array, cx: int, cy: int, cz: int, sho
 		F[o + 5] = w5
 		F[o + 6] = w6
 		F[o + 7] = w7
-		_emit(out, F, o, 1 if gi < 5 else 0, gk[gi] | creg)
+		_emit(out, F, o, 1 if gi < 5 else 0, gk[first + gi] | creg)
 
 
 ## F[o..o+7] 是 8 个平面字（第 i 个在平面 i + p1），逐个贪心合并成四边形追加到 out
 static func _emit(out: PackedInt32Array, F: PackedInt64Array, o: int, p1: int, base: int) -> void:
-	var ctz := Grid.CTZ8
+	var runs := _runs
 	for pl in 8:
 		var p := F[o + pl]
 		if p == 0:
 			continue
 		var bp := base | (pl + p1)
 		var v := 0
+		# 当前行每次移到最低字节，向下合并时便不用逐段重算行号和偏移。
 		while p != 0:
-			var r := (p >> (v * 8)) & 0xFF
-			p &= ~(0xFF << (v * 8))         # 这一行吃掉；后面几行都空了就提前收工
+			var r := p & 0xFF
+			p = (p >> 8) & M_HI7
 			while r != 0:
-				var u0: int = ctz[r]
-				var run: int = ctz[(~(r >> u0)) & 0xFF]
-				var m := ((1 << run) - 1) << u0
-				var h := 1
-				while v + h < 8:
-					var sh := (v + h) * 8
-					if ((p >> sh) & m) != m:
-						break
-					p &= ~(m << sh)
-					h += 1
-				out.append(bp | (u0 << 4) | (v << 7) | ((run - 1) << 10) | ((h - 1) << 13))
-				r &= ~m
+				var span := runs[r]
+				var m := span >> 16
+				var strip := m
+				var extra := 0
+				# 首段非空，移掉当前行后最高字节恒空，故最迟在第八个字节停下。整段命中才异或清除。
+				while (p & strip) == strip:
+					p ^= strip
+					strip <<= 8
+					extra += 1
+				out.append(bp | (span & 0xFFFF) | (v << 7) | (extra << 13))
+				r ^= m
 			v += 1
 
 
@@ -288,50 +344,54 @@ static func _nbr(g: Grid, nk: int, axis: int, row: int, shown: Dictionary) -> vo
 			nr[2] = 0
 			nr[3] = 0
 			return
-		src = g.layers(ci, Grid.ky(nk))
+		var cy := Grid.ky(nk)
+		if axis == 1:
+			# 上下邻块只会读贴着本块的一层。整块缓存命中时仍用原数组，冷读时按 layers 的
+			# 原坐标只算这一层。不能把单层写进整块缓存，否则后续横向制网和落脚会读到缺层。
+			var cached: Variant = (ci[8] as Dictionary).get(cy)
+			var pat: PackedInt64Array
+			if cached != null:
+				pat = (cached as Array)[row]
+			else:
+				var wy := float(cy * Grid.N + row) * Grid.VS + Grid.VS * 0.5
+				pat = g._pattern(ci, g._sig(ci[0], wy))
+			var bb := pat[Grid.W_BX]
+			var ii := pat[Grid.W_IX]
+			nr[0] = 1
+			nr[1] = ii & ~bb
+			nr[2] = bb
+			nr[3] = ii
+			return
+		src = g.layers(ci, cy)
 	else:
 		b = na
 	nr[0] = 1 if intact else 0
 	if axis == 1:
-		var s := 0
-		var bb := 0
-		var ii := 0
-		if intact:
-			var pat: PackedInt64Array = src[row]
-			bb = pat[Grid.W_BX]
-			ii = pat[Grid.W_IX]
-			s = ii & ~bb
-		else:
-			var o := row * Grid.LW
-			s = b[o]
-			bb = b[o + 1]
-			ii = b[o + 2]
-		nr[1] = s
-		nr[2] = bb
-		nr[3] = ii
+		var o := row * Grid.LW
+		nr[1] = b[o]
+		nr[2] = b[o + 1]
+		nr[3] = b[o + 2]
 		return
 	var wo := Grid.W_SX if axis == 2 else Grid.W_ST
 	var sh := row * 8
 	var ps := 0
 	var pb := 0
 	var pi := 0
-	for y in 8:
-		var bb2 := 0
-		var ii2 := 0
-		var s2 := 0
-		if intact:
+	# 同一个邻块只需判一次完整性。每层占独立字节，拼完再统一扣除断面，省去逐层求实心位。
+	if intact:
+		for y in 8:
 			var pat2: PackedInt64Array = src[y]
-			bb2 = (pat2[wo + 1] >> sh) & 0xFF
-			ii2 = (pat2[wo + 2] >> sh) & 0xFF
-			s2 = ii2 & ~bb2
-		else:
+			var dst := y * 8
+			pb |= ((pat2[wo + 1] >> sh) & 0xFF) << dst
+			pi |= ((pat2[wo + 2] >> sh) & 0xFF) << dst
+		ps = pi & ~pb
+	else:
+		for y in 8:
 			var o2 := y * Grid.LW + wo
-			s2 = (b[o2] >> sh) & 0xFF
-			bb2 = (b[o2 + 1] >> sh) & 0xFF
-			ii2 = (b[o2 + 2] >> sh) & 0xFF
-		ps |= s2 << (y * 8)
-		pb |= bb2 << (y * 8)
-		pi |= ii2 << (y * 8)
+			var dst := y * 8
+			ps |= ((b[o2] >> sh) & 0xFF) << dst
+			pb |= ((b[o2 + 1] >> sh) & 0xFF) << dst
+			pi |= ((b[o2 + 2] >> sh) & 0xFF) << dst
 	nr[1] = ps
 	nr[2] = pb
 	nr[3] = pi

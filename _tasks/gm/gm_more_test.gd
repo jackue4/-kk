@@ -115,17 +115,13 @@ func _run() -> void:
 	var ls0 := Profile.lingshi()
 	Profile.add_lingshi(10000)
 	r.call("sync")
-	ok("灵石 +1 万", Profile.lingshi() == ls0 + 10000)
-	var sg0 := Store.mat("shougu")
+	ok("信用点 +1 万", Profile.lingshi() == ls0 + 10000)
+	var dm0 := Profile.diamonds()
+	r.call("add_diamonds", 1000)
+	ok("星钻 +1000", Profile.diamonds() == dm0 + 1000)
 	var st0 := Profile.stash().size()
 	r.call("give_set", 4)
 	ok("仓库发一套传说装备", Profile.stash().size() == st0 + 5, "%d → %d" % [st0, Profile.stash().size()])
-	var d := {}
-	for k: String in Defs.DRAW_COST:
-		d[k] = int(Defs.DRAW_COST[k]) * 10
-	Store.add_mats(d)
-	r.call("sync")
-	ok("加 10 抽材料", Store.mat("shougu") == sg0 + int(Defs.DRAW_COST["shougu"]) * 10)
 	await snap("res")
 
 	# ---- Boss ----

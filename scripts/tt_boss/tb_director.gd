@@ -135,6 +135,8 @@ func _init() -> void:
 	lock_zoom_high = 34.0
 	intro_len = 8.9
 	selftest_flag = "--ttb"
+	room_id = "zhuyin"
+	room_boss = "res://scripts/boss_kit/room_dragon.gd"
 	selftest_path = "res://scripts/tt_boss/tb_selftest.gd"
 
 
@@ -178,6 +180,25 @@ func event_clear() -> void:
 func _pick_spot() -> Vector3:
 	var d := BkBoss._flat(player.global_position - center) if player != null else Vector3.RIGHT
 	return Vector3(center.x + d.x * 17.0, center.y + 160.0, center.z + d.z * 17.0)
+
+
+## 房间联机中途加入：登场的钟跟龙走，基类只跳它自己的节拍会从头演一遍；天色和断塔也按阶段直接摆好
+func net_start(spot: Vector3, max_hp_v: float, late: bool, hp_v: float, phase_v: int) -> void:
+	if state == D.INTRO or state == D.FIGHT:
+		return
+	super(spot, max_hp_v, late, hp_v, phase_v)
+	if not late or state != D.INTRO or not bool(bn.call("room")):
+		return
+	_fired["dive"] = true
+	_intro_t0 = float(boss.get("_t")) + 0.05 - intro_len
+	TbFx.prewarm(_spot)
+	if phase_v == 1:
+		sky_ignite(Vector3(-0.45, 0.78, 0.43), 0.0, true)
+		boss.set("sky_lit", true)
+	elif phase_v >= 2:
+		boss.set("heat_goal", 1.0)
+		boss.set("tower_cut", true)
+		tower_cut_end(Vector3.RIGHT, true)
 
 
 func _intro_tick(_dt: float) -> void:
@@ -643,6 +664,8 @@ func _on_won() -> void:
 
 ## 2026-12-15 TB-LT 打赢：倒下的地方爆一地遗藏（tb_loot.gd）
 func _drop_loot(mine: bool, at: Vector3, nm: String) -> void:
+	if bool(bn.call("room")):
+		return      # 房间联机：遗藏由服务端发给参与的人
 	if not mine or player == null:
 		return
 	var q := Restore.open_near(level, at)

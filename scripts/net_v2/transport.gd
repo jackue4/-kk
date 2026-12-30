@@ -7,6 +7,7 @@ var _bridge: Object
 var _callback: JavaScriptObject
 var _round := 0
 var _combat_enabled := false
+var _field_enabled := false      # 野外席位（NET-01）：不收战斗意图，但背包、拾取、转发照样开
 var ready := false
 
 
@@ -42,12 +43,20 @@ func _receive(args: Array) -> void:
 			_round = rid
 			# 本轮基线缺少授权时必须关闭，不能沿用上次切图前的能力。
 			_combat_enabled = header.get("combat", false) == true
+			_field_enabled = header.get("field", false) == true
 		elif rid != _round:
 			return
+	elif kind == "peers":
+		# 别人的位置，每行 16 个小数。上一轮的编号对不上现在的人，直接丢
+		var rows := JavaScriptBridge.js_buffer_to_packed_byte_array(args[2])
+		if int(header.get("recoveryId", 0)) != _round or rows.size() % 64 != 0:
+			return
+		positions = rows.to_float32_array()
 	elif kind == "state":
 		ready = header.get("state") == "ready"
 		if not ready:
 			_combat_enabled = false
+			_field_enabled = false
 	received.emit(kind, header, positions)
 
 
@@ -97,14 +106,25 @@ func leave() -> void:
 	_callback = null
 	_round = 0
 	_combat_enabled = false
+	_field_enabled = false
 	ready = false
 
 
 # 背包面板只报操作、位置和看到的修订号，结果等下一份背包。
 func bag(rid: int, act: String, index: int, rev: int) -> bool:
-	return ready and _combat_enabled and rid == _round and _bridge != null and bool(_bridge.call("bag", rid, act, index, rev))
+	return ready and (_combat_enabled or _field_enabled) and rid == _round and _bridge != null and bool(_bridge.call("bag", rid, act, index, rev))
 
 
 # 只请求本轮投影里的掉落，成功与否由下次背包和地面增量确认。
 func pick(rid: int, id: String) -> bool:
-	return ready and _combat_enabled and rid == _round and _bridge != null and bool(_bridge.call("pick", rid, id))
+	return ready and (_combat_enabled or _field_enabled) and rid == _round and _bridge != null and bool(_bridge.call("pick", rid, id))
+
+
+# 野外图的位置、招式和伤害回执。整条 JSON 由 room_net 拼好并限频，桥只核对轮次和长度。
+func relay(rid: int, text: String) -> bool:
+	return ready and _field_enabled and rid == _round and _bridge != null and bool(_bridge.call("relay", rid, text))
+
+
+# 野外图的奖励申报，结果走 game:loot。
+func claim(rid: int, text: String) -> bool:
+	return ready and _field_enabled and rid == _round and _bridge != null and bool(_bridge.call("claim", rid, text))

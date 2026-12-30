@@ -2,9 +2,11 @@ extends "res://scripts/academy/ac_page.gd"
 ## 学院公告（2026-12-11）：左边一列公告卡，右边选中那条的内容（配图 = 传送门里的画）。公告内容在 assets/academy/notices.json。
 ## 故意不写 class_name：用 load 引用。
 
+const Deco := preload("res://scripts/academy/ac_deco.gd")
+
 ## 公告正文（notices.json）里用到的字：裁字体的两个脚本（_tasks/vivid/font_smiley_subset.py、_tasks/ui_kit/font_check.py）只扫 .gd，
 ## 改了公告把新字补进来、重跑那两个脚本，手机上才不缺字
-const GLYPHS := "一万三上下不与东两个临主乱了二云京亮人仙代件份会传你使侧保储光公六出分到前动北匹十千南厅去发只台同告商回园图在场城塔夜大天始字学完宝室就屏己已带广库店座开式往悬战才打技拟按排推搜搬撤播擂收改放数整文斗新施时明昼有杂来标校桥植榜模正每法活海涩温灵点爆物珠生用的看码种空站竞端第等签算箱约级纽终经结绩胜能自舱色荐落藏行街西要览角记设说课谷赢走超轮边返这进送遗配里金钟铁锁门阵降院险随集颜飞高"
+const GLYPHS := "一万三上下不与东两个临主乱了二云京亮人仙代件份会传你使侧保储光公六出分到前动北匹十千厅去发只台同告商回园图在场城塔夜大天始字学完宝就屏己已带广库店座开式往悬战才打技拟排推搜搬撤播擂改放数整文斗新施时明昼有杂来标校桥榜模正每法活海涩点爆物珠生用的看码空站竞端第等签算箱约级纽终经结绩胜能自舱色荐落藏行街西要览角记设说课谷赢走超轮边返这进送遗配里金钟铁锁门阵降院险随集颜飞高"
 
 var _notes: Array = []
 var _sel := 0
@@ -20,9 +22,8 @@ func _init() -> void:
 
 func _fill() -> void:
 	_notes = Data.notices()
-	var im := Image.new()
-	if im.load_webp_from_buffer(FileAccess.get_file_as_bytes("res://assets/academy/portal.webp.bin")) == OK:
-		_tex = ImageTexture.create_from_image(im)
+	# 公告按原来的六格坐标裁横幅，直接复用门面贴图，避免每次打开都解码。
+	_tex = Deco.portal_texture()
 	var h := 122.0
 	for i in _notes.size():
 		var b := Button.new()

@@ -101,6 +101,9 @@ func _run() -> void:
 			print("PF56H %s 本档不用点表，按预期走扫描" % _id)
 		_:
 			_errors.append("加载器已接上但没用点表（%s），看前面的告警" % Points.last)
+	# 最后一次读表也可能先于东京预热结束，退出前让试玩脚本完成切图并释放场景。
+	if _id == "tokyo_tower":
+		await _leave()
 	_done()
 
 
@@ -129,23 +132,25 @@ func _enter(step: String) -> Dictionary:
 
 
 func _leave() -> void:
-	if _id == "sfgate" and current_scene != null:
-		# 搜打撤在预热结束前就能给出点表。等主场景切图和试玩入口的两秒定位结束，避免提前释放协程。
+	if current_scene != null:
+		# 三张试玩图都能先给出点表。东京还在等待 prewarm 时拆场，会让协程恢复到已销毁的对象。
 		var deadline := Time.get_ticks_msec() + WAIT_MS
-		while bool(current_scene.get("_switching")) and Time.get_ticks_msec() < deadline:
+		# 东京试玩入口会与大厅开机或补预热并行，切图结束时大厅可能仍在用替身贴图，不能只看上轮已完成的 Warm.done。
+		const PixelSheet := preload("res://scripts/pixel_sheet.gd")
+		while (bool(current_scene.get("_switching")) or (_id == "tokyo_tower" and PixelSheet.hold_stub)) and Time.get_ticks_msec() < deadline:
 			await process_frame
-		if bool(current_scene.get("_switching")):
-			_errors.append("旧金山切图未能结束")
-		else:
+		if bool(current_scene.get("_switching")) or (_id == "tokyo_tower" and PixelSheet.hold_stub):
+			_errors.append(_id + " 切图或预热未能结束")
+		elif _id in ["sfgate", "tokyo_tower"]:
+			# 旧金山有两秒后的定位，东京有延时释放特效的回调，拆场前先等它们落完。
 			await create_timer(2.2).timeout
 	unload_current_scene()
 	for _i in 5:
 		await process_frame
-	if _id == "sfgate":
-		# 只有这条测试会销毁整个 Main 再重建，静态音效池不能跨场景复用已释放的播放器。
-		const Sfx := preload("res://scripts/sfx.gd")
-		Sfx._pool.clear()
-		Sfx._next = 0
+	# 三条试玩入口都销毁整个 Main 再重建，静态音效池不能跨场景复用已释放的播放器。
+	const Sfx := preload("res://scripts/sfx.gd")
+	Sfx._pool.clear()
+	Sfx._next = 0
 
 
 func _cached() -> bool:

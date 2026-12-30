@@ -14,12 +14,14 @@ extends CharacterBody3D
 ## 飞行方向完全跟随镜头：W 朝镜头所看方向飞，低头下降、抬头上升，没有单独的升降键。
 ## Shift（「闪」）：短按闪现、长按加力 / 疾行。闪现沿移动方向冲过段位表里的闪现距离，地面（闪避，短、全程无敌）与空中都可用。
 ## 空战：地面按空格直接腾空（飞行悬停时按空格也能切入），跟随镜头飞，
-## 攻击键是近身拳脚 + 飞剑随击、长按蓄力重击击飞、击飞后再按追身（见 air_melee.gd）；
+## 攻击键是近身拳脚 + 飞剑随击、连段打满把人击飞、击飞后再按追身（见 air_melee.gd）；
 ## 飞剑 / 法术是技能键（air_caster.gd）；飞到地面 / 平台上即落地，回到地面状态。
 ## R 大罡剑阵（见 gate_array.gd）：演出期间原地定身、不接受移动 / 攻击 / 闪现 / 起飞输入。
 ## 俯冲砸地（飞行中按 F）：DIVE 状态——空中一顿蓄势，头朝下急坠（越落越快），砸地的手感 / 画面 / 伤害在 fl_impact.gd。
 ## 移动放在 _process 里做，和相机/拖尾同帧更新，高速下不抖。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 signal realm_changed(idx: int)
 signal dun_changed(active: bool)
 signal realm_ascended(idx: int)  # 升阶（境界往上走）时才发：HUD 右侧题字
@@ -105,10 +107,10 @@ var mp_busy := false     # 有持续耗灵力的技能开着（Q 飞剑阵）：
 var dead := false
 # 房间受击期间位移只跟随本人权威坐标，触屏直调也不能在下一帧叠加起跳或冲刺。
 var room_forced := false
-# 正式空战不能把护体写入本机状态机，否则它会按单机时钟转入聚气、自行加蓝。这里只影响预测速度。
-var room_focus := ""
 # 正式房里传承给的空战移动倍率，与单机 air.move_mul 里的 move_k 同义。
 var room_pace := 1.0
+# 正式房里剑在蓄力：房间那边人是站住的，本机也得停，不然会被拉回来。
+var room_charge := false
 # 只有正式战斗席接管闪键追身；离场解绑后继续由原空战控制器处理。
 var room_flash := Callable()
 # 虚空蛇噬站在入口旁按闪，先问房间能不能穿门。房间没认才照常闪。
@@ -143,7 +145,7 @@ var hero_id := ""
 var hero_def: Dictionary = {}
 var kit: Node = null           # 这位英雄的技能脚本（kit_yujian.gd / kit_canghong.gd），E / Z / Q / R 交给它
 ## 2026-12-03 武器（一个主角 + 拳 / 剑 / 法诀，hero_defs.gd 的 WEAPONS）：拳 / 剑 = 底下换成镇岳 / 苍鸿那套招式表；
-## 法诀 = 底下借拳那套（护体 / 闪身 / 空战照常），「攻」改成放诀链，四个技能键和「觉」收起来。"" = 没接武器（老演示 / AI 测试）
+## 法诀 = 底下借拳那套（闪身 / 空战照常），「攻」改成放诀链，四个技能键和「觉」收起来。"" = 没接武器（老演示 / AI 测试）
 var weapon := ""
 ## 2026-11-26 化龙果实（scripts/fruit_layer.gd，_ready 里建、名 "Fruit"）：英雄档按「果」/ X 化龙 15 秒，期间 kit 指到龙的技能脚本
 var fruit: Node = null
@@ -648,7 +650,7 @@ func blade_always() -> bool:
 ## 新图（scripts/ex/ex_level.gd）没有物理碰撞体：墙 / 楼 / 箱子只是方块世界里登记的实心盒子（world.solid_h / solid_box_at），
 ## 物理射线 / 形状查询什么也碰不到。飞剑、剑气、瞬移落点、近身判定要靠关卡的 solid_at 挡墙。
 ## 认关卡：镜头的 floor_fn 是关卡自己的方法，它的对象同时有 solid_at / blocked / y_cap 三个查询（只有 ex_level 有这一套契约）。
-## 老大世界（meadow_level）、主城（hub_hall）、灵田都没有 → 返回 null，各处照旧只看物理碰撞（行为不变）
+## 老大世界（meadow_level）、主城（hub_hall）都没有 → 返回 null，各处照旧只看物理碰撞（行为不变）
 
 ## 现在的关卡如果是新图（有挡墙查询）就返回它，否则 null
 func ex_level() -> Node:
@@ -731,7 +733,7 @@ func set_downed(on: bool) -> void:
 			sword_mgr.call("dismiss_all")
 		if st != St.GROUND:
 			force_ground(true)
-		melee.process_mode = Node.PROCESS_MODE_DISABLED      # 地面那套按键（攻 / 御）也收掉
+		melee.process_mode = Node.PROCESS_MODE_DISABLED      # 地面那套按键也收掉
 		melee.rig.play("hd_down")
 		melee.combat_event.emit("player_downed", {"pos": center()})
 	else:
@@ -931,7 +933,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		# 空战里按下的这一刻：对手的攻击马上到 = 瞬身；有被打飞的对手 = 追身（见 air_melee.gd）。这一下就不再当闪现用
 		if st == St.AIR and _dash_left <= 0.0 and (bool(room_flash.call()) if room_flash.is_valid() else air.try_vanish_press() or air.try_homing()):
 			_shift_used = true
-		# 闪现优先级最高：出招 / 受击 / 格挡 / 施法 / 起飞 / 闪现途中按下 Shift，不等松手立刻闪（不可用就进缓冲）
+		# 闪现优先级最高：出招 / 受击 / 施法 / 起飞 / 闪现途中按下 Shift，不等松手立刻闪（不可用就进缓冲）
 		elif _acting():
 			_shift_used = true
 			request_blink()
@@ -1157,7 +1159,7 @@ func _land() -> void:
 
 ## 闪现：沿移动方向（没有方向输入时沿镜头朝向）以 blink_spd 冲过 blink 米。
 ## 闪现：人形音爆突进（画面在 fl_ctl.gd 的 dash_burst / dash_trail）。飞行 / 空战中方向含镜头俯仰；地面上只取水平方向。
-## 地面上是"闪避"：距离短（DODGE_DIST）、全程无敌。闪现优先级最高：出招任何阶段、格挡、弹开、受击、
+## 地面上是"闪避"：距离短（DODGE_DIST）、全程无敌。闪现优先级最高：出招任何阶段、弹开、受击、
 ## 架势崩溃都能直接打断（只有倒地、处决出刀前不行，见 PlayerMelee.can_dodge）；空战法术三段 / 连发、起飞上升也都能打断。
 ## 闪避后的下一次攻击会一步冲到敌人身前出手（见 PlayerMelee 的 _try_warp，打怪才有）。返回是否闪出去了
 func blink() -> bool:
@@ -1343,7 +1345,10 @@ func _kit_jump() -> bool:
 
 
 # 主角的帧更新只省重复的变换访问，基线保留原来的写入顺序。
-static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+# 总开关与单项对照需共用PF-98b 的取值。
+static var _pf98b_base: bool = PerfFlags.baseline("PF-98b")
+# PF-182：身体这几个节点下面挂着整副关节，写一次变换就要往下通知一遍。每帧先算完再写一次，值没变就不写。
+static var _pf182_base: bool = PerfFlags.baseline("PF-182", OS.get_cmdline_user_args())
 
 
 func _process(dt: float) -> void:
@@ -1426,7 +1431,11 @@ func _air_boost_tick(dt: float) -> void:
 		iv = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 		want = Vector2(iv.x, maxf(-iv.y, 0.0)).limit_length(1.0)
 	cam.air_boost = want
+	if want == Vector2.ZERO and not _boost_on and _boost == Vector2.ZERO and (_boost_wind == null or not _boost_wind.emitting):
+		return      # 没在疾行、也收干净了：下面都是零
 	_boost = _boost.lerp(want, 1.0 - exp(-6.0 * dt))
+	if want == Vector2.ZERO and _boost.length_squared() < 1.0e-10:
+		_boost = Vector2.ZERO
 	var on := want.length() > 0.1
 	if on and not _boost_on:
 		var d := _fly_basis() * Vector3(iv.x, 0.0, iv.y)
@@ -1438,7 +1447,8 @@ func _air_boost_tick(dt: float) -> void:
 	_boost_on = on
 	var fast := on and speed() > AIR_SPEED * 1.15
 	if _boost_wind != null:
-		_boost_wind.emitting = fast
+		if _boost_wind.emitting != fast:
+			_boost_wind.emitting = fast
 		if fast:
 			var wf := velocity.normalized()
 			_boost_wind.global_basis = Basis.looking_at(wf, Vector3.UP if absf(wf.dot(Vector3.UP)) < 0.98 else Vector3.BACK)
@@ -1466,7 +1476,7 @@ func _ground(dt: float) -> void:
 	if _downed:
 		spd = (6.0 + realm_idx * 0.6) * DOWN_SPEED      # 重伤倒地：爬着走
 	var on_floor := is_on_floor()
-	# 近战：出招/受击时移动交给招式（踏步、滑退），格挡中慢走；顿帧期间战斗对象整体定格
+	# 近战：出招/受击时移动交给招式（踏步、滑退）；顿帧期间战斗对象整体定格
 	var mdt := dt
 	var want := dir * spd
 	var acc := 70.0 if on_floor else 22.0
@@ -1581,9 +1591,7 @@ func _fly(dt: float) -> void:
 ## 刚腾空的 AIR_RISE 秒内向上托起。往下飞碰到地面 / 平台顶面即落地
 func _air(dt: float) -> void:
 	_air_t += dt
-	# 对齐 _tick_gather 的原地接管。若先读移动键，上一帧的停步会被本机加速度覆盖。
-	# 正式房的蓄重也要停步，不能在原地读招期间把玩家移动余额留到下一步。
-	if room_focus == "gather" or room_focus == "charge":
+	if room_charge:
 		velocity = Vector3.ZERO
 		return
 	if Input.is_action_just_pressed("jump"):
@@ -1602,8 +1610,6 @@ func _air(dt: float) -> void:
 		dir = dir.normalized()
 	var want := dir * AIR_SPEED * (AIR_SPRINT if sprinting() else 1.0) * air.move_mul()
 	# 与 air_melee.move_mul 顺序相同，只减主动速度，原有托举和余速不截断。
-	if room_focus == "guard":
-		want *= 0.35
 	want *= room_pace
 	var rising := _air_t < AIR_RISE
 	if rising:
@@ -1619,7 +1625,7 @@ func _air(dt: float) -> void:
 			global_position.y = 0.0
 		return
 	# air_melee._tick_dash 的初速、转向与近身阻挡，仍走原来的天花板和碰撞。
-	var pushing := room_wind.is_finite() and room_focus == "" and sprinting() and iv.length() > 0.3
+	var pushing := room_wind.is_finite() and not room_charge and sprinting() and iv.length() > 0.3
 	if pushing:
 		var axis := dir.normalized()
 		if _wind_t == 0.0:
@@ -1692,7 +1698,14 @@ func _update_visuals(dt: float) -> void:
 		_facing = lerp_angle(_facing, fy, 1.0 - exp(-rate * dt))
 	elif flying and hspd > 1.0:
 		_facing = lerp_angle(_facing, atan2(-velocity.x, -velocity.z), 1.0 - exp(-10.0 * dt))
-	visual.rotation.y = _facing
+	if _pf182_base:
+		visual.rotation.y = _facing
+	else:
+		var turn_was := visual.rotation
+		var turn := turn_was
+		turn.y = _facing
+		if absf(turn.y - turn_was.y) > 1.0e-5 or turn.x != turn_was.x or turn.z != turn_was.z:
+			visual.rotation = turn
 
 	# 身体姿态：地面走路起伏，御剑前倾，空战随速度微微前倾
 	var grounded := not flying and is_on_floor()
@@ -1704,15 +1717,30 @@ func _update_visuals(dt: float) -> void:
 			lean = 0.0  # 拳脚出招：前倾交给招式姿势（spin 节点）
 	elif not flying:
 		lean = -clampf(hspd / 12.0, 0.0, 1.0) * 0.12
-	var sq := flight.squash(_slam_squash())      # 砸地蹲伏 + 起飞下蹲 / 蹬出去拉长 / 落地屈膝（fl_impact.gd）
+	var sq := flight.squash(_slam_squash() if _slam_t >= 0.0 else 0.0)      # 砸地蹲伏 + 起飞下蹲 / 蹬出去拉长 / 落地屈膝（fl_impact.gd）
 	# 两个轴用同一条跟随曲线，共用系数而保留原来的欧拉角写入顺序。
 	var lean_k: float = 1.0 - exp(-8.0 * dt)
-	body_root.rotation.x = lerpf(body_root.rotation.x, lean, lean_k)
-	body_root.rotation.z = lerpf(body_root.rotation.z, -0.42 * _boost.x, 1.0 - exp(-8.0 * dt) if _pf98b_base else lean_k)  # 疾行侧移：向移动方向侧倾
-	if sq > 0.0:
-		body_root.rotation.x = -0.32 * sq  # 砸地蹲伏：上身前压
+	if _pf182_base or _pf98b_base:
+		body_root.rotation.x = lerpf(body_root.rotation.x, lean, lean_k)
+		body_root.rotation.z = lerpf(body_root.rotation.z, -0.42 * _boost.x, 1.0 - exp(-8.0 * dt) if _pf98b_base else lean_k)  # 疾行侧移：向移动方向侧倾
+		if sq > 0.0:
+			body_root.rotation.x = -0.32 * sq  # 砸地蹲伏：上身前压
+	else:
+		var tilt_was := body_root.rotation
+		var tilt := tilt_was
+		tilt.x = lerpf(tilt.x, lean, lean_k) if sq <= 0.0 else -0.32 * sq
+		tilt.z = lerpf(tilt.z, -0.42 * _boost.x, lean_k)
+		# 只会越来越近、永远到不了：差不到十万分之一弧度就算到位，不然站着也每帧重写整副关节
+		if sq <= 0.0 and absf(tilt.x - lean) < 1.0e-5:
+			tilt.x = lean
+		if absf(tilt.z + 0.42 * _boost.x) < 1.0e-5:
+			tilt.z = -0.42 * _boost.x
+		if tilt != tilt_was:
+			body_root.rotation = tilt
 	# 砸地蹲伏压扁 / 蹬出去拉长（脚底是原点，压扁不会陷进地里）
-	body_root.scale = Vector3(1.0 + 0.4 * sq, 1.0 - 0.34 * sq, 1.0 + 0.4 * sq)
+	var squash := Vector3(1.0 + 0.4 * sq, 1.0 - 0.34 * sq, 1.0 + 0.4 * sq)
+	if _pf182_base or body_root.scale != squash:
+		body_root.scale = squash
 	# 摆位各分量先落进同一个 Vector3，保留分量精度和随机取样顺序，只提交最终位置。
 	var body_pos: Vector3 = Vector3(0.0, absf(sin(_bob)) * 0.05 if grounded else 0.0, 0.0)
 	if _pf98b_base:
@@ -1732,17 +1760,24 @@ func _update_visuals(dt: float) -> void:
 	if _pf98b_base:
 		body_root.position.x = body_pos.x
 		body_root.position.z = body_pos.z
-	else:
+	elif _pf182_base or body_root.position != body_pos:
 		body_root.position = body_pos
-	_update_ascend(dt, grounded)
+	if _ascend >= 0.0:
+		_update_ascend(dt, grounded)
 	var move := clampf(hspd / 7.0, 0.0, 1.0) if grounded and not melee.busy() else 0.0
 	var adt := Combat.cdt(dt) if melee.engaged() or air.busy() else dt
 	hero.animate(adt, _bob, move, not flying and not grounded, flying)
 	melee.post_animate(adt)
-	spin.rotation = air.spin_euler() if st == St.AIR else Vector3.ZERO
-	_boost_pose()  # 放在施法姿势之前：边疾行边施法时手臂听施法的
-	caster.apply_pose(hero)
-	ult.apply_pose(hero)
+	var spun: Vector3 = air.spin_euler() if st == St.AIR else Vector3.ZERO
+	if _pf182_base or spin.rotation != spun:
+		spin.rotation = spun
+	if _boost != Vector2.ZERO:
+		_boost_pose()  # 放在施法姿势之前：边疾行边施法时手臂听施法的
+	# 两边的 apply_pose 自己也不理这么小的程度，省掉每帧两次空调用
+	if caster._pose > 0.018:
+		caster.apply_pose(hero)
+	if ult._pose > 0.018:
+		ult.apply_pose(hero)
 	flight.pose(dt)      # 超人式飞行姿势：整身朝飞行方向趴平、拐弯侧倾（起飞举拳上升、俯冲头朝下）
 	# 2026-11-24 重伤倒地：整身往前趴下（脚底为轴），胸口垫高一点别扎进地里
 	_down_k = move_toward(_down_k, 1.0 if _downed else 0.0, dt * 4.0)
@@ -1761,7 +1796,8 @@ func _update_visuals(dt: float) -> void:
 
 	if _wind != null:
 		var wind_on := flying and int(realm["mode"]) == Realm.Mode.WIND and spd > 3.0
-		_wind.emitting = wind_on
+		if _wind.emitting != wind_on:
+			_wind.emitting = wind_on
 		if wind_on:
 			# 风丝沿本地 +Z 喷出：让 -Z 对准飞行方向，丝就向身后掠
 			var wf := velocity / spd

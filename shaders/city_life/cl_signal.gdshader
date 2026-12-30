@@ -2,6 +2,7 @@
 // COLOR.r × 8 = 第几颗：0 绿 1 黄 2 红（车灯，横排）、3 红 4 绿（人行灯）、7 = 灯框。state：x y = 外城 南北 / 东西，z w = 十字路口 南北 / 东西；0 绿 1 黄 2 红 3 红（全向人行）
 shader_type spatial;
 render_mode unshaded, shadows_disabled;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 uniform vec4 state = vec4(0.0);
 uniform bool srgb_in = true;
 varying flat vec4 v_c;
@@ -28,4 +29,5 @@ void vertex() {
 void fragment() {
 	vec3 c = srgb_in ? pow(v_c.rgb, vec3(2.2)) : v_c.rgb;
 	ALBEDO = c * (1.0 + v_c.a * 0.35);
+	HB_CAP_GLOW
 }

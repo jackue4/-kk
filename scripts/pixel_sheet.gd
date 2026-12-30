@@ -13,8 +13,11 @@ extends MeshInstance3D
 ##     主城里要打之前可以调 Vfx.pixel_prefetch()（一帧读一张，不等）。
 ## 桌面原生（不做载入预热）照旧开机全读；`--pf83-baseline` 在哪都照旧开机全读（对照）。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const SHADER := preload("res://shaders/pixel_sheet.gdshader")
 const Combat := preload("res://scripts/combat.gd")
+const Batch := preload("res://scripts/nova_fx/fx_batch.gd")
 ## size 单帧像素 | cols 列数 | frames 帧数 | fps | pivot 锚点（命中点 / 中心 / 弹头，帧内像素坐标）| file 精灵表（DIR 下，PF-83 起按需读）
 const DIR := "res://fx/pixelfx/"
 const SHEETS := {
@@ -42,7 +45,8 @@ static var _quad: QuadMesh
 # ---- PF-83：精灵表贴图按需读 ----
 static var _args := OS.get_cmdline_user_args()
 ## true = 按需读（网页 / 手机档；桌面原生加 --pf83-lazy 也走这条）；false = 开机全读（桌面原生、--pf83-baseline）
-static var lazy: bool = not _args.has("--pf83-baseline") and (OS.has_feature("web") or OS.has_feature("mobile")
+# 总开关与单项对照需共用PF-83 的取值。
+static var lazy: bool = not PerfFlags.baseline("PF-83", _args) and (OS.has_feature("web") or OS.has_feature("mobile")
 		or _args.has("--web-tier") or _args.has("--touch") or _args.has("--warm") or _args.has("--pf83-lazy"))
 static var _tex: Dictionary = {}        # id → Texture2D（已读进来的；release 清空，材质还拿着的等特效播完才真放）
 ## true：缺图时给替身、不读真图（主城开机预热 / 主城后台建样只为编着色器，warmup.gd 设）
@@ -151,6 +155,12 @@ static func release(why := "") -> void:
 		return
 	var n := _tex.size()
 	_tex.clear()
+	# 合批池的材质也拿着贴图，不一起拆就放不掉
+	for p: Variant in _batches.values():
+		if is_instance_valid(p):
+			(p as Node).queue_free()
+	_batches.clear()
+	_batch_tex.clear()
 	print("[pf83] 序列帧放掉 %d 张（%s）" % [n, why])
 
 
@@ -257,6 +267,76 @@ static func play(parent: Node, id: String, pos: Vector3, opts := {}) -> Node3D:
 				nn.set("visible", true)
 				nn.set_process(true))
 	return n
+
+
+static var _batches := {}        # id → 合批池
+static var _batch_tex := {}      # id → 池里正用的贴图（先拿替身建的池，真图读进来以后要换）
+static var _batch_cut := {}      # id → 池里的亮度阈值
+
+
+## PF-182 弱显卡手机：同一张精灵表全场一次绘制（nova_fx/fx_batch.gd），不建节点。放进去了返回 true，返回 false 就照旧用 play。
+## 只认 px / tint / recolor / dir / from / to / lum_cut / delay；要循环、改速度、跟战斗时间、放完还要再动它的一律用 play
+static func batch(parent: Node, id: String, pos: Vector3, opts: Dictionary) -> bool:
+	if not Batch.on():
+		return false
+	# 亮度阈值是整池一个值。各处放同一张表给的都一样，真有不一样的就照旧单独放
+	var cut := float(opts.get("lum_cut", 0.42))
+	var got: Variant = _batches.get(id)
+	var p: Batch = got as Batch if is_instance_valid(got) and (got as Node).get_parent() == parent else _batch_for(parent, id, cut)
+	if p == null or cut != float(_batch_cut[id]):
+		return false
+	var tex := tex_of(id)
+	if _batch_tex.get(id) != tex:
+		_batch_tex[id] = tex
+		var m := p.material_override as ShaderMaterial
+		m.set_shader_parameter("sheet", tex)
+		m.set_shader_parameter("sheet_px", Vector2(tex.get_width(), tex.get_height()))
+	Batch.look(p)
+	# 镜像和倾斜同 aim()
+	var roll := 0.0
+	var flip := 0.0
+	if opts.has("dir") and Batch.eye != Vector3.INF:
+		var d: Vector3 = opts["dir"]
+		var x := d.dot(Batch.right)
+		var y := d.dot(Batch.up)
+		if absf(x) + absf(y) >= 1e-3:
+			roll = clampf(atan2(y, absf(x)), -0.5, 0.5)
+			if x < 0.0:
+				flip = 1.0
+				roll = -roll
+	var sh: Dictionary = SHEETS[id]
+	var fps := float(sh["fps"])
+	var from := float(opts.get("from", 0))
+	var end := minf(float(opts.get("to", sh["frames"])), float(sh["frames"]))
+	var delay := float(opts.get("delay", 0.0))
+	p.put(pos, Basis(Vector3(float(opts.get("px", 0.03)), roll, flip), Vector3(from, end, fps), Vector3(0.0, 0.0, p.now + delay)),
+			Color(opts.get("tint", Color.WHITE) as Color, float(opts.get("recolor", 0.0))), Color(0, 0, 0, 0), delay + (end - from) / fps)
+	return true
+
+
+static func _batch_for(parent: Node, id: String, cut: float) -> Batch:
+	var old: Variant = _batches.get(id)
+	if is_instance_valid(old):
+		(old as Node).queue_free()
+	_batches.erase(id)
+	_batch_tex.erase(id)
+	var shader := Batch.sheet_shader(SHADER)
+	if shader == null or parent == null or not parent.is_inside_tree():
+		return null
+	if _quad == null:
+		_quad = QuadMesh.new()
+	var sh: Dictionary = SHEETS[id]
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	m.set_shader_parameter("frame_px", sh["size"])
+	m.set_shader_parameter("pivot_px", sh["pivot"])
+	m.set_shader_parameter("cols", float(sh["cols"]))
+	m.set_shader_parameter("lum_cut", cut)
+	_batch_cut[id] = cut
+	# 一格最长活 1.7 秒。百人放技能估计同时在场二三十格，留一倍
+	var p := Batch.make(parent, _quad, m, 64, 16, Batch.SHEET, Batch.LAST) as Batch
+	_batches[id] = p
+	return p
 
 
 ## 精灵表里的特效都朝右：按世界方向在屏幕上的投影决定是否镜像，再加一个倾斜角。

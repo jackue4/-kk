@@ -5,6 +5,11 @@ extends RefCounted
 
 const PACK := "map_shibuya"
 const FILE := "data/coast.bin"
+const Harbor := preload("res://scripts/city_harbor/hb_data.gd")
+var harbor: Harbor
+var concourse: Harbor
+var plaza: Harbor
+var fair: Harbor
 
 var head := {}
 var sea := 2.0
@@ -15,7 +20,21 @@ var cell := 2.0
 var half := 2048.0
 var load_ms := 0.0
 ## 会动的实心盒（列车车厢）：每个 = [中心 x, z, 长边方向 x, z, 半长, 半宽, 中间的顶, 中间的底, 坡度（沿长边每米升多少）]；co_train 每个物理帧改
-var dyn: Array[PackedFloat32Array] = []
+var dyn: Array[PackedFloat32Array] = []:
+	set(v):
+		# 整张换掉的（自检里清空列车）没有分段，当成一段全图范围的来查，co_train 下次采样会重排
+		dyn = v
+		dyn_rect = [Vector4(-INF, -INF, INF, INF)]
+		dyn_at = PackedInt32Array([0, v.size()])
+		dyn_old = PackedByteArray([0])
+		dyn_fill = Callable()
+## PF-182 列车粗筛，和 dyn 一起由 co_train 写。每列一个水平外接矩形 (x0, z0, x1, z1)，点在矩形外就整列跳过，结果和逐盒比相同。
+## dyn_at = 每列的盒子从 dyn 第几个开始，末尾多一个总数。dyn_old = 矩形已是新的、盒子还没算，查到这一列才叫 dyn_fill 补上，直接读 dyn 前要先 dyn_ready
+var dyn_rect: Array[Vector4] = []
+var dyn_at := PackedInt32Array([0])
+var dyn_old := PackedByteArray()
+var dyn_fill := Callable()
+var dyn_pose := false              # 有车模跟着碰撞车摆位：每次采样都要全部车厢的位姿
 
 var _f: FileAccess
 var _base := 0
@@ -89,6 +108,10 @@ func outside(x: float, z: float) -> bool:
 
 ## 地形 / 海床的真实高度（双线性）
 func bed(x: float, z: float) -> float:
+	if harbor != null and z >= harbor.surface.position.y and harbor.contains(x, z):
+		var y: float = harbor.ground(x, z)
+		if y > 0.0:
+			return y
 	var fx := clampf((x + half) / cell, 0.0, float(n - 1) - 0.001)
 	var fz := clampf((z + half) / cell, 0.0, float(n - 1) - 0.001)
 	var i := int(fx)
@@ -153,6 +176,15 @@ func _cell_of(x: float, z: float) -> int:
 ## 底面低于 below 的实心段里最高那段的顶（没有 = -1e9）
 func solid_h(x: float, z: float, below: float) -> float:
 	var best := -1.0e9
+	if harbor != null and z >= harbor.z0:
+		best = harbor.solid_h(x, z, below)
+	elif concourse != null and z >= -24. and z <= 32. and x >= 40. and x <= 96.:
+		best = concourse.solid_h(x,z,below)
+	# 东湾引桥让海岸索引向北伸至 z=232，和老城南半部的花园索引有交集。
+	if plaza != null and absf(x)<956. and absf(z)<956.:
+		best = maxf(best,plaza.solid_h(x,z,below))
+	if x > 1340. and fair != null and z > -650. and z < 250.:
+		best = maxf(best,fair.solid_h(x,z,below))
 	var c := _cell_of(x, z)
 	if c >= 0:
 		for q in range(_cs[c], _cs[c + 1]):
@@ -170,17 +202,32 @@ func solid_h(x: float, z: float, below: float) -> float:
 		var l := _lid(x, z)
 		if l.y < below:
 			best = maxf(best, l.x)
-	for d: PackedFloat32Array in dyn:
-		if d[7] - 1.2 < below and _in_dyn(d, x, z):
-			var r := ((x - d[0]) * d[2] + (z - d[1]) * d[3]) * d[8]
-			if d[7] + r < below:
-				best = maxf(best, d[6] + r)
+	for k in dyn_rect.size():
+		var a := dyn_rect[k]
+		if x < a.x or x > a.z or z < a.y or z > a.w:
+			continue
+		if dyn_old[k]:
+			dyn_ready(k)
+		for i in range(dyn_at[k], dyn_at[k + 1]):
+			var d := dyn[i]
+			if d[7] - 1.2 < below and _in_dyn(d, x, z):
+				var r := ((x - d[0]) * d[2] + (z - d[1]) * d[3]) * d[8]
+				if d[7] + r < below:
+					best = maxf(best, d[6] + r)
 	return best
 
 
 ## above 以上第一块实心的底（没有 = 1e9）
 func solid_ceil(x: float, z: float, above: float) -> float:
 	var best := 1.0e9
+	if harbor != null and z >= harbor.z0:
+		best = harbor.solid_ceil(x, z, above)
+	elif concourse != null and z >= -24. and z <= 32. and x >= 40. and x <= 96.:
+		best = concourse.solid_ceil(x,z,above)
+	if plaza != null and absf(x)<956. and absf(z)<956.:
+		best = minf(best,plaza.solid_ceil(x,z,above))
+	if x > 1340. and fair != null and z > -650. and z < 250.:
+		best = minf(best,fair.solid_ceil(x,z,above))
 	var c := _cell_of(x, z)
 	if c >= 0:
 		for q in range(_cs[c], _cs[c + 1]):
@@ -195,15 +242,30 @@ func solid_ceil(x: float, z: float, above: float) -> float:
 		var l := _lid(x, z)
 		if l.y >= above:
 			best = minf(best, l.y)
-	for d: PackedFloat32Array in dyn:
-		if d[7] + 1.2 >= above and _in_dyn(d, x, z):
-			var r := d[7] + ((x - d[0]) * d[2] + (z - d[1]) * d[3]) * d[8]
-			if r >= above and r < best:
-				best = r
+	for k in dyn_rect.size():
+		var a := dyn_rect[k]
+		if x < a.x or x > a.z or z < a.y or z > a.w:
+			continue
+		if dyn_old[k]:
+			dyn_ready(k)
+		for i in range(dyn_at[k], dyn_at[k + 1]):
+			var d := dyn[i]
+			if d[7] + 1.2 >= above and _in_dyn(d, x, z):
+				var r := d[7] + ((x - d[0]) * d[2] + (z - d[1]) * d[3]) * d[8]
+				if r >= above and r < best:
+					best = r
 	return best
 
 
 func solid_box_at(p: Vector3) -> bool:
+	if p.x > 1340. and fair != null and p.z > -650. and p.z < 250. and fair.solid_box_at(p):
+		return true
+	if plaza != null and absf(p.x)<956. and absf(p.z)<956. and plaza.solid_box_at(p):
+		return true
+	if concourse != null and p.z>=-24. and p.z<=32. and p.x>=40. and p.x<=96. and concourse.solid_box_at(p):
+		return true
+	if harbor != null and p.z >= harbor.z0 and harbor.solid_box_at(p):
+		return true
 	var c := _cell_of(p.x, p.z)
 	if c >= 0:
 		for q in range(_cs[c], _cs[c + 1]):
@@ -220,21 +282,72 @@ func solid_box_at(p: Vector3) -> bool:
 		var l := _lid(p.x, p.z)
 		if p.y >= l.y and p.y <= l.x:
 			return true
-	for d: PackedFloat32Array in dyn:
-		if _in_dyn(d, p.x, p.z):
-			var r := ((p.x - d[0]) * d[2] + (p.z - d[1]) * d[3]) * d[8]
-			if p.y >= d[7] + r and p.y <= d[6] + r:
-				return true
+	for k in dyn_rect.size():
+		var a := dyn_rect[k]
+		if p.x < a.x or p.x > a.z or p.z < a.y or p.z > a.w:
+			continue
+		if dyn_old[k]:
+			dyn_ready(k)
+		for i in range(dyn_at[k], dyn_at[k + 1]):
+			var d := dyn[i]
+			if _in_dyn(d, p.x, p.z):
+				var r := ((p.x - d[0]) * d[2] + (p.z - d[1]) * d[3]) * d[8]
+				if p.y >= d[7] + r and p.y <= d[6] + r:
+					return true
 	return false
 
 
 ## 附近有没有实心盒（走路贴缓坡用，粗查）
 func solid_any(x: float, z: float) -> bool:
+	if x > 1340. and fair != null and z > -650. and z < 250. and fair.solid_any(x,z):
+		return true
+	if plaza != null and absf(x)<956. and absf(z)<956. and plaza.solid_any(x,z):
+		return true
+	if concourse != null and z>=-24. and z<=32. and x>=40. and x<=96. and concourse.solid_any(x,z):
+		return true
+	if harbor != null and z >= harbor.z0 and harbor.solid_any(x, z):
+		return true
 	var c := _cell_of(x, z)
 	if c >= 0 and _cs[c + 1] > _cs[c]:
 		return true
-	for d: PackedFloat32Array in dyn:
-		if absf(x - d[0]) < 12.0 and absf(z - d[1]) < 12.0:
+	for k in dyn_rect.size():
+		var a := dyn_rect[k]
+		if x < a.x - 12.0 or x > a.z + 12.0 or z < a.y - 12.0 or z > a.w + 12.0:
+			continue
+		if dyn_old[k]:
+			dyn_ready(k)
+		for i in range(dyn_at[k], dyn_at[k + 1]):
+			var d := dyn[i]
+			if absf(x - d[0]) < 12.0 and absf(z - d[1]) < 12.0:
+				return true
+	return false
+
+
+## PF-182：只问不会动的东西，给按格记一次、一直用的表（city_world.gd 的 sky_cap）。车一直在开，不能记
+func still_any(x: float, z: float) -> bool:
+	if x > 1340. and fair != null and z > -650. and z < 250. and fair.solid_any(x,z):
+		return true
+	if plaza != null and absf(x)<956. and absf(z)<956. and plaza.solid_any(x,z):
+		return true
+	if concourse != null and z>=-24. and z<=32. and x>=40. and x<=96. and concourse.solid_any(x,z):
+		return true
+	if harbor != null and z >= harbor.z0 and harbor.solid_any(x, z):
+		return true
+	var c := _cell_of(x, z)
+	return c >= 0 and _cs[c + 1] > _cs[c]
+
+
+## 第 k 段的盒子要用了：还没算就现在算
+func dyn_ready(k: int) -> void:
+	dyn_old[k] = 0
+	if dyn_fill.is_valid():
+		dyn_fill.call(k)
+
+
+## 这块水平范围里有没有列车（按外接矩形，宁多勿漏）。镜头复用上一帧的遮挡结果前要问
+func dyn_over(x0: float, z0: float, x1: float, z1: float) -> bool:
+	for a: Vector4 in dyn_rect:
+		if x1 >= a.x and x0 <= a.z and z1 >= a.y and z0 <= a.w:
 			return true
 	return false
 

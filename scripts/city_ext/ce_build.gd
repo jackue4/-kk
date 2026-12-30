@@ -6,12 +6,14 @@ extends Node3D
 
 const Zones := preload("res://scripts/city_ext/ce_zones.gd")
 const Kit := preload("res://scripts/city_ext/ce_kit.gd")
-const RENDER := {"shrine": preload("res://scripts/city_ext/ce_shrine.gd"), "street": preload("res://scripts/city_ext/ce_take.gd"), "slope": preload("res://scripts/city_ext/ce_dogen.gd")}
-const House := preload("res://scripts/city_ext/ce_house.gd")      # ce_kit 里 load 它，这里拿着引用免得重编
-const Pocket := preload("res://scripts/city_ext/ce_pocket.gd")
+# 这几份只有现拼网格才用。联机房手机档用离线烘好的网格，不预载就不用在进房时编它们。
+const RENDER := {"shrine": "res://scripts/city_ext/ce_shrine.gd", "street": "res://scripts/city_ext/ce_take.gd", "slope": "res://scripts/city_ext/ce_dogen.gd"}
+const HOUSE := "res://scripts/city_ext/ce_house.gd"
+const POCKET := "res://scripts/city_ext/ce_pocket.gd"
 const Far := preload("res://scripts/city_ext/ce_far.gd")
 const Mood := preload("res://scripts/city_ext/ce_mood.gd")
 const M := preload("res://scripts/city_ext/ce_mesh.gd")
+const CityBaked := preload("res://scripts/city/city_baked.gd")
 
 var level: Node3D
 var kit: RefCounted
@@ -34,20 +36,47 @@ func setup(lv: Node3D, sliced := false) -> void:
 	var report: Dictionary = (d.get("meta") as Dictionary).get("ce", {})
 	var infos: Dictionary = report.get("districts", {})
 	kit = Kit.new(bool(lv.get("mobile")), func(x: float, z: float) -> float: return float(d.call("height", x, z)))
+	kit.get("distance_mesh").open(lv)
+	var coast: Object=lv.get("coast")
+	kit.set("bay",coast!=null and coast.get("harbor")!=null)
+	kit.set("canopy",bool(kit.get("bay")) and lv.get("machi")!=null and preload("res://scripts/city_life/cl_life.gd").enabled())
 	if sliced:
 		kit.set("st", get_tree())
+		kit.set("slice_ms", maxf(kit.get("slice_ms"), CityBaked.slice_us(lv) / 1000.0))
 		await get_tree().process_frame
 	await kit.call("load_tex")
-	var cut: int = await _cut_ground(lv.get("world"))
-	for z: Dictionary in Zones.DISTRICTS:
-		await (RENDER[str(z["kind"])] as GDScript).call("build", self, kit, z, infos.get(z["id"], {}))
-		await kit.call("step", str(z["name"]) + "小件")
-	for p: Dictionary in Zones.POCKETS:
-		Pocket.build(self, kit, p)
-		await kit.call("step", str(p["name"]))
+	# PF-182：联机房手机档的分区网格是定死的，离线烘好直接取。摆放、材质、远档都和现拼的一样；对不上就现拼。
+	var ready: RefCounted = lv.get("baked_mesh")
+	if ready != null and not ready.call("fits", kit):
+		ready = null
+	var cut := 0
+	if ready != null:
+		var cuts: Dictionary = ready.get("head")["cuts"]["ce"]
+		var done := {}
+		cut = await CityBaked.cut_ground(lv.get("world"), cuts, kit.step.bind("挖原地面"), done)
+		if done.size() < cuts.size():
+			cut += await _cut_ground(lv.get("world"), done)
+		for row: Array in ready.get("head")["rows"]["ce"]:
+			_ready_node(self, ready, row)
+			await kit.call("step", str(row[0]))
+		kit.set("lamps", ready.get("head")["lamps"])
+	else:
+		cut = await _cut_ground(lv.get("world"))
+		var _house := load(HOUSE)      # ce_kit 里每个街块都 load 它，这里拿着引用免得重编
+		var pocket := load(POCKET) as GDScript
+		for z: Dictionary in Zones.DISTRICTS:
+			await (load(RENDER[str(z["kind"])]) as GDScript).call("build", self, kit, z, infos.get(z["id"], {}))
+			await kit.call("step", str(z["name"]) + "小件")
+		for p: Dictionary in Zones.POCKETS:
+			pocket.call("build", self, kit, p)
+			await kit.call("step", str(p["name"]))
+	kit.get("distance_mesh").close()
 	far = Far.new()
 	add_child(far)
-	far.call("setup", lv, kit, d)
+	far.call("setup", lv, kit, d, ready)
+	if ready != null:
+		for row: Array in ready.get("head")["rows"]["far"]:
+			_ready_node(far, ready, row)
 	mood = Mood.new()
 	add_child(mood)
 	mood.call("setup", lv)
@@ -58,8 +87,20 @@ func setup(lv: Node3D, sliced := false) -> void:
 	print("[city-ext] 视觉节点建好：%.0f ms（最长一段 %s %.0f ms），网格节点 %d，顶点 %d，三角形 %d（原地面去掉 %d）" % [build_ms, str(kit.get("worst_name")), float(kit.get("worst_ms")), int(stats["meshes"]), int(stats["verts"]), int(stats["tris"]), cut])
 
 
+## 现成网格 → 节点，同 ce_kit.node。row = [名, 发光倍数, 投影, 看得见多远]
+func _ready_node(root: Node3D, store: RefCounted, row: Array) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = row[0]
+	mi.mesh = store.call("mesh", row[0], kit.call("mat", row[1]))
+	mi.cast_shadow = row[2]
+	mi.visibility_range_end = row[3]
+	root.add_child(mi)
+
+
 ## 黑幕里在镜头前画一帧小样本，把分区材质的着色器编掉，免得第一次看到分区时卡一下
 func _warm() -> void:
+	if not is_inside_tree():      # 建到一半退了图
+		return
 	var c3 := get_viewport().get_camera_3d()
 	if c3 == null or DisplayServer.get_name() == "headless":
 		return
@@ -75,20 +116,23 @@ func _warm() -> void:
 
 
 ## 原地面网格：三角形三个顶点都在重铺区里的去掉。只换原件，循环世界的邻格复制体留着旧地面（远看一片路面，不会露洞）
-func _cut_ground(world: Node) -> int:
+func _cut_ground(world: Node, done := {}) -> int:
 	var dropped := 0
 	if world == null:
 		return 0
 	for ch in world.get_children():
-		if not (ch is MeshInstance3D) or not str(ch.name).begins_with("G"):
+		if not (ch is MeshInstance3D) or not str(ch.name).begins_with("G") or done.has(str(ch.name)):
 			continue
 		var mi := ch as MeshInstance3D
-		var tile := Rect2(mi.position.x - 64.0, mi.position.z - 64.0, 128.0, 128.0)
+		if mi.mesh == null:
+			continue
+		var bounds := mi.transform * mi.mesh.get_aabb()
+		var tile := Rect2(bounds.position.x,bounds.position.z,bounds.size.x,bounds.size.z)
 		var hit: Array[Rect2] = []
 		for z: Dictionary in Zones.DISTRICTS:
 			if Zones.site(z).intersects(tile):
 				hit.append(Zones.site(z).grow(0.1))
-		if hit.is_empty() or mi.mesh == null:
+		if hit.is_empty():
 			continue
 		var arr := mi.mesh.surface_get_arrays(0)
 		var pos: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]

@@ -54,7 +54,7 @@ var ins := 0.0               # 本局修为
 var lv1 := 1                 # 结算时的等级 / 本级修为（存档里的真数）
 var xp1 := 0.0
 var realm := 0
-var res: Array = []          # [{icon: Texture2D, name, n, col: Color, tier}]
+var res: Array = []          # [{icon: Texture2D, name, n, col: Color, tier, note（可无：图标上方的小签，传承写「新传承」「觉醒 2 级」）}]
 ## 传承熟练（2026-12-04 用户：「结算的时候加上传承的经验获取」）。inh_v <= 0.5 = 这一局没涨熟练，不出这一行
 var inh_name := ""
 var inh_icon: Texture2D
@@ -161,6 +161,7 @@ func _ready() -> void:
 	_plan()
 	_build()
 	visible = false
+	get_tree().call_group(&"drop_press", &"drop")      # 手指从这儿起归这一页，推着的摇杆、按着的键先放掉
 	_capture()
 
 
@@ -264,6 +265,7 @@ func _build() -> void:
 		c.icon = e.get("icon") as Texture2D
 		c.title = str(e.get("name", ""))
 		c.n = int(e.get("n", 1))
+		c.note = str(e.get("note", ""))
 		c.col = e.get("col", Color(0.8, 0.82, 0.88)) as Color
 		c.tier = int(e.get("tier", _tier_of(c.col)))
 		c.name_fs = 21 if lite else 19
@@ -284,7 +286,6 @@ func _build() -> void:
 	_btn = VKButton.make("回到主城", BTN_W * _k, BTN_H * _k, "pink", int(30.0 * _k))
 	_btn.set("arrow", true)
 	_btn.set("shine", true)
-	_btn.set("sub", "BACK TO TOWN")
 	_btn.mouse_filter = Control.MOUSE_FILTER_IGNORE      # 点击由 _input 统一接（跳过 / 关）
 	_btn.visible = false
 	_page.add_child(_btn)
@@ -439,14 +440,17 @@ func _restore_layers() -> void:
 # ====================================================================
 
 func _input(e: InputEvent) -> void:
+	var tap := false
+	if e is InputEventMouseButton or e is InputEventScreenTouch or e is InputEventScreenDrag:
+		# 这一页从出来到收走，手指和鼠标全归它：漏下去会按到底下的战斗键。引擎补的那一份不算，一下只算一下
+		get_viewport().set_input_as_handled()
+		if e.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		tap = e is InputEventMouseButton and (e as InputEventMouseButton).pressed \
+				or e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed
 	if t < 0.0 or _closing:
 		return
-	var tap := false
-	if e is InputEventMouseButton and (e as InputEventMouseButton).pressed:
-		tap = true
-	elif e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed:
-		tap = true
-	elif e is InputEventKey and (e as InputEventKey).pressed and not (e as InputEventKey).echo:
+	if e is InputEventKey and (e as InputEventKey).pressed and not (e as InputEventKey).echo:
 		tap = (e as InputEventKey).keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE, KEY_E, KEY_F]
 	if not tap:
 		return
@@ -634,7 +638,7 @@ func _tick_bar(dt: float) -> void:
 	bar_k = kk
 	_bar_gold = p >= 1.0 and _stuck
 	_bar_moving = p > 0.0 and p < 1.0
-	_bar_txt = ("修为已满 · 等级到顶" if _bar_gold else "%s / %s" % [Prog.short_num(roundf(kk * Prog.xp_need(lv))), Prog.short_num(Prog.xp_need(lv))])
+	_bar_txt = ("满级了，已经到顶" if _bar_gold else "%s / %s" % [Prog.short_num(roundf(kk * Prog.xp_need(lv))), Prog.short_num(Prog.xp_need(lv))])
 	# 条头冲的时候带一串小星
 	if _bar_moving:
 		_edge_t += dt
@@ -674,7 +678,7 @@ func _tick_inh(dt: float) -> void:
 	inh_bar_lv = lv
 	_ibar_k = float(st[1])
 	_ibar_moving = p > 0.0 and p < 1.0
-	_ibar_txt = ("Lv.%d　圆满" % lv) if lv >= inh_max else ("Lv.%d　%s / %s" % [lv, Prog.short_num(roundf(float(st[1]) * float(InhDefs.xp_need(lv)))), Prog.short_num(float(InhDefs.xp_need(lv)))])
+	_ibar_txt = ("%d 级　满了" % lv) if lv >= inh_max else ("%d 级　%s / %s" % [lv, Prog.short_num(roundf(float(st[1]) * float(InhDefs.xp_need(lv)))), Prog.short_num(float(InhDefs.xp_need(lv)))])
 	if _ibar_moving:
 		_iedge_t += dt
 		var gap := 0.09 if lite else 0.05
@@ -732,30 +736,6 @@ func _draw_bg() -> void:
 	var ci := _bgc
 	var s := _vs
 	ci.draw_rect(Rect2(Vector2.ZERO, s), VK.BG)
-	VK.fill_vgrad(ci, PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0.0), Vector2(s.x, s.y * 0.5), Vector2(0.0, s.y * 0.5)]), Color(1, 1, 1, 0.65), Color(1, 1, 1, 0.0))
-	var g := 64.0 * _k
-	var x := 0.0
-	while x < s.x:
-		ci.draw_line(Vector2(x, 0.0), Vector2(x, s.y), VK.GRID, 1.0)
-		x += g
-	var y := 0.0
-	while y < s.y:
-		ci.draw_line(Vector2(0.0, y), Vector2(s.x, y), VK.GRID, 1.0)
-		y += g
-	var cx := g * 2.0
-	var ix := 0
-	while cx < s.x:
-		var cy := g * (2.0 if ix % 2 == 0 else 6.0)
-		while cy < s.y:
-			VK.cross(ci, Vector2(cx, cy), 7.0 * _k, Color(VK.INK, 0.2), 1.5)
-			cy += g * 8.0
-		cx += g * 4.0
-		ix += 1
-	var f := _font
-	var tw := VK.text(ci, f, "XIUXIAN // RAID RESULT", s.x - 40.0 * _k, 28.0 * _k, int(15.0 * _k), Color(VK.INK, 0.35), 2)
-	ci.draw_line(Vector2(s.x - 52.0 * _k - tw - 240.0 * _k, 28.0 * _k), Vector2(s.x - 52.0 * _k - tw, 28.0 * _k), Color(VK.INK, 0.15), 1.0)
-	VK.slashes(ci, Vector2(40.0 * _k, s.y - 52.0 * _k), 26.0 * _k, 3, [VK.BLUE, VK.BLUE, VK.BLUE])
-	VK.tri_squares(ci, Vector2(130.0 * _k, s.y - 44.0 * _k), 10.0 * _k)
 
 
 ## 左上蓝块（静的）：拍下来的场景压成蓝色双色调 + 左深右浅 + 斜纹 + 网点 + 大水印 + 右缘粉 / 黄绿两道
@@ -763,43 +743,17 @@ func _draw_blk() -> void:
 	var ci := _blk
 	var b := _blk_r
 	var k := _k
-	var d := b.size.y * 0.14
-	var pts := PackedVector2Array([b.position, Vector2(b.end.x, b.position.y), Vector2(b.end.x - d, b.end.y), Vector2(b.position.x, b.end.y)])
+	var pts := VK.rr4(b, 0.0, 34.0 * k, 34.0 * k, 0.0)
 	# 硬投影（实色深蓝，像贴纸）
-	VK.fill(ci, VK.shift(pts, Vector2(8.0, 10.0) * k), Color(VK.BLUE_D, 0.9))
+	VK.fill(ci, VK.shift(pts, Vector2(8.0, 10.0) * k), Color(VK.INK, 0.14))
 	VK.fill_vgrad(ci, pts, Color("5d8bff"), VK.BLUE)
 	if _shot != null:
 		OKit.photo(ci, _shot, pts, Color(0.75, 0.82, 1.0, 1.0))
 		VK.fill(ci, pts, Color(VK.BLUE, 0.6), false)
 	# 左边压深（字在那边），右边透出图
 	VK.fill_hgrad(ci, pts, Color(VK.BLUE_D, 0.72), Color(VK.BLUE, 0.05))
-	OKit.stripes(ci, pts, b, 26.0 * k, 0.0, Color(1, 1, 1, 0.06), 2.0 * k)
-	# 右下网点（漫画半调）
-	var hr := Rect2(b.position + Vector2(b.size.x * 0.55, b.size.y * 0.5), Vector2(b.size.x * 0.45, b.size.y * 0.5))
-	var step := 16.0 * k
-	var yy := hr.position.y
-	var row := 0
-	while yy < hr.end.y:
-		var xx := hr.position.x + (step * 0.5 if row % 2 == 1 else 0.0)
-		while xx < hr.end.x:
-			var u := ((xx - hr.position.x) / hr.size.x) * 0.6 + ((yy - hr.position.y) / hr.size.y) * 0.4
-			var rad := step * 0.42 * u * u
-			if rad > 0.6 and Geometry2D.is_point_in_polygon(Vector2(xx, yy), pts):
-				ci.draw_circle(Vector2(xx, yy), rad, Color(1, 1, 1, 0.12))
-			xx += step
-		yy += step
-		row += 1
-	# 大水印
-	VK.text(ci, _font, "EXTRACT", b.position.x + 50.0 * k, b.position.y + b.size.y * 0.2, int(clampf(b.size.y * 0.36, 70.0, 220.0)), Color(1, 1, 1, 0.11))
-	# 顶边一道深蓝、右缘粉 + 黄绿
-	ci.draw_line(b.position, Vector2(b.end.x, b.position.y), VK.BLUE_D, 3.0 * k)
-	VK.fill(ci, PackedVector2Array([Vector2(b.end.x + 6.0 * k, b.position.y), Vector2(b.end.x + 22.0 * k, b.position.y),
-			Vector2(b.end.x + 22.0 * k - d, b.end.y), Vector2(b.end.x + 6.0 * k - d, b.end.y)]), VK.PINK)
-	VK.fill(ci, PackedVector2Array([Vector2(b.end.x + 28.0 * k, b.position.y), Vector2(b.end.x + 35.0 * k, b.position.y),
-			Vector2(b.end.x + 35.0 * k - d * 0.35, b.position.y + b.size.y * 0.35), Vector2(b.end.x + 28.0 * k - d * 0.35, b.position.y + b.size.y * 0.35)]), VK.LIME)
 	# 左上：黑底斜角题签 + 英文小字
 	VK.head_tab(ci, b.position + Vector2(70.0 * k, 22.0 * k), "本局结算", int(22.0 * k), 40.0 * k)
-	VK.text(ci, _font, "RAID // EXTRACTED", b.position.x + 74.0 * k, b.end.y - 26.0 * k, int(16.0 * k), Color(1, 1, 1, 0.6))
 
 
 ## 「撤离成功」：身后同心圆扩散 + 漫画放射线，字逐个砸下（黄绿描边残影）；落定后下面一行小字
@@ -819,8 +773,7 @@ func _draw_hero() -> void:
 	if sa > 0.0:
 		var y := c.y + float(fs) * 0.72
 		var off := 18.0 * k * (1.0 - OKit.out_cubic(sa))
-		var w := VK.text(ci, _bfont, "宝物已收入洞府", c.x + off, y, int(24.0 * k), Color(1, 1, 1, sa), 1, int(6.0 * k), Color(VK.BLUE_D, sa))
-		VK.text(ci, _font, "EXTRACTION COMPLETE", c.x - w * 0.5 - 16.0 * k + off, y + 30.0 * k, int(15.0 * k), Color(1, 1, 1, 0.6 * sa))
+		VK.text(ci, _bfont, "东西都送回学院了", c.x + off, y, int(24.0 * k), Color(1, 1, 1, sa), 1, int(6.0 * k), Color(VK.BLUE_D, sa))
 
 
 ## 右上白卡：本局修为（大数字 + 等级签 + 修为条）+ 传承熟练一行
@@ -830,22 +783,16 @@ func _draw_xp() -> void:
 	var r := _xp_r
 	VK.card(ci, r, {"fill": VK.PAPER, "cut": 34.0 * k, "shadow": Color(VK.INK, 0.16), "shadow_off": Vector2(7.0, 9.0) * k,
 			"stripe": VK.BLUE, "stripe_w": 8.0 * k, "stripe2": VK.PINK})
-	var tw := VK.head_tab(ci, r.position + Vector2(30.0 * k, 22.0 * k), "本局修为", int(22.0 * k), 40.0 * k)
-	VK.text(ci, _font, "CULTIVATION // EXP", r.position.x + 30.0 * k + tw + 12.0 * k, r.position.y + 42.0 * k, int(15.0 * k), VK.MUTE)
-	VK.dots(ci, Rect2(Vector2(r.end.x - 150.0 * k, r.position.y + 70.0 * k), Vector2(110.0 * k, 60.0 * k)), 12.0 * k, 1.6 * k, Color(VK.INK, 0.12))
-	# 数字：盖章出来、滚的时候数一变蹦一下；底下压一道黄绿记号笔
+	VK.head_tab(ci, r.position + Vector2(30.0 * k, 22.0 * k), "本局经验", int(22.0 * k), 40.0 * k)
+	# 数字：盖章出来、滚的时候数一变蹦一下
 	var ns := _num_scale()
 	if ns > 0.0:
 		var fs := int(84.0 * k)
 		var nw := VK.text_w(_font, _num_txt, fs)
 		var cpos := _num_p + Vector2(nw * 0.5, 0.0)
-		var hl := Rect2(Vector2(_num_p.x - 6.0 * k, _num_p.y + 6.0 * k), Vector2(nw + 26.0 * k, 22.0 * k))
-		VK.fill(ci, VK.para(hl), Color(VK.LIME, clampf((t - T_NUM) / 0.2, 0.0, 1.0)))
 		ci.draw_set_transform(cpos, 0.0, Vector2(ns, ns))
-		VK.text(ci, _font, _num_txt, -nw * 0.5 + 5.0 * k, 6.0 * k, fs, Color(VK.BLUE, 0.9))
 		VK.text(ci, _font, _num_txt, -nw * 0.5, 0.0, fs, VK.INK)
 		ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		VK.tag(ci, Vector2(_num_p.x + nw + 22.0 * k, _num_p.y - 14.0 * k), "EXP", VK.BLUE, VK.WHITE, int(16.0 * k))
 	var lt := t - (T_NUM + 0.1)
 	if lt < 0.0:
 		return
@@ -858,9 +805,8 @@ func _draw_xp() -> void:
 	ci.draw_set_transform(bc, 0.0, Vector2(bs, bs) * OKit.out_back(e, 1.8))
 	var br := Rect2(-_badge_r.size * 0.5, _badge_r.size)
 	OKit.plate(ci, br, VK.INK, VK.BLUE, Vector2(4.0, 5.0) * k)
-	ci.draw_rect(Rect2(br.position + Vector2(br.size.y * VK.SKEW, 0.0), Vector2(6.0 * k, br.size.y)), VK.BLUE)
-	VK.text(ci, _font, "LV", br.position.x + 22.0 * k, br.position.y + 15.0 * k, int(15.0 * k), VK.LIME)
-	VK.text(ci, _font, str(bar_lv), br.end.x - 14.0 * k, 4.0 * k, int((38.0 if bar_lv < 100 else 30.0) * k), VK.WHITE, 2)
+	VK.text(ci, _font, "级", br.end.x - 14.0 * k, 4.0 * k, int(22.0 * k), VK.LIME, 2)
+	VK.text(ci, _font, str(bar_lv), br.end.x - 38.0 * k, 0.0, int(34.0 * k), VK.WHITE, 2)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# 修为条（从左边长出来）
 	var grow := OKit.out_cubic(e)
@@ -875,7 +821,7 @@ func _draw_xp() -> void:
 		var sc := lerpf(1.8, 1.0, OKit.out_back(ee, 2.4)) * (1.0 - OKit.out_cubic(clampf((ul - 0.75) / 0.2, 0.0, 1.0)))
 		var at := Vector2(_xp_r.end.x - 104.0 * k, _num_p.y - 4.0 * k - 26.0 * k * OKit.out_cubic(clampf((ul - 0.4) / 0.55, 0.0, 1.0)))
 		var a := 1.0
-		ci.draw_set_transform(at, -0.08, Vector2(sc, sc))
+		ci.draw_set_transform(at, 0.0, Vector2(sc, sc))
 		var lfs := int(30.0 * k)
 		var lw := VK.text_w(_font, "升级！", lfs) + 44.0 * k
 		var lr := Rect2(Vector2(-lw * 0.5, -23.0 * k), Vector2(lw, 46.0 * k))
@@ -918,7 +864,7 @@ func _draw_inh(ci: CanvasItem) -> void:
 		var cpos := Vector2(_ib_r.end.x - w * 0.5, _ii_r.position.y + 10.0 * k)
 		var ul := t - _iunl_t
 		var sc := lerpf(1.9, 1.0, OKit.out_back(clampf(ul / 0.26, 0.0, 1.0), 2.2))
-		ci.draw_set_transform(cpos, -0.05, Vector2(sc, sc))
+		ci.draw_set_transform(cpos, 0.0, Vector2(sc, sc))
 		var tr := Rect2(Vector2(-w * 0.5, -16.0 * k), Vector2(w, 32.0 * k))
 		OKit.plate(ci, tr, VK.LIME, VK.INK, Vector2(3.0, 4.0) * k)
 		VK.text(ci, _bfont, s, 0.0, 0.0, fs, VK.INK, 1)
@@ -963,7 +909,6 @@ func _draw_band() -> void:
 		var info := ("%d 种 · %d 件" % [res.size(), n]) if not res.is_empty() else "空手而归"
 		var x := r.position.x + tw + 10.0 * k
 		x += VK.text(ci, _bfont, info, x, r.get_center().y, int(22.0 * k), VK.INK) + 16.0 * k
-		x += VK.text(ci, _font, "LOOT // %02d" % mini(res.size(), 99), x, r.get_center().y + 2.0 * k, int(15.0 * k), VK.MUTE) + 18.0 * k
 		VK.rule(ci, Vector2(x, r.get_center().y), Vector2(r.end.x, r.get_center().y), Color(VK.INK, 0.16), VK.PINK)
 		if res.is_empty():
 			# 空手而归：格子区正中一块白斜签
@@ -989,8 +934,7 @@ func _draw_band() -> void:
 		var x0 := lerpf(r.position.x - d, r.end.x, a)
 		var x1 := lerpf(r.position.x, r.end.x + d, b)
 		if x1 - x0 > 1.0:
-			VK.fill(ci, PackedVector2Array([Vector2(x0 + d, r.position.y), Vector2(x1, r.position.y), Vector2(x1 - d, r.end.y), Vector2(x0, r.end.y)]), VK.LIME)
-			VK.fill(ci, PackedVector2Array([Vector2(x1 - 10.0 * k, r.position.y), Vector2(x1, r.position.y), Vector2(x1 - d, r.end.y), Vector2(x1 - d - 10.0 * k, r.end.y)]), VK.LIME_D)
+			VK.fill(ci, VK.rr(Rect2(Vector2(x0, r.position.y), Vector2(x1 - x0, r.size.y)), r.size.y * 0.5), VK.ACCENT)
 
 
 # ---------- 收获格子：淡彩品阶卡（品阶淡色 → 白的渐变 + 品阶色描边 + 右上切角 + 硬投影）、图标、角上「×N」墨签、下面一行名字 ----------
@@ -998,6 +942,7 @@ class Card extends Node2D:
 	var s := 104.0
 	var icon: Texture2D
 	var title := ""
+	var note := ""
 	var n := 1
 	var more := 0             # > 0：这一格是「+N」（太多了放不下）
 	var col := Color.WHITE
@@ -1057,6 +1002,13 @@ class Card extends Node2D:
 			draw_texture_rect(icon, Rect2(o + Vector2(-isz * 0.5, -isz * 0.5 + 2.0 * k), Vector2(isz, isz)), false)
 		if font == null:
 			return
+		# 顶边一枚蓝胶囊：这一份带来了什么（只有传承有）
+		if note != "":
+			var fs1 := int(round(s * 0.17))
+			var nw := VK.text_w(nfont, note, fs1) + 18.0 * k
+			var nr := Rect2(o + Vector2(-nw * 0.5, -h - float(fs1) * 0.8), Vector2(nw, float(fs1) * 1.6))
+			VK.fill(self, VK.rr(nr, 999.0), VK.ACCENT)
+			VK.text(self, nfont, note, o.x, nr.get_center().y, fs1, VK.WHITE, 1)
 		# 角上 ×N：墨底斜签、白字，数上去时蹦一下
 		if n > 1 and _n_shown > 1:
 			var tn := "×%d" % _n_shown
@@ -1069,7 +1021,7 @@ class Card extends Node2D:
 			var anchor := o + Vector2(h + 6.0 * k - tw * 0.5, h - th * 0.3)
 			draw_set_transform(anchor, 0.0, Vector2.ONE * bs)
 			var tr := Rect2(Vector2(-tw * 0.5, -th * 0.5), Vector2(tw, th))
-			VK.fill(self, VK.shift(VK.para(tr), Vector2(3.0, 3.0) * k), Color(VK.PINK, 0.9))
+			VK.fill(self, VK.shift(VK.para(tr), Vector2(3.0, 3.0) * k), Color(VK.INK, 0.4))
 			VK.fill(self, VK.para(tr), VK.INK)
 			VK.text(self, font, tn, 0.0, 0.0, fs2, VK.WHITE, 1)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

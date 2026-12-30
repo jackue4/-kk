@@ -10,6 +10,7 @@ extends Node3D
 
 const SHADER := preload("res://shaders/cg_swarm.gdshader")
 const TRAIL_SH := preload("res://shaders/cg_swarm_trail.gdshader")
+const Batch := preload("res://scripts/nova_fx/fx_batch.gd")
 
 const LEN := 1.9             # 一柄剑多长（米，k = 1 时）
 const HW := 0.23             # 半宽
@@ -174,11 +175,12 @@ func setup(n: int, o := {}) -> void:
 		_tbuf.resize(_n * STRIDE)
 		_tbuf.fill(0.0)
 		_tmm.buffer = _tbuf
+	# 剑海最多同时建 240 柄，四项初值整批相同。用原生填充省去逐柄写入，随机数仍按原序逐柄取。
+	_st.fill(S.DEAD)
+	_k.fill(1.0)
+	_dir.fill(Vector3.UP)
+	_sdir.fill(Vector3.UP)
 	for i in _n:
-		_st[i] = S.DEAD
-		_k[i] = 1.0
-		_dir[i] = Vector3.UP
-		_sdir[i] = Vector3.UP
 		_seed[i] = randf()
 	_live = 0
 	_mm.buffer = _buf
@@ -389,15 +391,25 @@ func _process(dt: float) -> void:
 	clock += dt
 	var live := 0
 	var wid := HW * _wide
+	# 百人放剑海时这个循环一帧要走上千柄（2026-12-25 剖析：占特效逐帧脚本的四成）。钉住冷透的那些一动不动，
+	# 只数时间不重写；整群都没动就连缓冲也不传
+	var thrift := Batch.thrift()
+	var dirty := not thrift
 	for i in _n:
 		var s := _st[i]
 		var o := i * STRIDE
 		if s == S.DEAD:
 			if _buf[o + 5] != 0.0 or _buf[o + 19] != 0.0:
+				dirty = true
 				for j in STRIDE:
 					_buf[o + j] = 0.0
 			continue
 		live += 1
+		# _t 是 0 的是这一帧才钉上的，位置还没写过
+		if s == S.STUCK and thrift and _buf[o + 16] == 0.0 and _buf[o + 17] == 0.0 and _hot[i] == 0.0 and _tail[i] == 0.0 and _t[i] > 0.0 \
+				and _t[i] + dt < _stick[i] and _att[i] == null:
+			_t[i] += dt
+			continue
 		var k := _k[i]
 		var ln := LEN * k
 		var alpha := 1.0
@@ -405,14 +417,19 @@ func _process(dt: float) -> void:
 		match s:
 			S.WAIT:
 				if clock < _show[i]:
-					for j in STRIDE:
-						_buf[o + j] = 0.0
+					# 初建或清空的行已经全零。可见行的第 10 槽恒为 1，与剑尖方向和随机种子无关，
+					# 因此只有重新排回等待的旧剑需要清一次，不能在每个等待帧重复写整行。
+					if _buf[o + 10] != 0.0:
+						dirty = true
+						for j in STRIDE:
+							_buf[o + j] = 0.0
 					continue
 				_st[i] = S.HOVER
 				_t[i] = 0.0
 				_hot[i] = 1.0
 				_pos[i] = slot_pos(i)
 				_dir[i] = _slot_dir(i)
+				_buf[o + 10] = 0.0      # 重新排过的剑可能换了异色，下面照新的一行写
 				sc = 0.05
 			S.HOVER:
 				_t[i] += dt
@@ -420,9 +437,17 @@ func _process(dt: float) -> void:
 				# 凝出来：从一个点顺着剑身弹开（略过头再收回）
 				sc = u * (1.5 - 0.5 * u)
 				_hot[i] = maxf(_hot[i] - dt * 3.2, 0.12)
-				var d := _slot_dir(i)
+				# 同 _slot_dir 和 slot_pos，两样绕竖轴转的是同一个角，正余弦只算一次
+				var d := _sdir[i]
+				var sp := _slot[i]
+				var turn := _spin[i]
+				if turn != 0.0:
+					var cs := cos(turn * clock)
+					var sn := sin(turn * clock)
+					d = Vector3(d.x * cs + d.z * sn, d.y, d.z * cs - d.x * sn)
+					sp = Vector3(sp.x * cs + sp.z * sn, sp.y, sp.z * cs - sp.x * sn)
 				_dir[i] = d
-				_pos[i] = slot_pos(i) + d * sin(clock * 2.6 + _seed[i] * 17.0) * 0.07 * k
+				_pos[i] = anchor + sp + d * (sin(clock * 2.6 + _seed[i] * 17.0) * 0.07 * k)
 			S.FLY:
 				_t[i] += dt
 				if _home[i] == 1:
@@ -480,36 +505,37 @@ func _process(dt: float) -> void:
 					_pos[i] = (an2 as Node3D).global_position + _off[i]
 				if f >= 1.0:
 					_st[i] = S.DEAD
+					dirty = true
 					for j in STRIDE:
 						_buf[o + j] = 0.0
 					continue
 			S.MANUAL:
 				pass
+		dirty = true
 		var p := _pos[i]
 		var y := _dir[i] * (ln * sc)
-		# 着色器只用 basis.x 的长度（半宽）、basis.y（剑轴）和原点，另外两列随便给
+		# 变换和颜色中偏移 2、4、6、8、14 的槽只有初建和清行会写零，活跃帧无需重复写。
+		# 偏移 10 是固定的第三轴分量，也让等待分支能识别重用前的可见行。
 		_buf[o] = wid * k * minf(sc * 1.2, 1.0)
 		_buf[o + 1] = y.x
-		_buf[o + 2] = 0.0
 		_buf[o + 3] = p.x
-		_buf[o + 4] = 0.0
 		_buf[o + 5] = y.y
-		_buf[o + 6] = 0.0
 		_buf[o + 7] = p.y
-		_buf[o + 8] = 0.0
 		_buf[o + 9] = y.z
-		_buf[o + 10] = 1.0
 		_buf[o + 11] = p.z
 		_buf[o + 12] = 1.0 if (_gnd[i] == 1 and (s == S.STUCK or s == S.FADE)) else 0.0
-		_buf[o + 13] = float(_alt[i])
-		_buf[o + 14] = 0.0
-		_buf[o + 15] = alpha
 		_buf[o + 16] = _hot[i]
 		_buf[o + 17] = _tail[i]
 		_buf[o + 18] = _dis[i]
-		_buf[o + 19] = _seed[i]
+		if _buf[o + 10] == 0.0 or not thrift:
+			# 这四格一柄剑从头到尾不变
+			_buf[o + 10] = 1.0
+			_buf[o + 13] = float(_alt[i])
+			_buf[o + 15] = alpha
+			_buf[o + 19] = _seed[i]
 	_live = live
-	_mm.buffer = _buf
+	if dirty:
+		_mm.buffer = _buf
 	# 轨迹线：头跟着剑尖，尾巴落后 TRAIL_T 秒；剑到了以后尾巴接着收，收完才灭
 	if _tmm != null and _tr_live > 0:
 		var tn := 0

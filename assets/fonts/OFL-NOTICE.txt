@@ -30,3 +30,9 @@ Boss 登场题名的粗黑体（2026-12-17，由 _tasks/vivid/font_boss_title.py
 NotoSansSC-Black.boss.ttf           裁剪自 Noto Sans SC 可变字重版的 900 一档   (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
 
 它以 SIL Open Font License, Version 1.1 授权：https://openfontlicense.org
+
+「圆润胶囊」界面的统一字体（2026-12-22，由 _tasks/vivid/font_round_bake.py 生成：笔画凸角倒圆、按用字裁剪、字体改名）：
+
+RoundUI-Bold.subset.otf             改自 Noto Sans SC Bold 2.002   (c) 2014-2020 Adobe (http://www.adobe.com/).
+
+它以 SIL Open Font License, Version 1.1 授权：https://openfontlicense.org

@@ -5,43 +5,10 @@ const Clock := preload("res://scripts/combat.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 # 只在隔离工程读正式档案门面，避免把页面预览或旧本地档当成服务端回显。
 const InheritStore := preload("res://scripts/inherit/inherit_store.gd")
-# 只替代弹窗外壳，确保测试的选择、确认、回执和重绘均走正式备战页。
-const Bay := preload("res://scripts/gear_bay/bay_page.gd")
+# 花钱的操作走正式的备战页和它的交易服务，选择、确认、回执和重绘都是正式的那套。
+const Loadout := preload("res://scripts/loadout/lo_page.gd")
+const Own := preload("res://scripts/vehicle/vh_own.gd")
 const RELIC := "liuxia_fuxianling"
-class BayShell:
-	extends Control
-	var page: Control
-	var notes: Array[String] = []
-	var warnings: Array[String] = []
-	var approve: Callable
-	var money := -1
-
-	func refresh_money(_animate := true) -> void:
-		money = Profile.lingshi()
-
-	func click(_pitch := 1.0) -> void:
-		pass
-
-	func sfx(_kind: String, _volume := 0.0, _pitch := 1.0) -> void:
-		pass
-
-	func warn(text: String) -> void:
-		warnings.append(text)
-
-	func ok(text: String) -> void:
-		notes.append(text)
-
-	func confirm(_question: String, _label: String, fn: Callable) -> void:
-		approve = fn
-
-	func accept() -> bool:
-		var fn := approve
-		approve = Callable()
-		if not fn.is_valid():
-			return false
-		fn.call()
-		return true
-
 
 # 同帧可能连收两次状态，逐个取证，免得只采到重连后的最终画面。
 var _watched: Node
@@ -117,6 +84,23 @@ func _ready() -> void:
 		_mailbox = OS.get_environment("XIUXIAN_PF42_COMMAND")
 
 
+# 2026-12-29 起占背包的掉落要按 T 才捡。探针见拾取卡就按，走真实按键和卡片，老路线「站过去就到手」的前提不变。
+var _loot_at := 0
+
+func _press_loot() -> void:
+	var level: Variant = _main.get("level")
+	var view: Variant = level.get("_raid_view") if is_instance_valid(level) else null
+	var ui: Variant = view.get("_bag_ui") if is_instance_valid(view) else null
+	if Time.get_ticks_msec() < _loot_at or not is_instance_valid(ui) or not (ui.get("_loot_wrap") as Control).visible:
+		return
+	_loot_at = Time.get_ticks_msec() + 300
+	for down: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = KEY_T
+		e.pressed = down
+		Input.parse_input_event(e)
+
+
 # 打斗期间本人画面被拉回的帧数和单帧最大距离。只读预测校正的累计量，受控位移不计。
 var _drift_at := Vector3.INF
 var _drift := [0, 0.0]
@@ -128,6 +112,7 @@ func _process(_delta: float) -> void:
 	_main = get_tree().current_scene
 	if _main == null or not _main.has_method("enter_from_gate") or _main.get("player") == null:
 		return
+	_press_loot()
 	if _drift_at.is_finite():
 		var applied: Vector3 = _main.get("_room_motion").get("_applied")
 		var pulled := applied.distance_to(_drift_at)
@@ -212,16 +197,13 @@ func _process(_delta: float) -> void:
 			var book := InheritStore.data()
 			var owned: Dictionary = view.get("owned", {})
 			var zeus: Dictionary = owned.get("leishen_zeus", {})
-			# 同时核对最后一格的作物与毫秒，防止紧凑编码错位或错把本机时间当服务器时间。
-			var farm := Profile.remote_farm()
-			var cells: Array = farm.get("cells", [])
-			var tail: Dictionary = cells[95] if cells.size() == 96 else {}
+			# 周序号随时间变，只核对本周的三个计数。服务端时间要跟着账号一起到。
 			_profile_check = {
-				"farm": [cells.size(), farm.get("seed", ""), tail.get("id", ""),
-					tail.get("planted_at_ms", 0), Profile.remote_farm_now_ms() > 0],
+				"diamonds": Profile.diamonds(), "stash_cap": Profile.stash_cap(), "garage": Profile._field("garage", []),
+				"week": (Profile._field("weekly", []) as Array).slice(1), "clock": Profile.remote_now_ms() > 0,
 				"chain": Profile.remote_fajue().get("chain", []),
 				"starter": owned.get("hualong", {}), "granted": view.get("granted", false),
-				"bound": view.get("bound", ""), "mats": view.get("mats", {}),
+				"bound": view.get("bound", ""),
 				"page_bound": book.get("bound", ""), "draws": view.get("draws", -1),
 				"zeus": zeus, "has_zeus": owned.has("leishen_zeus"),
 			}
@@ -306,14 +288,14 @@ func _process(_delta: float) -> void:
 		return
 	match command:
 		"ledger":
-			_report({"event": "ledger", "book": _bay_book()})
-		"salvage":
-			var shell := BayShell.new()
-			shell.size = Vector2(1600, 900)
-			add_child(shell)
-			var fail := await _check_bay(shell)
-			_report({"event": "salvage", "book": _bay_book(), "fail": fail, "warnings": shell.warnings, "notes": shell.notes})
-			shell.queue_free()
+			_report({"event": "ledger", "book": _lo_book()})
+		"spend":
+			var page := Loadout.new()
+			add_child(page)
+			var notes: Array[String] = []
+			var fail := await _check_spend(page, notes)
+			_report({"event": "spend", "book": _lo_book(), "fail": fail, "warnings": page.get("_msg"), "notes": notes})
+			page.queue_free()
 		"enter":
 			_result(command, bool(_main.call("enter_from_gate", _target)))
 		"flight":
@@ -367,13 +349,13 @@ func _process(_delta: float) -> void:
 			var local_hero := _main.get("player") as Player
 			_report({"event": "ground-state", "ground": local_hero.st == Player.St.GROUND,
 				"air": local_hero.st == Player.St.AIR, "realm": local_hero.realm_idx})
-		"guard-down", "guard-up", "gather-down", "gather-up":
+		"gather-down", "gather-up":
 			# 拆开按下与抬起，由正式房回执决定何时结束，避免按一个固定帧数错过自动觉醒。
 			# 在命令抵达的原帧直接按下，覆盖同步已到但画面尚未刷新的输入窗口。
 			var focus_sync: RefCounted = _main.get("_room_combat")
 			var behind := int(focus_sync.get("_latest")) - int(focus_sync.get("render_tick"))
 			var focus_key := InputEventKey.new()
-			focus_key.physical_keycode = KEY_K if command.begins_with("guard-") else KEY_V
+			focus_key.physical_keycode = KEY_V
 			focus_key.keycode = focus_key.physical_keycode
 			focus_key.window_id = get_window().get_window_id()
 			focus_key.pressed = command.ends_with("-down")
@@ -393,7 +375,7 @@ func _process(_delta: float) -> void:
 			# 重连必须恢复本席剩余时间，不能只看服务端标志或沿用旧场景特效。
 			var owner_avatar := _main.get("player") as Player
 			_report({"event": "awake-state", "active": _main.get("_room_awake"), "left": owner_avatar.air.awake_t})
-		"charge-j", "charge-up", "charge-down", "jab", "awaken", "finale", "quake", "spell", "dragon", "heat", "breath", "qi", "volt", "skill-z", "blade-q", "blade-r":
+		"jab", "awaken", "finale", "quake", "spell", "dragon", "heat", "breath", "qi", "volt", "skill-z", "blade-q", "blade-r":
 			_sample_cast(command)
 		"inspect-giant":
 			# 节点在死亡后仍可保留，须取实际可见性、代次、遗藏标记和行囊装备号来判定画面。
@@ -524,9 +506,9 @@ func _process(_delta: float) -> void:
 			_report({"event": "zhuyin", "round": row.round, "visible": alive, "cut": bool(mirror.get("_cut")) if is_instance_valid(mirror) else false,
 				"hp": dragon.get("hp") if alive else 0, "phase": dragon.get("phase") if alive else -1, "at": [at.x, at.y, at.z],
 				"pos": [me.x, me.y, me.z], "drops": mine, "bag": (bag_view.get("bag") as Array).size() if is_instance_valid(bag_view) else 0})
-		"inspect-tokyo-raid", "inspect-sf-raid":
+		"inspect-tokyo-raid", "inspect-sf-raid", "inspect-city-raid":
 			# 要求真实客户端已经渲染本轮阵位，不能只从服务端读到出口就判定已接通。
-			var raid_ui: Node = level.get("_raid_view") if map == _target and map in ["tokyo_tower", "sfgate"] and is_instance_valid(level) else null
+			var raid_ui: Node = level.get("_raid_view") if map == _target and map in ["tokyo_tower", "sfgate", "city"] and is_instance_valid(level) else null
 			var displayed: Array = []
 			if is_instance_valid(raid_ui) and int(raid_ui.get("rid")) == int(row.round):
 				var tags: Dictionary = raid_ui.get("_tags")
@@ -536,7 +518,9 @@ func _process(_delta: float) -> void:
 						displayed.append(key)
 			# 近席战斗还要在实际画面看到当轮首领名和血条，避免只验证服务器有首领。
 			var hint: Label = raid_ui.get("_tip") if is_instance_valid(raid_ui) else null
-			_report({"event": "sf-raid" if map == "sfgate" else "tokyo-raid", "round": row.round, "gates": displayed,
+			# 涩谷也须核实同一轮次的亮门已经实际绘出，避免把直接回厅当作带出。
+			var kind := "sf-raid" if map == "sfgate" else ("city-raid" if map == "city" else "tokyo-raid")
+			_report({"event": kind, "round": row.round, "gates": displayed,
 				"caption": hint.text if is_instance_valid(hint) and hint.is_visible_in_tree() else ""})
 		"inspect-map":
 			row["event"] = "inspection"
@@ -1006,30 +990,62 @@ func _sample_jump() -> void:
 		"landed": avatar.st == Player.St.GROUND and avatar.is_on_floor(), "maxCorrection": correction})
 
 
-# 从同一真实出生点用角色输入走到涩谷陶罐，接近服务器实际给出的散落位置，不直接调用拾取。
+# 涩谷换版后旧坐标已经没有陶罐。只从本人本轮已收到的搜点选择，按键走向实物，不发指定点号或完成消息。
 func _sample_search() -> void:
 	var avatar := _main.get("player") as Player
 	var camera := _main.get("cam") as CameraRig
 	var level: Node = _main.get("level")
 	var view: Node = level.get("_raid_view")
 	var start := Time.get_ticks_msec()
-	var target := Vector2(16, 56)
+	var origin := Vector2(avatar.global_position.x, avatar.global_position.z)
+	var site := ""
+	var spot := Vector2.ZERO
 	var done := false
 	var dropped := false
 	var base := (view.get("bag") as Array).size()
+	var initial := {}
+	for item: Dictionary in view.get("bag"):
+		if item.has("uid"):
+			initial[item.uid] = true
+	var gear := []
 	while Time.get_ticks_msec() - start < 18000:
 		await get_tree().process_frame
 		var entries: Dictionary = view.get("entries")
-		for key: String in entries:
-			var row: Dictionary = entries[key]
-			if key.begins_with("site:") and absf(row.x - 16) < 0.1 and absf(row.z - 56) < 0.1:
-				done = row.data.has("readyAt")
-			elif key.begins_with("drop:") and Vector2(row.x, row.z).distance_to(Vector2(16, 56)) < 10.0:
-				target = Vector2(row.x, row.z)
-				dropped = true
-		if done and dropped and (view.get("bag") as Array).size() > base:
+		if site.is_empty():
+			var dist := INF
+			for key: String in entries:
+				var entry: Dictionary = entries[key]
+				if not key.begins_with("site:") or entry.data.has("readyAt") or entry.data.kind not in ["jar", "urn"]:
+					continue
+				var point := Vector2(entry.x, entry.z)
+				if origin.distance_squared_to(point) < dist:
+					dist = origin.distance_squared_to(point)
+					site = key
+					spot = point
+			if site.is_empty():
+				continue
+		# 行走中不更换任务目标。冷却与这份投影的掉落必须同时出现，并取得本来不在行囊里的装备。
+		if entries.has(site) and entries[site].data.has("readyAt"):
+			done = true
+		var target := spot
+		var here := Vector2(avatar.global_position.x, avatar.global_position.z)
+		var best := INF
+		if done:
+			for key: String in entries:
+				if not key.begins_with("drop:"):
+					continue
+				var row: Dictionary = entries[key]
+				var point := Vector2(row.x, row.z)
+				if point.distance_to(spot) < 10.0 and point.distance_squared_to(here) < best:
+					target = point
+					best = point.distance_squared_to(here)
+					dropped = true
+			for item: Dictionary in view.get("bag"):
+				if item.has("uid") and not initial.has(item.uid) and not gear.has(item.uid):
+					gear.append(item.uid)
+		if dropped and not gear.is_empty() and (view.get("bag") as Array).size() > base:
 			break
-		var move := target - Vector2(avatar.global_position.x, avatar.global_position.z)
+		var move := target - here
 		if move.length() > 0.85:
 			camera.yaw = atan2(-move.x, -move.y)
 			Input.action_press("move_forward")
@@ -1037,6 +1053,7 @@ func _sample_search() -> void:
 			Input.action_release("move_forward")
 	Input.action_release("move_forward")
 	_report({"event": "searched", "siteDone": done, "dropped": dropped, "pos": str(avatar.global_position),
+		"site": site, "point": [spot.x, spot.y], "gear": gear,
 		"actors": (_main.get("_room_actors").get("_nodes") as Dictionary).size(),
 		"items": (view.get("bag") as Array).size() - base})
 
@@ -1081,7 +1098,7 @@ func _input(event: InputEvent) -> void:
 
 # 按键必须经过视口、场景焦点和正式输入门，记录本人同一技能的房间回执。
 # X 只发变身意图，必须等房间下发本人状态，不能直接调用角色的单机变身入口。
-# 断桥先用真实重力落到旧桥面以下，再按飞行键脱离。若仍站在空气墙上，升空本身不能算通过。
+# 断桥先用真实重力落到旧桥面以下，单独核对通用飞行未开放，再由技能预留入口脱离。
 func _sample_gap(yaw: float) -> void:
 	var hero := _main.get("player") as Player
 	var camera := _main.get("cam") as CameraRig
@@ -1130,6 +1147,12 @@ func _sample_gap(yaw: float) -> void:
 	previous = applied
 	fly.pressed = false
 	Input.parse_input_event(fly)
+	# 12 月 17 日已移除通用飞行按键。保留负例后只触发一次既有入口，仍走起飞耗蓝、受控和房间校验。
+	# 与四图飞行自检口径一致，不模拟已上线的技能，也不直接改状态或高度。
+	var key_blocked := hero.st != Player.St.FLY and hero.st != Player.St.TAKEOFF
+	if key_blocked and low < start.y - 1.0:
+		hero.toggle_flight()
+	var started := hero.st == Player.St.FLY or hero.st == Player.St.TAKEOFF
 	Input.action_press("move_forward")
 	var high := hero.global_position.y
 	end = Time.get_ticks_msec() + 1450
@@ -1148,7 +1171,7 @@ func _sample_gap(yaw: float) -> void:
 	Input.action_release("move_forward")
 	camera.pitch = pitch
 	frames.sort()
-	_report({"event": "gap", "correctedFrames": corrected, "maxCorrection": maximum, "p95": frames[int(frames.size() * 0.95)], "grounded": grounded, "start": [start.x, start.y, start.z], "low": low, "high": high, "mode": int(hero.st)})
+	_report({"event": "gap", "keyBlocked": key_blocked, "started": started, "correctedFrames": corrected, "maxCorrection": maximum, "p95": frames[int(frames.size() * 0.95)], "grounded": grounded, "start": [start.x, start.y, start.z], "low": low, "high": high, "mode": int(hero.st)})
 	if hero.st == Player.St.FLY:
 		hero.toggle_flight()
 
@@ -1441,11 +1464,8 @@ func _sample_cast(kind: String) -> void:
 	var sync: RefCounted = _main.get("_room_combat")
 	# 普攻、觉醒和收尾走实际按键，让服务端按当前武器与状态选招。
 	# 两种剑形态沿用相同的键，不能按预期技能编号伪造觉醒成功。
-	var button: Key = {"charge-j": KEY_J, "charge-up": KEY_J, "charge-down": KEY_J, "skill-z": KEY_Z, "blade-q": KEY_Q, "blade-r": KEY_R, "jab": KEY_J, "awaken": KEY_V, "finale": KEY_R, "dragon": KEY_H, "volt": KEY_E, "quake": KEY_R, "spell": KEY_J, "heat": KEY_E, "breath": KEY_Q, "qi": KEY_E}[kind]
-	var charging := kind.begins_with("charge-")
-	var continuous := charging or kind in ["heat", "breath", "qi"]
-	var full_seq := 0
-	var branch_key := "jump" if kind == "charge-up" else ("move_back" if kind == "charge-down" else "")
+	var button: Key = {"skill-z": KEY_Z, "blade-q": KEY_Q, "blade-r": KEY_R, "jab": KEY_J, "awaken": KEY_V, "finale": KEY_R, "dragon": KEY_H, "volt": KEY_E, "quake": KEY_R, "spell": KEY_J, "heat": KEY_E, "breath": KEY_Q, "qi": KEY_E}[kind]
+	var continuous := kind in ["heat", "breath", "qi"]
 	# 等到已展示同步步再模拟按键，避免把切图黑幕期间的输入算成战斗失败。
 	var ready_at := Time.get_ticks_msec() + 5000
 	while Time.get_ticks_msec() < ready_at:
@@ -1455,9 +1475,6 @@ func _sample_cast(kind: String) -> void:
 	var seen := []
 	var collect := func(event: Dictionary) -> void:
 		if int(event.get("kind", 0)) == 4 and int(event.id) == int(sync.get("self_id")):
-			# 长按常有同序首拳，不能把普攻确认当作蓄满后的重击。
-			if charging and int(event.skill) not in [262, 270]:
-				return
 			seen.append(event)
 	sync.connect("notice", collect)
 	# 按实际布局中心落指，同时验证输入门和按键可见性；未显示的按钮不得用键盘兜底。
@@ -1477,15 +1494,6 @@ func _sample_cast(kind: String) -> void:
 			_report({"event": "error", "message": "触屏按钮不可用 " + target_button})
 			return
 	for down: bool in [true, false]:
-		if not down and charging:
-			var deadline := Time.get_ticks_msec() + 1750
-			while float(sync.get("charge_k")) < 0.999 and Time.get_ticks_msec() < deadline:
-				await get_tree().process_frame
-			if float(sync.get("charge_k")) >= 0.999:
-				full_seq = int(sync.get("charging"))
-			if branch_key != "":
-				Input.action_press(branch_key)
-				await get_tree().create_timer(0.18).timeout
 		if finger_mode:
 			var finger := InputEventScreenTouch.new()
 			finger.index = 2
@@ -1494,7 +1502,7 @@ func _sample_cast(kind: String) -> void:
 			get_tree().root.push_input(finger, true)
 			Input.flush_buffered_events()
 			await get_tree().process_frame
-			if down and continuous and not charging:
+			if down and continuous:
 				await get_tree().create_timer(0.95).timeout
 			continue
 		var key := InputEventKey.new()
@@ -1513,86 +1521,82 @@ func _sample_cast(kind: String) -> void:
 			_observing_key = KEY_NONE
 			_report({"event": "key-state", "key": kind, "down": down, "delivered": _key_delivered,
 				"held": Input.is_physical_key_pressed(button), "phase": sync.get("phase")})
-			if down and not charging:
+			if down:
 				await get_tree().create_timer(0.95).timeout
 		else:
 			get_tree().root.push_input(key, true)
 		if down and kind == "dragon":
 			await get_tree().create_timer(0.35).timeout
-	if charging and branch_key != "":
-		Input.action_release(branch_key)
 	var end := Time.get_ticks_msec() + 3000
 	while (seen.is_empty() or (continuous and sync.get("result") == "")) and Time.get_ticks_msec() < end:
 		await get_tree().process_frame
 	sync.disconnect("notice", collect)
 	# 再次按下剑气时既要看到新回执，也要看到客户端已画出的剑气数增加。
-	_report({"event": "cast", "full_seq": full_seq, "waves": _main.get("_room_qi_n") if kind == "qi" else 0, "kind": kind, "touch": finger_mode, "receipt": seen.front() if not seen.is_empty() else {},
+	_report({"event": "cast", "waves": _main.get("_room_qi_n") if kind == "qi" else 0, "kind": kind, "touch": finger_mode, "receipt": seen.front() if not seen.is_empty() else {},
 		"weapon": Profile.weapon(), "chain": Profile.remote_fajue().get("chain"), "shown": sync.get("render_tick"),
 		"result": sync.get("result"), "phase": sync.get("phase"), "allowed": _main.call("_room_combat_allowed")})
 
 
-func _bay_book() -> Dictionary:
-	return {"stash": Profile.stash().size(), "shards": InheritStore.shard_arr(),
+func _lo_book() -> Dictionary:
+	return {"stash": Profile.stash().size(), "garage": Profile._field("garage", []), "cap": Profile.stash_cap(),
+			"credits": Profile.lingshi(), "orders": (Profile._field("weekly", [0, 0, 0, 0]) as Array)[3],
 			"bound": InheritStore.bound_id_raw(), "count": InheritStore.cnt(RELIC)}
 
 
-func _bay_idle(bay: Bay) -> bool:
+func _lo_idle(page: Loadout) -> bool:
 	var end := Time.get_ticks_msec() + 12000
-	while bay.busy() or Profile.remote_actions().busy():
+	while page.pane() == null or page.trade.busy() or Profile.remote_actions().busy():
 		if Time.get_ticks_msec() > end:
 			return false
 		await get_tree().process_frame
 	return true
 
 
-func _check_bay(shell: BayShell) -> String:
-	var bay := Bay.new()
-	bay.shell = shell
-	shell.page = bay
-	shell.add_child(bay)
-	bay.layout(shell.size)
-	bay.focus("badge")
-	if not await _bay_idle(bay) or Profile.stash().size() != 3:
+## 真服上把新的花钱操作各走一遍：买车、扩仓库、重校、定制，最后在养成页换本命。每笔都要等确认才变，写的钱就是账上的差
+func _check_spend(page: Loadout, notes: Array[String]) -> String:
+	if not await _lo_idle(page) or page.tab_key() != "hub" or Profile.stash().size() != 1:
 		return "备战未就绪"
-	var ids := []
-	for it: Dictionary in Profile.stash():
-		ids.append(it.uid)
-	var before := _bay_book()
-	bay.select(ids[0])
-	bay.press_salvage()
-	if not Profile.remote_actions().busy() or _bay_book() != before:
-		return "单件提交前后"
-	if not await _bay_idle(bay) or Profile.stash().size() != 2 or InheritStore.shards(0) != 1:
-		return "单件回执"
-	bay.open_batch_from_detail()
-	if not await _bay_idle(bay):
-		return "仓库未就绪"
-	before = _bay_book()
-	bay.toggle_pick(ids[1])
-	bay.toggle_pick(ids[2])
-	bay.press_batch()
-	# 改选再选回，旧弹窗即便编号相同也不应成交。
-	bay.toggle_pick(ids[2])
-	bay.toggle_pick(ids[2])
-	if not shell.accept() or Profile.remote_actions().busy() or _bay_book() != before:
-		return "过期批量确认"
-	bay.press_batch()
-	if not shell.accept() or not Profile.remote_actions().busy() or _bay_book() != before:
-		return "批量提交前后"
-	if not await _bay_idle(bay) or not Profile.stash().is_empty() or not bay.picked_uids().is_empty():
-		return "批量回执"
-	bay.exit_batch()
-	bay.show_tab("gear")
-	bay.focus("inherit")
-	if not await _bay_idle(bay):
+	var uid: String = Profile.stash()[0].uid
+	var set_id: String = Loadout.Data.Gear.D.SETS.keys()[0]
+	var got: Array[Dictionary] = []
+	var trade := func(op: String, args: Array) -> bool:
+		return page.trade.run(op, args, func(r: Dictionary) -> void: got.append(r)) == ""
+	var steps := [
+		["买车", func() -> bool: return Own.buy("meteor") == "", func() -> bool: return Own.owned("meteor")],
+		["扩仓库", trade.bind("upgrade_stash", []), func() -> bool: return Profile.stash_cap() == 70],
+		["重校", trade.bind("recal", [uid, 0]), func() -> bool: return (Profile.stash()[0].get("recal", {}) as Dictionary).has("o")],
+		["保留原词条", trade.bind("recal_choose", [uid, false]), func() -> bool: return not (Profile.stash()[0].get("recal", {"o": 0}) as Dictionary).has("o")],
+		["定制", trade.bind("order_gear", ["badge", set_id]), func() -> bool: return Profile.stash().size() == 2],
+	]
+	var before: Dictionary
+	for step: Array in steps:
+		before = _lo_book()
+		got.clear()
+		if not (step[1] as Callable).call() or not Profile.remote_actions().busy() or _lo_book() != before:
+			return "%s提交前后" % step[0]
+		if not await _lo_idle(page) or not (step[2] as Callable).call():
+			return "%s回执 %s" % [step[0], got.map(func(r: Dictionary) -> String: return str(r.code))]
+		if step[0] != "买车" and (got.size() != 1 or not got[0].ok or int(got[0].credits) != Profile.lingshi() - int(before.credits)):
+			return "%s回执写的钱 %s" % [step[0], got]
+		notes.append(step[0])
+	# 已经有的车不能再买
+	if Own.buy("meteor") == "" or Profile.remote_actions().busy():
+		return "重复买车"
+	page._set_tab("grow:" + RELIC)
+	await get_tree().create_timer(1.0).timeout
+	if not await _lo_idle(page) or page.tab_key() != "grow" or str(page.pane().get("id")) != RELIC:
 		return "传承未就绪"
-	bay.select("inh:" + RELIC)
-	before = _bay_book()
-	bay.press_action()
-	if Profile.remote_actions().busy() or not shell.accept() or not Profile.remote_actions().busy() or _bay_book() != before:
+	before = _lo_book()
+	page.tap("bind")
+	var ask := page.modal()
+	if ask == null or Profile.remote_actions().busy() or str(ask.call("why")) != "":
+		return "替换确认前"
+	ask.call("confirm")
+	if not Profile.remote_actions().busy() or str(ask.get("st")) != "wait" or _lo_book() != before:
 		return "替换确认"
-	if not await _bay_idle(bay) or shell.notes.size() != 3 or not shell.warnings.is_empty():
+	if not await _lo_idle(page) or str(ask.get("st")) != "done" or not bool((ask.get("receipt") as Dictionary).ok) or str(page.get("_msg")) != "":
 		return "传承回执"
+	notes.append(str((ask.get("receipt") as Dictionary).note))
 	return ""
 
 

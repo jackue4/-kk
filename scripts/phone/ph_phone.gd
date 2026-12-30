@@ -12,9 +12,10 @@ signal closed
 const S := preload("res://scripts/phone/ph_style.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const PkPage := preload("res://scripts/perf_kit/pk_page.gd")
 
 const OPEN_T := 0.95           # 进场动画全长（秒）：之后只在悬停 / 换页时重画
-const Q_DESC := {"auto": "按设备自动挑选", "low": "最流畅 · 最省电", "mid": "均衡", "high": "画面更细 · 影子更远", "ultra": "电脑专用 · 全部特效"}
+const Q_DESC := {"auto": "按设备自动挑选", "low": "最流畅 · 最省电", "mid": "均衡", "high": "画面更细 · 影子更远", "smooth": "电脑专用 · 画面接近极高", "ultra": "电脑专用 · 全部特效"}
 
 var ctl: Node
 var touch := false
@@ -46,6 +47,13 @@ var _clock_t := 0.0
 var _dirty := true
 var _ctex: Texture2D = null   # 「我的座驾」上的车图（ph_ctl.car_tex()，手机进场放完才要，渐显）
 var _ctex_t := 0.0
+var _pg: PkPage = null        # PF-182：整台手机画好存成一张图，没变化就只贴图（ph_ctl 开的手机、兼容渲染器才有）
+var _lite := false            # PF-182 弱显卡：里面的东西直接画成进场完的样子，进场 / 收起只动那张图
+var _at := 0.0                # 画里面的东西用的时间：平时就是 _t，弱显卡一上来就是进场完
+var _mn := -1                 # 状态栏上现在写的是第几分钟
+var _na := 0.0                # 底下那句提示现在画的是几分透明
+var _car_asked := false
+var _in_done := false         # 进场放完后补过最后一笔（帧率低时最后一帧可能停在半截）
 
 
 func _ready() -> void:
@@ -70,6 +78,15 @@ func _ready() -> void:
 	refresh()
 	_layout()
 	resized.connect(_layout)
+	# 黑幕底下先走一遍界面的那台（glyph_prime.gd）只为排字，不用缓存
+	if ctl != null and is_instance_valid(ctl) and is_same(ctl.get("phone"), self):
+		_pg = PkPage.wrap(_phone, 24.0) as PkPage
+	_lite = _pg != null and _pg.lite
+	_at = OPEN_T * 2.0 if _lite else _t
+	if _lite:
+		# 刚进树的控件自己会画第一遍：车图先拿到手、不再另外要求重画，免得打开那一帧把整页画两遍
+		_car_lite()
+		_dirty = false
 	Sfx.play("ui_page_open", -9.0)
 
 
@@ -109,6 +126,7 @@ func close() -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
+	_at = OPEN_T * 2.0 if _lite else _t
 	if _closing:
 		_ct += dt
 	_note_t = maxf(_note_t - dt, 0.0)
@@ -128,10 +146,17 @@ func _process(dt: float) -> void:
 			closed.emit()
 			queue_free()
 			return
-	_phone.position = _base + off
-	_phone.rotation = rot
-	_phone.scale = Vector2(sc, sc)
-	_phone.modulate.a = a
+	if _lite:
+		# 和下面摆控件是同一个位置：绕 pivot_offset 转和缩，再挪过去
+		_phone.position = _base
+		var pv := _base + _phone.pivot_offset
+		_pg.move = Transform2D(rot, Vector2(sc, sc), 0.0, pv + off) * Transform2D(0.0, -pv)
+		_pg.fade = a
+	else:
+		_phone.position = _base + off
+		_phone.rotation = rot
+		_phone.scale = Vector2(sc, sc)
+		_phone.modulate.a = a
 	# 换页
 	var pg := move_toward(_page, float(_page_to), dt * 4.2)
 	if pg != _page:
@@ -148,13 +173,19 @@ func _process(dt: float) -> void:
 	_clock_t += dt
 	if _clock_t > 5.0:
 		_clock_t = 0.0
-		_phone.queue_redraw()
-	if _ctex == null and _t > OPEN_T * 0.8 and not _closing and ctl != null and is_instance_valid(ctl):
+		if _pg == null or int(Time.get_time_dict_from_system()["minute"]) != _mn:
+			_phone.queue_redraw()
+	if _lite:
+		_car_lite()
+	elif _ctex == null and _t > OPEN_T * 0.8 and not _closing and ctl != null and is_instance_valid(ctl):
 		_ctex = ctl.call("car_tex")
 		_ctex_t = 0.0
 	if _ctex != null and _ctex_t < 0.6:
 		_ctex_t += dt
 		_dirty = true
+	if _pg != null:
+		_redraw()
+		return
 	var anim := _t < OPEN_T or _closing or _note_t > 0.0
 	if anim or _dirty:
 		_dirty = false
@@ -162,6 +193,36 @@ func _process(dt: float) -> void:
 		_phone.queue_redraw()
 		_scr.queue_redraw()
 		_dock.queue_redraw()
+
+
+## 有缓存时只重画真变了的那几块：右侧暗角只在开合时变；机身只有时间和提示会变（尺寸变了控件自己会重画）；里面和底栏看悬停、换页、数据
+func _redraw() -> void:
+	if _t < OPEN_T or _closing:
+		queue_redraw()
+	var na := clampf(_note_t * 3.0, 0.0, 1.0)
+	if na != _na:
+		_na = na
+		_phone.queue_redraw()
+	if not _in_done and _t >= OPEN_T:
+		_in_done = true
+		_dirty = _dirty or not _lite
+	if _dirty or (_t < OPEN_T and not _lite):
+		_dirty = false
+		_scr.queue_redraw()
+		_dock.queue_redraw()
+
+
+## 弱显卡：车图早拍好了就直接用；没有就等进场放完再拍，拍完一次换上，不做渐显（渐显的每一帧都要重画整页）
+func _car_lite() -> void:
+	if _ctex != null or _closing or ctl == null or not is_instance_valid(ctl):
+		return
+	_ctex = ctl.call("car_ready")
+	if _ctex != null:
+		_ctex_t = 0.6
+		_dirty = true
+	elif _t > OPEN_T and not _car_asked:
+		_car_asked = true
+		ctl.call("car_tex")
 
 
 # ====================================================================
@@ -208,6 +269,7 @@ func _draw_status(ci: CanvasItem) -> void:
 	var y := _sr.position.y + H * 0.032
 	var fs := int(H * 0.021)
 	var tm := Time.get_time_dict_from_system()
+	_mn = int(tm["minute"])
 	VK.text(ci, _ft, "%02d:%02d" % [int(tm["hour"]), int(tm["minute"])], _sr.position.x + W * 0.085, y, fs, S.TXT, 0)
 	# 灵动岛
 	var iw := W * 0.3
@@ -238,7 +300,7 @@ func _draw_home(ox: float, al: float) -> void:
 	var ci := _scr
 	var w := _cr.size.x
 	var h := _cr.size.y
-	var t := _t
+	var t := _at
 	# ---- 角色卡 ----
 	var pa := S.out_cubic(S.seg(t, 0.10, 0.32)) * al
 	var py := -14.0 * (1.0 - S.out_cubic(S.seg(t, 0.10, 0.32)))
@@ -246,12 +308,12 @@ func _draw_home(ox: float, al: float) -> void:
 	VK.text(ci, _ft, "GO!", ox + w * 1.02, py + h * 0.105, int(h * 0.2), Color(1, 1, 1, 0.045 * pa), 2)
 	var av_c := Vector2(ox + w * 0.205, py + h * 0.136)
 	var av_r := w * 0.152
-	var nm := str(_info.get("name", "道友"))
+	var nm := str(_info.get("name", "同学"))
 	var nfs := VK.fit_fs(_ft, nm, int(h * 0.047), w * 0.5, 14)
 	VK.text(ci, _ft, nm, ox + w * 0.405, py + h * 0.078, nfs, Color(1, 1, 1, pa), 0)
 	var lx := ox + w * 0.405
 	var lfs := int(h * 0.026)
-	lx += VK.text(ci, _fb, "境界", lx, py + h * 0.135, lfs, Color(1, 1, 1, 0.55 * pa), 0) + 8.0
+	lx += VK.text(ci, _fb, "段位", lx, py + h * 0.135, lfs, Color(1, 1, 1, 0.55 * pa), 0) + 8.0
 	VK.text(ci, _ft, str(_info.get("realm", "")), lx, py + h * 0.135, int(h * 0.03), Color(S.LIME, pa), 0)
 	var mc := Vector2(ox + w * 0.915, py + h * 0.038)
 	S.dot(ci, mc, h * 0.024, Color(0, 0, 0, 0.28 * pa))
@@ -272,18 +334,22 @@ func _draw_home(ox: float, al: float) -> void:
 		var xs := "%s/%s" % [_short(xp * S.out_cubic(S.seg(t, 0.32, 0.5))), _short(need)]
 		VK.text(ci, _ft, xs, bar.position.x + w * 0.045, yk + bar.size.y * 0.06, int(h * 0.03), Color(S.INK, ta), 0)
 		var nfs2 := int(h * 0.064)
-		var nw := VK.text(ci, _ft, str(lv), bar.end.x - w * 0.045, yk - bar.size.y * 0.02, nfs2, Color(S.INK, ta), 2)
-		VK.text(ci, _fb, "等级", bar.end.x - w * 0.045 - nw - 8.0, yk + bar.size.y * 0.08, int(h * 0.024), Color(S.INK, ta), 2)
+		var ex := bar.end.x - w * 0.1
+		_chev(ci, Vector2(bar.end.x - w * 0.058, yk - bar.size.y * 0.04), h * 0.0085, Color(S.INK, ta))
+		var nw := VK.text(ci, _ft, str(lv), ex, yk - bar.size.y * 0.02, nfs2, Color(S.INK, ta), 2)
+		VK.text(ci, _fb, "等级", ex - nw - 8.0, yk + bar.size.y * 0.08, int(h * 0.024), Color(S.INK, ta), 2)
 		# 底下一根细进度（黑槽 + 白条）
 		var tr := Rect2(Vector2(bar.position.x + w * 0.04, bar.end.y - h * 0.0125), Vector2((w * 0.92) * bk, h * 0.0062))
 		S.fill(ci, tr, tr.size.y * 0.5, Color(S.INK, 0.85 * al))
 		var fk := clampf(xp / need, 0.0, 1.0) * S.out_cubic(S.seg(t, 0.36, 0.5))
 		if fk > 0.002:
 			S.fill(ci, Rect2(tr.position, Vector2(maxf(tr.size.x * fk, tr.size.y), tr.size.y)), tr.size.y * 0.5, Color(1, 1, 1, al))
+	_hits["rank"] = bar      # 点等级条看每一级开放什么
 	# 头像：唱片式（黑底 + 几道纹 + 里面一圈境界色 + 头像图），压在等级条上
 	_draw_avatar(ci, av_c, av_r, pa)
 	# ---- 应用格 ----
-	var apps: Array = [["car", "载具", true], ["quality", "画质", false]]
+	var apps: Array = [["car", "载具", bool(_info.get("car_dot", false))], ["quality", "画质", false], ["quest", "任务", bool(_info.get("quest_dot", false))],
+			["season", "计划", bool(_info.get("season_dot", false))]]
 	var gy := h * 0.335
 	var ir := w * 0.092
 	for i in apps.size():
@@ -353,7 +419,7 @@ func _app_icon(ci: CanvasItem, c: Vector2, r: float, nm: String, a: float, dot: 
 
 
 func _draw_widget(ci: CanvasItem, r: Rect2, al: float) -> void:
-	var k := S.out_cubic(S.seg(_t, 0.38, 0.4))
+	var k := S.out_cubic(S.seg(_at, 0.38, 0.4))
 	var a := k * al
 	if a <= 0.0:
 		return
@@ -371,7 +437,7 @@ func _draw_widget(ci: CanvasItem, r: Rect2, al: float) -> void:
 	var x := r.position.x + r.size.x * 0.07
 	# 粉色竖条 + 小标题
 	S.fill(ci, Rect2(Vector2(x, r.position.y + h * 0.03), Vector2(4.0, h * 0.026)), 2.0, Color(S.PINK, a))
-	VK.text(ci, _fb, "我的座驾", x + 12.0, r.position.y + h * 0.043, int(h * 0.024), Color(1, 1, 1, 0.62 * a), 0)
+	VK.text(ci, _fb, "座驾预览" if _info.get("room", false) else "我的座驾", x + 12.0, r.position.y + h * 0.043, int(h * 0.024), Color(1, 1, 1, 0.62 * a), 0)
 	# 车图（右边）：没渲好之前先放一个淡剪影
 	var iw := r.size.x * 0.6
 	var ir := Rect2(Vector2(r.end.x - iw - r.size.x * 0.01, r.position.y + h * 0.045), Vector2(iw, iw * 0.6))
@@ -410,7 +476,7 @@ func _draw_widget(ci: CanvasItem, r: Rect2, al: float) -> void:
 
 ## 小卡：garage = 车库收集（已拥有 n/总数 + 分段进度），quality = 当前画质档
 func _draw_mini(ci: CanvasItem, r: Rect2, what: String, al: float, delay: float) -> void:
-	var k := S.out_cubic(S.seg(_t, delay, 0.4))
+	var k := S.out_cubic(S.seg(_at, delay, 0.4))
 	var a := k * al
 	if a <= 0.0:
 		return
@@ -453,16 +519,16 @@ func _draw_quality(ox: float, al: float) -> void:
 	var ci := _scr
 	var w := _cr.size.x
 	var h := _cr.size.y
-	# 顶栏：‹ 画质
+	# 画质与帧率分别渲染选中态，避免让玩家误以为切换档位也会切换限帧。
 	var bc := Vector2(ox + w * 0.075, h * 0.045)
 	S.icon(ci, "back", bc, h * 0.032, Color(1, 1, 1, al))
-	VK.text(ci, _ft, "画质", ox + w * 0.13, h * 0.045, int(h * 0.04), Color(1, 1, 1, al), 0)
+	VK.text(ci, _ft, "画质与帧率", ox + w * 0.13, h * 0.045, int(h * 0.04), Color(1, 1, 1, al), 0)
 	_hits["q_back"] = Rect2(Vector2(ox, 0), Vector2(w * 0.4, h * 0.09))
 	VK.text(ci, _fb, "当前：" + str(_info.get("q_label", "")), ox + w * 0.075, h * 0.105, int(h * 0.022), Color(1, 1, 1, 0.5 * al), 0)
 	var opts: Array = _info.get("q_opts", [])
 	var cur := str(_info.get("q_cur", ""))
 	var y := h * 0.15
-	var rh := h * 0.1
+	var rh := h * minf(0.094, 0.47 / maxf(float(opts.size()), 1.0))      # 电脑上有六档，挤一挤，下面的帧率才放得下
 	for i in opts.size():
 		var o: Array = opts[i]
 		var id := str(o[0])
@@ -480,11 +546,37 @@ func _draw_quality(ox: float, al: float) -> void:
 		y += rh
 	VK.text(ci, _fb, "视距、远景这几项下次进图时生效", ox + w * 0.5, y + h * 0.035, int(h * 0.02), Color(1, 1, 1, 0.38 * al), 1)
 
+	_draw_fps(ox, y + h * 0.11, al)
+
+
+func _draw_fps(ox: float, y: float, al: float) -> void:
+	var w := _cr.size.x
+	var h := _cr.size.y
+	var x := ox + w * 0.05
+	var cur := int(_info.get("fps", 0))
+	VK.text(_scr, _ft, "帧率上限", x + w * 0.025, y, int(h * 0.031), Color(1, 1, 1, al), 0)
+	if bool(_info.get("fps_locked", false)):
+		# 兼容模板始终封顶，只显示实际值，不提供点了也不会生效的选项。
+		VK.text(_scr, _fb, "兼容版固定 30 帧", x + w * 0.025, y + h * 0.063, int(h * 0.026), Color(S.LIME, al), 0)
+		return
+	var opts: Array = _info.get("fps_opts", [])
+	var step := w * 0.92 / maxf(1.0, float(opts.size()))
+	for i in opts.size():
+		var limit := int(opts[i])
+		var key := "q_fps_" + str(limit)
+		var r := Rect2(x + step * i, y + h * 0.041, step - w * 0.02, h * 0.081)
+		var on := cur == limit
+		var bg := Color(S.LIME, al) if on else Color(1, 1, 1, (0.16 if _hover == key else 0.08) * al)
+		S.fill(_scr, r, r.size.y * 0.25, bg)
+		var fg := Color(0.06, 0.09, 0.12, al) if on else Color(1, 1, 1, al)
+		VK.text(_scr, _ft, "不限" if limit == 0 else str(limit), r.get_center().x, r.get_center().y, int(h * 0.031), fg, 1)
+		_hits[key] = r
+
 
 func _draw_dock() -> void:
 	var ci := _dock
 	var r := Rect2(Vector2.ZERO, _dock.size)
-	var a := S.seg(_t, 0.3, 0.25)
+	var a := S.seg(_at, 0.3, 0.25)
 	# 底栏：比屏幕再深一层，上沿一道细线
 	var rad := W * 0.12 - _sr.position.x
 	var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y)])
@@ -519,7 +611,10 @@ static func _short(v: float) -> String:
 
 ## 屏幕坐标 → 命中哪一块（"" = 手机上的空处，"@out" = 手机外面）
 func _hit(p: Vector2) -> String:
-	var lp := _phone.get_global_transform().affine_inverse() * p
+	var tf := _phone.get_global_transform()
+	if _lite:
+		tf = get_global_transform() * _pg.move * _phone.get_transform()      # 按看见的位置算
+	var lp := tf.affine_inverse() * p
 	if not Rect2(Vector2.ZERO, Vector2(W, H)).has_point(lp):
 		return "@out"
 	var dp := lp - _dock.position
@@ -573,9 +668,28 @@ func tap(k: String) -> void:
 		return
 	match k:
 		"app_car", "widget", "mini_garage":
+			var why := str(ctl.call("garage_block"))
+			if why != "":
+				say(why)
+				return
 			Sfx.play("ui_click", -6.0)
 			_launch = "app_car"
 			_launch_t = 0.0
+		"app_quest", "app_season":
+			var no := str(ctl.call("quest_block"))
+			if no != "":
+				say(no)
+				return
+			Sfx.play("ui_click", -6.0)
+			_launch = k
+			_launch_t = 0.0
+		"rank":
+			var not_now := str(ctl.call("rank_block"))
+			if not_now != "":
+				say(not_now)
+				return
+			Sfx.play("ui_click", -6.0)
+			ctl.call("open_rank")
 		"app_quality", "d_gear", "mini_quality":
 			Sfx.play("ui_click", -8.0)
 			refresh()
@@ -588,7 +702,11 @@ func tap(k: String) -> void:
 		"more":
 			say("更多功能敬请期待")
 		_:
-			if k.begins_with("q_"):
+			if k.begins_with("q_fps_"):
+				ctl.call("set_fps", int(k.trim_prefix("q_fps_")))
+				Sfx.play("ui_click", -8.0)
+				refresh()
+			elif k.begins_with("q_"):
 				var id := k.substr(2)
 				if bool(ctl.call("set_quality", id)):
 					Sfx.play("ui_equip", -8.0)
@@ -601,8 +719,13 @@ func tap(k: String) -> void:
 func say(s: String) -> void:
 	_note = s
 	_note_t = 1.8
+	_na = -1.0      # 上一句还没淡完又来一句：字换了也要重画
 
 
 func _run(what: String) -> void:
 	if what == "app_car":
 		ctl.call("open_garage")
+	elif what == "app_quest":
+		ctl.call("open_quests")
+	elif what == "app_season":
+		ctl.call("open_season")

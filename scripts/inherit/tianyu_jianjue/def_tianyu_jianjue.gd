@@ -56,10 +56,6 @@ const DEF := {
 		"tj0_am1c": {"aw": true, "name": "朱翎射·三", "seq": "tj0_m1c", "hit": 0.14, "chain": 99.0, "cancel": 0.3, "end": 0.5, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 1.0, "stop": 0.0, "limb": "rh", "tier": 0, "trauma": 0.0, "push": 0.0, "swords": 0,
 			"proj": "feather", "root": true, "fx": "m1"},
-		# ---- 长按蓄力松手：剑翎贯日（一根 2.5 米重翎、穿透、身后 4 米有实心必钉）----
-		"tj0_cshot": {"name": "剑翎贯日", "seq": "tj0_cshot", "hit": 0.12, "chain": 99.0, "cancel": 0.35, "end": 0.5, "next": "",
-			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 1.0, "stop": 0.0, "limb": "rh", "tier": 1, "trauma": 0.0, "push": 0.0, "swords": 0,
-			"proj": "lance", "root": true, "fx": "m1"},
 		# ---- E 剑羽风暴：双翼往后收、翎尖齐亮（前摇 0.3）→ 8 根剑翎扇形射出 ----
 		"tj0_e": {"name": "剑羽风暴", "seq": "tj0_fan", "hit": 0.3, "chain": 99.0, "cancel": 0.5, "end": 0.6, "next": "",
 			"dmg": 0.0, "kb": 0.0, "stun": 0.0, "gd": 0.0, "stop": 0.0, "limb": "rh", "tier": 1, "trauma": 0.0, "push": 0.0, "swords": 0,

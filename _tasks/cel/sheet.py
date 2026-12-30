@@ -40,7 +40,7 @@ if "hub" in sys.argv[1:]:
         sheet([f"cel_hub_{v}_{k}" for k in range(4)], ["0 原画面", "1 光照 + 地形", "2 + 角色和怪", "3 + 描边（全套）"], PV / f"cel_sheet_hub_{v}.jpg")
     sys.exit(0)
 if "scenes" in sys.argv[1:]:
-    for sc in ("tutor_basic", "brawl", "desert", "lab", "test_hall"):
+    for sc in ("brawl", "desert", "lab", "test_hall"):
         sheet([f"cel_sc_{sc}_a0", f"cel_sc_{sc}_a3", f"cel_sc_{sc}_b0", f"cel_sc_{sc}_b3"],
               [f"{sc} 原画面", f"{sc} 全套", "侧面 原画面", "侧面 全套"], PV / f"cel_sheet_sc_{sc}.jpg")
         if (PV / f"cel_sc_{sc}_n0.jpg").exists():

@@ -13,11 +13,8 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.2, "form": true},
 	# E 落英镖：去程 + 回程（同一人最多 0.55）
 	{"name": "e", "do": "skill", "slot": 0, "dist": 6.0, "expect": "hit", "u": 0.38, "lo": 0.5, "hi": 1.6, "fx": [2]},
-	# 护体只挡得住去程：回程的刃从背后飞回 a 手上，可能扎到后背（2026-12-02 实测一回 0、一回 0.23 = 一片回程）—— 设计的破法本来就是「别站在你和刃中间」
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 6.0, "b": "guard", "expect": "any", "wait": 1.6, "u_max": 0.18},
 	# Z 回风斩：冲斩 + 0.8 秒后拽回起点、回程再斩
 	{"name": "z", "do": "skill", "slot": 1, "dist": 7.0, "expect": "hit", "u": 0.85, "lo": 0.5, "hi": 1.5, "fx": [3]},
-	{"name": "z_guard", "do": "skill", "slot": 1, "dist": 7.0, "b": "guard", "expect": "block", "u": 0.6},
 	# 破法：回程路线 / 起点是定的 —— 0.9 秒时冲向起点打他（a 这一端看自己有没有挨到）
 	{"name": "z_camp", "do": "skill", "slot": 1, "dist": 7.0, "b": "attack", "b_at": 0.9, "b_secs": 1.3, "expect": "any", "a_lost_min": 0.01},
 	# Q 落英障：圈里每 0.4 秒 0.12 + 往外推（最多三下）
@@ -123,8 +120,6 @@ static func a_check(ctx: Dictionary, s: Dictionary, ar: Dictionary) -> String:
 ## b：倒流时对面看到的 a —— 先走远（≥ 4 米）、再回到起点附近（≤ 1.8 米），回来用了 ≥ 0.2 秒（沿路滑回来，不是一帧跳回去）。
 ## 按时间判，不按帧数：隐藏窗口两开时 b 这边帧率可能只有十几帧，0.45 秒的倒流只录得到几帧
 static func b_check(ctx: Dictionary, s: Dictionary, bres: Dictionary) -> String:
-	if s.has("u_max") and float(bres.get("units", 0.0)) > float(s["u_max"]) * 1.3 + 0.05:
-		return "护体挡了去程还掉 %.2f 单位（回程最多 %.2f）" % [float(bres.get("units", 0.0)), float(s["u_max"]) * 1.3]
 	if str(s.get("check", "")) != "rewind":
 		return ""
 	var tr: Array = ctx.get("lh_track", [])

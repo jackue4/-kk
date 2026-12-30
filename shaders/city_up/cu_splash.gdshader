@@ -1,10 +1,11 @@
 shader_type spatial;
-// CU-01 雨夜 · 地上的雨点溅开：平放在 ground_y（cu_rain.gd 每 0.25 秒按镜头脚下的地面高度更新）的一圈圈小涟漪，
+// CU-01 雨夜 · 溅点对齐局部地形、桥面和楼顶，雨圈在一个周期内停留在自己的世界坐标。
 // 每个实例 0.55 秒一轮、换位置再来。只画一圈细环 + 中间一个小白点，不做反射、不压暗地面（压暗在地面材质 pave_dim 里）。
 render_mode unshaded, cull_disabled, shadows_disabled, blend_mix, depth_draw_never, fog_disabled;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 
 uniform float amount = 1.0;
-uniform float ground_y = 0.0;
+#include "res://shaders/city_up/hb_rain.gdshaderinc"
 uniform float radius = 14.0;               // 镜头周围多大一圈
 uniform vec3 col = vec3(0.80, 0.90, 1.0);
 uniform float alpha = 0.36;
@@ -20,15 +21,22 @@ void vertex() {
 	float cyc = floor(ph);
 	v_t = fract(ph);
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
-	// 每一轮换个位置：以镜头为中心的圆里随机（离得近的多一些）
-	float r = radius * sqrt(sh(id * 1.7 + cyc * 3.13));
-	float a = 6.2832 * sh(id * 2.9 + cyc * 7.77);
-	vec3 c = vec3(cam.x + cos(a) * r, ground_y + 0.03, cam.z + sin(a) * r);
+	// Tile in world space. The splashes stay fixed to the pavement as
+	// the player walks and are already transparent when wrapping around.
+	vec2 seed=vec2(sh(id*1.7+cyc*3.13),sh(id*2.9+cyc*7.77));
+	vec2 rel=mod(seed*2.*radius-cam.xz+radius,vec2(2.*radius))-radius;
+	float r=length(rel);
+	vec2 pos=cam.xz+rel;
+	vec2 cell=pos/HB_RAIN_STEP;
+	float surface=hb_roof(cell);
+	vec3 c=vec3(pos.x,surface+.037,pos.y);
 	float sz = mix(0.12, 0.30, sh(id + 9.0)) * (0.3 + v_t);
 	vec3 wp = c + vec3(VERTEX.x, 0.0, VERTEX.y) * sz * 2.0;
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
-	v_a = step(sh(id + 17.0), amount) * (1.0 - smoothstep(0.6, 1.0, r / radius));
+	v_a=step(sh(id+17.),amount)*(1.-smoothstep(.6,1.,r/radius));
+	v_a*=hb_rain_valid(cell)*step(surface,cam.y-.035);
+	if (v_a<=.001) { POSITION=vec4(2.,2.,2.,1.); }
 }
 
 void fragment() {
@@ -39,4 +47,5 @@ void fragment() {
 	float fade = 1.0 - v_t;
 	ALBEDO = col;
 	ALPHA = v_a * (ring * fade * fade + dot_) * alpha;
+	HB_CAP_GLOW
 }

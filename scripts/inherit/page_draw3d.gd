@@ -6,13 +6,12 @@ extends Control
 ## 简单一点，就保留一个单抽-10连抽的抽奖按钮即可，我希望游戏的ui按钮，你参考图123的风格（暖色国风：朱砂横幅、金线、祥云），现在的卡片背面也不好看，
 ## 我想你风格统一，都改成这样的。然后抽卡的时候，还是没有那种随机的爽感，可以做一个勾引人的感觉，卡片好像要随到金了，但是又慢慢转回去了，反之亦然，
 ## 然后抽到金卡的效果强化一点表现，类似小丑牌那种手感，我不要屏幕碎裂的效果了，不好」。
-## 老的 2D 版 = page_draw.gd（命令行带 --draw2d 还能开出来对照）。
 ##
-## 版式（待机）：整页是一片星界，主角站在阵盘正中、背对镜头。界面只有：左上小标题、右上「三样材料的数 / 概率 / 关闭」、
-##   底下两颗横幅按钮「启灵一次」「启灵十次」（分在主角两边，各带一行花费）。没有材料槽了：点按钮直接扣材料、开演；古魂有就自动用上（天灵加持）。
+## 版式（待机）：整页是一片星界，主角站在阵盘正中、背对镜头。界面只有：左上小标题、左上再有两行保底计数，右上「星钻余额 / 概率 / 关闭」、
+##   底下两颗横幅按钮「启灵一次」「启灵十次」（分在主角两边，各带一行价格，不够时写还差几星钻）。
 ##   按钮样式 = scripts/fest_kit.gd（国风那一套）。
 ## 演出（结果在动画之前就由 InheritStore.draw 定好，动画只负责演）：
-##   祭献（charge）：界面退场、镜头压低仰头看天；材料光团卷进主角脚下涌起来的光里，主角浮起来
+##   祭献（charge）：界面退场、镜头压低仰头看天；星钻卷进主角脚下涌起来的光里，主角浮起来
 ##   异象（omen）：天穹上的涡旋从低阶的颜色一阶阶升上去（凡 银白 / 灵 青色极光 / 玄 蓝色极光 / 天 紫色雷云 + 打雷 / 神 金色雷云里裂开一道天门）
 ##   降世（reel）：卡一颗颗流星似的从涡旋里砸下来，落在主角前方的弧上，悬在水面上自转、换形态
 ##   定（flip）：一张张「收速」——两面都换成卡背、每转半圈露出一阶的颜色（咔哒一声，品阶越高声越高），越转越慢，停在真品阶上，再翻到正面揭晓。
@@ -31,6 +30,7 @@ extends Control
 ## 这个文件最早是 _tasks/draw3d/assemble_page.py 拼出来的；第二轮起直接改它（改动经 _tasks/draw3d/splice.py + patch_page_r2.txt）。
 ## 故意不写 class_name。
 
+const PcKeep := preload("res://scripts/pc/pc_keep.gd")
 const Defs := preload("res://scripts/inherit/inherit_defs.gd")
 const Store := preload("res://scripts/inherit/inherit_store.gd")
 const Card := preload("res://scripts/inherit/inherit_card.gd")
@@ -44,10 +44,9 @@ const Stage := preload("res://scripts/inherit/draw_stage.gd")
 const Fest := preload("res://scripts/fest_kit.gd")
 const LoadVeil := preload("res://scripts/load_veil.gd")
 
-const KEYS := ["shougu", "lingjing", "guhun"]
-const MAT_COL := {"shougu": Color(1.0, 0.86, 0.6), "lingjing": Color(0.42, 0.95, 1.0), "guhun": Color(0.8, 0.52, 1.0)}
 const GOLD := Color(1.0, 0.8, 0.38)
 const GOD := Color(1.0, 0.8, 0.32)
+const SHORT_COL := Color(1.0, 0.48, 0.4)
 const FLIP := [0.3, 0.32, 0.36, 0.45, 0.62]       # 各品阶翻面多久
 const HOLD := [0.12, 0.12, 0.16, 0.0, 0.0]        # 低阶卡背朝人停多久再翻（天 / 神另有憋劲）
 const BTN := Vector2(330.0, 96.0)
@@ -77,7 +76,6 @@ var _us := Vector2(1600, 900)
 var _cr := Rect2(0, 0, 1600, 900)
 var _t := 0.0
 var _n := 0                        # 这一次抽几张
-var _boost := 0                    # 这一次用了几个古魂（有就自动用上）
 var _state := "idle"               # idle / busy / result
 var _charge := 0.0
 var _lite := false
@@ -99,28 +97,26 @@ var _tick_at := 0
 var _press_at := Vector2.ZERO
 var _res_side := Rect2()          # 单抽结果右边那一栏（名字 / 印章 / 说明）占的框（自检：别压到卡和按钮）
 var _drag_j := -1                  # 结果页：手指按着哪张卡在拖
-var _max_reels := 0
 var _combo := 0                    # 这一次已经揭晓了几张（揭晓的声音一张比一张高）
 var _plans: Array = []             # 每张卡怎么收速（_make_plans）
-var _teases: Array = []            # 这一次加了哪些戏 [[第几张, 哪种] …]（自检看）
-var _tease_log: Array = []         # 加的戏走到过哪几步（自检看）
 var _ui_on := true
 var _ui_ready_at := 0             # 这个时刻之前底下两颗按钮不认点（防连点误触）
 
 var _root: Control
 var _scene: Stage                  # 3D 星界
-var _ui: Control                   # 待机 / 结果时的界面（小标题、材料数、概率、关闭、两颗按钮）
+var _ui: Control                   # 待机 / 结果时的界面（小标题、保底计数、星钻余额、概率、关闭、两颗按钮）
 var _title: Control
 var _wallet: Control
+var _pity_box: VBoxContainer        # 左上：几抽内必出天阶以上 / 神阶
 var _btn_close: Button
 var _btn_odds: Button
+var _btn_codex: Button
 var _btn1: Button
 var _btn10: Button
 var _cost1: Control
 var _cost10: Control
 var _rv: Fx
 var _tags: Array = []              # 多抽：每张卡底下的印章（每帧跟着卡走）
-var _picked: Array = []            # 这一次挑出来憋劲的卡（品阶；自检查「只有神阶」）
 var _jp: Jackpot                   # 神阶「中大奖」
 var _jp_n := 0
 var _res: Control
@@ -186,13 +182,17 @@ func _build() -> void:
 	_ui = Control.new()
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_ui)
-	_title = Fest.tag("启灵", 30)
+	_title = Fest.tag("抽传承", 30)
 	_ui.add_child(_title)
 	_wallet = Control.new()
 	_wallet.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_wallet.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_wallet.draw.connect(_draw_wallet)
 	_ui.add_child(_wallet)
+	_pity_box = VBoxContainer.new()
+	_pity_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pity_box.add_theme_constant_override("separation", 0)
+	_ui.add_child(_pity_box)
 	var rd := _th(72.0)
 	_btn_odds = Fest.round_btn("概率", rd, "cream")
 	_btn_odds.name = "DrawOdds"
@@ -200,17 +200,29 @@ func _build() -> void:
 		_click()
 		_open_odds())
 	_ui.add_child(_btn_odds)
+	# 图鉴不再单独占一个主界面按钮（2026-12-29 UI-01），从这儿翻；有新到手没看过的就点一个红点
+	_btn_codex = Fest.round_btn("图鉴", rd, "cream")
+	_btn_codex.name = "DrawCodex"
+	_btn_codex.draw.connect(func() -> void:
+		if Store.any_new():
+			var q := Vector2(rd * 0.86, rd * 0.16)
+			_btn_codex.draw_circle(q, 11.0, Color(1.0, 0.98, 0.94), true, -1.0, true)
+			_btn_codex.draw_circle(q, 8.0, Fest.RED, true, -1.0, true))
+	_btn_codex.pressed.connect(func() -> void:
+		_click()
+		shell.open_page("codex"))
+	_ui.add_child(_btn_codex)
 	_btn_close = Fest.round_btn("close", rd, "red")
 	_btn_close.name = "DrawClose"
 	_btn_close.pressed.connect(func() -> void:
 		_click()
 		on_back())
 	_ui.add_child(_btn_close)
-	_btn1 = Fest.banner("启灵一次", BTN.x, BTN.y, "cream", 34)
+	_btn1 = Fest.banner("抽一次", BTN.x, BTN.y, "cream", 34)
 	_btn1.name = "DrawOne"
 	_btn1.pressed.connect(func() -> void: _press_go(1))
 	_ui.add_child(_btn1)
-	_btn10 = Fest.banner("启灵十次", BTN.x, BTN.y, "red", 34)
+	_btn10 = Fest.banner("抽十次", BTN.x, BTN.y, "red", 34)
 	_btn10.name = "DrawTen"
 	_btn10.pressed.connect(func() -> void: _press_go(Defs.TEN))
 	_ui.add_child(_btn10)
@@ -250,10 +262,12 @@ func layout(us: Vector2) -> void:
 	var rd := _btn_close.size.x
 	var top := 8.0 if rd >= 88.0 else 16.0
 	_title.position = Vector2(m, top + (rd - _title.size.y) * 0.5)
+	_pity_box.position = Vector2(m + 6.0, top + rd + 4.0)
 	_btn_close.position = Vector2(us.x - m - rd, top)
 	_btn_odds.position = Vector2(us.x - m - rd * 2.0 - 14.0, top)
+	_btn_codex.position = Vector2(us.x - m - rd * 3.0 - 28.0, top)
 	_wallet.size = Vector2(420.0, rd)
-	_wallet.position = Vector2(_btn_odds.position.x - 22.0 - _wallet.size.x, top)
+	_wallet.position = Vector2(_btn_codex.position.x - 22.0 - _wallet.size.x, top)
 	# 底下：两颗按钮分在主角两边，各自底下一行花费
 	var gap := clampf(us.x * 0.2, 250.0, 360.0)
 	var by := us.y - 22.0 - 34.0 - BTN.y
@@ -271,7 +285,7 @@ func layout(us: Vector2) -> void:
 
 func enter() -> void:
 	_state = "idle"
-	Store.mark_seen()          # 看过启灵页了：红点等下次又攒了材料再亮
+	Store.mark_seen()          # 看过启灵页了：红点等下次又攒了星钻再亮
 	_scene.modulate.a = 0.0
 	if _scene.built:
 		_show_ui(true, true)
@@ -281,7 +295,7 @@ func enter() -> void:
 		# scripts/load_veil.gd：星空 + 题名 + 进度线），按钮先不出；搭完了载入页淡出，星界淡进来、按钮从底下升上来
 		_ui.visible = false
 		_ui_on = false
-		_loading = LoadVeil.make(self, "启 灵", "引 星 入 界")
+		_loading = LoadVeil.make(self, "抽 传 承", "星 星 就 位")
 		if bool(_loading.call("is_covered")):
 			_scene.hold_build = 0.0      # 从主城入口进来的：载入页是入口盖的（entry_gate.gd），早就盖严了，不用再等
 		_loading.connect("covered", func() -> void:
@@ -305,7 +319,7 @@ func _press_go(n: int) -> void:
 	go(n)
 
 
-## 界面（小标题 / 材料数 / 概率 / 关闭 / 两颗按钮）整个收起来 / 放回来。演出时收起来——只剩星界和卡
+## 界面（小标题 / 余额 / 概率 / 关闭 / 两颗按钮）整个收起来 / 放回来。演出时收起来——只剩星界和卡
 func _show_ui(on: bool, slide := false) -> void:
 	_ui_on = on
 	if on:
@@ -327,96 +341,76 @@ func _show_ui(on: bool, slide := false) -> void:
 			MetaKit.tween(b).tween_property(b, "position:y", y, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-## 右上角三样材料的数（图标 + 数，不带底板；靠右排）
+## 右上角的星钻余额（图标 + 数，不带底板；靠右排）
 func _draw_wallet() -> void:
 	var f := UiStyle.kai()
-	var fs := 26
-	var x := _wallet.size.x
+	var txt := MetaKit.fmt_int(Profile.diamonds())
+	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
+	var x := _wallet.size.x - tw
 	var cy := _wallet.size.y * 0.5
-	for i in range(Defs.MATS.size() - 1, -1, -1):
-		var k := str(Defs.MATS[i][0])
-		var txt := str(Store.mat(k))
-		var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		x -= tw
-		var p := Vector2(x, cy + f.get_ascent(fs) * 0.5 - 3.0)
-		_wallet.draw_string_outline(f, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0.05, 0.03, 0.06, 0.85))
-		_wallet.draw_string(f, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.96, 0.88))
-		x -= 44.0
-		var ic := Defs.mat_tex(k)
-		if ic != null:
-			_wallet.draw_texture_rect(ic, Rect2(x, cy - 21.0, 42.0, 42.0), false)
-		x -= 20.0
+	_ink_text(_wallet, Vector2(x, cy), txt, 28, Color(1.0, 0.96, 0.88))
+	_wallet.draw_texture_rect(UiStyle.icon("star_diamond"), Rect2(x - 48.0, cy - 21.0, 42.0, 42.0), false)
 
 
-## 按钮底下那一行：这一下要花多少（不够的那样发红）；有古魂 = 再写「古魂 ×n 加持」
+## 按钮底下那一行：这一下的价格；不够就在后面用红字写还差多少
 func _draw_cost(c: Control, n: int) -> void:
 	var f := UiStyle.kai()
-	var fs := 23
-	var segs: Array = []
-	for k: String in Defs.DRAW_COST.keys():
-		var need := int(Defs.DRAW_COST[k]) * n
-		segs.append([Defs.mat_tex(k), str(need), Color(1.0, 0.48, 0.4) if Store.mat(k) < need else Color(1.0, 0.95, 0.86)])
-	var b := mini(Store.mat(Defs.BOOST_MAT), n)
-	if b > 0:
-		segs.append([Defs.mat_tex(Defs.BOOST_MAT), "×%d 加持" % b, (MAT_COL["guhun"] as Color).lerp(Color.WHITE, 0.35)])
-	var w := 0.0
-	for s: Array in segs:
-		w += 32.0 + f.get_string_size(str(s[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0
-	var x := (c.size.x - (w - 18.0)) * 0.5
+	var fs := 24
+	var price := MetaKit.fmt_int(n * Defs.PULL_PRICE)
+	var miss := _short_text(n)
+	var pw := f.get_string_size(price, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var mw := f.get_string_size(miss, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0 if miss != "" else 0.0
+	var x := (c.size.x - (32.0 + pw + mw)) * 0.5
 	var cy := c.size.y * 0.5
-	for s: Array in segs:
-		if s[0] != null:
-			c.draw_texture_rect(s[0], Rect2(x, cy - 15.0, 30.0, 30.0), false)
-		x += 32.0
-		var p := Vector2(x, cy + f.get_ascent(fs) * 0.5 - 3.0)
-		c.draw_string_outline(f, p, str(s[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0.05, 0.03, 0.06, 0.85))
-		c.draw_string(f, p, str(s[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, s[2])
-		x += f.get_string_size(str(s[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 18.0
+	c.draw_texture_rect(UiStyle.icon("star_diamond"), Rect2(x, cy - 15.0, 30.0, 30.0), false)
+	_ink_text(c, Vector2(x + 32.0, cy), price, fs, Color(1.0, 0.95, 0.86))
+	if miss != "":
+		_ink_text(c, Vector2(x + 32.0 + pw + 18.0, cy), miss, fs, SHORT_COL)
 
 
-## 自检：现在场上有几张卡还在落 / 在变形态（十连 = 10、单抽 = 1；原来数的是卷轴）
-func reel_count() -> int:
-	return _max_reels
+## 抽 n 次还差多少；够就返回空
+func _short_text(n: int) -> String:
+	var miss := Store.draw_short(n)
+	return "还差 %s 星钻" % MetaKit.fmt_int(miss) if miss > 0 else ""
 
 
-## 自检：这次挑出来憋劲的是哪几阶
-func picked() -> Array:
-	return _picked.duplicate()
+## 左边中点对齐 p 写一行带深描边的字（压在星空上要看得清）
+func _ink_text(c: Control, p: Vector2, txt: String, fs: int, col: Color) -> void:
+	var f := UiStyle.kai()
+	var bp := Vector2(p.x, p.y + f.get_ascent(fs) * 0.5 - 3.0)
+	c.draw_string_outline(f, bp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0.05, 0.03, 0.06, 0.85))
+	c.draw_string(f, bp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
-## 自检：绕着主角转的材料光团现在有几团（key 空 = 全部）
-func desk_items(key := "") -> int:
-	return _scene.count_items(key)
+## 两行保底计数；有生以来第一抽再多一行说明
+func _sync_pity() -> void:
+	for c in _pity_box.get_children():
+		_pity_box.remove_child(c)
+		c.queue_free()
+	var p := Store.pity()
+	var rows: Array = [["%d 抽内必出天阶以上" % int(p["hi_left"]), Defs.tier_col(3)], ["%d 抽内必出神阶" % int(p["top_left"]), Defs.tier_col(4)]]
+	if bool(p["first"]):
+		rows.push_front(["头一抽必出天阶以上", Color(1.0, 0.96, 0.88)])
+	for r: Array in rows:
+		_pity_box.add_child(UI.outlined(UI.label(str(r[0]), 24, (r[1] as Color).lerp(Color.WHITE, 0.4)), 5))
 
 
-## 自检：这一次加了哪些戏 [[第几张, 哪种] …] / 加的戏走到过哪几步
-func teases() -> Array:
-	return _teases.duplicate(true)
+## 自检：左上角那几行写的什么
+func pity_lines() -> Array:
+	var out: Array = []
+	for c in _pity_box.get_children():
+		out.append((c as Label).text)
+	return out
 
 
-func tease_log() -> Array:
-	return _tease_log.duplicate()
-
-
-## 自检：界面（按钮那一层）现在多不透明
-func ui_alpha() -> float:
-	return _ui.modulate.a if _ui.visible else 0.0
+## 自检：绕着主角转的星钻现在有几颗
+func orb_count() -> int:
+	return _scene.orb_count()
 
 
 ## 自检：两颗按钮（n = 1 / 10）
 func btn(n: int) -> Button:
 	return _btn1 if n <= 1 else _btn10
-
-
-## 自检：翻开之前有没有露出是哪枚传承——3D 版里真身是在卡背朝人的那一刻才换上去的，翻面之前正面朝外的只有随机的形态
-func identity_leak() -> String:
-	return ""
-
-
-## 自检：第 j 张卡在结果画面里的 [中心, 缩放]（缩放 = 卡宽 ÷ 300）
-func card_pose(j: int) -> Array:
-	var rc: Rect2 = _scene.card_rect_final(j)
-	return [rc.get_center(), rc.size.x / Card.W0]
 
 
 func _process(dt: float) -> void:
@@ -440,13 +434,6 @@ func _process(dt: float) -> void:
 		_loading.set("progress", float(_scene.build_step) / float(Stage.BUILD_STEPS + 1))
 	# 舞台：快进 = 三倍速
 	_scene.speed = _slow * (3.0 if (_state == "busy" and (_rv.hurry or _rv.ff)) else 1.0)
-	if _state == "busy":
-		var live := 0
-		for j in _scene.card_count():
-			var md: String = _scene.card_mode(j)
-			if md == "fall" or md == "morph":
-				live += 1
-		_max_reels = maxi(_max_reels, live)
 	# 印章跟着卡走；神阶的替身跟着卡的框走，压扁 / 乱晃传回 3D 卡
 	for j in _tags.size():
 		var tg: Variant = _tags[j]
@@ -483,11 +470,6 @@ func state() -> String:
 	return _state
 
 
-## 自检：这一次 [抽了几张, 用了几个古魂]
-func placed() -> Array:
-	return [_n, _boost]
-
-
 ## 自检：这次演了几次神阶「中大奖」
 func jackpots() -> int:
 	return _jp_n
@@ -507,21 +489,15 @@ func _sfx(nm: String, db := 0.0, pitch := 1.0) -> void:
 		shell.sfx(nm, db, pitch)
 
 
-## 材料不够抽 n 次：晃一下、说缺哪样
-func _warn_short(n := 1) -> void:
+## 星钻不够抽 n 次：晃一下、说还差多少
+func _warn_short(n: int) -> void:
 	_scene.shake()
 	MetaKit.pop(_cost1 if n <= 1 else _cost10, 1.12)
-	if shell == null:
-		return
-	for k: String in Defs.DRAW_COST.keys():
-		var need := int(Defs.DRAW_COST[k]) * n
-		if Store.mat(k) < need:
-			shell.warn("%s不足（%s要 %d，现有 %d）" % [Defs.mat_name(k), "十次" if n > 1 else "一次", need, Store.mat(k)])
-			return
-	shell.warn("材料不足")
+	if shell != null:
+		shell.warn(_short_text(n))
 
 
-## 按钮灰不灰、花费那两行、右上角的数
+## 按钮灰不灰、价格那两行、余额、保底计数
 func _update() -> void:
 	if _btn1 == null:
 		return
@@ -533,6 +509,8 @@ func _update() -> void:
 	_cost1.queue_redraw()
 	_cost10.queue_redraw()
 	_wallet.queue_redraw()
+	_btn_codex.queue_redraw()
+	_sync_pity()
 
 
 func _open_odds() -> void:
@@ -560,15 +538,14 @@ func _open_odds() -> void:
 	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(ttl)
 	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 46)
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 40)
 	grid.add_theme_constant_override("v_separation", 8)
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(grid)
-	var nb := mini(Store.mat(Defs.BOOST_MAT), 1) > 0
-	var now: Array = Store.odds_now(nb)
+	var now: Array = Store.odds_now()
 	var eff: Array = Store.effective_odds()["p"]
-	for h: String in ["", "本抽", "长期"]:
+	for h: String in ["", "基础", "本抽", "长期"]:
 		var hl := Fest.ink_label(h, 22, Fest.INK_DIM)
 		hl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		grid.add_child(hl)
@@ -580,8 +557,11 @@ func _open_odds() -> void:
 		cs.content_margin_right = 16.0
 		chip.add_theme_stylebox_override("panel", cs)
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.add_child(UI.label("%s · %d 枚" % [Defs.tier_name(t), Defs.ids_by_tier(t).size()], 24, Color(1, 0.98, 0.92), true))
+		chip.add_child(UI.label("%s · %d 枚" % [Defs.tier_name(t), Defs.released_ids(t).size()], 24, Color(1, 0.98, 0.92), true))
 		grid.add_child(chip)
+		var base := Fest.ink_label(_pct(float(Defs.ODDS[t])), 26, Fest.INK_DIM)
+		base.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(base)
 		var a := Fest.ink_label(_pct(float(now[t])), 30, Fest.INK)
 		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		grid.add_child(a)
@@ -591,18 +571,18 @@ func _open_odds() -> void:
 	var p := Store.pity()
 	var lines: Array = []
 	if bool(p["first"]):
-		lines.append("首次启灵必出天阶以上")
-	lines.append("天阶保底：%d 抽内必出天阶以上" % Defs.PITY_HI)
-	lines.append("神阶保底：%d 抽必出，第 %d 抽起每抽 +%d%%" % [Defs.PITY_TOP, Defs.SOFT_TOP, int(Defs.SOFT_STEP)])
-	lines.append("十连必出玄阶以上 · 手里有古魂会自动用上（天灵加持：那一抽不出凡阶）")
+		lines.append("头一抽必出天阶以上")
+	lines.append("天阶保底：每 %d 抽必出天阶以上，还有 %d 抽" % [Defs.PITY_HI, int(p["hi_left"])])
+	lines.append("神阶保底：每 %d 抽必出，还有 %d 抽；第 %d 抽起每抽 +%d%%" % [Defs.PITY_TOP, int(p["top_left"]), Defs.SOFT_TOP, int(Defs.SOFT_STEP)])
+	lines.append("抽十次必出玄阶以上")
 	var ru := Store.rate_up_id()
 	if ru != "":
-		var ru_p := Defs.RATE_UP + (1.0 - Defs.RATE_UP) / float(maxi(Defs.ids_by_tier(4).size(), 1))
-		lines.append("神阶定向：抽中神阶时约 %d%% 是你的本命神阶「%s」" %[int(roundf(ru_p * 100.0)), Defs.name_of(ru)])
+		var ru_p := Defs.RATE_UP + (1.0 - Defs.RATE_UP) / float(maxi(Defs.released_ids(Defs.DRAW_TOP).size(), 1))
+		lines.append("神阶定向：抽中神阶时约 %d%% 是你的本命神阶「%s」" % [int(roundf(ru_p * 100.0)), Defs.name_of(ru)])
 		lines.append("其余同品阶内各传承概率相同")
 	else:
-		lines.append("同品阶内各传承概率相同")
-	lines.append("转牌时的「差一点」只是演法，结果在启灵那一刻就定了")
+		lines.append("同品阶内各传承概率相同，只出已开放的传承")
+	lines.append("转牌时的「差一点」只是演给你看的，按下去那一刻就定了")
 	var sep := HSeparator.new()
 	var sl := StyleBoxLine.new()
 	sl.color = Color(0.82, 0.62, 0.32, 0.8)
@@ -635,9 +615,9 @@ func _pct(v: float) -> String:
 	return "%.2f%%" % v
 
 
-## 启灵 n 次（1 / 10）。材料直接扣、古魂有就自动用上；结果先由 InheritStore.draw 定好，再演。
-## 结果页上再点 = 直接再来（祭献那一段很快）。_b 没用了（老调用方的「放几个古魂」）；fast = 祭献从简
-func go(n := 1, _b := -1, fast := false) -> void:
+## 启灵 n 次（1 / 10）。价格和结果由服务端（本地模式 = Store.draw）定好再演。
+## 结果页上再点 = 直接再来（祭献那一段很快）。fast = 祭献从简
+func go(n := 1, fast := false) -> void:
 	if _state == "busy" or not _scene.built:
 		return
 	if _locked():
@@ -645,8 +625,8 @@ func go(n := 1, _b := -1, fast := false) -> void:
 		_scene.shake()
 		shell.warn(Store.LOCK_DRAW)
 		return
-	n = clampi(n, 1, Defs.TEN)
-	if Store.draw_max() < n:
+	n = Defs.TEN if n > 1 else 1
+	if Store.draw_short(n) > 0:
 		_click()
 		_warn_short(n)
 		return
@@ -654,23 +634,21 @@ func go(n := 1, _b := -1, fast := false) -> void:
 		_clear_show()
 		_state = "idle"
 		fast = true
-	var b := mini(Store.mat(Defs.BOOST_MAT), n)
 	var res: Array
 	if Store.is_remote():
-		# 服务端确认扣料和逐抽保底前，不开演出、不产生本地随机结果。
-		var reply: Dictionary = await shell.request_inherit({"op": "draw", "n": n, "boost": b})
+		# 服务端确认扣星钻和逐抽保底前，不开演出、不产生本地随机结果。
+		var reply: Dictionary = await shell.request_inherit({"op": "draw", "n": n})
 		if not is_inside_tree() or not reply.get("ok", false):
 			return
 		res = reply.items
 	else:
-		res = Store.draw(n, b)
+		res = Store.draw(n)
 	if res.is_empty():
 		_click()
-		shell.warn(Store.last_err if Store.last_err != "" else "启灵失败")
+		shell.warn(Store.last_err if Store.last_err != "" else "没抽成，再点一次试试")
 		return
 	_sfx("button", -4.0, 0.8)
 	_n = n
-	_boost = b - Store.last_refund
 	_state = "busy"
 	_busy_t = 0.0
 	_hint.text = "点击跳过"
@@ -701,33 +679,22 @@ func _set_phase(p: String) -> void:
 		_rv.hurry = false
 
 
-## 十连卡底下的印章（只有 新得 / 觉醒 n/4 / +1 份 三种；2026-11-27 消耗品：「余份」改成「+1 份」，n = 手里的份数）。
-## fix2：没开放的不再并排盖「未启」——卡上画窗角一把小锁、右边小结写一行「未启 ×n」
-## j = 第几张（记下来：滑到左边时印章跟着卡走）
+## 印章上的字。觉醒花觉醒碎片，和抽到几份无关
+static func _stamp_text(r: Dictionary) -> String:
+	return "新传承" if str(r["outcome"]) == "new" else "+1 份"
+
+
+## 十连卡底下的印章。j = 第几张（记下来：滑到左边时印章跟着卡走）
 func _tag_small(c: Vector2, r: Dictionary, s: float, sound := true, j := -1) -> void:
 	var outcome := str(r["outcome"])
-	var n := int(r["aw"]) if outcome == "awaken" else int(r.get("cnt", r.get("spare", 0)))
 	var sc := 0.62 * s / 0.6
-	var st: Control = _rv.stamp(c, outcome, n, int(r["tier"]), sc, sound)
+	var st: Control = _rv.stamp(c, outcome, int(r["tier"]), sc, sound, _stamp_text(r))
 	if j >= 0:
 		while _tags.size() <= j:
 			_tags.append(null)
 		if is_instance_valid(_tags[j]) and _tags[j] != st:
 			(_tags[j] as Control).queue_free()
 		_tags[j] = st
-
-
-## 觉醒的是哪一招：「神龙摆尾 → 龙卷」（传承能用、结果是觉醒、def 里有觉醒名；否则 ""）
-func _aw_line(r: Dictionary) -> String:
-	if str(r.get("outcome", "")) != "awaken":
-		return ""
-	var id := str(r["id"])
-	if not Defs.playable(id):
-		return ""
-	var row := Defs.skill_row(id, clampi(int(r["aw"]) - 1, 0, 3))
-	if not bool(row["open"]) or str(row["awake_name"]) == "":
-		return ""
-	return "%s → %s" % [str(row["name"]), str(row["awake_name"])]
 
 
 ## 单抽结果名字底下的一行小字（淡入、往上浮一点）。segs = [[字, 颜色] …]（一行里几段不同颜色，中间「·」隔开）；
@@ -777,7 +744,7 @@ func busy() -> bool:
 	return _state == "busy"
 
 
-## 壳的 Esc / 返回键、右上角那颗圆钮都走这儿：概率弹窗开着 = 关弹窗；演出中 = 直接看结果（材料已经扣了、结果已经定了，别把人踢出去）；
+## 壳的 Esc / 返回键、右上角那颗圆钮都走这儿：概率弹窗开着 = 关弹窗；演出中 = 直接看结果（星钻已经扣了、结果已经定了，别把人踢出去）；
 ## 结果页 = 回待机；待机 = 关掉启灵页（单开的 = 回主城，从传承里进来的 = 回原来那页）
 func on_back() -> bool:
 	if is_instance_valid(_pop) and not _pop.is_queued_for_deletion():
@@ -791,8 +758,8 @@ func on_back() -> bool:
 		_click()
 		back_to_altar()
 		return true
-	if shell != null and shell.has_method("leave_draw"):
-		shell.call("leave_draw")
+	if shell != null:
+		shell.leave_page()
 		return true
 	return false
 
@@ -801,17 +768,16 @@ func _run(res: Array, fast := false) -> void:
 	_catch.visible = true
 	_manual.clear()
 	_done.clear()
-	_picked.clear()
 	_cards.clear()
 	for j in res.size():
 		_cards.append(j)
-	_max_reels = 0
 	_jp_n = 0
 	_slow = 1.0
 	_combo = 0
-	_tease_log.clear()
 	_plans = _make_plans(res)
 	_show_ui(false)
+	if PcKeep.on():
+		_scene.prebuild(res)      # PF-184：蓄力这几秒里一帧搭一张，降世那一帧不再一口气搭十张
 	_set_phase("charge")
 	await _charge_up(fast)
 	_set_phase("omen")
@@ -847,7 +813,6 @@ func _rand_tier(avoid: Array) -> int:
 func _make_plans(res: Array) -> Array:
 	var n := res.size()
 	var plans: Array = []
-	_teases.clear()
 	var miss_j := -1
 	if n > 1:
 		var has_god := false
@@ -892,8 +857,6 @@ func _make_plans(res: Array) -> Array:
 		if bait <= t:
 			bait = 4
 		plans.append(_plan(t, tease, bait, n))
-		if tease != "":
-			_teases.append([j, tease])
 	return plans
 
 
@@ -923,15 +886,14 @@ func _plan(t: int, tease: String, bait: int, n: int) -> Dictionary:
 			"back": _rng.randf_range(0.95, 1.2) * quick, "rest": _rng.randf_range(0.5, 0.8) * quick, "creep": _rng.randf_range(0.95, 1.2) * quick}
 
 
-## 祭献：界面退场、镜头压低仰头看天；材料光团越转越快、卷进主角脚下涌起来的光里（古魂加持 = 带紫），主角浮起来。
+## 祭献：界面退场、镜头压低仰头看天；星钻越转越快、卷进主角脚下涌起来的光里，主角浮起来。
 ## fast（结果页上直接再来）= 很快；点一下 = 马上收
 func _charge_up(fast := false) -> void:
 	_flipping = false
 	_charge_cut = false
 	var dur := 0.45 if fast else 1.1
 	_scene.busy = true
-	_scene.boost = 1.0 if _boost > 0 else 0.0
-	_scene.set_counts({"shougu": _n, "lingjing": _n, "guhun": _boost}, false)
+	_scene.offer(_n)
 	_scene.placed_n = _n
 	_scene.cam_shot("sky", dur + 0.55)
 	# 第四轮（用户：「首先镜头fov迅速拉大，镜头左右晃动，模拟那种拍美剧直播的镜头拍摄手法」）：一按下去视角猛地拉开、机位手持着晃
@@ -960,8 +922,8 @@ func _charge_up(fast := false) -> void:
 	_scene.charge_k = 1.0
 	_scene.beam_k = 1.0
 	_charge = 0.0
-	# 材料化成一道光冲上天：一圈涟漪 + 一圈空间波动
-	var bc := Color(0.85, 0.9, 1.0).lerp(MAT_COL["guhun"], _scene.boost * 0.6)
+	# 星钻化成一道光冲上天：一圈涟漪 + 一圈空间波动
+	var bc := Color(0.85, 0.9, 1.0)
 	_sfx("fuse", -3.0, 1.1)
 	_sfx("warp", -5.0, 1.1)
 	_scene.consume()
@@ -1095,7 +1057,6 @@ static func _tc(t: int) -> Color:
 
 ## 收速时加的戏走到哪一步了（draw_stage 的 teased）：声音 / 天色 / 光跟着走
 func _on_teased(j: int, what: String, tier: int) -> void:
-	_tease_log.append(what)
 	if _rv.ff or _state != "busy":
 		return
 	var w: Vector3 = _scene.card_world(j)
@@ -1304,7 +1265,6 @@ func _on_flipped(j: int) -> void:
 	if _state != "busy" or _rv.ff or j >= _results.size():
 		return
 	_done[j] = true
-	_scene.light_pip(j)
 	if _results.size() > 1 and int(_results[j]["tier"]) < 4:
 		_tag(j, true)
 
@@ -1432,7 +1392,6 @@ func _lock_hi(j: int, _r: Dictionary) -> void:
 ## （小丑牌记分那样一声比一声高）、推开一圈空间波动、金光往里吸、天门越裂越大、水面被照成金的
 ## → 屏住、卡往下一蹲 → 翻开（_god_burst）→ 「中大奖」→ 镜头拉回去
 func _god(j: int, r: Dictionary) -> void:
-	_picked.append(4)
 	var w: Vector3 = _scene.card_world(j)
 	_scene.focus_on(j, 1.0)
 	_scene.cam_shot("god", 1.0, j)
@@ -1521,7 +1480,7 @@ func _god_burst(j: int, r: Dictionary) -> void:
 
 
 ## 神阶「中大奖」（原来 2D 的那一套，照旧）：「神品降世」砸下来 + 一笔浓墨 + 一串小牌、卡压扁拉长乱晃、卡框上火星绕着跑、两道彩虹金流光扫过、
-## 背后一圈圈金光往外推。新得 / 化龙 / 定向的那枚再加码。卡是 3D 的：这些认的是它在页上的替身。
+## 背后一圈圈金光往外推。新传承 / 化龙 / 定向的那枚再加码。卡是 3D 的：这些认的是它在页上的替身。
 ## 第二轮：小牌一张张弹出来时卡跟着一下下弹（小丑牌记分的手感）
 func _jackpot(j: int, r: Dictionary) -> void:
 	if _rv.ff:
@@ -1541,13 +1500,7 @@ func _jackpot(j: int, r: Dictionary) -> void:
 	_jp.sweep(px, 0.6, 0.18)
 	_jp.sweep(px, 0.7, 1.1)
 	var chips: Array = [["神阶", Color(0.86, 0.6, 0.12)]]
-	match str(r["outcome"]):
-		"new":
-			chips.append(["新得", Color(0.78, 0.2, 0.14)])
-		"awaken":
-			chips.append(["觉醒 %d/4" % int(r["aw"]), Color(0.86, 0.6, 0.12)])
-		_:
-			chips.append(["+1 份", Color(0.3, 0.33, 0.4)])
+	chips.append([_stamp_text(r), Color(0.78, 0.2, 0.14) if str(r["outcome"]) == "new" else Color(0.3, 0.33, 0.4)])
 	if id == Store.rate_up_id() and id != "":
 		chips.append(["定向", Color(0.55, 0.25, 0.8)])
 	_jp.slam(Vector2(pos.x, maxf(pos.y - rc.size.y * 0.5 + 24.0, 120.0)), "神品降世", chips, k)
@@ -1660,36 +1613,18 @@ func _show_result(res: Array, quiet := false) -> void:
 	var n := res.size()
 	if n == 1:
 		# 第三轮（用户：「单抽卡片的时候，卡片要居中，描述文本可以放在侧面」）：卡在画面正中，右边一栏靠左排——
-		#   印章（新得 / 觉醒 n/4 / +1 份，后面跟「保底」）→ 大名字 → 觉醒珠 → 一行行小字。卡面上什么都不压
+		#   印章（_stamp_text，后面跟「保底」）→ 大名字 → 一行行小字。卡面上什么都不压
 		var r: Dictionary = res[0]
 		var t := int(r["tier"])
 		var rc: Rect2 = _scene.card_rect_final(0)
 		var cc := rc.get_center()
 		var tc := Defs.tier_col(t)
 		var outcome := str(r["outcome"])
-		var cnt := int(r["aw"]) if outcome == "awaken" else int(r.get("cnt", r.get("spare", 0)))
-		var sealed := not Defs.playable(str(r["id"]))
-		var awl := _aw_line(r)
-		var boost_seg := ["天灵加持", (MAT_COL["guhun"] as Color).lerp(Color.WHITE, 0.25)]
 		var lines: Array = []          # [[段 …], 字号, 金色那行]
-		if awl != "":
-			lines.append([[["觉醒", GOLD], [awl, GOLD.lerp(Color.WHITE, 0.3)]], 32, true])
-			var ex: Array = []
-			if bool(r.get("boosted", false)):
-				ex.append(boost_seg)
-			ex.append(["+1 份", Color(0.98, 0.9, 0.72)])
-			lines.append([ex, 26, false])
-		else:
-			if outcome == "copy" or outcome == "spare":
-				lines.append([[["灵丹 共 %d 份" % int(r.get("cnt", r.get("spare", 0))), GOLD.lerp(Color.WHITE, 0.25)]], 26, false])
-			if bool(r.get("boosted", false)):
-				lines.append([[boost_seg], 26, false])
-			if sealed:
-				lines.append([[["传承未启 · 技能参悟中", Color(UI.TEXT_DIM, 0.95)]], 26, false])
+		lines.append([[["可用 %d 份" % int(r["cnt"]), Color(0.98, 0.9, 0.72)]], 26, false])
 		var name_fs := 66
 		var name_h := 52.0 * (float(name_fs) / 52.0) * 1.3
-		var has_pips := outcome == "awaken"
-		var total := 70.0 + 20.0 + name_h + (58.0 if has_pips else 0.0) + (10.0 + 42.0 * float(lines.size()) if not lines.is_empty() else 0.0)
+		var total := 70.0 + 20.0 + name_h + 10.0 + 42.0 * float(lines.size())
 		var x0 := rc.end.x + clampf(rc.size.x * 0.3, 64.0, 110.0)
 		var y := cc.y - total * 0.5
 		_res_side = Rect2(x0, y, maxf(_us.x - x0 - UI.MARGIN, 10.0), total)
@@ -1705,18 +1640,14 @@ func _show_result(res: Array, quiet := false) -> void:
 		var tw := MetaKit.tween(self)
 		tw.tween_interval(0.05 if quiet else 0.35)
 		tw.tween_callback(func() -> void:
-			var st: Control = _rv.stamp(Vector2(x0, sy), outcome, cnt, t, 1.0, not quiet, "", true)
+			var st: Control = _rv.stamp(Vector2(x0, sy), outcome, t, 1.0, not quiet, _stamp_text(r), true)
 			var why := str(r.get("pity", ""))
 			if why in ["hi", "top", "first", "ten"]:
-				_rv.stamp(Vector2(x0 + float(st.get_meta("vis_w", 150.0)) + 16.0, sy + 6.0), "pity", 0, t, 0.62, false, "", true))
+				_rv.stamp(Vector2(x0 + float(st.get_meta("vis_w", 150.0)) + 16.0, sy + 6.0), "pity", t, 0.62, false, "保底", true))
 		y += 70.0 + 20.0
 		var ttl: Control = _rv.title(Vector2(x0, y + name_h * 0.5), Defs.name_of(str(r["id"])), tc.lerp(Color.WHITE, 0.45), name_fs)
 		ttl.position.x = x0
 		y += name_h
-		if has_pips:
-			var pp: Control = _rv.pips(Vector2(x0, y + 29.0), int(r["aw"]) - 1, int(r["aw"]), t, 1.0, 0.1 if quiet else 0.75)
-			pp.position.x = x0 - 10.0
-			y += 58.0
 		y += 10.0
 		for li in lines.size():
 			var ln: Array = lines[li]
@@ -1777,22 +1708,8 @@ func tap_card(j: int) -> void:
 	var r: Dictionary = _results[j]
 	var id := str(r["id"])
 	var t := int(r["tier"])
-	var bits: Array = [Defs.name_of(id), Defs.tier_name(t)]
-	var oc := str(r["outcome"])
-	var awl := _aw_line(r)
-	if oc == "new":
-		bits.append("新得")
-	elif oc == "awaken":
-		bits.append(("觉醒 %d/4 " % int(r["aw"])) + awl if awl != "" else "觉醒 %d/4" % int(r["aw"]))
-	else:
-		bits.append("+1 份")
-	if bool(r.get("boosted", false)):
-		bits.append("天灵加持")
-	if not Defs.playable(id):
-		bits.append("传承未启")
-	var n_have := int(r.get("cnt", r.get("spare", 0)))
-	if n_have > 0:
-		bits.append("共 %d 份" % n_have)
+	var bits: Array = [Defs.name_of(id), Defs.tier_name(t), _stamp_text(r)]
+	bits.append("可用 %d 份" % int(r["cnt"]))
 	shell.toast(" · ".join(bits), Defs.tier_col(t).lerp(Color.WHITE, 0.45))
 
 
@@ -1821,7 +1738,6 @@ func _clear_show() -> void:
 			(px as Node).queue_free()
 	_proxies.clear()
 	_cards.clear()
-	_picked.clear()
 	_manual.clear()
 	_done.clear()
 	_jp.clear()
@@ -1851,7 +1767,6 @@ func back_to_altar() -> void:
 	_scene.cam_shot("idle", 1.0)
 	_state = "idle"
 	_n = 0
-	_boost = 0
 	_show_ui(true)
 	_update()
 

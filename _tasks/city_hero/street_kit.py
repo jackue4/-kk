@@ -17,6 +17,7 @@
 
 用法（游戏源码 目录）：
   python _tasks/city_hero/street_kit.py --ground     # 出两张路面贴图 + 预览 _shots/preview/hrg_tex.jpg
+  python _tasks/city_hero/street_kit.py --plates     # 四块方向牌的板的位置（JSON，harbor/gardens.py 用）
   python _tasks/city_hero/street_kit.py              # 只建街具，打三角数 + 俯视预览 _shots/preview/hrg_kit.jpg"""
 import os, sys, math
 import numpy as np
@@ -121,12 +122,10 @@ def lanes():
 
 
 def road_cov():
-    """地面层 G = 路面覆盖率（1 米一格）→ 车辙图分辨率，0~1"""
-    sys.path.insert(0, HERE + "/../city_coast"); import grid
-    G = grid.ground()[..., 1].astype(np.float32) / 255.0
-    i0, j0 = int(WEAR_X0 + 1024), int(WEAR_Z0 + 1024); S = int(WEAR_SIZE)
-    sub = G[j0:j0 + S, i0:i0 + S]
-    return cv2.resize(sub, (WEAR_PX, WEAR_PX), interpolation=cv2.INTER_LINEAR)
+    """路面覆盖率 → 车辙图分辨率，0~1，照画面上那条路沿（hb_kerb.bin）算；车辙、补丁不越过它"""
+    if HERE not in sys.path: sys.path.insert(0, HERE)
+    import street_lines as SL
+    g = (np.arange(WEAR_PX) + .5) * WEAR_SIZE / WEAR_PX; return np.clip(.5 + SL.kd(*np.meshgrid(WEAR_X0 + g, WEAR_Z0 + g)), 0, 1).astype(np.float32)
 
 
 def manholes():
@@ -196,7 +195,12 @@ def tex_wear():
     hw = cv2.dilate(dk, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(9 * k) | 1, int(9 * k) | 1)))      # 附近最远离路沿 ≈ 半幅路宽
     ln_img = np.ones((big, big), np.uint8)
     for p, turn in L: cv2.polylines(ln_img, [px(p)], False, 0, 1, cv2.LINE_8, 2)
-    far = cv2.distanceTransform(ln_img, cv2.DIST_L2, 5) / k > 6.0
+    fd = cv2.distanceTransform(ln_img, cv2.DIST_L2, 5) / k; far = fd > 6.0
+    # SCN-11：绕着安全岛、路口倒角、公交湾走的等距线是一圈圈波纹，不是车辙。只留路沿笔直的路段：附近 5 米路沿走向一致（结构张量相干度）才画，两头渐隐
+    g_x = cv2.Sobel(cv2.GaussianBlur(dk, (0, 0), .4 * k), cv2.CV_32F, 1, 0, ksize=5); g_z = cv2.Sobel(cv2.GaussianBlur(dk, (0, 0), .4 * k), cv2.CV_32F, 0, 1, ksize=5); g_l = np.hypot(g_x, g_z) + 1e-6; g_x, g_z = g_x / g_l * rd, g_z / g_l * rd
+    soft = lambda v: cv2.resize(cv2.GaussianBlur(cv2.resize(v, (big // 4, big // 4), interpolation=cv2.INTER_AREA), (0, 0), 5.0 * k / 4), (big, big), interpolation=cv2.INTER_LINEAR)
+    xx, zz, xz, on = soft(g_x * g_x), soft(g_z * g_z), soft(g_x * g_z), soft(rd.astype(np.float32)); coh = np.sqrt((xx - zz) ** 2 + 4 * xz ** 2) / np.maximum(xx + zz, 1e-3)
+    keep = np.clip((coh - .84) / .12, 0, 1) * np.clip((fd - 6.0) / 5.0, 0, 1); keep = keep * keep * (3 - 2 * keep)
     tone = 0.75 + 0.25 * np.sin(cv2.resize(rng.standard_normal((48, 48)).astype(np.float32), (big, big), interpolation=cv2.INTER_CUBIC))
     gw = np.zeros((big, big), np.float32); go = np.zeros((big, big), np.float32)
     for c in np.arange(1.75, 8.0, 3.4):      # 半幅宽过 9 米的是广场 / 车站前的大片路面，不画（画出来是一圈圈等高线）
@@ -204,7 +208,7 @@ def tex_wear():
         if not ok.any(): break
         for o in (-0.85, 0.85): gw += ok * np.exp(-((dk - c - o) / 0.32) ** 2)
         go += ok * np.exp(-((dk - c) / 0.28) ** 2)
-    wear = np.maximum(wear, 0.55 * np.clip(gw, 0, 1) * tone); oil = np.maximum(oil, 0.28 * np.clip(go, 0, 1) * tone)
+    wear = np.maximum(wear, 0.55 * np.clip(gw, 0, 1) * tone * keep); oil = np.maximum(oil, 0.28 * np.clip(go, 0, 1) * tone * keep)
     # 这些街上也补几块（横跨半幅的管沟 / 顺路的长条，方向按离路沿的梯度）
     gx = cv2.Sobel(dk, cv2.CV_32F, 1, 0, ksize=5); gz = cv2.Sobel(dk, cv2.CV_32F, 0, 1, ksize=5)
     cand = np.argwhere(far[::8, ::8] & (dk[::8, ::8] > 1.4) & (hw[::8, ::8] > 2.6)) * 8
@@ -318,7 +322,7 @@ def text_rects(txt, px):
 
 class Street:
     def __init__(s, kit, pool=None):
-        s.k = kit; s.pool = pool
+        s.k = kit; s.pool = pool; s.plates = []
         sys.path[:0] = [HERE + "/../city_coast", HERE + "/../city_life"]; import grid, roads
         s.G = grid.ground(); s.T = grid.terr(); s.N = roads.build()
         import json
@@ -384,6 +388,8 @@ class Street:
             if D:
                 k.bar(M, P3(pole, top - 1.2), P3(pole - left * 1.6, top - .1), k.UP, .1, .1, k.FLAT, POLE)        # 斜撑
                 for a in (-pw / 2 + .6, pw / 2 - .6): k.bar(M, P3(mid - left * a, top), P3(mid - left * a, yr + bot + ph - .05), n3, .08, .08, k.FLAT, POLE_DK)
+            # 背面的画（harbor/gardens.py backplates）贴在这块板上，位置只从这里拿：板心 x z、背面朝向 x z、板底 y
+            if D: s.plates.append([float(mid[0]), float(mid[1]), float(-n3[0]), float(-n3[2]), float(yr + bot)])
             # 牌：蓝板（正面）+ 背面灰铝 + 白边
             c = P3(mid, yr + bot); r = k.right_of(n3)
             k.box(M, c, n3, pw, ph, .08, k.FLAT, SIGN_BLUE, "ftlru" if D else "f", sidecol=(.55, .57, .6))
@@ -490,6 +496,14 @@ class Street:
         return out
 
 
+def plates():
+    """四块方向牌的板：[[x, z, 背面朝向 x, 背面朝向 z, 板底 y]]，顺序同 GANTRY。路沿、灯杆一改位置就跟着变，别的脚本不要抄坐标"""
+    sys.path.insert(0, HERE); import kit
+    s = Street(kit)
+    for key, end, dests in GANTRY: s.gantry(kit.Mesh(0), kit.Mesh(0), key, end, dests)
+    return s.plates
+
+
 def reserve():
     """bake_life.py 调：街具占的地（世界 x, z, 半径），城市生活的小件 / 座位不往这儿摆"""
     sys.path.insert(0, HERE); import kit
@@ -513,6 +527,8 @@ if __name__ == "__main__":
     VERBOSE = True
     if "--ground" in sys.argv:
         g = tex_ground(); w = tex_wear(); preview(g, w)
+    elif "--plates" in sys.argv:
+        import json; VERBOSE = False; print(json.dumps(plates()))
     else:
         sys.path.insert(0, HERE); import kit
         D = build(kit); td = tl = 0

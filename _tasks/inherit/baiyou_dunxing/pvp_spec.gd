@@ -9,7 +9,6 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# E 幽爪：冲 7 米三抓（0.18 × 3）；护体挡
 	{"name": "e", "do": "skill", "slot": 0, "dist": 6.0, "expect": "hit", "u": 0.54, "stun": 0.15, "fx": [5]},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 6.0, "b": "guard", "expect": "block", "u": 0.54},
 	# Z 雾遁：8 米外放 —— 雾炸不到，但对面眼里：木偶没了、自动索敌找不到他、原地雾影顶上（进对面的索敌）
 	{"name": "z_far", "do": "skill", "slot": 1, "dist": 8.0, "expect": "miss", "wait": 2.4, "fx": [2, 3], "stealth": true,
 		"b": "fn", "b_fn": "b_probe_far", "b_at": 0.9},
@@ -21,8 +20,6 @@ const STEPS := [
 		"stun": 0.35, "fx": [6, 10], "wait": 2.2},
 	# Q 幽步 → 背袭（+0.2、破架）：b 护体也挡不住
 	{"name": "q_back", "do": "seq", "seq": [["skill", 2], ["wait", 0.3], ["skill", 0]], "dist": 9.0, "expect": "hit", "u": 0.74, "fx": [4, 5], "wait": 2.2},
-	{"name": "q_back_guard", "do": "seq", "seq": [["skill", 2], ["wait", 0.3], ["skill", 0]], "dist": 9.0, "b": "guard", "expect": "hit", "u": 0.74,
-		"lo": 0.4, "hi": 1.6, "wait": 2.2},
 	# R 吞魂：抓住吸 1.2 秒（四下 0.2，被抓的人硬直）；前摇 0.42 秒里闪走 = 抓空
 	{"name": "r", "do": "skill", "slot": 3, "dist": 2.5, "expect": "hit", "u": 0.8, "stun": 0.8, "fx": [6, 7], "wait": 2.6},
 	{"name": "r_blink", "do": "skill", "slot": 3, "dist": 2.5, "b": "blink", "b_at": 0.08, "expect": "miss", "wait": 2.2, "pre_wait": 1.0},

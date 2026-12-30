@@ -187,27 +187,15 @@ class BandTitle:
 		var lift := -28.0 * k * HK.out_cubic(q)
 		var x0 := cx - bw * 0.5
 		var y0 := cy - bh * 0.5 + lift
-		# ① 色带：0 → 0.26 秒从左擦进来；右端跟一块黄绿斜块
+		# ① 黑胶囊：0 → 0.26 秒从左展开，收尾时从左往右收掉
 		var e := HK.out_cubic(_t / 0.26)
 		var xa := x0 + bw * HK.out_cubic(q)
 		var xb := x0 + bw * e
-		if xb - xa > 2.0:
+		if xb - xa > 4.0:
 			var br := Rect2(Vector2(xa, y0), Vector2(xb - xa, bh))
-			var pts := VK.para(br, VK.SKEW)
-			VK.fill(self, VK.shift(pts, Vector2(7.0, 8.0) * k), Color(acc, 0.9 * qa))
-			VK.fill(self, pts, Color(VK.INK, 0.9 * qa))
-			var sh := maxf(5.0 * k, 3.0)
-			VK.fill_clip(self, VK.para(Rect2(Vector2(xa - bh, y0), Vector2(xb - xa + bh * 2.0, sh)), VK.SKEW), pts, Color(VK.LIME, qa))
-			VK.fill_clip(self, VK.para(Rect2(Vector2(xa - bh, y0 + bh - sh * 0.8), Vector2(xb - xa + bh * 2.0, sh * 0.8)), VK.SKEW), pts, Color(1, 1, 1, 0.22 * qa))
-			# 左端一道蓝竖条（题签的记号）
-			VK.fill_clip(self, VK.para(Rect2(Vector2(xa, y0), Vector2(bh * VK.SKEW + 8.0 * k, bh)), VK.SKEW), pts, Color(VK.BLUE, qa))
-			if e < 1.0:
-				VK.fill(self, VK.para(Rect2(Vector2(xb - 20.0 * k, y0), Vector2(20.0 * k + bh * VK.SKEW, bh)), VK.SKEW), Color(VK.LIME, qa))
-		# ② 英文小字（装饰）
-		if eng != "":
-			var ea := clampf((_t - 0.2) / 0.2, 0.0, 1.0) * qa
-			VK.text(self, f, eng, x0 + bh * VK.SKEW + 6.0 * k, y0 - 13.0 * k, int(16.0 * k), Color(1, 1, 1, 0.85 * ea), 0, int(4.0 * k), Color(VK.INK, 0.8 * ea))
-		# ③ 字：一个个从 1.9 倍砸下来；实色硬投影（语义色）；砸到以后一圈描边残影往外扩
+			VK.fill(self, VK.rr(br.grow(5.0 * k), bh), Color(VK.INK, 0.34 * qa))
+			VK.fill(self, VK.rr(br, bh), Color(VK.GLASS, 0.88 * qa))
+		# ② 字：一个个从 1.9 倍砸下来，白字深描边；砸到以后一圈语义色描边残影往外扩
 		var x := cx - tw * 0.5
 		var ow := maxi(int(9.0 * k), 4)
 		for i in _text.length():
@@ -219,13 +207,12 @@ class BandTitle:
 				var a := clampf(lt / 0.06, 0.0, 1.0) * qa
 				var c := Vector2(x + cw * 0.5, cy + lift)
 				draw_set_transform(c, 0.0, Vector2(s, s))
-				VK.text(self, f, ch, 5.0 * k, 6.0 * k, fs, Color(acc, a), 1, ow, Color(acc, a))
 				VK.text(self, f, ch, 0.0, 0.0, fs, Color(1, 1, 1, a), 1, ow, Color(VK.INK, a))
 				var g := (lt - 0.18) / 0.42
 				if g > 0.0 and g < 1.0:
 					var gs := 1.0 + 0.55 * HK.out_cubic(g)
 					draw_set_transform(c, 0.0, Vector2(s * gs, s * gs))
-					VK.text(self, f, ch, 0.0, 0.0, fs, Color(0, 0, 0, 0), 1, maxi(int(3.0 * k), 2), Color(VK.LIME, 0.85 * (1.0 - g) * qa))
+					VK.text(self, f, ch, 0.0, 0.0, fs, Color(0, 0, 0, 0), 1, maxi(int(3.0 * k), 2), Color(acc, 0.85 * (1.0 - g) * qa))
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			x += cw
 		# ④ 副标题：色带下面一枚深色签，0.35 秒起从左滑出来
@@ -247,9 +234,9 @@ class BandTitle:
 				var sh2 := float(sfs2) + 14.0 * k
 				var sw2 := HK.chip_w(_seal, sfs2, sh2)
 				var sc := Vector2(x0 + bw - sw2 * 0.35, y0 - sh2 * 0.35)
-				draw_set_transform(sc, -0.08, Vector2(ss, ss))
-				VK.fill(self, VK.shift(VK.para(Rect2(Vector2(-sw2 * 0.5, -sh2 * 0.5), Vector2(sw2, sh2))), Vector2(3, 4) * k), Color(VK.INK, 0.8 * sa2))
-				HK.chip(self, Vector2(-sw2 * 0.5, -sh2 * 0.5), _seal, VK.PINK, sfs2, sh2, sa2)
+				draw_set_transform(sc, 0.0, Vector2(ss, ss))
+				VK.fill(self, VK.shift(VK.para(Rect2(Vector2(-sw2 * 0.5, -sh2 * 0.5), Vector2(sw2, sh2))), Vector2.ZERO), Color(VK.INK, 0.6 * sa2))
+				HK.chip(self, Vector2(-sw2 * 0.5, -sh2 * 0.5), _seal, acc, sfs2, sh2, sa2)
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -358,7 +345,7 @@ class InfoCard:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
-		HK.glass(self, r, VK.PINK if _danger else VK.BLUE, HK.K, 1.0, 0.2, 6.0)
+		HK.glass(self, r, VK.RED if _danger else VK.BLUE, HK.K, 1.0, 0.2, 6.0)
 		var ft := VK.title()
 		var fb := VK.body()
 		# 第一行：在哪 · 妖兽几期（危险 = 粉）· 深度
@@ -367,7 +354,7 @@ class InfoCard:
 		x += VK.text(self, ft, _where, x, y1, _fs(25, 28), VK.WHITE) + 12.0
 		if _tag != "":
 			var th := float(_fs(16, 18)) + 10.0
-			x += HK.chip(self, Vector2(x, y1 - th * 0.5), _tag, VK.PINK if _danger else VK.BLUE, _fs(16, 18), th) + 12.0
+			x += HK.chip(self, Vector2(x, y1 - th * 0.5), _tag, VK.RED if _danger else VK.BLUE, _fs(16, 18), th) + 12.0
 		if _depth != "":
 			VK.text(self, fb, _depth, x, y1, _fs(18, 21), Color(1, 1, 1, 0.72))
 		# 第二行：「禁地」黄绿签 + 粗斜体倒计时（最后三分钟变粉、最后 10 秒每秒跳一下）+ 10 格分段条
@@ -376,11 +363,11 @@ class InfoCard:
 		var th2 := float(_fs(16, 18)) + 10.0
 		var hot := _left < 180.0
 		var last10 := _left <= 10.0 and _left > 0.0
-		x += HK.chip(self, Vector2(x, y2 - th2 * 0.5), "禁地", VK.PINK if hot else VK.LIME, _fs(16, 18), th2) + 10.0
+		x += HK.chip(self, Vector2(x, y2 - th2 * 0.5), "禁地", VK.RED if hot else VK.LIME, _fs(16, 18), th2) + 10.0
 		var cfs := _fs(42, 46)
 		var clock := HK.mmss(_left)
 		var cw := VK.text_w(ft, clock, cfs)
-		var ccol := VK.PINK if hot else VK.WHITE
+		var ccol := VK.RED if hot else VK.WHITE
 		if last10:
 			var ph := _left - floorf(_left)
 			var s := 1.0 + 0.3 * pow(ph, 5.0)
@@ -400,9 +387,9 @@ class InfoCard:
 			var fill := clampf(_left / per - float(i), 0.0, 1.0)
 			VK.fill(self, VK.para(sr, 0.3), Color(1, 1, 1, 0.14), false)
 			if fill > 0.0:
-				var c := VK.PINK if float(i) * per < 180.0 else (VK.LIME if fill < 1.0 else VK.WHITE)
+				var c := VK.RED if float(i) * per < 180.0 else (VK.LIME if fill < 1.0 else VK.WHITE)
 				if last10:
-					c = VK.PINK.lerp(VK.WHITE, 0.5 + 0.5 * sin(_t * 18.0))
+					c = VK.RED.lerp(VK.WHITE, 0.5 + 0.5 * sin(_t * 18.0))
 				var fr := Rect2(Vector2(sr.position.x, sr.end.y - sh * fill), Vector2(sr.size.x, sh * fill))
 				VK.fill_clip(self, VK.para(Rect2(fr.position - Vector2(sh, 0.0), Vector2(fr.size.x + sh * 2.0, fr.size.y)), 0.0), VK.para(sr, 0.3), c)
 		# 第三行：本局修为（浅青）+ 阵轮转 / 功法 / 天道压制 / 房间（淡白）

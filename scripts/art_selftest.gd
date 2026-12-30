@@ -1,6 +1,6 @@
 extends Node
 ## 美术交付的界面图标换上以后的走查（2026-12-09，清单 _tasks/art_requests/）：`-- --art-test [--touch]`。
-## 主城（玩家牌境界签 / 攻键武器图）→ 境界 / 备战 / 坊市三页 → 试剑台空战：拳 / 剑 / 觉醒版 / 四枚示范传承的技能键 → 武器轮盘 → 载入页。
+## 主城（玩家牌段位签 / 攻键武器图）→ 等级 / 备战 / 商店三页 → 试剑台空战：拳 / 剑 / 觉醒版 / 四枚示范传承的技能键 → 切换盘 → 载入页。
 ## 每一处截图 _shots/preview/art_*.jpg；手机档（--touch）另查：技能四键、御 / 闪 / 飞 / 攻 / 换都用上了图（look 里的 img 不空）。
 ## 故意不写 class_name。
 
@@ -65,7 +65,7 @@ func _run() -> void:
 	for nm: String in VKIcons.ART:
 		if VKIcons.art(nm) == null:
 			miss.append(nm)
-	for p: String in ["guard", "dash", "fly", "awaken", "weapon_fist", "weapon_sword", "weapon_fajue"]:
+	for p: String in ["attack", "dash", "skill1", "skill2", "skill3", "skill4", "swap", "w_fist", "w_sword", "w_magic", "w_fruit", "awaken", "car"]:
 		if not ResourceLoader.exists("res://assets/ui/touch/%s.png" % p):
 			miss.append(p)
 	check(miss.is_empty(), "美术图都载入得到（缺 %s）" % str(miss))
@@ -77,7 +77,7 @@ func _run() -> void:
 	# 2. 三页
 	var hud: Node = m.get("hud")
 	for key: String in ["rank", "prep", "shop"]:
-		hud.call("_open_meta", key)
+		hud.call("_open_abode", key)
 		await wait(2.2)
 		await shot("2_" + key)
 		var ui: Variant = m.get("level_ui")
@@ -92,7 +92,6 @@ func _run() -> void:
 	while get_tree().paused and Time.get_ticks_msec() - t0 < 15000:
 		await get_tree().process_frame
 	if tc != null:
-		tc.set("peace", false)
 		tc.set("compact", false)
 	for w: String in ["fist", "sword"]:
 		player.set_weapon(w, true, true)
@@ -101,12 +100,12 @@ func _run() -> void:
 		await wait(1.0)
 		await shot("3_air_" + w)
 		if tc != null:
-			_check_imgs(tc, ["shot", "art", "summon"], "空战 %s：技能键用图" % w)
+			_check_imgs(tc, ["shot", "art", "summon"], "空战 %s：技能键是数字" % w, "touch/skill")
 		player.air.awake_t = 8.0
 		await wait(0.5)
 		await shot("3_air_%s_aw" % w)
 		if tc != null:
-			_check_imgs(tc, ["shot", "art", "summon"], "空战 %s 觉醒：技能键换觉醒图" % w, "_aw.png")
+			_check_imgs(tc, ["shot", "art", "summon"], "空战 %s 觉醒：技能键还是数字" % w, "touch/skill")
 		player.air.awake_t = 0.0
 		await wait(0.3)
 	# 4. 四枚示范传承
@@ -127,13 +126,13 @@ func _run() -> void:
 		await wait(3.6)      # 吃下去有一段题字演出（化龙 / 雷神宙斯的大字），等它放完再拍键
 		await shot("4_inh_" + id)
 		if tc != null and ate:
-			_check_imgs(tc, ["shot", "art"], "传承 %s：技能键用图" % id, "inherit/" + id)
+			_check_imgs(tc, ["shot", "art"], "传承 %s：技能键还是数字" % id, "touch/skill")
 		elif not ate:
 			say("  %s 没吃下（%s）" % [id, str(fr.call("lv_block"))])
 		if bool(fr.get("active")):
 			fr.call("end", "reset")
 		await wait(0.6)
-	# 5. 武器轮盘（长按「换」）
+	# 5. 切换盘（长按切换键）
 	if tc != null:
 		player.set_weapon("fist", true, true)
 		await wait(0.3)

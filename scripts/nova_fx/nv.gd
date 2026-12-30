@@ -10,6 +10,7 @@ extends RefCounted
 ## 说明 / 手法 / 小样：_tasks/nova_fx/README.md、_tasks/nova_fx/lab.gd。故意不写 class_name：const Nv := preload("res://scripts/nova_fx/nv.gd")。
 
 const Combat := preload("res://scripts/combat.gd")
+const Batch := preload("res://scripts/nova_fx/fx_batch.gd")
 const NZ_A := preload("res://assets/nova_fx/nv_noise_a.png")
 const NZ_B := preload("res://assets/nova_fx/nv_noise_b.png")
 const SH_PART := preload("res://shaders/nova_fx/nv_part.gdshader")
@@ -145,6 +146,8 @@ static func setup(parent: Node, is_lite := false, palette: Dictionary = PAL_FIRE
 		mm.use_colors = true
 		mm.use_custom_data = true
 		mm.mesh = quad1()
+		# 不给的话，每放一颗引擎都要把整层上千颗重新量一遍包围盒；剔除反正按下面节点上的那个大盒子算
+		mm.custom_aabb = AABB(Vector3(-1.0e5, -1.0e5, -1.0e5), Vector3(2.0e5, 2.0e5, 2.0e5))
 		mm.instance_count = _cap[layer]
 		for i in _cap[layer]:
 			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(0.0, -9999.0, 0.0)))
@@ -164,6 +167,7 @@ static func setup(parent: Node, is_lite := false, palette: Dictionary = PAL_FIRE
 static func clear() -> void:
 	if root != null and is_instance_valid(root):
 		root.queue_free()
+	_boom.clear()
 	root = null
 	_mm.clear()
 	_pm.clear()
@@ -500,6 +504,65 @@ static func wall(cen: Vector3, r: float, h: float, life := -1.0, opts := {}) -> 
 # 爆炸（组合）
 # ====================================================================
 
+# PF-182 弱显卡手机：爆炸的四层大面片各合成一次绘制（fx_batch.gd）。原来一次爆炸是四个节点、四份材质、四个每帧跑的回调。
+# 依次是闪光 / 火球壳 / 地环 / 光池。大小、明暗随时间怎么变写在那边的着色器里，要和 flare / explosion / ring / light 一起改。
+static var _boom: Array[Batch] = []
+static var _boom_pal: Dictionary = {}
+
+
+static func _boom_build() -> bool:
+	_boom.clear()
+	var fs := Batch.flare_shader(SH_FLARE)
+	var ss := Batch.shell_shader(SH_SHELL)
+	var rs := Batch.ring_shader(SH_RING)
+	var ls := Batch.light_shader(SH_LIGHT)
+	if fs == null or ss == null or rs == null or ls == null:
+		return false
+	var fm := mat(fs, {"rays": 1.3, "spikes": 0.9, "spike_n": 7.0, "streak": 0.5, "ring": 0.8, "core_r": 0.07, "power": 0.6})
+	fm.render_priority = 4
+	var sm := mat(ss)
+	sm.render_priority = 1
+	var lm := ShaderMaterial.new()
+	lm.shader = ls
+	lm.set_shader_parameter("nz_a", NZ_A)
+	lm.set_shader_parameter("col", pal["c_body"])
+	lm.render_priority = -1
+	_boom_pal = pal
+	# 一次爆炸最长活 0.8 秒，同时炸四十八个以上才会挤掉最早的
+	for e: Array in [[quad2(), fm], [sphere(), sm], [plane(), mat(rs)], [plane(), lm]]:
+		_boom.append(Batch.make(root, e[0] as Mesh, e[1] as ShaderMaterial, 48, 0, Batch.FIGHT, Batch.LAST, false) as Batch)
+	return true
+
+
+## 放四层大面片，返回放没放成。lean 2 = 不出地环
+static func _boom_put(pos: Vector3, c: Vector3, r: float, ground: bool, heat: float, opts: Dictionary, lean: int) -> bool:
+	if not Batch.on():
+		return false
+	if (_boom.is_empty() or not is_instance_valid(_boom[0])) and not _boom_build():
+		return false
+	if not is_same(pal, _boom_pal):
+		_boom_pal = pal
+		for i in 3:
+			_apply_pal(_boom[i].material_override as ShaderMaterial, pal)
+		(_boom[3].material_override as ShaderMaterial).set_shader_parameter("col", pal["c_body"])
+	var none := Color(0, 0, 0, 0)
+	var b := _boom[0]
+	b.put(c + Vector3.UP * r * 0.2 - _org, Basis(Vector3(r * 1.8 * float(opts.get("flash", 1.0)), 0.24, randf() * 10.0), Vector3.ZERO, Vector3(0.0, 0.0, b.now)), Color.WHITE, none, 0.24)
+	b = _boom[1]
+	b.put(c - _org, Basis(Vector3(r, 0.62, randf() * 10.0), Vector3(heat, 1.0 if ground else 0.0, randf() * TAU), Vector3(0.0, 0.0, b.now)), Color.WHITE, none, 0.62)
+	if not ground:
+		return true
+	if lean < 2 and bool(opts.get("ring", true)):
+		b = _boom[2]
+		var r0 := r * 0.3
+		var r1 := r * 2.3
+		b.put(pos + Vector3(0.0, 0.3, 0.0) - _org, Basis(Vector3(r0, r1, r * 0.7), Vector3(0.55, float(clampi(int(TAU * (r0 + r1) * 0.5 / 14.0), 3, 14)), heat),
+				Vector3(randf() * 10.0, 0.0, b.now)), Color.WHITE, none, 0.55)
+	b = _boom[3]
+	b.put(pos + Vector3(0.0, 0.28, 0.0) - _org, Basis(Vector3(r * 3.2, 0.8, 1.0), Vector3(randf() * 10.0, 0.0, 0.0), Vector3(0.0, 0.0, b.now)), Color.WHITE, none, 0.8)
+	return true
+
+
 ## 一次爆炸，r = 火球半径（米）。组合：闪光 → 胀开的火球壳 → 一圈往外翻的火团 + 几条往上蹿的火舌 → 墨烟 → 火星 / 碎片 / 余烬；
 ## ground = 落在地上：半球壳 + 地面冲击环 + 光池。opts：heat、smoke（false 不出烟）、shards（false 不迸碎片）、flash（闪光倍率）、ring（false 不出地环）
 static func explosion(pos: Vector3, r: float, ground := true, opts := {}) -> void:
@@ -507,45 +570,58 @@ static func explosion(pos: Vector3, r: float, ground := true, opts := {}) -> voi
 		return
 	var heat := float(opts.get("heat", 1.0))
 	var c := pos + Vector3.UP * (r * 0.25 if ground else 0.0)
+	var lean := Batch.level(root, c) if Batch.on() else 0
+	var boom := _boom_put(pos, c, r, ground, heat, opts, lean)
 	# 闪光：一下
-	flare(c + Vector3.UP * r * 0.2, r * 1.8 * float(opts.get("flash", 1.0)), 0.24, {"rays": 1.3, "spikes": 0.9, "spike_n": 7.0, "streak": 0.5, "ring": 0.8, "core_r": 0.07, "power": 0.6})
+	if not boom:
+		flare(c + Vector3.UP * r * 0.2, r * 1.8 * float(opts.get("flash", 1.0)), 0.24, {"rays": 1.3, "spikes": 0.9, "spike_n": 7.0, "streak": 0.5, "ring": 0.8, "core_r": 0.07, "power": 0.6})
 	# 火球壳：0.12 秒冲到 1.15 倍再回落，0.55 秒烧穿
-	var sd := randf() * 10.0
-	var sm := mat(SH_SHELL, {"seed": sd, "heat": heat, "dome": 1.0 if ground else 0.0})
-	sm.render_priority = 1
-	var sl := 0.62
-	var sn := run(sl, func(nd: Fx, t: float, _dt: float) -> void:
-		var u := clampf(t / sl, 0.0, 1.0)
-		var e := 1.0 - pow(1.0 - minf(u / 0.3, 1.0), 3.0)
-		nd.scale = Vector3.ONE * r * (0.25 + 0.9 * e + 0.12 * u)
-		sm.set_shader_parameter("t", t)
-		sm.set_shader_parameter("k", smoothstep(0.12, 1.0, u)), c)
-	sn.scale = Vector3.ONE * r * 0.25
-	sn.rotation.y = randf() * TAU
-	mesh_node(sphere(), sm, sn, r * 2.0)
+	if not boom:
+		var sd := randf() * 10.0
+		var sm := mat(SH_SHELL, {"seed": sd, "heat": heat, "dome": 1.0 if ground else 0.0})
+		sm.render_priority = 1
+		var sl := 0.62
+		var sn := run(sl, func(nd: Fx, t: float, _dt: float) -> void:
+			var u := clampf(t / sl, 0.0, 1.0)
+			var e := 1.0 - pow(1.0 - minf(u / 0.3, 1.0), 3.0)
+			nd.scale = Vector3.ONE * r * (0.25 + 0.9 * e + 0.12 * u)
+			sm.set_shader_parameter("t", t)
+			sm.set_shader_parameter("k", smoothstep(0.12, 1.0, u)), c)
+		sn.scale = Vector3.ONE * r * 0.25
+		sn.rotation.y = randf() * TAU
+		mesh_node(sphere(), sm, sn, r * 2.0)
 	# 往外翻的火团（贴着壳的外沿滚出去）
-	for i in cnt(12):
-		var a := TAU * float(i) / float(cnt(12)) + randf() * 0.5
+	var flames := cnt(12) if lean == 0 else 3
+	for i in flames:
+		var a := TAU * float(i) / float(flames) + randf() * 0.5
 		var d := Vector3(cos(a), randf_range(0.1, 0.8), sin(a)).normalized()
 		emit(FLAME, c + d * r * 0.45, d * r * randf_range(2.4, 3.8), randf_range(0.6, 1.0), r * 0.5, r * randf_range(0.9, 1.35), randf_range(0.45, 0.9) * heat,
 				3.0, 4.0, 0.0, randf_range(-1.2, 1.2))
+	if lean == 2:
+		Batch.spend(flames)
+		return
+	# 预算紧时细碎只放约四分之一
+	var few := 1 if lean == 0 else 4
 	# 往上蹿的火舌
-	for i in cnt(6):
+	for i in cnt(6 / few):
 		var o := Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)) * r * 0.4
 		emit(TONGUE, c + o, Vector3(o.x * 1.2, r * randf_range(3.0, 5.0), o.z * 1.2), randf_range(0.55, 0.95), r * 0.6, r * randf_range(0.8, 1.2), heat * randf_range(0.7, 1.0), 2.2, 2.0, 0.9)
 	# 墨烟：晚一拍冒出来，慢慢往上卷
 	if bool(opts.get("smoke", true)):
-		for i in cnt(5):
+		for i in cnt(5 / few):
 			var d2 := Vector3(randf_range(-1.0, 1.0), randf_range(0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
 			emit(SMOKE, c + d2 * r * 0.5, d2 * r * randf_range(1.0, 1.8) + Vector3.UP * r * 0.5, randf_range(0.8, 1.25), r * 0.8, r * randf_range(1.5, 2.1), 0.9, 1.6, 1.5, 0.0,
 					randf_range(-0.6, 0.6))
 	# 细碎：火星（快、带重力）/ 碎片 / 余烬（慢、往上飘）/ 星闪
-	sparks(c, 30, r * 7.0, clampf(r * 0.2, 0.4, 1.8), Vector3.UP if ground else Vector3.ZERO, 1.3 if ground else 2.0, 0.9, -24.0)
+	sparks(c, 30 / few, r * 7.0, clampf(r * 0.2, 0.4, 1.8), Vector3.UP if ground else Vector3.ZERO, 1.3 if ground else 2.0, 0.9, -24.0)
 	if bool(opts.get("shards", true)):
-		shards(c, 8, r * 4.5, clampf(r * 0.13, 0.3, 1.2), 1.0)
-	embers(c + Vector3.UP * r * 0.5, r * 1.1, 18, clampf(r * 0.1, 0.3, 0.9), r * 0.9, 2.2)
-	glints(c, r * 1.1, 4, clampf(r * 0.3, 0.8, 2.4), 0.45)
-	if ground:
+		shards(c, 8 / few, r * 4.5, clampf(r * 0.13, 0.3, 1.2), 1.0)
+	embers(c + Vector3.UP * r * 0.5, r * 1.1, 18 / few, clampf(r * 0.1, 0.3, 0.9), r * 0.9, 2.2)
+	glints(c, r * 1.1, 4 / few, clampf(r * 0.3, 0.8, 2.4), 0.45)
+	if boom:
+		# 一颗粒子和一格面片差不多贵。手机档满放四十来颗，减过的十来颗
+		Batch.spend(41 if lean == 0 else 12)
+	elif ground:
 		if bool(opts.get("ring", true)):
 			ring(pos, r * 0.3, r * 2.3, 0.55, r * 0.7, heat)
 		light(pos, r * 3.2, 0.8, Color(0, 0, 0, 0), 1.0)

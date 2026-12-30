@@ -48,13 +48,22 @@ class Zone:
     """一块地：地界场 own（<0 = 我们的）、老马路场 old（<0 = 老路面）、街道并集场"""
     def __init__(s, box, streets, old, cut=None):
         s.box = box; s.xs = np.arange(box[0], box[2] + 1e-6, S); s.zs = np.arange(box[1], box[3] + 1e-6, S); s.X, s.Z = np.meshgrid(s.xs, s.zs); s.streets = streets; s.old = old(s.X, s.Z); s.cut = None if cut is None else cut(s.X, s.Z)
-        s.info = {k: seg_dist(s.X, s.Z, STREETS[k]["p"]) for k in streets}; F = None
-        for k in streets:
-            d = s.info[k][0] - STREETS[k]["hw"]; F = d if F is None else smin(F, d, 5.0 if k != "main" else 7.0)
-        s.road = smin(F, s.old, 9.0)                                             # 负 = 路面
-        s.rings = [simplify(r) for r in contour(s.road, box[0], box[1], S)]
-        D = ring_dist(s.X, s.Z, [r for r in s.rings]) * np.sign(s.road); s.true = np.where(np.abs(D) < 1.6, D, s.road)      # 路缘附近用真距离
+        s.info = {k: seg_dist(s.X, s.Z, STREETS[k]["p"]) for k in streets}
+        s.rings, s.true = s.outline(s.past)
+        s.walked = s.outline(lambda k: 0.0)[1]                                   # 碰撞和地类仍按去掉鼓包以前的轮廓：服务端地图版本不用变，三处路口对面最多差一道 3 厘米的巷子路沿（SCN-12）
         own = -s.old; s.own = own if s.cut is None else np.maximum(own, s.cut)      # own<0 = 我们的地（老路以内、且不在保留块）
+    def outline(s, past):
+        """街道并集的轮廓线，和到轮廓的带符号距离（负 = 路面）"""
+        F = None
+        for k in s.streets: d = s.info[k][0] - STREETS[k]["hw"] + past(k); F = d if F is None else smin(F, d, 5.0 if k != "main" else 7.0)
+        F = smin(F, s.old, 9.0); R = [simplify(r) for r in contour(F, s.box[0], s.box[1], S)]
+        D = ring_dist(s.X, s.Z, R) * np.sign(F); return R, np.where(np.abs(D) < 1.6, D, F)      # 路缘附近用真距离
+    def past(s, k):
+        """接在别的街上的那头：过了自己的端点就很快让开。端点在人家中线上，不让的话圆角融合会把对面的直路沿也往外顶 1 米多，顶进地块就漏出一个洞（SCN-12）"""
+        p = STREETS[k]["p"]; out = 0.0
+        for e, q in ((p[0], p[1]), (p[-1], p[-2])):
+            if any(j != k and seg_dist(e[:1], e[1:], STREETS[j]["p"])[0][0] < STREETS[j]["hw"] for j in s.streets): u = (e - q) / np.hypot(*(e - q)); out = out + 2.0 * np.maximum((s.X - e[0]) * u[0] + (s.Z - e[1]) * u[1], 0)
+        return out
     def at(s, A, x, z): return bil(A, x, z, s.box[0], s.box[1], S)
 
 

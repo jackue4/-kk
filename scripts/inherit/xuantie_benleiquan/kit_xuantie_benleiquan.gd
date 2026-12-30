@@ -454,18 +454,18 @@ func _draggable(e: Node3D) -> bool:
 	return true
 
 
-## 对面这会儿是不是护着体（远端木偶看它在放的姿势；本机的空战对手问它自己）
+## 对面这会儿是不是摆着架子挡（空战对手的护体 / 真人的招架架势：远端木偶看它在放的姿势，本机的问它自己）
 func _guarding(e: Node3D) -> bool:
 	if e == null or not is_instance_valid(e):
 		return false
 	var rg: Variant = e.get("rig")
 	if rg is Object and rg != null:
 		var ln := str((rg as Object).get("last_name"))
-		if ln == "f_guard" or ln == "ck_parry":
+		if ln == "f_guard" or ln.ends_with("_parry"):
 			return true
 	var air: Variant = e.get("air")
-	if air is Node and (air as Node).has_method("guarding"):
-		return bool((air as Node).call("guarding"))
+	if air is Node and (air as Node).has_method("parrying"):
+		return bool((air as Node).call("parrying"))
 	return false
 
 

@@ -143,6 +143,7 @@ func _build_env() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.fog_enabled = true
+	env.fog_sun_scatter = .001 if OS.has_feature("web") else 0.0      # 和大厅同一套着色器，见 ac_daynight.gd
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_depth_begin = 150.0
 	env.fog_depth_end = 1400.0

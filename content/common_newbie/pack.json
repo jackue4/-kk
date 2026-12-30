@@ -1,0 +1,9 @@
+{
+	"id": "common_newbie",
+	"version": "dev",
+	"kind": "data",
+	"deps": [],
+	"required": [],
+	"owner": "新手任务 NQ-01",
+	"note": "教学卡右边的实机小视频（640x320 Theora，data/<卡 id>.ogv），看哪张取哪张；录法 python _tasks/newbie/rec.py"
+}

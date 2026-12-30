@@ -1,5 +1,5 @@
 extends Control
-## 启灵 · 星界（2026-11-30，替换启灵阁立绘 draw_scene.gd；页 = page_draw3d.gd）。
+## 启灵 · 星界（2026-11-30；页 = page_draw3d.gd）。
 ## 用户：「将抽卡做成3D场景，参考图一，简约繁星加一点银河，地面是一片平静的水面，有一点折射的质感，然后从天上掉下卡片，
 ## 卡片以3d形式呈现在玩家周围，参考图二，有一种异宝降世的感觉，根据可能出现的卡片，天空有对应的异象表现，然后卡片自旋转，
 ## 随机变化形态，直到最后确定结果，10连抽就是掉落10张卡片……做成3d的话，可以利用空间波动等效果显示」。
@@ -8,7 +8,7 @@ extends Control
 ##   天穹（shaders/draw_sky）：星 + 银河 + 地平线的雾；异象 = 涡旋 / 极光 / 雷云 / 天门，set_omen(品阶, 开多少)
 ##   水面（shaders/draw_water）：镜像相机拍的倒影按水纹晃 + 经纬格 + 主角脚下的阵盘 + 涟漪 ripple()
 ##   主角：站在阵盘正中、背对镜头看着卡（模型 / 兵器照 hero_doll.gd 的搭法）
-##   供品：一键放入的材料 = 绕着主角转的三圈光团（set_counts；启灵时卷进光柱升天）
+##   星钻：抽几次就有几颗绕着主角转（offer），启灵时卷进光柱升天
 ##   卡（Slot）：从天上的异象里一颗颗流星似的砸下来（drop）→ 悬在水面上自转、每转一圈换一次形态（卡背先透出下一个形态的品阶色）
 ##     → request_lock(j, plan)：收速——两面都换成卡背、每转半圈露出一阶的颜色，越转越慢，停在真品阶上（held）；
 ##       plan 里可以加戏（第二轮，用户：「卡片好像要随到金了，但是又慢慢转回去了，反之亦然」）：差点转到另一面又慢慢转回来 / 看着停稳了又一点点翻过去
@@ -67,11 +67,11 @@ const FAR_NEAR := 40.0                              # 飞到离镜头这么近�
 const FAR_D := 9.5                                  # 离镜头比这远的卡按距离画大（看上去一直是「这么远的一张卡」那么大），飞到这以内才是真大小
 const ARC_R := 4.2                                  # 多抽：卡排在离主角多远的弧上
 const OMEN_DIR := Vector3(0.0, 0.45, -0.893)        # 异象在天上哪个方向
-const KEYS := ["shougu", "lingjing", "guhun"]
-const KEY_COL := {"shougu": Color(1.0, 0.86, 0.6), "lingjing": Color(0.42, 0.95, 1.0), "guhun": Color(0.8, 0.52, 1.0)}
-const ORB_R := {"shougu": 1.95, "lingjing": 2.5, "guhun": 1.4}
-const ORB_Y := {"shougu": 0.8, "lingjing": 1.25, "guhun": 1.75}
-const ORB_W := {"shougu": 0.34, "lingjing": -0.26, "guhun": 0.52}
+const ORB_COL := Color(0.5, 0.78, 1.0)              # 绕着主角转的星钻：颜色 / 半径 / 高度 / 转速
+const ORB_R := 2.2
+const ORB_Y := 1.2
+const ORB_W := -0.3
+const ORB_SIZE := 0.52
 const VIS_ODDS := [40.0, 28.0, 18.0, 10.0, 4.0]     # 变形态时各品阶露脸的机会（比真概率多一点高阶；结果不受它影响）
 const HALO_REST := [0.0, 0.14, 0.24, 0.46, 0.75]
 const PILLAR_REST := [0.0, 0.0, 0.0, 0.1, 0.34]     # 第二轮：卡背后的光柱改成又短又柔的一团光（用户嫌细细的一道光柱不好看），低阶的不留
@@ -157,6 +157,7 @@ class Slot extends Node3D:
 	var b2 := Vector3.ZERO        # 第四轮：路线多一个拐点（从另一侧、靠近镜头的地方兜回来），飞得远一点、看得见这一路
 	var hold := 0.16              # 这一趟头上有多大一段是在天门里等着（占 dur 的几成）
 	var form_tier := 0
+	var c3_fresh := false         # 立体卡的真身已经提前摆好、还没人动过（_pre_step）
 	var lock_req := false
 	var force_tier := -1
 	var forms := 0
@@ -191,7 +192,6 @@ var speed := 1.0                  # 演出的时间倍率（点一下快进 = 3�
 var placed_n := 0
 var charge_k := 0.0               # 启灵蓄力 0..1：供品卷进光柱、主角浮起来、水纹乱
 var beam_k := 0.0                 # 主角脚下冲天的光柱
-var boost := 0.0                  # 古魂加持：光柱带紫
 var busy := false                 # 演出中（镜头不跟指针飘）
 var built := false                # 搭完了没有
 var build_step := 0               # 搭到第几步（一共 BUILD_STEPS 步）
@@ -225,9 +225,8 @@ var _bolts: Array = []            # 雷：{mi, mat, age, life}
 var _slots: Array = []            # Slot
 var _faces_n := 0
 var _atlas_hot := 0.0
-var _orbs: Array = []
-var _orb_mats := {}
-var _snd_last := -100000
+var _orbs: Array = []             # [面片, 第几格的角度, 起伏相位]
+var _orb_mat: StandardMaterial3D
 var _hero_root: Node3D
 var _hero: VoxelHero
 var _rig: Rig
@@ -586,7 +585,7 @@ func _build_view() -> void:
 	add_child(_view)
 
 
-## 着色器 / 材质先在镜头里画一小块（手机网页上第一次用到才现编，别卡在卡落下来那一下）：卡的着色器、供品的贴图片
+## 着色器 / 材质先在镜头里画一小块（手机网页上第一次用到才现编，别卡在卡落下来那一下）：卡的着色器、星钻的贴图片
 func _prime() -> void:
 	var box := Node3D.new()
 	_world.add_child(box)
@@ -595,9 +594,8 @@ func _prime() -> void:
 	_set_back(m, 4)
 	var q := _fx_quad(m, box)
 	q.transform = Transform3D(Basis.from_scale(Vector3(0.05, 0.05, 0.05)), Vector3(0.0, 2.2, 2.0))
-	for k: String in KEYS:
-		var oq := _fx_quad(_orb_mat(k), box)
-		oq.transform = Transform3D(Basis.from_scale(Vector3(0.03, 0.03, 0.03)), Vector3(0.3, 2.2, 2.0))
+	var oq := _fx_quad(_diamond_mat(), box)
+	oq.transform = Transform3D(Basis.from_scale(Vector3(0.03, 0.03, 0.03)), Vector3(0.3, 2.2, 2.0))
 	var em := StandardMaterial3D.new()
 	em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var eq := _fx_quad(em, box)
@@ -617,7 +615,7 @@ func _prime() -> void:
 		box.add_child(pc)
 		pc.call("setup", lite, true)
 		pc.call("set_card", _rand_id(4), false)
-		pc.call("set_state", true, 2, true, 3, false)
+		pc.call("set_state", true, 2, true, 3)
 		pc.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)).scaled(Vector3(0.05, 0.05, 0.05)), Vector3(0.6, 2.2, 2.0))
 		pc.set("alpha", 0.9)          # 半透明：只画灵丹的软边那一遍……
 		pc.call("tick", 0.016, _cam.global_position)
@@ -672,6 +670,8 @@ func _process(dt: float) -> void:
 	_tick_sky(sdt)
 	_tick_hero(dt)
 	_tick_orbs(dt)
+	if not _pre_res.is_empty():
+		_pre_step()
 	for s: Slot in _slots:
 		_tick_slot(s, sdt)
 	_tick_bolts(sdt)
@@ -1148,7 +1148,7 @@ func _tick_sky(dt: float) -> void:
 	w.set_shader_parameter("tint", _v3(_col["tint"]))
 	w.set_shader_parameter("tint_k", float(_sk["tint_k"]))
 	w.set_shader_parameter("dim_k", float(_sk["dim_k"]))
-	w.set_shader_parameter("ring_col", _v3((_col["ring"] as Color).lerp(KEY_COL["guhun"], boost * 0.5 * charge_k)))
+	w.set_shader_parameter("ring_col", _v3(_col["ring"]))
 	w.set_shader_parameter("ring_k", float(_sk["ring_k"]) * (1.0 + 0.12 * sin(_T * 1.7)) + 0.9 * charge_k)
 	w.set_shader_parameter("ring_rot", _ring_rot)
 	w.set_shader_parameter("glow_k", float(_sk["glow_k"]))
@@ -1158,7 +1158,7 @@ func _tick_sky(dt: float) -> void:
 	_beam_d = lerpf(_beam_d, beam_k, 1.0 - exp(-5.0 * dt))
 	_beam.visible = _beam_d > 0.004
 	if _beam.visible:
-		var bc := Color(0.8, 0.88, 1.0).lerp(_col["omen"], clampf(ok, 0.0, 1.0) * 0.8).lerp(KEY_COL["guhun"], boost * 0.45)
+		var bc := Color(0.8, 0.88, 1.0).lerp(_col["omen"], clampf(ok, 0.0, 1.0) * 0.8)
 		_beam_mat.set_shader_parameter("col", _v3(bc))
 		_beam_mat.set_shader_parameter("k", _beam_d * (0.9 + 0.1 * sin(_T * 9.0)))
 		_beam_mat.set_shader_parameter("t", _T)
@@ -1220,168 +1220,70 @@ func _tick_hero(dt: float) -> void:
 
 
 # ====================================================================
-# 供品：绕着主角转的材料光团
+# 星钻：抽几次就有几颗绕着主角转，蓄力时卷进光柱
 # ====================================================================
 
-
-func _orb_mat(key: String) -> StandardMaterial3D:
-	if _orb_mats.has(key):
-		return _orb_mats[key]
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.billboard_keep_scale = true
-	m.albedo_texture = Defs.mat_tex(key)
-	m.disable_receive_shadows = true
-	m.render_priority = 1
-	_orb_mats[key] = m
-	return m
+func _diamond_mat() -> StandardMaterial3D:
+	if _orb_mat == null:
+		_orb_mat = StandardMaterial3D.new()
+		_orb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_orb_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_orb_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		_orb_mat.billboard_keep_scale = true
+		_orb_mat.albedo_texture = UiStyle.icon("star_diamond")
+		_orb_mat.disable_receive_shadows = true
+		_orb_mat.render_priority = 1
+	return _orb_mat
 
 
-func count_items(key := "") -> int:
-	var n := 0
-	for o: Dictionary in _orbs:
-		if str(o["st"]) != "out" and (key == "" or str(o["key"]) == key):
-			n += 1
-	return n
-
-
-func falling() -> int:
-	var n := 0
-	for o: Dictionary in _orbs:
-		if str(o["st"]) == "fall" or str(o["st"]) == "wait":
-			n += 1
-	return n
-
-
-## 该有几团：多了的一颗颗从天上落下来（animate），少了的升上去散掉
-func set_counts(want: Dictionary, animate := true) -> void:
+## 摆出 n 颗，均匀排成一圈
+func offer(n: int) -> void:
+	consume()
 	if not built:
 		return
-	var cap := 9 if lite else 12
-	var delay := 0.0
-	for key: String in KEYS:
-		var w := mini(int(want.get(key, 0)), cap if key != "guhun" else 6)
-		var have := count_items(key)
-		if w < have:
-			var drop := have - w
-			for i in range(_orbs.size() - 1, -1, -1):
-				if drop <= 0:
-					break
-				var o: Dictionary = _orbs[i]
-				if str(o["key"]) == key and str(o["st"]) != "out":
-					o["st"] = "out"
-					o["t"] = 0.0
-					drop -= 1
-		elif w > have:
-			for i in w - have:
-				_add_orb(key, delay if animate else 0.0, animate)
-				if animate:
-					delay += 0.07
-	_respace()
+	for i in n:
+		_orbs.append([_fx_quad(_diamond_mat(), _world), TAU * float(i) / float(n), _rng.randf() * TAU])
+	_tick_orbs(0.0)
 
 
-func _add_orb(key: String, delay: float, animate: bool) -> void:
-	var mi := _fx_quad(_orb_mat(key), _world)
-	mi.scale = Vector3(0.52, 0.52, 0.52)
-	mi.visible = not animate
-	var o := {"key": key, "mi": mi, "st": "wait" if animate else "orbit", "t": -delay, "ang": _rng.randf() * TAU, "want": 0.0,
-			"y": float(ORB_Y[key]) + (9.0 + _rng.randf_range(0.0, 3.0) if animate else 0.0), "vy": 0.0, "a": 1.0, "ph": _rng.randf() * TAU}
-	_orbs.append(o)
-
-
-## 同一圈的几团均匀排开
-func _respace() -> void:
-	for key: String in KEYS:
-		var ring: Array = []
-		for o: Dictionary in _orbs:
-			if str(o["key"]) == key and str(o["st"]) != "out":
-				ring.append(o)
-		for i in ring.size():
-			(ring[i] as Dictionary)["want"] = TAU * float(i) / float(maxi(ring.size(), 1))
+func orb_count() -> int:
+	return _orbs.size()
 
 
 func reset() -> void:
 	consume()
 	charge_k = 0.0
 	beam_k = 0.0
-	boost = 0.0
 	busy = false
 	placed_n = 0
 
 
-## 供品化光了：全收掉
+## 化光了：全收掉
 func consume() -> void:
-	for o: Dictionary in _orbs:
-		(o["mi"] as Node).queue_free()
+	for o: Array in _orbs:
+		(o[0] as Node).queue_free()
 	_orbs.clear()
 
 
-func set_badges(_vals: Dictionary) -> void:
-	pass
-
-
-## 材料不够 / 历练中：镜头晃一下
+## 星钻不够 / 历练中：镜头晃一下
 func shake(amp := 0.5) -> void:
 	_cam_shake = maxf(_cam_shake, amp)
 
 
+## 蓄力：越转越快、卷向正中、顺着光柱升上去、越来越小
 func _tick_orbs(dt: float) -> void:
-	for i in range(_orbs.size() - 1, -1, -1):
-		var o: Dictionary = _orbs[i]
-		var key := str(o["key"])
-		var mi: MeshInstance3D = o["mi"]
-		o["t"] = float(o["t"]) + dt
-		var r := float(ORB_R[key])
-		var base_y := float(ORB_Y[key])
-		var ck := charge_k
-		# 一圈一起转；每团慢慢挪到自己那一格
-		var lead := _T * float(ORB_W[key]) * (1.0 + 7.0 * ck * ck)
-		o["ang"] = lerp_angle(float(o["ang"]), float(o["want"]), 1.0 - exp(-3.0 * dt))
-		var ang := float(o["ang"]) + lead
-		var sc := 0.52
-		match str(o["st"]):
-			"wait":
-				if float(o["t"]) >= 0.0:
-					o["st"] = "fall"
-					mi.visible = true
-			"fall":
-				o["vy"] = float(o["vy"]) - 26.0 * dt
-				o["y"] = float(o["y"]) + float(o["vy"]) * dt
-				if float(o["y"]) <= base_y:
-					o["y"] = base_y
-					o["st"] = "orbit"
-					o["t"] = 0.0
-					var at := Vector3(cos(ang) * r, 0.0, sin(ang) * r)
-					ripple(Vector2(at.x, at.z), 0.3)
-					burst3d(at + Vector3(0.0, base_y, 0.0), KEY_COL[key], 4, 1.6, 0.1, 1, 1.5)
-					var now := Time.get_ticks_msec()
-					if now - _snd_last >= 45 and shell != null:
-						_snd_last = now
-						var pitch: float = {"shougu": 0.78, "lingjing": 1.3, "guhun": 1.02}[key]
-						shell.sfx("pickup", -12.0, pitch * _rng.randf_range(0.95, 1.07))
-			"orbit":
-				var settle := exp(-float(o["t"]) * 5.0)
-				o["y"] = base_y + sin(_T * 1.6 + float(o["ph"])) * 0.09 - sin(float(o["t"]) * 16.0) * 0.25 * settle
-			"out":
-				o["y"] = float(o["y"]) + 9.0 * dt
-				o["a"] = maxf(1.0 - float(o["t"]) / 0.4, 0.0)
-				if float(o["t"]) >= 0.4:
-					mi.queue_free()
-					_orbs.remove_at(i)
-					continue
-		var y := float(o["y"])
-		if ck > 0.0 and str(o["st"]) == "orbit":
-			# 蓄力：越转越快、卷向正中、顺着光柱升上去、越来越小越亮
-			r *= 1.0 - pow(ck, 1.3) * 0.9
-			y += ck * ck * 15.0
-			sc *= 1.0 - 0.6 * ck * ck
-			if _rng.randf() < 0.35:
-				emit(Vector3(cos(ang) * r, y, sin(ang) * r), Vector3(0.0, 1.5, 0.0), 0.5, Color(KEY_COL[key] as Color, 0.7), 0.12, 0)
-		mi.position = Vector3(cos(ang) * r, y, sin(ang) * r)
+	var ck := charge_k
+	var lead := _T * ORB_W * (1.0 + 7.0 * ck * ck)
+	var r := ORB_R * (1.0 - pow(ck, 1.3) * 0.9)
+	var sc := ORB_SIZE * (1.0 - 0.6 * ck * ck)
+	for o: Array in _orbs:
+		var mi: MeshInstance3D = o[0]
+		var ang := float(o[1]) + lead
+		var at := Vector3(cos(ang) * r, ORB_Y + sin(_T * 1.6 + float(o[2])) * 0.09 + ck * ck * 15.0, sin(ang) * r)
+		if dt > 0.0 and ck > 0.0 and _rng.randf() < 0.35:
+			emit(at, Vector3(0.0, 1.5, 0.0), 0.5, Color(ORB_COL, 0.7), 0.12, 0)
+		mi.position = at
 		mi.scale = Vector3(sc, sc, sc)
-		mi.transparency = 1.0 - float(o["a"])
 
 
 # ====================================================================
@@ -1389,101 +1291,142 @@ func _tick_orbs(dt: float) -> void:
 # ====================================================================
 
 
+## PF-184：Windows 原生客户端上十连一帧里搭十张卡要一百毫秒。结果早就定了，趁前面蓄力那几秒一帧搭一张，藏在 _pre 里，
+## begin() 拿来直接用；没搭完的那几张在 begin() 里补齐。搭出来的东西和顺序都和一口气搭的一样
+var _pre: Array = []
+var _pre_res: Array = []
+
+func prebuild(res: Array) -> void:
+	clear_cards()
+	_pre_res = res
+	_fit_cells(res.size())
+
+
+func _pre_step() -> void:
+	if _pre.size() < _pre_res.size():
+		var s := _make_slot(_pre_res, _pre.size())
+		# 立体卡翻面前一直藏着，真身现在就摆上，揭晓那一帧不用再读图、写材质
+		if s.c3 != null:
+			_set_c3(s)
+			s.c3_fresh = true
+		_pre.append(s)
+
+
+func _drop_pre() -> void:
+	for s: Slot in _pre:
+		_free_slot(s)
+	_pre.clear()
+	_pre_res = []
+
+
+func _fit_cells(n: int) -> void:
+	_faces_n = n
+	_atlas.size_2d_override = Vector2i(int(CELL.x) * mini(n, 5), int(CELL.y) * int(ceil(float(n) / 5.0)))
+	_atlas.size_2d_override_stretch = true
+
+
 ## 摆好这一次的卡（先都藏着，等 drop）：res = InheritStore.draw 的结果
 func begin(res: Array) -> void:
+	var made: Array = []
+	if not res.is_empty() and is_same(res, _pre_res):
+		made = _pre
+		_pre = []
+		_pre_res = []
 	clear_cards()
+	_fit_cells(res.size())
+	for j in res.size():
+		_slots.append(made[j] if j < made.size() else _make_slot(res, j))
+	_fit_atlas()
+	_atlas_hot = 1.0
+
+
+func _make_slot(res: Array, j: int) -> Slot:
 	var n := res.size()
 	var cols := mini(n, 5)
 	var rows := int(ceil(float(n) / 5.0))
-	_faces_n = n
-	_atlas.size_2d_override = Vector2i(int(CELL.x) * cols, int(CELL.y) * rows)
-	_atlas.size_2d_override_stretch = true
 	var spots := _layout(n)
-	for j in n:
-		var s := Slot.new()
-		s.j = j
-		s.res = res[j]
-		s.tier = int((res[j] as Dictionary)["tier"])
-		s.rest = spots[j][0]
-		s.rest_yaw = float(spots[j][1])
-		s.ph = _rng.randf() * TAU
-		_world.add_child(s)
-		s.position = s.rest
-		s.rotation.y = s.rest_yaw
-		s.visible = false
-		# 卡面（2D 的真卡，画在图集的一格里）
-		var face: Control = Card.new()
-		face.size = Vector2(Card.W0, Card.H0)
-		face.set("hover_tilt", false)
-		face.set("idle", false)
-		face.set("show_badges", false)
-		face.set("shadow", 0.0)
-		face.set("hd", n == 1)
-		_atlas.add_child(face)
-		face.position = Vector2(float(j % 5) * CELL.x, float(j / 5) * CELL.y) + (CELL - face.size) * 0.5
-		s.face = face
-		s.spinner = Node3D.new()
-		s.add_child(s.spinner)
-		s.mf = ShaderMaterial.new()
-		s.mf.shader = load(SH_CARD) as Shader
-		s.mf.set_shader_parameter("tex", _atlas.get_texture())
-		s.mf.set_shader_parameter("cell", Vector4(float(j % 5) / float(cols), float(j / 5) / float(rows), 1.0 / float(cols), 1.0 / float(rows)))
-		s.mf.set_shader_parameter("premult", 1.0)
-		s.mf.set_shader_parameter("seed", _rng.randf())
-		s.fq = _fx_quad(s.mf, s.spinner)
-		s.fq.transform = Transform3D(Basis.from_scale(Vector3(CARD_W * 1.5, CARD_H * 4.0 / 3.0, 1.0)), Vector3(0.0, 0.0, 0.022))
-		if card3d:
-			# 立体卡：平躺的卡（正面 +Y、卡顶 −Z）立起来朝 +Z，先藏着，flip() / finish() 时换上
-			s.c3 = Card3D.new()
-			s.spinner.add_child(s.c3)
-			s.c3.call("setup", lite, n > 1)
-			s.c3.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)).scaled(Vector3(CARD_W, CARD_W, CARD_W)), Vector3(0.0, 0.0, 0.02))
-			s.c3.visible = false
-		# 卡背（背面一张；正面那一侧还有一张，收速时才露）
-		s.mb = _back_mat()
-		s.bq = _fx_quad(s.mb, s.spinner)
-		s.bq.transform = Transform3D(Basis(Vector3.UP, PI) * Basis.from_scale(Vector3(CARD_W, CARD_H, 1.0)), Vector3(0.0, 0.0, -0.022))
-		s.mb2 = _back_mat()
-		s.bq2 = _fx_quad(s.mb2, s.spinner)
-		s.bq2.transform = Transform3D(Basis.from_scale(Vector3(CARD_W, CARD_H, 1.0)), Vector3(0.0, 0.0, 0.022))
-		s.bq2.visible = false
-		var edge := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(CARD_W - 0.07, CARD_H - 0.07, 0.04)
-		edge.mesh = bm
-		s.me = StandardMaterial3D.new()
-		s.me.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		edge.material_override = s.me
-		edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		s.spinner.add_child(edge)
-		s.edge_n = edge
-		s.mh = _fx_mat(0, -2)
-		s.halo = _fx_quad(s.mh, s)
-		s.mp = _fx_mat(1, -3)
-		s.mp.set_shader_parameter("p0", 0.9)
-		s.mp.set_shader_parameter("p1", 2.5)
-		s.mp.set_shader_parameter("soft", 1.0)
-		s.pillar = _fx_quad(s.mp, s)
-		s.pillar.visible = false
-		s.ms = _fx_mat(2, -1)
-		s.streak = MeshInstance3D.new()
-		s.streak.mesh = ImmediateMesh.new()
-		s.streak.material_override = s.ms
-		s.streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		s.streak.extra_cull_margin = 400.0
-		s.streak.visible = false
-		_world.add_child(s.streak)      # 带子的顶点直接是世界坐标，不跟着卡转
-		s.mr = _fx_mat(6, -2)
-		s.mr.set_shader_parameter("p0", 0.12)
-		s.rays = _fx_quad(s.mr, s)
-		s.rays.visible = false
-		_slots.append(s)
-		_set_form(s, _rand_id(_vis_tier()), false)
-		_set_side(s, 0, s.form_tier)
-		_set_side(s, 1, s.form_tier)
-		s.col = _tier_col(s.form_tier)
-	_fit_atlas()
-	_atlas_hot = 1.0
+	var s := Slot.new()
+	s.j = j
+	s.res = res[j]
+	s.tier = int((res[j] as Dictionary)["tier"])
+	s.rest = spots[j][0]
+	s.rest_yaw = float(spots[j][1])
+	s.ph = _rng.randf() * TAU
+	_world.add_child(s)
+	s.position = s.rest
+	s.rotation.y = s.rest_yaw
+	s.visible = false
+	# 卡面（2D 的真卡，画在图集的一格里）
+	var face: Control = Card.new()
+	face.size = Vector2(Card.W0, Card.H0)
+	face.set("hover_tilt", false)
+	face.set("idle", false)
+	face.set("show_badges", false)
+	face.set("shadow", 0.0)
+	face.set("hd", n == 1)
+	_atlas.add_child(face)
+	face.position = Vector2(float(j % 5) * CELL.x, float(j / 5) * CELL.y) + (CELL - face.size) * 0.5
+	s.face = face
+	s.spinner = Node3D.new()
+	s.add_child(s.spinner)
+	s.mf = ShaderMaterial.new()
+	s.mf.shader = load(SH_CARD) as Shader
+	s.mf.set_shader_parameter("tex", _atlas.get_texture())
+	s.mf.set_shader_parameter("cell", Vector4(float(j % 5) / float(cols), float(j / 5) / float(rows), 1.0 / float(cols), 1.0 / float(rows)))
+	s.mf.set_shader_parameter("premult", 1.0)
+	s.mf.set_shader_parameter("seed", _rng.randf())
+	s.fq = _fx_quad(s.mf, s.spinner)
+	s.fq.transform = Transform3D(Basis.from_scale(Vector3(CARD_W * 1.5, CARD_H * 4.0 / 3.0, 1.0)), Vector3(0.0, 0.0, 0.022))
+	if card3d:
+		# 立体卡：平躺的卡（正面 +Y、卡顶 −Z）立起来朝 +Z，先藏着，flip() / finish() 时换上
+		s.c3 = Card3D.new()
+		s.spinner.add_child(s.c3)
+		s.c3.call("setup", lite, n > 1)
+		s.c3.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)).scaled(Vector3(CARD_W, CARD_W, CARD_W)), Vector3(0.0, 0.0, 0.02))
+		s.c3.visible = false
+	# 卡背（背面一张；正面那一侧还有一张，收速时才露）
+	s.mb = _back_mat()
+	s.bq = _fx_quad(s.mb, s.spinner)
+	s.bq.transform = Transform3D(Basis(Vector3.UP, PI) * Basis.from_scale(Vector3(CARD_W, CARD_H, 1.0)), Vector3(0.0, 0.0, -0.022))
+	s.mb2 = _back_mat()
+	s.bq2 = _fx_quad(s.mb2, s.spinner)
+	s.bq2.transform = Transform3D(Basis.from_scale(Vector3(CARD_W, CARD_H, 1.0)), Vector3(0.0, 0.0, 0.022))
+	s.bq2.visible = false
+	var edge := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(CARD_W - 0.07, CARD_H - 0.07, 0.04)
+	edge.mesh = bm
+	s.me = StandardMaterial3D.new()
+	s.me.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	edge.material_override = s.me
+	edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s.spinner.add_child(edge)
+	s.edge_n = edge
+	s.mh = _fx_mat(0, -2)
+	s.halo = _fx_quad(s.mh, s)
+	s.mp = _fx_mat(1, -3)
+	s.mp.set_shader_parameter("p0", 0.9)
+	s.mp.set_shader_parameter("p1", 2.5)
+	s.mp.set_shader_parameter("soft", 1.0)
+	s.pillar = _fx_quad(s.mp, s)
+	s.pillar.visible = false
+	s.ms = _fx_mat(2, -1)
+	s.streak = MeshInstance3D.new()
+	s.streak.mesh = ImmediateMesh.new()
+	s.streak.material_override = s.ms
+	s.streak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s.streak.extra_cull_margin = 400.0
+	s.streak.visible = false
+	_world.add_child(s.streak)      # 带子的顶点直接是世界坐标，不跟着卡转
+	s.mr = _fx_mat(6, -2)
+	s.mr.set_shader_parameter("p0", 0.12)
+	s.rays = _fx_quad(s.mr, s)
+	s.rays.visible = false
+	_set_form(s, _rand_id(_vis_tier()), false)
+	_set_side(s, 0, s.form_tier)
+	_set_side(s, 1, s.form_tier)
+	s.col = _tier_col(s.form_tier)
+	return s
 
 
 ## 一份卡背材质（国风卡背 + 分色图；颜色由 _set_back 按品阶给）
@@ -1559,13 +1502,18 @@ func _fit_atlas() -> void:
 	_atlas_hot = 0.6
 
 
+func _free_slot(s: Slot) -> void:
+	if is_instance_valid(s.face):
+		s.face.queue_free()
+	if is_instance_valid(s.streak):
+		s.streak.queue_free()
+	s.queue_free()
+
+
 func clear_cards() -> void:
+	_drop_pre()
 	for s: Slot in _slots:
-		if is_instance_valid(s.face):
-			s.face.queue_free()
-		if is_instance_valid(s.streak):
-			s.streak.queue_free()
-		s.queue_free()
+		_free_slot(s)
 	_slots.clear()
 	_faces_n = 0
 	_focus_j = -1
@@ -1584,35 +1532,25 @@ func _vis_tier() -> int:
 
 
 func _rand_id(tier: int) -> String:
-	var ids: Array = Defs.ids_by_tier(tier)
+	var ids := Defs.released_ids(tier)
 	if ids.is_empty():
 		return ""
 	return str(ids[_rng.randi() % ids.size()])
 
 
-## 卡面换成某个形态（final = 定下来的真身：按结果摆觉醒珠 / 加持章 / 未启的小锁）。只管卡面，卡背的颜色另由 _set_side 管
+## 卡面换成某个形态（final = 定下来的真身：按结果摆觉醒珠）。只管卡面，卡背的颜色另由 _set_side 管
 func _set_form(s: Slot, id: String, final: bool) -> void:
 	var face := s.face
 	if final:
 		var r := s.res
 		id = str(r["id"])
-		face.set("boosted", bool(r.get("boosted", false)))
-		face.set("sealed", not Defs.playable(id))
 		face.call("set_card", id, false)
-		var outcome := str(r["outcome"])
-		var aw0 := 0
-		if outcome == "awaken":
-			aw0 = int(r["aw"]) - 1
-		elif outcome == "copy" or outcome == "spare":
-			aw0 = 4
-		face.call("set_state", false, aw0, false, false, false)
+		face.call("set_state", false, int(r["aw"]), false, false, false)
 		s.form_tier = s.tier
-		if s.c3 != null:
-			s.c3.call("set_card", id, false)
-			s.c3.call("set_state", true, aw0, false, -1, false)
+		if s.c3 != null and not s.c3_fresh:
+			_set_c3(s)
+		s.c3_fresh = false
 	else:
-		face.set("boosted", false)
-		face.set("sealed", false)
 		face.call("set_card", id, false)
 		face.call("set_state", false, 0, false, false, false)
 		s.form_tier = int(Defs.entry(id).get("tier", 0))
@@ -1620,16 +1558,9 @@ func _set_form(s: Slot, id: String, final: bool) -> void:
 	_atlas_hot = maxf(_atlas_hot, 0.5)
 
 
-## 觉醒的那颗珠点亮（揭晓之后）
-func light_pip(j: int) -> void:
-	if j < 0 or j >= _slots.size():
-		return
-	var s: Slot = _slots[j]
-	if str(s.res.get("outcome", "")) == "awaken":
-		s.face.call("set_state", false, int(s.res["aw"]), false, false, false)
-		if s.c3 != null:
-			s.c3.call("set_state", true, int(s.res["aw"]), false, -1, false)
-		_atlas_hot = maxf(_atlas_hot, 0.5)
+func _set_c3(s: Slot) -> void:
+	s.c3.call("set_card", str(s.res["id"]), false)
+	s.c3.call("set_state", true, int(s.res["aw"]), false, -1)
 
 
 ## 第 j 张从天上砸下来（delay 秒后出发，dur 秒落到自己的位置）
@@ -1800,7 +1731,6 @@ func finish() -> void:
 		s.bq2.visible = false
 		s.segs.clear()
 		s.lock_req = false
-		light_pip(s.j)
 		s.face.set("idle", true)
 		s.glitch = 0.0
 		s.flash = 0.0
@@ -2425,7 +2355,7 @@ func _tick_motes(dt: float) -> void:
 		var a := _rng.randf() * TAU
 		var r := _rng.randf_range(0.4, 2.6) * (1.0 - 0.5 * charge_k)
 		emit(Vector3(cos(a) * r, _rng.randf_range(0.0, 1.0), sin(a) * r), Vector3(-sin(a) * 2.0, 6.0 + 10.0 * charge_k, cos(a) * 2.0), 0.9,
-				Color(Color(0.8, 0.88, 1.0).lerp(KEY_COL["guhun"], boost * 0.6), 0.9), _rng.randf_range(0.08, 0.18), 1, -2.0, 0.2)
+				Color(0.8, 0.88, 1.0, 0.9), _rng.randf_range(0.08, 0.18), 1, -2.0, 0.2)
 
 
 func _tick_parts(dt: float) -> void:

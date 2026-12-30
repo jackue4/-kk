@@ -26,7 +26,7 @@ const SET_MIN_Q := 2
 const STAT_NAMES := {
 	"hp_flat": "生命", "atk_flat": "攻击", "hp_pct": "生命", "atk_pct": "攻击", "def_pct": "防御",
 	"energy": "能量回复", "morph": "变身充能", "heal": "治疗加成", "crit_rate": "暴击率", "crit_dmg": "暴击伤害",
-	"dmg_fist": "拳伤害", "dmg_sword": "剑伤害", "dmg_spell": "法术伤害", "dmg_morph": "变身伤害",
+	"dmg_fist": "拳伤害", "dmg_sword": "剑伤害", "dmg_spell": "魔法伤害", "dmg_morph": "变身伤害",
 }
 ## 界面上的小图标（scripts/vivid/vk_icons.gd 的名字）
 const STAT_ICON := {
@@ -83,11 +83,11 @@ const SETS := {
 	"bladedance": {"name": "刃舞", "en": "BLADE DANCE", "col": Color("2f6bff"),
 		"two": "剑伤害 +15%", "four": "剑命中后 30% 几率追斩一次（50% 伤害）", "b2": {"dmg_sword": 0.15}},
 	"chant": {"name": "咏唱", "en": "CHANT", "col": Color("9b5cff"),
-		"two": "法术伤害 +15%", "four": "法术一轮放完后回转快 30%，回转完 3 秒内法术伤害 +35%", "b2": {"dmg_spell": 0.15}},
+		"two": "魔法伤害 +15%", "four": "魔法一轮放完后冷却快 30%，冷却完 3 秒内魔法伤害 +35%", "b2": {"dmg_spell": 0.15}},
 	"symbiosis": {"name": "共生", "en": "SYMBIOSIS", "col": Color("ff3d8b"),
 		"two": "变身充能 +20%", "four": "变身时长 +3 秒；变身中每击败一个敌人再 +1 秒（最多 +5）", "b2": {"morph": 0.2}},
 	"bulwark": {"name": "壁垒", "en": "BULWARK", "col": Color("27b7d8"),
-		"two": "防御 +25%", "four": "格挡 / 护体成功后 4 秒内受到的伤害 −30%", "b2": {"def_pct": 0.25}},
+		"two": "防御 +25%", "four": "完美闪避或弹反后 4 秒内受到的伤害 −30%", "b2": {"def_pct": 0.25}},
 }
 ## 各等级带（raid 的区域下标 ri 0..4，见 progression.gd 区域一节）掉哪两套；51 级以后八套都掉。2026-12-10 LV-90 按地图特点重排：
 ##   ri 0  1~20  涩谷外城 / 中城：突击 + 归途（新手先学会打和撤）
@@ -120,10 +120,7 @@ const EXP_STEP := 100
 ## 当材料吃掉给的经验（按品质）+ 它已经投进去的经验 × FEED_KEEP
 const FODDER_EXP: Array[int] = [200, 500, 1200, 3000, 7500]
 const FEED_KEEP := 0.8
-## 强化花的钱 = 吃进去的经验 × 它（向上取整）
-const COIN_PER_EXP := 0.1
-## 鉴定花的钱 = 价值 × 它；普通 / 精良撤离时自动鉴定、不花钱
-const IDENT_K := 0.1
+## 强化和鉴定的价格在 economy/econ_rules.gd。普通 / 精良撤离时自动鉴定、不花钱
 const AUTO_IDENT_MAX_Q := 1
 ## 一键强化默认拿来当材料的最高品质（史诗 / 传说要玩家自己点）
 const AUTO_FEED_MAX_Q := 2

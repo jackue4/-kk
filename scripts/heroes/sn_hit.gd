@@ -62,7 +62,7 @@ func _begin(e: Node3D, c: Vector3, r: float, d: Vector3, pal: int, k: float) -> 
 				"turns": randf_range(-0.22, 0.22), "curl": (0.16 if big else 0.1) * r, "drift": ln * randf_range(0.8, 1.6)}, randf() * 0.05, randf_range(0.26, 0.4))
 	var bp: Dictionary = HEAT if pal == 1 else (FROST if pal == 2 else SUN)
 	if heavy:
-		_glow({"pos": c - d * r * 0.6, "s0": r * 0.8, "s1": r * 3.2, "grow": 0.05, "hold": 0.02, "fade": 0.16, "star": 1.0, "soft": 6.0, "pal": bp, "a": 0.8, "prio": 3})
+		_puff({"pos": c - d * r * 0.6, "s0": r * 0.8, "s1": r * 3.2, "grow": 0.05, "hold": 0.02, "fade": 0.16, "star": 1.0, "soft": 6.0, "pal": bp, "a": 0.8, "prio": 3})
 	_embers(c, {"n": 18 if heavy else 8, "life": 0.45, "shot": true, "dir": d + Vector3.UP * 0.4, "spread": 55.0, "v0": 2.5, "v1": 9.0, "g": -4.0, "r": r * 0.8, "size": 0.42, "pal": bp})
 
 

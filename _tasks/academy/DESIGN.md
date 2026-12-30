@@ -5,8 +5,8 @@
 
 ## 布局（北 = −z）
 迎宾台（出生 (0, 2.4, 71)，南）→ 石阶 → 中央广场（半径 38 下沉 0.8 米，正中能量核心）→ 六座门在广场北侧弧上（半径 72，±14° / ±42° / ±70°，相邻约 35 米）→ 主楼 + 钟塔（北，台阶脚离门弧约 30 米）。远处的楼群和主楼背后的玻璃高塔按用户要求拆了，别加回来。
-西：超能商店 + 公告大屏；东：储物站 + 排行大屏；西南：池塘花园；东南：灵田（玻璃温室）；东西两侧：擂台（中心 ±150；要挪得同时改 `hub_arena.CX`、`ac_arena.gdshader`、`layout.ARENA_CX`、`ac_hall.EDGE_X`，老主城网格 `hub_hall.N` 要够大），上空是赛博圆环 `ac_arena_ring.gd`。
-数都在 `layout.py`（PLAZA_R / GATE_R / NZ / SZ / BLD_POS / FARM / POND / CAMPUS）。
+西：超能商店 + 公告大屏；东：储物站 + 排行大屏；西南：池塘花园；东南：弧形矮墙围着的小花园（花床、长椅、花树）；东西两侧：擂台（中心 ±150；要挪得同时改 `hub_arena.CX`、`ac_arena.gdshader`、`layout.ARENA_CX`、`ac_hall.EDGE_X`，老主城网格 `hub_hall.N` 要够大），上空是赛博圆环 `ac_arena_ring.gd`。
+数都在 `layout.py`（PLAZA_R / GATE_R / NZ / SZ / BLD_POS / GARDEN_SE / POND / CAMPUS）。
 
 ## 门
 涩谷 city · 东京铁塔 tokyo_tower · 纽约 nyc · 金门大桥 sfgate · 万仙斗法场 brawl · 试炼模拟舱 test。后两座负责人没指定，是我定的。

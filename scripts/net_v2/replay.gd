@@ -53,7 +53,7 @@ static func _match(text: String, expected: Dictionary) -> bool:
 	for key in ["mapId", "mapVersion", "dataVersion", "seat", "seed", "level", "recoveryId"]:
 		if not m.has(key) or m[key] != expected.get(key):
 			return false
-	return SYNC._number(m.seat, 39) >= 0 and SYNC._number(m.seed) >= 0 \
+	return SYNC._number(m.seat, SYNC.PLAYERS - 1) >= 0 and SYNC._number(m.seed) >= 0 \
 		and SYNC._number(m.level, 90) >= 1 and SYNC._number(m.recoveryId) >= 1
 
 
@@ -75,7 +75,7 @@ func begin_record(manifest: String, expected: Dictionary) -> bool:
 
 func record(tick: int, packet: PackedByteArray, header: String, positions: PackedFloat32Array) -> bool:
 	if _header.is_empty() or tick != _frames.size() or tick > TICKS or packet.size() > 55 \
-			or header.length() > 512 * 1024 or positions.size() > 940 * 4:
+			or header.length() > 512 * 1024 or positions.size() > SYNC.ACTORS * 4:
 		clear()
 		return false
 	var intent := packet.hex_encode()
@@ -143,7 +143,7 @@ func open(text: String, expected: Dictionary) -> bool:
 		var row: Variant = tape.frames[tick]
 		if not row is Dictionary or row.size() != 5 or row.get("tick") != tick or not row.get("intent") is String \
 				or not row.get("header") is String or row.header.length() > 512 * 1024 or not row.get("positions") is String \
-				or row.positions.length() > 940 * 32 or row.positions.length() % 32 or not _hex(row.positions):
+				or row.positions.length() > SYNC.ACTORS * 32 or row.positions.length() % 32 or not _hex(row.positions):
 			return false
 		checksum = _checksum(checksum, tick, row.intent, row.header, row.positions)
 		seq = _input_seq(row.intent, tick, round_id, seq)

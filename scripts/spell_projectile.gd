@@ -981,9 +981,9 @@ func _finish() -> void:
 	queue_free()
 
 
-## 别人放来的飞剑（剑流）打到正举着护体、面朝着它的本机主角身前：不放普通命中，剑被一掌拨开、打着旋崩飞出去（2026-11-21「飞剑打走」）
+## 别人放来的飞剑（剑流）打到正摆着招架架势、面朝着它的本机主角身前：不放普通命中，剑被一掌拨开、打着旋崩飞出去（2026-11-21「飞剑打走」）
 func _deflect(pos: Vector3, dir: Vector3) -> bool:
-	if player == null or _model == null or player.air == null or not player.air.guarding() or player.st != Player.St.AIR:
+	if player == null or _model == null or player.air == null or not player.air.parrying() or player.st != Player.St.AIR:
 		return false
 	var pc := player.center()
 	if pos.distance_to(pc) > 3.2:

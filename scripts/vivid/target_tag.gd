@@ -77,7 +77,7 @@ static func _nearest(pos: Vector3) -> Node3D:
 static func _ratio(n: Node) -> float:
 	if n.has_meta("top_bar"):
 		return -1.0      # 2026-12-16 血条已经在屏幕顶上了（raid_kit/rk_elite_bar.gd），身边不再挂一块
-	if n.has_method("hp_ratio") and n.get_method_argument_count("hp_ratio") == 0:
+	if _has0(n, &"hp_ratio"):
 		return float(n.call("hp_ratio"))
 	var hp: Variant = n.get("hp")
 	var mx: Variant = n.get("hp_max") if n.get("hp_max") != null else n.get("max_hp")      # 木桩叫 max_hp
@@ -86,16 +86,32 @@ static func _ratio(n: Node) -> float:
 	return -1.0
 
 
+## 有没有这个不带参数的方法。按脚本记住，不再每帧查方法表
+static var _known := {}
+
+
+static func _has0(n: Node, m: StringName) -> bool:
+	var sc: Variant = n.get_script()
+	if sc == null:
+		return n.has_method(m) and n.get_method_argument_count(m) == 0
+	var of: Dictionary = _known.get_or_add((sc as Script).get_instance_id(), {})
+	var v: Variant = of.get(m)
+	if v == null:
+		v = n.has_method(m) and n.get_method_argument_count(m) == 0
+		of[m] = v
+	return v
+
+
 static func _mid(n: Node3D) -> Vector3:
-	if n.has_method("center") and n.get_method_argument_count("center") == 0:
+	if _has0(n, &"center"):
 		return n.call("center")
-	if n.has_method("aim_point") and n.get_method_argument_count("aim_point") == 0:
+	if _has0(n, &"aim_point"):
 		return n.call("aim_point")
 	return n.global_position + Vector3(0.0, 1.0, 0.0)
 
 
 static func _top(n: Node3D) -> Vector3:
-	if n.has_method("top_y") and n.get_method_argument_count("top_y") == 0:
+	if _has0(n, &"top_y"):
 		return n.global_position + Vector3(0.0, float(n.call("top_y")) + 0.15, 0.0)
 	var m := _mid(n)
 	return m + Vector3(0.0, maxf(m.y - n.global_position.y, 0.6) + 0.25, 0.0)
@@ -119,6 +135,7 @@ var _top_s := Vector2.ZERO    # 头顶的屏幕位置
 var _foot_s := Vector2.ZERO
 var _sc := 1.0
 var _own_tag: Label3D = null  # 目标头顶自己挂的名字（Label3D _tag）：牌子显示时把它的渲染层关掉（layers = 0），免得两行名字；
+var _idle_t := 0.0            # 牌子收着时攒下的秒数
 var _own_layers := 1          # 关之前的层，牌子收起 / 换目标时还回去。不碰 visible —— 联机木偶每帧自己写 visible，会打架
 var _ft: Font
 var _fb: Font
@@ -142,6 +159,13 @@ func _ready() -> void:
 
 
 func _process(dt: float) -> void:
+	# 牌子收着、也没人刚挨打：只隔几帧跟一下血量，一打中当帧就接上
+	if _a <= 0.0 and not visible and now() - _hit_t >= HOLD:
+		_idle_t += dt
+		if _idle_t < 0.06:
+			return
+		dt = _idle_t
+	_idle_t = 0.0
 	var n: Node3D = null
 	if _ref != null:
 		n = _ref.get_ref() as Node3D
@@ -194,7 +218,7 @@ func _process(dt: float) -> void:
 				_own_tag.layers = 0
 				if _name == "" or _name == "<null>":
 					_name = _own_tag.text.split("\n")[0]
-			_pst = float(_cur.call("posture_ratio")) if _cur.has_method("posture_ratio") and _cur.get_method_argument_count("posture_ratio") == 0 else -1.0
+			_pst = float(_cur.call("posture_ratio")) if _has0(_cur, &"posture_ratio") else -1.0
 			# 取景框按身体中心（center / aim_point）的水平位置算：有的怪模型挂在子节点上会偏离根节点（扑击、击退时更明显）
 			var mid := _mid(_cur)
 			var top := _top(_cur)

@@ -1,0 +1,9 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference picture is already attached to this conversation. Hand it to the tool with num_last_images_to_include = 1. Never use file paths for it.
+
+Square image, 1024x1024, transparent background, one single character.
+The attached picture shows two pigeons; use the LEFT-hand plain courier pigeon and keep exactly this design: chubby body, deadpan half-closed eyes, same colours and proportions.
+NEW ROLE: the owner of a campus snack kiosk. The pigeon stands behind nothing, three-quarter view facing left, wearing a short flame-orange shop apron (#FF6B14) with one big pocket and a small royal-blue paper cap. One wing is stretched out towards the left as if presenting goods on a shelf, palm up; the other wing holds a chunky yellow price-label gun resting on its shoulder. Deadpan salesman face, one eyebrow raised, very sure of the price. The whole body leans back a little in one clear line of action. Full body, centred, nothing cut off.
+STYLE: hand-drawn sticker illustration for a bright shonen-manga academy action game. Confident dark navy ink outlines (#14182B), outer contour about twice as thick as inner lines, varied line weight. Cel shading in two hard-edged steps, light from the upper left, crisp warm-white highlights, finished like a premium collectible toy illustration by a senior illustrator. Strong readable silhouette, large calm shapes.
+Genuinely transparent background: set transparent_background to true. No ground shadow, no white sticker border, no sparkles, no scenery. ABSOLUTELY NO text, letters, numbers, logos, signatures or watermarks. No airbrushed look, no haze, no pink.

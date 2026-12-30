@@ -1,28 +1,22 @@
 extends RefCounted
-## VS-01 载具 · 拥有、品质、价格、买车（2026-12-17）。负责人：「所有玩家默认给喵喵开，其它的载具全部需要解锁购买，消耗游戏中的灵石购买……
-##   根据不同品质的车，价格不一样，不能卖太便宜了，汽车解锁是游戏内的一个目标驱动」；飞行器系统还没做，先占位（vh_air.gd）。
+## VS-01 载具 · 拥有、品质、价格、买车。喵喵人人都有，其它的车和飞行器都要用信用点买，是一路攒钱的长期目标。
 ##
-## 防作弊（需人工确认 → 负责人 2026-12-17 已确认「过渡期本机扣费」）：服务端存档还没接管（服务端专项 PF-36a），灵石和坊市买卖都在本机存档里。
-##   买车 = 扣灵石 + 记拥有，**只走 buy() 这一个入口**，一次改完、一次存盘；已登记进服务端专项计划第 1.4 节迁移清单（W3），
-##   PF-36c 接管时只把 buy() 换成发意图、owned() 换成读服务端下发的拥有表，界面不用改。
-## 存档：Profile.data()["garage"] = {"own": [买到的车 / 飞行器 id]}（喵喵不记，永远有）。读档原样保留不认识的顶层键（raid_profile._load），这里自己核对。
-## 「当前座驾」和涂装是外观偏好，不在这里（手机车库存本机 user://phone.cfg）。
-## 自检 / GM：命令行带 --cars-all 时全部当已拥有（不写存档）；F10 GM 面板召车不查拥有（调试用）。
+## 联机：拥有表和余额只读服务端确认过的账号，buy() 只发一条意图，扣没扣、给没给以确认后的账号为准（ECON-V4）。
+## 编辑器单机：买车改本机存档 Profile.data()["garage"] = {"own": [买到的车 / 飞行器 id]}（喵喵不记，永远有）。
+## 「当前座驾」和涂装是外观偏好：单机存本机 user://phone.cfg（phone/ph_cars.gd），联机跟账号走，见下面 ride_*。
+## 自检 / GM：单机命令行带 --cars-all 时全部当已拥有（不写存档）；F10 GM 面板召车不查拥有（调试用）。
 ## 故意不写 class_name。
 
 const Profile := preload("res://scripts/raid_profile.gd")
 const Tune := preload("res://scripts/vehicle/vh_tune.gd")
 const Air := preload("res://scripts/vehicle/vh_air.gd")
+const VK := preload("res://scripts/vivid/vk.gd")
+const Econ := preload("res://scripts/economy/econ_rules.gd")
 
 const DEFAULT := "cat"          # 人人都有的那辆：喵喵
 ## 品质：沿用游戏里的品质名（史诗紫 / 传说橙），往上加神话红、至臻白金；档位取迷你世界官方品质（itemdef.csv 的 QualityLevel 4~7）
 const Q_NAME := ["史诗", "传说", "神话", "至臻"]
 const Q_COL: Array[Color] = [Color("9a5cff"), Color("ff962a"), Color("ff4d5e"), Color("dfe8f5")]
-## 价格（灵石）按品质定。参考：数值模拟（_tasks/numbers_sim/life_result_v4.json 的 ls_in）每个段位累计灵石收入约
-##   0.3 万 / 0.7 万 / 2.5 万 / 7.3 万 / 26.7 万 / 42.3 万 —— 史诗车大约共鸣者前后买得起，至臻要攒到领域者以后，是一路攒灵石的长期目标。
-##   飞行器比同品质的车贵（赶路快得多，飞行系统做好后再按手感核价）。
-const CAR_PRICE := [38800, 88800, 168800, 328800]
-const AIR_PRICE := [68800, 128800, 258800, 488800]
 ## 每台的品质（0 史诗 1 传说 2 神话 3 至臻）。官方：小汽车 / 喵萌 / 扭扭车 紫，战狼 / 先行者 / 竹蜻蜓 橙，御剑 / 勇士战机 红，狂野四驱 / 观光车 / 南瓜车 / 逸韵飞鸢 白金
 const QUALITY := {"meteor": 0, "cat": 0, "twist": 0, "wolf": 1, "pioneer": 1, "wild": 3, "duck": 3, "pump": 3,
 	"bamboo": 1, "sword": 2, "jet": 2, "kite": 3}
@@ -64,11 +58,9 @@ static func q_color(id: String) -> Color:
 	return Q_COL[quality(id)]
 
 
-## 价格（灵石）；默认那辆 = 0
+## 价格（信用点），统一在经济表里定；默认那辆 = 0
 static func price(id: String) -> int:
-	if id == DEFAULT:
-		return 0
-	return int((AIR_PRICE if is_air(id) else CAR_PRICE)[quality(id)])
+	return Econ.vehicle_price(id)
 
 
 # ---------------------------------------------------------------- 拥有
@@ -94,7 +86,11 @@ static func _cars_all() -> bool:
 
 
 static func owned(id: String) -> bool:
-	if id == DEFAULT or _cars_all():
+	if id == DEFAULT:
+		return true
+	if Profile.is_remote():
+		return (Profile._field("garage", []) as Array).has(id)
+	if _cars_all():
 		return known(id)
 	return (_store()["own"] as Array).has(id)
 
@@ -124,26 +120,72 @@ static func next_owned(from: String) -> String:
 	return DEFAULT
 
 
+## 还差多少信用点（0 = 够了）
+static func short(id: String) -> int:
+	return maxi(price(id) - Profile.lingshi(), 0)
+
+
 ## 为什么买不了（"" = 能买）。界面拿它决定按钮能不能点、红字写什么
 static func why_not(id: String) -> String:
 	if not known(id):
 		return "没有这辆车"
 	if owned(id):
 		return "已经拥有"
-	if Profile.lingshi() < price(id):
-		return "灵石不足"
+	if Profile.is_remote() and not Profile.remote_ready():
+		return "正在核对账号"
+	if short(id) > 0:
+		return "还差 %s 信用点" % VK.fmt_int(short(id))
 	return ""
 
 
-## 买：唯一会扣灵石、写拥有的地方。成功返回 ""，否则返回原因（why_not 那几句）。
-## 过渡期在本机存档里一次改完、存一次盘；服务端接管后换成发意图、等服务端回结果（PF-36c，见文件头）
+## 买，全游戏只有这一个入口。返回 "" = 单机已经买到、联机已经把请求发出去；否则返回没买成的原因。
+## 联机时车和余额都要等账号确认后才变，调用方拿 Profile.remote_actions().pending_request_id() 等这一笔的结果
 static func buy(id: String) -> String:
+	var actions := Profile.remote_actions()
+	if Profile.is_remote() and actions != null and actions.busy():
+		# 上一笔结果不明时，再点一次只核对账号，不重发购买
+		if actions.pending_request_id().is_empty():
+			actions.refresh()
+		return "正在核对账号，请稍候"
 	var why := why_not(id)
 	if why != "":
 		return why
+	if Profile.is_remote():
+		return "" if actions != null and actions.buy_vehicle(id) else "回主城才能买载具"
 	var d: Dictionary = Profile.data()
 	var g := _store()
 	d["lingshi"] = Profile.lingshi() - price(id)
 	(g["own"] as Array).append(id)
 	Profile.save()
 	return ""
+
+
+# ---------------------------------------------------------------- 联机的座驾和涂装
+
+## 账号里记的座驾和涂装到了没有。false = 单机，或者还没收到：照旧用本机那份
+static func ride_ready() -> bool:
+	return Profile.is_remote() and not Profile.remote_notes().is_empty()
+
+
+## 当前座驾；没选过、或者那辆不是自己的 → 喵喵
+static func ride_car() -> String:
+	return pick(str((Profile.remote_notes().get("ride", {}) as Dictionary).get("car", "")))
+
+
+static func ride_skin(id: String) -> int:
+	return int(((Profile.remote_notes().get("ride", {}) as Dictionary).get("skins", {}) as Dictionary).get(id, 0))
+
+
+## id = "" 只存涂装、不动座驾。服务端会再核对一遍是不是自己的车；飞行器不当座驾
+static func save_ride(id: String, skins: Dictionary) -> void:
+	if not ride_ready():
+		return
+	var old: Dictionary = Profile.remote_notes().get("ride", {})
+	var next: Dictionary = (old.get("skins", {}) as Dictionary).duplicate()
+	for k: Variant in skins:
+		if known(str(k)):
+			next[str(k)] = clampi(int(skins[k]), 0, 3)
+	var car := id if Tune.CARS.has(id) and owned(id) else str(old.get("car", ""))
+	if car == str(old.get("car", "")) and next == old.get("skins", {}):
+		return
+	Profile.remote_note("ride", {"car": car, "skins": next})

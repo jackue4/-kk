@@ -100,7 +100,7 @@ python -I _tasks/trailer/run_hidden.py . _shots/<tag> --resolution 1280x720 -- -
 - 数值别超过同品阶标杆（`references/framework.md` 的数值表）。
 - **每一枚都要实测 PvP**（用户 2026-12-02：「做了所有的传承，都要实测 pvp 的表现」）：木桩走查不算数。用两个实例真联机对打（一边用传承、一边是真人号 / AI 陪练），
   量：每招打中对面真人后对面那边真的掉了多少血、硬直 / 击飞 / 控制在对面那边生效没、远端看到的画面（`remote_fx` / 状态位 / 外形）对不对、
-  每招写在 DESIGN 里的「怎么破」真的破得了（闪现躲开 / 护体挡下 / 打空有惩罚）、连段有没有无限控（PvP 规则：连段上限、起身保护，memory pvp-fight-rules）、
+  每招写在 DESIGN 里的「怎么破」真的破得了（闪现躲开 / 走位拉开 / 打空有惩罚，主角没有防御键）、连段有没有无限控（PvP 规则：连段上限、起身保护，memory pvp-fight-rules）、
   隐身 / 换攻击方式 / 3C 这些状态在对面那边看起来对不对。双开测试用隔离端口、别抢鼠标（memory lan-presence）。
   **工具**：剧本写进 `_tasks/inherit/<id>/pvp_spec.gd`（范例：引魂铃 / 朱砂霹雳弹的），然后
   ```

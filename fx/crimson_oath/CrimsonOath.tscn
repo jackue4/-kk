@@ -1,0 +1,18 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="crimson_oath.gd" id="1"]
+[ext_resource type="PackedScene" path="Ignition.tscn" id="2"]
+[ext_resource type="PackedScene" path="Downstroke.tscn" id="3"]
+[ext_resource type="PackedScene" path="Cataclysm.tscn" id="4"]
+
+[node name="CrimsonOath" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Ignition" parent="." instance=ExtResource("2")]
+autoplay = false
+
+[node name="Downstroke" parent="." instance=ExtResource("3")]
+autoplay = false
+
+[node name="Cataclysm" parent="." instance=ExtResource("4")]
+autoplay = false

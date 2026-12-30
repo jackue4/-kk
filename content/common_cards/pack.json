@@ -1,0 +1,9 @@
+{
+	"id": "common_cards",
+	"version": "dev",
+	"kind": "pck",
+	"deps": [],
+	"required": [],
+	"owner": "备战",
+	"note": "UI-01 的 29 张传承吊卡，备战页和都市赠礼共用。用到哪张取哪张，没到时画圆图标。"
+}

@@ -34,6 +34,56 @@ func room_apply(frame: Dictionary) -> bool:
 	return true
 
 
+static var _lean: bool = OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
+var _held := 0.0
+var _mir_at := -1
+var _mir := false
+
+
+# 走一次表要问两三遍，同一帧里答案不变，问一次记住。
+func _mirror() -> bool:
+	var f := Engine.get_process_frames()
+	if f != _mir_at:
+		_mir_at = f
+		_mir = super()
+	return _mir
+
+
 func _process(delta: float) -> void:
-	if not room_mirror:
+	if room_mirror:
+		return
+	# 手机 / 网页：等着掷、冷却中只是走表，一秒走四次。基类一次最多认 0.1 秒，多出来的先记进几只表
+	if _lean and _show <= 0.0 and _gone <= 0.0 and (phase == E.IDLE or phase == E.COOL):
+		_held += delta
+		if _held < 0.25:
+			return
+		var more := minf(_held, 0.5) - 0.1
+		_held = 0.0
+		_t += more
+		_beat -= more
+		if phase == E.IDLE and _force < 0.0 and dir != null and is_instance_valid(dir) and bool(dir.get("auto")) and not _mirror():
+			_roll -= more
+		super(0.1)
+		return
+	# 牌子已经停稳：倒计时的数字本来就 33 毫秒才换一次。最后十秒会弹，照旧每帧
+	if _lean and _show >= 1.0 and _gone <= 0.0 and left() > 10.5:
+		_held += delta
+		if _held < 0.030:
+			return
+		delta = minf(_held, 0.1)
+		_held = 0.0
 		super(delta)
+		return
+	# 首领打着的时候屏幕上没有播报，攒几帧走一次。原来一次最多认 0.1 秒，攒的不超过它
+	if _lean and _show <= 0.0 and _gone <= 0.0 and phase != E.WARN:
+		if _held > 0.0 and _held + delta > 0.1:
+			super(_held)
+			_held = 0.0
+			super(delta)
+			return
+		_held += delta
+		if _held < 0.06:
+			return
+		delta = _held
+	_held = 0.0
+	super(delta)

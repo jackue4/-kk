@@ -185,32 +185,38 @@ def extras(B, M, D):
     nf = B.nf; lv = B.lv; top = B.top
     neon = NEON[int(r[1] * 6) % 6]; avoid = []
     # 大屏（朝路口的几栋高楼）
-    sg = S.get("_screen")
+    sg = S.get("_screen"); scr = None
     if sg is not None:
         g = next((h for h in B.segs if h.i == sg), None)
         if g is not None:
             w = float(min(g.L - 3.0, 16.0, (top - lv[min(2, nf - 1)]) * 1.5)); hh = w * 9 / 16
-            if w >= 8: H.screen(B, M, D, g, g.L / 2, top - hh / 2 - 2.2, w, hh, int(B.b * 7) % 24)
+            if w >= 8: H.screen(B, M, D, g, g.L / 2, top - hh / 2 - 2.2, w, hh, int(B.b * 7) % 24); scr = (g.i, (g.L - w) / 2 - .7, (g.L + w) / 2 + .7, top - hh - 2.9, top - 1.5); B.__dict__.setdefault("_big", []).append(scr)
     for fi, g in enumerate(front):
         if not g.open or g.L < 4: continue
         ws = cx["ws"][g.i]
         # 第三轮招牌加密（商业楼 A / B / D 临街面的 2~6 层）：竖招牌每 1~2 跨一块、每个商业层一条楼层灯箱条、2~4 层窗贴、
         # 伸出方灯箱、首层墙垛海报（dense_signs）；住商楼 R 只给一块竖招牌 + 一块方灯箱
-        if typ in "BDA" or (typ == "R" and fi == 0):
-            dense_signs(B, M, D, g, typ, fi, r)
-        # 大幅广告 / 横招牌挂在上层墙上
-        if typ in "ABD" and fi < 2 and g.L >= 8 and nf >= 4:
+        big = typ in "ABD" and fi < 2 and g.L >= 8 and nf >= 4; strips = False
+        if big:         # 大幅广告的位置先登记，灯箱条 / 窗贴让开它（SCN-11）
             kind = "big" if (typ == "A" or g.L >= 12) else "wide"
-            w = float(min(g.L - 2.0, 12.0 if kind == "big" else 7.0))
-            ky = min(nf - 2, 2 + int(r[fi + 2] * max(1, nf - 4)))
-            H.lightbox(B, M, D, g, g.L * (.5 if fi == 0 else .42), lv[ky] + .3, kind, w=w, out=.3, neon_col=neon if r[4] < .5 else None)
+            w = float(min(g.L - 2.0, 12.0 if kind == "big" else 7.0)); xb = g.L * (.5 if fi == 0 else .42)
+            ky = min(nf - 2, 2 + int(r[fi + 2] * max(1, nf - 4))); yb = lv[ky] + .3
+            # SCN-13：带阳台的楼层不挂大广告（原来海报压在栏杆和阳台板后面），只占格不画
+            hb = w / (2.0 if kind == "big" else 4.0) + .2; flat = not any(lv[k] < yb + hb and lv[k + 1] > yb and (B.skin(g, k) or "").split(":")[0] == "res" for k in range(1, nf))
+            if flat: B.__dict__.setdefault("_big", []).append((g.i, xb - w / 2 - .1, xb + w / 2 + .1, yb - .1, yb + w / (2.0 if kind == "big" else 4.0) + .2))
+        if typ in "BDA" or (typ == "R" and fi == 0):
+            strips = dense_signs(B, M, D, g, typ, fi, r)
+        # 大幅广告 / 横招牌挂在上层墙上
+        if big:
+            cov = scr is not None and scr[0] == g.i and xb - w / 2 < scr[2] and xb + w / 2 > scr[1] and yb < scr[4] and yb + w / (2.0 if kind == "big" else 4.0) > scr[3]      # 整块压在大屏后面的只占格不画（SCN-11）
+            H.lightbox(B, M, D, g, xb, yb, kind, w=w, out=.3, neon_col=neon if r[4] < .5 else None, draw=flat and not cov)
         elif typ == "R" and fi == 0 and nf >= 2:
-            H.lightbox(B, M, D, g, g.L * .5, lv[1] + .35, "strip", w=float(min(4.6, g.L - 1.4)), out=.15)
+            H.lightbox(B, M, D, g, g.L * .5, lv[1] + .35, "strip", w=float(min(4.6, g.L - 1.4)), out=.15, draw=not strips)      # 二层已经有灯箱条的只占格（远景档还画这条，那边没有灯箱条）
         # 窗贴（二层玻璃上）
         if typ == "B" and nf >= 2 and g.L >= 5 and D:
             H.decal(B, M, D, g, g.L * .3, lv[1] + 1.2, .9, .03, ("ad", g.i, 1), want="#貼り紙|窓貼り|POP|ポスター")
         # 竖霓虹
-        if typ in "BD" and r[5] < .5 and nf >= 3: H.vneon(M, D, g, .25, lv[1] + .3, top, neon)
+        if typ in "BD" and r[5] < .5 and nf >= 3: H.vneon(M, D, g, .14, lv[1] + .3, top, neon)      # .25 正好是阳台板 / 栏杆侧面那条线（SCN-11）
     # 楼名 / 屋顶广告
     if typ in "CE" or (typ in "AD" and sg is None):
         if D: H.name_box(B, M, D, main, main.L / 2, h=float(1.3 + r[6] * .9), key=("nm",))
@@ -255,8 +261,8 @@ def dense_signs(B, M, D, g, typ, fi, r):
     """一面临街墙：竖招牌（开间分界每 1~2 跨、离端头 ≥ .8 米、互相 ≥ gap 米，左右交错高低；远景档照抄省面版）、
        楼层灯箱条（落在竖招牌之间最宽的空当，每个商业层一条；B 类前两面带楼层号且进远景档，其余只进精细档）、
        2~4 层窗贴、伸出方灯箱（端头、二三层）、首层墙垛海报。招牌格都走 AutoPool（三页发完按 ≥ 120 米重用）"""
-    P = DENSE[typ]; nf = B.nf; lv = B.lv
-    if not g.open or g.L < 3.2 or nf < 2: return
+    P = DENSE[typ]; nf = B.nf; lv = B.lv; strips = False
+    if not g.open or g.L < 3.2 or nf < 2: return strips
     kmax = min(nf - 1, P["kmax"]); y0 = lv[1] + .35; y1 = lv[kmax + 1] - .3
     # ---- 竖招牌位置
     xs = []
@@ -267,21 +273,31 @@ def dense_signs(B, M, D, g, typ, fi, r):
         for x in cand:
             if all(abs(x - q) >= P["gap"] for q in xs) and len(xs) < cap: xs.append(float(x))
         if typ == "R": xs = xs[:1]
+    # ---- 空当（竖招牌之间），从宽到窄
+    pts = [0.3] + sorted(xs) + [g.L - .3]; gaps = sorted(((pts[j + 1] - pts[j], (pts[j] + pts[j + 1]) / 2) for j in range(len(pts) - 1)), reverse=True)
+    # SCN-13：碰上大幅广告 / 大屏的竖招牌挪到它边上，躲开灯箱条和端头方灯箱；没地方就只占格不挂（原来从海报正中间伸出来，画面劈成两半）。
+    # 灯箱条、方灯箱照旧按 xs 排，取图顺序不变：店种、街边物件、行人路网的编号都跟着不变
+    busy = [(m - min(5.0, w - .7) / 2 - .5, m + min(5.0, w - .7) / 2 + .5) for w, m in gaps[:2] if w >= 2.6] + [(e - 1.4, e + 1.4) for e in (.55, g.L - .55)]
+    put = list(xs)
     for i, x in enumerate(xs):
         # 高 ≤ 4.4 米（宽 1.1 米 + 支架 .38 ≤ DESIGN §0 的挑出 1.5 米）；三档高低错开，铺满 2~6 层
         hh = float(np.clip(min(y1 - y0, B.fh * (1.15 if (i + fi) % 2 else 1.0)), 2.4, 4.4)); yy = y0 + min(((i + fi) % 3) * B.fh * 1.1, max(0.0, y1 - y0 - hh))
+        if H.hidden(B, g, x - .5, x + .5, yy, yy + hh):
+            side = [e for q in B._big if q[0] == g.i for e in (q[1] - .7, q[2] + .7)]
+            side = [e for e in side if .8 <= e <= g.L - .8 and not H.hidden(B, g, e - .5, e + .5, yy, yy + hh) and not any(a < e < b for a, b in busy)
+                    and all(abs(e - q) >= 1.8 for k, q in enumerate(put) if k != i and q is not None)]
+            put[i] = x = min(side, key=lambda e: abs(e - x)) if side else None
+            if x is None: B.take(("db", g.i, i), "blade"); continue
         if D: H.blade(B, M, D, g, x, yy, hh, body=BODY[int(r[(i + fi) % 8] * 5) % 5], key=("db", g.i, i), lean=True)
         else: KA.blade_l(B, M, g, x, yy, hh, key=("db", g.i, i))
-    # ---- 空当（竖招牌之间），从宽到窄
-    pts = [0.3] + sorted(xs) + [g.L - .3]; gaps = sorted(((pts[j + 1] - pts[j], (pts[j] + pts[j + 1]) / 2) for j in range(len(pts) - 1)), reverse=True)
     # ---- 楼层灯箱条：最宽空当每层一条（带楼层号）；长立面第二宽空当再一条（不带楼层号，只进精细档）
     fl = [k for k in range(1, min(nf - 1, P["strip_k"]) + 1) if k + 1 < len(lv)]
     if typ == "R": fl = fl[:1]
     body = (.12, .12, .14) if r[2] < .35 else (.88, .88, .87)
     if fl and gaps and gaps[0][0] >= 2.6:
         w = float(min(5.0, gaps[0][0] - .7))
-        if fi < 2 and (D or typ == "B"): H.tenants(B, M, D, g, gaps[0][1], fl, w=w, body=body)
-    if fi >= 2: return
+        if fi < 2 and (D or typ == "B"): H.tenants(B, M, D, g, gaps[0][1], fl, w=w, body=body); strips = True
+    if fi >= 2: return strips
     if D and typ in "BA" and fi == 0 and len(gaps) > 1 and gaps[1][0] >= 3.2 and g.L >= 10:
         w = float(min(4.4, gaps[1][0] - .7))
         for k in fl[:4]: H.lightbox(B, M, D, g, gaps[1][1], lv[k] + .32, "strip", w=w, key=("fs2", g.i, k), out=.15, body=body, reuse=True)
@@ -301,7 +317,7 @@ def dense_signs(B, M, D, g, typ, fi, r):
         if k + 1 >= len(lv): break
         H.proj_sign(B, M, D, g, x, lv[k] + .8, .95 if typ != "R" else .85, key=("dps", g.i, n)); n += 1
     # ---- 首层墙垛海报
-    H.pier_posters(B, M, D, g, prob=P["pp"], seed=fi)
+    H.pier_posters(B, M, D, g, prob=P["pp"], seed=fi); return strips
 
 
 # ---------------------------------------------------------------- 总入口

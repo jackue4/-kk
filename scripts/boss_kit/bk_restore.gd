@@ -277,7 +277,10 @@ static func _lift_drops(lv: Node) -> void:
 	if raid == null or not is_instance_valid(raid) or (raid as Node).get("_pickups") == null:
 		return
 	for pk: Variant in (raid as Node).get("_pickups"):
-		if pk != null and is_instance_valid(pk) and bool(lv.call("solid_at", (pk as Node3D).global_position + Vector3.UP * 0.6)):
+		# 退场补做复原时，掉落表里可能还留着已经离树的节点，此时读取全局变换会报错并误查原点。
+		if not is_instance_valid(pk) or not (pk as Node3D).is_inside_tree():
+			continue
+		if bool(lv.call("solid_at", (pk as Node3D).global_position + Vector3.UP * 0.6)):
 			var q := open_near(lv, (pk as Node3D).global_position)
 			if q.is_finite():
 				(pk as Node3D).global_position = q

@@ -17,10 +17,10 @@ const MAIN_SCENE := "res://scenes/main.tscn"
 const DEV := "res://scripts/dev/main_dev.gd"
 const MB := 1048576.0
 const WATCHDOG_S := 900.0
-## 只在某关卡用：路径前缀 → 关卡（先匹配先得）。scripts/tutor/ 里 tutor_hub / tutor_ui / tutor_store / tutor_steps 是主城这边的，不算
+## 只在某关卡用：路径前缀 → 关卡（先匹配先得）
 const LEVEL_RULES := [
 	["res://scripts/city_boss/", "涩谷 Boss"], ["res://scripts/boss_kit/", "涩谷 Boss"], ["res://scripts/city/", "涩谷"],
-	["res://scripts/brawl/", "斗法场"], ["res://scripts/lab/", "秘境"], ["res://scripts/tutor/tutor_level", "教学场"],
+	["res://scripts/brawl/", "斗法场"], ["res://scripts/lab/", "秘境"],
 	["res://scripts/meadow_", "木兰草原"],
 	["res://scripts/ex/ex_level", "沙海 / 天工"], ["res://scripts/ex/ex_boss", "搜打撤关卡"], ["res://scripts/ex/ex_worm", "搜打撤关卡"],
 	["res://scripts/ex/ex_geo", "搜打撤关卡"], ["res://scripts/ex/grid_world", "沙海 / 天工（体素）"], ["res://scripts/block_world", "体素地图"],

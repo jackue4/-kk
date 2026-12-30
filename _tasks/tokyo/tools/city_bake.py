@@ -583,6 +583,8 @@ from PIL import Image, ImageDraw
 
 import build as B  # noqa: E402（地形 / 多边形的现成函数）
 import city_layout as LY  # noqa: E402（12-09 晚：只留路口核心的实测数据，外圈换成按玩法排的路网 / 街区）
+import elev_fix  # noqa: E402（SCN-11：高架的线位、桥墩、楼梯）
+import blades  # noqa: E402（SCN-13：竖招牌贴回墙上）
 from fetch import RAW, SIZE  # noqa: E402
 
 N = int(SIZE)
@@ -921,27 +923,27 @@ def building_geo(geo, b, mask, i0, j0, base, top, tkey, neigh_top):
     return nq
 
 
-def ring_geo(geo, bid, tops, bases, core_flag, cs=2, inner=None):
-    """外圈（不破坏）合成一张 cs 米的高度场：格子高 = 格里最高楼顶、楼号 = 那栋。墙只在高低差处出（挨着的楼之间的隔墙没了），
-    同一排、同高、同楼的墙和屋顶合并。按 TILE_RING 分格。"""
-    n2 = N // cs
-    t = np.where((bid > 0) & ~core_flag[bid], tops[bid], -1e9).astype(np.float32)
-    if inner is not None:
-        # inner = (半宽, 取里面还是外面)：近处 2 米格、远处 4 米格
-        lim, want_in = inner
-        ii = np.abs(np.arange(N) - H + 0.5)
-        inside = (ii[None, :] < lim) & (ii[:, None] < lim)
-        t = np.where(inside == want_in, t, -1e9)
-    t4 = t.reshape(n2, cs, n2, cs)
-    top2 = t4.max(axis=(1, 3))
-    arg = t4.transpose(0, 2, 1, 3).reshape(n2, n2, cs * cs).argmax(axis=2)
-    bsub = bid.reshape(n2, cs, n2, cs).transpose(0, 2, 1, 3).reshape(n2, n2, cs * cs)
-    b2 = np.take_along_axis(bsub, arg[..., None], axis=2)[..., 0]
-    b2 = np.where(top2 > -1e8, b2, 0)
+def spans(has, keys):
+    """二维布尔图每一行里「有、而且 keys 都一样」的连续段 → [(行, 起, 止), ...]，按行、按列排好。"""
+    m = np.pad(has, ((0, 0), (1, 1)))
+    cut = np.zeros((has.shape[0], has.shape[1] + 1), bool)
+    for k in keys:
+        cut[:, 1:-1] |= k[:, 1:] != k[:, :-1]
+    s = m[:, 1:] & (~m[:, :-1] | cut)
+    e = m[:, :-1] & (~m[:, 1:] | cut)
+    r, c = np.nonzero(s)
+    return list(zip(r.tolist(), c.tolist(), np.nonzero(e)[1].tolist()))
+
+
+def ring_geo(geo, bid, tops, bases, core_flag):
+    """外圈（不破坏）合成一张 1 米的高度场：墙只在高低差处出（挨着的楼之间的隔墙没了），同一排、同高、同楼的墙和屋顶合并，按 TILE_RING 分格。
+    SCN-11：原来近处 2 米格、远处 4 米格、按整格出楼，画出来的墙比碰撞（1 米楼号图）往外多 1~3 米，人能走进墙里，1.8 万件街道小件埋在墙里。
+    外圈的楼都是整数米的矩形，按 1 米出、合并后四边形不增加；和核心楼也正好接在楼号的界上，不用再往回收。"""
+    b2 = np.where(core_flag[bid], 0, bid)
+    top2 = np.where(b2 > 0, tops[b2], -1e9).astype(np.float32)
     base2 = np.where(b2 > 0, bases[b2], 0.0)
     nq = 0
-    tile = lambda i, j: ("r", math.floor((i * cs - H) / TILE_RING), math.floor((j * cs - H) / TILE_RING))
-    W = lambda i: float(i * cs - H)
+    tile = lambda i, j: ("r", math.floor((i - H) / TILE_RING), math.floor((j - H) / TILE_RING))
     for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         nt = np.full_like(top2, -1e9)
         if dx == 1:
@@ -955,63 +957,34 @@ def ring_geo(geo, bid, tops, bases, core_flag, cs=2, inner=None):
         lo = np.maximum(nt, base2)
         has = (b2 > 0) & (top2 > lo + 0.01)
         if dx != 0:
-            for c in np.nonzero(has.any(axis=0))[0]:
-                col = has[:, c]
-                r = 0
-                while r < n2:
-                    if not col[r]:
-                        r += 1
-                        continue
-                    key = (b2[r, c], top2[r, c], lo[r, c])
-                    e = r + 1
-                    while e < n2 and col[e] and (b2[e, c], top2[e, c], lo[e, c]) == key:
-                        e += 1
-                    X = W(c + (1 if dx > 0 else 0))
-                    za, zb = W(r), W(e)
-                    y0, y1 = float(key[2]), float(key[1])
-                    q = ((X, y0, zb), (X, y0, za), (X, y1, za), (X, y1, zb)) if dx > 0 else ((X, y0, za), (X, y0, zb), (X, y1, zb), (X, y1, za))
-                    geo.quad(tile(c, r), 0, int(key[0]), 0, *q, (dx, 0, dz))
-                    nq += 1
-                    r = e
+            for c, r, e in spans(has.T, (b2.T, top2.T, lo.T)):
+                X = world(c + (1 if dx > 0 else 0))
+                za, zb, y0, y1 = world(r), world(e), float(lo[r, c]), float(top2[r, c])
+                q = ((X, y0, zb), (X, y0, za), (X, y1, za), (X, y1, zb)) if dx > 0 else ((X, y0, za), (X, y0, zb), (X, y1, zb), (X, y1, za))
+                geo.quad(tile(c, r), 0, int(b2[r, c]), 0, *q, (dx, 0, dz))
+                nq += 1
         else:
-            for r in np.nonzero(has.any(axis=1))[0]:
-                row = has[r, :]
-                c = 0
-                while c < n2:
-                    if not row[c]:
-                        c += 1
-                        continue
-                    key = (b2[r, c], top2[r, c], lo[r, c])
-                    e = c + 1
-                    while e < n2 and row[e] and (b2[r, e], top2[r, e], lo[r, e]) == key:
-                        e += 1
-                    Z = W(r + (1 if dz > 0 else 0))
-                    xa, xb = W(c), W(e)
-                    y0, y1 = float(key[2]), float(key[1])
-                    q = ((xa, y0, Z), (xb, y0, Z), (xb, y1, Z), (xa, y1, Z)) if dz > 0 else ((xb, y0, Z), (xa, y0, Z), (xa, y1, Z), (xb, y1, Z))
-                    geo.quad(tile(c, r), 0, int(key[0]), 0, *q, (dx, 0, dz))
-                    nq += 1
-                    c = e
-    # 屋顶：同楼同高的格子贪心合矩形
-    done = b2 == 0
-    for r in range(n2):
-        c = 0
-        while c < n2:
-            if done[r, c]:
-                c += 1
-                continue
-            key = (b2[r, c], top2[r, c])
-            e = c + 1
-            while e < n2 and not done[r, e] and (b2[r, e], top2[r, e]) == key:
-                e += 1
+            for r, c, e in spans(has, (b2, top2, lo)):
+                Z = world(r + (1 if dz > 0 else 0))
+                xa, xb, y0, y1 = world(c), world(e), float(lo[r, c]), float(top2[r, c])
+                q = ((xa, y0, Z), (xb, y0, Z), (xb, y1, Z), (xa, y1, Z)) if dz > 0 else ((xb, y0, Z), (xa, y0, Z), (xa, y1, Z), (xb, y1, Z))
+                geo.quad(tile(c, r), 0, int(b2[r, c]), 0, *q, (dx, 0, dz))
+                nq += 1
+    # 屋顶：同楼的格子（一栋一个高度）贪心合矩形
+    left = b2 > 0
+    for r in range(N):
+        while left[r].any():
+            c = int(left[r].argmax())
+            b = b2[r, c]
+            same = left[r, c:] & (b2[r, c:] == b)
+            e = c + (len(same) if same.all() else int(same.argmin()))
             r2 = r + 1
-            while r2 < n2 and all(not done[r2, k] and (b2[r2, k], top2[r2, k]) == key for k in range(c, e)):
+            while r2 < N and (left[r2, c:e] & (b2[r2, c:e] == b)).all():
                 r2 += 1
-            done[r:r2, c:e] = True
-            y = float(key[1])
-            geo.quad(tile(c, r), 0, int(key[0]), 1, (W(c), y, W(r)), (W(e), y, W(r)), (W(e), y, W(r2)), (W(c), y, W(r2)), (0, 1, 0))
+            left[r:r2, c:e] = False
+            y = float(top2[r, c])
+            geo.quad(tile(c, r), 0, int(b), 1, (world(c), y, world(r)), (world(e), y, world(r)), (world(e), y, world(r2)), (world(c), y, world(r2)), (0, 1, 0))
             nq += 1
-            c = e
     return nq
 
 
@@ -1116,12 +1089,14 @@ def props(elements, roads, land, bid, terr, top_of, cov, syn_cross=()):
                     if inside(x, z) and free(x, z, 0):
                         poles.append([round(x, 2), round(gy(x, z), 2), round(z, 2), round(a, 3)])
     # 路口：两条以上的大路共用的点 → 四角各一组红绿灯
-    node_count = {}
+    node_count, arms = {}, {}
     for pts, w, k, t in roads:
-        if k in ("trunk", "primary", "secondary", "tertiary"):
-            for p in pts:
-                key = (round(p[0], 1), round(p[1], 1))
-                node_count.setdefault(key, set()).add(id(t))
+        if k != "service":
+            keys = [(round(p[0], 1), round(p[1], 1)) for p in pts]
+            for q, key in enumerate(keys):
+                if k in ("trunk", "primary", "secondary", "tertiary"):
+                    node_count.setdefault(key, set()).add(id(t))
+                arms.setdefault(key, set()).update(keys[max(q - 1, 0):q] + keys[q + 1:q + 2])      # 从这个点伸出去几条路臂（小路也算）
     signals = []
     for el in elements:
         t = el.get("tags", {})
@@ -1134,11 +1109,14 @@ def props(elements, roads, land, bid, terr, top_of, cov, syn_cross=()):
                 continue
             for a in range(4):
                 ang = a * math.pi / 2 + math.pi / 4
-                for d in (11.0, 13.5, 16.0, 19.0):
-                    px, pz = wx + math.cos(ang) * d, wz + math.sin(ang) * d
-                    if free(px, pz, 0):
-                        signals.append([round(px, 2), round(gy(px, pz), 2), round(pz, 2), round(math.atan2(-math.cos(ang), -math.sin(ang)), 3)])
-                        break
+                spots = [(wx + math.cos(ang) * d, wz + math.sin(ang) * d) for d in (11.0, 13.5, 16.0, 19.0)]
+                # SCN-11：free() 的 int() 对负坐标往零取整、查的是隔壁那格，西北那些路口的灯因此立在路里 0.2 米。哪个角有灯还按 free() 定
+                # （全改成 floor 会多出 231 根；动 free() 本身树和绿篱要全部重排），位置按 floor 找，最后 tidy_props 再对一遍路沿
+                first = next((k for k, q in enumerate(spots) if free(*q, 0)), None)
+                if first is not None:
+                    dry = [(x, z) for x, z in spots[first:] if bid[math.floor(z) + H, math.floor(x) + H] == 0 and land[math.floor(z) + H, math.floor(x) + H] != ROAD]
+                    px, pz = (dry or spots[first:])[0]
+                    signals.append([round(px, 2), round(gy(px, pz), 2), round(pz, 2), round(math.atan2(-math.cos(ang), -math.sin(ang)), 3), len(arms[(x, z)])])      # 第 5 项路臂数只给 tidy_props 用
     # 斑马线：OSM 的人行横道线（footway=crossing），条纹垂直于走向
     stripes = []
     for el in elements:
@@ -1422,6 +1400,156 @@ def roof_units(bid, tops, n_b, core_flag, area):
     return out
 
 
+def roof_unstack(rows):
+    """SCN-11：三件以上叠成一堆的屋顶设备只留最大的、互不相碰的（同一套整数格，叠着就有共面的侧面）。两件相交的不动。不碰随机数。"""
+    hit = lambda a, b: a[0] == b[0] and abs(a[1] - b[1]) < (a[4] + b[4]) / 2 and abs(a[3] - b[3]) < (a[6] + b[6]) / 2
+    near = [[j for j in range(max(0, i - 8), min(len(rows), i + 9)) if j != i and hit(a, rows[j])] for i, a in enumerate(rows)]
+    drop, seen = set(), set()
+    for i in range(len(rows)):
+        pile, todo = [], [i]
+        while todo:
+            j = todo.pop()
+            if j not in seen:
+                seen.add(j)
+                pile.append(j)
+                todo += near[j]
+        if len(pile) > 2:
+            keep = []
+            for j in sorted(pile, key=lambda j: -rows[j][4] * rows[j][5] * rows[j][6]):
+                if not any(hit(rows[j], rows[q]) for q in keep):
+                    keep.append(j)
+            drop |= set(pile) - set(keep)
+    return [e for i, e in enumerate(rows) if i not in drop]
+
+
+SIGNAL_GAP = 8.0     # 同一个朝向的红绿灯至少隔这么远（米）
+KERB_BACK = 0.5      # 红绿灯、电线杆离画面上的路沿至少这么远（米）
+TRACK = ((72.7, -286.0), (73.0, -232.0))      # 光轨北线进站前这一段离地不到 9 米（city_coast/sky.py 的 n2c），树冠和绿篱会伸进车厢
+SITE_PAD = (133, -338, 221, -268, 9)          # 工地 (177, -303) 的平地：x0 z0 x1 z1，南北两边各用几米接回原来的坡
+
+
+def site_pad(terr):
+    """SCN-11：工地地面是平的（0.85 米），原来的坡在东南角高到 5 米，坑、卡车、一半地面埋在坡里。推平到工地中心的高度。
+    南北两边围挡外是绿地，用 9 米缓坡接回去（大门在南面，门口也就平了）；东边围挡贴着人行道，没地方放坡，是一道直坎。"""
+    x0, z0, x1, z1, m = SITE_PAD
+    out = terr.copy()
+    y = float(terr[-303 + H, 177 + H])
+    for z in range(z0 - m, z1 + m):
+        d = max(z0 - z - 0.5, z + 0.5 - z1, 0.0) / m
+        w = 1.0 - d * d * (3.0 - 2.0 * d)
+        r = out[z + H, x0 + H:x1 + H]
+        r += (y - r) * w
+    return out
+
+
+def thin_signals(rows, ends):
+    """SCN-11：OSM 的一条路常切成好几段、分上下行画，隔几米就有一个「两条路共用的点」，每个点四根灯，同一个街角、同一个岛上站到 8 根。
+    一根灯杆 = 一盏车灯 + 一盏人行灯。同朝向 SIGNAL_GAP 米内只留一根，先留真路口（三条以上路臂）的、离斑马线近的；
+    不是路口的点（一条路中间的接头，两条路臂）只在过街口这一头没有别的灯时才留：斑马线原来哪头有灯，去完哪头还有灯。
+    rows = [x, y, z, 朝向, 路臂数]，ends = 每道斑马线的两头；返回留下的行（次序不变、去掉第 5 项）"""
+    gap = lambda e, p: math.hypot(e[0] - p[0], e[2] - p[1])
+    to_zebra = [min(gap(e, p) for pair in ends for p in pair) for e in rows]
+    keep = set()
+    for i in sorted(range(len(rows)), key=lambda i: (rows[i][4] < 3, round(to_zebra[i]), i)):
+        e = rows[i]
+        if e[4] >= 3 and not any(math.cos(e[3] - rows[j][3]) > 0.7 and gap(e, (rows[j][0], rows[j][2])) < SIGNAL_GAP for j in keep):
+            keep.add(i)
+    for p in (p for pair in ends for p in pair):      # 过街口两头各算各的：原来这头 10 米内有灯，去完还得有
+        near = sorted((gap(e, p), i) for i, e in enumerate(rows) if gap(e, p) < SIGNAL_GAP + 2.0)
+        if near and not any(i in keep for _, i in near):
+            keep.add(near[0][1])
+    return [rows[i][:4] for i in sorted(keep)]
+
+
+def tidy_props(pr, bid, terr):
+    """SCN-11：摆完以后按最后的路面收一遍，不碰随机数、不改先后次序。
+    0. 红绿灯去掉成堆的（见 thin_signals）。
+    1. 红绿灯、电线杆：画面上的路沿是 hb_kerb.bin 那条平滑过的线，和 1 米地类差半米到一米，斑马线也是后来按它重画的；
+       站在路上、压着路沿或斑马线的，就近挪到路沿后 KERB_BACK 米（不进楼、不贴着路灯）。
+    2. 光轨贴地那一段旁边的树、绿篱去掉。3. 绿篱从路灯、红绿灯两边各让开 0.6 米：截短，剩不到 1.6 米的去掉。"""
+    tools = os.path.dirname(os.path.abspath(__file__))
+    for d in ("city_coast", "city_life", "city_hero"):
+        p = os.path.join(tools, "..", "..", d)
+        if p not in sys.path:
+            sys.path.append(p)
+    import street_lines as SL
+    import street_paint as SP
+    zebras = [z for z in (SL.zebra(*a) for a in SL.LEGS) if z]
+    st = np.array(SP.build()[0] + SL.zebra_rows(zebras, SP.stripe_rows) + [e for e in pr["stripes"] if math.hypot(e[0], e[2]) >= SL.CORE], float)
+    ca, sa = np.cos(st[:, 3]), np.sin(st[:, 3])
+
+    def paint_gap(x, z):
+        dx, dz = x - st[:, 0], z - st[:, 2]
+        return float(np.hypot(np.maximum(np.abs(dx * ca - dz * sa) - st[:, 5] / 2, 0), np.maximum(np.abs(dx * sa + dz * ca) - st[:, 4] / 2, 0)).min())
+
+    legs = [[z["c"] - z["n"] * z["half"], z["c"] + z["n"] * z["half"]] for z in zebras]
+    for L in SP.LEGS:
+        n = np.array([-L["d"][1], L["d"][0]])
+        legs.append([L["band"] + n * L["span"][0], L["band"] + n * L["span"][1]])
+    for cx, cz, hx, hz in LY.crossings(H):
+        legs += [[(cx + s * (hx + 4), cz - hz), (cx + s * (hx + 4), cz + hz)] for s in (-1, 1)] + [[(cx - hx, cz + s * (hz + 4)), (cx + hx, cz + s * (hz + 4))] for s in (-1, 1)]
+    n_sig = len(pr["signals"])
+    pr["signals"] = thin_signals(pr["signals"], legs)
+    print("红绿灯去掉成堆的：%d → %d" % (n_sig, len(pr["signals"])), flush=True)
+    near = lambda x, z, r, rows, skip=None: any(e is not skip and abs(e[0] - x) < r and abs(e[2] - z) < r for e in rows)
+    in_bld = lambda x, z: any(bid[math.floor(z + b) + H, math.floor(x + a) + H] for a in (-0.3, 0.3) for b in (-0.3, 0.3))
+    ring = [(0.1 * k * math.cos(a), 0.1 * k * math.sin(a)) for k in range(1, 41) for a in np.arange(0, 2 * math.pi, math.pi / 18)]      # 由近到远
+    for kind in ("signals", "poles"):
+        moved, lost = [], []
+        for e in list(pr[kind]):
+            x, z = e[0], e[2]
+            if max(abs(x), abs(z)) > 957 or SL.MACHI[0] < x < SL.MACHI[2] and SL.MACHI[1] < z < SL.MACHI[3]:
+                continue
+            here = float(SL.kd(x, z)) if paint_gap(x, z) >= 0.4 else 9.0
+            if here <= 0.1 - KERB_BACK:
+                continue
+            q = np.array(ring) + (x, z)
+            k = SL.kd(q[:, 0], q[:, 1])
+            for back in (KERB_BACK, KERB_BACK / 2):      # 人行道窄、贴着楼的地方退一半
+                spot = next(((px, pz) for px, pz in np.round(q[k <= -back], 2).tolist() if paint_gap(px, pz) >= 0.4 and not in_bld(px, pz)
+                             and not near(px, pz, 0.8, pr["lamps"]) and not near(px, pz, 0.8, pr["signals"] + pr["poles"], e)), None)
+                if spot or here <= -KERB_BACK / 2:
+                    break
+            if spot:
+                moved.append(math.hypot(spot[0] - x, spot[1] - z))
+                e[0], e[1], e[2] = spot[0], round(float(terr[math.floor(spot[1]) + H, math.floor(spot[0]) + H]), 2), spot[1]
+            elif here > -KERB_BACK / 2:      # 4 米内没有人行道（两条路并到一起的尖角）：去掉
+                lost.append((x, z))
+                pr[kind].remove(e)
+        print("收路沿 %s：挪 %d 根（最多 %.2f 米），旁边没有人行道、去掉 %s" % (kind, len(moved), max(moved, default=0.0), lost), flush=True)
+    (ax, az), (bx, bz) = TRACK
+
+    def off_track(e, r):
+        t = min(max(((e[0] - ax) * (bx - ax) + (e[2] - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0.0), 1.0)
+        return math.hypot(e[0] - ax - (bx - ax) * t, e[2] - az - (bz - az) * t) > r
+
+    n = {k: len(pr[k]) for k in ("trees", "hedges")}
+    x0, z0, x1, z1, _ = SITE_PAD
+    pr["trees"] = [e for e in pr["trees"] if off_track(e, 4.5) and not (x0 - 1 < e[0] < x1 + 1 and z0 < e[2] < z1)]      # 工地里不种树
+    hedges, cut = [], 0
+    for e in pr["hedges"]:
+        if not off_track(e, 4.0):
+            continue
+        s, c, half = math.sin(e[3]), math.cos(e[3]), e[4] / 2
+        gaps = []
+        for q in pr["lamps"] + pr["signals"]:
+            dx, dz = q[0] - e[0], q[2] - e[2]
+            u, v = dx * s + dz * c, abs(dx * c - dz * s)
+            if v < 0.625 + 0.6 and abs(u) < half + 0.6:
+                gaps.append(u)
+        if gaps:
+            gaps = [-half - 0.6] + sorted(gaps) + [half + 0.6]
+            a, b = max(zip(gaps, gaps[1:]), key=lambda g: g[1] - g[0])
+            a, b = max(a + 0.6, -half), min(b - 0.6, half)
+            cut += 1
+            if b - a < 1.6:
+                continue
+            e = [round(e[0] + s * (a + b) / 2, 2), e[1], round(e[2] + c * (a + b) / 2, 2), e[3], round(b - a, 2)]
+        hedges.append(e)
+    pr["hedges"] = hedges
+    print("光轨旁和灯杆旁：树 %d → %d，绿篱 %d → %d（截短 / 去掉 %d）" % (n["trees"], len(pr["trees"]), n["hedges"], len(hedges), cut), flush=True)
+
+
 bid_bbox = None
 bbox_of = None
 
@@ -1487,7 +1615,7 @@ def elevated(elements, terr, y_ref):
                     continue
             gy = lambda x, z: float(terr[min(max(int(z) + H, 0), N - 1), min(max(int(x) + H, 0), N - 1)])
             out.append([round(x0, 2), round(z0, 2), round(x1, 2), round(z1, 2), w, round(max(gy(x0, z0), gy(x1, z1)) + clr, 2), kind])
-    return out
+    return elev_fix.fix(out)      # SCN-11：原始段会穿楼、墩立在车行道上，这里换成核过的线位
 
 
 # ---------------------------------------------------------------- 主流程
@@ -1511,7 +1639,7 @@ def main():
     t = LY.smooth_outer(t, RR)
     t = LY.periodic_edge(t, N, H)
     y_ref = float(t[H, H])
-    terr = (t - y_ref).astype(np.float32)
+    terr = site_pad((t - y_ref).astype(np.float32))
     print("路口海拔 %.2f 米, 相对高差 %.1f ~ %.1f" % (y_ref, terr.min(), terr.max()), flush=True)
 
     raw_bid, info = load_buildings(elements)
@@ -1607,7 +1735,11 @@ def main():
     # 地面层：R 地类 / G 路面覆盖率 / B 离楼距离 / A 离路距离（米 × 32，封顶 8 米）
     d_b = chamfer(bid > 0, 8.0)
     d_r = chamfer(cov > 0.5, 8.0)
-    ground = np.stack([land.astype(np.uint8), np.clip(cov * 255, 0, 255).astype(np.uint8),
+    shown = land.copy()      # SCN-11：工地围挡里不是草坪。只改写进数据的地类；props() 还用原来的 land，随机数的次序不变，别处的树不动
+    sx0, sz0, sx1, sz1, _ = SITE_PAD
+    box = shown[sz0 + H:sz1 + H, sx0 + H:sx1 + H]
+    box[box == GREEN] = PAVE
+    ground = np.stack([shown.astype(np.uint8), np.clip(cov * 255, 0, 255).astype(np.uint8),
                        np.clip(d_b * 31.8, 0, 255).astype(np.uint8), np.clip(d_r * 31.8, 0, 255).astype(np.uint8)], axis=-1)
     th = np.clip(np.round(terr * 100 + 5000), 0, 65535).astype("<u2")
     # 与从现成包重烘走同一条路径，保证两种入口的地面网格口径一致。
@@ -1637,8 +1769,7 @@ def main():
             return -1e9
         return float(tops[seg].min())
 
-    nq += ring_geo(geo, bid, tops, bases, core_flag, 2, (704, True))
-    nq += ring_geo(geo, bid, tops, bases, core_flag, 4, (704, False))
+    nq += ring_geo(geo, bid, tops, bases, core_flag)
     print("  外圈", nq, flush=True)
     for b in range(1, n_b):
         if not core_flag[b]:
@@ -1674,6 +1805,8 @@ def main():
         print("认可版带过来：招牌 %d（这次自己算的 %d）、屋顶 %d、树 %d、绿篱 %d" % (
             sum(1 for e in pr["boards"] if old_of[e[0]] > 0), nb0, sum(1 for e in pr["roof"] if old_of[e[0]] > 0),
             sum(1 for e in pr["trees"] if math.hypot(e[0], e[2]) < r_in), sum(1 for e in pr["hedges"] if math.hypot(e[0], e[2]) < r_in)), flush=True)
+    pr["roof"] = roof_unstack(pr["roof"])
+    blades.seat(pr["boards"], lambda x, z: int(bid[int(z + H), int(x + H)]) if 0 <= x + H < N and 0 <= z + H < N else 0)
     pr["elevated"] = elevated(elements, terr, y_ref)
     # 循环世界：道具只留 [-HP, HP) 这一格里的（接缝上的那条大道两头各出一半，折回后正好一套）
     nb_all = sum(len(v) for k, v in pr.items() if k != "elevated")
@@ -1682,6 +1815,7 @@ def main():
     for k in ("boards", "roof"):
         pr[k] = [e for e in pr[k] if LY.in_box(float(e[1]), float(e[3]))]
     print("循环世界：道具 %d → %d（接缝外的去掉）" % (nb_all, sum(len(v) for k, v in pr.items() if k != "elevated")), flush=True)
+    tidy_props(pr, bid, terr)
     named = []
     for el in elements:
         tg = el.get("tags", {})

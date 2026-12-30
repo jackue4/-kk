@@ -22,54 +22,50 @@ const HeroDefs := preload("res://scripts/hero_defs.gd")
 
 ## 开放表（按 lv 排）。字段：
 ##   id | lv | kind：skill 英雄技能 / weapon 兵器（2026-12-03）/ move 操作 / system 主城入口或玩法 / place 去处 / info 只在演出里说一句
-##   title 演出里的大字 | desc 一行说明（手机上一行放得下）| glyph 圆片上的字（技能用英雄触屏键的字，见 glyph_of）
+##   title 演出里的大字 | desc 一行说明（手机上一行放得下）| glyph 圆片上的字（技能写数字 1~4，见 glyph_of）
 ##   btn 触屏上对应的按钮 id（touch_controls.gd 的 BUTTONS；第一次用的引导圈它）| key 桌面键位
 ##   tip 第一次用的引导（手机）| tip_pc（桌面）；没有 tip 的不做引导
 const LIST := [
-	{"id": "skill1", "lv": 1, "kind": "skill", "slot": 0, "title": "技能一", "desc": "空战里放出本命神通", "btn": "shot", "key": "E",
+	{"id": "skill1", "lv": 1, "kind": "skill", "slot": 0, "title": "技能一", "desc": "放出手里兵器的第一招", "btn": "shot", "key": "E",
 	 "tip": "点这里放技能", "tip_pc": "按 E 放技能"},
 	{"id": "dash", "lv": 1, "kind": "move", "title": "闪身", "glyph": "闪", "desc": "瞬间挪开，躲掉来招", "btn": "dash", "key": "Shift",
-	 "tip": "被围住时点「闪」挪开", "tip_pc": "按 Shift 闪身"},
-	{"id": "fly", "lv": 1, "kind": "move", "title": "御剑", "glyph": "飞", "desc": "低空飞行，升限 25 米；往天上飞能找到星球", "btn": "move", "key": "F"},
-	{"id": "guard", "lv": 4, "kind": "move", "title": "护体", "glyph": "御", "desc": "按住挡下攻击；挨打时点一下挣脱", "btn": "guard", "key": "K / 右键",
-	 "tip": "按住「御」挡下攻击", "tip_pc": "按住 K（右键）护体"},
-	{"id": "shenshi", "lv": 4, "kind": "move", "title": "神识", "glyph": "识", "desc": "点小地图一扫，找出宝箱和藏着的敌人", "key": "C",
-	 "tip": "点左上的小地图：神识一扫", "tip_pc": "按 C 神识一扫"},
-	{"id": "inherit", "lv": 7, "kind": "system", "title": "上古传承", "glyph": "果", "desc": "启灵抽传承、图鉴收藏；凡阶传承可以吃下变身", "btn": "fruit", "key": "X",
-	 "tip": "点「果」吃下传承变身", "tip_pc": "按 X 吃下传承"},
+	 "tip": "被围住时点这里挪开", "tip_pc": "按 Shift 闪身"},
+	{"id": "fly", "lv": 1, "kind": "move", "title": "起飞", "glyph": "飞", "desc": "先低空飞，最高 25 米；往天上飞能找到星球", "btn": "move", "key": "F"},
+	{"id": "shenshi", "lv": 4, "kind": "move", "title": "扫描", "glyph": "扫", "desc": "点扫描键一扫，找出宝箱和藏着的敌人", "key": "C",
+	 "tip": "点小地图旁的扫描键，扫一遍", "tip_pc": "按 C 扫一遍"},
+	{"id": "inherit", "lv": 7, "kind": "system", "title": "上古传承", "glyph": "果", "desc": "点右上角「抽传承」抽一枚；凡阶的现在就能变身", "btn": "fruit", "key": "X",
+	 "tip": "长按这里，滑到闪电上：用传承变身", "tip_pc": "按 X 用传承变身"},
+	{"id": "quest", "lv": 7, "kind": "system", "title": "任务", "glyph": "任", "desc": "打开手机接活，做完领星钻"},
 	{"id": "skill2", "lv": 1, "wpn": true, "kind": "skill", "slot": 1, "title": "技能二", "desc": "两招接起来打连段", "btn": "art", "key": "Z",
 	 "tip": "新技能：点这里", "tip_pc": "按 Z 放第二个技能"},
-	{"id": "fly2", "lv": 11, "kind": "info", "title": "御器御风", "glyph": "飞", "desc": "升限升到 80 米，飞得更快"},
-	{"id": "farm", "lv": 11, "kind": "system", "title": "灵田", "glyph": "田", "desc": "主城东边的牌坊门：种异植灵果，收了去坊市卖灵石"},
+	{"id": "fly2", "lv": 11, "kind": "info", "title": "飞得更高", "glyph": "飞", "desc": "最高 80 米，也飞得更快"},
 	{"id": "tier1", "lv": 11, "kind": "info", "title": "灵阶传承", "glyph": "灵", "desc": "灵阶传承可以用了"},
-	{"id": "charge", "lv": 14, "kind": "move", "title": "蓄力重击", "glyph": "攻", "desc": "按住「攻」蓄力，松手打出破防重击", "btn": "attack", "key": "按住 J",
-	 "tip": "按住「攻」不放：蓄力重击", "tip_pc": "按住 J（左键）蓄力重击"},
-	{"id": "shop", "lv": 14, "kind": "system", "title": "坊市", "glyph": "市", "desc": "卖掉战利品换灵石，买灵种和丹药"},
+	{"id": "shop", "lv": 14, "kind": "system", "title": "商店", "glyph": "店", "desc": "道具、装备、剑光都在这儿买；卖东西去备战"},
 	# 2026-12-03 一个主角 + 三把武器：拳一开始就有；剑 / 法诀按等级开放，开了第二把「换」才露出来
-	{"id": "w_sword", "lv": 14, "kind": "weapon", "title": "剑", "glyph": "剑", "desc": "新兵器：点「换」切成剑，长按挑兵器", "btn": "weapon", "key": "2",
-	 "tip": "点「换」切成剑", "tip_pc": "按 2 换剑（1 拳）"},
-	{"id": "fajue", "lv": 17, "kind": "weapon", "title": "法诀", "glyph": "诀", "desc": "新兵器：主城「法诀」排诀链，拿着法诀点「攻」连放", "btn": "weapon", "key": "3",
-	 "tip": "点「换」切成法诀，「攻」放法诀", "tip_pc": "按 3 换法诀，J 放法诀"},
+	{"id": "w_sword", "lv": 14, "kind": "weapon", "title": "剑", "glyph": "剑", "desc": "新兵器：点切换键换成剑，长按挑兵器", "btn": "weapon", "key": "2",
+	 "tip": "点这里切成剑", "tip_pc": "按 2 换剑（1 拳）"},
+	{"id": "fajue", "lv": 17, "kind": "weapon", "title": "魔法", "glyph": "魔", "desc": "新兵器：在备战的武器里排好魔法，点攻击键挨个放", "btn": "weapon", "key": "3",
+	 "tip": "长按挑魔法，再点攻击键放", "tip_pc": "按 3 换魔法，J 放"},
 	{"id": "skill3", "lv": 1, "wpn": true, "kind": "skill", "slot": 2, "title": "技能三", "desc": "", "btn": "summon", "key": "Q",
 	 "tip": "新技能：点这里", "tip_pc": "按 Q 放第三个技能"},
 	{"id": "skill4", "lv": 1, "wpn": true, "kind": "skill", "slot": 3, "title": "技能四", "desc": "", "btn": "ult", "key": "R",
 	 "tip": "新技能：点这里", "tip_pc": "按 R 放第四个技能"},
-	{"id": "clash", "lv": 21, "kind": "move", "title": "飞剑对波", "glyph": "波", "desc": "对手万剑齐发时接住它，连点「攻」压回去"},
-	{"id": "dun", "lv": 21, "kind": "info", "title": "遁光", "glyph": "遁", "desc": "不再受升限，遁速翻倍"},
+	{"id": "clash", "lv": 21, "kind": "move", "title": "飞剑对波", "glyph": "波", "desc": "对手万剑齐发时接住它，连点攻击键压回去"},
+	{"id": "dun", "lv": 21, "kind": "info", "title": "随便飞", "glyph": "速", "desc": "没有高度上限，速度翻倍"},
 	{"id": "tier2", "lv": 21, "kind": "info", "title": "玄阶传承", "glyph": "玄", "desc": "玄阶传承可以用了"},
-	{"id": "arena", "lv": 24, "kind": "system", "title": "擂台", "glyph": "擂", "desc": "主城擂台站上去自动匹配，1v1 切磋"},
-	{"id": "vanish", "lv": 27, "kind": "move", "title": "瞬身", "glyph": "瞬", "desc": "对手出招的一瞬点「御」，闪到它身后", "btn": "guard", "key": "K",
-	 "tip": "按钮亮金圈时点：瞬身", "tip_pc": "对手出招一瞬按 K：瞬身"},
-	{"id": "awaken", "lv": 31, "kind": "move", "title": "觉醒", "glyph": "觉", "desc": "打出觉醒槽，满了点「觉」：四招全换", "btn": "awk", "key": "V",
-	 "tip": "觉醒满了：点「觉」", "tip_pc": "觉醒满了：按 V"},
+	{"id": "arena", "lv": 24, "kind": "system", "title": "擂台", "glyph": "擂", "desc": "站上主城的擂台自动匹配，1v1 比一场"},
+	{"id": "vanish", "lv": 27, "kind": "move", "title": "瞬身", "glyph": "瞬", "desc": "对手出招的一瞬按闪避，闪到它身后", "btn": "dash", "key": "Shift",
+	 "tip": "按钮亮黄圈时点：瞬身", "tip_pc": "对手出招一瞬按 Shift：瞬身"},
+	{"id": "awaken", "lv": 31, "kind": "move", "title": "觉醒", "glyph": "觉", "desc": "打出觉醒槽，满了点觉醒键：四招全换", "btn": "awk", "key": "V",
+	 "tip": "觉醒满了：点这里", "tip_pc": "觉醒满了：按 V"},
 	{"id": "tier3", "lv": 31, "kind": "info", "title": "天阶传承", "glyph": "天", "desc": "天阶传承可以用了（金刚佛掌）"},
-	# 2026-12-10 关卡只留涩谷 / 旧金山 / 试剑台 / 教学场：沙海古墟（老 lv 7）、天工秘所（老 lv 10）两张去处卡跟着星球一起摘掉
+	# 2026-12-10 关卡只留涩谷 / 旧金山 / 试剑台：沙海古墟（老 lv 7）、天工秘所（老 lv 10）两张去处卡跟着星球一起摘掉
 	{"id": "test", "lv": 41, "kind": "place", "title": "试剑台", "glyph": "剑", "desc": "试剑台星球放行"},
 	{"id": "tier4", "lv": 41, "kind": "info", "title": "神阶传承", "glyph": "神", "desc": "神阶传承可以用了（化龙）"},
 ]
 
-## 主城右上角入口 → 开放项（没在这里的入口一开始就有：英雄 / 备战 / 境界）
-const DOCK := {"传承": "inherit", "启灵": "inherit", "图鉴": "inherit", "坊市": "shop", "法诀": "fajue"}
+## 主城右上角入口（hud._dock_add 的 id）→ 开放项。没在这里的（备战）一开始就有；都市计划跟着任务一起开
+const DOCK := {"draw": "inherit", "shop": "shop", "quest": "quest", "season": "quest"}
 ## 传承品阶 → 开放项（凡阶跟着「上古传承」一起开）
 const TIER_ID := ["inherit", "tier1", "tier2", "tier3", "tier4"]
 ## 化龙试用：新号在开放上古传承之前可以吃一次本命化龙
@@ -150,19 +146,19 @@ static func _skill_weapon() -> String:
 	return HeroDefs.weapon_of_hero(Profile.hero())
 
 
-## 「觉醒者 4 级」「共鸣者 1 级」：段位 + 段内第几级（2026-12-10 LV-90：原来是「炼气三层」）
+## 「觉醒者 4 级」「共鸣者 21 级」：段位 + 总等级。段内第几级只在等级页那条进度上写，别处再用就成了两套「几级」
 static func lv_name(l: int) -> String:
 	var r := clampi(int(floorf(float(l - 1) / 10.0)), 0, Realm.LIST.size() - 1)
 	var nm := str(Realm.LIST[r]["name"])
-	return "%s %d 级" % [nm, clampi(l - r * 10, 1, 10)]
+	return "%s %d 级" % [nm, l]
 
 
-## 「筑基二层开放」
+## 「14 级开放」
 static func lock_text(id: String) -> String:
 	var e := entry(id)
 	if _wpn(e):
 		return str(_wx().lock_text(_skill_weapon(), int(e.get("slot", 0))))
-	return "%s开放" % lv_name(lv_of(id))
+	return "%d 级开放" % lv_of(id)
 
 
 ## 这一级开放的东西
@@ -201,7 +197,7 @@ static func skill_id(slot: int) -> String:
 	return "skill%d" % (slot + 1)
 
 
-## 2026-12-17 起看手里那把武器的等级（wx_skill.gd：E Lv1 / Z Lv5 / Q Lv10 / R Lv15）；全开（教学 / 自检）时都开
+## 2026-12-17 起看手里那把武器的等级（wx_skill.gd：E Lv1 / Z Lv5 / Q Lv10 / R Lv15）；全开（自检）时都开
 static func skill_open(slot: int) -> bool:
 	return bool(_wx().slot_open(_skill_weapon(), slot))
 
@@ -225,13 +221,9 @@ static func desc_of(e: Dictionary, hero_id := "") -> String:
 	return str(e.get("desc", ""))
 
 
-static func glyph_of(e: Dictionary, hero_id := "") -> String:
+static func glyph_of(e: Dictionary, _hero_id := "") -> String:
 	if str(e.get("kind", "")) == "skill":
-		var hid := hero_id if hero_id != "" else Profile.hero()
-		var t: Array = HeroDefs.def_of(hid).get("touch", [])
-		var i := int(e.get("slot", 0))
-		if i < t.size():
-			return str(t[i])
+		return str(int(e.get("slot", 0)) + 1)      # 2026-12-22：技能键上的图标就是数字 1~4，开放卡跟着写数字
 	return str(e.get("glyph", "?"))
 
 

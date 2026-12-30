@@ -4,8 +4,10 @@ extends Node
 ## 关卡要有：player / cam / net / font / mobile 这几个字段和 floor_at(x, z, y)。故意不写 class_name。
 
 const MANAGER := "res://scripts/raid_manager.gd"
+const ROOM_MANAGER := "res://scripts/net_v2/room_raid.gd"      # NET-01 联机：世界照单机跑，奖励和背包听服务端
 const Loot := preload("res://scripts/raid_kit/rk_loot.gd")
 const Points := preload("res://scripts/raid_kit/rk_points.gd")
+const Profile := preload("res://scripts/raid_profile.gd")
 
 var level: Node3D = null
 var raid: Node = null
@@ -62,9 +64,13 @@ func _ready() -> void:
 		spawn.y = float(level.call("floor_at", spawn.x, spawn.z, spawn.y + 2.0)) + 0.05
 		var f: Vector2 = geo.call("focus")
 		spawn_yaw = atan2(spawn.x - f.x, spawn.z - f.y)      # 面朝最难的地方（CameraRig：前方 = (-sin yaw, 0, -cos yaw)）
+		# NQ-01 新手任务没毕业：落在当前接头人旁边（scripts/quest/qs_ctl.gd 的 pick_spawn），不走随机出生点
+		get_tree().call_group("newbie_quest", "pick_spawn", self)
 		on_spawn(p)
 	before_manager()
-	raid = (load(MANAGER) as GDScript).new()
+	var nt: Variant = level.get("net")
+	var room: bool = Profile.is_remote() and nt is Object and is_instance_valid(nt) and (nt as Object).has_method("claim")
+	raid = (load(ROOM_MANAGER if room else MANAGER) as GDScript).new()
 	raid.name = "Raid"
 	raid.set("geo", geo)
 	raid.set("level", level)
@@ -109,5 +115,8 @@ func boss_loot(pos: Vector3) -> int:
 	if not running():
 		return 0
 	var b: Dictionary = (geo.get("spec") as Dictionary).get("event_boss", {})
+	if raid.has_method("room_boss_down"):
+		raid.call("room_boss_down", str(b.get("name", "首领")))      # 联机：遗藏由服务端发
+		return 0
 	boss_drops = Loot.event_boss(raid, level, pos, b.get("at", pos), str(b.get("name", "首领")), _rng)
 	return boss_drops

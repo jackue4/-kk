@@ -1,10 +1,23 @@
 class_name TestHall
 extends Node3D
-## 灰白测试大厅：网格地面、尺度参照物、速度参照长廊、空中环、远景方碑。
-## 微缩模型风：柔和暖光 + 柔影 + SSAO + 克制的远景虚化与雾。
+## 训练大厅：晴空下的浅蓝白网格场地、尺度参照物、速度参照长廊、空中环、远景方碑。
+## SCN-12：原来是全游戏最灰的一处（灰底灰雾、没有天），改成和学院大厅同一套正午的天和光，网格照样当尺子用。
 
 const GRID := preload("res://shaders/grid.gdshader")
 const LevelPortal := preload("res://scripts/level_portal.gd")
+## 天用学院大厅那张（主包里就有，不用挂大厅的包），颜色 = ac_daynight.gd 正午那一档；云的噪声借现成的图，不另生成
+const DayNight := preload("res://scripts/academy/ac_daynight.gd")
+const CLOUD_NOISE := preload("res://fx/cine/cine_noise.png")
+const SKY := {"zenith": Color("1a62e2"), "mid": Color("4ea4ff"), "horizon": Color("bde6ff"), "sea_a": Color("f4faff"), "sea_b": Color("b2cdf4"),
+		"cloud_lit": Color("ffffff"), "cloud_mid": Color("dde9fb"), "cloud_dark": Color("a2b9ec"), "sun_col": Color("fffbe8")}
+## 暗部 / 受光（屏幕色）：电脑上由 cel_mode.gd 的 HALL 接管，两处同一组数，改了要一起改
+const SHADE := Color(0.66, 0.75, 0.91)
+const LIT := Color(1.06, 1.04, 1.0)
+const HAZE := Color(0.72, 0.87, 0.99)
+## 网格材质 [底色, 线色, 线的浓度]：地面比方块深一点，人和白色特效站在上面才分得开
+const G_FLOOR := [Color(0.74, 0.80, 0.89), Color(0.34, 0.56, 0.92), 0.5]
+const G_BLOCK := [Color(0.82, 0.85, 0.90), Color(0.45, 0.64, 0.93), 0.45]
+const PAD := Color(0.58, 0.77, 0.97)
 const HALF := 1200.0
 ## Boss 空战区「血河剑冢」：出生点东侧约 170 米的一块圆形场地（练手空地、长廊都不占），见 boss_arena.gd
 const BOSS_ARENA := Vector3(170.0, 0.0, 40.0)
@@ -15,6 +28,8 @@ const PORTAL_POS := Vector3(-42.0, 0.0, 4.0)
 const SPAR_POS := Vector3(-36.0, 0.0, 92.0)
 const SPAR_R := 36.0
 
+# 只给实际进入的试剑台实例判档，预览继续使用公共日光。
+var mobile := false
 var font: Font
 var world_env: WorldEnvironment
 var _mat_floor: ShaderMaterial
@@ -23,9 +38,9 @@ var _mat_accent: StandardMaterial3D
 
 
 func _ready() -> void:
-	_mat_floor = _grid_mat(Color(0.3, 0.31, 0.33), Color(0.82, 0.84, 0.87), 0.6)
-	_mat_block = _grid_mat(Color(0.7, 0.71, 0.73), Color(0.42, 0.44, 0.48), 0.55)
-	_mat_accent = MeshLib.std_mat(Color(0.62, 0.63, 0.65), 0.7)
+	_mat_floor = grid_of(G_FLOOR)
+	_mat_block = grid_of(G_BLOCK)
+	_mat_accent = MeshLib.std_mat(PAD, 0.7)
 	_build_env()
 	_build_floor()
 	_build_props()
@@ -42,6 +57,10 @@ static func _grid_mat(base: Color, line: Color, strength: float) -> ShaderMateri
 	m.set_shader_parameter("line_color", line)
 	m.set_shader_parameter("line_strength", strength)
 	return m
+
+
+static func grid_of(g: Array) -> ShaderMaterial:
+	return _grid_mat(g[0], g[1], g[2])
 
 
 ## 离开大厅（去别的关卡）时摘掉大厅的 WorldEnvironment，回来再挂上
@@ -62,14 +81,30 @@ func _build_env() -> void:
 	we.environment = make_env()
 	add_child(we)
 	world_env = we
-	add_child(make_sun())
+	var sun := make_sun()
+	# 只在本图显式对照 80 米单级联，保留原柔影和开关，确认远处读招后再决定是否启用。
+	if mobile and OS.get_cmdline_user_args().has("--pf09b-single"):
+		apply_trial_shadow(sun)
+	add_child(sun)
+
+
+static func apply_trial_shadow(sun: DirectionalLight3D) -> void:
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_blend_splits = false
+	sun.directional_shadow_max_distance = 80.0
 
 
 static func make_sun() -> DirectionalLight3D:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -38, 0)
-	sun.light_color = Color(1.0, 0.96, 0.9)
-	sun.light_energy = 1.0
+	# 主光 = 受光 − 暗部（算法同学院大厅）。平地的 N·L 是 0.79，除掉它，地面受光正好是 LIT
+	var sl := DayNight.sun_light(LIT, SHADE, false)
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		sl = DayNight.sun_light(LIT, SHADE, true)      # 这一支自带 1.2 倍，差不多正好抵掉 N·L
+	else:
+		sl[1] = float(sl[1]) / 0.79
+	sun.light_color = sl[0]
+	sun.light_energy = sl[1]
 	sun.shadow_enabled = true
 	sun.shadow_blur = 2.2
 	sun.directional_shadow_max_distance = 220.0
@@ -78,12 +113,26 @@ static func make_sun() -> DirectionalLight3D:
 
 static func make_env() -> Environment:
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.5, 0.52, 0.55)
+	var sm := ShaderMaterial.new()
+	sm.shader = DayNight.SH_SKY
+	for k: String in SKY:
+		var c: Color = SKY[k]
+		sm.set_shader_parameter(k, Vector3(c.r, c.g, c.b))
+	sm.set_shader_parameter("cloud_noise", CLOUD_NOISE)
+	sm.set_shader_parameter("cover", 0.48)
+	sm.set_shader_parameter("sun_k", 0.8)
+	sm.set_shader_parameter("sun_dir", Vector3(-0.38, 0.79, 0.49))      # 和 make_sun 的朝向一致
+	var sky := Sky.new()
+	sky.sky_material = sm
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.74, 0.77, 0.82)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_color = SHADE
+	env.ambient_light_energy = 1.0
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	# Bloom 只给线芯留一点点晕，不许把轨迹和周围景物冲成白斑
 	env.glow_enabled = true
 	env.glow_intensity = 0.4
@@ -93,15 +142,13 @@ static func make_env() -> Environment:
 	env.glow_hdr_scale = 1.0
 	env.glow_hdr_luminance_cap = 3.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	env.ssao_enabled = true
-	env.ssao_radius = 1.4
-	env.ssao_intensity = 2.2
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.5, 0.52, 0.55)
-	env.fog_density = 0.0011
+	env.fog_sun_scatter = .001 if OS.has_feature("web") else 0.0      # 和大厅同一套着色器，见 ac_daynight.gd
+	env.fog_light_color = HAZE
+	env.fog_density = 0.0008
+	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
-	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.05
 	return env
 
 
@@ -110,7 +157,7 @@ static func preview_eye() -> Transform3D:
 	return Transform3D(Basis.looking_at(Vector3.LEFT, Vector3.UP), PORTAL_POS + Vector3.UP * LevelPortal.LIFT)
 
 
-## 回程门门心的预览世界：同样的灰环境、网格地面、出生点圆台、尺度方块和一圈远景方碑（不带碰撞、不带敌人）
+## 回程门门心的预览世界：同样的天光、网格地面、出生点圆台、尺度方块和一圈远景方碑（不带碰撞、不带敌人）
 static func make_preview() -> Node3D:
 	var root := Node3D.new()
 	var we := WorldEnvironment.new()
@@ -121,12 +168,12 @@ static func make_preview() -> Node3D:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(HALF * 2.0, HALF * 2.0)
 	floor_mi.mesh = pm
-	floor_mi.material_override = _grid_mat(Color(0.3, 0.31, 0.33), Color(0.82, 0.84, 0.87), 0.6)
+	floor_mi.material_override = grid_of(G_FLOOR)
 	root.add_child(floor_mi)
-	var block := _grid_mat(Color(0.7, 0.71, 0.73), Color(0.42, 0.44, 0.48), 0.55)
+	var block := grid_of(G_BLOCK)
 	var pad := MeshInstance3D.new()
 	pad.mesh = _cyl_mesh(3.0, 0.06)
-	pad.material_override = MeshLib.std_mat(Color(0.62, 0.63, 0.65), 0.7)
+	pad.material_override = MeshLib.std_mat(PAD, 0.7)
 	pad.position.y = 0.03
 	root.add_child(pad)
 	var boxes: Array[AABB] = [AABB(Vector3(-22.5, 0, 13.5), Vector3.ONE), AABB(Vector3(-16.5, 0, 13.0), Vector3.ONE * 2.0),
@@ -210,7 +257,7 @@ func _label(text: String, pos: Vector3, size := 1.0, flat := false) -> void:
 	l.font = font
 	l.font_size = 96
 	l.pixel_size = 0.006 * size
-	l.modulate = Color(0.15, 0.16, 0.18)
+	l.modulate = Color(0.13, 0.22, 0.42)
 	l.outline_size = 0
 	l.position = pos
 	if flat:
@@ -259,10 +306,11 @@ func _build_corridor() -> void:
 		z += 40.0
 
 	var ring_mat := StandardMaterial3D.new()
-	ring_mat.albedo_color = Color(0.95, 0.96, 0.98)
+	# 白环压在白墙、白云前面看不见，换成金黄
+	ring_mat.albedo_color = Color(0.98, 0.70, 0.22)
 	ring_mat.emission_enabled = true
-	ring_mat.emission = Color(0.9, 0.95, 1.0)
-	ring_mat.emission_energy_multiplier = 0.35
+	ring_mat.emission = Color(1.0, 0.66, 0.18)
+	ring_mat.emission_energy_multiplier = 0.25
 	var tm := TorusMesh.new()
 	tm.inner_radius = 9.0
 	tm.outer_radius = 10.2
@@ -314,7 +362,7 @@ func _build_monoliths() -> void:
 	add_child(mmi)
 
 
-## 血河剑冢：暗赤网格圆台 + 一圈赤色界线（踏进去就开打）+ 中心阵纹 + 外围十二根高柱（柱顶赤灯）
+## 血河剑冢：赤色网格圆台 + 一圈赤色界线（踏进去就开打）+ 中心阵纹 + 外围十二根高柱（柱顶赤灯）
 ## + 插在地上的残剑；出生点东侧地面写一行指路字，沿途一串地标
 func _build_boss_arena() -> void:
 	var c := BOSS_ARENA
@@ -325,7 +373,8 @@ func _build_boss_arena() -> void:
 	glow.emission_energy_multiplier = 1.4
 	var disc := MeshInstance3D.new()
 	disc.mesh = _cyl_mesh(BOSS_R, 0.04)
-	disc.material_override = _grid_mat(Color(0.25, 0.2, 0.22), Color(0.66, 0.3, 0.32), 0.6)
+	# 中等深浅：周围地面变亮了，黑红的一大块会像个洞；太浅又衬不出赤色弹幕
+	disc.material_override = _grid_mat(Color(0.60, 0.40, 0.48), Color(0.92, 0.54, 0.58), 0.6)
 	disc.position = c + Vector3(0, 0.02, 0)
 	add_child(disc)
 	for r: Vector2 in [Vector2(BOSS_R - 0.6, BOSS_R), Vector2(21.0, 21.5), Vector2(9.0, 9.35)]:

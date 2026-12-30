@@ -195,27 +195,13 @@ static func boss_level(t: int, want: int) -> int:
 	return clampi(want, LV_PER_REALM * t + 1, LV_PER_REALM * t + LV_PER_REALM)
 
 
-## 越深东西越值钱
-const DEPTH_VALUE := 0.8
-const DEPTH_LUCK := 1.0            # 越深掉落品阶的运气越好（加在 roll_tier 的加成上）
+## 越深掉落品阶的运气越好（加在 roll_tier 的加成上）。售价只看产地档位，见 zone_rank
+const DEPTH_LUCK := 1.0
 
 
-static func value_mult(depth: float) -> float:
-	return 1.0 + DEPTH_VALUE * clampf(depth, 0.0, 1.0)
-
-
-## 材料（能晶 / 异植）的价值再乘多少（2026-12-11）：21~50 级一带一种材料，每带 ×4 上下、带内再涨到 ×1.8；51~90 级四个段位共用第五种，
-## 原来整段只涨 ×1.8——这里补成和前面一样：每个段位 ×MAT_RANK_G、段位内 ×1.8（已经除掉了掉落处另乘的 value_mult）
-const MAT_RANK_G := 4.0
-
-
-static func mat_k(ri: int, depth: float) -> float:
-	if ri < 4:
-		return 1.0
-	var lv := mob_level(ri, depth)
-	var rank := realm_of(lv)
-	var t := float(lv - 1 - rank * LV_PER_REALM) / float(LV_PER_REALM - 1)
-	return pow(MAT_RANK_G, float(rank - realm_of(int(Data.REGIONS[4]["lv"])))) * (1.0 + DEPTH_VALUE * t) / value_mult(depth)
+## 这里出的异植和能晶按第几档卖（1 到 9，ECON-V4）
+static func zone_rank(ri: int, depth: float) -> int:
+	return realm_of(mob_level(ri, depth)) + 1
 
 
 # ---------- 杀怪修为（2026-12-04 起杀一只当场进修为；变量 / 函数名还叫 insight「心得」，是老名字） ----------

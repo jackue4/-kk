@@ -8,13 +8,17 @@ extends Node3D
 ## - 氛围：每 0.5 秒从 world.mat_bldg 抄同名参数（时段、亮窗、招牌亮度、受光分档），同 cu_sites._sync_tower_mat。
 ## - 电脑玻璃反射：只在非手机档且 Forward+ 时，路口放一个 ReflectionProbe（拍一次，昼夜换档时重拍），只照精品楼（reflection_mask），
 ##   地面 / 人 / 特效都不吃；着色器只在玻璃像素降粗糙度、给一点高光（细腻、不油腻）。`--city-hero-refl=off` 关掉反射。
-## 贴图（hr_trim / hr_sign / hr_sign2 / hr_sign3 / hr_shop，手机用 _s 小号）从内容包取，缺了就走着色器里的兜底（纯色 / 第一页 / 通用店面），不影响进图。
+## 招牌、楼面、店内陈列都走地图包。96 层招牌按烘焙 UV 取样，街店与普通楼共用橱窗图册。
 ## 故意不写 class_name。
 
+const CentreIndex := preload("res://scripts/city_harbor/distance_mesh.gd")
+const CityArt := preload("res://scripts/city_harbor/palette.gd")
 const McData := preload("res://scripts/city_machi/mc_data.gd")
 const SH := preload("res://shaders/city_hero/hr_bldg.gdshader")
 const SH_DK := preload("res://shaders/city_hero/hr_bldg_dk.gdshader")
+const CityLite := preload("res://scripts/city/city_lite.gd")
 const PACK := "map_shibuya"
+const WALK_MAPS := ["walk_shop", "walk_sign", "walk_poster"]
 const D_FAR := 420.0             # 电脑档：精细网格画到这么远，再远换 lo
 const MARGIN := 20.0             # 远近切换的回差
 const HERO_BIT := 1 << 16        # 第 17 层：精品楼（反射探针只照这一层）
@@ -30,6 +34,8 @@ var hr: McData
 var mobile := false
 var mat: ShaderMaterial          # 平时
 var mat_dk: ShaderMaterial       # DK 变体（挨打的那块换上）
+var mat_solid: ShaderMaterial    # 实墙和玻璃，不带镂空判断（PF-184，只有 Windows 原生端有）
+var _all: Array[ShaderMaterial] = []      # 参数要一起改的几份材质
 var meshes: Array[MeshInstance3D] = []
 var probe: ReflectionProbe = null
 var refl_on := false
@@ -75,9 +81,13 @@ func setup(lv: Node3D, sliced := false) -> bool:
 		pre = await _prefetch(tree)
 		if not is_instance_valid(lv) or not lv.is_inside_tree():
 			return false
-	_make_mats()
+	# PF-182：联机房黑幕盖严时一帧多干一点，少让几帧
+	var room: int = preload("res://scripts/city/city_baked.gd").slice_us(lv)
+	await _make_mats(tree if sliced and room > 0 else null)
 	pre.clear()
-	var cap := 2000 if mobile else 4000
+	if not is_instance_valid(lv) or not lv.is_inside_tree():
+		return false
+	var cap := maxi(2000 if mobile else 4000, room)
 	var ts := Time.get_ticks_usec()
 	if hr.head.has("cells"):
 		# 第二期起：烘焙时已经按 128 米格子并好（hero.bin 放 l，hero_d.bin 放 d）。手机 / 网页每格一块 l；
@@ -89,6 +99,21 @@ func setup(lv: Node3D, sliced := false) -> bool:
 			if not FileAccess.file_exists(dp) or not hd.open(dp):
 				push_warning("[city-hero] %s 读不出来，电脑档也只用远景网格" % dp)
 				hd = null
+		# 星灯街按原有格号、楼号离线分块，合入完好楼，继承拆楼与复原路径。
+		var covers: Dictionary = world.get_meta(&"hb_furniture", {})
+		var walk := McData.new()
+		var extra := {}
+		var content := lv.get_node_or_null("/root/Content")
+		var path := str(content.call("file_path", PACK, "data/walk.bin")) if content != null else ""
+		if not path.is_empty() and walk.open(path):
+			for part: Dictionary in walk.head.get("cells", []):
+				extra[str(part["k"])] = part
+		# 仅在晴湾低档，合并相邻同材质的完好格。保留每个顶点上的 DK 楼号和层号。
+		var centre := CentreIndex.new()
+		if mobile:
+			centre.open(lv,"hb_spans.bin")
+		var combine := mobile and centre.has_prefix("hero_")
+		var grouped := {}
 		for c: Variant in hr.head.get("cells", []):
 			if not c is Dictionary:
 				continue
@@ -96,19 +121,61 @@ func setup(lv: Node3D, sliced := false) -> bool:
 			var k := str(e.get("k", ""))
 			var tl := _tables(str(e.get("lo", "")))
 			var td := _tables(str(e.get("d", "")), hd) if hd != null else []
+			if covers.has(k+"l"):
+				_move_covers(tl,covers[k+"l"])
+			if covers.has(k+"d"):
+				_move_covers(td,covers[k+"d"])
+			if extra.has(k):
+				var row: Dictionary = extra[k]
+				for lod: String in ["lo", "d"]:
+					var target: Array = td if lod == "d" else tl
+					if target.is_empty():
+						continue
+					var addition := _tables(str(row.get(lod, "")), walk)
+					if not addition.is_empty():
+						_append(target, addition)
 			if not td.is_empty():
 				stats["tris_d"] += _tris(td)
-				_add_mi(_mesh(td), "H%s_d" % k, 0.0, D_FAR if not tl.is_empty() else 0.0)
+				_add_split(td, "H%s_d" % k, 0.0, D_FAR if not tl.is_empty() else 0.0)
 			if not tl.is_empty():
 				stats["tris_l"] += _tris(tl)
-				_add_mi(_mesh(tl), "H%s_l" % k, D_FAR if not td.is_empty() else 0.0, 0.0)
+				if combine:
+					var group := "c%d_%d" % [clampi(int(k.get_slice("_",0).substr(1)),-1,1),clampi(int(k.get_slice("_",1)),-1,1)]
+					if not grouped.has(group):
+						grouped[group] = tl
+					else:
+						_append(grouped[group],tl)
+				else:
+					_add_split(tl, "H%s_l" % k, D_FAR if not td.is_empty() else 0.0, 0.0)
 			stats["cells"] = int(stats.get("cells", 0)) + 1
 			if sliced and tree != null and Time.get_ticks_usec() - ts > cap:
 				await tree.process_frame
 				ts = Time.get_ticks_usec()
 				if not is_instance_valid(lv) or not lv.is_inside_tree():
 					return false
+		for group: String in grouped:
+			if sliced and tree!=null and meshes.size()%2==0:
+				await tree.process_frame
+				if not is_instance_valid(lv) or not lv.is_inside_tree():
+					centre.close()
+					return false
+				ts=Time.get_ticks_usec()
+			var t: Array = grouped[group]
+			var ranges := centre.indices("hero_"+group,t[0],t[5])
+			_add_mi(_mesh(t,ranges),"H%s_l" % group,0.0,0.0)
+			if sliced and tree != null and Time.get_ticks_usec()-ts > cap:
+				await tree.process_frame
+				ts = Time.get_ticks_usec()
+				if not is_instance_valid(lv) or not lv.is_inside_tree():
+					centre.close()
+					return false
+		centre.close()
+		stats["spans"] = centre.applied
+		stats["cut"] = centre.saved
 		stats["blds"] = (hr.head.get("blds", []) as Array).size()
+		walk.close()
+		if not extra.is_empty():
+			print("[street] market cells ", extra.size())
 		if hd != null:
 			hd.close()
 	else:
@@ -168,27 +235,57 @@ func setup(lv: Node3D, sliced := false) -> bool:
 
 # ---------- 材质 ----------
 
-func _make_mats() -> void:
+## tree 非空时拼第二遍着色器和抄参数名单各让一帧，它们一步要十几到几十毫秒
+func _make_mats(tree: SceneTree = null) -> void:
 	_src = world.get("mat_bldg") as ShaderMaterial
 	var bdata: Variant = world.get("_bdata_tex")
+	var center: Variant = (world.get("mat_bldg") as ShaderMaterial).get_shader_parameter("hb_center")
 	var srgb := RenderingServer.get_current_rendering_method() != "gl_compatibility"
 	var tt := Time.get_ticks_usec()
-	var trim := _tex(_trim_rels(), "TextureLayered") as TextureLayered
-	var sign := _tex(_sign_rels(), "Texture2D") as Texture2D
-	var sign2 := _tex(_sign2_rels(), "Texture2D") as Texture2D       # 招牌第二页（没有 = 着色器退回第一页同一格）
-	var sign3 := _tex(_sign3_rels(), "Texture2D") as Texture2D       # 招牌第三页（第三轮；没有 = 着色器换第一页同类的格）
-	var shop := _tex(_shop_rels(), "TextureLayered") as TextureLayered   # 店面按店种的室内贴图数组（第三轮；没有 = 退回 hr_trim 第 10 层）
+	var trim := _tex(["textures/hb_metal.png"], "TextureLayered") as TextureLayered
+	var sign := _tex(["textures/hb_neon.png"], "TextureLayered") as TextureLayered
+	var shop := _tex(["textures/hb_parlor.png"], "TextureLayered") as TextureLayered
+	var maps := {}
+	for key: String in WALK_MAPS:
+		var tex := _tex(["textures/hb_" + key + ".webp"], "Texture2D") as Texture2D
+		if tex != null:
+			maps[key] = tex
 	stats["tex_ms"] = float(Time.get_ticks_usec() - tt) / 1000.0
 	stats["trim"] = "%d²×%d" % [trim.get_width(), trim.get_layers()] if trim != null else "缺（纯色）"
-	stats["sign"] = "%d²" % sign.get_width() if sign != null else "缺（纯色）"
-	stats["sign2"] = "%d²" % sign2.get_width() if sign2 != null else "缺（用第一页）"
-	stats["sign3"] = "%d²" % sign3.get_width() if sign3 != null else "缺（用第一页）"
-	stats["shop"] = "%d²×%d" % [shop.get_width(), shop.get_layers()] if shop != null else "缺（通用店面）"
+	for j in 3:
+		stats["sign" if j == 0 else "sign%d" % (j+1)] = "%d×%d×32" % [sign.get_width(),sign.get_height()] if sign != null and sign.get_layers() >= (j+1)*32 else "缺"
+	stats["shop"] = "%d×%d×%d" % [shop.get_width(), shop.get_height(), shop.get_layers()] if shop != null else "缺（通用店面）"
 	mat = ShaderMaterial.new()
-	mat.shader = SH
+	mat.shader = CityLite.pick(SH)
 	mat_dk = ShaderMaterial.new()
-	mat_dk.shader = SH_DK
-	for m: ShaderMaterial in [mat, mat_dk]:
+	mat_dk.shader = CityLite.pick(SH_DK)
+	_all = [mat, mat_dk]
+	if hd_split():
+		mat_solid = ShaderMaterial.new()
+		mat_solid.shader = load("res://shaders/city_hero/hr_bldg_solid.gdshader") as Shader
+		_all.append(mat_solid)
+	# 手机档的实墙不带 discard，栏杆和招牌挂在 next_pass 里再画一遍。挨打后换成 mat_dk，那份自己带镂空，不用第二遍
+	if tree != null:
+		await tree.process_frame
+	var holes := CityLite.cut_of(mat.shader)
+	if holes != null:
+		var mat_cut := ShaderMaterial.new()
+		mat_cut.shader = holes
+		mat.next_pass = mat_cut
+		_all.append(mat_cut)
+	for m: ShaderMaterial in _all:
+		CityLite.join(m)
+		preload("res://scripts/city_harbor/finish.gd").dress(m)
+		for key: String in maps:
+			m.set_shader_parameter(key, maps[key])
+		m.set_shader_parameter("walk_on", maps.size() == WALK_MAPS.size())
+		var echo: Variant = _src.get_shader_parameter("hb_echo")
+		if echo != null:
+			m.set_shader_parameter("hb_echo",echo)
+			m.set_shader_parameter("hb_echo_m",.5)
+		if center != null:
+			m.set_shader_parameter("hb_center",center)
+			m.set_shader_parameter("hb_center_on",1.0)
 		if bdata != null:
 			m.set_shader_parameter("bdata", bdata)
 		m.set_shader_parameter("srgb_in", srgb)
@@ -196,20 +293,16 @@ func _make_mats() -> void:
 			m.set_shader_parameter("hr_trim", trim)
 		m.set_shader_parameter("trim_on", 1.0 if trim != null else 0.0)
 		if sign != null:
-			m.set_shader_parameter("hr_sign", sign)
-		m.set_shader_parameter("sign_on", 1.0 if sign != null else 0.0)
-		if sign2 != null:
-			m.set_shader_parameter("sign2_tex", sign2)
-		m.set_shader_parameter("sign2_on", sign2 != null)
-		if sign3 != null:
-			m.set_shader_parameter("sign3_tex", sign3)
-		m.set_shader_parameter("sign3_on", sign3 != null)
+			m.set_shader_parameter("neon", sign)
+		m.set_shader_parameter("sign_on", 1.0 if sign != null and sign.get_layers() == 96 else 0.0)
 		if shop != null:
 			m.set_shader_parameter("shop_tex", shop)
 		m.set_shader_parameter("shop_on", shop != null)
 		m.set_shader_parameter("refl_k", refl_base if refl_on else 0.0)
 	# 和城里的楼同名的参数（氛围 / 亮窗 / 受光分档）
-	if _src != null and _src.shader != null:
+	if tree != null:
+		await tree.process_frame
+	if is_instance_valid(_src) and _src.shader != null:
 		var theirs := {}
 		for u: Dictionary in _src.shader.get_shader_uniform_list():
 			theirs[str(u["name"])] = true
@@ -220,37 +313,28 @@ func _make_mats() -> void:
 	_sync()
 
 
-func _trim_rels() -> Array:
-	return ["textures/hr_trim_s.png"] if mobile else ["textures/hr_trim.png", "textures/hr_trim_s.png"]
-
-
-func _sign_rels() -> Array:
-	return ["textures/hr_sign_s.png"] if mobile else ["textures/hr_sign.png", "textures/hr_sign_s.png"]
-
-
-func _sign2_rels() -> Array:
-	return ["textures/hr_sign2_s.png"] if mobile else ["textures/hr_sign2.png", "textures/hr_sign2_s.png"]
-
-
-func _sign3_rels() -> Array:
-	return ["textures/hr_sign3_s.png"] if mobile else ["textures/hr_sign3.png", "textures/hr_sign3_s.png"]
-
-
-func _shop_rels() -> Array:
-	return ["textures/hr_shop_s.png"] if mobile else ["textures/hr_shop.png", "textures/hr_shop_s.png"]
-
-
-## 电脑上两张大图（4096² 的 Basis 转码要几百毫秒）先在后台线程载，载完放进资源缓存，_make_mats 再取就是现成的；
-## 网页没有线程，照旧同步取（手机档是 _s 小号）。返回载好的资源（拿着它们，别让缓存放掉）
+## 单线程每帧只预取一张，桌面异步并行。保留引用到材质接手。
 func _prefetch(tree: SceneTree) -> Array:
 	var out: Array = []
+	var files: Array = []
+	for file: String in ["hb_metal", "hb_neon", "hb_parlor"]:
+		files.append([["textures/" + file + ".png"], "TextureLayered"])
+	for key: String in WALK_MAPS:
+		files.append([["textures/hb_" + key + ".webp"], "Texture2D"])
 	if OS.has_feature("web") or not OS.has_feature("threads"):
+		for pair: Array in files:
+			var pic := _tex(pair[0], pair[1])
+			if pic != null:
+				out.append(pic)
+				await tree.process_frame
+				if not is_instance_valid(level) or not level.is_inside_tree():
+					return out
 		return out
 	var want: Array = []
-	for pair: Array in [[_trim_rels(), "TextureLayered"], [_sign_rels(), "Texture2D"], [_sign2_rels(), "Texture2D"], [_sign3_rels(), "Texture2D"],
-			[_shop_rels(), "TextureLayered"]]:
-		for rel: String in pair[0]:
-			var p := "res://content/%s/%s" % [PACK, rel]
+	for pair: Array in files:
+		for name: String in pair[0]:
+			var rel := CityArt.pick(name)
+			var p := "res://content/%s/%s" % [CityArt.owner(rel), rel]
 			if ResourceLoader.exists(p):
 				if ResourceLoader.load_threaded_request(p, str(pair[1])) == OK:
 					want.append(p)
@@ -272,18 +356,28 @@ func _prefetch(tree: SceneTree) -> Array:
 
 func _tex(rels: Array, hint: String) -> Resource:
 	var content: Node = level.get_node_or_null("/root/Content")
-	for rel: String in rels:
-		var p := "res://content/%s/%s" % [PACK, rel]
+	for name: String in rels:
+		# 手机包里只有 _s 小图。照大图名查会当成缺图，招牌、墙面、店面全退成纯色
+		var rel := CityArt.pick(name)
+		var p := "res://content/%s/%s" % [CityArt.owner(rel), rel]
 		if not ResourceLoader.exists(p):
 			continue
 		var r: Resource = null
 		if content != null and bool(content.call("is_ready", PACK)):
-			r = content.call("load_res", PACK, rel, hint) as Resource
+			r = CityArt.fetch(content, rel, hint) as Resource
 		if r == null:
 			r = load(p)
 		if r != null:
 			return r
 	return null
+
+
+## 只在首次截断和复原时重新绑定，避免等待下一次半秒调色。
+func bind_cut_height(limits: Texture2D) -> void:
+	for m: ShaderMaterial in _all:
+		if m:
+			m.set_shader_parameter("hb_limits",limits)
+			m.set_shader_parameter("hb_cuts",limits!=null)
 
 
 ## 城里的楼材质被氛围改了参数：抄过来
@@ -292,9 +386,9 @@ func _sync() -> void:
 		return
 	for n: String in _sync_names:
 		var v: Variant = _src.get_shader_parameter(n)
-		if v != null and v != mat.get_shader_parameter(n):
-			mat.set_shader_parameter(n, v)
-			mat_dk.set_shader_parameter(n, v)
+		if (v != null or n == "hb_limits") and v != mat.get_shader_parameter(n):
+			for m: ShaderMaterial in _all:
+				m.set_shader_parameter(n, v)
 
 
 # ---------- 网格 ----------
@@ -371,7 +465,30 @@ static func _append(acc: Array, t: Array) -> void:
 	acc[5] = p5
 
 
-static func _mesh(t: Array) -> ArrayMesh:
+## 仅对随路缘图复核过的铸铁盖定位。检查合批版本、区间与首尾坐标。
+static func _move_covers(t: Array, mark: Array) -> void:
+	if t.is_empty() or mark.size() != 2:
+		return
+	var pos: PackedVector3Array = t[0]
+	if pos.size() != int(mark[0]):
+		return
+	for run: Array in mark[1]:
+		var first := int(run[0])
+		var end := first + int(run[1])
+		if first < 0 or end > pos.size() or first >= end:
+			continue
+		var from := Vector2(float(run[2]),float(run[3]))
+		var a := pos[first]
+		var b := pos[end-1]
+		if Vector2(a.x,a.z).distance_to(from) > .39 or Vector2(b.x,b.z).distance_to(from) > .39:
+			continue
+		var shift := Vector3(float(run[4]),float(run[5]),float(run[6]))
+		for i in range(first,end):
+			pos[i] += shift
+	t[0] = pos
+
+
+static func _mesh(t: Array, distances: Dictionary = {}) -> ArrayMesh:
 	var a: Array = []
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = t[0]
@@ -381,8 +498,50 @@ static func _mesh(t: Array) -> ArrayMesh:
 	a[Mesh.ARRAY_COLOR] = t[4]      # 别用 CUSTOM0：网页档的 8 位自定义通道只读得出红色
 	a[Mesh.ARRAY_INDEX] = t[5]
 	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], distances)
 	return m
+
+
+## PF-184：带 discard 的着色器，影子和深度那两遍每个像素都要跑贴图才知道画不画。要镂空的只有栏杆（15 层）和招牌（100～105 层），
+## 原生端把它们拆成另一块网格，实墙用不带 discard 的那份。GTX 1050 Ti 上省 1.8～2 毫秒，画面不变
+func hd_split() -> bool:
+	return not mobile and not OS.has_feature("web") and bool((load("res://scripts/pc/pc_bake.gd") as GDScript).call("on"))
+
+
+func _add_split(t: Array, nm: String, begin: float, end: float) -> void:
+	if mat_solid == null:
+		_add_mi(_mesh(t), nm, begin, end)
+		return
+	var layer: PackedVector2Array = t[3]
+	var from: PackedInt32Array = t[5]
+	var solid := PackedInt32Array()
+	var remap := {}
+	var part: Array = [PackedVector3Array(), PackedVector3Array(), PackedVector2Array(), PackedVector2Array(), PackedColorArray(), PackedInt32Array()]
+	var run := 0      # 连着的实墙整段抄，不逐个塞
+	for i in range(0, from.size(), 3):
+		var l := int(layer[from[i]].y + 0.5)
+		if l != 15 and (l < 100 or l > 105):
+			continue
+		if i > run:
+			solid.append_array(from.slice(run, i))
+		run = i + 3
+		for j in range(i, i + 3):
+			var v := from[j]
+			if not remap.has(v):
+				remap[v] = remap.size()
+				for c in 5:
+					part[c].append(t[c][v])
+			part[5].append(remap[v])
+	if run > 0:
+		solid.append_array(from.slice(run))
+	if not remap.is_empty():
+		_add_mi(_mesh(part), nm + "_cut", begin, end)
+	if run == 0 or not solid.is_empty():
+		_add_mi(_mesh([t[0], t[1], t[2], t[3], t[4], solid if run > 0 else from]), nm, begin, end)
+		meshes[-1].material_override = mat_solid
+		# 远近换档按包围盒中心量距离：镂空那块也用整格的盒子，两块才在同一处换
+		if not remap.is_empty():
+			meshes[-2].custom_aabb = meshes[-1].mesh.get_aabb()
 
 
 ## begin / end = 可见距离（0 = 不限）
@@ -496,8 +655,8 @@ func _probe_tick() -> void:
 		rain = float(((up as Object).get("rain") as Object).get("k"))
 	var rk := refl_base * lerpf(1.0, 0.5, clampf(rain, 0.0, 1.0))      # 雨夜玻璃反射照常但更弱
 	if not is_equal_approx(float(mat.get_shader_parameter("refl_k")), rk):
-		mat.set_shader_parameter("refl_k", rk)
-		mat_dk.set_shader_parameter("refl_k", rk)
+		for m: ShaderMaterial in _all:
+			m.set_shader_parameter("refl_k", rk)
 	if _probe_key.x < -1.0:
 		_probe_key = key
 		return

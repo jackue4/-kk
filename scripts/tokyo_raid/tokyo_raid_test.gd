@@ -101,8 +101,11 @@ func _run() -> void:
 	var sp: Vector3 = level.call("spawn_point")
 	var sl := int(geo.call("level_at", sp.x, sp.z))
 	_check(sl >= 41 and sl <= 46 and Vector2(player.global_position.x - sp.x, player.global_position.z - sp.z).length() < 6.0, "出生在港区外缘 %s（%d 级的地方）" % [str(sp), sl])
-	var mt: Dictionary = geo.call("map_tex", player.global_position)
-	_check(mt.get("tex") is Texture2D, "小地图底图 %s 米见方" % str(mt.get("span", "?")))
+	# 这个入口（tt_boot）直接挂关卡，没走准备内容包那一步，自己补上再等底图
+	get_node("/root/Content").call("ensure", "map_tokyo_tower")
+	await _wait(2.0)
+	var sheet: RefCounted = preload("res://scripts/worldmap/map_host.gd").current.sheet
+	_check(sheet.ready, "地图底图（%s 米）" % str((sheet.rect as Rect2).size))
 	await m.call("_shot", "tkr_%s_spawn" % tag)
 	# 飞到出口高度：搜打撤进行中不该离开
 	var gone := [false]

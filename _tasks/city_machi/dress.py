@@ -64,10 +64,24 @@ class Dress:
     def put(s, nm, x, z, yaw=0.0, sc=1.0, y=None, dy=0.0, sx=1.0, tint=None, kind=None):
         src = s.T.get(nm) or s.P.get(nm)
         if src is None: s.miss[nm] = s.miss.get(nm, 0) + 1; return
+        if y is None and nm in s.SMALL:
+            q = s.stoop(x, z, .45 if nm == "trash_net" else 0)
+            if q is None: return
+            x, z = q
         y = (s.h(x, z) if y is None else y) + dy; s.inst.setdefault(nm, []).append((x, y, z, yaw, sc, sx, tint)); g = src.get("g") or src["lods"][0]; c, d = np.cos(yaw), np.sin(yaw); R = lambda p: (c * p[0] * sc * sx + d * p[2] * sc + x, p[1] * sc + y, -d * p[0] * sc * sx + c * p[2] * sc + z)
         for a, b, e, w, h, dd, ya, h2 in getattr(g, "solids", []): q = R((a, b, e)); s.solids.append([*q, w * sc * sx, h * sc, dd * sc, ya + yaw, h2 * sc])
         for l in getattr(g, "lamps", []): s.lamps.append([nm, *R(l)])
         return R
+    SMALL = {"pot_big", "planter_flower", "aboard", "bicycle_a", "bicycle_b", "pot_shelf", "stool_red", "pot_olive", "crates", "pot_terracotta", "umbrella_stand", "scooter_red", "pot_round", "parcels", "bench_wood", "planks", "trash_net", "cone", "motorcycle"}
+    def stoop(s, x, z, e=0):
+        """坡街店前的平台、门口的台阶（Site.doorsteps）占着的地方：压着平台的小件挪到平台外的步道上，压着台阶的、大件（e = 多留的边）不放（SCN-11）→ 新位置 / None"""
+        for k in ("t", "s"):
+            for a, b, yaw, hw, hd, kd in s.site(x, z).stoops:
+                c, sn = np.cos(yaw), np.sin(yaw); dx, dz = x - a, z - b; u = c * dx - sn * dz; v = sn * dx + c * dz
+                if kd != k or abs(u) > hw + .36 + e or abs(v) > hd + .35 + e: continue
+                if k == "s" or e: return None
+                v = hd + .45; x, z = a + c * u + sn * v, b - sn * u + c * v
+        return x, z
     def house(s, l):
         M = s.cat.get(l["b"])
         if M is None: s.miss[l["b"]] = s.miss.get(l["b"], 0) + 1; return

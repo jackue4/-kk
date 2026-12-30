@@ -141,54 +141,81 @@ static func _ease(u: float, kind: int) -> float:
 	return u
 
 
-## 在 hero.animate() 之后调用
+## 在 hero.animate() 之后调用。关节的转角都是一读一写（每帧十几个人都走这里）
 func apply(dt: float) -> void:
 	var k := 1.0 - exp(-18.0 * dt)
 	w_up = lerpf(w_up, w_up_target, k)
 	w_leg = lerpf(w_leg, w_leg_target, k)
+	var h := hero
 	if w_up < 0.002 and w_leg < 0.002:
-		hero.position = Vector3.ZERO
+		if h.position != Vector3.ZERO:
+			h.position = Vector3.ZERO
 		return
 	var p := cur
 	var u := w_up
 	var lg := w_leg
-	var upr := Vector3(-float(p["ln"]), float(p["tw"]), float(p["tl"]))
-	hero.upper.rotation = Vector3(0.0, hero.upper.rotation.y, 0.0).lerp(upr, u)
-	var inv := hero.upper.basis.inverse()
+	var tw := float(p["tw"])
+	var ln := float(p["ln"])
+	var upper := h.upper
+	upper.rotation = Vector3(0.0, upper.rotation.y, 0.0).lerp(Vector3(-ln, tw, float(p["tl"])), u)
+	var inv := upper.basis.inverse()
 	var qr := (inv * Basis(p["ar"] as Quaternion)).get_rotation_quaternion()
 	var ql := (inv * Basis(p["al"] as Quaternion)).get_rotation_quaternion()
-	hero.arm_r.quaternion = hero.arm_r.quaternion.slerp(qr, u)
-	hero.arm_l.quaternion = hero.arm_l.quaternion.slerp(ql, u)
+	h.arm_r.quaternion = h.arm_r.quaternion.slerp(qr, u)
+	h.arm_l.quaternion = h.arm_l.quaternion.slerp(ql, u)
 	# 头始终看向前方：抵消上身扭转与前倾
-	hero.head.rotation.y = lerpf(hero.head.rotation.y, -float(p["tw"]) * 0.75 + float(p["hd"]), u)
-	hero.head.rotation.x = lerpf(hero.head.rotation.x, float(p["ln"]) * 0.45, u)
+	var r := h.head.rotation
+	r.y = lerpf(r.y, -tw * 0.75 + float(p["hd"]), u)
+	r.x = lerpf(r.x, ln * 0.45, u)
+	h.head.rotation = r
 
 	# 屈肘：前臂绕肘向前收
-	hero.fore_r.rotation.x = lerpf(hero.fore_r.rotation.x, float(p["er"]), u)
-	hero.fore_l.rotation.x = lerpf(hero.fore_l.rotation.x, float(p["el"]), u)
+	r = h.fore_r.rotation
+	r.x = lerpf(r.x, float(p["er"]), u)
+	h.fore_r.rotation = r
+	r = h.fore_l.rotation
+	r.x = lerpf(r.x, float(p["el"]), u)
+	h.fore_l.rotation = r
 
 	var ll: float = p["ll"]
 	var lr: float = p["lr"]
 	var lz: float = p["lz"]
-	hero.leg_l.rotation.x = lerpf(hero.leg_l.rotation.x, ll, lg)
-	hero.leg_r.rotation.x = lerpf(hero.leg_r.rotation.x, lr, lg)
-	hero.leg_l.rotation.z = -lz * lg
-	hero.leg_r.rotation.z = lz * lg
+	r = h.leg_l.rotation
+	r.x = lerpf(r.x, ll, lg)
+	r.z = -lz * lg
+	h.leg_l.rotation = r
+	r = h.leg_r.rotation
+	r.x = lerpf(r.x, lr, lg)
+	r.z = lz * lg
+	h.leg_r.rotation = r
 	# 两腿张开时髋部随之下沉：摆得更开的那条腿伸直踩地，另一条腿屈膝把脚也落到地面（一维 IK）；
 	# ak = 0 的姿势（空战）直接用给定的屈膝 kl / kr
-	var amax := maxf(absf(ll), absf(lr))
-	var drop := leg * (1.0 - cos(amax)) + leg * (1.0 - cos(lz))
+	var drop := 0.0
 	var ak: float = p["ak"]
-	var kl := lerpf(float(p["kl"]), _knee(ll, leg * cos(amax)), ak)
-	var kr := lerpf(float(p["kr"]), _knee(lr, leg * cos(amax)), ak)
-	hero.shin_l.rotation.x = lerpf(hero.shin_l.rotation.x, -kl, lg)
-	hero.shin_r.rotation.x = lerpf(hero.shin_r.rotation.x, -kr, lg)
-	hero.foot_l.rotation.x = lerpf(hero.foot_l.rotation.x, (kl - ll) * ak - float(p["ft"]), lg)
-	hero.foot_r.rotation.x = lerpf(hero.foot_r.rotation.x, (kr - lr) * ak - float(p["ft"]), lg)
-	hero.position = Vector3(0.0, (float(p["hop"]) - drop * ak) * lg, 0.0)
-	hero.skirt.rotation.y = float(p["tw"]) * 0.3 * lg
+	var kl := float(p["kl"])
+	var kr := float(p["kr"])
+	if ak != 0.0:
+		var amax := maxf(absf(ll), absf(lr))
+		drop = leg * (1.0 - cos(amax)) + leg * (1.0 - cos(lz))
+		kl = lerpf(kl, _knee(ll, leg * cos(amax)), ak)
+		kr = lerpf(kr, _knee(lr, leg * cos(amax)), ak)
+	var ft := float(p["ft"])
+	r = h.shin_l.rotation
+	r.x = lerpf(r.x, -kl, lg)
+	h.shin_l.rotation = r
+	r = h.shin_r.rotation
+	r.x = lerpf(r.x, -kr, lg)
+	h.shin_r.rotation = r
+	r = h.foot_l.rotation
+	r.x = lerpf(r.x, (kl - ll) * ak - ft, lg)
+	h.foot_l.rotation = r
+	r = h.foot_r.rotation
+	r.x = lerpf(r.x, (kr - lr) * ak - ft, lg)
+	h.foot_r.rotation = r
+	h.position = Vector3(0.0, (float(p["hop"]) - drop * ak) * lg, 0.0)
+	h.skirt.rotation.y = tw * 0.3 * lg
 
-	holder.global_basis = hero.global_basis * Basis(p["bl"] as Quaternion)
+	holder.global_basis = h.global_basis * Basis(p["bl"] as Quaternion)
 
 
 ## 大腿前摆 a 时，要让脚底落在髋下 h 处需要屈膝多少（够不着就伸直）

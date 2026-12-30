@@ -84,26 +84,34 @@ var _mdir := Vector3.ZERO             # 龙头最近几帧的位移（指数平�
 var _drv_prev := Vector3.INF
 
 
-func _init() -> void:
+# 正式龙会在两种外观间切换，保留四张材质。预热的两条龙各只画一种，避免构造另一对后直接释放。
+enum WarmLook { BOTH, SOLID, GHOST }
+
+
+func _init(warm_look := WarmLook.BOTH) -> void:
 	_pts.resize(N)
 	_ups.resize(N)
 	_loc_p.resize(N)
 	_loc_u.resize(N)
-	_solid = ShaderMaterial.new()
-	_solid.shader = SH_SOLID
-	_solid.set_shader_parameter("tex_albedo", TEX)
-	_solid.set_shader_parameter("tex_emis", TEX_E)
-	_line = ShaderMaterial.new()
-	_line.shader = SH_LINE
-	_solid.next_pass = _line
-	_ghost_d = ShaderMaterial.new()
-	_ghost_d.shader = SH_DEPTH
-	_ghost_c = ShaderMaterial.new()
-	_ghost_c.shader = SH_GHOST
-	_ghost_c.set_shader_parameter("tex_albedo", TEX)
-	_ghost_c.set_shader_parameter("tex_emis", TEX_E)
-	_ghost_c.render_priority = 1
-	_ghost_d.next_pass = _ghost_c
+	if warm_look != WarmLook.GHOST:
+		_solid = ShaderMaterial.new()
+		_solid.shader = SH_SOLID
+		_solid.set_shader_parameter("tex_albedo", TEX)
+		_solid.set_shader_parameter("tex_emis", TEX_E)
+		_line = ShaderMaterial.new()
+		_line.shader = SH_LINE
+		_solid.next_pass = _line
+	if warm_look != WarmLook.SOLID:
+		_ghost_d = ShaderMaterial.new()
+		_ghost_d.shader = SH_DEPTH
+		_ghost_c = ShaderMaterial.new()
+		_ghost_c.shader = SH_GHOST
+		_ghost_c.set_shader_parameter("tex_albedo", TEX)
+		_ghost_c.set_shader_parameter("tex_emis", TEX_E)
+		_ghost_c.render_priority = 1
+		_ghost_d.next_pass = _ghost_c
+	if warm_look == WarmLook.GHOST:
+		_ghost = 0.35
 	_mi = MeshInstance3D.new()
 	_mi.name = "DragonMesh"
 	_mi.mesh = MESH
@@ -123,6 +131,11 @@ func _ready() -> void:
 
 
 func _all_mats() -> Array[ShaderMaterial]:
+	# 预热也走正式的长度、透明度设置，不能把空缺的另一对传给参数循环。
+	if _solid == null:
+		return [_ghost_d, _ghost_c]
+	if _ghost_d == null:
+		return [_solid, _line]
 	return [_solid, _line, _ghost_d, _ghost_c]
 
 
@@ -447,16 +460,19 @@ func _apply_look() -> void:
 	_mi.material_override = _ghost_d if g else _solid
 	_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if g or Vfx.lite else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var a := 1.0 if _aw else 0.0
-	_solid.set_shader_parameter("aw", a)
-	_solid.set_shader_parameter("rim_col", SPIRIT_AW if _aw else SPIRIT)
-	_solid.set_shader_parameter("rim_k", 0.9 if _aw else 0.55)
-	_solid.set_shader_parameter("emis_k", 1.6 if _aw else 2.0)      # 2026-11-26 复审：2.4 把金身刷平（流光 / 碎闪在着色器里另加）
-	_line.set_shader_parameter("line_color", LINE_AW if _aw else LINE)
-	_ghost_c.set_shader_parameter("aw", a)
-	_ghost_c.set_shader_parameter("ghost", _ghost)
-	_ghost_c.set_shader_parameter("spirit", SPIRIT_AW if _aw else SPIRIT)
-	_ghost_c.set_shader_parameter("rim_col", SPIRIT_AW_RIM if _aw else SPIRIT_RIM)
-	_ghost_c.set_shader_parameter("glow", 1.9 if _aw else 1.6)
+	# 仅给实际创建的材质写入同一套配色，固定灵体不再先按实体初始化一遍。
+	if _solid != null:
+		_solid.set_shader_parameter("aw", a)
+		_solid.set_shader_parameter("rim_col", SPIRIT_AW if _aw else SPIRIT)
+		_solid.set_shader_parameter("rim_k", 0.9 if _aw else 0.55)
+		_solid.set_shader_parameter("emis_k", 1.6 if _aw else 2.0)      # 2026-11-26 复审：2.4 把金身刷平（流光 / 碎闪在着色器里另加）
+		_line.set_shader_parameter("line_color", LINE_AW if _aw else LINE)
+	if _ghost_c != null:
+		_ghost_c.set_shader_parameter("aw", a)
+		_ghost_c.set_shader_parameter("ghost", _ghost)
+		_ghost_c.set_shader_parameter("spirit", SPIRIT_AW if _aw else SPIRIT)
+		_ghost_c.set_shader_parameter("rim_col", SPIRIT_AW_RIM if _aw else SPIRIT_RIM)
+		_ghost_c.set_shader_parameter("glow", 1.9 if _aw else 1.6)
 	if _mi_saddle != null:
 		_mi_saddle.material_override = _mi.material_override
 		_mi_saddle.cast_shadow = _mi.cast_shadow

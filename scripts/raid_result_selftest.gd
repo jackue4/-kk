@@ -1,7 +1,7 @@
 extends "res://scripts/xiu_map_selftest.gd"
 ## 撤离成功结算页的自检（2026-12-04，raid_result_fx.gd）：`-- --result-test [--touch]`（main.gd 的探针表 load 这个脚本），打印 [xiu] 各项，
 ## 截图 _shots/preview/rst_*.jpg。正常开机到主城 → 进涩谷（测试存档，结丹）→ 把修为调到差一点升级 → 杀几只（真流程记修为）→
-## 背包塞几件（有重复的）、记几份传承材料 → 撤离（直接结算 _finish(true)）：
+## 背包塞几件（有重复的）→ 撤离（直接结算 _finish(true)）：
 ##   1 背景拍到了、下面的界面层藏了
 ##   2 逐段截图：标题 / 数字在滚 / 跨级 / 格子一个个出来 / 放完
 ##   3 放完：数字 = 本局修为、条 = 存档、跨了级（升级弹出过）、格子数 = 合并后的种数、重复的写了 ×N
@@ -41,7 +41,7 @@ func _steps() -> void:
 	await wait(0.6)
 	var r := int(player.realm_idx)
 	# 修为调到本境界第一级、差一只首领就升级（结算页要演一次跨级）
-	var lv_a := r * 3 + 1
+	var lv_a := r * Prog.LV_PER_REALM + 1
 	var est := float(mgr.call("kill_exp", Prog.REALM_MOB_LV[r], 14.0, int(mgr.get("here_ri"))))
 	Profile.set_cult(lv_a, maxf(Prog.xp_need(lv_a) - est * 0.6, 0.0))
 	mgr.call("_sync_cult")
@@ -65,17 +65,17 @@ func _steps() -> void:
 	for it: Dictionary in loot:
 		bag.append(it)
 	bag.append((loot[0] as Dictionary).duplicate(true))
-	# 传承材料 / 碎片：记账（不占背包）
-	mgr.call("_inh_book", {"kind": InhDefs.KIND_MAT, "id": "shougu", "n": 3}, true)
-	mgr.call("_inh_book", {"kind": InhDefs.KIND_SHARD, "tier": 2, "n": 2}, true)
 	var want_cards := 0
+	var want_dup := 0
 	var keys := {}
 	for it: Dictionary in bag:
 		var key := "%s|%d|%s" % [str(it.get("name", "")), int(it.get("tier", 0)), str(it.get("kind", ""))]
 		if not keys.has(key):
-			keys[key] = true
+			keys[key] = 0
 			want_cards += 1
-	want_cards += 2
+		keys[key] = int(keys[key]) + 1
+		if int(keys[key]) == 2:
+			want_dup += 1
 	# 传承熟练：化龙 Lv5，本局攒了够升到 Lv6 的熟练（Lv6 解锁第三招）→ 结算页多一行
 	InhStore.grant(INH_ID, 5, 0, true)
 	var ilv0 := InhStore.lv(INH_ID)
@@ -84,7 +84,7 @@ func _steps() -> void:
 	player.fruit.set("run_exp", {INH_ID: igain})
 	var hud: Node = mgr.get("hud")
 	var lv_end := int(mgr.get("lv"))
-	say("  本局修为 %s（Lv.%d → Lv.%d），背包 %d 件（%d 种）+ 兽骨 ×3 + 玄阶碎片 ×2" % [Prog.short_num(ins), lv_a, lv_end, bag.size(), keys.size()])
+	say("  本局修为 %s（Lv.%d → Lv.%d），背包 %d 件（%d 种）" % [Prog.short_num(ins), lv_a, lv_end, bag.size(), keys.size()])
 	# ---------- 撤离 ----------
 	mgr.call("_finish", true)
 	var fx: Node = null
@@ -163,7 +163,7 @@ func _steps() -> void:
 	for d: Dictionary in cards:
 		if int((d["node"] as Node).get("n")) > 1:
 			dup += 1
-	check("收获格子：同名叠起来", cards.size() == want_cards and int(fx.get("cards_shown")) == want_cards and dup >= 3,
+	check("收获格子：同名叠起来", cards.size() == want_cards and int(fx.get("cards_shown")) == want_cards and dup == want_dup and dup >= 1,
 			"%d 格（应 %d），出来了 %d 格，带 ×N 的 %d 格" % [cards.size(), want_cards, int(fx.get("cards_shown")), dup])
 	await wait(0.6)
 	await _shot("g_hint")

@@ -1,10 +1,15 @@
 extends Node3D
 
 const Motion := preload("res://scripts/net_v2/motion.gd")
+const Sync := preload("res://scripts/net_v2/sync.gd")
 const Search := preload("res://scripts/raid_search.gd")
-const Raid := preload("res://scripts/raid_manager.gd")
-const Director := preload("res://scripts/city_boss/cb_director.gd")
 const Truce := preload("res://scripts/boss_aid/ba_truce.gd")
+const Inh := preload("res://scripts/inherit/inherit_defs.gd")
+const Econ := preload("res://scripts/economy/econ_rules.gd")
+const Profile := preload("res://scripts/raid_profile.gd")
+const Sfx := preload("res://scripts/sfx.gd")
+const Quests := preload("res://scripts/dailyquest/dq_data.gd")
+const Season := preload("res://scripts/season/sp_data.gd")
 # 东京没有周期边界，不能把城外的阵或掉落折到玩家身边。
 var wrap_period := Motion.CITY_WRAP
 var avatar: Node3D
@@ -32,13 +37,13 @@ func _notices(msg: Dictionary, ended: bool) -> void:
 			_result_view = null
 		_dismissed = false
 		if msg.get("feed") is Dictionary:
-			if not is_instance_valid(_feed):
-				_feed = Feed.new()
-				var fonts := Theme.new()
-				fonts.default_font = Feed.VK.body()
-				_feed.theme = fonts
-				_tip.get_parent().add_child(_feed)
-			_feed.receive(msg.feed)
+			_feed_ui().receive(msg.feed)
+			if int(msg.feed.level) > _lv:
+				_lv = int(msg.feed.level)
+				_reprice()
+			if not msg.feed.copies.is_empty():
+				_pack_ui().gain_copies(msg.feed.copies)
+				Sfx.play("ui_unlock", -6.0)
 		return
 	if is_instance_valid(_feed):
 		_feed.queue_free()
@@ -51,6 +56,16 @@ func _notices(msg: Dictionary, ended: bool) -> void:
 		add_child(_result_view)
 		_result_view.dismissed.connect(_dismiss, CONNECT_ONE_SHOT)
 		_result_view.present(summary)
+
+
+func _feed_ui() -> Feed:
+	if not is_instance_valid(_feed):
+		_feed = Feed.new()
+		var fonts := Theme.new()
+		fonts.default_font = Feed.VK.body()
+		_feed.theme = fonts
+		_tip.get_parent().add_child(_feed)
+	return _feed
 
 
 func _dismiss() -> void:
@@ -69,6 +84,8 @@ var _duel_id := -1
 var _duel_birth := -1
 var _duel_start := -1
 var _gates := {}
+var _exits: Array = []      # 同一份名单给小地图和世界地图用
+var _lv := 0                # 局内升到的级。付费阵按当前级收费，存档那份可能晚一步
 var _bridge_notice := ""
 const LairView := preload("res://scripts/net_v2/lair_view.gd")
 var _lair: LairView
@@ -81,8 +98,9 @@ func _ready() -> void:
 	# 单改锚点会保留原来的绝对位置，导致左半段出屏、右半段被小地图遮住。
 	# 用视口宽度居中，给两侧的地图和功能键留白，休战倒计时变长也不偏移。
 	_tip.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_tip.offset_left = 180
-	_tip.offset_right = -180
+	_tip.offset_left = 310      # 小地图 200 + 背包钮那一列（raid_bag.gd）
+	_tip.offset_right = -310
+	_tip.grow_horizontal = Control.GROW_DIRECTION_BOTH      # 字太长时往两边撑，不偏
 	_tip.offset_top = 30
 	_tip.offset_bottom = 66
 	_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -106,6 +124,8 @@ func _remove(key: String) -> void:
 	_tags.erase(key)
 	entries.erase(key)
 	_next.erase(key)
+	_loot.erase(key)
+	_listed.erase(key)
 
 
 func _put(key: String, pos: Vector3, text: String, col: Color) -> void:
@@ -116,6 +136,7 @@ func _put(key: String, pos: Vector3, text: String, col: Color) -> void:
 		tag.font_size = 34
 		tag.outline_size = 8
 		tag.pixel_size = 0.009
+		tag.visibility_range_begin = 5.5      # 落在人和镜头中间的不写：糊在屏幕底下，近处的有卡片
 		add_child(tag)
 		_tags[key] = tag
 	tag.text = text
@@ -125,7 +146,7 @@ func _put(key: String, pos: Vector3, text: String, col: Color) -> void:
 
 # 显示推进和按下使用同一份对手与受控起点。只验证按下会导致下一帧撤掉等待取样的按键。
 func brawl_ready(round_id: int, sync: RefCounted, start: int) -> bool:
-	return _duel_id >= 40 and round_id > 0 and rid == round_id and start == _duel_start and not _dead \
+	return _duel_id >= Sync.PLAYERS and round_id > 0 and rid == round_id and start == _duel_start and not _dead \
 			and bool(sync.call("matches_birth", _duel_id, _duel_birth))
 
 
@@ -152,7 +173,7 @@ func _duel(msg: Dictionary, tick: int) -> void:
 	for v: Variant in [pair.get("id"), pair.get("incarnation"), pair.get("u"), proof.get("start")]:
 		if typeof(v) not in [TYPE_FLOAT, TYPE_INT] or not is_finite(float(v)):
 			return
-	if pair.id < 40 or pair.id >= 940 or pair.incarnation <= 0 or pair.incarnation > 9007199254740991 \
+	if pair.id < Sync.PLAYERS or pair.id >= Sync.ACTORS or pair.incarnation <= 0 or pair.incarnation > 9007199254740991 \
 			or int(pair.id) != pair.id or int(pair.incarnation) != pair.incarnation or int(proof.start) != proof.start \
 			or proof.start < 0 or proof.start > tick or tick - proof.start >= 64 or pair.u < 0.0 or pair.u > 1.0:
 		return
@@ -178,6 +199,49 @@ func bag_open() -> bool:
 	return _bag_ui != null and _bag_ui.bag_open()
 
 
+# 房间首帧只需两条标签文案，放在视图内格式化，避免同步编译本地搜打撤和涩谷首领整条依赖。
+# 常驻服由结算器决定终局。本机只更新显示，不调用本地收包、复活或计奖。
+static func room_summary(msg: Dictionary, count: int) -> String:
+	if msg.get("result") == "dead":
+		return "倒下了 · 等着再起来"
+	if msg.get("result") == "out":
+		return "撤离成功 · 战利品已结算"
+	return "正在撤离" if msg.get("gate") else ""      # 血量、背包件数别处都有，这里不再写一遍
+
+
+# 只把本人投影中已签发的清单转成提示，不从胜利动画计算参与或生成遗藏。
+static func room_loot(drop: Dictionary) -> String:
+	if drop.get("chest"):
+		return "战利品 · 靠近领取"
+	if drop.get("fajue"):
+		return "魔法"
+	if copy_of(drop) != "":
+		return ""      # 名字写在图标下面，见 _put_copy
+	if drop.get("extras"):
+		return "魔法"
+	return "战利品 ×%d" % (drop.get("items", []) as Array).size()
+
+
+# 地上这一堆是不是一份传承，是就返回编号。房间把每一份单独放一堆，不和别的混。
+static func copy_of(drop: Dictionary) -> String:
+	for extra: Dictionary in drop.get("extras", []):
+		if extra.get("kind") == "copy":
+			return str(extra.id)
+	return ""
+
+
+# 传承的图标、光圈和名字挂在标签下面，挪位置、远了隐藏、撤掉都跟着标签走。
+func _put_copy(key: String, id: String) -> void:
+	var tag: Label3D = _tags[key]
+	if tag.get_child_count() > 0:
+		return
+	# 用到才读，免得没有掉落的场子也带上整套掉落模型
+	var pk: Node3D = (load("res://scripts/raid_pickup.gd") as GDScript).new()
+	pk.set("item", Inh.copy_item(id))
+	pk.position = Vector3.DOWN * 1.3
+	tag.add_child(pk)
+
+
 # 恢复必须从空投影开始。撤回只影响本轮显示，未获新增量前不猜测拾取成功。
 func receive(kind: String, msg: Dictionary) -> bool:
 	if int(msg.get("recoveryId", 0)) != rid or rid <= 0:
@@ -195,30 +259,43 @@ func receive(kind: String, msg: Dictionary) -> bool:
 			_remove(key)
 		for row: Dictionary in msg.add + msg.update:
 			entries[row.key] = row
+			_loot.erase(row.key)
+			_listed.erase(row.key)
 			var site := str(row.key).begins_with("site:")
-			var style := Search.room_site(row.data) if site else {"text": Director.room_loot(row.data), "color": Color.GOLD}
+			var style := Search.room_site(row.data) if site else {"text": room_loot(row.data), "color": Color.GOLD}
 			_put(row.key, Vector3(row.x, row.y, row.z), style.text, style.color)
+			var copy := "" if site else copy_of(row.data)
+			if copy != "":
+				_put_copy(row.key, copy)
+		if _state >= 0:
+			_nearby(_state)      # 捡走的、刚落地的不等下一份状态，卡片马上跟着变
 	elif kind == "game:raid-state" and tick > _state:
 		_state = tick
+		Quests.note_live(msg.get("quest"))      # 局内本人档不随击杀下发，任务进度搭这一包
+		Season.note_live(msg.get("tasks"))
 		var ended := float(msg.hp) <= 0 or msg.get("result") != null
 		# 再起沿用恢复轮号，新局不会发旧局撤回包，须在终局清空旧掉落与拾取等待。
 		if ended and not _dead:
 			for key: String in entries.keys():
 				_remove(key)
 			bag = []
+		if ended and _bag_ui != null:
+			_bag_ui.clear_copies()
+			_bag_ui.show_loot([])
 		if ended and bag_open():
 			_bag_ui.toggle_bag()
 		_dead = ended
 		# 只有同恢复轮、步号递增的状态能推进提示和结算。
 		_notices(msg, ended)
-		_tip.text = Raid.room_summary(msg, bag.size())
+		_tip.text = room_summary(msg, bag.size())
 		if not ended and msg.has("exit"):
 			_tip.text += " %d%%" % roundi(float(msg.exit) * 100.0)
 		elif not ended and msg.get("poor") == true:
-			_tip.text += "   灵石不够，开不了灵石阵"
+			_tip.text = (_tip.text + "   " + _poor()).strip_edges()
 		# 别人在撤离，小地图上闪一下。名单由房间给，没有就清空。
 		var map := RaidBag._map()
 		if map != null:
+			map.set("_extracts", _exits)      # 名单没变时房间不重发，小地图又可能比名单晚建，所以每次都给
 			var rows: Array = msg.get("alarms", []) if not ended and msg.get("alarms") is Array else []
 			map.set("pings", rows.filter(func(p: Variant) -> bool: return p is Array and p.size() == 3).map(
 					func(p: Array) -> Array: return [Vector3(float(p[0]), float(p[1]), float(p[2])), 0, 1.0]))
@@ -259,41 +336,141 @@ func receive(kind: String, msg: Dictionary) -> bool:
 			_nearby(tick)
 			return false
 		var seen := {}
+		var exits: Array = []
 		for gate: Dictionary in msg.gates:
 			if not gate.active:
 				continue
 			var key := "gate:" + str(gate.id)
 			seen[key] = true
 			var pos: Array = gate.position
-			# 镇守阵是独立撤离点，不应把它标成需要灵石的常规阵。
+			# 镇守阵是独立撤离点，不应把它标成要付信用点的常规阵。
 			var boss_gate: bool = gate.kind == "boss"
-			var label := "镇守阵" if boss_gate else ("灵石撤离阵" if gate.kind == "paid" else ("破界符阵" if gate.kind == "rune" else "撤离阵"))
+			var label := "镇守阵" if boss_gate else (_paid_label() if gate.kind == "paid" else ("破界符阵" if gate.kind == "rune" else "撤离阵"))
 			_put(key, Vector3(pos[0], pos[1], pos[2]), label, Color.GOLD if boss_gate else Color.AQUAMARINE)
+			exits.append({"id": str(gate.id), "pos": Vector3(pos[0], pos[1], pos[2]), "kind": str(gate.kind), "name": label})
 		for key: String in _gates:
 			if not seen.has(key):
 				_remove(key)
 		_gates = seen
+		_exits = exits
 		_nearby(tick)
 	return false
 
 
-# 每次低频状态只尝试一个最近可见物，服务端再次检查高度、距离、保护期和仓容。
+func _paid_price() -> int:
+	return Econ.paid_exit_price(maxi(Profile.lv(), _lv))
+
+
+func _paid_label() -> String:
+	return "付费撤离阵 · %d 信用点" % _paid_price()
+
+
+# 阵的名单没变时房间不重发，跨档涨价要自己把已经摆好的牌子改掉。
+func _reprice() -> void:
+	for row: Dictionary in _exits:
+		if row.kind == "paid":
+			row.name = _paid_label()
+			var tag := _tags.get("gate:" + str(row.id)) as Label3D
+			if tag != null:
+				tag.text = row.name
+
+
+func _poor() -> String:
+	return "还差 %d 信用点，开不了付费撤离阵" % maxi(_paid_price() - Profile.lingshi(), 1)
+
+
+# 2026-12-29 用户定：近处的掉落列成拾取卡，点卡或按 T 才捡，和单机一样。能不能捡、装不装得下仍由房间判。
+# 不占背包的（传承份数、法诀）没有卡，照旧走近自己收，每份状态只请求最近的一件。
+const RETRY := 20               # 请求发出去多少步没结果就当没成，卡片再露出来
+var _loot := {}                 # 掉落的键 → 补好名字和价钱的物品
+var _want: Array[String] = []   # 点过、还没发出去的
+var _listed := {}               # 已经有卡片（或正在请求）的：头顶不再飘「战利品」，不然捡之前一直糊在人身上
+var _quota := 8.0               # 房间一秒收 8 个拾取、最多攒 12 个（loot.ts 的 pickRate），一叠多的匀着发
+var _quota_at := 0
+
+
+func loot_items(key: String) -> Array:
+	if not entries.has(key):
+		return []
+	if not _loot.has(key):
+		var out: Array = []
+		for raw: Dictionary in (entries[key] as Dictionary).data.get("items", []):
+			var it := RaidBag.loot_item(raw)
+			if not it.is_empty():
+				out.append(it)
+		_loot[key] = out
+	return _loot[key]
+
+
+func pick_drops(keys: Array) -> void:
+	for key: String in keys:
+		if entries.has(key) and not _want.has(key):
+			_want.append(key)
+	_send_picks(_state)
+	_nearby.call_deferred(_state)      # 卡片正在响应点击，不能当场拆掉
+
+
+func _send_picks(tick: int) -> void:
+	_quota = minf(8.0, _quota + float(maxi(tick - _quota_at, 0)) * 0.35)
+	_quota_at = tick
+	while not _want.is_empty() and _quota >= 1.0:
+		var key: String = _want.pop_front()
+		if entries.has(key) and transport != null and transport.call("pick", rid, entries[key].data.id):
+			_next[key] = tick + RETRY
+			_quota -= 1.0
+
+
+func say(text: String) -> void:
+	_feed_ui().push(text, func(_n: int) -> String: return "[b][color=#ff8a73]%s[/color][/b]" % text, 1, "chest")
+
+
 func _nearby(tick: int) -> void:
 	if not is_instance_valid(avatar):
 		return
+	if _dead:
+		_want.clear()
 	var best := ""
 	var dist := INF
+	var near: Array = []
+	var listed := {}
 	for key: String in _tags:
 		var tag: Label3D = _tags[key]
 		tag.global_position = Motion.nearest(tag.global_position, avatar.global_position, wrap_period)
 		var d := tag.global_position - Vector3.UP * 1.3 - avatar.global_position
 		var d2 := d.x * d.x + d.z * d.z
 		tag.visible = d2 < 90.0 * 90.0 or key.begins_with("gate:")
-		if _dead or not key.begins_with("drop:") or int(_next.get(key, 0)) > tick:
+		if _dead or not key.begins_with("drop:") or d2 > 17.64:
+			continue
+		if int(_next.get(key, 0)) > tick or _want.has(key):
+			listed[key] = true
 			continue
 		var row: Dictionary = entries[key].data
-		if d2 < dist and d2 < (17.64 if row.get("chest") else 12.96) and absf(d.y) < 5 and float(row.get("readyAt", 0)) <= tick * 50:
+		var reach := 17.64 if row.get("chest") else 12.96
+		if float(row.get("readyAt", 0)) > tick * 50:
+			continue
+		if not loot_items(key).is_empty():
+			if d.length_squared() < reach:      # 房间按三维距离验，头顶脚下够不着的不列
+				near.append([d.length_squared(), key])
+				listed[key] = true
+		elif d2 < dist and d2 < reach and absf(d.y) < 5:
 			dist = d2
 			best = key
-	if best != "" and transport != null and transport.call("pick", rid, entries[best].data.id):
-		_next[best] = tick + 20
+	for key: String in _listed:
+		if not listed.has(key):
+			_tags[key].text = room_loot(entries[key].data)
+	for key: String in listed:
+		if not _listed.has(key):
+			_tags[key].text = ""
+	_listed = listed
+	if best != "":
+		_want.append(best)
+	_send_picks(tick)
+	if near.is_empty() and _bag_ui == null:
+		return
+	near.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	var list: Array = []
+	for n: Array in near:
+		var items := loot_items(n[1])
+		for i in items.size():
+			list.append([n[1], i if entries[n[1]].data.get("chest") else -1, items[i]])
+	_pack_ui().show_loot(list)

@@ -687,7 +687,7 @@ func _tick(dt: float) -> void:
 	# 架势
 	if _stance != "":
 		_st_t += dt
-		if air.state != air.A.GUARD:
+		if air.state != air.A.PARRY:
 			_stance_end(false, "cut")      # 被抓 / 闪现 / 出手：架势散了
 		elif _st_t >= _st_dur:
 			_stance_end(true, "time")
@@ -1699,7 +1699,7 @@ func _stance_end(full: bool, why := "") -> void:
 		_mand.call("finish", false)
 	_mand = null
 	_beads("orbit")
-	if full and air.state == air.A.GUARD:
+	if full and air.state == air.A.PARRY:
 		air._to_idle()
 
 
@@ -1725,8 +1725,8 @@ func hurt_hook(src: Node3D, info: Dictionary) -> Dictionary:
 	var heavy := bool(info.get("heavy", false))
 	var dmg := float(info.get("dmg", 8.0))
 	var dir: Vector3 = info.get("dir", -air._fwd())
-	if _stance != "" and air.state == air.A.GUARD:
-		# 投技 / 带破防的近身重手：直接破架（照常结算 —— 这会儿还在护体里，破防的那一下就是护体被破）
+	if _stance != "" and air.state == air.A.PARRY:
+		# 投技 / 带破防的近身重手：直接破架（照常结算：破防的那一下架不住，照常受击）
 		if grab or (bool(info.get("brk", false)) and not ranged):
 			if _stance == "bell":
 				_stance_end(false, "break")

@@ -148,7 +148,7 @@ func _loot_steps() -> void:
 	var picks := 0
 	for pk4: Variant in spilled:
 		if not is_instance_valid(pk4) or str((pk4.get("item") as Dictionary).get("kind", "")).begins_with("inh_"):
-			continue      # 传承材料 / 碎片走到跟前自己吸过来，下面一起等
+			continue      # 功法走到跟前自己吸过来，下面一起等
 		if k == 0:
 			# 第一件：人站到它跟前 1.3 米再拾（看「离得很近先让开一步」）
 			var q4 := (pk4 as Node3D).global_position
@@ -201,12 +201,12 @@ func _loot_steps() -> void:
 	await wait(0.75)
 	await _shot("3_feed_merge")
 
-	# ---- 4 怪死了掉的单件（_drop_item）：同样弹出来、弧线落地；传承材料落稳后自己吸过来化光圈 ----
+	# ---- 4 怪死了掉的单件（_drop_item）：同样弹出来、弧线落地；功法落稳后自己吸过来化光圈 ----
 	var dp := player.global_position + Vector3(-1.4, 0.0, -1.0)
 	var a1: int = int(orb.get("n_arrived"))
 	var it_g: Dictionary = Items.herb(0)
 	mgr.call("_drop_item", dp, it_g, 0.5)
-	mgr.call("_drop_item", dp, (load("res://scripts/inherit/inherit_defs.gd") as GDScript).call("mat_item", "shougu", 2), 0.45)
+	mgr.call("_drop_item", dp, (load("res://scripts/fajue/fj_world.gd") as GDScript).call("item_of", {"k": "item", "id": "seek"}), 0.45)
 	var drops: Array = (mgr.get("_pickups") as Array).slice(-2)
 	var flying := 0
 	for d0: Variant in drops:
@@ -220,7 +220,7 @@ func _loot_steps() -> void:
 		if is_instance_valid(d1) and d1.get("item") == it_g and not bool(d1.get("_air")):
 			var q1 := (d1 as Node3D).global_position
 			herb_ok = absf(q1.y - _fy(q1.x, q1.z, q1.y + 1.0)) < 0.3 and Vector2(q1.x - dp.x, q1.z - dp.z).length() > 0.5
-	check("单件掉落也弹出来落地、传承材料自己吸过来", flying == 2 and herb_ok and int(orb.get("n_arrived")) - a1 >= 1,
+	check("单件掉落也弹出来落地、功法自己吸过来", flying == 2 and herb_ok and int(orb.get("n_arrived")) - a1 >= 1,
 			"刚掉时在飞 %d / 2，灵草落稳在旁边 %s，吸过来的光圈 %d" % [flying, str(herb_ok), int(orb.get("n_arrived")) - a1])
 
 	# ---- 5 品阶光柱（2026-12-14 重做，scripts/loot_beam.gd）：稀有 / 史诗 / 传说各掉一件 + 一只箱子，落稳后光柱都立起来；拍一张（远近 / 两档渲染器的样子看 _tasks/loot_beam/lab.tscn）----

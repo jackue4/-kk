@@ -258,19 +258,19 @@ func _finish(s: Dictionary) -> void:
 	s["prog"] = 0.0
 	var info: Dictionary = _look(str(s["kind"]))
 	var ri := int(s["region"])
-	# 2026-11-20 数值框架：按这个点的深度出货（品阶运气）；价值倍数由 mgr.site_loot 按位置乘
+	# 2026-11-20 数值框架：按这个点的深度出货（品阶运气）
 	var depth := float(s.get("depth", 0.0))
 	var n := _rng.randi_range(int(info["n"][0]), int(info["n"][1]))
-	var mk := Prog.mat_k(ri, depth)
+	var rank := Prog.zone_rank(ri, depth)      # 按产地档位卖，升了一阶也不变
 	var items: Array = []
 	# 新图的掉落加成（map_def 的 zone，第 3 节；大世界恒 0）
 	var zb := float(mgr.geo.zone_k(s["pos"])["bonus"]) if mgr.geo != null and mgr.geo.fixed else 0.0
 	match str(s["kind"]):
 		"herb":
 			for i in n:
-				items.append(Items.herb(ri if _rng.randf() > 0.12 or ri >= 4 else ri + 1, mk))
+				items.append(Items.herb(ri if _rng.randf() > 0.12 or ri >= 4 else ri + 1, rank))
 			if _rng.randf() < 0.2:
-				items.append(Items.herb(mini(ri + 1, 4), mk))      # 2026-12-04：原来两成多一颗修为丹，改成多一株高一阶的灵草
+				items.append(Items.herb(mini(ri + 1, 4), rank))      # 两成机会多一株高一阶的异植
 		_:
 			items = Items.roll(ri, n, _rng, float(info["bonus"]), depth, zb)
 			if Gear.has4(mgr.fx, "scavenger") and _rng.randf() < 0.15:

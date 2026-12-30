@@ -3,7 +3,7 @@
 	"version": "dev",
 	"kind": "pck",
 	"deps": [],
-	"required": ["textures/minimap.png"],
+	"required": ["data/wm_brawl.json"],
 	"owner": "万仙斗法场",
-	"note": "PF-14h 先建的最小声明：目前只有小地图静态底图 textures/minimap.png（_tasks/minimap/bake_level_minimap.gd 烘焙，scripts/vivid/level_minimap.gd 经 Content 取用，取不到退回实拍）。斗法场其余专属资源仍在主包，PF-67 归类时补全本文件"
+	"note": "目前只有地图底图：data/wm_brawl.json + textures/wm_brawl_00.webp（MAP-01，_tasks/worldmap/bake_sheets.py 烘焙，scripts/worldmap/map_sheet.gd 经 Content 取用）。斗法场其余专属资源仍在主包，PF-67 归类时补全本文件"
 }

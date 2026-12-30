@@ -3,8 +3,10 @@ extends Node
 ## 特效照图一（紫色爆闪）；屏幕一瞬间老旧灰白电视（图二）；成功振刀时动作停留 0.7 秒，然后恢复」）。
 ## 弹反成功（sg_volley._parry）和地面踩点格挡（sg_body._hit）调 play()：
 ## · 定住 HOLD 秒：Combat.hitstop —— Boss、飞来的东西、主角出招、Nv 特效全停（留一丝丝流速，不是死帧）；镜头、这里的演出照走（真实时间）；
-## · 镜头：不做任何特殊处理（不推近、不震屏、不改视角），照常跟随。12-18 先做了推近特写，同日负责人：
-##   「弹反成功的越肩特殊视角不要了，这段代码干掉，不需要特殊处理镜头」→ 推镜整段删掉；
+## · 镜头顿挫（2026-12-22 负责人：「成功弹反后镜头没有表现，要类似振刀的镜头卡顿感」）：机位、跟随、视角方向都不变，
+##   只在原来的画面上叠一下 —— 接刀那一帧整个画面被磕偏一截、歪一点、收一点视野，定住时一格一格地来回跳（一秒 JOLT_FPS 格，不插值），
+##   放开时反弹过头再收住；放开 BEAT 秒后再咬住 HOLD2 秒（定 → 放 → 顿 → 放）。整段约 0.45 秒。连着弹的后几下轻一点。
+##   12-18 做过推近 / 越肩特写，当天负责人就不要了：不推近、不换机位、不长时停；
 ## · 老电视：开头 TV_ON 秒整屏转高反差黑白 + 扫描线 + 颗粒 + 横带错位（sg_tv.gdshader），TV_OFF 秒里信号恢复成彩色；HUD 在上面一层不受影响；
 ## · 紫色爆闪：亮核 + 横向长镜头光 + 一圈细放射光丝 + 橙色火星 + 一道细冲击环（sg_zhen.gdshader，真实时间走）。
 ## 一串里连着弹：每一下都重新定住 HOLD 秒，爆闪 / 黑白在新的接刀点再来一次（黑白轻一点）。
@@ -21,6 +23,14 @@ const FREEZE := 0.025              # 定住时战斗对象的流速（0 = 死帧
 const TAIL := 0.35                 # 放开后爆闪余晖再留多久
 const TV_ON := 0.10                # 黑白电视满强度多久
 const TV_OFF := 0.12               # 恢复彩色用时
+const JOLT := 0.034                # 顿挫：画面磕偏多少（× 镜头到接刀点的距离，约占画面高的 2.5%）
+const JOLT_ROLL := 0.030           # 歪多少（弧度）
+const JOLT_FOV := 4.5              # 收多少视野（度）
+const JOLT_FPS := 24.0             # 定住时一秒跳几格
+const JOLT_STEPS: Array[float] = [1.0, -0.60, 0.72, -0.38, 0.46, -0.24, 0.28, -0.14]
+const JOLT_OUT := 0.30             # 放开后多久收干净
+const BEAT := 0.045                # 放开后过这么久再咬一下
+const HOLD2 := 0.05                # 第二下定多久
 const LINES := 44                  # 放射光丝条数（手机档减半）
 const SPARKS := 22                 # 火星（手机档减半）
 
@@ -39,10 +49,22 @@ var _tv_mat: ShaderMaterial = null
 var _burst: MeshInstance3D = null
 var _burst_mat: ShaderMaterial = null
 var _seed_t := 0.0
+var jolt_peak := 0.0               # 顿挫最大偏了多少米（自检看）
+var _jolt_k := 1.0                 # 这一次顿挫的强度
+var _jolt_dir := Vector2.RIGHT     # 往画面哪边磕（一下左一下右）
+var _jolt_sz := 0.3                # 磕偏多少米
+var _jolt_cam: Camera3D = null     # 正叠着偏移的镜头（收尾要还回去）
+var _base_rot := Vector3.ZERO
+var _base_fov := 70.0
+var _put_rot := Vector3.INF        # 上一帧写进去的（镜头脚本这一帧没重写 = 它停着，别在自己上面越叠越多）
+var _put_fov := -1.0
+var _beat := false                 # 第二下咬过了没有
+var _play_us := -9000000           # 上一次弹反的时刻
 var _warm_n := 2
 
 
 func _ready() -> void:
+	process_priority = 60                                   # 排在镜头脚本（20）后面：它摆好机位，这里再叠顿挫
 	_tv_mat = ShaderMaterial.new()
 	_tv_mat.shader = SH_TV
 	_tv_mat.set_shader_parameter("lite", 1.0 if Nv.lite else 0.0)
@@ -71,6 +93,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_after = Callable()                                     # 关卡在拆：收尾不再调
+	_unjolt()
 	_flush_after()
 
 
@@ -94,11 +117,19 @@ func play(pl: Player, at: Vector3, d: Vector3, perfect: bool, after := Callable(
 	_last_us = Time.get_ticks_usec()
 	_tv_k = 0.55 if again else 1.0
 	Combat.hitstop(HOLD, FREEZE)
+	_beat = false
+	_jolt_k = (1.0 if perfect else 0.8) * (0.7 if _last_us - _play_us < 1400000 else 1.0)
+	_play_us = _last_us
 	# 爆闪：摆在接刀点，往镜头那边提一点（不被主角挡住）
 	var vc := get_viewport().get_camera_3d()
 	var p := at
 	if vc != null:
 		p += (vc.global_position - at).normalized() * 0.4
+		_jolt_sz = JOLT * clampf(vc.global_position.distance_to(at), 3.0, 14.0)
+		# 顺着刀被磕开的方向：来招方向投到画面上，正对着来的看不出左右，就一下左一下右
+		var b := vc.global_transform.basis
+		var sd := Vector2(-d.dot(b.x), -d.dot(b.y)) + Vector2(0.55 if n_play % 2 == 0 else -0.55, -0.25)
+		_jolt_dir = sd.normalized() if sd.length() > 0.05 else Vector2.RIGHT
 	_burst.global_position = p
 	_burst.visible = true
 	_burst_mat.set_shader_parameter("t", 0.0)
@@ -126,13 +157,65 @@ func _process(_delta: float) -> void:
 	# 被别的东西提前解了（闪现打断等）也跟着放；兜底 HOLD 的两倍
 	if not _released and ((t > 0.06 and not Combat.frozen()) or t >= HOLD * 2.0 or _pl == null or not is_instance_valid(_pl) or _pl.dead):
 		_release()
+	if _released and not _beat and t - _rel_t >= BEAT:
+		_beat = true
+		if _pl != null and is_instance_valid(_pl) and not _pl.dead:
+			Combat.hitstop(HOLD2, FREEZE)
+	_tick_jolt()
 	_tick_tv(rdt)
 	_burst_mat.set_shader_parameter("t", t)
 	if _released and t >= _rel_t + TAIL and t >= HOLD + 0.35:
 		t = -1.0
 		_burst.visible = false
 		_tv_rect.visible = false
+		_unjolt()
 		_flush_after()
+
+
+## 顿挫此刻的量（-1 ~ 1）：定住时一格一格跳，放开时往反方向弹过头再收住
+func _jolt_v() -> float:
+	if not _released:
+		return JOLT_STEPS[mini(int(t * JOLT_FPS), JOLT_STEPS.size() - 1)]
+	var x := t - _rel_t
+	if x >= JOLT_OUT:
+		return 0.0
+	return -0.75 * exp(-x * 11.0) * cos(x * 34.0) * (1.0 - smoothstep(JOLT_OUT * 0.6, JOLT_OUT, x))
+
+
+## 叠在镜头脚本这一帧摆好的画面上（h / v_offset 只有这里用；rotation、fov 它每帧都重写）
+func _tick_jolt() -> void:
+	var vc := get_viewport().get_camera_3d()
+	if vc != _jolt_cam:
+		_unjolt()
+	if vc == null:
+		return
+	if _jolt_cam == null or not vc.rotation.is_equal_approx(_put_rot):
+		_base_rot = vc.rotation
+	if _jolt_cam == null or not is_equal_approx(vc.fov, _put_fov):
+		_base_fov = vc.fov
+	_jolt_cam = vc
+	var v := _jolt_v() * _jolt_k
+	var off := _jolt_dir * v * _jolt_sz
+	jolt_peak = maxf(jolt_peak, off.length())
+	vc.h_offset = off.x
+	vc.v_offset = off.y
+	vc.rotation = _base_rot + Vector3(0.0, 0.0, JOLT_ROLL * v * signf(_jolt_dir.x + 0.001))
+	# 视野：定住时一直收着，放开弹回去
+	var fk := 1.0 if not _released else maxf(1.0 - (t - _rel_t) / 0.10, 0.0)
+	vc.fov = clampf(_base_fov - JOLT_FOV * _jolt_k * fk * (0.8 + 0.2 * absf(_jolt_v())), 20.0, 130.0)
+	_put_rot = vc.rotation
+	_put_fov = vc.fov
+
+
+func _unjolt() -> void:
+	if _jolt_cam != null and is_instance_valid(_jolt_cam):
+		_jolt_cam.h_offset = 0.0
+		_jolt_cam.v_offset = 0.0
+		if _jolt_cam.rotation.is_equal_approx(_put_rot):
+			_jolt_cam.rotation = _base_rot
+		if is_equal_approx(_jolt_cam.fov, _put_fov):
+			_jolt_cam.fov = _base_fov
+	_jolt_cam = null
 
 
 var _rel_t := 0.0

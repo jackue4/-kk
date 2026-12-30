@@ -21,13 +21,7 @@ class FakeTC extends "res://scripts/touch_controls.gd":
 		var id := str(b["id"])
 		if not fake.has(id):
 			return {"v": false}
-		var lk: Dictionary
-		if id == "fruit":
-			lk = {"v": true, "c": _btn_pos(b), "r": _btn_r(b), "face": F_BASE, "fcol": Color.WHITE, "use": true, "main": false,
-				"txt": "龙", "fs": int(_btn_r(b) * 0.72), "lock": [], "cd": 0.0, "secs": 0, "arcs": [], "flash": [], "pips": [],
-				"wtag": false, "halo": null, "anim": false, "under": false}
-		else:
-			lk = super._btn_look(i)
+		var lk: Dictionary = super._btn_look(i)
 		for k: String in (fake[id] as Dictionary):
 			lk[k] = fake[id][k]
 		return lk
@@ -57,21 +51,18 @@ func _initialize() -> void:
 	_tc = FakeTC.new()
 	_tc.fake = {
 		"attack": {},
-		"guard": {"face": 3, "txt": "脱", "pips": [[2, 1, VK.TEAL]], "halo": VK.LIME},
 		"dash": {"pips": [[2, 1, VK.WHITE]]},
-		"shot": {"cd": 0.62, "secs": 4, "txt": "剑"},
-		"art": {"txt": "诀", "halo": VK.LIME},
-		"ult": {"txt": "罡", "halo": VK.LIME},
-		"awk": {"face": 6, "txt": "觉", "halo": VK.YELLOW},
-		"fruit": {"lock": ["化神"]},
-		"weapon": {"txt": "剑", "wtag": true},
-		"move": {"txt": "飞"},
-		"summon": {"cd": 0.3, "txt": "阵"},
+		"shot": {"cd": 0.62, "num": "4"},
+		"art": {},
+		"ult": {"glow": true},
+		"awk": {"glow": true},
+		"weapon": {"halo": VK.LIME},
+		"summon": {"lock": ["Lv10"]},
 		"rp": {}, "rn": {},
 	}
 	root.add_child(_tc)
-	_tc.tip_btn = "move"
-	_tc.tip_text = "按住起飞"
+	_tc.tip_btn = "weapon"
+	_tc.tip_text = "长按切换，滑到闪电上变身"
 
 
 func _process(_dt: float) -> bool:
@@ -92,7 +83,7 @@ func _process(_dt: float) -> bool:
 			_tc.set("_down", {0: true})
 			_tc.call("_press_fx", 0, true)
 			(_tc.fake["shot"] as Dictionary).erase("cd")
-			(_tc.fake["shot"] as Dictionary).erase("secs")
+			(_tc.fake["shot"] as Dictionary).erase("num")
 		46:
 			_dc_on = RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 			_tc.visible = false

@@ -14,12 +14,13 @@ extends RefCounted
 ## 「这一下暴没暴」记在 Gear.crit_flag 上（沿用 12-10 装备系统的那面旗，gear_raid_test 也读它）。
 ## 自检：带任何自检开关跑（Profile.test_mode）时第 1 / 3 种默认不掷——别人的自检按固定伤害断言血量，不能让 5% 的随机把它们弄得时过时不过；
 ##   要看暴击加 `--crit=always`（每下都暴）/ `--crit=roll`（照常掷）/ `--crit=never`（哪里都不暴，含局内）。
-## 正式联机（Profile.is_remote()）：暴击由服务端统一掷，本文件的掷点函数一律原样返回、不置旗，伤害以服务端为准；
+## 旧的服务端模拟（Profile.is_remote() 且 RoomMode 关着）：暴击由服务端统一掷，本文件的掷点函数一律原样返回、不置旗，伤害以服务端为准；野外图在本机打（NET-01），照单机掷；
 ##   暴击飘字只看服务端 DAMAGE 事件的 crit 标记，不读 Gear.crit_flag。
 ## 故意不写 class_name：用 preload 引用。
 
 const Gear := preload("res://scripts/gear/gear.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
+const RoomMode := preload("res://scripts/net_v2/room_mode.gd")
 
 ## 打真人也暴击（12-10 装备系统原来写的是「PvP 不暴击」；12-14 负责人要求所有战斗都接。乘在各自的单下封顶之前，想关改这里）
 const PVP := true
@@ -65,8 +66,8 @@ static func stats() -> Array:
 
 ## 只掷：rate 暴击率、mult 暴击伤害（0.5 = 多打五成）。返回伤害倍数；暴了就把 Gear.crit_flag 置上（不负责先清）
 static func roll(rate: float, mult: float) -> float:
-	if Profile.is_remote():
-		return 1.0      # 服务端已经掷过，本地再乘就是重复放大（--crit=always 也不例外）
+	if Profile.is_remote() and not (RoomMode.on or RoomMode.local_hits):
+		return 1.0      # 旧的服务端模拟已经掷过，本地再乘就是重复放大（--crit=always 也不例外）；野外图本机打，照掷
 	var m := _mode()
 	n_roll += 1
 	if m == 0 or (m < 0 and randf() >= rate):
@@ -80,7 +81,7 @@ static func roll(rate: float, mult: float) -> float:
 ## （一招扫到首领的好几个部位、只算最重的那处：每个部位各掷一次等于白多了几次机会）
 static func hit(raw: float, key := 0) -> float:
 	Gear.crit_flag = false
-	if raw <= 0.0 or Profile.is_remote():
+	if raw <= 0.0 or Profile.is_remote() and not (RoomMode.on or RoomMode.local_hits):
 		return raw      # 联机也不走同帧复用，避免绑定前那一帧的暴击带进来
 	_mode()
 	if quiet:

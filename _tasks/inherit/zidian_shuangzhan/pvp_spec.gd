@@ -19,13 +19,10 @@ const STEPS := [
 	{"name": "e", "do": "skill", "slot": 0, "dist": 6.0, "expect": "hit", "u": 0.8, "lo": 0.5, "hi": 1.4, "fx": [5, 15, 6], "wait": 1.8},
 	# 残雷线怎么破：穿身后横移离开那条线 → 只吃穿身 0.5
 	{"name": "e_move", "do": "skill", "slot": 0, "dist": 6.0, "b": "move", "b_at": 0.2, "expect": "hit", "u": 0.5, "lo": 0.55, "hi": 1.35, "wait": 1.8, "pre_wait": 1.0},
-	# 护体挡穿身（不破防）
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 6.0, "b": "guard", "expect": "block", "u": 0.5, "wait": 1.8, "pre_wait": 1.5},
 	# Z 交叉斩：站着挨 0.75
 	{"name": "z", "do": "skill", "slot": 1, "dist": 9.0, "expect": "hit", "u": 0.75, "fx": [7]},
 	# X 的左右是空的：出手后 0.1 秒横闪（前摇 0.25 + 飞 9 米 0.22 = 判定在 0.45 秒以后）→ 空
 	{"name": "z_blink", "do": "skill", "slot": 1, "dist": 9.0, "b": "blink", "b_at": 0.1, "expect": "miss", "pre_wait": 1.5},
-	{"name": "z_guard", "do": "skill", "slot": 1, "dist": 9.0, "b": "guard", "expect": "block", "u": 0.75},
 	# Q 紫电缠身：远端木偶第 17 位（刀上缠满电）
 	{"name": "q", "do": "skill", "slot": 2, "dist": 8.0, "expect": "any", "form": true, "fx": [8], "wait": 1.6},
 	# 缠身里晚 0.07 秒按也算完美 + 跳电（chip）（真实时间、离 0.07 最近的那一帧）

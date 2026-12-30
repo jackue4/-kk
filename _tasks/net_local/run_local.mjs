@@ -48,8 +48,9 @@ async function prepare() {
   }
   console.info("PF44 OK", data);
   // 起服不能把过期城市包当成全局规则过期，也不能自动修改烘焙产物。
-  const { checkMap } = await import("../../../服务端/xiuxian-server/scripts/check-map.ts");
-  console.info("PF56 OK mapVersion=" + checkMap());
+  // 本机服也从当前数据验证四图，避免共享的过期版本在开发时被当成正确结果。
+  const { checkMapSync } = await import("../../../服务端/xiuxian-server/scripts/check-map.ts");
+  console.info("PF56 OK mapVersion=" + checkMapSync());
 }
 
 async function main() {
@@ -73,7 +74,11 @@ async function main() {
   if (!["start", "status", "stop"].includes(action)) throw new Error("需要 check、test、start、status 或 stop");
   const args = [".agents/skills/colyseus-local-debug/scripts/debug.mjs", action, "--game", relative(repo, server)];
   // 调试服使用独立的 npm 缓存，新机器首次启动需要补齐缺包，已有缓存优先复用。
-  if (action === "start") process.env.npm_config_prefer_offline = "true";
+  if (action === "start") {
+    process.env.npm_config_prefer_offline = "true";
+    // 账号存进固定目录的文件里，停服重启进度都在。要每次从新号开始就带 --no-save。
+    if (!process.argv.includes("--no-save")) args.push("--game-kv=file");
+  }
   run(process.execPath, args, repo);
 }
 

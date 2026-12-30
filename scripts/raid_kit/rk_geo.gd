@@ -17,7 +17,6 @@ const CAMP_CLEAR := 6.0            # 刷怪点 / 出生点离墙至少几米
 const SITE_CLEAR := 3.0            # 搜点可以贴着墙脚
 const GATE_CLEAR := 7.5
 const LAIR_OFF := 45.0             # 巢穴首领这么近不放刷怪点
-const TINTS := [Color(0.55, 0.8, 0.62), Color(1.0, 0.8, 0.45), Color(1.0, 0.48, 0.62), Color(0.72, 0.55, 1.0)]   # 小地图：外 → 内
 
 var loop := false
 var fixed := true
@@ -489,32 +488,26 @@ func _cell_near(c: Vector2, r_max := 260.0) -> Vector3:
 	return best
 
 
-# ---------- 小地图底图（关卡自己没有就用这张：空地按圈上色，别的压暗）----------
+# ---------- 地图上的分圈线（worldmap/map_view.gd 画；底图是离线烘的，见 _tasks/worldmap/）----------
 
-func map_tex(_p: Vector3) -> Dictionary:
-	var k := map_id + "|map"
-	if not _pts_cache.has(k):
-		var lo := Vector2(INF, INF)
-		var hi := Vector2(-INF, -INF)
-		for b: Array in spec["area"]:
-			lo = lo.min(Vector2(float(b[0]), float(b[1])))
-			hi = hi.max(Vector2(float(b[2]), float(b[3])))
-		var st := scan_step()
-		var span := maxf(hi.x - lo.x, hi.y - lo.y) + st * 4.0
-		var mid := (lo + hi) * 0.5
-		var n := maxi(int(ceilf(span / st)), 1)
-		var img := Image.create(n, n, false, Image.FORMAT_RGB8)
-		img.fill(Color(0.24, 0.27, 0.42))
-		for c: Array in _cells():
-			var p: Vector3 = c[0]
-			var col := Color(0.74, 0.77, 0.85).lerp(TINTS[mini(zone_at(p.x, p.z), TINTS.size() - 1)], 0.3)
-			img.set_pixel(clampi(int((p.x - mid.x + span * 0.5) / st), 0, n - 1), clampi(int((p.z - mid.y + span * 0.5) / st), 0, n - 1), col)
-		_pts_cache[k] = {"tex": ImageTexture.create_from_image(img), "center": mid, "span": float(n) * st, "layer": "surface"}
-	return _pts_cache[k]
+## [[世界折线（x, z）, 里面有多险 0~1], …]。默认：圈表里每一圈外沿画一个圆，最外面那圈不画
+func map_rings() -> Array:
+	var out: Array = []
+	for i in range(1, zones.size()):
+		var r: Array = zones[i].get("r", [])
+		if r.size() == 2 and float(r[1]) > 0.0:
+			out.append([ring_arc(focus(), float(r[1])), 0.0])
+	for i in out.size():
+		out[i][1] = float(i) / float(maxi(out.size() - 1, 1))
+	return out
 
 
-func map_tex_layer(_ln: String) -> Dictionary:
-	return map_tex(Vector3.ZERO)
+static func ring_arc(c: Vector2, r: float, a0 := 0.0, a1 := TAU) -> PackedVector2Array:
+	var n := maxi(int(r * absf(a1 - a0) / 20.0), 12)
+	var p := PackedVector2Array()
+	for i in n + 1:
+		p.append(c + Vector2.from_angle(lerpf(a0, a1, float(i) / float(n))) * r)
+	return p
 
 
 # ---------- 小工具 ----------

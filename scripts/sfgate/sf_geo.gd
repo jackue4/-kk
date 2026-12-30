@@ -159,7 +159,8 @@ func tube(pts: PackedVector3Array, r: float, sides: int, c: Color) -> void:
 				idx.append_array([a, b, cc, b, d, cc])
 
 
-func mesh() -> ArrayMesh:
+# 桥体平涂不采样第一套 UV。静态桥没有道具号，舍去恒零的 UV2.y，避免压缩时零跨度量化。
+func mesh(flat_only := false, compress := false, static_bridge := false) -> ArrayMesh:
 	var m := ArrayMesh.new()
 	if pos.is_empty():
 		return m
@@ -168,8 +169,10 @@ func mesh() -> ArrayMesh:
 	arr[Mesh.ARRAY_VERTEX] = pos
 	arr[Mesh.ARRAY_NORMAL] = nrm
 	arr[Mesh.ARRAY_COLOR] = col
-	arr[Mesh.ARRAY_TEX_UV] = uv
-	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	if not flat_only:
+		arr[Mesh.ARRAY_TEX_UV] = uv
+	if not static_bridge:
+		arr[Mesh.ARRAY_TEX_UV2] = uv2
 	arr[Mesh.ARRAY_INDEX] = idx
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if compress else 0)
 	return m

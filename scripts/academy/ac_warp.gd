@@ -94,6 +94,9 @@ func reveal(ok: bool) -> void:
 			var here := not bool(hub.get("active"))
 			if here and _load == "" and (a < 0.98 or not bool(main.get("_switching"))) and Time.get_ticks_msec() - _t0 > int(MIN_HOLD * 1000.0):
 				break
+			# 已经确认失败或取消时人仍在大厅，不会满足上面的离厅条件。尽快撤掉门幕，避免盖住重试。
+			if not here and _load == "" and main.get("level") == null and not bool(main.get("_switching")):
+				break
 			if not bool(main.get("_switching")) and Time.get_ticks_msec() - t1 > 4000:
 				break
 		_sc.set("target", 1.0)

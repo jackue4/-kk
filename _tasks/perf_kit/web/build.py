@@ -16,7 +16,8 @@ js = " ".join(out)
 assert "</script" not in js
 dst = os.path.join(here, "..", "web_gl_patch.js")
 old = open(dst, encoding="utf-8").read().strip() if os.path.exists(dst) else ""
-open(dst, "w", encoding="utf-8", newline="\n").write(js + "\n")
+# 生成文件也要满足仓库的换行要求，避免每次同步补丁都重新引入裸换行。
+open(dst, "w", encoding="utf-8", newline="\r\n").write(js + "\n")
 cfg = os.path.join(here, "..", "..", "..", "export_presets.cfg")
 s = open(cfg, encoding="utf-8", newline="").read()
 

@@ -24,7 +24,6 @@ const ComicHit := preload("res://scripts/comic_hit.gd")
 
 # 模型只在进涩谷后读取，避免大厅启动时就常驻一份 Boss 场景。
 const MODEL_KEY := "crystal_golem"
-const MODEL_PATH := Models.DIR + MODEL_KEY + ".glb"
 const WARM_BATCH := 4
 ## PF-51b：网页 / 手机档（Vfx.lite、关卡手机档或兼容渲染器）每个着色器首编 0.3–1.5 s，一帧只画一个，把单帧摊短；总编译量不变。
 const WARM_BATCH_LITE := 1
@@ -55,7 +54,6 @@ var _dust0 := Color(0, 0, 0, 0)
 var _recoil := 0.0               # 弹开 / 开炮那一下镜头被往后推（米）
 # 进图期间持有 PackedScene，并记录已提交给实际视口绘制的预热项，供关卡探针核对。
 var _model_scene: PackedScene
-var _added_model_cache := false
 var _warm_drawn: Array[String] = []
 # PF-51b：本档实战用不到、故意不画的（手机 / 网页档的 bk_hull），探针据此核对「画了 + 跳过 = 名单」。
 var _warm_skipped: Array[String] = []
@@ -83,6 +81,8 @@ func _init() -> void:
 		"ground_c": Color(0.20, 0.13, 0.30), "cloud_lit": Color(0.31, 0.18, 0.49), "cloud_mid": Color(0.19, 0.11, 0.36), "cloud_dark": Color(0.10, 0.055, 0.24)}
 	cel_boss = {"shadow": Color(0.42, 0.37, 0.72), "lit": Color(0.96, 0.86, 1.0), "haze": Color(0.42, 0.28, 0.60)}
 	selftest_flag = "--cb-test"
+	room_id = "golem"
+	room_boss = "res://scripts/boss_kit/room_golem.gd"
 	selftest_path = "res://scripts/city_boss/cb_selftest.gd"
 
 
@@ -100,9 +100,7 @@ func _exit_tree() -> void:
 	# 样本借挂在相机下，提前离关时也随导演回收。
 	if is_instance_valid(_warm_samples):
 		_warm_samples.queue_free()
-	# 其他关卡的古魔傀影也用同一模型，只归还本关加进共用模型库的那一项。
-	if _added_model_cache:
-		Models._cache.erase(MODEL_KEY)
+	# 晶石巨像与旧金山的晶像共用内容票。这里只还导演的引用，不得清掉另一张图仍在用的场景。
 	_model_scene = null
 	super()
 
@@ -114,12 +112,19 @@ func _prewarm_entry() -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	var model_start := Time.get_ticks_usec()
-	_added_model_cache = not Models._cache.has(MODEL_KEY)
-	if Models.has(MODEL_KEY):
-		_model_scene = ResourceLoader.get_cached_ref(MODEL_PATH) as PackedScene
+	# 预热和实战都取这张图持有的晶像，不能再按旧主包路径查缓存。
+	_model_scene = Models.packed_model(MODEL_KEY)
 	var model_ms := float(Time.get_ticks_usec() - model_start) / 1000.0
 	if DisplayServer.get_name() == "headless":
 		return
+	if _model_scene != null and (load("res://scripts/pc/pc_keep.gd") as GDScript).call("on"):
+		await tree.process_frame
+		if not is_inside_tree() or is_queued_for_deletion():
+			return
+		var ahead: Node3D = (boss_script as GDScript).new()      # 只量脚底，不进树
+		ahead.set("mobile", mobile)
+		ahead.call("calib_ahead", self)
+		ahead.free()
 
 	# 每批真画一帧，兼容渲染器只有看见几何才会编译；黑场结束前清掉样本。
 	# PF-51b：名单 = Boss 套件着色器 + Boss 战调用的通用特效；本档实战不用的先剔掉，免得空占一帧。
@@ -127,6 +132,9 @@ func _prewarm_entry() -> void:
 	for path: String in Warm.CITY_BOSS_SHADERS:
 		if _warm_needed(path):
 			todo.append(path)
+			# 碎晶在兼容渲染器走独立实例变体，单列一项以保留手机档每帧一个变体的节奏。
+			if path == BkFx.SH_CRYSTAL.resource_path and BkFx.shard_instances_enabled():
+				todo.append(path + "#shards")
 		else:
 			_warm_skipped.append(path)
 	todo.append_array(OWN_SHADERS)
@@ -276,6 +284,10 @@ func _spawn_own_sample(path: String, samples: Node3D, slot: Vector3) -> bool:
 
 
 func _spawn_warm_sample(path: String, samples: Node3D, slot: Vector3) -> bool:
+	# 与普通晶体、描边分别画一帧，样本随本批清理，不提前创建 Boss 战斗根。
+	if path == BkFx.SH_CRYSTAL.resource_path + "#shards":
+		BkFx.warm_shard_sample(samples, slot)
+		return true
 	if OWN_SHADERS.has(path):
 		return _spawn_own_sample(path, samples, slot)
 	var shader := load(path) as Shader
@@ -582,6 +594,8 @@ func _pick_spot() -> Vector3:
 		var d := _hd(q, pp)
 		var sc := -absf(d - 70.0) * 0.6
 		sc += BkBoss._flat(q - pp).dot(fw) * 18.0
+		if sc <= best_s:
+			continue      # 下面只会再扣分，比不过了，不用查那九处地形
 		var blocked := 0
 		for j in 9:
 			var b := TAU * float(j) / 8.0
@@ -634,10 +648,13 @@ func _scene_back() -> void:
 
 
 func _drop_loot(mine: bool, at: Vector3) -> void:
+	if bool(bn.call("room")):
+		return      # 房间联机：遗藏由服务端发给参与的人
 	var glue: Node = level.get_node_or_null("CityRaid") if level != null else null
 	if glue == null or not mine:
 		return
 	var q := Restore.open_near(level, at)
+	# 遗藏提示由 raid_view 根据房间清单生成，避免联机界面仅为显示提示就加载本地首领逻辑。
 	glue.call("boss_loot", q if q.is_finite() else at)
 
 
@@ -646,14 +663,3 @@ func _on_retreat(_why: String) -> void:
 	_hush(false)
 	_rift = null                 # 裂隙挂在 Boss 的特效根下，跟着 Boss 一起删了
 	_scene_back()                # 2026-12-15 没打完也放回去（同东京铁塔）：下一场从头来
-
-
-# 只把本人投影中已签发的清单转成提示，不从胜利动画计算参与或生成遗藏。
-static func room_loot(drop: Dictionary) -> String:
-	if drop.get("chest"):
-		return "遗藏 · 靠近领取"
-	if drop.get("fajue"):
-		return "法诀"
-	if drop.get("extras"):
-		return "修炼材料"
-	return "战利品 ×%d" % (drop.get("items", []) as Array).size()

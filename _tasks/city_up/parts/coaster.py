@@ -9,8 +9,9 @@
 import os, sys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.abspath(HERE + "/../../city_machi"))
+sys.path[:0] = [HERE, os.path.abspath(HERE + "/../../city_machi")]
 from kit import *
+import flush as FL
 import atlas
 
 GV = 9.81
@@ -241,8 +242,8 @@ def car(seed=0):
         c0 = V(sx * w, .66, 0); nn = V(sx, 0, 0)
         for i in range(n):
             z0, y0 = prof[i]; z1, y1 = prof[(i + 1) % n]; g.slab(c0, V(sx * w, y0, z0), V(sx * w, y1, z1), V(sx * w, y1, z1), FLAT, body, n=nn)
-        o = V(sx * (w + .015), .60, -1.40); uu = V(0, 0, 1); g.slab(o, o + uu * 2.75, o + uu * 2.75 + Y * .10, o + Y * .10, FLAT, white, n=nn)          # 白腰线
-        o2 = V(sx * (w + .015), .42, -1.30); g.slab(o2, o2 + uu * 2.55, o2 + uu * 2.55 + Y * .05, o2 + Y * .05, FLAT, C(.3, .95, 1, .9), n=nn)        # 侧面灯条
+        o = V(sx * (w + .03), .60, -1.40); uu = V(0, 0, 1); g.slab(o, o + uu * 2.75, o + uu * 2.75 + Y * .10, o + Y * .10, FLAT, white, n=nn)          # 白腰线
+        o2 = V(sx * (w + .03), .42, -1.30); g.slab(o2, o2 + uu * 2.55, o2 + uu * 2.55 + Y * .05, o2 + Y * .05, FLAT, C(.3, .95, 1, .9), n=nn)        # 侧面灯条
     g.bevel((0, .66, -.05), (1.94, .06, 2.5), 0, FLAT, C(.22, .22, .26), b=.01)       # 座舱地板
     for z in (.42, -.78):                                           # 两排、每排两座
         for x in (-.44, .44):
@@ -372,22 +373,22 @@ def _fit(txt, h, w, px=22):
 
 def _board(dt, x, z, hc, title, lines):
     """立牌正面：彩色抬头 + 白底三行字（贴在立牌板 +z 面上）"""
-    o = V(x - .55, 0, z); dt.face(o + V(0, 1.58, .01), V(1, 0, 0), 1.1, .40, V(0, 0, 1), FLAT, hc, hc)
-    dt.face(o + V(0, .40, .01), V(1, 0, 0), 1.1, 1.16, V(0, 0, 1), FLAT, C(.97, .96, .93, .15), C(.97, .96, .93, .15)); dt.face(o + V(0, .32, .01), V(1, 0, 0), 1.1, .08, V(0, 0, 1), FLAT, YEL, YEL)
-    h = _fit(title, .22, 1.0); w = _text_rects(title, 22)[1] / _text_rects(title, 22)[2] * h; _text(dt, o + V(.55 - w / 2, 1.67, 0), V(1, 0, 0), V(0, 0, 1), title, h, C(1, 1, 1, .6), 22, dz=.03)
+    o = V(x - .55, 0, z); dt.face(o + V(0, 1.58, .02), V(1, 0, 0), 1.1, .40, V(0, 0, 1), FLAT, hc, hc)
+    dt.face(o + V(0, .40, .02), V(1, 0, 0), 1.1, 1.16, V(0, 0, 1), FLAT, C(.97, .96, .93, .15), C(.97, .96, .93, .15)); dt.face(o + V(0, .32, .02), V(1, 0, 0), 1.1, .08, V(0, 0, 1), FLAT, YEL, YEL)
+    h = _fit(title, .22, 1.0); w = _text_rects(title, 22)[1] / _text_rects(title, 22)[2] * h; _text(dt, o + V(.55 - w / 2, 1.67, 0), V(1, 0, 0), V(0, 0, 1), title, h, C(1, 1, 1, .6), 22, dz=.05)
     for j, ln in enumerate(lines):
-        h = _fit(ln, .12, .96, 14); _text(dt, o + V(.07, 1.32 - j * .3, 0), V(1, 0, 0), V(0, 0, 1), ln, h, C(.14, .16, .30), 14, dz=.03)
+        h = _fit(ln, .12, .96, 14); _text(dt, o + V(.07, 1.32 - j * .3, 0), V(1, 0, 0), V(0, 0, 1), ln, h, C(.14, .16, .30), 14, dz=.05)
 
 
 def station(st, dt, seed=0):
     x0, x1 = STA[0] - 3, STA[1] + 3; Z = Z_FRONT; pc = C(.86, .85, .82); edge = C(.95, .78, .16); gl = C(.32, .44, .56)
     # 站台（前 = 上车，后 = 下车）
     for z0, z1 in ((Z + 1.25, Z + 5.6), (Z - 5.6, Z - 1.25)):
-        st.bevel(((x0 + x1) / 2, 0, (z0 + z1) / 2), (x1 - x0, PLAT_Y, z1 - z0), 0, FLAT, C(.74, .74, .76), b=.04, top=TILE_S, topc=pc)
+        st.bevel(((x0 + x1) / 2, 0, (z0 + z1) / 2), (x1 - x0, PLAT_Y, z1 - z0), 0, FLAT, C(.74, .74, .76), b=.04, top=TILE_S, topc=pc); FL.unlid(st)
+        ze = z0 + .32 if z0 > Z else z1 - .32; FL.floor(st, (x0 + .04, z0 + .04, x1 - .04, z1 - .04), PLAT_Y, TILE_S, pc, [(x0 + .3, ze - .18, x1 - .3, ze + .18, (FLAT, edge))])      # 站台面 + 黄色警示线（嵌在面里，SCN-11）
         st.solid(((x0 + x1) / 2, 0, (z0 + z1) / 2), (x1 - x0, PLAT_Y, z1 - z0))
-        zf = z0 if z0 > Z else z1; nf = V(0, 0, -1 if z0 > Z else 1); zq = zf + nf[2] * .02          # 站台边（朝轨道那面）黄黑斜纹
+        zf = z0 if z0 > Z else z1; nf = V(0, 0, -1 if z0 > Z else 1); zq = zf + nf[2] * .03          # 站台边（朝轨道那面）黄黑斜纹
         st.slab(V(x0, .12, zq), V(x1, .12, zq), V(x1, PLAT_Y - .06, zq), V(x0, PLAT_Y - .06, zq), HAZARD, C(1, 1, 1), n=nf)
-        ze = z0 + .32 if z0 > Z else z1 - .32; dt.flat(V(x0 + .3, PLAT_Y + .02, ze - .18), V(x1 - .3, PLAT_Y + .02, ze - .18), V(x1 - .3, PLAT_Y + .02, ze + .18), V(x0 + .3, PLAT_Y + .02, ze + .18), UP, FLAT, edge)   # 黄色警示线
     st.flat(V(x0, .07, Z - 1.25), V(x1, .07, Z - 1.25), V(x1, .07, Z + 1.25), V(x0, .07, Z + 1.25), UP, CONCRETE, C(.30, .31, .34))   # 轨道槽底
     # 台阶：前面上车（6 级）、后面出站
     for zs, sg, xc, w in ((Z + 5.6, 1, -53.0, 7.0), (Z - 5.6, -1, -44.0, 4.0)):
@@ -410,7 +411,7 @@ def station(st, dt, seed=0):
         for xe, sg in ((rx0, -1), (rx1, 1)): st.slab(a + V(xe, -.22, 0), b + V(xe, -.22, 0), b + V(xe, .05, 0), a + V(xe, .05, 0), FLAT, CYAN, n=V(sg, 0, 0))
     for sg in (1, -1):
         e = V(0, ya[0 if sg < 0 else -1], Z + sg * 7.6); st.slab(e + V(rx0, -.55, 0), e + V(rx1, -.55, 0), e + V(rx1, .05, 0), e + V(rx0, .05, 0), FLAT, CYAN, n=V(0, 0, sg))
-        dt.slab(e + V(rx0, -.42, sg * .02), e + V(rx1, -.42, sg * .02), e + V(rx1, -.32, sg * .02), e + V(rx0, -.32, sg * .02), FLAT, C(1, .9, .6, 1), n=V(0, 0, sg))   # 檐口灯线
+        dt.slab(e + V(rx0, -.42, sg * .03), e + V(rx1, -.42, sg * .03), e + V(rx1, -.32, sg * .03), e + V(rx0, -.32, sg * .03), FLAT, C(1, .9, .6, 1), n=V(0, 0, sg))   # 檐口灯线
         st.solid(((rx0 + rx1) / 2, ya.min() - .2, Z), (rx1 - rx0, .5, 15.2))
     st.solid(((rx0 + rx1) / 2, _arc_y(0) - .1, Z), (rx1 - rx0, .6, 8.0))
     for z in (-3.0, 0.0, 3.0): dt.flat(V(x0 + 1, _arc_y(z) - .2, Z + z - .12), V(x1 - 1, _arc_y(z) - .2, Z + z - .12), V(x1 - 1, _arc_y(z) - .2, Z + z + .12), V(x0 + 1, _arc_y(z) - .2, Z + z + .12), -UP, FLAT, C(1, .96, .88, 1))
@@ -418,7 +419,7 @@ def station(st, dt, seed=0):
     sx, sw, sh = -53.0, 17.0, 3.3; zb = Z + 7.0; yb = _arc_y(7.0) + .05
     st.bevel((sx, yb, zb), (sw, sh, .35), 0, FLAT, C(.13, .15, .26), b=.05)
     for sg in (-1, 1): st.box((sx + sg * (sw / 2 - .3), yb - 1.2, zb), (.25, 1.3, .25), 0, FLAT, C(.3, .3, .34))
-    st.face(V(sx - sw / 2 + .15, yb + .15, zb + .19), V(1, 0, 0), sw - .3, .12, V(0, 0, 1), FLAT, C(1, .35, .55, .9)); st.face(V(sx - sw / 2 + .15, yb + sh - .27, zb + .19), V(1, 0, 0), sw - .3, .12, V(0, 0, 1), FLAT, C(.3, .95, 1, .9))
+    st.face(V(sx - sw / 2 + .15, yb + .15, zb + .21), V(1, 0, 0), sw - .3, .12, V(0, 0, 1), FLAT, C(1, .35, .55, .9)); st.face(V(sx - sw / 2 + .15, yb + sh - .27, zb + .21), V(1, 0, 0), sw - .3, .12, V(0, 0, 1), FLAT, C(.3, .95, 1, .9))
     th = 2.0; tw = _text_rects("疾風コースター", 30)[1] / _text_rects("疾風コースター", 30)[2] * th          # 正面粉字、背面（朝轨道）青字
     _text(st, V(sx - tw / 2, yb + (sh - th) / 2 + .02, zb + .17), V(1, 0, 0), V(0, 0, 1), "疾風コースター", th, C(1, .58, .80, .95))
     _text(st, V(sx + tw / 2, yb + (sh - th) / 2 + .02, zb - .17), V(-1, 0, 0), V(0, 0, -1), "疾風コースター", th, C(.40, .95, 1, .95))
@@ -437,14 +438,13 @@ def station(st, dt, seed=0):
             for x in np.arange(xa, xb + .01, 2.0): dt.box((x, PLAT_Y, zr_), (.08, 1.1, .08), 0, FLAT, C(.8, .8, .84))
     # 前广场：铺地、排队栏杆、自动售货机、长椅、路灯
     pz0, pz1 = Z + 7.4, Z + 17.0; px0, px1 = x0 - 2, x1 + 2
-    dt.flat(V(px0, .06, pz0), V(px1, .06, pz0), V(px1, .06, pz1), V(px0, .06, pz1), UP, PAVE_S, C(.80, .76, .72))
-    dt.flat(V(px0 + 2, .08, pz0 + 1.6), V(px1 - 2, .08, pz0 + 1.6), V(px1 - 2, .08, pz1 - 1.2), V(px0 + 2, .08, pz1 - 1.2), UP, PAVE_S, C(.70, .62, .60))
+    pave = [(px0, pz0, px1, pz1, (PAVE_S, C(.80, .76, .72))), (px0 + 2, pz0 + 1.6, px1 - 2, pz1 - 1.2, (PAVE_S, C(.70, .62, .60)))]      # 两圈铺地：交给 bake_up 拼进岛面（原来叠在岛面上 6 / 8 厘米，SCN-11）
     for k, z in enumerate((pz0 + 1.6, pz0 + 3.2, pz0 + 4.8, pz0 + 6.4)):
         xa, xb = (-66.0, -50.5) if k % 2 == 0 else (-64.0, -48.0)
         dt.tube([V(xa, 1.0, z), V(xb, 1.0, z)], .05, C(.95, .78, .16) if k % 2 else C(.93, .30, .40), 6)
         for x in np.arange(xa, xb + .01, 3.1): dt.prism(V(x, 0, z), 6, .06, .06, 1.0, FLAT, C(.75, .76, .8))
     for k, (nm, x) in enumerate((("vend_blue", -72.5), ("vend_red", -71.4), ("vend_white", -70.3))):
-        dt.bevel((x, 0, pz0 + 1.0), (1.0, 1.85, .8), 0, FLAT, C(.9, .9, .92), b=.04); atlas.put(dt, nm, V(x - .46, .05, pz0 + 1.42), V(1, 0, 0), V(0, 0, 1), w=.92, h=1.75, e=.25)
+        dt.bevel((x, 0, pz0 + 1.0), (1.0, 1.85, .8), 0, FLAT, C(.9, .9, .92), b=.04); atlas.put(dt, nm, V(x - .46, .05, pz0 + 1.43), V(1, 0, 0), V(0, 0, 1), w=.92, h=1.75, e=.25)
     for x in (-40.0, -36.5): dt.bevel((x, 0, pz0 + 1.2), (2.0, .45, .55), 0, FLAT, WOODC, b=.03); dt.box((x, .45, pz0 + .98), (2.0, .5, .08), 0, FLAT, WOODC)
     lamps = []
     for x, z in ((-74.0, pz1 - .8), (-32.0, pz1 - .8), (-60.0, pz1 - .8), (-46.0, pz1 - .8)):
@@ -455,8 +455,8 @@ def station(st, dt, seed=0):
         q = [a + (b - a) * t - Y * .7 * 4 * t * (1 - t) for t in np.linspace(0, 1, m + 1)]; dt.tube(q, .018, C(.15, .15, .18), 4)
         for j, p in enumerate(q[1:-1]): dt.box(p - Y * .14, (.11, .13, .11), 0, FLAT, bulbs[(j + k) % 4])
     for k, x in enumerate((-69.0, -37.0)):                                                     # 海报立牌（两面）
-        dt.bevel((x, 0, pz1 - 2.2), (1.3, .12, .5), 0, FLAT, C(.3, .3, .34), b=.02); dt.box((x, .12, pz1 - 2.2), (1.2, 1.9, .08), 0, FLAT, C(.95, .95, .96))
-        atlas.put(dt, "poster_%d" % (2 * k + 1), V(x + .55, .32, pz1 - 2.25), V(-1, 0, 0), V(0, 0, -1), w=1.1, e=.2)
+        dt.bevel((x, 0, pz1 - 2.2), (1.3, .18, .5), 0, FLAT, C(.3, .3, .34), b=.02); dt.box((x, .12, pz1 - 2.2), (1.2, 1.9, .08), 0, FLAT, C(.95, .95, .96))
+        atlas.put(dt, "poster_%d" % (2 * k + 1), V(x + .55, .32, pz1 - 2.27), V(-1, 0, 0), V(0, 0, -1), w=1.1, e=.2)
         _board(dt, x, pz1 - 2.15, *((C(.93, .30, .50), "疾風コースター", ("全長 800m", "高さ 45m", "最高速度 100km/h")) if k == 0 else
                                     (C(.10, .62, .78), "ご乗車の注意", ("身長120cm以上", "手荷物はロッカーへ", "安全バーを確認"))))
     for x in (-65.0, -53.0, -41.0): lamps.append((x, 6.0, Z + 3.4))
@@ -476,7 +476,7 @@ def station(st, dt, seed=0):
     dt.box((hx_, 1.17, hz_ + .045), (.62, .06, .03), 0, FLAT, RED); _text(dt, V(hx_ - .08, 1.27, hz_ + .03), V(1, 0, 0), V(0, 0, 1), "120cm", .12, C(.85, .15, .2), 20, dz=.02)
     _text(dt, V(hx_ - .26, 1.68, hz_ + .03), V(1, 0, 0), V(0, 0, 1), "身長制限", .14, C(.15, .18, .35), 20, dz=.02)
     lamps.append((ex, 4.6, ez + .8))
-    return lamps
+    return lamps, pave
 
 
 # ======================================================================== 场内绿化：几丛树 + 灌木（避开轨道、支架、站房，和岛上那条游乐园环路）
@@ -524,7 +524,7 @@ def build(seed=0):
     R = route(); st, dt = G(), G(); st_box = (STA[0] - 6, STA[1] + 6, Z_FRONT - 9, Z_FRONT + 9, 10.0)
     track(R, st, dt); sup = supports(R, st_box)
     for sd in sup: _draw_support(st, sd, R)
-    lamps = station(st, dt, seed)
+    lamps, pave = station(st, dt, seed)
     P = st.arrays()[0]; lo, hi = P.min(0), P.max(0); lo[2] = min(lo[2], Z_FRONT - 8); hi[2] = max(hi[2], Z_FRONT + 17.0)
     off = V(-(lo[0] + hi[0]) / 2, 0, -(lo[2] + hi[2]) / 2); S, D = G(), G(); S.add(st, pos=off); D.add(dt, pos=off)
     gs, gd, _ = _greenery(R, sup, off, seed); S.add(gs); D.add(gd)
@@ -533,7 +533,7 @@ def build(seed=0):
     # up / v 用 tuple：bake_up.py 存 anim 头时会丢掉 list 类型的值
     anim = [{"type": "train", "g": car(seed), "path": path, "speed": 14.0, "cars": 5, "gap": 3.25,
              "up": tuple(tuple(map(float, u)) for u in R["U"]), "v": tuple(float(v) for v in R["v"])}]
-    return {"size": SIZE, "static": S, "detail": D, "anim": anim,
+    return {"size": SIZE, "static": S, "detail": D, "anim": anim, "inlay": [(a + off[0], b + off[2], c + off[0], d + off[2], t) for a, b, c, d, t in pave],
             "lamps": [tuple(map(float, np.asarray(l) + off)) for l in lamps], "_route": R, "_off": off, "_sup": sup}
 
 

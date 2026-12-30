@@ -13,13 +13,15 @@ def dim(c, k): c = np.array(c, float); c[..., :3] *= k; return c
 
 
 class G:
-    def __init__(s): s.P = []; s.Nn = []; s.U = []; s.L = []; s.C = []; s.I = []; s.n = 0
+    """over = 1 / 2：这之后画的面是贴在别的面上的薄面（车道线、停止线、砖带），着色器按距离把它往镜头拉一点（co_surf / co_road 的 UV2.y），
+       远处深度分不开也不闪；层号里先记成 +1000 × 级别，烘焙写盘时拆成 UV2.y = -级别（SCN-11）"""
+    def __init__(s): s.P = []; s.Nn = []; s.U = []; s.L = []; s.C = []; s.I = []; s.n = 0; s.over = 0
 
     def quads(s, a, b, c, d, n, layer, ua, ub, uc, ud, lo, hi=None):
         a = np.atleast_2d(np.asarray(a, float)); k = len(a); f = lambda v, w: np.broadcast_to(np.asarray(v, float), (k, w))
         b, c, d, n = f(b, 3), f(c, 3), f(d, 3), f(n, 3); hi = lo if hi is None else hi
         P = np.stack([a, b, c, d], 1).reshape(-1, 3); s.P.append(P); s.Nn.append(np.repeat(n, 4, 0))
-        s.U.append(np.stack([f(ua, 2), f(ub, 2), f(uc, 2), f(ud, 2)], 1).reshape(-1, 2)); s.L.append(np.repeat(np.broadcast_to(np.asarray(layer, float), (k,)), 4))
+        s.U.append(np.stack([f(ua, 2), f(ub, 2), f(uc, 2), f(ud, 2)], 1).reshape(-1, 2)); s.L.append(np.repeat(np.broadcast_to(np.asarray(layer, float), (k,)), 4) + 1000.0 * s.over)
         s.C.append(np.stack([f(lo, 4), f(lo, 4), f(hi, 4), f(hi, 4)], 1).reshape(-1, 4))
         w = (np.cross(c - a, d - b) * n).sum(1) > 0; o = np.where(w[:, None], [[0, 2, 1, 0, 3, 2]], [[0, 1, 2, 0, 2, 3]]); s.I.append((o + (s.n + 4 * np.arange(k))[:, None]).ravel()); s.n += 4 * k
 
@@ -93,7 +95,7 @@ class G:
         i, j = np.meshgrid(np.arange(rings), np.arange(seg), indexing="ij"); i = i.ravel(); j = j.ravel(); s.raw([Q[i + 1, j], Q[i + 1, j + 1], Q[i, j + 1], Q[i, j]], [Nn[i + 1, j], Nn[i + 1, j + 1], Nn[i, j + 1], Nn[i, j]], [K[i + 1, j], K[i + 1, j + 1], K[i, j + 1], K[i, j]])
 
     def raw(s, q, nn, cc, layer=FLAT, uv=None):
-        k = len(q[0]); P = np.stack(q, 1); Nn = np.stack(nn, 1); s.P.append(P.reshape(-1, 3)); s.Nn.append(Nn.reshape(-1, 3)); s.C.append(np.stack(cc, 1).reshape(-1, 4)); s.U.append(np.zeros((4 * k, 2)) if uv is None else np.stack(uv, 1).reshape(-1, 2)); s.L.append(np.full(4 * k, float(layer)))
+        k = len(q[0]); P = np.stack(q, 1); Nn = np.stack(nn, 1); s.P.append(P.reshape(-1, 3)); s.Nn.append(Nn.reshape(-1, 3)); s.C.append(np.stack(cc, 1).reshape(-1, 4)); s.U.append(np.zeros((4 * k, 2)) if uv is None else np.stack(uv, 1).reshape(-1, 2)); s.L.append(np.full(4 * k, float(layer) + 1000.0 * s.over))
         w = (np.cross(P[:, 2] - P[:, 0], P[:, 3] - P[:, 1]) * Nn.mean(1)).sum(1) > 0; o = np.where(w[:, None], [[0, 2, 1, 0, 3, 2]], [[0, 1, 2, 0, 2, 3]]); s.I.append((o + (s.n + 4 * np.arange(k))[:, None]).ravel()); s.n += 4 * k
 
     def sweep(s, P3, prof, layer, col, s0=0.0, uvraw=False, cols=None, smooth=True):

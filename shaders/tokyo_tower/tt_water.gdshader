@@ -3,7 +3,7 @@ shader_type spatial;
 render_mode unshaded, cull_back;
 
 uniform bool srgb_in = true;
-uniform vec3 deep = vec3(0.10, 0.08, 0.26);
+uniform vec3 deep = vec3(0.09, 0.12, 0.36);
 uniform vec3 sky_c = vec3(0.78, 0.36, 0.64);
 uniform sampler2D wave_noise : filter_linear_mipmap, repeat_enable;
 
@@ -21,6 +21,6 @@ void fragment() {
 	float n2 = texture(wave_noise, p * vec2(0.011, 0.03) + 0.37).r;
 	vec3 col = mix(deep, sky_c, graze * graze * 0.65);
 	float glint = step(0.62, n * 0.6 + n2 * 0.4);
-	col += mix(vec3(1.0, 0.70, 0.45), vec3(1.0, 0.45, 0.75), step(0.5, n2)) * glint * 0.35 * graze;
+	col += mix(vec3(1.0, 0.70, 0.45), vec3(1.0, 0.45, 0.75), step(0.5, n2)) * glint * 0.18 * graze;
 	ALBEDO = srgb_in ? pow(max(col, vec3(0.0)), vec3(2.2)) : col;
 }

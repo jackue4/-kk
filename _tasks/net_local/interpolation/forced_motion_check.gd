@@ -112,12 +112,6 @@ func _check_glide() -> void:
 	pilot.air.player = pilot
 	pilot.st = Player.St.AIR
 	drive.player = pilot
-	# 聚气时即使上一帧在冲刺，也不能在移动采样之后被角色输入加速推走。
-	pilot.velocity = Vector3.RIGHT * 40.0
-	pilot.room_focus = "gather"
-	pilot.call("_air", 0.05)
-	_check(pilot.velocity == Vector3.ZERO, "聚气实际空战停步")
-	pilot.room_focus = ""
 	for row: Array in [["zy_heat", 0.79, 1.64], ["zy_brth", 0.98, 1.48], ["zy_ray", 1.37, 2.77]]:
 		var move := String(row[0])
 		drive.glide(move, 1)

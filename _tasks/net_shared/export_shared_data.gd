@@ -16,10 +16,14 @@ const CrystalDirector := preload("res://scripts/city_boss/cb_director.gd")
 const EventLoot := preload("res://scripts/raid_kit/rk_loot.gd")
 const GearDefs := preload("res://scripts/gear/gear_defs.gd")
 const Gear := preload("res://scripts/gear/gear.gd")
-# 分解预览与服务端发放必须使用同一份品质表和强化步长。
-const BayData := preload("res://scripts/gear_bay/bay_data.gd")
+# 价格、上限和掉落概率只有这一张客户端表，服务端按它对照自己的副本。
+const Econ := preload("res://scripts/economy/econ_rules.gd")
 const ZONE_SAMPLES := {
-	"city": [Vector2(800, 0), Vector2(450, 0), Vector2(180, 0)],
+	# 主城三圈、三区与七个野外区域各保留一个可独立重算的出生点。
+	"city": [Vector2(800, 0), Vector2(450, 0), Vector2(180, 0),
+		Vector2(-720, -720), Vector2(720, -600), Vector2(-720, 600),
+		Vector2(0, 1085), Vector2(1015, 0), Vector2(-1015, 0), Vector2(0, -1315),
+		Vector2(-1315, 0), Vector2(-1232, -1372), Vector2(-530, 1575)],
 	"sfgate": [Vector2(0, 2450), Vector2(0, 1100), Vector2(-180, -1000)],
 }
 const Mob := preload("res://scripts/raid_mob.gd")
@@ -28,7 +32,9 @@ const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 # 账号规则从现役脚本读取，避免另存一份会漂移的概率和解锁等级。
 const InhStore := preload("res://scripts/inherit/inherit_store.gd")
 const Unlocks := preload("res://scripts/unlocks.gd")
-const Tutor := preload("res://scripts/tutor/tutor_store.gd")
+# PF-138 武器经验曲线与技能开放等级，服务端按它入账和拦技能。
+const WX := preload("res://scripts/weapon_xp/wx.gd")
+const WxSkill := preload("res://scripts/weapon_xp/wx_skill.gd")
 const FjDefs := preload("res://scripts/fajue/fj_defs.gd")
 const ZeusModules := preload("res://scripts/inherit/leishen_zeus/lz_ids.gd")
 const Ground := preload("res://scripts/player_melee.gd")
@@ -39,7 +45,7 @@ const SCHEMA_VERSION := 2
 const VERSION_FILE := "data_version.txt"
 ## 只有运行时数据表参与 dataVersion 哈希（2026-12-10 联机二次审查 R2-05）。黄金用例和源码定位清单
 ## （skill_inline_inventory.json，含行号）只供构建检查与一致性测试；改注释、挪代码行不该让两端握手拒连。
-const VERSIONED_TABLES: Array[String] = ["boss.json", "damage_params.json", "draw.json", "gear.json", "monsters.json", "progression.json", "raid.json", "realms.json", "skills.json", "unlocks.json"]
+const VERSIONED_TABLES: Array[String] = ["boss.json", "damage_params.json", "draw.json", "economy.json", "gear.json", "monsters.json", "progression.json", "raid.json", "realms.json", "skills.json", "unlocks.json"]
 const NUMBER := "([0-9]+(?:\\.[0-9]+)?)"
 const REALM_FIELDS := [
 	"name", "mode", "swords", "speed", "boost", "rise", "ceiling", "blink", "blink_spd",
@@ -57,18 +63,6 @@ class OfflinePlayer extends Player:
 
 	func _fly_basis() -> Basis:
 		return Basis.IDENTITY
-
-
-class OfflineGround extends "res://scripts/player_melee.gd":
-	# 格挡扣血发生在 receive_attack，后续动画、姿态和音效与本用例无关。
-	func _on_block(_src: Node3D, _info: Dictionary, _dir: Vector3) -> void:
-		pass
-
-
-class OfflineAir extends "res://scripts/air_melee.gd":
-	# 护体扣血和灵力发生在 receive_attack，跳过随后只影响表现和滑退的回调。
-	func _guard_hit(_src: Node3D, _c: Vector3, _dir: Vector3, _heavy: bool) -> void:
-		pass
 
 
 class OfflineMob extends "res://scripts/raid_mob.gd":
@@ -118,6 +112,8 @@ class OfflineClock extends "res://scripts/raid_manager.gd":
 class OfflineLevel extends Node3D:
 	# 旧金山构造时读取关卡数据。分圈只用坐标，故意不装入地形或模拟可通行性。
 	var data = null
+	# 现役地图通过非空海岸对象启用城外规则。这里不读烘焙几何，避免数值版本绑定地形文件。
+	var coast := CityGeo.Wild.CoData.new()
 
 
 var _maps := {}
@@ -159,6 +155,7 @@ func build_files() -> Dictionary:
 		"golden/raid.json": {"cases": _raid_cases()},
 		"progression.json": _progression(),
 		"gear.json": _gear_rules(),
+		"economy.json": _constants(Econ, ["ECON", "VEHICLES", "SWORD_SKINS", "COPIES", "SHARDS", "VALID_EXIT"]),
 		"unlocks.json": _unlock_rules(),
 		"draw.json": _draw_rules(),
 		"golden/account.json": {"cases": _account_cases()},
@@ -232,8 +229,10 @@ func _sources(skills: Dictionary, scanned: Dictionary) -> Dictionary:
 	var paths := {"scripts/boss_kit/bk_event.gd": true, "scripts/flight/fl_ctl.gd": true,
 		"scripts/flight/fl_tune.gd": true}
 	for script: Script in [CS, Prog, Data, ExMobs, RaidManager, RkGeo, RkGeo.Rules, CityGeo, SfGeo,
-			Gear, GearDefs, BayData, Mob, Player, Ground, Air, Realm, HeroDefs, HeroDefs.DefZhenyue,
-			HeroDefs.DefCanghong, InhDefs, InhStore, Unlocks, Tutor, FjDefs, ZeusModules,
+			# 三区和城外由独立脚本提供，城内文件不变也必须触发来源复核。
+			CityGeo.CeZones, CityGeo.Wild, CityGeo.Wild.CoData,
+			Gear, GearDefs, Econ, Mob, Player, Ground, Air, Realm, HeroDefs, HeroDefs.DefZhenyue,
+			HeroDefs.DefCanghong, InhDefs, InhStore, Unlocks, WX, WxSkill, FjDefs, ZeusModules,
 			RaidManager.Search, RaidManager.Items, RaidManager.WorldClock, EventLoot, Crystal,
 			crystal_script.get_base_script(), Crystal.BkPart, CrystalDirector]:
 		paths[_relative(_source_path(script))] = true
@@ -306,9 +305,9 @@ func open_fixtures() -> void:
 	_player.visual = Node3D.new()
 	_player.add_child(_player.visual)
 	root.add_child(_player)
-	# 格挡入口只需要这些组件的状态。夹具保持脱离场景以免触发游戏初始化。
-	_player.melee = OfflineGround.new()
-	_player.air = OfflineAir.new()
+	# 受击入口只需要这些组件的状态。夹具保持脱离场景以免触发游戏初始化。
+	_player.melee = Ground.new()
+	_player.air = Air.new()
 	_player.caster = Player.AirCaster.new()
 	_player.ult = Player.GateArray.new()
 	_player.melee.player = _player
@@ -351,7 +350,7 @@ func _progression() -> Dictionary:
 	# 离线修为只保留源表，后续是否结算和以哪个时钟为准不由导出工具决定。
 	return _constants(Prog, [
 		"LV_PER_REALM", "REALMS", "MAX_LV", "RANK_XP", "XP_STEP", "XP_SCALE",
-		"DEPTH_LV", "REGION_REALM_MAX", "REGION_TAG_BAND", "DEPTH_VALUE", "DEPTH_LUCK", "MAT_RANK_G",
+		"DEPTH_LV", "REGION_REALM_MAX", "REGION_TAG_BAND", "DEPTH_LUCK",
 		"KILL_BASE", "KILL_G", "KILL_CAP_N", "REALM_MOB_LV", "REALM_REGION", "SUPPRESS_DMG", "SUPPRESS_GAIN",
 		"OFFLINE_XP", "OFFLINE_CAP_H", "OFFLINE_MIN_S",
 	])
@@ -371,18 +370,17 @@ func _gear_rules() -> Dictionary:
 		order[slot] = GearDefs.MAIN_W[slot].keys()
 	rules["mainOrder"] = order
 	rules["subOrder"] = GearDefs.SUB_W.keys()
-	# 只提取奖励常量，导出不创建备战页或改动玩家仓库。
-	rules.merge(_constants(BayData, ["SALV_TIER", "SALV_N", "SALV_LV_STEP", "SHARD_TIERS"]))
 	rules["GV"] = Gear.GV
-	rules["TIER_VALUE"] = Data.TIER_VALUE
 	return rules
 
 
 func _unlock_rules() -> Dictionary:
-	# 教学仅取章节与门槛，不触发新号初始化、试用消耗或网页默认授予。
+	# 只取开放表与门槛，不触发新号初始化、试用消耗或网页默认授予。
 	var rules := _constants(Unlocks, ["LIST", "DOCK", "TIER_ID", "TRIAL_ID", "TIP_MAX"])
-	rules["CHAPTERS"] = Tutor.CHAPTERS
-	rules["CH_UNL"] = Tutor.CH_UNL
+	# PF-138：技能二～四按武器等级开放，曲线与开放等级都由服务端照抄。
+	var wx := _constants(WX, ["MAX_LV", "XP_BASE", "XP_GROWTH", "EXP_K", "BOSS_MULT", "SUPPRESS_MULT"])
+	wx["UNLOCK"] = WxSkill.UNLOCK
+	rules["WX"] = wx
 	# JC-069：测试赠送没有生产入口，正式共享表只保留玩法门槛与教学数据。
 	return rules
 
@@ -390,12 +388,12 @@ func _unlock_rules() -> Dictionary:
 func _draw_rules() -> Dictionary:
 	var rules := _constants(InhDefs, [
 		"ODDS", "DRAW_TOP", "PITY_HI", "PITY_TOP", "SOFT_TOP", "SOFT_STEP", "TEN", "TEN_MIN_TIER",
-		"FIRST_MIN_TIER", "DRAW_COST", "BOOST_MAT", "RATE_UP", "MAX_CNT",
+		"FIRST_MIN_TIER", "PULL_PRICE", "RATE_UP", "MAX_CNT", "AWAKEN", "COPY_XP",
 	])
-	# 名录另有不参与启灵的品阶，池顺序和上限均跟实际抽取入口走。
+	# 只有已开放的传承进池，顺序跟名录走。
 	var pools := []
 	for tier in InhDefs.ODDS.size():
-		var ids := InhDefs.ids_by_tier(tier)
+		var ids := InhDefs.released_ids(tier)
 		if ids.is_empty():
 			errors.append("启灵品阶缺少候选：" + str(tier))
 		pools.append(ids)
@@ -406,6 +404,13 @@ func _draw_rules() -> Dictionary:
 func _account_cases() -> Array:
 	var inputs := []
 	# 大额修为写成 JSON 小数再读回可能差一个浮点刻度。两端按本级需求减去整数余量，仍精确判定升不升级。
+	# 武器经验使用独立曲线，覆盖整个升级区间和怪物系数为零、压制、首领组合。
+	for lv in range(1, WX.MAX_LV + 1):
+		inputs.append({"kind": "wx_need", "lv": lv})
+	for xp in [0.0, 0.9, 1.0, 2.4, 3.0, 9.0, 14.0]:
+		for boss in [true, false]:
+			for suppressed in [true, false]:
+				inputs.append({"kind": "wx_gain", "xp": xp, "boss": boss, "suppressed": suppressed})
 	for lv in range(1, Prog.MAX_LV + 1):
 		for grant in [0, 1, 2]:
 			inputs.append({"kind": "level", "lv": lv, "remaining": 1, "grant": grant})
@@ -416,12 +421,11 @@ func _account_cases() -> Array:
 		for bonus in [0.0, GearDefs.SRC_ELITE_AT, GearDefs.SRC_BOSS_AT]:
 			inputs.append({"kind": "drop", "tier": tier, "bonus": bonus, "seed": 44010 + tier})
 	# 保底前一抽、临界抽和后一抽，并覆盖首抽、十连与更高保底相遇时的优先级。
-	for boosted in [false, true]:
-		for top in [1, InhDefs.SOFT_TOP - 1, InhDefs.SOFT_TOP, InhDefs.SOFT_TOP + 1,
-				InhDefs.PITY_TOP - 1, InhDefs.PITY_TOP, InhDefs.PITY_TOP + 1]:
-			for hi in [1, InhDefs.PITY_HI - 1, InhDefs.PITY_HI, InhDefs.PITY_HI + 1]:
-				for mode in ["normal", "first", "ten"]:
-					inputs.append({"kind": "draw", "top": top, "hi": hi, "boost": boosted, "mode": mode})
+	for top in [1, InhDefs.SOFT_TOP - 1, InhDefs.SOFT_TOP, InhDefs.SOFT_TOP + 1,
+			InhDefs.PITY_TOP - 1, InhDefs.PITY_TOP, InhDefs.PITY_TOP + 1]:
+		for hi in [1, InhDefs.PITY_HI - 1, InhDefs.PITY_HI, InhDefs.PITY_HI + 1]:
+			for mode in ["normal", "first", "ten"]:
+				inputs.append({"kind": "draw", "top": top, "hi": hi, "mode": mode})
 	var cases := []
 	for input: Dictionary in inputs:
 		cases.append({"input": input, "expected": _account(input)})
@@ -430,6 +434,10 @@ func _account_cases() -> Array:
 
 func _account(input: Dictionary) -> Dictionary:
 	match input["kind"]:
+		"wx_need":
+			return {"need": WX.need(int(input["lv"]))}
+		"wx_gain":
+			return {"gain": WX.gain(float(input["xp"]), input["boss"], input["suppressed"])}
 		"level":
 			var lv := int(input["lv"])
 			var tier := Prog.realm_of(lv)
@@ -449,15 +457,8 @@ func _account(input: Dictionary) -> Dictionary:
 		"draw":
 			var first: bool = input["mode"] == "first"
 			var minimum := InhDefs.TEN_MIN_TIER if input["mode"] == "ten" else 0
-			var hi := int(input["hi"])
-			var top := int(input["top"])
-			# 使用 draw 的纯概率函数。已有保底的抽数不消耗加持，不能调用实际扣料和写档入口。
-			var d := InhStore._dist(false, hi, top, first, minimum)
-			var applied := bool(input["boost"]) and int(d["min"]) == 0
-			if applied:
-				d = InhStore._dist(true, hi, top, first, minimum)
-			d["boosted"] = applied
-			return d
+			# 使用 draw 的纯概率函数，不调用实际扣星钻和写档的入口。
+			return InhStore._dist(int(input["hi"]), int(input["top"]), first, minimum)
 	return {}
 
 
@@ -509,12 +510,18 @@ func _raid_rules() -> Dictionary:
 	for key: String in _maps:
 		var geo: RkGeo = _maps[key]
 		var spec := geo.spec.duplicate(true)
-		# 使用 fill 后实际生效的六圈，矢量转成明确坐标。不调用运行时采点或访问静态点缓存。
+		# 使用 fill 后实际生效的分区，矢量转成明确坐标。不调用运行时采点或访问静态点缓存。
 		spec["zones"] = geo.zones
 		spec["center"] = [geo.focus().x, geo.focus().y]
 		spec["gates_free"] = geo.gates_free()
 		spec["roomSeed"] = RaidManager.WorldClock.map_seed(key)
 		if key == "city":
+			# 巢穴编号和种类是规则，具体落点与地名在地图包内，不能因几何调整单独改变握手版本。
+			var kinds_by_lid := []
+			for lair: Array in spec["lairs"]:
+				kinds_by_lid.append(lair[0])
+			spec.erase("lairs")
+			spec["lairKinds"] = kinds_by_lid
 			var pos: Vector3 = spec["event_boss"]["at"]
 			spec["event_boss"]["at"] = [pos.x, pos.y, pos.z]
 		else:
@@ -595,14 +602,49 @@ func _boss_rules() -> Dictionary:
 	return rules
 
 
+# 生成边界两侧与边界本身。数值用真实分区计算，服务端以独立的固定坐标表核对是否漏测。
+func _city_edges(points: Array) -> void:
+	const WildRules := CityGeo.Wild
+	var ridge: Array = WildRules.RIDGE
+	var rectangles := [Rect2(ridge[0], ridge[1], ridge[2] - ridge[0], ridge[3] - ridge[1])]
+	for district: Dictionary in CityGeo.CeZones.DISTRICTS:
+		rectangles.append(district["rect"])
+	for rect: Rect2 in rectangles:
+		var c := rect.get_center()
+		if not points.has(c):
+			points.append(c)
+		for delta: float in [-0.01, 0.0, 0.01]:
+			for x: float in [rect.position.x, rect.end.x]:
+				points.append(Vector2(x + delta, c.y))
+			for z: float in [rect.position.y, rect.end.y]:
+				points.append(Vector2(c.x, z + delta))
+	var circles := [{"c": WildRules.PEAK, "r": WildRules.PEAK_R}, {"c": WildRules.ISLE, "r": WildRules.ISLE_R}]
+	circles.append_array(CityGeo.CeZones.POCKETS)
+	for circle: Dictionary in circles:
+		var c: Vector2 = circle["c"]
+		if not points.has(c):
+			points.append(c)
+		for direction: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			for delta: float in [-0.01, 0.0, 0.01]:
+				points.append(c + direction * (float(circle["r"]) + delta))
+	for delta: float in [-0.01, 0.0, 0.01]:
+		for direction: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			points.append(direction * (WildRules.CITY + delta))
+		points.append(Vector2(-WildRules.CITY - WildRules.FOOT + delta, 0))
+		points.append(Vector2(0, -WildRules.CITY - WildRules.FOOT + delta))
+		points.append(Vector2(-1200, WildRules.SW_Z + delta))
+
+
 func _raid_cases() -> Array:
 	var inputs := []
 	for key: String in _maps:
 		var geo: RkGeo = _maps[key]
 		var points: Array = ZONE_SAMPLES[key].duplicate()
+		if key == "city":
+			_city_edges(points)
 		# 同一套几何函数验证半径内侧、交界和外侧。旧金山还按桥头与北岸的 z 坐标切换公式。
 		for delta in [-1.0, 0.0, 1.0]:
-			for radius in ([CityGeo.R_IN, CityGeo.R_MID] if key == "city" else [SfGeo.R_IN, SfGeo.R_MID]):
+			for radius in ([CityGeo.CORE_R, CityGeo.R_IN, CityGeo.R_MID] if key == "city" else [SfGeo.R_IN, SfGeo.R_MID]):
 				points.append(geo.focus() + Vector2(float(radius) + float(delta), 0.0))
 			if key == "sfgate":
 				points.append(Vector2(900.0, SfGeo.BRIDGE_Z + float(delta)))
@@ -610,7 +652,7 @@ func _raid_cases() -> Array:
 			for edge in [RaidManager.ROT_PERIOD, RaidManager.RIFT_PHASE,
 					RaidManager.RIFT_PHASE + RaidManager.RIFT_LEN, RaidManager.RIFT_PERIOD,
 					RaidManager.RIFT_PERIOD + RaidManager.RIFT_PHASE]:
-				inputs.append({"kind": "clock", "map": key, "seconds": int(float(edge) + float(delta)), "gates": 8})
+				inputs.append({"kind": "clock", "map": key, "seconds": int(float(edge) + float(delta)), "gates": 8 + CityGeo.Wild.GATES.size() if key == "city" else 8})
 		for point: Vector2 in points:
 			inputs.append({"kind": "zone", "map": key, "x": point.x, "z": point.y})
 	for tier in Prog.REALMS:
@@ -627,10 +669,12 @@ func _raid_probe(input: Dictionary) -> Dictionary:
 	match input["kind"]:
 		"zone":
 			var geo: RkGeo = _maps[input["map"]]
-			var x := float(input["x"])
-			var z := float(input["z"])
+			# JSON 保留九位小数，重放时还原原探针 Vector2 的单精度，避免极小坐标舍入差进入难度公式。
+			var point := Vector2(float(input["x"]), float(input["z"]))
+			var x := point.x
+			var z := point.y
 			var place := RkGeo.Rules.place(geo.level_f(x, z))
-			return {"zone": geo.zone_at(x, z), "level": geo.level_at(x, z), "region": place[0], "depth": place[1],
+			return {"zone": geo.zone_at(x, z), "level": geo.level_at(x, z), "level_f": geo.level_f(x, z), "region": place[0], "depth": place[1],
 				"bonus": geo.zone_k(Vector3(x, 0, z))["bonus"]}
 		"clock":
 			var raid := OfflineClock.new()
@@ -712,7 +756,8 @@ func _monsters() -> Dictionary:
 	# 只保留现役两图的定义，网络编号取原表下标，不能因裁掉旧种类而重排。
 	for i in ExMobs.IDS.size():
 		var id := ExMobs.id_of(i)
-		if not (id.begins_with("city_") or id.begins_with("sf_")):
+		# 野外精英使用独立前缀，按真实定义选取，保留 ExMobs 的统一编号。
+		if not (id.begins_with("city_") or id.begins_with("sf_") or ExMobs.def(id).get("field", false)):
 			continue
 		var num := Data.EX_BASE + i
 		var key := "ex:" + id
@@ -724,6 +769,11 @@ func _monsters() -> Dictionary:
 			"hpMultiplier": d["hp"], "attackMultiplier": d["atk"], "size": d["size"],
 			"speedMps": normal["speedMps"], "hitRadiusM": normal["hitRadiusM"],
 		}
+		if row["boss"]:
+			# 野外精英复用首领战斗标志，但经验及刷新间隔不能套普通首领默认值。
+			row["field"] = d.get("field", false)
+			row["respawn"] = ExMobs.boss_respawn(id)
+			row["xp_k"] = d.get("xp_k", 14.0)
 		if not row["boss"]:
 			var elite := _body(d, true)
 			row["eliteHitRadiusM"] = elite["hitRadiusM"]
@@ -769,16 +819,14 @@ func _damage_params() -> Dictionary:
 	for id: String in ["assault", "ironfist", "chant", "bladedance"]:
 		bonuses[id] = _number(gear_source, 'Gear\\.has4\\(fx, "' + id + '"\\)[\\s\\S]*?\\n\\s*k \\+= ' + NUMBER, id)
 	var cs_source := FileAccess.get_file_as_string(_source_path(CS))
-	var air_source := FileAccess.get_file_as_string(_source_path(Air))
 	# 这几个公式参数目前是函数里的字面量。锚点失配时停下，避免导出过期的手抄值。
 	var literals := {
 		"incomingDefenseWeight": _number(cs_source, NUMBER + " \\* def\\(lv\\) / \\(A_NOM", "guard_factor"),
 		"outgoingDefenseWeight": _number(cs_source, NUMBER + " \\* MOB_DEF_K", "hit_factor"),
 		"raidGearGuardCap": _number(cs_source, "clampf\\(guard, 0\\.0, " + NUMBER + "\\)", "to_bar"),
-		"airGuardChip": _number(air_source, "player\\.melee\\.hp - float\\(info\\.get\\(\"dmg\", 8\\.0\\)\\) \\* " + NUMBER, "air guard"),
 	}
 	return {
-		"constants": constants, "literals": literals, "barMax": Ground.HP_MAX, "airGuardMp": Air.GUARD_MP,
+		"constants": constants, "literals": literals, "barMax": Ground.HP_MAX,
 		"levelsPerRealm": Prog.LV_PER_REALM, "criticalMode": "raid_after_gear",
 		"gear": {
 			"baseCritRate": GearDefs.BASE_CRIT_RATE, "baseCritDamage": GearDefs.BASE_CRIT_DMG,
@@ -793,7 +841,7 @@ func _damage_params() -> Dictionary:
 			"pvp_guard": ["pts", "guard"],
 			"arena_hit": ["d", "realm", "my_lv", "their_lv"],
 			"arena_clamp": ["d", "used"],
-			"receive_attack_fixture": ["realm", "level", "skillMultiplier", "defense", "gearGuard", "heavy"],
+			"receive_attack_fixture": ["realm", "level", "skillMultiplier", "gearGuard", "heavy"],
 		},
 	}
 
@@ -810,7 +858,9 @@ func _skills() -> Dictionary:
 	var rows := {}
 	var kits := {}
 	for id: String in HeroDefs.ids():
-		_add_skills(rows, kits, "hero:" + id, HeroDefs.def_of(id), _source_path(HeroDefs))
+		# 招式名定义在各英雄脚本，汇总表只提供顺序和映射。
+		var definition: Script = HeroDefs.DefZhenyue if id == "yujian" else HeroDefs.DefCanghong
+		_add_skills(rows, kits, "hero:" + id, HeroDefs.def_of(id), _source_path(definition))
 	for entry: Dictionary in InhDefs.ROSTER:
 		var id: String = entry["id"]
 		var definition := InhDefs.get_def(id)
@@ -865,6 +915,10 @@ func _inventory(kits: Dictionary) -> Dictionary:
 	var shared := {"owner": "shared", "slots": {}}
 	files["res://scripts/kit_base.gd"] = shared
 	files["res://scripts/inherit/kit_inherit.gd"] = shared
+	# 苍虹现役脚本继承二代的招式实现，父脚本中的参数也会影响服务端同步。
+	var sword := "res://scripts/heroes/kit_canghong3.gd"
+	if kits.has(sword):
+		files["res://scripts/heroes/kit_canghong2.gd"] = kits[sword]
 	# 雷神技能通过模块表分发。沿用运行时的模块路径，避免只扫派发壳。
 	var zeus := "res://scripts/inherit/leishen_zeus/kit_leishen_zeus.gd"
 	if kits.has(zeus):
@@ -947,16 +1001,15 @@ func _damage_cases() -> Array:
 	var cases := []
 	for tier in Realm.count():
 		for mult in [0.35, 1.0, 2.4]:
-			for defense in ["none", "block", "aura"]:
-				for heavy in [false, true]:
-					var input := {
-						"realm": tier, "level": tier * Prog.LV_PER_REALM + 1,
-						"skillMultiplier": mult, "defense": defense, "heavy": heavy,
-						"gearGuard": 0.75 if heavy else 0.0,
-						"gearAttack": 0.95 if heavy else 0.0,
-						"otherRealm": clampi(tier + (2 if heavy else -1), 0, CS.MAX_REALM),
-					}
-					cases.append({"input": input, "expected": _damage(input)})
+			for heavy in [false, true]:
+				var input := {
+					"realm": tier, "level": tier * Prog.LV_PER_REALM + 1,
+					"skillMultiplier": mult, "heavy": heavy,
+					"gearGuard": 0.75 if heavy else 0.0,
+					"gearAttack": 0.95 if heavy else 0.0,
+					"otherRealm": clampi(tier + (2 if heavy else -1), 0, CS.MAX_REALM),
+				}
+				cases.append({"input": input, "expected": _damage(input)})
 	return cases
 
 
@@ -977,12 +1030,7 @@ func _monster_cases() -> Array:
 	for map_id: String in ZONE_SAMPLES:
 		var geo: RkGeo = _maps[map_id]
 		var samples: Array = ZONE_SAMPLES[map_id]
-		# 探针只对外 / 中 / 内三圈；涩谷 CE-01 分区、CW-01 城外区接在圈表末尾、r 为 [0, 0]，按位置认，不在这里数
-		var rings := 0
-		for z: Dictionary in geo.zones:
-			if not z.has("r") or float((z["r"] as Array)[1]) > 0.0:      # 旧金山的圈不带 r
-				rings += 1
-		if rings != samples.size():
+		if geo.zones.size() != samples.size():
 			errors.append("分圈数量变化，请更新规则探针：" + map_id)
 			continue
 		for zone in samples.size():
@@ -990,7 +1038,8 @@ func _monster_cases() -> Array:
 			if geo.zone_at(p.x, p.y) != zone:
 				errors.append("规则探针落错圈：" + map_id + str(zone))
 			for id: String in ExMobs.IDS:
-				if not id.begins_with("city_" if map_id == "city" else "sf_"):
+				# 野外精英与城外首领也要走真实出生函数，防止只核到了表里的倍率。
+				if not id.begins_with("city_" if map_id == "city" else "sf_") and not (map_id == "city" and ExMobs.def(id).get("field", false)):
 					continue
 				var num := Data.ex_def(id)
 				for elite in [false, true]:
@@ -1027,25 +1076,16 @@ func _damage(input: Dictionary) -> Dictionary:
 	var raw := CS.base(tier) * multiplier
 	var incoming_raw := CS.A_NOM * CS.G(lv) * multiplier
 	var bar := CS.to_bar(incoming_raw, lv, gear_guard)
-	var defense: String = input["defense"]
 
-	# 固定正面、非远程、非破防、护体窗口外的孤立一击；无防御走原 _hurt 的持续伤害入口，保留扣血并跳过演出。
+	# 固定正面、非远程的孤立一击，走原 _hurt 的持续伤害入口，保留扣血并跳过演出。
 	_player.realm_idx = tier
 	_player.realm = Realm.LIST[tier]
-	_player.st = Player.St.GROUND if defense == "block" else Player.St.AIR
+	_player.st = Player.St.AIR
 	_player.melee.hp = Ground.HP_MAX
-	_player.melee.state = Ground.M.GUARD
-	_player.melee.guard_held = true
-	_player.air.state = Air.A.GUARD if defense == "aura" else Air.A.IDLE
+	_player.air.state = Air.A.IDLE
 	_player.mp = CS.mp_max(tier)
-	var mp := _player.mp
-	var info := {"dir": Vector3.BACK, "dmg": bar, "heavy": input["heavy"], "chip": defense == "none"}
-	var result: int
-	if defense == "block":
-		result = _player.melee.receive_attack(_player, info)
-	else:
-		result = _player.air.receive_attack(_player, info)
-	if result != (0 if defense == "none" else 1):
+	var info := {"dir": Vector3.BACK, "dmg": bar, "heavy": input["heavy"], "chip": true}
+	if _player.air.receive_attack(_player, info) != 0:
 		errors.append("受击夹具进入意外分支：" + str(input))
 	# 命中概率固定为两端值，走实际打怪入口，验证暴击在套装增伤之后相乘。
 	var target := Mob.new()
@@ -1062,7 +1102,7 @@ func _damage(input: Dictionary) -> Dictionary:
 	var raw_arena := CS.arena_hit(raw, tier, lv, other_lv)
 	return {
 		"raw": raw, "incomingRaw": incoming_raw, "incomingBarBeforeDefense": bar,
-		"defenseResult": result, "hpLost": Ground.HP_MAX - _player.melee.hp, "mpSpent": mp - _player.mp,
+		"hpLost": Ground.HP_MAX - _player.melee.hp,
 		"assaultDamage": normal, "assaultCriticalDamage": critical,
 		"raidHpDamage": CS.raid_hit(raw, tier, lv, gear_attack, CS.G(other_lv)),
 		"pvpBarBeforeCaps": raw_pvp, "pvpBarAfterGearGuardOnly": CS.pvp_guard(raw_pvp, gear_guard),
@@ -1096,7 +1136,8 @@ func _monster(input: Dictionary) -> Dictionary:
 	var mob: Mob = _raid._spawn_mob(id, region, pos, bool(input["elite"]))
 	var result := _body(mob.def, mob.elite)
 	result.merge({
-		"region": region, "level": mob.lv, "zone": geo.tier_of(pos),
+		# 从出生后的怪物取经验，防止只改导出行，实际结算却仍回退成普通首领。
+		"region": region, "level": mob.lv, "zone": geo.tier_of(pos), "xp_k": mob.xp_k,
 		"hp": mob.hp_max, "attack": mob.atk, "realmTag": Prog.mob_tag(region, mob.lv),
 		"hpScale": CS.mob_s_hp(region, mob.lv), "attackScale": CS.mob_s_atk(region, mob.lv),
 	})

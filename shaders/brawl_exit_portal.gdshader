@@ -1,5 +1,5 @@
 // 万仙斗法场的出口天窗（scripts/brawl/brawl_exit.gd，2026-12-03 第三轮）：悬在天上的一扇圆窗，窗里是主城的实时画面。
-// 照灵田农场透视门（farm_portal.gdshader）的取色：view 是主城那边的实时画面（SubViewport，相机 = 门对门的变换 × 主镜头），按 SCREEN_UV 取；
+// 照透视门（hub_portal.gdshader）的取色：view 是主城那边的实时画面（SubViewport，相机 = 门对门的变换 × 主镜头），按 SCREEN_UV 取；
 // 那边出图时不做色调映射 / 调色，这里还原成线性色交给主画面统一做。
 // 外形：圆形窗洞（hole = 半径占面片半边长的几成），窗沿一整圈粉金流光、靠边的画面像水面一样往里卷、光点绕着窗沿旋，窗外一圈往外淡的光晕和丝缕。
 shader_type spatial;

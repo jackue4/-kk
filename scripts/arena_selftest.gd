@@ -104,9 +104,6 @@ static func _run_solo(hub) -> void:
 	duel.use_net = false          # 这一趟只走 AI（联机那条路另有双开自检），也免得真有别的窗口在排
 	_table()
 	await _wait(hub, 1.5)
-	if OS.get_cmdline_user_args().has("--gate-walk"):
-		await _gate(hub)
-		return
 	if OS.get_cmdline_user_args().has("--arena-walk"):
 		await _walk(hub)
 		return
@@ -220,7 +217,7 @@ static func _run_solo(hub) -> void:
 	print("[arena] 第二场：陪练水平 %.2f（连胜 1，应比第一场高）" % float(foe.skill))
 	# 打输：直接给自己一记致命的（走正常的受击 → 陨落事件）
 	var before := p.global_position
-	p.melee.receive_attack(foe, {"dmg": 500.0, "heavy": true, "block_pst": 0.0, "hit_pst": 0.0, "dir": Vector3.LEFT})
+	p.melee.receive_attack(foe, {"dmg": 500.0, "heavy": true, "hit_pst": 0.0, "dir": Vector3.LEFT})
 	await _wait(hub, 0.5)
 	print("[arena] 被打倒：结果=%s 连胜清零=%s 主角倒地=%s main 没接手=%s" % [duel.last_result, duel.streak == 0, p.dead, not bool(main.get("_dying"))])
 	await _shot(hub, "5_lose")
@@ -499,65 +496,3 @@ static func drive(duel) -> void:
 	print("[arena] qa 完：结果 %s，我剩 %.0f%%" % [duel.last_result, duel.my_ratio() * 100.0])
 	if not OS.has_feature("web"):
 		tree.quit()
-
-
-## `--gate-walk`：灵田农场南门（农场那边）门洞实际能走的宽度；农场石路两边还有没有挡路的东西。
-## （主城这边原来量老主城那道牌坊门的门柱，2026-12-12 随老主城删了）
-static func _gate(hub) -> void:
-	var p: Player = hub.player
-	# 农场那边
-	hub.set("area", "farm")
-	hub.call("_apply_area")
-	var farm = hub.farm
-	var org: Vector3 = farm.ORIGIN
-	var gz := float(farm.GATE_Z)
-	var lo := 0.0
-	var hi := 0.0
-	var x := 0.0
-	while x > -8.0 and float(farm.solid_at(org.x + x, org.z + gz)) <= 0.0:
-		lo = x
-		x -= 0.05
-	x = 0.0
-	while x < 8.0 and float(farm.solid_at(org.x + x, org.z + gz)) <= 0.0:
-		hi = x
-		x += 0.05
-	print("[gate] 农场那边的门：实际能走的宽度 %.2f 米（%.2f ~ %.2f）" % [hi - lo, lo, hi])
-	# 石路两边（离中线 4 ~ 8 米、从南门到殿前石阶）还有多少格是挡路的
-	var blocked := 0
-	var cells := {}
-	var zz := -19.0
-	while zz <= gz - 1.5:
-		for sx: float in [-1.0, 1.0]:
-			var xx := 4.0
-			while xx <= 8.0:
-				if float(farm.solid_at(org.x + sx * xx, org.z + zz)) > 0.0:
-					blocked += 1
-					cells[Vector2i(int(floorf(sx * xx / 2.0)), int(floorf(zz / 2.0)))] = true
-				xx += 0.5
-		zz += 0.5
-	print("[gate] 农场石路两边（离中线 4 ~ 8 米，殿前石阶脚下到南门里）：挡路的采样点 %d 个，折合 %d 个两米格" % [blocked, cells.size()])
-	var ks := cells.keys()
-	ks.sort()
-	print("[gate] 这些格子（x 格, z 格；一格两米）：", ks)
-	# 沿着原来那排灯柱的位置（离中线 5.6 米）从南门里往北走 6 秒
-	for sx: float in [-1.0, 1.0]:
-		p.force_ground()
-		p.global_position = org + Vector3(sx * 5.6, 0.1, gz - 6.0)
-		p.velocity = Vector3.ZERO
-		hub.set("_prev_p", p.global_position)
-		hub.set("_last_xz", Vector2(p.global_position.x, p.global_position.z))
-		hub.cam.snap(0.0, -0.2, 6.5)
-		await _wait(hub, 0.5)
-		var z0 := p.global_position.z
-		Input.action_press("move_forward")
-		await _wait(hub, 6.0)
-		Input.action_release("move_forward")
-		await _wait(hub, 0.3)
-		print("[gate] 农场里沿原来灯柱那条线（%s侧，离中线 5.6 米）往北走 6 秒：走了 %.1f 米（不被挡应有 30 米上下）" % ["西" if sx < 0.0 else "东", z0 - p.global_position.z])
-	if DisplayServer.get_name() != "headless":
-		hub.cam.set("cine_xf", Transform3D(Basis.looking_at(Vector3(0.0, -0.75, -0.66), Vector3.UP), org + Vector3(0.0, 46.0, gz + 14.0)))
-		hub.cam.set("cine_fov", 60.0)
-		hub.cam.set("cine_k", 1.0)
-		await _wait(hub, 0.6)
-		await _shot(hub, "gate_farm_top")
-		hub.cam.set("cine_k", 0.0)

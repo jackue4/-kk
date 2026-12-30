@@ -1,9 +1,9 @@
 extends Node
 ## 背景音乐和「事件音效」的调度（2026-11-20。用户要求：用生成服务为整个游戏生成并接入打斗、升级、技能等音效，以及背景音乐）。
-## 音频文件是 image-gen MCP 生成的（assets/audio/，来历和提示词见 _tasks/audio_gen/prompts.md）。分两块：
+## AU-26 运行素材由 _tasks/audio26/ 离线制作，沿用事件名和流式播放。
 ## 1. 打斗音效：原来全游戏一百多处 Sfx.play("swing" / "hit_heavy" / …) 的调用点都不动，sfx.gd 里把同名的占位合成音换成生成的文件。
 ## 2. 这里管的：
-##    · 背景音乐三首（hub 主城 / explore 大世界游历 / battle 交战），两路播放器交叉淡入淡出：
+##    · 背景音乐八首（曲目与音量见 TRACKS / BGM_DB），两路播放器交叉淡入淡出：
 ##        不在关卡里 → hub；进了大世界 → explore；首领逼近、飞剑对波、身边三只以上的怪在追着打（或一只精英）持续一秒多 → battle，
 ##        清静七秒后回 explore。自检 / 演示（命令行带自检参数）默认不放音乐（隐藏窗口里跑自检不该出声），加 `--bgm` 强开；`--no-bgm` 强关。
 ##    · 没有现成调用点的事件音效，靠每 0.1 秒看一眼游戏状态的「边沿」来放（不用去改别的会话正在动的玩法脚本）：
@@ -11,18 +11,21 @@ extends Node
 ##        大招 ult（R）、拾取 pickup（背包多了东西）、搜完一处 chest、开始读条撤离 portal、入境 horn、回主城 portal、
 ##        首领逼近 boss_roar、回血 heal（气血一下涨了一截）、陨落 defeat、界面按钮 ui_click（所有 Button，触屏战斗键除外）。
 ## fired 记每种事件放过几次、switches 记换曲的时刻，自检（`-- --audio-test`，见 selftest）看这两样。
-## 手机档：音乐同一时刻最多两路（只在换曲的一两秒里），音效还是 sfx.gd 那 16 路；这里每 0.1 秒的轮询只读十来个属性。
+## 手机档：音乐同一时刻最多两路（只在换曲的一两秒里），短音效走 sfx.gd 的 VOICES 池；这里每 0.1 秒的轮询只读十来个属性。
 ## 故意不写 class_name。
 
 const Sfx := preload("res://scripts/sfx.gd")
+const Beat := preload("res://scripts/perf_kit/pk_beat.gd")
 const Profile := preload("res://scripts/raid_profile.gd")
 
 const Watch := preload("res://scripts/audio_watch.gd")
 
-## 2026-12-15 超能学院音频：加了夜晚主城 / 抽卡图鉴 / 擂台乱斗 / 两个大 Boss 的专属曲。用到哪首才载哪首（流式，一首压缩后一两兆）
-const TRACKS := {"hub": "res://assets/audio/bgm/hub.mp3", "explore": "res://assets/audio/bgm/explore.mp3", "battle": "res://assets/audio/bgm/battle.mp3",
-		"hub_night": "res://assets/audio/bgm/hub_night.mp3", "gacha": "res://assets/audio/bgm/gacha.mp3", "duel": "res://assets/audio/bgm/duel.mp3",
-		"boss_city": "res://assets/audio/bgm/boss_city.mp3", "boss_dragon": "res://assets/audio/bgm/boss_dragon.mp3"}
+# 两首大厅曲也用于慢网兜底。其余每首独立挂载，避免抽卡、探索和首领互相带入未用的音轨。
+const Packs := preload("res://scripts/content/content.gd")
+const LOBBY := {"hub": "res://assets/audio/bgm/hub.mp3", "hub_night": "res://assets/audio/bgm/hub_night.mp3"}
+const TRACKS := {"explore": "common_bgm_explore", "battle": "common_bgm_battle",
+		"gacha": "common_bgm_gacha", "duel": "common_bgm_duel",
+		"boss_city": "common_bgm_boss_city", "boss_dragon": "common_bgm_boss_dragon"}
 const BGM_DB := {"hub": -16.0, "explore": -12.0, "battle": -10.5, "hub_night": -14.0, "gacha": -14.0, "duel": -11.0, "boss_city": -9.5, "boss_dragon": -9.0}
 ## 打大 Boss（关卡 meta boss_hot）时各关用哪首，没写的用 battle
 const BOSS_TRACK := {"city": "boss_city", "tokyo_tower": "boss_dragon"}
@@ -32,10 +35,17 @@ const BUS := "Music"
 
 var main: Node
 var enabled := true
+static var _lean: bool = OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
+var _beat := Beat.new(2)
+var _held := 0.0
 var track := ""              # 现在放的是哪首
 var fired := {}              # 事件名 → 放过几次
 var switches: Array = []     # [秒, 曲名]
 var _streams := {}
+var _packs: Packs
+var _pending := ""           # 下载只占一张票，成功后随播放器一起持有到淡出
+var _playing: Array[String] = ["", ""]
+var _retry_at := {}
 var _bgm_stream := true      # 背景音乐走流式播放（见 _ready）
 var _lazy_bgm := false
 var _pl: Array[AudioStreamPlayer] = []
@@ -55,11 +65,10 @@ var _bag := -1
 var _dead := false
 var _ult := false
 var _q := false
-var _cd := 0.0
 var _boss := false
 var _boss_cd := 0.0
 var _ex := false
-var _sk := 0.0
+var _search_site: Dictionary = {}
 var _hp := -1.0
 var _heal_cd := 0.0
 var _pick_cd := 0.0
@@ -92,9 +101,10 @@ func _ready() -> void:
 			p.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 		add_child(p)
 		_pl.append(p)
+	# 编辑器与网页用相同的取用入口，桌面也不在开机时为探索、战斗占票。
+	_packs = get_node_or_null("/root/Content") as Packs
 	if enabled and not _lazy_bgm:
-		for k: String in ["hub", "explore", "battle"]:
-			_load(k)
+		_load("hub")
 	var w: Node = Watch.new()
 	w.name = "AudioWatch"
 	w.set("main", main)
@@ -123,12 +133,17 @@ func _preregister() -> void:
 func _load(k: String) -> AudioStream:
 	if _streams.has(k):
 		return _streams[k]
-	var path: String = TRACKS[k]
-	var s: AudioStream = load(path) if ResourceLoader.exists(path) else null
-	if s is AudioStreamMP3:
-		(s as AudioStreamMP3).loop = true
-	# 切歌的播放器已经持有当前曲；再进常驻表就无法在淡出后回收了。
-	if not _lazy_bgm:
+	var s: AudioStreamMP3
+	if LOBBY.has(k):
+		var path: String = LOBBY[k]
+		s = load(path) as AudioStreamMP3 if ResourceLoader.exists(path) else null
+	else:
+		s = _packs.load_res(TRACKS[k], "audio/%s.mp3" % k) as AudioStreamMP3
+	if s == null or s.get_length() <= 0.0:
+		return null
+	s.loop = true
+	# 内容包已有自己的引用，淡出后不在桌面缓存再留一份。
+	if not _lazy_bgm and LOBBY.has(k):
 		_streams[k] = s
 	return s
 
@@ -180,22 +195,79 @@ func emit(name: String, db := 0.0, pitch := 1.0) -> void:
 
 # ---------- 背景音乐 ----------
 
-## 换到 k 这首（"" = 静下来）
-func play_track(k: String) -> void:
-	if k == track:
-		return
+func _release(k: String) -> void:
+	# 整包准备失败时 Content 已回滚引用，退出时自动加载节点也可能已离树。
+	if TRACKS.has(k) and is_instance_valid(_packs) and _packs.refcount(TRACKS[k]) > 0:
+		_packs.release(TRACKS[k])
+
+
+func _retire(i: int) -> void:
+	_pl[i].stream = null
+	_release(_playing[i])
+	_playing[i] = ""
+
+
+func _exit_tree() -> void:
+	_release(_pending)
+	_pending = ""
+	for i in _pl.size():
+		_retire(i)
+
+
+func _select(i: int, k: String) -> void:
+	_cur = i
 	track = k
 	switches.append([snappedf(_time, 0.1), k if k != "" else "（静）"])
-	if k == "" or not enabled:
+
+
+## 复用现有的十分之一秒轮询。就绪后仍按本轮场景选择，下载完成不直接换曲，避免回厅或退出后旧请求抢播。
+func play_track(k: String) -> void:
+	if not _pending.is_empty() and (_pending != k or not enabled):
+		_release(_pending)
+		_pending = ""
+	if k == track:
+		return
+	if k.is_empty() or not enabled:
+		_select(_cur, k)
+		return
+	# 淡出尚未结束就返回原场景，直接反向淡入，避免开第二路同曲和重新取票。
+	for i in 2:
+		if _playing[i] == k and _pl[i].playing:
+			_select(i, k)
+			return
+	if TRACKS.has(k):
+		# 直入关卡时可能还没播过大厅曲，下载期间至少保留一路音乐。失败延时重试，不阻塞进图。
+		if track.is_empty():
+			play_track("hub")
+		if not is_instance_valid(_packs) or _time < float(_retry_at.get(k, 0.0)):
+			return
+		if _pending.is_empty():
+			_pending = k
+			_packs.ensure(TRACKS[k])
+		if not _packs.is_ready(TRACKS[k]):
+			if _packs.refcount(TRACKS[k]) == 0:
+				_pending = ""
+				_retry_at[k] = _time + 15.0
+			return
+		_pending = ""
+	elif not LOBBY.has(k):
 		return
 	var s := _load(k)
 	if s == null:
+		_release(k)
+		_retry_at[k] = _time + 15.0
 		return
-	_cur = 1 - _cur
-	var p := _pl[_cur]
+	# 连续切三首时保留较响的一路，避免刚淡入的新曲和尚未就绪的目标之间出现空白。
+	var slot := 1 - _cur
+	if _pl[slot].volume_db > _pl[_cur].volume_db:
+		slot = _cur
+	_retire(slot)
+	var p := _pl[slot]
 	p.stream = s
 	p.volume_db = SILENT
 	p.play()
+	_playing[slot] = k
+	_select(slot, k)
 	# 调试页按实际开始播放的实例 ID 查注册表，确保三首音乐都覆盖到。
 	if Sfx.web_probe:
 		var probe := JavaScriptBridge.get_interface("__pf85")
@@ -214,9 +286,9 @@ func _tick_music(dt: float) -> void:
 			p.volume_db = maxf(p.volume_db - 30.0 * dt / FADE, want)
 			if p.volume_db <= SILENT + 0.5 and p.playing:
 				p.stop()
-		# 沿用已有的停止阈值，旧曲退场后让播放器也放掉流的引用。
-		if _lazy_bgm and want == SILENT and p.volume_db <= SILENT + 0.5 and p.stream != null:
-			p.stream = null
+		# 淡出结束才归还对应的包，交叉期间两路都必须保持有效。
+		if want == SILENT and p.volume_db <= SILENT + 0.5 and p.stream != null:
+			_retire(i)
 
 
 func _want_track(level: Variant, rd: Variant, player: Variant, dt: float) -> String:
@@ -287,6 +359,15 @@ func _count_crowd(rd: Variant, player: Variant) -> void:
 # ---------- 每帧 ----------
 
 func _process(dt: float) -> void:
+	dt = _beat.due(dt)
+	if dt < 0.0:
+		return
+	if _lean:      # 手机 / 网页隔一帧走一次
+		_held += dt
+		if (Engine.get_process_frames() & 1) == 0 and _held < 0.031:
+			return
+		dt = _held
+		_held = 0.0
 	dt = dt / maxf(Engine.time_scale, 0.01)      # 顿帧 / 慢动作不拖慢音乐的淡入淡出
 	_time += dt
 	_click_cd -= dt
@@ -301,6 +382,7 @@ func _process(dt: float) -> void:
 		return
 	if not _sig:
 		_sig = true
+		player.melee.combat_event.connect(_on_combat_event)
 		player.realm_ascended.connect(func(_i: int) -> void: emit("realm_up", -3.0))
 	var level: Variant = main.get("level")
 	if level != null and not is_instance_valid(level):
@@ -322,12 +404,19 @@ func _process(dt: float) -> void:
 	var in_level := level != null
 	if in_level != _was_level:
 		_was_level = in_level
-		emit("horn" if in_level else "portal", -12.0)
+		var entry := "brawl_gather" if str(main.get("_level_id")) == "brawl" else "horn"
+		emit(entry if in_level else "portal", -12.0)
 	_edges(rd, player)
 
 
+# air_melee 出手当帧发信号。英雄和传承的同名事件带 pos，自带专用音效。
+func _on_combat_event(kind: String, info: Dictionary) -> void:
+	if kind == "air_skill" and info.has("idx") and info.has("name") and not info.has("pos"):
+		emit("skill_sword", -7.0)
+
+
 func _edges(rd: Variant, player: Variant) -> void:
-	# 陨落、大招、飞剑阵、剑诀、回血：主角身上的
+	# 陨落、大招、飞剑阵、回血：主角身上的
 	var dead := bool(player.dead)
 	if dead and not _dead:
 		emit("defeat", -4.0)
@@ -340,10 +429,6 @@ func _edges(rd: Variant, player: Variant) -> void:
 	if q and not _q:
 		emit("sword_array", -8.0)
 	_q = q
-	var cd := float(player.air.cds[0]) if player.air != null else 0.0
-	if cd > _cd + 0.5:
-		emit("skill_sword", -7.0)
-	_cd = cd
 	var hp := float(player.melee.hp)
 	if _hp >= 0.0 and hp > _hp + 12.0 and _hp > 0.5 and not dead and _heal_cd <= 0.0:
 		_heal_cd = 1.5
@@ -353,11 +438,12 @@ func _edges(rd: Variant, player: Variant) -> void:
 		_raid_id = 0
 		_boss = false
 		_ex = false
-		_sk = 0.0
+		_search_site = {}
 		return
 	# 换了一局：基准重新记，不把「刚进图」当成升级 / 拾取
 	if rd.get_instance_id() != _raid_id:
 		_raid_id = rd.get_instance_id()
+		_search_site = {}
 		_lv = int(rd.lv)
 		_bag = (rd.bag as Array).size()
 		return
@@ -368,8 +454,10 @@ func _edges(rd: Variant, player: Variant) -> void:
 	if bag > _bag and _pick_cd <= 0.0:
 		_pick_cd = 0.15
 		fired["pickup"] = int(fired.get("pickup", 0)) + 1
-		# 捡起来那一下已经按品阶响过了（Sfx.loot）：只给没响过的补一声
-		if mini(mini(Sfx.since("loot_common"), Sfx.since("loot_rare")), Sfx.since("loot_legend")) > 400:
+		# 入包早于光球落点。飞行中由光球在抵达时播品质音，无光球的直接入包才补声。
+		var orb: Variant = rd.get("_orb_fx")
+		var incoming := is_instance_valid(orb) and int(orb.call("pending")) > 0
+		if not incoming and mini(mini(Sfx.since("loot_common"), Sfx.since("loot_rare")), Sfx.since("loot_legend")) > 400:
 			Sfx.play("pickup", -9.0)
 	_bag = bag
 	# 首领逼近
@@ -384,10 +472,14 @@ func _edges(rd: Variant, player: Variant) -> void:
 	if ex and not _ex:
 		emit("portal", -9.0)
 	_ex = ex
-	var sk := float(rd.search_k)
-	if _sk > 0.9 and sk < 0.05:
+	# 进度归零也可能是走出范围或受击。跟踪上次读条的点，只在完成后响一次。
+	if not _search_site.is_empty() and bool(_search_site.get("done", false)):
 		emit("chest", -8.0)
-	_sk = sk
+		_search_site = {}
+	if float(rd.search_k) > 0.0 and is_instance_valid(rd.search):
+		_search_site = rd.search.active
+	elif not _search_site.is_empty():
+		_search_site = {}
 
 
 # ---------- 自检 ----------
@@ -481,15 +573,20 @@ func selftest() -> void:
 		line += " → 对齐要 %+.1f dB｜现在的校正 %+.1f dB" % [want - float(gm[1]), float(Sfx.GAIN.get(name, 0.0))]
 		print(line)
 	print("[audio] 音效文件 %d / %d 个可用%s" % [total, Sfx.GEN.size(), "" if missing.is_empty() else "，缺：" + "、".join(missing)])
-	for k: String in TRACKS.keys():
-		var bs := _load(k)
-		if bs != null:
-			var bm := measure(bs)
-			print("[audio] 背景音乐 %-8s 前 6 秒：峰值 %.1f dB、最响处 %.1f dB（播放时再压 %.0f dB）" % [k, float(bm[0]), float(bm[1]), float(BGM_DB[k])])
-	# 2. 背景音乐
-	for k: String in TRACKS.keys():
+	# 旧音频自检逐曲取用并归还自己的票，不借走正在播放或等待的引用。
+	for k: String in LOBBY.keys() + TRACKS.keys():
+		if TRACKS.has(k):
+			_packs.ensure(TRACKS[k])
+			if not await _packs.wait_ready(TRACKS[k]):
+				print("[audio] 背景音乐 %s：准备失败" % k)
+				continue
 		var s := _load(k)
+		if s != null:
+			var bm := measure(s)
+			print("[audio] 背景音乐 %-8s 前 6 秒：峰值 %.1f dB、最响处 %.1f dB（播放时再压 %.0f dB）" % [k, float(bm[0]), float(bm[1]), float(BGM_DB[k])])
 		print("[audio] 背景音乐 %-8s：%s" % [k, "载入失败" if s == null else "%.1f 秒，循环=%s" % [s.get_length(), (s as AudioStreamMP3).loop if s is AudioStreamMP3 else false]])
+		_release(k)
+	# 2. 背景音乐
 	var hub: Variant = main.get("hub")
 	await wait.call(2.5)
 	var p0: float = await _peak(BUS, 1.0)

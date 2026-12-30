@@ -5,6 +5,9 @@ extends RefCounted
 ## 颜色按屏幕色（sRGB 原值）给，Forward+ 里转线性；兼容渲染器（网页）把 ALBEDO 当 sRGB，不转。
 ## 故意不写 class_name：用 preload 引用。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+const CityLite := preload("res://scripts/city/city_lite.gd")
 const HEAD := "shader_type spatial;\n"
 const BODY := """
 #include "res://shaders/cel/cel_light.gdshaderinc"
@@ -35,7 +38,10 @@ void fragment() {
 ## 每个分支和原着色器逐行同一套公式；四份原来都没写 render_mode（默认 cull_back / depth_draw_opaque / 受光），能合。
 ## --pf55i-baseline：三处都回到原来各自的着色器（截图对照用）。
 const UNI_BODY := """shader_type spatial;
-#include "res://shaders/cel/cel_light_u.gdshaderinc"
+#define HB_TINTED
+#include "res://shaders/city/hb_cap.gdshaderinc"
+#include "res://shaders/city/hb_sun.gdshaderinc"
+#include "res://shaders/city/hb_page.gdshaderinc"
 uniform vec3 tint = vec3(1.0);
 uniform bool use_vcol = false;          // 乘顶点色 / MultiMesh 实例色
 uniform bool srgb_in = true;
@@ -43,7 +49,7 @@ uniform float glow_k = 12.0;            // 顶点色 a < 1 = 自发光：(1 - a)
 // 原 PROP_SHADER（PF-52c）：远树的材质设 lod_far > 0，实例离镜头超过 lod_far - lod_fade 开始往树根缩，到 lod_far 缩没
 uniform float lod_far = 0.0;
 uniform float lod_fade = 1.0;
-// 原 DEBRIS_SHADER：INSTANCE_CUSTOM.x = 玻璃，.y = 自亮；颜色恒按 sRGB 转线性（原着色器就不看 srgb_in）
+// INSTANCE_CUSTOM.x = 玻璃，.y = 自亮。相机移动时碎片使用自身纹理方向。
 uniform bool debris = false;
 varying flat vec4 v_c;
 // PF-55k：原高架 ELEV_SHADER（city_world_base.gd）。公式逐行照搬，只把 h21 / vn / wp / wn 加 elev_ / e_ 前缀。
@@ -62,6 +68,8 @@ void vertex() {
 	if (elev) {
 		e_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		e_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	} else {
+		e_wp=VERTEX;
 	}
 	if (lod_far > 0.0) {
 		float dist = distance(MODEL_MATRIX[3].xyz, INV_VIEW_MATRIX[3].xyz);
@@ -70,11 +78,18 @@ void vertex() {
 	v_c = INSTANCE_CUSTOM;
 }
 void fragment() {
+	mat3 frame=mat3(INV_VIEW_MATRIX);
+	if (!elev) {
+		mat3 body = mat3(MODEL_MATRIX);
+		frame=transpose(mat3(normalize(body[0]),normalize(body[1]),normalize(body[2])))*frame;
+	}
+	HbFace finish=hb_face(e_wp,NORMAL,frame,length(VERTEX));
 	if (debris) {
 		float glass = v_c.x;
 		vec3 c = mix(COLOR.rgb, vec3(0.70, 0.84, 0.97), glass * 0.75);
-		ALBEDO = pow(c, vec3(2.2));
-		EMISSION = pow(COLOR.rgb, vec3(2.2)) * v_c.y * 3.0 + vec3(0.45, 0.66, 0.92) * glass * 0.22;
+		hb_dress(finish,c,glass>.5 ? 48 : 3,.88,.083,.83);
+		ALBEDO = srgb_in ? pow(c,vec3(2.2)) : c;
+		EMISSION = (srgb_in ? pow(COLOR.rgb,vec3(2.2)) : COLOR.rgb) * v_c.y * 3.0 + vec3(0.45, 0.66, 0.92) * glass * 0.22;
 	} else if (elev) {
 		vec3 c = COLOR.rgb;
 		if (e_wn.y > 0.5) {
@@ -93,6 +108,8 @@ void fragment() {
 			// 混凝土的斑（低频、很淡：三渲二平涂）
 			c *= 0.97 + 0.04 * step(0.5, elev_vn(vec2(u, e_wp.y) * 0.2));
 		}
+		bool drive=e_wn.y>.5 && c.r<.59;
+		hb_dress(finish,c,drive ? 0 : (e_wn.y<-.5 ? 2 : 10),drive ? 3.5 : 4.2,drive?.64:.52,.96);
 		ALBEDO = srgb_in ? pow(c, vec3(2.2)) : c;
 		// 2026-12-10 用户定「修正光照」：原 cull_disabled 下整座高架是背面、法线被翻向内侧，明暗是反的；单面后不再翻转，桥面顶受光、朝阳面亮
 	} else {
@@ -102,38 +119,54 @@ void fragment() {
 			c *= COLOR.rgb;
 			e = 1.0 - COLOR.a;
 		}
+		int slot=hb_enamel(c);
+		if (c.r>c.g*1.12 && c.g>c.b*1.17 && c.r<.7) {slot=32;}
+		if (c.r>.59 && abs(c.r-c.b)<.081) {slot=11;}
+		hb_dress(finish,c,slot,1.55,.052,(1.-smoothstep(.002,.18,e))*.891);
 		vec3 lc = srgb_in ? pow(max(c, vec3(0.0)), vec3(2.2)) : c;
 		ALBEDO = lc;
 		EMISSION = lc * e * glow_k;
 	}
-	ROUGHNESS = 1.0;
-	METALLIC = 0.0;
-	SPECULAR = 0.0;
+	NORMAL=hb_polish(NORMAL,finish);
+	ROUGHNESS=finish.grit;
+	METALLIC=finish.alloy*.31;
+	SPECULAR=.06;
+	HB_CAP
 }
 """
 
 static var _sh := {}
-static var _uni: Shader
+static var _uni := {}      # 源码 → 着色器。弱显卡档在涩谷用精简版，别的地图照旧
 
 
 ## --pf55i-baseline：走合并前的各自着色器
 static func baseline() -> bool:
-	return OS.get_cmdline_user_args().has("--pf55i-baseline")
+	# 总开关与单项对照需共用PF-55i 的取值。
+	return PerfFlags.baseline("PF-55i")
 
 
 ## 合并后的那一份着色器（全进程共用一个 Shader 对象，网页上只链接一套程序）
-static func unified() -> Shader:
-	if _uni == null:
-		_uni = Shader.new()
-		_uni.code = UNI_BODY
-	return _uni
+## kind：这份材质做什么用，"" 普通、"elev" 高架、"debris" 碎块。只有弱显卡档按用途分开编，其余档三种共用一份
+static func unified(kind := "") -> Shader:
+	var code := CityLite.street(UNI_BODY, kind)
+	if not _uni.has(code):
+		var sh := Shader.new()
+		sh.code = code
+		sh.set_meta("unified", true)
+		CityLite.tag(sh)
+		_uni[code] = sh
+	return _uni[code]
 
 
 ## 新建一个合并着色器的材质：srgb_in 按渲染器设好，其余 uniform 用默认（等同原平涂默认那份、无顶点色）
-static func unified_mat() -> ShaderMaterial:
+static func unified_mat(kind := "") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = unified()
+	m.shader = unified(kind)
+	preload("res://scripts/city_harbor/finish.gd").dress(m)
 	m.set_shader_parameter("srgb_in", not compat())
+	if kind != "":
+		m.set_shader_parameter(kind, true)
+	CityLite.join(m)
 	return m
 
 

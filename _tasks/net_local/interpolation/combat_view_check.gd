@@ -5,7 +5,10 @@ const View := preload("res://scripts/net_v2/sync.gd")
 const Desktop := preload("res://scripts/net_v2/desktop.gd")
 const HIGH := 4294967301
 const TOP := 9007199254740991
-const POS := [0.0, 0.0, 10.0, 0.0, 1.0, 1.0, 10.0, 0.0, 40.0, 2.0, 10.0, 0.0]
+# 怪物和弹道的编号紧跟在真人席位后面，席位数改了跟着走
+const MOB := View.PLAYERS
+const BOLT := View.ACTORS
+const POS := [0.0, 0.0, 10.0, 0.0, 1.0, 1.0, 10.0, 0.0, float(MOB), 2.0, 10.0, 0.0]
 
 
 class Bridge:
@@ -54,7 +57,7 @@ func _check(ok: bool, reason: String) -> void:
 func _header(rid: int) -> Dictionary:
 	return {"recoveryId": rid, "baselineTick": 20, "selfEntityId": 0, "tickMs": 50, "entityCount": 3,
 			"lastReceivedInputSeq": 4, "lastProcessedInputSeq": 4, "combat": true,
-			"actors": [{"id": 0, "incarnation": HIGH}, {"id": 1, "incarnation": 2}, {"id": 40, "incarnation": TOP}]}
+			"actors": [{"id": 0, "incarnation": HIGH}, {"id": 1, "incarnation": 2}, {"id": MOB, "incarnation": TOP}]}
 
 
 func _web(data: Dictionary) -> Dictionary:
@@ -102,13 +105,13 @@ func _baseline_and_input() -> void:
 	var pc := Desktop.new()
 	pc.received.connect(_receive)
 	_check(_desktop(pc, "baseline", _header(1), PackedFloat32Array(POS)), "侧车二进制封套")
-	_check(_view.actor_reference(40).get("incarnation") == TOP and _view.actor_reference(0).get("incarnation") == HIGH, "高位代次")
+	_check(_view.actor_reference(MOB).get("incarnation") == TOP and _view.actor_reference(0).get("incarnation") == HIGH, "高位代次")
 	_check(not _start(), "末片未确认不能发送")
 	_check(_desktop(pc, "state", {"state": "ready"}, PackedFloat32Array()), "本轮就绪")
 	_view.control("applied", {"lastTick": 22})
 	_check(not _start(), "未显示不能发送")
 	_view.displayed(_bridge)
-	_check(_view.render_tick == 22 and not _view.monster(1) and _view.monster(40), "末片时间与角色分池")
+	_check(_view.render_tick == 22 and not _view.monster(1) and _view.monster(MOB), "末片时间与角色分池")
 	_check(not _view.cast(_bridge, View.HEAT, Vector3.RIGHT), "持续招不能当一次性招发")
 	_check(not _view.cast(_bridge, View.CLAP, Vector3.ZERO), "零方向不能占位")
 	_bridge.busy = true
@@ -148,9 +151,9 @@ func _confirmed_contact() -> void:
 	_check(_view.result == "cast-confirmed" and _view.phase == View.Phase.IDLE, "一次性招起手即结束占位")
 	_view.displayed(_bridge)
 	var before := _bridge.sent.size()
-	_frame(32, {"state": false, "events": [{"kind": 2, "id": 940}]})
+	_frame(32, {"state": false, "events": [{"kind": 2, "id": BOLT}]})
 	_view.displayed(_bridge)
-	_check(_view.render_tick == 28 and _view.effect_visible(940) and not _view.known(940), "拥塞仅有事件，投射不进选敌池")
+	_check(_view.render_tick == 28 and _view.effect_visible(BOLT) and not _view.known(BOLT), "拥塞仅有事件，投射不进选敌池")
 	_frame(33)
 	_view.displayed(_bridge)
 	_frame(34)
@@ -158,17 +161,17 @@ func _confirmed_contact() -> void:
 	_view.displayed(_bridge)
 	_check(_bridge.sent.size() == before, "拳招从不申报命中")
 	_events.clear()
-	_frame(36, {"events": [{"kind": 1, "id": 40}, _impact(40, TOP, 5), _impact(40, TOP, 6),
-			_impact(40, TOP, 7), {"kind": 3, "id": 940}]})
+	_frame(36, {"events": [{"kind": 1, "id": MOB}, _impact(MOB, TOP, 5), _impact(MOB, TOP, 6),
+			_impact(MOB, TOP, 7), {"kind": 3, "id": BOLT}]})
 	_check(_events == [5, 6, 7, 3], "同帧移除前消费命中、伤害和死亡")
-	_check(not _view.known(40) and not _view.effect_visible(940), "移除和效果终止分别生效")
+	_check(not _view.known(MOB) and not _view.effect_visible(BOLT), "移除和效果终止分别生效")
 
 
 func _reuse_and_cancel() -> void:
 	_events.clear()
-	_frame(37, {"actors": [{"id": 40, "incarnation": HIGH + 1}], "events": [_impact(40, TOP, 7)]},
-			PackedFloat32Array([40, 3, 10, 0]))
-	_check(_events.is_empty() and _view.actor_reference(40).get("incarnation") == HIGH + 1, "同号重生拒绝旧死亡")
+	_frame(37, {"actors": [{"id": MOB, "incarnation": HIGH + 1}], "events": [_impact(MOB, TOP, 7)]},
+			PackedFloat32Array([MOB, 3, 10, 0]))
+	_check(_events.is_empty() and _view.actor_reference(MOB).get("incarnation") == HIGH + 1, "同号重生拒绝旧死亡")
 	_view.displayed(_bridge)
 	_check(_start(), "新代次可另行起手")
 	_frame(38, {"sentCombat": _sent(15)})
@@ -187,9 +190,9 @@ func _reuse_and_cancel() -> void:
 	_check(_view.result == "cast-confirmed" and _bridge.sent.size() == before + 1, "投射轨迹由服务器推进")
 	_check(_start(), "另一起手")
 	_frame(49, {"sentCombat": _sent(19)})
-	_frame(50, {"events": [_cast(19, 50, true), {"kind": 1, "id": 40}]})
+	_frame(50, {"events": [_cast(19, 50, true), {"kind": 1, "id": MOB}]})
 	_view.displayed(_bridge)
-	_check(_view.result == "cast-confirmed" and not _view.known(40), "怪物离开不影响本人起手")
+	_check(_view.result == "cast-confirmed" and not _view.known(MOB), "怪物离开不影响本人起手")
 	_check(_view.cast(_bridge, View.SWORD, Vector3.RIGHT), "切图前暂存")
 	_view.cancel()
 	_frame(51, {"sentCombat": _sent(21)})
@@ -274,14 +277,14 @@ func _labels() -> void:
 	host.set("_level_id", "")
 	host.call("_update_room_people", rows)
 	var badges: Dictionary = host.get("_room_people")
-	_check(badges[1].text == "道友 1" and badges[40].text == "妖兽 40", "授权席按类型标识")
+	_check(badges[1].text == "道友 1" and badges[MOB].text == "妖兽 %d" % MOB, "授权席按类型标识")
 	# 真实房间事件不进本地扣血流程。范围命中只震一次，旧生命、旁观者和零伤害都不能占飘字预算。
 	var camera := CameraRig.new()
 	host.set("cam", camera)
 	view.notice.connect(Callable(host, "_room_combat_notice"))
 	var clock := Engine.time_scale
 	var mp := float(avatar.get("mp"))
-	var hit := _impact(40, TOP, 6)
+	var hit := _impact(MOB, TOP, 6)
 	hit.skill = View.BLITZ
 	hit.hitIndex = 8
 	hit.hpAfter = 12
@@ -293,7 +296,7 @@ func _labels() -> void:
 	for i in range(10):
 		hit.hpAfter = 12 - i
 		view.call("_event", hit)
-	_check(host.get("_room_pop_count") == 8 and badges[40].text.ends_with("3.0"), "同帧超预算仍更新血量标签")
+	_check(host.get("_room_pop_count") == 8 and badges[MOB].text.ends_with("3.0"), "同帧超预算仍更新血量标签")
 	_check(is_equal_approx(float(camera.get("_trauma")), 0.4), "同段镜头只震一次")
 	# 砸地有自己的编号。它只更新血量和飘字，不能震出一剑开天门。
 	var slam := hit.duplicate()
@@ -301,7 +304,7 @@ func _labels() -> void:
 	# 上面已用完本帧飘字预算，先清零，不然两条都在到镜头之前就返回了。
 	host.set("_room_pop_count", 0)
 	view.call("_event", slam)
-	_check(is_equal_approx(float(camera.get("_trauma")), 0.4) and badges[40].text.ends_with("2.0"), "砸地不播开天门的震屏")
+	_check(is_equal_approx(float(camera.get("_trauma")), 0.4) and badges[MOB].text.ends_with("2.0"), "砸地不播开天门的震屏")
 	slam.skill = View.GATE
 	slam.castSeq = 12
 	view.call("_event", slam)
@@ -316,9 +319,9 @@ func _labels() -> void:
 	# 此处故意不进树，_ready 没有把相机挂到支架上，须显式释放。
 	camera.cam.free()
 	camera.free()
-	var removed := _web({"recoveryId": 7, "tick": 22, "state": true, "events": [{"kind": 1, "id": 40}]})
+	var removed := _web({"recoveryId": 7, "tick": 22, "state": true, "events": [{"kind": 1, "id": MOB}]})
 	host.call("_room_packet", "frame", removed, PackedFloat32Array())
-	_check(not badges.has(40), "移除后无可选目标")
+	_check(not badges.has(MOB), "移除后无可选目标")
 	host.call("_clear_room_people")
 	host.free()
 
@@ -498,94 +501,8 @@ func _taps() -> void:
 	_check(_view.result == "cast-rejected", "槽没满由房间拒绝")
 
 
-func _focus_keys() -> void:
-	for key: int in [View.GATHER_KEY, View.GUARD_KEY]:
-		_check(_view.baseline(_header(13), PackedFloat32Array(POS)), "聚气护体新基线")
-		_view.control("state", {"state": "ready"})
-		_view.displayed(_bridge)
-		var life := {"recoveryId": 13, "hp": 100.0, "mp": 90.0, "tick": 20}
-		_check(_view.raid_state(life) and _view.hold(_bridge, key, Vector3.RIGHT) == 0, "未声明能力的旧服不发新按键")
-		life.merge({"tick": 21, "focus": "idle"}, true)
-		_check(_view.raid_state(life) and not _view.cast(_bridge, key, Vector3.RIGHT), "持续动作不能借点按发出")
-		var sample := _view.hold(_bridge, key, Vector3.RIGHT)
-		_check(sample > 0 and _bridge.sent.back().intent.skill == key and not _bridge.sent.back().intent.has("target"), "聚气护体只报无目标按键")
-		_frame(22, {"sentCombat": _sent(9)})
-		life.merge({"tick": 22, "focusSeq": 8}, true)
-		_check(_view.raid_state(life) and _view.phase == View.Phase.SENT, "旧空闲状态不能收回本次起手")
-		life.merge({"tick": 23, "focusSeq": 9, "focus": "guard" if key == View.GUARD_KEY else "gather"}, true)
-		_check(_view.raid_state(life) and _view.phase == View.Phase.HELD, "按住由同号本人状态确认")
-		_frame(70)
-		_check(_view.phase == View.Phase.HELD and not _view.release_hold(12, sample), "超出普通招式回执等待不丢起手号")
-		life.merge({"tick": 70, "focus": "gather"}, true)
-		_check(_view.raid_state(life) and _view.focus == "gather" and _view.release_hold(13, sample), "转聚气沿用御的松手号")
-		_bridge.busy = true
-		_view.displayed(_bridge)
-		_bridge.busy = false
-		life.tick = 71
-		_check(_view.raid_state(life), "桥忙后仍按本人结果收回原动作")
-		_view.displayed(_bridge)
-		_check(_bridge.sent.back().intent.kind == "release" and _bridge.sent.back().intent.castSeq == 9, "只补发原号松手")
-		_frame(72, {"sentCombat": _sent(10)})
-		life.merge({"tick": 72, "focus": "idle"}, true)
-		_check(_view.raid_state(life) and _view.phase == View.Phase.IDLE and _view.focus == "idle", "按住结束归还输入")
-		_view.displayed(_bridge)
-		sample = _view.hold(_bridge, key, Vector3.RIGHT)
-		_check(sample > 0 and _view.release_hold(13, sample), "早松手不猜测序号")
-		_frame(73, {"sentCombat": _sent(11)})
-		_view.displayed(_bridge)
-		_check(_bridge.sent.back().intent.kind == "release" and _bridge.sent.back().intent.castSeq == 11, "早松手使用新号")
-		_view.clear()
-		_check(_view.focus == "" and not _view.release_hold(13, sample), "换轮撤销全部旧号")
-
-
-# 先只到帧头，重现按键比 displayed 早一个画面。跨代、取消和设备松开都不应重放。
-func _focus_gap() -> void:
-	for key: int in [View.GUARD_KEY, View.GATHER_KEY]:
-		for action: String in ["ok", "release", "lost", "cancel", "disconnect", "expire", "busy", "other"]:
-			_check(_view.baseline(_header(14), PackedFloat32Array(POS)), "等待首按的基线")
-			_view.control("state", {"state": "ready"})
-			_view.displayed(_bridge)
-			_view.control("applied", {"lastTick": 21})
-			_check(_view.raid_state({"recoveryId": 14, "tick": 21, "hp": 100, "mp": 90, "focus": "idle"}), "等待首按的本人状态")
-			var count := _bridge.sent.size()
-			var keep := _view.focus_press(_bridge, key, Vector3.RIGHT, 0.25)
-			_check(keep == View.FOCUS_PENDING and _view.focus_press(_bridge, key, Vector3.RIGHT, 0.25) == 0 and _bridge.sent.size() == count, "过期显示步不占发送号、不重复缓冲")
-			match action:
-				"release":
-					_check(not _view.release_hold(13, keep) and _view.release_hold(14, keep), "抬键撤销本轮缓冲")
-				"cancel":
-					_view.cancel()
-				"disconnect":
-					_view.control("state", {"state": "offline"})
-				"busy":
-					_bridge.busy = true
-			_view.displayed(_bridge)
-			if action == "other":
-				_check(_view.attack(_bridge, View.ATTACK_FIST, Vector3.LEFT), "其它起手优先")
-				count += 1
-			var sent := _view.focus_resume(_bridge, Vector3.LEFT, 0.26 if action == "expire" else 0.016, action != "lost")
-			_bridge.busy = false
-			if action == "ok":
-				count += 1
-				_check(sent == 1 and _bridge.sent.back().intent.renderTick == 21 and _bridge.sent.back().intent.skill == key, "按住时按最新画面取样一次")
-			else:
-				_check(sent == 0, "失效不得补发 " + action)
-			_check(_view.focus_resume(_bridge, Vector3.LEFT, 0.016, true) == 0 and _bridge.sent.size() == count, "缓冲只可消费一次")
-			_view.clear()
-
-
-# 升级能力和本人同代标记均须真实成立，普通命中序号与错代回执不能被识别为派生。
+# 本人同代标记须真实成立，普通命中序号与错代回执不能被识别为派生。
 func _direction_keys() -> void:
-	# 最新显示步已经可用，但巡航末样仍待发。御必须和实际转空一起上报。
-	_check(_view.baseline(_header(16), PackedFloat32Array(POS)), "巡航转空基线")
-	_view.control("state", {"state": "ready"})
-	_view.displayed(_bridge)
-	_check(_view.raid_state({"recoveryId": 16, "tick": 20, "hp": 100, "mp": 90, "focus": "idle"}), "巡航转空本人状态")
-	var count := _bridge.sent.size()
-	_check(_view.focus_press(_bridge, View.GUARD_KEY, Vector3.RIGHT, 0.25, true) == View.FOCUS_PENDING, "人形首步之前不送御")
-	_check(_view.focus_resume(_bridge, Vector3.RIGHT, 0.05, true, true) == View.FOCUS_PENDING and _bridge.sent.size() == count, "等待时不占技能号")
-	_check(_view.focus_resume(_bridge, Vector3.RIGHT, 0.016, true, false) == 1 and _bridge.sent.size() == count + 1, "切态后只发一次御")
-	_view.clear()
 	for key: int in [View.ATTACK_FIST, View.ATTACK_SWORD]:
 		# 远距冲刺只有首段可见，不能抢占其它段位、真人受击或错误代次。
 		for stage in range(8):
@@ -598,82 +515,73 @@ func _direction_keys() -> void:
 			# 追踏和瞬身不能共用一个保留值，也不能污染普通第二段。
 			_check(View.melee_branch(dash.merged({"hitIndex": 103}, true)) == ("stomp" if stage % 4 == 0 else ""), "追踏首段限定")
 			# 空中前三段与方向终结互斥，只有自指同代能读取这些保留值。
-			# 三个蓄力方向仍只允许同代第四段自指，紧邻的未分配编号继续拒绝。
+			# 107 / 109 / 111 是蓄力松手的三个方向，拳剑的第四段都认。紧邻的未分配编号继续拒绝。
 			for tag: int in [119, 117, 115, 113, 111, 109, 107]:
 				var want := ""
 				if tag == 119 and stage % 4 < 3:
 					want = "j" + str(stage % 4 + 1)
 				elif stage % 4 == 3 and tag != 119:
-					want = {117: "fin_fwd", 115: "fin_up", 113: "fin_down", 111: "sm_fwd", 109: "sm_up", 107: "sm_down"}[tag]
+					want = {117: "fin_fwd", 115: "fin_up", 113: "fin_down"}.get(tag, "")
+					if want == "":
+						want = {111: "sm_fwd", 109: "sm_up", 107: "sm_down"}[tag]
 				_check(View.melee_branch(dash.merged({"hitIndex": tag}, true)) == want, "追身段位限定")
 				_check(View.melee_branch(dash.merged({"hitIndex": tag, "source": 1}, true)) == "", "空中连击不能借别人的命中")
 			for bad: Dictionary in [{"id": 1}, {"ok": true}, {"claimSeq": 2}, {"hitIndex": 101}, {"sourceIncarnation": 1}]:
 				_check(View.melee_branch(dash.merged(bad, true)) == "", "冲刺不借用命中")
 		for stick: String in ["up", "down", "left", "right", ""]:
-			for legacy: bool in [false, true]:
-				_check(_view.baseline(_header(15), PackedFloat32Array(POS)), "派生新基线")
-				_view.control("state", {"state": "ready"})
-				_view.displayed(_bridge)
-				if not legacy:
-					_check(_view.raid_state({"recoveryId": 15, "tick": 20, "hp": 100, "mp": 90, "focus": "idle"}), "派生能力已送达")
-				var expected := key
-				if not legacy and stick != "":
-					# 与协议号逐项核对，不能让客户端和服务端同时把左右编码反了。
-					expected = ({"up": 280, "down": 281, "left": 284, "right": 285}[stick] as int) + (2 if key == View.ATTACK_SWORD else 0)
-				_check(_view.attack(_bridge, key, Vector3.RIGHT, stick) and _bridge.sent.back().intent.skill == expected and not _bridge.sent.back().intent.has("target"), "方向只上报无目标按键")
-				_frame(21, {"sentCombat": _sent(9)})
-				_check(_view.phase == View.Phase.IDLE and _outs.back() == expected, "方向沿用普攻发送回执")
-				if legacy or stick == "":
-					continue
-				var h := {"id": 0, "source": 0, "kind": View.Event.HIT, "incarnation": HIGH, "sourceIncarnation": HIGH,
-						"skill": key + 2, "castSeq": 9, "claimSeq": 0, "hitIndex": {"up": 129, "down": 127, "left": 125, "right": 123}[stick], "ok": false}
-				for bad: Dictionary in [{"id": 1}, {"skill": key}, {"ok": true}, {"claimSeq": 2}, {"hitIndex": 3}, {"sourceIncarnation": 1}]:
-					_check(View.melee_branch(h.merged(bad, true)) == "", "错误视向不能开派生")
-				_view.call("_event", _web(h))
-				_check(_view.confirmed_branch({"castSeq": 8, "skill": key + 2}) == "" and _view.confirmed_branch({"castSeq": 9, "skill": key + 3}) == "", "迟到或错段不能取走派生")
-				_check(_view.confirmed_branch(h) == stick and _view.confirmed_branch(h) == "", "同号同段派生只取一次")
+			_check(_view.baseline(_header(15), PackedFloat32Array(POS)), "派生新基线")
+			_view.control("state", {"state": "ready"})
+			_view.displayed(_bridge)
+			var expected := key
+			if stick != "":
+				# 与协议号逐项核对，不能让客户端和服务端同时把左右编码反了。
+				expected = ({"up": 280, "down": 281, "left": 284, "right": 285}[stick] as int) + (2 if key == View.ATTACK_SWORD else 0)
+			_check(_view.attack(_bridge, key, Vector3.RIGHT, stick) and _bridge.sent.back().intent.skill == expected and not _bridge.sent.back().intent.has("target"), "方向只上报无目标按键")
+			_frame(21, {"sentCombat": _sent(9)})
+			_check(_view.phase == View.Phase.IDLE and _outs.back() == expected, "方向沿用普攻发送回执")
+			if stick == "":
+				continue
+			var h := {"id": 0, "source": 0, "kind": View.Event.HIT, "incarnation": HIGH, "sourceIncarnation": HIGH,
+					"skill": key + 2, "castSeq": 9, "claimSeq": 0, "hitIndex": {"up": 129, "down": 127, "left": 125, "right": 123}[stick], "ok": false}
+			for bad: Dictionary in [{"id": 1}, {"skill": key}, {"ok": true}, {"claimSeq": 2}, {"hitIndex": 3}, {"sourceIncarnation": 1}]:
+				_check(View.melee_branch(h.merged(bad, true)) == "", "错误视向不能开派生")
+			_view.call("_event", _web(h))
+			_check(_view.confirmed_branch({"castSeq": 8, "skill": key + 2}) == "" and _view.confirmed_branch({"castSeq": 9, "skill": key + 3}) == "", "迟到或错段不能取走派生")
+			_check(_view.confirmed_branch(h) == stick and _view.confirmed_branch(h) == "", "同号同段派生只取一次")
 	_view.clear()
 
 
 # 真实输入序号加本轮目标引用缺一不可。收招、重连和跨代都要拒绝旧的追身状态。
 # 原边沿、方向和抬键共用发送槽，不能拿方向的序号代替攻键，也不能在收齐本人能力之前发新版上行。
-# 同轮受击回执才放行御，擒拿只开连点和方向，不承接旧轮或冲突轨道。
+# 抓投只上报甩出方向，不承接旧轮或冲突轨道。
 func _grip() -> void:
-	for action: String in ["grab", "hurt", "toss"]:
-		_check(_view.baseline(_header(19), PackedFloat32Array(POS)), "擒拿基线")
-		_view.control("state", {"state": "ready"})
-		_view.displayed(_bridge)
-		var force := {"active": true, "air": true, "start": 20, "x": 0, "y": 10, "z": 0}
-		force[action] = true if action == "hurt" else 0
-		var state := {"recoveryId": 19, "tick": 20, "hp": 99, "mp": 80, "burst": 1.08, "forced": force}
-		_check(_view.raid_state(_web(state)) and _view.grip_start == 20, "同轮轨道确认")
-		_check(_view.burst_ready == (action != "toss"), "不能借主动抡摔挣脱")
-		if action == "toss":
-			_view.grip_displayed(_bridge, Vector3.RIGHT, false)
-			_check(_bridge.sent.back().intent.skill == View.M1_CHANGE and _bridge.sent.back().intent.dx == 1.0, "甩出只传方向")
-		else:
-			_check(_view.grip_press(_bridge, View.ATTACK_FIST, Vector3.RIGHT) == (action == "grab"), "只有被擒允许点攻")
-			if action == "hurt":
-				_check(_view.grip_press(_bridge, View.GUARD_KEY, Vector3.RIGHT), "挨打时只发御键")
-		_view.cancel()
-		for invalid: Dictionary in [{"burst": 3}, {"burst": "1"}, {"ride": {}}, {"brawl": {}}, {"forced": force.merged({"stomp": 0})}]:
-			state.tick += 1
-			_check(_view.raid_state(_web(state.merged(invalid, true))) and _view.grip_start == -1, "无效罡气或冲突状态不可用")
-		_view.clear()
-		_check(_view.grip_start == -1 and not _view.burst_ready, "换轮清空受控按键")
+	_check(_view.baseline(_header(19), PackedFloat32Array(POS)), "抓投基线")
+	_view.control("state", {"state": "ready"})
+	_view.displayed(_bridge)
+	var force := {"active": true, "air": true, "start": 20, "x": 0, "y": 10, "z": 0, "toss": 0}
+	var state := {"recoveryId": 19, "tick": 20, "hp": 99, "mp": 80, "forced": force}
+	_check(_view.raid_state(_web(state)) and _view.grip_start == 20, "同轮轨道确认")
+	_view.grip_displayed(_bridge, Vector3.RIGHT, false)
+	_check(_bridge.sent.back().intent.skill == View.M1_CHANGE and _bridge.sent.back().intent.dx == 1.0, "甩出只传方向")
+	_view.cancel()
+	for invalid: Dictionary in [{"ride": {}}, {"brawl": {}}, {"forced": force.merged({"stomp": 0})}]:
+		state.tick += 1
+		_check(_view.raid_state(_web(state.merged(invalid, true))) and _view.grip_start == -1, "冲突状态不可用")
+	_view.clear()
+	_check(_view.grip_start == -1, "换轮清空受控按键")
 
 
+# 拳剑的按住蓄力：没有能力位不发，松手引用起手号，方向先于松手，进度只认同轮。
 func _melee_hold() -> void:
-	for key: int in [View.ATTACK_FIST, View.ATTACK_SWORD]:
+	for skill: int in [View.ATTACK_FIST, View.ATTACK_SWORD]:
 		for stick: String in ["", "up", "down", "left", "right"]:
-			_check(_view.baseline(_header(19), PackedFloat32Array(POS)), "蓄重基线")
+			_check(_view.baseline(_header(19), PackedFloat32Array(POS)), "蓄力基线")
 			_view.control("state", {"state": "ready"})
 			_view.displayed(_bridge)
-			_check(_view.melee_press(_bridge, key, Vector3.RIGHT, stick) == 0, "未声明能力不能发握键")
-			_check(_view.raid_state({"recoveryId": 19, "tick": 20, "hp": 100, "mp": 80, "focus": "idle", "m1": true}), "同轮确认攻键")
-			var sample := _view.melee_press(_bridge, key, Vector3.RIGHT, stick)
-			var code := (342 if key == View.ATTACK_FIST else 347) + ["", "up", "down", "left", "right"].find(stick)
-			_check(sample > 0 and int(_bridge.sent.back().intent.skill) == code, "握键只报兵器与方向")
+			_check(_view.melee_press(_bridge, skill, Vector3.RIGHT, stick) == 0, "未声明能力不能发握键")
+			_check(_view.raid_state({"recoveryId": 19, "tick": 20, "hp": 100, "mp": 80, "m1": true}), "同轮确认攻键")
+			var sample := _view.melee_press(_bridge, skill, Vector3.RIGHT, stick)
+			_check(sample > 0 and int(_bridge.sent.back().intent.skill) == (342 if skill == View.ATTACK_FIST else 347) + ["", "up", "down", "left", "right"].find(stick), "握键只报方向")
 			_frame(21, {"sentCombat": _sent(12)})
 			_check(_view.phase == View.Phase.HELD, "等待远处不依赖首段回执")
 			_check(not _view.release_hold(18, sample), "旧轮不能松掉当前握键")
@@ -686,14 +594,15 @@ func _melee_hold() -> void:
 			_check(_bridge.sent.back().intent.get("castSeq") == 12, "松手引用起手号")
 			_frame(23, {"sentCombat": _sent(14)})
 			_check(_view.phase == View.Phase.IDLE and not _view.release_hold(19, sample), "抬键不重复")
-			_check(_view.raid_state({"recoveryId": 19, "tick": 26, "hp": 100, "mp": 80, "focus": "idle", "m1": {"seq": 12, "start": 25, "k": 0.5}}) and _view.charging == 12, "真实同轮进度")
-			_check(_view.raid_state({"recoveryId": 19, "tick": 27, "hp": 100, "mp": 80, "focus": "idle", "m1": {"seq": 12, "start": 25, "k": 1.5}}) and not _view.has_melee_hold, "非法进度不开放能力")
+			var state := {"recoveryId": 19, "tick": 26, "hp": 100, "mp": 80, "m1": {"seq": 12, "start": 25, "k": 0.5}}
+			_check(_view.raid_state(state) and _view.charging == 12 and not _view.has_melee, "真实同轮进度")
+			_check(_view.raid_state(state.merged({"tick": 27, "m1": {"seq": 12, "start": 25, "k": 1.5}}, true)) and _view.charging == 0, "非法进度不算")
 			_view.cancel()
-			_check(_view.charging == 0 and not _view.has_melee_hold, "新轮无旧势")
+			_check(_view.charging == 0 and not _view.has_melee, "新轮无旧势")
 
 
 func _pursuit() -> void:
-	var row := {"seq": 7, "id": 40, "incarnation": TOP, "start": 22}
+	var row := {"seq": 7, "id": MOB, "incarnation": TOP, "start": 22}
 	for bad: Dictionary in [{}, {"seq": 8}, {"id": 1, "incarnation": 2}, {"incarnation": TOP - 1}, {"start": 35}, {"start": 0}]:
 		_check(_view.baseline(_header(18), PackedFloat32Array(POS)), "追身基线")
 		_view.control("state", {"state": "ready"})
@@ -706,7 +615,7 @@ func _pursuit() -> void:
 		if not bad.is_empty():
 			_check(_view.pursuit_seq == 0, "拒绝过期、未知或错误追身目标")
 			continue
-		_check(_view.pursuit_seq == 7 and _view.pursuit_id == 40 and _view.pursuit_birth == TOP and is_equal_approx(_view.pursuit_age, 0.05), "追身保持大整数")
+		_check(_view.pursuit_seq == 7 and _view.pursuit_id == MOB and _view.pursuit_birth == TOP and is_equal_approx(_view.pursuit_age, 0.05), "追身保持大整数")
 		_check(not _view.raid_state(msg.merged({"tick": 22}, true)) and _view.pursuit_seq == 7, "乱序状态不终止追身")
 		_frame(24, {"events": [_cast(7, 24, true).merged({"skill": View.ATTACK_FIST}, true)]})
 		_check(_view.raid_state(msg.merged({"tick": 25}, true)) and _view.pursuit_seq == 0, "出手后迟到的追身不能重启")
@@ -717,21 +626,21 @@ func _pursuit() -> void:
 
 func _delayed_display() -> void:
 	var b := AsyncBridge.new()
-	for mode in ["quick", "busy", "focus", "lost", "timeout", "reload", "down", "missed", "cancel"]:
+	for mode in ["quick", "busy", "lost", "timeout", "reload", "down", "missed", "cancel"]:
 		_check(_view.baseline(_header(61), PackedFloat32Array(POS)), "显示间隙基线")
 		_view.control("state", {"state": "ready"})
-		_view.life_state({"recoveryId": 61, "tick": 20, "hp": 100, "focus": "idle"})
+		_view.life_state({"recoveryId": 61, "tick": 20, "hp": 100})
 		_view.displayed(b)
 		b.sent.clear()
 		b.late = true
 		b.busy = mode == "busy"
-		var id := _view.hold(b, View.GUARD_KEY if mode == "focus" else View.HEAT, Vector3.RIGHT)
+		var id := _view.hold(b, View.HEAT, Vector3.RIGHT)
 		_check(id > 0 and b.sent.is_empty() and _view.phase == View.Phase.WAIT_DISPLAY, "晚到按键只留方向 " + mode)
 		_check(not _view.attack(b, View.ATTACK_FIST, Vector3.RIGHT), "不覆盖已有输入 " + mode)
 		_view.displayed(b)
 		_check(b.sent.is_empty(), "同一显示步不提前发 " + mode)
 		match mode:
-			"quick", "focus":
+			"quick":
 				_check(_view.release_hold(61, id), "快速抬键 " + mode)
 			"timeout":
 				_view._press_deadline = 0
@@ -754,9 +663,6 @@ func _delayed_display() -> void:
 			b.busy = false
 			_view.displayed(b)
 			_check(b.sent.is_empty() and _view.phase == View.Phase.IDLE, "取消或桥忙不补发 " + mode)
-			if mode == "focus":
-				var replacement := _view.hold(b, View.GUARD_KEY, Vector3.RIGHT)
-				_check(replacement > id and not _view.release_hold(61, id), "旧抬键不能释放新护体")
 	_view.clear()
 
 
@@ -803,8 +709,6 @@ func _run() -> void:
 	_aiming()
 	_sword()
 	_taps()
-	_focus_keys()
-	_focus_gap()
 	_direction_keys()
 	_melee_hold()
 	_grip()

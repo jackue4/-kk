@@ -10,8 +10,6 @@ const STEPS := [
 	{"name": "swing", "do": "fn", "fn": "a_swing", "dist": 10.0, "expect": "any", "fx": [6], "form": true, "pose": "ty33_", "wait": 1.8},
 	# E 银丝射：一扇三根、50 米/秒；护体挡；出手那一刻就横移 = 出扇
 	{"name": "e", "do": "skill", "slot": 0, "dist": 9.0, "expect": "hit", "u": 0.22, "lo": 0.5, "hi": 2.6, "fx": [2]},
-	# 护体：丝是飞来的东西，他那边单手打走（air_melee._swat，不掉血、不出 air_guard 事件）→ 判「没掉血」+ b_check 看打走 / 挡 / 瞬身次数；a_check 看这边没记层
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 9.0, "b": "guard", "expect": "miss", "u": 0.22},
 	# 闪现挣掉一层缠：先挨一根（1 层），0.5 秒后闪现 —— a 那边记一次「挣掉」（放在 e_move 前：他横移 25 米后木偶还没归位就开拍会射空）
 	{"name": "e_shake", "do": "skill", "slot": 0, "dist": 9.0, "b": "blink", "b_at": 0.5, "expect": "hit", "u": 0.22, "lo": 0.5, "hi": 2.6, "wait": 1.6},
 	{"name": "e_move", "do": "skill", "slot": 0, "dist": 9.0, "b": "move", "b_at": 0.0, "expect": "any"},
@@ -72,28 +70,11 @@ static func a_root(ctx: Dictionary) -> void:
 		k.call("ty_tangle", pup, 2)
 
 
-## a 这边多判：e_shake 要记到一次「闪现挣掉一层」；e_guard 挡下的丝不许再记层
+## a 这边多判：e_shake 要记到一次「闪现挣掉一层」
 static func a_check(_ctx: Dictionary, s: Dictionary, ar: Dictionary) -> String:
 	var st: Dictionary = ar.get("kit_stat", {})      # 这一步的增量（框架按步算好）
 	match str(s.get("name", "")):
 		"e_shake":
 			var n := int(st.get("escape", 0))
 			return "" if n >= 1 else "闪现没挣掉缠（escape=%d）" % n
-		"e_guard":
-			var t := int(st.get("tangle", 0))
-			return "" if t == 0 else "护体挡下的丝还缠了 %d 层（挡掉 %d）" % [t, int(st.get("tg_blocked", 0))]
 	return ""
-
-
-## b 这边多判：e_guard 要真的挡了（打走 / 护体挡 / 瞬身至少一次）。打走的次数 air_melee 只记在 _swat_n 上，每步结束记一下底数
-static func b_check(ctx: Dictionary, s: Dictionary, br: Dictionary) -> String:
-	var p: Variant = ctx.get("p")
-	var air: Variant = (p as Object).get("air") if p is Object and is_instance_valid(p) else null
-	var sw := int((air as Object).get("_swat_n")) if air is Object else 0
-	var sw0 := int(ctx.get("_ty_swat0", sw))
-	ctx["_ty_swat0"] = sw
-	if str(s.get("name", "")) != "e_guard":
-		return ""
-	var ev: Dictionary = br.get("ev", {})
-	var n := (sw - sw0) + int(ev.get("air_guard", 0)) + int(ev.get("air_vanish", 0))
-	return "" if n >= 1 else "护体没挡下（打走 %d 挡 %d 瞬身 %d）" % [sw - sw0, int(ev.get("air_guard", 0)), int(ev.get("air_vanish", 0))]

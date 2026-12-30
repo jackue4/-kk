@@ -1,6 +1,8 @@
 extends SceneTree
 ## PF-85 资源清单。按导入资源时长估算网页双声道浮点采样成本，和页面实测的 top20 对照。
 
+const Director := preload("res://scripts/audio_director.gd")
+const Packs := preload("res://scripts/content/content.gd")
 const DIRS := ["res://assets/audio/sfx", "res://assets/audio/sfx/fajue", "res://assets/audio/inherit", "res://assets/audio/bgm"]
 
 
@@ -30,6 +32,27 @@ func _initialize() -> void:
 			var bytes := int(rate * seconds) * 2 * 4
 			rows.append({"path": path, "seconds": seconds, "bytes": bytes})
 			total += bytes
+	# 按播放器的实际清单逐包读取。只统计时长，不同时持有六首曲目的压缩资源。
+	var packs := Packs.new()
+	root.add_child(packs)
+	for key: String in Director.TRACKS:
+		var pack: String = Director.TRACKS[key]
+		var rel := "audio/%s.mp3" % key
+		var path := packs.path(pack, rel)
+		packs.ensure(pack)
+		if not await packs.wait_ready(pack):
+			missing.append(path)
+			continue
+		var stream := packs.load_res(pack, rel) as AudioStreamMP3
+		if stream == null:
+			missing.append(path)
+		else:
+			var seconds := stream.get_length()
+			var bytes := int(rate * seconds) * 2 * 4
+			rows.append({"path": path, "seconds": seconds, "bytes": bytes})
+			total += bytes
+		packs.release(pack)
+	packs.free()
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if a.bytes == b.bytes:
 			return String(a.path) < String(b.path)
@@ -37,7 +60,7 @@ func _initialize() -> void:
 	print("PF85 ASSETS ", JSON.stringify(rows))
 	# 末行保留统一结果标志，便于主控脚本收集排行与无法读取的条目。
 	var effects := rows.filter(func(row: Dictionary) -> bool:
-		return not String(row.path).begins_with("res://assets/audio/bgm/"))
+		return not String(row.path).begins_with("res://assets/audio/bgm/") and not String(row.path).begins_with("res://content/common_bgm_"))
 	var summary := {"count": rows.size(), "rate": rate, "estimated_bytes": total,
 			"missing": missing, "top20_sfx": effects.slice(0, 20)}
 	print("PF85 RESULT ", JSON.stringify(summary))

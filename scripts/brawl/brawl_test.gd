@@ -1,13 +1,15 @@
 extends Node
 ## 万仙斗法场自检（2026-12-03）：`-- --brawl-test [--bt-secs=12] [--bt-touch]`
-##   1. 主城：从南口出生点看正前方那扇宇宙之门（brawl_hub_gate）；等后台建场，量这段时间主城的帧
-##   2. 门下站定 → 接引 → 一帧换场进斗法场（brawl_jump 接引中、brawl_arrive 到了），量这一段的最长帧
+##   1. 学院出生点不能预建，靠近斗法门等后台建场，量这段时间学院的帧
+##   2. 实际穿过学院门面换场，量这一段的最长帧，防止旧入口自检假通过
 ##   3. 量帧时：关垂直同步、不限帧，跑 bt-secs 秒，报 平均 / p95 / 最差、处理耗时、绘制调用、在场修士 / 野兽 / 特效数
 ##   4. 换几个机位拍：场心空战（brawl_air_*）、地面（brawl_ground_*）、野兽群（brawl_mobs）
 ##   5. 主角倒下 → 关卡原地再起（不回主城）
 ##   6. 望一眼天上的出口天窗（brawl_exit_window / exit_near）→ 飞进去回主城（brawl_back）→ 再进一次门（量第二次换场）
 ## 截图存 _shots/preview/brawl_*.jpg；结果行以 [brawl-test] 开头。故意不写 class_name。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 var m: Node
 var arg := ""
 var player: Player
@@ -90,11 +92,11 @@ func _shot_fight(tag: String) -> void:
 			var fo: Variant = f.get("foe")
 			if fo == null or not is_instance_valid(fo) or not (dir.get("fighters") as Array).has(fo):
 				continue
-			if md == 11 and (tag.ends_with("0") or tag.ends_with("2")):
+			if md == 10 and (tag.ends_with("0") or tag.ends_with("2")):
 				best = f
 				break
 			var act := str((f.get("_clip") as Dictionary).get("act", ""))
-			if md == 5 and bool(f.get("_clip_hero")) and best == null and not _shot_seen.has(f) and (act.begins_with("m1") or act.begins_with("hv") or act == "shot" or act == "am1" or act == "ahv"):
+			if md == 5 and bool(f.get("_clip_hero")) and best == null and not _shot_seen.has(f) and (act.begins_with("m1") or act == "shot" or act == "am1"):
 				best = f
 		if best == null:
 			await get_tree().process_frame
@@ -144,18 +146,33 @@ func _run() -> void:
 		await m.call("_goto_hub")
 		await _wait(1.0)
 	var g := (hub.get("_root") as Node3D).get_node_or_null("BrawlEntry") as Node3D
-	_check(g != null, "主城南口正前方有斗法场的宇宙之门")
+	_check(g != null, "学院有斗法场预建节点")
 	if g == null:
 		get_tree().quit()
 		return
-	_say("入口宇宙之门在 %s（南口出生点 0,0,78）" % str(g.global_position.snapped(Vector3.ONE * 0.1)))
-	# 1. 从南口出生点看过去（一进主城迎面就是它）
+	# 学院门的朝向随烘焙数据变化，旧灵泉台站定的位置已经不能触发穿门。
+	var gate_xf := g.global_transform
+	_say("学院斗法场门在 %s" % str(gate_xf.origin.snapped(Vector3.ONE * 0.1)))
+	var boot_limit := _now() + 180.0
+	while player.process_mode == Node.PROCESS_MODE_DISABLED and _now() < boot_limit:
+		await get_tree().process_frame
 	var look_from: Vector3 = hub.call("spawn_point")
 	player.global_position = look_from
 	player.velocity = Vector3.ZERO
 	player.face_now(0.0)
 	cam.snap(0.0, -0.05, 9.0)
 	await _wait(1.5)
+	# 总开关与单项对照需共用PF-10c 的取值。
+	if not PerfFlags.baseline("PF-10c"):
+		_check(m.get("brawl_cache") == null and not bool(m.get("_brawl_req")), "停在学院出生点不预读、不建斗法场")
+	# 从门前等预建，避免自检靠闲置或强制建场而绕过距离判断。
+	var approach := gate_xf * Vector3(0.0, 0.0, 13.0)
+	approach.y = float(hub.call("ground", approach.x, approach.z)) + 0.1
+	player.global_position = approach
+	player.velocity = Vector3.ZERO
+	player.face_now(g.rotation.y)
+	cam.snap(g.rotation.y, -0.05, 9.0)
+	await _wait(0.25)
 	await _shot("hub_gate")
 	# 1b. 后台建场：主城里一边逛一边建，量这段时间主城的帧（最长帧 / 超过 25 ms 的帧数）
 	var t_pb := _now()
@@ -164,7 +181,7 @@ func _run() -> void:
 	while m.get("brawl_cache") == null and _now() - t_pb < pb_wait:
 		_keep()
 		await get_tree().process_frame
-	_check(m.get("brawl_cache") != null, "进主城闲着几秒后开始后台建斗法场（%.1f 秒后）" % (_now() - t_pb))
+	_check(m.get("brawl_cache") != null, "靠近学院斗法门后开始后台建斗法场（%.1f 秒后）" % (_now() - t_pb))
 	var cache: Node = m.get("brawl_cache")
 	var pb_dts: Array = []
 	var t_b0 := _now()
@@ -184,7 +201,8 @@ func _run() -> void:
 	_say("RESULT 后台建场期间主城：%d 帧 平均 %.2f ms 最长 %.1f ms 超过 25 ms 的 %d 帧" % [pb_dts.size(), pb_sum / maxf(float(pb_dts.size()), 1.0), pb_max, pb_slow])
 	# 对照：主城里同样的量法（这台机器的底子）
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	Engine.max_fps = 0
+	# 计时不能绕过兼容包的帧率上限。
+	preload("res://scripts/quality.gd").measure_unlimited()
 	await _wait(0.4)
 	var hub_dts: Array = []
 	var th := _now()
@@ -197,17 +215,16 @@ func _run() -> void:
 		hsum += v
 	_say("RESULT 对照（主城，斗法场藏着）平均 %.2f ms（%.0f fps）" % [hsum / maxf(float(hub_dts.size()), 1.0), 1000.0 * float(hub_dts.size()) / maxf(hsum, 1.0)])
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
-	Engine.max_fps = 60
-	# 2. 门下站定 → 接引 → 换场（量这一段的最长帧）
-	var under := g.global_position + Vector3(0.0, 0.0, 14.0)      # 12-04 门挪到灵泉台上空：先站在台南边的广场上
+	preload("res://scripts/quality.gd").apply_frames()
+	# 学院拒绝超过 12 米的瞬移穿门，先停在正面再跨过门心，走实际的进门检测。
+	var under := gate_xf * Vector3(0.0, 0.0, 3.0)
 	under.y = float(hub.call("ground", under.x, under.z)) + 0.1
+	var through := gate_xf * Vector3(0.0, 0.0, -1.0)
+	through.y = under.y
 	player.global_position = under
 	player.velocity = Vector3.ZERO
-	player.face_now(0.0)
-	cam.snap(0.0, -0.05, 9.0)
 	await _wait(1.0)
-	var on_top := g.global_position + Vector3(2.0, 1.15, 4.0)      # 跳上灵泉台（实心 1 米高）站定
-	player.global_position = on_top
+	player.global_position = through
 	player.velocity = Vector3.ZERO
 	var t0 := _now()
 	var shot_jump := false
@@ -224,7 +241,7 @@ func _run() -> void:
 		await get_tree().process_frame
 		en_dts.append(get_process_delta_time() * 1000.0)
 	var level: Node3D = m.get("level")
-	_check(level != null and str(level.name) == "Brawl", "门下站定被接引进了万仙斗法场（%.1f 秒，含接引 1 秒）" % (_now() - t0))
+	_check(level != null and str(level.name) == "Brawl", "穿过学院斗法门进了万仙斗法场（%.1f 秒）" % (_now() - t0))
 	if level == null:
 		get_tree().quit()
 		return
@@ -233,7 +250,7 @@ func _run() -> void:
 		en_dts.append(get_process_delta_time() * 1000.0)
 	for v: float in en_dts:
 		en_max = maxf(en_max, v)
-	_say("RESULT 进场（接引 → 换场 → 到达后 40 帧）最长帧 %.1f ms（%s）" % [en_max, " ".join(en_dts.slice(maxi(en_dts.size() - 60, 0)).map(func(x: float) -> String: return "%.0f" % x))])
+	_say("RESULT 进场（穿门 → 换场 → 到达后 40 帧）最长帧 %.1f ms（%s）" % [en_max, " ".join(en_dts.slice(maxi(en_dts.size() - 60, 0)).map(func(x: float) -> String: return "%.0f" % x))])
 	_say("到达时主角 %s 状态 %d" % [str(player.global_position.snapped(Vector3.ONE * 0.1)), int(player.st)])
 	await _wait(1.2)
 	await _shot("arrive")
@@ -244,7 +261,8 @@ func _run() -> void:
 	# 3. 量帧时（不限帧）
 	var secs := float(_opt("--bt-secs=", "12"))
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	Engine.max_fps = 0
+	# 计时不能绕过兼容包的帧率上限。
+	preload("res://scripts/quality.gd").measure_unlimited()
 	await _wait(0.5)
 	var dts: Array = []
 	var procs: Array = []
@@ -334,10 +352,10 @@ func _run() -> void:
 		kparts.append("%s %.0f" % [kn, float(int(kt[kn])) / 1000.0])
 	_say("RESULT 远处传承外形累计耗时（ms，从进场起）：%s" % " · ".join(kparts))
 	# 2026-12-03 第二轮：真实格斗的各样招都放出来了没有（从进场起累计）
-	var grp := {"拳脚连段": ["h_m1a", "h_m1b", "h_m1c", "h_m1r", "h_am1"], "蓄力重击/光刀": ["h_hv_fwd", "h_hv_up", "h_hv_down", "h_ahv"],
+	var grp := {"拳脚连段": ["h_m1a", "h_m1b", "h_m1c", "h_m1r", "h_am1"],
 			"飞剑连发": ["h_shot", "h_ashot"], "英雄技能": ["h_e", "h_z", "h_q", "h_r", "h_ae", "h_az", "h_aq"], "英雄觉醒/终结": ["h_awaken", "h_fin"],
 			"吃传承": ["c_eat"], "传承招": ["c_e", "c_z", "c_q", "c_r", "c_m1", "c_ae", "c_az", "c_aq", "c_am1", "c_fin", "c_awaken"],
-			"近身拼招": ["clash_melee"], "飞剑对波": ["clash_sword"], "瞬身追击": ["pursue"], "格挡反击": ["counter"], "瞬身绕背": ["vanish"], "受身": ["tech"]}
+			"近身拼招": ["clash_melee"], "飞剑对波": ["clash_sword"], "瞬身追击": ["pursue"], "瞬身绕背": ["vanish"], "受身": ["tech"]}
 	var gparts := []
 	var gn := {}
 	for gk: String in grp.keys():
@@ -355,9 +373,9 @@ func _run() -> void:
 		var hn := str(f.get("hero_id"))
 		nh[hn] = int(nh.get(hn, 0)) + 1
 	_say("RESULT 这会儿吃着传承的 %d 人 · 英雄分布 %s" % [nfruit, str(nh)])
-	for gk: String in ["拳脚连段", "蓄力重击/光刀", "飞剑连发", "英雄技能", "传承招"]:
+	for gk: String in ["拳脚连段", "飞剑连发", "英雄技能", "传承招"]:
 		_check(int(gn[gk]) > 0, "放过%s（%d）" % [gk, int(gn[gk])])
-	_check(int(gn["近身拼招"]) + int(gn["飞剑对波"]) + int(gn["瞬身追击"]) + int(gn["格挡反击"]) > 0, "有拼招 / 追击 / 反击这些真实格斗的来回")
+	_check(int(gn["近身拼招"]) + int(gn["飞剑对波"]) + int(gn["瞬身追击"]) + int(gn["瞬身绕背"]) > 0, "有拼招 / 追击 / 绕背这些真实格斗的来回")
 	var on_mob := 0
 	var hunters := 0
 	var flist: Array = dir.get("fighters")
@@ -446,7 +464,7 @@ func _run() -> void:
 				nm, float(r["avg"]), float(r["proc"]), float(r["phys"]), float(r["cpu"]), float(r["gpu"]), float(r["draws"]), float(r["objs"])])
 	RenderingServer.viewport_set_measure_render_time(vrid, false)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
-	Engine.max_fps = 60
+	preload("res://scripts/quality.gd").apply_frames()
 	_check(_giant_frames == 0, "没有诀盘按原始大小（几十米）画出来（%d 帧有；看过 %d 个诀盘帧）" % [_giant_frames, _wheel_frames])
 	if OS.get_cmdline_user_args().has("--bt-quick"):
 		_say("RESULT（--bt-quick：只量帧时）%s" % ("通过" if _ok else "有失败项"))
@@ -540,6 +558,9 @@ func _run() -> void:
 	var ew: Node3D = level.get("exit_win")
 	_check(ew != null, "斗法场天上有出口天窗")
 	if ew != null:
+		# 静态天窗还要实际飞回学院，不能仅凭视口数量推断回程正常。
+		var static_exit := preload("res://scripts/hub_portal.gd").pf84_static()
+		_check((ew.get_node_or_null("PortalView") == null) == static_exit, "天窗是否静态与低内存档一致")
 		var wc: Vector3 = ew.call("center")
 		if player.st != Player.St.AIR:
 			player.call("enter_air_combat")
@@ -579,7 +600,7 @@ func _run() -> void:
 			player.velocity = Vector3(0.0, 0.0, 30.0)
 			await get_tree().process_frame
 		_check(m.get("level") == null and bool(m.call("_in_hub")), "飞进天窗回了主城（无黑场）")
-		_say("回来时主角 %s（主城南口外上空 0,27,100 附近）" % str(player.global_position.snapped(Vector3.ONE * 0.1)))
+		_say("回来时主角 %s（学院校门上空）" % str(player.global_position.snapped(Vector3.ONE * 0.1)))
 		await _wait(0.6)
 		await _shot("back")
 		var bb1: Node = cam.cam.get_node_or_null("BackBlur")
@@ -597,9 +618,11 @@ func _run() -> void:
 		_say("回主城后 Vfx.root 下近处可见 %d 个：%s" % [left.size(), " · ".join(left.slice(0, 30))])
 		# 再进一次：已经建好、藏着的那一份（接着打），量换场的最长帧
 		player.force_ground()
-		player.global_position = Vector3(g.global_position.x, float(hub.call("ground", g.global_position.x, g.global_position.z + 20.0)) + 0.1, g.global_position.z + 20.0)
+		# 回程有防误穿冷却，再进也从同一扇学院门的正面穿过去。
+		player.global_position = under
+		player.velocity = Vector3.ZERO
 		await _wait(0.8)
-		player.global_position = on_top
+		player.global_position = through
 		player.velocity = Vector3.ZERO
 		var t2 := _now()
 		var re_max := 0.0

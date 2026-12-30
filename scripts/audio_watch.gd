@@ -4,10 +4,11 @@ extends Node
 ## 状态一变放一声。只读别人的状态，不改任何玩法。
 ##   主角：脚步、飞行风声 + 加力火焰、残血心跳、冷却好了、锁定目标、原地复活
 ##   关卡：场景环境声、搜刮读条、撤离读条
-##   主城：日夜环境声、温室、能量核心、传送门、跃迁载入、擂台圆环、学生气泡、匹配中
+##   主城：日夜环境声、能量核心、传送门、跃迁载入、擂台圆环、学生气泡、匹配中
 ## 距离按镜头算（Sfx.falloff）。故意不写 class_name。
 
 const Sfx := preload("res://scripts/sfx.gd")
+const Beat := preload("res://scripts/perf_kit/pk_beat.gd")
 
 const ST_GROUND := 0         # Player.St.GROUND / FLY
 const ST_FLY := 2
@@ -19,21 +20,42 @@ const LOW_HP := 0.25
 var main: Node
 var stat := {"steps": 0, "ready": 0, "lock": 0, "respawn": 0}      # 自检看
 
+static var _lean: bool = OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
+var _beat := Beat.new(2)
+var _held := 0.0
+var _loop_t := 0.0
 var _step_d := 0.0
 var _lock: Object
-var _cds := {}               # 冷却名 → 上一帧剩多少
+# [剑诀共用, 普通四槽, 觉醒四槽]，每格记录上一帧剩余时间和本轮最长值。
+var _cds := PackedVector2Array()
+var _kit_id := 0
+var _air_id := 0
 var _dead := false
 var _ring := false
 var _tag := -1
-var _soft := false
-var _soft_t := 0.0
 
 
 func _ready() -> void:
+	_cds.resize(9)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _process(dt: float) -> void:
+	dt = _beat.due(dt)
+	if dt < 0.0:
+		return
+	# 手机 / 网页：脚步、锁定这些隔帧看一次，循环音 50 毫秒续一次（断 320 毫秒才会停）
+	var loops := true
+	if _lean:
+		_held += dt
+		if (Engine.get_process_frames() & 1) == 1 and _held < 0.031:
+			return
+		dt = _held
+		_held = 0.0
+		_loop_t -= dt
+		loops = _loop_t <= 0.0
+		if loops:
+			_loop_t = 0.05
 	if main == null:
 		return
 	var player: Variant = main.get("player")
@@ -45,12 +67,13 @@ func _process(dt: float) -> void:
 	var hub: Variant = main.get("hub")
 	if hub != null and not is_instance_valid(hub):
 		hub = null
-	if level != null:
-		_level(level)
-	elif hub != null and bool(hub.get("active")):
-		_hub(hub, player)
-	if hub != null:
-		_warp(hub)
+	if loops:
+		if level != null:
+			_level(level)
+		elif hub != null and bool(hub.get("active")):
+			_hub(hub, player)
+		if hub != null:
+			_warp(hub)
 	if get_tree().paused:
 		return
 	_body(player, hub if level == null else null, dt)
@@ -66,10 +89,10 @@ func _body(p: Variant, hub: Variant, dt: float) -> void:
 	_dead = dead
 	if dead:
 		_lock = null
-		_cds.clear()
+		_cds.fill(Vector2.ZERO)
 		return
 	var st := int(p.get("st"))
-	_steps(p, hub, st, dt)
+	_steps(p, st, dt)
 	var fl: Variant = p.get("flight")
 	if st == ST_FLY and fl != null:
 		# 风声跟着速度变大变尖；加力再叠一层火焰
@@ -97,36 +120,54 @@ func _body(p: Variant, hub: Variant, dt: float) -> void:
 
 
 ## 技能冷却好了：只报 3 秒以上的冷却（短的会一直叮）
+func _just_ready(slot: int, left: float) -> bool:
+	var last := _cds[slot]
+	if left > 0.0:
+		_cds[slot] = Vector2(left, maxf(left, last.y))
+		return false
+	if last.x <= 0.0:
+		return false
+	_cds[slot] = Vector2.ZERO
+	return last.x < 0.5 and last.y >= 3.0
+
+
 func _cooldowns(p: Variant) -> void:
 	var rdy := false
-	for nm: String in ["air", "kit"]:
-		var o: Variant = p.get(nm)
-		if o == null or not is_instance_valid(o):
-			continue
-		var cds: Variant = o.get("cds")
-		if not (cds is Array):
-			continue
-		# 剑诀三式共用一个冷却：只看第一个
-		var n := mini((cds as Array).size(), 1 if nm == "air" else 4)
-		for i in n:
-			var key := nm + str(i)
-			var left := float((cds as Array)[i])
-			var e: Array = _cds.get(key, [0.0, 0.0])      # [上一帧剩多少, 这一轮最长]
-			if left > float(e[0]):
-				e[1] = left
-			if left <= 0.0 and float(e[0]) > 0.0 and float(e[0]) < 0.5 and float(e[1]) >= 3.0:
-				rdy = true
-			e[0] = left
-			if left <= 0.0:
-				e[1] = 0.0
-			_cds[key] = e
+	var air: Variant = p.get("air")
+	var aid := int(air.get_instance_id()) if is_instance_valid(air) else 0
+	if aid != _air_id:
+		_air_id = aid
+		_cds[0] = Vector2.ZERO
+	if aid != 0 and not air.cds.is_empty():
+		rdy = _just_ready(0, float(air.cds[0]))
+	var kit: Variant = p.get("kit")
+	var kid := int(kit.get_instance_id()) if is_instance_valid(kit) else 0
+	if kid != _kit_id:
+		_kit_id = kid
+		for slot in range(1, 9):
+			_cds[slot] = Vector2.ZERO
+	if kid != 0:
+		var normal: Variant = kit.get("cds")
+		var awake: Variant = kit.get("cds_aw")
+		if normal is Array:
+			for i in mini(normal.size(), 4):
+				var base := _just_ready(1 + i, float(normal[i]))
+				if not (awake is Array) or i >= awake.size():
+					rdy = rdy or base
+					continue
+				var adv := _just_ready(5 + i, float(awake[i]))
+				if base or adv:
+					# 传承可逐槽觉醒。只在归零时查询当前槽，避免每帧查技能表。
+					var use_aw := bool(kit.call("_aw", i)) if kit.has_method("_aw") else bool(kit.call("_awake"))
+					if (adv if use_aw else base):
+						rdy = true
 	if rdy:
 		stat["ready"] = int(stat["ready"]) + 1
 		Sfx.play("skill_ready", -19.0)
 
 
 ## 脚步：按走过的路程算，一步多长跟着速度走
-func _steps(p: Variant, hub: Variant, st: int, dt: float) -> void:
+func _steps(p: Variant, st: int, dt: float) -> void:
 	if st != ST_GROUND or not bool(p.call("is_on_floor")) or p.process_mode == Node.PROCESS_MODE_DISABLED:
 		_step_d = 0.6
 		return
@@ -137,22 +178,18 @@ func _steps(p: Variant, hub: Variant, st: int, dt: float) -> void:
 		return
 	var stride := clampf(0.9 + spd * 0.13, 1.1, 4.5)
 	_step_d += spd * dt / stride
-	_soft_t -= dt
 	if _step_d < 1.0:
 		return
 	_step_d = fmod(_step_d, 1.0)
 	stat["steps"] = int(stat["steps"]) + 1
-	if _soft_t <= 0.0:
-		_soft_t = 0.5
-		_soft = hub != null and str(hub.get("area")) == "farm"
-	Sfx.play("step_soft" if _soft else "step_hard", -21.0 + minf(spd * 0.3, 4.0), 1.0)
+	Sfx.play("step_hard", -21.0 + minf(spd * 0.3, 4.0), 1.0)
 
 
 # ---------- 关卡 ----------
 
 func _level(level: Variant) -> void:
 	var id := str(main.get("_level_id"))
-	var amb := str(AMB.get(id, "amb_sim" if id.begins_with("tutor") else ""))
+	var amb := str(AMB.get(id, ""))
 	if amb != "":
 		Sfx.loop("amb", amb, AMB_DB, 1.0, 1.5)
 	if get_tree().paused:
@@ -177,19 +214,16 @@ func _level(level: Variant) -> void:
 func _hub(hub: Variant, player: Variant) -> void:
 	var dn: Variant = hub.get("daynight")
 	var night := float(dn.get("night")) if dn != null and is_instance_valid(dn) else 0.0
-	if str(hub.get("area")) == "farm" or (hub as Node).has_method("_abode_open") and bool(hub.call("_abode_open")):
-		Sfx.loop("amb", "amb_greenhouse", AMB_DB, 1.0, 1.2)
-	else:
-		# 黄昏两条叠着过渡
-		if night < 0.95:
-			Sfx.loop("amb", "amb_hub_day", AMB_DB + linear_to_db(maxf(1.0 - night, 0.05)), 1.0, 1.5)
-		if night > 0.05:
-			Sfx.loop("amb_n", "amb_hub_night", AMB_DB + linear_to_db(maxf(night, 0.05)), 1.0, 1.5)
-		var campus: Variant = hub.get("campus")
-		if campus != null and is_instance_valid(campus):
-			var core: Variant = campus.get("_core_x")
-			if core != null and is_instance_valid(core):
-				Sfx.loop_at("core", "hub_core_loop", (core as Node3D).global_position, -12.0, 1.0, 12.0, 70.0, 0.6)
+	# 黄昏两条叠着过渡
+	if night < 0.95:
+		Sfx.loop("amb", "amb_hub_day", AMB_DB + linear_to_db(maxf(1.0 - night, 0.05)), 1.0, 1.5)
+	if night > 0.05:
+		Sfx.loop("amb_n", "amb_hub_night", AMB_DB + linear_to_db(maxf(night, 0.05)), 1.0, 1.5)
+	var campus: Variant = hub.get("campus")
+	if campus != null and is_instance_valid(campus):
+		var core: Variant = campus.get("_core_x")
+		if core != null and is_instance_valid(core):
+			Sfx.loop_at("core", "hub_core_loop", (core as Node3D).global_position, -12.0, 1.0, 12.0, 70.0, 0.6)
 	var g := _near_gate(hub, player)
 	if g.is_finite():
 		Sfx.loop_at("gate", "hub_gate_loop", g, -11.0, 1.0, 9.0, 45.0, 0.5)

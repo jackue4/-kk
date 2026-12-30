@@ -70,7 +70,7 @@ func _process(dt: float) -> void:
 	if frozen:
 		return
 	var nk := _night()
-	var on := nk > 0.01 and (hub == null or (bool(hub.get("active")) and str(hub.get("area")) == "town"))
+	var on := nk > 0.01 and (hub == null or bool(hub.get("active")))
 	if on:
 		_next -= dt
 		if _next <= 0.0:

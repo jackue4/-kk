@@ -1,0 +1,11 @@
+cache*/
+out*/
+__pycache__/
+*.npz
+*.exe
+*.pdb
+raw_*.json
+out_*.txt
+instances*.json
+part_*.json
+views/

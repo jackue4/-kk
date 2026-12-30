@@ -1,11 +1,11 @@
 extends RefCounted
-## 物品格子（局内背包 raid_hud.gd、洞府 abode_ui.gd 共用）。
+## 物品格子（局内背包 raid_hud.gd 用）。
 ## 2026-12-08「晴空漫画」换风格（_tasks/vivid/STYLE.md）：
 ## tile：手机上用的方格 —— 背包 / 洞府都是全屏打开的「亮」面板，格子换成 vk_meta.gd 的 Tile（白卡 + 顶上一抹品阶淡色 + 底边品阶色条，
 ##   大图标 + 墨色名字，右上切角；选中 = 粗墨边 + 粉色错位硬影 + 右下黄绿三角，选中那一下弹一下；古宝 / 通天灵宝隔一会儿扫一道光）。
 ##   接口不变：corner = 右上角的小签（叠了几件「×12」/ 灵材「2格」，空着时法宝写品阶）；note = 名字下面一行粉字（坊市的价钱）；it 为空 = 空格子（虚线框 + empty_text）。
-## card：大世界里的拾取小卡片（12-08 晚用户要白底黑字）：不透明白卡 + 墨边 + 实色墨投影、左边品阶色条，图标垫在品阶淡色方片上，墨字名字 + 品阶实心签，
-##   从右边滑进来（带回弹，一张张错开）；悬停投影变粉、按下卡面沉进投影；古宝 / 通天灵宝隔一会儿扫一道光。点一下就拾取。全部硬边、不缩放（见 LootCard）。
+## card：大世界里的拾取小卡片（2026-12-29 用户给参考图，换掉 12-08 的白底黑字）：近黑胶囊 + 金边，左头品质色圆片托图标，白字名字 + 一行小字，
+##   从右边滑进来（带回弹，一张张错开）。点一下就拾取。细节见 LootCard。
 ## slot：老的横条格子（现在没人用了，留着备查；换成亮色样式）。
 ## 故意不写 class_name：用 preload 引用。
 
@@ -15,7 +15,9 @@ const UiStyle := preload("res://scripts/vivid/vk_style.gd")
 const VKMeta := preload("res://scripts/vivid/vk_meta.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
 const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
-const Prog := preload("res://scripts/progression.gd")    # 2026-11-23：灵石 / 价值也走统一的短写（short_num）
+const Cap := preload("res://scripts/vivid/cap.gd")
+const HudPen := preload("res://scripts/vivid/hud_pen.gd")
+const Prog := preload("res://scripts/progression.gd")    # 2026-11-23：信用点 / 价值也走统一的短写（short_num）
 
 
 static func _ink(text: String, size: int, col: Color) -> Label:
@@ -85,7 +87,7 @@ static func slot(it: Dictionary, size: Vector2, selected := false, price := -1, 
 		tl.position = Vector2(x0, h * 0.5 + 4.0)
 		tl.size = Vector2(56.0, 20.0)
 		b.add_child(tl)
-	var extra := _ink(("%s 灵石" % Prog.short_num(price)) if price >= 0 else Items.badge(it), 15, UiStyle.CINNABAR if price >= 0 else UiStyle.TEXT_SOFT)
+	var extra := _ink(("%s 信用点" % Prog.short_num(price)) if price >= 0 else Items.badge(it), 15, UiStyle.CINNABAR if price >= 0 else UiStyle.TEXT_SOFT)
 	extra.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if narrow else HORIZONTAL_ALIGNMENT_RIGHT
 	extra.position = Vector2(x0 if narrow else x0 + 40.0, h * 0.5 + 4.0)
 	extra.size = Vector2(w if narrow else maxf(w - 40.0, 20.0), 20.0)
@@ -112,198 +114,176 @@ static func tile(it: Dictionary, size: Vector2, selected := false, corner := "",
 	return t
 
 
-## 拾取小卡片（大世界右侧那一列；白底墨字）。key 非空时右上角一枚黄绿小签（键盘 T 拾取最上面那张）；
-## delay = 进场错开（一列卡片一张张滑进来）
-static func card(it: Dictionary, size: Vector2, key := "", delay := 0.0) -> Button:
+## 拾取小卡片（大世界右侧那一列；黑胶囊 + 金边）。key 非空时胶囊左边一颗键位圆点（键盘 T 拾取最上面那张）；
+## delay = 进场错开（一列卡片一张张滑进来），< 0 = 直接在位；key_col = 左边给键位圆点留位置（电脑整列都留，触屏不留）；
+## count / worth = 这一叠几件、一共值多少（一件时不用给）
+static func card(it: Dictionary, size: Vector2, key := "", delay := 0.0, key_col := false, count := 1, worth := 0) -> Button:
 	var b := LootCard.new()
-	b.setup(it, size, key, delay)
+	b.setup(it, size, key, delay, key_col or key != "", count, worth)
 	return b
 
 
-## 选中物品的说明：名字 · 品阶 · 种类 —— 一句话效果 —— 价值
-static func detail_text(it: Dictionary) -> String:
-	if it.is_empty():
-		return ""
-	return "%s · %s%s　%s　值 %s 灵石" % [str(it.get("name", "")), Items.tier_word(it),
-			str(Items.KIND_NAMES.get(str(it.get("kind", "")), "")), Items.desc(it), Prog.short_num(float(it.get("value", 0)))]
-
-
 # ====================================================================
-# 拾取卡片（12-08 晚改亮：白底墨字）
+# 拾取卡片（2026-12-29 改：黑胶囊 + 金边）
 # ====================================================================
-## 2026-12-08 晚用户看局内截图：「资源小卡片的样式不好，做成白底黑字，现在渲染看起来有毛边抗锯齿的感觉，优化一下」。
-## 原来是半透明深色斜卡 + 一圈 1.5 像素半透明白边 + 每块多边形外面再描一道 1 像素的抗锯齿线：半透明深底叠在 3D 画面上本来就发糊，
-## 细软边又是一圈虚的，看起来就是「毛边」。现在：
-##   · 不透明白卡 VK.PAPER + 2 像素墨边 + 实色墨投影（错开 4,5，像贴纸），右上角切一刀（STYLE.md 亮色卡片）；
-##   · 所有块都是不带抗锯齿描线的硬边多边形；卡身是横平竖直的矩形，顶点全落在整像素上（进场滑动停下时 _off 精确回 0，名字 Label 的 x 取整）；
-##   · 不用 Control.scale（字按原字号栅格化后再拉伸一定糊）：进场只挪位置、按下只往投影那边沉；
-##   · 字：名字墨色粗黑体，品阶实心签（浅色签配墨字、深色签配白字），价值 / 加成次要灰；
-##   · 左边一道品阶色条，图标垫一块品阶淡色方片（底边一道品阶色）；悬停投影变粉、按下卡面沉进投影；古宝 / 通天灵宝隔一会儿扫一道品阶淡色斜光。
+## 2026-12-29 用户给参考图：近黑胶囊、一圈细金边，左头品质色圆片托着图标，白粗字名字，底下一行小字，键位是胶囊外面左侧的黑圆点。
+## 规范 docs/10_界面设计规范.md 第 5 节「拾取卡」；样张 _tasks/vivid/loot_card_test.gd，实景 loot_card_live.gd。
+##   · 每张卡一个样子（同一圈金边），品质只看圆片和第二行的品阶字；T 能捡的那张靠键位圆点认；
+##   · 第二行：一件写「品阶　价值 / 主词条」，一叠写「×N　共多少信用点」（×N 和名字一样大）；放不下整行一起缩字号，不出胶囊；
+##   · 悬停：面亮一档、金边提亮；按下：面暗一档（不下沉、不缩放）；
+##   · 整张画在 _face 上一次提交，进场只挪 _face 的位置，不重画；史诗 / 传说进场后扫一道光，扫完就停，停着的卡不跑每帧逻辑。
 class LootCard:
 	extends Button
-	const SO := Vector2(4.0, 5.0)      # 投影错开多少（按下去卡面往这边沉）
-	const BORDER := 2.0
-	const STRIPE := 6.0
-	const CUT := 12.0
-	var item := {}
-	var key := ""
-	var delay := 0.0
+	const M := 4.0                    # 胶囊四周留的边：外面那圈暗边画在这里，滚动容器才不会裁掉
+	const RIM := 2.6                  # 金边粗细
+	const KEY_W := 38.0               # 键位圆点占的宽（电脑每张都留，胶囊才对得齐）
+	const GOLD := VK.YELLOW
+	const SLIDE := 70.0               # 从右边多远滑进来
+	const IN_T := 0.34
+	const SWEEP_T := 0.55
+	var _face: Control = null
+	var _shine: Control = null
 	var _tex: Texture2D = null
-	var _name: Label = null
-	var _nx := 0.0
+	var _key := ""
+	var _key_w := 0.0
+	var _delay := 0.0
 	var _tier := 0
-	var _qc := Color.WHITE
+	var _title := ""
+	var _count := ""
+	var _word := ""
 	var _sub := ""
-	var _tw := ""
-	var _big := false
 	var _t := 0.0
 	var _last := 0
-	var _off := 0.0
 
 	func _init() -> void:
 		focus_mode = Control.FOCUS_NONE
 		for k: String in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
 			add_theme_stylebox_override(k, StyleBoxEmpty.new())
-		mouse_entered.connect(queue_redraw)
-		mouse_exited.connect(queue_redraw)
-		button_down.connect(_on_down)
-		button_up.connect(_on_up)
+		_face = _layer(_draw_face)
+		for s: Signal in [mouse_entered, mouse_exited, button_down, button_up]:
+			s.connect(_face.queue_redraw)
 
-	func setup(it: Dictionary, sz: Vector2, k: String, d: float) -> void:
-		item = it
-		key = k
-		delay = d
+	func _layer(draw_fn: Callable) -> Control:
+		var c := Control.new()
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		c.draw.connect(draw_fn)
+		add_child(c)
+		return c
+
+	## key_col = 左边要不要给键位圆点留位置；d < 0 = 已经在列表里的，直接在位
+	func setup(it: Dictionary, sz: Vector2, k: String, d: float, key_col: bool, count: int, worth: int) -> void:
 		custom_minimum_size = sz
 		size = sz
+		_key = k
+		_key_w = KEY_W if key_col else 0.0
+		_delay = d
 		_tier = clampi(int(it.get("tier", 0)), 0, 4)
-		_qc = VK.q_col(_tier)
 		_tex = ItemViewIcon.of(it)
-		_big = sz.y >= 80.0
-		_tw = Items.tier_word(it)
-		_sub = Items.badge(it)
-		var ch := _card_h()
-		_nx = roundf(BORDER + STRIPE + 7.0 + _plate_s() + 10.0)
-		_name = Label.new()
-		_name.text = str(it.get("name", ""))
-		_name.add_theme_font_override("font", VK.body())
-		_name.add_theme_font_size_override("font_size", 21 if _big else 18)
-		_name.add_theme_color_override("font_color", VK.INK)
-		_name.add_theme_constant_override("line_spacing", -4)
-		_name.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY      # 中文没有空格，按字折行
-		_name.max_lines_visible = 2
-		_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_name.position = Vector2(_nx, 4.0)
-		_name.size = Vector2(roundf(sz.x - SO.x - _nx - (26.0 if key != "" else 8.0)), roundf(ch - _chip_h() - 14.0))
-		add_child(_name)
-		modulate.a = 0.0
-		set_process(true)
+		_title = str(it.get("name", ""))
+		_count = "×%d" % count if count > 1 else ""
+		_word = Items.tier_word(it) if count <= 1 else ""      # 一叠的第二行让给 ×N 和总价，品质看圆片颜色
+		# 法诀这类没有标价的不写「0 信用点」
+		_sub = "" if str(it.get("kind", "")).begins_with("fj_") else Items.badge(it)
+		if count > 1 and worth > 0:
+			_sub = "共 %d 信用点" % worth      # 一叠写总价，写单价会以为整叠只值这么多
+		if d < 0.0:
+			set_process(false)
+			return
+		_face.position.x = SLIDE
+		_face.modulate.a = 0.0
+		if _tier >= 3:
+			_shine = _layer(_draw_shine)
 
-	## 卡身高度（底下让出投影）
-	func _card_h() -> float:
-		return size.y - SO.y
+	func _pill() -> Rect2:
+		return Rect2(Vector2(_key_w + M, M), size - Vector2(_key_w + M * 2.0, M * 2.0))
 
-	func _ic_s() -> float:
-		return minf(_card_h() - 24.0, 56.0 if _big else 44.0)
+	## 圆片：和胶囊左头同心
+	func _disc_r() -> float:
+		return _pill().size.y * 0.5 - RIM - 4.0
 
-	func _plate_s() -> float:
-		return _ic_s() + 8.0
+	func _text_x() -> float:
+		var r := _pill()
+		return r.position.x + r.size.y + 4.0
 
-	func _chip_h() -> float:
-		return 22.0 if _big else 19.0
+	func _text_w() -> float:
+		var r := _pill()
+		return r.end.x - r.size.y * 0.26 - _text_x()
 
-	## 按下：卡面往投影那边沉（只挪位置，不缩放）
-	func _sink() -> Vector2:
-		var mode := get_draw_mode()
-		return Vector2(3.0, 4.0) if mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED else Vector2.ZERO
+	func _name_fs() -> int:
+		return VK.fit_fs(Cap.font(), _title, roundi(size.y * 0.27), _text_w(), 15)
 
-	func _on_down() -> void:
-		if _name != null:
-			_name.position = Vector2(_nx + _off, 4.0) + _sink()
-		queue_redraw()
-
-	func _on_up() -> void:
-		if _name != null:
-			_name.position = Vector2(_nx + _off, 4.0)
-		queue_redraw()
+	## 自检用：[名字用的字号, 缩到底还是放不下]
+	func name_fit() -> Array:
+		var fs := _name_fs()
+		return [fs, VK.text_w(Cap.font(), _title, fs) > _text_w() + 0.5]
 
 	func _process(_dt: float) -> void:
 		var us := Time.get_ticks_usec()
-		var dt := clampf(float(us - _last) * 1e-6, 0.0, 0.1) if _last > 0 else 0.0
+		_t += clampf(float(us - _last) * 1e-6, 0.0, 0.1) if _last > 0 else 0.0
 		_last = us
-		_t += dt
-		var lt := _t - delay
-		var e := clampf(lt / 0.34, 0.0, 1.0)
-		# 进场：从右边 70 像素外滑进来带回弹；e = 1 时 out_back 精确等于 1，_off 精确回 0（停在整像素上）
-		_off = 0.0 if e >= 1.0 else roundf(70.0 * (1.0 - HK.out_back(e)))
-		modulate.a = clampf(lt / 0.1, 0.0, 1.0)
-		if _name != null:
-			_name.position = Vector2(_nx + _off, 4.0) + _sink()
-		var entering := lt < 0.36
-		# 古宝 / 通天灵宝：每 2.6 秒扫一道光（扫的那 0.6 秒重画）；别的进场完就停
-		if _tier >= 3:
-			if entering or fmod(maxf(lt, 0.0), 2.6) < 0.62:
-				queue_redraw()
-		elif not entering:
-			set_process(false)
-			queue_redraw()
-		if entering:
-			queue_redraw()
+		var lt := _t - _delay
+		var e := clampf(lt / IN_T, 0.0, 1.0)
+		_face.position.x = 0.0 if e >= 1.0 else roundf(SLIDE * (1.0 - HK.out_back(e)))      # 停下时精确回 0，字落在整像素上
+		_face.modulate.a = clampf(lt / 0.1, 0.0, 1.0)
+		if e < 1.0:
+			return
+		if _shine != null:
+			_shine.queue_redraw()
+			if lt < IN_T + SWEEP_T:
+				return
+		set_process(false)
 
-	func _draw() -> void:
+	func _draw_face() -> void:
+		var pen := HudPen.Pen.new()
 		var mode := get_draw_mode()
-		var hot := mode == BaseButton.DRAW_HOVER or mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
-		var sk := _sink()
-		var ch := _card_h()
-		var base := Rect2(Vector2(_off, 0.0), Vector2(size.x - SO.x, ch))
-		# 投影：实色墨（悬停 / 按下变粉），不动；卡面按下时往它那边沉
-		VK.fill(self, VK.cut(Rect2(base.position + SO, base.size), 0.0, CUT, 0.0, 0.0), VK.PINK if hot else VK.INK, false)
-		var r := Rect2(base.position + sk, base.size)
-		var outer := VK.cut(r, 0.0, CUT, 0.0, 0.0)
-		var inner_r := r.grow(-BORDER)
-		var inner := VK.cut(inner_r, 0.0, CUT - BORDER * 0.6, 0.0, 0.0)
-		VK.fill(self, outer, VK.INK, false)
-		VK.fill(self, inner, VK.PAPER, false)
-		# 扫光（古宝 / 通天灵宝）：一道品阶淡色斜带扫过卡面
-		if _tier >= 3:
-			var ph := fmod(maxf(_t - delay, 0.0), 2.6) / 0.6
-			if ph < 1.0:
-				var sx := lerpf(-ch, size.x + ch * 0.3, ph)
-				var g := PackedVector2Array([Vector2(sx, r.end.y), Vector2(sx + 22.0, r.end.y), Vector2(sx + 22.0 + ch * 0.5, r.position.y), Vector2(sx + ch * 0.5, r.position.y)])
-				VK.fill_clip(self, g, inner, VK.q_soft(_tier))
-		# 左边品阶色条
-		draw_rect(Rect2(inner_r.position, Vector2(STRIPE, inner_r.size.y)), _qc)
-		# 图标垫一块品阶淡色方片，底边一道品阶色
-		var ps := _plate_s()
-		var plate := Rect2(Vector2(inner_r.position.x + STRIPE + 7.0, r.position.y + roundf((ch - ps) * 0.5)), Vector2(ps, ps))
-		draw_rect(plate, VK.q_soft(_tier))
-		draw_rect(Rect2(Vector2(plate.position.x, plate.end.y - 4.0), Vector2(ps, 4.0)), _qc)
-		if _tex != null:
-			var ic_s := _ic_s()
-			draw_texture_rect(_tex, Rect2(plate.position + Vector2(4.0, 3.0), Vector2(ic_s, ic_s)), false)
-		# 底下：品阶实心签 + 一行次要灰字（法宝的加成 / 价值）
-		var chh := _chip_h()
-		var cy := r.position.y + ch - chh - 7.0
-		var x := _nx + r.position.x
-		var cfs := 15 if _big else 13
-		if _tw != "":
-			var tf := VK.title()
-			var cw := roundf(VK.text_w(tf, _tw, cfs) + chh * VK.SKEW * 2.0 + 14.0)
-			var cr := Rect2(Vector2(x, cy), Vector2(cw, chh))
-			VK.fill(self, VK.para(cr), _qc, false)
-			VK.text(self, tf, _tw, cr.get_center().x, cr.get_center().y, cfs, VK.INK if _qc.get_luminance() > 0.55 else VK.WHITE, 1)
-			x += cw + 7.0
-		var room := r.end.x - BORDER - 6.0 - x
-		if room > 20.0 and _sub != "":
-			var sfs := VK.fit_fs(VK.body(), _sub, cfs + 1, room, 11)
-			VK.text(self, VK.body(), _sub, x, cy + chh * 0.5, sfs, VK.SOFT)
-		# 键位：右上切角下面一枚黄绿小签（墨边墨字）
-		if key != "":
-			var kr := Rect2(Vector2(r.end.x - BORDER - 24.0, r.position.y + CUT + 2.0), Vector2(20.0, 20.0))
-			draw_rect(kr, VK.INK)
-			draw_rect(kr.grow(-2.0), VK.LIME)
-			VK.text(self, VK.title(), key, kr.get_center().x, kr.get_center().y, 14, VK.INK, 1)
+		var down := mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED
+		var hot := mode == BaseButton.DRAW_HOVER
+		var r := _pill()
+		var cy := r.get_center().y
+		# 胶囊：外圈暗边 → 近黑的面 → 金边
+		pen.poly(Cap.rr(r.grow(M - 1.0), 999.0), Color(Cap.EDGE, 0.42))
+		pen.poly(Cap.rr(r.grow(-1.0), 999.0), Color(Color("0c0c0e") if down else (Color("363638") if hot else Cap.PLATE), 0.92))
+		pen.outline(Cap.rr(r.grow(-RIM * 0.5), 999.0), GOLD.lightened(0.35) if hot else GOLD, RIM)
+		# 品质色圆片 + 图标
+		var dr := _disc_r()
+		var dc := Vector2(r.position.x + r.size.y * 0.5, cy)
+		var qc := VK.q_col(_tier)
+		pen.circle(dc, dr, qc.darkened(0.08))
+		pen.band(dc, dr - 2.0, dr, 0.0, TAU, qc.lightened(0.28))
+		pen.icon(_tex, dc, dr * 1.8)
+		# 名字 + 第二行
+		var x := _text_x()
+		Cap.text(pen, _title, x, cy - size.y * 0.145, _name_fs(), Cap.TXT)
+		if _count != "":
+			x += Cap.text(pen, _count, x, cy + size.y * 0.175, roundi(size.y * 0.25), Cap.TXT) + size.y * 0.12
+		var parts: Array = []
+		if _word != "":
+			parts.append([_word, qc.lightened(0.3)])
+		if _sub != "":
+			parts.append([_sub, Cap.TXT_SUB.lightened(0.35)])
+		var whole := "  ".join(parts.map(func(p: Array) -> String: return str(p[0])))
+		var fs := VK.fit_fs(Cap.font(), whole, roundi(size.y * 0.2), _text_w() - (x - _text_x()), 11)
+		var gap := VK.text_w(Cap.font(), "  ", fs)
+		for p: Array in parts:
+			x += Cap.text(pen, str(p[0]), x, cy + size.y * 0.18, fs, p[1]) + gap
+		# 键位：胶囊外面的黑圆点
+		if _key != "":
+			var kc := Vector2(M + 13.0, cy)
+			pen.circle(kc, 15.0, Color(Cap.EDGE, 0.42))
+			pen.circle(kc, 13.0, Color("0c0c0e"))
+			Cap.flat(pen, _key, kc.x, kc.y, 17, Cap.TXT, 1)
+		pen.flush(_face)
+
+	## 史诗 / 传说：停稳后一道品质色的光从左扫到右，只扫一次
+	func _draw_shine() -> void:
+		var k := (_t - _delay - IN_T) / SWEEP_T
+		if k <= 0.0 or k >= 1.0:
+			return
+		var r := _pill().grow(-RIM)
+		var h := r.size.y
+		var sx := lerpf(r.position.x - h, r.end.x + h * 0.5, k)
+		var g := PackedVector2Array([Vector2(sx, r.end.y), Vector2(sx + 26.0, r.end.y), Vector2(sx + 26.0 + h * 0.5, r.position.y), Vector2(sx + h * 0.5, r.position.y)])
+		VK.fill_clip(_shine, g, Cap.rr(r, 999.0), Color(VK.q_soft(_tier), 0.34 * sin(PI * k)))
 
 
 ## 内部类调不到外层的静态函数：取图标的这一小段单独放一个类

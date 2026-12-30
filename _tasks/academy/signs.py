@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""大厅里所有固定招牌的图集：python _tasks/academy/signs.py → assets/academy/signs.webp.bin + signs.json（名字 → [x, y, w, h] 像素）
+"""大厅里所有固定招牌的图集：python _tasks/academy/signs.py → assets/academy/signs.webp + signs.json（名字 → [x, y, w, h] 像素）
 门牌、楼顶霓虹、竖招牌、校徽、竖幅、飞艇字幕、擂台大屏。字用完整的得意黑（不受网页字体子集限制）。
-scripts/academy/ac_deco.gd 读；改了字重跑一遍就行，不用 --import。"""
+scripts/academy/ac_deco.gd 读；改字后重跑脚本，再由主控导入贴图。"""
 import io
 import json
 import math
@@ -331,7 +331,6 @@ def main():
     screen_arena('arena_e', '超能对决', 'DUEL ARENA', hx('#8b5cff'), hx('#ff6bb8'))
     blimp()
     plate('gate_plate', '超能学院', 'ESPER ACADEMY', hx('#7ff4ff'))
-    plate('farm_plate', '灵植温室', 'GREEN HOUSE', hx('#7dffb8'))
     label('lb_notice', '公告', hx('#ff5aa8'))
     label('lb_rank', '排行榜', hx('#36e4ff'))
     label('lb_shop', '商店', hx('#ffd84a'))
@@ -363,7 +362,11 @@ def main():
     b = io.BytesIO()
     A.save(b, 'WEBP', quality=92, method=6)
     os.makedirs(OUT, exist_ok=True)
-    open(os.path.join(OUT, 'signs.webp.bin'), 'wb').write(b.getvalue())
+    # 正式图要交给导入器压缩，对照组同步保留相同字节，避免重烘后两组画面来自不同底图。
+    path = os.path.join(OUT, 'signs.webp')
+    for target in (path, path + '.bin'):
+        with open(target, 'wb') as out:
+            out.write(b.getvalue())
     json.dump(dict(w=W, h=H, r=pos), open(os.path.join(OUT, 'signs.json'), 'w', encoding='utf-8', newline='\n'), separators=(',', ':'))
     prev = Image.new('RGB', (W, H), (110, 150, 210))
     prev.paste(A, (0, 0), A)

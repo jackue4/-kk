@@ -182,7 +182,17 @@ func shift(off: Vector3) -> void:
 func _process(_dt: float) -> void:
 	frame_ms = 0.0
 	frame_n = 0
-	var budget := 2500 if mobile else 4000
+	# 无积压时不在每帧查询关卡和破坏世界。
+	if q.is_empty() and _debt <= 0.0:
+		return
+	if level.get("_load_ready") == false:      # 首领已经在拆楼时进图：城还没建好，先排着
+		return
+	# 有 DK 时只消费玩家爆点结余的同步预算，避免两份独立预算相加。非 DK 场景保留原额度。
+	var dk := level.get("dk") as Node
+	var shared := is_instance_valid(dk) and dk.has_method("wreck_remaining_us")
+	var budget := int(dk.call("wreck_remaining_us")) if shared else (2500 if mobile else 4000)
+	if budget <= 0:
+		return
 	if _debt > 0.0:
 		_debt = maxf(_debt - float(budget), 0.0)
 		return

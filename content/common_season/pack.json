@@ -1,0 +1,9 @@
+{
+	"id": "common_season",
+	"version": "dev",
+	"kind": "pck",
+	"deps": [],
+	"required": [],
+	"owner": "都市计划",
+	"note": "SEASON-01 的大图：开季海报、购买页的画、赠礼吊卡、底纹。打开页面才取，没到时页面照样能用。"
+}

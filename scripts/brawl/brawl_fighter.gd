@@ -10,9 +10,9 @@ extends "res://scripts/remote_player.gd"
 
 ## 2026-12-03 第二轮（用户：「所有角色的技能也要用起来，近身格斗攻击，蓄力飞剑光刃，英雄技能，这些都要触发，ai之间要模拟真实格斗时会触发的逻辑，
 ##   现在好像都是在丢传承技能，没有真实的对战感」）：
-##   · 每人一位英雄（镇岳 / 苍鸿 / 霜华），平时打的是英雄本身：拳脚连段（短 / 中 / 满 / 远处冲过去接）、蓄力三式（苍鸿是光刀）、飞剑连发、四技能、觉醒、终结
+##   · 每人一位英雄（镇岳 / 苍鸿 / 霜华），平时打的是英雄本身：拳脚连段（短 / 中 / 满 / 远处冲过去接）、飞剑连发、四技能、觉醒、终结
 ##   · 传承是吃下去才有的（同真人规则：15 秒，冷却好了再吃），吃了才换传承四招 + 外形
-##   · 真实格斗的那几样：挨拳脚会被打断（硬直里不能出手）、护体挡下后反击、横闪 / 瞬身到背后、被打飞后对手瞬身追击、
+##   · 真实格斗的那几样：挨拳脚会被打断（硬直里不能出手）、横闪 / 瞬身到背后、被打飞后对手瞬身追击、
 ##     两人同时出手拼招（近身拳剑相交 / 远处飞剑对波，分出胜负输的被轰飞）、命中顿帧
 ##   · 回放片段里录到的飞剑 / 光刀（spell_projectile 的 net_sink 那一路）和战斗事件（命中火星、挑飞、砸地、格挡……）也画
 const HeroFxS := preload("res://scripts/hero_fx.gd")
@@ -22,10 +22,10 @@ const ClashFx := preload("res://scripts/clash_fx.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Crit := preload("res://scripts/crit.gd")      # 2026-12-14 通用暴击
 
-enum M { ENTER, SEEK, CHASE, DUEL, STEP, CAST, HURT, BLOWN, GUARD, DEAD, GONE, CLASH }
+enum M { ENTER, SEEK, CHASE, DUEL, STEP, CAST, HURT, BLOWN, DEAD, GONE, CLASH }
 
 const FRUIT_SECS := 15.0        # 吃一次传承管多久（同真人：fruit_layer 的 15 秒）
-const MELEE_ACTS := ["m1a", "m1b", "m1c", "m1r", "am1", "hv_fwd", "hv_up", "hv_down", "ahv"]
+const MELEE_ACTS := ["m1a", "m1b", "m1c", "m1r", "am1"]
 const SHOT_ACTS := ["shot", "ashot"]
 
 const PTS_PER_UNIT := 14.0      # AI 打 AI：一个招式单位掉多少（百分制血条）。片段库平均一招 ~1 单位（_tasks/brawl/clip_stats.gd）：
@@ -95,14 +95,13 @@ var _nan_said := false
 var _streak: MeshInstance3D
 var _sk_w := 0.0
 var _last_hit_by: Node3D = null
-var _guard_t := 0.0
 var _dodge_cd := 0.0
 var _tag_on := true
 # ---- 第二轮：英雄 / 传承 / 真实格斗 ----
 var fruit_t := 0.0               # 传承还剩几秒（> 0 才有传承外形、才放传承的招）
 var fruit_cd := 0.0              # 多久之后能再吃
 var _aw_fruit := false           # 这一次觉醒是传承的（传承觉醒的招 / 终结）还是英雄的
-var _pmap: Dictionary = {}       # 英雄的姿势映射（持剑的英雄：待机 / 护体 / 蓄力换成拿着剑的那套）
+var _pmap: Dictionary = {}       # 英雄的姿势映射（持剑的英雄：待机换成拿着剑的那套）
 var _blade := false              # 持剑（挥砍带剑弧）
 var _ri := 0                     # 片段里的飞剑 / 事件回放到第几条
 var _ei := 0
@@ -110,7 +109,6 @@ var _clip_hero := false
 var _hs := 0.0                   # 命中顿帧
 var _pursue: Node3D = null       # 刚把谁打飞了：收招后瞬身追上去
 var _pursue_t := 0.0
-var _counter: Node3D = null      # 护体挡下了谁：护体一收就反击
 var _cl_foe: Node3D = null       # 拼招 / 对波的对手
 var _cl_kind := 0                # 0 近身拳剑相交 · 1 飞剑对波
 var _cl_lead := false            # 两人里由谁结算（画光核、定胜负）
@@ -222,7 +220,6 @@ func enter(from: Vector3, to: Vector3) -> void:
 	foe = null
 	_kv = Vector3.ZERO
 	_pursue = null
-	_counter = null
 	_cl_foe = null
 	_hs = 0.0
 	fruit_t = 0.0
@@ -233,7 +230,7 @@ func enter(from: Vector3, to: Vector3) -> void:
 	_st = 2
 	_got = false
 	_cd.clear()
-	for a: String in ["e", "z", "q", "r", "m1", "h_e", "h_z", "h_q", "h_r", "h_shot", "h_hv_fwd", "h_hv_up", "h_hv_down", "h_m1r"]:
+	for a: String in ["e", "z", "q", "r", "m1", "h_e", "h_z", "h_q", "h_r", "h_shot", "h_m1r"]:
 		_cd[a] = randf_range(0.0, 3.0)
 	push_state(sp, syaw, _st, realm_idx, hp, _pose, _pn, lv, sv, _fl)
 	global_position = sp
@@ -474,8 +471,6 @@ func _brain(dt: float) -> void:
 			_tick_cast(dt)
 		M.HURT, M.BLOWN:
 			_tick_hurt(dt)
-		M.GUARD:
-			_tick_guard(dt)
 		M.CLASH:
 			_tick_clash(dt)
 		M.DEAD:
@@ -646,7 +641,7 @@ func _foe_dist() -> float:
 ## 挑一招（真人会怎么打）：
 ##   觉醒槽满了先觉醒（吃着传承 = 传承觉醒，否则英雄觉醒）；传承冷却好了、没在觉醒，吃传承（15 秒）；
 ##   吃着传承：传承四招 / 换过的 M1 为主，英雄的短连段穿插；觉醒中挑觉醒那几招，快完了 / 对手残血放终结；
-##   平时（英雄本身）：近处拳脚连段 / 挑飞 / 下砸 / 技能，中远距离飞剑连发 / 光刀 / 冲过去接连段
+##   平时（英雄本身）：近处拳脚连段 / 技能，中远距离飞剑连发 / 冲过去接连段
 func _pick_clip() -> Dictionary:
 	if meter >= 100.0 and awake_t <= 0.0:
 		meter = 0.0
@@ -680,14 +675,12 @@ func _pick_clip() -> Dictionary:
 		if d < 8.0:
 			_pool_add(pool, "m1a", true, 0.8)
 			_pool_add(pool, "m1b", true, 0.6)
-			_pool_add(pool, "hv_up", true, 0.4)
 	elif awake_t > 0.0:
 		if (awake_t < 4.0 or foe_low) and float(_cd.get("h_fin", 0.0)) <= 0.0:
 			var hf := _hclip("fin")
 			if not hf.is_empty():
 				return hf
 		_pool_add(pool, "am1", true, 2.4 if d < 9.0 else 0.8)
-		_pool_add(pool, "ahv", true, 1.2)
 		_pool_add(pool, "ashot", true, 1.4 if d > 9.0 else 0.3)
 		for a: String in ["ae", "az", "aq"]:
 			_pool_add(pool, a, true, 1.0)
@@ -696,15 +689,11 @@ func _pick_clip() -> Dictionary:
 		_pool_add(pool, "m1a", true, 2.2)
 		_pool_add(pool, "m1b", true, 2.0)
 		_pool_add(pool, "m1c", true, 1.6)
-		_pool_add(pool, "hv_up", true, 1.0)
-		_pool_add(pool, "hv_down", true, 0.8)
-		_pool_add(pool, "hv_fwd", true, 0.6)
 		_pool_add(pool, "shot", true, 0.7)      # 拉开一点放一轮飞剑（站位按片段的 15 米退开）
 		for a: String in ["e", "z", "q", "r"]:
 			_pool_add(pool, a, true, 0.75)
 	else:
 		_pool_add(pool, "m1r", true, 2.0)
-		_pool_add(pool, "hv_fwd", true, 1.4)
 		_pool_add(pool, "shot", true, 1.6)
 		for a: String in ["e", "z", "q", "r"]:
 			_pool_add(pool, a, true, 0.7)
@@ -731,7 +720,7 @@ func _pool_add(pool: Array, act: String, hero_side: bool, w: float) -> void:
 
 func _cool(act: String, hero_side := false) -> void:
 	var base := {"m1": 1.4, "am1": 1.0, "e": 4.0, "z": 5.0, "q": 6.0, "r": 8.0, "ae": 3.2, "az": 3.6, "aq": 4.0, "fin": 30.0, "eat": 0.0, "awaken": 0.0,
-			"m1a": 0.5, "m1b": 0.8, "m1c": 1.6, "m1r": 2.4, "hv_fwd": 3.2, "hv_up": 3.0, "hv_down": 3.4, "ahv": 2.0, "shot": 2.8, "ashot": 2.0}
+			"m1a": 0.5, "m1b": 0.8, "m1c": 1.6, "m1r": 2.4, "shot": 2.8, "ashot": 2.0}
 	_cd[("h_" if hero_side else "") + act] = float(base.get(act, 4.0)) * randf_range(0.8, 1.3)
 
 
@@ -1014,10 +1003,10 @@ func hitstop(t: float) -> void:
 	_hs = maxf(_hs, t)
 
 
-## 追击接哪一招：飞得高的往下砸，否则短连段 / 再挑一次；吃着传承也用英雄的拳脚追（追击是拳脚的事）
+## 追击接哪一招：飞得高的接满连段，否则短连段；吃着传承也用英雄的拳脚追（追击是拳脚的事）
 func _pick_pursuit() -> Dictionary:
 	var high: bool = foe != null and (foe.get("sp") is Vector3) and (foe.get("sp") as Vector3).y > 4.0
-	var order: Array = ["hv_down", "m1b", "m1a"] if high else (["am1", "m1a"] if awake_t > 0.0 and not _aw_fruit else ["m1b", "m1a", "hv_up", "m1c"])
+	var order: Array = ["m1c", "m1b", "m1a"] if high else (["am1", "m1a"] if awake_t > 0.0 and not _aw_fruit else ["m1b", "m1a", "m1c"])
 	if randf() < 0.4:
 		order.shuffle()
 	for a: String in order:
@@ -1061,11 +1050,10 @@ func _end_clip() -> void:
 # 挨打
 # ====================================================================
 
-## 对手要出手了（它起手时调）：护体 / 横闪 / 硬吃
 ## 对手要出手了（它起手时调；act = 它那一招的名字）。真人会怎么应：
 ##   硬直里（挨打 / 被打飞）动不了，被打飞时偶尔受身；
 ##   两人都是空着手、它是拳脚 / 飞剑连发 → 有时迎上去拼招（近身拳剑相交 / 远处飞剑对波）；
-##   否则按境界的身手：横闪 / 瞬身到它背后 / 护体（护体挡下了接着反击）/ 硬吃
+##   否则按境界的身手：横闪 / 瞬身到它背后 / 硬吃
 func on_threat(src: Node3D, _dur: float, act := "") -> void:
 	if mode == M.CAST or mode == M.DEAD or mode == M.GONE or mode == M.ENTER or mode == M.CLASH:
 		return
@@ -1088,14 +1076,12 @@ func on_threat(src: Node3D, _dur: float, act := "") -> void:
 			return
 	var r := randf()
 	var skill := 0.3 + 0.05 * float(realm_idx)
-	if r < skill * 0.3 and _dodge_cd <= 0.0:
+	if _dodge_cd > 0.0:
+		return
+	if r < skill * 0.5:
 		_dodge(src)
-	elif r < skill * 0.45 and _dodge_cd <= 0.0 and MELEE_ACTS.has(act) and d < 16.0:
+	elif r < skill * 0.8 and MELEE_ACTS.has(act) and d < 16.0:
 		_vanish_behind(src)
-	elif r < skill:
-		_set_mode(M.GUARD)
-		_guard_t = randf_range(0.45, 0.9)
-		_pose_to("f_guard")
 
 
 func _dodge(src: Node3D) -> void:
@@ -1134,7 +1120,7 @@ func _vanish_behind(src: Node3D) -> void:
 	var sd: Dictionary = director.get("stat")
 	sd["vanish"] = int(sd.get("vanish", 0)) + 1
 	foe = src
-	var c := _hclip("m1a") if randf() < 0.6 else _hclip("hv_up")
+	var c := _hclip("m1a" if randf() < 0.6 else "m1b")
 	if not c.is_empty():
 		_start_clip(c, src)
 	else:
@@ -1155,7 +1141,6 @@ var _cl_ph := 0.0
 func clash_with(other: Node3D, kind: int, lead: bool, dur: float, win: bool) -> void:
 	_cl_drop_fx(false)      # 上一场的光核还在（没收场就又拼上了）：先收掉，别留一个孤儿
 	_clip = {}
-	_counter = null
 	_pursue = null
 	_cl_foe = other
 	_cl_kind = kind
@@ -1340,32 +1325,6 @@ func _tech() -> void:
 	sd["tech"] = int(sd.get("tech", 0)) + 1
 
 
-func _tick_guard(dt: float) -> void:
-	if foe != null and _foe_ok():
-		var c := _foe_center()
-		_hover(dt, sp, _yaw_of(c - sp))
-	else:
-		_hover(dt, sp, 0.0)
-	# 护体挡下了一下：护体一收立刻反击（格挡反击）
-	if _counter != null and _mt > 0.12:
-		var src := _counter
-		_counter = null
-		if is_instance_valid(src) and src.is_inside_tree() and (not src.has_method("is_alive") or bool(src.call("is_alive"))):
-			var cc := _hclip("m1b") if randf() < 0.5 else _hclip("hv_up")
-			if not cc.is_empty():
-				foe = src
-				var sd: Dictionary = director.get("stat")
-				sd["counter"] = int(sd.get("counter", 0)) + 1
-				if src.global_position.distance_to(sp) < 5.0:
-					_start_clip(cc, src)
-				else:
-					_begin_step(cc, true)
-				return
-	if _mt >= _guard_t:
-		_pose_to("f_idle")
-		_set_mode(M.DUEL if _foe_ok() else M.SEEK)
-
-
 ## 别的 AI 打中了我（它那边片段里的一下）
 func brawl_hit(src: Node3D, units: float, dir: Vector3, kb: float, lift: float, fin := false) -> void:
 	if mode == M.DEAD or mode == M.GONE or mode == M.ENTER:
@@ -1386,23 +1345,12 @@ func _take(src: Node3D, pts: float, dir: Vector3, kb: float, lift: float, fin :=
 		foe = src      # 谁打我我打谁（猎妖的正杀着野兽，多半不回头）
 	if mode == M.CLASH:
 		_cl_abort()      # 拼招拼到一半被旁人打了：散掉
-	var guarded := mode == M.GUARD and not fin
-	if guarded:
-		pts *= 0.2
-		if fx_d < 70.0:
-			Vfx.blade_clash(center() + dir * -0.5, -dir, 0.7)
-			Vfx.space_ring(center(), 1.1, qi, 0.32, 0.03)
-		if src != null and src != player and _counter == null and randf() < 0.5:
-			_counter = src
 	hp -= pts
 	_flash = 1.0
 	meter = minf(meter + pts * 0.9, 100.0)
 	if hp <= 0.0:
 		hp = 0.0
 		_die(src, dir, kb)
-		return
-	if guarded:
-		_kv = dir * clampf(kb * 0.3, 1.0, 5.0)
 		return
 	if mode == M.CAST:
 		var act := str(_clip.get("act", ""))
@@ -1501,7 +1449,7 @@ func gain_xp(v: float) -> void:
 		lv += 1
 		qi = Realm.line_color(Realm.LIST[realm_idx])
 		hero.set_look(realm_idx)
-		director.call("pop_text", self, "突破 · %s" % str(Realm.LIST[realm_idx]["name"]), Color(1.0, 0.85, 0.45))
+		director.call("pop_text", self, "升段位 · %s" % str(Realm.LIST[realm_idx]["name"]), Color(1.0, 0.85, 0.45))
 		if fx_d < 120.0:
 			QiFx.burst(center(), qi, 1.3)
 			Vfx.shockwave(center(), Vector3.UP, qi, 2.2)
@@ -1547,12 +1495,11 @@ func _from_player(attacker: Node3D, info: Dictionary, ranged: bool) -> int:
 	if player != null:
 		Vfx.damage_number(center() + Vector3(0.0, 0.9, 0.0), EnemyDummy.shown_dmg(self, raw),
 				Color(1.0, 0.85, 0.5) if bool(info.get("heavy", false)) else Color.WHITE, {"crit": crit})
-	var was_guard := mode == M.GUARD
 	_take(attacker, pts, dir, float(info.get("kb", 3.0)) * (0.6 if ranged else 1.0), lift)
 	if attacker == player:
 		foe = player
 		director.call("note_player_hit", self)
-	return 1 if was_guard else 0
+	return 0
 
 
 func hp_ratio() -> float:

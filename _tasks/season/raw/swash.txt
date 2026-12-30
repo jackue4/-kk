@@ -1,0 +1,7 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+Landscape image, 1536x1024, solid pure black background. Two horizontal rows with a wide empty black gap between them.
+UPPER row: a set of six long, straight, energetic dry-brush strokes in white, all leaning at the same angle of about twenty degrees and sweeping from the lower left to the upper right, different widths, with clean dry-brush ends and a few split bristle lines, spread over the full width with calm black areas between them.
+LOWER row: another, different set: three very broad flat strokes at the same angle, plus a few thin scratches running along them.
+Pure white on pure black, hard edges, no grey, no gradient, no splatter dots, no drips. Looks like the motion strokes on a manga cover.
+ABSOLUTELY NO text, letters, numbers, signatures, watermarks, borders or frames.

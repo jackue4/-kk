@@ -15,7 +15,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(HERE + "/../..")
 sys.path.insert(0, HERE + "/../city_machi"); sys.path.insert(0, HERE + "/parts")
 from kit import *
-import kit
+import kit, flush as FL
 from bake_machi import to_solid, index_solids
 
 OUT = ROOT + "/content/map_shibuya/data/cu_sites.bin"
@@ -103,15 +103,30 @@ def park_lines():
 
 
 def park_geo(g):
-    """园路：小方砖路面 + 两侧浅色石砌边（高出草地 12 厘米）；中央广场和各设施门口是圆形铺装"""
-    yt = Y + YC + .12; pav = C(.88, .82, .74); edge = C(.93, .92, .90); lo = C(.70, .69, .68)
+    """园路：小方砖路面 + 两侧浅色石砌边（高出草地 12 厘米）；中央广场和各设施门口是圆形铺装。
+       所有路面都在 yt 一个高度上拼：圆广场 > 环路 > 直路 > 石边，后面的让开前面的（原来一层压一层、差 5~6 毫米，远看成片闪，SCN-11）。
+       yt 别改：mc_surf 的 fair_close 按 y > 6.245 认园路，hb_fair 的摊位也按这个高度摆"""
+    yt = Y + YC + .12; pav = C(.88, .82, .74); dark = dim(pav, .82); edge = C(.93, .92, .90); lo = C(.70, .69, .68); e = .35; k = 1 / span(PAVE_S)
+    a = np.arange(48) * 2 * np.pi / 48; circ = lambda x, z, r: np.stack([x + r * np.cos(a), z + r * np.sin(a)], 1)
+    band = lambda p, q: [np.array([p[i], q[i], q[(i + 1) % len(q)], p[(i + 1) % len(p)]]) for i in range(len(p))]
+    discs = [FL.ccw(circ(*q)) for q in PARK_DISCS]; ways = []
     for P, hw in park_lines():
-        P = P.copy(); P[:, 1] = yt
-        g.sweep(P, [(-hw - .35, -.12), (-hw - .35, 0), (-hw, 0), (hw, 0), (hw + .35, 0), (hw + .35, -.12)], [FLAT, FLAT, PAVE_S, FLAT, FLAT], [lo, edge, pav, edge, lo])
+        if np.hypot(*(P[0] - P[-1])[[0, 2]]) < .01: t = np.roll(P[:-1], -1, 0) - np.roll(P[:-1], 1, 0); t = np.vstack([t, t[:1]])      # 环路：首尾同一个朝向，接口不留楔形缝
+        else: P = P[[0, -1]]; t = np.repeat(P[1:] - P[:1], 2, 0)                                                     # 直路一段就够
+        t = t / np.hypot(t[:, 0], t[:, 2])[:, None]; R = np.stack([-t[:, 2], t[:, 0]], 1); S = VD.arcs(P) * k; off = lambda d, P=P, R=R: P[:, [0, 2]] + R * d
+        A, B = np.c_[off(-hw), S, S * 0 + (.12 + e) * k], np.c_[off(hw), S, S * 0 + (.12 + e + 2 * hw) * k]; ways.append((off, hw, [np.array([A[i], A[i + 1], B[i + 1], B[i]]) for i in range(len(P) - 1)]))
+    cuts = [[FL.ccw(q) for q in w[2]] for w in ways]
+    def skirt(p, q, n, Ks):
+        for u, v in FL.clear(p, q, Ks): a_, b_ = p + (q - p) * u, p + (q - p) * v; g.slab(V(a_[0], yt - .12, a_[1]), V(b_[0], yt - .12, b_[1]), V(b_[0], yt, b_[1]), V(a_[0], yt, a_[1]), FLAT, lo, n=V(n[0], 0, n[1]))
+    for j, (off, hw, qs) in enumerate(ways):
+        FL.lay(g, yt, FL.minus(qs, discs + [c for w in cuts[:j] for c in w]), PAVE_S, pav); rest = discs + [c for i, w in enumerate(cuts) if i != j for c in w]
+        for sg in (-1, 1):
+            a0, a1 = off(sg * hw), off(sg * (hw + e)); FL.lay(g, yt, FL.minus([np.array([a0[i], a0[i + 1], a1[i + 1], a1[i]]) for i in range(len(a0) - 1)], rest), FLAT, edge)
+            for i in range(len(a1) - 1): skirt(a1[i], a1[i + 1], a1[i] - a0[i], rest)
     for x, z, r in PARK_DISCS:
-        g.prism((x, Y + YC, z), 48, r + .35, r + .35, .12, FLAT, lo, edge); g.prism((x, Y + YC + .005, z), 48, r, r, .121, PAVE_S, pav, pav)
-        # 广场上一圈同心的深色砖带
-        g.prism((x, Y + YC + .01, z), 48, r * .62, r * .62, .122, PAVE_S, dim(pav, .82), dim(pav, .82)); g.prism((x, Y + YC + .015, z), 48, r * .58, r * .58, .123, PAVE_S, pav, pav)
+        FL.lay(g, yt, [circ(x, z, r * .58)] + band(circ(x, z, r * .62), circ(x, z, r)), PAVE_S, pav); FL.lay(g, yt, band(circ(x, z, r * .58), circ(x, z, r * .62)), PAVE_S, dark)      # 广场上一圈同心的深色砖带
+        rest = [c for w in cuts for c in w]; q = circ(x, z, r + e); FL.lay(g, yt, FL.minus(band(circ(x, z, r), q), rest), FLAT, edge)
+        for i in range(48): skirt(q[i], q[(i + 1) % 48], (q[i] + q[(i + 1) % 48]) / 2 - (x, z), rest)
 
 
 def groves(g, M, sites, rng):
@@ -147,20 +162,31 @@ def greedy(mask):
     return out
 
 
-def ground(g, M, gc=None):
-    """路面 / 人行道 / 草地按材质合并成大矩形；路缘石（gc，细节档）只在近处画"""
+def ground(g, M, gc=None, marks=(), inlay=(), holes=()):
+    """路面 / 人行道 / 草地按材质合并成大矩形；路缘石（gc，细节档）只在近处画。
+       marks 车行道上的标线、inlay 件里要的铺地（都是 (x0, z0, x1, z1, (层号, 颜色))）嵌在地面里、和地面一样高；holes 上面另有路面盖着的地方，挖空（SCN-11）"""
+    hs = [(*h, False) for h in holes]
     for t, (lay, col) in LAY.items():
         y = Y if t == ROAD else Y + YC + (.01 if t in (GRASSZ, MEDIAN) else 0.0)
         for i0, j0, i1, j1 in greedy(M == t):
             a, b = X0 + i0 * CELL, X0 + i1 * CELL; c, d = Z0 + j0 * CELL, Z0 + j1 * CELL
-            g.flat(V(a, y, c), V(b, y, c), V(b, y, d), V(a, y, d), UP, lay, col)
+            if t != ROAD: FL.floor(g, (a, c, b, d), y, lay, col, [*inlay, *hs]); continue
+            xs, zs = {a, b}, {c, d}      # 先在斑马线两头切断，斑马线的碎格子不蔓延到整条路
+            for x0, z0, x1, z1 in ZEBRA if len(marks) else ():
+                if z0 == z1: zs |= {v for v in (z0 - 2, z0 + 2) if c < v < d and x1 > a and x0 < b}
+                else: xs |= {v for v in (x0 - 2, x0 + 2) if a < v < b and z1 > c and z0 < d}
+            xs, zs = sorted(xs), sorted(zs)
+            for x0, x1 in zip(xs[:-1], xs[1:]):
+                for z0, z1 in zip(zs[:-1], zs[1:]): FL.floor(g, (x0, z0, x1, z1), y, lay, col, [*marks, *hs])
     # 路缘石：车行道和非车行道的分界上立一条 0.15 米的面 + 0.2 米宽的石条
     if gc is None: return
+    hid = lambda x, z: any(a < x < c and b < z < d for a, b, c, d in holes)
     R = M == ROAD; K = C(.80, .79, .77)
     for j in range(NZ):
         for i in range(NX):
             if not R[j, i]: continue
             x, z = X0 + i * CELL, Z0 + j * CELL
+            if hid(x + 1, z + 1): continue
             for di, dj, o, u, n in ((1, 0, V(x + CELL, Y, z), V(0, 0, 1), V(-1, 0, 0)), (-1, 0, V(x, Y, z + CELL), V(0, 0, -1), V(1, 0, 0)), (0, 1, V(x + CELL, Y, z + CELL), V(-1, 0, 0), V(0, 0, -1)), (0, -1, V(x, Y, z), V(1, 0, 0), V(0, 0, 1))):
                 ii, jj = i + di, j + dj
                 if 0 <= ii < NX and 0 <= jj < NZ and not R[jj, ii] and M[jj, ii] != SEA:
@@ -174,10 +200,20 @@ def ground(g, M, gc=None):
             if 0 <= ii < NX and 0 <= jj < NZ and Lw[jj, ii]: gc.face(o, u, CELL, .01, n, FLAT, S_, S_)
 
 
-def paint(g):
-    """标线：主干道双黄线以外每向 3 道白虚线；次干道 / 支路中线；路口斑马线"""
-    W = C(.95, .95, .93); Yl = C(.96, .76, .18); y = Y + .012
-    def band(a, b, c, d, col): g.flat(V(a, y, c), V(b, y, c), V(b, y, d), V(a, y, d), UP, FLAT, col)
+def tail_holes():
+    """悬索桥桥尾（bridge.tail：世界 x 1339.8~1352、|z| 14；沥青坡板到 1348）盖着的那块岛面：挖空"""
+    z = BLVD_Z; return [(X0, z - 14, X0 + 8, z + 14), (X0 + 8, z - 14, X0 + 12, z - 9.9), (X0 + 8, z + 9.9, X0 + 12, z + 14)]
+
+
+def ramp_feet():
+    """C 字高架两头四条匝道的落地脚：(中心 x, 起点 z, 桥面离地 0.4 米处的 z)。桥面头上只比环路高 2 厘米，底下的环路挖空"""
+    m, yy = elev_prof(); n = int(np.argmax(yy > Y + .4)); return [(float(q[0][0]) + sg * EGAP, float(q[0][1]), float(q[n][1])) for q in (m, m[::-1]) for sg in (-1, 1)]
+
+
+def paint():
+    """标线：主干道双黄线以外每向 3 道白虚线；次干道 / 支路中线；路口斑马线。返回 [(x0, z0, x1, z1, (层号, 颜色))]，ground() 嵌进车行道（后写的盖先写的）"""
+    W = C(.95, .95, .93); Yl = C(.96, .76, .18); out = []
+    def band(a, b, c, d, col): out.append((a, c, b, d, (FLAT, col)))
     def dash_x(a, b, z, col, w=.15, on=6.0, off=6.0):
         x = a
         while x < b: band(x, min(x + on, b), z - w / 2, z + w / 2, col); x += on + off
@@ -187,7 +223,7 @@ def paint(g):
     xa, xb = X0 + 2, 1722.0
     for sg in (-1, 1):
         for xa_, xb_ in ((xa, AVE_X - 12), (AVE_X + 12, xb)): band(xa_, xb_, BLVD_Z + sg * 1.5 - .08, BLVD_Z + sg * 1.5 + .08, Yl)
-        for k in (1, 2, 3): dash_x(xa, xb, BLVD_Z + sg * (1.5 + 3.5 * k + (0 if k < 3 else -0.0)), W)
+        for k in (1, 2): dash_x(xa, xb, BLVD_Z + sg * (1.5 + 3.5 * k), W)      # 第三条就是外侧白边线，不再画一条贴着它的虚线
         band(xa, xb, BLVD_Z + sg * 12.6 - .08, BLVD_Z + sg * 12.6 + .08, W)
     dash_z(BLVD_Z + 40, Z1 - 40, AVE_X, Yl, .3, 1e9, 0)
     for k, a, b, c, d in ROADS:
@@ -195,6 +231,7 @@ def paint(g):
             if b - a > d - c: dash_x(a + 14, b - 14, (c + d) / 2, W, .15, 4, 4)
             else: dash_z(c + 14, d - 14, (a + b) / 2, W, .15, 4, 4)
     dash_x(X0 + 40, X1 - 40, 50.0, Yl, .3, 1e9, 0)
+    lines, out = out, []; n0 = len(ZEBRA)
     # 斑马线：主干道和南北次干道交叉口四边、环岛路接主干道处
     def zebra_x(x0, z0, z1, w=4.0):       # 横跨南北走向的车行道（条纹沿 z 排）
         ZEBRA.append((x0 + w / 2, z0, x0 + w / 2, z1)); z = z0 + .6
@@ -208,6 +245,25 @@ def paint(g):
     # 西环路口（主干道接桥）、东西次干道两头（环路口）：行人过街
     zebra_x(X0 + 26 + 2, BLVD_Z - 13, BLVD_Z + 13); zebra_z(BLVD_Z - 13 - 5, X0 + 14, X0 + 26)
     zebra_x(X0 + 26 + 2, 42, 58); zebra_x(X1 - 26 - 6, 42, 58)
+    # SCN-11：车道线到路口、到斑马线外沿一米为止（原来白边线在路口里打叉，虚线从斑马线中间穿过去）；断完剩不到 1.2 米的不画
+    ew = [r[1:] for r in ROADS if r[2] - r[1] > r[4] - r[3]]; ns = [r[1:] for r in ROADS if r[2] - r[1] <= r[4] - r[3]]      # 东西向、南北向；碰上（丁字口只挨着边也算）就是路口
+    stop = [(e - 1, f + 1, c - 1, d + 1) for a, b, c, d in ew for e, f, g_, h in ns if a < f + .5 and e < b + .5 and c < h + .5 and g_ < d + .5]
+    zb = [(x0 - 3, x1 + 3, z0, z1) if x0 == x1 else (x0, x1, z0 - 3, z1 + 3) for x0, z0, x1, z1 in ZEBRA[n0:]]
+    for x0, x1, z0, z1 in zb:      # 斑马线和它挨着的路口之间也不留线头
+        for a, b, c, d in list(stop):
+            if x0 < b + 6 and x1 > a - 6 and z0 < d + 6 and z1 > c - 6: stop.append((min(x0, a), max(x1, b), z0, z1) if x1 - x0 < z1 - z0 else (x0, x1, min(z0, c), max(z1, d)))
+        stop.append((x0, x1, z0, z1))
+    keep = []
+    for x0, z0, x1, z1, col in lines:
+        parts = [(x0, z0, x1, z1)]
+        for a, b, c, d in stop:
+            nxt = []
+            for q in parts:
+                if q[0] >= b or q[2] <= a or q[1] >= d or q[3] <= c: nxt.append(q); continue
+                nxt += [(q[0], q[1], a, q[3]), (b, q[1], q[2], q[3])] if x1 - x0 > z1 - z0 else [(q[0], q[1], q[2], c), (q[0], d, q[2], q[3])]
+            parts = [q for q in nxt if q[2] > q[0] and q[3] > q[1]]
+        keep += [(*q, col) for q in parts if max(q[2] - q[0], q[3] - q[1]) > 1.2]
+    return keep + out
 
 
 ZEBRA = []      # 斑马线：(x0, z0, x1, z1) 过街中线（行人路网用）
@@ -275,7 +331,9 @@ def trees(g, M, rng):
     for z in np.arange(Z0 + 30, Z1 - 30, 14.0): pts += [(X0 + 8, z, 1), (X1 - 8, z, 1)]
     for x, z, sk in pts:
         if not tree_ok(M, x, z): continue
-        lod = Sk[2] if sk else T[1]; g.add(lod, (x, Y + YC, z), float(rng.uniform(0, 6.28)), float(rng.uniform(.9, 1.15)))
+        lod = Sk[2] if sk else T[1]; a, k = float(rng.uniform(0, 6.28)), float(rng.uniform(.9, 1.15))
+        if abs(x - 1667.5) < 13 and z > 232: continue      # 港湾斜拉桥的桥头（中心 x 1667.5、半宽 10.8）盖着这一段步道：不种（随机数照抽，后面的树一棵不变，SCN-11）
+        g.add(lod, (x, Y + YC, z), a, k)
 
 
 _TREES = []
@@ -334,7 +392,7 @@ class Towers:
         if rng.random() < .55:                                   # 设备框
             g.box(V(cx, top, z), (tw * .55, 4.5, td * .5), 0, METALROOF, dim(F, .8), F, top=FLAT, topc=C(.55, .57, .6)); s.solids.append([cx, top, z, tw * .55, 4.5, td * .5, 0.0, 4.5])
         if rng.random() < .5:                                    # 天线 + 红灯
-            g.prism(V(cx + tw * .2, top, z - td * .15), 6, .5, .2, 14 + 10 * rng.random(), FLAT, C(.85, .87, .9)); g.box(V(cx + tw * .2, top + 24.5, z - td * .15), (.6, .6, .6), 0, FLAT, C(1, .15, .1, 1.0))
+            mast = 14 + 10 * rng.random(); g.prism(V(cx + tw * .2, top, z - td * .15), 6, .5, .2, mast, FLAT, C(.85, .87, .9)); g.box(V(cx + tw * .2, top + mast - .1, z - td * .15), (.6, .6, .6), 0, FLAT, C(1, .15, .1, 1.0))
         elif rng.random() < .5:                                  # 停机坪
             g.prism(V(cx, top + .1, z), 16, min(tw, td) * .38, min(tw, td) * .38, .25, FLAT, C(.32, .34, .38)); g.flat(V(cx - 1.6, top + .37, z - .3), V(cx + 1.6, top + .37, z - .3), V(cx + 1.6, top + .37, z + .3), V(cx - 1.6, top + .37, z + .3), UP, FLAT, C(.95, .95, .9))
         if kind != 2:
@@ -438,20 +496,22 @@ def elevated(st, dt, fr):
             far_deck(fr, qq)
         for sl in (slice(0, k0 + 1), slice(k1, None)):
             qq = P[sl]; c = np.array([qq[:, 0].mean(), 0, qq[:, 2].mean()]); st.add(VD.ramp_wall(qq - c, EW, Y - .0), tuple(c))
+    for x, z, _ in ramp_feet(): st.slab(V(x - EW / 2, Y - .05, z), V(x + EW / 2, Y - .05, z), V(x + EW / 2, Y + .02, z), V(x - EW / 2, Y + .02, z), FLAT, VD.ASPH, n=V(0, 0, -1))      # 匝道头 2 厘米的小坎：底下的环路挖空了，立面封上
     # 桥墩：桥面够高的段，约 34 米一跨，两幅合一个 T 形墩（墩在环路正中央分隔带上）；环路路口（东西次干道两头、南北次干道南头）让开 15 米，车要在路口转弯
     JN = np.array([(X0 + 20.0, 50.0), (X1 - 20.0, 50.0), (AVE_X, Z1 - 20.0)])
     at = lambda x: np.array([np.interp(x, L, m[:, 0]), np.interp(x, L, m[:, 1])])
-    npier = 0
-    for x in np.arange(0, LE, 34.0):
-        if not (ramp * .55 < x < LE - ramp * .55): continue
-        def pier_ok(q):      # 离路口 15 米以上；要么正压在环路中线上（车道离中线 3.4），要么整个站在路外（离中线 8.3 以上）
-            o = min(abs(q[0] - (X0 + 20.0)), abs(q[0] - (X1 - 20.0)), abs(q[1] - (Z1 - 20.0)))
-            return np.hypot(*(JN - q).T).min() >= 15 and (o < .5 or o > 8.3)
-        for dx in (0, 4, -4, 8, -8, 12, -12, 16, -16):
-            if pier_ok(at(x + dx)): x = x + dx; break
-        else: continue
-        c = at(x); h = float(np.interp(x, L, yy)) - Y; i = int(np.argmin(np.hypot(*(m - c).T))); tt = m[min(i + 1, len(m) - 1)] - m[max(i - 1, 0)]
-        g = G(); g.add(VD.pier(h, EGAP * 2 + EW, number=101 + npier), (0, 0, 0), float(np.arctan2(tt[0], tt[1]))); st.add(g, (c[0], Y, c[1])); npier += 1
+    def pier_ok(q):      # 离路口 15 米以上；要么正压在环路中线上（车道离中线 3.4），要么整个站在路外（离中线 8.3 以上）
+        o = min(abs(q[0] - (X0 + 20.0)), abs(q[0] - (X1 - 20.0)), abs(q[1] - (Z1 - 20.0)))
+        return np.hypot(*(JN - q).T).min() >= 15 and (o < .5 or o > 8.3)
+    xs = [next((x + dx for dx in (0, 4, -4, 8, -8, 12, -12, 16, -16) if pier_ok(at(x + dx))), None) for x in np.arange(0, LE, 34.0) if ramp * .55 < x < LE - ramp * .55]; xs = [x for x in xs if x is not None]
+    # 盖梁伸在两边车道上空：头尾两座改站在桥面高 9.85 米的地方（盖梁底离路面 6 米）。原来站在匝道更矮处，盖梁离车道只有 4.3 / 4.8 米（SCN-11）
+    e0 = float(np.interp(9.85, yy[:len(yy) // 2] - Y, L[:len(yy) // 2])); e1 = LE - e0; xs = [x for x in xs if e0 + 1 < x < e1 - 1]
+    if xs[0] - e0 < 26: xs[:1] = [] if xs[1] - e0 <= 46 else [(e0 + xs[1]) / 2]
+    if e1 - xs[-1] < 26: xs[-1:] = [] if e1 - xs[-2] <= 46 else [(e1 + xs[-2]) / 2]
+    for npier, x in enumerate([e0] + xs + [e1]):
+        c = at(x); q = abs(np.array([c[0] - (X0 + 20.0), c[0] - (X1 - 20.0), c[1] - (Z1 - 20.0)])).min(); up = YC if q > 6 else 0.0      # 站在路外的墩：基座放在人行道面上（原来基座顶正好和人行道一样平，SCN-11）
+        h = float(np.interp(x, L, yy)) - Y - up; i = int(np.argmin(np.hypot(*(m - c).T))); tt = m[min(i + 1, len(m) - 1)] - m[max(i - 1, 0)]
+        g = G(); g.add(VD.pier(h, EGAP * 2 + EW, number=101 + npier), (0, 0, 0), float(np.arctan2(tt[0], tt[1]))); st.add(g, (c[0], Y + up, c[1]))
     return m
 
 
@@ -493,12 +553,19 @@ def ground_y(Gd, x, z, w, d, yaw):
     return float(np.median(pts)), float(np.min(pts)), float(np.max(pts))
 
 
+def buried(Gd, x, z, y, rect, cell=2.0):
+    """件自带的地面里，原来的地形已经顶到（或离得不到 6 厘米）的那些格子：[(x0, z0, x1, z1, False)] 局部坐标，挖掉不画 —— 不然两张面在坡上咬着闪（SCN-11）"""
+    a, b, c, d = rect; xs = np.append(np.arange(a, c - .5, cell), c); zs = np.append(np.arange(b, d - .5, cell), d); XX, ZZ = np.meshgrid(xs + x, zs + z); u, v = (XX + 2048) / 4, (ZZ + 2048) / 4; i, j = u.astype(int), v.astype(int); u, v = u - i, v - j
+    H = (Gd[j, i] * (1 - u) + Gd[j, i + 1] * u) * (1 - v) + (Gd[j + 1, i] * (1 - u) + Gd[j + 1, i + 1] * u) * v; m = np.maximum(np.maximum(H[:-1, :-1], H[1:, :-1]), np.maximum(H[:-1, 1:], H[1:, 1:])) > y - .06
+    return [(float(xs[i0]), float(zs[j0]), float(xs[i1]), float(zs[j1]), False) for i0, j0, i1, j1 in FL._greedy(m)]
+
+
 def steps(g, x, z, dx, dz, w, y0, y1, Gd=None):
     """从 (x, y0, z) 沿 (dx, dz) 往下走到 y1 的整跑台阶：踏步 0.34、踢面 ≤ 0.17，木踏板 + 石侧墙，逐级碰撞"""
     n = max(1, int(np.ceil((y0 - y1) / .17))); rise = (y0 - y1) / n; yaw = float(np.arctan2(dx, dz)); wood = C(.74, .56, .38); side = C(.86, .84, .80)
     for i in range(n):
         cx, cz = x + dx * (.34 * i + .17), z + dz * (.34 * i + .17); top = y0 - rise * (i + 1); bot = y1 - .6
-        g.box((cx, bot, cz), (w, top - bot, .34), yaw, PLANK_H, dim(wood, .8), wood, top=PLANK_H, topc=wood); g.solid((cx, bot, cz), (w, top - bot, .34), yaw)
+        g.box((cx, bot, cz), (w, top - bot, .34), yaw, PLANK_H, dim(wood, .8), wood, top=PLANK_H, topc=wood, sides=13); g.solid((cx, bot, cz), (w, top - bot, .34), yaw)
     L = .34 * n; ox, oz = dz, -dx
     for sg in (-1, 1):
         a = (x + ox * sg * (w / 2 + .15), z + oz * sg * (w / 2 + .15)); g.beam(V(a[0], y0 + .45, a[1]), V(a[0] + dx * L, y1 + .45, a[1] + dz * L), .08, .08, FLAT, C(.95, .95, .96))
@@ -586,12 +653,11 @@ def overhang(B, Tb, size):
 
 def main():
     rng = np.random.default_rng(20261217); st = G(); dt = G(); anims = []; sites = []
-    M, XX, ZZ = layout(); say("岛布置", M.shape)
-    ground(st, M, dt); paint(dt)
-    lo = G(); ground(lo, M)        # 手机 / 远景简模：岛面大块 + 岛边四面 + 几件地标的轮廓
+    M, XX, ZZ = layout(); say("岛布置", M.shape); marks = paint(); inlay = []
+    lo = G(); ground(lo, M, holes=tail_holes())        # 手机 / 远景简模：岛面大块 + 岛边四面 + 几件地标的轮廓
     for a, b, c, d, n in ((X0, X1, Z1, Z1, V(0, 0, 1)), (X1, X0, Z0, Z0, V(0, 0, -1)), (X1, X1, Z1, Z0, V(1, 0, 0)), (X0, X0, Z0, Z1, V(-1, 0, 0))):
         lo.flat(V(a, -1.0, c), V(b, -1.0, d), V(b, Y + YC, d), V(a, Y + YC, c), n, STONEWALL, C(.80, .82, .86))
-    seawall(st, dt); deck_solids(st, M); trees(st, M, rng); say("岛面 三角", tris(st), tris(dt))
+    seawall(st, dt); deck_solids(st, M); trees(st, M, rng)
     T = towers(rng); st.add(T.crown); st.solids += T.solids; say("塔楼 / 中层楼", len(T.rows))
     import plants
     for x, z in T.trees:
@@ -602,11 +668,13 @@ def main():
     def put(nm, d, x, z, y, yaw):
         if y is None:
             w, dd = d.get("size", (40, 40)); y, ylo, yhi = ground_y(Gd, x, z, w, dd, yaw); say("  %s 地面 中 %.2f 低 %.2f 高 %.2f" % (nm, y, ylo, yhi))
+        if "floor" in d: q, fy, l, col, mk = d["floor"]; f = G(); FL.floor(f, q, fy, l, col, [*mk, *(buried(Gd, x, z, y + fy, q) if Gd is not None else [])]); st.add(f, (x, y, z), yaw)      # 工地的地面（yaw = 0）
         st.add(d.get("static", G()), (x, y, z), yaw); dt.add(d.get("detail", G()), (x, y, z), yaw)
         if nm in ("tower", "ferris") and "far" not in d: lo.add(d.get("static", G()), (x, y, z), yaw)      # 没有专门远景简模的地标整模进远景（桥有 far，下一行加）
         if "far" in d: lo.add(d["far"], (x, y, z), yaw)          # 湾岸线自带远景简模
         c, s_ = np.cos(yaw), np.sin(yaw); R = lambda p: (c * p[0] + s_ * p[2] + x, p[1] + y, -s_ * p[0] + c * p[2] + z)
         for l in d.get("lamps", []): st.lamps.append(R(l))
+        for a, b, a1, b1, t in d.get("inlay", []): p, q = R((a, 0, b)), R((a1, 0, b1)); inlay.append((min(p[0], q[0]), min(p[2], q[2]), max(p[0], q[0]), max(p[2], q[2]), t))      # 件要的铺地：嵌进岛面（只认 90 度整数倍的 yaw）
         for a in d.get("anim", []):
             a = dict(a); a["_xyz"] = (x, y, z); a["_yaw"] = yaw; a["_nm"] = nm; anims.append(a)
         w, dd = d.get("size", (40, 40)); sites.append([nm, x - max(w, dd) / 2, z - max(w, dd) / 2, x + max(w, dd) / 2, z + max(w, dd) / 2, y])
@@ -624,13 +692,15 @@ def main():
             if "stall" in items:
                 for x, z, yaw in STALLS: put("stall", items["stall"], x, z, Y + YC, yaw)
         except Exception as e: say("  缺件 rides：%s" % e)
-    park_geo(st); groves(st, M, sites, rng)
+    n0 = tris(st), tris(dt); ground(st, M, dt, marks, inlay, tail_holes() + [(x - EW / 2, z0, x + EW / 2, z1) for x, z0, z1 in ramp_feet()])
+    st.flat(V(X0 + .3, Y - .8, Z0 + .3), V(X1 - .3, Y - .8, Z0 + .3), V(X1 - .3, Y - .8, Z1 - .3), V(X0 + .3, Y - .8, Z1 - .3), UP, ASPHALT, C(.60, .61, .64))      # 垫底：拼缝上偶尔漏的一两个像素看见的是暗沥青，不是底下的海
+    say("岛面 三角", tris(st) - n0[0], tris(dt) - n0[1]); n0 = tris(st); park_geo(st); say("园路 三角", tris(st) - n0); groves(st, M, sites, rng)
     if "--no-parts" not in sys.argv:
         for x, z, y, _ in PLACE["beach"]: beach_steps(st, x, z, y)
     pk = Pack()
     lo.add(fr); CH = {"st": 128.0, "lf": 128.0, "fr": 64.0, "lff": 64.0, "lo": 128.0, "lfl": 128.0, "dt": 64.0, "lfd": 64.0}
     for nm, g in (("st", st), ("dt", dt), ("fr", fr), ("lo", lo)):
-        A = g.weld(); P, N, U, L, Cc, I = A; t = I.reshape(-1, 3); lf = L[t[:, 0]] >= 200
+        A, n0 = FL.sound(g.weld()); P, N, U, L, Cc, I = A; t = I.reshape(-1, 3); lf = L[t[:, 0]] >= 200; say("  %s 去掉空三角 %d" % (nm, n0))
         for sub, m in ((nm, ~lf), ({"st": "lf", "dt": "lfd", "fr": "lff", "lo": "lfl"}[nm], lf)):
             if not m.any(): pk.head[sub] = []; continue
             tt = t[m]; u, inv = np.unique(tt, return_inverse=True); As = (P[u], N[u], U[u], L[u], Cc[u], inv.ravel())

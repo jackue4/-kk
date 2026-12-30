@@ -1,6 +1,6 @@
 extends SceneTree
 ## 上古传承素材在引擎里的样子（2026-11-26 素材工作者自查用，不进游戏流程）：
-## 主城五颗圆钮（MetaKit.round_button 染金，含新「传承」）、三种材料 + 碎片按品阶、卡背原色 / mono 染色、神阶翻牌的放射光（加色）+ 闪点。
+## 主城五颗圆钮（MetaKit.round_button 染金，含新「传承」）、卡背原色 / mono 染色、神阶翻牌的放射光（加色）+ 闪点。
 ## python -I _tasks/trailer/run_hidden.py . _shots/inherit_gallery --resolution 1280x720 [--rendering-method gl_compatibility] -s res://_tasks/inherit/asset_gallery.gd -- <输出名>
 ## 输出 _shots/preview/<输出名>.jpg
 
@@ -69,20 +69,6 @@ func _build() -> void:
 		var b: Button = MetaKit.round_button(str(names[i][0]), 84.0, str(names[i][1]))
 		b.position = Vector2(30 + i * 104, 46)
 		ui.add_child(b)
-	# 材料
-	_label(ui, "材料 / 碎片（槽里 96 px · 小 48 px）", Vector2(24, 186))
-	var mats := ["shougu", "lingjing", "guhun"]
-	for i in mats.size():
-		var slot := Panel.new()
-		slot.position = Vector2(30 + i * 112, 220)
-		slot.size = Vector2(100, 100)
-		ui.add_child(slot)
-		_rect(ui, _tex("res://assets/inherit/mats/%s.png" % mats[i]), Vector2(32 + i * 112, 222), Vector2(96, 96))
-		_rect(ui, _tex("res://assets/inherit/mats/%s.png" % mats[i]), Vector2(56 + i * 112, 330), Vector2(48, 48))
-	var shard := _tex("res://assets/inherit/mats/shard.png")
-	for t in 5:
-		_rect(ui, shard, Vector2(370 + t * 64, 226), Vector2(64, 64), TIER_COL[t])
-		_rect(ui, _tex("res://assets/inherit/mats/shard_%d.png" % t), Vector2(370 + t * 64, 300), Vector2(64, 64))
 	# 卡背
 	_label(ui, "卡背：原色 / mono×灵 / mono×天 / mono×神", Vector2(24, 400))
 	var cb := _tex("res://assets/inherit/card_back.png")
@@ -101,16 +87,6 @@ func _build() -> void:
 	var sp := _tex("res://assets/inherit/sparkle.png")
 	for p: Vector2 in [Vector2(870, 160), Vector2(1080, 200), Vector2(1060, 430), Vector2(900, 440), Vector2(990, 130)]:
 		_rect(ui, sp, p, Vector2(56, 56), Color(1.0, 0.92, 0.6), true)
-	# 中性 / 浅纸底对照
-	_label(ui, "浅底对照", Vector2(720, 610))
-	var paper := ColorRect.new()
-	paper.position = Vector2(820, 600)
-	paper.size = Vector2(440, 104)
-	paper.color = Color(0.93, 0.9, 0.83)
-	ui.add_child(paper)
-	for i in 4:
-		var p := "res://assets/inherit/mats/%s.png" % (mats[i] if i < 3 else "shard")
-		_rect(ui, _tex(p), Vector2(830 + i * 108, 604), Vector2(96, 96), TIER_COL[3] if i == 3 else Color.WHITE)
 	for i in 40:
 		await process_frame
 		_rays.rotation += 0.004

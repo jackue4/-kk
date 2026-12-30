@@ -1,0 +1,8 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="charge.gd" id="1_fx"]
+[ext_resource type="Resource" path="resources.tres" id="2_files"]
+
+[node name="SpiralCharge" type="Node3D"]
+script = ExtResource("1_fx")
+metadata/charge_assets = ExtResource("2_files")

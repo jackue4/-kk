@@ -1,13 +1,13 @@
 extends "res://scripts/boss_kit/bk_boss.gd"
 ## SF-BOSS 旧金山 Boss「渊瞳」的身体（设计 _tasks/sf_boss/DESIGN.md）。boss_kit 的基类是给站在地上的巨像写的，这里把身体那层换成一只悬着的眼：
-## · 模型自己载（assets/sf_boss/void_eye.glb：资源库 100232「虚空魔眼」），放大 SCALE 倍；本体原点 = 眼心（不是脚底）；
+## · 模型自己载（content/map_sfgate/models/sf_boss/void_eye.glb：资源库 100232「虚空魔眼」），放大 SCALE 倍；本体原点 = 眼心（不是脚底）；
 ## · 悬浮：往 f_goal 飞（限速 / 加速度），或照 fly_track() 给的轨迹走；身子绕眼心俯仰 / 侧倾，眼球再单独转一点盯着人；
 ## · 七块碎晶（A~G）各自能离体：sh_free(键) 之后它的世界位置 / 朝向由招式每帧给（sh[k].p / .q / .sc），sh_home(键) 自己飞回晶框；
 ##   离体的碎晶仍然可打（跟着走的部位），打碎了就没了，转阶段长回来；
 ## · 眼睛：open_goal 睁 / 闭、rage_goal 金 → 红、glow_goal 晶框里往眼心流的光；身后一圈大眼形的虚影（halo）撑场面。
 ## 招式、阶段、演出在 se_boss.gd（继承这个）。故意不写 class_name。
 
-const GLB := "res://assets/sf_boss/void_eye.glb"
+const GLB := "models/sf_boss/void_eye.glb"
 const SH_BODY := preload("res://shaders/sf_boss/sf_eye_body.gdshader")
 const Fx := preload("res://scripts/sf_boss/se_fx.gd")
 const SCALE := 0.7
@@ -91,7 +91,9 @@ func _ready() -> void:
 	_m = Node3D.new()
 	_m.name = "Model"
 	add_child(_m)
-	var ps := load(GLB) as PackedScene
+	# 渊瞳只在本图登场，沿用关卡已取得的内容包引用，避免首包重复携带模型。
+	var content := get_tree().root.get_node("Content")
+	var ps := content.call("load_res", "map_sfgate", GLB) as PackedScene
 	if ps == null:
 		push_error("se_eye: 没有模型 " + GLB)
 		return

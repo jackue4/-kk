@@ -14,8 +14,8 @@ const FjLink := preload("res://scripts/fajue/fj_link.gd")
 
 const FX_CAST := 160      # pos = 盘口，dir = 出手方向，roll = 法术编码
 const FX_SKY := 161       # 天降：dir = 落点（世界坐标）
+# 163 空着（原来主角挡下 / 弹回法术的画面，2026-12-23 去掉），别挪用
 const FX_STATE := 162     # 读诀：诀盘状态（roll = FjPeers.encode_state）
-const FX_GUARD := 163     # 破法：pos = 挡下 / 弹回的地方，roll 0 = 挡、1 = 弹反（放这道的那一方把自己那道收掉）
 
 
 ## 放一道。origin = 盘口；aim = 方向（单位向量）；target 可空。opts：side ±1（回旋往哪边绕）、aim_pt（天降落点）、quiet（不出盘口特效）
@@ -166,9 +166,6 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, _col: 
 		return
 	if kind == FX_STATE:
 		(load("res://scripts/fajue/fj_peers.gd") as GDScript).call("on_state", pos, dir, int(roundf(roll)))
-		return
-	if kind == FX_GUARD:
-		(load("res://scripts/fajue/fj_guard.gd") as GDScript).call("on_remote_guard", pos, int(roundf(roll)))
 		return
 	if kind != FX_CAST and kind != FX_SKY:
 		return

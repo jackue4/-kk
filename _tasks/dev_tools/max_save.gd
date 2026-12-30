@@ -9,7 +9,7 @@ extends SceneTree
 ##   · 上古传承：名录里每一枚都有，熟练 Lv.30、四招全觉醒、份数至少 99；装配的那枚不动
 ##   · 法诀：每种法术 / 修饰各 COUNT_MAX 枚、心法全有、神通全部悟得；诀链不动
 ##   · 装备：身上 / 仓库 / 储物戒里鉴定过的全部强化到满级（走 Gear.add_exp，副词条照常长）；储物戒扩到最大格
-## 不动：灵石、材料、仓库物品、灵田、战绩、教程进度。
+## 不动：灵石、材料、仓库物品、战绩、教程进度。
 
 const Profile := preload("res://scripts/raid_profile.gd")
 const Prog := preload("res://scripts/progression.gd")

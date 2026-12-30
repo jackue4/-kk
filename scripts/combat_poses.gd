@@ -20,9 +20,6 @@ const DEF := {
 	# 拔剑：剑先向右上一抖再落回戒备
 	"draw": {"ar": Vector3(0.75, 0.25, -0.35), "bl": Vector3(0.45, 0.85, -0.25), "al": Vector3(-0.35, -0.8, -0.3),
 		"tw": -0.2, "ln": 0.0, "ll": -0.2, "lr": 0.25, "lz": 0.1},
-	# 格挡：剑身斜横在面前，左手托住剑脊
-	"guard": {"ar": Vector3(0.15, -0.35, -0.92), "bl": Vector3(-0.6, 0.78, -0.2), "al": Vector3(0.1, -0.1, -1.0),
-		"tw": 0.15, "ln": 0.15, "ll": 0.3, "lr": -0.35, "lz": 0.16},
 
 	# 一段·起手斜斩（右上 → 左下）：右肩大幅后拧蓄势，斩落时腰带肩、肩带臂一路拧到左侧
 	"a1_w": {"ar": Vector3(0.6, 0.72, 0.22), "bl": Vector3(0.25, 0.6, 0.78), "al": Vector3(-0.1, -0.4, -0.9),
@@ -280,8 +277,8 @@ const DEF := {
 	"f_beam": {"ar": Vector3(-0.22, 0.02, -1.0), "bl": Vector3(0.0, 1.0, 0.0), "er": 0.08,
 		"al": Vector3(0.22, 0.02, -1.0), "alt": Vector3(0.0, 1.0, 0.0), "el": 0.08,
 		"tw": 0.0, "ln": 0.2, "bp": 0.12, "ll": 0.7, "kl": 0.8, "lr": -0.6, "kr": 0.35, "ft": 0.5, "ak": 0.0},
-	# 聚气：双拳沉在身侧、两腿分开、仰头
-	"f_gather": {"ar": Vector3(0.45, -0.85, -0.15), "bl": Vector3(0.0, 1.0, -0.3), "er": 1.3,
+	# 调息（队友歇着回血时摆的，boss_aid/ba_fighter.gd）：双拳沉在身侧、两腿分开、仰头
+	"f_rest": {"ar": Vector3(0.45, -0.85, -0.15), "bl": Vector3(0.0, 1.0, -0.3), "er": 1.3,
 		"al": Vector3(-0.45, -0.85, -0.15), "alt": Vector3(0.0, 1.0, -0.3), "el": 1.3,
 		"ln": -0.12, "ll": 0.2, "kl": 0.5, "lr": 0.1, "kr": 0.45, "lz": 0.3, "ft": 0.4, "ak": 0.0},
 	# 破空蹬（冲刺攻击）：团身收膝 → 整个人打横，右腿蹬直踹出去，左腿收在身下
@@ -319,14 +316,6 @@ const DEF := {
 	"ck_idle": {"ar": Vector3(0.4, -0.7, -0.35), "bl": Vector3(0.1, 0.55, -0.83), "er": 0.9,
 		"al": Vector3(-0.25, -0.5, -0.8), "alt": Vector3(0.0, 1.0, -0.3), "el": 1.4,
 		"tw": -0.25, "ln": 0.12, "ll": 0.55, "kl": 1.0, "lr": -0.15, "kr": 0.5, "ft": 0.5, "ak": 0.0},
-	# 护体：剑身横在面前，左手托住剑脊
-	"ck_guard": {"ar": Vector3(0.15, -0.35, -0.92), "bl": Vector3(-0.6, 0.78, -0.2), "er": 1.0,
-		"al": Vector3(0.1, -0.1, -1.0), "el": 1.0,
-		"tw": 0.15, "ln": 0.15, "ll": 0.5, "kl": 1.1, "lr": -0.2, "kr": 0.7, "ft": 0.4, "ak": 0.0},
-	# 蓄力：剑收到右肩后，左掌前探
-	"ck_chg": {"ar": Vector3(0.55, 0.5, 0.6), "bl": Vector3(0.2, 0.4, 0.9), "er": 0.6,
-		"al": Vector3(-0.2, -0.25, -0.95), "alt": Vector3(0.0, 1.0, 0.0), "el": 0.5,
-		"tw": -0.95, "ln": 0.1, "ll": 0.75, "kl": 1.3, "lr": -0.1, "kr": 1.1, "ft": 0.4, "ak": 0.0},
 	# 斩一：右上 → 左下斜斩
 	"ck1_w": {"ar": Vector3(0.6, 0.72, 0.22), "bl": Vector3(0.25, 0.6, 0.78), "er": 0.6,
 		"al": Vector3(-0.1, -0.4, -0.9), "el": 0.9,
@@ -421,7 +410,6 @@ const DEF := {
 const SEQ := {
 	"stance": [[0.2, "stance", 2]],
 	"draw": [[0.12, "draw", 1], [0.34, "stance", 2]],
-	"guard": [[0.07, "guard", 1]],
 	# 轻击：蓄势短、出刀快——0.08 蓄势到位 → 0.14 出刀过中线（判定）→ 0.22 跟随到底 → 定住 → 回收
 	"a1": [[0.08, "a1_w", 2], [0.112, "a1_r", 3], [0.14, "a1_m", 0], [0.22, "a1_e", 1], [0.4, "a1_e", 0],
 		[0.6, "stance", 2]],
@@ -460,7 +448,6 @@ const SEQ := {
 		[1.2, "e_stance", 2]],
 	"e_air": [[0.08, "e_air", 1]],
 	"e_down": [[0.1, "e_broken", 1], [0.5, "e_dead", 2]],
-	"e_deflected": [[0.06, "e_deflected", 1], [0.4, "e_deflected", 0], [0.65, "e_stance", 2]],
 	"e_broken": [[0.1, "e_deflected", 1], [0.42, "e_broken", 2]],
 	"e_dead": [[0.08, "e_deflected", 1], [0.55, "e_dead", 2]],
 
@@ -483,7 +470,7 @@ const SEQ := {
 	"f_point": [[0.06, "f_point", 1]],
 	"f_beam_w": [[0.14, "f_beam_w", 2]],
 	"f_beam": [[0.07, "f_beam", 1]],
-	"f_gather": [[0.14, "f_gather", 2]],
+	"f_rest": [[0.14, "f_rest", 2]],
 	"f_dk": [[0.045, "f_dk_w", 2], [0.09, "f_dk_m", 3]],
 	"f_crush": [[0.05, "f_crush", 1]],
 	"f_grab": [[0.06, "f_chg", 2], [0.16, "f_grab_m", 3]],
@@ -492,8 +479,6 @@ const SEQ := {
 	"f_swat": [[0.03, "f_swat_w", 2], [0.07, "f_swat_m", 3]],
 	# 2026-11-24 英雄「苍鸿」
 	"ck_idle": [[0.18, "ck_idle", 2]],
-	"ck_guard": [[0.06, "ck_guard", 1]],
-	"ck_chg": [[0.12, "ck_chg", 2]],
 	"ck1": [[0.06, "ck1_w", 2], [0.09, "ck1_m", 3], [0.17, "ck1_e", 1]],
 	"ck2": [[0.06, "ck2_w", 2], [0.09, "ck2_m", 3], [0.17, "ck2_e", 1]],
 	"ck3": [[0.07, "ck3_w", 2], [0.13, "ck3_m", 0], [0.24, "ck3_e", 1]],
@@ -532,13 +517,53 @@ static func _all_packs() -> Array:
 	return _packs_all
 
 
+# 首拳和普通英雄动作都已在 PACKS 中。先按旧顺序查这四份，避免为一个刺拳加载所有传承。
+# 传承的全局唯一前缀遵循 inherit-forge/scripts/new_inherit.py 的 px_of。
+# 只从登记名录生成索引，不用姿势名拼路径；未约定、缺表或缺键仍走原全表顺序与兜底。
+static var _pose_ids: Dictionary = {}
+static var _pose_scripts: Dictionary = {}
+
+
+static func _inherit_pack(name: String) -> GDScript:
+	var prefix := name.get_slice("_", 0)
+	if _pose_scripts.has(prefix):
+		return _pose_scripts[prefix]
+	var registry: Variant = load("res://scripts/inherit/inherit_registry.gd")
+	if _pose_ids.is_empty():
+		for id: String in registry.ids():
+			var key := ""
+			for word: String in id.split("_", false):
+				key += word.left(1)
+			_pose_ids[key + str(registry.Defs.index_of(id))] = id
+	if not _pose_ids.has(prefix):
+		return null
+	var pack: GDScript = registry.call("_script", _pose_ids[prefix], "poses")
+	if pack != null:
+		_pose_scripts[prefix] = pack
+	return pack
+
+
+static func _find_pack(name: String, sequence: bool) -> GDScript:
+	# 完整表一旦建好就按原顺序查询；按需命中前也先检查所有手工包，保留同名优先级。
+	if _packs_all.is_empty():
+		for p: Variant in PACKS:
+			if (p.SEQ if sequence else p.DEF).has(name):
+				return p
+		var candidate: Variant = _inherit_pack(name)
+		if candidate != null and (candidate.SEQ if sequence else candidate.DEF).has(name):
+			return candidate
+	for p: Variant in _all_packs():
+		if (p.SEQ if sequence else p.DEF).has(name):
+			return p
+	return null
+
+
 static func _def_of(name: String) -> Dictionary:
 	if DEF.has(name):
 		return DEF[name]
-	for p: Variant in _all_packs():
-		var d: Dictionary = p.DEF
-		if d.has(name):
-			return d[name]
+	var p: Variant = _find_pack(name, false)
+	if p != null:
+		return p.DEF[name]
 	push_error("combat_poses: 没有这个姿势 " + name)
 	return DEF["f_idle"]
 
@@ -546,21 +571,15 @@ static func _def_of(name: String) -> Dictionary:
 static func _seq_of(name: String) -> Array:
 	if SEQ.has(name):
 		return SEQ[name]
-	for p: Variant in _all_packs():
-		var d: Dictionary = p.SEQ
-		if d.has(name):
-			return d[name]
+	var p: Variant = _find_pack(name, true)
+	if p != null:
+		return p.SEQ[name]
 	push_error("combat_poses: 没有这个时间轴 " + name)
 	return SEQ["f_idle"]
 
 
 static func has_def(name: String) -> bool:
-	if DEF.has(name):
-		return true
-	for p: Variant in _all_packs():
-		if (p.DEF as Dictionary).has(name):
-			return true
-	return false
+	return DEF.has(name) or _find_pack(name, false) != null
 
 
 ## 时间轴的原始表（[[时刻, 姿势名, 缓动], ...]；界面上比划招式用）
@@ -569,12 +588,7 @@ static func raw_seq(name: String) -> Array:
 
 
 static func has_seq(name: String) -> bool:
-	if SEQ.has(name):
-		return true
-	for p: Variant in _all_packs():
-		if (p.SEQ as Dictionary).has(name):
-			return true
-	return false
+	return SEQ.has(name) or _find_pack(name, true) != null
 
 
 static func get_pose(name: String) -> Dictionary:

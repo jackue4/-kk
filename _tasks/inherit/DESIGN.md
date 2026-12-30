@@ -1,5 +1,7 @@
 # 上古传承（通用果实框架）设计与接口约定
 
+> 2026-12-28 起，启灵花费、份数来源、觉醒、材料 / 碎片 / 炼化一律以 [V4 经济方案](../../../docs/数值/2026-12-28-Currency-and-Inheritance-V4-EN.md) 为准，下面相关的旧写法只作历史。
+
 用户原话（2026-11-26，节选）：
 - 「先不做第二个果实，先把这套核心的机制做成一个通用的框架，果实怎么来，怎么用，怎么养成，这套体系框架先搭建出来」
 - 「果实在游戏内叫上古传承，单独新增一个 ui 入口系统，管理已有的传承」
@@ -334,7 +336,7 @@ Blox 的规则（查证过）：实体果吃一次物品就没了，但能力一
 - 启灵页（page_draw，另一位在改，这一轮没动）要跟进：结果页「装配」按钮 →「吃下」+ 替换确认（现在点了会提示「将替换当前本命…」、不会悄悄花份数）；概率公示那行「装配中的 … 觉醒满 4/4 后不再定向」改成「本命」、去掉觉醒满那半句。
 
 ## 十七、启灵 3D 星界（2026-11-30，替换第十六节的立绘 + 卷轴 / 老虎机；用户：「将抽卡做成3D场景，参考图一，简约繁星加一点银河，地面是一片平静的水面，有一点折射的质感，然后从天上掉下卡片，卡片以3d形式呈现在玩家周围，参考图二，有一种异宝降世的感觉，根据可能出现的卡片，天空有对应的异象表现，然后卡片自旋转，随机变化形态，直到最后确定结果，10连抽就是掉落10张卡片……之前2d抽卡界面的特效，抽到神卡的表现形式，你要保留，做成3d的话，可以利用空间波动等效果显示」）
-- 文件：页 `scripts/inherit/page_draw3d.gd`（壳的 PAGES["draw"] 指到它；老页 `page_draw.gd` + `draw_scene / draw_reel / draw_bank` 没删，命令行 `--draw2d` 还能开）、舞台 `scripts/inherit/draw_stage.gd`；
+- 文件：页 `scripts/inherit/page_draw3d.gd`（壳的 PAGES["draw"] 指到它；老页 `page_draw.gd` + `draw_scene / draw_reel / draw_bank` 2026-12-28 已删）、舞台 `scripts/inherit/draw_stage.gd`；
   着色器 `shaders/draw_sky / draw_water / draw_card3d / draw_fx3d / draw_part3d / draw_present.gdshader`；贴图 `assets/inherit/draw3d/stars.png`（`_tasks/draw3d/make_stars.py`）。
 - 舞台 = 一只自带世界的小视口（手机档最多 720 线）画到页上：天穹球（星 / 银河 / 地平线的雾 / 异象）、水面（镜像相机拍的倒影小图按水纹挪着取 + 经纬格 + 阵盘 + 涟漪）、
   主角（背对镜头站在阵盘上）、供品（绕着主角转的材料光团）、卡（`Slot`）、加色的光（晕 / 冲天光柱 / 流星尾 / 天光 / 雷 / 放射光，一个着色器按 mode 分）、一个 MultiMesh 粒子池。
@@ -440,7 +442,7 @@ Blox 的规则（查证过）：实体果吃一次物品就没了，但能力一
   不是自检发的输入一律吞掉（自检自己的事件标 `device = TEST_DEV`；要放真实输入进来加 `--real-input`）。draw1b 改成非首抽（首抽必出天阶以上，古魂会退回来）。单抽档多一项「卡在正中、侧栏不压卡 / 不出画面 / 不压按钮」。
 
 ## 二十、图鉴古卷（2026-11-30，替换图鉴的 2D 轮播；用户：「我想你重构一下图鉴的交互流程，我希望所有的卡片式以3D场景的形式，放在一本书里面，有一种收集的感觉，玩家所有收集的传承都可以通过这本书去找到，不同品阶的卡片可以通过左侧的书签去快速定位，定位其它类型的传承时，有个快速翻书的效果，书本上的卡片可以点击，点击后可以详细的把玩卡片，在屏幕上近距离的观摩，整个场景风格美术表现可以由你来定义，注意艺术表现形式，一定要有高品质的艺术画面」）
-- 文件：页 `scripts/inherit/page_codex3d.gd`（壳 PAGES["codex"]；老页 `page_codex.gd` 带 `--codex2d` 还能开）、书案 `scripts/inherit/codex_book.gd`、一页纸的 2D 画法 `scripts/inherit/codex_page_art.gd`、
+- 文件：页 `scripts/inherit/page_codex3d.gd`（壳 PAGES["codex"]；老页 `page_codex.gd` 2026-12-28 已删）、书案 `scripts/inherit/codex_book.gd`、一页纸的 2D 画法 `scripts/inherit/codex_page_art.gd`、
   着色器 `shaders/codex_bend.gdshaderinc`（纸怎么弯 + 灯怎么照，共用）+ `codex_leaf / card / back / solid / tab / dust / present / paper.gdshader`、翻页声 `assets/audio/inherit/page_flip.mp3 / page_riffle.mp3`（生成的）。
 - 美术定调（我定的，用户还没看）：夜里的书案——檀木桌面、左上一盏暖灯、右下窗棂漏进来的冷月光（格子影很淡）、灯里的浮尘、右边一支笔一方砚台；一本摊开的古卷占满画面。
   纸 = 做旧宣纸 + 文武栏版框 + 品阶章；已得 = 嵌在页上的真 3D 卡（投影、灯的高光、天 / 神阶走色箔光），未得 = 淡墨剪影 + 虚线框 + 名字；神卷洒金、每页两枚大卡、页底一句题记。
@@ -454,7 +456,7 @@ Blox 的规则（查证过）：实体果吃一次物品就没了，但能力一
 - 坑：2D `_draw` 里画的贴图要有人拿着引用（不然画出来是一块白）；`codex_bend` 把离书脊的距离截到 ≥ 0，不在书上的东西（把玩的卡）别走它；写了 ALPHA 的着色器整个进透明那一趟（书签单拆一个着色器）；
   预览工具说「改用别的端口」时服务其实没起来；无界面浏览器的调试端口先确认没人用。试过左上摆印泥盒 + 玉印，几何体太素、显廉价，拿掉了。
 - 自检：`python -I _tasks/trailer/run_hidden.py . _shots/rv/codex3d --resolution 1600x900 --audio-driver Dummy --disable-vsync --max-fps 60 -s res://_tasks/codex3d/book_test.gd -- --codex-test=all|look|flow|riffle [--own=some|many|all|none] [--touch --web-fonts --lite] [--tag=x]`
-  （手机档加 `--rendering-method gl_compatibility`、`--resolution 1600x720`）；截图 `_shots/preview/codex3d_*`。老的 `ui_test.gd` 的 codex 档是按 2D 轮播写的，要跑得带 `--codex2d`。
+  （手机档加 `--rendering-method gl_compatibility`、`--resolution 1600x720`）；截图 `_shots/preview/codex3d_*`。
   网页走查 `_tasks/codex3d/web_click_probe.py` + `steps_codex.json`；字 `_tasks/codex3d/font_probe.gd`。
 - 没做 / 没验：真机；翻页声没人听过；开页时「新得的卡落进卡位」的小演出；按类型（兽 / 元素 / 武…）的第二套书签；网页首次开页要现编八九个着色器（分五步搭，页上写「展卷中」），没量具体多久。
 

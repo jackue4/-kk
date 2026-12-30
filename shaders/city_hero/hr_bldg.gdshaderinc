@@ -2,28 +2,33 @@
 //   hr_bldg.gdshader     平时
 //   hr_bldg_dk.gdshader  #define DK_HIDE：挨过打以后换上（换成 DK 体素画的 8 米块、塌掉的部分丢掉，同 city_bldg_dk）
 // 顶点：世界坐标（网格挂原点），UV = 贴图坐标，UV2 = (楼号, 层号)，COLOR = (染色 rgb, a = 烘的环境遮蔽)。
-// 层号：0~15 = hr_trim 立面贴图数组第几层；100 = hr_sign 发光招牌；101 = hr_sign 不发光；102 / 103 = 招牌第二页 hr_sign2（发光 / 不发光，版式同第一页）；104 / 105 = 招牌第三页 hr_sign3（发光 / 不发光，密集版式，没贴图时换第一页同类格）；200 = 纯色；201 = 纯色发光；
+// 0..15 金属、幕墙和屋顶。100..105 沿用三页招牌的 UV，偶数层背光。
 //   16~23 = 店面室内贴图数组 shop_tex 第 0~7 层（按店种分：咖啡 / 服装 / 便利店 / 药妆 / 餐馆 / 数码 / 书店 / 甜品），当第 10 层（店面）处理。
 // 光照和城里的楼同一套（cel_light 两段式 + CEL_BAND），颜色按 sRGB 原值算、最后 srgb_in 统一转（兼容渲染器 / 网页当 sRGB，不转）。
 // 夜里亮窗、招牌、店面的参数和城里同名（m_lit_win / m_win_a / m_win_b / m_win_glow / m_sign_glow / shop_glow …），hr_build 每 0.5 秒从 world.mat_bldg 抄。
 // 电脑玻璃反射（只在 Forward+）：玻璃像素降粗糙度、给一点高光，引擎的反射探针（hr_build 放的，只照精品楼）加上去；手机 / 网页不走这段。
 // 粗糙度 1 = 「场景」的描边记号（cel_ink：< 0.1 才是角色），玻璃最低 0.2 左右，不会被当角色描线。
 render_mode depth_draw_opaque, cull_back;
+#include "res://shaders/city/hb_cap.gdshaderinc"
 #define CEL_BAND
-#include "res://shaders/cel/cel_light.gdshaderinc"
+#define HB_REACH
+#include "res://shaders/city/hb_center.gdshaderinc"
+#include "res://shaders/city/hb_projection.gdshaderinc"
+#include "res://shaders/city/hb_echo.gdshaderinc"
+#include "res://shaders/city/hb_sun.gdshaderinc"
+#include "res://shaders/city/hb_page.gdshaderinc"
 #ifdef DK_HIDE
 #include "res://shaders/destruct_kit/dk_hide.gdshaderinc"
+#endif
+#ifdef HB_LITE
+#include "res://shaders/destruct_kit/dk_split.gdshaderinc"
 #endif
 
 uniform sampler2D bdata : filter_nearest;      // 城里的楼表（city_world_scene._bdata_row）：底 / 顶、能不能拆；精品楼沿用原楼号
 uniform sampler2DArray hr_trim : filter_linear_mipmap_anisotropic, repeat_enable;   // 立面贴图数组（手写颜色按 sRGB 原值取）
-uniform sampler2D hr_sign : filter_linear_mipmap_anisotropic, repeat_disable;       // 招牌图集
-uniform float trim_on = 0.0;                   // 0 = 贴图没载到，走纯色兜底
-uniform float sign_on = 0.0;
-uniform sampler2D sign2_tex : filter_linear_mipmap_anisotropic, repeat_disable;  // 招牌图集第二页（版式同第一页，_tasks/city_hero/sign_atlas2.json）
-uniform bool sign2_on = false;                 // 第二页没绑上时 102 / 103 退回第一页同一格（不缺画面）
-uniform sampler2D sign3_tex : filter_linear_mipmap_anisotropic, repeat_disable;  // 招牌图集第三页（版式不同：_tasks/city_hero/sign_atlas3.json，tex_sign3.py 头注）
-uniform bool sign3_on = false;                 // 第三页没绑上时 104 / 105 换到第一页同类的格（hr_sign3_fb）
+uniform sampler2DArray neon : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float trim_on = 0.;
+uniform float sign_on = 0.;
 uniform bool srgb_in = true;
 uniform float refl_k = 0.0;                    // 电脑玻璃反射强度（0 = 关）；hr_build 只在电脑档 Forward+ 设
 uniform float glass_rough = 0.24;              // 玻璃粗糙度：别低于 0.1（描边记号）
@@ -39,8 +44,7 @@ uniform vec3 m_grad_hi = vec3(1.0);
 uniform float m_grad_h = 70.0;
 uniform float m_sign_glow = 0.28;
 uniform float shop_glow = 0.9;
-// 店面室内贴图数组（第三轮，8 层：0 咖啡 1 服装 2 便利店 3 药妆 4 餐馆 / 居酒屋 5 数码 / 手机 6 书店 / 文具 7 面包 / 甜品；格子同 hr_trim 第 10 层：1 跨 × 店面高，A = 玻璃）。
-// 网格层号 16~23 = 这里第 0~7 层；没绑（shop_on = false）退回 hr_trim 第 10 层的通用店面
+// 与城市共用 12 种双跨橱窗。网格 16..23 仍按原店种选择，10 为独立窗。
 uniform sampler2DArray shop_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool shop_on = false;
 // 第三轮「明亮干净」：玻璃白天的底色 = 城里的玻璃色（m_glass_flat，220 米外老楼同一块色，不断层），
@@ -48,7 +52,15 @@ uniform bool shop_on = false;
 // glass_paint = 0 关掉画的天光（只剩平涂玻璃色 + 室内），出问题时 hr_build / 材质上直接调
 uniform float glass_paint = 1.0;
 uniform float glass_see = 0.34;                // 正对着看透进去看到室内（贴图里的天花灯、隔断）的份量
-uniform float frame_lift = 0.45;               // 幕墙 / 窗格贴图里深色的框、层间板往银灰提（少数楼不提，留深色点缀）
+uniform float frame_lift = 0.50;
+// 星灯街的四宫格图集。各留 6px 隔离带。
+uniform sampler2D walk_shop : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D walk_sign : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D walk_poster : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform bool walk_on = false;
+vec2 walk_tile(int tile, vec2 uv) {
+	return vec2(float(tile % 2), float(tile / 2)) * 0.5 + 0.006 + clamp(uv, vec2(0.0), vec2(1.0)) * 0.488;
+}
 
 varying flat int v_id;
 varying flat int v_layer;
@@ -62,6 +74,27 @@ void vertex() {
 	// 网格挂原点不转不缩：模型坐标 = 世界坐标；不能拆的楼（楼表第三格 y = 0）传 0，同 city_bldg.gdshaderinc
 	int bld = texelFetch(bdata, ivec2(v_id % 256, (v_id / 256) * 3 + 2), 0).y > 0.5 ? v_id : 0;
 	DK_HIDE_VERTEX(bld, VERTEX, NORMAL)
+#ifdef HB_LITE
+	if (dk_fall_bld < 0 && !dk_hit(bld)) {
+		VERTEX = vec3(0.0);
+	}
+#endif
+#elif defined(HB_LITE)
+	if (dk_hit(v_id)) {
+		VERTEX = vec3(0.0);
+	}
+#endif
+	// PF-182：带 discard 的着色器在手机显卡上写不了提前深度，被前面楼挡住的墙也得整片算一遍，骁龙 870 一帧白花 3 毫秒。
+	// 精简档分两遍画：HB_SOLID 画实墙和玻璃，没有 discard；HB_CUT 只画要镂空的栏杆和招牌。投影照旧由实墙那遍一起投。
+#if defined(HB_SOLID) || defined(HB_CUT)
+	bool holed = v_layer == 15 || (v_layer >= 100 && v_layer <= 105);
+#ifdef HB_SOLID
+	if (holed && !IN_SHADOW_PASS) {
+#else
+	if (!holed || IN_SHADOW_PASS) {
+#endif
+		VERTEX = vec3(0.0);
+	}
 #endif
 }
 
@@ -114,30 +147,29 @@ float hr_lamp(vec2 cell, float bid, float amount, float cpp, out float lh) {
 	return mix(mix(near, mid, k1), amount * 0.40, k2);
 }
 
-// 第三页 UV → 第一页同类格的 UV（第三页没绑贴图时兜底）。两页单格像素一样大，导数不用改。
-// 第三页：v<0.25 竖招牌 16 格；0.25~0.5 左半竖招牌 8 格、右半横招牌 2×4；0.5~0.75 左半横招牌 2×4、右半灯箱条 4×16；≥0.75 方牌 16×4
-// 第一页：横招牌 4×8（v<0.5）、竖招牌 8 格（v 0.75~1，u<0.5）、灯箱条 4×8（u≥0.5，v 0.75~0.875）、方牌 8×2（u≥0.5，v≥0.875）
-vec2 hr_sign3_fb(vec2 u) {
-	if (u.y < 0.25 || (u.y < 0.5 && u.x < 0.5)) {
-		float c = floor(u.x * 16.0);
-		float k = mod(c + (u.y < 0.25 ? 0.0 : 16.0), 8.0);
-		return vec2((k + fract(u.x * 16.0)) / 16.0, 0.75 + fract(u.y * 4.0) * 0.25);
+// 保持三页原 UV，直排灯箱在图集中逆时针转过 90°。每个切片有独立的 mip 链。
+vec4 hb_print(int page, vec2 uv, vec2 dx, vec2 dy) {
+	bool turned = page == 2 ? (uv.y < .25 || (uv.y < .5 && uv.x < .5)) : (uv.x < .5 && uv.y > .75);
+	bool directory = uv.x >= .5 && (page == 2 ? (uv.y >= .5 && uv.y < .75) : (uv.y >= .75 && uv.y < .875));
+	bool sticker = page == 2 ? uv.y >= .75 : (uv.y > .875 && uv.x > .5);
+	bool poster = page < 2 && uv.y >= .5 && uv.y < .75;
+	if (turned) {
+		vec2 st = uv * 4.;
+		uv = (floor(st) + vec2(fract(st.y), 1.-fract(st.x))) * .25;
+		dx = vec2(dx.y, -dx.x);
+		dy = vec2(dy.y, -dy.x);
 	}
-	if (u.y < 0.75 && (u.y < 0.5 || u.x < 0.5)) {
-		float c = floor(fract(u.x * 2.0) * 2.0);
-		float r = floor(fract(u.y * 4.0) * 4.0);
-		float k = mod(r * 2.0 + c + (u.y < 0.5 ? 0.0 : 8.0), 32.0);
-		vec2 l = vec2(fract(u.x * 4.0), fract(u.y * 16.0));
-		return vec2((mod(k, 4.0) + l.x) / 4.0, (floor(k / 4.0) + l.y) / 16.0);
-	}
-	if (u.y < 0.75) {
-		float k = mod(floor((u.y - 0.5) * 64.0) * 4.0 + floor((u.x - 0.5) * 8.0), 32.0);
-		vec2 l = vec2(fract(u.x * 8.0), fract(u.y * 64.0));
-		return vec2(0.5 + (mod(k, 4.0) + l.x) / 8.0, 0.75 + (floor(k / 4.0) + l.y) / 64.0);
-	}
-	float k = mod(floor((u.y - 0.75) * 16.0) * 16.0 + floor(u.x * 16.0), 16.0);
-	vec2 l = vec2(fract(u.x * 16.0), fract(u.y * 16.0));
-	return vec2(0.5 + (mod(k, 8.0) + l.x) / 16.0, 0.875 + (floor(k / 8.0) + l.y) / 16.0);
+	vec2 tiles = vec2(4.,8.);
+	vec2 z = uv * tiles;
+	vec2 a = floor(z);
+	vec2 cells = directory ? vec2(2.,8.) : (sticker ? vec2(4.,2.) : (poster ? vec2(1.) : vec2(1.,2.)));
+	vec2 p = fract(z) * cells;
+	vec2 du = dx * tiles;
+	vec2 dv = dy * tiles;
+	// 缩小时把采样中心收进本格，尤其是八层楼名条和横跨街道的竖牌。
+	vec2 pad = min(vec2(.465), (vec2(.0011,.0021) + .66 * (abs(du)+abs(dv))) * cells);
+	vec2 loc = (floor(p) + clamp(fract(p),pad,1.-pad)) / cells;
+	return textureGrad(neon, vec3(loc,32.*float(page)+a.y*4.+a.x),du,dv);
 }
 
 // ---- 远处幕墙竖框（第三轮 WEB 代理加，独立函数；LOOK 改玻璃时不用动它）----
@@ -169,8 +201,14 @@ void fragment() {
 		discard;
 	}
 #endif
+	HbFace finish=hb_face(v_wp,NORMAL,mat3(INV_VIEW_MATRIX),length(VERTEX));
 	int L = v_layer;
 	float bid = float(v_id);
+	vec3 frame_n=normalize(mat3(INV_VIEW_MATRIX)*NORMAL);
+	hb_solar_cut=0.;
+	if(dot(frame_n,hb_beam.xyz)>.015 && L<13) {
+		hb_solar_cut=hb_street_beam(v_wp.xz+frame_n.xz*2.4,v_wp.y,-VERTEX.z);
+	}
 	vec3 tint = COLOR.rgb;
 	float ao = COLOR.a;
 	// 求导放在分支外面（各层分支里再取样，不在发散的控制流里求导）
@@ -187,11 +225,14 @@ void fragment() {
 	float gm = 0.0;          // 玻璃份量（反射用）
 	float lit = 0.0;         // 亮着灯的份量（亮窗不反射）
 	if (L < 24) {
-		// 16~23 = 店面室内贴图数组 shop_tex 第 0~7 层，往下当第 10 层（店面）一样处理；没绑退回 hr_trim 第 10 层
+		// 同类店面成对拼合成完整橱窗，最右边可自然循环。
+		int kind = L - 16;
 		bool shop_x = L >= 16;
 		vec4 t;
 		if (shop_x && shop_on) {
-			t = textureGrad(shop_tex, vec3(UV, float(L - 16)), dx, dy);
+			int style = kind == 0 ? 1 : (kind == 1 ? 7 : (kind == 2 ? 0 : (kind == 3 ? 10 : (kind == 4 ? 2 : (kind == 5 ? 5 : (kind == 6 ? 6 : 3))))));
+			vec2 cover = vec2(.5,1.);
+			t = textureGrad(shop_tex,vec3(UV*cover, float(style)),dx*cover,dy*cover);
 		} else {
 			int Lt = shop_x ? 10 : L;
 			t = trim_on > 0.5 ? textureGrad(hr_trim, vec3(UV, float(Lt)), dx, dy) : hr_flat(Lt, UV, aa);
@@ -204,35 +245,54 @@ void fragment() {
 		}
 		alb = t.rgb * tint;
 		if (L >= 6 && L <= 9) {
-			// 框 / 层间板 / 窗间墙：深的部分往银灰提（浅的墙几乎不动），两成楼不提 = 深色框点缀
+			// 框 / 层间板 / 窗间墙：深的部分往银灰提（浅的墙几乎不动）
 			float fl = dot(t.rgb, vec3(0.30, 0.59, 0.11));
-			float keep_dark = step(hr_h3(vec3(bid, 5.3, 2.9)), 0.20);
 			vec3 lifted = vec3(1.0) - (vec3(1.0) - t.rgb) * 0.55;
-			alb = mix(t.rgb, lifted, frame_lift * (1.0 - keep_dark) * smoothstep(0.80, 0.40, fl)) * tint;
+			alb = mix(t.rgb, lifted, frame_lift * smoothstep(0.80, 0.40, fl)) * tint;
 		}
 		if (L >= 6 && L <= 10) {
-			// ---------- 玻璃：每栋楼一个色调（蓝灰 / 青 / 灰），每格深浅差一点，跟着时辰走，夜里亮窗 ----------
+			// ---------- 玻璃：每栋楼一个色调（天蓝 / 浅蓝 / 淡灰蓝），每格深浅差一点，跟着时辰走，夜里亮窗 ----------
 			gm = clamp(t.a, 0.0, 1.0);
 			vec2 cell = floor(UV);
 			float hb = hr_h3(vec3(bid, 3.1, 7.7));
-			vec3 gt = hb < 0.40 ? vec3(0.90, 0.95, 1.04) : (hb < 0.70 ? vec3(0.86, 1.00, 0.98) : vec3(0.97, 0.97, 1.00));
+			vec3 gt = hb < 0.40 ? vec3(0.90, 0.95, 1.04) : (hb < 0.70 ? vec3(0.88, 0.97, 1.03) : vec3(0.97, 0.97, 1.00));
 			float hc = hr_h3(vec3(cell, bid + 0.5));
 			float hf = clamp((v_wp.y - base) / (top - base), 0.0, 1.0);
 			// 白天：城里的玻璃色打底（m_glass_flat；没给就用默认浅蓝灰）+ 画的天光 + 透进去一点室内
 			vec3 gfl = mix(vec3(0.62, 0.74, 0.90), m_glass_flat.rgb, m_glass_flat.a);
 			float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);
 			vec3 g_hi = mix(gfl, vec3(0.92, 0.96, 1.0) * max(max(gfl.r, gfl.g), gfl.b) / 0.92, 0.55);   // 映天：浅、偏白
-			vec3 g_lo = gfl * vec3(0.84, 0.87, 0.92);                                                  // 映街 / 对面楼：深一档
+			vec3 g_lo = gfl * vec3(0.74, 0.84, 0.92);
 			float vg = clamp(hf * 0.85 + fres * 0.55 + (hc - 0.5) * 0.10, 0.0, 1.0);
 			vec3 refl = mix(gfl, mix(g_lo, g_hi, smoothstep(0.05, 0.95, vg)), glass_paint);
 			// 一两道很宽很淡的斜光带（六成楼有；沿墙水平米数 + 高度 45° 斜着走）
 			vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+			vec3 look = normalize((INV_VIEW_MATRIX*vec4(VIEW,0.)).xyz);
+			refl = hb_mirror(v_wp,reflect(-look,wn),refl,fres,smoothstep(.02,.38,m_lit_win),length(v_wp-CAMERA_POSITION_WORLD));
+			if (gm>.06) {
+				refl=hb_avenue(v_wp,reflect(-look,wn),refl,fres,smoothstep(.02,.38,m_lit_win),length(v_wp-CAMERA_POSITION_WORLD));
+			}
 			float along = dot(v_wp.xz, normalize(vec2(-wn.z, wn.x) + vec2(1e-4)));
 			float dg = (along + v_wp.y) / 38.0 + hr_h3(vec3(bid, 1.7, 4.1)) * 7.0;
 			float fd = fract(dg);
 			float streak = smoothstep(0.10, 0.0, abs(fd - 0.30)) + 0.6 * smoothstep(0.035, 0.0, abs(fd - 0.47));
 			refl = mix(refl, g_hi * 1.05, clamp(streak, 0.0, 1.0) * 0.22 * glass_paint * step(0.4, hr_h3(vec3(bid, 8.2, 0.6))));
-			float see = glass_see * (1.0 - fres);
+			// 同一层窗的遮光帘保持连续，远处淡出细节。
+			float row = hr_h3(vec3(bid, cell.y, 3.8));
+			float blind = 1.0 - smoothstep(0.28, 0.31, fract(UV.y) + 0.20 * hc);
+			float soffit = smoothstep(0.04, 0.16, fract(UV.y));
+			float nearby = 1.0 - smoothstep(0.06, 0.26, aa.y);
+			refl *= 1.0 - nearby * ((1.0 - soffit) * 0.16 + 0.12 * blind * step(0.52, row));
+			refl *= mix(0.93, 1.03, row);
+			// Deep spandrel, a thin lit aluminium sill and blinds behind the pane.
+			float blinds = step(0.59,row)*step(hc,0.70)*nearby;
+			float slats = 1.0-smoothstep(0.12,0.44,abs(fract(UV.y*17.0)-0.5));
+			float sunshade = (1.0-smoothstep(0.12,0.16,fract(UV.y))) * nearby;
+			// SCN-12：白天的玻璃是干净的天蓝，夜里压回原来的深浅。
+			refl *= mix(vec3(0.85,0.89,0.93),vec3(0.68,0.735,0.785),nightk)*(1.0-0.12*sunshade);
+			refl = mix(refl,vec3(0.80,0.87,0.93)*(0.82+slats*0.18)*(1.0-0.35*nightk),0.35*blinds*(1.0-smoothstep(0.04,0.08,aa.y)));
+			refl += vec3(0.09,0.108,0.132)*fres;
+			float see = glass_see * (1.0 - fres) * (L==10 ? 1.0 : .87);
 			vec3 tn = tint * gt / max(max(tint.r, tint.g), max(tint.b, 0.05));
 			vec3 day = mix(refl, clamp(t.rgb * 1.22, vec3(0.0), vec3(1.0)), see) * mix(vec3(1.0), tn, 0.35) * mix(0.95, 1.04, hc);
 			float lh;
@@ -249,14 +309,21 @@ void fragment() {
 				vec3 lamp = fract(lh * 91.3) < 0.62 ? m_win_a : m_win_b;
 				// 贴图里的玻璃偏暗（白天的天光色），夜里按灯色提亮：屋里的东西还看得出、整格是一块暖 / 冷的光
 				// 烘焙 UV 按图片方向（kit.py V_IMG：一层里 fract(v) = 0 在层顶），所以 1 - fract(v) 才是「层里往上」：上亮（天花灯）下暗
-				room = mix(lamp * (0.62 + 0.38 * lum), clamp(t.rgb * 1.8, vec3(0.0), vec3(1.0)) * lamp, 0.35) * mix(0.40, 1.0, smoothstep(0.05, 0.95, 1.0 - fract(UV.y)));
+				room = mix(lamp * (0.62 + 0.38 * lum), clamp(t.rgb * 1.5, vec3(0.0), vec3(1.0)) * lamp, 0.35) * mix(0.40, 1.0, smoothstep(0.05, 0.95, 1.0 - fract(UV.y)));
 			}
 			float o = on * gm;
 			if (L == 10) {
 				// 店面白天以室内为主（货架 / 桌椅 / 灯看得清），只蒙一层淡淡的玻璃色
-				vec3 day_s = mix(refl * 0.96, t.rgb * tint, 0.64);
+				// 精品街区保留玻璃掩码和窗框，按店种和楼号选择内装。
+				vec3 interior = t.rgb * tint;
+				int tile = kind == 2 ? 2 : (kind == 4 ? 0 : (kind == 7 ? 3 : -1));
+				if (walk_on && tile >= 0 && hb < 0.73) {
+					room = textureGrad(walk_shop, walk_tile(tile, fract(UV)), dx * 0.488, dy * 0.488).rgb;
+					interior = room * vec3(0.94, 0.96, 1.0);
+				}
+				vec3 day_s = mix(interior, refl, 0.10 + 0.31 * fres);
 				alb = mix(alb, mix(day_s, room, 0.6 * nightk), gm);
-				emit += pow(room, vec3(2.2)) * shop_glow * mix(0.22, 1.0, nightk) * gm;
+				emit += pow(room, vec3(2.2)) * shop_glow * mix(0.29, 0.76, nightk) * gm;
 				lit = gm * nightk;
 			} else {
 				alb = mix(alb, mix(day, room, 0.85 * o), gm);
@@ -264,9 +331,11 @@ void fragment() {
 				lit = o;
 			}
 		} else if (L == 15) {
+#ifndef PC_SOLID
 			if (t.a < 0.5) {
 				discard;
 			}
+#endif
 		} else if (L == 11 || L == 12) {
 			// 百叶 / 格栅、屋面贴图偏深：往浅灰提一点（设备层不要一条黑带；从天上看屋顶不发灰发暗，接得上 220 米外老楼的浅屋顶）
 			alb = mix(alb, (vec3(1.0) - (vec3(1.0) - t.rgb) * 0.62) * tint, frame_lift);
@@ -282,18 +351,14 @@ void fragment() {
 	} else if (L >= 100 && L <= 105) {
 		// ---------- 招牌图集：100 / 101 第一页，102 / 103 第二页，104 / 105 第三页；A < 0.5 丢（异形招牌、镂空字）----------
 		vec4 s = vec4(0.92, 0.90, 0.86, 1.0);
-		if (L >= 104 && sign3_on) {
-			s = textureGrad(sign3_tex, UV, dx, dy);
-		} else if (L >= 104 && sign_on > 0.5) {
-			s = textureGrad(hr_sign, hr_sign3_fb(UV), dx, dy);     // 第三页没绑：换到第一页同类的格（版式不同，不能照抄 UV）
-		} else if (L >= 102 && L <= 103 && sign2_on) {
-			s = textureGrad(sign2_tex, UV, dx, dy);
-		} else if (sign_on > 0.5) {
-			s = textureGrad(hr_sign, UV, dx, dy);
+		if (sign_on > .5) {
+			s = hb_print((L-100)/2,UV,dx,dy);
 		}
+#ifndef PC_SOLID
 		if (s.a < 0.5) {
 			discard;
 		}
+#endif
 		alb = s.rgb * tint;
 		if (L == 100 || L == 102 || L == 104) {
 			// 按图集分区给夜里亮度：wide / strip / blade 灯箱最亮，big 中等，sq 弱（DESIGN §3 版式）；
@@ -305,22 +370,87 @@ void fragment() {
 			}
 			emit += pow(alb, vec3(2.2)) * m_sign_glow * ck * mix(0.6, 1.25, nightk);
 		}
+	} else if (L >= 106 && L <= 115 && walk_on) {
+		if (L <= 109) {
+			float f = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+			vec3 art = textureGrad(walk_shop, walk_tile(L - 106, UV), dx * 0.488, dy * 0.488).rgb;
+			float rim = smoothstep(0.0, 0.09, min(min(UV.x, 1.0 - UV.x), min(UV.y, 1.0 - UV.y)));
+			float window_k = L == 106 ? 0.04 : 0.24;
+			alb = mix(art * 0.90, m_glass_flat.rgb, f * f * window_k);
+			float hot = smoothstep(0.64, 1.0, max(art.r, max(art.g, art.b)));
+			emit = pow(art, vec3(2.2)) * mix(srgb_in ? 0.58 : 0.76, 0.84, nightk) * (0.80 + 0.20 * rim + hot * hot * 0.28);
+			gm = window_k * 0.62;
+		} else if (L <= 111) {
+			alb = textureGrad(walk_sign, UV, dx, dy).rgb * tint;
+			if (L == 110) {
+				emit = pow(alb, vec3(2.2)) * mix(srgb_in ? 0.28 : 0.46, 0.91, nightk);
+			}
+		} else {
+			alb = textureGrad(walk_poster, walk_tile(L - 112, UV), dx * 0.488, dy * 0.488).rgb * tint;
+			emit = pow(alb, vec3(2.2)) * mix(0.19, 0.72, nightk);
+		}
 	} else if (L == 201) {
 		alb = tint;
 		emit += pow(tint, vec3(2.2)) * mix(0.45, 1.6, nightk);
 	}
-	alb *= ao;
+	if(L<6) {
+		int k=L==0 ? 4 : (L==1 ? 6 : (L==2 ? 38 : (L==3 ? 54 : (L==4 ? 52 : 14))));
+		if(L==1 && mod(bid,3.)<=1.) { k=5; }
+		if(L==0 && mod(bid,2.)<1.) { k=10; }
+		if(L==4 && mod(bid,4.)<1.) { k=9; }
+		hb_dress(finish,alb,k,hb_course(k),L==1?.79:.52,.98);
+	} else if(L<=10 || (16<=L && L<24)) {
+		int k=L==8 ? 46 : (L==9 ? 54 : (L==7 ? 50:11));
+		hb_dress(finish,alb,k,hb_course(k),L==8?.42:.052,(1.-gm)*(L>=10?.31:.74));
+	} else if(L==11 || L==12 || L==13 || L==14 || L==200) {
+		int k=L==11?40:(L==12?3:(L==13||L==14?54:hb_enamel(tint)));
+		hb_dress(finish,alb,k,L==12?4.91:1.4,L==12?.6:.045,.82);
+		if(L==14 || L==200) {
+			// SCN-12：近黑的收边、立柱和招牌背板提到蓝灰，白的和彩色的不动。
+			float dim=1.-smoothstep(.14,.50,max(alb.r,max(alb.g,alb.b)));
+			alb=mix(alb,alb*.5+vec3(.24,.28,.35),dim);
+		}
+	}
+	// The detailed and compact roof use the same waterproofing, service joints
+	// and occlusion below the equipment, anchored in the original deck.
+	if(L==12 && frame_n.y>.89) {
+		float family=fract(bid*.61803399+.205);
+		if(v_wp.y<top+.7) {
+			hb_roof(alb,v_wp);
+			hb_membrane(alb,family,v_wp.xz);
+			if(hb_center_on>.5) {
+				// The HR contact field includes the exact rooftop footprint of the
+				// housings and fans. Keep a short penumbra opposite the sun.
+				vec2 along=hb_beam.xz/max(.64,hb_beam.y);
+				float feet=hb_at(v_wp.xz+along*1.83).g;
+				alb*=vec3(1.)-vec3(.30,.26,.18)*feet*hb_strength;
+			}
+		} else {
+			alb*=vec3(.96,.98,1.);
+		}
+	} else if(L==200 && v_wp.y>top+.3 && abs(frame_n.y)<.17 && max(tint.r,tint.b)<.46) {
+		// Folded galvanized backing of a sign and its service access rails.
+		vec2 sheet=vec2(dot(v_wp.xz,vec2(-frame_n.z,frame_n.x))*.629,v_wp.y*.712);
+		vec2 span=max(fwidth(sheet),vec2(.001));
+		vec2 seam=1.-smoothstep(vec2(.031),vec2(.057)+.51*span,abs(fract(sheet)-.5));
+		float bar=max(seam.x,seam.y)*(1.-smoothstep(.23,.655,max(span.x,span.y)));
+		alb+=bar*vec3(.122,.148,.156);
+		ao=max(ao,.82);
+	}
+	NORMAL=hb_polish(NORMAL,finish);
+	alb *= mix(vec3(.30,.36,.48),vec3(1.),ao);
 	ALBEDO = srgb_in ? pow(max(alb, vec3(0.0)), vec3(2.2)) : alb;
 	EMISSION = emit;
-	ROUGHNESS = 1.0;
-	METALLIC = 0.0;
+	ROUGHNESS=mix(finish.grit,.185,gm);
+	METALLIC=finish.alloy*.34+gm*.05;
 	SPECULAR = 0.0;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	// 电脑档玻璃：反射探针的高光只落在玻璃上，亮着灯的窗不反
 	float g = gm * refl_k * (1.0 - 0.8 * lit);
 	if (g > 0.002) {
-		ROUGHNESS = mix(1.0, glass_rough, min(g, 1.0));      // 夹住：粗糙度掉到 0.1 以下会被描边当成角色
+		ROUGHNESS = mix(ROUGHNESS, glass_rough, min(g, 1.0));      // 夹住：粗糙度掉到 0.1 以下会被描边当成角色
 		SPECULAR = min(glass_spec * g, 1.0);
 	}
 #endif
+	HB_CAP
 }

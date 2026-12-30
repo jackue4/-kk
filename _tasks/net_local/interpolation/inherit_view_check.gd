@@ -73,8 +73,8 @@ func _initialize() -> void:
 	pad.room_inherit = "hualong"
 	check(pad._btn_state("art") == Vector2(0.5, 0.0) and pad._cd_secs("art") == 2.0, "触摸 Z 继承同一时钟")
 	for i in pad.BUTTONS.size():
-		if pad.BUTTONS[i].id == "fruit":
-			check(not pad._btn_on(pad.BUTTONS[i]) and pad._btn_look(i).get("txt") == "12", "触屏果仅显示秒数")
+		if pad.BUTTONS[i].id == "weapon":      # 2026-12-22 果实并进切换键：变身中切换键上写剩余秒数
+			check(pad._btn_look(i).get("num") == "12", "触屏切换键显示变身剩余秒数")
 	check(not sync.raid_state(msg) and meter.active, "重复不能改状态")
 	open(8)
 	check(not meter.active and meter.attack_ticks == -1, "旧轮停喷")

@@ -4,8 +4,9 @@
    → 4 根泛光灯 → 东北练习场 → 东南休闲区（遮阳伞、躺椅、海边酒吧小屋、灯串、救生员高台、冲浪板架）；南沿一排羽毛旗。"""
 import os, sys
 import numpy as np
-sys.path.insert(0, os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/../../city_machi"))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + "/../../city_machi")]
 from kit import *
+import flush as FL
 
 X, Z = V(1, 0, 0), V(0, 0, 1)
 SAND = C(.93, .85, .70); SANDL = C(.96, .91, .79); SANDD = C(.84, .74, .58); SANDW = C(.74, .63, .49)
@@ -126,7 +127,7 @@ def sandbags(g, p, yaw, n, rows, rng):
 
 
 # ---------------------------------------------------------------- 赛场
-def court_lines(g, cx, cz, L, W, col, w=.08, y=.022, gp=None):
+def court_lines(g, cx, cz, L, W, col, w=.08, y=.042, gp=None):
     """边线带 + 四角钉；gp = 角钉放哪（小件进细节件）"""
     gp = g if gp is None else gp
     for s in (-1, 1):
@@ -189,18 +190,18 @@ def adboards(g, x0, x1, z0, z1, gaps, seed):
             o = (V(t, 0, fixed) if side < 2 else V(fixed, 0, t)); c = o + u * w / 2
             # 板子是一个 0.1 厚的盒：正面（朝场内）色块、背面深蓝、顶上白边
             g.box(c, (w - .04, 1.0, .1), 0 if side < 2 else np.pi / 2, FLAT, dim(NAVY, .8), NAVY, top=FLAT, topc=WHITEP)
-            f = o + n * .07; f0 = f + u * .02 if np.allclose(n, -Z) or np.allclose(n, X) else f + u * (w - .02)
+            f = o + n * .08; f0 = f + u * .02 if np.allclose(n, -Z) or np.allclose(n, X) else f + u * (w - .02)
             uu = u if (np.allclose(n, -Z) or np.allclose(n, X)) else -u
             g.face(f0 + UP * .04, uu, w - .04, .92, n, FLAT, E(dim(bg, .9), .3), E(bg, .3))
-            g.face(f0 + uu * .25 + UP * .3 + n * .02, uu, w - .5, .4, n, FLAT, E(fg, .35))                  # 「标」：横条 + 圆点 + 斜块
-            g.face(f0 + uu * .4 + UP * .2 + n * .03, uu, .6, .6, n, FLAT, E(ac, .35))
-            g.face(f0 + uu * (w - .9) + UP * .12 + n * .02, uu, .5, .1, n, FLAT, ac)
+            g.face(f0 + uu * .25 + UP * .3 + n * .03, uu, w - .5, .4, n, FLAT, E(fg, .35))                  # 「标」：横条 + 圆点 + 斜块
+            g.face(f0 + uu * .4 + UP * .2 + n * .06, uu, .6, .6, n, FLAT, E(ac, .35))
+            g.face(f0 + uu * (w - .9) + UP * .12 + n * .03, uu, .5, .1, n, FLAT, ac)
             for e in (0, 1): g.beam(o + u * (.3 + e * (w - .6)) - n * .05, o + u * (.3 + e * (w - .6)) - n * .45 + UP * .02, .05, .05, FLAT, STEELD)   # 背后支脚
             t += w
 
 
 def score_table(g, p, yaw):
-    s = G(); cube(s, -1.0, 0, -.4, 1.0, .74, .4, WHITEP, "SNEWT"); s.face((-1.0, .02, .42), X, 2.0, .6, Z, FLAT, TAPE); s.face((-.4, .2, .43), X, .8, .3, Z, FLAT, LEMON)
+    s = G(); cube(s, -1.0, 0, -.4, 1.0, .74, .4, WHITEP, "SNEWT"); s.face((-1.0, .02, .43), X, 2.0, .6, Z, FLAT, TAPE); s.face((-.4, .2, .46), X, .8, .3, Z, FLAT, LEMON)
     s.box((-.4, .74, -.1), (.5, .02, .35), 0, FLAT, dim(DARK, 1), C(.18, .30, .52, .6)); s.box((.4, .74, -.1), (.35, .25, .05), .2, FLAT, DARK, C(.30, .55, .9, .7))
     for x in (-.5, .5): s.prism((x, 0, -.8), 8, .2, .2, .45, FLAT, dim(NAVY, .8), NAVY); s.beam((x, .45, -.98), (x, .9, -1.0), .38, .05, FLAT, NAVY)
     s.solid((0, 0, 0), (2.0, .74, .8)); g.add(s, p, yaw)
@@ -264,15 +265,15 @@ def stand(rows, L, k, seed):
     bk = G(); H = top + 1.1; zb = -D - .05; ca, cb = (CYAN, PINK) if k % 2 == 0 else (PINK, CYAN); hx = lambda x, y: V(x, y, zb)
     bk.face(hx(L / 2, 0), -X, L, .7, -Z, FLAT, dim(NAVY, .8), NAVY)
     bk.face(hx(L / 2, .7), -X, L, H - 1.3, -Z, FLAT, E(C(.84, .88, .93), .10), E(C(.93, .95, .97), .10))
-    bk.face(hx(L / 2, H - .6), -X, L, .6, -Z, FLAT, E(dim(cb, .85), .15), E(cb, .15)); bk.face(hx(L / 2, H - .42) - Z * .02, -X, L, .08, -Z, FLAT, E(C(1, .97, .9), .9))
-    for y0, y1, t, c in ((.85, H - 1.6, .75, ca), (1.85, H - .75, .22, cb), (.75, 1.3, .12, NAVY)):    # 斜扫色带（左低右高，平行四边形）
-        bk.slab(hx(L / 2, y0) - Z * .02, hx(-L / 2, y1) - Z * .02, hx(-L / 2, y1 + t) - Z * .02, hx(L / 2, y0 + t) - Z * .02, FLAT, E(c, .22), n=-Z)
+    bk.face(hx(L / 2, H - .6), -X, L, .6, -Z, FLAT, E(dim(cb, .85), .15), E(cb, .15)); bk.face(hx(L / 2, H - .42) - Z * .03, -X, L, .08, -Z, FLAT, E(C(1, .97, .9), .9))
+    for y0, y1, t, c in ((.85, H - 1.6, .75, ca), (1.85, H - .75, .22, cb), (.70, 1.3, .12, NAVY)):    # 斜扫色带（左低右高，平行四边形）
+        bk.slab(hx(L / 2, y0) - Z * .03, hx(-L / 2, y1) - Z * .03, hx(-L / 2, y1 + t) - Z * .03, hx(L / 2, y0 + t) - Z * .03, FLAT, E(c, .22), n=-Z)
     for i in range(3):
-        x = (i - 1) * L * .3; cp = V(x, H * .5 + .15, zb - .04); a8 = np.arange(9) * 2 * np.pi / 8
-        for r, c, dz in ((1.25, WHITEP, 0), (1.0, (NAVY, PINK, TAPE)[i], -.02)):
+        x = (i - 1) * L * .3; cp = V(x, H * .5 + .15, zb - .06); a8 = np.arange(9) * 2 * np.pi / 8
+        for r, c, dz in ((1.25, WHITEP, 0), (1.0, (NAVY, PINK, TAPE)[i], -.03)):
             for t in range(0, 8, 2): bk.slab(cp + V(0, 0, dz), cp + V(np.cos(a8[t]) * r, np.sin(a8[t]) * r, dz), cp + V(np.cos(a8[t + 1]) * r, np.sin(a8[t + 1]) * r, dz), cp + V(np.cos(a8[t + 2]) * r, np.sin(a8[t + 2]) * r, dz), FLAT, E(c, .12), n=-Z)
-        bk.slab(cp + V(-.55, -.12, -.04), cp + V(.55, -.12, -.04), cp + V(.55, .12, -.04), cp + V(-.55, .12, -.04), FLAT, E(WHITEP, .3), n=-Z)          # 圆标里的「字」横条
-    for x in np.linspace(-L / 2 + .06, L / 2 - .06, 9): bk.beam(V(x, 0, zb - .07), V(x, H + .08, zb - .07), .12, .1, FLAT, STEELL)    # 竖钢柱
+        bk.slab(cp + V(-.55, -.12, -.06), cp + V(.55, -.12, -.06), cp + V(.55, .12, -.06), cp + V(-.55, .12, -.06), FLAT, E(WHITEP, .3), n=-Z)          # 圆标里的「字」横条
+    for x in np.linspace(-L / 2 + .06, L / 2 - .06, 9): bk.beam(V(x, 0, zb - .10), V(x, H + .08, zb - .10), .12, .1, FLAT, STEELL)    # 竖钢柱
     bk.face(hx(-L / 2, top + .02) + Z * .05, X, L, H - top - .02, Z, FLAT, dim(NAVY, .9), NAVY)       # 包布顶段的里侧（看台上 / 场内看得见）
     st.add(bk); st.solid((0, 0, -D - .05), (L, top + 1.1, .3))
     # 顶排栏杆、两侧扶手、端头脚手架
@@ -314,25 +315,24 @@ def scoreboard(seed):
         st.box((cx, 0, 0), (1.3, .35, 1.3), 0, FLAT, C(.55, .56, .58), C(.66, .67, .69))                # 配重底座
         for a in (-1, 1): sandbags(de, (cx + a * .95, .0, 0), np.pi / 2, 3, 2, np.random.default_rng(seed + 10 + sx * 3 + a))
         st.solid((cx, 0, 0), (1.3, y0 + H + .8, 1.3))
-    cube(st, -W / 2 - .15, y0 - .25, -.55, W / 2 + .15, y0 + H + .25, -.05, frame, "SNEWT")           # 屏体（前面是黑边框）
-    st.face((-W / 2 - .15, y0 - .25, -.56), X, W + .3, H + .5, -Z, FLAT, C(.30, .32, .38), C(.38, .40, .46))  # 背面（反着贴）
-    st.face((W / 2 + .15, y0 - .25, -.56), -X, W + .3, H + .5, -Z, FLAT, C(.30, .32, .38), C(.38, .40, .46))
-    bg = C(.06, .10, .30, .85); o = V(-W / 2, y0, -.03); st.face(o, X, W, H, Z, FLAT, bg, C(.12, .12, .40, .85))
+    cube(st, -W / 2 - .15, y0 - .25, -.55, W / 2 + .15, y0 + H + .25, -.05, frame, "SEWT")           # 屏体（前面是黑边框）
+    st.face((W / 2 + .15, y0 - .25, -.55), -X, W + .3, H + .5, -Z, FLAT, C(.30, .32, .38), C(.38, .40, .46))
+    bg = C(.06, .10, .30, .85); o = V(-W / 2, y0, -.02); st.face(o, X, W, H, Z, FLAT, bg, C(.12, .12, .40, .85))
     lay = [(0, H - .9, W, .9, C(.96, .32, .58, .92)), (0, 0, W, .55, C(.10, .78, .92, .9)), (.3, H - 2.4, .55, 1.1, C(.98, .84, .20, .95)), (.3, H - 3.8, .55, 1.1, C(.20, .86, .70, .95)),
            (1.05, H - 2.2, 3.4, .7, C(.92, .94, 1.0, .9)), (1.05, H - 3.6, 3.4, .7, C(.92, .94, 1.0, .9)), (.3, .8, 3.0, .35, C(.98, .55, .30, .9)), (3.5, .8, 1.2, .35, C(.98, .84, .20, .9)),
            (8.95, H - .62, .2, .2, C(1, .2, .2, .98)), (.4, H - .62, 4.0, .34, C(1, 1, 1, .95)), (5.2, .15, 4.8, .25, C(.05, .2, .4, .9))]
-    for x, y, w, h, c in lay: st.face(o + X * x + UP * y + Z * .02, X, w, h, Z, FLAT, c)
+    for i, (x, y, w, h, c) in enumerate(lay): st.face(o + X * x + UP * y + Z * (.03 if i < 8 else .06), X, w, h, Z, FLAT, c)      # 后三条压在上下两道色条上：再凸一层（SCN-11）
     for row, (a, b) in enumerate(((2, 1), (1, 9))):                                                  # 21 : 19
         yy = H - 2.55 - row * 1.4
-        for i, dgt in enumerate((a, b)): seg7(st, o + X * (5.0 + i * 1.0) + UP * yy + Z * .04, X, Z, dgt, 1.1, C(1, .95, .55, .97))
-        for i, dgt in enumerate(((1, 1), (0, 8))[row]): seg7(st, o + X * (7.6 + i * .75) + UP * (yy + .2) + Z * .04, X, Z, dgt, .8, C(.6, .95, 1, .95))
+        for i, dgt in enumerate((a, b)): seg7(st, o + X * (5.0 + i * 1.0) + UP * yy + Z * .03, X, Z, dgt, 1.1, C(1, .95, .55, .97))
+        for i, dgt in enumerate(((1, 1), (0, 8))[row]): seg7(st, o + X * (7.6 + i * .75) + UP * (yy + .2) + Z * .03, X, Z, dgt, .8, C(.6, .95, 1, .95))
     for i in range(12):                                                                              # 画面里的「人群 / 场地」小亮条
-        de.face(o + X * (5.0 + i * .42) + UP * (.75 + (i % 3) * .1) + Z * .05, X, .3, .12 + (i % 4) * .05, Z, FLAT, C(.5 + .04 * (i % 5), .7, 1, .8))
+        de.face(o + X * (5.0 + i * .42) + UP * (.75 + (i % 3) * .1) + Z * .03, X, .3, .12 + (i % 4) * .05, Z, FLAT, C(.5 + .04 * (i % 5), .7, 1, .8))
     cube(st, -W / 2 - .3, y0 + H + .25, -.7, W / 2 + .3, y0 + H + .7, .2, WHITEP, "SNEWT")              # 顶帽 + 下沿招牌
-    st.face((-W / 2 - .3, y0 + H + .3, .21), X, W + .6, .3, Z, FLAT, C(.96, .38, .58, .3))
+    st.face((-W / 2 - .3, y0 + H + .3, .23), X, W + .6, .3, Z, FLAT, C(.96, .38, .58, .3))
     cube(st, -W / 2 - .15, y0 - 1.05, -.45, W / 2 + .15, y0 - .25, -.15, PINK, "SNEWT")
-    for i in range(7): de.face((-W / 2 + .6 + i * 1.45, y0 - .9, -.14), X, 1.0, .5, Z, FLAT, (WHITEP, LEMON, CYAN)[i % 3])
-    for i in range(6): de.box((-W / 2 + .7 + i * 1.8, y0 + H + .7, .05), (.5, .25, .3), 0, FLAT, STEELD, STEELD, top=FLAT, topc=STEELD); de.face((-W / 2 + .45 + i * 1.8, y0 + H + .72, .21), X, .5, .2, Z, FLAT, LAMPW)
+    for i in range(7): de.face((-W / 2 + .6 + i * 1.45, y0 - .9, -.12), X, 1.0, .5, Z, FLAT, (WHITEP, LEMON, CYAN)[i % 3])
+    for i in range(6): de.box((-W / 2 + .7 + i * 1.8, y0 + H + .7, .05), (.5, .25, .3), 0, FLAT, STEELD, STEELD, top=FLAT, topc=STEELD); de.face((-W / 2 + .45 + i * 1.8, y0 + H + .72, .23), X, .5, .2, Z, FLAT, LAMPW)
     for y in np.arange(y0 + .5, y0 + H, 1.2): de.beam((-W / 2 + .2, y, -.58), (W / 2 - .2, y, -.58), .1, .1, FLAT, frame)   # 背后横檩
     for x in np.linspace(-W / 2 + .5, W / 2 - .5, 5): de.beam((x, y0 - .2, -.58), (x, y0 + H + .2, -.58), .1, .1, FLAT, frame)
     return st, de
@@ -402,7 +402,7 @@ def lifeguard(p, yaw):
     for x in (-.7, .7):
         for z in (-.7, .7): st.beam((x * 1.25, 0, z * 1.25), (x, h, z), .12, .12, FLAT, WHITEP)
     cube(st, -.95, h, -.95, .95, h + .12, .95, TEAK, "SNEWTB"); cube(st, -.95, h + .12, -.95, .95, h + 1.05, -.85, red, "SNEWT"); cube(st, -.95, h + .12, -.95, -.85, h + 1.05, .95, red, "SNEWT"); cube(st, .85, h + .12, -.95, .95, h + 1.05, .95, red, "SNEWT")
-    st.face((-.94, h + .45, .96), X, 1.88, .12, Z, FLAT, WHITEP)
+    st.face((-.94, h + .45, .98), X, 1.88, .12, Z, FLAT, WHITEP)
     for x in (-.9, .9):
         for z in (-.9, .9): de.beam((x, h + .1, z), (x, h + 2.1, z), .05, .05, FLAT, WHITEP)
     st.slab((-1.25, h + 2.2, -1.25), (1.25, h + 2.2, -1.25), (1.25, h + 2.0, 1.35), (-1.25, h + 2.0, 1.35), FLAT, red, n=UP); st.slab((-1.25, h + 2.0, 1.35), (1.25, h + 2.0, 1.35), (1.25, h + 2.2, -1.25), (-1.25, h + 2.2, -1.25), FLAT, dim(red, .65), n=-UP)
@@ -437,13 +437,12 @@ def surf_rack(p, yaw, rng):
 def hut(p, yaw, seed):
     """海边酒吧小木屋「海の家」风：7×4.5，正面 +z 大开口吧台、粉白条纹遮篷、灯串、黑板菜单、高脚凳、木平台"""
     st = G(); de = G(); rng = np.random.default_rng(seed + 31); W, Dp, Hh = 7.0, 4.5, 3.0; wc = C(.92, .88, .80); wt = C(.36, .72, .78); fl = .2
-    cube(st, -W / 2 - 1.2, 0, -Dp / 2 - .4, W / 2 + 1.2, fl, Dp / 2 + 2.6, TEAK, "SNEWT", layer=PLANK_H, top=dim(TEAK, 1.08)); st.solid((0, 0, 1.1), (W + 2.4, fl, Dp + 3.0))
+    cube(st, -W / 2 - 1.2, 0, -Dp / 2 - .4, W / 2 + 1.2, fl, Dp / 2 + 2.6, TEAK, "SNEW", layer=PLANK_H); FL.floor(st, (-W / 2 - 1.2, -Dp / 2 - .4, W / 2 + 1.2, Dp / 2 + 2.6), fl, PLANK_H, dim(TEAK, 1.08), [(-W / 2, -Dp / 2, W / 2, Dp / 2 - .2, (FLAT, dim(TEAK, .7)))]); st.solid((0, 0, 1.1), (W + 2.4, fl, Dp + 3.0))
     g0 = V(0, fl, 0)
     st.wall(g0 + V(-W / 2, 0, Dp / 2), X, Z, W, Hh, PLANK_H, wt, holes=[(.5, 1.05, W - 1.0, 1.55)], dp=.2, hi=np.clip(dim(wt, 1.12), 0, 1))  # 正面：吧台大开口
     st.wall(g0 + V(W / 2, 0, -Dp / 2), -X, -Z, W, Hh, PLANK_H, dim(wt, .92))
     st.wall(g0 + V(W / 2, 0, Dp / 2), -Z, X, Dp, Hh, PLANK_H, dim(wt, .95), holes=[(1.2, 0, 1.0, 2.1)], dp=.15)
     st.wall(g0 + V(-W / 2, 0, -Dp / 2), Z, -X, Dp, Hh, PLANK_H, dim(wt, .95), holes=[(1.4, 1.2, 1.4, .9)], dp=.15)
-    hz(st, -W / 2, -Dp / 2, W / 2, Dp / 2 - .2, fl + .01, dim(TEAK, .7))
     wi, wih = E(C(.62, .50, .40), .22), E(C(.86, .74, .58), .30)                                    # 屋里：四面内墙 + 顶棚（暖色、带点自发光 = 屋里开着灯；从窗 / 门 / 吧台口看进去不透空）
     st.wall(g0 + V(W / 2, 0, Dp / 2 - .2), -X, -Z, W, Hh, FLAT, wi, holes=[(.5, 1.05, W - 1.0, 1.55)], hi=wih, reveal=False)
     st.wall(g0 + V(-W / 2, 0, -Dp / 2 + .15), X, Z, W, Hh, FLAT, wi, hi=wih)
@@ -461,19 +460,19 @@ def hut(p, yaw, seed):
     for a in (-1, 1): st.slab((a * W / 2, fl + Hh, Dp / 2), (a * W / 2, fl + Hh, -Dp / 2), (a * W / 2, yb, -Dp / 2), (a * W / 2, yf - .1, Dp / 2), FLAT, dim(wt, .95), n=X * a)
     st.face((-W / 2, fl + Hh, Dp / 2 + .01), X, W, .45, Z, FLAT, wc)
     # 招牌板（木板 + 色块字样：一排圆点 + 波浪条）
-    sb = V(-2.2, fl + Hh + .62, Dp / 2 + .95); st.face(sb, X, 4.4, .9, Z, FLAT, C(.98, .94, .84, .35)); st.face(sb + V(.15, .62, .02), X, 4.1, .14, Z, FLAT, TAPE)
+    sb = V(-2.2, fl + Hh + .62, Dp / 2 + .95); st.face(sb, X, 4.4, .9, Z, FLAT, C(.98, .94, .84, .35)); st.face(sb + V(.15, .62, .03), X, 4.1, .14, Z, FLAT, TAPE)
     for i, c in enumerate((CORAL, LEMON, CYAN, PINK, MINT)): disc_ = sb + V(.55 + i * .82, .35, .03); st.slab(disc_ + V(-.22, -.18, 0), disc_ + V(.22, -.18, 0), disc_ + V(.22, .22, 0), disc_ + V(-.22, .22, 0), FLAT, c, n=Z)
     for x in (-1.9, 1.9): st.beam(sb + V(x + 2.2, 0, -.02), sb + V(x + 2.2, -.6, -.4), .06, .06, FLAT, WOODD)
     # 吧台 + 条纹遮篷 + 柱子
     cube(st, -W / 2 + .5, fl, Dp / 2 + .02, W / 2 - .5, fl + 1.05, Dp / 2 + .5, wc, "SEW"); cube(st, -W / 2 + .4, fl + 1.05, Dp / 2 - .25, W / 2 - .4, fl + 1.12, Dp / 2 + .62, TEAK, "SNEWT")
-    for i in range(10): de.face(V(-W / 2 + .6 + i * .6, fl + .15, Dp / 2 + .51), X, .3, .8, Z, FLAT, C(.84, .78, .66))   # 吧台竖条
+    for i in range(10): de.face(V(-W / 2 + .6 + i * .6, fl + .15, Dp / 2 + .53), X, .3, .8, Z, FLAT, C(.84, .78, .66))   # 吧台竖条
     for i in range(14):
         x0 = -W / 2 - .2 + i * (W + .4) / 14; c = PINK if i % 2 == 0 else WHITEP
         st.slab((x0, fl + Hh - .2, Dp / 2 + .02), (x0 + (W + .4) / 14, fl + Hh - .2, Dp / 2 + .02), (x0 + (W + .4) / 14, fl + Hh - .75, Dp / 2 + 1.5), (x0, fl + Hh - .75, Dp / 2 + 1.5), FLAT, c, n=UP)
         st.slab((x0, fl + Hh - .75, Dp / 2 + 1.5), (x0 + (W + .4) / 14, fl + Hh - .75, Dp / 2 + 1.5), (x0 + (W + .4) / 14, fl + Hh - .2, Dp / 2 + .02), (x0, fl + Hh - .2, Dp / 2 + .02), FLAT, dim(c, .72), n=-UP)
         de.slab((x0, fl + Hh - .75, Dp / 2 + 1.5), (x0 + (W + .4) / 14, fl + Hh - .75, Dp / 2 + 1.5), (x0 + (W + .4) / 28, fl + Hh - .98, Dp / 2 + 1.5), (x0 + (W + .4) / 28, fl + Hh - .98, Dp / 2 + 1.5), FLAT, c, n=Z)
     # 室内：后墙酒架（发光冷柜 + 一排瓶子）、高脚凳
-    cube(de, -W / 2 + .6, fl, -Dp / 2 + .1, -W / 2 + 2.2, fl + 1.9, -Dp / 2 + .7, C(.9, .92, .95), "SEWT"); de.face((-W / 2 + .7, fl + .2, -Dp / 2 + .71), X, 1.4, 1.6, Z, FLAT, C(.55, .85, 1, .7))
+    cube(de, -W / 2 + .6, fl, -Dp / 2 + .1, -W / 2 + 2.2, fl + 1.9, -Dp / 2 + .7, C(.9, .92, .95), "SEWT"); de.face((-W / 2 + .7, fl + .2, -Dp / 2 + .73), X, 1.4, 1.6, Z, FLAT, C(.55, .85, 1, .7))
     for r in range(3):
         for i in range(4): de.box((-W / 2 + .85 + i * .33, fl + .3 + r * .52, -Dp / 2 + .55), (.18, .3, .1), 0, FLAT, (CORAL, LEMON, MINT, PINK)[(i + r) % 4], None)
     cube(de, -.5, fl + 1.3, -Dp / 2 + .1, 3.0, fl + 1.36, -Dp / 2 + .45, TEAK, "SET"); cube(de, -.5, fl + 1.9, -Dp / 2 + .1, 3.0, fl + 1.96, -Dp / 2 + .45, TEAK, "SET")
@@ -481,12 +480,12 @@ def hut(p, yaw, seed):
         for i in range(10): de.prism((-.3 + i * .34, fl + sh, -Dp / 2 + .28), 6, .05, .035, .26 + .06 * (i % 3), FLAT, (C(.3, .65, .5), C(.75, .45, .2), C(.85, .85, .9), C(.25, .45, .75))[i % 4], cap=True)
     for i in range(5): x = -2.4 + i * 1.2; de.prism((x, fl, Dp / 2 + 1.0), 6, .04, .04, .72, FLAT, STEELL, cap=False); de.prism((x, fl + .72, Dp / 2 + 1.0), 8, .19, .19, .06, FLAT, (CYAN, PINK, LEMON, MINT, CORAL)[i])
     # 黑板菜单（A 字立牌）：彩色粉笔横条
-    mb = G(); mb.slab((-.4, 0, .25), (.4, 0, .25), (.4, 1.1, 0), (-.4, 1.1, 0), FLAT, WOODD, n=V(0, .2, 1)); mb.slab((-.33, .12, .24), (.33, .12, .24), (.33, 1.0, .03), (-.33, 1.0, .03), FLAT, C(.13, .20, .18), n=V(0, .2, 1))
-    for i, (w, c) in enumerate(((.42, WHITEP), (.3, LEMON), (.48, PINK), (.25, WHITEP), (.4, CYAN), (.35, WHITEP))): y = .88 - i * .13; mb.slab((-.26, y, .27 - y * .227 + .005), (-.26 + w, y, .27 - y * .227 + .005), (-.26 + w, y + .05, .27 - (y + .05) * .227 + .005), (-.26, y + .05, .27 - (y + .05) * .227 + .005), FLAT, c, n=V(0, .2, 1))
+    mb = G(); mb.slab((-.4, 0, .25), (.4, 0, .25), (.4, 1.1, 0), (-.4, 1.1, 0), FLAT, WOODD, n=V(0, .2, 1)); mb.slab((-.33, .12, .253), (.33, .12, .253), (.33, 1.0, .053), (-.33, 1.0, .053), FLAT, C(.13, .20, .18), n=V(0, .2, 1))
+    for i, (w, c) in enumerate(((.42, WHITEP), (.3, LEMON), (.48, PINK), (.25, WHITEP), (.4, CYAN), (.35, WHITEP))): y = .88 - i * .13; mb.slab((-.26, y, .31 - y * .227), (-.26 + w, y, .31 - y * .227), (-.26 + w, y + .05, .31 - (y + .05) * .227), (-.26, y + .05, .31 - (y + .05) * .227), FLAT, c, n=V(0, .2, 1))
     mb.slab((.4, 0, -.25), (-.4, 0, -.25), (-.4, 1.1, 0), (.4, 1.1, 0), FLAT, WOODD, n=V(0, .2, -1))
     de.add(mb, (W / 2 + .3, fl, Dp / 2 + 1.9), -.4)
-    st.face(V(W / 2 + .02, fl + 1.3, -.9), Z, 1.2, .95, X, FLAT, C(.13, .20, .18))                                  # 侧墙大黑板
-    for i, c in enumerate((WHITEP, CORAL, WHITEP, LEMON, CYAN)): de.face(V(W / 2 + .04, fl + 2.05 - i * .16, -.8), Z, .5 + .1 * (i % 3), .06, X, FLAT, c)
+    st.face(V(W / 2 + .03, fl + 1.3, -.9), Z, 1.2, .95, X, FLAT, C(.13, .20, .18))                                  # 侧墙大黑板
+    for i, c in enumerate((WHITEP, CORAL, WHITEP, LEMON, CYAN)): de.face(V(W / 2 + .06, fl + 2.05 - i * .16, -.8), Z, .5 + .1 * (i % 3), .06, X, FLAT, c)
     # 门前两根灯串立柱 + 屋檐灯串
     lp = []
     for a in (-1, 1): q = V(a * (W / 2 + 1.0), fl, Dp / 2 + 2.4); de.beam(q, q + UP * 3.4, .1, .1, FLAT, WOODD); lp.append(q + UP * 3.3)
@@ -499,7 +498,7 @@ def hut(p, yaw, seed):
 
 
 # ---------------------------------------------------------------- 地面痕迹：耙痕（成组细条）、脚印串、踩乱的场内色斑
-def rake(g, p, yaw, L, n=5, gap=.22, c=SANDD, y=.018):
+def rake(g, p, yaw, L, n=5, gap=.22, c=SANDD, y=.03):
     """耙痕：几道略深的宽条（条太细太密时远处会闪成网点，所以宽一点、少一点）"""
     cy, sy = np.cos(yaw), np.sin(yaw); u = V(cy, 0, -sy); v = V(sy, 0, cy); p = V(p[0], y, p[1])
     for i in range(n): a = p + v * (i - n / 2) * gap - u * L / 2; g.flat(a - v * .05, a - v * .05 + u * L, a + v * .05 + u * L, a + v * .05, UP, FLAT, c)
@@ -510,7 +509,7 @@ def prints(g, rng, p, yaw, n, c, base):
     for i in range(n):
         a += rng.uniform(-.25, .25); x += np.sin(a) * .7; z += np.cos(a) * .7
         if abs(x) > 39 or abs(z) > 24: break
-        s = .14 * (1 if i % 2 else -1); fan(g, (x + np.cos(a) * s, z - np.sin(a) * s), .08, .15, -a, c, base, k=4, y=.016)
+        s = .14 * (1 if i % 2 else -1); fan(g, (x + np.cos(a) * s, z - np.sin(a) * s), .08, .15, -a, c, base, k=4, y=.036)
 
 
 def path(g, pts, w, sf, k=.90, y=.012):
@@ -546,8 +545,8 @@ def arch(g, p, yaw, span=9.0, hgt=5.2, r=.55):
     s = G(); n = 17; t = np.linspace(0, np.pi, n); P = np.stack([np.cos(t) * span / 2, np.sin(t) * hgt + r, 0 * t], 1)
     for i in range(n - 1): s.tube(P[i:i + 2] + (P[i + 1] - P[i]) * np.array([[-.02], [.02]]), r, PINK if (i // 2) % 2 == 0 else WHITEP, k=8)
     for a in (-1, 1): s.box((a * span / 2, 0, 0), (1.3, .5, 1.3), 0, FLAT, dim(TAPE, .8), TAPE, top=FLAT, topc=TAPE)
-    s.face((-2.6, hgt - .9, r + .02), X, 5.2, 1.0, Z, FLAT, TAPE); s.face((2.6, hgt - .9, -r - .02), -X, 5.2, 1.0, -Z, FLAT, TAPE)
-    for i, c in enumerate((LEMON, WHITEP, CYAN, WHITEP, PINK)): s.face((-2.2 + i * .95, hgt - .7, r + .04), X, .6, .6, Z, FLAT, c); s.face((2.2 - i * .95, hgt - .7, -r - .04), -X, .6, .6, -Z, FLAT, c)
+    s.face((-2.6, hgt - .9, r + .03), X, 5.2, 1.0, Z, FLAT, TAPE); s.face((2.6, hgt - .9, -r - .03), -X, 5.2, 1.0, -Z, FLAT, TAPE)
+    for i, c in enumerate((LEMON, WHITEP, CYAN, WHITEP, PINK)): s.face((-2.2 + i * .95, hgt - .7, r + .06), X, .6, .6, Z, FLAT, c); s.face((2.2 - i * .95, hgt - .7, -r - .06), -X, .6, .6, -Z, FLAT, c)
     for a in (-1, 1): s.solid((a * span / 2, 0, 0), (1.3, hgt, 1.3))
     g.add(s, p, yaw)
 
@@ -557,15 +556,15 @@ def build(seed=0):
     deck(st, seed); skirt(st, seed); sf = sand_field(seed)
     st.solid((0, -3.0, 0), (80.0, 3.0, 50.0))                                                         # 台面整块（顶 = 0，往下 3 米），坡上不掉下去
     for cx, cz, yw in ((-40, -25, 0), (40, -25, 0), (40, 25, 0), (-40, 25, 0)):                     # 四角沙袋堆（护边内侧）
-        for k, (dx, dz, a) in enumerate(((1.6 * np.sign(-cx), .5 * np.sign(-cz), 0), (.5 * np.sign(-cx), 1.6 * np.sign(-cz), np.pi / 2))): sandbags(de, (cx + dx, 0, cz + dz), a, 5, 3, rng)
+        for k, (dx, dz, a) in enumerate(((1.6 * np.sign(-cx), .5 * np.sign(-cz), 0), (.5 * np.sign(-cx), 1.6 * np.sign(-cz), np.pi / 2))): sandbags(de, (cx + dx, .04 * k, cz + dz), a, 5, 3, rng)
     # ---- 主赛场
     cx, cz = MC; L, W = 16.0, 8.0
-    court_lines(st, cx, cz, L, W, TAPE, y=.05, gp=de)                                                   # 静态件里的地面带抬 5 cm（远处深度精度差，贴太近会闪）
-    hz(de, cx - .04, cz - W / 2, cx + .04, cz + W / 2, .02, C(.82, .74, .58))                           # 网下的中线浅印
+    court_lines(st, cx, cz, L, W, TAPE, y=.06, gp=de)                                                   # 静态件里的地面带抬 6 cm（远处深度精度差，贴太近会闪）
+    hz(de, cx - .04, cz - W / 2, cx + .04, cz + W / 2, .03, C(.82, .74, .58))                           # 网下的中线浅印
     bx0, bx1, bz0, bz1 = cx - 13.2, cx + 13.2, cz - 8.4, cz + 8.4
     adboards(st, bx0, bx1, bz0, bz1, [(0, cx - 12.0, 1.6), (0, cx + 12.0, 1.6), (1, cx - 12.0, 1.6), (1, cx + 12.0, 1.6), (2, cz, 2.4), (3, cz, 2.4)], seed)
-    for a in (-1, 1): hz(st, bx0 + .2, cz + a * 8.0 - .35, bx1 - .2, cz + a * 8.0 + .35, .05, C(.14, .46, .88))    # 围板内侧蓝色地垫带（静态：远处也看得出赛场）
-    for a in (-1, 1): hz(st, cx + a * 12.8 - .35, bz0 + .5, cx + a * 12.8 + .35, bz1 - .5, .05, C(.14, .46, .88))
+    for a in (-1, 1): hz(st, bx0 + .2, cz + a * 8.0 - .35, bx1 - .2, cz + a * 8.0 + .35, .06, C(.14, .46, .88))    # 围板内侧蓝色地垫带（静态：远处也看得出赛场）
+    for a in (-1, 1): hz(st, cx + a * 12.8 - .35, bz0 + .5, cx + a * 12.8 + .35, bz1 - .5, .06, C(.14, .46, .88))
     net(de, cx, cz, 8.5, 2.43, gs=st)
     for a in (-1, 1): net_post(st, cx, cz + a * 4.8, 2.43, TAPE, .17)
     ref_stand(de, (cx, 0, cz - 6.15), 0.0); score_table(de, (cx, 0, cz + 6.6), np.pi)
@@ -593,7 +592,7 @@ def build(seed=0):
         for a in (-1, 1): lounger(de, (ux + a * .85, 0, uz + .3), np.pi + rng.uniform(-.15, .15), (ucols[i][0], WHITEP, CYAN)[(i + a) % 3])
         de.box((ux, 0, uz - 1.1), (.4, .3, .3), rng.uniform(0, 1), FLAT, dim(ucols[i][0], .8), ucols[i][0], top=FLAT, topc=WHITEP)
     for i, (tx, tz, ta) in enumerate(((11.2, 12.4, .3), (16.5, 16.0, -.2), (12.0, 20.6, .9), (21.5, 17.6, .1), (6.8, 11.0, -.5), (17.0, 7.5, .6))):   # 沙滩巾（条纹）+ 拖鞋
-        c1, c2 = ucols[i][0], WHITEP; u = V(np.cos(ta), 0, -np.sin(ta)); v = V(np.sin(ta), 0, np.cos(ta)); o = V(tx, .02, tz)
+        c1, c2 = ucols[i][0], WHITEP; u = V(np.cos(ta), 0, -np.sin(ta)); v = V(np.sin(ta), 0, np.cos(ta)); o = V(tx, .06, tz)
         for k in range(5): a = o + u * (-.8) + v * (-.45 + k * .18); de.flat(a, a + u * 1.6, a + u * 1.6 + v * .18, a + v * .18, UP, FLAT, c1 if k % 2 == 0 else c2)
         for sgn in (-1, 1): de.box(o + u * 1.05 + v * sgn * .1, (.1, .03, .26), ta, FLAT, dim(c1, .8), c1)
     hs, hd, hl, hlamp = hut((31.5, 0, 5.0), -np.pi / 2 + .25, seed); st.add(hs); de.add(hd); lamps.append(tuple(np.round(hlamp, 2)))

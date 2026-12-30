@@ -1,0 +1,113 @@
+<!-- Loaded only in the local camera tour. The game shell and distribution html stay unmodified. -->
+<style>
+#bay-tour {position:fixed; z-index:99999;bottom:clamp(14px,4vh,50px);left:0;right:0;
+ font:500 14px/1.2 system-ui,'Microsoft YaHei',sans-serif;color:white;
+ display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;
+ -webkit-user-select:none;user-select:none}
+#bay-tour[hidden],#bay-open[hidden]{display:none}
+#bay-tour .bay-strip{display:flex;align-items:center;padding:7px;gap:3px;max-width:96vw;
+ border-radius:15px;box-sizing:border-box;box-shadow:0 4px 16px #081b3540;pointer-events:auto;
+ border:1px solid #e5faff38;background:#082038ed;backdrop-filter:blur(16px)}
+#bay-tour button,#bay-open{position:relative;float:none;height:36px;min-width:36px;display:grid;place-items:center;
+ color:inherit;background:none;border:0;border-radius:9px;font:600 14px/1.1 system-ui,'Microsoft YaHei',sans-serif;
+ padding:0 8px;touch-action:manipulation;cursor:pointer}
+#bay-open{position:fixed;z-index:99999;right:10px;bottom:10px;background:#09243bd9;color:white;opacity:.43}
+#bay-tour button:hover,#bay-tour button:focus-visible,#bay-tour button.active{background:#b7eee7;color:#122e43}
+#bay-tour button:active{transform:scale(.96)}
+#bay-tour .bay-spot{position:relative;display:flex;align-items:center;gap:9px;min-width:152px;padding:0 9px;text-align:left}
+#bay-tour .bay-name{font-size:15px;font-weight:700}
+#bay-tour .bay-spot:after{content:'';border:solid #99ded8;border-width:0 1px 1px 0;transform:rotate(45deg);width:5px;height:5px;margin:-3px 0 0 auto}
+#bay-tour .bay-spot:focus-within{outline:1px solid #84e4d8;border-radius:6px}
+#bay-select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:15px;cursor:pointer}
+#bay-select option{background:#09243b;color:#f4fafe;font-size:15px}
+#bay-tour .bay-index{font-size:12px;line-height:1.1;letter-spacing:.025em;color:#82eadb;font-variant-numeric:tabular-nums}
+#bay-tour .bay-split{border-left:1px solid #fff3;height:18px;margin:0 5px}
+#bay-tour .bay-hour{font:500 15px/1.1 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#bay-tour .bay-help{white-space:pre;color:#fafbff;text-shadow:0 1px 5px #091521,0 1px 2px #091521;
+ font-size:12px;letter-spacing:.03em}
+#bay-tour .bay-lr{color:#a1efdf;font:500 24px/100% system-ui}
+#bay-tour .bay-quiet{color:#bfd2e4;font:500 13px/100% system-ui}
+@media(max-width:650px),(pointer:coarse){
+ #bay-tour .bay-help{display:none}
+ #bay-tour .bay-spot{min-width:125px}
+ #bay-tour .bay-strip{gap:0;padding:4px}
+ #bay-tour .bay-name,#bay-tour .bay-hour{font-size:13px}
+ #bay-tour button{min-width:30px;height:34px;padding:0 5px;font-size:12px}
+ #bay-tour .bay-split{margin:0 2px}
+ #bay-tour .bay-quiet{font-size:11px}
+}
+@media(max-width:461px){
+ #bay-tour .bay-spot{min-width:98px;padding:0 2px}
+ #bay-tour .bay-index,#bay-tour .bay-split{display:none}
+ #bay-tour .bay-strip {justify-content:space-around;flex-wrap:wrap}
+ #bay-tour .bay-quiet{padding:0 2px}
+}
+@media(orientation:portrait) and (max-width:750px){
+ #bay-tour,#bay-open{visibility:hidden}
+}
+</style>
+<section aria-label="涩谷自由取景" hidden id="bay-tour">
+ <div class="bay-strip">
+   <button title="上一个机位（←）" class="bay-lr" data-k="ArrowLeft" aria-label="上一个机位">‹</button>
+   <div class="bay-spot" aria-live="polite"><span class="bay-index"></span><span class="bay-name"></span><select id="bay-select" data-k="KeyJ" aria-label="选择城市机位"></select></div>
+   <button title="下一个机位（→）" class="bay-lr" data-k="ArrowRight" aria-label="下一个机位">›</button>
+   <div class="bay-split"></div>
+   <button title="提前半小时（↓）" data-k="ArrowDown" aria-label="提前半小时">−</button>
+   <span class="bay-hour"></span>
+   <button title="推后半小时（↑）" data-k="ArrowUp" aria-label="推后半小时">＋</button>
+   <div class="bay-split"></div>
+   <button title="切换晴雨（R）" data-k="KeyR" aria-label="切换晴雨">雨</button>
+   <button title="恢复本机位（F）" data-k="KeyF">归位</button>
+   <button title="隐藏控制栏（H）" class="bay-quiet" data-k="KeyH">隐藏</button>
+ </div>
+ <div class="bay-help">点地名选景    拖动环视    滚轮变焦    WASD 移动    Q / E 升降    Shift 加速    ← → 切换    H 隐藏</div>
+</section>
+<button id="bay-open" data-k="KeyH" hidden aria-label="显示取景控制栏" title="显示取景控制栏（H）">✧</button>
+<script>
+(()=>{
+ const canvas=document.getElementById("canvas"), bar=document.getElementById("bay-tour"), open=document.getElementById("bay-open");
+ const labels={station:'全向十字路口',high:'老城全景',avenue:'林荫大道',garden:'樱丘街口',fair:'海岛乐园',
+   heart:'晴湾中央站',slope:'西坡远望',climb:'上行坡道',crown:'樱丘屋顶',wharf:'朱桥与海湾',sound:'日落海峡',
+   hachiko:'八公口',rail:'明治通站',motor:'樱花车场',court:'南丘球场',sanctum:'明治林',tram:'电车茶座',
+   park:'空中回廊',ball:'北口球场',wind:'折纸风车',skywalk:'空中庭园',citrus:'南丘温室',windclock:'风之时计',ruri:'瑠璃花丘',ayame:'花菖蒲园',
+   quay:'晴湾栈桥',vessel:'帆船泊位',shrine:'潮见神社',night:'中央站夜景',rain:'雨中晴湾'};
+ const pad=i=>String(i).padStart(2,'0');
+ document.title='涩谷  ·  晴湾漫游';
+ canvas.tabIndex=0;
+ function press(el){
+   const code=el.dataset.k,key=code.startsWith('Key')?code.slice(3).toLowerCase():code;
+   canvas.focus({preventScroll:true});
+   for(const type of ['keydown','keyup']){
+     canvas.dispatchEvent(new KeyboardEvent(type,{code,key,bubbles:true,cancelable:true}));
+   }
+ }
+ for(const button of [...bar.querySelectorAll('button'),open]){
+   button.addEventListener('click',()=>press(button));
+   button.addEventListener('pointerdown',e=>e.stopPropagation());
+ }
+ const select=bar.querySelector('#bay-select');
+ Object.entries(labels).forEach(([code,name],i)=>select.add(new Option(pad(i+1)+'　'+name,code)));
+ select.addEventListener('change',()=>{
+   window.baySelection=select.selectedIndex;
+   press(select);
+ });
+ select.addEventListener('keydown',e=>e.stopPropagation());
+ window.bayVisit=(state)=>{
+    if(!window.bayOverview)canvas.focus({preventScroll:true});
+    window.bayOverview=state;
+    window.baySelection=state.i;
+    select.value=state.view;
+    bar.querySelector('.bay-index').textContent=pad(state.i+1)+' / '+Object.keys(labels).length;
+    bar.querySelector('.bay-name').textContent=labels[state.view]||'涩谷';
+    const mins=Math.round(60*state.hour)%1440;
+    bar.querySelector('.bay-hour').textContent=pad(Math.floor(mins/60))+':'+pad(mins%60);
+    const rain=bar.querySelector('[data-k=KeyR]');
+    rain.classList.toggle('active',state.fog);
+    rain.setAttribute('aria-pressed',String(state.fog));
+    rain.textContent=state.fog?'雨天':'晴天';
+    bar.hidden=state.hidden;
+    open.hidden=!state.hidden;
+    if(!matchMedia('(pointer:coarse)').matches)open.style.display='none';
+ };
+})();
+</script>

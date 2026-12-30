@@ -5,11 +5,15 @@ config_version=5
 
 config/name="超能学院"
 run/main_scene="res://scenes/main.tscn"
+; UI-BOOT-02 涩谷大屏。网页在下载期间由 web/boot_shell.html 播放，Windows 正常启动先走同一套画面的 boot.tscn。
+run/main_scene.windows="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://assets/ui/app/app_icon.png"
-; 2026-12-09 美术交的 Logo / App 图标（_tasks/art_requests/）。工程名改成「超能学院」（原「修仙3C测试」）：它决定桌面端 user:// 存档目录，老存档由 autoload SaveMigrate（scripts/save_migrate.gd）开机搬过来
-boot_splash/bg_color=Color(0.078, 0.094, 0.169, 1)
+; 工程名决定桌面端 user:// 存档目录，老存档由 autoload SaveMigrate（scripts/save_migrate.gd）开机搬过来
+boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/image="res://assets/ui/app/logo.png"
+; 开场从全黑起，引擎自己的开机图不出
+boot_splash/show_image=false
 boot_splash/stretch_mode=0
 
 [autoload]
@@ -29,6 +33,8 @@ window/handheld/orientation=4
 renderer/rendering_method.web="gl_compatibility"
 
 anti_aliasing/quality/msaa_3d=2
+; 网页进主场景后一直关闭多重采样。首次分配就用相同值，避免先建 4 倍颜色和深度缓冲再释放，PC 保留原设置。
+anti_aliasing/quality/msaa_3d.web=0
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 ; 2026-11-24 手机内存：兼容渲染器（网页版）每个 2D 画布每帧占一块合批缓冲，默认 16384 项 = 2 MB 一块，
 ; 界面层和小视口多了以后有六十多块、一百多兆显存；改成 2048 项 = 256 KB 一块，一块装不下会自动接下一块，画面不变。
@@ -36,3 +42,6 @@ gl_compatibility/item_buffer_size=2048
 ; 2026-12-11 PK-01：网页版不做「深度预画」（每个不透明的东西先画一遍深度）。它省的是显卡的重复上色，网页上卡的是绘制调用；
 ; 引擎本来就对手机显卡关着它，但网页里问不到显卡型号、关不掉，所以这里写明。画面不变。
 driver/depth_prepass/enable.web=false
+; PF-185：渲染放到单独的线程，只对导出的 Windows 包生效（pc_ultra 是它的导出特性）。脚本和提交不再排队，帧长砍掉四成的处理器部分。
+; 网页、手机、从源码直接跑都不受影响；从源码跑要同样的效果，启动时加 --render-thread separate。
+driver/threads/thread_model.pc_ultra=2

@@ -23,12 +23,12 @@ const CS := preload("res://scripts/combat_stats.gd")
 ##            · "spam"（secs 秒里 M1 连按 + 四招冷却一好就放：无限控检查）· "none"（不出手，只看外形 / 状态位）
 ##   aw       true = 觉醒中放（已觉醒的槽换觉醒版）· fin = true：这一步是终结（放完 a 那边传承应以 finisher 收掉，下一步自动重吃）
 ##   dist     a 站在 b 的木偶前多少米（水平；默认 8）· a_dy a 比 b 高多少（默认 0）· b_h b 离地多高（默认 3：浮空；0.6 = 贴地；8 = 高飞）
-##   b        "stand"（默认）· "guard"（b_at 时按下护体、按住不松）· "blink"（b_at 秒时横向闪现）· "move"（b_at 起一直横移）· "approach"（b_at 起朝 a 走）
-##            · "attack"（b_at 起朝 a 连按「攻」b_secs 秒，默认 1.5）· "smash"（b_at 起按住「攻」0.75 秒蓄力、松手一记重击：破防的那种）
+##   b        "stand"（默认）· "blink"（b_at 秒时横向闪现）· "move"（b_at 起一直横移）· "approach"（b_at 起朝 a 走）
+##            · "attack"（b_at 起朝 a 连按「攻」b_secs 秒，默认 1.5）· "smash"（b_at 时一记向前重击）
 ##            · "skill"（b_at 时放自己英雄的第 b_slot 个技能：远程打 a 用）· "fn"（b_at 时调剧本的 static b_fn 名字的函数，参数 ctx）
 ##   b_at     b 的动作在 a 出手后几秒（默认 0.1）· b_dir "left" / "right"（横向往哪边，默认 left）
 ##   wait     a 出手后量多久（默认 2.2 秒）
-##   expect   "hit"（掉血）· "miss"（没掉）· "block"（护体挡下 / 瞬身；guard 在出手那一刻按下、按住不松）· "lock"（无限控检查）· "look"（外形 / 状态位）· "any"（只记数）
+##   expect   "hit"（掉血）· "miss"（没掉）· "block"（瞬身躲开）· "lock"（无限控检查）· "look"（外形 / 状态位）· "any"（只记数）
 ##   u        期望单位（未乘熟练 / 觉醒；b 那边按 a 报的 PvP 熟练倍率 × 觉醒倍率折算，落在 [lo, hi] 倍内算对，默认 0.55 ~ 1.6）
 ##   stun     b 至少硬直多久（秒）· disp b 至少被推 / 拉多远（米）· pull = true：b 和 a 的木偶之间的距离缩短了至少 pull_m 米（默认 2；谁动的都算 —— 验拉人时 b 站着、a 不冲）
 ##   fx       必须收到的画面号（相对本传承号段起点的偏移，如 [2, 4]）· form / stealth = true：a 的木偶出现过第 17 / 18 位 · pose 前缀（a 的木偶放过这个前缀的姿势）
@@ -38,7 +38,6 @@ const CS := preload("res://scripts/combat_stats.gd")
 const DEFAULT_STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.2},
 	{"name": "e", "do": "skill", "slot": 0, "dist": 7.0, "expect": "any"},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 7.0, "b": "guard", "expect": "any"},
 	{"name": "e_blink", "do": "skill", "slot": 0, "dist": 7.0, "b": "blink", "b_at": 0.08, "expect": "any"},
 	{"name": "z", "do": "skill", "slot": 1, "dist": 7.0, "expect": "any"},
 	{"name": "q", "do": "skill", "slot": 2, "dist": 7.0, "expect": "any", "wait": 3.0},
@@ -484,7 +483,7 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 	var spec := _spec_script(id)
 	var bctx := {"hub": hub, "p": p, "pup": pup, "duel": duel, "spec": spec, "id": id, "role": "b"}
 	var A = p.air.A
-	var stun_set := [A.HURT, A.BLOWN, A.DOWN, A.CRUSH, A.GRABBED]      # b 动不了的状态（硬直 / 击飞 / 倒地 / 破防 / 被擒）
+	var stun_set := [A.HURT, A.BLOWN, A.DOWN, A.GRABBED]      # b 动不了的状态（硬直 / 击飞 / 倒地 / 被擒）
 	var ev := {}
 	p.melee.combat_event.connect(func(k: String, _i: Dictionary) -> void:
 		ev[k] = int(ev.get(k, 0)) + 1)
@@ -511,8 +510,6 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 		var s: Dictionary = steps[i]
 		var nm := str(s.get("name", str(i)))
 		# ---- 复位：回家、不在保护里、不在硬直里 ----
-		Input.action_release("guard")
-		p.air.release_guard()
 		for mv: String in ["move_left", "move_right", "move_forward", "move_back"]:
 			Input.action_release(mv)
 		var t_r := _now()
@@ -560,7 +557,7 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 		var bits := 0
 		var poses := {}
 		var b_done := false
-		var b_at := float(s.get("b_at", 0.0 if bmode == "guard" else 0.1))
+		var b_at := float(s.get("b_at", 0.1))
 		var blink_t := -1.0
 		var blink_ok := false
 		var hit_t := -1.0
@@ -585,7 +582,7 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 			hp_prev = p.melee.hp
 			if p.st != Player.St.AIR and not p.dead:
 				p.enter_air_combat()
-			# 动不了的时长（硬直 / 击飞 / 倒地 / 破防 / 被擒），最长连续多久
+			# 动不了的时长（硬直 / 击飞 / 倒地 / 被擒），最长连续多久
 			if stun_set.has(int(p.air.state)):
 				stun_t += dt
 				run_t += dt
@@ -606,11 +603,6 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 			# b 的动作
 			if not b_done and el >= b_at:
 				match bmode:
-					"guard":
-						_b_face(hub, p, pup)
-						Input.action_press("guard")
-						p.air.press_guard()
-						b_done = true
 					"blink":
 						_b_face(hub, p, pup)
 						Input.action_press(side)
@@ -624,8 +616,12 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 						_b_face(hub, p, pup)
 						Input.action_press("move_forward")
 						b_done = true
-					"attack", "smash":
+					"attack":
 						_b_face(hub, p, pup)
+						b_done = true
+					"smash":
+						_b_face(hub, p, pup)
+						p.air._start_smash("fwd")
 						b_done = true
 					"skill":
 						_b_face(hub, p, pup)
@@ -641,31 +637,14 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 						b_done = true
 					_:
 						b_done = true
-			# 连按「攻」/ 蓄力重击（b 打 a：测反刺、破壳、镜子挡箭这些要 b 出手的）
+			# 连按「攻」（b 打 a：测反刺、破壳、镜子挡箭这些要 b 出手的）
 			if b_done and bmode == "attack" and el < b_at + float(s.get("b_secs", 1.5)):
 				if now >= float(bctx.get("_next_atk", 0.0)):
 					bctx["_next_atk"] = now + 0.15
 					_b_face(hub, p, pup)
 					p.air.press_attack()
-			if b_done and bmode == "smash":
-				var sh := el - b_at
-				if sh < 0.75 and not bool(bctx.get("_sm_on", false)):
-					bctx["_sm_on"] = true
-					_b_face(hub, p, pup)
-					Input.action_press("attack")
-					p.air.press_attack()
-				elif sh >= 0.75 and bool(bctx.get("_sm_on", false)):
-					bctx["_sm_on"] = false
-					Input.action_release("attack")
 			if bmode == "blink" and b_done and el > b_at + 0.3:
 				Input.action_release(side)
-			if bmode == "guard" and b_done:
-				# 真人按住护体看着对面出招：别让「按住 0.7 秒没人打 → 聚气」把架势松掉（真人对打里技能起手不报 time_to_hit，这一条会误判；见 framework.md 第十三节）
-				# 按住的时刻钉在「0.4 秒前」：比瞬身窗口（0.22 秒）早 —— 挨打算护体挡下、不算瞬身；比聚气门槛（0.7 秒）晚 —— 不会松成聚气
-				if el > b_at + 0.4:
-					p.air.set("_guard_at", float(p.air.get("_clock")) - 0.4)
-				if int(p.air.state) == int(A.IDLE):
-					p.air.press_guard()
 			if not shot_done and el >= float(s.get("shot_at", 0.45)):
 				shot_done = true
 				_b_face(hub, p, pup)
@@ -677,13 +656,7 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 				break
 		for mv2: String in ["move_left", "move_right", "move_forward"]:
 			Input.action_release(mv2)
-		if bool(bctx.get("_sm_on", false)):
-			bctx["_sm_on"] = false
-			Input.action_release("attack")
 		bctx["_next_atk"] = 0.0
-		if bmode == "guard":
-			Input.action_release("guard")
-			p.air.release_guard()
 		# ---- 结算这一步 ----
 		var units := lost / CS.ARENA_UNIT
 		var aw := bool(s.get("aw", false))
@@ -699,7 +672,7 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 		for k2: String in ["combos", "max_hits", "escapes", "protects", "prot_whiffs"]:
 			dpst[k2] = int(pst.get(k2, 0)) - (int(pst0.get(k2, 0)) if k2 != "max_hits" else 0)
 		var dev := {}
-		for k3: String in ["air_guard", "air_vanish", "air_hurt", "air_protect", "air_tech", "air_frozen", "air_armor"]:
+		for k3: String in ["air_vanish", "air_hurt", "air_protect", "air_tech", "air_frozen", "air_armor"]:
 			dev[k3] = int(ev.get(k3, 0)) - int(ev0.get(k3, 0))
 		var pull_m := d_a0 - d_a_min
 		var ok := true
@@ -715,12 +688,12 @@ static func _run_b(hub, p: Player, pup: Node3D, id: String, tag: String, run_id:
 					ok = false
 					why.append("应该躲开却掉了 %.2f 单位" % units)
 			"block":
-				if int(dev["air_guard"]) + int(dev["air_vanish"]) < 1:
+				if int(dev["air_vanish"]) < 1:
 					ok = false
-					why.append("护体没挡下（挡 %d 瞬身 %d）" % [int(dev["air_guard"]), int(dev["air_vanish"])])
+					why.append("没瞬身躲开")
 				if exp_u > 0.0 and units > maxf(exp_u * 0.35, 0.3):
 					ok = false
-					why.append("挡下了还掉 %.2f 单位" % units)
+					why.append("躲开了还掉 %.2f 单位" % units)
 			"lock":
 				if run_max > LOCK_MAX:
 					ok = false

@@ -1,0 +1,9 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference pictures are already attached to this conversation. Hand them to the tool with num_last_images_to_include = 2. Never use file paths for them.
+
+Landscape image, 1536x1024, full-bleed. A very dark, very low-contrast graphite wall mural used as a quiet backdrop behind product cards.
+Image 1 shows two pigeon mascots, image 2 the hero boy; keep their designs. CONTENT: gigantic cropped close-ups overlapping like large pasted posters seen at a slight angle: on the left the hero boy's chunky fist coming forward; in the upper middle the front of a rounded city train passing under a pedestrian bridge; on the right the deluxe pigeon's goggles and beak, so big that they run off the picture; a broad sword blade and one long scarf curve tie them together. Few, very large shapes. No small details.
+TONES: the wall is dark charcoal #23262D. The printed shapes are only a little lighter or darker than the wall, between #1B1E24 and #3A3F4A, never brighter than #434955. No colour. It must read as almost plain dark grey at first glance and reveal the picture at second glance.
+STYLE: flat tone-on-tone screen print with hard edges, bold manga shape design by a senior illustrator, a hint of diagonal halftone dots in two or three places.
+ABSOLUTELY NO text, letters, numbers, logos, signatures, watermarks, borders or frames. No gradient lighting, no glow, no vignette.

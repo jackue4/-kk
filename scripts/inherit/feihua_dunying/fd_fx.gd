@@ -355,13 +355,14 @@ static func manga(center_world: Vector3, dur := 0.18, title := "") -> void:
 
 # ---------- 拷英雄网格（花影 / 墨残影）----------
 
-## src 下所有自己可见的网格拷成一个静止节点（带骨骼的按当前姿势烘），整体换成 mat。返回节点（原点 = src 脚底）
+## src 下所有自己可见的网格拷成一个静止节点（带骨骼的配一份照抄当前姿势的骨架），整体换成 mat。返回节点（原点 = src 脚底）
 static func mesh_copy(src: Node3D, mat: Material, parent: Node3D = null) -> Node3D:
 	if not ok() or src == null or not is_instance_valid(src):
 		return null
 	var g := Node3D.new()
 	(parent if parent != null else Vfx.root).add_child(g)
 	g.global_transform = Transform3D(Basis.IDENTITY, src.global_position)
+	var skels := {}
 	for n in src.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null or not mi.visible or mi.has_meta("shenshi_ghost") or mi.has_meta("fd_part"):
@@ -377,15 +378,35 @@ static func mesh_copy(src: Node3D, mat: Material, parent: Node3D = null) -> Node
 			continue
 		var c := MeshInstance3D.new()
 		c.mesh = mi.mesh
-		if mi.skin != null and DisplayServer.get_name() != "headless":
+		var sk: Skeleton3D = _ghost_skel(mi, g, skels)
+		if sk != null:
+			c.skin = mi.skin
+			c.skeleton = NodePath("..")
+		elif mi.skin != null and DisplayServer.get_name() != "headless":
 			var baked := mi.bake_mesh_from_current_skeleton_pose()
 			if baked != null and baked.get_surface_count() > 0:
 				c.mesh = baked
 		c.material_override = mat
 		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		g.add_child(c)
+		(sk if sk != null else g).add_child(c)
 		c.global_transform = mi.global_transform
 	return g
+
+
+## 这块网格在拷贝里用的骨架（同一副只抄一次）；没骨架 / 关了 Vfx.ghost_skin 返回 null，照旧现烘。
+## 不烘是因为烘一次要等显卡把顶点读回来，百人战里一道 7 ~ 17 毫秒（PF-184，和 vfx._ghost_node 同一个办法）
+static func _ghost_skel(mi: MeshInstance3D, g: Node3D, skels: Dictionary) -> Skeleton3D:
+	if mi.skin == null or not Vfx.ghost_skin:
+		return null
+	var src := mi.get_node_or_null(mi.skeleton) as Skeleton3D
+	if src == null:
+		return null
+	var sk: Skeleton3D = skels.get(src)
+	if sk == null:
+		sk = Vfx._ghost_skel(src, g)
+		sk.global_transform = src.global_transform
+		skels[src] = sk
+	return sk
 
 
 ## 墨残影：身后拖的一个「影」（实心墨剪影 + 胭脂边，dur 秒按噪声崩掉）

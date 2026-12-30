@@ -13,8 +13,8 @@ uniform sampler2D dk_atlas : filter_nearest;
 uniform sampler2D dk_ptab : filter_nearest;
 uniform ivec2 dk_r0 = ivec2(0);
 uniform ivec2 dk_tn = ivec2(1);
-uniform vec3 glass = vec3(0.24, 0.31, 0.42);
-uniform vec3 frame = vec3(0.98, 0.97, 0.93);
+uniform vec3 glass = vec3(0.36, 0.49, 0.65);
+uniform vec3 frame = vec3(0.89, 0.885, 0.86);
 
 void vertex() {
 	DK_QUAD_VERTEX
@@ -54,7 +54,7 @@ vec3 window_wall(vec3 col, vec2 m, float ky) {
 	float fy = smoothstep(0.21 - aa.y, 0.21, by) * (1.0 - smoothstep(0.84, 0.84 + aa.y, by));
 	float ok = step(0.0, fl) * step(fl, ky - 0.6);
 	col = mix(col, frame, fx * fy * ok);
-	vec3 gl = mix(glass, glass * 1.5 + vec3(0.05, 0.08, 0.12), step(0.56, by));
+	vec3 gl = mix(glass, glass * 1.3 + vec3(0.06, 0.08, 0.10), step(0.56, by));
 	return mix(col, gl, wx * wy * ok);
 }
 
@@ -70,7 +70,7 @@ void fragment() {
 	int kind = int(round(t0.a * 255.0));
 	float base = float(u16_lo(t1)) * 0.25 - 64.0;
 	float ky = float(u16_hi(t1)) * 0.25;
-	vec3 roof = kind == 2 ? vec3(0.80, 0.38, 0.25) : (kind == 0 ? vec3(0.62, 0.61, 0.58) : vec3(0.58, 0.58, 0.60));
+	vec3 roof = kind == 2 ? vec3(0.80, 0.38, 0.25) : (kind == 0 ? vec3(0.78, 0.77, 0.74) : vec3(0.84, 0.84, 0.82));
 	vec3 col;
 	if (dk_kind == 0) {
 		float hy = dk_wp.y - base;

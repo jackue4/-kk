@@ -1,0 +1,10 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference pictures are already attached to this conversation. Hand them to the tool with num_last_images_to_include = 1. Never use file paths for them.
+
+Landscape image, 1536x1024, transparent background. Three separate hero props for a game loadout screen, side by side in one row, evenly spaced with wide empty gaps, none touching each other or the picture edges, each about the same visual size and each posed on the same strong diagonal from lower left to upper right. The reference only shows the house line work, cel shading and finish: match that finish, do not copy its objects.
+LEFT: a pair-less oversized knuckle gauntlet, a chunky armoured power fist clenched and punching towards the upper right, matte near-black navy plates with bold flame-orange knuckle guards and one amber energy core on the back of the hand.
+MIDDLE: a broad modern energy sword, tip to the upper right, thick white blade with one bright royal-blue energy edge, compact near-black guard, short wrapped grip with a small yellow charm hanging from the pommel.
+RIGHT: a palm-sized floating casting device, a thick round disc seen three-quarter from the front, near-black casing, a violet glass lens in the middle with a simple four-pointed star cut into it, two bright yellow orbit rings around it, a short grip handle below.
+STYLE: hand-drawn sticker illustration for a bright shonen-manga academy action game. Confident dark navy ink outlines (#14182B), outer contour about twice as thick as inner lines. Cel shading in two or three hard-edged steps, light from the upper left, crisp warm-white highlights. Chunky, toy-like, premium. Strong readable silhouettes, few and large shapes.
+Genuinely transparent background: set transparent_background to true. No ground shadow, no white sticker border, no sparkles. ABSOLUTELY NO text, letters, numbers, logos, signatures or watermarks. No airbrushed look, no haze, no neon cyberpunk.

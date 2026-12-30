@@ -13,20 +13,54 @@ var n_rock := 0
 
 ## c = 塔脚中心（地面）；ground_fn(x, z) -> 地面高；half_fn(y) -> 塔身离塔心的半宽（躲开塔身）
 func build(c: Vector3, ground_fn: Callable, half_fn: Callable, mobile: bool, noise: Texture2D, srgb_in: bool) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261211
-	var mat := ShaderMaterial.new()
-	mat.shader = SH
-	mat.set_shader_parameter("srgb_in", srgb_in)
-	mat.set_shader_parameter("noise_tex", noise)
-	var shard_meshes: Array = []
-	for k in 4:
-		shard_meshes.append(_shard_mesh(rng, k))
-	var rock_meshes: Array = [_rock_mesh(rng, 0), _rock_mesh(rng, 1)]
+	prepare(c, ground_fn, half_fn, mobile, noise, srgb_in)
+	while not step_build():
+		pass
+
+
+# 分批生成六个源网格后才摆点，沿用原来的随机数调用顺序，避免不同帧率下碎晶位置变化。
+var _rng := RandomNumberGenerator.new()
+var _mat: ShaderMaterial
+var _meshes: Array[ArrayMesh] = []
+var _groups := [[], [], [], [], [], []]
+var _next := 0
+var _place: Callable
+
+
+func prepare(c: Vector3, ground_fn: Callable, half_fn: Callable, mobile: bool, noise: Texture2D, srgb_in: bool) -> void:
+	_rng.seed = 20261211
+	_mat = ShaderMaterial.new()
+	_mat.shader = SH
+	_mat.set_shader_parameter("srgb_in", srgb_in)
+	_mat.set_shader_parameter("noise_tex", noise)
+	_place = _positions.bind(c, ground_fn, half_fn, mobile, _rng)
+
+
+func step_build() -> bool:
+	if _meshes.size() < 6:
+		for _i in 2:
+			var k := _meshes.size()
+			_meshes.append(_shard_mesh(_rng, k) if k < 4 else _rock_mesh(_rng, k - 4))
+		return false
+	if _place.is_valid():
+		_place.call()
+		_place = Callable()
+	for _i in 2:
+		_add_mm(_meshes[_next], _groups[_next], _mat, "Shards%d" % _next if _next < 4 else "Rocks%d" % (_next - 4))
+		_next += 1
+	if _next < 6:
+		return false
+	_meshes.clear()
+	_groups.clear()
+	_mat = null
+	return true
+
+
+func _positions(c: Vector3, ground_fn: Callable, half_fn: Callable, mobile: bool, rng: RandomNumberGenerator) -> void:
 	var ns := 120 if mobile else 230
 	var nr := 16 if mobile else 30
-	var lists: Array = [[], [], [], []]
-	var rlists: Array = [[], []]
+	var lists: Array = _groups
+	var rlists: Array = [_groups[4], _groups[5]]
 	var tries := 0
 	while n_shard < ns and tries < ns * 20:
 		tries += 1
@@ -73,10 +107,35 @@ func build(c: Vector3, ground_fn: Callable, half_fn: Callable, mobile: bool, noi
 		var cu := Color(rng.randf(), rng.randf_range(0.8, 2.6), rng.randf_range(0.03, 0.12) * (1.0 if rng.randf() < 0.5 else -1.0), 1.0)
 		(rlists[rng.randi() % 2] as Array).append([Transform3D(bas, p), cu])
 		n_rock += 1
-	for k in 4:
-		_add_mm(shard_meshes[k], lists[k], mat, "Shards%d" % k)
-	for k in 2:
-		_add_mm(rock_meshes[k], rlists[k], mat, "Rocks%d" % k)
+
+
+# tt_shard 依赖 INSTANCE_CUSTOM，普通 QuadMesh 不能预热相同变体。镜头前借用一份实际网格和材质。
+func warm(camera: Camera3D) -> void:
+	if camera == null or get_child_count() == 0 or has_node("WarmShard"):
+		return
+	var src := get_child(0) as MultiMeshInstance3D
+	if src == null:
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = src.multimesh.mesh
+	mm.instance_count = 1
+	mm.set_instance_transform(0, Transform3D.IDENTITY)
+	mm.set_instance_custom_data(0, Color(0.0, 0.0, 0.0, 0.0))
+	var sample := MultiMeshInstance3D.new()
+	sample.name = "WarmShard"
+	sample.multimesh = mm
+	sample.material_override = src.material_override
+	sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sample)
+	sample.global_position = camera.global_position - camera.global_basis.z * 5.0
+	# 第一次回调可能仍在本帧，第三次才移除，至少覆盖两轮绘制。退图时样本随本节点释放。
+	for _i in 3:
+		await get_tree().process_frame
+		if not is_inside_tree() or not is_instance_valid(sample):
+			return
+	sample.queue_free()
 
 
 func _add_mm(mesh: ArrayMesh, items: Array, mat: Material, nm: String) -> void:

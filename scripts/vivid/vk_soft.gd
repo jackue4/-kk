@@ -8,9 +8,11 @@ extends RefCounted
 ##   · 地上的影子 = 径向渐变贴图（blob），中心深、边缘化开，跟着物体浮起变淡变大（别画一块边缘清楚的灰椭圆）。
 ## 只放画法；按钮在 vk_soft_button.gd。故意不写 class_name：const VKSoft := preload("res://scripts/vivid/vk_soft.gd")。
 
+## 2026-12-22 起整层压平（docs/10）：不再斜、面不做上亮下暗、没有釉光。接口都没变。
+
 const VK := preload("res://scripts/vivid/vk.gd")
 
-const K := 0.1                                     # 软版斜度（硬版 SKEW 0.21 的一半）
+const K := 0.0                                     # 12-22 起不斜（原 0.1）
 const RAD := 14.0                                  # 默认圆角
 const SHADOW := Color(0.08, 0.11, 0.24, 0.16)      # 软影：偏蓝的墨（比纯黑通透）
 const EDGE := Color(0.08, 0.11, 0.24, 0.1)         # 白卡的一圈淡边
@@ -91,7 +93,7 @@ static func rr_in(r: Rect2, sub: Rect2, rad: Variant, k := 0.0) -> PackedVector2
 # ---------------------------------------------------------------- 填充
 
 ## 竖直渐变填充 + 抗锯齿边（同色细线压一圈，不然圆角是锯齿）
-static func fill_v(ci: CanvasItem, pts: PackedVector2Array, top: Color, bot: Color) -> void:
+static func fill_v(ci: Object, pts: PackedVector2Array, top: Color, bot: Color) -> void:
 	if pts.size() < 3:
 		return
 	if top == bot:
@@ -146,16 +148,10 @@ static func shadow(ci: CanvasItem, r: Rect2, rad: Variant = RAD, k := 0.0, size 
 	ci.draw_style_box(sb, Rect2(r.position + Vector2(d * 0.5, 0.0), Vector2(r.size.x - d, r.size.y)))
 
 
-## 一块「有釉」的面：渐变 + 上半淡高光 + （可选）一圈淡边。gloss = 高光的不透明度
-static func face(ci: CanvasItem, r: Rect2, rad: Variant, k: float, top: Color, bot: Color, gloss := 0.14, edge := Color(0, 0, 0, 0), edge_w := 1.5) -> PackedVector2Array:
+## 一块面：扁平纯色（取 top / bot 的中间色）+（可选）一圈边。gloss 是老接口，不画高光了
+static func face(ci: Object, r: Rect2, rad: Variant, k: float, top: Color, bot: Color, _gloss := 0.0, edge := Color(0, 0, 0, 0), edge_w := 1.5) -> PackedVector2Array:
 	var pts := rr(r, rad, k)
-	fill_v(ci, pts, top, bot)
-	if gloss > 0.0:
-		var d := r.size.y * k
-		var rs := _rads(rad, r.size.x - d, r.size.y)
-		var gh := r.size.y * 0.48
-		var gp := rr_in(r, Rect2(r.position + Vector2(2.0, 2.0), Vector2(r.size.x - d - 4.0, gh)), Vector4(maxf(rs.x - 2.0, 0.0), maxf(rs.y - 2.0, 0.0), 0.0, 0.0), k)
-		fill_v(ci, gp, Color(1, 1, 1, gloss), Color(1, 1, 1, gloss * 0.25))
+	VK.fill(ci, pts, top.lerp(bot, 0.5))
 	if edge.a > 0.0:
 		VK.outline(ci, pts, edge, edge_w)
 	return pts

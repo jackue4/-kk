@@ -31,6 +31,10 @@ var _st: MultiMesh
 var _st_mi: MultiMeshInstance3D
 var _sn := 0
 var _snd: AudioStreamPlayer3D
+var lite := false                  # 手机 / 网页触屏（cl_cars 给）
+var _puffs := false                # 还有烟没散
+var _box_at := Vector3(1.0e6, 0.0, 0.0)      # 盒子按哪儿放的，镜头挪 8 米才换
+var _idle := false                 # 没车、没烟、没拖光，都收好了：不用每帧再收
 
 
 func setup(c: Node3D, l: Node3D) -> void:
@@ -256,40 +260,51 @@ func launch(p: Vector3) -> bool:
 	return true
 
 
-## cl_cars 每帧叫：先开车，再由它画
-func step(dt: float, cp: Vector3, pp: Vector3, cross: PackedVector3Array) -> void:
+## cl_cars 每帧叫：先开车，再由它画。slide = 手机帧长时歇的那帧：离人 45 米外的先欠着，车和拖光顺着滑一步
+func step(dt: float, cp: Vector3, pp: Vector3, cross: PackedVector3Array, slide := false) -> void:
 	if list.is_empty():
 		wait -= dt
 		if wait <= 0.0:
 			wait = 18.0 if launch(cp) else 2.0
 		return
 	_age += dt
-	var r: float = cars.get("radius")
+	var r: float = cars.radius
 	for i in range(list.size() - 1, -1, -1):
 		var c: Object = list[i]
-		if float(c.get("fly")) > 0.0:
-			cars.call("_tumble", c, dt)
-			if float(c.get("fly")) <= 0.0:
+		if float(c.fly) > 0.0:
+			cars._tumble(c, dt)
+			if float(c.fly) <= 0.0:
 				list.remove_at(i)
 			continue
-		_drive(c, dt, pp, cross)
-		var o: Vector3 = (c.get("xf") as Transform3D).origin
+		# 手机上画面外的攒着，最多三帧开一次
+		var due: float = dt + c.owe
+		if lite and due < 0.05 and not cars._sight.covers((c.xf as Transform3D).origin, 16.0):
+			c.owe = due
+			continue
+		if slide and due < 0.05 and (c.xf as Transform3D).origin.distance_squared_to(pp) > 2025.0:
+			c.owe = due
+			var at: Transform3D = c.xf
+			streak(Transform3D(at.basis, at.origin + (cars.call("_ahead", c) as Vector3) * due), c.half, c.v)
+			continue
+		c.owe = 0.0
+		_drive(c, due, pp, cross)
+		var o: Vector3 = (c.xf as Transform3D).origin
 		var d := Vector2(o.x - cp.x, o.z - cp.z).length()
-		if int(c.get("lane")) < 0 or d > r + 45.0 or (_age > 70.0 and d > 90.0):
+		if int(c.lane) < 0 or d > r + 45.0 or (_age > 70.0 and d > 90.0):
 			list.remove_at(i)
 	if list.is_empty():
 		wait = _rng.randf_range(12.0, 26.0)
 
 
 func _drive(c: Object, dt: float, pp: Vector3, cross: PackedVector3Array) -> void:
-	var ln: PackedFloat32Array = cars.get("length")
-	var leg: int = c.get("leg")
+	var ln: PackedFloat32Array = cars.length
+	var leg: int = c.leg
 	_scout(leg + 5)
 	var lane: int = route[leg]
-	var s: float = c.get("s")
-	var v: float = c.get("v")
-	var half: float = c.get("half")
-	var off: float = c.get("off")
+	var s: float = c.s
+	var v: float = c.v
+	var half: float = c.half
+	var off: float = c.off
 	var rem := ln[lane] - s
 	var want := TURN_V if absf(_turn[lane]) > 0.5 else TOP
 	var d := rem
@@ -297,16 +312,16 @@ func _drive(c: Object, dt: float, pp: Vector3, cross: PackedVector3Array) -> voi
 		if absf(_turn[route[q]]) > 0.5:
 			want = minf(want, sqrt(TURN_V * TURN_V + 2.0 * 12.0 * maxf(d - 4.0, 0.0)))
 		d += ln[route[q]]
-	var g: int = (cars.get("sig") as PackedInt32Array)[lane]
+	var g: int = (cars.sig as PackedInt32Array)[lane]
 	if g > 0:
-		var l: float = (cars.get("state") as Vector4)[g - 1]
+		var l: float = (cars.state as Vector4)[g - 1]
 		var e := rem - half - 0.5
 		if e > -1.5 and (l > 1.5 or (l > 0.5 and e > v * 0.9)):
 			want = minf(want, sqrt(2.0 * 12.0 * maxf(e, 0.0)))
 	# 两条道（贴左 / 靠路中间）前面各空多远、旁边有没有车
 	var gap: Array[float] = [1.0e9, 1.0e9]
 	var near: Array[float] = [1.0e9, 1.0e9]
-	var occ: Dictionary = cars.get("_occ")
+	var occ: Dictionary = cars._occ
 	var base := 0.0
 	for q in range(leg, mini(leg + 3, route.size())):
 		if base - s > 60.0:
@@ -314,15 +329,15 @@ func _drive(c: Object, dt: float, pp: Vector3, cross: PackedVector3Array) -> voi
 		for o: Object in occ.get(route[q], []):
 			if o == c:
 				continue
-			var a := base + float(o.get("s")) - s
-			var k := 0 if float(o.get("off")) < SIDE * 0.5 else 1
-			var h := half + float(o.get("half"))
+			var a := base + float(o.s) - s
+			var k := 0 if float(o.off) < SIDE * 0.5 else 1
+			var h := half + float(o.half)
 			if a > 0.0:
 				gap[k] = minf(gap[k], a - h)
 			if absf(a) < h + 1.5:
 				near[k] = 0.0
 		base += ln[route[q]]
-	var xf: Transform3D = c.get("xf")
+	var xf: Transform3D = c.xf
 	var men := cross.duplicate()
 	men.append(pp)
 	for p in men:
@@ -337,8 +352,8 @@ func _drive(c: Object, dt: float, pp: Vector3, cross: PackedVector3Array) -> voi
 			gap[0] = minf(gap[0], a - half - 1.5)
 		if absf(x - SIDE) < 1.9:
 			gap[1] = minf(gap[1], a - half - 1.5)
-	var home: int = c.get("home")
-	var go: int = c.get("slot")
+	var home: int = c.home
+	var go: int = c.slot
 	if near[home] > 1.0 and gap[home] > 12.0 + v:
 		go = home
 	elif gap[go] < 10.0 + v * 1.1 and gap[1 - go] > gap[go] + 8.0 and near[1 - go] > 1.0:
@@ -352,12 +367,12 @@ func _drive(c: Object, dt: float, pp: Vector3, cross: PackedVector3Array) -> voi
 			go = 0
 			break
 		lead += ln[route[q]]
-	c.set("slot", go)
+	c.slot = go
 	var at := 0 if off < SIDE * 0.5 else 1
 	var ahead := minf(gap[go], gap[at] if absf(off - SIDE * go) > 1.6 else 1.0e9)
 	want = minf(want, sqrt(2.0 * 11.0 * maxf(ahead - 1.6, 0.0)))
-	if float(c.get("scare")) > 0.0:
-		c.set("scare", float(c.get("scare")) - dt)
+	if float(c.scare) > 0.0:
+		c.scare = float(c.scare) - dt
 		want = 0.0
 	var v0 := v
 	v = move_toward(v, want, (11.0 if want > v else 17.0) * dt)
@@ -367,29 +382,29 @@ func _drive(c: Object, dt: float, pp: Vector3, cross: PackedVector3Array) -> voi
 	s += v * dt
 	if s >= ln[lane]:
 		if leg + 1 >= route.size():
-			c.set("lane", -1)
+			c.lane = -1
 			return
 		s -= ln[lane]
 		leg += 1
-		c.set("leg", leg)
-	c.set("prev", route[leg - 1] if leg > 0 else -1)
-	c.set("lane", route[leg])
-	c.set("n1", route[leg + 1] if leg + 1 < route.size() else -1)
-	c.set("s", s)
-	c.set("v", v)
-	c.set("off", o2)
+		c.leg = leg
+	c.prev = route[leg - 1] if leg > 0 else -1
+	c.lane = route[leg]
+	c.n1 = route[leg + 1] if leg + 1 < route.size() else -1
+	c.s = s
+	c.v = v
+	c.off = o2
 	# 甩尾：弯中车头往里多转一截
 	var tn := _turn[route[leg]]
 	var slip := 0.0
 	if absf(tn) > 0.5:
 		slip = signf(tn) * 0.50 * sin(clampf(s / ln[route[leg]], 0.0, 1.0) * PI) * clampf(v / TURN_V, 0.0, 1.0)
-	c.set("slip", lerpf(float(c.get("slip")), slip - atan2(lat, maxf(v, 4.0)) * 0.9, 1.0 - exp(-9.0 * dt)))
-	cars.call("_pose", c)
-	xf = c.get("xf")
+	c.slip = lerpf(float(c.slip), slip - atan2(lat, maxf(v, 4.0)) * 0.9, 1.0 - exp(-9.0 * dt))
+	cars._pose(c)
+	xf = c.xf
 	if absf(slip) > 0.16 or (v < 11.0 and v > v0 and want > 16.0):
-		c.set("smoke", float(c.get("smoke")) - dt)
-		if float(c.get("smoke")) <= 0.0:
-			c.set("smoke", 0.05)
+		c.smoke = float(c.smoke) - dt
+		if float(c.smoke) <= 0.0:
+			c.smoke = 0.05
 			for e: float in [-0.7, 0.7]:
 				_smoke(xf * Vector3(e, 0.15, -half * 0.62), -xf.basis.z * 1.2 + Vector3(_rng.randf_range(-0.6, 0.6), 0.9, _rng.randf_range(-0.6, 0.6)))
 	streak(xf, half, v)
@@ -397,6 +412,8 @@ func _drive(c: Object, dt: float, pp: Vector3, cross: PackedVector3Array) -> voi
 
 func _smoke(p: Vector3, v: Vector3) -> void:
 	_pn = (_pn + 1) % PUFFS
+	_idle = false
+	_puffs = true
 	var t := _rng.randf_range(0.55, 0.95)
 	_pf[_pn] = [p, v, t, t, _rng.randf_range(0.8, 1.3)]
 
@@ -414,17 +431,23 @@ func streak(xf: Transform3D, half: float, v: float) -> void:
 
 
 func _process(dt: float) -> void:
+	if _idle and _sn == 0 and list.is_empty():
+		return
 	var c3 := get_viewport().get_camera_3d()
 	if c3 == null:
 		return
 	var cp := c3.global_position
-	var big := AABB(cp - Vector3(400, 120, 400), Vector3(800, 240, 800))
-	_st.visible_instance_count = _sn
+	if cp.distance_squared_to(_box_at) > 64.0:
+		_box_at = cp
+		var big := AABB(cp - Vector3(408, 128, 408), Vector3(816, 256, 816))
+		_st_mi.custom_aabb = big
+		_puff_mi.custom_aabb = big
+	if _st.visible_instance_count != _sn:
+		_st.visible_instance_count = _sn
 	_st_mi.visible = _sn > 0
-	_st_mi.custom_aabb = big
 	_sn = 0
 	var n := 0
-	for f: Array in _pf:
+	for f: Array in (_pf if _puffs else []):
 		if float(f[2]) <= 0.0:
 			continue
 		f[2] = float(f[2]) - dt
@@ -435,9 +458,11 @@ func _process(dt: float) -> void:
 		_puff.set_instance_transform(n, Transform3D(Basis.from_scale(Vector3(z, z, z)), (f[0] as Vector3) + Vector3(0, z * 0.3, 0)))
 		_puff.set_instance_custom_data(n, Color(u, float(f[4]) * 7.0, 0, 0))
 		n += 1
-	_puff.visible_instance_count = n
+	_puffs = n > 0
+	if _puff.visible_instance_count != n:
+		_puff.visible_instance_count = n
 	_puff_mi.visible = n > 0
-	_puff_mi.custom_aabb = big
+	_idle = n == 0 and list.is_empty() and not _st_mi.visible
 	# 引擎声跟着最近那辆
 	var best: Object = null
 	var bd := 100.0

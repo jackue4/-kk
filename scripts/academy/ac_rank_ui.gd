@@ -84,7 +84,7 @@ func _draw_rows(c: Control) -> void:
 		var b := Rect2(0.0, float(i) * ROW, c.size.x - 4.0, ROW - 10.0)
 		var mid := b.get_center().y
 		if mine:
-			VKSoft.face(c, b, 16.0, 0.0, Color("ff63a5"), VK.PINK, 0.12)
+			VKSoft.face(c, b, 16.0, 0.0, VK.ACCENT, VK.ACCENT, 0.12)
 		else:
 			VKSoft.fill_v(c, VKSoft.rr(b, 16.0), VKSoft.TILE, VKSoft.TILE)
 		var bc: Color = [Color("ffcf2e"), Color("b9c8e6"), Color("f2a061")][no - 1] if no <= 3 else Color(0, 0, 0, 0)

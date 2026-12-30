@@ -5,7 +5,8 @@ signal received(kind: String, header: Dictionary, positions: PackedFloat32Array)
 
 const WORKER := "res://_tasks/net_local/sidecar/serve.mjs"
 const MAX_PACKET := 256 * 1024
-const START_TIMEOUT_MS := 15000
+# 电脑很忙时侧车光启动就能花几十秒。进程真退了会马上报错，不靠这个时限
+const START_TIMEOUT_MS := 60000
 const PACKETS_PER_FRAME := 16
 
 var ready := false
@@ -18,6 +19,7 @@ var _deadline := 0
 var _round := 0
 var _awaiting := 0
 var _combat_enabled := false
+var _field_enabled := false      # 野外席位（NET-01）：不收战斗意图，但背包、拾取、转发照样开
 var _combat_waiting := 0
 # 桌面侧车比引擎先收到世界步，显示已久的帧可能在下一次轮询时错过合包。
 var _received_usec := -1
@@ -133,6 +135,7 @@ func _receive(packet: PackedByteArray) -> bool:
 			_awaiting = round_id
 			# 旧轮次未兑现的操作不可在新场景自动重报。
 			_combat_enabled = header.get("combat", false) == true
+			_field_enabled = header.get("field", false) == true
 			_combat_waiting = 0
 			_last_combat = 0
 			_switching = false
@@ -146,6 +149,13 @@ func _receive(packet: PackedByteArray) -> bool:
 		if kind == "baseline" or header.get("state") == true:
 			_received_usec = Time.get_ticks_usec()
 		positions = packet.slice(offset).to_float32_array()
+	elif kind == "peers":
+		# 别人的位置，每行 16 个小数。上一轮的编号对不上现在的人，直接丢
+		if (packet.size() - offset) % 64 != 0:
+			return false
+		if int(header.get("recoveryId", 0)) != _round:
+			return true
+		positions = packet.slice(offset).to_float32_array()
 	elif packet.size() != offset:
 		return false
 	elif kind == "state":
@@ -153,6 +163,7 @@ func _receive(packet: PackedByteArray) -> bool:
 		if not ready:
 			_awaiting = 0
 			_combat_enabled = false
+			_field_enabled = false
 			_combat_waiting = 0
 			_switching = false
 	elif kind == "combatRejected":
@@ -250,6 +261,7 @@ func leave() -> void:
 	_round = 0
 	_awaiting = 0
 	_combat_enabled = false
+	_field_enabled = false
 	_combat_waiting = 0
 	_last_combat = 0
 	_switching = false
@@ -270,9 +282,19 @@ func leave() -> void:
 
 # 背包面板只报操作、位置和看到的修订号，结果等下一份背包。
 func bag(rid: int, act: String, index: int, rev: int) -> bool:
-	return ready and _combat_enabled and rid == _round and _send({"op": "bag", "round": rid, "act": act, "index": index, "rev": rev})
+	return ready and (_combat_enabled or _field_enabled) and rid == _round and _send({"op": "bag", "round": rid, "act": act, "index": index, "rev": rev})
 
 
 # 只请求本轮投影里的掉落，成功与否由下次背包和地面增量确认。
 func pick(rid: int, id: String) -> bool:
-	return ready and _combat_enabled and rid == _round and _send({"op": "pick", "round": rid, "dropId": id})
+	return ready and (_combat_enabled or _field_enabled) and rid == _round and _send({"op": "pick", "round": rid, "dropId": id})
+
+
+# 野外图的位置、招式和伤害回执。整条 JSON 由 room_net 拼好并限频，侧车只核对轮次和长度。
+func relay(rid: int, text: String) -> bool:
+	return ready and _field_enabled and not _switching and rid == _round and _awaiting == 0 and _send({"op": "relay", "round": rid, "body": text})
+
+
+# 野外图的奖励申报，结果走 game:loot。
+func claim(rid: int, text: String) -> bool:
+	return ready and _field_enabled and not _switching and rid == _round and _awaiting == 0 and _send({"op": "claim", "round": rid, "body": text})

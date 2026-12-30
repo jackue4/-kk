@@ -79,10 +79,10 @@ class Probe extends RefCounted:
 		return {"res": 0} if bool(on.get("hurt", false)) else null
 
 	func btn_text(id: String) -> String:
-		return "探" if bool(on.get("btn", false)) and id == "guard" else ""
+		return "探" if bool(on.get("btn", false)) and id == "dash" else ""
 
 	func btn_ring(id: String) -> Array:
-		return [0.5, Color.WHITE] if bool(on.get("btn", false)) and id == "guard" else []
+		return [0.5, Color.WHITE] if bool(on.get("btn", false)) and id == "dash" else []
 
 	func touch_text(i: int) -> String:
 		return "探" if bool(on.get("btn", false)) and i == 0 else ""
@@ -625,8 +625,8 @@ func _t_dispatch() -> void:
 	var cam: Dictionary = kit.cam_req()
 	var drv: Variant = kit.drive_move(0.016, Vector3.ZERO)
 	var hurt: Dictionary = kit.hurt_hook(null, {"dmg": 1.0})
-	var bt := str(kit.btn_text("guard"))
-	var br: Array = kit.btn_ring("guard")
+	var bt := str(kit.btn_text("dash"))
+	var br: Array = kit.btn_ring("dash")
 	var tt := str(kit.touch_text(0))
 	var la := bool(kit.attack_locked())
 	var lb := bool(kit.blink_locked())

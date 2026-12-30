@@ -72,42 +72,61 @@ def gardens():
         g.disc(px, 0.33, pz, 0.6 + 0.2 * (k % 3), hexc('#5cc98a'), 12)
         if k % 2 == 0:
             g.lathe([(0.0, 0.34), (0.34, 0.42), (0.2, 0.75), (0.0, 0.7)], SAKURA, 8, x=px + 0.2, z=pz)
-    # 东南：灵田温室拱门
-    fx, fz, yaw = L.FARM
-    gg = hexc('#49d68c')
-    with g.at(fx, 0, fz, yaw):
-        g.slab(rrect(-6.4, -3.0, 6.4, 3.4, 1.2), -0.1, 0.10, PAVE2, TILE, 1.0)
-        w, hh = 8.0, 7.0
-        for s in (-1, 1):
-            g.cbox(s * (w / 2 + 0.55), 0, 0, 1.1, hh, 1.4, WHITE, 0.2)
-            g.cbox(s * (w / 2 + 0.55), 0, 0, 1.6, 0.9, 1.9, NAVY, 0.15)
-            g.box(s * (w / 2 + 0.03), 0.9, 0.5, 0.14, hh - 0.9, 0.4, gg, NEON)
-            g.cbox(s * (w / 2 + 2.6), 0, -0.3, 2.2, 1.0, 1.8, WHITE, 0.12)
-            g.sphere(s * (w / 2 + 2.6), 1.7, -0.3, 1.15, HEDGE, 14, 9, LEAF, 1.0)
-        g.cbox(0, hh, 0, w + 2.6, 1.0, 1.6, WHITE, 0.2, bottom=True)
-        g.box(0, hh + 0.4, 0.8, w + 1.6, 0.16, 0.14, gg, NEON, bottom=True)
-        for s in (-1, 1):
-            with g.at(s * 0.5, hh + 1.0, 0, 0, 0, -s * 0.5):
-                g.loft([(rect(-0.2, -0.14, 0.2, 0.14), 0), (rect(-0.8, -0.14, 0.8, 0.14), 1.2), (rect(-0.05, -0.05, 0.05, 0.05), 2.8)], gg)
-    d = local(fx, fz, yaw, 0, -8.6)
-    with g.at(d[0], 0, d[1]):
-        r = 6.6
-        g.lathe([(r, -0.05), (r, 1.0), (r - 0.2, 1.1)], WHITE, 20)
-        g.lathe([(r + 0.07, 0.5), (r + 0.07, 0.65)], gg, 20, NEON)
-        g.sphere(0, 1.0, 0, r - 0.2, hexc('#8fe0c8'), 20, 6, GLASS, 4.0, th0=0.0, th1=math.pi / 2)
-        for k in range(10):
-            a = TAU * k / 10
-            arc = [((r - 0.15) * math.cos(t) * math.cos(a), 1.0 + (r - 0.15) * math.sin(t), (r - 0.15) * math.cos(t) * math.sin(a)) for t in np.linspace(0, math.pi / 2, 8)]
-            for p, q in zip(arc[:-1], arc[1:]):
-                g.tube(p, q, 0.12, WHITE, 5)
-        for t in (0.45, 0.95):
-            g.lathe([((r - 0.08) * math.cos(t), 0.95 + (r - 0.1) * math.sin(t)), ((r - 0.08) * math.cos(t), 1.17 + (r - 0.1) * math.sin(t))], WHITE, 20)
-    s_disc(d[0], d[1], 6.6, 6.5)
+    garden_wall()
+
+
+def garden_wall():
+    """东南小花园：圆坪外沿一段弧形矮墙，墙根花坛和长椅，墙后露出一排灌木"""
+    x, z = L.GARDEN_SE
+    r, half, mid = 10.35, math.radians(75), math.atan2(L.GARDEN_SE_BACK[1] - z, L.GARDEN_SE_BACK[0] - x)
+
+    def arc(r0, r1, y0, y1, a0, a1, col, seg, kind=PLAIN):
+        g.lathe([(r1, y0), (r1, y1), (r0, y1), (r0, y0)], col, seg, kind, a0=a0, a1=a1, x=x, z=z)
+
+    arc(r - 0.5, r + 0.5, -0.1, 0.45, mid - half, mid + half, MIST, 40)
+    arc(r - 0.35, r + 0.35, 0.45, 2.15, mid - half, mid + half, WHITE, 40, BRICK)
+    # 压顶挑出墙面，底下那一圈也要封上
+    g.lathe([(r - 0.35, 2.15), (r + 0.5, 2.15), (r + 0.5, 2.33), (r - 0.5, 2.33), (r - 0.5, 2.15), (r - 0.35, 2.15)], NAVY, 40, a0=mid - half, a1=mid + half, x=x, z=z)
+    for k in range(6):
+        a = mid + half * (k / 2.5 - 1)
+        with g.at(x + r * math.cos(a), 0, z + r * math.sin(a), -a):
+            g.cbox(0, -0.1, 0, 1.36, 0.8, 1.36, MIST, 0.12)
+            g.cbox(0, 0.7, 0, 1.12, 1.85, 1.12, WHITE, 0.12)
+            g.cbox(0, 2.55, 0, 1.4, 0.24, 1.4, NAVY, 0.1, bottom=True)
+            g.sphere(0, 3.02, 0, 0.3, GOLD, 12, 8)
+    # 墙根两段花坛，中间和两头留给长椅
     for s in (-1, 1):
-        a = local(fx, fz, yaw, s * 4.6, 0)
-        s_box(a[0], a[1], 1.7, 1.9, 7.0, yaw)
-        a = local(fx, fz, yaw, s * 6.6, -0.3)
-        s_box(a[0], a[1], 2.2, 1.8, 1.6, yaw)
+        a, w = mid + s * math.radians(30), math.radians(10.5)
+        arc(r - 1.75, r - 0.5, -0.05, 0.5, a - w, a + w, WHITE, 8)
+        arc(r - 1.6, r - 0.62, 0.5, 1.12, a - w * 0.94, a + w * 0.94, HEDGE, 8, LEAF)
+        for e in (-1, 1):
+            # 弧段两头的端面
+            b = a + e * w
+            with g.at(x, 0, z, -b):
+                g.box(r - 1.125, -0.05, -e * 0.04, 1.25, 0.56, 0.12, WHITE)
+            with g.at(x, 0, z, -(a + e * w * 0.94)):
+                g.box(r - 1.11, 0.5, -e * 0.04, 0.96, 0.61, 0.1, HEDGE, LEAF)
+        for k in range(5):
+            q = a + w * (k - 2) * 0.4
+            g.lathe([(0.0, 0.0), (0.2, 0.09), (0.0, 0.16)], (SAKURA, WHITE)[k % 2], 6, x=x + (r - 1.1) * math.cos(q), y=1.08, z=z + (r - 1.1) * math.sin(q))
+        s_box(x + (r - 1.12) * math.cos(a), z + (r - 1.12) * math.sin(a), 1.3, 2 * w * (r - 1.12), 1.1, -a)
+    for a in (mid - math.radians(60), mid, mid + math.radians(60)):
+        px, pz = x + (r - 1.5) * math.cos(a), z + (r - 1.5) * math.sin(a)
+        bench(px, pz, math.atan2(x - px, z - pz), 0.06)
+    # 墙后的灌木：高低错开，隔着墙头露一截
+    for k in range(6):
+        a, q = mid + math.radians(9 * (k - 2.5)), 1.35 + 0.3 * (k % 2)
+        bx, bz = x + (r + 2.3) * math.cos(a), z + (r + 2.3) * math.sin(a)
+        blob(bx, 1.3 + 0.45 * (k % 2), bz, q, HEDGE, 1.1, 12, 8, 0.12, 300 + k, LEAF, 1.0)
+    # 挡人：一段一段沿弧摆，至少一米厚，格子才连得严
+    n = 24
+    for k in range(n):
+        a = mid + half * ((k + 0.5) / n * 2 - 1)
+        s_box(x + r * math.cos(a), z + r * math.sin(a), 1.0, 2 * half * r / n + 0.3, 2.35, -a)
+    for s in (-1, 1):
+        a = mid + s * half
+        s_box(x + r * math.cos(a), z + r * math.sin(a), 1.4, 1.4, 2.8, -a)
+    s_disc(x + (r + 2.3) * math.cos(mid), z + (r + 2.3) * math.sin(mid), 2.9, 1.6)
 
 
 TREES = []       # [x, y, z, 缩放, 转, 种类 0 樱花 1 绿]
@@ -135,8 +154,8 @@ def flower(x, z, y=-0.1):
         return
     if abs(z - (39.5 + (abs(x) - 33) * 0.55)) < 4.8:
         return
-    for (fx, fz) in (L.POND, L.FARM[:2]):
-        if math.hypot(x - fx, z - fz) < 11.5:
+    for (fx, fz, r) in ((*L.POND, 11.5), (*L.GARDEN_SE, 11.5), L.GARDEN_SE_BACK):
+        if math.hypot(x - fx, z - fz) < r:
             return
     c = rng.choice([SAKURA, hexc('#fff3a8'), WHITE, hexc('#c7b4ff')])
     for k in range(4):

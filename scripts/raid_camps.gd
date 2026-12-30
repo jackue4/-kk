@@ -387,7 +387,7 @@ func _track(p: Vector3) -> void:
 func frame() -> void:
 	if _queue.is_empty():
 		return
-	var budget := 1 if bool(mgr.mobile) or OS.has_feature("web") else 2
+	var budget := 1      # PF-185：电脑端也一帧一只（原来两只），一只三四毫秒，两只挤一帧就过了 16.7 毫秒
 	var t0 := Time.get_ticks_usec()
 	var p: Vector3 = mgr.player.global_position
 	while budget > 0 and not _queue.is_empty() and Time.get_ticks_usec() - t0 < 3000:

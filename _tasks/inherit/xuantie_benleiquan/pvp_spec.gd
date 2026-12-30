@@ -10,7 +10,6 @@ const STEPS := [
 	{"name": "full_look", "do": "none", "charge": 100.0, "expect": "any", "form": true, "wait": 1.0},
 	# E 奔雷拳：收拳 0.2 秒 → 突进 6 米；护体挡；拉开到 11 米够不着
 	{"name": "e", "do": "skill", "slot": 0, "dist": 7.0, "expect": "hit", "u": 0.8, "stun": 0.3, "fx": [2, 14]},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 7.0, "b": "guard", "expect": "block", "u": 0.8},
 	{"name": "e_far", "do": "skill", "slot": 0, "dist": 11.5, "expect": "miss", "fx": [2]},
 	# 满雷：雷崩拳 —— 拳 0.8 + 雷柱 0.25；拉开 13 米也吃得到雷柱
 	{"name": "e_full", "do": "skill", "slot": 0, "dist": 7.0, "charge": 100.0, "expect": "hit", "u": 1.05, "fx": [2, 3], "form": true},
@@ -23,7 +22,6 @@ const STEPS := [
 	{"name": "q", "do": "skill", "slot": 2, "hold": 0.6, "dist": 9.0, "expect": "hit", "u": 0.7, "disp": 4.0, "fx": [5, 6, 7, 8], "wait": 3.0},
 	{"name": "q_blink", "do": "skill", "slot": 2, "hold": 0.6, "dist": 9.0, "b": "blink", "b_at": 0.12, "expect": "miss", "wait": 3.0},
 	{"name": "q_strafe", "do": "skill", "slot": 2, "hold": 0.6, "dist": 12.0, "b": "move", "b_at": 0.1, "expect": "any", "wait": 3.0},
-	{"name": "q_guard", "do": "skill", "slot": 2, "hold": 0.6, "dist": 9.0, "b": "guard", "expect": "block", "u": 0.35, "wait": 3.0},
 	# R 天雷贯顶：落点在起跳那一刻锁死（预警圈），0.2 秒闪出圈就空
 	{"name": "r", "do": "skill", "slot": 3, "dist": 9.0, "b_h": 0.6, "expect": "hit", "u": 0.9, "stun": 0.4, "fx": [9, 19], "wait": 2.4},
 	{"name": "r_dodge", "do": "skill", "slot": 3, "dist": 9.0, "b_h": 0.6, "b": "blink", "b_at": 0.2, "expect": "miss", "wait": 2.4},
@@ -61,13 +59,10 @@ static func a_check(_ctx: Dictionary, s: Dictionary, r: Dictionary) -> String:
 	return ""
 
 
-## b 这边：顶人不锁死（被顶 + 重砸最长连续动不了 ≤ 2.2 秒）；护体挡下冲锋不被顶走
+## b 这边：顶人不锁死（被顶 + 重砸最长连续动不了 ≤ 2.2 秒）
 static func b_check(_ctx: Dictionary, s: Dictionary, r: Dictionary) -> String:
 	match str(s.get("name", "")):
 		"q":
 			if float(r["run_max"]) > 2.2:
 				return "被顶 + 重砸连续动不了 %.2f 秒（应 ≤ 2.2）" % float(r["run_max"])
-		"q_guard":
-			if float(r["disp"]) >= 4.0:
-				return "护体挡下了还被顶走 %.1f 米（应 < 4）" % float(r["disp"])
 	return ""

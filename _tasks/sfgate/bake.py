@@ -359,14 +359,15 @@ def trees(T, L, x0, y0, x1, y1, cell, rng, skip=(), dense_cls=(7,), sparse_cls=(
 
 
 def cls_rgba(c):
-    """地类 → RGBA（R 地类、G 道路覆盖、B 绿地 + 树林覆盖、A 沙滩覆盖；覆盖率 3×3 平滑，线性采样后按 0.5 切出圆滑的边）"""
+    """地类 → RGBA（R 地类、G 到路边的距离、B 绿地 + 树林覆盖、A 沙滩覆盖；覆盖率 3×3 平滑，线性采样后按 0.5 切出圆滑的边）。
+    SCN-12：G 先空着，main 末尾由 worlds/tools/road_edge.py 照路的中心线填"""
     h, w = c.shape
 
     def smooth(mask):
         p = np.pad(mask.astype(np.float32), 1, mode="edge")
         s = sum(p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w] for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9.0
         return (s * 255).astype(np.uint8)
-    return np.stack([c, smooth(c == 3), smooth((c == 2) | (c == 7)), smooth(c == 8)], axis=2).astype(np.uint8)
+    return np.stack([c, np.zeros_like(c), smooth((c == 2) | (c == 7)), smooth(c == 8)], axis=2).astype(np.uint8)
 
 
 SKIRT = 150                          # 衬底宽度（8 米格）= 1.2 公里
@@ -620,6 +621,8 @@ def main():
     }
     with open(os.path.join(OUT, "meta.json"), "w", encoding="utf8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+    import road_edge                                 # SCN-12：路边线
+    road_edge.sfgate(OUT)
     # 碰撞的坡面、洞口和引桥柱依赖最终高度层与楼表，在元数据落盘后再统一生成。
     import runpy
     from pathlib import Path

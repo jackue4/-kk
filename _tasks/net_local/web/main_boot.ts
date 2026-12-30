@@ -64,6 +64,10 @@ function useInvitation(endpoint: string, ticket: string) {
     resync(...args: Parameters<GodotTransport["resync"]>) { return link?.resync(...args) ?? false; },
     // 只转交掉落号，认领资格由房间校验。
     pick(round: number, id: string) { return link?.pick(round, id) ?? false; },
+    bag(...args: Parameters<GodotTransport["bag"]>) { return link?.bag(...args) ?? false; },
+    // 野外图的状态、招式和奖励申报，轮次与长度由共享桥核对。
+    relay(round: number, text: string) { return link?.relay(round, text) ?? false; },
+    claim(round: number, text: string) { return link?.claim(round, text) ?? false; },
     accountAction(text: string) { return link?.accountAction(text) ?? false; },
     // 模拟测试复用真实宿主采用的采样接口，避免另建移动协议。
     stageMotion(...args: Parameters<GodotTransport["stageMotion"]>) { return link?.stageMotion(...args) ?? false; },

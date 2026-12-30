@@ -1,16 +1,17 @@
 extends RefCounted
-## 程序合成的占位音效：启动时用噪声/正弦即时合成，不依赖任何外部素材（无版权问题）。
+## AU-26：正式资源由 _tasks/audio26/ 离线制作。文件缺失时才用下面的占位声音。
 ## swing 挥砍  swing_heavy 重挥  hit 命中  hit_heavy 重击命中  block 格挡  clash 弹反对刃  execute 处决
 ## slam 下砸落地  thud 落地闷响  chip 碎块落地
 ## dodge 闪避  warp 瞬移斩  perfect 完美闪避  shatter 死亡碎裂  ascend 境界突破
-## 2026-11-20：用户要求用生成服务给全游戏配音效。生成的文件（image-gen MCP 的 elevenlabs-sound，assets/audio/sfx/*.mp3，
-## 提示词和来历见 _tasks/audio_gen/prompts.md）盖在上面这些占位合成音上：同名的换成生成的，调用点一处都不用改；
+## AU-26 正式素材由 _tasks/audio26/ 离线合成，detail.cjs 按实机录音重做高频反馈。
 ## 另外多出 levelup 升级 / realm_up 突破 / skill_sword 剑诀 / sword_array 飞剑阵 / ult 大招 / thunder 落雷 / pickup 拾取 /
 ## ui_click 按钮 / portal 传送 / heal 回血 / chest 开箱 / horn 号角 / boss_roar 首领 / defeat 陨落（这些由 audio_director.gd 看着游戏状态放）。
 ## 文件缺了（或命令行带 --no-gen-sfx）就退回占位合成音。GAIN 是每个文件的音量校正：生成的普遍比占位音响，
 ## 按 `-- --audio-test` 量出来的峰值对齐（同名的对齐到原来的占位音，新名字对齐到 -3 dB 上下）。
 ## 故意不写 class_name：用 preload 引用。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const RATE := 22050
 const GEN_DIR := "res://assets/audio/sfx/"
 const GEN := ["swing", "swing_heavy", "hit", "hit_heavy", "slam", "thud", "chip", "block", "clash", "execute", "dodge", "warp", "perfect",
@@ -22,7 +23,7 @@ const GEN := ["swing", "swing_heavy", "hit", "hit_heavy", "slam", "thud", "chip"
 		# 2026-12-15 新增里响得最勤、又短的：跟着开机预载。其余新增（Boss / 传承 / 怪 / 环境……）第一次放到才载入，见 _fetch()
 		"ui_confirm", "ui_back", "ui_deny", "ui_tab", "ui_page_open", "ui_page_close", "ui_popup", "ui_toast", "ui_count", "ui_buy", "ui_equip",
 		"ui_unequip", "hit_crit", "hurt", "kill", "xp_absorb", "shield_up", "skill_ready", "lock_on", "jump", "step_hard", "step_hard_02",
-		"step_hard_03", "step_soft", "swing_02", "swing_03", "hit_02", "hit_03", "punch_02", "punch_03", "sword_qi", "sword_sea_fire", "sword_sea_stick",
+		"step_hard_03", "swing_02", "swing_03", "hit_02", "hit_03", "punch_02", "punch_03", "sword_qi", "sword_sea_fire", "sword_sea_stick",
 		"mag_cast", "mag_hit", "mag_burst", "fist_beam", "fist_rush", "fist_clap", "loot_drop", "loot_common", "loot_rare", "brk_concrete_s",
 		"brk_glass", "brk_prop"]
 ## 同名变体：响得密的几条随机挑一条放，不连着放同一条
@@ -30,21 +31,21 @@ const VARIANTS := {"swing": ["swing", "swing_02", "swing_03"], "hit": ["hit", "h
 		"step_hard": ["step_hard", "step_hard_02", "step_hard_03"]}
 const VOICES := 20
 const Loops := preload("res://scripts/sfx_loops.gd")
-## 2026-12-15 整套换成「超能学院」音效（负责人重新出的 366 条，清单见 docs/音频需求/）：新文件统一是「最响 50 毫秒」-12 dB，
-## 下面的数是重新校过的 —— 让每条换完以后和换之前一样响（量法 _tasks/audio_gen/measure.gd）。没列的 = 不用校正。
+## AU-26 重拳和爆破、落剑和砸地会同帧叠加，增益按实机混音预留余量。
 ## 每个生成文件的音量校正（分贝）。量法：`-- --audio-test` 把每个文件整段解出来，取「最响的 50 毫秒」的均方根，
 ## 同名的对齐到原来的占位合成音（各调用点的音量是照占位音调的），新名字对齐到占位音的中位数（-12 dB）；往上加的几条按不削顶收了一点。
 const GAIN := {"ascend": 2.0, "awaken": 1.0, "blade_cut": -2.5, "blade_draw": -2.5, "block": -1.5, "chip": -5.5, "cut_burst": -1.0,
 		"dodge": -1.0, "execute": 1.5, "fist_boom": -1.0, "fist_charge": -2.5, "fj_block": 1.0, "fj_clash": 1.5, "fj_ice_clash": -3.0,
 		"fj_parry": 2.5, "fj_warn": 2.5, "frost_wave": -2.5, "hit_heavy": -1.0, "ice_form": -2.5, "ice_shatter": -2.5, "ice_spike": -2.5,
-		"levelup": 1.0, "perfect": -1.5, "pickup": -2.5, "punch": -1.0, "punch_heavy": 3.0, "quake": 1.0, "realm_up": 1.0, "rock_break": -1.5,
-		"shatter": -2.5, "sheath": -2.5, "slam": 3.5, "swing": 2.0, "ui_click": -4.5, "ult_ready": -2.0, "warp": 1.5, "whoosh_fist": -2.5}
+		"levelup": 1.0, "perfect": -1.5, "pickup": -2.5, "punch": -1.0, "punch_heavy": -1.0, "quake": 1.0, "realm_up": 1.0, "rock_break": -1.5,
+		"shatter": -2.5, "sheath": -2.5, "slam": -0.5, "swing": 0.0, "ui_click": -4.5, "ult_ready": -2.0, "warp": 1.5, "whoosh_fist": -2.5}
 
 # PF-85：只改网页音频常驻策略，保留常用短音的预注册以保护大厅操作和基础打击反馈。
 # PF-102b（2026-12-11 华为实测）：起飞音爆的 slam 第一次播放时现解码，首次起飞那一帧 52 ms，所以开机就注册
 const WEB_STARTUP := ["ui_click", "portal", "swing", "swing_heavy", "hit", "hit_heavy", "block", "dodge", "thud", "chip", "slam"]
 
-static var web_lazy := OS.has_feature("web") and not OS.get_cmdline_user_args().has("--pf85-baseline")
+# 总开关与单项对照需共用PF-85 的取值。
+static var web_lazy := OS.has_feature("web") and not PerfFlags.baseline("PF-85")
 static var web_probe := OS.has_feature("web") and OS.get_cmdline_user_args().has("--pf85-probe")
 static var _no_gen := OS.get_cmdline_user_args().has("--no-gen-sfx")
 
@@ -59,6 +60,10 @@ static var _genned: Dictionary = {}    # 名字 → 生成的那份
 static var _lazy: Dictionary = {}     # 开机没载、后来现载的（网页版走流式播放）
 static var _var_last: Dictionary = {}
 static var _loops: Node                 # 循环音（sfx_loops.gd）
+# 同类连发用物理帧计时，慢机和离线录制也能辨认同一串攻击。
+const RAPID_DB := {"sword_sea_fire": -4.0, "sword_sea_stick": -4.0, "hit": -3.0, "swing": -3.0,
+		"blade_cut": -3.0, "punch": -2.0, "cut_burst": -5.0, "loot_drop": -3.0}
+static var _rapid_frame: Dictionary = {}
 static var _last: Dictionary = {}      # 名字 → 上次放的时刻（同一个音 30 毫秒内不叠放）
 
 
@@ -68,13 +73,21 @@ static func play(name: String, vol_db := 0.0, pitch := 1.0, from := 0.0) -> void
 	if not has(name):
 		return
 	var now := Time.get_ticks_msec()
-	if now - int(_last.get(name, -1000)) < 30:
+	# 同批掉落同档合并，不挡高品质提示。连击仍保留 30 ms 的原节奏。
+	var gap := 90 if name in ["loot_common", "loot_rare", "loot_legend", "xp_absorb"] else 30
+	if now - int(_last.get(name, -1000)) < gap:
 		return
 	_last[name] = now
 	counts[name] = int(counts.get(name, 0)) + 1
 	var key := _variant(name)
 	if _genned.has(key):
-		vol_db += float(GAIN.get(key, 0.0))
+		vol_db += float(GAIN.get(key, GAIN.get(name, 0.0)))
+		if RAPID_DB.has(name):
+			var frame := Engine.get_physics_frames()
+			var elapsed := frame - int(_rapid_frame.get(name, -10000))
+			_rapid_frame[name] = frame
+			if elapsed * 1000 <= 85 * Engine.physics_ticks_per_second:
+				vol_db += float(RAPID_DB[name])
 	if _pool.is_empty():
 		for i in VOICES:
 			var p := AudioStreamPlayer.new()
@@ -93,7 +106,9 @@ static func play(name: String, vol_db := 0.0, pitch := 1.0, from := 0.0) -> void
 	# 网页版：后载入的那批走流式播放，不整段解成波形占内存（一秒约 0.4 MB，而且解过就不还）
 	pl.playback_type = AudioServer.PLAYBACK_TYPE_STREAM if _lazy.has(key) else AudioServer.PLAYBACK_TYPE_DEFAULT
 	pl.volume_db = vol_db
-	pl.pitch_scale = maxf(pitch * randf_range(0.95, 1.05), 0.05)
+	# 终结技按 FIN_PEAK 对齐，随机变速会使两秒前摇错开约 100 ms。
+	var timing_locked := name.begins_with("inh_") and name.ends_with("_fin")
+	pl.pitch_scale = 1.0 if timing_locked else maxf(pitch * randf_range(0.95, 1.05), 0.05)
 	pl.play(from)
 
 
@@ -172,16 +187,25 @@ static func loop_at(key: String, name: String, pos: Vector3, vol_db := 0.0, pitc
 		loop(key, name, vol_db + k, pitch, fade)
 
 
+# 桌面未显式预热时，第一声刺拳不应同步载入整套音效。单条读取共用已有的生成音、
+# 法诀回退与增益登记，网页的开机名单、播放类型和禁用生成音的整库合成路径保持不变。
+static var _desktop_partial := false
+
+
 ## 库里有没有这条（没有就现去 assets/audio/sfx/ 找，mp3 = 单次、ogg = 循环）
 static func has(name: String) -> bool:
 	if _bank.is_empty():
-		_build()
+		if OS.has_feature("web") or _no_gen:
+			_build()
+		else:
+			_desktop_partial = true
 	if _bank.has(name):
 		return _bank[name] != null
-	# PF-85：网页版开机只载一小撮，开机名单里其余的等第一次放到才读（仍走采样播放）；名单外的新音效走 _fetch（流式播放）
-	if web_lazy and (GEN.has(name) or FJ_SFX.has(name)):
+	if (web_lazy or _desktop_partial) and (GEN.has(name) or FJ_SFX.has(name)):
 		_load_web_stream(name)
-		return _bank.get(name) != null
+		# 桌面生成音缺件且没有占位时，旧版仍会查同名 ogg。网页与法诀保留原回退。
+		if not _desktop_partial or not GEN.has(name) or _bank.get(name) != null:
+			return _bank.get(name) != null
 	_bank[name] = _fetch(name)
 	return _bank[name] != null
 
@@ -328,7 +352,15 @@ static func _label_for_probe(st: AudioStream) -> void:
 
 ## 确保开机音效已备好，首次 play 也能走同一初始化路径。
 static func ensure() -> void:
-	if _bank.is_empty():
+	if _desktop_partial:
+		# 显式预热和音频自检仍要整套、原顺序。保留已播的资源引用让加载器复用，
+		# 同时隔离名单外的流，防止它们混入缺件时生成的占位音表。
+		var partial := _bank
+		_bank = {}
+		_desktop_partial = false
+		_build()
+		_bank.merge(partial, false)
+	elif _bank.is_empty():
 		_build()
 
 
@@ -350,6 +382,10 @@ static func startup_streams() -> Array:
 
 
 static func gen_stream(name: String) -> AudioStream:
+	# 传承界面绕过播放池取默认音时也只读这一条，避免将首拳的整库开销转移到第一次开页。
+	if not OS.has_feature("web") and not _no_gen and GEN.has(name):
+		has(name)
+		return _genned.get(name)
 	ensure()
 	# 暂停菜单等模块会绕过播放池取原版生成音效，也要能按名字首次加载。
 	if web_lazy and GEN.has(name):

@@ -1,7 +1,8 @@
 extends RefCounted
 ## 本地仍用真实 Player 预测导航；只用本轮已执行输入的坐标差修正，不把下行延迟当作回拉。
 
-const CITY_WRAP := 1920.0
+# 海岸模式跨过旧城边界也在同一平面，重连和远端插值不能再折返到另一岸。
+const CITY_WRAP := 0.0
 const SAMPLE_SECONDS := 0.05
 const HISTORY := 64
 const TOLERANCE := 0.05
@@ -13,6 +14,55 @@ const RISE_SLOTS := 10
 const RISE_WAIT := -2
 const LIVE := -1
 enum Mode { GROUND, FLY, FLY_FAST, DIVE, AIR, AIR_FAST, GROUND_FAST, TAKEOFF, DIVE_WIND, DODGE }
+
+# 预测节点只随旧金山、东京的联机地形存活。主场景在玩家前记录本帧起点，玩家移动后、
+# 地形扫掠前再取终点。这样不会把服务器校正、受击、复活或重连换位误当成自主位移。
+class Wall extends Node:
+	const BAND := 150.0
+	var low: Vector2
+	var high: Vector2
+	var frame := -1
+	var start: Vector3
+	var avatar: Player
+
+	static func install(level: Node, data: RefCounted) -> void:
+		var wall := Wall.new()
+		wall.name = "RoomWall"
+		wall.process_priority = 5
+		# 直接取关卡原有硬边和本包数据范围，旧金山远层不是以原点为中心的正方形。
+		var edge := float((level.get_script() as GDScript).get_script_constant_map()["EDGE"])
+		var lo: Vector2 = data.get("lo")
+		var hi: Vector2 = data.get("hi")
+		wall.low = lo + Vector2.ONE * edge
+		wall.high = hi - Vector2.ONE * edge
+		level.add_child(wall)
+
+	# 与 movement_budget.wallCost 互逆。只把越过缓冲起点的朝外分量折成实际路程。
+	# 单精度位置的两次写回各可能进半格，带内预留 0.25 毫米，避免满速拆帧后累计超额。
+	static func axis(a: float, b: float, lo: float, hi: float) -> float:
+		if a == b:
+			return b
+		var direction := 1.0 if b > a else -1.0
+		var edge := hi if direction > 0.0 else lo
+		var depth := BAND - (edge - b) * direction
+		if depth <= 0.0:
+			return b
+		var before := maxf(0.0, BAND - (edge - a) * direction)
+		var cost := depth + before * before / BAND
+		var actual := (sqrt(BAND * BAND + 4.0 * BAND * cost) - BAND) * 0.5
+		var distance := maxf(0.0, absf(b - a) - (depth - actual) - 0.00025)
+		return clampf(a + direction * distance, lo, hi)
+
+	func _process(_dt: float) -> void:
+		if frame != Engine.get_process_frames() or not is_instance_valid(avatar) or avatar.room_forced \
+				or not get_parent().is_processing():
+			return
+		frame = -1
+		var pos := avatar.global_position
+		var target := Vector3(axis(start.x, pos.x, low.x, high.x), pos.y, axis(start.z, pos.z, low.y, high.y))
+		if pos != target:
+			avatar.global_position = target
+
 
 var round_id := 0
 var wrap_period := 0.0
@@ -270,7 +320,7 @@ func _rise_slot(avatar: Player) -> int:
 	return RISE_WAIT
 
 
-# 所有英雄都使用 LIGHT。只调用原有姿态切换，绝不调用本地 press_attack / press_guard 判伤。
+# 所有英雄都使用 LIGHT。只调用原有姿态切换，绝不调用本地 press_attack 判伤。
 # 服务端在步末记录姿态，技能输入读取上一份完整记录。首个空战移动先单独交付，等本轮处理号再放行按键。
 func combat_enter(rid: int, transport: RefCounted, avatar: Player) -> bool:
 	if not _enabled or round_id != rid or transport == null or avatar.room_forced or avatar.dead or avatar.is_dashing() \
@@ -306,6 +356,14 @@ func step(dt: float, transport: RefCounted, avatar: Player) -> void:
 			change = _remaining
 		_apply(avatar, change)
 		_remaining -= change
+	# 由当前相机所绑定的真实地形找预测器，更新起点须晚于本帧的纠偏。没有节点的图保持原路程。
+	if is_instance_valid(avatar.cam) and avatar.cam.floor_fn.is_valid():
+		var terrain := avatar.cam.floor_fn.get_object() as Node
+		var wall := terrain.get_node_or_null(^"RoomWall") as Wall if terrain != null else null
+		if wall != null:
+			wall.frame = Engine.get_process_frames()
+			wall.start = avatar.global_position
+			wall.avatar = avatar
 	_interval -= dt
 	if entering_air and (avatar.st != Player.St.AIR or avatar.is_dashing()):
 		entering_air = false
@@ -546,6 +604,7 @@ class Drive extends RefCounted:
 	const M1 := preload("res://scripts/heroes/cg_m1.gd")
 	const Moves := preload("res://scripts/air_moves.gd")
 	const Hero := preload("res://scripts/hero_fx.gd")
+	const Sync := preload("res://scripts/net_v2/sync.gd")
 	# 选敌圈边上两端可能一个选到、一个没选到。差半米以内不抢先动，免得被拉回。
 	const RIM := 0.5
 	const BUFFER := 0.25
@@ -576,7 +635,7 @@ class Drive extends RefCounted:
 	var _branch := ""
 	var _queued_branch := ""
 	var _buffer_branch := ""
-	# 远目标先等真实松手。新握键不能在服务端还未决定点按或长按时借走冲刺速度。
+	# 远目标先等真实松手。房间还没分清点按和长按时，本机不能先冲出去。
 	var wait_melee := false
 	var _far := false
 	var _buffer := 0.0
@@ -587,6 +646,10 @@ class Drive extends RefCounted:
 	var _expect: Array = []            # 本机已经打出来、还没等到回执的段：[段, 时刻, 方向]
 	var _flurry := 0
 	var _flurry_t := 0.0
+	# 拳的蓄力重拳松手后先飞到目标身前，剩多久、多快。飞的路上招式时钟不走，和服务端 melee_chain 的 smash 是一对。
+	var _smash_t := 0.0
+	var _smash_spd := 78.0
+	var _smash_move := ""
 	var _n := 0
 	var _from := Vector3.ZERO
 	var _fwd := Vector3.FORWARD
@@ -633,7 +696,7 @@ class Drive extends RefCounted:
 	# 冲刺攻击接第三段，绕身接第四段。两种都沿用原表的后续，不按复用的显示序号推断。
 	static func branch_move(sword: bool, branch: String) -> String:
 		if branch.begins_with("sm_"):
-			return "cg_cs_" + branch.substr(3, 1) if sword else "fin_" + branch.substr(3)
+			return "cg_cs_" + branch.substr(3, 1) if sword else "fin_" + branch.substr(3)      # 拳和终结共用三份姿势
 		if branch.begins_with("fin_"):
 			return branch
 		if branch in ["j1", "j2", "j3"]:
@@ -651,7 +714,7 @@ class Drive extends RefCounted:
 			return
 		if _pursuit > 0:
 			stop()
-		if seq <= 0 or id < 40 or age < 0.0 or age > 3.0 or player.st != Player.St.AIR or player.dead \
+		if seq <= 0 or id < Sync.PLAYERS or age < 0.0 or age > 3.0 or player.st != Player.St.AIR or player.dead \
 				or player.room_forced or _daze > 0.0 or not same_birth.is_valid() or not same_birth.call(id, birth):
 			return
 		stop()
@@ -762,7 +825,7 @@ class Drive extends RefCounted:
 
 	# 只在本席已获服务端扣蓝、改招确认后执行侧闪。过了判定点不补传送，落点沿用原安全点校验。
 	func _flank_confirm(branch: String) -> void:
-		if branch in ["left", "right"] and _branch == branch and kind == Kind.COMBO and not _hit and _id >= 40:
+		if branch in ["left", "right"] and _branch == branch and kind == Kind.COMBO and not _hit and _id >= Sync.PLAYERS:
 			_flash(PI * 0.9 * (1.0 if branch == "right" else -1.0))
 
 	# 房间说这一段打出来了。本机早就打出来的返回真，不用再摆一遍；对不上就照房间的接着走。
@@ -939,6 +1002,7 @@ class Drive extends RefCounted:
 		_lock = false
 		_queued = false
 		_flurry = 0
+		_smash_t = 0.0
 		_anchor = Vector3.INF
 		_expect.append([stage, _clock, branch])
 		# 派生无普通三四段的闪身、乱舞和剑阵，否则本机提前越过实际近战位置。
@@ -960,6 +1024,14 @@ class Drive extends RefCounted:
 				_flurry_t = 0.0
 		_from = player.global_position
 		_fwd = _toward()
+		if not _sword and branch.begins_with("sm_") and _far_off() > 1.0:
+			var gap := _far_off()
+			_smash_t = minf(0.32, gap / 150.0) + 0.12
+			_smash_spd = clampf(gap / 0.12, 78.0, 150.0) if gap > 10.0 else 78.0
+			_smash_move = move
+			_play("f_rush")
+			Vfx.dash_start(player.center(), _fwd, Realm.line_color(player.realm), 1.0)
+			return
 		opened.emit(move, stage)
 
 	func _rush(dt: float) -> Vector3:
@@ -999,6 +1071,15 @@ class Drive extends RefCounted:
 					_flash(0.0)
 					_play(str(_row.get("seq", "f_idle")))
 			return Vector3.ZERO
+		if _smash_t > 0.0:
+			_smash_t -= dt
+			var to := _stick(_toward()) - player.global_position
+			if gone or to.length() < 0.9 or _smash_t <= 0.0:
+				_smash_t = 0.0
+				opened.emit(_smash_move, _stage)
+			else:
+				_t = 0.0
+				return to.normalized() * minf(_smash_spd, to.length() / maxf(dt, 0.001))
 		var hit := float(_row.get("hit", 0.1))
 		# 跨过判定时刻的那一帧先走完，下一帧再量够不够得着，接段也等量过再说。
 		if not _hit and _t - dt >= hit:
@@ -1010,7 +1091,7 @@ class Drive extends RefCounted:
 			_open(_next_stage(), true, _queued_branch)
 			_t = over
 			hit = float(_row.get("hit", 0.1))
-		elif _hit and _t >= float(_row.get("end", 0.5)) * ((0.75 if _branch.begins_with("fin_") else 0.8) if _lock else 1.0):
+		elif _hit and _t >= float(_row.get("end", 0.5)) * ((0.75 if _branch.begins_with("fin_") or not _sword and _branch.begins_with("sm_") else 0.8) if _lock else 1.0):
 			_link = _next_stage() if _can_continue() and (_branch == "" or not _awake) else 0
 			_link_t = Moves.LINK
 			kind = Kind.NONE
@@ -1021,7 +1102,7 @@ class Drive extends RefCounted:
 		if gone or _sword and _branch.begins_with("sm_"):
 			return Vector3.ZERO
 		var want := _stick(_toward())
-		# 苍鸿光刀原地释放，只有拳的蓄重回执允许冲到目标身前。
+		# 苍鸿光刀原地释放，只有拳的重拳贴着目标打。
 		if _branch.begins_with("sm_"):
 			return _arrive(want, hit - _t, 140.0, dt) if _t - dt < hit else Vector3.ZERO
 		# 终结从击飞方向的反侧贴近，判定后立即停步，不能再用普通连段的追击速度。

@@ -437,7 +437,7 @@ static func eyes(pos: Vector3, fwd: Vector3, aw: bool) -> void:
 
 # ---------- 雾影 / 残像（英雄网格拷一份）----------
 
-## 把 src 下所有可见的网格拷成一个静止的节点（带骨骼的按当前姿势烘）。keep_mat = 用原来的材质（雾影要像「你还站在那儿」）；
+## 把 src 下所有可见的网格拷成一个静止的节点（带骨骼的配一份照抄当前姿势的骨架）。keep_mat = 用原来的材质（雾影要像「你还站在那儿」）；
 ## 否则整体换成雾（mode 0）。overlay = 叠一层雾的描边（mode 1）。返回 [节点, 描边材质]
 static func ghost_copy(src: Node3D, aw: bool, keep_mat := true, overlay := true) -> Array:
 	if not ok() or src == null or not is_instance_valid(src):
@@ -445,6 +445,7 @@ static func ghost_copy(src: Node3D, aw: bool, keep_mat := true, overlay := true)
 	var g := Node3D.new()
 	Vfx.root.add_child(g)
 	g.global_transform = Transform3D(Basis.IDENTITY, src.global_position)
+	var skels := {}
 	var om: ShaderMaterial = mat(aw, 1) if overlay else null
 	var fill: ShaderMaterial = null if keep_mat else toon_mat(aw, false)      # 残像：赛璐璐平涂的剪影（不是半透明的雾色玻璃人）
 	for n in src.find_children("*", "MeshInstance3D", true, false):
@@ -462,7 +463,11 @@ static func ghost_copy(src: Node3D, aw: bool, keep_mat := true, overlay := true)
 			continue
 		var c := MeshInstance3D.new()
 		c.mesh = mi.mesh
-		if mi.skin != null and DisplayServer.get_name() != "headless":
+		var sk: Skeleton3D = _ghost_skel(mi, g, skels)
+		if sk != null:
+			c.skin = mi.skin
+			c.skeleton = NodePath("..")
+		elif mi.skin != null and DisplayServer.get_name() != "headless":
 			var baked := mi.bake_mesh_from_current_skeleton_pose()
 			if baked != null and baked.get_surface_count() > 0:
 				c.mesh = baked
@@ -478,9 +483,25 @@ static func ghost_copy(src: Node3D, aw: bool, keep_mat := true, overlay := true)
 		if om != null:
 			c.material_overlay = om
 		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		g.add_child(c)
+		(sk if sk != null else g).add_child(c)
 		c.global_transform = mi.global_transform
 	return [g, om]
+
+
+## 这块网格在拷贝里用的骨架（同一副只抄一次）；没骨架 / 关了 Vfx.ghost_skin 返回 null，照旧现烘。
+## 不烘是因为烘一次要等显卡把顶点读回来，一道十几毫秒（PF-184，和 vfx._ghost_node 同一个办法）
+static func _ghost_skel(mi: MeshInstance3D, g: Node3D, skels: Dictionary) -> Skeleton3D:
+	if mi.skin == null or not Vfx.ghost_skin:
+		return null
+	var src := mi.get_node_or_null(mi.skeleton) as Skeleton3D
+	if src == null:
+		return null
+	var sk: Skeleton3D = skels.get(src)
+	if sk == null:
+		sk = Vfx._ghost_skel(src, g)
+		sk.global_transform = src.global_transform
+		skels[src] = sk
+	return sk
 
 
 ## 鬼影残像（百鬼爪每一抓留一道）：赛璐璐剪影的拷贝，dur 秒崩掉
@@ -490,10 +511,9 @@ static func afterimage(src: Node3D, aw: bool, dur := 0.45) -> void:
 	if g == null:
 		return
 	var m0: ShaderMaterial = null
-	for c in g.get_children():
-		if c is MeshInstance3D:
-			m0 = (c as MeshInstance3D).material_override as ShaderMaterial
-			break
+	for c in g.find_children("*", "MeshInstance3D", true, false):      # 带骨架的那几块挂在骨架下面
+		m0 = (c as MeshInstance3D).material_override as ShaderMaterial
+		break
 	# 动漫风的残像（smear）：实心的薰衣草剪影 + 墨线，按噪声一块块崩掉（不渐隐）
 	var tw := g.create_tween()
 	if m0 != null:

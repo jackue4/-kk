@@ -1,13 +1,13 @@
 extends RefCounted
-## 上古传承（2026-11-26，通用果实框架）：常量表——品阶、类型、48 枚名录、启灵概率与保底、炼化、熟练度、局内掉落。
+## 上古传承（2026-11-26，通用果实框架）：常量表——品阶、类型、名录、启灵价格与概率、觉醒要几份、熟练度。
 ## 设计与接口约定：_tasks/inherit/DESIGN.md（§九 的名字别改）。存档读写在 inherit_store.gd。
 ## 这个文件不 preload 任何脚本（raid_profile.gd / inherit_store.gd / UI / 局内都能放心 preload 它，不成环）；
 ## 传承的技能表在各自的 def 脚本里（化龙 = scripts/heroes/def_dragon.gd 的 DEF），用到时才 load（get_def），名录本身不拖资源。
 ## 名录由 _tasks/inherit/roster.json 生成（49 枚：凡 12 / 灵 13 / 玄 11 / 天 8 / 神 4 / 帝 1）；def 为空 = 未开放
-## （卡面照常显示、能抽到、能收藏、能攒觉醒、能当融合材料，但不能装配）。
+## （图鉴里照常显示，但抽不到、掉不出、不能绑定）。
 ## 故意不写 class_name：用 preload 引用。
 
-# ---------- 品阶（下标和 raid_data.gd 的 TIER_COLORS / roll_tier 对齐：碎片按地区掉落档位直接用）----------
+# ---------- 品阶（下标和 raid_data.gd 的 TIER_COLORS 对齐）----------
 ## col = 主色（卡缘辉光、品阶章、粒子），col2 = 副色（渐变 / 流光的另一头），fx = 卡面着色器的版本（小丑牌的 edition 概念）。
 ## 色相沿用 Data.TIER_COLORS（灰 / 绿 / 蓝 / 紫 / 金），饱和度和亮度拉高，够卡片发光用。
 const TIERS := [
@@ -16,8 +16,8 @@ const TIERS := [
 	{"name": "玄阶", "short": "玄", "col": Color(0.22, 0.6, 1.0), "col2": Color(0.56, 0.9, 1.0), "fx": "foil"},
 	{"name": "天阶", "short": "天", "col": Color(0.8, 0.34, 1.0), "col2": Color(1.0, 0.4, 0.82), "fx": "holo"},
 	{"name": "神阶", "short": "神", "col": Color(1.0, 0.76, 0.18), "col2": Color(1.0, 0.34, 0.12), "fx": "poly"},
-	# 2026-12-07 帝阶（神阶之上，白金 + 棱彩）：只有「雷神宙斯」一枚；不进启灵池（ODDS 故意只有 5 项）、局内不掉帝阶碎片（SHARD_TIER 故意只有 5 列），
-	# 来源 = 神阶融合（FUSE_COST[4]）/ 帝阶碎片合成。设计见 _tasks/inherit/leishen_zeus/DESIGN.md
+	# 2026-12-07 帝阶（神阶之上，白金 + 棱彩）：只有「雷神宙斯」一枚，暂未开放：不进启灵池（ODDS 故意只有 5 项），任何来源都不给。
+	# 设计见 _tasks/inherit/leishen_zeus/DESIGN.md
 	{"name": "帝阶", "short": "帝", "col": Color(0.84, 0.96, 1.0), "col2": Color(1.0, 0.52, 0.92), "fx": "prism"},
 ]
 ## 启灵（抽卡）能出的最高品阶：定向 / 保底 / 卷轴图集都认它（别再拿 TIERS.size() - 1 当「神阶」）
@@ -81,7 +81,7 @@ const ROSTER := [
 	{"id": "leishen_zeus", "name": "雷神宙斯", "sub": "神王雷霆", "tier": 5, "type": "elem", "icon": "res://assets/inherit/icons/leishen_zeus.png", "def": ""},   # 帝阶 01（2026-12-07）
 ]
 
-## 新档自带、已是本命的那枚（见 STARTER）
+## 新档自带、已是本命的那枚（没有备份）
 const STARTER_ID := "hualong"
 
 # ---------- 启灵（抽卡）----------
@@ -97,42 +97,17 @@ const SOFT_STEP := 3.0
 const TEN := 10             # 十连：一次最多抽 10，十连里保底一个玄阶以上
 const TEN_MIN_TIER := 2
 const FIRST_MIN_TIER := 3   # 新手：有生以来第一抽必出天阶以上
-## 材料（不占背包格，单独记账）
-const MATS := [["shougu", "兽骨"], ["lingjing", "灵晶"], ["guhun", "古魂"]]
-const DRAW_COST := {"shougu": 24, "lingjing": 6}     # 一抽（§十四：原 8 + 2；每小时约 2.5 抽，灵晶卡着）
-const BOOST_MAT := "guhun"                           # 每抽可再放一个 = 这一抽「天灵加持」：不出凡阶，其余按比例放大
-## 材料 / 碎片的图标（素材工作者生成；没有时 mat_tex / shard_tex 返回 null，界面自己兜底）
-const MAT_ICON := {"shougu": "res://assets/inherit/mats/shougu.png", "lingjing": "res://assets/inherit/mats/lingjing.png",
-		"guhun": "res://assets/inherit/mats/guhun.png"}
-const SHARD_ICON := "res://assets/inherit/mats/shard.png"     # 白 / 中性晶片，引擎按品阶染色（TIERS[t].col）
-## 定向（fix 轮补的）：抽中神阶时，装配中的那枚神阶（能用、觉醒没满 4/4）有 RATE_UP 的概率直接是它，否则照常在神阶里平均
-## （也可能还是它：合起来 0.35 + 0.65 / 4 ≈ 51%）。品阶概率不变（概率公示照写）；为的是 47 枚还没开放，抽到神阶却是用不了的那几枚太伤人、
-## 化龙觉醒满原来要二十多小时（review_econ_sim：真人节奏约 12 小时、p90 15 小时）
+## 一抽几星钻、服务端存档格式号、每级觉醒花多少觉醒碎片（和服务端 inherit_rules_data.ts 同表，经 PF-44 对照）
+const PULL_PRICE := 100
+const STATE_V := 6
+const AWAKEN := [[60, 120, 180, 240], [100, 200, 300, 400], [150, 300, 450, 600], [200, 400, 600, 800], [200, 400, 600, 800], [200, 400, 600, 800]]
+## 定向：抽中神阶时，本命是神阶的话有这个概率直接是它。已开放的神阶不到两枚时没有意义，不生效也不公示
 const RATE_UP := 0.35
-## 哪里来（点顶栏数量牌 / 材料不够时的提示）
-const MAT_SRC := {"shougu": "大世界普通怪 / 精英 / 搜点掉落", "lingjing": "精英 / Boss / 宝箱 / AI 修士掉落",
-		"guhun": "巢穴 Boss 必掉 · 游荡 Boss / AI 修士偶尔掉"}
-const SHARD_SRC := "大世界打怪常掉（普通怪十几只就见一堆、精英必掉、首领一掉几十片）· 高阶碎片稀有，越往后的地区越常见"
-
-# ---------- 炼化 ----------
-## 2026-11-30 §十八（用户：「合成碎片怎么都变成一种了，还是要分品质的，这样才有意思……不同品质碎片掉落概率也不同」）：
-## 碎片回到五阶（凡 / 灵 / 玄 / 天 / 神 碎片各自记账、各自的掉率，见下面 SHARD_TIER）。合成一份指定的传承花**它那一阶**的碎片；
-## 分解一份得本阶碎片 ≈ 合成价一成（「分解 → 合成」刷不出指定传承）；五合一的份数随品阶变多（FUSE_COST[t] 份 t 阶 → 随机一份 t+1 阶）。
-## 数见 _tasks/inherit/econ_model.py（§十四 的稀缺度目标不变：随机神阶 ≥ 20 小时、指定神阶终局约 56 小时 / 草原 250 小时以上）
-## 2026-12-08 §二十五（用户：「掉落率提高，但是需要合成的碎片增加，这样玩家才有驱动，觉得东西好拿，有欲望继续大世界杀怪」）：
-## 碎片掉得约 10 倍多（DROPS 的 shard），合成 / 分解价同样 ×SHARD_K —— 攒一份指定传承的时间基本不变；老存档的碎片余额一次 ×SHARD_K（inherit_store v5）
-const SHARD_K := 10                              # §二十五 碎片的量级倍数（掉落 / 合成价 / 分解价 / 老档余额都按它放大）
-const SHARD_NAME := "传承碎片"                    # 总称（不分阶的地方）；各阶 = shard_name(t)「玄阶碎片」
-const SYNTH_COST := [200, 250, 300, 400, 500, 800]     # 花本阶碎片合成一份指定的传承（凡 200 / 灵 250 / 玄 300 / 天 400 / 神 500 / 帝 800 个；§十八 的 ×SHARD_K）
-const DUP_SHARDS := [20, 20, 30, 40, 50, 80]           # 分解一份（从份数 cnt 里取）得本阶碎片（约合成价一成；帝阶碎片只有分解帝阶这一个来源）
-const FUSE_COST := [5, 6, 8, 20, 3]              # 凡 → 灵 5 份、灵 → 玄 6、玄 → 天 8、天 → 神 20、神 → 帝 3（帝阶不能再融合）
-const FUSE_N := 5                                # 老名字：最少的那档（凡阶）；按品阶用 fuse_n(t)
-## 老存档折算（只折一次，inherit_store._normalize）：
-## v3 的统一碎片（"shard": n，§十四）按价值全折成凡阶碎片（统一价凡阶 30 → 本阶价 200），不凭空变出高阶碎片；
-## v2 的分阶碎片（"shards": [凡, 灵, 玄, 天, 神]，老价 20 / 30 / 50 / 80 / 100）留着、按本阶价值折（× 新价 / 老价），向下取整
-## （§二十五 起新价是 ×SHARD_K 的那套，所以这两个折算率也含 ×SHARD_K：老档够合成一份的，折完还是刚好一份）
-const SHARD_UNI_TO_FAN := 200.0 / 30.0
-const SHARD_V2_RATE := [200.0 / 20.0, 250.0 / 30.0, 300.0 / 50.0, 400.0 / 80.0, 500.0 / 100.0, 10.0]
+## UI-01：喂掉一份换多少熟练度，按品阶。和服务端 inherit_rules_data.ts 同表
+const COPY_XP := [400, 800, 2400, 8000, 8000, 8000]
+## 各品阶从哪儿得，按 Econ.COPIES 的权重写：只有抽传承出神阶，首领不出凡阶，搜点最高到玄阶
+const SOURCES := ["抽传承 / 探索 / 任务 / 都市计划", "抽传承 / 探索 / 首领 / 都市计划", "抽传承 / 探索 / 首领 / 都市计划", "抽传承 / 首领 / 都市计划", "抽传承"]
+const NOT_OPEN := "暂未开放"
 
 # ---------- 网页版默认（2026-12-07 用户：「网页端部署也要常驻雷神，满级，永久时间」）----------
 ## JC-069：页面启动不能给正式账号加库存或重绑本命。只允许离线开发者显式使用自检参数。
@@ -164,58 +139,23 @@ const EXP_K := 10.0
 const BOSS_EXP_MULT := 2.0         # Boss 的 xp_k 是 14 → 140，再 ×2 = 280
 const SUPPRESS_EXP := 0.25
 
-## 新档 / 老存档第一次读到传承时的见面礼「仙缘」（够一次十连）；化龙 Lv1、觉醒 0/4。
-## 2026-11-27 §十四：化龙直接就是本命传承（bound），不再送份数（cnt = 0）
-const STARTER := {"mats": {"shougu": 240, "lingjing": 60, "guhun": 1}, "cnt": 0}
-
 # ---------- 本命传承 / 份数（2026-11-27 §十四，照 Blox Fruits）----------
-## cnt = 手里存着的传承灵丹份数。「吃下」= 花一份，把这枚绑成本命传承（存档 bound）：之后化龙不限次数、只看冷却，身死 / 下线都不丢；
-## 吃另一枚 = 替换本命（旧的能力没了，要换回来得再花它一份）。perm = 永久（付费，以后做）：随时切成本命、不花份数。
-## 份数的用途：吃下（绑定）/ 重复得到 → 觉醒下一招 / 五合一 / 分解。本命那枚不再「留一份备用」（能力已经绑定，不靠份数）。
-## 熟练 / 觉醒按传承分开保存（换回来还在）；RESET_ON_SWAP = true 就照 Blox 狠一点：被替换下去的那枚熟练 / 觉醒清零
+## cnt = 手里存着的份数。绑定 = 花一份，把这枚变成本命传承（存档 bound）：之后化形不限次数、只看冷却，身死 / 下线都不丢；
+## 换另一枚 = 替换本命，旧的那份不退，要换回来得再花它一份。新号自带绑好的化龙，没有备份。
+## 熟练 / 觉醒按传承分开保存（换回来还在）；RESET_ON_SWAP = true 时被替换下去的那枚清零
 const RESET_ON_SWAP := false
-const KEEP_ONE := 0                     # 老名字：§十三「装配中留一份」作废
 const MAX_CNT := 9999                   # 份数上限（防坏档 / 刷出天文数字）
-const EMPTY_HINT := "尚无本命传承 · 去图鉴吃下一枚"     # 没有本命传承时按果键的提示（§十三「份数用尽」作废）
-const KEEP_HINT := "留一份备用"                  # 老名字（§十三）；§十四 起没人用
 const BIND_HINT := "将替换当前本命"             # bind(id) 没带 force、要替换别的本命时的拒绝文本（界面确认后带 force 再调）
 const BOUND_HINT := "已是本命传承"
-const NO_COPY_HINT := "没有这枚传承的灵丹 · 启灵或碎片合成可得"
-## 局内掉落的材料色（地上的图标光晕 / 脚下光圈、拾取提示的字色）：兽骨骨白、灵晶冰蓝、古魂幽紫；碎片用品阶色 TIERS[t].col
-const MAT_COL := {"shougu": Color(0.98, 0.86, 0.62), "lingjing": Color(0.45, 0.9, 1.0), "guhun": Color(0.8, 0.5, 1.0)}
+const NO_COPY_HINT := "份数用完了，再弄一份才能带上"
 
-# ---------- 局内掉落（raid_manager 用；材料 / 碎片不占背包格）----------
-## 来源 → {"mats": [[材料, 概率, 最少, 最多] …], "shard": [概率, 最少, 最多]}（老写法 [概率, 个数] = 最少 = 最多，照样认；期望见 shard_avg）。
-## 碎片（§十八 五阶）：掉一次 = 「个数」个碎片，**每个各掷一次品阶**（按地区 SHARD_TIER；传承自己的表，不借法宝的 Data.roll_tier——那张终局 74% 顶阶太松），
-## 同阶的合成一堆（Boss 的 40 个可能是 28 凡 + 9 灵 + 3 玄 = 三堆）。
-## 数是 _tasks/inherit/econ_model.py 对的（每小时：兽骨约 66、灵晶约 15、古魂约 0.84 → 约 2.5 抽；碎片约 253 个，品阶按地区分）。
-## §二十五（12-08）碎片 ×约 10：普通怪 0.8% ×1 → 6% ×1~2（十几只就见一堆）、精英 25% ×1 → 必掉 2~3、游荡 Boss 3 → 30、巢穴 Boss 4 → 40、AI 修士 50% ×1 → 必掉 4~6
-const DROPS := {
-	"mob": {"mats": [["shougu", 0.014, 1, 2], ["lingjing", 0.0035, 1, 1]], "shard": [0.06, 1, 2]},
-	"elite": {"mats": [["shougu", 1.0, 1, 1], ["lingjing", 0.12, 1, 1]], "shard": [1.0, 2, 3]},
-	"field_elite": {"mats": [["shougu", 1.0, 2, 3], ["lingjing", 0.6, 1, 1], ["guhun", 0.06, 1, 1]], "shard": [1.0, 10, 12]},      # 2026-12-16 野外精英
-	"boss_wander": {"mats": [["shougu", 1.0, 4, 4], ["lingjing", 1.0, 2, 2], ["guhun", 0.25, 1, 1]], "shard": [1.0, 30, 30]},
-	"boss_lair": {"mats": [["shougu", 1.0, 5, 5], ["lingjing", 1.0, 3, 3], ["guhun", 0.5, 1, 1]], "shard": [1.0, 40, 40]},
-	"rival": {"mats": [["lingjing", 0.35, 1, 1], ["guhun", 0.03, 1, 1]], "shard": [1.0, 4, 6]},
-	"site": {"mats": [["shougu", 0.15, 2, 2], ["lingjing", 0.1, 1, 1]], "shard": [0.0, 0]},
-	"chest": {"mats": [["lingjing", 0.25, 1, 1]], "shard": [0.0, 0]},
-}
-## 各地区碎片品阶的权重（%，凡 灵 玄 天 神；下标 = Data.REGIONS：木兰草原 / 黄枫谷 / 血色禁地 / 云梦山 / 坠魔谷）：
-## 高阶哪儿都稀有、越往后略多（神阶 0.8% → 3.5%：草原约 5 小时见一片、坠魔谷约 70 分钟一片）
-const SHARD_TIER := [
-	[69.5, 22.0, 6.5, 1.2, 0.8],
-	[62.8, 25.0, 9.0, 2.0, 1.2],
-	[56.2, 27.0, 12.0, 3.0, 1.8],
-	[50.1, 28.0, 15.0, 4.3, 2.6],
-	[44.0, 29.0, 18.0, 5.5, 3.5],
-]
-const DEATH_KEEP := 0.5            # 身死：局内拿到的材料 / 碎片保留一半（向下取整；古魂、天 / 神阶碎片向上取整）；撤离全收。熟练经验两种都全收
-## 局内拾取的物品种类（_take 里提前分支直接记账，不占格）
-const KIND_MAT := "inh_mat"
-const KIND_SHARD := "inh_shard"
+## 局内捡到的一份传承：不占背包格，撤离才归自己
+const KIND_COPY := "inh_copy"
 
 static var _idx := {}          # id → ROSTER 下标
 static var _def_cache := {}    # id → DEF（get_def 第一次用到时才 load）
+static var _path_cache := {}   # id → def 脚本路径（"" = 未开放）
+static var _released: Array = []   # 品阶 → 已开放的 id
 
 
 # ---------- 名录查询 ----------
@@ -296,34 +236,6 @@ static func tier_col(t: int) -> Color:
 	return TIERS[clampi(t, 0, TIERS.size() - 1)]["col"]
 
 
-static func mat_name(k: String) -> String:
-	for m: Array in MATS:
-		if m[0] == k:
-			return str(m[1])
-	return ""
-
-
-## 碎片名（§十八 五阶）：t = 0..4 →「玄阶碎片」；-1 / 越界 → 总称「传承碎片」
-static func shard_name(t := -1) -> String:
-	if t >= 0 and t < TIERS.size():
-		return "%s碎片" % tier_name(t)
-	return SHARD_NAME
-
-
-## 碎片 / 材料的数写在界面上（§二十五 碎片 ×10 后常见三四位数）：9999 以内照写，上万才缩成 12.3k / 123k（往下取：39990 别写成 40k，看着像够了）
-static func short_n(n: int) -> String:
-	if n < 10000:
-		return str(n)
-	if n < 100000:
-		return "%d.%dk" % [n / 1000, (n % 1000) / 100]
-	return "%dk" % (n / 1000)
-
-
-## 五合一：t 阶要几份（凡 5 / 灵 6 / 玄 8 / 天 20）；神阶 / 越界 → 0（不能融合）
-static func fuse_n(t: int) -> int:
-	return int(FUSE_COST[t]) if t >= 0 and t < FUSE_COST.size() else 0
-
-
 ## 图标贴图（导入过的 png；找不到返回 null）
 static func tex(id: String) -> Texture2D:
 	var p := str(entry(id).get("icon", ""))
@@ -340,60 +252,26 @@ static func tex_hd(id: String) -> Texture2D:
 	return tex(id)
 
 
-static func mat_tex(k: String) -> Texture2D:
-	var p := str(MAT_ICON.get(k, ""))
-	return load(p) as Texture2D if p != "" and ResourceLoader.exists(p) else null
-
-
-static func shard_tex() -> Texture2D:
-	return load(SHARD_ICON) as Texture2D if ResourceLoader.exists(SHARD_ICON) else null
-
-
-## 碎片在界面上的图标（顶栏 / 合成按钮 / 飞向数量牌的那一颗）：t = 0..4 → 本阶上好色的 mats/shard_<t>.png（§十八）；
-## -1 = 不分阶的总称（紫晶片，§十四 统一碎片时的那张）
-const SHARD_ICON_UNI := "res://assets/inherit/mats/shard_3.png"
-const SHARD_COL := Color(0.86, 0.6, 1.0)
-static func shard_icon(t := -1) -> Texture2D:
-	if t >= 0 and t < TIERS.size():
-		var st: Array = shard_tex_tier(t)
-		if st[0] != null:
-			return st[0]
-	return load(SHARD_ICON_UNI) as Texture2D if ResourceLoader.exists(SHARD_ICON_UNI) else shard_tex()
-
-
-## 碎片的字色（数量牌 / 提示）：本阶色往白里提一点（凡阶本来就是素灰）；-1 = 总称的紫
-static func shard_col(t := -1) -> Color:
-	if t >= 0 and t < TIERS.size():
-		return tier_col(t).lerp(Color.WHITE, 0.35)
-	return SHARD_COL.lerp(Color.WHITE, 0.45)
-
-
-## 某品阶的碎片图标：有按品阶上好色的 mats/shard_<t>.png 就用它（tinted = true），没有退回白晶片 shard.png（调用方自己按 tier_col 染色）。
-## 返回 [Texture2D 或 null, 已染色]
-static func shard_tex_tier(t: int) -> Array:
-	var p := "res://assets/inherit/mats/shard_%d.png" % clampi(t, 0, TIERS.size() - 1)
-	if ResourceLoader.exists(p):
-		return [load(p) as Texture2D, true]
-	return [shard_tex(), false]
-
-
-## 材料色（MAT_COL；不认识的给暖白）
-static func mat_col(k: String) -> Color:
-	return MAT_COL.get(k, Color(0.95, 0.85, 0.6))
-
-
 # ---------- 技能（从 def 读）----------
+
+## 这枚的 def 脚本在哪；没有 = 未开放。只看文件在不在，不载入。
+## 名录里没写 def 的按约定路径找 scripts/inherit/<id>/def_<id>.gd（批量做传承，新传承不用改名录）
+static func def_path(id: String) -> String:
+	if not _path_cache.has(id):
+		var p := str(entry(id).get("def", ""))
+		if p == "" and has(id):
+			p = conv_path(id, "def")
+		_path_cache[id] = p if p != "" and ResourceLoader.exists(p) else ""
+	return _path_cache[id]
+
 
 ## 传承的 def（DEF 字典：name / dur / cd / weak / moves / skills / touch …）；未开放 / 不认识 / 载不进来 → {}
 static func get_def(id: String) -> Dictionary:
 	if _def_cache.has(id):
 		return _def_cache[id]
 	var out := {}
-	var p := str(entry(id).get("def", ""))
-	# 2026-12-02 批量做传承（.claude/skills/inherit-forge）：名录里没写 def 的，按约定路径找 scripts/inherit/<id>/def_<id>.gd —— 新传承不用改这张表
-	if p == "" and has(id):
-		p = conv_path(id, "def")
-	if p != "" and ResourceLoader.exists(p):
+	var p := def_path(id)
+	if p != "":
 		var s: Variant = load(p)
 		if s is GDScript:
 			var c: Dictionary = (s as GDScript).get_script_constant_map()
@@ -418,9 +296,38 @@ static func fx_range(id: String) -> Array:
 	return [FX_BASE + FX_SPAN * i, FX_BASE + FX_SPAN * i + FX_SPAN - 1]
 
 
-## 能装配 / 能用（有 def 且载得进来）
+## 已经开放、能绑定（有 def 脚本）。图鉴一次要问全名录，只查路径不载脚本，网页上开页不卡
 static func playable(id: String) -> bool:
-	return not get_def(id).is_empty()
+	return def_path(id) != ""
+
+
+## 某品阶已经开放的传承，不要改返回的数组。抽卡、掉落和任务只从这里出；帝阶（雷神）还没有获得途径，不算
+static func released_ids(t: int) -> Array:
+	if _released.is_empty():
+		for tt in DRAW_TOP + 1:
+			_released.append(ids_by_tier(tt).filter(playable))
+	return _released[t] if t >= 0 and t < _released.size() else []
+
+
+## 这枚现在有没有获得途径（雷神能用，但没有任何来源会给）
+static func obtainable(id: String) -> bool:
+	return released_ids(tier_of(id)).has(id)
+
+
+## 这枚从哪儿得（图鉴 / 养成的提示）
+static func source_text(id: String) -> String:
+	return SOURCES[tier_of(id)] if obtainable(id) else NOT_OPEN
+
+
+## 从 aw 级再觉醒一级要多少觉醒碎片，满了是 0。只看品阶和级数，和份数无关
+static func awaken_cost(id: String, aw: int) -> int:
+	var costs: Array = AWAKEN[clampi(tier_of(id), 0, APEX_TIER)]
+	return int(costs[aw]) if aw >= 0 and aw < costs.size() else 0
+
+
+## 地上的一份传承（raid_pickup / 背包提示 / 结算图标用）
+static func copy_item(id: String) -> Dictionary:
+	return {"kind": KIND_COPY, "id": id, "name": name_of(id), "tier": tier_of(id), "n": 1, "value": 0}
 
 
 ## 第 i 个技能（0..3 = E Z Q R）的解锁等级：def 的 "unlock" 覆盖默认 UNLOCK
@@ -433,9 +340,9 @@ static func unlock_of(id: String, i: int) -> int:
 	return int(UNLOCK[i])
 
 
-## 图鉴 / 养成右栏一行：{key, name, awake_name, desc, awake, cd, finisher, unlock, open}；未开放的 name = 「技能待参悟」
+## 图鉴 / 养成右栏一行：{key, name, awake_name, desc, awake, cd, finisher, unlock, open}；未开放的 name = 「技能未公布」
 static func skill_row(id: String, i: int) -> Dictionary:
-	var row := {"key": SKILL_KEYS[clampi(i, 0, 3)], "name": "技能待参悟", "awake_name": "", "desc": "", "awake": "", "cd": 0.0,
+	var row := {"key": SKILL_KEYS[clampi(i, 0, 3)], "name": "技能未公布", "awake_name": "", "desc": "", "awake": "", "cd": 0.0,
 			"finisher": false, "unlock": unlock_of(id, i), "open": false}
 	var sk: Variant = get_def(id).get("skills")
 	if sk is Array and i >= 0 and i < (sk as Array).size() and (sk as Array)[i] is Dictionary:
@@ -479,95 +386,6 @@ static func kill_exp(xp_k: float, boss := false, suppressed := false) -> int:
 	if suppressed:
 		v *= SUPPRESS_EXP
 	return int(round(v))
-
-
-# ---------- 局内掉落 ----------
-
-## 按来源掷一次：返回 {"shougu": n, "lingjing": n, "guhun": n, "shards": [凡, 灵, 玄, 天, 神], "shard": 碎片总数}，只含 > 0 的项。
-## ri = 地区（碎片每个各掷一次品阶，按 SHARD_TIER[ri]）
-static func roll_drop(src: String, rng: RandomNumberGenerator, ri := 0) -> Dictionary:
-	var out := {}
-	var d: Dictionary = DROPS.get(src, {})
-	if d.is_empty() or rng == null:
-		return out
-	for m: Array in d.get("mats", []):
-		if rng.randf() < float(m[1]):
-			var n := rng.randi_range(int(m[2]), int(m[3]))
-			if n > 0:
-				out[m[0]] = int(out.get(m[0], 0)) + n
-	var sh: Array = d.get("shard", [0.0, 0])
-	var lo := int(sh[1]) if sh.size() > 1 else 0
-	var hi := maxi(int(sh[2]), lo) if sh.size() > 2 else lo
-	if hi > 0 and rng.randf() < float(sh[0]):
-		var k := rng.randi_range(lo, hi) if hi > lo else lo
-		if k > 0:
-			var arr := [0, 0, 0, 0, 0]
-			for i in k:
-				arr[roll_shard_tier(ri, rng)] += 1
-			out["shards"] = arr
-			out["shard"] = k
-	return out
-
-
-## 某来源掉一次（含没掉的）平均几个碎片 = 概率 × (最少 + 最多) / 2（econ / sim / 走查用，§二十五 起 DROPS 的 shard 可以是 [概率, 最少, 最多]）
-static func shard_avg(src: String) -> float:
-	var sh: Array = (DROPS.get(src, {}) as Dictionary).get("shard", [0.0, 0])
-	var lo := float(sh[1]) if sh.size() > 1 else 0.0
-	var hi := maxf(float(sh[2]), lo) if sh.size() > 2 else lo
-	return float(sh[0]) * (lo + hi) * 0.5
-
-
-## 一个碎片的品阶（0..4，按地区 SHARD_TIER 的权重）
-static func roll_shard_tier(ri: int, rng: RandomNumberGenerator) -> int:
-	var w: Array = SHARD_TIER[clampi(ri, 0, SHARD_TIER.size() - 1)]
-	var s := 0.0
-	for x: float in w:
-		s += x
-	var r := rng.randf() * s
-	for g in w.size():
-		r -= float(w[g])
-		if r < 0.0:
-			return g
-	return 0
-
-
-## 某地区掉的碎片里 t 阶占多少（0..1；econ / sim / 概率公示用）
-static func shard_share(ri: int, t: int) -> float:
-	var w: Array = SHARD_TIER[clampi(ri, 0, SHARD_TIER.size() - 1)]
-	var s := 0.0
-	for x: float in w:
-		s += x
-	return float(w[t]) / s if s > 0.0 and t >= 0 and t < w.size() else 0.0
-
-
-## 局内地上 / 宝箱里的物品（{kind, id / tier, name, n, value}；value 0 = 不算进带出价值）
-static func mat_item(k: String, n: int) -> Dictionary:
-	return {"kind": KIND_MAT, "id": k, "name": mat_name(k), "tier": 0, "n": maxi(n, 1), "value": 0}
-
-
-## 一堆碎片：t = 品阶（§十八 各阶各自记账；图标 / 光圈也按它），n = 个数
-static func shard_item(t: int, n: int) -> Dictionary:
-	var tt := clampi(t, 0, TIERS.size() - 1)
-	return {"kind": KIND_SHARD, "tier": tt, "name": shard_name(tt), "n": maxi(n, 1), "value": 0}
-
-
-## 身死时保留几个（向下取整，至少 0）
-static func death_keep(n: int) -> int:
-	return maxi(int(floor(float(maxi(n, 0)) * DEATH_KEEP)), 0)
-
-
-## 身死时某种材料保留几个：兽骨 / 灵晶照 death_keep 向下取整；古魂最稀（一小时两三个、多半一次只带着一个）→ 向上取整（带一个死了也不丢）
-static func death_keep_mat(k: String, n: int) -> int:
-	if k == BOOST_MAT:
-		return maxi(int(ceil(float(maxi(n, 0)) * DEATH_KEEP)), 0)
-	return death_keep(n)
-
-
-## 身死时某阶碎片保留几个：凡 / 灵 / 玄照 death_keep 向下取整；天 / 神阶碎片最稀 → 向上取整（带一片死了也不丢；§二十五 碎片 ×10 后照旧，单数时只多留半片）
-static func death_keep_shard(t: int, n: int) -> int:
-	if t >= 3:
-		return maxi(int(ceil(float(maxi(n, 0)) * DEATH_KEEP)), 0)
-	return death_keep(n)
 
 
 ## 第 i 个技能的键字（图鉴的技能行 / 养成环上的觉醒珠 / 养成的解锁路线都用这一个，和局内按钮同一条规则）：

@@ -13,8 +13,6 @@ const STEPS := [
 	{"name": "z_hunt", "do": "skill", "slot": 1, "hold": 0.8, "dist": 10.0, "a_dy": 12.0, "expect": "hit", "u": 0.76, "form": true, "wait": 2.6},
 	# 枭影能躲：起扑落点定死、只修正 2 米 —— 0.1 秒横闪就空
 	{"name": "z_blink", "do": "skill", "slot": 1, "hold": 0.1, "dist": 10.0, "a_dy": 15.0, "b": "blink", "b_at": 0.1, "expect": "miss", "fx": [4]},
-	# 护体挡扑（同高、正面）
-	{"name": "z_guard", "do": "skill", "slot": 1, "dist": 10.0, "b": "guard", "expect": "block", "u": 0.5},
 	# E 风翼：锥形风刃、往外推；拉开 10 米就够不着。
 	# 推多远：击退 9 打真人是轻硬直（_push 每秒衰减 30、0.3 秒推完）≈ 9² / 60 = 1.35 米，单跑实测 1.4 米 —— 判 ≥ 1.0（原来写的 2.0 是按木桩估的，真人推不到）
 	{"name": "e", "do": "skill", "slot": 0, "dist": 7.0, "expect": "hit", "u": 0.55, "disp": 1.0, "fx": [2]},

@@ -1,7 +1,7 @@
 extends Node3D
 ## 涩谷远景地标（CE-01）：
-##   · 东京铁塔：真实在涩谷正东约 4 公里。做成「跟着镜头的天际线剪影」：位置 = 镜头 + 正东方向 × D，整体缩成 D / 1500，永远在同一个方位、同一个视角大小
-##     （不是世界里的物体，所以循环世界、邻格复制体都不用管；楼挡得住它，雾不影响它，颜色往地平线的雾色拉一点）。数据 / 尺寸参考 `_tasks/worlds/tokyo_tower`（333 米、大展望台 150、特别展望台 250）。
+##   · 东京铁塔。晴湾模式按地形表将塔基放在东岬观景平台上。不开海岸时沿用原分区的环形天际线。
+##     尺寸参考 _tasks/worlds/tokyo_tower，塔高 333 米，两层展望台分置于 150、250 米。
 ##   · 涩谷 Sky 塔：涩谷 Scramble Square（楼顶 219 米）楼顶竖一道细光柱，全城任何地方抬头都找得到（异环的「一座最高的塔当全城罗盘」）。
 ## 一张小着色器 shaders/city_ext/ce_far.gdshader（unshaded + fog_disabled）；光柱走分区共用的 ce_surf 材质。故意不写 class_name。
 
@@ -19,9 +19,12 @@ var mat: ShaderMaterial
 var tower: MeshInstance3D
 var _t := 0.0
 var dist := 2000.0
+var _anchored := false
+var _view_far := 0.
 
 
-func setup(lv: Node3D, kit: RefCounted, d: RefCounted) -> void:
+## ready = 现成网格库（city_baked.gd），给了就不现拼铁塔，光柱由 ce_build 从同一个库里放
+func setup(lv: Node3D, kit: RefCounted, d: RefCounted, ready: RefCounted = null) -> void:
 	level = lv
 	name = "CeFar"
 	mat = ShaderMaterial.new()
@@ -29,11 +32,12 @@ func setup(lv: Node3D, kit: RefCounted, d: RefCounted) -> void:
 	mat.set_shader_parameter("srgb_in", RenderingServer.get_current_rendering_method() != "gl_compatibility")
 	tower = MeshInstance3D.new()
 	tower.name = "TokyoTower"
-	tower.mesh = _tower_mesh().to_mesh(mat)
+	tower.mesh = _tower_mesh().to_mesh(mat) if ready == null else ready.call("mesh", "TokyoTower", mat)
 	tower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	tower.custom_aabb = AABB(Vector3(-100, -10, -100), Vector3(200, 360, 200))
 	add_child(tower)
-	_beacon(kit, d)
+	if ready == null:
+		_beacon(kit, d)
 	_follow()
 
 
@@ -64,6 +68,14 @@ func _process(dt: float) -> void:
 		_tint()
 
 
+func anchor(p: Vector3) -> void:
+	_anchored=true
+	tower.global_transform=Transform3D(Basis(Vector3.UP,-.153),p)
+	tower.extra_cull_margin=8192.
+	_follow()
+	_tint()
+
+
 func _follow() -> void:
 	var cam: Camera3D = null
 	var rig: Variant = level.get("cam")
@@ -72,6 +84,11 @@ func _follow() -> void:
 	if cam == null or not is_instance_valid(cam):
 		return
 	var far := cam.far
+	if _anchored:
+		if not is_equal_approx(far,_view_far):
+			_view_far=far
+			mat.set_shader_parameter("view_m",far)
+		return
 	dist = minf(far * 0.86, 2000.0)
 	var dir := Vector3(cos(BEARING), 0.0, sin(BEARING))
 	var cp := cam.global_position
@@ -87,7 +104,9 @@ func _tint() -> void:
 	var lit: Color = cel.get("lit", Color(1, 1, 1))
 	mat.set_shader_parameter("haze_col", Vector3(hz.r, hz.g, hz.b))
 	mat.set_shader_parameter("haze", clampf(float(cel.get("haze_k", 0.4)) * 0.2, 0.0, 0.12))
-	mat.set_shader_parameter("dim", clampf(maxf(lit.r, maxf(lit.g, lit.b)) * 0.75, 0.35, 0.8))
+	var daylight:=clampf((maxf(lit.r,maxf(lit.g,lit.b))-.51)*1.85,0.,1.)
+	mat.set_shader_parameter("dim",lerpf(.325,1.,daylight))
+	mat.set_shader_parameter("lantern",1.-daylight)
 
 
 static func _tower_mesh() -> Geom:
@@ -116,6 +135,17 @@ static func _tower_mesh() -> Geom:
 	g.box(Vector3(0, 140.0, 0), Vector3(50.0, 7.0, 50.0), 0.0, WHITE.darkened(0.1), WHITE)
 	g.box(Vector3(0, 240.0, 0), Vector3(20.0, 8.0, 20.0), 0.0, ORANGE.darkened(0.15), ORANGE)
 	g.box(Vector3(0, 248.0, 0), Vector3(15.0, 5.0, 15.0), 0.0, WHITE.darkened(0.1), WHITE)
+	for f in [130.,140.,146.5,242.,249.5]:
+		var side:=55. if f<150. else 21.
+		g.box(Vector3(0,f,0),Vector3(side,.93,side),0.,ORANGE,Color(1.,.68,.311,.27))
+	for i in 4:
+		var a: Vector2=corners[i]
+		var b: Vector2=corners[(i+1)%4]
+		g.beam(Vector3(a.x*33.,45.,a.y*33.),Vector3(b.x*33.,45.,b.y*33.),2.,2.,ORANGE)
+		g.beam(Vector3(a.x*27.,101.,a.y*27.),Vector3(b.x*27.,101.,b.y*27.),2.,2.,WHITE)
+		g.beam(Vector3(b.x*15.,190.,b.y*15.),Vector3(a.x*8.,245.,a.y*8.),1.19,1.19,ORANGE)
+		g.beam(Vector3(b.x*22.,150.,b.y*22.),Vector3(a.x*15.,190.,a.y*15.),1.45,1.45,WHITE)
+		g.beam(Vector3(a.x*22.,150.,a.y*22.),Vector3(b.x*15.,190.,b.y*15.),1.45,1.45,WHITE)
 	# 天线：橙白相间的细杆，顶端一盏红灯
 	_banded(g, Vector3(0, 253.0, 0), Vector3(0, 333.0, 0), 6.0, 8)
 	g.box(Vector3(0, 331.0, 0), Vector3(3.0, 5.0, 3.0), 0.0, Color(1.0, 0.1, 0.1, 0.1), Color(1.0, 0.1, 0.1, 0.1))

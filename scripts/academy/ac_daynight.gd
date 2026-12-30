@@ -33,7 +33,7 @@ var env: Environment
 var sun: DirectionalLight3D
 var campus: Node3D                 # ac_campus.gd
 var mobile := false
-var fixed_hour := -1.0             # ≥ 0：钉死在这个钟点（自检、灵田）
+var fixed_hour := -1.0             # ≥ 0：钉死在这个钟点（自检）
 var space_k := 0.0                 # 飞高了：天混成宇宙（ac_hall.gd 给）
 var hour := 10.0
 var night := 0.0
@@ -94,7 +94,8 @@ func setup(is_mobile: bool, c: Node3D) -> void:
 	env.fog_density = 0.32
 	env.fog_aerial_perspective = 0.0
 	env.fog_sky_affect = 0.0
-	env.fog_sun_scatter = 0.0
+	# 网页上各场景都留一点散射（看不出来）：引擎按它是不是 0 编两套着色器，大厅是 0、城里不是 0 时，进图要把大厅编过的五十几个重编一遍
+	env.fog_sun_scatter = .001 if OS.has_feature("web") else 0.0
 	env.fog_height_density = 0.0
 	env.glow_enabled = true
 	env.glow_strength = 1.0
@@ -112,14 +113,15 @@ func setup(is_mobile: bool, c: Node3D) -> void:
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.shadow_blur = 0.0
+	# 阴影滤波和模糊沿用工程与画质选项，避免切回学院时污染其他场景。
 	sun.shadow_opacity = 1.0
 	sun.light_angular_distance = 0.0
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 2.2
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if mobile else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	# 手机端单级联覆盖常用视距，避免整个学院重复投影，桌面保留原四级。
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if mobile else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_blend_splits = false
-	sun.directional_shadow_max_distance = 84.0 if mobile else 210.0
+	sun.directional_shadow_max_distance = 80.0 if mobile else 210.0
 	sun.directional_shadow_split_1 = 0.22 if mobile else 0.09
 	sun.directional_shadow_split_2 = 0.25
 	sun.directional_shadow_split_3 = 0.55
@@ -132,13 +134,13 @@ func set_active(on: bool) -> void:
 	active = on
 	visible = on
 	sun.visible = on
-	# 环境节点摘下来（不是把 environment 置空）：斗法场的天窗、灵田的门还要拿 hub._env.environment 去画门里的样子；摘着的时候由 hub_hall._exit_tree 释放
+	# 环境节点摘下来（不是把 environment 置空）：斗法场的天窗还要拿 hub._env.environment 去画窗里的样子；摘着的时候由 hub_hall._exit_tree 释放
 	if on and we.get_parent() == null:
 		add_child(we)
 	elif not on and we.get_parent() == self:
 		remove_child(we)
 	if on:
-		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)
+		# 这里仅恢复昼夜参数，不再全局强设硬阴影。
 		_apply(true)
 
 

@@ -1,0 +1,9 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference pictures are already attached to this conversation. Hand them to the tool with num_last_images_to_include = 1. Never use file paths for them.
+
+Landscape image, 1536x1024, solid pure black background. An icon sheet: exactly twelve flat symbols in pure white, four columns and three rows, all the same optical size, each centred in its own equal cell, wide empty black space around every symbol, nothing touching. The reference shows the house style: a few big geometric pieces separated by even black gaps, razor-sharp vector edges, no outline, no grey, no gradient.
+Row 1: a clenched fist seen from the front punching forward; a broad straight sword standing diagonally with a short guard; one big curved feather; a four-pointed star gem with facets.
+Row 2: a blacksmith hammer crossed with a small spanner; a sturdy equipment crate with a star clasp; a round radar gadget with a handle and one sweep line; the front of a rounded city train with two headlights.
+Row 3: a horned round monster mask with two angry eyes; a round ball creature with a smug face and a band around its belly; a stack of three coins with a wing emblem on the top coin; a calendar page with a check mark.
+ABSOLUTELY NO text, letters, numbers, signatures, watermarks, borders, frames or grid lines.

@@ -11,7 +11,6 @@ const STEPS := [
 	{"name": "step", "do": "fn", "fn": "a_steps", "dist": 8.0, "expect": "any", "fx": [2], "pose": "tb44_", "wait": 1.6},
 	# E 踏云腿：提膝 0.15 秒 → 飞踢，0.4 秒踢到 —— 站着挨；护体挡；闪开
 	{"name": "e", "do": "skill", "slot": 0, "dist": 7.0, "expect": "hit", "u": 0.5, "stun": 0.2, "fx": [3]},
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 7.0, "b": "guard", "expect": "block", "u": 0.5},
 	# 记数不判：踏云腿追人，0.12 秒反应的闪现在 a 那一端 0.57 秒才看到他挪开（踢在 0.4 秒）—— 闪现躲不开，破法写护体（DESIGN 第十四节）
 	{"name": "e_blink", "do": "skill", "slot": 0, "dist": 7.0, "b": "blink", "b_at": 0.12, "expect": "any", "fx": [3]},
 	# Z 落云踏：缩 0.3 秒 → 猛踩到他那个高度；闪现出 3 米圈 = 踩空

@@ -177,6 +177,8 @@ def build_roads():
 TOWN_S = [22, 28, 34, 40, 46, 52, 58, 64, 70, 76, 82, 88, 94, 100, 106, 112, 118]
 TOWN_Y = [15.37, 14.81, 14.22, 13.59, 12.93, 12.24, 11.52, 10.77, 10.01, 9.26, 8.56, 7.93, 7.41, 7.01, 6.75, 6.58, 6.49]
 ISLE = (-530.0, 1575.0)
+WHEEL = (1030.0, 37.5, -474.0)      # 滨水步道摩天轮的轮轴。原来在 z = -330，湾岸线高架两幅桥面从转盘里穿过去；这里离桥面 50 米，两边的营地（z -444、-504）都在底座 22 米以外（SCN-11）
+XDROP, XFLAT = .095, 9.0      # 道口：路面（网格另加 3 厘米）比轨顶低 6.5 厘米，铺板和轨顶齐平；斜穿的那处沿公路前后各放平 9 米
 ALL = []
 RAILS = {}
 PADS = [(-1232.0, -1372.0, 26.0, 171.0), (-1275.0, -1418.0, 40.0, 171.0)]      # 峠顶观景台 / 车站
@@ -219,7 +221,13 @@ def build_rails():
         XG.append((i, j)); D[max(0, i - 60):i + 60] = 99
     XG.sort(); c["cross"] = XG
     i, j = XG[0]; c["y"] = c["y"] + (r["y"][j] - c["y"][i]) * np.exp(-((c["s"] - c["s"][i]) / 85) ** 2)
-    sc = c["s"][i]; k = np.interp(c["s"], [0, 50, sc - 10, sc + 6], [EDGE_Y, EDGE_Y, r["y"][j], r["y"][j]]); c["y"] = np.where(c["s"] < sc + 4, smooth1(k, 5), c["y"]); c["y"][c["s"] < 36] = EDGE_Y
+    # SCN-11：铁轨 45° 斜穿这里，铺板沿公路占 ±8.4 米。整块铺板底下的路面都得是平的，不然铺板和钢轨被还在下坡的路面埋掉
+    sc = c["s"][i]; yx = r["y"][j] - XDROP; k = smooth1(np.interp(c["s"], [0, 46, sc - XFLAT - 11, sc], [EDGE_Y, EDGE_Y, yx, yx]), 3.5); t_ = np.clip((c["s"] - sc - XFLAT) / 40, 0, 1); t_ = t_ * t_ * (3 - 2 * t_)
+    c["y"] = np.where(c["s"] < sc - XFLAT, k, yx * (1 - t_) + c["y"] * t_); c["y"][c["s"] < 36] = EDGE_Y
+    # 南北支路过铁轨：前后 5 米放平到同一个高度，再用 12 米接回原来的纵断面
+    for n, v in R.items():
+        if n[0] == "s" and n[1:].lstrip("-").isdigit():
+            m = int(np.argmin(np.abs(v["p"][:, 1] - 1088))); yr = r["y"][int(np.argmin(np.hypot(*(rs - v["p"][m]).T)))] - XDROP; t_ = np.clip((np.abs(v["s"] - v["s"][m]) - 5) / 12, 0, 1); t_ = t_ * t_ * (3 - 2 * t_); v["y"] = yr * (1 - t_) + v["y"] * t_
     for i, j in XG[1:]: print("跨线桥 净空", round(c["y"][i] - r["y"][j], 1)); c["bridges"].append((c["s"][i] - 34, c["s"][i] + 34, 0))
     S = lambda r, a, b: (at(r, a), at(r, b))
     c["tunnels"] += [S(c, (-1408, -110), (-1425, -275)), S(c, (-1400, -700), (-1395, -855))]

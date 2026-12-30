@@ -23,7 +23,8 @@ func setup(data: CityData, timings: CityData.LoadTimings, sliced: bool) -> bool:
 	cut.resize(d.count)
 	cut.fill(1.0e6)
 	# PF-100：瓦砾表默认用 32 米块的稀疏格（常驻 −5 MB）；--pf100-baseline 回到整张表
-	_rb_reset(not OS.get_cmdline_user_args().has("--pf100-baseline"))
+	# 总开关与单项对照需共用PF-100 的取值。
+	_rb_reset(not PerfFlags.baseline("PF-100"))
 	_build_materials()
 	timings.mark("楼体材质与楼表", t)
 	if sliced:
@@ -37,10 +38,9 @@ func setup(data: CityData, timings: CityData.LoadTimings, sliced: bool) -> bool:
 	if d.coast != null:
 		d.period = 0.0
 		coast = d.coast
-		mat_ground.set_shader_parameter("clean_k", 1.0)
-	# PF-89：地面贴图已上传，CPU 地面栅格 RGBA8 → RG8（查询逐字节不变，常驻 −8 MB，也压低后面镜像合批那一段的峰值）
+	# PF-114：分层包已在解压时压成 RG8。旧包和贴图对照仍需等纹理上传，避免提前丢掉原始通道。
 	t = Time.get_ticks_usec()
-	if not keep_ground_rgba and d.compact_ground():
+	if d.compact_ground():
 		timings.mark("地表栅格压缩", t)
 	if sliced:
 		await tree.process_frame
@@ -87,11 +87,14 @@ func height(x: float, z: float) -> float:
 
 # 房间按四米格发可站高度，不能让本地堆形或镜头距离改写碰撞。
 var _room_live := false
+## PF-182：瓦砾、截断高、破坏系统接入改过几次。镜头没动时靠它判断上一帧的遮挡结果还能不能用
+var geo_rev := 0
 var _room_rubble := {}
 var _room_columns := {}
 
 
 func room_geometry(batch: Dictionary) -> void:
+	geo_rev += 1
 	_room_live = true
 	if batch.full:
 		cut.fill(1.0e6)
@@ -132,6 +135,7 @@ func rubble_at(x: float, z: float) -> float:
 ## PF-100：按模式清空瓦砾表。sparse = true：稀疏格（块表全 -1，不分配块）；false：旧写法的整张表（全 -1000）。
 ## setup 调一次；探针（_tasks/perf/pf100_rubble_bench.gd）切模式对照时也调它，两种模式的写入和查询结果逐格相同
 func _rb_reset(sparse: bool) -> void:
+	geo_rev += 1
 	_rb_sparse = sparse
 	_rb_bw = (_rb_n + RB_MASK) >> RB_SH
 	_rb_pool = PackedFloat32Array()
@@ -178,6 +182,14 @@ func solid_box_at(p: Vector3) -> bool:
 	if up_sites != null and up_sites.solid_box_at(p):
 		return true
 	return coast != null and coast.solid_box_at(p)
+
+
+## 粗看这一点挡不挡视线：只问地形、楼的外形和海岸
+func sight_solid(p: Vector3) -> bool:
+	var b := d.bid_at(p.x, p.z)
+	if b != 0 and p.y >= d.b_base[b] and p.y < (minf(d.b_top[b], cut[b]) if d.is_core(b) else d.b_top[b]):
+		return true
+	return p.y < d.height(p.x, p.z) - 0.05 or (machi != null and machi.solid_box_at(p)) or (coast != null and coast.solid_box_at(p))
 
 
 func solid_at(p: Vector3) -> bool:
@@ -242,7 +254,52 @@ func solid_ceil(x: float, z: float, above: float) -> float:
 	return best
 
 
+## PF-182：走路时每帧问好几次，绝大多数时候周围是空地。按 4 米格记住「连同半径在内都空」的格子，
+## 楼、瓦砾、截断高一变（geo_rev）就整批作废。会动的列车每次照问。
+var _bare := {}
+var _bare_rev := -1
+var _bare_r := -1.0
+var _bare_up: RefCounted = null
+var _bare_mc: RefCounted = null
+
+
 func solid_any(x: float, z: float, r: float) -> bool:
+	# 建场途中新场地和樱丘才挂上，挂上那一刻也要重记
+	if _bare_rev != geo_rev or _bare_r != r or _bare_up != up_sites or _bare_mc != machi or _bare.size() > 512:
+		_bare_rev = geo_rev
+		_bare_up = up_sites
+		_bare_mc = machi
+		_bare_r = r
+		_bare.clear()
+	var cell := Vector2i(floori(x * 0.25), floori(z * 0.25))
+	var bare: Variant = _bare.get(cell)
+	if bare == null:
+		bare = _cell_bare(cell, r)
+		_bare[cell] = bare
+	if bare:
+		return coast != null and coast.solid_any(x, z)
+	return _solid_any(x, z, r)
+
+
+## 这一格里任何一点按半径 r 去问都碰不到静止的东西。宁可漏判成「不空」，不能反过来
+func _cell_bare(cell: Vector2i, r: float) -> bool:
+	var x0 := float(cell.x) * 4.0
+	var z0 := float(cell.y) * 4.0
+	for gz in range(floori(z0 / 16.0), floori((z0 + 4.0) / 16.0) + 1):
+		for gx in range(floori(x0 / 16.0), floori((x0 + 4.0) / 16.0) + 1):
+			if _elev_hash.has(Vector2i(gx, gz)):
+				return false
+	for j in range(floori(z0 - r), ceili(z0 + 4.0 + r) + 1):
+		for i in range(floori(x0 - r), ceili(x0 + 4.0 + r) + 1):
+			var px := float(i)
+			var pz := float(j)
+			if d.bid_at(px, pz) != 0 or rubble_at(px, pz) > -999.0 or (up_sites != null and up_sites.solid_any(px, pz)) \
+					or (machi != null and machi.solid_any(px, pz)):
+				return false
+	return true
+
+
+func _solid_any(x: float, z: float, r: float) -> bool:
 	for dz: float in [-r, 0.0, r]:
 		for dx: float in [-r, 0.0, r]:
 			if d.bid_at(x + dx, z + dz) != 0 or rubble_at(x + dx, z + dz) > -999.0:
@@ -250,6 +307,66 @@ func solid_any(x: float, z: float, r: float) -> bool:
 			if up_sites != null and up_sites.solid_any(x + dx, z + dz):      # CU-01：新场地的格子也按半径看（8 米格）
 				return true
 	return not _elev_at(x, z).is_empty() or (machi != null and machi.solid_any(x, z)) or (coast != null and coast.solid_any(x, z))
+
+
+## PF-182：这块水平范围里挡镜头的东西的版本。-1 = 有列车经过，这一帧别复用。
+## 打过的楼也能复用：每记一炸、每截断一次 dk.g.edits 都加一。洞是晚几帧才挖的，但查询会当场补挖，答案只跟记过哪些炸有关。
+func occl_rev(x0: float, z0: float, x1: float, z1: float) -> int:
+	if coast != null and coast.dyn_over(x0, z0, x1, z1):
+		return -1
+	return geo_rev if dk == null else geo_rev + dk.g.edits
+
+
+## PF-182：镜头遮挡走线用。4 米格 → 格里的地面、楼顶最高到哪（不看截断，只会偏高）；有高架、街区、场地、海岸实心物的格子记 INF。
+## 视线在这一格里的几点都比它高，就不用逐点问了，结果和逐点问一样。这些东西建好就不再变，所以记住一直用；
+## 会变的只有瓦砾（现查）和列车（sky_open 先挡掉）。
+var _sky := {}
+var _sky_from: Array = []
+
+
+## 这一片能不能用 sky_cap
+func sky_open(x0: float, z0: float, x1: float, z1: float) -> bool:
+	if not _room_live or d.period > 0.0 or coast == null or coast.dyn_over(x0, z0, x1, z1):
+		return false
+	if _sky_from.is_empty() or _sky_from[0] != machi or _sky_from[1] != up_sites or _sky_from[2] != coast.fair or _sky.size() > 1024:
+		_sky_from = [machi, up_sites, coast.fair]
+		_sky.clear()
+	return true
+
+
+func sky_cap(cell: Vector2i) -> float:
+	var top: Variant = _sky.get(cell)
+	if top == null:
+		top = _cell_top(cell)
+		_sky[cell] = top
+	return maxf(top, float(_room_rubble.get(cell, -1000.0)))
+
+
+func _cell_top(cell: Vector2i) -> float:
+	var x0 := cell.x * 4
+	var z0 := cell.y * 4
+	# 出了老城（地形换成海床）照旧逐点问
+	if x0 < -952 or z0 < -952 or x0 > 948 or z0 > 948 or _elev_hash.has(Vector2i(x0 >> 4, z0 >> 4)):
+		return INF
+	# 这几张表的格子都在 8 米以上，看四个角就够
+	for q in 4:
+		var x := float(x0 + (q & 1) * 4)
+		var z := float(z0 + (q >> 1) * 4)
+		if coast.still_any(x, z) or (machi != null and machi.solid_any(x, z)) or (up_sites != null and up_sites.solid_any(x, z)):
+			return INF
+	var n := d.n
+	var peak := 0
+	var best := -1.0e9
+	var last := 0
+	for j in range(z0 + d.half - 1, z0 + d.half + 5):
+		var row := j * n + x0 + d.half
+		for i in range(row - 1, row + 5):
+			peak = maxi(peak, d.terr.decode_u16(i * 2))
+			var b := d.bid.decode_u16(i * 2)
+			if b != 0 and b != last:
+				last = b
+				best = maxf(best, d.b_top[b])
+	return maxf(best, float(peak - 5000) * 0.01 + 0.001)
 
 
 func ceil_at(_x: float, _z: float) -> float:
@@ -361,6 +478,7 @@ func rubble_apply(plan: Dictionary, k: float) -> void:
 	# 联机堆形仅作演出，不回写可站面。
 	if _room_live:
 		return
+	geo_rev += 1
 	var idx: PackedInt32Array = plan["idx"]
 	var base: PackedFloat32Array = plan["base"]
 	var w: PackedFloat32Array = plan["w"]
@@ -390,6 +508,7 @@ func rubble_apply(plan: Dictionary, k: float) -> void:
 
 ## 清瓦砾任务往下清一行（先进先出）
 func _step_rubble() -> void:
+	geo_rev += 1
 	var job: Dictionary = _rubble_jobs[0]
 	var box: Rect2i = job["box"]
 	var j: int = job["row"]
@@ -436,6 +555,7 @@ func _process(dt: float) -> void:
 ## DK 接上（city_dk.gd）：碰撞改按 DK 答（见 solid_*），邻格的楼在象限挨过打以后换成 DK 的完整楼材质（_dk_mark_damage）。
 ## origin/develop 的写法是邻格四个象限一接上就全换 DK 材质；合并后没挨过打的象限照旧挂完好版 / 远景版（PF-52a / PF-55h，不带 discard）
 func use_dk(node: DkWorld, mat_dk: ShaderMaterial) -> void:
+	geo_rev += 1
 	dk = node
 	_mat_dk = mat_dk
 	if _mat_intact == null:

@@ -1,359 +1,537 @@
-extends SceneTree
-## 用真实面板和账号门面分开发送私有快照、结果，证明只有匹配确认才能改变余额展示与成功反馈。
-## 三页同时装载在独立壳中，用同一账号模拟跨入口互斥。所有测试数据仅存在于内存里。
+extends "res://_tasks/metro/ui_case.gd"
+## 联机交易自检（内存里的假传输，不连服、不写存档）：备战页和商店页同时开着，回执由自检一步一步地发，
+## 证明只有「请求号对得上的那条确认」才改显示、才算成。单张页面的样子、各种原因码、逐个按钮在 _tasks/metro/{gear,pack,shop,boost,grow}_test.gd，这里不重复。
+## 每一笔都走同一套（settle）：点下去只发一条、内容一字不差 → 账号先到，不许变 → 别人的回执，不许变 → 这笔的回执，才成 → 重发一遍，不许再算。
+## 跑法（在 游戏源码 目录）：python -I _tasks/metro/run.py _tasks/net_local/gear/selftest.gd --head [-- --part=move|sell|room|skin|late|gone]
+## 装备上身、鉴定、强化、校准、定制在 bay_selftest.gd；连真服务端的在 real_check.mjs。
 
-const Profile := preload("res://scripts/raid_profile.gd")
-const GearUI := preload("res://scripts/net_v2/gear_ui.gd")
-const Prep := preload("res://scripts/ex/meta_prep.gd")
-const Shop := preload("res://scripts/ex/meta_shop.gd")
-const Abode := preload("res://scripts/abode_ui.gd")
-const UID_A := "acfa4106-04cb-4193-a393-e97716ec02fe"
-const UID_B := "acfa4106-04cb-4193-a393-e97716ec02ff"
-const REVEAL := 70 * 16 + 11
+const Lo := "res://scripts/loadout/lo_page.gd"
+const Sh := "res://scripts/shop/sh_page.gd"
+const Gear := preload("res://scripts/gear/gear.gd")
+const Items := preload("res://scripts/raid_items.gd")
+const Econ := preload("res://scripts/economy/econ_rules.gd")
+const Store := preload("res://scripts/inherit/inherit_store.gd")
+const Pack := preload("res://scripts/loadout/lo_pack.gd")
+const SKIN := "gold"
 
-
-class Transport:
-	extends RefCounted
-	signal received(kind: String, header: Dictionary, positions: PackedFloat32Array)
-	var ready := true
-	var sent: Array[Dictionary] = []
-
-	func account_action(intent: Dictionary) -> bool:
-		sent.append(intent.duplicate(true))
-		return true
-
-	func deliver(kind: String, payload: Dictionary) -> void:
-		received.emit(kind, payload, PackedFloat32Array())
+var lo: Control                  # 备战
+var sh: Control                  # 商店
+var _n := 0                      # 查到第几条请求了
 
 
-class Shell:
-	extends Control
-	var page: Control
-	var notes: Array[String] = []
-	var warnings: Array[String] = []
-	var approve: Callable
-	var money := -1
-
-	func refresh_money() -> void:
-		money = Profile.lingshi()
-
-	func click(_pitch := 1.0) -> void:
-		pass
-
-	func sfx(_kind: String, _volume := 0.0, _pitch := 1.0) -> void:
-		pass
-
-	func warn(text: String) -> void:
-		warnings.append(text)
-
-	func ok(text: String) -> void:
-		notes.append(text)
-
-	func confirm(_question: String, _label: String, fn: Callable) -> void:
-		approve = fn
-
-	func accept() -> void:
-		var fn := approve
-		approve = Callable()
-		if fn.is_valid():
-			fn.call()
+func cases() -> void:
+	name_ = "trade"
+	stock()
+	need(f.bind(), "假账号没被收下")
+	need(Profile.remote_ready() and Profile.lingshi() == 50000, "一上来账号就该就绪")
+	f.auto = false
+	await both_open("pack", "shop:tool")
+	for k: String in ["move", "sell", "room", "skin", "late", "gone"]:
+		if part in ["", k]:
+			var t := Time.get_ticks_msec()
+			await call(k)
+			print("[trade] %s %.1f 秒 %d 帧" % [k, (Time.get_ticks_msec() - t) / 1000.0, Engine.get_process_frames()])
+	finish()
 
 
-var _t := Transport.new()
-var _p := Shell.new()
-var _s := Shell.new()
-var _prep := Prep.new()
-var _shop := Shop.new()
-var _home := Abode.new()
-var _revision := 1
-var _checked := 0
-var _errors := 0
-var _row := {"format": 2, "lv": 17, "realm": 1, "xp": 0.5, "weapon": "fist", "lingshi": 900,
-		"stats": {"raids": 2, "out": 0, "dead": 0, "best": 0, "kills": 0, "pk_kills": 0, "arena_wins": 0},
-		"stash": [], "gear": [], "ring_cap": 1, "ring": [], "carry": []}
+## 全程没写过本机存档
+func finish() -> void:
+	need(not FileAccess.file_exists(Profile.path_override), "连着服务端却写了本机存档")
+	f.unbind()
 
 
-func _initialize() -> void:
-	_run.call_deferred()
+# ==================================================================== 底子
+## 仓库：两种道具、两件价钱不一样的同种材料、另一种材料三件、两件晶石、一件上了锁的稀有，剩下拿普通装备垫到只空四格
+func stock() -> void:
+	f.row["lv"] = 36
+	f.row["realm"] = 3
+	f.row["lingshi"] = 50000
+	var a := Items.herb(4)
+	var b := Items.herb(4)
+	a["value"] = 630
+	b["value"] = 1134
+	var lk := f.gear(2, "watch", "", 30, 4)
+	lk["lk"] = true
+	f.box["stash"] = [Items.tool("reveal"), Items.tool("rune"), a, b, Items.herb(1), Items.herb(1), Items.herb(1), Items.mat(2), Items.mat(2), lk]
+	while f._free() > 4:
+		f.box["stash"].append(f.gear(0, Gear.D.SLOTS[f._free() % 5], "", 20))
+	f.box["gear"] = [f.gear(1, "badge", "", 30)]
+	f.inh["owned"] = [["hualong", 5, 4, 3, 0.0, 0]]
 
 
-func _check(condition: bool, label: String) -> void:
-	if not condition:
-		_errors += 1
-		push_error("PF-36c5 " + label)
+## 两页一起开着：同一个账号两个入口，互相不许抢、一边办成另一边也要变
+func both_open(a: String, b: String) -> void:
+	open(Sh, b)
+	sh = page
+	open(Lo, a)
+	lo = page
+	for p: Control in [lo, sh]:
+		p.set_process_input(false)      # 真鼠标不许进来，点击是直接叫 _input 的
+	await secs(0.5)
 
 
-func _gear(uid: String, hidden := false) -> Dictionary:
-	return {"kind": "gear", "uid": uid, "tier": 2 if uid == UID_A else 0, "slot": "badge",
-			"set": "", "main": "" if hidden else "hp_flat", "subs": [] if hidden else [{"k": "atk_flat", "r": [1]}],
-			"exp": 0, "ilv": 1, "lv": 0, "lk": false, "unid": hidden, "value": 420 if uid == UID_A else 30,
-			"ident_cost": 72 if hidden else 0, "xp_in": 0}
+## 翻到备战的哪一屏
+func turn(tab: String) -> void:
+	page = lo
+	lo.call("_set_tab", tab)
+	await secs(0.35)
 
 
-func _piece(id: String) -> void:
-	_t.deliver("game:account", {"recoveryId": 1, "baseRevision": 0, "revision": _revision,
-			"requestId": id, "body": JSON.stringify(_row), "index": 0, "count": 1})
+func shelf(tab: String) -> void:
+	page = sh
+	sh.call("_set_tab", tab)
+	await secs(0.35)
 
 
-func _result(id: String, code := "OK") -> void:
-	_t.deliver("game:account-result", {"version": 1, "requestId": id, "code": code,
-			"recoveryId": 1, "revision": _revision})
+func stash_i(ok: Callable) -> int:
+	return Profile.stash().find_custom(ok)
 
 
-func _sent(op: String, fields: Dictionary = {}) -> void:
-	_check(_t.sent.size() == _checked + 1, op + " 应只产生一条新请求")
-	_checked = _t.sent.size()
-	if _checked == 0:
-		return
-	var req: Dictionary = _t.sent.back()
-	_check(req.requestId == Profile.remote_actions().pending_request_id(), op + " 没有关联请求号")
-	if op == "refresh":
-		_check(req.op == "refresh", "未知提交后重复消费")
-		return
-	var expected := fields.duplicate()
-	expected["op"] = op
-	_check(req.op == "gear" and req.get("action") == expected, "意图或字段不符 " + str(expected))
+## 装备页格子里第几个
+func tile(uid: String) -> String:
+	return "g:%d" % (pane().get("_show") as Array).find_custom(func(e: Dictionary) -> bool: return e["uid"] == uid)
 
 
-func _commit() -> void:
-	# 模拟服务端已经发来确认档，客户端仍须等同一编号的成功结果。
-	var id := Profile.remote_actions().pending_request_id()
-	var money := Profile.lingshi()
-	_revision += 1
-	_piece(id)
-	_check(Profile.lingshi() == money and _p.money == money and _s.money == money, "确认前余额已变")
-	_result(id)
-	_check(Profile.remote_ready() and _p.money == _row.lingshi and _s.money == _row.lingshi, "确认后余额未同步")
-	_check(_home._head_ls.text == "%d 灵石" % _row.lingshi, "旧洞府余额未更新")
+## 背包页里那一堆
+func pile(it: Dictionary) -> String:
+	return "it:%d" % int(pane().call("_index", Profile.stack_key(it)))
 
 
-func _fixture(stash: Array, money: int) -> void:
-	_row.stash = stash
-	_row.lingshi = money
-	_check(Profile.remote_actions().refresh(), "无法申请刷新")
-	_sent("refresh")
-	_commit()
+func box(key: String) -> Array:
+	return Profile.data()[key]
 
 
-func _abode_press(src: String, index: int, label: String) -> void:
-	_home._select(src, index)
-	for btn in _home._acts.get_children():
-		if btn is Button and not btn.disabled and not btn.is_queued_for_deletion() and btn.text.begins_with(label):
-			btn.pressed.emit()
+func msg() -> String:
+	return str(page.get("_msg"))
+
+
+func waiting() -> bool:
+	var md := deal()
+	return bool((page.get("trade") as Object).call("busy")) and (md == null or str(md.get("st")) == "wait")
+
+
+## 两页上能看见的数：余额、格数、随身、戒指、身上、战力、弹窗走到哪一步
+func look() -> Array:
+	var out := [Profile.lingshi(), Profile.diamonds(), Profile.remote_actions().view_revision(), Profile.remote_actions().snapshot().hash()]
+	for p: Control in [lo, sh]:
+		if not is_instance_valid(p):
+			continue
+		out.append(p.get("_bal")[0])
+		out.append(p.get("_msg"))
+		var md: Object = p.call("modal")
+		out.append("" if md == null else str(md.get("st")))
+		for k: String in ["_ring", "_carry", "_cap", "_ring_cap", "_power", "_unid", "_offer", "s"]:
+			out.append(str(p.call("pane").get(k)).hash())
+	return out
+
+
+## 两页的余额都滚到账号里的数
+func even(what: String) -> void:
+	var t := 0.0
+	while t < 5.0:
+		if [lo, sh].all(func(p: Variant) -> bool: return not is_instance_valid(p) or p.get("_bal")[0] == float(Profile.lingshi())):
 			return
-	_check(false, "洞府缺操作 " + label)
+		await process_frame
+		t += root.get_process_delta_time()
+	need(false, "%s：两页的余额没跟上 %d" % [what, Profile.lingshi()])
 
 
-func _equipment() -> void:
-	_p.page = _prep
-	_prep.select("stash", 0)
-	_check(_prep.press_action("鉴定"), "缺鉴定")
-	_prep.press_action("鉴定")
-	_shop.press_action("买 1")
-	_sent("identify", {"uid": UID_A})
-	_result("旧编号")
-	_check(_p.notes.is_empty() and Profile.stash()[0].unid and _p.money == 900, "非法回执提前鉴定")
-	_row.stash[0] = _gear(UID_A)
-	_row.lingshi -= 72
-	_commit()
-	_check(_p.notes.size() == 1 and not Profile.stash()[0].unid, "鉴定未揭示")
-	for on in [true, false]:
-		_check(_prep.press_action("上锁" if on else "解锁"), "缺锁定")
-		_sent("gear-lock", {"uid": UID_A, "on": on})
-		_row.stash[0].lk = on
-		_commit()
-	_check(_prep.press_action("强化") and _p.approve.is_valid(), "缺强化确认")
-	_prep.select("stash", 1)
-	_p.accept()
-	_check(_t.sent.size() == _checked, "旧强化框误作用于新选中物")
-	_prep.select("stash", 0)
-	_prep.press_action("强化")
-	_p.accept()
-	_sent("enhance", {"uid": UID_A, "feed": [UID_B]})
-	_row.stash.remove_at(1)
-	_row.stash[0].lv = 1
-	_row.lingshi -= 10
-	_commit()
-	_check(Profile.stash().size() == 1 and Profile.stash()[0].lv == 1, "强化后未更新材料和等级")
-	_check(_prep.press_action("佩戴"), "缺佩戴")
-	_sent("equip", {"uid": UID_A})
-	_row.gear.append(_row.stash.pop_back())
-	_commit()
-	_check(_prep.press_action("取下"), "缺卸下")
-	_sent("unequip", {"uid": UID_A})
-	_row.stash.append(_row.gear.pop_back())
-	_commit()
-	_check(_prep.press_foot() == false, "无未鉴定装备仍可批量鉴定")
-	_fixture([_gear(UID_A, true), _gear(UID_B, true)], 1000)
-	_check(_prep.foot_text().contains("144") and _prep.press_foot(), "一键鉴定费用未读本人档")
-	_sent("identify-all")
-	_row.stash = [_gear(UID_A), _gear(UID_B)]
-	_row.lingshi -= 144
-	_commit()
-
-
-func _commerce() -> void:
-	_fixture([], 321)
-	_shop.goto("tool")
-	_shop.select(0)
-	_check(_shop.press_action("买 10"), "不足十件时购买入口不可用")
-	_sent("buy", {"sku": "reveal", "quantity": 10})
-	_row.stash = [REVEAL, REVEAL]
-	_row.lingshi -= 320
-	_commit()
-	_check(_s.notes.has("买入 2 件，花费 320 灵石"), "部分成交未按回执提示")
-	_abode_press("stash", 0, "随身带上")
-	_sent("pack", {"index": 0, "revision": _revision})
-	_row.carry.append(_row.stash.pop_front())
-	_commit()
-	_abode_press("carry", 0, "放回仓库")
-	_sent("unpack", {"index": 0, "revision": _revision})
-	_row.stash.append(_row.carry.pop_back())
-	_commit()
-	_abode_press("stash", 0, "收进储物戒")
-	_sent("to-ring", {"index": 0, "revision": _revision})
-	_row.ring.append(_row.stash.pop_front())
-	_commit()
-	_abode_press("ring", 0, "取回仓库")
-	_sent("from-ring", {"index": 0, "revision": _revision})
-	_row.stash.append(_row.ring.pop_back())
-	_commit()
-	_abode_press("stash", 0, "卖出")
-	_sent("sell", {"index": 0, "quantity": 1, "revision": _revision})
-	_row.stash.remove_at(0)
-	_row.lingshi += 70
-	_commit()
-	_fixture([630 * 16 + 3, 1134 * 16 + 3, _gear(UID_B)], 1000)
-	_check(GearUI.sell_price(Profile.stash(), 0, 2) == 1764, "同种异价合计错误")
-	_shop.goto("sell")
-	_shop.select(0)
-	_check(_shop.press_action("全部卖出"), "缺成摞出售")
-	_s.accept()
-	_sent("sell", {"index": 0, "quantity": 2, "revision": _revision})
-	_row.stash = [_gear(UID_B)]
-	_row.lingshi += 1764
-	_commit()
-	_check(_shop.press_bulk() and _s.approve.is_valid(), "缺一键出售")
-	_s.accept()
-	_sent("sell-junk", {"revision": _revision})
-	_row.stash.clear()
-	_row.lingshi += 30
-	_commit()
-	_shop.goto("ring")
-	_check(_shop.press_action("扩到"), "缺商店扩格")
-	_sent("upgrade-ring", {"cap": 1})
-	_row.ring_cap = 2
-	_row.lingshi -= 500
-	_commit()
-	_prep.goto("ring")
-	_check(_prep.foot_text().contains("3 格") and _prep.press_foot(), "备战扩格显示未联动")
-	_sent("upgrade-ring", {"cap": 2})
-	_row.ring_cap = 3
-	_row.lingshi -= 2000
-	_commit()
-	_prep.goto("stash")
-	_home._set_tab(1)
-	_abode_press("shop", 0, "买入")
-	_sent("buy", {"sku": "reveal", "quantity": 1})
-	_row.stash.append(REVEAL)
-	_row.lingshi -= 160
-	_commit()
-	_check(_home._msg.contains("买入 1 件"), "洞府购买未显示确认件数")
-
-
-func _recovery() -> void:
-	# 未知提交后用不同入口点击，先重读已落库的那一笔，不重卖、不显示购买成功。
-	_fixture([REVEAL], 600)
-	_shop.goto("tool")
-	_shop.select(0)
-	var notes := _s.notes.size()
-	_check(_shop.press_action("买 1"), "缺单件购买")
-	_sent("buy", {"sku": "reveal", "quantity": 1})
-	var lost := Profile.remote_actions().pending_request_id()
-	_result(lost, "COMMIT_UNKNOWN")
-	_check(not Profile.remote_ready() and _s.notes.size() == notes, "未知结果被当成成功")
-	_prep.select("stash", 0)
-	_check(_prep.press_action("卖出"), "缺单件出售")
-	_home._set_tab(0)
-	_abode_press("stash", 0, "收进储物戒")
-	_shop.press_action("买 1")
-	_sent("refresh")
-	_row.stash.append(REVEAL)
-	_row.lingshi -= 160
-	_commit()
-	_result(lost)
-	_check(_s.notes.size() == notes and Profile.stash().size() == 2, "刷新或迟到的结果误报购买")
-	_prep.select("stash", 0)
-	_check(_prep.press_action("卖出这一摞"), "备战缺成摞出售")
-	_sent("sell", {"index": 0, "quantity": 2, "revision": _revision})
-	var old := _p.notes.size()
-	_prep.goto("ring")
-	_row.stash.clear()
-	_row.lingshi += 140
-	_commit()
-	_check(_p.notes.size() == old and _prep.foot_text().contains("4 格"), "切页后错误选择或提示")
-	_prep.goto("stash")
-	_fixture([], 199)
-	_check(_prep.foot_text().contains("补给") and _prep.press_foot(), "补给资格误判")
-	_sent("kit")
-	_result(Profile.remote_actions().pending_request_id(), "IN_RAID")
-	_check(_p.notes.size() == old and Profile.gear().is_empty(), "拒绝时误发补给")
-	_fixture([], 900)
-	_shop.goto("gear")
-	_shop.select(0)
-	_check(_shop.press_action("买 1"), "装备购买不完整")
-	_sent("buy", {"sku": "gear:0:badge", "quantity": 1})
-	_s.page = null
-	_row.stash = [_gear(UID_B)]
-	_row.lingshi -= 180
-	_revision += 1
-	var id := Profile.remote_actions().pending_request_id()
-	_piece(id)
-	_result(id)
-	_check(_s.notes.size() == notes and _p.money == 720 and _s.money == 900, "退场页收到新提示或吞掉其他入口刷新")
-	_home._set_tab(0)
-	_abode_press("stash", 0, "佩戴")
-	_sent("equip", {"uid": UID_B})
-	_home.free()
-	_row.gear.append(_row.stash.pop_back())
-	_revision += 1
-	id = Profile.remote_actions().pending_request_id()
-	_piece(id)
-	_result(id)
-	_check(Profile.gear().size() == 1 and Profile.stash().is_empty(), "销毁旧界面影响全局确认")
-
-
-func _run() -> void:
-	Profile.path_override = OS.get_temp_dir().path_join("xiuxian-gear-ui-%s.json" % Crypto.new().generate_random_bytes(16).hex_encode())
-	Profile.bind_remote(_t)
-	_row.stash = [_gear(UID_A, true), _gear(UID_B)]
-	_t.deliver("baseline", {"recoveryId": 1, "scene": {"mapId": "lobby"}})
-	_piece("")
-	_check(Profile.remote_ready(), "初始账号不可用")
-	root.add_child(_p)
-	root.add_child(_s)
-	_p.page = _prep
-	_s.page = _shop
-	_prep.shell = _p
-	_shop.shell = _s
-	_p.add_child(_prep)
-	_s.add_child(_shop)
-	_home.font = ThemeDB.fallback_font
-	root.add_child(_home)
-	_equipment()
+# ==================================================================== 一笔交易
+## 点下去以后应该正好发出一条，内容一字不差，编号就是正在等的那个
+func sent(what: String, act: Dictionary, op := "gear") -> Dictionary:
 	await process_frame
-	if _errors == 0:
-		_commerce()
+	var l := f.t.sent.size() - _n
+	_n = f.t.sent.size()
+	need(l == 1, "%s：该发一条，发了 %d 条" % [what, l])
+	if l < 1:
+		return {}
+	var m := f.t.sent[-1]
+	need(str(m["op"]) == op and str(m["requestId"]) == Profile.remote_actions().pending_request_id(), "%s：不是正在等的那条" % what)
+	need(m["action"] == act, "%s：发的内容不对 %s，该是 %s" % [what, m["action"], act])
+	return m
+
+
+func none(what: String) -> void:
 	await process_frame
-	if _errors == 0:
-		_recovery()
-	_p.queue_free()
-	_s.queue_free()
-	if is_instance_valid(_home):
-		_home.queue_free()
-	await process_frame
-	Profile.unbind_remote()
-	_check(not FileAccess.file_exists(Profile.path_override), "误写本地档")
-	if _errors == 0:
-		print("PF-36c5 GEAR UI PASS requests=", _checked)
-	quit(0 if _errors == 0 else 1)
+	need(f.t.sent.size() == _n, "%s：不该发请求，发了 %s" % [what, f.t.sent.slice(_n)])
+	_n = f.t.sent.size()
+
+
+## 发一条回执。id 不给就是这笔自己的
+func tell(m: Dictionary, code := "OK", detail := {}, id := "") -> void:
+	var r := {"version": 1, "requestId": id if id != "" else str(m["requestId"]), "code": code, "recoveryId": f.round_no, "revision": f.rev}
+	if str(m["op"]) == "inherit" and code == "OK":
+		r["inherit"] = detail
+	f.emit("game:account-result", r)
+
+
+## 服务端把账记了，账号先到。返回传承那条线的明细
+func book(what: String, m: Dictionary) -> Dictionary:
+	var d := {"op": ""}
+	if str(m["op"]) != "refresh":
+		var no := f._do(m, d)
+		need(no == "", "%s：假服务端不认 %s" % [what, no])
+	f.push(str(m["requestId"]))
+	return d
+
+
+## 走完一笔。mid 在确认前的空当里做（换选中、点另一个入口…），做完再看还是没变
+func settle(what: String, m: Dictionary, mid := Callable()) -> void:
+	if m.is_empty():
+		return
+	await even(what)
+	if mid.is_valid():
+		await mid.call()
+	var was := look()
+	need(waiting(), "%s：发出去了却没在等" % what)
+	var d := book(what, m)
+	await secs(0.06)
+	need(look() == was and waiting(), "%s：回执没到，显示就变了" % what)
+	tell(m, "OK", d, "0".repeat(32))
+	await secs(0.03)
+	need(look() == was and waiting(), "%s：别人的回执也认了" % what)
+	tell(m, "OK", d)
+	need(not waiting() and (deal() == null or str(deal().get("st")) == "done"), "%s：确认到了却没算成" % what)
+	need(Profile.lingshi() == int(f.row["lingshi"]) and Profile.stash().size() == (f.box["stash"] as Array).size(), "%s：和服务端的账对不上" % what)
+	var now := Profile.remote_actions().view_installs()
+	tell(m, "OK", d)
+	need(Profile.remote_actions().view_installs() == now, "%s：同一条回执又算了一遍" % what)
+
+
+## 弹窗里问过才发：先看钱数，点下去之前一条都没发
+func asked(what: String, cost: int, title := "") -> void:
+	await secs(0.32)
+	await none(what + "还没点确认")
+	var md := deal()
+	need(md != null and str(md.get("st")) == "ask", "%s：没有先问" % what)
+	if md == null:
+		return
+	need(int(md.call("_cost")) == cost, "%s：弹窗写的钱是 %d，该是 %d" % [what, int(md.call("_cost")), cost])
+	if title != "":
+		need(str(md.call("_of", "title", "")) == title, "%s：标题是「%s」" % [what, md.call("_of", "title", "")])
+
+
+## 成了的那面写的数来自回执
+func told(what: String, credits: int, line := "") -> void:
+	var r: Dictionary = deal().get("receipt")
+	need(bool(r.get("ok")) and int(r["credits"]) == credits, "%s：回执写的是 %s，该是 %d" % [what, r.get("credits"), credits])
+	if line != "":
+		need(str((deal().get("_res") as Dictionary)["line"]) == line, "%s：写的是「%s」，该是「%s」" % [what, (deal().get("_res") as Dictionary)["line"], line])
+
+
+func take(what: String) -> void:
+	await click("yes", 0.35)
+	await secs(0.3)
+	need(deal() == null, "%s：收下以后弹窗没关" % what)
+	await none(what + "收下")
+
+
+## 这笔在路上时点另一个入口：只提示稍等，一条都不发
+func poke(other: Control, id: String) -> void:
+	var me := page
+	page = other
+	page.set("_msg", "")
+	await click(id, 0.05)
+	await none("在路上时点另一页的 %s" % id)
+	need(msg() == Trade.say("BUSY"), "在路上时点另一页的 %s，该说稍等，说的是「%s」" % [id, msg()])
+	page.set("_msg", "")
+	page = me
+
+
+# ==================================================================== 买，挪格子
+func move() -> void:
+	need(lo.call("tab_key") == "pack", "从背包进来没到背包，到了 %s" % lo.call("tab_key"))
+	page = sh
+	var rev := f.rev
+	# 要四张，服务端只给两张：说的是真到手的和真花掉的
+	await click("g:0", 0.1)
+	await secs(0.3)
+	await click("n:max", 0.05)
+	need(int(deal().get("n")) == 4, "仓库空四格，最多该选四张，现在 %d" % int(deal().get("n")))
+	await asked("买寻宝符", 640 * 4)
+	await click("yes", 0.05)
+	var m := await sent("买寻宝符", {"op": "buy", "sku": "reveal", "quantity": 4})
+	m["action"]["quantity"] = 2
+	page = lo
+	await click(pile(Items.tool("reveal")), 0.05)
+	page = sh
+	await settle("买寻宝符", m, poke.bind(lo, "carry"))
+	told("买寻宝符", -1280, "只放得下 2 张，花了 1,280 信用点")
+	need(Profile.lingshi() == 50000 - 1280 and f.rev == rev + 1, "钱没扣对")
+	await take("买寻宝符")
+	await even("买寻宝符")
+	# 仓库、随身、戒指之间挪：带下标和看到的版本，不花钱
+	page = lo
+	var tool := func(it: Dictionary) -> bool: return str(it.get("use", "")) == "reveal"
+	var herb := func(it: Dictionary) -> bool: return str(it["kind"]) == "herb" and int(it["region"]) == 1
+	for o: Array in [["带上道具", "carry", "pack", tool, "stash", "carry"], ["放回道具", "in:4", "unpack", tool, "carry", "stash"],
+			["放进戒指", "ring", "to-ring", herb, "stash", "ring"], ["拿出戒指", "in:0", "from-ring", herb, "ring", "stash"]]:
+		if o[4] == "stash":
+			await click(pile(Items.tool("reveal") if o[3] == tool else Items.herb(1)), 0.25)
+		var at: int = box(o[4]).find_custom(o[3])
+		var had := [Profile.lingshi(), box(o[5]).size()]
+		await click(o[1], 0.3)
+		m = await sent(o[0], {"op": o[2], "index": at, "revision": f.rev})
+		await settle(o[0], m)
+		need([Profile.lingshi(), box(o[5]).size()] == [had[0], int(had[1]) + 1], "%s：没挪过去，或者动了钱" % o[0])
+		need((pane().get("_carry") as Array).size() == Profile.carry().size() and (pane().get("_ring") as Array).size() == Profile.ring().size(), "%s：背包页没跟上" % o[0])
+
+
+# ==================================================================== 卖
+func sell() -> void:
+	await turn("pack")
+	# 同一种、价钱不一样的两件：加起来报价，先问再卖
+	var a := Items.herb(4)
+	var i := stash_i(func(it: Dictionary) -> bool: return Profile.stack_key(it) == Profile.stack_key(a))
+	await click(pile(a), 0.1)
+	await click("sell", 0.2)
+	await asked("卖一堆", -1764)
+	var had := Profile.lingshi()
+	await click("yes", 0.05)
+	var m := await sent("卖一堆", {"op": "sell", "revision": f.rev, "picks": [[i, 2]]})
+	await settle("卖一堆", m)
+	told("卖一堆", 1764, "%s 2 件" % str(a["name"]))
+	need(Profile.lingshi() == had + 1764, "卖一堆：钱没到")
+	await take("卖一堆")
+	await even("卖一堆")
+	# 只卖一件：从三件里拿走一件
+	var h := Items.herb(1)
+	i = stash_i(func(it: Dictionary) -> bool: return Profile.stack_key(it) == Profile.stack_key(h))
+	await click(pile(h), 0.1)
+	await click("sell", 0.2)
+	await secs(0.3)
+	deal().call("_set_n", 1)
+	await asked("卖一件", -int(h["value"]))
+	await click("yes", 0.05)
+	m = await sent("卖一件", {"op": "sell", "revision": f.rev, "picks": [[i, 1]]})
+	await settle("卖一件", m)
+	told("卖一件", int(h["value"]))
+	await take("卖一件")
+	# 卖道具：一上来只选一张
+	var t := Items.tool("rune")
+	i = stash_i(func(it: Dictionary) -> bool: return str(it.get("use", "")) == "rune")
+	await click(pile(t), 0.1)
+	await click("sell", 0.2)
+	await asked("卖道具", -int(t["value"]))
+	await click("yes", 0.05)
+	m = await sent("卖道具", {"op": "sell", "revision": f.rev, "picks": [[i, 1]]})
+	await settle("卖道具", m)
+	told("卖道具", int(t["value"]))
+	await take("卖道具")
+	# 材料全卖：每种一项，一条请求
+	var picks: Array = Pack.mat_picks(Profile.stash())
+	var sum := Trade.sell_value(Profile.stash(), picks)
+	need(picks.size() == 2 and sum > 0, "剩下的材料该是两种 %s" % [picks])
+	await click("mats", 0.2)
+	await asked("材料全卖", -sum)
+	await click("yes", 0.05)
+	m = await sent("材料全卖", {"op": "sell", "revision": f.rev, "picks": picks})
+	await settle("材料全卖", m)
+	told("材料全卖", sum, "4 件材料")
+	need(Profile.stash().all(func(it: Dictionary) -> bool: return str(it["kind"]) in ["gear", "tool"]), "材料没卖干净")
+	await take("材料全卖")
+	# 上了锁的卖不掉，一条都不发
+	var lk := str(Profile.stash()[stash_i(func(it: Dictionary) -> bool: return bool(it.get("lk", false)))]["uid"])
+	await turn("gear:" + lk)
+	lo.set("_msg", "")
+	await click("sell", 0.1)
+	await none("卖上了锁的")
+	need(msg().contains("解锁") and deal() == null, "上了锁的该说先解锁，说的是「%s」" % msg())
+	# 批量卖：普通的一把全选，再去掉一件；锁着的点不进去
+	await turn("sell")
+	await click("k:q0", 0.1)
+	var ids: Array = (pane().get("_pick") as Dictionary).keys()
+	need(ids.size() > 30 and not ids.has(lk), "普通的该全选上，选了 %d 件" % ids.size())
+	await click(tile(str(ids[0])), 0.05)
+	await click(tile(lk), 0.05)
+	ids = (pane().get("_pick") as Dictionary).keys()
+	need(not ids.has(lk), "锁着的选进去了")
+	sum = int(pane().call("_worth", ids))
+	await click("sold", 0.1)
+	await asked("批量卖", -sum, "卖掉 %d 件" % ids.size())
+	had = Profile.lingshi()
+	var left := Profile.stash().size() - ids.size()
+	await click("yes", 0.05)
+	var at: Array = ids.map(func(u: String) -> int: return Profile.find_uid("stash", u))
+	at.sort()
+	m = await sent("批量卖", {"op": "sell", "revision": f.rev, "picks": at.map(func(j: int) -> Array: return [j, 1])})
+	await settle("批量卖", m)
+	told("批量卖", sum, "%d 件换来的" % ids.size())
+	need(Profile.lingshi() == had + sum and Profile.stash().size() == left and Profile.find_uid("stash", lk) >= 0, "批量卖：钱、件数或者锁着的那件不对")
+	await take("批量卖")
+	await even("批量卖")
+
+
+# ==================================================================== 扩容
+func room() -> void:
+	var cap := Profile.stash_cap()
+	f.row["lingshi"] = 100
+	f.push()
+	await turn("pack")
+	await click("grow", 0.1)
+	await asked("没钱扩仓库", Econ.stash_price(cap))
+	await click("yes", 0.05)
+	await none("没钱扩仓库")
+	need(str(deal().get("st")) == "ask" and str(deal().call("why")).begins_with("差 "), "没钱扩仓库：该写差多少")
+	# 钱到了，同一张弹窗就能按
+	f.row["lingshi"] = 90000
+	f.push()
+	await secs(0.1)
+	need(str(deal().call("why")) == "", "钱到了弹窗还不让按：%s" % deal().call("why"))
+	await click("no", 0.05)
+	await secs(0.3)
+	await even("开着弹窗时进账，关掉以后")
+	f.push()                         # 上面那条没过时，别连累下面几条
+	for o: Array in [["扩仓库", "grow", {"op": "upgrade-stash", "cap": cap}, Econ.stash_price(cap), "现在能放 %d 格" % (cap + 10)],
+			["扩戒指", "ring_up", {"op": "upgrade-ring", "cap": 1}, Econ.ring_price(1), "现在能放 2 格"]]:
+		await click(o[1], 0.2)
+		await asked(o[0], o[3])
+		var had := Profile.lingshi()
+		await click("yes", 0.05)
+		var m := await sent(o[0], o[2])
+		await settle(o[0], m)
+		told(o[0], -int(o[3]), o[4])
+		need(Profile.lingshi() == had - int(o[3]), "%s：扣的钱不对" % o[0])
+		await take(o[0])
+	need(Profile.stash_cap() == cap + 10 and int(pane().get("_cap")) == cap + 10, "仓库没扩")
+	need(Profile.ring_cap() == 2 and int(pane().get("_ring_cap")) == 2, "戒指没扩")
+	# 下一回写的是下一档的价钱
+	await click("grow", 0.3)
+	await asked("再扩一次", Econ.stash_price(cap + 10))
+	await click("no", 0.05)
+	await secs(0.3)
+	await none("不扩了")
+	await even("扩容")
+
+
+# ==================================================================== 剑光，传承升级
+func skin() -> void:
+	f.row["lingshi"] = 60000
+	f.push()
+	await turn("grow:hualong:stats")
+	await shelf("shop:blade")
+	await click("skin:" + SKIN, 0.1)
+	await click("act:" + SKIN, 0.3)
+	await asked("买剑光", Econ.skin_price(SKIN))
+	await click("yes", 0.05)
+	var m := await sent("买剑光", {"op": "buy-skin", "id": SKIN})
+	await settle("买剑光", m, func() -> void: await poke(lo, "train"))
+	told("买剑光", -Econ.skin_price(SKIN))
+	need(Trade.Ws.owned(SKIN) and Trade.Ws.worn() == SKIN, "买下就该换上")
+	await take("买剑光")
+	# 换一把不花钱，也要等确认
+	await click("skin:aurora", 0.3)
+	await click("act:aurora", 0.3)
+	m = await sent("换剑光", {"op": "wear-skin", "id": "aurora"})
+	await settle("换剑光", m)
+	need(Trade.Ws.worn() == "aurora" and Profile.lingshi() == 60000 - Econ.skin_price(SKIN), "换剑光：没换上，或者花了钱")
+	# 传承升级：选两份，一条请求
+	page = lo
+	await click("feed+", 0.2)
+	await click("train", 0.1)
+	m = await sent("传承升级", {"op": "train", "id": "hualong", "n": 2}, "inherit")
+	var was := Store.owned("hualong")
+	need(int(was["cnt"]) == 4, "升级还没确认，份数先动了")
+	await settle("传承升级", m)
+	var now := Store.owned("hualong")
+	need(int(now["cnt"]) == 2 and (int(now["lv"]) > int(was["lv"]) or float(now["xp"]) > float(was["xp"])), "传承升级：%s → %s" % [was, now])
+	need(Profile.lingshi() == 60000 - Econ.skin_price(SKIN), "传承升级不该花信用点")
+
+
+# ==================================================================== 没等到准信，服务端说不行
+func late() -> void:
+	f.row["lingshi"] = 50000
+	f.push()
+	await turn("pack")
+	await shelf("shop:tool")
+	# 说不行：弹窗还在，什么都没动
+	await click("g:0", 0.2)
+	await asked("被拒", 640)
+	await click("yes", 0.05)
+	var m := await sent("被拒", {"op": "buy", "sku": "reveal", "quantity": 1})
+	var was := [Profile.lingshi(), Profile.stash().size()]
+	tell(m, "RATE_LIMITED")
+	need(str(deal().get("st")) == "ask" and str(deal().get("_msg")) == Trade.say("RATE_LIMITED") and [Profile.lingshi(), Profile.stash().size()] == was, "被拒：该留在弹窗里说原因")
+	# 结果不明：不说成、不说败；从哪个入口点都只去对账，不会再花一次
+	for ok: bool in [true, false]:
+		await click("yes", 0.3)
+		m = await sent("结果不明", {"op": "buy", "sku": "reveal", "quantity": 1})
+		was = [Profile.lingshi(), Profile.stash().size()]
+		if ok:
+			f._do(m, {})
+		tell(m, "COMMIT_UNKNOWN")
+		need(str(deal().get("st")) == "wait" and bool(deal().get("_checking")) and [Profile.lingshi(), Profile.stash().size()] == was, "结果不明：该写正在核对")
+		tell(m)
+		need(str(deal().get("st")) == "wait", "结果不明以后才来的确认不能直接算成")
+		page = lo
+		await click(pile(Items.tool("reveal")), 0.02)
+		await click("carry", 0.05)
+		page = sh
+		await secs(0.05)
+		need(where("yes") == Vector2.INF, "正在核对时「买下」还点得动")
+		var more := f.t.sent.slice(_n)
+		_n = f.t.sent.size()
+		need(more.size() == 1 and str(more[0]["op"]) == "refresh", "结果不明时该只发一条对账，发了 %s" % [more])
+		if more.is_empty():
+			return
+		# 对账那份到了：账动过就是成了，没动就是没成。写的数是账上的差
+		book("对账", more[0])
+		tell(more[0])
+		if ok:
+			need(str(deal().get("st")) == "done" and bool((deal().get("receipt") as Dictionary)["late"]), "对完账：买成了却没说")
+			told("对完账", -640)
+			await take("对完账")
+			await click("g:0", 0.3)
+			await secs(0.3)
+		else:
+			need(str(deal().get("st")) == "ask" and str(deal().get("_msg")) == Trade.say("NOT_DONE") and [Profile.lingshi(), Profile.stash().size()] == was, "对完账：没买成该说没办成，钱不动")
+	await click("no", 0.1)
+	await secs(0.3)
+	await none("结果不明以后")
+	await even("对完账")
+
+
+# ==================================================================== 走开、关页、整页没了
+func gone() -> void:
+	f.row["lingshi"] = 50000
+	f.push()
+	await even("走开之前")
+	# 换了一屏才等到确认：账照记，不冒旧的成功话
+	var g := str(Profile.stash()[stash_i(func(it: Dictionary) -> bool: return str(it["kind"]) == "gear" and not bool(it["lk"]))]["uid"])
+	await turn("gear:" + g)
+	await click("lock", 0.2)
+	var m := await sent("上锁", {"op": "gear-lock", "uid": g, "on": true})
+	await turn("pack")
+	await secs(0.2)
+	lo.set("_msg", "")
+	await settle("换屏以后上锁", m)
+	need(msg() == "" and bool(Profile.stash()[Profile.find_uid("stash", g)]["lk"]), "换了屏还冒旧的话「%s」，或者没锁上" % msg())
+	# 关掉这页才等到确认：账照记，另一页跟着变
+	await click(pile(Items.tool("reveal")), 0.1)
+	await click("carry", 0.2)
+	m = await sent("带上道具", {"op": "pack", "index": stash_i(func(it: Dictionary) -> bool: return str(it.get("use", "")) == "reveal"), "revision": f.rev})
+	var free := int((sh.call("pane").get("s") as Dictionary)["free"])
+	var n := Profile.carry().size()
+	lo.call("close")
+	await secs(0.35)
+	need(not is_instance_valid(lo), "备战页没关掉")
+	book("关页", m)
+	need(Profile.carry().size() == n, "关页：回执没到就变了")
+	tell(m)
+	need(Profile.carry().size() == n + 1 and int((sh.call("pane").get("s") as Dictionary)["free"]) >= free, "关页：账没记上，或者商店没跟上")
+	# 买装备时整页没了（切图、断线重进）：不报错，账照记，重新开的页是新数
+	page = sh
+	await shelf("shop:gear")
+	await click("g:0", 0.1)
+	await asked("买装备", Econ.shop_gear_price(0, 36))
+	await click("yes", 0.05)
+	m = await sent("买装备", {"op": "buy", "sku": "gear:0:badge", "quantity": 1})
+	n = Profile.stash().size()
+	sh.free()
+	book("整页没了", m)
+	tell(m)
+	need(Profile.stash().size() == n + 1 and Profile.lingshi() == 50000 - Econ.shop_gear_price(0, 36), "整页没了：账没记上")
+	await both_open("pack", "shop:gear")
+	await even("重新开")
+	need(int((sh.call("pane").get("s") as Dictionary)["free"]) == Trade.free_slots() and (lo.call("pane").get("_carry") as Array).size() == Profile.carry().size(), "重新开的页不是新数")
+	await none("重新开")

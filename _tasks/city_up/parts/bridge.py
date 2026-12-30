@@ -12,8 +12,9 @@
    主缆：中跨抛物线（离桥面最低 3 米）；吊索每 8 米一对（中跨 + 西边跨）；夜里：主缆灯环、塔顶 / 塔腰航空灯、栏杆脚灯带、桥边檐 LED 线、塔身泛光、锚箱墙灯。"""
 import os, sys
 import numpy as np
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "city_machi")))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "city_machi"))]
 from kit import *
+import flush as FL
 
 BX, BY, BZ = 1225.0, 6.0, -240.5  # 摆放（= bake_up PLACE["bridge"]）：纵断面按世界坐标定，局部 = 世界 − 这个
 L2 = 150.0                       # 西端 x = -150（世界 1075）
@@ -118,14 +119,14 @@ def cable_pts():
 
 
 # ---------------------------------------------------------------- 沿桥面扫断面
-def loft(g, xs, prof, lay, cols, mirror=False):
+def loft(g, xs, prof, lay, cols, mirror=False, Y=None, acc0=0.0):
     """prof = [(z, y)]（y 相对桥面），沿 z 增大方向走 = 面朝上，往上走 = 面朝 −z。lay / cols 每段一个（cols 项 = (起点色, 终点色) 或一个色）。
-       mirror：同时出 z 取反的另半边（倒序后仍按 z 增大走，朝向一致）"""
-    xs = np.asarray(xs, float); Y = deck_y(xs); s = np.gradient(Y, xs)
+       mirror：同时出 z 取反的另半边（倒序后仍按 z 增大走，朝向一致）。Y：各点标高（不给 = deck_y）；acc0：贴图横向从几米算起"""
+    xs = np.asarray(xs, float); Y = deck_y(xs) if Y is None else Y; s = np.gradient(Y, xs)
     halves = [(prof, lay, cols)]
     if mirror: halves.append(([(-z, y) for z, y in prof[::-1]], lay[::-1] if isinstance(lay, list) else lay, [(c[1], c[0]) if isinstance(c, tuple) else c for c in cols[::-1]]))
     for pf, ly, cl in halves:
-        acc = 0.0
+        acc = acc0
         for j in range(len(pf) - 1):
             (z0, y0), (z1, y1) = pf[j], pf[j + 1]; ln = np.hypot(z1 - z0, y1 - y0); l = ly[j] if isinstance(ly, list) else ly
             if ln < 1e-6: continue
@@ -241,9 +242,9 @@ def tower(g, x, solids=True):
             for sx in (-1, 1):
                 for zz in (-zi / 2, zi / 2):
                     w = zi - 2.4
-                    p0 = V(x + sx * (th / 2 + .01), y0 + .7, zz - w / 2); p1 = V(x + sx * (th / 2 + .01), y0 + .7, zz + w / 2); hh = (y1 - y0) - 1.4
+                    p0 = V(x + sx * (th / 2 + .06), y0 + .7, zz - w / 2); p1 = V(x + sx * (th / 2 + .06), y0 + .7, zz + w / 2); hh = (y1 - y0) - 1.4
                     g.slab(p0, p1, p1 + UP * hh, p0 + UP * hh, FLAT, dim(c, .7), dim(c, .62), n=V(sx, 0, 0))
-                    q0 = (p0 if sx > 0 else p1) - V(sx * .01, 0, 0); uu = V(0, 0, sx)                    # 凹板上下压条（strip 的 u 要让 u × 上 = 外法线）
+                    q0 = (p0 if sx > 0 else p1) - V(sx * .06, 0, 0); uu = V(0, 0, sx)                    # 凹板上下压条（strip 的 u 要让 u × 上 = 外法线）
                     g.strip(q0 + UP * (hh + .05), uu, V(sx, 0, 0), w, .22, .14, np.clip(dim(c, 1.06), 0, 1))
                     g.strip(q0 - UP * .27, uu, V(sx, 0, 0), w, .22, .14, dim(c, .9))
             for sz in (-1, 1):
@@ -251,9 +252,12 @@ def tower(g, x, solids=True):
         else:                                                                              # 桥下承托梁 + 支座
             for zz in (-CZ, CZ, -5.0, 5.0): g.box(V(x, y1, zz), (1.6, .05 if flat_deck else .5, 1.6), 0, FLAT, STEEL_D, STEEL)
     # 承台（入水）：两个圆头 + 中间连体
-    for sz in (-1, 1): g.prism(V(x, -10.0, sz * LEG0), 14, 6.2, 5.9, 7.0, FLAT, CON_W, CON)
-    g.box(V(x, -10.0, 0), (11.8, 7.0, 2 * LEG0), 0, FLAT, CON_W, CON, sides=3)
-    g.box(V(x, -3.4, 0), (12.6, .4, 2 * LEG0 + .8), 0, FLAT, CON, np.clip(dim(CON, 1.05), 0, 1))
+    CAP = np.clip(dim(CON, 1.05), 0, 1); h2 = LEG0 + .4      # 三件的顶面原来都在 y = -3 叠着闪（900 多平方米，SCN-11）：顶面只留压顶板这一张 + 两个圆头伸出去的半圆
+    for sz in (-1, 1):
+        g.prism(V(x, -10.0, sz * LEG0), 14, 6.2, 5.9, 7.0, FLAT, CON_W, CON, cap=False); a = np.arange(14) * 2 * np.pi / 14; q = np.stack([x + 5.9 * np.cos(a), sz * LEG0 + 5.9 * np.sin(a)], 1)
+        FL.lay(g, -3.0, FL.minus([q], [FL.ccw([(x - 6.3, -h2), (x + 6.3, -h2), (x + 6.3, h2), (x - 6.3, h2)])]), FLAT, CAP)
+    g.box(V(x, -10.0, 0), (11.8, 7.0, 2 * LEG0), 0, FLAT, CON_W, CON, sides=12); FL.unlid(g)
+    g.box(V(x, -3.4, 0), (12.6, .4, 2 * h2), 0, FLAT, CON, CAP)
     if solids: g.solid((x, -10.0, 0), (12.4, 7.0, 2 * LEG0 + 12.4))
 
 
@@ -312,8 +316,8 @@ def anchor_east(g, out):
         g.box(V(xc, -4.4, zc), (x1 - x0 + .2, 1.6, w + .2), 0, FLAT, CON_W, dim(CON_W, 1.2))
         zf = zc - sz * (w / 2 - .14)                                                          # 朝桥面一侧（人行道看得到）
         for lx in (x0 + 1.6, x1 - 1.6):
-            y = float(deck_y(lx)) + 1.9; g.box(V(lx, y, zf - sz * .2), (.42, .55, .26), 0, FLAT, BULB, BULB); out.append((lx, y, float(zf - sz * .6)))
-        y = float(deck_y(xc)) + 1.2; g.box(V(xc, y, zf - sz * .2), (2.4, 1.1, .12), 0, FLAT, BRONZE, BRONZE); g.box(V(xc, y + .35, zf - sz * .28), (2.0, .08, .05), 0, FLAT, BRONZE_H, BRONZE_H)
+            y = float(deck_y(lx)) + 1.9; g.box(V(lx, y, zf - sz * .14), (.42, .55, .38), 0, FLAT, BULB, BULB); out.append((lx, y, float(zf - sz * .6)))
+        y = float(deck_y(xc)) + 1.2; g.box(V(xc, y, zf - sz * .1), (2.4, 1.1, .32), 0, FLAT, BRONZE, BRONZE); g.box(V(xc, y + .35, zf - sz * .28), (2.0, .08, .05), 0, FLAT, BRONZE_H, BRONZE_H)
         p = V(ANC_E, ANC_YE, sz * ZE); q = V(ANC_E - 1.0, float(cable_y(ANC_E - 1.0)), sz * float(cable_z(ANC_E - 1.0))); d = (q - p) / np.linalg.norm(q - p)
         g.beam(p - d * .3, p + d * 2.4, 1.5, 1.5, FLAT, dim(ORG, .9), ORG); g.beam(p + d * 2.4, p + d * 2.8, 1.9, 1.9, FLAT, ORG, ORG); g.beam(p - d * .3, p + d * .2, 2.4, 2.4, FLAT, dim(ORG, .85), ORG)
         # 外角矮灯柱
@@ -343,18 +347,64 @@ def deck_prof():
 SLAB_L = NAMES.index("SLAB")                                                                # kit 的 SLAB 层号（人行道大石板）；本文件 SLAB 被桥面板厚占用
 
 
-def deck(g, xs=XS):
-    prof, lay, cols = deck_prof(); loft(g, xs, prof, lay, cols, mirror=True)
+JW = .25                                                                                     # 伸缩缝半宽
+DASH0 = -252.0                                                                               # 车道虚线 / 导流带斜纹的起算点（局部 x），引桥、桥全线对齐
+
+
+def carriage(g, xs, joints=(), hatch=True, x1=None):
+    """车行道面（|z| ≤ RW）：沥青、标线、伸缩缝拼在同一个面上，标线就是路面的一条（原来标线盖在路面上 1.2 厘米，两百米外就和路面闪，SCN-11）。
+       中央导流带（两道黄实线 + 白斜纹）、车道分界白虚线（6 实 6 空）、车行道边白实线；伸缩缝钢板横贯整幅。
+       xs = 桥面节点；中间加的点都落在相邻两节点的连线上，和路缘接得严"""
+    xs = np.asarray(xs, float); Yn = deck_y(xs); at = lambda x: np.interp(x, xs, Yn); x0, x1 = xs[0], xs[-1] if x1 is None else x1; z1, z2, z3, z4, z5, z6 = 1.25, 1.40, 4.93, 5.07, 8.62, 8.76
+    def strip(a, b, za, zb, l, c, c2=None):
+        if b - a < 1e-3: return
+        q = np.unique(np.r_[a, xs[(xs > a + 1e-3) & (xs < b - 1e-3)], b])
+        for sz in (-1, 1): c_ = c if c2 is None else ((c, c2) if sz > 0 else (c2, c)); loft(g, q, [(za, 0), (zb, 0)] if sz > 0 else [(-zb, 0), (-za, 0)], l, [c_], Y=at(q), acc0=za if sz > 0 else -zb)
+    edge = x0
+    for j in [j for j in sorted(joints) if x0 + JW < j < x1 - JW] + [None]:
+        a, b = edge, (x1 if j is None else j - JW)
+        strip(a, b, z1, z2, FLAT, YEL); strip(a, b, z5, z6, FLAT, PAINT); strip(a, b, z6, RW, ASPHALT, ASP, ASP_D)
+        cut = [a] + [float(v) for v in np.arange(np.ceil((a - DASH0 + 1e-3) / 6), (b - DASH0 - 1e-3) / 6) * 6 + DASH0] + [b]
+        for p, q in zip(cut[:-1], cut[1:]):                                                    # 6 米一段：实的那段中间夹一条白
+            if int(np.floor(((p + q) / 2 - DASH0) / 6)) % 2 == 0: strip(p, q, z2, z3, ASPHALT, ASP); strip(p, q, z3, z4, FLAT, PAINT); strip(p, q, z4, z5, ASPHALT, ASP)
+            else: strip(p, q, z2, z5, ASPHALT, ASP)
+        # 导流带（|z| ≤ 1.25）：斜纹和两条斜纹之间的沥青都是平行四边形，边落在黄线内沿上
+        rows = [(a, a, ASP)]; k = 1 / span(ASPHALT)
+        if hatch:
+            for h in np.arange(np.ceil((a + .2 - DASH0 - 1) / 4) * 4 + DASH0 + 1, b - 2.7, 4.0): rows += [(h, h + 2.2, PAINT), (h + .32, h + 2.52, ASP)]
+        rows.append((b, b, ASP))
+        for (u0, v0, c), (u1, v1, _) in zip(rows[:-1], rows[1:]):
+            n = 1 if c is PAINT else max(1, int(np.ceil(max(u1 - u0, v1 - v0) / 3.0)))
+            for i in range(n):
+                p0, q0, p1, q1 = [m0 + (m1 - m0) * (i + d) / n for m0, m1, d in ((u0, u1, 0), (v0, v1, 0), (u0, u1, 1), (v0, v1, 1))]
+                if min(p1 - p0, q1 - q0) < -1e-6 or max(p1 - p0, q1 - q0) < 1e-3: continue
+                P = [V(p0, at(p0), -z1), V(p1, at(p1), -z1), V(q1, at(q1), z1), V(q0, at(q0), z1)]; l = FLAT if c is PAINT else ASPHALT; w = np.cross(P[3] - P[0], P[1] - P[0]); w = w / np.linalg.norm(w)
+                g.quads(*P, w if w[1] > 0 else -w, l, *[(r[0] * k, r[2] * k) for r in P], c)
+        if j is None: break
+        y = [float(at(j - JW)), float(at(j + JW))]; g.slab(V(j - JW, y[0], -RW), V(j + JW, y[1], -RW), V(j + JW, y[1], RW), V(j - JW, y[0], RW), FLAT, C(.40, .41, .45), n=UP); edge = j + JW      # 伸缩缝（钢梳齿）
+
+
+def joint_teeth(d, joints):
+    """伸缩缝上的梳齿（近处才画）：4 厘米宽的短条，高出钢板 1.2 厘米"""
+    for x in joints:
+        y = float(deck_y(x)) + .012
+        for z in np.arange(-RW + .5, RW, 1.0): d.slab(V(x - .02, y, z - .3), V(x + .02, y, z - .3), V(x + .02, y, z + .3), V(x - .02, y, z + .3), FLAT, C(.22, .23, .26), n=UP)
+
+
+JOINTS = (-148.0, -TX, TX, XE - 2.0)
+
+
+def deck(g, xs=XS, joints=JOINTS):
+    prof, lay, cols = deck_prof(); loft(g, xs, prof, [None, None] + lay[2:], cols, mirror=True); carriage(g, xs, joints)
 
 
 def end_cap(g, x, sg):
-    """桥面断面封头（朝 sg·x）：顶面每段往下到板底的梯形"""
+    """桥面断面封头（朝 sg·x）：顶面每段往下到板底的梯形（离岛的海堤只有 20 厘米，不画灯线）"""
     prof = deck_prof()[0]; y = float(deck_y(x)); top = [p for p in prof[:prof.index((14.0, .12)) + 1]]
     for zs in (1, -1):
         for (z0, y0), (z1, y1) in zip(top[:-1], top[1:]):
             if abs(z1 - z0) < 1e-6: continue
             g.slab(V(x, y - SLAB, zs * z0), V(x, y - SLAB, zs * z1), V(x, y + y1, zs * z1), V(x, y + y0, zs * z0), FLAT, dim(CON, .8), CON, n=V(sg, 0, 0))
-    g.slab(V(x, y - .76, -14), V(x, y - .76, 14), V(x, y - .62, 14), V(x, y - .62, -14), FLAT, LED, n=V(sg, 0, 0))
 
 
 def truss(g, detail=None):
@@ -367,7 +417,7 @@ def truss(g, detail=None):
         z = sz * CZ
         for a, b in zip(xs[:-1], xs[1:]):
             g.beam(V(a, yd(a) + Tc, z), V(b, yd(b) + Tc, z), .7, .6, FLAT, ORG_T)
-            if tdepth(a) > .02 or tdepth(b) > .02: g.beam(V(a, yd(a) + bc(a), z), V(b, yd(b) + bc(b), z), .7, .6, FLAT, dim(ORG_T, .9))
+            if tdepth(a) > .02 or tdepth(b) > .02: g.beam(V(a, yd(a) + bc(a), z), V(b, yd(b) + bc(b), z), .62, .6, FLAT, dim(ORG_T, .9))      # 比上弦窄 8 厘米：东头收成零高时整根藏进上弦，侧面不共面
         for i, a in enumerate(NODES):
             h = float(tdepth(a))
             if h > .15: g.beam(V(a, yd(a) + T1, z), V(a, yd(a) + bc(a) + .3, z), .5, .4, FLAT, ORG_T, dim(ORG_T, .9))
@@ -383,8 +433,8 @@ def truss(g, detail=None):
             if tdepth(b) < .5: continue
             for z0 in (-1, 1): detail.beam(V(a, yd(a) + bc(a) - .3, z0 * CZ), V(b, yd(b) + bc(b) - .3, -z0 * CZ), .3, .25, FLAT, dim(ORG_T, .85))
             detail.beam(V(a, yd(a) - 1.75, 0), V(b, yd(b) - 1.75, 0), .4, .5, FLAT, dim(ORG_S, .9))   # 纵梁
-        for a in np.arange(TR1 + 2, XE - 1, 4.0):                                          # 扁钢箱底：横向拼缝（贴底板，不往下凸：铁路头上净空要留着）
-            y = yd(a) - SLAB - .004; detail.flat(V(a - .06, y, -14), V(a + .06, y, -14), V(a + .06, y, 14), V(a - .06, y, 14), -UP, FLAT, dim(ORG_S, .55))
+        for a in np.arange(TR1 + 2, XE - 1, 4.0):                                          # 扁钢箱底：横向拼缝（只比底板低 3 厘米：铁路头上净空要留着）
+            y = yd(a) - SLAB - .03; detail.flat(V(a - .06, y, -14), V(a + .06, y, -14), V(a + .06, y, 14), V(a - .06, y, 14), -UP, FLAT, dim(ORG_S, .55))
 
 
 def cables(g, detail):
@@ -418,30 +468,6 @@ def railing(d, x0=-L2, x1=XE):
     for z in (-ZR, ZR):
         Y = deck_y(xp)
         for x, y in zip(xp, Y): d.box(V(x, y + .5, z), (.16, .98, .16), 0, FLAT, dim(ORG, .85), ORG)
-
-
-def strip_x(d, x0, x1, z0, z1, c, h=.012):
-    """桥面上一条贴地标线（x0~x1，z0~z1），按 3 米折一段贴着纵断面"""
-    xs = np.unique(np.r_[np.arange(x0, x1, 3.0), x1]); Y = deck_y(xs)
-    for a, b, ya, yb in zip(xs[:-1], xs[1:], Y[:-1], Y[1:]): d.slab(V(a, ya + h, z0), V(b, yb + h, z0), V(b, yb + h, z1), V(a, ya + h, z1), FLAT, c, n=UP)
-
-
-def markings(d, x0=-L2, x1=XE - 1.0, joints=(-148.0, -TX, TX, XE - 2.0)):
-    """标线：中央导流带（两道黄实线 + 白斜纹）、车道分界白虚线（6 实 6 空，相位按局部 x 全线对齐）、车行道边白实线；伸缩缝钢梳齿"""
-    h = .012
-    for sz in (-1, 1):
-        strip_x(d, x0, x1, sz * 1.25, sz * 1.40, YEL); strip_x(d, x0, x1, sz * 8.62, sz * 8.76, PAINT)
-        for a in np.arange(np.floor((x0 + 252) / 12) * 12 - 252, x1, 12.0):
-            a0, a1 = max(a, x0), min(a + 6.0, x1)
-            if a1 - a0 > .5: strip_x(d, a0, a1, sz * 4.93, sz * 5.07, PAINT)
-    for a in np.arange(np.ceil((x0 + 252) / 4) * 4 - 252 + 1, x1 - 2.5, 4.0):               # 导流带白斜纹
-        y0, y1 = float(deck_y(a)), float(deck_y(a + 2.2))
-        d.slab(V(a, y0 + h, -1.22), V(a + .32, y0 + h, -1.22), V(a + 2.52, y1 + h, 1.22), V(a + 2.2, y1 + h, 1.22), FLAT, PAINT, n=UP)
-    for x in joints:                                                                       # 伸缩缝（钢梳齿）
-        if not x0 - 1 <= x <= x1 + 1: continue
-        y = float(deck_y(x)); s = float(deck_y(x + .5) - deck_y(x - .5))
-        d.slab(V(x - .25, y + h - .25 * s, -RW), V(x + .25, y + h + .25 * s, -RW), V(x + .25, y + h + .25 * s, RW), V(x - .25, y + h - .25 * s, RW), FLAT, C(.40, .41, .45), n=UP)
-        for z in np.arange(-RW + .5, RW, 1.0): d.slab(V(x - .02, y + h + .002, z - .3), V(x + .02, y + h + .002, z - .3), V(x + .02, y + h + .002, z + .3), V(x - .02, y + h + .002, z + .3), FLAT, C(.22, .23, .26), n=UP)
 
 
 def lamp_at(d, x, sz, out):
@@ -494,16 +520,16 @@ def tail(g, d):
     """桥面尾巴（世界 1339.8~1352）：贴在岛上主干道上的沥青坡板（最高高出路面 0.22，到 1352 齐平）+ 两侧人行道（|z| 9.9~14，
        顺坡落到岛上滨海步道面 6.15，和岛西沿的步道连成一片：桥上的人下桥直接走上步道）；防撞墙在桥端收头（黄黑端头），没有栏杆 / 灯。碰撞到 1352"""
     xs = np.unique(np.r_[np.arange(XE, XTAIL - 3.9, 2.0), XTAIL - 4.0])
-    loft(g, xs, [(-9.9, 0), (9.9, 0)], ASPHALT, [ASP])
+    loft(g, xs, [(-9.9, 0), (-8.76, 0), (-8.62, 0), (8.62, 0), (8.76, 0), (9.9, 0)], [ASPHALT, FLAT, ASPHALT, FLAT, ASPHALT], [ASP, PAINT, ASP, PAINT, ASP], acc0=-9.9)
+    y = float(deck_y(xs[-1])); g.slab(V(xs[-1], -.05, -9.9), V(xs[-1], -.05, 9.9), V(xs[-1], y, 9.9), V(xs[-1], y, -9.9), FLAT, ASP, n=V(1, 0, 0))      # 坡板比岛路高 2.5 厘米（底下的岛面 bake_up.tail_holes 挖空了）
     xw = np.unique(np.r_[np.arange(XE, XTAIL, 1.0), XTAIL]); YW = walk_y(xw); YR = deck_y(xw)
     for sz in (-1, 1):
         for a, b, wa, wb, ra, rb in zip(xw[:-1], xw[1:], YW[:-1], YW[1:], YR[:-1], YR[1:]):
             g.slab(V(a, wa, sz * 9.9), V(b, wb, sz * 9.9), V(b, wb, sz * HALF), V(a, wa, sz * HALF), SLAB_L, PAVE, n=UP)                       # 人行道面（和桥上同一种石板）
             g.slab(V(a, ra - .02, sz * 9.9), V(b, rb - .02, sz * 9.9), V(b, wb, sz * 9.9), V(a, wa, sz * 9.9), CURB, dim(CON, .85), CON, n=V(0, 0, -sz))   # 路缘石（朝车道）
             g.slab(V(a, -.05, sz * HALF), V(b, -.05, sz * HALF), V(b, wb, sz * HALF), V(a, wa, sz * HALF), CURB, dim(CON, .8), CON, n=V(0, 0, sz))
-        y = float(deck_y(XE - .45)); g.box(V(XE - .45, y, sz * ZB), (.9, .95, .52), 0, HAZARD, C(1, 1, 1), top=HAZARD)                         # 防撞墙收头：黄黑端头
+        y = float(deck_y(XE - .45)); g.box(V(XE - .42, y, sz * ZB), (.96, .95, .52), 0, HAZARD, C(1, 1, 1), top=HAZARD)                         # 防撞墙收头：黄黑端头
         w1 = float(walk_y(XTAIL)); g.slab(V(XTAIL, -.02, sz * 9.9), V(XTAIL, -.02, sz * 13.0), V(XTAIL, w1, sz * 13.0), V(XTAIL, w1, sz * 9.9), CURB, dim(CON, .85), CON, n=V(1, 0, 0))   # 人行道东头路缘（朝西环路口）
-    for sz in (-1, 1): strip_x(d, XE, XTAIL - 4.0, sz * 8.62, sz * 8.76, PAINT)
     xc = np.unique(np.r_[np.arange(XE, XTAIL, 3.0), XTAIL])
     for a, b in zip(xc[:-1], xc[1:]):
         a_, b_ = a - .06, min(b + .06, XTAIL); ya, yb = float(deck_y(a_)), float(deck_y(b_)); y0 = -.5
@@ -562,9 +588,8 @@ def far():
        主缆每侧一根粗管、锚碇 / 锚箱 / 桥尾 / 墩台用盒子。所有面都比整模往里收 2~5 厘米：bake_up 还没把整模从 lo 里拿掉之前两份叠着也不闪面。不带碰撞"""
     g = G(); e = .03
     xs = np.unique(np.r_[np.arange(-L2, XE, 15.0), XE])
-    loft(g, xs, [(-HALF + e, -e), (HALF - e, -e), (HALF - e, -SLAB + e), (-HALF + e, -SLAB + e), (-HALF + e, -e)], FLAT,          # 顶面压在路面下 3 厘米
-         [C(.50, .51, .55), ORG, ORG_S, ORG])
-    for sz in (-1, 1): loft(g, xs, [(sz * (HALF - e - .005), -.62), (sz * (HALF - e - .005), -.76)][::sz], FLAT, [LED])       # 檐口 LED 线
+    loft(g, xs, [(-HALF + e, -e), (HALF - e, -e), (HALF - e, -.70), (HALF - e, -SLAB + e), (-HALF + e, -SLAB + e), (-HALF + e, -.70), (-HALF + e, -e)], FLAT,          # 顶面压在路面下 3 厘米；侧面下半截 = 檐口 LED 线
+         [C(.50, .51, .55), ORG, LED, ORG_S, LED, ORG])
     xt = np.unique(np.r_[np.arange(-L2 + 1, TR0, 15.0), np.linspace(TR0, TR1, 5)])                                  # 桁架外包（收高段 6 米一节）
     Y = deck_y(xt); B = Y - (SLAB + (4.3 - SLAB) * tdepth(xt)) + e; T = Y - SLAB + e; zt = CZ - .1
     for a, b, ta, tb, ba, bb in zip(xt[:-1], xt[1:], T[:-1], T[1:], B[:-1], B[1:]):
@@ -613,7 +638,7 @@ def build(seed=0):
     deck(s); end_cap(s, XE, 1); truss(s, d); cables(s, d)
     for x in (-TX, TX): tower(s, x)
     anchorage(s, -1); anchor_east(s, lamp); ends(s); tail(s, d); corner_east(s, d, lamp); gate_east(s, d)
-    railing(d); markings(d); lamps(d, lamp)
+    railing(d); joint_teeth(d, JOINTS); lamps(d, lamp)
     solids_deck(s, XS)
     for sz in (-1, 1):                                                                        # 西锚室墙灯：照人行道出入口
         for lx in (135.6, 146.4): lamp.append((-lx, 2.9 + OYW, sz * (ZA - 3.7)))

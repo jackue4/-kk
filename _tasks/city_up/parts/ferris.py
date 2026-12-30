@@ -6,8 +6,9 @@
 import os, sys, colorsys
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.abspath(HERE + "/../../city_machi"))
+sys.path[:0] = [HERE, os.path.abspath(HERE + "/../../city_machi")]
 from kit import *
+import flush as FL
 import atlas as _at
 
 # ---------------------------------------------------------------- 尺寸
@@ -200,7 +201,9 @@ def station(g):
     for s in (1, -1):
         zc = s * (Z_SLOT + 6.5) / 2; zl = 6.5 - Z_SLOT
         g.box(V(0, 0, zc), (X1 - X0, DECK - .5, zl), 0.0, PLASTER, dim(C(.93, .90, .86), .78), C(.93, .90, .86), sides=15 - (1 if s > 0 else 2))
-        g.bevel(V(0, DECK - .5, s * (Z_SLOT + 8.0) / 2), (X1 - X0 + .4, .5, 8.0 - Z_SLOT), 0.0, TILE_S, WH, b=.06, top=TILE_S, topc=C(.86, .86, .88))
+        g.bevel(V(0, DECK - .5, s * (Z_SLOT + 8.0) / 2), (X1 - X0 + .4, .5, 8.0 - Z_SLOT), 0.0, TILE_S, WH, b=.06, top=TILE_S, topc=C(.86, .86, .88)); FL.unlid(g)
+        ya = C(.98, .80, .18); zz = lambda a, b: (min(s * a, s * b), max(s * a, s * b)); a, b = zz(Z_SLOT + .06, 7.94); p, q = zz(Z_SLOT + .06, Z_SLOT + .20); u, v = zz(Z_SLOT + .20, Z_SLOT + .50)      # 站台顶面 + 乘降黄线（嵌在面里，不叠，SCN-11）
+        FL.floor(g, (X0 - .14, a, X1 + .14, b), DECK, TILE_S, C(.86, .86, .88), [(X0 - .14, p, X1 + .14, q, (FLAT, ya)), (-3.2, u, 3.2, v, (FLAT, ya))])
         strip(g, V(X0 - .2, DECK - .25, s * 8.03), V(X1 + .2, DECK - .25, s * 8.03), V(0, 1, 0), .14, V(0, 0, s), E(C(.62, .92, 1.0), .8))   # 站台檐口青灯带
         g.solid(V(0, 0, zc + s * .75), (X1 - X0, DECK, 8.0 - Z_SLOT))
         # 站台下的墙：前 = 礼品店 / 出口，后 = 机房（卷帘 + 百叶）
@@ -274,18 +277,15 @@ def deck_detail(g):
         for x0, x1 in segs: rail(g, V(x0, DECK, zo), V(x1, DECK, zo), WH2, panel=C(.97, .60, .74) if s > 0 else C(.55, .80, .92))
         for x in (X0 + .2, X1 - .2): rail(g, V(x, DECK, s * (Z_SLOT + .1)), V(x, DECK, zo), WH2)
         for x0, x1 in ((X0 + .4, -3.2), (3.2, X1 - .4)): rail(g, V(x0, DECK, s * (Z_SLOT + .15)), V(x1, DECK, s * (Z_SLOT + .15)), E(C(1.0, .78, .16), .18), h=1.0, step=2.0)
-        strip(g, V(-3.2, DECK + .012, s * (Z_SLOT + .35)), V(3.2, DECK + .012, s * (Z_SLOT + .35)), V(0, 0, 1), .30, V(0, 1, 0), C(.98, .80, .18))          # 乘降黄线
-        strip(g, V(X0, DECK + .012, s * (Z_SLOT + .08)), V(X1, DECK + .012, s * (Z_SLOT + .08)), V(0, 0, 1), .14, V(0, 1, 0), HAZARD and C(.98, .80, .18))
         for x in (-2.6, 2.6):                                                                                      # 乘降操作台：白柜 + 粉顶 + 绿灯
             zz = s * (Z_SLOT + .65); g.bevel(V(x, DECK, zz), (.55, .95, .4), 0.0, FLAT, C(.93, .93, .95), b=.03); g.box(V(x, DECK + .95, zz), (.6, .07, .45), 0.0, FLAT, C(.97, .52, .68), C(.97, .52, .68))
             bulb(g, V(x, DECK + 1.1, zz), E(C(.4, 1.0, .6), .9), .14)
     g.bevel(V(11.5, DECK, -4.6), (2.6, 2.7, 2.4), 0.0, FLAT, C(.95, .95, .96), b=.05)                                        # 操作员小屋
-    g.face(V(10.3, DECK + 1.0, -3.38), X, 2.4, 1.3, Z, FLAT, C(.42, .58, .72, .45), C(.62, .76, .90, .35))
-    g.face(V(12.82, DECK + 1.0, -3.5), -Z, 2.2, 1.3, X, FLAT, C(.42, .58, .72, .45), C(.62, .76, .90, .35))
+    g.face(V(10.3, DECK + 1.0, -3.37), X, 2.4, 1.3, Z, FLAT, C(.42, .58, .72, .45), C(.62, .76, .90, .35))
+    g.face(V(12.83, DECK + 1.0, -3.5), -Z, 2.2, 1.3, X, FLAT, C(.42, .58, .72, .45), C(.62, .76, .90, .35))
     g.box(V(11.5, DECK + 2.7, -4.6), (3.0, .18, 2.8), 0.0, FLAT, C(.97, .55, .70), C(.97, .55, .70))
     # 店里：后墙贴店景、地、顶灯
     zb = 6.5 - 1.9
-    g.flat(V(X0 + .1, .02, zb), V(X1 - .1, .02, zb), V(X1 - .1, .02, 6.3), V(X0 + .1, .02, 6.3), V(0, 1, 0), TILE_S, C(.82, .78, .74))
     g.flat(V(X0 + .1, DECK - .55, 6.3), V(X1 - .1, DECK - .55, 6.3), V(X1 - .1, DECK - .55, zb), V(X0 + .1, DECK - .55, zb), V(0, -1, 0), FLAT, E(C(1.0, .95, .86), .6))
     for x0, nm in ((X0 + .2, "shopwin_sweets"), (X0 + 7.8, "shopwin_cloth"), (X0 + 15.4, "shopwin_florist"), (X0 + 23.0, "shopwin_cafe")):
         _at.put(g, nm, V(x0, .02, zb), X, Z, w=7.4, h=DECK - .6, e=.18)
@@ -296,10 +296,6 @@ def deck_detail(g):
 
 def plaza(g, rng):
     lamps = []
-    g.flat(V(-35, .03, 8.0), V(35, .03, 8.0), V(35, .03, 20), V(-35, .03, 20), V(0, 1, 0), PAVE_S, C(.86, .84, .82))           # 前广场铺地
-    g.flat(V(-35, .03, -20), V(35, .03, -20), V(35, .03, -6.5), V(-35, .03, -6.5), V(0, 1, 0), PAVE_S, C(.80, .80, .80))
-    for x in (-3.0, 3.0): strip(g, V(x, .045, 8.6), V(x, .045, 20), X, .35, V(0, 1, 0), C(.96, .56, .70))                  # 粉色导向线
-    for x0, x1, zz in ((-35, -16.8, 8.6), (16.8, 35, 8.6)): strip(g, V(x0, .045, zz), V(x1, .045, zz), Z, .25, V(0, 1, 0), C(.55, .80, .92))
     # 拱门 + 霓虹字
     zA = 19.0
     for sx in (-1, 1):
@@ -325,7 +321,7 @@ def plaza(g, rng):
     rail(g, V(xb, 0, 13.9), V(xb, 0, 18.1), C(.97, .55, .70), h=1.0, step=1.5)
     # 售票亭
     g.bevel(V(-27.5, 0, 15.5), (3.4, 2.9, 2.8), 0.0, PLASTER, C(.98, .93, .86), b=.05)
-    _at.put(g, "shopwin_cafe", V(-28.8, .9, 16.92), X, Z, w=2.6, h=1.3, e=.30)                                       # 窗里：店内图
+    _at.put(g, "shopwin_cafe", V(-28.8, .9, 16.93), X, Z, w=2.6, h=1.3, e=.30)                                       # 窗里：店内图
     for o, u, w, h in ((V(-28.9, .82, 16.9), X, 2.8, .1), (V(-28.9, 2.2, 16.9), X, 2.8, .1), (V(-28.9, .82, 16.9), X, .1, 1.48), (V(-26.2, .82, 16.9), X, .1, 1.48), (V(-27.55, .92, 16.9), X, .1, 1.28)):
         g.strip(o, u, Z, w, h, .06, WH)                                                                            # 白窗框 + 中梃
     g.box(V(-27.5, .95, 17.15), (2.8, .08, .45), 0.0, FLAT, WH, WH)
@@ -345,9 +341,9 @@ def plaza(g, rng):
     for k, (x, nm) in enumerate(((14.0, "poster_5"), (17.2, "poster_9"), (20.4, "poster_4"), (23.6, "poster_10"))):
         z = 15.0; g.bevel(V(x, 0, z), (.16, .4, .16), 0.0, FLAT, WH2); g.bevel(V(x, .4, z), (1.5, 2.1, .24), 0.0, FLAT, WH, b=.03)
         for s in (1, -1):
-            o = V(x - .66 * s, .5, z + s * .125); _at.put(g, nm, o, X * s, Z * s, w=1.32, h=1.76, e=.55)
+            o = V(x - .66 * s, .5, z + s * .15); _at.put(g, nm, o, X * s, Z * s, w=1.32, h=1.76, e=.55)
     for k, (x, nm) in enumerate(((26.8, "vend_blue"), (28.0, "vend_red"))):
-        g.bevel(V(x, 0, 9.4), (1.1, 1.85, .75), 0.0, FLAT, C(.90, .90, .92), b=.03); _at.put(g, nm, V(x - .5, .05, 9.79), X, Z, w=1.0, h=1.75, e=.35)
+        g.bevel(V(x, 0, 9.4), (1.1, 1.85, .75), 0.0, FLAT, C(.90, .90, .92), b=.03); _at.put(g, nm, V(x - .5, .05, 9.805), X, Z, w=1.0, h=1.75, e=.35)
         g.solid(V(x, 0, 9.4), (1.1, 1.85, .75))
     # 路灯（球灯）+ 彩灯串
     poles = [(-31.0, 19.0), (-16.0, 19.5), (16.0, 19.5), (31.0, 19.0), (-31.0, 9.5), (31.0, 11.5), (-30.0, -14.0), (30.0, -14.0)]
@@ -368,6 +364,10 @@ def plaza(g, rng):
 
 
 # ---------------------------------------------------------------- 交付
+# 店里地面、前后广场的铺地 + 蓝色导向线：bake_up 把它们拼进岛面（原来叠在岛面上 2 ~ 4.5 厘米，远处来回闪，SCN-11）
+INLAY = [(X0 + .1, 4.6, X1 - .1, 6.3, (TILE_S, C(.82, .78, .74))), (-35, 8, 35, 20, (PAVE_S, C(.86, .84, .82))), (-35, -20, 35, -6.5, (PAVE_S, C(.80, .80, .80))), (-35, 8.475, -16.8, 8.725, (FLAT, C(.55, .80, .92))), (16.8, 8.475, 35, 8.725, (FLAT, C(.55, .80, .92)))]
+
+
 def build(seed=0):
     rng = np.random.default_rng(seed + 811)
     st = G(); frame(st); station(st)
@@ -375,7 +375,7 @@ def build(seed=0):
     pods = [pod(c, i) for i, c in enumerate(POD_COLS)]
     return {
         "size": (88.0, 40.0),            # 地面占地 70×40（腿脚 ±26.8、广场 ±35）；轮辋在 51 m 高处伸到 ±44
-        "static": st, "detail": de,
+        "static": st, "detail": de, "inlay": INLAY,
         "anim": [{"type": "wheel", "rotor": rotor(), "pod": pods[0], "pods": pods, "n": NP, "r": R_POD, "hub": (0.0, HY, 0.0), "axis": (0.0, 0.0, 1.0), "rpm": 1.0 / 15.0, "phase": 0.0}],
         "lamps": lamps,
     }

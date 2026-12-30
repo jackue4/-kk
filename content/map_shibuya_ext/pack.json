@@ -1,0 +1,9 @@
+{
+	"id": "map_shibuya_ext",
+	"version": "dev",
+	"kind": "pck",
+	"deps": [],
+	"required": [],
+	"owner": "涩谷城市战",
+	"note": "外圈分区、海岸、樱丘与全城升级的表现。保留 map_shibuya 下的烘焙源和导入路径，由导出器分包，仅在启用本模块时挂载。"
+}

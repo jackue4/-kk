@@ -25,8 +25,11 @@ void vertex() {
 void fragment() {
 	vec2 uv = (v_wp.xz - org) / size_m;
 	float d = 63.0;
+	float inland = 0.0;
 	if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0) {
-		d = texture(dist_tex, uv).r * 255.0 / 4.0;
+		vec2 dw = texture(dist_tex, uv).rg * 255.0 / 4.0;
+		d = dw.r;
+		inland = dw.g;
 	}
 	float t = TIME;
 	vec2 p = v_wp.xz;
@@ -53,7 +56,10 @@ void fragment() {
 	col = mix(col, mix(col, foam, 0.85), streak * step(14.0, d));
 	// 远处天光：越远越往淡蓝靠
 	// （渐变，不能用 step：一刀切会在海面上画出一个以镜头为圆心的大圈）
-	col = mix(col, vec3(0.42, 0.66, 0.88), smoothstep(700.0, 3000.0, cam_d) * 0.4);
+	// SCN-12：目标色 × 受光色 = 关卡的雾色，海天相接的地方不再多出一条深色硬边
+	col = mix(col, vec3(0.60, 0.78, 0.93), smoothstep(700.0, 3000.0, cam_d) * 0.85);
+	// SCN-12：离岸六米以里的水面压在街道底下，只会从两级地形之间的细缝里露出来；涂成路面色，不露白浪花
+	col = mix(col, vec3(0.459, 0.467, 0.49), step(6.0, inland));
 	ALBEDO = srgb_in ? pow(max(col, vec3(0.0)), vec3(2.2)) : col;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;

@@ -7,7 +7,8 @@ import os, random
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "assets", "city", "shibuya", "shop_signs.png"))
+# 招牌只随涩谷建场读取，重烘也必须写入地图包，避免旧目录重新混进主包。
+OUT = os.path.normpath(os.path.join(HERE, "..", "..", "..", "content", "map_shibuya", "textures", "shop_signs.png"))
 FONT_B = r"C:\Windows\Fonts\Noto Sans SC Bold (TrueType).otf"
 FONT_M = r"C:\Windows\Fonts\Noto Sans SC Medium (TrueType).otf"
 

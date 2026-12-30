@@ -5,11 +5,11 @@ extends SceneTree
 ##     再打印本次命令行下 decide() 的结果。
 ##       godot --headless --path . -s res://_tasks/perf/pf86_tier_check.gd
 ##       godot --headless --path . -s res://_tasks/perf/pf86_tier_check.gd -- --low-mem
-##   B 实机子项（要窗口；加 --pf86-live）：开主城，读各子项实际状态（Warm.low_mem、透视门实时 / 静态、阴影图集、DPR 封顶、
+##   B 实机子项（要窗口；加 --pf86-live）：开主城，读各子项实际状态（Warm.low_mem、阴影图集、DPR 封顶、
 ##     当前环境辉光、辉光守卫、主城后台补建开关），可选 --pf86-city 进一次涩谷看那边的环境辉光再回城。
 ##       默认档：godot --path . --rendering-method gl_compatibility --windowed --resolution 1280x720 -s res://_tasks/perf/pf86_tier_check.gd -- --web-tier --pf86-live
-##       低内存：同上再加 --low-mem（期望：门静态、阴影 1024、DPR 封顶 1.5、辉光关、后台补建关）
-##       对照：  同上再加 --low-mem --pf86-baseline（期望：门静态、阴影 1024、DPR 2、辉光开 —— 即 PF-86 之前的 --low-mem）
+##       低内存：同上再加 --low-mem（期望：阴影 1024、DPR 封顶 1.5、辉光关、后台补建关）
+##       对照：  同上再加 --low-mem --pf86-baseline（期望：阴影 1024、DPR 2、辉光开 —— 即 PF-86 之前的 --low-mem）
 ## 网页上跑不了 SceneTree 探针：看浏览器控制台的 [PF86] 两行（判定来源 / 依据 / 组合）。
 ## 输出：PF86 RULE（逐条样本）/ PF86 TIER（本次判定）/ PF86 ITEM（各子项）/ 末行 PF86 RESULT
 
@@ -113,8 +113,6 @@ func _run() -> void:
 	var live_low := bool(wgd.get("low_mem"))
 	var base := MemTier.baseline
 	var hub: Node = m.get("hub")
-	var pt: Node = hub.get("_portal_town")
-	var portal_live := pt != null and pt.get_node_or_null("PortalView") != null
 	var shadow := int(m.get_meta("pf84_shadow_atlas", -1))
 	var dpr_cap := float(m.get_meta("pf84_dpr_cap", -1.0))
 	var hub_glow := _glow_now()
@@ -122,7 +120,6 @@ func _run() -> void:
 	var mobile := bool(m.get("_mobile"))
 	var bg_off := live_low and not _args.has("--pf82-baseline")
 	print("PF86 ITEM 低内存档 Warm.low_mem=%s MemTier.low_mem=%s 来源=%s" % [str(live_low), str(MemTier.low_mem), MemTier.source])
-	print("PF86 ITEM 透视门 %s" % ("实时" if portal_live else "静态门面"))
 	print("PF86 ITEM 阴影图集 %s（手机档才设；-1 = 非手机档，用项目设置）" % str(shadow))
 	print("PF86 ITEM DPR 封顶 %s（只网页生效；-1 = 非手机档）" % str(dpr_cap))
 	print("PF86 ITEM 主城辉光 %s · 守卫节点 %s · 守卫已关 %d 次" % ["开" if hub_glow else "关", "有" if guard else "无", MemTier.glow_offs])
@@ -130,7 +127,6 @@ func _run() -> void:
 	print("PF86 ITEM 丢失兜底 %s（只网页挂）" % ("已挂" if MemTier.lost_hook else "未挂"))
 	_check(live_low == MemTier.low_mem, "warm_synced")
 	if live_low:
-		_check(not portal_live, "portal_static")
 		if mobile:
 			var want_shadow := 2048 if _args.has("--pf84-baseline") else 1024
 			if not _has_prefix("--pf84-shadow="):
@@ -168,8 +164,8 @@ func _run() -> void:
 			print("PF86 ITEM 回城辉光 %s" % ("开" if _glow_now() else "关"))
 		else:
 			_check(false, "enter_city")
-	_done("pass=%s %s portal=%s shadow=%d dpr_cap=%.1f hub_glow=%s city_glow=%s guard=%s bg_warm=%s lost_hook=%s%s" % [str(_pass), summary,
-		"live" if portal_live else "static", shadow, dpr_cap, "on" if hub_glow else "off", city_glow, str(guard), "off" if bg_off else "on",
+	_done("pass=%s %s shadow=%d dpr_cap=%.1f hub_glow=%s city_glow=%s guard=%s bg_warm=%s lost_hook=%s%s" % [str(_pass), summary,
+		shadow, dpr_cap, "on" if hub_glow else "off", city_glow, str(guard), "off" if bg_off else "on",
 		str(MemTier.lost_hook), _fail_str()])
 
 

@@ -131,11 +131,10 @@ func _draw() -> void:
 	VK.fill(_root, VK.shift(pts, Vector2(0.0, 10.0) * k), Color(VK.INK, 0.6))
 	VK.fill(_root, pts, VK.BLUE)
 	if hh > 20.0 * k:
-		OKit.stripes(_root, pts, r, 32.0 * k, t * 40.0 * k, Color(1, 1, 1, 0.07), 2.0 * k)
-		VK.halftone(_root, Rect2(Vector2(vs.x * 0.68, r.position.y), Vector2(vs.x * 0.34, hh)), 16.0 * k, Color(1, 1, 1, 0.12))
+		pass
 	var ew := minf(7.0 * k, hh * 0.25)
-	VK.fill(_root, VK.para(Rect2(r.position, Vector2(r.size.x, ew)), 0.0), VK.PINK)
-	VK.fill(_root, VK.para(Rect2(Vector2(r.position.x, r.end.y - ew), Vector2(r.size.x, ew)), 0.0), VK.LIME)
+	VK.fill(_root, VK.para(Rect2(r.position, Vector2(r.size.x, ew)), 0.0), Color(VK.BLUE_D, 0.9))
+	VK.fill(_root, VK.para(Rect2(Vector2(r.position.x, r.end.y - ew), Vector2(r.size.x, ew)), 0.0), Color(VK.BLUE_D, 0.9))
 	if e < 0.4:
 		return
 	var sy := clampf((e - 0.4) / 0.6, 0.0, 1.0)
@@ -143,8 +142,6 @@ func _draw() -> void:
 	var cx := vs.x * 0.5
 	var xf := Transform2D(0.0, Vector2(1.0, sy), 0.0, Vector2(0.0, cy)) * Transform2D(0.0, Vector2(0.0, -cy))
 	_root.draw_set_transform_matrix(xf)
-	VK.text(_root, _tf, "WORLD // ANNOUNCE", 70.0 * k, cy - h * 0.5 + 24.0 * k, int(15.0 * k), Color(1, 1, 1, 0.7))
-	VK.slashes(_root, Vector2(vs.x - 150.0 * k, cy + h * 0.5 - 40.0 * k), 22.0 * k, 3, [VK.WHITE, VK.WHITE, VK.WHITE])
 	var cw := _content_w()
 	var x0 := cx - cw * 0.5
 	# 粉色大印
@@ -152,10 +149,9 @@ func _draw() -> void:
 	if st > 0.0:
 		var sc := lerpf(2.0, 1.0, OKit.out_back(clampf(st / 0.24, 0.0, 1.0), 2.4))
 		var sp := Vector2(x0 + 46.0 * k, cy)
-		_root.draw_set_transform_matrix(xf * Transform2D(-0.08, Vector2(sc, sc), 0.0, sp))
+		_root.draw_set_transform_matrix(xf * Transform2D(0.0, Vector2(sc, sc), 0.0, sp))
 		var sr := Rect2(Vector2(-46.0 * k, -46.0 * k), Vector2(92.0 * k, 92.0 * k))
-		OKit.plate(_root, sr, VK.PINK, VK.INK, Vector2(5.0, 6.0) * k)
-		VK.outline(_root, VK.para(sr.grow(-7.0 * k)), Color(1, 1, 1, 0.75), 2.0 * k)
+		OKit.plate(_root, sr, VK.INK, VK.LIME, Vector2(5.0, 6.0) * k)
 		VK.text(_root, _tf, seal_text, 0.0, 0.0, int(54.0 * k), VK.WHITE, 1)
 		_root.draw_set_transform_matrix(xf)
 	# 标题逐字砸进来

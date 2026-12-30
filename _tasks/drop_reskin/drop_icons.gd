@@ -1,7 +1,7 @@
 extends SceneTree
-## 2026-12-10 异植 / 能晶换皮：给 assets/creatures 里的掉落模型拍图标（3/4 俯视、透明底、512 见方），照 _tasks/farm_plants/plant_icons.gd 的拍法。
+## 2026-12-10 异植 / 能晶换皮：给 assets/creatures 里的掉落模型拍图标（3/4 俯视、透明底、512 见方）。
 ## 用法：godot --path . --resolution 512x512 -s res://_tasks/drop_reskin/drop_icons.gd -- <输出目录> <模型名>…
-## 之后：python -I _tasks/farm_plants/make_icons.py <输出目录> <加工目录>（裁边、墨线描边、256 见方），再按名字拷进 assets/ui/ 和 assets/plants/icons/
+## 之后：python -I _tasks/drop_reskin/make_icons.py <输出目录> <加工目录>（裁边、墨线描边、256 见方），再按名字拷进 assets/ui/
 
 const Models := preload("res://scripts/creature_model.gd")
 

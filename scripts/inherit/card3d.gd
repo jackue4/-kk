@@ -127,7 +127,6 @@ var owned := true
 var aw := 0
 var bound := false
 var cnt := -1
-var perm := false
 var pop := 1.0                 # 想要多立体（0 = 平卡）
 var light := Vector2.ZERO      # 主灯跟着指针挪多少（−1..1）
 var dim := 0.0
@@ -346,7 +345,6 @@ func set_card(nid: String, sync := true) -> void:
 		owned = Store.is_owned(nid)
 		aw = Store.aw(nid)
 		bound = Store.is_bound(nid)
-		perm = Store.perm(nid)
 		cnt = Store.cnt(nid) if owned else -1
 	_ink.name_s = str(e.get("name", ""))
 	_ink.tier_s = str(Defs.TIERS[clampi(tier, 0, Defs.TIERS.size() - 1)]["short"])
@@ -354,12 +352,11 @@ func set_card(nid: String, sync := true) -> void:
 
 
 ## 不按存档、直接指定
-func set_state(p_owned: bool, p_aw := 0, p_bound := false, p_cnt := -1, p_perm := false) -> void:
+func set_state(p_owned: bool, p_aw := 0, p_bound := false, p_cnt := -1) -> void:
 	owned = p_owned
 	aw = p_aw
 	bound = p_bound
 	cnt = p_cnt
-	perm = p_perm
 	_push_look()
 
 
@@ -403,9 +400,9 @@ func _push_look() -> void:
 	for i in _m_pips.size():
 		(_m_pips[i] as ShaderMaterial).set_shader_parameter("on", 1.0 if i < aw and owned else 0.0)
 	_n_badge.visible = bound and owned
-	var show_cnt := owned and (cnt >= 0 or perm)
+	var show_cnt := owned and cnt >= 0
 	_n_cnt.visible = show_cnt
-	_ink.cnt_s = ("永" if perm else str(cnt)) if show_cnt else ""
+	_ink.cnt_s = str(cnt) if show_cnt else ""
 	_ink.queue_redraw()
 	_ink_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 

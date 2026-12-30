@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: RoundUI; src: url("../../../assets/fonts/RoundUI-Bold.subset.otf"); }
+html, body { margin: 0; background: transparent; }
+canvas { display: block; }
+</style>
+<body>
+<script src="card_art.js"></script>
+<script>
+// ?what=face|back|mask|sheet & tier=0..5 & layer=all|sky|mid|near|frame & w=输出宽 & id=立绘 & name=名字 & aw=觉醒数
+// 多张拼一排：cells=face:0:id:名字:觉醒数:份数:本命1,back:2,…（每张宽 w，间隔 gap，底色 bg）
+const Q = new URLSearchParams(location.search);
+const w = +(Q.get('w') || 512);
+K = w / W;
+const loadImg = id => new Promise(ok => {
+	const m = new Image();
+	m.onload = () => ok(m);
+	m.onerror = () => { const n = new Image(); n.onload = () => ok(n); n.onerror = () => ok(null); n.src = '../../../assets/inherit/icons/' + id + '.png'; };
+	m.src = '../../../assets/inherit/icons_hd/' + id + '.png';
+});
+async function one(s) {
+	const [what, tier, id, name, aw, cnt, ming] = s.split(':');
+	if (what === 'back') return drawBack(BACK[+tier]).canvas;
+	if (what === 'mask') return drawBack(BACK_MASK).canvas;
+	return drawFace(+tier, { layer: Q.get('layer') || 'all', icon: id ? await loadImg(id) : null, name: name || '', aw: +(aw || 0), cnt: +(cnt || 0), ming: ming === '1' }).canvas;
+}
+(async () => {
+	await document.fonts.load('40px RoundUI', 'A凡');
+	if (Q.get('pack')) {                    // 立体卡的零件：一次画一批，拼在一张大图里（render.py parts 排好位置、切开）
+		const P = JSON.parse(Q.get('pack')), v = document.createElement('canvas');
+		v.width = P.w; v.height = P.h; const vc = v.getContext('2d');
+		for (const q of P.items) {
+			K = q.k; OX = q.ox; OY = q.oy;
+			const src = (q.kind === 'back' ? drawBack(BACK[q.tier]) : part(q.kind, q.tier, q)).canvas;
+			vc.drawImage(src, Math.round((q.crop[0] + OX) * K), Math.round((q.crop[1] + OY) * K), q.pw, q.ph, q.x, q.y, q.pw, q.ph);
+		}
+		document.body.appendChild(v); return;
+	}
+	const cells = Q.get('cells').split(','), cols = +(Q.get('cols') || cells.length), gap = +(Q.get('gap') || 0), h = Math.round(H * K);
+	const cv = document.createElement('canvas');
+	cv.width = cols * w + (cols + 1) * gap; cv.height = Math.ceil(cells.length / cols) * (h + gap) + gap;
+	const c = cv.getContext('2d');
+	if (Q.get('bg')) { c.fillStyle = '#' + Q.get('bg'); c.fillRect(0, 0, cv.width, cv.height); }
+	for (let i = 0; i < cells.length; i++) c.drawImage(await one(cells[i]), gap + (i % cols) * (w + gap), gap + Math.floor(i / cols) * (h + gap));
+	document.body.appendChild(cv);
+	document.title = 'done';
+})();
+</script>

@@ -11,6 +11,7 @@ extends MeshInstance3D
 ## 故意不写 class_name：用 preload 引用。
 
 const SHADER := preload("res://shaders/back_blur.gdshader")
+const Quality := preload("res://scripts/quality.gd")
 const DEFAULT_R := 300.0
 const DEFAULT_T := 400.0
 
@@ -36,7 +37,7 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	# 法诀 / 启灵 / 图鉴这类页面自己搭台子、换了自己的镜头（台子摆在几千米外），这时不能糊（12-04 用户：「法诀的界面也变糊了」）。
 	# 着色器里也会按镜头再判一次（反射之类的子视口镜头）。
-	visible = on and get_viewport().get_camera_3d() == get_parent()
+	visible = on and bool(Quality.value("back_blur", true)) and get_viewport().get_camera_3d() == get_parent()
 	if not visible or main == null:
 		return
 	var b: Array = []

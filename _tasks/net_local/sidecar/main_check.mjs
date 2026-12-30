@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -39,7 +40,8 @@ const lairBattle = dragonBattle || process.argv.includes("--lair-battle");
 if (lairBattle) assert.ok(tokyo && !sf && !crossMap && !process.argv.includes("--air"));
 // 巨像只在隔离双席房走涩谷，避免与其他路线的站位、出招和账号配置相互干扰。
 const giantBattle = process.argv.includes("--giant-battle");
-if (giantBattle) assert.ok(process.argv.slice(2).every(arg => ["--giant-battle", "--shibuya", "--rtt150"].includes(arg)));
+// 巨像回归也走独立双席网页，仍只开放同一路线和原有的延时开关。
+if (giantBattle) assert.ok(process.argv.slice(2).every(arg => ["--giant-battle", "--shibuya", "--rtt150", "--web"].includes(arg)));
 const seaBattle = process.argv.includes("--sf-battle");
 if (seaBattle) assert.ok(sf && !process.argv.includes("--air") && !process.argv.includes("--manual"));
 // 本机回环才有此开关。先用真实按键完成两席起跳和落地，避免拿初始静止状态代替移动中的受击。
@@ -82,16 +84,14 @@ const touchAwake = process.argv.includes("--touch-awake");
 const focusInput = process.argv.includes("--focus-input");
 const rideInput = process.argv.includes("--ride-input");
 const reverseRide = rideInput && process.argv.includes("--ride-reverse");
-const chargeTest = process.argv.includes("--charge-j");
-const awakeInput = chargeTest || rideInput || comboTest || fistCycle || focusInput || swordAwake || touchAwake || process.argv.includes("--awake-input");
+const awakeInput = rideInput || comboTest || fistCycle || focusInput || swordAwake || touchAwake || process.argv.includes("--awake-input");
 // 触屏用例走桌面 Godot 的真实按钮命中与按下、抬起事件，不把键盘模拟算作触摸。
 if (touchAwake) assert.ok(!webMode && !process.argv.includes("--manual"));
 if (awakeInput) assert.ok(!zeusInput && !swordHold && !interruptHold && !process.argv.includes("--holds"));
 // 低空路线独立于高空测速，不能用高空没有遇到楼来证明破坏后的预测一致。
 const ramInput = process.argv.includes("--ram-input");
 // 甲为 90 级，乙为初始境界；保持地面起手，不让测试脚本代按空格。
-const fromGuard = process.argv.includes("--ground-guard");
-const fromGround = fromGuard || process.argv.includes("--ground-input");
+const fromGround = process.argv.includes("--ground-input");
 const meters = process.argv.includes("--meters");
 function checkMeter(sample, id) {
   const m = sample.meter;
@@ -125,9 +125,9 @@ const routeQuery = sf ? "&pf37=sfgate" : nyc ? "&pf37=nyc" : tokyo ? "&pf37=toky
 const target = sf ? "sfgate" : nyc ? "nyc" : tokyo ? "tokyo_tower" : "city";
 const packId = sf ? "map_sfgate" : nyc ? "map_nyc" : tokyo ? "map_tokyo_tower" : "map_shibuya";
 const manual = process.argv.includes("--manual");
-// 备战测试要求全新大厅账号，不能和已有地图路线共用初始档案。
-const salvage = process.argv.includes("--salvage");
-assert.ok(!salvage || !(manual || navigation));
+// 花钱操作要求全新大厅账号，不能和已有地图路线共用初始档案。
+const spend = process.argv.includes("--spend");
+assert.ok(!spend || !(manual || navigation));
 if (swordHold) assert.ok(!process.argv.includes("--holds"));
 if (holds) assert.ok(!aidView && !critView && !crossMap);
 if (aidView || critView || holds) assert.ok(!manual && !raid && !process.argv.includes("--air"));
@@ -153,7 +153,7 @@ const children = new Map();
 const rows = [];
 const errors = [];
 const commands = new Map();
-const accounts = { A: { id: "main-check-a", balance: 55 }, B: { id: "main-check-b", balance: 77 } };
+const accounts = { A: { id: "main-check-a", balance: spend ? 200000 : 55 }, B: { id: "main-check-b", balance: 77 } };
 const routes = new Map();
 const assets = new Set();
 const pageTypes = new Map([
@@ -228,8 +228,9 @@ class MainRoom extends GameRoom {
       ...sources, motionMode: seat => this.gateProbe === seat.userId ? 2 : sources.motionMode(seat),
     }) };
   }
-  onCreate(options) {
-    super.onCreate(options);
+  async onCreate(options) {
+    // 按需地图可能跨事件循环准备，不能在房间导演建立前挂计时或允许客户端入场。
+    await super.onCreate(options);
     if (traceQueue) this.inputCounts = watchQueue(this.session);
     if (manualTrace) manualTrace.traceManualMotion(this.session, manualProtocol.readUplinkInput,
       row => console.info("PF37E MANUAL", JSON.stringify(row)));
@@ -252,7 +253,11 @@ function userForTicket(ticket) {
 }
 
 // 客户端新增破坏数据后旧包仍能下载。对照当前源清单，避免错误沿用旧版 21 项包。
-function prepareContent(id = packId) {
+// 正式地图的怪物已独立分包。给双席提供完整依赖，并继续逐个断言必取文件实际下载。
+const requiredRoutes = new Set(["/content_manifest.json"]);
+function prepareContent(id = packId, required = true, chain = []) {
+  assert.match(id, /^[a-z][a-z0-9_]*$/);
+  assert.ok(!chain.includes(id), "内容包依赖成环");
   const manifest = join(content, "content_manifest.json");
   const data = JSON.parse(readFileSync(manifest, "utf8"));
   const pack = data.packs?.[id];
@@ -260,16 +265,23 @@ function prepareContent(id = packId) {
   assert.equal(data.root, "content/");
   assert.equal(pack?.id, id);
   assert.match(pack.version, /^[0-9a-f]{16}$/);
-  assert.equal(pack.map_version, desc.map_version);
-  assert.deepEqual(pack.files.map(f => f.path).sort(), [...desc.required, id + ".pck"].sort(),
+  assert.equal(pack.map_version, desc.map_version ?? "");
+  assert.deepEqual(pack.deps, desc.deps);
+  for (const dep of desc.deps) prepareContent(dep, required, [...chain, id]);
+  // 只有已声明的涩谷桌面精细网格是流式项，双席网页不应为满足自检去拉桌面资源。
+  const streams = id === "map_shibuya" ? ["data/hero_d.bin"] : [];
+  assert.deepEqual(pack.files.filter(f => f.load === "stream").map(f => f.path), streams);
+  assert.deepEqual(pack.files.map(f => f.path).sort(), [...desc.required, ...streams, id + ".pck"].sort(),
     id + " 清单与源目录不同，请重新导出内容包");
   routes.set("/content_manifest.json", manifest);
   for (const item of pack.files) {
+    assert.equal(item.load, streams.includes(item.path) ? "stream" : "required");
     assert.ok(item.path === id + ".pck" || /^data\/[a-z0-9_][a-z0-9_.-]+$/.test(item.path));
     const route = "/content/" + id + "/" + pack.version + "/" + item.path;
     const file = join(content, route.slice(1));
     assert.ok(existsSync(file), route);
     routes.set(route, file);
+    if (required && item.load === "required") requiredRoutes.add(route);
   }
 }
 
@@ -390,6 +402,32 @@ const web = createServer((req, res) => {
   createReadStream(file).pipe(res);
 });
 
+// Windows 上 Edge 有时把临时配置交给另一个进程后以零码退出。只认本次独立目录中的无窗口浏览器主进程，
+// 不能把普通窗口、渲染子进程或另一席的进程当作接手者。配置路径通过环境变量传递，不拼接命令。
+// 第二席启动时第一席已在房内，系统查询若同步等待会卡住房间时钟，干扰落脚和断线判定。
+const runFile = promisify(execFile);
+async function edgeOwner(profile) {
+  const result = await runFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `$ErrorActionPreference='Stop'
+     $needle='(?:^|\\s)--user-data-dir=(?:"'+[regex]::Escape($env:PF42_PROFILE)+'"|'+[regex]::Escape($env:PF42_PROFILE)+')(?:\\s|$)'
+     Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object {
+       $_.CommandLine -and ($_.CommandLine -match $needle) -and
+       $_.CommandLine.Contains('--headless=new') -and -not $_.CommandLine.Contains('--type=')
+     } | Select-Object -ExpandProperty ProcessId`],
+    { env: { ...process.env, PF42_PROFILE: profile }, windowsHide: true, encoding: "utf8", timeout: 8000 }).catch(() => undefined);
+  const pid = result?.stdout?.trim();
+  return pid && /^[1-9][0-9]+$/.test(pid) ? Number(pid) : undefined;
+}
+
+async function stopClient(instance) {
+  // 回收前再核目录和进程号，避免进程复用。普通启动不增加外部查询。
+  const edgePid = await instance.edgeCheck;
+  if (edgePid && (await edgeOwner(instance.profile)) === edgePid) {
+    try { process.kill(edgePid); } catch (err) { if (err.code !== "ESRCH") throw err; }
+  }
+  if (instance.engine.exitCode == null) instance.engine.kill();
+}
+
 function launch(client, port, http) {
   joining = accounts[client].id;
   const profile = mkdtempSync(join(scratch, "profile-" + client + "-"));
@@ -410,10 +448,18 @@ function launch(client, port, http) {
   if (tabs) args.unshift("--remote-debugging-pipe");
   const engine = spawn(exe, args, { cwd: project, env, windowsHide: true,
     stdio: tabs ? ["ignore", "pipe", "pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"] });
-  const instance = { engine, commandFile, expectedExit: false };
+  const instance = { engine, profile, commandFile, expectedExit: false };
   children.set(client, instance);
   engine.once("error", error => errors.push(client + " " + error.message));
-  engine.once("exit", (code, signal) => {
+  engine.once("exit", async (code, signal) => {
+    // 只处理明确交接，其他退出码、找不到实际进程及未按时收到页面回报仍按失败处理。
+    if (webMode && process.platform === "win32" && /[\\/]msedge\.exe$/i.test(exe) && code === 0 && !signal) {
+      instance.edgeCheck = edgeOwner(profile);
+      if (await instance.edgeCheck) {
+        console.info("PF42A4 网页进程已交接", client);
+        return;
+      }
+    }
     if (!instance.expectedExit) errors.push(client + " 提前退出 " + JSON.stringify({ code, signal }));
   });
   for (const stream of [engine.stdout, engine.stderr]) {
@@ -682,51 +728,58 @@ try {
   console.info("PF42A4 logs", scratch);
   prepareContent();
   if (crossMap) prepareContent("map_shibuya");
+  // 音乐由实际战况和偏好决定，不作为地图完成条件。仍校验每个可选包的本地清单和路径。
+  if (webMode) for (const name of ["explore", "battle", "boss_city", "boss_dragon", "gacha", "duel"])
+    prepareContent("common_bgm_" + name, false);
   fixture = await openFileKV(join(scratch, "kv"));
   const { baseUrl, fetch: localFetch } = fixture.sdkOptions;
   assert.equal(baseUrl, "http://game-kv.invalid");
   assert.notEqual(localFetch, globalThis.fetch);
   kv = createGameKV({ baseUrl, fetch: localFetch, env: "local", gameId: GAME_ID });
   // 只在隔离自动用例构造有历史进度的乙号。它应保留六份和原本命，甲号应只有化龙。
-  const earned = { n: 7, cnt: 6, lv: 5, xp: 0, aw: 3, perm: false };
+  // 觉醒花碎片（AWK-01），和得到次数没有关系，直接写。
+  const owned = (n, cnt, lv, aw = 0) => ({ n, cnt, lv, xp: 0, aw });
+  const earned = owned(7, 6, 5);
   for (const { id, balance } of Object.values(accounts)) {
     const store = new KvStoreAdapter({ kv, userId: id }, { log() {} }, "seed");
     const account = { ...createAccount(id), lingshi: balance };
     // 只给本地甲号准备四槽已开放、尚未升阶的化龙，乙号继续用独立雷神档。
     // 只绑定隔离账号，保留原有入场校验和乙号观察视角。
     if (inheritId && id === accounts.A.id) {
-      account.inherit.owned[inheritId] = { ...earned, lv: 10, aw: 0 };
       // 两组觉醒都给已觉醒槽，排除未升阶导致的通用回落。
-      if (pf20 && inheritArg.startsWith("--inherit=awake")) account.inherit.owned[inheritId].aw = 3;
+      const awake = pf20 && inheritArg.startsWith("--inherit=awake");
+      account.inherit.owned[inheritId] = owned(1, 1, 10, awake ? 3 : 0);
       account.inherit.bound = inheritId;
     }
     if (rideInput && id === accounts.A.id) account.inherit.owned.hualong.lv = 10;
-    if (salvage && id === accounts.A.id) {
-      const { gearRandom, makeGear } = await load("src/server/gear/roll.ts");
-      account.lv = 7;
-      account.inherit.owned.liuxia_fuxianling = { n: 2, cnt: 2, perm: false, lv: 1, xp: 0, aw: 0 };
-      account.stash = [0, 1, 2].map(tier => makeGear({ tier, slot: "badge", ilv: 1 }, gearRandom(51n)));
+    if (spend && id === accounts.A.id) {
+      const { gearRandom, identifyItem, makeGear } = await load("src/server/gear/roll.ts");
+      // 重校要 31 级和史诗装备，定制要 21 级。
+      account.lv = 31;
+      account.inherit.owned.liuxia_fuxianling = owned(2, 2, 1);
+      account.stash = [makeGear({ tier: 3, slot: "badge", ilv: 31 }, gearRandom(51n))];
+      identifyItem(account.stash[0], gearRandom(52n));     // 没鉴定的不能重校
     }
     if (navigation && (batch || crossMap || aidView || lairBattle || giantBattle || id === accounts.A.id)) account.lv = 90;
     // 甲负责满级高速飞行，乙验证真实最低等级可以入场并领取阵位。
     if (sf && id === accounts.B.id) account.lv = seaBattle ? 90 : 21;
     // 低境尚未解锁剑，两条路线都用拳，高境分别验证剑击和防御。
     if ((swordHold || swordAwake) && id === accounts.A.id ||
-        fromGround && !fromGuard && id === accounts.A.id) account.weapon = "sword";
+        fromGround && id === accounts.A.id) account.weapon = "sword";
     if (zeusInput && id === accounts.A.id) {
       account.inherit.owned.leishen_zeus = earned;
       account.inherit.bound = "leishen_zeus";
     }
-    // 乙号末格有存量作物，甲号空田；不同种子码和非整秒时刻校验完整传输。
+    // 乙号扩过仓库、有两辆车、花掉过星钻，甲号是新号，两端都要读到自己的那份。
     if (!manual && id === accounts.B.id) {
       account.inherit.owned.leishen_zeus = earned;
-      account.farm = { seed: "ginseng", cells: [[95, "icefruit", 1770000000123]] };
+      Object.assign(account, { diamonds: 1230, stashCap: 80, garage: ["meteor", "kite"] });
     }
     await store.writeAccount(account, null);
   }
   // 只计本进程内真实文件 KV 的账号写耗时，跳过测试种子和读档。
   const writes = [];
-  if (salvage) {
+  if (spend) {
     const write = KvStoreAdapter.prototype.writeAccount;
     KvStoreAdapter.prototype.writeAccount = async function (...args) {
       const start = performance.now();
@@ -735,6 +788,9 @@ try {
       return saved;
     };
   }
+  // 与试玩服相同，先校验四图。仅历史综合回归包装了战斗工厂，它仍需预解路径。
+  const { prepareMaps } = await load("src/server/maps/prepare_maps.ts");
+  await prepareMaps(batch ? "staged" : "demand");
   game = createGameServer(MainRoom);
   // 仅对本次隔离测试服务器模拟双向延迟，避免把浏览器加载时间计作网络时延。
   if (process.argv.includes("--rtt150")) {
@@ -769,7 +825,7 @@ try {
     assert.ok(!webMode && !gateMap && !nyc);
     await inheritRoute.run(inheritId, { launch, port, http, accountReady, matchMaker, accounts, children,
       command, rows, snapshot, until, project, scratch });
-  } else if (salvage) {
+  } else if (spend) {
     async function probe(client, event) {
       const start = rows.length;
       command(client, event);
@@ -777,15 +833,20 @@ try {
       assert.ok(!result.fail, JSON.stringify(result));
       return result.book;
     }
-    const expected = { stash: 0, shards: [4, 2, 0, 0, 0, 0], bound: "liuxia_fuxianling", count: 1 };
-    let other;
+    // 界面看到的和正式存档要一致。重校、定制的结果是随机的，只核对件数。
+    async function saved() {
+      const { value } = await new KvStoreAdapter({ kv, userId: accounts.A.id }, { log() {} }, "spend").readAccount();
+      return { stash: value.stash.length, garage: value.garage, cap: value.stashCap, credits: value.lingshi,
+        orders: value.weekly.orders, bound: value.inherit.bound, count: value.inherit.owned.liuxia_fuxianling.cnt };
+    }
+    let other, expected;
     for (const relogin of [false, true]) {
       // 第二轮使用新进程、新目录和新房间，不能靠当前进程缓存或上一轮快照通过。
       const start = rows.length;
       for (const client of ["A", "B"]) {
         launch(client, port, http);
         await until("大厅授权", () => snapshot(client, r =>
-          r.ready && r.map === "lobby" && r.account && r.balance === accounts[client].balance, start));
+          r.ready && r.map === "lobby" && r.account && r.balance === (relogin && client === "A" ? expected.credits : accounts[client].balance), start));
       }
       const rooms = await matchMaker.query({});
       assert.equal(rooms.length, 1);
@@ -795,10 +856,16 @@ try {
         other = await probe("B", "ledger");
         const a = snapshot("A", r => r.ready && r.account);
         const offset = writes.length;
-        assert.deepEqual(await probe("A", "salvage"), expected);
+        const book = await probe("A", "spend");
+        expected = await saved();
+        assert.deepEqual(book, expected);
+        assert.deepEqual({ ...expected, credits: 0 }, { stash: 2, garage: ["meteor"], cap: 70, credits: 0, orders: 1,
+          bound: "liuxia_fuxianling", count: 1 });
+        // 车价加第一次扩仓库是固定的，定制和重校另外还要花钱。
+        assert.ok(expected.credits < accounts.A.balance - 38800 - 15000 && expected.credits >= 0);
         const ms = writes.slice(offset);
-        console.info("PF59A KV ms", JSON.stringify(ms));
-        assert.equal(ms.length, 3);
+        console.info("SPEND KV ms", JSON.stringify(ms));
+        assert.equal(ms.length, 6);
         room.clients[0].ref.terminate();
         await until("断线后恢复原座位", () => snapshot("A", r =>
           r.ready && r.account && r.self === a.self && r.round > a.round));
@@ -811,10 +878,10 @@ try {
       }
       await until("退出并释放空房", () => rows.slice(start).filter(r => r.event === "left").length === 2 &&
         !matchMaker.getLocalRoomById(rooms[0].roomId));
-      for (const { engine } of children.values()) engine.kill();
+      await Promise.all([...children.values()].map(stopClient));
       children.clear();
     }
-    console.info("PF59A PASS", webMode ? "web" : "pc", JSON.stringify(expected));
+    console.info("SPEND PASS", webMode ? "web" : "pc", JSON.stringify(expected));
   } else {
     launch("A", port, http);
     const a = await accountReady("A");
@@ -822,15 +889,14 @@ try {
     const b = await accountReady("B");
     // 两端同时检查实际脚本读到的确认态。网页无参开机曾把雷神补为 99 份并改绑。
     const initial = { chain: ["tri", "sword", "ice"], granted: true, draws: 0,
-      starter: { n: 1, cnt: 0, perm: false, lv: 1, xp: 0, aw: 0 },
-      bound: "hualong", page_bound: "hualong", mats: { shougu: 240, lingjing: 60, guhun: 1 } };
-    // 主场景脚本必须收到自己的 96 格和服务端时钟，拒绝把未同步状态当成空田。
+      starter: { n: 1, cnt: 0, lv: 1, xp: 0, aw: 0 }, bound: "hualong", page_bound: "hualong",
+      diamonds: 1000, stash_cap: 60, garage: [], week: [0, 0, 0], clock: true };
     const selected = zeusInput ? { has_zeus: true, zeus: earned, bound: "leishen_zeus", page_bound: "leishen_zeus" } :
       { has_zeus: false, zeus: {} };
-    assert.deepEqual(a.profile_check, { ...initial, ...selected, ...(rideInput ? { starter: { ...initial.starter, lv: 10 } } : {}), farm: [96, "", "", 0, true] });
+    assert.deepEqual(a.profile_check, { ...initial, ...selected, ...(rideInput ? { starter: { ...initial.starter, lv: 10 } } : {}) });
     assert.deepEqual(b.profile_check, { ...initial, has_zeus: true, zeus: earned,
-      farm: [96, "ginseng", "icefruit", 1770000000123, true] });
-    console.info("FARM96 PASS", JSON.stringify(b.profile_check.farm));
+      diamonds: 1230, stash_cap: 80, garage: ["meteor", "kite"] });
+    console.info("ACCOUNT VIEW PASS", JSON.stringify(b.profile_check.garage));
     assert.notEqual(a.self, b.self);
     assert.ok(!a.legacy && !b.legacy);
     await until("两端同房互见", () => snapshot("A", row => row.others === 1) && snapshot("B", row => row.others === 1));
@@ -846,7 +912,7 @@ try {
       event.clock.deadline = room.session.world.tick + 6000;
     }
     let restorePose, stand, firstRelic, restoredAt, restoredGeneration, otherRestored;
-    let interruptedRound, seaItems;
+    let interruptedRound, seaItems, citySearch;
     let pickupCut, bankCut, bankStarts = 0;
     if (interruptLoot || zeusInput) {
       // 在隔离双席里比对出招时刻和正式回溯窗。只旁听，禁止为了通过而改渲染时钟或重复提交。
@@ -975,11 +1041,11 @@ try {
         // 触屏路线必须真的点到了该设备的按钮，不能只看同一招的成功回执。
         if (touchAwake) assert.equal(reply.touch, true);
         assert.equal(reply.receipt.ok, true);
-        assert.equal(reply.receipt.skill, expected ?? { spell: 249, quake: 4, dragon: 81, volt: 241, heat: 1, breath: 3, qi: 9, jab: swordAwake || (fromGround && !fromGuard && client === "A") ? 267 : 259, awaken: 275, finale: swordAwake ? 16 : 8 }[name]);
+        assert.equal(reply.receipt.skill, expected ?? { spell: 249, quake: 4, dragon: 81, volt: 241, heat: 1, breath: 3, qi: 9, jab: swordAwake || (fromGround && client === "A") ? 267 : 259, awaken: 275, finale: swordAwake ? 16 : 8 }[name]);
       } else if (event === "equipped") assert.ok(reply.ok);
       return reply;
     }
-    // 东京与旧金山搜打撤都不允许直接回厅。先验证真实客户端收到本轮阵位，再用测试席站阵。
+    // 东京、旧金山与涩谷搜撤分别验证实际亮门，先核实客户端收到本轮阵位，再用测试席站阵。
     // 沿用正式时钟、图版本、背包和离场条件，不能发伪造的完成包或从客户端提交结算。
     const lairExited = new Set();
     async function leaveByGate(client) {
@@ -993,7 +1059,8 @@ try {
         (!bossExit || g.id === (client === "A" ? "lair.0" : "lair.1")));
       let gate = await until(target + " 本轮免费阵", free, 18000);
       await wait(700);
-      const view = await act(client, sf ? "inspect-sf-raid" : "inspect-tokyo-raid", sf ? "sf-raid" : "tokyo-raid");
+      const label = sf ? "sf-raid" : tokyo ? "tokyo-raid" : "city-raid";
+      const view = await act(client, "inspect-" + label, label);
       assert.equal(view.round, owner.recoveryId);
       assert.ok(view.gates.includes("gate:" + gate.id), "客户端必须显示正在生效的本图撤离阵");
       const step = w.step, id = owner.entityId, round = owner.recoveryId, begin = w.tick;
@@ -1014,7 +1081,7 @@ try {
           lairExited.add(client);
           console.info("PF59C2 镇守阵离场", client, gate.id, w.tick - begin);
         }
-        console.info(sf ? "PF42A4 SFGATE EXIT" : "PF42A4 TOKYO EXIT", client, round, w.tick - begin);
+        console.info(sf ? "PF42A4 SFGATE EXIT" : tokyo ? "PF42A4 TOKYO EXIT" : "PF42A4 CITY EXIT", client, round, w.tick - begin);
       } finally {
         w.step = step;
         delete motion.lastAppliedMode;
@@ -1378,16 +1445,9 @@ try {
           const base = await act(client, "ground-state", "ground-state");
           assert.equal(base.ground, true);
           assert.equal(base.realm, client === "A" ? 8 : 0);
-          if (fromGuard && client === "A") {
-            await act(client, "guard-down", "focus-key");
-            await until("地面御转空", () => ready(client) && state()?.focus === "guard", 4200);
-            await act(client, "guard-up", "focus-key");
-            await until("地面御松开后恢复", () => state()?.focus === "idle", 2500);
-          } else {
-            // 甲号满级，另验地面直接按技能键也会腾空放出。
-            await act(client, client === "A" ? "skill-z" : "jab", "cast", client === "A" ? 10 : undefined);
-            await until("地面攻击进入正式空战", () => ready(client), 3500);
-          }
+          // 甲号满级，另验地面直接按技能键也会腾空放出。
+          await act(client, client === "A" ? "skill-z" : "jab", "cast", client === "A" ? 10 : undefined);
+          await until("地面攻击进入正式空战", () => ready(client), 3500);
           const next = await act(client, "ground-state", "ground-state");
           assert.ok(next.air && !next.ground);
           console.info("PF59B11 GROUND PASS", client, next.realm, mode(client));
@@ -1444,8 +1504,7 @@ try {
             };
           }
         }
-        const branches = [];
-        if (chargeTest || rideInput || cycleTest || comboTest) {
+        if (rideInput || cycleTest || comboTest) {
           const { combat, players, world } = room.session;
           const actor = players.get(accounts.A.id);
           const send = combat.emit, input = combat.input;
@@ -1458,8 +1517,6 @@ try {
             return ok;
           };
           combat.emit = function(event) {
-            if (chargeTest && event.id === actor.entityId && event.source === actor.entityId &&
-                event.claimSeq === 0 && event.ok === false) branches.push([event.castSeq, event.hitIndex & 255]);
             if (event.kind === 4 && event.id === actor.entityId) console.info("PF59B5 回执", JSON.stringify(event));
             return send(event);
           };
@@ -1480,16 +1537,7 @@ try {
           assert.equal(new Set(input.strikes.map(r => r.castSeq)).size, 4);
           console.info("PF59B6 四段", input.weapon, awake, input.presses);
         }
-        if (chargeTest) {
-          // 只按住 J，由本人下行确认蓄满。末段须与方向事件和原起手号三者匹配。
-          const [key, branch] = process.argv.includes("--charge-up") ? ["charge-up", 109] :
-            process.argv.includes("--charge-down") ? ["charge-down", 107] : ["charge-j", 111];
-          const heavy = await act("A", key, "cast", swordAwake ? 270 : 262);
-          console.info("PF59B11 HEAVY", JSON.stringify({ key, branch, branches, seq: heavy.full_seq }));
-          assert.ok(heavy.full_seq > 0 && heavy.full_seq === heavy.receipt.castSeq);
-          assert.equal(branches.filter(([seq, tag]) => seq === heavy.full_seq && tag === branch).length, 1);
-          await wait(1750);
-        } else if (comboTest) await combo(false);
+        if (comboTest) await combo(false);
         else await act("A", "jab", "cast");
         async function transform() {
           await wait(1100);
@@ -1511,19 +1559,10 @@ try {
           await wait(6000);
         }
         if (focusInput) {
-          // 持续护体应先保持防御，再由服务端按附近威胁转聚气。另按 V 蓄满，整段不用补槽。
+          // 按 V 从空槽蓄满，整段不用补槽。
           await wait(1100);
           await until("本人能力同步", () => self()?.focus === "idle", 5000);
-          await act("A", "guard-down", "focus-key");
-          await until("护体按下", () => self()?.focus === "guard", 3000);
-          await until("无威胁时护体转聚气", () => self()?.focus === "gather", 4500);
-          await wait(700);
-          const held = await act("A", "guard-up", "focus-key");
-          assert.equal(held.focus, "gather");
-          await until("抬起护体", () => self()?.focus === "idle", 2500);
           const before = self()?.awaken;
-          assert.ok(before > 0 && before < 100);
-          await wait(400);
           await act("A", "gather-down", "focus-key");
           await until("主动聚气", () => self()?.focus === "gather", 3000);
           await until("真实攒满并自动觉醒", () => self()?.awake > 0, 20000);
@@ -1761,7 +1800,14 @@ try {
         await until("同房见到真人走动", () => snapshot("B", row => row.displaced, afterWalk), 20000);
         const result = await until("正式搜点与私人拾取", () => rows.slice(afterWalk).find(r => r.event === "searched"), 30000);
         console.info("PF36B SEARCH", JSON.stringify(result));
-        assert.ok(result.items > 0 && result.siteDone && result.actors > 0, "需要实物、搜点冷却和同图木偶");
+        assert.ok(result.items > 0 && result.siteDone && result.dropped && result.actors > 0 && result.gear?.length,
+          "需要私人实物、搜点冷却、掉落与同图木偶");
+        // 换图后旧点已不存在。按当前房间同源点表核实编号及位置，防止把路边其他物品当成这次搜点的结果。
+        const { shibuyaSearchSites } = await load("src/server/raid/shibuya_search.ts");
+        const site = shibuyaSearchSites().find(s => "site:" + s.pointId === result.site);
+        assert.ok(site && ["jar", "urn"].includes(site.kind) && new Set(result.gear).size === result.gear.length);
+        assert.deepEqual(result.point, [site.position[0], site.position[2]]);
+        citySearch = { site, gear: result.gear };
         if (batch) {
           const { world: w, raid: game } = room.session;
           const id = a.self, step = w.step;
@@ -2079,7 +2125,7 @@ try {
         return targetGate.position;
       };
       console.info("PF42C EXIT", w.tick, targetGate.id);
-    } else if (gateMap) await leaveByGate("A");
+    } else if (gateMap || citySearch) await leaveByGate("A");
     else command("A", "return");
     const returned = await until("首次返回大厅并释放唯一引用", () =>
       snapshot("A", row => row.ready && row.map === "lobby" && row.round > recovered.round && row.refs === 0));
@@ -2097,6 +2143,19 @@ try {
         console.info("PF42 CUT LOOT PASS", pickupCut.round, bankCut.round, returned.round, saved.value.stats.out);
       }
       console.info("PF42C BANK", saved.value.stash.length);
+    } else if (citySearch) {
+      // 只走搜点的路线也要经过真实撤离，核对原席重连、搜点冷却、结算次数和个人装备号，不能用回厅代替。
+      const { site, gear } = citySearch;
+      for (const client of ["A", "B"]) {
+        const { value } = await new KvStoreAdapter({ kv, userId: accounts[client].id }, { log() {} }, "search-end").readAccount();
+        if (client === "A") {
+          assert.equal(value.stats.out, 1);
+          assert.equal(value.raidCarry, null);
+          assert.ok(value.searchCooldowns.some(s => s.mapId === site.scene.mapId && s.pointId === site.pointId && s.readyAt > Date.now()));
+        }
+        for (const uid of gear) assert.equal(value.stash.filter(item => item.uid === uid).length, Number(client === "A"));
+      }
+      console.info("PF36B BANK PASS", site.pointId, gear.length);
     }
     command("A", "flight");
     const warm = await until("热缓存飞行入口进入目标图", () =>
@@ -2180,7 +2239,7 @@ try {
     }
     if (!navigation) assert.ok(rows.filter(row => row.client === "B" && row.event === "snapshot")
       .every(row => row.map === "lobby" && (row.round === 0 || row.round === b.round) && row.refs === 0 && !row.legacy));
-    // 普通进退必须整档相同；带出后允许已结算的熟练与材料发生变化，逐字段与文件 KV 核对。
+    // 普通进退必须整档相同；带出后允许已结算的熟练、星钻与本周份数发生变化，逐字段与文件 KV 核对。
     if (seaBattle) {
       // 实战会带出宝物与材料。热进逐字段比对正式档，每人的遗藏只能在本人仓库中出现一次。
       assert.ok(seaItems?.A && seaItems.B && seaItems.A !== seaItems.B);
@@ -2189,18 +2248,19 @@ try {
         assert.equal(value.raidCarry, null);
         assert.equal(value.stash.filter(x => x.uid === seaItems[client]).length, 1);
         assert.equal(value.stash.some(x => x.uid === seaItems[client === "A" ? "B" : "A"]), false);
-        console.info("PF59D3 BANK", client, value.stash.length, value.inherit.mats.lingjing);
+        console.info("PF59D3 BANK", client, value.stash.length, value.lingshi);
       }
     }
-    if (batch || seaBattle || dragonBattle) {
+    if (batch || citySearch || seaBattle || dragonBattle) {
       const { value } = await new KvStoreAdapter({ kv, userId: accounts.A.id }, { log() {} }, "warm").readAccount();
-      assert.deepEqual(warm.profile_check, { ...a.profile_check, starter: value.inherit.owned.hualong, mats: value.inherit.mats });
+      assert.deepEqual(warm.profile_check, { ...a.profile_check, starter: value.inherit.owned.hualong, diamonds: value.diamonds,
+        week: warm.profile_check.week });
     } else assert.deepEqual(warm.profile_check, a.profile_check);
     if (navigation) assert.ok(warm.motion, "热缓存再进入丢失移动授权");
     console.info("JC069 PASS", JSON.stringify({ fresh: a.profile_check.has_zeus,
       saved: b.profile_check.zeus.cnt, bound: b.profile_check.page_bound, restored: true }));
     if (traceQueue) console.info("PF42 QUEUE TOTAL", JSON.stringify(room.inputCounts()));
-    for (const route of routes.keys()) assert.ok(assets.has(route), route);
+    for (const route of requiredRoutes) assert.ok(assets.has(route), route);
     const quitOutage = process.argv.includes("--quit-outage");
     const seatEnded = process.argv.includes("--seat-ended");
     if (quitOutage || seatEnded || process.argv.includes("--long-outage")) {
@@ -2282,7 +2342,7 @@ try {
   console.error("PF42A4 FAIL", error);
   process.exitCode = 1;
 } finally {
-  for (const { engine } of children.values()) engine.kill();
+  await Promise.all([...children.values()].map(stopClient));
   if (web.listening) web.close();
   if (game) await game.gracefullyShutdown(false);
   await fixture?.close();

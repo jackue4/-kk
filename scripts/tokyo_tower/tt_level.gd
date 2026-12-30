@@ -3,26 +3,32 @@ extends Node3D
 ## - 地形：国土地理院 5 米 DEM（1 米重采样）→ 2 米网格；外圈 6.4 公里（核心边上外推 + 东边东京湾）
 ## - 楼：PLATEAU 港区的真实轮廓拉伸 + OSM 补（12-11 战斗改造：草地全清成石板广场、街道拓宽、东麻布的居民房重排成战斗街区，见 _tasks/tokyo_tower/relayout.py）；麻布台之丘森 JP 塔收圆顶；首都高高架（都心环状线 / 2 号目黑线）
 ## - 东京铁塔：程序化格构塔（333 米、塔脚间距 88 米、大展望台 150 米、顶层展望台 249.6 米、红白色带），夜里自发光
-## - 夜：紫靛天 + 粉地平线 + 硬边星点（tt_sky）、粉紫深度雾、亮窗 / 路灯光斑 / 店面溢光 / 车流尾灯、高楼红色航空障碍灯
+## - 夜：蓝紫天 + 粉地平线 + 硬边星点（tt_sky）、粉紫深度雾、亮窗 / 路灯光斑 / 店面溢光 / 车流尾灯、高楼红色航空障碍灯
 ## - 空中漂着红色碎晶和碎地块（tt_float，参考图的那种）
 ## - 画面走游戏的两段式三渲二（shaders/cel/cel_light.gdshaderinc），环境光 = 暗部的紫
 ## 接法同纽约：独立场景 scripts/tokyo_tower/tokyo_tower_test.tscn（= 主场景 + tt_boot.gd），不改 main.gd。往高空飞过 EXIT_Y 回主城。
 ## 故意不写 class_name：用 preload 引用。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 signal exit_requested
 ## TB-01 铁塔 Boss 场外面那圈能拆的楼（scripts/tt_boss/tb_dk.gd）：第 i 栋开始塌（centre = 占地中心、断口那么高；alive = 塌完还剩一半以上）/ 塌完落定
 signal dk_collapsed(i: int, centre: Vector3, cut: float, alive: bool)
 signal dk_settled(i: int, centre: Vector3, cut: float)
 
 const TtData := preload("res://scripts/tokyo_tower/tt_data.gd")
+# PF-113c：流式读网格与分帧队列共用，地图已有 DK，稳帧套件必须绑定这份世界而非另建。
+const TtGroundLod := preload("res://scripts/tokyo_tower/tt_ground_lod.gd")
+const MeshStream := preload("res://scripts/tokyo_tower/tt_mesh_stream.gd")
+const Perf := preload("res://scripts/perf_kit/pk_level.gd")
 const TtFloat := preload("res://scripts/tokyo_tower/tt_float.gd")
 const CityCel := preload("res://scripts/city/city_cel.gd")
 const SH_SKY := preload("res://shaders/tokyo_tower/tt_sky.gdshader")
 const SH_GROUND := preload("res://shaders/tokyo_tower/tt_ground.gdshader")
 const SH_WATER := preload("res://shaders/tokyo_tower/tt_water.gdshader")
 const SH_BLDG := preload("res://shaders/tokyo_tower/tt_bldg.gdshader")
-const SH_TOWER := preload("res://shaders/tokyo_tower/tt_tower.gdshader")
-const SH_NEON := preload("res://shaders/tokyo_tower/tt_neon.gdshader")
+# 塔身与灯牌只在对照时读两份独立程序。正常路径共用程序，但保持两份材质及各自纹理。
+const SH_LIGHTS := preload("res://shaders/tokyo_tower/tt_lights.gdshader")
 const Tune := preload("res://scripts/cel/cel_tune.gd")
 const CelMode := preload("res://scripts/cel/cel_mode.gd")
 
@@ -48,9 +54,11 @@ var font: Font
 var mobile := false
 var net: Node = null
 var raid: Node = null
+var cel_own := true              # SCN-12：告诉 cel_mode.gd 光照 / 环境本关自己管，不然挂着搜打撤会被盖成老大世界的白天配色（同涩谷）
 var data: TtData
 var env: Environment
 var sun: DirectionalLight3D
+var quality_shadow_m := Vector2(200.0, 600.0)  # PF-115：声明本图近远距离，避免共用爆破接口的地图互套阴影档。
 var debug_keys := false
 var worst_frame_ms := 0.0
 var wall_bumps := 0
@@ -64,9 +72,9 @@ var _tb: Node = null             # TB-01 接线节点 scripts/tt_boss/tb_dk.gd
 var tb_cut_y := INF              # TB-01 Boss 把塔熔断了：世界高度这么高以上的塔身不再算实心（scripts/tt_boss/tb_tower.gd 写；INF = 塔完好）
 var tb_solids: Array = []        # TB-01 断塔落下来留在场上的几截，按竖圆柱算实心：[x, z, 半径, 底, 顶]（同上）
 
-## 夜：暗部 = 紫、受光 = 冷的淡紫（月光）、雾 = 粉紫
-var cel := {"shadow": Color(0.42, 0.34, 0.64), "lit": Color(0.66, 0.58, 0.92), "haze": Color(0.60, 0.30, 0.60), "haze_k": 0.86,
-		"glow": 0.80, "sat": 1.10, "con": 1.04, "bri": 1.0}
+## 夜：暗部 = 蓝紫、受光 = 冷的淡蓝紫（月光）、雾 = 淡紫（SCN-12：红紫往蓝里收、暗部提一档，夜色清透不发浑）
+var cel := {"shadow": Color(0.46, 0.43, 0.74), "lit": Color(0.71, 0.68, 1.0), "haze": Color(0.56, 0.36, 0.74), "haze_k": 0.82,
+		"glow": 0.80, "sat": 1.10, "con": 1.0, "bri": 1.0}
 var _cel_sig := ""
 var _cel_node: Node = null
 var scene_lines := 0.6
@@ -94,6 +102,32 @@ var _glow_tex: Texture2D
 # 同房切图在权威基线抵达前只保存候选数据，避免提前安装相机和物理地板。
 var room_candidate := false
 var _room_active := false
+
+# 分帧只覆盖不参与权威镜像和碰撞的显示层。原建法保留作相同包、画质和线路的对照。
+const STAGES := ["core_cls", "core_mesh", "far_cls", "far_mesh", "water", "filler_mesh", "trees", "lamps", "float"]
+const SLICE_US := 3500
+# 总开关与单项对照需共用PF-113c 的取值。
+var _baseline := PerfFlags.baseline("PF-113c")
+# 只在候选中附加核心地形的远景索引。基线与无开关的正式入口都保持原网格。
+var _ground_lod: TtGroundLod
+var _compress_terrain := OS.get_cmdline_user_args().has("--pf113c-terrain")
+var _edge_fog := OS.get_cmdline_user_args().has("--pf113c-edge-fog")
+var _builder: _Tick
+var _stream: MeshStream
+var _tiles: Node3D
+var _tile_mat: ShaderMaterial
+# 待合批的外圈地表和远城格属于本关，不能跟临时文件流销毁，否则断线重读跳过已解码格时会缺面。
+var _far_groups: Dictionary[Vector2i, MeshStream.FarBlock] = {}
+var _terrain: Node3D
+var _stage := 0
+var _stage_us := {}
+var _started_us := 0
+var _complete := false
+var _failed := false
+var _max_tiles := 0
+var _submitted := 0
+var _connection: RefCounted
+var _skip_tiles := 0
 
 
 func _ready() -> void:
@@ -125,6 +159,9 @@ var _raid_view: Node3D
 
 
 func room_raid_reset(rid: int, transport: RefCounted) -> void:
+	# 场景门可能在同图沿用旧视图，只有新基线可以继续先前暂停的背景层。导航是否开启与建场无关。
+	if _room_active and is_instance_valid(_builder):
+		_resume_build(transport)
 	if is_instance_valid(_raid_view):
 		_raid_view.queue_free()
 		_raid_view = null
@@ -159,25 +196,38 @@ func resume_exit() -> void:
 func _build_level() -> void:
 	process_priority = 10
 	process_physics_priority = 50
-	var t0 := Time.get_ticks_usec()
+	_started_us = Time.get_ticks_usec()
+	if not _baseline and OS.get_cmdline_user_args().has("--pf113c-lod"):
+		_ground_lod = TtGroundLod.new()
 	# 入口已在大厅校验并传入数据，避免切场时重复解压碰撞层。独立预览仍可自行加载。
 	if data == null:
 		data = TtData.new()
 	if data.meta.is_empty() and not data.load_all():
+		_failed = true
 		push_error("[tokyo] 数据载入失败")
 		return
 	var tw: Dictionary = data.meta["tower"]
 	tower_pos = Vector3(float(tw["x"]), float(tw["y0"]), float(tw["z"]))
 	_noise = _noise_tex(0.03, 3, 11)
 	_build_env()
-	_build_terrain()
-	_build_water()
+	# 建楼材质要共用地面光贴图。DK 在激活当帧读取楼网格、霓虹材质，烛阴镜像同时要找塔身。
+	# 这四类先同步流式读取；把没有查询依赖的地形、远城和装饰移到黑幕下分帧推进。
+	if _baseline:
+		_build_terrain()
+		_build_water()
+	else:
+		var cn := int(data.meta["core"]["size"])
+		_glow_tex = _image("glow", cn, Image.FORMAT_RGB8, 3)
 	_build_buildings()
 	_build_tower()
 	_build_neon()
-	_build_trees()
-	_build_lamps()
-	_build_float()
+	if _failed:
+		_stop_build()
+		return
+	if _baseline:
+		_build_trees()
+		_build_lamps()
+		_build_float()
 	_pick_spawn()
 	_floor = StaticBody3D.new()
 	var fcs := CollisionShape3D.new()
@@ -207,7 +257,106 @@ func _build_level() -> void:
 	if not room_candidate:
 		_build_tb_boss()      # TB-01
 		_build_raid()         # TK-RAID
-	build_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+	_stage_us["sync"] = Time.get_ticks_usec() - _started_us
+	if _baseline:
+		_finish_build()
+	else:
+		# 导航禁用会暂停关卡自己的 _process，单独挂在关卡下推进，退树就停止。
+		_builder = _Tick.new()
+		_builder.cb = _build_frame
+		add_child(_builder)
+
+
+func view_ready() -> bool:
+	return _complete
+
+
+func view_failed() -> bool:
+	return _failed
+
+
+func _disconnect_build() -> void:
+	if _connection != null:
+		_connection.disconnect("received", _on_build_packet)
+		_connection = null
+
+
+func _resume_build(transport: RefCounted) -> void:
+	_disconnect_build()
+	if transport != null and transport.has_signal("received"):
+		_connection = transport
+		_connection.connect("received", _on_build_packet)
+	_builder.set_process(true)
+
+
+func _on_build_packet(kind: String, header: Dictionary, _positions: PackedFloat32Array) -> void:
+	if kind != "state" or header.get("state") not in ["closed", "reconnecting", "synchronizing"]:
+		return
+	# 立即释放文件和半块数据。重连按当前层重新开流，重放时仅丢弃已交付的块，不能重复建楼或回滚战损。
+	_disconnect_build()
+	_builder.set_process(false)
+	if _stream != null:
+		_skip_tiles = maxi(_skip_tiles, _stream.tile)
+		_stream.close()
+		_stream = null
+
+
+func _stop_build() -> void:
+	_disconnect_build()
+	if _builder != null and is_instance_valid(_builder):
+		_builder.cb = Callable()
+		if _builder.is_inside_tree():
+			_builder.queue_free()
+	_builder = null
+	if _stream != null:
+		_stream.close()
+		_stream = null
+	_far_groups.clear()
+	_terrain = null
+	_tiles = null
+	_tile_mat = null
+
+
+func _build_frame(_dt: float) -> void:
+	if is_queued_for_deletion():
+		_stop_build()
+		return
+	var start := Time.get_ticks_usec()
+	var stage: String = STAGES[_stage]
+	var done := true
+	_submitted = 0
+	match stage:
+		"core_cls", "far_cls": _prepare_ground(stage == "core_cls")
+		"water": _build_water()
+		"trees": _build_trees()
+		"lamps": _build_lamps()
+		"float": done = _step_float()
+		_: done = _advance_tiles(stage, start + SLICE_US)
+	_max_tiles = maxi(_max_tiles, _submitted)
+	var elapsed := Time.get_ticks_usec() - start
+	_stage_us[stage] = int(_stage_us.get(stage, 0)) + elapsed
+	if _failed:
+		push_error("[tokyo] 建场失败 " + stage)
+		_stop_build()
+		return
+	if done:
+		_stage += 1
+		if _stage == STAGES.size():
+			_stop_build()
+			_finish_build()
+
+
+func _finish_build() -> void:
+	# 绑定前先等建场结束，以免把黑场的编译帧误算作游玩卡顿。画质档的阴影基准由 PF-115 统一合成。
+	if not _baseline:
+		Perf.attach(self, {"sun": sun, "env": env, "dk": dk, "tier": (2 if OS.has_feature("web") else 1) if mobile else 0})
+	_complete = true
+	build_ms = float(Time.get_ticks_usec() - _started_us) / 1000.0
+	# 建成的远景面数是容量，不是实际绘制数。是否选中看同机位 PFROUTE 的 prims。
+	if _ground_lod != null:
+		print("[tokyo] PF113C LOD tiles=", _ground_lod.tiles, " triangles=", _ground_lod.triangles,
+				" total_us=", _ground_lod.total_us, " max_us=", _ground_lod.max_us)
+	print("[tokyo] PF113C baseline=", _baseline, " stage_us=", _stage_us, " 分帧网格上限=", _max_tiles)
 	print("[tokyo] 载入 %.0f ms（读数据 %.0f）：楼 %d 栋、远城 %d 栋、树 %d、路灯 %d、碎片 %d、三角形 %d" % [build_ms, data.load_ms,
 			int(data.meta["buildings"]), int(data.meta["filler"]), int(data.meta["trees"]), int(data.meta["lamps"]),
 			int(floater.get("n_shard")) + int(floater.get("n_rock")), tri_count])
@@ -299,20 +448,24 @@ func _build_env() -> void:
 	var sp: Array = data.meta["spawn"]
 	var gd := Vector3(tower_pos.x - float(sp[0]), 0.0, tower_pos.z - float(sp[2])).normalized()
 	sm.set_shader_parameter("glow_dir", gd)
+	# SCN-12：Boss 导演开打时读材质上的天色、打完还原；没写过的参数读不到，会还原成 Boss 一阶段的红天。这里把着色器默认色写实
+	for k: String in ["zenith", "upper", "low", "horizon", "cloud_lit", "cloud_mid", "cloud_dark"]:
+		sm.set_shader_parameter(k, RenderingServer.shader_get_parameter_default(SH_SKY.get_rid(), k))
 	var sky := Sky.new()
 	sky.sky_material = sm
-	sky.radiance_size = Sky.RADIANCE_SIZE_128 if mobile else Sky.RADIANCE_SIZE_256
-	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	# SCN-12：环境光是纯色、反射关着，辐照贴图没人用，取最小一档（同学院大厅）
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 140.0
+	env.fog_depth_begin = 200.0
 	env.fog_depth_end = 2600.0
 	env.fog_depth_curve = 1.15
 	env.fog_aerial_perspective = 0.0
 	env.fog_sky_affect = 0.0
-	env.fog_sun_scatter = 0.0
+	env.fog_sun_scatter = .001 if OS.has_feature("web") else 0.0      # 和大厅同一套着色器，见 ac_daynight.gd
 	env.fog_height_density = 0.0
 	env.adjustment_enabled = true
 	env.ssao_enabled = false
@@ -337,7 +490,10 @@ func _build_env() -> void:
 	sun.shadow_normal_bias = 1.2
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if mobile else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_blend_splits = false
-	sun.directional_shadow_max_distance = 200.0 if mobile else 600.0
+	# 东京塔只读本图 PF-115 声明，避免首次建场与手动回档走两份距离。默认保持原夜景的两 / 四级联。
+	sun.directional_shadow_max_distance = quality_shadow_m.x if mobile else quality_shadow_m.y
+	if mobile and OS.get_cmdline_user_args().has("--pf113c-single-shadow"):
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_split_1 = 0.25 if mobile else 0.06
 	sun.directional_shadow_split_2 = 0.18
 	sun.directional_shadow_split_3 = 0.45
@@ -366,6 +522,8 @@ func _cel_env() -> void:
 	env.tonemap_exposure = 1.0
 	env.tonemap_white = 1.0
 	env.fog_light_color = cel["haze"]
+	var hz: Color = cel["haze"]
+	(env.sky.sky_material as ShaderMaterial).set_shader_parameter("ground_c", Vector3(hz.r, hz.g, hz.b))      # 天的下半截 = 雾色，和远处的地接得上
 	env.fog_light_energy = 1.0
 	env.fog_density = float(cel["haze_k"]) * Tune.val("haze_k")
 	env.glow_enabled = float(cel["glow"]) > 0.001
@@ -422,6 +580,149 @@ func _noise_tex(freq: float, octaves: int, sd: int) -> NoiseTexture2D:
 	return nt
 
 
+# PF-113c：各阶段只留下一步要用的贴图引用，尺寸不符就中止，避免黑场揭开半成品。
+func _image(key: String, side: int, format: Image.Format, channels: int) -> Texture2D:
+	# 贴图尺寸已由地图元数据给出，定长解压可避免数兆字节的输出缓冲反复扩容。
+	var expected := side * side * channels
+	var bytes := data._gz(key + ".bin.gz", expected)
+	if bytes.is_empty() or bytes.size() != expected:
+		_failed = true
+		push_error("[tokyo] 地表贴图尺寸不符 " + key)
+		return null
+	return ImageTexture.create_from_image(Image.create_from_data(side, side, false, format, bytes))
+
+
+func _prepare_ground(core: bool) -> void:
+	if not core:
+		var far: Dictionary = data.meta["far"]
+		var fcn := int(far["cls_n"])
+		var size := float(fcn) * float(far["res"])
+		_tile_mat = _ground_mat(_image("far_cls", fcn, Image.FORMAT_L8, 1), _glow_tex,
+				Vector2(float(far["x0"]), float(far["z0"])), Vector2(size, size), false)
+		return
+	_terrain = Node3D.new()
+	_terrain.name = "Terrain"
+	add_child(_terrain)
+	var cn := int(data.meta["core"]["size"])
+	var mc := _ground_mat(_image("core_cls", cn, Image.FORMAT_RGBA8, 4), _glow_tex,
+			Vector2(-512.0, -512.0), Vector2(cn, cn), true)
+	mc.set_shader_parameter("paint_tex", _image("paint", cn * 2, Image.FORMAT_L8, 1))
+	var ar: Dictionary = data.meta["arena"]
+	mc.set_shader_parameter("arena", Vector3(float(ar["x"]), float(ar["z"]), float(ar["r"])))
+	var td := Vector2(tower_pos.x - float(ar["x"]), tower_pos.z - float(ar["z"])).normalized()
+	mc.set_shader_parameter("tower_dir", td)
+	var bo: Dictionary = data.meta["boss"]
+	mc.set_shader_parameter("boss", Vector4(float(bo["x"]), float(bo["z"]), float(bo["r"]), float(bo["ang"])))
+	_tile_mat = mc
+
+
+func _open_tiles(file: String, group: String, mat: ShaderMaterial) -> bool:
+	_stream = MeshStream.new()
+	if not _stream.open(TtData.file_path(file)):
+		_failed = true
+		push_error("[tokyo] 网格流打开失败 " + file)
+		return false
+	_tile_mat = mat
+	if group.is_empty():
+		_tiles = _terrain
+	else:
+		_tiles = Node3D.new()
+		_tiles.name = group
+		add_child(_tiles)
+	return true
+
+
+func _advance_tiles(stage: String, until_us: int) -> bool:
+	var filler := stage == "filler_mesh"
+	if _stream == null and _tiles != null:
+		# 同图恢复保留材质及父节点，重读流的游标不能用于新建第二个 FarCity。
+		_stream = MeshStream.new()
+		if not _stream.open(TtData.file_path(stage + ".bin.gz")):
+			_failed = true
+			return false
+	elif _stream == null:
+		if filler:
+			_tile_mat = ShaderMaterial.new()
+			_tile_mat.shader = SH_BLDG
+			_tile_mat.set_shader_parameter("srgb_in", _srgb_in())
+		if not _open_tiles(stage + ".bin.gz", "FarCity" if filler else "", _tile_mat):
+			return false
+	if filler:
+		return _transfer_tiles(true, false, 0.0, until_us, "FarCity")
+	return _transfer_tiles(false, false, 0.0, until_us, "Core" if stage == "core_mesh" else "Far")
+
+
+# 只对无同步依赖的背景采用截止时间；超时可在同一通道继续，DK 用的块名、材质与原三角形顺序保持不变。
+func _transfer_tiles(has_uv: bool, shadow: bool, vis_end: float, until_us: int, prefix := "") -> bool:
+	# 手机远城和外圈地表都不投影、不可破坏，也没有逐格视距。压缩试验仍用原包围盒，避免改变量化精度。
+	var batch_city := mobile and prefix == "FarCity"
+	var batch_ground := mobile and prefix == "Far" and not _compress_terrain
+	while until_us == 0 or (_submitted < 2 and Time.get_ticks_usec() < until_us):
+		var arrays: Array
+		var key: Vector2i
+		if batch_city and _stream.tile == _stream.total:
+			# 边缘和海面有缺格，读完才知道哪些组凑不齐；仍按每帧两张网格的上限提交。
+			key = _far_groups.keys().back()
+			arrays = _far_groups[key].arrays
+			_far_groups.erase(key)
+		else:
+			# 缓存文件名不能可靠区分两层地表，只有核心规则网格可以按相邻列重排。
+			arrays = _stream.next_tile(has_uv, until_us, prefix == "Core")
+			if arrays.is_empty():
+				_failed = _stream.failed
+				if _failed:
+					push_error("[tokyo] 网格流损坏 " + str(_tiles.name))
+				return false
+			if _stream.tile <= _skip_tiles:
+				continue
+			key = _stream.key
+			if batch_city or (batch_ground and _stream.total == 64):
+				if batch_city:
+					# 横向跨零点配对能少带入视锥外的楼。负坐标要向下取整，不能用截断除法。
+					key = Vector2i((key.x + 1) >> 1, key.y >> 1)
+				else:
+					# bake.py 把地表块头的坐标都写成零。只对完整的 8×8 布局按行序合并相邻四格，
+					# 重连也用流中原序号，不能按已经提交的网格数推算位置。
+					var index := _stream.tile - 1
+					key = Vector2i((index % 8) >> 1, index >> 4)
+				if not _far_groups.has(key):
+					_far_groups[key] = MeshStream.FarBlock.new()
+				var block := _far_groups[key]
+				block.add(arrays)
+				if block.count < 4:
+					continue
+				arrays = block.arrays
+				_far_groups.erase(key)
+		var mesh := ArrayMesh.new()
+		# 含 UV2 的楼号、灯牌编码不能量化。纯地形压缩先留给近景和接缝截图对照，不影响默认几何。
+		var flags := Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if not has_uv and _compress_terrain else 0
+		# 外圈有挖空和不规则边缘，不能套核心区的规则网格。近景始终保留全部原三角。
+		var lods := _ground_lod.build(arrays) if _ground_lod != null and prefix == "Core" and not has_uv else {}
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods, flags)
+		if mesh.get_surface_count() == 0:
+			_failed = true
+			return false
+		var mi := MeshInstance3D.new()
+		mi.name = "%s_%d_%d" % [str(_tiles.name).left(1), key.x, key.y] if has_uv else "%s_%d" % [prefix, _stream.tile - 1]
+		mi.mesh = mesh
+		mi.material_override = _tile_mat
+		if not shadow:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if vis_end > 0.0:
+			mi.visibility_range_end = vis_end
+		_tiles.add_child(mi)
+		tri_count += (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+		_submitted += 1
+		if _stream.tile == _stream.total and _far_groups.is_empty():
+			_skip_tiles = 0
+			_stream.close()
+			_stream = null
+			_tiles = null
+			_tile_mat = null
+			return true
+	return false
+
+
 func _build_terrain() -> void:
 	var far: Dictionary = data.meta["far"]
 	var cn := int(data.meta["core"]["size"])
@@ -440,7 +741,6 @@ func _build_terrain() -> void:
 	mc.set_shader_parameter("tower_dir", td)
 	var bo: Dictionary = data.meta["boss"]
 	mc.set_shader_parameter("boss", Vector4(float(bo["x"]), float(bo["z"]), float(bo["r"]), float(bo["ang"])))
-	mc.set_shader_parameter("wet_k", 0.8 if mobile else 1.0)
 	var fsz := float(fcn) * float(far["res"])
 	var mf := _ground_mat(ft, gt, Vector2(float(far["x0"]), float(far["z0"])), Vector2(fsz, fsz), false)
 	var root := Node3D.new()
@@ -521,6 +821,9 @@ func _build_buildings() -> void:
 	_build_mesh_file("bldg_mesh.bin.gz", "Buildings", mat, true)
 	# 阳台 / 线脚 / 雨棚 / 电线……的细节网格：离远了整块不画（楼本身的墙面着色器接得上）
 	_build_mesh_file("detail_mesh.bin.gz", "Details", mat, false, 190.0 if mobile else 420.0)
+	# 远城不参与 DK，分帧时不再同步生成同一批实例。
+	if not _baseline:
+		return
 	# 远城在 1 公里外，地面光贴图盖不到：另给一份不采样的材质
 	var fm := ShaderMaterial.new()
 	fm.shader = SH_BLDG
@@ -528,9 +831,14 @@ func _build_buildings() -> void:
 	_build_mesh_file("filler_mesh.bin.gz", "FarCity", fm, false)
 
 
+# 仅切换程序，不变更纹理、图集坐标、隐藏条件和塔身级别。
+func _split_lights() -> bool:
+	return _baseline or OS.get_cmdline_user_args().has("--pf113c-split")
+
+
 func _build_tower() -> void:
 	var mat := ShaderMaterial.new()
-	mat.shader = SH_TOWER
+	mat.shader = (load("res://shaders/tokyo_tower/tt_tower.gdshader") as Shader) if _split_lights() else SH_LIGHTS
 	mat.set_shader_parameter("srgb_in", _srgb_in())
 	mat.set_shader_parameter("base_y", tower_pos.y)
 	_build_mesh_file("tower_mesh.bin.gz", "TokyoTower", mat, true)
@@ -539,19 +847,29 @@ func _build_tower() -> void:
 ## 霓虹灯牌 / LED 大屏 / 滚动播报：烘焙好的网格 + 三张图（_tasks/tokyo_tower/detail.py）
 func _build_neon() -> void:
 	var mat := ShaderMaterial.new()
-	mat.shader = SH_NEON
+	mat.shader = (load("res://shaders/tokyo_tower/tt_neon.gdshader") as Shader) if _split_lights() else SH_LIGHTS
+	if mat.shader == SH_LIGHTS:
+		mat.set_shader_parameter("neon_panel", true)
 	mat.set_shader_parameter("srgb_in", _srgb_in())
-	for it: Array in [["text_tex", "neon_text"], ["slide_tex", "neon_slides"], ["tick_tex", "neon_ticker"]]:
-		var img := Image.new()
-		if img.load_png_from_buffer(FileAccess.get_file_as_bytes(TtData.file_path(str(it[1]) + ".png.bin"))) != OK:
-			push_error("[tokyo] 霓虹图读不出来：" + str(it[1]))
+	# 三图随混合包导入，以原尺寸保留字形和图集边界。正式包要走持有中的 PCK，只有独立本地预览走资源路径。
+	var content := get_node_or_null("/root/Content")
+	for it: Array in TtData.NEON:
+		var tex := TtData.neon_texture(content, it)
+		if tex == null:
+			_failed = true
 			return
-		img.generate_mipmaps()
-		mat.set_shader_parameter(str(it[0]), ImageTexture.create_from_image(img))
+		mat.set_shader_parameter(str(it[0]), tex)
 	_build_mesh_file("neon_mesh.bin.gz", "Neon", mat, false, 420.0 if mobile else 900.0)
 
 
 func _build_mesh_file(file: String, nm: String, mat: ShaderMaterial, shadow: bool, vis_end := 0.0) -> void:
+	# 塔身、霓虹、完好楼和楼饰保留同步可用性，先把整文件解压改为逐通道读取。
+	if _failed:
+		return
+	if not _baseline:
+		if _open_tiles(file, nm, mat):
+			_transfer_tiles(true, shadow, vis_end, 0)
+		return
 	var b := _bytes(file)
 	var root := Node3D.new()
 	root.name = nm
@@ -604,7 +922,7 @@ func _build_trees() -> void:
 	var f := raw.slice(4).to_float32_array()
 	var mesh := _tree_mesh()
 	var mat := CityCel.flat(Color.WHITE, {"vcol": true, "soft": 0.18})
-	var greens := [Color(0.20, 0.36, 0.36), Color(0.24, 0.40, 0.38), Color(0.18, 0.31, 0.36), Color(0.28, 0.38, 0.42)]
+	var greens := [Color(0.24, 0.44, 0.44), Color(0.28, 0.48, 0.46), Color(0.22, 0.39, 0.46), Color(0.33, 0.46, 0.52)]
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -700,6 +1018,20 @@ static func _box(st: SurfaceTool, c: Vector3, h: Vector3, col: Color) -> void:
 			st.add_vertex(p[k])
 
 
+# 六种漂浮物共享随机序列；分批提交不能改变抽样顺序和最终数量。
+func _step_float() -> bool:
+	if floater == null:
+		floater = TtFloat.new()
+		floater.name = "Floating"
+		add_child(floater)
+		(floater as TtFloat).prepare(tower_pos, func(x: float, z: float) -> float: return _top_at(x, z), tower_half, mobile, _noise, _srgb_in())
+		return false
+	var done := (floater as TtFloat).step_build()
+	if done:
+		tri_count += int(floater.get("tri_count"))
+	return done
+
+
 func _build_float() -> void:
 	floater = TtFloat.new()
 	floater.name = "Floating"
@@ -754,7 +1086,7 @@ func _build_ui() -> void:
 	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if mobile:
 		cr.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		cr.position = Vector2(206.0, 8.0)
+		cr.position = Vector2(336.0, 6.0)      # 小地图和它右边那列按钮的右边
 	else:
 		cr.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 		cr.offset_left = 12.0
@@ -788,6 +1120,8 @@ func _build_ui() -> void:
 
 
 func _exit_tree() -> void:
+	# 临时流和跨帧数组属于当前地图，断线换图或撤销候选时不能留到下一次。
+	_stop_build()
 	# 取消的候选没有接管大厅环境，不得重置阴影。
 	if room_candidate and not _room_active:
 		return
@@ -852,13 +1186,24 @@ func near(p: Vector3, _ref: Vector3) -> Vector3:
 	return p
 
 
-func prewarm(_timeout := 10.0) -> float:
+# 联机由主控等 view_ready，单机在同一个黑场等建场；两路都用同一个 DK 与碎晶预热入口。
+func warm_view() -> void:
 	if _tb != null:        # TB-01：DK 的着色器（体素四边形 / 碎块 / 烟 / 楼的 DK 变体）趁载入黑场先编好
 		var c3 := get_viewport().get_camera_3d()
 		_tb.call("warm", c3.global_position - c3.global_basis.z * 6.0 if c3 != null else _spawn + Vector3(0.0, 2.0, 0.0))
+	if is_instance_valid(floater) and not _baseline:
+		(floater as TtFloat).warm(get_viewport().get_camera_3d())
+
+
+func prewarm(_timeout := 10.0) -> float:
+	while not _complete:
+		if _failed or not is_inside_tree() or is_queued_for_deletion():
+			return 0.0
+		await get_tree().process_frame
+	warm_view()
 	for _i in 4:
 		await get_tree().process_frame
-	return 0.1
+	return 0.1 + float(await preload("res://scripts/perf_kit/pk_gl.gd").settle(get_tree()))
 
 
 func stats_text() -> String:
@@ -1016,12 +1361,20 @@ func y_cap(p: Vector3) -> float:
 # ---------- 每帧 ----------
 
 func _process(dt: float) -> void:
+	# 载入失败后仍需等待上层撤场，残缺的地图不能继续修改环境或约束玩家。
+	if _failed:
+		return
 	worst_frame_ms = maxf(worst_frame_ms, dt * 1000.0)
 	if _stats != null and _stats.visible:
 		_stats.text = stats_text()
 		_stats.position = Vector2(18.0, get_viewport().get_visible_rect().size.y - 110.0)
 	_cel_env()
 	_cel_lines()
+	# D14 的软边速度必须由服务端一同处理。这里只提供边缘夜雾的截图对照，不改坐标、镜头远裁面和移动。
+	if _edge_fog and player != null:
+		var p := player.global_position
+		var margin := TtData.HALF - EDGE - maxf(absf(p.x), absf(p.z))
+		env.fog_depth_end = lerpf(700.0, 2600.0, smoothstep(0.0, 80.0, margin))
 	_tick_exit(dt)
 	if player != null:
 		_constrain(dt)
@@ -1200,7 +1553,8 @@ func _jump_reach(y: float) -> float:
 
 
 func _physics_process(dt: float) -> void:
-	if player == null or data == null:
+	# 霓虹等资源校验失败时地板尚未创建，跳过残余物理帧以免掩盖原始加载错误。
+	if _failed or player == null or data == null:
 		return
 	var p := player.global_position
 	var h := _fl_own(p)

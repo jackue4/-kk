@@ -6,6 +6,7 @@ extends RefCounted
 
 const VK := preload("res://scripts/vivid/vk.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
+const HudPen := preload("res://scripts/vivid/hud_pen.gd")
 const Base := preload("res://scripts/ui_style.gd")
 
 const CORNER_BTN := 100.0
@@ -31,8 +32,8 @@ static func plaque(dark: bool, alpha := 0.96, margin := 10.0) -> StyleBox:
 static func scroll(dark: bool, margin := 26.0) -> StyleBox:
 	if dark:
 		return _box({"fill": Color(0.07, 0.08, 0.12, 0.95), "cut": 26.0, "line": Color(1, 1, 1, 0.14), "line_w": 1.5,
-				"stripe": VK.BLUE, "stripe_w": 7.0, "stripe2": VK.PINK, "shadow": Color(0, 0, 0, 0.3), "shadow_off": Vector2(6, 8), "margin": margin + 8.0})
-	return _box({"fill": VK.PAPER, "cut": 26.0, "stripe": VK.BLUE, "stripe_w": 7.0, "stripe2": VK.PINK,
+				"shadow": Color(0, 0, 0, 0.3), "shadow_off": Vector2(6, 8), "margin": margin + 8.0})
+	return _box({"fill": VK.PAPER, "cut": 26.0,
 			"shadow": Color(VK.INK, 0.2), "shadow_off": Vector2(7, 9), "margin": margin + 8.0})
 
 
@@ -65,7 +66,7 @@ static func style_button(dark: bool, b: Button) -> void:
 	var m := {"margin_h": 16.0, "margin_v": 8.0, "skew": k}
 	if dark:
 		b.add_theme_stylebox_override("normal", _box(m.merged({"fill": Color(0.08, 0.09, 0.14, 0.88), "line": Color(1, 1, 1, 0.3), "line_w": 1.5, "shadow": Color(0, 0, 0, 0.35), "shadow_off": Vector2(0, 4)})))
-		b.add_theme_stylebox_override("hover", _box(m.merged({"fill": Color(0.14, 0.17, 0.27, 0.95), "line": VK.LIME, "line_w": 2.0, "shadow": Color(0, 0, 0, 0.35), "shadow_off": Vector2(0, 4)})))
+		b.add_theme_stylebox_override("hover", _box(m.merged({"fill": Color(0.14, 0.17, 0.27, 0.95), "line": Color(1, 1, 1, 0.55), "line_w": 2.0, "shadow": Color(0, 0, 0, 0.35), "shadow_off": Vector2(0, 4)})))
 		b.add_theme_stylebox_override("pressed", _box(m.merged({"fill": VK.PINK, "line": Color(1, 1, 1, 0.5), "line_w": 1.5})))
 		b.add_theme_stylebox_override("hover_pressed", _box(m.merged({"fill": VK.PINK, "line": Color(1, 1, 1, 0.5), "line_w": 1.5})))
 		b.add_theme_stylebox_override("disabled", _box(m.merged({"fill": Color(0.08, 0.09, 0.12, 0.45), "line": Color(1, 1, 1, 0.08), "line_w": 1.5})))
@@ -75,8 +76,8 @@ static func style_button(dark: bool, b: Button) -> void:
 			b.add_theme_color_override(c, VK.WHITE)
 		b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.35))
 	else:
-		b.add_theme_stylebox_override("normal", _box(m.merged({"fill": VK.WHITE, "line": VK.INK, "line_w": 2.5, "shadow": VK.INK, "shadow_off": Vector2(0, 5)})))
-		b.add_theme_stylebox_override("hover", _box(m.merged({"fill": VK.BLUE_L, "line": VK.BLUE, "line_w": 2.5, "shadow": VK.BLUE_D, "shadow_off": Vector2(0, 5)})))
+		b.add_theme_stylebox_override("normal", _box(m.merged({"fill": VK.WHITE, "shadow": VK.INK})))
+		b.add_theme_stylebox_override("hover", _box(m.merged({"fill": VK.BLUE_L, "shadow": VK.INK})))
 		b.add_theme_stylebox_override("pressed", _box(m.merged({"fill": VK.INK, "line": VK.INK, "line_w": 2.5})))
 		b.add_theme_stylebox_override("hover_pressed", _box(m.merged({"fill": VK.INK, "line": VK.INK, "line_w": 2.5})))
 		b.add_theme_stylebox_override("disabled", _box(m.merged({"fill": Color(0.86, 0.88, 0.92), "line": Color(VK.INK, 0.2), "line_w": 2.0})))
@@ -126,20 +127,22 @@ static func _draw_round(b: Button, icon_kind: String, dark: bool) -> void:
 	var hot := mode == BaseButton.DRAW_HOVER
 	var c := b.size * 0.5
 	var r := minf(b.size.x, b.size.y) * 0.5 - 5.0
-	b.draw_circle(c + Vector2(0, 4), r, Color(0, 0, 0, 0.35), true, -1.0, true)
+	# 二十几笔攒在合批画笔上一次画完
+	var pen := HudPen.Pen.new()
+	pen.draw_circle(c + Vector2(0, 4), r, Color(0, 0, 0, 0.35), true, -1.0, true)
 	var face := VK.PINK if down else (Color(0.08, 0.09, 0.14, 0.88) if dark else VK.WHITE)
 	if hot and not down:
 		face = face.lerp(VK.BLUE, 0.25)
-	b.draw_circle(c, r, face, true, -1.0, true)
-	b.draw_arc(c, r, 0.0, TAU, 56, VK.WHITE if dark else VK.INK, 3.0, true)
+	pen.draw_circle(c, r, face, true, -1.0, true)
+	pen.draw_arc(c, r, 0.0, TAU, 56, Color(1, 1, 1, 0.5) if dark else Color(VK.INK, 0.2), 2.0, true)
 	var ic := Base.icon(icon_kind)
 	var lift := r * 0.16 if b.has_meta("badge") else 0.0
 	if ic != null:
 		var s := r * 1.2
-		b.draw_texture_rect(ic, Rect2(c - Vector2(s, s) * 0.5 - Vector2(0.0, lift), Vector2(s, s)), false)
+		pen.draw_texture_rect(ic, Rect2(c - Vector2(s, s) * 0.5 - Vector2(0.0, lift), Vector2(s, s)), false)
 	else:
 		var s2 := r * 0.95
-		VKIcons.draw(b, icon_kind, Rect2(c - Vector2(s2, s2) * 0.5 - Vector2(0.0, lift), Vector2(s2, s2)), VK.WHITE if (dark or down) else VK.BLUE, VK.PINK if not down else VK.LIME)
+		VKIcons.draw(pen, icon_kind, Rect2(c - Vector2(s2, s2) * 0.5 - Vector2(0.0, lift), Vector2(s2, s2)), VK.WHITE if (dark or down) else VK.BLUE, VK.PINK if not down else VK.LIME)
 	var badge := str(b.get_meta("badge", ""))
 	if badge != "":
 		var f := VK.title()
@@ -147,8 +150,9 @@ static func _draw_round(b: Button, icon_kind: String, dark: bool) -> void:
 		var tw := VK.text_w(f, badge, fs)
 		var box := Rect2(c.x - tw * 0.5 - 12.0, c.y + r * 0.58, tw + 24.0, 24.0)
 		var hot_b := bool(b.get_meta("badge_hot", false))
-		VK.fill(b, VK.para(box, 0.3), VK.PINK if hot_b else VK.INK)
-		VK.text(b, f, badge, box.get_center().x, box.get_center().y, fs, VK.WHITE, 1)
+		VK.fill(pen, VK.para(box, 0.3), VK.PINK if hot_b else VK.INK)
+		VK.text(pen, f, badge, box.get_center().x, box.get_center().y, fs, VK.WHITE, 1)
+	pen.flush(b)
 
 
 ## 老界面里的水墨装饰图（云 / 远山 / 枯笔 / 圆）：新风格里不要了 —— 给一张空的（照样占位，布局不变）
@@ -203,7 +207,5 @@ static func seal(text: String, size: float, col: Color) -> Control:
 	s.draw.connect(func() -> void:
 		var r := Rect2(Vector2.ZERO, s.size)
 		VK.fill(s, VK.shift(VK.para(r), Vector2(3, 4)), Color(VK.INK, 0.35))
-		VK.fill(s, VK.para(r), fill_col)
-		var br := r.end - Vector2(r.size.y * VK.SKEW, 0.0)
-		VK.fill(s, PackedVector2Array([br, br - Vector2(12, 0), br + Vector2(VK.SKEW * 12.0, -12.0)]), VK.LIME))
+		VK.fill(s, VK.para(r), fill_col))
 	return s

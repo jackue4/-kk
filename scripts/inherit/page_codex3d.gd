@@ -2,12 +2,11 @@ extends Control
 ## 上古传承 · 图鉴页（2026-11-30 重做：一本 3D 的古卷；壳 = inherit_ui.gd，书案 = codex_book.gd）。
 ## 用户原话：「我想你重构一下图鉴的交互流程，我希望所有的卡片式以3D场景的形式，放在一本书里面，有一种收集的感觉，玩家所有收集的传承都可以通过这本书去找到，
 ##   不同品阶的卡片可以通过左侧的书签去快速定位，定位其它类型的传承时，有个快速翻书的效果，书本上的卡片可以点击，点击后可以详细的把玩卡片，在屏幕上近距离的观摩……」
-## 这一页只管：输入、几块点击区、把玩时右边那张「批注笺」（名字 / 品阶 / 熟练 / 四招 / 养成、吃下）。
+## 这一页只管：输入、几块点击区、把玩时右边那张「批注笺」（名字 / 品阶 / 熟练 / 四招 / 去养成）。
 ##   书上：点卡 = 拿到眼前把玩；点没得到的那格 = 也拿出来看（墨影 + 怎么得）；横着划 / 拖 = 跟手翻一页；点左右下角、←/→、滚轮 = 翻一页；
 ##        左边五条书签（凡 灵 玄 天 神）/ 目录的一行 = 连翻到那一卷。
 ##   把玩：拖 = 转着看（松手带惯性，转过半圈停在背面）；点卡 = 转一圈；‹ › / ←→ = 上一枚 / 下一枚（书在后面跟着翻）；点卡外面 / 关闭 / Esc = 放回书里。
-## 老的 2D 轮播页 page_codex.gd 没删：带 --codex2d 还能开（对照用）。
-## 页约定：var shell / var arg / layout(us) / enter() / refresh() / goto(id) / on_back()；自检沿用的名字：cur_id() / go(dir) / equip() / wheel。故意不写 class_name。
+## 页约定：var shell / var arg / layout(us) / enter() / refresh() / goto(id) / on_back()；自检沿用的名字：cur_id() / go(dir) / wheel。故意不写 class_name。
 
 const Defs := preload("res://scripts/inherit/inherit_defs.gd")
 const Store := preload("res://scripts/inherit/inherit_store.gd")
@@ -27,7 +26,7 @@ const INK_DIM := Color(0.45, 0.35, 0.25)
 var shell
 var arg := ""
 var arg_named := false           # 壳：这次是点名要看 arg 这一枚（否则 arg 只是壳记着的「当前那枚」）
-var came_back := false           # 壳：是从养成 / 启灵回到书上的（回到刚才那一枚所在的页）
+var came_back := false           # 壳：是从抽传承回到书上的（回到刚才那一枚所在的页）
 var wheel := true                # 滚轮翻页（自检关掉：隐藏窗口也收得到真鼠标的滚轮）
 
 var _book: Control
@@ -44,7 +43,7 @@ var _touch := false
 var _t := 0.0
 var _entered := false
 var _want_id := ""
-var _dirty := false              # 把玩时存档变过（吃下 / 「新」消掉）：放回去以后重画书页
+var _dirty := false              # 把玩时「新」消掉了：放回去以后重画书页
 # 手势
 var _down := false
 var _p0 := Vector2.ZERO
@@ -65,8 +64,7 @@ var _lv: Control
 var _rows: Array[Button] = []
 var _desc: Label
 var _desc_bg: Panel              # 触屏：招式说明浮在批注笺左边的一小张纸上（笺里排不下）
-var _btn_grow: Button
-var _btn_eq: Button
+var _btn_grow: Button             # 批注笺底下那颗：有的 = 养成，没有的 = 去抽一发
 var _close: Button
 var _nav: Array[Button] = []
 var _tip: Label
@@ -122,13 +120,22 @@ func _build() -> void:
 		add_child(cb)
 		_corner.append(cb)
 	_title = UI.outlined(UI.label("", 30, UI.GOLD.lightened(0.2), true), 6)
+	# 字会伸到书页和月亮上，垫一条深色胶囊
+	var plate := StyleBoxFlat.new()
+	plate.bg_color = Color(0.05, 0.04, 0.07, 0.72)
+	plate.set_corner_radius_all(24)
+	plate.content_margin_left = 18.0
+	plate.content_margin_right = 18.0
+	plate.content_margin_top = 3.0
+	plate.content_margin_bottom = 3.0
+	_title.add_theme_stylebox_override("normal", plate)
 	add_child(_title)
 	# 载入页（2026-11-30 用户：「第一次进入图鉴的时候，需要有个loading页面，现在没有loading页面，会卡一帧很丑的画面」）：
 	# 书在后面一步步搭（网页上还要现编着色器），这段时间画面上只有星空 + 书名 + 进度；搭好了书再淡进来
 	_load = Control.new()
 	_load.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_load)
-	_veil = LoadVeil.make(_load, "上古传承录", "展 卷 中")
+	_veil = LoadVeil.make(_load, "传 承 图 鉴", "翻 到 那 一 页")
 	_veil.connect("gone", _load.hide)
 	if bool(_veil.call("is_covered")):
 		_book.set("hold_build", 0.0)      # 从主城入口进来的：载入页是入口盖的（entry_gate.gd），早就盖严了，不用再等
@@ -224,12 +231,9 @@ func _build_note() -> void:
 	_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note.add_child(_desc)
 	var bh := 88.0 if _touch else 76.0
-	_btn_grow = Fest.banner("养成", 196.0, bh, "cream", 30)
+	_btn_grow = Fest.banner("养成", 300.0, bh, "red", 34)
 	_btn_grow.pressed.connect(_press_grow)
 	_note.add_child(_btn_grow)
-	_btn_eq = Fest.banner("吃下", 220.0, bh, "red", 34)
-	_btn_eq.pressed.connect(equip)
-	_note.add_child(_btn_eq)
 	_close = Fest.round_btn("close", 88.0 if _touch else 68.0, "red")
 	_close.pressed.connect(func() -> void:
 		if shell != null:
@@ -260,8 +264,7 @@ func layout(us: Vector2) -> void:
 	_hit.position = Vector2(0.0, cr.position.y)
 	_hit.size = Vector2(us.x, cr.size.y)
 	_fx.size = us
-	_title.size = Vector2(520.0, 44.0)
-	_title.position = Vector2(UI.MARGIN + (104.0 if _touch else 84.0), 26.0 if not _touch else 24.0)
+	_title.position = Vector2(UI.MARGIN + (90.0 if _touch else 70.0), 21.0 if not _touch else 19.0)
 	_load.size = us
 	# 批注笺：右边一条，上下留一点
 	var top := cr.position.y + (6.0 if _touch else 16.0)
@@ -271,8 +274,8 @@ func layout(us: Vector2) -> void:
 	_note_bg.size = _note.size
 	var pad := 30.0
 	var w := NOTE_W - pad * 2.0
-	_nm.position = Vector2(pad, 6.0 if _touch else 16.0)
-	_sub.position = Vector2(pad + 4.0, 76.0 if _touch else 88.0)
+	_place_name()
+	_sub.position = Vector2(pad + 4.0, 80.0 if _touch else 94.0)
 	_tags.position = Vector2(pad, 112.0 if _touch else 126.0)
 	_lv.position = Vector2(pad, 158.0 if _touch else 180.0)
 	_lv.size = Vector2(w, 58.0 if _touch else 66.0)
@@ -280,14 +283,12 @@ func layout(us: Vector2) -> void:
 	_row_step = 86.0 if _touch else 66.0
 	if _touch:
 		# 手机上矮：四行排不下 86 高时按剩下的地方均分（不小于 64）
-		var room := _note.size.y - _row_y0 - _btn_eq.size.y - 22.0
+		var room := _note.size.y - _row_y0 - _btn_grow.size.y - 22.0
 		_row_step = clampf(room / 4.0, 64.0, 86.0)
 	for i in _rows.size():
 		_rows[i].position = Vector2(pad - 10.0, _row_y0 + float(i) * _row_step)
 		_rows[i].size = Vector2(w + 20.0, _row_step - 4.0)
-	var by := _note.size.y - 18.0 - _btn_eq.size.y
-	_btn_grow.position = Vector2(pad - 8.0, by)
-	_btn_eq.position = Vector2(NOTE_W - pad + 8.0 - _btn_eq.size.x, by)
+	_btn_grow.position = Vector2((NOTE_W - _btn_grow.size.x) * 0.5, _note.size.y - 18.0 - _btn_grow.size.y)
 	_place_desc()
 	_close.position = Vector2(NOTE_W - _close.size.x * 0.62, -_close.size.y * 0.3)
 	# 眼前那张卡摆在批注笺左边那块地方的正中
@@ -376,7 +377,9 @@ func on_back() -> bool:
 
 
 func _update_title() -> void:
-	_title.text = "已集 %d / %d" % [Store.collect_count(), Defs.ROSTER.size()]
+	var week := UI.week_counts()
+	_title.text = "已集 %d / %d　%s · %s" % [Store.collect_count(), Defs.ROSTER.size(), str(week[0]), str(week[1])]
+	_title.reset_size()
 
 
 func _on_spread(_k: int) -> void:
@@ -513,7 +516,7 @@ func _release(p: Vector2) -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
-	if not is_visible_in_tree() or (shell != null and bool(shell.modal_open())):
+	if not is_visible_in_tree():
 		return
 	if e.is_action_pressed("ui_left"):
 		go(-1)
@@ -673,38 +676,22 @@ func _show_note(animate: bool) -> void:
 	_nm.add_theme_font_size_override("font_size", fs)
 	_sub.text = str(e.get("sub", ""))
 	_sub.visible = _sub.text != ""
+	_place_name()
 	for c in _tags.get_children():
 		c.queue_free()
 	_tags.add_child(_tag(Defs.tier_name(t), tc, true))
 	_tags.add_child(_tag(Defs.type_name(str(e["type"])), INK_DIM, false))
 	if Store.is_bound(id) and play:
 		_tags.add_child(_tag("本命", Art.CINNABAR, true))
-	elif owned and not play:
-		_tags.add_child(_tag("传承未启", INK_DIM, false))
 	if owned:
 		_tags.add_child(UI.copies_tag(id, 23))
 	for i in _rows.size():
 		_rows[i].visible = play or i == 0
 		_rows[i].queue_redraw()
 	_show_desc()
-	# 底下两颗（都能点：做不了的点了说为什么）
-	if not owned:
-		Fest.set_text(_btn_grow, "合成 %s/%s" % [_kfmt(Store.shards(t)), _kfmt(int(Defs.SYNTH_COST[t]))])
-		Fest.set_off(_btn_grow, Store.shards(t) < int(Defs.SYNTH_COST[t]))
-		Fest.set_text(_btn_eq, "去融合" if UI.no_draw(t) else "去启灵")      # 帝阶不进启灵池：去炼化页拿神阶融合
-		Fest.set_off(_btn_eq, false)
-	else:
-		Fest.set_text(_btn_grow, "养成")
-		Fest.set_off(_btn_grow, false)
-		if not play:
-			Fest.set_text(_btn_eq, "未启")
-			Fest.set_off(_btn_eq, true)
-		elif Store.is_bound(id):
-			Fest.set_text(_btn_eq, "本命")
-			Fest.set_off(_btn_eq, true)
-		else:
-			Fest.set_text(_btn_eq, "吃下")
-			Fest.set_off(_btn_eq, not Store.can_use(id))
+	# 没开放的发灰，点了说为什么
+	Fest.set_text(_btn_grow, "养成" if owned else ("去抽一发" if Defs.obtainable(id) else Defs.NOT_OPEN))
+	Fest.set_off(_btn_grow, not owned and not Defs.obtainable(id))
 	_lv.queue_redraw()
 	_note_bg.queue_redraw()
 	if animate:
@@ -717,8 +704,10 @@ func _show_note(animate: bool) -> void:
 			MetaKit.tween(r).tween_property(r, "modulate:a", 1.0, 0.16).set_delay(0.04 * float(i))
 
 
-static func _kfmt(n: int) -> String:
-	return Defs.short_n(n)      # §二十五：上万才缩成 12.3k
+## 名字：有副名的往上让一行；没有的（绝大多数）落在框线和签之间，不然头顶着框、底下空一截
+func _place_name() -> void:
+	var up := 12.0 if _touch else 24.0
+	_nm.position = Vector2(30.0, up + (0.0 if _sub.visible else 15.0))
 
 
 ## 小签：solid = 实底（品阶 / 本命，像盖的印），否则一圈墨线
@@ -757,14 +746,8 @@ func _show_desc() -> void:
 	var id := str(_book.call("inspect_id"))
 	if id == "":
 		return
-	var t := Defs.tier_of(id)
 	if not Defs.playable(id):
-		if Store.is_owned(id):
-			_desc.text = "技能还在参悟，暂不能吃下；可以收藏、攒觉醒、当融合材料"
-		elif UI.no_draw(t):
-			_desc.text = "%s可得，或花%s ×%d 合成（现有 %d）" % [UI.fuse_src(t), Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
-		else:
-			_desc.text = "启灵抽取，或花%s ×%d 合成（现有 %d）" % [Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
+		_desc.text = Defs.NOT_OPEN
 		_desc.add_theme_color_override("font_color", Color(INK, 0.86))
 		_place_desc()
 		return
@@ -772,19 +755,17 @@ func _show_desc() -> void:
 		var txt := ""
 		var col := Color(INK, 0.86)
 		if _touch:
-			txt = ""             # 触屏：笺里四行招式已经排满，状态看底下那颗钮（本命 / 吃下发灰）
-		elif not Store.is_owned(id) and UI.no_draw(t):
-			txt = "尚未得到 · %s可得，或花%s ×%d 合成（现有 %d）" % [UI.fuse_src(t), Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
+			txt = ""             # 触屏：笺里四行招式已经排满，状态看上面的「本命」和份数
 		elif not Store.is_owned(id):
-			txt = "尚未得到 · 启灵抽取，或花%s ×%d 合成（现有 %d）" % [Defs.shard_name(t), int(Defs.SYNTH_COST[t]), Store.shards(t)]
+			txt = "尚未得到 · %s" % Defs.source_text(id) if Defs.obtainable(id) else Defs.NOT_OPEN
 		elif Store.is_bound(id):
-			txt = "本命传承 · 化龙不限次数，只看冷却"
+			txt = "本命传承 · 变身不限次数，只看冷却"
 			col = Art.CINNABAR.darkened(0.1)
 		elif not Store.can_use(id):
-			txt = "没有灵丹 · %s得一份才能吃下" % UI.get_hint(t)
+			txt = "份数用完了 · %s可得" % Defs.source_text(id)
 			col = Art.CINNABAR.darkened(0.1)
 		elif not _touch:
-			txt = "点一招看说明"
+			txt = "点一招看说明" if Store.aw(id) >= 4 else "重复的能升熟练度 · %s可得" % Defs.source_text(id)
 			col = Color(INK_DIM, 0.75)
 		_desc.text = txt
 		_desc.add_theme_color_override("font_color", col)
@@ -805,7 +786,7 @@ func _show_desc() -> void:
 func _place_desc() -> void:
 	var pad := 30.0
 	var w := NOTE_W - pad * 2.0
-	var by := _note.size.y - 18.0 - _btn_eq.size.y
+	var by := _btn_grow.position.y
 	var id := _shown_id
 	var closed := id != "" and not Defs.playable(id)
 	if closed or not _touch:
@@ -824,7 +805,7 @@ func _place_desc() -> void:
 	_desc_bg.visible = _desc.text != ""
 
 
-## 熟练度：「熟练」+ Lv + 经验条
+## 熟练度：「熟练」+ 几级 + 经验条
 func _draw_lv() -> void:
 	var id := _shown_id
 	if id == "":
@@ -838,8 +819,10 @@ func _draw_lv() -> void:
 		return
 	var lv := Store.lv(id)
 	_lv.draw_string(f, Vector2(0, 30), "熟练", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(INK_DIM, 0.95))
-	_lv.draw_string(f, Vector2(62, 33), "Lv %d" % lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 34, INK)
-	var note := "圆满" if lv >= Defs.MAX_LV else "%d / %d" % [int(Store.xp(id)), Defs.xp_need(lv)]
+	_lv.draw_string(f, Vector2(62, 33), "%d 级" % lv, HORIZONTAL_ALIGNMENT_LEFT, -1, 34, INK)
+	var note := "满级" if lv >= Defs.MAX_LV else "%d / %d" % [int(Store.xp(id)), Defs.xp_need(lv)]
+	var aw := Store.awaken_progress(id)
+	note = ("觉醒 %d/4" % int(aw[0]) if int(aw[2]) > 0 else "觉醒满了") + "　" + note
 	var ns := f.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
 	_lv.draw_string(f, Vector2(w - ns.x, 31), note, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(INK_DIM, 0.95))
 	var br := Rect2(0, 42 if _touch else 46, w, 13)
@@ -887,7 +870,7 @@ func _draw_row(b: Button, i: int) -> void:
 	if awake and str(row.get("awake_name", "")) != "":
 		nm = str(row["awake_name"])
 	if not open:
-		nm = "传承未启 · 技能待参悟"
+		nm = "技能未公布"
 	var ncol := INK if lit else Color(INK_DIM, 0.85)
 	if awake:
 		ncol = tc.darkened(0.25)
@@ -907,7 +890,7 @@ func _draw_row(b: Button, i: int) -> void:
 	b.draw_string(bf, pc + Vector2(-as_.x * 0.5, bf.get_ascent(20) - bf.get_height(20) * 0.5), "觉", HORIZONTAL_ALIGNMENT_LEFT, -1, 20,
 			Color(1, 0.97, 0.9) if awake else Color(INK_DIM, 0.6))
 	if not unlocked:
-		var u := "Lv%d" % int(row["unlock"])
+		var u := "%d 级" % int(row["unlock"])
 		var us_ := f.get_string_size(u, HORIZONTAL_ALIGNMENT_LEFT, -1, 22)
 		var ux := pc.x - 30.0 - us_.x
 		b.draw_string(f, Vector2(ux, r.size.y * 0.5 + f.get_ascent(22) - f.get_height(22) * 0.5), u, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(Art.GOLD.darkened(0.25), 0.95))
@@ -917,84 +900,23 @@ func _draw_row(b: Button, i: int) -> void:
 
 
 # ====================================================================
-# 操作（照老图鉴页：吃下 = 花一份灵丹绑成本命；养成 / 合成 / 去启灵）
+# 操作
 # ====================================================================
 
-func equip() -> void:
-	var id := cur_id()
-	if shell != null:
-		if not Store.is_owned(id):
-			shell.click(1.1)
-			if UI.no_draw(Defs.tier_of(id)):
-				shell.open_page("forge", "fuse:%d" % (Defs.tier_of(id) - 1))      # 帝阶：开在融合台的神阶那一档（神 ×N → 帝）
-			else:
-				shell.open_page("draw")
-			return
-		if not Defs.playable(id):
-			shell.warn("传承未启：技能还在参悟，暂不能吃下")
-			MetaKit.pop(_btn_eq, 1.06)
-			return
-		if Store.is_bound(id):
-			shell.toast("本命传承：局内果键化的就是「%s」，不限次数" % Defs.name_of(id), UI.GOLD)
-			MetaKit.pop(_btn_eq, 1.06)
-			return
-		if not Store.can_use(id):
-			shell.warn(("没有这枚传承的灵丹 · %s可得" % UI.get_hint(Defs.tier_of(id))) if UI.no_draw(Defs.tier_of(id)) else Defs.NO_COPY_HINT)
-			MetaKit.pop(_btn_eq, 1.06)
-			return
-		var old := Store.bound_id()
-		if old != "" and old != id:
-			var cost := Store.bind_cost(id)
-			var left := Store.cnt(id) - cost
-			shell.confirm("%s「%s」\n吃下「%s」%s\n要换回「%s」得再花它一份灵丹" % [Defs.BIND_HINT, Defs.name_of(old), Defs.name_of(id),
-					("（永久传承，不花灵丹）" if cost == 0 else "花一份灵丹（剩 ×%d）" % left), Defs.name_of(old)], "吃下替换",
-					func() -> void: _do_bind(id, true, old))
-			return
-	_do_bind(id, false)
-
-
-func _do_bind(id: String, force: bool, previous := "") -> void:
-	var err := ""
-	if Store.is_remote():
-		# 确认弹窗针对特定旧本命，不能让迟到的确认替换另一枚。
-		var intent := {"op": "bind", "id": id}
-		if force:
-			intent["replace"] = previous
-		var reply: Dictionary = await shell.request_inherit(intent)
-		if not is_inside_tree() or not reply.get("ok", false):
-			return
-	else:
-		err = Store.bind(id, force)
-	if err != "":
-		if shell != null:
-			shell.warn(err)
-		return
-	_dirty = true
-	if _book != null and bool(_book.call("inspecting")):
-		(_book.get("_hi_card") as Control).call("sync_store")
-		_book.call("inspect_spin")
-	if shell != null:
-		var tc := Defs.tier_col(Defs.tier_of(id))
-		var r: Rect2 = _book.call("inspect_rect")
-		var p: Vector2 = shell.to_ui(self, r.get_center())
-		shell.burst(p, tc.lerp(Color.WHITE, 0.3), 34, 760.0)
-		shell.burst(p, tc, 14, 260.0, "glow", 46.0)
-		shell.sfx("awaken", -6.0, 1.15)
-		shell.shake(0.35)
-		shell.ok("本命传承：%s" % Defs.name_of(id))
-	_show_note(false)
-	MetaKit.pop(_btn_eq, 1.12)
-
-
+## 有的 = 去备战养成那一枚（带上、升熟练、觉醒都在那边，花份数之前也由那边问）；没有的去抽
 func _press_grow() -> void:
 	if shell == null:
 		return
-	shell.click(1.1)
 	var id := cur_id()
 	if Store.is_owned(id):
-		shell.open_page("grow", id)
+		shell.click(1.1)
+		shell.next = "grow:" + id      # 关掉这页接着开
+		shell.close()
+	elif Defs.obtainable(id):
+		shell.click(1.1)
+		shell.open_page("draw")
 	else:
-		shell.open_page("forge", id)
+		shell.warn(Defs.NOT_OPEN)
 
 
 ## 离开图鉴：所有「新」一起消掉

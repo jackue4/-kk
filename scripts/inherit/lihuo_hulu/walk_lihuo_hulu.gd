@@ -336,7 +336,7 @@ func _tc_ring_ok() -> bool:
 	if tc == null or not (tc is Node) or not (tc as Node).has_method("_kit_ring"):
 		return true      # 没开触屏（PC 走查）：只验 kit 这边
 	var a: Array = (tc as Node).call("_kit_ring", "attack")
-	var gd: Array = (tc as Node).call("_kit_ring", "guard")
+	var gd: Array = (tc as Node).call("_kit_ring", "dash")
 	return a.size() >= 2 and gd.is_empty()
 
 

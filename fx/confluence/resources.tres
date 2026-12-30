@@ -1,0 +1,22 @@
+[gd_resource type="Resource" load_steps=17 format=3]
+
+[ext_resource type="Script" path="loom.gd" id="1_local"]
+[ext_resource type="Script" path="spectrum.gd" id="2_local"]
+[ext_resource type="MeshLibrary" path="patches.res" id="3_local"]
+[ext_resource type="ImageTexture" path="turbulence.res" id="4_local"]
+[ext_resource type="ShaderInclude" path="shaders/flow.gdshaderinc" id="5_local"]
+[ext_resource type="Shader" path="shaders/breath.gdshader" id="6_local"]
+[ext_resource type="Shader" path="shaders/forge.gdshader" id="7_local"]
+[ext_resource type="Shader" path="shaders/motes.gdshader" id="8_local"]
+[ext_resource type="Shader" path="shaders/plume.gdshader" id="9_local"]
+[ext_resource type="Shader" path="shaders/release.gdshader" id="10_local"]
+[ext_resource type="Shader" path="shaders/ribbon.gdshader" id="11_local"]
+[ext_resource type="Shader" path="shaders/sails.gdshader" id="12_local"]
+[ext_resource type="Shader" path="shaders/surge.gdshader" id="13_local"]
+[ext_resource type="Shader" path="shaders/threads.gdshader" id="14_local"]
+[ext_resource type="Shader" path="shaders/updraft.gdshader" id="15_local"]
+[ext_resource type="Shader" path="shaders/wash.gdshader" id="16_local"]
+
+[resource]
+resource_name = "Confluence local dependencies"
+metadata/assets = Array[Resource]([ExtResource("1_local"), ExtResource("2_local"), ExtResource("3_local"), ExtResource("4_local"), ExtResource("5_local"), ExtResource("6_local"), ExtResource("7_local"), ExtResource("8_local"), ExtResource("9_local"), ExtResource("10_local"), ExtResource("11_local"), ExtResource("12_local"), ExtResource("13_local"), ExtResource("14_local"), ExtResource("15_local"), ExtResource("16_local")])

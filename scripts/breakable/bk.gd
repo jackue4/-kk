@@ -5,7 +5,7 @@ extends RefCounted
 ## 一栋房子怎么加入（两条路，任选）：
 ##   A. 整关体素化的城市（涩谷 / 纽约这种）：关卡照 scripts/destruct_kit/dk_level.gd 接好 DK，再 Destruct.attach(关卡) ——
 ##      什么都不用再写，这里会向 Destruct 问现在接着的关卡（voxel_level），飞行撞楼、技能炸楼都走同一套。
-##   B. 单独摆的房子 / 墙 / 塔（主城、教学场、以后的副本）：
+##   B. 单独摆的房子 / 墙 / 塔（主城、以后的副本）：
 ##      · 现成组件：scripts/breakable/bk_house.gd（方块搭的空心房子，自带碰撞、碎块、塌楼、复原），new 出来 setup() 一下就行；
 ##      · 自己的模型：节点实现下面三个方法，进场景树后 Bk.add(self)，离开时 Bk.remove(self)：
 ##          bk_hit(a: Vector3, b: Vector3, body_r: float) -> Vector3   线段 a→b（粗 body_r）最先碰到你实心部分的哪一点；没碰到返回 Vector3.INF

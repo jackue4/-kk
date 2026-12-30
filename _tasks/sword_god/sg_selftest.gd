@@ -7,8 +7,10 @@ const Proj := preload("res://scripts/spell_projectile.gd")
 ##   shift / die      转二阶段 / 击败
 ##   ult[:fail]       大招：主角沿剑身冲上去对斩；fail = 站着不动等它炸
 ##   swap:<knock|break|fling|wait>  换剑破绽的几种应对，核对结果
-##   just[:空中高度]   两种振刀：真按键卡点按 攻 / 御 / 闪，核对弹回、瞬身、完美闪避各成了几次（--shots 截弹反那一下）
+##   just[:空中高度]   两种振刀：真按键卡点按 攻 / 闪，核对弹回、瞬身、完美闪避各成了几次（--shots 截弹反那一下）
 ##   duel[:阶段][:miss]  问剑：卡黄圈点攻击把一串晶剑全弹回去，核对弹回几柄、它踉跄没有、主角有没有被自动索敌拽着冲过去（miss = 站着不按）
+##   fly              飞弹特效和黄圈：Boss 睡着，一排飞弹从镜头前横着飞过去连拍（--n --dt --cam --up）；再量弧线飞弹的黄圈提前多久出来
+##   full[:阶段]      满月：站着 / 天上 18 米挨打，蓄力时升高 4 米 / 贴到怀里躲得开
 ##   mash / skill     乱打 / 会打 两种脚本化玩家打 --sec 秒（默认 120），出读数；--full 打到赢
 ##   demo             录屏用的自动对打（sg_demo.gd）：等空格 → 完整打一场，只发真按键
 ##   perf             一二三阶各打 20 秒，记帧时间（--nosnap）
@@ -204,6 +206,10 @@ func _run() -> void:
 			await _duel(int(a1) if a1 != "" else 0, a2 == "miss")
 		"win":
 			await _win()
+		"full":
+			await _full(int(a1) if a1 != "" else 0)
+		"fly":
+			await _fly()
 		"chain":
 			await _chain()
 		"mash", "skill":
@@ -281,7 +287,7 @@ func _put(d: float, air: float) -> void:
 	if air > 1.0:
 		player.enter_air_combat()
 	elif player.st != Player.St.GROUND:
-		player.force_ground(true)                  # 上一轮按攻击被带进了空战：放回地面再测（不然防御走的是空中瞬身那条）
+		player.force_ground(true)                  # 上一轮按攻击被带进了空战：放回地面再测（不然「闪」走的是空中瞬身那条）
 	player.global_position = p
 	player.velocity = Vector3.ZERO
 	var q := c + dv * d * 0.5
@@ -385,10 +391,9 @@ func _move(nm: String, ph: int) -> void:
 func _just(air: float) -> void:
 	var vol: Node = boss.get("vol")
 	var cnt: Dictionary = boss.get("n_just")
-	for k: String in ["attack", "guard", "sprint"]:
+	for k: String in ["attack", "sprint"]:
 		var b0 := int(vol.get("n_back"))
 		var p0 := int(vol.get("n_perfect"))
-		var g0 := int(cnt["guard"])
 		var d0 := int(cnt["blink"])
 		var h0 := float(boss.get("hp"))
 		_lost = 0.0
@@ -417,10 +422,9 @@ func _just(air: float) -> void:
 					break
 			await _secs(1.6)
 		var nb := int(vol.get("n_back")) - b0
-		var ng := int(cnt["guard"]) - g0
 		var nd := int(cnt["blink"]) - d0
-		print("[sg] 按 %s：弹回 %d（完美 %d） 卡准防御 %d 卡准瞬移 %d；挨了 %.0f；它掉 %.0f（弹反累计 %.0f）" % [k, nb, int(vol.get("n_perfect")) - p0, ng, nd, _lost, h0 - float(boss.get("hp")), float((boss.get("stats2") as Dictionary).get("dmg_back", 0.0))])
-		_check((nb if k == "attack" else (ng if k == "guard" else nd)) >= 3, "%s 振刀" % k)
+		print("[sg] 按 %s：弹回 %d（完美 %d） 卡准瞬移 %d；挨了 %.0f；它掉 %.0f（弹反累计 %.0f）" % [k, nb, int(vol.get("n_perfect")) - p0, nd, _lost, h0 - float(boss.get("hp")), float((boss.get("stats2") as Dictionary).get("dmg_back", 0.0))])
+		_check((nb if k == "attack" else nd) >= 3, "%s 振刀" % k)
 
 
 ## 弹反窗口（2026-12-18）：一柄一柄单发晶剑朝主角飞，按攻击的时刻相对「到跟前」（eta 到 0，离身子 REACH 米）提前 / 推后若干秒，
@@ -433,7 +437,7 @@ func _win() -> void:
 	_put(22.0, 6.0)
 	await _secs(0.4)
 	boss.set("state", int(BkBoss.S.DORMANT))
-	var offs: Array[float] = [-0.40, -0.30, -0.20, -0.12, -0.06, 0.0, 0.05, 0.10, 0.13, 0.22, 99.0]
+	var offs: Array[float] = [-0.50, -0.36, -0.20, -0.06, 0.0, 0.08, 0.18, 0.34, 99.0]
 	if _arg.has("offs"):                       # 只跑这几个：--offs=0,0.1（只拍截图时用；窗口检查要跑全套）
 		offs.clear()
 		for x in str(_arg["offs"]).split_floats(","):
@@ -501,17 +505,118 @@ func _win() -> void:
 			_cine_max = maxf(_cine_max, cam.cine_k)
 			await get_tree().process_frame
 			wt += get_process_delta_time()
+		_check(cam.cam.h_offset == 0.0 and cam.cam.v_offset == 0.0, "%s 之后镜头顿挫收干净" % tag2)
 	print("[sg] 弹反窗口：", "  ".join(res))
-	print("[sg] 接得住的按键时刻：到跟前前 %.2f 秒 ～ 后 %.2f 秒；振刀 %d 次，演出镜头最多 %.2f（应为 0），黑白最浓 %.2f" % [-ok_rng.x, ok_rng.y, int(zh.get("n_play")), _cine_max, float(zh.get("tv_peak"))])
+	print("[sg] 接得住的按键时刻：到跟前前 %.2f 秒 ～ 后 %.2f 秒；振刀 %d 次，演出镜头最多 %.2f（应为 0），黑白最浓 %.2f，顿挫最大 %.2f 米" % [-ok_rng.x, ok_rng.y, int(zh.get("n_play")), _cine_max, float(zh.get("tv_peak")), float(zh.get("jolt_peak"))])
 	if not _arg.has("offs"):
-		_check(ok_rng.x <= -0.20 and ok_rng.y >= 0.10, "窗口：提前 0.2 秒、晚 0.1 秒都接得住")
+		_check(ok_rng.x <= -0.36 and ok_rng.y >= 0.18, "窗口：提前 0.36 秒、晚 0.18 秒都接得住")
+		_check(res[0].contains("挨打"), "早太多（-0.50）挨打")
 		_check(res[-1].contains("挨打"), "不按就挨打")
-		_check(res[res.size() - 2].contains("挨打"), "晚太多（+0.22）挨打")
-	_check(_cine_max < 0.01, "弹反不动镜头（演出镜头一直是 0）")
+		_check(res[res.size() - 2].contains("挨打"), "晚太多（+0.34）挨打")
+	_check(_cine_max < 0.01, "弹反不换机位（演出镜头一直是 0）")
+	_check(float(zh.get("jolt_peak")) > 0.05, "弹反有镜头顿挫")
 	boss.set("state", IDLE)
 
 
+## 满月：该打中的打得中，照破法做的躲得开。每帧把主角按在定好的地方（只验判定）
+func _full(ph: int) -> void:
+	_to_phase(ph)
+	for cs: Array in [["地面 9 米", 9.0, 0.0, 0.0, true], ["天上 9 米", 9.0, 18.0, 0.0, true], ["地面 20 米", 20.0, 0.0, 0.0, true], ["蓄力时升高 4 米", 9.0, 6.0, 4.0, false], ["贴到怀里", 2.6, 6.0, 0.0, false]]:
+		await _idle_wait(8.0)
+		_arm("full")
+		_put(float(cs[1]), float(cs[2]))
+		await _secs(0.3)
+		_put(float(cs[1]), float(cs[2]))
+		_lost = 0.0
+		(dir.get("log_hits") as Array).clear()
+		var at := player.global_position
+		boss.call("attack", "full")
+		var t0 := float(boss.get("_t"))
+		var hit := false
+		while float(boss.get("_t")) - t0 < 1.6:           # 只看第一圈：二阶起第二圈会跟着人的高度走
+			await get_tree().process_frame
+			var u := float(boss.get("_t")) - t0
+			if not hit:
+				player.global_position = at + Vector3.UP * float(cs[3]) * smoothstep(0.5, 0.95, u)
+			hit = hit or not (dir.get("log_hits") as Array).is_empty()
+		_check(hit == bool(cs[4]), "满月 阶段%d %s：%s" % [ph, cs[0], "打中" if hit else "没打中"])
+
+
 var _cine_max := 0.0
+
+
+## 飞弹特效 + 黄圈提前量
+func _fly() -> void:
+	var vol: Node = boss.get("vol")
+	await _idle_wait(8.0)
+	_put(22.0, 9.0)
+	boss.set("state", int(BkBoss.S.DORMANT))
+	await _secs(0.3)
+	var dv: Vector3 = dir.get("dirv")
+	var x := dv.cross(Vector3.UP)
+	var o: Vector3 = (dir.get("center") as Vector3) + Vector3.UP * 16.0
+	var cols: Array[Color] = [Color(0.22, 0.66, 1.0), Color(0.66, 0.26, 1.0), Color(1.0, 0.62, 0.10)]
+	var ws: Array[float] = [0.55, 0.45, 0.6]
+	if not _arg.has("nosnap"):
+		var cd := _f("cam", 13.0)
+		_view = func() -> Array: return [o + dv * -cd + Vector3.UP * _f("up", 1.0), o]
+		await _secs(0.3)
+		for i in 3:
+			var h := Vector3.UP * (3.0 - 3.0 * float(i))
+			var a := o + h - x * 13.0
+			var z := o + h + x * 13.0
+			vol.call("fire", 1, a, (a + z) * 0.5 + Vector3.UP * 2.0 + dv * 3.0, z, 0.1, 1.1, {"info": {"brk": true}, "w": ws[i], "col": cols[i], "tail": 0.5 + (1.0 if i == 2 else 0.0), "tag": "fly%d" % i})
+		# 按弹幕自己的时钟挑时刻拍：存盘那几帧很长，按秒等不准
+		var n0 := float(vol.get("now")) + 0.1
+		for at: float in [0.45, 0.70, 0.95, 1.2]:
+			while float(vol.get("now")) - n0 < at:
+				await get_tree().process_frame
+			await _snap("fly_%02d" % int(at * 100.0))
+		_view = Callable()
+		cam.cine_k = 0.0
+		await _secs(0.5)
+	# 打中主角：玩家镜头、侧面各一次
+	if not _arg.has("nosnap"):
+		for vw in 2:
+			_put(22.0, 9.0)
+			boss.set("state", int(BkBoss.S.DORMANT))
+			if vw == 1:
+				_view = func() -> Array: return [player.center() + x * 7.0 + Vector3.UP * 0.8, player.center()]
+			await _secs(0.5)
+			_lost = 0.0
+			var a: Vector3 = boss.call("aim_point")
+			var to := player.center()
+			vol.call("fire", 1, a, (a + to) * 0.5 + x * 5.0 + Vector3.UP * 2.0, to, 0.0, 0.7, {"info": boss.call("_i", 10.0, false, 6.0), "w": 0.55, "col": cols[0], "tail": 0.5, "tag": boss.call("_tag", "fly")})
+			var w := 0.0
+			while w < 3.0 and _lost <= 0.0:
+				await get_tree().process_frame
+				w += get_process_delta_time()
+			var h0 := float(vol.get("now"))
+			for at: float in [0.0, 0.04, 0.10, 0.18, 0.28, 0.42]:
+				while float(vol.get("now")) - h0 < at:
+					await get_tree().process_frame
+				await _snap("hit%d_%02d" % [vw, int(at * 100.0)])
+			_view = Callable()
+			cam.cine_k = 0.0
+	# 黄圈：弯得很厉害的弧线，圈也该提前同样久出来
+	var leads: Array[float] = []
+	for k: float in [0.0, 6.0, 12.0, 18.0]:
+		_put(24.0, 9.0)
+		boss.set("state", int(BkBoss.S.DORMANT))
+		await _secs(0.5)
+		var a: Vector3 = boss.call("aim_point")
+		var to := player.center()
+		var e: Dictionary = vol.call("fire", 1, a, (a + to) * 0.5 + x * k + Vector3.UP * k * 0.4, to, 0.0, 1.1, {"info": boss.call("_i", 5.0, false, 2.0), "w": 0.5, "col": cols[0], "tail": 0.4, "tag": boss.call("_tag", "fly")})
+		var t := 0.0
+		while t < 2.0 and not bool(e["cue"]):
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		leads.append(float(vol.get("eta")))
+		await _secs(1.2)
+	print("[sg] 弧线侧弯 0 / 6 / 12 / 18 米，黄圈出来时离到跟前还有：", leads.map(func(v: float) -> String: return "%.2f" % v))
+	for v: float in leads:
+		_check(v > 0.5 and v < 0.65, "黄圈提前量 %.2f 秒" % v)
+	boss.set("state", IDLE)
 
 
 ## 弹簧链甩幅（2026-12-18：翎子甩得太狠）：几个冲得快、转得急的招，逐帧量翎子 / 披风 / 头发末端离静止方向偏了多少度
@@ -793,16 +898,13 @@ func _look(v: Vector3) -> void:
 # 两种脚本化玩家
 # ====================================================================
 
-## 看圈反应（会打 / 演示共用）：弹幕快到跟前 → 点攻击弹回去；红圈缩到底 → 红的瞬移、别的一半瞬移一半点防御。返回这一帧有没有动作
-var _rx := {"cd": 0.0, "g": 0.0, "side": 0.0, "n": 0, "back": 0, "red": 0}
+## 看圈反应（会打 / 演示共用）：弹幕快到跟前 → 点攻击弹回去；红圈缩到底 → 瞬移。返回这一帧有没有动作
+var _rx := {"cd": 0.0, "side": 0.0, "n": 0, "back": 0, "red": 0}
 
 
 func _react(dt: float, d: float) -> bool:
 	_rx["cd"] = float(_rx["cd"]) - dt
-	_rx["g"] = float(_rx["g"]) - dt
 	_rx["side"] = float(_rx["side"]) - dt
-	if float(_rx["g"]) <= 0.0 and float(_rx["g"]) > -dt - 0.001:
-		_key("guard", false)
 	if float(_rx["side"]) <= 0.0 and float(_rx["side"]) > -dt - 0.001:
 		_key("move_left", false)
 	if float(_rx["cd"]) > 0.0:
@@ -811,7 +913,6 @@ func _react(dt: float, d: float) -> bool:
 	if vol != null and float(vol.get("eta")) < 0.10:
 		_rx["cd"] = 0.16
 		_rx["back"] = int(_rx["back"]) + 1
-		_key("guard", false)
 		_tap("attack")
 		return true
 	var now := float(boss.get("_t"))
@@ -822,17 +923,11 @@ func _react(dt: float, d: float) -> bool:
 		if left < 0.10 and left > -0.10:
 			e["done"] = true
 			_rx["n"] = int(_rx["n"]) + 1
-			if bool(e["red"]) or d > 9.0 or int(_rx["n"]) % 2 == 0:
-				_rx["red"] = int(_rx["red"]) + 1
-				_rx["cd"] = 0.22
-				_rx["side"] = 0.34
-				_key("guard", false)
-				_key("move_left", true)
-				_tap("sprint")
-			else:
-				_rx["cd"] = 0.22
-				_rx["g"] = 0.30
-				_key("guard", true)
+			_rx["red"] = int(_rx["red"]) + 1
+			_rx["cd"] = 0.22
+			_rx["side"] = 0.34
+			_key("move_left", true)
+			_tap("sprint")
 			return true
 	return false
 
@@ -913,7 +1008,6 @@ func _bot(skill: bool) -> void:
 		open_seen = open_seen + dt if weak else 0.0
 		var atk := st == int(BkBoss.S.ATTACK) and not weak
 		if weak and open_seen > 0.18:       # 人的反应时间
-			_key("guard", false)
 			_key("move_back", false)
 			_key("move_left", false)
 			_key("move_forward", d > 2.6)
@@ -929,11 +1023,9 @@ func _bot(skill: bool) -> void:
 		_key("move_forward", d > 12.0)
 		_key("move_back", d < 6.5)
 		if atk or float((boss.get("vol") as Node).get("eta")) < 1.0:
-			if not _react(dt, d) and float(_rx["g"]) <= 0.0:
-				_key("guard", d < 24.0 and fmod(t, 0.9) < 0.6)
+			_react(dt, d)
 			blinks = int(_rx["red"])
 		else:
-			_key("guard", false)
 			_key("move_left", false)
 			if blade_t <= 0.0 and st == IDLE:
 				blade_t = 9.0

@@ -10,8 +10,6 @@ const STEPS := [
 	{"name": "look", "do": "none", "expect": "look", "wait": 1.0},
 	# E 飞星：45 米 / 秒直线，扎在人身上
 	{"name": "e", "do": "skill", "slot": 0, "dist": 12.0, "expect": "hit", "u": 0.4, "stun": 0.1, "fx": [2, 3]},
-	# 护体：飞星是飞行物，护体那一下是拨开（air_swat，不记 air_guard）—— 量「一点没掉」
-	{"name": "e_guard", "do": "skill", "slot": 0, "dist": 12.0, "b": "guard", "expect": "miss"},
 	# 16 米：出手 0.1 + 飞 0.36 = 0.46 秒到（≥ 0.4 秒，闪现躲得开）
 	{"name": "e_blink", "do": "skill", "slot": 0, "dist": 16.0, "b": "blink", "b_at": 0.1, "expect": "miss"},
 	# 影闪（3C）：E 扎上 → 闪现 → a 落在 b 背后 1.8 米（b 这一端看 a 的木偶落点）
@@ -26,13 +24,9 @@ const STEPS := [
 	# Z 星斩：星在他身上 → 瞬到身边 X 斩穿过去
 	{"name": "z_warp", "do": "seq", "seq": [["skill", 0], ["wait", 0.6], ["skill", 1]], "dist": 10.0, "expect": "hit", "u": 1.1, "lo": 0.5, "hi": 1.5,
 		"fx": [5], "a_stat": {"z_warp": 1}},
-	# 破法：星先亮 0.12 秒 → 护体（早早按住：b 这边看到「出手」会晚 0.3~0.4 秒，按晚了 Z 已经打到；E 被拨开也算）
-	{"name": "z_warp_guard", "do": "seq", "seq": [["skill", 0], ["wait", 0.6], ["skill", 1]], "dist": 10.0, "b": "guard", "b_at": 0.2, "expect": "any",
-		"guarded": true, "u_max": 0.62},
 	# 没星：冲斩 9 米；出手到判定 0.14 秒（太快，闪现不算破法）→ 护体挡
 	# （出手前先等 0.5 秒：0.14 秒就打到的招，b 那边看到「出手」有 0.3 秒左右延迟，不等的话掉血记在开拍之前）
 	{"name": "z_dash", "do": "seq", "seq": [["wait", 0.5], ["skill", 1]], "dist": 7.0, "expect": "hit", "u": 0.55, "fx": [4, 5]},
-	{"name": "z_dash_guard", "do": "seq", "seq": [["wait", 0.5], ["skill", 1]], "dist": 7.0, "b": "guard", "b_at": 0.45, "expect": "block", "u": 0.55},
 	# Q 星落：0.7 秒预警圈；闪出去全空
 	{"name": "q", "do": "skill", "slot": 2, "dist": 8.0, "expect": "hit", "u": 0.45, "lo": 0.55, "hi": 1.15, "wait": 2.4, "fx": [6]},
 	{"name": "q_out", "do": "skill", "slot": 2, "dist": 8.0, "b": "blink", "b_at": 0.3, "expect": "miss", "wait": 2.4},
@@ -75,7 +69,7 @@ static func a_check(_ctx: Dictionary, s: Dictionary, ar: Dictionary) -> String:
 	return ""
 
 
-## b 这边：影闪后 a 的木偶落在我背后（我面朝 a 的来向 = −x，背后 = +x）；护体挡下了瞬斩
+## b 这边：影闪后 a 的木偶落在我背后（我面朝 a 的来向 = −x，背后 = +x）
 static func b_check(ctx: Dictionary, s: Dictionary, bres: Dictionary) -> String:
 	if str(s.get("check", "")) == "behind":
 		var p: Player = ctx["p"]
@@ -87,11 +81,4 @@ static func b_check(ctx: Dictionary, s: Dictionary, bres: Dictionary) -> String:
 		print("[inhpvp] b 影闪落点：a 的木偶在我 x %+.2f z %+.2f（水平 %.2f 米）" % [rel.x, rel.z, hd])
 		if rel.x < 0.5 or hd < 0.8 or hd > 3.0:
 			return "对面看到的 a 不在背后（x %+.2f，水平 %.2f 米）" % [rel.x, hd]
-	if bool(s.get("guarded", false)):
-		var ev: Dictionary = bres.get("ev", {})
-		if int(ev.get("air_guard", 0)) + int(ev.get("air_vanish", 0)) + int(ev.get("air_protect", 0)) < 1:
-			return "护体没挡下瞬斩"
-		var dk := 1.3
-		if float(bres.get("units", 0.0)) > float(s.get("u_max", 1.0)) * dk:
-			return "挡下了还掉 %.2f 单位" % float(bres.get("units", 0.0))
 	return ""

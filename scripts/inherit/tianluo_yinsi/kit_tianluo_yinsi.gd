@@ -206,8 +206,8 @@ func _tangle(e: Node3D, k: int, _src_pvp := true) -> void:
 	_wrap_sync(e, en)
 
 
-## 对面真人正按着护体、脸朝着这一下：他那边会把丝 / 网当飞来的东西单手打走（air_melee 的 _swat，不掉血、不硬直）。
-## 判定在我这一端，只能看他木偶最近播的姿势（护体 / 打走）和朝向（同 air_melee 的「正面」：朝向 · 来向 < 0.3）
+## 对面真人正摆着招架架势、脸朝着这一下：他那边会把丝 / 网当飞来的东西单手打走（air_melee 的 _swat，不掉血、不硬直）。
+## 判定在我这一端，只能看他木偶最近播的姿势（招架 / 打走）和朝向（同 air_melee 的「正面」：朝向 · 来向 < 0.3）
 func _guard_blocks(e: Node3D, dir: Vector3) -> bool:
 	if e == null or not is_instance_valid(e) or not e.has_method("push_state"):
 		return false      # 只管联机木偶（怪 / AI 陪练自己有受击结算）
@@ -215,7 +215,7 @@ func _guard_blocks(e: Node3D, dir: Vector3) -> bool:
 	if not (rg is Object):
 		return false
 	var nm := str((rg as Object).get("last_name"))
-	if not (nm.contains("guard") or nm.contains("swat") or nm.contains("block")):
+	if not (nm.ends_with("_parry") or nm.begins_with("f_swat")):
 		return false
 	var vis: Variant = e.get("visual")
 	var d := Vector3(dir.x, 0.0, dir.z)

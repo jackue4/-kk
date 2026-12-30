@@ -25,6 +25,8 @@ const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const FlyTrail := preload("res://scripts/fly_trail.gd")
 const Moves := preload("res://scripts/air_moves.gd")
+const Look := preload("res://scripts/weapon_skin/ws.gd")
+const SkinFx := preload("res://scripts/weapon_skin/ws_stage.gd")
 
 const SELF := "res://scripts/heroes/cg_m1.gd"
 const GROUP := "cg_m1_show"
@@ -75,6 +77,8 @@ const SPLASH_K := 0.7         # 溅到旁边别的怪：打七折
 
 var stage := 1
 var aw := false
+var skin := 0                 # 剑光外观（ws.gd 的画面号），只管颜色和刀光的样子
+var mine := false             # 自己放的：刀光名额先给自己
 var kit: Node = null          # 本机才有：判伤害 / 走位 / 镜头
 var player: Player = null
 var who: Node3D = null        # 出招的人（本机 = 主角；别人机器上 = 那个木偶，找不到就是 null）
@@ -124,6 +128,8 @@ static func rain_n(awake: bool, lite: bool) -> int:
 ## 本机：id = 这一段的招式名（cg1 … / ca1 …）
 func setup_local(k: Node, s: int, awake: bool, id: String) -> void:
 	kit = k
+	skin = Look.own_index()
+	mine = true
 	player = k.get("player") as Player
 	who = player
 	stage = clampi(s, 1, 4)
@@ -149,7 +155,7 @@ func setup_local(k: Node, s: int, awake: bool, id: String) -> void:
 	var d3 := _aim - _origin
 	var dist := clampf(d3.length(), 0.0, 60.0)
 	HeroFx.send(player, FX_M1, _origin, d3.normalized() if dist > 0.05 else _fwd,
-			float(stage + (10 if aw else 0) + (100 if _ground else 0) + 1000 * int(dist * 10.0)))
+			float(stage + (10 if aw else 0) + (100 if _ground else 0) + 1000 * int(dist * 10.0)) + Look.pack(skin, false))
 
 
 ## 别人机器上：只画
@@ -180,9 +186,7 @@ func _process(dt: float) -> void:
 
 func _exit_tree() -> void:
 	for s: Dictionary in _swords:
-		var mi: Variant = s.get("mi")
-		if is_instance_valid(mi) and not (mi as Node).is_queued_for_deletion():
-			(mi as Node).queue_free()
+		_free_sword(s)
 
 
 func _cue(at: float, fn: Callable, game := false) -> void:
@@ -413,7 +417,18 @@ func _ghost(alpha := 0.42, dur := 0.24) -> void:
 		return
 	var vis: Variant = player.visual if player != null and is_instance_valid(player) else (who.get("visual") if who != null and is_instance_valid(who) else null)
 	if vis is Node3D and is_instance_valid(vis):
-		Vfx.body_ghost(vis, Color.WHITE.lerp(CgFx.main_col(Fx.slash_col(stage), aw), 0.7), alpha, dur)
+		Vfx.body_ghost(vis, Color.WHITE.lerp(_tint(), 0.7), alpha, dur)
+
+
+func _tint() -> Color:
+	return Look.col(skin)
+
+
+## 一刀：按外观画刀光，名额满了退回原来那种弧光（颜色照外观）。觉醒大一圈、亮一截
+func _slash(center: Vector3, f: Vector3, sw: Vector3, r: float, id: int, span: int, dur: float) -> void:
+	var k := 1.14 if aw else 1.0
+	if not SkinFx.cut(center, f, sw, r * k, id, skin, mine, 1.2 if aw else 1.0):
+		Fx.trail(center, f, sw, r * k, span, Look.pal4(skin), dur)
 
 
 ## 一道又细又长的白热斩线（参考视频里贯穿画面的那一线）
@@ -421,7 +436,7 @@ func _hot_line(pos: Vector3, dir: Vector3, length: float, col: Color) -> void:
 	if not HeroFx.ok() or Vfx.mute >= 1:
 		return
 	var d := dir.normalized() if dir.length_squared() > 1e-6 else Vector3.UP
-	CgFx.cut(pos, d, length, col, aw, 0.05, 1.15)
+	CgFx.cut(pos, d, length, col, false, 0.05, 1.15)
 	Vfx._stroke(pos - d * length * 0.62, pos + d * length * 0.62, Color.WHITE, 0.05, 0.03, 0.14)
 
 
@@ -438,8 +453,12 @@ func _in_reach(e: Node3D, extra: float) -> bool:
 ## o：dir 击退方向 · contact 接触点 · swing 刀路 · kb / stun / pstun / gd / launch · stop 顿帧 · trauma / push 镜头 · mark 留几道剑痕 ·
 ##    reach ≥ 0 = 近身的一下（够不着就落空，数值 = 比平砍多够多远）· ranged 当飞来的东西算
 ## 返回 air_hit 的结果（< 0 没打着，1 被护体挡下）
-func _hit(e: Node3D, u: float, fb: int, o: Dictionary = {}) -> int:
-	if not _live or e == null or not is_instance_valid(e) or not Proj.alive(e):
+## who 不写类型：招式没放完目标就死透、删掉了的话，写成 Node3D 传进来当场报错，后半招也跟着断
+func _hit(who: Variant, u: float, fb: int, o: Dictionary = {}) -> int:
+	if not _live or not is_instance_valid(who):
+		return -1
+	var e: Node3D = who
+	if not Proj.alive(e):
 		return -1
 	if o.has("reach") and not _in_reach(e, float(o["reach"])):
 		return -1
@@ -482,7 +501,7 @@ func _hit(e: Node3D, u: float, fb: int, o: Dictionary = {}) -> int:
 		air._fx_hit(e, {"tier": 1 if heavy else 0, "heavy": heavy, "stop": float(o.get("stop", 0.06)), "limb": "sw",
 				"trauma": float(o.get("trauma", 0.2)), "push": float(o.get("push", 0.04))}, contact, dir, dmg, res == 2)
 		var sw: Vector3 = o.get("swing", dir.cross(Vector3.UP))
-		CgFx.hit_fx(ec, sw, dir, Fx.slash_col(int(o.get("col", stage))), aw, heavy)
+		CgFx.hit_fx(ec, sw, dir, _tint(), false, heavy)
 		if launch != "" and air._is_launched(e):
 			air._on_launch(e, launch, contact, dir, 0.1)
 	else:
@@ -529,7 +548,7 @@ func on_hit(data: Dictionary) -> void:
 		return
 	var f := _face()
 	var sw := _swing(-0.45, 1.0) if stage == 1 else _swing(-1.0, 0.12)
-	CgFx.hit_fx(Proj.aim_of(e), sw, f, Fx.slash_col(stage), aw, false)
+	CgFx.hit_fx(Proj.aim_of(e), sw, f, _tint(), false, false)
 	if stage == 1:
 		kit.call("add_mark", e, 1)
 	elif stage == 2:
@@ -611,25 +630,68 @@ func drive(cdt: float) -> Vector3:
 ## st：0 还没凝出来 · 1 悬着 · 2 在飞 · 3 钉住了 · 4 没了
 func _add_sword(t0: float, tf: float, fly: float, slot: Vector3, kind: int, k: float, hold := -1.0) -> int:
 	_swords.append({"st": 0, "t0": t0, "tf": tf, "fly": fly, "slot": slot, "dir0": slot.normalized(), "kind": kind, "k": k,
-			"seed": float(_swords.size()) * 1.7, "mi": null, "from": Vector3.ZERO, "to": Vector3.ZERO, "base": Vector3.ZERO,
+			"seed": float(_swords.size()) * 1.7, "mi": null, "cell": -1, "hilt": Vector3.ZERO, "dir": Vector3.DOWN, "from": Vector3.ZERO, "to": Vector3.ZERO, "base": Vector3.ZERO,
 			"hold": hold, "die": 99.0, "ord": 0})
 	return _swords.size() - 1
 
 
-func _spawn_sword(i: int) -> MeshInstance3D:
+func _spawn_sword(i: int) -> bool:
 	var s: Dictionary = _swords[i]
 	if not HeroFx.ok() or int(s["st"]) != 0:
-		return null
-	var mi := Fx.sword_node(Fx.sword_cols(int(s["kind"]), aw))
-	s["mi"] = mi
+		return false
+	_make_sword(s)
 	s["st"] = 1
 	_pose_sword(s)
-	return mi
+	return true
+
+
+## 手机上全场的飞剑一次画完，这柄占其中一格（cell）；占不到格或不合批就照旧一柄一个节点（mi）
+func _make_sword(s: Dictionary) -> void:
+	var cols := Look.sword_cols(skin, int(s["kind"]))
+	s["cell"] = Fx.Blade.sword_take(cols)
+	if int(s["cell"]) < 0:
+		s["mi"] = Fx.sword_node(cols)
+
+
+func _place_sword(s: Dictionary, hilt: Vector3, dir: Vector3, k: float) -> void:
+	s["hilt"] = hilt
+	s["dir"] = dir
+	s["k_now"] = k
+	if int(s["cell"]) >= 0:
+		return      # 合批的位置和冷热写在同一格里，由 _heat_sword 一起写
+	var mi := s["mi"] as MeshInstance3D
+	if mi != null and is_instance_valid(mi):
+		Fx.sword_place(mi, hilt, dir, k)
+
+
+func _heat_sword(s: Dictionary, hot: float, tail: float) -> void:
+	var cell := int(s["cell"])
+	if cell >= 0:
+		Fx.cell_place(cell, s["hilt"], s["dir"], float(s["k_now"]), hot, tail)
+		return
+	var mi := s["mi"] as MeshInstance3D
+	if mi != null and is_instance_valid(mi):
+		var mat := mi.material_override as ShaderMaterial
+		mat.set_shader_parameter("hot", hot)
+		mat.set_shader_parameter("tail", tail)
+
+
+func _free_sword(s: Dictionary) -> void:
+	if int(s["cell"]) >= 0:
+		Fx.Blade.sword_drop(int(s["cell"]), 0.0)
+		s["cell"] = -1
+	var mi: Variant = s.get("mi")
+	s["mi"] = null
+	if is_instance_valid(mi) and not (mi as Node).is_queued_for_deletion():
+		(mi as Node).queue_free()
 
 
 func _fade_sword(s: Dictionary, dur: float) -> void:
 	var mi: Variant = s.get("mi")
 	s["st"] = 4
+	if int(s["cell"]) >= 0:
+		Fx.Blade.sword_drop(int(s["cell"]), dur)
+		s["cell"] = -1
 	if not is_instance_valid(mi) or (mi as Node).is_queued_for_deletion():
 		return
 	var n := mi as MeshInstance3D
@@ -667,10 +729,8 @@ func _slot_pose(s: Dictionary) -> Array:
 
 
 func _pose_sword(s: Dictionary) -> void:
-	var mi := s["mi"] as MeshInstance3D
-	if mi == null or not is_instance_valid(mi):
+	if int(s["cell"]) < 0 and not is_instance_valid(s["mi"]):
 		return
-	var mat := mi.material_override as ShaderMaterial
 	var k := float(s["k"])
 	var st := int(s["st"])
 	if st == 1:
@@ -678,9 +738,8 @@ func _pose_sword(s: Dictionary) -> void:
 		var age := t - float(s["t0"])
 		var dir: Vector3 = p[1]
 		var grow := clampf(age / 0.1, 0.0, 1.0)
-		Fx.sword_place(mi, (p[0] as Vector3) - dir * Fx.SWORD_LEN * k * 0.5, dir, k * (0.35 + 0.65 * grow))
-		mat.set_shader_parameter("hot", 1.0 - clampf(age / 0.22, 0.0, 0.85))
-		mat.set_shader_parameter("tail", 0.0)
+		_place_sword(s, (p[0] as Vector3) - dir * Fx.SWORD_LEN * k * 0.5, dir, k * (0.35 + 0.65 * grow))
+		_heat_sword(s, 1.0 - clampf(age / 0.22, 0.0, 0.85), 0.0)
 	elif st == 2:
 		var u := clampf((t - float(s["tf"])) / maxf(float(s["fly"]), 0.01), 0.0, 1.0)
 		var from: Vector3 = s["from"]
@@ -689,12 +748,10 @@ func _pose_sword(s: Dictionary) -> void:
 		var dist := d.length()
 		var dir2 := d / dist if dist > 1e-3 else Vector3.DOWN
 		var tip := from.lerp(to, u * u)
-		Fx.sword_place(mi, tip - dir2 * Fx.SWORD_LEN * k, dir2, k)
-		mat.set_shader_parameter("hot", 1.0)
-		mat.set_shader_parameter("tail", minf(dist * u * u + 0.4, 4.2 * k))
+		_place_sword(s, tip - dir2 * Fx.SWORD_LEN * k, dir2, k)
+		_heat_sword(s, 1.0, minf(dist * u * u + 0.4, 4.2 * k))
 	elif st == 3:
-		mat.set_shader_parameter("tail", 0.0)
-		mat.set_shader_parameter("hot", clampf(0.28 + 0.2 * sin(t * 16.0 + float(s["seed"])), 0.0, 1.0))
+		_heat_sword(s, clampf(0.28 + 0.2 * sin(t * 16.0 + float(s["seed"])), 0.0, 1.0), 0.0)
 
 
 func _update_swords() -> void:
@@ -704,10 +761,9 @@ func _update_swords() -> void:
 			continue
 		if st == 3 and t >= float(s["die"]):
 			# 钉着的剑收回去：往上一道光、剑身淡掉
-			var mi := s["mi"] as MeshInstance3D
-			if mi != null and is_instance_valid(mi):
-				var p := mi.global_position
-				Fx.beam(p, p + Vector3.UP * 3.6, Fx.sword_cols(int(s["kind"]), aw), 0.1, 0.0, 0.2)
+			if int(s["cell"]) >= 0 or is_instance_valid(s["mi"]):
+				var p: Vector3 = s["hilt"]
+				Fx.beam(p, p + Vector3.UP * 3.6, Look.sword_cols(skin, int(s["kind"])), 0.1, 0.0, 0.2)
 			_fade_sword(s, 0.1)
 			continue
 		_pose_sword(s)
@@ -770,11 +826,10 @@ func _s1_a() -> void:
 	var f := _face()
 	var tp := _strike_pt()
 	var sw := _swing(-0.45, 1.0)
-	var col := Fx.slash_col(1)
-	Fx.trail(tp - f * 0.6, f, sw, 2.7, 150, Fx.pal4(col, aw), 0.3)
-	_hot_line(tp, sw, 8.0, col)
+	var col := _tint()
+	_slash(tp - f * 0.7, f, sw, 2.6, 0, 150, 0.3)
 	if kit == null:
-		CgFx.hit_fx(tp, sw, f, col, aw, false)
+		CgFx.hit_fx(tp, sw, f, col, false, false)
 	_strike(tp, _swing(0.3, -1.0), 165.0, S1_B - S1_A)
 
 
@@ -782,15 +837,13 @@ func _s1_b() -> void:
 	var f := _face()
 	var tp := _strike_pt()
 	var sw := _swing(0.3, -1.0)
-	var col := Fx.slash_col(1)
-	# 转身下劈：一弯压暗的钢色大弧、白刃在外，再一道白热的线劈到底
-	Fx.trail(tp - f * 0.6, f, sw, 3.1, 170, Fx.steel4(aw), 0.34, {"thick": 1.0})
-	_hot_line(tp, sw, 9.5, col)
+	var col := _tint()
+	_slash(tp - f * 0.7, f, sw, 2.9, 1, 170, 0.34)
 	_sfx("swing", -6.0, 1.3)
 	if _live:
 		_hit(target, U1_B, 1, {"stop": 0.065, "trauma": 0.22, "push": 0.04, "stun": 0.7, "kb": 2.0, "pstun": 0.45, "swing": sw, "reach": 0.5})
 	elif kit == null:
-		CgFx.hit_fx(tp, sw, f, col, aw, false)
+		CgFx.hit_fx(tp, sw, f, col, false, false)
 
 
 # ---------- 二段 · 承（掠影） ----------
@@ -809,7 +862,7 @@ func _build2() -> void:
 
 func _s2_start() -> void:
 	if _live:
-		player.hero.set_glow(0.75, CgFx.main_col(Fx.slash_col(2), aw))      # 身上一圈绯红的勾边光（收招时 air_melee 自己清）
+		player.hero.set_glow(0.75, _tint())      # 身上一圈绯红的勾边光（收招时 air_melee 自己清）
 		_glow = true
 		kit.set("_m1_side", -_side)
 	_strike(_strike_pt() - Vector3.UP * 0.3, _swing(-1.0, 0.12), 200.0, S2_A)
@@ -818,33 +871,38 @@ func _s2_start() -> void:
 func _s2_a() -> void:
 	var f := _face()
 	var c := _center()
-	var col := Fx.slash_col(2)
-	Fx.trail(c - Vector3.UP * 0.4, f, _swing(-1.0, 0.12), 3.2, 210, Fx.pal4(col, aw, 0.45), 0.28)
+	var col := _tint()
+	_slash(c - Vector3.UP * 0.2 + f * 0.5, f, _swing(-1.0, 0.12), 2.7, 2, 210, 0.28)
 	if kit == null:
-		CgFx.hit_fx(_strike_pt(), _swing(-1.0, 0.12), f, col, aw, false)
+		CgFx.hit_fx(_strike_pt(), _swing(-1.0, 0.12), f, col, false, false)
 	_strike(_strike_pt() - Vector3.UP * 0.1, _swing(1.0, 0.25), 200.0, S2_B - S2_A)
 
 
 func _s2_b() -> void:
 	var f := _face()
 	var c := _center()
-	var col := Fx.slash_col(2)
+	var col := _tint()
 	var sw := _swing(1.0, 0.25)
-	Fx.trail(c - Vector3.UP * 0.15, f, sw, 3.2, 210, Fx.pal4(col, aw, 0.45), 0.28)
+	_slash(c + f * 0.5, f, sw, 2.7, 4, 210, 0.28)
 	_sfx("swing", -6.0, 1.25)
 	if _live:
 		_hit(target, U2_B, 1, {"stop": 0.045, "trauma": 0.18, "push": 0.03, "stun": 0.75, "kb": 1.0, "pstun": 0.45, "swing": sw, "reach": 0.7})
 	elif kit == null:
-		CgFx.hit_fx(_strike_pt(), sw, f, col, aw, false)
+		CgFx.hit_fx(_strike_pt(), sw, f, col, false, false)
 	_strike(_strike_pt(), _swing(-0.75, -0.7), 220.0, S2_C - S2_B)
 
 
 func _s2_c() -> void:
 	var f := _face()
 	var tp := _strike_pt()
-	var col := Fx.slash_col(2)
+	var col := _tint()
 	var diag := _swing(-0.75, -0.7)
-	Fx.big_cut(tp, diag, f, col, aw)
+	_slash(tp - f * 0.6, f, diag, 3.5, 3, 170, 0.4)
+	_hot_line(tp, diag, 13.0, col)
+	if HeroFx.ok() and Vfx.mute < 1:
+		CgFx.needles(tp, diag, 3, col, false, 4.2, 0.34, 0.1, 10)
+		CgFx.needles(tp, -diag, 3, col, false, 4.2, 0.34, 0.1, 10)
+		Vfx.flash_light(tp, col, 2.2, 9.0, 0.2)
 	_sfx("swing_heavy", -3.0, 0.95)
 	if _live:
 		var res := _hit(target, U2_C, 2, {"stop": 0.1, "trauma": 0.36, "push": 0.07, "stun": 0.9, "kb": 3.0, "pstun": 0.6, "gd": 1.5,
@@ -855,7 +913,7 @@ func _s2_c() -> void:
 			player.cam.fov_punch(3.0 * shk)
 			player.cam.impact(0.3)
 	elif kit == null:
-		CgFx.hit_fx(tp, diag, f, col, aw, true)
+		CgFx.hit_fx(tp, diag, f, col, false, true)
 
 
 func _s2_end() -> void:
@@ -905,18 +963,17 @@ func _s3_start() -> void:
 func _s3_star() -> void:
 	var c := _center()
 	var p := c + _face() * 1.0 + Vector3.UP * 0.25
-	var col := Fx.slash_col(3)
+	var col := _tint()
 	Fx.star(p, col, 2.2, 3.0)
-	Vfx.space_ring(p, 1.7, CgFx.main_col(col, aw), 0.3, 0.045)
+	Vfx.space_ring(p, 1.7, col, 0.3, 0.045)
 	_sfx("perfect", -8.0, 1.7)
 
 
 func _s3_spawn(i: int) -> void:
-	var mi := _spawn_sword(i)
-	if mi == null:
+	if not _spawn_sword(i):
 		return
 	var s: Dictionary = _swords[i]
-	var col: Color = Fx.sword_cols(int(s["kind"]), aw)[1]
+	var col: Color = Look.sword_cols(skin, int(s["kind"]))[1]
 	var at := _center() + (s["slot"] as Vector3)
 	Vfx.glint(at, Color.WHITE.lerp(col, 0.3), 0.7)
 	if i % (3 if Vfx.lite else 2) == 0:
@@ -946,15 +1003,12 @@ func _s3_land(i: int) -> void:
 	var to: Vector3 = s["to"]
 	var ord := int(s["ord"])
 	var kind := int(s["kind"])
-	var cols := Fx.sword_cols(kind, aw)
+	var cols := Look.sword_cols(skin, kind)
 	var dir := (to - from).normalized() if from.distance_to(to) > 0.05 else _face()
-	var mi := s["mi"] as MeshInstance3D
-	if mi != null and is_instance_valid(mi):
-		mi.queue_free()
-	s["mi"] = null
+	_free_sword(s)
 	s["st"] = 4
 	Fx.beam(from, to + dir * 1.2, cols, 0.2 * float(s["k"]), 0.02, 0.14)
-	Fx.stab_fx(to, dir, cols[1], aw, 1.4 if kind == 1 else 1.0)
+	Fx.stab_fx(to, dir, cols[1], false, 1.4 if kind == 1 else 1.0)
 	if not _live:
 		return
 	var last := ord == _n - 1
@@ -974,16 +1028,16 @@ func _s3_land(i: int) -> void:
 func _s3_ride() -> void:
 	_sfx("dodge", -7.0, 1.25)
 	var c := _center()
-	Vfx.dash_start(c, _face(), CgFx.main_col(Fx.slash_col(3), aw), 0.8)
+	Vfx.dash_start(c, _face(), _tint(), 0.8)
 	if _live:
-		FlyTrail.attach(player, S3_SLASH - S3_RIDE + 0.03, Color.WHITE.lerp(Fx.slash_col(3), 0.45), 1.5)
+		FlyTrail.attach(player, S3_SLASH - S3_RIDE + 0.03, Color.WHITE.lerp(_tint(), 0.45), 1.5)
 
 
 func _s3_slash() -> void:
 	var c := _center()
 	var f := _face()
-	var col := Fx.slash_col(3)
-	Fx.ring_slash(c, f, 3.3, col, aw, 0.32)
+	var col := _tint()
+	_slash(c + f * 0.6, f, _swing(1.0, 0.0), 3.3, 7, 330, 0.4)
 	Fx.wind(c, 10, Fx.HOT, 1.2)
 	_strike(c + f * 0.8, _swing(1.0, 0.0), 300.0, 0.0)
 	_sfx("swing_heavy", -3.0, 1.1)
@@ -998,7 +1052,7 @@ func _s3_slash() -> void:
 			player.cam.fov_punch(3.0 * _shake())
 		_splash(c, 3.4, U3_SLASH, o)
 	elif kit == null:
-		CgFx.hit_fx(_strike_pt(), _swing(1.0, 0.0), f, col, aw, true)
+		CgFx.hit_fx(_strike_pt(), _swing(1.0, 0.0), f, col, false, true)
 
 
 ## 冲过去之后留在地上的一柄剑（离地近才有）：钉着、烧红、迸几颗火星
@@ -1012,14 +1066,13 @@ func _s3_plant() -> void:
 	var land := Vector3(tp.x, fy + 0.03, tp.z)
 	var idx := _add_sword(t, t, 0.0, Vector3.UP, 0, 1.1)
 	var s: Dictionary = _swords[idx]
-	var mi := Fx.sword_node(Fx.sword_cols(0, aw))
+	_make_sword(s)
 	var dir := Vector3(randf_range(-0.14, 0.14), -1.0, randf_range(-0.14, 0.14)).normalized()
-	Fx.sword_place(mi, land - dir * Fx.SWORD_LEN * 1.1 * 0.74, dir, 1.1)
-	s["mi"] = mi
+	_place_sword(s, land - dir * Fx.SWORD_LEN * 1.1 * 0.74, dir, 1.1)
 	s["st"] = 3
 	s["die"] = t + 0.85
-	var col := Fx.slash_col(3)
-	Fx.land_fx(land, col, aw, 0.9, true)
+	var col := _tint()
+	Fx.land_fx(land, col, false, 0.9, true)
 	Fx.crack(land, col, 1.3, 0.75)
 	Vfx.line_sparks(land + Vector3.UP * 0.2, Vector3.UP, Color.WHITE.lerp(col, 0.6), 6, 5.0, 70.0, 0.5)
 
@@ -1062,12 +1115,13 @@ func _s4_start() -> void:
 func _s4_rise() -> void:
 	var f := _face()
 	var tp := _strike_pt()
-	var col := Fx.slash_col(4)
-	var cols := Fx.sword_cols(0, aw)
+	var col := _tint()
+	var cols := Look.sword_cols(skin, 0)
 	var side := _swing(1.0, 0.0)
 	# 一弯往上撩的大弧 + 一道往天上飞的新月，几道剑光跟着冲上去
-	Fx.trail(tp - f * 0.5, f, Vector3.UP, 3.5, 190, Fx.pal4(col, aw), 0.36, {"thick": 1.0, "petals": 12})
-	Fx.fly_trail(tp, Vector3.UP, side, 2.3, 150, Fx.pal4(col, aw), 7.0, 0.36)
+	_slash(tp - f * 0.6, f, Vector3.UP, 3.3, 6, 190, 0.36)
+	if not SkinFx.fly(tp, Vector3.UP, side, 1.9, skin, mine, 22.0, 7.0, 1.1):
+		Fx.fly_trail(tp, Vector3.UP, side, 2.3, 150, Look.pal4(skin), 7.0, 0.36)
 	var nb := 3 if Vfx.lite else 5
 	for i in nb:
 		var a := TAU * float(i) / float(nb) + 0.7
@@ -1077,21 +1131,20 @@ func _s4_rise() -> void:
 	if _live:
 		_hit(target, U4_A, 1, {"stop": 0.06, "trauma": 0.24, "push": 0.04, "stun": 1.4, "kb": 0.5, "pstun": 0.7, "swing": Vector3.UP, "reach": 0.8})
 	elif kit == null:
-		CgFx.hit_fx(tp, Vector3.UP, f, col, aw, false)
+		CgFx.hit_fx(tp, Vector3.UP, f, col, false, false)
 
 
 func _s4_spawn(i: int) -> void:
-	var mi := _spawn_sword(i)
-	if mi == null:
+	if not _spawn_sword(i):
 		return
 	var s: Dictionary = _swords[i]
-	var col: Color = Fx.sword_cols(int(s["kind"]), aw)[1]
+	var col: Color = Look.sword_cols(skin, int(s["kind"]))[1]
 	Vfx.glint(_center() + (s["slot"] as Vector3), Color.WHITE.lerp(col, 0.3), 0.6)
 
 
 func _s4_apex() -> void:
-	var col := Fx.slash_col(4)
-	Fx.flare(_center() + Vector3.UP * 0.6, col, aw)
+	var col := _tint()
+	Fx.flare(_center() + Vector3.UP * 0.6, col, false)
 	_sfx("perfect", -7.0, 1.25)
 
 
@@ -1104,11 +1157,11 @@ func _s4_dive() -> void:
 	_sfx("dodge", -5.0, 0.8)
 	_sfx("swing_heavy", -5.0, 0.85)
 	if _live:
-		FlyTrail.attach(player, S4_HIT - S4_DIVE + 0.04, Fx.slash_col(4), 1.8)
+		FlyTrail.attach(player, S4_HIT - S4_DIVE + 0.04, _tint(), 1.8)
 
 
 func _s4_plume() -> void:
-	Fx.plume(_center() + Vector3.UP * 0.5, Vector3.UP, Fx.slash_col(4), aw)
+	Fx.plume(_center() + Vector3.UP * 0.5, Vector3.UP, _tint(), false)
 
 
 ## 俯冲的那一刻再定一次落点（对手这半秒可能挪了位置）；贴不贴地照开演时定的
@@ -1124,10 +1177,10 @@ func _plan_plane_keep() -> void:
 func _s4_impact() -> void:
 	var f := _face()
 	var tp := _tpoint()
-	var col := Fx.slash_col(4)
-	var mc := CgFx.main_col(col, aw)
+	var col := _tint()
+	var mc := col
 	if HeroFx.ok() and Vfx.mute < 1:
-		CgFx.needles(tp, Vector3.UP, 0, col, aw, 4.2, 0.4, 0.12, 18)
+		CgFx.needles(tp, Vector3.UP, 0, col, false, 4.2, 0.4, 0.12, 18)
 		Vfx.shockwave(tp, Vector3.DOWN, Color.WHITE.lerp(mc, 0.5), 1.7)
 		Vfx.flash_light(tp, mc, 2.6, 10.0, 0.22)
 		if _ground:
@@ -1155,7 +1208,7 @@ func _s4_impact() -> void:
 			player.cam.add_trauma(0.3 * shk)
 		_splash(tp, 3.2, U4_DIVE, o)
 	elif kit == null:
-		CgFx.hit_fx(tp, Vector3.DOWN, f, col, aw, true)
+		CgFx.hit_fx(tp, Vector3.DOWN, f, col, false, true)
 
 
 func _s4_fire(i: int) -> void:
@@ -1179,15 +1232,13 @@ func _s4_land(i: int) -> void:
 	var j := int(s["ord"])
 	var kind := int(s["kind"])
 	var k := float(s["k"])
-	var cols := Fx.sword_cols(kind, aw)
+	var cols := Look.sword_cols(skin, kind)
 	var dir := (land - from).normalized() if from.distance_to(land) > 0.05 else Vector3.DOWN
-	var mi := s["mi"] as MeshInstance3D
-	if mi != null and is_instance_valid(mi):
-		Fx.sword_place(mi, land - dir * Fx.SWORD_LEN * k * 0.74, dir, k)      # 钉进去四分之一
+	_place_sword(s, land - dir * Fx.SWORD_LEN * k * 0.74, dir, k)      # 钉进去四分之一
 	s["st"] = 3
 	s["die"] = S4_FIN + 0.03 + 0.02 * float(j)
 	Fx.beam(from, land, cols, (0.42 if kind == 1 else 0.28), 0.03, 0.18)
-	Fx.land_fx(land, cols[1], aw, 1.3 if kind == 1 else 1.0, _ground)
+	Fx.land_fx(land, cols[1], false, 1.3 if kind == 1 else 1.0, _ground)
 	if _ground:
 		Fx.crack(land, cols[1], 1.25, maxf(S4_FIN - t, 0.1))
 	_sfx("blade_cut", -9.0, 1.15 + 0.05 * float(j))
@@ -1210,10 +1261,10 @@ func _s4_land(i: int) -> void:
 func _s4_fin() -> void:
 	var c := _center()
 	var f := _face()
-	var col := Fx.slash_col(5)
-	var mc := CgFx.main_col(col, aw)
+	var col := _tint()
+	var mc := col
 	# 收尾的回旋斩：冷的蓝白一圈，钉着的剑跟着一柄柄收回去（_update_swords 里按 die 收）
-	Fx.ring_slash(c, f, 3.7, col, aw, 0.36)
+	_slash(c + f * 0.6, f, _swing(1.0, 0.0), 3.7, 8, 330, 0.45)
 	Fx.wind(c, 12, col, 1.3)
 	if HeroFx.ok() and Vfx.mute < 1:
 		Vfx.space_ring(c, 3.2, mc, 0.4, 0.06)
@@ -1222,7 +1273,7 @@ func _s4_fin() -> void:
 	_strike(c + f * 0.8, _swing(1.0, 0.0), 300.0, 0.0)
 	_sfx("swing_heavy", -3.0, 1.25)
 	if _live:
-		var o := {"stop": 0.07, "trauma": 0.3, "push": 0.05, "stun": 0.9, "kb": 2.0, "pstun": 0.6, "swing": _swing(1.0, 0.0), "col": 5}
+		var o := {"stop": 0.07, "trauma": 0.3, "push": 0.05, "stun": 0.9, "kb": 2.0, "pstun": 0.6, "swing": _swing(1.0, 0.0)}
 		var one := o.duplicate()
 		one["reach"] = 1.6
 		_hit(target, U4_FIN, 1, one)
@@ -1231,12 +1282,12 @@ func _s4_fin() -> void:
 		st["gj_cut"] = int(st.get("gj_cut", 0)) + 1
 		kit.call("guijian", S4_GJ)
 	elif kit == null:
-		CgFx.hit_fx(_strike_pt(), _swing(1.0, 0.0), f, col, aw, false)
+		CgFx.hit_fx(_strike_pt(), _swing(1.0, 0.0), f, col, false, false)
 
 
 # ---------- 别人机器上（kit_canghong2.remote_fx 转过来） ----------
 
-static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, _col: Color) -> void:
+static func remote_fx(kind: int, pos: Vector3, dir: Vector3, packed: float, _col: Color) -> void:
 	if not HeroFx.ok():
 		return
 	var tree := Vfx.root.get_tree()
@@ -1247,6 +1298,8 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, _col: 
 		return
 	if kind != FX_M1:
 		return
+	var look := Look.unpack(packed)
+	var roll: float = look[2]
 	var s := int(fmod(roll, 10.0))
 	if s < 1 or s > 4:
 		return
@@ -1263,6 +1316,8 @@ static func remote_fx(kind: int, pos: Vector3, dir: Vector3, roll: float, _col: 
 				w = n
 	var d := dir.normalized() if dir.length_squared() > 1e-6 else Vector3.FORWARD
 	var show: Node = (load(SELF) as GDScript).new()
+	show.set("skin", look[0])
+	show.set("mine", look[1])
 	show.call("setup_remote", s, awake, w, pos, pos + d * dist, ground)
 	Vfx.root.add_child(show)
 

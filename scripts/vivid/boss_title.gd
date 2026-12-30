@@ -127,6 +127,34 @@ func prepare(text: String) -> void:
 	set_process(true)
 
 
+## 电脑端进图黑幕里调（pc_keep.gd）：names 是这张图上首领的名字，sub 是小字里会出现的字。一次做一点，做完返回 false。
+## 拆一个字的轮廓要五六毫秒，还得等渲染线程把顶点交回来；留到首领现身再做，那半秒就是一串卡顿（PF-185）
+var _stock := ""              # 正在往字库里印的小字
+
+func stock(names: Array[String], sub: String) -> bool:
+	if _t >= 0.0 or _prep != "" or _warm > 0:
+		return true
+	for nm: String in names:
+		for i in mini(nm.length(), MAX_CH):
+			if not _blocks.has(nm[i] + str(i)):
+				_block(nm[i], i)
+				return true
+	if _stock == sub:
+		visible = false
+		_big.visible = true
+		return false
+	# 真画一遍，字号和描边粗细才对得上。透明的，也在黑幕底下
+	_stock = sub
+	_layout()
+	visible = true
+	_big.visible = false
+	_dim.visible = false
+	_small.visible = true
+	_small.modulate.a = 0.0
+	_small.queue_redraw()
+	return true
+
+
 func _prep_step() -> void:
 	if _font == null:
 		title_font()      # 读字体单独占一帧
@@ -145,6 +173,7 @@ func _prep_step() -> void:
 	_layout()
 	_warm = 2
 	_pose(0.0)
+	_big.visible = true
 	_small.visible = false
 	_dim.visible = false
 	visible = true
@@ -176,6 +205,7 @@ func show_realm(text: String, col: Color, sub := "", _seal := "") -> void:
 	_cam_ok = false
 	_lag = Vector2.ZERO
 	_sway = Vector2.ZERO
+	_big.visible = true
 	_small.visible = sub != ""
 	_dim.visible = true
 	_layout()
@@ -471,10 +501,12 @@ func _pose(t: float) -> void:
 
 ## 小字：从框的下沿升上来（框会裁），字距从宽收到正常
 func _draw_sub() -> void:
-	if _t < 0.0 or _sub == "":
-		return
+	var text := _sub
 	var e := HK.out_cubic(clampf((_t - SUB_AT) / SUB_T, 0.0, 1.0))
-	if e <= 0.0:
+	if _t < 0.0:
+		text = _stock
+		e = 1.0
+	if e <= 0.0 or text == "":
 		return
 	if _sub_font == null:
 		_sub_font = UiStyle.bundled(UiStyle.BODY_FILE)
@@ -484,14 +516,14 @@ func _draw_sub() -> void:
 	var fs := int(FS_SUB * _k)
 	var sp := float(fs) * TRACK_SUB * (1.0 + 0.8 * (1.0 - e))
 	var tw := -sp
-	for ch in _sub:
+	for ch in text:
 		tw += f.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + sp
 	var y := _small.size.y * 0.5 + (f.get_ascent(fs) - f.get_descent(fs)) * 0.5 + _small.size.y * (1.0 - e)
 	for l: Array in [[12, 0.1], [7, 0.22], [2, 1.0], [0, 1.0]]:
 		var ow := roundi(float(l[0]) * _k)
 		var c := Color(INK, float(l[1])) if float(l[1]) < 1.0 else Color.WHITE
 		var x := (_small.size.x - tw) * 0.5
-		for ch in _sub:
+		for ch in text:
 			if ow > 0:
 				_small.draw_char_outline(f, Vector2(x, y), ch, fs, ow, c)
 			else:

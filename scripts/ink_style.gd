@@ -18,7 +18,7 @@ const PAPER := Color(1.0, 1.0, 1.0)              # 亮色（压在粉 / 深色�
 const PAPER_DARK := Color(0.78, 0.82, 0.9)
 const GOLD := Color("ffd23c")                    # 原「金」→ 黄（奖励 / 等级）
 const GOLD_DIM := Color("c79a1c")
-const CINNABAR := Color("ff3d8e")                # 原「朱砂」→ 亮粉（主操作 / 危险）
+const CINNABAR := VK.ACCENT                      # 原「朱砂」→ 主题蓝（主操作）
 const JADE := Color("17d7b6")                    # 原「青玉」→ 青（好消息）
 const QING := Color("17d7b6")                    # 进度（修为 / 读条）
 const INDIGO := Color("4fa8ff")                  # 灵力
@@ -26,13 +26,13 @@ const TEXT := Color(1.0, 1.0, 1.0)
 const TEXT_INK := Color(0.97, 0.98, 1.0)         # 面板上的字（深色片上 = 白）
 const TEXT_SOFT := Color(0.7, 0.75, 0.86)        # 面板上的次要文字
 const LINE := Color(1.0, 1.0, 1.0, 0.85)         # 线（深色底上用白）
-const SELECT := Color("d4f53c")                  # 选中的描边：黄绿
+const SELECT := VK.LIME                          # 选中的描边：亮蓝
 
 const TINT_PLAIN := Color(1.0, 1.0, 1.0)
 const TINT_BTN := Color(0.945, 0.92, 0.865)
 const TINT_PRESS := Color(0.87, 0.84, 0.78)
 const TINT_TRACK := Color(0.9, 0.87, 0.8)
-const TINT_CINNABAR := Color("ff3d8e")
+const TINT_CINNABAR := VK.ACCENT
 
 const CORNER_BTN := 100.0
 const UI_DIR := "res://assets/ui/"

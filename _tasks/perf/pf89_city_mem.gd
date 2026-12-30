@@ -244,7 +244,8 @@ func _yqd_series(lv: Node, casts: int) -> Dictionary:
 			_frame_max = maxf(_frame_max, _static_mb())
 			if bool(skill.call("busy")):
 				continue
-			if bool((load("res://scripts/city/city_dk_test.gd") as GDScript).call("idle", lv)):
+			# 只读取排空条件，避免在采样中首次载入整套压测依赖。
+			if bool((load("res://_tasks/perf/pf117b_idle.gd") as GDScript).call("idle", lv)):
 				settled = true
 				break
 		var settle_s := float(Time.get_ticks_msec() - ts) / 1000.0

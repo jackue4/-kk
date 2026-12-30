@@ -16,19 +16,7 @@ const HeroFxS := preload("res://scripts/hero_fx.gd")
 const HeroDefs := preload("res://scripts/hero_defs.gd")
 const Prog := preload("res://scripts/progression.gd")      # 2026-12-10 LV-90：段位内等级数
 const CLIPS := "res://scripts/brawl/brawl_clips.res"
-const STREAK_SHADER := """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
-uniform vec4 col : source_color = vec4(1.0);
-void fragment() {
-	float a = 1.0 - UV.y;
-	a *= a;
-	float w = 1.0 - abs(UV.x * 2.0 - 1.0);
-	w = smoothstep(0.0, 1.0, w);
-	ALBEDO = col.rgb * (0.5 + 1.6 * w * a);
-	ALPHA = a * w;
-}
-"""
+const STREAK_SHADER := preload("res://shaders/brawl_streak.gdshader")
 
 const SECTS := [
 	{"name": "青云门", "col": Color(0.32, 0.88, 1.0)},
@@ -81,7 +69,6 @@ var _fx_n := 0
 var _sep_t := 0.0
 var _streak_mesh: QuadMesh
 var _streak_mats := {}
-var _streak_shader: Shader
 var _pops: Array = []
 var _pop_i := 0
 var _rng := RandomNumberGenerator.new()
@@ -165,7 +152,7 @@ func _load_clips() -> void:
 	for c: Dictionary in r.get_meta("clips"):
 		var id := str(c["id"])
 		if id.begins_with("hero:"):
-			# 2026-12-03 第二轮：英雄本身的招（拳脚 / 蓄力 / 飞剑 / 四技能 / 觉醒）
+			# 2026-12-03 第二轮：英雄本身的招（拳脚 / 飞剑 / 四技能 / 觉醒）
 			var hid := id.substr(5)
 			if not HeroDefs.has(hid):
 				continue
@@ -598,11 +585,8 @@ func streak_mat(team: int) -> Material:
 	var col := LONER["col"] as Color
 	if team >= 0:
 		col = SECTS[team]["col"]
-	if _streak_shader == null:
-		_streak_shader = Shader.new()
-		_streak_shader.code = STREAK_SHADER
 	var m := ShaderMaterial.new()
-	m.shader = _streak_shader
+	m.shader = STREAK_SHADER
 	m.set_shader_parameter("col", col.lerp(Color.WHITE, 0.25))
 	_streak_mats[team] = m
 	return m

@@ -1,0 +1,9 @@
+{
+	"id": "map_shibuya_kit",
+	"version": "dev",
+	"kind": "pck",
+	"deps": [],
+	"required": [],
+	"owner": "涩谷城市战",
+	"note": "扩城、海岸和樱丘共用的材质图集。只为压住单包大小从 ext 拆出，和 ext 一起取。保留 map_shibuya 下的烘焙源和导入路径，由导出器分包。"
+}

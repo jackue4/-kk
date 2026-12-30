@@ -1,6 +1,20 @@
 {
-  "BOOST_MAT":"guhun",
-  "DRAW_COST":{"lingjing":6,"shougu":24},
+  "AWAKEN":[
+    [60,120,180,240],
+    [100,200,300,400],
+    [150,300,450,600],
+    [200,400,600,800],
+    [200,400,600,800],
+    [200,400,600,800]
+  ],
+  "COPY_XP":[
+    400,
+    800,
+    2400,
+    8000,
+    8000,
+    8000
+  ],
   "DRAW_TOP":4,
   "FIRST_MIN_TIER":3,
   "MAX_CNT":9999,
@@ -13,18 +27,19 @@
   ],
   "PITY_HI":30,
   "PITY_TOP":200,
+  "PULL_PRICE":100,
   "RATE_UP":0.350000000,
   "SOFT_STEP":3.000000000,
   "SOFT_TOP":170,
   "TEN":10,
   "TEN_MIN_TIER":2,
-  "dataVersion":"50274ac66586a559",
+  "dataVersion":"fc6e0aa9ab395db5",
   "pools":[
     ["liuxia_fuxianling","luoying_huifeng","baiyou_dunxing","feipu_ningshuang","kumu_huichunyin","hongxian_tongxin","tianluo_yinsi","zhusha_pilidan","feihua_dunying","xuanfeng_pogang","tayun_bu","zhuying_feixing"],
     ["tianyu_jianjue","baixiao_yufeng","xuantie_benleiquan","canghai_mingzhu","yinhun_ling","youzhang_shihun","lihuo_hulu","liuli_huti","xukong_sheshi","zidian_shuangzhan","jinmang_poxie","zhenyue_shanyin","chiji_xuechi"],
-    ["baigu_liekongzhao","xuanbing_pozhenqiang","dari_fenxin","qiyao_jianzhen","shuangya_shouxiao","mingdeng_yindu","qingyan_lianhua","jingguan_suohun","rongyan_bengquan","yuefu_qianying","linglu_zhou"],
-    ["zhumian_xiangmo","jingang_fozhang","yecha_zhenshayin","jinhu_lieshanzhao","zhoutian_xingpan","yinyang_youyu","jiuxiao_yinlei","shenxiang_hanyue"],
-    ["hualong","chiya_longshi","danfeng_huanyang","chaohuang_fenhai"]
+    ["rongyan_bengquan"],
+    ["jingang_fozhang"],
+    ["hualong"]
   ],
   "schemaVersion":2
 }

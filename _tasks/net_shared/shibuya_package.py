@@ -27,7 +27,10 @@ process.stdout.write(data.pointsHash);
 
 def point_data(entry):
     path = HERE / "map_points" / entry["mapId"] / (entry["mapVersion"] + ".json")
-    raw = path.read_bytes()
+    # 点表正文用统一 LF 压缩，避免 Windows 重新导出和仓库洁净检出产生两个内嵌模块。
+    original = path.read_bytes()
+    raw = original.replace(b"\r\n", b"\n")
+    GEO["require"](b"\r" not in raw and original in (raw, raw.replace(b"\n", b"\r\n")), "点表换行损坏")
     result = subprocess.run(["node", "--import", "tsx", "--input-type=module", "-e", VERIFY],
                             input=raw, cwd=SERVER, stdout=subprocess.PIPE, check=True)
     digest = result.stdout.decode("ascii")
@@ -44,6 +47,20 @@ def point_data(entry):
     return meta, bytes(packed)
 
 
+def pack_geometry(entry, packed):
+    # 扩城高度和碰撞会用尽原 gzip 的余量。沿用其他三图的 Brotli，仍由同一 GEO1 正文决定身份。
+    raw = gzip.decompress(packed)
+    GEO["require"](GEO["sha"](raw) == entry["rawSha256"] and len(raw) == entry["rawBytes"],
+                   "涩谷压缩前的几何与清单不符")
+    encode = """const z = require("node:zlib");
+const raw = require("node:fs").readFileSync(0);
+const body = z.brotliCompressSync(raw, {params:{[z.constants.BROTLI_PARAM_QUALITY]:10}});
+if (!z.brotliDecompressSync(body, {maxOutputLength:raw.length}).equals(raw)) throw Error("GEO1");
+process.stdout.write(body);"""
+    body = subprocess.run(["node", "-e", encode], input=raw, stdout=subprocess.PIPE, check=True).stdout
+    return {**entry, "file": entry["mapId"] + ".geo.br", "bytes": len(body), "sha256": GEO["sha"](body)}, body
+
+
 def build():
     # 只读核对现役版本。GEO1 正文摘要与客户端 mapVersion 口径不同，不能用前者覆写后者。
     source = VERSION["DATA"]
@@ -51,7 +68,7 @@ def build():
     files, entries = GEO["encode_maps"]([GEO["city"](source)])
     entry = entries[0]
     points, data = point_data(entry)
-    geometry = files[entry["file"]]
+    entry, geometry = pack_geometry(entry, files[entry["file"]])
     lines = [
         "// 由 shibuya_package.py 从同版涩谷烘焙源和离线点表生成。仅供服务端入口引用，避免运行时依赖工程目录。",
         "export const entry = " + json.dumps(entry, sort_keys=True) + " as const;",
@@ -71,7 +88,9 @@ def main():
     args = parser.parse_args()
     try:
         expected, entry, points = build()
-        matches = OUTPUT.is_file() and OUTPUT.read_bytes() == expected
+        # Git 文本规范化不能导致刚检出的同一包被判为过期。
+        matches = OUTPUT.is_file() and OUTPUT.read_bytes() in (
+            (expected, expected.replace(b"\r\n", b"\n")) if args.check else (expected,))
         if args.check and not matches:
             parser.exit(1, f"涩谷服务端数据缺失或过期 {OUTPUT}\n")
         if not args.check and not matches:

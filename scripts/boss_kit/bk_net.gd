@@ -105,6 +105,19 @@ func mirror() -> bool:
 	return on() and not is_auth()
 
 
+## 下面三个给房间版（bk_room.gd）改写：是不是房间联机、现在能不能开打、开打用哪份 Boss 脚本
+func room() -> bool:
+	return false
+
+
+func may_open() -> bool:
+	return true
+
+
+func boss_script(plain: Script) -> Script:
+	return plain
+
+
 func send(tag: String, data: Array, reliable := true, to_id := 0) -> void:
 	if not on():
 		return

@@ -149,6 +149,7 @@ func _quit_after_close() -> void:
 		return
 	_quitting = true
 	await close_room()
+	await (load("res://scripts/pc/pc_keep.gd") as GDScript).call("rest", get_tree())      # PF-185：不等后台收工就退，进程会挂着
 	get_tree().quit()
 
 
@@ -1244,8 +1245,6 @@ func send_hit(to_id: int, info: Dictionary) -> void:
 	var sup := sup_out(info)
 	if sup > 0.0:
 		ext["sup"] = sup                   # 2026-12-01 神识压制（佛掌 R）：秒数；这一下可以没有伤害（dmg 0 = 只压制）
-	if bool(info.get("fj", false)):
-		ext["fj"] = true
 	if bool(info.get("inh", false)):
 		ext["inh"] = true      # 2026-12-03 传承的招打的：受击方被打飞砸地 / 撞墙只算一点（air_melee.CRASH_INH；老包不认这个键，照老规矩扣）
 	if bool(info.get("chip", false)):
@@ -1281,12 +1280,6 @@ func _hit(dmg: float, dir: Vector3, kb: float, heavy: bool, launch: String, rang
 		clean["inh"] = true
 	Combat.net_ext = clean
 	var src := _remote(from)
-	# 2026-12-01 法诀斗法：本机刚把这道法术的画面挡下 / 弹回了（或这一刻正按着「御」）→ 这一下伤害抵掉（scripts/fajue/fj_guard.gd）
-	if bool(ext.get("fj", false)) and player != null and player.get("fajue") != null:
-		var fg: Variant = (player.get("fajue") as Node).get("guard")
-		if fg != null and is_instance_valid(fg) and bool((fg as Node).call("absorb_net", {"dir": dir})):
-			Combat.net_ext = {}
-			return
 	if player != null and player.air != null and player.air.has_method("dragon_held") and bool(player.air.call("dragon_held")):
 		player.air.call("dragon_release", src, "hit")      # 三期 §五：叼着我的那条龙砸下来了（op 2 先到；这里兜底，别让被擒状态把这一下挡掉）
 	raid.net_take_hit(_sum_src(src, from, ext), from, dmg, dir, kb, heavy, launch, ranged)      # 三期 §四：飞龙打的 → 来源 = 龙的木偶

@@ -1,0 +1,6 @@
+Generate exactly one image with your built-in image generation tool. Call the tool once, show the result, then stop. Do not write code to draw it, do not run shell commands, do not copy files. Empty text output still means success.
+
+The reference picture is already attached to this conversation. Hand it to the tool with num_last_images_to_include = 1. Never use a file path for it.
+
+Square image, 1024x1024. One flat single-colour symbol, pure white on a solid pure black background, centred, filling about 80 percent of the picture. A modern minimal civic-institution pictogram: the chubby pigeon from the reference picture reduced to five or six big geometric pieces, front view, perfectly symmetrical: a round head, a rounded chest shaped like a shield, two broad wings raised upward to the left and right like an open book, a short fan tail. The pieces are separated from each other by even black gaps of constant width. No face details except two small half-circle eyes cut out in black. Razor-sharp vector edges, no outline, no gradient, no texture, no grey tones, no extra elements. Readable at 40 pixels, looks like the logo of a city fund or a transit company.
+ABSOLUTELY NO text, letters, numbers, signatures, watermarks, borders or frames.

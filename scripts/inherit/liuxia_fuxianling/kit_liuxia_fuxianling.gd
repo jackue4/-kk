@@ -223,8 +223,8 @@ func _pushable(e: Node3D) -> bool:
 
 
 ## 拉人的击退速度（同引魂铃：真人 / AI 斗法者按 air_melee 的受击 _push 每秒减 30 → 位移 = kb² / 60）
-## 真人 / 联机木偶正在护体：联机里打真人 _hit_one 总是返回 0（挡没挡是他那台机器判的），只能看他木偶的姿势（护体 = f_guard）。
-## 用在「挡住不给缚 / 不拽」上（伤害、硬直、击退照样由他那边的护体规则处理）
+## 真人 / 联机木偶正摆着招架架势：联机里打真人 _hit_one 总是返回 0（挡没挡是他那台机器判的），只能看他木偶的姿势（ck_parry / cg_parry）。
+## 用在「挡住不给缚 / 不拽」上（伤害、硬直、击退照样由他那边的招架规则处理）
 func _guard_pose(e: Node3D) -> bool:
 	if not _pushable(e):
 		return false
@@ -232,7 +232,7 @@ func _guard_pose(e: Node3D) -> bool:
 	if rg == null or not is_instance_valid(rg):
 		return false
 	var pn := str((rg as Object).get("last_name"))
-	return pn == "f_guard" or pn.begins_with("f_swat")      # 护体 / 护体一拨（f_swat / _m / _w）
+	return pn.ends_with("_parry") or pn.begins_with("f_swat")      # 招架 / 招架一拨（f_swat / _m / _w）
 
 
 func _pull_kb(e: Node3D, dist: float) -> float:

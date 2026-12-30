@@ -2,10 +2,10 @@ extends "res://scripts/xiu_map_selftest.gd"
 ## 按等级开放自检（2026-12-02，设计 _tasks/unlock/DESIGN.md）：`-- --unlock-test [--touch]`（unlock_ui.gd 看到这个参数时建这个节点），
 ## 测试存档（新号：炼气一层），打印 [xiu] 各项，截图 _shots/preview/unl_*.jpg（--headless 时不截）。
 ##   1 主城 · 炼气一层：自动弹「初入仙途」卡（技能一 / 闪身 / 御剑）；右上角只有 英雄 / 备战 / 境界；技能二三四不露、按了放不出；
-##     护体放不出、觉醒槽不攒；「果」= 化龙试用（能吃）
+##     觉醒槽不攒；「果」= 化龙试用（能吃）
 ##   2 进涩谷：第一条引导是化龙试用（手机上圈「果」）→ 吃下 / 收掉 → 试用用掉、「果」藏起来 → 引导换成技能一 → 陨落回城
-##   3 炼气三层：卡（护体 / 神识 / 上古传承）；传承三颗入口出来；本命化龙是神阶 →「果」锁着写化神；护体能用了
-##   4 筑基一层：卡；技能二露出来；坊市压暗带锁（预告），点了不开
+##   3 炼气三层：卡（神识 / 上古传承）；传承三颗入口出来；本命化龙是神阶 →「果」锁着写化神
+##   4 筑基一层：卡；技能二露出来；商店压暗带锁（预告），点了不开
 ##   5 结丹一层：卡（三层的东西一起，排两列）；境界页写下一个开放
 ##   6 元婴一层：卡；觉醒槽满了能觉醒
 ## 2026-12-17 技能二三四改成按武器等级开（weapon_xp/wx_skill.gd）：开放卡里不再有它们；第 4 / 5 步改测存档里拳到 Lv5 / Lv15 时露出来。
@@ -103,13 +103,9 @@ func _levels(ids: Array) -> int:
 
 func _dock_vis() -> Dictionary:
 	var out := {}
-	for k: String in ["_fj_btn", "_codex_btn", "_draw_btn", "_inh_btn", "_bag_btn"]:
-		var b: Variant = hud.get(k)
-		if b != null:
-			out[k] = [bool((b as Button).visible), bool((b as Button).get_meta("locked", false))]
-	var d: Array = hud.get("_dock")
-	for i in d.size():
-		out["dock%d" % i] = [bool((d[i] as Button).visible), bool((d[i] as Button).get_meta("locked", false))]
+	for k: String in ["_draw_btn", "_bag_btn", "_shop_btn"]:
+		var b: Button = hud.get(k)
+		out[k] = [b.visible, bool(b.get_meta("locked", false))]
 	return out
 
 
@@ -125,10 +121,7 @@ func _step_lv1() -> void:
 	await _card(1, "lv1", ["skill1", "dash", "fly"])
 	await frames(3)
 	var dv := _dock_vis()
-	# 2026-12-03 英雄入口去掉了：_dock = [坊市, 境界]
-	var dock_ok := bool(dv["_bag_btn"][0]) and bool(dv["dock1"][0]) and not bool(dv["dock0"][0]) \
-			and not bool(dv.get("_inh_btn", [false])[0]) and not bool(dv.get("_fj_btn", [false])[0])
-	check("右上角入口：只有 备战 / 境界", dock_ok, str(dv))
+	check("右上角入口：只有备战", bool(dv["_bag_btn"][0]) and not bool(dv["_shop_btn"][0]) and not bool(dv["_draw_btn"][0]), str(dv))
 	var kit: Node = player.kit
 	check("技能二三四不露", bool(kit.call("btn_visible", 0)) and not bool(kit.call("btn_visible", 1)) and not bool(kit.call("btn_visible", 2))
 			and not bool(kit.call("btn_visible", 3)), "")
@@ -139,10 +132,6 @@ func _step_lv1() -> void:
 	await frames(2)
 	check("按没开放的技能放不出", (kit.get("log_lines") as Array).size() == n0, "")
 	var a = player.air
-	a.press_guard()
-	await frames(2)
-	check("护体没开放", a.state != a.A.GUARD, "state %d" % int(a.state))
-	a.release_guard()
 	a.awaken = 100.0
 	await frames(2)
 	check("觉醒槽不攒、觉醒不了", a.awaken == 0.0 and not a.can_awaken(), "awaken %.0f" % a.awaken)
@@ -213,19 +202,13 @@ func _step_level_tips() -> void:
 # ---------- 3 炼气三层 ----------
 
 func _step_lv3() -> void:
-	await _card(2, "lv3", ["guard", "shenshi", "inherit"])
+	await _card(2, "lv3", ["shenshi", "inherit"])
 	await frames(3)
 	var dv := _dock_vis()
-	check("传承三颗入口出来", bool(dv.get("_inh_btn", [false])[0]) and bool(dv.get("_draw_btn", [false])[0]) and bool(dv.get("_codex_btn", [false])[0]), str(dv))
+	check("抽传承的入口出来", bool(dv["_draw_btn"][0]) and not bool(dv["_draw_btn"][1]), str(dv))
 	var fr: Node = player.fruit
 	var blk := str(fr.call("lv_block"))
-	check("本命化龙（神阶）锁着、写领域者", int(fr.call("btn_mode")) == 2 and blk.contains("领域者"), "mode %d「%s」" % [int(fr.call("btn_mode")), blk])
-	await _air()
-	var a = player.air
-	a.press_guard()
-	await frames(2)
-	check("护体能用了", a.state == a.A.GUARD and Unl.used("guard"), "state %d" % int(a.state))
-	a.release_guard()
+	check("本命化龙（神阶）锁着、写 41 级", int(fr.call("btn_mode")) == 2 and blk.contains("41 级"), "mode %d「%s」" % [int(fr.call("btn_mode")), blk])
 	player.force_ground()
 	await frames(3)
 
@@ -233,48 +216,41 @@ func _step_lv3() -> void:
 # ---------- 4 筑基一层 ----------
 
 func _step_lv4() -> void:
-	await _card(3, "lv4", ["farm", "tier1"])
+	await _card(3, "lv4", ["tier1"])
 	await frames(3)
 	var kit: Node = player.kit
 	check("玩家升到 11 级、拳还是 Lv1：技能二仍藏着", not bool(kit.call("btn_visible", 1)), "")
 	_set_wlv("fist", 5)
 	check("拳 Lv5：技能二露出来、三四还藏着", bool(kit.call("btn_visible", 1)) and not bool(kit.call("btn_visible", 2)), "")
 	var dv := _dock_vis()
-	check("坊市压暗带锁（预告）", bool(dv["dock0"][0]) and bool(dv["dock0"][1]), str(dv["dock0"]))
-	var shop: Button = (hud.get("_dock") as Array)[0]
-	hud.call("_dock_press", shop, func() -> void: say("（不该开）"))
+	check("商店压暗带锁（预告）", bool(dv["_shop_btn"][0]) and bool(dv["_shop_btn"][1]), str(dv["_shop_btn"]))
+	(hud.get("_shop_btn") as Button).pressed.emit()
 	await wait(0.4)
-	check("点锁着的坊市不开页", not bool(m.get("level_ui").call("is_open")), "")
+	check("点锁着的商店不开页", not bool(m.get("level_ui").call("is_open")), "")
 	await _shot("hub_lv4")
 
 
 # ---------- 5 结丹一层 ----------
 
 func _step_lv7() -> void:
-	await _card(4, "lv7", ["charge", "shop", "fajue", "clash"])
+	await _card(4, "lv7", ["shop", "fajue", "clash"])
 	await frames(3)
 	var kit: Node = player.kit
 	_set_wlv("fist", 15)
 	check("拳 Lv15：四个技能都露", bool(kit.call("btn_visible", 2)) and bool(kit.call("btn_visible", 3)), "")
 	var dv := _dock_vis()
-	check("坊市 / 法诀入口打开", bool(dv["dock0"][0]) and not bool(dv["dock0"][1]) and bool(dv.get("_fj_btn", [false])[0]), str(dv))
-	hud.call("_open_meta", "rank")
+	check("商店入口打开", bool(dv["_shop_btn"][0]) and not bool(dv["_shop_btn"][1]), str(dv))
+	hud.call("_open_abode", "rank")
 	await wait(1.2)
 	var ab: Variant = m.get("level_ui").get("_abode")
 	var up := ""
-	if is_instance_valid(ab):
-		var pg: Variant = null
-		for c: Node in (ab as Node).find_children("*", "Control", true, false):
-			if c.get("_up") is Label:
-				pg = c
-				break
-		if pg != null:
-			up = str((pg.get("_up") as Label).text)
-	var nxt := Unl.lv_name(Unl.lv_of("arena"))
-	check("境界页写下一个开放（%s · 擂台）" % nxt, up.contains(nxt) and up.contains("擂台"), "「%s」" % up)
+	if is_instance_valid(ab) and str(ab.call("tab_key")) == "rank":
+		up = str((ab.call("pane").get("s") as Dictionary)["next"])
+	var nxt := "%d 级" % Unl.lv_of("arena")
+	check("等级页写下一个开放（%s · 擂台）" % nxt, up.contains(nxt) and up.contains("擂台"), "「%s」" % up)
 	await _shot("rank_lv7")
 	if is_instance_valid(ab):
-		ab.call("_close")
+		ab.call("close")
 	await wait(0.8)
 
 

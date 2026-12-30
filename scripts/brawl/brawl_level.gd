@@ -6,7 +6,7 @@ extends Node3D
 ##        关卡里面所有的ai战斗演出都要流畅，丝滑，整个场景要抗的住百人同屏，场景中除了真人ai互相斗法外，还需要有随机出现的大批量野生生物，
 ##        模拟大世界杀怪升级，合理利用对象池等技术，保证场景丝滑，性能稳定」
 ## 组成：
-##   · 天穹 = 启灵星界的 draw_sky（跟着镜头走的大球）；地面 = 一整片纯平的深青石（shaders/brawl_ground：石板 + 场心法阵），远处用深度雾融进地平线
+##   · 天穹 = 启灵星界的 draw_sky（跟着镜头走的大球）；地面 = 一整片纯平的夜蓝石（shaders/brawl_ground：石板 + 场心法阵），远处用深度雾融进地平线
 ##   · brawl_director.gd：30~40 个 AI 修士（每个一枚传承、境界各不相同；空中 / 地上；单挑 / 群战 / 猎妖），招式是真人实录回放（brawl_clips.res）
 ##   · brawl_mobs.gd：野兽对象池（成群游荡、谁打死给谁修为）
 ##   · 主角倒下 = 3 秒后原地再起（不送回主城，乱斗不停）
@@ -38,7 +38,7 @@ const STAR_PATH := "res://assets/inherit/draw3d/stars.png"
 
 const SPAWN := Vector3(0.0, 0.05, 62.0)
 const BOUND := 330.0
-const HOR := Color(0.72, 0.73, 0.9)
+const HOR := Color(0.58, 0.69, 1.0)      # SCN-12：灰紫的地平线换成清透的夜蓝（雾和天共用这一个色）
 const HOR_NIGHT := Color(0.13, 0.14, 0.3)
 const NIGHT := 0.42              # 天色比启灵的待机暗一些（修士的光才跳得出来），比演出时亮
 const N_FIGHTERS := 36
@@ -104,6 +104,8 @@ var _tick: Node
 ## 不会像以前那样挂在主城和斗法场共用的 Vfx.root 下、回城后在主城里接着放（12-03 用户：「场景中会有特效残留」）
 var _fx_root: Node3D
 var _hub_fx: Node3D
+# 只记录本次休眠主动停下的对象。原来已停、后来新建或移到别处的对撞器都不能在重入时打开。
+var _idle_clash: Node
 
 
 class _Tick extends Node:
@@ -294,8 +296,16 @@ func _build_exit() -> void:
 	var se := hsun.light_energy / 0.11 if hsun != null and RenderingServer.get_current_rendering_method() == "gl_compatibility" else (hsun.light_energy if hsun != null else 1.0)
 	w.set("sun_energy", se)
 	add_child(w)
-	w.call("build", [root], hwe.environment, hsun, null)
+	# 退出天窗同样会复制整座学院，低内存档改用静态门面，圆形穿越判断仍由天窗自己处理。
+	var static_gate := ExitWin.pf84_static()
+	if static_gate:
+		w.call("build_static")
+	else:
+		w.call("build", [root], hwe.environment, hsun, null)
 	w.call("dress")
+	if static_gate:
+		# 圆窗换过着色器，明确禁用实时画面，避免错误显示占位噪声。
+		(w.get("_mat") as ShaderMaterial).set_shader_parameter("live", 0.0)
 	exit_win = w
 
 
@@ -311,6 +321,10 @@ func activate() -> void:
 	_ui.visible = true
 	_stash_groups(false)
 	_swap_fx_root(true)
+	# 交还斗法场专用根后，恢复同一实例的帧回调，不改全局暂停时的处理模式。
+	if is_instance_valid(_idle_clash) and _idle_clash.get_parent() == _fx_root:
+		_idle_clash.set_process(true)
+	_idle_clash = null
 	_old_far = cam.cam.far
 	cam.cam.far = 900.0 if mobile else 1300.0
 	var attr := cam.cam.attributes as CameraAttributesPractical
@@ -435,6 +449,14 @@ func deactivate() -> void:
 		remove_child(_we)
 	_stash_groups(true)
 	_swap_fx_root(false)
+	# AI 查询来弹也会创建常开的 FjClash。新法术已改向大厅登记，只有旧根两表全空、
+	# 本帧特效计数也无需清零时，才能省掉休眠期间的空回调。留有飞行物或驻阵时沿用原处理。
+	var clash := _fx_root.get_node_or_null(^"FjClash")
+	if clash != null and clash.is_processing() and is_instance_valid(_hub_fx) and Vfx.root == _hub_fx \
+			and (_hub_fx != _fx_root) and (clash.get("_list") as Array).is_empty() \
+			and (clash.get("_fields") as Array).is_empty() and clash.get("_fx_n") == 0:
+		clash.set_process(false)
+		_idle_clash = clash
 	# 正在拼招的：对波光核挂在 Vfx.root 下（不跟这一关藏起来），回城前收掉，别在主城半空留一团光
 	for f: Node in director.fighters:
 		if is_instance_valid(f):
@@ -532,6 +554,7 @@ func _build_env() -> void:
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	# 深度雾：近处的修士不蒙雾，百米开外慢慢融进地平线（雾色 = 星界的地平线色，地面在天地相接处看不出边）
 	env.fog_enabled = true
+	env.fog_sun_scatter = .001 if OS.has_feature("web") else 0.0      # 和大厅同一套着色器，见 ac_daynight.gd
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = _hor()
 	env.fog_light_energy = 1.0

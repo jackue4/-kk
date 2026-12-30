@@ -142,8 +142,6 @@
 
 按蓝条上限的比例扣（`fl_tune.gd`）：起飞 3%、悬停 0.5%/秒、巡航 2%/秒（满蓝约 50 秒）、加力 5.5%/秒（约 18 秒）、每撞一个洞 2%。飞行中不回蓝；不足 6% 起飞不了，飞到没蓝 → 提示一句、掉下去（`player.flight_drop()`，转成空战下落）。低于 18% 提示一次。
 
-关卡可调：`player.flight.cost_k`（倍率，0 = 不耗；教学场 0.5）、`player.flight.tier_as`（≥ 0 = 燃烧 / 撞击按这个段位算；教学场借领域者给新人体验）。
-
 ## 撞穿建筑 + 通用接口
 
 **规则**：段位 ≥ 共鸣者（`RAM_TIER` 2），且速度 ≥ max(24 m/s, 巡航的 55%)。每帧沿飞行方向往前探一小段，碰到能拆的 → 开一个半径 `ram_r` 的洞、掉一点速度（`keep`，高段位几乎不减速）、扣 2% 蓝、震屏 + 冲击环 + 音效。段位或速度不够 → 撞停。
@@ -163,10 +161,7 @@
 
 ## 新手教学
 
-- 「跳跃与超能飞行」：文字改成新手感（有惯性、耗能量、俯冲落地），示范视频重录。
-- 新增一步「加力飞行与撞穿建筑」（`check: "ram"`，两个进度：烧起来、撞穿）：出生点前方 48 米摆一栋方块房子（`tutor_level.house_on`，7 秒复原）。
-- 教学场里 `tier_as = 4`、`cost_k = 0.5`。
-- 示范视频 `assets/tutor/fly.ogv` / `ram.ogv`（`python _tasks/tutor_film/rec.py fly` / `ram`）。
+老教学场（`tutor_*`、`cost_k` / `tier_as`）2026-12-23 删了。飞行在新手任务里教，见 `_tasks/newbie/DESIGN.md`。
 
 ## 自检
 
@@ -174,7 +169,6 @@
 & $godot --headless --path . -- --flight-test=quick
 python _tasks/trailer/run_hidden.py . _shots/fl_d --resolution 1600x900 -- --flight-test
 python _tasks/trailer/run_hidden.py . _shots/fl_c --resolution 1600x900 --rendering-method gl_compatibility -- --flight-test
-python _tasks/trailer/run_hidden.py . _shots/tt_fl --resolution 1600x900 -- --tutorial --tutor-test --tt-ch=basic --tt-from=fly
 ```
 
 `--flight-test` 四段：手感（加速 / 转弯 / 侧倾 / 加力 / 滑行 / 悬停）、耗蓝（起飞 / 巡航 / 加力 / 悬停 / 掉下去 / 没蓝不让飞）、各段位燃烧档 + 镜头距离 + 截图（`_shots/preview/fl_t<N>_cruise|burn|side.jpg`）、撞击（低段位撞停 / 速度不够撞停 / 撞穿 / 高段位不减速 / 技能爆破打登记的墙）。`=quick` 只测 0 / 2 / 5 / 8 四个段位。
@@ -215,7 +209,6 @@ python _tasks/trailer/run_hidden.py . _shots/tt_fl --resolution 1600x900 -- --tu
 4. 老的三段冲刺（surge）和「脚踩飞剑」外观删掉；~~地面 / 空战闪身仍是化光~~（FL-03 起化光剑整套删了，见上面一节）。
 5. ~~描边用深色墨边而不是亮边~~（FL-04 起是段位色细边：火换成细光线后不糊了，深色粗边反而重）。
 6. 镜头拉远的倍数（`TIERS.cam`）。
-7. 教学场借领域者段位、耗蓝减半。
 8. （FL-02）低段位也能俯冲砸地（原来觉醒者 / 掌控者按落只是掉下去）；起飞下蹲 0.16 秒、冲高比段位表多 1.5 米；起飞不挖真坑（只贴地裂），砸地共鸣者起才挖真坑。
 9. （FL-02）起飞 / 落地时手机震一下、手柄抖一下（`fl_tune.gd` 的 `HAPTIC`，没有设置开关）。
 10. （FL-03）砸地冲击波的数（范围 / 1.5 倍基础伤害 / 击退 14 + 8 × 力度）；对真人也生效、按击飞算，没有单独的冷却。

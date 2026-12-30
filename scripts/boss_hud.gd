@@ -136,7 +136,7 @@ func show_result(won: bool) -> void:
 	if won:
 		_res_fx.call("play", "%s　伏诛" % Boss.NAME, VK.YELLOW, "超限者 · 血河剑魔　已斩", "胜")
 	else:
-		_res_fx.call("play", "护体崩散", VK.PINK, "退出剑冢 · 回入口重整再来", "")
+		_res_fx.call("play", "护体崩散", VK.RED, "退出剑冢 · 回入口重整再来", "")
 		_on = false
 
 
@@ -195,7 +195,7 @@ func _process(delta: float) -> void:
 	_pbar.size = Vector2(pw, ph)
 	_pbar.position = Vector2(roundf((vs.x - pw) * 0.5), roundf(vs.y - 160.0 * k))
 	_pbar.modulate.a = _alpha
-	_pbar.set("col", VK.BLUE.lerp(VK.PINK, clampf(1.0 - pr * 1.6, 0.0, 1.0)))
+	_pbar.set("col", VK.BLUE.lerp(VK.RED, clampf(1.0 - pr * 1.6, 0.0, 1.0)))
 	_pbar.call("set_value", pr)
 	_pbar.set("text", "%d" % int(ceil(pr * 100.0)))
 	# 名签 / 刻度只在字或透明度变了时重画（中弹闪的那一下也重画）
@@ -245,7 +245,7 @@ func _draw_player(vs: Vector2, k: float) -> void:
 	var r := Rect2(_pbar.position, _pbar.size)
 	var fs := maxi(int(19.0 * k), 16)
 	var th := float(fs) + 12.0 * k
-	var col := VK.BLUE.lerp(VK.PINK, clampf(1.0 - float(arena.hp_ratio()) * 1.6, 0.0, 1.0))
+	var col := VK.BLUE.lerp(VK.RED, clampf(1.0 - float(arena.hp_ratio()) * 1.6, 0.0, 1.0))
 	VK.text(_c, VK.title(), "护体", r.position.x - 14.0 * k, r.get_center().y, fs, Color(col.lerp(Color.WHITE, 0.55 + _hit_t * 0.45), a), 2,
 			maxi(int(5.0 * k), 3), Color(VK.INK, a))
 	var tip := "镜头自动锁定 · 左键法术自动索敌 · Shift 闪现全程无敌可穿弹 · 往外飞出剑冢即脱战"

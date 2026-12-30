@@ -106,7 +106,7 @@ def Rz(a): c, s = np.cos(a), np.sin(a); return np.array([[c, -s, 0], [s, c, 0], 
 def planter(g, p, yaw, w, d, rng, h=.5, cols=None):
     """花坛：倒角石槽 + 深色土面 + 两团灌木 + 灌木表面撒一把小花（八面体点，三色），朝向 yaw"""
     cols = cols or [C(.98, .55, .72), C(.98, .96, .92), C(.99, .82, .30)]; q = G()
-    q.bevel(V(0, 0, 0), (w, h, d), 0, FLAT, ofs(IVORY, .9), .03); q.box(V(0, h - .04, 0), (w - .12, .05, d - .12), 0, FLAT, C(.30, .22, .17))
+    q.bevel(V(0, 0, 0), (w, h, d), 0, FLAT, ofs(IVORY, .9), .03, bed=(.06 - w / 2, w / 2 - .06, .06 - d / 2, d / 2 - .06, C(.30, .22, .17)))
     nb = max(1, int(round(w / 1.1))); xs = (np.arange(nb) + .5) / nb - .5
     for k, ox in enumerate(xs):
         c = V(ox * w, h + .04, 0); r = np.array([w / nb * .56, .26 + .05 * (k % 2), d * .40]); q.blob(c, r, C(.17, .38, .24), C(.42, .68, .36), seg=7, rings=3, bump=.12, seed=k + 5)
@@ -276,7 +276,7 @@ def drop(seed=0):
     # 底座圆台 + 台阶 + 四根斜撑
     rev(st, [(7.0, 0), (7.0, .76), (6.85, .9), (2.0, .9)], 24, [ofs(STONE, .72), ofs(STONE, 1.03), ofs(STONE, 1.06)])
     rev(st, [(7.03, .62), (7.03, .7)], 24, lit(SKY, .7, .3))
-    for i in range(5): st.bevel(V(0, 0, 7.0 + .14 + i * .3 - .15), (3.4, .9 - (i + 1) * .16 + .02, .3), 0, FLAT, STONE, .02)
+    for i in range(4): st.bevel(V(0, 0, 7.0 + .14 + i * .3 - .15), (3.4, .9 - (i + 1) * .16 + .02, .3), 0, FLAT, STONE, .02)      # 原来还有第五级，正好和园路一样高（SCN-11）
     # 四角灯塔柱（原来的斜撑会和升降的座舱圈穿插，改成座舱圈外面的立柱）：石墩 + 往里略收的柱身 + 霓虹顶 + 灯泡串
     for i in range(4):
         a = i * TAU / 4 + np.pi / 4; d = V(np.cos(a), 0, np.sin(a)); p0 = d * 5.7 + UP * .9; p1 = d * 4.9 + UP * 9.4
@@ -346,7 +346,7 @@ def swing(seed=0):
         for yy in (1.8, 4.2, 6.6): bulb(de, d * (1.06 - .04 * (yy > 4)) + UP * yy, .12, lit([PINK, SKY, LEMON][i % 3], .9, .4))
     arc_fence(de, 11.6, 1.05, np.radians(97), np.radians(443), 1.6, CREAMW, GOLD, BRASS)
     for x in (-1.6, 1.6): de.bevel(V(x, 0, 11.6), (.3, 2.6, .3), 0, FLAT, CREAMW, .03); bulb(de, (x, 2.75, 11.6), .2, lit(LEMON, .9, .4))
-    de.bevel(V(0, 2.0, 11.6), (3.5, .62, .14), 0, FLAT, NAVY, .02); wg, _ = word("SKY SWING", .36, .07, [SKY, PINK, LEMON, MINT], glow=.85); de.add(wg, (0, 2.13, 11.72))
+    de.bevel(V(0, 2.0, 11.6), (3.62, .62, .14), 0, FLAT, NAVY, .02); wg, _ = word("SKY SWING", .36, .07, [SKY, PINK, LEMON, MINT], glow=.85); de.add(wg, (0, 2.13, 11.72))
     for x in np.linspace(-1.6, 1.6, 9): bulb(de, (x, 2.68, 11.6), .11)
     for a in (0, np.pi / 3, -np.pi / 3): st.solid((0, 0, 0), (7.96, .55, 4.6), a)
     st.solid((0, .55, 0), (1.9, TOP - .55, 1.9)); st.solid((0, .55, 0), (1.9, TOP - .55, 1.9), np.pi / 4)
@@ -409,7 +409,7 @@ def gate(seed=0):
             X = V(x, 0, 0)
             for s_ in (-.95, .95): st.strip(X + nn * 1.55 + u * (s_ - .16) + UP * 1.4, u, nn, .32, 8.4, .06, CORAL)
             st.strip(X + nn * 1.55 - u * .42 + UP * 2.6, u, nn, .84, 6.4, .04, NAVY)
-            st.face(X + nn * 1.6 - u * .3 + UP * 2.75, u, .6, 6.1, nn, FLAT, lit(C(.35, .92, .95), .85, .1), lit(PINK, .85, .1))
+            st.face(X + nn * 1.62 - u * .3 + UP * 2.75, u, .6, 6.1, nn, FLAT, lit(C(.35, .92, .95), .85, .1), lit(PINK, .85, .1))
         for y in (1.3, 5.6, 9.8): st.bevel(V(x, y, 0), (3.3, .3, 3.3), 0, FLAT, GOLD, .03)
         st.bevel(V(x, 11.1, 0), (3.8, .5, 3.8), 0, FLAT, NAVY, .05)
         st.prism(V(x, 11.6, 0), 8, 1.25, 1.25, 1.5, FLAT, lit(LEMON, .55, .35), lit(C(.99, .9, .6), .6, .4), cap=False, rot=np.pi / 8)
@@ -421,7 +421,7 @@ def gate(seed=0):
         st.solid((x, 0, 0), (3.9, 13.2, 3.9))
     # 横梁 + 立体字
     st.bevel(V(0, 10.35, 0), (2 * PX - 3.0, .85, .9), 0, FLAT, NAVY, .05)
-    for z in (.47, -.47): st.face(V(-(PX - 1.5), 10.62, z), V(1, 0, 0) if z > 0 else V(-1, 0, 0), 2 * PX - 3.0, .1, V(0, 0, np.sign(z)), FLAT, lit(C(.35, .92, .95), .9, .2)) if z > 0 else st.face(V(PX - 1.5, 10.62, z), V(-1, 0, 0), 2 * PX - 3.0, .1, V(0, 0, -1), FLAT, lit(C(.35, .92, .95), .9, .2))
+    for z in (.48, -.48): st.face(V(-(PX - 1.5), 10.62, z), V(1, 0, 0) if z > 0 else V(-1, 0, 0), 2 * PX - 3.0, .1, V(0, 0, np.sign(z)), FLAT, lit(C(.35, .92, .95), .9, .2)) if z > 0 else st.face(V(PX - 1.5, 10.62, z), V(-1, 0, 0), 2 * PX - 3.0, .1, V(0, 0, -1), FLAT, lit(C(.35, .92, .95), .9, .2))
     wg, W = word("BAY LAND", 2.4, .5, [PINK, LEMON, SKY, ORANGE2, MINT, C(.42, .62, .98), LILAC], glow=.92); st.add(wg, (0, 11.2, 0))
     for x in np.linspace(-(PX - 1.8), PX - 1.8, 23): bulb(de, (x, 10.28, .47), .13)
     # 彩虹拱：五条色带（里到外 紫 蓝 绿 黄 红），夜里微亮；外沿一排灯泡
@@ -477,14 +477,14 @@ def stall(seed=0):
     # 摊身：木板竖拼 + 色带裙边 + 台面
     st.box(V(0, 0, 0), (W, .95, D), 0, PLANK_V, ofs(wd, .7), wd)
     st.bevel(V(0, .95, .05), (W + .16, .07, D + .3), 0, FLAT, C(.86, .70, .52), .02)
-    de.box(V(0, .62, D / 2 + .005), (W - .1, .22, .02), 0, FLAT, pal[0], sides=1)
-    de.box(V(0, .04, D / 2 + .01), (W, .1, .02), 0, FLAT, ofs(wd, .45), sides=1)
-    de.box(V(0, .14, D / 2 + .005), (W - .3, .44, .02), 0, FLAT, ofs(pal[1], .9), sides=1)
+    de.box(V(0, .62, D / 2 + .02), (W - .1, .22, .02), 0, FLAT, pal[0], sides=1)
+    de.box(V(0, .04, D / 2 + .02), (W, .1, .02), 0, FLAT, ofs(wd, .45), sides=1)
+    de.box(V(0, .14, D / 2 + .02), (W - .3, .44, .02), 0, FLAT, ofs(pal[1], .9), sides=1)
     if skirt:
-        fw = min(1.5, .36 * atlas.aspect(skirt)); atlas.put(de, skirt, V(-fw / 2, .18, D / 2 + .03), V(1, 0, 0), V(0, 0, 1), w=fw, h=.36, e=.2)
-        for sx in (-1, 1): de.box(V(sx * (fw / 2 + .5), .2, D / 2 + .02), (.5, .32, .02), 0, FLAT, ofs(pal[0], .95), sides=1)
+        fw = min(1.5, .36 * atlas.aspect(skirt)); atlas.put(de, skirt, V(-fw / 2, .18, D / 2 + .06), V(1, 0, 0), V(0, 0, 1), w=fw, h=.36, e=.2)
+        for sx in (-1, 1): de.box(V(sx * (fw / 2 + .5), .2, D / 2 + .05), (.5, .32, .02), 0, FLAT, ofs(pal[0], .95), sides=1)
     else:
-        for k in range(5): de.box(V(-1.2 + k * .6, .2, D / 2 + .02), (.36, .32, .02), 0, FLAT, [pal[0], ofs(pal[1], .85)][k % 2], sides=1)
+        for k in range(5): de.box(V(-1.2 + k * .6, .2, D / 2 + .05), (.36, .32, .02), 0, FLAT, [pal[0], ofs(pal[1], .85)][k % 2], sides=1)
     # 四根柱 + 帐篷（两坡条纹，前坡长、伸出台面）
     for x in (-W / 2 + .06, W / 2 - .06):
         for z in (D / 2 + .2, -D / 2 + .05): st.beam(V(x, 1.0, z), V(x, 2.35 + (.1 if z < 0 else 0), z), .07, .07, FLAT, C(.55, .38, .26))
@@ -502,8 +502,8 @@ def stall(seed=0):
         xa = x0 + i * dx / 2; xb = xa + dx / 2; c = pal[(i // 2) % 2]; y, z = front[0], front[1]
         for nz, cc in ((1, ofs(c, .92)), (-1, ofs(c, .6))): de.slab(V(xa, y, z), V(xb, y, z), V(xb, y - .22, z), V(xa, y - .14 - .12 * (i % 2 == 0), z), FLAT, cc, n=V(0, 0, nz))
     # 招牌：屋脊前立一块，暖光
-    de.bevel(V(0, 2.62, .5), (1.9, .55, .08), -0.0, FLAT, NAVY, .02); de.face(V(-.88, 2.66, .55), V(1, 0, 0), 1.76, .47, V(0, 0, 1), FLAT, lit(C(.99, .92, .74), .7), lit(C(.99, .92, .74), .7))
-    wg, _ = word(name, .3, .04, [pal[0] if seed % 5 != 2 else CORAL], glow=.55); de.add(wg, (0, 2.74, .58))
+    de.bevel(V(0, 2.62, .5), (1.9, .55, .08), -0.0, FLAT, NAVY, .02); de.face(V(-.88, 2.66, .57), V(1, 0, 0), 1.76, .47, V(0, 0, 1), FLAT, lit(C(.99, .92, .74), .7), lit(C(.99, .92, .74), .7))
+    wg, _ = word(name, .3, .04, [pal[0] if seed % 5 != 2 else CORAL], glow=.55); de.add(wg, (0, 2.74, .60))
     # 灯笼：檐下一排红纸灯笼（亮）
     for i, x in enumerate(np.linspace(-1.2, 1.2, 4)):
         y, z = 1.86, 1.25; de.beam(V(x, front[0] - .05, z), V(x, y + .34, z), .015, .015, FLAT, BLACK)

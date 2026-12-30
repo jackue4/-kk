@@ -17,6 +17,8 @@ extends CanvasLayer
 ##   · 动效：拾取卡一张张从右边滑进来、获得提示从右边滑进来再往右上斜着收走、提示条从侧面滑进来、播报大字一个个砸下来、储物袋弹出 + 格子依次冒出来
 ## 故意不写 class_name：用 preload 引用。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const SfxLib := preload("res://scripts/sfx.gd")
 const Data := preload("res://scripts/raid_data.gd")
 const Items := preload("res://scripts/raid_items.gd")
@@ -32,9 +34,11 @@ const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
 const HKN := preload("res://scripts/vivid/hud_kit_raid_nodes.gd")
 const AreaToast := preload("res://scripts/vivid/area_toast.gd")      # 2026-12-16 地名提示
 const BossTitle := preload("res://scripts/vivid/boss_title.gd")      # 2026-12-17 遇到首领：屏幕正中的立体大字
-const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")      # 2026-11-26 上古传承：材料名 / 碎片名 / 传承名
+const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")      # 2026-11-26 上古传承：传承名 / 品阶色
 const ItemView := preload("res://scripts/item_view.gd")
 const Minimap := preload("res://scripts/minimap.gd")
+const ScanButton := preload("res://scripts/worldmap/scan_button.gd")
+const PkPage := preload("res://scripts/perf_kit/pk_page.gd")
 const Prog := preload("res://scripts/progression.gd")
 const FjWorld := preload("res://scripts/fajue/fj_world.gd")      # 2026-12-01 法诀的功法：结算页的一两行
 const FjStore := preload("res://scripts/fajue/fj_store.gd")
@@ -47,6 +51,7 @@ const LOOT_RIGHT := 230.0      # 卡片那一列离屏幕右边缘多远（2026-
 ## 触屏：整列在右下角那簇战斗按钮的左边（touch_controls.gd 里最靠左的「诀」左缘在 -446、「罡」右缘在 -470）
 const LOOT_RIGHT_TOUCH := 470.0
 const LOOT_TOP_TOUCH := 270.0  # 触屏：卡片从这儿往下排（上面是空战目标面板，hud.gd 的 _tgt）
+const LOOT_HOLD := 800         # 按着一张卡时重排最多等多少毫秒
 ## 储物袋面板的尺寸（1600×900 的界面单位）
 ## 2026-11-23 用户说手机上看不清：格子改成「大图标 + 一行名字」的方格（item_view.gd 的 tile），字号整体加大
 const BAG_SLOT := Vector2(150, 122)    # 背包方格：6 列 2 行
@@ -77,6 +82,7 @@ var _prog_bg: Control          # 读条（slim_bar.gd）：撤离 / 搜点 / 开
 var _prog_lab: Label           # 读条上面左边：在做什么（白字墨描边，没有底签）
 var _prog_pct: Label           # 读条上面右边：百分比
 var _panel: PanelContainer
+var _pg: PkPage = null         # PF-182：面板画好存成一张图，没变化就只贴图（兼容渲染器才有）
 var _dim: ColorRect            # 面板开着时压在后面的一层墨：把场景和别的界面压暗，点它 = 关闭
 var _plate: Control            # 底部正中的玩家状态条（hud.gd 建的）
 var _grid: GridContainer
@@ -106,12 +112,13 @@ var _toast_push := 0.0         # 提示条给地名让开多少
 var _ban_under := 0.0          # 播报起的时候地名还亮着：这一条排到地名下面（整条放完前不变，免得半路往上跳）
 var _info_bg: Control          # 右上角信息牌（hud_kit_raid_nodes.InfoCard）
 var minimap: Control
+var _scan_btn: Control
 var _loot_wrap: VBoxContainer   # 拾取卡片那一列（滚动容器 + 底下一行提示）
 var _loot_scroll: ScrollContainer
 var _loot_box: VBoxContainer    # 卡片本身
 var _loot_hint: Label
-var _loot_sig := ""
-var _loot_seen := {}            # 已经露过面的拾取卡（同一件不再滑进来一遍）
+var _loot_ms := -LOOT_HOLD     # 按下一张卡的时刻
+var _loot_seen := {}            # 正列着的拾取卡（重排时不再滑进来一遍）
 var _t_total := 0.0             # 这一局禁地一共多长（信息牌分段条按它分 10 格）
 
 
@@ -179,7 +186,7 @@ func _ready() -> void:
 	if _plate != null:
 		_plate.set("raid", mgr)
 	minimap = Minimap.new()
-	minimap.set("big_tag", touch)
+	minimap.set("touch", touch)
 	minimap.mgr = mgr
 	minimap.font = font
 	_root.add_child(minimap)
@@ -195,40 +202,23 @@ func _ready() -> void:
 	_bag_btn = UiStyle.round_icon_button("bag")
 	_bag_btn.pressed.connect(toggle_bag)
 	_root.add_child(_bag_btn)
+	# 神识一扫：2026-12-28 从小地图上拆出来的单独一颗（小地图现在点开世界地图）
+	_scan_btn = ScanButton.new(SIDE_BTN)
+	_scan_btn.set("mgr", mgr)
+	_root.add_child(_scan_btn)
 	# 触屏：手指按在这几块上时，触屏操作层（touch_controls.gd）不把它当成转镜头
 	for c: Control in [_bag_btn, minimap]:
 		c.add_to_group("touch_ui")
-	# 拾取面板：走近掉落物时出现在画面中下方
-	_loot_wrap = VBoxContainer.new()
-	_loot_wrap.add_theme_constant_override("separation", 4)
-	_loot_wrap.visible = false
-	_loot_wrap.add_to_group("touch_ui")
-	_root.add_child(_loot_wrap)
-	_loot_scroll = ScrollContainer.new()
-	_loot_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_loot_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER    # 不画滚动条（底下有「上下滑动」的字）
-	_loot_scroll.scroll_deadzone = 8
-	_loot_wrap.add_child(_loot_scroll)
-	_loot_box = VBoxContainer.new()
-	_loot_box.add_theme_constant_override("separation", 6)
-	_loot_scroll.add_child(_loot_box)
-	_loot_hint = _tag_label("", 16, VK.LIME, VK.WHITE, true)
-	_loot_hint.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_loot_wrap.add_child(_loot_hint)
+	_build_loot()
 	# 2026-12-02 法诀在大世界里也能开（用户：「法诀的入口，在大世界内也需要打开，让玩家动态的配置技能以应对不同的战斗方式」）：
 	# 背包下面一颗小一号的圆钮 + 键盘 U；按等级开放（Unl「fajue」）没开放就不露。12-08 起和背包钮同一身（深色圆片 + vk_icons 的法诀图标）
 	if ResourceLoader.exists(FJ_PAGE):
-		_fj_btn = UiStyle.round_icon_button("fajue", FJ_BTN_D)
+		_fj_btn = UiStyle.round_icon_button("fajue", SIDE_BTN)
 		_fj_btn.pressed.connect(open_fajue)
 		_fj_btn.add_to_group("touch_ui")
 		_fj_btn.visible = false
 		_root.add_child(_fj_btn)
-	for a: Array in [["pickup", KEY_T], ["fajue_page", KEY_U]]:
-		if not InputMap.has_action(str(a[0])):
-			InputMap.add_action(str(a[0]))
-			var ev := InputEventKey.new()
-			ev.physical_keycode = a[1]
-			InputMap.action_add_event(str(a[0]), ev)
+	_key_action("fajue_page", KEY_U)
 
 	# 屏幕顶部正中的播报（击败 / 禁制……；首领现身 2026-12-17 起走 boss_card）：墨色斜带擦进来、大字一个个砸下来
 	# 2026-12-08 用户：「boss出现的toast没有放在顶部的位置」——原来在画面三分之一高处，和进区域的题名挤在一起；
@@ -335,7 +325,7 @@ func _small_btn(text: String, w := 150.0, primary := false, icon := "") -> Butto
 
 ## 储物袋面板（按手机横屏排的：宽而矮，不盖住上面的玩家牌 / 小地图）。2026-12-08 起是「亮」的一页（STYLE.md 的背包参考）：
 ##   场景压暗一层（点暗处 = 关）+ 白卡片面板（左蓝粉双色条、右上切角、硬投影），打开时弹出来、格子依次冒出来
-##   题头：黑底斜角题签「储物袋」（打开时黄绿色块擦过）+ 英文小字 + 格数 / 灵石 + 「整理」「关闭」（关闭在右上角，拇指够得着）
+##   题头：黑底斜角题签「储物袋」（打开时黄绿色块擦过）+ 英文小字 + 格数 / 信用点 + 「整理」「关闭」（关闭在右上角，拇指够得着）
 ##   中间：左边背包方格（6 列 2 行，淡彩品阶卡：大图标 + 名字）和它下面一排储物戒；中间一列佩戴的法宝（3 件，和左边等高）；
 ##         右边详情栏：大图标 + 名字 + 品阶 / 种类签 + 说明 + 价值 + 能做的事（竖排的大按钮，拇指在右边够得着）
 ## 按钮高 62、格子一百多像素；整块的大小和位置见 _place_panel
@@ -359,16 +349,13 @@ func _build_panel() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	v.add_child(head)
-	# 黑底斜角题签（「▌储物袋 //」：蓝竖条 + 粉 / 黄绿两道斜块）
+	# 黑底斜角题签（「▌背包 //」：蓝竖条 + 粉 / 黄绿两道斜块）
 	_head_tab = Control.new()
 	_head_tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_head_tab.custom_minimum_size = Vector2(VK.text_w(VK.title(), "储物袋", 32) + 46.0 + 54.0 * VK.SKEW + 54.0 * 0.62, 54.0)
+	_head_tab.custom_minimum_size = Vector2(VK.text_w(VK.title(), "背包", 32) + 46.0 + 54.0 * VK.SKEW + 54.0 * 0.62, 54.0)
 	_head_tab.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_head_tab.draw.connect(func() -> void: VK.head_tab(_head_tab, Vector2.ZERO, "储物袋", 32, 54.0))
+	_head_tab.draw.connect(func() -> void: VK.head_tab(_head_tab, Vector2.ZERO, "背包", 32, 54.0))
 	head.add_child(_head_tab)
-	var eng := VK.label("INVENTORY // RAID", 15, VK.MUTE, true)
-	eng.size_flags_vertical = Control.SIZE_SHRINK_END
-	head.add_child(eng)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -421,6 +408,7 @@ func _build_panel() -> void:
 	_gear_row.add_theme_constant_override("separation", 6)
 	mid.add_child(_gear_row)
 	body.add_child(_build_detail())
+	_pg = PkPage.wrap(_panel, 10.0) as PkPage
 
 
 ## 右侧详情栏：淡灰蓝底的切角卡（和白面板分开一层）
@@ -510,9 +498,18 @@ func _place_panel(vs: Vector2) -> void:
 		kk = k * lerpf(0.92, 1.0, HK.out_back(e, 2.4))
 		dy = 26.0 * (1.0 - HK.out_cubic(e))
 		a = clampf(_open_t / 0.12, 0.0, 1.0)
-	_panel.scale = Vector2(kk, kk)
-	_panel.position = ((vs - ps * kk) * 0.5 + Vector2(0.0, dy)).round()
-	_panel.modulate.a = a
+	var at := ((vs - ps * kk) * 0.5 + Vector2(0.0, dy)).round()
+	if _pg != null and _pg.lite:
+		# 弱显卡：面板直接摆在最后的位置，弹出来那一下只动贴图
+		var rest := ((vs - ps * k) * 0.5).round()
+		_panel.scale = Vector2(k, k)
+		_panel.position = rest
+		_pg.move = Transform2D(0.0, Vector2(kk, kk) / k, 0.0, at - rest * (kk / k))
+		_pg.fade = a
+	else:
+		_panel.scale = Vector2(kk, kk)
+		_panel.position = at
+		_panel.modulate.a = a
 	_dim.modulate.a = clampf(_open_t / 0.18, 0.0, 1.0) if _open_t >= 0.0 else 1.0
 
 
@@ -531,14 +528,18 @@ func _unhandled_input(e: InputEvent) -> void:
 
 # ---------- 2026-12-02 局内开法诀页 ----------
 const FJ_PAGE := "res://scripts/fajue/fj_page.gd"
-const FJ_BTN_D := 72.0
+const SIDE_BTN := 66.0           # 背包钮下面那几颗小一号的（神识、法诀）：三颗竖着排，正好和小地图一样高
 var _fj_btn: Button = null
 var _fj_open: Control = null
 
 
+var _unl: GDScript = null      # 每帧要问，脚本拿着，不再每次查资源
+
+
 func _fj_ok() -> bool:
-	var Unl: GDScript = load("res://scripts/unlocks.gd") as GDScript if ResourceLoader.exists("res://scripts/unlocks.gd") else null
-	if Unl != null and not bool(Unl.call("has", "fajue")):
+	if _unl == null and ResourceLoader.exists("res://scripts/unlocks.gd"):
+		_unl = load("res://scripts/unlocks.gd") as GDScript
+	if _unl != null and not bool(_unl.call("has", "fajue")):
 		return false
 	var pl: Variant = mgr.get("player")
 	return bool(mgr.get("running")) and pl != null and is_instance_valid(pl) and not bool((pl as Node).get("dead")) and (pl as Node).get("fajue") != null
@@ -568,18 +569,66 @@ func open_fajue() -> void:
 		_fj_open.call("_say", "联机中：世界不会暂停，小心身边")
 
 
-## 附近的掉落物 → 屏幕右侧（离右边缘留出两百来像素）一列窄卡片（图标 + 名字，名字长了折行），一件一张，点一下就拾取。
+static func _key_action(act: String, key: Key) -> void:
+	if not InputMap.has_action(act):
+		InputMap.add_action(act)
+		var ev := InputEventKey.new()
+		ev.physical_keycode = key
+		InputMap.action_add_event(act, ev)
+
+
+## 拾取卡那一列的架子（联机的 net_v2/raid_bag.gd 也用）
+func _build_loot() -> void:
+	_loot_wrap = VBoxContainer.new()
+	_loot_wrap.add_theme_constant_override("separation", 4)
+	_loot_wrap.visible = false
+	_loot_wrap.add_to_group("touch_ui")
+	_root.add_child(_loot_wrap)
+	_loot_scroll = ScrollContainer.new()
+	_loot_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_loot_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER    # 不画滚动条（底下有「上下滑动」的字）
+	_loot_scroll.scroll_deadzone = 8
+	_loot_wrap.add_child(_loot_scroll)
+	_loot_box = VBoxContainer.new()
+	_loot_box.add_theme_constant_override("separation", 6)
+	_loot_scroll.add_child(_loot_box)
+	_loot_hint = _tag_label("", 16, VK.LIME, VK.WHITE, true)
+	_loot_hint.add_theme_stylebox_override("normal", VK.sbox({"fill": VK.GLASS, "skew": HK.K, "margin_h": 16.0, "margin_v": 3.0}))      # 和拾取卡同一身：素的黑胶囊
+	_loot_hint.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var hint_box := MarginContainer.new()      # 电脑左边有一条键位圆点的位置：提示对着胶囊居中，不对着整列
+	hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_box.add_theme_constant_override("margin_left", 0 if touch else int(ItemView.LootCard.KEY_W))
+	hint_box.add_child(_loot_hint)
+	_loot_wrap.add_child(hint_box)
+	_key_action("pickup", KEY_T)
+
+
+## 屏幕右侧偏里（触屏：右下角那簇战斗按钮的左边，不压按钮）
+func _place_loot(vs: Vector2) -> void:
+	_loot_wrap.reset_size()
+	if touch:
+		_loot_wrap.position = Vector2(roundf(vs.x - LOOT_RIGHT_TOUCH - _loot_wrap.size.x), LOOT_TOP_TOUCH)
+	else:
+		_loot_wrap.position = Vector2(roundf(vs.x - LOOT_RIGHT - _loot_wrap.size.x), roundf(vs.y * 0.31))      # 四张 + 提示要停在右下「兵器」那行上面
+
+
+## 附近的掉落物 → 屏幕右侧（离右边缘留出两百来像素）一列窄卡片，同样的并成一张写 ×N（12-29），点一下整叠拾取。
 ## 箱子里的东西也拆成一张张卡片（每件单拿；联机共享的箱子点哪张都是整箱向房主申请）。
-## 卡片放在一个滚动容器里，最多露出 LOOT_SHOW 张，多的上下滑动看；超过时底下写「共 N 件 · 上下滑动」。
+## 卡片放在一个滚动容器里，最多露出 LOOT_SHOW 张，多的上下滑动看；超过时底下写「共 N 种 · 上下滑动」。
 func _card_size() -> Vector2:
-	# 触屏：2026-11-20 收窄到 150×72 之后用户在手机上嫌太小（2026-11-23），放大一号：图标 58、名字 21 号字（item_view.gd 的 card）。
-	# 2026-12-08 换成深色斜卡后左边多了品阶色条 + 图标斜底、底下多一枚品阶签：再宽一点
-	# 触屏高度压回 84：三张 + 底下的「上下滑动」签要落在「觉」钮的上沿之上（LOOT_TOP_TOUCH 上面是空战目标面板，没法往上挪）
-	return Vector2(226, 84) if touch else Vector2(208, 76)
+	# 2026-12-29 黑胶囊（item_view.gd 的 LootCard）：四周各含 4 像素暗边；电脑左边另有 38 给键位圆点。
+	# 触屏别再加高：三张 + 底下的「上下滑动」签要落在战斗按钮的上沿之上（LOOT_TOP_TOUCH 上面是空战目标面板，没法往上挪）；
+	# 也别收窄，2026-11-23 用户在手机上嫌过小
+	return Vector2(252, 80) if touch else Vector2(276, 70)
 
 
 func _loot_show() -> int:
 	return LOOT_SHOW_TOUCH if touch else LOOT_SHOW
+
+
+## 手指正按着一张卡：这会儿重排会把按着的那张换掉，走着点就点空了，松手再排。松开丢了的话最多等 LOOT_HOLD 毫秒
+func _loot_held() -> bool:
+	return Time.get_ticks_msec() - _loot_ms < LOOT_HOLD
 
 
 func _rebuild_loot() -> void:
@@ -587,26 +636,30 @@ func _rebuild_loot() -> void:
 		_loot_box.remove_child(c)      # 立刻拿掉（只 queue_free 的话这一帧量出来的高度还是旧的）
 		c.queue_free()
 	var size := _card_size()
-	var es: Array = mgr.loot_entries()
+	var es: Array = mgr.loot_stacks()
 	var fresh := 0
+	var seen := {}
 	for i in es.size():
-		var e: Array = es[i]
-		# 头一回露面的卡从右边滑进来（一张张错开 0.05 秒）；已经在列表里的（列表因为捡走一件重排）直接在位
-		var key := "%d:%d:%s" % [(e[0] as Object).get_instance_id() if e[0] is Object else 0, int(e[1]), str((e[2] as Dictionary).get("name", ""))]
+		var e: Dictionary = es[i]
+		# 头一回露面的卡从右边滑进来（一张张错开 0.05 秒）；已经在列表里的（捡走一件重排、又多了一件同样的）直接在位
+		var key := str(e["key"])
+		seen[key] = true
 		var delay := -1.0
 		if not _loot_seen.has(key):
-			_loot_seen[key] = true
 			delay = 0.05 * float(fresh)
 			fresh += 1
-		var card := ItemView.card(e[2], size, "T" if i == 0 and not touch else "", delay)
+		var card := ItemView.card(e["item"], size, "T" if i == 0 and not touch else "", delay, not touch, int(e["n"]), int(e["worth"]))
 		card.mouse_filter = Control.MOUSE_FILTER_PASS      # 按在卡片上拖也能滚动（滚动容器要收到拖动）
-		card.pressed.connect(Callable(mgr, "pick_up").bind(e[0], int(e[1])))
+		card.button_down.connect(func() -> void: _loot_ms = Time.get_ticks_msec())
+		card.button_up.connect(func() -> void: _loot_ms = -LOOT_HOLD)
+		card.pressed.connect(Callable(mgr, "pick_stack").bind(e["parts"]))
 		_loot_box.add_child(card)
+	_loot_seen = seen
 	var n := es.size()
 	var gap := float(_loot_box.get_theme_constant("separation"))
 	_loot_scroll.custom_minimum_size = Vector2(size.x, float(mini(n, _loot_show())) * (size.y + gap) - gap)
 	_loot_hint.visible = n > _loot_show()
-	_loot_hint.text = "共 %d 件 · 上下滑动" % n
+	_loot_hint.text = "共 %d 种 · 上下滑动" % n
 
 
 func toggle_bag() -> void:
@@ -616,8 +669,10 @@ func toggle_bag() -> void:
 	if _panel.visible:
 		# 打开：面板弹出来、格子依次冒出来、题签黄绿色块擦过
 		_open_t = 0.0
-		_cascade = true
-		VKFx.wipe(_head_tab, VK.LIME, 0.08, 0.4)
+		# 弱显卡：这两样每动一下都要把整页重画一遍，只留整块弹出来
+		_cascade = _pg == null or not _pg.lite
+		if _cascade:
+			VKFx.wipe(_head_tab, VK.LIME, 0.08, 0.4)
 	else:
 		_open_t = -1.0
 	if not touch:
@@ -725,7 +780,7 @@ func _rebuild_grid() -> void:
 	if it_sel.is_empty():
 		_det_name.text = "未选中"
 		_det_name.add_theme_color_override("font_color", Color(VK.INK, 0.3))
-		_detail.text = "点一件看看能做什么。未鉴定的装备陨落会丢。"
+		_detail.text = "点一件看看能做什么。没鉴定的装备，倒下会丢。"
 		_detail.add_theme_color_override("font_color", VK.SOFT)
 		_det_val.text = ""
 	else:
@@ -741,7 +796,7 @@ func _rebuild_grid() -> void:
 			_det_tags.add_child(_tag_label(where_tag, 18, VK.BLUE))
 		_detail.text = Items.desc(it_sel)
 		_detail.add_theme_color_override("font_color", VK.SOFT)
-		_det_val.text = "值 %s 灵石" % Prog.short_num(float(it_sel.get("value", 0)))
+		_det_val.text = "值 %s 信用点" % Prog.short_num(float(it_sel.get("value", 0)))
 		if was.is_empty() or str(was.get("name", "")) != str(it_sel.get("name", "")):
 			VKFx.pop(_det_icon, 1.14)
 	# 能做的事：主操作（使用 / 佩戴）一整条粉色大按钮，其余两颗并排（白底）；只有一件事（取下 / 取回）就一整条蓝色
@@ -771,6 +826,15 @@ func _rebuild_grid() -> void:
 			var sb: Button = VKButton.make(str(ACT_NAMES.get(a2, a2)), w2, 62.0, "white", 21)
 			sb.pressed.connect(_act.bind(a2))
 			row.add_child(sb)
+	if _pg != null:
+		if _pg.lite:
+			# 高品阶格子的扫光每帧都要求重画，开着的话整页永远静不下来；停在没有光的那一段
+			for b: Control in tiles:
+				if b.is_processing():
+					b.set_process(false)
+					b.set("_t", 1.0)
+		_pg.watch()
+		_pg.mark()
 
 
 ## 背包 / 法宝 / 储物戒 / 选中 有变化才重建
@@ -809,7 +873,7 @@ func _push_strip(text: String, col: Color, tex: Texture2D) -> void:
 		_toasts.get_child(0).queue_free()
 
 
-## 2026-11-26 上古传承：带图标的一行提示（拾到启灵材料 / 传承碎片：raid_manager._inh_book）。图标照拾取卡片那样取（Items.icon_name → UiStyle.icon）
+## 2026-11-26 上古传承：带图标的一行提示（传承熟练升级：raid_manager._inh_lv_watch）。图标照拾取卡片那样取（Items.icon_name → UiStyle.icon）
 ## icon = 图（Texture2D）或物品（Dictionary：照拾取卡片取图）
 func toast_icon(text: String, col: Color, icon: Variant) -> void:
 	var tex: Texture2D = icon as Texture2D if icon is Texture2D else (UiStyle.icon(Items.icon_name(icon)) if icon is Dictionary else null)
@@ -819,14 +883,13 @@ func toast_icon(text: String, col: Color, icon: Variant) -> void:
 # ---------- 右上角提示队列：击败 / 获得（2026-12-09） ----------
 ## 用户：「击败敌人，跟资源获取的提示，改为右上角显示，用富文本+icon的形式显示，不要底图，排成对列，显示完依次向上移动消失」。
 ## 原来顶部正中的「获得」深色卡（loot_feed_row.gd）和侧面那条「击败 X」深色条都改进这一列（notify_feed.gd）。
-## 同一种东西亮着时再拿到：并成一条、×N 跳一下；传承碎片各阶并一条（只有一阶「玄阶碎片 ×2」，混了「传承碎片 +7（灵 ×2 · 凡 ×5）」）。
+## 同一种东西亮着时再拿到：并成一条、×N 跳一下。
 const NoteFeed := preload("res://scripts/vivid/notify_feed.gd")
 const NOTE_CAP := 6
 const NOTE_CAP_TOUCH := 4
 const NOTE_RIGHT_TOUCH := 244.0      # 手机：提示队列 / 提示条的右沿离屏幕右边多远（让开 touch_controls 的「阵」-230 和「飞」-126）
 var _note: Control
 var n_feed := 0                # 自检用：「获得」一共起过几条（合并的不算）
-var _shard_acc := {"tiers": [0, 0, 0, 0, 0]}      # 正亮着的那条碎片里各阶多少
 
 
 static func _hex(c: Color) -> String:
@@ -840,36 +903,12 @@ func feed(it: Dictionary, n := 1) -> void:
 	var nm := str(it.get("name", ""))
 	var tier := clampi(int(it.get("tier", 0)), 0, 4)
 	var kind := str(it.get("kind", ""))
-	n = maxi(n, maxi(int(it.get("n", 1)), 1) if kind.begins_with("inh_") else n)
-	var col: Color = Data.TIER_COLORS[tier]
-	if kind == InhDefs.KIND_SHARD:
-		col = InhDefs.shard_col(tier)
-	elif kind == InhDefs.KIND_MAT:
-		col = InhDefs.mat_col(str(it.get("id", "")))
-	var ncol := _hex(VK.WHITE if tier < 1 else HK.vivid(col))
+	var col: Color = InhDefs.tier_col(tier) if kind == InhDefs.KIND_COPY else VK.q_col(tier).lightened(0.3)      # 压在街景上，提亮一档才读得清
+	var ncol := _hex(VK.WHITE if tier < 1 else col)
 	var head := "[color=%s]获得[/color] " % _hex(VK.LIME)
 	var key := "%s|%d" % [nm, tier]
-	var mk: Callable
-	if kind == InhDefs.KIND_SHARD:
-		key = "inh_shard"
-		if not bool(_note.call("has_live", key)):
-			_shard_acc = {"tiers": [0, 0, 0, 0, 0]}
-		var acc := _shard_acc
-		(acc["tiers"] as Array)[tier] = int((acc["tiers"] as Array)[tier]) + n
-		mk = func(k: int) -> String:
-			var ts: Array = acc["tiers"]
-			var parts: Array = []
-			var only := -1
-			for t in range(ts.size() - 1, -1, -1):
-				if int(ts[t]) > 0:
-					parts.append("%s ×%d" % [str(InhDefs.TIERS[t]["short"]), int(ts[t])])
-					only = t if parts.size() == 1 else -2
-			if only >= 0:
-				return head + "[b][color=%s]%s[/color][/b] [color=%s][b]×%d[/b][/color]" % [_hex(HK.vivid(InhDefs.shard_col(only))), InhDefs.shard_name(only), _hex(VK.YELLOW), k]
-			return head + "[b][color=%s]%s[/color][/b] [color=%s][b]+%d[/b][/color] [color=#ffffffd0]（%s）[/color]" % [ncol, InhDefs.shard_name(), _hex(VK.YELLOW), k, " · ".join(parts)]
-	else:
-		mk = func(k: int) -> String:
-			return head + "[b][color=%s]%s[/color][/b] [color=%s][b]×%d[/b][/color]" % [ncol, nm, _hex(VK.YELLOW), k]
+	var mk := func(k: int) -> String:
+		return head + "[b][color=%s]%s[/color][/b] [color=%s][b]×%d[/b][/color]" % [ncol, nm, _hex(VK.YELLOW), k]
 	var c0 := int(_note.get("n_pushed"))
 	_note.call("push", key, mk, n, UiStyle.icon(Items.icon_name(it)))
 	n_feed += int(_note.get("n_pushed")) - c0
@@ -890,7 +929,8 @@ func note(bb: String, icon: Variant = "chest", col := VK.YELLOW) -> void:
 
 ## 左上角那块占到哪：[右沿 x, 下沿 y] = 小地图 + 右边那列背包 / 法诀按钮（2026-12-10 起电脑 / 手机一样，玩家牌在底部正中）
 func _tl_block() -> Vector2:
-	return Vector2(_bag_btn.position.x + UiStyle.CORNER_BTN, minimap.position.y + minimap.size.y)
+	var side := _bag_btn.position + Vector2(0.0, UiStyle.CORNER_BTN + 2.0 * (SIDE_BTN + 4.0))
+	return Vector2(_bag_btn.position.x + UiStyle.CORNER_BTN, maxf(minimap.position.y + minimap.size.y, side.y))
 
 
 ## 顶部播报的位置：上沿贴屏幕顶（有首领血条就排在血条下面），左右不压玩家牌 / 心得签 / 小地图；
@@ -925,8 +965,8 @@ func _place_banner(vs: Vector2) -> void:
 	_banner.set("x_hi", hi)
 
 
-## 2026-11-26 上古传承：结算页的一两行（熟练经验 + 材料 / 碎片；身死写保住了多少、失落多少）。inh = raid_manager._inh_settle 的返回
-func _inh_lines(v: VBoxContainer, inh: Dictionary, success: bool) -> void:
+## 2026-11-26 上古传承：结算页的一行熟练经验。inh = raid_manager._inh_settle 的返回
+func _inh_lines(v: VBoxContainer, inh: Dictionary) -> void:
 	if inh.is_empty():
 		return
 	var ex: Dictionary = inh.get("exp", {})
@@ -937,37 +977,13 @@ func _inh_lines(v: VBoxContainer, inh: Dictionary, success: bool) -> void:
 		var lv1 := int(ex.get("lv1", 0))
 		var t := "传承「%s」熟练 +%d" % [InhDefs.name_of(eid), roundi(ev)]
 		if lv1 > lv0:
-			t += "，Lv%d → Lv%d" % [lv0, lv1]
+			t += "，%d 级 → %d 级" % [lv0, lv1]
 			var un: Array = []
 			for i: Variant in ex.get("unlocked", []):
 				un.append(str(InhDefs.skill_row(eid, int(i)).get("name", "")))
 			if not un.is_empty():
 				t += "，解锁 %s" % "、".join(un)
 		v.add_child(_mk_ink(t, _fs(20), VK.BLUE))
-	var got: Array = _inh_parts(inh.get("mats", {}), inh.get("shards", []))
-	var lost: Array = _inh_parts(inh.get("lost_mats", {}), inh.get("lost_shards", []))
-	if not got.is_empty():
-		v.add_child(_mk_ink(("传承材料 " if success else "传承材料保住一半 ") + "　".join(got), _fs(19), VStyle.TEXT_INK if success else VStyle.JADE))
-	if not lost.is_empty():
-		v.add_child(_mk_ink("失落 " + "　".join(lost), _fs(18), VK.PINK_D))
-
-
-static func _inh_parts(mats: Variant, shards: Variant) -> Array:
-	var out: Array = []
-	if mats is Dictionary:
-		for mk: Array in InhDefs.MATS:
-			var n := int((mats as Dictionary).get(mk[0], 0))
-			if n > 0:
-				out.append("%s ×%d" % [mk[1], n])
-	# §十八：碎片分五阶 [凡, 灵, 玄, 天, 神]，各写一项「玄阶碎片 ×2」；int（老格式）写成总称
-	if shards is Array:
-		for t in mini((shards as Array).size(), InhDefs.TIERS.size()):
-			var n3 := int((shards as Array)[t])
-			if n3 > 0:
-				out.append("%s ×%d" % [InhDefs.shard_name(t), n3])
-	elif (shards is int or shards is float) and int(shards) > 0:
-		out.append("%s ×%d" % [InhDefs.shard_name(), int(shards)])
-	return out
 
 
 ## 结算页上的正文字号：手机上至少 21（STYLE.md 第 5 节）
@@ -1008,25 +1024,21 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	_result.add_child(v)
-	# 题头：英文小字 + 黑色斜题签（字等排好版再一个个砸上去）+ 一枚粉色「陨」签
-	var eng := _mk_ink("RAID // K.O.", 16, VK.MUTE)
-	eng.add_theme_font_override("font", VK.title())
-	v.add_child(eng)
+	# 题头：黑色斜题签（字等排好版再一个个砸上去）+ 一枚红色「倒」签
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	v.add_child(head)
 	var tfs := 74
-	var tw := VK.text_w(VK.title(), "身死道消", tfs)
+	var tw := VK.text_w(VK.title(), "下次一定", tfs)
 	var tag := Control.new()
 	tag.custom_minimum_size = Vector2(tw + 110.0, float(tfs) * 1.3)
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tag.draw.connect(func() -> void:
 		var pts := VK.para(Rect2(Vector2.ZERO, tag.size))
-		VK.fill(tag, VK.shift(pts, Vector2(8, 9)), VK.PINK)
-		VK.fill(tag, pts, VK.INK)
-		VK.fill_clip(tag, VK.para(Rect2(Vector2(-20, 0), Vector2(tag.size.x + 40.0, 7.0)), 0.0), pts, VK.LIME))
+		VK.fill(tag, VK.shift(pts, Vector2(8, 9)), Color(VK.INK, 0.34))
+		VK.fill(tag, pts, VK.INK))
 	head.add_child(tag)
-	var seal := _tag_label("陨", 40, VK.PINK)
+	var seal := _tag_label("倒", 40, VK.RED)
 	seal.custom_minimum_size = Vector2(76, 70)
 	seal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(seal)
@@ -1035,7 +1047,7 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 	stats.add_theme_constant_override("separation", 10)
 	v.add_child(stats)
 	var st_l: Array = []
-	for sp: Array in [["遗失 %d 件" % items.size(), VK.PINK, VK.WHITE], ["%s 灵石" % Prog.short_num(value), VK.YELLOW, VK.INK], ["击杀 %d" % kills, VK.INK, VK.WHITE]]:
+	for sp: Array in [["遗失 %d 件" % items.size(), VK.RED, VK.WHITE], ["%s 信用点" % Prog.short_num(value), VK.YELLOW, VK.INK], ["击杀 %d" % kills, VK.INK, VK.WHITE]]:
 		var c := _tag_label(str(sp[0]), _fs(22), sp[1], sp[2])
 		stats.add_child(c)
 		st_l.append(c)
@@ -1045,20 +1057,20 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 	## 2026-12-04：杀怪的修为当场就进了存档（raid_manager.add_insight），这里只报本局一共涨了多少（陨落也不丢）
 	var ins := float(extra.get("ins", 0.0))
 	var n0 := v.get_child_count()
-	v.add_child(_mk_ink("背包里的 %d 件（%s 灵石）尽数遗失　击杀 %d" % [items.size(), Prog.short_num(value), kills], _fs(22)))
+	v.add_child(_mk_ink("背包里的 %d 件（%s 信用点）全丢了　击杀 %d" % [items.size(), Prog.short_num(value), kills], _fs(22)))
 	if ins > 0.5:
-		v.add_child(_mk_ink("本局斩妖修为 +%s 已入道基，不随陨落散去" % Prog.short_num(ins), _fs(20), VStyle.JADE))
+		v.add_child(_mk_ink("这局打怪的经验 +%s 已经到手，倒下也不丢" % Prog.short_num(ins), _fs(20), VStyle.JADE))
 	if not lost.is_empty():
 		var names: Array = []
 		for it: Dictionary in lost:
 			names.append(str(it["name"]))
-		v.add_child(_mk_ink("穿着的装备也丢了：%s" % "、".join(names), _fs(20), VK.PINK_D))
+		v.add_child(_mk_ink("穿着的装备也丢了：%s" % "、".join(names), _fs(20), VK.RED))
 	# 2026-12-10 装备：鉴定过的不丢、未鉴定的丢
 	var rs: Dictionary = extra.get("res", {})
 	if int(rs.get("lost_unid", 0)) > 0:
-		v.add_child(_mk_ink("其中 %d 件未鉴定的装备丢了" % int(rs.get("lost_unid", 0)), _fs(20), VK.PINK_D))
+		v.add_child(_mk_ink("其中 %d 件未鉴定的装备丢了" % int(rs.get("lost_unid", 0)), _fs(20), VK.RED))
 	if int(rs.get("kept", 0)) > 0:
-		v.add_child(_mk_ink("%d 件鉴定过的装备已退回仓库" % int(rs.get("kept", 0)), _fs(20), VStyle.JADE))
+		v.add_child(_mk_ink("%d 件鉴定过的装备送回学院了" % int(rs.get("kept", 0)), _fs(20), VStyle.JADE))
 	if not gear_kept_names(extra).is_empty():
 		v.add_child(_mk_ink("穿着的装备都在：%s" % "、".join(gear_kept_names(extra)), _fs(20), VStyle.JADE))
 	if not ring.is_empty():
@@ -1066,10 +1078,10 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 		for it: Dictionary in ring:
 			rn.append(str(it["name"]))
 		v.add_child(_mk_ink("储物戒保住了：%s" % "、".join(rn), _fs(20), VStyle.JADE))
-	_inh_lines(v, extra.get("inh", {}), false)
+	_inh_lines(v, extra.get("inh", {}))
 	FjWorld.result_lines(self, v, extra.get("fj", {}), false)
-	v.add_child(_mk_ink("境界、修为不跌；回洞府重整行囊再来", _fs(18), VK.SOFT))
-	v.add_child(_mk_ink("洞府灵石 %s　· 即将返回试剑大厅…" % Prog.short_num(stash), _fs(18), VK.SOFT))
+	v.add_child(_mk_ink("段位、经验都不掉，回主城收拾好再来", _fs(18), VK.SOFT))
+	v.add_child(_mk_ink("信用点 %s　· 即将返回主城…" % Prog.short_num(stash), _fs(18), VK.SOFT))
 	for i in range(n0, v.get_child_count()):
 		lines.append(v.get_child(i))
 	_result.modulate.a = 0.0
@@ -1090,8 +1102,8 @@ func show_result(success: bool, items: Array, value: int, kills: int, stash: int
 	tw2.tween_property(_result, "position", to, 0.4).set_delay(0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw2.tween_property(_result, "scale", Vector2.ONE, 0.4).set_delay(0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	VKFx.fade_in(_result, 0.12, 0.16)
-	VKFx.wipe(tag, VK.PINK, 0.3, 0.4)
-	VKFx.kinetic(tag, "身死道消", tag.size * 0.5 + Vector2(-4.0, 0.0), tfs, VK.WHITE, VK.INK, 10, 0.09, 0.5, VK.PINK)
+	VKFx.wipe(tag, VK.RED, 0.3, 0.4)
+	VKFx.kinetic(tag, "下次一定", tag.size * 0.5 + Vector2(-4.0, 0.0), tfs, VK.WHITE, VK.INK, 10, 0.09, 0.5, VK.RED)
 	# 印签：容器里的孩子不能用 VKFx.stamp（它往父节点里塞残影，HBox 会把残影也排进去），这里只做放大砸下
 	seal.modulate.a = 0.0
 	var tw3 := VKFx.tween(seal)
@@ -1111,7 +1123,7 @@ func _show_result_fx(items: Array, extra: Dictionary) -> void:
 	fx.set("lv1", int(extra.get("lv", 1)))
 	fx.set("xp1", float(extra.get("xp", 0.0)))
 	fx.set("realm", _my_realm())
-	fx.set("res", result_res(items, extra.get("inh", {}), extra.get("fj", {})))
+	fx.set("res", result_res(items, extra.get("fj", {})))
 	fx.set("lite", touch)
 	if extra.get("pre_img") is Image:
 		fx.set("pre_img", extra["pre_img"])      # 2026-12-14 撤离演出把场景消融掉了：用演出开头拍的那一帧当背景
@@ -1159,8 +1171,8 @@ func wait_result() -> void:
 	await get_tree().create_timer(4.5, true, false, true).timeout
 
 
-## 本局收获，一格一种：背包里带出来的（同名同阶叠起来）、传承材料 / 碎片、功法。[{icon, name, n, col}]
-static func result_res(items: Array, inh: Variant, fj: Variant) -> Array:
+## 本局收获，一格一种：背包里带出来的（同名同阶叠起来）、功法。[{icon, name, n, col}]
+static func result_res(items: Array, fj: Variant) -> Array:
 	var out: Array = []
 	var by := {}
 	for it: Dictionary in items:
@@ -1172,24 +1184,9 @@ static func result_res(items: Array, inh: Variant, fj: Variant) -> Array:
 		var ic := UiStyle.icon(Items.icon_name(it))
 		if ic == null:
 			ic = UiStyle.icon(str(it.get("kind", "")))
-		var e := {"icon": ic, "name": str(it.get("name", "")), "n": 1, "col": Data.TIER_COLORS[tier], "tier": tier}
+		var e := {"icon": ic, "name": str(it.get("name", "")), "n": 1, "col": VK.q_col(tier), "tier": tier}
 		by[key] = e
 		out.append(e)
-	if inh is Dictionary:
-		var mats: Variant = (inh as Dictionary).get("mats", {})
-		if mats is Dictionary:
-			for mk: Array in InhDefs.MATS:
-				var n := int((mats as Dictionary).get(mk[0], 0))
-				if n > 0:
-					out.append({"icon": UiStyle.icon(Items.inh_icon({"kind": InhDefs.KIND_MAT, "id": mk[0]})), "name": str(mk[1]), "n": n,
-							"col": Color(0.96, 0.82, 0.5), "tier": 1})
-		var shards: Variant = (inh as Dictionary).get("shards", [])
-		if shards is Array:
-			for t in mini((shards as Array).size(), InhDefs.TIERS.size()):
-				var n2 := int((shards as Array)[t])
-				if n2 > 0:
-					out.append({"icon": UiStyle.icon(Items.inh_icon({"kind": InhDefs.KIND_SHARD, "tier": t})), "name": InhDefs.shard_name(t), "n": n2,
-							"col": Data.TIER_COLORS[clampi(t, 0, Data.TIER_COLORS.size() - 1)], "tier": t})
 	if fj is Dictionary:
 		var fby := {}
 		for g: Dictionary in ((fj as Dictionary).get("got", []) as Array):
@@ -1199,7 +1196,7 @@ static func result_res(items: Array, inh: Variant, fj: Variant) -> Array:
 				continue
 			var it2 := {"kind": FjWorld.PREFIX + str(g.get("k", "item")), "id": str(g.get("id", ""))}
 			var tt := clampi(int(FjWorld.FjLoot.tier_of(it2)), 0, Data.TIER_COLORS.size() - 1)
-			var e2 := {"icon": UiStyle.icon(FjWorld.icon_name(it2)), "name": FjWorld.FjLoot.name_of(it2), "n": 1, "col": Data.TIER_COLORS[tt], "tier": tt}
+			var e2 := {"icon": UiStyle.icon(FjWorld.icon_name(it2)), "name": FjWorld.FjLoot.name_of(it2), "n": 1, "col": VK.q_col(tt), "tier": tt}
 			fby[key2] = e2
 			out.append(e2)
 	return out
@@ -1247,7 +1244,7 @@ func _tick_ins_chip(dt: float) -> void:
 		_root.add_child(_ins_chip)
 		_root.move_child(_ins_chip, _info_bg.get_index() + 1)
 		# 头一帧几乎透明地把要用到的字排一遍（字形第一次用要现画，别留到第一只怪倒下）
-		_ins_chip.text = "修为 +0123456789.万亿"
+		_ins_chip.text = "经验 +0123456789.万亿"
 		_ins_chip.modulate.a = 0.02
 		_ins_chip.visible = true
 		return
@@ -1262,7 +1259,7 @@ func _tick_ins_chip(dt: float) -> void:
 	# PF-14e：值变了当帧改字（即时），没变不重拼
 	if _pf14e_base or _ins_chip_v != _ins_chip_txt_v:
 		_ins_chip_txt_v = _ins_chip_v
-		_pf14e_txt(_ins_chip, "修为 +%s" % Prog.short_num(maxf(_ins_chip_v, 1.0)))      # 2026-11-23：一万以下整数、往上短写，都走 short_num（最少写 1）
+		_pf14e_txt(_ins_chip, "经验 +%s" % Prog.short_num(maxf(_ins_chip_v, 1.0)))      # 2026-11-23：一万以下整数、往上短写，都走 short_num（最少写 1）
 	var age := 1.1 - _ins_chip_t
 	var sz := _ins_chip.get_minimum_size()
 	_ins_chip.size = sz
@@ -1282,7 +1279,8 @@ func _tick_ins_chip(dt: float) -> void:
 ## 「修为 +N」小签、Boss 名字 / 等级、读条、拾取卡片、背包角标照旧每帧跟（值变了当帧改字，字没变不重设）。
 ## `--pf14e-baseline` 走改前逻辑（每帧拼、每帧赋值），给 _tasks/perf/pf14e_ui_cost.gd 对照。
 const PF14E_TXT_MS := 100
-var _pf14e_base := OS.get_cmdline_user_args().has("--pf14e-baseline")
+# 总开关与单项对照需共用PF-14e 的取值。
+var _pf14e_base := PerfFlags.baseline("PF-14e")
 var _txt_next_ms := 0
 var _ins_chip_txt_v := -1.0    # 「修为 +N」上次写进字里的值（-1 = 下次一定重写）
 var pf14e_us := 0              # 探针读：_process 累计耗时（微秒）
@@ -1314,37 +1312,64 @@ func _refresh_info_text(tleft: float) -> void:
 	## 2026-11-23 数值重构：怪按「区域境界档」走（高一档就是 ×5），信息牌写「妖兽 X期」而不是等级；高过自己的境界就整块朱砂
 	var tag := _here_tag()
 	var danger := tag > _my_realm()
-	var where := "%s · 妖兽 %s级 · 深度 %d%%" % [rname, Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"],
+	var where := "%s · 怪物 %s级 · 深度 %d%%" % [rname, Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"],
 			roundi(float(mgr.here_depth) * 100.0)]
-	var ins_txt := ("本局修为已满 %s" % Prog.short_num(cap)) if ins >= cap - 0.5 else ("本局修为 %s / %s" % [Prog.short_num(ins), Prog.short_num(cap)])
+	var ins_txt := ("本局经验已满 %s" % Prog.short_num(cap)) if ins >= cap - 0.5 else ("本局经验 %s / %s" % [Prog.short_num(ins), Prog.short_num(cap)])
 	var sup_txt := ""
 	if int(mgr.sup_gap) > 0:
-		sup_txt = "　天道压制 修为×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0)      # 2026-11-23：不再压伤害，只剩杀怪修为打折
+		sup_txt = "　段位高太多 经验×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0)      # 2026-11-23：不再压伤害，只剩杀怪修为打折
 	# 2026-11-20 七点之三：传送阵按房间时间轮换，写一下离下次轮换还有多久
 	var rot := int(ceilf(float(mgr.rotation_left())))
 	# 三行，每行都不长（一长纸条就顶到中上方的 Boss 血条和左边的玩家牌）：在哪 / 心得 + 禁地倒计时 / 阵轮转 + 天道压制
 	# 2026-12-01 法诀：身上背着的功法（没入库，死了就掉）跟在第三行后面
 	var fj_n := FjStore.bag_size()
-	var fj_txt := ("　功法 %d" % fj_n) if fj_n > 0 else ""
+	var fj_txt := ("　魔法 %d" % fj_n) if fj_n > 0 else ""
 	_pf14e_txt(_info, "%s\n%s · 禁地 %02d:%02d\n阵轮转 %d:%02d%s%s%s" % [where, ins_txt, left / 60, left % 60, rot / 60, rot % 60, fj_txt, sup_txt, net_txt])
 	# 2026-12-08 信息牌（hud_kit_raid_nodes.InfoCard）：字 / 秒数变了才重排重画；最后 10 秒倒计时在跳才每帧画
 	var extras: Array = []
 	if fj_n > 0:
-		extras.append("功法 %d" % fj_n)
+		extras.append("魔法 %d" % fj_n)
 	if int(mgr.sup_gap) > 0:
-		extras.append("天道压制 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0))
+		extras.append("段位高太多 ×%d%%" % roundi(Prog.SUPPRESS_GAIN * 100.0))
 	if mgr.net_on():
 		extras.append("房间 %d 人 · 本队 %d/%d" % [mgr.net.in_world_count(), mgr.net.team_count(), int(mgr.net.team_size)])
 	_info_bg.set("total", maxf(_t_total, 60.0))
 	if SHOW_INFO:
 		_info_bg.call("set_data", rname,
-				"妖兽 %s级" % str(Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"]),
+				"怪物 %s级" % str(Realm.LIST[clampi(tag, 0, Realm.count() - 1)]["name"]),
 				danger,
 				"深度 %d%%" % roundi(float(mgr.here_depth) * 100.0),
 				tleft, "阵轮转 %d:%02d" % [rot / 60, rot % 60], ins_txt, "　".join(extras))
 
 
+static var _light := OS.has_feature("web") or OS.has_feature("mobile") or OS.get_cmdline_user_args().has("--web-tier")
+var _rest_t := 0.0             # 歇着时离上次摆过了多久
+var _push_seen := 0.0          # 上次摆提示队列时让了多少
+var _laid_vs := Vector2(-1.0, -1.0)      # 左上角那几颗按这个画面大小摆过了
+var _loot_now := PackedInt64Array()      # 列着的拾取卡：每件 [编号, 里面几样, 是不是全队共享]
+var _bag_n := -1
+
+
+## 没有东西在动，也没有要马上冒出来的：卡片、读条、提示、播报、背包、「修为 +N」一样都没有。
+## 有任何一样就回到每帧；歇着时没有计时在走，隔几帧摆一次不用补时间
+func _resting() -> bool:
+	if _panel.visible or _dim.visible or _loot_wrap.visible or _prog_bg.visible or _ins_chip == null or _ins_chip.visible or _ins_chip_t > 0.0:
+		return false
+	if _toast_push > 0.0 or _title_wait or _title_low or _toasts.get_child_count() > 0:
+		return false
+	var shown: float = mgr.insight_shown
+	if shown > _ins_seen or shown != _ins_disp or mgr.extract_k > 0.0 or mgr.search_k > 0.0 or not (mgr.near_loot as Array).is_empty():
+		return false
+	return not bool(_title_fx.call("busy")) and not bool(_banner.call("busy")) and float(get_meta("top_right_push", 0.0)) == _push_seen
+
+
 func _process(dt: float) -> void:
+	# 网页 / 手机：歇着时三帧摆一次，一有动静当帧就摆
+	if _light:
+		_rest_t += dt
+		if _rest_t < 0.045 and _resting():
+			return
+		_rest_t = 0.0
 	var pf_t0 := Time.get_ticks_usec()
 	var vs := get_viewport().get_visible_rect().size
 	# 2026-11-20 夜：修为光点（insight_fx.gd）——显示的是飞到身上的那部分（insight_shown），再滚着追上去；涨了就在纸条下面冒一个「修为 +N」
@@ -1368,34 +1393,43 @@ func _process(dt: float) -> void:
 	# PF-14e：信息牌的字 10 Hz；信息牌显示着且最后 10 秒倒计时在跳时每帧（SHOW_INFO 现在是 false，这条不生效）
 	var now_ms := Time.get_ticks_msec()
 	if _pf14e_base or now_ms >= _txt_next_ms or (SHOW_INFO and tleft <= 10.5):
-		_txt_next_ms = now_ms + PF14E_TXT_MS
+		_txt_next_ms = now_ms + (500 if _light and not SHOW_INFO else PF14E_TXT_MS)      # 牌子不显示，字只留着备查
 		_refresh_info_text(tleft)
 	# 2026-12-09 手机：小地图挪到左上角（玩家牌挪到底部正中，hud.gd）；背包 / 法诀两颗圆按钮也跟过去，竖着排在小地图右边
 	# 2026-12-10 电脑端也一样（用户：「pc 端也是一样的，都要一样」）
-	minimap.position = Vector2(16.0, 12.0)
-	_bag_btn.position = Vector2(minimap.position.x + Minimap.SIZE + 14.0, 8.0)
+	if _laid_vs != vs or SHOW_INFO:      # 位置只跟画面大小有关，没变不重摆
+		_laid_vs = vs
+		minimap.position = Vector2(16.0, 12.0)
+		_bag_btn.position = Vector2(minimap.position.x + Minimap.SIZE + 14.0, 8.0)
+		_scan_btn.position = _bag_btn.position + Vector2((UiStyle.CORNER_BTN - SIDE_BTN) * 0.5, UiStyle.CORNER_BTN + 4.0)
+		if _fj_btn != null:
+			_fj_btn.position = _scan_btn.position + Vector2(0.0, SIDE_BTN + 4.0)
+		_info_bg.position = Vector2(roundf(minimap.position.x - 14.0 - _info_bg.size.x), 12.0)
 	if _fj_btn != null:
 		_fj_btn.visible = _fj_ok()
-		_fj_btn.position = _bag_btn.position + Vector2((UiStyle.CORNER_BTN - FJ_BTN_D) * 0.5, UiStyle.CORNER_BTN + 6.0)
-	_info_bg.position = Vector2(roundf(minimap.position.x - 14.0 - _info_bg.size.x), 12.0)
 	_tick_ins_chip(dt)
 	_place_banner(vs)
 	# 右上角提示队列（小地图去了左上，右上角空出来了）
+	_push_seen = float(get_meta("top_right_push", 0.0))
 	if touch:
 		# 手机：整列贴在「阵 / 飞」那列按钮和背包按钮的左边、从顶上排下来
-		_note.set("anchor", Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH), 14.0 + float(get_meta("top_right_push", 0.0))))      # 2026-12-17 手机系统的性能卡展开时往下让（scripts/phone/ph_ctl.gd）
+		_note.set("anchor", Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH), 14.0 + _push_seen))      # 2026-12-17 手机系统的性能卡展开时往下让（scripts/phone/ph_ctl.gd）
 	else:
-		_note.set("anchor", Vector2(roundf(vs.x - 28.0), 24.0 + float(get_meta("top_right_push", 0.0))))      # 电脑：贴右沿从顶上排；右上角的手机钮 / 性能卡往下让（scripts/phone/ph_ctl.gd）
+		_note.set("anchor", Vector2(roundf(vs.x - 28.0), 24.0 + _push_seen))      # 电脑：贴右沿从顶上排；右上角的手机钮 / 性能卡往下让（scripts/phone/ph_ctl.gd）
 	# 拾取提示（深色斜条，HKN.Strip）
-	_toasts.size = Vector2(620, 180)
+	if _toasts.size != Vector2(620, 180):
+		_toasts.size = Vector2(620, 180)
+	var tp := Vector2.ZERO
 	if touch:
 		# 手机（2026-12-09）：右边让出来了，提示条也放右上，接在提示队列下面、右沿和它对齐
 		var ne2: Rect2 = _note.call("extent")
 		var ty := 14.0 if ne2.size.y <= 0.0 else ne2.end.y + 10.0
-		_toasts.position = Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH - _toasts.size.x), roundf(_tick_title(dt, vs, ty)))
+		tp = Vector2(roundf(vs.x - NOTE_RIGHT_TOUCH - _toasts.size.x), roundf(_tick_title(dt, vs, ty)))
 	else:
 		var ne3: Rect2 = _note.call("extent")
-		_toasts.position = Vector2(roundf(vs.x - 28.0 - _toasts.size.x), roundf(_tick_title(dt, vs, 24.0 if ne3.size.y <= 0.0 else ne3.end.y + 10.0)))
+		tp = Vector2(roundf(vs.x - 28.0 - _toasts.size.x), roundf(_tick_title(dt, vs, 24.0 if ne3.size.y <= 0.0 else ne3.end.y + 10.0)))
+	if _toasts.position != tp:
+		_toasts.position = tp
 	# 读条：撤离优先，其次搜点。颜色：撤离青（好消息）、花钱 / 破界符黄、裂隙紫、搜点蓝
 	var k: float = mgr.extract_k
 	var lab := ""
@@ -1403,7 +1437,7 @@ func _process(dt: float) -> void:
 	if k > 0.0:
 		match str(mgr.extract_kind):
 			"paid":
-				lab = "献祭 %d 灵石启阵…别挨打" % int(mgr.paid_cost())
+				lab = "付 %d 信用点启阵…别挨打" % int(mgr.paid_cost())
 				bar_col = VK.YELLOW
 			"rune":
 				lab = "破界符阵读条…位置已暴露"
@@ -1444,40 +1478,39 @@ func _process(dt: float) -> void:
 		var qs := _prog_pct.get_minimum_size()
 		_prog_pct.size = qs
 		_prog_pct.position = Vector2(roundf(_prog_bg.position.x + pw - qs.x - 2.0), _prog_bg.position.y - qs.y - 2.0)
-	# 拾取卡片：附近有掉落物才出现，屏幕右侧偏里（触屏：右下角那簇战斗按钮的左边，不压按钮）
+	# 拾取卡片：附近有掉落物才出现
 	var loot_on: bool = not (mgr.near_loot as Array).is_empty() and not _panel.visible and bool(mgr.running)
 	_loot_wrap.visible = loot_on
 	if loot_on:
-		var parts: Array = []
+		var now := PackedInt64Array()
 		for pk: Variant in mgr.near_loot:
 			if is_instance_valid(pk):
-				parts.append("%d:%d:%s" % [pk.get_instance_id(), (pk.items as Array).size(), bool(mgr._shared(pk))])
-		var lsig := ",".join(parts)
-		if lsig != _loot_sig:
-			_loot_sig = lsig
+				now.append(pk.get_instance_id())
+				now.append((pk.items as Array).size())
+				now.append(int(bool(mgr._shared(pk))))
+		if now != _loot_now and not _loot_held():
+			_loot_now = now
 			_rebuild_loot()
-		_loot_wrap.reset_size()
-		if touch:
-			_loot_wrap.position = Vector2(roundf(vs.x - LOOT_RIGHT_TOUCH - _loot_wrap.size.x), LOOT_TOP_TOUCH)
-		else:
-			_loot_wrap.position = Vector2(roundf(vs.x - LOOT_RIGHT - _loot_wrap.size.x), roundf(vs.y * 0.34))
+		_place_loot(vs)
+		if not touch:
 			# 拾取提示挪到卡片上面，别叠在一起
 			_toasts.position.y = minf(vs.y * 0.3, _loot_wrap.position.y - _toasts.size.y - 8.0)
 	else:
-		_loot_sig = ""
+		_loot_now.clear()
 		_loot_seen.clear()      # 走开再回来：卡片重新滑进来一遍
 	# 背包面板
-	var badge := "%d/%d" % [int(mgr.bag_used()), Data.BAG_SIZE]
-	if badge != str(_bag_btn.get_meta("badge", "")):
-		_bag_btn.set_meta("badge", badge)
-		_bag_btn.set_meta("badge_hot", int(mgr.bag_used()) >= Data.BAG_SIZE)     # 满了：纸签上的字变朱砂
+	var used := int(mgr.bag_used())
+	if used != _bag_n:
+		_bag_n = used
+		_bag_btn.set_meta("badge", "%d/%d" % [used, Data.BAG_SIZE])
+		_bag_btn.set_meta("badge_hot", used >= Data.BAG_SIZE)     # 满了：纸签上的字变朱砂
 		_bag_btn.queue_redraw()
 	if _panel.visible:
 		var sig := _signature()
 		if sig != _sig:
 			_sig = sig
 			_rebuild_grid()
-		_pf14e_txt(_panel_title, "%d / %d 格　共 %d 灵石" % [int(mgr.bag_used()), Data.BAG_SIZE, mgr.bag_value()])      # PF-14e：字没变不重设（背包开着时才走）
+		_pf14e_txt(_panel_title, "%d / %d 格　共 %s 信用点" % [int(mgr.bag_used()), Data.BAG_SIZE, VK.fmt_int(int(mgr.bag_value()))])      # PF-14e：字没变不重设（背包开着时才走）
 		if _open_t >= 0.0:
 			_open_t += clampf(dt, 0.0, 0.05)
 			if _open_t > 0.45:

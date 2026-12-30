@@ -1,9 +1,9 @@
 extends Node3D
-## 弹幕：彗星（参考图四）和飞剑，都沿一条弧线飞，画面全在显卡里走（sg_comet / sg_dart），这里按同一条弧线判命中；
+## 弹幕：一颗颗能量球，都沿一条弧线飞，画面全在显卡里走（弹头 sg_orb、能量尾迹 sg_comet），这里按同一条弧线判命中；
 ## 也管「弹反」：Boss 丢出来的飞剑、光波都登记在这里，快打到身上那一刻主角按攻击 = 弹回去。挂在 sg_boss 下。故意不写 class_name。
 ##
 ## 弹反的规矩：
-## · 能弹的东西飞到跟前 CUE 秒，身上会套一圈黄圈往里缩；缩到底 = 到跟前（离身子 REACH 米）= 最好的时机；
+## · 能弹的东西飞到跟前 CUE 秒，身上会套一圈黄圈往里缩；圈里变白 = 窗口开了，白着的时候按都接得住；缩到底 = 到跟前（离身子 REACH 米）= 完美；
 ## · 窗口：到跟前之前 LATE + EARLY 秒起（早按缓冲着），到碰到身上以后 GRACE 秒止（碰到了先不扣血、定在身上，等这一下）；
 ##   一次按键把这一瞬间到跟前的全弹掉；
 ## · 按下那一刻离到跟前前后差 PERFECT 秒以内 = 完美弹反：飞回去更快、更疼；
@@ -11,9 +11,14 @@ extends Node3D
 ## · 2026-12-18 负责人：「命中的时机不好定，扩大一点点范围」—— 原来圈缩到底那一刻就是最后一刻（再晚一帧就挨打），
 ##   现在缩到底在窗口中间偏后，碰到身上后还有 GRACE；REACH 1.5 → 2.0，擦身而过的算到 SIDE 米。
 ##   弹成功 = 振刀演出（sg_zhen.gd）：动作定住一瞬（0.15 秒）、老电视黑白一闪、紫色爆闪；镜头不做特殊处理。
+## · 2026-12-22 负责人：「命中的时机不好定，扩大一点点范围；命中的判定时机」——
+##   ① 原来圈变白在窗口正中，人看见变白再按（反应 0.2 秒左右）正好踩在最晚的边上：现在窗口一开圈就变白、世界同时一慢，白圈一直亮到窗口关；
+##   ② 「还有多久到跟前」原来拿当前这一帧的方向直着往前估，走弧线的飞弹要拐到快到了才认得出来，黄圈出得忽早忽晚：现在沿着它自己那条弧线算（_tta）；
+##   ③ 防连点按真实时间算、连着快点三下才算乱点：原来先早按一下、再按准的那一下会被吞，定住 / 变慢时尤其容易；
+##   ④ LATE 0.18 → 0.26、GRACE 0.12 → 0.20、REACH 2.0 → 2.4、SIDE 2.7 → 3.2。
 ## · 2026-12-17 负责人：判定要明显 —— 金圈换成粗黄圈套在飞来的东西上，缩到「现在！」那一刻整个世界略微一慢（SLOW_AT），
 ##   按下去剑明确被弹飞，一串里一下比一下脆。可弹反时按攻击锁的是身前的「弹道」（sg_lure），不锁 Boss。
-##   （12-18 做过一版推近特写，同日负责人定：越肩特殊视角不要、镜头不特殊处理，已删。）
+##   （12-18 做过一版推近特写，同日负责人定：越肩特殊视角不要，已删；12-22 要回「振刀的卡顿感」，做成原位的顿挫，见 sg_zhen.gd。）
 
 const SgFx := preload("res://scripts/sword_god/sg_fx.gd")
 const Nv := preload("res://scripts/nova_fx/nv.gd")
@@ -22,23 +27,25 @@ const Combat := preload("res://scripts/combat.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const ComicSfx := preload("res://scripts/comic_sfx.gd")
 const SH_COMET := preload("res://shaders/sword_god/sg_comet.gdshader")
-const SH_DART := preload("res://shaders/sword_god/sg_dart.gdshader")
+const SH_ORB := preload("res://shaders/sword_god/sg_orb.gdshader")
 const Lure := preload("res://scripts/sword_god/sg_lure.gd")
 const Zhen := preload("res://scripts/sword_god/sg_zhen.gd")
 
 const CAP := 160
-const EARLY := 0.15                # 提前这么久按，它进了窗口也算（按键缓冲）
-const LATE := 0.18                 # 还差这么久到跟前，窗口就开了
-const GRACE := 0.12                # 碰到身上以后还留这么久（先不扣血、定在身上），这时按也算
-const MASH := 0.26                 # 和上一次按攻击隔得比这近 = 在乱点，不算弹反（原 0.34：先早按一下、再按准的那一下会被吞）
+const EARLY := 0.13                # 提前这么久按，它进了窗口也算（按键缓冲）
+const LATE := 0.26                 # 还差这么久到跟前，窗口就开了（同一刻黄圈里变白、世界一慢）
+const GRACE := 0.20                # 碰到身上以后还留这么久（先不扣血、定在身上），这时按也算
+const MASH := 0.24                 # 和上一次按攻击隔得比这近（真实时间）= 快点；连着快点 SPAM 下起不算弹反
+const SPAM := 2
 const PERFECT := 0.08              # 按下那一刻离「到跟前」前后差这么多以内
 const CUE := 0.62                  # 黄圈从多早开始缩（早一点出来，看得清）
-const CUE_WIN := 0.12              # 黄圈缩过这条线（还差这么久到跟前）里圈变白 = 现在按
-const SLOW_AT := 0.20              # 还差这么久到跟前：略微一慢（只慢一下，0.3 秒内不重复）
+const CUE_WIN := LATE              # 黄圈缩过这条线（还差这么久到跟前）里圈变白 = 能按了；一直白到 GRACE 用完
+const SLOW_AT := LATE              # 还差这么久到跟前：略微一慢（只慢一下，0.3 秒内不重复）
 const SLOW_LOW := 0.38             # 慢到多少
 const SLOW_HOLD := 0.10            # 真实时间多久
-const REACH := 2.0                 # 离身子中心这么近 = 到了（原 1.5）
-const SIDE := 2.7                  # 擦着身边这么远飞过去也算冲着人来的、能弹（原 2.3）
+const REACH := 2.4                 # 离身子中心这么近 = 到了（1.5 → 2.0 → 2.4）
+const SIDE := 3.2                  # 擦着身边这么远飞过去也算冲着人来的、能弹（2.3 → 2.7 → 3.2）
+const LOOK := 1.05                 # 沿弧线往前看多久（秒）
 const GOLD := {"c_core": Color(1.0, 1.0, 0.96), "c_hot": Color(1.0, 0.95, 0.66), "c_body": Color(1.0, 0.74, 0.24), "c_deep": Color(0.78, 0.36, 0.06), "c_dark": Color(0.20, 0.07, 0.04), "band": 0.55}
 const CYAN := Color(0.22, 0.66, 1.0)
 const VIOLET := Color(0.66, 0.26, 1.0)
@@ -55,7 +62,8 @@ var _head := 0
 var _it: Array = []                # 在飞的：Dictionary
 var _reg: Array = []               # 登记进来的别的东西（月牙、掷出来的名剑）：Dictionary
 var _press := -9.0
-var _raw := -9.0                   # 上一次按攻击（不管算不算数）
+var _raw := -9.0                   # 上一次按攻击（不管算不算数；真实时间）
+var _spam := 0                     # 连着快点了几下
 var _combo := 0
 var _combo_t := -9.0
 var _slow_t := -9.0                # 上一次「略微一慢」（真实时钟）
@@ -73,19 +81,22 @@ func _ready() -> void:
 	zhen = Zhen.new()
 	zhen.name = "SgZhen"
 	add_child(zhen)
-	var sh: Array[Shader] = [SH_COMET, SH_DART]
+	var sh: Array[Shader] = [SH_COMET, SH_ORB]
 	for k in 2:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
 		mm.use_custom_data = true
-		mm.mesh = _ribbon() if k == 0 else _crystal()
+		mm.mesh = _ribbon() if k == 0 else Nv.quad2()
 		mm.instance_count = CAP
 		for i in CAP:
 			mm.set_instance_custom_data(i, Color(-99.0, 0.1, 0.1, 0.1))
 		var m := ShaderMaterial.new()
 		m.shader = sh[k]
-		m.set_shader_parameter("nz_b", Nv.NZ_B)
+		m.set_shader_parameter("nz_a", Nv.NZ_A)
+		if k == 0:
+			m.set_shader_parameter("nz_b", Nv.NZ_B)
+			m.set_shader_parameter("frags", float(_frags()))
 		m.render_priority = 2 + k
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
@@ -97,16 +108,20 @@ func _ready() -> void:
 		_ms.append(m)
 
 
-## 彗星的带子：好几缕，UV.x 头 → 尾，VERTEX.z = 第几缕
+static func _frags() -> int:
+	return 5 if Nv.lite else 10
+
+
+## 尾迹网格（sg_comet.gdshader）：UV.x 头 → 尾，VERTEX.z = 哪一层（0 / 1 羽状流光，2 / 3 / 4 能量丝，≥ 10 碎片）
 static func _ribbon() -> ArrayMesh:
-	var st: Array[float] = [0.0, -0.6, 0.6]
+	var st: Array[float] = [0.0, 2.0, 3.0]
 	if not Nv.lite:
-		st.append_array([-0.95, 1.0])
-	var seg := 12 if Nv.lite else 20
+		st = [1.0, 0.0, 2.0, 3.0, 4.0]
 	var vs := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var idx := PackedInt32Array()
 	for s: float in st:
+		var seg := (10 if Nv.lite else 16) if s < 1.5 else (18 if Nv.lite else 30)      # 丝要拧得圆，段数多一点
 		var k0 := vs.size()
 		for i in seg + 1:
 			var u := float(i) / float(seg)
@@ -116,6 +131,12 @@ static func _ribbon() -> ArrayMesh:
 		for i in seg:
 			var k := k0 + i * 2
 			idx.append_array(PackedInt32Array([k, k + 2, k + 3, k, k + 3, k + 1]))
+	for i in _frags():
+		var k := vs.size()
+		for c: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+			vs.append(Vector3(c.x, c.y, 10.0 + float(i)))
+			uv.append(c)
+		idx.append_array(PackedInt32Array([k, k + 1, k + 2, k, k + 2, k + 3]))
 	var arr: Array = []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = vs
@@ -124,27 +145,6 @@ static func _ribbon() -> ArrayMesh:
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return am
-
-
-## 弹头：一柄细长的晶刃（图一）。剑尖 y = 0、尾 y = 1；截面是菱形，最宽处在前四分之一，往后收成一根细尾。
-## 不用带护手的剑模型：迎面飞来时护手是一块方板，看着像个盒子
-static func _crystal() -> ArrayMesh:
-	var ys: Array[float] = [0.0, 0.16, 0.55, 1.0]
-	var ws: Array[float] = [0.0, 0.050, 0.030, 0.0]
-	var ts: Array[float] = [0.0, 0.020, 0.013, 0.0]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var ring := func(i: int) -> Array[Vector3]:
-		return [Vector3(ws[i], ys[i], 0.0), Vector3(0.0, ys[i], ts[i]), Vector3(-ws[i], ys[i], 0.0), Vector3(0.0, ys[i], -ts[i])]
-	for i in ys.size() - 1:
-		var a: Array[Vector3] = ring.call(i)
-		var b2: Array[Vector3] = ring.call(i + 1)
-		for j in 4:
-			var j2 := (j + 1) % 4
-			for q: Vector3 in [a[j], b2[j], b2[j2], a[j], b2[j2], a[j2]]:
-				st.add_vertex(q)
-	st.generate_normals()
-	return st.commit()
 
 
 static func _bz(a: Vector3, c: Vector3, e: Vector3, u: float) -> Vector3:
@@ -179,6 +179,17 @@ func _drop(e: Dictionary) -> void:
 	var i := int(e["i"])
 	for k in 2:
 		_mm[k].set_instance_custom_data(i, Color(-99.0, 0.1, 0.1, 0.1))
+
+
+## 飞到 u 就停在这儿了（打中人 / 被弹飞）：弹头没了，后面那条尾迹截在这里自己散掉，不是整条一下子消失
+func _cut(e: Dictionary, u0: float) -> void:
+	var u := clampf(u0, 0.05, 1.0)
+	var a: Vector3 = e["a"]
+	var c: Vector3 = e["c"]
+	var p := _bz(a, c, e["e"], u)
+	var o: Dictionary = (e["o"] as Dictionary).duplicate()
+	o["tail"] = clampf(float(o.get("tail", 0.35)) / u, 0.05, 0.95)
+	_put({"k": e["k"], "a": a, "c": a.lerp(c, u), "e": p, "t": now - float(e["d"]) * u - 0.001, "d": float(e["d"]) * u, "i": e["i"], "o": o})
 
 
 func clear() -> void:
@@ -218,9 +229,11 @@ func _process(delta: float) -> void:
 	if pl == null:
 		return
 	if Input.is_action_just_pressed("attack") and not pl.dead:
-		if now - _raw > MASH:            # 连点不算：弹反要看准了单独按一下（刚弹成功的可以接着弹）
+		var rt := Combat.now()
+		_spam = _spam + 1 if rt - _raw < MASH else 0      # 一直狂点的不算；早按了一下、紧跟着再按准的那一下算
+		if _spam < SPAM:
 			_press = now
-		_raw = now
+		_raw = rt
 	var pc := pl.center()
 	var got: Array[Callable] = []
 	var best := 9.0
@@ -289,9 +302,8 @@ func _process(delta: float) -> void:
 		var hit := q.distance_to(pc) < hr
 		var v := (p - last).length() / maxf(dt, 0.001)
 		if can and not hit and v > 1.0:
-			var away := _miss(p, (p - last).normalized(), pc)
-			if away.y < SIDE and away.x > 0.0:
-				var tta := maxf(away.x - REACH, 0.0) / v
+			var tta := _tta(e, minf(u, 1.0), pc)
+			if tta < LOOK:
 				if tta < best:
 					best = tta
 					best_p = p
@@ -323,11 +335,15 @@ func _process(delta: float) -> void:
 			b.call("_test", str(o.get("tag", "vo_%d" % int(e["i"]))) + "g", o.get("info", {}), last, func(c2: Vector3) -> bool:
 				return c2 != pc and Geometry3D.get_closest_point_to_segment(c2, lq, p).distance_to(c2) < 0.75 + minf(float(o.get("w", 0.5)), 0.6))
 		if hit:
+			_unring(e)
 			var tg := str(o.get("tag", "vo_%d" % int(e["i"])))
 			if b.call("_hit", tg, o.get("info", {}), last - (p - last)):
-				SgFx.impact(pc, (p - last).normalized(), 0.6, b.call("pal"))
-				_boom(p, o, 0.6)
-			_drop(e)
+				var hd := p - last if p.distance_squared_to(last) > 1e-6 else pc - p
+				var hc: Color = o.get("col", CYAN)
+				SgFx.smash(pc - hd.normalized() * 0.35, hd, 0.75 + 0.45 * float(o.get("w", 0.5)), hc)
+				Sfx.play("ice_shatter", -3.0, 1.15)
+				b.call("_cam", pc, 0.28)
+			_cut(e, u)
 			_it.remove_at(i)
 			continue
 		if u >= 1.0:
@@ -339,6 +355,7 @@ func _process(delta: float) -> void:
 	while i < _reg.size():
 		var r: Dictionary = _reg[i]
 		if not bool((r["l"] as Callable).call()):
+			_unring(r)
 			_reg.remove_at(i)
 			continue
 		var p: Vector3 = (r["p"] as Callable).call()
@@ -360,7 +377,7 @@ func _process(delta: float) -> void:
 			best_p = p
 		elif p.distance_squared_to(lp) > 1e-6:
 			var aw := _miss(p, (p - lp).normalized(), pc)
-			if aw.y < float(r["r"]) + 1.0 + (SIDE - 2.3) and aw.x > -1.2:
+			if aw.y < float(r["r"]) + SIDE - 1.3 and aw.x > -1.2:
 				var tta := maxf(aw.x - REACH, 0.0) / float(r["v"])
 				if tta < best:
 					best = tta
@@ -381,6 +398,35 @@ func _process(delta: float) -> void:
 
 
 var _snd_t := -9.0
+
+
+## 弹幕里的一颗还有几秒到跟前（离身子 REACH 米）：沿它自己那条弧线往前看 LOOK 秒。擦身而过的算到最近那一刻；够不着 / 已经飞过去了 = 9
+static func _tta(e: Dictionary, u0: float, pc: Vector3) -> float:
+	var a: Vector3 = e["a"]
+	var c: Vector3 = e["c"]
+	var z: Vector3 = e["e"]
+	var d := float(e["d"])
+	var d0 := _bz(a, c, z, u0).distance_to(pc)
+	var vmax := 2.0 * maxf(a.distance_to(c), c.distance_to(z)) / d
+	if d0 > vmax * LOOK + SIDE:
+		return 9.0                                          # 飞到顶也够不着：不细算
+	var u1 := minf(1.0, u0 + LOOK / d)
+	var n := 12
+	var step := (u1 - u0) / float(n)
+	var near := d0
+	var near_i := 0
+	var prev := d0
+	for i in range(1, n + 1):
+		var q := _bz(a, c, z, u0 + step * float(i)).distance_to(pc)
+		if d0 > REACH and q <= REACH:
+			return (float(i - 1) + (prev - REACH) / maxf(prev - q, 0.001)) * step * d
+		if q < near:
+			near = q
+			near_i = i
+		prev = q
+	if near_i == 0 or near > SIDE or (near_i == n and u1 < 1.0 and near > REACH):
+		return 9.0                                          # 在远离 / 差得太远 / 还没到最近的地方
+	return 0.0 if d0 <= REACH else maxf(float(near_i) * step * d - REACH / maxf(vmax, 1.0), 0.0)
 
 
 ## 沿它飞的方向：x = 还有多少米到跟前，y = 会差多远擦过去
@@ -411,13 +457,13 @@ func _cue(e: Dictionary, tta: float, at: Callable) -> void:
 	_cue_t = now
 	e["cue"] = true
 	var lead := maxf(tta, 0.08)
-	var n := SgFx.tell(at, lead, false, 2.3)
+	var n := SgFx.tell(at, lead, false, 2.3, GRACE)      # 缩到底以后白圈再亮 GRACE 秒：还亮着 = 还按得住
 	e["ring"] = weakref(n)
 	var m: ShaderMaterial = (n.get_child(0) as MeshInstance3D).material_override
 	m.set_shader_parameter("col", Color(1.0, 0.84, 0.08))
 	m.set_shader_parameter("hot", Color(1.0, 1.0, 0.86))
 	m.set_shader_parameter("gold", 1.0)
-	m.set_shader_parameter("win", clampf(1.0 - CUE_WIN / lead, 0.3, 0.95))      # 缩过这里 = 现在按（缩到底 = 到跟前，之后还有 GRACE）
+	m.set_shader_parameter("win", clampf(1.0 - CUE_WIN / lead, 0.05, 0.95))      # 缩过这里 = 窗口开了
 
 
 ## 接住了：黄圈当场收掉（不然它停在接住的地方再亮一会儿，挡着主角）
@@ -468,6 +514,7 @@ func _parry(got: Array[Callable], pl: Player, dev: float) -> void:
 	var perfect := dev < PERFECT
 	_press = -9.0
 	_raw = -9.0
+	_spam = 0
 	_combo = _combo + 1 if now - _combo_t < 2.6 else 1
 	_combo_t = now
 	n_back += got.size()
@@ -505,7 +552,7 @@ func _back_shot(e: Dictionary, p: Vector3) -> void:
 	if not _it.has(e):
 		return
 	_it.erase(e)
-	_drop(e)
+	_cut(e, (now - float(e["t"])) / float(e["d"]))
 	var o: Dictionary = e["o"]
 	var k := float(o.get("back_k", 0.6))
 	ret(p, 1, 1.0, func(q: Vector3) -> void:

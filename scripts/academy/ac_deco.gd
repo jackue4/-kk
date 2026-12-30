@@ -2,6 +2,8 @@ extends Node3D
 ## 超能学院大厅的「贴上去的东西」（2026-12-11）：六座传送门的光面 + 吸进去的碎片 + 门前的光、全部招牌（一张图集一次绘制）、路灯的光斑。
 ## 挂在 ac_campus.gd 底下；夜里亮多少由 campus.set_night → night_mats 统一推。
 
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
 const DIR := "res://assets/academy/"
 const SH_PORTAL := preload("res://shaders/academy/ac_portal.gdshader")
 const SH_SIGN := preload("res://shaders/academy/ac_sign.gdshader")
@@ -25,12 +27,28 @@ var _aw := 1.0
 var _ah := 1.0
 
 
-static func load_webp(path: String, mips: bool) -> ImageTexture:
+# PF-109a：同包对照要保留原来的逐处解码开销，不能在脚本预载时就把两套图都传到显存。
+# 总开关与单项对照需共用PF-109a 的取值。
+static var pf109a_baseline := PerfFlags.baseline("PF-109a")
+
+
+static func portal_texture() -> Texture2D:
+	# 门面和转场都用线性采样，公告也只画原图。共用同一路径的资源缓存，不另建带 mip 的副本。
+	return _load_atlas("portal.webp", false)
+
+
+static func _load_atlas(file: String, baseline_mips: bool) -> Texture2D:
+	var path := DIR + file
+	if not pf109a_baseline:
+		return load(path) as Texture2D
+
+	# 仅对照组读取原始字节，招牌的各向异性过滤需要完整的 mip 链。
+	path += ".bin"
 	var im := Image.new()
 	if im.load_webp_from_buffer(FileAccess.get_file_as_bytes(path)) != OK:
 		push_error("[学院] 贴图读不出来：" + path)
 		im = Image.create(4, 4, false, Image.FORMAT_RGBA8)
-	if mips:
+	if baseline_mips:
 		im.generate_mipmaps()
 	return ImageTexture.create_from_image(im)
 
@@ -47,7 +65,7 @@ func setup(c: Node3D, is_mobile: bool) -> void:
 #  传送门
 # ====================================================================
 func _build_portals() -> void:
-	var tex := load_webp(DIR + "portal.webp.bin", false)
+	var tex := portal_texture()
 	var gd: Dictionary = campus.data["gate"]
 	var ri := float(gd["ri"])
 	var cy := float(gd["c"])
@@ -172,7 +190,7 @@ func _build_signs() -> void:
 	_ah = float(js["h"])
 	_sign_mat = ShaderMaterial.new()
 	_sign_mat.shader = SH_SIGN
-	_sign_mat.set_shader_parameter("atlas", load_webp(DIR + "signs.webp.bin", true))
+	_sign_mat.set_shader_parameter("atlas", _load_atlas("signs.webp", true))
 	campus.night_mats.append(_sign_mat)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -222,11 +240,8 @@ func _build_signs() -> void:
 	for t: Array in info["terminals"]:
 		_both(st, "lb_notice" if tn == 0 else "lb_rank", Vector3(float(t[0]), 2.75, float(t[1])), float(t[2]), 0.03, 1.0, 1.0)
 		tn += 1
-	# 校门、灵植温室、擂台大屏
+	# 校门、擂台大屏
 	_both(st, "gate_plate", _v(info["school_gate"]) + Vector3(0, -0.1, 0), 0.0, 0.95, 2.3, 0.0)
-	var f: Array = campus.data["farm"]
-	var bf := Basis(Vector3.UP, float(f[2]))
-	_quad(st, "farm_plate", Transform3D(bf, Vector3(float(f[0]), 7.5, float(f[1])) + bf * Vector3(0, 0, 0.98)), 1.7, 0.0)
 	for a: Dictionary in info["arena_screens"]:
 		var ab := Basis(Vector3.UP, float(a["yaw"]))
 		_quad(st, "arena_w" if float(a["side"]) < 0.0 else "arena_e", Transform3D(ab, _v(a["pos"]) + ab * Vector3(0, 0, 0.1)), 8.0, 1.0)

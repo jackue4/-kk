@@ -27,9 +27,12 @@ const CeZones := preload("res://scripts/city_ext/ce_zones.gd")      # CE-01 外�
 const DIR8: Array[Vector2] = [Vector2(1, 0), Vector2(0.7, 0.7), Vector2(0, 1), Vector2(-0.7, 0.7), Vector2(-1, 0), Vector2(-0.7, -0.7), Vector2(0, -1), Vector2(0.7, -0.7)]      # 写死不用三角函数：格子正好压在分区边线上，sin / cos 的末位误差各平台不一样，会让联机两端的点表对不上
 const Wild := preload("res://scripts/city_raid/city_wild.gd")      # CW-01 城外大世界的投放表
 const McData := preload("res://scripts/city_machi/mc_data.gd")      # CU-01 新场地（cu_sites.bin）的实心盒：扫点时就要避开，不等新场地建好
+const HbData := preload("res://scripts/city_harbor/hb_data.gd")    # SCN-11 晴湾 / 绿道广场 / 岛上集市的实心盒
+const YARDS := {"harbor": ["hb_city.bin", 232.0], "plaza": ["hb_plaza.bin", -1.0e9], "fair": ["hb_fair.bin", -1.0e9]}      # 关卡海岸数据里的成员 → [文件, 只管 z 不小于它的地方]，范围同 co_data.solid_h
 const RIM := 956.0                 # 接了海岸以后，EDGE ~ RIM 这条城边空带也铺（外城那一档）
 const PROM_X := 1040.0              # 滨水步道的刷怪点只放到这条线（护岸在 1060 左右）
 const RIM_SITES := 12
+const SITE_LAIR_OFF := 20.0        # SCN-11：搜点别压在城外首领脚下（搜点的守卫会和首领挤在一处）
 const EDGE_PAD := 9.0              # CE-01：刷怪点离分区边界至少这么远（怪最多散开 8 米）
 const EDGE := 880.0                # 点表范围：|x|、|z| 都不超过它（接缝在 ±960）
 const R_IN := 300.0                # 内城
@@ -75,6 +78,17 @@ func make_spec() -> Dictionary:
 		for d: Dictionary in Wild.ZONES:
 			(sp["zones"] as Array).append(d.merged({"r": [0.0, 0.0]}))
 	return sp
+
+
+## 搜点仍用通用布置和同一组随机数，只换涩谷这张图的模型。保留位置、尺寸和搜完收走的标记。
+func site_props(kind: String, r: RandomNumberGenerator) -> Dictionary:
+	var skin := super.site_props(kind, r)
+	for part: Array in skin.get("props", []):
+		var key := str(part[0])
+		if key in ["cprop_trash", "cprop_crate", "cprop_fridge", "cprop_medkit", "cprop_pc",
+				"cprop_safe", "cprop_safe_big", "cprop_cone", "cprop_cargo"]:
+			part[0] = "map_shibuya/hb_stock_" + key.trim_prefix("cprop_")
+	return skin
 
 
 ## 圈表里属于城里的有几个（三圈 + CE-01 分区）
@@ -229,6 +243,38 @@ func _load_up() -> RefCounted:
 	return d
 
 
+## SCN-11：脚下或头顶有晴湾、绿道广场、集市的实心盒（花坛、长椅、平台）就不放点。
+## 关卡挂着这些盒子就用现成的；离线扫点表时没挂（服务端几何也还没收它们），这里单独读进来只查盒子，不动地形，两边扫出同一份点表
+var _yards: Dictionary = {}
+
+
+func _yard_free(p: Vector3) -> bool:
+	if _yards.is_empty():
+		var co: Variant = level.get("coast")
+		var hung: bool = co != null and co.get("harbor") != null
+		for key: String in YARDS:
+			var box: RefCounted = co.get(key) if hung else null
+			if co != null and not hung:
+				var f := HbData.new()
+				box = f if f.open(str((level.get("data") as Object).get("package_dir")) + str(YARDS[key][0])) else null
+				f.close()
+			_yards[key] = box
+	for key: String in YARDS:
+		if _yards[key] != null and p.z >= float(YARDS[key][1]) and float(_yards[key].call("solid_h", p.x, p.z, 1.0e9)) > p.y + 0.6:
+			return false
+	return true
+
+
+## 先按老样子洗牌再剔，别的点一个不动。薄铺面（工地 8 厘米垫层这类实心盒）按盒顶落脚，点表的高度才和服务端的地面一致
+func _pick_cells(keep: Callable, clear: float, sd: int) -> Array:
+	var out := super._pick_cells(keep, clear, sd).filter(_yard_free)
+	if _up != null:
+		for i in out.size():
+			var p: Vector3 = out[i]
+			out[i] = Vector3(p.x, maxf(p.y, float(_up.call("solid_h", p.x, p.z, 1.0e9))), p.z)
+	return out
+
+
 ## 空地：楼号 0、离楼 ≥ 3 米（烘好的地面层 B 通道，不一格格问楼号）、脚下就是地面（没有高架 / 瓦砾台）
 func open_at(x: float, z: float) -> Vector2:
 	var no := Vector2(-INF, 0.0)
@@ -240,7 +286,8 @@ func open_at(x: float, z: float) -> Vector2:
 	var i := data._idx(x, z)
 	if data.bid.decode_u16(i * 2) != 0:
 		return no
-	var clear := float(data.ground[i * 4 + 2]) / 32.0      # 地面层 B：离楼距离（米 × 32，封顶 8 米）
+	# PF-114：压缩后 RG 的下一字节已是下个像素的地类，缺表重扫仍须读取本像素的 B（米 × 32）。
+	var clear := float(data.ground_clear_byte(i)) / 32.0
 	if clear < SITE_CLEAR:
 		return no
 	# 距离场再保险一次：四个方向按这个距离问楼号
@@ -458,7 +505,7 @@ func _wild_cells(clear: float, sd: int) -> Array:
 		var t: Variant = out[i]
 		out[i] = out[j]
 		out[j] = t
-	return out
+	return out.filter(_yard_free)
 
 
 ## 先放宝地的精英守卫，再按各区域的间距撒
@@ -497,9 +544,10 @@ func _wild_sites(out: Array, taken: Dictionary) -> void:
 	for i in zones.size():
 		left.append(int(zones[i]["site_n"]) if i >= wz else (RIM_SITES if i == 0 else 0))
 	var gap := float(spec.get("site_gap", 52.0))
+	var dens: Array = lairs().map(func(l: Dictionary) -> Vector3: return l["pos"])
 	for p: Vector3 in _wild_cells(SITE_CLEAR, seed_() + 507):
 		var t := tier_of(p)
-		if int(left[t]) <= 0 or not _far_from(p, taken, gap * (0.75 if t == wz + 6 else 1.0)):
+		if int(left[t]) <= 0 or _near_any(p, dens, SITE_LAIR_OFF) or not _far_from(p, taken, gap * (0.75 if t == wz + 6 else 1.0)):
 			continue
 		_g_add(taken, p)
 		out.append(_site(_pick(zones[t]["sites"], r), p))
@@ -528,8 +576,3 @@ func _flat_roof(data: CityData, b: int, cx: float, cz: float) -> Vector3:
 			if data.bid_at(x, z) != b or absf(floor_y(x, z) - y) > 0.8:
 				return Vector3.INF
 	return Vector3(cx, y, cz)
-
-
-## 小地图：用 city_raid.gd 烘的整城图（经 city_level.map_tex 转一道）
-func map_tex(p: Vector3) -> Dictionary:
-	return level.call("map_tex", p)

@@ -73,10 +73,10 @@ func _init() -> void:
 	var t1 := WxSk.up_text("fist", 4, 5)
 	check("跨阶飘字带招名", t1.contains("熟练") and t1.contains(WxSk.skill_name("fist", 1)) and WxSk.is_stage_up(4, 5), t1)
 	var t2 := WxSk.up_text("sword", 5, 6)
-	check("普通升级飘字写伤害", t2 == "剑 Lv.6　技能伤害 +5%" and not WxSk.is_stage_up(5, 6), t2)
+	check("普通升级飘字写伤害", t2 == "剑 6 级　技能伤害 +5%" and not WxSk.is_stage_up(5, 6), t2)
 	var t3 := WxSk.up_text("fist", 9, 15)
 	check("一下跨两阶都写上", t3.contains("技能三") and t3.contains("技能四") and t3.contains("专精"), t3)
-	check("法诀只报等级", WxSk.up_text("fajue", 2, 3) == "法诀 Lv.3")
+	check("魔法只报等级", WxSk.up_text("fajue", 2, 3) == "魔法 3 级")
 	# ---- 强制 ----
 	WxSk.force(10)
 	check("--wpn-lv / force：所有武器当成 10 级", WxSk.lv("sword") == 10 and WxSk.slot_open("sword", 2) and not WxSk.slot_open("sword", 3))

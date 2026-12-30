@@ -4,7 +4,7 @@ extends Node
 ## 挂在导演（bk_director 的子类）下，跟关卡一起删；导演要覆盖 _event_allows() / _can_start() 来问 allows()。
 ## 只管「什么时候允许开打」和播报；开打 / 登场演出 / 胜负 / 退场仍是 boss_kit 导演那套：
 ##   · 进图 FIRST_CHECK 秒后开始掷：每 ROLL_EVERY 秒掷一次、CHANCE 概率中（期望进图两分来钟出一次预警）；
-##   · 中了 → 屏幕中上方一行大字播报（HKN.BandTitle）+ 顶部倒计时条 WARN 秒（最后 10 秒数字变黄、跳动）；
+##   · 中了 → 屏幕中上方一行大字播报（HKN.BandTitle）+ 顶部倒计时条 WARN 秒（最后 10 秒数字变粉、跳动；2026-12-22 换成统一倒计时 cap_timer.gd）；
 ##   · 倒计时到 0 = 降临：OPEN 秒的窗口内，人到场中（导演的 wake_r）就开打；倒下 / 跑远退场后，窗口没过还会再来；
 ##     窗口里没在打的时候顶部条换成「已降临 · 离去倒计时」，打起来就收掉（让位给 Boss 血条）；
 ##   · 打赢 / 窗口过了没人来 → 冷却 COOL 秒后重新开始掷。
@@ -13,11 +13,15 @@ extends Node
 ## （bk_net 的 "bkv"：[段, 本段秒数, 预警长度, 是否「已离去」]），别人那边照着走，大家同一时刻看到同一条倒计时。
 ## 故意不写 class_name。
 
-const BkDir := preload("res://scripts/boss_kit/bk_director.gd")
+## 导演（bk_director.gd）的 state 取值，和那边的 enum D 一一对应，改一处要改两处（boss_kit 自检会比对）。
+## PF-182：原来为了这几个数整个 preload 导演，联机进图会把导演、老联机通道和助战一起现编，K20 上要多等一秒多
+enum D { WAIT, INTRO, FIGHT, WON, OUT }
 const VK := preload("res://scripts/vivid/vk.gd")
-const VKSoft := preload("res://scripts/vivid/vk_soft.gd")
 const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
 const HKN := preload("res://scripts/vivid/hud_kit_raid_nodes.gd")
+const HudPen := preload("res://scripts/vivid/hud_pen.gd")
+const Cap := preload("res://scripts/vivid/cap.gd")
+const CapTimer := preload("res://scripts/vivid/cap_timer.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 
 const FIRST_CHECK := 30.0     # 进图多久开始掷
@@ -51,6 +55,7 @@ var _wins0 := 0
 var _gone := 0.0              # 「已离去」还显示多久
 var _layer: CanvasLayer
 var _c: Control
+var _timer: CapTimer
 var _band: Control
 var _show := 0.0
 var _sig := ""
@@ -79,6 +84,9 @@ func _ready() -> void:
 	_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_c.draw.connect(_draw)
 	_layer.add_child(_c)
+	_timer = CapTimer.new()
+	_timer.visible = false
+	_layer.add_child(_timer)
 	_band = HKN.BandTitle.new()
 	_band.set("y_frac", 0.26)
 	_band.set("hold", 2.6)
@@ -92,7 +100,13 @@ func _ready() -> void:
 ## 联机：我是不是镜像（不掷骰、照权威的时间线走）
 func _mirror() -> bool:
 	var bn: Variant = dir.get("bn") if dir != null else null
-	return bn != null and bool((bn as Node).call("mirror"))
+	return bn != null and (bool((bn as Node).call("mirror")) or _room())
+
+
+## 房间联机：时间线全由服务端发，谁都不掷、不自己换段（指挥者也一样）
+func _room() -> bool:
+	var bn: Variant = dir.get("bn") if dir != null else null
+	return bn != null and bool((bn as Node).call("room"))
 
 
 ## 权威：把时间线发出去（换段时 reliable，每秒一次心跳不保证到达）
@@ -108,7 +122,9 @@ func net_sync(d: Array) -> void:
 		return
 	var ph := int(d[0])
 	_warn_len = maxf(float(d[2]), 1.0)
-	if ph != phase:
+	if ph != phase and _room() and float(d[1]) > 3.0:
+		_catch_up(ph)
+	elif ph != phase:
 		match ph:
 			E.WARN:
 				_begin_warn()
@@ -120,6 +136,15 @@ func net_sync(d: Array) -> void:
 				phase = E.IDLE
 	if absf(_t - float(d[1])) > 0.4 or ph != phase:
 		_t = float(d[1])
+
+
+## 半路进图：这一段早就开始了，不补那一行大字和号角，倒计时条照走
+func _catch_up(ph: int) -> void:
+	phase = ph as E
+	if ph == E.OPEN:
+		_wins0 = int(dir.get("wins"))
+		_clear_old()
+		dir.set("_st", maxf(float(dir.get("_st")), float(dir.get("wake_delay")) + 0.1))
 
 
 ## 导演的 _can_start 问这里：只有降临窗口里才开打
@@ -148,7 +173,7 @@ func _process(delta: float) -> void:
 	if dir == null or not is_instance_valid(dir):
 		return
 	var ds := int(dir.get("state"))
-	var fighting := ds == BkDir.D.INTRO or ds == BkDir.D.FIGHT
+	var fighting := ds == D.INTRO or ds == D.FIGHT
 	_t += dt
 	match phase:
 		E.IDLE:
@@ -165,10 +190,12 @@ func _process(delta: float) -> void:
 						if randf() < CHANCE:
 							_begin_warn()
 		E.WARN:
-			if _t >= _warn_len:
+			if _t >= _warn_len and not _room():
 				_begin_open()
 		E.OPEN:
-			if int(dir.get("wins")) > _wins0:
+			if _room():
+				pass
+			elif int(dir.get("wins")) > _wins0:
 				_to_cool(false)
 			elif _t >= OPEN and not fighting:
 				_to_cool(true)
@@ -186,10 +213,8 @@ func _process(delta: float) -> void:
 	_gone = maxf(_gone - dt, 0.0)
 	var on := phase == E.WARN or (phase == E.OPEN and not fighting) or _gone > 0.0
 	_show = move_toward(_show, 1.0 if on else 0.0, dt * (2.6 if on else 3.2))
-	var hot := phase == E.WARN and left() <= 10.0
+	_place_timer()
 	var sig := "%d|%d|%.3f|%s|%d|%d" % [phase, int(ceilf(left())), _show, _gone > 0.0, int(_c.size.x), int(_c.size.y)]
-	if hot:
-		sig += "|%.2f" % fposmod(_t, 1.0)
 	if sig != _sig:
 		_sig = sig
 		_c.queue_redraw()
@@ -203,7 +228,7 @@ func _begin_warn() -> void:
 	if clear_on_warn:
 		_clear_old()
 	_sync_out()
-	_band.call("play", "%s 来袭" % boss_name, VK.PINK, "%d 秒后降临 · %s" % [int(_warn_len), where], "警")
+	_band.call("play", "%s 来袭" % boss_name, VK.RED, "%d 秒后降临 · %s" % [int(_warn_len), where], "警")
 	Sfx.play(snd_warn, 1.0, 1.0 if snd_warn != "horn" else 0.6)
 	print("[boss-event] 预警 %d 秒（第 %d 次掷）" % [int(_warn_len), rolls])
 
@@ -217,7 +242,7 @@ func _begin_open() -> void:
 	dir.set("_st", maxf(float(dir.get("_st")), float(dir.get("wake_delay")) + 0.1))
 	# 人已经在场中 = 下一帧就开打，登场演出自己有题名 + 血条：这里不再叠一行大字
 	if not bool(dir.call("_can_start")):
-		_band.call("play", "%s 降临" % boss_name, VK.PINK, "%s · 靠近即开战" % where, "临")
+		_band.call("play", "%s 降临" % boss_name, VK.RED, "%s · 靠近即开战" % where, "临")
 	Sfx.play(snd_warn, 2.0, 0.95 if snd_warn != "horn" else 0.5)
 	print("[boss-event] 降临，窗口 %d 秒" % int(OPEN))
 
@@ -226,13 +251,13 @@ func _begin_open() -> void:
 ## 导演有 event_clear() 就叫它（东京铁塔：断塔、拆掉的楼复原）
 func _clear_old() -> void:
 	var ds := int(dir.get("state"))
-	if ds != BkDir.D.WON and ds != BkDir.D.OUT:
+	if ds != D.WON and ds != D.OUT:
 		return
 	var b: Variant = dir.get("boss")
 	if b != null and is_instance_valid(b):
 		(b as Node).queue_free()
 	dir.set("boss", null)
-	dir.set("state", BkDir.D.WAIT)
+	dir.set("state", D.WAIT)
 	if dir.has_method("event_clear"):
 		dir.call("event_clear")
 
@@ -248,57 +273,66 @@ func _to_cool(gone: bool) -> void:
 
 # ---------------------------------------------------------------- 顶部倒计时条
 
+## 牌子的位置（从屏幕上沿滑下来）
+func _plate(k: float) -> Rect2:
+	var vs := _c.size
+	var w := minf(620.0 * k, vs.x * 0.52)
+	var h := 70.0 * k
+	var y := lerpf(-h - 24.0 * k, 14.0 * k, HK.out_back(_show, 1.4))
+	return Rect2(roundf((vs.x - w) * 0.5), roundf(y), roundf(w), roundf(h))
+
+
+## 倒计时是单独的节点：数字每帧走，牌子一秒才重画一次
+func _place_timer() -> void:
+	var lft := left()
+	_timer.visible = _show > 0.002 and lft >= 0.0
+	if not _timer.visible:
+		return
+	var k := clampf(_c.size.y / 900.0, 0.6, 1.6)
+	var r := _plate(k)
+	_timer.warn = 10.0 if phase == E.WARN else 0.0
+	_timer.fit(roundf(34.0 * k), true)
+	_timer.position = Vector2(roundf(r.end.x - 26.0 * k - _timer.size.x), roundf(r.get_center().y - _timer.size.y * 0.5))
+	_timer.modulate.a = clampf(_show * 1.6, 0.0, 1.0)
+	_timer.set_left(lft)
+
+
+## 黑胶囊牌子：左红签「BOSS」、中间两行字、右边倒计时、底下一根带圆头的红色余量线
 func _draw() -> void:
 	if _show <= 0.002:
 		return
-	var vs := _c.size
-	var k := clampf(vs.y / 900.0, 0.6, 1.6)
-	var w := minf(620.0 * k, vs.x * 0.52)
-	var h := 70.0 * k
-	var e := HK.out_back(_show, 1.4)
-	var y := lerpf(-h - 24.0 * k, 14.0 * k, e)
-	var r := Rect2(roundf((vs.x - w) * 0.5), roundf(y), roundf(w), roundf(h))
+	var k := clampf(_c.size.y / 900.0, 0.6, 1.6)
+	var r := _plate(k)
+	var h := r.size.y
 	var a := clampf(_show * 1.6, 0.0, 1.0)
-	var rad := 20.0 * k
-	VKSoft.shadow(_c, r, rad, 0.0, 18.0 * k, Color(0.0, 0.0, 0.05, 0.36 * a), Vector2(0.0, 6.0 * k))
-	VKSoft.face(_c, r, rad, 0.0, Color(0.19, 0.13, 0.30, 0.95 * a), Color(0.08, 0.06, 0.15, 0.95 * a), 0.10 * a, Color(1, 1, 1, 0.16 * a), 1.5)
+	var pen := HudPen.Pen.new()
+	Cap.pill(pen, r, a, 0.74)
 	var gone := _gone > 0.0 and phase == E.COOL
 	var warn := phase == E.WARN
 	var lft := left()
-	var hot := warn and lft <= 10.0
-	var beat := 1.0 - fposmod(_t, 1.0) if hot else 0.0
-	# 左：粉色胶囊「BOSS」（最后 10 秒每秒亮一下）
-	var ph := h - 26.0 * k
-	var pr := Rect2(r.position + Vector2(13.0 * k, 13.0 * k), Vector2(92.0 * k, ph))
-	var pc := VK.PINK.lerp(VK.WHITE, 0.35 * beat * beat)
-	if gone:
-		pc = Color(0.45, 0.45, 0.55)
-	VKSoft.face(_c, pr, ph * 0.5, 0.0, Color(pc.lightened(0.18), a), Color(pc.darkened(0.08), a), 0.18 * a)
-	VK.text(_c, VK.title(), "BOSS", pr.get_center().x, pr.get_center().y, int(24.0 * k), Color(1, 1, 1, a), 1)
-	# 右：倒计时数字
-	var nx := r.end.x - 20.0 * k
-	var num_w := 0.0
-	if lft >= 0.0:
-		var nfs := int((40.0 if warn else 30.0) * k * (1.0 + 0.16 * beat * beat))
-		var ncol := VK.YELLOW if hot else (VK.WHITE if warn else Color(1, 1, 1, 0.78))
-		num_w = VK.text(_c, VK.title(), HK.mmss(lft), nx, r.position.y + h * 0.5, nfs, Color(ncol, a), 2, int(5.0 * k), Color(VK.INK, a))
-	# 中：两行字
-	var tx := pr.end.x + 14.0 * k
-	var tw := maxf(nx - num_w - 16.0 * k - tx, 40.0)
+	var pad := 12.0 * k
+	var pr := Rect2(r.position + Vector2(pad, pad), Vector2(104.0 * k, h - pad * 2.0))
+	Cap.tag(pen, pr, "BOSS", int(23.0 * k), Cap.OFF if gone else Cap.HOT, a)
+	var tx := pr.end.x + 16.0 * k
+	var te := (_timer.position.x if _timer.visible else r.end.x - 14.0 * k) - 14.0 * k
+	var tw := maxf(te - tx, 40.0)
 	var t1 := "%s 即将降临" % boss_name
 	var t2 := "%s · %s" % [where, warn_tip]
 	if phase == E.OPEN:
 		t1 = "%s 已降临" % boss_name
-		t2 = "%s · 靠近即开战 · 离去倒计时" % where
+		t2 = "%s · 靠近即开战" % where
 	elif gone:
 		t1 = "%s 已离去" % boss_name
 		t2 = "下一次降临 时间未知"
-	var f1 := VK.fit_fs(VK.title(), t1, int(26.0 * k), tw, 14)
-	var f2 := VK.fit_fs(VK.body(), t2, int(16.0 * k), tw, 11)
-	VK.text(_c, VK.title(), t1, tx, r.position.y + h * 0.36, f1, Color(1, 1, 1, a))
-	VK.text(_c, VK.body(), t2, tx, r.position.y + h * 0.71, f2, Color(1, 1, 1, 0.7 * a))
-	# 底：剩余进度细线
+	var f := Cap.font()
+	Cap.text(pen, t1, tx, r.position.y + h * 0.29, VK.fit_fs(f, t1, int(25.0 * k), tw, 14), Color(1, 1, 1, a))
+	Cap.text(pen, t2, tx, r.position.y + h * 0.59, VK.fit_fs(f, t2, int(16.0 * k), tw, 11), Color(1, 1, 1, 0.8 * a))
 	if lft >= 0.0:
-		var tot := _warn_len if warn else OPEN
-		var lr := Rect2(r.position + Vector2(rad, h - 6.0 * k), Vector2((w - rad * 2.0) * clampf(lft / tot, 0.0, 1.0), maxf(3.0 * k, 2.0)))
-		_c.draw_rect(lr, Color(VK.YELLOW if hot else VK.PINK, 0.9 * a))
+		var th := maxf(roundf(4.0 * k), 3.0)
+		var lr := Rect2(tx, r.position.y + h * 0.84 - th * 0.5, tw, th)
+		pen.poly(Cap.rr(lr, 99.0), Color(1, 1, 1, 0.16 * a))
+		var q := clampf(lft / (_warn_len if warn else OPEN), 0.0, 1.0)
+		if q * tw > th:
+			pen.poly(Cap.rr(Rect2(lr.position, Vector2(q * tw, th)), 99.0), Color(Cap.HOT, a))
+		pen.circle(Vector2(lr.position.x + q * tw, lr.get_center().y), th * 1.25, Color(Cap.HOT, a))
+	pen.flush(_c)

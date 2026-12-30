@@ -2,15 +2,17 @@
 """从入口自检的引擎日志里摘出每颗入口第一次开要现读的资源，重写 scripts/entry_gate_res.gd 的 LIST（2026-12-14）。
 
 用法（先带 --verbose --ev-trace --ev-nores 跑一遍入口自检，日志里才有 Loading resource 行）：
-  python _tasks/trailer/run_hidden.py . _shots/ev --resolution 1600x900 --verbose -- --entry-veil-test --max-lv --new-prep --profile-tag=veil --ev-trace --ev-nores
+  python _tasks/trailer/run_hidden.py . _shots/ev --resolution 1600x900 --verbose -- --entry-veil-test --max-lv --profile-tag=veil --ev-trace --ev-nores
   python _tasks/vivid/entry_res_gen.py _shots/ev_out.txt [再一份日志 ...]
-多份日志并起来（哪颗入口这次没跑到，沿用文件里原有的清单）。
+多份日志并起来（哪颗入口这次没跑到，沿用文件里原有的清单；ORDER 里没有的入口丢掉）。
 """
 import io, re, sys, os
 
 OUT = os.path.join(os.path.dirname(__file__), '..', '..', 'scripts', 'entry_gate_res.gd')
 SKIP = ('res://scripts/entry_gate.gd', 'res://scripts/entry_gate_res.gd', 'res://scripts/load_veil.gd')      # 进场自己的脚本：主城里早读好了
-ORDER = ['fajue', 'codex', 'draw', 'inherit', 'prep', 'shop', 'rank']
+ORDER = ['fajue', 'codex', 'draw', 'prep', 'shop', 'rank']
+# 等级页和备战同一份脚本：自检里排在备战后头，日志里看不见它现读。玩家从手机直接点等级时它就是第一个
+ALWAYS = {'rank': ['res://scripts/loadout/lo_page.gd']}
 
 
 def parse(path):
@@ -63,10 +65,11 @@ def main():
     src = io.open(OUT, 'r', encoding='utf-8', newline='').read().replace('\r\n', '\n')
     head = src[:src.index('const LIST := {')]
     body = 'const LIST := {\n'
-    for k in ORDER + sorted(set(lists) - set(ORDER)):
+    for k in ORDER:
         if k not in lists:
             continue
         body += '\t"%s": [\n' % k
+        lists[k] = [r for r in ALWAYS.get(k, []) if r not in lists[k]] + lists[k]
         for r in lists[k]:
             body += '\t\t"%s",\n' % r
         body += '\t],\n'

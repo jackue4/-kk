@@ -1,5 +1,5 @@
 extends Node
-## 2026-12-10 掉落物总览：把现在游戏里所有掉落（法宝 / 异植 / 能晶 / 符箓 / 传承材料 / 碎片 / 法诀功法 / 箱子 / 灵果）
+## 2026-12-10 掉落物总览：把现在游戏里所有掉落（法宝 / 异植 / 能晶 / 符箓 / 传承份数 / 法诀功法 / 箱子）
 ## 一、按游戏里真实的地面样子（raid_pickup.gd）排开、每件底下标名字，分组拍几张；
 ## 二、按背包里用的图标（raid_items.icon_name → UiStyle.icon）拍一张图标总表，同时把全表打到控制台。
 ## 用法：godot --path . res://_tasks/drop_reskin/drop_gallery.tscn -- <输出目录>
@@ -12,7 +12,6 @@ const UiStyle := preload("res://scripts/ui_style.gd")
 const InhDefs := preload("res://scripts/inherit/inherit_defs.gd")
 const FjWorld := preload("res://scripts/fajue/fj_world.gd")
 const FjLoot := preload("res://scripts/fajue/fj_loot.gd")
-const FarmData := preload("res://scripts/farm_data.gd")
 
 var _out := ""
 var _font: SystemFont
@@ -70,17 +69,12 @@ func _tools() -> Array:
 	return [Items.tool("reveal"), Items.tool("rune")]
 
 
-func _inh_mats() -> Array:
+func _inh_copies() -> Array:
 	var a: Array = []
-	for m: Array in InhDefs.MATS:
-		a.append(InhDefs.mat_item(str(m[0]), 1))
-	return a
-
-
-func _inh_shards() -> Array:
-	var a: Array = []
-	for t in 5:
-		a.append(InhDefs.shard_item(t, 1))
+	for t in InhDefs.TIERS.size():
+		var ids := InhDefs.ids_by_tier(t)
+		if not ids.is_empty():
+			a.append(InhDefs.copy_item(str(ids[0])))
 	return a
 
 
@@ -89,14 +83,6 @@ func _fj(k: String, ids: Array) -> Array:
 	for id: Variant in ids:
 		a.append(FjWorld.item_of({"k": k, "id": str(id)}))
 	a.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x["tier"]) < int(y["tier"]))
-	return a
-
-
-func _fruits() -> Array:
-	var a: Array = []
-	for p: Dictionary in FarmData.PLANTS:
-		if str(p["out"]) != "herb":
-			a.append(FarmData.fruit(str(p["out"])))
 	return a
 
 
@@ -114,7 +100,7 @@ func _run() -> void:
 	var fj_items := _fj("item", FjLoot.ITEM_TIER.keys())
 	var groups := [
 		["ground_1_gear", "法宝（左→右 凡品 / 灵器 / 法宝 / 古宝 / 通天灵宝；上→下 攻 / 守 / 识 / 养）", _gear_cols(), 2.6],
-		["ground_3_herb_mat", "异植（上）/ 能晶（中）/ 符箓 + 传承材料 + 传承碎片（下）", [_herbs(), _mats(), _tools() + _inh_mats() + _inh_shards()], 2.6],
+		["ground_3_herb_mat", "异植（上）/ 能晶（中）/ 符箓 + 传承份数（下）", [_herbs(), _mats(), _tools() + _inh_copies()], 2.6],
 		["ground_4a_fajue", "法诀功法 · 法术 / 修饰（按凡 / 灵 / 玄 / 天排；名字是游戏里自带的那行）",
 				[fj_items.slice(0, 9), fj_items.slice(9, 17), fj_items.slice(17)], 3.1],
 		["ground_4b_fajue", "法诀功法 · 心法（上两行）/ 神通残谱（下）",
@@ -130,9 +116,9 @@ func _run() -> void:
 func _dump() -> void:
 	var sec := [["法宝 gear", _gear_rows().reduce(func(a: Array, b: Array) -> Array: return a + b, [])],
 			["异植 herb", _herbs()], ["能晶 mat", _mats()],
-			["符箓 tool", _tools()], ["传承材料 inh_mat", _inh_mats()], ["传承碎片 inh_shard", _inh_shards()],
+			["符箓 tool", _tools()], ["传承份数 inh_copy", _inh_copies()],
 			["法诀 法术/修饰 fj_item", _fj("item", FjLoot.ITEM_TIER.keys())], ["法诀 心法 fj_xinfa", _fj("xinfa", FjLoot.XINFA_TIER.keys())],
-			["法诀 残谱 fj_hint", _fj("hint", FjLoot.HINT_TIER.keys())], ["灵果（灵田产出）", _fruits()]]
+			["法诀 残谱 fj_hint", _fj("hint", FjLoot.HINT_TIER.keys())]]
 	for s: Array in sec:
 		var names: Array = []
 		for it: Dictionary in s[1]:
@@ -160,9 +146,8 @@ func _icon_sheet() -> void:
 	box.add_child(_label("掉落物图标总表（背包 / 拾取卡 / 结算里用的图）", 30, Color(0.1, 0.12, 0.2)))
 	var sec := [["法宝（攻 / 守 / 识 / 养 四张图，按品阶换框色）", _gear_rows().reduce(func(a: Array, b: Array) -> Array: return a + b, [])],
 			["异植 / 能晶 / 符箓", _herbs() + _mats() + _tools()],
-			["传承材料 / 传承碎片", _inh_mats() + _inh_shards()],
-			["法诀功法（法术 / 修饰 / 心法 / 残谱）", _fj("item", FjLoot.ITEM_TIER.keys()) + _fj("xinfa", FjLoot.XINFA_TIER.keys()) + _fj("hint", FjLoot.HINT_TIER.keys())],
-			["灵果（灵田产出，不在禁地掉）", _fruits()]]
+			["传承份数（每阶一枚）", _inh_copies()],
+			["法诀功法（法术 / 修饰 / 心法 / 残谱）", _fj("item", FjLoot.ITEM_TIER.keys()) + _fj("xinfa", FjLoot.XINFA_TIER.keys()) + _fj("hint", FjLoot.HINT_TIER.keys())]]
 	for s: Array in sec:
 		box.add_child(_label(str(s[0]), 20, Color(0.25, 0.3, 0.45)))
 		var flow := HFlowContainer.new()
@@ -184,7 +169,7 @@ func _tier_col(it: Dictionary) -> Color:
 	if k.begins_with("fj_"):
 		return FjLoot.TIER_COL[clampi(t, 0, 3)]
 	if k.begins_with("inh_"):
-		return InhDefs.TIERS[clampi(t, 0, 4)]["col"] if k == "inh_shard" else Color(0.85, 0.7, 0.4)
+		return InhDefs.tier_col(t)
 	return Data.TIER_COLORS[clampi(t, 0, 4)]
 
 
@@ -210,8 +195,6 @@ func _card(it: Dictionary) -> Control:
 	tr.custom_minimum_size = Vector2(80, 80)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	if str(it.get("kind", "")) == "inh_shard":
-		tr.modulate = col.lerp(Color.WHITE, 0.3)
 	v.add_child(tr)
 	var nm := _label(str(it["name"]), 15, Color(0.1, 0.1, 0.15))
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

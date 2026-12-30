@@ -13,13 +13,13 @@ const RECHARGE_MIN := 0.2
 
 const SPELLS := {
 	"sword": {
-		"name": "飞剑", "glyph": "剑", "tip": "快、准、省。斩中冻住的目标 = 碎冰，伤害翻倍",
+		"name": "飞剑", "glyph": "剑", "tip": "快、准、省。砍中冻住的目标会碎冰，伤害翻倍",
 		"dmg": 0.8, "mp": 6.0, "delay": 0.24, "speed": 34.0, "reach": 46.0, "hit_r": 0.85,
 		"kb": 3.0, "stun": 0.28, "chill": 0,
 		"col": Color(0.62, 0.42, 1.0), "hi": Color(1.0, 0.95, 1.0), "dark": Color(0.07, 0.03, 0.24),
 	},
 	"ice": {
-		"name": "玄冰锥", "glyph": "冰", "tip": "重、慢、控。命中叠一层寒意，三层冻住",
+		"name": "玄冰锥", "glyph": "冰", "tip": "又重又慢。打中叠一层寒意，三层就冻住",
 		"dmg": 1.3, "mp": 10.0, "delay": 0.44, "speed": 26.0, "reach": 40.0, "hit_r": 1.0,
 		"kb": 5.0, "stun": 0.4, "chill": 1,
 		"col": Color(0.36, 0.84, 1.0), "hi": Color(0.94, 1.0, 1.0), "dark": Color(0.03, 0.12, 0.36),
@@ -28,28 +28,28 @@ const SPELLS := {
 
 ## 修饰。mp_k / mp_add、delay_k / delay_add 按诀链里从左到右的顺序依次作用到法术的底数上
 const MODS := {
-	"tri": {"name": "一化三", "glyph": "三", "tip": "一道化三道，每道只有一半威力、打得也轻", "mp_k": 1.6, "delay_add": 0.10},
+	"tri": {"name": "一化三", "glyph": "三", "tip": "一道变三道，每道一半威力、打得也轻", "mp_k": 1.6, "delay_add": 0.10},
 	"seek": {"name": "追魂", "glyph": "追", "tip": "自己拐弯追人", "mp_add": 2.0, "delay_add": 0.04},
 	"pierce": {"name": "穿云", "glyph": "穿", "tip": "再穿三个目标", "mp_add": 3.0, "delay_add": 0.04},
-	"boomer": {"name": "回旋", "glyph": "旋", "tip": "飞出去再飞回来，来回各打一次；接住返两成灵力", "mp_add": 4.0, "delay_add": 0.08},
+	"boomer": {"name": "回旋", "glyph": "旋", "tip": "飞出去再飞回来，来回各打一次；接住还你两成能量", "mp_add": 4.0, "delay_add": 0.08},
 	"giant": {"name": "化巨", "glyph": "巨", "tip": "又大又重，砸得人飞", "mp_k": 1.9, "delay_add": 0.30},
 	"swift": {"name": "疾光", "glyph": "疾", "tip": "更快、更远、更疼一点", "mp_add": 1.0, "delay_add": -0.06},
 	"orbit": {"name": "环身", "glyph": "环", "tip": "先绕身转一圈护体，再出手", "mp_add": 3.0},
-	"sky": {"name": "天降", "glyph": "降", "tip": "从目标头顶的天门落下，落地溅射", "mp_add": 4.0, "delay_add": 0.08},
-	"linger": {"name": "驻阵", "glyph": "驻", "tip": "打到哪插在哪，停三秒成阵", "mp_add": 5.0, "delay_add": 0.10},
+	"sky": {"name": "天降", "glyph": "降", "tip": "从目标头顶砸下来，落地溅一圈", "mp_add": 4.0, "delay_add": 0.08},
+	"linger": {"name": "驻阵", "glyph": "驻", "tip": "打到哪插在哪，停三秒，靠近就挨打", "mp_add": 5.0, "delay_add": 0.10},
 	"burst": {"name": "迸裂", "glyph": "裂", "tip": "命中炸开一圈碎片", "mp_add": 4.0, "delay_add": 0.06},
-	"twin": {"name": "双发", "glyph": "双", "tip": "后面两道法术一起放", "mp_add": 2.0},
-	"focus": {"name": "凝神", "glyph": "凝", "tip": "这一道省灵力、出手快，威力打八折", "mp_k": 0.65, "delay_k": 0.75},
+	"twin": {"name": "双发", "glyph": "双", "tip": "后面两张魔法一起放", "mp_add": 2.0},
+	"focus": {"name": "凝神", "glyph": "凝", "tip": "这张省能量、出手快，威力打八折", "mp_k": 0.65, "delay_k": 0.75},
 	# ---- 第二批（2026-12-01 晚，对标魔法工艺的强化法术补的九条；界面上在「灵纹」页签）----
-	"temper": {"name": "淬锋", "glyph": "锋", "tip": "伤害 +40%，更耗灵力", "mp_k": 1.3, "delay_add": 0.02},
-	"dense": {"name": "凝芒", "glyph": "芒", "tip": "缩成一点寒芒：伤害 +60%，个头小、更难打中", "mp_add": 3.0},
-	"extend": {"name": "绵延", "glyph": "绵", "tip": "飞得更远；阵、环身、溅射更久更大", "mp_add": 3.0, "delay_add": 0.04},
+	"temper": {"name": "淬锋", "glyph": "锋", "tip": "伤害 +40%，更耗能量", "mp_k": 1.3, "delay_add": 0.02},
+	"dense": {"name": "凝芒", "glyph": "芒", "tip": "缩成一小点：伤害 +60%，更难打中", "mp_add": 3.0},
+	"extend": {"name": "绵延", "glyph": "绵", "tip": "飞得更远；停着的、绕身的、溅开的都更久更大", "mp_add": 3.0, "delay_add": 0.04},
 	"bounce": {"name": "折光", "glyph": "折", "tip": "命中后折向最近的另一个目标，折两次，每折减两成", "mp_add": 4.0, "delay_add": 0.05},
 	"drift": {"name": "滞空", "glyph": "滞", "tip": "飞得很慢，粘在敌人身上连磨五下，每下五成", "mp_add": 5.0, "delay_add": 0.08},
-	"thread": {"name": "牵丝", "glyph": "丝", "tip": "和上一道法术之间牵一根剑丝，丝扫过的敌人持续受伤", "mp_add": 4.0, "delay_add": 0.04},
-	"thunder": {"name": "引雷", "glyph": "雷", "tip": "法术结束时引一道雷劈在落点，溅到一圈", "mp_add": 5.0, "delay_add": 0.06},
+	"thread": {"name": "牵丝", "glyph": "丝", "tip": "和上一张魔法之间牵一根丝，扫到谁谁一直掉血", "mp_add": 4.0, "delay_add": 0.04},
+	"thunder": {"name": "引雷", "glyph": "雷", "tip": "打完再引一道雷劈在落点，溅到一圈", "mp_add": 5.0, "delay_add": 0.06},
 	"rime": {"name": "凝霜", "glyph": "霜", "tip": "命中多叠一层寒意（飞剑也能把人冻住）", "mp_add": 4.0, "delay_add": 0.04},
-	"blink": {"name": "移形", "glyph": "移", "tip": "法术打到哪，人就闪到哪", "mp_add": 6.0, "delay_add": 0.12},
+	"blink": {"name": "移形", "glyph": "移", "tip": "打到哪，人就闪到哪", "mp_add": 6.0, "delay_add": 0.12},
 	"venom": {"name": "蚀毒", "glyph": "毒", "tip": "命中叠毒，层数越多掉血越快（多段越赚）", "mp_add": 4.0, "delay_add": 0.04},
 	"flame": {"name": "离火", "glyph": "焰", "tip": "命中点燃，三秒内再烧掉这一下的九成（大单发越赚）", "mp_add": 5.0, "delay_add": 0.05},
 }

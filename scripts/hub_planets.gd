@@ -22,9 +22,8 @@ const JUMP_D := 260.0         # 离星球表面这么近就进图
 ## 木兰草原留在正前方当引导：出生点镜头（抬到 HUB_PITCH）看仰角 10°、视半径 9.5°，悬在拱门石墙上方；
 ## 其余三颗按高度递增、分散在主城四周：沙海东北偏东（480 米高）、天工西南偏西（850 米）、试剑台南偏东、在背后（1300 米）。
 ## 从主城中心飞到各星的跃迁圈约 330 / 410 / 680 / 1000 米（宇宙里有遁速加成）。星球压得低了，境界门槛改成「去不了的星外面一圈屏障」（原来按高度卡，炼气只能飞 80 米）。
-## 农场在正北 760 米（hub_farm ORIGIN），木兰就悬在那个方向的天上：进农场时整组星球藏起来（_process）。
 ## 2026-12-10 用户：「将关卡只保留新增的涩谷，旧金山，测试关，教学关，之前的体素方块搭建的关卡都剔除掉」——木兰草原 / 沙海古墟 / 天工秘所三颗摘掉
-## （教学场不是星球：新号开机 / 主城问询卡进）。涩谷是新手关，挪到原来木兰那个「正前方、最低、做视觉引导」的位置当第一颗（tutor_guide 引过去的就是 0 号）；
+## 涩谷是新手关，挪到原来木兰那个「正前方、最低、做视觉引导」的位置当第一颗；
 ## 旧金山挂在原来沙海古墟的位置；试剑台不动。涩谷 / 旧金山是常驻世界（main.WORLD_LEVELS）。
 const PLANETS := [
 	# 涩谷（scripts/city/ + scripts/city_raid/，2026-12-09 入库、12-10 改新手关）：夜景城市的配色（灰蓝陆地、粉紫霓虹的光晕）
@@ -57,6 +56,8 @@ var _mis: Array[MeshInstance3D] = []
 var _labels: Array[Label3D] = []
 var _realm_seen := -99
 var _toast_cd := 0.0
+# 下载失败或取消会让角色留在原圈内。记住已经受理的星球，避免下一帧自动再进图。
+var _jump_from := -1
 var _space_k := -1.0          # 宇宙程度（0 主城天空 → 1 星空）：子类 _sky_by_height 每帧写
 
 
@@ -167,12 +168,10 @@ func _refresh_locks() -> void:
 
 
 func _active() -> bool:
-	return hub != null and bool(hub.get("active")) and String(hub.get("area")) == "town" and player != null
+	return hub != null and bool(hub.get("active")) and player != null
 
 
 func _process(dt: float) -> void:
-	if hub != null and bool(hub.get("active")):
-		visible = String(hub.get("area")) == "town"      # 农场里不显示（木兰草原正好悬在农场那个方向的天上）
 	if not _active():
 		return
 	_toast_cd -= dt
@@ -202,7 +201,16 @@ func _process(dt: float) -> void:
 
 ## 进了 JUMP_D 就叫 main 进图（盖场 + 载入页）
 func _jump_tick(best: int, best_d: float) -> void:
-	if best < 0 or best_d > JUMP_D or _entering:
+	# 换图取消后仍可能留在同一个触发圈，等离开再允许自动进入，避免反复弹出下载页。
+	if _entering:
+		if bool(main.get("_switching")) or main.get("level") != null:
+			return
+		_entering = false
+	if _jump_from >= 0:
+		if best == _jump_from and best_d <= JUMP_D:
+			return
+		_jump_from = -1
+	if best < 0 or best_d > JUMP_D:
 		return
 	var busy: bool = hub.call("_busy") or bool(hub.get("meditating")) or (hub.has_method("duel_busy") and bool(hub.call("duel_busy")))
 	if busy or player.dead:
@@ -217,6 +225,7 @@ func _jump_tick(best: int, best_d: float) -> void:
 		return
 	_entering = bool(main.call("enter_from_sky", String(pd["id"])))
 	if _entering:
+		_jump_from = best
 		player.velocity = Vector3.ZERO      # 盖场的那半秒别再往星球里冲
 
 
@@ -244,6 +253,7 @@ func on_hub_active(on: bool) -> void:
 		for lb in _labels:
 			lb.visible = true
 	if not on:
+		_jump_from = -1  # 正常离开大厅后，不把上一趟的触发记录带到回城。
 		if player != null:
 			player.ground_ref = 0.0
 		if cam != null:

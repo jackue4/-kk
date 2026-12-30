@@ -11,7 +11,12 @@ extends "res://scripts/boss_kit/bk_boss.gd"
 ## 判定、时间线、拆城一律没动，只换了画面；逐帧判定还走 BkFx.run。
 ## 故意不写 class_name：const CbBoss := preload("res://scripts/city_boss/cb_boss.gd")。
 
-const SH_VEINS := preload("res://shaders/city_boss/cb_veins.gdshader")
+# 共享参数解析结果，避免各入口在组合对照时选到不同路径。
+const PerfFlags := preload("res://scripts/perf_flags.gd")
+# 晶脉只在涩谷实战和样本中使用，不能让主包在大厅读脚本时提前依赖这张地图。
+static var SH_VEINS: Shader:
+	get:
+		return preload("res://scripts/warmup.gd").city_shader("cb_veins.gdshader")
 const CbFx := preload("res://scripts/city_boss/cb_fx.gd")
 const Nv := preload("res://scripts/nova_fx/nv.gd")
 
@@ -143,7 +148,8 @@ func _weights(d: float, alt: float) -> Dictionary:
 
 
 # 只去掉追踪落影的重复变换查询和血条的同值拼串，出招仍逐帧。
-static var _pf98b_base: bool = OS.get_cmdline_user_args().has("--pf98b-baseline")
+# 总开关与单项对照需共用PF-98b 的取值。
+static var _pf98b_base: bool = PerfFlags.baseline("PF-98b")
 var _pf98b_anchor_count: int = -1
 var _pf98b_anchor_text: String = ""
 
@@ -177,8 +183,9 @@ func _on_shift(to: int) -> void:
 	if to == 1:
 		_veins_goal = 0.25
 		_at(2.8, func() -> void:
-			state = S.IDLE
-			_gap = 0.6)
+			if state == S.SHIFT:      # 镜像的钟会慢一点：指挥者的下一招已经到了就别把它改回站着
+				state = S.IDLE
+				_gap = 0.6)
 	else:
 		_hover_goal = 0.0
 		_hover_rate = 12.0
@@ -186,7 +193,7 @@ func _on_shift(to: int) -> void:
 		_at(2.6, func() -> void:
 			if not ult_done:
 				attack("ult")
-			else:
+			elif state == S.SHIFT:
 				state = S.IDLE)
 
 

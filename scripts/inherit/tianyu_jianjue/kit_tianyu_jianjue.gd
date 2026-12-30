@@ -2,12 +2,12 @@ extends "res://scripts/inherit/kit_inherit.gd"
 ## 上古传承「天羽剑诀」的技能脚本（2026-12-02，灵阶 · 武；设计 _tasks/inherit/tianyu_jianjue/DESIGN.md）。
 ## fruit_layer 吃下去时把 player.kit 换成它（节点名 TianyuJianjueKit），air_melee._layer_moves = def_tianyu_jianjue.DEF.moves。
 ##
-## 核心：剑翎（ammo，0~12，背上翼上看得见）。M1 / E / Z / 悬停 / 蓄射都耗；停手 0.6 秒后每秒回 2 根（离地 < 1 米 ×2），拾羽桩 +1。
+## 核心：剑翎（ammo，0~12，背上翼上看得见）。M1 / E / Z / 悬停都耗；停手 0.6 秒后每秒回 2 根（离地 < 1 米 ×2），拾羽桩 +1。
 ##   剑翎是逐帧推进的飞行物（_darts，判定在 _tick：这一帧走过的那一段碰到谁 / 地 / 墙），画面是 tj_dart 节点（本机由这里每帧摆）。
-##   钉身：重翎（Z / M1 第三段 / 蓄射 / R 中心巨翎 / 终结）打中人时看身后 —— 目标离地 < 1.2 米（贴地）或身后 back 米碰到实心（新图 solid_hit / 物理静态体）
+##   钉身：重翎（Z / M1 第三段 / R 中心巨翎 / 终结）打中人时看身后 —— 目标离地 < 1.2 米（贴地）或身后 back 米碰到实心（新图 solid_hit / 物理静态体）
 ##        → 钉住（木桩 1 秒、真人 pstun 0.5、几乎不推），钉着的人挨翎（M1 / E / 千翎）+30%；钉不住 = 普通击退（Z 往后推 14）。
 ##   羽桩：打空的翎（扎地 / 扎墙 / 飞满射程落下）插在落点 5 秒（最多 8 根），人靠近 1.5 米拾回 +1。
-## M1 换成翎射（m1_chain：远程三段 proj + root；翎不够退回英雄拳脚），长按蓄力 = 剑翎贯日（on_charge_release）。
+## M1 换成翎射（m1_chain：远程三段 proj + root；翎不够退回英雄拳脚）。
 ## Q 凌空（3C）：悬停 + 肩后视角（cam_req）+ 屏幕准星（tj_aim），M1 打准星中心；跳 = 振翼上升；再按 Q / 闪现退出；破防 / 重击打断。
 ## 延时的判定走 _after（认 _gen、战斗时钟）。号段 1000~1029（inherit_defs.fx_range，名录下标 0）。故意不写 class_name。
 
@@ -23,7 +23,7 @@ const CgFx := preload("res://scripts/heroes/cg_fx.gd")
 const FX0 := 1000
 const FX_EAT := FX0 + 0         # 吃下去：pos 人，roll 1000 = 觉醒配色
 const FX_END := FX0 + 1         # 传承结束：pos 人
-const FX_SHOT := FX0 + 2        # M1 / 蓄射：pos 出手点 / dir / roll 根数 + 10 × 段（9 = 蓄射）+ 1000 × 觉醒
+const FX_SHOT := FX0 + 2        # M1：pos 出手点 / dir / roll 根数 + 10 × 段 + 1000 × 觉醒
 const FX_FAN := FX0 + 3         # E：pos 出手点 / dir / roll 根数 + 100 × 波次 + 1000 × 觉醒
 const FX_SPIKE := FX0 + 4       # Z：pos 出手点 / dir / roll 射程 + 500 × 贯日
 const FX_PIN := FX0 + 5         # 钉身：pos 被钉的人（瞄准点）/ dir 翎的来向 / roll 钉多久（秒 × 100）+ 1000 × 觉醒
@@ -59,14 +59,6 @@ const M1_W := 0.35
 const M1_KB := [2.5, 2.5, 6.0]
 const M1_SPREAD := 0.26         # 两根 / 三根并排时的横向间距（米，出手点错开、略收拢）
 const HOVER_SPEED_K := 1.15
-# ---- 蓄射 剑翎贯日 ----
-const CS_U0 := 0.4
-const CS_UK := 0.3
-const CS_COST := 3
-const CS_SPEED := 78.0
-const CS_RANGE := 36.0
-const CS_W := 0.45
-const CS_BACK := 4.0
 # ---- E 剑羽风暴 / 千翎 ----
 const E_U := 0.16
 const E_ANG := [-24.0, -11.0, -5.0, -1.5, 1.5, 5.0, 11.0, 24.0]
@@ -163,7 +155,6 @@ var _hover_flap := 0.0
 var _rise_t := 0.0
 var _z_dir := Vector3.ZERO
 var _r_center := Vector3.INF
-var _cs_k := 0.0
 var _fin := {}
 var _aim: CanvasLayer = null
 var _ammo_sent := -1
@@ -219,12 +210,8 @@ func m1_chain() -> Array:
 	return M1_AW if _look_aw() else M1_BASE
 
 
-## 长按蓄力松手：剑翎贯日（翎不够 = 交给英雄的蓄力重击）
-func on_charge_release(k: float, kind: String) -> bool:
-	if not _fruit_on() or _locked() or ammo < float(CS_COST):
-		return super.on_charge_release(k, kind)
-	_cs_k = clampf(k, 0.0, 1.0)
-	return player.air.kit_move("tj0_cshot", player.air.target, false, true)
+
+
 
 
 func _layer_proj(kind: String, move_id: String, t: Node3D) -> void:
@@ -236,8 +223,6 @@ func _layer_proj(kind: String, move_id: String, t: Node3D) -> void:
 				if str(M1_BASE[i]) == move_id or str(M1_AW[i]) == move_id:
 					seg = i
 			_m1_volley(seg, aw, t)
-		"lance":
-			_lance(aw, t)
 
 
 func _m1_volley(seg: int, aw: bool, t: Node3D) -> void:
@@ -284,23 +269,8 @@ func _m1_volley(seg: int, aw: bool, t: Node3D) -> void:
 	stat["m1_dir"] = d
 
 
-func _lance(aw: bool, t: Node3D) -> void:
-	if ammo < 1.0:
-		return
-	_spend(minf(float(CS_COST), ammo))
-	var from := _muzzle(1)
-	var to := _aim_at(from, t)
-	var d := (to - from).normalized() if (to - from).length_squared() > 0.01 else player.air._fwd()
-	_shoot(from, d, {"u": CS_U0 + CS_UK * _cs_k, "speed": CS_SPEED, "range": CS_RANGE, "w": CS_W, "kb": 10.0, "stun": 0.6, "pstun": 0.45,
-			"heavy": true, "back": CS_BACK, "pierce": true, "bonus": false, "key": _new_volley(), "cap": 1, "aw": aw, "vis": 3, "len": 2.5,
-			"ring": 6.0, "tag": "cs"})
-	TjFx.shot_flash(from, d, aw, 3, true)
-	HeroFx.send(player, FX_SHOT, from, d, 1.0 + 90.0 + (1000.0 if aw else 0.0))
-	_cam(0.22, 5.0, 0.0)
-	Sfx.play("blade_draw", -6.0, 1.2)
-	Sfx.play("elem_wind_cast", -7.0, 0.94)
-	_st("cs_shots", 1)
-	stat["cs_k"] = _cs_k
+
+
 
 
 # ---------- 出招 ----------
@@ -1008,7 +978,7 @@ func _dart_hit(dt_: Dictionary, e: Node3D) -> void:
 			_pin_set(e, ep, d, back, PIN_T, aw)
 			Combat.hitstop(0.06)
 			_cam(0.25, 0.0, 0.2)
-		elif bool(dt_.get("heavy", false)) and (tag == "z" or tag == "az" or tag == "cs"):
+		elif bool(dt_.get("heavy", false)) and (tag == "z" or tag == "az"):
 			Combat.hitstop(0.04)
 			_cam(0.18, 0.0, 0.0)
 			_st("push", 1)
@@ -1536,16 +1506,6 @@ static func _remote_shot(pos: Vector3, dir: Vector3, n: int, seg: int, aw: bool)
 	if not TjFx.ok():
 		return
 	var d := dir.normalized() if dir.length_squared() > 1e-6 else Vector3.FORWARD
-	if seg == 9:
-		var ln: Node3D = TjDart.make(3, aw, 2.5, true)
-		if ln != null:
-			ln.call("fly", pos, d, CS_SPEED, CS_RANGE)
-		TjFx.shot_flash(pos, d, aw, 3, true)
-		for k in 5:
-			var dist := 6.0 * float(k + 1)
-			var at := pos + d * dist
-			TjFx.later(dist / CS_SPEED, func() -> void: TjFx.air_split(at, d, 2.0, aw, true))
-		return
 	var side := d.cross(Vector3.UP)
 	side = side.normalized() if side.length_squared() > 1e-4 else Vector3.RIGHT
 	var base := mini(n, 3)

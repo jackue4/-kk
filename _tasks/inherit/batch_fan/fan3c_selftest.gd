@@ -205,8 +205,7 @@ func _t_touch() -> void:
 	var t_move := str(tc.call("_kit_btn", "btn_text", "move"))
 	var a_move := str(tc.call("_kit_btn", "btn_act", "move"))
 	var t_shot := str(tc.call("_kit_btn", "btn_text", "shot"))
-	var t_guard := str(tc.call("_kit_btn", "btn_text", "guard"))
-	check("touch_hooks", t_move == "踏" and a_move == "jump" and t_shot == "" and t_guard == "", "move=%s/%s shot=%s guard=%s" % [t_move, a_move, t_shot, t_guard])
+	check("touch_hooks", t_move == "踏" and a_move == "jump" and t_shot == "", "move=%s/%s shot=%s" % [t_move, a_move, t_shot])
 	# 真按一下「飞」那颗：这一下发的是 jump（kit 接走）
 	var btns: Array = tc.get("BUTTONS")
 	var mv := -1

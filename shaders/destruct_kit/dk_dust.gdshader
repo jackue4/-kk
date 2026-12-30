@@ -11,6 +11,14 @@ varying vec3 v_col;
 varying float v_age;
 varying float v_seed;
 
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+// 网页和手机用：噪声改查一张 64×64 小图，烟团直径不超过离镜头距离的 near_k 倍。都由 dk_world.gd 打开，默认同原来
+uniform sampler2D noise_t : hint_default_white, filter_linear, repeat_enable;
+uniform bool noise_on = false;
+uniform float near_k = 0.0;
+varying vec2 v_np;
+#endif
+
 void vertex() {
 	mat4 M = MODEL_MATRIX;
 	vec3 p0 = vec3(M[0][0], M[1][0], M[2][0]);
@@ -25,6 +33,10 @@ void vertex() {
 	v_age = 2.0;
 	v_seed = seed;
 	v_col = vec3(0.0);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// 偏移折回一张图以内，插值坐标小，精度够
+	v_np = UV * 4.0 + fract(vec2(seed * 0.37, seed * 0.11) / 64.0) * 64.0;
+#endif
 	if (t < 0.0 || t > life || size <= 0.0) {
 		VERTEX = vec3(0.0, 0.0, 1.0e6);
 	} else {
@@ -34,6 +46,11 @@ void vertex() {
 		float sz = size * (0.55 + 1.0 * sqrt(a));
 		c.y = max(c.y, fy + sz * 0.3);
 		vec3 vc = (VIEW_MATRIX * vec4(c, 1.0)).xyz;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		if (near_k > 0.0) {
+			sz = min(sz, length(vc) * near_k);
+		}
+#endif
 		VERTEX = vc + vec3(VERTEX.xy * sz, 0.0);
 		float r = floor(colc / 65536.0);
 		float gg = floor((colc - r * 65536.0) / 256.0);
@@ -54,10 +71,33 @@ float vn(vec2 p) {
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+// 和 vn 同一套平滑插值，四个格点值由贴图的双线性一次取回
+float vt(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	f = f * f * (3.0 - 2.0 * f);
+	return textureLod(noise_t, (i + f + 0.5) / 64.0, 0.0).r;
+}
+#endif
+
 void fragment() {
 	vec2 q = UV - 0.5;
 	float d = length(q) * 2.0;
-	float n = vn(UV * 4.0 + vec2(v_seed * 0.37, v_seed * 0.11));
+	// 噪声不超过 1，圆外的一定会丢，先丢掉再算，结果不变
+	if (d > 1.0) {
+		discard;
+	}
+	float n;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	if (noise_on) {
+		n = vt(v_np);
+	} else {
+		n = vn(UV * 4.0 + vec2(v_seed * 0.37, v_seed * 0.11));
+	}
+#else
+	n = vn(UV * 4.0 + vec2(v_seed * 0.37, v_seed * 0.11));
+#endif
 	// 边缘按噪声起伏一点（团子不是正圆），年纪大了从噪声低的地方一块块消掉
 	if (d > 0.86 + 0.14 * n || n < (v_age - 0.42) * 1.9) {
 		discard;

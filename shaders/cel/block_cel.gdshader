@@ -1,6 +1,7 @@
 // 三渲二测试（scripts/cel/cel_mode.gd）：方块人（shaders/block.gdshader，voxel_hero.gd）的三渲二版，和 hero_skin_cel 同一套做法。
 // uniform 和原版一样；方块面是平的，交界直接硬切
 shader_type spatial;
+stencil_mode write, compare_always, 37;      // PF-185：cel_ink_fast 靠它认角色
 
 uniform float rough : hint_range(0.0, 1.0) = 0.55;
 uniform float flash : hint_range(0.0, 1.0) = 0.0;

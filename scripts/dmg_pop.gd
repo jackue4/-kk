@@ -34,7 +34,6 @@ const SfxLib := preload("res://scripts/sfx.gd")
 const UiStyle := preload("res://scripts/ui_style.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")
 const VK := preload("res://scripts/vivid/vk.gd")
-const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
 
 ## [字号, 单位字号比例, 存活秒, 入场起始缩放, 入场秒, 收尾上飘像素, 震动像素, 震动秒, 倾斜度数, 描边]
 const TIERS := [
@@ -127,7 +126,7 @@ static func mark_ult(hold := 2.4) -> void:
 
 static func font() -> Font:
 	if _font == null:
-		_font = VK.title()      # 得意黑（缺字落到正文粗黑体）
+		_font = VK.smiley()      # 得意黑（缺字落到正文粗黑体）
 		if _font == null:
 			_font = Vfx.font
 	return _font
@@ -232,6 +231,36 @@ class PopFx extends RichTextEffect:
 	## （_add 按字数 / 档位算；INF = 一直在动，break_reel 借用时就是这样）。飘字层据此在静止段关掉标签的逐帧重画
 	var el := 0.0
 	var still_at := INF
+	# 描边、阴影和正文会反复回调同一字。只借当前标签这轮的字形信息，不保留字体资源。
+	# 位置相同仍要核实后备字体、实际字形和主字或单位字号。长串超出上限部分仍按原路径测量。
+	const ADV_LIMIT := 32
+	static var _direct := OS.get_cmdline_user_args().has("--pf167-glyph-baseline") or OS.get_cmdline_user_args().has("--pf167-baseline")
+	var _adv_face: Array[RID] = []
+	var _adv_key := PackedInt64Array()
+	var _adv_width := PackedFloat32Array()
+
+	func _measure(face: RID, fs: int, glyph: int) -> float:
+		return TextServerManager.get_primary_interface().font_get_glyph_advance(face, fs, glyph).x
+
+	func _advance(at: int, face: RID, fs: int, glyph: int) -> float:
+		if _direct or at < 0 or at >= ADV_LIMIT or not face.is_valid():
+			return _measure(face, fs, glyph)
+		var key := (fs << 32) | (glyph & 0xffffffff)
+		if at >= _adv_face.size():
+			var cap := mini(ADV_LIMIT, maxi(at + 1, n))
+			_adv_face.resize(cap)
+			_adv_key.resize(cap)
+			_adv_width.resize(cap)
+		elif _adv_face[at] == face and _adv_key[at] == key:
+			return _adv_width[at]
+		_adv_face[at] = face
+		_adv_key[at] = key
+		_adv_width[at] = _measure(face, fs, glyph)
+		return _adv_width[at]
+
+	func _reset_widths() -> void:
+		# 回池时使旧字宽失效，下一次暴击即使用同一字体与字号也重新认字。
+		_adv_face.fill(RID())
 
 	func _process_custom_fx(fx: CharFXTransform) -> bool:
 		el = fx.elapsed_time
@@ -277,7 +306,7 @@ class PopFx extends RichTextEffect:
 				fx.visible = false
 				return
 		var fsz := fs_main if int(i) < n_main else fs_unit
-		var adv := TextServerManager.get_primary_interface().font_get_glyph_advance(fx.font, fsz, fx.glyph_index).x
+		var adv := _advance(int(i), fx.font, fsz, fx.glyph_index)
 		var c := Vector2(adv * 0.5, -float(fsz) * 0.36)
 		# fx.transform 本身带着这个字的位置（原点 = 字的基线左端），在它上面再叠一层绕字中心的缩放
 		fx.transform = fx.transform * Transform2D(0.0, Vector2(sc, sc), 0.0, c - c * sc)
@@ -289,6 +318,70 @@ class PopFx extends RichTextEffect:
 			base = base.lerp(Color.WHITE, exp(-s * s * 0.5) * 0.75)
 		# 刚弹出来时带一下白（越早越白）
 		fx.color = Color(base.lerp(Color.WHITE, (1.0 - clampf(e / 0.6, 0.0, 1.0)) * 0.7), fx.color.a)
+
+
+## 一枚零件的图形攒成一个三角形数组，一次提交（NET-01）。网页 / 手机上每个 draw_colored_polygon、每条抗锯齿描边都单独占 1~4 次绘制，
+## 一个暴击数字原来要 30 次。形状、先后、羽化边都照引擎的画法来，画出来一样
+class Ink extends RefCounted:
+	const SOFT := 1.25           # 引擎 4.7.2 抗锯齿线的羽化宽（线宽不到 2 时按比例收窄），下面是实色半宽，逐档量的
+	const CORE_W := [0.0, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 4.0, 4.5, 5.0, 6.0]
+	const CORE_H := [0.0, 0.5, 0.57, 0.648, 0.735, 0.845, 0.975, 1.115, 1.42, 1.785, 2.2, 2.7]
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+
+	static func core(w: float) -> float:
+		for i in range(1, CORE_W.size()):
+			if w <= float(CORE_W[i]):
+				return remap(w, float(CORE_W[i - 1]), float(CORE_W[i]), float(CORE_H[i - 1]), float(CORE_H[i]))
+		return w * 0.5 - 0.3
+
+	func poly(p: PackedVector2Array, col: Color) -> void:
+		for i in Geometry2D.triangulate_polygon(p):
+			pts.append(p[i])
+			cols.append(col)
+
+	## 同 VK.outline：闭合描边，转角斜接
+	func loop(p: PackedVector2Array, col: Color, w: float) -> void:
+		var n := p.size()
+		var a := core(w)
+		var b := a + minf(w * 0.625, SOFT)
+		var side := PackedVector2Array()
+		side.resize(n)
+		for i in n:
+			var u := (p[i] - p[(i + n - 1) % n]).normalized().orthogonal()
+			var v := (p[(i + 1) % n] - p[i]).normalized().orthogonal()
+			var m := (u + v).normalized()
+			side[i] = m / maxf(m.dot(u), 0.05)
+		var none := Color(col, 0.0)
+		var off := [b, a, -a, -b]
+		var tint := [none, col, col, none]
+		for i in n:
+			var j := (i + 1) % n
+			for k in 3:
+				var p0 := p[i] + side[i] * float(off[k])
+				var p1 := p[j] + side[j] * float(off[k])
+				var q0 := p[i] + side[i] * float(off[k + 1])
+				var q1 := p[j] + side[j] * float(off[k + 1])
+				pts.append_array([p0, p1, q1, p0, q1, q0])
+				cols.append_array([tint[k], tint[k], tint[k + 1], tint[k], tint[k + 1], tint[k + 1]])
+
+	## 同 VK.fill：填一块，边上补一圈一像素的抗锯齿线
+	func fill(p: PackedVector2Array, col: Color) -> void:
+		if col.a > 0.0 and VK.area(p) >= 0.25:
+			poly(p, col)
+			loop(p, col, 1.0)
+
+	## 同 VK.fill_clip
+	func clip(p: PackedVector2Array, by: PackedVector2Array, col: Color) -> void:
+		if VK.area(p) < 0.25 or VK.area(by) < 0.25:
+			return
+		for part: PackedVector2Array in Geometry2D.intersect_polygons(p, by):
+			if part.size() >= 3 and VK.area(part) >= 0.25:
+				poly(part, col)
+
+	func flush(ci: CanvasItem) -> void:
+		if not pts.is_empty():
+			RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), PackedInt32Array(), pts, cols)
 
 
 ## 大招数字底下的一道斜杠（2026-12-08 起：黄绿实心斜条 + 墨边 + 墨色硬投影，替掉原来的朱砂笔触）；reveal 0 → 1 是从左往右刷出来
@@ -310,12 +403,14 @@ class Swash extends Node2D:
 			return
 		var e := 1.0 - pow(1.0 - reveal, 3.0)
 		var r := Rect2(Vector2(-w * 0.5, -h * 0.5), Vector2(w * e, h))
-		var pts := VK.para(r, 0.45)
-		VK.fill(self, VK.shift(pts, Vector2(h * 0.12, h * 0.16)), Color(VK.INK, 0.9 * col.a))
-		VK.fill(self, pts, col)
+		var pts := VK.skewed(r, 0.45)
+		var ink := Ink.new()
+		ink.fill(VK.moved(pts, Vector2(h * 0.12, h * 0.16)), Color(VK.INK, 0.9 * col.a))
+		ink.fill(pts, col)
 		# 上沿一道白（漫画的高光边）
-		VK.fill_clip(self, VK.para(Rect2(Vector2(-w, -h * 0.5), Vector2(w * 3.0, h * 0.18)), 0.0), pts, Color(1, 1, 1, 0.55 * col.a))
-		VK.outline(self, pts, Color(VK.INK, col.a), maxf(h * 0.07, 2.0))
+		ink.clip(VK.skewed(Rect2(Vector2(-w, -h * 0.5), Vector2(w * 3.0, h * 0.18)), 0.0), pts, Color(1, 1, 1, 0.55 * col.a))
+		ink.loop(pts, Color(VK.INK, col.a), maxf(h * 0.07, 2.0))
+		ink.flush(self)
 
 
 ## 高伤 / 大招身后的一圈漫画放射线（u 0 → 1 往外扩、变细、淡掉）
@@ -331,9 +426,31 @@ class Burst extends Node2D:
 	func _draw() -> void:
 		if u <= 0.0 or u >= 1.0:
 			return
-		HK.rays(self, Vector2.ZERO, col, r0, r1, n, u, seed_)
+		var pts := PackedVector2Array()
+		var cols := PackedColorArray()
+		_rays(pts, cols, col, r0, r1, n, u, seed_)
 		if col2.a > 0.0:
-			HK.rays(self, Vector2.ZERO, col2, r0 * 0.8, r1 * 0.7, maxi(n / 2, 5), clampf(u * 1.15, 0.0, 1.0), seed_ + 5)
+			_rays(pts, cols, col2, r0 * 0.8, r1 * 0.7, maxi(n / 2, 5), clampf(u * 1.15, 0.0, 1.0), seed_ + 5)
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), PackedInt32Array(), pts, cols)
+
+	## 同 HK.rays 的形状，一圈合成一次绘制（原来一根一次，满屏数字时光这个就六七十次）
+	static func _rays(pts: PackedVector2Array, cols: PackedColorArray, c: Color, a0: float, a1: float, cnt: int, k: float, sd: int) -> void:
+		if k <= 0.0 or k >= 1.0:
+			return
+		var e := 1.0 - pow(1.0 - k, 2.5)
+		var ri := lerpf(a0, a1 * 0.5, e)
+		var tint := Color(c, c.a * (1.0 - k))
+		var rng := RandomNumberGenerator.new()
+		rng.seed = sd
+		for i in cnt:
+			var a := TAU * float(i) / float(cnt) + rng.randf_range(-0.1, 0.1) + k * 0.12
+			var ro := lerpf(a0 * 1.3, a1 * rng.randf_range(0.6, 1.0), e)
+			var wd := rng.randf_range(0.03, 0.06) * (1.0 - k * 0.5)
+			pts.append(Vector2.from_angle(a - wd) * ri)
+			pts.append(Vector2.from_angle(a) * ro)
+			pts.append(Vector2.from_angle(a + wd) * ri)
+			for _v in 3:
+				cols.append(tint)
 
 
 ## 暴击签（2026-12-14）：红色斜签里白字「暴击」，墨色硬投影 + 墨边，右上角一颗黄色四角星。
@@ -344,20 +461,23 @@ class CritTag extends Node2D:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2(-SZ * 1.12, -SZ * 0.5), Vector2(SZ * 2.24, SZ))
-		var pts := VK.para(r, 0.24)
-		VK.fill(self, VK.shift(pts, Vector2(SZ * 0.1, SZ * 0.13)), VK.INK)
-		VK.fill(self, pts, CRIT_TAG)
-		VK.fill_clip(self, VK.para(Rect2(Vector2(-SZ * 2.0, -SZ * 0.5), Vector2(SZ * 4.0, SZ * 0.2)), 0.0), pts, Color(1, 1, 1, 0.35))
-		VK.outline(self, pts, VK.INK, maxf(SZ * 0.07, 1.5))
-		if f != null:
-			VK.text(self, f, "暴击", 0.0, -1.0, int(SZ * 0.7), Color.WHITE, 1, maxi(int(SZ * 0.12), 2), VK.INK)
+		var pts := VK.skewed(r, 0.24)
+		var ink := Ink.new()
+		ink.fill(VK.moved(pts, Vector2(SZ * 0.1, SZ * 0.13)), VK.INK)
+		ink.fill(pts, CRIT_TAG)
+		ink.clip(VK.skewed(Rect2(Vector2(-SZ * 2.0, -SZ * 0.5), Vector2(SZ * 4.0, SZ * 0.2)), 0.0), pts, Color(1, 1, 1, 0.35))
+		ink.loop(pts, VK.INK, maxf(SZ * 0.07, 1.5))
 		var c := Vector2(SZ * 1.2, -SZ * 0.5)
 		var a := SZ * 0.34
 		var b := a * 0.3
 		var star := PackedVector2Array([c + Vector2(0, -a), c + Vector2(b, -b), c + Vector2(a, 0), c + Vector2(b, b),
 				c + Vector2(0, a), c + Vector2(-b, b), c + Vector2(-a, 0), c + Vector2(-b, -b)])
-		VK.outline(self, star, VK.INK, maxf(SZ * 0.14, 3.0))
-		draw_colored_polygon(star, VK.YELLOW)
+		ink.loop(star, VK.INK, maxf(SZ * 0.14, 3.0))
+		ink.poly(star, VK.YELLOW)
+		ink.flush(self)
+		# 字和星不挨着，挪到最后画
+		if f != null:
+			VK.text(self, f, "暴击", 0.0, -1.0, int(SZ * 0.7), Color.WHITE, 1, maxi(int(SZ * 0.12), 2), VK.INK)
 
 
 ## 击杀印（2026-12-08 起）：粉色斜签里一个白「斩」，墨色硬投影 + 墨边
@@ -367,10 +487,12 @@ class Seal extends Node2D:
 
 	func _draw() -> void:
 		var r := Rect2(Vector2(-sz * 0.62, -sz * 0.5), Vector2(sz * 1.24, sz))
-		var pts := VK.para(r, 0.24)
-		VK.fill(self, VK.shift(pts, Vector2(sz * 0.1, sz * 0.13)), VK.INK)
-		VK.fill(self, pts, CINNABAR)
-		VK.outline(self, pts, VK.INK, maxf(sz * 0.07, 1.5))
+		var pts := VK.skewed(r, 0.24)
+		var ink := Ink.new()
+		ink.fill(VK.moved(pts, Vector2(sz * 0.1, sz * 0.13)), VK.INK)
+		ink.fill(pts, CINNABAR)
+		ink.loop(pts, VK.INK, maxf(sz * 0.07, 1.5))
+		ink.flush(self)
 		if f != null:
 			VK.text(self, f, "斩", 0.0, 0.0, int(sz * 0.74), Color.WHITE, 1, maxi(int(sz * 0.12), 2), VK.INK)
 
@@ -667,6 +789,7 @@ func _recycle(i: int) -> void:
 	_live.remove_at(i)
 	(n["holder"] as Node2D).visible = false
 	(n["rtl"] as RichTextLabel).text = ""
+	(n["fx"] as PopFx)._reset_widths()
 	_pool.append(n)
 
 
@@ -678,6 +801,8 @@ func _process(_dt: float) -> void:
 	var us := Time.get_ticks_usec()
 	var dt := clampf(float(us - _last_us) * 1e-6, 0.0, 0.1) if _last_us > 0 else 0.0
 	_last_us = us
+	if _live.is_empty():
+		return
 	var cam := get_viewport().get_camera_3d()
 	var i := _live.size() - 1
 	while i >= 0:
@@ -720,11 +845,10 @@ func _process(_dt: float) -> void:
 		if rl.is_processing_internal() == still:
 			rl.set_process_internal(not still)
 		var a := 1.0 - clampf((et - 0.8) / 0.2, 0.0, 1.0)
+		var sc := Vector2.ONE * s * dk * float(n["k"])
 		if tier == 3:
 			# 大招：飘走时字往上拉长一点（像被一股气托走）
-			holder.scale = Vector2(s * (1.0 - 0.1 * et), s * (1.0 + 0.25 * et)) * dk * float(n.get("k", 1.0))
-		else:
-			holder.scale = Vector2.ONE * s * dk * float(n.get("k", 1.0))
+			sc *= Vector2(1.0 - 0.1 * et, 1.0 + 0.25 * et)
 		# 震动（高伤 / 大招刚砸下来那一下）
 		var shake := Vector2.ZERO
 		var sk: float = P[6]
@@ -734,10 +858,12 @@ func _process(_dt: float) -> void:
 			shake = Vector2(randf_range(-amp, amp), randf_range(-amp, amp))
 		n["off"] = (n["off"] as Vector2).lerp(n["off_t"] as Vector2, 1.0 - exp(-24.0 * dt))
 		var rot: float = n["rot"]
-		holder.rotation = lerpf(rot, rot * 0.35, clampf(t / maxf(pt * 2.0, 0.01), 0.0, 1.0))
-		holder.position = sp + (n["off"] as Vector2) * dk + Vector2(0.0, y * dk) + shake
-		n["sp"] = holder.position
-		holder.modulate.a = a
+		var at := sp + (n["off"] as Vector2) * dk + Vector2(0.0, y * dk) + shake
+		# 转角、大小、位置一次写进去
+		holder.transform = Transform2D(lerpf(rot, rot * 0.35, clampf(t / maxf(pt * 2.0, 0.01), 0.0, 1.0)), sc, 0.0, at)
+		n["sp"] = at
+		if a < 1.0:
+			holder.modulate.a = a      # 生成时已经是 1
 		holder.visible = true
 		if tier == 3:
 			var sw: Swash = n["swash"]

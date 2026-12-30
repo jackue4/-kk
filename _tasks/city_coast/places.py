@@ -114,7 +114,7 @@ def town(S):
         q = pts[a:b + 1]; S.st.sweep(q, [(-.35, 0), (-.35, .55), (.35, .55), (.6, -4.5)], [FLAT, FLAT, CONCRETE], [C(.93, .94, .95), C(.97, .97, .98), C(.80, .83, .88)])
         pipe_rail(S, q + V(0, .55, 0), .7, every=3.2)
         for A, B in zip(q[:-1], q[1:]): S.solid((A[0] + B[0]) / 2, (A[2] + B[2]) / 2, (1, 0), 4.0, .4, A[1] + .55, B[1] + .55, A[1] - 3)
-    for g in gapx: y, zz = coast_at(g); stairs(S, (g, y + .02, zz + 7.4), (g, max(S.h(g, zz + 13), 2.4), zz + 12.8), 9.0, layer=CONCRETE)
+    for g in gapx: y, zz = coast_at(g); S.T.setdefault("under", []).append((g - 5.2, zz + 5.4, g + 5.2, zz + 14.0)); stairs(S, (g, y + .02, zz + 7.4), (g, max(S.h(g, zz + 13), 2.4), zz + 12.8), 9.0, layer=CONCRETE)
     far = lambda x: min(abs(x - g) for g in gapx) > 6
     for x in np.arange(-836, 860, 24.0):
         if far(x): z = coast_at(x)[1] + 6.6; S.put("palm", x, S.h(x, z), z, x, .95 + .12 * np.sin(x))
@@ -134,8 +134,36 @@ def town(S):
 def east(S):
     """东岸：环城大道 → 花坡 → 下层滨水步道；石板码头、小鸟居门、摩天轮"""
     r = np.random.default_rng(4); g = S.st
-    z = np.arange(-1000, 1061, 20.0); P3 = np.stack([0 * z + 1030, 0 * z + 6.06, z], 1); g.sweep(P3, [(-30.6, 0), (30.6, 0)], PAVER, C(.98, .97, .97)); S.T["pave2"].append((999.5, -1000, 1060.6, 1060))
-    g.sweep(P3 + V(5, .015, 0), [(-1.6, 0), (1.6, 0)], HERRING, C(1, .90, .84))
+    z = np.arange(-1000, 1061, 20.0); S.T["pave2"].append((999.5, -1000, 1060.6, 1060)); zb = np.arange(-985, 1050, 15.0)
+    # 步道上哪些地方留空（小卖部、下城台阶、悬索桥引桥、摩天轮广场、营地、传送阵）
+    shops = [-300, -290, -392, -444, -460, -474, -488, -504, -620, -560, 160, 220, 640, 700, 760, 420] + list(range(-840, 841, 240)); lawns = []
+    for zz in zb:      # 嵌在铺装里的草坪：一头 22 米、一头 17 米长，隔 30 米一块，中间留横向通道；和铺装齐平，走过去不绊脚（原来 60 米宽一整片灰砖，SCN-11）
+        k = int((zz + 985) / 15)
+        if k % 2 == 0 or min(abs(zz - q) for q in shops) < 20 or abs(zz + 240.5) < 30: continue
+        lawns.append((1015.0, 1030.0, zz - 11, zz + 11))
+        if k % 4 == 3 and not -350 < zz < -105: lawns.append((1041.5, 1051.5, zz - 8.5, zz + 8.5))      # 湾岸线高架底下（z -325 ~ -129）东排不铺草
+    # 铺装 = 一格一格拼的：纵向砖带（x 1033.4~1036.6）和每 15 米一条横向砖带是嵌进去的，都在 6.06、互不重叠（原来是三层叠着、差 1.5 厘米，远看一闪一闪，SCN-11）
+    def tiles(x0, x1, a, b, lay, col): o = 0 * a + 6.06; g.flat(np.stack([0 * a + x0, o, a], 1), np.stack([0 * a + x1, o, a], 1), np.stack([0 * a + x1, o, b], 1), np.stack([0 * a + x0, o, b], 1), V(0, 1, 0), lay, col)
+    RIM = .36; grey, rimc, lawnc = C(.98, .97, .97), C(.93, .93, .95), C(.88, 1, .86); LONG = ((999.4, 1033.4, PAVER, grey), (1033.4, 1036.6, HERRING, C(1, .90, .84)), (1036.6, 1060.6, PAVER, grey)); BAND = ((999.4, 1000.5, PAVER, grey), (1000.5, 1060.0, HERRING, C(.90, .93, 1.0)), (1060.0, 1060.6, PAVER, grey))
+    cut = np.unique(np.round(np.concatenate([[-1000.0, 1060.0], zb - .6, zb + .6] + [[c, c + RIM, d - RIM, d] for _, _, c, d in lawns]), 3)); rows_ = {}
+    for a, b in zip(cut[:-1], cut[1:]):
+        m = (a + b) / 2; row = BAND if np.abs(zb - m).min() < .6 else LONG; here = [q for q in lawns if q[2] < m < q[3]]
+        for x0, x1, lay, col in row:      # 先扣掉草坪，再把草坪和它的石边补上
+            x = x0
+            for u, v, *_ in sorted(here):
+                if v <= x or u >= x1: continue
+                if u > x: rows_.setdefault((x, u, lay, tuple(col)), []).append((a, b))
+                x = max(x, v)
+            if x < x1: rows_.setdefault((x, x1, lay, tuple(col)), []).append((a, b))
+        for u, v, c, d in here:
+            if m < c + RIM or m > d - RIM: rows_.setdefault((u, v, FLAT, tuple(rimc)), []).append((a, b)); continue
+            for x0, x1, lay, col in ((u, u + RIM, FLAT, rimc), (u + RIM, v - RIM, GRASS, lawnc), (v - RIM, v, FLAT, rimc)): rows_.setdefault((x0, x1, lay, tuple(col)), []).append((a, b))
+    for (x0, x1, lay, col), ab in rows_.items():      # 同一列里首尾相接的合成一块
+        out = [list(ab[0])]
+        for a, b in ab[1:]:
+            if abs(out[-1][1] - a) < 1e-6: out[-1][1] = b
+            else: out.append([a, b])
+        ab = np.array(out); tiles(x0, x1, ab[:, 0], ab[:, 1], lay, np.array(col))
     g.sweep(np.stack([0 * z + 1061, 0 * z + 6.06, z], 1)[::-1], [(-.5, -11), (-.5, .34), (.3, .34), (.3, 0)], [CONCRETE, FLAT, FLAT], [C(.74, .80, .88), C(.97, .97, .98), C(.92, .93, .95)])
     for a, b in ((-1000, -5), (5, 405), (435, 1060)):
         q = np.array([(1060.9, 6.4, v) for v in np.linspace(a, b, max(2, int((b - a) / 12)))]); pipe_rail(S, q, .85, every=3.0); m = (a + b) / 2; S.solid(1060.9, m, (0, 1), (b - a) / 2, .5, 6.4, 6.4, -4)
@@ -145,30 +173,29 @@ def east(S):
         if min(d, 240 - d) < 12: continue
         bs = abs(abs(zz) - 720) < 16          # CU-01 湾岸线高架两头的匝道 / 桥台（z = ±720，x 977~1012）：花坡和步道西侧不种
         ap = abs(zz + 240.5) < 18             # CU-01 悬索桥引桥（z = -240.5 ±14，x 976~1075 从步道头上过）：桥下不种樱花
-        if not bs and not ap: S.put("sakura%d" % (int(zz / 20) % 2), 1004.5, 6.06, zz, zz, 1.05)
+        if not bs and not ap and abs(zz - L.WHEEL[2]) > 12: S.put("sakura%d" % (int(zz / 20) % 2), 1004.5, 6.06, zz, zz, 1.05)
         S.put("lantern", 1058.6, 6.06, zz + 10, 0)
-        if int(zz / 20) % 2: S.put("bench", 1057.5, 6.06, zz, np.pi / 2); S.put("planter", 1010, 6.06, zz + 8, np.pi / 2)
+        if int(zz / 20) % 2: S.put("bench", 1057.5, 6.06, zz, np.pi / 2); (S.put("planter", 1010, 6.06, zz + 8, np.pi / 2) if abs(zz + 8 - L.WHEEL[2] + 30) > 9 and abs(zz + 8 - L.WHEEL[2]) > 9 else None)
         for k in range(3):
             xx, z2 = 984 + k * 5 + r.uniform(-1, 1), zz + r.uniform(-8, 8)
             if abs(abs(z2) - 720) > 16: rot = r.uniform(0, 6); (S.put("flowers", xx, S.h(xx, z2), z2, rot, 1.2) if abs(z2 + 240.5) > 16 else None)      # 引桥桥台 / 第一跨底下的草坡不放花（随机数照旧取，别处的花不挪）
-    # 步道中间：石沿花坛（棕榈 + 花草）、横向砖带、遮阳伞
-    shops = [-304, -300, -330, -620, -560, 160, 220, 640, 700, 760, 420] + list(range(-840, 841, 240))
-    for zz in np.arange(-985, 1050, 15.0):
-        g.flat((1000.5, 6.075, zz - .6), (1060, 6.075, zz - .6), (1060, 6.075, zz + .6), (1000.5, 6.075, zz + .6), V(0, 1, 0), HERRING, C(.90, .93, 1.0))
+    # 草坪上：一棵棕榈偏在一头、花丛沿对角线散开，靠海一侧石边上两张朝海的长椅；东排隔一块是遮阳伞休息角
+    for x0, x1, c, d in lawns:
+        zz, k = (c + d) / 2, int(((c + d) / 2 + 985) / 15); s = 1 if k % 4 == 1 else -1; wide = x1 - x0 > 12; cx = (x0 + x1) / 2
+        S.put("palm", cx - 1.0, 6.0, zz + s * (4.2 if wide else 2.6), k * 1.7, 1.0 if wide else .85)
+        for i, q in enumerate((-.62, -.12, .40) if wide else (-.45, .30)): S.put("flowers", cx + q * (x1 - x0) * .42, 6.02, zz - s * q * (d - c) * .5, k + i, 1.0 if i else 1.25)
+        if abs(zz - 600) > 42:      # 步道东头那只大家伙的场子里不摆椅子
+            for q in ((-6.5, 3.5) if wide else (0.0,)): S.put("bench", x1 + .55, 6.06, zz + s * q, np.pi / 2)
+    for zz in zb:
         k = int((zz + 985) / 15)
-        if k % 2 == 0 or min(abs(zz - q) for q in shops) < 20: continue
-        if abs(zz + 240.5) < 18: continue      # 引桥底下：这排花坛让给引桥 P2 墩（x 1024，柱脚自带石沿花坛），东排遮阳伞也不放
-        for bx, ln in ((1024.0, 9.0), (1046.0, 6.0)):
-            if bx > 1040 and k % 4 == 1: S.put("parasol", bx, 6.06, zz, k, 1.15); continue
-            g.box((bx, 6.06, zz), (3.0, .5, ln), 0, STONE, C(.90, .90, .93), topc=C(.98, .98, .98)); g.flat((bx - 1.2, 6.58, zz - ln / 2 + .3), (bx + 1.2, 6.58, zz - ln / 2 + .3), (bx + 1.2, 6.58, zz + ln / 2 - .3), (bx - 1.2, 6.58, zz + ln / 2 - .3), V(0, 1, 0), GRASS, C(.86, 1, .86)); S.sbox((bx, 6.06, zz), (3.0, .5, ln))
-            S.put("palm", bx, 6.5, zz, k * 1.7, 1.0 if bx < 1040 else .85)
-            for q in (-1, 1): S.put("flowers", bx, 6.5, zz + q * ln * .28, k + q, .9)
+        if k % 4 != 1 or min(abs(zz - q) for q in shops) < 20 or abs(zz + 240.5) < 18 or -350 < zz < -105 or abs(zz - 600) < 42: continue
+        S.put("parasol", 1046.0, 6.06, zz, k, 1.15); S.put("bench", 1048.4, 6.06, zz + 2.6, np.pi / 2); S.put("bench", 1048.4, 6.06, zz - 2.6, np.pi / 2)
     # 码头：大块石板、灯、门、樱花
     zc, w = 420.0, 26.0; A, B = 1061.0, 1236.0
-    g.flat((A, 6.1, zc - w / 2), (B, 6.1, zc - w / 2), (B, 6.1, zc + w / 2), (A, 6.1, zc + w / 2), V(0, 1, 0), PAVER, C(.98, .98, .99)); S.solid((A + B) / 2, zc, (1, 0), (B - A) / 2, w / 2, 6.1, 6.1, 4.2); rc = C(.26, .34, .46)
+    wi = w / 2 - 1.3; g.flat((A, 6.1, zc - wi), (B, 6.1, zc - wi), (B, 6.1, zc + wi), (A, 6.1, zc + wi), V(0, 1, 0), PAVER, C(.98, .98, .99)); S.solid((A + B) / 2, zc, (1, 0), (B - A) / 2, w / 2, 6.1, 6.1, 4.2); rc = C(.26, .34, .46)
     for sd in (-1, 1):
         g.face((A if sd > 0 else B, 4.2, zc + sd * w / 2), (sd, 0, 0), B - A, 1.9, V(0, 0, sd), STONE, C(.70, .76, .86), C(.92, .93, .95)); pipe_rail(S, np.array([(v, 6.1, zc + sd * (w / 2 - .3)) for v in np.linspace(A + 1, B - .3, 14)]), 1.05, 3.2, rc)
-        g.flat((A, 6.12, zc + sd * (w / 2 - 1.3)), (B, 6.12, zc + sd * (w / 2 - 1.3)), (B, 6.12, zc + sd * (w / 2)), (A, 6.12, zc + sd * (w / 2)), V(0, 1, 0), FLAT, C(.86, .88, .93))
+        g.flat((A, 6.1, zc + sd * wi), (B, 6.1, zc + sd * wi), (B, 6.1, zc + sd * (w / 2)), (A, 6.1, zc + sd * (w / 2)), V(0, 1, 0), FLAT, C(.86, .88, .93))
     g.face((B, 4.2, zc + w / 2), (0, 0, -1), w, 1.9, V(1, 0, 0), STONE, C(.7, .76, .86), C(.92, .93, .95)); pipe_rail(S, [(B - .3, 6.1, zc - w / 2 + .3), (B - .3, 6.1, zc + w / 2 - .3)], 1.05, 3.2, rc)
     g.flat((A, 4.2, zc - w / 2), (B, 4.2, zc - w / 2), (B, 4.2, zc + w / 2), (A, 4.2, zc + w / 2), V(0, -1, 0), FLAT, C(.42, .56, .68))
     for x in np.arange(A + 8, B, 18.0): [g.prism((x, -4, zc + s), 8, 1.1, .95, 8.4, CONCRETE, C(.46, .64, .72), C(.86, .9, .93), False) for s in (-9, 0, 9)]
@@ -176,12 +203,43 @@ def east(S):
     for x in np.arange(A + 22, B - 30, 40.0):
         for s in (-1, 1): g.box((x, 6.1, zc + s * 7), (3.4, .6, 3.4), 0, STONE, C(.90, .90, .93), topc=C(.50, .72, .40), top=GRASS); S.put("sakura%d" % (int(x) % 2), x, 6.6, zc + s * 7, x, .95); S.sbox((x, 6.1, zc + s * 7), (3.4, .6, 3.4))
     gate(S, (B - 14, 6.1, zc), np.pi / 2, 9.5, 8.5, C(.90, .34, .26)); gate(S, (A + 8, 6.1, zc), np.pi / 2, 9.5, 8.5, C(.90, .34, .26))
-    S.marks.append(("wheel", 1030, 36.0, -330.0))
-    for a in (-1, 1): [g.beam((1030 + a * 13, 6, -330 + q * 4), (1030, 36, -330 + q * 2.4), 1.2, 1.2, FLAT, WHITE) for q in (-1, 1)]
-    g.beam((1030, 36, -334), (1030, 36, -326), 2.2, 2.2, FLAT, C(.96, .46, .52)); g.box((1030, 6.0, -330), (30, .5, 14), 0, FLAT, C(.92, .93, .96), topc=C(.98, .86, .88)); S.sbox((1030, 6, -330), (30, .5, 14))
-    lot(S, "shop1", 1046, -304, -np.pi / 2, 6.06); lot(S, "shop0", 1014, -300, np.pi / 2, 6.06)
-    for zz in (-620, -560, 160, 220, 640, 700, 760): lot(S, "shop%d" % (abs(zz) // 20 % 4), 1018, zz, np.pi / 2, 6.06)
+    S.T.setdefault("under", []).extend(((969.0, -257.1, 1000.0, -223.9), (969.0, -738.0, 992.0, -702.0), (969.0, 702.0, 992.0, 738.0)))      # CU-01 三处引桥落脚的地方，地形往下让（SCN-11）
+    wx, wy, wz = L.WHEEL; S.marks.append(("wheel", wx, wy, wz))
+    for a in (-1, 1): [g.beam((wx + a * 13, 6, wz + q * 4), (wx, wy, wz + q * 2.4), 1.2, 1.2, FLAT, WHITE) for q in (-1, 1)]
+    g.beam((wx, wy, wz - 4), (wx, wy, wz + 4), 2.2, 2.2, FLAT, C(.96, .46, .52)); g.box((wx, 6.0, wz), (30, .5, 14), 0, FLAT, C(.92, .93, .96), topc=C(.98, .86, .88)); S.sbox((wx, 6, wz), (30, .5, 14))
+    # 摩天轮广场：售票处和小卖部朝着轮子，排队的地方两张伞、四张长椅
+    lot(S, "shop1", 1046, wz - 26, -np.pi / 2, 6.06); lot(S, "shop0", 1014, wz - 30, np.pi / 2, 6.06)
+    for x, dz in ((1026.0, -21.0), (1036.0, -21.0)): S.put("parasol", x, 6.06, wz + dz, x, 1.15)
+    for x, dz, yw in ((1022.0, -17.0, 0.0), (1030.0, -17.0, 0.0), (1024.0, 14.5, np.pi), (1036.0, 14.5, np.pi)): S.put("bench", x, 6.06, wz + dz, yw)
+    for zz in (-620, -560, 160, 220, 640, 700, 760):
+        lot(S, "shop%d" % (abs(zz) // 20 % 4), 1018, zz, np.pi / 2, 6.06)
+        for q in (-1, 1): S.put("parasol", 1028.0, 6.06, zz + q * 5.0, zz + q, 1.0); S.put("bench", 1031.0, 6.06, zz + q * 5.0, np.pi / 2)
     for zz in (-480, -440, 520, 560, 600, 820): S.put("boat", 1072, 2.2, zz, r.uniform(-.3, .3), 1.5)
+
+
+STOPS = ((-1043, 1097), (-1222, 867), (-1207, 532), (-1360, -64), (-1388, -334), (-1291, -1132), (405, -1063), (565, -1239), (487, -1382), (-918, -1288), (815, -1560), (-102, -1657))
+
+
+def stops(S):
+    """SCN-11 海岸 / 山道 / 北路的看景停靠点：路边一小块平地上两张朝外的长椅、一个花盆、几丛花，隔一处一台贩卖机、三处电话亭。
+    只放在离路沿 2.6 米以外、和路面高差不到 1 米的平地上；一处放不下就整处不放。"""
+    n = 0
+    for i, (x, z) in enumerate(STOPS):
+        best = None
+        for rn in ("coast", "touge", "north"):
+            r = L.ROADS[rn]; d = np.hypot(r["p"][:, 0] - x, r["p"][:, 1] - z); j = int(d.argmin()); best = min(best or (1e9,), (float(d[j]), rn, j))
+        _, rn, j = best; r = L.ROADS[rn]; c, f, rt = frame(r, float(r["s"][j])); sg = 1 if (x - c[0]) * rt[0] + (z - c[2]) * rt[2] > 0 else -1; o = r["w"] / 2 + 3.4; face = np.arctan2(rt[0] * sg, rt[2] * sg)
+        items = [("bench", -3.2, 0, face), ("bench", 3.2, 0, face), ("planter", 0, .2, face)] + [("flowers", a, b, a) for a, b in ((-6.0, .6), (6.0, .4), (-1.6, 1.9), (2.0, 2.2))]
+        if i % 2 == 0: items.append(("vending", 8.4, .2, face + np.pi))
+        if i in (1, 5, 9): items.append(("phonebox", -8.6, .2, face + np.pi))
+        for sh in (0, -8, 8, -16, 16):      # 顺着路前后挪，找一段放得下的
+            t = float(r["s"][j]) + sh; P = []
+            for kind, a, b, yw in items: c, f, rt = frame(r, float(np.clip(t + a, 2, r["s"][-1] - 2))); q = c + rt * sg * (o + b); P.append((kind, q[0], S.h(q[0], q[2]), q[2], yw, abs(S.h(q[0], q[2]) - c[1]), float(sample(np.minimum(S.T["rdist"], 900), [(q[0], q[2])])[0])))
+            if max(p[5] for p in P) < 1.0 and min(p[6] for p in P) > 2.4 and not any(a - 20 < t < b + 20 for a, b, *_ in r["tunnels"] + r["bridges"]): break
+        else: continue
+        for kind, a, y, b, yw, *_ in P: S.put(kind, a, y, b, yw)
+        n += 1
+    print("看景停靠点", n, "/", len(STOPS))
 
 
 def gate(S, p, yaw, w, h, c):
@@ -213,8 +271,16 @@ def island(S):
 
 
 def summit(S):
-    g = S.st; x, y, z = -1232.0, 171.0, -1372.0; a = np.linspace(-.35, np.pi * .62, 16); pipe_rail(S, np.array([(x + np.cos(t) * 25, y, z + np.sin(t) * 25) for t in a]), 1.1, 2.4)
-    for t in a[1::3]: S.put("bench", x + np.cos(t) * 22.5, y, z + np.sin(t) * 22.5, np.pi / 2 - t)
+    g = S.st; x, y, z = -1232.0, 171.0, -1372.0; a = np.linspace(-.35, np.pi * .62, 16)
+    arc_ = np.array([(x + np.cos(t) * 25, y, z + np.sin(t) * 25) for t in np.linspace(a[0], a[-1], 46)]); road = sample(np.minimum(S.T["rdist"], 900), arc_[:, [0, 2]])      # 栏杆只围观景台，不从公路上横过去（SCN-11）
+    for i, j in runs(road > 1.7):
+        if j - i < 2: continue
+        q = arc_[i:j + 1]; k = np.unique(np.r_[np.arange(0, len(q), 3), len(q) - 1]); q = q[k]; q[:, 1] = [max(S.h(*p[[0, 2]]), y - 1.5) for p in q]; pipe_rail(S, q, 1.1, 2.4)
+        for A, B in zip(q[:-1], q[1:]):
+            d = B - A; l = float(np.hypot(d[0], d[2])); m = (A + B) / 2; S.solid(m[0], m[2], (d[0] / l, d[2] / l), l / 2, .08, A[1] + 1.1, B[1] + 1.1, min(A[1], B[1]) - .3)
+    for t in a[1::3]:
+        q = (x + np.cos(t) * 22.5, z + np.sin(t) * 22.5)
+        if sample(np.minimum(S.T["rdist"], 900), [q])[0] > 1.2: S.put("bench", q[0], y, q[1], np.pi / 2 - t)      # 公路从观景台边上过，凳子不摆在车道里（SCN-11）
     p = V(x - 4, y, z + 6); [g.prism(p + V(s * 1.7, 0, 0), 8, .16, .16, 3.2, FLAT, C(.50, .36, .30), cap=False) for s in (-1, 1)]; g.box(p + V(0, 1.7, 0), (3.8, 1.3, .14), 0, WOOD, WOODC)
     for s in (1, -1): g.sign(p + V(-1.7 * s, 1.95, .1 * s), V(s, 0, 0), 3.4, .85, V(0, 0, s), 3, 7, C(1, 1, 1, .05))
     for i, (dx, dz) in enumerate(((-8, -12), (-3, -12.5), (2, -13))): S.put("car%d" % (i + 1), x + dx, y, z + dz, np.pi); S.sbox((x + dx, y, z + dz), (1.9, 1.35, 4.3))
@@ -248,6 +314,9 @@ def forest(S):
     ok = (mt > .5) & (s > 10) & (ds > 7.5) & (slp < 1.35) & (y > 8) & (dc > 5) & (pad > 6) & (nz > -.55 - np.clip((ds - 40) / 100, 0, .8))
     dx, dz = X + 1232, Z + 1372; dd = np.hypot(dx, dz); aa = np.arctan2(dz, dx); ok &= ~((dd < 260) & (aa > -.6) & (aa < 2.2) & (y + 5.5 > 171.8 - dd * .05))      # 山顶观景台：朝城市和海的那一面不长挡视线的
     for x, z in portals(): ok &= np.hypot(X - x, Z - z) > 15
+    for k, e in S.E.items():      # 光轨贴近山坡的地方（轨面离地不到 14 米）两侧 6 米不长树，列车不从树里过（SCN-11）
+        q = e["p"][::2]; low = (e["y"] + 0 * e["s"])[::2] - sample(vis, q) < 14; q = q[low]
+        for a in range(0, len(q), 256): b = q[a:a + 256]; c_ = np.nonzero(ok & (X > b[:, 0].min() - 8) & (X < b[:, 0].max() + 8) & (Z > b[:, 1].min() - 8) & (Z < b[:, 1].max() + 8))[0]; ok[c_] &= np.hypot(X[c_, None] - b[None, :, 0], Z[c_, None] - b[None, :, 1]).min(1) > 6 if len(c_) else True
     for i in np.nonzero(ok)[0]:
         near = ds[i] < 90
         if not near and r.random() < .30: continue
@@ -258,9 +327,9 @@ def forest(S):
             if any(a - 14 < t < b + 14 for a, b, *_ in ro["tunnels"] + ro["bridges"]): continue
             c, fw, rt = frame(ro, t)
             for sg in (-1, 1):
-                o = ro["w"] / 2 + r.uniform(4.2, 6.0); p = c + rt * sg * o; hh = S.h(p[0], p[2])
-                if max(abs(p[0]), abs(p[2])) < 985 or abs(hh - c[1]) > 2.2 or sample(rd, [(p[0], p[2])])[0] < 3.2 or (rn == "coast" and t < 2000) or r.random() < .42: continue
-                S.put(["sakura0", "sakura1", "flowers", "flowers", "pine"][r.integers(5)], p[0], hh, p[2], r.uniform(0, 6), r.uniform(.85, 1.2))
+                o = ro["w"] / 2 + r.uniform(4.2, 6.0); p = c + rt * sg * o; hh = S.h(p[0], p[2]); top = S.green(p[0], p[2])
+                if top is None or max(abs(p[0]), abs(p[2])) < 985 or abs(hh - c[1]) > 2.2 or sample(rd, [(p[0], p[2])])[0] < 3.2 or (rn == "coast" and t < 2000) or r.random() < .42: continue
+                S.put(["sakura0", "sakura1", "flowers", "flowers", "pine"][r.integers(5)], p[0], top, p[2], r.uniform(0, 6), r.uniform(.85, 1.2))
     for rn in ("touge", "coast"):        # 弯道牌
         ro = L.ROADS[rn]; k = 1 / L.radius(ro["p"]); t = 60
         while t < ro["b"] - 60:

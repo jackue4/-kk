@@ -186,7 +186,8 @@ func _ring_blast(data: Object, b: int) -> void:
 
 
 func _queues_drained() -> bool:
-	return bool((load("res://scripts/city/city_dk_test.gd") as GDScript).call("idle", _city))
+	# 只读取排空条件，避免在采样中首次载入整套压测依赖。
+	return bool((load("res://_tasks/perf/pf117b_idle.gd") as GDScript).call("idle", _city))
 
 
 func _sample_damage_frame(last: int) -> int:

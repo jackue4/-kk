@@ -3,19 +3,19 @@ extends CanvasLayer
 ## 2026-12-17 起盖场画的是关卡载入页（scripts/vivid/load_screen.gd：关卡截图 + 右侧设定讲解 + 右下角百分比，整页淡入淡出），
 ## 替换 12-14 的「超能跃迁」数据隧道（负责人：「参考图一的加载页面……处于加载的时候，我不希望还有卡顿的表现」）。
 ## 接口：fade / set_loading / _fade.color.a 照旧；新增 set_level(图)（盖之前调：挑背景和讲解）、set_progress(0..1)、settle()（揭之前等帧稳）。
-## 洞府 / 备战页（open_abode）也挂在这一层下面；英雄 / 传承 / 法诀这些全屏页（hud.gd 开）同样以这一层为宿主。
+## 备战、商店、等级（open_abode）和抽传承、图鉴、魔法这些整屏页（hud.gd 开）都挂在这一层下面。
 ## 2026-12-10 老的择境卡片页 / 入境页（组队人数 / 携带 / 开始匹配、LEVELS 关卡表、英雄那一排）连代码删了：正式游戏从主城头顶的星球进图。
 ## mode / team_size 还留着：main._enter_level 读（world = 连常驻世界、solo = 单人进先散房），_join_world 按 team_size 入队。
 ## 故意不写 class_name：用 preload 引用。
 
-const EX_META := "res://scripts/ex/meta_ui.gd"           # 2026-11-24 界面重做：全屏的「元界面」（备战 / 坊市 / 境界三张页）；2026-11-25 起走修仙存档 raid_profile
+## open_abode 开的两张整屏页，接口都是 closed / close() / _set_tab(页名) / next。页名归哪张见 page_of
+const PAGES := {"prep": "res://scripts/loadout/lo_page.gd", "shop": "res://scripts/shop/sh_page.gd"}
 const VK := preload("res://scripts/vivid/vk.gd")
-const Abode := preload("res://scripts/abode_ui.gd")
 const LoadScreen := preload("res://scripts/vivid/load_screen.gd")
 
 var font: Font
-var _abode: Control = null        # 开着的洞府界面
-## 进图方式（main._enter_level 读）：world 连常驻世界（进涩谷 / 旧金山时 main 自己设）/ solo 单人进（斗法场 / 教学场，先散房）
+var _abode: Control = null        # 开着的那张整屏页
+## 进图方式（main._enter_level 读）：world 连常驻世界（进涩谷 / 旧金山时 main 自己设）/ solo 单人进（斗法场，先散房）
 var mode := "solo"
 var team_size := 1
 var _menu: Control                # 2026-12-10 起没有东西再开全屏菜单了（老选关页删了），is_open() / close() 留给调用方
@@ -61,7 +61,7 @@ func _ready() -> void:
 	_last_us = Time.get_ticks_usec()
 
 
-## 每帧把盖场的程度（_fade.color.a）翻成载入页的不透明度。main 有几处直接写 _fade.color.a（开机 / 直进教学场），所以这里是读、不是在 fade() 里推
+## 每帧把盖场的程度（_fade.color.a）翻成载入页的不透明度。main 有几处直接写 _fade.color.a（开机 / 新号直进涩谷），所以这里是读、不是在 fade() 里推
 func _process(_dt: float) -> void:
 	var us := Time.get_ticks_usec()
 	var dt := clampf(float(us - _last_us) * 1e-6, 0.0, 0.25)
@@ -72,6 +72,8 @@ func _process(_dt: float) -> void:
 	elif a <= 0.001:
 		_plain_on = false
 	_fade.self_modulate.a = 1.0 if _plain_on else 0.0
+	# 全透明也会整屏混合一遍，手机上每帧白花 0.7 毫秒（2026-12-26 黑鲨 4S）。只让渲染端跳过，节点照样可见、照样挡鼠标
+	RenderingServer.canvas_item_set_visible(_fade.get_canvas_item(), _plain_on)
 	if a <= 0.001 and _prev_a > 0.001:
 		_lvl = ""            # 揭完了：这次盖场结束，背景图放掉
 		_content = 0.0
@@ -118,10 +120,13 @@ func settle(max_s := 2.0) -> void:
 	var t0 := Time.get_ticks_msec()
 	var last := Time.get_ticks_usec()
 	var calm := 0
+	# PF-182：弱机正常一帧就超过 40 毫秒，按绝对值永远等不到「不卡」，每次进图白等满 max_s。改成和这段里最快的一帧比。
+	var best := 1 << 30
 	while Time.get_ticks_msec() - t0 < int(max_s * 1000.0):
 		await get_tree().process_frame
 		var now := Time.get_ticks_usec()
-		calm = calm + 1 if now - last < 40000 else 0
+		best = mini(best, now - last)
+		calm = calm + 1 if now - last < maxi(40000, best * 5 / 4) else 0
 		last = now
 		if calm >= 6 and float(_scene.get("shown")) >= 0.999:
 			return
@@ -172,22 +177,19 @@ func _unhandled_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## 开新的全屏元界面（meta_ui.gd，备战 / 坊市 / 境界）还是老的洞府三页（abode_ui.gd）：
-## 命令行带 --old-abode（或老洞府自己的自检 --abode-test / --abode-open-test）时开老的
-func _use_meta() -> bool:
-	if not ResourceLoader.exists(EX_META):
-		return false
-	for a: String in OS.get_cmdline_user_args():
-		if a == "--old-abode" or a.begins_with("--abode-test") or a.begins_with("--abode-open-test"):
-			return false
-	return true
+## 叫得出的页名归哪张：shop、shop:blade 是商店，别的（prep、stash、rank、grow:hualong…）都在备战
+static func page_of(tab: String) -> String:
+	return "shop" if tab.get_slice(":", 0) == "shop" else "prep"
 
 
-## 洞府：主城右上角「备战」/ 仓库 / 商店都走这里。2026-11-25 主干解耦：默认开修仙版的 meta_ui.gd
-## （接口 closed / _set_tab / _tab / _close，和 abode_ui.gd 一样）
-func open_abode() -> void:
+## 右上角的备战 / 商店、学院里的摊位、手机里的等级都走这里（暂停、鼠标由 hud._open_abode 管）
+func open_abode(tab := "prep") -> void:
 	if is_instance_valid(_abode):
 		return
-	_abode = (load(EX_META) as GDScript).new() if _use_meta() else Abode.new()
+	var k := page_of(tab)
+	var scr: GDScript = load(str(PAGES[k]))
+	set_meta("keep_" + k, scr)      # 脚本读过就一直留着，下次点不用再读
+	_abode = scr.new()
 	_abode.set("font", font)
 	add_child(_abode)
+	_abode.call("_set_tab", tab)

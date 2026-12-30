@@ -199,9 +199,6 @@ func _seed() -> void:
 			i += 1
 			if i % 3 != 0 and not Store.is_owned(str(e2["id"])):
 				Store.grant(str(e2["id"]), 1 + i % 9, i % 3, false)
-	Store.add_mats({"shougu": 64, "lingjing": 12, "guhun": 2})
-	Store.add_shards(2, int(Defs.SYNTH_COST[2]))
-	Store.add_shards(4, 12)
 	say("种子（%s）：拥有 %d 枚，本命 %s" % [_own, Store.collect_count(), Store.equipped()])
 
 
@@ -333,7 +330,7 @@ func _look() -> void:
 	await shot("look")
 
 
-## 帝卷（2026-12-07，第 6 卷，只有雷神宙斯）：目录页六行 / 六条书签 / 帝卷那一页 / 没得到的把玩（「去融合」）/ 得到了的把玩（正面、转着、背面）
+## 帝卷（2026-12-07，第 6 卷，只有雷神宙斯）：目录页六行 / 六条书签 / 帝卷那一页 / 没得到的把玩（「暂未开放」）/ 得到了的把玩（正面、转着、背面）
 func _apex() -> void:
 	await open_ui("leishen_zeus")
 	await wait_built()
@@ -359,12 +356,12 @@ func _apex() -> void:
 	# 把玩：没得到的雷神宙斯
 	await tap(slot_pos("leishen_zeus"))
 	await wait(1.5)
-	var be: Variant = pg.get("_btn_eq")
+	var be: Variant = pg.get("_btn_grow")
 	var bt := str((be as Button).get_meta("text", (be as Button).text)) if be is Button else ""
-	check("没得到的帝阶：按钮写「去融合」", bt == "去融合", bt)
+	check("没得到的帝阶：按钮写「暂未开放」", bt == "暂未开放", bt)
 	say("把玩（没得到）：按钮「%s」｜%s" % [bt, str((pg.get("_desc") as Label).text) if pg.get("_desc") is Label else ""])
 	if not bool(ui.get("touch")):      # 触屏档的笺里不写这一行（四行招式排满，状态只看底下那颗钮——各阶都这样），只在桌面档查
-		check("没得到的帝阶：说明里写神阶融合（不写启灵抽取）", pg.get("_desc") is Label and str((pg.get("_desc") as Label).text).contains("融合") and not str((pg.get("_desc") as Label).text).contains("启灵"))
+		check("没得到的帝阶：说明里写暂未开放（不写启灵抽取）", pg.get("_desc") is Label and str((pg.get("_desc") as Label).text).contains("暂未开放") and not str((pg.get("_desc") as Label).text).contains("启灵"))
 	await shot("apex")
 	# 得到了：重开一遍（进场连翻到帝卷 → 点卡把玩 → 转 → 背面）
 	Store.grant("leishen_zeus", 1, 0, false)
@@ -395,7 +392,7 @@ func _apex() -> void:
 	await shot("apex")
 
 
-## 走一遍流程：书签连翻、拖着翻、点卡把玩、换一枚、吃下、关
+## 走一遍流程：书签连翻、拖着翻、点卡把玩、换一枚、去养成、关
 func _flow() -> void:
 	await open_ui("hualong")
 	await wait_built()
@@ -470,7 +467,7 @@ func _flow() -> void:
 	_stats("拿出来")
 	check("点化龙 → 拿到眼前把玩", bool(bk.call("inspecting")) and str(bk.call("inspect_id")) == "hualong" and float(bk.get("ins_k")) > 0.99)
 	var note: Control = pg.get("_note")
-	check("批注笺出来了：名字 / 本命钮", note.visible and str((pg.get("_nm") as Label).text) == "化龙" and str((pg.get("_btn_eq") as Button).get_meta("text")) == "本命", str((pg.get("_btn_eq") as Button).get_meta("text")))
+	check("批注笺出来了：名字 / 养成钮", note.visible and str((pg.get("_nm") as Label).text) == "化龙" and str((pg.get("_btn_grow") as Button).get_meta("text")) == "养成", str((pg.get("_btn_grow") as Button).get_meta("text")))
 	await shot("flow")
 	# 转
 	var r: Rect2 = bk.call("inspect_rect")
@@ -505,7 +502,7 @@ func _flow() -> void:
 	await shot("flow")              # 飞回去的半路
 	await wait(0.6)
 	check("Esc → 放回书里，传承页还开着", not bool(bk.call("inspecting")) and is_instance_valid(ui) and not ui.is_queued_for_deletion() and not note.visible)
-	# 吃下另一枚：九霄引雷（已得、非本命；没开放 → 提示）
+	# 另一枚：九霄引雷
 	bk.call("flip_to", int(bk.call("spread_of", "jiuxiao_yinlei")), false)
 	await wait_idle()
 	await wait(0.3)
@@ -514,25 +511,20 @@ func _flow() -> void:
 	check("点九霄引雷 → 把玩", str(bk.call("inspect_id")) == "jiuxiao_yinlei")
 	await shot("flow")
 	(pg.get("_btn_grow") as Button).pressed.emit()
+	check("点「养成」→ 关掉图鉴，接着开备战里那一枚", str(ui.get("next")) == "grow:jiuxiao_yinlei", str(ui.get("next")))
 	await wait(0.8)
-	check("点「养成」→ 去养成页", str(ui.call("tab_key")) == "grow", str(ui.call("tab_key")))
-	await shot("flow")
-	ui.call("open_page", "codex", "lihuo_hulu")
-	await wait(0.3)
+	check("图鉴关了", not is_instance_valid(ui) or ui.is_queued_for_deletion() or not ui.is_inside_tree())
+	await open_ui("lihuo_hulu")
 	await wait_built()
 	await wait_idle()
 	await wait(0.6)
-	check("从别的页回图鉴（带一枚）→ 书翻到它那页", int(book().get("spread")) == int(book().call("spread_of", "lihuo_hulu")), str(book().get("spread")))
+	check("带一枚开图鉴 → 书翻到它那页", int(book().get("spread")) == int(book().call("spread_of", "lihuo_hulu")), str(book().get("spread")))
 	await shot("flow")
 	await key("ui_cancel")
 	await wait(0.7)
-	check("从养成进的图鉴，没在把玩时 Esc → 回养成", is_instance_valid(ui) and str(ui.call("tab_key")) == "grow", str(ui.call("tab_key")) if is_instance_valid(ui) else "关了")
-	await key("ui_cancel")
-	await wait(0.5)
-	check("养成页再 Esc → 关掉传承页", not is_instance_valid(ui) or ui.is_queued_for_deletion() or not ui.is_inside_tree())
+	check("没在把玩时 Esc → 关掉", not is_instance_valid(ui) or ui.is_queued_for_deletion() or not ui.is_inside_tree())
 
 
-## 新卡入册（2026-11-30）：开书翻到品阶最高的新卡那页 → 一张接一张 凝 / 落 / 印 → 记进存档；演到一半翻页；没演完就点；刷新后重演；再开书不重演
 func _entry() -> void:
 	var ids: Array[String] = ["hualong", "jiuxiao_yinlei", "zhoutian_xingpan", "xuanbing_pozhenqiang", "lihuo_hulu"]
 	var own: Dictionary = Store.data()["owned"]
@@ -618,13 +610,13 @@ func _entry() -> void:
 	await wait(0.4)
 
 
-## 单开图鉴（主城右上的「图鉴」入口，2026-11-30 第三轮）：载入页 → 书淡进来；没有页签 / 材料牌；书签不戳出纸面；书不晃；去养成再返回 = 回到书；返回 = 关
+## 直接开图鉴：载入页 → 书淡进来；书签不戳出纸面；书不晃；点养成 = 关掉、接着去备战
 func _solo() -> void:
 	if is_instance_valid(ui):
 		ui.queue_free()
 		await process_frame
 	Store.clear_all_new()
-	ui = (load(UI) as GDScript).call("open_codex", layer, true)
+	ui = (load(UI) as GDScript).call("open", layer, true, "codex")
 	await process_frame
 	await process_frame
 	var pg: Object = ui.get("page")
@@ -636,7 +628,7 @@ func _solo() -> void:
 	check("载入页至少盖了半秒", float(pg.get("_t")) >= 0.5, "%.2f" % float(pg.get("_t")))
 	await wait(1.4)
 	check("书亮相了、载入页撤了", bool(bk.get("shown")) and float(bk.get("reveal")) >= 1.0 and not (pg.get("_load") as Control).visible)
-	check("单开的图鉴：没有页签、没有材料牌，返回钮在", not (ui.get("_tabbar") as Control).visible and not (ui.get("_counters") as Control).visible and (ui.get("_back") as Control).is_visible_in_tree())
+	check("返回钮在", (ui.get("_back") as Control).is_visible_in_tree())
 	check("没有新卡时停在扉页", int(bk.get("spread")) == 0, str(bk.get("spread")))
 	await wait(0.6)
 	await shot("solo")              # 扉页 + 目录：书签压在纸底下
@@ -653,7 +645,7 @@ func _solo() -> void:
 	await wait(1.0)
 	var c1: Transform3D = (bk.get("_cam") as Camera3D).transform
 	check("镜头不动（书不晃）", c0.origin.distance_to(c1.origin) < 0.0001 and c0.basis.z.distance_to(c1.basis.z) < 0.0001, "%.5f" % c0.origin.distance_to(c1.origin))
-	# 去神卷，拿化龙，点「养成」→ 养成页（有页签），返回 → 回到书；再返回 → 关
+	# 去神卷，拿化龙，点「养成」→ 关掉、交给备战
 	bk.call("flip_to", int(bk.call("spread_of", "hualong")), true)
 	await wait_idle()
 	await wait(0.4)
@@ -674,20 +666,11 @@ func _solo() -> void:
 	check("把玩时镜头有视差", pa.origin.distance_to(pb.origin) > (0.02 if bool(ui.get("touch")) else 0.15), "%.3f" % pa.origin.distance_to(pb.origin))
 	check("卡的位置还钉在屏幕上", (bk.call("inspect_rect") as Rect2).size.x > 50.0)
 	(pg.get("_btn_grow") as Button).pressed.emit()
+	check("点「养成」→ 接着去备战", str(ui.get("next")) == "grow:hualong", str(ui.get("next")))
 	await wait(0.8)
-	check("点「养成」→ 养成页，页签回来了", str(ui.call("tab_key")) == "grow" and (ui.get("_tabbar") as Control).visible)
-	await key("ui_cancel")
-	await wait(0.4)
-	await wait_built()
-	await wait(1.2)
-	check("养成页返回 → 回到书", is_instance_valid(ui) and str(ui.call("tab_key")) == "codex", str(ui.call("tab_key")) if is_instance_valid(ui) else "关了")
-	check("回到书：页签又收起来了", not (ui.get("_tabbar") as Control).visible)
-	await key("ui_cancel")
-	await wait(0.5)
-	check("书上返回 → 关掉", not is_instance_valid(ui) or ui.is_queued_for_deletion() or not ui.is_inside_tree())
+	check("图鉴关了", not is_instance_valid(ui) or ui.is_queued_for_deletion() or not ui.is_inside_tree())
 
 
-## 连翻的逐帧（看翻书的样子）
 func _riffle() -> void:
 	await open_ui("hualong")
 	await wait_built()

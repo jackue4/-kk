@@ -1,7 +1,7 @@
 extends RefCounted
 ## 武器等级 → 技能开放 + 技能属性成长（2026-12-17，用户：「看一下现在剑武器，拳头武器，技能的经验成长，这些武器的所有技能+技能属性成长，
 ## 有没有跟等级挂钩，每个不同的等级阶段，解锁新的技能+技能属性成长……并且在新手教学关说明」）。
-## 武器经验本身在 wx.gd（拳 / 剑 / 法诀各攒各的，1 ~ 30 级）；这里是「这把武器到几级给什么」的表和查询，技能脚本 / 界面 / 教学都只问这里。
+## 武器经验本身在 wx.gd（拳 / 剑 / 法诀各攒各的，1 ~ 30 级）；这里是「这把武器到几级给什么」的表和查询，技能脚本 / 界面都只问这里。
 ##
 ## 改之前：四个技能键按玩家总等级开（unlocks.gd：E 1 级 / Z 11 级 / Q R 21 级，所有武器一起开，换剑一上来就有好几招）；
 ##   热视线射程、剑气时长、剑海柄数这些成长按玩家等级 1 → 90 走（kit 的 lvk）；武器经验只攒着、什么都不给。
@@ -22,7 +22,7 @@ extends RefCounted
 ## 节奏（只用一把、每只普通怪 10 点）：Lv5 ≈ 143 只、Lv10 ≈ 443 只、Lv15 ≈ 971 只、Lv20 ≈ 1903 只、Lv30 ≈ 6437 只；
 ##   原来技能二在玩家 11 级（约 122 只）、三四在 21 级（约 619 只），只练拳的新人前两招时间差不多，第四招晚一点；剑 14 级才拿到，从 Lv1 重新练。
 ## 觉醒本身还是按玩家等级开（unlocks.gd 的 awaken，31 级）；觉醒后的四招按同一个槽位的武器等级锁 / 开。
-## 教学场（Unl.force(9999)）和带 -- 参数的自检（Unl 默认全开）按满级算；--wpn-lv=N 把所有武器当成 N 级（截图 / 自检用）。
+## 带 -- 参数的自检（Unl 默认全开）按满级算；--wpn-lv=N 把所有武器当成 N 级（截图 / 自检用）。
 ##
 ## 【需人工确认】改数据：武器等级来自 wx.gd（现在客户端算、存本机存档）。这里是纯查表（输入只有 武器 id + 等级），
 ##   服务端接管武器经验后照抄这张表、开放和倍率改用服务端下发的等级即可。作弊最多拿到：改存档把武器等级改满 →
@@ -43,16 +43,15 @@ const CD_LV2 := 30                 # 极限：四招冷却 ×0.8（替换上一�
 const CD_MULT2 := 0.8
 const AWAKE_LV := 25               # 传奇：觉醒时长 +3 秒
 const AWAKE_BONUS := 3.0
-## 阶段表（界面 / 教学 / 升级飘字都按它）：slot = 这一阶解锁第几个技能；perk = 这一阶的属性里程碑（short / glyph = 教学阶梯图上的短字 / 圆片字）。
-## 改这里的数要同步改 scripts/tutor/tutor_steps.gd 的「武器等级」那张卡（字是写死的）
+## 阶段表（界面 / 升级飘字都按它）：slot = 这一阶解锁第几个技能；perk = 这一阶的属性里程碑。
 const STAGES := [
 	{"lv": 1, "name": "入门", "slot": 0},
 	{"lv": 5, "name": "熟练", "slot": 1},
 	{"lv": 10, "name": "精通", "slot": 2},
 	{"lv": 15, "name": "专精", "slot": 3},
-	{"lv": 20, "name": "大师", "perk": "四招冷却 −10%", "short": "−10%", "glyph": "冷"},
-	{"lv": 25, "name": "传奇", "perk": "觉醒时长 +3 秒", "short": "+3秒", "glyph": "觉"},
-	{"lv": 30, "name": "极限", "perk": "四招冷却 −20%", "short": "−20%", "glyph": "冷"},
+	{"lv": 20, "name": "大师", "perk": "四招冷却 −10%"},
+	{"lv": 25, "name": "传奇", "perk": "觉醒时长 +3 秒"},
+	{"lv": 30, "name": "极限", "perk": "四招冷却 −20%"},
 ]
 ## 有四个技能键的武器（法诀没有）
 const SKILL_WEAPONS := ["fist", "sword"]
@@ -64,7 +63,7 @@ const NUM := ["一", "二", "三", "四"]
 static var _force := -2      # -2 = 还没看过命令行；-1 = 跟存档；> 0 = 强制的等级
 
 
-## 强制的武器等级（-1 = 不强制）：--wpn-lv=N / force(N)；教学场、自检全开（Unl 强制 9999）时当满级
+## 强制的武器等级（-1 = 不强制）：--wpn-lv=N / force(N)；自检全开（Unl 强制 9999）时当满级
 static func _forced() -> int:
 	if _force == -2:
 		_force = -1
@@ -87,12 +86,6 @@ static func force(lv_v: int) -> void:
 static func lv(id: String) -> int:
 	var f := _forced()
 	return f if f > 0 else WX.lv(id)
-
-
-## 给人看的等级（教学阶梯图上的「你」）：--wpn-lv / force 强制的照用，教学场 / 自检的全开不算（照存档画真实等级）
-static func shown_lv(id: String) -> int:
-	_forced()      # 读一遍命令行
-	return _force if _force > 0 else WX.lv(id)
 
 
 static func has_skills(id: String) -> bool:
@@ -200,16 +193,16 @@ static func crossed(l0: int, l1: int) -> Array:
 	return out
 
 
-## 升级飘字：跨了阶段 =「拳 Lv.5 · 熟练　解锁技能二「超速连打」」；没跨 =「拳 Lv.6　技能伤害 +5%」；法诀只报等级
+## 升级飘字：跨了阶段 =「拳 5 级 · 熟练　解锁技能二「超速连打」」；没跨 =「拳 6 级　技能伤害 +5%」；法诀只报等级
 static func up_text(id: String, l0: int, l1: int) -> String:
 	var nm := HeroDefs.weapon_name(id)
 	if not has_skills(id):
-		return "%s Lv.%d" % [nm, l1]
+		return "%s %d 级" % [nm, l1]
 	var hit := crossed(l0, l1)
 	if hit.is_empty():
-		return "%s Lv.%d　技能伤害 +%d%%" % [nm, l1, roundi((1.0 + DMG_PER_LV * float(l1 - 1) - 1.0) * 100.0)]
+		return "%s %d 级　技能伤害 +%d%%" % [nm, l1, roundi((1.0 + DMG_PER_LV * float(l1 - 1) - 1.0) * 100.0)]
 	var parts: Array = hit.map(func(st: Dictionary) -> String: return perk_text(st, id))
-	return "%s Lv.%d · %s　%s" % [nm, l1, str((hit.back() as Dictionary)["name"]), "　".join(parts)]
+	return "%s %d 级 · %s　%s" % [nm, l1, str((hit.back() as Dictionary)["name"]), "　".join(parts)]
 
 
 ## 跨了阶段没有（升级时要不要大一点的反馈）

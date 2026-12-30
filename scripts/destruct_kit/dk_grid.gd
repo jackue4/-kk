@@ -95,7 +95,11 @@ var r_x0 := 0                  # 栅格第 0 格的世界 x（米，整数）
 var r_z0 := 0
 var r_w := 0
 var r_h := 0
-var raster := PackedByteArray()      # u16（小端），r_w × r_h
+var raster := PackedByteArray()      # u16（小端），默认紧排
+# 涩谷已有整城楼号图。只读窗口避免再常驻一张裁剪图，非核心楼仍按空格回答。
+var raster_stride := 0
+var raster_offset := 0
+var raster_core := PackedByteArray()
 ## 稀疏分块栅格（2026-12-14 旧金山：楼散在 4.5 × 5.8 公里里，整张 1 米栅格要 52 MB）：tiled = true 时不用 raster，
 ## 改用 r_pool + r_tidx：64 米一块（相对 r_x0 / r_z0），r_tidx[(块行 << 16) | 块列] = 第几块，r_pool 第 s 块 = 字节 s × 8192 起 64 × 64 个 u16（行优先）；
 ## 没登记的块 = 全 0。整块池是一张数组（不放进字典里一块一块存：字典里的 Packed 数组写一下会复制）
@@ -116,10 +120,19 @@ var cy_max := 64
 
 # ---------- 状态 ----------
 var cols := {}                 # 列号 → 列信息（见 _col）
+# PF-182：记过一炸或截断过一次就加一。碰撞和遮挡的答案只跟记过哪些有关，镜头和落脚靠它判断上次的结果还能不能用
+var edits := 0
 var op_c := PackedVector3Array()
 var op_r := PackedFloat32Array()
 var op_s := PackedInt32Array()
-var chunk_ops := {}            # 块号 → PackedInt32Array（碰到这块的操作号，按先后）
+var chunk_ops := {}            # 块号 → 待消费操作号。空表仍标识受损块，不能按完好楼查询
+# 已消费操作只记 8 层球形掩码的并集（每块 64 字节），避免重复打同一堵墙时日志一直增长。
+# 记录覆盖范围而非当时的实心交集，截断后新长出的封顶楼板也要按同一组球补挖。
+var _coverage := {}
+var _refs := PackedInt32Array()
+var _free_ops := PackedInt32Array()
+var _fold := {}
+
 var mat := {}                  # 块号 → PackedInt64Array(48)（体素化过的）
 var applied := {}              # 块号 → 已经挖进去的操作数
 var lat := {}                  # 块号 → 64 位：2 米格点还剩哪些（没有 = 全在）
@@ -130,8 +143,68 @@ var col_dmg := {}              # 列号 → true（列里有块被打过 / 楼�
 var stats := {"vox_us": 0, "carve_us": 0, "voxelized": 0, "carved": 0, "pat_miss": 0, "pat_hit": 0}
 
 
+# 完整列花样、格点归属、未显示体素都可从烘焙数据和爆点重建。显示中的块由世界另限额，
+# 不能淘汰它们的邻面，否则重排会把已打通的邻块当整墙。预建期间单独保住当前一栋的列。
+var cache_cap := 2048
+var _spare := {}
+var _preparing := {}
+# 只为同一栋楼按原顺序连续准备的列保留键，不额外持有列数组。交错准备时只能沿用原字典查找。
+var _prep_b := -1
+var _prep_rect := Vector4i()
+var _prep_walls := PackedInt64Array()
+# 只在当前楼的连续准备期间保存主列键、上界槽位和两层静态覆盖位。真实断高、爆点与缓存均到提交才取。
+var _prep_main := PackedInt64Array()
+var _prep_cy := -1000
+var _lat_evicted := {}
+# 4 KiB 记录列组曾经写过的最高层，沿用块号低八位（负楼层偏移 64）。只增不减，
+# 列号相撞最多多扫几层。冷块淘汰、格点归属转存和重复 setup 都不能降低此上界。
+var _cut_high := PackedByteArray()
+var evictions := 0
+
+
+static func oldest(table: Dictionary) -> int:
+	for k: int in table:
+		return k
+	return -1
+
+
+func _pixel(wi: int, wj: int) -> int:
+	if raster_stride == 0:
+		return raster.decode_u16((wj * r_w + wi) << 1)
+	var b := raster.decode_u16((raster_offset + wj * raster_stride + wi) << 1)
+	return b if b < raster_core.size() and raster_core[b] == 1 else 0
+
+
+func release_chunk(k: int) -> void:
+	_spare.erase(k)
+	if mat.erase(k):
+		# 保留已消费的游标，冷读重放旧操作不能再喷碎块或把邻块当成新挖的。
+		evictions += 1
+
+
+func pin_chunk(k: int) -> void:
+	_spare.erase(k)
+
+
+static func _cut_slot(ck: int) -> int:
+	# 混入横向坐标，避免同一排的所有列都挤在一个槽中。
+	return (ck + (ck >> 12) * 131) & 4095
+
+
+func _mark_cut_layer(k: int) -> void:
+	# 临时飞行预览网格不做 setup、也不截断，不必为其分配索引。
+	if not _cut_high.is_empty():
+		var slot := _cut_slot(k >> 8)
+		if (k & 255) > _cut_high[slot]:
+			_cut_high[slot] = k & 255
+
+
 func setup() -> void:
 	init_tables()
+	# 只能从空状态开始跟踪。有既有缓存却没有索引时，截断仍按原楼顶上界逐层检查。
+	if _cut_high.is_empty() and applied.is_empty() and lat_b.is_empty() and _lat_evicted.is_empty():
+		_cut_high.resize(4096)
+		_cut_high.fill(0)
 	if b_cut.size() != b_top.size():
 		b_cut.resize(b_top.size())
 		b_cut.fill(1.0e6)
@@ -144,8 +217,15 @@ func setup() -> void:
 func _col(cx: int, cz: int) -> Array:
 	var ck := colk(cx, cz)
 	var ci: Variant = cols.get(ck)
+	if ci == null and not _preparing.is_empty():
+		ci = _preparing.get(ck)
 	if ci != null:
 		return ci
+	return _build_col(cx, cz, ck)
+
+
+# 只在确认两张表都没有时构造。准备流程已经检查过同一列，传入原键，避免冷列再次查表。
+func _build_col(cx: int, cz: int, ck: int) -> Array:
 	var parts := PackedInt32Array()
 	var rx := PackedInt32Array()
 	var rt := PackedInt32Array()
@@ -153,59 +233,160 @@ func _col(cx: int, cz: int) -> Array:
 	var latp := PackedInt32Array()
 	latp.resize(16)
 	var inner := 0
-	var idx := {}
+	# 同一部件通常覆盖连续多格，只在编号改变时从有序表找它，避免每列分配临时字典。
+	var previous := 0
+	var n := -1
 	var px0 := cx * 8 - 1
 	var pz0 := cz * 8 - 1
-	# 稀疏栅格：10×10 窗最多跨 2×2 块，先把这几块在块池里的偏移查好（-1 = 没楼），格子里不再查字典
-	var ti0 := (px0 - r_x0) >> 6
-	var tj0 := (pz0 - r_z0) >> 6
-	var toff := PackedInt32Array([-1, -1, -1, -1])
+	var wi0 := px0 - r_x0
+	var wj0 := pz0 - r_z0
+	# 稀疏栅格的窗口最多跨四块。仅在这条路径分配偏移表，缺块仍作空格处理。
+	var ti0 := wi0 >> 6
+	var tj0 := wj0 >> 6
+	var toff := PackedInt32Array()
 	var any_t := not tiled
 	if tiled:
+		toff.resize(4)
+		toff.fill(-1)
 		for q in 4:
 			var sl: Variant = r_tidx.get(((tj0 + (q >> 1)) << 16) | (ti0 + (q & 1)))
 			if sl != null:
 				toff[q] = int(sl) << 13
 				any_t = true
-	for pj in 10 if any_t else 0:
-		var wj := pz0 + pj - r_z0
-		if wj < 0 or wj >= r_h:
-			continue
-		for pi in 10:
-			var wi := px0 + pi - r_x0
-			if wi < 0 or wi >= r_w:
+	var filtered := raster_stride != 0
+	var core_count := raster_core.size()
+	var stride := raster_stride if filtered else r_w
+	var offset := raster_offset if filtered else 0
+	var whole := not tiled and wi0 >= 0 and wi0 + 10 <= r_w
+	var first := maxi(0, -wi0)
+	var stop := mini(10, r_w - wi0)
+	var end_z := mini(10, r_h - wj0) if any_t else 0
+	# 内圈八行最多两排柱。整窗只按世界坐标算一次纵向首排，后面用已有行位判断，省去逐行正模。
+	var pillar_x := (65 << posmod(-px0 - 1, 6)) & 255
+	var pillar_z := posmod(-pz0 - 1, 6)
+	var pj := maxi(0, -wj0)
+	while pj < end_z:
+		var wj := wj0 + pj
+		var row := offset + wj * stride
+		var next_z := pj + 1
+		var left := 0
+		var middle := 0
+		var right := 0
+		if whole:
+			# 连续楼面常有多行相同。完整比较十格的二十字节，不能用哈希猜测；
+			# 行首按原图跨度移动，裁剪边缘和稀疏块仍逐行解码，绝不越界读邻行。
+			var at := (row + wi0) << 1
+			left = raster.decode_s64(at)
+			middle = raster.decode_s64(at + 8)
+			right = raster.decode_u32(at + 16)
+			while next_z < end_z:
+				at += stride << 1
+				if raster.decode_s64(at) != left or raster.decode_s64(at + 8) != middle or raster.decode_u32(at + 16) != right:
+					break
+				next_z += 1
+			# 已比较完整行，连续空行不必再解十个部件号。跳过时保留前一有效部件的序号。
+			if (left | middle | right) == 0:
+				pj = next_z
 				continue
+			# 仅十行相同且十格全同号时整窗填表。重复的两种编号不能当成同一部件。
+			if pj == 0 and next_z == 10 and left == middle and left == ((right << 32) | right) and (right >> 16) == (right & 65535):
+				var single := right & 65535
+				if not filtered or (single < core_count and raster_core[single] == 1):
+					parts.append(single)
+					rx.resize(10)
+					rt.resize(10)
+					rx.fill(0x3ff)
+					rt.fill(0x3ff)
+					latp.fill(single)
+					inner = 1
+					# 纵向每隔六米重复一行柱，平移到首行后高出八行的位自然移出 64 位字。
+					colx = (pillar_x | (pillar_x << 48)) << (pillar_z * 8)
+				break
+			# 完整行判重时已经读齐十格。按四、四、两格的边界跳过全空首尾，不改变非空部件次序。
+			first = 0 if left else (4 if middle else 8)
+			stop = 10 if right else (8 if middle else 4)
+		var rows := (1 << next_z) - (1 << pj)
+		var occupied := 0
+		var next_x := first
+		while next_x < stop:
+			var pi := next_x
+			next_x += 1
 			var p := 0
-			if tiled:
+			if whole:
+				# 小端字从低位取，符号扩展后再掩回 u16，保留 32768 至 65535 的部件号。
+				var word := left if pi < 4 else (middle if pi < 8 else right)
+				word >>= (pi & 3) << 4
+				p = word & 65535
+				# 完整行的首尾都按双格对齐，相邻两格同号就合写横向位，保留纵向各列及承重点原序。
+				if (pi & 1) == 0 and ((word >> 16) & 65535) == p:
+					next_x += 1
+					# 两个半字相同且前两格同号时整组四格一致。末尾只读了两格，不能借用高位。
+					if (pi == 0 or pi == 4) and (word & 0xffffffff) == ((word >> 32) & 0xffffffff):
+						next_x += 2
+			elif tiled:
+				var wi := wi0 + pi
 				var o := toff[(((wj >> 6) - tj0) << 1) | ((wi >> 6) - ti0)]
 				if o < 0:
 					continue
 				p = r_pool.decode_u16(o + ((((wj & 63) << 6) | (wi & 63)) << 1))
 			else:
-				p = raster.decode_u16((wj * r_w + wi) << 1)
+				p = raster.decode_u16((row + wi0 + pi) << 1)
 			if p == 0:
 				continue
-			var n: int = idx.get(p, -1)
-			if n < 0:
-				n = parts.size()
-				idx[p] = n
-				parts.append(p)
-				rx.resize(rx.size() + 10)
-				rt.resize(rt.size() + 10)
-			rx[n * 10 + pj] |= 1 << pi
-			rt[n * 10 + pi] |= 1 << pj
-			if pi >= 1 and pi <= 8 and pj >= 1 and pj <= 8:
+			if p != previous:
+				# previous 只记已通过的编号，连续同号无需重复查核心区。稀疏图仍用原始部件号。
+				if not tiled and filtered and (p >= core_count or raster_core[p] != 1):
+					continue
+				previous = p
+				n = parts.find(p)
+				if n < 0:
+					n = parts.size()
+					parts.append(p)
+					rx.resize(rx.size() + 10)
+					rt.resize(rt.size() + 10)
+			var block := n * 10
+			var span := (1 << next_x) - (1 << pi)
+			rx[block + pj] |= span
+			rt[block + pi] |= rows
+			if next_x > pi + 1:
+				rt[block + pi + 1] |= rows
+				if next_x == pi + 4:
+					rt[block + pi + 2] |= rows
+					rt[block + pi + 3] |= rows
+			if (span & 0x1fe) != 0 and (rows & 0x1fe) != 0:
 				inner |= 1 << n
-				# 柱位：世界像素 x、z 都是 6 的倍数
-				if posmod(px0 + pi, 6) == 0 and posmod(pz0 + pj, 6) == 0:
-					colx |= 1 << ((pj - 1) * 8 + pi - 1)
-	for b in 4:
-		for a in 4:
-			var wi2 := cx * 8 + 1 + 2 * a - r_x0
-			var wj2 := cz * 8 + 1 + 2 * b - r_z0
-			if wi2 >= 0 and wj2 >= 0 and wi2 < r_w and wj2 < r_h:
-				latp[a + 4 * b] = _rt(wi2, wj2) if tiled else raster.decode_u16((wj2 * r_w + wi2) << 1)
+				occupied |= (span >> 1) & 255
+				# 承重点只在横纵坐标 2、4、6、8 的交点。整组不含采样行时不必逐个检查横向点。
+				if (span & 0x154) == 0 or (rows & 0x154) == 0:
+					continue
+				for a in range(maxi(0, (pi - 1) >> 1), (next_x - 1) >> 1):
+					if rows & 4:
+						latp[a] = p
+					if rows & 16:
+						latp[a + 4] = p
+					if rows & 64:
+						latp[a + 8] = p
+					if rows & 256:
+						latp[a + 12] = p
+		# 只复制该部件本行的位，纵向位图已一次写全。保留首次出现顺序及每列独立缓存。
+		if next_z > pj + 1:
+			for i in parts.size():
+				var bits := rx[i * 10 + pj]
+				if bits != 0:
+					for j in range(pj + 1, next_z):
+						rx[i * 10 + j] = bits
+		var pillars := occupied & pillar_x
+		if pillars != 0:
+			# 行零和行九是外圈，不可把后者算成第二排柱。移位后第零、六位对应首排和下一排。
+			var hits := (rows & 0x1fe) >> (pillar_z + 1)
+			if hits & 1:
+				colx |= pillars << (pillar_z * 8)
+			if hits & 64:
+				colx |= pillars << (pillar_z * 8 + 48)
+		pj = next_z
 	var out := [parts, rx, rt, colx, tr8(colx), {}, latp, inner, {}]
+	if cols.size() >= cache_cap:
+		cols.erase(oldest(cols))
 	cols[ck] = out
 	return out
 
@@ -318,8 +499,26 @@ func voxelize(k: int) -> PackedInt64Array:
 	var arr := PackedInt64Array()
 	for y in N:
 		arr.append_array(ls[y])
+	if _spare.size() >= cache_cap:
+		release_chunk(oldest(_spare))
+	_spare[k] = true
+	# 冷读与截断都从新的层花样恢复，旧洞不再次触发碎块、邻块脏标记或承重扣减。
+	if _coverage.has(k):
+		var old: PackedInt64Array = _coverage[k]
+		for y in N:
+			var j := y * LW
+			var removed := arr[j + W_SX] & old[y]
+			if removed != 0:
+				var t := tr8(removed)
+				arr[j + W_SX] &= ~removed
+				arr[j + W_BX] |= removed
+				arr[j + W_ST] &= ~t
+				arr[j + W_BT] |= t
 	mat[k] = arr
-	applied[k] = 0
+	if not applied.has(k):
+		# 游标首次落在该层时记高，后续重放只增加操作数，冷回收不删除游标。
+		_mark_cut_layer(k)
+		applied[k] = 0
 	stats["voxelized"] += 1
 	stats["vox_us"] += Time.get_ticks_usec() - t0
 	return arr
@@ -348,14 +547,21 @@ func ensure(k: int) -> PackedInt64Array:
 	var ops: Variant = chunk_ops.get(k)
 	if ops != null:
 		var a: PackedInt64Array = arr
-		var n := int(applied.get(k, 0))
 		var po: PackedInt32Array = ops
-		if n < po.size():
-			for i in range(n, po.size()):
-				var o := po[i]
+		if not po.is_empty():
+			var mask: PackedInt64Array = _coverage.get(k, PackedInt64Array())
+			if mask.is_empty():
+				mask.resize(N)
+			for o in po:
 				_cur_op = o
-				last_removed += carve(a, k, op_c[o], op_r[o], op_s[o])
-			applied[k] = po.size()
+				last_removed += carve(a, k, op_c[o], op_r[o], op_s[o], mask)
+				_refs[o] -= 1
+				if _refs[o] == 0:
+					_free_ops.append(o)
+			_coverage[k] = mask
+			_fold.erase(k)
+			chunk_ops[k] = PackedInt32Array()
+			applied[k] += po.size()
 			mat[k] = a
 			if last_removed > 0:
 				var dv: Variant = vis_dirty.get(k)
@@ -370,9 +576,19 @@ func ensure(k: int) -> PackedInt64Array:
 	return arr
 
 
+# 持续轰炸画面外同一块时，调度器在预算内主动合并，避免回看或碰撞时重播长历史。
+func fold_pending(deadline: int) -> void:
+	while not _fold.is_empty() and Time.get_ticks_usec() < deadline:
+		var k := oldest(_fold)
+		var logging := log_rem
+		log_rem = false
+		ensure(k)
+		log_rem = logging
+
+
 ## 球（r × 0.82 以内全掉，到 r × 1.18 按噪声掉一半）里的实心体素打掉（S → B）。先按 X 字一行行算出这一层要掉的，
 ## T 字用转置（两种朝向保证一致）
-func carve(arr: PackedInt64Array, k: int, c: Vector3, r: float, seed: int) -> int:
+func carve(arr: PackedInt64Array, k: int, c: Vector3, r: float, seed: int, mask := PackedInt64Array()) -> int:
 	var t0 := Time.get_ticks_usec()
 	var org := Vector3(float(kx(k)), float(ky(k)), float(kz(k))) * CS
 	var cl := (c - org) / VS - Vector3(0.5, 0.5, 0.5)
@@ -393,7 +609,7 @@ func carve(arr: PackedInt64Array, k: int, c: Vector3, r: float, seed: int) -> in
 			continue
 		var o := y * LW
 		var s := arr[o + W_SX]
-		if s == 0:
+		if s == 0 and mask.is_empty():
 			continue
 		var ryi := ri2 - dy * dy
 		var nz := NX[tile + y]
@@ -417,6 +633,8 @@ func carve(arr: PackedInt64Array, k: int, c: Vector3, r: float, seed: int) -> in
 				if ai <= bi:
 					row |= ((1 << (bi - ai + 1)) - 1) << ai
 			m |= row << (z * 8)
+		if not mask.is_empty():
+			mask[y] |= m
 		var rem := s & m
 		if rem == 0:
 			continue
@@ -491,18 +709,8 @@ func blast(c: Vector3, r: float, visual_seed := -1) -> Dictionary:
 				if content == 0 and not _has_content(ci, cy):
 					continue
 				if oid < 0:
-					oid = op_c.size()
-					op_c.append(c)
-					op_r.append(r)
-					# 零也是合法的外部种子，延迟挖洞只能读取当初入队的原件。
-					op_s.append(visual_seed if visual_seed >= 0 else seed_of(c, r))
-				var ops: Variant = chunk_ops.get(k)
-				if ops == null:
-					chunk_ops[k] = PackedInt32Array([oid])
-				else:
-					var po: PackedInt32Array = ops
-					po.append(oid)
-					chunk_ops[k] = po
+					oid = _take_op(c, r, visual_seed if visual_seed >= 0 else seed_of(c, r))
+				_log_op(k, oid)
 				col_dmg[colk(cx, cz)] = true
 				keys.append(k)
 				if content == 0:
@@ -553,6 +761,88 @@ func blast(c: Vector3, r: float, visual_seed := -1) -> Dictionary:
 				if cnt > 0:
 					_lose(blds, last_b, cy, cnt)
 	return {"keys": keys, "lost": lost, "blds": blds, "op": oid}
+
+
+## 房间重放用的记账（PF-182）。剩余比例和截断都由服务端给，本机的承重格点没有人读，所以不查格点归属，也不数掉了几个，
+## 那两步占一炸记账的大半。命中哪些块、操作号、种子和挖洞日志都与 blast() 相同，洞和碰撞不变。
+func record(c: Vector3, r: float, visual_seed: int) -> Dictionary:
+	var ro := r * REACH
+	var ro2 := ro * ro
+	var keys := PackedInt64Array()
+	var oid := -1
+	var cy0 := maxi(cy_min, int(floor((c.y - ro) / CS)))
+	var cy1 := mini(cy_max, int(floor((c.y + ro) / CS)))
+	var cz0 := int(floor((c.z - ro) / CS))
+	var cz1 := int(floor((c.z + ro) / CS))
+	for cx in range(int(floor((c.x - ro) / CS)), int(floor((c.x + ro) / CS)) + 1):
+		var bx0 := float(cx) * CS
+		var dxx := maxf(maxf(bx0 - c.x, c.x - bx0 - CS), 0.0)
+		for cz in range(cz0, cz1 + 1):
+			var bz0 := float(cz) * CS
+			var dzz := maxf(maxf(bz0 - c.z, c.z - bz0 - CS), 0.0)
+			var dxz := dxx * dxx + dzz * dzz
+			if dxz > ro2:
+				continue
+			var ci := _col(cx, cz)
+			if int(ci[7]) == 0:
+				continue
+			# 单部件的列内圈非空就是它，同列各层直接比高，不用逐层进函数。
+			var parts: PackedInt32Array = ci[0]
+			var single := parts.size() == 1
+			var base := p_base[parts[0]]
+			var top := p_top[parts[0]]
+			var ck := colk(cx, cz)
+			var hit := false
+			for cy in range(cy0, cy1 + 1):
+				var by0 := float(cy) * CS
+				var dyy := maxf(maxf(by0 - c.y, c.y - by0 - CS), 0.0)
+				if dxz + dyy * dyy > ro2:
+					continue
+				# 有格点落在楼里的块必有楼体，所以只问楼体和 blast() 里两样都问的结果一样。
+				if not (base < by0 + CS and top > by0 if single else _has_content(ci, cy)):
+					continue
+				if oid < 0:
+					oid = _take_op(c, r, visual_seed)
+				# 块号高位就是列号
+				var k := (ck << 8) | (cy + 64)
+				_log_op(k, oid)
+				keys.append(k)
+				hit = true
+			if hit:
+				col_dmg[ck] = true
+	return {"keys": keys, "op": oid}
+
+
+func _take_op(c: Vector3, r: float, seed: int) -> int:
+	edits += 1
+	# 共享同一炸点的块全部消费后才能复用槽位；尚未抽取碎块的日志还引用原方向和力度。
+	# 先保留一小段顺序历史供联机回放核验原始种子和操作数，长局再使用回收槽。
+	if op_c.size() < 256 or _free_ops.is_empty() or not rem_log.is_empty():
+		op_c.append(c)
+		op_r.append(r)
+		op_s.append(seed)
+		_refs.append(0)
+		return op_c.size() - 1
+	var oid := _free_ops[-1]
+	_free_ops.resize(_free_ops.size() - 1)
+	op_c[oid] = c
+	op_r[oid] = r
+	op_s[oid] = seed
+	return oid
+
+
+func _log_op(k: int, oid: int) -> void:
+	_refs[oid] += 1
+	var ops: Variant = chunk_ops.get(k)
+	# 截断新块共用只读空表，首次命中必须给本块单独建表，不能把操作串到邻块。
+	if ops == null or (ops as PackedInt32Array).is_empty():
+		chunk_ops[k] = PackedInt32Array([oid])
+		return
+	var po: PackedInt32Array = ops
+	po.append(oid)
+	chunk_ops[k] = po
+	if po.size() >= 12:
+		_fold[k] = true
 
 
 # 对齐服务端 x50、半径百分米和 x + 4z + 16y 位序。球面上的点也计入损失。
@@ -607,6 +897,15 @@ func _lat_b(k: int, ci: Array, cy: int) -> PackedInt32Array:
 					out[i + 16 * c] = b
 					m |= 1 << (i + 16 * c)
 	out[64] = m
+	# 楼的倒向依赖曾经有效的承重点。只丢可重算的 65 项大表，截断失效仍由 set_cut 决定。
+	if lat_b.size() >= cache_cap:
+		var drop := oldest(lat_b)
+		if lat.has(drop):
+			_lat_evicted[drop] = true
+		lat_b.erase(drop)
+	_lat_evicted.erase(k)
+	# 连空承重点缓存也须失效。转入 _lat_evicted 的格已经在此登记过。
+	_mark_cut_layer(k)
 	lat_b[k] = out
 	return out
 
@@ -655,16 +954,25 @@ func _bparts(b: int) -> PackedInt32Array:
 	var x1 := b_rect[b * 4 + 2]
 	var z1 := b_rect[b * 4 + 3]
 	# 格点 = 世界坐标的奇数格（同 _col 里 latp：块起点 + 1 + 2a）
+	# 首次核算大楼承重时逐行复用涩谷窗口偏移，省去外接框内每个格点的函数调用。
+	var filtered := raster_stride != 0
+	var core_count := raster_core.size()
 	var gz := z0 | 1
 	while gz <= z1:
 		var wj := gz - r_z0
 		if wj >= 0 and wj < r_h:
-			var row := wj * r_w
+			var row := raster_offset + wj * raster_stride if filtered else wj * r_w
 			var gx := x0 | 1
 			while gx <= x1:
 				var wi := gx - r_x0
 				if wi >= 0 and wi < r_w:
-					var p := _rt(wi, wj) if tiled else raster.decode_u16((row + wi) << 1)
+					var p := 0
+					if tiled:
+						p = _rt(wi, wj)
+					else:
+						p = raster.decode_u16((row + wi) << 1)
+						if filtered and (p >= core_count or raster_core[p] != 1):
+							p = 0
 					if p != 0 and p_bld[p] == b:
 						cnt[p] = int(cnt.get(p, 0)) + 1
 				gx += 2
@@ -689,6 +997,8 @@ func weak_dir(b: int, cy: int) -> Vector2:
 			if have == -1:
 				continue
 			var lb: Variant = lat_b.get(k)
+			if lb == null and _lat_evicted.has(k):
+				lb = _lat_b(k, _col(cx, cz), cy)
 			if lb == null:
 				continue
 			for gi in 64:
@@ -702,77 +1012,342 @@ func weak_dir(b: int, cy: int) -> Vector2:
 
 ## 截断前的准备：把楼 b 外接框 + 外圈一列的列信息建好（截断那一帧要用到全部，现建一列 60 µs 左右，大楼几百列）。
 ## 每次最多花 budget_us，没建完返回 false（下一帧接着来）。2026-12-14 DK-02：旧金山的大楼截断一帧 12～35 ms 的元凶
-func prep_cols(b: int, budget_us: int) -> bool:
+func prep_cols(b: int, budget_us: int, cut_y := INF) -> bool:
 	var t0 := Time.get_ticks_usec()
-	for cx in range(int(floor(float(b_rect[b * 4]) / CS)) - 1, int(floor(float(b_rect[b * 4 + 2]) / CS)) + 2):
-		for cz in range(int(floor(float(b_rect[b * 4 + 1]) / CS)) - 1, int(floor(float(b_rect[b * 4 + 3]) / CS)) + 2):
-			if cols.has(colk(cx, cz)):
+	var x0 := floori(float(b_rect[b * 4]) / CS) - 1
+	var z0 := floori(float(b_rect[b * 4 + 1]) / CS) - 1
+	var x1 := floori(float(b_rect[b * 4 + 2]) / CS) + 1
+	var z1 := floori(float(b_rect[b * 4 + 3]) / CS) + 1
+	var bounds := Vector4i(x0, z0, x1, z1)
+	# 主列只能在块号和两层都能无损表示时合并。直接调用、换楼、断口换层仍走原查询。
+	var cy := floori(cut_y / CS) if cut_y >= -63.0 * CS and cut_y < 192.0 * CS else -1000
+	if _preparing.is_empty():
+		# 只有列号低十二位不相撞时，字典长度才等于已经完成的连续前缀。
+		_prep_b = b if x0 <= x1 and z0 <= z1 and z0 >= -1024 and z1 <= 3071 else -1
+		_prep_rect = bounds
+		_prep_cy = cy if _prep_b >= 0 else -1000
+		_prep_main.clear()
+		_prep_walls.clear()
+	elif _prep_b != b or _prep_rect != bounds:
+		# 切楼或范围变化后不能套用前缀，也不能抛掉旧列，直到截断提交才按原时点释放。
+		_prep_b = -1
+		_prep_walls.clear()
+	if _prep_b < 0 or _prep_cy != cy:
+		_prep_cy = -1000
+		_prep_main.clear()
+	var ordered := _prep_b >= 0
+	var middle := float(cy) * CS
+	var covering_part := -1
+	var start_x := x0
+	var start_z := z0
+	if ordered:
+		var span := z1 - z0 + 1
+		var done := _preparing.size()
+		start_x += floori(float(done) / float(span))
+		start_z += done % span
+	for cx in range(start_x, x1 + 1):
+		for cz in range(start_z if cx == start_x else z0, z1 + 1):
+			var ck := colk(cx, cz)
+			if not ordered and _preparing.has(ck):
 				continue
-			if Time.get_ticks_usec() - t0 > budget_us:
-				return false
-			_col(cx, cz)
-	return true
-
-
-## 截断：楼 b 从 y 以上没了（坍塌）。返回要重新体素化 / 重排的块（截断以上体素化过的、断口下面那层要封口的）
-func set_cut(b: int, y: float) -> PackedInt64Array:
-	b_cut[b] = minf(b_cut[b], y)
-	var redo := PackedInt64Array()
-	var in_redo := {}                # 去重用（PackedInt64Array.has 是线性的，大楼几千块时很慢）
-	var cy_cut := int(floor(y / CS))
-	var cy_hi := mini(cy_max, int(ceil(b_top[b] / CS)))    # 楼顶以上的块里没有这栋楼的体素，不用动（2026-12-14：旧金山山地 cy_max 26、楼才两三层，原来每列白扫二十几层）
-	for cx in range(int(floor(float(b_rect[b * 4]) / CS)), int(floor(float(b_rect[b * 4 + 2]) / CS)) + 1):
-		for cz in range(int(floor(float(b_rect[b * 4 + 1]) / CS)), int(floor(float(b_rect[b * 4 + 3]) / CS)) + 1):
-			var ci := _col(cx, cz)
-			if int(ci[7]) == 0:
+			# 顺序前缀从首个未准备键继续，非顺序路径也已在上方排除准备表命中。热列沿用原引用，
+			# 冷列仍先检查原预算，以免提前建列改变淘汰和下帧起点。
+			var ci: Variant = cols.get(ck)
+			if ci == null:
+				if Time.get_ticks_usec() - t0 > budget_us:
+					return false
+				ci = _build_col(cx, cz, ck)
+			_preparing[ck] = ci
+			# 部件与内圈来自静态烘焙，只有这两项可提前筛。邻楼断面到提交时再取，避免吃到旧高度。
+			if not ordered:
 				continue
-			col_dmg[colk(cx, cz)] = true
-			(ci[8] as Dictionary).clear()
-			for cy in range(cy_cut - 1, cy_hi + 1):
-				var k := key(cx, cy, cz)
-				lat_b.erase(k)
-				if mat.has(k):
-					mat.erase(k)
-					applied.erase(k)
-					redo.append(k)
-					in_redo[k] = true
-				elif (cy == cy_cut - 1 or float(cy) * CS < y - 0.01) and not chunk_ops.has(k) and _has_content(ci, cy):
-					# 断口下面那块（断口在块中间时连断口所在的块）：完整的也换成体素（完整网格顶上是空的，不封口从上面能看穿楼里）
-					chunk_ops[k] = PackedInt32Array()
-					redo.append(k)
-					in_redo[k] = true
-	# 贴着这栋楼的别的能拆的楼：原来被它挡着的那面墙完整网格里没有（烘焙时剔掉了），塌了以后从断口到原楼顶这一段换成体素画
-	var cy_top := int(ceil(b_top[b] / CS))
-	for cx in range(int(floor(float(b_rect[b * 4]) / CS)) - 1, int(floor(float(b_rect[b * 4 + 2]) / CS)) + 2):
-		for cz in range(int(floor(float(b_rect[b * 4 + 1]) / CS)) - 1, int(floor(float(b_rect[b * 4 + 3]) / CS)) + 2):
-			var ci := _col(cx, cz)
 			var inner: int = ci[7]
 			if inner == 0:
 				continue
 			var parts: PackedInt32Array = ci[0]
-			var has_b := false
-			var has_o := false
-			for i in parts.size():
-				var bb := p_bld[parts[i]]
-				if bb == b:
-					has_b = true
-				elif bb > 0 and (inner >> i) & 1 == 1 and b_cut[bb] > y:
-					has_o = true
-			if not (has_b and has_o):
+			if parts.size() >= 2:
+				# 114 号楼的多部件列多半没有相邻外墙。在原有备列步筛掉无本楼或无异楼内圈的列，
+				# 不读可变断高。部件号可重复指向同一栋楼，只有唯一邻楼才能跳过提交时的逐项复核。
+				var own := false
+				var other := 0
+				for i in parts.size():
+					var owner := p_bld[parts[i]]
+					if owner == b:
+						own = true
+					elif owner > 0 and (inner >> i) & 1:
+						other = owner if other == 0 or other == owner else -1
+				if own and other != 0:
+					# 列号来自有符号 32 位米坐标除以 8，再拼 12 位纵坐标。留低 20 位记提示，
+					# 多邻楼或超出提示范围用零，原顺序、原判定不变。
+					_prep_walls.append((ck << 20) | (other if other > 0 and other <= 0xfffff else 0))
+			if _prep_cy == -1000 or cx == x0 or cx == x1 or cz == z0 or cz == z1:
 				continue
-			col_dmg[colk(cx, cz)] = true
-			for cy in range(cy_cut, cy_top):
-				var k := key(cx, cy, cz)
-				if mat.has(k):
-					if not in_redo.has(k):
-						mat.erase(k)
-						applied.erase(k)
-						redo.append(k)
-				elif not chunk_ops.has(k) and _has_content(ci, cy):
-					chunk_ops[k] = PackedInt32Array()
-					redo.append(k)
-	for L in 256:
-		b_total.erase((b << 8) | L)
+			# 跨列只复用单部件独自覆盖两层的事实。混楼逐项合并，不能将一楼的高度算给另一楼。
+			var mask := 3
+			if parts[0] != covering_part or (inner & 1) == 0:
+				mask = 0
+				for i in parts.size():
+					if (inner >> i) & 1 == 0:
+						continue
+					var part := parts[i]
+					var base := p_base[part]
+					var top := p_top[part]
+					if base < middle and top > middle - CS:
+						mask |= 1
+					if base < middle + CS and top > middle:
+						mask |= 2
+					if mask == 3:
+						if i == 0:
+							covering_part = part
+						break
+			_prep_main.append((ck << 14) | (_cut_slot(ck) << 2) | mask)
+	return true
+
+
+# 邻楼的同一列会连续补几十层墙。按 _has_content 的严格区间判定一次合并各部件，
+# 免得每层都重新从头查部件。位图只服务当前列，短段、越界和异常高度沿用逐层查询。
+func _wall_layers(parts: PackedInt32Array, inner: int, first: int, end: int) -> int:
+	var count := end - first
+	if count < 3 or count > 62 or first < -64 or end > 192:
+		return -1
+	var full := (1 << count) - 1
+	# 邻墙常有一个部件贯穿整段。按首层顶和末层底作严格比较，免去两端裁剪、取整和拼位。
+	var first_top := float(first + 1) * CS
+	var last_base := float(end - 1) * CS
+	var mask := 0
+	for i in parts.size():
+		if (inner >> i) & 1 == 0:
+			continue
+		var p := parts[i]
+		var base := p_base[p]
+		var top := p_top[p]
+		if not is_finite(base) or not is_finite(top):
+			return -1
+		if base < first_top and top > last_base:
+			return full
+		# 楼底严格低于层顶、楼顶严格高于层底，等价于 [向下取整(楼底), 向上取整(楼顶))，负高程同理。
+		var lo := floori(clampf(base / CS, float(first), float(end))) - first
+		var hi := ceili(clampf(top / CS, float(first), float(end))) - first
+		if lo < hi:
+			mask |= (1 << hi) - (1 << lo)
+			if mask == full:
+				break
+	return mask
+
+
+# 两条入口共用邻墙判定；传入列已确认内部非空且至少有两个部件，追加时不改变原有块序。
+func _append_wall(ci: Array, ck: int, b: int, y: float, cy_cut: int, cy_top: int, redo: PackedInt64Array, empty_ops: PackedInt32Array) -> void:
+	var inner: int = ci[7]
+	var parts: PackedInt32Array = ci[0]
+	var has_b := false
+	var has_o := false
+	for i in parts.size():
+		var bb := p_bld[parts[i]]
+		if bb == b:
+			has_b = true
+		elif bb > 0 and (inner >> i) & 1 == 1 and b_cut[bb] > y:
+			has_o = true
+		if has_b and has_o:
+			break
+	if not (has_b and has_o):
+		return
+	_fill_wall(ci, ck, cy_cut, cy_top, redo, empty_ops)
+
+
+# 仅静态邻接可提前确定。动态断高在调用前复核，墙体缺口与已应用的块仍在本次提交中逐项处理。
+func _fill_wall(ci: Array, ck: int, cy_cut: int, cy_top: int, redo: PackedInt64Array, empty_ops: PackedInt32Array) -> void:
+	var inner: int = ci[7]
+	var parts: PackedInt32Array = ci[0]
+	col_dmg[ck] = true
+	var prefix := ck << 8
+	# 只复用楼体覆盖结果，仍按原高度顺序逐项失效和重排，保留已体素化但无操作表的重复项。
+	var mask := _wall_layers(parts, inner, cy_cut, cy_top)
+	# 外圈列也可能已体素化。只在层号能完整编码时用既有上界跳过空删除，槽位碰撞只会多查。
+	var high := cy_top
+	if not _cut_high.is_empty() and cy_cut >= -64 and cy_top <= 192:
+		high = _cut_high[_cut_slot(ck)] - 64
+	# 低位连续的邻墙可能早于本楼到顶。无应用记录时只走有效前缀，尾段既无楼体也无游标要清。
+	# 位图有空洞、层号越界或旧层待释放时仍逐层核对，不能漏掉先前体素化的块。
+	if high < cy_cut and mask >= 0 and (mask & (mask + 1)) == 0:
+		var end := cy_top if mask == (1 << (cy_top - cy_cut)) - 1 else cy_cut + pop64(mask)
+		for k in range(prefix + cy_cut + 64, prefix + end + 64):
+			if not chunk_ops.has(k):
+				chunk_ops[k] = empty_ops
+				redo.append(k)
+		return
+	for cy in range(cy_cut, cy_top):
+		var k := prefix | (cy + 64)
+		if cy <= high and applied.erase(k):
+			release_chunk(k)
+			redo.append(k)
+		elif not chunk_ops.has(k) and (_has_content(ci, cy) if mask < 0 else (mask & (1 << (cy - cy_cut))) != 0):
+			chunk_ops[k] = empty_ops
+			redo.append(k)
+
+
+# 热列在备列期间仍可能新增爆点、游标或格点归属，必须在原位置逐层失效并按旧顺序追加。
+func _cut_active(ci: Array, prefix: int, first: int, cy_hi: int, seal: int, high: int, redo: PackedInt64Array, empty_ops: PackedInt32Array) -> void:
+	var pieces: PackedInt32Array = ci[0]
+	var single := pieces[0] if pieces.size() == 1 else -1
+	var last := mini(cy_hi, maxi(seal, high))
+	for cy in range(first, last + 1):
+		var k := prefix | (cy + 64)
+		if cy <= high:
+			lat_b.erase(k)
+			_lat_evicted.erase(k)
+			if applied.erase(k):
+				release_chunk(k)
+				redo.append(k)
+				continue
+		if cy > seal or chunk_ops.has(k):
+			continue
+		# 单部件列已确认内部非空，可直接检查楼体；混楼仍逐个验证，封口不能漏掉上下两层。
+		if single >= 0:
+			var y0 := float(cy) * CS
+			if not (p_base[single] < y0 + CS and p_top[single] > y0):
+				continue
+		elif not _has_content(ci, cy):
+			continue
+		chunk_ops[k] = empty_ops
+		redo.append(k)
+
+
+## 截断：楼 b 从 y 以上没了（坍塌）。返回要重新体素化 / 重排的块（截断以上体素化过的、断口下面那层要封口的）
+func set_cut(b: int, y: float) -> PackedInt64Array:
+	edits += 1
+	b_cut[b] = minf(b_cut[b], y)
+	var redo := PackedInt64Array()
+	# 封口和邻墙只需保留受损键。整次截断复用一个空值，省去逐块构造，首次写入由 blast 分离。
+	var empty_ops := PackedInt32Array()
+	var cy_cut := int(floor(y / CS))
+	var cy_top := int(ceil(b_top[b] / CS))
+	var cy_hi := mini(cy_max, cy_top)
+	# 断口下方一层始终候选，落在块中间才包含断口层。保留原 0.01 米容差，不在每一层重复比较。
+	var seal := cy_cut if float(cy_cut) * CS < y - 0.01 else cy_cut - 1
+	var x0 := int(floor(float(b_rect[b * 4]) / CS))
+	var z0 := int(floor(float(b_rect[b * 4 + 1]) / CS))
+	var x1 := int(floor(float(b_rect[b * 4 + 2]) / CS))
+	var z1 := int(floor(float(b_rect[b * 4 + 3]) / CS))
+	# 超出块号低八位可表示的高度或没有索引时保持原扫描。邻楼补墙需要新建的块，不受此上界限制。
+	var bounded := not _cut_high.is_empty() and cy_cut - 1 >= -64 and cy_hi <= 191
+	# 完整预建已保证每列存在，两轮共用一次判定。半途提交仍按原顺序补列，避免扰动缓存。
+	var complete := _prep_b >= 0 and _prep_b == b and _prep_rect == Vector4i(x0 - 1, z0 - 1, x1 + 1, z1 + 1) \
+			and _preparing.size() == (x1 - x0 + 3) * (z1 - z0 + 3)
+	# 同楼各列的封口层相同。冷列没有要删除的游标，单部件时可直接按这两个区间判定。
+	var first := cy_cut - 1
+	var lower := float(first) * CS
+	var middle := float(cy_cut) * CS
+	var upper := middle + CS
+	var second_seal := seal == cy_cut and cy_cut <= cy_hi
+	# 封口区间在本次提交中固定。只记住单个部件独自覆盖全部候选层的结果，不能把混楼的并集归给其中一栋。
+	var covering_part := -1
+	# 顺序准备完毕后只访问有内容的主列，连覆盖位为零的列也须清缓存。上层是否封口仍按当前断高判断。
+	if complete and bounded and first <= cy_hi and _prep_cy == cy_cut:
+		var height_key := first + 64
+		for code: int in _prep_main:
+			var ck := code >> 14
+			var ci: Array = _preparing[ck]
+			col_dmg[ck] = true
+			(ci[8] as Dictionary).clear()
+			var high := _cut_high[(code >> 2) & 4095] - 64
+			if high >= first:
+				_cut_active(ci, ck << 8, first, cy_hi, seal, high, redo, empty_ops)
+				continue
+			var k := (ck << 8) | height_key
+			if code & 1 and not chunk_ops.has(k):
+				chunk_ops[k] = empty_ops
+				redo.append(k)
+			if second_seal and code & 2 and not chunk_ops.has(k + 1):
+				chunk_ops[k + 1] = empty_ops
+				redo.append(k + 1)
+	else:
+		for cx in range(x0, x1 + 1):
+			# 同排只打包一次横坐标，仍用按位或保留负坐标和越界时的原列号。
+			var row := (cx + 1024) << 12
+			# 正常列号的低十二位不会进位，同排复用 _cut_slot 的横向乘积。越界仍用原列号散列。
+			var row_slot := (cx + 1024) * 131
+			for cz in range(z0, z1 + 1):
+				var ck := row | (cz + 1024)
+				var ci: Array = _preparing[ck] if complete or _preparing.has(ck) else _col(cx, cz)
+				var inner: int = ci[7]
+				if inner == 0:
+					continue
+				col_dmg[ck] = true
+				(ci[8] as Dictionary).clear()
+				# 块号的高位就是列号，避免对同一列的每个高度重新打包平面坐标。
+				var prefix := ck << 8
+				# 高于缓存上界的封口仍检查楼体和旧操作，只省去三个必为空的缓存删除。
+				var high := cy_hi
+				if bounded:
+					var slot := (row_slot + ck) & 4095 if complete else _cut_slot(ck)
+					high = _cut_high[slot] - 64
+				var pieces: PackedInt32Array = ci[0]
+				if high < first and first <= cy_hi:
+					# 相邻列常是同一部件。即便窗口还扫到邻楼，只要首部件确实在内圈且独自覆盖，就不必再读部件高度。
+					var part0 := pieces[0]
+					var low_ok := true
+					var up_ok := second_seal
+					if part0 != covering_part or (inner & 1) == 0:
+						if pieces.size() == 1:
+							var base_y := p_base[part0]
+							var top_y := p_top[part0]
+							low_ok = base_y < middle and top_y > lower
+							up_ok = second_seal and base_y < upper and top_y > middle
+							if low_ok and (up_ok or not second_seal):
+								covering_part = part0
+						else:
+							low_ok = false
+							up_ok = false
+							for i in pieces.size():
+								if (inner >> i) & 1 == 0:
+									continue
+								var part := pieces[i]
+								var base_y := p_base[part]
+								var top_y := p_top[part]
+								low_ok = low_ok or (base_y < middle and top_y > lower)
+								up_ok = up_ok or (second_seal and base_y < upper and top_y > middle)
+								if low_ok and (up_ok or not second_seal):
+									break
+					# 早先截断仍可能留下操作表，不能用本次的只读空值覆盖。
+					var key0 := prefix | (first + 64)
+					if low_ok and not chunk_ops.has(key0):
+						chunk_ops[key0] = empty_ops
+						redo.append(key0)
+					if up_ok and not chunk_ops.has(key0 + 1):
+						chunk_ops[key0 + 1] = empty_ops
+						redo.append(key0 + 1)
+					continue
+				_cut_active(ci, prefix, first, cy_hi, seal, high, redo, empty_ops)
+	# 贴着这栋楼的别的能拆的楼：原来被它挡着的那面墙完整网格里没有（烘焙时剔掉了），塌了以后从断口到原楼顶这一段换成体素画
+	# 必须全部准备完且当前楼号、范围相符，才可用原序候选。半途截断、临时格及交错楼逐列补齐。
+	if complete:
+		for entry: int in _prep_walls:
+			var ck := entry >> 20
+			var other := entry & 0xfffff
+			if other == 0:
+				_append_wall(_preparing[ck], ck, b, y, cy_cut, cy_top, redo, empty_ops)
+			elif b_cut[other] > y:
+				_fill_wall(_preparing[ck], ck, cy_cut, cy_top, redo, empty_ops)
+	else:
+		for cx in range(x0 - 1, x1 + 2):
+			for cz in range(z0 - 1, z1 + 2):
+				var ck := colk(cx, cz)
+				var saved: Variant = _preparing.get(ck)
+				var ci: Array = saved if saved != null else _col(cx, cz)
+				if int(ci[7]) != 0 and (ci[0] as PackedInt32Array).size() >= 2:
+					_append_wall(ci, ck, b, y, cy_cut, cy_top, redo, empty_ops)
+	if not b_total.is_empty():
+		# 保持原层键范围，最后一个缓存清掉后不再查询剩余空槽。
+		var base := b << 8
+		for layer in 256:
+			if b_total.erase(base | layer) and b_total.is_empty():
+				break
+	_preparing.clear()
+	_prep_cy = -1000
+	_prep_main.clear()
+	_prep_walls.clear()
+	_prep_b = -1
+	_prep_rect = Vector4i()
 	return redo
 
 
@@ -819,7 +1394,7 @@ func vox_at(gx: int, gy: int, gz: int) -> int:
 	var wj := gz - r_z0
 	if wi < 0 or wj < 0 or wi >= r_w or wj >= r_h:
 		return -1
-	var p := _rt(wi, wj) if tiled else raster.decode_u16((wj * r_w + wi) << 1)
+	var p := _rt(wi, wj) if tiled else _pixel(wi, wj)
 	if p == 0:
 		return -1
 	var wy := float(gy) + 0.5
@@ -836,7 +1411,7 @@ func top_below(x: float, z: float, below: float) -> float:
 	var wj := gz - r_z0
 	if wi < 0 or wj < 0 or wi >= r_w or wj >= r_h:
 		return NAN
-	var p := _rt(wi, wj) if tiled else raster.decode_u16((wj * r_w + wi) << 1)
+	var p := _rt(wi, wj) if tiled else _pixel(wi, wj)
 	if p == 0:
 		return NAN
 	var base := p_base[p]
@@ -866,7 +1441,7 @@ func bottom_above(x: float, z: float, above: float) -> float:
 	var wj := gz - r_z0
 	if wi < 0 or wj < 0 or wi >= r_w or wj >= r_h:
 		return NAN
-	var p := _rt(wi, wj) if tiled else raster.decode_u16((wj * r_w + wi) << 1)
+	var p := _rt(wi, wj) if tiled else _pixel(wi, wj)
 	if p == 0:
 		return NAN
 	var base := p_base[p]
@@ -892,7 +1467,7 @@ func part_at(x: float, z: float) -> int:
 	var wj := int(floor(z)) - r_z0
 	if wi < 0 or wj < 0 or wi >= r_w or wj >= r_h:
 		return 0
-	return _rt(wi, wj) if tiled else raster.decode_u16((wj * r_w + wi) << 1)
+	return _rt(wi, wj) if tiled else _pixel(wi, wj)
 
 
 ## 稀疏栅格读一格（wi / wj 已经在 0..r_w / 0..r_h 里）

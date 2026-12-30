@@ -3,7 +3,7 @@ extends Node
 ## - 按墙钟（Time.get_ticks_usec 的差）记帧间隔，不读 _process 的 delta，避免慢动作 / 顿帧改 time_scale 后读数被缩放；
 ## - 有界环形缓冲（CAP 个 float32，约 70 KB），开了不扩容；事件标记另一个小环形缓冲；
 ## - 关掉即 set_process(false)，不再挂逐帧处理；上一段记录保留供回看，重新打开时清空开始新一段；
-## - 开着时 10 Hz 轮询关卡破坏队列（有 destruction_idle 的地图才查），自动标「坍塌」「队列排空」。
+## - 现行关卡已移除旧体素队列，保留外部标记接口，避免每帧检查无效轮询条件。
 ## 技能等外部代码用 get_tree().call_group(GROUP, "mark", "引爆") 打标记，没开采样时 mark 直接返回。
 
 const GROUP := "map_perf_sampler"
@@ -14,7 +14,6 @@ const MEM_US := 500_000         # 内存采样间隔
 const MEM_SERIES := ["wasm", "static", "vram", "nodes"]
 const CAP := 18000              # 约 5 分钟 @ 60 帧
 const MARK_CAP := 256
-const POLL_US := 100_000        # 破坏队列状态轮询间隔
 const OVER_A := 66.0            # 规范：Web > 66 ms 算卡顿
 const OVER_B := 100.0           # 规范：> 100 ms 红线
 
@@ -32,11 +31,6 @@ var _mark_at := PackedInt64Array()
 var _mark_kind := PackedStringArray()
 var _mark_head := 0
 var _mark_count := 0
-var _level: Node
-var _world: Node
-var _poll_next := 0
-var _was_idle := true
-var _collapses := 0
 # 内存：和帧时同一时间轴（记采样时的帧序号 total），环形复用
 var _mem_at := PackedInt64Array()
 var _mem_val: Array[PackedFloat32Array] = []
@@ -49,8 +43,9 @@ var mem_first: Dictionary = {}
 var mem_peak: Dictionary = {}
 
 
-func setup(level: Node) -> void:
-	_level = level
+func setup(_level: Node) -> void:
+	# 面板和场景共用此入口。去除旧队列轮询后，无需再持有关卡引用。
+	pass
 
 
 func _ready() -> void:
@@ -77,12 +72,6 @@ func set_enabled(on: bool) -> void:
 		started_msec = Time.get_ticks_msec()
 		stopped_msec = 0
 		_last_us = 0
-		_world = _level.get("world") as Node if is_instance_valid(_level) else null
-		if is_instance_valid(_world) and not _world.has_method("destruction_idle"):
-			_world = null
-		_was_idle = true
-		_collapses = _collapse_count()
-		_poll_next = 0
 	else:
 		stopped_msec = Time.get_ticks_msec()
 	set_process(on)
@@ -131,9 +120,6 @@ func _process(_delta: float) -> void:
 		_count = mini(_count + 1, CAP)
 		total += 1
 	_last_us = now
-	if _world != null and now >= _poll_next:
-		_poll_next = now + POLL_US
-		_poll_world()
 	if now >= _mem_next:
 		_mem_next = now + MEM_US
 		_sample_mem()
@@ -157,27 +143,6 @@ func _sample_mem() -> void:
 		_mem_val[i] = series
 	_mem_head = (_mem_head + 1) % MEM_CAP
 	_mem_count = mini(_mem_count + 1, MEM_CAP)
-
-
-func _poll_world() -> void:
-	if not is_instance_valid(_world):
-		_world = null
-		return
-	var n := _collapse_count()
-	if n > _collapses:
-		mark("坍塌")
-	_collapses = n
-	var idle := bool(_world.call("destruction_idle"))
-	if idle and not _was_idle:
-		mark("队列排空")
-	_was_idle = idle
-
-
-func _collapse_count() -> int:
-	if not is_instance_valid(_world):
-		return 0
-	var s: Variant = _world.get("stats")
-	return int((s as Dictionary).get("collapses", 0)) if s is Dictionary else 0
 
 
 ## 按时间顺序拷出最近 last_n 个样本（last_n <= 0 = 全部）。返回 {ms, first, marks: [[序号, 名称], ...]}

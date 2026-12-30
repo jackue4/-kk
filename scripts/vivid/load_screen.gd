@@ -44,7 +44,10 @@ var _clock := 0.0
 var _last_us := 0
 static var _font_body: Font     # 共用：每张载入页各建一个 SystemFont 的话，字形缓存各算各的，预热白做
 var _prime_n := 0             # 还要用几乎透明的笔画几帧完整内容（把字形 / 贴图上传压在黑场底下做完）
-var _owns_pick := false       # 这次 setup 用了共享的那份挑选（揭开后由它放掉）
+# 传送门与盖场页可能重叠。每个实际展示者只占一次，旧页不能清掉新一轮的共享图。
+var _owned_generation := -1
+static var _pick_generation := 0
+static var _pick_users := 0
 
 ## 下一次进图用的背景 / 讲解：所有载入页实例共用（传送门转场那张和 main 盖场那张显同一张图，也只读一张）
 static var _pick_key := ""
@@ -87,6 +90,8 @@ static func _pick(level_id: String) -> void:
 	var key := str(e.get("name", ""))
 	if key == _pick_key and _pick_key != "":
 		return
+	_pick_generation += 1
+	_pick_users = 0
 	_pick_key = key
 	_pick_bg = null
 	_pick_tip = []
@@ -110,7 +115,9 @@ func setup(level_id: String) -> void:
 	_name = str(e.get("name", ""))
 	_en = str(e.get("en", ""))
 	_pick(level_id)
-	_owns_pick = true
+	if _owned_generation != _pick_generation:
+		_owned_generation = _pick_generation
+		_pick_users += 1
 	_bg = _pick_bg
 	_ensure_logo()
 	_term = ""
@@ -145,15 +152,22 @@ func primed() -> bool:
 	return _pick_key != "" and _prime_n <= 0
 
 
-## 揭开了：背景图放掉（共享的那份由用了它的那张放：下次进图重新挑）
+# 预热只准备下一次展示，不占在用名额。取消时也归还当前页，避免持图直到下一次进不同地图。
+func _exit_tree() -> void:
+	release()
+
+
 func release() -> void:
 	_bg = null
-	if _owns_pick:
-		_owns_pick = false
-		_pick_key = ""
-		_pick_bg = null
-		_pick_tip = []
-	queue_redraw()
+	if _owned_generation == _pick_generation:
+		_pick_users -= 1
+		if _pick_users == 0:
+			_pick_key = ""
+			_pick_bg = null
+			_pick_tip = []
+	_owned_generation = -1
+	if is_inside_tree():
+		queue_redraw()
 
 
 func _k() -> float:

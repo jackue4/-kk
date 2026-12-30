@@ -59,7 +59,8 @@ static func run(lv: Node, tag: String, frames := FRAMES, reps := REPS) -> Dictio
 	var vp := lv.get_viewport()
 	var rid := vp.get_viewport_rid()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	Engine.max_fps = 0
+	# 计时不能绕过兼容包的帧率上限。
+	preload("res://scripts/quality.gd").measure_unlimited()
 	RenderingServer.viewport_set_measure_render_time(rid, true)
 	await tree.create_timer(1.0).timeout
 	var all: Array = []
@@ -189,6 +190,8 @@ static func run(lv: Node, tag: String, frames := FRAMES, reps := REPS) -> Dictio
 	for r: Array in rows.slice(0, 60):
 		print("[pk-audit]   省 GPU %6.2f ms · 渲染CPU %5.2f · 帧 %6.2f | %s | %s" % [r[0], r[1], r[2], r[3], r[4]])
 	print("[pk-audit] END")
+	# 探针结束后恢复玩家选择，避免同页回大厅仍处于测试帧率。
+	preload("res://scripts/quality.gd").apply_frames()
 	return {"base": base, "rows": rows}
 
 

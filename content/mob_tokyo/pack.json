@@ -1,0 +1,9 @@
+{
+	"id": "mob_tokyo",
+	"version": "dev",
+	"kind": "pck",
+	"deps": [],
+	"required": [],
+	"owner": "搜打撤怪物",
+	"note": "按进图所需的模型组合分组，共用场景和贴图随最后一张地图释放。"
+}

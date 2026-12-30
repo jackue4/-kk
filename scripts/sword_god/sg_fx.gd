@@ -8,6 +8,7 @@ const SH_ARC := preload("res://shaders/sword_god/sg_arc.gdshader")
 const SH_TEAR := preload("res://shaders/sword_god/sg_tear.gdshader")
 const SH_TELL := preload("res://shaders/sword_god/sg_tell.gdshader")
 const SH_ROCK := preload("res://shaders/sword_god/sg_rock.gdshader")
+const SH_SMASH := preload("res://shaders/sword_god/sg_smash.gdshader")
 const SH_REND := preload("res://shaders/sword_god/sg_rend.gdshader")
 
 ## 虚空的紫：裂缝、二阶段、大招都用它
@@ -15,6 +16,7 @@ const PAL_RIFT := {"c_core": Color(1.0, 0.98, 1.0), "c_hot": Color(0.98, 0.76, 1
 
 static var _rock: ArrayMesh = null
 static var _strip: ArrayMesh = null
+static var _smash: ArrayMesh = null
 
 
 ## 出刀平面：朝 fwd 站，刀从右往左平扫 = roll 0；从上往下劈 = roll -90
@@ -223,30 +225,32 @@ static func ripple(p: Vector3, r: float, life := 0.6, k := 0.06, col := Color(0.
 	Vfx0.space_ring(p, r, col, life, k)
 
 
-## 一圈立着的气浪：法线朝 nrm（飞剑破空、剑气穿过）
+## 一圈立着的气浪：法线朝 nrm（飞剑破空、剑气穿过）。r0 > r1 = 往里收的提示圈：一直亮到收完
 static func hoop(p: Vector3, nrm: Vector3, r0: float, r1: float, life: float, pal := PAL_RIFT) -> void:
 	var m := Nv.mat(Nv.SH_RING, {"seed": randf() * 10.0, "turns": float(clampi(int(TAU * r1 / 9.0), 3, 12)), "heat": 0.9}, pal)
+	var big := maxf(r0, r1) * 1.08                            # 网格按大的那头铺：只按 r1 铺的话往里收的圈画在网格外面，看不见
+	var shrink := r0 > r1
 	var n := Nv.run(life, func(_nd: Nv.Fx, t: float, _dt: float) -> void:
 		var u := clampf(t / life, 0.0, 1.0)
 		var e := 1.0 - pow(1.0 - u, 2.6)
 		m.set_shader_parameter("t", t)
-		m.set_shader_parameter("r", lerpf(r0, r1, e) / (r1 * 1.08))
-		m.set_shader_parameter("w", maxf((r1 - r0) * 0.30, 0.6) / (r1 * 1.08))
-		m.set_shader_parameter("k", smoothstep(0.25, 1.0, u)), p)
+		m.set_shader_parameter("r", lerpf(r0, r1, u if shrink else e) / big)
+		m.set_shader_parameter("w", maxf((r1 - r0) * 0.30, 0.6) / big)
+		m.set_shader_parameter("k", smoothstep(0.80 if shrink else 0.25, 1.0, u)), p)
 	n.global_basis = Nv.ybasis(nrm)
-	Nv.mesh_node(Nv.plane(), m, n, r1).scale = Vector3(r1 * 1.08, 1.0, r1 * 1.08)
+	Nv.mesh_node(Nv.plane(), m, n, big).scale = Vector3(big, 1.0, big)
 
 
-## 出招提示：红圈从外面缩进来，缩到位 = 打下来。at() 给圈心（跟着它走）；heavy = 格不住的红招。返回节点（打断时删）
-static func tell(at: Callable, lead: float, heavy := false, r := 3.4) -> Nv.Fx:
+## 出招提示：红圈从外面缩进来，缩到位 = 打下来。at() 给圈心（跟着它走）；heavy = 格不住的红招；stay = 缩到位以后再亮多久（弹反黄圈用）。返回节点（打断时删）
+static func tell(at: Callable, lead: float, heavy := false, r := 3.4, stay := 0.0) -> Nv.Fx:
 	var m := ShaderMaterial.new()
 	m.shader = SH_TELL
 	m.render_priority = 20
 	m.set_shader_parameter("heavy", 1.0 if heavy else 0.0)
-	var n := Nv.run(lead + 0.2, func(nd: Nv.Fx, t: float, _dt: float) -> void:
+	var n := Nv.run(lead + stay + 0.2, func(nd: Nv.Fx, t: float, _dt: float) -> void:
 		nd.global_position = at.call()
 		m.set_shader_parameter("k", clampf(t / lead, 0.0, 1.0))
-		m.set_shader_parameter("done", clampf((t - lead) / 0.2, 0.0, 1.0)), at.call())
+		m.set_shader_parameter("done", clampf((t - lead - stay) / 0.2, 0.0, 1.0)), at.call())
 	n.scale = Vector3.ONE * r * (1.25 if heavy else 1.0)
 	Nv.mesh_node(Nv.quad2(), m, n, 200.0)
 	return n
@@ -408,3 +412,79 @@ static func impact(c: Vector3, dir: Vector3, k: float, pal: Dictionary) -> void:
 		for i in Nv.cnt(int(8 * k)):
 			Nv.emit(Nv.SHARD, c, (dir + Nv.rand_dir() * 0.8) * randf_range(6.0, 17.0) * k, randf_range(0.4, 0.8), 0.34, 0.06, 1.0, 1.0, -22.0, 0.0, randf_range(-9, 9), pal["c_hot"])
 		ripple(c, 3.0 + 3.0 * k, 0.32, 0.05)
+
+
+## 飞弹打中主角（2026-12-22 照负责人给的图，sg_smash.gdshader）：白热亮核 + 炸开的半透明冰晶片 + 穿过去往后卷的能量丝 + 橙色小方框 + 蓝色短光线。
+## p 打中的地方；dir 飞弹飞的方向；k 大小；col 飞弹的颜色
+static func smash(p: Vector3, dir: Vector3, k: float, col: Color) -> void:
+	if _smash == null:
+		_smash = _smash_mesh()
+	var life := 0.62
+	var m := ShaderMaterial.new()
+	m.shader = SH_SMASH
+	m.render_priority = 5
+	m.set_shader_parameter("nz_a", Nv.NZ_A)
+	m.set_shader_parameter("col", col)
+	m.set_shader_parameter("life", life)
+	# 挨打那一刻主角有顿帧、特效的钟也跟着停：从 0.05 秒那一格起步，定住时晶片已经炸开了，不是一个还没长出来的点
+	m.set_shader_parameter("t", 0.05)
+	var n := Nv.run(life - 0.05, func(_nd: Nv.Fx, t: float, _dt: float) -> void: m.set_shader_parameter("t", t + 0.05), p)
+	n.global_basis = (Nv.ybasis(dir) * Basis(Vector3.UP, randf() * TAU)).scaled(Vector3.ONE * k)
+	Nv.mesh_node(_smash, m, n, 8.0)
+	ripple(p, 4.0 * k, 0.30, 0.045, col.lerp(Color.WHITE, 0.4))
+
+
+static func _smash_mesh() -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5519
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var put := func(v: Vector3, nrm: Vector3, ax: Vector3, rnd: float, uv: Vector2, kind: float, l: float) -> void:
+		st.set_normal(nrm)
+		st.set_color(Color(ax.x * 0.5 + 0.5, ax.y * 0.5 + 0.5, ax.z * 0.5 + 0.5, rnd))
+		st.set_uv(uv)
+		st.set_uv2(Vector2(kind, l))
+		st.add_vertex(v)
+	var quad := func(kind: float, ax: Vector3, rnd: float, l: float) -> void:
+		for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			put.call(Vector3(c.x, c.y, 0.0), Vector3.UP, ax, rnd, c * 0.5 + Vector2(0.5, 0.5), kind, l)
+	quad.call(4.0, Vector3.UP, 0.3, 1.0)
+	# 能量丝
+	var segs := 10 if Nv.lite else 18
+	for i in 2 if Nv.lite else 4:
+		var ph := TAU * float(i) / (2.0 if Nv.lite else 4.0) + rng.randf_range(-0.4, 0.4)
+		var l := rng.randf_range(2.2, 3.6)
+		var r := rng.randf()
+		for j in segs:
+			for c: Vector2 in [Vector2(0, -1), Vector2(1, -1), Vector2(1, 1), Vector2(0, -1), Vector2(1, 1), Vector2(0, 1)]:
+				var e := (float(j) + c.x) / float(segs)
+				put.call(Vector3(e, c.y, ph), Vector3.UP, Vector3.UP, r, Vector2(e, c.y * 0.5 + 0.5), 1.0, l)
+	# 晶片：四棱、最宽处靠根；大致垂直于飞的方向炸开，偏前；长短差得大才像碎晶
+	var cnt := 9 if Nv.lite else 17
+	for i in cnt:
+		var a := TAU * (float(i) + rng.randf_range(-0.3, 0.3)) / float(cnt)
+		var ax := Vector3(cos(a), rng.randf_range(-0.30, 0.75), sin(a)).normalized()
+		var big := i % 4 == 0
+		var l := rng.randf_range(1.5, 2.1) if big else rng.randf_range(0.55, 1.15)
+		var r := rng.randf()
+		var w := rng.randf_range(0.075, 0.105) if big else rng.randf_range(0.09, 0.15)
+		var tw := rng.randf() * TAU
+		var y1 := rng.randf_range(0.25, 0.42)
+		for j in 4:
+			var a0 := tw + TAU * float(j) / 4.0
+			var a1 := a0 + TAU / 4.0
+			var f0 := 1.0 if j % 2 == 0 else 0.5                    # 扁一点的菱形截面
+			var f1 := 0.5 if j % 2 == 0 else 1.0
+			var p0 := Vector3(cos(a0) * w * f0, y1, sin(a0) * w * f0)
+			var p1 := Vector3(cos(a1) * w * f1, y1, sin(a1) * w * f1)
+			for tip: float in [1.0, 0.0]:
+				var q := Vector3(0.0, tip, 0.0)
+				var nr := (p1 - p0).cross(q - p0).normalized()
+				put.call(p0, nr, ax, r, Vector2(0.0, y1), 0.0, l)
+				put.call(p1, nr, ax, r, Vector2(1.0, y1), 0.0, l)
+				put.call(q, nr, ax, r, Vector2(0.5, tip), 0.0, l)
+	for i in 4 if Nv.lite else 8:
+		quad.call(2.0, Vector3(rng.randf_range(-1, 1), rng.randf_range(0.1, 1.1), rng.randf_range(-1, 1)).normalized(), rng.randf(), rng.randf_range(4.0, 12.0))
+	for i in 12 if Nv.lite else 26:
+		quad.call(3.0, Vector3(rng.randf_range(-0.8, 0.8), rng.randf_range(0.2, 1.3), rng.randf_range(-0.8, 0.8)).normalized(), rng.randf(), rng.randf_range(8.0, 26.0))
+	return st.commit()

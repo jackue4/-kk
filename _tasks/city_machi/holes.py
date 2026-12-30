@@ -1,7 +1,7 @@
-"""查地面漏洞：老地面（2 米网格）去掉的三角形底下，新地面有没有盖满。0.25 米一格，打印漏的位置。"""
+"""查地面漏洞：老地面（2 米网格）去掉的三角形底下，新地面有没有盖满。默认 0.25 米一格，打印漏的位置；holes.py 10 = 每米 10 格，查得到细缝。"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import life_mask, numpy as np, cv2
-h, B = life_mask.load(); x0, z0, w, hh = h["rect"]; K = 4; node = B("node", "u1").reshape(hh + 1, w + 1); P = B("st.pos", "<f4").reshape(-1, 3); I = B("st.idx", "<i4"); T = []
+h, B = life_mask.load(); x0, z0, w, hh = h["rect"]; K = int(sys.argv[1]) if len(sys.argv) > 1 else 4; node = B("node", "u1").reshape(hh + 1, w + 1); P = B("st.pos", "<f4").reshape(-1, 3); I = B("st.idx", "<i4"); T = []
 for t in h["st"]: T.append(I[t[4]:t[4] + t[5]] + t[2])
 T = np.concatenate(T).reshape(-1, 3); a, b, c = (P[T[:, i]] for i in range(3)); n = np.cross(b - a, c - a); lay = B("st.lay", "<f4")[T[:, 0]]; up = (np.abs(n[:, 1]) > .3 * np.linalg.norm(n, axis=1)) & (lay >= 0) & (lay < 100)      # 电线、牌子不算地面
 cov = np.zeros((hh * K, w * K), np.uint8); q = np.stack([a, b, c], 1)[up][:, :, [0, 2]]; q = ((q - (x0, z0)) * K - .5) * 16

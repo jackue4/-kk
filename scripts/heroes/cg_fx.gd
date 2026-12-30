@@ -14,6 +14,7 @@ const NEEDLE := preload("res://shaders/needle_burst.gdshader")
 const HeroFx := preload("res://scripts/hero_fx.gd")
 const SWAVE := preload("res://shaders/space_wave.gdshader")
 const TEAR := preload("res://shaders/air_tear.gdshader")
+const Blade := preload("res://scripts/nova_fx/fx_blade.gd")      # 手机合批：放一个只写一格，不建节点
 
 const CRIMSON := Color(1.0, 0.13, 0.1)
 const VOID := Color(0.03, 0.01, 0.04)
@@ -106,6 +107,8 @@ static func slash(center: Vector3, fwd: Vector3, swing: Vector3, radius: float, 
 	if not HeroFx.ok() or Vfx.mute >= 1:
 		return
 	var b := arc_basis(fwd, swing)
+	if Blade.wave(b, center, radius, span, 0, pal(col, aw), dur):
+		return
 	var y := b.y
 	var m := wave_mat(pal(col, aw))
 	var mi := MeshInstance3D.new()
@@ -126,6 +129,8 @@ static func fly_arc(center: Vector3, fwd: Vector3, swing: Vector3, radius: float
 	if not HeroFx.ok() or Vfx.mute >= 1:
 		return
 	var b := arc_basis(fwd, swing)
+	if Blade.wave(b, center, radius, span, 1, pal(col, aw), dur, dist):
+		return
 	var m := wave_mat(pal(col, aw), 0.6, 5.0)
 	var mi := MeshInstance3D.new()
 	mi.mesh = crescent(span, 1)
@@ -186,6 +191,8 @@ static func needles(pos: Vector3, axis: Vector3, kind: int, col: Color, aw: bool
 	if Vfx.lite:
 		n = maxi(n * 2 / 3, 8)
 	var p := pal(col, aw)
+	if Blade.needles(pos, axis, kind, n, p, reach, width * (1.25 if aw else 1.0), dur):
+		return
 	var m := ShaderMaterial.new()
 	m.shader = NEEDLE
 	m.set_shader_parameter("col_hot", p[0])
@@ -253,8 +260,7 @@ static func wave_hit(pos: Vector3, dir: Vector3, swing: Vector3, col: Color, aw:
 	cut(pos, s, 6.5 * k, col, aw, 0.08, 1.3 * k)
 	needles(pos, (Vector3.UP * 0.8 - dir * 0.45).normalized(), 0, col, aw, 4.4 * k, 0.42, 0.12)
 	needles(pos, dir, 3, col, aw, 5.0 * k, 0.34, 0.1, 14)
-	var star := Vfx._sprite(pos, pal(col, aw)[0], 0, 1.2 * k)
-	Vfx._fade(star, Vector3.ONE * 4.5 * k, 0.2)
+	Vfx._pop(pos, pal(col, aw)[0], 0, 1.2 * k, 4.5 * k, 0.2)
 	Vfx.space_ring(pos, 2.2 * k, mc, 0.45, 0.07)
 	Vfx.flash_light(pos, mc, 1.6 * k, 8.0, 0.2)
 	if big:
@@ -315,6 +321,11 @@ static func warm_nodes() -> Array:
 static func ring_warp(pos: Vector3, normal: Vector3, radius: float, col: Color, dur := 0.45, strength := 0.07) -> void:
 	if not HeroFx.ok() or Vfx.mute >= 1:
 		return
+	var z := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.FORWARD
+	var ref := Vector3.UP if absf(z.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var x := ref.cross(z).normalized()
+	if Blade.warp(true, pos, x, z.cross(x), radius, col, dur):
+		return
 	var m := ShaderMaterial.new()
 	m.shader = SWAVE
 	m.render_priority = -90
@@ -331,9 +342,6 @@ static func ring_warp(pos: Vector3, normal: Vector3, radius: float, col: Color, 
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	Vfx.root.add_child(mi)
-	var z := normal.normalized() if normal.length_squared() > 1e-6 else Vector3.FORWARD
-	var ref := Vector3.UP if absf(z.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
-	var x := ref.cross(z).normalized()
 	mi.global_transform = Transform3D(Basis(x, z.cross(x), z).scaled(Vector3.ONE * radius * 2.0), pos)
 	var tw := mi.create_tween()
 	tw.set_parallel(true)
@@ -352,6 +360,14 @@ static func _fx_quad() -> QuadMesh:
 
 ## 一片破空的气浪圈（shaders/air_tear.gdshader：五圈断续的墨黑 / 暗红弧线），垂直于 dir，从半径 r0 甩到 r1、淡掉
 static func tear(pos: Vector3, dir: Vector3, r0: float, r1: float, dur: float) -> void:
+	# 歪一点：不是整整齐齐立着的靶子
+	var z := (dir.normalized() + Vector3(randf_range(-0.16, 0.16), randf_range(-0.16, 0.16), randf_range(-0.16, 0.16))).normalized()
+	var ref := Vector3.UP if absf(z.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var x := ref.cross(z).normalized()
+	var b := Basis(x, z.cross(x), z).rotated(z, randf() * TAU)
+	var turn := randf_range(-0.5, 0.5)
+	if Blade.tear(pos, b, turn, r0, r1, dur):
+		return
 	var m := ShaderMaterial.new()
 	m.shader = TEAR
 	m.set_shader_parameter("age", 0.0)
@@ -362,15 +378,10 @@ static func tear(pos: Vector3, dir: Vector3, r0: float, r1: float, dur: float) -
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	Vfx.root.add_child(mi)
-	# 歪一点：不是整整齐齐立着的靶子
-	var z := (dir.normalized() + Vector3(randf_range(-0.16, 0.16), randf_range(-0.16, 0.16), randf_range(-0.16, 0.16))).normalized()
-	var ref := Vector3.UP if absf(z.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
-	var x := ref.cross(z).normalized()
-	var b := Basis(x, z.cross(x), z).rotated(z, randf() * TAU)
 	mi.global_transform = Transform3D(b.scaled(Vector3.ONE * r0 * 2.0), pos)
 	var tw := mi.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(mi, "global_transform", Transform3D(b.rotated(z, randf_range(-0.5, 0.5)).scaled(Vector3.ONE * r1 * 2.0), pos), dur).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mi, "global_transform", Transform3D(b.rotated(z, turn).scaled(Vector3.ONE * r1 * 2.0), pos), dur).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw.tween_property(m, "shader_parameter/age", 1.0, dur)
 	tw.chain().tween_callback(mi.queue_free)
 

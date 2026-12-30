@@ -11,6 +11,7 @@ extends RefCounted
 ## `--fj-own-all` 全部功法当作都有（每种 COUNT_MAX 枚、心法全有、残谱全有，不写存档）。
 
 const Profile := preload("res://scripts/raid_profile.gd")
+const RoomMode := preload("res://scripts/net_v2/room_mode.gd")
 const FjDefs := preload("res://scripts/fajue/fj_defs.gd")
 const FjArts := preload("res://scripts/fajue/fj_arts.gd")
 const FjRules := preload("res://scripts/fajue/fj_rules.gd")
@@ -174,12 +175,17 @@ static func fit(c: Array) -> Array:
 
 # ------------------------------------------------------------------ 这一趟背着的（没入库）
 
+## 旧的服务端模拟没有这份背包。野外图（NET-01）记着这一趟捡了几件给卡片显示，入库仍由服务端结算
+static func _bag_off() -> bool:
+	return Profile.is_remote() and not RoomMode.on
+
+
 static func bag() -> Array:
-	return [] if Profile.is_remote() else _bag.duplicate(true)
+	return [] if _bag_off() else _bag.duplicate(true)
 
 
 static func bag_size() -> int:
-	return 0 if Profile.is_remote() else _bag.size()
+	return 0 if _bag_off() else _bag.size()
 
 
 ## 进图：清空（上一趟没结算干净的不带过来）
@@ -189,8 +195,7 @@ static func bag_reset() -> void:
 
 ## 捡到一件
 static func bag_add(it: Dictionary) -> void:
-	# 客户端的过渡玩法背包只服务本地路径，联机掉落由服务器保管。
-	if Profile.is_remote():
+	if _bag_off():
 		return
 	_bag.append({"k": str(it.get("k", "item")), "id": str(it.get("id", ""))})
 

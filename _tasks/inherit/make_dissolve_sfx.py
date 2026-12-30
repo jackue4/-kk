@@ -1,4 +1,4 @@
-"""卡片消融（scripts/inherit/dissolve_fx.gd）的四条音效：原声在 _tasks/inherit/raw/sfx/dissolve_*.mp3（有 .gdignore，不进包），
+"""卡片消融的四条音效（ignite / burn 现在给启灵页用）：原声在 _tasks/inherit/raw/sfx/dissolve_*.mp3（有 .gdignore，不进包），
 加工成 assets/audio/inherit/dissolve_*.ogg（单声道 44.1 kHz Vorbis，掐头去尾、按峰值定响度；照 make_assets.py 的做法，ffmpeg 用 imageio_ffmpeg 带的）。
 
 生成服务：image-gen MCP generate_sound_effects（elevenlabs-sound，2026-11-27）。提示词（换哪条就拿提示词重出、放回 raw/ 同名文件，再跑一遍本脚本）：

@@ -10,11 +10,16 @@ extends Node
 
 const RESCAN_FRAMES := 30
 
+# 房间路线只在每个稳定机位接管一次，重扫整树会污染待定位的长帧。跨机位不共享名单或计数。
+var route_mode := false
+var _worst := {}
+var _hook_us := 0
+
 var _win := 5.0
 var _hook_first: _Hook
 var _taken_proc: Array[Node] = []
 var _taken_phys: Array[Node] = []
-var _cost := {}          # 脚本键 → PackedFloat64Array（每帧合计 µs）
+var _cost := {}          # 用引用数组逐帧追加，避免字典中的紧凑数组每次写入都复制历史帧。
 var _nodes := {}         # 脚本键 → {instance_id: true}
 var _frame_cost := {}
 var _frames := 0
@@ -52,13 +57,17 @@ func _ready() -> void:
 	_hook_first.on_proc = func(dt: float) -> void: _run(dt, false)
 	_hook_first.on_phys = func(dt: float) -> void: _run(dt, true)
 	add_child(_hook_first)
+	if route_mode:
+		_scan()
+		return
 	_vp_rid = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(_vp_rid, true)
 	print("[PF98] 每帧脚本耗时排行已开，每 %.0f 秒一段" % _win)
 
 
 func _run(dt: float, phys: bool) -> void:
-	if not phys:
+	var started := Time.get_ticks_usec() if route_mode else 0
+	if not phys and not route_mode:
 		var now := Time.get_ticks_usec()
 		if _last_us > 0:
 			_gaps.append(float(now - _last_us) * 0.001)
@@ -85,7 +94,7 @@ func _run(dt: float, phys: bool) -> void:
 	if m != null and m.get("hub") != null and not bool((m.get("hub") as Node).get("active")):
 		hub = m.get("hub")
 	for n: Node in list:
-		if not is_instance_valid(n) or not n.is_inside_tree() or not n.can_process():
+		if not is_instance_valid(n) or not n.is_inside_tree() or not n.can_process() or n.is_queued_for_deletion():
 			continue
 		if hub != null and (n == hub or hub.is_ancestor_of(n)):
 			continue
@@ -94,6 +103,8 @@ func _run(dt: float, phys: bool) -> void:
 				n.set_physics_process(false)
 		elif n.is_processing():
 			n.set_process(false)
+		# 回调本身可能立即销毁节点，先保存编号，计时后不再从失效对象读取。
+		var id := n.get_instance_id()
 		var key := _key(n)
 		var t0 := Time.get_ticks_usec()
 		n.call(method, dt)
@@ -101,7 +112,15 @@ func _run(dt: float, phys: bool) -> void:
 		_frame_cost[key] = int(_frame_cost.get(key, 0)) + us
 		if not _nodes.has(key):
 			_nodes[key] = {}
-		(_nodes[key] as Dictionary)[n.get_instance_id()] = true
+		(_nodes[key] as Dictionary)[id] = true
+		# 手动回调可能重新打开同一处理开关，避免本帧随后又被引擎调一次。
+		if route_mode and is_instance_valid(n):
+			if phys and n.is_physics_processing():
+				n.set_physics_process(false)
+			elif not phys and n.is_processing():
+				n.set_process(false)
+	if route_mode:
+		_hook_us += Time.get_ticks_usec() - started
 
 
 func _key(n: Node) -> String:
@@ -122,6 +141,9 @@ func _scan() -> void:
 	var stack: Array[Node] = [get_tree().root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
+		# 路线自身负责在帧末收样，若被接管会在脚本跑完前结算，还可能在回调中释放本探针。
+		if route_mode and n == get_parent():
+			continue
 		var kids := n.get_children()
 		for i in range(kids.size() - 1, -1, -1):
 			stack.append(kids[i])
@@ -156,21 +178,68 @@ static func _alive(a: Array[Node]) -> Array[Node]:
 
 
 func _flush() -> void:
-	if _frame_cost.is_empty() and _frames == 0:
+	if not route_mode and _frame_cost.is_empty() and _frames == 0:
 		return
 	_frames += 1
 	for key: String in _frame_cost:
 		if not _cost.has(key):
 			# 中途才出现：前面的帧按 0 补齐
-			var arr := PackedFloat64Array()
+			var arr := []
 			arr.resize(_frames - 1)
 			arr.fill(0.0)
 			_cost[key] = arr
 	for key: String in _cost:
-		var arr: PackedFloat64Array = _cost[key]
-		arr.append(float(_frame_cost.get(key, 0)))
-		_cost[key] = arr
+		(_cost[key] as Array).append(float(_frame_cost.get(key, 0)))
 	_frame_cost.clear()
+
+
+# 和路线自身的帧末时钟对齐。首个空转帧隔开建表工作，物理多步累加到下一次画面回调。
+func route_frame(gap_ms: float, end_us: int, recording: bool) -> void:
+	if not recording:
+		_frame_cost.clear()
+		_nodes.clear()
+	elif gap_ms > float(_worst.get("gap_ms", -1.0)):
+		var total := 0
+		var best := 0
+		var key := ""
+		for k: String in _frame_cost:
+			var us := int(_frame_cost[k])
+			total += us
+			if us > best:
+				best = us
+				key = k
+		_worst = {"index": _frames, "gap_ms": gap_ms, "end_us": end_us, "hook_us": _hook_us,
+				"scripts_us": total, "script": key, "script_us": best}
+	if recording:
+		_flush()
+	_hook_us = 0
+
+
+func route_report() -> Dictionary:
+	# 计时结束后再排序，完整结果随机位回传，绕开浏览器日志的行长限制。
+	var rows := []
+	var total := 0.0
+	for key: String in _cost:
+		var a := PackedFloat64Array(_cost[key])
+		var mean := _avg(a)
+		total += mean
+		a.sort()
+		rows.append([key, snappedf(mean, 0.1), _q(a, 0.95), a[-1], (_nodes[key] as Dictionary).size()])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))
+	return {"n": _frames, "mean_scripts_us": snappedf(total, 0.1), "worst": _worst,
+			"fields": ["script", "mean_us", "p95_us", "max_us", "nodes"], "top": rows.slice(0, 15)}
+
+
+func _exit_tree() -> void:
+	# 只恢复接管时开启的两类回调，切图前销毁探针；提前退场也经过同一清理。
+	if not route_mode:
+		return
+	for n: Node in _taken_proc:
+		if is_instance_valid(n) and not n.is_queued_for_deletion():
+			n.set_process(true)
+	for n: Node in _taken_phys:
+		if is_instance_valid(n) and not n.is_queued_for_deletion():
+			n.set_physics_process(true)
 
 
 func _report() -> void:
@@ -179,7 +248,7 @@ func _report() -> void:
 	var rows: Array = []
 	var total := 0.0
 	for key: String in _cost:
-		var arr: PackedFloat64Array = (_cost[key] as PackedFloat64Array).duplicate()
+		var arr := PackedFloat64Array(_cost[key])
 		var sum := 0.0
 		for v: float in arr:
 			sum += v

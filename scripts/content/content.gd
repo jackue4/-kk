@@ -6,6 +6,16 @@ const ContentPack := preload("res://scripts/content/content_pack.gd")
 const Manifest := preload("res://scripts/content/content_manifest.gd")
 const Download := preload("res://scripts/content/content_download.gd")
 const MAX_ERRORS := 64
+# 单机预备和房间核心可以同时持包，分开记票，避免核心就绪时误报扩城也已可用。
+const CITY_LOCAL := "@city_local"
+# 房间按明确选择借分片，不能借用单机默认全开的票或改变地图版本。
+const CITY_ROOM := "@city_room"
+const ROOM_VIEWS := ["ce", "co", "mc", "cu", "hr", "cl"]
+# 扩城、海岸和晴湾互相借材质和数据，拆成四包只为了压住单包大小，要取就一起取。
+## 联机涩谷默认挂的楼。EffectiveCity 已经把旧楼从底图里挖掉，这几套不挂，十字路口和外圈几片区就只剩看不见的碰撞（2026-12-25 修）。
+## 行人车流（cl）不替换任何旧楼，仍要显式开。
+const ROOM_BUILT := ["hr", "ce", "co", "mc", "cu"]
+const CITY_WIDE := ["map_shibuya_ext", "map_shibuya_kit", "map_shibuya_bay", "map_shibuya_port"]
 
 enum Stage { NONE, CHECK, DOWNLOAD, VERIFY, MOUNT, READY, FAILED }
 
@@ -40,6 +50,9 @@ class Ticket extends RefCounted:
 	var held: Dictionary = {}
 	var files: Dictionary = {}
 	var pending_files: Dictionary = {}
+	# 同票重建只记录已回收的相对路径，无需再持有一份文件字节。
+	var consumed: Dictionary = {}
+	var city_reader: int = 0
 	var required_jobs: Array[Download.FileJob] = []
 	var done_bytes: int = 0
 	var total_bytes: int = 0
@@ -93,13 +106,28 @@ func file_path(pack: String, rel: String) -> String:
 	if logical.is_empty():
 		return ""
 	if _is_local(pack):
+		# PC 与编辑器直接读烘焙源。只有远端从生活包的版本目录取演出数据。
+		if pack == "map_shibuya_life" and rel == "data/life.bin":
+			logical = path("map_shibuya", rel)
 		return logical if FileAccess.file_exists(logical) else ""
+	pack = _city_owner(pack, rel)
 	var ticket: Ticket = _tasks.get(pack)
 	if ticket == null or ticket.phase != Stage.READY:
 		return ""
 	var result: Dictionary = ticket.files.get(rel, {})
 	var prepared: String = result.get("path", "")
 	return prepared if not prepared.is_empty() and FileAccess.file_exists(prepared) else ""
+
+
+# PF-182：涩谷的数据按模块分到各片，烘焙源和读取方都还写 map_shibuya。远端按清单找到真正带这份文件的分片，
+# 分片没启用时照旧返回核心包，读取方会按「没有这份文件」处理。
+func _city_owner(pack: String, rel: String) -> String:
+	if pack != "map_shibuya" or _is_local(pack) or (_descs.get(pack, {}).get("files", {}) as Dictionary).has(rel):
+		return pack
+	for part: String in Manifest.SHIBUYA_DATA:
+		if is_ready(part) and (_descs.get(part, {}).get("files", {}) as Dictionary).has(rel):
+			return part
+	return pack
 
 
 func load_res(pack: String, rel: String, type_hint: String = "") -> Resource:
@@ -122,6 +150,7 @@ func load_res(pack: String, rel: String, type_hint: String = "") -> Resource:
 
 ## 需要可 seek 的文件只保留路径，避免准备阶段在 wasm 里预留整份字节；stream 数据按需分块送入。
 func read_bytes(pack: String, rel: String) -> PackedByteArray:
+	pack = _city_owner(pack, rel)
 	var ticket: Ticket = _tasks.get(pack)
 	if ticket == null or ticket.phase != Stage.READY:
 		_report("Content.read_bytes：内容包 %s 还没就绪，先 ensure（%s）" % [pack, rel])
@@ -140,19 +169,69 @@ func read_bytes(pack: String, rel: String) -> PackedByteArray:
 	return PackedByteArray()
 
 
+# 只回收已证明后续不再按路径读取的涩谷临时文件。海岸、街区、场地和生活演出一直保留随机读。
+const CITY_ONCE := ["data/bldg.bin", "data/mesh.bin.gz", "data/meta_props_compact.json", "data/grid_layers.bin",
+	"data/ground_mesh.bin", "data/road_paint.bin", "data/meta.json"]
+
+
+# 新票已在 ensure 中校验全部文件。同票重新建城则先补齐上个视图已读完的文件，不能靠旧路径猜测命中。
+func prepare_city_data(reader: int) -> int:
+	const PACK := "map_shibuya"
+	_configure()
+	if not OS.has_feature("web") or _is_local(PACK):
+		return 0
+	var ticket: Ticket = _tasks.get(PACK)
+	if ticket == null or ticket.phase != Stage.READY:
+		return -1
+	# 同票出现另一个读者时无法断言第一个已读完，保守留到退票。只记编号，避免反向持有关卡。
+	if ticket.city_reader == 0:
+		ticket.city_reader = reader
+	elif ticket.city_reader != reader:
+		ticket.city_reader = -1
+	for rel: String in ticket.consumed.keys():
+		if not await _prepare_file(ticket, rel) or not _current(ticket):
+			return -1
+	return ticket.get_instance_id()
+
+
+func discard_city_file(rel: String, serial: int, reader: int) -> void:
+	var ticket: Ticket = _tasks.get("map_shibuya")
+	# 取消后同版重进可能重用完全相同的文件名。旧回调不得删除新票文件，组合票也必须只有一个持有者。
+	if ticket == null or ticket.get_instance_id() != serial or ticket.city_reader != reader \
+			or ticket.phase != Stage.READY or ticket.refs != 1 or refcount(CITY_LOCAL) > 1 or refcount(CITY_ROOM) > 1 or rel not in CITY_ONCE:
+		return
+	var result: Dictionary = ticket.files.get(rel, {})
+	var target: String = result.get("temporary_path", "")
+	if target.is_empty() or target != result.get("path") or ticket.pending_files.has(rel):
+		return
+	_download.discard_file(result)
+	if not FileAccess.file_exists(target):
+		ticket.files.erase(rel)
+		ticket.consumed[rel] = true
+
+
 ## stream 文件按需取，多个等待者共用同一文件任务。关卡可以取消该文件或随整包 release。
 func read_bytes_async(pack: String, rel: String) -> PackedByteArray:
+	pack = _city_owner(pack, rel)
 	if _is_local(pack) or not is_ready(pack):
 		return read_bytes(pack, rel)
 	var ticket: Ticket = _tasks[pack]
+	if not await _prepare_file(ticket, rel) or not _current(ticket):
+		return PackedByteArray()
+	return read_bytes(pack, rel)
+
+
+# 逐文件恢复与流式读取共用取消、合并、完整性校验和失败通知。需要 seek 的调用方不再额外拷一份到 WASM。
+func _prepare_file(ticket: Ticket, rel: String) -> bool:
+	var pack := ticket.id
 	var stored: Dictionary = ticket.files.get(rel, {})
 	if stored.has("bytes") or (stored.has("path") and FileAccess.file_exists(stored["path"])):
-		return read_bytes(pack, rel)
+		return true
 	var desc: Dictionary = _descs[pack]
 	var spec: Dictionary = desc["files"].get(rel, {})
 	if spec.is_empty() or not rel.begins_with("data/"):
 		_report("Content.read_bytes_async：清单没有数据文件 %s/%s" % [pack, rel])
-		return PackedByteArray()
+		return false
 	var job: Download.FileJob = ticket.pending_files.get(rel)
 	if job == null:
 		job = _download.enqueue(pack, desc["version"], spec)
@@ -160,7 +239,7 @@ func read_bytes_async(pack: String, rel: String) -> PackedByteArray:
 	if job.result.is_empty():
 		await job.finished
 	if not _current(ticket) or job.cancelled:
-		return PackedByteArray()
+		return false
 	if ticket.pending_files.get(rel) == job:
 		ticket.pending_files.erase(rel)
 		if job.result.has("error"):
@@ -169,12 +248,14 @@ func read_bytes_async(pack: String, rel: String) -> PackedByteArray:
 			data_failed.emit(pack, rel, reason)
 		else:
 			ticket.files[rel] = job.result
+			ticket.consumed.erase(rel)
 	if job.result.has("error") or not _current(ticket):
-		return PackedByteArray()
-	return read_bytes(pack, rel)
+		return false
+	return true
 
 
 func cancel_data(pack: String, rel: String) -> void:
+	pack = _city_owner(pack, rel)
 	var ticket: Ticket = _tasks.get(pack)
 	if ticket == null or ticket.phase != Stage.READY:
 		return
@@ -197,6 +278,43 @@ func stage(pack: String) -> int:
 	if ticket != null:
 		return ticket.phase
 	return Stage.FAILED if _failures.has(pack) else Stage.NONE
+
+
+# PF-68：界面开始前已就绪的包不会重新下载。只记票号，不持有引用，退场重开同名包不能命中旧票。
+func ready_tickets() -> Dictionary:
+	var ids := {}
+	for ticket: Ticket in _tasks.values():
+		if ticket.phase == Stage.READY:
+			ids[ticket.get_instance_id()] = true
+	return ids
+
+
+# 仍按单包发布 progress，避免改变现有业务监听。界面读取当前票树快照，按票去重而不累加事件，
+# 这样一个公共依赖经两条路径到达、重试退回零字节或取消再进时，都不会重复计算。
+func progress_tree(pack: String, changed: String, already_ready: Dictionary) -> Dictionary:
+	var ticket: Ticket = _tasks.get(pack)
+	if ticket == null:
+		return {}
+	var seen := {}
+	var pending: Array[Ticket] = [ticket]
+	var done := 0
+	var total := 0
+	var matched := false
+	while not pending.is_empty():
+		var part: Ticket = pending.pop_back()
+		var key := part.get_instance_id()
+		if seen.has(key):
+			continue
+		seen[key] = true
+		if part.id == changed:
+			matched = true
+		if not already_ready.has(key):
+			done += part.done_bytes
+			total += part.total_bytes
+		pending.append_array(part.deps)
+	if not matched:
+		return {}
+	return {"done": done, "total": total, "ready": ticket.phase == Stage.READY}
 
 
 func refcount(pack: String) -> int:
@@ -267,7 +385,9 @@ func _ensure_ticket(pack: String, ancestors: PackedStringArray) -> Ticket:
 	ticket.id = pack
 	_failures.erase(pack)
 	_tasks[pack] = ticket
-	if not ContentPack.name_ok(pack):
+	if pack in [CITY_LOCAL, CITY_ROOM]:
+		_prepare_city_views(ticket)
+	elif not ContentPack.name_ok(pack):
 		_fail(ticket, "包名不合法")
 	elif not _is_local(pack):
 		_prepare_remote.call_deferred(ticket)
@@ -276,6 +396,88 @@ func _ensure_ticket(pack: String, ancestors: PackedStringArray) -> Ticket:
 		ancestors.append(pack)
 		_prepare_local(ticket, ancestors)
 	return ticket
+
+
+# 只选择单机 city_level 会挂的表现，不在清单里把地图包连成静态依赖。
+# 海岸和新场地分别复用分区与街区材质。关生活不影响精品楼，降画质不会跳过碰撞数据。
+static func city_views(args: PackedStringArray) -> PackedStringArray:
+	var selected := PackedStringArray(["map_shibuya"])
+	var coast := not args.has("--city-coast=off")
+	var districts := not args.has("--ce-off") and not args.has("--city-districts=off")
+	if districts or coast or not args.has("--city-machi=off") or not args.has("--city-up=off"):
+		selected.append_array(CITY_WIDE)
+	if not args.has("--city-hero=off"):
+		selected.append("map_shibuya_hero")
+	if coast and not args.has("--city-life=off"):
+		selected.append("map_shibuya_life")
+	return selected
+
+
+# 不带开关挂 ROOM_BUILT，--room-city-views=off 全关做对照。重复开关或未知模块按全关处理，避免拼错后多拉分片。
+static func room_city_views(args: PackedStringArray) -> PackedStringArray:
+	var views := PackedStringArray()
+	var found := false
+	for arg in args:
+		if not arg.begins_with("--room-city-views="):
+			continue
+		if found:
+			return PackedStringArray()
+		found = true
+		var raw := arg.trim_prefix("--room-city-views=").strip_edges().to_lower()
+		if raw == "all":
+			views = PackedStringArray(ROOM_VIEWS)
+			continue
+		for item in raw.split(","):
+			var key := item.strip_edges()
+			if key not in ROOM_VIEWS:
+				return PackedStringArray()
+			if key not in views:
+				views.append(key)
+	return views if found else PackedStringArray(ROOM_BUILT)
+
+
+static func room_city_packs(args: PackedStringArray) -> PackedStringArray:
+	var views := room_city_views(args)
+	var selected := PackedStringArray(["map_shibuya"])
+	# 行人独开也借用扩城表面材质，精品楼则独立取材质，不引入海岸网格。
+	if views.size() > (1 if "hr" in views else 0):
+		selected.append_array(CITY_WIDE)
+	if "hr" in views:
+		selected.append("map_shibuya_hero")
+	if "cl" in views:
+		selected.append("map_shibuya_life")
+	return selected
+
+
+func _prepare_city_views(ticket: Ticket) -> void:
+	# 真实包仍由原下载器校验、去重。新一轮取消和错误只释放本组持有的引用。
+	var args := OS.get_cmdline_user_args()
+	var packs := room_city_packs(args) if ticket.id == CITY_ROOM else city_views(args)
+	for pid: String in packs:
+		var child := _ensure_ticket(pid, PackedStringArray())
+		if not _current(ticket):
+			_release_ticket(child)
+			return
+		ticket.deps.append(child)
+	for child: Ticket in ticket.deps:
+		if not child.terminal:
+			child.finished.connect(_city_views_changed.bind(ticket), CONNECT_ONE_SHOT)
+	_city_views_changed(ticket)
+
+
+func _city_views_changed(ticket: Ticket) -> void:
+	# 任何一片失败就撤销其余准备，不能等慢片全部下载完才让玩家重试。
+	if not _current(ticket) or ticket.terminal:
+		return
+	var ready := true
+	for child: Ticket in ticket.deps:
+		if not child.terminal:
+			ready = false
+		elif child.phase != Stage.READY:
+			_fail(ticket, "分片 %s 准备失败：%s" % [child.id, get_failure(child.id)])
+			return
+	if ready:
+		_ready_ticket(ticket)
 
 
 func _prepare_local(ticket: Ticket, ancestors: PackedStringArray) -> void:

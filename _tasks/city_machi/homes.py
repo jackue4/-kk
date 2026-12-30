@@ -80,7 +80,7 @@ def disc(g, c, u, v, r, k, col):
 
 class House:
     def __init__(s, seed):
-        s.M, s.D, s.r, s.seed = G(), G(), np.random.default_rng(1000 + seed * 77), seed; s.k = 0; s.front = True
+        s.M, s.D, s.r, s.seed = G(), G(), np.random.default_rng(1000 + seed * 77), seed; s.k = 0; s.front = True; s.base = []; s.doors = []; s.yside = []; s.fside = []; s.fend = []
         c = int(s.r.integers(0, 6)); s.cur = ["win_curtain_%d" % ((c + i) % 6) for i in (0, 2, 5)]; s.rooms = ["win_room_%d" % i for i in s.r.permutation(6)]
 
     def pick(s, *a): return a[s.seed % len(a)]
@@ -126,10 +126,13 @@ class House:
         for w in wins: s.window(f, w, c if rc is None else rc)
 
     def window(s, f, w, c):
-        M, D, u, n, P = s.M, s.D, f.u, f.n, f.p; a, y, ww, hh, dp = w.a, w.y, w.w, w.h, w.dp; door = w.img is not None and w.img.startswith("door"); lite = w.flush or n[2] < -.5; t = .025 if w.flush else -dp; z0 = (0, 0)
+        M, D, u, n, P = s.M, s.D, f.u, f.n, f.p; a, y, ww, hh, dp = w.a, w.y, w.w, w.h, w.dp; door = w.img is not None and w.img.startswith("door"); lite = w.flush or n[2] < -.5; t = .032 if w.flush else -dp; z0 = (0, 0)
+        if w.flush: hb = max([b[4] for b in s.base if y < b[4] < y + .2] + [y]); hh -= hb - y; y = hb      # 背面贴图的门：底边落在墙基顶上，不和墙基同面
+        else: s.doors.append((f, a, ww, y))
         if not w.flush:
             rc = ao(c, .66); M.quads(P(a, y), P(a, y, -dp), P(a, y + hh, -dp), P(a, y + hh), u, FLAT, z0, z0, z0, z0, rc); M.quads(P(a + ww, y), P(a + ww, y, -dp), P(a + ww, y + hh, -dp), P(a + ww, y + hh), -u, FLAT, z0, z0, z0, z0, rc)
-            M.slab(P(a, y + hh), P(a + ww, y + hh), P(a + ww, y + hh, -dp), P(a, y + hh, -dp), FLAT, ao(c, .42), n=-UP); M.slab(P(a, y), P(a + ww, y), P(a + ww, y, -dp), P(a, y, -dp), FLAT, lit(c, .98) if dp < .5 else C(.60, .60, .61), n=UP)
+            M.slab(P(a, y + hh), P(a + ww, y + hh), P(a + ww, y + hh, -dp), P(a, y + hh, -dp), FLAT, ao(c, .42), n=-UP)
+            if y > .041: M.slab(P(a, y), P(a + ww, y), P(a + ww, y, -dp), P(a, y, -dp), FLAT, lit(c, .98) if dp < .5 else C(.60, .60, .61), n=UP)
         if w.img is None: return
         s.art(M, P(a, y, t), u, n, ww, hh, w.img, w.e, top=.62 if dp > .5 else .74)
         fc = w.fc; b = .055
@@ -151,10 +154,29 @@ class House:
             for x in (a + .02, a + ww - .02): bar(D, P(x, y2, w.hood - .08), P(x, y2 - .30, .01), .016, fc)
 
     # ---- 地基：四面一圈，往下到 −1.6
-    def plinth(s, x0, x1, z0, z1, h=.3, c=CONC, layer=CONCRETE, out=.03, skip=""):
-        for k, f in zip("SNEW", sides(x0 - out, x1 + out, z0 - out, z1 + out)):
-            if k in skip: continue
-            s.M.face(f.p(0, -1.6), f.u, f.w, 1.6 + h, f.n, layer, ao(c, .72), c); s.M.slab(f.p(0, h), f.p(f.w, h), f.p(f.w, h, -out), f.p(0, h, -out), FLAT, lit(c, 1.12), n=UP)
+    def plinth(s, x0, x1, z0, z1, h=.3, c=CONC, layer=CONCRETE, out=.03, skip=""): s.base.append((x0, x1, z0, z1, h, c, layer, out, skip))
+
+    def finish(s):
+        """SCN-11：地基在门洞处落到门槛高（原来一圈墙基横在门和车库口前面）；院子侧面和围墙端头让开同一个面上的围墙（同面两色会闪）"""
+        M = s.M
+        for x0, x1, z0, z1, h, c, layer, out, skip in s.base:
+            for k, f in zip("SNEW", sides(x0 - out, x1 + out, z0 - out, z1 + out)):
+                if k in skip: continue
+                D = [((q.p(a, 0) - f.o) @ f.u, w, y) for q, a, w, y in s.doors if y < h - .005 and q.n @ f.n > .99 and abs((q.o - f.o) @ f.n + out) < .01]; X = sorted({0.0, f.w, *[min(max(v, 0.0), f.w) for a, w, y in D for v in (a, a + w)]})
+                for a, b in zip(X[:-1], X[1:]):
+                    if b - a < 1e-3: continue
+                    y = min([h] + [d[2] for d in D if d[0] < (a + b) / 2 < d[0] + d[1]])
+                    if y < .045: continue                 # 齐院子地面的门洞：墙基整段在铺装底下
+                    M.face(f.p(a, -1.6), f.u, b - a, 1.6 + y, f.n, layer, ao(c, .72), mix(ao(c, .72), c, (1.6 + y) / (1.6 + h))); M.slab(f.p(a, y), f.p(b, y), f.p(b, y, -out), f.p(a, y, -out), FLAT, lit(c, 1.12), n=UP)
+        def rest(sg, x, lo, hi, cut):
+            for a, b in sorted((a, b) for q, v, a, b in cut if q == sg and abs(v - x) < .006):
+                if a > lo + .01: yield lo, min(a, hi)
+                lo = max(lo, b)
+                if lo >= hi: return
+            if hi > lo + .01: yield lo, hi
+        for sg, x, lo, hi, y0, y1, c0, c1 in s.yside: [M.face((x, y0, b if sg > 0 else a), (0, 0, -sg), b - a, y1 - y0, (sg, 0, 0), FLAT, c0, c1) for a, b in rest(sg, x, lo, hi, s.fside + [e[:4] for e in s.fend])]
+        for sg, x, lo, hi, y0, y1, c0, c1 in s.fend: [M.face((x, y0, b if sg > 0 else a), (0, 0, -sg), b - a, y1 - y0, (sg, 0, 0), FLAT, c0, c1) for a, b in rest(sg, x, lo, hi, s.fside)]
+        s.base = []; s.yside = []; s.fend = []
 
     def body(s, x0, x1, z0, z1, h): s.M.solid(((x0 + x1) / 2, -1.6, (z0 + z1) / 2), (x1 - x0, h + 1.6, z1 - z0))
 
@@ -189,10 +211,10 @@ class House:
             o = oe if sg > 0 or oe2 is None else oe2; q1 = S2 + o; y1 = ye - o * k; n = Q * sg; a, b, d, e = T(-Le, sg * q1, y1), T(Le, sg * q1, y1), T(Le, 0, yr), T(-Le, 0, yr); t = UP * th
             slope(M, a + t, b + t, d + t, e + t, layer, dim(c, .94), tc); M.slab(a, b, d, e, FLAT, ao(sc, .80), ao(sc, .62), n=-UP); M.slab(a, b, b + t, a + t, FLAT, dim(c, .86), dim(c, 1.0), n=n)
             for eg in (-1, 1):                                # 破风板 + 沿山墙边的压边瓦
-                f0, f1 = T(eg * (Le + .02), sg * (q1 + .02), y1 - .07), T(eg * (Le + .02), 0, yr - .07); h = UP * (th + .09); M.slab(f0, f1, f1 + h, f0 + h, FLAT, bc, lit(bc, 1.1), n=R * eg); g0, g1 = f0 - R * eg * .07, f1 - R * eg * .07; D.slab(f0, f1, g1, g0, FLAT, ao(bc, .6), n=-UP); D.slab(g0, g1, g1 + h * .4, g0 + h * .4, FLAT, ao(bc, .7), n=-R * eg)
+                f0, f1 = T(eg * (Le + .02), sg * (q1 + .02), y1 - .07), T(eg * (Le + .02), 0, yr - .07); h = UP * (th + .05); M.slab(f0, f1, f1 + h, f0 + h, FLAT, bc, lit(bc, 1.1), n=R * eg); g0, g1 = f0 - R * eg * .07, f1 - R * eg * .07; D.slab(f0, f1, g1, g0, FLAT, ao(bc, .6), n=-UP); D.slab(g0, g1, g1 + h * .4, g0 + h * .4, FLAT, ao(bc, .7), n=-R * eg)
                 if edge: i0, i1 = (a, e) if eg < 0 else (b, d); i0 = i0 + t + R * eg * .03; i1 = i1 + t + R * eg * .03; w = -R * eg * .20; v = UP * .07; M.slab(i0 + v, i1 + v, i1 + v + w, i0 + v + w, FLAT, lit(c, 1.22), n=UP); D.slab(i0 + w, i1 + w, i1 + v + w, i0 + v + w, FLAT, ao(c, .72), n=-R * eg); M.slab(i0 - v * .4, i1 - v * .4, i1 + v, i0 + v, FLAT, lit(c, 1.05), n=R * eg)
             u = -np.cross(n, UP); s.eave(a if u @ R > 0 else b, u, n, 2 * Le, k, o, th, bc, raft if j == 0 or not X else 0, caps if j == 0 else 0, gut, down[j], yb[j], capc=c)
-        if ridge: s._ridge(F(T(-Le - .03, 0, yr + th - ridge * .55), R, np.cross(R, UP), 2 * Le + .06), ridge, ridge * 1.5, c)
+        if ridge: s._ridge(F(T(-Le - .06, 0, yr + th - ridge * .55), R, np.cross(R, UP), 2 * Le + .12), ridge, ridge * 1.5, c)       # SCN-11：端头离破风板 4 厘米（原来 1 厘米，远看闪）
         if gw is not None:
             for eg in (-1, 1):
                 n = R * eg; u = -np.cross(n, UP); a = T(eg * L2, 0, 0); p = lambda q, y: a + u * q + UP * y
@@ -233,12 +255,15 @@ class House:
             s.D.slab(p(0, h - .06, 0), p(f.w, h - .06, 0), p(f.w + o, h - .06, o), p(-o, h - .06, o), FLAT, ao(cap, .5), n=-UP)
 
     # ---- 围墙：p0 → p1（x, z），外侧 = 走向的右手边（u = +x 时朝 +z）。piers = 墩子位置（沿墙米数）；holes = 花格孔间距
-    def fence(s, p0, p1, h=1.5, layer=BLOCKWALL, c=C(.90, .88, .84), th=.16, piers=(), holes=1.6, cap=True, ph=.16, hy=.62, capc=None, solid=True, pw=.40, ends=(1, 1)):
+    def fence(s, p0, p1, h=1.5, layer=BLOCKWALL, c=C(.90, .88, .84), th=.16, piers=(), holes=1.6, cap=True, ph=.16, hy=.62, capc=None, solid=True, pw=.46, ends=(1, 1)):
         M = s.M; a, b = V(p0[0], 0, p0[1]), V(p1[0], 0, p1[1]); L = np.linalg.norm(b - a); u = (b - a) / L; n = np.cross(u, UP); f = F(a, u, n, L); g = F(b - n * th, -u, -n, L); capc = lit(c, 1.04) if capc is None else capc; yaw = np.arctan2(-u[2], u[0])
-        for q in (f, g): M.face(q.p(0, -1.6), q.u, L, 2.0, q.n, layer, ao(c, .7), ao(c, .84)); M.face(q.p(0, .4), q.u, L, h - .4, q.n, layer, ao(c, .84), c)
+        if abs(n[0]) > .99: s.fside.append((int(np.sign(n[0])), a[0], min(a[2], b[2]), max(a[2], b[2])))
+        M.face(f.p(0, -1.6), f.u, L, 2.0, f.n, layer, ao(c, .7), ao(c, .84)); M.face(f.p(0, .4), f.u, L, h - .4, f.n, layer, ao(c, .84), c); M.face(g.p(0, 0), g.u, L, h, g.n, layer, ao(c, .78), c)      # 里侧脚下是院子铺装，一片就够
         if cap: blk(M, f, -.02, h, L + .04, .09, -th - .04, .04, capc, faces="ftb" + ("l" if ends[0] else "") + ("r" if ends[1] else "")); M.slab(f.p(0, h, -th - .04), f.p(L, h, -th - .04), f.p(L, h + .09, -th - .04), f.p(0, h + .09, -th - .04), FLAT, capc, n=-n)
         for q, e, sg in ((0, ends[0], -1), (L, ends[1], 1)):
-            if e: M.slab(f.p(q, -1.6, -th), f.p(q, -1.6), f.p(q, h), f.p(q, h, -th), FLAT, ao(c, .80), ao(c, .9), n=u * sg)
+            if not e or any(abs(q - a) < pw / 2 + .05 for a in piers): continue      # 墩子包着的墙头不画（SCN-11）
+            if abs(u[0]) > .99: p, r = f.p(q, 0), f.p(q, 0, -th); s.fend.append((int(np.sign(u[0] * sg)), p[0], min(p[2], r[2]), max(p[2], r[2]), -1.6, h, ao(c, .80), ao(c, .9))); continue
+            M.slab(f.p(q, -1.6, -th), f.p(q, -1.6), f.p(q, h), f.p(q, h, -th), FLAT, ao(c, .80), ao(c, .9), n=u * sg)
         for q in piers: s.pier(f.p(q, 0, -th / 2), h + ph, pw, layer, c, capc, yaw)
         if holes:
             m = int((L - .8) / holes)
@@ -248,7 +273,7 @@ class House:
 
     def lace(s, f, a, y, c, w=.40, h=.26):
         """花格孔：深洞 + 三瓣扇形"""
-        D = s.D; p = f.p; t = .022; D.slab(p(a - w / 2, y, t), p(a + w / 2, y, t), p(a + w / 2, y + h, t), p(a - w / 2, y + h, t), FLAT, C(.14, .14, .17), C(.10, .10, .13), n=f.n); t = .04; cc = ao(c, .92)
+        D = s.D; p = f.p; t = .032; D.slab(p(a - w / 2, y, t), p(a + w / 2, y, t), p(a + w / 2, y + h, t), p(a - w / 2, y + h, t), FLAT, C(.14, .14, .17), C(.10, .10, .13), n=f.n); t = .048; cc = ao(c, .92)
         for x0, x1, x2, x3 in ((-.5, -.38, -.06, -.12), (.5, .38, .06, .12)): D.slab(p(a + x0 * w, y + h * .45, t), p(a + x1 * w, y + h * .72, t), p(a + x2 * w, y + h * .12, t), p(a + x3 * w, y, t), FLAT, cc, n=f.n)
         D.slab(p(a - .06 * w, y, t), p(a + .06 * w, y, t), p(a + .06 * w, y + h, t), p(a - .06 * w, y + h, t), FLAT, cc, n=f.n)
 
@@ -260,10 +285,10 @@ class House:
     # ---- 近景小件 -------------------------------------------------------------------------------------------------
     def ac(s, f, a, y, shelf=True, pipe=None, c=C(.91, .91, .89), g=None):
         """空调外机 0.9×0.64×0.34：风扇网罩、侧格栅、贴纸、托架、冷媒管"""
-        D = s.D if g is None else g; w, h, d = .90, .64, .34; t = .06; T = t + d; blk(D, f, a, y, w, h - .03, t, T, c, faces="flrb"); D.slab(f.p(a, y + h - .03, T), f.p(a + w, y + h - .03, T), f.p(a + w, y + h, T - .03), f.p(a, y + h, T - .03), FLAT, lit(c, 1.1), n=f.n + UP); D.slab(f.p(a, y + h, t), f.p(a + w, y + h, t), f.p(a + w, y + h, T - .03), f.p(a, y + h, T - .03), FLAT, lit(c, 1.05), n=UP); cc = f.p(a + .33, y + .31, T + .012); disc(D, cc, f.u, UP, .27, 10, C(.20, .21, .25)); disc(D, cc + f.n * .03, f.u, UP, .07, 4, C(.60, .62, .64))
+        D = s.D if g is None else g; w, h, d = .90, .64, .34; t = .06; T = t + d; blk(D, f, a, y, w, h - .03, t, T, c, faces="flrb"); D.slab(f.p(a, y + h - .03, T), f.p(a + w, y + h - .03, T), f.p(a + w, y + h, T - .03), f.p(a, y + h, T - .03), FLAT, lit(c, 1.1), n=f.n + UP); D.slab(f.p(a, y + h, t), f.p(a + w, y + h, t), f.p(a + w, y + h, T - .03), f.p(a, y + h, T - .03), FLAT, lit(c, 1.05), n=UP); cc = f.p(a + .33, y + .31, T + .034); disc(D, cc, f.u, UP, .27, 10, C(.20, .21, .25)); disc(D, cc + f.n * .03, f.u, UP, .07, 4, C(.60, .62, .64))
         for i in range(3): b = i * np.pi / 3; e = f.u * np.cos(b) + UP * np.sin(b); v = np.cross(f.n, e) * .010; o = cc + f.n * .018; D.slab(o - e * .26 - v, o + e * .26 - v, o + e * .26 + v, o - e * .26 + v, FLAT, C(.66, .68, .70), n=f.n)
-        for i in range(4): D.face(f.p(a + .66, y + .10 + i * .095, T + .012), f.u, .18, .036, f.n, FLAT, C(.34, .36, .40))
-        s.stick(f, a + .67, y + .49, .10, .10, T + .014, "sticker_ac", g=D)
+        for i in range(4): D.face(f.p(a + .66, y + .10 + i * .095, T + .034), f.u, .18, .036, f.n, FLAT, C(.34, .36, .40))
+        s.stick(f, a + .67, y + .49, .10, .10, T + .034, "sticker_ac", g=D)
         if shelf:
             for x in (.12, .72): blk(D, f, a + x, y - .05, .05, .05, 0, T, C(.55, .57, .60), faces="flr"); bar(D, f.p(a + x + .025, y - .04, T - .06), f.p(a + x + .025, y - .34, .02), .018, C(.55, .57, .60))
         else:
@@ -301,7 +326,7 @@ class House:
                 for i in range(3): a = i * 2.1 + .5; D.card(p + V(np.cos(a) * .12 * sc, b + (.30 + .05 * i) * sc, np.sin(a) * .12 * sc), .28 * sc, 2 + i % 2, V(np.cos(a), 1.2, np.sin(a)), *fc)
 
     def planter(s, x, z, L, yaw=0.0, y=0.0, c=TERRA, flowers=True, h=.30, w=.30):
-        D, r = s.D, s.r; D.box((x, y, z), (L, h, w), yaw, FLAT, ao(c, .72), c); D.box((x, y + h - .05, z), (L + .05, .05, w + .05), yaw, FLAT, lit(c, 1.06), top=FLAT, topc=C(.24, .17, .14)); cy, sy = np.cos(yaw), np.sin(yaw); n = max(3, int(L / .26)); lo, hi = LEAF[int(r.integers(0, 3))]
+        D, r = s.D, s.r; D.tub((x, y, z), (L, h - .05, w), yaw, FLAT, ao(c, .72), c); D.box((x, y + h - .05, z), (L + .05, .05, w + .05), yaw, FLAT, lit(c, 1.06), top=FLAT, topc=C(.24, .17, .14)); cy, sy = np.cos(yaw), np.sin(yaw); n = max(3, int(L / .26)); lo, hi = LEAF[int(r.integers(0, 3))]
         for i in range(n): q = -L / 2 + L * (i + .5) / n; D.card((x + cy * q, y + h + .10 + .05 * (i % 2), z - sy * q), .42, i % 2, (.2, 1, .5), mix(lo, hi, .2), mix(lo, hi, .8))
         if flowers:
             fc = PETALS[int(r.integers(0, 3))]
@@ -335,7 +360,7 @@ class House:
         """钢楼梯：p0 = 起步中点，d = 水平方向"""
         M, D = s.M, s.D; p = np.asarray(p0, float); d = np.asarray(d, float); r = np.cross(d, UP); top = p + d * run * n + UP * rise * n
         for sg in (-1, 1): e = r * sg * w / 2; M.beam(p + e + UP * .02, top + e + UP * .02, .05, .24, FLAT, c)
-        for i in range(n): q = p + d * run * i + UP * rise * (i + 1); a, b = q - r * w / 2, q + r * w / 2; e = d * (run + .02); M.slab(a, b, b + e, a + e, FLAT, lit(tc, 1.12), n=UP); M.slab(a - UP * .05, b - UP * .05, b, a, FLAT, ao(tc, .95), n=-d); M.slab(a - UP * .05, b - UP * .05, b - UP * .05 + e, a - UP * .05 + e, FLAT, ao(tc, .55), n=-UP)
+        for i in range(n): q = p + d * run * i + UP * rise * (i + 1); a, b = q - r * w / 2, q + r * w / 2; e = d * (run + (.02 if i < n - 1 else -.02)); M.slab(a, b, b + e, a + e, FLAT, lit(tc, 1.12), n=UP); M.slab(a - UP * .05, b - UP * .05, b, a, FLAT, ao(tc, .95), n=-d); M.slab(a - UP * .05, b - UP * .05, b - UP * .05 + e, a - UP * .05 + e, FLAT, ao(tc, .55), n=-UP)
         for sg, on in zip((-1, 1), rails):
             if on:
                 e = r * sg * w / 2; M.beam(p + e + UP * 1.0, top + e + UP * 1.0, .05, .05, FLAT, lit(c, 1.1)); D.beam(p + e + UP * .55, top + e + UP * .55, .03, .03, FLAT, c)
@@ -359,9 +384,9 @@ class House:
         """卫星锅"""
         D = s.D; c = C(.90, .90, .88); bar(D, f.p(a, y - .2, 0), f.p(a, y, t), .022, ALU); n = f.n * .8 + UP * .45 + f.u * .35; n /= np.linalg.norm(n); u = np.cross(UP, n); u /= np.linalg.norm(u); v = np.cross(n, u); o = f.p(a, y + .05, t + .05); disc(D, o, u, v, .30, 10, lit(c, 1.03)); disc(D, o - n * .03, -u, v, .30, 10, ao(c, .7)); bar(D, o - v * .28, o + n * .34, .011, ALU); bar(D, o + n * .30, o + n * .40, .035, C(.8, .8, .8), 4)
 
-    def step(s, x0, x1, z0, z1, y0, y1, c=C(.74, .73, .71), layer=FLAT, g=None, solid=True):
-        """台阶 / 台子（带亮边）"""
-        g = s.M if g is None else g; g.bevel(((x0 + x1) / 2, y0, (z0 + z1) / 2), (x1 - x0, y1 - y0, z1 - z0), 0, layer, c, .025)
+    def step(s, x0, x1, z0, z1, y0, y1, c=C(.74, .73, .71), layer=FLAT, g=None, solid=True, bed=None):
+        """台阶 / 台子（带亮边）；bed = (x0, x1, z0, z1, 颜色) 顶上嵌的土"""
+        cx, cz = (x0 + x1) / 2, (z0 + z1) / 2; g = s.M if g is None else g; g.bevel((cx, y0, cz), (x1 - x0, y1 - y0, z1 - z0), 0, layer, c, .025, bed=None if bed is None else (bed[0] - cx, bed[1] - cx, bed[2] - cz, bed[3] - cz, bed[4]))
         if solid and g is s.M: s.M.solid(((x0 + x1) / 2, y0, (z0 + z1) / 2), (x1 - x0, y1 - y0, z1 - z0))
 
     def balcony(s, f, a0, a1, y, pr, kind="bars", c=CONC, rc=BRONZE, th=.16, h=1.05, gap=.16, ends=True):
@@ -374,13 +399,13 @@ class House:
             e = .09
             for q0, q1, n in ((p(a0, y, pr), p(a1, y, pr), f.n), (p(a0, y, 0), p(a0, y, pr), -f.u), (p(a1, y, pr), p(a1, y, 0), f.u)): M.slab(q0, q1, q1 + UP * h, q0 + UP * h, FLAT if kind == "panel" else kind, ao(rc, .90), rc, n=n); M.slab(q0 - n * e, q1 - n * e, q1 - n * e + UP * h, q0 - n * e + UP * h, FLAT, ao(rc, .72), n=-n); M.slab(q0 + UP * h, q1 + UP * h, q1 + UP * h - n * e, q0 + UP * h - n * e, FLAT, lit(rc, 1.06), n=UP)
 
-    def pack(s): return {"main": s.M, "det": s.D}
+    def pack(s): s.finish(); return {"main": s.M, "det": s.D}
 
 
 # ==================================================================================================== 小工具
 def yard(h, x0, x1, z0, z1, y=.04, layer=SLAB, c=C(.80, .79, .77)):
     """院子 / 门前铺装：薄台，四周做到 −1.6（坡地也不露空）"""
-    h.M.box(((x0 + x1) / 2, -1.6, (z0 + z1) / 2), (x1 - x0, 1.6 + y, z1 - z0), 0, FLAT, C(.50, .50, .51), C(.66, .66, .66), top=layer, topc=c, sides=13); h.M.solid(((x0 + x1) / 2, -1.6, (z0 + z1) / 2), (x1 - x0, 1.6 + y, z1 - z0))
+    h.M.box(((x0 + x1) / 2, -1.6, (z0 + z1) / 2), (x1 - x0, 1.6 + y, z1 - z0), 0, FLAT, C(.50, .50, .51), C(.66, .66, .66), top=layer, topc=c, sides=1); h.yside += [(sg, x, z0, z1, -1.6, y, C(.50, .50, .51), C(.66, .66, .66)) for sg, x in ((1, x1), (-1, x0))]; h.M.solid(((x0 + x1) / 2, -1.6, (z0 + z1) / 2), (x1 - x0, 1.6 + y, z1 - z0))
 
 
 def posts(h, f, As, y0, y1, w, t, c, g=None, layer=WOOD):
@@ -414,19 +439,19 @@ def home_white(h):
     h.wall(N, 0, Y, PLASTER, c, [W(.9, .25, .85, 2.0, "door_home_3", sash=1, dp=.12, sill=False), W(2.6, 1.1, 1.5, 1.0, h.win(), dp=.12), W(5.8, 1.5, .8, .6, "win_frost", dp=.12), W(1.4, 4.0, 1.6, 1.1, h.win(), dp=.12), W(5.4, 4.0, 1.6, 1.1, h.win(), dp=.12)])
     # 露明木构：角柱、腰梁、檐梁
     for f in (E, Wt): blk(M, f, -.03, 2.95, f.w + .06, .20, 0, .06, bc, WOOD, "ftb"); blk(M, f, 0, 0.30, .18, 5.6, 0, .05, bc, WOOD, "flr"); blk(M, f, f.w - .18, .30, .18, 5.6, 0, .05, bc, WOOD, "flr"); blk(M, f, 3.5, .3, .14, 5.6, 0, .04, bc, WOOD, "flr")
-    blk(M, S, 0, 5.62, S.w, .20, 0, .07, bc, WOOD, "fb"); blk(M, S, 0, 3.1, .18, 2.6, 0, .07, bc, WOOD, "flr"); blk(M, S, S.w - .18, .3, .18, 5.4, 0, .07, bc, WOOD, "flr"); blk(M, S, 5.35, 3.4, .16, 2.3, 0, .06, bc, WOOD, "flr")
+    blk(M, S, 0, 5.62, S.w, .20, 0, .07, bc, WOOD, "fb"); blk(M, S, -.03, 3.1, .21, 2.6, 0, .07, bc, WOOD, "flr"); blk(M, S, S.w - .18, .3, .18, 5.4, 0, .07, bc, WOOD, "flr"); blk(M, S, 5.35, 3.4, .16, 2.3, 0, .06, bc, WOOD, "flr")
     h.gable(x0, x1, z0, z1, Y, 2.0, "x", .75, .55, layer=KAWARA, c=rf, bc=bc, gw=PLASTER, gc=c, gband=bc, gut=GUT, down=((.68, (9.8, 3.9)), (.68,)))
     # 左前屋：格栅墙 + 爬藤 + 绣球花坛
     w0, w1, zf = -4.7, .55, -1.35; fs, _, fe, fw = sides(w0, w1, z1, zf); H1 = 2.92
     h.wall(fs, 0, H1, PLASTER, c, [W(.45, .45, 3.35, 2.1, "win_shoji", dp=.30, fc=bc, sash=3, case=False, sill=False), W(4.15, .95, .75, 1.4, "win_shoji", dp=.14, fc=bc, sash=1, grid=4)], top=.3)
     for f, sg in ((fe, 0), (fw, 1)): h.wall(f, 0, H1, PLASTER, c, [W(.62, 1.05, .70, 1.05, "win_shoji", fc=bc, sash=1, flush=True, sill=False)] if sg else (), top=.2); q = (0, f.w) if sg == 0 else (f.w, 0); wq(M, f.p(min(q), H1), f.p(max(q), H1), f.p(f.w if sg == 0 else 0, H1 + .82), f.p(f.w if sg == 0 else 0, H1 + .82), f.u, f.n, PLASTER, ao(c, .7), ao(c, .6))
-    blk(M, fw, 0, 2.60, fw.w, .20, 0, .06, bc, WOOD, "ftb"); blk(M, fw, fw.w - .18, .30, .18, 2.3, 0, .05, bc, WOOD, "fl"); blk(M, fw, 0, .30, fw.w, .55, 0, .04, ao(bc, .9), PLANK_V, "ft")
+    blk(M, fw, 0, 2.60, fw.w, .20, 0, .06, bc, WOOD, "ftb"); blk(M, fw, fw.w - .18, .30, .18, 2.3, 0, .05, bc, WOOD, "fl"); blk(M, fw, 0, .30, fw.w - .18, .55, 0, .04, ao(bc, .9), PLANK_V, "ft")
     blk(M, fs, 0, 2.60, fs.w, .22, 0, .10, bc, WOOD, "ftb"); posts(h, fs, (.12, 3.98, fs.w - .12), .30, 2.6, .20, .10, bc)
     for i in range(13): blk(D, fs, .52 + i * .26, .45, .075, 2.12, -.06, .05, bc, faces="flr")
     M.face(fs.p(.45, .45, -.10), fs.u, 3.35, 2.1, fs.n, LATTICE, lit(bc, 1.1), ao(bc, .9)); [blk(D, fs, .45, y, 3.35, .06, .02, .07, lit(bc, .9), faces="ftb") for y in (.55, 1.45, 2.32)]
     h.lean(S, -.45, 5.65, 2.62, 2.62, 1.12, c=rf, bc=bc, down=(.25,), gut=GUT, wall=.77); h.lean(S, 5.65, 9.85, 2.72, 1.35, .58, c=rf, bc=bc, down=(3.95,), gut=GUT)
     M.beam(V(*S.p(5.65, 2.8, 2.62)), V(*S.p(5.65, 3.92, 0)), .22, .20, FLAT, lit(rf, 1.1))
-    yz = -.22; h.step(-4.9, .55, zf, yz, .04, .38, C(.85, .84, .81), g=M); D.flat((-4.75, .40, zf), (.4, .40, zf), (.4, .40, yz - .14), (-4.75, .40, yz - .14), UP, FLAT, C(.30, .22, .17)); h.vine(fs, .55, 3.7, .5, 2.45, 36, .16, .50)
+    yz = -.22; h.step(-4.9, .55, zf, yz, .04, .38, C(.85, .84, .81), g=M, bed=(-4.75, .4, zf, yz - .14, C(.30, .22, .17))); h.vine(fs, .55, 3.7, .5, 2.45, 36, .16, .50)
     for i, x in enumerate((-4.3, -3.3, -2.2, -1.2, -.2)): h.bush(x, .60, -.80, .46, .30, .26, 5, .48); h.bush(x + .45, .50, -.52, .44, .12, .10, 4, .34); h.bush(x + .1, .80, -.60, .36, .20, .24, 3, .30, PETALS[(h.seed + i % 2 * 3) % 4 if h.seed % 4 != 2 else i % 2], (2, 3))
     # 玄关：台阶、门灯、表札、信箱
     h.step(.95, 2.75, -3.2, -2.45, .04, .18, C(.66, .66, .67)); h.lamp(S, 7.75, 2.1); h.plate(S, 7.72, 1.45); h.pot(3.1, -2.7, 1.0, 0, .04, plant=3); h.pot(.82, -2.75, .8, 0, .04, plant=1)
@@ -480,7 +505,7 @@ def home_yellow(h):
     h.wall(UW, Y1 - .05, P, PLASTER, c, [W(1.4, 4.0, 1.5, 1.15, h.win(), fc=fr, hood=.4), W(4.9, 4.0, 1.5, 1.15, h.win(), fc=fr, hood=.4)], top=0, foot=0); h.wall(UN, Y1 - .05, P, PLASTER, c, [W(1.0, 4.0, 1.5, 1.1, h.win(), fc=fr), W(4.6, 3.3, 1.7, 2.0, h.win(), fc=fr, sill=False)], top=0, foot=0); h.balcony(UN, 4.2, 6.7, 3.2, .45, "panel", rc=c, h=.9)
     for f in (US, UN, UE, UW): blk(M, f, -.04, Y1 - .12, f.w + .08, .16, -.10, .05, lit(c, .55), faces="ftb"); blk(D, f, -.01, Y - .02, f.w + .02, .07, 0, .03, ao(c, .82), faces="ftb")
     # 右上角的大凸窗（转角）
-    a0, a1, yb, hb, pr = 4.75, 8.2, 3.55, 1.75, .72; W1 = a1 - a0; blk(M, US, a0, yb - .10, W1, .12, 0, pr, fr); blk(M, US, a0 - .06, yb + hb, W1 + .12, .14, 0, pr + .08, fr); p = US.p; fl = F(US.p(a0, 0, 0), US.n, -US.u, pr); fr2 = F(US.p(a1, 0, pr), -US.n, US.u, pr); ff = F(US.p(a0, 0, pr), US.u, US.n, W1); im = h.cur[0]
+    a0, a1, yb, hb, pr = 4.75, 8.2, 3.55, 1.75, .72; W1 = a1 - a0; blk(M, US, a0, yb - .10, W1, .10, 0, pr, fr); blk(M, US, a0 - .06, yb + hb, W1 + .12, .14, 0, pr + .08, fr); p = US.p; fl = F(US.p(a0, 0, 0), US.n, -US.u, pr); fr2 = F(US.p(a1, 0, pr), -US.n, US.u, pr); ff = F(US.p(a0, 0, pr), US.u, US.n, W1); im = h.cur[0]
     for q, n in ((fl, 1), (ff, 4), (fr2, 1)): h.art(M, q.p(0, yb, 0), q.u, q.n, q.w, hb, im if n == 1 else "win_room_%d" % (2 if h.seed % 2 == 0 else 5)); mullions(h, q, .03, yb, q.w - .06, hb, n, fr, .035); blk(D, q, 0, yb, q.w, .07, 0, .03, fr, faces="ft"); blk(D, q, 0, yb + hb - .38, q.w, .05, 0, .03, fr, faces="ftb")
     blk(D, US, a0 + .3, yb - .38, .08, .28, 0, pr - .2, ao(c, .8), faces="fblr"); blk(D, US, a1 - .38, yb - .38, .08, .28, 0, pr - .2, ao(c, .8), faces="fblr")
     h.flat(x0 - o, x1 + o, z0 - o, z1 + o, Y, .95, c, WHT)
@@ -495,7 +520,7 @@ def home_yellow(h):
 def home_blue(h):
     c = h.pick(C(.40, .59, .80), C(.40, .62, .62), C(.70, .46, .42)); wt = C(.92, .93, .93); x0, x1, z0, z1 = -3.6, 3.6, -12.3, -1.0; Y, R = 4.7, 1.75; S, N, E, Wt = sides(x0, x1, z0, z1); M, D = h.M, h.D; dk = C(.20, .22, .26)
     yard(h, -3.95, 3.95, -12.95, 0, .04, CONCRETE, C(.78, .78, .78)); h.plinth(x0, x1, z0, z1, .28)
-    h.wall(S, 0, Y, SIDING, c, [W(.55, .06, 2.9, 2.5, "door_slide_2", fc=wt, sash=2, sill=False, dp=.20), W(4.55, .18, .95, 2.05, "door_home_1", fc=wt, sash=1, sill=False, dp=.22), W(5.95, 1.1, .75, 1.0, "win_frost", fc=wt, sash=1, grid=4), W(.55, 3.35, 2.65, .95, h.rooms[4], fc=dk, sash=4, dp=.12), W(4.0, 3.35, 2.65, .95, h.rooms[4], fc=dk, sash=4, dp=.12)], top=.0)
+    h.wall(S, 0, Y, SIDING, c, [W(.55, .04, 2.9, 2.52, "door_slide_2", fc=wt, sash=2, sill=False, dp=.20), W(4.55, .18, .95, 2.05, "door_home_1", fc=wt, sash=1, sill=False, dp=.22), W(5.95, 1.1, .75, 1.0, "win_frost", fc=wt, sash=1, grid=4), W(.55, 3.35, 2.65, .95, h.rooms[4], fc=dk, sash=4, dp=.12), W(4.0, 3.35, 2.65, .95, h.rooms[4], fc=dk, sash=4, dp=.12)], top=.0)
     sd = lambda: [W(1.0, 1.2, 1.7, 1.0, h.win(), fc=wt), W(4.2, 1.2, 1.7, 1.0, h.win(), fc=wt), W(7.6, 1.5, .8, .7, "win_frost", fc=wt, sash=1), W(1.0, 3.35, 1.7, .9, h.win(), fc=dk, sash=3, dp=.12), W(4.2, 3.35, 1.7, .9, h.win(), fc=dk, sash=3, dp=.12), W(8.0, 3.35, 1.7, .9, h.win(), fc=dk, sash=3, dp=.12)]
     h.wall(E, 0, Y, SIDING, c, sd(), top=.3); h.wall(Wt, 0, Y, SIDING, c, sd(), top=.3); h.wall(N, 0, Y, SIDING, c, [W(1.0, .2, .9, 2.0, "door_home_1", fc=wt, sash=1, sill=False), W(3.0, 1.2, 1.6, 1.0, h.win(), fc=wt), W(2.7, 3.35, 1.9, .9, h.win(), fc=dk, sash=3, dp=.12)], top=0)
     for f in (S, N, E, Wt): blk(M, f, -.04, 2.92, f.w + .08, .15, 0, .05, wt, faces="ftb"); blk(M, f, 0, .28, .14, Y - .28, 0, .05, wt, faces="flr"); blk(M, f, f.w - .14, .28, .14, Y - .28, 0, .05, wt, faces="flr")
@@ -505,7 +530,7 @@ def home_blue(h):
     vy = 5.25; blk(D, S, 3.2, vy, .8, .6, 0, .05, wt); [blk(D, S, 3.26, vy + .06 + i * .10, .68, .05, .05, .075, C(.60, .63, .67), faces="ft") for i in range(5)]
     for i in range(9): z = -1.4 - i * 1.3; [D.beam(V(sg * .16, Y + R + .12, z), V(sg * 3.95, Y + R + .12 - 3.79 * R / 3.6, z), .05, .06, FLAT, C(.48, .51, .57)) for sg in (-1, 1)] if i % 2 == 0 else None
     # 门前薄钢雨棚 + 台阶 + 滑门轨
-    blk(M, S, .30, 2.68, 5.5, .10, 0, .92, wt); [bar(D, S.p(a, 2.78, .85), S.p(a, 3.28, .03), .018, C(.55, .58, .62)) for a in (.5, 2.2, 3.9, 5.6)]; h.step(.80, 2.1, -1.0, -.45, .04, .18, C(.72, .72, .72)); blk(D, S, .45, 2.56, 3.1, .07, 0, .10, C(.55, .57, .60)); blk(D, S, 1.88, .95, .05, .40, -.16, -.10, dk); h.lamp(S, 4.2, 2.1); h.plate(S, 4.02, 1.45); h.mail(S, 3.75, .8)
+    blk(M, S, .30, 2.68, 5.5, .10, 0, .92, wt); [bar(D, S.p(a, 2.78, .85), S.p(a, 3.28, .03), .018, C(.55, .58, .62)) for a in (.5, 2.2, 3.9, 5.6)]; h.step(.80, 2.1, -1.0, -.45, .04, .18, C(.72, .72, .72)); blk(D, S, .45, 2.545, 3.1, .10, 0, .10, C(.55, .57, .60)); blk(D, S, 1.88, .95, .05, .40, -.16, -.10, dk); h.lamp(S, 4.2, 2.1); h.plate(S, 4.02, 1.45); h.mail(S, 3.75, .8)
     h.ac(E, 2.9, .16, False, 2.6); h.ac(E, 6.2, .16, False, 2.6); h.ac(Wt, 8.6, 1.4); h.meter(E, .35, 1.4, 1); h.meter(E, 9.0, .8, 2); h.vent(E, 8.6, 2.45); h.vent(Wt, 3.2, 2.45); h.wire(E, .55, 2.0, 4.5); h.antenna(-.2, Y + R + .1, -10.5, 1.8, .9); h.ac(N, 5.2, .16, False, 2.6)
     h.pot(2.75, -.6, .9, 0, .04, plant=3); h.pot(3.2, -.65, .7, 1, .04, plant=2); h.pot(.35, -.55, .8, 0, .04, plant=1); h.planter(-3.45, -1.9 + 1.2, .8, flowers=True, y=.04); D.prism((2.35, .04, -.75), 9, .20, .24, .34, FLAT, C(.14, .32, .62), C(.22, .46, .80), cap=False, smooth=True)
     h.body(x0, x1, z0, z1, Y + .9)
@@ -549,14 +574,14 @@ def home_modern(h):
     a, y, ww, hh = .7, 3.65, 2.35, 1.7                           # 大窗的黑钢外框，凸出 25 厘米
     for q in ((a - .10, y - .10, ww + .2, .10, "ftb"), (a - .10, y + hh, ww + .2, .10, "ftb"), (a - .10, y, .10, hh, "flr"), (a + ww, y, .10, hh, "flr")): blk(M, US, *q[:4], 0, .25, dk, faces=q[4])
     blk(D, US, a + 1.55, y, .05, hh, -.28, -.2, dk, faces="flr")
-    for f in (US, UE, UN, UW): blk(D, f, 0, Y1, f.w, .06, 0, .025, ao(c, .6), faces="ftb")
+    for f in (US, UE, UN, UW): blk(D, f, 0, Y1, f.w, .06, 0, .035, ao(c, .6), faces="ftb")
     h.flat(ux0, ux1, uz0, uz1, Y, .35, c, C(.32, .33, .36), th=.16)
     # 露台（玄关和右侧上面）：木地板 + 玻璃感细栏杆
     ty = Y1 + .02; M.flat((ux1, ty, z0), (x1, ty, z0), (x1, ty, z1), (ux1, ty, z1), UP, PLANK_H, C(.66, .50, .38)); M.slab((x1 - .14, ty, z1), (x1 - .14, ty, z0), (x1 - .14, Y1 + .9, z0), (x1 - .14, Y1 + .9, z1), FLAT, ao(wd, .6), ao(wd, .85), n=(-1, 0, 0)); M.slab((x1 - .14, Y1 + .9, z1), (x1 - .14, Y1 + .9, z0), (x1, Y1 + .9, z0), (x1, Y1 + .9, z1), FLAT, dk, n=UP); blk(M, S, 6.9, Y1 - .02, 2.1, .12, 0, .06, dk, faces="ftb"); h.rail((ux1 + .05, ty, z1 - .06), (x1 - .1, ty, z1 - .06), 1.0, dk, .12, .011); h.rail((ux1 + .05, ty, z0 + .06), (x1 - .1, ty, z0 + .06), 1.0, dk, .16, .011); h.pot(3.9, -3.2, 1.1, 1, ty, C(.36, .37, .40), 3); h.pot(3.95, -3.9, .8, 1, ty, C(.86, .86, .84), 2)
     h.ac(F((1.2, 0, -8.8), *W_, 3), .2, Y + .08, False); h.ac(F((1.2, 0, -7.4), *W_, 3), .2, Y + .08, False); D.box((-2.6, Y, -5.2), (1.5, .28, 1.1), 0, FLAT, C(.50, .52, .55), top=FLAT, topc=C(.40, .55, .66)); D.box((-2.6, Y, -5.2), (1.7, .16, 1.3), 0, FLAT, C(.82, .83, .84)); D.beam((-4.4, Y + .1, -9.2), (1.6, Y + .1, -9.2), .08, .08, FLAT, ALU)
     for i in range(3): D.slab((-3.9 + i * 1.15, Y + .18, -6.6), (-2.85 + i * 1.15, Y + .18, -6.6), (-2.85 + i * 1.15, Y + .72, -8.1), (-3.9 + i * 1.15, Y + .72, -8.1), FLAT, C(.13, .17, .30), C(.18, .24, .42), n=UP); D.slab((-3.9 + i * 1.15, Y, -8.12), (-2.85 + i * 1.15, Y, -8.12), (-2.85 + i * 1.15, Y + .72, -8.12), (-3.9 + i * 1.15, Y + .72, -8.12), FLAT, C(.45, .47, .50), n=(0, 0, -1))
     # 前庭：混凝土矮墙 + 树池 + 踏步
-    h.step(-.2, 1.5, -2.6, -1.75, .04, .16, C(.74, .74, .74)); f = h.fence((2.35, -.28), (5.0, -.28), 1.35, CONCRETE, C(.80, .80, .80), th=.2, holes=0, capc=C(.70, .70, .71)); h.fence((5.0, -.35), (5.0, -10.3), 1.35, CONCRETE, C(.80, .80, .80), holes=0, ends=(0, 1)); blk(D, f, .55, .92, .42, .28, 0, .05, dk); D.face(f.p(.60, 1.10, .062), f.u, .32, .035, f.n, FLAT, C(.75, .76, .78)); h.stick(f, 1.15, 1.0, .42, .20, .03, "nameplate_%d" % (h.seed % 6)); blk(D, f, 1.15, 1.27, .42, .03, 0, .08, C(1, .92, .74, .5))
+    h.step(-.2, 1.5, -2.6, -1.75, .04, .16, C(.74, .74, .74)); f = h.fence((2.35, -.28), (5.0, -.28), 1.35, CONCRETE, C(.80, .80, .80), th=.2, holes=0, capc=C(.70, .70, .71)); h.fence((5.0, -.35), (5.0, -10.3), 1.35, CONCRETE, C(.80, .80, .80), holes=0, ends=(0, 1), capc=C(.70, .70, .71)); blk(D, f, .55, .92, .42, .28, 0, .05, dk); D.face(f.p(.60, 1.10, .062), f.u, .32, .035, f.n, FLAT, C(.75, .76, .78)); h.stick(f, 1.15, 1.0, .42, .20, .03, "nameplate_%d" % (h.seed % 6)); blk(D, f, 1.15, 1.27, .42, .03, 0, .08, C(1, .92, .74, .5))
     h.M.marks.append(("tree_small", (3.7, .04, -1.5))); bar(D, (3.6, .04, -1.45), (3.75, 2.3, -1.5), .045, C(.42, .33, .27), 4); bar(D, (3.72, 1.1, -1.48), (3.3, 2.5, -1.25), .03, C(.42, .33, .27)); bar(D, (3.7, 1.3, -1.5), (4.15, 2.6, -1.6), .03, C(.42, .33, .27)); h.bush(3.7, 2.75, -1.5, .95, .75, .70, 18, .85); h.bush(3.8, .42, -1.2, 1.0, .35, .5, 7, .55); h.pot(1.75, -2.2, 1.0, 1, .04, C(.36, .37, .40), 3); h.pot(-4.6, -1.9, .9, 1, .04, C(.36, .37, .40), 2)
     h.lamp(S, 5.95, 2.15, dk); h.ac(E, 3.3, .16, False, 2.6); h.ac(N, 5.2, .16, False, 2.6); h.meter(E, .3, 1.4, 1); h.meter(E, 5.8, .8, 2); h.vent(Wt, 3.6, 2.4); h.vent(UW, 4.2, 5.4); h.vent(UE, 4.6, 5.4); h.pipe([UW.p(.25, 6.0, .07), UW.p(.25, 4, .07), UW.p(.25, 2.95, .07)], dk); h.pipe([E.p(.15, 2.9, .07), E.p(.15, 1.5, .07), E.p(.15, .1, .07)], dk)
     h.body(x0, x1, z0, z1, Y1 + .02); M.solid(((ux0 + ux1) / 2, Y1, (uz0 + uz1) / 2), (ux1 - ux0, P - Y1, uz1 - uz0)); M.solid((x1 - .25, Y1, (z0 + z1) / 2), (.5, 1.3, z1 - z0))
@@ -571,9 +596,9 @@ def home_longhouse(h):
     h.wall(E, 0, Y, PLASTER, c, [W(.9, 1.25, 1.5, 1.05, h.win()), W(3.9, 1.6, .7, .65, "win_frost", sash=1), W(5.0, .9, 1.2, 1.4, h.win())]); h.wall(Wt, 0, Y, PLASTER, c, [W(1.0, 1.25, 1.5, 1.05, h.win()), W(4.3, 1.25, 1.5, 1.05, h.win())]); h.wall(N, 0, Y, PLASTER, c, [W(1.0, .2, .85, 2.0, "door_home_1", sash=1, sill=False, dp=.12), W(3.0, 1.2, 1.6, 1.0, h.win(), dp=.12), W(6.0, 1.6, .7, .6, "win_frost", sash=1, dp=.12), W(8.0, 1.2, 1.6, 1.0, h.win(), dp=.12), W(10.8, .2, .85, 2.0, "door_home_1", sash=1, sill=False, dp=.12)])
     # 石裙墙 + 压顶；柱、檐梁
     for f, seg in ((S, ((2.40, 6.60), (6.60, 10.80))), (E, ((0, E.w),)), (Wt, ((0, Wt.w),))):
-        for a, b in seg: blk(M, f, a, -.2, b - a, 1.05, 0, .10, C(.88, .86, .83), STONEWALL, "flr"); blk(M, f, a - .02, .85, b - a + .04, .08, 0, .15, C(.86, .85, .82), faces="ftb")
+        for a, b in seg: blk(M, f, a, -.2, b - a, 1.05, 0, .08, C(.88, .86, .83), STONEWALL, "flr"); blk(M, f, a - .02, .85, b - a + .04, .08, 0, .15, C(.86, .85, .82), faces="ftb")
     for f in (S, E, Wt, N): blk(M, f, -.05, 2.78, f.w + .10, .24, 0, .09, pc, WOOD, "ftb")
-    posts(h, S, (.12, 2.30, 6.60, 10.90, S.w - .12), .2, 2.8, .22, .12, pc); posts(h, E, (.12, 3.2, E.w - .12), .2, 2.8, .22, .08, pc); posts(h, Wt, (.12, 3.4, Wt.w - .12), .2, 2.8, .22, .08, pc)
+    posts(h, S, (.12, 2.30, 6.60, 10.90, S.w - .12), .2, 2.8, .22, .12, pc); posts(h, E, (.12, 3.2, E.w - .12), .93, 2.8, .22, .08, pc); posts(h, Wt, (.12, 3.4, Wt.w - .12), .93, 2.8, .22, .08, pc)
     h.gable(x0, x1, z0, z1, Y, R, "x", 1.0, .37, layer=KAWARA, c=rf, bc=pc, sc=C(.80, .70, .58), gw=PLASTER, gc=c, gband=pc, oe2=.6, raft=.62, gut=GUT, down=((.50, 13.44), (.50,)))
     for a in (.12, 2.30, 4.45, 6.60, 8.75, 10.90, S.w - .12): bar(D, S.p(a, 2.42, .10), S.p(a, 2.95, .72), .030, C(.28, .27, .29), 4); bar(D, S.p(a, 2.95, .72), S.p(a, 2.95, .10), .026, C(.28, .27, .29), 4)
     for f in (E, Wt): blk(D, f, f.w / 2 - .35, 3.75, .7, .55, 0, .05, pc, LATTICE, "f"); blk(D, f, f.w / 2 - .42, 3.67, .84, .08, 0, .09, pc); blk(D, f, f.w / 2 - .42, 4.30, .84, .07, 0, .09, pc)
@@ -596,13 +621,13 @@ def home_old(h):
     h.wall(S, 0, Y, PLASTER, c, [W(.55, .50, 4.9, 1.95, "win_shoji", sash=6, dp=.32, fc=pc, sill=False, case=False, e=.12)], top=.4)
     M.slab(S.p(.35, .50, 0), S.p(5.65, .50, 0), S.p(5.65, .46, .72), S.p(.35, .46, .72), PLANK_H, C(.62, .46, .34), n=UP); blk(M, S, .35, .34, 5.3, .12, .0, .72, pc, WOOD, "flr"); posts(h, S, (.45, 2.95, 5.55), .1, 2.5, .13, .06, pc); [blk(D, S, a, .04, .12, .32, .50, .62, ao(pc, .8), faces="flr") for a in (.5, 2.0, 3.5, 5.0)]; h.step(-4.0, -2.9, -3.55, -3.0, .04, .24, C(.60, .60, .60), g=D)
     blk(D, S, .55, 1.22, 4.9, .06, -.28, -.22, pc, faces="ftb"); blk(D, S, .55, .50, 4.9, .34, -.285, -.24, bd, WOOD, "ft")
-    sw = lambda f, wins: (h.wall(f, 0, 1.35, PLANK_V, bd, (), top=0, foot=.5), h.wall(f, 1.35, Y, PLASTER, c, wins, foot=0, top=.5), blk(M, f, 0, 1.30, f.w, .10, 0, .05, pc, faces="ftb"), posts(h, f, [x for x in np.linspace(.08, f.w - .08, 5)], .38, Y, .15, .04, pc))
+    sw = lambda f, wins: (h.wall(f, 0, 1.35, PLANK_V, bd, (), top=0, foot=.5), h.wall(f, 1.35, Y, PLASTER, c, wins, foot=0, top=.5), blk(M, f, 0, 1.30, f.w, .10, 0, .05, pc, faces="ftb"), posts(h, f, [x for x in np.linspace(.08, f.w - .08, 5)], .38, Y, .15, .075, pc))
     sw(E, [W(.45, 1.42, 1.1, 1.0, "win_frost", fc=pc, grid=4), W(4.2, 1.42, 1.3, 1.0, h.win(), fc=pc)]); sw(Wt, [W(.6, 1.42, 1.0, 1.0, "win_shoji", fc=pc, sash=1, grid=3), W(4.3, 1.42, 1.1, 1.0, "win_shoji", fc=pc)]); sw(N, [W(.8, 1.42, 1.2, .95, h.win(), fc=pc), W(3.1, 1.6, .7, .6, "win_frost", fc=pc, sash=1), W(5.6, 1.42, 1.5, .95, h.win(), fc=pc)])
     h.hip(x0, x1, z0, z1, Y, 2.05, .85, c=rf, bc=pc, down=((.4,), (.4,), (), ()), raft=.72, gut=GUT)
     # 二层小楼
     a0, a1, b0, b1 = -3.9, 2.1, -10.6, -6.2; Y2 = 6.05; s2, n2, e2, w2 = sides(a0, a1, b0, b1); pw = lambda ww: [W(.75, 4.35, 2.1, 1.15, "win_shoji", fc=pc, sash=4, dp=.20), W(3.45, 4.35, 1.6, 1.15, "win_shoji", fc=pc, sash=2, dp=.20)]
     h.wall(s2, 3.5, Y2, PLASTER, c, pw(0), foot=.5, top=.4); h.wall(e2, 3.5, Y2, PLASTER, c, [W(1.2, 4.4, 1.5, 1.05, h.win(), fc=pc)]); h.wall(w2, 3.5, Y2, PLASTER, c, [W(1.4, 4.4, 1.5, 1.05, "win_shoji", fc=pc)]); h.wall(n2, 3.5, Y2, PLASTER, c, [W(1.8, 4.4, 1.6, 1.0, h.win(), fc=pc)])
-    for f in (s2, n2, e2, w2): posts(h, f, (.08, f.w - .08), 3.5, Y2, .16, .05, pc); blk(M, f, 0, 5.62, f.w, .14, 0, .05, pc, faces="ftb")
+    for f in (s2, n2, e2, w2): posts(h, f, (.08, f.w - .08), 3.5, Y2, .16, .05, pc); blk(M, f, 0, 5.62, f.w, .14, 0, .08, pc, faces="ftb")
     blk(M, s2, 5.20 - .02, 4.28, .72, 1.3, 0, .16, bd, PLANK_V, "ftblr"); posts(h, s2, (3.15,), 3.9, Y2, .14, .05, pc); h.rail(s2.p(.65, 4.22, .22), s2.p(5.1, 4.22, .22), .42, pc, .30, .018, low=.04); blk(D, s2, .6, 4.14, 4.55, .08, 0, .28, pc)
     h.hip(a0, a1, b0, b1, Y2, 1.65, .75, c=rf, bc=pc, down=((.3,), (), (), ()), raft=1.0, gut=GUT)
     # 玄关：前凸 + 破风小屋顶
@@ -615,7 +640,7 @@ def home_old(h):
         f = h.fence(p0, p1, 1.62, PLANK_V, bd, th=.14, holes=0, cap=False, ends=e); L = f.w; M.face(f.p(0, -1.6, .05), f.u, L, 2.0, f.n, STONEWALL, C(.86, .85, .82)); M.slab(f.p(0, .4, 0), f.p(L, .4, 0), f.p(L, .4, .05), f.p(0, .4, .05), FLAT, C(.86, .85, .83), n=UP); blk(D, f, 0, 1.45, L, .10, 0, .05, pc, faces="ftb"); n = max(1, int(L / 1.5)); posts(h, f, np.linspace(.07, L - .07, n + 1), .4, 1.6, .12, .045, pc, D)
         for sg, t in ((1, .22), (-1, -.36)): slope(M, f.p(0, 1.62, t), f.p(L, 1.62, t), f.p(L, 1.86, -.07), f.p(0, 1.86, -.07), KAWARA, rf, lit(rf, 1.15)); M.slab(f.p(0, 1.56, t), f.p(L, 1.56, t), f.p(L, 1.62, t), f.p(0, 1.62, t), FLAT, ao(rf, .8), n=f.n * sg)
         M.slab(f.p(0, 1.56, .22), f.p(L, 1.56, .22), f.p(L, 1.56, -.36), f.p(0, 1.56, -.36), FLAT, ao(pc, .7), n=-UP); blk(D, f, 0, 1.84, L, .10, -.13, -.01, lit(rf, 1.2), faces="ftlr"); [M.slab(f.p(q, 1.56, .22), f.p(q, 1.56, -.36), f.p(q, 1.62, -.36), f.p(q, 1.88, -.07), FLAT, ao(pc, .9), n=f.u * sg) for q, sg in ((0, -1), (L, 1))]; [M.slab(f.p(q, 1.56, .22), f.p(q, 1.62, .22), f.p(q, 1.88, -.07), f.p(q, 1.56, -.07), FLAT, ao(pc, .9), n=f.u * sg) for q, sg in ((0, -1), (L, 1))]
-    for x in (gx0 + .05, gx1 - .05): M.box((x, -1.6, -.38), (.24, 4.28, .24), 0, WOOD, ao(pc, .7), lit(pc, 1.15)); M.solid((x, -1.6, -.38), (.5, 3.9, .5))
+    for x in (gx0 + .05, gx1 - .05): M.box((x, -1.6, -.335), (.24, 4.28, .24), 0, WOOD, ao(pc, .7), lit(pc, 1.15)); M.solid((x, -1.6, -.38), (.5, 3.9, .5))
     M.beam((gx0 - .35, 2.62, -.38), (gx1 + .35, 2.62, -.38), .16, .22, WOOD, pc); h.gable(gx0 - .15, gx1 + .15, -.76, 0.0, 2.92, .36, "x", .22, .25, th=.10, c=rf, bc=pc, ridge=.11, caps=.28, raft=.52, gut=None, oe2=.22); D.beam((gx0 + .1, 2.14, -.38), (gx1 - .1, 2.14, -.38), .08, .10, FLAT, pc)
     for x, yaw in ((gx0 + .22, 1.15), (gx1 - .22, np.pi - 1.15)): d = V(np.cos(yaw), 0, -np.sin(yaw)); g = F(V(x, 0, -.42), d, np.cross(d, UP), .95); M.face(g.p(0, .08), g.u, .95, 1.9, g.n, LATTICE, pc, lit(pc, 1.1)); M.face(g.p(.95, .08, -.03), -g.u, .95, 1.9, -g.n, LATTICE, pc, lit(pc, 1.1)); blk(D, g, 0, .08, .95, .5, 0, .03, bd, WOOD, "ft"); blk(D, g, .88, .08, .07, 1.9, -.04, .035, pc, faces="flr")
     g = F((-5.9, 0, -.30), *S_, 7.5); h.plate(g, 7.05, 1.12); h.mail(g, 6.45, .82, C(.30, .26, .24)); h.fence((5.9, -.5), (5.9, -12.3), 1.45, holes=0, ends=(0, 1)); h.fence((-5.9, -12.3), (-5.9, -.5), 1.45, holes=0, ends=(1, 0))
@@ -632,9 +657,9 @@ def apart_brick(h):
     c = h.pick(C(1, 1, 1), C(1.0, .86, .80), C(.80, .78, .80)); wt = C(.88, .87, .84); dk = C(.26, .25, .27); M, D = h.M, h.D; x0, x1, z0, z1 = -6.6, 6.6, -10.1, -1.75; Y, P = 9.15, 10.0; S, N, E, Wt = sides(x0, x1, z0, z1); FL = (0, 3.1, 6.1)
     yard(h, -7, 7, -10.45, 0, .04, SLAB); h.plinth(x0, x1, z0, z1, .25)
     # 左端楼梯间（浅色竖带 + 玻璃砖窗），右侧两户阳台
-    CW = 2.75; core = [W(.80, .06, 1.35, 2.35, None, dp=.9)] + [W(.95, y, 1.0, 1.55, "frost_up", fc=dk, sash=2, dp=.20, trans=.75) for y in (3.45, 6.45)]
+    CW = 2.75; core = [W(.80, .04, 1.35, 2.37, None, dp=.9)] + [W(.95, y, 1.0, 1.55, "frost_up", fc=dk, sash=2, dp=.20, trans=.75) for y in (3.45, 6.45)]
     h.wall(S, 0, P, PLASTER, wt, core, a1=CW, top=0)
-    recess(h, S, .80, .06, 1.35, 2.35, .9, PLASTER, dim(wt, .9), [W(.10, .10, 1.15, 2.05, "lobby", fc=dk, sash=2, sill=False, dp=.05, e=.12)]); blk(M, S, .35, 2.62, 2.25, .16, 0, .95, wt); blk(M, S, 2.6, 0, .18, P - .02, 0, .14, wt, faces="flr"); blk(M, S, 0, 0, .18, P - .02, 0, .14, wt, faces="flr")
+    recess(h, S, .80, .04, 1.35, 2.37, .9, PLASTER, dim(wt, .9), [W(.10, .10, 1.15, 2.05, "lobby", fc=dk, sash=2, sill=False, dp=.05, e=.12)]); blk(M, S, .35, 2.62, 2.25, .16, 0, .95, wt); blk(M, S, 2.6, 0, .18, P - .02, 0, .14, wt, faces="flr"); blk(M, S, 0, 0, .18, P - .02, 0, .14, wt, faces="flr")
     wins = []
     for y in FL:
         for a, m in ((3.25, 1), (8.40, 0)):
@@ -678,10 +703,10 @@ def apart_stair(h):
     h.wall(S, 0, Y, SIDING, c, wins, top=.5)
     sd = lambda: [W(1.0, 1.05, 1.5, 1.1, h.win(), dp=.14), W(4.2, 1.05, 1.5, 1.1, h.win(), dp=.14), W(1.0, 4.05, 1.5, 1.1, h.win(), dp=.14), W(4.2, 4.05, 1.5, 1.1, h.win(), dp=.14)]
     h.wall(E, 0, Y, SIDING, c, sd()); h.wall(Wt, 0, Y, SIDING, c, sd()[:2] if h.seed % 2 else sd()); h.wall(N, 0, Y, SIDING, c, [W(i * U + .6, y, 1.7, 2.0 if y < 1 else 1.2, h.win(), sill=y > 1, flush=True) for i in range(4) for y in (.25, 4.0)])
-    for f in (S, E, Wt, N): blk(M, f, -.03, yf - .20, f.w + .06, .16, 0, .05, dim(c, .80), faces="ftb"); blk(D, f, 0, .22, .12, Y - .22, 0, .04, lit(c, 1.04), faces="fr"); blk(D, f, f.w - .12, .22, .12, Y - .22, 0, .04, lit(c, 1.04), faces="fl")
+    for f in (S, E, Wt, N): blk(M, f, -.03, yf - .22, f.w + .06, .18, 0, .05, dim(c, .80), faces="ftb"); blk(D, f, 0, .22, .12, Y - .22, 0, .04, lit(c, 1.04), faces="fr"); blk(D, f, f.w - .12, .22, .12, Y - .22, 0, .04, lit(c, 1.04), faces="fl")
     h.gable(x0, x1, z0, z1, Y, 1.25, "x", 1.45, .45, layer=METALROOF, c=rf, bc=lit(c, 1.04), gw=SIDING, gc=c, caps=0, raft=0, sc=C(.80, .78, .74), oe2=.5, down=((.5, (9.9, 3.1)), (.5, 12.1)), th=.11)
     # 二层外廊：楼板、柱、铁栏 + 波纹板
-    f = S; blk(M, f, -.05, yf - .18, cw + .25, .18, 0, pr, C(.74, .74, .73)); blk(M, f, -.05, yf - .30, cw + .25, .16, pr - .10, pr, st, faces="fbtr"); [D.beam(f.p(a, yf - .24, 0), f.p(a, yf - .24, pr - .05), .08, .12, FLAT, st) for a in np.linspace(.1, cw, 5)]
+    f = S; blk(M, f, -.05, yf - .18, cw + .25, .18, 0, pr, C(.74, .74, .73)); blk(M, f, -.05, yf - .30, cw + .25, .12, pr - .10, pr, st, faces="fbr"); [D.beam(f.p(a, yf - .24, 0), f.p(a, yf - .24, pr - .05), .08, .12, FLAT, st) for a in np.linspace(.1, cw, 5)]
     for a in (.05, 4.35, cw + .10): M.beam(f.p(a, 0, pr - .06), f.p(a, Y - (pr - .06) * 1.25 / 3.35 + .03, pr - .06), .10, .10, FLAT, st)
     h.rail(f.p(0, yf, pr - .05), f.p(cw + .05, yf, pr - .05), 1.08, st, .30, .013); h.rail(f.p(-.03, yf, 0), f.p(-.03, yf, pr - .05), 1.08, st, .165, .012)
     for a in (1.45, 4.35, 7.25): M.slab(f.p(a, yf + .12, pr - .02), f.p(a + 1.25, yf + .12, pr - .02), f.p(a + 1.25, yf + .95, pr - .02), f.p(a, yf + .95, pr - .02), CORRUG, C(.86, .90, .90), n=f.n); M.slab(f.p(a, yf + .12, pr - .08), f.p(a + 1.25, yf + .12, pr - .08), f.p(a + 1.25, yf + .95, pr - .08), f.p(a, yf + .95, pr - .08), CORRUG, C(.66, .70, .72), n=-f.n)
@@ -716,15 +741,15 @@ def apart_white(h):
         for i in range(3): a = i * UW_; wins += [W(a + .35, y + .22, 1.85, 2.05, h.win(), fc=ALU, sash=2, sill=False, dp=.18)]
     h.wall(S, 0, P, PLASTER, c, wins, a1=BW, top=0)
     # 楼梯间：深色瓷砖竖带
-    cs = [W(BW + .65, .06, 1.55, 2.4, None, dp=.95)] + [W(BW + 1.18, y, .50, 2.1, "frost_up", fc=dk, sash=1, dp=.22, sill=False, trans=1.0) for y in (3.4, 6.4)]
-    h.wall(S, 0, P, TILE_S, ac_, cs, a0=BW, top=0); recess(h, S, BW + .65, .06, 1.55, 2.4, .95, PLASTER, dim(c, .92), [W(.10, .10, 1.35, 2.1, "lobby", fc=dk, sash=2, sill=False, dp=.05, e=.12)]); blk(M, S, BW + .15, 2.64, 2.45, .16, 0, 1.0, C(.90, .90, .90)); blk(M, S, BW - .06, 0, .14, P, 0, .18, c, faces="flr")
+    cs = [W(BW + .65, .04, 1.55, 2.42, None, dp=.95)] + [W(BW + 1.18, y, .50, 2.1, "frost_up", fc=dk, sash=1, dp=.22, sill=False, trans=1.0) for y in (3.4, 6.4)]
+    h.wall(S, 0, P, TILE_S, ac_, cs, a0=BW, top=0); recess(h, S, BW + .65, .04, 1.55, 2.42, .95, PLASTER, dim(c, .92), [W(.10, .10, 1.35, 2.1, "lobby", fc=dk, sash=2, sill=False, dp=.05, e=.12)]); blk(M, S, BW + .15, 2.64, 2.45, .16, 0, 1.0, C(.90, .90, .90)); blk(M, S, BW - .06, 0, .14, P, 0, .18, c, faces="flr")
     # 阳台：通长实心栏板（带横缝）+ 分隔板 + 一排空调
     pr = 1.35
     for y in FL[1:]:
         yb = y + .04; blk(M, S, 0, yb - .20, BW - .06, .20, 0, pr, C(.86, .86, .86))
         for (q0, q1, nn) in ((S.p(0, yb, pr), S.p(BW - .06, yb, pr), S.n), (S.p(0, yb, 0), S.p(0, yb, pr), -S.u), (S.p(BW - .06, yb, pr), S.p(BW - .06, yb, 0), S.u)): M.slab(q0, q1, q1 + UP * .78, q0 + UP * .78, FLAT, ao(c, .90), c, n=nn); M.slab(q0 + UP * .78, q1 + UP * .78, q1 + UP * .78 - nn * .10, q0 + UP * .78 - nn * .10, FLAT, lit(c, 1.05), n=UP)
         M.slab(S.p(.1, yb, pr - .10), S.p(BW - .16, yb, pr - .10), S.p(BW - .16, yb + .78, pr - .10), S.p(.1, yb + .78, pr - .10), FLAT, ao(c, .62), n=-S.n); M.beam(S.p(0, yb + 1.08, pr - .05), S.p(BW - .06, yb + 1.08, pr - .05), .055, .05, FLAT, ALU); [bar(D, S.p(a, yb + .76, pr - .05), S.p(a, yb + 1.08, pr - .05), .016, ALU) for a in np.linspace(.05, BW - .12, 7)]
-        blk(D, S, 0, yb + .05, BW - .06, .035, pr, pr + .012, ao(c, .66), faces="f"); blk(D, S, 0, yb + .70, BW - .06, .025, pr, pr + .012, ao(c, .78), faces="f")
+        blk(D, S, 0, yb + .05, BW - .06, .035, pr, pr + .03, ao(c, .66), faces="f"); blk(D, S, 0, yb + .70, BW - .06, .025, pr, pr + .03, ao(c, .78), faces="f")
         for i in range(1, 3): a = i * UW_; M.slab(S.p(a, yb, 0), S.p(a, yb, pr - .12), S.p(a, yb + 1.95, pr - .12), S.p(a, yb + 1.95, 0), FLAT, C(.70, .76, .78), C(.80, .86, .88), n=S.u); M.slab(S.p(a - .04, yb, 0), S.p(a - .04, yb, pr - .12), S.p(a - .04, yb + 1.95, pr - .12), S.p(a - .04, yb + 1.95, 0), FLAT, C(.62, .68, .72), C(.72, .78, .82), n=-S.u); blk(D, S, a - .05, yb, .06, 2.0, pr - .14, pr - .09, ALU, faces="flr")
         for i in range(3): a = i * UW_; h.ac(S, a + 2.38, yb + 1.10)
     for i in range(3): h.ac(S, i * UW_ + 2.38, .12, False, g=M); blk(D, S, i * UW_ + 3.36, .3, .08, 2.3, 0, .07, C(.86, .86, .85), faces="flr")

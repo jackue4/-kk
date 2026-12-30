@@ -16,7 +16,7 @@ extends RefCounted
 const D := preload("res://scripts/gear/gear_defs.gd")
 const Prog := preload("res://scripts/progression.gd")
 const CS := preload("res://scripts/combat_stats.gd")
-const Data := preload("res://scripts/raid_data.gd")
+const Econ := preload("res://scripts/economy/econ_rules.gd")      # ECON-V4 价格表
 const UiStyle := preload("res://scripts/ui_style.gd")
 const NumFmt := preload("res://scripts/num_fmt.gd")
 
@@ -130,7 +130,8 @@ static func make(q: int, slot: String, set_id: String, item_lv: int, boss := fal
 	var st := ""
 	if qq >= D.SET_MIN_Q:
 		st = set_id if D.SETS.has(set_id) else D.SET_IDS[r.randi() % D.SET_IDS.size()]
-	var v := int(float(Data.TIER_VALUE[qq]) * r.randf_range(0.8, 1.3))
+	# ECON-V4：基价按装备等级的档位取，每件再乘 0.8～1.3 的随机系数
+	var v := int(float(Econ.gear_base(qq, maxi(item_lv, 1))) * r.randf_range(float(Econ.ECON.GEAR_ROLL[0]), float(Econ.ECON.GEAR_ROLL[1])))
 	return {"kind": "gear", "gv": GV, "uid": new_uid(r), "name": make_name(sl, st), "tier": qq, "slot": sl, "set": st,
 		"ilv": maxi(item_lv, 1), "lv": 0, "exp": 0, "xp_in": 0, "unid": true, "b4": boss, "lk": false, "main": "", "subs": [],
 		"value": v, "v0": v}
@@ -234,7 +235,7 @@ static func identify(it: Dictionary, g: RandomNumberGenerator = null) -> void:
 static func ident_cost(it: Dictionary) -> int:
 	if not unid(it) or q_of(it) <= D.AUTO_IDENT_MAX_Q:
 		return 0
-	return int(ceilf(float(int(it.get("v0", it.get("value", 0)))) * D.IDENT_K))
+	return Econ.identify_price(q_of(it), ilv(it))
 
 
 static func _add_sub(it: Dictionary, g: RandomNumberGenerator) -> Dictionary:
@@ -408,8 +409,9 @@ static func fodder_exp(it: Dictionary) -> int:
 	return D.FODDER_EXP[q_of(it)] + int(float(int(it.get("xp_in", 0))) * D.FEED_KEEP)
 
 
-static func feed_cost(e: int) -> int:
-	return int(ceilf(float(e) * D.COIN_PER_EXP))
+## 强化花多少信用点：经验 × 装备档位 × 单价
+static func feed_cost(e: int, item_lv: int) -> int:
+	return Econ.enhance_price(e, item_lv)
 
 
 ## 加经验、升级、到 4 的倍数长副词条。返回这次的成长事件 [{k, new, r}]
@@ -434,7 +436,7 @@ static func add_exp(it: Dictionary, e: int, g: RandomNumberGenerator = null) -> 
 		cur = 0
 	it["lv"] = l
 	it["exp"] = cur
-	it["value"] = int(it.get("v0", it.get("value", 0))) + int(float(int(it["xp_in"])) * 0.05)
+	it["value"] = int(it.get("v0", it.get("value", 0))) + int(float(int(it["xp_in"])) * float(Econ.ECON.GEAR_XP_RESALE))
 	return evs
 
 
@@ -490,7 +492,7 @@ static func auto_feed(target: Dictionary, list: Array) -> Dictionary:
 		got += fodder_exp(list[i])
 	out["idx"] = idx
 	out["exp"] = got
-	out["cost"] = feed_cost(got)
+	out["cost"] = feed_cost(got, ilv(target))
 	# 吃完到几级（不真改）
 	var l := lv(target)
 	var cur := int(target.get("exp", 0)) + got
@@ -544,14 +546,14 @@ static func set_lines(it: Dictionary, worn: Array) -> Array:
 ## 格子右下 / 拾取卡上的一行小字
 static func badge(it: Dictionary) -> String:
 	if unid(it):
-		return "未鉴定 · Lv.%d" % ilv(it)
+		return "没鉴定 · %d 级" % ilv(it)
 	var ml: Array = main_line(it)
 	return "%s %s" % [str(ml[1]), str(ml[2])]
 
 
 ## 一句话说明（拾取卡 / 背包 / 详情里没有专门排版的地方）
 static func desc(it: Dictionary) -> String:
-	var head := "%s · %s · Lv.%d" % [q_name(q_of(it)), slot_name(slot_of(it)), ilv(it)]
+	var head := "%s · %s · %d 级" % [q_name(q_of(it)), slot_name(slot_of(it)), ilv(it)]
 	if set_of(it) != "":
 		head += " · %s套装" % set_label(set_of(it))
 	if unid(it):
@@ -581,12 +583,6 @@ static func icon_name(it: Dictionary) -> String:
 				break
 		UiStyle._tex[key] = t if t != null else UiStyle.tex("icon_gear")
 	return nm
-
-
-## 空格子剪影（assets/ui/gear/slot_<部位>.png；没有 = null）
-static func slot_art(slot: String) -> Texture2D:
-	var p := ICON_DIR + "slot_%s.png" % slot
-	return load(p) as Texture2D if ResourceLoader.exists(p) else null
 
 
 ## 套装徽记（assets/ui/gear/set_<套装>.png；没有 = null，界面自己画色块）

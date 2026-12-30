@@ -1027,7 +1027,7 @@ func _strike(e: Node3D, cp: Vector3, k: float, graze: bool) -> bool:
 			hd = away.normalized()
 	var col: Color = FjFx.pal(_spell)["col"]
 	var info := {"dmg": dmg, "dir": hd, "kb": float(spec["kb"]) * (0.6 if graze else 1.0), "stun": float(spec["stun"]),
-			"heavy": giant, "contact": cp, "col": col, "fj": true}
+			"heavy": giant, "contact": cp, "col": col}
 	var crush := false
 	var will_freeze := false
 	var fake_crush := false

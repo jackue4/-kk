@@ -73,7 +73,7 @@ func cd_ratio() -> float
 
 ### kit_dragon.gd（框架骨架 + 技能工作者填招）
 - extends `res://scripts/kit_base.gd`；`var hero_kit`；覆盖 `_def(i)`（读 DragonDef.DEF.skills）、`touch_text(i)`（读 DragonDef 的 touch / touch_awake）、`skill_name`、`skill_info`（加 `"dragon": true`）。
-- 转发：`on_move_fx / on_proj / on_charge_release / on_parried`：move_id 不在 `_layer_moves` → 转给 hero_kit；`on_awaken`：super + 转发；`on_awake_end`：转发 + 处理龙的觉醒外形。
+- 转发：`on_move_fx / on_proj / on_parried`：move_id 不在 `_layer_moves` → 转给 hero_kit；`on_awaken`：super + 转发；`on_awake_end`：转发 + 处理龙的觉醒外形。
 - 钩子（技能工作者实现内容）：`on_fruit_begin()`（变身：姿势 + DragonFx.transform_burst + DragonBody.attach_half + 龙魂）、`on_fruit_end()`（散去表现）、`_cast(i, aw)`（四招 / 觉醒四招）、`on_proj(kind, move_id, t)`、`on_move_fx(tag, phase, id, data)`、`_tick(dt)`。
 - 终结技结束：神龙砸完 → `player.air.end_awaken()` 并设 `_fin_pending = true`；fruit_layer 在 `_fin_pending and not 觉醒` 时 end("finisher")（避开 awake_t=0.001 的两帧竞态）。
 - 联机：`const FX_BASE := 100`（100~129），`static func remote_fx(kind, pos, dir, roll, col)` 画别人看到的一次性画面；`static func warm_nodes() -> Array`。

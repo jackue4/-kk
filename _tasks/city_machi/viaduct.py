@@ -62,10 +62,10 @@ def barrier(g, P, s, w, side, skirt=.42, refl=True):
     h = w / 2; R, t = frames(P); sg = side; pts = [(h - .30, 0), (h - .30, .16), (h - .235, BARH - .06), (h - .205, BARH), (h - .03, BARH), (h, BARH - .05), (h, -skirt), (h - .12, -skirt - .06)]
     cs = [dim(CON, .62), dim(CON, .78), dim(CON, .78), CON, np.clip(dim(CON, 1.08), 0, 1), np.clip(dim(CON, 1.12), 0, 1), np.clip(dim(CON, 1.12), 0, 1), np.clip(dim(CON, 1.12), 0, 1), np.clip(dim(CON, 1.12), 0, 1), CON, CON, dim(CON, .80), dim(CON, .50), dim(CON, .44)]
     loft(g, P, [(x * sg, y) for x, y in pts], [CONCRETE] * 2 + [FLAT] * 3 + [CONCRETE, FLAT], cs, s, R, flip=sg < 0)
-    for y, hh, c in ((-.10, .05, dim(CON, .48)), (.62, .22, STL)): loft(g, P, [((h + .02) * sg, y + hh), ((h + .02) * sg, y)], FLAT, [c, dim(c, .9)], s, R, flip=sg < 0)      # 外侧：一道阴影缝 + 一条蓝灰色带
+    for y, hh, c in ((-.10, .05, dim(CON, .48)), (.62, .22, STL)): loft(g, P, [((h + .03) * sg, y + hh), ((h + .03) * sg, y)], FLAT, [c, dim(c, .9)], s, R, flip=sg < 0)      # 外侧：一道阴影缝 + 一条蓝灰色带
     L = s[-1]
     for a in np.arange(2.5, L - 1, 5.0):                                                # 5 米一道竖缝；内侧反光点
-        p, yaw = station(P, a); r = V(np.cos(yaw), 0, -np.sin(yaw)); r = r * np.sign(r @ np.array([np.interp(a, s, R[:, i]) for i in range(3)])) * sg; f = V(np.sin(yaw), 0, np.cos(yaw)); o = p + r * (h + .025) - f * .02
+        p, yaw = station(P, a); r = V(np.cos(yaw), 0, -np.sin(yaw)); r = r * np.sign(r @ np.array([np.interp(a, s, R[:, i]) for i in range(3)])) * sg; f = V(np.sin(yaw), 0, np.cos(yaw)); o = p + r * (h + .045) - f * .02
         g.slab(o - UP * skirt, o + f * .04 - UP * skirt, o + f * .04 + UP * (BARH - .06), o + UP * (BARH - .06), FLAT, JOINT, dim(JOINT, 1.2), n=r)
         if refl and int(a / 5) % 2 == 0: g.box(p + r * (h - .12) + UP * BARH, (.05, .16, .10), yaw, FLAT, C(.95, .55, .12, .25))
     for i, q in ((0, -1), (-1, 1)): capend(g, P, R, t, [(x * sg, y) for x, y in pts], FLAT, dim(CON, .9), i, q)
@@ -97,7 +97,7 @@ def girder(g, P, s, w, rich=True):
     for sg in (-1, 1):                                                                  # 上翼缘板、腹板、下翼缘板
         F = sg > 0; loft(g, P, [((tx + .16) * sg, ty), ((tx + .16) * sg, ty - .09), (tx * sg, ty - .09), (bx * sg, by + .10), ((bx + .16) * sg, by + .10), ((bx + .16) * sg, by)], FLAT, [STLD, STLD, STLX, STLX, dim(STLD, .62), STL, np.clip(dim(STL, 1.2), 0, 1), np.clip(dim(STL, 1.1), 0, 1), STL, dim(STL, .9)], s, R, flip=not F)
     c = dim(STLD, .92); loft(g, P, [(-bx - .16, by), (-.6, by), (.6, by), (bx + .16, by)], FLAT, [dim(STL, .82), c, c, c, c, dim(STL, .82)], s, R, flip=True)
-    for sg in (-.6, .6): loft(g, P, [(sg - .03, by - .02), (sg + .03, by - .02)], FLAT, [STLX, STLX], s, R, flip=True)
+    for sg in (-.6, .6): loft(g, P, [(sg - .03, by - .03), (sg + .03, by - .03)], FLAT, [STLX, STLX], s, R, flip=True)
     if not rich:
         for i, q in ((0, -1), (-1, 1)): capend(g, P, R, t, [(-h + .1, -.02), (h - .1, -.02), (h - .12, -.48), (tx, ty), (bx, by), (-bx, by), (-tx, ty), (-h + .12, -.48)], FLAT, COND, i, q)
         return
@@ -115,7 +115,7 @@ def girder(g, P, s, w, rich=True):
                 for x in (-1.15, 1.15): o = q + rr * x + UP * (by - .03); g.slab(o - rr * .42 - ff * .45, o + rr * .42 - ff * .45, o + rr * .42 + ff * .45, o - rr * .42 + ff * .45, FLAT, dim(STL, .86), n=-UP)
             if i % 6 == 2:                                                              # 桥底灯
                 o = q + UP * (by - .12); a = float(np.arctan2(ff[0], ff[2])); g.box(o, (.34, .12, 1.3), a, FLAT, C(.50, .54, .58)); u = rr * .11; v = ff * .58; o = o - UP * .012; g.slab(o - u - v, o + u - v, o + u + v, o - u + v, FLAT, C(1, .98, .92, .8), n=-UP)
-            g.slab(q + rr * -bx - ff * .04 + UP * (by - .02), q + rr * bx - ff * .04 + UP * (by - .02), q + rr * bx + ff * .04 + UP * (by - .02), q + rr * -bx + ff * .04 + UP * (by - .02), FLAT, STLX, n=-UP)
+            g.slab(q + rr * -bx - ff * .04 + UP * (by - .03), q + rr * bx - ff * .04 + UP * (by - .03), q + rr * bx + ff * .04 + UP * (by - .03), q + rr * -bx + ff * .04 + UP * (by - .03), FLAT, STLX, n=-UP)
     # 检修道（右侧）：格栅板 + 两道扶手 + 立杆；排水管 + 电缆管（左侧）
     x0, x1, y = 2.25, 2.95, -1.52; loft(g, P, [(x0, y), (x1, y)], FLAT, [STLD, STL], s, R); loft(g, P, [(x0, y - .06), (x1, y - .06)], FLAT, [dim(STLX, .9), dim(STLD, .9)], s, R, flip=True); loft(g, P, [(x1, y), (x1, y - .07)], FLAT, [np.clip(dim(STL, 1.15), 0, 1), STL], s, R)
     for q, rr, ff, i in zip(Q, r, f, range(len(k))):
@@ -170,7 +170,7 @@ def pier(h, w=9.4, number=0):
     g = G(); top = h - DEPTH; yb = top - .30; ch = 1.55; yc = yb - ch; a, b = 1.30, .95; ring = rrect(a, b, .42); D2 = 1.10; W2 = w / 2 - .75
     shaft(g, ring, -.6, .5, CONCRETE, dim(CON, .42), dim(CON, .62)); shaft(g, ring, .5, 3.2, CONCRETE, dim(CON, .62), dim(CON, .84)); shaft(g, ring, 3.2, yc + .05, CONCRETE, dim(CON, .84), dim(CON, .60))
     shaft(g, ring, .55, 1.75, FLAT, C(1, 1, 1), C(1, 1, 1), .03, hazard=True); shaft(g, ring, 1.75, 1.83, FLAT, C(.93, .93, .95), C(.93, .93, .95), .03); shaft(g, ring, .47, .55, FLAT, C(.93, .93, .95), C(.93, .93, .95), .03)
-    for y in np.arange(3.6, yc - .6, 2.4): shaft(g, ring, y, y + .05, FLAT, JOINT, JOINT, .012)                       # 模板缝
+    for y in np.arange(3.6, yc - .6, 2.4): shaft(g, ring, y, y + .05, FLAT, JOINT, JOINT, .03)                       # 模板缝
     # 基座台
     g.bevel((0, -.45, 0), (3.5, .60, 2.8), 0, CONCRETE, dim(CON, .78), .08)
     # 盖梁：下沿斜、倒角；正背面 + 底面 + 顶面 + 端面
@@ -180,7 +180,7 @@ def pier(h, w=9.4, number=0):
         ym = yb - .62; hi = dim(CON, .92); lo = dim(CON, .58); md = dim(CON, .72)
         g.slab(V(-W2, ym, z), V(W2, ym, z), V(W2, yb - be, z), V(-W2, yb - be, z), CONCRETE, md, hi, n=n); g.slab(V(-a - .25, yc, z), V(a + .25, yc, z), V(W2, ym, z), V(-W2, ym, z), CONCRETE, lo, md, n=n)
         g.slab(V(-W2, yb - be, z), V(W2, yb - be, z), V(W2 - be, yb, z - be * s), V(-W2 + be, yb, z - be * s), FLAT, np.clip(dim(CON, 1.1), 0, 1), n=n + UP)
-        g.slab(V(-W2, yb - be - .10, z + .012 * s), V(W2, yb - be - .10, z + .012 * s), V(W2, yb - be - .06, z + .012 * s), V(-W2, yb - be - .06, z + .012 * s), FLAT, JOINT, n=n)
+        g.slab(V(-W2, yb - be - .10, z + .03 * s), V(W2, yb - be - .10, z + .03 * s), V(W2, yb - be - .06, z + .03 * s), V(-W2, yb - be - .06, z + .03 * s), FLAT, JOINT, n=n)
     for s in (1, -1):
         x = W2 * s; g.slab(V(x, yb - .62, D2), V(x, yb - .62, -D2), V(x, yb - be, -D2), V(x, yb - be, D2), CONCRETE, dim(CON, .70), dim(CON, .9), n=X * s); g.slab(V(x, yb - be, D2), V(x, yb - be, -D2), V(x - be * s, yb, -D2 + be), V(x - be * s, yb, D2 - be), FLAT, np.clip(dim(CON, 1.1), 0, 1), n=X * s + UP)
         i = (a + .25) * s; g.slab(V(i, yc, D2), V(i, yc, -D2), V(x, yb - .62, -D2), V(x, yb - .62, D2), CONCRETE, dim(CON, .44), dim(CON, .66), n=V(s * .2, -1, 0))

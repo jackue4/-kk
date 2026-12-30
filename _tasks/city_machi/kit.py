@@ -50,12 +50,21 @@ class G(_G):
         for k, l in getattr(o, "marks", []): s.marks.append((k, R(*l)))
 
     # ---- 带上缘亮边、下缘暗边的盒子：日系「深缝 + 亮倒角」的省面做法（倒角 b 米，只做上面四条）
-    def bevel(s, p, size, yaw=0.0, layer=FLAT, c=C(1, 1, 1), b=.03, k=1.12, top=None, topc=None):
-        p = np.asarray(p, float); w, h, d = size; s.box(p, (w, h - b, d), yaw, layer, dim(c, .92), c, top=FLAT, topc=c); cy, sy = np.cos(yaw), np.sin(yaw); X = V(cy, 0, -sy); Z = V(sy, 0, cy)
+    def tub(s, p, size, yaw=0.0, layer=FLAT, lo=C(1, 1, 1), hi=None):
+        """没有顶的方盒：上面还要盖一层的（倒角盒、花箱），藏着的那张顶不画，免得和盖子抢深度（SCN-11）"""
+        p = np.asarray(p, float); w, h, d = size; cy, sy = np.cos(yaw), np.sin(yaw); X = V(cy, 0, -sy); Z = V(sy, 0, cy); hi = lo if hi is None else hi
+        for u, n, a, e in ((X, Z, w, d), (-X, -Z, w, d), (-Z, X, d, w), (Z, -X, d, w)): s.face(p - u * a / 2 + n * e / 2, u, a, h, n, layer, lo, hi)
+    def bevel(s, p, size, yaw=0.0, layer=FLAT, c=C(1, 1, 1), b=.03, k=1.12, top=None, topc=None, bed=None):
+        """bed = (x0, x1, z0, z1, 颜色)：顶上齐平嵌一块别的颜色（花池的土），以盒中心为原点；顶面让出这块，不叠（SCN-11）"""
+        p = np.asarray(p, float); w, h, d = size; s.tub(p, (w, h - b, d), yaw, layer, dim(c, .92), c); cy, sy = np.cos(yaw), np.sin(yaw); X = V(cy, 0, -sy); Z = V(sy, 0, cy)
         q = lambda a, y, e: p + X * a + Z * e + V(0, y, 0); w2, d2 = w / 2, d / 2; hc = np.clip(dim(c, k), 0, 1)
         O = [q(-w2, h - b, d2), q(w2, h - b, d2), q(w2, h - b, -d2), q(-w2, h - b, -d2)]; I = [q(-w2 + b, h, d2 - b), q(w2 - b, h, d2 - b), q(w2 - b, h, -d2 + b), q(-w2 + b, h, -d2 + b)]; N = [Z, X, -Z, -X]
         for i in range(4): j = (i + 1) % 4; s.slab(O[i], O[j], I[j], I[i], FLAT, hc, n=N[i] + UP)
-        s.flat(I[0], I[1], I[2], I[3], UP, layer if top is None else top, hc if topc is None else topc)
+        la, tc = layer if top is None else top, hc if topc is None else topc
+        if bed is None: s.flat(I[0], I[1], I[2], I[3], UP, la, tc); return
+        a0, a1, b0, b1, bc = bed; w2 -= b; d2 -= b; a0, a1, b0, b1 = max(a0, -w2), min(a1, w2), max(b0, -d2), min(b1, d2)
+        for x0, x1, z0, z1, l, cc in ((-w2, a0, -d2, d2, la, tc), (a1, w2, -d2, d2, la, tc), (a0, a1, -d2, b0, la, tc), (a0, a1, b1, d2, la, tc), (a0, a1, b0, b1, FLAT, bc)):
+            if x1 - x0 > .004 and z1 - z0 > .004: s.flat(q(x0, h, z1), q(x1, h, z1), q(x1, h, z0), q(x0, h, z0), UP, l, cc)
 
     # ---- 墙面开洞：o = 左下角（从外面看）、u 右方向、n 外法线，宽 w 高 h；holes = [(x0, y0, w, h)] 局部坐标。洞四周做进深 dp 的侧壁
     def wall(s, o, u, n, w, h, layer, c, holes=(), dp=.18, hi=None, rc=None, reveal=True):
@@ -115,6 +124,18 @@ def split(A, size):
         for i, x in enumerate((P, Nn, U, La, Cc)): out[i].append(x[u])
         out[5].append(inv.ravel()); v0 += len(u); i0 += int(tt.size)
     return [np.concatenate(o) for o in out], T
+
+
+def layer_last(A, T, layer):
+    """split() 之后把每格里某一层的顶点和三角挪到最后；返回新大表 + 每格 [别的层的顶点数, 索引数]，游戏里就能不拷顶点、单独拿出这一层"""
+    A = [x.copy() for x in A]; cut = []
+    for _, _, v0, nv, i0, ni in T:
+        v, i = slice(v0, v0 + nv), slice(i0, i0 + ni); mine = np.round(A[3][v]) == layer; o = np.argsort(mine, kind="stable"); back = np.empty(nv, A[5].dtype); back[o] = np.arange(nv)
+        t = A[5][i].reshape(-1, 3); far = mine[t]; assert (far.all(1) == far.any(1)).all()      # 一个三角不会跨两层
+        A[5][i] = back[t[np.argsort(far[:, 0], kind="stable")]].ravel()
+        for k in range(5): A[k][v] = A[k][v][o]
+        cut.append([int((~mine).sum()), int((~far[:, 0]).sum()) * 3])
+    return A, cut
 
 
 def tris(g): return len(g.arrays()[5]) // 3

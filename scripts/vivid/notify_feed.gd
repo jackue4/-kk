@@ -11,6 +11,7 @@ extends Control
 const VK := preload("res://scripts/vivid/vk.gd")
 const HK := preload("res://scripts/vivid/hud_kit_raid.gd")
 const VKIcons := preload("res://scripts/vivid/vk_icons.gd")
+const HudPen := preload("res://scripts/vivid/hud_pen.gd")
 
 const LIFE := 3.2          # 一条亮多久（从进场算起）
 const GAP_OUT := 0.26      # 依次离场：相邻两条离场至少隔这么久
@@ -105,14 +106,14 @@ func push(key: String, mk: Callable, n: int, icon: Variant, icol := [VK.PINK, VK
 func kill(nm: String, kind := 0, extra := "") -> void:
 	if nm == "":
 		return
-	var tagc: Array = [VK.PINK, VK.ORANGE, VK.YELLOW, Color("8fd0ff")]
+	var tagc: Array = [VK.SKY, VK.ORANGE, VK.YELLOW, Color("8fd0ff")]
 	var tag: Array = ["", "精英 ", "首领 ", ""]
 	var k2 := clampi(kind, 0, 3)
 	if nm.begins_with("精英·"):
 		nm = nm.substr(3)
 		k2 = maxi(k2, 1)
 	var tc: Color = tagc[k2]
-	var pre := "[color=%s]击败[/color] " % _hx(VK.PINK)
+	var pre := "[color=%s]击败[/color] " % _hx(VK.SKY)
 	var t0 := "" if tag[k2] == "" else "[color=%s]%s[/color]" % [_hx(tc), tag[k2]]
 	var ex := "" if extra == "" else "  [color=#ffffffd0]%s[/color]" % extra
 	var mk := func(k: int) -> String:
@@ -189,16 +190,23 @@ func _process(dt: float) -> void:
 			_rows.remove_at(i)
 			continue
 		# 排版：图标在左、字在右，整条右对齐到 anchor.x
-		var tw := rtl.get_content_width()
-		var th := maxf(rtl.get_content_height(), float(_font_px) + 8.0)
-		var isz := ic.size.x
-		var h := maxf(isz, th)
-		var w := isz + 8.0 + tw
-		row.size = Vector2(w, h)
-		row.pivot_offset = Vector2(w, h * 0.5)
-		ic.position = Vector2(0.0, (h - isz) * 0.5)
-		rtl.position = Vector2(isz + 8.0, (h - th) * 0.5)
-		rtl.size = Vector2(tw + 4.0, th)
+		# 字只在起条、并数字时变：进场和弹那一下照旧每帧量，之后宽高不会再动
+		var wh: Vector2 = e.get("wh", Vector2.ZERO)
+		if wh.x <= 0.0 or t < 0.6 or float(e["bump"]) > 0.0:
+			var tw := rtl.get_content_width()
+			var th := maxf(rtl.get_content_height(), float(_font_px) + 8.0)
+			var isz := ic.size.x
+			var now := Vector2(isz + 8.0 + tw, maxf(isz, th))
+			if now != wh:
+				wh = now
+				e["wh"] = now
+				row.size = now
+				row.pivot_offset = Vector2(now.x, now.y * 0.5)
+				ic.position = Vector2(0.0, (now.y - isz) * 0.5)
+				rtl.position = Vector2(isz + 8.0, (now.y - th) * 0.5)
+				rtl.size = Vector2(tw + 4.0, th)
+		var w := wh.x
+		var h := wh.y
 		# 竖直位置：离场的那条从自己原来的位置往上飘（不占位）；其余的往上补位
 		var ry: float = float(e["y"])
 		if out >= 0.0:
@@ -218,9 +226,13 @@ func _process(dt: float) -> void:
 			if bump > 0.0:
 				s += 0.12 * bump
 				e["bump"] = maxf(bump - dt * 5.0, 0.0)
-			row.position = Vector2(roundf(anchor.x - w + dx), roundf(ry))
-			row.modulate.a = a
-			row.scale = Vector2(s, s)
+			# 停稳了的几条位置、透明度都不变，不重写
+			var put := Vector4(roundf(anchor.x - w + dx), roundf(ry), a, s)
+			if put != e.get("put"):
+				e["put"] = put
+				row.position = Vector2(put.x, put.y)
+				row.modulate.a = a
+				row.scale = Vector2(s, s)
 		i += 1
 
 
@@ -233,7 +245,9 @@ class _DrawIcon extends Control:
 	func _draw() -> void:
 		var r := Rect2(Vector2.ZERO, size)
 		var o := r.grow(-size.x * 0.06)
+		var pen := HudPen.Pen.new()      # 攒在一起一次画完：原来一条「击败」就是 84 次绘制，打起来占整屏的一大半
 		# 墨色外轮廓：往四周错 2 像素各画一遍墨色
 		for d: Vector2 in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(0, 3)]:
-			VKIcons.draw(self, icon, Rect2(o.position + d, o.size), HK.OUT, HK.OUT)
-		VKIcons.draw(self, icon, o, ca, cb)
+			VKIcons.draw(pen, icon, Rect2(o.position + d, o.size), HK.OUT, HK.OUT)
+		VKIcons.draw(pen, icon, o, ca, cb)
+		pen.flush(self)

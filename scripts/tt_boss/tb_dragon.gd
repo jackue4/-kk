@@ -1,13 +1,13 @@
 extends "res://scripts/boss_kit/bk_boss.gd"
 ## TB-01 东京铁塔 Boss「烛阴」的身体（设计 _tasks/tt_boss/DESIGN.md）。boss_kit 的基类是给「站在地上的巨像」写的，这里把身体那一层换成会飞的龙：
-## · 模型自己载（assets/tt_boss/fire_dragon.glb，不在 assets/creatures 里），放大 SCALE 倍，换成自己的三渲二材质（shaders/tt_boss/tb_dragon.gdshader）；
+## · 模型自己载（content/map_tokyo_tower/models/tt_boss/fire_dragon.glb，不在 assets/creatures 里），放大 SCALE 倍，换成自己的三渲二材质（shaders/tt_boss/tb_dragon.gdshader）；
 ## · 飞行：本体原点（= 模型脚下那一点）往 f_goal 飞（限速 f_max、加速度 f_acc，到点刹得住），或者照 fly_track() 给的轨迹走；
 ##   朝向三种（朝目标 / 朝飞行方向 / 招式自己定），俯仰 / 侧倾按速度和转弯自动算，绕身体中心转；
 ## · 骨骼程序层：动画（6 段，全是整身的）推进之后，再给脖子 / 头 / 下颌 / 两翼 / 尾巴叠一层旋转 —— 张嘴、盯人、展翼 / 收翼、甩尾；
 ## · 部位：龙首 / 炉心 / 龙躯 / 两翼（各有自己的血）/ 龙尾。
 ## 招式、阶段、演出在 tb_boss.gd（继承这个）。故意不写 class_name。
 
-const GLB := "res://assets/tt_boss/fire_dragon.glb"
+const GLB := "models/tt_boss/fire_dragon.glb"
 const SH_BODY := preload("res://shaders/tt_boss/tb_dragon.gdshader")
 const SH_HULL := preload("res://shaders/tt_boss/tb_hull.gdshader")
 const SCALE := 10.0
@@ -100,7 +100,9 @@ func _ready() -> void:
 	_m = Node3D.new()
 	_m.name = "Model"
 	add_child(_m)
-	var ps := load(GLB) as PackedScene
+	# 烛阴只在本图登场，沿用关卡已取得的内容包引用，避免首包重复携带模型。
+	var content := get_tree().root.get_node("Content")
+	var ps := content.call("load_res", "map_tokyo_tower", GLB) as PackedScene
 	if ps == null:
 		push_error("tb_dragon: 没有模型 " + GLB)
 		return

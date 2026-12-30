@@ -3,7 +3,6 @@ extends RefCounted
 ## 觉醒后，不要现在的光圈特效，太丑了，改为灵气爆开，由玩家身体内向外爆开灵气波动」。
 ## 第一版照参考视频加了带旋的气丝圆片、往里扎的细线、漫天细芒 —— 用户看了说「效果不对，你复用空间波动那套其实就够了，
 ## 不需要这么多粒子特效，由外朝内的空间波动效果」。所以这里**只用空间波动**（aura_warp.gdshader，对拳 / 觉醒身周 / Vfx.space_ring 那一种），别再往上加粒子：
-##   gather_pulse  攒气的一拍：一圈波动从外面收到身上（波前倒着放，圈里那几道细波也往里走）
 ##   burst         觉醒爆开：一个气罩从身体里鼓出来胀开（隔着它看东西是扭的）+ 两圈往外荡的空间波动 + 身上一白
 ## 不放 static var（缓存挂 Vfx.root 的 meta）。故意不写 class_name。
 
@@ -66,15 +65,6 @@ static func wave(pos: Vector3, radius: float, col: Color, dur: float, inward: bo
 		tw.parallel().tween_property(m, "shader_parameter/front_k", 0.0, dur * 0.5).set_delay(dur * 0.5)
 	tw.tween_property(m, "shader_parameter/power", 0.0, dur * 0.25)
 	tw.tween_callback(mi.queue_free)
-
-
-## 攒气的一拍：人周围一圈空间波动从 radius 米外收到身上（dur 秒）。脚下一层、（桌面档）腰上再一层小一点的：两层错开，看得出是围着人的一团，不是一张片
-static func gather_pulse(pos: Vector3, col: Color, radius := 7.0, dur := 0.7) -> void:
-	if not ok():
-		return
-	wave(pos - Vector3(0.0, 0.85, 0.0), radius, col, dur, true, 0.07)
-	if not Vfx.lite:
-		wave(pos + Vector3(0.0, 0.35, 0.0), radius * 0.66, col, dur * 0.85, true, 0.05, dur * 0.25)
 
 
 ## 觉醒爆开：身上一白 → 气罩从身体里鼓出来胀开 → 脚下、腰上两层空间波动一前一后往外荡

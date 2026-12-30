@@ -909,15 +909,6 @@ func _mana() -> void:
 	await wait_game(2.0)
 	# 蓝会回来（落地 0.8 秒后开始回）
 	check(player.mp > 0.0, "落地后蓝回复：%.1f" % player.mp)
-	# 关卡倍率：cost_k = 0 不耗
-	player.mp = mm
-	fl.set("cost_k", 0.0)
-	await takeoff()
-	act("move_forward", true)
-	await wait(1.0)
-	act("move_forward", false)
-	check(absf(player.mp - mm) < 0.01, "cost_k = 0：飞行不耗蓝")
-	fl.set("cost_k", 1.0)
 	player.force_ground()
 	await wait(0.3)
 

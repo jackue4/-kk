@@ -934,7 +934,7 @@ func _page_test(realm: int) -> void:
 			fw4 += 1
 			await wait(0.05)
 		flush()
-	# 隐藏界面：点右上角的眼睛 = 整页收起（只留它自己），台子的取景放大到整屏；再点恢复
+	# 隐藏界面：点右列上头的眼睛 = 整页收起（只留它自己），台子的取景放大到整屏；再点恢复
 	if (FjDefs.PRESETS[7][1] as Array).size() <= int(page.get("n_slots")):
 		page.call("_apply_preset", FjDefs.PRESETS[7])
 	await wait(0.3)
@@ -948,8 +948,7 @@ func _page_test(realm: int) -> void:
 		await wait(0.2)
 		await snap("page_ui_off_%02d" % f2)
 		if f2 == 4:
-			var back: Control = page.get("_back")
-			_check(page.self_modulate.a < 0.02 and not back.visible, "收起后整页界面都淡掉了（返回钮也收了，只留眼睛）")
+			_check(not (page.get("_body") as Control).visible, "收起后整页界面都让开了（返回钮也收了，只留眼睛）")
 			var tp0: Vector2 = page.call("_tray_c", 0)
 			page.call("_press", tp0)
 			page.call("_release", tp0)
@@ -968,7 +967,7 @@ func _page_test(realm: int) -> void:
 	page.call("_release", eye)
 	await wait(0.9)
 	var v3 := _view_of(page, stage)
-	_check(not bool(page.get("ui_off")) and page.self_modulate.a > 0.98 and (page.get("_back") as Control).visible, "再点眼睛 = 界面恢复")
+	_check(not bool(page.get("ui_off")) and (page.get("_back") as Control).is_visible_in_tree() and (page.get("_body") as Control).modulate.a > 0.98, "再点眼睛 = 界面恢复")
 	_check(absf(float(v3["feet_y"]) - feet_y0) < 6.0, "恢复后取景回到底栏上方（y = %.0f）" % float(v3["feet_y"]))
 	await snap("page_ui_back")
 	# 点托盘：先清空，再点三下
@@ -1042,7 +1041,7 @@ func _page_test(realm: int) -> void:
 	var xs := int(page.get("x_slots"))
 	var ord: Array = load("res://scripts/fajue/fj_rules.gd").get("ORDER")
 	for j in xs + 1:
-		page.call("_tap_xinfa", str(ord[j]), j)
+		page.call("_tap_xinfa", str(ord[j]))
 	_check((page.get("xinfa") as Array).size() == xs, "心法位 %d 个：装满后再点放不进" % xs)
 	await wait(1.6)
 	await snap("page_xinfa")
@@ -1104,19 +1103,19 @@ func _page_test(realm: int) -> void:
 	var tr: Rect2 = page.call("_tab_rect", 1)
 	page.call("_press", tr.get_center())
 	page.call("_release", tr.get_center())
-	_check(int(page.get("tab")) == 2 and (page.get("_tray_ids") as Array) == FjDefs.MOD_ORDER2, "点「灵纹」页签：托盘换成第二批九条")
+	_check(int(page.get("tab")) == 2 and (page.get("_tray_ids") as Array) == FjDefs.MOD_ORDER2, "点「进阶」页签：托盘换成第二批九条")
 	for i in n:
 		page.call("_take", i)
 	var t0p: Vector2 = page.call("_tray_c", 3)      # 折光
 	page.call("_press", t0p)
 	page.call("_release", t0p)
-	_check(str((page.get("chain") as Array)[0]) == "bounce", "灵纹页点一条 = 落进第一个空诀位（%s）" % str((page.get("chain") as Array)[0]))
+	_check(str((page.get("chain") as Array)[0]) == "bounce", "进阶页点一条 = 落进第一个空诀位（%s）" % str((page.get("chain") as Array)[0]))
 	await wait(0.9)
 	await snap("page_tab2")
 	var tr0: Rect2 = page.call("_tab_rect", 0)
 	page.call("_press", tr0.get_center())
 	page.call("_release", tr0.get_center())
-	_check(int(page.get("tab")) == 0 and (page.get("_tray_ids") as Array).size() == 14, "点回「法诀」页签")
+	_check(int(page.get("tab")) == 0 and (page.get("_tray_ids") as Array).size() == 14, "点回「魔法」页签")
 	# 灵力池装不下的单元：界面上标红、写明要多少；后面的照常算进去
 	if n >= 7:
 		var oc: Array = ["tri", "tri", "giant", "giant", "giant", "ice", "sword"]
@@ -1262,7 +1261,6 @@ func _duel_case(host: Node3D) -> void:
 	await wait(0.4)
 	player.enter_air_combat()
 	await wait(0.5)
-	var guard: Node = (player.get("fajue") as Node).get("guard")
 	var aig: Node = _ai.get("guard")
 	aig.set("force", "none")
 	var clash: Node = FjClash.call("inst")
@@ -1300,68 +1298,7 @@ func _duel_case(host: Node3D) -> void:
 	out = str((clash.get("last") as Dictionary).get("out", ""))
 	_check(out == "冰冻剑" and _foe_hp() < fh, "玄冰锥冻住对面的飞剑（%s），接着打中（AI 掉血 %.0f）" % [out, fh - _foe_hp()])
 
-	# 4. 我按住「御」挡 AI 的剑：不掉血、扣一点灵力
-	await _duel_reset(["sword", "sword", "sword"], ["sword"])
-	var b0 := int(guard.get("blocked"))
-	var mp0 := player.mp
-	Input.action_press("guard")
-	await wait(0.1)
-	_ai.call("_cast", (player.center() - (_foe.call("center") as Vector3)).normalized(), player)
-	await _snap_for("duel_block", 1.0)
-	# 隐藏窗口出图时帧率低（战斗时钟每帧最多走 1/30 秒），剑飞得比真实时间慢：等到挡下 / 挨打再松手
-	var tb := Time.get_ticks_msec()
-	while int(guard.get("blocked")) == b0 and player.melee.hp >= 99.9 and Time.get_ticks_msec() - tb < 4000:
-		await get_tree().process_frame
-	Input.action_release("guard")
-	_check(int(guard.get("blocked")) > b0 and player.melee.hp >= 99.9 and player.mp < mp0,
-			"按住御挡下 AI 的飞剑（挡 %d，气血 %.1f，灵力 %.1f → %.1f）" % [int(guard.get("blocked")) - b0, player.melee.hp, mp0, player.mp])
-
-	# 5. 弹反：剑到身前才按「御」→ 弹回去打中 AI
-	await _duel_reset(["sword", "sword", "sword"], ["sword"])
-	var p0 := int(guard.get("parried"))
-	fh = _foe_hp()
-	_ai.call("_cast", (player.center() - (_foe.call("center") as Vector3)).normalized(), player)
-	var t0 := Time.get_ticks_msec()
-	var pressed := false
-	while Time.get_ticks_msec() - t0 < 1500:
-		await get_tree().process_frame
-		if pressed:
-			continue
-		for v: Variant in FjClash.call("live"):
-			if is_instance_valid(v) and int((v as Node).call("team")) == 1 and (v as Node3D).global_position.distance_to(player.center()) < 4.2:
-				guard.call("press")
-				pressed = true
-				break
-	await _snap_for("duel_parry", 1.0)
-	_check(int(guard.get("parried")) > p0 and _foe_hp() < fh and player.melee.hp >= 99.9,
-			"剑到身前才按御 = 弹反，打回 AI 身上（弹 %d，AI 掉血 %.0f）" % [int(guard.get("parried")) - p0, fh - _foe_hp()])
-
-	# 6. 乱按不灵：剑还在七八米外就按（窗口里什么都没有）→ 锁住，剑到身前再按也弹不了，照样挨打
-	await _duel_reset(["sword", "sword", "sword"], ["sword"])
-	p0 = int(guard.get("parried"))
-	var hp6 := player.melee.hp
-	_ai.call("_cast", (player.center() - (_foe.call("center") as Vector3)).normalized(), player)
-	t0 = Time.get_ticks_msec()
-	var early := false
-	pressed = false
-	while Time.get_ticks_msec() - t0 < 1500:
-		await get_tree().process_frame
-		for v: Variant in FjClash.call("live"):
-			if not is_instance_valid(v) or int((v as Node).call("team")) != 1:
-				continue
-			var dd := (v as Node3D).global_position.distance_to(player.center())
-			if not early and dd < 13.0 and dd > 10.0:      # 窗口 0.2 秒里剑飞不到身前（每秒 34 米）
-				guard.call("press")
-				early = true
-			elif early and not pressed and dd < 4.2 and float(guard.get("_lock")) > 0.0:
-				guard.call("press")
-				pressed = true
-	await wait(0.4)
-	_check(early and pressed and int(guard.get("parried")) == p0 and player.melee.hp < hp6,
-			"乱按：剑还远就按了一下 → 锁住，到身前再按弹不了、照样挨打（早按 %s 再按 %s 弹 %d，气血 %.1f → %.1f）" % [
-			str(early), str(pressed), int(guard.get("parried")) - p0, hp6, player.melee.hp])
-
-	# 7. AI 弹反我的剑
+	# 4. AI 弹反我的剑
 	await _duel_reset(["sword", "sword", "sword"], ["sword"])
 	aig.set("force", "parry")
 	var ap0 := int(aig.get("parried"))
@@ -1375,7 +1312,7 @@ func _duel_case(host: Node3D) -> void:
 	_check(int(aig.get("parried")) > ap0 and player.melee.hp < hp0, "AI 弹反：我的剑掉头打回我身上（气血 %.1f → %.1f）" % [hp0, player.melee.hp])
 	aig.set("force", "none")
 
-	# 8. 斗法数值：冻得短（0.8 秒）、碎冰 ×1.5
+	# 5. 斗法数值：冻得短（0.8 秒）、碎冰 ×1.5
 	await _duel_reset(["sword", "sword", "sword"], ["ice", "ice", "ice", "sword"])
 	_foe.set("_iframe", 0.0)
 	var hits: Array = []
@@ -1395,7 +1332,7 @@ func _duel_case(host: Node3D) -> void:
 	var sword_unit := float(player.air.call("_base")) * float(FjDefs.SPELLS["sword"]["dmg"])
 	_check(absf(float(hits[3]) / sword_unit - 1.5) < 0.05, "斗法里碎冰 ×1.5（实测 ×%.2f）" % (float(hits[3]) / sword_unit))
 
-	# 9. 心法倍率在斗法里封顶 ×1.5：蓄势（×2.5）打 AI 只有 ×1.5
+	# 6. 心法倍率在斗法里封顶 ×1.5：蓄势（×2.5）打 AI 只有 ×1.5
 	await _duel_reset(["sword", "sword", "sword"], ["sword"])
 	FjStore.force_xinfa(["charge"])
 	(player.get("fajue") as Node).call("reload")
@@ -1409,7 +1346,7 @@ func _duel_case(host: Node3D) -> void:
 	FjStore.force_xinfa([])
 	(player.get("fajue") as Node).call("reload")
 
-	# 10. 读诀：别人的诀盘状态编码 / 解码对得上；收到状态包的木偶身上长出一面诀盘
+	# 7. 读诀：别人的诀盘状态编码 / 解码对得上；收到状态包的木偶身上长出一面诀盘
 	var code := int(FjPeers.call("encode_state", "ice", 2, 5, true, true, 1.35))
 	var st2: Dictionary = FjPeers.call("decode_state", code)
 	_check(str(st2["next"]) == "ice" and int(st2["left"]) == 2 and int(st2["total"]) == 5 and bool(st2["recharging"]) and bool(st2["art"]) and absf(float(st2["mult"]) - 1.35) < 0.03,
@@ -1430,15 +1367,6 @@ func _duel_case(host: Node3D) -> void:
 	flush()
 	pup.queue_free()
 
-	# 11. 网络伤害抵消：刚按了御（弹反窗口里）→ 对面过来的这一下法诀伤害抵掉；什么都没按 → 照吃
-	guard.set("_lock", 0.0)
-	guard.call("press")
-	var ab := bool(guard.call("absorb_net", {"dir": -_fwd}))
-	await wait(0.9)
-	guard.set("_credits", [])
-	var ab2 := bool(guard.call("absorb_net", {"dir": -_fwd}))
-	_check(ab and not ab2, "联机：弹反窗口里过来的法诀伤害抵掉（%s），没按御照吃（%s）" % [str(ab), str(ab2)])
-
 	# 二期：躲得掉 —— 追魂闪身能甩掉、天降有红圈预警
 	await _dodge_cases()
 	# 三期：驻阵拦弹幕
@@ -1454,7 +1382,7 @@ func _duel_case(host: Node3D) -> void:
 	fh = _foe_hp()
 	var lost := 0.0
 	var hp_prev := player.melee.hp
-	t0 = Time.get_ticks_msec()
+	var t0 := Time.get_ticks_msec()
 	var k := 0
 	while Time.get_ticks_msec() - t0 < 12000:
 		await get_tree().process_frame

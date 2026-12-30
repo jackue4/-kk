@@ -45,18 +45,48 @@ static func em(c: Color, e: float) -> Color:
 
 
 ## 四边形 a b（下边）c d（上边，绕一圈）；ta..td = UV
-func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, layer: float, ta: Vector2, tb: Vector2, tc: Vector2, td: Vector2, lo: Color, hi: Color) -> void:
+func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, layer: float, ta: Vector2, tb: Vector2, tc: Vector2, td: Vector2, lo: Color, hi: Color, detail := 0.0) -> void:
 	var k := pos.size()
 	pos.append(a); pos.append(b); pos.append(c); pos.append(d)
 	nrm.append(n); nrm.append(n); nrm.append(n); nrm.append(n)
 	uv.append(ta); uv.append(tb); uv.append(tc); uv.append(td)
-	var l := Vector2(layer, 0.0)
+	var l := Vector2(layer, detail)
 	uv2.append(l); uv2.append(l); uv2.append(l); uv2.append(l)
 	col.append(lo); col.append(lo); col.append(hi); col.append(hi)
 	if (c - a).cross(d - b).dot(n) > 0.0:
 		idx.append(k); idx.append(k + 2); idx.append(k + 1); idx.append(k); idx.append(k + 3); idx.append(k + 2)
 	else:
 		idx.append(k); idx.append(k + 1); idx.append(k + 2); idx.append(k); idx.append(k + 2); idx.append(k + 3)
+
+
+## 每个店面只在搭建时采样三次。墙基贴坡，门头横平，保留店铺顶上原有的墙。
+## CE 地表在采样值上方 6 厘米。台阶底口压入铺面几厘米，避免细缝。
+func fit_storefront(first: int, origin: Vector3, u: Vector3, n: Vector3, w: float, sample: Callable) -> void:
+	var p := origin + .37 * n
+	var q := p + w * u
+	var mid := (p + q) * .5
+	# 两头往里取 0.6 米再顺坡推回去：正好压在挡土墙那条线上取，会取到坡外低十几米的街面，店面被拉成斜的（SCN-11）
+	var inn := .6 * u
+	var center := float(sample.call(mid.x,mid.z)) + .023 - origin.y
+	var left := float(sample.call(p.x+inn.x,p.z+inn.z)) + .023 - origin.y
+	var right := float(sample.call(q.x-inn.x,q.z-inn.z)) + .023 - origin.y
+	var ext := .6 / (w * .5 - .6)
+	left += (left - center) * ext
+	right += (right - center) * ext
+	var head := clampf(maxf(center, maxf(left,right)) * .87, -1.82, .086)
+	if maxf(absf(left),maxf(absf(right),absf(center))) < .042:
+		return
+	for index in range(first,pos.size()):
+		var point := pos[index]
+		var local := point - origin
+		if local.y < .6:
+			var t := clampf(local.dot(u) / w, .0, 1.)
+			var ground := lerpf(left,right,t)
+			ground += (center - (left+right)*.5) * (1. - absf(2.*t-1.))
+			point.y += ground
+		else:
+			point.y += head
+		pos[index] = point
 
 
 ## 立面矩形：o = 从外面看的左下角，u = 从外面看的右方向，宽 w 高 h，法线 n；米制 UV（按世界位置对齐，砖缝连得上）
@@ -69,9 +99,12 @@ func face(o: Vector3, u: Vector3, w: float, h: float, n: Vector3, layer: float, 
 
 
 ## 贴一整张图的矩形（窗 / 橱窗 / 卷帘）：rep = 横向重复几张
-func pane(o: Vector3, u: Vector3, w: float, h: float, n: Vector3, layer: float, c: Color, rep := 1.0) -> void:
+func pane(o: Vector3, u: Vector3, w: float, h: float, n: Vector3, layer: float, c: Color, rep := 1.0, detail := 0.0) -> void:
+	if layer == WIN_HOME or layer == WIN_OFFICE:
+		# 整扇窗共用房间号，在斜角也不会从中间突然换窗帘。
+		detail = float(posmod(roundi(o.x * 7.493 + o.y * 4.612 + o.z * 3.699), 16))
 	var up := Vector3(0, h, 0)
-	quad(o, o + u * w, o + u * w + up, o + up, n, layer, Vector2(0, 1), Vector2(rep, 1), Vector2(rep, 0), Vector2(0, 0), c, c)
+	quad(o, o + u * w, o + u * w + up, o + up, n, layer, Vector2(0, 1), Vector2(rep, 1), Vector2(rep, 0), Vector2(0, 0), c, c, detail)
 
 
 ## 招牌：kind 0 竖（0~31，1:4）/ 1 横（0~15，4:1）/ 2 方海报（0~15）
@@ -192,6 +225,14 @@ func ground(r: Rect2, step: float, lift: float, h_fn: Callable, fn: Callable, in
 	for j in nz + 1:
 		for i in nx + 1:
 			hs[i + j * (nx + 1)] = float(h_fn.call(clampf(r.position.x + float(i) * sx, r.position.x + inset, r.end.x - inset), clampf(r.position.y + float(j) * sz, r.position.y + inset, r.end.y - inset))) + lift
+	# 四邻高差不到 3 厘米的点收到 2 厘米一档：下面并成长条时整条严丝合缝。原来差 2 厘米以内就并，长条和邻行之间漏出一排白缝（SCN-11）
+	var raw := hs.duplicate()
+	var row := nx + 1
+	for q in raw.size():
+		var i := q % row
+		var y := raw[q]
+		if (i == 0 or absf(raw[q - 1] - y) < 0.03) and (i == nx or absf(raw[q + 1] - y) < 0.03) and (q < row or absf(raw[q - row] - y) < 0.03) and (q + row >= raw.size() or absf(raw[q + row] - y) < 0.03):
+			hs[q] = snappedf(y, 0.02)
 	# 同一行里「铺的一样、都是平的」相邻几格并成一条（平地上省掉九成面）
 	for j in nz:
 		var i := 0
@@ -205,8 +246,8 @@ func ground(r: Rect2, step: float, lift: float, h_fn: Callable, fn: Callable, in
 				i = i1
 				continue
 			var ya := hs[q]
-			if absf(hs[q + 1] - ya) < 0.02 and absf(hs[q + nx + 1] - ya) < 0.02 and absf(hs[q + nx + 2] - ya) < 0.02:
-				while i1 < nx and absf(hs[j * (nx + 1) + i1 + 1] - ya) < 0.02 and absf(hs[(j + 1) * (nx + 1) + i1 + 1] - ya) < 0.02:
+			if absf(hs[q + 1] - ya) < 0.001 and absf(hs[q + nx + 1] - ya) < 0.001 and absf(hs[q + nx + 2] - ya) < 0.001:
+				while i1 < nx and absf(hs[j * (nx + 1) + i1 + 1] - ya) < 0.001 and absf(hs[(j + 1) * (nx + 1) + i1 + 1] - ya) < 0.001:
 					var e2: Array = fn.call(r.position.x + (float(i1) + 0.5) * sx, z + sz * 0.5)
 					if e2 != e:
 						break
@@ -217,7 +258,16 @@ func ground(r: Rect2, step: float, lift: float, h_fn: Callable, fn: Callable, in
 			var c := Vector3(x + w, hs[q + nx + 1 + i1 - i], z + sz)
 			var d := Vector3(x, hs[q + nx + 1], z + sz)
 			var n := (c - a).cross(b - d).normalized()
-			_flat_quad(a, b, c, d, n if n.y > 0.0 else -n, e[0], 1.0 / SPAN[int(e[0])] if float(e[0]) >= 0.0 else 1.0, e[1])
+			n = n if n.y > 0.0 else -n
+			var sp: float = 1.0 / SPAN[int(e[0])] if float(e[0]) >= 0.0 else 1.0
+			# 不平的格子挑贴地的那条对角线切（坡和坡的折线正好沿对角走时，切反了差半米，SCN-11）
+			if i1 == i + 1 and absf(a.y + c.y - b.y - d.y) > 0.06:
+				var ym := float(h_fn.call(x + w * 0.5, z + sz * 0.5)) + lift
+				if absf((b.y + d.y) * 0.5 - ym) < absf((a.y + c.y) * 0.5 - ym):
+					_flat_quad(b, c, d, a, n, e[0], sp, e[1])
+					i = i1
+					continue
+			_flat_quad(a, b, c, d, n, e[0], sp, e[1])
 			i = i1
 
 
@@ -226,13 +276,18 @@ func decal(r: Rect2, lift: float, h_fn: Callable, layer: float, c: Color, step :
 	ground(r, step, lift, h_fn, func(_x: float, _z: float) -> Array: return [layer, c])
 
 
-func ring(c: Vector3, r0: float, r1: float, layer: float, co: Color, seg := 40, a_from := 0.0, a_to := TAU) -> void:
+## h_fn 有效 = 每个角各自贴地形，c.y 当离地高（坡上平放会一边埋、一边悬）
+func ring(c: Vector3, r0: float, r1: float, layer: float, co: Color, seg := 40, a_from := 0.0, a_to := TAU, h_fn := Callable()) -> void:
 	for i in seg:
 		var a0 := lerpf(a_from, a_to, float(i) / float(seg))
 		var a1 := lerpf(a_from, a_to, float(i + 1) / float(seg))
 		var d0 := Vector3(cos(a0), 0, sin(a0))
 		var d1 := Vector3(cos(a1), 0, sin(a1))
-		_flat_quad(c + d0 * r0, c + d0 * r1, c + d1 * r1, c + d1 * r0, Vector3.UP, layer, 1.0 / SPAN[int(layer)] if layer >= 0.0 else 1.0, co)
+		var q: Array[Vector3] = [c + d0 * r0, c + d0 * r1, c + d1 * r1, c + d1 * r0]
+		if h_fn.is_valid():
+			for k in 4:
+				q[k].y += float(h_fn.call(q[k].x, q[k].z))
+		_flat_quad(q[0], q[1], q[2], q[3], Vector3.UP, layer, 1.0 / SPAN[int(layer)] if layer >= 0.0 else 1.0, co)
 
 
 func append(o: RefCounted, t: Transform3D) -> void:
@@ -249,7 +304,7 @@ func append(o: RefCounted, t: Transform3D) -> void:
 		idx.append(k + i)
 
 
-func to_mesh(mat: Material) -> ArrayMesh:
+func to_mesh(mat: Material,lods: Dictionary = {}) -> ArrayMesh:
 	var am := ArrayMesh.new()
 	if pos.is_empty():
 		return am
@@ -261,6 +316,6 @@ func to_mesh(mat: Material) -> ArrayMesh:
 	arr[Mesh.ARRAY_TEX_UV] = uv
 	arr[Mesh.ARRAY_TEX_UV2] = uv2
 	arr[Mesh.ARRAY_INDEX] = idx
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr,[],lods)
 	am.surface_set_material(0, mat)
 	return am
